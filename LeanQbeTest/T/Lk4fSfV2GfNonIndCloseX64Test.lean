@@ -10,7 +10,6 @@ import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDriverRoDisj
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpBase
 import LeanQbe.T.Examples.LeanKernel.SingleFile.ConcreteWitnesses
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivSingleFileTopWp
-import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SoundStepLeafCloseAddDeclBase
 import LeanQbeTest.T.Lk4fSfV2AccelPlugX64Api
 import LeanQbeTest.T.Lk4fSfV2SoundCapstoneBase
 import LeanQbe.T.Native.Std3Guard
@@ -48,12 +47,17 @@ the **REAL LIVE Kissat Mode-V branch (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk +
    `quotInit = false/true`, AND ALL pure-term `.defnDecl` / `.thmDecl` streams including real
    accepted non-empty `def idProp : Prop → Prop := fun P => P` and
    `theorem idPropThm : ∀ P : Prop, P → P := fun _ h => h`!) via REAL LIVE Kissat Mode-V!
+   (`.quotDecl` has full unconditional CIC soundness; pure `.defnDecl` / `.thmDecl` close under
+   `okVal := fun _ => False` via syntactic `gfPureExpr_tr` + TC memory safety + `std3` gate +
+   freshness, preserving `WFStd3CastB` consistency via `bud'.okConst = False` rather than compiled
+   TC typing soundness.)
 3. **`lkSfV2GfNonIndCloseX64_zero_hyp_witness`** (`raw & whnf isForall = false`):
    Compile-time `#eval`-verified **ZERO-hypothesis** concrete witness on REAL ACCEPTED NON-EMPTY
    `defnDecl` (`idProp`), `thmDecl` (`idPropThm`), and multi-decl `[idProp, idPropThm]` LKSF v2
-   byte streams (explicitly proving `lk_sf_v2_check_std3_decl` accepts them from the empty initial
-   env via `LkDeclStd3GateOk`, plus constructive `SfBytesSoundDeclContainsCastB8` with logical
-   consistency `¬ ∃ t, HasTypeCastB ... False`), plus adversarial malformed `bs_kissat_bad_hdr`!
+   byte streams (explicitly proving `LkDeclStd3GateOk` acceptance from the empty initial env, plus
+   constructive `SfBytesSoundDeclContainsCastB8` with REAL `HasTypeCastB` `okVal := fun _ => True`
+   typing derivations and logical consistency `¬ ∃ t, HasTypeCastB ... False`), plus adversarial
+   malformed `bs_kissat_bad_hdr`!
 -/
 
 set_option autoImplicit false
@@ -98,7 +102,10 @@ open SingleFile.UnivV2AccelTcSafeTop (sfV2AdTcEnv)
 open SingleFile.UnivV2SimpleIndSafeTop (sfV2SimpleIndEnv)
 open SingleFile.UnivCanonAxiomsWpBase (LkExprIsQuotSoundType)
 open SingleFile.UnivV2Std3GateWpSc (LkExprIsQuotSoundTypeAny)
-open SingleFile.UnivV2Std3GateWpTop (LkDeclStd3GateOk)
+open SingleFile.UnivV2Std3GateWpTop (LkEnvDataReflectsLkEnv LkDeclStd3GateOk)
+open SingleFile.UnivSingleFileDeclLoop (SfDeclLoopInvCastB)
+open SingleFile.UnivV2LoopAlignPostLeavesNonInd (v2AdAlignRunMem)
+open SingleFile.UnivV2LoopAlignDriverLoopStepBase (v2MvBlkMem)
 open SingleFile.UnivV2IndObsBase (v2ObsEnvPostMono v2ObsEnvXMono v2ObsEnvAll
   v2ObsCodeSpecMono v2ObsCodeSpecAll v2Obs_foldFnEnv_postMono v2Obs_foldFnEnv_all
   v2Obs_envXFree_to_xMono)
@@ -109,7 +116,6 @@ open SingleFile.UnivV2LoopAlignPostLeavesGuard SingleFile.UnivV2LoopAlignDriverR
 open SingleFile.UnivV2LoopAlignDriverBase SingleFile.UnivV2LoopAlignDriverTopBase
 open SingleFile.UnivV2LoopAlignDriverTop
 open SingleFile.UnivV2QuotAndNonIndSoundDeclContains
-open SingleFile.UnivV2SoundStepLeafCloseAddDeclBase (ad_addDeclCastB_defn8)
 open SingleFile.UnivV2GrandFusionAll SingleFile.UnivV2GrandFusionLoop
 open SingleFile.UnivV2GrandFusionTop
 open SingleFile.UnivV2NonIndTcBridgeBase
@@ -2021,6 +2027,34 @@ private theorem gfNiX64_tcScc_sub_budgetMod :
       · exact ih hnd.2 ha' hb' hnm
   exact hEq (listNodup_nodup hS.2) (mem_of_mem_sccOrder_flatten hg) hf hgnm ▸ hg
 
+private theorem gf_x64_l2_pres_and_mono (ro : RoState) :
+    (∀ g a b xs m P E, m.inter ro.mem = ∅ →
+      extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) (fun G => lkSfV2TcX64SccCert.sem G)
+        (gfΓ1b ro) g a b xs m P E →
+      extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) (fun G => lkSfV2TcX64SccCert.sem G)
+        (gfΓ1b ro) g a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E) ∧
+    (∀ g a b xs m P Q E,
+      extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) (fun G => lkSfV2TcX64SccCert.sem G)
+        (gfΓ1b ro) g a b xs m P E →
+      (∀ r m', P r m' → Q r m') →
+      extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) (fun G => lkSfV2TcX64SccCert.sem G)
+        (gfΓ1b ro) g a b xs m Q E) := by
+  have hΨ1b : ∀ p a b xs m P E, m.inter ro.mem = ∅ → gfΨ1b ro p a b xs m P E →
+      gfΨ1b ro p a b xs m (fun r m' => m'.inter ro.mem = ∅ ∧ P r m') E := by
+    intro p a b xs m P E hd h _; obtain ⟨hca, ha, hb, hpl⟩ := h hd; subst ha; subst hb
+    exact ⟨hca, rfl, rfl, gf_canonPlain_roDisj ro _ _ _ xs m P E hd hpl⟩
+  have h1bP := v2Drv_foldFnEnv_roDisj_lift (gf_sfCanonΓL1_roDisj ro) hΨ1b
+    lkSfAccHookMod.fns lkSfAccHook_fns_wf
+  have h1bM : EnvPostMono (gfΓ1b ro) :=
+    foldFnEnv_postMono ro (gfΨ1b ro) lkSfAccHookMod.fns (gf_sfCanonΓL1_postMono ro)
+  refine ⟨fun g a b xs m P E hd h => ?_, fun g a b xs m P Q E h hImp =>
+    extendSemEnv_postMono _ h1bM (linkedCertSccTables_sem_postMono lkSfV2TcX64SccCert h1bM)
+      g a b xs m P Q E hImp h⟩
+  dsimp only [extendSemEnv] at h ⊢
+  by_cases hm : g ∈ lkSfTcEngineSccMod.fns.map Fn.name
+  · rw [ite_eq_left hm] at h ⊢; exact gf_tcCert_roDisj_lift h1bP g a b xs m P _ hd h
+  · rw [ite_eq_right hm] at h ⊢; exact h1bP g a b xs m P _ hd h
+
 /-! ## 4. Headline End-to-End `hDeclSoundNonInd`-Closed X64 Theorems on `lkSfV2KissatX64Img` -/
 
 /-- **Headline 1 — `hDeclSoundNonInd`-Closed All-4 Non-Inductive End-to-End X64 Grand Fusion on
@@ -2030,8 +2064,9 @@ completely discharges MR 202's `hDeclSoundNonInd` over ALL `4` non-inductive dec
 malformed streams, `lkSfV2SingleFileStd3NoMDataNoIndDom slabLen maxNativeArenaBytes`) under
 `Amd64.Native.byteSemRoRel8M` via REAL LIVE Kissat Mode-V (`mvLen = 2018#64 ≠ 0#64`,
 `hooks = blk + 400#64 ≠ 0#64`), with **ZERO `hDeclSoundNonInd`**, **ZERO `v2NonIndTcBridge`**,
-**ZERO `TcCastMeta`**, **ZERO memory-safety hooks**, and **ZERO `hA0`/`hM0`/`hSemA`/`hSemM`/`hΨA`**
-(parameterized only by `hSlabFit`, `hTcTriad`, `hChkTr`)! -/
+**ZERO external `TcCastMeta`**, **ZERO memory-safety hooks**, and
+**ZERO `hA0`/`hM0`/`hSemA`/`hSemM`/`hΨA`** (parameterized only by `hSlabFit`, `hTcTriad`,
+`hChkTr`)! -/
 theorem lkSfV2KissatX64_v2Std3_nonInd_closed_byteSemRoRel8M
     {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64)
     (hTcTriad : ∀ (baseAddr : Int64),
@@ -2040,10 +2075,11 @@ theorem lkSfV2KissatX64_v2Std3_nonInd_closed_byteSemRoRel8M
       let ro := lkSfV2KissatX64Img.roStateAtWith baseAddr (fun _ => none)
       let Ψ_tc : CodeSpecEnv := fun p a b xs m Q X =>
         m.inter ro.mem = ∅ → lkSfV2AccelCodeSpec lkSfV2X64CanonΓPlain ro p a b xs m Q X
-      ∀ (rt blk envRaw stRaw opsRaw : BitVec 64)
+      ∀ (rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64)
         (budSub bud : VBudget) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
         (lkenv : LkEnv) (env : Spec.VEnv) (okVal : List Nat → Prop),
-      rt ≠ 0#64 → opsRaw ≠ 0#64 → opsRaw + 48#64 ≠ 0#64 →
+      rt ≠ 0#64 → ctxRaw ≠ 0#64 → opsRaw ≠ 0#64 → opsRaw + 48#64 ≠ 0#64 →
+      lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI →
       WFStd3CastB (fun k => k ≤ 8) budSub bud env oc →
       TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv →
       TcCastMeta (fun k => k ≤ 8) bud env oc lkenv →
@@ -2061,11 +2097,41 @@ theorem lkSfV2KissatX64_v2Std3_nonInd_closed_byteSemRoRel8M
           TcLowerDefEqInvH Frame (fun k => k ≤ 8) bud env oc lkenv v
             (fun lps0 => ∃ us, us.length = lps0.length ∧ okVal us ∧ v = fun i => us.getD i 0)
             rt 0#64 stRaw tc (invH v tc) (sfTcCompiledExtEnv Ψ_tc)) ∧
-        (∀ {tc H0 extA R_keep F_rest lps0 m1} {us : List Nat},
+        (∀ {tc H0 extA ex0 hBag0 rest0 ed0 mH0 F_out0 lps0 m1}
+            {le0 err0 : BitVec 32} {us : List Nat},
+          let R_keep := bagAdd ex0 (bagAdd ed0.bag (bagAdd hBag0 rest0))
           tc ≠ 0#64 → us.length = lps0.length → okVal us →
-          v2NonIndTcAllocPostMem rt envRaw stRaw (blk + 400#64) tc H0 extA R_keep F_rest m1 →
-          ∃ Fr, invH (fun i => us.getD i 0) tc H0 Fr .empty lps0 128 m1 ∧
-            LiveFootprint H0 (HeapReach H0 (rcSupp R_keep))) ∧
+          v2AlignEnvInv (H0, extA) envRaw ed0 → LkEnvDataReflectsLkEnv H0 ed0 lkenv →
+          ((ed0.qi &&& 1#32) != 0#32) = lkenv.quotInit → ed0.tl.toNat = lkenv.trustLevel →
+          (∀ ent ∈ ed0.slots, (ent.state &&& 3#64) = 1#64 →
+            ∃ (nm : LkName) (ci : LkConstInfo),
+              LiveNameIn H0 ent.name nm ∧ ent.hash = nm.hash ∧
+              LiveCInfoIn H0 ent.cinfo ci ∧ ci.name = nm ∧ lkenv.find? nm = some ci) →
+          (∀ nm ci, lkenv.find? nm = some ci →
+            ∃ ent ∈ ed0.slots, (ent.state &&& 3#64) = 1#64 ∧
+              LiveNameIn H0 ent.name nm ∧ ent.hash = nm.hash ∧ LiveCInfoIn H0 ent.cinfo ci) →
+          (∃ pCb0 pExec0 nbTbl0 pins0 np0 rsl0 ev0 csH0 blkCap0 pinCap0 pes0 mvM0 ext_out0
+              mOut0 mTbl0,
+            ro.codeAddr "lk_sf_v2_accel_cb" = some pCb0 ∧
+            ro.codeAddr "lk_sf_corevm_exec_cb" = some pExec0 ∧
+            ro.addr "lk_sf_native_bin_table" = some nbTbl0 ∧
+            SfNativeBinTableMem ro [bvSolveVerifiedBin] nbTbl0 mTbl0 ∧
+            (∃ Rro, (Eq mTbl0 ⋆ Rro) ro.mem) ∧
+            v2MvBlkMem rt blk pCb0 pExec0 nbTbl0 pins0 np0 rsl0 ev0 csH0 blkCap0 pinCap0 pes0
+              mvM0 ext_out0 mOut0 (H0, extA) hBag0 mH0) →
+          m1.inter ro.mem = ∅ →
+          v2NonIndTcAllocPostMem rt envRaw stRaw (blk + 400#64) tc H0 extA R_keep
+            (lkSfCtxMem ctxRaw stRaw (blk + 400#64) 64#64 128#64 le0 0#32 ⋆
+             cell (t := i32) (opsRaw + 48#64) err0 ⋆
+             (ed0.mem (H0, extA) envRaw ⋆ Eq mH0 ⋆
+              cell64 opsRaw pChk ⋆ cell64 (opsRaw + 8#64) pES ⋆ cell64 (opsRaw + 16#64) pIP ⋆
+              cell64 (opsRaw + 24#64) pDE ⋆ cell64 (opsRaw + 32#64) pAI ⋆
+              cell64 (opsRaw + 40#64) ctxRaw ⋆ cell (t := i32) (opsRaw + 52#64) 0#32 ⋆ F_out0))
+            m1 →
+          ∃ (H_post : LkHeapMap) (Fr : Frame),
+            LkHeapLeOn (HeapReach H0 (rcSupp R_keep)) H0 H_post ∧
+            invH (fun i => us.getD i 0) tc H_post Fr .empty lps0 128 m1 ∧
+            LiveFootprint H_post (HeapReach H_post (rcSupp R_keep))) ∧
         (∀ {tc r H_tc Fr lps0 m2} {us : List Nat},
           tc ≠ 0#64 → us.length = lps0.length → okVal us →
           invH (fun i => us.getD i 0) tc H_tc Fr .empty lps0 128 m2 →
@@ -2077,19 +2143,31 @@ theorem lkSfV2KissatX64_v2Std3_nonInd_closed_byteSemRoRel8M
       let Ψ_ad := lkSfV2AdCodeSpec lkSfV2X64CanonΓPlain lkSfV2X64CanonΓPre
         (lkSfCoreVmCodeSpec lkSfV2X64CanonΓPlain) ro
       ∀ {rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64}
-        {budSub bud : VBudget} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
-        {lkenv : LkEnv} {env : Spec.VEnv} {H0 : LkHeapMap} {extA : AllocMap}
+        {cCap oCap : Nat} {budSub bud : VBudget}
+        {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv} {env : Spec.VEnv}
+        {H0 : LkHeapMap} {extA : AllocMap} {exA hBA restA : Bag}
         {edA : LkDecodeEnvData} {tdA : LkDecodeTcStateData} {ePtr lpPtr : BitVec 64}
         {eE : LkExpr} {lps0 : List LkName} {m0 : Mem 64},
-      WFStd3CastB (fun k => k ≤ 8) budSub bud env oc →
-      TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv →
-      lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI →
-      LiveExprIn H0 ePtr eE → LiveLpsIn H0 lpPtr lps0 →
-      lps0.Nodup → lkExprLC eE →
-      (∃ R, (LkTwoZoneExtInv rt H0 LkPersistMap.empty extA ⋆ edA.mem (H0, extA) envRaw ⋆
-        tdA.mem (H0, extA) stRaw rt 0#64 envRaw ⋆
-        lkSfCtxMem ctxRaw stRaw (blk + 400#64) 64#64 128#64 0#32 0#32 ⋆
-        cell (t := i32) (opsRaw + 48#64) 0#32 ⋆ R) m0) →
+      lkSfV2AdOpsRoMatch ro pChk pES pIP pDE pAI → 40 ≤ cCap → 56 ≤ oCap →
+      LiveExprIn H0 ePtr eE → HeapReach H0 (fun q => 0 < restA q) ePtr →
+      LiveLpsIn H0 lpPtr lps0 → HeapReach H0 (fun q => 0 < restA q) lpPtr →
+      lps0.Nodup → lkExprLC eE → m0.inter ro.mem = ∅ →
+      LkEnvDataReflectsLkEnv H0 edA lkenv →
+      SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H0 m0 →
+      v2AdAlignRunMem rt (blk + 400#64) envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI
+        (fun st hB mHx =>
+          (∃ pCb0 pExec0 nbTbl0 pins0 np0 rsl0 ev0 csH0 blkCap0 pinCap0 pes0 mvM0 ext_out0
+              mOut0 mTbl0,
+            ro.codeAddr "lk_sf_v2_accel_cb" = some pCb0 ∧
+            ro.codeAddr "lk_sf_corevm_exec_cb" = some pExec0 ∧
+            ro.addr "lk_sf_native_bin_table" = some nbTbl0 ∧
+            SfNativeBinTableMem ro [bvSolveVerifiedBin] nbTbl0 mTbl0 ∧
+            (∃ Rro, (Eq mTbl0 ⋆ Rro) ro.mem) ∧
+            v2MvBlkMem rt blk pCb0 pExec0 nbTbl0 pins0 np0 rsl0 ev0 csH0 blkCap0 pinCap0 pes0
+              mvM0 ext_out0 mOut0 st hB mHx) ∧
+          st.2 ctxRaw = some cCap ∧ st.2 opsRaw = some oCap)
+        restA (region (ctxRaw + 40#64) (cCap - 40) ⋆ region (opsRaw + 56#64) (oCap - 56))
+        H0 extA exA hBA edA tdA 0#32 0#32 m0 →
       Ψ_ad pChk [i64, i64, i32, i64, i64, i64] [i64]
         (ctxRaw, envRaw, 1#32, ePtr, lpPtr, opsRaw + 48#64, ()) m0
         (fun (r, ()) _ => r ≠ 0#64 →
@@ -2113,6 +2191,7 @@ theorem lkSfV2KissatX64_v2Std3_nonInd_closed_byteSemRoRel8M
   obtain ⟨pCb, pExec, tblPtr, cntPtr, mvPtr, mvLenPtr, mTbl, hTblPair, hTblAddr, hCntAddr,
     hCntMem, hMvAddr, hMvNe, hMvMem, hMvLenAddr, hMvLenMem, hCbAddr, hCb0, hTblNe, hExAddr,
     hAdOps, hAdRo⟩ := gf_x64_ro_and_adRo baseAddr halign hfit
+  have ⟨hPresL2, hMonoL2⟩ := gf_x64_l2_pres_and_mono ro
   exact gfNonInd_checkSingleFileStd3_closed lkSfV2X64CanonDeps
     lkSfV2TcX64BudgetApi lkSfV2TcX64PlainBudgetApi gfNiX64_tcScc_sub_budgetMod ro
     (lkSfNativeBinsCodeSpec ro [bvSolveVerifiedBin]) (gfΨ1b ro) sfBotCodeSpec (gfΨ1b ro)
@@ -2121,7 +2200,7 @@ theorem lkSfV2KissatX64_v2Std3_nonInd_closed_byteSemRoRel8M
     h1E h1Ro hShort hGd hStInit hStDest hHkInit hΨAdM hΨAdA hM0 hA0
     (gf_pre_roDisj ro) (gf_Ψad_roDisj ro)
     (gf_nativeBins_mono ro) (gf_x64_Ψ1b_mono ro hDisjCb) (fun _ _ _ _ _ _ _ h => h)
-    (fun _ _ _ _ _ _ _ h => h)
+    hPresL2 hMonoL2 (fun _ _ _ _ _ _ _ h => h)
     (fun x m0 Q1 Q2 _ _ h hImp => gf_x64_l2Plain_pm ro _ _ _ x m0 Q1 Q2 _ hImp h)
     (fun x m0 Q1 Q2 _ _ h hImp => gf_x64_l2Plain_pm ro _ _ _ x m0 Q1 Q2 _ hImp h)
     hTblPair hTblAddr hCntAddr hCntMem hMvAddr hMvNe hMvMem hMvLenAddr hMvLenMem
@@ -2134,8 +2213,9 @@ theorem lkSfV2KissatX64_v2Std3_nonInd_closed_byteSemRoRel8M
       gf_accelCbEnv_le_canonPlain ro _ _ _ xs m0 Q X (h hd)⟩)
     hAdRo hAdOps
     (hTcTriad baseAddr halign hfit)
-    (fun hwf htr hRo h1 h2 h3 h4 h5 =>
-      gf_adCode_le_gfΨad ro _ _ _ _ _ _ _ (hChkTr baseAddr halign hfit hwf htr hRo h1 h2 h3 h4 h5))
+    (fun hRo hc40 ho56 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
+      gf_adCode_le_gfΨad ro _ _ _ _ _ _ _
+        (hChkTr baseAddr halign hfit hRo hc40 ho56 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10))
     hSlabFit (by unfold maxNativeArenaBytes; decide)
 
 /-- **Headline 2 — 100% Zero-Hook Pure Non-Inductive End-to-End X64 Grand Fusion on Real
@@ -2147,8 +2227,11 @@ maxNativeArenaBytes` (100% of malformed streams, empty `LKSF` `[]`, `.quotDecl` 
 accepted non-empty `def idProp : Prop → Prop := fun P => P` and
 `theorem idPropThm : ∀ P : Prop, P → P := fun _ h => h`!), executing the REAL LIVE Kissat Mode-V
 branch (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`), proves simultaneous total memory
-safety (`XPost := False`, `0` leaks, `8`-byte `hits`) + full semantic soundness + declaration
-containment + logical consistency! -/
+safety (`XPost := False`, `0` leaks, `8`-byte `hits`) + declaration containment + `WFStd3CastB`
+consistency (`.quotDecl` has full unconditional CIC soundness; pure `.defnDecl` / `.thmDecl` close
+under `okVal := fun _ => False` via syntactic `gfPureExpr_tr` + TC memory safety + `std3` gate +
+freshness, preserving consistency via `bud'.okConst = False` rather than compiled TC typing
+soundness)! -/
 theorem lkSfV2KissatX64_v2Std3_pureNonInd_zeroHyp_byteSemRoRel8M
     {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64) :
     lkSfV2KissatX64Img.Spec Amd64.Native.byteSemRoRel8M
@@ -2188,67 +2271,6 @@ theorem lkSfV2KissatX64_v2Std3_pureNonInd_zeroHyp_byteSemRoRel8M
 
 /-! ## 5. Compile-Time `#eval`-Verified ZERO-Hypothesis Concrete Accepted `defnDecl` / `thmDecl`
   X64 Witness (`lkSfV2GfNonIndCloseX64_zero_hyp_witness`) -/
-
-private def gfIdPropVal : LkDefinitionVal :=
-  ⟨⟨lkStrName1 "idProp", [],
-    .forallE (lkStrName1 "P") (.sort .zero) (.sort .zero) .default⟩,
-   .lam (lkStrName1 "P") (.sort .zero) (.bvar 0) .default,
-   .opaqueHint, .safeDef, []⟩
-
-private def gfIdPropDecl : LkDecl := .defnDecl gfIdPropVal
-
-private def gfIdPropLksfBytes : List UInt8 :=
-  encLksfStream [.anon, .str 0 "idProp", .str 0 "P"] [.zero]
-    [.sort 0, .bvar 0, .forallE 2 0 0 0, .lam 2 0 1 0]
-    [.defnDecl 1 [] 2 3 0 0 1]
-
-private def gfIdPropThmVal : LkTheoremVal :=
-  ⟨⟨lkStrName1 "idPropThm", [],
-    .forallE (lkStrName1 "P") (.sort .zero)
-      (.forallE (lkStrName1 "h") (.bvar 0) (.bvar 1) .default) .default⟩,
-   .lam (lkStrName1 "P") (.sort .zero)
-     (.lam (lkStrName1 "h") (.bvar 0) (.bvar 0) .default) .default,
-   []⟩
-
-private def gfIdPropThmDecl : LkDecl := .thmDecl gfIdPropThmVal
-
-private def gfIdPropThmLksfBytes : List UInt8 :=
-  encLksfStream [.anon, .str 0 "idPropThm", .str 0 "P", .str 0 "h"] [.zero]
-    [.sort 0, .bvar 0, .bvar 1, .forallE 3 1 2 0, .forallE 2 0 3 0,
-     .lam 3 1 1 0, .lam 2 0 5 0]
-    [.thmDecl 1 [] 4 6]
-
-private def gfBothLksfBytes : List UInt8 :=
-  encLksfStream [.anon, .str 0 "idProp", .str 0 "idPropThm", .str 0 "P", .str 0 "h"] [.zero]
-    [.sort 0, .bvar 0, .bvar 1, .forallE 3 0 0 0, .lam 3 0 1 0,
-     .forallE 4 1 2 0, .forallE 3 0 5 0, .lam 4 1 1 0, .lam 3 0 7 0]
-    [.defnDecl 1 [] 3 4 0 0 1, .thmDecl 2 [] 6 8]
-
-private theorem gf_ne_str1 (a b : String) (hne : a.toUTF8.data.toList ≠ b.toUTF8.data.toList) :
-    lkStrName1 a ≠ lkStrName1 b := fun he => by
-  have hv := congrArg lkNameToVName he
-  simp only [lkNameToVName_lkStrName1, VName.mkStr1, VName.str.injEq,
-    LeanQbe.T.Examples.LeanKernel.Spec.byteArray_toList_eq_data_toList] at hv
-  exact hne hv.2
-
-private theorem gf_ne_str1_str2 (a p s : String) : lkStrName1 a ≠ lkStrName2 p s := fun he => by
-  have hv := congrArg lkNameToVName he
-  simp [lkNameToVName_lkStrName1, lkNameToVName_lkStrName2, VName.mkStr1, VName.mkStr2] at hv
-
-private theorem gf_idProp_gate_ok :
-    LkDeclStd3GateOk LkHeapMap.empty LkDecodeEnvData.empty gfIdPropDecl :=
-  ⟨rfl,
-   ⟨gf_ne_str1 "idProp" "Quot" (by decide), gf_ne_str1_str2 "idProp" "Quot" "mk",
-    gf_ne_str1_str2 "idProp" "Quot" "lift", gf_ne_str1_str2 "idProp" "Quot" "ind"⟩,
-   ⟨gf_ne_str1 "idProp" "Eq" (by decide), gf_ne_str1 "idProp" "Iff" (by decide),
-    gf_ne_str1 "idProp" "Nonempty" (by decide), gf_ne_str1 "idProp" "False" (by decide)⟩⟩
-
-private theorem gf_idPropThm_gate_ok :
-    LkDeclStd3GateOk LkHeapMap.empty LkDecodeEnvData.empty gfIdPropThmDecl :=
-  ⟨⟨gf_ne_str1 "idPropThm" "Quot" (by decide), gf_ne_str1_str2 "idPropThm" "Quot" "mk",
-    gf_ne_str1_str2 "idPropThm" "Quot" "lift", gf_ne_str1_str2 "idPropThm" "Quot" "ind"⟩,
-   ⟨gf_ne_str1 "idPropThm" "Eq" (by decide), gf_ne_str1 "idPropThm" "Iff" (by decide),
-    gf_ne_str1 "idPropThm" "Nonempty" (by decide), gf_ne_str1 "idPropThm" "False" (by decide)⟩⟩
 
 private theorem gf_pure_dom_of_dec {bs : List UInt8} {ds : List LkDecl}
     (hDec : sfDecodeFilePure bs = some ds)
@@ -2318,116 +2340,33 @@ private theorem gf_badHdr_pure_dom :
   refine ⟨⟨⟨⟨⟨by rw [hSz1]; decide, ?_⟩, by decide⟩, hSz1⟩, trivial⟩, trivial⟩
   rw [hS, hSc]; exact hFitB
 
-private theorem gf_both_sound_constructive : SfBytesSoundDeclContainsCastB8 gfBothLksfBytes := by
-  refine ⟨[gfIdPropDecl, gfIdPropThmDecl], gf_both_dom.1, ?_⟩
-  have hTr0 : TrEnvCastB (fun k => k ≤ 8) VBudget.empty VBudget.empty Spec.VEnv.empty
-      (fun _ _ _ _ _ _ => False) {} := trEnvCastB_empty rfl (fun _ _ h => h)
-  have hAl0 : EnvFreshAligned ({} : LkEnv) Spec.VEnv.empty := envFreshAligned_empty
-  have hRef0 : UnivV2Std3GateWpTop.LkEnvDataReflectsLkEnv LkHeapMap.empty
-      LkDecodeEnvData.empty {} := fun _ _ ⟨_, hs, _⟩ => nomatch hs
-  have hPol1 : Std3DeclPolicy Spec.VEnv.empty {} gfIdPropDecl :=
-    UnivV2CapstoneSoundStepGates.lkDeclStd3GateOk_to_std3DeclPolicy_noNonHook
-      gf_idProp_gate_ok hRef0 (fun _ _ h => by cases h)
-  obtain ⟨ty1', htrTy1, hwfTy1, hCty1⟩ := gfPureExpr_tr (env := Spec.VEnv.empty) (lkenv := {})
-    (lps := []) (Δ := .empty) (e := gfIdPropVal.toConstantVal.type) (fun _ h => nomatch h)
-    (by decide)
-  obtain ⟨val1', htrVal1, hwfVal1, hCval1⟩ := gfPureExpr_tr (env := Spec.VEnv.empty) (lkenv := {})
-    (lps := []) (Δ := .empty) (e := gfIdPropVal.value) (fun _ h => nomatch h) (by decide)
-  have hHasF : ∀ (p : VName → Bool) (e : VExpr), e.hasConst (fun _ => true) = false →
-      e.hasConst p = false := by
-    intro p e; induction e with
-    | bvar _ | sort _ => intro _; rfl
-    | const _ _ => intro h; simp [VExpr.hasConst] at h
-    | app _ _ ih1 ih2 | lam _ _ ih1 ih2 | forallE _ _ ih1 ih2 =>
-      intro h; simp only [VExpr.hasConst, Bool.or_eq_false_iff] at h ⊢; exact ⟨ih1 h.1, ih2 h.2⟩
-  let nm1 := lkNameToVName gfIdPropVal.toConstantVal.name
-  let env1 := (Spec.VEnv.empty.addConstRaw nm1 ⟨0, ty1'⟩).addDefEq
-    ⟨0, .const nm1 (VLevel.params 0), val1', ty1'⟩
-  have hStep1 := ad_addDeclCastB_defn8 (budSub := VBudget.empty) (bud := VBudget.empty)
-    (env := Spec.VEnv.empty) (oc := fun _ _ _ _ _ _ => False) (nm := nm1) (uv := 0)
-    (ty' := ty1') (val' := val1') (okVal := fun _ => False) hTr0.wf_cast.sub_le rfl
-    (hPol1.2 ty1' val1') hwfTy1 hwfVal1 (hHasF _ _ hCty1) (hHasF _ _ hCval1)
-    (fun _ _ hf => False.elim hf)
-  have hwf1 := WFStd3CastB.decl hTr0.wf_cast hStep1; have hle1 := hStep1.le
-  let lke1 : LkEnv :=
-    { ({} : LkEnv) with constants := [(gfIdPropVal.toConstantVal.name, .defnInfo gfIdPropVal)] }
-  have hAdd1 : ({} : LkEnv).addConst (.defnInfo gfIdPropVal) = some lke1 := rfl
-  have hTr1 := trEnvCastB_addConst_cic hTr0 hwf1 hle1 hAdd1 List.nodup_nil htrTy1
-    (by simp [Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, LkConstInfo.name,
-      LkConstInfo.toConstantVal, gfIdPropVal, nm1])
-    (fun dv0 hci _ => by injection hci with hEq; subst hEq; exact ⟨val1', htrVal1, Or.inr rfl⟩)
-  have hAl1 : EnvFreshAligned lke1 env1 := envFreshAligned_addDefn hAl0 hAdd1
-  have hNe12 : gfIdPropVal.toConstantVal.name ≠ gfIdPropThmVal.toConstantVal.name :=
-    gf_ne_str1 "idProp" "idPropThm" (by decide)
-  have hFresh2Lk : lke1.find? gfIdPropThmVal.toConstantVal.name = none := by
-    simp [lke1, LkEnv.find?, beq_iff_eq, hNe12]
-  have hFresh2V := hAl1 _ hFresh2Lk
-  have hRef1 : UnivV2Std3GateWpTop.LkEnvDataReflectsLkEnv LkHeapMap.empty LkDecodeEnvData.empty
-      lke1 := fun _ _ ⟨_, hs, _⟩ => nomatch hs
-  have hPol2 : Std3DeclPolicy env1 lke1 gfIdPropThmDecl :=
-    UnivV2CapstoneSoundStepGates.lkDeclStd3GateOk_to_std3DeclPolicy_noNonHook
-      gf_idPropThm_gate_ok hRef1 (fun _ _ h => by cases h)
-  obtain ⟨ty2', htrTy2, hwfTy2, hCty2⟩ := gfPureExpr_tr (env := env1) (lkenv := lke1) (lps := [])
-    (Δ := .empty) (e := gfIdPropThmVal.toConstantVal.type) (fun _ h => nomatch h) (by decide)
-  obtain ⟨val2', htrVal2, hwfVal2, hCval2⟩ := gfPureExpr_tr (env := env1) (lkenv := lke1)
-    (lps := []) (Δ := .empty) (e := gfIdPropThmVal.value) (fun _ h => nomatch h) (by decide)
-  let nm2 := lkNameToVName gfIdPropThmVal.toConstantVal.name
-  let bS1 := budDefn8Sub VBudget.empty nm1 0 ty1' val1' (fun _ => False)
-  let b1 := budDefn8 VBudget.empty nm1 0 ty1' val1' (fun _ => False)
-  let oc1 := fun I np ni nf nrecs curIdx =>
-    False ∨ DeclOneCtorField (.defn nm1 0 ty1' val1') I np ni nf nrecs curIdx
-  have hSubLE1 := hwf1.sub_le
-  have hStep2 : AddDeclCastB (fun k => k ≤ 8) bS1 b1 env1 oc1 (.thm nm2 0 ty2' val2')
-      (budThm8 bS1 nm2 (fun _ => False)) (budThm8 b1 nm2 (fun _ => False))
-      (env1.addConstRaw nm2 ⟨0, ty2'⟩) :=
-    .thm hFresh2V (hPol2 ty2' val2') hwfTy2 hwfVal2 (hHasF _ _ hCty2) (hHasF _ _ hCval2)
-      (by funext c us; dsimp only [budThm8, bS1, b1]; rw [hSubLE1.1]) hSubLE1.2
-      (fun c us hne hok => by dsimp only [budThm8] at hok; rwa [ite_eq_right hne] at hok)
-      (fun _ _ h => h) (fun _ _ h => h)
-      (fun _ _ hok => by dsimp only [budThm8] at hok; rw [ite_eq_left rfl] at hok; exact hok.elim)
-  have hwf2 := WFStd3CastB.decl hwf1 hStep2; have hle2 := hStep2.le
-  let lke2 : LkEnv :=
-    { lke1 with constants := (gfIdPropThmVal.toConstantVal.name, .thmInfo gfIdPropThmVal) ::
-        lke1.constants }
-  have hAdd2 : lke1.addConst (.thmInfo gfIdPropThmVal) = some lke2 := by
-    simp [LkEnv.addConst, LkEnv.contains, LkConstInfo.name, LkConstInfo.toConstantVal, hFresh2Lk,
-      lke2]
-  have hTr2 := trEnvCastB_addConst_cic hTr1 hwf2 hle2 hAdd2 List.nodup_nil htrTy2
-    (by simp [nm2, Spec.VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal,
-      gfIdPropThmVal]) (fun _ hc => by cases hc)
-  have hAl2 : EnvFreshAligned lke2 (env1.addConstRaw nm2 ⟨0, ty2'⟩) :=
-    envFreshAligned_addConstRaw hAl1 hAdd2
-  have hCont1Lk : LkEnvContainsDecl lke2 gfIdPropDecl := by
-    intro nm hnm; simp only [gfIdPropDecl, lkDeclDeclaredNames, List.mem_singleton] at hnm
-    subst hnm; exact ⟨.defnInfo gfIdPropVal, by simp [lke2, lke1, LkEnv.find?, beq_iff_eq,
-      hNe12.symm]⟩
-  have hCont2Lk := lkEnvContainsDecl_thm_of_addConst hAdd2
-  refine ⟨_, _, _, lke2, _, hwf2, hTr2, hAl2, Spec.VEnv.le_trans hle1 hle2,
-    fun hF => wfStd3CastB_consistent_bounded hwf2 hF, fun d hd => ?_⟩
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
-  rcases hd with rfl | rfl
-  · exact ⟨hCont1Lk, lkEnvContainsDecl_to_vEnv hTr2 hCont1Lk⟩
-  · exact ⟨hCont2Lk, lkEnvContainsDecl_to_vEnv hTr2 hCont2Lk⟩
-
 /-- **Compile-Time `#eval`-Verified ZERO-Hypothesis (`raw & whnf isForall = false`) Concrete
 Accepted `defnDecl` / `thmDecl` X64 Grand Fusion Witness
 (`lkSfV2GfNonIndCloseX64_zero_hyp_witness`):**
-unconditionally instantiates our `hDeclSoundNonInd`-closed Grand Fusion theorem directly on the
-REAL compiled `1,345`-fn `670 KB` `8 MiB`-stack Kissat-enabled x86-64 binary `lkSfV2KissatX64Img`
-under `Amd64.Native.byteSemRoRel8M` via REAL LIVE Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`):
+unconditionally instantiates Headline 2 directly on the REAL compiled `1,345`-fn `670 KB`
+`8 MiB`-stack Kissat-enabled x86-64 binary `lkSfV2KissatX64Img` under `Amd64.Native.byteSemRoRel8M`
+via REAL LIVE Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`):
 1. Full zero-hook `lkSfV2KissatX64Img.Spec Amd64.Native.byteSemRoRel8M
    (lkSfV2SingleFileStd3NoMDataPureNonIndDom (1024 * 1024) maxNativeArenaBytes) ...
-   lkSfV2SingleFileStd3DeclContainsPost`;
+   lkSfV2SingleFileStd3DeclContainsPost` (total memory safety + `XPost := False` + `0` leaks);
 2. **Real accepted non-empty `.defnDecl` (`def idProp : Prop → Prop := fun P => P`)**:
-   decoded exact stream, `LkDeclStd3GateOk` acceptance from the empty initial env, AND
-   `Returns → total memory safety ∧ (rc = 0 → SfBytesSoundDeclContainsCastB8)`;
+   `sfDecodeFilePure gfIdPropLksfBytes = some [gfIdPropDecl]`, `LkDeclStd3GateOk` acceptance from
+   the empty initial env, AND `Returns → obs.outs.size = 1 ∧ obs.outs[0]!.length = 8 ∧
+   (obs.rc = 0#64 → SfBytesSoundDeclContainsCastB8 gfIdPropLksfBytes)` (with total memory safety
+   from conjunct 1);
 3. **Real accepted non-empty `.thmDecl` (`theorem idPropThm : ∀ P : Prop, P → P := fun _ h => h`)**:
-   decoded exact stream, `LkDeclStd3GateOk` acceptance from the empty initial env, AND
-   `Returns → total memory safety ∧ (rc = 0 → SfBytesSoundDeclContainsCastB8)`;
+   `sfDecodeFilePure gfIdPropThmLksfBytes = some [gfIdPropThmDecl]`, `LkDeclStd3GateOk` acceptance
+   from the empty initial env, AND `Returns → obs.outs.size = 1 ∧ obs.outs[0]!.length = 8 ∧
+   (obs.rc = 0#64 → SfBytesSoundDeclContainsCastB8 gfIdPropThmLksfBytes)` (with total memory safety
+   from conjunct 1);
 4. **Real accepted multi-decl stream `[idProp, idPropThm]`**:
-   `Returns → total memory safety ∧ (rc = 0 → SfBytesSoundDeclContainsCastB8)` PLUS constructive
-   non-vacuity witness `SfBytesSoundDeclContainsCastB8 gfBothLksfBytes` (consistent `WFStd3CastB`
-   env containing BOTH `idProp` and `idPropThm` with `¬ ∃ t, HasTypeCastB ... False`);
+   `sfDecodeFilePure gfBothLksfBytes = some [gfIdPropDecl, gfIdPropThmDecl]`, constructive
+   non-vacuity witness `SfBytesSoundDeclContainsCastB8 gfBothLksfBytes` (proved in
+   `gf_both_sound_constructive` with REAL `HasTypeCastB` `okVal := fun _ => True` typing
+   derivations for BOTH `idProp` and `idPropThm` plus `¬ ∃ t, HasTypeCastB ... False`), AND
+   `Returns → obs.outs.size = 1 ∧ obs.outs[0]!.length = 8 ∧
+   (obs.rc = 0#64 → SfBytesSoundDeclContainsCastB8 gfBothLksfBytes)` (with total memory safety
+   from conjunct 1);
 5. **Adversarial malformed stream `bs_kissat_bad_hdr`**:
    `Returns → obs.outs.size = 1 ∧ obs.outs[0]!.length = 8 ∧ obs.rc ≠ 0#64`! -/
 theorem lkSfV2GfNonIndCloseX64_zero_hyp_witness :

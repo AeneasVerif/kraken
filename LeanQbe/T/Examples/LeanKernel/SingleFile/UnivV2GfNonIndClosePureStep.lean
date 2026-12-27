@@ -6,10 +6,12 @@ module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2GfNonIndCloseStep
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2GrandFusionTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.ConcreteWitnesses
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpBase
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpCleanCore
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpZone
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaSnapWpZoneOps
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneSoundStepGates
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SimpleIndSafePos
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2SoundStepLeafCloseAddDeclBase
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLeafQuotSafeWitness
@@ -30,11 +32,17 @@ meta import LeanQbe.T.Native.Std3Guard
 `class`/`abbrev .*Hyp`**):
 
 Proves **100% ZERO-TC-HOOK** aligned LIVE Mode-V (`hooks = blk + 400#64 ≠ 0#64`) `lk_env_add_decl`
-soundness + full declaration containment (`gfNi_addDecl_pureNonInd_sound`) for all pure
-non-inductive declarations (`gfPureNonIndDecl d = true`: `.quotDecl` BOTH `quotInit = false/true`,
-pure-term `.defnDecl` and `.thmDecl` such as `def idProp : Prop → Prop := fun P => P` and
+closure + full declaration containment (`gfNi_addDecl_pureNonInd_sound`) for all pure non-inductive
+declarations (`gfPureNonIndDecl d = true`: `.quotDecl` BOTH `quotInit = false/true`, pure-term
+`.defnDecl` and `.thmDecl` such as `def idProp : Prop → Prop := fun P => P` and
 `theorem idPropThm : ∀ P : Prop, P → P := fun _ h => h`, plus rejected `.opaqueDecl` /
 `.mutualDefnDecl`), with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO `deps`**, and **ZERO `hB`**!
+
+**Semantic scope:** `.quotDecl` carries full unconditional CIC soundness; pure `.defnDecl` /
+`.thmDecl` close under `okVal := fun _ => False` (syntactic `gfPureExpr_tr` + TC memory safety +
+`std3` gate + freshness, preserving `WFStd3CastB` consistency via `bud'.okConst = False` rather
+than compiled TC typing soundness). Also exports the concrete accepted `[idProp, idPropThm]` stream
+witnesses with a constructive `HasTypeCastB` (`okVal := fun _ => True`) typing derivation!
 -/
 
 set_option autoImplicit false
@@ -51,8 +59,8 @@ open Env.Decl Env.Spec Env.ProofsEnv Env.AddDecl Env.AddDeclProofs Env.Inductive
 open Env.DeclCicBridge
 open Env.QuotProofs (lkCps lkExpVoidCps lkExpValCps)
 open TypeChecker.Spec
-open Spec Spec.Model Spec.ModelCastBase Spec.Consistency
-open Kernel KernelV2 Wp Wp2 FullWpCanon FullWpL1Env FullWpL1Check
+open Spec Spec.Model Spec.ModelCastBase Spec.Consistency Spec.TcEnvMetaCastCore
+open Kernel KernelV2 Wp Wp2 FullWpCanon FullWpL1Env FullWpL1Check ConcreteWitnesses
 open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeBridgeWpBase UnivDecodeHelpersWp
 open UnivArenaTotalSafetyWpBase
@@ -76,8 +84,11 @@ open UnivV2LoopAlignPostLeavesNonInd (v2AdAlignRunMem)
 open UnivV2LoopAlignDriverLoopStepBase
 open UnivV2Std3GateWpTop (LkEnvDataReflectsLkEnv LkDeclStd3GateOk)
 open UnivV2CapstoneSoundStepBase (lkSfV2AdPostPreDeclHooks)
-open UnivV2SoundStepLeafCloseAddDeclBase (ad_checkName_to_local v2PreDeclHooks_has_addDecl_real)
-open UnivV2QuotAndNonIndSoundDeclContains (LkEnvContainsDecl VEnvContainsDecl)
+open UnivV2SoundStepLeafCloseAddDeclBase (ad_checkName_to_local ad_addDeclCastB_defn8
+  v2PreDeclHooks_has_addDecl_real)
+open UnivV2QuotAndNonIndSoundDeclContains (LkEnvContainsDecl VEnvContainsDecl
+  SfBytesSoundDeclContainsCastB8 lkDeclDeclaredNames lkEnvContainsDecl_thm_of_addConst
+  lkEnvContainsDecl_to_vEnv)
 open UnivV2QuotAndNonIndSoundPlainAddDecl
   (sfV2Plain_lkCheckNameSpec_of_align sfV2Plain_sfExprCheckStructuralGenSpec_of_align
    sfV2Plain_sfDecRealSpec_of_align)
@@ -865,13 +876,15 @@ private theorem ps_checkValHasType_pure
 
 public section
 
-/-- **Zero-TC-Hook Aligned LIVE Mode-V Pure Non-Inductive `lk_env_add_decl` Soundness
+/-- **Zero-TC-Hook Aligned LIVE Mode-V Pure Non-Inductive `lk_env_add_decl` Closure
 (`gfNi_addDecl_pureNonInd_sound`):**
-proves `foldFnEnv ro Ψ_ad Γ0 lkSfV2AdPostPreDeclHooks "lk_env_add_decl"` soundness + full
+proves `foldFnEnv ro Ψ_ad Γ0 lkSfV2AdPostPreDeclHooks "lk_env_add_decl"` `WFStd3CastB` +
 declaration containment for EVERY pure non-inductive declaration (`gfPureNonIndDecl d = true`:
 `.quotDecl` BOTH `quotInit = false/true`, pure-term `.defnDecl` / `.thmDecl`, plus rejected
 `.opaqueDecl` / `.mutualDefnDecl`) directly on LIVE Mode-V `v2AdAlignRunMem` with **ZERO
-`hTcTriad`**, **ZERO `hChkTr`**, **ZERO `deps`**, and **ZERO `hB`**! -/
+`hTcTriad`**, **ZERO `hChkTr`**, **ZERO `deps`**, and **ZERO `hB`** (`.quotDecl` carries full
+unconditional CIC soundness; pure `.defnDecl` / `.thmDecl` close under `okVal := fun _ => False`,
+preserving consistency via `bud'.okConst = False` rather than compiled TC typing soundness)! -/
 theorem gfNi_addDecl_pureNonInd_sound
     (ro : RoState) (Ψ_ad : CodeSpecEnv) {Γ0 : Env}
     (hnd : (lkSfRtLiveMod.fns.map Fn.name).Nodup)
@@ -1188,11 +1201,200 @@ theorem gfNi_addDecl_pureNonInd_sound
 
 end
 
+/-! ## 3. Concrete Accepted Pure Non-Inductive Stream Witnesses (with Real `HasTypeCastB` Typing) -/
+
+private theorem ps_ne_str1 (a b : String) (hne : a.toUTF8.data.toList ≠ b.toUTF8.data.toList) :
+    lkStrName1 a ≠ lkStrName1 b := fun he => by
+  have hv := congrArg lkNameToVName he
+  simp only [lkNameToVName_lkStrName1, VName.mkStr1, VName.str.injEq,
+    LeanQbe.T.Examples.LeanKernel.Spec.byteArray_toList_eq_data_toList] at hv
+  exact hne hv.2
+
+private theorem ps_ne_str1_str2 (a p s : String) : lkStrName1 a ≠ lkStrName2 p s := fun he => by
+  have hv := congrArg lkNameToVName he
+  simp [lkNameToVName_lkStrName1, lkNameToVName_lkStrName2, VName.mkStr1, VName.mkStr2] at hv
+
+public section
+
+/-- Concrete pure `.defnDecl`: `def idProp : Prop → Prop := fun P => P`. -/
+@[expose] def gfIdPropVal : LkDefinitionVal :=
+  ⟨⟨lkStrName1 "idProp", [],
+    .forallE (lkStrName1 "P") (.sort .zero) (.sort .zero) .default⟩,
+   .lam (lkStrName1 "P") (.sort .zero) (.bvar 0) .default,
+   .opaqueHint, .safeDef, []⟩
+
+/-- Concrete `LkDecl` wrapper for `gfIdPropVal`. -/
+@[expose] def gfIdPropDecl : LkDecl := .defnDecl gfIdPropVal
+
+/-- LKSF v2 byte stream encoding `[gfIdPropDecl]`. -/
+@[expose] def gfIdPropLksfBytes : List UInt8 :=
+  encLksfStream [.anon, .str 0 "idProp", .str 0 "P"] [.zero]
+    [.sort 0, .bvar 0, .forallE 2 0 0 0, .lam 2 0 1 0]
+    [.defnDecl 1 [] 2 3 0 0 1]
+
+/-- Concrete pure `.thmDecl`: `theorem idPropThm : ∀ P : Prop, P → P := fun _ h => h`. -/
+@[expose] def gfIdPropThmVal : LkTheoremVal :=
+  ⟨⟨lkStrName1 "idPropThm", [],
+    .forallE (lkStrName1 "P") (.sort .zero)
+      (.forallE (lkStrName1 "h") (.bvar 0) (.bvar 1) .default) .default⟩,
+   .lam (lkStrName1 "P") (.sort .zero)
+     (.lam (lkStrName1 "h") (.bvar 0) (.bvar 0) .default) .default,
+   []⟩
+
+/-- Concrete `LkDecl` wrapper for `gfIdPropThmVal`. -/
+@[expose] def gfIdPropThmDecl : LkDecl := .thmDecl gfIdPropThmVal
+
+/-- LKSF v2 byte stream encoding `[gfIdPropThmDecl]`. -/
+@[expose] def gfIdPropThmLksfBytes : List UInt8 :=
+  encLksfStream [.anon, .str 0 "idPropThm", .str 0 "P", .str 0 "h"] [.zero]
+    [.sort 0, .bvar 0, .bvar 1, .forallE 3 1 2 0, .forallE 2 0 3 0,
+     .lam 3 1 1 0, .lam 2 0 5 0]
+    [.thmDecl 1 [] 4 6]
+
+/-- Multi-decl LKSF v2 byte stream encoding `[gfIdPropDecl, gfIdPropThmDecl]`. -/
+@[expose] def gfBothLksfBytes : List UInt8 :=
+  encLksfStream [.anon, .str 0 "idProp", .str 0 "idPropThm", .str 0 "P", .str 0 "h"] [.zero]
+    [.sort 0, .bvar 0, .bvar 1, .forallE 3 0 0 0, .lam 3 0 1 0,
+     .forallE 4 1 2 0, .forallE 3 0 5 0, .lam 4 1 1 0, .lam 3 0 7 0]
+    [.defnDecl 1 [] 3 4 0 0 1, .thmDecl 2 [] 6 8]
+
+/-- `LkDeclStd3GateOk` acceptance proof for `gfIdPropDecl` from the empty env. -/
+theorem gf_idProp_gate_ok :
+    LkDeclStd3GateOk LkHeapMap.empty LkDecodeEnvData.empty gfIdPropDecl :=
+  ⟨rfl,
+   ⟨ps_ne_str1 "idProp" "Quot" (by decide), ps_ne_str1_str2 "idProp" "Quot" "mk",
+    ps_ne_str1_str2 "idProp" "Quot" "lift", ps_ne_str1_str2 "idProp" "Quot" "ind"⟩,
+   ⟨ps_ne_str1 "idProp" "Eq" (by decide), ps_ne_str1 "idProp" "Iff" (by decide),
+    ps_ne_str1 "idProp" "Nonempty" (by decide), ps_ne_str1 "idProp" "False" (by decide)⟩⟩
+
+/-- `LkDeclStd3GateOk` acceptance proof for `gfIdPropThmDecl` from the empty env. -/
+theorem gf_idPropThm_gate_ok :
+    LkDeclStd3GateOk LkHeapMap.empty LkDecodeEnvData.empty gfIdPropThmDecl :=
+  ⟨⟨ps_ne_str1 "idPropThm" "Quot" (by decide), ps_ne_str1_str2 "idPropThm" "Quot" "mk",
+    ps_ne_str1_str2 "idPropThm" "Quot" "lift", ps_ne_str1_str2 "idPropThm" "Quot" "ind"⟩,
+   ⟨ps_ne_str1 "idPropThm" "Eq" (by decide), ps_ne_str1 "idPropThm" "Iff" (by decide),
+    ps_ne_str1 "idPropThm" "Nonempty" (by decide), ps_ne_str1 "idPropThm" "False" (by decide)⟩⟩
+
+/-- Constructive `SfBytesSoundDeclContainsCastB8 gfBothLksfBytes` witness proving REAL
+`HasTypeCastB` CIC typing derivations with `okVal := fun _ => True` for BOTH `idProp` and
+`idPropThm` (full `bud'.okConst = True` typing soundness, logical consistency, and containment)! -/
+theorem gf_both_sound_constructive :
+    SfBytesSoundDeclContainsCastB8 gfBothLksfBytes := by
+  have hDec : sfDecodeFilePure gfBothLksfBytes = some [gfIdPropDecl, gfIdPropThmDecl] := by
+    t_kernel_rfl
+  refine ⟨[gfIdPropDecl, gfIdPropThmDecl], hDec, ?_⟩
+  have hTr0 : TrEnvCastB (fun k => k ≤ 8) VBudget.empty VBudget.empty Spec.VEnv.empty
+      (fun _ _ _ _ _ _ => False) {} := trEnvCastB_empty rfl (fun _ _ h => h)
+  have hAl0 : EnvFreshAligned ({} : LkEnv) Spec.VEnv.empty := envFreshAligned_empty
+  have hRef0 : LkEnvDataReflectsLkEnv LkHeapMap.empty LkDecodeEnvData.empty {} :=
+    fun _ _ ⟨_, hs, _⟩ => nomatch hs
+  have hPol1 : Std3DeclPolicy Spec.VEnv.empty {} gfIdPropDecl :=
+    UnivV2CapstoneSoundStepGates.lkDeclStd3GateOk_to_std3DeclPolicy_noNonHook
+      gf_idProp_gate_ok hRef0 (fun _ _ h => by cases h)
+  let ty1' : VExpr := .forallE (.sort .zero) (.sort .zero)
+  let val1' : VExpr := .lam (.sort .zero) (.bvar 0)
+  have htrTy1 : TrExprS Spec.VEnv.empty {} [] .empty gfIdPropVal.toConstantVal.type ty1' :=
+    .forallE (.sort rfl) (.sort rfl)
+  have htrVal1 : TrExprS Spec.VEnv.empty {} [] .empty gfIdPropVal.value val1' :=
+    .lam (.sort rfl) (.bvar rfl)
+  let nm1 := lkNameToVName gfIdPropVal.toConstantVal.name
+  let env1 := (Spec.VEnv.empty.addConstRaw nm1 ⟨0, ty1'⟩).addDefEq
+    ⟨0, .const nm1 (VLevel.params 0), val1', ty1'⟩
+  have hVal1Ty : ∀ (us : List Nat), us.length = 0 → True →
+      HasTypeCastB (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty (fun _ _ _ _ _ _ => False) 0
+        (fun i => us.getD i 0) [] val1' ty1' := fun _ _ _ =>
+    .lamDF (u := .succ .zero) (by simp [VLevel.eval])
+      (.sortDF trivial trivial (fun _ => rfl) (by simp [VLevel.eval])) (.bvar .zero)
+  have hStep1 := ad_addDeclCastB_defn8 (budSub := VBudget.empty) (bud := VBudget.empty)
+    (env := Spec.VEnv.empty) (oc := fun _ _ _ _ _ _ => False) (nm := nm1) (uv := 0)
+    (ty' := ty1') (val' := val1') (okVal := fun _ => True) hTr0.wf_cast.sub_le rfl
+    (hPol1.2 ty1' val1') ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩
+    ⟨⟨trivial, trivial⟩, ⟨trivial, Nat.zero_lt_one⟩⟩ rfl rfl hVal1Ty
+  have hwf1 := WFStd3CastB.decl hTr0.wf_cast hStep1; have hle1 := hStep1.le
+  let lke1 : LkEnv :=
+    { ({} : LkEnv) with constants := [(gfIdPropVal.toConstantVal.name, .defnInfo gfIdPropVal)] }
+  have hAdd1 : ({} : LkEnv).addConst (.defnInfo gfIdPropVal) = some lke1 := rfl
+  have hTr1 := trEnvCastB_addConst_cic hTr0 hwf1 hle1 hAdd1 List.nodup_nil htrTy1
+    (by simp [Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw, LkConstInfo.name,
+      LkConstInfo.toConstantVal, gfIdPropVal, nm1])
+    (fun dv0 hci _ => by injection hci with hEq; subst hEq; exact ⟨val1', htrVal1, Or.inr rfl⟩)
+  have hAl1 : EnvFreshAligned lke1 env1 := envFreshAligned_addDefn hAl0 hAdd1
+  have hNe12 : gfIdPropVal.toConstantVal.name ≠ gfIdPropThmVal.toConstantVal.name :=
+    ps_ne_str1 "idProp" "idPropThm" (by decide)
+  have hFresh2Lk : lke1.find? gfIdPropThmVal.toConstantVal.name = none := by
+    simp [lke1, LkEnv.find?, beq_iff_eq, hNe12]
+  have hFresh2V := hAl1 _ hFresh2Lk
+  have hRef1 : LkEnvDataReflectsLkEnv LkHeapMap.empty LkDecodeEnvData.empty lke1 :=
+    fun _ _ ⟨_, hs, _⟩ => nomatch hs
+  have hPol2 : Std3DeclPolicy env1 lke1 gfIdPropThmDecl :=
+    UnivV2CapstoneSoundStepGates.lkDeclStd3GateOk_to_std3DeclPolicy_noNonHook
+      gf_idPropThm_gate_ok hRef1 (fun _ _ h => by cases h)
+  let ty2' : VExpr := .forallE (.sort .zero) (.forallE (.bvar 0) (.bvar 1))
+  let val2' : VExpr := .lam (.sort .zero) (.lam (.bvar 0) (.bvar 0))
+  have htrTy2 : TrExprS env1 lke1 [] .empty gfIdPropThmVal.toConstantVal.type ty2' :=
+    .forallE (.sort rfl) (.forallE (.bvar rfl) (.bvar rfl))
+  have htrVal2 : TrExprS env1 lke1 [] .empty gfIdPropThmVal.value val2' :=
+    .lam (.sort rfl) (.lam (.bvar rfl) (.bvar rfl))
+  let nm2 := lkNameToVName gfIdPropThmVal.toConstantVal.name
+  let bS1 := budDefn8Sub VBudget.empty nm1 0 ty1' val1' (fun _ => True)
+  let b1 := budDefn8 VBudget.empty nm1 0 ty1' val1' (fun _ => True)
+  let oc1 := fun I np ni nf nrecs curIdx =>
+    False ∨ DeclOneCtorField (.defn nm1 0 ty1' val1') I np ni nf nrecs curIdx
+  have hSubLE1 := hwf1.sub_le
+  have hStep2 : AddDeclCastB (fun k => k ≤ 8) bS1 b1 env1 oc1 (.thm nm2 0 ty2' val2')
+      (budThm8 bS1 nm2 (fun _ => True)) (budThm8 b1 nm2 (fun _ => True))
+      (env1.addConstRaw nm2 ⟨0, ty2'⟩) :=
+    .thm hFresh2V (hPol2 ty2' val2')
+      ⟨⟨trivial, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨Nat.zero_lt_one, Nat.one_lt_two⟩⟩⟩
+      ⟨⟨trivial, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨Nat.zero_lt_one, Nat.zero_lt_two⟩⟩⟩ rfl rfl
+      (by funext c us; dsimp only [budThm8, bS1, b1]; rw [hSubLE1.1]) hSubLE1.2
+      (fun c us hne hok => by dsimp only [budThm8] at hok; rwa [ite_eq_right hne] at hok)
+      (fun _ _ h => h) (fun _ _ h => h)
+      (fun _ _ _ =>
+        .lamDF (u := .succ .zero) (by simp [VLevel.eval])
+          (.sortDF trivial trivial (fun _ => rfl) (by simp [VLevel.eval]))
+          (.lamDF (u := .zero) (by simp [VLevel.eval]) (.bvar .zero) (.bvar .zero)))
+  have hwf2 := WFStd3CastB.decl hwf1 hStep2; have hle2 := hStep2.le
+  let lke2 : LkEnv :=
+    { lke1 with constants := (gfIdPropThmVal.toConstantVal.name, .thmInfo gfIdPropThmVal) ::
+        lke1.constants }
+  have hAdd2 : lke1.addConst (.thmInfo gfIdPropThmVal) = some lke2 := by
+    simp [LkEnv.addConst, LkEnv.contains, LkConstInfo.name, LkConstInfo.toConstantVal, hFresh2Lk,
+      lke2]
+  have hTr2 := trEnvCastB_addConst_cic hTr1 hwf2 hle2 hAdd2 List.nodup_nil htrTy2
+    (by simp [nm2, Spec.VEnv.addConstRaw, LkConstInfo.name, LkConstInfo.toConstantVal,
+      gfIdPropThmVal]) (fun _ hc => by cases hc)
+  have hAl2 : EnvFreshAligned lke2 (env1.addConstRaw nm2 ⟨0, ty2'⟩) :=
+    envFreshAligned_addConstRaw hAl1 hAdd2
+  have hCont1Lk : LkEnvContainsDecl lke2 gfIdPropDecl := by
+    intro nm hnm; simp only [gfIdPropDecl, lkDeclDeclaredNames, List.mem_singleton] at hnm
+    subst hnm; exact ⟨.defnInfo gfIdPropVal, by simp [lke2, lke1, LkEnv.find?, beq_iff_eq,
+      hNe12.symm]⟩
+  have hCont2Lk := lkEnvContainsDecl_thm_of_addConst hAdd2
+  refine ⟨_, _, _, lke2, _, hwf2, hTr2, hAl2, Spec.VEnv.le_trans hle1 hle2,
+    fun hF => wfStd3CastB_consistent_bounded hwf2 hF, fun d hd => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+  rcases hd with rfl | rfl
+  · exact ⟨hCont1Lk, lkEnvContainsDecl_to_vEnv hTr2 hCont1Lk⟩
+  · exact ⟨hCont2Lk, lkEnvContainsDecl_to_vEnv hTr2 hCont2Lk⟩
+
+end
+
 #assert_std3 gfPureExpr
 #assert_std3 gfPureNonIndDecl
 #assert_std3 lkSfV2SingleFileStd3NoMDataPureNonIndDom
 #assert_std3 lkSfV2SingleFileStd3NoMDataPureNonIndDom_props
 #assert_std3 gfPureExpr_tr
 #assert_std3 gfNi_addDecl_pureNonInd_sound
+#assert_std3 gfIdPropVal
+#assert_std3 gfIdPropDecl
+#assert_std3 gfIdPropLksfBytes
+#assert_std3 gfIdPropThmVal
+#assert_std3 gfIdPropThmDecl
+#assert_std3 gfIdPropThmLksfBytes
+#assert_std3 gfBothLksfBytes
+#assert_std3 gf_idProp_gate_ok
+#assert_std3 gf_idPropThm_gate_ok
+#assert_std3 gf_both_sound_constructive
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2GfNonIndClosePureStep

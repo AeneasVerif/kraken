@@ -45,6 +45,11 @@ pure-term `.defnDecl` / `.thmDecl` streams such as `def idProp : Prop → Prop :
 2. **`gfPureNonInd_checkSingleFileStd3_zeroHyp`**: end-to-end `ArenaSpecLiftNoWrap` on
    `lk_sf_v2_check_single_file_std3` with ZERO `hDeclSoundNonInd`, ZERO `hTcTriad`, ZERO `hChkTr`,
    ZERO `deps`, ZERO `TcCastMeta`, and ZERO memory-safety hooks!
+
+**Semantic scope:** `.quotDecl` carries full unconditional CIC soundness; pure `.defnDecl` /
+`.thmDecl` are closed under `okVal := fun _ => False` (syntactic `gfPureExpr_tr` + TC memory safety
++ `std3` gate + freshness, preserving `WFStd3CastB` consistency via `bud'.okConst = False` rather
+than compiled TC typing soundness).
 -/
 
 set_option autoImplicit false
@@ -83,7 +88,6 @@ open UnivTcFullCicBase UnivTcFullCicCastEnv
 open UnivSingleFileDeclLoop (SfDeclLoopInvCastB)
 open UnivModeVRootedCbSafeGate4 (SfNativeBinTableMem)
 open UnivV2AccelTcPlugRo (LkMpzAllocClosedOn)
-open UnivV2AccelTcSafeBase (lkSfV2AccelCtxMem)
 open UnivV2AccelTcSafeCbLifts (sfV2AccelCbEnv)
 open UnivV2AccelTcSafeTop (sfV2AdTcEnv)
 open UnivV2SimpleIndSafeState (v2HeapInv v2HeapInv_weaken)
@@ -92,7 +96,7 @@ open UnivV2SimpleIndSafeTcAdapters (v2ExtFramed_of_split)
 open UnivV2SimpleIndSafeTop (sfV2SimpleIndEnv)
 open UnivV2Std3GateWpTop (LkEnvDataReflectsLkEnv LkDeclStd3GateOk sfV2Std3GateEnv sfV2Std3GateFns)
 open UnivV2DriverWpRo UnivV2DriverWpDeclStep
-open UnivV2DriverWpLoop hiding lkSfV2AccelCtxMem
+open UnivV2DriverWpLoop
 open UnivV2DriverWpModeV UnivV2DriverWpTopBase UnivV2DriverWpTop
 open UnivV2DriverBodyCloseChain
 open UnivV2IndObsBase (v2ObsEnvPostMono v2ObsEnvAll v2ObsEnvConj v2ObsCodeSpecMono
@@ -818,7 +822,9 @@ discharges `sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0 (rt, 0#64, stRaw, dP, 1#32, blk
 for EVERY pure non-inductive declaration (`gfPureNonIndDecl d = true`: `.quotDecl` BOTH
 `quotInit = false/true`, pure-term `.defnDecl` / `.thmDecl`, plus rejected `.opaqueDecl` /
 `.mutualDefnDecl`), with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO `deps`**, and
-**ZERO memory-safety hooks**! -/
+**ZERO memory-safety hooks** (`.quotDecl` carries full unconditional CIC soundness; pure
+`.defnDecl` / `.thmDecl` close under `okVal := fun _ => False` via syntactic `gfPureExpr_tr` +
+TC memory safety + `std3` gate + freshness, preserving consistency via `bud'.okConst = False`)! -/
 theorem gfNi_checkDeclHooks_pureNonInd_zeroHyp
     {semL2 semL2Plain : Env → Env}
     {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat} {semAt semAtP : Env → Nat → Env}
@@ -1646,9 +1652,11 @@ empty `LKSF` `[]`, `.quotDecl` BOTH `quotInit = false/true`, ALL pure-term `.def
 `theorem idPropThm : ∀ P : Prop, P → P := fun _ h => h`, plus rejected `.opaqueDecl` /
 `.mutualDefnDecl`), executing the REAL LIVE Kissat Mode-V branch (`mvLen = 2018#64 ≠ 0#64`,
 `hooks = blk + 400#64 ≠ 0#64`), proves simultaneous total memory safety (`XPost := False`, `0`
-leaks, `8`-byte `hits`) + full semantic soundness + declaration containment + logical consistency
-with **ZERO `hDeclSoundNonInd`**, **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO `deps`**,
-**ZERO `TcCastMeta`**, and **ZERO memory-safety hooks**! -/
+leaks, `8`-byte `hits`) + declaration containment + `WFStd3CastB` consistency with **ZERO
+`hDeclSoundNonInd`**, **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO `deps`**,
+**ZERO `TcCastMeta`**, and **ZERO memory-safety hooks** (`.quotDecl` has unconditional CIC
+soundness; pure `.defnDecl` / `.thmDecl` close under `okVal := fun _ => False`, preserving
+consistency via `bud'.okConst = False` rather than compiled TC typing soundness)! -/
 theorem gfPureNonInd_checkSingleFileStd3_zeroHyp
     {semL2 semL2Plain : Env → Env} {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat}
     {semAt semAtP : Env → Nat → Env}
