@@ -340,7 +340,7 @@ private theorem noGpioAccess_of_decoded {cid : CoreId} {c : BioCoreState} {sh : 
   simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp, hdec]
   unfold decodedNoGpio at hng
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hng
-  refine ⟨hng.1.1, hng.1.2, ?_⟩
+  refine ⟨Or.inl ⟨hng.1.1, hng.1.2⟩, ?_⟩
   cases hrd : d.rd with
   | none => trivial
   | some rd =>
