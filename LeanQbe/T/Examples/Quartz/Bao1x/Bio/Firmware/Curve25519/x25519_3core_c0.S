@@ -109,24 +109,28 @@ main:
     sw      a3, 132(sp)
     xor     a5, a5, a3
     neg     a2, a5
-    mv      x17, a2             /* MUST precede mv x18, a2 (HB via t2 on x17!) */
-    mv      x18, a2             /* MUST precede x2[0] -> x17 (HB before C1 x3_new -> x18!) */
+    mv      x17, a2             /* push mask -> C1 (x17) FIRST */
+    mv      a4, x16             /* pop x3[0] <- C1 (x16): strict HB after C1 DA[6] -> x18 (E8 safe!) */
+    mv      x18, a2             /* push mask -> C2 (x18): strict HB before x2[0] -> x17! */
+    lw      a3, 0(sp)
+    mv      x17, a3
+    xor     a4, a4, a3
+    and     a4, a4, a2
+    xor     a3, a3, a4
+    sw      a3, 0(sp)
 
-    /* Phase 0: 4x-unrolled fused push x2->F1 + cswap(x2, pop x3 <- F0) using a0 (c.lw/c.sw!) */
-    mv      a0, sp
-    li      t1, 2
-    .balign 4
+    /* Phase 0: fused push x2[1..7]->F1 + cswap(x2[1..7], pop x3[1..7] <- F0) */
+    addi    a0, sp, 4
+    li      t1, 7
 .Lc0_p0:
-    .irp off, 0, 4, 8, 12
-        lw      a3, \off(a0)
-        mv      x17, a3
-        mv      a4, x16
-        xor     a4, a4, a3
-        and     a4, a4, a2
-        xor     a3, a3, a4
-        sw      a3, \off(a0)
-    .endr
-    addi    a0, a0, 16
+    lw      a3, 0(a0)
+    mv      x17, a3
+    mv      a4, x16
+    xor     a4, a4, a3
+    and     a4, a4, a2
+    xor     a3, a3, a4
+    sw      a3, 0(a0)
+    addi    a0, a0, 4
     addi    t1, t1, -1
     bnez    t1, .Lc0_p0
 
@@ -241,12 +245,20 @@ main:
     j       .Lc0_ladder
 .Lc0_ladder_done:
 
-    /* Final distributed cswap(x2, x3) with Core 1: forward final swap mask -> x17 first! */
+    /* Final distributed cswap(x2, x3) with Core 1: forward final swap mask -> x17, sync x3[0] <- x16, then -> x18! */
     lw      a2, 132(sp)
     neg     a2, a2
-    mv      x17, a2
-    mv      a0, sp
-    li      t1, 8
+    mv      x17, a2             /* push final mask -> C1 (x17) FIRST */
+    mv      a4, x16             /* pop x3_fin[0] <- C1 (x16): strict HB after C1 DA_254[6] -> x18 (E8 safe!) */
+    mv      x18, a2             /* push final mask -> C2 (x18): strict HB before x2_fin[0] -> x17 & E_254 -> F3! */
+    lw      a3, 0(sp)
+    mv      x17, a3
+    xor     a4, a4, a3
+    and     a4, a4, a2
+    xor     a3, a3, a4
+    sw      a3, 0(sp)
+    addi    a0, sp, 4
+    li      t1, 7
 .Lc0_fsw:
     lw      a3, 0(a0)
     mv      x17, a3

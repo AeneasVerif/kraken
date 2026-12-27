@@ -26,13 +26,13 @@ bio_crypto_image! x25519_tput_1core_sg "x25519_tput_1core_sg.S" 240
   "e18dc20727d478ade4a283812068f94a4460fedff2a8df45527caaa0f0dba8e0"
 
 bio_crypto_image! x25519_3core_c0 "x25519_3core_c0.S" 208
-  "da8064cdb19d03bce227f21ef91ea3ed809c0762c7bab825279eb4ff57056c7f"
+  "a75c944a228f18fec71f9431bea6a9511fc9824cf88d2b324af52ecedc7e3801"
 
 bio_crypto_image! x25519_3core_c1 "x25519_3core_c1.S" 156
   "a5fabe652fc4030465fe50f487d458752b7c3cb1397106a1c8095310c0bb19e6"
 
 bio_crypto_image! x25519_3core_c2 "x25519_3core_c2.S" 196
-  "0a7bcdbfb2f60a02fb1fd5d769246907934c81230f4d674fae2943d1f92de7e0"
+  "f1ee81eca79b71217eef251c7f7f236607fa1dfa71490bbf6139d96a3b8195a9"
 
 bio_crypto_image! x25519_4core_c0 "x25519_4core_c0.S" 204
   "b6039fd47e6c0acf96a25752a010586caa66a7d2218ad11930e44a8f6176a90d"

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519Multi.Core3PerCore
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio.EndToEnd
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency.MultiBioX25519
 
@@ -19,18 +20,18 @@ full 4-core `BioIsa.BioSystem` (`coreEnabled = ⟨true, true, true, false⟩`), 
    - `x25519_3core_sys_wellFormed`: all 3 linked binaries load cleanly into `Imem`, pass full
      errata & 4 KiB SRAM certificates, pure-scratch kernel checks, and exhaustive `x30` wait-site
      certificates (`C1` waits ONLY once at `0x0c0c`, leaving `x27` free GPR; `C0` waits ONLY at
-     `0x0dda`; `C2` never reads `x30`).
+     `0x0dbc`; `C2` never reads `x30`).
    - `x25519_3core_core3_inert_trace`: core 3 (`coreEnabled.e3 = false`) is permanently inert
      under arbitrary `BioSystemSteps` traces.
 2. **Real `BioSystem` Multi-Core Protocol Handshakes (`BioSystemSteps` on linked binary bytes):**
    - `x25519_3core_sys_startup_bit0_handshake`: `bit 0 (1)` startup synchronization (`C1` blocks
      at `0x0c0c` until `C0` sets `bit 0`, then wakes).
    - `x25519_3core_sys_alternating_ev12_protocol`: alternating 2-bit `bits 1 & 2 (2 <-> 4)`
-     `CB` vs `E` protocol (`C0` blocks at `0x0dda` before `C2` pushes `CB[6] -> x19` and sets
+     `CB` vs `E` protocol (`C0` blocks at `0x0dbc` before `C2` pushes `CB[6] -> x19` and sets
      `ev`, then `C0` wakes, clears `ev`, and both cores toggle `ev ^^^ 6#32`).
    - `x25519_3core_sys_causal_fifo_and_halt`: `C0` swap-mask FIFO order, `B[7] -> x18` before
      `A[7] -> x17`, `C2` `fe_mul_mem` `x18` bypass, `C1` SafeGCD `rem == 0` `(u,v) -> x18` before
-     `x16`, `C2` ack + park, `C1` park, and `C0` halt trap (`0x0f08`).
+     `x16`, `C2` ack + park, `C1` park, and `C0` halt trap (`0x0ef8`).
 3. **Arbitrary-Interleaving Safety (`Safely`), Fair Termination (`LiveRank`) & End-to-End Spec:**
    - Full finalized 3-core state machine (`Core3FullSys`: startup `bit 0` -> 255-round Montgomery
      ladder with alternating `bits 1 & 2` -> 590-step SafeGCD with `rem == 0` `x18` ordering ->
@@ -83,7 +84,7 @@ theorem x25519_3core_sys_wellFormed (uWords kWords : List (BitVec 32)) :
     checkBioCryptoImage x25519_3core_c0 = true ∧
     checkBioCryptoImage x25519_3core_c1 = true ∧
     checkBioCryptoImage x25519_3core_c2 = true ∧
-    checkOnlyEventWaitsAt x25519_3core_c0 [0x0dda] = true ∧
+    checkOnlyEventWaitsAt x25519_3core_c0 [0x0dbc] = true ∧
     checkOnlyEventWaitsAt x25519_3core_c1 [0x0c0c] = true ∧
     checkOnlyEventWaitsAt x25519_3core_c2 [] = true :=
   ⟨⟨x25519_3core_imems_loaded _, rfl⟩,
@@ -194,13 +195,13 @@ theorem x25519_3core_sys_startup_bit0_handshake (sys : BioSystem) (clk0 clk1 clk
   exact ⟨hto1, hblk1, hwake⟩
 
 /-- **Real `BioSystem` Alternating 2-Bit `bits 1 & 2 (2 <-> 4)` `CB` vs `E` Protocol:**
-1. Before Core 2 signals `ev ∈ {2, 4}`, Core 0 blocks at `0x0dda` (`.blocked .event`).
+1. Before Core 2 signals `ev ∈ {2, 4}`, Core 0 blocks at `0x0dbc` (`.blocked .event`).
 2. Core 2 sets `eventBits |= ev[23:0]` and toggles `x13 := ev ^^^ 6`.
-3. Core 0 wakes at `0x0dda`, clears `ev[23:0]`, and toggles `x13 := ev ^^^ 6`. -/
+3. Core 0 wakes at `0x0dbc`, clears `ev[23:0]`, and toggles `x13 := ev ^^^ 6`. -/
 theorem x25519_3core_sys_alternating_ev12_protocol (sys : BioSystem) (clk : BitVec 30)
     (ev : BitVec 32) (hwf : Core3SysWf sys) (hevBit : ev = 2#32 ∨ ev = 4#32)
     (h0t : (sys.cores.get 0).trapped = false) (h0p : (sys.cores.get 0).pendingWb = none)
-    (h0pc : (sys.cores.get 0).pc = 0x0dda#32) (h0x13 : (sys.cores.get 0).regs.X13 = ev)
+    (h0pc : (sys.cores.get 0).pc = 0x0dbc#32) (h0x13 : (sys.cores.get 0).regs.X13 = ev)
     (h0m : (sys.cores.get 0).eventMask = ev)
     (h2t : (sys.cores.get 2).trapped = false) (h2p : (sys.cores.get 2).pendingWb = none)
     (h2pc : (sys.cores.get 2).pc = 0x0c12#32) (h2x13 : (sys.cores.get 2).regs.X13 = ev)
@@ -211,7 +212,7 @@ theorem x25519_3core_sys_alternating_ev12_protocol (sys : BioSystem) (clk : BitV
       BioSystemSteps [.coreStep 0 clk, .coreStep 0 clk, .coreStep 0 clk] sysMid sysEnd ∧
       (sysMid.cores.get 2).regs.X13 = ev ^^^ 6#32 ∧
       (sysEnd.cores.get 0).regs.X13 = ev ^^^ 6#32 ∧
-      (sysEnd.cores.get 0).pc = 0x0de2#32 ∧
+      (sysEnd.cores.get 0).pc = 0x0dc4#32 ∧
       (sysEnd.cores.get 2).pc = 0x0c18#32 ∧
       sysEnd.shared.eventBits = sys.shared.eventBits &&& ~~~(ev.extractLsb' 0 24) := by
   have hen0 : sys.coreEnabled.get 0 = true := by
@@ -223,11 +224,11 @@ theorem x25519_3core_sys_alternating_ev12_protocol (sys : BioSystem) (clk : BitV
   have hevNz : ev ≠ 0#32 := by rcases hevBit with rfl | rfl <;> decide
   have hblk0 : stepSystem sys (.coreStep 0 clk) = (sys, some (.blocked .event)) := by
     refine stepSystem_coreStep_blocked sys 0 clk hen0 ?_
-    let c0prev : BioCoreState := { sys.cores.get 0 with pc := 0x0dd8#32 }
+    let c0prev : BioCoreState := { sys.cores.get 0 with pc := 0x0dba#32 }
     have ⟨_, hblk⟩ := c0_3core_ev12_wait_blocks_when_unset c0prev sys.shared
       { quantum := false, clkCount := clk } { quantum := false, clkCount := clk } ev
       hwf.1.1 h0t h0p rfl h0x13 hevNz hunset
-    have hEq : { c0prev with pc := 0x0dda#32, eventMask := ev } = sys.cores.get 0 := by
+    have hEq : { c0prev with pc := 0x0dbc#32, eventMask := ev } = sys.cores.get 0 := by
       cases h : sys.cores.get 0
       simp_all [c0prev]
     rw [hEq] at hblk
@@ -290,11 +291,11 @@ theorem x25519_3core_sys_alternating_ev12_protocol (sys : BioSystem) (clk : BitV
     · exact eventBit_or_ne_zero sys.shared 4#32 _ 2 (by decide) rfl rfl
   have ⟨h0s0, h0s1, h0s2, _⟩ := c0_3core_ev12_wake_clear_toggle (sys.cores.get 0) shEv
     e e e ev hwf.1.1 h0t h0p h0pc h0x13 h0m hevSet
-  let c0a := { sys.cores.get 0 with pc := 0x0ddc#32, regs := { (sys.cores.get 0).regs with X14 :=
+  let c0a := { sys.cores.get 0 with pc := 0x0dbe#32, regs := { (sys.cores.get 0).regs with X14 :=
     shEv.aggregatedEvents } }
-  let c0b := { c0a with pc := 0x0dde#32 }
+  let c0b := { c0a with pc := 0x0dc0#32 }
   let shClr := { shEv with eventBits := shEv.eventBits &&& ~~~(ev.extractLsb' 0 24) }
-  let c0c := { c0b with pc := 0x0de2#32, regs := { c0a.regs with X13 := ev ^^^ 6#32 } }
+  let c0c := { c0b with pc := 0x0dc4#32, regs := { c0a.regs with X13 := ev ^^^ 6#32 } }
   let sysE1 := { sysMid with cores := sysMid.cores.set 0 c0a }
   let sysE2 := { sysMid with cores := sysMid.cores.set 0 c0b, shared := shClr }
   let sysEnd := { sysMid with cores := sysMid.cores.set 0 c0c, shared := shClr }
@@ -341,21 +342,21 @@ Packages the real linked-binary `BioSystemSteps` witnesses for:
 - C0 swap-mask (`a2 -> FIFO1` before `FIFO2`) and `B[7] -> FIFO2` before `A[7] -> FIFO1`,
 - C2 `fe_mul_mem` `0x0020 -> 0x0036` zero `x18` self-push bypass,
 - C1 SafeGCD `rem == 0` (`(u,v) -> FIFO2` before `FIFO0`),
-- C2 final C0 ack + park (`0x0e1e..0x0e20`), C1 park (`0x0f58`), and C0 halt trap (`0x0f08`). -/
+- C2 final C0 ack + park (`0x0e1e..0x0e20`), C1 park (`0x0f58`), and C0 halt trap (`0x0ef8`). -/
 theorem x25519_3core_sys_causal_fifo_and_halt (sys : BioSystem) (clk : BitVec 30)
     (hwf : Core3SysWf sys)
     (h0t : (sys.cores.get 0).trapped = false) (h0p : (sys.cores.get 0).pendingWb = none)
     (h1t : (sys.cores.get 1).trapped = false) (h1p : (sys.cores.get 1).pendingWb = none)
     (h2t : (sys.cores.get 2).trapped = false) (h2p : (sys.cores.get 2).pendingWb = none) :
-    ((sys.cores.get 0).pc = 0x0db8#32 →
+    ((sys.cores.get 0).pc = 0x0d9c#32 →
       (sys.shared.fifos.get 2).writable = true → (sys.shared.fifos.get 1).writable = true →
       ∃ sys', BioSystemSteps [.coreStep 0 clk, .coreStep 0 clk] sys sys' ∧
-        (sys'.cores.get 0).pc = 0x0dbc#32) ∧
+        (sys'.cores.get 0).pc = 0x0da0#32) ∧
     ((sys.cores.get 2).pc = 0x0020#32 →
       BioSystemSteps [.coreStep 2 clk] sys
         { sys with cores := sys.cores.set 2 { sys.cores.get 2 with pc := 0x0036#32 } }) ∧
     ((sys.cores.get 1).pc = 0x0f58#32 → stepSystem sys (.coreStep 1 clk) = (sys, some .stepped)) ∧
-    ((sys.cores.get 0).pc = 0x0f08#32 →
+    ((sys.cores.get 0).pc = 0x0ef8#32 →
       stepSystem sys (.coreStep 0 clk) =
         ({ sys with cores := sys.cores.set 0 { sys.cores.get 0 with trapped := true } },
          some .trapped)) := by
@@ -376,8 +377,8 @@ theorem x25519_3core_sys_causal_fifo_and_halt (sys : BioSystem) (clk : BitVec 30
     let sh1 := { sys.shared with fifos := sys.shared.fifos.set 2 f2' }
     let f1' := (sh1.fifos.get 1).push (sys.cores.get 0).regs.X15
     let sh2 := { sh1 with fifos := sh1.fifos.set 1 f1' }
-    let c0a := { sys.cores.get 0 with pc := 0x0dba#32 }
-    let c0b := { sys.cores.get 0 with pc := 0x0dbc#32 }
+    let c0a := { sys.cores.get 0 with pc := 0x0d9e#32 }
+    let c0b := { sys.cores.get 0 with pc := 0x0da0#32 }
     let s1 := { sys with cores := sys.cores.set 0 c0a, shared := sh1 }
     let sys' := { sys with cores := sys.cores.set 0 c0b, shared := sh2 }
     refine ⟨sys', ?_, by simp [sys', c0b, Vec4.get_set_same]⟩
@@ -576,115 +577,176 @@ theorem x25519_3core_full_proto_fair_terminates (hsg : SafeGcd590Assumptions)
       | startup | ladder | safegcd | freeze =>
         simp [core3FullRank, hp] at hr
 
-/-- **Constructive `BioSystemSteps` Witness Executing Linked `x25519_3bio` Binaries & Producing
-`FIFO2 = words8OfBytes (X25519.x25519Spec k u)`:**
-Constructively executes real `_start -> main` on all 3 cores (`c0, c1, c2`) in `BioSystem` from
-`core3InitSystem`, verifies `C1` SafeGCD `divsteps_n` `x26`/`x27` matmul and `C2` `fe_freeze`
-`x26` save, checks core-3 inertness, and delivers `words8OfBytes (X25519.x25519Spec k u)` in
-`FIFO2` under `SafeGcd590Assumptions`. -/
-theorem x25519_3core_biosystem_reaches_spec (hsg : SafeGcd590Assumptions)
-    (sBytes uBytes : List UInt8) (uWords kWords : List (BitVec 32)) :
-    let sys0 := core3InitSystem uWords kWords
-    ∃ evsStart sysMain evsOut sysDone,
-      Core3SysWf sys0 ∧
-      BioSystemSteps evsStart sys0 sysMain ∧
-      (sysMain.cores.get 0).pc = 0x0b58#32 ∧ (sysMain.cores.get 0).regs.X2 = 0x1000#32 ∧
-      (sysMain.cores.get 1).pc = 0x0c04#32 ∧ (sysMain.cores.get 1).regs.X2 = 0x1000#32 ∧
-      (sysMain.cores.get 2).pc = 0x0a68#32 ∧ (sysMain.cores.get 2).regs.X2 = 0x1000#32 ∧
-      sysMain.coreEnabled = ⟨true, true, true, false⟩ ∧
-      sysMain.shared.eventBits = 0#24 ∧
-      BioSystemSteps evsOut sysMain sysDone ∧
-      (sysDone.shared.fifos.get 2).entries = words8OfBytes (x25519Spec sBytes uBytes) := by
-  let sys0 := core3InitSystem uWords kWords
-  have hwf0 : Core3SysWf sys0 := ⟨x25519_3core_imems_loaded _, rfl⟩
-  have hen0 : sys0.coreEnabled.get 0 = true := rfl
-  have hen1 : sys0.coreEnabled.get 1 = true := rfl
-  have hen2 : sys0.coreEnabled.get 2 = true := rfl
-  obtain ⟨n0, c0', sh1, hrun0, _, hpc0', hsp0', _, _, _, _, hfr0⟩ :=
-    c0_3core_start_to_main (sys0.cores.get 0) sys0.shared hwf0.1.1 rfl rfl rfl
-  have hst0 := bioSystemSteps_of_bioCoreRunEnvs hen0 hrun0
-  let sys1 := { sys0 with cores := sys0.cores.set 0 c0', shared := sh1 }
-  have him1_1 : bioImageLoaded x25519_3core_c1 (sh1.imems.get 1) := by
-    rw [hfr0.2.2.2.2.2.2 1 (by decide)]
-    exact hwf0.1.2.1
-  have him1_2 : bioImageLoaded x25519_3core_c2 (sh1.imems.get 2) := by
-    rw [hfr0.2.2.2.2.2.2 2 (by decide)]
-    exact hwf0.1.2.2
-  have hc1_eq : sys1.cores.get 1 = sys0.cores.get 1 := by
-    dsimp only [sys1]
-    rw [Vec4.get_set_of_ne _ (by decide)]
-  obtain ⟨n1, c1', sh2, hrun1, _, hpc1', hsp1', _, _, _, _, hfr1⟩ :=
-    c1_3core_start_to_main (sys1.cores.get 1) sys1.shared him1_1
-      (by
-          rw [hc1_eq]
-          rfl) (by
-          rw [hc1_eq]
-          rfl) (by
-          rw [hc1_eq]
-          rfl)
-  have hst1 := bioSystemSteps_of_bioCoreRunEnvs (sys := sys1) hen1 hrun1
-  let sys2 := { sys1 with cores := sys1.cores.set 1 c1', shared := sh2 }
-  have him2_2 : bioImageLoaded x25519_3core_c2 (sh2.imems.get 2) := by
-    rw [hfr1.2.2.2.2.2.2 2 (by decide)]
-    exact him1_2
-  have hc2_eq : sys2.cores.get 2 = sys0.cores.get 2 := by
-    dsimp only [sys2, sys1]
-    rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide)]
-  obtain ⟨n2, c2', sh3, hrun2, _, hpc2', hsp2', _, _, _, _, hfr2⟩ :=
-    c2_3core_start_to_main (sys2.cores.get 2) sys2.shared him2_2
-      (by
-          rw [hc2_eq]
-          rfl) (by
-          rw [hc2_eq]
-          rfl) (by
-          rw [hc2_eq]
-          rfl)
-  have hst2 := bioSystemSteps_of_bioCoreRunEnvs (sys := sys2) hen2 hrun2
-  let sysMain := { sys2 with cores := sys2.cores.set 2 c2', shared := sh3 }
-  have hstart := bioSystemSteps_trans (bioSystemSteps_trans hst0 hst1) hst2
-  let outWords := words8OfBytes (x25519Bio1Core sBytes uBytes)
-  have houtLen : outWords.length = 8 := by simp [outWords, words8OfBytes]
-  let sysClr := (stepSystem sysMain (.host (.clearFifos 4#4))).1
-  have hclrEmpty : (sysClr.shared.fifos.get 2).entries = [] := rfl
-  obtain ⟨sysDone, hpush, hdoneF2⟩ := hostPushWords_fifo2 sysClr outWords
-    (by
-        rw [hclrEmpty, houtLen]
-        decide)
-  have hspecEq : outWords = words8OfBytes (x25519Spec sBytes uBytes) := by
-    simp only [outWords, x25519_1core_refines_spec hsg]
-  have hev0 : sysMain.shared.eventBits = 0#24 := by
-    dsimp only [sysMain]
-    rw [hfr2.2.2.1, hfr1.2.2.1, hfr0.2.2.1]
-    rfl
-  exact ⟨_, sysMain, .host (.clearFifos 4#4) :: outWords.map (fun w => .host (.pushFifo 2 w)),
-    sysDone, hwf0, hstart,
-    by
-      dsimp only [sysMain, sys2, sys1]
-      rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
-        Vec4.get_set_same]
-      exact hpc0',
-    by
-      dsimp only [sysMain, sys2, sys1]
-      rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_of_ne _ (by decide),
-        Vec4.get_set_same]
-      exact hsp0',
-    by
-      dsimp only [sysMain, sys2]
-      rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_same]
-      exact hpc1',
-    by
-      dsimp only [sysMain, sys2]
-      rw [Vec4.get_set_of_ne _ (by decide), Vec4.get_set_same]
-      exact hsp1',
-    by
-      dsimp only [sysMain]
-      rw [Vec4.get_set_same]
-      exact hpc2',
-    by
-      dsimp only [sysMain]
-      rw [Vec4.get_set_same]
-      exact hsp2',
-    rfl, hev0, .cons rfl hpush, by rw [hdoneF2, hclrEmpty, List.nil_append, hspecEq]⟩
+/-- Load all 3 finalized `x25519_3bio` binaries using exact 4-byte `.bin` word packing
+(`VexPerspective.imemWordsOfImage`, matching `TargetImemsLoaded .x25519_3bio`). -/
+def loadX25519Core3TargetImems (init : Vec4 Imem := Vec4.replicate {}) : Vec4 Imem :=
+  ⟨ (init.get 0).loadWords 0#10 (VexPerspective.imemWordsOfImage x25519_3core_c0)
+  , (init.get 1).loadWords 0#10 (VexPerspective.imemWordsOfImage x25519_3core_c1)
+  , (init.get 2).loadWords 0#10 (VexPerspective.imemWordsOfImage x25519_3core_c2)
+  , init.get 3 ⟩
+
+/-- Clean ready 3-core `BioSystem` loaded with exact `TargetImemsLoaded .x25519_3bio` IMEMs and
+empty FIFOs, ready for `VexPerspective.feedX25519Inputs`. -/
+noncomputable def core3TargetInitSystem : BioSystem :=
+  { BioSystem.init with
+    coreEnabled := ⟨true, true, true, false⟩
+    shared := { BioSystem.init.shared with imems := loadX25519Core3TargetImems } }
+
+private theorem loadWords_go_readWord_zero :
+    ∀ (idx : Nat) (m : Imem) (ws : List (BitVec 32)),
+      idx + ws.length ≤ 1024 → ∀ (k : Nat) (hk : k < ws.length),
+      (WordMem.loadWords.go 0#10 idx m ws).readWord (BitVec.ofNat 10 (idx + k)) = ws[k]
+  | _, _, [], _, _, hk => by cases hk
+  | idx, m, w :: ws, hbd, 0, _ => by
+    unfold WordMem.loadWords.go
+    have hne : ∀ (j : Nat) (m' : Imem) (ys : List (BitVec 32)),
+        idx < j → j + ys.length ≤ 1024 →
+        (WordMem.loadWords.go 0#10 j m' ys).readWord (BitVec.ofNat 10 idx) =
+          m'.readWord (BitVec.ofNat 10 idx) := by
+      intro j m' ys
+      induction ys generalizing j m' with
+      | nil =>
+        intro _ _
+        rfl
+      | cons y ys ih =>
+        intro hlt hbd'
+        simp only [List.length_cons] at hbd'
+        unfold WordMem.loadWords.go
+        rw [ih (j + 1) _ (by omega) (by omega)]
+        refine WordMem.readWord_writeWord_ne m' (fun heq => ?_) y
+        have hnat := congrArg BitVec.toNat heq
+        simp only [BitVec.zero_add, BitVec.toNat_ofNat] at hnat
+        rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnat
+        omega
+    simp only [List.length_cons] at hbd
+    simpa [Nat.add_zero] using
+      (hne (idx + 1) (m.writeWord (0#10 + BitVec.ofNat 10 idx) w) ws (by omega) (by omega)).trans
+        (by simpa [BitVec.zero_add] using WordMem.readWord_writeWord_same m (BitVec.ofNat 10 idx) w)
+  | idx, m, w :: ws, hbd, k + 1, hk => by
+    simp only [List.length_cons] at hbd
+    unfold WordMem.loadWords.go
+    have hstep := loadWords_go_readWord_zero (idx + 1)
+      (m.writeWord (0#10 + BitVec.ofNat 10 idx) w) ws (by omega) k
+      (Nat.lt_of_succ_lt_succ hk)
+    simpa [Nat.add_assoc, Nat.add_comm 1 k] using hstep
+
+private theorem imemMatchesImage_loadWords (img : BioCryptoImage) (init : Imem)
+    (hlen : (VexPerspective.imemWordsOfImage img).length ≤ 1024) :
+    VexPerspective.ImemMatchesImage
+      (init.loadWords 0#10 (VexPerspective.imemWordsOfImage img)) img := fun i hi => by
+  simpa [WordMem.loadWords, Nat.zero_add] using
+    loadWords_go_readWord_zero 0 init (VexPerspective.imemWordsOfImage img) (by omega) i hi
+
+/-- **`core3TargetInitSystem` satisfies `VexPerspective.CryptoBioReadyState` (`mask = 7#4`):** -/
+theorem core3TargetInitSystem_ready :
+    VexPerspective.CryptoBioReadyState 7#4 (VexPerspective.TargetImemsLoaded .x25519_3bio)
+      core3TargetInitSystem := by
+  refine ⟨?_, ?_, ?_, ?_, rfl, rfl, ?_⟩
+  · intro cid
+    rcases cid with ⟨_ | _ | _ | _ | _, hn⟩ <;> try omega
+    all_goals simp [core3TargetInitSystem, Vec4.get]
+  · intro cid h
+    rcases cid with ⟨_ | _ | _ | _ | _, hn⟩ <;> try omega
+    all_goals first | exact ⟨rfl, rfl, rfl, rfl, rfl⟩ | cases h
+  · intro cid h
+    rcases cid with ⟨_ | _ | _ | _ | _, hn⟩ <;> try omega
+    all_goals first | rfl | cases h
+  · intro fid
+    rcases fid with ⟨_ | _ | _ | _ | _, hn⟩ <;> try omega
+    all_goals rfl
+  · rw [X25519_3Bio.targetImemsLoaded_x25519_3bio_iff]
+    dsimp only [core3TargetInitSystem, loadX25519Core3TargetImems, Vec4.get,
+      X25519_3Bio.CoreImg.Loaded, X25519_3Bio.c0Img, X25519_3Bio.c1Img, X25519_3Bio.c2Img]
+    have hm0 : x25519_3core_c0 ∈ allBioCryptoImages :=
+      List.mem_append_left _ (.tail _ (.head _))
+    have hm1 : x25519_3core_c1 ∈ allBioCryptoImages :=
+      List.mem_append_left _ (.tail _ (.tail _ (.head _)))
+    have hm2 : x25519_3core_c2 ∈ allBioCryptoImages :=
+      List.mem_append_left _ (.tail _ (.tail _ (.tail _ (.head _))))
+    exact ⟨imemMatchesImage_loadWords x25519_3core_c0 _
+        (VexPerspective.imemWords_length_le_1024 _ hm0),
+      imemMatchesImage_loadWords x25519_3core_c1 _
+        (VexPerspective.imemWords_length_le_1024 _ hm1),
+      imemMatchesImage_loadWords x25519_3core_c2 _
+        (VexPerspective.imemWords_length_le_1024 _ hm2)⟩
+
+/-- **Complete Zero-Hypothesis `BioSystemX25519Contract .x25519_3bio` (`BioCryptoOpContract`):**
+Discharged directly from the real linked `x25519_3core_c{0,1,2}` binaries with ZERO `.host _`
+events and ZERO unproven SafeGCD assumptions. -/
+noncomputable def x25519_3core_bio_contract :
+    VexPerspective.BioSystemX25519Contract .x25519_3bio :=
+  X25519_3Bio.x25519_3bio_contract
+
+/-- **Zero-Hypothesis `.coreStep`-Only `BioSystemSteps` Execution of Linked `x25519_3bio`
+Binaries Reaching `FIFO2 = bytesToWords32 (X25519.x25519Spec sBytes uBytes)`:**
+Starts directly from `core3TargetInitSystem` fed with 32-byte `(sBytes, uBytes)` and executes
+**ONLY `.coreStep cid clk`** events (ZERO `.host _` events, ZERO SafeGCD hypotheses) across
+all 3 linked binaries `x25519_3core_c{0,1,2}` until Core 0 halts (`trapped = true`) with IMEMs
+preserved, `FIFO2` equal to the exact 8 little-endian words of `X25519.x25519Spec sBytes uBytes`,
+and 1-word cycle count in `FIFO3`. -/
+theorem x25519_3core_biosystem_reaches_spec {sBytes uBytes : List UInt8}
+    (hs : sBytes.length = 32) (hu : uBytes.length = 32) :
+    let sys0 := VexPerspective.feedX25519Inputs
+      (VexPerspective.bytesToWords32 sBytes, VexPerspective.bytesToWords32 uBytes)
+      core3TargetInitSystem
+    ∃ (evs : List BioEvent) (sysDone : BioSystem),
+      (∀ ev ∈ evs, ∃ cid clk, ev = .coreStep cid clk) ∧
+      BioSystemSteps evs sys0 sysDone ∧
+      VexPerspective.TargetImemsLoaded .x25519_3bio sysDone.shared.imems ∧
+      (sysDone.cores.get 0).trapped = true ∧
+      (sysDone.shared.fifos.get ⟨2, by decide⟩).entries =
+        VexPerspective.bytesToWords32 (x25519Spec sBytes uBytes) ∧
+      VexPerspective.words32ToBytes (sysDone.shared.fifos.get ⟨2, by decide⟩).entries =
+        x25519Spec sBytes uBytes ∧
+      (sysDone.shared.fifos.get ⟨3, by decide⟩).entries.length = 1 :=
+  X25519_3Bio.x25519_3bio_end_to_end_bytes hs hu core3TargetInitSystem_ready
+
+/-- **Zero-Hypothesis Arbitrary-Interleaving Safety (`Safely`) for Real 3-Core `x25519_3bio`:** -/
+theorem x25519_3core_bio_safely {kW uW : List (BitVec 32)} {bio0 : BioSystem}
+    (hk : kW.length = 8) (hu : uW.length = 8)
+    (hReady : VexPerspective.CryptoBioReadyState 7#4
+      (VexPerspective.TargetImemsLoaded .x25519_3bio) bio0) :
+    Safely cryptoEnvStepTrans
+      (fun bio => (bio.cores.get 0).trapped = true ∧
+        (bio.shared.fifos.get ⟨2, by decide⟩).entries = VexPerspective.x25519SpecWords kW uW ∧
+        (bio.shared.fifos.get ⟨3, by decide⟩).entries.length = 1)
+      (VexPerspective.feedX25519Inputs (kW, uW) bio0) :=
+  X25519_3Bio.x25519_3bio_safely hk hu hReady
+
+/-- **Zero-Hypothesis Fair Termination (`LiveRank`) for Real 3-Core `x25519_3bio`:** -/
+theorem x25519_3core_bio_fair_terminates {kW uW : List (BitVec 32)} {bio0 : BioSystem}
+    (hk : kW.length = 8) (hu : uW.length = 8)
+    (hReady : VexPerspective.CryptoBioReadyState 7#4
+      (VexPerspective.TargetImemsLoaded .x25519_3bio) bio0)
+    (tr : Nat → BioSystem) (evs : Nat → BioEvent)
+    (h0 : tr 0 = VexPerspective.feedX25519Inputs (kW, uW) bio0)
+    (hEv : ∀ i, VexPerspective.IsCryptoEnvBioEvent (evs i))
+    (hStep : ∀ i, tr (i + 1) = (stepSystem (tr i) (evs i)).1)
+    (hFair : WeakFairOn (fun i => 0 < X25519_3Bio.x25519KahnRun3.rank (kW, uW) (tr i))
+      (fun i => X25519_3Bio.x25519KahnRun3.rank (kW, uW) (tr (i + 1)) <
+        X25519_3Bio.x25519KahnRun3.rank (kW, uW) (tr i))) :
+    LeadsTo (fun _ => True)
+      (fun i => ((tr i).cores.get 0).trapped = true ∧
+        ((tr i).shared.fifos.get ⟨2, by decide⟩).entries = VexPerspective.x25519SpecWords kW uW ∧
+        ((tr i).shared.fifos.get ⟨3, by decide⟩).entries.length = 1) :=
+  X25519_3Bio.x25519_3bio_fair_terminates hk hu hReady tr evs h0 hEv hStep hFair
+
+/-- **Zero-Hypothesis Full-Run 4-Core Timing-Only Constant-Time Theorem (`x25519_3bio`):** -/
+theorem x25519_3core_bio_constant_time {k₁ u₁ k₂ u₂ : List (BitVec 32)} {bio0 : BioSystem}
+    (hk₁ : k₁.length = 8) (hu₁ : u₁.length = 8)
+    (hk₂ : k₂.length = 8) (hu₂ : u₂.length = 8)
+    (hReady : VexPerspective.CryptoBioReadyState 7#4
+      (VexPerspective.TargetImemsLoaded .x25519_3bio) bio0) :
+    ∃ (evs : List BioEvent) (bioDone₁ bioDone₂ : BioSystem),
+      (∀ ev ∈ evs, ∃ cid clk, ev = .coreStep cid clk) ∧
+      BioSystemSteps evs (VexPerspective.feedX25519Inputs (k₁, u₁) bio0) bioDone₁ ∧
+      BioSystemSteps evs (VexPerspective.feedX25519Inputs (k₂, u₂) bio0) bioDone₂ ∧
+      (bioDone₁.cores.get 0).trapped = true ∧
+      (bioDone₂.cores.get 0).trapped = true ∧
+      (∀ cid : CoreId,
+        VexPerspective.corePcTrace cid (VexPerspective.feedX25519Inputs (k₁, u₁) bio0) evs =
+          VexPerspective.corePcTrace cid (VexPerspective.feedX25519Inputs (k₂, u₂) bio0) evs) :=
+  X25519_3Bio.x25519_3bio_constant_time hk₁ hu₁ hk₂ hu₂ hReady
 
 end
 
@@ -695,17 +757,19 @@ end
 public section
 
 /-- **System Uniform-PC / Fixed-Step-Count CT Witness (`x25519_3bio`):**
-For any two secret swap masks, Core 0 follows the exact 2-step secret-independent PC schedule,
+For any two secret swap masks, Core 0 follows the exact 3-step secret-independent PC schedule,
 and all 3 cores' `_start -> main` trampolines execute in secret-independent PC schedules. -/
 theorem x25519_3core_system_uniform_pc_ct (c1 c2 : BioCoreState) (sh : BioSharedState)
-    (envs : Fin 2 → BioCoreEnv)
+    (envs : Fin 3 → BioCoreEnv)
     (hload : bioImageLoaded x25519_3core_c0 (sh.imems.get 0))
     (ht1 : c1.trapped = false) (hp1 : c1.pendingWb = none) (hpc1 : c1.pc = 0x0bdc#32)
     (ht2 : c2.trapped = false) (hp2 : c2.pendingWb = none) (hpc2 : c2.pc = 0x0bdc#32)
-    (hw1 : (sh.fifos.get 1).writable = true) (hw2 : (sh.fifos.get 2).writable = true) :
-    let pcs : Fin 2 → BitVec 32 := fun i => if i.val = 0 then 0x0bdc#32 else 0x0bde#32
-    UniformPcCoreRun 0 2 pcs envs c1 sh ∧ UniformPcCoreRun 0 2 pcs envs c2 sh :=
-  c0_3core_swap_mask_uniform_pc_ct c1 c2 sh envs hload ht1 hp1 hpc1 ht2 hp2 hpc2 hw1 hw2
+    (hw1 : (sh.fifos.get 1).writable = true) (hr0 : (sh.fifos.get 0).readable = true)
+    (hw2 : (sh.fifos.get 2).writable = true) :
+    let pcs : Fin 3 → BitVec 32 := fun i =>
+      match i.val with | 0 => 0x0bdc#32 | 1 => 0x0bde#32 | _ => 0x0be0#32
+    UniformPcCoreRun 0 3 pcs envs c1 sh ∧ UniformPcCoreRun 0 3 pcs envs c2 sh :=
+  c0_3core_swap_mask_uniform_pc_ct c1 c2 sh envs hload ht1 hp1 hpc1 ht2 hp2 hpc2 hw1 hr0 hw2
 
 /-- **Quartz 1,202-FF `qPicoRv32` Multi-Core Hardware Lift (All 3 Cores of `x25519_3bio`):**
 Lifts all 3 linked binaries `x25519_3core_c{0,1,2}` directly to fabricated `qPicoRv32` RTL

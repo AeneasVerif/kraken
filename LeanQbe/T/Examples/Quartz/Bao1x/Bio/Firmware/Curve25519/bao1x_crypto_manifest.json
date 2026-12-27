@@ -64,7 +64,7 @@
         1,
         2
       ],
-      "cycles_x31": 2482149,
+      "cycles_x31": 2482372,
       "includes": {
         "x25519_3core_common.inc": "473acdcb89cedc6dfaff98a4a608d21dc28a6f84c0edd3a7bfa62ee11f5324b6",
         "x25519_3core_safegcd.inc": "2c114976c129b710f2da4144a24c018054ff38ad348cdbdea680bdf1f2926c5f"
@@ -72,17 +72,17 @@
       "binaries": [
         {
           "source": "x25519_3core_c0.S",
-          "source_sha256": "ac8f4de0aff99830647debfe945041705253984828b2e6ef8fdfa15a66fd7cb6",
+          "source_sha256": "77d68991e99c37af2e9ea17d96ee4dae8c5786fa15f2c49e97aeca84c7722387",
           "bin": "x25519_3core_c0.bin",
-          "bin_sha256": "da8064cdb19d03bce227f21ef91ea3ed809c0762c7bab825279eb4ff57056c7f",
-          "text_bytes": 3868,
+          "bin_sha256": "a75c944a228f18fec71f9431bea6a9511fc9824cf88d2b324af52ecedc7e3801",
+          "text_bytes": 3852,
           "pad_bytes": 0,
           "rodata_bytes": 0,
           "rodata_base": null,
-          "image_bytes": 3868,
+          "image_bytes": 3852,
           "peak_stack_bytes": 208,
-          "total_sram_bytes": 4076,
-          "headroom_bytes": 20,
+          "total_sram_bytes": 4060,
+          "headroom_bytes": 36,
           "errata_std": 0,
           "errata_ext_x20": 0,
           "symbols": {
@@ -124,17 +124,17 @@
         },
         {
           "source": "x25519_3core_c2.S",
-          "source_sha256": "3b8aabd7f17005eaca4dc1e9c8f9fa0d9096202a953e8470adf6f03d38257271",
+          "source_sha256": "c9eeb1fd801578311bf266da86f1fc86ad443d8ca29c5f6d41b1e4e0e22dc5b8",
           "bin": "x25519_3core_c2.bin",
-          "bin_sha256": "0a7bcdbfb2f60a02fb1fd5d769246907934c81230f4d674fae2943d1f92de7e0",
-          "text_bytes": 3760,
+          "bin_sha256": "f1ee81eca79b71217eef251c7f7f236607fa1dfa71490bbf6139d96a3b8195a9",
+          "text_bytes": 3764,
           "pad_bytes": 0,
           "rodata_bytes": 0,
           "rodata_base": null,
-          "image_bytes": 3760,
+          "image_bytes": 3764,
           "peak_stack_bytes": 196,
-          "total_sram_bytes": 3956,
-          "headroom_bytes": 140,
+          "total_sram_bytes": 3960,
+          "headroom_bytes": 136,
           "errata_std": 0,
           "errata_ext_x20": 0,
           "symbols": {
@@ -144,7 +144,7 @@
             "fe_sqr": "0x04c0",
             "fe_sqr_reg": "0x04c0",
             "sg_update_de": "0x09c4",
-            "fe_freeze": "0x0e4a",
+            "fe_freeze": "0x0e4e",
             "_start": "0x0000"
           }
         }
