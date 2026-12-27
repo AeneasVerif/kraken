@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.StepE
 # Generic Comba Macro Executors for `fe_sqr` (`X25519_1Bio.FieldSqrExec`)
 
 Internal-only generic execution helpers for the rotating Comba macros (`CMAC`, `CMAC_FIRST`,
-`CMAC_NOC2`, `CMAC_C1Z`, `FIN_ODD`, `FIN_EVEN`, `FIN_ODD_REG`, `FIN_EVEN_REG`) of `fe_sqr`.
+`CMAC_NOC2`, `CMAC_C1Z`, `FIN_ODD`, `FIN_EVEN`) of `fe_sqr`.
 -/
 
 set_option autoImplicit false
@@ -22,22 +22,12 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 
-private theorem i64_0_w32 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := rfl
-private theorem i64_1_nat : (1 : Int64).toBitVec.toNat = 1 := rfl
-private theorem i64_31_nat : (31 : Int64).toBitVec.toNat = 31 := rfl
-private theorem v4_get0 {α : Type} (a b c d : α) : (Vec4.mk a b c d).get 0 = a := rfl
-private theorem v4_set0 {α : Type} (a b c d v : α) : (Vec4.mk a b c d).set 0 v = Vec4.mk v b c d :=
-  rfl
 
-private theorem getSReg_setSReg_x13 (c : BioCoreState) (p : BitVec 32) (r : Kraken.RISCV.Reg)
-  (v : BitVec 32)
-    (h : r ≠ .x13) : getSReg { setSReg c .x13 v with pc := p } r = getSReg c r := by
-  cases r <;> simp_all [getSReg, setSReg, BioRegs.get, BioRegs.set]
-
-private theorem getSReg_setSReg_x14 (c : BioCoreState) (p : BitVec 32) (r : Kraken.RISCV.Reg)
-  (v : BitVec 32)
-    (h : r ≠ .x14) : getSReg { setSReg c .x14 v with pc := p } r = getSReg c r := by
-  cases r <;> simp_all [getSReg, setSReg, BioRegs.get, BioRegs.set]
+private theorem getSReg_setPc_ne (c : BioCoreState) (p : BitVec 32) {r1 r2 : Kraken.RISCV.Reg}
+    (v : BitVec 32) (h : r2 ≠ r1) :
+    getSReg { setSReg c r1 v with pc := p } r2 = getSReg c r2 := by
+  have := getSReg_setSReg_ne c h.symm v
+  cases r2 <;> simpa [getSReg] using this
 
 private theorem evalSLBlock_cons2 (a b : Nat × MiniOp × Nat) (rest : List (Nat × MiniOp × Nat))
     (c : BioCoreState) (sh : BioSharedState) :
@@ -57,30 +47,30 @@ def sqrRot3Vals (t0 t1 t2 : BitVec 32) : Fin 3 → BitVec 32 × BitVec 32 × Bit
   | ⟨1, _⟩ => (t1, t2, t0)
   | ⟨2, _⟩ => (t2, t0, t1)
 
-noncomputable def sqrCmacOps (pc : Nat) (rx ry c0 c1 c2 : Kraken.RISCV.Reg) : List
-  (Nat × MiniOp × Nat) :=
+noncomputable def sqrCmacOps (pc : Nat) (rx ry c0 c1 c2 : Kraken.RISCV.Reg) :
+    List (Nat × MiniOp × Nat) :=
   [(pc, .bin .mul .x13 rx ry, 4), (pc + 4, .bin .mulhu .x14 rx ry, 4),
    (pc + 8, .bin .add c0 c0 .x13, 2), (pc + 10, .bin .add c1 c1 .x14, 2),
    (pc + 12, .bin .sltu .x15 c0 .x13, 4), (pc + 16, .bin .sltu .x13 c1 .x14, 4),
    (pc + 20, .bin .add c1 c1 .x15, 2), (pc + 22, .bin .add c2 c2 .x13, 2),
    (pc + 24, .bin .sltu .x14 c1 .x15, 4), (pc + 28, .bin .add c2 c2 .x14, 4)]
 
-noncomputable def sqrCmacFirstOps (pc : Nat) (rx ry c0 c1 c2 : Kraken.RISCV.Reg) : List
-  (Nat × MiniOp × Nat) :=
+noncomputable def sqrCmacFirstOps (pc : Nat) (rx ry c0 c1 c2 : Kraken.RISCV.Reg) :
+    List (Nat × MiniOp × Nat) :=
   [(pc, .bin .mul .x13 rx ry, 4), (pc + 4, .bin .mulhu .x14 rx ry, 4),
    (pc + 8, .bin .add c0 c0 .x13, 2), (pc + 10, .bin .add c1 c1 .x14, 2),
    (pc + 12, .bin .sltu .x15 c0 .x13, 4), (pc + 16, .bin .sltu .x13 c1 .x14, 4),
    (pc + 20, .bin .add c1 c1 .x15, 4), (pc + 24, .bin .sltu .x14 c1 .x15, 4),
    (pc + 28, .bin .add c2 .x13 .x14, 4)]
 
-noncomputable def sqrCmacNoC2Ops (pc : Nat) (rx ry c0 c1 : Kraken.RISCV.Reg) : List
-  (Nat × MiniOp × Nat) :=
+noncomputable def sqrCmacNoC2Ops (pc : Nat) (rx ry c0 c1 : Kraken.RISCV.Reg) :
+    List (Nat × MiniOp × Nat) :=
   [(pc, .bin .mul .x13 rx ry, 4), (pc + 4, .bin .mulhu .x14 rx ry, 4),
    (pc + 8, .bin .add c0 c0 .x13, 2), (pc + 10, .bin .add c1 c1 .x14, 2),
    (pc + 12, .bin .sltu .x15 c0 .x13, 4), (pc + 16, .bin .add c1 c1 .x15, 4)]
 
-noncomputable def sqrCmacC1zOps (pc : Nat) (rx ry c0 c1 : Kraken.RISCV.Reg) : List
-  (Nat × MiniOp × Nat) :=
+noncomputable def sqrCmacC1zOps (pc : Nat) (rx ry c0 c1 : Kraken.RISCV.Reg) :
+    List (Nat × MiniOp × Nat) :=
   [(pc, .bin .mul .x13 rx ry, 4), (pc + 4, .bin .mulhu c1 rx ry, 4),
    (pc + 8, .bin .add c0 c0 .x13, 4), (pc + 12, .bin .sltu .x15 c0 .x13, 4),
    (pc + 16, .bin .add c1 c1 .x15, 4)]
@@ -91,8 +81,8 @@ noncomputable def sqrFinOddOps (pc off : Nat) (c0 : Kraken.RISCV.Reg) : List (Na
    (pc + 10, .bin .add c0 c0 .x1, 2), (pc + 12, .bin .sltu .x1 c0 .x1, 4),
    (pc + 16, .sw c0 .x2 (Int64.ofNat off), 4)]
 
-noncomputable def sqrFinEvenOps (pc off : Nat) (ai c0 : Kraken.RISCV.Reg) : List
-  (Nat × MiniOp × Nat) :=
+noncomputable def sqrFinEvenOps (pc off : Nat) (ai c0 : Kraken.RISCV.Reg) :
+    List (Nat × MiniOp × Nat) :=
   [(pc, .bin .mul .x14 ai ai, 4), (pc + 4, .bin .mulhu .x15 ai ai, 4),
    (pc + 8, .imm .srli .x13 c0 31, 4), (pc + 12, .imm .slli c0 c0 1, 2),
    (pc + 14, .bin .add c0 c0 .x10, 2), (pc + 16, .bin .add .x10 .x0 .x13, 2),
@@ -132,256 +122,219 @@ def sqrFinEvenPCs (pc : Nat) : List (BitVec 32) :=
    BitVec.ofNat 32 (pc + 26), BitVec.ofNat 32 (pc + 28), BitVec.ofNat 32 (pc + 32),
    BitVec.ofNat 32 (pc + 36)]
 
-theorem sqr_cmac_exec (rot : Fin 3) {pc : Nat} {pcNext : BitVec 32}
-    {rx ry : Kraken.RISCV.Reg} {vx vy : BitVec 32}
-    {sh : BioSharedState}
+theorem cmac_step (rot : Fin 3) {pc : Nat} {rx ry : Kraken.RISCV.Reg} {vx vy : BitVec 32}
+    {pcs0 : List (BitVec 32)} {c0 : BioCoreState} {sh0 sh : BioSharedState}
     {x1 sp a4 a5 t0 t1 t2 a2 a3 dbl a0 a1 x13 x14 x15 a6 a7 : BitVec 32}
+    (hprev : BioExecPCs pcs0 c0 sh0
+      ⟨BitVec.ofNat 32 pc, ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩,
+        a6, a7, false, none⟩ sh)
     (hdec : decodeSLBlock pc 10 =
       some (sqrCmacOps pc rx ry (sqrRot3Regs rot).1 (sqrRot3Regs rot).2.1 (sqrRot3Regs rot).2.2))
+    (hload : x25519Loaded sh) (hc2Lt : (sqrRot3Vals t0 t1 t2 rot).2.2.toNat + 2 < 2 ^ 32)
     (hpcN : BitVec.ofNat 32 pc + 4#32 + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 + 2#32 + 2#32 + 4#32 +
-      4#32 = pcNext)
-    (hload : x25519Loaded sh)
-    (hrxNe : rx ≠ .x13) (hryNe : ry ≠ .x13)
+      4#32 = BitVec.ofNat 32 (pc + 32) := by rfl)
+    (hrxNe : rx ≠ .x13 := by decide) (hryNe : ry ≠ .x13 := by decide)
     (hrx : getSReg ⟨BitVec.ofNat 32 pc,
       ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6, a7, false,
-        none⟩ rx = vx)
+        none⟩ rx = vx := by rfl)
     (hry : getSReg ⟨BitVec.ofNat 32 pc,
       ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6, a7, false,
-        none⟩ ry = vy)
-    (hc2Lt : (sqrRot3Vals t0 t1 t2 rot).2.2.toNat + 2 < 2 ^ 32) :
-    let (c0, c1, c2) := sqrRot3Vals t0 t1 t2 rot
-    ∃ c' t0' t1' t2',
+        none⟩ ry = vy := by rfl) :
+    let (c0v, c1v, c2v) := sqrRot3Vals t0 t1 t2 rot
+    ∃ x13' x14' x15' t0' t1' t2',
       let (u0, u1, u2) := sqrRot3Vals t0' t1' t2' rot
-      BioExecPCs (sqrCmacPCs pc)
-        ⟨BitVec.ofNat 32 pc, ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6,
-          a7, false, none⟩
-        sh c' sh ∧
-      c'.trapped = false ∧ c'.pendingWb = none ∧ c'.pc = pcNext ∧
-      c'.regs.X1 = x1 ∧ c'.regs.X2 = sp ∧ c'.regs.X3 = a4 ∧ c'.regs.X4 = a5 ∧
-      c'.regs.X5 = t0' ∧ c'.regs.X6 = t1' ∧ c'.regs.X7 = t2' ∧
-      c'.regs.X8 = a2 ∧ c'.regs.X9 = a3 ∧ c'.regs.X10 = dbl ∧ c'.regs.X11 = a0 ∧ c'.regs.X12 = a1 ∧
-      c'.gpioMask = a6 ∧ c'.eventMask = a7 ∧
-      u2.toNat ≤ c2.toNat + 2 ∧
+      BioExecPCs (pcs0 ++ sqrCmacPCs pc) c0 sh0
+        ⟨BitVec.ofNat 32 (pc + 32), ⟨x1, sp, a4, a5, t0', t1', t2', a2, a3, dbl, a0, a1, x13',
+          x14', x15'⟩, a6, a7, false, none⟩ sh ∧
+      u2.toNat ≤ c2v.toNat + 2 ∧
       u0.toNat + 2 ^ 32 * u1.toNat + 2 ^ 64 * u2.toNat =
-        c0.toNat + 2 ^ 32 * c1.toNat + 2 ^ 64 * c2.toNat + vx.toNat * vy.toNat := by
+        c0v.toNat + 2 ^ 32 * c1v.toNat + 2 ^ 64 * c2v.toNat + vx.toNat * vy.toNat := by
   let c0v := (sqrRot3Vals t0 t1 t2 rot).1
   let c1v := (sqrRot3Vals t0 t1 t2 rot).2.1
   let c2v := (sqrRot3Vals t0 t1 t2 rot).2.2
-  rcases rot with ⟨_ | _ | _ | r, hr⟩
+  rcases rot with ⟨_ | _ | _ | _, hr⟩
   case succ.succ.succ => omega
-  all_goals {
+  all_goals
     dsimp only [c0v, c1v, c2v, sqrRot3Regs, sqrRot3Vals, sqrCmacOps] at hdec hc2Lt ⊢
     let cIn : BioCoreState :=
-      ⟨BitVec.ofNat 32 pc, ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6, a7,
-        false, none⟩
-    have hblk := bioExecPCs_of_slBlock 10 pc _ cIn sh hdec hload rfl rfl rfl
-        ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
-          trivial⟩
-    -- Reduce ONLY the first 2 instructions (`mul x13, rx, ry; mulhu x14, rx, ry`) so `rw [hrx,
-    -- hry]` is instant!
-    have h2 : evalSLBlock
-        [(pc, .bin .mul .x13 rx ry, 4), (pc + 4, .bin .mulhu .x14 rx ry, 4)] cIn sh =
-        (⟨BitVec.ofNat 32 pc + 4#32 + 4#32,
+      ⟨BitVec.ofNat 32 pc, ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩,
+        a6, a7, false, none⟩
+    have hblk := bioExecPCs_of_slBlock 10 pc _ cIn sh hdec hload rfl rfl rfl (by repeat constructor)
+    have h2 : evalSLBlock [(pc, .bin .mul .x13 rx ry, 4), (pc + 4, .bin .mulhu .x14 rx ry, 4)]
+        cIn sh = (⟨BitVec.ofNat 32 pc + 4#32 + 4#32,
           ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, vx * vy, Kraken.RISCV.rvMulhu vx vy,
-            x15⟩,
-          a6, a7, false, none⟩, sh) := by
+            x15⟩, a6, a7, false, none⟩, sh) := by
       dsimp only [cIn, evalSLBlock, execMini, evalBinOp]
-      rw [getSReg_setSReg_x13 _ _ _ _ hrxNe, getSReg_setSReg_x13 _ _ _ _ hryNe, hrx, hry]; rfl
+      rw [getSReg_setPc_ne _ _ _ hrxNe, getSReg_setPc_ne _ _ _ hryNe, hrx, hry]
+      rfl
     rw [evalSLBlock_cons2, h2] at hblk
     rcases hblk with ⟨hex, _, _, _, _⟩
-    dsimp only [evalSLBlock, execMini, evalBinOp, setSReg, getSReg, BioRegs.set, BioRegs.get,
-      List.map] at hex
+    sl_dsimp [evalSLBlock] at hex
     rw [hpcN] at hex
     have har := sqr_cmac_arith vx vy c0v c1v c2v hc2Lt
     dsimp only [c0v, c1v, c2v, sqrRot3Vals] at har
-    exact ⟨_, _, _, _, hex, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      rfl,
-      rfl, rfl, har.1, har.2⟩ }
+    exact ⟨_, _, _, _, _, _, hprev.trans hex, har.1, har.2⟩
 
-theorem sqr_cmac_first_exec (rot : Fin 3) {pc : Nat} {pcNext : BitVec 32}
-    {rx ry : Kraken.RISCV.Reg} {vx vy : BitVec 32}
-    {sh : BioSharedState}
+theorem cmac1_step (rot : Fin 3) {pc : Nat} {rx ry : Kraken.RISCV.Reg} {vx vy : BitVec 32}
+    {pcs0 : List (BitVec 32)} {c0 : BioCoreState} {sh0 sh : BioSharedState}
     {x1 sp a4 a5 t0 t1 t2 a2 a3 dbl a0 a1 x13 x14 x15 a6 a7 : BitVec 32}
+    (hprev : BioExecPCs pcs0 c0 sh0
+      ⟨BitVec.ofNat 32 pc, ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩,
+        a6, a7, false, none⟩ sh)
     (hdec : decodeSLBlock pc 9 =
       some (sqrCmacFirstOps pc rx ry (sqrRot3Regs rot).1 (sqrRot3Regs rot).2.1
         (sqrRot3Regs rot).2.2))
-    (hpcN : BitVec.ofNat 32 pc + 4#32 + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 =
-      pcNext)
     (hload : x25519Loaded sh)
-    (hrxNe : rx ≠ .x13) (hryNe : ry ≠ .x13)
+    (hpcN : BitVec.ofNat 32 pc + 4#32 + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 =
+      BitVec.ofNat 32 (pc + 32) := by rfl)
+    (hrxNe : rx ≠ .x13 := by decide) (hryNe : ry ≠ .x13 := by decide)
     (hrx : getSReg ⟨BitVec.ofNat 32 pc,
       ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6, a7, false,
-        none⟩ rx = vx)
+        none⟩ rx = vx := by rfl)
     (hry : getSReg ⟨BitVec.ofNat 32 pc,
       ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6, a7, false,
-        none⟩ ry = vy) :
-    let (c0, c1, _) := sqrRot3Vals t0 t1 t2 rot
-    ∃ c' t0' t1' t2',
+        none⟩ ry = vy := by rfl) :
+    let (c0v, c1v, _) := sqrRot3Vals t0 t1 t2 rot
+    ∃ x13' x14' x15' t0' t1' t2',
       let (u0, u1, u2) := sqrRot3Vals t0' t1' t2' rot
-      BioExecPCs (sqrCmacFirstPCs pc)
-        ⟨BitVec.ofNat 32 pc, ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6,
-          a7, false, none⟩
-        sh c' sh ∧
-      c'.trapped = false ∧ c'.pendingWb = none ∧ c'.pc = pcNext ∧
-      c'.regs.X1 = x1 ∧ c'.regs.X2 = sp ∧ c'.regs.X3 = a4 ∧ c'.regs.X4 = a5 ∧
-      c'.regs.X5 = t0' ∧ c'.regs.X6 = t1' ∧ c'.regs.X7 = t2' ∧
-      c'.regs.X8 = a2 ∧ c'.regs.X9 = a3 ∧ c'.regs.X10 = dbl ∧ c'.regs.X11 = a0 ∧ c'.regs.X12 = a1 ∧
-      c'.gpioMask = a6 ∧ c'.eventMask = a7 ∧
+      BioExecPCs (pcs0 ++ sqrCmacFirstPCs pc) c0 sh0
+        ⟨BitVec.ofNat 32 (pc + 32), ⟨x1, sp, a4, a5, t0', t1', t2', a2, a3, dbl, a0, a1, x13',
+          x14', x15'⟩, a6, a7, false, none⟩ sh ∧
       u2.toNat ≤ 2 ∧
       u0.toNat + 2 ^ 32 * u1.toNat + 2 ^ 64 * u2.toNat =
-        c0.toNat + 2 ^ 32 * c1.toNat + vx.toNat * vy.toNat := by
+        c0v.toNat + 2 ^ 32 * c1v.toNat + vx.toNat * vy.toNat := by
   let c0v := (sqrRot3Vals t0 t1 t2 rot).1
   let c1v := (sqrRot3Vals t0 t1 t2 rot).2.1
-  rcases rot with ⟨_ | _ | _ | r, hr⟩
+  rcases rot with ⟨_ | _ | _ | _, hr⟩
   case succ.succ.succ => omega
-  all_goals {
+  all_goals
     dsimp only [c0v, c1v, sqrRot3Regs, sqrRot3Vals, sqrCmacFirstOps] at hdec ⊢
     let cIn : BioCoreState :=
-      ⟨BitVec.ofNat 32 pc, ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6, a7,
-        false, none⟩
-    have hblk := bioExecPCs_of_slBlock 9 pc _ cIn sh hdec hload rfl rfl rfl
-        ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
-    have h2 : evalSLBlock
-        [(pc, .bin .mul .x13 rx ry, 4), (pc + 4, .bin .mulhu .x14 rx ry, 4)] cIn sh =
-        (⟨BitVec.ofNat 32 pc + 4#32 + 4#32,
+      ⟨BitVec.ofNat 32 pc, ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩,
+        a6, a7, false, none⟩
+    have hblk := bioExecPCs_of_slBlock 9 pc _ cIn sh hdec hload rfl rfl rfl (by repeat constructor)
+    have h2 : evalSLBlock [(pc, .bin .mul .x13 rx ry, 4), (pc + 4, .bin .mulhu .x14 rx ry, 4)]
+        cIn sh = (⟨BitVec.ofNat 32 pc + 4#32 + 4#32,
           ⟨x1, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, vx * vy, Kraken.RISCV.rvMulhu vx vy,
-            x15⟩,
-          a6, a7, false, none⟩, sh) := by
+            x15⟩, a6, a7, false, none⟩, sh) := by
       dsimp only [cIn, evalSLBlock, execMini, evalBinOp]
-      rw [getSReg_setSReg_x13 _ _ _ _ hrxNe, getSReg_setSReg_x13 _ _ _ _ hryNe, hrx, hry]; rfl
+      rw [getSReg_setPc_ne _ _ _ hrxNe, getSReg_setPc_ne _ _ _ hryNe, hrx, hry]
+      rfl
     rw [evalSLBlock_cons2, h2] at hblk
     rcases hblk with ⟨hex, _, _, _, _⟩
-    dsimp only [evalSLBlock, execMini, evalBinOp, setSReg, getSReg, BioRegs.set, BioRegs.get,
-      List.map] at hex
+    sl_dsimp [evalSLBlock] at hex
     rw [hpcN] at hex
     have har := sqr_cmac_first_arith vx vy c0v c1v
     dsimp only [c0v, c1v, sqrRot3Vals] at har
-    exact ⟨_, _, _, _, hex, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      rfl,
-      rfl, rfl, har.1, har.2⟩ }
+    exact ⟨_, _, _, _, _, _, hprev.trans hex, har.1, har.2⟩
 
-theorem sqr_fin_odd_exec (rot : Fin 3) {pc off : Nat} {pcNext : BitVec 32}
+theorem finOdd_step (rot : Fin 3) {pc off : Nat}
+    {pcs0 : List (BitVec 32)} {c0 : BioCoreState} {sh0 : BioSharedState}
     {fs gp ev fe im0 im1 im2 im3 emem flt irq}
     {sqC sp a4 a5 t0 t1 t2 a2 a3 dbl a0 a1 x13 x14 x15 a6 a7 : BitVec 32}
+    (hprev : BioExecPCs pcs0 c0 sh0
+      ⟨BitVec.ofNat 32 pc, ⟨sqC, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩,
+        a6, a7, false, none⟩ ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩)
     (hdec : decodeSLBlock pc 7 = some (sqrFinOddOps pc off (sqrRot3Regs rot).1))
-    (hoff : (Int64.ofNat off).toBitVec.setWidth 32 = BitVec.ofNat 32 off)
-    (hpcN : BitVec.ofNat 32 pc + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 + 4#32 + 4#32 = pcNext)
     (hload : x25519Loaded ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩)
-    (hspPre : 0x0F10 ≤ (sp + BitVec.ofNat 32 off).toNat ∧
-      (sp + BitVec.ofNat 32 off).toNat < 0x1000 ∧ (sp + BitVec.ofNat 32 off).toNat % 4 = 0)
-    (hdbl : dbl.toNat ≤ 1) :
-    let (c0, c1, c2) := sqrRot3Vals t0 t1 t2 rot
-    ∃ c' out sqC' dbl' t0' t1' t2',
+    (hspPre : isStackAddr (sp + BitVec.ofNat 32 off)) (hdbl : dbl.toNat ≤ 1)
+    (hoff : (Int64.ofNat off).toBitVec.setWidth 32 = BitVec.ofNat 32 off := by rfl)
+    (hpcN : BitVec.ofNat 32 pc + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 + 4#32 + 4#32 =
+      BitVec.ofNat 32 (pc + 20) := by rfl) :
+    let (c0v, c1v, c2v) := sqrRot3Vals t0 t1 t2 rot
+    ∃ x13' x14' x15' out sqC' dbl' t0' t1' t2',
       let im' := im0.writeWord ((sp + BitVec.ofNat 32 off).extractLsb' 2 10) out
       let (u0, u1, _) := sqrRot3Vals t0' t1' t2' ⟨(rot.1 + 1) % 3, Nat.mod_lt _ (by decide)⟩
-      BioExecPCs (sqrFinOddPCs pc)
-        ⟨BitVec.ofNat 32 pc, ⟨sqC, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6,
-          a7, false, none⟩
-        ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩
-        c' ⟨fs, gp, ev, fe, ⟨im', im1, im2, im3⟩, emem, flt, irq⟩ ∧
+      BioExecPCs (pcs0 ++ sqrFinOddPCs pc) c0 sh0
+        ⟨BitVec.ofNat 32 (pc + 20), ⟨sqC', sp, a4, a5, t0', t1', t2', a2, a3, dbl', a0, a1, x13',
+          x14', x15'⟩, a6, a7, false, none⟩
+        ⟨fs, gp, ev, fe, ⟨im', im1, im2, im3⟩, emem, flt, irq⟩ ∧
       x25519Loaded ⟨fs, gp, ev, fe, ⟨im', im1, im2, im3⟩, emem, flt, irq⟩ ∧
       BioFullFrame ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩
         ⟨fs, gp, ev, fe, ⟨im', im1, im2, im3⟩, emem, flt, irq⟩ ∧
-      c'.trapped = false ∧ c'.pendingWb = none ∧ c'.pc = pcNext ∧
-      c'.regs.X1 = sqC' ∧ c'.regs.X2 = sp ∧ c'.regs.X3 = a4 ∧ c'.regs.X4 = a5 ∧
-      c'.regs.X5 = t0' ∧ c'.regs.X6 = t1' ∧ c'.regs.X7 = t2' ∧
-      c'.regs.X8 = a2 ∧ c'.regs.X9 = a3 ∧ c'.regs.X10 = dbl' ∧ c'.regs.X11 = a0 ∧ c'.regs.X12 = a1 ∧
-      c'.gpioMask = a6 ∧ c'.eventMask = a7 ∧
-      u0 = c1 ∧ u1 = c2 ∧ dbl'.toNat ≤ 1 ∧ sqC'.toNat ≤ 1 ∧
-      out.toNat + 2 ^ 32 * (dbl'.toNat + sqC'.toNat) = 2 * c0.toNat + dbl.toNat + sqC.toNat := by
+      u0 = c1v ∧ u1 = c2v ∧ dbl'.toNat ≤ 1 ∧ sqC'.toNat ≤ 1 ∧
+      out.toNat + 2 ^ 32 * (dbl'.toNat + sqC'.toNat) = 2 * c0v.toNat + dbl.toNat + sqC.toNat := by
   let c0v := (sqrRot3Vals t0 t1 t2 rot).1
-  rcases rot with ⟨_ | _ | _ | r, hr⟩
+  rcases rot with ⟨_ | _ | _ | _, hr⟩
   case succ.succ.succ => omega
-  all_goals {
+  all_goals
     dsimp only [c0v, sqrRot3Regs, sqrRot3Vals, sqrFinOddOps] at hdec ⊢
     let cIn : BioCoreState :=
-      ⟨BitVec.ofNat 32 pc, ⟨sqC, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6,
-        a7, false, none⟩
+      ⟨BitVec.ofNat 32 pc, ⟨sqC, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩,
+        a6, a7, false, none⟩
     let shIn : BioSharedState := ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩
-    obtain ⟨hex, hld, hfr, _, _⟩ :=
-      bioExecPCs_of_slBlock 7 pc _ cIn shIn hdec hload rfl rfl rfl (by
-        dsimp only [cIn, shIn, SLBlockPre, MiniPre, execMini, setSReg, getSReg,
-          evalBinOp, evalImmOp, BioRegs.get, BioRegs.set]
-        rw [hoff]
-        exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, hspPre, trivial⟩)
-    dsimp only [cIn, shIn, evalSLBlock, execMini, setSReg, getSReg, evalBinOp,
-      evalImmOp, BioRegs.set, BioRegs.get, List.map] at hex hld hfr
+    obtain ⟨hex, hld, hfr, _, _⟩ := bioExecPCs_of_slBlock 7 pc _ cIn shIn hdec hload rfl rfl rfl (by
+      sl_dsimp [cIn, shIn]
+      rw [hoff]
+      exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, hspPre, trivial⟩)
+    sl_dsimp [cIn, shIn] at hex hld hfr
     simp only [v4_get0, v4_set0, hoff, i64_1_nat, i64_31_nat, BitVec.zero_add] at hex hld hfr
     rw [hpcN] at hex
     have har := sqr_fin_odd_arith c0v dbl sqC hdbl
     dsimp only [c0v, sqrRot3Vals] at har
-    exact ⟨_, _, _, _, _, _, _, hex, hld, ⟨rfl, hfr⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, har.1, har.2.1, har.2.2⟩ }
+    exact ⟨_, _, _, _, _, _, _, _, _, hprev.trans hex, hld, ⟨rfl, hfr⟩, rfl, rfl, har.1, har.2.1,
+      har.2.2⟩
 
-theorem sqr_fin_even_exec (rot : Fin 3) {pc off : Nat} {pcNext : BitVec 32}
-    {ai : Kraken.RISCV.Reg} {vai : BitVec 32}
+theorem finEven_step (rot : Fin 3) {pc off : Nat} {ai : Kraken.RISCV.Reg} {vai : BitVec 32}
+    {pcs0 : List (BitVec 32)} {c0 : BioCoreState} {sh0 : BioSharedState}
     {fs gp ev fe im0 im1 im2 im3 emem flt irq}
     {sqC sp a4 a5 t0 t1 t2 a2 a3 dbl a0 a1 x13 x14 x15 a6 a7 : BitVec 32}
+    (hprev : BioExecPCs pcs0 c0 sh0
+      ⟨BitVec.ofNat 32 pc, ⟨sqC, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩,
+        a6, a7, false, none⟩ ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩)
     (hdec : decodeSLBlock pc 13 = some (sqrFinEvenOps pc off ai (sqrRot3Regs rot).1))
-    (hoff : (Int64.ofNat off).toBitVec.setWidth 32 = BitVec.ofNat 32 off)
-    (hpcN : BitVec.ofNat 32 pc + 4#32 + 4#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 + 4#32 + 2#32 +
-      2#32 + 4#32 + 4#32 + 4#32 = pcNext)
     (hload : x25519Loaded ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩)
-    (haiNe : ai ≠ .x14)
+    (hspPre : isStackAddr (sp + BitVec.ofNat 32 off)) (hdbl : dbl.toNat ≤ 1) (hsq : sqC.toNat ≤ 1)
+    (hoff : (Int64.ofNat off).toBitVec.setWidth 32 = BitVec.ofNat 32 off := by rfl)
+    (hpcN : BitVec.ofNat 32 pc + 4#32 + 4#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 + 4#32 + 2#32 +
+      2#32 + 4#32 + 4#32 + 4#32 = BitVec.ofNat 32 (pc + 40) := by rfl)
+    (haiNe : ai ≠ .x14 := by decide)
     (hai : getSReg ⟨BitVec.ofNat 32 pc,
       ⟨sqC, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6, a7, false,
-        none⟩ ai = vai)
-    (hspPre : 0x0F10 ≤ (sp + BitVec.ofNat 32 off).toNat ∧
-      (sp + BitVec.ofNat 32 off).toNat < 0x1000 ∧ (sp + BitVec.ofNat 32 off).toNat % 4 = 0)
-    (hdbl : dbl.toNat ≤ 1) (hsq : sqC.toNat ≤ 1) :
-    let (c0, c1, c2) := sqrRot3Vals t0 t1 t2 rot
-    ∃ c' out sqC' dbl' t0' t1' t2',
+        none⟩ ai = vai := by rfl) :
+    let (c0v, c1v, c2v) := sqrRot3Vals t0 t1 t2 rot
+    ∃ x13' x14' x15' out sqC' dbl' t0' t1' t2',
       let im' := im0.writeWord ((sp + BitVec.ofNat 32 off).extractLsb' 2 10) out
       let (u0, u1, _) := sqrRot3Vals t0' t1' t2' ⟨(rot.1 + 1) % 3, Nat.mod_lt _ (by decide)⟩
-      BioExecPCs (sqrFinEvenPCs pc)
-        ⟨BitVec.ofNat 32 pc, ⟨sqC, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6,
-          a7, false, none⟩
-        ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩
-        c' ⟨fs, gp, ev, fe, ⟨im', im1, im2, im3⟩, emem, flt, irq⟩ ∧
+      BioExecPCs (pcs0 ++ sqrFinEvenPCs pc) c0 sh0
+        ⟨BitVec.ofNat 32 (pc + 40), ⟨sqC', sp, a4, a5, t0', t1', t2', a2, a3, dbl', a0, a1, x13',
+          x14', x15'⟩, a6, a7, false, none⟩
+        ⟨fs, gp, ev, fe, ⟨im', im1, im2, im3⟩, emem, flt, irq⟩ ∧
       x25519Loaded ⟨fs, gp, ev, fe, ⟨im', im1, im2, im3⟩, emem, flt, irq⟩ ∧
       BioFullFrame ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩
         ⟨fs, gp, ev, fe, ⟨im', im1, im2, im3⟩, emem, flt, irq⟩ ∧
-      c'.trapped = false ∧ c'.pendingWb = none ∧ c'.pc = pcNext ∧
-      c'.regs.X1 = sqC' ∧ c'.regs.X2 = sp ∧ c'.regs.X3 = a4 ∧ c'.regs.X4 = a5 ∧
-      c'.regs.X5 = t0' ∧ c'.regs.X6 = t1' ∧ c'.regs.X7 = t2' ∧
-      c'.regs.X8 = a2 ∧ c'.regs.X9 = a3 ∧ c'.regs.X10 = dbl' ∧ c'.regs.X11 = a0 ∧ c'.regs.X12 = a1 ∧
-      c'.gpioMask = a6 ∧ c'.eventMask = a7 ∧
-      u0 = c1 ∧ u1 = c2 ∧ dbl'.toNat ≤ 1 ∧
+      u0 = c1v ∧ u1 = c2v ∧ dbl'.toNat ≤ 1 ∧
       out.toNat + 2 ^ 32 * (dbl'.toNat + sqC'.toNat) =
-        vai.toNat * vai.toNat + 2 * c0.toNat + dbl.toNat + sqC.toNat := by
+        vai.toNat * vai.toNat + 2 * c0v.toNat + dbl.toNat + sqC.toNat := by
   let c0v := (sqrRot3Vals t0 t1 t2 rot).1
-  rcases rot with ⟨_ | _ | _ | r, hr⟩
+  rcases rot with ⟨_ | _ | _ | _, hr⟩
   case succ.succ.succ => omega
-  all_goals {
+  all_goals
     dsimp only [c0v, sqrRot3Regs, sqrRot3Vals, sqrFinEvenOps] at hdec ⊢
     let cIn : BioCoreState :=
-      ⟨BitVec.ofNat 32 pc, ⟨sqC, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩, a6,
-        a7, false, none⟩
+      ⟨BitVec.ofNat 32 pc, ⟨sqC, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, x14, x15⟩,
+        a6, a7, false, none⟩
     let shIn : BioSharedState := ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩
     have hblk := bioExecPCs_of_slBlock 13 pc _ cIn shIn hdec hload rfl rfl rfl (by
-        dsimp only [cIn, shIn, SLBlockPre, MiniPre, execMini, setSReg, getSReg,
-          evalBinOp, evalImmOp, BioRegs.get, BioRegs.set]
-        rw [hoff]
-        exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
-          hspPre, trivial, trivial, trivial, trivial⟩)
-    have h2 : evalSLBlock
-        [(pc, .bin .mul .x14 ai ai, 4), (pc + 4, .bin .mulhu .x15 ai ai, 4)] cIn shIn =
-        (⟨BitVec.ofNat 32 pc + 4#32 + 4#32,
+      sl_dsimp [cIn, shIn]
+      rw [hoff]
+      exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
+        hspPre, trivial, trivial, trivial, trivial⟩)
+    have h2 : evalSLBlock [(pc, .bin .mul .x14 ai ai, 4), (pc + 4, .bin .mulhu .x15 ai ai, 4)]
+        cIn shIn = (⟨BitVec.ofNat 32 pc + 4#32 + 4#32,
           ⟨sqC, sp, a4, a5, t0, t1, t2, a2, a3, dbl, a0, a1, x13, vai * vai,
-            Kraken.RISCV.rvMulhu vai vai⟩,
-          a6, a7, false, none⟩, shIn) := by
+            Kraken.RISCV.rvMulhu vai vai⟩, a6, a7, false, none⟩, shIn) := by
       dsimp only [cIn, shIn, evalSLBlock, execMini, evalBinOp]
-      rw [getSReg_setSReg_x14 _ _ _ _ haiNe, hai]; rfl
+      rw [getSReg_setPc_ne _ _ _ haiNe, hai]
+      rfl
     rw [evalSLBlock_cons2, h2] at hblk
     rcases hblk with ⟨hex, hld, hfr, _, _⟩
-    dsimp only [shIn, evalSLBlock, execMini, evalBinOp, evalImmOp, setSReg, getSReg,
-      BioRegs.set, BioRegs.get, List.map] at hex hld hfr
+    sl_dsimp [shIn] at hex hld hfr
     simp only [v4_get0, v4_set0, hoff, i64_1_nat, i64_31_nat, BitVec.zero_add] at hex hld hfr
     rw [hpcN] at hex
     have har := sqr_fin_even_arith vai c0v dbl sqC hdbl hsq
     dsimp only [c0v, sqrRot3Vals] at har
-    exact ⟨_, _, _, _, _, _, _, hex, hld, ⟨rfl, hfr⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, har.1, har.2⟩ }
+    exact ⟨_, _, _, _, _, _, _, _, _, hprev.trans hex, hld, ⟨rfl, hfr⟩, rfl, rfl, har.1, har.2⟩
 
 end
 

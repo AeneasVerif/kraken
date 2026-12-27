@@ -15,18 +15,9 @@ import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
 # Shared Machine-Code Foundation for 1-BIO X25519 (`X25519_1Bio.Common`)
 
 Zero-Kraken-TCB public foundation for the linked 3,856-byte Baochip-1x RV32IMC+Zmmul+BIO
-firmware image `x25519_tput_1core_sg`:
-
-- **Exact Loaded-Image Predicate:** `x25519ImemLoaded` / `x25519Loaded` tying Core 0's private
-  4 KiB RAM (`0x0000..0x0F0F`, words `0..963`) verbatim to `x25519_tput_1core_sg.textHalfwords`,
-  with stack disjointness (`0x0F10..0x0FFF`, words `964..1023`).
-- **O(log N) Kernel Instruction Fetch:** depth-10 balanced binary tree `x25519WordTree` proved
-  equivalent to `x25519Words` across all `964` words.
-- **Constant-Time Execution Predicate (`BioExecPCs`):** captures exact deterministic execution
-  over `BioIsa.stepCore` with fixed PC trace `pcs`, arbitrary per-step `BioCoreEnv`, zero
-  stalls/traps, and direct lifts to `BioCoreSteps` and `BioSystemSteps`.
-- **Limb & Stack Memory Helpers:** 8-word unsigned (`limbs32Val`), 9-word signed two's-complement
-  (`limbs9Signed`), local-RAM word array read/frame lemmas, and 32-bit carry/borrow lemmas.
+firmware image `x25519_tput_1core_sg`: loaded-IMEM predicate, O(log N) chunked instruction
+fetch, constant-time `BioExecPCs` predicate and lifts, limb/memory helpers, and 32-bit
+carry/borrow lemmas.
 -/
 
 set_option autoImplicit false
@@ -53,8 +44,8 @@ private theorem bioHalfwordsToWords_length :
   | [] => rfl
   | [_] => by simp [bioHalfwordsToWords]
   | _ :: _ :: rest => by
-    have ih := bioHalfwordsToWords_length rest
-    simp only [bioHalfwordsToWords, List.length_cons] at ih ⊢
+    have := bioHalfwordsToWords_length rest
+    simp only [bioHalfwordsToWords, List.length_cons] at this ⊢
     omega
 
 theorem x25519Halfwords_length : x25519Halfwords.length = 1928 := by
@@ -81,56 +72,50 @@ def x25519Loaded (sh : BioSharedState) : Prop :=
 def x25519LoadImem (im : Imem) : Imem :=
   im.loadWords 0#10 x25519Words
 
+private theorem loadWords_go_pres {n : Nat} {base : BitVec n} {idx : Nat} :
+    ∀ (xs : List (BitVec 32)) (j : Nat) (m : WordMem n),
+      idx < j → j + xs.length ≤ 2 ^ n →
+      (WordMem.loadWords.go base j m xs).readWord (base + BitVec.ofNat n idx) =
+        m.readWord (base + BitVec.ofNat n idx)
+  | [], _, _, _, _ => rfl
+  | x :: xs, j, m, hlt, hbd => by
+    simp only [WordMem.loadWords.go, List.length_cons] at hbd ⊢
+    rw [loadWords_go_pres xs (j + 1) _ (by omega) (by omega)]
+    refine WordMem.readWord_writeWord_ne m (fun heq => ?_) x
+    have h1 : BitVec.ofNat n j = BitVec.ofNat n idx := by
+      simpa [BitVec.add_comm base] using congrArg (· - base) heq
+    have h2 := congrArg BitVec.toNat h1
+    simp only [BitVec.toNat_ofNat] at h2
+    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h2
+    omega
+
 theorem wordMem_readWord_loadWords_go {n : Nat} :
     ∀ (ws : List (BitVec 32)) (idx : Nat) (m : WordMem n) (base : BitVec n) (k : Nat)
       (hk : k < ws.length), idx + ws.length ≤ 2 ^ n →
       (WordMem.loadWords.go base idx m ws).readWord (base + BitVec.ofNat n (idx + k)) = ws[k]'hk
   | [], _, _, _, _, hk, _ => absurd hk (Nat.not_lt_zero _)
-  | w :: ws, idx, m, base, 0, _, hle => by
-    simp only [WordMem.loadWords.go, Nat.add_zero, List.getElem_cons_zero]
-    suffices ∀ (xs : List (BitVec 32)) (j : Nat) (m' : WordMem n),
-        idx < j → j + xs.length ≤ 2 ^ n →
-        (WordMem.loadWords.go base j m' xs).readWord (base + BitVec.ofNat n idx) =
-          m'.readWord (base + BitVec.ofNat n idx) by
-      rw [this ws (idx + 1) _ (by omega) (by simp at hle; omega),
-        WordMem.readWord_writeWord_same]
-    intro xs
-    induction xs with
-    | nil => intro _ _ _ _; rfl
-    | cons x xs' ih =>
-      intro j m' hlt hbd
-      simp only [WordMem.loadWords.go]
-      rw [ih (j + 1) _ (by omega) (by simp at hbd; omega)]
-      refine WordMem.readWord_writeWord_ne m' (fun heq => ?_) x
-      have hsub : BitVec.ofNat n j = BitVec.ofNat n idx := by
-        have h1 := congrArg (fun z => z - base) heq
-        simpa [BitVec.add_comm base] using h1
-      have htn := congrArg BitVec.toNat hsub
-      simp only [BitVec.toNat_ofNat] at htn
-      rw [Nat.mod_eq_of_lt (by simp at hbd; omega),
-          Nat.mod_eq_of_lt (by simp at hbd; omega)] at htn
-      omega
-  | w :: ws, idx, m, base, k + 1, hk, hle => by
-    simp only [WordMem.loadWords.go, List.getElem_cons_succ]
+  | _ :: ws, idx, m, base, 0, _, hle => by
+    simp only [WordMem.loadWords.go, Nat.add_zero, List.getElem_cons_zero,
+      List.length_cons] at hle ⊢
+    rw [loadWords_go_pres ws (idx + 1) _ (by omega) (by omega), WordMem.readWord_writeWord_same]
+  | _ :: ws, idx, m, base, k + 1, hk, hle => by
+    simp only [WordMem.loadWords.go, List.getElem_cons_succ, List.length_cons] at hk hle ⊢
     rw [show idx + (k + 1) = (idx + 1) + k by omega]
-    exact wordMem_readWord_loadWords_go ws (idx + 1) _ base k
-      (Nat.lt_of_succ_lt_succ hk) (by simp at hle; omega)
+    exact wordMem_readWord_loadWords_go ws (idx + 1) _ base k (by omega) (by omega)
 
-theorem x25519ImemLoaded_load (im : Imem) : x25519ImemLoaded (x25519LoadImem im) := by
-  intro i hi
-  have h := wordMem_readWord_loadWords_go x25519Words 0 im 0#10 i
-    (by rw [x25519Words_length]; exact hi) (by rw [x25519Words_length]; decide)
-  simpa [x25519LoadImem, WordMem.loadWords, BitVec.zero_add] using h
+theorem x25519ImemLoaded_load (im : Imem) : x25519ImemLoaded (x25519LoadImem im) := fun i hi => by
+  simpa [x25519LoadImem, WordMem.loadWords, BitVec.zero_add] using
+    wordMem_readWord_loadWords_go x25519Words 0 im 0#10 i
+      (by rw [x25519Words_length]; exact hi) (by rw [x25519Words_length]; decide)
 
 /-- Writing to any stack word (`idx ≥ 964`, byte address `0x0F10..0x0FFF`) preserves
 `x25519ImemLoaded`. -/
 theorem x25519ImemLoaded_writeWord_stack {im : Imem} (him : x25519ImemLoaded im)
     {idx : BitVec 10} (hge : 964 ≤ idx.toNat) (v : BitVec 32) :
-    x25519ImemLoaded (im.writeWord idx v) := by
-  intro i hi
-  have hne : idx ≠ BitVec.ofNat 10 i := fun heq => by
-    have := congrArg BitVec.toNat heq
-    simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : i < 2 ^ 10)] at this
+    x25519ImemLoaded (im.writeWord idx v) := fun i hi => by
+  have hne : idx ≠ BitVec.ofNat 10 i := fun h => by
+    have := congrArg BitVec.toNat h
+    simp at this
     omega
   rw [WordMem.readWord_writeWord_ne im hne v]
   exact him i hi
@@ -155,11 +140,11 @@ theorem BioNonFifoFrame.refl (sh : BioSharedState) : BioNonFifoFrame sh sh :=
 
 theorem BioNonFifoFrame.trans {sh₀ sh₁ sh₂ : BioSharedState}
     (h01 : BioNonFifoFrame sh₀ sh₁) (h12 : BioNonFifoFrame sh₁ sh₂) :
-    BioNonFifoFrame sh₀ sh₂ :=
-  ⟨h12.1.trans h01.1, h12.2.1.trans h01.2.1, h12.2.2.1.trans h01.2.2.1,
-   h12.2.2.2.1.trans h01.2.2.2.1, h12.2.2.2.2.1.trans h01.2.2.2.2.1,
-   h12.2.2.2.2.2.1.trans h01.2.2.2.2.2.1,
-   fun c' hne => (h12.2.2.2.2.2.2 c' hne).trans (h01.2.2.2.2.2.2 c' hne)⟩
+    BioNonFifoFrame sh₀ sh₂ := by
+  rcases h01 with ⟨a1, b1, c1, d1, e1, f1, g1⟩
+  rcases h12 with ⟨a2, b2, c2, d2, e2, f2, g2⟩
+  exact ⟨a2.trans a1, b2.trans b1, c2.trans c1, d2.trans d1, e2.trans e1, f2.trans f1,
+    fun c' h => (g2 c' h).trans (g1 c' h)⟩
 
 theorem BioFullFrame.refl (sh : BioSharedState) : BioFullFrame sh sh :=
   ⟨rfl, .refl sh⟩
@@ -168,6 +153,10 @@ theorem BioFullFrame.trans {sh₀ sh₁ sh₂ : BioSharedState}
     (h01 : BioFullFrame sh₀ sh₁) (h12 : BioFullFrame sh₁ sh₂) :
     BioFullFrame sh₀ sh₂ :=
   ⟨h12.1.trans h01.1, h01.2.trans h12.2⟩
+
+theorem BioFullFrame.ofNf {sh₀ sh₁ : BioSharedState}
+    (h : BioNonFifoFrame sh₀ sh₁) (hf : sh₁.fifos = sh₀.fifos := by rfl) :
+    BioFullFrame sh₀ sh₁ := ⟨hf, h⟩
 
 /-! ## 2. Constant-Time Execution Predicate (`BioExecPCs`) & Lifts -/
 
@@ -200,80 +189,49 @@ def BioExecPCs (pcs : List (BitVec 32)) (c₀ : BioCoreState) (sh₀ : BioShared
     bioCoreAllStepped 0 c₀ sh₀ envs = true
 
 theorem BioExecPCs.nil (c : BioCoreState) (sh : BioSharedState) :
-    BioExecPCs [] c sh c sh := by
-  intro envs hlen
-  cases envs with
-  | nil => exact ⟨rfl, rfl, rfl⟩
-  | cons _ _ => cases hlen
+    BioExecPCs [] c sh c sh
+  | [], _ => ⟨rfl, rfl, rfl⟩
 
 theorem BioExecPCs.single {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
     (hstep : ∀ e : BioCoreEnv, stepCore 0 c₀ sh₀ e = (c₁, sh₁, .stepped)) :
-    BioExecPCs [c₀.pc] c₀ sh₀ c₁ sh₁ := by
-  intro envs hlen
-  rcases envs with _ | ⟨e, _ | _⟩ <;> try cases hlen
-  simp [bioCoreRunEnvs, bioCorePcTrace, bioCoreAllStepped, hstep e]
+    BioExecPCs [c₀.pc] c₀ sh₀ c₁ sh₁
+  | [e], _ => by simp [bioCoreRunEnvs, bioCorePcTrace, bioCoreAllStepped, hstep e]
 
-private theorem bioCoreRunEnvs_append (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem bioCore_append (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
     (es₁ es₂ : List BioCoreEnv) :
-    let (c1, sh1) := bioCoreRunEnvs cid c sh es₁
-    bioCoreRunEnvs cid c sh (es₁ ++ es₂) = bioCoreRunEnvs cid c1 sh1 es₂ := by
-  induction es₁ generalizing c sh with
-  | nil => rfl
-  | cons e rest ih =>
-    simp only [List.cons_append, bioCoreRunEnvs]
-    exact ih _ _
-
-private theorem bioCorePcTrace_append (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
-    (es₁ es₂ : List BioCoreEnv) :
-    let (c1, sh1) := bioCoreRunEnvs cid c sh es₁
+    let r := bioCoreRunEnvs cid c sh es₁
+    bioCoreRunEnvs cid c sh (es₁ ++ es₂) = bioCoreRunEnvs cid r.1 r.2 es₂ ∧
     bioCorePcTrace cid c sh (es₁ ++ es₂) =
-      bioCorePcTrace cid c sh es₁ ++ bioCorePcTrace cid c1 sh1 es₂ := by
-  induction es₁ generalizing c sh with
-  | nil => rfl
-  | cons e rest ih =>
-    simp only [List.cons_append, bioCorePcTrace, bioCoreRunEnvs]
-    exact congrArg (c.pc :: ·) (ih _ _)
-
-private theorem bioCoreAllStepped_append (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
-    (es₁ es₂ : List BioCoreEnv) :
-    let (c1, sh1) := bioCoreRunEnvs cid c sh es₁
+      bioCorePcTrace cid c sh es₁ ++ bioCorePcTrace cid r.1 r.2 es₂ ∧
     bioCoreAllStepped cid c sh (es₁ ++ es₂) =
-      (bioCoreAllStepped cid c sh es₁ && bioCoreAllStepped cid c1 sh1 es₂) := by
+      (bioCoreAllStepped cid c sh es₁ && bioCoreAllStepped cid r.1 r.2 es₂) := by
   induction es₁ generalizing c sh with
-  | nil => simp [bioCoreAllStepped, bioCoreRunEnvs]
+  | nil => simp [bioCoreRunEnvs, bioCorePcTrace, bioCoreAllStepped]
   | cons e rest ih =>
-    simp only [List.cons_append, bioCoreAllStepped, bioCoreRunEnvs]
+    simp only [List.cons_append, bioCoreRunEnvs, bioCorePcTrace, bioCoreAllStepped]
     rcases stepCore cid c sh e with ⟨c', sh', st⟩
-    cases st <;> simp [ih c' sh']
+    obtain ⟨h1, h2, h3⟩ := ih c' sh'
+    refine ⟨h1, congrArg (c.pc :: ·) h2, ?_⟩
+    cases st <;> simp [h3]
 
 theorem BioExecPCs.trans {pcs₁ pcs₂ : List (BitVec 32)}
     {c₀ c₁ c₂ : BioCoreState} {sh₀ sh₁ sh₂ : BioSharedState}
     (h1 : BioExecPCs pcs₁ c₀ sh₀ c₁ sh₁) (h2 : BioExecPCs pcs₂ c₁ sh₁ c₂ sh₂) :
     BioExecPCs (pcs₁ ++ pcs₂) c₀ sh₀ c₂ sh₂ := by
   intro envs hlen
-  have hsplit : envs = envs.take pcs₁.length ++ envs.drop pcs₁.length :=
-    (List.take_append_drop pcs₁.length envs).symm
-  have hl1 : (envs.take pcs₁.length).length = pcs₁.length := by
-    rw [List.length_take]; simp only [List.length_append] at hlen; omega
-  have hl2 : (envs.drop pcs₁.length).length = pcs₂.length := by
-    rw [List.length_drop]; simp only [List.length_append] at hlen; omega
-  obtain ⟨hr1, hp1, hs1⟩ := h1 _ hl1
-  obtain ⟨hr2, hp2, hs2⟩ := h2 _ hl2
-  rw [hsplit]
-  refine ⟨?_, ?_, ?_⟩
-  · have h := bioCoreRunEnvs_append 0 c₀ sh₀ (envs.take pcs₁.length) (envs.drop pcs₁.length)
-    rw [hr1] at h; exact h.trans hr2
-  · have h := bioCorePcTrace_append 0 c₀ sh₀ (envs.take pcs₁.length) (envs.drop pcs₁.length)
-    rw [hr1] at h; dsimp only at h; rw [hp1, hp2] at h; exact h
-  · have h := bioCoreAllStepped_append 0 c₀ sh₀ (envs.take pcs₁.length) (envs.drop pcs₁.length)
-    rw [hr1] at h; dsimp only at h; rw [hs1, hs2] at h; exact h
+  simp only [List.length_append] at hlen
+  obtain ⟨hr1, hp1, hs1⟩ := h1 (envs.take pcs₁.length) (by simp; omega)
+  obtain ⟨hr2, hp2, hs2⟩ := h2 (envs.drop pcs₁.length) (by simp; omega)
+  have hap := bioCore_append 0 c₀ sh₀ (envs.take pcs₁.length) (envs.drop pcs₁.length)
+  rw [List.take_append_drop, hr1] at hap
+  simp [hap, hr2, hp1, hp2, hs1, hs2]
 
 /-- Lift `BioExecPCs` to inductive `BioCoreSteps 0 pcs.length`. -/
 theorem BioExecPCs.toBioCoreSteps {pcs : List (BitVec 32)}
     {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
     (h : BioExecPCs pcs c₀ sh₀ c₁ sh₁) :
     BioCoreSteps 0 pcs.length c₀ sh₀ c₁ sh₁ := by
-  obtain ⟨hrun, _, hall⟩ := h (List.replicate pcs.length {}) (List.length_replicate)
+  obtain ⟨hrun, _, hall⟩ := h (List.replicate pcs.length {}) List.length_replicate
   suffices ∀ (n : Nat) (c : BioCoreState) (sh : BioSharedState),
       bioCoreRunEnvs 0 c sh (List.replicate n {}) = (c₁, sh₁) →
       bioCoreAllStepped 0 c sh (List.replicate n {}) = true →
@@ -303,44 +261,36 @@ theorem BioExecPCs.toBioSystemSteps {pcs : List (BitVec 32)}
     (clks : List (BitVec 30)) (hlen : clks.length = pcs.length) :
     BioSystemSteps (clks.map fun clk => BioEvent.coreStep 0 clk) sys
       { sys with cores := sys.cores.set 0 c₁, shared := sh₁ } := by
-  let envs : List BioCoreEnv := clks.map fun clk => { quantum := false, clkCount := clk }
-  obtain ⟨hrun, _, _⟩ := h envs (by simp [envs, hlen])
+  obtain ⟨hrun, _, _⟩ := h (clks.map fun clk => { quantum := false, clkCount := clk })
+    (by simp [hlen])
   suffices ∀ (ks : List (BitVec 30)) (s : BioSystem),
       s.coreEnabled.get 0 = true →
       bioCoreRunEnvs 0 (s.cores.get 0) s.shared
         (ks.map fun clk => { quantum := false, clkCount := clk }) = (c₁, sh₁) →
       BioSystemSteps (ks.map fun clk => BioEvent.coreStep 0 clk) s
-        { s with cores := s.cores.set 0 c₁, shared := sh₁ } by
-    exact this clks sys hen (by rw [hc0, hsh0]; exact hrun)
+        { s with cores := s.cores.set 0 c₁, shared := sh₁ } from
+    this clks sys hen (by rw [hc0, hsh0]; exact hrun)
   intro ks
   induction ks with
   | nil =>
-    intro s _ hr
-    simp only [List.map_nil, bioCoreRunEnvs, Prod.mk.injEq] at hr
-    rcases hr with ⟨hc, hsh⟩
-    have hsEq : { s with cores := s.cores.set 0 c₁, shared := sh₁ } = s := by
-      cases s with
-      | mk cs ce qe sh =>
-        cases cs with
-        | mk r0 r1 r2 r3 =>
-          dsimp only [Vec4.get] at hc
-          dsimp only at hsh
-          subst hc; subst hsh; rfl
-    rw [hsEq]; exact .nil s
+    intro ⟨⟨r0, r1, r2, r3⟩, ce, qe, sh⟩ _ hr
+    simp only [List.map_nil, bioCoreRunEnvs, Prod.mk.injEq, Vec4.get] at hr
+    rcases hr with ⟨rfl, rfl⟩
+    exact .nil _
   | cons clk rest ih =>
     intro s hen' hr
     simp only [List.map_cons, bioCoreRunEnvs] at hr
     rcases hst : stepCore 0 (s.cores.get 0) s.shared { quantum := false, clkCount := clk } with
-      ⟨c', sh', st⟩
+      ⟨c', sh', _⟩
     rw [hst] at hr
     let s1 : BioSystem := { s with cores := s.cores.set 0 c', shared := sh' }
-    have hstep1 : (stepSystem s (.coreStep 0 clk)).1 = s1 := by
-      simp [stepSystem, hen', hst, s1]
-    have hs1Eq : { s1 with cores := s1.cores.set 0 c₁, shared := sh₁ } =
+    have hs1 : { s1 with cores := s1.cores.set 0 c₁, shared := sh₁ } =
         { s with cores := s.cores.set 0 c₁, shared := sh₁ } := by
-      dsimp only [s1]; cases s with | mk cs ce qe sh => cases cs; rfl
-    rw [← hs1Eq]
-    exact .cons hstep1 (ih s1 hen' (by simpa [s1, Vec4.get_set_same] using hr))
+      rcases s with ⟨⟨_, _, _, _⟩, _, _, _⟩
+      rfl
+    rw [← hs1]
+    exact .cons (by simp [stepSystem, hen', hst, s1])
+      (ih s1 hen' (by simpa [s1, Vec4.get_set_same] using hr))
 
 /-! ## 3. Local-RAM Word Array Helpers & Limb Representations -/
 
@@ -353,7 +303,7 @@ theorem readWords_length (im : Imem) (base : BitVec 32) (n : Nat) :
     (readWords im base n).length = n := by
   induction n generalizing base with
   | zero => rfl
-  | succ k ih => simp [readWords, ih]
+  | succ _ ih => simp [readWords, ih]
 
 /-- 9-word signed two's-complement integer value: `∑_{i<8} w[i]*2^(32i) + w[8].toInt * 2^256`. -/
 def limbs9Signed : List (BitVec 32) → Int
@@ -375,7 +325,7 @@ theorem isStackAddr_to_local {a : BitVec 32} (h : isStackAddr a) : isLocalWordAd
 
 theorem isStackAddr_wordIdx_ge {a : BitVec 32} (h : isStackAddr a) :
     964 ≤ (a.extractLsb' 2 10).toNat := by
-  have ⟨h1, h2, _⟩ := h
+  have ⟨_, _, _⟩ := h
   simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
   omega
 
@@ -387,19 +337,14 @@ theorem bioReadWord32_of_local {sh : BioSharedState} {a : BitVec 32} (h : a.toNa
 theorem mergeWordMask_all (old v : BitVec 32) :
     mergeWordMask old v 0b1111#4 = v := by
   unfold mergeWordMask
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
   simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb',
     show (0b1111#4 : BitVec 4).getLsbD 0 = true from rfl,
     show (0b1111#4 : BitVec 4).getLsbD 1 = true from rfl,
     show (0b1111#4 : BitVec 4).getLsbD 2 = true from rfl,
     show (0b1111#4 : BitVec 4).getLsbD 3 = true from rfl, ↓reduceIte]
-  split
-  · split
-    · split
-      · simp [show i < 8 by omega]
-      · simp [show i - 8 < 8 by omega, show 8 + (i - 8) = i by omega]
-    · simp [show i - 16 < 8 by omega, show 16 + (i - 16) = i by omega]
-  · simp [show i - 24 < 8 by omega, show 24 + (i - 24) = i by omega]
+  repeat (first | split | grind)
 
 theorem bioWriteWord32_of_local (sh : BioSharedState) {a : BitVec 32}
     (h : a.toNat < 0x1000) (v : BitVec 32) :
@@ -410,6 +355,17 @@ theorem bioWriteWord32_of_local (sh : BioSharedState) {a : BitVec 32}
   simp only [WordMem.writeMasked, show (0b1111#4 == 0#4) = false from rfl, Bool.false_eq_true,
     ↓reduceIte, mergeWordMask_all]
 
+private theorem base_add4_add4k (base : BitVec 32) (k : Nat) :
+    base + 4#32 + BitVec.ofNat 32 (4 * k) = base + BitVec.ofNat 32 (4 * (k + 1)) := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_add]
+  omega
+
+private theorem base_add4_toNat {base : BitVec 32} (h : base.toNat + 4 < 2 ^ 32) :
+    (base + 4#32).toNat = base.toNat + 4 := by
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+  omega
+
 theorem readWords_writeWord_disj (im : Imem) (base : BitVec 32) (n : Nat)
     (widx : BitVec 10) (v : BitVec 32)
     (hdisj : ∀ k < n, widx ≠ (base + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10) :
@@ -418,15 +374,11 @@ theorem readWords_writeWord_disj (im : Imem) (base : BitVec 32) (n : Nat)
   | zero => rfl
   | succ k ih =>
     simp only [readWords]
-    have h0 : widx ≠ base.extractLsb' 2 10 := by
-      have := hdisj 0 (Nat.zero_lt_succ k); simpa using this
-    rw [WordMem.readWord_writeWord_ne im h0 v]
+    rw [WordMem.readWord_writeWord_ne im (by simpa using hdisj 0 (Nat.zero_lt_succ k)) v]
     congr 1
-    refine ih (base + 4#32) fun j hj => ?_
-    have := hdisj (j + 1) (Nat.succ_lt_succ hj)
-    have hadd : base + 4#32 + BitVec.ofNat 32 (4 * j) = base + BitVec.ofNat 32 (4 * (j + 1)) := by
-      apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]; omega
-    rwa [hadd]
+    exact ih (base + 4#32) fun j hj => by
+      rw [base_add4_add4k]
+      exact hdisj (j + 1) (Nat.succ_lt_succ hj)
 
 /-- Core 0 local RAM agrees between `im₀` and `im₁` on every word index outside `[lo, hi)`. -/
 def imemAgreeOutside (im₀ im₁ : Imem) (lo hi : Nat) : Prop :=
@@ -447,7 +399,7 @@ theorem imemAgreeOutside.mono {im₀ im₁ : Imem} {lo₁ hi₁ lo₂ hi₂ : Na
 
 theorem imemAgreeOutside_writeWord {im : Imem} {lo hi : Nat} {idx : BitVec 10}
     (h1 : lo ≤ idx.toNat) (h2 : idx.toNat < hi) (v : BitVec 32) :
-    imemAgreeOutside im (im.writeWord idx v) lo hi := fun j hj =>
+    imemAgreeOutside im (im.writeWord idx v) lo hi := fun _ hj =>
   WordMem.readWord_writeWord_ne im (fun heq => by subst heq; omega) v
 
 theorem readWords_eq_of_agreeOutside {im₀ im₁ : Imem} {lo hi : Nat}
@@ -457,14 +409,14 @@ theorem readWords_eq_of_agreeOutside {im₀ im₁ : Imem} {lo hi : Nat}
     readWords im₁ base n = readWords im₀ base n := by
   induction n generalizing base with
   | zero => rfl
-  | succ k ih =>
+  | succ _ ih =>
     simp only [readWords]
-    have hidx : (base.extractLsb' 2 10).toNat = base.toNat / 4 := by
-      simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]; omega
-    rw [hag (base.extractLsb' 2 10) (by omega)]
+    have : (base.extractLsb' 2 10).toNat = base.toNat / 4 := by
+      simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+      omega
+    rw [hag _ (by omega)]
     congr 1
-    have hadd : (base + 4#32).toNat = base.toNat + 4 := by
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    have := base_add4_toNat (base := base) (by omega)
     exact ih (by omega) (by omega) (by omega)
 
 theorem readWords_append (im : Imem) (base : BitVec 32) (m n : Nat)
@@ -476,11 +428,8 @@ theorem readWords_append (im : Imem) (base : BitVec 32) (m n : Nat)
   | succ k ih =>
     rw [Nat.succ_add, readWords, readWords, List.cons_append]
     congr 1
-    have h1 : (base + 4#32).toNat = base.toNat + 4 := by
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-    have h2 : base + 4#32 + BitVec.ofNat 32 (4 * k) = base + BitVec.ofNat 32 (4 * (k + 1)) := by
-      apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]; omega
-    rw [← h2]
+    have := base_add4_toNat (base := base) (by omega)
+    rw [← base_add4_add4k]
     exact ih (base + 4#32) (by omega)
 
 theorem readWords_getElem (im : Imem) (base : BitVec 32) (n k : Nat)
@@ -489,23 +438,20 @@ theorem readWords_getElem (im : Imem) (base : BitVec 32) (n k : Nat)
       im.readWord ((base + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10) := by
   induction n generalizing base k with
   | zero => omega
-  | succ m ih =>
+  | succ _ ih =>
     cases k with
     | zero => simp [readWords]
     | succ j =>
       simp only [readWords, List.getElem_cons_succ]
-      have h1 : (base + 4#32).toNat = base.toNat + 4 := by
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-      have h2 : base + 4#32 + BitVec.ofNat 32 (4 * j) = base + BitVec.ofNat 32 (4 * (j + 1)) := by
-        apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]; omega
-      rw [← h2]
+      have := base_add4_toNat (base := base) (by omega)
+      rw [← base_add4_add4k]
       exact ih (base + 4#32) j (by omega) (by omega)
 
 theorem limbs32Val_append (xs ys : List (BitVec 32)) :
     limbs32Val (xs ++ ys) = limbs32Val xs + 2 ^ (32 * xs.length) * limbs32Val ys := by
   induction xs with
   | nil => simp [limbs32Val]
-  | cons w ws ih =>
+  | cons _ ws ih =>
     simp only [List.cons_append, limbs32Val, List.length_cons, ih]
     rw [show 32 * (ws.length + 1) = 32 + 32 * ws.length by omega, Nat.pow_add]
     grind
@@ -516,10 +462,9 @@ theorem limbs32Val_lt_pow (xs : List (BitVec 32)) :
   | nil => decide
   | cons w ws ih =>
     simp only [limbs32Val, List.length_cons]
-    have hw := w.isLt
+    have := w.isLt
     rw [show 32 * (ws.length + 1) = 32 + 32 * ws.length by omega, Nat.pow_add]
-    have hmul : 2 ^ 32 * (limbs32Val ws + 1) ≤ 2 ^ 32 * 2 ^ (32 * ws.length) :=
-      Nat.mul_le_mul_left _ ih
+    have := Nat.mul_le_mul_left (2 ^ 32) ih
     omega
 
 /-- Canonical 8-word little-endian encoding of `p25519 = 2^255 - 19`. -/
@@ -539,10 +484,7 @@ def regionToHwChunks : BioTextRegion → List (List (BitVec 16))
 
 private theorem regionToHwChunks_flatten (r : BioTextRegion) :
     (regionToHwChunks r).flatten = r.toHalfwords := by
-  cases r with
-  | exec _ => rfl
-  | haltTrap _ => simp [regionToHwChunks, BioTextRegion.toHalfwords]
-  | inlinePool _ => simp [regionToHwChunks, BioTextRegion.toHalfwords]
+  cases r <;> simp [regionToHwChunks, BioTextRegion.toHalfwords]
 
 /-- All small halfword chunks of `x25519_tput_1core_sg` (~35 chunks of `≤ 64` halfwords). -/
 def x25519HwChunks : List (List (BitVec 16)) :=
@@ -552,8 +494,7 @@ private theorem x25519HwChunks_flatten : x25519HwChunks.flatten = x25519Halfword
   unfold x25519HwChunks x25519Halfwords BioCryptoImage.textHalfwords regionsToHalfwords
   induction x25519_tput_1core_sg.textRegions with
   | nil => rfl
-  | cons r rs ih =>
-    simp only [List.map_cons, List.flatten_cons, List.flatten_append, regionToHwChunks_flatten, ih]
+  | cons _ _ ih => simp [regionToHwChunks_flatten, ih]
 
 /-- Fast chunked lookup of halfword `idx` in `cs` (recursion depth `≤ 100`, never flattens). -/
 def chunksGetHw : List (List (BitVec 16)) → Nat → BitVec 16
@@ -567,14 +508,15 @@ private theorem chunksGetHw_eq_flatten :
   | [], _, h => absurd h (Nat.not_lt_zero _)
   | c :: rest, idx, h => by
     simp only [chunksGetHw, List.flatten_cons]
-    by_cases hlt : idx < c.length
-    · simp only [hlt, ↓reduceIte, List.getElem_append_left hlt, List.getD_eq_getElem?_getD,
-        List.getElem?_eq_getElem hlt, Option.getD_some]
-    · simp only [hlt, ↓reduceIte]
-      have hge : c.length ≤ idx := Nat.le_of_not_lt hlt
-      have hrest : idx - c.length < rest.flatten.length := by
-        simp only [List.flatten_cons, List.length_append] at h; omega
-      rw [chunksGetHw_eq_flatten rest (idx - c.length) hrest, List.getElem_append_right hge]
+    split
+    · rename_i hlt
+      simp [List.getElem_append_left hlt, List.getD_eq_getElem?_getD, hlt]
+    · rename_i hge
+      have hlt' : idx - c.length < rest.flatten.length := by
+        simp only [List.flatten_cons, List.length_append] at h
+        omega
+      rw [chunksGetHw_eq_flatten rest _ hlt',
+        List.getElem_append_right (Nat.le_of_not_lt hge)]
 
 /-- Fast O(chunks + chunk_len) lookup of halfword `idx` in `x25519_tput_1core_sg`. -/
 def x25519HwAt (idx : Nat) : BitVec 16 :=
@@ -589,12 +531,9 @@ def x25519DecodeAt (pc : Nat) : Option DecodedBioInstr :=
 
 theorem x25519HwAt_eq (idx : Nat) (hi : idx < 1928) :
     x25519HwAt idx = x25519Halfwords[idx]'(by rw [x25519Halfwords_length]; exact hi) := by
-  unfold x25519HwAt
-  have hlen : x25519HwChunks.flatten.length = 1928 := by
-    rw [x25519HwChunks_flatten, x25519Halfwords_length]
-  have h1 := chunksGetHw_eq_flatten x25519HwChunks idx (by omega)
-  rw [h1]
   have hf := x25519HwChunks_flatten
+  have hlen : x25519HwChunks.flatten.length = 1928 := by rw [hf, x25519Halfwords_length]
+  rw [x25519HwAt, chunksGetHw_eq_flatten x25519HwChunks idx (by omega)]
   grind
 
 private theorem bioHalfwordsToWords_getElem :
@@ -603,13 +542,12 @@ private theorem bioHalfwordsToWords_getElem :
         hws[2 * i + 1]'h1 ++ hws[2 * i]'(by omega)
   | [], _, h1 => absurd h1 (Nat.not_lt_zero _)
   | [_], _, h1 => by simp at h1
-  | lo :: hi :: rest, 0, _ => rfl
-  | lo :: hi :: rest, i + 1, h1 => by
+  | _ :: _ :: _, 0, _ => rfl
+  | _ :: _ :: rest, i + 1, h1 => by
     simp only [bioHalfwordsToWords, List.getElem_cons_succ]
-    have h1' : 2 * i + 1 < rest.length := by simp at h1; omega
-    simpa [show 2 * (i + 1) + 1 = (2 * i + 1) + 2 by omega,
-           show 2 * (i + 1) = (2 * i) + 2 by omega] using
-      bioHalfwordsToWords_getElem rest i h1'
+    simpa [show 2 * (i + 1) + 1 = 2 * i + 1 + 2 by omega,
+           show 2 * (i + 1) = 2 * i + 2 by omega] using
+      bioHalfwordsToWords_getElem rest i (by simp at h1; omega)
 
 theorem x25519Loaded_readWord {sh : BioSharedState} (hload : x25519Loaded sh)
     {i : Nat} (hi : i < 964) :
@@ -620,60 +558,51 @@ theorem x25519Loaded_readWord {sh : BioSharedState} (hload : x25519Loaded sh)
 
 theorem bv32_even_and_not1 {pc : Nat} (heven : pc % 2 = 0) (hlt : pc < 2 ^ 32) :
     BitVec.ofNat 32 pc &&& ~~~1#32 = BitVec.ofNat 32 pc := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
   simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, hi, decide_true, Bool.true_and]
   cases i with
   | zero =>
-    have h0 : (BitVec.ofNat 32 pc).getLsbD 0 = false := by
-      simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_zero,
-        Nat.one_and_eq_mod_two, Nat.mod_eq_of_lt hlt, heven]; rfl
-    rw [h0]; rfl
+    simp [BitVec.getLsbD, Nat.testBit, Nat.one_and_eq_mod_two, Nat.mod_eq_of_lt hlt, heven]
   | succ k =>
-    have h1 : (1#32 : BitVec 32).getLsbD (k + 1) = false := by
-      simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow]
-      have : 1 / 2 ^ (k + 1) = 0 := Nat.div_eq_of_lt (by have := Nat.one_le_two_pow (n := k); omega)
-      simp [this]
-    rw [h1]; simp
-
-private theorem extractLsb'_lo16 (hi lo : BitVec 16) :
-    (hi ++ lo).extractLsb' 0 16 = lo := by grind
-
-private theorem extractLsb'_hi16 (hi lo : BitVec 16) :
-    (hi ++ lo).extractLsb' 16 16 = hi := by grind
+    have : 1 / 2 ^ (k + 1) = 0 := Nat.div_eq_of_lt (by have := Nat.one_le_two_pow (n := k); omega)
+    simp [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow, this]
 
 theorem bioFetchHalf_x25519 {sh : BioSharedState} (hload : x25519Loaded sh)
     {pc : Nat} (heven : pc % 2 = 0) (hlt : pc < 3856) :
     bioFetchHalf 0 sh (BitVec.ofNat 32 pc &&& ~~~1#32) = x25519HwAt (pc / 2) := by
-  have hmask := bv32_even_and_not1 heven (by omega)
-  have hlt1000 : (BitVec.ofNat 32 pc).toNat < 0x1000 := by
-    simp only [BitVec.toNat_ofNat]; omega
+  rw [bv32_even_and_not1 heven (by omega)]
+  unfold bioFetchHalf bioReadHalf
+  rw [bioReadWord32_of_local (by simp; omega)]
   have hidx : (BitVec.ofNat 32 pc).extractLsb' 2 10 = BitVec.ofNat 10 (pc / 4) := by
     apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]; omega
+    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+    omega
+  rw [hidx, x25519Loaded_readWord hload (by omega)]
   have hb1 : (BitVec.ofNat 32 pc).getLsbD 1 = decide ((pc / 2) % 2 = 1) := by
     simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
       Nat.pow_one, Nat.one_and_eq_mod_two, Nat.mod_eq_of_lt (by omega : pc < 2 ^ 32)]
     by_cases hm : (pc / 2) % 2 = 1 <;> simp [hm]
-  rw [hmask]; unfold bioFetchHalf bioReadHalf
-  rw [bioReadWord32_of_local hlt1000, hidx, x25519Loaded_readWord hload (by omega), hb1]
+  rw [hb1]
   by_cases hm : (pc / 2) % 2 = 1
-  · simp only [hm, decide_true, ↓reduceIte, extractLsb'_hi16,
-      show 2 * (pc / 4) + 1 = pc / 2 by omega]
-  · simp only [hm, decide_false, Bool.false_eq_true, ↓reduceIte, extractLsb'_lo16,
+  · simp only [hm, decide_true, ↓reduceIte, show 2 * (pc / 4) + 1 = pc / 2 by omega]
+    grind
+  · simp only [hm, decide_false, Bool.false_eq_true, ↓reduceIte,
       show 2 * (pc / 4) = pc / 2 by omega]
+    grind
 
 theorem bioFetchWord32_x25519 {sh : BioSharedState} (hload : x25519Loaded sh)
     {pc : Nat} (heven : pc % 2 = 0) (hlt : pc + 2 < 3856) :
     bioFetchWord32 0 sh (BitVec.ofNat 32 pc &&& ~~~1#32) =
       x25519HwAt (pc / 2 + 1) ++ x25519HwAt (pc / 2) := by
-  have hmask := bv32_even_and_not1 heven (by omega)
-  have hadd2 : BitVec.ofNat 32 pc + 2#32 = BitVec.ofNat 32 (pc + 2) := by
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
-  have hmask2 := bv32_even_and_not1 (pc := pc + 2) (by omega) (by omega)
   have h1 := bioFetchHalf_x25519 hload heven (by omega)
   have h2 := bioFetchHalf_x25519 hload (pc := pc + 2) (by omega) hlt
-  rw [hmask] at h1 ⊢; rw [hmask2] at h2
-  rw [show (pc + 2) / 2 = pc / 2 + 1 by omega] at h2
+  rw [bv32_even_and_not1 heven (by omega)] at h1 ⊢
+  rw [bv32_even_and_not1 (pc := pc + 2) (by omega) (by omega),
+    show (pc + 2) / 2 = pc / 2 + 1 by omega] at h2
+  have hadd2 : BitVec.ofNat 32 pc + 2#32 = BitVec.ofNat 32 (pc + 2) := by
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_add]
   unfold bioFetchWord32
   rw [hadd2]
   exact (congrArg (· ++ _) h2).trans (congrArg (_ ++ ·) h1)
@@ -686,7 +615,8 @@ theorem bioDecode_x25519 {sh : BioSharedState} (hload : x25519Loaded sh)
       x25519DecodeAt pc := by
   rw [bioFetchHalf_x25519 hload heven hlt]
   rcases h16 with hlt2 | hcomp
-  · rw [bioFetchWord32_x25519 hload heven hlt2]; rfl
+  · rw [bioFetchWord32_x25519 hload heven hlt2]
+    rfl
   · unfold x25519DecodeAt bioDecode
     simp [beq_false_of_ne hcomp]
 
@@ -695,7 +625,8 @@ theorem bioDecode_x25519 {sh : BioSharedState} (hload : x25519Loaded sh)
 theorem bv32_add_carry_eq (a b : BitVec 32) :
     (a + b).toNat + 2 ^ 32 * (if (a + b).ult b then 1 else 0) = a.toNat + b.toNat := by
   simp only [BitVec.ult, BitVec.toNat_add, decide_eq_true_eq]
-  have ha := a.isLt; have hb := b.isLt
+  have := a.isLt
+  have := b.isLt
   split <;> omega
 
 theorem bv32_add_carry_left_eq (a b : BitVec 32) :
@@ -707,8 +638,174 @@ theorem bv32_sub_borrow_eq (a b : BitVec 32) :
     ((a - b).toNat : Int) - 2 ^ 32 * (if a.ult b then 1 else 0) =
       (a.toNat : Int) - (b.toNat : Int) := by
   simp only [BitVec.ult, BitVec.toNat_sub, decide_eq_true_eq]
-  have ha := a.isLt; have hb := b.isLt
+  have := a.isLt
+  have := b.isLt
   split <;> omega
+
+/-! ## 6. Shared Address, BitVec, Vec4 & Framing Helpers -/
+
+theorem addr_add_toNat {a : BitVec 32} {k : Nat} (h : a.toNat + k < 2 ^ 32) :
+    (a + BitVec.ofNat 32 k).toNat = a.toNat + k := by
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+  omega
+
+theorem addr_sub_toNat {a : BitVec 32} {k : Nat} (hk0 : 0 < k) (hk : k ≤ a.toNat)
+    (hk32 : k < 2 ^ 32) : (a + BitVec.ofNat 32 (2 ^ 32 - k)).toNat = a.toNat - k := by
+  have := a.isLt
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 2 ^ 32 - k < 2 ^ 32),
+    show a.toNat + (2 ^ 32 - k) = (a.toNat - k) + 2 ^ 32 by omega, Nat.add_mod_right,
+    Nat.mod_eq_of_lt (by omega)]
+
+theorem addr_wordIdx_toNat {a : BitVec 32} (h : a.toNat < 0x1000) :
+    (a.extractLsb' 2 10).toNat = a.toNat / 4 := by
+  simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+  omega
+
+theorem imemAgree_write_at {im : Imem} {a v : BitVec 32} {lo hi : Nat}
+    (ha : a.toNat < 0x1000) (hlo : lo ≤ a.toNat / 4) (hhi : a.toNat / 4 < hi) :
+    imemAgreeOutside im (im.writeWord (a.extractLsb' 2 10) v) lo hi :=
+  imemAgreeOutside_writeWord (by rw [addr_wordIdx_toNat ha]; omega)
+    (by rw [addr_wordIdx_toNat ha]; omega) v
+
+theorem bv32_dec (m : Nat) :
+    BitVec.ofNat 32 (m + 1) + (Int64.toBitVec (-1)).setWidth 32 = BitVec.ofNat 32 m := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    show ((Int64.toBitVec (-1)).setWidth 32).toNat = 2 ^ 32 - 1 from rfl]
+  omega
+
+theorem bv32_ne_zero {m : Nat} (h0 : 0 < m) (h1 : m < 2 ^ 32) :
+    BitVec.ofNat 32 m ≠ 0#32 := by
+  intro heq
+  have h := congrArg BitVec.toNat heq
+  change (BitVec.ofNat 32 m).toNat = 0 at h
+  rw [BitVec.toNat_ofNat] at h
+  omega
+
+theorem readWords_agree {im₀ im₁ : Imem} {lo hi : Nat}
+    (hag : imemAgreeOutside im₀ im₁ lo hi) {base : BitVec 32} {n : Nat}
+    (hloc : base.toNat + 4 * n ≤ 0x1000 := by decide)
+    (hal : base.toNat % 4 = 0 := by decide)
+    (hdisj : base.toNat / 4 + n ≤ lo ∨ hi ≤ base.toNat / 4 := by decide) :
+    readWords im₁ base n = readWords im₀ base n :=
+  readWords_eq_of_agreeOutside hag hloc hal hdisj
+
+theorem bv32_add_assoc_const (a b c : BitVec 32) : a + b + c = a + (b + c) := by grind
+theorem bv32_add_comm_const (a b c : BitVec 32) : a + b + c = a + c + b := by grind
+theorem bv32_m48_p48 (a : BitVec 32) : a + 0xffffffd0#32 + 48#32 = a := by grind
+
+theorem v4_get0 {α : Type} (a b c d : α) : (Vec4.mk a b c d).get 0 = a := rfl
+theorem v4_set0 {α : Type} (a b c d v : α) : (Vec4.mk a b c d).set 0 v = Vec4.mk v b c d := rfl
+theorem v4_get2 {α : Type} (a b c d : α) : (Vec4.mk a b c d).get 2 = c := rfl
+theorem v4_set2 {α : Type} (a b c d v : α) : (Vec4.mk a b c d).set 2 v = Vec4.mk a b v d := rfl
+
+theorem vec4_get_set2_ne {α : Type} (a b c c' d : α) {fid : FifoId} (h : fid ≠ 2) :
+    (Vec4.mk a b c' d).get fid = (Vec4.mk a b c d).get fid := by
+  rcases fid with ⟨_ | _ | _ | _ | _, hf⟩
+  · rfl
+  · rfl
+  · exact absurd rfl h
+  · rfl
+  · omega
+
+theorem bv32_srli31_toNat (x : BitVec 32) : (x.ushiftRight 31).toNat = x.toNat / 2 ^ 31 := by
+  change (x >>> 31).toNat = x.toNat / 2 ^ 31
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+
+theorem bv32_strip_top_toNat (x : BitVec 32) :
+    ((x <<< 1).ushiftRight 1).toNat = x.toNat % 2 ^ 31 := by
+  change ((x <<< 1) >>> 1).toNat = x.toNat % 2 ^ 31
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
+  omega
+
+theorem bv32_sub_one {n : Nat} (_h : n + 1 < 2 ^ 32) :
+    BitVec.ofNat 32 (n + 1) + 0xffffffff#32 = BitVec.ofNat 32 n := by
+  have := bv32_dec n
+  simpa using this
+
+theorem bv32_bne_zero {n : Nat} (h1 : 0 < n) (h2 : n < 2 ^ 32) :
+    (BitVec.ofNat 32 n != 0#32) = true := by
+  simp only [bne_iff_ne, ne_eq]
+  exact bv32_ne_zero h1 h2
+
+theorem bv32_bit30_toNat (x : BitVec 32) :
+    ((x <<< 1).ushiftRight 31).toNat = (x.toNat % 2 ^ 31) / 2 ^ 30 := by
+  have := x.isLt
+  have : (x <<< 1).toNat = (x.toNat * 2) % 2 ^ 32 := by
+    simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+  rw [bv32_srli31_toNat]
+  omega
+
+theorem bv32_or_hi31_toNat (x : BitVec 32) :
+    (0x80000000#32 ||| x).toNat = 2 ^ 31 + x.toNat % 2 ^ 31 := by
+  have hx := x.isLt
+  rw [BitVec.toNat_or, show (0x80000000#32 : BitVec 32).toNat = 2 ^ 31 from rfl]
+  have h1 : 2 ^ 31 ||| x.toNat = 2 ^ 31 ||| (x.toNat % 2 ^ 31) := by
+    apply Nat.eq_of_testBit_eq
+    intro i
+    simp only [Nat.testBit_or, Nat.testBit_two_pow, Nat.testBit_mod_two_pow]
+    by_cases h : i < 31
+    · simp [h, show 31 ≠ i by omega]
+    · by_cases h31 : i = 31
+      · subst h31
+        simp
+      · have h2 : x.toNat < 2 ^ i :=
+          Nat.lt_of_lt_of_le hx (Nat.pow_le_pow_right (by decide) (by omega))
+        simp [Nat.testBit_lt_two_pow h2, h, show 31 ≠ i by omega]
+  rw [h1]
+  simpa [Nat.mul_one] using
+    (Nat.two_pow_add_eq_or_of_lt (i := 31) (b := x.toNat % 2 ^ 31)
+      (Nat.mod_lt x.toNat (by decide)) 1).symm
+
+theorem ite_bv1_toNat (c : Bool) : (if c then 1#32 else 0#32).toNat = if c then 1 else 0 := by
+  cases c <;> rfl
+
+theorem imemAgree_wr {im : Imem} {idx : BitVec 10} {lo hi : Nat} (w : BitVec 32)
+    (h1 : lo ≤ idx.toNat := by omega) (h2 : idx.toNat < hi := by omega) :
+    imemAgreeOutside im (im.writeWord idx w) lo hi :=
+  imemAgreeOutside_writeWord h1 h2 w
+
+theorem imemAgreeOutside.widen {im1 im2 : Imem} {lo1 hi1 lo2 hi2 : Nat}
+    (h : imemAgreeOutside im1 im2 lo1 hi1)
+    (hlo : lo2 ≤ lo1 := by omega) (hhi : hi1 ≤ hi2 := by omega) :
+    imemAgreeOutside im1 im2 lo2 hi2 :=
+  h.mono hlo hhi
+
+theorem readWords_eq_agree {im1 im2 : Imem} {base : BitVec 32} {n lo hi : Nat}
+    (h : imemAgreeOutside im1 im2 lo hi)
+    (hhi : base.toNat + 4 * n ≤ 0x1000 := by omega) (hal : base.toNat % 4 = 0 := by omega)
+    (hdisj : base.toNat / 4 + n ≤ lo ∨ hi ≤ base.toNat / 4 := by omega) :
+    readWords im2 base n = readWords im1 base n :=
+  readWords_eq_of_agreeOutside h hhi hal hdisj
+
+theorem bv32_sub1 {n : Nat} (h : n + 1 < 2 ^ 32 := by omega) :
+    BitVec.ofNat 32 (n + 1) + 0xffffffff#32 = BitVec.ofNat 32 n :=
+  bv32_sub_one h
+
+theorem bv32_bne_z {n : Nat} (h1 : 0 < n := by omega) (h2 : n < 2 ^ 32 := by omega) :
+    (BitVec.ofNat 32 n != 0#32) = true :=
+  bv32_bne_zero h1 h2
+
+theorem i64_0_w32 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := rfl
+theorem i64_1_w32 : (1 : Int64).toBitVec.setWidth 32 = 1#32 := rfl
+theorem i64_4_w32 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
+theorem i64_8_w32 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := rfl
+theorem i64_12_w32 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := rfl
+theorem i64_16_w32 : (16 : Int64).toBitVec.setWidth 32 = 16#32 := rfl
+theorem i64_19_w32 : (19 : Int64).toBitVec.setWidth 32 = 19#32 := rfl
+theorem i64_20_w32 : (20 : Int64).toBitVec.setWidth 32 = 20#32 := rfl
+theorem i64_24_w32 : (24 : Int64).toBitVec.setWidth 32 = 24#32 := rfl
+theorem i64_28_w32 : (28 : Int64).toBitVec.setWidth 32 = 28#32 := rfl
+theorem i64_32_w32 : (32 : Int64).toBitVec.setWidth 32 = 32#32 := rfl
+theorem i64_36_w32 : (36 : Int64).toBitVec.setWidth 32 = 36#32 := rfl
+theorem i64_60_w32 : (60 : Int64).toBitVec.setWidth 32 = 60#32 := rfl
+theorem i64_m1_w32 : (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 := rfl
+theorem i64_m4_w32 : (-4 : Int64).toBitVec.setWidth 32 = 0xfffffffc#32 := rfl
+theorem i64_m32_w32 : (-32 : Int64).toBitVec.setWidth 32 = 0xffffffe0#32 := rfl
+theorem i64_m48_w32 : (-48 : Int64).toBitVec.setWidth 32 = 0xffffffd0#32 := rfl
+theorem i64_1_nat : (1 : Int64).toBitVec.toNat = 1 := rfl
+theorem i64_31_nat : (31 : Int64).toBitVec.toNat = 31 := rfl
+theorem i64_lui80000 : ((524288 : Int64).toBitVec.setWidth 32) <<< 12 = 0x80000000#32 := rfl
 
 end
 

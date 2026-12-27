@@ -11,10 +11,7 @@ import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.StepEngine
 # SafeGCD Core Subroutines `divsteps_n` & `sg_mac_u` (`X25519_1Bio.SafeGcdDivsteps`)
 
 Kernel-verified machine-code specifications over `BioIsa.stepCore` (ZERO `Kraken` types in any
-public signature) for:
-- `divsteps_n` (`0x0dbc`): 0-mis32 algebraic `m = -delta - 1/2` `divstep2` transition matrix
-  for any `1 ≤ n ≤ 30`, matching `Curve25519Math.divstep2Iter` with `|u|+|v|, |q|+|r| ≤ 2^n`.
-- `sg_mac_u` (`0x0e20`) & `sg_mac_tail` (`0x0e34`): shared signed-by-unsigned/signed MAC step.
+public signature) for `divsteps_n` (`0x0dbc`), `sg_mac_tail` (`0x0e34`), and `sg_mac_u` (`0x0e20`).
 -/
 
 set_option autoImplicit false
@@ -26,282 +23,172 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 
 /-! ## Private BitVec & Algebraic `divstep2` Lemmas -/
 
-private theorem addr_add_toNat {a : BitVec 32} {k : Nat} (h : a.toNat + k < 2 ^ 32) :
-    (a + BitVec.ofNat 32 k).toNat = a.toNat + k := by
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-
-private theorem bv32_sub_one_eq_ofNat {n : Nat} (h1 : 0 < n) (h2 : n < 2 ^ 32) :
-    BitVec.ofNat 32 n + 0xffffffff#32 = BitVec.ofNat 32 (n - 1) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, show (0xffffffff#32 : BitVec 32).toNat = 2 ^ 32 - 1 from rfl,
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt h2, Nat.mod_eq_of_lt (by omega : n - 1 < 2 ^ 32)]
-  have hsum : n + (2 ^ 32 - 1) = (n - 1) + 2 ^ 32 := by omega
-  rw [hsum, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv32_ofNat_bne_zero {n : Nat} (h1 : 0 < n) (h2 : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n != 0#32) = true := by
-  simp only [bne_iff_ne, ne_eq]
-  intro heq
-  have := congrArg BitVec.toNat heq
-  simp only [BitVec.toNat_ofNat] at this; omega
-
-private theorem ite_bv1_toNat (c : Bool) :
-    (if c then (1#32 : BitVec 32) else 0#32).toNat = if c then 1 else 0 := by
-  cases c <;> rfl
-
-private theorem i64_0_w32 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := rfl
-private theorem i64_1_w32 : (1 : Int64).toBitVec.setWidth 32 = 1#32 := rfl
-private theorem i64_4_w32 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
-private theorem i64_m1_w32 : (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 := rfl
-private theorem i64_1_nat : (1 : Int64).toBitVec.toNat = 1 := rfl
-private theorem i64_31_nat : (31 : Int64).toBitVec.toNat = 31 := rfl
-private theorem v4_get0 {α : Type} (a b c d : α) : (Vec4.mk a b c d).get 0 = a := rfl
 
 private theorem bv32_srai31 (x : BitVec 32) :
     x.sshiftRight 31 = if x.toInt < 0 then 0xffffffff#32 else 0#32 := by
   apply BitVec.eq_of_toInt_eq
   rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]
-  have hlo := x.le_toInt; have hhi := x.toInt_lt
+  have := x.le_toInt
+  have := x.toInt_lt
   split
-  · rw [show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]; omega
-  · rw [show (0#32 : BitVec 32).toInt = 0 from rfl]; omega
+  · rw [show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]
+    omega
+  · rw [show (0#32 : BitVec 32).toInt = 0 from rfl]
+    omega
 
 private theorem bv32_godd_mask (g : BitVec 32) :
     (g <<< 31).sshiftRight 31 = if g.toNat % 2 = 1 then 0xffffffff#32 else 0#32 := by
   rw [bv32_srai31]
-  have hg := g.isLt
+  have := g.isLt
   have hsh : (g <<< 31).toNat = (g.toNat % 2) * 2 ^ 31 := by
-    simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
+    simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+    omega
   have hlt : ((g <<< 31).toInt < 0) ↔ g.toNat % 2 = 1 := by
-    rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
-  by_cases h1 : g.toNat % 2 = 1
-  · simp only [hlt.mpr h1, h1, ↓reduceIte]
-  · simp only [show ¬((g <<< 31).toInt < 0) from fun h => h1 (hlt.mp h), h1, ↓reduceIte]
+    rw [BitVec.toInt_eq_toNat_cond]
+    split <;> omega
+  simp only [hlt]
 
 private theorem bv32_xor_all1 (x : BitVec 32) : (x ^^^ 0xffffffff#32).toInt = -x.toInt - 1 := by
-  have h1 : x ^^^ 0xffffffff#32 = ~~~x := by
-    change x ^^^ BitVec.allOnes 32 = ~~~x; exact BitVec.xor_allOnes
+  have h1 : x ^^^ 0xffffffff#32 = ~~~x := BitVec.xor_allOnes
   rw [h1, BitVec.toInt_eq_toNat_cond, BitVec.toInt_eq_toNat_cond, BitVec.toNat_not]
-  have hx := x.isLt; split <;> split <;> omega
+  have := x.isLt
+  split <;> split <;> omega
 
 private theorem bv32_and_all1 (x : BitVec 32) : x &&& 0xffffffff#32 = x := by grind
 private theorem bv32_xor_cancel (a b : BitVec 32) : a ^^^ (a ^^^ b) = b := by grind
-private theorem bv32_add_neg (a b : BitVec 32) : a + -b = a - b := by grind
-
-private theorem bv32_sub_all1 (x : BitVec 32) : x - 0xffffffff#32 = x + 1#32 := by grind
 
 private theorem bv32_toInt_add_of_bounds {a b : BitVec 32}
     (hlo : -2 ^ 31 ≤ a.toInt + b.toInt) (hhi : a.toInt + b.toInt < 2 ^ 31) :
     (a + b).toInt = a.toInt + b.toInt := by
   rw [BitVec.toInt_add, Int.bmod_eq_of_le (by omega) (by omega)]
 
-private theorem bv32_toInt_sub_of_bounds {a b : BitVec 32}
-    (hlo : -2 ^ 31 ≤ a.toInt - b.toInt) (hhi : a.toInt - b.toInt < 2 ^ 31) :
-    (a - b).toInt = a.toInt - b.toInt := by
-  rw [BitVec.toInt_sub, Int.bmod_eq_of_le (by omega) (by omega)]
+private theorem two_pow_dvd_2_32 {k : Nat} (hk : k ≤ 32) : (2 ^ k : Int) ∣ (2 ^ 32 : Int) :=
+  ⟨2 ^ (32 - k), by rw [← Int.pow_add]; congr 1; omega⟩
 
-private theorem bv32_toInt_shl1_of_bounds {a : BitVec 32}
-    (hlo : -2 ^ 30 ≤ a.toInt) (hhi : a.toInt < 2 ^ 30) :
-    (a <<< 1).toInt = 2 * a.toInt := by
-  have h : a <<< 1 = a + a := by grind
-  rw [h, bv32_toInt_add_of_bounds (by omega) (by omega)]; omega
-
-private theorem bv32_toInt_srai1_of_even (x : BitVec 32) :
-    (x.sshiftRight 1).toInt = x.toInt / 2 := by
-  rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]; omega
-
-private theorem bv32_toNat_mod_two_pow_eq (x : BitVec 32) (f : Int) (k : Nat) (hk : k ≤ 32)
-    (h : (x.toNat : Int) % (2 ^ k : Int) = f % (2 ^ k : Int)) :
-    x.toInt % (2 ^ k : Int) = f % (2 ^ k : Int) := by
+private theorem bv32_toInt_mod_eq_toNat (x : BitVec 32) {k : Nat} (hk : k ≤ 32) :
+    x.toInt % (2 ^ k : Int) = (x.toNat : Int) % (2 ^ k : Int) := by
+  rcases two_pow_dvd_2_32 hk with ⟨c, hc⟩
   rw [BitVec.toInt_eq_toNat_cond]
   split
-  · exact h
-  · have hdiv : (2 ^ k : Int) ∣ (2 ^ 32 : Int) := by
-      have hk' : (2 ^ 32 : Int) = 2 ^ k * 2 ^ (32 - k) := by
-        rw [← Int.pow_add]; congr 1; omega
-      exact ⟨2 ^ (32 - k), hk'⟩
-    rcases hdiv with ⟨c, hc⟩
-    have : ((x.toNat : Int) - ((2 ^ 32 : Nat) : Int)) % (2 ^ k : Int) =
-      (x.toNat : Int) % (2 ^ k : Int) := by
-      have hneg : (x.toNat : Int) - ((2 ^ 32 : Nat) : Int) =
-        (x.toNat : Int) + (2 ^ k : Int) * (-c) := by
-        rw [show ((2 ^ 32 : Nat) : Int) = (2 ^ 32 : Int) from rfl, hc, Int.mul_neg]; omega
-      rw [hneg]; exact Int.add_mul_emod_self_left _ _ _
-    rw [this]; exact h
+  · rfl
+  · rw [show (x.toNat : Int) - ((2 ^ 32 : Nat) : Int) = (x.toNat : Int) + (2 ^ k : Int) * (-c) by
+      rw [show ((2 ^ 32 : Nat) : Int) = (2 ^ 32 : Int) from rfl, hc, Int.mul_neg]; omega]
+    exact Int.add_mul_emod_self_left _ _ _
 
 private theorem mod_two_pow_mono {a b : Int} {k1 k2 : Nat} (hle : k1 ≤ k2)
-    (h : a % (2 ^ k2 : Int) = b % (2 ^ k2 : Int)) :
-    a % (2 ^ k1 : Int) = b % (2 ^ k1 : Int) := by
-  have hpow : (2 ^ k2 : Int) = 2 ^ k1 * 2 ^ (k2 - k1) := by
-    rw [← Int.pow_add]; congr 1; omega
-  have h1 := Int.emod_emod_of_dvd a (⟨2 ^ (k2 - k1), hpow⟩ : (2 ^ k1 : Int) ∣ 2 ^ k2)
-  have h2 := Int.emod_emod_of_dvd b (⟨2 ^ (k2 - k1), hpow⟩ : (2 ^ k1 : Int) ∣ 2 ^ k2)
-  rw [← h1, h, h2]
+    (h : a % (2 ^ k2 : Int) = b % (2 ^ k2 : Int)) : a % (2 ^ k1 : Int) = b % (2 ^ k1 : Int) := by
+  have hdvd : (2 ^ k1 : Int) ∣ 2 ^ k2 := ⟨2 ^ (k2 - k1), by rw [← Int.pow_add]; congr 1; omega⟩
+  rw [← Int.emod_emod_of_dvd a hdvd, h, Int.emod_emod_of_dvd b hdvd]
 
-private theorem bv32_half_mod (k : Nat) (hk : 1 ≤ k) (hk32 : k ≤ 32)
+private theorem bv32_half_mod {k : Nat} (hk : 1 ≤ k) (hk32 : k ≤ 32)
     (s : BitVec 32) (S : Int)
     (hmod : (s.toNat : Int) % (2 ^ k : Int) = S % (2 ^ k : Int)) (hSev : S % 2 = 0) :
     ((s.sshiftRight 1).toNat : Int) % (2 ^ (k - 1) : Int) = (S / 2) % (2 ^ (k - 1) : Int) := by
+  rw [← bv32_toInt_mod_eq_toNat _ (by omega), BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]
+  have hsInt : s.toInt % (2 ^ k : Int) = S % (2 ^ k : Int) :=
+    (bv32_toInt_mod_eq_toNat s hk32).trans hmod
+  rcases Int.dvd_of_emod_eq_zero (by rw [Int.sub_emod, hsInt, Int.sub_self, Int.zero_emod] :
+      (s.toInt - S) % (2 ^ k : Int) = 0) with ⟨c, hc⟩
   have hpow2 : (2 ^ k : Int) = 2 * 2 ^ (k - 1) := by
-    rw [show k = 1 + (k - 1) by omega, Int.pow_add]; simp
-  have hsInt := bv32_toNat_mod_two_pow_eq s S k hk32 hmod
-  have hsr : (s.sshiftRight 1).toInt = s.toInt / 2 := bv32_toInt_srai1_of_even s
-  have hsrMod : (s.sshiftRight 1).toInt % (2 ^ (k - 1) : Int) = (S / 2) % (2 ^ (k - 1) : Int) := by
-    rw [hsr]
-    have hsubMod0 : (s.toInt - S) % (2 ^ k : Int) = 0 := by
-      rw [Int.sub_emod, hsInt, Int.sub_self, Int.zero_emod]
-    have hdvd : (2 ^ k : Int) ∣ (s.toInt - S) := Int.dvd_of_emod_eq_zero hsubMod0
-    rcases hdvd with ⟨c, hc⟩
-    have hdiv2 : s.toInt = S + 2 * ((2 ^ (k - 1) : Int) * c) := by
-      rw [hpow2, Int.mul_assoc] at hc; omega
-    have : s.toInt / 2 = S / 2 + (2 ^ (k - 1) : Int) * c := by omega
-    rw [this, Int.add_mul_emod_self_left]
-  have hdiv32 : (2 ^ (k - 1) : Int) ∣ (2 ^ 32 : Int) := by
-    refine ⟨2 ^ (32 - (k - 1)), ?_⟩; rw [← Int.pow_add]; congr 1; omega
-  rcases hdiv32 with ⟨c, hc⟩
-  rw [BitVec.toInt_eq_toNat_cond] at hsrMod
-  split at hsrMod
-  · exact hsrMod
-  · have : (((s.sshiftRight 1).toNat : Int) - ((2 ^ 32 : Nat) : Int)) % (2 ^ (k - 1) : Int) =
-        ((s.sshiftRight 1).toNat : Int) % (2 ^ (k - 1) : Int) := by
-      have hneg : ((s.sshiftRight 1).toNat : Int) - ((2 ^ 32 : Nat) : Int) =
-          ((s.sshiftRight 1).toNat : Int) + (2 ^ (k - 1) : Int) * (-c) := by
-        rw [show ((2 ^ 32 : Nat) : Int) = (2 ^ 32 : Int) from rfl, hc, Int.mul_neg]; omega
-      rw [hneg]; exact Int.add_mul_emod_self_left _ _ _
-    rw [← this]; exact hsrMod
+    rw [show k = 1 + (k - 1) by omega, Int.pow_add]
+    simp
+  rw [hpow2, Int.mul_assoc] at hc
+  change (s.toInt / 2) % _ = _
+  rw [show s.toInt / 2 = S / 2 + (2 ^ (k - 1) : Int) * c by omega]
+  exact Int.add_mul_emod_self_left _ _ _
 
-private theorem bv32_add_mod (k : Nat) (hk32 : k ≤ 32)
-    (a b : BitVec 32) (A B : Int)
+private theorem bv32_add_mod {k : Nat} (hk32 : k ≤ 32) (a b : BitVec 32) (A B : Int)
     (ha : (a.toNat : Int) % (2 ^ k : Int) = A % (2 ^ k : Int))
     (hb : (b.toNat : Int) % (2 ^ k : Int) = B % (2 ^ k : Int)) :
     ((a + b).toNat : Int) % (2 ^ k : Int) = (A + B) % (2 ^ k : Int) := by
-  have hdiv32 : (2 ^ k : Int) ∣ (2 ^ 32 : Int) := by
-    refine ⟨2 ^ (32 - k), ?_⟩; rw [← Int.pow_add]; congr 1; omega
-  rcases hdiv32 with ⟨c, hc⟩
   have h1 : ((a + b).toNat : Int) % (2 ^ k : Int) =
-    ((a.toNat : Int) + (b.toNat : Int)) % (2 ^ k : Int) := by
+      ((a.toNat : Int) + (b.toNat : Int)) % (2 ^ k : Int) := by
     rw [BitVec.toNat_add, Int.natCast_emod]
-    have := Int.emod_emod_of_dvd ((a.toNat + b.toNat : Nat) : Int)
-      (⟨c, by simpa using hc⟩ : (2 ^ k : Int) ∣ (2 ^ 32 : Int))
-    simpa [Int.natCast_add] using this
+    simpa [Int.natCast_add] using
+      Int.emod_emod_of_dvd ((a.toNat + b.toNat : Nat) : Int) (two_pow_dvd_2_32 hk32)
   rw [h1, Int.add_emod, ha, hb, ← Int.add_emod]
 
-private theorem bv32_sub_mod (k : Nat) (hk32 : k ≤ 32)
-    (a b : BitVec 32) (A B : Int)
+private theorem bv32_sub_all1 (x : BitVec 32) : x - 0xffffffff#32 = x + 1#32 := by grind
+
+private theorem bv32_sub_mod {k : Nat} (hk32 : k ≤ 32) (a b : BitVec 32) (A B : Int)
     (ha : (a.toNat : Int) % (2 ^ k : Int) = A % (2 ^ k : Int))
     (hb : (b.toNat : Int) % (2 ^ k : Int) = B % (2 ^ k : Int)) :
     ((a + ((b ^^^ 0xffffffff#32) - 0xffffffff#32)).toNat : Int) % (2 ^ k : Int) =
       (A - B) % (2 ^ k : Int) := by
   have hnegB : (b ^^^ 0xffffffff#32) - 0xffffffff#32 = -b := by
     apply BitVec.eq_of_toInt_eq
-    rw [bv32_sub_all1, BitVec.toInt_add, bv32_xor_all1, show (1#32 : BitVec 32).toInt = 1 from rfl]
-    rw [BitVec.toInt_neg]; congr 1; omega
-  rw [hnegB]
-  have hdiv32 : (2 ^ k : Int) ∣ (2 ^ 32 : Int) := by
-    refine ⟨2 ^ (32 - k), ?_⟩; rw [← Int.pow_add]; congr 1; omega
-  rcases hdiv32 with ⟨c, hc⟩
-  have h1 : ((a + -b).toNat : Int) % (2 ^ k : Int) =
-    ((a.toNat : Int) - (b.toNat : Int)) % (2 ^ k : Int) := by
-    rw [bv32_add_neg, BitVec.toNat_sub]
-    have hbLt := b.isLt; have haLt := a.isLt
-    have hcast : (((2 ^ 32 - b.toNat + a.toNat) % 2 ^ 32 : Nat) : Int) % (2 ^ k : Int) =
-        (((2 ^ 32 - b.toNat + a.toNat : Nat) : Int)) % (2 ^ k : Int) := by
-      rw [Int.natCast_emod]
-      exact Int.emod_emod_of_dvd ((2 ^ 32 - b.toNat + a.toNat : Nat) : Int)
-        (⟨c, by simpa using hc⟩ : (2 ^ k : Int) ∣ (2 ^ 32 : Int))
-    rw [hcast]
-    have heq : ((2 ^ 32 - b.toNat + a.toNat : Nat) : Int) =
-      ((a.toNat : Int) - (b.toNat : Int)) + (2 ^ k : Int) * c := by
-      omega
-    rw [heq]; exact Int.add_mul_emod_self_left _ _ _
+    rw [bv32_sub_all1, BitVec.toInt_add, bv32_xor_all1, show (1#32 : BitVec 32).toInt = 1 from rfl,
+      BitVec.toInt_neg]
+    congr 1
+    omega
+  rw [hnegB, show a + -b = a - b by grind]
+  rcases two_pow_dvd_2_32 hk32 with ⟨c, hc⟩
+  have h1 : ((a - b).toNat : Int) % (2 ^ k : Int) =
+      ((a.toNat : Int) - (b.toNat : Int)) % (2 ^ k : Int) := by
+    rw [BitVec.toNat_sub, Int.natCast_emod]
+    have h2 : (((2 ^ 32 - b.toNat + a.toNat : Nat) : Int) % (2 ^ 32 : Int)) % (2 ^ k : Int) =
+        ((2 ^ 32 - b.toNat + a.toNat : Nat) : Int) % (2 ^ k : Int) :=
+      Int.emod_emod_of_dvd _ (two_pow_dvd_2_32 hk32)
+    rw [show ((2 ^ 32 : Nat) : Int) = (2 ^ 32 : Int) by rfl, h2]
+    have := a.isLt
+    have := b.isLt
+    rw [show ((2 ^ 32 - b.toNat + a.toNat : Nat) : Int) =
+      ((a.toNat : Int) - (b.toNat : Int)) + (2 ^ k : Int) * c by omega]
+    exact Int.add_mul_emod_self_left _ _ _
   rw [h1, Int.sub_emod, ha, hb, ← Int.sub_emod]
 
-private theorem natAbs_two_mul (a : Int) : (2 * a).natAbs = 2 * a.natAbs := by omega
-private theorem natAbs_add_le (a b : Int) : (a + b).natAbs ≤ a.natAbs + b.natAbs := by omega
-private theorem natAbs_sub_le (a b : Int) : (a - b).natAbs ≤ a.natAbs + b.natAbs := by omega
-
-private theorem natAbs_sum_bounds {a b : Int} {j : Nat}
-    (h : a.natAbs + b.natAbs ≤ 2 ^ j) (hj : j ≤ 29) :
-    -2 ^ 29 ≤ a ∧ a ≤ 2 ^ 29 ∧ -2 ^ 29 ≤ b ∧ b ≤ 2 ^ 29 := by
-  have : 2 ^ j ≤ 2 ^ 29 := Nat.pow_le_pow_right (by decide) hj; omega
-
-private theorem natAbs_scale2_bound {a b : Int} {j : Nat} (h : a.natAbs + b.natAbs ≤ 2 ^ j) :
-    (2 * a).natAbs + (2 * b).natAbs ≤ 2 ^ (j + 1) := by
-  rw [natAbs_two_mul, natAbs_two_mul, Nat.pow_succ]; omega
-
-private theorem natAbs_sub_pair_bound {a b c d : Int} {j : Nat}
-    (h1 : a.natAbs + b.natAbs ≤ 2 ^ j) (h2 : c.natAbs + d.natAbs ≤ 2 ^ j) :
-    (c - a).natAbs + (d - b).natAbs ≤ 2 ^ (j + 1) := by
-  have := natAbs_sub_le c a; have := natAbs_sub_le d b; rw [Nat.pow_succ]; omega
-
-private theorem natAbs_add_pair_bound {a b c d : Int} {j : Nat}
-    (h1 : a.natAbs + b.natAbs ≤ 2 ^ j) (h2 : c.natAbs + d.natAbs ≤ 2 ^ j) :
-    (c + a).natAbs + (d + b).natAbs ≤ 2 ^ (j + 1) := by
-  have := natAbs_add_le c a; have := natAbs_add_le d b; rw [Nat.pow_succ]; omega
-
-private theorem natAbs_keep_bound {a b : Int} {j : Nat} (h : a.natAbs + b.natAbs ≤ 2 ^ j) :
-    a.natAbs + b.natAbs ≤ 2 ^ (j + 1) := by
-  rw [Nat.pow_succ]; omega
-
-private theorem bv32_m_flip_sub1 (m : BitVec 32) (hlo : -2 ^ 28 ≤ m.toInt) (hhi : m.toInt ≤
-  2 ^ 28) :
+private theorem bv32_m_flip_sub1 (m : BitVec 32) (hlo : -2 ^ 28 ≤ m.toInt) (hhi : m.toInt ≤ 2 ^ 28)
+  :
     ((m ^^^ 0xffffffff#32) + 0xffffffff#32).toInt = -m.toInt - 2 := by
-  rw [bv32_toInt_add_of_bounds (by rw [bv32_xor_all1,
+  have hx := bv32_xor_all1 m
+  rw [bv32_toInt_add_of_bounds (by rw [hx,
     show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]; omega)
-    (by rw [bv32_xor_all1, show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]; omega),
-    bv32_xor_all1, show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]; omega
+    (by rw [hx, show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]; omega),
+    hx, show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]
+  omega
 
 private theorem bv32_m_sub1 (m : BitVec 32) (hlo : -2 ^ 28 ≤ m.toInt) (hhi : m.toInt ≤ 2 ^ 28) :
     (m + 0xffffffff#32).toInt = m.toInt - 1 := by
   rw [bv32_toInt_add_of_bounds (by rw [show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]; omega)
     (by rw [show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]; omega),
-    show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]; omega
-
-private theorem bv32_neg_twiddle (x : BitVec 32) (h1 : -2 ^ 30 ≤ x.toInt) (h2 : x.toInt ≤ 2 ^ 30) :
-    ((x ^^^ 0xffffffff#32) - 0xffffffff#32).toInt = -x.toInt := by
-  rw [bv32_sub_all1, bv32_toInt_add_of_bounds
-    (by rw [bv32_xor_all1, show (1#32 : BitVec 32).toInt = 1 from rfl]; omega)
-    (by rw [bv32_xor_all1, show (1#32 : BitVec 32).toInt = 1 from rfl]; omega),
-    bv32_xor_all1, show (1#32 : BitVec 32).toInt = 1 from rfl]; omega
+    show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]
+  omega
 
 private theorem bv32_add_neg_twiddle (q u : BitVec 32)
     (hq1 : -2 ^ 29 ≤ q.toInt) (hq2 : q.toInt ≤ 2 ^ 29)
     (hu1 : -2 ^ 29 ≤ u.toInt) (hu2 : u.toInt ≤ 2 ^ 29) :
     (q + ((u ^^^ 0xffffffff#32) - 0xffffffff#32)).toInt = q.toInt - u.toInt := by
-  have hnu := bv32_neg_twiddle u (by omega) (by omega)
-  rw [bv32_toInt_add_of_bounds (by rw [hnu]; omega) (by rw [hnu]; omega), hnu]; omega
-
-private theorem bv32_add_29 (q u : BitVec 32)
-    (hq1 : -2 ^ 29 ≤ q.toInt) (hq2 : q.toInt ≤ 2 ^ 29)
-    (hu1 : -2 ^ 29 ≤ u.toInt) (hu2 : u.toInt ≤ 2 ^ 29) :
-    (q + u).toInt = q.toInt + u.toInt :=
-  bv32_toInt_add_of_bounds (by omega) (by omega)
+  have hx := bv32_xor_all1 u
+  have hnu : ((u ^^^ 0xffffffff#32) - 0xffffffff#32).toInt = -u.toInt := by
+    rw [bv32_sub_all1,
+      bv32_toInt_add_of_bounds (by rw [hx, show (1#32 : BitVec 32).toInt = 1 from rfl]; omega)
+        (by rw [hx, show (1#32 : BitVec 32).toInt = 1 from rfl]; omega),
+      hx, show (1#32 : BitVec 32).toInt = 1 from rfl]
+    omega
+  rw [bv32_toInt_add_of_bounds (by rw [hnu]; omega) (by rw [hnu]; omega), hnu]
+  omega
 
 private theorem bv32_shl1_29 (q : BitVec 32) (hq1 : -2 ^ 29 ≤ q.toInt) (hq2 : q.toInt ≤ 2 ^ 29) :
-    (q <<< 1).toInt = 2 * q.toInt :=
-  bv32_toInt_shl1_of_bounds (by omega) (by omega)
+    (q <<< 1).toInt = 2 * q.toInt := by
+  rw [show q <<< 1 = q + q by grind, bv32_toInt_add_of_bounds (by omega) (by omega)]
+  omega
 
-private theorem step_m_flip {mv d : Int} (h1 : -2 ^ 28 ≤ mv) (h2 : mv ≤ 2 ^ 28)
-    (hd : d = -(2 * mv + 1)) :
-    -2 ^ 28 - 2 ≤ -mv - 2 ∧ -mv - 2 ≤ 2 ^ 28 + 1 ∧ 2 - d = -(2 * (-mv - 2) + 1) := by omega
-
-private theorem step_m_sub {mv d : Int} (h1 : -2 ^ 28 ≤ mv) (h2 : mv ≤ 2 ^ 28)
-    (hd : d = -(2 * mv + 1)) :
-    -2 ^ 28 - 2 ≤ mv - 1 ∧ mv - 1 ≤ 2 ^ 28 + 1 ∧ d + 2 = -(2 * (mv - 1) + 1) := by omega
-
-private theorem int_sub_eq_m1 (q u : Int) : q - u = -1 * u + 1 * q := by omega
-private theorem int_odd_sub_even {f g : Int} (hf : f % 2 = 1) (hg : g % 2 = 1) : (g - f) % 2 = 0 :=
-  by omega
-private theorem int_odd_add_even {f g : Int} (hf : f % 2 = 1) (hg : g % 2 = 1) : (g + f) % 2 = 0 :=
-  by omega
+private theorem natAbs_step_bounds {a b c d : Int} {j : Nat}
+    (h1 : a.natAbs + b.natAbs ≤ 2 ^ j) (h2 : c.natAbs + d.natAbs ≤ 2 ^ j) :
+    (2 * a).natAbs + (2 * b).natAbs ≤ 2 ^ (j + 1) ∧
+    (c - a).natAbs + (d - b).natAbs ≤ 2 ^ (j + 1) ∧
+    (c + a).natAbs + (d + b).natAbs ≤ 2 ^ (j + 1) ∧
+    c.natAbs + d.natAbs ≤ 2 ^ (j + 1) := by
+  have : 2 ^ (j + 1) = 2 * 2 ^ j := by
+    rw [Nat.pow_succ]
+    omega
+  omega
 
 /-- Single algebraic `divstep2` bit-twiddle step matches `divstep2Spec` and `divstep2MatStep`. -/
 private theorem divstep_bv32_step
-    (m f0 g0 u v q r : BitVec 32)
-    (d f g : Int) (k j : Nat) (hk : 1 ≤ k) (hk32 : k ≤ 32) (hj : j ≤ 29)
-    (hmB : -2 ^ 28 ≤ m.toInt ∧ m.toInt ≤ 2 ^ 28)
-    (hdEq : d = -(2 * m.toInt + 1))
+    (m f0 g0 u v q r : BitVec 32) (d f g : Int) (k j : Nat)
+    (hk : 1 ≤ k) (hk32 : k ≤ 32) (hj : j ≤ 29)
+    (hmB : -2 ^ 28 ≤ m.toInt ∧ m.toInt ≤ 2 ^ 28) (hdEq : d = -(2 * m.toInt + 1))
     (hfOdd : f % 2 = 1)
     (hfMod : (f0.toNat : Int) % (2 ^ k : Int) = f % (2 ^ k : Int))
     (hgMod : (g0.toNat : Int) % (2 ^ k : Int) = g % (2 ^ k : Int))
@@ -333,104 +220,67 @@ private theorem divstep_bv32_step
     u'.toInt.natAbs + v'.toInt.natAbs ≤ 2 ^ (j + 1) ∧
     q'.toInt.natAbs + r'.toInt.natAbs ≤ 2 ^ (j + 1) := by
   intro a3 a4
-  have ⟨hu1, hu2, hv1, hv2⟩ := natAbs_sum_bounds huvB hj
-  have ⟨hq1, hq2, hr1, hr2⟩ := natAbs_sum_bounds hqrB hj
+  have hj29 : 2 ^ j ≤ 2 ^ 29 := Nat.pow_le_pow_right (by decide) hj
   have hg1 : (g0.toNat : Int) % 2 = g % 2 := by
-    have := mod_two_pow_mono (k1 := 1) (k2 := k) (by omega) hgMod; simpa using this
+    simpa using mod_two_pow_mono (k1 := 1) (k2 := k) (by omega) hgMod
   have hodd : g0.toNat % 2 = 1 ↔ g % 2 = 1 := by omega
-  have hneg : m.toInt < 0 ↔ 0 < d := by omega
+  have hbd := natAbs_step_bounds huvB hqrB
+  have hbd' := natAbs_step_bounds hqrB huvB
   by_cases hg1b : g0.toNat % 2 = 1
   · have hgOdd : g % 2 = 1 := hodd.mp hg1b
-    have ha3 : a3 = 0xffffffff#32 := by
-      change (g0 <<< 31).sshiftRight 31 = _; rw [bv32_godd_mask]; simp only [hg1b, ↓reduceIte]
+    have ha3 : a3 = 0xffffffff#32 := by simp [a3, bv32_godd_mask, hg1b]
     by_cases hmNeg : m.toInt < 0
-    · have hdPos : 0 < d := hneg.mp hmNeg
-      have ha4 : a4 = 0xffffffff#32 := by
-        change m.sshiftRight 31 &&& a3 = _
-        rw [ha3, bv32_srai31]; simp only [hmNeg, ↓reduceIte, bv32_and_all1]
-      dsimp only; rw [ha3, ha4]
-      simp only [bv32_and_all1, divstep2Spec, divstep2MatStep,
-        hgOdd, hdPos, and_self, ↓reduceIte, DivstepMat.mul]
-      rw [bv32_xor_cancel f0 g0, bv32_xor_cancel u q, bv32_xor_cancel v r]
-      have hm' := bv32_m_flip_sub1 m hmB.1 hmB.2
-      have hu' := bv32_shl1_29 q hq1 hq2
-      have hv' := bv32_shl1_29 r hr1 hr2
-      have hq' := bv32_add_neg_twiddle q u hq1 hq2 hu1 hu2
-      have hr' := bv32_add_neg_twiddle r v hr1 hr2 hv1 hv2
-      have ⟨hm1, hm2, hmd⟩ := step_m_flip hmB.1 hmB.2 hdEq
-      have hf1m : (g0.toNat : Int) % (2 ^ (k - 1) : Int) = g % (2 ^ (k - 1) : Int) :=
-        mod_two_pow_mono (Nat.sub_le k 1) hgMod
-      have hg1m : (((g0 +
-        ((f0 ^^^ 0xffffffff#32) -
-          0xffffffff#32)).sshiftRight 1).toNat : Int) % (2 ^ (k - 1) : Int) =
-          ((g - f) / 2) % (2 ^ (k - 1) : Int) :=
-        bv32_half_mod k hk hk32 _ (g - f) (bv32_sub_mod k hk32 g0 f0 g f hgMod hfMod)
-          (int_odd_sub_even hfOdd hgOdd)
-      refine ⟨by rw [hm']; exact hm1, by rw [hm']; exact hm2, by rw [hm']; exact hmd,
-        trivial, hf1m, hg1m,
-        by rw [hu', Int.zero_mul, Int.zero_add],
-        by rw [hv', Int.zero_mul, Int.zero_add],
-        by rw [hq']; exact int_sub_eq_m1 q.toInt u.toInt,
-        by rw [hr']; exact int_sub_eq_m1 r.toInt v.toInt,
-        by rw [hu', hv']; exact natAbs_scale2_bound hqrB,
-        by rw [hq', hr']; exact natAbs_sub_pair_bound huvB hqrB⟩
-    · have hdLe : ¬(0 < d) := fun h => hmNeg (hneg.mpr h)
-      have ha4 : a4 = 0#32 := by
-        change m.sshiftRight 31 &&& a3 = _
-        rw [ha3, bv32_srai31]; simp only [hmNeg, ↓reduceIte, bv32_and_all1]
-      dsimp only; rw [ha3, ha4]
-      simp only [bv32_and_all1, BitVec.and_zero, BitVec.xor_zero,
-        BitVec.sub_zero, divstep2Spec, divstep2MatStep, hgOdd, hdLe, false_and, ↓reduceIte,
+    · have ha4 : a4 = 0xffffffff#32 := by simp [a4, ha3, bv32_srai31, hmNeg]
+      dsimp only
+      rw [ha3, ha4]
+      clear a3 a4 ha3 ha4
+      simp only [bv32_and_all1, divstep2Spec, divstep2MatStep, hgOdd, show 0 < d by omega,
+        and_self, ↓reduceIte, DivstepMat.mul]
+      have hq' := bv32_add_neg_twiddle q u (by omega) (by omega) (by omega) (by omega)
+      have hr' := bv32_add_neg_twiddle r v (by omega) (by omega) (by omega) (by omega)
+      rw [bv32_xor_cancel f0 g0, bv32_xor_cancel u q, bv32_xor_cancel v r,
+        bv32_m_flip_sub1 m hmB.1 hmB.2, bv32_shl1_29 q (by omega) (by omega),
+        bv32_shl1_29 r (by omega) (by omega), hq', hr']
+      refine ⟨by omega, by omega, by omega, trivial,
+        mod_two_pow_mono (Nat.sub_le k 1) hgMod,
+        bv32_half_mod hk hk32 _ (g - f) (bv32_sub_mod hk32 g0 f0 g f hgMod hfMod) (by omega),
+        by omega, by omega, by omega, by omega, hbd'.1, hbd.2.1⟩
+    · have ha4 : a4 = 0#32 := by simp [a4, ha3, bv32_srai31, hmNeg]
+      dsimp only
+      rw [ha3, ha4]
+      clear a3 a4 ha3 ha4
+      simp only [bv32_and_all1, BitVec.and_zero, BitVec.xor_zero, BitVec.sub_zero,
+        divstep2Spec, divstep2MatStep, hgOdd, show ¬(0 < d) by omega, false_and, ↓reduceIte,
         DivstepMat.mul]
-      have hm' := bv32_m_sub1 m hmB.1 hmB.2
-      have hu' := bv32_shl1_29 u hu1 hu2
-      have hv' := bv32_shl1_29 v hv1 hv2
-      have hq' := bv32_add_29 q u hq1 hq2 hu1 hu2
-      have hr' := bv32_add_29 r v hr1 hr2 hv1 hv2
-      have ⟨hm1, hm2, hmd⟩ := step_m_sub hmB.1 hmB.2 hdEq
-      have hf1m : (f0.toNat : Int) % (2 ^ (k - 1) : Int) = f % (2 ^ (k - 1) : Int) :=
-        mod_two_pow_mono (Nat.sub_le k 1) hfMod
-      have hg1m : (((g0 + f0).sshiftRight 1).toNat : Int) % (2 ^ (k - 1) : Int) =
-          ((g + f) / 2) % (2 ^ (k - 1) : Int) :=
-        bv32_half_mod k hk hk32 (g0 + f0) (g + f) (bv32_add_mod k hk32 g0 f0 g f hgMod hfMod)
-          (int_odd_add_even hfOdd hgOdd)
-      refine ⟨by rw [hm']; exact hm1, by rw [hm']; exact hm2, by rw [hm']; exact hmd,
-        hfOdd, hf1m, by rw [Int.one_mul]; exact hg1m,
-        by rw [hu', Int.zero_mul, Int.add_zero],
-        by rw [hv', Int.zero_mul, Int.add_zero],
-        by rw [hq', Int.one_mul, Int.one_mul, Int.add_comm],
-        by rw [hr', Int.one_mul, Int.one_mul, Int.add_comm],
-        by rw [hu', hv']; exact natAbs_scale2_bound huvB,
-        by rw [hq', hr']; exact natAbs_add_pair_bound huvB hqrB⟩
-  · have hgEv : g % 2 = 0 := by
-      have : g % 2 ≠ 1 := fun h => hg1b (hodd.mpr h); omega
-    have hgNotOdd : ¬(g % 2 = 1) := fun h => hg1b (hodd.mpr h)
-    have ha3 : a3 = 0#32 := by
-      change (g0 <<< 31).sshiftRight 31 = _; rw [bv32_godd_mask]; simp only [hg1b, ↓reduceIte]
-    have ha4 : a4 = 0#32 := by
-      change m.sshiftRight 31 &&& a3 = _; rw [ha3, BitVec.and_zero]
-    dsimp only; rw [ha3, ha4]
+      rw [bv32_m_sub1 m hmB.1 hmB.2, bv32_shl1_29 u (by omega) (by omega),
+        bv32_shl1_29 v (by omega) (by omega),
+        bv32_toInt_add_of_bounds (a := q) (b := u) (by omega) (by omega),
+        bv32_toInt_add_of_bounds (a := r) (b := v) (by omega) (by omega)]
+      have hgh : (((g0 + f0).sshiftRight 1).toNat : Int) % (2 ^ (k - 1) : Int) =
+          ((g + 1 * f) / 2) % (2 ^ (k - 1) : Int) := by
+        rw [Int.one_mul]
+        exact bv32_half_mod hk hk32 (g0 + f0) (g + f) (bv32_add_mod hk32 g0 f0 g f hgMod hfMod)
+          (by omega)
+      refine ⟨by omega, by omega, by omega, hfOdd,
+        mod_two_pow_mono (Nat.sub_le k 1) hfMod, hgh,
+        by omega, by omega, by omega, by omega, hbd.1, hbd.2.2.1⟩
+  · have ha3 : a3 = 0#32 := by simp [a3, bv32_godd_mask, hg1b]
+    have ha4 : a4 = 0#32 := by simp [a4, ha3]
+    have hg0 : g % 2 = 0 := by omega
+    dsimp only
+    rw [ha3, ha4]
+    clear a3 a4 ha3 ha4
     simp only [BitVec.and_zero, BitVec.xor_zero, BitVec.sub_zero, BitVec.add_zero,
-      divstep2Spec, divstep2MatStep, hgNotOdd, and_false, ↓reduceIte, DivstepMat.mul]
-    have hm' := bv32_m_sub1 m hmB.1 hmB.2
-    have hu' := bv32_shl1_29 u hu1 hu2
-    have hv' := bv32_shl1_29 v hv1 hv2
-    have ⟨hm1, hm2, hmd⟩ := step_m_sub hmB.1 hmB.2 hdEq
-    have hf1m : (f0.toNat : Int) % (2 ^ (k - 1) : Int) = f % (2 ^ (k - 1) : Int) :=
-      mod_two_pow_mono (Nat.sub_le k 1) hfMod
-    have hg1m : ((g0.sshiftRight 1).toNat : Int) % (2 ^ (k - 1) : Int) =
-        (g / 2) % (2 ^ (k - 1) : Int) := bv32_half_mod k hk hk32 g0 g hgMod hgEv
-    refine ⟨by rw [hm']; exact hm1, by rw [hm']; exact hm2, by rw [hm']; exact hmd,
-      hfOdd, hf1m, by rw [hgEv, Int.zero_mul, Int.add_zero]; exact hg1m,
-      by rw [hu', Int.zero_mul, Int.add_zero],
-      by rw [hv', Int.zero_mul, Int.add_zero],
-      by rw [Int.zero_mul, Int.one_mul, Int.zero_add],
-      by rw [Int.zero_mul, Int.one_mul, Int.zero_add],
-      by rw [hu', hv']; exact natAbs_scale2_bound huvB,
-      natAbs_keep_bound hqrB⟩
+      divstep2Spec, divstep2MatStep, hg0, show (0 : Int) = 1 ↔ False by decide, and_false,
+      ↓reduceIte, DivstepMat.mul, Int.zero_mul, Int.add_zero]
+    rw [bv32_m_sub1 m hmB.1 hmB.2, bv32_shl1_29 u (by omega) (by omega),
+      bv32_shl1_29 v (by omega) (by omega)]
+    refine ⟨by omega, by omega, by omega, hfOdd,
+      mod_two_pow_mono (Nat.sub_le k 1) hfMod,
+      bv32_half_mod hk hk32 g0 g hgMod hg0,
+      by omega, by omega, by omega, by omega, hbd.1, hbd.2.2.2⟩
 
-/-! ## Decoded Straight-Line Blocks for `divsteps_n` (`0x0dbc..0x0e1e`) & `sg_mac_u`
-  (`0x0e20..0x0e50`) -/
+/-! ## Decoded Straight-Line Blocks -/
 
 private noncomputable def dsProOps : List (Nat × MiniOp × Nat) :=
   [(3516, .imm .addi .x8 .x0 1, 2), (3518, .imm .addi .x9 .x0 0, 2),
@@ -512,8 +362,7 @@ end
 /-! ## `divsteps_n` Loop & Public Specification (`0x0dbc`) -/
 
 private theorem divstep_body_exec {sh : BioSharedState}
-    {x1 x2 x3 x4 q r cnt u v m f0 g0 x13 x14 x15 gm em : BitVec 32}
-    (hload : x25519Loaded sh) :
+    {x1 x2 x3 x4 q r cnt u v m f0 g0 x13 x14 x15 gm em : BitVec 32} (hload : x25519Loaded sh) :
     let a3 := (g0 <<< 31).sshiftRight 31
     let a4 := m.sshiftRight 31 &&& a3
     let m' := (m ^^^ a4) + 0xffffffff#32
@@ -526,7 +375,7 @@ private theorem divstep_body_exec {sh : BioSharedState}
     let av := ((v &&& a3) ^^^ a4) - a4
     let v' := (v ^^^ ((v ^^^ r) &&& a4)) <<< 1
     let r' := r + av
-    ∃ c',
+    ∃ x3' x13' x14' x15',
       BioExecPCs
         [0x0dc4#32, 0x0dc8#32, 0x0dcc#32, 0x0dce#32, 0x0dd0#32, 0x0dd2#32,
          0x0dd4#32, 0x0dd8#32, 0x0dda#32, 0x0ddc#32, 0x0de0#32, 0x0de4#32, 0x0de8#32, 0x0dea#32,
@@ -535,68 +384,47 @@ private theorem divstep_body_exec {sh : BioSharedState}
          0x0e18#32]
         ⟨0x0dc4#32, ⟨x1, x2, x3, x4, q, r, cnt, u, v, m, f0, g0, x13, x14, x15⟩, gm, em, false,
           none⟩
-        sh c' sh ∧
-      c'.trapped = false ∧ c'.pendingWb = none ∧ c'.pc = 0x0e1a#32 ∧
-      c'.regs.X1 = x1 ∧ c'.regs.X2 = x2 ∧ c'.regs.X5 = q' ∧ c'.regs.X6 = r' ∧
-      c'.regs.X7 = cnt + 0xffffffff#32 ∧ c'.regs.X8 = u' ∧ c'.regs.X9 = v' ∧
-      c'.regs.X10 = m' ∧ c'.regs.X11 = f0' ∧ c'.regs.X12 = g0' ∧
-      c'.gpioMask = gm ∧ c'.eventMask = em := by
-  let cIn : BioCoreState :=
+        sh
+        ⟨0x0e1a#32, ⟨x1, x2, x3', x4, q', r', cnt + 0xffffffff#32, u', v', m', f0', g0', x13',
+          x14', x15'⟩, gm, em, false, none⟩ sh := by
+  obtain ⟨hex1, hld1, _, _, _⟩ := bioExecPCs_of_slBlock 6 0x0dc4 dsBody1Ops
     ⟨0x0dc4#32, ⟨x1, x2, x3, x4, q, r, cnt, u, v, m, f0, g0, x13, x14, x15⟩, gm, em, false, none⟩
-  obtain ⟨hex1, hld1, _, _, _⟩ :=
-    bioExecPCs_of_slBlock 6 0x0dc4 dsBody1Ops cIn sh dsBody1_dec hload rfl rfl rfl
-      ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
-  dsimp only [cIn, dsBody1Ops, evalSLBlock, execMini, setSReg, getSReg, evalBinOp, evalImmOp,
-    BioRegs.set, BioRegs.get, List.map] at hex1 hld1
+    sh dsBody1_dec hload rfl rfl rfl (by repeat constructor)
+  sl_dsimp [dsBody1Ops] at hex1 hld1
   simp only [i64_31_nat, i64_m1_w32] at hex1 hld1
-  have hpc1 : ((0x0dc4#32 : BitVec 32) + 4#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32) = 0x0dd4#32 := rfl
-  rw [hpc1] at hex1
+  rw [show ((0x0dc4#32 : BitVec 32) + 4#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32) = 0x0dd4#32 from
+    rfl] at hex1
   let a3 := (g0 <<< 31).sshiftRight 31
   let a4 := m.sshiftRight 31 &&& a3
   let m' := (m ^^^ a4) + 0xffffffff#32
-  let c1 : BioCoreState :=
+  obtain ⟨hex2, hld2, _, _, _⟩ := bioExecPCs_of_slBlock 8 0x0dd4 dsBody2Ops
     ⟨0x0dd4#32, ⟨x1, x2, x3, x4, q, r, cnt, u, v, m', f0, g0, a3, a4, x15⟩, gm, em, false, none⟩
-  obtain ⟨hex2, hld2, _, _, _⟩ :=
-    bioExecPCs_of_slBlock 8 0x0dd4 dsBody2Ops c1 sh dsBody2_dec hld1 rfl rfl rfl
-      ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
-  dsimp only [c1, dsBody2Ops, evalSLBlock, execMini, setSReg, getSReg, evalBinOp, evalImmOp,
-    BioRegs.set, BioRegs.get, List.map] at hex2 hld2
+    sh dsBody2_dec hld1 rfl rfl rfl (by repeat constructor)
+  sl_dsimp [dsBody2Ops] at hex2 hld2
   simp only [i64_1_nat] at hex2 hld2
-  have hpc2 : ((0x0dd4#32 : BitVec 32) + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 2#32 + 2#32) =
-    0x0dec#32 := rfl
-  rw [hpc2] at hex2
+  rw [show ((0x0dd4#32 : BitVec 32) + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 2#32 + 2#32) =
+    0x0dec#32 from rfl] at hex2
   let af := ((f0 &&& a3) ^^^ a4) - a4
   let f0' := f0 ^^^ ((f0 ^^^ g0) &&& a4)
   let g0' := (g0 + af).sshiftRight 1
-  let c2 : BioCoreState :=
+  obtain ⟨hex3, hld3, _, _, _⟩ := bioExecPCs_of_slBlock 8 0x0dec dsBody3Ops
     ⟨0x0dec#32, ⟨x1, x2, (f0 ^^^ g0) &&& a4, x4, q, r, cnt, u, v, m', f0', g0', a3, a4, af⟩,
-      gm, em, false, none⟩
-  obtain ⟨hex3, hld3, _, _, _⟩ :=
-    bioExecPCs_of_slBlock 8 0x0dec dsBody3Ops c2 sh dsBody3_dec hld2 rfl rfl rfl
-      ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
-  dsimp only [c2, dsBody3Ops, evalSLBlock, execMini, setSReg, getSReg, evalBinOp, evalImmOp,
-    BioRegs.set, BioRegs.get, List.map] at hex3 hld3
+      gm, em, false, none⟩ sh dsBody3_dec hld2 rfl rfl rfl (by repeat constructor)
+  sl_dsimp [dsBody3Ops] at hex3 hld3
   simp only [i64_1_nat] at hex3 hld3
-  have hpc3 : ((0x0dec#32 : BitVec 32) + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 2#32 + 2#32) =
-    0x0e04#32 := rfl
-  rw [hpc3] at hex3
+  rw [show ((0x0dec#32 : BitVec 32) + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 2#32 + 2#32) =
+    0x0e04#32 from rfl] at hex3
   let au := ((u &&& a3) ^^^ a4) - a4
   let u' := (u ^^^ ((u ^^^ q) &&& a4)) <<< 1
   let q' := q + au
-  let c3 : BioCoreState :=
+  obtain ⟨hex4, _, _, _, _⟩ := bioExecPCs_of_slBlock 9 0x0e04 dsBody4Ops
     ⟨0x0e04#32, ⟨x1, x2, (u ^^^ q) &&& a4, x4, q', r, cnt, u', v, m', f0', g0', a3, a4, au⟩,
-      gm, em, false, none⟩
-  obtain ⟨hex4, _, _, _, _⟩ :=
-    bioExecPCs_of_slBlock 9 0x0e04 dsBody4Ops c3 sh dsBody4_dec hld3 rfl rfl rfl
-      ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
-  dsimp only [c3, dsBody4Ops, evalSLBlock, execMini, setSReg, getSReg, evalBinOp, evalImmOp,
-    BioRegs.set, BioRegs.get, List.map] at hex4
+      gm, em, false, none⟩ sh dsBody4_dec hld3 rfl rfl rfl (by repeat constructor)
+  sl_dsimp [dsBody4Ops] at hex4
   simp only [i64_1_nat, i64_m1_w32] at hex4
-  have hpc4 : ((0x0e04#32 : BitVec 32) + 4#32 + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 +
-    2#32) = 0x0e1a#32 := rfl
-  rw [hpc4] at hex4
-  exact ⟨_, ((hex1.trans hex2).trans hex3).trans hex4, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  rw [show ((0x0e04#32 : BitVec 32) + 4#32 + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 +
+    2#32) = 0x0e1a#32 from rfl] at hex4
+  exact ⟨_, _, _, _, ((hex1.trans hex2).trans hex3).trans hex4⟩
 
 private theorem divstep2Iter_add (n1 n2 : Nat) (d f g : Int) :
     let (d1, f1, g1, m1) := divstep2Iter n1 d f g
@@ -605,19 +433,20 @@ private theorem divstep2Iter_add (n1 n2 : Nat) (d f g : Int) :
   induction n2 with
   | zero =>
     simp only [Nat.add_zero, divstep2Iter]
-    rcases divstep2Iter n1 d f g with ⟨d1, f1, g1, m1⟩
+    rcases divstep2Iter n1 d f g with ⟨_, _, _, _⟩
     simp [DivstepMat.mul, DivstepMat.id]
   | succ n2 ih =>
-    rw [show n1 + (n2 + 1) = (n1 + n2) + 1 by omega]
+    rw [show n1 + (n2 + 1) = n1 + n2 + 1 by omega]
     rcases h1 : divstep2Iter n1 d f g with ⟨d1, f1, g1, m1⟩
     rcases h2 : divstep2Iter n2 d1 f1 g1 with ⟨d2, f2, g2, m2⟩
     simp only [h1, h2] at ih
     simp only [divstep2Iter, ih, h2]
-    rcases divstep2Spec d2 f2 g2 with ⟨d3, f3, g3⟩
-    have hmulAssoc : ∀ a b c : DivstepMat, (a.mul b).mul c = a.mul (b.mul c) := by
-      intro ⟨au, av, aq, ar⟩ ⟨bu, bv, bq, br⟩ ⟨cu, cv, cq, cr⟩
-      simp only [DivstepMat.mul]; congr 1 <;> grind
-    rw [hmulAssoc]
+    rcases divstep2Spec d2 f2 g2 with ⟨_, _, _⟩
+    cases divstep2MatStep d2 f2 g2
+    cases m2
+    cases m1
+    simp only [DivstepMat.mul, Prod.mk.injEq, true_and]
+    congr 1 <;> grind
 
 private theorem divsteps_loop_aux (k j : Nat) (d f g : Int) (c : BioCoreState) (sh : BioSharedState)
     (hk0 : 0 < k) (hkj : j + k ≤ 30)
@@ -649,107 +478,94 @@ private theorem divsteps_loop_aux (k j : Nat) (d f g : Int) (c : BioCoreState) (
     rcases c with ⟨pc0, ⟨x1, x2, x3, x4, q, r, cnt, u, v, m0, f0, g0, x13, x14, x15⟩, gm, em, tr,
       pw⟩
     dsimp only at hnt hnp hpc hcnt hmB hdEq hfMod hgMod huvB hqrB
-    subst tr; subst pw; subst pc0; subst cnt
-    obtain ⟨cB, hexB, hntB, hnpB, hpcB, hx1B, hx2B, hqB, hrB, hcntB, huB, hvB, hmB', hfB, hgB, hgmB,
-      hemB⟩ :=
-      divstep_body_exec (sh := sh) (x1 := x1) (x2 := x2) (x3 := x3) (x4 := x4) (q := q) (r := r)
-        (cnt := BitVec.ofNat 32 (m + 1)) (u := u) (v := v) (m := m0) (f0 := f0) (g0 := g0)
-        (x13 := x13) (x14 := x14) (x15 := x15) (gm := gm) (em := em) hload
-    have hstep :=
-      divstep_bv32_step m0 f0 g0 u v q r d f g (m + 2) j (by omega) (by omega) (by omega)
-      (by omega) hdEq hfOdd hfMod hgMod huvB hqrB
-    rcases cB with ⟨pcB, ⟨y1, y2, y3, y4, q1, r1, cnt1, u1, v1, m1, f1, g1, y13, y14, y15⟩, gm1,
-      em1, tr1, pw1⟩
-    dsimp only at hntB hnpB hpcB hx1B hx2B hqB hrB hcntB huB hvB hmB' hfB hgB hgmB hemB
-    subst tr1; subst pw1; subst pcB; subst y1; subst y2; subst gm1; subst em1
-    have hcntSub : cnt1 = BitVec.ofNat 32 m := by
-      rw [hcntB]; exact bv32_sub_one_eq_ofNat (by omega) (by omega)
-    subst hcntSub
-    have hexBr := hexB.trans (bioExecPCs_branch_tgt 0x0e1a 1 .x7 .x0 (-86) 4 0x0dc4#32 0x0e1e#32
-      (by decide) (by decide) (by decide) hload rfl rfl rfl)
+    subst tr pw pc0 cnt
+    obtain ⟨y3, y13, y14, y15, hexB⟩ := divstep_body_exec (sh := sh) (x1 := x1) (x2 := x2)
+      (x3 := x3) (x4 := x4) (q := q) (r := r) (cnt := BitVec.ofNat 32 (m + 1)) (u := u) (v := v)
+      (m := m0) (f0 := f0) (g0 := g0) (x13 := x13) (x14 := x14) (x15 := x15) (gm := gm) (em := em)
+      hload
+    rw [bv32_sub1] at hexB
+    have hstep := divstep_bv32_step m0 f0 g0 u v q r d f g (m + 2) j (by omega) (by omega)
+      (by omega) (by omega) hdEq hfOdd hfMod hgMod huvB hqrB
+    have hexBr :=
+      hexB.trans (bioExecPCs_br 0x0e1a 1 .x7 .x0 (-86) 4 0x0dc4#32 0x0e1e#32 hload rfl rfl rfl)
     dsimp only [getSReg, BioRegs.get] at hexBr
     rcases hsp : divstep2Spec d f g with ⟨d1, f1s, g1s⟩
     rw [hsp] at hstep
     dsimp only at hstep
-    rw [← hmB', ← hfB, ← hgB, ← huB, ← hvB, ← hqB, ← hrB] at hstep
     rcases hstep with ⟨_, _, hd1Eq, hf1Odd, hf1Mod, hg1Mod, hu1Eq, hv1Eq, hq1Eq, hr1Eq, huv1B,
       hqr1B⟩
-    have hm1Bound : -2 ^ 27 - ((j + 1 : Nat) : Int) ≤ m1.toInt ∧
-      m1.toInt ≤ 2 ^ 27 + ((j + 1 : Nat) : Int) := by
-      have : (0 < d ∧ d1 = 2 - d) ∨ d1 = d + 2 := by
-        unfold divstep2Spec at hsp; split at hsp <;> simp at hsp <;> omega
+    let a3 := (g0 <<< 31).sshiftRight 31
+    let a4 := m0.sshiftRight 31 &&& a3
+    let m1 := (m0 ^^^ a4) + 0xffffffff#32
+    let f1 := f0 ^^^ ((f0 ^^^ g0) &&& a4)
+    let g1 := (g0 + (((f0 &&& a3) ^^^ a4) - a4)).sshiftRight 1
+    let u1 := (u ^^^ ((u ^^^ q) &&& a4)) <<< 1
+    let q1 := q + (((u &&& a3) ^^^ a4) - a4)
+    let v1 := (v ^^^ ((v ^^^ r) &&& a4)) <<< 1
+    let r1 := r + (((v &&& a3) ^^^ a4) - a4)
+    have hm1B : -2 ^ 27 - ((j + 1 : Nat) : Int) ≤ m1.toInt ∧
+        m1.toInt ≤ 2 ^ 27 + ((j + 1 : Nat) : Int) := by
+      have hds : (0 < d ∧ d1 = 2 - d) ∨ d1 = d + 2 := by
+        by_cases h : 0 < d ∧ g % 2 = 1
+        · simp only [divstep2Spec, h, and_self, ↓reduceIte, Prod.mk.injEq] at hsp
+          exact Or.inl ⟨h.1, hsp.1.symm⟩
+        · simp only [divstep2Spec, h, ↓reduceIte, Prod.mk.injEq] at hsp
+          exact Or.inr hsp.1.symm
+      change d1 = -(2 * m1.toInt + 1) at hd1Eq
+      clear_value a3 a4 m1 f1 g1 u1 q1 v1 r1
       omega
+    have hmulId : ∀ a : DivstepMat, a.mul .id = a := fun ⟨_, _, _, _⟩ => by
+      simp [DivstepMat.mul, DivstepMat.id]
     cases m with
     | zero =>
-      have htk : (BitVec.ofNat 32 0 != 0#32) = false := rfl
-      simp only [htk, Bool.false_eq_true, ↓reduceIte] at hexBr
-      have hpc1 : [0x0dc4#32, 0x0dc8#32, 0x0dcc#32, 0x0dce#32, 0x0dd0#32, 0x0dd2#32,
-          0x0dd4#32, 0x0dd8#32, 0x0dda#32, 0x0ddc#32, 0x0de0#32, 0x0de4#32, 0x0de8#32, 0x0dea#32,
-          0x0dec#32, 0x0df0#32, 0x0df2#32, 0x0df4#32, 0x0df8#32, 0x0dfc#32, 0x0e00#32, 0x0e02#32,
-          0x0e04#32, 0x0e08#32, 0x0e0a#32, 0x0e0c#32, 0x0e10#32, 0x0e12#32, 0x0e14#32, 0x0e16#32,
-          0x0e18#32] ++ [0x0e1a#32] = divstepsLoopPCs 1 := rfl
-      rw [hpc1] at hexBr
-      have hiter1 : divstep2Iter 1 d f g = (d1, f1s, g1s, (divstep2MatStep d f g).mul .id) := by
-        simp only [divstep2Iter, hsp]
-      have hmulId : ∀ a : DivstepMat, a.mul .id = a := by
-        intro ⟨au, av, aq, ar⟩; simp [DivstepMat.mul, DivstepMat.id]
-      rw [hiter1, hmulId]
-      exact ⟨_, hexBr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hd1Eq, hm1Bound.1, hm1Bound.2,
+      simp only [show (BitVec.ofNat 32 0 != 0#32) = false from rfl, Bool.false_eq_true,
+        ↓reduceIte] at hexBr
+      simp only [divstep2Iter, hsp, hmulId]
+      exact ⟨_, hexBr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hd1Eq, hm1B.1, hm1B.2,
         hu1Eq, hv1Eq, hq1Eq, hr1Eq, huv1B, hqr1B⟩
     | succ m' =>
-      have htk : (BitVec.ofNat 32 (m' + 1) != 0#32) = true :=
-        bv32_ofNat_bne_zero (by omega) (by omega)
-      simp only [htk, ↓reduceIte] at hexBr
-      let cNext : BioCoreState :=
-        ⟨0x0dc4#32,
-          ⟨x1, x2, y3, y4, q1, r1, BitVec.ofNat 32 (m' + 1), u1, v1, m1, f1, g1, y13, y14, y15⟩,
-          gm, em, false, none⟩
-      have hrec := ih (j + 1) d1 f1s g1s cNext (by omega) (by omega) rfl rfl rfl rfl
-        (by dsimp only [cNext]; exact hm1Bound) hd1Eq hf1Odd hf1Mod hg1Mod huv1B hqr1B
+      simp only [bv32_bne_z (n := m' + 1), ↓reduceIte] at hexBr
+      have hrec := ih (j + 1) d1 f1s g1s
+        ⟨0x0dc4#32, ⟨x1, x2, y3, x4, q1, r1, BitVec.ofNat 32 (m' + 1), u1, v1, m1, f1, g1, y13,
+          y14, y15⟩, gm, em, false, none⟩ (by omega) (by omega) rfl rfl rfl rfl hm1B hd1Eq
+        hf1Odd hf1Mod hg1Mod huv1B hqr1B
       have hadd := divstep2Iter_add 1 (m' + 1) d f g
-      have hiter1 : divstep2Iter 1 d f g = (d1, f1s, g1s, divstep2MatStep d f g) := by
-        have hmulId : ∀ a : DivstepMat, a.mul .id = a := by
-          intro ⟨au, av, aq, ar⟩; simp [DivstepMat.mul, DivstepMat.id]
-        simp only [divstep2Iter, hsp, hmulId]
-      rw [show 1 + (m' + 1) = m' + 2 by omega] at hadd
+      rw [show divstep2Iter 1 d f g = (d1, f1s, g1s, divstep2MatStep d f g) by
+        simp only [divstep2Iter, hsp, hmulId]] at hadd
       dsimp only at hadd
-      rw [hiter1] at hadd
       rcases hiterR : divstep2Iter (m' + 1) d1 f1s g1s with ⟨dF, fF, gF, mR⟩
-      dsimp only at hadd
       rw [hiterR] at hadd hrec
-      dsimp only [cNext] at hadd hrec
       rcases hrec with ⟨cF, hexR, hntF, hnpF, hpcF, hx1F, hx2F, hgmF, hemF, hdF, hmFLo, hmFHi,
         huF, hvF, hqF, hrF, huvF, hqrF⟩
-      rw [show m' + 1 + 1 = m' + 2 from rfl, hadd]
+      have hiterEq : divstep2Iter (m' + 1 + 1) d f g = (dF, fF, gF,
+        mR.mul (divstep2MatStep d f g)) := by
+        rw [show m' + 1 + 1 = 1 + (m' + 1) by omega]
+        exact hadd
+      rw [hiterEq]
       dsimp only
       have hmatEq : (mR.mul (divstep2MatStep d f g)).mul ⟨u.toInt, v.toInt, q.toInt, r.toInt⟩ =
           mR.mul ⟨u1.toInt, v1.toInt, q1.toInt, r1.toInt⟩ := by
-        have h1 : (⟨u1.toInt, v1.toInt, q1.toInt, r1.toInt⟩ : DivstepMat) =
-            (divstep2MatStep d f g).mul ⟨u.toInt, v.toInt, q.toInt, r.toInt⟩ := by
-          cases hM : (divstep2MatStep d f g).mul ⟨u.toInt, v.toInt, q.toInt, r.toInt⟩
-          simp only [hM] at hu1Eq hv1Eq hq1Eq hr1Eq; simp [hu1Eq, hv1Eq, hq1Eq, hr1Eq]
-        rw [h1]
-        cases mR; cases divstep2MatStep d f g
-        simp only [DivstepMat.mul]; congr 1 <;> grind
-      have hpcCat : ([0x0dc4#32, 0x0dc8#32, 0x0dcc#32, 0x0dce#32, 0x0dd0#32, 0x0dd2#32,
-          0x0dd4#32, 0x0dd8#32, 0x0dda#32, 0x0ddc#32, 0x0de0#32, 0x0de4#32, 0x0de8#32, 0x0dea#32,
-          0x0dec#32, 0x0df0#32, 0x0df2#32, 0x0df4#32, 0x0df8#32, 0x0dfc#32, 0x0e00#32, 0x0e02#32,
-          0x0e04#32, 0x0e08#32, 0x0e0a#32, 0x0e0c#32, 0x0e10#32, 0x0e12#32, 0x0e14#32, 0x0e16#32,
-          0x0e18#32] ++ [0x0e1a#32]) ++ divstepsLoopPCs (m' + 1) = divstepsLoopPCs (m' + 2) := rfl
-      have hexAll := hexBr.trans hexR
-      rw [hpcCat] at hexAll
+        change u1.toInt = _ at hu1Eq
+        change v1.toInt = _ at hv1Eq
+        change q1.toInt = _ at hq1Eq
+        change r1.toInt = _ at hr1Eq
+        rw [hu1Eq, hv1Eq, hq1Eq, hr1Eq]
+        cases mR
+        cases divstep2MatStep d f g
+        simp only [DivstepMat.mul]
+        congr 1 <;> grind
       rw [hmatEq]
-      refine ⟨cF, hexAll, hntF, hnpF, hpcF, hx1F, hx2F, hgmF, hemF, hdF,
+      exact ⟨cF, hexBr.trans hexR, hntF, hnpF, hpcF, hx1F, hx2F, hgmF, hemF, hdF,
         by omega, by omega, huF, hvF, hqF, hrF,
-        by rw [show j + (m' + 2) = j + 1 + (m' + 1) by omega]; exact huvF,
-        by rw [show j + (m' + 2) = j + 1 + (m' + 1) by omega]; exact hqrF⟩
+        by rw [show j + (m' + 2) = j + 1 + (m' + 1) by omega]
+           exact huvF,
+        by rw [show j + (m' + 2) = j + 1 + (m' + 1) by omega]
+           exact hqrF⟩
 
 @[expose] public section
 
 /-- Machine-code specification of `divsteps_n` (`0x0dbc`): computes `n` (`1 ≤ n ≤ 30`)
-Bernstein-Yang
-`divstep2` iterations using algebraic `m = -delta - 1/2`, preserving `x1, x2, x26, x27` and all
-memory/FIFOs, and returning exact `M = (s0=u, s1=v, t0=q, t1=r)` matching `divstep2Iter n d f g`. -/
+Bernstein-Yang `divstep2` iterations using algebraic `m = -delta - 1/2`. -/
 theorem divsteps_n_spec {c : BioCoreState} {sh : BioSharedState} {n : Nat} {d f g : Int}
     (hn0 : 0 < n) (hn30 : n ≤ 30)
     (hload : x25519Loaded sh) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
@@ -774,42 +590,32 @@ theorem divsteps_n_spec {c : BioCoreState} {sh : BioSharedState} {n : Nat} {d f 
   rcases c with ⟨pc0, ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, m0, f0, g0, x13, x14, x15⟩, gm, em, tr,
     pw⟩
   dsimp only at hnt hnp hpc hcnt hmB hdEq hfMod hgMod
-  subst tr; subst pw; subst pc0; subst x7
-  let cIn : BioCoreState :=
+  subst tr pw pc0 x7
+  obtain ⟨hexP, hldP, _, _, _⟩ := bioExecPCs_of_slBlock 4 0x0dbc dsProOps
     ⟨0x0dbc#32, ⟨x1, x2, x3, x4, x5, x6, BitVec.ofNat 32 n, x8, x9, m0, f0, g0, x13, x14, x15⟩,
-      gm, em, false, none⟩
-  obtain ⟨hexP, hldP, _, _, _⟩ :=
-    bioExecPCs_of_slBlock 4 0x0dbc dsProOps cIn sh dsPro_dec hload rfl rfl rfl
-      ⟨trivial, trivial, trivial, trivial, trivial⟩
-  dsimp only [cIn, dsProOps, evalSLBlock, execMini, setSReg, getSReg, evalImmOp,
-    BioRegs.set, BioRegs.get, List.map] at hexP hldP
+      gm, em, false, none⟩ sh dsPro_dec hload rfl rfl rfl (by repeat constructor)
+  sl_dsimp [dsProOps] at hexP hldP
   simp only [i64_0_w32, i64_1_w32, BitVec.zero_add] at hexP hldP
-  have hpcP : ((0x0dbc#32 : BitVec 32) + 2#32 + 2#32 + 2#32 + 2#32) = 0x0dc4#32 := rfl
-  rw [hpcP] at hexP
-  let cL0 : BioCoreState :=
-    ⟨0x0dc4#32,
-      ⟨x1, x2, x3, x4, 0#32, 1#32, BitVec.ofNat 32 n, 1#32, 0#32, m0, f0, g0, x13, x14, x15⟩,
-      gm, em, false, none⟩
-  have hloop := divsteps_loop_aux n 0 d f g cL0 sh hn0 (by omega) hldP rfl rfl rfl rfl
-    (by dsimp only [cL0]; omega) hdEq hfOdd hfMod hgMod (by dsimp only [cL0]; decide)
-      (by dsimp only [cL0]; decide)
+  rw [show ((0x0dbc#32 : BitVec 32) + 2#32 + 2#32 + 2#32 + 2#32) = 0x0dc4#32 from rfl] at hexP
+  have hloop := divsteps_loop_aux n 0 d f g
+    ⟨0x0dc4#32, ⟨x1, x2, x3, x4, 0#32, 1#32, BitVec.ofNat 32 n, 1#32, 0#32, m0, f0, g0, x13, x14,
+      x15⟩, gm, em, false, none⟩ sh hn0 (by omega) hldP rfl rfl rfl rfl
+    (by dsimp only; omega) hdEq hfOdd hfMod hgMod (by dsimp only; decide) (by dsimp only; decide)
   rcases hiter : divstep2Iter n d f g with ⟨d', f', g', M⟩
   rw [hiter] at hloop
-  dsimp only [cL0] at hloop
   rcases hloop with ⟨cL, hexL, hntL, hnpL, hpcL, hx1L, hx2L, hgmL, hemL, hd', hmLo, hmHi,
     huL, hvL, hqL, hrL, huvL, hqrL⟩
-  have hret := bioExecPCs_ret_at 0x0e1e (by decide) hldP hntL hnpL hpcL
-  have hexAll := (hexP.trans hexL).trans hret
-  have hpcEq : ([0x0dbc#32, 0x0dbe#32, 0x0dc0#32, 0x0dc2#32] ++ divstepsLoopPCs n) ++ [0x0e1e#32] =
-      divstepsNPCs n := rfl
-  rw [hpcEq, hx1L] at hexAll
+  have hexAll := (hexP.trans hexL).trans (bioExecPCs_ret0 0x0e1e hldP hntL hnpL hpcL)
+  rw [show ([0x0dbc#32, 0x0dbe#32, 0x0dc0#32, 0x0dc2#32] ++ divstepsLoopPCs n) ++ [0x0e1e#32] =
+    divstepsNPCs n from rfl, hx1L] at hexAll
   have hmulId : M.mul ⟨(1#32 : BitVec 32).toInt, (0#32 : BitVec 32).toInt,
       (0#32 : BitVec 32).toInt, (1#32 : BitVec 32).toInt⟩ = M := by
-    cases M; simp [DivstepMat.mul]
+    cases M
+    simp [DivstepMat.mul]
   rw [hmulId] at huL hvL hqL hrL
-  exact ⟨_, hexAll, hntL, hnpL, rfl, hx1L, hx2L, hgmL, hemL, hd',
-    by dsimp only; omega, by dsimp only; omega,
-    huL, hvL, hqL, hrL, by simpa using huvL, by simpa using hqrL⟩
+  exact ⟨_, hexAll, hntL, hnpL, rfl, hx1L, hx2L, hgmL, hemL, hd', by dsimp only; omega,
+    by dsimp only
+       omega, huL, hvL, hqL, hrL, by simpa using huvL, by simpa using hqrL⟩
 
 end
 
@@ -826,49 +632,54 @@ private theorem sg_mac_tail_arith (lo0 hi0 lo1 hi1 cin : BitVec 32)
     (loOut.toNat : Int) + 2 ^ 32 * hiOut.toInt =
       ((lo0.toNat : Int) + 2 ^ 32 * hi0.toInt) +
       ((lo1.toNat : Int) + 2 ^ 32 * hi1.toInt) + cin.toInt := by
-  dsimp only
+  intro s1 c1 loOut c2 hiOut
   have hc1 := bv32_add_carry_eq lo0 lo1
-  have hc2 := bv32_add_carry_eq (lo0 + lo1) cin
-  have hsr := bv32_srai31 cin
+  have hc2 := bv32_add_carry_eq s1 cin
   have hcinEq : (cin.toNat : Int) + 2 ^ 32 * (if cin.toInt < 0 then -1 else 0) = cin.toInt := by
-    rw [BitVec.toInt_eq_toNat_cond]; have := cin.isLt; split <;> omega
+    rw [BitVec.toInt_eq_toNat_cond]
+    have := cin.isLt
+    split <;> omega
   have hsrI : (cin.sshiftRight 31).toInt = if cin.toInt < 0 then -1 else 0 := by
-    rw [hsr]; split <;> rfl
-  have hc1I : (if (lo0 + lo1).ult lo1 then (1#32 : BitVec 32) else 0#32).toInt =
-      if (lo0 + lo1).ult lo1 then 1 else 0 := by split <;> rfl
-  have hc2I : (if (lo0 + lo1 + cin).ult cin then (1#32 : BitVec 32) else 0#32).toInt =
-      if (lo0 + lo1 + cin).ult cin then 1 else 0 := by split <;> rfl
-  have hhi01 : (hi0 + hi1).toInt = hi0.toInt + hi1.toInt := by
-    have := hi0.le_toInt; have := hi0.toInt_lt; have := hi1.le_toInt; have := hi1.toInt_lt
-    -- Use hiOut directly via BitVec.toInt_add + bmod
-    rw [BitVec.toInt_add]
-    have hsum : -2 ^ 31 ≤ hi0.toInt + hi1.toInt ∧ hi0.toInt + hi1.toInt < 2 ^ 31 := by
-      split at hB <;> omega
-    exact Int.bmod_eq_of_le (by omega) (by omega)
+    rw [bv32_srai31]
+    split <;> rfl
+  have hc1I : c1.toInt = if s1.ult lo1 then 1 else 0 := by
+    dsimp [c1]
+    split <;> rfl
+  have hc2I : c2.toInt = if loOut.ult cin then 1 else 0 := by
+    dsimp [c2]
+    split <;> rfl
+  have hhi01 : (hi0 + hi1).toInt = hi0.toInt + hi1.toInt :=
+    bv32_toInt_add_of_bounds (by split at hB <;> omega) (by split at hB <;> omega)
   have hhiS1 : (cin.sshiftRight 31 + (hi0 + hi1)).toInt =
-      (if cin.toInt < 0 then -1 else 0) + (hi0.toInt + hi1.toInt) := by
-    rw [bv32_toInt_add_of_bounds (by rw [hsrI, hhi01]; omega) (by rw [hsrI, hhi01]; omega), hsrI,
-      hhi01]
-  have hc1Le : (0 : Int) ≤ (if (lo0 + lo1).ult lo1 then 1 else 0) ∧
-      (if (lo0 + lo1).ult lo1 then 1 else 0) ≤ 1 := by split <;> decide
-  have hc2Le : (0 : Int) ≤ (if (lo0 + lo1 + cin).ult cin then 1 else 0) ∧
-      (if (lo0 + lo1 + cin).ult cin then 1 else 0) ≤ 1 := by split <;> decide
-  have hhiS2 : (cin.sshiftRight 31 + (hi0 + hi1) +
-      (if (lo0 + lo1).ult lo1 then 1#32 else 0#32)).toInt =
-      (if cin.toInt < 0 then -1 else 0) + hi0.toInt + hi1.toInt +
-        (if (lo0 + lo1).ult lo1 then 1 else 0) := by
-    rw [bv32_toInt_add_of_bounds (by rw [hhiS1, hc1I]; omega) (by rw [hhiS1, hc1I]; omega),
-      hhiS1, hc1I]; omega
-  have hhiS3 : (cin.sshiftRight 31 + (hi0 + hi1) +
-      (if (lo0 + lo1).ult lo1 then 1#32 else 0#32) +
-      (if (lo0 + lo1 + cin).ult cin then 1#32 else 0#32)).toInt =
-      (if cin.toInt < 0 then -1 else 0) + hi0.toInt + hi1.toInt +
-        (if (lo0 + lo1).ult lo1 then 1 else 0) + (if (lo0 + lo1 + cin).ult cin then 1 else 0) := by
-    rw [bv32_toInt_add_of_bounds (by rw [hhiS2, hc2I]; omega) (by rw [hhiS2, hc2I]; omega),
-      hhiS2, hc2I]
-  rw [hhiS3]
-  cases h1 : (lo0 + lo1).ult lo1 <;> cases h2 : (lo0 + lo1 + cin).ult cin <;>
-    simp only [h1, h2, ↓reduceIte, Bool.false_eq_true] at hc1 hc2 ⊢ <;> omega
+      (cin.sshiftRight 31).toInt + (hi0 + hi1).toInt :=
+    bv32_toInt_add_of_bounds (by omega) (by omega)
+  have hhiS2 : (cin.sshiftRight 31 + (hi0 + hi1) + c1).toInt =
+      (cin.sshiftRight 31 + (hi0 + hi1)).toInt + c1.toInt :=
+    bv32_toInt_add_of_bounds (by split at hc1I <;> omega) (by split at hc1I <;> omega)
+  have hhiS3 : hiOut.toInt = (cin.sshiftRight 31 + (hi0 + hi1) + c1).toInt + c2.toInt :=
+    bv32_toInt_add_of_bounds (by split at hc1I <;> split at hc2I <;> omega)
+      (by split at hc1I <;> split at hc2I <;> omega)
+  rw [hhiS3, hhiS2, hhiS1, hhi01, hsrI, hc1I, hc2I]
+  change s1.toNat + 2 ^ 32 * (if s1.ult lo1 then 1 else 0) = lo0.toNat + lo1.toNat at hc1
+  change loOut.toNat + 2 ^ 32 * (if loOut.ult cin then 1 else 0) = s1.toNat + cin.toNat at hc2
+  cases h1 : s1.ult lo1 <;> cases h2 : loOut.ult cin
+  all_goals
+    simp only [h1, ↓reduceIte, Bool.false_eq_true] at hc1 ⊢
+    simp only [h2, ↓reduceIte, Bool.false_eq_true] at hc2 ⊢
+    split at hcinEq <;> split <;> omega
+
+private theorem mulhsu_abs_bound (u w : BitVec 32) :
+    -(u.toInt.natAbs : Int) * (2 ^ 32 - 1) ≤ u.toInt * (w.toNat : Int) ∧
+    u.toInt * (w.toNat : Int) ≤ (u.toInt.natAbs : Int) * (2 ^ 32 - 1) := by
+  have := w.isLt
+  have h1 := Int.mul_le_mul_of_nonneg_right (show -(u.toInt.natAbs : Int) ≤ u.toInt by omega)
+    (by omega : (0 : Int) ≤ w.toNat)
+  have h2 := Int.mul_le_mul_of_nonneg_right (show u.toInt ≤ (u.toInt.natAbs : Int) by omega)
+    (by omega : (0 : Int) ≤ w.toNat)
+  have h3 := Int.mul_le_mul_of_nonneg_left (by omega : (w.toNat : Int) ≤ 2 ^ 32 - 1)
+    (by omega : (0 : Int) ≤ u.toInt.natAbs)
+  rw [Int.neg_mul] at h1 ⊢
+  omega
 
 @[expose] public section
 
@@ -893,42 +704,33 @@ theorem sg_mac_tail_spec {c : BioCoreState} {sh : BioSharedState}
   rcases c with ⟨pc0, ⟨x1, x2, hi0, hi1, cin, x6, x7, s0, s1, a0, a1, a2, lo1, x14, lo0⟩, gm, em,
     tr, pw⟩
   dsimp only at hnt hnp hpc hB
-  subst tr; subst pw; subst pc0
-  let cIn : BioCoreState :=
+  subst tr pw pc0
+  obtain ⟨hex1, hld1, _, _, _⟩ := bioExecPCs_of_slBlock 6 0x0e34 sgMacTail1Ops
     ⟨0x0e34#32, ⟨x1, x2, hi0, hi1, cin, x6, x7, s0, s1, a0, a1, a2, lo1, x14, lo0⟩, gm, em, false,
-      none⟩
-  obtain ⟨hex1, hld1, _, _, _⟩ :=
-    bioExecPCs_of_slBlock 6 0x0e34 sgMacTail1Ops cIn sh sgMacTail1_dec hload rfl rfl rfl
-      ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
-  dsimp only [cIn, sgMacTail1Ops, evalSLBlock, execMini, setSReg, getSReg, evalBinOp, evalImmOp,
-    BioRegs.set, BioRegs.get, List.map] at hex1 hld1
+      none⟩ sh sgMacTail1_dec hload rfl rfl rfl (by repeat constructor)
+  sl_dsimp [sgMacTail1Ops] at hex1 hld1
   simp only [i64_4_w32] at hex1 hld1
-  have hpc1 : ((0x0e34#32 : BitVec 32) + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 4#32) = 0x0e44#32 := rfl
-  rw [hpc1] at hex1
+  rw [show ((0x0e34#32 : BitVec 32) + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 4#32) = 0x0e44#32 from
+    rfl] at hex1
   let s1w := lo0 + lo1
   let c1 : BitVec 32 := if s1w.ult lo1 then 1#32 else 0#32
   let loOut := s1w + cin
   let c2 : BitVec 32 := if loOut.ult cin then 1#32 else 0#32
-  let cMid : BioCoreState :=
+  obtain ⟨hex2, hld2, _, _, _⟩ := bioExecPCs_of_slBlock 5 0x0e44 sgMacTail2Ops
     ⟨0x0e44#32, ⟨x1, x2, hi0, hi1, cin, x6, x7, s0, s1, a0, a1 + 4#32, a2 + 4#32, c1, c2, loOut⟩,
-      gm, em, false, none⟩
-  obtain ⟨hex2, hld2, _, _, _⟩ :=
-    bioExecPCs_of_slBlock 5 0x0e44 sgMacTail2Ops cMid sh sgMacTail2_dec hld1 rfl rfl rfl
-      ⟨trivial, trivial, trivial, trivial, trivial, trivial⟩
-  dsimp only [cMid, sgMacTail2Ops, evalSLBlock, execMini, setSReg, getSReg, evalBinOp, evalImmOp,
-    BioRegs.set, BioRegs.get, List.map] at hex2 hld2
+      gm, em, false, none⟩ sh sgMacTail2_dec hld1 rfl rfl rfl (by repeat constructor)
+  sl_dsimp [sgMacTail2Ops] at hex2 hld2
   simp only [i64_31_nat] at hex2 hld2
-  have hpc2 : ((0x0e44#32 : BitVec 32) + 4#32 + 2#32 + 2#32 + 2#32 + 2#32) = 0x0e50#32 := rfl
-  rw [hpc2] at hex2
-  have hexAll := (hex1.trans hex2).trans (bioExecPCs_ret_at 0x0e50 (by decide) hld2 rfl rfl rfl)
-  have hpcEq : ([0x0e34#32, 0x0e36#32, 0x0e38#32, 0x0e3c#32, 0x0e3e#32, 0x0e40#32] ++
-      [0x0e44#32, 0x0e48#32, 0x0e4a#32, 0x0e4c#32, 0x0e4e#32]) ++ [0x0e50#32] = sgMacTailPCs := rfl
-  rw [hpcEq] at hexAll
+  rw [show ((0x0e44#32 : BitVec 32) + 4#32 + 2#32 + 2#32 + 2#32 + 2#32) =
+    0x0e50#32 from rfl] at hex2
+  have hexAll := (hex1.trans hex2).trans (bioExecPCs_ret0 0x0e50 hld2 rfl rfl rfl)
+  rw [show ([0x0e34#32, 0x0e36#32, 0x0e38#32, 0x0e3c#32, 0x0e3e#32, 0x0e40#32] ++
+    [0x0e44#32, 0x0e48#32, 0x0e4a#32, 0x0e4c#32, 0x0e4e#32]) ++ [0x0e50#32] = sgMacTailPCs from
+    rfl] at hexAll
   exact ⟨_, hexAll, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     sg_mac_tail_arith lo0 hi0 lo1 hi1 cin hB⟩
 
-/-- Machine-code specification of `sg_mac_u` (`0x0e20`): signed-by-unsigned dual MAC step for
-`|u| + |v| ≤ 2^30` and `|t0| ≤ 2^30`. Preserves `|t0'| ≤ 2^30` and all memory/FIFOs. -/
+/-- Machine-code specification of `sg_mac_u` (`0x0e20`): signed-by-unsigned dual MAC step. -/
 theorem sg_mac_u_spec {c : BioCoreState} {sh : BioSharedState}
     (hload : x25519Loaded sh) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (hpc : c.pc = 0x0e20#32)
@@ -955,81 +757,44 @@ theorem sg_mac_u_spec {c : BioCoreState} {sh : BioSharedState}
     pw⟩
   rcases sh with ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩
   dsimp only [v4_get0] at hnt hnp hpc ha1Hi ha1Al ha2Hi ha2Al huvB ht0B
-  subst tr; subst pw; subst pc0
-  let cIn : BioCoreState :=
-    ⟨0x0e20#32, ⟨x1, x2, x3, x4, cin, x6, x7, u, v, a0, a1, a2, x13, x14, x15⟩, gm, em, false, none⟩
-  let shIn : BioSharedState := ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩
-  have hpreH : SLBlockPre sgMacHeadOps cIn shIn := by
-    dsimp only [cIn, shIn, sgMacHeadOps, SLBlockPre, MiniPre, execMini, setSReg, getSReg,
-      evalBinOp, evalImmOp, BioRegs.get, BioRegs.set]
-    simp only [i64_0_w32, BitVec.add_zero]
-    exact ⟨⟨ha1Hi, ha1Al⟩, ⟨ha2Hi, ha2Al⟩, trivial, trivial, trivial, trivial, trivial⟩
-  obtain ⟨hexH, hldH, _, _, _⟩ :=
-    bioExecPCs_of_slBlock 6 0x0e20 sgMacHeadOps cIn shIn sgMacHead_dec hload rfl rfl rfl hpreH
-  dsimp only [cIn, shIn, sgMacHeadOps, evalSLBlock, execMini, setSReg, getSReg, evalBinOp,
-    evalImmOp,
-    BioRegs.set, BioRegs.get, List.map] at hexH hldH
+  subst tr pw pc0
+  obtain ⟨hexH, hldH, _, _, _⟩ := bioExecPCs_of_slBlock 6 0x0e20 sgMacHeadOps
+    ⟨0x0e20#32, ⟨x1, x2, x3, x4, cin, x6, x7, u, v, a0, a1, a2, x13, x14, x15⟩, gm, em, false,
+      none⟩ ⟨fs, gp, ev, fe, ⟨im0, im1, im2, im3⟩, emem, flt, irq⟩ sgMacHead_dec
+    hload rfl rfl rfl (by
+      sl_dsimp [sgMacHeadOps]
+      simp only [i64_0_w32, BitVec.add_zero]
+      exact ⟨⟨ha1Hi, ha1Al⟩, ⟨ha2Hi, ha2Al⟩, trivial, trivial, trivial, trivial, trivial⟩)
+  sl_dsimp [sgMacHeadOps] at hexH hldH
   simp only [v4_get0, i64_0_w32, BitVec.add_zero] at hexH hldH
-  have hpcH : ((0x0e20#32 : BitVec 32) + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 4#32) = 0x0e34#32 := rfl
-  rw [hpcH] at hexH
+  rw [show ((0x0e20#32 : BitVec 32) + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 4#32) = 0x0e34#32 from
+    rfl] at hexH
   let w1 := im0.readWord (a1.extractLsb' 2 10)
   let w2 := im0.readWord (a2.extractLsb' 2 10)
   have hm1 := bv32_mul_mulhsu_eq u w1
   have hm2 := bv32_mul_mulhsu_eq v w2
-  have hw1Lt := w1.isLt; have hw2Lt := w2.isLt
-  have hlo1Lt := (u * w1).isLt; have hlo2Lt := (v * w2).isLt
-  have hhi1B : -((u.toInt.natAbs : Int)) ≤ (Kraken.RISCV.rvMulhsu u w1).toInt ∧
-      (Kraken.RISCV.rvMulhsu u w1).toInt ≤ (u.toInt.natAbs : Int) := by
-    have hprod1 : -((u.toInt.natAbs : Int) * (2 ^ 32 - 1)) ≤ u.toInt * (w1.toNat : Int) ∧
-        u.toInt * (w1.toNat : Int) ≤ (u.toInt.natAbs : Int) * (2 ^ 32 - 1) := by
-      have h1 : -(u.toInt.natAbs : Int) ≤ u.toInt ∧ u.toInt ≤ (u.toInt.natAbs : Int) := by omega
-      have h2 := Int.mul_le_mul_of_nonneg_right h1.1 (by omega : (0 : Int) ≤ w1.toNat)
-      have h3 := Int.mul_le_mul_of_nonneg_right h1.2 (by omega : (0 : Int) ≤ w1.toNat)
-      have h4 := Int.mul_le_mul_of_nonneg_left (by omega : (w1.toNat : Int) ≤ 2 ^ 32 - 1)
-        (by omega : (0 : Int) ≤ u.toInt.natAbs)
-      rw [Int.neg_mul] at h2; omega
-    omega
-  have hhi2B : -((v.toInt.natAbs : Int)) ≤ (Kraken.RISCV.rvMulhsu v w2).toInt ∧
-      (Kraken.RISCV.rvMulhsu v w2).toInt ≤ (v.toInt.natAbs : Int) := by
-    have hprod2 : -((v.toInt.natAbs : Int) * (2 ^ 32 - 1)) ≤ v.toInt * (w2.toNat : Int) ∧
-        v.toInt * (w2.toNat : Int) ≤ (v.toInt.natAbs : Int) * (2 ^ 32 - 1) := by
-      have h1 : -(v.toInt.natAbs : Int) ≤ v.toInt ∧ v.toInt ≤ (v.toInt.natAbs : Int) := by omega
-      have h2 := Int.mul_le_mul_of_nonneg_right h1.1 (by omega : (0 : Int) ≤ w2.toNat)
-      have h3 := Int.mul_le_mul_of_nonneg_right h1.2 (by omega : (0 : Int) ≤ w2.toNat)
-      have h4 := Int.mul_le_mul_of_nonneg_left (by omega : (w2.toNat : Int) ≤ 2 ^ 32 - 1)
-        (by omega : (0 : Int) ≤ v.toInt.natAbs)
-      rw [Int.neg_mul] at h2; omega
-    omega
-  let cMid : BioCoreState :=
-    ⟨0x0e34#32, ⟨x1, x2, Kraken.RISCV.rvMulhsu u w1, Kraken.RISCV.rvMulhsu v w2, cin, x6, x7,
-      u, v, a0, a1, a2, v * w2, w2, u * w1⟩, gm, em, false, none⟩
+  have hb1 := mulhsu_abs_bound u w1
+  have hb2 := mulhsu_abs_bound v w2
+  have := (u * w1).isLt
+  have := (v * w2).isLt
   obtain ⟨c', hexT, hnt', hnp', hpc', hx1', hx2', hx6', hx7', hx8', hx9', hx10', hx11', hx12',
-    hgm', hem', hEqT⟩ := sg_mac_tail_spec (c := cMid) (sh := shIn) hldH rfl rfl rfl (by
-    dsimp only [cMid]; split <;> omega)
-  dsimp only [cMid] at hpc' hx1' hx2' hx6' hx7' hx8' hx9' hx10' hx11' hx12' hgm' hem' hEqT
+    hgm', hem', hEqT⟩ := sg_mac_tail_spec
+      (c := ⟨0x0e34#32, ⟨x1, x2, Kraken.RISCV.rvMulhsu u w1, Kraken.RISCV.rvMulhsu v w2, cin, x6,
+        x7, u, v, a0, a1, a2, v * w2, w2, u * w1⟩, gm, em, false, none⟩) hldH rfl rfl rfl (by
+      dsimp only
+      have : ((u.toInt.natAbs : Int) + (v.toInt.natAbs : Int)) * (2 ^ 32 - 1) ≤
+          2 ^ 30 * (2 ^ 32 - 1) := Int.mul_le_mul_of_nonneg_right (by omega) (by decide)
+      rw [Int.add_mul] at this
+      split <;> omega)
   have hEq : (c'.regs.X15.toNat : Int) + 2 ^ 32 * c'.regs.X5.toInt =
       u.toInt * (w1.toNat : Int) + v.toInt * (w2.toNat : Int) + cin.toInt := by
+    dsimp only at hEqT
     rw [hEqT, hm1, hm2]
   have hcoutB : c'.regs.X5.toInt.natAbs ≤ 2 ^ 30 := by
-    have hloO := c'.regs.X15.isLt
-    have hsumB : -(2 ^ 30 * (2 ^ 32 - 1) : Int) ≤
-      u.toInt * (w1.toNat : Int) + v.toInt * (w2.toNat : Int) ∧
-        u.toInt * (w1.toNat : Int) + v.toInt * (w2.toNat : Int) ≤ 2 ^ 30 * (2 ^ 32 - 1) := by
-      have h1 : -(u.toInt.natAbs : Int) ≤ u.toInt ∧ u.toInt ≤ (u.toInt.natAbs : Int) := by omega
-      have h2 : -(v.toInt.natAbs : Int) ≤ v.toInt ∧ v.toInt ≤ (v.toInt.natAbs : Int) := by omega
-      have h3 := Int.mul_le_mul_of_nonneg_right h1.1 (by omega : (0 : Int) ≤ w1.toNat)
-      have h4 := Int.mul_le_mul_of_nonneg_right h1.2 (by omega : (0 : Int) ≤ w1.toNat)
-      have h5 := Int.mul_le_mul_of_nonneg_right h2.1 (by omega : (0 : Int) ≤ w2.toNat)
-      have h6 := Int.mul_le_mul_of_nonneg_right h2.2 (by omega : (0 : Int) ≤ w2.toNat)
-      have h7 := Int.mul_le_mul_of_nonneg_left (by omega : (w1.toNat : Int) ≤ 2 ^ 32 - 1)
-        (by omega : (0 : Int) ≤ u.toInt.natAbs)
-      have h8 := Int.mul_le_mul_of_nonneg_left (by omega : (w2.toNat : Int) ≤ 2 ^ 32 - 1)
-        (by omega : (0 : Int) ≤ v.toInt.natAbs)
-      rw [Int.neg_mul] at h3 h5
-      have h9 : ((u.toInt.natAbs : Int) + (v.toInt.natAbs : Int)) * (2 ^ 32 - 1) ≤
-        2 ^ 30 * (2 ^ 32 - 1) :=
-        Int.mul_le_mul_of_nonneg_right (by omega) (by decide)
-      rw [Int.add_mul] at h9; omega
+    have := c'.regs.X15.isLt
+    have : ((u.toInt.natAbs : Int) + (v.toInt.natAbs : Int)) * (2 ^ 32 - 1) ≤
+        2 ^ 30 * (2 ^ 32 - 1) := Int.mul_le_mul_of_nonneg_right (by omega) (by decide)
+    rw [Int.add_mul] at this
     omega
   exact ⟨c', hexH.trans hexT, hnt', hnp', hpc', hx1', hx2', hx6', hx7', hx8', hx9', hx10',
     hx11', hx12', hgm', hem', hcoutB, hEq⟩
