@@ -1872,4 +1872,3 @@ theorem protocol4Out_eq_x25519Spec (kBytes uBytes : List UInt8)
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_4Bio
-
