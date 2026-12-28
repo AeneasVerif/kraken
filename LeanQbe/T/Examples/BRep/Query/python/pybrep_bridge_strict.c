@@ -25,19 +25,32 @@
 #define BREP_LINK_VERIFIED_X64_QUADRIC_CSG_PROD 1
 #define BREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL   1
 #define BREP_LINK_VERIFIED_VKAB_X64             1
+#define BREP_LINK_VERIFIED_VKCB_X64             1
+#define BREP_LINK_VERIFIED_VKCE_X64             1
 #define BREP_LINK_VERIFIED_VKCAD3D_X64          1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_FILLET   1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_HLR      1
 #define BREP_LINK_VERIFIED_X64_STEP_V2          1
 #define BREP_LINK_VERIFIED_STEP_V3_X64          1
+#define BREP_LINK_VERIFIED_STEP_IMPORT_X64      1
+#define BREP_LINK_VERIFIED_X64_FREEFORM_PROD    1
 
 #include "brep_vkernel_poly_proto.h"
 #include "brep_vkernel_alg_proto.h"
 #include "brep_vkernel_curved_ssi_proto.h"
 #include "brep_vkernel_analytic_bool_proto.h"
+#ifndef LEANQBE_BREP_VKAB_SURF_DEFINED
+#define LEANQBE_BREP_VKAB_SURF_DEFINED 1
+#endif
+#include "brep_vkernel_analytic_xform_proto.h"
+#include "brep_vkernel_curved_bool_proto.h"
+#include "brep_vkernel_curved_eval_proto.h"
 #include "brep_vkernel_cad3d_proto.h"
 #include "brep_vkernel_fillet_proto.h"
 #include "brep_vkernel_hlr_proto.h"
+#include "brep_step_import_proto.h"
+#include "brep_nurbs_ssi_proto.h"
+#include "brep_freeform_prod_proto.h"
 
 #include <limits.h>
 #include <math.h>
@@ -101,12 +114,18 @@ enum {
     PYBS_FAM_QUADRIC_CSG_PROD,
     PYBS_FAM_ANALYTIC_TOTAL,
     PYBS_FAM_VKERNEL_ANALYTIC_BOOL,
+    PYBS_FAM_VKERNEL_ANALYTIC_XFORM,
+    PYBS_FAM_VKERNEL_CURVED_BOOL,
+    PYBS_FAM_VKERNEL_CURVED_EVAL,
     PYBS_FAM_VKERNEL_CAD3D,
     PYBS_FAM_VKERNEL_FILLET,
     PYBS_FAM_VKERNEL_HLR,
     PYBS_FAM_STEP_EXPORT,
     PYBS_FAM_STEP_EXPORT_V3,
     PYBS_FAM_STEP_VERIFY,
+    PYBS_FAM_STEP_IMPORT,
+    PYBS_FAM_NURBS_SSI,
+    PYBS_FAM_FREEFORM_PROD,
     PYBS_FAM_SLVS2_KRAWCZYK,
     PYBS_FAM_COUNT
 };
@@ -1421,6 +1440,9 @@ PYBS_API int32_t pybs_shell_stats(const void *ptr, PybsShellStats *out) {
     return 0;
 }
 
+static int32_t s_poly_classify_multishell(const PybsPolyShell *norm,
+                                          int64_t px, int64_t py, int64_t pz);
+
 PYBS_API int32_t pybs_point_in_solid_rat(const void *ptr,
                                          int64_t xn, int64_t xd,
                                          int64_t yn, int64_t yd,
@@ -1440,6 +1462,11 @@ PYBS_API int32_t pybs_point_in_solid_rat(const void *ptr,
             !s_scale_rat_i64(zn, zd, (int64_t)sd, &pz)) return -1;
         PybsPolyShell norm = {0};
         if (!s_rescale_poly_to_w1(&sh->u.poly, (int64_t)sd, &norm)) return -1;
+        if (norm.hdr.n_shells > 1ULL) {
+            int32_t mcls = s_poly_classify_multishell(&norm, px, py, pz);
+            s_poly_free_arrays(&norm);
+            return mcls;
+        }
         BrepBsp3DNode *nodes = NULL; uint64_t n_nodes = 0ULL;
         int ok = s_poly_to_bsp(&norm, &nodes, &n_nodes);
         s_poly_free_arrays(&norm);
@@ -1873,3 +1900,5 @@ PYBS_API int32_t pybs_slvs2_ball_acos(PybsFb64 *res, const PybsFb64 *a) {
     leanqbe_slvs2_ball_acos(res, a, work);
     return 1;
 }
+
+#include "pybrep_bridge_strict_v2.inc"

@@ -103,12 +103,16 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
         verified_brep_vkernel_analytic_bool_x64.o
         verified_brep_vkernel_analytic_xform_x64.o
         verified_brep_vkernel_curved_bool_x64.o
+        verified_brep_vkernel_curved_eval_x64.o
         verified_brep_vkernel_cad3d_x64.o
         verified_brep_vkernel_hlr_x64.o
         verified_brep_vkernel_fillet_x64.o
         verified_brep_step_export_x64.o
         verified_brep_step_export_v3_x64.o
         verified_brep_step_verify_x64.o
+        verified_brep_step_import_x64.o
+        verified_brep_nurbs_ssi_x64.o
+        verified_brep_freeform_prod_x64.o
         verified_slvs2_krawczyk_x64.o
     )
     if [[ -n "$OBJ_ENV_DIR" ]]; then
@@ -151,12 +155,16 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
         emit_if_missing verified_brep_vkernel_analytic_bool_x64 scripts/EmitVKernelAnalyticBoolAsm.lean
         emit_if_missing verified_brep_vkernel_analytic_xform_x64 scripts/EmitVKernelAnalyticXformAsm.lean
         emit_if_missing verified_brep_vkernel_curved_bool_x64 scripts/EmitVKernelCurvedBoolAsm.lean
+        emit_if_missing verified_brep_vkernel_curved_eval_x64 scripts/EmitVKernelCurvedEvalAsm.lean
         emit_if_missing verified_brep_vkernel_cad3d_x64 scripts/EmitVKernelCad3DAsm.lean
         emit_if_missing verified_brep_vkernel_hlr_x64 scripts/EmitVKernelHlrAsm.lean
         emit_if_missing verified_brep_vkernel_fillet_x64 scripts/EmitVKernelFilletAsm.lean
         emit_if_missing verified_brep_step_export_x64 scripts/EmitStepVerifyAsm.lean --target step_export
         emit_if_missing verified_brep_step_export_v3_x64 scripts/EmitStepExportV3Asm.lean
         emit_if_missing verified_brep_step_verify_x64 scripts/EmitStepVerifyAsm.lean --target step_verify
+        emit_if_missing verified_brep_step_import_x64 scripts/EmitStepImportAsm.lean
+        emit_if_missing verified_brep_nurbs_ssi_x64 scripts/EmitNurbsSsiAsm.lean
+        emit_if_missing verified_brep_freeform_prod_x64 scripts/EmitFreeformProdAsm.lean
         emit_if_missing verified_slvs2_krawczyk_x64 scripts/EmitSlvs2Asm.lean
     fi
     SLVS2_OBJ="$OBJ_DIR/verified_slvs2_krawczyk_x64.o"

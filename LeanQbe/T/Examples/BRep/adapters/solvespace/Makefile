@@ -39,12 +39,16 @@ STRICT_VERIFIED_OBJS := \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_analytic_bool_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_analytic_xform_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_curved_bool_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_curved_eval_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_cad3d_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_step_export_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_step_export_v3_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_step_verify_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_step_import_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_nurbs_ssi_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_freeform_prod_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_slvs2_krawczyk_x64.o
 
 STRICT_HEADERS := \

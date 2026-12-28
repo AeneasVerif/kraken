@@ -54,12 +54,18 @@ PYBS_FAMILY_NAMES: tuple[str, ...] = (
     "quadric_csg_prod",
     "analytic_total",
     "vkernel_analytic_bool",
+    "vkernel_analytic_xform",
+    "vkernel_curved_bool",
+    "vkernel_curved_eval",
     "vkernel_cad3d",
     "vkernel_fillet",
     "vkernel_hlr",
     "step_export",
     "step_export_v3",
     "step_verify",
+    "step_import",
+    "nurbs_ssi",
+    "freeform_prod",
     "slvs2_krawczyk",
 )
 
@@ -78,7 +84,7 @@ PYBS_PRESET_OBLIQUE_ELLIPSE = 6
 class _PybsStats(ctypes.Structure):
     _fields_ = [
         ("total_calls", ctypes.c_uint64),
-        ("per_family", ctypes.c_uint64 * 19),
+        ("per_family", ctypes.c_uint64 * 25),
     ]
 
 
@@ -369,6 +375,36 @@ def _bind_strict_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
     lib.pybs_slvs2_ball_asin.restype = c_i32
     lib.pybs_slvs2_ball_acos.argtypes = [p_fb64, p_fb64]
     lib.pybs_slvs2_ball_acos.restype = c_i32
+
+    # Track E / Stage P2-P5 + Tracks A-D strict verified bindings (`pybrep_bridge_strict_v2.inc`)
+    lib.pybs_vkax_transform_analytic.argtypes = [
+        c_vp, ctypes.POINTER(c_i64), c_u64, c_i64, c_i64, c_i64, c_i64, ctypes.c_char_p, c_sz
+    ]
+    lib.pybs_vkax_transform_analytic.restype = c_vp
+    lib.pybs_vkfillet_v2_countersink.argtypes = [
+        c_i64, c_i64, c_i64, c_i64, c_i64, c_i64, ctypes.POINTER(c_i64), ctypes.POINTER(c_i64)
+    ]
+    lib.pybs_vkfillet_v2_countersink.restype = c_i32
+    lib.pybs_vkfillet_v2_torus_blend.argtypes = [
+        c_i64, c_i64, c_i64, c_i64, c_i64, c_i64, ctypes.POINTER(c_i64)
+    ]
+    lib.pybs_vkfillet_v2_torus_blend.restype = c_i32
+    lib.pybs_vkce_certify_ring_and_select.argtypes = [
+        ctypes.POINTER(c_i64), c_u64, c_i64, c_i64, c_u64,
+        ctypes.POINTER(c_u64), ctypes.POINTER(c_i64)
+    ]
+    lib.pybs_vkce_certify_ring_and_select.restype = c_i32
+    lib.pybs_vkhlr_v2_curved_check.argtypes = [
+        c_u32, c_i64, c_i64, c_i64, c_i64, c_i64,
+        ctypes.POINTER(c_u64), ctypes.POINTER(c_u64)
+    ]
+    lib.pybs_vkhlr_v2_curved_check.restype = c_i32
+    lib.pybs_stepimp_import_summary.argtypes = [
+        ctypes.c_char_p, ctypes.POINTER(c_u64), ctypes.c_char_p, c_sz
+    ]
+    lib.pybs_stepimp_import_summary.restype = c_i32
+    lib.pybs_freeform_and_nurbs_check.argtypes = [c_i64, c_i64, ctypes.POINTER(c_u64)]
+    lib.pybs_freeform_and_nurbs_check.restype = c_i32
     return lib
 
 

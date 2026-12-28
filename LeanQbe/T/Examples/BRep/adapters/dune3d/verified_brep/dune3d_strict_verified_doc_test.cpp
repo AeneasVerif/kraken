@@ -621,11 +621,21 @@ int main(int argc, char **argv)
                   && fil_nb.get_solid_model() == nullptr && !fil_nb.m_local_operation_messages.empty(),
               "S7a. [P0-1/P0-2] GroupFillet fails closed on 2-edge, 4-edge-only, oversized 1/12-edge, & non-box");
         check(pip.get_solid_model() == nullptr && !pip.m_sweep_messages.empty(),
-              "S7b. GroupPipe fails closed with explicit Stage V5d diagnostic");
+              "S7b. GroupPipe with empty spine fails closed with explicit diagnostic");
         check(lof.get_solid_model() == nullptr && !lof.m_loft_messages.empty(),
-              "S7c. GroupLoft fails closed with explicit Stage V5d diagnostic");
-        check(ex_bz.get_solid_model() == nullptr && !ex_bz.m_sweep_messages.empty(),
-              "S7d. Freeform EntityBezier2D spline extrude fails closed with explicit Stage V5d diagnostic");
+              "S7c. [P1-2] GroupLoft over existing predecessor solid fails closed (never overwrites predecessor)");
+        const auto *sv_bz = dynamic_cast<const SolidModelStrictVerified *>(ex_bz.get_solid_model());
+        bool bz_step_ok = false;
+        if (sv_bz && sv_bz->has_valid_solid() && sv_bz->m_has_freeform) {
+            fs::path sp = out_dir / "v5d_s7d_bezier_extrude.step";
+            sv_bz->export_step(sp);
+            const std::string stxt = read_file_text(sp);
+            size_t naf = 0, pos = 0;
+            while ((pos = stxt.find("=ADVANCED_FACE(", pos)) != std::string::npos) { naf++; pos += 15; }
+            bz_step_ok = (naf == 4u);
+        }
+        check(sv_bz && sv_bz->has_valid_solid() && sv_bz->m_has_freeform && sv_bz->m_stats.n_faces == 2u && bz_step_ok,
+              "S7d. [Track D / P1-1] EntityBezier2D spline extrude succeeds live + watertight 4-face STEP (2 walls + 2 caps)");
 
         /* [P1-5] Follow failed EntityBezier2D base with a DIFFERENCE cut on SAME body: MUST fail closed! */
         auto &sk_cut = doc.insert_group<GroupSketch>(UUID::random(), ex_bz.m_uuid);
@@ -1429,13 +1439,31 @@ int main(int argc, char **argv)
             try {
                 Document d = Document::new_from_file(entry.path());
                 loaded++;
-                int n_built = 0;
+                int n_built = 0, n_sm_groups = 0;
+                const SolidModel *last_sm = nullptr;
                 for (const Group *g : d.get_groups_sorted()) {
-                    if (const auto *ig = dynamic_cast<const IGroupSolidModel *>(g))
-                        if (ig->get_solid_model() && ig->get_solid_model()->has_valid_solid()) n_built++;
+                    if (const auto *ig = dynamic_cast<const IGroupSolidModel *>(g)) {
+                        n_sm_groups++;
+                        if (ig->get_solid_model() && ig->get_solid_model()->has_valid_solid()) {
+                            n_built++;
+                            last_sm = ig->get_solid_model();
+                        }
+                    }
                 }
                 std::cout << "    [OSS] " << entry.path().filename().string()
-                          << ": groups=" << d.get_groups_sorted().size() << " strict_solids_built=" << n_built << "\n";
+                          << ": groups=" << d.get_groups_sorted().size()
+                          << " sm_groups=" << n_sm_groups
+                          << " strict_solids_built=" << n_built << "\n";
+                if (last_sm) {
+                    try {
+                        fs::path sp = out_dir / ("oss_" + entry.path().stem().string() + ".step");
+                        last_sm->export_step(sp);
+                        std::cout << "          -> exported " << sp.filename().string()
+                                  << " (" << fs::file_size(sp) << " B)\n";
+                    } catch (const std::exception &ex) {
+                        std::cout << "          -> export note: " << ex.what() << "\n";
+                    }
+                }
             } catch (const std::exception &e) {
                 std::cerr << "    [OSS ERR] " << entry.path().filename().string() << ": " << e.what() << "\n";
                 g_fail++;

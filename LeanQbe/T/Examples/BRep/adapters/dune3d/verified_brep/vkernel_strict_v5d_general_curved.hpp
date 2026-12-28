@@ -16,6 +16,7 @@
 #include "vkernel_strict_v5d_gc_geom.hpp"
 #include "vkernel_strict_v5d_gc_ssi.hpp"
 #include "vkernel_strict_v5d_gc_arrange.hpp"
+#include "vkernel_strict_v5d_curved_eval_bridge.hpp"
 
 namespace dune3d::vkstrict {
 
@@ -588,6 +589,7 @@ inline void gc_merge_same_face_cells(const std::vector<GcUvCell> &in_cells, doub
 inline bool build_general_curved_boolean(const StrictAnalyticSolid &a, const StrictAnalyticSolid &b,
                                          uint64_t op, StrictAnalyticSolid &out, std::string &err) {
     if (!a.valid() || !b.valid()) return fail(err, "invalid operand for general curved Boolean");
+    if (!vkce_validate_solid_surfs(a, err) || !vkce_validate_solid_surfs(b, err)) return false;
     auto csg_a = gc_csg_from_solid(a);
     auto csg_b = gc_csg_from_solid(b);
     if (!csg_a || !csg_b)
@@ -771,6 +773,11 @@ inline bool build_general_curved_boolean(const StrictAnalyticSolid &a, const Str
                     } else {
                         cv.s0 = fa.surf; cv.has_s0 = true;
                         cv.s1 = fb.surf; cv.has_s1 = true;
+                        if (fa.surf.coord_scale == fb.surf.coord_scale && cv.pts.size() >= 2) {
+                            if (!vkce_certify_ssi_chain(fa.surf.vkab, fb.surf.vkab,
+                                                        fa.surf.coord_scale, cv.pts, err))
+                                return false;
+                        }
                         uint32_t tag = (uint32_t)curve_lib.size();
                         curve_lib.push_back(std::move(cv));
                         tags.push_back(tag);
@@ -876,6 +883,7 @@ inline bool build_general_curved_boolean(const StrictAnalyticSolid &a, const Str
                 c.holes.erase(std::remove_if(c.holes.begin(), c.holes.end(),
                                              [&](const GcUvPoly &h) { return -h.signed_area < min_cell_uv_area; }),
                               c.holes.end());
+                if (!vkce_certify_uv_cell(c, err)) return false;
                 GcVec3 pw = fd.surf.eval_pt(c.witness.u, c.witness.v);
                 GcVec3 nw = fd.surf.eval_normal_uv(c.witness.u, c.witness.v);
                 if (fd.orient == 0u) nw = gc_mul(nw, -1.0);
@@ -1496,6 +1504,20 @@ inline bool build_general_curved_boolean(const StrictAnalyticSolid &a, const Str
         else                 neg_shells.push_back(s);
     }
     if (pos_shells.empty()) return fail(err, "curved Boolean produced no positive-volume outer shell");
+    {
+        /* Track C fail-closed Gauss-divergence & multi-shell positivity/containment verification! */
+        std::vector<std::array<GcVec3, 3>> vkce_tris;
+        for (size_t fi = 0; fi < lfaces.size() && vkce_tris.size() < 256u; fi++) {
+            if (!shell_keep[(size_t)face_shell[fi]] || lfaces[fi].loops.empty()) continue;
+            const auto &vs = lfaces[fi].loops[0].vs;
+            if (vs.size() >= 3) {
+                for (size_t k = 1; k + 1 < vs.size() && vkce_tris.size() < 256u; k++)
+                    vkce_tris.push_back({vpos[vs[0]], vpos[vs[k]], vpos[vs[k + 1]]});
+            }
+        }
+        if (!vkce_certify_merged_shells(sh_vol, sh_area, sh_bb, shell_keep, vkce_tris, err))
+            return false;
+    }
     std::vector<std::vector<uint32_t>> solid_shells(pos_shells.size());
     for (size_t i = 0; i < pos_shells.size(); i++) solid_shells[i].push_back(pos_shells[i]);
     for (uint32_t ns : neg_shells) {

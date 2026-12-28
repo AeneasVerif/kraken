@@ -21,8 +21,15 @@
 
 namespace dune3d {
 
+class GroupChamfer;
 class GroupCircularSweep;
 class GroupExtrude;
+class GroupFillet;
+class GroupLinearArray;
+class GroupLoft;
+class GroupMirrorHV;
+class GroupPipe;
+class GroupPolarArray;
 class GroupSolidModelOperation;
 
 namespace v5d_detail {
@@ -64,6 +71,48 @@ std::shared_ptr<const SolidModel> create_analytic_circular_sweep(
 std::shared_ptr<const SolidModel> create_analytic_boolean_op(
         const Document &doc, GroupSolidModelOperation &group,
         const SolidModelStrictVerified &arg, const SolidModelStrictVerified &tool,
+        std::chrono::steady_clock::time_point t0, uint64_t calls0);
+
+/* Curved analytic arrays & mirrors via live `NativeBRepVKernelAnalyticXform` (`vkax`). */
+std::shared_ptr<const SolidModel> create_analytic_linear_array(
+        const Document &doc, GroupLinearArray &group,
+        const vkstrict::StrictAnalyticSolid &src,
+        std::chrono::steady_clock::time_point t0, uint64_t calls0);
+
+std::shared_ptr<const SolidModel> create_analytic_polar_array(
+        const Document &doc, GroupPolarArray &group,
+        const vkstrict::StrictAnalyticSolid &src,
+        std::chrono::steady_clock::time_point t0, uint64_t calls0);
+
+std::shared_ptr<const SolidModel> create_analytic_mirror_hv(
+        const Document &doc, GroupMirrorHV &group,
+        const vkstrict::StrictAnalyticSolid &src,
+        std::chrono::steady_clock::time_point t0, uint64_t calls0);
+
+/* Curved & countersink `GroupChamfer` + general/toroidal `GroupFillet` (`VKernelFillet` v2). */
+std::shared_ptr<const SolidModel> create_analytic_chamfer(
+        const Document &doc, GroupChamfer &group,
+        const vkstrict::StrictAnalyticSolid &src,
+        std::chrono::steady_clock::time_point t0, uint64_t calls0);
+
+std::shared_ptr<const SolidModel> create_analytic_fillet(
+        const Document &doc, GroupFillet &group,
+        const vkstrict::StrictAnalyticSolid &src,
+        std::chrono::steady_clock::time_point t0, uint64_t calls0);
+
+/* Verified Freeform NURBS `EntityBezier2D` Extrude, `GroupLoft`, & `GroupPipe` (`FreeformProd`). */
+std::shared_ptr<const SolidModel> create_freeform_bezier_extrude(
+        const Document &doc, GroupExtrude &group, const paths::Paths &paths,
+        const glm::dvec3 &wu, const glm::dvec3 &wv, const glm::dvec3 &wn,
+        const glm::dvec3 &origin, double off_u, double off_v, double z0_d, double z1_d,
+        std::chrono::steady_clock::time_point t0, uint64_t calls0);
+
+std::shared_ptr<const SolidModel> create_freeform_loft(
+        const Document &doc, GroupLoft &group,
+        std::chrono::steady_clock::time_point t0, uint64_t calls0);
+
+std::shared_ptr<const SolidModel> create_freeform_pipe(
+        const Document &doc, GroupPipe &group,
         std::chrono::steady_clock::time_point t0, uint64_t calls0);
 
 } // namespace v5d_detail
