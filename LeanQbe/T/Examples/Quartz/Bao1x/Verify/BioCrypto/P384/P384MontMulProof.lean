@@ -844,4 +844,3 @@ theorem mont_mul_self_spec {st0 : MachineState 32} {ra sp pOut pA pM m0inv : Bit
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P384
-
