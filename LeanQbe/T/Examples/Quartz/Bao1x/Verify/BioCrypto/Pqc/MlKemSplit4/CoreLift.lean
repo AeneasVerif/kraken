@@ -597,7 +597,7 @@ theorem evalSymStep_sound {fam : MlKem4BioFamily} {lvl : MlKemSecLevel} {cid : C
               unfold mlkem4BioSp0
               congr 1
               omega
-              
+
             rw [haddrEq, bioReadWord32_local_at cid sh _ (by omega)]
             exact hm.sp 0 v hsp0
         · simp only [beq_false_of_ne hsp, Bool.false_eq_true, ↓reduceIte] at heval ⊢
