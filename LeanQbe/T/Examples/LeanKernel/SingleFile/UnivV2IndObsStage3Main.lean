@@ -68,11 +68,11 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
 open UnivAddDeclIndWpBase
-open UnivTcCicEnvWpBase (liveNameIn_to_upNameAt liveCtor_sep)
-open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkDecExtCoreSpec)
-open UnivTcDefEqDeltaWpBase (LiveLevelsIn liveLevelsIn_mono_on liveExprIn_liveObjAtH)
+open UnivTcCicEnvWpBase (liveNameIn_to_upNameAt)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv)
+open UnivTcDefEqDeltaWpBase (liveLevelsIn_mono_on liveExprIn_liveObjAtH)
 open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
-open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcAdd1 rcSupp)
+open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundChecks
 open UnivV2SimpleIndSoundCtors UnivV2SimpleIndSoundTop

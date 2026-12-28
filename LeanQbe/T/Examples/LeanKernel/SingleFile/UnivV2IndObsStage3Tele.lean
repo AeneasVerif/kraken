@@ -59,12 +59,12 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
 open UnivAddDeclIndWpBase
-open UnivTcCicEnvWpBase (liveCtor_sep)
-open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkDecExtCoreSpec)
-open UnivTcDefEqDeltaWpBase (LiveLevelsIn LiveFootprint liveExprIn_liveObjAtH)
-open UnivTcDefEqStructWpBase (vLCtxFreshFVar trExprS_open_fvar lc_of_open_fvar)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv)
+open UnivTcDefEqDeltaWpBase (liveExprIn_liveObjAtH)
+open UnivTcDefEqStructWpBase (trExprS_open_fvar lc_of_open_fvar)
 open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
-open UnivTcFullCicBase (TcInferPreCastB lkExprLC LkExprLevelsBound lkExprLC_of_live_data_zero)
+open UnivTcFullCicBase (TcInferPreCastB lkExprLC LkExprLevelsBound lkExprLevelsBound_stripMData
+  lkExprLC_of_live_data_zero)
 open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundChecks
@@ -1256,7 +1256,7 @@ private theorem v2Obs_ctorTele_field_step {Frame : Type} {InBound : Nat → Prop
     {onNext : BitVec 64 → BitVec 32 → Mem 64 → Prop} {k : Nat}
     (hCal : V2IndObsStage3Callees InBound budSub env oc lkenv rt pool lps lkIt params indices
       resLvl okInd okV isKB hasLEB invHInd lctxOkInd Γc)
-    (hlkCMem : lkC ∈ lkIt.ctors) (hNd : lps.Nodup)
+    (hNd : lps.Nodup)
     (hst192 : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
     (hParLen : nparams.toNat = params.length) (hIdxLen : nindices.toNat = indices.length)
     (hparL : par.length = 16) (htaL : ta.length = 32) (hFidsL : parFids.length = nparams.toNat)
@@ -1289,6 +1289,8 @@ private theorem v2Obs_ctorTele_field_step {Frame : Type} {InBound : Nat → Prop
         , largeElim := hasLEB, isK := isKB }
       ∀ us, us.length = lps.length → okInd us →
         let v := fun j => us.getD j 0
+        LkExprLevelsBound InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env) lps v
+          (.forallE un domE bdE bi) ∧
         V2IndObsCtorFieldsWFCastB InBound (addIndTypesBudget budSub vd0 okInd) vd0
           (vd0.addIndTypes env) oc v 0 params.reverse fields sorts ∧
         ∃ A, HasTypeCastB InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env)
@@ -1397,7 +1399,7 @@ private theorem v2Obs_ctorTele_field_step {Frame : Type} {InBound : Nat → Prop
       (fun nxt => v2IndCtorTeleLoop Γc st rt Pafter k nxt (i + 1#64)) m := by
   have hCal' := hCal
   rcases hCal' with ⟨_, hS1Cal, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hCtorPre, _⟩
+    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
   have hS1Cal' := hS1Cal
   have hTcFam := hS1Cal'.2.2.1
   rcases hS1Cal' with ⟨hMono, hAll, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hGet,
@@ -1460,10 +1462,12 @@ private theorem v2Obs_ctorTele_field_step {Frame : Type} {InBound : Nat → Prop
       simp [lkExprLC, LkExpr.structLooseBVarRange] at hCurLc ⊢; omega
     have hDomInfPre : ∀ us, us.length = lps.length → okInd us →
         TcInferPreCastB InBound budInd envInd oc lkenvTmp lps (fun j => us.getD j 0) Δ true domE :=
-      (hCtorPre lkC hlkCMem).2 Δ domE hDomLc fun us hlen hok => by
-        obtain ⟨_, A, hPi⟩ := hCurTy us hlen hok
-        obtain ⟨uA, _, hDomS⟩ := (v2Obs_teleWFCastB_pi_step (hTcFam.2.2 us hlen hok).1 hPi).1
-        exact ⟨domV, .sort uA, hDomTr, hDomS⟩
+      fun us hlen hok =>
+        ⟨fun h => Bool.noConfusion h, fun _ =>
+          ⟨by obtain ⟨_, _, A, hPi⟩ := hCurTy us hlen hok
+              obtain ⟨uA, _, hDomS⟩ := (v2Obs_teleWFCastB_pi_step (hTcFam.2.2 us hlen hok).1 hPi).1
+              exact ⟨domV, .sort uA, hDomTr, hDomS⟩,
+           fun _ _ hst huL => lkExprLevelsBound_stripMData (hCurTy us hlen hok).1.1 hst huL⟩⟩
     refine v2Call1_mono (hS3Inf hPre hAl hLctx hDomL hDomR
         hDomLc hDomTr hDomInfPre) fun dty m1 ⟨te1, H1, ext1, td1, hPost1, hdty0, hdtyNe⟩ => ?_
     have hLe01_all : LkHeapLeOn (HeapReach H (rcSupp (bagAdd (v2BagOfOptPtr lh)
@@ -1580,7 +1584,8 @@ private theorem v2Obs_ctorTele_field_step {Frame : Type} {InBound : Nat → Prop
           hparL htaL
           hFidsL hNgBud' hGe h64Ok hFieldLen hSortsLen hImpIff hPrjIff hLEIff hImpZero hCurNe hds0'
           hCurLive' hCurR0 hDomL hDomR0 hCurLc hCtxEq hAllLam hLctx hPre.2.2.2.2.2.2.2.1 hParLu
-          hDomTr hBdTr hFullTr hCurTy hNoRecDom hNoRecF hFieldUniv hIndNm hIndNmR hIc hIcR hRl
+          hDomTr hBdTr hFullTr (fun us hlen hok => (hCurTy us hlen hok).2) hNoRecDom hNoRecF
+          hFieldUniv hIndNm hIndNmR hIc hIcR hRl
           hResTr hRlR hPfx hParLive hSavLctx hCsCons hCsR hLe03_all hDsL3 huFTr huFWf hDomAll
           hPre3 hAl3 hOnErr hNext
 
@@ -1636,44 +1641,35 @@ private theorem v2Obs_parEntries_split {xs : List LkName} {ys : List VExpr} :
 private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} {budSub : VBudget}
     {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
     {rt pool st envRaw stRaw sh sn lparams nparams indName origTy ctors ic ngPfx nindices rl rn
-      cs c0P tlP : BitVec 64}
-    {isImp hasPrj hasLE : BitVec 32}
+      cs c0P tlP : BitVec 64} {isImp hasPrj hasLE : BitVec 32}
     {par seen lctxNSav : List (BitVec 64)} {envData : LkDecodeEnvData} {rest : Bag}
-    {lps : List LkName} {lkIt : LkInductiveType} {lkC : LkConstructor}
-    {pfxNm : LkName} {uRes : LkLevel}
-    {params indices : List VExpr} {resLvl : VLevel}
+    {lps parFids : List LkName} {lkIt : LkInductiveType} {lkC : LkConstructor} {pfxNm : LkName}
+    {uRes : LkLevel} {resLvl : VLevel} {params indices : List VExpr} {restV : VExpr}
     {okInd : List Nat → Prop} {okV : List LkName → Prop}
     {isRecB isImpredB isKB hasProjsB hasLEB : Bool}
-    {parFids : List LkName} {restV : VExpr}
     {invHInd : (Nat → Nat) → BitVec 64 → LkHeapMap → Frame → VLCtx → List LkName → Nat →
       Mem 64 → Prop}
     {lctxOkInd : LkHeapMap → List (BitVec 64) → BitVec 64 → VLCtx → Prop}
-    {F : Mem 64 → Prop} {Γc : Env}
-    {onNext : BitVec 64 → BitVec 32 → Mem 64 → Prop}
+    {F : Mem 64 → Prop} {Γc : Env} {onNext : BitVec 64 → BitVec 32 → Mem 64 → Prop}
     (hCal : V2IndObsStage3Callees InBound budSub env oc lkenv rt pool lps lkIt params indices
       resLvl okInd okV isKB hasLEB invHInd lctxOkInd Γc)
-    (hlkCMem : lkC ∈ lkIt.ctors) (hNd : lps.Nodup)
-    (hst192 : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
-    (hParLen : nparams.toNat = params.length) (hIdxLen : nindices.toNat = indices.length)
-    (hparL : par.length = 16) (hFidsL : parFids.length = nparams.toNat) (hParNd : parFids.Nodup)
+    (hNd : lps.Nodup) (hst192 : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16)
+    (hniLe : nindices.toNat ≤ 16) (hParLen : nparams.toNat = params.length)
+    (hIdxLen : nindices.toNat = indices.length) (hparL : par.length = 16)
+    (hFidsL : parFids.length = nparams.toNat) (hParNd : parFids.Nodup)
     (hImpIff : (isImp ≠ 0#32) ↔ isImpredB = true)
-    (hPrjIff : (hasPrj ≠ 0#32) ↔ hasProjsB = true)
-    (hLEIff : (hasLE ≠ 0#32) ↔ hasLEB = true)
+    (hPrjIff : (hasPrj ≠ 0#32) ↔ hasProjsB = true) (hLEIff : (hasLE ≠ 0#32) ↔ hasLEB = true)
     (hImpZero : isImpredB = true → resLvl.IsZero)
     (hIsKArity : isKB = true → v2ForallArity lkC.type ≤ nparams.toNat)
     (hResTr : lkLevelToVLevel lps uRes = some resLvl) :
-    ∀ (k : Nat) (cur i lh ln ngCur : BitVec 64) (te : BitVec 32)
-      (ta lctxN : List (BitVec 64)) (H : LkHeapMap) (ext : AllocMap)
-      (td : LkDecodeTcStateData) (Δ : VLCtx) (curE : LkExpr) (curV : VExpr)
-      (fields : List VExpr) (sorts : List VLevel) (m : Mem 64),
+    ∀ (k : Nat) (cur i lh ln ngCur : BitVec 64) (te : BitVec 32) (ta lctxN : List (BitVec 64))
+      (H : LkHeapMap) (ext : AllocMap) (td : LkDecodeTcStateData) (Δ : VLCtx) (curE : LkExpr)
+      (curV : VExpr) (fields : List VExpr) (sorts : List VLevel) (m : Mem 64),
       let Rkeep := bagAdd (v2BagOfOptPtr sh) (bagAdd (v2BagOfOptPtr ngPfx) rest)
-      v2ForallArity curE ≤ k →
-      i.toNat + v2ForallArity curE = v2ForallArity lkC.type →
-      i.toNat ≤ nparams.toNat + 64 →
-      ta.length = 32 →
+      v2ForallArity curE ≤ k → i.toNat + v2ForallArity curE = v2ForallArity lkC.type →
+      i.toNat ≤ nparams.toNat + 64 → ta.length = 32 →
       ngCur.toNat + (64 - (i.toNat - nparams.toNat)) * 257 ≤ 0xFFFFFFFF →
-      cur ≠ 0#64 → LiveExprIn H cur curE → lkExprLC curE →
-      sorts.length = fields.length →
+      cur ≠ 0#64 → LiveExprIn H cur curE → lkExprLC curE → sorts.length = fields.length →
       (∀ entry ∈ Δ.entries, match entry.2 with | .vlam _ => True | .vlet _ _ => False) →
       (i.toNat < nparams.toNat →
         lh = sh ∧ ln = sn ∧ lctxN = lctxNSav ∧ fields = [] ∧ sorts = [] ∧
@@ -1725,7 +1721,10 @@ private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} 
        (isRecB = false → ∀ d, v2Obs_inForallDom curE d → v2Obs_lkExprHasOcc lkIt.name d = false) ∧
        (isRecB = false → ∀ f ∈ fields, vd0.hasIndOcc f = false) ∧
        (∀ j < fields.length, isImpredB = false →
-         (sorts.getD j .zero).LE resLvl ∨ (hasLEB = false ∧ hasProjsB = false ∧ resLvl.IsZero))) →
+         (sorts.getD j .zero).LE resLvl ∨ (hasLEB = false ∧ hasProjsB = false ∧ resLvl.IsZero)) ∧
+       ∀ us, us.length = lps.length → okInd us →
+         LkExprLevelsBound InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env) lps
+           (fun j => us.getD j 0) curE) →
       LiveNameIn H indName lkIt.name → HeapReach H (rcSupp Rkeep) indName →
       LiveExprIn H ic (.const lkIt.name (lps.map LkLevel.param)) → HeapReach H (rcSupp Rkeep) ic →
       LiveLevelIn H rl uRes → HeapReach H (rcSupp Rkeep) rl →
@@ -1805,7 +1804,7 @@ private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} 
     refine ⟨hTagNe7, v2Obs_ctorAfterTele_ok hPosCal hDec hEqv hNonLit hProjNoOcc hNd
       hnpLe hniLe hParLen hIdxLen hparL htaL hFidsL hCurNe hCurLive (by omega) hiBd hIsKArity
       (fun h => (hGeSt h).1) hSortsL (fun h => (hGeSt h).2.1) hAllLam
-      (fun h => (hGeSt h).2.2.2.1) hSem.2.2.1 hSem.2.2.2 (fun h => (hGeSt h).2.2.2.2.2)
+      (fun h => (hGeSt h).2.2.2.1) hSem.2.2.1 hSem.2.2.2.1 (fun h => (hGeSt h).2.2.2.2.2)
       hSem.1 (fun h => (hGeSt h).2.2.2.2.1) hIndNm hIndNmR hIc hIcR
       (fun j hj hjl hjf => (hParL j hj hjl hjf).1) (fun j hj hjl => (hParL j hj hjl (by omega)).2.2)
       hSavLctx hCsCons hCsR hPre hAl
@@ -1921,7 +1920,8 @@ private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} 
           ⟨hNxtTr,
            (fun hnr => v2Obs_inForallDom_instantiate1_fvar bdE 0
              (fun d hd => hSem.2.1 hnr d (Or.inr hd))),
-           (fun _ _ hf => nomatch hf), (fun _ hj => nomatch hj)⟩
+           (fun _ _ hf => nomatch hf), (fun _ hj => nomatch hj),
+           fun us hlen hok => v2Obs_lkExprLevelsBound_instFvar bdE 0 (hSem.2.2.2.2 us hlen hok).2⟩
           (liveNameIn_mono_on hLe' (heapClosed_reach H _) hIndNmR hIndNm)
           (heapReach_mono_leOn_sub (heapClosed_reach H _) hLe' (fun _ hq => TwoZoneReach.root hq)
             indName hIndNmR)
@@ -1961,7 +1961,7 @@ private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} 
         cases hCurTr : hSem.1 with
         | forallE hDomTr hBdTr =>
           rename_i domV bdV
-          refine v2Obs_ctorTele_field_step (k := k) hCal hlkCMem hNd hst192 hnpLe hniLe
+          refine v2Obs_ctorTele_field_step (k := k) hCal hNd hst192 hnpLe hniLe
             hParLen hIdxLen hparL htaL hFidsL (fun h64 => by
               have h64' : (i - nparams).toNat < 64 := by simpa [BitVec.ult] using h64
               have hsub : (i - nparams).toNat = i.toNat - nparams.toNat :=
@@ -1970,7 +1970,9 @@ private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} 
               have h2 : 257 ≤ (64 - (i.toNat - nparams.toNat)) * 257 := by omega
               omega)
             hlt hFLen hSortsL hImpIff hPrjIff hLEIff hImpZero hCurNe hCurLive hCurLc hCtxEq
-            hAllLam hLctx hParLu hSem.1 hCurTy hSem.2.1 hSem.2.2.1 hSem.2.2.2 hFullTr
+            hAllLam hLctx hParLu hSem.1 (fun us hlen hok =>
+              ⟨hSem.2.2.2.2 us hlen hok, hCurTy us hlen hok⟩) hSem.2.1 hSem.2.2.1 hSem.2.2.2.1
+            hFullTr
             hIndNm hIndNmR hIc hIcR hRl hResTr hRlR hPfx
             (fun j hj hjl hjf => ⟨(hParL j hj hjl hjf).1, (hParL j hj hjl hjf).2.2⟩)
             hSavLctx hCsCons hCsR hPre hAl hOnErr
@@ -2030,7 +2032,9 @@ private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} 
                 omega)
             hNxtNe hNxtL hNxtLc hSLen' hLam' (fun hlt1 => by omega)
             (fun _ => ⟨by rwa [hi1], hCtx', hLctx', hParLu', hFullTr', hFieldsWF'⟩)
-            ⟨hNxtTr, hNoRecD', hNoRecF', hUniv'⟩
+            ⟨hNxtTr, hNoRecD', hNoRecF', hUniv',
+             fun us hlen hok => v2Obs_lkExprLevelsBound_instFvar bdE 0
+               (hSem.2.2.2.2 us hlen hok).2⟩
             (liveNameIn_mono_on hLe' (heapClosed_reach H _) hIndNmR hIndNm)
             (heapReach_mono_leOn_sub (heapClosed_reach H _) hLe' (fun _ hq => TwoZoneReach.root hq)
               indName hIndNmR)
@@ -2072,7 +2076,7 @@ private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} 
       exact v2Obs_ctorAfterTele_ok hPosCal hDec hEqv hNonLit hProjNoOcc hNd
         hnpLe hniLe hParLen hIdxLen hparL htaL hFidsL hCurNe hCurLive (by omega) hiBd hIsKArity
         (fun h => (hGeSt h).1) hSortsL (fun h => (hGeSt h).2.1) hAllLam
-        (fun h => (hGeSt h).2.2.2.1) hSem.2.2.1 hSem.2.2.2 (fun h => (hGeSt h).2.2.2.2.2)
+        (fun h => (hGeSt h).2.2.2.1) hSem.2.2.1 hSem.2.2.2.1 (fun h => (hGeSt h).2.2.2.2.2)
         hSem.1 (fun h => (hGeSt h).2.2.2.2.1) hIndNm hIndNmR hIc hIcR
         (fun j hj hjl hjf => (hParL j hj hjl hjf).1) (fun j hj hjl =>
           (hParL j hj hjl (by omega)).2.2)
@@ -2297,7 +2301,7 @@ theorem v2Obs_ctorOnFresh_walk {Frame : Type} {InBound : Nat → Prop} {budSub :
           heapReach_mono_roots (fun q hq => by simp only [Rkeep, rcSupp, bagAdd] at hq ⊢; omega)
             hLpsR
         refine v2Call1_mono (hS3Chk hPre2 hAl2 (hLctxEmpty hPre2.2.2.2.2.2.2.2.1) hT0 hT0Lc
-            hT0Renv hLps hLpsRenv (hCtorPre lkC hlkCMem).1)
+            hT0Renv hLps hLpsRenv (hCtorPre lkC hlkCMem))
           fun chk m5 ⟨te5, H5, ext5, td5, hPost5, hchk0, hchkNe⟩ => ?_
         have hLe05_k : LkHeapLeOn (HeapReach H (rcSupp Rkeep)) H H5 :=
           hPost5.1.2.anti fun p hp => heapReach_mono_roots
@@ -2417,7 +2421,7 @@ theorem v2Obs_ctorOnFresh_walk {Frame : Type} {InBound : Nat → Prop} {budSub :
             v2ObsLctxNoDup_mono hLe08_k hPre8.2.2.2.2.2.2.2.2.1.1.1 hPre.2.2.2.2.2.2.2.1 hShRk0
               hSavNd
           -- Launch `v2Obs_ctorTeleLoop_walk` with `kt = v2ForallArity lkC.type`!
-          refine ⟨v2ForallArity lkC.type, v2Obs_ctorTeleLoop_walk (restV := restV) hCal hlkCMem hNd
+          refine ⟨v2ForallArity lkC.type, v2Obs_ctorTeleLoop_walk (restV := restV) hCal hNd
             hst192 hnpLe hniLe hParLen hIdxLen hparL hFidsL hParNd hImpIff hPrjIff hLEIff
             hImpZero hIsKArity hResTr
             (v2ForallArity lkC.type) t0 0#64 sh sn ngCur te5 ta lctxNSav H8 ext5 td5 .empty
@@ -2439,7 +2443,8 @@ theorem v2Obs_ctorOnFresh_walk {Frame : Type} {InBound : Nat → Prop} {budSub :
                 fun us hlen hok => ⟨trivial, by
                   simpa [VExpr.foralls, VLCtx.toVCtx, VLCtx.empty, vLCtxToVCtx] using
                     hT0Ty us hlen hok⟩⟩)
-            ⟨hT0Tr, hNoRecDom, (fun _ _ hf => nomatch hf), (fun _ hj => nomatch hj)⟩
+            ⟨hT0Tr, hNoRecDom, (fun _ _ hf => nomatch hf), (fun _ hj => nomatch hj),
+             hCtorPre lkC hlkCMem⟩
             (liveNameIn_mono_on hLe08_k (heapClosed_reach H _) hIndNmR hIndNm)
             (heapReach_mono_leOn_sub (heapClosed_reach H _) hLe08_k
               (fun _ hq => TwoZoneReach.root hq) indName hIndNmR)

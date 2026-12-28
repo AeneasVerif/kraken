@@ -2452,7 +2452,7 @@ theorem v2ObsWire_stage1_check_type
                         (fun _ hq => TwoZoneReach.root hq) p hp))
                   exact ws1_wire_after_tcCheck deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
                     hLpsToL hTag hGet hInst hInc hDec hIsNz hMkConst hst192 hnpLe hparL hngLe
-                    hPiSort0 hSt0.2.1.2.2 hPfxEqKf hPre0.2.2.2.1 hPost3.2.2.1 hIndNm0 hIndNmR0
+                    hPiSort0 hSt0.2.1.2.2.1 hPfxEqKf hPre0.2.2.2.1 hPost3.2.2.1 hIndNm0 hIndNmR0
                     hPfx0 hSlot0 hMeta0 hOrig2 hOrigR2 hLps2 hLpsR2 hLe02 hLe24 hLe34 hTdNg3 hPre9
   exact hCal.1 _ _ _ _ _ _ _ _
     (fun r m1 ⟨⟨hq, hS1⟩, hW⟩ => ⟨hq, fun h0 => by

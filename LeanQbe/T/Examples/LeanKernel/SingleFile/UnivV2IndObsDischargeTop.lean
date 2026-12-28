@@ -95,7 +95,7 @@ open UnivTcBudgetStepSoundTop
 open UnivTcTotalTermBase (LiveLctxChainMemSafe)
 open UnivMetaIndPreserveCrWf (CtxWfCastB)
 open UnivMetaCrNormEnc
-open UnivMetaCrNormSoundBase (GEnvModel GTypeSem gEval gSpineSyn)
+open UnivMetaCrNormSoundBase (GEnvModel gEval)
 open UnivMetaCrNormGlue
 open UnivMetaCrNormModels (gEnvModel_empty defEqsSynInvB_empty)
 open UnivMetaCrNormCastBase UnivMetaCrNormTop
@@ -450,8 +450,8 @@ theorem v2Obs_stage3Callees_of_closed {Frame : Type} {InBound : Nat → Prop} {b
           v2Obs_indTcEnsureSort_hasTy_step hS1Cal hPre hLc hD hDR hDLc hDTr hDTy)⟩⟩
   refine ⟨hPosHelp, hS1Cal3, hCcSpec, hCcSafe, trivial, trivial, hDeqSafe, hPosSafe, hEqvH,
     hGeq1, hGeq2, hNZ, hCval, hAxVal, hCiAx, hEnvAdd, hEnvEr, hLctxTy, hCtorNm, hCtorTy,
-    hNonLit, hProjNoOcc, hAddAl, hErAl, ?_, (fun h1 h2 h3 _ _ => hLctxPar h1 h2 h3), hCtorLvls,
-    hCanonHooks⟩
+    hNonLit, hProjNoOcc, hAddAl, hErAl, ?_, (fun h1 h2 h3 _ _ => hLctxPar h1 h2 h3),
+    (fun c hc => (hCtorLvls c hc).1), hCanonHooks⟩
   intro st envRaw stRaw lh ln tmpErr nparams indName indConst ngPfx ngIdx nindices par ta H ext
     envData td lctxN rest pfxNm dom domE domV Δ fi F m parFids hNd hParLen hIdxLen hFidsL hPosPre
     hParFids hIndNmRk hIcRk hDomL hDomR hDomLc hDomTr hDomTy hAllLam hParLu hLctx _

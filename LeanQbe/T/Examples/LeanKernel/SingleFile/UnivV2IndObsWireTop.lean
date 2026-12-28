@@ -251,17 +251,8 @@ replacement for `v2ObsIndStage3Sem` where:
         TrExprS envInd lkenvTmp lps' Δ' e e' → vd0.hasIndOcc e' = false →
         TrProj envInd lkenvTmp lps'.length Δ'.toVCtx sname idx e' eTy projE projTy →
         vd0.hasIndOcc projE = false) ∧
-      (∀ c ∈ lkIt.ctors,
-        (∀ us, us.length = lps'.length → okInd us →
-          LkExprLevelsBound (fun k => k ≤ 8) budInd envInd lps' (fun i => us.getD i 0) c.type) ∧
-        (∀ Δ e, lkExprLC e →
-          (∀ us, us.length = lps'.length → okInd us →
-            ∃ e' T, TrExprS envInd lkenvTmp lps' Δ e e' ∧
-              HasTypeCastB (fun k => k ≤ 8) budInd envInd (fun _ _ _ _ _ _ => False) lps'.length
-                (fun i => us.getD i 0) Δ.toVCtx e' T) →
-          ∀ us, us.length = lps'.length → okInd us →
-            TcInferPreCastB (fun k => k ≤ 8) budInd envInd (fun _ _ _ _ _ _ => False) lkenvTmp
-              lps' (fun i => us.getD i 0) Δ true e)) ∧
+      (∀ c ∈ lkIt.ctors, ∀ us, us.length = lps'.length → okInd us →
+        LkExprLevelsBound (fun k => k ≤ 8) budInd envInd lps' (fun i => us.getD i 0) c.type) ∧
       (∀ (vCtors : List VInductCtor),
         vCtors.map VInductCtor.name = lkIt.ctors.map (fun c => lkNameToVName c.name) →
         let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
@@ -865,7 +856,7 @@ private theorem wt_plain_align_to_wireEntryInv {rt envPtr stRaw ctxRaw opsRaw pC
       LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false →
       V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
       v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-      v2ObsExprNoLet lkIt.type = true)
+      v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true))
     (hTdNg : ∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) :
     V2IndObsWireEntryInv env lkenv ctxRaw rt 0#64 envPtr declPtr (opsRaw + 48#64)
       (.inductDecl lps np tys isU) m3 := by
@@ -921,7 +912,7 @@ private theorem wt_kissatMv_align_to_wireEntryInv {rt blk envPtr stRaw ctxRaw op
       LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false →
       V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
       v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-      v2ObsExprNoLet lkIt.type = true)
+      v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true))
     (hTdNg : ∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) :
     V2IndObsWireEntryInv env lkenv ctxRaw rt 0#64 envPtr declPtr (opsRaw + 48#64)
       (.inductDecl lps np tys isU) m3 := by
@@ -960,7 +951,11 @@ ZERO `hQuotInitFalse`!):**
 unifies ALL 4 non-inductive declaration kinds (`axDecl`, `defnDecl`, `thmDecl`, `quotDecl` for
 both `quotInit = false` and `quotInit = true`) with end-to-end wired `.inductDecl` extraction
 (`v2ObsWire_ad_add_inductive_extract_declContains`), automatically deriving `v2ObsEnvSlotsMatch`
-from `LkEnvDataReflectsLkEnv`! -/
+from `LkEnvDataReflectsLkEnv`!
+Note: the inductive branch's `hTdNg` hypothesis (`td.ngPfx ≠ lkKernelFreshName`) requires `td.ngPfx`
+to be distinct from `lkKernelFreshName` (which differs from a freshly `lk_tc_state_init`-initialized
+`LkTcState` until `SimpleInductV2.lean` uses a distinct inductive `NameGenerator` prefix or
+`td.ngPfx` has been rotated/initialized separately). -/
 theorem sfV2Plain_hAdSound_all5_wired
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -1055,7 +1050,7 @@ theorem sfV2Plain_hAdSound_all5_wired
         LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false →
         V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
         v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-        v2ObsExprNoLet lkIt.type = true) ∧
+        v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
       (∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) ∧
       v2ObsIndStage1Sem L1Mod L2PlainMod semL2Plain ro rt budSub env lkenv lps np tys isU ∧
       v2ObsWireIndStage3Sem L1Mod L2PlainMod semL2Plain ro rt 0#64 budSub env lkenv
@@ -1133,7 +1128,11 @@ theorem sfV2Plain_hAdSound_all5_wired
 ZERO `hJitExec`, ZERO `hQuotInitFalse`!):**
 unifies ALL 4 non-inductive declaration kinds (`sfV2KissatMv_hAdSound_nonInd_discharged`) with
 end-to-end wired `.inductDecl` extraction (`v2ObsWire_ad_add_inductive_extract_declContains`) on
-concrete aligned LIVE Kissat Mode-V two-zone state (`hooks = blk + 400#64 ≠ 0#64`)! -/
+concrete aligned LIVE Kissat Mode-V two-zone state (`hooks = blk + 400#64 ≠ 0#64`)!
+Note: the inductive branch's `hTdNg` hypothesis (`td.ngPfx ≠ lkKernelFreshName`) requires `td.ngPfx`
+to be distinct from `lkKernelFreshName` (which differs from a freshly `lk_tc_state_init`-initialized
+`LkTcState` until `SimpleInductV2.lean` uses a distinct inductive `NameGenerator` prefix or
+`td.ngPfx` has been rotated/initialized separately). -/
 theorem sfV2KissatMv_hAdSound_all5_wired
     {L1Mod L2PlainMod : Module} {semL2Plain semL2 : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -1308,7 +1307,7 @@ theorem sfV2KissatMv_hAdSound_all5_wired
         LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false →
         V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
         v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-        v2ObsExprNoLet lkIt.type = true) ∧
+        v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
       (∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) ∧
       v2ObsIndStage1Sem L1Mod L2PlainMod semL2Plain ro rt budSub env lkenv lps np tys isU ∧
       v2ObsWireIndStage3Sem L1Mod L2PlainMod semL2Plain ro rt 0#64 budSub env lkenv
@@ -1677,7 +1676,8 @@ theorem lk_sf_v2_ind_obs_wire_zero_hyp_witness :
       v2ObsEnvSlotsMatch H ed ({} : LkEnv) ∧ v2ObsLctxAllCdecl H [] ∧
       v2ObsTcCachesReadyAt .anonymous 0#64 H 1#64 ed [] td ∧
       v2ObsCtorFieldsClean ({} : LkEnv) v2ObsNatLkIt = true ∧
-      v2ObsEnvNoLet ({} : LkEnv) ∧ v2ObsExprNoLet v2ObsNatLkIt.type = true) ∧
+      v2ObsEnvNoLet ({} : LkEnv) ∧ v2ObsExprNoLet v2ObsNatLkIt.type = true ∧
+      (∀ c ∈ v2ObsNatLkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
     (∀ vC ∈ v2ObsNatVCtors, ∀ k (hk : k < vC.fields.length),
       vdNat.IsPosField k (vC.fields[k]'hk)) ∧
     (vdNat.addIndTypes Spec.VEnv.empty).Closed ∧
@@ -1722,7 +1722,10 @@ theorem lk_sf_v2_ind_obs_wire_zero_hyp_witness :
     hCleanNat
   refine ⟨⟨LkHeapMap.empty, LkDecodeEnvData.empty, LkDecodeTcStateData.init 0#64 0#64,
       hInitNat.1, hInitNat.2.1, hInitNat.2.2.1, hInitNat.2.2.2,
-      (fun _ _ h => by simp [LkEnv.find?] at h), rfl⟩,
+      (fun _ _ h => by simp [LkEnv.find?] at h), rfl,
+      fun c hc => by
+        simp only [v2ObsNatLkIt, List.mem_cons, List.not_mem_nil, or_false] at hc
+        rcases hc with rfl | rfl <;> rfl⟩,
     v2Obs_nat_isPosField,
     v2Obs_nat_envIndCl,
     fun envRaw v_td d hEnvNe hd1 hd133 => v2ObsWire_envVer_add_ne hEnvNe (by omega) (by omega),

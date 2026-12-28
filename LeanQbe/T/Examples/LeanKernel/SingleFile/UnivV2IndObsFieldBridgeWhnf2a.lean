@@ -74,7 +74,7 @@ open FullWpL3Plain
 open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeBridgeWpBase UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
-open UnivTcCicEnvWpBase (liveCtor_sep lkLctxIsLetFvarSpec lkSfEnvFindLocalSpec
+open UnivTcCicEnvWpBase (liveCtor_sep lkLctxIsLetFvarSpec
   lkSfEnvFindRtLocalSpec lkEnvFindSlot_some_props)
 open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec lkTwoZoneExt_to_liveHeapInv
   lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf)

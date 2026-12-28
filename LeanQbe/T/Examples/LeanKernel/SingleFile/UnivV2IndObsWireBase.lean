@@ -169,6 +169,51 @@ theorem v2ObsWire_exprClean_to_noLet :
     exact ⟨v2ObsWire_exprClean_to_noLet h.1, v2ObsWire_exprClean_to_noLet h.2⟩
   | .letE _ _ _ _ _, h | .mdata _ _, h | .proj _ _ _, h => by cases h
 
+/-- Decidable check that `e` contains NO `.lit` literal subexpression anywhere (needed for
+Stage-3 `lk_v2_ind_tc_check`/`lk_v2_ind_tc_infer` because compiled `lk_lit_type` returns
+`Nat`/`String` without checking whether `Nat.zero`/`String.ofList` exist in `env`). -/
+@[expose] def v2ObsExprNoLit : LkExpr → Bool
+  | .lit _ => false
+  | .bvar _ | .fvar _ | .mvar _ | .sort _ | .const _ _ => true
+  | .app f a => v2ObsExprNoLit f && v2ObsExprNoLit a
+  | .lam _ d b _ | .forallE _ d b _ => v2ObsExprNoLit d && v2ObsExprNoLit b
+  | .letE _ t v b _ => v2ObsExprNoLit t && v2ObsExprNoLit v && v2ObsExprNoLit b
+  | .mdata _ e | .proj _ _ e => v2ObsExprNoLit e
+
+/-- `v2ObsExprNoLit` is preserved when instantiating any loose bvar with `.fvar fid`. -/
+theorem v2ObsWire_exprNoLit_instFvar {fid : LkName} :
+    ∀ (e : LkExpr) (k : Nat),
+      v2ObsExprNoLit e = true →
+      v2ObsExprNoLit (e.instantiatePure k [.fvar fid] false) = true
+  | .bvar j, k, _ => by
+    unfold LkExpr.instantiatePure
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.length_singleton]
+    split
+    · rfl
+    · split
+      · rename_i hlt; have hz : j - k = 0 := by omega
+        rw [hz]; split <;> simp [LkExpr.liftLooseBVarsPure, v2ObsExprNoLit]
+      · rfl
+  | .fvar _, _, _ | .mvar _, _, _ | .sort _, _, _ | .const _ _, _, _ => rfl
+  | .lit _, _, h => by cases h
+  | .app f a, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      v2ObsExprNoLit, Bool.and_eq_true] at h ⊢
+    exact ⟨v2ObsWire_exprNoLit_instFvar f k h.1, v2ObsWire_exprNoLit_instFvar a k h.2⟩
+  | .lam _ d b _, k, h | .forallE _ d b _, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      v2ObsExprNoLit, Bool.and_eq_true] at h ⊢
+    exact ⟨v2ObsWire_exprNoLit_instFvar d k h.1, v2ObsWire_exprNoLit_instFvar b (k + 1) h.2⟩
+  | .letE _ t v b _, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      v2ObsExprNoLit, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨v2ObsWire_exprNoLit_instFvar t k h.1.1, v2ObsWire_exprNoLit_instFvar v k h.1.2⟩,
+      v2ObsWire_exprNoLit_instFvar b (k + 1) h.2⟩
+  | .mdata _ x, k, h | .proj _ _ x, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      v2ObsExprNoLit] at h ⊢
+    exact v2ObsWire_exprNoLit_instFvar x k h
+
 /-- Decidable check that every expression inside `ci` (`type`, `value`, recursor `rule.rhs`)
 is `.letE`-free. -/
 @[expose] def v2ObsConstInfoNoLet : LkConstInfo → Bool
@@ -1372,7 +1417,7 @@ from `LkEnvDataReflectsLkEnv`!), `v2ObsEnvNoLet lkenv`, and `v2ObsCtorFieldsClea
   V2IndObsEntryInv env lkenv tcCtx rt pool envRaw decl outErr declV m ∧
   (∀ lps np lkIt, declV = .inductDecl lps np [lkIt] false →
     v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-    v2ObsExprNoLet lkIt.type = true) ∧
+    v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
   (∀ H0 ext0 ed0 R_ed,
     LkLiveHeapInv rt H0 m → sfSafeEnvInv (H0, ext0) envRaw ed0 →
     (ed0.mem (H0, ext0) envRaw ⋆ R_ed) m →
@@ -1390,7 +1435,7 @@ and `lkKernelFreshName` prefix disjointness from `td0.ngPfx`. -/
     (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType) (m0 : Mem 64) : Prop :=
   V2IndObsSt0 env lkenv rt pool st lps lkIt m0 ∧
   (v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-   v2ObsExprNoLet lkIt.type = true) ∧
+   v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
   (∀ envRaw H0 ext0 ed0 R_ed R_e,
     (cell64 (st + 16#64) envRaw ⋆ R_e) m0 →
     LkLiveHeapInv rt H0 m0 → sfSafeEnvInv (H0, ext0) envRaw ed0 →
@@ -1414,7 +1459,7 @@ and `lkKernelFreshName` prefix disjointness from `td0.ngPfx`. -/
     (m1 : Mem 64) : Prop :=
   V2IndObsSt1 env lkenv rt pool st lps lkIt params indices resLvl okInd m1 ∧
   (v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-   v2ObsExprNoLet lkIt.type = true) ∧
+   v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
   (∀ envRaw stRaw lh H1 ext1 ed1 (td1 : LkDecodeTcStateData) lctxN1 R_c R_e R_t,
     (cell64 (st + 16#64) envRaw ⋆ cell64 (st + 168#64) lh ⋆ cell64 (st + 4912#64) stRaw ⋆ R_c) m1 →
     LkLiveHeapInv rt H1 m1 → sfSafeEnvInv (H1, ext1) envRaw ed1 →
@@ -1444,7 +1489,7 @@ and `lkKernelFreshName` prefix disjointness from `td0.ngPfx`. -/
   V2IndObsFullSt2 env lkenv rt pool st lps lkIt params indices resLvl okInd
     isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m2 ∧
   (v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-   v2ObsExprNoLet lkIt.type = true) ∧
+   v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
   (∀ envRaw stRaw lh H2 ext2 ed2 (td2 : LkDecodeTcStateData) lctxN2 R_c R_e R_t,
     (cell64 (st + 16#64) envRaw ⋆ cell64 (st + 168#64) lh ⋆ cell64 (st + 4912#64) stRaw ⋆ R_c) m2 →
     LkLiveHeapInv rt H2 m2 → sfSafeEnvInv (H2, ext2) envRaw ed2 →
@@ -1578,6 +1623,8 @@ end
 #assert_std3 v2ObsWire_tcWhnfReady_of_verNe
 #assert_std3 v2ObsWire_tcWhnfNoLetReady_of_verNe
 #assert_std3 v2ObsWire_exprClean_to_noLet
+#assert_std3 v2ObsExprNoLit
+#assert_std3 v2ObsWire_exprNoLit_instFvar
 #assert_std3 v2ObsConstInfoNoLet
 #assert_std3 v2ObsEnvNoLet
 #assert_std3 v2ObsLctxAllCdeclNoLet

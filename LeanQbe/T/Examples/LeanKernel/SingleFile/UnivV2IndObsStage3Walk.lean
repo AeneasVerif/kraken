@@ -84,19 +84,13 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
 open UnivAddDeclIndWpBase
-open UnivAlgLevelWpCanonLoop (lkLevelIsGeqTwoZoneSpec)
-open UnivTcCicRuntimeWpCore (LkHeapTcWf)
-open UnivTcCicEnvWpBase (liveNameIn_to_upNameAt liveCtor_sep)
 open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkDecExtCoreSpec)
 open UnivTcCicUnifiedWpExprEq (lkExprEqvHeapSpec)
-open UnivTcDefEqDeltaWpBase (LiveLevelsIn LiveFootprint BorrowStepH FreshOwnedH
-  liveFootprint_reach liveFootprint_mono_on liveExprIn_liveObjAtH)
-open UnivTcDefEqStructWpBase (vLCtxFreshFVar trExprS_open_fvar lc_of_open_fvar)
-open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
-open UnivTcFullCicBase (TcCastMeta TcInferPreCastB TcInferPostCastB TrExprCohSub denVOfHC
-  denVOfHC_mono_on lkExprLC LkExprLevelsBound lkExprLC_of_live_data_zero)
-open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcAdd1 rcSupp)
-open UnivTcWhnfDeepWpInstBase (LkHeapMpzBoundWf)
+open UnivTcDefEqDeltaWpBase (LiveLevelsIn)
+open UnivTcDefEqStructWpBase (vLCtxFreshFVar)
+open UnivTcTotalTermBase (LiveLctxChainMemSafe)
+open UnivTcFullCicBase (TcCastMeta TcInferPreCastB TrExprCohSub lkExprLC LkExprLevelsBound)
+open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundChecks
 open UnivV2SimpleIndSoundCtors UnivV2SimpleIndSoundTop
 open UnivV2SimpleIndExtractTop
@@ -604,16 +598,8 @@ guarded by `V2IndObsEnvTableAligned`, eliminating `stRawInd` pinning & `lp = 0` 
       ∃ tyE, v2ObsLctxFvarTy H lctxN fid tyE ∧
         TrExprS envInd lkenvTmp lps ⟨tl⟩ tyE A) →
     lctxOkInd H lctxN lh Δpar) ∧
-  (∀ c ∈ lkIt.ctors,
-    (∀ us, us.length = lps.length → okInd us →
-      LkExprLevelsBound InBound budInd envInd lps (fun i => us.getD i 0) c.type) ∧
-    (∀ Δ e, lkExprLC e →
-      (∀ us, us.length = lps.length → okInd us →
-        ∃ e' T, TrExprS envInd lkenvTmp lps Δ e e' ∧
-          HasTypeCastB InBound budInd envInd oc lps.length (fun i => us.getD i 0)
-            Δ.toVCtx e' T) →
-      ∀ us, us.length = lps.length → okInd us →
-        TcInferPreCastB InBound budInd envInd oc lkenvTmp lps (fun i => us.getD i 0) Δ true e)) ∧
+  (∀ c ∈ lkIt.ctors, ∀ us, us.length = lps.length → okInd us →
+    LkExprLevelsBound InBound budInd envInd lps (fun i => us.getD i 0) c.type) ∧
   -- Exact canonical-hook check on the resulting `VInductDecl`:
   (∀ (vCtors : List VInductCtor),
     vCtors.map VInductCtor.name = lkIt.ctors.map (fun c => lkNameToVName c.name) →
@@ -1056,6 +1042,41 @@ theorem v2Obs_hasOcc_instantiate1_fvar {indNm fid : LkName} :
       v2Obs_lkExprHasOcc] at h ⊢
     exact v2Obs_hasOcc_instantiate1_fvar x k h
 
+/-- `LkExprLevelsBound` is preserved when instantiating any loose bvar with `.fvar fid`. -/
+theorem v2Obs_lkExprLevelsBound_instFvar {InBound bud env lps v fid} :
+    ∀ (e : LkExpr) (k : Nat),
+      LkExprLevelsBound InBound bud env lps v e →
+      LkExprLevelsBound InBound bud env lps v (e.instantiatePure k [.fvar fid] false)
+  | .bvar j, k, _ => by
+    unfold LkExpr.instantiatePure
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.length_singleton]
+    split
+    · trivial
+    · split
+      · rename_i hlt; have hz : j - k = 0 := by omega
+        rw [hz]; split <;> simp [LkExpr.liftLooseBVarsPure, LkExprLevelsBound]
+      · trivial
+  | .fvar _, _, _ | .mvar _, _, _ | .lit _, _, _ => trivial
+  | .sort _, _, h | .const _ _, _, h => h
+  | .app f a, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      LkExprLevelsBound]
+    exact ⟨v2Obs_lkExprLevelsBound_instFvar f k h.1, v2Obs_lkExprLevelsBound_instFvar a k h.2⟩
+  | .lam _ d b _, k, h | .forallE _ d b _, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      LkExprLevelsBound]
+    exact ⟨v2Obs_lkExprLevelsBound_instFvar d k h.1,
+      v2Obs_lkExprLevelsBound_instFvar b (k + 1) h.2⟩
+  | .letE _ t val b _, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      LkExprLevelsBound]
+    exact ⟨v2Obs_lkExprLevelsBound_instFvar t k h.1, v2Obs_lkExprLevelsBound_instFvar val k h.2.1,
+      v2Obs_lkExprLevelsBound_instFvar b (k + 1) h.2.2⟩
+  | .mdata _ x, k, h | .proj _ _ x, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      LkExprLevelsBound]
+    exact v2Obs_lkExprLevelsBound_instFvar x k h
+
 /-- Non-occurrence on all `∀`-binder domains is preserved under `instantiatePure k [.fvar fid]`. -/
 theorem v2Obs_inForallDom_instantiate1_fvar {indNm fid : LkName} :
     ∀ (e : LkExpr) (k : Nat),
@@ -1145,6 +1166,7 @@ end
 #assert_std3 v2Obs_trExprS_of_setAx
 #assert_std3 v2Obs_trExprS_mkAppN_inv
 #assert_std3 v2Obs_hasOcc_instantiate1_fvar
+#assert_std3 v2Obs_lkExprLevelsBound_instFvar
 #assert_std3 v2Obs_inForallDom_instantiate1_fvar
 #assert_std3 v2Obs_forallArity_instantiate1_fvar
 #assert_std3 v2Obs_isRec_false_of_fields_noOcc

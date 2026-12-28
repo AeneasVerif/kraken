@@ -74,8 +74,7 @@ open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
 open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
 open UnivTcBudgetStepSoundBase (sfTcSoundBudgetC)
-open UnivTcFullCicBase (TcCastMeta TcInferPreCastB TrExprCohSub lkExprLC lkExprLC_of_live_data_zero
-  LkExprLevelsBound)
+open UnivTcFullCicBase (TcCastMeta TrExprCohSub lkExprLC_of_live_data_zero LkExprLevelsBound)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundChecks
 open UnivV2SimpleIndSoundCtors UnivV2SimpleIndSoundTop UnivV2SimpleIndExtractTop
 open UnivV2SimpleIndSafeBase UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs
@@ -353,7 +352,7 @@ private theorem ws3_lift_ctorOnFresh
     (hT0R : HeapReach H (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) Rrest)))
       t0)
     (hT0Clean : v2ObsCtorTypeClean (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩))
-      t0E = true)
+      t0E = true ∧ v2ObsExprNoLit t0E = true)
     (hParF : ∀ j (_hj : j < nparams.toNat) (hjl : j < par.length) (hjf : j < parFids.length),
       LiveExprIn H (par[j]'hjl) (.fvar (parFids[j]'hjf)) ∧
       v2FvarInLctx H lctxN (parFids[j]'hjf) ∧
@@ -548,9 +547,10 @@ private theorem ws3_lift_ctorOnFresh
           hSemA hPre1a hT0L hT0Re hLpsL hLpsRe
         have hChkW := ws3_tcCheck_unguard
           (ws3_mk_tcPreGuard hPre1a hT0L
-            (v2ObsWire_exprClean_to_noLet (v2ObsWire_ctorTypeClean_to_exprClean hT0Clean))
+            (v2ObsWire_exprClean_to_noLet (v2ObsWire_ctorTypeClean_to_exprClean hT0Clean.1))
             hSlot hMeta hCd hFr hNd
-            (fun _ => ⟨hT0Lc, hT0NoMvFv.1, hT0NoMvFv.2.1, hT0NoMvFv.2.2⟩) hRdy) hW5
+            (fun _ => ⟨hT0Lc, hT0NoMvFv.1, hT0NoMvFv.2.1, hT0NoMvFv.2.2⟩)
+            (fun _ => hT0Clean.2) hRdy) hW5
         refine v2Call1_mono (v2Obs_call1_conj hConj hChkW hChk1)
           fun chk m2 ⟨⟨hW6, hPg2⟩, ⟨te2, H2, ext2, td2, hPost2, hchk0, hchkNe⟩⟩ => ?_
         have hPre2 := v2Obs_tcPost_to_tcPre hPre1.1 hPre1.2.1 hPre1.2.2.1 hPost2
@@ -772,7 +772,7 @@ private theorem ws3_lift_checkCtorsLoop
       ngIdx.toNat + rem.length * 16640 ≤ 0xFFFFFFFF →
       LkListRealizes H LkPersistMap.empty (LkConstructor.Realizes H LkPersistMap.empty) rem cs →
       HeapReach H (rcSupp (bagAdd (v2BagOfOptPtr lh) Rown)) cs →
-      (∀ c ∈ rem, v2ObsCtorTypeClean lkenvTmp c.type = true) →
+      (∀ c ∈ rem, v2ObsCtorTypeClean lkenvTmp c.type = true ∧ v2ObsExprNoLit c.type = true) →
       (∀ j (_hj : j < seen_n.toNat) (hl : j < seen.length),
         ∃ nm, LiveNameIn H (seen[j]'hl) nm ∧
           HeapReach H (rcSupp (bagAdd (v2BagOfOptPtr lh) Rown)) (seen[j]'hl)) →
@@ -1213,20 +1213,17 @@ private theorem ws3_lift_checkCtorsSpec
       v2ObsEnvPostMono (semL2Plain (sfCanonΓ1bPlain L1Mod ro)))
     (hSemA : v2ObsEnvAll (sfCanonΓ1bPlain L1Mod ro) →
       v2ObsEnvAll (semL2Plain (sfCanonΓ1bPlain L1Mod ro)))
-    {InBound : Nat → Prop} {budSub : VBudget}
-    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool st : BitVec 64}
-    {lps : List LkName} {lkIt : LkInductiveType} {params indices : List VExpr}
-    {resLvl : VLevel} {okInd : List Nat → Prop}
+    {InBound : Nat → Prop} {budSub : VBudget} {env : Spec.VEnv} {lkenv : LkEnv}
+    {rt pool st : BitVec 64} {lps : List LkName} {lkIt : LkInductiveType}
+    {params indices : List VExpr} {resLvl : VLevel} {okInd : List Nat → Prop}
     {isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB : Bool}
     {tdCicOk : LkName → BitVec 64 → LkHeapMap → LkDecodeEnvData → List (BitVec 64) →
-      LkDecodeTcStateData → Prop}
-    {m2 : Mem 64} {P : Post [i32]}
+      LkDecodeTcStateData → Prop} {m2 : Mem 64} {P : Post [i32]}
     (hFresh : EnvFreshAligned lkenv env)
     (hS3Tc :
-      let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
       let vd0 : VInductDecl :=
-        { uvars := lps.length, params := params, types := [vIt0], level := resLvl
-        , largeElim := hasLEB, isK := isKB }
+        { uvars := lps.length, params := params, level := resLvl, largeElim := hasLEB, isK := isKB
+        , types := [⟨lkNameToVName lkIt.name, indices, []⟩] }
       v2ObsWireS3TcSound L1Mod L2PlainMod semL2Plain ro rt pool InBound
         (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env)
         (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps okInd tdCicOk)
@@ -1246,7 +1243,7 @@ private theorem ws3_lift_checkCtorsSpec
   have hCval := hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hAxVal := hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hCiAx := hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  obtain ⟨hFull2, ⟨hClean2, hEnvNl2, hItTyNl2⟩, hData2, hNgData2⟩ := hSt2
+  obtain ⟨hFull2, ⟨hClean2, hEnvNl2, hItTyNl2, hCtorsNl2⟩, hData2, hNgData2⟩ := hSt2
   rcases hFull2 with ⟨_, hIndAbs, _, _, envRaw, stRaw, lparams, nparams, indType, indName, origTy,
     ctors, nctors, h⟩
   rcases h with ⟨ngPfx, ngIdx', lh', ln', ic', nindices, lv', rl', rn', elimLvl', h⟩
@@ -1628,7 +1625,9 @@ private theorem ws3_lift_checkCtorsSpec
               hLe28 (heapClosed_reach H2 _)
               (fun _ _ hq => v2Obs_ctor_realizes_monoOn_s1 hLe28 (heapClosed_reach H2 _) hq)
               hCtorsRk hCtors2)
-            (hLift8 ctors hCtorsRk) (List.all_eq_true.mp hCleanTmp) (fun _ h _ => by simp at h)
+            (hLift8 ctors hCtorsRk)
+            (fun c hc => ⟨List.all_eq_true.mp hCleanTmp c hc, hCtorsNl2 c hc⟩)
+            (fun _ h _ => by simp at h)
             (liveLpsIn_mono_on hLe28 (heapClosed_reach H2 _) hLpsRk hLps2) (hLift8 lparams hLpsRk)
             (liveNameIn_mono_on hLe28 (heapClosed_reach H2 _) (TwoZoneReach.root (by
               have hne := v2_pos_liveName_ne_zero hPfx2
@@ -1729,18 +1728,8 @@ theorem v2ObsWire_stage3_check_ctors_castB
         , largeElim := hasLEB, isK := isKB }
       let envInd := vd0.addIndTypes env
       let budInd := addIndTypesBudget budSub vd0 okInd
-      let lkenvTmp := lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)
-      ∀ c ∈ lkIt.ctors,
-        (∀ us, us.length = lps.length → okInd us →
-          LkExprLevelsBound InBound budInd envInd lps (fun i => us.getD i 0) c.type) ∧
-        (∀ Δ e, lkExprLC e →
-          (∀ us, us.length = lps.length → okInd us →
-            ∃ e' T, TrExprS envInd lkenvTmp lps Δ e e' ∧
-              HasTypeCastB InBound budInd envInd (fun _ _ _ _ _ _ => False) lps.length
-                (fun i => us.getD i 0) Δ.toVCtx e' T) →
-          ∀ us, us.length = lps.length → okInd us →
-            TcInferPreCastB InBound budInd envInd (fun _ _ _ _ _ _ => False) lkenvTmp lps
-              (fun i => us.getD i 0) Δ true e))
+      ∀ c ∈ lkIt.ctors, ∀ us, us.length = lps.length → okInd us →
+        LkExprLevelsBound InBound budInd envInd lps (fun i => us.getD i 0) c.type)
     (hCanonHooks : ∀ (vCtors : List VInductCtor),
       vCtors.map VInductCtor.name = lkIt.ctors.map (fun c => lkNameToVName c.name) →
       let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
@@ -1771,7 +1760,7 @@ theorem v2ObsWire_stage3_check_ctors_castB
   have hCcSpec := hSoundAll.2.2.2.2.2.2.1
   have hIndAbs : lkenv.find? lkIt.name = none := hSt2.1.2.1
   have hEnvNlTmp := v2ObsWire_envNoLet_setConst_ax
-    (av := ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩) hSt2.2.1.2.1 hSt2.2.1.2.2
+    (av := ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩) hSt2.2.1.2.1 hSt2.2.1.2.2.1
   have hCalP := v2ObsWire_posEnv_stage3Callees (st0 := st) deps api hL2Sub ro hL1Le hB128 hL1Wf
     hSemM hSemA hIndAbs hEnvNlTmp hNE hOkV hMeta3 hS3Tc hCoh hNonLit hProjNoOcc hCtorLvls
     hCanonHooks
@@ -1866,18 +1855,8 @@ theorem v2ObsWire_stage3_check_ctors
         , largeElim := hasLEB, isK := isKB }
       let envInd := vd0.addIndTypes env
       let budInd := addIndTypesBudget budSub vd0 okInd
-      let lkenvTmp := lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)
-      ∀ c ∈ lkIt.ctors,
-        (∀ us, us.length = lps.length → okInd us →
-          LkExprLevelsBound InBound budInd envInd lps (fun i => us.getD i 0) c.type) ∧
-        (∀ Δ e, lkExprLC e →
-          (∀ us, us.length = lps.length → okInd us →
-            ∃ e' T, TrExprS envInd lkenvTmp lps Δ e e' ∧
-              HasTypeCastB InBound budInd envInd (fun _ _ _ _ _ _ => False) lps.length
-                (fun i => us.getD i 0) Δ.toVCtx e' T) →
-          ∀ us, us.length = lps.length → okInd us →
-            TcInferPreCastB InBound budInd envInd (fun _ _ _ _ _ _ => False) lkenvTmp lps
-              (fun i => us.getD i 0) Δ true e))
+      ∀ c ∈ lkIt.ctors, ∀ us, us.length = lps.length → okInd us →
+        LkExprLevelsBound InBound budInd envInd lps (fun i => us.getD i 0) c.type)
     (hCanonHooks : ∀ (vCtors : List VInductCtor),
       vCtors.map VInductCtor.name = lkIt.ctors.map (fun c => lkNameToVName c.name) →
       let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩

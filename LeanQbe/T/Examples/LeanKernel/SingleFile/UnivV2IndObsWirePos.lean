@@ -2162,7 +2162,7 @@ ensure_sort}"` call sites inside Stage 3 (`chkClosed = true` for `tc_check` addi
     (tdCicOk : LkName → BitVec 64 → LkHeapMap → LkDecodeEnvData → List (BitVec 64) →
       LkDecodeTcStateData → Prop)
     (lkenvTmp : LkEnv) (rt pool st st' e : BitVec 64) (pfxNm : LkName) (ngIdx : BitVec 64)
-    (chkClosed : Bool) (m : Mem 64) : Prop :=
+    (chkClosed chkNoLit : Bool) (m : Mem 64) : Prop :=
   st' = st ∧
   ∃ (envRaw stRaw lh : BitVec 64) (H : LkHeapMap) (ext : AllocMap)
     (ed : LkDecodeEnvData) (td : LkDecodeTcStateData) (lctxN : List (BitVec 64))
@@ -2182,6 +2182,7 @@ ensure_sort}"` call sites inside Stage 3 (`chkClosed = true` for `tc_check` addi
     v2ObsExprNoLet eE = true ∧
     (chkClosed = true → lkExprLC eE ∧ eE.structHasFVar = false ∧
       eE.structHasExprMVar = false ∧ eE.structHasLevelMVar = false) ∧
+    (chkNoLit = true → v2ObsExprNoLit eE = true) ∧
     v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxN td
 
 /-- Cache-soundness postcondition returned out of `ws3_posEnv` for `"lk_v2_ind_tc_{check,infer,
@@ -2235,6 +2236,7 @@ ensure_sort}`) on `sfV2IndCanonPreEnv` with `v2ObsWireLctxOk`, `v2ObsEnvSlotsMat
     v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxN td →
     (∃ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm ∧ v2ObsLctxFreshAt tdPfxNm td.ngIdx H lctxN) →
     LiveExprIn H origTy origTyE → v2ObsExprNoLet origTyE = true →
+    v2ObsExprNoLit origTyE = true →
     lkExprLC origTyE → origTyE.structHasFVar = false →
     origTyE.structHasExprMVar = false → origTyE.structHasLevelMVar = false →
     HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) origTy →
@@ -2293,7 +2295,7 @@ ensure_sort}`) on `sfV2IndCanonPreEnv` with `v2ObsWireLctxOk`, `v2ObsEnvSlotsMat
     v2ObsWireLctxOk envInd lkenvTmp lps H lctxN lh Δ →
     v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxN td →
     (∃ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm ∧ v2ObsLctxFreshAt tdPfxNm td.ngIdx H lctxN) →
-    LiveExprIn H e eE → v2ObsExprNoLet eE = true →
+    LiveExprIn H e eE → v2ObsExprNoLet eE = true → v2ObsExprNoLit eE = true →
     HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) e →
     lkExprLC eE → TrExprS envInd lkenvTmp lps Δ eE eV →
     (∀ us, us.length = lps.length → okInd us →
