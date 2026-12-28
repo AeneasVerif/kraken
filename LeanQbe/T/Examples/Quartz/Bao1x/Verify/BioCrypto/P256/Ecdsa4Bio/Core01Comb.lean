@@ -41,6 +41,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 
 @[expose] public section
 
+local macro "rg" : tactic =>
+  `(tactic| simp only [↓RegFile.get_set_same, ↓RegFile.get_set_of_ne, ↓RegFile.get_x0,
+    ne_eq, reduceCtorEq, not_false_eq_true, BitVec.zero_add])
+
 /-! ## 1. `BGE` Stepping Rule & 8-Entry Comb Table Predicate (`CombTblAt`) -/
 
 /-- Exact 1-step `BGE` (signed `≥` branch) rule for `byteStepCT`. -/
@@ -138,7 +142,8 @@ theorem combTblAt_focus (tbl : BitVec 32) (e : Fin 8 → List (BitVec 32) × Lis
     rw [hEq, sepL_ins (i := i.val)]
     congr 1
     have hfin : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by
-      rcases i with ⟨v, hv⟩; omega
+      rcases i with ⟨v, hv⟩
+      omega
     rcases hfin with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals rfl
   rw [← hIns, CombEntryAt, Std.ExtHashMap.sep_assoc]
@@ -160,7 +165,9 @@ theorem slots8At_focus45 (sp : BitVec 32) (s : Fin 8 → List (BitVec 32)) :
        WordsAt (slotAddr sp 0) (s 0) ⋆ WordsAt (slotAddr sp 1) (s 1) ⋆
        WordsAt (slotAddr sp 2) (s 2) ⋆ WordsAt (slotAddr sp 3) (s 3) ⋆
        WordsAt (slotAddr sp 6) (s 6) ⋆ WordsAt (slotAddr sp 7) (s 7)) := by
-  have h160 : sp + 128#32 + 32#32 = slotAddr sp 5 := by unfold slotAddr; wnf_omega
+  have h160 : sp + 128#32 + 32#32 = slotAddr sp 5 := by
+    unfold slotAddr
+    wnf_omega
   have h128 : sp + 128#32 = slotAddr sp 4 := rfl
   rw [h160, h128]
   unfold Slots8At
@@ -335,7 +342,8 @@ theorem evalMaddOps_eq_xyzzMaddBcOps (s : Fin 8 → List (BitVec 32)) :
       decodeBcOp w = (op.opc, op.dst, op.srcA, op.srcB) →
       slotsSet st op.dst (bcOpWords op.opc (st op.srcA) (st op.srcB)) =
       (let (opc, dst, a, b) := decodeBcOp w; slotsSet st dst (bcOpWords opc (st a) (st b))) := by
-    intro op w st h; rw [h]
+    intro op w st h
+    rw [h]
   have hList : ∀ (ms : List MaddOp) (bs : List (BitVec 16)) (st : Fin 8 → List (BitVec 32)),
       ms.map (fun o => (o.opc, o.dst, o.srcA, o.srcB)) = bs.map decodeBcOp →
       evalMaddOps ms st = evalBcSlots bs st := by
@@ -423,7 +431,8 @@ private theorem maddOp_setup_off (sp : BitVec 32) (i : Fin 8) :
   unfold slotAddr
   congr 1
   have hfin : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by
-    rcases i with ⟨v, hv⟩; omega
+    rcases i with ⟨v, hv⟩
+    omega
   rcases hfin with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
 
 private theorem bcOpEntryPc_lt (opc : Nat) : (bcOpEntryPc opc).toNat < 0x1000 := by
@@ -432,7 +441,9 @@ private theorem bcOpEntryPc_lt (opc : Nat) : (bcOpEntryPc opc).toNat < 0x1000 :=
   | succ n =>
     cases n with
     | zero => decide
-    | succ _ => change (192#32 : BitVec 32).toNat < 0x1000; decide
+    | succ _ =>
+      change (192#32 : BitVec 32).toNat < 0x1000
+      decide
 
 private theorem bcOpEntryPc_even (opc : Nat) :
     ((0#32 : BitVec 32) + BitVec.ofNat 32 (bcOpEntryPc opc).toNat).toNat % 2 = 0 := by
@@ -549,95 +560,52 @@ private theorem maddOp_step_setup {cid : CoreId}
           cases op with
           | std3 d a b o =>
             dsimp only [MaddOp.setupInsns, MaddOp.dst, MaddOp.srcA, MaddOp.srcB]
-            refine sl_addi (v := slotAddr sp d) (by rw [hsp]; exact maddOp_setup_off sp d)
-              fun r1 hr1 => ?_
-            refine sl_addi (v := slotAddr sp a) (by
-              rw [hr1, RegFile.get_set_of_ne _ (by decide), hsp]; exact maddOp_setup_off sp a)
-              fun r2 hr2 => ?_
-            refine sl_addi (v := slotAddr sp b) (by
-              rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp]; exact maddOp_setup_off sp b)
-              fun r3 hr3 => ?_
-            refine ⟨by congr 1, rfl, ?_, ?_, ?_, ?_, ?_⟩
-            · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide)]
-            · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2, RegFile.get_set_same _ (by decide)]
-            · rw [hr3, RegFile.get_set_same _ (by decide)]
-            · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp]
-            · simp [n, MaddOp.setupInsns, List.range_succ, Nat.add_assoc, BitVec.zero_add]
+            refine sl_addi (v := slotAddr sp d) (by rw [hsp]; exact maddOp_setup_off sp d) ?_
+            rintro _ rfl
+            refine sl_addi (v := slotAddr sp a) (by rg; rw [hsp]; exact maddOp_setup_off sp a) ?_
+            rintro _ rfl
+            refine sl_addi (v := slotAddr sp b) (by rg; rw [hsp]; exact maddOp_setup_off sp b) ?_
+            rintro _ rfl
+            exact ⟨by congr 1, rfl, by rg, by rg, by rg, by rg; exact hsp,
+              by simp [n, MaddOp.setupInsns, List.range_succ, Nat.add_assoc, BitVec.zero_add]⟩
           | a1IsA0 d b o =>
             dsimp only [MaddOp.setupInsns, MaddOp.dst, MaddOp.srcA, MaddOp.srcB]
-            refine sl_addi (v := slotAddr sp d) (by rw [hsp]; exact maddOp_setup_off sp d)
-              fun r1 hr1 => ?_
-            refine sl_add (v := slotAddr sp d) (by
-              rw [hr1, RegFile.get_x0, RegFile.get_set_same _ (by decide), BitVec.zero_add])
-              fun r2 hr2 => ?_
-            refine sl_addi (v := slotAddr sp b) (by
-              rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp]; exact maddOp_setup_off sp b)
-              fun r3 hr3 => ?_
-            refine ⟨by congr 1, rfl, ?_, ?_, ?_, ?_, ?_⟩
-            · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide)]
-            · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2, RegFile.get_set_same _ (by decide)]
-            · rw [hr3, RegFile.get_set_same _ (by decide)]
-            · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp]
-            · simp [n, MaddOp.setupInsns, List.range_succ, Nat.add_assoc, BitVec.zero_add]
+            refine sl_addi (v := slotAddr sp d) (by rw [hsp]; exact maddOp_setup_off sp d) ?_
+            rintro _ rfl
+            refine sl_add (v := slotAddr sp d) (by rg) ?_
+            rintro _ rfl
+            refine sl_addi (v := slotAddr sp b) (by rg; rw [hsp]; exact maddOp_setup_off sp b) ?_
+            rintro _ rfl
+            exact ⟨by congr 1, rfl, by rg, by rg, by rg, by rg; exact hsp,
+              by simp [n, MaddOp.setupInsns, List.range_succ, Nat.add_assoc, BitVec.zero_add]⟩
           | sqr d a =>
             dsimp only [MaddOp.setupInsns, MaddOp.dst, MaddOp.srcA, MaddOp.srcB]
-            refine sl_addi (v := slotAddr sp d) (by rw [hsp]; exact maddOp_setup_off sp d)
-              fun r1 hr1 => ?_
-            refine sl_addi (v := slotAddr sp a) (by
-              rw [hr1, RegFile.get_set_of_ne _ (by decide), hsp]; exact maddOp_setup_off sp a)
-              fun r2 hr2 => ?_
-            refine sl_add (v := slotAddr sp a) (by
-              rw [hr2, RegFile.get_x0, RegFile.get_set_same _ (by decide), BitVec.zero_add])
-              fun r3 hr3 => ?_
-            refine ⟨by congr 1, rfl, ?_, ?_, ?_, ?_, ?_⟩
-            · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide)]
-            · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2, RegFile.get_set_same _ (by decide)]
-            · rw [hr3, RegFile.get_set_same _ (by decide)]
-            · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp]
-            · simp [n, MaddOp.setupInsns, List.range_succ, Nat.add_assoc, BitVec.zero_add]
+            refine sl_addi (v := slotAddr sp d) (by rw [hsp]; exact maddOp_setup_off sp d) ?_
+            rintro _ rfl
+            refine sl_addi (v := slotAddr sp a) (by rg; rw [hsp]; exact maddOp_setup_off sp a) ?_
+            rintro _ rfl
+            refine sl_add (v := slotAddr sp a) (by rg) ?_
+            rintro _ rfl
+            exact ⟨by congr 1, rfl, by rg, by rg, by rg, by rg; exact hsp,
+              by simp [n, MaddOp.setupInsns, List.range_succ, Nat.add_assoc, BitVec.zero_add]⟩
           | keepA0_a1a0 d b o =>
             have ha0 : rf0.get .a0 = slotAddr sp d := hprevA0 d rfl
             dsimp only [MaddOp.setupInsns, MaddOp.dst, MaddOp.srcA, MaddOp.srcB]
-            refine sl_add (v := slotAddr sp d) (by rw [RegFile.get_x0, ha0, BitVec.zero_add])
-              fun r1 hr1 => ?_
-            refine sl_addi (v := slotAddr sp b) (by
-              rw [hr1, RegFile.get_set_of_ne _ (by decide), hsp]; exact maddOp_setup_off sp b)
-              fun r2 hr2 => ?_
-            refine ⟨by congr 1, rfl, ?_, ?_, ?_, ?_, ?_⟩
-            · rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), ha0]
-            · rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide)]
-            · rw [hr2, RegFile.get_set_same _ (by decide)]
-            · rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp]
-            · simp [n, MaddOp.setupInsns, List.range_succ, BitVec.zero_add]
+            refine sl_add (v := slotAddr sp d) (by rg; exact ha0) ?_
+            rintro _ rfl
+            refine sl_addi (v := slotAddr sp b) (by rg; rw [hsp]; exact maddOp_setup_off sp b) ?_
+            rintro _ rfl
+            exact ⟨by congr 1, rfl, by rg; exact ha0, by rg, by rg, by rg; exact hsp,
+              by simp [n, MaddOp.setupInsns, List.range_succ, BitVec.zero_add]⟩
           | keepA0_a2a0 d a =>
             have ha0 : rf0.get .a0 = slotAddr sp d := hprevA0 d rfl
             dsimp only [MaddOp.setupInsns, MaddOp.dst, MaddOp.srcA, MaddOp.srcB]
-            refine sl_addi (v := slotAddr sp a) (by rw [hsp]; exact maddOp_setup_off sp a)
-              fun r1 hr1 => ?_
-            refine sl_add (v := slotAddr sp d) (by
-              rw [hr1, RegFile.get_x0, RegFile.get_set_of_ne _ (by decide), ha0, BitVec.zero_add])
-              fun r2 hr2 => ?_
-            refine ⟨by congr 1, rfl, ?_, ?_, ?_, ?_, ?_⟩
-            · rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), ha0]
-            · rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide)]
-            · rw [hr2, RegFile.get_set_same _ (by decide)]
-            · rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp]
-            · simp [n, MaddOp.setupInsns, List.range_succ, BitVec.zero_add]
+            refine sl_addi (v := slotAddr sp a) (by rw [hsp]; exact maddOp_setup_off sp a) ?_
+            rintro _ rfl
+            refine sl_add (v := slotAddr sp d) (by rg; exact ha0) ?_
+            rintro _ rfl
+            exact ⟨by congr 1, rfl, by rg; exact ha0, by rg, by rg, by rg; exact hsp,
+              by simp [n, MaddOp.setupInsns, List.range_succ, BitVec.zero_add]⟩
         refine eventually_trans _ _ _ _ hSetup fun st ⟨hp1, hdm1, ha01, ha11, ha21, hsp1, hl1⟩ => ?_
         rcases st with ⟨⟨⟨rf1, dm1, csrs1⟩, pc1⟩, tr1⟩
         dsimp only at hp1 hdm1 ha01 ha11 ha21 hsp1 hl1
@@ -704,13 +672,24 @@ theorem c01_sl_xyzz_madd_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
       bioOffDmemPreserved cid ks₀.data.dmem sh₀ sh' := by
   let b := slMaddBase cid
   let sp' := sp + (-8#32)
-  have hsp'12 : sp' + (-12#32) = sp + (-20#32) := by dsimp only [sp']; wnf_omega
-  have hsp'8 : sp' + (-8#32) = sp + (-16#32) := by dsimp only [sp']; wnf_omega
-  have hsp'4 : sp' + (-4#32) = sp + (-12#32) := by dsimp only [sp']; wnf_omega
-  have hsp'p8 : sp' + 8#32 = sp := by dsimp only [sp']; wnf_omega
+  have hsp'12 : sp' + (-12#32) = sp + (-20#32) := by
+    dsimp only [sp']
+    wnf_omega
+  have hsp'8 : sp' + (-8#32) = sp + (-16#32) := by
+    dsimp only [sp']
+    wnf_omega
+  have hsp'4 : sp' + (-4#32) = sp + (-12#32) := by
+    dsimp only [sp']
+    wnf_omega
+  have hsp'p8 : sp' + 8#32 = sp := by
+    dsimp only [sp']
+    wnf_omega
   have halSp' : isAligned .W32 sp' = true := by
-    have h8 : sp' = sp + BitVec.ofNat 32 (2 ^ 32 - 8) := by dsimp only [sp']; congr 1
-    rw [h8]; exact isAligned_w32_add halSp (2 ^ 32 - 8) (by decide)
+    have h8 : sp' = sp + BitVec.ofNat 32 (2 ^ 32 - 8) := by
+      dsimp only [sp']
+      congr 1
+    rw [h8]
+    exact isAligned_w32_add halSp (2 ^ 32 - 8) (by decide)
   obtain ⟨hStrmAll, hPureAll⟩ := c01_slMadd_stream_ok hcid
   have hPureAt : ∀ k < 65, checkPurePcAt (c01TextWords cid) 0#32 (BitVec.ofNat 32 (b + 2 * k)) =
       true := fun k hk =>
@@ -818,15 +797,12 @@ theorem c01_sl_xyzz_madd_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
                     Eq ((UInt32.ofBitVec stk4).At (sp + (-4#32))) ⋆ Slots8At sp sCur ⋆ R)
                   (by rw [hspC, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
                     BitVec.add_zero])
-                  (by dsimp only [sp']; ecancel) halSp' fun r1 hr1 => ?_
-                refine sl_addi (v := sp) (by
-                  rw [hr1, RegFile.get_set_of_ne _ (by decide),
-                    hspC]; exact hsp'p8) fun r2 hr2 => ?_
-                refine ⟨by congr 1, rfl, ?_, ?_, ?_⟩
-                · rw [hr2, RegFile.get_set_same _ (by decide)]
-                · rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                    RegFile.get_set_same _ (by decide)]
-                · simp [b, Nat.add_assoc, BitVec.zero_add])
+                  (by dsimp only [sp']; ecancel) halSp' ?_
+                rintro _ rfl
+                refine sl_addi (v := sp) (by rg; rw [hspC]; exact hsp'p8) ?_
+                rintro _ rfl
+                exact ⟨by congr 1, rfl, by rg, by rg,
+                  by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
             refine eventually_trans _ _ _ _ h1 fun st1 ⟨hp1, hdm1, hsp1, hra1, hl1⟩ => ?_
             rcases st1 with ⟨⟨⟨rf1, dm1, csrs1⟩, pc1⟩, tr1⟩
             dsimp only at hp1 hdm1 hsp1 hra1 hl1
@@ -853,7 +829,8 @@ theorem c01_sl_xyzz_madd_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         rw [hfold] at hEnd
         omega
       have hOpEv : op.totalBytes % 2 = 0 := by
-        unfold MaddOp.totalBytes MaddOp.setupBytes; omega
+        unfold MaddOp.totalBytes MaddOp.setupBytes
+        omega
       have hbEv : b % 2 = 0 := by rcases hcid with rfl | rfl <;> decide
       have hbLt : b + 0x7c < 0x1000 := by rcases hcid with rfl | rfl <;> decide
       have hSp1 := checkHalfInsnStream_append2 (xs := op.setupInsns)
@@ -869,7 +846,8 @@ theorem c01_sl_xyzz_madd_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
           op.setupInsns.length =
           (wordsToHalfwords (c01TextWords cid)).drop ((b + rel + op.setupBytes) / 2) := by
         have hI : (b + rel) / 2 + op.setupInsns.length = (b + rel + op.setupBytes) / 2 := by
-          unfold MaddOp.setupBytes; omega
+          unfold MaddOp.setupBytes
+          omega
         rw [List.drop_drop, hI]
       have hPrevOp : ∀ d, op.needsPrevA0 = some d → ks.data.regs.get .a0 = slotAddr sp d := by
         intro d hd
@@ -888,10 +866,12 @@ theorem c01_sl_xyzz_madd_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         rcases hpcM with ⟨k, hk, rfl⟩
         rw [List.mem_range] at hk
         have hTot : rel + 2 * k < 0x7c := by
-          unfold MaddOp.totalBytes MaddOp.setupBytes at hEnd'; omega
+          unfold MaddOp.totalBytes MaddOp.setupBytes at hEnd'
+          omega
         have hk65 : rel / 2 + k < 65 := by omega
         have heq : b + rel + 2 * k = b + 2 * (rel / 2 + k) := by omega
-        rw [heq]; exact hPureAt (rel / 2 + k) hk65
+        rw [heq]
+        exact hPureAt (rel / 2 + k) hk65
       -- Step A: setup + jal
       obtain ⟨cA, shA, ksA, hEA, hrelA, hpcA, hdmA, ha0A, ha1A, ha2A, hspA, hraA,
           hdomA, hoffA, hfifA⟩ :=
@@ -909,14 +889,17 @@ theorem c01_sl_xyzz_madd_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
           Slots8At sp sCur ⋆
           (Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
            Eq ((UInt32.ofBitVec stk4).At (sp + (-4#32))) ⋆ R) := by
-        rw [hdmA, hsp'12, hsp'8, hsp'4]; ecancel
+        rw [hdmA, hsp'12, hsp'8, hsp'4]
+        ecancel
       obtain ⟨cB, shB, ksB, st0B, st1B, st2B, hEB, hrelB, hpcB, hmemB, ha0B, hspB, _,
           hfifB, hfothB, hdomB, hoffB⟩ :=
         c01_slot_op_io hcid hrelA hlocA hpcA hsW ha0A ha1A ha2A hspA hraA
           (hslotNe0 op.srcA) halSp halSp' hraEvenA hmemA' (by rw [hfifA]; exact hfifC)
       -- Step C: inductive call on `rest`
       have hpcB' : ksB.pc = pcAt 0#32 (b + (rel + op.totalBytes)) := by
-        rw [hpcB]; unfold pcAt; rw [BitVec.zero_add, Nat.add_assoc]
+        rw [hpcB]
+        unfold pcAt
+        rw [BitVec.zero_add, Nat.add_assoc]
       have hmemB' : ksB.data.dmem =⋆
           Eq ((UInt32.ofBitVec st0B).At (sp + (-20#32))) ⋆
           Eq ((UInt32.ofBitVec st1B).At (sp + (-16#32))) ⋆
@@ -925,13 +908,15 @@ theorem c01_sl_xyzz_madd_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
           Eq ((UInt32.ofBitVec stk4).At (sp + (-4#32))) ⋆
           Slots8At sp (slotsSet sCur op.dst (bcOpWords op.opc (sCur op.srcA) (sCur op.srcB))) ⋆
             R := by
-        rw [hsp'12, hsp'8, hsp'4] at hmemB; ecancel
+        rw [hsp'12, hsp'8, hsp'4] at hmemB
+        ecancel
       have hStrmR : checkHalfInsnStream
           ((wordsToHalfwords (c01TextWords cid)).drop ((b + (rel + op.totalBytes)) / 2))
           (maddOpsStream (b + (rel + op.totalBytes)) rest) = true := by
         have hIdx : (b + rel) / 2 + (op.setupInsns.length + 1) = (b + (rel + op.totalBytes)) / 2 :=
           by
-          unfold MaddOp.totalBytes MaddOp.setupBytes; omega
+          unfold MaddOp.totalBytes MaddOp.setupBytes
+          omega
         have hEqA : b + rel + op.totalBytes = b + (rel + op.totalBytes) := Nat.add_assoc ..
         have h2 := hSp2.2
         dsimp only [List.length_cons, List.length_nil] at h2
@@ -1055,6 +1040,23 @@ private theorem sep_comb_foc_hi (Stk A B SRest O X Y TRest R : Mem 32 → Prop) 
     Std.ExtHashMap.sep_comm_l Stk A, Std.ExtHashMap.sep_comm_l Stk B,
     Std.ExtHashMap.sep_comm_l Stk X, Std.ExtHashMap.sep_comm_l Stk Y]
 
+private noncomputable def Stk3 (sp a b c : BitVec 32) : Mem 32 → Prop :=
+  Eq ((UInt32.ofBitVec a).At (sp + (-20#32))) ⋆
+  Eq ((UInt32.ofBitVec b).At (sp + (-16#32))) ⋆
+  Eq ((UInt32.ofBitVec c).At (sp + (-12#32)))
+
+private noncomputable def Stk5 (sp a b c d e : BitVec 32) : Mem 32 → Prop :=
+  Stk3 sp a b c ⋆
+  Eq ((UInt32.ofBitVec d).At (sp + (-8#32))) ⋆
+  Eq ((UInt32.ofBitVec e).At (sp + (-4#32)))
+
+private theorem comb_flt {cid : CoreId} {ca cb : BioCoreState} {sha shb : BioSharedState}
+    {ops : List BioIoOp} {pcs : List (BitVec 32)}
+    (h : ∀ clks : List (BitVec 30), clks.length = pcs.length →
+      CoreIoExec cid ca sha clks cb shb ops pcs) : shb.filter = sha.filter :=
+  ((h (List.replicate _ 0#30) (List.length_replicate ..)).comm_eq.2.2.2.2.1).trans
+    (applyBioIoOps_filter _ _)
+
 private theorem combMadd_step1 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
     {c₀ : BioCoreState} {sh₀ : BioSharedState} {ks₀ : MachineState 32}
     {sp ra w0 w1 stk0 stk1 stk2 stk3 stk4 : BitVec 32} {jEff : Nat}
@@ -1067,12 +1069,7 @@ private theorem combMadd_step1 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
     (ha2 : ks₀.data.regs.get .a2 = BitVec.ofNat 32 jEff)
     (hsp : ks₀.data.regs.get .sp = sp) (hra : ks₀.data.regs.get .ra = ra)
     (halSp : isAligned .W32 sp = true)
-    (hmem : ks₀.data.dmem =⋆
-      Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-      Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-      Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-      Eq ((UInt32.ofBitVec stk3).At (sp + (-8#32))) ⋆
-      Eq ((UInt32.ofBitVec stk4).At (sp + (-4#32))) ⋆
+    (hmem : ks₀.data.dmem =⋆ Stk5 sp stk0 stk1 stk2 stk3 stk4 ⋆
       Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) :
     let b := combMaddBase cid
     ∃ (c1 : BioCoreState) (sh1 : BioSharedState) (ks1 : MachineState 32),
@@ -1081,12 +1078,7 @@ private theorem combMadd_step1 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
           (([0x00, 0x02, 0x04, 0x06]).map fun d => BitVec.ofNat 32 (b + d))) ∧
       BioKrakenRelScratch cid (c01TextBytes cid) 0#32 c1 sh1 ks1 ∧
       ks1.pc = pcAt (combExtBase cid) 0 ∧
-      (ks1.data.dmem =⋆
-        Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-        Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-        Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-        Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
-        Eq ((UInt32.ofBitVec (BitVec.ofNat 32 jEff)).At (sp + (-4#32))) ⋆
+      (ks1.data.dmem =⋆ Stk5 sp stk0 stk1 stk2 ra (BitVec.ofNat 32 jEff) ⋆
         Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) ∧
       ks1.data.regs.get .a0 = w0 ∧ ks1.data.regs.get .a1 = w1 ∧
       ks1.data.regs.get .a2 = BitVec.ofNat 32 jEff ∧
@@ -1095,10 +1087,15 @@ private theorem combMadd_step1 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
       bioOffDmemPreserved cid ks₀.data.dmem sh₀ sh1 ∧ sh1.fifos = sh₀.fifos := by
   let b := combMaddBase cid
   let sp' := sp + (-8#32)
-  have hsp'p4 : sp' + 4#32 = sp + (-4#32) := by dsimp only [sp']; wnf_omega
+  have hsp'p4 : sp' + 4#32 = sp + (-4#32) := by
+    dsimp only [sp']
+    wnf_omega
   have halSp' : isAligned .W32 sp' = true := by
-    have h8 : sp' = sp + BitVec.ofNat 32 (2 ^ 32 - 8) := by dsimp only [sp']; congr 1
-    rw [h8]; exact isAligned_w32_add halSp (2 ^ 32 - 8) (by decide)
+    have h8 : sp' = sp + BitVec.ofNat 32 (2 ^ 32 - 8) := by
+      dsimp only [sp']
+      congr 1
+    rw [h8]
+    exact isAligned_w32_add halSp (2 ^ 32 - 8) (by decide)
   obtain ⟨hcPro, hfdExt, _, _, hpPro, _⟩ := c01_combMadd_checks hcid
   let LPro : LeakTrace 32 :=
     [ .fetch (BitVec.ofNat 32 b) 2,
@@ -1110,30 +1107,19 @@ private theorem combMadd_step1 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
       0x06]).map fun d => BitVec.ofNat 32 (b + d))
       (P := fun ks =>
         ks.pc = pcAt (combExtBase cid) 0 ∧
-        (ks.data.dmem =⋆
-          Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-          Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-          Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-          Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
-          Eq ((UInt32.ofBitVec (BitVec.ofNat 32 jEff)).At (sp + (-4#32))) ⋆
+        (ks.data.dmem =⋆ Stk5 sp stk0 stk1 stk2 ra (BitVec.ofNat 32 jEff) ⋆
           Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) ∧
         ks.data.regs.get .a0 = w0 ∧ ks.data.regs.get .a1 = w1 ∧
         ks.data.regs.get .a2 = BitVec.ofNat 32 jEff ∧
         ks.data.regs.get .sp = sp' ∧ ks.data.regs.get .ra = BitVec.ofNat 32 (b + 8))
-      hrel₀ hlocal₀ (by
-        simp [LPro, fetchPcsOfLeak]) hpPro (by
+      hrel₀ hlocal₀ (by simp [LPro, fetchPcsOfLeak]) hpPro (by
         rcases hks0 : ks₀ with ⟨⟨rf0, dm0, csrs0⟩, pc0⟩
         rw [hks0] at hpc₀ ha0 ha1 ha2 hsp hra hmem
         dsimp only at hpc₀ ha0 ha1 ha2 hsp hra hmem
         subst hpc₀
         have h1 : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c01TextBytes cid) 0#32)
             (fun st1 => st1.ms.pc = pcAt 0#32 (b + 6) ∧
-              (st1.ms.data.dmem =⋆
-                Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-                Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-                Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-                Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
-                Eq ((UInt32.ofBitVec (BitVec.ofNat 32 jEff)).At (sp + (-4#32))) ⋆
+              (st1.ms.data.dmem =⋆ Stk5 sp stk0 stk1 stk2 ra (BitVec.ofNat 32 jEff) ⋆
                 Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆
                 CombTblAt (tblHiAddr cid) tblHi ⋆ R) ∧
               st1.ms.data.regs.get .a0 = w0 ∧ st1.ms.data.regs.get .a1 = w1 ∧
@@ -1144,33 +1130,24 @@ private theorem combMadd_step1 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
             ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0#32 b⟩, []⟩ :=
           straightLineBlock_sound (cfg := Config.rv32imc) hcPro (by
             unfold combMaddProInsns
+            unfold Stk5 at hmem ⊢
             refine sl_addi (v := sp') (by rw [hsp]; rfl) fun r1 hr1 => ?_
             refine sl_sw (a := sp') (val := ra) (old := stk3)
-              (R := Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-                Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-                Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-                Eq ((UInt32.ofBitVec stk4).At (sp + (-4#32))) ⋆
+              (R := Stk3 sp stk0 stk1 stk2 ⋆ Eq ((UInt32.ofBitVec stk4).At (sp + (-4#32))) ⋆
                 Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆
                 CombTblAt (tblHiAddr cid) tblHi ⋆ R)
-              (by rw [hr1, RegFile.get_set_same _ (by decide),
-                show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero])
-              (by rw [hr1, RegFile.get_set_of_ne _ (by decide), hra])
-              (by dsimp only [sp']; ecancel) halSp' fun dm1 hdm1 => ?_
+              (by rw [hr1]; rg; rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
+                BitVec.add_zero])
+              (by rw [hr1]; rg; exact hra) (by dsimp only [sp']; ecancel) halSp' fun _ hdm1 => ?_
             refine sl_sw (a := sp + (-4#32)) (val := BitVec.ofNat 32 jEff) (old := stk4)
-              (R := Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-                Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-                Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-                Eq ((UInt32.ofBitVec ra).At sp') ⋆
+              (R := Stk3 sp stk0 stk1 stk2 ⋆ Eq ((UInt32.ofBitVec ra).At sp') ⋆
                 Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆
                 CombTblAt (tblHiAddr cid) tblHi ⋆ R)
-              (by rw [hr1, RegFile.get_set_same _ (by decide)]; exact hsp'p4)
-              (by rw [hr1, RegFile.get_set_of_ne _ (by decide), ha2])
-              (by ecancel) (hsp'p4 ▸ isAligned_w32_add halSp' 4 (by decide)) fun dm2 hdm2 => ?_
-            refine ⟨by congr 1, by dsimp only [sp'] at hdm2; ecancel,
-              by rw [hr1, RegFile.get_set_of_ne _ (by decide), ha0],
-              by rw [hr1, RegFile.get_set_of_ne _ (by decide), ha1],
-              by rw [hr1, RegFile.get_set_of_ne _ (by decide), ha2],
-              by rw [hr1, RegFile.get_set_same _ (by decide)],
+              (by rw [hr1]; rg; exact hsp'p4) (by rw [hr1]; rg; exact ha2) (by ecancel)
+              (hsp'p4 ▸ isAligned_w32_add halSp' 4 (by decide)) fun _ hdm2 => ?_
+            exact ⟨by congr 1, by dsimp only [sp'] at hdm2; ecancel,
+              by rw [hr1]; rg; exact ha0, by rw [hr1]; rg; exact ha1,
+              by rw [hr1]; rg; exact ha2, by rw [hr1]; rg,
               by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
         refine eventually_trans _ _ _ _ h1 fun st1 ⟨hp1, hdm1, ha01, ha11, ha21, hsp1, hl1⟩ => ?_
         rcases st1 with ⟨⟨⟨rf1, dm1, csrs1⟩, pc1⟩, tr1⟩
@@ -1179,15 +1156,12 @@ private theorem combMadd_step1 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         refine byteStepCT_jal_step (tgtOff := (combExtBase cid).toNat) hfdExt
           (by rcases hcid with rfl | rfl <;> decide +kernel)
           (by rcases hcid with rfl | rfl <;> decide +kernel) ?_
-        refine .done _ ⟨⟨by
-            dsimp only; unfold pcAt
+        exact .done _ ⟨⟨by
+            dsimp only
+            unfold pcAt
             rw [BitVec.zero_add, BitVec.add_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq], hdm1,
-          by rw [RegFile.get_set_of_ne _ (by decide), ha01],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha11],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha21],
-          by rw [RegFile.get_set_of_ne _ (by decide), hsp1],
-          by rw [RegFile.get_set_same _ (by decide)]; rcases hcid with rfl |
-            rfl <;> decide +kernel⟩,
+          by rg; exact ha01, by rg; exact ha11, by rg; exact ha21, by rg; exact hsp1,
+          by rg⟩,
           by simp [LPro, b, BitVec.zero_add]⟩)
   rcases hP1 with ⟨hpc1, hmem1, ha01, ha11, ha21, hsp1, hra1⟩
   exact ⟨c1, sh1, ks1, fun clks hlen => hE1 clks (by simpa using hlen), hrel1, hpc1, hmem1,
@@ -1206,12 +1180,7 @@ private theorem combMadd_step3 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
     (ht22 : ks2.data.regs.get .t2 = (comb4cExtractSpec w0 w1 (BitVec.ofNat 32 jEff)).2)
     (hsp2 : ks2.data.regs.get .sp = sp + (-8#32))
     (halSp : isAligned .W32 sp = true)
-    (hmem2 : ks2.data.dmem =⋆
-      Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-      Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-      Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-      Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
-      Eq ((UInt32.ofBitVec (BitVec.ofNat 32 jEff)).At (sp + (-4#32))) ⋆
+    (hmem2 : ks2.data.dmem =⋆ Stk5 sp stk0 stk1 stk2 ra (BitVec.ofNat 32 jEff) ⋆
       Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) :
     let b := combMaddBase cid
     let tblSelAddr : BitVec 32 := if jEff < 8 then tblLoAddr cid else tblHiAddr cid
@@ -1231,11 +1200,18 @@ private theorem combMadd_step3 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
       bioOffDmemPreserved cid ks2.data.dmem sh2 sh3 ∧ sh3.fifos = sh2.fifos := by
   let b := combMaddBase cid
   let sp' := sp + (-8#32)
-  have hsp'p4 : sp' + 4#32 = sp + (-4#32) := by dsimp only [sp']; wnf_omega
-  have hsp'p136 : sp' + 136#32 = sp + 128#32 := by dsimp only [sp']; wnf_omega
+  have hsp'p4 : sp' + 4#32 = sp + (-4#32) := by
+    dsimp only [sp']
+    wnf_omega
+  have hsp'p136 : sp' + 136#32 = sp + 128#32 := by
+    dsimp only [sp']
+    wnf_omega
   have halSp' : isAligned .W32 sp' = true := by
-    have h8 : sp' = sp + BitVec.ofNat 32 (2 ^ 32 - 8) := by dsimp only [sp']; congr 1
-    rw [h8]; exact isAligned_w32_add halSp (2 ^ 32 - 8) (by decide)
+    have h8 : sp' = sp + BitVec.ofNat 32 (2 ^ 32 - 8) := by
+      dsimp only [sp']
+      congr 1
+    rw [h8]
+    exact isAligned_w32_add halSp (2 ^ 32 - 8) (by decide)
   obtain ⟨_, _, hcMid, hfdLut, _, hpMid⟩ := c01_combMadd_checks hcid
   let tblSelAddr : BitVec 32 := if jEff < 8 then tblLoAddr cid else tblHiAddr cid
   have hTblBit : (0x1000#32 + (tblLoImm cid).toBitVec.setWidth 32) +
@@ -1244,21 +1220,13 @@ private theorem combMadd_step3 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
       rcases hcid with rfl | rfl <;> decide +kernel
     have hDiff : tblLoAddr cid + 512#32 = tblHiAddr cid := by
       rcases hcid with rfl | rfl <;> decide +kernel
-    rw [hLo]
+    have hbit : ∀ k : Fin 16, (BitVec.ofNat 32 k.val &&& 8#32) <<< 6 =
+        if k.val < 8 then 0#32 else 512#32 := by decide
+    rw [hLo, hbit ⟨jEff, hjLt⟩]
     dsimp only [tblSelAddr]
     split
-    · rename_i hlt
-      have h0 : (BitVec.ofNat 32 jEff &&& 8#32) <<< 6 = 0#32 := by
-        have h1 : jEff = 0 ∨ jEff = 1 ∨ jEff = 2 ∨ jEff = 3 ∨ jEff = 4 ∨ jEff = 5 ∨ jEff = 6 ∨
-          jEff = 7 := by omega
-        rcases h1 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-      rw [h0, BitVec.add_zero]
-    · rename_i hge
-      have h512 : (BitVec.ofNat 32 jEff &&& 8#32) <<< 6 = 512#32 := by
-        have h1 : jEff = 8 ∨ jEff = 9 ∨ jEff = 10 ∨ jEff = 11 ∨ jEff = 12 ∨ jEff = 13 ∨ jEff = 14 ∨
-          jEff = 15 := by omega
-        rcases h1 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-      rw [h512, hDiff]
+    · rw [BitVec.add_zero]
+    · exact hDiff
   let LMid : LeakTrace 32 :=
     [ .fetch (BitVec.ofNat 32 (b + 0x08)) 2, .fetch (BitVec.ofNat 32 (b + 0x0a)) 4,
       .fetch (BitVec.ofNat 32 (b + 0x0e)) 2, .load (sp + (-4#32)) .W32,
@@ -1275,13 +1243,14 @@ private theorem combMadd_step3 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         ks.data.regs.get .a2 = (comb4cExtractSpec w0 w1 (BitVec.ofNat 32 jEff)).1 ∧
         ks.data.regs.get .t2 = (comb4cExtractSpec w0 w1 (BitVec.ofNat 32 jEff)).2 ∧
         ks.data.regs.get .sp = sp' ∧ ks.data.regs.get .ra = BitVec.ofNat 32 (slMaddBase cid))
-      hrel2 hloc2 (by
-        simp [LMid, fetchPcsOfLeak]) hpMid (by
+      hrel2 hloc2 (by simp [LMid, fetchPcsOfLeak]) hpMid (by
         rcases hks2 : ks2 with ⟨⟨rf2, dm2, csrs2⟩, pc2⟩
         rw [hks2] at hpc2 ha22 ht22 hsp2 hmem2
         dsimp only at hpc2 ha22 ht22 hsp2 hmem2
         have hpc2' : pc2 = pcAt 0#32 (b + 8) := by
-          rw [hpc2]; unfold pcAt; rw [BitVec.zero_add]
+          rw [hpc2]
+          unfold pcAt
+          rw [BitVec.zero_add]
         rw [hpc2']
         have h1 : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c01TextBytes cid) 0#32)
             (fun st1 => st1.ms.pc = pcAt 0#32 (b + 0x18) ∧ st1.ms.data.dmem = dm2 ∧
@@ -1297,60 +1266,28 @@ private theorem combMadd_step3 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
             ⟨⟨⟨rf2, dm2, csrs2⟩, pcAt 0#32 (b + 8)⟩, []⟩ :=
           straightLineBlock_sound (cfg := Config.rv32imc) hcMid (by
             unfold combMaddMidInsns
-            refine sl_lui (v := 0x1000#32) (by decide) fun r1 hr1 => ?_
-            refine sl_addi (v := 0x1000#32 + (tblLoImm cid).toBitVec.setWidth 32) (by
-              rw [hr1, RegFile.get_set_same _ (by decide)]) fun r2 hr2 => ?_
+            unfold Stk5 at hmem2
+            refine sl_lui (v := 0x1000#32) (by decide) ?_
+            rintro _ rfl
+            refine sl_addi (v := 0x1000#32 + (tblLoImm cid).toBitVec.setWidth 32) (by rg) ?_
+            rintro _ rfl
             refine sl_lw (a := sp + (-4#32)) (v := BitVec.ofNat 32 jEff)
-              (R := Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-                Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-                Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-                Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
+              (R := Stk3 sp stk0 stk1 stk2 ⋆ Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
                 Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆
                 CombTblAt (tblHiAddr cid) tblHi ⋆ R)
-              (by
-                rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp2]; exact hsp'p4)
-              (by ecancel) (hsp'p4 ▸ isAligned_w32_add halSp' 4 (by decide))
-              fun r3 hr3 => ?_
-            refine sl_andi (v := BitVec.ofNat 32 jEff &&& 8#32) (by
-              rw [hr3, RegFile.get_set_same _ (by decide)]; rfl) fun r4 hr4 => ?_
-            refine sl_slli (v := (BitVec.ofNat 32 jEff &&& 8#32) <<< 6) (by decide) (by
-              rw [hr4, RegFile.get_set_same _ (by decide)]) fun r5 hr5 => ?_
-            refine sl_add (v := tblSelAddr) (by
-              have hA1 : r5.get .a1 = 0x1000#32 + (tblLoImm cid).toBitVec.setWidth 32 := by
-                rw [hr5, RegFile.get_set_of_ne _ (by decide), hr4,
-                  RegFile.get_set_of_ne _ (by decide), hr3, RegFile.get_set_of_ne _ (by decide),
-                  hr2, RegFile.get_set_same _ (by decide)]
-              have hA3 : r5.get .a3 = (BitVec.ofNat 32 jEff &&& 8#32) <<< 6 := by
-                rw [hr5, RegFile.get_set_same _ (by decide)]
-              rw [hA1, hA3]
-              exact hTblBit) fun r6 hr6 => ?_
-            refine sl_addi (v := sp + 128#32) (by
-              rw [hr6, RegFile.get_set_of_ne _ (by decide), hr5,
-                RegFile.get_set_of_ne _ (by decide), hr4, RegFile.get_set_of_ne _ (by decide),
-                hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_of_ne _ (by decide),
-                hsp2]; exact hsp'p136) fun r7 hr7 => ?_
-            refine ⟨by congr 1, rfl,
-              by rw [hr7, RegFile.get_set_same _ (by decide)],
-              by rw [hr7, RegFile.get_set_of_ne _ (by decide), hr6,
-                RegFile.get_set_same _ (by decide)],
-              by rw [hr7, RegFile.get_set_of_ne _ (by decide), hr6,
-                RegFile.get_set_of_ne _ (by decide), hr5, RegFile.get_set_of_ne _ (by decide),
-                hr4, RegFile.get_set_of_ne _ (by decide), hr3, RegFile.get_set_of_ne _ (by decide),
-                hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), ha22],
-              by rw [hr7, RegFile.get_set_of_ne _ (by decide), hr6,
-                RegFile.get_set_of_ne _ (by decide), hr5, RegFile.get_set_of_ne _ (by decide),
-                hr4, RegFile.get_set_of_ne _ (by decide), hr3, RegFile.get_set_of_ne _ (by decide),
-                hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), ht22],
-              by rw [hr7, RegFile.get_set_of_ne _ (by decide), hr6,
-                RegFile.get_set_of_ne _ (by decide), hr5, RegFile.get_set_of_ne _ (by decide),
-                hr4, RegFile.get_set_of_ne _ (by decide), hr3, RegFile.get_set_of_ne _ (by decide),
-                hr2, RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp2],
-              by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
+              (by rg; rw [hsp2]; exact hsp'p4) (by ecancel)
+              (hsp'p4 ▸ isAligned_w32_add halSp' 4 (by decide)) ?_
+            rintro _ rfl
+            refine sl_andi (v := BitVec.ofNat 32 jEff &&& 8#32) (by rg; rfl) ?_
+            rintro _ rfl
+            refine sl_slli (v := (BitVec.ofNat 32 jEff &&& 8#32) <<< 6) (by decide) (by rg) ?_
+            rintro _ rfl
+            refine sl_add (v := tblSelAddr) (by rg; exact hTblBit) ?_
+            rintro _ rfl
+            refine sl_addi (v := sp + 128#32) (by rg; rw [hsp2]; exact hsp'p136) ?_
+            rintro _ rfl
+            exact ⟨by congr 1, rfl, by rg, by rg, by rg; exact ha22, by rg; exact ht22,
+              by rg; exact hsp2, by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
         refine eventually_trans _ _ _ _ h1 fun st1 ⟨hp1, hdm1, ha01, ha11, ha21, ht21, hsp1,
           hl1⟩ => ?_
         rcases st1 with ⟨⟨⟨rf1, dm1, csrs1⟩, pc1⟩, tr1⟩
@@ -1359,16 +1296,9 @@ private theorem combMadd_step3 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         refine byteStepCT_jal_step (tgtOff := (cnegLutBase cid).toNat + 84) hfdLut
           (by rcases hcid with rfl | rfl <;> decide +kernel)
           (by rcases hcid with rfl | rfl <;> decide +kernel) ?_
-        refine .done _ ⟨⟨by
-            dsimp only; unfold pcAt
-            rw [BitVec.zero_add]; congr 2, rfl,
-          by rw [RegFile.get_set_of_ne _ (by decide), ha01],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha11],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha21],
-          by rw [RegFile.get_set_of_ne _ (by decide), ht21],
-          by rw [RegFile.get_set_of_ne _ (by decide), hsp1],
-          by rw [RegFile.get_set_same _ (by decide)]; rcases hcid with rfl |
-            rfl <;> decide +kernel⟩,
+        exact .done _ ⟨⟨by dsimp only; unfold pcAt; rw [BitVec.zero_add]; congr 2, rfl,
+          by rg; exact ha01, by rg; exact ha11, by rg; exact ha21, by rg; exact ht21,
+          by rg; exact hsp1, by rg; rcases hcid with rfl | rfl <;> decide +kernel⟩,
           by simp [LMid, b, BitVec.zero_add]⟩)
   rcases hP3 with ⟨hpc3, hdm3, ha03, ha13, ha23, ht23, hsp3, hra3⟩
   exact ⟨c3, sh3, ks3, fun clks hlen => hE3 clks (by simpa using hlen), hrel3, hpc3, hdm3,
@@ -1391,12 +1321,7 @@ private theorem combMadd_step4 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
     (hsp3 : ks3.data.regs.get .sp = sp + (-8#32))
     (hra3 : ks3.data.regs.get .ra = BitVec.ofNat 32 (slMaddBase cid))
     (halSp : isAligned .W32 sp = true)
-    (hmem3 : ks3.data.dmem =⋆
-      Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-      Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-      Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-      Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
-      Eq ((UInt32.ofBitVec (BitVec.ofNat 32 jEff)).At (sp + (-4#32))) ⋆
+    (hmem3 : ks3.data.dmem =⋆ Stk5 sp stk0 stk1 stk2 ra (BitVec.ofNat 32 jEff) ⋆
       Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) :
     let pcs := fetchPcsOfLeak (lut8CnegLeak (cnegLutBase cid) 0#32 0#32 0 0#32)
     ∃ (c4 : BioCoreState) (sh4 : BioSharedState) (ks4 : MachineState 32),
@@ -1404,12 +1329,7 @@ private theorem combMadd_step4 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         CoreIoExec cid c3 sh3 clks c4 sh4 [] pcs) ∧
       BioKrakenRelScratch cid (c01TextBytes cid) 0#32 c4 sh4 ks4 ∧
       ks4.pc = pcAt 0#32 (slMaddBase cid) ∧
-      (ks4.data.dmem =⋆
-        Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-        Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-        Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-        Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
-        Eq ((UInt32.ofBitVec (BitVec.ofNat 32 jEff)).At (sp + (-4#32))) ⋆
+      (ks4.data.dmem =⋆ Stk5 sp stk0 stk1 stk2 ra (BitVec.ofNat 32 jEff) ⋆
         Slots8At sp (combMaddStepMid tblLo tblHi w0 w1 jEff s) ⋆
         (CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R)) ∧
       ks4.data.regs.get .sp = sp + (-8#32) ∧
@@ -1421,32 +1341,30 @@ private theorem combMadd_step4 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
   have hidxLt : idx.toNat < 8 := comb4cExtractSpec_idx_lt w0 w1 (BitVec.ofNat 32 jEff)
   let iFin : Fin 8 := ⟨idx.toNat, hidxLt⟩
   let tblSel := if jEff < 8 then tblLo else tblHi
-  have hSelWf : CombTblWf tblSel := by dsimp only [tblSel]; split <;> assumption
+  have hSelWf : CombTblWf tblSel := by
+    dsimp only [tblSel]
+    split <;> assumption
   obtain ⟨TRest, hTFoc⟩ := combTblAt_focus tblSelAddr tblSel iFin
   have hmod16 : jEff % 16 = jEff := Nat.mod_eq_of_lt hjLt
-  let Stk5 : Mem 32 → Prop :=
-    Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-    Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-    Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-    Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
-    Eq ((UInt32.ofBitVec (BitVec.ofNat 32 jEff)).At (sp + (-4#32)))
+  let Stk := Stk5 sp stk0 stk1 stk2 ra (BitVec.ofNat 32 jEff)
   let SRest45 : Mem 32 → Prop :=
     WordsAt (slotAddr sp 0) (s 0) ⋆ WordsAt (slotAddr sp 1) (s 1) ⋆
     WordsAt (slotAddr sp 2) (s 2) ⋆ WordsAt (slotAddr sp 3) (s 3) ⋆
     WordsAt (slotAddr sp 6) (s 6) ⋆ WordsAt (slotAddr sp 7) (s 7)
   let Rlut : Mem 32 → Prop :=
-    if jEff < 8 then Stk5 ⋆ SRest45 ⋆ TRest ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R
-    else Stk5 ⋆ SRest45 ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆ TRest ⋆ R
+    if jEff < 8 then Stk ⋆ SRest45 ⋆ TRest ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R
+    else Stk ⋆ SRest45 ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆ TRest ⋆ R
   have hmem3Foc : ks3.data.dmem =⋆
       WordsAt (sp + 128#32) (s 4) ⋆ WordsAt (sp + 128#32 + 32#32) (s 5) ⋆
       WordsAt (tblSelAddr + BitVec.ofNat 32 (64 * idx.toNat)) (tblSel iFin).1 ⋆
       WordsAt (tblSelAddr + BitVec.ofNat 32 (64 * idx.toNat) + 32#32) (tblSel iFin).2 ⋆ Rlut := by
-    have h1 : (Stk5 ⋆ Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆
+    have h1 : (Stk ⋆ Slots8At sp s ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆
         CombTblAt (tblHiAddr cid) tblHi ⋆ R) ks3.data.dmem := by
-      simpa only [Stk5, Std.ExtHashMap.sep_assoc] using hmem3
+      simpa only [Stk, Std.ExtHashMap.sep_assoc] using hmem3
     have h45 : Slots8At sp s =
         (WordsAt (sp + 128#32) (s 4) ⋆ WordsAt (sp + 128#32 + 32#32) (s 5) ⋆ SRest45) := by
-      rw [slots8At_focus45 sp s]; simp only [SRest45, Std.ExtHashMap.sep_assoc]
+      rw [slots8At_focus45 sp s]
+      simp only [SRest45, Std.ExtHashMap.sep_assoc]
     rw [h45] at h1
     by_cases hlt : jEff < 8
     · dsimp only [tblSelAddr, tblSel, Rlut, iFin] at hTFoc ⊢
@@ -1460,7 +1378,8 @@ private theorem combMadd_step4 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
   have ha23' : ks3.data.regs.get .a2 = BitVec.ofNat 32 idx.toNat := by
     rw [ha23, BitVec.ofNat_toNat, BitVec.setWidth_eq]
   have halTblSel : isAligned .W32 tblSelAddr = true := by
-    dsimp only [tblSelAddr]; split <;> rcases hcid with rfl | rfl <;> decide
+    dsimp only [tblSelAddr]
+    split <;> rcases hcid with rfl | rfl <;> decide
   obtain ⟨c4, sh4, ks4, hE4, hrel4, hpc4, hmem4, _, hoth4, hdom4, hoff4⟩ :=
     c01_lut8_cneg_io hrel3 hloc3 hpc3 hidxLt (hsWf 4) (hsWf 5)
       (hSelWf iFin).1 (hSelWf iFin).2 ha03 ha13 ha23' ht23 hra3
@@ -1473,12 +1392,7 @@ private theorem combMadd_step4 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
     unfold combMaddStepMid
     dsimp only [sMid, tblSel, iFin, idx, negM]
     rw [hmod16]
-  have hmem4' : ks4.data.dmem =⋆
-      Eq ((UInt32.ofBitVec stk0).At (sp + (-20#32))) ⋆
-      Eq ((UInt32.ofBitVec stk1).At (sp + (-16#32))) ⋆
-      Eq ((UInt32.ofBitVec stk2).At (sp + (-12#32))) ⋆
-      Eq ((UInt32.ofBitVec ra).At (sp + (-8#32))) ⋆
-      Eq ((UInt32.ofBitVec (BitVec.ofNat 32 jEff)).At (sp + (-4#32))) ⋆
+  have hmem4' : ks4.data.dmem =⋆ Stk5 sp stk0 stk1 stk2 ra (BitVec.ofNat 32 jEff) ⋆
       Slots8At sp (combMaddStepMid tblLo tblHi w0 w1 jEff s) ⋆
       (CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) := by
     rw [← hMidEq]
@@ -1489,7 +1403,7 @@ private theorem combMadd_step4 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
       rw [slots8At_focus45 sp sMid]
       dsimp only [sMid, slotsSet2, slotsSet, SRest45]
       simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-    have hComb : (Stk5 ⋆ Slots8At sp sMid ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆
+    have hComb : (Stk ⋆ Slots8At sp sMid ⋆ CombTblAt (tblLoAddr cid) tblLo ⋆
         CombTblAt (tblHiAddr cid) tblHi ⋆ R) ks4.data.dmem := by
       rw [h45m]
       by_cases hlt : jEff < 8
@@ -1501,7 +1415,7 @@ private theorem combMadd_step4 {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         simp only [hlt, ↓reduceIte] at hTFoc hmem4 ⊢
         rw [hTFoc, sep_comb_foc_hi]
         exact hmem4
-    simpa only [Stk5, Std.ExtHashMap.sep_assoc] using hComb
+    simpa only [Stk, Std.ExtHashMap.sep_assoc] using hComb
   refine ⟨c4, sh4, ks4, hE4, hrel4, by rw [hpc4]; unfold pcAt; rw [BitVec.zero_add], hmem4',
     (hoth4 .sp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       (by decide)).trans hsp3, hdom4, hoff4, hfif4⟩
@@ -1567,7 +1481,8 @@ theorem c01_comb4c_madd_step_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
   -- 1. Prologue (`b .. b + 0x06`, `jal comb4c_extract`)
   obtain ⟨c1, sh1, ks1, hE1_0, hrel1, hpc1, hmem1, ha01, ha11, ha21, hsp1, hra1,
       hdom1, hoff1, hfif1⟩ :=
-    combMadd_step1 hcid hrel₀ hlocal₀ hpc₀ ha0 ha1 ha2 hsp hra halSp hmem
+    combMadd_step1 hcid hrel₀ hlocal₀ hpc₀ ha0 ha1 ha2 hsp hra halSp
+      (by simpa only [Stk5, Stk3, Std.ExtHashMap.sep_assoc] using hmem)
   have hE1 : ∀ clks : List (BitVec 30),
       clks.length = (([0x00, 0x02, 0x04, 0x06]).map fun d => BitVec.ofNat 32 (b + d)).length →
       CoreIoExec cid c₀ sh₀ clks c1 sh1 []
@@ -1606,7 +1521,8 @@ theorem c01_comb4c_madd_step_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
       (hdm3 ▸ hdm2 ▸ hmem1)
   -- 5. Fall-through to `sl_xyzz_madd`
   have hMidWf : Slots8Wf (combMaddStepMid tblLo tblHi w0 w1 jEff s) := by
-    unfold combMaddStepMid; dsimp only
+    unfold combMaddStepMid
+    dsimp only
     refine slots8Wf_set2 hsWf ?_ (by unfold feCnegPWords; rfl)
     split
     · exact (hLoWf _).1
@@ -1614,7 +1530,8 @@ theorem c01_comb4c_madd_step_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
   obtain ⟨c5, sh5, ks5, st0', st1', st2', hE5, hrel5, hpc5, hmem5, hsp5, hra5,
       hfif5, hfoth5, hdom5, hoff5⟩ :=
     c01_sl_xyzz_madd_io hcid hrel4 (bioLocalSramDom_of_iff hloc3 hdom4) hpc4 hMidWf hsp4
-      hslotNe0 halSp hraEven hmem4 (by rw [hfif4, hfif3, hfif2, hfif1]; exact hfifEmpty)
+      hslotNe0 halSp hraEven (by simpa only [Stk5, Stk3, Std.ExtHashMap.sep_assoc] using hmem4)
+      (by rw [hfif4, hfif3, hfif2, hfif1]; exact hfifEmpty)
   -- Stitch all 5 segments via `coreIoExec_forall_nil_left` (zero `whnf` on `maddOpsIoOps`!)
   have hEall := coreIoExec_forall_nil_left hE1 (coreIoExec_forall_nil_left hE2
     (coreIoExec_forall_nil_left hE3 (coreIoExec_forall_nil_left hE4 hE5)))
@@ -1631,20 +1548,16 @@ theorem c01_comb4c_madd_step_io {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         (combMaddStepIoOps (c01PrivFifo cid) tblLo tblHi w0 w1 jEff s) (combMaddStepPcs cid) := by
     rw [← hPcsEq]
     exact hEall
-  have hflt : ∀ {ca cb sha shb ops pcs},
-      (∀ clks : List (BitVec 30), clks.length = pcs.length →
-        CoreIoExec cid ca sha clks cb shb ops pcs) → shb.filter = sha.filter := fun h =>
-    ((h (List.replicate _ 0#30) (List.length_replicate ..)).comm_eq.2.2.2.2.1).trans
-      (applyBioIoOps_filter _ _)
   have hdom12 : ∀ a, a ∈ ks2.data.dmem ↔ a ∈ ks₀.data.dmem := fun a => (hdom2 a).trans (hdom1 a)
   have hdom13 : ∀ a, a ∈ ks3.data.dmem ↔ a ∈ ks₀.data.dmem := fun a => (hdom3 a).trans (hdom12 a)
   have hdom14 : ∀ a, a ∈ ks4.data.dmem ↔ a ∈ ks₀.data.dmem := fun a => (hdom4 a).trans (hdom13 a)
   have hoffAll : bioOffDmemPreserved cid ks₀.data.dmem sh₀ sh5 :=
     bioOffDmemPreserved_trans hdom14
-      ((hflt hE4).trans ((hflt hE3).trans ((hflt hE2).trans (hflt hE1))))
-      (bioOffDmemPreserved_trans hdom13 ((hflt hE3).trans ((hflt hE2).trans (hflt hE1)))
-        (bioOffDmemPreserved_trans hdom12 ((hflt hE2).trans (hflt hE1))
-          (bioOffDmemPreserved_trans hdom1 (hflt hE1) hoff1 hoff2) hoff3) hoff4) hoff5
+      ((comb_flt hE4).trans ((comb_flt hE3).trans ((comb_flt hE2).trans (comb_flt hE1))))
+      (bioOffDmemPreserved_trans hdom13
+        ((comb_flt hE3).trans ((comb_flt hE2).trans (comb_flt hE1)))
+        (bioOffDmemPreserved_trans hdom12 ((comb_flt hE2).trans (comb_flt hE1))
+          (bioOffDmemPreserved_trans hdom1 (comb_flt hE1) hoff1 hoff2) hoff3) hoff4) hoff5
   have hmem5' : ks5.data.dmem =⋆
       Eq ((UInt32.ofBitVec st0').At (sp + (-20#32))) ⋆
       Eq ((UInt32.ofBitVec st1').At (sp + (-16#32))) ⋆

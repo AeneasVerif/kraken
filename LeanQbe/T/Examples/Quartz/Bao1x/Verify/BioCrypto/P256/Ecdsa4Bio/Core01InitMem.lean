@@ -67,12 +67,21 @@ theorem initDataWords_eq_rodata_append_stack {cid : CoreId} {sh : BioSharedState
     initDataWords cid sh = c01RodataWords cid ++ initStackWords cid sh := by
   have htw : c01TextWordCount cid ≤ (ecdsa4ImemWords cid).length := by
     rw [ecdsa4ImemWords_length, c01TextWordCount]
-    rcases cid with ⟨n, hn⟩; match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => simp only; omega
+    rcases cid with ⟨n, hn⟩
+    match n, hn with
+    | 0, _ | 1, _ | 2, _ | 3, _ =>
+      simp only
+      omega
   have hle : (ecdsa4ImemWords cid).length ≤ 1024 := by
     rw [ecdsa4ImemWords_length]
-    rcases cid with ⟨n, hn⟩; match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => simp only; omega
+    rcases cid with ⟨n, hn⟩
+    match n, hn with
+    | 0, _ | 1, _ | 2, _ | 3, _ =>
+      simp only
+      omega
   apply List.ext_getElem
-  · simp [initDataWords, c01RodataWords, initStackWords]; omega
+  · simp [initDataWords, c01RodataWords, initStackWords]
+    omega
   · intro i hi1 hi2
     simp only [initDataWords, List.getElem_map, List.getElem_range]
     by_cases hlt : i < (c01RodataWords cid).length
@@ -80,12 +89,14 @@ theorem initDataWords_eq_rodata_append_stack {cid : CoreId} {sh : BioSharedState
       simp only [c01RodataWords, List.getElem_drop]
       have hidx : c01TextWordCount cid + i < (imemWordsOfImage (ecdsa4Img cid)).length := by
         change c01TextWordCount cid + i < (ecdsa4ImemWords cid).length
-        simp only [c01RodataWords, List.length_drop] at hlt; omega
+        simp only [c01RodataWords, List.length_drop] at hlt
+        omega
       exact him (c01TextWordCount cid + i) hidx
     · rw [List.getElem_append_right (Nat.le_of_not_lt hlt)]
       simp only [initStackWords, List.getElem_map, List.getElem_range, c01RodataWords,
         List.length_drop] at hlt ⊢
-      congr 2; omega
+      congr 2
+      omega
 
 private theorem words32ToBytes_getElem' (ws : List (BitVec 32)) (off : Nat)
     (ho : off < 4 * ws.length) :
@@ -98,7 +109,9 @@ private theorem words32ToBytes_getElem' (ws : List (BitVec 32)) (off : Nat)
     match off with
     | 0 | 1 | 2 | 3 => rfl
     | off' + 4 =>
-      have ho' : off' < 4 * rest.length := by simp at ho; omega
+      have ho' : off' < 4 * rest.length := by
+        simp at ho
+        omega
       simpa [Nat.add_div_right _ (by decide : 0 < 4), Nat.add_mod_right] using ih off' ho'
 
 private theorem bioReadByte_local_word (cid : CoreId) (sh : BioSharedState) (a : BitVec 32)
@@ -109,7 +122,8 @@ private theorem bioReadByte_local_word (cid : CoreId) (sh : BioSharedState) (a :
   unfold bioReadByte bioReadWord32 routeAddr
   dsimp only
   have htop : ((a &&& ~~~3#32).extractLsb' 28 4 == 0#4) = true := by
-    simp only [beq_iff_eq]; wnf_omega
+    simp only [beq_iff_eq]
+    wnf_omega
   rw [htop]
   have hwidx : (a &&& ~~~3#32).extractLsb' 2 10 = BitVec.ofNat 10 (a.toNat / 4) := by wnf_omega
   have hlane : (a.extractLsb' 0 2).toNat = a.toNat % 4 := by
@@ -130,13 +144,18 @@ theorem bioKrakenRelScratch_init {cid : CoreId} {c : BioCoreState} {sh : BioShar
     WordsAt (BitVec.ofNat 32 (4 * c01TextWordCount cid)) (initDataWords cid sh) ks₀.data.dmem := by
   have htw : c01TextWordCount cid ≤ 1024 := by
     rw [c01TextWordCount]
-    rcases cid with ⟨n, hn⟩; match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => simp only; omega
+    rcases cid with ⟨n, hn⟩
+    match n, hn with
+    | 0, _ | 1, _ | 2, _ | 3, _ =>
+      simp only
+      omega
   let base := BitVec.ofNat 32 (4 * c01TextWordCount cid)
   let bs := words32ToBytes (initDataWords cid sh)
   have hbsLen : bs.length = 4 * (1024 - c01TextWordCount cid) := by
     simp [bs, words32ToBytes_length, initDataWords_length]
   have hbaseNat : base.toNat = 4 * c01TextWordCount cid := by
-    simp only [base, BitVec.toNat_ofNat]; omega
+    simp only [base, BitVec.toNat_ofNat]
+    omega
   have hmemRange : ∀ a : BitVec 32, a ∈ bs.At base →
       4 * c01TextWordCount cid ≤ a.toNat ∧ a.toNat < 0x1000 := fun a ha => by
     have hsome := Std.ExtHashMap.mem_iff_isSome_getElem?.mp ha
@@ -144,62 +163,54 @@ theorem bioKrakenRelScratch_init {cid : CoreId} {c : BioCoreState} {sh : BioShar
     have hlt : (a - base).toNat < bs.length := by
       cases Nat.lt_or_ge (a - base).toNat bs.length with
       | inl h => exact h
-      | inr hge => rw [List.getElem?_eq_none hge] at hsome; cases hsome
+      | inr hge =>
+        rw [List.getElem?_eq_none hge] at hsome
+        cases hsome
     rw [hbsLen] at hlt
     have haLt := a.isLt
     have hsub : (a - base).toNat = (a.toNat + 2 ^ 32 - base.toNat) % 2 ^ 32 := by
-      rw [BitVec.toNat_sub]; omega
+      rw [BitVec.toNat_sub]
+      omega
     omega
-  have hcode : bioCodeMatchesImage cid sh (c01TextBytes cid) 0#32 := by
-    have hfull := ecdsa4_bioCodeMatchesImage him
-    have hsub := c01TextBytes_subimage cid
-    refine ⟨by rw [c01TextBytes_size]; simp; omega,
-      fun off hoff => hfull.2.1 off (by have := hsub.2.2.1; simp at this; omega),
-      fun off hoff => ?_⟩
-    have hb := hsub.2.2.2 off hoff
-    have hoff' : off < (ecdsa4Bytes cid).size := by
-      have := hsub.2.2.1; simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.zero_add] at this; omega
-    have h0 : (0#32 : BitVec 32).toNat = 0 := rfl
-    simp only [h0, Nat.sub_zero, Nat.zero_add] at hb
-    rw [← hb]; exact hfull.2.2 off hoff'
   refine ⟨?_, fun a ha => (hmemRange a ha).2, ?_⟩
   · refine
-      { notTrapped := hnt, noPending := hnp
-        pcEq := by simp [hpc]
-        pcEven := by simp [hpc]
+      { notTrapped := hnt, noPending := hnp, pcEq := by simp [hpc], pcEven := by simp [hpc]
         regsEq := fun r hr => c.toScratchRegFile_get_lt16 hr
-        x26Eq := c.toScratchRegFile_get_x26
-        x27Eq := c.toScratchRegFile_get_x27
+        x26Eq := c.toScratchRegFile_get_x26, x27Eq := c.toScratchRegFile_get_x27
         memDom := fun a ha => Or.inl (hmemRange a ha).2
         codeDisj := fun a ha hIn => by
           have ⟨hlo, _⟩ := hmemRange a ha
-          have hsz : (c01TextBytes cid).size = 4 * c01TextWordCount cid := c01TextBytes_size cid
-          have h2 := hIn.2; rw [hsz] at h2; simp only [BitVec.toNat_ofNat, Nat.zero_mod] at h2
+          have h2 := hIn.2
+          rw [c01TextBytes_size] at h2
+          simp only [BitVec.toNat_ofNat, Nat.zero_mod] at h2
           omega
         memEq := fun a b hg => by
-          have hg0 : (bs.At base).get? a = some b := hg
           have ha : a ∈ bs.At base :=
             Std.ExtHashMap.mem_iff_isSome_getElem?.mpr (by
-              rw [← Std.ExtHashMap.get?_eq_getElem?,
-              hg0]; rfl)
+              dsimp only [initDmem] at hg
+              rw [← Std.ExtHashMap.get?_eq_getElem?, hg]
+              rfl)
           have ⟨hlo, hhi⟩ := hmemRange a ha
           have hg' : (bs.At base)[a]? = some b := by
-            rw [← Std.ExtHashMap.get?_eq_getElem?]; exact hg0
+            rw [← Std.ExtHashMap.get?_eq_getElem?]
+            exact hg
           rw [get?_At bs base a (by rw [hbsLen]; omega)] at hg'
           have hsub : (a - base).toNat = a.toNat - 4 * c01TextWordCount cid := by
-            have := a.isLt; rw [BitVec.toNat_sub, hbaseNat]; omega
-          have hlt : (a - base).toNat < bs.length := by rw [hsub, hbsLen]; omega
+            have := a.isLt
+            rw [BitVec.toNat_sub, hbaseNat]
+            omega
+          have hlt : (a - base).toNat < bs.length := by
+            rw [hsub, hbsLen]
+            omega
           rw [List.getElem?_eq_getElem hlt, Option.some.injEq] at hg'
           subst hg'
-          rw [words32ToBytes_getElem' (initDataWords cid sh) (a - base).toNat (by
-            rw [← words32ToBytes_length]; exact hlt)]
-          rw [bioReadByte_local_word cid sh a hhi, UInt8.toBitVec_ofBitVec]
+          rw [words32ToBytes_getElem' (initDataWords cid sh) (a - base).toNat
+              (by rw [← words32ToBytes_length]; exact hlt),
+            bioReadByte_local_word cid sh a hhi, UInt8.toBitVec_ofBitVec]
           simp only [initDataWords, List.getElem_map, List.getElem_range]
-          have hdiv : c01TextWordCount cid + (a - base).toNat / 4 = a.toNat / 4 := by
-            rw [hsub]; omega
-          have hmod : (a - base).toNat % 4 = a.toNat % 4 := by rw [hsub]; omega
-          rw [hdiv, hmod]
-        codeEq := hcode }
+          rw [show c01TextWordCount cid + (a - base).toNat / 4 = a.toNat / 4 by rw [hsub]; omega,
+            show (a - base).toNat % 4 = a.toNat % 4 by rw [hsub]; omega]
+        codeEq := c01_bioCodeMatchesText him }
   · rw [wordsAt_eq_words32ToBytes base (initDataWords cid sh) (by rw [initDataWords_length]; omega)]
     rfl
 
@@ -238,7 +249,9 @@ theorem combTblWf_c01 :
 theorem c1Consts_length :
     c1ConstE0SgPZzWords.length = 8 ∧ c1ConstE0SgNWords.length = 8 ∧
     c1ConstR2NWords.length = 8 := by
-  have hl : (ecdsa4ImemWords 1).length = 943 := by rw [ecdsa4ImemWords_length]; rfl
+  have hl : (ecdsa4ImemWords 1).length = 943 := by
+    rw [ecdsa4ImemWords_length]
+    rfl
   refine ⟨by simp [c1ConstE0SgPZzWords, hl], by simp [c1ConstE0SgNWords, hl],
     by simp [c1ConstR2NWords, hl]⟩
 
@@ -274,7 +287,8 @@ theorem halfsAt_eq_halfs16ToBytes (addr : BitVec 32) (hs : List (BitVec 16))
       have hlen : (UInt16.ofBitVec h).toBytes.length = 2 := UInt16.toBytes_length _
       have happ := Mem.At_append_sep (UInt16.ofBitVec h).toBytes (halfs16ToBytes (h2 :: rest2)) addr
         (by rw [hlen, halfs16ToBytes_length]; simp only [List.length_cons] at hfit ⊢; omega)
-      rw [hlen] at happ; exact happ.symm
+      rw [hlen] at happ
+      exact happ.symm
 
 private theorem halfs16ToBytes_append (xs ys : List (BitVec 16)) :
     halfs16ToBytes (xs ++ ys) = halfs16ToBytes xs ++ halfs16ToBytes ys := by
@@ -288,7 +302,8 @@ private theorem halfsAt_append (addr : BitVec 32) (xs ys : List (BitVec 16))
       HalfsAt addr xs ⋆ HalfsAt (addr + BitVec.ofNat 32 (2 * xs.length)) ys := by
   rw [halfsAt_eq_halfs16ToBytes addr (xs ++ ys) (by
     simp [hx]) (by
-    simp only [List.length_append]; omega),
+    simp only [List.length_append]
+    omega),
       halfsAt_eq_halfs16ToBytes addr xs hx (by omega),
       halfsAt_eq_halfs16ToBytes _ ys hy (by omega), halfs16ToBytes_append]
   have happ := Mem.At_append_sep (halfs16ToBytes xs) (halfs16ToBytes ys) addr
@@ -307,10 +322,12 @@ theorem wordsAt_128_eq_combTblAt (tbl : BitVec 32) (full : List (BitVec 32)) (w0
     intro addr k hk
     have hsp : (full.drop k).take 16 = (full.drop k).take 8 ++ (full.drop (k + 8)).take 8 := by
       have := List.take_append_drop 8 ((full.drop k).take 16)
-      rw [List.take_take, List.drop_take, List.drop_drop] at this; exact this.symm
+      rw [List.take_take, List.drop_take, List.drop_drop] at this
+      exact this.symm
     rw [hsp, wordsAt_append addr _ _ (by simp only [List.length_take, List.length_drop]; omega)]
     have hl : ((full.drop k).take 8).length = 8 := by
-      simp only [List.length_take, List.length_drop]; omega
+      simp only [List.length_take, List.length_drop]
+      omega
     rw [hl]
   have hstep : ∀ (addr : BitVec 32) (k n : Nat), n ≤ 8 → k + 16 * (n + 1) ≤ full.length →
       WordsAt addr ((full.drop k).take (16 * (n + 1))) =
@@ -325,11 +342,13 @@ theorem wordsAt_128_eq_combTblAt (tbl : BitVec 32) (full : List (BitVec 32)) (w0
       exact this.symm
     rw [hsp, wordsAt_append addr _ _ (by simp only [List.length_take, List.length_drop]; omega)]
     have hl : ((full.drop k).take 16).length = 16 := by
-      simp only [List.length_take, List.length_drop]; omega
+      simp only [List.length_take, List.length_drop]
+      omega
     rw [hl]
   have hadd : ∀ a b : Nat, tbl + BitVec.ofNat 32 a + BitVec.ofNat 32 b =
       tbl + BitVec.ofNat 32 (a + b) := fun a b => by
-    rw [BitVec.add_assoc]; apply congrArg (tbl + ·)
+    rw [BitVec.add_assoc]
+    apply congrArg (tbl + ·)
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.add_mod_mod, Nat.mod_add_mod]
   change WordsAt tbl ((full.drop w0).take (16 * 8)) = _
@@ -343,7 +362,8 @@ theorem wordsAt_128_eq_combTblAt (tbl : BitVec 32) (full : List (BitVec 32)) (w0
   have hlast : WordsAt (tbl + 448#32) ((full.drop (w0 + 16 + 16 + 16 + 16 + 16 + 16 +
     16)).take 16) =
       CombEntryAt (tbl + 448#32) (combTblOfWords full w0 7) := by
-    rw [h16 _ _ (by omega)]; rfl
+    rw [h16 _ _ (by omega)]
+    rfl
   rw [h16 tbl w0 (by omega), h16 (tbl + 64#32) _ (by omega), h16 (tbl + 128#32) _ (by omega),
       h16 (tbl + 192#32) _ (by omega), h16 (tbl + 256#32) _ (by omega),
       h16 (tbl + 320#32) _ (by omega), h16 (tbl + 384#32) _ (by omega), hlast]
@@ -362,7 +382,9 @@ theorem c0_rodata_sep :
       HalfsAt 0x0a9e#32 [0#16] ⋆
       HalfsAt 0x0aa0#32 (bcXyzzAddOps ++ [0xFFFF#16]) ⋆
       CombTblAt (tblLoAddr 0) c0TblLo ⋆ CombTblAt (tblHiAddr 0) c0TblHi := by
-  have hl0 : (ecdsa4ImemWords 0).length = 947 := by rw [ecdsa4ImemWords_length]; rfl
+  have hl0 : (ecdsa4ImemWords 0).length = 947 := by
+    rw [ecdsa4ImemWords_length]
+    rfl
   have hsp : c01RodataWords 0 =
       ((ecdsa4ImemWords 0).drop 658).take 33 ++
       (((ecdsa4ImemWords 0).drop 691).take 128 ++
@@ -381,11 +403,14 @@ theorem c0_rodata_sep :
             by rw [← h2]
       _ = _ := by rw [h3]
   have hl33 : (((ecdsa4ImemWords 0).drop 658).take 33).length = 33 := by
-    simp only [List.length_take, List.length_drop, hl0]; omega
+    simp only [List.length_take, List.length_drop, hl0]
+    omega
   have hl128a : (((ecdsa4ImemWords 0).drop 691).take 128).length = 128 := by
-    simp only [List.length_take, List.length_drop, hl0]; omega
+    simp only [List.length_take, List.length_drop, hl0]
+    omega
   have hl128b : (((ecdsa4ImemWords 0).drop 819).take 128).length = 128 := by
-    simp only [List.length_take, List.length_drop, hl0]; omega
+    simp only [List.length_take, List.length_drop, hl0]
+    omega
   rw [hsp, wordsAt_append 0x0a48#32 _ _ (by
     simp only [List.length_append, hl33, hl128a,
     hl128b]; omega),
@@ -432,8 +457,12 @@ theorem c0_rodata_sep :
     rw [c5, halfsAt_append 0x0a9e#32 h5 _ (by decide) (by decide) (by decide)]
     have c6 : (0x0a9e#32 : BitVec 32) + BitVec.ofNat 32 (2 * h5.length) = 0x0aa0#32 := by
       decide +kernel
-    rw [c6]; simp only [Std.ExtHashMap.sep_assoc]; rfl
-  rw [hbc]; simp only [Std.ExtHashMap.sep_assoc]; rfl
+    rw [c6]
+    simp only [Std.ExtHashMap.sep_assoc]
+    rfl
+  rw [hbc]
+  simp only [Std.ExtHashMap.sep_assoc]
+  rfl
 
 /-- Exact Core 1 `.rodata` separation decomposition (`0x0a08..0x0ebc`). -/
 theorem c1_rodata_sep :
@@ -446,7 +475,9 @@ theorem c1_rodata_sep :
       WordsAt 0x0a8c#32 c1ConstR2NWords ⋆
       WordsAt 0x0aac#32 constKN4Words ⋆
       CombTblAt (tblLoAddr 1) c1TblLo ⋆ CombTblAt (tblHiAddr 1) c1TblHi := by
-  have hl : (ecdsa4ImemWords 1).length = 943 := by rw [ecdsa4ImemWords_length]; rfl
+  have hl : (ecdsa4ImemWords 1).length = 943 := by
+    rw [ecdsa4ImemWords_length]
+    rfl
   have hsp : c01RodataWords 1 =
       ((ecdsa4ImemWords 1).drop 642).take 17 ++
       (c1ConstE0SgPZzWords ++ (c1ConstE0SgNWords ++ (c1ConstR2NWords ++
@@ -472,13 +503,18 @@ theorem c1_rodata_sep :
     rfl
   rw [hsp, c1ConstKN4_eq]
   have hl17 : (((ecdsa4ImemWords 1).drop 642).take 17).length = 17 := by
-    simp only [List.length_take, List.length_drop, hl]; omega
+    simp only [List.length_take, List.length_drop, hl]
+    omega
   have hl128 : (((ecdsa4ImemWords 1).drop 687).take 128).length = 128 := by
-    simp only [List.length_take, List.length_drop, hl]; omega
+    simp only [List.length_take, List.length_drop, hl]
+    omega
   have hl128b : (((ecdsa4ImemWords 1).drop 815).take 128).length = 128 := by
-    simp only [List.length_take, List.length_drop, hl]; omega
+    simp only [List.length_take, List.length_drop, hl]
+    omega
   have hkn4l : constKN4Words.length = 4 := rfl
-  have hc1 := c1Consts_length.1; have hc2 := c1Consts_length.2.1; have hc3 := c1Consts_length.2.2
+  have hc1 := c1Consts_length.1
+  have hc2 := c1Consts_length.2.1
+  have hc3 := c1Consts_length.2.2
   rw [wordsAt_append 0x0a08#32 _ _ (by
     simp only [List.length_append, hl17, hc1, hc2, hc3, hkn4l,
     hl128, hl128b]; omega),
@@ -518,8 +554,12 @@ theorem c1_rodata_sep :
       decide +kernel
     rw [c1, halfsAt_append (bcMmaddAddr 1) h1 _ (by decide) (by decide) (by decide)]
     have c2 : bcMmaddAddr 1 + BitVec.ofNat 32 (2 * h1.length) = 0x0a4a#32 := by decide +kernel
-    rw [c2]; simp only [Std.ExtHashMap.sep_assoc]; rfl
-  rw [hbc]; simp only [Std.ExtHashMap.sep_assoc]; rfl
+    rw [c2]
+    simp only [Std.ExtHashMap.sep_assoc]
+    rfl
+  rw [hbc]
+  simp only [Std.ExtHashMap.sep_assoc]
+  rfl
 
 end
 
