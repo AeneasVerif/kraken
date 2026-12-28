@@ -55,10 +55,7 @@ private theorem ecdh3GhashCore3Clks_append (a b : List BioEvent) :
   | cons x xs ih =>
     cases x with
     | coreStep cid _ =>
-      rcases cid with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ | 1, _ | 2, _ => exact ih
-      | 3, _ => simp [ecdh3GhashCore3Clks, ih]
+      rcases cid with ⟨_ | _ | _ | _ | _, h⟩ <;> simp [ecdh3GhashCore3Clks, ih] <;> omega
     | _ => exact ih
 
 private theorem runTrace_project3_core3Steps (s : BioSystem) (evs : List BioEvent)
@@ -76,32 +73,23 @@ private theorem runTrace_project3_core3Steps (s : BioSystem) (evs : List BioEven
     have hR := fun e hm => hEv e (List.mem_cons_of_mem _ hm)
     cases ev with
     | coreStep cid clk =>
-      by_cases hc3 : cid = 3
-      · subst hc3
+      rcases cid with ⟨_ | _ | _ | _ | _, h⟩
+      · exact ih s hen3 hR
+      · exact ih s hen3 hR
+      · exact ih s hen3 hR
+      · have h3 : (⟨3, h⟩ : CoreId) = 3 := rfl
+        rw [h3]
         simp only [project3, List.filter_cons, isEvent3, beq_self_eq_true, ↓reduceIte,
           runTrace, ecdh3GhashCore3Clks, nonQuantumEnvs, List.map_cons, bioCoreSteps]
         let s1 := (stepSystem s (.coreStep 3 clk)).1
-        have hs1c : s1.cores.get 3 =
-            (stepCore 3 (s.cores.get 3) s.shared { clkCount := clk }).1 := by
-          simp [s1, stepSystem, hen3, Vec4.get_set_same]
-        have hs1sh : s1.shared = (stepCore 3 (s.cores.get 3) s.shared { clkCount := clk }).2.1 := by
-          simp [s1, stepSystem, hen3]
-        have hs1en : s1.coreEnabled.get 3 = true := by simp [s1, stepSystem, hen3]
-        have hrec := ih s1 hs1en hR
-        rwa [hs1c, hs1sh] at hrec
-      · have hne : (cid == 3) = false := beq_false_of_ne hc3
-        have hc3' :
-            ecdh3GhashCore3Clks (.coreStep cid clk :: rest) = ecdh3GhashCore3Clks rest := by
-          rcases cid with ⟨n, hn⟩
-          match n, hn with
-          | 0, _ | 1, _ | 2, _ => rfl
-          | 3, _ => exact absurd rfl hc3
-        simp only [project3, List.filter_cons, isEvent3, hne, Bool.false_eq_true, ↓reduceIte, hc3']
-        exact ih s hen3 hR
-    | pinChange _ | quantumTick _ _ =>
-      simp only [project3, List.filter_cons, isEvent3, Bool.false_eq_true, ↓reduceIte,
-        ecdh3GhashCore3Clks]
-      exact ih s hen3 hR
+        have hrec := ih s1 (by simp [s1, stepSystem, hen3]) hR
+        rw [show s1.cores.get 3 = (stepCore 3 (s.cores.get 3) s.shared { clkCount := clk }).1 by
+            simp [s1, stepSystem, hen3, Vec4.get_set_same],
+          show s1.shared = (stepCore 3 (s.cores.get 3) s.shared { clkCount := clk }).2.1 by
+            simp [s1, stepSystem, hen3]] at hrec
+        exact hrec
+      · omega
+    | pinChange _ | quantumTick _ _ => exact ih s hen3 hR
     | host _ | dmaReqSet _ => exact False.elim hE
 
 private theorem ecdh3_ghash_projection_core
@@ -195,33 +183,42 @@ private theorem ecdh3_ghash_projection_core
     have hE := hEvS ev (List.mem_cons_self ..)
     have hR := fun e hm => hEvS e (List.mem_cons_of_mem _ hm)
     have hV := hValidAtIdx k s s3 (by omega) h3 hc3 hsh3
+    have hNeutral (hView : BioCryptoViewEq s (stepSystem s ev).1)
+        (h0 : isEvent012 true ev = false) (h3f : isEvent3 ev = false)
+        (hc : ecdh3GhashCore3Clks (ev :: rest) = ecdh3GhashCore3Clks rest) :
+        let sf := runTrace s (ev :: rest)
+        StateEq012 sf (runTrace s012 (project012 true (ev :: rest))) ∧
+        StateEq3 sf (runTrace s3 (project3 (ev :: rest))) ∧
+        Ecdh3FinalizeInv012 sf ∧ sf.coreEnabled.get 3 = true ∧
+        FifoEventsDisjointFrom3 sf.shared.fifoEvents ∧ GhashImemOk sf.shared.imems ∧
+        (sf.cores.get 3).pendingWb = none ∧
+        ecdh3CheckGhashPcAllowed3 (sf.cores.get 3).pc.toNat = true := by
+      have hFr012 := stateEq012_of_viewEq hView
+      have hFr3 := stateEq3_of_viewEq hView
+      rw [hc] at hClks hle
+      simp only [runTrace, project012, project3, List.filter_cons, h0, h3f,
+        Bool.false_eq_true, ↓reduceIte]
+      exact ih k _ s012 s3 hR hClks hle (hFr012.symm.trans h012) (hFr3.symm.trans h3)
+        (ecdh3FinalizeInv012_eq012 hFr012 hI) (hFr3.2.1.symm.trans hEn)
+        (hFr012.2.2.2.2.2 ▸ hD) hEn3 hc3 hsh3
     cases ev with
     | coreStep cid clk =>
       by_cases hc3eq : cid = 3
       · subst hc3eq
         obtain ⟨h3', _, hFr012, hEn', _, _, _, _⟩ :=
           ecdh3Ghash_stepSystem_core3_frame_congr clk h3 hV.1 hV.2.1 hV.2.2
-        have hLt : k < clksFull.length := by
-          simp only [ecdh3GhashCore3Clks, List.length_cons] at hle
-          omega
-        have hClkEq : clksFull[k]'hLt = clk := by
-          simp only [ecdh3GhashCore3Clks, List.length_cons] at hClks
-          rw [List.drop_eq_getElem_cons hLt, List.take_succ_cons] at hClks
-          exact (List.cons.inj hClks).1.symm
-        have hClksR : ecdh3GhashCore3Clks rest =
-            (clksFull.drop (k + 1)).take (ecdh3GhashCore3Clks rest).length := by
-          simp only [ecdh3GhashCore3Clks, List.length_cons] at hClks
-          rw [List.drop_eq_getElem_cons hLt, List.take_succ_cons] at hClks
-          exact (List.cons.inj hClks).2
+        simp only [ecdh3GhashCore3Clks, List.length_cons] at hle hClks
+        have hLt : k < clksFull.length := by omega
+        rw [List.drop_eq_getElem_cons hLt, List.take_succ_cons] at hClks
+        obtain ⟨hClkEq, hClksR⟩ := List.cons.inj hClks
         have hTakeSucc : clksFull.take (k + 1) = clksFull.take k ++ [clk] := by
           rw [List.take_add_one, List.getElem?_eq_getElem hLt, Option.toList_some, hClkEq]
         let s3' := (stepSystem s3 (.coreStep 3 clk)).1
         have hStep3Eq : s3'.cores.get 3 =
-            (bioCoreSteps 3 (s0.cores.get 3) s0.shared
-              (nonQuantumEnvs (clksFull.take (k + 1)))).1 ∧
+            (bioCoreSteps 3 (s0.cores.get 3) s0.shared (nonQuantumEnvs (clksFull.take (k + 1)))).1 ∧
             s3'.shared =
-            (bioCoreSteps 3 (s0.cores.get 3) s0.shared
-              (nonQuantumEnvs (clksFull.take (k + 1)))).2 := by
+            (bioCoreSteps 3 (s0.cores.get 3) s0.shared (nonQuantumEnvs (clksFull.take (k +
+              1)))).2 := by
           rw [hTakeSucc, show nonQuantumEnvs (clksFull.take k ++ [clk]) =
             nonQuantumEnvs (clksFull.take k) ++ [{ quantum := false, clkCount := clk }] by
               simp [nonQuantumEnvs], bioCoreSteps_append]
@@ -229,66 +226,99 @@ private theorem ecdh3_ghash_projection_core
               bioCoreSteps 3 (s0.cores.get 3) s0.shared (nonQuantumEnvs (clksFull.take k)) with
             ⟨cK, shK⟩
           rw [hPrev] at hc3 hsh3
-          dsimp only [s3', stepSystem]
-          rw [hEn3]
-          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Vec4.get_set_same, bioCoreSteps]
-          rw [hc3, hsh3]
-          exact ⟨rfl, rfl⟩
-        have hEn3' : s3'.coreEnabled.get 3 = true := by simp [s3', stepSystem, hEn3]
+          simp [s3', stepSystem, hEn3, Vec4.get_set_same, bioCoreSteps, hc3, hsh3]
         simp only [runTrace, project012, project3, List.filter_cons, isEvent012, isEvent3,
           bne_self_eq_false, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-        have hleR : k + 1 + (ecdh3GhashCore3Clks rest).length ≤ pcs.length := by
-          simp only [ecdh3GhashCore3Clks, List.length_cons] at hle
-          omega
-        exact ih (k + 1) _ s012 s3' hR hClksR hleR
+        exact ih (k + 1) _ s012 s3' hR hClksR (by omega)
           (hFr012.symm.trans h012) h3' (ecdh3FinalizeInv012_eq012 hFr012 hI)
-          (hEn'.trans hEn) (hFr012.2.2.2.2.2 ▸ hD) hEn3' hStep3Eq.1 hStep3Eq.2
+          (hEn'.trans hEn) (hFr012.2.2.2.2.2 ▸ hD) (by simp [s3', stepSystem, hEn3])
+          hStep3Eq.1 hStep3Eq.2
       · have h012ev : isEvent012 true (.coreStep cid clk) = true := by simp [isEvent012, hc3eq]
         have hNot3 : isEvent3 (.coreStep cid clk) = false := by simp [isEvent3, hc3eq]
         have hClkRest :
             ecdh3GhashCore3Clks (.coreStep cid clk :: rest) = ecdh3GhashCore3Clks rest := by
-          rcases cid with ⟨n, hn⟩
-          match n, hn with
-          | 0, _ | 1, _ | 2, _ => rfl
-          | 3, _ => exact absurd rfl hc3eq
+          rcases cid with ⟨_ | _ | _ | _ | _, h⟩ <;> first | rfl | exact absurd rfl hc3eq | omega
         rw [hClkRest] at hClks hle
         have hStep012 := ecdh3Finalize_step_core012 hc3eq clk hI
         obtain ⟨h012', hFr3, hEn', hD', _, _, _⟩ :=
-          stepSystem_event012_frame_congr h012ev h012 hEn hD (fun _ _ h => by
+          stepSystem_event012_frame_congr h012ev h012 hEn hD fun _ _ h => by
             cases h
-            exact hStep012.1)
+            exact hStep012.1
         simp only [runTrace, project012, project3, List.filter_cons, h012ev, hNot3,
           Bool.false_eq_true, ↓reduceIte]
         exact ih k _ _ s3 hR hClks hle h012' (hFr3.symm.trans h3) hStep012.2.2.1 hEn' hD'
           hEn3 hc3 hsh3
-    | pinChange p =>
-      have hView := stepSystem_pinChange_viewEq s p
-      have hFr012 := stateEq012_of_viewEq hView
-      have hFr3 := stateEq3_of_viewEq hView
-      simp only [ecdh3GhashCore3Clks] at hClks hle
-      simp only [runTrace, project012, project3, List.filter_cons, isEvent012, isEvent3,
-        Bool.false_eq_true, ↓reduceIte]
-      exact ih k _ s012 s3 hR hClks hle (hFr012.symm.trans h012) (hFr3.symm.trans h3)
-        (ecdh3FinalizeInv012_eq012 hFr012 hI) (hFr3.2.1.symm.trans hEn)
-        (hFr012.2.2.2.2.2 ▸ hD) hEn3 hc3 hsh3
+    | pinChange p => exact hNeutral (stepSystem_pinChange_viewEq s p) rfl rfl rfl
     | quantumTick m clks =>
       have hNoQ : ∀ c : CoreId, s.coreEnabled.get c = true →
           NoQuantumAccess c (s.cores.get c) s.shared := fun c _ => by
         by_cases hc3' : c = 3
         · subst hc3'
-          exact (ecdh3Ghash_stepSystem_core3_frame_congr
-            0#30 h3 hV.1 hV.2.1 hV.2.2).2.2.2.2.2.2.2
+          exact (ecdh3Ghash_stepSystem_core3_frame_congr 0#30 h3 hV.1 hV.2.1 hV.2.2).2.2.2.2.2.2.2
         · exact (ecdh3Finalize_step_core012 hc3' 0#30 hI).2.1
-      have hView := stepSystem_quantumTick_viewEq s m clks hNoQ
-      have hFr012 := stateEq012_of_viewEq hView
-      have hFr3 := stateEq3_of_viewEq hView
-      simp only [ecdh3GhashCore3Clks] at hClks hle
-      simp only [runTrace, project012, project3, List.filter_cons, isEvent012, isEvent3,
-        Bool.false_eq_true, ↓reduceIte]
-      exact ih k _ s012 s3 hR hClks hle (hFr012.symm.trans h012) (hFr3.symm.trans h3)
-        (ecdh3FinalizeInv012_eq012 hFr012 hI) (hFr3.2.1.symm.trans hEn)
-        (hFr012.2.2.2.2.2 ▸ hD) hEn3 hc3 hsh3
+      exact hNeutral (stepSystem_quantumTick_viewEq s m clks hNoQ) rfl rfl rfl
     | host _ | dmaReqSet _ => exact False.elim hE
+
+private theorem ecdh3_ghash_complete_at_evs
+    {s0 : BioSystem} {jobs lastAck dmaBase : BitVec 32} {h : GhashBlock}
+    {blocks : List GhashBlock} {isOneShot reloadH resetY : Bool}
+    (evs : List BioEvent)
+    (hRelImp : reloadH = true → isOneShot = true)
+    (hI012 : Ecdh3FinalizeInv012 s0)
+    (hen3 : s0.coreEnabled.get 3 = true)
+    (hdisj : FifoEventsDisjointFrom3 s0.shared.fifoEvents)
+    (hPoll : GhashCore3PollReady (s0.cores.get 3) s0.shared jobs lastAck)
+    (hNew : ghashMbCmd s0.shared ≠ lastAck)
+    (hOp : ghashMbBody s0.shared ⟨0, by decide⟩ = if isOneShot then 3#32 else 2#32)
+    (hPtr : ghashMbBody s0.shared ⟨2, by decide⟩ = dmaBase)
+    (hNum : ghashMbBody s0.shared ⟨3, by decide⟩ = BitVec.ofNat 32 blocks.length)
+    (hFlg0 : (ghashMbBody s0.shared ⟨4, by decide⟩).getLsbD 0 = resetY)
+    (hFlg1 : (ghashMbBody s0.shared ⟨4, by decide⟩).getLsbD 1 = reloadH)
+    (hBuf : GhashDmaBufOk s0.shared.filter dmaBase blocks.length)
+    (hDma : GhashExtHasBlocks s0.shared dmaBase blocks)
+    (hKey : if reloadH then ghashMbHKey s0.shared = h else GhashCore3KeyInstalled s0.shared h)
+    (hEv : ∀ ev ∈ evs, IsCryptoEnvBioEvent ev)
+    (hSteps3 : (ecdh3GhashCore3Clks evs).length =
+      if isOneShot then ghashOneShotSteps blocks.length reloadH resetY
+      else ghashUpdateSteps blocks.length resetY) :
+    let sf := runTrace s0 evs
+    let y0 := if resetY then GhashBlock.zero else ghashMbTagY s0.shared
+    StateEq012 sf (runTrace s0 (project012 true evs)) ∧
+    StateEq3 sf (runTrace s0 (project3 evs)) ∧
+    Ecdh3FinalizeInv012 sf ∧
+    GhashCore3PollReady (sf.cores.get 3) sf.shared (jobs + 1#32) (ghashMbCmd s0.shared) ∧
+    GhashCore3KeyInstalled sf.shared h ∧
+    ghashMbTagY sf.shared = ghashBlocksAcc h y0 blocks ∧
+    ghashMbAck sf.shared = ghashMbCmd s0.shared := by
+  obtain ⟨hPcsLen, hEx⟩ := ecdh3_ghash_exec3_of_spec hRelImp hPoll hNew hOp hPtr hNum hFlg0 hFlg1
+    hBuf hDma hKey
+  obtain ⟨hEq012, hEq3, hI', _, _, _, _, _⟩ :=
+    ecdh3_ghash_projection_core evs hI012 hen3 hdisj hEv
+      (ecdh3GhashJobPcs_allowed3 blocks.length isOneShot reloadH resetY) hEx (by omega)
+  have hProj3 := runTrace_project3_core3Steps s0 evs hen3 hEv
+  have hGhash := ghash_c3_ghash_exec hRelImp (ecdh3GhashCore3Clks evs) hSteps3 hPoll hNew hOp
+    hPtr hNum hFlg0 hFlg1 hBuf hDma hKey
+  rcases hRun :
+      bioCoreSteps 3 (s0.cores.get 3) s0.shared (nonQuantumEnvs (ecdh3GhashCore3Clks evs)) with
+    ⟨c3', sh3'⟩
+  rw [hRun] at hProj3
+  dsimp only [nonQuantumEnvs] at hRun
+  rw [hRun] at hGhash
+  refine ⟨hEq012, hEq3, hI',
+    ecdh3_ghashPollReady_of_stateEq3 hEq3.symm (by
+      rw [hProj3.1, hProj3.2.1]
+      exact hGhash.1),
+    ecdh3_ghashKeyInstalled_of_stateEq3 hEq3.symm (by
+      rw [hProj3.2.1]
+      exact hGhash.2.1),
+    by
+      unfold ghashMbTagY ghashMbBody
+      rw [hEq3.2.2.2.2.1, hProj3.2.1]
+      exact hGhash.2.2.1,
+    by
+      unfold ghashMbAck
+      rw [hEq3.2.2.2.2.1, hProj3.2.1]
+      exact hGhash.2.2.2.2.2.1⟩
 
 /-- **Live `3+1` Interleaved Trace Projection + NIST SP 800-38D GHASH + BDMA Filter Isolation:**
 Under ANY arbitrary `IsCryptoEnvBioEvent` interleaving `evs` of Cluster `012` ECDH
@@ -332,40 +362,13 @@ theorem ecdh3_ghash_interleaved_projection
     ghashMbAck sf.shared = ghashMbCmd s0.shared ∧
     sf.shared.extMem.readWord widx = s0.shared.extMem.readWord widx ∧
     sf.shared.filter = s0.shared.filter := by
-  obtain ⟨hPcsLen, hEx⟩ := ecdh3_ghash_exec3_of_spec hRelImp hPoll hNew hOp hPtr hNum hFlg0 hFlg1
-    hBuf hDma hKey
-  obtain ⟨hEq012, hEq3, hI', _, _, _, _, _⟩ :=
-    ecdh3_ghash_projection_core evs hI012 hen3 hdisj hEv
-      (ecdh3GhashJobPcs_allowed3 blocks.length isOneShot reloadH resetY) hEx (by omega)
-  have hProj3 := runTrace_project3_core3Steps s0 evs hen3 hEv
-  have hGhash := ghash_c3_ghash_exec hRelImp (ecdh3GhashCore3Clks evs) hSteps3 hPoll hNew hOp
-    hPtr hNum hFlg0 hFlg1 hBuf hDma hKey
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ :=
+    ecdh3_ghash_complete_at_evs evs hRelImp hI012 hen3 hdisj hPoll hNew hOp hPtr hNum hFlg0 hFlg1
+      hBuf hDma hKey hEv hSteps3
   have hFlt := threePlusOne_filter_isolation s0 evs widx hProt fun ev hm => by
     have hc := hEv ev hm
     cases ev <;> simp_all [IsCryptoEnvBioEvent, EventPreservesProtectedExtWord]
-  rcases hRun :
-      bioCoreSteps 3 (s0.cores.get 3) s0.shared (nonQuantumEnvs (ecdh3GhashCore3Clks evs)) with
-    ⟨c3', sh3'⟩
-  rw [hRun] at hProj3
-  dsimp only [nonQuantumEnvs] at hRun
-  rw [hRun] at hGhash
-  have hPollP3 : GhashCore3PollReady ((runTrace s0 (project3 evs)).cores.get 3)
-      (runTrace s0 (project3 evs)).shared (jobs + 1#32) (ghashMbCmd s0.shared) := by
-    rw [hProj3.1, hProj3.2.1]
-    exact hGhash.1
-  have hKeyP3 : GhashCore3KeyInstalled (runTrace s0 (project3 evs)).shared h := by
-    rw [hProj3.2.1]
-    exact hGhash.2.1
-  refine ⟨hEq012, hEq3, hI',
-    ecdh3_ghashPollReady_of_stateEq3 hEq3.symm hPollP3,
-    ecdh3_ghashKeyInstalled_of_stateEq3 hEq3.symm hKeyP3,
-    ?_, ?_, hFlt.1, hFlt.2⟩
-  · unfold ghashMbTagY ghashMbBody
-    rw [hEq3.2.2.2.2.1, hProj3.2.1]
-    exact hGhash.2.2.1
-  · unfold ghashMbAck
-    rw [hEq3.2.2.2.2.1, hProj3.2.1]
-    exact hGhash.2.2.2.2.2.1
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, hFlt.1, hFlt.2⟩
 
 /-! ## 2. Persistent Core `3` Multi-Job `PersistentCore3LoopSpec` + ECDH Reload Composition -/
 
@@ -461,25 +464,12 @@ theorem ecdh3_ghash_persistent_multijob_3plus1
         have hPrep := runTrace_extWrite_preserves_imem_filter s j.val.prepEvs hW
         let sP := runTrace s j.val.prepEvs
         have hPollP : GhashCore3PollReady (sP.cores.get 3) sP.shared m.jobsDone m.lastAck := by
-          rcases hp with ⟨h1, h2, h3p, h4, h5, h6, h7, h8⟩
-          refine ⟨hPrep.1 ▸ h1, hPrep.1 ▸ h2, hPrep.1 ▸ h3p, hPrep.1 ▸ h4, ?_, hPrep.2.2.2.1 ▸ h6,
-            ?_, ?_⟩
-          · unfold GhashImemOk
-            rw [hPrep.2.2.1]
-            exact h5
-          · unfold ghashSramWord
-            rw [hPrep.2.2.1]
-            exact h7
-          · unfold ghashSramWord
-            rw [hPrep.2.2.1]
-            exact h8
+          unfold GhashCore3PollReady GhashImemOk ghashSramWord at hp ⊢
+          rwa [hPrep.1, hPrep.2.2.1, hPrep.2.2.2.1]
         have hKeyP : ∀ h, m.curH? = some h → GhashCore3KeyInstalled sP.shared h := fun h hh => by
           unfold GhashCore3KeyInstalled ghashSramWord
           rw [hPrep.2.2.1]
           exact hk h hh
-        have hFltEq : project3 (j.val.clks.map fun clk => BioEvent.coreStep 3 clk) =
-            j.val.clks.map fun clk => BioEvent.coreStep 3 clk := by
-          simp [project3, isEvent3]
         have hClksEq : ecdh3GhashCore3Clks (j.val.clks.map fun clk => BioEvent.coreStep 3 clk) =
             j.val.clks := by
           induction j.val.clks with | nil => rfl | cons _ _ ihc => simp [ecdh3GhashCore3Clks, ihc]
@@ -488,11 +478,12 @@ theorem ecdh3_ghash_persistent_multijob_3plus1
           (fun ev hm => by
             obtain ⟨_, _, rfl⟩ := List.mem_map.mp hm
             trivial)
-        rw [hFltEq, hClksEq] at hRun
-        have hRunEq : runTrace s (jobEvs j.val) =
-            runTrace sP (j.val.clks.map fun clk => BioEvent.coreStep 3 clk) := by
-          simp [jobEvs, sP, runTrace_append]
-        rw [hRunEq]
+        rw [show project3 (j.val.clks.map fun clk => BioEvent.coreStep 3 clk) =
+          j.val.clks.map fun clk => BioEvent.coreStep 3 clk by simp [project3, isEvent3],
+          hClksEq] at hRun
+        rw [show runTrace s (jobEvs j.val) =
+          runTrace sP (j.val.clks.map fun clk => BioEvent.coreStep 3 clk) by
+            simp [jobEvs, sP, runTrace_append]]
         obtain ⟨hTagP, hPreJ⟩ := hPre s m.lastAck m.curH?
         rcases hSteps : bioCoreSteps 3 (sP.cores.get 3) sP.shared (nonQuantumEnvs j.val.clks) with
           ⟨cEnd, shEnd⟩
@@ -504,18 +495,12 @@ theorem ecdh3_ghash_persistent_multijob_3plus1
           rcases hPreJ with ⟨hNe, hCmd, hOp, hH⟩
           have hRes := ghash_c3_setKey_exec j.val.clks hLen hPollP (hCmd ▸ hNe) hOp hH
           rw [hSteps, hCmd] at hRes
-          refine ⟨hRun.2.2, ?_, ?_, ?_⟩
-          · simp only [stepM, hSp, ghashJobCmdSeq]
-            rw [hRun.1, hRun.2.1]
-            exact hRes.1
-          · intro h' hh'
-            simp only [stepM, hSp, ghashJobNextModel] at hh'
-            cases hh'
-            rw [hRun.2.1]
-            exact hRes.2.1
-          · simp only [stepM, hSp, ghashJobNextModel]
-            rw [hRun.2.1]
-            exact hRes.2.2.1
+          refine ⟨hRun.2.2, by simp [stepM, hSp, ghashJobCmdSeq, hRun.1, hRun.2.1, hRes.1],
+            fun h' hh' => ?_, by simp [stepM, hSp, ghashJobNextModel, hRun.2.1, hRes.2.2.1]⟩
+          simp only [stepM, hSp, ghashJobNextModel] at hh'
+          cases hh'
+          rw [hRun.2.1]
+          exact hRes.2.1
         | update cmdSeq dmaBase blocks resetY =>
           rw [hSp] at hLen hPreJ
           rcases hPreJ with ⟨hNe, hCmd, hOp, hPtr, hNum, hF0, hF1, hBuf, hDma, hSome⟩
@@ -526,54 +511,43 @@ theorem ecdh3_ghash_persistent_multijob_3plus1
               (resetY := resetY) (h := h) (fun h' => nomatch h') j.val.clks hLen hPollP
               (hCmd ▸ hNe) hOp hPtr hNum hF0 hF1 hBuf hDma (by simp [hKeyP h hCur])
             rw [hSteps, hCmd] at hRes
-            refine ⟨hRun.2.2, ?_, ?_, ?_⟩
-            · simp only [stepM, hSp, ghashJobCmdSeq]
-              rw [hRun.1, hRun.2.1]
-              exact hRes.1
-            · intro h' hh'
-              simp only [stepM, hSp, ghashJobNextModel, hCur] at hh'
-              cases hh'
-              rw [hRun.2.1]
-              exact hRes.2.1
-            · rw [hRun.2.1, hRes.2.2.1, hTagP, ht]
-              simp [stepM, hSp, ghashJobNextModel, hCur]
+            refine ⟨hRun.2.2, by simp [stepM, hSp, ghashJobCmdSeq, hRun.1, hRun.2.1, hRes.1],
+              fun h' hh' => ?_, by
+                rw [hRun.2.1, hRes.2.2.1, hTagP, ht]
+                simp [stepM, hSp, ghashJobNextModel, hCur]⟩
+            simp only [stepM, hSp, ghashJobNextModel, hCur] at hh'
+            cases hh'
+            rw [hRun.2.1]
+            exact hRes.2.1
         | oneShot cmdSeq dmaBase h blocks reloadH resetY =>
           rw [hSp] at hLen hPreJ
           rcases hPreJ with ⟨hNe, hCmd, hOp, hPtr, hNum, hF0, hF1, hBuf, hDma, hK⟩
           have hK' : if reloadH then ghashMbHKey sP.shared = h
               else GhashCore3KeyInstalled sP.shared h := by
-            cases reloadH with
-            | true => simpa [sP] using hK
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte] at hK ⊢
-              exact hKeyP h hK
+            cases reloadH
+            · exact hKeyP h (by simpa using hK)
+            · simpa [sP] using hK
           have hRes := ghash_c3_ghash_exec (isOneShot := true) (reloadH := reloadH)
             (resetY := resetY) (h := h) (fun _ => rfl) j.val.clks hLen hPollP
             (hCmd ▸ hNe) hOp hPtr hNum hF0 hF1 hBuf hDma hK'
           rw [hSteps, hCmd] at hRes
-          refine ⟨hRun.2.2, ?_, ?_, ?_⟩
-          · simp only [stepM, hSp, ghashJobCmdSeq]
-            rw [hRun.1, hRun.2.1]
-            exact hRes.1
-          · intro h' hh'
-            simp only [stepM, hSp, ghashJobNextModel] at hh'
-            cases hh'
-            rw [hRun.2.1]
-            exact hRes.2.1
-          · rw [hRun.2.1, hRes.2.2.1, hTagP, ht]
-            simp [stepM, hSp, ghashJobNextModel] }
+          refine ⟨hRun.2.2, by simp [stepM, hSp, ghashJobCmdSeq, hRun.1, hRun.2.1, hRes.1],
+            fun h' hh' => ?_, by
+              rw [hRun.2.1, hRes.2.2.1, hTagP, ht]
+              simp [stepM, hSp, ghashJobNextModel]⟩
+          simp only [stepM, hSp, ghashJobNextModel] at hh'
+          cases hh'
+          rw [hRun.2.1]
+          exact hRes.2.1 }
   have hReadyRel : spec3.Ready3 m0 sReload :=
     spec3.ready_eq3 m0 s0 sReload hRel.1 ⟨hen3, hPoll0, hKey0, hTag0⟩
   have hSound := persistentCore3_multiJob_sound spec3 m0 jobs.attach sReload hReadyRel
-  have hAtt : jobs.attach.map Subtype.val = jobs := by simp
   have hFoldEq : jobs.attach.foldl spec3.stepModel m0 = mFin := by
     change jobs.attach.foldl (fun m j => stepM m j.val) m0 = jobs.foldl stepM m0
-    rw [← List.foldl_map]
-    exact congrArg (fun l => l.foldl stepM m0) hAtt
+    rw [← List.foldl_map, show jobs.attach.map Subtype.val = jobs by simp]
   have hFlatEq : jobs.attach.flatMap spec3.jobEvs = jobs.flatMap jobEvs := by
     change jobs.attach.flatMap (fun j => jobEvs j.val) = jobs.flatMap jobEvs
-    rw [← List.flatMap_map]
-    exact congrArg (fun l => l.flatMap jobEvs) hAtt
+    rw [← List.flatMap_map, show jobs.attach.map Subtype.val = jobs by simp]
   rw [hFoldEq, hFlatEq] at hSound
   exact ⟨hRel.2.1, hSound.1.2.1, hSound.1.2.2.1, hSound.1.2.2.2, hSound.2⟩
 
@@ -675,48 +649,28 @@ theorem ecdh3_ghash_allCoresFair_liveness
       omega
   obtain ⟨j0, _, hj0⟩ := hReach3 0 trivial
   have hExEq : ∃ j, countCore3Steps sched j = steps := by
-    suffices h : ∀ n, steps ≤ countCore3Steps sched n → ∃ j, countCore3Steps sched j = steps from
-      h j0 (by omega)
+    suffices ∀ n, steps ≤ countCore3Steps sched n → ∃ j, countCore3Steps sched j = steps from
+      this j0 (by omega)
     intro n
     induction n with
     | zero =>
       intro hGe
-      refine ⟨0, ?_⟩
-      simp only [countCore3Steps] at hGe ⊢
-      omega
+      exact ⟨0, by
+        simp [countCore3Steps] at hGe ⊢
+        omega⟩
     | succ k ih =>
       intro hGe
       by_cases hk : steps ≤ countCore3Steps sched k
       · exact ih hk
-      · have hinc : countCore3Steps sched (k + 1) ≤ countCore3Steps sched k + 1 := by
+      · have : countCore3Steps sched (k + 1) ≤ countCore3Steps sched k + 1 := by
           simp only [countCore3Steps]
           split <;> omega
         exact ⟨k + 1, by omega⟩
   obtain ⟨jG, hjG⟩ := hExEq
   have hTrG : tr jG = runTrace s0 (schedPrefix sched jG) := schedTrace_eq_runTrace s0 sched jG
-  have hClksG : (ecdh3GhashCore3Clks (schedPrefix sched jG)).length = steps := by
-    rw [← countCore3Steps_eq_length, hjG]
-  have hProjG := ecdh3_ghash_projection_core (schedPrefix sched jG) hI012 hen3 hdisj
-    (hPreEv jG) (ecdh3GhashJobPcs_allowed3 blocks.length isOneShot reloadH resetY) hEx (by omega)
-  have hProj3G := runTrace_project3_core3Steps s0 (schedPrefix sched jG) hen3 (hPreEv jG)
-  have hGhash := ghash_c3_ghash_exec hRelImp (ecdh3GhashCore3Clks (schedPrefix sched jG))
-    hClksG hPoll hNew hOp hPtr hNum hFlg0 hFlg1 hBuf hDma hKey
-  rcases hRun :
-      bioCoreSteps 3 (s0.cores.get 3) s0.shared
-        (nonQuantumEnvs (ecdh3GhashCore3Clks (schedPrefix sched jG))) with ⟨c3', sh3'⟩
-  rw [hRun] at hProj3G
-  dsimp only [nonQuantumEnvs] at hRun
-  rw [hRun] at hGhash
-  have hPollP3 :
-      GhashCore3PollReady ((runTrace s0 (project3 (schedPrefix sched jG))).cores.get 3)
-        (runTrace s0 (project3 (schedPrefix sched jG))).shared
-        (jobs + 1#32) (ghashMbCmd s0.shared) := by
-    rw [hProj3G.1, hProj3G.2.1]
-    exact hGhash.1
-  have hKeyP3 :
-      GhashCore3KeyInstalled (runTrace s0 (project3 (schedPrefix sched jG))).shared h := by
-    rw [hProj3G.2.1]
-    exact hGhash.2.1
+  obtain ⟨_, _, hIG, hPollG, hKeyG, hTagG, hAckG⟩ :=
+    ecdh3_ghash_complete_at_evs (schedPrefix sched jG) hRelImp hI012 hen3 hdisj hPoll hNew hOp
+      hPtr hNum hFlg0 hFlg1 hBuf hDma hKey (hPreEv jG) (by rw [← countCore3Steps_eq_length, hjG])
   let r012 : Nat → Nat := fun i =>
     if countCore3Steps sched i ≤ steps then ecdh3FinalizeRank (tr i) else 0
   have hInvUpTo : ∀ i, countCore3Steps sched i ≤ steps →
@@ -847,27 +801,13 @@ theorem ecdh3_ghash_allCoresFair_liveness
       have hi1 : countCore3Steps sched (i + 1) ≤ steps := by simp [countCore3Steps, hsk, hi]
       simp only [r012, hi, hi1, ↓reduceIte]
       exact (hStepNoninc i hi).2.1 clk hsk hnt0
-  refine ⟨⟨jG, hjG, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-  · rw [hTrG]
-    exact ecdh3_ghashPollReady_of_stateEq3 hProjG.2.1.symm hPollP3
-  · rw [hTrG]
-    exact ecdh3_ghashKeyInstalled_of_stateEq3 hProjG.2.1.symm hKeyP3
-  · rw [hTrG]
-    unfold ghashMbTagY ghashMbBody
-    rw [hProjG.2.1.2.2.2.2.1, hProj3G.2.1]
-    exact hGhash.2.2.1
-  · rw [hTrG]
-    unfold ghashMbAck
-    rw [hProjG.2.1.2.2.2.2.1, hProj3G.2.1]
-    exact hGhash.2.2.2.2.2.1
-  · rw [hTrG]
-    exact hProjG.2.2.1
-  · exact hLeads012.mono (fun _ h => h) fun i hr => by
+  refine ⟨⟨jG, hjG, hTrG ▸ hPollG, hTrG ▸ hKeyG, hTrG ▸ hTagG, hTrG ▸ hAckG, hTrG ▸ hIG⟩,
+    hLeads012.mono (fun _ h => h) fun i hr => by
       dsimp only [r012] at hr
       by_cases hi : countCore3Steps sched i ≤ steps
       · simp only [hi, ↓reduceIte] at hr
         exact .inl (ecdh3Finalized_of_rank_zero (hInvUpTo i hi).1 hr)
-      · exact .inr (by omega)
+      · exact .inr (by omega)⟩
 
 end
 

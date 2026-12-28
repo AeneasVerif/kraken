@@ -290,30 +290,6 @@ private theorem fgp_bne_succ {m : Nat} (hm : m ≤ 8) :
   simp only [BitVec.toNat_ofNat] at hn
   omega
 
-private theorem fgp_mac_alt_u (u v x y c : BitVec 32)
-    (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30)
-    (hc : c.toInt.natAbs ≤ 2 ^ 30) :
-    let lo1 := u * x + c
-    let acc1 := c.sshiftRight 31 + rvMulhsu u x + (if lo1.ult c then 1#32 else 0#32)
-    let lo2 := lo1 + v * y
-    let cout := acc1 + rvMulhsu v y + (if lo2.ult (v * y) then 1#32 else 0#32)
-    (lo2.toNat : Int) + (2 ^ 32 : Int) * cout.toInt =
-      u.toInt * (x.toNat : Int) + v.toInt * (y.toNat : Int) + c.toInt ∧
-    cout.toInt.natAbs ≤ 2 ^ 30 :=
-  signed_mac2_u_alt_exact u v x y c huv hc
-
-private theorem fgp_mac_alt_s (u v x y c : BitVec 32)
-    (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30)
-    (hc : c.toInt.natAbs ≤ 2 ^ 30) :
-    let lo1 := u * x + c
-    let acc1 := c.sshiftRight 31 + rvMulh u x + (if lo1.ult c then 1#32 else 0#32)
-    let lo2 := lo1 + v * y
-    let cout := acc1 + rvMulh v y + (if lo2.ult (v * y) then 1#32 else 0#32)
-    (lo2.toNat : Int) + (2 ^ 32 : Int) * cout.toInt =
-      u.toInt * x.toInt + v.toInt * y.toInt + c.toInt ∧
-    cout.toInt.natAbs ≤ 2 ^ 29 + 1 :=
-  signed_mac2_s_alt_exact u v x y c huv hc
-
 private theorem fgp_limb0_mac (u v x y : BitVec 32)
     (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30) :
     let lo := u * x + v * y
@@ -595,56 +571,11 @@ private theorem sg_update_fg_pair_base {n : Nat} {sp0 outPtr fPtr gPtr retPc u v
       exact fgpFinF_eval _) fun rfF eF => ?_
   rw [show blockBytes (fgpFinF1 ++ fgpFinF2 ++ fgpFinF3) = 56 by decide]
   have hgN : gCur[n]'(by omega) = gWs[n]'hgL := hgSuf n hgL (Nat.le_refl n)
-  have hF_in :
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x8 = u ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x9 = v ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x13 = fWs[n]'hfL ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x14 = gWs[n]'hgL ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x7 = d.regs.get .x7 ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x5 = d.regs.get .x5 ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x10 = outPtr + BitVec.ofNat 32 (4 * (n - 1)) ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x12 = gPtr + BitVec.ofNat 32 (4 * n) ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x2 = sp0 - 16#32 ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x1 = d.regs.get .x1 ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x6 = d.regs.get .x6 ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x26 = q ∧
-      (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-        (((d.regs.set .x13 (fWs[n]'hfL)).set .x14 (gCur[n]'(by omega))).set .x15
-          (stk4[1]'(by omega)))).get .x27 = r := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      (rf_norm
-       try (first | exact hgN | assumption | rfl))
   rcases eF with ⟨eF1, eF2, eF5, eF6, eF7, eF8, eF9, eF10, eF12, eF13, eF14, eF15, eF3, eF26,
     eF27⟩
   dsimp only at eF1 eF2 eF5 eF6 eF7 eF8 eF9 eF10 eF12 eF13 eF14 eF15 eF3 eF26 eF27
-  simp only [hF_in.1, hF_in.2.1, hF_in.2.2.1, hF_in.2.2.2.1, hF_in.2.2.2.2.1, hF_in.2.2.2.2.2.1,
-    hF_in.2.2.2.2.2.2.1, hF_in.2.2.2.2.2.2.2.1, hF_in.2.2.2.2.2.2.2.2.1,
-    hF_in.2.2.2.2.2.2.2.2.2.1, hF_in.2.2.2.2.2.2.2.2.2.2.1, hF_in.2.2.2.2.2.2.2.2.2.2.2.1,
-    hF_in.2.2.2.2.2.2.2.2.2.2.2.2]
+  simp only [evalAluBlock, stepAluOp, rf_get_set, ne_eq, reduceCtorEq, not_false_eq_true,
+    and_true, ↓reduceIte, hu, hv, hq, hr, hout, hgPtr, hsp, hgN]
     at eF1 eF2 eF5 eF6 eF7 eF8 eF9 eF10 eF12 eF13 eF14 eF15 eF3 eF26 eF27
   let loFN := u * (fWs[n]'hfL) + d.regs.get .x5 + v * (gWs[n]'hgL)
   let cFN := (d.regs.get .x5).sshiftRight 31 + rvMulh u (fWs[n]'hfL) +
@@ -777,8 +708,8 @@ private theorem sg_update_fg_pair_base {n : Nat} {sp0 outPtr fPtr gPtr retPc u v
   refine pure_step_jr (sz := 2) (rs1 := .x1) (by decide) hro4 (by decide) (by decide) hraEnd hev
     (.done _ ?_)
   have hspFin : sp0 - 16#32 + (16 : Int64).toBitVec.setWidth 32 = sp0 := by wnf_omega
-  have hmacF := fgp_mac_alt_s u v (fWs[n]'hfL) (gWs[n]'hgL) (d.regs.get .x5) huv hcF
-  have hmacG := fgp_mac_alt_s q r (fWs[n]'hfL) (gWs[n]'hgL) (d.regs.get .x6) hqr hcG
+  have hmacF := signed_mac2_s_alt_exact u v (fWs[n]'hfL) (gWs[n]'hgL) (d.regs.get .x5) huv hcF
+  have hmacG := signed_mac2_s_alt_exact q r (fWs[n]'hfL) (gWs[n]'hgL) (d.regs.get .x6) hqr hcG
   have hF_fin := fg_final_telescope hn1 hfL hgL hoL hInvF hmacF.1 hfBound
   have hG_fin := fg_final_telescope hn1 hfL hgL (by omega : n < gCur.length) hInvG hmacG.1 hgBound
   refine ⟨rfl,
@@ -936,69 +867,14 @@ private theorem sg_update_fg_pair_loop {n : Nat} {sp0 outPtr fPtr gPtr retPc u v
         exact fgpBodyF_eval _) fun rfF eF => ?_
     rw [show blockBytes (fgpBodyF1 ++ fgpBodyF2 ++ fgpBodyF3) = 60 by decide]
     have hgJeq : gCur[j]'(by omega) = gWs[j]'hgJ := hgSuf j hgJ (Nat.le_refl j)
-    have hF_in :
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x8 = u ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x9 = v ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x13 = fWs[j]'hfJ ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x14 = gWs[j]'hgJ ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x7 = d.regs.get .x7 ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x5 = d.regs.get .x5 ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x10 = outPtr + BitVec.ofNat 32 (4 * (j - 1)) ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x11 = fPtr + BitVec.ofNat 32 (4 * (j + 1)) ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x12 = gPtr + BitVec.ofNat 32 (4 * j) ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x2 = sp0 - 16#32 ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x1 = d.regs.get .x1 ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x6 = d.regs.get .x6 ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x26 = q ∧
-        (evalAluBlock 0x04ae [(2, ⟨.ADDI .x11 .x11 (.int64 4)⟩)]
-          (((d.regs.set .x13 (fWs[j]'hfJ)).set .x14 (gCur[j]'(by omega))).set .x15
-            (stk4[1]'(by omega)))).get .x27 = r := by
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-        (rf_norm
-         try
-           first
-           | exact hgJeq
-           | rw [hfPtr]
-             exact bv32_addr_step fPtr j
-           | assumption
-           | rfl)
     rcases eF with ⟨eF1, eF2, eF5, eF6, eF7, eF8, eF9, eF10, eF11, eF12, eF13, eF14, eF15, eF3,
       eF26, eF27⟩
     dsimp only at eF1 eF2 eF5 eF6 eF7 eF8 eF9 eF10 eF11 eF12 eF13 eF14 eF15 eF3 eF26 eF27
-    simp only [hF_in.1, hF_in.2.1, hF_in.2.2.1, hF_in.2.2.2.1, hF_in.2.2.2.2.1, hF_in.2.2.2.2.2.1,
-      hF_in.2.2.2.2.2.2.1, hF_in.2.2.2.2.2.2.2.1, hF_in.2.2.2.2.2.2.2.2.1,
-      hF_in.2.2.2.2.2.2.2.2.2.1, hF_in.2.2.2.2.2.2.2.2.2.2.1, hF_in.2.2.2.2.2.2.2.2.2.2.2.1,
-      hF_in.2.2.2.2.2.2.2.2.2.2.2.2.1, hF_in.2.2.2.2.2.2.2.2.2.2.2.2.2]
+    simp only [evalAluBlock, stepAluOp, rf_get_set, ne_eq, reduceCtorEq, not_false_eq_true,
+      and_true, ↓reduceIte, hu, hv, hq, hr, hout, hfPtr, hgPtr, hsp, hgJeq, bv32_addr_step]
       at eF1 eF2 eF5 eF6 eF7 eF8 eF9 eF10 eF11 eF12 eF13 eF14 eF15 eF3 eF26 eF27
     have heF10 : rfF.get .x10 = outPtr + BitVec.ofNat 32 (4 * j) := by
-      rw [eF10]
-      simpa only [Nat.sub_add_cancel hj1] using bv32_addr_step outPtr (j - 1)
+      rw [eF10, Nat.sub_add_cancel hj1]
     refine pure_step_sw (sz := 4) (rs2 := .x7) (rs1 := .x10) (imm := -4)
       (base := outPtr) (ws := outCur) (i := j - 1)
       (R := wordsAt (sp0 - 16#32) stk4 ⋆ wordsAt fPtr fWs ⋆ wordsAt gPtr gCur ⋆
@@ -1021,36 +897,11 @@ private theorem sg_update_fg_pair_loop {n : Nat} {sp0 outPtr fPtr gPtr retPc u v
           List.append_assoc _ _ _, evalAluBlock_append, evalAluBlock_append]
         exact fgpBodyG_eval _) fun rfG eG => ?_
     rw [show blockBytes (fgpBodyG1 ++ fgpBodyG2 ++ fgpBodyG3) = 60 by decide]
-    let loFJ := u * (fWs[j]'hfJ) + d.regs.get .x5 + v * (gWs[j]'hgJ)
-    let cFJ := (d.regs.get .x5).sshiftRight 31 + rvMulhsu u (fWs[j]'hfJ) +
-      (if (u * (fWs[j]'hfJ) + d.regs.get .x5).ult (d.regs.get .x5) then 1#32 else 0#32) +
-      rvMulhsu v (gWs[j]'hgJ) + (if loFJ.ult (v * (gWs[j]'hgJ)) then 1#32 else 0#32)
-    have hG_in :
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x26 = q ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x27 = r ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x13 = fWs[j]'hfJ ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x14 = gWs[j]'hgJ ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x1 = d.regs.get .x1 ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x6 = d.regs.get .x6 ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x2 = sp0 - 16#32 ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x5 = cFJ ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x7 = loFJ ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x8 = u ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x9 = v ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x10 = outPtr + BitVec.ofNat 32 (4 * j) ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x11 =
-          fPtr + BitVec.ofNat 32 (4 * (j + 1)) ∧
-        (evalAluBlock (0x04b4 + 60 + 4) fgpBodyF4 rfF).get .x12 =
-          gPtr + BitVec.ofNat 32 (4 * j) := by
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-        (rf_norm [fgpBodyF4]
-         first | rw [eF5, eF3] | rw [BitVec.zero_add, eF15] | assumption)
     rcases eG with ⟨eG1, eG2, eG5, eG6, eG7, eG8, eG9, eG10, eG11, eG12, eG15, eG3, eG26, eG27⟩
     dsimp only at eG1 eG2 eG5 eG6 eG7 eG8 eG9 eG10 eG11 eG12 eG15 eG3 eG26 eG27
-    simp only [hG_in.1, hG_in.2.1, hG_in.2.2.1, hG_in.2.2.2.1, hG_in.2.2.2.2.1, hG_in.2.2.2.2.2.1,
-      hG_in.2.2.2.2.2.2.1, hG_in.2.2.2.2.2.2.2.1, hG_in.2.2.2.2.2.2.2.2.1,
-      hG_in.2.2.2.2.2.2.2.2.2.1, hG_in.2.2.2.2.2.2.2.2.2.2.1, hG_in.2.2.2.2.2.2.2.2.2.2.2.1,
-      hG_in.2.2.2.2.2.2.2.2.2.2.2.2.1, hG_in.2.2.2.2.2.2.2.2.2.2.2.2.2]
+    simp only [fgpBodyF4, evalAluBlock, stepAluOp, rf_get_set, rf_get_x0, BitVec.zero_add,
+      ne_eq, reduceCtorEq, not_false_eq_true, and_true, ↓reduceIte,
+      eF1, eF2, eF5, eF6, eF8, eF9, heF10, eF11, eF12, eF13, eF14, eF15, eF3, eF26, eF27]
       at eG1 eG2 eG5 eG6 eG7 eG8 eG9 eG10 eG11 eG12 eG15 eG3 eG26 eG27
     have heG12 : rfG.get .x12 = gPtr + BitVec.ofNat 32 (4 * (j + 1)) := by
       rw [eG12]
@@ -1120,8 +971,8 @@ private theorem sg_update_fg_pair_loop {n : Nat} {sp0 outPtr fPtr gPtr retPc u v
           show m + 1 - 1 = m from Nat.add_sub_cancel m 1, fgp_bge_nonneg (by omega)]
         rfl⟩))⟩
       (fun _ => ⟨by decide, by decide, by decide⟩) ?_
-    have hmacF := fgp_mac_alt_u u v (fWs[j]'hfJ) (gWs[j]'hgJ) (d.regs.get .x5) huv hcF
-    have hmacG := fgp_mac_alt_u q r (fWs[j]'hfJ) (gWs[j]'hgJ) (d.regs.get .x6) hqr hcG
+    have hmacF := signed_mac2_u_alt_exact u v (fWs[j]'hfJ) (gWs[j]'hgJ) (d.regs.get .x5) huv hcF
+    have hmacG := signed_mac2_u_alt_exact q r (fWs[j]'hfJ) (gWs[j]'hgJ) (d.regs.get .x6) hqr hcG
     have hInvF' := fg_step_telescope (u := u) (v := v) (fWs := fWs) (gWs := gWs) (outWs := outCur)
       (j := j - 1) (by omega) (by omega) (by omega)
       (by simpa only [Nat.sub_add_cancel hj1] using hInvF)
@@ -1332,48 +1183,11 @@ theorem sg_update_fg_pair_spec {d : MachineData 32} {tr : LeakTrace 32}
       rw [evalAluBlock_append]
       exact fgpProAB_eval _) fun rfAB eAB => ?_
   rw [show blockBytes (fgpProA ++ fgpProB) = 30 by decide]
-  have hAB_in :
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x8 = u ∧
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x9 = v ∧
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x13 = fWs[0]'(by omega) ∧
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x14 = gWs[0]'(by omega) ∧
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x2 = sp0 - 16#32 ∧
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x6 = BitVec.ofNat 32 n ∧
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x10 = outPtr ∧
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x11 = fPtr ∧
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x12 = gPtr ∧
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x26 = q ∧
-      (((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64 (-16))⟩)] d.regs).set .x13
-        (fWs[0]'(by omega))).set .x14 (gWs[0]'(by omega))).get .x27 = r := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rf_norm [hu]
-    · rf_norm [hv]
-    · rf_norm
-    · rf_norm
-    · rf_norm [hsp, hsp16]
-    · rf_norm [hnReg]
-    · rf_norm [hout]
-    · rf_norm [hfPtr]
-    · rf_norm [hgPtr]
-    · rf_norm [hq]
-    · rf_norm [hr]
   rcases eAB with ⟨eAB2, eAB5, eAB6, eAB7, eAB8, eAB9, eAB10, eAB11, eAB12, eAB13, eAB14,
     eAB26, eAB27⟩
   dsimp only at eAB2 eAB5 eAB6 eAB7 eAB8 eAB9 eAB10 eAB11 eAB12 eAB13 eAB14 eAB26 eAB27
-  simp only [hAB_in.1, hAB_in.2.1, hAB_in.2.2.1, hAB_in.2.2.2.1, hAB_in.2.2.2.2.1,
-    hAB_in.2.2.2.2.2.1,
-    hAB_in.2.2.2.2.2.2.1, hAB_in.2.2.2.2.2.2.2.1, hAB_in.2.2.2.2.2.2.2.2.1,
-    hAB_in.2.2.2.2.2.2.2.2.2.1, hAB_in.2.2.2.2.2.2.2.2.2.2]
+  simp only [evalAluBlock, stepAluOp, rf_get_set, ne_eq, reduceCtorEq, not_false_eq_true,
+    and_true, ↓reduceIte, hu, hv, hsp, hsp16, hnReg, hout, hfPtr, hgPtr, hq, hr]
     at eAB2 eAB5 eAB6 eAB7 eAB8 eAB9 eAB10 eAB11 eAB12 eAB13 eAB14 eAB26 eAB27
   have heAB6 : rfAB.get .x6 = BitVec.ofNat 32 (n - 1) := by
     rw [eAB6]
@@ -1400,14 +1214,22 @@ theorem sg_update_fg_pair_spec {d : MachineData 32} {tr : LeakTrace 32}
     eAB27] at eCD1 eCD2 eCD5 eCD6 eCD7 eCD8 eCD9 eCD10 eCD11 eCD12 eCD26 eCD27
   have hmacF0 := fgp_limb0_mac u v (fWs[0]'(by omega)) (gWs[0]'(by omega)) huv
   have hmacG0 := fgp_limb0_mac q r (fWs[0]'(by omega)) (gWs[0]'(by omega)) hqr
-  have hdivF0 := fg_limb0_div30 hfL hgL hdvdF
-  have hdivG0 := fg_limb0_div30 hfL hgL hdvdG
-  have hInvF0 : (2 ^ 30 : Int) * (evalWords32 (outWs.take 0) : Int) +
-      (2 ^ (32 * 0) : Int) *
-        ((2 ^ 30 : Int) * ((u * fWs[0]'(by omega) + v * gWs[0]'(by omega)).toNat / 2 ^ 30 : Int) +
-          (2 ^ 32 : Int) * (rfCD.get .x5).toInt) =
-      u.toInt * (evalWords32 (fWs.take 1) : Int) + v.toInt * (evalWords32 (gWs.take 1) : Int) := by
-    rw [eCD5]
+  have hInv0 : ∀ (a b c : BitVec 32) (ws : List (BitVec 32)),
+      c = rvMulhsu a (fWs[0]'(by omega)) + rvMulhsu b (gWs[0]'(by omega)) +
+        (if (a * fWs[0]'(by omega) + b * gWs[0]'(by omega)).ult (b * gWs[0]'(by
+          omega)) then 1#32 else 0#32) →
+      ((a * fWs[0]'(by omega) + b * gWs[0]'(by omega)).toNat : Int) + (2 ^ 32 : Int) * c.toInt =
+        a.toInt * ((fWs[0]'(by omega)).toNat : Int) + b.toInt * ((gWs[0]'(by omega)).toNat : Int) →
+      (2 ^ 30 : Int) ∣
+        (a.toInt * evalSigned32 (fWs.take (n + 1)) + b.toInt * evalSigned32 (gWs.take (n + 1))) →
+      (2 ^ 30 : Int) * (evalWords32 (ws.take 0) : Int) +
+        (2 ^ (32 * 0) : Int) *
+          ((2 ^ 30 : Int) * ((a * fWs[0]'(by omega) + b * gWs[0]'(by omega)).toNat / 2 ^ 30 : Int) +
+            (2 ^ 32 : Int) * c.toInt) =
+        a.toInt * (evalWords32 (fWs.take 1) : Int) + b.toInt * (evalWords32 (gWs.take 1) : Int) :=
+          by
+    intro a b c ws _ hmac hdvd
+    have hdiv := fg_limb0_div30 hfL hgL hdvd
     have hf1 : evalWords32 (fWs.take 1) = (fWs[0]'(by omega)).toNat := by
       rw [evalWords32_take_succ fWs (by omega)]
       simp [evalWords32_nil]
@@ -1415,31 +1237,9 @@ theorem sg_update_fg_pair_spec {d : MachineData 32} {tr : LeakTrace 32}
       rw [evalWords32_take_succ gWs (by omega)]
       simp [evalWords32_nil]
     rw [hf1, hg1, List.take_zero, evalWords32_nil]
-    have hsplit : ((u * fWs[0]'(by omega) + v * gWs[0]'(by omega)).toNat : Int) =
-        (2 ^ 30 : Int) * ((u * fWs[0]'(by omega) + v * gWs[0]'(by
-          omega)).toNat / 2 ^ 30 : Int) := by
-      omega
-    dsimp only at hmacF0
     omega
-  have hInvG0 : (2 ^ 30 : Int) * (evalWords32 (gWs.take 0) : Int) +
-      (2 ^ (32 * 0) : Int) *
-        ((2 ^ 30 : Int) * ((q * fWs[0]'(by omega) + r * gWs[0]'(by omega)).toNat / 2 ^ 30 : Int) +
-          (2 ^ 32 : Int) * (rfCD.get .x6).toInt) =
-      q.toInt * (evalWords32 (fWs.take 1) : Int) + r.toInt * (evalWords32 (gWs.take 1) : Int) := by
-    rw [eCD6]
-    have hf1 : evalWords32 (fWs.take 1) = (fWs[0]'(by omega)).toNat := by
-      rw [evalWords32_take_succ fWs (by omega)]
-      simp [evalWords32_nil]
-    have hg1 : evalWords32 (gWs.take 1) = (gWs[0]'(by omega)).toNat := by
-      rw [evalWords32_take_succ gWs (by omega)]
-      simp [evalWords32_nil]
-    rw [hf1, hg1, List.take_zero, evalWords32_nil]
-    have hsplit : ((q * fWs[0]'(by omega) + r * gWs[0]'(by omega)).toNat : Int) =
-        (2 ^ 30 : Int) * ((q * fWs[0]'(by omega) + r * gWs[0]'(by
-          omega)).toNat / 2 ^ 30 : Int) := by
-      omega
-    dsimp only at hmacG0
-    omega
+  have hInvF0 := hInv0 u v (rfCD.get .x5) outWs eCD5 (eCD5 ▸ hmacF0.1) hdvdF
+  have hInvG0 := hInv0 q r (rfCD.get .x6) gWs eCD6 (eCD6 ▸ hmacG0.1) hdvdG
   let stk4' := (stk4.set 0 ((evalAluBlock 0x0460 [(2, ⟨.ADDI .x2 .x2 (.int64
     (-16))⟩)] d.regs).get .x1)).set 1 (rfAB.get .x6)
   refine eventually_mono

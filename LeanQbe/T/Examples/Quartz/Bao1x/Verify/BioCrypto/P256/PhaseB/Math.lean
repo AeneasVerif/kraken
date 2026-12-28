@@ -58,9 +58,8 @@ theorem evalSigned32_append_nonempty (xs ys : List (BitVec 32)) (hy : ys ≠ [])
   induction xs with
   | nil => simp [evalWords32_nil]
   | cons x rest ih =>
-    have hne : rest ++ ys ≠ [] := by simp [hy]
     cases h : rest ++ ys with
-    | nil => exact absurd h hne
+    | nil => exact absurd h (by simp [hy])
     | cons z zs =>
       rw [List.cons_append, h, evalSigned32_cons_cons, ← h, ih, evalWords32_cons]
       have hpow : (2 : Int) ^ (32 * (rest.length + 1)) =
@@ -84,19 +83,17 @@ theorem evalSigned32_eq_evalWords32_sub (ws : List (BitVec 32)) (hne : ws ≠ []
   | cons w rest ih =>
     cases rest with
     | nil =>
-      simp only [evalSigned32, evalWords32_cons, evalWords32_nil, Nat.mul_zero, Nat.add_zero,
-        List.getLast_singleton, List.length_singleton, Nat.mul_one]
       have := w.isLt
-      rw [BitVec.toInt_eq_toNat_cond]
+      simp only [evalSigned32, evalWords32_cons, evalWords32_nil, Nat.mul_zero, Nat.add_zero,
+        List.getLast_singleton, List.length_singleton, Nat.mul_one, BitVec.toInt_eq_toNat_cond]
       split <;> omega
     | cons w2 tl =>
       have hne' : w2 :: tl ≠ [] := by simp
-      rw [evalSigned32_cons_cons, ih hne', evalWords32_cons, List.getLast_cons hne']
-      have hpow : (2 : Int) ^ (32 * ((w :: w2 :: tl).length)) =
-          (2 : Int) ^ 32 * (2 : Int) ^ (32 * (w2 :: tl).length) := by
-        simp only [List.length_cons]
-        rw [Nat.mul_add, Nat.mul_one, Int.pow_add, Int.mul_comm]
-      rw [hpow]
+      rw [evalSigned32_cons_cons, ih hne', evalWords32_cons, List.getLast_cons hne',
+        show (2 : Int) ^ (32 * (w :: w2 :: tl).length) =
+          (2 : Int) ^ 32 * (2 : Int) ^ (32 * (w2 :: tl).length) by
+          simp only [List.length_cons]
+          rw [Nat.mul_add, Nat.mul_one, Int.pow_add, Int.mul_comm]]
       simp only [Int.natCast_add, Int.natCast_mul, Int.natCast_pow,
         show ((2 : Nat) : Int) = 2 from rfl]
       split <;> grind
@@ -109,8 +106,7 @@ theorem evalSigned32_mod_pow32 (ws : List (BitVec 32)) (hne : ws ≠ []) :
     have hw := w.isLt
     cases rest with
     | nil =>
-      simp only [evalSigned32, List.head_cons]
-      rw [BitVec.toInt_eq_toNat_cond]
+      simp only [evalSigned32, List.head_cons, BitVec.toInt_eq_toNat_cond]
       split <;> omega
     | cons w2 tl =>
       simp only [evalSigned32_cons_cons, List.head_cons]
@@ -124,9 +120,7 @@ theorem evalSigned32_bounds (ws : List (BitVec 32)) (hne : ws ≠ []) :
   | nil => exact absurd rfl hne
   | cons w rest ih =>
     cases rest with
-    | nil =>
-      simp only [evalSigned32, List.length_singleton, Nat.mul_one]
-      exact ⟨w.le_toInt, w.toInt_lt⟩
+    | nil => exact ⟨w.le_toInt, w.toInt_lt⟩
     | cons w2 tl =>
       have ⟨hlo, hhi⟩ := ih (by simp)
       have hw := w.isLt
@@ -145,20 +139,41 @@ theorem evalSigned32_neg_iff_last_neg (ws : List (BitVec 32)) (hne : ws ≠ []) 
   have heq := evalSigned32_eq_evalWords32_sub ws hne
   have hlt : (evalWords32 ws : Int) < (2 : Int) ^ (32 * ws.length) := by
     exact_mod_cast evalWords32_lt_pow ws
-  have hnn : (0 : Int) ≤ (evalWords32 ws : Int) := Int.natCast_nonneg _
   rw [heq]
+  split <;> omega
+
+private theorem bv32_mul_ext64_exact (a b : BitVec 32) (p64 : BitVec 64) (av bv : Int)
+    (hp64 : p64.toInt = av * bv)
+    (ha : av % (2 ^ 32 : Int) = (a.toNat : Int))
+    (hb : bv % (2 ^ 32 : Int) = (b.toNat : Int)) :
+    ((a * b).toNat : Int) + (2 ^ 32 : Int) * (p64.extractLsb' 32 32).toInt = av * bv := by
+  have hlt64 := p64.isLt
+  have htop : (p64.extractLsb' 32 32).toNat = p64.toNat / 2 ^ 32 := by
+    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+    exact Nat.mod_eq_of_lt (by omega)
+  have hhi : (p64.extractLsb' 32 32).toInt = (av * bv) / (2 ^ 32 : Int) := by
+    rw [BitVec.toInt_eq_toNat_cond, htop]
+    rw [BitVec.toInt_eq_toNat_cond] at hp64
+    split at hp64 <;> split <;> omega
+  have hlo : ((a * b).toNat : Int) = (av * bv) % (2 ^ 32 : Int) := by
+    rw [Int.mul_emod, ha, hb, BitVec.toNat_mul]
+    exact_mod_cast rfl
+  rw [hlo, hhi]
+  omega
+
+private theorem bv32_toInt_mod_pow32 (x : BitVec 32) : x.toInt % (2 ^ 32 : Int) =
+  (x.toNat : Int) := by
+  have := x.isLt
+  rw [BitVec.toInt_eq_toNat_cond]
   split <;> omega
 
 private theorem int_mul_bounds_63 {a b : Int}
     (ha0 : -(2 ^ 31 : Int) ≤ a) (ha1 : a < (2 ^ 31 : Int))
     (hb0 : -(2 ^ 31 : Int) ≤ b) (hb1 : b < (2 ^ 32 : Int)) :
     -(2 ^ 63 : Int) ≤ a * b ∧ a * b < (2 ^ 63 : Int) := by
-  have hna : a.natAbs ≤ 2 ^ 31 := by omega
-  have hnb : b.natAbs ≤ 2 ^ 32 - 1 := by omega
   have hab : (a * b).natAbs ≤ 2 ^ 31 * (2 ^ 32 - 1) := by
     rw [Int.natAbs_mul]
-    exact Nat.mul_le_mul hna hnb
-  have hlt : 2 ^ 31 * (2 ^ 32 - 1) < 2 ^ 63 := by decide
+    exact Nat.mul_le_mul (by omega) (by omega)
   omega
 
 /-- Exact 32×32 unsigned multiply (`mul` + `mulhu`). -/
@@ -171,15 +186,14 @@ theorem bv32_mul_mulhu_exact (a b : BitVec 32) :
     Nat.lt_of_le_of_lt (Nat.mul_le_mul (by omega : a.toNat ≤ 2 ^ 32 - 1)
       (by omega : b.toNat ≤ 2 ^ 32 - 1)) (by decide)
   have h64 : (a.zeroExtend 64 * b.zeroExtend 64).toNat = a.toNat * b.toNat := by
-    simp only [BitVec.toNat_mul, BitVec.zeroExtend, BitVec.toNat_setWidth]
-    rw [Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 64),
+    simp only [BitVec.toNat_mul, BitVec.zeroExtend, BitVec.toNat_setWidth,
+      Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 64),
       Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64), Nat.mod_eq_of_lt hprod]
   have hhi : ((a.zeroExtend 64 * b.zeroExtend 64).extractLsb' 32 32).toNat =
       (a.toNat * b.toNat) / 2 ^ 32 := by
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, h64]
     exact Nat.mod_eq_of_lt (by omega)
-  have hlo : (a * b).toNat = (a.toNat * b.toNat) % 2 ^ 32 := BitVec.toNat_mul a b
-  rw [hlo, hhi]
+  rw [BitVec.toNat_mul, hhi]
   omega
 
 /-- Exact 32×32 signed×unsigned multiply (`mul` + `mulhsu`). -/
@@ -187,41 +201,16 @@ theorem bv32_mul_mulhsu_exact (s u : BitVec 32) :
     ((s * u).toNat : Int) +
       (2 ^ 32 : Int) * ((s.signExtend 64 * u.zeroExtend 64).extractLsb' 32 32).toInt =
       s.toInt * (u.toNat : Int) := by
-  have hsLo := s.le_toInt
-  have hsHi := s.toInt_lt
   have hu := u.isLt
-  have ⟨hprodLo, hprodHi⟩ := int_mul_bounds_63 (a := s.toInt) (b := (u.toNat : Int))
-    hsLo hsHi (by omega) (by omega)
-  have h64 : (s.signExtend 64 * u.zeroExtend 64).toInt = s.toInt * (u.toNat : Int) := by
-    have hs64 : (s.signExtend 64).toInt = s.toInt := BitVec.toInt_signExtend_of_le (by decide)
-    have hu64 : (u.zeroExtend 64).toInt = (u.toNat : Int) := by
-      rw [BitVec.toInt_eq_toNat_cond, BitVec.zeroExtend, BitVec.toNat_setWidth,
-        Nat.mod_eq_of_lt (by omega : u.toNat < 2 ^ 64)]
-      split <;> omega
-    rw [BitVec.toInt_mul, hs64, hu64, Int.bmod_def]
-    omega
-  have hhi : ((s.signExtend 64 * u.zeroExtend 64).extractLsb' 32 32).toInt =
-      (s.toInt * (u.toNat : Int)) / (2 ^ 32 : Int) := by
-    have htop : ((s.signExtend 64 * u.zeroExtend 64).extractLsb' 32 32).toNat =
-        (s.signExtend 64 * u.zeroExtend 64).toNat / 2 ^ 32 := by
-      simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
-      have hlt64 := (s.signExtend 64 * u.zeroExtend 64).isLt
-      exact Nat.mod_eq_of_lt (by omega)
-    rw [BitVec.toInt_eq_toNat_cond, htop]
-    have h64c := h64
-    rw [BitVec.toInt_eq_toNat_cond] at h64c
-    have hlt64 := (s.signExtend 64 * u.zeroExtend 64).isLt
-    split at h64c <;> split <;> omega
-  have hlo : ((s * u).toNat : Int) = (s.toInt * (u.toNat : Int)) % (2 ^ 32 : Int) := by
-    have hsMod : s.toInt % (2 ^ 32 : Int) = (s.toNat : Int) := by
-      have := s.isLt
-      rw [BitVec.toInt_eq_toNat_cond]
-      split <;> omega
-    have huMod : (u.toNat : Int) % (2 ^ 32 : Int) = (u.toNat : Int) :=
-      Int.emod_eq_of_lt (Int.natCast_nonneg _) (by exact_mod_cast hu)
-    rw [Int.mul_emod, hsMod, huMod, BitVec.toNat_mul]
-    exact_mod_cast rfl
-  rw [hlo, hhi]
+  have ⟨_, _⟩ := int_mul_bounds_63 s.le_toInt s.toInt_lt (by omega) (by omega : (u.toNat : Int) <
+    2 ^ 32)
+  refine bv32_mul_ext64_exact s u _ s.toInt (u.toNat : Int) ?_ (bv32_toInt_mod_pow32 s)
+    (Int.emod_eq_of_lt (Int.natCast_nonneg _) (by exact_mod_cast hu))
+  have hu64 : (u.zeroExtend 64).toInt = (u.toNat : Int) := by
+    rw [BitVec.toInt_eq_toNat_cond, BitVec.zeroExtend, BitVec.toNat_setWidth,
+      Nat.mod_eq_of_lt (by omega : u.toNat < 2 ^ 64)]
+    split <;> omega
+  rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by decide), hu64, Int.bmod_def]
   omega
 
 /-- Exact 32×32 signed×signed multiply (`mul` + `mulh`). -/
@@ -229,36 +218,13 @@ theorem bv32_mul_mulh_exact (s t : BitVec 32) :
     ((s * t).toNat : Int) +
       (2 ^ 32 : Int) * ((s.signExtend 64 * t.signExtend 64).extractLsb' 32 32).toInt =
       s.toInt * t.toInt := by
-  have hsLo := s.le_toInt
-  have hsHi := s.toInt_lt
-  have htLo := t.le_toInt
-  have htHi := t.toInt_lt
-  have ⟨hprodLo, hprodHi⟩ := int_mul_bounds_63 (a := s.toInt) (b := t.toInt)
-    hsLo hsHi htLo (by omega)
-  have h64 : (s.signExtend 64 * t.signExtend 64).toInt = s.toInt * t.toInt := by
-    rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by decide),
-      BitVec.toInt_signExtend_of_le (by decide), Int.bmod_def]
-    omega
-  have hhi : ((s.signExtend 64 * t.signExtend 64).extractLsb' 32 32).toInt =
-      (s.toInt * t.toInt) / (2 ^ 32 : Int) := by
-    have htop : ((s.signExtend 64 * t.signExtend 64).extractLsb' 32 32).toNat =
-        (s.signExtend 64 * t.signExtend 64).toNat / 2 ^ 32 := by
-      simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
-      have hlt64 := (s.signExtend 64 * t.signExtend 64).isLt
-      exact Nat.mod_eq_of_lt (by omega)
-    rw [BitVec.toInt_eq_toNat_cond, htop]
-    have h64c := h64
-    rw [BitVec.toInt_eq_toNat_cond] at h64c
-    have hlt64 := (s.signExtend 64 * t.signExtend 64).isLt
-    split at h64c <;> split <;> omega
-  have hlo : ((s * t).toNat : Int) = (s.toInt * t.toInt) % (2 ^ 32 : Int) := by
-    have hMod : ∀ x : BitVec 32, x.toInt % (2 ^ 32 : Int) = (x.toNat : Int) := fun x => by
-      have := x.isLt
-      rw [BitVec.toInt_eq_toNat_cond]
-      split <;> omega
-    rw [Int.mul_emod, hMod s, hMod t, BitVec.toNat_mul]
-    exact_mod_cast rfl
-  rw [hlo, hhi]
+  have ⟨_, _⟩ := int_mul_bounds_63 s.le_toInt s.toInt_lt t.le_toInt (by
+    have := t.toInt_lt
+    omega)
+  refine bv32_mul_ext64_exact s t _ s.toInt t.toInt ?_ (bv32_toInt_mod_pow32 s)
+    (bv32_toInt_mod_pow32 t)
+  rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by decide),
+    BitVec.toInt_signExtend_of_le (by decide), Int.bmod_def]
   omega
 
 /-- Exact `srai(cin, 31) + sltu(lo + cin, cin)` carry identity for adding a signed 32-bit carry
@@ -279,16 +245,61 @@ theorem signed_add_carry_exact (lo cin : BitVec 32) :
   have hadd := u32_add_carry_spec cin lo
   rw [BitVec.add_comm cin lo] at hadd
   have hcb : (if (lo + cin).ult cin then 1#32 else 0#32).toInt =
-      ((if (lo + cin).ult cin then 1#32 else 0#32).toNat : Int) := by
-    split <;> decide
+      ((if (lo + cin).ult cin then 1#32 else 0#32).toNat : Int) := by split <;> decide
   have hci : (cin.sshiftRight 31 + (if (lo + cin).ult cin then 1#32 else 0#32)).toInt =
       (cin.sshiftRight 31).toInt + (if (lo + cin).ult cin then 1#32 else 0#32).toInt := by
     rw [BitVec.toInt_add, Int.bmod_def, hsr, hcb]
-    have hc1 : (if (lo + cin).ult cin then 1#32 else 0#32).toNat ≤ 1 := hadd.2
+    have := hadd.2
     split <;> omega
   rw [hci, hsr, hcb]
   have hciCond := BitVec.toInt_eq_toNat_cond cin
   split at hciCond <;> (split <;> omega)
+
+private theorem signed_mac2_step_core (p1 h1 p2 h2 cin : BitVec 32) (t1 t2 : Int) (B : Nat)
+    (hB : B < 2 ^ 31)
+    (hm1 : (p1.toNat : Int) + (2 ^ 32 : Int) * h1.toInt = t1)
+    (hm2 : (p2.toNat : Int) + (2 ^ 32 : Int) * h2.toInt = t2)
+    (hsum : (t1 + t2 + cin.toInt).natAbs ≤ B * 2 ^ 32) :
+    let lo1 := p1 + p2
+    let c1 : BitVec 32 := if lo1.ult p2 then 1#32 else 0#32
+    let lo2 := lo1 + cin
+    let c2 : BitVec 32 := if lo2.ult cin then 1#32 else 0#32
+    let cout := cin.sshiftRight 31 + (h1 + h2) + c1 + c2
+    (lo2.toNat : Int) + (2 ^ 32 : Int) * cout.toInt = t1 + t2 + cin.toInt ∧
+    cout.toInt.natAbs ≤ B := by
+  dsimp only
+  have ha1 := u32_add_carry_spec p2 p1
+  rw [BitVec.add_comm p2 p1] at ha1
+  have ha2 := signed_add_carry_exact (p1 + p2) cin
+  have hc1i : (if (p1 + p2).ult p2 then 1#32 else 0#32).toInt =
+      ((if (p1 + p2).ult p2 then 1#32 else 0#32).toNat : Int) := by split <;> decide
+  have hlo2 := (p1 + p2 + cin).isLt
+  have hsumEq : (h1.toInt + h2.toInt + (if (p1 + p2).ult p2 then 1#32 else 0#32).toInt +
+      (cin.sshiftRight 31 + (if (p1 + p2 + cin).ult cin then 1#32 else 0#32)).toInt) *
+      (2 ^ 32 : Int) = t1 + t2 + cin.toInt - ((p1 + p2 + cin).toNat : Int) := by
+    have := ha2.1
+    omega
+  have hbound : (h1.toInt + h2.toInt + (if (p1 + p2).ult p2 then 1#32 else 0#32).toInt +
+      (cin.sshiftRight 31 + (if (p1 + p2 + cin).ult cin then 1#32 else 0#32)).toInt).natAbs ≤ B :=
+        by
+    omega
+  have hre : cin.sshiftRight 31 + (h1 + h2) + (if (p1 + p2).ult p2 then 1#32 else 0#32) +
+      (if (p1 + p2 + cin).ult cin then 1#32 else 0#32) =
+      h1 + h2 + (if (p1 + p2).ult p2 then 1#32 else 0#32) +
+      (cin.sshiftRight 31 + (if (p1 + p2 + cin).ult cin then 1#32 else 0#32)) := by ac_rfl
+  have hbmod : ∀ a b : Int,
+      (a.bmod (2 ^ 32 : Nat) + b).bmod (2 ^ 32 : Nat) = (a + b).bmod (2 ^ 32 : Nat) := fun a b => by
+    simp only [Int.bmod_def]
+    omega
+  have hcout : (cin.sshiftRight 31 + (h1 + h2) + (if (p1 + p2).ult p2 then 1#32 else 0#32) +
+      (if (p1 + p2 + cin).ult cin then 1#32 else 0#32)).toInt =
+      h1.toInt + h2.toInt + (if (p1 + p2).ult p2 then 1#32 else 0#32).toInt +
+      (cin.sshiftRight 31 + (if (p1 + p2 + cin).ult cin then 1#32 else 0#32)).toInt := by
+    rw [hre, BitVec.toInt_add, BitVec.toInt_add, BitVec.toInt_add, hbmod, Int.add_assoc, hbmod,
+      ← Int.add_assoc, Int.bmod_def]
+    omega
+  rw [hcout]
+  exact ⟨by omega, hbound⟩
 
 /-- Exact signed 2-term unsigned-limb MAC step matching `sg_update_fg`, `sg_update_fg_pair`,
 `.Lde_mac8`, and `ct_de_unred` (`mul` + `mulhsu` + carry `cin`). -/
@@ -307,108 +318,18 @@ theorem signed_mac2_u_step_exact (u v x y cin : BitVec 32)
     (lo2.toNat : Int) + (2 ^ 32 : Int) * cout.toInt =
       u.toInt * (x.toNat : Int) + v.toInt * (y.toNat : Int) + cin.toInt ∧
     cout.toInt.natAbs ≤ 2 ^ 30 := by
-  dsimp only
-  have hm1 := bv32_mul_mulhsu_exact u x
-  have hm2 := bv32_mul_mulhsu_exact v y
-  have ha1 := u32_add_carry_spec (v * y) (u * x)
-  rw [BitVec.add_comm (v * y) (u * x)] at ha1
-  have ha2 := signed_add_carry_exact (u * x + v * y) cin
+  refine signed_mac2_step_core (u * x) _ (v * y) _ cin _ _ (2 ^ 30) (by decide)
+    (bv32_mul_mulhsu_exact u x) (bv32_mul_mulhsu_exact v y) ?_
   have hx := x.isLt
   have hy := y.isLt
-  have hprod1 : (u.toInt * (x.toNat : Int)).natAbs ≤ u.toInt.natAbs * (2 ^ 32 - 1) := by
+  have hp1 : (u.toInt * (x.toNat : Int)).natAbs ≤ u.toInt.natAbs * (2 ^ 32 - 1) := by
     rw [Int.natAbs_mul]
     exact Nat.mul_le_mul_left _ (by omega)
-  have hprod2 : (v.toInt * (y.toNat : Int)).natAbs ≤ v.toInt.natAbs * (2 ^ 32 - 1) := by
+  have hp2 : (v.toInt * (y.toNat : Int)).natAbs ≤ v.toInt.natAbs * (2 ^ 32 - 1) := by
     rw [Int.natAbs_mul]
     exact Nat.mul_le_mul_left _ (by omega)
-  have hsum : (u.toInt * (x.toNat : Int) + v.toInt * (y.toNat : Int) + cin.toInt).natAbs ≤
-      2 ^ 30 * 2 ^ 32 := by
-    have h1 := Nat.mul_le_mul_right (2 ^ 32 - 1) huv
-    rw [Nat.add_mul] at h1
-    omega
-  have hh1 : ((u.signExtend 64 * x.zeroExtend 64).extractLsb' 32 32).toInt.natAbs ≤ 2 ^ 30 := by
-    have := (u * x).isLt
-    have h1 := Nat.mul_le_mul_right (2 ^ 32 - 1) (show u.toInt.natAbs ≤ 2 ^ 30 by omega)
-    omega
-  have hh2 : ((v.signExtend 64 * y.zeroExtend 64).extractLsb' 32 32).toInt.natAbs ≤ 2 ^ 30 := by
-    have := (v * y).isLt
-    have h2 := Nat.mul_le_mul_right (2 ^ 32 - 1) (show v.toInt.natAbs ≤ 2 ^ 30 by omega)
-    omega
-  have hc1i : (if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toInt =
-      ((if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toNat : Int) := by
-    split <;> decide
-  have hc2i : (if (u * x + v * y + cin).ult cin then 1#32 else 0#32).toInt =
-      ((if (u * x + v * y + cin).ult cin then 1#32 else 0#32).toNat : Int) := by
-    split <;> decide
-  have hsr : (cin.sshiftRight 31).toInt = if cin.toInt < 0 then -1 else 0 := by
-    have := cin.le_toInt
-    have := cin.toInt_lt
-    rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]
-    split <;> omega
-  have hsumInt :
-      ((u.signExtend 64 * x.zeroExtend 64).extractLsb' 32 32).toInt +
-      ((v.signExtend 64 * y.zeroExtend 64).extractLsb' 32 32).toInt +
-      (if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toInt +
-      (cin.sshiftRight 31 + (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)).toInt =
-      (u.toInt * (x.toNat : Int) + v.toInt * (y.toNat : Int) + cin.toInt -
-        ((u * x + v * y + cin).toNat : Int)) / (2 ^ 32 : Int) := by
-    have := ha2.1
-    omega
-  have hbound :
-      (((u.signExtend 64 * x.zeroExtend 64).extractLsb' 32 32).toInt +
-       ((v.signExtend 64 * y.zeroExtend 64).extractLsb' 32 32).toInt +
-       (if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toInt +
-       (cin.sshiftRight 31 +
-         (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)).toInt).natAbs ≤ 2 ^ 30 := by
-    have hlo2 := (u * x + v * y + cin).isLt
-    have hdiv : ((u.toInt * (x.toNat : Int) + v.toInt * (y.toNat : Int) + cin.toInt -
-        ((u * x + v * y + cin).toNat : Int))).natAbs ≤ 2 ^ 30 * 2 ^ 32 + 2 ^ 32 - 1 := by omega
-    rw [hsumInt]
-    have h2 : (2 ^ 32 : Int) * ((u.toInt * (x.toNat : Int) + v.toInt * (y.toNat : Int) +
-        cin.toInt - ((u * x + v * y + cin).toNat : Int)) / (2 ^ 32 : Int)) =
-        u.toInt * (x.toNat : Int) + v.toInt * (y.toNat : Int) + cin.toInt -
-          ((u * x + v * y + cin).toNat : Int) := by
-      rw [← hsumInt]
-      have := ha2.1
-      omega
-    omega
-  have hcout :
-      (cin.sshiftRight 31 +
-        ((u.signExtend 64 * x.zeroExtend 64).extractLsb' 32 32 +
-         (v.signExtend 64 * y.zeroExtend 64).extractLsb' 32 32) +
-        (if (u * x + v * y).ult (v * y) then 1#32 else 0#32) +
-        (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)).toInt =
-      ((u.signExtend 64 * x.zeroExtend 64).extractLsb' 32 32).toInt +
-      ((v.signExtend 64 * y.zeroExtend 64).extractLsb' 32 32).toInt +
-      (if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toInt +
-      (cin.sshiftRight 31 + (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)).toInt := by
-    have hre' : cin.sshiftRight 31 +
-        ((u.signExtend 64 * x.zeroExtend 64).extractLsb' 32 32 +
-         (v.signExtend 64 * y.zeroExtend 64).extractLsb' 32 32) +
-        (if (u * x + v * y).ult (v * y) then 1#32 else 0#32) +
-        (if (u * x + v * y + cin).ult cin then 1#32 else 0#32) =
-      (u.signExtend 64 * x.zeroExtend 64).extractLsb' 32 32 +
-        (v.signExtend 64 * y.zeroExtend 64).extractLsb' 32 32 +
-        (if (u * x + v * y).ult (v * y) then 1#32 else 0#32) +
-        (cin.sshiftRight 31 + (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)) := by
-      ac_rfl
-    rw [hre']
-    have hmod : ∀ a b : BitVec 32, (a + b).toInt = (a.toInt + b.toInt).bmod (2 ^ 32) :=
-      BitVec.toInt_add
-    have hc1n := ha1.2
-    have h2b := ha2.2
-    have hbmod_add : ∀ a b : Int,
-        ((a.bmod (2 ^ 32 : Nat) + b).bmod (2 ^ 32 : Nat)) = (a + b).bmod (2 ^ 32 : Nat) :=
-      fun a b => by
-        simp only [Int.bmod_def]
-        omega
-    rw [hmod, hmod, hmod, hbmod_add, Int.add_assoc, hbmod_add, ← Int.add_assoc, Int.bmod_def]
-    have hlo2 := (u * x + v * y + cin).isLt
-    have := ha2.1
-    omega
-  rw [hcout]
-  refine ⟨?_, hbound⟩
-  have := ha2.1
+  have h1 := Nat.mul_le_mul_right (2 ^ 32 - 1) huv
+  rw [Nat.add_mul] at h1
   omega
 
 /-- Exact signed 2-term signed-top-limb MAC step (`mul` + `mulh` + carry `cin`). -/
@@ -427,70 +348,20 @@ theorem signed_mac2_s_step_exact (u v x y cin : BitVec 32)
     (lo2.toNat : Int) + (2 ^ 32 : Int) * cout.toInt =
       u.toInt * x.toInt + v.toInt * y.toInt + cin.toInt ∧
     cout.toInt.natAbs ≤ 2 ^ 29 + 1 := by
-  dsimp only
-  have hm1 := bv32_mul_mulh_exact u x
-  have hm2 := bv32_mul_mulh_exact v y
-  have ha1 := u32_add_carry_spec (v * y) (u * x)
-  rw [BitVec.add_comm (v * y) (u * x)] at ha1
-  have ha2 := signed_add_carry_exact (u * x + v * y) cin
-  have hx0 := x.le_toInt
-  have hx1 := x.toInt_lt
-  have hy0 := y.le_toInt
-  have hy1 := y.toInt_lt
-  have hprod1 : (u.toInt * x.toInt).natAbs ≤ u.toInt.natAbs * 2 ^ 31 := by
+  refine signed_mac2_step_core (u * x) _ (v * y) _ cin _ _ (2 ^ 29 + 1) (by decide)
+    (bv32_mul_mulh_exact u x) (bv32_mul_mulh_exact v y) ?_
+  have := x.le_toInt
+  have := x.toInt_lt
+  have := y.le_toInt
+  have := y.toInt_lt
+  have hp1 : (u.toInt * x.toInt).natAbs ≤ u.toInt.natAbs * 2 ^ 31 := by
     rw [Int.natAbs_mul]
     exact Nat.mul_le_mul_left _ (by omega)
-  have hprod2 : (v.toInt * y.toInt).natAbs ≤ v.toInt.natAbs * 2 ^ 31 := by
+  have hp2 : (v.toInt * y.toInt).natAbs ≤ v.toInt.natAbs * 2 ^ 31 := by
     rw [Int.natAbs_mul]
     exact Nat.mul_le_mul_left _ (by omega)
-  have hsum : (u.toInt * x.toInt + v.toInt * y.toInt + cin.toInt).natAbs ≤
-      2 ^ 30 * 2 ^ 31 + 2 ^ 30 := by
-    have h1 := Nat.mul_le_mul_right (2 ^ 31) huv
-    rw [Nat.add_mul] at h1
-    omega
-  have hc1i : (if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toInt =
-      ((if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toNat : Int) := by
-    split <;> decide
-  have hbound :
-      (((u.signExtend 64 * x.signExtend 64).extractLsb' 32 32).toInt +
-       ((v.signExtend 64 * y.signExtend 64).extractLsb' 32 32).toInt +
-       (if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toInt +
-       (cin.sshiftRight 31 +
-         (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)).toInt).natAbs ≤ 2 ^ 29 + 1 := by
-    have hlo2 := (u * x + v * y + cin).isLt
-    have := ha2.1
-    omega
-  have hre' : cin.sshiftRight 31 +
-      ((u.signExtend 64 * x.signExtend 64).extractLsb' 32 32 +
-       (v.signExtend 64 * y.signExtend 64).extractLsb' 32 32) +
-      (if (u * x + v * y).ult (v * y) then 1#32 else 0#32) +
-      (if (u * x + v * y + cin).ult cin then 1#32 else 0#32) =
-    (u.signExtend 64 * x.signExtend 64).extractLsb' 32 32 +
-      (v.signExtend 64 * y.signExtend 64).extractLsb' 32 32 +
-      (if (u * x + v * y).ult (v * y) then 1#32 else 0#32) +
-      (cin.sshiftRight 31 + (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)) := by
-    ac_rfl
-  have hbmod_add : ∀ a b : Int,
-      ((a.bmod (2 ^ 32 : Nat) + b).bmod (2 ^ 32 : Nat)) = (a + b).bmod (2 ^ 32 : Nat) :=
-    fun a b => by
-      simp only [Int.bmod_def]
-      omega
-  have hcout :
-      (cin.sshiftRight 31 +
-        ((u.signExtend 64 * x.signExtend 64).extractLsb' 32 32 +
-         (v.signExtend 64 * y.signExtend 64).extractLsb' 32 32) +
-        (if (u * x + v * y).ult (v * y) then 1#32 else 0#32) +
-        (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)).toInt =
-      ((u.signExtend 64 * x.signExtend 64).extractLsb' 32 32).toInt +
-      ((v.signExtend 64 * y.signExtend 64).extractLsb' 32 32).toInt +
-      (if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toInt +
-      (cin.sshiftRight 31 + (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)).toInt := by
-    rw [hre', BitVec.toInt_add, BitVec.toInt_add, BitVec.toInt_add, hbmod_add,
-      Int.add_assoc, hbmod_add, ← Int.add_assoc, Int.bmod_def]
-    omega
-  rw [hcout]
-  refine ⟨?_, hbound⟩
-  have := ha2.1
+  have h1 := Nat.mul_le_mul_right (2 ^ 31) huv
+  rw [Nat.add_mul] at h1
   omega
 
 private theorem bv32_or_shift_toNat (a b : BitVec 32) (k : Nat) (hk : k ≤ 32)
@@ -554,7 +425,10 @@ private theorem bv32_or_shift_toNat (a b : BitVec 32) (k : Nat) (hk : k ≤ 32)
         BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq, hdiv, hbm]
   rw [heq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
 
-/-- Exact 30-bit limb extraction matching BLEP-001 split shift `srli 16; srli 14; slli 2; or`. -/
+/-- Exact 30-bit limb extraction matching BLEP-001 split shift `srli 16
+srli 14
+slli 2
+or`. -/
 theorem shift30_limb_combine_u (lo hi : BitVec 32) :
     (((lo >>> 16) >>> 14) ||| (hi <<< 2)).toNat =
       lo.toNat / 2 ^ 30 + 4 * (hi.toNat % 2 ^ 30) := by
@@ -575,7 +449,9 @@ theorem shift30_limb_combine_s (lo hi : BitVec 32) (hhi : hi.toInt.natAbs < 2 ^ 
   rw [BitVec.toInt_eq_toNat_cond, hu]
   split at hhiCond <;> (split <;> omega)
 
-/-- Exact 24-bit limb extraction matching `mul_inv2_88_n` (`srli 24; slli 8; or`). -/
+/-- Exact 24-bit limb extraction matching `mul_inv2_88_n` (`srli 24
+                                                           slli 8
+                                                           or`). -/
 theorem shift24_limb_combine_u (lo hi : BitVec 32) :
     ((lo >>> 24) ||| (hi <<< 8)).toNat =
       lo.toNat / 2 ^ 24 + 256 * (hi.toNat % 2 ^ 24) := by
@@ -692,6 +568,39 @@ theorem ct_promote_n_math {ws : List (BitVec 32)} (hlen : ws.length = 8)
     rw [Nat.mod_eq_of_lt hlt256]
     exact ⟨by omega, by rw [heq]⟩
 
+private theorem montRedPow2_spec (k : Nat) (hk : k ≤ 32) (T : Nat) :
+    let m := ((T % 2 ^ k) * n256MontN0_32) % 2 ^ k
+    2 ^ k * ((T + m * n256) / 2 ^ k) = T + m * n256 ∧
+    (2 ^ k * ((T + m * n256) / 2 ^ k)) % n256 = T % n256 ∧
+    (T < n256 → (T + m * n256) / 2 ^ k < n256) := by
+  dsimp only
+  let m := ((T % 2 ^ k) * n256MontN0_32) % 2 ^ k
+  have hinv : (n256MontN0_32 * n256 + 1) % 2 ^ k = 0 := by
+    rw [Nat.mul_comm, ← Nat.mod_mod_of_dvd _ (Nat.pow_dvd_pow 2 hk), n256MontN0_32_spec,
+      Nat.zero_mod]
+  have hmod : (T + m * n256) % 2 ^ k = 0 := by
+    have h1 : (m * n256) % 2 ^ k = (T * (n256MontN0_32 * n256)) % 2 ^ k := by
+      rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod, Nat.mul_assoc,
+        Nat.mul_mod (T % 2 ^ k), Nat.mod_mod, ← Nat.mul_mod]
+    rw [Nat.add_mod, h1, ← Nat.add_mod,
+      show T + T * (n256MontN0_32 * n256) = T * (n256MontN0_32 * n256 + 1) by grind,
+      Nat.mul_mod, hinv, Nat.mul_zero, Nat.zero_mod]
+  have hex : 2 ^ k * ((T + m * n256) / 2 ^ k) = T + m * n256 := by
+    have hdm := Nat.div_add_mod (T + m * n256) (2 ^ k)
+    omega
+  refine ⟨hex, by rw [hex, Nat.add_mul_mod_self_right], fun hT => ?_⟩
+  have hm : m < 2 ^ k := Nat.mod_lt _ (Nat.two_pow_pos k)
+  have hmul : m * n256 ≤ (2 ^ k - 1) * n256 := Nat.mul_le_mul_right n256 (by omega)
+  have h2k : 1 ≤ 2 ^ k := Nat.two_pow_pos k
+  have hsum : 2 ^ k * ((T + m * n256) / 2 ^ k) < 2 ^ k * n256 := by
+    rw [hex]
+    have : n256 + (2 ^ k - 1) * n256 = 2 ^ k * n256 := by
+      have : 1 + (2 ^ k - 1) = 2 ^ k := by omega
+      calc n256 + (2 ^ k - 1) * n256 = (1 + (2 ^ k - 1)) * n256 := by rw [Nat.add_mul, Nat.one_mul]
+        _ = 2 ^ k * n256 := by rw [this]
+    omega
+  exact Nat.lt_of_mul_lt_mul_left hsum
+
 /-- Single 32-bit Montgomery reduction step mod `n256`: `(T + m * n256) / 2^32` for
 `m = (T % 2^32 * n256MontN0_32) % 2^32`. -/
 def montRed32N (T : Nat) : Nat :=
@@ -701,40 +610,11 @@ def montRed32N (T : Nat) : Nat :=
 theorem montRed32N_exact (T : Nat) :
     let m := ((T % 2 ^ 32) * n256MontN0_32) % 2 ^ 32
     2 ^ 32 * montRed32N T = T + m * n256 ∧
-    (2 ^ 32 * montRed32N T) % n256 = T % n256 := by
-  dsimp only [montRed32N]
-  let m := ((T % 2 ^ 32) * n256MontN0_32) % 2 ^ 32
-  have hinv : (n256MontN0_32 * n256 + 1) % 2 ^ 32 = 0 := by
-    rw [Nat.mul_comm]
-    exact n256MontN0_32_spec
-  have hmod : (T + m * n256) % 2 ^ 32 = 0 := by
-    have h1 : (m * n256) % 2 ^ 32 = (T * (n256MontN0_32 * n256)) % 2 ^ 32 := by
-      rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod, Nat.mul_assoc,
-        Nat.mul_mod (T % 2 ^ 32), Nat.mod_mod, ← Nat.mul_mod]
-    rw [Nat.add_mod, h1, ← Nat.add_mod,
-      show T + T * (n256MontN0_32 * n256) = T * (n256MontN0_32 * n256 + 1) by
-        rw [Nat.mul_add, Nat.mul_one, Nat.add_comm],
-      Nat.mul_mod, hinv, Nat.mul_zero, Nat.zero_mod]
-  have hex : 2 ^ 32 * ((T + m * n256) / 2 ^ 32) = T + m * n256 := by
-    have hdm := Nat.div_add_mod (T + m * n256) (2 ^ 32)
-    rw [hmod, Nat.add_zero] at hdm
-    exact hdm
-  exact ⟨hex, by rw [hex, Nat.add_mul_mod_self_right]⟩
+    (2 ^ 32 * montRed32N T) % n256 = T % n256 :=
+  ⟨(montRedPow2_spec 32 (by decide) T).1, (montRedPow2_spec 32 (by decide) T).2.1⟩
 
-theorem montRed32N_lt_n256 {T : Nat} (hT : T < n256) : montRed32N T < n256 := by
-  have ⟨hex, _⟩ := montRed32N_exact T
-  have hm : ((T % 2 ^ 32) * n256MontN0_32) % 2 ^ 32 < 2 ^ 32 := Nat.mod_lt _ (by decide)
-  have hmul : (((T % 2 ^ 32) * n256MontN0_32) % 2 ^ 32) * n256 ≤ (2 ^ 32 - 1) * n256 :=
-    Nat.mul_le_mul_right n256 (by omega)
-  have hsum : T + (((T % 2 ^ 32) * n256MontN0_32) % 2 ^ 32) * n256 < 2 ^ 32 * n256 := by
-    have h1 : n256 + (2 ^ 32 - 1) * n256 = 2 ^ 32 * n256 := by
-      have : 1 + (2 ^ 32 - 1) = 2 ^ 32 := by decide
-      calc n256 + (2 ^ 32 - 1) * n256 = (1 + (2 ^ 32 - 1)) * n256 := by rw [Nat.add_mul,
-        Nat.one_mul]
-        _ = 2 ^ 32 * n256 := by rw [this]
-    omega
-  rw [← hex] at hsum
-  exact Nat.lt_of_mul_lt_mul_left hsum
+theorem montRed32N_lt_n256 {T : Nat} (hT : T < n256) : montRed32N T < n256 :=
+  (montRedPow2_spec 32 (by decide) T).2.2 hT
 
 /-- Exact 24-bit Montgomery reduction step mod `n256` in `mul_inv2_88_n`. -/
 def montRed24N (T : Nat) : Nat :=
@@ -745,36 +625,9 @@ theorem montRed24N_spec {T : Nat} (hT : T < n256) :
     let m := ((T % 2 ^ 24) * n256MontN0_32) % 2 ^ 24
     2 ^ 24 * montRed24N T = T + m * n256 ∧
     montRed24N T < n256 ∧
-    (2 ^ 24 * montRed24N T) % n256 = T % n256 := by
-  dsimp only [montRed24N]
-  let m := ((T % 2 ^ 24) * n256MontN0_32) % 2 ^ 24
-  have hinv : (n256MontN0_32 * n256 + 1) % 2 ^ 24 = 0 := by
-    have h32 := n256MontN0_32_spec
-    have hdvd : 2 ^ 24 ∣ 2 ^ 32 := Nat.pow_dvd_pow 2 (by decide)
-    rw [Nat.mul_comm, ← Nat.mod_mod_of_dvd _ hdvd, h32]
-  have hmod : (T + m * n256) % 2 ^ 24 = 0 := by
-    have h1 : (m * n256) % 2 ^ 24 = (T * (n256MontN0_32 * n256)) % 2 ^ 24 := by
-      rw [Nat.mul_mod, Nat.mod_mod, ← Nat.mul_mod, Nat.mul_assoc,
-        Nat.mul_mod (T % 2 ^ 24), Nat.mod_mod, ← Nat.mul_mod]
-    rw [Nat.add_mod, h1, ← Nat.add_mod,
-      show T + T * (n256MontN0_32 * n256) = T * (n256MontN0_32 * n256 + 1) by
-        rw [Nat.mul_add, Nat.mul_one, Nat.add_comm],
-      Nat.mul_mod, hinv, Nat.mul_zero, Nat.zero_mod]
-  have hex : 2 ^ 24 * ((T + m * n256) / 2 ^ 24) = T + m * n256 := by
-    have hdm := Nat.div_add_mod (T + m * n256) (2 ^ 24)
-    rw [hmod, Nat.add_zero] at hdm
-    exact hdm
-  have hm : m < 2 ^ 24 := Nat.mod_lt _ (by decide)
-  have hmul : m * n256 ≤ (2 ^ 24 - 1) * n256 := Nat.mul_le_mul_right n256 (by omega)
-  have hsum : T + m * n256 < 2 ^ 24 * n256 := by
-    have h1 : n256 + (2 ^ 24 - 1) * n256 = 2 ^ 24 * n256 := by
-      have : 1 + (2 ^ 24 - 1) = 2 ^ 24 := by decide
-      calc n256 + (2 ^ 24 - 1) * n256 = (1 + (2 ^ 24 - 1)) * n256 := by rw [Nat.add_mul,
-        Nat.one_mul]
-        _ = 2 ^ 24 * n256 := by rw [this]
-    omega
-  rw [← hex] at hsum
-  exact ⟨hex, Nat.lt_of_mul_lt_mul_left hsum, by rw [hex, Nat.add_mul_mod_self_right]⟩
+    (2 ^ 24 * montRed24N T) % n256 = T % n256 :=
+  let h := montRedPow2_spec 24 (by decide) T
+  ⟨h.1, h.2.2 hT, h.2.1⟩
 
 /-- Exact `mul_inv2_88_n` theorem (`2×32-bit + 24-bit` Montgomery reduction mod `n256`):
 transforms `dFin < n256` with `(dFin * k) % n256 = 2^600 % n256` directly into canonical

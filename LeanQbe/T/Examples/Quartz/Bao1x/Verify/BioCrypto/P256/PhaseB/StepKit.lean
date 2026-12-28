@@ -290,47 +290,18 @@ private theorem stepAluOp_sound {d : MachineData 32} {tr : LeakTrace 32} {off sz
             Config.bits, Xlen.bits]
           rw [hp, hpc32, BitVec.signExtend_eq]
     | _ => simp [isAluOpOk] at hok
-  | ADDI rd rs1 ce =>
+  | ADDI _ _ ce | SLTIU _ _ ce | XORI _ _ ce | ORI _ _ ce | ANDI _ _ ce =>
     cases ce with
-    | int64 imm => exact hBase _ rfl rfl fun _ _ _ _ => rfl
+    | int64 _ => exact hBase _ rfl rfl fun _ _ _ _ => rfl
     | _ => simp [isAluOpOk] at hok
-  | SLTIU rd rs1 ce =>
-    cases ce with
-    | int64 imm => exact hBase _ rfl rfl fun _ _ _ _ => rfl
-    | _ => simp [isAluOpOk] at hok
-  | XORI rd rs1 ce =>
-    cases ce with
-    | int64 imm => exact hBase _ rfl rfl fun _ _ _ _ => rfl
-    | _ => simp [isAluOpOk] at hok
-  | ORI rd rs1 ce =>
-    cases ce with
-    | int64 imm => exact hBase _ rfl rfl fun _ _ _ _ => rfl
-    | _ => simp [isAluOpOk] at hok
-  | ANDI rd rs1 ce =>
-    cases ce with
-    | int64 imm => exact hBase _ rfl rfl fun _ _ _ _ => rfl
-    | _ => simp [isAluOpOk] at hok
-  | SLLI rd rs1 sh =>
+  | ADD _ _ _ | SUB _ _ _ | SLTU _ _ _ | XOR _ _ _ | OR _ _ _ | AND _ _ _ =>
+    exact hBase _ rfl rfl fun _ _ _ _ => rfl
+  | SLLI _ _ sh | SRLI _ _ sh | SRAI _ _ sh =>
     have hsh : sh < 32 := of_decide_eq_true hok
-    exact hBase (d.regs.set rd (d.regs.get rs1 <<< sh)) rfl rfl fun _ _ _ _ => by
+    exact hBase _ rfl rfl fun _ _ _ _ => by
       dsimp only [Operation.interp, MachineData.setReg, Config.rv32imc, Config.bits, Xlen.bits]
       rw [decide_eq_true hsh]
-  | SRLI rd rs1 sh =>
-    have hsh : sh < 32 := of_decide_eq_true hok
-    exact hBase (d.regs.set rd ((d.regs.get rs1).ushiftRight sh)) rfl rfl fun _ _ _ _ => by
-      dsimp only [Operation.interp, MachineData.setReg, Config.rv32imc, Config.bits, Xlen.bits]
-      rw [decide_eq_true hsh]
-  | SRAI rd rs1 sh =>
-    have hsh : sh < 32 := of_decide_eq_true hok
-    exact hBase (d.regs.set rd ((d.regs.get rs1).sshiftRight sh)) rfl rfl fun _ _ _ _ => by
-      dsimp only [Operation.interp, MachineData.setReg, Config.rv32imc, Config.bits, Xlen.bits]
-      rw [decide_eq_true hsh]
-  | ADD rd rs1 rs2 => exact hBase _ rfl rfl fun _ _ _ _ => rfl
-  | SUB rd rs1 rs2 => exact hBase _ rfl rfl fun _ _ _ _ => rfl
-  | SLTU rd rs1 rs2 => exact hBase _ rfl rfl fun _ _ _ _ => rfl
-  | XOR rd rs1 rs2 => exact hBase _ rfl rfl fun _ _ _ _ => rfl
-  | OR rd rs1 rs2 => exact hBase _ rfl rfl fun _ _ _ _ => rfl
-  | AND rd rs1 rs2 => exact hBase _ rfl rfl fun _ _ _ _ => rfl
+      rfl
   | MUL rd rs1 rs2 | MULH rd rs1 rs2 | MULHSU rd rs1 rs2 | MULHU rd rs1 rs2 =>
     unfold execDecodedCT execDecoded Instr.interp
     dsimp only [Operation.interp, MachineData.setReg, Kraken.Effects.All, Operation.leakEvents,
@@ -602,6 +573,36 @@ theorem rvMulh_eq_extract (s t : BitVec 32) :
   apply BitVec.eq_of_toInt_eq
   rw [hdiv]
 
+private theorem bv32_mac_carry_comm (a b c h1 h2 : BitVec 32) :
+    c.sshiftRight 31 + h1 + (if (a + c).ult c then 1#32 else 0#32) + h2 +
+      (if (a + c + b).ult b then 1#32 else 0#32) =
+    c.sshiftRight 31 + (h1 + h2) + (if (a + b).ult b then 1#32 else 0#32) +
+      (if (a + b + c).ult c then 1#32 else 0#32) := by
+  have hlo : a + c + b = a + b + c := by ac_rfl
+  have hcar :
+      (if (a + c).ult c then 1#32 else 0#32) + (if (a + c + b).ult b then 1#32 else 0#32) =
+      (if (a + b).ult b then 1#32 else 0#32) + (if (a + b + c).ult c then 1#32 else 0#32) := by
+    have ha1 := u32_add_carry_spec c a
+    rw [BitVec.add_comm c a] at ha1
+    have ha2 := u32_add_carry_spec b (a + c)
+    rw [BitVec.add_comm b (a + c)] at ha2
+    have hb1 := u32_add_carry_spec b a
+    rw [BitVec.add_comm b a] at hb1
+    have hb2 := u32_add_carry_spec c (a + b)
+    rw [BitVec.add_comm c (a + b)] at hb2
+    have hloN : (a + c + b).toNat = (a + b + c).toNat := congrArg BitVec.toNat hlo
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_add, BitVec.toNat_add]
+    have hsum : (if (a + c).ult c then 1#32 else 0#32).toNat +
+        (if (a + c + b).ult b then 1#32 else 0#32).toNat =
+        (if (a + b).ult b then 1#32 else 0#32).toNat +
+        (if (a + b + c).ult c then 1#32 else 0#32).toNat := by omega
+    rw [hsum]
+  have h1 : ∀ p q r s t : BitVec 32, p + q + r + s + t = p + (q + s) + (r + t) := fun _ _ _ _ _ =>
+    by ac_rfl
+  have h2 : ∀ p q r s : BitVec 32, p + q + r + s = p + q + (r + s) := fun _ _ _ _ => by ac_rfl
+  rw [h1, h2, hcar]
+
 /-- Alternate carry-order 2-term unsigned-limb MAC (matching `sg_update_fg_pair`: adds `cin` first,
 then `v * y`). -/
 theorem signed_mac2_u_alt_exact (u v x y cin : BitVec 32)
@@ -621,51 +622,9 @@ theorem signed_mac2_u_alt_exact (u v x y cin : BitVec 32)
       u.toInt * (x.toNat : Int) + v.toInt * (y.toNat : Int) + cin.toInt ∧
     cout.toInt.natAbs ≤ 2 ^ 30 := by
   dsimp only
-  rw [rvMulhsu_eq_extract, rvMulhsu_eq_extract]
-  have hm := signed_mac2_u_step_exact u v x y cin huv hcin
-  dsimp only at hm
-  have hlo : u * x + cin + v * y = u * x + v * y + cin := by ac_rfl
-  have hc :
-      (cin.sshiftRight 31 + (u.signExtend 64 * x.zeroExtend 64).extractLsb' 32 32 +
-        (if (u * x + cin).ult cin then 1#32 else 0#32) +
-        (v.signExtend 64 * y.zeroExtend 64).extractLsb' 32 32 +
-        (if (u * x + cin + v * y).ult (v * y) then 1#32 else 0#32)) =
-      (cin.sshiftRight 31 +
-        ((u.signExtend 64 * x.zeroExtend 64).extractLsb' 32 32 +
-         (v.signExtend 64 * y.zeroExtend 64).extractLsb' 32 32) +
-        (if (u * x + v * y).ult (v * y) then 1#32 else 0#32) +
-        (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)) := by
-    have hcar :
-        ((if (u * x + cin).ult cin then 1#32 else 0#32) +
-         (if (u * x + cin + v * y).ult (v * y) then 1#32 else 0#32)) =
-        ((if (u * x + v * y).ult (v * y) then 1#32 else 0#32) +
-         (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)) := by
-      have ha1 := u32_add_carry_spec cin (u * x)
-      have ha2 := u32_add_carry_spec (v * y) (u * x + cin)
-      have hb1 := u32_add_carry_spec (v * y) (u * x)
-      have hb2 := u32_add_carry_spec cin (u * x + v * y)
-      rw [BitVec.add_comm cin (u * x)] at ha1
-      rw [BitVec.add_comm (v * y) (u * x + cin)] at ha2
-      rw [BitVec.add_comm (v * y) (u * x)] at hb1
-      rw [BitVec.add_comm cin (u * x + v * y)] at hb2
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_add, BitVec.toNat_add]
-      have hloN : (u * x + cin + v * y).toNat = (u * x + v * y + cin).toNat :=
-        congrArg BitVec.toNat hlo
-      have hsum : (if (u * x + cin).ult cin then 1#32 else 0#32).toNat +
-          (if (u * x + cin + v * y).ult (v * y) then 1#32 else 0#32).toNat =
-          (if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toNat +
-          (if (u * x + v * y + cin).ult cin then 1#32 else 0#32).toNat := by omega
-      rw [hsum]
-    have hrew : ∀ a b c d e : BitVec 32, a + b + c + d + e = a + (b + d) + (c + e) := by
-      intros
-      ac_rfl
-    have hrew2 : ∀ a b c d : BitVec 32, a + b + c + d = a + b + (c + d) := by
-      intros
-      ac_rfl
-    rw [hrew, hrew2, hcar]
-  rw [hc, hlo]
-  exact hm
+  rw [rvMulhsu_eq_extract, rvMulhsu_eq_extract, bv32_mac_carry_comm,
+    show u * x + cin + v * y = u * x + v * y + cin by ac_rfl]
+  exact signed_mac2_u_step_exact u v x y cin huv hcin
 
 /-- Alternate carry-order 2-term signed-top-limb MAC (matching `sg_update_fg_pair`). -/
 theorem signed_mac2_s_alt_exact (u v x y cin : BitVec 32)
@@ -685,51 +644,9 @@ theorem signed_mac2_s_alt_exact (u v x y cin : BitVec 32)
       u.toInt * x.toInt + v.toInt * y.toInt + cin.toInt ∧
     cout.toInt.natAbs ≤ 2 ^ 29 + 1 := by
   dsimp only
-  rw [rvMulh_eq_extract, rvMulh_eq_extract]
-  have hm := signed_mac2_s_step_exact u v x y cin huv hcin
-  dsimp only at hm
-  have hlo : u * x + cin + v * y = u * x + v * y + cin := by ac_rfl
-  have hc :
-      (cin.sshiftRight 31 + (u.signExtend 64 * x.signExtend 64).extractLsb' 32 32 +
-        (if (u * x + cin).ult cin then 1#32 else 0#32) +
-        (v.signExtend 64 * y.signExtend 64).extractLsb' 32 32 +
-        (if (u * x + cin + v * y).ult (v * y) then 1#32 else 0#32)) =
-      (cin.sshiftRight 31 +
-        ((u.signExtend 64 * x.signExtend 64).extractLsb' 32 32 +
-         (v.signExtend 64 * y.signExtend 64).extractLsb' 32 32) +
-        (if (u * x + v * y).ult (v * y) then 1#32 else 0#32) +
-        (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)) := by
-    have hcar :
-        ((if (u * x + cin).ult cin then 1#32 else 0#32) +
-         (if (u * x + cin + v * y).ult (v * y) then 1#32 else 0#32)) =
-        ((if (u * x + v * y).ult (v * y) then 1#32 else 0#32) +
-         (if (u * x + v * y + cin).ult cin then 1#32 else 0#32)) := by
-      have ha1 := u32_add_carry_spec cin (u * x)
-      have ha2 := u32_add_carry_spec (v * y) (u * x + cin)
-      have hb1 := u32_add_carry_spec (v * y) (u * x)
-      have hb2 := u32_add_carry_spec cin (u * x + v * y)
-      rw [BitVec.add_comm cin (u * x)] at ha1
-      rw [BitVec.add_comm (v * y) (u * x + cin)] at ha2
-      rw [BitVec.add_comm (v * y) (u * x)] at hb1
-      rw [BitVec.add_comm cin (u * x + v * y)] at hb2
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_add, BitVec.toNat_add]
-      have hloN : (u * x + cin + v * y).toNat = (u * x + v * y + cin).toNat :=
-        congrArg BitVec.toNat hlo
-      have hsum : (if (u * x + cin).ult cin then 1#32 else 0#32).toNat +
-          (if (u * x + cin + v * y).ult (v * y) then 1#32 else 0#32).toNat =
-          (if (u * x + v * y).ult (v * y) then 1#32 else 0#32).toNat +
-          (if (u * x + v * y + cin).ult cin then 1#32 else 0#32).toNat := by omega
-      rw [hsum]
-    have hrew : ∀ a b c d e : BitVec 32, a + b + c + d + e = a + (b + d) + (c + e) := by
-      intros
-      ac_rfl
-    have hrew2 : ∀ a b c d : BitVec 32, a + b + c + d = a + b + (c + d) := by
-      intros
-      ac_rfl
-    rw [hrew, hrew2, hcar]
-  rw [hc, hlo]
-  exact hm
+  rw [rvMulh_eq_extract, rvMulh_eq_extract, bv32_mac_carry_comm,
+    show u * x + cin + v * y = u * x + v * y + cin by ac_rfl]
+  exact signed_mac2_s_step_exact u v x y cin huv hcin
 
 end
 

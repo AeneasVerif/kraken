@@ -39,10 +39,16 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 private theorem bv32_addr_step4 (base : BitVec 32) (j : Nat) :
     base + BitVec.ofNat 32 (4 * j) + (4 : Int64).toBitVec.setWidth 32 =
       base + BitVec.ofNat 32 (4 * (j + 1)) := by
-  have h4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
-  rw [h4, BitVec.add_assoc]
+  rw [show (4 : Int64).toBitVec.setWidth 32 = 4#32 by decide, BitVec.add_assoc]
   congr 1
   wnf_omega
+
+private theorem bv32_sub1_borrow (a b : BitVec 32) :
+    (a - b).toNat + b.toNat = a.toNat + 2 ^ 32 * (if a.ult b then 1#32 else 0#32).toNat := by
+  have := a.isLt
+  have := b.isLt
+  rw [BitVec.toNat_sub, BitVec.ult]
+  split <;> simp_all <;> omega
 
 private theorem bv32_sub_borrow_exact (a b bin : BitVec 32) (hb : bin.toNat ≤ 1) :
     let b1 : BitVec 32 := if a.ult bin then 1#32 else 0#32
@@ -52,39 +58,14 @@ private theorem bv32_sub_borrow_exact (a b bin : BitVec 32) (hb : bin.toNat ≤ 
     let bout := b2 + b1
     d2.toNat + b.toNat + bin.toNat = a.toNat + 2 ^ 32 * bout.toNat ∧ bout.toNat ≤ 1 := by
   dsimp only
-  have ha := a.isLt
-  have hblt := b.isLt
-  have hbin := bin.isLt
-  have h1 : (a - bin).toNat + bin.toNat =
-      a.toNat + 2 ^ 32 * (if a.ult bin then 1#32 else 0#32).toNat := by
-    rw [BitVec.toNat_sub, BitVec.ult]
-    by_cases h : a.toNat < bin.toNat
-    · simp only [decide_eq_true h, ↓reduceIte, show (1#32 : BitVec 32).toNat = 1 from rfl]
-      omega
-    · simp only [decide_eq_false h, Bool.false_eq_true, ↓reduceIte,
-        show (0#32 : BitVec 32).toNat = 0 from rfl]
-      omega
-  have h2 : ((a - bin) - b).toNat + b.toNat =
-      (a - bin).toNat + 2 ^ 32 * (if (a - bin).ult b then 1#32 else 0#32).toNat := by
-    have hd1 := (a - bin).isLt
-    rw [BitVec.toNat_sub, BitVec.ult]
-    by_cases h : (a - bin).toNat < b.toNat
-    · simp only [decide_eq_true h, ↓reduceIte, show (1#32 : BitVec 32).toNat = 1 from rfl]
-      omega
-    · simp only [decide_eq_false h, Bool.false_eq_true, ↓reduceIte,
-        show (0#32 : BitVec 32).toNat = 0 from rfl]
-      omega
-  have hb1B : (if a.ult bin then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hb2B : (if (a - bin).ult b then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hd2Lt := (a - bin - b).isLt
-  have hsum : (if (a - bin).ult b then 1#32 else 0#32).toNat +
-      (if a.ult bin then 1#32 else 0#32).toNat ≤ 1 := by omega
-  have hadd : ((if (a - bin).ult b then 1#32 else 0#32) +
-      (if a.ult bin then 1#32 else 0#32)).toNat =
-      (if (a - bin).ult b then 1#32 else 0#32).toNat +
-      (if a.ult bin then 1#32 else 0#32).toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  rw [hadd]
+  have h1 := bv32_sub1_borrow a bin
+  have h2 := bv32_sub1_borrow (a - bin) b
+  have := a.isLt
+  have := b.isLt
+  have := (a - bin - b).isLt
+  have hb1 : (if a.ult bin then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
+  have hb2 : (if (a - bin).ult b then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
+  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
   omega
 
 private theorem bv32_mux_mask (a b m : BitVec 32) (hm : m = 0#32 ∨ m = 0xffffffff#32) :
@@ -92,11 +73,8 @@ private theorem bv32_mux_mask (a b m : BitVec 32) (hm : m = 0#32 ∨ m = 0xfffff
   rcases hm with rfl | rfl
   · simp
   · simp only [show (0xffffffff#32 : BitVec 32) ≠ 0#32 by decide, ↓reduceIte]
-    have h1 : ∀ x : BitVec 32, x &&& 0xffffffff#32 = x := fun x => by
-      have : (0xffffffff#32 : BitVec 32) = BitVec.allOnes 32 := by decide
-      rw [this, BitVec.and_allOnes]
-    rw [h1, ← BitVec.xor_assoc, BitVec.xor_comm b a, BitVec.xor_assoc, BitVec.xor_self,
-      BitVec.xor_zero]
+    rw [show (0xffffffff#32 : BitVec 32) = BitVec.allOnes 32 by decide, BitVec.and_allOnes,
+      ← BitVec.xor_assoc, BitVec.xor_comm b a, BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
 
 private theorem bv32_add_carry_alt (a b cin : BitVec 32) (hc : cin.toNat ≤ 1) :
     let s1 := b + cin
@@ -111,13 +89,13 @@ private theorem bv32_add_carry_alt (a b cin : BitVec 32) (hc : cin.toNat ≤ 1) 
   have h2 := u32_add_carry_spec (b + cin) a
   rw [BitVec.add_comm (b + cin) a] at h2
   have hc1B : (if (b + cin).ult cin then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hc2B : (if (a + (b + cin)).ult (b + cin) then 1#32 else 0#32).toNat ≤ 1 := by
-    split <;> decide
-  have ha := a.isLt
-  have hb := b.isLt
-  have hs2 := (a + (b + cin)).isLt
-  have hsum : (if (a + (b + cin)).ult (b + cin) then 1#32 else 0#32).toNat +
-      (if (b + cin).ult cin then 1#32 else 0#32).toNat ≤ 1 := by omega
+  have hc2B : (if (a + (b + cin)).ult (b + cin) then 1#32 else 0#32).toNat ≤ 1 := by split <;>
+    decide
+  have := h1.1
+  have := h2.1
+  have := a.isLt
+  have := b.isLt
+  have := (a + (b + cin)).isLt
   have hadd : ((if (a + (b + cin)).ult (b + cin) then 1#32 else 0#32) +
       (if (b + cin).ult cin then 1#32 else 0#32)).toNat =
       (if (a + (b + cin)).ult (b + cin) then 1#32 else 0#32).toNat +
@@ -125,6 +103,17 @@ private theorem bv32_add_carry_alt (a b cin : BitVec 32) (hc : cin.toNat ≤ 1) 
     rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
   rw [hadd]
   omega
+
+private theorem list_take_set_of_le {α : Type} (xs : List α) (i : Nat) (v : α) :
+    (xs.set i v).take i = xs.take i := by
+  apply List.ext_getElem (by simp)
+  intro k hk _
+  rw [List.getElem_take, List.getElem_take, List.getElem_set_ne (by
+    simp at hk
+    omega)]
+
+private theorem list_take8_eq {α : Type} {xs : List α} (h : xs.length = 8) : xs.take 8 = xs :=
+  List.take_of_length_le (by omega)
 
 private theorem bv32_bne_dec_spec {m : Nat} (hm : m ≤ 8) :
     (BitVec.ofNat 32 m != 0#32) = (m != 0) := by
@@ -415,66 +404,41 @@ private theorem fn_sub1_loop {outPtr tmpPtr : BitVec 32} {outWs : List (BitVec 3
         evalWords32 (outWs.take (i + 1)) +
           2 ^ (32 * (i + 1)) * ((evalAluBlock (0x096c + 2 + 2 + 4 + 16 + 2) fnSub1B
             (evalAluBlock (0x096c + 2 + 2 + 4) fnSub1A rf1Pre)).get .x5).toNat := by
-      have htake : (tmpWs.set i w1).take i = tmpWs.take i := by
-        apply List.ext_getElem (by simp)
-        intro k hk _
-        rw [List.getElem_take, List.getElem_take, List.getElem_set_ne (by
-          simp at hk
-          omega)]
       rw [evalWords32_take_succ _ (by
         simp [htL]
-        omega), htake,
+        omega), list_take_set_of_le,
         List.getElem_set_self (by
           simp [htL]
           omega),
         evalWords32_take_succ phaseBNWords (by
           simp [phaseBNWords]
           omega),
-        evalWords32_take_succ outWs (by omega), hwVal, hbVal]
-      have hpow : 2 ^ (32 * (i + 1)) = 2 ^ (32 * i) * 2 ^ 32 := by
-        rw [Nat.mul_add, Nat.mul_one, Nat.pow_add]
-      rw [hpow]
-      have hmul : 2 ^ (32 * i) * ((outWs[i]'(by omega) - d.regs.get .x5 -
-          phaseBNWords[i]'(by
-            simp [phaseBNWords]
-            omega)).toNat +
-          (phaseBNWords[i]'(by
-            simp [phaseBNWords]
-            omega)).toNat + (d.regs.get .x5).toNat) =
-          2 ^ (32 * i) * ((outWs[i]'(by omega)).toNat + 2 ^ 32 *
-            ((if (outWs[i]'(by omega) - d.regs.get .x5).ult (phaseBNWords[i]'(by
-              simp [phaseBNWords]
-              omega))
-              then 1#32 else 0#32) +
-             (if (outWs[i]'(by omega)).ult (d.regs.get .x5) then 1#32 else 0#32)).toNat) :=
-        congrArg (2 ^ (32 * i) * ·) hsub.1
+        evalWords32_take_succ outWs (by omega), hwVal, hbVal,
+        show 2 ^ (32 * (i + 1)) = 2 ^ (32 * i) * 2 ^ 32 by rw [Nat.mul_add, Nat.mul_one,
+          Nat.pow_add]]
+      have := congrArg (2 ^ (32 * i) * ·) hsub.1
       grind
     cases m with
     | zero =>
       have hi7 : i = 7 := by omega
       refine pure_step_branch (sz := 4) (op := .BNE .x3 .x0 (.int64 (-40)))
         (taken := false) (tgt := 0x096c) (by decide) hro1 (by decide) (by decide)
-        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, (by
+        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, by
           rw [h3Val, RegFile.get_x0]
-          decide)⟩)⟩
+          decide⟩)⟩
         (fun h => absurd h (by decide)) (.done _ ?_)
-      have htk8 : ∀ ws : List (BitVec 32), ws.length = 8 → ws.take 8 = ws :=
-        fun ws h => by rw [List.take_of_length_le (by omega)]
-      rw [show i + 1 = 8 by omega, htk8 _ (by simp [htL]), htk8 phaseBNWords (by decide),
-        htk8 outWs hoL, phaseBNWords_eval] at hInv'
-      refine ⟨rfl,
-        by rf_norm [fnSub1B, fnSub1A],
-        by rf_norm [fnSub1B, fnSub1A],
-        by rf_norm [fnSub1B, fnSub1A],
-        by rf_norm [fnSub1B, fnSub1A],
+      rw [show i + 1 = 8 by omega, list_take8_eq (by simp [htL]),
+        list_take8_eq (by decide : phaseBNWords.length = 8), list_take8_eq hoL,
+        phaseBNWords_eval] at hInv'
+      refine ⟨rfl, by rf_norm [fnSub1B, fnSub1A], by rf_norm [fnSub1B, fnSub1A],
+        by rf_norm [fnSub1B, fnSub1A], by rf_norm [fnSub1B, fnSub1A],
         by rf_norm [fnSub1B, fnSub1A],
         by
           rf_norm [fnSub1B, fnSub1A, h7]
           simp [hi7],
         by
           rw [hbVal]
-          exact hsub.2,
-        ⟨tmpWs.set i w1, by simp [htL], hInv', fperm% hdm1⟩, ?_⟩
+          exact hsub.2, ⟨tmpWs.set i w1, by simp [htL], hInv', fperm% hdm1⟩, ?_⟩
       dsimp only [fnSub1LoopLeak]
       rw [show aluBlockLeak (0x096c + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
         [.fetch 0x096e#32 2] from rfl]
@@ -483,9 +447,9 @@ private theorem fn_sub1_loop {outPtr tmpPtr : BitVec 32} {outWs : List (BitVec 3
     | succ m' =>
       refine pure_step_branch (sz := 4) (op := .BNE .x3 .x0 (.int64 (-40)))
         (taken := true) (tgt := 0x096c) (by decide) hro1 (by decide) (by decide)
-        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, (by
+        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, by
           rw [h3Val, RegFile.get_x0]
-          exact (bv32_bne_dec_spec (m := m' + 1) (by omega)).symm)⟩)⟩
+          exact (bv32_bne_dec_spec (m := m' + 1) (by omega)).symm⟩)⟩
         (fun _ => ⟨by decide, by decide, by decide⟩) ?_
       refine eventually_mono
         (ih (i + 1) _ _ (tmpWs.set i w1) (by omega) (by omega) (by simp [htL]) h3Val
@@ -501,31 +465,29 @@ private theorem fn_sub1_loop {outPtr tmpPtr : BitVec 32} {outWs : List (BitVec 3
           (by
             rw [hbVal]
             exact hsub.2) hInv' (fperm% hdm1))
-        fun st hst => ?_
-      rcases hst with ⟨hpc, h1, h2, h10, h11, h12, h7', hb', hEx, hlk⟩
-      refine ⟨hpc,
-        by
-          rw [h1]
-          rf_norm [fnSub1B, fnSub1A],
-        by
-          rw [h2]
-          rf_norm [fnSub1B, fnSub1A],
-        by
-          rw [h10]
-          rf_norm [fnSub1B, fnSub1A],
-        by
-          rw [h11]
-          rf_norm [fnSub1B, fnSub1A],
-        by
-          rw [h12]
-          rf_norm [fnSub1B, fnSub1A],
-        h7', hb', hEx, ?_⟩
-      rw [hlk]
-      dsimp only [fnSub1LoopLeak]
-      rw [show aluBlockLeak (0x096c + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
-        [.fetch 0x096e#32 2] from rfl]
-      simp only [List.append_assoc, List.cons_append, List.nil_append]
-      rfl
+        fun st ⟨hpc, h1, h2, h10, h11, h12, h7', hb', hEx, hlk⟩ =>
+          ⟨hpc,
+            by
+              rw [h1]
+              rf_norm [fnSub1B, fnSub1A],
+            by
+              rw [h2]
+              rf_norm [fnSub1B, fnSub1A],
+           by
+             rw [h10]
+             rf_norm [fnSub1B, fnSub1A],
+           by
+             rw [h11]
+             rf_norm [fnSub1B, fnSub1A],
+           by
+             rw [h12]
+             rf_norm [fnSub1B, fnSub1A], h7', hb', hEx, by
+             rw [hlk]
+             dsimp only [fnSub1LoopLeak]
+             rw [show aluBlockLeak (0x096c + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
+               [.fetch 0x096e#32 2] from rfl]
+             simp only [List.append_assoc, List.cons_append, List.nil_append]
+             rfl⟩
 
 private theorem fn_mux1_loop {outPtr tmpPtr mask : BitVec 32} {outOrig tmpWs : List (BitVec 32)}
     {R : Mem 32 → Prop}
@@ -616,35 +578,29 @@ private theorem fn_mux1_loop {outPtr tmpPtr mask : BitVec 32} {outOrig tmpWs : L
     | zero =>
       refine pure_step_branch (sz := 4) (op := .BNE .x3 .x0 (.int64 (-28)))
         (taken := false) (tgt := 0x09a4) (by decide) hro1 (by decide) (by decide)
-        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, (by
+        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, by
           rw [h3Val, RegFile.get_x0]
-          decide)⟩)⟩
+          decide⟩)⟩
         (fun h => absurd h (by decide)) (.done _ ?_)
-      have houtEq : outCur.set i wM1 =
-          if mask = 0#32 then tmpWs else outOrig := by
+      have houtEq : outCur.set i wM1 = if mask = 0#32 then tmpWs else outOrig := by
         apply List.ext_getElem (by split <;> simp [hoCurL, htL, hoL])
-        intro k hk1 hk2
+        intro k hk1 _
         by_cases hki : k = i
         · subst hki
           rw [List.getElem_set_self (by omega), hwVal]
           split <;> rfl
-        · rw [List.getElem_set_ne (by omega)]
-          have hlt : k < i := by
-            simp [hoCurL] at hk1
-            omega
-          rw [hpre k (by
-            simp [hoCurL] at hk1
-            omega) hlt]
+        · rw [List.getElem_set_ne (by omega), hpre k
+              (by
+                simp [hoCurL] at hk1
+                omega)
+              (by
+                simp [hoCurL] at hk1
+                omega)]
           split <;> rfl
       rw [houtEq] at hdm1
-      refine ⟨rfl,
-        by rf_norm [fnMux1B, fnMux1A],
-        by rf_norm [fnMux1B, fnMux1A],
-        by rf_norm [fnMux1B, fnMux1A],
-        by rf_norm [fnMux1B, fnMux1A],
-        by rf_norm [fnMux1B, fnMux1A],
-        by rf_norm [fnMux1B, fnMux1A],
-        fperm% hdm1, ?_⟩
+      refine ⟨rfl, by rf_norm [fnMux1B, fnMux1A], by rf_norm [fnMux1B, fnMux1A],
+        by rf_norm [fnMux1B, fnMux1A], by rf_norm [fnMux1B, fnMux1A],
+        by rf_norm [fnMux1B, fnMux1A], by rf_norm [fnMux1B, fnMux1A], fperm% hdm1, ?_⟩
       dsimp only [fnMux1LoopLeak]
       rw [show aluBlockLeak (0x09a4 + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
         [.fetch 0x09a6#32 2] from rfl]
@@ -653,9 +609,9 @@ private theorem fn_mux1_loop {outPtr tmpPtr mask : BitVec 32} {outOrig tmpWs : L
     | succ m' =>
       refine pure_step_branch (sz := 4) (op := .BNE .x3 .x0 (.int64 (-28)))
         (taken := true) (tgt := 0x09a4) (by decide) hro1 (by decide) (by decide)
-        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, (by
+        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, by
           rw [h3Val, RegFile.get_x0]
-          exact (bv32_bne_dec_spec (m := m' + 1) (by omega)).symm)⟩)⟩
+          exact (bv32_bne_dec_spec (m := m' + 1) (by omega)).symm⟩)⟩
         (fun _ => ⟨by decide, by decide, by decide⟩) ?_
       refine eventually_mono
         (ih (i + 1) _ _ (outCur.set i wM1) (by omega) (by omega) (by simp [hoCurL])
@@ -668,9 +624,9 @@ private theorem fn_mux1_loop {outPtr tmpPtr mask : BitVec 32} {outOrig tmpWs : L
               exact hwVal
             · rw [List.getElem_set_ne (by omega)]
               exact hpre k hk (by omega))
-          (fun k hk hge => (by
+          (fun k hk hge => by
             rw [List.getElem_set_ne (by omega)]
-            exact hsuf k hk (by omega)))
+            exact hsuf k hk (by omega))
           h3Val (by rf_norm [fnMux1B, fnMux1A, h5])
           (by
             rf_norm [fnMux1B, fnMux1A, h14]
@@ -679,34 +635,32 @@ private theorem fn_mux1_loop {outPtr tmpPtr mask : BitVec 32} {outOrig tmpWs : L
             rf_norm [fnMux1B, fnMux1A, h15]
             exact bv32_addr_step4 tmpPtr i)
           (fperm% hdm1))
-        fun st hst => ?_
-      rcases hst with ⟨hpc, h1, h2, h7, h10, h11, h12, hdm', hlk⟩
-      refine ⟨hpc,
-        by
-          rw [h1]
-          rf_norm [fnMux1B, fnMux1A],
-        by
-          rw [h2]
-          rf_norm [fnMux1B, fnMux1A],
-        by
-          rw [h7]
-          rf_norm [fnMux1B, fnMux1A],
-        by
-          rw [h10]
-          rf_norm [fnMux1B, fnMux1A],
-        by
-          rw [h11]
-          rf_norm [fnMux1B, fnMux1A],
-        by
-          rw [h12]
-          rf_norm [fnMux1B, fnMux1A],
-        hdm', ?_⟩
-      rw [hlk]
-      dsimp only [fnMux1LoopLeak]
-      rw [show aluBlockLeak (0x09a4 + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
-        [.fetch 0x09a6#32 2] from rfl]
-      simp only [List.append_assoc, List.cons_append, List.nil_append]
-      rfl
+        fun st ⟨hpc, h1, h2, h7, h10, h11, h12, hdm', hlk⟩ =>
+          ⟨hpc,
+            by
+              rw [h1]
+              rf_norm [fnMux1B, fnMux1A],
+            by
+              rw [h2]
+              rf_norm [fnMux1B, fnMux1A],
+           by
+             rw [h7]
+             rf_norm [fnMux1B, fnMux1A],
+           by
+             rw [h10]
+             rf_norm [fnMux1B, fnMux1A],
+           by
+             rw [h11]
+             rf_norm [fnMux1B, fnMux1A],
+           by
+             rw [h12]
+             rf_norm [fnMux1B, fnMux1A], hdm', by
+             rw [hlk]
+             dsimp only [fnMux1LoopLeak]
+             rw [show aluBlockLeak (0x09a4 + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
+               [.fetch 0x09a6#32 2] from rfl]
+             simp only [List.append_assoc, List.cons_append, List.nil_append]
+             rfl⟩
 
 private theorem fn_sub2_loop {outPtr tmpPtr : BitVec 32} {outWs : List (BitVec 32)}
     {R : Mem 32 → Prop}
@@ -829,44 +783,35 @@ private theorem fn_sub2_loop {outPtr tmpPtr : BitVec 32} {outWs : List (BitVec 3
           2 ^ (32 * (i + 1)) * ((evalAluBlock (0x09d0 + 2 + 2 + 4 + 16 + 2 + 10) fnSub2B2
             (evalAluBlock (0x09d0 + 2 + 2 + 4 + 16 + 2) fnSub2B1
               (evalAluBlock (0x09d0 + 2 + 2 + 4) fnSub2A rf2Pre))).get .x5).toNat := by
-      have htake : (tmpWs.set i w2).take i = tmpWs.take i := by
-        apply List.ext_getElem (by simp)
-        intro k hk _
-        rw [List.getElem_take, List.getElem_take, List.getElem_set_ne (by
-          simp at hk
-          omega)]
       rw [evalWords32_take_succ _ (by
         simp [htL]
-        omega), htake,
+        omega), list_take_set_of_le,
         List.getElem_set_self (by
           simp [htL]
           omega),
         evalWords32_take_succ phaseBNWords (by
           simp [phaseBNWords]
           omega),
-        evalWords32_take_succ outWs (by omega), hwVal, hbVal]
-      have hpow : 2 ^ (32 * (i + 1)) = 2 ^ (32 * i) * 2 ^ 32 := by
-        rw [Nat.mul_add, Nat.mul_one, Nat.pow_add]
-      rw [hpow]
-      have hmul := congrArg (2 ^ (32 * i) * ·) hsub.1
+        evalWords32_take_succ outWs (by omega), hwVal, hbVal,
+        show 2 ^ (32 * (i + 1)) = 2 ^ (32 * i) * 2 ^ 32 by rw [Nat.mul_add, Nat.mul_one,
+          Nat.pow_add]]
+      have := congrArg (2 ^ (32 * i) * ·) hsub.1
       grind
     cases m with
     | zero =>
       refine pure_step_branch (sz := 4) (op := .BNE .x3 .x0 (.int64 (-44)))
         (taken := false) (tgt := 0x09d0) (by decide) hro1 (by decide) (by decide)
-        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, (by
+        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, by
           rw [h3Val, RegFile.get_x0]
-          decide)⟩)⟩
+          decide⟩)⟩
         (fun h => absurd h (by decide)) (.done _ ?_)
-      have htk8 : ∀ ws : List (BitVec 32), ws.length = 8 → ws.take 8 = ws :=
-        fun ws h => by rw [List.take_of_length_le (by omega)]
-      rw [show i + 1 = 8 by omega, htk8 _ (by simp [htL]), htk8 phaseBNWords (by decide),
-        htk8 outWs hoL, phaseBNWords_eval] at hInv'
+      rw [show i + 1 = 8 by omega, list_take8_eq (by simp [htL]),
+        list_take8_eq (by decide : phaseBNWords.length = 8), list_take8_eq hoL,
+        phaseBNWords_eval] at hInv'
       refine ⟨rfl,
         by rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
         by rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
-        by rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
-        by rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
+        by rf_norm [fnSub2B2, fnSub2B1, fnSub2A], by rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
         by rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
         ⟨tmpWs.set i w2, by simp [htL], hInv', fperm% hdm1⟩, ?_⟩
       dsimp only [fnSub2LoopLeak]
@@ -877,9 +822,9 @@ private theorem fn_sub2_loop {outPtr tmpPtr : BitVec 32} {outWs : List (BitVec 3
     | succ m' =>
       refine pure_step_branch (sz := 4) (op := .BNE .x3 .x0 (.int64 (-44)))
         (taken := true) (tgt := 0x09d0) (by decide) hro1 (by decide) (by decide)
-        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, (by
+        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, by
           rw [h3Val, RegFile.get_x0]
-          exact (bv32_bne_dec_spec (m := m' + 1) (by omega)).symm)⟩)⟩
+          exact (bv32_bne_dec_spec (m := m' + 1) (by omega)).symm⟩)⟩
         (fun _ => ⟨by decide, by decide, by decide⟩) ?_
       refine eventually_mono
         (ih (i + 1) _ _ (tmpWs.set i w2) (by omega) (by omega) (by simp [htL]) h3Val
@@ -895,31 +840,29 @@ private theorem fn_sub2_loop {outPtr tmpPtr : BitVec 32} {outWs : List (BitVec 3
           (by
             rw [hbVal]
             exact hsub.2) hInv' (fperm% hdm1))
-        fun st hst => ?_
-      rcases hst with ⟨hpc, h1, h2, h10, h11, h12, hEx, hlk⟩
-      refine ⟨hpc,
-        by
-          rw [h1]
-          rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
-        by
-          rw [h2]
-          rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
-        by
-          rw [h10]
-          rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
-        by
-          rw [h11]
-          rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
-        by
-          rw [h12]
-          rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
-        hEx, ?_⟩
-      rw [hlk]
-      dsimp only [fnSub2LoopLeak]
-      rw [show aluBlockLeak (0x09d0 + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
-        [.fetch 0x09d2#32 2] from rfl]
-      simp only [List.append_assoc, List.cons_append, List.nil_append]
-      rfl
+        fun st ⟨hpc, h1, h2, h10, h11, h12, hEx, hlk⟩ =>
+          ⟨hpc,
+            by
+              rw [h1]
+              rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
+           by
+             rw [h2]
+             rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
+           by
+             rw [h10]
+             rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
+           by
+             rw [h11]
+             rf_norm [fnSub2B2, fnSub2B1, fnSub2A],
+           by
+             rw [h12]
+             rf_norm [fnSub2B2, fnSub2B1, fnSub2A], hEx, by
+             rw [hlk]
+             dsimp only [fnSub2LoopLeak]
+             rw [show aluBlockLeak (0x09d0 + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
+               [.fetch 0x09d2#32 2] from rfl]
+             simp only [List.append_assoc, List.cons_append, List.nil_append]
+             rfl⟩
 
 private theorem fn_mux2_loop {outPtr tmpPtr mask : BitVec 32} {outOrig tmpWs : List (BitVec 32)}
     {R : Mem 32 → Prop}
@@ -1006,31 +949,27 @@ private theorem fn_mux2_loop {outPtr tmpPtr mask : BitVec 32} {outOrig tmpWs : L
     | zero =>
       refine pure_step_branch (sz := 4) (op := .BNE .x3 .x0 (.int64 (-28)))
         (taken := false) (tgt := 0x0a0c) (by decide) hro1 (by decide) (by decide)
-        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, (by
+        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, by
           rw [h3Val, RegFile.get_x0]
-          decide)⟩)⟩
+          decide⟩)⟩
         (fun h => absurd h (by decide)) (.done _ ?_)
-      have houtEq : outCur.set i wM2 =
-          if mask = 0#32 then outOrig else tmpWs := by
+      have houtEq : outCur.set i wM2 = if mask = 0#32 then outOrig else tmpWs := by
         apply List.ext_getElem (by split <;> simp [hoCurL, htL, hoL])
-        intro k hk1 hk2
+        intro k hk1 _
         by_cases hki : k = i
         · subst hki
           rw [List.getElem_set_self (by omega), hwVal]
           split <;> rfl
-        · rw [List.getElem_set_ne (by omega)]
-          have hlt : k < i := by
-            simp [hoCurL] at hk1
-            omega
-          rw [hpre k (by
-            simp [hoCurL] at hk1
-            omega) hlt]
+        · rw [List.getElem_set_ne (by omega), hpre k
+              (by
+                simp [hoCurL] at hk1
+                omega)
+              (by
+                simp [hoCurL] at hk1
+                omega)]
           split <;> rfl
       rw [houtEq] at hdm1
-      refine ⟨rfl,
-        by rf_norm [fnMux2B, fnMux2A],
-        by rf_norm [fnMux2B, fnMux2A],
-        fperm% hdm1, ?_⟩
+      refine ⟨rfl, by rf_norm [fnMux2B, fnMux2A], by rf_norm [fnMux2B, fnMux2A], fperm% hdm1, ?_⟩
       dsimp only [fnMux2LoopLeak]
       rw [show aluBlockLeak (0x0a0c + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
         [.fetch 0x0a0e#32 2] from rfl]
@@ -1039,9 +978,9 @@ private theorem fn_mux2_loop {outPtr tmpPtr mask : BitVec 32} {outOrig tmpWs : L
     | succ m' =>
       refine pure_step_branch (sz := 4) (op := .BNE .x3 .x0 (.int64 (-28)))
         (taken := true) (tgt := 0x0a0c) (by decide) hro1 (by decide) (by decide)
-        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, (by
+        ⟨.x3, .x0, Or.inr (Or.inl ⟨rfl, by
           rw [h3Val, RegFile.get_x0]
-          exact (bv32_bne_dec_spec (m := m' + 1) (by omega)).symm)⟩)⟩
+          exact (bv32_bne_dec_spec (m := m' + 1) (by omega)).symm⟩)⟩
         (fun _ => ⟨by decide, by decide, by decide⟩) ?_
       refine eventually_mono
         (ih (i + 1) _ _ (outCur.set i wM2) (by omega) (by omega) (by simp [hoCurL])
@@ -1054,9 +993,9 @@ private theorem fn_mux2_loop {outPtr tmpPtr mask : BitVec 32} {outOrig tmpWs : L
               exact hwVal
             · rw [List.getElem_set_ne (by omega)]
               exact hpre k hk (by omega))
-          (fun k hk hge => (by
+          (fun k hk hge => by
             rw [List.getElem_set_ne (by omega)]
-            exact hsuf k hk (by omega)))
+            exact hsuf k hk (by omega))
           h3Val (by rf_norm [fnMux2B, fnMux2A, h11])
           (by
             rf_norm [fnMux2B, fnMux2A, h14]
@@ -1065,22 +1004,21 @@ private theorem fn_mux2_loop {outPtr tmpPtr mask : BitVec 32} {outOrig tmpWs : L
             rf_norm [fnMux2B, fnMux2A, h15]
             exact bv32_addr_step4 tmpPtr i)
           (fperm% hdm1))
-        fun st hst => ?_
-      rcases hst with ⟨hpc, h1, h2, hdm', hlk⟩
-      refine ⟨hpc,
-        by
-          rw [h1]
-          rf_norm [fnMux2B, fnMux2A],
-        by
-          rw [h2]
-          rf_norm [fnMux2B, fnMux2A],
-        hdm', ?_⟩
-      rw [hlk]
-      dsimp only [fnMux2LoopLeak]
-      rw [show aluBlockLeak (0x0a0c + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
-        [.fetch 0x0a0e#32 2] from rfl]
-      simp only [List.append_assoc, List.cons_append, List.nil_append]
-      rfl
+        fun st ⟨hpc, h1, h2, hdm', hlk⟩ =>
+          ⟨hpc,
+            by
+              rw [h1]
+              rf_norm [fnMux2B, fnMux2A],
+            by
+              rw [h2]
+              rf_norm [fnMux2B, fnMux2A],
+            hdm', by
+            rw [hlk]
+            dsimp only [fnMux2LoopLeak]
+            rw [show aluBlockLeak (0x0a0c + 2) [(2, ⟨.ADDI .x0 .x0 (.int64 0)⟩)] =
+              [.fetch 0x0a0e#32 2] from rfl]
+            simp only [List.append_assoc, List.cons_append, List.nil_append]
+            rfl⟩
 
 /-- Exact CT machine-code spec for `sg_finalize_n` (`0x095c..0x0a2e`):
 given `outWs` (`evalWords32 outWs < 2^256`) and `f0` whose arithmetic sign (`f0.sshiftRight 31`)
@@ -1163,17 +1101,14 @@ theorem sg_finalize_n_spec {d : MachineData 32} {tr : LeakTrace 32}
   rw [show blockBytes fnInit2 = 12 by decide]
   let mask1 := 0#32 - d1.regs.get .x5
   have hmask1 : mask1 = 0#32 ∨ mask1 = 0xffffffff#32 := by
-    have hb := h1_bB
     rcases (by omega : (d1.regs.get .x5).toNat = 0 ∨ (d1.regs.get .x5).toNat = 1) with h0 | h1v
     · left
-      have : d1.regs.get .x5 = 0#32 := BitVec.eq_of_toNat_eq h0
       dsimp only [mask1]
-      rw [this]
+      rw [show d1.regs.get .x5 = 0#32 from BitVec.eq_of_toNat_eq h0]
       decide
     · right
-      have : d1.regs.get .x5 = 1#32 := BitVec.eq_of_toNat_eq h1v
       dsimp only [mask1]
-      rw [this]
+      rw [show d1.regs.get .x5 = 1#32 from BitVec.eq_of_toNat_eq h1v]
       decide
   refine eventually_bind (fn_mux1_loop hmask1 hoL ht1L hoAl htAl 8 0 _ _ outWs (by decide) rfl hoL
     (fun _ _ h => by omega) (fun _ _ _ => rfl)
@@ -1207,33 +1142,24 @@ theorem sg_finalize_n_spec {d : MachineData 32} {tr : LeakTrace 32}
     have hnPos : 0 < n256 := by decide
     rcases (by omega : (d1.regs.get .x5).toNat = 0 ∨ (d1.regs.get .x5).toNat = 1) with h0 | h1v
     · have hm0 : mask1 = 0#32 := by
-        have : d1.regs.get .x5 = 0#32 := BitVec.eq_of_toNat_eq h0
         dsimp only [mask1]
-        rw [this]
+        rw [show d1.regs.get .x5 = 0#32 from BitVec.eq_of_toNat_eq h0]
         decide
       rw [h0] at ht1Eq
-      have h1 : evalWords32 tmp1 = evalWords32 outWs - n256 := by omega
-      have h2 : n256 ≤ evalWords32 outWs := by omega
       have h3 : evalWords32 outWs - n256 < n256 := by omega
       dsimp only [out1]
-      rw [ite_eq_left hm0, h1]
-      refine ⟨?_, h3⟩
-      have hmod : evalWords32 outWs % n256 = evalWords32 outWs - n256 := by
-        rw [show evalWords32 outWs % n256 = ((evalWords32 outWs - n256) + n256) % n256 by
-            congr 1
-            omega,
-          Nat.add_mod_right, Nat.mod_eq_of_lt h3]
-      exact hmod.symm
+      rw [ite_eq_left hm0, show evalWords32 tmp1 = evalWords32 outWs - n256 by omega]
+      exact ⟨by rw [show evalWords32 outWs % n256 = ((evalWords32 outWs - n256) + n256) % n256 by
+        congr 1
+        omega, Nat.add_mod_right, Nat.mod_eq_of_lt h3], h3⟩
     · have hm1 : mask1 ≠ 0#32 := by
-        have : d1.regs.get .x5 = 1#32 := BitVec.eq_of_toNat_eq h1v
         dsimp only [mask1]
-        rw [this]
+        rw [show d1.regs.get .x5 = 1#32 from BitVec.eq_of_toNat_eq h1v]
         decide
       rw [h1v] at ht1Eq
-      have hlt : evalWords32 outWs < n256 := by omega
       dsimp only [out1]
       rw [ite_eq_right hm1]
-      exact ⟨(Nat.mod_eq_of_lt hlt).symm, hlt⟩
+      exact ⟨(Nat.mod_eq_of_lt (by omega)).symm, by omega⟩
   have h2_1' : d2.regs.get .x1 = retPc := by
     rw [h2_1]
     rf_norm [fnInit2, h1_1']
@@ -1612,26 +1538,18 @@ private theorem ct_de_unred_loop {inplace : Bool} {m : Nat}
             (evalAluBlock (0x0a38 + 2 + 2 + 20 + 6 + 2) ctDeU3 rfU2)).get .x5).toInt =
           u.toInt * (evalWords32 (dWs.take (j + 1)) : Int) +
             v.toInt * (evalWords32 (eWs.take (j + 1)) : Int) := by
-        have htake : (outCur.set j wU).take j = outCur.take j := by
-          apply List.ext_getElem (by simp)
-          intro k hk _
-          rw [List.getElem_take, List.getElem_take, List.getElem_set_ne (by
-            simp at hk
-            omega)]
         rw [evalWords32_take_succ _ (by
           simp [hoL]
-          omega), htake,
+          omega), list_take_set_of_le,
           List.getElem_set_self (by
             simp [hoL]
             omega),
-          evalWords32_take_succ dWs (by omega), evalWords32_take_succ eWs (by omega),
-          hwVal, hcVal]
-        have hpow : (2 : Int) ^ (32 * (j + 1)) = (2 : Int) ^ (32 * j) * (2 ^ 32 : Int) := by
-          rw [Nat.mul_add, Nat.mul_one, Int.pow_add]
+          evalWords32_take_succ dWs (by omega), evalWords32_take_succ eWs (by omega), hwVal, hcVal,
+          show (2 : Int) ^ (32 * (j + 1)) = (2 : Int) ^ (32 * j) * (2 ^ 32 : Int) by
+            rw [Nat.mul_add, Nat.mul_one, Int.pow_add]]
         simp only [Int.natCast_add, Int.natCast_mul, Int.natCast_pow,
           show ((2 : Nat) : Int) = 2 from rfl] at hInv ⊢
-        have hmul := congrArg ((2 : Int) ^ (32 * j) * ·) hmac.1
-        rw [hpow]
+        have := congrArg ((2 : Int) ^ (32 * j) * ·) hmac.1
         grind
       have hmem1 : dm1 =⋆ deMem inplace outPtr dPtr ePtr (outCur.set j wU) dWs eWs ⋆
           wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R := by
@@ -1641,13 +1559,12 @@ private theorem ct_de_unred_loop {inplace : Bool} {m : Nat}
         have hjEnd : j + 1 = m - 1 := by omega
         refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-56)))
           (taken := false) (tgt := 0x0a38) (by decide) hro1 (by decide) (by decide)
-          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, (by
+          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, by
             rw [h6Val, RegFile.get_x0]
-            decide)⟩)⟩
+            decide⟩)⟩
           (fun h => absurd h (by decide)) (.done _ ?_)
         rw [hjEnd] at hInv'
-        refine ⟨rfl,
-          by rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1],
+        refine ⟨rfl, by rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1],
           by rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1],
           by rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1, h8],
           by rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1, h9],
@@ -1665,25 +1582,24 @@ private theorem ct_de_unred_loop {inplace : Bool} {m : Nat}
             exact hmac.2,
           ⟨outCur.set j wU, by simp [hoL], fun h k hk hge => by
             rw [List.getElem_set_ne (by omega)]
-            exact (hinp h).2 k hk (by omega),
-            hInv', hmem1⟩, ?_⟩
-        dsimp only [ctDeUnredLoopLeak]
-        simp only [List.append_assoc, List.cons_append, List.nil_append]
-        rfl
+            exact (hinp h).2 k hk (by omega), hInv', hmem1⟩,
+          by
+            dsimp only [ctDeUnredLoopLeak]
+            simp only [List.append_assoc, List.cons_append, List.nil_append]
+            rfl⟩
       | succ r' =>
         refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-56)))
           (taken := true) (tgt := 0x0a38) (by decide) hro1 (by decide) (by decide)
-          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, (by
+          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, by
             rw [h6Val, RegFile.get_x0]
-            exact (bv32_bne_dec_spec (m := r' + 1) (by omega)).symm)⟩)⟩
+            exact (bv32_bne_dec_spec (m := r' + 1) (by omega)).symm⟩)⟩
           (fun _ => ⟨by decide, by decide, by decide⟩) ?_
         refine eventually_mono
           (ih (j + 1) _ _ (outCur.set j wU) (by omega) (by omega) (by simp [hoL])
             (fun h => ⟨(hinp h).1, fun k hk hge => by
               rw [List.getElem_set_ne (by omega)]
               exact (hinp h).2 k hk (by omega)⟩)
-            h6Val
-            (by rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1, h8])
+            h6Val (by rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1, h8])
             (by rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1, h9])
             (by
               rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1, h10]
@@ -1697,20 +1613,19 @@ private theorem ct_de_unred_loop {inplace : Bool} {m : Nat}
             (by
               rw [hcVal]
               exact hmac.2) hInv' hmem1)
-          fun st hst => ?_
-        rcases hst with ⟨hpc, h1, h2, h8', h9', h10', h11', h12', hc', hEx, hlk⟩
-        refine ⟨hpc,
-          by
-            rw [h1]
-            rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1],
-          by
-            rw [h2]
-            rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1],
-          h8', h9', h10', h11', h12', hc', hEx, ?_⟩
-        rw [hlk]
-        dsimp only [ctDeUnredLoopLeak]
-        simp only [List.append_assoc, List.cons_append, List.nil_append]
-        rfl
+          fun st ⟨hpc, h1, h2, h8', h9', h10', h11', h12', hc', hEx, hlk⟩ =>
+            ⟨hpc,
+              by
+                rw [h1]
+                rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1],
+             by
+               rw [h2]
+               rf_norm [ctDeU4, ctDeU3, ctDeU2, ctDeU1],
+             h8', h9', h10', h11', h12', hc', hEx, by
+               rw [hlk]
+               dsimp only [ctDeUnredLoopLeak]
+               simp only [List.append_assoc, List.cons_append, List.nil_append]
+               rfl⟩
     cases hin : inplace
     · have hmemE : d.dmem =⋆ wordsAt ePtr eWs ⋆
           (wordsAt outPtr outCur ⋆ wordsAt dPtr dWs ⋆ wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R) := by
@@ -2204,64 +2119,52 @@ private theorem ct_promote_n_loop {bufPtr mask : BitVec 32} {bufOrig : List (Bit
           (evalAluBlock (0x0aba + 2 + 2) ctProA rfProPre)).get .x6).toNat =
         evalWords32 (bufOrig.take (i + 1)) +
           (if mask = 0#32 then 0 else evalWords32 (phaseBNWords.take (i + 1))) := by
-      have htake : (bufCur.set i wPro).take i = bufCur.take i := by
-        apply List.ext_getElem (by simp)
-        intro k hk _
-        rw [List.getElem_take, List.getElem_take, List.getElem_set_ne (by
-          simp at hk
-          omega)]
       rw [evalWords32_take_succ _ (by
         simp [hbCurL]
-        omega), htake,
+        omega), list_take_set_of_le,
         List.getElem_set_self (by
           simp [hbCurL]
           omega),
-        evalWords32_take_succ bufOrig (by omega), hwVal, hcVal]
-      have hpow : 2 ^ (32 * (i + 1)) = 2 ^ (32 * i) * 2 ^ 32 := by
-        rw [Nat.mul_add, Nat.mul_one, Nat.pow_add]
-      rw [hpow]
+        evalWords32_take_succ bufOrig (by omega), hwVal, hcVal,
+        show 2 ^ (32 * (i + 1)) = 2 ^ (32 * i) * 2 ^ 32 by rw [Nat.mul_add, Nat.mul_one,
+          Nat.pow_add]]
       have hmul := congrArg (2 ^ (32 * i) * ·) ha.1
-      by_cases hm0 : mask = 0#32
-      · simp only [hm0, ↓reduceIte] at hInv hnMaskVal ⊢
-        rw [hnMaskVal] at hmul
+      by_cases hm0 : mask = 0#32 <;> simp only [hm0, ↓reduceIte] at hInv hnMaskVal ⊢
+      · rw [hnMaskVal] at hmul
         grind
-      · simp only [hm0, ↓reduceIte] at hInv hnMaskVal ⊢
-        rw [evalWords32_take_succ phaseBNWords (by
-          simp [phaseBNWords]
-          omega)]
+      · rw [evalWords32_take_succ phaseBNWords (by
+        simp [phaseBNWords]
+        omega)]
         rw [hnMaskVal] at hmul
         grind
     cases m with
     | zero =>
       refine pure_step_branch (sz := 4) (op := .BNE .x7 .x0 (.int64 (-30)))
         (taken := false) (tgt := 0x0aba) (by decide) hro1 (by decide) (by decide)
-        ⟨.x7, .x0, Or.inr (Or.inl ⟨rfl, (by
+        ⟨.x7, .x0, Or.inr (Or.inl ⟨rfl, by
           rw [h7Val, RegFile.get_x0]
-          decide)⟩)⟩
+          decide⟩)⟩
         (fun h => absurd h (by decide)) (.done _ ?_)
-      have htk8 : ∀ ws : List (BitVec 32), ws.length = 8 → ws.take 8 = ws :=
-        fun ws h => by rw [List.take_of_length_le (by omega)]
-      rw [show i + 1 = 8 by omega, htk8 _ (by simp [hbCurL]), htk8 bufOrig hbL,
-        htk8 phaseBNWords (by decide), phaseBNWords_eval] at hInv'
-      refine ⟨rfl,
-        by rf_norm [ctProB, ctProA],
-        by rf_norm [ctProB, ctProA],
-        ⟨bufCur.set i wPro, by simp [hbCurL], hInv', fperm% hdm1⟩, ?_⟩
-      dsimp only [ctPromoteNLoopLeak]
-      simp only [List.append_assoc, List.cons_append, List.nil_append]
-      rfl
+      rw [show i + 1 = 8 by omega, list_take8_eq (by simp [hbCurL]), list_take8_eq hbL,
+        list_take8_eq (by decide : phaseBNWords.length = 8), phaseBNWords_eval] at hInv'
+      refine ⟨rfl, by rf_norm [ctProB, ctProA], by rf_norm [ctProB, ctProA],
+        ⟨bufCur.set i wPro, by simp [hbCurL], hInv', fperm% hdm1⟩,
+        by
+          dsimp only [ctPromoteNLoopLeak]
+          simp only [List.append_assoc, List.cons_append, List.nil_append]
+          rfl⟩
     | succ m' =>
       refine pure_step_branch (sz := 4) (op := .BNE .x7 .x0 (.int64 (-30)))
         (taken := true) (tgt := 0x0aba) (by decide) hro1 (by decide) (by decide)
-        ⟨.x7, .x0, Or.inr (Or.inl ⟨rfl, (by
+        ⟨.x7, .x0, Or.inr (Or.inl ⟨rfl, by
           rw [h7Val, RegFile.get_x0]
-          exact (bv32_bne_dec_spec (m := m' + 1) (by omega)).symm)⟩)⟩
+          exact (bv32_bne_dec_spec (m := m' + 1) (by omega)).symm⟩)⟩
         (fun _ => ⟨by decide, by decide, by decide⟩) ?_
       refine eventually_mono
         (ih (i + 1) _ _ (bufCur.set i wPro) (by omega) (by omega) (by simp [hbCurL])
-          (fun k hk hge => (by
+          (fun k hk hge => by
             rw [List.getElem_set_ne (by omega)]
-            exact hsuf k hk (by omega)))
+            exact hsuf k hk (by omega))
           (by rf_norm [ctProB, ctProA, h5]) h7Val
           (by
             rf_norm [ctProB, ctProA, h10]
@@ -2272,20 +2175,19 @@ private theorem ct_promote_n_loop {bufPtr mask : BitVec 32} {bufOrig : List (Bit
           (by
             rw [hcVal]
             exact ha.2) hInv' (fperm% hdm1))
-        fun st hst => ?_
-      rcases hst with ⟨hpc, h1, h2, hEx, hlk⟩
-      refine ⟨hpc,
-        by
-          rw [h1]
-          rf_norm [ctProB, ctProA],
-        by
-          rw [h2]
-          rf_norm [ctProB, ctProA],
-        hEx, ?_⟩
-      rw [hlk]
-      dsimp only [ctPromoteNLoopLeak]
-      simp only [List.append_assoc, List.cons_append, List.nil_append]
-      rfl
+        fun st ⟨hpc, h1, h2, hEx, hlk⟩ =>
+          ⟨hpc,
+            by
+              rw [h1]
+              rf_norm [ctProB, ctProA],
+            by
+              rw [h2]
+              rf_norm [ctProB, ctProA],
+            hEx, by
+            rw [hlk]
+            dsimp only [ctPromoteNLoopLeak]
+            simp only [List.append_assoc, List.cons_append, List.nil_append]
+            rfl⟩
 
 /-- Exact CT machine-code spec for `ct_promote_n` (`0x0aa8..0x0ade`):
 promotes a signed 8-limb integer `x ∈ (-n256, n256)` in-place to an unsigned 8-limb integer

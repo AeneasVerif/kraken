@@ -54,19 +54,19 @@ private theorem int_pow_le_pow {a b : Int} (ha : 0 ≤ a) (hab : a ≤ b) : ∀ 
     exact Int.mul_le_mul (int_pow_le_pow ha hab n) hab ha (Int.pow_nonneg (by omega))
 
 private theorem lyapQ_nonneg (x y : Int) : 0 ≤ lyapQ x y := by
-  have h : 4 * lyapQ x y = (2 * x - y) * (2 * x - y) + 7 * (y * y) := by grind [lyapQ]
-  have h1 := int_sq_nn (2 * x - y)
-  have h2 := int_sq_nn y
+  have : 4 * lyapQ x y = (2 * x - y) * (2 * x - y) + 7 * (y * y) := by grind [lyapQ]
+  have := int_sq_nn (2 * x - y)
+  have := int_sq_nn y
   omega
 
 private theorem lyapQ_lb_x (x y : Int) : 7 * (x * x) ≤ 8 * lyapQ x y := by
-  have h : 8 * lyapQ x y - 7 * (x * x) = (x - 4 * y) * (x - 4 * y) := by grind [lyapQ]
-  have h1 := int_sq_nn (x - 4 * y)
+  have : 8 * lyapQ x y - 7 * (x * x) = (x - 4 * y) * (x - 4 * y) := by grind [lyapQ]
+  have := int_sq_nn (x - 4 * y)
   omega
 
 private theorem lyapQ_lb_y (x y : Int) : 7 * (y * y) ≤ 4 * lyapQ x y := by
-  have h : 4 * lyapQ x y - 7 * (y * y) = (2 * x - y) * (2 * x - y) := by grind [lyapQ]
-  have h1 := int_sq_nn (2 * x - y)
+  have : 4 * lyapQ x y - 7 * (y * y) = (2 * x - y) * (2 * x - y) := by grind [lyapQ]
+  have := int_sq_nn (2 * x - y)
   omega
 
 private theorem lyapQ_scale (c x y : Int) : lyapQ (c * x) (c * y) = c * c * lyapQ x y := by
@@ -76,8 +76,7 @@ private theorem lyapQ_convex_y {u v : Int} (hu : 0 ≤ u) (hv : 0 ≤ v) (hpos :
     {x y y1 y2 B : Int} (hy : (u + v) * y = u * y1 + v * y2)
     (h1 : lyapQ x y1 ≤ B) (h2 : lyapQ x y2 ≤ B) : lyapQ x y ≤ B := by
   have hdiff : (u + v) * (u * lyapQ x y1 + v * lyapQ x y2) -
-      (u + v) * (u + v) * lyapQ x y =
-      2 * u * v * ((y1 - y2) * (y1 - y2)) := by
+      (u + v) * (u + v) * lyapQ x y = 2 * u * v * ((y1 - y2) * (y1 - y2)) := by
     have hsy : (u + v) * (u + v) * lyapQ x y =
         ((u + v) * x) * ((u + v) * x) - ((u + v) * x) * ((u + v) * y) +
           2 * ((u + v) * y) * ((u + v) * y) := by grind [lyapQ]
@@ -85,17 +84,16 @@ private theorem lyapQ_convex_y {u v : Int} (hu : 0 ≤ u) (hv : 0 ≤ v) (hpos :
     grind [lyapQ]
   have hsq : 0 ≤ 2 * u * v * ((y1 - y2) * (y1 - y2)) :=
     Int.mul_nonneg (Int.mul_nonneg (Int.mul_nonneg (by decide) hu) hv) (int_sq_nn _)
-  have hB : u * lyapQ x y1 + v * lyapQ x y2 ≤ (u + v) * B := by
-    have ha := Int.mul_le_mul_of_nonneg_left h1 hu
-    have hb := Int.mul_le_mul_of_nonneg_left h2 hv
-    grind
-  have hmul := Int.mul_le_mul_of_nonneg_left hB (Int.le_of_lt hpos)
+  have ha := Int.mul_le_mul_of_nonneg_left h1 hu
+  have hb := Int.mul_le_mul_of_nonneg_left h2 hv
+  have hmul := Int.mul_le_mul_of_nonneg_left (show u * lyapQ x y1 + v * lyapQ x y2 ≤ (u + v) * B by
+    grind) (Int.le_of_lt hpos)
   exact Int.le_of_mul_le_mul_left (a := (u + v) * (u + v)) (by grind) (Int.mul_pos hpos hpos)
 
 private theorem lyapQ_swap0 (x y : Int) :
     36 * lyapQ (2 * y) (y - x) ≤ 100 * lyapQ x y := by
-  have heq : lyapQ (2 * y) (y - x) = 2 * lyapQ x y := by grind [lyapQ]
-  have hnn := lyapQ_nonneg x y
+  have : lyapQ (2 * y) (y - x) = 2 * lyapQ x y := by grind [lyapQ]
+  have := lyapQ_nonneg x y
   omega
 
 private theorem lyapQ_swap_m (m : Nat) (hm : 1 ≤ m) (c : Int)
@@ -111,49 +109,45 @@ private theorem lyapQ_swap_m (m : Nat) (hm : 1 ≤ m) (c : Int)
   have hconv : lyapQ ((2 : Int) ^ (m + 1) * y) (c * y - (2 : Int) ^ m * x) ≤
       ((2 : Int) ^ m * (2 : Int) ^ m) * max (lyapQ (2 * y) (-x)) (lyapQ (2 * y) (2 * y - x)) := by
     refine lyapQ_convex_y (u := (2 : Int) ^ (m + 1) - c) (v := c) (by omega) hc0 (by omega)
-      (y1 := (2 : Int) ^ m * (-x)) (y2 := (2 : Int) ^ m * (2 * y - x)) (by grind) ?_ ?_
+      (y1 := (2 : Int) ^ m * (-x)) (y2 := (2 : Int) ^ m * (2 * y - x)) (by grind) ?_ ?_ <;>
     · rw [h2m1, Int.mul_comm 2 ((2 : Int) ^ m), Int.mul_assoc, lyapQ_scale]
-      exact Int.mul_le_mul_of_nonneg_left (Int.le_max_left _ _) (int_sq_nn _)
-    · rw [h2m1, Int.mul_comm 2 ((2 : Int) ^ m), Int.mul_assoc, lyapQ_scale]
-      exact Int.mul_le_mul_of_nonneg_left (Int.le_max_right _ _) (int_sq_nn _)
+      exact Int.mul_le_mul_of_nonneg_left (by
+        first | exact Int.le_max_left _ _ | exact Int.le_max_right _ _) (int_sq_nn _)
   have h5a : lyapQ (2 * y) (-x) ≤ 5 * lyapQ x y := by
-    have h : 12 * (5 * lyapQ x y - lyapQ (2 * y) (-x)) =
+    have : 12 * (5 * lyapQ x y - lyapQ (2 * y) (-x)) =
         (6 * x - 7 * y) * (6 * x - 7 * y) + 23 * (y * y) := by grind [lyapQ]
-    have h1 := int_sq_nn (6 * x - 7 * y)
-    have h2 := int_sq_nn y
+    have := int_sq_nn (6 * x - 7 * y)
+    have := int_sq_nn y
     omega
   have h5b : lyapQ (2 * y) (2 * y - x) ≤ 5 * lyapQ x y := by
-    have h : 12 * (5 * lyapQ x y - lyapQ (2 * y) (2 * y - x)) =
+    have : 12 * (5 * lyapQ x y - lyapQ (2 * y) (2 * y - x)) =
         (6 * x + y) * (6 * x + y) + 23 * (y * y) := by grind [lyapQ]
-    have h1 := int_sq_nn (6 * x + y)
-    have h2 := int_sq_nn y
+    have := int_sq_nn (6 * x + y)
+    have := int_sq_nn y
     omega
-  have hmax : max (lyapQ (2 * y) (-x)) (lyapQ (2 * y) (2 * y - x)) ≤ 5 * lyapQ x y :=
-    Int.max_le.mpr ⟨h5a, h5b⟩
   have hpow4 : ((2 : Int) ^ m) * ((2 : Int) ^ m) = (4 : Int) ^ m := by
-    rw [← Int.mul_pow, show (2 : Int) * 2 = 4 from rfl]
+    rw [← Int.mul_pow]
+    rfl
   have hcomb : lyapQ ((2 : Int) ^ (m + 1) * y) (c * y - (2 : Int) ^ m * x) ≤
       5 * (4 : Int) ^ m * lyapQ x y := by
-    have h1 := Int.mul_le_mul_of_nonneg_left hmax (int_sq_nn ((2 : Int) ^ m))
+    have h1 := Int.mul_le_mul_of_nonneg_left (Int.max_le.mpr ⟨h5a, h5b⟩) (int_sq_nn ((2 : Int) ^ m))
     rw [hpow4] at h1 hconv
     grind
-  have hcoeff : 36 ^ (2 * m + 1) * (5 * (4 : Int) ^ m) ≤ (4 : Int) ^ (2 * m + 1) * 25 ^
-    (2 * m + 1) := by
+  have hcoeff : 36 ^ (2 * m + 1) * (5 * (4 : Int) ^ m) ≤ (4 : Int) ^ (2 * m + 1) * 25 ^ (2 * m +
+    1) := by
     obtain ⟨k, rfl⟩ : ∃ k, m = k + 1 := ⟨m - 1, by omega⟩
-    have hsplitL : (36 : Int) ^ (2 * (k + 1) + 1) * (5 * (4 : Int) ^ (k + 1)) =
-        (36 ^ 3 * 5 * 4) * (36 ^ 2 * 4) ^ k := by
-      rw [show 2 * (k + 1) + 1 = 3 + 2 * k by omega, Int.pow_add, Int.pow_mul,
-        Int.pow_succ 4 k, Int.mul_pow]
-      grind
-    have hsplitR : (4 : Int) ^ (2 * (k + 1) + 1) * 25 ^ (2 * (k + 1) + 1) =
-        (4 ^ 3 * 25 ^ 3) * (4 ^ 2 * 25 ^ 2) ^ k := by
-      rw [show 2 * (k + 1) + 1 = 3 + 2 * k by omega, Int.pow_add, Int.pow_add,
-        Int.pow_mul, Int.pow_mul, Int.mul_pow]
-      grind
-    rw [hsplitL, hsplitR]
-    exact Int.mul_le_mul (by decide : (36 : Int) ^ 3 * 5 * 4 ≤ 4 ^ 3 * 25 ^ 3)
-      (int_pow_le_pow (by decide) (by decide) k)
-      (Int.pow_nonneg (by decide : (0 : Int) ≤ 36 ^ 2 * 4)) (by decide)
+    rw [show (36 : Int) ^ (2 * (k + 1) + 1) * (5 * (4 : Int) ^ (k + 1)) =
+        (36 ^ 3 * 5 * 4) * (36 ^ 2 * 4) ^ k by
+          rw [show 2 * (k + 1) + 1 = 3 + 2 * k by omega, Int.pow_add, Int.pow_mul,
+            Int.pow_succ 4 k, Int.mul_pow]
+          grind,
+      show (4 : Int) ^ (2 * (k + 1) + 1) * 25 ^ (2 * (k + 1) + 1) =
+        (4 ^ 3 * 25 ^ 3) * (4 ^ 2 * 25 ^ 2) ^ k by
+          rw [show 2 * (k + 1) + 1 = 3 + 2 * k by omega, Int.pow_add, Int.pow_add,
+            Int.pow_mul, Int.pow_mul, Int.mul_pow]
+          grind]
+    exact Int.mul_le_mul (by decide) (int_pow_le_pow (by decide) (by decide) k)
+      (Int.pow_nonneg (by decide)) (by decide)
   calc 36 ^ (2 * m + 1) * lyapQ ((2 : Int) ^ (m + 1) * y) (c * y - (2 : Int) ^ m * x)
       ≤ 36 ^ (2 * m + 1) * (5 * (4 : Int) ^ m * lyapQ x y) :=
         Int.mul_le_mul_of_nonneg_left hcomb (Int.pow_nonneg (by decide))
@@ -796,73 +790,56 @@ private theorem divstep2_g_pow22_le (s : Nat) (hs : s ≤ 360) (k : Nat)
     have h25s : (25 : Int) ^ (15 * (t + 1)) = 25 ^ (15 * t) * 25 ^ 15 := by
       rw [Nat.mul_add, Nat.mul_one, Int.pow_add]
     rw [h36s, h25s]
+    have hstepG : ∀ (cMul : Nat) (base : Int) (eBase : Nat) (hge : cMul = 2 ∨ cMul = 4),
+        (cMul = 2 → eBase = 45) → (cMul = 4 → eBase = 67) →
+        cMul * g'.natAbs ≤ 3 * base.natAbs →
+        (7 : Int) ^ 15 * 36 ^ (15 * t) * base ^ 22 ≤ (2 : Int) ^ eBase * 25 ^ (15 * t) * B0 ^ 15 →
+        (7 : Int) ^ 15 * (36 ^ (15 * t) * 36 ^ 15) * g' ^ 22 ≤
+          (2 : Int) ^ 67 * (25 ^ (15 * t) * 25 ^ 15) * B0 ^ 15 := by
+      intro cMul base eBase hge he2 he4 hle hbase
+      have hp : ((cMul : Int) * g'.natAbs) ^ 22 ≤ ((3 : Int) * base.natAbs) ^ 22 :=
+        int_pow_le_pow (by omega) (by exact_mod_cast hle) 22
+      rw [Int.mul_pow, Int.mul_pow, h22_abs g', h22_abs base] at hp
+      have hmul := Int.mul_le_mul_of_nonneg_right
+        (Int.mul_le_mul_of_nonneg_left hp
+          (Int.mul_nonneg (Int.pow_nonneg (m := 15) (by decide : (0 : Int) ≤ 7))
+            (Int.pow_nonneg (m := 15 * t) (by decide : (0 : Int) ≤ 36))))
+        (Int.pow_nonneg (m := 15) (by decide : (0 : Int) ≤ 36))
+      have hstep1 : (cMul : Int) ^ 22 * ((7 : Int) ^ 15 * (36 ^ (15 * t) * 36 ^ 15) * g' ^ 22) ≤
+          (3 : Int) ^ 22 * 36 ^ 15 * ((7 : Int) ^ 15 * 36 ^ (15 * t) * base ^ 22) := by
+        have hl : (7 : Int) ^ 15 * 36 ^ (15 * t) * ((cMul : Int) ^ 22 * g' ^ 22) * 36 ^ 15 =
+            (cMul : Int) ^ 22 * ((7 : Int) ^ 15 * (36 ^ (15 * t) * 36 ^ 15) * g' ^ 22) := by ac_rfl
+        have hr : (7 : Int) ^ 15 * 36 ^ (15 * t) * ((3 : Int) ^ 22 * base ^ 22) * 36 ^ 15 =
+            (3 : Int) ^ 22 * 36 ^ 15 * ((7 : Int) ^ 15 * 36 ^ (15 * t) * base ^ 22) := by ac_rfl
+        rwa [hl, hr] at hmul
+      have hstep2 := Int.mul_le_mul_of_nonneg_left hbase
+        (Int.mul_nonneg (Int.pow_nonneg (m := 22) (by decide : (0 : Int) ≤ 3))
+          (Int.pow_nonneg (m := 15) (by decide : (0 : Int) ≤ 36)))
+      have hstep3 := Int.mul_le_mul_of_nonneg_right hfac
+        (Int.mul_nonneg (Int.mul_nonneg (Int.pow_nonneg (m := eBase) (by decide : (0 : Int) ≤ 2))
+          (Int.pow_nonneg (m := 15 * t) (by decide : (0 : Int) ≤ 25)))
+          (Int.pow_nonneg (m := 15) (Int.le_of_lt hB0_pos)))
+      have hcPow : (4 : Int) ^ 22 * (2 : Int) ^ eBase = (cMul : Int) ^ 22 * (2 : Int) ^ 67 := by
+        rcases hge with rfl | rfl
+        · rw [he2 rfl, show (4 : Int) ^ 22 = (2 : Int) ^ 22 * (2 : Int) ^ 22 by
+          rw [← Int.mul_pow]
+          rfl,
+            Int.mul_assoc, int_pow_add_eq (2 : Int) (by decide : 22 + 45 = 67)]
+          rfl
+        · rw [he4 rfl]
+          rfl
+      refine Int.le_of_mul_le_mul_left (a := (cMul : Int) ^ 22) ?_ (Int.pow_pos (by omega))
+      calc (cMul : Int) ^ 22 * ((7 : Int) ^ 15 * (36 ^ (15 * t) * 36 ^ 15) * g' ^ 22)
+          ≤ (3 : Int) ^ 22 * 36 ^ 15 * ((7 : Int) ^ 15 * 36 ^ (15 * t) * base ^ 22) := hstep1
+        _ ≤ (3 : Int) ^ 22 * 36 ^ 15 * ((2 : Int) ^ eBase * 25 ^ (15 * t) * B0 ^ 15) := hstep2
+        _ ≤ ((4 : Int) ^ 22 * 25 ^ 15) * ((2 : Int) ^ eBase * 25 ^ (15 * t) * B0 ^ 15) := hstep3
+        _ = (4 : Int) ^ 22 * (2 : Int) ^ eBase * ((25 ^ (15 * t) * 25 ^ 15) * B0 ^ 15) := by ac_rfl
+        _ = (cMul : Int) ^ 22 * ((2 : Int) ^ 67 * (25 ^ (15 * t) * 25 ^ 15) * B0 ^ 15) := by
+          rw [hcPow]
+          ac_rfl
     rcases hcase with hcf | hcg
-    · have hp : ((2 : Int) * g'.natAbs) ^ 22 ≤ ((3 : Int) * ft.natAbs) ^ 22 :=
-        int_pow_le_pow (by omega) (by exact_mod_cast hcf) 22
-      rw [Int.mul_pow, Int.mul_pow, h22_abs g', h22_abs ft] at hp
-      have hmul := Int.mul_le_mul_of_nonneg_left hp
-        (Int.mul_nonneg (Int.pow_nonneg (m := 15) (by decide : (0 : Int) ≤ 7))
-          (Int.pow_nonneg (m := 15 * t) (by decide : (0 : Int) ≤ 36)))
-      have h22 : (2 : Int) ^ 22 * (2 : Int) ^ 45 = (2 : Int) ^ 67 := int_pow_add_eq 2 (by decide)
-      have h422 : (4 : Int) ^ 22 = (2 : Int) ^ 22 * (2 : Int) ^ 22 := by
-        rw [← Int.mul_pow]
-        rfl
-      refine Int.le_of_mul_le_mul_left (a := (2 : Int) ^ 22) ?_ (Int.pow_pos (by decide))
-      have hstep1 : (2 : Int) ^ 22 * ((7 : Int) ^ 15 * (36 ^ (15 * t) * 36 ^ 15) * g' ^ 22) ≤
-          (3 : Int) ^ 22 * 36 ^ 15 * ((7 : Int) ^ 15 * 36 ^ (15 * t) * ft ^ 22) := by
-        have hm := Int.mul_le_mul_of_nonneg_right hmul (Int.pow_nonneg (m := 15) (by
-          decide : (0 : Int) ≤ 36))
-        have hl : (7 : Int) ^ 15 * 36 ^ (15 * t) * ((2 : Int) ^ 22 * g' ^ 22) * 36 ^ 15 =
-            (2 : Int) ^ 22 * ((7 : Int) ^ 15 * (36 ^ (15 * t) * 36 ^ 15) * g' ^ 22) := by ac_rfl
-        have hr : (7 : Int) ^ 15 * 36 ^ (15 * t) * ((3 : Int) ^ 22 * ft ^ 22) * 36 ^ 15 =
-            (3 : Int) ^ 22 * 36 ^ 15 * ((7 : Int) ^ 15 * 36 ^ (15 * t) * ft ^ 22) := by ac_rfl
-        rwa [hl, hr] at hm
-      have hstep2 := Int.mul_le_mul_of_nonneg_left hf
-        (Int.mul_nonneg (Int.pow_nonneg (m := 22) (by decide : (0 : Int) ≤ 3))
-          (Int.pow_nonneg (m := 15) (by decide : (0 : Int) ≤ 36)))
-      have hstep3 := Int.mul_le_mul_of_nonneg_right hfac
-        (Int.mul_nonneg (Int.mul_nonneg (Int.pow_nonneg (m := 45) (by decide : (0 : Int) ≤ 2))
-          (Int.pow_nonneg (m := 15 * t) (by decide : (0 : Int) ≤ 25)))
-          (Int.pow_nonneg (m := 15) (Int.le_of_lt hB0_pos)))
-      rw [h422] at hstep3
-      rw [← h22]
-      calc (2 : Int) ^ 22 * ((7 : Int) ^ 15 * (36 ^ (15 * t) * 36 ^ 15) * g' ^ 22)
-          ≤ (3 : Int) ^ 22 * 36 ^ 15 * ((7 : Int) ^ 15 * 36 ^ (15 * t) * ft ^ 22) := hstep1
-        _ ≤ (3 : Int) ^ 22 * 36 ^ 15 * ((2 : Int) ^ 45 * 25 ^ (15 * t) * B0 ^ 15) := hstep2
-        _ = ((3 : Int) ^ 22 * 36 ^ 15) * ((2 : Int) ^ 45 * 25 ^ (15 * t) * B0 ^ 15) := by ac_rfl
-        _ ≤ ((2 : Int) ^ 22 * (2 : Int) ^ 22 * 25 ^ 15) *
-            ((2 : Int) ^ 45 * 25 ^ (15 * t) * B0 ^ 15) := hstep3
-        _ = (2 : Int) ^ 22 * ((2 : Int) ^ 22 * (2 : Int) ^ 45 * (25 ^
-          (15 * t) * 25 ^ 15) * B0 ^ 15) := by
-            ac_rfl
-    · have hp : ((4 : Int) * g'.natAbs) ^ 22 ≤ ((3 : Int) * gt.natAbs) ^ 22 :=
-        int_pow_le_pow (by omega) (by exact_mod_cast hcg) 22
-      rw [Int.mul_pow, Int.mul_pow, h22_abs g', h22_abs gt] at hp
-      have hmul := Int.mul_le_mul_of_nonneg_left hp
-        (Int.mul_nonneg (Int.pow_nonneg (m := 15) (by decide : (0 : Int) ≤ 7))
-          (Int.pow_nonneg (m := 15 * t) (by decide : (0 : Int) ≤ 36)))
-      refine Int.le_of_mul_le_mul_left (a := (4 : Int) ^ 22) ?_ (Int.pow_pos (by decide))
-      have hstep1 : (4 : Int) ^ 22 * ((7 : Int) ^ 15 * (36 ^ (15 * t) * 36 ^ 15) * g' ^ 22) ≤
-          (3 : Int) ^ 22 * 36 ^ 15 * ((7 : Int) ^ 15 * 36 ^ (15 * t) * gt ^ 22) := by
-        have hm := Int.mul_le_mul_of_nonneg_right hmul (Int.pow_nonneg (m := 15) (by
-          decide : (0 : Int) ≤ 36))
-        have hl : (7 : Int) ^ 15 * 36 ^ (15 * t) * ((4 : Int) ^ 22 * g' ^ 22) * 36 ^ 15 =
-            (4 : Int) ^ 22 * ((7 : Int) ^ 15 * (36 ^ (15 * t) * 36 ^ 15) * g' ^ 22) := by ac_rfl
-        have hr : (7 : Int) ^ 15 * 36 ^ (15 * t) * ((3 : Int) ^ 22 * gt ^ 22) * 36 ^ 15 =
-            (3 : Int) ^ 22 * 36 ^ 15 * ((7 : Int) ^ 15 * 36 ^ (15 * t) * gt ^ 22) := by ac_rfl
-        rwa [hl, hr] at hm
-      have hstep2 := Int.mul_le_mul_of_nonneg_left hg
-        (Int.mul_nonneg (Int.pow_nonneg (m := 22) (by decide : (0 : Int) ≤ 3))
-          (Int.pow_nonneg (m := 15) (by decide : (0 : Int) ≤ 36)))
-      have hstep3 := Int.mul_le_mul_of_nonneg_right hfac
-        (Int.mul_nonneg (Int.mul_nonneg (Int.pow_nonneg (m := 67) (by decide : (0 : Int) ≤ 2))
-          (Int.pow_nonneg (m := 15 * t) (by decide : (0 : Int) ≤ 25)))
-          (Int.pow_nonneg (m := 15) (Int.le_of_lt hB0_pos)))
-      calc (4 : Int) ^ 22 * ((7 : Int) ^ 15 * (36 ^ (15 * t) * 36 ^ 15) * g' ^ 22)
-          ≤ (3 : Int) ^ 22 * 36 ^ 15 * ((7 : Int) ^ 15 * 36 ^ (15 * t) * gt ^ 22) := hstep1
-        _ ≤ (3 : Int) ^ 22 * 36 ^ 15 * ((2 : Int) ^ 67 * 25 ^ (15 * t) * B0 ^ 15) := hstep2
-        _ ≤ ((4 : Int) ^ 22 * 25 ^ 15) * ((2 : Int) ^ 67 * 25 ^ (15 * t) * B0 ^ 15) := hstep3
-        _ = (4 : Int) ^ 22 * ((2 : Int) ^ 67 * (25 ^ (15 * t) * 25 ^ 15) * B0 ^ 15) := by ac_rfl
+    · exact hstepG 2 ft 45 (.inl rfl) (fun _ => rfl) (by decide) hcf hf
+    · exact hstepG 4 gt 67 (.inr rfl) (by decide) (fun _ => rfl) hcg hg
 
 private theorem pow22_lt_of_bound {z : Int} {s cap : Nat}
     (hz : (7 : Int) ^ 15 * 36 ^ (15 * s) * z ^ 22 ≤
@@ -1019,15 +996,18 @@ theorem divstep2_n256_batch_bounds (b : Nat) (hb : b ≤ 20) (k : Nat)
       exact ⟨pow22_lt_of_bound hf' (by omega)
           (by simpa [show 30 * b / 15 = 2 * b by omega] using hlyap),
         pow22_lt_of_bound hg (by omega) (by simpa [show 30 * b / 15 = 2 * b by omega] using hlyap)⟩
-  refine ⟨hfwd.1, fun hb1 => hfgCap _ ?_, fun hb20 => hfgCap _ ?_⟩
-  · rcases (by omega : b = 1 ∨ b = 2 ∨ b = 3 ∨ b = 4 ∨ b = 5 ∨ b = 6 ∨ b = 7 ∨ b = 8 ∨ b = 9 ∨
-      b = 10 ∨ b = 11 ∨ b = 12 ∨ b = 13 ∨ b = 14 ∨ b = 15 ∨ b = 16 ∨ b = 17 ∨ b = 18 ∨ b = 19 ∨
-      b = 20) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  · rcases (by omega : b = 0 ∨ b = 1 ∨ b = 2 ∨ b = 3 ∨ b = 4 ∨ b = 5 ∨ b = 6 ∨ b = 7 ∨ b = 8 ∨
-      b = 9 ∨ b = 10 ∨ b = 11 ∨ b = 12 ∨ b = 13 ∨ b = 14 ∨ b = 15 ∨ b = 16 ∨ b = 17 ∨ b = 18 ∨
-      b = 19) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have hC1 : ∀ x : Fin 21, 1 ≤ x.1 →
+      256 ≤ 32 * (phaseBBatchT1 x.1 + 1) - 1 ∨ 600 - 30 * x.1 < 32 * (phaseBBatchT1 x.1 + 1) - 1 ∨
+      30 * x.1 ≤ 360 ∧ 7762 ≤ 22 * (32 * (phaseBBatchT1 x.1 + 1) - 1) + 118 * (2 * x.1) + 24 := by
+    decide
+  have hC2 : ∀ x : Fin 20,
+      256 ≤ 32 * (phaseBBatchT1 (x.1 + 1) + 1) - 1 ∨
+      600 - 30 * x.1 < 32 * (phaseBBatchT1 (x.1 + 1) + 1) - 1 ∨
+      30 * x.1 ≤ 360 ∧ 7762 ≤ 22 * (32 * (phaseBBatchT1 (x.1 + 1) + 1) - 1) + 118 * (2 * x.1) +
+        24 := by
+    decide
+  exact ⟨hfwd.1, fun hb1 => hfgCap _ (hC1 ⟨b, by omega⟩ hb1),
+    fun hb20 => hfgCap _ (hC2 ⟨b, hb20⟩)⟩
 
 end
 

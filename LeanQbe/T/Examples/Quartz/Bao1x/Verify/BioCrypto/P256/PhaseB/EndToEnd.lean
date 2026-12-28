@@ -255,6 +255,45 @@ noncomputable def phaseBPlanSeg : KahnSegDesc :=
   { cid := 0, clks := List.replicate phaseBTotalPcs.length 0#30,
     pcs := phaseBTotalPcs, postPc := 0x0eca#32 }
 
+private theorem coreId_eq0_of_viewEq {inp : PhaseBInput} {bio bio0 : BioSystem}
+    {c' : BioCoreState} {sh' : BioSharedState} {cid : CoreId}
+    (hR : CryptoBioReadyState 1#4 PhaseBImemLoaded bio0)
+    (hV : let bioInit := phaseBFeedInputs inp bio0
+          BioCryptoViewEq bio { bioInit with cores := bioInit.cores.set 0 c', shared := sh' })
+    (hen : bio.coreEnabled.get cid = true) : cid = 0 :=
+  Classical.byContradiction fun hne => by
+    have : bio.coreEnabled.get cid = false := by
+      rw [hV.2.1]
+      dsimp only [phaseBFeedInputs]
+      rw [hR.1 cid, mask1_ne0_local hne]
+    grind
+
+private theorem phaseB_viewEq_coreStep0 {inp : PhaseBInput} {bio bio0 : BioSystem}
+    {cs : List (BitVec 30)} {clk : BitVec 30}
+    (hI : phaseBValidInp inp) (hR : CryptoBioReadyState 1#4 PhaseBImemLoaded bio0)
+    (hlt : cs.length < phaseBTotalPcs.length)
+    (hV : let bioInit := phaseBFeedInputs inp bio0
+          let (c', sh') := bioCoreSteps 0 (bioInit.cores.get 0) bioInit.shared (nonQuantumEnvs cs)
+          BioCryptoViewEq bio { bioInit with cores := bioInit.cores.set 0 c', shared := sh' }) :
+    let bioInit := phaseBFeedInputs inp bio0
+    let (c', sh') := bioCoreSteps 0 (bioInit.cores.get 0) bioInit.shared
+      (nonQuantumEnvs (cs ++ [clk]))
+    BioCryptoViewEq (stepSystem bio (.coreStep 0 clk)).1
+      { bioInit with cores := bioInit.cores.set 0 c', shared := sh' } := by
+  have hP := phaseB_prefix_props hI hR cs (Nat.le_of_lt hlt)
+  dsimp only at hV hP ⊢
+  rcases hRun : bioCoreSteps 0 ((phaseBFeedInputs inp bio0).cores.get 0)
+      (phaseBFeedInputs inp bio0).shared (nonQuantumEnvs cs) with ⟨c', sh'⟩
+  rw [hRun] at hV hP
+  have hV' := stepSystem_coreStep_viewEq_of_gpioIrrel 0 clk hV.symm
+    (fun _ => by simpa [Vec4.get_set_same] using (hP.2.1 hlt).2.2)
+  have henRef : (phaseBFeedInputs inp bio0).coreEnabled.get 0 = true := hR.1 0
+  rw [show nonQuantumEnvs (cs ++ [clk]) = nonQuantumEnvs cs ++ [{ clkCount := clk }] by
+      simp [nonQuantumEnvs], bioCoreSteps_append, hRun]
+  dsimp only [bioCoreSteps]
+  rcases hst : stepCore 0 c' sh' { clkCount := clk } with ⟨c2, sh2, _⟩
+  simpa [stepSystem, henRef, Vec4.get_set_same, hst, vec4_set_set_same] using hV'.symm
+
 /-- **Headline 2 (`p256_phaseB_kahnSpec`, ZERO Kraken types):**
 Packages `p256_1core_phase_b_ecdsa` as a complete `KahnMultiCoreSpec` (`mask = 1#4`) with
 fixed single-segment `CoreIoExec` schedule (`plan`) and view-invariant safety `PhaseBKahnInv`. -/
@@ -267,12 +306,7 @@ noncomputable def p256_phaseB_kahnSpec :
     ⟨bio0, cs, hI, hR, hLe, hv.symm.trans hV⟩
   done_viewEq := fun _ _ hv hd => by simpa [SingleCoreDone, ← hv.1] using hd
   no_quantum := fun inp bio ⟨bio0, cs, hI, hR, hLe, hV⟩ cid hen => by
-    have hc0 : cid = 0 := Classical.byContradiction fun hne => by
-      have : bio.coreEnabled.get cid = false := by
-        rw [hV.2.1]
-        dsimp only [phaseBFeedInputs]
-        rw [hR.1 cid, mask1_ne0_local hne]
-      grind
+    have hc0 := coreId_eq0_of_viewEq hR hV hen
     subst hc0
     have hP := phaseB_prefix_props hI hR cs hLe
     dsimp only at hV hP
@@ -285,33 +319,15 @@ noncomputable def p256_phaseB_kahnSpec :
     ⟨bio0, [], hI, hR, Nat.zero_le _, by
       simpa [nonQuantumEnvs, bioCoreSteps, vec4_set_get_same] using BioCryptoViewEq.refl _⟩
   coreStep_preserves := fun inp bio cid clk ⟨bio0, cs, hI, hR, hLe, hV⟩ hen => by
-    have hc0 : cid = 0 := Classical.byContradiction fun hne => by
-      have : bio.coreEnabled.get cid = false := by
-        rw [hV.2.1]
-        dsimp only [phaseBFeedInputs]
-        rw [hR.1 cid, mask1_ne0_local hne]
-      grind
+    have hc0 := coreId_eq0_of_viewEq hR hV hen
     subst hc0
-    have hP := phaseB_prefix_props hI hR cs hLe
     by_cases hlt : cs.length < phaseBTotalPcs.length
-    · refine ⟨bio0, cs ++ [clk], hI, hR, (by
+    · exact ⟨bio0, cs ++ [clk], hI, hR, by
       simp
-      omega), ?_⟩
-      dsimp only at hV hP ⊢
-      rcases hRun : bioCoreSteps 0 ((phaseBFeedInputs inp bio0).cores.get 0)
-          (phaseBFeedInputs inp bio0).shared (nonQuantumEnvs cs) with ⟨c', sh'⟩
-      rw [hRun] at hV hP
-      have hV' := stepSystem_coreStep_viewEq_of_gpioIrrel 0 clk hV.symm
-        (fun _ => by simpa [Vec4.get_set_same] using (hP.2.1 hlt).2.2)
-      have henRef : (phaseBFeedInputs inp bio0).coreEnabled.get 0 = true := hR.1 0
-      rw [show nonQuantumEnvs (cs ++ [clk]) = nonQuantumEnvs cs ++ [{ clkCount := clk }] by
-          simp [nonQuantumEnvs], bioCoreSteps_append, hRun]
-      dsimp only [bioCoreSteps]
-      rcases hst : stepCore 0 c' sh' { clkCount := clk } with ⟨c2, sh2, _⟩
-      simpa [stepSystem, henRef, Vec4.get_set_same, hst, vec4_set_set_same] using hV'.symm
+      omega, phaseB_viewEq_coreStep0 hI hR hlt hV⟩
     · have hTrap : (bio.cores.get 0).trapped = true := by
         rw [hV.1, Vec4.get_set_same]
-        exact (hP.2.2 (by omega)).1
+        exact ((phaseB_prefix_props hI hR cs hLe).2.2 (by omega)).1
       exact (stepSystem_coreStep_trapped_eq bio 0 clk hTrap).symm ▸ ⟨bio0, cs, hI, hR, hLe, hV⟩
   imem_preserved := fun _ _ ⟨bio0, cs, hI, hR, hLe, hV⟩ =>
     hV.2.2.1 ▸ (phaseB_prefix_props hI hR cs hLe).1
@@ -321,12 +337,7 @@ noncomputable def p256_phaseB_kahnSpec :
     · rw [hV.1, Vec4.get_set_of_ne _ (Ne.symm h0)]
       exact hR.2.2.1 cid (mask1_ne0_local h0)
   done_coreStep_mono := fun _ bio cid clk ⟨bio0, _, _, hR, _, hV⟩ hd hen => by
-    have hc0 : cid = 0 := Classical.byContradiction fun hne => by
-      have : bio.coreEnabled.get cid = false := by
-        rw [hV.2.1]
-        dsimp only [phaseBFeedInputs]
-        rw [hR.1 cid, mask1_ne0_local hne]
-      grind
+    have hc0 := coreId_eq0_of_viewEq hR hV hen
     subst hc0
     simpa [stepSystem_coreStep_trapped_eq bio 0 clk hd] using hd
   done_exact_output := fun _ _ ⟨bio0, cs, hI, hR, hLe, hV⟩ hd => by
@@ -428,27 +439,11 @@ theorem p256_phaseB_fair_terminates {inp : PhaseBInput} {bio0 : BioSystem}
       | coreStep cid clk =>
         by_cases hc0 : cid = 0
         · subst hc0
-          have hP := phaseB_prefix_props hI hR (cs i) hLe
           by_cases hlt : (cs i).length < phaseBTotalPcs.length
-          · dsimp only [cs, phaseBClks] at hlt ih hP ⊢
-            rw [hEvI]
-            simp only [hlt, and_self, ↓reduceIte]
-            rcases hRun : bioCoreSteps 0 ((phaseBFeedInputs inp bio0).cores.get 0)
-                (phaseBFeedInputs inp bio0).shared (nonQuantumEnvs (phaseBClks evs i)) with ⟨c',
-                sh'⟩
-            rw [hRun] at ih hP
-            have hV' := stepSystem_coreStep_viewEq_of_gpioIrrel 0 clk ih.symm
-              (fun _ => by simpa [Vec4.get_set_same] using (hP.2.1 hlt).2.2)
-            have henRef : (phaseBFeedInputs inp bio0).coreEnabled.get 0 = true := hR.1 0
-            rw [show nonQuantumEnvs (phaseBClks evs i ++ [clk]) =
-                nonQuantumEnvs (phaseBClks evs i) ++ [{ clkCount := clk }] by
-                simp [nonQuantumEnvs], bioCoreSteps_append, hRun]
-            dsimp only [bioCoreSteps]
-            rcases hst : stepCore 0 c' sh' { clkCount := clk } with ⟨c2, sh2, _⟩
-            simpa [stepSystem, henRef, Vec4.get_set_same, hst, vec4_set_set_same] using hV'.symm
+          · simpa [cs, phaseBClks, hEvI, hlt] using phaseB_viewEq_coreStep0 hI hR hlt ih
           · have hTrap : ((tr i).cores.get 0).trapped = true := by
               rw [ih.1, Vec4.get_set_same]
-              exact (hP.2.2 (by omega)).1
+              exact ((phaseB_prefix_props hI hR (cs i) hLe).2.2 (by omega)).1
             simpa [cs, phaseBClks, hEvI, hlt, stepSystem_coreStep_trapped_eq _ 0 clk hTrap] using ih
         · have hdis : (tr i).coreEnabled.get cid = false := by
             rw [ih.2.1]
@@ -674,40 +669,31 @@ private theorem stepPrecondStream_of_trapped {cid : CoreId} {c : BioCoreState}
 
 private theorem phaseB_noQuantaRdAt_pc0 {sh : BioSharedState} (him : PhaseBImemLoaded sh.imems) :
     NoQuantaRdAt 0 sh 0#32 := by
-  have hchk : checkNoQuantaWord (phaseBLatchedAt 0) = true := by decide
+  have h0 := phaseBWordFast_eq_imem him (idx := 0) (by decide)
+  have hrw : ∀ a : BitVec 32, a &&& ~~~3#32 = 0#32 → bioReadWord32 0 sh a = phaseBWordFast 0 := by
+    intro a ha
+    unfold bioReadWord32 routeAddr
+    dsimp only
+    rw [ha, show (0#32 : BitVec 32).extractLsb' 28 4 = 0#4 by decide,
+      show (0#32 : BitVec 32).extractLsb' 2 10 = 0#10 by decide]
+    exact h0
+  have hlo : bioFetchHalf 0 sh 0#32 = phaseBHalfFast 0 := by
+    unfold bioFetchHalf bioReadHalf
+    rw [hrw 0#32 (by decide)]
+    simpa using (phaseBWordFast_extract_half (off := 0) (by decide))
+  have hhi : bioReadHalf 0 sh 2#32 = phaseBHalfFast 1 := by
+    unfold bioReadHalf
+    rw [hrw 2#32 (by decide)]
+    simpa using (phaseBWordFast_extract_half (off := 2) (by decide))
   have hword : picoLatchedWord 0 sh 0#32 = phaseBLatchedAt 0 := by
-    have h0 := phaseBWordFast_eq_imem him (idx := 0) (by decide)
-    have htop : ((0#32 : BitVec 32) &&& ~~~3#32).extractLsb' 28 4 = 0#4 := by decide
-    have hidx : ((0#32 : BitVec 32) &&& ~~~3#32).extractLsb' 2 10 = 0#10 := by decide
-    have hrw0 : bioReadWord32 0 sh 0#32 = phaseBWordFast 0 := by
-      unfold bioReadWord32 routeAddr
-      dsimp only
-      rw [htop, hidx]
-      exact h0
-    have hlo : bioFetchHalf 0 sh 0#32 = phaseBHalfFast 0 := by
-      unfold bioFetchHalf bioReadHalf
-      rw [hrw0]
-      simpa using (phaseBWordFast_extract_half (off := 0) (by decide))
-    have hhi : bioReadHalf 0 sh 2#32 = phaseBHalfFast 1 := by
-      have htop2 : ((2#32 : BitVec 32) &&& ~~~3#32).extractLsb' 28 4 = 0#4 := by decide
-      have hidx2 : ((2#32 : BitVec 32) &&& ~~~3#32).extractLsb' 2 10 = 0#10 := by decide
-      have hrw2 : bioReadWord32 0 sh 2#32 = phaseBWordFast 0 := by
-        unfold bioReadWord32 routeAddr
-        dsimp only
-        rw [htop2, hidx2]
-        exact h0
-      unfold bioReadHalf
-      rw [hrw2]
-      simpa using (phaseBWordFast_extract_half (off := 2) (by decide))
-    unfold picoLatchedWord phaseBLatchedAt
+    unfold picoLatchedWord phaseBLatchedAt bioFetchWord32 phaseBFetch32Fast
     simp only [show (0#32 : BitVec 32).getLsbD 1 = false by decide, Bool.false_and,
-      Bool.false_eq_true, ↓reduceIte, show (0 : Nat) % 4 ≥ 2 ↔ False by decide, decide_false]
-    unfold bioFetchWord32 phaseBFetch32Fast
-    rw [show (0#32 : BitVec 32) + 2#32 = 2#32 by decide, hhi,
+      Bool.false_eq_true, ↓reduceIte, show (0 : Nat) % 4 ≥ 2 ↔ False by decide, decide_false,
+      show (0#32 : BitVec 32) + 2#32 = 2#32 by decide, hhi,
       show bioReadHalf 0 sh 0#32 = bioFetchHalf 0 sh 0#32 from rfl, hlo]
   unfold NoQuantaRdAt
   rw [hword]
-  exact noQuantaRdWord_of_check hchk
+  exact noQuantaRdWord_of_check (by decide)
 
 /-- **Headline 6 (`p256_phaseB_qPicoRv32_end_to_end`, ZERO Kraken types, ZERO `hPre` assumption):**
 Lifts `p256_1core_phase_b_ecdsa` directly onto the fabricated `1,202`-FF Quartz `qPicoRv32` model
@@ -919,41 +905,27 @@ theorem p256_phaseB_non_vacuity :
        dsimp only [phaseBConcreteInput]
        rw [h1]
        decide⟩
-  have hIm : PhaseBImemLoaded phaseBConcreteReadyBio.shared.imems := by
-    intro i hi
-    have hlen : (imemWordsOfImage p256_1core_phase_b_ecdsa).length = 959 := phaseB_imemWords_len
+  have hIm : PhaseBImemLoaded phaseBConcreteReadyBio.shared.imems := fun i hi => by
+    have hlen := phaseB_imemWords_len
+    have hlu := lookup_zipIdx_bv10 (imemWordsOfImage p256_1core_phase_b_ecdsa) 0 i (by omega) hi
+    simp only [Nat.zero_add] at hlu
     change (phaseBConcreteImem).readWord (BitVec.ofNat 10 i) = _
     unfold WordMem.readWord phaseBConcreteImem
-    have hlu := lookup_zipIdx_bv10 (imemWordsOfImage p256_1core_phase_b_ecdsa) 0 i
-      (by omega) hi
-    simp only [Nat.zero_add] at hlu
     rw [hlu]
   have h14 : ∀ c : CoreId, (1#4 : BitVec 4).getLsbD c.val = (c.val == 0) := by decide
   have hReady : CryptoBioReadyState 1#4 PhaseBImemLoaded phaseBConcreteReadyBio := by
-    refine ⟨?_, ?_, ?_, ?_, rfl, rfl, hIm⟩
-    · intro c
-      rw [h14 c]
-      rcases c with ⟨i, hi⟩
-      match i, hi with
-      | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-    · intro c hc
-      rw [h14 c] at hc
-      rcases c with ⟨i, hi⟩
-      match i, hi with
-      | 0, _ => exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-      | 1, _ | 2, _ | 3, _ => simp at hc
-    · intro c hc
-      rw [h14 c] at hc
-      rcases c with ⟨i, hi⟩
-      match i, hi with
-      | 0, _ => simp at hc
-      | 1, _ | 2, _ | 3, _ => rfl
-    · intro f
-      rcases f with ⟨i, hi⟩
-      match i, hi with
-      | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-  have hInv1 : ∀ a : Nat, a = 1 → BoringSsl.Ref.ordInv a = 1 := by
-    intro a ha
+    refine ⟨fun c => ?_, fun c hc => ?_, fun c hc => ?_, fun f => ?_, rfl, rfl, hIm⟩
+    · rw [h14 c]
+      rcases c with ⟨_ | _ | _ | _ | _, _⟩ <;> first | rfl | omega
+    · rw [h14 c] at hc
+      rcases c with ⟨_ | _ | _ | _ | _, _⟩ <;> first | exact ⟨rfl, rfl, rfl, rfl, rfl⟩ | (simp at hc
+                                                                                          done)
+                                                                                            | omega
+    · rw [h14 c] at hc
+      rcases c with ⟨_ | _ | _ | _ | _, _⟩ <;> first | rfl | (simp at hc
+                                                              done) | omega
+    · rcases f with ⟨_ | _ | _ | _ | _, _⟩ <;> first | rfl | omega
+  have hInv1 : ∀ a : Nat, a = 1 → BoringSsl.Ref.ordInv a = 1 := fun a ha => by
     unfold BoringSsl.Ref.ordInv
     rw [ha, Nat.one_pow]
     exact Nat.mod_eq_of_lt (by decide)
@@ -961,11 +933,10 @@ theorem p256_phaseB_non_vacuity :
     dsimp only [ecdsaP256PhaseBSpec]
     rw [hInv1 1 rfl]
     decide
-  have hOut : evalWords32 (phaseBExpectedOut phaseBConcreteInput) = 2 := by
+  exact ⟨hInp, hReady, by
     dsimp only [phaseBExpectedOut, phaseBConcreteInput]
     rw [h1, hSpec2]
-    exact evalWords32_words8OfNat (by decide)
-  exact ⟨hInp, hReady, hOut⟩
+    exact evalWords32_words8OfNat (by decide)⟩
 
 end
 

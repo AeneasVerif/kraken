@@ -307,6 +307,47 @@ private theorem decode_of_checkPhaseBIoAdd {sh : BioSharedState} {off sz : Nat} 
     refine ⟨hev, hfit, hsz, d, ?_, hdecChk.1.1.1, hdecChk.1.1.2, hdecChk.1.2, hdecChk.2⟩
     rw [hal, ioFetchHalf_eq him hev (by omega), ioFetchWord32_eq him hev (by omega), hd]
 
+private theorem phaseB_exec_of_add_step
+    {core core' : BioCoreState} {sh sh' : BioSharedState} {d : DecodedBioInstr}
+    {off sz : Nat} {rd rs1 rs2 : Reg} {op : BioIoOp} (clk : BitVec 30)
+    (him : PhaseBImemLoaded sh.imems) (him' : PhaseBImemLoaded sh'.imems)
+    (hnt : core.trapped = false) (hnp : core.pendingWb = none)
+    (hpc : core.pc = BitVec.ofNat 32 off)
+    (hev : off % 2 = 0) (hfit : off + sz + 2 < 0x0efc) (hsz : sz = 2 ∨ sz = 4)
+    (hdec : bioDecode (bioFetchHalf 0 sh (core.pc &&& ~~~1#32))
+      (bioFetchWord32 0 sh (core.pc &&& ~~~1#32)) = some d)
+    (hwf : bioWellFormedInstr d = true) (hdsz : d.size = sz)
+    (hop : d.instr.op = .ADD rd rs1 rs2)
+    (hnq : checkNoQuantaWord (phaseBLatchedAt (off + sz)) = true)
+    (hrs1 : rs1 ≠ .x21) (hrs2 : rs2 ≠ .x21)
+    (hrd : rd ≠ .x21 ∧ rd ≠ .x22 ∧ rd ≠ .x23 ∧ rd ≠ .x24 ∧ rd ≠ .x25)
+    (hcomm : SharedCommStateEq sh' (applyBioIoOps sh [op])) (hgp : sh'.gpio = sh.gpio)
+    (himEq : sh'.imems = sh.imems)
+    (hstep : stepCore 0 core sh { clkCount := clk } = (core', sh', .stepped))
+    (hnt' : core'.trapped = false) :
+    PhaseBExec core sh [clk] core' sh' [op] [BitVec.ofNat 32 off] := by
+  have hio : CoreIoExec 0 core sh [clk] core' sh' [op] [BitVec.ofNat 32 off] := by
+    rw [← hpc]
+    exact CoreIoExec.single (by
+      rw [hstep]
+      exact ⟨rfl, rfl⟩) hnt
+      (noQuantumAccess_of_stepCore_nonQuantum 0 core sh clk
+        (by
+          rw [hstep]
+          intro h
+          cases h) (by
+            rw [hstep]
+            intro h
+            cases h))
+      (bioCoreGpioIrrel_of_add hnt hnp hdec hwf hop hrs1 hrs2 hrd)
+      hcomm hgp (fun cid _ => congrArg (fun x : Vec4 Imem => x.get cid) himEq)
+  exact hpc ▸ PhaseBExec.single (hpc.symm ▸ hio) him him'
+    (stepPrecondStream_of_add him hnt hnp hpc hev (hdsz ▸ hfit) (hdsz ▸ hsz) hdec hwf hop
+      (hdsz ▸ hnq))
+    (by
+      rw [hstep, hnt']
+      rfl)
+
 /-! ## 2. Rule 1: `add rd, rs1, fifo` (Covers BOTH `c.mv rd, x16..x19` AND `add rd, rs1, x16`) -/
 
 theorem phaseB_step_add_fifoPop
@@ -402,30 +443,6 @@ theorem phaseB_step_add_fifoPop
     rw [hEval.1, hEval.2, hnextEq, hcw]
     dsimp only
     rw [hdw]
-  have hio : CoreIoExec 0 core sh [clk]
-      { core with pc := BitVec.ofNat 32 (off + sz),
-                  regs := core.regs.set rd (ks.data.regs.get rs1 + v) }
-      { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 }
-      [.fifoPop fid v] [BitVec.ofNat 32 off] := by
-    rw [← hpc]
-    exact CoreIoExec.single (by
-      rw [hstep]
-      exact ⟨rfl, rfl⟩) hrel.notTrapped
-      (noQuantumAccess_of_stepCore_nonQuantum 0 core sh clk
-        (by
-          rw [hstep]
-          intro h
-          cases h) (by
-            rw [hstep]
-            intro h
-            cases h))
-      (bioCoreGpioIrrel_of_add hrel.notTrapped hrel.noPending hdec hwf hop
-        (by cases rs1 <;> first | decide | exact absurd hrs1 (by decide))
-        (by rcases fin4_cases fid with rfl | rfl | rfl | rfl <;> decide)
-        (by cases rd <;> first
-          | exact ⟨by decide, by decide, by decide, by decide, by decide⟩
-          | exact absurd hrd16 (by decide)))
-      (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
   have hpopEnt : ((sh.fifos.get fid).pop.2).entries = rest := by
     cases hf : sh.fifos.get fid with
     | mk es lr =>
@@ -433,18 +450,14 @@ theorem phaseB_step_add_fifoPop
       dsimp only at hent
       subst hent
       rfl
-  refine ⟨hpc ▸ PhaseBExec.single (hpc.symm ▸ hio) him him
-      (stepPrecondStream_of_add him hrel.notTrapped hrel.noPending hpc hev (by
-        rw [hdsz]
-        exact hfit)
-        (by
-          rw [hdsz]
-          exact hsz) hdec hwf hop (by
-            rw [hdsz]
-            exact hnq))
-      (by
-        rw [hstep, hrel.notTrapped]
-        rfl),
+  refine ⟨phaseB_exec_of_add_step clk him him hrel.notTrapped hrel.noPending hpc hev hfit hsz
+      hdec hwf hdsz hop hnq
+      (by cases rs1 <;> first | decide | exact absurd hrs1 (by decide))
+      (by rcases fin4_cases fid with rfl | rfl | rfl | rfl <;> decide)
+      (by cases rd <;> first
+        | exact ⟨by decide, by decide, by decide, by decide, by decide⟩
+        | exact absurd hrd16 (by decide))
+      (sharedCommStateEq_refl _) rfl rfl (hstep _) hrel.notTrapped,
     bioKrakenRelScratch_update_add (rd? := some (rd, ks.data.regs.get rs1 + v)) hrel hnextEv
       ⟨hrd0, hrd16⟩,
     hro, by simp [Vec4.get_set_same, hpopEnt], fun f hf => by
@@ -538,43 +551,16 @@ theorem phaseB_step_cmv_fifoPush
     rw [hEval, hnextEq, hcw]
     dsimp only
     rw [hdw]
-  have hio : CoreIoExec 0 core sh [clk]
-      { core with pc := BitVec.ofNat 32 (off + sz) }
-      { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push (ks.data.regs.get rs)) }
-      [.fifoPush fid (ks.data.regs.get rs)] [BitVec.ofNat 32 off] := by
-    rw [← hpc]
-    exact CoreIoExec.single (by
-      rw [hstep]
-      exact ⟨rfl, rfl⟩) hrel.notTrapped
-      (noQuantumAccess_of_stepCore_nonQuantum 0 core sh clk
-        (by
-          rw [hstep]
-          intro h
-          cases h) (by
-            rw [hstep]
-            intro h
-            cases h))
-      (bioCoreGpioIrrel_of_add hrel.notTrapped hrel.noPending hdec hwf hop (by decide)
-        (by cases rs <;> first | decide | exact absurd hrs (by decide))
-        (by rcases fin4_cases fid with rfl | rfl | rfl | rfl <;>
-          exact ⟨by decide, by decide, by decide, by decide, by decide⟩))
-      (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
   have hpushEnt : ((sh.fifos.get fid).push (ks.data.regs.get rs)).entries =
       (sh.fifos.get fid).entries ++ [ks.data.regs.get rs] := by
     unfold BioFifo.push
     simp [hw]
-  refine ⟨hpc ▸ PhaseBExec.single (hpc.symm ▸ hio) him him
-      (stepPrecondStream_of_add him hrel.notTrapped hrel.noPending hpc hev (by
-        rw [hdsz]
-        exact hfit)
-        (by
-          rw [hdsz]
-          exact hsz) hdec hwf hop (by
-            rw [hdsz]
-            exact hnq))
-      (by
-        rw [hstep, hrel.notTrapped]
-        rfl),
+  refine ⟨phaseB_exec_of_add_step clk him him hrel.notTrapped hrel.noPending hpc hev hfit hsz
+      hdec hwf hdsz hop hnq (by decide)
+      (by cases rs <;> first | decide | exact absurd hrs (by decide))
+      (by rcases fin4_cases fid with rfl | rfl | rfl | rfl <;>
+        exact ⟨by decide, by decide, by decide, by decide, by decide⟩)
+      (sharedCommStateEq_refl _) rfl rfl (hstep _) hrel.notTrapped,
     bioKrakenRelScratch_update_add (rd? := none) hrel hnextEv trivial,
     hro, by simp [Vec4.get_set_same, hpushEnt], fun f hf => by
       rw [Vec4.get_set_of_ne _ (Ne.symm hf)]⟩
@@ -644,39 +630,12 @@ theorem phaseB_step_cmv_clkRead
     rw [hEval, hnextEq, hcw]
     dsimp only
     rw [hdw]
-  have hio : CoreIoExec 0 core sh [clk]
-      { core with pc := BitVec.ofNat 32 (off + sz), regs := core.regs.set rd (0#2 ++ clk) }
-      sh [.clkRead (0#2 ++ clk)] [BitVec.ofNat 32 off] := by
-    rw [← hpc]
-    exact CoreIoExec.single (by
-      rw [hstep]
-      exact ⟨rfl, rfl⟩) hrel.notTrapped
-      (noQuantumAccess_of_stepCore_nonQuantum 0 core sh clk
-        (by
-          rw [hstep]
-          intro h
-          cases h) (by
-            rw [hstep]
-            intro h
-            cases h))
-      (bioCoreGpioIrrel_of_add hrel.notTrapped hrel.noPending hdec hwf hop (by decide) (by decide)
-        (by
-          cases rd <;> first
-            | exact ⟨by decide, by decide, by decide, by decide, by decide⟩
-            | exact absurd hrd16 (by decide)))
-      (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
-  refine ⟨hpc ▸ PhaseBExec.single (hpc.symm ▸ hio) him him
-      (stepPrecondStream_of_add him hrel.notTrapped hrel.noPending hpc hev (by
-        rw [hdsz]
-        exact hfit)
-        (by
-          rw [hdsz]
-          exact hsz) hdec hwf hop (by
-            rw [hdsz]
-            exact hnq))
-      (by
-        rw [hstep, hrel.notTrapped]
-        rfl),
+  refine ⟨phaseB_exec_of_add_step clk him him hrel.notTrapped hrel.noPending hpc hev hfit hsz
+      hdec hwf hdsz hop hnq (by decide) (by decide)
+      (by cases rd <;> first
+        | exact ⟨by decide, by decide, by decide, by decide, by decide⟩
+        | exact absurd hrd16 (by decide))
+      (sharedCommStateEq_refl _) rfl rfl (hstep _) hrel.notTrapped,
     bioKrakenRelScratch_update_add (fifos' := sh.fifos)
       (rd? := some (rd, 0#2 ++ clk)) hrel hnextEv ⟨hrd0, hrd16⟩,
     hro⟩

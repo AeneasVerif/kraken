@@ -140,35 +140,15 @@ private theorem mac_inner_step_exact (a_i b_j t_j c : BitVec 32) :
     let u := s1 + c
     let c2 : BitVec 32 := if u.ult c then 1#32 else 0#32
     let cout := hi + c1 + c2
-    u.toNat + 2 ^ 32 * cout.toNat = t_j.toNat + a_i.toNat * b_j.toNat + c.toNat := by
-  dsimp only
-  rw [rvMulhu_eq_extract]
-  have hm := bv32_mul_mulhu_exact a_i b_j
-  have ha1 := u32_add_carry_spec (a_i * b_j) t_j
-  have ha2 := u32_add_carry_spec c (a_i * b_j + t_j)
-  rw [BitVec.add_comm c (a_i * b_j + t_j)] at ha2
-  have hc1B : (if (a_i * b_j + t_j).ult (a_i * b_j) then 1#32 else 0#32).toNat ≤ 1 := by
-    split <;> decide
-  have hc2B : (if (a_i * b_j + t_j + c).ult c then 1#32 else 0#32).toNat ≤ 1 := by
-    split <;> decide
-  have haLt := a_i.isLt
-  have hbLt := b_j.isLt
-  have htLt := t_j.isLt
-  have hcLt := c.isLt
-  have htotLt : t_j.toNat + a_i.toNat * b_j.toNat + c.toNat < 2 ^ 64 := by
-    have hprod : a_i.toNat * b_j.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-      Nat.mul_le_mul (by omega) (by omega)
-    omega
-  have hcout : ((a_i.zeroExtend 64 * b_j.zeroExtend 64).extractLsb' 32 32 +
-      (if (a_i * b_j + t_j).ult (a_i * b_j) then 1#32 else 0#32) +
-      (if (a_i * b_j + t_j + c).ult c then 1#32 else 0#32)).toNat =
-      ((a_i.zeroExtend 64 * b_j.zeroExtend 64).extractLsb' 32 32).toNat +
-      (if (a_i * b_j + t_j).ult (a_i * b_j) then 1#32 else 0#32).toNat +
-      (if (a_i * b_j + t_j + c).ult c then 1#32 else 0#32).toNat := by
-    rw [BitVec.toNat_add, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by
-      omega)]
-  rw [hcout]
-  omega
+    u.toNat + 2 ^ 32 * cout.toNat = t_j.toNat + a_i.toNat * b_j.toNat + c.toNat :=
+  mn_dense_step_exact a_i b_j t_j c
+
+private theorem mac_sub1_borrow (a b : BitVec 32) :
+    (a - b).toNat + b.toNat = a.toNat + 2 ^ 32 * (if a.ult b then 1#32 else 0#32).toNat := by
+  have := a.isLt
+  have := b.isLt
+  rw [BitVec.toNat_sub, BitVec.ult]
+  split <;> simp_all <;> omega
 
 private theorem mac_sub_borrow_exact (a b bin : BitVec 32) (hb : bin.toNat ≤ 1) :
     let b1 : BitVec 32 := if a.ult bin then 1#32 else 0#32
@@ -178,37 +158,14 @@ private theorem mac_sub_borrow_exact (a b bin : BitVec 32) (hb : bin.toNat ≤ 1
     let bout := b2 + b1
     d2.toNat + b.toNat + bin.toNat = a.toNat + 2 ^ 32 * bout.toNat ∧ bout.toNat ≤ 1 := by
   dsimp only
-  have ha := a.isLt
-  have hblt := b.isLt
-  have hbin := bin.isLt
-  have h1 : (a - bin).toNat + bin.toNat =
-      a.toNat + 2 ^ 32 * (if a.ult bin then 1#32 else 0#32).toNat := by
-    rw [BitVec.toNat_sub, BitVec.ult]
-    by_cases h : a.toNat < bin.toNat
-    · simp only [decide_eq_true h, ↓reduceIte, show (1#32 : BitVec 32).toNat = 1 from rfl]
-      omega
-    · simp only [decide_eq_false h, Bool.false_eq_true, ↓reduceIte,
-        show (0#32 : BitVec 32).toNat = 0 from rfl]
-      omega
-  have h2 : ((a - bin) - b).toNat + b.toNat =
-      (a - bin).toNat + 2 ^ 32 * (if (a - bin).ult b then 1#32 else 0#32).toNat := by
-    have hd1 := (a - bin).isLt
-    rw [BitVec.toNat_sub, BitVec.ult]
-    by_cases h : (a - bin).toNat < b.toNat
-    · simp only [decide_eq_true h, ↓reduceIte, show (1#32 : BitVec 32).toNat = 1 from rfl]
-      omega
-    · simp only [decide_eq_false h, Bool.false_eq_true, ↓reduceIte,
-        show (0#32 : BitVec 32).toNat = 0 from rfl]
-      omega
-  have hb1B : (if a.ult bin then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hb2B : (if (a - bin).ult b then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hd2Lt := (a - bin - b).isLt
-  have hadd : ((if (a - bin).ult b then 1#32 else 0#32) +
-      (if a.ult bin then 1#32 else 0#32)).toNat =
-      (if (a - bin).ult b then 1#32 else 0#32).toNat +
-      (if a.ult bin then 1#32 else 0#32).toNat := by
-    rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  rw [hadd]
+  have h1 := mac_sub1_borrow a bin
+  have h2 := mac_sub1_borrow (a - bin) b
+  have := a.isLt
+  have := b.isLt
+  have := (a - bin - b).isLt
+  have hb1 : (if a.ult bin then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
+  have hb2 : (if (a - bin).ult b then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
+  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
   omega
 
 private theorem mac_mux_mask (t d m : BitVec 32) (hm : m = 0#32 ∨ m = 0xffffffff#32) :
@@ -216,11 +173,8 @@ private theorem mac_mux_mask (t d m : BitVec 32) (hm : m = 0#32 ∨ m = 0xffffff
   rcases hm with rfl | rfl
   · simp
   · simp only [show (0xffffffff#32 : BitVec 32) ≠ 0#32 by decide, ↓reduceIte]
-    have h1 : ∀ x : BitVec 32, x &&& 0xffffffff#32 = x := fun x => by
-      have : (0xffffffff#32 : BitVec 32) = BitVec.allOnes 32 := by decide
-      rw [this, BitVec.and_allOnes]
-    rw [h1, ← BitVec.xor_assoc, BitVec.xor_comm d t, BitVec.xor_assoc, BitVec.xor_self,
-      BitVec.xor_zero]
+    rw [show (0xffffffff#32 : BitVec 32) = BitVec.allOnes 32 by decide, BitVec.and_allOnes,
+      ← BitVec.xor_assoc, BitVec.xor_comm d t, BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
 
 private theorem phaseBNWords_eval_mac : evalWords32 phaseBNWords = n256 := by decide
 
@@ -398,34 +352,37 @@ private theorem fe_mac_init_loop {hasC : Bool} {cPtr : BitVec 32} {cWs : List (B
         BitVec.ofNat 32 m := by
           rf_norm [h1_6]
           exact bv32_add_neg1_eq (by omega) (by omega)
+    have hev3 : Eventually byteStepCTPure
+        (fun st => st.ms.pc = Int64.ofNat (if m != 0 then 0x0c86 else 0x0c96) ∧
+          (st.ms.data.dmem = ks1.data.dmem ∧
+           st.ms.data.regs = evalAluBlock 0x0c90 [(2, ⟨.ADDI .x6 .x6 (.int64
+             (-1))⟩)] ks1.data.regs) ∧
+          st.leak = [.fetch 0x0c90#32 2, .fetch 0x0c92#32 4, .branch (m != 0)])
+        ⟨{ data := ks1.data, pc := Int64.ofNat 0x0c90 }, []⟩ := by
+      refine aluBlockPure_bindM (block := [(2, ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)]) hro2 (by decide)
+        (P := fun rf => rf = evalAluBlock 0x0c90 [(2, ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)] ks1.data.regs)
+        rfl fun rf3 hrf3 => ?_
+      rw [show blockBytes [(2, ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)] = 2 by decide]
+      refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-12)))
+        (taken := m != 0) (tgt := 0x0c86) (by decide) (by exact hro2) (by decide) (by decide)
+        ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, by
+          rw [hrf3, h6dec, rf_get_x0]
+          exact (bv32_bne_dec_8 (by omega)).symm⟩)⟩
+        (fun _ => ⟨by decide, by decide, by decide⟩) (.done _ ⟨by cases m <;> rfl, ⟨rfl, hrf3⟩,
+          rfl⟩)
+    obtain ⟨core3, sh3, ks3, hEx3, hrel3, hloc3, hro3, hpc3, ⟨hdm3, hrf3⟩, hfif3, _, _⟩ :=
+      phaseB_pure_lift (rel_pc_cast hks2pc hrel2) hloc1 hro2 hev3
+    dsimp only at hdm3 hrf3
+    have hIterPcs : (fetchPcsOfLeak L1 ++ [0x0c8e#32]) ++
+        fetchPcsOfLeak [.fetch 0x0c90#32 2, .fetch 0x0c92#32 4, .branch (m != 0)] =
+        feMacInitIterPcs hasC := by
+      cases hasC <;> cases m <;> dsimp only [L1, feMacInitIterPcs, fetchPcsOfLeak] <;> rfl
     cases m with
     | zero =>
-      have hev3 : Eventually byteStepCTPure
-          (fun st => st.ms.pc = Int64.ofNat 0x0c96 ∧
-            (st.ms.data.dmem = ks1.data.dmem ∧
-             st.ms.data.regs = evalAluBlock 0x0c90 [(2,
-               ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)] ks1.data.regs) ∧
-            st.leak = [.fetch 0x0c90#32 2, .fetch 0x0c92#32 4, .branch false])
-          ⟨{ data := ks1.data, pc := Int64.ofNat 0x0c90 }, []⟩ := by
-        refine aluBlockPure_bindM (block := [(2, ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)]) hro2 (by decide)
-          (P := fun rf => rf = evalAluBlock 0x0c90 [(2,
-            ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)] ks1.data.regs)
-          rfl fun rf3 hrf3 => ?_
-        rw [show blockBytes [(2, ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)] = 2 by decide]
-        refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-12)))
-          (taken := false) (tgt := 0x0c86) (by decide) (by exact hro2) (by decide) (by decide)
-          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, (by
-            rw [hrf3, h6dec, rf_get_x0]
-            decide)⟩)⟩
-          (fun h => absurd h (by decide)) (.done _ ⟨rfl, ⟨rfl, hrf3⟩, rfl⟩)
-      obtain ⟨core3, sh3, ks3, hEx3, hrel3, hloc3, hro3, hpc3, ⟨hdm3, hrf3⟩, hfif3, _, _⟩ :=
-        phaseB_pure_lift (rel_pc_cast hks2pc hrel2) hloc1 hro2 hev3
-      dsimp only at hdm3 hrf3
       have hExAll := phaseB_seq (phaseB_seq hEx1 hEx2) hEx3
-      rw [show (fetchPcsOfLeak L1 ++ [0x0c8e#32]) ++
-          fetchPcsOfLeak [.fetch 0x0c90#32 2, .fetch 0x0c92#32 4, .branch false] =
-          (List.replicate 1 (feMacInitIterPcs hasC)).flatten from by
-        cases hasC <;> dsimp only [L1, feMacInitIterPcs, fetchPcsOfLeak] <;> rfl] at hExAll
+      rw [hIterPcs, show feMacInitIterPcs hasC = (List.replicate 1
+        (feMacInitIterPcs hasC)).flatten by
+        simp] at hExAll
       refine ⟨core3, sh3, ks3, _, hExAll, hrel3, hloc3, hro3, hpc3, hdm3.trans hdm1,
         by
           rw [hrf3]
@@ -436,33 +393,13 @@ private theorem fe_mac_init_loop {hasC : Bool} {cPtr : BitVec 32} {cWs : List (B
         by
           rw [hrf3]
           rf_norm [h1_11],
-        by rw [hfif3, hf0Next, show i + 1 = 8 by omega]
-           cases hasC
-           · rfl
-           · simp [List.take_of_length_le (by omega : cWs.length ≤ 8)],
+        by
+          rw [hfif3, hf0Next, show i + 1 = 8 by omega]
+          cases hasC
+          · rfl
+          · simp [List.take_of_length_le (by omega : cWs.length ≤ 8)],
         fun f hf => by rw [hfif3, hfo_2 f hf, hfif1]⟩
     | succ m' =>
-      have hev3 : Eventually byteStepCTPure
-          (fun st => st.ms.pc = Int64.ofNat 0x0c86 ∧
-            (st.ms.data.dmem = ks1.data.dmem ∧
-             st.ms.data.regs = evalAluBlock 0x0c90 [(2,
-               ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)] ks1.data.regs) ∧
-            st.leak = [.fetch 0x0c90#32 2, .fetch 0x0c92#32 4, .branch true])
-          ⟨{ data := ks1.data, pc := Int64.ofNat 0x0c90 }, []⟩ := by
-        refine aluBlockPure_bindM (block := [(2, ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)]) hro2 (by decide)
-          (P := fun rf => rf = evalAluBlock 0x0c90 [(2,
-            ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)] ks1.data.regs)
-          rfl fun rf3 hrf3 => ?_
-        rw [show blockBytes [(2, ⟨.ADDI .x6 .x6 (.int64 (-1))⟩)] = 2 by decide]
-        refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-12)))
-          (taken := true) (tgt := 0x0c86) (by decide) (by exact hro2) (by decide) (by decide)
-          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, by
-            rw [hrf3, h6dec, rf_get_x0]
-            exact (bv32_bne_dec_8 (m := m' + 1) (by omega)).symm⟩)⟩
-          (fun _ => ⟨by decide, by decide, by decide⟩) (.done _ ⟨rfl, ⟨rfl, hrf3⟩, rfl⟩)
-      obtain ⟨core3, sh3, ks3, hEx3, hrel3, hloc3, hro3, hpc3, ⟨hdm3, hrf3⟩, hfif3, _, _⟩ :=
-        phaseB_pure_lift (rel_pc_cast hks2pc hrel2) hloc1 hro2 hev3
-      dsimp only at hdm3 hrf3
       obtain ⟨coreF, shF, ksF, opsF, hExF, hrelF, hlocF, hroF, hpcF, hdmF, hF1, hF2, hF11, hf0F,
         hfoF⟩ :=
         ih (i + 1) core3 sh3 ks3 (if hasC then cWs.take (i + 1) else List.replicate (i + 1) 0#32)
@@ -478,16 +415,7 @@ private theorem fe_mac_init_loop {hasC : Bool} {cPtr : BitVec 32} {cWs : List (B
             rw [hdm3, hdm1]
             exact hmem)
       have hExAll := phaseB_seq (phaseB_seq (phaseB_seq hEx1 hEx2) hEx3) hExF
-      rw [show ((fetchPcsOfLeak L1 ++ [0x0c8e#32]) ++
-          fetchPcsOfLeak [.fetch 0x0c90#32 2, .fetch 0x0c92#32 4, .branch true]) ++
-          (List.replicate (m' + 1) (feMacInitIterPcs hasC)).flatten =
-          (List.replicate (m' + 1 + 1) (feMacInitIterPcs hasC)).flatten from by
-        have hhd : (fetchPcsOfLeak L1 ++ [0x0c8e#32]) ++
-            fetchPcsOfLeak [.fetch 0x0c90#32 2, .fetch 0x0c92#32 4, .branch true] =
-            feMacInitIterPcs hasC := by
-          cases hasC <;> dsimp only [L1, feMacInitIterPcs, fetchPcsOfLeak] <;> rfl
-        rw [hhd]
-        exact flatten_replicate_cons _ _] at hExAll
+      rw [hIterPcs, flatten_replicate_cons] at hExAll
       refine ⟨coreF, shF, ksF, _, hExAll, hrelF, hlocF, hroF, hpcF, hdmF.trans (hdm3.trans hdm1),
         by
           rw [hF1, hrf3]
@@ -654,69 +582,51 @@ private theorem fe_mac_inner_loop {bPtr a_i : BitVec 32} {bWs tWs : List (BitVec
       have hmul := congrArg (2 ^ (32 * j) * ·) hst
       rw [hpow]
       grind
+    have hev5 : Eventually byteStepCTPure
+        (fun st => st.ms.pc = Int64.ofNat (if m != 0 then 0x0cb0 else 0x0cd8) ∧
+          (st.ms.data.dmem = ks3.data.dmem ∧ st.ms.data.regs = rfC) ∧
+          st.leak = aluBlockLeak 0x0cc6 macCiosBodyC ++ [.fetch 0x0cd4#32 4, .branch (m != 0)])
+        ⟨{ data := ks3.data, pc := Int64.ofNat 0x0cc6 }, []⟩ := by
+      refine aluBlockPure_bindM (block := macCiosBodyC) hro4 (by decide)
+        (P := fun rf => rf = rfC) rfl fun rf5 hrf5 => ?_
+      rw [show blockBytes macCiosBodyC = 14 by decide]
+      refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-36)))
+        (taken := m != 0) (tgt := 0x0cb0) (by decide) (by exact hro4) (by decide) (by decide)
+        ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, by
+          rw [hrf5, h6dec, rf_get_x0]
+          exact (bv32_bne_dec_8 (by omega)).symm⟩)⟩
+        (fun _ => ⟨by decide, by decide, by decide⟩) (.done _ ⟨by cases m <;> rfl, ⟨rfl, hrf5⟩,
+          rfl⟩)
+    obtain ⟨core5, sh5, ks5, hEx5, hrel5, hloc5, hro5, hpc5, ⟨hdm5, hrf5⟩, hfif5, _, _⟩ :=
+      phaseB_pure_lift (rel_pc_cast hks4pc hrel4) hloc3 hro4 hev5
+    dsimp only at hdm5 hrf5
+    have hPres : ∀ r ∈ ([.x1, .x2, .x8, .x11, .x14, .x26, .x27] : List Reg),
+        ks5.data.regs.get r = ks.data.regs.get r := fun r hr => by
+      rw [hrf5]
+      rcases (by simpa using hr : r = .x1 ∨ r = .x2 ∨ r = .x8 ∨ r = .x11 ∨ r = .x14 ∨ r = .x26 ∨
+        r = .x27)
+        with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        (rf_norm [rfC, macCiosBodyC, hrf3]
+         rf_norm [macCiosBodyB, rfPop, hrf1]
+         rf_norm [macCiosBodyA])
+    have hIterPcs : (((fetchPcsOfLeak L1 ++ [0x0cba#32]) ++
+        fetchPcsOfLeak (aluBlockLeak 0x0cbe macCiosBodyB)) ++ [0x0cc4#32]) ++
+        fetchPcsOfLeak (aluBlockLeak 0x0cc6 macCiosBodyC ++ [.fetch 0x0cd4#32 4, .branch (m !=
+          0)]) =
+        feMacInnerIterPcs := by
+      cases m <;> dsimp only [L1, macCiosBodyA, macCiosBodyB, macCiosBodyC, feMacInnerIterPcs,
+        aluBlockLeak, fetchPcsOfLeak] <;> rfl
     cases m with
     | zero =>
-      have hj7 : j = 7 := by omega
-      have hev5 : Eventually byteStepCTPure
-          (fun st => st.ms.pc = Int64.ofNat 0x0cd8 ∧
-            (st.ms.data.dmem = ks3.data.dmem ∧ st.ms.data.regs = rfC) ∧
-            st.leak = aluBlockLeak 0x0cc6 macCiosBodyC ++ [.fetch 0x0cd4#32 4, .branch false])
-          ⟨{ data := ks3.data, pc := Int64.ofNat 0x0cc6 }, []⟩ := by
-        refine aluBlockPure_bindM (block := macCiosBodyC) hro4 (by decide)
-          (P := fun rf => rf = rfC) rfl fun rf5 hrf5 => ?_
-        rw [show blockBytes macCiosBodyC = 14 by decide]
-        refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-36)))
-          (taken := false) (tgt := 0x0cb0) (by decide) (by exact hro4) (by decide) (by decide)
-          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, (by
-            rw [hrf5, h6dec, rf_get_x0]
-            decide)⟩)⟩
-          (fun h => absurd h (by decide)) (.done _ ⟨rfl, ⟨rfl, hrf5⟩, rfl⟩)
-      obtain ⟨core5, sh5, ks5, hEx5, hrel5, hloc5, hro5, hpc5, ⟨hdm5, hrf5⟩, hfif5, _, _⟩ :=
-        phaseB_pure_lift (rel_pc_cast hks4pc hrel4) hloc3 hro4 hev5
-      dsimp only at hdm5 hrf5
       have hExAll := phaseB_seq (phaseB_seq (phaseB_seq (phaseB_seq hEx1 hEx2) hEx3) hEx4) hEx5
-      rw [show ((((fetchPcsOfLeak L1 ++ [0x0cba#32]) ++
-          fetchPcsOfLeak (aluBlockLeak 0x0cbe macCiosBodyB)) ++ [0x0cc4#32]) ++
-          fetchPcsOfLeak (aluBlockLeak 0x0cc6 macCiosBodyC ++ [.fetch 0x0cd4#32 4,
-            .branch false])) =
-          (List.replicate 1 feMacInnerIterPcs).flatten from by
-        dsimp only [L1, macCiosBodyA, macCiosBodyB, macCiosBodyC, feMacInnerIterPcs,
-          aluBlockLeak, fetchPcsOfLeak]
-        rfl] at hExAll
+      rw [hIterPcs, show feMacInnerIterPcs = (List.replicate 1 feMacInnerIterPcs).flatten by
+        simp] at hExAll
       rw [show j + 1 = 8 by omega, List.take_of_length_le (by omega : tWs.length ≤ 8),
         List.take_of_length_le (by omega : bWs.length ≤ 8)] at hInv'
       refine ⟨core5, sh5, ks5, _, uAcc ++ [u_j], hExAll, hrel5, hloc5, hro5, hpc5,
         hdm5.trans (hdm3.trans hdm1),
-        by
-          rw [hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
-        by
-          rw [hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
-        by
-          rw [hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
-        by
-          rw [hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
-        by
-          rw [hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
-        by
-          rw [hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
+        hPres .x1 (by simp), hPres .x2 (by simp), hPres .x11 (by simp), hPres .x14 (by simp),
+        hPres .x26 (by simp), hPres .x27 (by simp),
         by
           simp [huL]
           omega,
@@ -727,35 +637,13 @@ private theorem fe_mac_inner_loop {bPtr a_i : BitVec 32} {bWs tWs : List (BitVec
           List.drop_of_length_le (by omega : tWs.length ≤ 8), List.nil_append],
         fun f hf => by rw [hfif5, hfo_4 f hf, hfif3, hfo_2 f hf, hfif1]⟩
     | succ m' =>
-      have hev5 : Eventually byteStepCTPure
-          (fun st => st.ms.pc = Int64.ofNat 0x0cb0 ∧
-            (st.ms.data.dmem = ks3.data.dmem ∧ st.ms.data.regs = rfC) ∧
-            st.leak = aluBlockLeak 0x0cc6 macCiosBodyC ++ [.fetch 0x0cd4#32 4, .branch true])
-          ⟨{ data := ks3.data, pc := Int64.ofNat 0x0cc6 }, []⟩ := by
-        refine aluBlockPure_bindM (block := macCiosBodyC) hro4 (by decide)
-          (P := fun rf => rf = rfC) rfl fun rf5 hrf5 => ?_
-        rw [show blockBytes macCiosBodyC = 14 by decide]
-        refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-36)))
-          (taken := true) (tgt := 0x0cb0) (by decide) (by exact hro4) (by decide) (by decide)
-          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, by
-            rw [hrf5, h6dec, rf_get_x0]
-            exact (bv32_bne_dec_8 (m := m' + 1) (by omega)).symm⟩)⟩
-          (fun _ => ⟨by decide, by decide, by decide⟩) (.done _ ⟨rfl, ⟨rfl, hrf5⟩, rfl⟩)
-      obtain ⟨core5, sh5, ks5, hEx5, hrel5, hloc5, hro5, hpc5, ⟨hdm5, hrf5⟩, hfif5, _, _⟩ :=
-        phaseB_pure_lift (rel_pc_cast hks4pc hrel4) hloc3 hro4 hev5
-      dsimp only at hdm5 hrf5
       obtain ⟨coreF, shF, ksF, opsF, uWs, hExF, hrelF, hlocF, hroF, hpcF, hdmF,
         hF1, hF2, hF11, hF14, hF26, hF27, huWsL, hInvF, hf0F, hfoF⟩ :=
         ih (j + 1) core5 sh5 ks5 (uAcc ++ [u_j]) (by omega) (by omega) (by simp [huL])
           hrel5 hloc5 hro5 hpc5 (by
             rw [hrf5]
             exact h6dec)
-          (by
-            rw [hrf5]
-            rf_norm [rfC, macCiosBodyC, hrf3]
-            rf_norm [macCiosBodyB, rfPop, hrf1]
-            rf_norm [macCiosBodyA, h8])
-          (by
+          ((hPres .x8 (by simp)).trans h8) (by
             rw [hrf5]
             exact h12inc)
           (by rw [hfif5, hf0_4, hfif3, hf0_2, List.append_assoc])
@@ -766,54 +654,12 @@ private theorem fe_mac_inner_loop {bPtr a_i : BitVec 32} {bWs tWs : List (BitVec
               exact hmem)
       have hExAll := phaseB_seq (phaseB_seq (phaseB_seq (phaseB_seq
         (phaseB_seq hEx1 hEx2) hEx3) hEx4) hEx5) hExF
-      rw [show (((((fetchPcsOfLeak L1 ++ [0x0cba#32]) ++
-          fetchPcsOfLeak (aluBlockLeak 0x0cbe macCiosBodyB)) ++ [0x0cc4#32]) ++
-          fetchPcsOfLeak (aluBlockLeak 0x0cc6 macCiosBodyC ++ [.fetch 0x0cd4#32 4,
-            .branch true])) ++
-          (List.replicate (m' + 1) feMacInnerIterPcs).flatten) =
-          (List.replicate (m' + 1 + 1) feMacInnerIterPcs).flatten from by
-        have hhd : (((fetchPcsOfLeak L1 ++ [0x0cba#32]) ++
-            fetchPcsOfLeak (aluBlockLeak 0x0cbe macCiosBodyB)) ++ [0x0cc4#32]) ++
-            fetchPcsOfLeak (aluBlockLeak 0x0cc6 macCiosBodyC ++ [.fetch 0x0cd4#32 4,
-              .branch true]) =
-            feMacInnerIterPcs := by
-          dsimp only [L1, macCiosBodyA, macCiosBodyB, macCiosBodyC, feMacInnerIterPcs,
-            aluBlockLeak, fetchPcsOfLeak]
-          rfl
-        rw [hhd]
-        exact flatten_replicate_cons _ _] at hExAll
+      rw [hIterPcs, flatten_replicate_cons] at hExAll
       refine ⟨coreF, shF, ksF, _, uWs, hExAll, hrelF, hlocF, hroF, hpcF,
         hdmF.trans (hdm5.trans (hdm3.trans hdm1)),
-        by
-          rw [hF1, hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
-        by
-          rw [hF2, hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
-        by
-          rw [hF11, hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
-        by
-          rw [hF14, hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
-        by
-          rw [hF26, hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
-        by
-          rw [hF27, hrf5]
-          rf_norm [rfC, macCiosBodyC, hrf3]
-          rf_norm [macCiosBodyB, rfPop, hrf1]
-          rf_norm [macCiosBodyA],
+        hF1.trans (hPres .x1 (by simp)), hF2.trans (hPres .x2 (by simp)),
+        hF11.trans (hPres .x11 (by simp)), hF14.trans (hPres .x14 (by simp)),
+        hF26.trans (hPres .x26 (by simp)), hF27.trans (hPres .x27 (by simp)),
         huWsL, hInvF, hf0F,
         fun f hf => by rw [hfoF f hf, hfif5, hfo_4 f hf, hfif3, hfo_2 f hf, hfif1]⟩
 
@@ -1017,39 +863,42 @@ private theorem fe_mac_outer_loop {sp0 aPtr bPtr : BitVec 32} {stk4 aWs bWs : Li
         rw [h2_11, h1_11]
         exact bv32_addr_step4_mac aPtr i
       have hks4Eq := ms_eta hpc4Nat
+      have hev5 : Eventually byteStepCTPure
+          (fun st => st.ms.pc = Int64.ofNat (if m != 0 then 0x0ca8 else 0x0cec) ∧
+            (st.ms.data.dmem = ks4.data.dmem ∧
+             st.ms.data.regs = evalAluBlock 0x0ce2 tailBlk ks4.data.regs) ∧
+            st.leak = aluBlockLeak 0x0ce2 tailBlk ++ [.fetch 0x0ce8#32 4, .branch (m != 0)])
+          ⟨{ data := ks4.data, pc := Int64.ofNat 0x0ce2 }, []⟩ := by
+        refine aluBlockPure_bindM (block := tailBlk) hro4 (by decide)
+          (P := fun rf => rf = evalAluBlock 0x0ce2 tailBlk ks4.data.regs) rfl fun rf5 hrf5 => ?_
+        rw [show blockBytes tailBlk = 6 by decide]
+        refine pure_step_branch (sz := 4) (op := .BNE .x26 .x0 (.int64 (-64)))
+          (taken := m != 0) (tgt := 0x0ca8) (by decide) (by exact hro4) (by decide) (by decide)
+          ⟨.x26, .x0, Or.inr (Or.inl ⟨rfl, by
+            rw [hrf5, h26dec, rf_get_x0]
+            exact (bv32_bne_dec_8 (by omega)).symm⟩)⟩
+          (fun _ => ⟨by decide, by decide, by decide⟩) (.done _ ⟨by cases m <;> rfl, ⟨rfl, hrf5⟩,
+            rfl⟩)
+      rw [hks4Eq] at hev5
+      obtain ⟨core5, sh5, ks5, hEx5, hrel5, hloc5, hro5, hpc5, ⟨hdm5, hrf5⟩, hfif5, _, _⟩ :=
+        phaseB_pure_lift hrel4 hloc4 hro4 hev5
+      dsimp only at hdm5 hrf5
+      have hIterPcs : (((fetchPcsOfLeak L1 ++ (List.replicate 8 feMacInnerIterPcs).flatten) ++
+          fetchPcsOfLeak (aluBlockLeak 0x0cd8 midBlk ++ [.fetch 0x0cde#32 4, .jump])) ++
+          mnRed1StepPcs) ++
+          fetchPcsOfLeak (aluBlockLeak 0x0ce2 tailBlk ++ [.fetch 0x0ce8#32 4, .branch (m != 0)]) =
+          feMacOuterIterPcs := by
+        cases m <;>
+          (dsimp only [L1, midBlk, tailBlk, feMacOuterIterPcs, aluBlockLeak, fetchPcsOfLeak]
+           simp only [List.append_assoc, List.cons_append, List.nil_append]
+           rfl)
       cases m with
       | zero =>
         have hi7 : i = 7 := by omega
         subst hi7
-        have hev5 : Eventually byteStepCTPure
-            (fun st => st.ms.pc = Int64.ofNat 0x0cec ∧
-              (st.ms.data.dmem = ks4.data.dmem ∧
-               st.ms.data.regs = evalAluBlock 0x0ce2 tailBlk ks4.data.regs) ∧
-              st.leak = aluBlockLeak 0x0ce2 tailBlk ++ [.fetch 0x0ce8#32 4, .branch false])
-            ⟨{ data := ks4.data, pc := Int64.ofNat 0x0ce2 }, []⟩ := by
-          refine aluBlockPure_bindM (block := tailBlk) hro4 (by decide)
-            (P := fun rf => rf = evalAluBlock 0x0ce2 tailBlk ks4.data.regs) rfl fun rf5 hrf5 => ?_
-          rw [show blockBytes tailBlk = 6 by decide]
-          refine pure_step_branch (sz := 4) (op := .BNE .x26 .x0 (.int64 (-64)))
-            (taken := false) (tgt := 0x0ca8) (by decide) (by exact hro4) (by decide) (by decide)
-            ⟨.x26, .x0, Or.inr (Or.inl ⟨rfl, (by
-              rw [hrf5, h26dec, rf_get_x0]
-              decide)⟩)⟩
-            (fun h => absurd h (by decide)) (.done _ ⟨rfl, ⟨rfl, hrf5⟩, rfl⟩)
-        rw [hks4Eq] at hev5
-        obtain ⟨core5, sh5, ks5, hEx5, hrel5, hloc5, hro5, hpc5, ⟨hdm5, hrf5⟩, hfif5, _, _⟩ :=
-          phaseB_pure_lift hrel4 hloc4 hro4 hev5
-        dsimp only at hdm5 hrf5
         have hExAll := phaseB_seq (phaseB_seq (phaseB_seq (phaseB_seq hEx1 hEx2) hEx3) hEx4) hEx5
-        rw [show ((((fetchPcsOfLeak L1 ++ (List.replicate 8 feMacInnerIterPcs).flatten) ++
-            fetchPcsOfLeak (aluBlockLeak 0x0cd8 midBlk ++ [.fetch 0x0cde#32 4, .jump])) ++
-            mnRed1StepPcs) ++
-            fetchPcsOfLeak (aluBlockLeak 0x0ce2 tailBlk ++ [.fetch 0x0ce8#32 4, .branch false])) =
-            (List.replicate 1 feMacOuterIterPcs).flatten from by
-          dsimp only [L1, midBlk, tailBlk, feMacOuterIterPcs, aluBlockLeak, fetchPcsOfLeak]
-          simp only [List.replicate_one, List.flatten_cons, List.flatten_nil, List.append_nil,
-            List.append_assoc, List.cons_append, List.nil_append]
-          rfl] at hExAll
+        rw [hIterPcs, show feMacOuterIterPcs = (List.replicate 1 feMacOuterIterPcs).flatten by
+          simp] at hExAll
         have hDrop7 : evalWords32 (aWs.drop 7) % 2 ^ 32 = (aWs[7]'(by omega)).toNat := by
           rw [evalWords32_drop_succ (by omega), List.drop_of_length_le (by omega), evalWords32_nil]
           simp [Nat.mod_eq_of_lt (aWs[7]'(by omega)).isLt]
@@ -1066,33 +915,14 @@ private theorem fe_mac_outer_loop {sp0 aPtr bPtr : BitVec 32} {stk4 aWs bWs : Li
             rf_norm [midBlk, h2_2, h1_2],
           by
             rw [hrf5]
-            rf_norm [tailBlk, h4_27],
-          rfl, by
+            rf_norm [tailBlk, h4_27], rfl,
+          by
             dsimp only [ciosLoop32N]
             rw [hDrop7]
             exact hCiosStep.1,
           hCiosStep.2, by rw [hfif5, hf0_4],
           fun f hf => by rw [hfif5, hfo_4 f hf, hfif3, hfo_2 f hf, hfif1]⟩
       | succ m' =>
-        have hev5 : Eventually byteStepCTPure
-            (fun st => st.ms.pc = Int64.ofNat 0x0ca8 ∧
-              (st.ms.data.dmem = ks4.data.dmem ∧
-               st.ms.data.regs = evalAluBlock 0x0ce2 tailBlk ks4.data.regs) ∧
-              st.leak = aluBlockLeak 0x0ce2 tailBlk ++ [.fetch 0x0ce8#32 4, .branch true])
-            ⟨{ data := ks4.data, pc := Int64.ofNat 0x0ce2 }, []⟩ := by
-          refine aluBlockPure_bindM (block := tailBlk) hro4 (by decide)
-            (P := fun rf => rf = evalAluBlock 0x0ce2 tailBlk ks4.data.regs) rfl fun rf5 hrf5 => ?_
-          rw [show blockBytes tailBlk = 6 by decide]
-          refine pure_step_branch (sz := 4) (op := .BNE .x26 .x0 (.int64 (-64)))
-            (taken := true) (tgt := 0x0ca8) (by decide) (by exact hro4) (by decide) (by decide)
-            ⟨.x26, .x0, Or.inr (Or.inl ⟨rfl, by
-              rw [hrf5, h26dec, rf_get_x0]
-              exact (bv32_bne_dec_8 (m := m' + 1) (by omega)).symm⟩)⟩
-            (fun _ => ⟨by decide, by decide, by decide⟩) (.done _ ⟨rfl, ⟨rfl, hrf5⟩, rfl⟩)
-        rw [hks4Eq] at hev5
-        obtain ⟨core5, sh5, ks5, hEx5, hrel5, hloc5, hro5, hpc5, ⟨hdm5, hrf5⟩, hfif5, _, _⟩ :=
-          phaseB_pure_lift hrel4 hloc4 hro4 hev5
-        dsimp only at hdm5 hrf5
         obtain ⟨coreF, shF, ksF, opsF, tFin, t8Fin, hExF, hrelF, hlocF, hroF, hpcF, hdmF,
           hF1, hF2, hF27, htFinL, hCiosF, hCiosLt, hf0F, hfoF⟩ :=
           ih (i + 1) core5 sh5 ks5 [v0, v1, v2, v3, v4, v5, v6, v7] v8 (by omega) (by omega) rfl
@@ -1103,42 +933,25 @@ private theorem fe_mac_outer_loop {sp0 aPtr bPtr : BitVec 32} {stk4 aWs bWs : Li
               rf_norm [midBlk, h2_2, h1_2])
             (by
               rw [hrf5]
-              exact h11inc)
+              exact h11inc) (by
+                rw [hrf5]
+                rf_norm [tailBlk, h4_14])
             (by
               rw [hrf5]
-              rf_norm [tailBlk, h4_14])
-            (by
-              rw [hrf5]
-              exact h26dec)
-            (by
-              rw [hrf5]
-              rf_norm [tailBlk, h4_27])
+              exact h26dec) (by
+                rw [hrf5]
+                rf_norm [tailBlk, h4_27])
             hCiosStep.2 (by rw [hfif5, hf0_4])
             (by
               rw [hdm5, hdm4, hdm3, hdm2, hdm1]
               exact hmem)
         have hExAll := phaseB_seq (phaseB_seq (phaseB_seq (phaseB_seq
           (phaseB_seq hEx1 hEx2) hEx3) hEx4) hEx5) hExF
-        rw [show (((((fetchPcsOfLeak L1 ++ (List.replicate 8 feMacInnerIterPcs).flatten) ++
-            fetchPcsOfLeak (aluBlockLeak 0x0cd8 midBlk ++ [.fetch 0x0cde#32 4, .jump])) ++
-            mnRed1StepPcs) ++
-            fetchPcsOfLeak (aluBlockLeak 0x0ce2 tailBlk ++ [.fetch 0x0ce8#32 4, .branch true])) ++
-            (List.replicate (m' + 1) feMacOuterIterPcs).flatten) =
-            (List.replicate (m' + 1 + 1) feMacOuterIterPcs).flatten from by
-          have hhd : (((fetchPcsOfLeak L1 ++ (List.replicate 8 feMacInnerIterPcs).flatten) ++
-              fetchPcsOfLeak (aluBlockLeak 0x0cd8 midBlk ++ [.fetch 0x0cde#32 4, .jump])) ++
-              mnRed1StepPcs) ++
-              fetchPcsOfLeak (aluBlockLeak 0x0ce2 tailBlk ++ [.fetch 0x0ce8#32 4, .branch true]) =
-              feMacOuterIterPcs := by
-            dsimp only [L1, midBlk, tailBlk, feMacOuterIterPcs, aluBlockLeak, fetchPcsOfLeak]
-            simp only [List.append_assoc, List.cons_append, List.nil_append]
-            rfl
-          rw [hhd]
-          exact flatten_replicate_cons _ _] at hExAll
+        rw [hIterPcs, flatten_replicate_cons] at hExAll
         have hDropStep : evalWords32 (aWs.drop i) % 2 ^ 32 = (aWs[i]'(by omega)).toNat ∧
             evalWords32 (aWs.drop i) / 2 ^ 32 = evalWords32 (aWs.drop (i + 1)) := by
           rw [evalWords32_drop_succ (by omega)]
-          have hai := (aWs[i]'(by omega)).isLt
+          have := (aWs[i]'(by omega)).isLt
           omega
         refine ⟨coreF, shF, ksF, _, tFin, t8Fin, hExAll, hrelF, hlocF, hroF, hpcF,
           hdmF.trans (hdm5.trans (hdm4.trans (hdm3.trans (hdm2.trans hdm1)))),
@@ -1283,64 +1096,64 @@ private theorem fe_mac_sub_loop {outPtr : BitVec 32} {tWs : List (BitVec 32)} {R
       rw [hf1_2, hfo_1 1 (by decide), hf1]
       have h13 : rfStart.get .x13 = tWs[i]'(by omega) := by rf_norm [rfStart, BitVec.zero_add]
       rw [h13, List.take_add_one, List.getElem?_eq_getElem (by omega), Option.toList_some]
+    let L3 := [.fetch 0x0cfe#32 2, .load (0x0ecc#32 + BitVec.ofNat 32 (4 * (4 + i))) .W32] ++
+      aluBlockLeak 0x0d00 macSubA ++ [.fetch 0x0d10#32 2,
+        .store (outPtr + BitVec.ofNat 32 (4 * i)) .W32] ++
+      aluBlockLeak 0x0d12 macSubB ++ [.fetch 0x0d1a#32 4, .branch (m != 0)]
+    have hev3 : Eventually byteStepCTPure
+        (fun st => st.ms.pc = Int64.ofNat (if m != 0 then 0x0cfa else 0x0d1e) ∧
+          (st.ms.data.regs = rfB ∧
+           (st.ms.data.dmem =⋆ wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆
+             wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)) ∧
+          st.leak = L3)
+        ⟨{ data := { ks.data with regs := rfStart }, pc := Int64.ofNat 0x0cfe }, []⟩ := by
+      refine pure_step_lw (sz := 2) (rd := .x15) (rs1 := .x12) (imm := 0)
+        (base := 0x0ecc#32) (ws := phaseBRodataWords) (R := wordsAt outPtr outCur ⋆ R) (i := 4 + i)
+        (by decide) hro2 (by decide) (by decide)
+        (by
+          rf_norm [rfStart, h12, h0i, BitVec.add_zero]
+          exact rodata_n_addr_mac i)
+        (by
+          simp [phaseBRodataWords, phaseBKnWords, phaseBNWords]
+          omega) (by decide) hnAlI
+        (fperm% hmem) ?_
+      refine aluBlockPure_bindM (block := macSubA) (by exact hro2) (by decide)
+        (P := fun rf => rf = rfA) rfl fun rfA' hrfA' => ?_
+      rw [show blockBytes macSubA = 16 by decide]
+      refine pure_step_sw (sz := 2) (rs2 := .x13) (rs1 := .x10) (imm := 0)
+        (base := outPtr) (ws := outCur) (R := wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R) (i := i)
+        (by decide) (by decide) (by decide)
+        (by
+          rw [hrfA']
+          rf_norm [rfA, macSubA, rfStart, h10, h0i, BitVec.add_zero])
+        (by omega) (by omega) hoAlI (fperm% hmem) fun dm3 hdm3 =>
+        ⟨⟨wordsAt outPtr (outCur.set i _) ⋆ R, fperm% hdm3⟩, ?_⟩
+      rw [hrfA'] at hdm3
+      have hro3 : RodataInv dm3 := ⟨wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆ R, fperm% hdm3⟩
+      refine aluBlockPure_bindM (block := macSubB) (by exact hro3) (by decide)
+        (P := fun rf => rf = rfB) (by rw [hrfA']) fun rfB' hrfB' => ?_
+      rw [show blockBytes macSubB = 8 by decide]
+      refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-32)))
+        (taken := m != 0) (tgt := 0x0cfa) (by decide) (by exact hro3) (by decide) (by decide)
+        ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, by
+          rw [hrfB', h6dec, rf_get_x0]
+          exact (bv32_bne_dec_8 (by omega)).symm⟩)⟩
+        (fun _ => ⟨by decide, by decide, by decide⟩)
+        (.done _ ⟨by cases m <;> rfl, ⟨hrfB', fperm% hdm3⟩,
+          by
+            dsimp only [L3]
+            simp [List.append_assoc]⟩)
+    obtain ⟨core3, sh3, ks3, hEx3, hrel3, hloc3, hro3, hpc3, ⟨hrf3, hdm3⟩, hfif3, _, _⟩ :=
+      phaseB_pure_lift (rel_pc_cast hks2pc hrel2) hloc hro2 hev3
+    dsimp only at hrf3 hdm3
+    have hIterPcs : ([0x0cfa#32] ++ [0x0cfc#32]) ++ fetchPcsOfLeak L3 = feMacSubIterPcs := by
+      cases m <;> dsimp only [L3, macSubA, macSubB, feMacSubIterPcs, aluBlockLeak,
+        fetchPcsOfLeak] <;> rfl
     cases m with
     | zero =>
-      let L3 := [.fetch 0x0cfe#32 2, .load (0x0ecc#32 + BitVec.ofNat 32 (4 * (4 + i))) .W32] ++
-        aluBlockLeak 0x0d00 macSubA ++ [.fetch 0x0d10#32 2,
-          .store (outPtr + BitVec.ofNat 32 (4 * i)) .W32] ++
-        aluBlockLeak 0x0d12 macSubB ++ [.fetch 0x0d1a#32 4, .branch false]
-      have hev3 : Eventually byteStepCTPure
-          (fun st => st.ms.pc = Int64.ofNat 0x0d1e ∧
-            (st.ms.data.regs = rfB ∧
-             (st.ms.data.dmem =⋆ wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆
-               wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)) ∧
-            st.leak = L3)
-          ⟨{ data := { ks.data with regs := rfStart }, pc := Int64.ofNat 0x0cfe }, []⟩ := by
-        refine pure_step_lw (sz := 2) (rd := .x15) (rs1 := .x12) (imm := 0)
-          (base := 0x0ecc#32) (ws := phaseBRodataWords) (R := wordsAt outPtr outCur ⋆ R) (i :=
-            4 + i)
-          (by decide) hro2 (by decide) (by decide)
-          (by
-            rf_norm [rfStart, h12, h0i, BitVec.add_zero]
-            exact rodata_n_addr_mac i)
-          (by
-            simp [phaseBRodataWords, phaseBKnWords, phaseBNWords]
-            omega) (by decide) hnAlI
-          (fperm% hmem) ?_
-        refine aluBlockPure_bindM (block := macSubA) (by exact hro2) (by decide)
-          (P := fun rf => rf = rfA) rfl fun rfA' hrfA' => ?_
-        rw [show blockBytes macSubA = 16 by decide]
-        refine pure_step_sw (sz := 2) (rs2 := .x13) (rs1 := .x10) (imm := 0)
-          (base := outPtr) (ws := outCur) (R := wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R) (i := i)
-          (by decide) (by decide) (by decide)
-          (by
-            rw [hrfA']
-            rf_norm [rfA, macSubA, rfStart, h10, h0i, BitVec.add_zero])
-          (by omega) (by omega) hoAlI (fperm% hmem) fun dm3 hdm3 =>
-          ⟨⟨wordsAt outPtr (outCur.set i _) ⋆ R, fperm% hdm3⟩, ?_⟩
-        rw [hrfA'] at hdm3
-        have hro3 : RodataInv dm3 :=
-          ⟨wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆ R, fperm% hdm3⟩
-        refine aluBlockPure_bindM (block := macSubB) (by exact hro3) (by decide)
-          (P := fun rf => rf = rfB) (by rw [hrfA']) fun rfB' hrfB' => ?_
-        rw [show blockBytes macSubB = 8 by decide]
-        refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-32)))
-          (taken := false) (tgt := 0x0cfa) (by decide) (by exact hro3) (by decide) (by decide)
-          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, (by
-            rw [hrfB', h6dec, rf_get_x0]
-            decide)⟩)⟩
-          (fun h => absurd h (by decide))
-          (.done _ ⟨rfl, ⟨hrfB', fperm% hdm3⟩, (by
-            dsimp only [L3]
-            simp [List.append_assoc])⟩)
-      obtain ⟨core3, sh3, ks3, hEx3, hrel3, hloc3, hro3, hpc3, ⟨hrf3, hdm3⟩, hfif3, _, _⟩ :=
-        phaseB_pure_lift (rel_pc_cast hks2pc hrel2) hloc hro2 hev3
-      dsimp only at hrf3 hdm3
       have hExAll := phaseB_seq (phaseB_seq hEx1 hEx2) hEx3
-      rw [show ([0x0cfa#32] ++ [0x0cfc#32]) ++ fetchPcsOfLeak L3 =
-          (List.replicate 1 feMacSubIterPcs).flatten from by
-        dsimp only [L3, macSubA, macSubB, feMacSubIterPcs, aluBlockLeak, fetchPcsOfLeak]
-        rfl] at hExAll
+      rw [hIterPcs, show feMacSubIterPcs = (List.replicate 1 feMacSubIterPcs).flatten by
+        simp] at hExAll
       rw [show i + 1 = 8 by omega, List.take_of_length_le (by simp [hoL]),
         List.take_of_length_le (by decide : phaseBNWords.length ≤ 8),
         List.take_of_length_le (by omega : tWs.length ≤ 8), phaseBNWords_eval_mac] at hInv'
@@ -1353,67 +1166,15 @@ private theorem fe_mac_sub_loop {outPtr : BitVec 32} {tWs : List (BitVec 32)} {R
           rf_norm [rfB, rfA, rfStart, macSubB, macSubA],
         by
           rw [hrf3, hbEq]
-          exact hsub.2,
-        by simp [hoL],
+          exact hsub.2, by simp [hoL],
         by
           rw [hrf3]
           exact hInv', hdm3,
-        by rw [hfif3, hfo_2 0 (by decide), hf0_1, show i + 1 = 8 by omega,
-          List.drop_of_length_le (by omega)],
+        by rw [hfif3, hfo_2 0 (by decide), hf0_1, show i + 1 = 8 by omega, List.drop_of_length_le
+          (by omega)],
         by rw [hfif3, hf1Next, show i + 1 = 8 by omega, List.take_of_length_le (by omega)],
         fun f hf0' hf1' => by rw [hfif3, hfo_2 f hf1', hfo_1 f hf0']⟩
     | succ m' =>
-      let L3 := [.fetch 0x0cfe#32 2, .load (0x0ecc#32 + BitVec.ofNat 32 (4 * (4 + i))) .W32] ++
-        aluBlockLeak 0x0d00 macSubA ++ [.fetch 0x0d10#32 2,
-          .store (outPtr + BitVec.ofNat 32 (4 * i)) .W32] ++
-        aluBlockLeak 0x0d12 macSubB ++ [.fetch 0x0d1a#32 4, .branch true]
-      have hev3 : Eventually byteStepCTPure
-          (fun st => st.ms.pc = Int64.ofNat 0x0cfa ∧
-            (st.ms.data.regs = rfB ∧
-             (st.ms.data.dmem =⋆ wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆
-               wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)) ∧
-            st.leak = L3)
-          ⟨{ data := { ks.data with regs := rfStart }, pc := Int64.ofNat 0x0cfe }, []⟩ := by
-        refine pure_step_lw (sz := 2) (rd := .x15) (rs1 := .x12) (imm := 0)
-          (base := 0x0ecc#32) (ws := phaseBRodataWords) (R := wordsAt outPtr outCur ⋆ R) (i :=
-            4 + i)
-          (by decide) hro2 (by decide) (by decide)
-          (by
-            rf_norm [rfStart, h12, h0i, BitVec.add_zero]
-            exact rodata_n_addr_mac i)
-          (by
-            simp [phaseBRodataWords, phaseBKnWords, phaseBNWords]
-            omega) (by decide) hnAlI
-          (fperm% hmem) ?_
-        refine aluBlockPure_bindM (block := macSubA) (by exact hro2) (by decide)
-          (P := fun rf => rf = rfA) rfl fun rfA' hrfA' => ?_
-        rw [show blockBytes macSubA = 16 by decide]
-        refine pure_step_sw (sz := 2) (rs2 := .x13) (rs1 := .x10) (imm := 0)
-          (base := outPtr) (ws := outCur) (R := wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R) (i := i)
-          (by decide) (by decide) (by decide)
-          (by
-            rw [hrfA']
-            rf_norm [rfA, macSubA, rfStart, h10, h0i, BitVec.add_zero])
-          (by omega) (by omega) hoAlI (fperm% hmem) fun dm3 hdm3 =>
-          ⟨⟨wordsAt outPtr (outCur.set i _) ⋆ R, fperm% hdm3⟩, ?_⟩
-        rw [hrfA'] at hdm3
-        have hro3 : RodataInv dm3 :=
-          ⟨wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆ R, fperm% hdm3⟩
-        refine aluBlockPure_bindM (block := macSubB) (by exact hro3) (by decide)
-          (P := fun rf => rf = rfB) (by rw [hrfA']) fun rfB' hrfB' => ?_
-        rw [show blockBytes macSubB = 8 by decide]
-        refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-32)))
-          (taken := true) (tgt := 0x0cfa) (by decide) (by exact hro3) (by decide) (by decide)
-          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, by
-            rw [hrfB', h6dec, rf_get_x0]
-            exact (bv32_bne_dec_8 (m := m' + 1) (by omega)).symm⟩)⟩
-          (fun _ => ⟨by decide, by decide, by decide⟩)
-          (.done _ ⟨rfl, ⟨hrfB', fperm% hdm3⟩, (by
-            dsimp only [L3]
-            simp [List.append_assoc])⟩)
-      obtain ⟨core3, sh3, ks3, hEx3, hrel3, hloc3, hro3, hpc3, ⟨hrf3, hdm3⟩, hfif3, _, _⟩ :=
-        phaseB_pure_lift (rel_pc_cast hks2pc hrel2) hloc hro2 hev3
-      dsimp only at hrf3 hdm3
       obtain ⟨coreF, shF, ksF, opsF, diffWs, hExF, hrelF, hlocF, hroF, hpcF, hF2, hF27, hFb,
         hdL, hDiffEq, hdmF, hf0F, hf1F, hfoF⟩ :=
         ih (i + 1) core3 sh3 ks3 (outCur.set i (rfA.get .x13)) (by omega) (by omega) (by simp [hoL])
@@ -1438,14 +1199,7 @@ private theorem fe_mac_sub_loop {outPtr : BitVec 32} {tWs : List (BitVec 32)} {R
             rw [hrf3]
             exact hInv') hdm3
       have hExAll := phaseB_seq (phaseB_seq (phaseB_seq hEx1 hEx2) hEx3) hExF
-      rw [show (([0x0cfa#32] ++ [0x0cfc#32]) ++ fetchPcsOfLeak L3) ++
-          (List.replicate (m' + 1) feMacSubIterPcs).flatten =
-          (List.replicate (m' + 1 + 1) feMacSubIterPcs).flatten from by
-        have hhd : ([0x0cfa#32] ++ [0x0cfc#32]) ++ fetchPcsOfLeak L3 = feMacSubIterPcs := by
-          dsimp only [L3, macSubA, macSubB, feMacSubIterPcs, aluBlockLeak, fetchPcsOfLeak]
-          rfl
-        rw [hhd]
-        exact flatten_replicate_cons _ _] at hExAll
+      rw [hIterPcs, flatten_replicate_cons] at hExAll
       refine ⟨coreF, shF, ksF, _, diffWs, hExAll, hrelF, hlocF, hroF, hpcF,
         by
           rw [hF2, hrf3]
@@ -1533,121 +1287,81 @@ private theorem fe_mac_sel_loop {outPtr mask : BitVec 32} {diffOrig tWs : List (
       rf_norm [rfB, rfA, rfPop, macSelB, macSelA, hrf1]
       rw [h6]
       exact bv32_add_neg1_eq (by omega) (by omega)
+    let L3 := aluBlockLeak 0x0d2e macSelA ++
+      [.fetch 0x0d3a#32 2, .store (outPtr + BitVec.ofNat 32 (4 * i)) .W32] ++
+      aluBlockLeak 0x0d3c macSelB ++ [.fetch 0x0d40#32 4, .branch (m != 0)]
+    have hev3 : Eventually byteStepCTPure
+        (fun st => st.ms.pc = Int64.ofNat (if m != 0 then 0x0d2a else 0x0d44) ∧
+          (st.ms.data.regs = rfB ∧
+           (st.ms.data.dmem =⋆ wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆
+             wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)) ∧
+          st.leak = L3)
+        ⟨{ data := { ks1.data with regs := rfPop }, pc := Int64.ofNat 0x0d2e }, []⟩ := by
+      refine aluBlockPure_bindM (block := macSelA) (by exact hro2) (by decide)
+        (P := fun rf => rf = rfA) rfl fun rfA' hrfA' => ?_
+      rw [show blockBytes macSelA = 12 by decide]
+      refine pure_step_sw (sz := 2) (rs2 := .x13) (rs1 := .x10) (imm := 0)
+        (base := outPtr) (ws := outCur) (R := wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R) (i := i)
+        (by decide) (by decide) (by decide)
+        (by
+          rw [hrfA']
+          rf_norm [rfA, macSelA, rfPop, hrf1]
+          rf_norm [h10, h0i, BitVec.add_zero])
+        (by omega) (by omega) hoAlI (by
+          rw [hdm1]
+          fperm hmem)
+        fun dm3 hdm3 => ⟨⟨wordsAt outPtr (outCur.set i _) ⋆ R, fperm% hdm3⟩, ?_⟩
+      rw [hrfA'] at hdm3
+      have hro3 : RodataInv dm3 := ⟨wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆ R, fperm% hdm3⟩
+      refine aluBlockPure_bindM (block := macSelB) (by exact hro3) (by decide)
+        (P := fun rf => rf = rfB) (by rw [hrfA']) fun rfB' hrfB' => ?_
+      rw [show blockBytes macSelB = 4 by decide]
+      refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-22)))
+        (taken := m != 0) (tgt := 0x0d2a) (by decide) (by exact hro3) (by decide) (by decide)
+        ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, by
+          rw [hrfB', h6dec, rf_get_x0]
+          exact (bv32_bne_dec_8 (by omega)).symm⟩)⟩
+        (fun _ => ⟨by decide, by decide, by decide⟩)
+        (.done _ ⟨by cases m <;> rfl, ⟨hrfB', fperm% hdm3⟩,
+          by
+            dsimp only [L3]
+            simp [List.append_assoc]⟩)
+    obtain ⟨core3, sh3, ks3, hEx3, hrel3, hloc3, hro3, hpc3, ⟨hrf3, hdm3⟩, hfif3, _, _⟩ :=
+      phaseB_pure_lift (rel_pc_cast hks2pc hrel2) hloc1 hro2 hev3
+    dsimp only at hrf3 hdm3
+    have hIterPcs : (fetchPcsOfLeak [.fetch 0x0d2a#32 2, .load (outPtr + BitVec.ofNat 32 (4 *
+      i)) .W32] ++
+        [0x0d2c#32]) ++ fetchPcsOfLeak L3 = feMacSelIterPcs := by
+      cases m <;> dsimp only [L3, macSelA, macSelB, feMacSelIterPcs, aluBlockLeak,
+        fetchPcsOfLeak] <;> rfl
     cases m with
     | zero =>
-      let L3 := aluBlockLeak 0x0d2e macSelA ++
-        [.fetch 0x0d3a#32 2, .store (outPtr + BitVec.ofNat 32 (4 * i)) .W32] ++
-        aluBlockLeak 0x0d3c macSelB ++ [.fetch 0x0d40#32 4, .branch false]
-      have hev3 : Eventually byteStepCTPure
-          (fun st => st.ms.pc = Int64.ofNat 0x0d44 ∧
-            (st.ms.data.regs = rfB ∧
-             (st.ms.data.dmem =⋆ wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆
-               wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)) ∧
-            st.leak = L3)
-          ⟨{ data := { ks1.data with regs := rfPop }, pc := Int64.ofNat 0x0d2e }, []⟩ := by
-        refine aluBlockPure_bindM (block := macSelA) (by exact hro2) (by decide)
-          (P := fun rf => rf = rfA) rfl fun rfA' hrfA' => ?_
-        rw [show blockBytes macSelA = 12 by decide]
-        refine pure_step_sw (sz := 2) (rs2 := .x13) (rs1 := .x10) (imm := 0)
-          (base := outPtr) (ws := outCur) (R := wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R) (i := i)
-          (by decide) (by decide) (by decide)
-          (by
-            rw [hrfA']
-            rf_norm [rfA, macSelA, rfPop, hrf1]
-            rf_norm [h10, h0i, BitVec.add_zero])
-          (by omega) (by omega) hoAlI (by
-            rw [hdm1]
-            fperm hmem)
-          fun dm3 hdm3 => ⟨⟨wordsAt outPtr (outCur.set i _) ⋆ R, fperm% hdm3⟩, ?_⟩
-        rw [hrfA'] at hdm3
-        have hro3 : RodataInv dm3 :=
-          ⟨wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆ R, fperm% hdm3⟩
-        refine aluBlockPure_bindM (block := macSelB) (by exact hro3) (by decide)
-          (P := fun rf => rf = rfB) (by rw [hrfA']) fun rfB' hrfB' => ?_
-        rw [show blockBytes macSelB = 4 by decide]
-        refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-22)))
-          (taken := false) (tgt := 0x0d2a) (by decide) (by exact hro3) (by decide) (by decide)
-          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, (by
-            rw [hrfB', h6dec, rf_get_x0]
-            decide)⟩)⟩
-          (fun h => absurd h (by decide))
-          (.done _ ⟨rfl, ⟨hrfB', fperm% hdm3⟩, (by
-            dsimp only [L3]
-            simp [List.append_assoc])⟩)
-      obtain ⟨core3, sh3, ks3, hEx3, hrel3, hloc3, hro3, hpc3, ⟨hrf3, hdm3⟩, hfif3, _, _⟩ :=
-        phaseB_pure_lift (rel_pc_cast hks2pc hrel2) hloc1 hro2 hev3
-      dsimp only at hrf3 hdm3
       have hExAll := phaseB_seq (phaseB_seq hEx1 hEx2) hEx3
-      rw [show (fetchPcsOfLeak [.fetch 0x0d2a#32 2, .load (outPtr + BitVec.ofNat 32
-        (4 * i)) .W32] ++
-          [0x0d2c#32]) ++ fetchPcsOfLeak L3 = (List.replicate 1 feMacSelIterPcs).flatten from by
-        dsimp only [L3, macSelA, macSelB, feMacSelIterPcs, aluBlockLeak, fetchPcsOfLeak]
-        rfl] at hExAll
+      rw [hIterPcs, show feMacSelIterPcs = (List.replicate 1 feMacSelIterPcs).flatten by
+        simp] at hExAll
       have houtEq : outCur.set i (rfA.get .x13) = if mask = 0#32 then diffOrig else tWs := by
         apply List.ext_getElem (by split <;> simp [hoL, hdL, htL])
-        intro k hk1 hk2
+        intro k hk1 _
         by_cases hki : k = i
         · subst hki
           rw [List.getElem_set_self (by omega), hwEq]
           split <;> rfl
-        · rw [List.getElem_set_ne (by omega)]
-          have hlt : k < i := by
-            simp [hoL] at hk1
-            omega
-          rw [hpre k (by
-            simp [hoL] at hk1
-            omega) hlt]
+        · rw [List.getElem_set_ne (by omega), hpre k
+              (by
+                simp [hoL] at hk1
+                omega)
+              (by
+                simp [hoL] at hk1
+                omega)]
           split <;> rfl
       rw [houtEq] at hdm3
       refine ⟨core3, sh3, ks3, _, hExAll, hrel3, hloc3, hro3, hpc3,
         by
           rw [hrf3]
-          rf_norm [rfB, rfA, rfPop, macSelB, macSelA, hrf1],
-        hdm3, by rw [hfif3, hf1_2, show i + 1 = 8 by omega, List.drop_of_length_le (by omega)],
+          rf_norm [rfB, rfA, rfPop, macSelB, macSelA, hrf1], hdm3,
+        by rw [hfif3, hf1_2, show i + 1 = 8 by omega, List.drop_of_length_le (by omega)],
         fun f hf => by rw [hfif3, hfo_2 f hf, hfif1]⟩
     | succ m' =>
-      let L3 := aluBlockLeak 0x0d2e macSelA ++
-        [.fetch 0x0d3a#32 2, .store (outPtr + BitVec.ofNat 32 (4 * i)) .W32] ++
-        aluBlockLeak 0x0d3c macSelB ++ [.fetch 0x0d40#32 4, .branch true]
-      have hev3 : Eventually byteStepCTPure
-          (fun st => st.ms.pc = Int64.ofNat 0x0d2a ∧
-            (st.ms.data.regs = rfB ∧
-             (st.ms.data.dmem =⋆ wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆
-               wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)) ∧
-            st.leak = L3)
-          ⟨{ data := { ks1.data with regs := rfPop }, pc := Int64.ofNat 0x0d2e }, []⟩ := by
-        refine aluBlockPure_bindM (block := macSelA) (by exact hro2) (by decide)
-          (P := fun rf => rf = rfA) rfl fun rfA' hrfA' => ?_
-        rw [show blockBytes macSelA = 12 by decide]
-        refine pure_step_sw (sz := 2) (rs2 := .x13) (rs1 := .x10) (imm := 0)
-          (base := outPtr) (ws := outCur) (R := wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R) (i := i)
-          (by decide) (by decide) (by decide)
-          (by
-            rw [hrfA']
-            rf_norm [rfA, macSelA, rfPop, hrf1]
-            rf_norm [h10, h0i, BitVec.add_zero])
-          (by omega) (by omega) hoAlI (by
-            rw [hdm1]
-            fperm hmem)
-          fun dm3 hdm3 => ⟨⟨wordsAt outPtr (outCur.set i _) ⋆ R, fperm% hdm3⟩, ?_⟩
-        rw [hrfA'] at hdm3
-        have hro3 : RodataInv dm3 :=
-          ⟨wordsAt outPtr (outCur.set i (rfA.get .x13)) ⋆ R, fperm% hdm3⟩
-        refine aluBlockPure_bindM (block := macSelB) (by exact hro3) (by decide)
-          (P := fun rf => rf = rfB) (by rw [hrfA']) fun rfB' hrfB' => ?_
-        rw [show blockBytes macSelB = 4 by decide]
-        refine pure_step_branch (sz := 4) (op := .BNE .x6 .x0 (.int64 (-22)))
-          (taken := true) (tgt := 0x0d2a) (by decide) (by exact hro3) (by decide) (by decide)
-          ⟨.x6, .x0, Or.inr (Or.inl ⟨rfl, by
-            rw [hrfB', h6dec, rf_get_x0]
-            exact (bv32_bne_dec_8 (m := m' + 1) (by omega)).symm⟩)⟩
-          (fun _ => ⟨by decide, by decide, by decide⟩)
-          (.done _ ⟨rfl, ⟨hrfB', fperm% hdm3⟩, (by
-            dsimp only [L3]
-            simp [List.append_assoc])⟩)
-      obtain ⟨core3, sh3, ks3, hEx3, hrel3, hloc3, hro3, hpc3, ⟨hrf3, hdm3⟩, hfif3, _, _⟩ :=
-        phaseB_pure_lift (rel_pc_cast hks2pc hrel2) hloc1 hro2 hev3
-      dsimp only at hrf3 hdm3
       obtain ⟨coreF, shF, ksF, opsF, hExF, hrelF, hlocF, hroF, hpcF, hF2, hdmF, hf1F, hfoF⟩ :=
         ih (i + 1) core3 sh3 ks3 (outCur.set i (rfA.get .x13)) (by omega) (by omega) (by simp [hoL])
           (fun k hk hlt => by
@@ -1659,9 +1373,9 @@ private theorem fe_mac_sel_loop {outPtr mask : BitVec 32} {diffOrig tWs : List (
               exact hwEq
             · rw [List.getElem_set_ne (by omega)]
               exact hpre k hk (by omega))
-          (fun k hk hge => (by
+          (fun k hk hge => by
             rw [List.getElem_set_ne (by omega : i ≠ k)]
-            exact hsuf k hk (by omega)))
+            exact hsuf k hk (by omega))
           hrel3 hloc3 hro3 hpc3
           (by
             rw [hrf3]
@@ -1677,18 +1391,7 @@ private theorem fe_mac_sel_loop {outPtr mask : BitVec 32} {diffOrig tWs : List (
             exact bv32_addr_step4_mac outPtr i)
           (by rw [hfif3, hf1_2]) hdm3
       have hExAll := phaseB_seq (phaseB_seq (phaseB_seq hEx1 hEx2) hEx3) hExF
-      rw [show ((fetchPcsOfLeak [.fetch 0x0d2a#32 2, .load (outPtr + BitVec.ofNat 32
-        (4 * i)) .W32] ++
-          [0x0d2c#32]) ++ fetchPcsOfLeak L3) ++
-          (List.replicate (m' + 1) feMacSelIterPcs).flatten =
-          (List.replicate (m' + 1 + 1) feMacSelIterPcs).flatten from by
-        have hhd : (fetchPcsOfLeak [.fetch 0x0d2a#32 2,
-          .load (outPtr + BitVec.ofNat 32 (4 * i)) .W32] ++
-            [0x0d2c#32]) ++ fetchPcsOfLeak L3 = feMacSelIterPcs := by
-          dsimp only [L3, macSelA, macSelB, feMacSelIterPcs, aluBlockLeak, fetchPcsOfLeak]
-          rfl
-        rw [hhd]
-        exact flatten_replicate_cons _ _] at hExAll
+      rw [hIterPcs, flatten_replicate_cons] at hExAll
       refine ⟨coreF, shF, ksF, _, hExAll, hrelF, hlocF, hroF, hpcF,
         by
           rw [hF2, hrf3]

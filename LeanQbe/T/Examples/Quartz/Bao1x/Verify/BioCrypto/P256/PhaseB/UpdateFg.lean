@@ -435,24 +435,9 @@ private theorem fg_join_spec {d : MachineData 32} {tr : LeakTrace 32}
       rfA.get .x14 = (if (p1 + p2 + cPrev).ult cPrev then 1#32 else 0#32) ∧
       rfA.get .x5 = cPrev.sshiftRight 31 := by
     subst hrfAEq
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rf_norm [fgJoinA, ha0]
-    · rf_norm [fgJoinA, ha1]
-      exact h4 fPtr j
-    · rf_norm [fgJoinA, ha2]
-      exact h4 gPtr j
-    · rf_norm [fgJoinA, hs0]
-    · rf_norm [fgJoinA, hs1]
-    · rf_norm [fgJoinA, hra]
-    · rf_norm [fgJoinA]
-    · rf_norm [fgJoinA, ht1]
-    · rf_norm [fgJoinA, ht2]
-    · rf_norm [fgJoinA, hgp]
-    · rf_norm [fgJoinA, htp]
-    · rf_norm [fgJoinA, ha5, ha3, ht0]
-    · rf_norm [fgJoinA, ha5, ha3]
-    · rf_norm [fgJoinA, ha5, ha3, ht0]
-    · rf_norm [fgJoinA, ht0]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      (rf_norm [fgJoinA, ha0, ha1, ha2, hs0, hs1, hra, ht1, ht2, hgp, htp, ha5, ha3, ht0]
+       try exact h4 _ j)
   clear hrfAEq
   refine aluBlockPure_sound (block := fgJoinB) hro (by decide) ?_
   have hbB : blockBytes fgJoinB = 24 := by decide
@@ -470,24 +455,10 @@ private theorem fg_join_spec {d : MachineData 32} {tr : LeakTrace 32}
       rfB.get .x2 = d.regs.get .x2 ∧ rfB.get .x6 = BitVec.ofNat 32 rem ∧
       rfB.get .x15 = loCur ∧ rfB.get .x5 = cCur ∧ rfB.get .x7 = w := by
     subst hrfBEq
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rf_norm [fgJoinB, hrfA.1]
-    · rf_norm [fgJoinB, hrfA.2.1]
-    · rf_norm [fgJoinB, hrfA.2.2.1]
-    · rf_norm [fgJoinB, hrfA.2.2.2.1]
-    · rf_norm [fgJoinB, hrfA.2.2.2.2.1]
-    · rf_norm [fgJoinB, hrfA.2.2.2.2.2.1]
-    · rf_norm [fgJoinB, hrfA.2.2.2.2.2.2.1]
-    · rf_norm [fgJoinB, hrfA.2.2.2.2.2.2.2.1]
-    · rf_norm [fgJoinB]
-      exact hrfA.2.2.2.2.2.2.2.2.2.2.2.1
-    · rf_norm [fgJoinB]
-      rw [hrfA.2.2.2.2.2.2.2.2.2.1, hrfA.2.2.2.2.2.2.2.2.2.2.1,
-        hrfA.2.2.2.2.2.2.2.2.2.2.2.2.1, hrfA.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-        hrfA.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
-    · rf_norm [fgJoinB]
-      rw [hrfA.2.2.2.2.2.2.2.2.1, hrfA.2.2.2.2.2.2.2.2.2.2.2.1]
-      rfl
+    rcases hrfA with ⟨a10, a11, a12, a8, a9, a1, a2, a6, a7, a3, a4, a15, a13, a14, a5⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      (rf_norm [fgJoinB, a10, a11, a12, a8, a9, a1, a2, a6, a7, a3, a4, a15, a13, a14, a5]
+       try rfl)
   clear hrfBEq
   have h0i : ((0 : Int64).toBitVec.setWidth 32) = 0#32 := by decide
   refine pure_step_sw (sz := 4) (rs2 := .x7) (rs1 := .x10) (imm := 0) (base := outPtr) (ws := oWs)
@@ -515,19 +486,10 @@ private theorem fg_join_spec {d : MachineData 32} {tr : LeakTrace 32}
       rfP.get .x2 = d.regs.get .x2 ∧ rfP.get .x7 = loCur ∧ rfP.get .x5 = cCur ∧
       rfP.get .x6 = BitVec.ofNat 32 rem + (-1 : Int64).toBitVec.setWidth 32 := by
     subst hrfPEq
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rf_norm [fgJoinPostSwAlu, hrfB.1]
-      simpa [show j - 1 + 1 = j by omega] using h4 outPtr (j - 1)
-    · rf_norm [fgJoinPostSwAlu, hrfB.2.1]
-    · rf_norm [fgJoinPostSwAlu, hrfB.2.2.1]
-    · rf_norm [fgJoinPostSwAlu, hrfB.2.2.2.1]
-    · rf_norm [fgJoinPostSwAlu, hrfB.2.2.2.2.1]
-    · rf_norm [fgJoinPostSwAlu, hrfB.2.2.2.2.2.1]
-    · rf_norm [fgJoinPostSwAlu, hrfB.2.2.2.2.2.2.1]
-    · rf_norm [fgJoinPostSwAlu, BitVec.zero_add]
-      exact hrfB.2.2.2.2.2.2.2.2.1
-    · rf_norm [fgJoinPostSwAlu, hrfB.2.2.2.2.2.2.2.2.2.1]
-    · rf_norm [fgJoinPostSwAlu, hrfB.2.2.2.2.2.2.2.1]
+    rcases hrfB with ⟨b10, b11, b12, b8, b9, b1, b2, b6, b15, b5, _⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      (rf_norm [fgJoinPostSwAlu, BitVec.zero_add, b10, b11, b12, b8, b9, b1, b2, b6, b15, b5]
+       try exact (Nat.sub_add_cancel hj1 ▸ h4 outPtr (j - 1)))
   clear hrfPEq
   have hbr : (!(rfP.get .x6).slt (rfP.get .x0)) = decide (rem ≠ 0) := by
     rw [hrfP.2.2.2.2.2.2.2.2.2, rf_get_x0]
@@ -611,20 +573,9 @@ theorem sg_update_fg_spec {d : MachineData 32} {tr : LeakTrace 32}
       rfPA.get .x7 = u * fWs[0] + v * gWs[0] ∧ rfPA.get .x13 = v * gWs[0] ∧
       rfPA.get .x3 = rvMulhsu u fWs[0] ∧ rfPA.get .x4 = rvMulhsu v gWs[0] := by
     subst hrfPAEq
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rf_norm [fgPrologueA, ha0]
-    · rf_norm [fgPrologueA, ha1]
-      rfl
-    · rf_norm [fgPrologueA, ha2]
-    · rf_norm [fgPrologueA, hs0]
-    · rf_norm [fgPrologueA, hs1]
-    · rf_norm [fgPrologueA, ht1]
-    · rf_norm [fgPrologueA, hra]
-    · rf_norm [fgPrologueA]
-    · rf_norm [fgPrologueA, hs0, hs1]
-    · rf_norm [fgPrologueA, hs1]
-    · rf_norm [fgPrologueA, hs0]
-    · rf_norm [fgPrologueA, hs1]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      (rf_norm [fgPrologueA, ha0, ha1, ha2, hs0, hs1, ht1, hra]
+       try rfl)
   clear hrfPAEq
   refine aluBlockPure_sound (block := fgPrologueB) hro (by decide) ?_
   have hbPB : blockBytes fgPrologueB = 16 := by decide
@@ -642,22 +593,11 @@ theorem sg_update_fg_spec {d : MachineData 32} {tr : LeakTrace 32}
       rfPB.get .x5 = rvMulhsu u fWs[0] + rvMulhsu v gWs[0] +
         (if (u * fWs[0] + v * gWs[0]).ult (v * gWs[0]) then 1#32 else 0#32) := by
     subst hrfPBEq
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rf_norm [fgPrologueB, hrfPA.1]
-      simp
-    · rf_norm [fgPrologueB, hrfPA.2.1]
-    · rf_norm [fgPrologueB, hrfPA.2.2.1]
-      rfl
-    · rf_norm [fgPrologueB, hrfPA.2.2.2.1]
-    · rf_norm [fgPrologueB, hrfPA.2.2.2.2.1]
-    · rf_norm [fgPrologueB, hrfPA.2.2.2.2.2.2.1]
-    · rf_norm [fgPrologueB, hrfPA.2.2.2.2.2.2.2.1]
-    · rf_norm [fgPrologueB, hrfPA.2.2.2.2.2.1]
-      exact hdec0
-    · rf_norm [fgPrologueB, hrfPA.2.2.2.2.2.2.2.2.1]
-    · rf_norm [fgPrologueB]
-      rw [hrfPA.2.2.2.2.2.2.2.2.1, hrfPA.2.2.2.2.2.2.2.2.2.1, hrfPA.2.2.2.2.2.2.2.2.2.2.1,
-        hrfPA.2.2.2.2.2.2.2.2.2.2.2]
+    rcases hrfPA with ⟨a10, a11, a12, a8, a9, a6, a1, a2, a7, a13, a3, a4⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      (rf_norm [fgPrologueB, a10, a11, a12, a8, a9, a6, a1, a2, a7, a13, a3, a4, hdec0]
+       try simp
+       try rfl)
   clear hrfPBEq
   have hm0 := signed_mac2_u_step_exact u v fWs[0] gWs[0] 0#32 huv (by decide)
   dsimp only at hm0
@@ -908,14 +848,9 @@ theorem sg_update_fg_spec {d : MachineData 32} {tr : LeakTrace 32}
       rfE.get .x10 = outPtr + BitVec.ofNat 32 (4 * n) ∧ rfE.get .x1 = retPc ∧
       rfE.get .x2 = d.regs.get .x2 ∧ rfE.get .x8 = u ∧ rfE.get .x9 = v ∧ rfE.get .x15 = wN := by
     subst hrfEEq
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rf_norm [fgEpilogueAlu, ha0']
-    · rf_norm [fgEpilogueAlu, hra']
-    · rf_norm [fgEpilogueAlu, hsp']
-    · rf_norm [fgEpilogueAlu, hs0']
-    · rf_norm [fgEpilogueAlu, hs1']
-    · rf_norm [fgEpilogueAlu, ht2', ht0']
-      rfl
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      (rf_norm [fgEpilogueAlu, ha0', hra', hsp', hs0', hs1', ht2', ht0']
+       try rfl)
   clear hrfEEq
   refine pure_step_sw (sz := 2) (rs2 := .x15) (rs1 := .x10) (imm := 0) (base := outPtr)
     (ws := oWs') (R := wordsAt fPtr fWs ⋆ wordsAt gPtr gWs ⋆ wordsAt 0x0ecc#32 phaseBRodataWords ⋆
