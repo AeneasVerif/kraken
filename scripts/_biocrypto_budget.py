@@ -72,6 +72,7 @@ class BioCryptoBudgetReport:
 def add_biocrypto_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--check-biocrypto-budget", action="store_true")
     p.add_argument("--fail-on-biocrypto-budget", action="store_true")
+    p.add_argument("--fail-on-biocrypto-unbuilt", action="store_true")
     p.add_argument(
         "--biocrypto-max-kb-per-loc",
         type=float,
@@ -83,6 +84,21 @@ def add_biocrypto_args(p: argparse.ArgumentParser) -> None:
         type=float,
         default=DEFAULT_BIOCRYPTO_MAX_MB,
         metavar="MB",
+    )
+
+
+def wants_biocrypto_check(args: argparse.Namespace) -> bool:
+    return bool(
+        args.check_biocrypto_budget
+        or args.fail_on_biocrypto_budget
+        or args.fail_on_biocrypto_unbuilt
+    )
+
+
+def should_fail_biocrypto(args: argparse.Namespace, rep: BioCryptoBudgetReport | None) -> bool:
+    return rep is not None and (
+        (args.fail_on_biocrypto_budget and rep.exceeded)
+        or (args.fail_on_biocrypto_unbuilt and rep.unbuilt_count > 0)
     )
 
 
@@ -144,7 +160,7 @@ def check_biocrypto_budget(
     unbuilt: list[str] = []
     for mod, rel, loc in targets:
         st = stat_by_mod.get(mod)
-        if st is None or st.stale or not st.has_private:
+        if st is None or (fresh_only and st.stale) or not st.has_private:
             unbuilt.append(mod)
             continue
         priv_bytes = st.priv_bytes
@@ -184,8 +200,11 @@ def check_biocrypto_budget(
     )
 
 
-def print_biocrypto_budget_report(rep: BioCryptoBudgetReport) -> None:
-    status = "FAIL" if rep.exceeded else "OK"
+def print_biocrypto_budget_report(
+    rep: BioCryptoBudgetReport, *, fail_on_unbuilt: bool = False
+) -> None:
+    failed = rep.exceeded or (fail_on_unbuilt and rep.unbuilt_count > 0)
+    status = "FAIL" if failed else "OK"
     scope = f"base={rep.base_ref}" if rep.base_ref else "all"
     print(
         f"biocrypto budget check ({scope}, files={rep.scanned_count}, "
@@ -211,3 +230,8 @@ def print_biocrypto_budget_report(rep: BioCryptoBudgetReport) -> None:
         preview = ", ".join(rep.unbuilt_modules[:5])
         more = f" (+{len(rep.unbuilt_modules) - 5} more)" if len(rep.unbuilt_modules) > 5 else ""
         print(f"  unbuilt ({len(rep.unbuilt_modules)}): {preview}{more}")
+        if rep.checked_count == 0:
+            print(
+                "  hint: 0 modules checked (all unbuilt/stale); build targets with "
+                "`lake build` or pass `--include-stale` after a rebase."
+            )
