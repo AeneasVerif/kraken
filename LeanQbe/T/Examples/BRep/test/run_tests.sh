@@ -385,13 +385,31 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64_FREEFORM_PROD \
   -o "$BUILD_DIR/verified_freeform_prod_e2e_test"
 "$BUILD_DIR/verified_freeform_prod_e2e_test"
 
-echo "=== 2u. Building unified libvbrep.a (24 B-Rep .o / 312 syms) & running 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
+HXS_S="$BUILD_DIR/verified_brep_helix_sweep_x64.S"
+HXS_O="$BUILD_DIR/verified_brep_helix_sweep_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitHelixSweepAsm.lean --out "$HXS_S" --stats)
+gcc -c "$HXS_S" -o "$HXS_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_helix_sweep_e2e_test.c" "$HXS_O" \
+  -o "$BUILD_DIR/verified_helix_sweep_e2e_test" -lm
+"$BUILD_DIR/verified_helix_sweep_e2e_test"
+
+SHOFF_S="$BUILD_DIR/verified_brep_shell_offset_x64.S"
+SHOFF_O="$BUILD_DIR/verified_brep_shell_offset_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitShellOffsetAsm.lean --out "$SHOFF_S" --stats)
+gcc -c "$SHOFF_S" -o "$SHOFF_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_shell_offset_e2e_test.c" "$SHOFF_O" \
+  -o "$BUILD_DIR/verified_shell_offset_e2e_test" -lm
+"$BUILD_DIR/verified_shell_offset_e2e_test"
+
+echo "=== 2u. Building unified libvbrep.a (26 B-Rep .o / 323 syms) & running 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
 V5D_OBJS="$BUILD_DIR/v5d_x64_objs"
 mkdir -p "$V5D_OBJS" "$BUILD_DIR/v5d_fuzz_step"
 for f in "$PPROD_O" "$XFORM_O" "$MINKP_O" "$PBT_O" "$VKPOLY_O" "$VKALG_O" \
          "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$VKAX_O" "$VKCB_O" "$VKCE_O" "$VKCAD3D_O" \
          "$VKHLR_O" "$VKF_O" "$STEP_EXP_O" "$STEPV3_O" "$STEP_VER_O" "$STEPIMP_O" \
-         "$NURBS_O" "$FFP_O" "$BSP3D_O" "$DCEL_O"; do
+         "$NURBS_O" "$FFP_O" "$HXS_O" "$SHOFF_O" "$BSP3D_O" "$DCEL_O"; do
   ln -sf "$f" "$V5D_OBJS/$(basename "$f")"
 done
 ln -sf "$VKSSI_O" "$V5D_OBJS/verified_brep_vkernel_curved_ssi_x64.o"

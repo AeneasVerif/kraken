@@ -50,7 +50,9 @@ STRICT_VERIFIED_OBJS := \
 	$(STRICT_OBJ_DIR)/verified_brep_step_verify_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_step_import_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_nurbs_ssi_x64.o \
-	$(STRICT_OBJ_DIR)/verified_brep_freeform_prod_x64.o
+	$(STRICT_OBJ_DIR)/verified_brep_freeform_prod_x64.o \
+	$(STRICT_OBJ_DIR)/verified_brep_helix_sweep_x64.o \
+	$(STRICT_OBJ_DIR)/verified_brep_shell_offset_x64.o
 
 STRICT_HEADERS := \
 	verified_brep/vkernel_strict_host.hpp \
