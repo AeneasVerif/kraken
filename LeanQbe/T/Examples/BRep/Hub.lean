@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Examples.BRep.Build.ExactRat.Flat
 public import LeanQbe.T.Examples.BRep.Build.FreeformProd.Flat
+public import LeanQbe.T.Examples.BRep.Build.HelixSweep.Flat
 public import LeanQbe.T.Examples.BRep.Build.NurbsSsi.Flat
 public import LeanQbe.T.Examples.BRep.Build.PureGprFull.Flat
 public import LeanQbe.T.Examples.BRep.Build.RurNfp.Flat
@@ -60,6 +61,12 @@ public import LeanQbe.T.Examples.BRep.Proofs.FreeformProdSurfWp
 public import LeanQbe.T.Examples.BRep.Proofs.FreeformProdWp
 public import LeanQbe.T.Examples.BRep.Proofs.FullUnit
 public import LeanQbe.T.Examples.BRep.Proofs.GroebnerSet3Bridge
+public import LeanQbe.T.Examples.BRep.Proofs.HelixSweepCallSpecs
+public import LeanQbe.T.Examples.BRep.Proofs.HelixSweepCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.HelixSweepMainWp
+public import LeanQbe.T.Examples.BRep.Proofs.HelixSweepMath
+public import LeanQbe.T.Examples.BRep.Proofs.HelixSweepUnit
+public import LeanQbe.T.Examples.BRep.Proofs.HelixSweepWp
 public import LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge
 public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeBvh
 public import LeanQbe.T.Examples.BRep.Proofs.MasterBridgeDischarges
@@ -437,6 +444,7 @@ public import LeanQbe.T.Examples.BRep.Ref.Bsp3D
 public import LeanQbe.T.Examples.BRep.Ref.Dcel2D
 public import LeanQbe.T.Examples.BRep.Ref.FreeformProd
 public import LeanQbe.T.Examples.BRep.Ref.Geom
+public import LeanQbe.T.Examples.BRep.Ref.HelixSweep
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Ref.NurbsSsi
@@ -473,6 +481,7 @@ public import LeanQbe.T.Examples.BRep.Spec.CertCheck
 public import LeanQbe.T.Examples.BRep.Spec.CertCheckV2
 public import LeanQbe.T.Examples.BRep.Spec.Dcel2DCert
 public import LeanQbe.T.Examples.BRep.Spec.FreeformProd
+public import LeanQbe.T.Examples.BRep.Spec.HelixSweep
 public import LeanQbe.T.Examples.BRep.Spec.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Spec.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Spec.NumField
@@ -519,6 +528,8 @@ public import LeanQbe.T.Examples.BRep.Src.FreeformProdHeader
 public import LeanQbe.T.Examples.BRep.Src.FullModule
 public import LeanQbe.T.Examples.BRep.Src.Header
 public import LeanQbe.T.Examples.BRep.Src.HeaderElab
+public import LeanQbe.T.Examples.BRep.Src.HelixSweep
+public import LeanQbe.T.Examples.BRep.Src.HelixSweepHeader
 public import LeanQbe.T.Examples.BRep.Src.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Src.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Src.NumField
