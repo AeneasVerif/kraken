@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.BRep.Build.ExactRat.Flat
+public import LeanQbe.T.Examples.BRep.Build.NurbsSsi.Flat
 public import LeanQbe.T.Examples.BRep.Build.PureGprFull.Flat
 public import LeanQbe.T.Examples.BRep.Build.RurNfp.Flat
 public import LeanQbe.T.Examples.BRep.Build.StepExport.Flat
@@ -66,6 +67,23 @@ public import LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimMath
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimUnit
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldPrimWp
 public import LeanQbe.T.Examples.BRep.Proofs.NumFieldWp
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiArithValWp
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiCallSpecs
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiCurveWp
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiEvalMath
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiKrawczykIvMath
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiKrawczykMath
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiKrawczykWp
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiKrawczykWpHelpers
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiMath
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchMath
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchPruneMath
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchRevolveWp
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPrunePairHelpers
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPrunePairWp
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiUnit
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiValidatorsWp
+public import LeanQbe.T.Examples.BRep.Proofs.NurbsSsiWpHelpers
 public import LeanQbe.T.Examples.BRep.Proofs.PointInFaceWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.PolyBoolTotalDivWp
@@ -388,6 +406,7 @@ public import LeanQbe.T.Examples.BRep.Ref.Dcel2D
 public import LeanQbe.T.Examples.BRep.Ref.Geom
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiProd
+public import LeanQbe.T.Examples.BRep.Ref.NurbsSsi
 public import LeanQbe.T.Examples.BRep.Ref.PointInFace
 public import LeanQbe.T.Examples.BRep.Ref.PolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Ref.ProfilesCert
@@ -423,6 +442,7 @@ public import LeanQbe.T.Examples.BRep.Spec.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Spec.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Spec.NumField
 public import LeanQbe.T.Examples.BRep.Spec.NumFieldPrim
+public import LeanQbe.T.Examples.BRep.Spec.NurbsSsi
 public import LeanQbe.T.Examples.BRep.Spec.PointInFace
 public import LeanQbe.T.Examples.BRep.Spec.PolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Spec.PoolTransfer
@@ -465,6 +485,8 @@ public import LeanQbe.T.Examples.BRep.Src.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Src.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Src.NumField
 public import LeanQbe.T.Examples.BRep.Src.NumFieldPrim
+public import LeanQbe.T.Examples.BRep.Src.NurbsSsi
+public import LeanQbe.T.Examples.BRep.Src.NurbsSsiHeader
 public import LeanQbe.T.Examples.BRep.Src.PointInFace
 public import LeanQbe.T.Examples.BRep.Src.PolyBoolTotal
 public import LeanQbe.T.Examples.BRep.Src.PoolTransfer
