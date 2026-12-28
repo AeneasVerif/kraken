@@ -73,55 +73,87 @@ private theorem execBioDatapathOp_addi0 (cid : CoreId) (sh : BioSharedState) (rf
 
 private theorem reg_lt16_write_ok {r : Reg} (hr : r.toNat < 16) :
     (∀ sh env, checkWriteBlock sh env r = none) ∧
-    (r ≠ .x0 → ∀ c s v, applyDeviceWrite c s r v = ({ c with regs := c.regs.set r v }, s)) := by
-  constructor
-  · intro sh env; cases r <;> first | rfl | exact absurd hr (by decide)
-  · intro hne c s v; cases r <;> first | exact absurd rfl hne | rfl | exact absurd hr (by decide)
+    (r ≠ .x0 → ∀ c s v, applyDeviceWrite c s r v = ({ c with regs := c.regs.set r v }, s)) :=
+  ⟨fun _ _ => by cases r <;> first | rfl | exact absurd hr (by decide),
+   fun hne _ _ _ => by cases r <;> first | exact absurd rfl hne | rfl | exact absurd hr (by decide)⟩
 
-private theorem coreIoExec_of_gpioIndep_step {cid : CoreId} {c c₁ : BioCoreState}
-    {sh sh₁ : BioSharedState} {clk : BitVec 30} {ops : List BioIoOp}
-    (hnt : c.trapped = false)
+private theorem coreIoExec_of_clean_step {cid : CoreId} {c c₁ : BioCoreState}
+    {sh sh₁ : BioSharedState} {d : DecodedBioInstr} {clk : BitVec 30} {ops : List BioIoOp}
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none)
+    (hdec : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
+      (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) = some d)
+    (hwf : bioWellFormedInstr d = true)
     (hstep : ∀ (g : GpioState) (e : BioCoreEnv),
-      stepCore cid c { sh with gpio := g } e = (c₁, { sh₁ with gpio := g }, .stepped))
-    (hcomm : SharedCommStateEq sh₁ (applyBioIoOps sh ops))
-    (hgpio : sh₁.gpio = sh.gpio)
+      stepCoreCleanOp cid c { sh with gpio := g } e d.instr.op d.size =
+        (c₁, { sh₁ with gpio := g }, .stepped))
+    (hcomm : SharedCommStateEq sh₁ (applyBioIoOps sh ops)) (hgpio : sh₁.gpio = sh.gpio)
     (hoth : ∀ o : CoreId, o ≠ cid → sh₁.imems.get o = sh.imems.get o) :
     CoreIoExec cid c sh [clk] c₁ sh₁ ops [c.pc] := by
+  have hsc : ∀ g e, stepCore cid c { sh with gpio := g } e = (c₁, { sh₁ with gpio :=
+    g }, .stepped) :=
+    fun g e => by
+      rw [stepCore_eq_clean_of_wellFormed cid c { sh with gpio := g } e hnt hnp hdec hwf]
+      exact hstep g e
   have h0 : ∀ e, stepCore cid c sh e = (c₁, sh₁, .stepped) := fun e => by
-    have h := hstep sh.gpio e
+    have h := hsc sh.gpio e
     have hs : { sh with gpio := sh.gpio } = sh := by cases sh; rfl
     have hs1 : { sh₁ with gpio := sh.gpio } = sh₁ := by cases sh₁; simp_all
     rwa [hs, hs1] at h
   exact CoreIoExec.single (by rw [h0]; exact ⟨rfl, rfl⟩) hnt
     (noQuantumAccess_of_stepCore_nonQuantum cid c sh clk
       (by rw [h0]; intro h; cases h) (by rw [h0]; intro h; cases h))
-    (fun env g => by dsimp only; rw [h0 env, hstep g env]) hcomm hgpio hoth
+    (fun env g => by dsimp only; rw [h0 env, hsc g env]) hcomm hgpio hoth
 
-/-- Helper: `stepCoreCleanOp` for `c.mv rd, rs` (`ADD rd x0 rs`) pushing `rs < 16` to FIFO `fid`. -/
-private theorem stepClean_cmv_fifoPush (cid : CoreId) (c : BioCoreState) (s : BioSharedState)
-    (e : BioCoreEnv) (fid : FifoId) (rs : Reg) (sz : Nat)
-    (hrs : rs.toNat < 16) (hw : (s.fifos.get fid).writable = true) :
-    stepCoreCleanOp cid c s e (.ADD (fifoReg fid) .x0 rs) sz =
-      ({ c with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32 },
-       { s with fifos := s.fifos.set fid ((s.fifos.get fid).push (c.regs.get rs)) }, .stepped) := by
-  have hlt16 : ¬ (rs.toNat ≥ 16) := by omega
-  have hsrc : archFifoRdMask (.ADD (fifoReg fid) .x0 rs) = 0#4 ∧
-      archEventRd (.ADD (fifoReg fid) .x0 rs) = false := by
+private theorem stepClean_cmv_lt16 (cid : CoreId) (c : BioCoreState) (s : BioSharedState)
+    (e : BioCoreEnv) (rd rs : Reg) (sz : Nat) (hrd0 : rd ≠ .x0) (hrs : rs.toNat < 16)
+    (hcw : checkWriteBlock s e rd = none) :
+    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let res := applyDeviceWrite c s rd (c.regs.get rs)
+    stepCoreCleanOp cid c s e (.ADD rd .x0 rs) sz = ({ res.1 with pc :=
+      nextPc }, res.2, .stepped) := by
+  have hsrc : archFifoRdMask (.ADD rd .x0 rs) = 0#4 ∧ archEventRd (.ADD rd .x0 rs) = false := by
     cases rs <;> first | exact ⟨rfl, rfl⟩ | exact absurd hrs (by decide)
-  have hrb : checkArchReadBlock c s (.ADD (fifoReg fid) .x0 rs) = none := by
-    unfold checkArchReadBlock; rw [hsrc.1, hsrc.2]; rfl
-  have hev : archEvalRegs cid c s e (.ADD (fifoReg fid) .x0 rs) = c.regs.toRegFile := by
-    unfold archEvalRegs; simp only [opSrcRegs, show ¬ ((Reg.x0).toNat ≥ 16) by decide,
-      hlt16, ↓reduceIte]
-  have hpop : popMaskedFifos s (archFifoRdMask (.ADD (fifoReg fid) .x0 rs)) = s := by
-    rw [hsrc.1]; unfold popMaskedFifos; cases s; rfl
+  have hrb : checkArchReadBlock c s (.ADD rd .x0 rs) = none := by
+    unfold checkArchReadBlock
+    rw [hsrc.1, hsrc.2]
+    rfl
+  have hev : archEvalRegs cid c s e (.ADD rd .x0 rs) = c.regs.toRegFile := by
+    unfold archEvalRegs
+    simp only [opSrcRegs, show ¬ ((Reg.x0).toNat ≥ 16) by decide,
+      show ¬ (rs.toNat ≥ 16) by omega, ↓reduceIte]
+  have hpop : popMaskedFifos s (archFifoRdMask (.ADD rd .x0 rs)) = s := by
+    rw [hsrc.1]
+    unfold popMaskedFifos
+    cases s
+    rfl
+  unfold stepCoreCleanOp
+  dsimp only
+  rw [hrb, hpop, hev, show opArchRd (.ADD rd .x0 rs) = some rd by
+      simp [opArchRd, bioDestReg, reg_beq_false hrd0],
+    execBioDatapathOp_cmv _ _ _ _ _ _ _ hrd0, BioRegs.toRegFile_get_lt16 _ hrs]
+  dsimp only
+  rw [hcw]
+
+private theorem fifoReg_props (cid : CoreId) (c : BioCoreState) (s : BioSharedState)
+    (e : BioCoreEnv) (fid : FifoId) {v : BitVec 32} {rest : List (BitVec 32)}
+    (hent : (s.fifos.get fid).entries = v :: rest) :
+    (fifoReg fid).toNat ≥ 16 ∧ fifoReg fid ≠ .x0 ∧
+    readBioReg cid c s e (fifoReg fid) = v ∧
+    ∀ (msk : BitVec 4), (∀ rd, archFifoRdMask (.ADD rd .x0 (fifoReg fid)) = msk ∧
+      archFifoRdMask (.ADDI rd (fifoReg fid) (.int64 0)) = msk) →
+      firstEmptyFifo s msk = none ∧
+      popMaskedFifos s msk = { s with fifos := s.fifos.set fid (s.fifos.get fid).pop.2 } := by
+  have hr : (s.fifos.get fid).readable = true := by simp [BioFifo.readable, hent]
+  have hpk : (s.fifos.get fid).peek = v := by
+    cases hf : s.fifos.get fid
+    simp_all [BioFifo.peek]
   rcases fid with ⟨n, hn⟩
   match n, hn with
   | 0, _ | 1, _ | 2, _ | 3, _ =>
-    unfold stepCoreCleanOp; dsimp only [fifoReg] at hrb hpop hev ⊢
-    rw [hrb, hpop, hev, show opArchRd (.ADD _ .x0 rs) = some _ from rfl,
-      execBioDatapathOp_cmv _ _ _ _ _ _ _ (by decide), BioRegs.toRegFile_get_lt16 _ hrs]
-    dsimp only [checkWriteBlock]; rw [hw]; rfl
+    dsimp only [fifoReg]
+    refine ⟨by decide, by decide, hpk, fun msk hm => ?_⟩
+    have hm' := (hm .x0).1; subst hm'
+    exact ⟨by unfold firstEmptyFifo; rw [hr]; rfl, by cases s; rfl⟩
 
 /-- 1-step BIO IO rule for compressed **`c.mv x(16+fid), rs`** (`ADD (fifoReg fid) x0 rs`,
 `rs < 16`) when FIFO `fid` is writable. -/
@@ -138,10 +170,15 @@ theorem coreIoExec_cmv_fifoPush {cid : CoreId} {c : BioCoreState} {sh : BioShare
     CoreIoExec cid c sh [clk] { c with pc := nextPc }
       { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push v) }
       [.fifoPush fid v] [c.pc] :=
-  coreIoExec_of_gpioIndep_step hnt
+  coreIoExec_of_clean_step hnt hnp hdec hwf
     (fun g e => by
-      rw [stepCore_eq_clean_of_wellFormed cid c { sh with gpio := g } e hnt hnp hdec hwf, hop]
-      exact stepClean_cmv_fifoPush cid c { sh with gpio := g } e fid rs d.size hrs hw)
+      rw [hop]
+      rcases fid with ⟨n, hn⟩
+      match n, hn with
+      | 0, _ | 1, _ | 2, _ | 3, _ =>
+        dsimp only [fifoReg]
+        exact stepClean_cmv_lt16 cid c { sh with gpio := g } e _ rs d.size (by decide) hrs
+          (by unfold checkWriteBlock; dsimp only; rw [hw]; rfl))
     (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
 
 /-- 1-step BIO IO rule for compressed **`c.mv rd, x(16+fid)`** (`rd ∈ x1..x15`) when non-empty. -/
@@ -159,49 +196,36 @@ theorem coreIoExec_cmv_fifoPop {cid : CoreId} {c : BioCoreState} {sh : BioShared
     CoreIoExec cid c sh [clk] { c with pc := nextPc, regs := c.regs.set rd v }
       { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 }
       [.fifoPop fid v] [c.pc] :=
-  coreIoExec_of_gpioIndep_step hnt
+  coreIoExec_of_clean_step hnt hnp hdec hwf
     (fun g e => by
       let s := { sh with gpio := g }
-      have hr : (s.fifos.get fid).readable = true := by simp [s, BioFifo.readable, hent]
-      have hpk : (s.fifos.get fid).peek = v := by
-        change (sh.fifos.get fid).peek = v
-        cases hf : sh.fifos.get fid; simp_all [BioFifo.peek]
       have ⟨hcw, hwr⟩ := reg_lt16_write_ok hrd16
-      rw [stepCore_eq_clean_of_wellFormed cid c s e hnt hnp hdec hwf, hop]
-      have hpop : ∀ (rs : Reg) (msk : BitVec 4),
-          archFifoRdMask (.ADD rd .x0 rs) = msk →
-          firstEmptyFifo s msk = none →
-          archEventRd (.ADD rd .x0 rs) = false →
-          popMaskedFifos s msk =
-            { s with fifos := s.fifos.set fid (s.fifos.get fid).pop.2 } →
-          rs.toNat ≥ 16 → rs ≠ .x0 → readBioReg cid c s e rs = v →
-          stepCoreCleanOp cid c s e (.ADD rd .x0 rs) d.size =
-            ({ c with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-                      regs := c.regs.set rd v },
-             { s with fifos := s.fifos.set fid (s.fifos.get fid).pop.2 }, .stepped) := by
-        intro rs msk hmsk hfe hev hpf hrs16 hrs0 hrv
-        have hrb : checkArchReadBlock c s (.ADD rd .x0 rs) = none := by
-          unfold checkArchReadBlock; rw [hmsk, hfe, hev]; rfl
-        have hget : (archEvalRegs cid c s e (.ADD rd .x0 rs)).get rs = v := by
-          unfold archEvalRegs
-          simp only [opSrcRegs, show ¬ ((Reg.x0).toNat ≥ 16) by decide, hrs16, ↓reduceIte,
-            RegFile.get_set_same _ hrs0]
-          exact hrv
-        unfold stepCoreCleanOp; dsimp only
-        rw [hrb, hmsk, hpf, show opArchRd (.ADD rd .x0 rs) = some rd by
-            simp [opArchRd, bioDestReg, reg_beq_false hrd0],
-          execBioDatapathOp_cmv _ _ _ _ _ _ _ hrd0]; dsimp only
-        rw [hget, hcw]; dsimp only; rw [hwr hrd0]
-      rcases fid with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => exact hpop .x16 0b0001#4 rfl (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl
-                  (by decide) (by decide) hpk
-      | 1, _ => exact hpop .x17 0b0010#4 rfl (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl
-                  (by decide) (by decide) hpk
-      | 2, _ => exact hpop .x18 0b0100#4 rfl (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl
-                  (by decide) (by decide) hpk
-      | 3, _ => exact hpop .x19 0b1000#4 rfl (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl
-                  (by decide) (by decide) hpk)
+      have ⟨hrs16, hrs0, hrv, hmp⟩ := fifoReg_props cid c s e fid hent
+      have ⟨hfe, hpf⟩ := hmp (archFifoRdMask (.ADD rd .x0 (fifoReg fid)))
+        (fun _ => by
+          rcases fid with ⟨n, hn⟩
+          match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => dsimp only [fifoReg]; exact ⟨rfl, rfl⟩)
+      have hev : archEventRd (.ADD rd .x0 (fifoReg fid)) = false := by
+        rcases fid with ⟨n, hn⟩; match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
+      have hrb : checkArchReadBlock c s (.ADD rd .x0 (fifoReg fid)) = none := by
+        unfold checkArchReadBlock
+        rw [hfe, hev]
+        rfl
+      have hget : (archEvalRegs cid c s e (.ADD rd .x0 (fifoReg fid))).get (fifoReg fid) = v := by
+        unfold archEvalRegs
+        simp only [opSrcRegs, show ¬ ((Reg.x0).toNat ≥ 16) by decide, hrs16, ↓reduceIte,
+          RegFile.get_set_same _ hrs0]
+        exact hrv
+      rw [hop]
+      unfold stepCoreCleanOp
+      dsimp only
+      rw [hrb, hpf, show opArchRd (.ADD rd .x0 (fifoReg fid)) = some rd by
+          simp [opArchRd, bioDestReg, reg_beq_false hrd0],
+        execBioDatapathOp_cmv _ _ _ _ _ _ _ hrd0]
+      dsimp only
+      rw [hget, hcw]
+      dsimp only
+      rw [hwr hrd0])
     (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
 
 /-- 1-step BIO IO rule for compressed **`c.mv x28, rs`** (`evSet`, `rs < 16`). -/
@@ -216,24 +240,9 @@ theorem coreIoExec_cmv_evSet {cid : CoreId} {c : BioCoreState} {sh : BioSharedSt
     let m24 := (c.regs.get rs).extractLsb' 0 24
     CoreIoExec cid c sh [clk] { c with pc := nextPc }
       { sh with eventBits := sh.eventBits ||| m24 } [.evSet m24] [c.pc] :=
-  coreIoExec_of_gpioIndep_step hnt
-    (fun g e => by
-      let s := { sh with gpio := g }
-      rw [stepCore_eq_clean_of_wellFormed cid c s e hnt hnp hdec hwf, hop]
-      have hsrc : archFifoRdMask (.ADD .x28 .x0 rs) = 0#4 ∧
-          archEventRd (.ADD .x28 .x0 rs) = false := by
-        cases rs <;> first | exact ⟨rfl, rfl⟩ | exact absurd hrs (by decide)
-      have hrb : checkArchReadBlock c s (.ADD .x28 .x0 rs) = none := by
-        unfold checkArchReadBlock; rw [hsrc.1, hsrc.2]; rfl
-      have hev : archEvalRegs cid c s e (.ADD .x28 .x0 rs) = c.regs.toRegFile := by
-        unfold archEvalRegs; simp only [opSrcRegs, show ¬ ((Reg.x0).toNat ≥ 16) by decide,
-          show ¬ (rs.toNat ≥ 16) by omega, ↓reduceIte]
-      have hpop : popMaskedFifos s (archFifoRdMask (.ADD .x28 .x0 rs)) = s := by
-        rw [hsrc.1]; unfold popMaskedFifos; rfl
-      unfold stepCoreCleanOp; dsimp only
-      rw [hrb, hpop, hev, show opArchRd (.ADD .x28 .x0 rs) = some .x28 from rfl,
-        execBioDatapathOp_cmv _ _ _ _ _ _ _ (by decide), BioRegs.toRegFile_get_lt16 _ hrs]
-      rfl)
+  coreIoExec_of_clean_step hnt hnp hdec hwf
+    (fun g e => hop ▸ stepClean_cmv_lt16 cid c { sh with gpio :=
+      g } e .x28 rs d.size (by decide) hrs rfl)
     (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
 
 /-- 1-step BIO IO rule for compressed **`c.mv x27, rs`** (`setEvMask`, `rs < 16`). -/
@@ -247,24 +256,9 @@ theorem coreIoExec_cmv_setEvMask {cid : CoreId} {c : BioCoreState} {sh : BioShar
     let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32
     CoreIoExec cid c sh [clk] { c with pc := nextPc, eventMask := c.regs.get rs }
       sh [] [c.pc] :=
-  coreIoExec_of_gpioIndep_step hnt
-    (fun g e => by
-      let s := { sh with gpio := g }
-      rw [stepCore_eq_clean_of_wellFormed cid c s e hnt hnp hdec hwf, hop]
-      have hsrc : archFifoRdMask (.ADD .x27 .x0 rs) = 0#4 ∧
-          archEventRd (.ADD .x27 .x0 rs) = false := by
-        cases rs <;> first | exact ⟨rfl, rfl⟩ | exact absurd hrs (by decide)
-      have hrb : checkArchReadBlock c s (.ADD .x27 .x0 rs) = none := by
-        unfold checkArchReadBlock; rw [hsrc.1, hsrc.2]; rfl
-      have hev : archEvalRegs cid c s e (.ADD .x27 .x0 rs) = c.regs.toRegFile := by
-        unfold archEvalRegs; simp only [opSrcRegs, show ¬ ((Reg.x0).toNat ≥ 16) by decide,
-          show ¬ (rs.toNat ≥ 16) by omega, ↓reduceIte]
-      have hpop : popMaskedFifos s (archFifoRdMask (.ADD .x27 .x0 rs)) = s := by
-        rw [hsrc.1]; unfold popMaskedFifos; rfl
-      unfold stepCoreCleanOp; dsimp only
-      rw [hrb, hpop, hev, show opArchRd (.ADD .x27 .x0 rs) = some .x27 from rfl,
-        execBioDatapathOp_cmv _ _ _ _ _ _ _ (by decide), BioRegs.toRegFile_get_lt16 _ hrs]
-      rfl)
+  coreIoExec_of_clean_step hnt hnp hdec hwf
+    (fun g e => hop ▸ stepClean_cmv_lt16 cid c { sh with gpio :=
+      g } e .x27 rs d.size (by decide) hrs rfl)
     (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
 
 /-- 1-step BIO IO rule for compressed **`c.mv rd, x30`** (`evWait`, `rd ∈ x1..x15`) when ready. -/
@@ -280,12 +274,11 @@ theorem coreIoExec_cmv_evWait {cid : CoreId} {c : BioCoreState} {sh : BioSharedS
     CoreIoExec cid c sh [clk]
       { c with pc := nextPc, regs := c.regs.set rd sh.aggregatedEvents } sh
       [.evWait c.eventMask sh.aggregatedEvents] [c.pc] :=
-  coreIoExec_of_gpioIndep_step hnt
+  coreIoExec_of_clean_step hnt hnp hdec hwf
     (fun g e => by
       let s := { sh with gpio := g }
       have hag : s.aggregatedEvents = sh.aggregatedEvents := rfl
       have ⟨hcw, hwr⟩ := reg_lt16_write_ok hrd16
-      rw [stepCore_eq_clean_of_wellFormed cid c s e hnt hnp hdec hwf, hop]
       have hrb : checkArchReadBlock c s (.ADD rd .x0 .x30) = none := by
         unfold checkArchReadBlock
         rw [show archFifoRdMask (.ADD rd .x0 .x30) = 0#4 from rfl,
@@ -294,19 +287,25 @@ theorem coreIoExec_cmv_evWait {cid : CoreId} {c : BioCoreState} {sh : BioSharedS
         rcases hready with h0 | hnz
         · rw [h0]; rfl
         · rw [beq_false_of_ne hnz, Bool.and_false]; rfl
-      have hpop : popMaskedFifos s (archFifoRdMask (.ADD rd .x0 .x30)) = s := by
-        rw [show archFifoRdMask (.ADD rd .x0 .x30) = 0#4 from rfl]; unfold popMaskedFifos; rfl
       have hget : (archEvalRegs cid c s e (.ADD rd .x0 .x30)).get .x30 = sh.aggregatedEvents := by
         unfold archEvalRegs
         simp only [opSrcRegs, show ¬ ((Reg.x0).toNat ≥ 16) by decide,
           show (Reg.toNat .x30 ≥ 16) by decide, ↓reduceIte]
-        rw [RegFile.get_set_same _ (by decide)]
-        exact hag
-      unfold stepCoreCleanOp; dsimp only
-      rw [hrb, hpop, show opArchRd (.ADD rd .x0 .x30) = some rd by
+        rw [RegFile.get_set_same _ (by decide)]; exact hag
+      rw [hop]
+      unfold stepCoreCleanOp
+      dsimp only
+      rw [hrb, show popMaskedFifos s (archFifoRdMask (.ADD rd .x0 .x30)) = s by
+          rw [show archFifoRdMask (.ADD rd .x0 .x30) = 0#4 from rfl]
+          unfold popMaskedFifos
+          rfl,
+        show opArchRd (.ADD rd .x0 .x30) = some rd by
           simp [opArchRd, bioDestReg, reg_beq_false hrd0],
-        execBioDatapathOp_cmv _ _ _ _ _ _ _ hrd0]; dsimp only
-      rw [hget, hcw]; dsimp only; rw [hwr hrd0])
+        execBioDatapathOp_cmv _ _ _ _ _ _ _ hrd0]
+      dsimp only
+      rw [hget, hcw]
+      dsimp only
+      rw [hwr hrd0])
     (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
 
 /-- Blocking lemma for compressed **`c.mv rd, x30`** when event is not set. -/
@@ -327,7 +326,9 @@ theorem stepCore_cmv_evWait_blocked {cid : CoreId} {c : BioCoreState} {sh : BioS
       show archEventRd (.ADD rd .x0 .x30) = true from rfl,
       bne_iff_ne.mpr hm, beq_iff_eq.mpr he]
     rfl
-  unfold stepCoreCleanOp; dsimp only; rw [hrb]
+  unfold stepCoreCleanOp
+  dsimp only
+  rw [hrb]
 
 /-- 1-step BIO IO rule for **`addi x26, x(16+fid), 0`** (FIFO pop into scratch `x26`). -/
 theorem coreIoExec_addi_fifoPop_x26 {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
@@ -343,46 +344,33 @@ theorem coreIoExec_addi_fifoPop_x26 {cid : CoreId} {c : BioCoreState} {sh : BioS
     CoreIoExec cid c sh [clk] { c with pc := nextPc, gpioMask := v }
       { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 }
       [.fifoPop fid v] [c.pc] :=
-  coreIoExec_of_gpioIndep_step hnt
+  coreIoExec_of_clean_step hnt hnp hdec hwf
     (fun g e => by
       let s := { sh with gpio := g }
-      have hr : (s.fifos.get fid).readable = true := by simp [s, BioFifo.readable, hent]
-      have hpk : (s.fifos.get fid).peek = v := by
-        change (sh.fifos.get fid).peek = v
-        cases hf : sh.fifos.get fid; simp_all [BioFifo.peek]
-      rw [stepCore_eq_clean_of_wellFormed cid c s e hnt hnp hdec hwf, hop]
-      have hpop : ∀ (rs : Reg) (msk : BitVec 4),
-          archFifoRdMask (.ADDI .x26 rs (.int64 0)) = msk →
-          firstEmptyFifo s msk = none →
-          archEventRd (.ADDI .x26 rs (.int64 0)) = false →
-          popMaskedFifos s msk =
-            { s with fifos := s.fifos.set fid (s.fifos.get fid).pop.2 } →
-          rs.toNat ≥ 16 → rs ≠ .x0 → readBioReg cid c s e rs = v →
-          stepCoreCleanOp cid c s e (.ADDI .x26 rs (.int64 0)) d.size =
-            ({ c with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-                      gpioMask := v },
-             { s with fifos := s.fifos.set fid (s.fifos.get fid).pop.2 }, .stepped) := by
-        intro rs msk hmsk hfe hev hpf hrs16 hrs0 hrv
-        have hrb : checkArchReadBlock c s (.ADDI .x26 rs (.int64 0)) = none := by
-          unfold checkArchReadBlock; rw [hmsk, hfe, hev]; rfl
-        have hget : (archEvalRegs cid c s e (.ADDI .x26 rs (.int64 0))).get rs = v := by
-          unfold archEvalRegs
-          simp only [opSrcRegs, hrs16, ↓reduceIte, RegFile.get_set_same _ hrs0]
-          exact hrv
-        unfold stepCoreCleanOp; dsimp only
-        rw [hrb, hmsk, hpf, show opArchRd (.ADDI .x26 rs (.int64 0)) = some .x26 from rfl,
-          execBioDatapathOp_addi0 _ _ _ _ _ _ _ (by decide)]; dsimp only
-        rw [hget]; rfl
-      rcases fid with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => exact hpop .x16 0b0001#4 rfl (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl
-                  (by decide) (by decide) hpk
-      | 1, _ => exact hpop .x17 0b0010#4 rfl (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl
-                  (by decide) (by decide) hpk
-      | 2, _ => exact hpop .x18 0b0100#4 rfl (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl
-                  (by decide) (by decide) hpk
-      | 3, _ => exact hpop .x19 0b1000#4 rfl (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl
-                  (by decide) (by decide) hpk)
+      have ⟨hrs16, hrs0, hrv, hmp⟩ := fifoReg_props cid c s e fid hent
+      have ⟨hfe, hpf⟩ := hmp (archFifoRdMask (.ADDI .x26 (fifoReg fid) (.int64 0)))
+        (fun _ => by
+          rcases fid with ⟨n, hn⟩
+          match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => dsimp only [fifoReg]; exact ⟨rfl, rfl⟩)
+      have hev : archEventRd (.ADDI .x26 (fifoReg fid) (.int64 0)) = false := by
+        rcases fid with ⟨n, hn⟩; match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
+      have hrb : checkArchReadBlock c s (.ADDI .x26 (fifoReg fid) (.int64 0)) = none := by
+        unfold checkArchReadBlock
+        rw [hfe, hev]
+        rfl
+      have hget : (archEvalRegs cid c s e (.ADDI .x26 (fifoReg fid) (.int64 0))).get (fifoReg fid) =
+        v := by
+        unfold archEvalRegs
+        simp only [opSrcRegs, hrs16, ↓reduceIte, RegFile.get_set_same _ hrs0]
+        exact hrv
+      rw [hop]
+      unfold stepCoreCleanOp
+      dsimp only
+      rw [hrb, hpf, show opArchRd (.ADDI .x26 (fifoReg fid) (.int64 0)) = some .x26 from rfl,
+        execBioDatapathOp_addi0 _ _ _ _ _ _ _ (by decide)]
+      dsimp only
+      rw [hget]
+      rfl)
     (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
 
 /-- 1-step BIO IO rule for **`addi x(16+fid), x26/x27, 0`** (FIFO push from scratch `x26`/`x27`). -/
@@ -399,47 +387,37 @@ theorem coreIoExec_addi_fifoPush_scratch {cid : CoreId} {c : BioCoreState} {sh :
     CoreIoExec cid c sh [clk] { c with pc := nextPc }
       { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push v) }
       [.fifoPush fid v] [c.pc] :=
-  coreIoExec_of_gpioIndep_step hnt
+  coreIoExec_of_clean_step hnt hnp hdec hwf
     (fun g e => by
       let s := { sh with gpio := g }
-      rw [stepCore_eq_clean_of_wellFormed cid c s e hnt hnp hdec hwf, hop]
-      have hpush : ∀ (rd : Reg), rd ≠ .x0 → checkWriteBlock s e rd = none →
-          applyDeviceWrite c s rd (if rs = .x26 then c.gpioMask else c.eventMask) =
-            (c, { s with fifos := s.fifos.set fid ((s.fifos.get fid).push
-              (if rs = .x26 then c.gpioMask else c.eventMask)) }) →
-          stepCoreCleanOp cid c s e (.ADDI rd rs (.int64 0)) d.size =
-            ({ c with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32 },
-             { s with fifos := s.fifos.set fid ((s.fifos.get fid).push
-                 (if rs = .x26 then c.gpioMask else c.eventMask)) }, .stepped) := by
-        intro rd hrd0 hcw hwr
-        have ⟨hmsk, hev, hget⟩ : archFifoRdMask (.ADDI rd rs (.int64 0)) = 0#4 ∧
-            archEventRd (.ADDI rd rs (.int64 0)) = false ∧
-            (archEvalRegs cid c s e (.ADDI rd rs (.int64 0))).get rs =
-              if rs = .x26 then c.gpioMask else c.eventMask := by
-          rcases hrs with rfl | rfl
-          · refine ⟨rfl, rfl, ?_⟩
-            unfold archEvalRegs; simp [opSrcRegs]; rfl
-          · refine ⟨rfl, rfl, ?_⟩
-            unfold archEvalRegs; simp [opSrcRegs]; rfl
-        have hrb : checkArchReadBlock c s (.ADDI rd rs (.int64 0)) = none := by
-          unfold checkArchReadBlock; rw [hmsk, hev]; rfl
-        have hpf : popMaskedFifos s (archFifoRdMask (.ADDI rd rs (.int64 0))) = s := by
-          rw [hmsk]; unfold popMaskedFifos; rfl
-        unfold stepCoreCleanOp; dsimp only
-        rw [hrb, hpf, show opArchRd (.ADDI rd rs (.int64 0)) = some rd by
-            simp [opArchRd, bioDestReg, reg_beq_false hrd0],
-          execBioDatapathOp_addi0 _ _ _ _ _ _ _ hrd0]; dsimp only
-        rw [hget, hcw]; dsimp only; rw [hwr]
+      rw [hop]
+      have ⟨hmsk, hev, hget⟩ : archFifoRdMask (.ADDI (fifoReg fid) rs (.int64 0)) = 0#4 ∧
+          archEventRd (.ADDI (fifoReg fid) rs (.int64 0)) = false ∧
+          (archEvalRegs cid c s e (.ADDI (fifoReg fid) rs (.int64 0))).get rs =
+            if rs = .x26 then c.gpioMask else c.eventMask := by
+        rcases hrs with rfl | rfl <;> exact ⟨rfl, rfl,
+          by unfold archEvalRegs; simp [opSrcRegs]; rfl⟩
+      have hrb : checkArchReadBlock c s (.ADDI (fifoReg fid) rs (.int64 0)) = none := by
+        unfold checkArchReadBlock
+        rw [hmsk, hev]
+        rfl
+      have hpf : popMaskedFifos s (archFifoRdMask (.ADDI (fifoReg fid) rs (.int64 0))) = s := by
+        rw [hmsk]
+        unfold popMaskedFifos
+        rfl
       rcases fid with ⟨n, hn⟩
       match n, hn with
-      | 0, _ => exact hpush .x16 (by decide)
-                  (by unfold checkWriteBlock; dsimp only; rw [hw]; rfl) rfl
-      | 1, _ => exact hpush .x17 (by decide)
-                  (by unfold checkWriteBlock; dsimp only; rw [hw]; rfl) rfl
-      | 2, _ => exact hpush .x18 (by decide)
-                  (by unfold checkWriteBlock; dsimp only; rw [hw]; rfl) rfl
-      | 3, _ => exact hpush .x19 (by decide)
-                  (by unfold checkWriteBlock; dsimp only; rw [hw]; rfl) rfl)
+      | 0, _ | 1, _ | 2, _ | 3, _ =>
+        unfold stepCoreCleanOp
+        dsimp only [fifoReg] at hrb hpf hget ⊢
+        rw [hrb, hpf, show opArchRd (.ADDI _ rs (.int64 0)) = some _ from rfl,
+          execBioDatapathOp_addi0 _ _ _ _ _ _ _ (by decide)]
+        dsimp only
+        rw [hget]
+        unfold checkWriteBlock
+        dsimp only
+        rw [hw]
+        rfl)
     (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
 
 /-! ## 2. Exact-PC Pure-Scratch `CoreIoExec` Lifter (`coreIoExec_of_eventually_subimage_pcs`) -/
@@ -465,7 +443,8 @@ private theorem bioFetch_eq_readU_subr {cid : CoreId} {subr : ByteArray} {subrBa
     (core.pc.toNat - subrBase.toNat + 4 ≤ subr.size →
       bioFetchWord32 cid sh core.pc = readU32LE subr (core.pc.toNat - subrBase.toNat)) := by
   have hpcNat : ks.pc.toUInt64.toNat = core.pc.toNat := by
-    rw [hrel.pcEq]; wnf_omega
+    rw [hrel.pcEq]
+    wnf_omega
   have hle : subrBase.toNat ≤ core.pc.toNat := by have := hin.2.1; rwa [hpcNat] at this
   have hbo := hrel.codeEq.1
   let off := core.pc.toNat - subrBase.toNat
@@ -473,8 +452,11 @@ private theorem bioFetch_eq_readU_subr {cid : CoreId} {subr : ByteArray} {subrBa
       bioReadByte cid sh (core.pc + BitVec.ofNat 32 k) = (byteAt subr (off + k)).toBitVec :=
     fun k hk => by
       have ha : core.pc + BitVec.ofNat 32 k = subrBase + BitVec.ofNat 32 (off + k) := by
-        apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-      rw [ha]; exact hrel.codeEq.2.2 (off + k) hk
+        apply BitVec.eq_of_toNat_eq
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+        omega
+      rw [ha]
+      exact hrel.codeEq.2.2 (off + k) hk
   have hReadH : ∀ a : BitVec 32, a.getLsbD 0 = false →
       bioReadHalf cid sh a = bioReadByte cid sh (a + 1#32) ++ bioReadByte cid sh a := by
     intro a ha
@@ -482,7 +464,8 @@ private theorem bioFetch_eq_readU_subr {cid : CoreId} {subr : ByteArray} {subrBa
       unfold bioReadWord32 routeAddr
       rw [show (a + 1#32) &&& ~~~3#32 = a &&& ~~~3#32 by wnf_bv]
     have hmod0 : a.toNat % 2 = 0 := by
-      simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at ha; omega
+      simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at ha
+      omega
     have hbit1 : a.getLsbD 1 = decide ((a.toNat / 2) % 2 = 1) := by
       simp [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq]
     have hl0 : (a.extractLsb' 0 2).toNat = if a.getLsbD 1 then 2 else 0 := by
@@ -495,7 +478,8 @@ private theorem bioFetch_eq_readU_subr {cid : CoreId} {subr : ByteArray} {subrBa
         simp only [BitVec.extractLsb', BitVec.toNat_ofNat, BitVec.toNat_add, Nat.shiftRight_zero]
         omega
       rw [hex]; by_cases h1b : (a.toNat / 2) % 2 = 1 <;> simp [h1b] <;> omega
-    unfold bioReadHalf bioReadByte; rw [hwa, hl0, hl1]
+    unfold bioReadHalf bioReadByte
+    rw [hwa, hl0, hl1]
     cases a.getLsbD 1 <;> (simp only [Bool.false_eq_true, ↓reduceIte]; wnf_omega)
   refine ⟨hle, fun h2 => ?_, fun h4 => ?_⟩
   · have h0 : bioReadByte cid sh core.pc = (byteAt subr off).toBitVec := by
@@ -539,17 +523,14 @@ private theorem bioDecode_pure_of_checkOffset {cid : CoreId} {subr : ByteArray}
           ((readU16LE subr (core.pc.toNat - subrBase.toNat)).extractLsb' 0 2 == 3#2) = true
       · rw [ite_eq_left h32] at hfd hchk
         split at hfd
-        · rename_i h4
-          rw [ite_eq_left h4] at hchk
+        · rename_i h4; rw [ite_eq_left h4] at hchk
           cases hd32 : decode32 .RV32 (readU32LE subr (core.pc.toNat - subrBase.toNat)) with
           | none => rw [hd32] at hfd; cases hfd
           | some _ =>
             rw [hd32] at hchk
             rw [hloFn h2, hw32Fn h4]
             cases hb : bioDecode (readU16LE subr (core.pc.toNat - subrBase.toNat))
-                (readU32LE subr (core.pc.toNat - subrBase.toNat)) with
-            | none => simp [hb] at hchk
-            | some d => simpa [hb] using hchk
+                (readU32LE subr (core.pc.toNat - subrBase.toNat)) <;> simp_all
         · cases hfd
       · rw [ite_eq_right h32] at hfd hchk
         cases hd16 : decode16 .RV32 (readU16LE subr (core.pc.toNat - subrBase.toNat)) with
@@ -560,13 +541,21 @@ private theorem bioDecode_pure_of_checkOffset {cid : CoreId} {subr : ByteArray}
               (bioFetchWord32 cid sh core.pc) =
             bioDecode (readU16LE subr (core.pc.toNat - subrBase.toNat))
               (0#16 ++ readU16LE subr (core.pc.toNat - subrBase.toNat)) by
-            unfold bioDecode; simp [Bool.eq_false_iff.mpr h32]]
+            unfold bioDecode
+            simp [Bool.eq_false_iff.mpr h32]]
           cases hb : bioDecode (readU16LE subr (core.pc.toNat - subrBase.toNat))
-              (0#16 ++ readU16LE subr (core.pc.toNat - subrBase.toNat)) with
-          | none => simp [hb] at hchk
-          | some d => simpa [hb] using hchk
+              (0#16 ++ readU16LE subr (core.pc.toNat - subrBase.toNat)) <;> simp_all
     · cases hfd
   · cases hfd
+
+private theorem bioWriteMasked_extMem_of_local (cid : CoreId) (s : BioSharedState)
+    (a w : BitVec 32) (strb : BitVec 4) (ha : a.toNat < 0x1000) :
+    (bioWriteMasked cid s a w strb).extMem = s.extMem := by
+  unfold bioWriteMasked routeAddr
+  have htop : ((a &&& ~~~3#32).extractLsb' 28 4) = 0#4 := by wnf_omega
+  dsimp only
+  rw [htop]
+  rfl
 
 private def effLocalStores : Kraken.RISCV.Effects 32 → Prop
   | .done _ => True
@@ -580,11 +569,6 @@ private theorem evalBioEffects_extMem_of_local (cid : CoreId) (s : BioSharedStat
     (eff : Kraken.RISCV.Effects 32) (hl : effLocalStores eff)
     {st' : MachineState 32} {sh' : BioSharedState}
     (he : evalBioEffects cid s eff = some (st', sh')) : sh'.extMem = s.extMem := by
-  have hLocalWr : ∀ s a w strb, a.toNat < 0x1000 →
-      (bioWriteMasked cid s a w strb).extMem = s.extMem := fun s a _ _ ha => by
-    unfold bioWriteMasked routeAddr
-    have htop : ((a &&& ~~~3#32).extractLsb' 28 4) = 0#4 := by wnf_omega
-    dsimp only; rw [htop]; rfl
   induction eff generalizing s with
   | done _ => cases he; rfl
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
@@ -593,13 +577,14 @@ private theorem evalBioEffects_extMem_of_local (cid : CoreId) (s : BioSharedStat
   | nonmem_store _ _ _ _ ih =>
     simp only [evalBioEffects, bioWriteByte, bioWriteHalf, bioWriteWord32] at he
     split at he <;> try split at he
-    all_goals exact (ih _ _ (hl.2 _) he).trans (hLocalWr _ _ _ _ hl.1)
+    all_goals exact (ih _ _ (hl.2 _) he).trans (bioWriteMasked_extMem_of_local cid _ _ _ _ hl.1)
   | _ => cases he
 
 private theorem effLocalStores_req {ctor a n k}
     (hc : ∀ sp c, effLocalStores (c ()) → effLocalStores (ctor sp c))
     (hk : effLocalStores (k ())) : effLocalStores (Kraken.require_access ctor a n k) := by
-  unfold Kraken.require_access; dsimp only
+  unfold Kraken.require_access
+  dsimp only
   split
   · exact hc _ _ hk
   · exact hc _ _ (hc _ _ hk)
@@ -630,7 +615,8 @@ private theorem stepCore_extMem_of_localLeak {cid : CoreId} {subr : ByteArray}
     have ⟨hszM, hmatch⟩ : d.size = sz ∧ d.instr = ins := by
       have hpcNat : ks.pc.toUInt64.toNat = core.pc.toNat := by rw [hrel.pcEq]; wnf_omega
       obtain ⟨_, hloFn, hw32Fn⟩ := bioFetch_eq_readU_subr hrel hin
-      unfold fetchDecode at hfd; simp only [hin, ↓reduceIte, hpcNat] at hfd
+      unfold fetchDecode at hfd
+      simp only [hin, ↓reduceIte, hpcNat] at hfd
       split at hfd
       · split at hfd
         · rename_i _ h2
@@ -639,32 +625,32 @@ private theorem stepCore_extMem_of_localLeak {cid : CoreId} {subr : ByteArray}
           · rw [ite_eq_left h32] at hfd
             split at hfd
             · rename_i h4
-              unfold bioDecode at hdec; rw [hloFn h2, hw32Fn h4, ite_eq_left h32] at hdec
+              unfold bioDecode at hdec
+              rw [hloFn h2, hw32Fn h4, ite_eq_left h32] at hdec
               cases hd32 : decode32 .RV32 (readU32LE subr (core.pc.toNat - subrBase.toNat)) with
               | none => simp [Config.rv32imc, hd32] at hfd
               | some ins0 =>
                 simp [Config.rv32imc, hd32] at hfd
                 rcases hfd with ⟨rfl, rfl⟩
-                rw [hd32] at hdec; dsimp only at hdec
-                cases hs0 : isBioSupportedOp ins0.op <;> rw [hs0] at hdec
-                · cases hdec
-                · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-                    Option.some.injEq] at hdec
-                  subst hdec; exact ⟨rfl, rfl⟩
+                rw [hd32] at hdec
+                dsimp only at hdec
+                cases hs0 : isBioSupportedOp ins0.op <;> simp [hs0] at hdec
+                subst hdec
+                exact ⟨rfl, rfl⟩
             · cases hfd
           · rw [ite_eq_right h32] at hfd
-            unfold bioDecode at hdec; rw [hloFn h2, ite_eq_right h32] at hdec
+            unfold bioDecode at hdec
+            rw [hloFn h2, ite_eq_right h32] at hdec
             cases hd16 : decode16 .RV32 (readU16LE subr (core.pc.toNat - subrBase.toNat)) with
             | none => simp [Config.rv32imc, hd16] at hfd
             | some ins0 =>
               simp [Config.rv32imc, hd16] at hfd
               rcases hfd with ⟨rfl, rfl⟩
-              rw [hd16] at hdec; dsimp only at hdec
-              cases hs0 : isBioSupportedOp ins0.op <;> rw [hs0] at hdec
-              · cases hdec
-              · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-                  Option.some.injEq] at hdec
-                subst hdec; exact ⟨rfl, rfl⟩
+              rw [hd16] at hdec
+              dsimp only at hdec
+              cases hs0 : isBioSupportedOp ins0.op <;> simp [hs0] at hdec
+              subst hdec
+              exact ⟨rfl, rfl⟩
         · cases hfd
       · cases hfd
     letI : Kraken.Labels := ⟨fun _ => none⟩
@@ -673,12 +659,8 @@ private theorem stepCore_extMem_of_localLeak {cid : CoreId} {subr : ByteArray}
           d.instr.op.leakEvents Config.rv32imc CtProfile.bao1x
             ⟨ks.pc, Int64.ofBitVec
               (((ks.pc.toBitVec.setWidth 32) + BitVec.ofNat 32 sz).zeroExtend 64)⟩ ks.data := by
-      unfold byteStepDelta; rw [hfd, hmatch]
-    have hLocalWr : ∀ s a w strb, a.toNat < 0x1000 →
-        (bioWriteMasked cid s a w strb).extMem = s.extMem := fun s a _ _ ha => by
-      unfold bioWriteMasked routeAddr
-      have htop : ((a &&& ~~~3#32).extractLsb' 28 4) = 0#4 := by wnf_omega
-      dsimp only; rw [htop]; rfl
+      unfold byteStepDelta
+      rw [hfd, hmatch]
     have hStoreAddr : ∀ (rs2 : Reg) (dst : MemExpr) (mw : MemWidth),
         d.instr.op.ctClass = .memStore dst mw →
         (d.instr.op = .SB rs2 dst ∨ d.instr.op = .SH rs2 dst ∨ d.instr.op = .SW rs2 dst) →
@@ -689,31 +671,30 @@ private theorem stepCore_extMem_of_localLeak {cid : CoreId} {subr : ByteArray}
                BitVec.ofNat 32 d.size) &&& ~~~1#32).zeroExtend 64)⟩).toNat <
           0x1000 := by
       intro rs2 dst mw hcls hst
-      have hmem : .store (dst.eval ks.data.regs
+      have hlt : (dst.eval ks.data.regs
           ⟨ks.pc, Int64.ofBitVec
-            (((ks.pc.toBitVec.setWidth 32) + BitVec.ofNat 32 sz).zeroExtend 64)⟩) mw ∈
-          byteStepDelta Config.rv32imc CtProfile.bao1x subr subrBase ks := by
-        rw [hΔ]; exact List.mem_cons_of_mem _ (by simp [Operation.leakEvents, hcls])
-      have hlt := hloc _ mw hmem
+            (((ks.pc.toBitVec.setWidth 32) + BitVec.ofNat 32 sz).zeroExtend 64)⟩).toNat < 0x1000 :=
+        hloc _ mw (by rw [hΔ]; exact List.mem_cons_of_mem _ (by simp [Operation.leakEvents, hcls]))
       have hbaseSc : isRv32eScratchReg dst.base = true := by
         rcases hst with hop | hop | hop <;>
           (rw [hop] at hopSc; unfold opUsesOnlyRv32eScratchRegs at hopSc;
-           simp only [opSrcRegs, Bool.and_eq_true] at hopSc; exact hopSc.1.2)
+           simp only [opSrcRegs, Bool.and_eq_true] at hopSc
+           exact hopSc.1.2)
       have hRdSc : ∀ r : Reg, isRv32eScratchReg r = true →
           readBioReg cid core sh env r = ks.data.regs.get r := fun r hr => by
-        by_cases h16 : r.toNat < 16
-        · have hrg : readBioReg cid core sh env r = core.regs.get r := by
-            cases r <;> first | rfl | exact absurd h16 (by decide)
-          rw [hrg]; exact (hrel.regsEq r h16).symm
-        · cases r with
-          | x26 => exact hrel.x26Eq.symm
-          | x27 => exact hrel.x27Eq.symm
-          | _ => first | exact absurd (by decide) h16 | exact absurd hr (by decide)
+        cases r <;> (dsimp only [readBioReg]; first
+          | rfl
+          | exact (hrel.regsEq _ (by decide)).symm
+          | exact hrel.x26Eq.symm
+          | exact hrel.x27Eq.symm
+          | exact absurd hr (by decide))
       have hbaseEq : (archEvalRegs cid core sh env d.instr.op).get dst.base =
           ks.data.regs.get dst.base := by
         have hsrc : opSrcRegs d.instr.op = (some dst.base, some rs2) := by
           rcases hst with hop | hop | hop <;> simp [hop, opSrcRegs]
-        unfold archEvalRegs; rw [hsrc]; dsimp only
+        unfold archEvalRegs
+        rw [hsrc]
+        dsimp only
         have h1 : ∀ rf : RegFile 32,
             (if dst.base.toNat ≥ 16 then
               rf.set dst.base (readBioReg cid core sh env dst.base)
@@ -724,23 +705,19 @@ private theorem stepCore_extMem_of_localLeak {cid : CoreId} {subr : ByteArray}
           · have hne0 : dst.base ≠ .x0 := fun h => by rw [h] at h16; exact absurd h16 (by decide)
             rw [ite_eq_left h16, ite_eq_left h16, RegFile.get_set_same _ hne0, hRdSc _ hbaseSc]
           · rw [ite_eq_right h16, ite_eq_right h16]
-        by_cases heq : rs2 = dst.base
-        · subst heq; rw [h1]
+        have hBase : (if dst.base.toNat ≥ 16 then ks.data.regs.get dst.base
+            else core.regs.toRegFile.get dst.base) = ks.data.regs.get dst.base := by
           by_cases h16 : dst.base.toNat ≥ 16
           · rw [ite_eq_left h16]
-          · rw [ite_eq_right h16, h1, ite_eq_right h16,
-              BioRegs.toRegFile_get_lt16 _ (by omega), (hrel.regsEq _ (by omega)).symm]
+          · rw [ite_eq_right h16, BioRegs.toRegFile_get_lt16 _ (by omega),
+              (hrel.regsEq _ (by omega)).symm]
+        by_cases heq : rs2 = dst.base
+        · subst heq; rw [h1]; by_cases h16 : dst.base.toNat ≥ 16
+          · rw [ite_eq_left h16]
+          · rw [ite_eq_right h16, h1]; exact hBase
         · by_cases h16_2 : rs2.toNat ≥ 16
-          · rw [ite_eq_left h16_2, RegFile.get_set_of_ne _ heq, h1]
-            by_cases h16 : dst.base.toNat ≥ 16
-            · rw [ite_eq_left h16]
-            · rw [ite_eq_right h16, BioRegs.toRegFile_get_lt16 _ (by omega),
-                (hrel.regsEq _ (by omega)).symm]
-          · rw [ite_eq_right h16_2, h1]
-            by_cases h16 : dst.base.toNat ≥ 16
-            · rw [ite_eq_left h16]
-            · rw [ite_eq_right h16, BioRegs.toRegFile_get_lt16 _ (by omega),
-                (hrel.regsEq _ (by omega)).symm]
+          · rw [ite_eq_left h16_2, RegFile.get_set_of_ne _ heq, h1]; exact hBase
+          · rw [ite_eq_right h16_2, h1]; exact hBase
       have hNextEq : (((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32) =
           (ks.pc.toBitVec.setWidth 32) + BitVec.ofNat 32 sz := by
         rw [hpcAl, hszM, hrel.pcEq,
@@ -754,7 +731,8 @@ private theorem stepCore_extMem_of_localLeak {cid : CoreId} {subr : ByteArray}
           dst.eval ks.data.regs
             ⟨ks.pc, Int64.ofBitVec
               (((ks.pc.toBitVec.setWidth 32) + BitVec.ofNat 32 sz).zeroExtend 64)⟩ := by
-        unfold MemExpr.eval; rw [hbaseEq, hNextEq, hpcAl, ← hrel.pcEq]
+        unfold MemExpr.eval
+        rw [hbaseEq, hNextEq, hpcAl, ← hrel.pcEq]
       rwa [hme]
     have hDevExt : ∀ c' sh' rd w, (applyDeviceWrite c' sh' rd w).2.extMem = sh'.extMem :=
       fun _ _ rd _ => by cases rd <;> rfl
@@ -776,29 +754,27 @@ private theorem stepCore_extMem_of_localLeak {cid : CoreId} {subr : ByteArray}
             {ret : MachineData 32 → Kraken.RISCV.Effects 32}, a.toNat < 0x1000 →
             (∀ md, effLocalStores (ret md)) →
             effLocalStores (MachineData.store { regs := rf, dmem := ∅, csrs := {} } a v ret) := by
-          intro rf mw a v ret ha hret; unfold MachineData.store; split
+          intro rf mw a v ret ha hret
+          unfold MachineData.store
+          split
           · exact trivial
           · refine effLocalStores_req (fun _ _ h => h) ?_
             cases Mem.loadInt (∅ : Mem 32) _ _ with
             | some _ => exact hret _
             | none => exact ⟨ha, fun _ => hret _⟩
-        unfold execBioDatapathOp at hdp; dsimp only at hdp
+        unfold execBioDatapathOp at hdp
+        dsimp only at hdp
         cases heff : evalBioEffects cid (popMaskedFifos sh (archFifoRdMask d.instr.op)) _ with
         | some res =>
-          rcases res with ⟨st', sh'⟩; rw [heff] at hdp; cases hdp
+          rcases res with ⟨st', sh'⟩
+          rw [heff] at hdp
+          cases hdp
           refine (evalBioEffects_extMem_of_local cid _ _ ?_ heff).trans hPop
           cases hop : d.instr.op with
-          | SB rs2 dst =>
-            have hL := hStoreAddr rs2 dst .W8 (by rw [hop]; rfl) (Or.inl hop)
-            rw [hop] at hL; dsimp only [Operation.interp, Config.bits, Xlen.bits]
-            exact hStLoc hL (fun _ => trivial)
-          | SH rs2 dst =>
-            have hL := hStoreAddr rs2 dst .W16 (by rw [hop]; rfl) (Or.inr (Or.inl hop))
-            rw [hop] at hL; dsimp only [Operation.interp, Config.bits, Xlen.bits]
-            exact hStLoc hL (fun _ => trivial)
-          | SW rs2 dst =>
-            have hL := hStoreAddr rs2 dst .W32 (by rw [hop]; rfl) (Or.inr (Or.inr hop))
-            rw [hop] at hL; dsimp only [Operation.interp, Config.bits, Xlen.bits]
+          | SB rs2 dst | SH rs2 dst | SW rs2 dst =>
+            have hL := hStoreAddr rs2 dst _ (by rw [hop]; rfl) (by grind)
+            rw [hop] at hL
+            dsimp only [Operation.interp, Config.bits, Xlen.bits]
             exact hStLoc hL (fun _ => trivial)
           | LB _ _ | LBU _ _ | LH _ _ | LHU _ _ | LW _ _ =>
             unfold Operation.interp MachineData.load
@@ -806,9 +782,8 @@ private theorem stepCore_extMem_of_localLeak {cid : CoreId} {subr : ByteArray}
             split
             · exact trivial
             · refine effLocalStores_req (fun _ _ h => h) ?_
-              cases Mem.loadInt (∅ : Mem 32) _ _ with
-              | some _ => exact trivial
-              | none => intro _ _; exact trivial
+              cases Mem.loadInt (∅ : Mem 32) _ _ <;> first | exact trivial |
+                (intro _ _; exact trivial)
           | LUI _ _ | AUIPC _ _ | JAL _ _ | JALR _ _ _
           | BEQ _ _ _ | BNE _ _ _ | BLT _ _ _ | BGE _ _ _ | BLTU _ _ _ | BGEU _ _ _
           | ADDI _ _ _ | SLTI _ _ _ | SLTIU _ _ _ | XORI _ _ _ | ORI _ _ _ | ANDI _ _ _
@@ -816,27 +791,22 @@ private theorem stepCore_extMem_of_localLeak {cid : CoreId} {subr : ByteArray}
           | ADD _ _ _ | SUB _ _ _ | SLL _ _ _ | SLT _ _ _ | SLTU _ _ _
           | XOR _ _ _ | SRL _ _ _ | SRA _ _ _ | OR _ _ _ | AND _ _ _
           | MUL _ _ _ | MULH _ _ _ | MULHSU _ _ _ | MULHU _ _ _ | FENCE _ _ =>
-            unfold Operation.interp; dsimp only [Config.bits, Xlen.bits]
+            unfold Operation.interp
+            dsimp only [Config.bits, Xlen.bits]
             repeat split
             all_goals exact trivial
           | _ => rw [hop] at hsup; cases hsup
         | none =>
           rw [heff] at hdp
           cases hop : d.instr.op with
-          | SH rs2 dst =>
-            have hL := hStoreAddr rs2 dst .W16 (by rw [hop]; rfl) (Or.inr (Or.inl hop))
+          | SH rs2 dst | SW rs2 dst =>
+            have hL := hStoreAddr rs2 dst _ (by rw [hop]; rfl) (by grind)
             rw [hop] at hL hdp
             simp only [execMisalignedFallback, Option.some.injEq, Prod.mk.injEq] at hdp
-            rcases hdp with ⟨_, _, rfl⟩; exact (hLocalWr _ _ _ _ hL).trans hPop
-          | SW rs2 dst =>
-            have hL := hStoreAddr rs2 dst .W32 (by rw [hop]; rfl) (Or.inr (Or.inr hop))
-            rw [hop] at hL hdp
-            simp only [execMisalignedFallback, Option.some.injEq, Prod.mk.injEq] at hdp
-            rcases hdp with ⟨_, _, rfl⟩; exact (hLocalWr _ _ _ _ hL).trans hPop
+            rcases hdp with ⟨_, _, rfl⟩
+            exact (bioWriteMasked_extMem_of_local cid _ _ _ _ hL).trans hPop
           | _ =>
-            rw [hop] at hdp
-            simp only [execMisalignedFallback] at hdp
-            cases hdp <;> exact hPop
+            rw [hop] at hdp; simp only [execMisalignedFallback] at hdp; cases hdp <;> exact hPop
       cases hdp : execBioDatapathOp cid (popMaskedFifos sh (archFifoRdMask d.instr.op))
           (archEvalRegs cid core sh env d.instr.op) (core.pc &&& ~~~1#32)
           d.instr.op d.size (opArchRd d.instr.op) with
@@ -845,7 +815,8 @@ private theorem stepCore_extMem_of_localLeak {cid : CoreId} {subr : ByteArray}
         rcases res with ⟨nextPc, wbVal?, shM⟩
         have hMeq := hM nextPc wbVal? shM hdp
         cases opArchRd d.instr.op <;> cases wbVal? <;> try exact hMeq
-        rename_i rd wdata; dsimp only
+        rename_i rd wdata
+        dsimp only
         cases checkWriteBlock shM env rd with
         | none => dsimp only; rw [hDevExt, hMeq]
         | some _ => dsimp only; split <;> first | exact hMeq | rfl
@@ -868,7 +839,8 @@ private theorem bioCoreGpioIrrel_of_pureScratch {cid : CoreId} {c : BioCoreState
       stepCore_eq_clean_of_wellFormed cid c sh' env hnt hnp hdec hwf]
   have hRdReg : ∀ r : Reg, r ≠ .x21 → readBioReg cid c sh' env r = readBioReg cid c sh env r :=
     fun r hr => by cases r <;> first | rfl | exact absurd rfl hr
-  unfold opUsesOnlyRv32eScratchRegs at hop; simp only [Bool.and_eq_true] at hop
+  unfold opUsesOnlyRv32eScratchRegs at hop
+  simp only [Bool.and_eq_true] at hop
   have hEval : archEvalRegs cid c sh' env d.instr.op = archEvalRegs cid c sh env d.instr.op := by
     unfold archEvalRegs
     cases h1 : (opSrcRegs d.instr.op).1 <;> cases h2 : (opSrcRegs d.instr.op).2
@@ -922,7 +894,10 @@ private theorem bioCoreGpioIrrel_of_pureScratch {cid : CoreId} {c : BioCoreState
     | some res =>
       rcases res with ⟨_, wbVal?, shM⟩
       cases hRdOpt : opArchRd d.instr.op <;> cases wbVal? <;> try rfl
-      rename_i rd wdata; simp only [Option.map]; rw [hRdOpt] at hop; rw [hCw]
+      rename_i rd wdata
+      simp only [Option.map]
+      rw [hRdOpt] at hop
+      rw [hCw]
       cases checkWriteBlock shM env rd with
       | none => simp [hDw shM rd wdata (hng rd hop.1.1)]
       | some _ => dsimp only; split <;> rfl
@@ -959,7 +934,8 @@ private theorem coreIoExec_of_kraken_ct_pcs_aux
     (fun st : MachineStateCT 32 => st.ms.pc = ra ∧ P st.ms ∧ st.leak = k₀ ++ L) = Q at hev
   induction hev generalizing core₀ sh₀ ks₀ k₀ L with
   | done st hq =>
-    cases hst₀; subst hQ
+    cases hst₀
+    subst hQ
     rcases hq with ⟨hpc, hP, hLk⟩
     have hLnil : L = [] := by
       have h := congrArg List.length hLk; simp at h; exact h
@@ -968,7 +944,8 @@ private theorem coreIoExec_of_kraken_ct_pcs_aux
       (fun clks hl => by cases clks with | nil => exact CoreIoExec.refl .. | cons _ _ => cases hl),
       hrel₀, hpc, hP, (fun _ => Iff.rfl), ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩⟩
   | step st midP hstep hcont ih =>
-    cases hst₀; subst hQ
+    cases hst₀
+    subst hQ
     have hstep1 : byteStep1 Config.rv32imc subr subrBase ks₀
         (fun ms' =>
           midP ⟨ms', k₀ ++ byteStepDelta Config.rv32imc CtProfile.bao1x subr subrBase ks₀⟩) :=
@@ -988,7 +965,8 @@ private theorem coreIoExec_of_kraken_ct_pcs_aux
       have hchk : checkBioImageOffsetScratch subr (core₀.pc.toNat - subrBase.toNat) = true :=
         hΔLeak (.fetch core₀.pc sz)
           (by change _ ∈ byteStepDelta Config.rv32imc CtProfile.bao1x subr subrBase ks₀
-              rw [hΔeq, hpcEq32]; exact List.mem_cons_self ..)
+              rw [hΔeq, hpcEq32]
+              exact List.mem_cons_self ..)
           (hrel₀.pcEq ▸ hin)
       have hbio := bioDecode_pure_of_checkOffset hrel₀ hin hstep1 hchk
       have hsim := stepCore_simulates_byteStep1_scratch (env := {}) hrel₀ hin hstep1 hbio
@@ -997,7 +975,8 @@ private theorem coreIoExec_of_kraken_ct_pcs_aux
       have hΔpc : fetchPcsOfLeak Δ = [core₀.pc] := by
         rw [fetchPcsOfLeak_byteStepDelta_inImage hin hr1, hpcEq32]
       rcases hst : stepCore cid core₀ sh₀ {} with ⟨c1, sh1, st1⟩
-      dsimp only at hsim hext; rw [hst] at hsim hext
+      dsimp only at hsim hext
+      rw [hst] at hsim hext
       rcases hsim with ⟨rfl, hfif, hgp, hevb, hfev, hflt, hirq, him, hoff, ks1, hdom1, hrel1, hmid1⟩
       have hpcAl : core₀.pc &&& ~~~1#32 = core₀.pc := by have := hrel₀.pcEven; wnf_omega
       have ⟨hirr, hnog⟩ : (∀ env, stepCore cid core₀ sh₀ env = (c1, sh1, .stepped)) ∧
@@ -1018,7 +997,8 @@ private theorem coreIoExec_of_kraken_ct_pcs_aux
       have hEqQ :
           (fun st : MachineStateCT 32 => st.ms.pc = ra ∧ P st.ms ∧ st.leak = (k₀ ++ Δ) ++ L') =
           (fun st : MachineStateCT 32 => st.ms.pc = ra ∧ P st.ms ∧ st.leak = k₀ ++ L) := by
-        funext s; rw [List.append_assoc, ← hLEq]
+        funext s
+        rw [List.append_assoc, ← hLEq]
       obtain ⟨core', sh', ks', hExec, hrel', hpc', hP', hdom', hoff'⟩ :=
         ih ⟨ks1, k₀ ++ Δ⟩ hmid1 hrel1 hL'Leak rfl hEqQ
       refine ⟨core', sh', ks', fun clks hcl => ?_, hrel', hpc', hP',
@@ -1036,7 +1016,8 @@ private theorem coreIoExec_of_kraken_ct_pcs_aux
             ⟨hfif, hevb, hfev, hext, hflt, hirq⟩ hgp him
         simpa using h1.trans (hExec rest (by simp at hcl; exact hcl))
     · have hΔnil : byteStepDelta Config.rv32imc CtProfile.bao1x subr subrBase ks₀ = [] := by
-        unfold byteStepDelta fetchDecode; simp [hin]
+        unfold byteStepDelta fetchDecode
+        simp [hin]
       have hmid : midP ⟨ks₀, k₀⟩ := by
         unfold byteStep1 stepB at hstep1
         simp only [hin, ↓reduceIte, Kraken.Effects.All] at hstep1

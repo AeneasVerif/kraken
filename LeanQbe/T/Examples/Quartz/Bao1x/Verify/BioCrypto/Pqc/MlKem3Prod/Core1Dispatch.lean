@@ -242,11 +242,13 @@ theorem words32At_pair (a b addr : BitVec 32) :
 
 private theorem isAligned_w32_of_mod4 {a : BitVec 32} (h : a.toNat % 4 = 0) :
     isAligned .W32 a = true := by
-  rw [isAligned_iff_mod]; exact h
+  rw [isAligned_iff_mod]
+  exact h
 
 private theorem isAligned_w16_of_mod2 {a : BitVec 32} (h : a.toNat % 2 = 0) :
     isAligned .W16 a = true := by
-  rw [isAligned_iff_mod]; exact h
+  rw [isAligned_iff_mod]
+  exact h
 
 private def BootFetches (subr : ByteArray) (auipcImm addiImm : Int64) : Prop :=
   fetchDecode Config.rv32imc subr 0#32 0x00 = some (4, ⟨.LUI .x2 (.int64 1)⟩) ∧
@@ -297,7 +299,8 @@ private theorem boot_core_exec {cid : CoreId} {img : BioCryptoImage} {subr : Byt
   have hroRead :=
     (imemMatchesImage_rodata_agrees him hroBaseEq (by rw [hroNat, hroLen]; exact hroFit)).1
   have hroBaseBv : BitVec.ofNat 32 img.rodataBase = roBase := by
-    apply BitVec.eq_of_toNat_eq; simp [hroNat]
+    apply BitVec.eq_of_toNat_eq
+    simp [hroNat]
   rw [hroBaseBv, hroLen] at hroRead
   have hread2 : readBioWords cid sh₀ roBase 2 = [3329#32, mlkemQInv32Bv] := by
     have hget : ∀ k < 2, bioReadWord32 cid sh₀ (roBase + BitVec.ofNat 32 (4 * k)) =
@@ -389,9 +392,12 @@ private theorem boot_core_exec {cid : CoreId} {img : BioCryptoImage} {subr : Byt
       .fetch 0x18#32 2, .fetch 0x1a#32 2, .fetch 0x1c#32 2, .store spInit .W32,
       .fetch 0x1e#32 2, .store (spInit + 4#32) .W32 ]
   have hroAl4 : isAligned .W32 (roBase + 4#32) = true := isAligned_w32_of_mod4 (by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; unfold spInit at hroBelowSp; omega)
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+    unfold spInit at hroBelowSp
+    omega)
   have hadd0 : ∀ a : BitVec 32, a + BitVec.setWidth 32 (Int64.toBitVec 0) = a := fun a => by
-    change a + 0#32 = a; exact BitVec.add_zero a
+    change a + 0#32 = a
+    exact BitVec.add_zero a
   have hadd4 : ∀ a : BitVec 32, a + BitVec.setWidth 32 (Int64.toBitVec 4) = a + 4#32 := fun _ => rfl
   have hx2 : BitVec.signExtend 32 (BitVec.setWidth 32 (Int64.toBitVec 1) <<< 12) +
       BitVec.setWidth 32 (Int64.toBitVec (-1088)) = spInit := by decide
@@ -418,61 +424,54 @@ private theorem boot_core_exec {cid : CoreId} {img : BioCryptoImage} {subr : Byt
     generalize c₀.toScratchRegFile = rf0
     rcases rf0 with ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16,
       x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩
-    change Eventually _ _ (⟨⟨_, 0x00⟩, []⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f0 ?_; kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x04⟩, [.fetch 0x00#32 4]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f1 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x00⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f0 ?_
+    kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x04⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f1 ?_
+    kstep_bct_norm
     rw [hx2]
-    change Eventually _ _ (⟨⟨_, 0x08⟩, [.fetch 0x00#32 4, .fetch 0x04#32 4]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f2 ?_; kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x0c⟩,
-      [.fetch 0x00#32 4, .fetch 0x04#32 4, .fetch 0x08#32 4]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f3 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x08⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f2 ?_
+    kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x0c⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f3 ?_
+    kstep_bct_norm
     rw [hx8]
-    change Eventually _ _ (⟨⟨_, 0x10⟩,
-      [.fetch 0x00#32 4, .fetch 0x04#32 4, .fetch 0x08#32 4, .fetch 0x0c#32 4]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f4 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x10⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f4 ?_
+    kstep_bct_norm
     rw [hadd0 roBase,
       load_all_u32_sep (v := UInt32.ofBitVec 3329#32) (by ecancel) (isAligned_w32_of_mod4 hroAl)]
     kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x14⟩,
-      [.fetch 0x00#32 4, .fetch 0x04#32 4, .fetch 0x08#32 4, .fetch 0x0c#32 4,
-       .fetch 0x10#32 4, .load roBase .W32]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f5 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x14⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f5 ?_
+    kstep_bct_norm
     rw [hadd4 roBase,
       load_all_u32_sep (v := UInt32.ofBitVec mlkemQInv32Bv) (by ecancel) hroAl4]
     kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x18⟩,
-      [.fetch 0x00#32 4, .fetch 0x04#32 4, .fetch 0x08#32 4, .fetch 0x0c#32 4,
-       .fetch 0x10#32 4, .load roBase .W32, .fetch 0x14#32 4, .load (roBase + 4#32) .W32]⟩ :
-      MachineStateCT 32)
-    refine byteStepCT_fetch_step f6 ?_; kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x1a⟩,
-      [.fetch 0x00#32 4, .fetch 0x04#32 4, .fetch 0x08#32 4, .fetch 0x0c#32 4,
-       .fetch 0x10#32 4, .load roBase .W32, .fetch 0x14#32 4, .load (roBase + 4#32) .W32,
-       .fetch 0x18#32 2]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f7 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x18⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f6 ?_
+    kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x1a⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f7 ?_
+    kstep_bct_norm
     rw [hx9]
-    change Eventually _ _ (⟨⟨_, 0x1c⟩,
-      [.fetch 0x00#32 4, .fetch 0x04#32 4, .fetch 0x08#32 4, .fetch 0x0c#32 4,
-       .fetch 0x10#32 4, .load roBase .W32, .fetch 0x14#32 4, .load (roBase + 4#32) .W32,
-       .fetch 0x18#32 2, .fetch 0x1a#32 2]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f8 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x1c⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f8 ?_
+    kstep_bct_norm
     rw [hadd0 spInit]
     refine store_all_u32_sep_cont (old := UInt32.ofBitVec sp0)
       (by ecancel) (by decide) fun dm1 hdm1 => ?_
     kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x1e⟩,
-      [.fetch 0x00#32 4, .fetch 0x04#32 4, .fetch 0x08#32 4, .fetch 0x0c#32 4,
-       .fetch 0x10#32 4, .load roBase .W32, .fetch 0x14#32 4, .load (roBase + 4#32) .W32,
-       .fetch 0x18#32 2, .fetch 0x1a#32 2, .fetch 0x1c#32 2, .store spInit .W32]⟩ :
-      MachineStateCT 32)
-    refine byteStepCT_fetch_step f9 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x1e⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f9 ?_
+    kstep_bct_norm
     rw [hadd4 spInit]
     refine store_all_u32_sep_cont (old := UInt32.ofBitVec sp1)
       (by ecancel) (by decide) fun dm2 hdm2 => ?_
     kstep_bct_norm
-    refine .done _ ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, ?_⟩, rfl⟩
+    refine .done _ ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, ?_⟩, by simp [bootLeak]⟩
     dsimp only
     rw [words32At_pair]
     simp only [BitVec.setWidth_eq] at hdm2
@@ -481,20 +480,7 @@ private theorem boot_core_exec {cid : CoreId} {img : BioCryptoImage} {subr : Byt
     intro e he
     simp only [bootLeak, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact fun _ => hpure 0x00#32 (by simp [bootPcs])
-    · exact fun _ => hpure 0x04#32 (by simp [bootPcs])
-    · exact fun _ => hpure 0x08#32 (by simp [bootPcs])
-    · exact fun _ => hpure 0x0c#32 (by simp [bootPcs])
-    · exact fun _ => hpure 0x10#32 (by simp [bootPcs])
-    · trivial
-    · exact fun _ => hpure 0x14#32 (by simp [bootPcs])
-    · trivial
-    · exact fun _ => hpure 0x18#32 (by simp [bootPcs])
-    · exact fun _ => hpure 0x1a#32 (by simp [bootPcs])
-    · exact fun _ => hpure 0x1c#32 (by simp [bootPcs])
-    · simp [spInit]
-    · exact fun _ => hpure 0x1e#32 (by simp [bootPcs])
-    · simp [spInit]
+      <;> first | (exact fun _ => hpure _ (by simp [bootPcs])) | exact trivial | simp [spInit]
   have hPcsEq : fetchPcsOfLeak bootLeak = bootPcs := rfl
   dsimp only [dm0] at hEv
   obtain ⟨c₁, sh₁, ks₁, hExec, hrel₁, hpc₁, ⟨hx2', hx3, hx4, hx8', hx9', hdm₁⟩, _, hoff₁⟩ :=
@@ -1182,64 +1168,48 @@ private theorem dispatch_tail_exec {cid : CoreId} {img : BioCryptoImage} {subr :
       x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩
     dsimp only [RegFile.get] at hrx2 hrx3 hrx4 hrx8 hrx9 hrx10
     subst hrx2 hrx3 hrx4 hrx8 hrx9 hrx10
-    change Eventually _ _ (⟨⟨_, 0x24⟩, []⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f0 ?_; kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x26⟩, [.fetch 0x24#32 2]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f1 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x24⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f0 ?_
+    kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x26⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f1 ?_
+    kstep_bct_norm
     rw [hslotShift]
-    change Eventually _ _ (⟨⟨_, 0x28⟩, [.fetch 0x24#32 2, .fetch 0x26#32 2]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f2 ?_; kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x2c⟩,
-      [.fetch 0x24#32 2, .fetch 0x26#32 2, .fetch 0x28#32 4]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f3 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x28⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f2 ?_
+    kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x2c⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f3 ?_
+    kstep_bct_norm
     rw [hbase7]
-    change Eventually _ _ (⟨⟨_, 0x30⟩,
-      [.fetch 0x24#32 2, .fetch 0x26#32 2, .fetch 0x28#32 4, .fetch 0x2c#32 4]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f4 ?_; kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x34⟩,
-      [.fetch 0x24#32 2, .fetch 0x26#32 2, .fetch 0x28#32 4, .fetch 0x2c#32 4,
-       .fetch 0x30#32 4]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f5 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x30⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f4 ?_
+    kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x34⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f5 ?_
+    kstep_bct_norm
     rw [hadd0, load_all_u16_sep (v := UInt16.ofBitVec entryHw) (by ecancel) hentryAl]
     kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x38⟩,
-      [.fetch 0x24#32 2, .fetch 0x26#32 2, .fetch 0x28#32 4, .fetch 0x2c#32 4,
-       .fetch 0x30#32 4, .fetch 0x34#32 4, .load entryAddr .W16]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f6 ?_; kstep_bct_norm
-    change Eventually _ _ (⟨⟨_, 0x3c⟩,
-      [.fetch 0x24#32 2, .fetch 0x26#32 2, .fetch 0x28#32 4, .fetch 0x2c#32 4,
-       .fetch 0x30#32 4, .fetch 0x34#32 4, .load entryAddr .W16,
-       .fetch 0x38#32 4]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f7 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x38⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f6 ?_
+    kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x3c⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f7 ?_
+    kstep_bct_norm
     rw [h44]
-    change Eventually _ _ (⟨⟨_, 0x40⟩,
-      [.fetch 0x24#32 2, .fetch 0x26#32 2, .fetch 0x28#32 4, .fetch 0x2c#32 4,
-       .fetch 0x30#32 4, .fetch 0x34#32 4, .load entryAddr .W16,
-       .fetch 0x38#32 4, .fetch 0x3c#32 4]⟩ : MachineStateCT 32)
-    refine byteStepCT_fetch_step f8 ?_; kstep_bct_norm
+    change Eventually _ _ (⟨⟨_, 0x40⟩, _⟩ : MachineStateCT 32)
+    refine byteStepCT_fetch_step f8 ?_
+    kstep_bct_norm
     rw [htgtSum]
-    change Eventually _ _ (⟨⟨_, 0x42⟩,
-      [.fetch 0x24#32 2, .fetch 0x26#32 2, .fetch 0x28#32 4, .fetch 0x2c#32 4,
-       .fetch 0x30#32 4, .fetch 0x34#32 4, .load entryAddr .W16,
-       .fetch 0x38#32 4, .fetch 0x3c#32 4, .fetch 0x40#32 2]⟩ : MachineStateCT 32)
+    change Eventually _ _ (⟨⟨_, 0x42⟩, _⟩ : MachineStateCT 32)
     refine byteStepCT_fetch_step f9 ?_
-    exact jalr_x0_all_done (htgtEv slot) (.done _ ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩)
+    exact jalr_x0_all_done (htgtEv slot)
+      (.done _ ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, by simp [dispLeak]; exact ⟨rfl, rfl⟩⟩)
   have hLP : LeakPureScratchLocal subr 0x24#32 dispLeak := by
     intro e he
     simp only [dispLeak, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact fun _ => hpure 0x24#32 (by simp [dispTailPcs])
-    · exact fun _ => hpure 0x26#32 (by simp [dispTailPcs])
-    · exact fun _ => hpure 0x28#32 (by simp [dispTailPcs])
-    · exact fun _ => hpure 0x2c#32 (by simp [dispTailPcs])
-    · exact fun _ => hpure 0x30#32 (by simp [dispTailPcs])
-    · exact fun _ => hpure 0x34#32 (by simp [dispTailPcs])
-    · trivial
-    · exact fun _ => hpure 0x38#32 (by simp [dispTailPcs])
-    · exact fun _ => hpure 0x3c#32 (by simp [dispTailPcs])
-    · exact fun _ => hpure 0x40#32 (by simp [dispTailPcs])
-    · exact fun _ => hpure 0x42#32 (by simp [dispTailPcs])
-    · trivial
+      <;> first | (exact fun _ => hpure _ (by simp [dispTailPcs])) | exact trivial
   have hPcsEq : fetchPcsOfLeak dispLeak = dispTailPcs := rfl
   dsimp only [dm0] at hEv
   obtain ⟨c₁, sh₁, ks₁, hExec, hrel₁, hpc₁, ⟨hx2', hx3', hx4', hx8', hx9', hdmEq⟩, _, hoff₁⟩ :=
@@ -1460,6 +1430,30 @@ theorem c2_dispatch_blocked_empty {c₀ : BioCoreState} {sh₀ : BioSharedState}
   rw [← hpc] at hdec
   exact stepCore_fifoPop_blocked_empty env hnt hnp hdec hwf hop hempty
 
+private theorem halt_core_exec {cid : CoreId}
+    {c₀ : BioCoreState} {sh₀ : BioSharedState}
+    (hpc : c₀.pc = 0x44#32) (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
+    (hdec0' : ∃ d, bioDecode (bioFetchHalf cid sh₀ (0x44#32 &&& ~~~1#32))
+      (bioFetchWord32 cid sh₀ (0x44#32 &&& ~~~1#32)) = some d ∧
+      bioWellFormedInstr d = true ∧ d.instr.op = .ADDI .x13 .x0 (.int64 0) ∧ d.size = 4)
+    (hdec1 : bioDecode (bioFetchHalf cid sh₀ (0x48#32 &&& ~~~1#32))
+      (bioFetchWord32 cid sh₀ (0x48#32 &&& ~~~1#32)) = none)
+    (clks : List (BitVec 30)) (hcl : clks.length = 2) :
+    CoreIoExec cid c₀ sh₀ clks
+      { c₀ with pc := 0x48#32, regs := c₀.regs.set .x13 0#32, trapped := true }
+      sh₀ [.halt] [0x44#32, 0x48#32] := by
+  rcases clks with _ | ⟨clk0, _ | ⟨clk1, _ | _⟩⟩ <;> try cases hcl
+  obtain ⟨d, hdec0, hwf0, hop0, hsz0⟩ := hdec0'
+  rw [← hpc] at hdec0
+  have hs0 : CoreIoExec cid c₀ sh₀ [clk0]
+      { c₀ with pc := 0x48#32, regs := c₀.regs.set .x13 0#32 } sh₀ [] [0x44#32] := by
+    have h := coreIoExec_addi_x13_zero (cid := cid) clk0 hnt hnp
+      (by rw [hpc]; decide) hdec0 hwf0 hop0
+    simpa [hpc, hsz0] using h
+  have hs1 := coreIoExec_halt_trap (cid := cid)
+    (c := { c₀ with pc := 0x48#32, regs := c₀.regs.set .x13 0#32 }) clk1 hnt hnp hdec1
+  simpa using hs0.trans hs1
+
 /-- **Core 1 Fail-Closed `.L_cmd_halt` (`0x44 → 0x48 → trapped`, Zero Kraken TCB):**
 Sets `a3 (x13) := 0` and traps on `.hword 0x0000` with IO trace `[.halt]`. -/
 theorem c1_halt_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -1468,30 +1462,10 @@ theorem c1_halt_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     (clks : List (BitVec 30)) (hcl : clks.length = 2) :
     CoreIoExec ⟨1, by decide⟩ c₀ sh₀ clks
       { c₀ with pc := 0x48#32, regs := c₀.regs.set .x13 0#32, trapped := true }
-      sh₀ [.halt] [0x44#32, 0x48#32] := by
-  cases clks with
-  | nil => cases hcl
-  | cons clk0 rest =>
-    cases rest with
-    | nil => cases hcl
-    | cons clk1 tail =>
-      cases tail with
-      | cons _ _ => cases hcl
-      | nil =>
-        obtain ⟨d, hdec0, hwf0, hop0, hsz0⟩ :=
-          c1_decode_op_at him 0x44 (by decide) (by decide) (.ADDI .x13 .x0 (.int64 0)) 4 (by decide)
-        rw [← hpc] at hdec0
-        have hs0 : CoreIoExec ⟨1, by decide⟩ c₀ sh₀ [clk0]
-            { c₀ with pc := 0x48#32, regs := c₀.regs.set .x13 0#32 } sh₀ [] [0x44#32] := by
-          have h := coreIoExec_addi_x13_zero (cid := ⟨1, by decide⟩) clk0 hnt hnp
-            (by rw [hpc]; decide) hdec0 hwf0 hop0
-          simpa [hpc, hsz0] using h
-        have hdec1 : bioDecode (bioFetchHalf ⟨1, by decide⟩ sh₀ (0x48#32 &&& ~~~1#32))
-            (bioFetchWord32 ⟨1, by decide⟩ sh₀ (0x48#32 &&& ~~~1#32)) = none :=
-          c1_decode_none_at him 0x48 (by decide) (by decide) (by decide)
-        have hs1 := coreIoExec_halt_trap (cid := ⟨1, by decide⟩)
-          (c := { c₀ with pc := 0x48#32, regs := c₀.regs.set .x13 0#32 }) clk1 hnt hnp hdec1
-        simpa using hs0.trans hs1
+      sh₀ [.halt] [0x44#32, 0x48#32] :=
+  halt_core_exec hpc hnt hnp
+    (c1_decode_op_at him 0x44 (by decide) (by decide) (.ADDI .x13 .x0 (.int64 0)) 4 (by decide))
+    (c1_decode_none_at him 0x48 (by decide) (by decide) (by decide)) clks hcl
 
 /-- **Core 2 Fail-Closed `.L_cmd_halt` (`0x44 → 0x48 → trapped`, Zero Kraken TCB):**
 Sets `a3 (x13) := 0` and traps on `.hword 0x0000` with IO trace `[.halt]`. -/
@@ -1501,30 +1475,10 @@ theorem c2_halt_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     (clks : List (BitVec 30)) (hcl : clks.length = 2) :
     CoreIoExec ⟨2, by decide⟩ c₀ sh₀ clks
       { c₀ with pc := 0x48#32, regs := c₀.regs.set .x13 0#32, trapped := true }
-      sh₀ [.halt] [0x44#32, 0x48#32] := by
-  cases clks with
-  | nil => cases hcl
-  | cons clk0 rest =>
-    cases rest with
-    | nil => cases hcl
-    | cons clk1 tail =>
-      cases tail with
-      | cons _ _ => cases hcl
-      | nil =>
-        obtain ⟨d, hdec0, hwf0, hop0, hsz0⟩ :=
-          c2_decode_op_at him 0x44 (by decide) (by decide) (.ADDI .x13 .x0 (.int64 0)) 4 (by decide)
-        rw [← hpc] at hdec0
-        have hs0 : CoreIoExec ⟨2, by decide⟩ c₀ sh₀ [clk0]
-            { c₀ with pc := 0x48#32, regs := c₀.regs.set .x13 0#32 } sh₀ [] [0x44#32] := by
-          have h := coreIoExec_addi_x13_zero (cid := ⟨2, by decide⟩) clk0 hnt hnp
-            (by rw [hpc]; decide) hdec0 hwf0 hop0
-          simpa [hpc, hsz0] using h
-        have hdec1 : bioDecode (bioFetchHalf ⟨2, by decide⟩ sh₀ (0x48#32 &&& ~~~1#32))
-            (bioFetchWord32 ⟨2, by decide⟩ sh₀ (0x48#32 &&& ~~~1#32)) = none :=
-          c2_decode_none_at him 0x48 (by decide) (by decide) (by decide)
-        have hs1 := coreIoExec_halt_trap (cid := ⟨2, by decide⟩)
-          (c := { c₀ with pc := 0x48#32, regs := c₀.regs.set .x13 0#32 }) clk1 hnt hnp hdec1
-        simpa using hs0.trans hs1
+      sh₀ [.halt] [0x44#32, 0x48#32] :=
+  halt_core_exec hpc hnt hnp
+    (c2_decode_op_at him 0x44 (by decide) (by decide) (.ADDI .x13 .x0 (.int64 0)) 4 (by decide))
+    (c2_decode_none_at him 0x48 (by decide) (by decide) (by decide)) clks hcl
 
 /-- **Core 1 Fail-Closed Dispatch on Halt/Unused Slots (`0, 6, 15`, Zero Kraken TCB):**
 Any `rawCmd` with `rawCmd.toNat % 16 ∈ {0, 6, 15}` traps cleanly in 13 steps with `x13 = 0`. -/

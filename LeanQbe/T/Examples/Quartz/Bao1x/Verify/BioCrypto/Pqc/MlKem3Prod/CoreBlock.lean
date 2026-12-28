@@ -131,6 +131,21 @@ theorem c2Cfg_ok : MlKemCfgOk c2Cfg :=
     tailOffEven := by decide
     fifoNeRing := by decide }
 
+private theorem rodata_layout_aux {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg) :
+    (packHalfwordsToWords32 cfg.img.textHalfwords).length = cfg.roBase.toNat / 4 ∧
+    (imemWordsOfImage cfg.img).length =
+      (packHalfwordsToWords32 cfg.img.textHalfwords).length + cfg.img.rodataWords.length ∧
+    cfg.roBase.toNat + 336 ≤ 0xbc0 := by
+  have hspVal : spInit.toNat = 0xbc0 := by decide
+  have htwLen : (packHalfwordsToWords32 cfg.img.textHalfwords).length = cfg.roBase.toNat / 4 := by
+    rw [packHalfwordsToWords32_length]
+    have := hok.textEven; have := hok.maxBytesEq; have := hok.roBaseEq; omega
+  have himLen : (imemWordsOfImage cfg.img).length =
+      (packHalfwordsToWords32 cfg.img.textHalfwords).length + cfg.img.rodataWords.length := by
+    simp [imemWordsOfImage]
+  have := hok.imemLenLt; have := hok.roLen; have := hok.roBaseAl
+  exact ⟨htwLen, himLen, by omega⟩
+
 /-- Direct `.rodata` word read from `ImemMatchesImage`: `bioReadWord32` at `roBase + 4 * k`
 returns `mlkemConstsWords[k]` for every `k < 76`. -/
 theorem rodata_word_eq {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
@@ -138,47 +153,26 @@ theorem rodata_word_eq {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
     (k : Nat) (hk : k < 76) :
     bioReadWord32 cfg.cid sh (cfg.roBase + BitVec.ofNat 32 (4 * k)) =
       mlkemConstsWords[k]'(by rw [← hok.roConsts, List.length_take, hok.roLen]; omega) := by
-  have hspVal : spInit.toNat = 0xbc0 := by decide
-  have htwLen : (packHalfwordsToWords32 cfg.img.textHalfwords).length = cfg.roBase.toNat / 4 := by
-    rw [packHalfwordsToWords32_length]
-    have := hok.textEven
-    have := hok.maxBytesEq
-    have := hok.roBaseEq
-    omega
-  have himLen : (imemWordsOfImage cfg.img).length =
-      (packHalfwordsToWords32 cfg.img.textHalfwords).length + cfg.img.rodataWords.length := by
-    simp [imemWordsOfImage]
-  have hroLt : cfg.roBase.toNat + 336 ≤ 0xbc0 := by
-    have := hok.imemLenLt
-    have := hok.roLen
-    have := hok.roBaseAl
-    omega
+  obtain ⟨htwLen, himLen, hroLt⟩ := rodata_layout_aux hok
   have haddr : (cfg.roBase + BitVec.ofNat 32 (4 * k)).toNat = cfg.roBase.toNat + 4 * k := by
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
-  have hlt1000 : (cfg.roBase + BitVec.ofNat 32 (4 * k)).toNat < 0x1000 := by
-    rw [haddr]; omega
   have hidx : (cfg.roBase + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10 =
       BitVec.ofNat 10 (cfg.roBase.toNat / 4 + k) := by
-    apply BitVec.eq_of_toNat_eq
-    have := hok.roBaseAl
+    apply BitVec.eq_of_toNat_eq; have := hok.roBaseAl
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, haddr]
     omega
-  rw [bioReadWord32_local_lt cfg.cid sh _ hlt1000, hidx]
+  rw [bioReadWord32_local_lt cfg.cid sh _ (by omega), hidx]
   have hi : cfg.roBase.toNat / 4 + k < (imemWordsOfImage cfg.img).length := by
-    rw [himLen, htwLen, hok.roLen]; omega
+    rw [himLen, htwLen, hok.roLen]
+    omega
   rw [him _ hi]
   have hget : (imemWordsOfImage cfg.img)[cfg.roBase.toNat / 4 + k]'hi =
       cfg.img.rodataWords[k]'(by rw [hok.roLen]; omega) := by
-    simp only [imemWordsOfImage]
-    rw [List.getElem_append_right (by omega)]
-    congr 1
-    omega
-  rw [hget]
-  have htk : cfg.img.rodataWords[k]'(by rw [hok.roLen]; omega) =
-      (cfg.img.rodataWords.take 76)[k]'(by rw [List.length_take, hok.roLen]; omega) := by
-    rw [List.getElem_take]
-  rw [htk]
+    simp only [imemWordsOfImage]; rw [List.getElem_append_right (by omega)]; congr 1; omega
+  rw [hget, show cfg.img.rodataWords[k]'(by rw [hok.roLen]; omega) =
+    (cfg.img.rodataWords.take 76)[k]'(by rw [List.length_take, hok.roLen]; omega) by
+      rw [List.getElem_take]]
   simp [hok.roConsts]
 
 /-- Direct `.rodata` halfword read (`ZETAS_UP[i]` at `roBase + 48 + 2 * i`) for all `i < 128`. -/
@@ -186,26 +180,11 @@ theorem rodata_zeta_eq {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
     {sh : BioSharedState} (him : ImemMatchesImage (sh.imems.get cfg.cid) cfg.img)
     (i : Nat) (hi : i < 128) :
     bioReadHalf cfg.cid sh (cfg.roBase + BitVec.ofNat 32 (48 + 2 * i)) = roZetaUp i := by
-  have hspVal : spInit.toNat = 0xbc0 := by decide
-  have htwLen : (packHalfwordsToWords32 cfg.img.textHalfwords).length = cfg.roBase.toNat / 4 := by
-    rw [packHalfwordsToWords32_length]
-    have := hok.textEven
-    have := hok.maxBytesEq
-    have := hok.roBaseEq
-    omega
-  have himLen : (imemWordsOfImage cfg.img).length =
-      (packHalfwordsToWords32 cfg.img.textHalfwords).length + cfg.img.rodataWords.length := by
-    simp [imemWordsOfImage]
-  have hroLt : cfg.roBase.toNat + 336 ≤ 0xbc0 := by
-    have := hok.imemLenLt
-    have := hok.roLen
-    have := hok.roBaseAl
-    omega
+  obtain ⟨_, _, hroLt⟩ := rodata_layout_aux hok
   have hMLen : mlkemConstsWords.length = 76 := by
     rw [← hok.roConsts, List.length_take, hok.roLen]
     omega
-  have hk : 12 + i / 2 < 76 := by omega
-  have hw := rodata_word_eq hok him (12 + i / 2) hk
+  have hw := rodata_word_eq hok him (12 + i / 2) (by omega)
   have haddr :
       (cfg.roBase + BitVec.ofNat 32 (48 + 2 * i)).toNat = cfg.roBase.toNat + 48 + 2 * i := by
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
@@ -225,16 +204,12 @@ theorem rodata_zeta_eq {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
     omega
   have hbit1 : (cfg.roBase + BitVec.ofNat 32 (48 + 2 * i)).getLsbD 1 = decide (i % 2 = 1) := by
     have := hok.roBaseAl
-    rw [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq, haddr]
-    have : (cfg.roBase.toNat + 48 + 2 * i) / 2 % 2 = i % 2 := by omega
-    rw [this]
+    rw [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq, haddr,
+      show (cfg.roBase.toNat + 48 + 2 * i) / 2 % 2 = i % 2 by omega]
   unfold bioReadHalf roZetaUp
-  rw [hSameWord, hw, hbit1]
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hMLen]; omega),
-    Option.getD_some]
-  rcases (by omega : i % 2 = 0 ∨ i % 2 = 1) with h0 | h1
-  · simp [h0]
-  · simp [h1]
+  rw [hSameWord, hw, hbit1, List.getD_eq_getElem?_getD,
+    List.getElem?_eq_getElem (by rw [hMLen]; omega), Option.getD_some]
+  rcases (by omega : i % 2 = 0 ∨ i % 2 = 1) with h | h <;> simp [h]
 
 /-! ## 2. Verified Pure Step & Straight-Line Block Engine (`coreIoExec_bioBlock`) -/
 
@@ -284,40 +259,35 @@ theorem evalBioOp_trapped {cid : CoreId} {op : Operation} {sz : Nat}
     {c c' : BioCoreState} {sh sh' : BioSharedState}
     (hev : evalBioOp cid op sz c sh = some (c', sh')) :
     c'.trapped = c.trapped ∧ c'.pendingWb = c.pendingWb := by
+  have hreg : ∀ r v, (bioSetReg c r v).trapped = c.trapped ∧
+      (bioSetReg c r v).pendingWb = c.pendingWb := fun r v =>
+    ⟨bioSetReg_trapped _ _ _, bioSetReg_pendingWb _ _ _⟩
   cases op with
   | LUI _ imm | ADDI _ _ imm | ANDI _ _ imm | XORI _ _ imm | JAL _ imm | JALR _ _ imm =>
     cases imm with
-    | int64 _ =>
-      simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-      rw [← hev.1]
-      exact ⟨bioSetReg_trapped _ _ _, bioSetReg_pendingWb _ _ _⟩
+    | int64 _ => simp only [evalBioOp, Option.some.injEq,
+      Prod.mk.injEq] at hev; rw [← hev.1]; exact hreg _ _
     | _ => simp [evalBioOp] at hev
   | BEQ _ _ imm | BNE _ _ imm | BLT _ _ imm | BGE _ _ imm | BGEU _ _ imm =>
     cases imm with
-    | int64 _ =>
-      simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-      rw [← hev.1]
-      exact ⟨rfl, rfl⟩
+    | int64 _ => simp only [evalBioOp, Option.some.injEq,
+      Prod.mk.injEq] at hev; rw [← hev.1]; exact ⟨rfl, rfl⟩
     | _ => simp [evalBioOp] at hev
   | SLLI _ _ _ | SRLI _ _ _ | SRAI _ _ _ =>
     simp only [evalBioOp] at hev
     split at hev
-    · simp only [Option.some.injEq, Prod.mk.injEq] at hev
-      rw [← hev.1]
-      exact ⟨bioSetReg_trapped _ _ _, bioSetReg_pendingWb _ _ _⟩
+    · simp only [Option.some.injEq, Prod.mk.injEq] at hev; rw [← hev.1]; exact hreg _ _
     · cases hev
   | ADD _ _ _ | SUB _ _ _ | AND _ _ _ | OR _ _ _
   | XOR _ _ _ | SLL _ _ _ | SRL _ _ _ | MUL _ _ _ | MULHU _ _ _ =>
     simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
     rw [← hev.1]
-    exact ⟨bioSetReg_trapped _ _ _, bioSetReg_pendingWb _ _ _⟩
+    exact hreg _ _
   | LW _ src | LHU _ src =>
     rcases src with ⟨_, off⟩
     cases off with
-    | int64 _ =>
-      simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-      rw [← hev.1]
-      exact ⟨bioSetReg_trapped _ _ _, bioSetReg_pendingWb _ _ _⟩
+    | int64 _ => simp only [evalBioOp, Option.some.injEq,
+      Prod.mk.injEq] at hev; rw [← hev.1]; exact hreg _ _
     | _ => simp [evalBioOp] at hev
   | SW _ dst | SH _ dst =>
     rcases dst with ⟨_, off⟩
@@ -325,9 +295,7 @@ theorem evalBioOp_trapped {cid : CoreId} {op : Operation} {sz : Nat}
     | int64 _ =>
       simp only [evalBioOp] at hev
       split at hev
-      · simp only [Option.some.injEq, Prod.mk.injEq] at hev
-        rw [← hev.1]
-        exact ⟨rfl, rfl⟩
+      · simp only [Option.some.injEq, Prod.mk.injEq] at hev; rw [← hev.1]; exact ⟨rfl, rfl⟩
       · cases hev
     | _ => simp [evalBioOp] at hev
   | _ => simp [evalBioOp] at hev
@@ -351,8 +319,7 @@ theorem evalBioOpSafe_sound {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
     refine ⟨hev, ?_⟩
     simp only [evalBioOp] at hev
     split at hev
-    · simp only [Option.some.injEq, Prod.mk.injEq] at hev
-      exact hev.2 ▸ him
+    · simp only [Option.some.injEq, Prod.mk.injEq] at hev; exact hev.2 ▸ him
     · cases hev
   | ADD _ _ _ | SUB _ _ _ | AND _ _ _ | OR _ _ _
   | XOR _ _ _ | SLL _ _ _ | SRL _ _ _ | MUL _ _ _ | MULHU _ _ _ =>
@@ -365,36 +332,16 @@ theorem evalBioOpSafe_sound {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
       simp only [evalBioOpSafe, evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev ⊢
       exact ⟨hev, hev.2 ▸ him⟩
     | _ => simp [evalBioOpSafe, evalBioOp] at hev
-  | SW rs dst =>
-    rcases dst with ⟨base, off⟩
+  | SW _ dst | SH _ dst =>
+    rcases dst with ⟨_, off⟩
     cases off with
-    | int64 k =>
+    | int64 _ =>
       simp only [evalBioOpSafe] at hev
       split at hev
-      · rename_i hge
-        refine ⟨hev, ?_⟩
+      · rename_i hge; refine ⟨hev, ?_⟩
         simp only [evalBioOp] at hev
         split at hev
-        · rename_i hloc
-          simp only [Option.some.injEq, Prod.mk.injEq] at hev
-          rw [← hev.2]
-          exact imemMatchesImage_bioWriteMasked him (Nat.le_trans hok.imemLenLt hge) hloc
-        · cases hev
-      · cases hev
-    | _ => simp [evalBioOpSafe, evalBioOp] at hev
-  | SH rs dst =>
-    rcases dst with ⟨base, off⟩
-    cases off with
-    | int64 k =>
-      simp only [evalBioOpSafe] at hev
-      split at hev
-      · rename_i hge
-        refine ⟨hev, ?_⟩
-        simp only [evalBioOp] at hev
-        split at hev
-        · rename_i hloc
-          simp only [Option.some.injEq, Prod.mk.injEq] at hev
-          rw [← hev.2]
+        · rename_i hloc; simp only [Option.some.injEq, Prod.mk.injEq] at hev; rw [← hev.2]
           exact imemMatchesImage_bioWriteMasked him (Nat.le_trans hok.imemLenLt hge) hloc
         · cases hev
       · cases hev
@@ -521,7 +468,8 @@ theorem img_decode_c16_at {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
         decide_eq_false_iff_not]
       omega
     have h1 : BitVec.ofNat 32 pc + 1#32 = BitVec.ofNat 32 (pc + 1) := by
-      apply BitVec.eq_of_toNat_eq; simp
+      apply BitVec.eq_of_toNat_eq
+      simp
     have hRead : ∀ a : BitVec 32, a.getLsbD 0 = false →
         bioReadHalf cfg.cid sh a =
           bioReadByte cfg.cid sh (a + 1#32) ++ bioReadByte cfg.cid sh a := by
@@ -530,7 +478,8 @@ theorem img_decode_c16_at {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
         unfold bioReadWord32 routeAddr
         rw [show (a + 1#32) &&& ~~~3#32 = a &&& ~~~3#32 by wnf_bv]
       have hmod0 : a.toNat % 2 = 0 := by
-        simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at ha; omega
+        simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at ha
+        omega
       have hbit1 : a.getLsbD 1 = decide ((a.toNat / 2) % 2 = 1) := by
         simp [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq]
       have hl0 : (a.extractLsb' 0 2).toNat = if a.getLsbD 1 then 2 else 0 := by
@@ -845,7 +794,8 @@ theorem readBioWords_withFifoAndEvents (cid : CoreId) (sh : BioSharedState)
   rw [readBioWords_length] at hi
   rw [readBioWords_getElem cid _ base hi, readBioWords_getElem cid sh base hi]
   have hbi : (base + BitVec.ofNat 32 (4 * i)).toNat < 0x1000 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   exact bioReadWord32_withFifoAndEvents cid sh fifos' ev' _ hbi
 
 /-- Four empty writable FIFOs. -/
@@ -858,25 +808,16 @@ noncomputable def fifoWithWord (fid : FifoId) (v : BitVec 32) : Vec4 BioFifo :=
   emptyFifos.set fid { entries := [v], lastRead := 0#32 }
 
 theorem emptyFifos_writable (fid : FifoId) : (emptyFifos.get fid).writable = true := by
-  rcases fid with ⟨n, hn⟩
-  match n, hn with
-  | 0, _ | 1, _ | 2, _ | 3, _ => rfl
+  rcases fid with ⟨_|_|_|_|n, hn⟩ <;> first | rfl | omega
 
 theorem fifoWithWord_entries (fid : FifoId) (v : BitVec 32) :
     ((fifoWithWord fid v).get fid).entries = [v] := by
-  rcases fid with ⟨n, hn⟩
-  match n, hn with
-  | 0, _ | 1, _ | 2, _ | 3, _ => rfl
+  rcases fid with ⟨_|_|_|_|n, hn⟩ <;> first | rfl | omega
 
 theorem fifoWithWord_writable_ne {f1 f2 : FifoId} (hne : f1 ≠ f2) (v : BitVec 32) :
     ((fifoWithWord f1 v).get f2).writable = true := by
-  rcases f1 with ⟨a, ha⟩
-  rcases f2 with ⟨b, hb⟩
-  have hab : a ≠ b := fun h => hne (Fin.ext h)
-  match a, ha, b, hb with
-  | 0, _, 0, _ | 1, _, 1, _ | 2, _, 2, _ | 3, _, 3, _ => exact absurd rfl hab
-  | 0, _, 1, _ | 0, _, 2, _ | 0, _, 3, _ | 1, _, 0, _ | 1, _, 2, _ | 1, _, 3, _
-  | 2, _, 0, _ | 2, _, 1, _ | 2, _, 3, _ | 3, _, 0, _ | 3, _, 1, _ | 3, _, 2, _ => rfl
+  rcases f1 with ⟨_|_|_|_|a, ha⟩ <;> rcases f2 with ⟨_|_|_|_|b, hb⟩ <;>
+    first | rfl | exact absurd rfl hne | omega
 
 end
 

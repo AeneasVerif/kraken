@@ -178,6 +178,16 @@ private theorem feAddBlock_ok :
     checkPureBlockHws (c0TextHws.drop (0x74 / 2)) feAddBlock = true := by
   decide +kernel
 
+local macro:65 a:term:66 " ▸₀ " b:term:65 : term =>
+  `(($a).trans_eq (c0_nextPc_eq_state (by decide)) ($b))
+
+private theorem add_fd (k pc : Nat)
+    (hk : k < feAddBlock.length := by decide)
+    (hpc : 2 * (0x74 / 2) + blockOff feAddBlock k = pc := by decide)
+    (hfit : pc < 2 ^ 32 := by decide) :
+    fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) = some (feAddBlock[k]'hk) :=
+  c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok hk hpc hfit
+
 private theorem feAdd_iter_step {d : MachineData 32} {out a b : BitVec 32}
     {xs ys cur : List (BitVec 32)} {R : Mem 32 → Prop} {i : Nat} {c : BitVec 32}
     (hi : i < 8) (hxs : xs.length = 8) (hys : ys.length = 8) (hcur : cur.length = 8)
@@ -211,36 +221,30 @@ private theorem feAdd_iter_step {d : MachineData 32} {out a b : BitVec 32}
   let k2 : BitVec 32 := if s2.ult s1 then 1#32 else 0#32
   let c' := k2 + k1
   have halAi : (a + BitVec.ofNat 32 (4 * i)).toNat % 4 = 0 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   have halBi : (b + BitVec.ofNat 32 (4 * i)).toNat % 4 = 0 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  have hstep0 := C0Reach.step_lw (d := d)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 2) (pc := 0x78)
-      (by decide) (by decide) (by decide)) (by simp [ha1]) hA halAi
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
+  have hstep0 := C0Reach.step_lw (d := d) (add_fd 2 0x78) (by simp [ha1]) hA halAi
   let r0 := d.regs.set .x13 ai
-  have hstep1 := C0Reach.step_lw (d := { d with regs := r0 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 3) (pc := 0x7a)
-      (by decide) (by decide) (by decide)) (by simp [r0, ha2]) hB halBi
+  have hstep1 := C0Reach.step_lw (d := { d with regs := r0 }) (add_fd 3 0x7a) (by simp [r0, ha2])
+    hB halBi
   let r1 := r0.set .x15 bi
   let r2 := r1.set .x15 s1
-  have hstep2 := C0Reach.step_alu (d := { d with regs := r1 }) (regs' := r2)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 4) (pc := 0x7c)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r2, r1, r0, s1, ht0])
+  have hstep2 := C0Reach.step_alu (d := { d with regs := r1 }) (regs' := r2) (add_fd 4 0x7c)
+    (by simp [c0EvalAluOp, r2, r1, r0, s1, ht0])
   let r3 := r2.set .x8 k1
-  have hstep3 := C0Reach.step_alu (d := { d with regs := r2 }) (regs' := r3)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 5) (pc := 0x7e)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r3, r2, r1, r0, k1, ht0])
+  have hstep3 := C0Reach.step_alu (d := { d with regs := r2 }) (regs' := r3) (add_fd 5 0x7e)
+    (by simp [c0EvalAluOp, r3, r2, r1, r0, k1, ht0])
   let r4 := r3.set .x13 s2
-  have hstep4 := C0Reach.step_alu (d := { d with regs := r3 }) (regs' := r4)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 6) (pc := 0x82)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r4, r3, r2, r1, r0, s2])
+  have hstep4 := C0Reach.step_alu (d := { d with regs := r3 }) (regs' := r4) (add_fd 6 0x82)
+    (by simp [c0EvalAluOp, r4, r3, r2, r1, r0, s2])
   let r5 := r4.set .x5 k2
-  have hstep5 := C0Reach.step_alu (d := { d with regs := r4 }) (regs' := r5)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 7) (pc := 0x84)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r5, r4, r3, r2, r1, r0, k2])
+  have hstep5 := C0Reach.step_alu (d := { d with regs := r4 }) (regs' := r5) (add_fd 7 0x84)
+    (by simp [c0EvalAluOp, r5, r4, r3, r2, r1, r0, k2])
   have ⟨hm', hstep6⟩ := C0Reach.step_sw_words (d := { d with regs := r5 }) (ws := cur) (R := R)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 8) (pc := 0x88)
-      (by decide) (by decide) (by decide)) hmem (k := i) (by omega) (by omega) halO
+    (add_fd 8 0x88) hmem (k := i) (by omega) (by omega) halO
     (by simp [r5, r4, r3, r2, r1, r0, ha0])
   have hr5_13 : r5.get .x13 = s2 := by simp [r5, r4]
   let dm' := Mem.storeInt d.dmem (out + BitVec.ofNat 32 (4 * i)) 4 s2.toInt
@@ -260,31 +264,22 @@ private theorem feAdd_iter_step {d : MachineData 32} {out a b : BitVec 32}
     omega
   let r6 := r5.set .x5 c'
   have hstep7 := C0Reach.step_alu (d := { d with regs := r5, dmem := dm' }) (regs' := r6)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 9) (pc := 0x8a)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r6, r5, r4, r3, c'])
+    (add_fd 9 0x8a) (by simp [c0EvalAluOp, r6, r5, r4, r3, c'])
   let r7 := r6.set .x11 (a + BitVec.ofNat 32 (4 * (i + 1)))
   have hstep8 := C0Reach.step_alu (d := { d with regs := r6, dmem := dm' }) (regs' := r7)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 10) (pc := 0x8c)
-      (by decide) (by decide) (by decide))
-    (by simp [c0EvalAluOp, r7, r6, r5, r4, r3, r2, r1, r0, ha1, hadd4])
+    (add_fd 10 0x8c) (by simp [c0EvalAluOp, r7, r6, r5, r4, r3, r2, r1, r0, ha1, hadd4])
   let r8 := r7.set .x12 (b + BitVec.ofNat 32 (4 * (i + 1)))
   have hstep9 := C0Reach.step_alu (d := { d with regs := r7, dmem := dm' }) (regs' := r8)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 11) (pc := 0x8e)
-      (by decide) (by decide) (by decide))
-    (by simp [c0EvalAluOp, r8, r7, r6, r5, r4, r3, r2, r1, r0, ha2, hadd4])
+    (add_fd 11 0x8e) (by simp [c0EvalAluOp, r8, r7, r6, r5, r4, r3, r2, r1, r0, ha2, hadd4])
   let r9 := r8.set .x10 (out + BitVec.ofNat 32 (4 * (i + 1)))
   have hstep10 := C0Reach.step_alu (d := { d with regs := r8, dmem := dm' }) (regs' := r9)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 12) (pc := 0x90)
-      (by decide) (by decide) (by decide))
-    (by simp [c0EvalAluOp, r9, r8, r7, r6, r5, r4, r3, r2, r1, r0, ha0, hadd4])
+    (add_fd 12 0x90) (by simp [c0EvalAluOp, r9, r8, r7, r6, r5, r4, r3, r2, r1, r0, ha0, hadd4])
   let r10 := r9.set .x14 (BitVec.ofNat 32 (8 - (i + 1)))
   have hstep11 := C0Reach.step_alu (d := { d with regs := r9, dmem := dm' }) (regs' := r10)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 13) (pc := 0x92)
-      (by decide) (by decide) (by decide))
-    (by simp [c0EvalAluOp, r10, r9, r8, r7, r6, r5, r4, r3, r2, r1, r0, ha4, hsub1])
-  have hstep12 := C0Reach.step_bne (d := { d with regs := r10, dmem := dm' })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 14) (pc := 0x94)
-      (by decide) (by decide) (by decide)) (by decide)
+    (add_fd 13 0x92) (by simp [c0EvalAluOp, r10, r9, r8, r7, r6, r5, r4, r3, r2, r1, r0, ha4,
+      hsub1])
+  have hstep12 := C0Reach.step_bne (d := { d with regs := r10, dmem := dm' }) (add_fd 14 0x94)
+    (by decide)
   have hr10_14 : r10.get .x14 = BitVec.ofNat 32 (8 - (i + 1)) := by simp [r10]
   have htaken : (r10.get .x14 != r10.get .x0) = decide (i < 7) := by
     rw [hr10_14, RegFile.get_x0]
@@ -314,24 +309,11 @@ private theorem feAdd_iter_step {d : MachineData 32} {out a b : BitVec 32}
       by_cases h7 : i < 7
       · simp only [h7, decide_true, ↓reduceIte]; decide
       · simp only [h7, decide_false, Bool.false_eq_true, ↓reduceIte]; decide
-    have hall :=
-      hstep0.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep1.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep2.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep3.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep4.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep5.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep6.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep7.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep8.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep9.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep10.trans_eq (c0_nextPc_eq_state (by decide))
-      (hstep11.trans_eq (c0_nextPc_eq_state (by decide)) hstep12)))))))))))
-    refine hall.cast ?_ ?_
-    · rw [hbrPc]
-      rfl
-    · simp only [feAddIterLeak, htaken, List.cons_append, List.nil_append]
-      rfl
+    have hall := hstep0 ▸₀ hstep1 ▸₀ hstep2 ▸₀ hstep3 ▸₀ hstep4 ▸₀ hstep5 ▸₀ hstep6 ▸₀ hstep7 ▸₀
+      hstep8 ▸₀ hstep9 ▸₀ hstep10 ▸₀ hstep11 ▸₀ hstep12
+    refine hall.cast (by rw [hbrPc]; rfl) ?_
+    simp only [feAddIterLeak, htaken, List.cons_append, List.nil_append]
+    rfl
 
 /-- Pure 8-limb unreduced addition `(sums, carry)` of `fe_add` loop. -/
 def feAddLoopLimbs : List (BitVec 32) → List (BitVec 32) → BitVec 32 →
@@ -428,17 +410,21 @@ private theorem feAdd_loop_aux (k : Nat) (hk : k ≤ 8) :
     have hA1 : ∀ j (hj : j < 8), 8 - k' ≤ j →
         HasWord32 dm1 (a + BitVec.ofNat 32 (4 * j)) (xs[j]'(by omega)) := fun j hj hge => by
       have halO' : (out + BitVec.ofNat 32 (4 * i)).toNat % 4 = 0 := by
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+        omega
       have halA' : (a + BitVec.ofNat 32 (4 * j)).toNat % 4 = 0 := by
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+        omega
       exact hasWord32_storeInt_of_ne_aligned (hA j hj (by omega)) halA' halO'
         (slotCompat_ne_gt hcA hi hj (by omega))
     have hB1 : ∀ j (hj : j < 8), 8 - k' ≤ j →
         HasWord32 dm1 (b + BitVec.ofNat 32 (4 * j)) (ys[j]'(by omega)) := fun j hj hge => by
       have halO' : (out + BitVec.ofNat 32 (4 * i)).toNat % 4 = 0 := by
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+        omega
       have halB' : (b + BitVec.ofNat 32 (4 * j)).toNat % 4 = 0 := by
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+        omega
       exact hasWord32_storeInt_of_ne_aligned (hB j hj (by omega)) halB' halO'
         (slotCompat_ne_gt hcB hi hj (by omega))
     obtain ⟨dm2, r2, hm2, h2a0, h2t0, h2ra, h2sp, s2⟩ := ih (by omega)
@@ -500,13 +486,10 @@ theorem feAdd_reach {d : MachineData 32} {out a b retPc : BitVec 32}
         ⟨{ d with regs := r', dmem := dm' }, Int64.ofBitVec (retPc.zeroExtend 64)⟩
         (feAddLeak out a b retPc) := by
   let r0 := d.regs.set .x5 0#32
-  have s0 := C0Reach.step_alu (d := d) (regs' := r0)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 0) (pc := 0x74)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r0])
+  have s0 := C0Reach.step_alu (d := d) (regs' := r0) (add_fd 0 0x74) (by simp [c0EvalAluOp, r0])
   let r1 := r0.set .x14 8#32
-  have s1 := C0Reach.step_alu (d := { d with regs := r0 }) (regs' := r1)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 1) (pc := 0x76)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r1])
+  have s1 := C0Reach.step_alu (d := { d with regs := r0 }) (regs' := r1) (add_fd 1 0x76)
+    (by simp [c0EvalAluOp, r1])
   obtain ⟨dm1, r2, hm1, h2a0, h2t0, h2ra, h2sp, sloop⟩ := feAdd_loop_aux 8 (Nat.le_refl 8)
     (d := { d with regs := r1 }) (c := 0#32) hxs hys hold halO halA halB hcA hcB
     (by simp [r1, r0, ha0]) (by simp [r1, r0, ha1]) (by simp [r1, r0, ha2])
@@ -524,11 +507,8 @@ theorem feAdd_reach {d : MachineData 32} {out a b retPc : BitVec 32}
       BitVec.add_zero]
   let r3 := r2.set .x10 out
   have s3 := C0Reach.step_alu (d := { d with regs := r2, dmem := dm1 }) (regs' := r3)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 15) (pc := 0x96)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r3, h2a0, hsub32])
-  have s4 := C0Reach.step_jal (d := { d with regs := r3, dmem := dm1 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 16) (pc := 0x98)
-      (by decide) (by decide) (by decide)) (by decide)
+    (add_fd 15 0x96) (by simp [c0EvalAluOp, r3, h2a0, hsub32])
+  have s4 := C0Reach.step_jal (d := { d with regs := r3, dmem := dm1 }) (add_fd 16 0x98) (by decide)
   have hWords1 : HasWords32 dm1 out [u0, u1, u2, u3, u4, u5, u6, u7] :=
     hasWords32_of_sep hm1' (by simp)
   have s5 := lazyLoad8_reach (d := { d with regs := r3.set .x7 0x9c#32, dmem := dm1 })
@@ -543,20 +523,14 @@ theorem feAdd_reach {d : MachineData 32} {out a b retPc : BitVec 32}
   let kv := c8 + hbit
   let r6 := r5.set .x13 u7c
   have s6 := C0Reach.step_alu (d := { d with regs := r5, dmem := dm1 }) (regs' := r6)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 17) (pc := 0x9c)
-      (by decide) (by decide) (by decide))
-    (by simp [c0EvalAluOp, r6, ← hr5, r3, h2t0, c8, u7c])
+    (add_fd 17 0x9c) (by simp [c0EvalAluOp, r6, ← hr5, r3, h2t0, c8, u7c])
   let r7 := r6.set .x14 hbit
   have s7 := C0Reach.step_alu (d := { d with regs := r6, dmem := dm1 }) (regs' := r7)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 18) (pc := 0xa0)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r7, r6, hr5_t0, hbit])
+    (add_fd 18 0xa0) (by simp [c0EvalAluOp, r7, r6, hr5_t0, hbit])
   let r8 := r7.set .x15 kv
   have s8 := C0Reach.step_alu (d := { d with regs := r7, dmem := dm1 }) (regs' := r8)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 19) (pc := 0xa4)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r8, r7, r6, hr5_t0, kv])
-  have s9 := C0Reach.step_jal (d := { d with regs := r8, dmem := dm1 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feAddBlock_ok (k := 20) (pc := 0xa8)
-      (by decide) (by decide) (by decide)) (by decide)
+    (add_fd 19 0xa4) (by simp [c0EvalAluOp, r8, r7, r6, hr5_t0, kv])
+  have s9 := C0Reach.step_jal (d := { d with regs := r8, dmem := dm1 }) (add_fd 20 0xa8) (by decide)
   obtain ⟨dm2, r9, hm2, h9a0, h9ra, h9sp, _, _, _, s10⟩ := foldAdd_reach
     (d := { d with regs := r8, dmem := dm1 }) (out := out) (retPc := retPc)
     (u0 := u0) (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) (u5 := u5) (u6 := u6) (u7 := u7)
@@ -611,7 +585,8 @@ theorem feAdd_reach {d : MachineData 32} {out a b retPc : BitVec 32}
       feLazyAdd (eval8 xs) (eval8 ys) := by
     have hk2 := (feLazyAdd_spec (eval8_lt_pow256 hxs) (eval8_lt_pow256 hys)).1
     rw [foldAddLimbs_eval8 _ _ _ _ _ _ _ _ _ (by
-      rw [hkv]; omega), hu_mod, hkv]
+      rw [hkv]
+      omega), hu_mod, hkv]
     rfl
   refine ⟨foldAddLimbs u0 u1 u2 u3 u4 u5 u6 u7 kv, dm2, r9, rfl, heval, hm2, h9a0, h9ra,
     by rw [h9sp]; simp [r8, r7, r6, ← hr5, r3, h2sp, r1, r0], ?_⟩
@@ -620,17 +595,9 @@ theorem feAdd_reach {d : MachineData 32} {out a b retPc : BitVec 32}
   have hpc5 : Int64.ofBitVec ((0x9c#32 : BitVec 32).zeroExtend 64) = Int64.ofNat 0x9c := by decide
   have hpc9 : Int64.ofBitVec (((Int64.ofNat 0xa8 + 168).toBitVec.setWidth 32).zeroExtend 64) =
       Int64.ofNat 0x150 := by decide
-  have hall :=
-    s0.trans_eq (c0_nextPc_eq_state (by decide))
-    (s1.trans_eq (c0_nextPc_eq_state (by decide))
-    (sloop.trans_eq rfl
-    (s3.trans_eq (c0_nextPc_eq_state (by decide))
-    (s4.trans_eq (by rw [hpc4]; rfl)
-    (s5.trans_eq (by simp only [hr5, hpc5])
-    (s6.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7.trans_eq (c0_nextPc_eq_state (by decide))
-    (s8.trans_eq (c0_nextPc_eq_state (by decide))
-    (s9.trans_eq (by simp only [RegFile.set_x0, hpc9]) s10)))))))))
+  have hall := s0 ▸₀ s1 ▸₀ (sloop.trans_eq rfl (s3 ▸₀ (s4.trans_eq (by rw [hpc4]; rfl)
+    (s5.trans_eq (by simp only [hr5, hpc5]) (s6 ▸₀ s7 ▸₀ s8 ▸₀
+      (s9.trans_eq (by simp only [RegFile.set_x0, hpc9]) s10))))))
   refine hall.cast rfl ?_
   have hmap : (List.range 8).map (fun t => 8 - 8 + t) = List.range 8 := by decide
   rw [hmap]
@@ -739,6 +706,13 @@ private theorem feSubBlock_ok :
     checkPureBlockHws (c0TextHws.drop (0xac / 2)) feSubBlock = true := by
   decide +kernel
 
+private theorem sub_fd (k pc : Nat)
+    (hk : k < feSubBlock.length := by decide)
+    (hpc : 2 * (0xac / 2) + blockOff feSubBlock k = pc := by decide)
+    (hfit : pc < 2 ^ 32 := by decide) :
+    fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) = some (feSubBlock[k]'hk) :=
+  c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok hk hpc hfit
+
 private theorem feSub_mid_step {d : MachineData 32} {a b ai bi br : BitVec 32}
     {pc : Nat} {rd : Reg} {off : Int64}
     (f0 : fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) =
@@ -804,8 +778,9 @@ private theorem feSub_mid_step {d : MachineData 32} {a b ai bi br : BitVec 32}
   refine ⟨r6, fun r h5 h13 h14 h15 hrd' => by
       simp [r6, r5, r4, r3, r2, r1, r0, RegFile.get_set_of_ne, h5.symm, h13.symm, h14.symm,
         h15.symm, hrd'.symm],
-    by simp only [r6, r5, RegFile.get_set_of_ne _ hrd.2.2.2.2.1.symm,
-      RegFile.get_set_same _ hrd.1]; rfl,
+    by
+      simp only [r6, r5, RegFile.get_set_of_ne _ hrd.2.2.2.2.1.symm, RegFile.get_set_same _ hrd.1]
+      rfl,
     by simp [r6, br']; rfl, ?_⟩
   have hall :=
     s0.trans_eq (c0_nextPc_eq_state (by omega))
@@ -870,44 +845,35 @@ private theorem feSub_tail67 {d : MachineData 32} {a b x6 y6 x7 y7 br5 : BitVec 
         , .fetch 0x14c#32 2, .jump ] := by
   have halK : ∀ (base : BitVec 32) (k : Nat), base.toNat % 4 = 0 → k % 4 = 0 →
       (base + BitVec.ofNat 32 k).toNat % 4 = 0 := fun base k hb hk => by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   let p6 := feSubStepLimb x6 y6 br5
   let b6a : BitVec 32 := if x6.ult br5 then 1#32 else 0#32
   let t6 := x6 - br5
   let b6b : BitVec 32 := if t6.ult y6 then 1#32 else 0#32
-  have s6_0 := C0Reach.step_lw (d := d)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 39) (pc := 0x11c)
-      (by decide) (by decide) (by decide)) (by rw [ha1]; rfl) hA6 (halK a 24 halA rfl)
+  have s6_0 := C0Reach.step_lw (d :=
+    d) (sub_fd 39 0x11c) (by rw [ha1]; rfl) hA6 (halK a 24 halA rfl)
   let r6a := d.regs.set .x13 x6
-  have s6_1 := C0Reach.step_lw (d := { d with regs := r6a })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 40) (pc := 0x11e)
-      (by decide) (by decide) (by decide)) (by simp [r6a, ha2]) hB6 (halK b 24 halB rfl)
+  have s6_1 := C0Reach.step_lw (d := { d with regs := r6a }) (sub_fd 40 0x11e)
+    (by simp [r6a, ha2]) hB6 (halK b 24 halB rfl)
   let r6b := r6a.set .x14 y6
   let r6c := r6b.set .x5 b6a
-  have s6_2 := C0Reach.step_alu (d := { d with regs := r6b }) (regs' := r6c)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 41) (pc := 0x120)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r6c, r6b, r6a, ha5, b6a])
+  have s6_2 := C0Reach.step_alu (d := { d with regs := r6b }) (regs' := r6c) (sub_fd 41 0x120)
+    (by simp [c0EvalAluOp, r6c, r6b, r6a, ha5, b6a])
   let r6d := r6c.set .x13 t6
-  have s6_3 := C0Reach.step_alu (d := { d with regs := r6c }) (regs' := r6d)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 42) (pc := 0x124)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r6d, r6c, r6b, r6a, ha5, t6])
+  have s6_3 := C0Reach.step_alu (d := { d with regs := r6c }) (regs' := r6d) (sub_fd 42 0x124)
+    (by simp [c0EvalAluOp, r6d, r6c, r6b, r6a, ha5, t6])
   let r6e := r6d.set .x15 b6b
-  have s6_4 := C0Reach.step_alu (d := { d with regs := r6d }) (regs' := r6e)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 43) (pc := 0x126)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r6e, r6d, r6c, r6b, b6b])
+  have s6_4 := C0Reach.step_alu (d := { d with regs := r6d }) (regs' := r6e) (sub_fd 43 0x126)
+    (by simp [c0EvalAluOp, r6e, r6d, r6c, r6b, b6b])
   let r6f := r6e.set .x13 p6.1
-  have s6_5 := C0Reach.step_alu (d := { d with regs := r6e }) (regs' := r6f)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 44) (pc := 0x12a)
-      (by decide) (by decide) (by decide))
+  have s6_5 := C0Reach.step_alu (d := { d with regs := r6e }) (regs' := r6f) (sub_fd 44 0x12a)
     (by simp [c0EvalAluOp, r6f, r6e, r6d, r6c, r6b, p6, feSubStepLimb, t6])
   let r6g := r6f.set .x6 p6.1
-  have s6_6 := C0Reach.step_alu (d := { d with regs := r6f }) (regs' := r6g)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 45) (pc := 0x12c)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r6g, r6f])
+  have s6_6 := C0Reach.step_alu (d := { d with regs := r6f }) (regs' := r6g) (sub_fd 45 0x12c)
+    (by simp [c0EvalAluOp, r6g, r6f])
   let r6 := r6g.set .x15 p6.2
-  have s6_7 := C0Reach.step_alu (d := { d with regs := r6g }) (regs' := r6)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 46) (pc := 0x12e)
-      (by decide) (by decide) (by decide))
+  have s6_7 := C0Reach.step_alu (d := { d with regs := r6g }) (regs' := r6) (sub_fd 46 0x12e)
     (by simp [c0EvalAluOp, r6, r6g, r6f, r6e, r6d, r6c, p6, feSubStepLimb, b6a, b6b, t6])
   let p7 := feSubStepLimb x7 y7 p6.2
   let b7a : BitVec 32 := if x7.ult p6.2 then 1#32 else 0#32
@@ -915,79 +881,45 @@ private theorem feSub_tail67 {d : MachineData 32} {a b x6 y6 x7 y7 br5 : BitVec 
   let b7b : BitVec 32 := if t7.ult y7 then 1#32 else 0#32
   let zbit : BitVec 32 := if p7.1.ult p7.2 then 1#32 else 0#32
   let kv := p7.2 + zbit
-  have s7_0 := C0Reach.step_lw (d := { d with regs := r6 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 47) (pc := 0x130)
-      (by decide) (by decide) (by decide))
+  have s7_0 := C0Reach.step_lw (d := { d with regs := r6 }) (sub_fd 47 0x130)
     (by simp [r6, r6g, r6f, r6e, r6d, r6c, r6b, r6a, ha1]) hA7 (halK a 28 halA rfl)
   let r7a := r6.set .x11 x7
-  have s7_1 := C0Reach.step_lw (d := { d with regs := r7a })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 48) (pc := 0x132)
-      (by decide) (by decide) (by decide))
+  have s7_1 := C0Reach.step_lw (d := { d with regs := r7a }) (sub_fd 48 0x132)
     (by simp [r7a, r6, r6g, r6f, r6e, r6d, r6c, r6b, r6a, ha2]) hB7 (halK b 28 halB rfl)
   let r7b := r7a.set .x12 y7
   let r7c := r7b.set .x14 b7a
-  have s7_2 := C0Reach.step_alu (d := { d with regs := r7b }) (regs' := r7c)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 49) (pc := 0x134)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r7c, r7b, r7a, r6, b7a])
+  have s7_2 := C0Reach.step_alu (d := { d with regs := r7b }) (regs' := r7c) (sub_fd 49 0x134)
+    (by simp [c0EvalAluOp, r7c, r7b, r7a, r6, b7a])
   let r7d := r7c.set .x11 t7
-  have s7_3 := C0Reach.step_alu (d := { d with regs := r7c }) (regs' := r7d)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 50) (pc := 0x138)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r7d, r7c, r7b, r7a, r6, t7])
+  have s7_3 := C0Reach.step_alu (d := { d with regs := r7c }) (regs' := r7d) (sub_fd 50 0x138)
+    (by simp [c0EvalAluOp, r7d, r7c, r7b, r7a, r6, t7])
   let r7e := r7d.set .x15 b7b
-  have s7_4 := C0Reach.step_alu (d := { d with regs := r7d }) (regs' := r7e)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 51) (pc := 0x13a)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r7e, r7d, r7c, r7b, b7b])
+  have s7_4 := C0Reach.step_alu (d := { d with regs := r7d }) (regs' := r7e) (sub_fd 51 0x13a)
+    (by simp [c0EvalAluOp, r7e, r7d, r7c, r7b, b7b])
   let r7f := r7e.set .x12 p7.1
-  have s7_5 := C0Reach.step_alu (d := { d with regs := r7e }) (regs' := r7f)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 52) (pc := 0x13e)
-      (by decide) (by decide) (by decide))
+  have s7_5 := C0Reach.step_alu (d := { d with regs := r7e }) (regs' := r7f) (sub_fd 52 0x13e)
     (by simp [c0EvalAluOp, r7f, r7e, r7d, r7c, r7b, p7, feSubStepLimb, t7])
   let r7g := r7f.set .x15 p7.2
-  have s7_6 := C0Reach.step_alu (d := { d with regs := r7f }) (regs' := r7g)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 53) (pc := 0x142)
-      (by decide) (by decide) (by decide))
+  have s7_6 := C0Reach.step_alu (d := { d with regs := r7f }) (regs' := r7g) (sub_fd 53 0x142)
     (by simp [c0EvalAluOp, r7g, r7f, r7e, r7d, r7c, p7, feSubStepLimb, b7a, b7b, t7])
   let r7h := r7g.set .x14 zbit
-  have s7_7 := C0Reach.step_alu (d := { d with regs := r7g }) (regs' := r7h)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 54) (pc := 0x144)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r7h, r7g, r7f, zbit])
+  have s7_7 := C0Reach.step_alu (d := { d with regs := r7g }) (regs' := r7h) (sub_fd 54 0x144)
+    (by simp [c0EvalAluOp, r7h, r7g, r7f, zbit])
   let r7i := r7h.set .x11 p6.1
-  have s7_8 := C0Reach.step_alu (d := { d with regs := r7h }) (regs' := r7i)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 55) (pc := 0x148)
-      (by decide) (by decide) (by decide))
+  have s7_8 := C0Reach.step_alu (d := { d with regs := r7h }) (regs' := r7i) (sub_fd 55 0x148)
     (by simp [c0EvalAluOp, r7i, r7h, r7g, r7f, r7e, r7d, r7c, r7b, r7a, r6, r6g])
   let r7 := r7i.set .x15 kv
-  have s7_9 := C0Reach.step_alu (d := { d with regs := r7i }) (regs' := r7)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 56) (pc := 0x14a)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r7, r7i, r7h, r7g, kv])
-  have s8 := C0Reach.step_jal (d := { d with regs := r7 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 57) (pc := 0x14c)
-      (by decide) (by decide) (by decide)) (by decide)
+  have s7_9 := C0Reach.step_alu (d := { d with regs := r7i }) (regs' := r7) (sub_fd 56 0x14a)
+    (by simp [c0EvalAluOp, r7, r7i, r7h, r7g, kv])
+  have s8 := C0Reach.step_jal (d := { d with regs := r7 }) (sub_fd 57 0x14c) (by decide)
   have hpc8 : Int64.ofBitVec (((Int64.ofNat 0x14c + -324).toBitVec.setWidth 32).zeroExtend 64) =
       Int64.ofNat 0x08 := by decide
   refine ⟨r7, fun r h5 h6 h11 h12 h13 h14 h15 => by
       simp [r7, r7i, r7h, r7g, r7f, r7e, r7d, r7c, r7b, r7a, r6, r6g, r6f, r6e, r6d, r6c, r6b, r6a,
         RegFile.get_set_of_ne, h5.symm, h6.symm, h11.symm, h12.symm, h13.symm, h14.symm, h15.symm],
     by simp [r7, r7i]; rfl, by simp [r7, r7i, r7h, r7g, r7f]; rfl, by simp [r7]; rfl, ?_⟩
-  have hall :=
-    s6_0.trans_eq (c0_nextPc_eq_state (by decide))
-    (s6_1.trans_eq (c0_nextPc_eq_state (by decide))
-    (s6_2.trans_eq (c0_nextPc_eq_state (by decide))
-    (s6_3.trans_eq (c0_nextPc_eq_state (by decide))
-    (s6_4.trans_eq (c0_nextPc_eq_state (by decide))
-    (s6_5.trans_eq (c0_nextPc_eq_state (by decide))
-    (s6_6.trans_eq (c0_nextPc_eq_state (by decide))
-    (s6_7.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7_0.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7_1.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7_2.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7_3.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7_4.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7_5.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7_6.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7_7.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7_8.trans_eq (c0_nextPc_eq_state (by decide))
-    (s7_9.trans_eq (c0_nextPc_eq_state (by decide)) s8)))))))))))))))))
+  have hall := s6_0 ▸₀ s6_1 ▸₀ s6_2 ▸₀ s6_3 ▸₀ s6_4 ▸₀ s6_5 ▸₀ s6_6 ▸₀ s6_7 ▸₀
+    s7_0 ▸₀ s7_1 ▸₀ s7_2 ▸₀ s7_3 ▸₀ s7_4 ▸₀ s7_5 ▸₀ s7_6 ▸₀ s7_7 ▸₀ s7_8 ▸₀ s7_9 ▸₀ s8
   refine hall.cast (by simp only [RegFile.set_x0, hpc8]) ?_
   simp only [List.cons_append, List.nil_append]
   rfl
@@ -1019,179 +951,111 @@ theorem feSub_reach {d : MachineData 32} {out a b retPc : BitVec 32}
   all_goals try simp at hys
   have halK : ∀ (base : BitVec 32) (k : Nat), base.toNat % 4 = 0 → k % 4 = 0 →
       (base + BitVec.ofNat 32 k).toNat % 4 = 0 := fun base k hb hk => by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   obtain ⟨b0, hb0⟩ : ∃ v : BitVec 32, (if x0.ult y0 then 1#32 else 0#32) = v := ⟨_, rfl⟩
   obtain ⟨u0, hu0⟩ : ∃ v : BitVec 32, x0 - y0 = v := ⟨_, rfl⟩
-  have s0a := C0Reach.step_lw (d := d)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 0) (pc := 0xac)
-      (by decide) (by decide) (by decide)) (by simp [ha1]) (by simpa using hA 0 (by simp)) halA
+  have s0a := C0Reach.step_lw (d := d) (sub_fd 0 0xac) (by simp [ha1])
+    (by simpa using hA 0 (by simp)) halA
   let r0a := d.regs.set .x13 x0
-  have s0b := C0Reach.step_lw (d := { d with regs := r0a })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 1) (pc := 0xae)
-      (by decide) (by decide) (by decide)) (by simp [r0a, ha2]) (by simpa using hB 0 (by simp)) halB
+  have s0b := C0Reach.step_lw (d := { d with regs := r0a }) (sub_fd 1 0xae) (by simp [r0a, ha2])
+    (by simpa using hB 0 (by simp)) halB
   let r0b := r0a.set .x14 y0
   let r0c := r0b.set .x15 b0
-  have s0c := C0Reach.step_alu (d := { d with regs := r0b }) (regs' := r0c)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 2) (pc := 0xb0)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r0c, r0b, r0a, hb0])
+  have s0c := C0Reach.step_alu (d := { d with regs := r0b }) (regs' := r0c) (sub_fd 2 0xb0)
+    (by simp [c0EvalAluOp, r0c, r0b, r0a, hb0])
   let r0 := r0c.set .x8 u0
-  have s0d := C0Reach.step_alu (d := { d with regs := r0c }) (regs' := r0)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 3) (pc := 0xb4)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, r0, r0c, r0b, r0a, hu0])
+  have s0d := C0Reach.step_alu (d := { d with regs := r0c }) (regs' := r0) (sub_fd 3 0xb4)
+    (by simp [c0EvalAluOp, r0, r0c, r0b, r0a, hu0])
+  have hmid (r : RegFile 32) {ai bi br : BitVec 32} (k0 pc : Nat) (rd : Reg) (off : Int64)
+      (ha1' : r.get .x11 = a) (ha2' : r.get .x12 = b) (ha5' : r.get .x15 = br)
+      (hAi : HasWord32 d.dmem (a + off.toBitVec.setWidth 32) ai)
+      (hBi : HasWord32 d.dmem (b + off.toBitVec.setWidth 32) bi)
+      (halA' : (a + off.toBitVec.setWidth 32).toNat % 4 = 0)
+      (halB' : (b + off.toBitVec.setWidth 32).toNat % 4 = 0)
+      (hpc : pc + 20 < 2 ^ 32 := by decide)
+      (hrd : rd ≠ .x0 ∧ rd ≠ .x5 ∧ rd ≠ .x13 ∧ rd ≠ .x14 ∧ rd ≠ .x15 ∧ rd ≠ .x11 ∧ rd ≠ .x12 :=
+        by decide)
+      (hk0 : k0 < feSubBlock.length := by decide) (hk1 : k0 + 1 < feSubBlock.length := by decide)
+      (hk2 : k0 + 2 < feSubBlock.length := by
+        decide) (hk3 : k0 + 3 < feSubBlock.length := by decide)
+      (hk4 : k0 + 4 < feSubBlock.length := by
+        decide) (hk5 : k0 + 5 < feSubBlock.length := by decide)
+      (hk6 : k0 + 6 < feSubBlock.length := by decide)
+      (hp0 : 2 * (0xac / 2) + blockOff feSubBlock k0 = pc := by decide)
+      (hp1 : 2 * (0xac / 2) + blockOff feSubBlock (k0 + 1) = pc + 2 := by decide)
+      (hp2 : 2 * (0xac / 2) + blockOff feSubBlock (k0 + 2) = pc + 4 := by decide)
+      (hp3 : 2 * (0xac / 2) + blockOff feSubBlock (k0 + 3) = pc + 8 := by decide)
+      (hp4 : 2 * (0xac / 2) + blockOff feSubBlock (k0 + 4) = pc + 10 := by decide)
+      (hp5 : 2 * (0xac / 2) + blockOff feSubBlock (k0 + 5) = pc + 14 := by decide)
+      (hp6 : 2 * (0xac / 2) + blockOff feSubBlock (k0 + 6) = pc + 18 := by decide)
+      (ho0 : feSubBlock[k0]'hk0 = (2, ⟨.LW .x13 ⟨.x11, .int64 off⟩⟩) := by decide)
+      (ho1 : feSubBlock[k0 + 1]'hk1 = (2, ⟨.LW .x14 ⟨.x12, .int64 off⟩⟩) := by decide)
+      (ho2 : feSubBlock[k0 + 2]'hk2 = (4, ⟨.SLTU .x5 .x13 .x15⟩) := by decide)
+      (ho3 : feSubBlock[k0 + 3]'hk3 = (2, ⟨.SUB .x13 .x13 .x15⟩) := by decide)
+      (ho4 : feSubBlock[k0 + 4]'hk4 = (4, ⟨.SLTU .x15 .x13 .x14⟩) := by decide)
+      (ho5 : feSubBlock[k0 + 5]'hk5 = (4, ⟨.SUB rd .x13 .x14⟩) := by decide)
+      (ho6 : feSubBlock[k0 + 6]'hk6 = (2, ⟨.ADD .x15 .x15 .x5⟩) := by decide) :
+      let p := feSubStepLimb ai bi br
+      ∃ r', (∀ reg, reg ≠ .x5 → reg ≠ .x13 → reg ≠ .x14 → reg ≠ .x15 → reg ≠ rd →
+          r'.get reg = r.get reg) ∧ r'.get rd = p.1 ∧ r'.get .x15 = p.2 ∧
+        C0Reach ⟨{ d with regs := r }, Int64.ofNat pc⟩ ⟨{ d with regs :=
+          r' }, Int64.ofNat (pc + 20)⟩
+          [ .fetch (BitVec.ofNat 32 pc) 2, .load (a + off.toBitVec.setWidth 32) .W32
+          , .fetch (BitVec.ofNat 32 (pc + 2)) 2, .load (b + off.toBitVec.setWidth 32) .W32
+          , .fetch (BitVec.ofNat 32 (pc + 4)) 4, .fetch (BitVec.ofNat 32 (pc + 8)) 2
+          , .fetch (BitVec.ofNat 32 (pc + 10)) 4, .fetch (BitVec.ofNat 32 (pc + 14)) 4
+          , .fetch (BitVec.ofNat 32 (pc + 18)) 2 ] :=
+    feSub_mid_step (d := { d with regs := r })
+      (ho0 ▸ sub_fd k0 pc hk0 hp0 (by omega)) (ho1 ▸ sub_fd (k0 + 1) (pc + 2) hk1 hp1 (by omega))
+      (ho2 ▸ sub_fd (k0 + 2) (pc + 4) hk2 hp2 (by omega))
+      (ho3 ▸ sub_fd (k0 + 3) (pc + 8) hk3 hp3 (by omega))
+      (ho4 ▸ sub_fd (k0 + 4) (pc + 10) hk4 hp4 (by omega))
+      (ho5 ▸ sub_fd (k0 + 5) (pc + 14) hk5 hp5 (by omega))
+      (ho6 ▸ sub_fd (k0 + 6) (pc + 18) hk6 hp6 (by omega))
+      hpc hrd ha1' ha2' ha5' hAi hBi halA' halB'
   obtain ⟨p1, hp1⟩ : ∃ p, feSubStepLimb x1 y1 b0 = p := ⟨_, rfl⟩
-  obtain ⟨r1, h1eq, h1s1, h1br, s1⟩ := feSub_mid_step (d := { d with regs := r0 })
-    (ai := x1) (bi := y1) (br := b0) (pc := 0xb8) (rd := .x9) (off := 4)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 4) (pc := 0xb8)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 5) (pc := 0xba)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 6) (pc := 0xbc)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 7) (pc := 0xc0)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 8) (pc := 0xc2)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 9) (pc := 0xc6)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 10) (pc := 0xca)
-      (by decide) (by decide) (by decide))
-    (by decide) (by decide) (by simp [r0, r0c, r0b, r0a, ha1]) (by simp [r0, r0c, r0b, r0a, ha2])
+  obtain ⟨r1, h1eq, h1s1, h1br, s1⟩ := hmid r0 (ai := x1) (bi := y1) (br := b0) 4 0xb8 .x9 4
+    (by simp [r0, r0c, r0b, r0a, ha1]) (by simp [r0, r0c, r0b, r0a, ha2])
     (by simp [r0, r0c]) (hA 1 (by simp)) (hB 1 (by simp)) (halK a 4 halA rfl) (halK b 4 halB rfl)
   rw [hp1] at h1s1 h1br
+  have hr1_ab : r1.get .x11 = a ∧ r1.get .x12 = b :=
+    ⟨by rw [h1eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide)]; simp [r0, r0c,
+      r0b, r0a, ha1],
+     by rw [h1eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide)]; simp [r0, r0c,
+       r0b, r0a, ha2]⟩
   obtain ⟨p2, hp2⟩ : ∃ p, feSubStepLimb x2 y2 p1.2 = p := ⟨_, rfl⟩
-  obtain ⟨r2, h2eq, h2gp, h2br, s2⟩ := feSub_mid_step (d := { d with regs := r1 })
-    (ai := x2) (bi := y2) (br := p1.2) (pc := 0xcc) (rd := .x3) (off := 8)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 11) (pc := 0xcc)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 12) (pc := 0xce)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 13) (pc := 0xd0)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 14) (pc := 0xd4)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 15) (pc := 0xd6)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 16) (pc := 0xda)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 17) (pc := 0xde)
-      (by decide) (by decide) (by decide))
-    (by decide) (by decide)
-    (by
-
-      rw [h1eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide)]
-
-      simp [r0, r0c, r0b, r0a, ha1])
-    (by
-
-      rw [h1eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide)]
-
-      simp [r0, r0c, r0b, r0a, ha2])
-    h1br (hA 2 (by simp)) (hB 2 (by simp)) (halK a 8 halA rfl) (halK b 8 halB rfl)
+  obtain ⟨r2, h2eq, h2gp, h2br, s2⟩ := hmid r1 (ai := x2) (bi := y2) (br := p1.2) 11 0xcc .x3 8
+    hr1_ab.1 hr1_ab.2 h1br (hA 2 (by simp)) (hB 2 (by simp)) (halK a 8 halA rfl) (halK b 8 halB rfl)
   rw [hp2] at h2gp h2br
+  have hr2_ab : r2.get .x11 = a ∧ r2.get .x12 = b :=
+    ⟨by rw [h2eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide), hr1_ab.1],
+     by rw [h2eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide), hr1_ab.2]⟩
   obtain ⟨p3, hp3⟩ : ∃ p, feSubStepLimb x3 y3 p2.2 = p := ⟨_, rfl⟩
-  obtain ⟨r3, h3eq, h3tp, h3br, s3⟩ := feSub_mid_step (d := { d with regs := r2 })
-    (ai := x3) (bi := y3) (br := p2.2) (pc := 0xe0) (rd := .x4) (off := 12)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 18) (pc := 0xe0)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 19) (pc := 0xe2)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 20) (pc := 0xe4)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 21) (pc := 0xe8)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 22) (pc := 0xea)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 23) (pc := 0xee)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 24) (pc := 0xf2)
-      (by decide) (by decide) (by decide))
-    (by decide) (by decide)
-    (by
-      rw [h2eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h1eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide)]
-      simp [r0, r0c, r0b, r0a, ha1])
-    (by
-      rw [h2eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h1eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide)]
-      simp [r0, r0c, r0b, r0a, ha2])
-    h2br (hA 3 (by simp)) (hB 3 (by simp)) (halK a 12 halA rfl) (halK b 12 halB rfl)
+  obtain ⟨r3, h3eq, h3tp, h3br, s3⟩ := hmid r2 (ai := x3) (bi := y3) (br := p2.2) 18 0xe0 .x4 12
+    hr2_ab.1 hr2_ab.2 h2br (hA 3 (by simp)) (hB 3 (by simp)) (halK a 12 halA rfl)
+      (halK b 12 halB rfl)
   rw [hp3] at h3tp h3br
+  have hr3_ab : r3.get .x11 = a ∧ r3.get .x12 = b :=
+    ⟨by rw [h3eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide), hr2_ab.1],
+     by rw [h3eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide), hr2_ab.2]⟩
   obtain ⟨p4, hp4⟩ : ∃ p, feSubStepLimb x4 y4 p3.2 = p := ⟨_, rfl⟩
-  obtain ⟨r4, h4eq, h4x26, h4br, s4⟩ := feSub_mid_step (d := { d with regs := r3 })
-    (ai := x4) (bi := y4) (br := p3.2) (pc := 0xf4) (rd := .x26) (off := 16)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 25) (pc := 0xf4)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 26) (pc := 0xf6)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 27) (pc := 0xf8)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 28) (pc := 0xfc)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 29) (pc := 0xfe)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 30) (pc := 0x102)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 31) (pc := 0x106)
-      (by decide) (by decide) (by decide))
-    (by decide) (by decide)
-    (by
-      rw [h3eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h2eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h1eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide)]
-      simp [r0, r0c, r0b, r0a, ha1])
-    (by
-      rw [h3eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h2eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h1eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide)]
-      simp [r0, r0c, r0b, r0a, ha2])
-    h3br (hA 4 (by simp)) (hB 4 (by simp)) (halK a 16 halA rfl) (halK b 16 halB rfl)
+  obtain ⟨r4, h4eq, h4x26, h4br, s4⟩ := hmid r3 (ai := x4) (bi := y4) (br := p3.2) 25 0xf4 .x26 16
+    hr3_ab.1 hr3_ab.2 h3br (hA 4 (by simp)) (hB 4 (by simp)) (halK a 16 halA rfl)
+      (halK b 16 halB rfl)
   rw [hp4] at h4x26 h4br
+  have hr4_ab : r4.get .x11 = a ∧ r4.get .x12 = b :=
+    ⟨by rw [h4eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide), hr3_ab.1],
+     by rw [h4eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide), hr3_ab.2]⟩
   obtain ⟨p5, hp5⟩ : ∃ p, feSubStepLimb x5 y5 p4.2 = p := ⟨_, rfl⟩
-  obtain ⟨r5, h5eq, h5x27, h5br, s5⟩ := feSub_mid_step (d := { d with regs := r4 })
-    (ai := x5) (bi := y5) (br := p4.2) (pc := 0x108) (rd := .x27) (off := 20)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 32) (pc := 0x108)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 33) (pc := 0x10a)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 34) (pc := 0x10c)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 35) (pc := 0x110)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 36) (pc := 0x112)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 37) (pc := 0x116)
-      (by decide) (by decide) (by decide))
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) feSubBlock_ok (k := 38) (pc := 0x11a)
-      (by decide) (by decide) (by decide))
-    (by decide) (by decide)
-    (by
-      rw [h4eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h3eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h2eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h1eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide)]
-      simp [r0, r0c, r0b, r0a, ha1])
-    (by
-      rw [h4eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h3eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h2eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h1eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide)]
-      simp [r0, r0c, r0b, r0a, ha2])
-    h4br (hA 5 (by simp)) (hB 5 (by simp)) (halK a 20 halA rfl) (halK b 20 halB rfl)
+  obtain ⟨r5, h5eq, h5x27, h5br, s5⟩ := hmid r4 (ai := x5) (bi := y5) (br := p4.2) 32 0x108 .x27 20
+    hr4_ab.1 hr4_ab.2 h4br (hA 5 (by simp)) (hB 5 (by simp)) (halK a 20 halA rfl)
+      (halK b 20 halB rfl)
   rw [hp5] at h5x27 h5br
   have hr5_a : r5.get .x11 = a := by
-    rw [h5eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h4eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h3eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h2eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h1eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide)]
-    simp [r0, r0c, r0b, r0a, ha1]
+    rw [h5eq .x11 (by decide) (by decide) (by decide) (by decide) (by decide), hr4_ab.1]
   have hr5_b : r5.get .x12 = b := by
-    rw [h5eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h4eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h3eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h2eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h1eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide)]
-    simp [r0, r0c, r0b, r0a, ha2]
+    rw [h5eq .x12 (by decide) (by decide) (by decide) (by decide) (by decide), hr4_ab.2]
   obtain ⟨p6, hp6⟩ : ∃ p, feSubStepLimb x6 y6 p5.2 = p := ⟨_, rfl⟩
   obtain ⟨p7, hp7⟩ : ∃ p, feSubStepLimb x7 y7 p6.2 = p := ⟨_, rfl⟩
   obtain ⟨kv, hkv_eq⟩ : ∃ v, p7.2 + (if p7.1.ult p7.2 then 1#32 else 0#32) = v := ⟨_, rfl⟩
@@ -1202,64 +1066,37 @@ theorem feSub_reach {d : MachineData 32} {out a b retPc : BitVec 32}
   rw [hp6] at hr7_a1 hr7_a2 hr7_a5
   rw [hp7] at hr7_a2 hr7_a5
   rw [hkv_eq] at hr7_a5
-  have hr7_sp : r7.get .x2 = d.regs.get .x2 := by
-    rw [hr7_base .x2 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide),
-      h5eq .x2 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h4eq .x2 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h3eq .x2 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h2eq .x2 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h1eq .x2 (by decide) (by decide) (by decide) (by decide) (by decide)]
-    simp [r0, r0c, r0b, r0a]
+  have hr7_p (r : Reg) (h3 : r ≠ .x3 := by decide) (h4 : r ≠ .x4 := by decide)
+      (h5 : r ≠ .x5 := by decide) (h6 : r ≠ .x6 := by decide) (h9 : r ≠ .x9 := by decide)
+      (h11 : r ≠ .x11 := by decide) (h12 : r ≠ .x12 := by decide) (h13 : r ≠ .x13 := by decide)
+      (h14 : r ≠ .x14 := by decide) (h15 : r ≠ .x15 := by decide) (h26 : r ≠ .x26 := by decide)
+      (h27 : r ≠ .x27 := by decide) : r7.get r = r0.get r := by
+    rw [hr7_base r h5 h6 h11 h12 h13 h14 h15, h5eq r h5 h13 h14 h15 h27,
+      h4eq r h5 h13 h14 h15 h26, h3eq r h5 h13 h14 h15 h4, h2eq r h5 h13 h14 h15 h3,
+      h1eq r h5 h13 h14 h15 h9]
+  have h7b (r : Reg) (h5 : r ≠ .x5 := by decide) (h6 : r ≠ .x6 := by decide)
+      (h11 : r ≠ .x11 := by decide) (h12 : r ≠ .x12 := by decide) (h13 : r ≠ .x13 := by decide)
+      (h14 : r ≠ .x14 := by decide) (h15 : r ≠ .x15 := by decide) : r7.get r = r5.get r :=
+    hr7_base r h5 h6 h11 h12 h13 h14 h15
+  have hr7_sp : r7.get .x2 = d.regs.get .x2 := by rw [hr7_p .x2]; simp [r0, r0c, r0b, r0a]
   obtain ⟨dm', r', hdm', hra0, hrra, hrsp, _, _, _, s9⟩ := foldSub_reach
     (d := { d with regs := r7 }) (out := out) (retPc := retPc)
     (u0 := u0) (u1 := p1.1) (u2 := p2.1) (u3 := p3.1) (u4 := p4.1) (u5 := p5.1)
     (u6 := p6.1) (u7 := p7.1) (k := kv) (old := old) (R := R)
-    (by
-      rw [hr7_base .x10 (by decide) (by decide) (by decide) (by decide)
-        (by decide) (by decide) (by decide),
-        h5eq .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h4eq .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h3eq .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h2eq .x10 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h1eq .x10 (by decide) (by decide) (by decide) (by decide) (by decide)]
-      simp [r0, r0c, r0b, r0a, ha0])
-    (by
-      rw [hr7_base .x1 (by decide) (by decide) (by decide) (by decide)
-        (by decide) (by decide) (by decide),
-        h5eq .x1 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h4eq .x1 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h3eq .x1 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h2eq .x1 (by decide) (by decide) (by decide) (by decide) (by decide),
-        h1eq .x1 (by decide) (by decide) (by decide) (by decide) (by decide)]
-      simp [r0, r0c, r0b, r0a, hra])
-    (by rw [hr7_base .x8 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide),
-      h5eq .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h4eq .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h3eq .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h2eq .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
-      h1eq .x8 (by decide) (by decide) (by decide) (by decide) (by decide)]; simp [r0])
-    (by rw [hr7_base .x9 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide),
-      h5eq .x9 (by decide) (by decide) (by decide) (by decide) (by decide),
+    (by rw [hr7_p .x10]; simp [r0, r0c, r0b, r0a, ha0])
+    (by rw [hr7_p .x1]; simp [r0, r0c, r0b, r0a, hra])
+    (by rw [hr7_p .x8]; simp [r0])
+    (by rw [h7b .x9, h5eq .x9 (by decide) (by decide) (by decide) (by decide) (by decide),
       h4eq .x9 (by decide) (by decide) (by decide) (by decide) (by decide),
       h3eq .x9 (by decide) (by decide) (by decide) (by decide) (by decide),
       h2eq .x9 (by decide) (by decide) (by decide) (by decide) (by decide), h1s1])
-    (by rw [hr7_base .x3 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide),
-      h5eq .x3 (by decide) (by decide) (by decide) (by decide) (by decide),
+    (by rw [h7b .x3, h5eq .x3 (by decide) (by decide) (by decide) (by decide) (by decide),
       h4eq .x3 (by decide) (by decide) (by decide) (by decide) (by decide),
       h3eq .x3 (by decide) (by decide) (by decide) (by decide) (by decide), h2gp])
-    (by rw [hr7_base .x4 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide),
-      h5eq .x4 (by decide) (by decide) (by decide) (by decide) (by decide),
+    (by rw [h7b .x4, h5eq .x4 (by decide) (by decide) (by decide) (by decide) (by decide),
       h4eq .x4 (by decide) (by decide) (by decide) (by decide) (by decide), h3tp])
-    (by rw [hr7_base .x26 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide),
-      h5eq .x26 (by decide) (by decide) (by decide) (by decide) (by decide), h4x26])
-    (by rw [hr7_base .x27 (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide), h5x27])
+    (by rw [h7b .x26, h5eq .x26 (by decide) (by decide) (by decide) (by decide) (by decide), h4x26])
+    (by rw [h7b .x27, h5x27])
     hr7_a1 hr7_a2 hr7_a5 halO hret hold hmem
   have hb0_le : b0.toNat ≤ 1 := by rw [← hb0, bv32_ult_toNat]; split <;> omega
   have e0 : u0.toNat + y0.toNat = x0.toNat + b0.toNat * 2 ^ 32 := by
@@ -1267,25 +1104,32 @@ theorem feSub_reach {d : MachineData 32} {out a b retPc : BitVec 32}
     exact bv32_sub_borrow x0 y0
   have ⟨hb1_le, e1⟩ :
     p1.2.toNat ≤ 1 ∧ p1.1.toNat + y1.toNat + b0.toNat = x1.toNat + p1.2.toNat * 2 ^ 32 := by
-    rw [← hp1]; exact feSubStepLimb_spec x1 y1 b0 hb0_le
+    rw [← hp1]
+    exact feSubStepLimb_spec x1 y1 b0 hb0_le
   have ⟨hb2_le, e2⟩ :
     p2.2.toNat ≤ 1 ∧ p2.1.toNat + y2.toNat + p1.2.toNat = x2.toNat + p2.2.toNat * 2 ^ 32 := by
-    rw [← hp2]; exact feSubStepLimb_spec x2 y2 p1.2 hb1_le
+    rw [← hp2]
+    exact feSubStepLimb_spec x2 y2 p1.2 hb1_le
   have ⟨hb3_le, e3⟩ :
     p3.2.toNat ≤ 1 ∧ p3.1.toNat + y3.toNat + p2.2.toNat = x3.toNat + p3.2.toNat * 2 ^ 32 := by
-    rw [← hp3]; exact feSubStepLimb_spec x3 y3 p2.2 hb2_le
+    rw [← hp3]
+    exact feSubStepLimb_spec x3 y3 p2.2 hb2_le
   have ⟨hb4_le, e4⟩ :
     p4.2.toNat ≤ 1 ∧ p4.1.toNat + y4.toNat + p3.2.toNat = x4.toNat + p4.2.toNat * 2 ^ 32 := by
-    rw [← hp4]; exact feSubStepLimb_spec x4 y4 p3.2 hb3_le
+    rw [← hp4]
+    exact feSubStepLimb_spec x4 y4 p3.2 hb3_le
   have ⟨hb5_le, e5⟩ :
     p5.2.toNat ≤ 1 ∧ p5.1.toNat + y5.toNat + p4.2.toNat = x5.toNat + p5.2.toNat * 2 ^ 32 := by
-    rw [← hp5]; exact feSubStepLimb_spec x5 y5 p4.2 hb4_le
+    rw [← hp5]
+    exact feSubStepLimb_spec x5 y5 p4.2 hb4_le
   have ⟨hb6_le, e6⟩ :
     p6.2.toNat ≤ 1 ∧ p6.1.toNat + y6.toNat + p5.2.toNat = x6.toNat + p6.2.toNat * 2 ^ 32 := by
-    rw [← hp6]; exact feSubStepLimb_spec x6 y6 p5.2 hb5_le
+    rw [← hp6]
+    exact feSubStepLimb_spec x6 y6 p5.2 hb5_le
   have ⟨hb7_le, e7⟩ :
     p7.2.toNat ≤ 1 ∧ p7.1.toNat + y7.toNat + p6.2.toNat = x7.toNat + p7.2.toNat * 2 ^ 32 := by
-    rw [← hp7]; exact feSubStepLimb_spec x7 y7 p6.2 hb6_le
+    rw [← hp7]
+    exact feSubStepLimb_spec x7 y7 p6.2 hb6_le
   have ⟨hu_eq, hb7_eq⟩ := feSub_nat_arith u0.isLt p1.1.isLt p2.1.isLt p3.1.isLt p4.1.isLt
     p5.1.isLt p6.1.isLt p7.1.isLt hb7_le e0 e1 e2 e3 e4 e5 e6 e7
   have hu_eval : eval8 [u0, p1.1, p2.1, p3.1, p4.1, p5.1, p6.1, p7.1] =
@@ -1346,13 +1190,8 @@ theorem feSub_reach {d : MachineData 32} {out a b retPc : BitVec 32}
     exact hadd _ _ hK2
   refine ⟨foldSubLimbs u0 p1.1 p2.1 p3.1 p4.1 p5.1 p6.1 p7.1 kv, dm', r', rfl, heval, hdm',
     hra0, hrra, by rw [hrsp, hr7_sp], ?_⟩
-  have hall :=
-    s0a.trans_eq (c0_nextPc_eq_state (by decide))
-    (s0b.trans_eq (c0_nextPc_eq_state (by decide))
-    (s0c.trans_eq (c0_nextPc_eq_state (by decide))
-    (s0d.trans_eq (c0_nextPc_eq_state (by decide))
-    (s1.trans_eq rfl (s2.trans_eq rfl (s3.trans_eq rfl (s4.trans_eq rfl (s5.trans_eq rfl
-    (s67.trans_eq rfl s9)))))))))
+  have hall := s0a ▸₀ s0b ▸₀ s0c ▸₀ s0d ▸₀ (s1.trans_eq rfl (s2.trans_eq rfl (s3.trans_eq rfl
+    (s4.trans_eq rfl (s5.trans_eq rfl (s67.trans_eq rfl s9))))))
   refine hall.cast rfl ?_
   simp only [feSubLeak, List.cons_append, List.nil_append]
   rfl
