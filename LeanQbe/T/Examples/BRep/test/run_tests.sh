@@ -327,12 +327,71 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -DBREP_EXPECT_WE
   -o "$BUILD_DIR/verified_vkernel_curved_bool_weaklink_test"
 "$BUILD_DIR/verified_vkernel_curved_bool_weaklink_test"
 
-echo "=== 2u. Building unified libvbrep.a (20 B-Rep .o / 281 syms) & running 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
+echo "=== 2t5. Emitting & running Tracks A-D verified x86-64 E2E suites (Fillet v2, StepImport, NurbsSsi, CurvedEval, FlintQqbar escalation, FreeformProd, HLR v2) ==="
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_fillet_v2_e2e_test.c" "$VKF_O" \
+  -o "$BUILD_DIR/verified_vkernel_fillet_v2_e2e_test" -lm
+"$BUILD_DIR/verified_vkernel_fillet_v2_e2e_test"
+
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64_VKERNEL_HLR \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_hlr_v2_e2e_test.c" "$VKHLR_O" \
+  -o "$BUILD_DIR/verified_vkernel_hlr_v2_e2e_test"
+"$BUILD_DIR/verified_vkernel_hlr_v2_e2e_test"
+
+STEPIMP_S="$BUILD_DIR/verified_brep_step_import_x64.S"
+STEPIMP_O="$BUILD_DIR/verified_brep_step_import_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitStepImportAsm.lean --out "$STEPIMP_S" --stats)
+gcc -c "$STEPIMP_S" -o "$STEPIMP_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_step_import_e2e_test.c" "$STEPIMP_O" \
+  -o "$BUILD_DIR/verified_step_import_e2e_test"
+"$BUILD_DIR/verified_step_import_e2e_test"
+
+NURBS_S="$BUILD_DIR/verified_brep_nurbs_ssi_x64.S"
+NURBS_O="$BUILD_DIR/verified_brep_nurbs_ssi_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitNurbsSsiAsm.lean --out "$NURBS_S" --stats)
+gcc -c "$NURBS_S" -o "$NURBS_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_nurbs_ssi_e2e_test.c" "$NURBS_O" \
+  -o "$BUILD_DIR/verified_nurbs_ssi_e2e_test"
+"$BUILD_DIR/verified_nurbs_ssi_e2e_test"
+
+VKCE_S="$BUILD_DIR/verified_brep_vkernel_curved_eval_x64.S"
+VKCE_O="$BUILD_DIR/verified_brep_vkernel_curved_eval_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelCurvedEvalAsm.lean --out "$VKCE_S" --stats)
+gcc -c "$VKCE_S" -o "$VKCE_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_VKCE_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_curved_eval_e2e_test.c" "$VKCE_O" \
+  -o "$BUILD_DIR/verified_vkernel_curved_eval_e2e_test"
+"$BUILD_DIR/verified_vkernel_curved_eval_e2e_test"
+
+FLINTQ_S="$BUILD_DIR/verified_flint_qqbar_x64.S"
+FLINTQ_O="$BUILD_DIR/verified_flint_qqbar_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitFlintQqbarAsm.lean --out "$FLINTQ_S" --stats)
+gcc -c "$FLINTQ_S" -o "$FLINTQ_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_flint_escalation_e2e_test.c" "$VKALG_O" "$FLINTQ_O" \
+  -o "$BUILD_DIR/verified_flint_escalation_e2e_test"
+"$BUILD_DIR/verified_flint_escalation_e2e_test"
+
+FFP_S="$BUILD_DIR/verified_brep_freeform_prod_x64.S"
+FFP_O="$BUILD_DIR/verified_brep_freeform_prod_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitFreeformProdAsm.lean --out "$FFP_S" --stats)
+gcc -c "$FFP_S" -o "$FFP_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64_FREEFORM_PROD \
+  -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_freeform_prod_e2e_test.c" "$FFP_O" \
+  -o "$BUILD_DIR/verified_freeform_prod_e2e_test"
+"$BUILD_DIR/verified_freeform_prod_e2e_test"
+
+echo "=== 2u. Building unified libvbrep.a (24 B-Rep .o / 312 syms) & running 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
 V5D_OBJS="$BUILD_DIR/v5d_x64_objs"
 mkdir -p "$V5D_OBJS" "$BUILD_DIR/v5d_fuzz_step"
 for f in "$PPROD_O" "$XFORM_O" "$MINKP_O" "$PBT_O" "$VKPOLY_O" "$VKALG_O" \
-         "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$VKAX_O" "$VKCB_O" "$VKCAD3D_O" \
-         "$VKHLR_O" "$VKF_O" "$STEP_EXP_O" "$STEPV3_O" "$STEP_VER_O" "$BSP3D_O" "$DCEL_O"; do
+         "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$VKAX_O" "$VKCB_O" "$VKCE_O" "$VKCAD3D_O" \
+         "$VKHLR_O" "$VKF_O" "$STEP_EXP_O" "$STEPV3_O" "$STEP_VER_O" "$STEPIMP_O" \
+         "$NURBS_O" "$FFP_O" "$BSP3D_O" "$DCEL_O"; do
   ln -sf "$f" "$V5D_OBJS/$(basename "$f")"
 done
 ln -sf "$VKSSI_O" "$V5D_OBJS/verified_brep_vkernel_curved_ssi_x64.o"

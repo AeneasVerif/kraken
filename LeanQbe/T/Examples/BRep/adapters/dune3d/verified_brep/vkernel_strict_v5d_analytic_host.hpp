@@ -1095,7 +1095,12 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
         vb.sol.prim_kind = full_360 ? AnalyticPrimKind::TORUS : AnalyticPrimKind::REVOLVE_2D;
         vb.sol.exact_volume = (sweep_rad / (2.0 * kPiV5d)) * (2.0 * kPiV5d * kPiV5d * Rm * rm * rm);
         for (int k = 0; k < 3; k++) { vb.sol.orig[k] = ctr[k]; vb.sol.u[k] = rd[k]; vb.sol.v[k] = td[k]; vb.sol.w[k] = ad[k]; }
-        vb.sol.r1 = Rm; vb.sol.r2 = rm;
+        vb.sol.r1 = Rm; vb.sol.r2 = full_360 ? rm : sweep_rad;
+        if (!full_360) {
+            AnalyticLoop2D clp = in_loop;
+            clp.cx = Rm; clp.cy = 0.0; clp.r = rm;
+            vb.sol.extrude_loops = {clp};
+        }
         if (full_360) {
             vb.sol.csg_coord_scale = cs;
             vb.sol.csg_surfs = {vb.sol.surfs[s_tor]};
@@ -1505,6 +1510,8 @@ inline bool produce_analytic_revolve(const AnalyticLoop2D &in_loop,
     }
     vb.sol.exact_volume = std::abs(vol_acc) * 0.5 * sweep_rad;
     vb.sol.prim_kind = AnalyticPrimKind::REVOLVE_2D;
+    vb.sol.extrude_loops = {in_loop};
+    vb.sol.r2 = full_360 ? (2.0 * kPiV5d) : sweep_rad;
     for (int k = 0; k < 3; k++) { vb.sol.orig[k] = ax_o[k]; vb.sol.u[k] = rd[k]; vb.sol.v[k] = td[k]; vb.sol.w[k] = ad[k]; }
     /* [P0-2] Detect pure solid full-360 cylinder or cone frustum ONLY when ALL 3 preconditions hold:
      *   1. Exactly 3 surfaces total (`vb.sol.surfs.size() == 3`),

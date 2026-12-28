@@ -41,12 +41,16 @@ STRICT_VERIFIED_OBJS := \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_analytic_bool_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_analytic_xform_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_curved_bool_x64.o \
+	$(STRICT_OBJ_DIR)/verified_brep_vkernel_curved_eval_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_cad3d_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_step_export_x64.o \
 	$(STRICT_OBJ_DIR)/verified_brep_step_export_v3_x64.o \
-	$(STRICT_OBJ_DIR)/verified_brep_step_verify_x64.o
+	$(STRICT_OBJ_DIR)/verified_brep_step_verify_x64.o \
+	$(STRICT_OBJ_DIR)/verified_brep_step_import_x64.o \
+	$(STRICT_OBJ_DIR)/verified_brep_nurbs_ssi_x64.o \
+	$(STRICT_OBJ_DIR)/verified_brep_freeform_prod_x64.o
 
 STRICT_HEADERS := \
 	verified_brep/vkernel_strict_host.hpp \
@@ -57,10 +61,14 @@ STRICT_HEADERS := \
 	verified_brep/vkernel_strict_v5d_gc_geom.hpp \
 	verified_brep/vkernel_strict_v5d_gc_ssi.hpp \
 	verified_brep/vkernel_strict_v5d_gc_arrange.hpp \
+	verified_brep/vkernel_strict_v5d_curved_eval_bridge.hpp \
 	verified_brep/vkernel_strict_v5d_xform_host.hpp \
 	verified_brep/vkernel_strict_v5d_bool_host.hpp \
 	verified_brep/vkernel_strict_v5d_curved_ops.hpp \
 	verified_brep/vkernel_strict_v5d_general_curved.hpp \
+	verified_brep/vkernel_strict_step_import_host.hpp \
+	verified_brep/vkernel_strict_v5d_fillet_host.hpp \
+	verified_brep/vkernel_strict_v5d_freeform_hlr_host.hpp \
 	$(RUNTIME_DIR)/brep_vkernel_poly_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_alg_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_curved_ssi_proto.h \
@@ -69,8 +77,12 @@ STRICT_HEADERS := \
 	$(RUNTIME_DIR)/brep_vkernel_analytic_bool_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_analytic_xform_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_curved_bool_proto.h \
+	$(RUNTIME_DIR)/brep_vkernel_curved_eval_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_cad3d_proto.h \
 	$(RUNTIME_DIR)/brep_step_export_v3_proto.h \
+	$(RUNTIME_DIR)/brep_step_import_proto.h \
+	$(RUNTIME_DIR)/brep_nurbs_ssi_proto.h \
+	$(RUNTIME_DIR)/brep_freeform_prod_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_hlr_proto.h \
 	$(RUNTIME_DIR)/brep_vkernel_fillet_proto.h
 

@@ -299,11 +299,19 @@ std::shared_ptr<SolidModelStrictVerified> finalize_strict_model(
         if (!lsv || !lsv->has_valid_solid()) { err = "predecessor solid invalid"; return nullptr; }
         if (lsv->m_has_analytic_acc && lsv->m_analytic_acc.valid()) {
             vkstrict::StrictAnalyticSolid feat_an;
-            if (!vkstrict::promote_box_shell_to_analytic(feat, feat_an, err)) return nullptr;
+            if (!vkstrict::promote_poly_shell_to_analytic(feat, feat_an, err)) return nullptr;
             return v5d_detail::finalize_strict_analytic_model(doc, group, op, std::move(feat_an), t0, calls0, err);
         }
-        if (lsv->m_has_fillet || !lsv->m_has_acc || !lsv->m_shell_acc.valid()) {
-            err = "curved VKernelFillet solid cannot feed polyhedral Boolean in Stage V5d";
+        if (lsv->m_has_fillet && lsv->m_fillet_acc.valid()) {
+            vkstrict::StrictAnalyticSolid pred_an, feat_an;
+            if (!vkstrict::promote_fillet_shell_to_analytic(lsv->m_fillet_acc, pred_an, err)
+                || !vkstrict::promote_poly_shell_to_analytic(feat, feat_an, err)) return nullptr;
+            vkstrict::StrictAnalyticSolid acc_an;
+            if (!vkstrict::analytic_boolean_op(pred_an, feat_an, v5d_detail::op_to_vkab(op), acc_an, err)) return nullptr;
+            return v5d_detail::make_finished_analytic_model(doc, group, std::move(feat_an), std::move(acc_an), t0, calls0);
+        }
+        if (!lsv->m_has_acc || !lsv->m_shell_acc.valid()) {
+            err = "predecessor solid cannot feed polyhedral Boolean";
             return nullptr;
         }
         if (!vkstrict::boolean_op(lsv->m_shell_acc, feat, op_to_bsp3d(op), acc, err)) return nullptr;
@@ -315,6 +323,31 @@ std::shared_ptr<SolidModelStrictVerified> finalize_strict_model(
         acc = feat;
     }
     return make_finished_model(doc, group, std::move(feat), std::move(acc), t0, calls0);
+}
+
+bool extract_replicate_analytic_source(const Document &doc, GroupReplicate &group,
+                                       vkstrict::StrictAnalyticSolid &out, bool &is_analytic, std::string &err) {
+    is_analytic = false;
+    if (group.m_sources != GroupReplicate::Sources::RANGE) {
+        const auto *sg = dynamic_cast<const IGroupSolidModel *>(&doc.get_group(group.m_source_group));
+        if (!sg) return vkstrict::fail(err, "no source solid model group");
+        if (group.m_sources == GroupReplicate::Sources::SINGLE) group.m_operation = sg->get_operation();
+        const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(sg->get_solid_model());
+        if (!sv || !sv->has_valid_solid()) return vkstrict::fail(err, "source solid is empty");
+        if (sv->m_has_analytic_acc && sv->m_analytic_acc.valid()) {
+            out = (group.m_sources == GroupReplicate::Sources::SINGLE && sv->m_has_analytic && sv->m_analytic.valid())
+                ? sv->m_analytic : sv->m_analytic_acc;
+            is_analytic = true;
+            return true;
+        }
+        if (sv->m_has_fillet && sv->m_fillet_acc.valid()) {
+            if (!vkstrict::promote_fillet_shell_to_analytic(sv->m_fillet_acc, out, err)) return false;
+            is_analytic = true;
+            return true;
+        }
+        return true;
+    }
+    return true;
 }
 
 bool extract_replicate_source(const Document &doc, GroupReplicate &group, StrictShell &out, std::string &err) {
@@ -618,7 +651,8 @@ void SolidModelStrictVerified::build_fillet_display_mesh_and_edges() {
 void SolidModelStrictVerified::finish(const Document &doc, const Group &group, uint64_t calls_before) {
     auto body = group.find_body(doc).body;
     m_color = body.m_color ? *body.m_color : Preferences::get().canvas.appearance.get_color(ColorP::SOLID_MODEL);
-    if (m_has_fillet) build_fillet_display_mesh_and_edges();
+    if (m_has_freeform) build_freeform_display_mesh_and_edges();
+    else if (m_has_fillet) build_fillet_display_mesh_and_edges();
     else if (m_has_analytic_acc) build_analytic_display_mesh_and_edges();
     else build_display_mesh_and_edges();
     m_stats.verified_x64_calls = vkstrict::total_x64_calls() - calls_before;
@@ -649,20 +683,24 @@ void SolidModelStrictVerified::export_stl(const std::filesystem::path &path) con
 
 void SolidModelStrictVerified::export_step(const std::filesystem::path &path) const {
     std::string err;
-    bool ok = has_valid_solid() && (m_has_fillet
-        ? vkstrict::export_fillet_step_file(m_fillet_acc, path, BREP_STEP_FLAG_AP214, err)
-        : m_has_analytic_acc
-            ? vkstrict::export_analytic_step_file(m_analytic_acc, path, BREP_STEP_FLAG_AP214, err)
-            : vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP214, err));
+    bool ok = has_valid_solid() && (m_has_freeform
+        ? vkstrict::export_freeform_step_file(m_freeform, path, BREP_STEP_FLAG_AP214, err)
+        : m_has_fillet
+            ? vkstrict::export_fillet_step_file(m_fillet_acc, path, BREP_STEP_FLAG_AP214, err)
+            : m_has_analytic_acc
+                ? vkstrict::export_analytic_step_file(m_analytic_acc, path, BREP_STEP_FLAG_AP214, err)
+                : vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP214, err));
     if (!ok) throw std::runtime_error("SolidModelStrictVerified::export_step: " + err);
 }
 void SolidModelStrictVerified::export_step_ap242(const std::filesystem::path &path) const {
     std::string err;
-    bool ok = has_valid_solid() && (m_has_fillet
-        ? vkstrict::export_fillet_step_file(m_fillet_acc, path, BREP_STEP_FLAG_AP242, err)
-        : m_has_analytic_acc
-            ? vkstrict::export_analytic_step_file(m_analytic_acc, path, BREP_STEP_FLAG_AP242, err)
-            : vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP242, err));
+    bool ok = has_valid_solid() && (m_has_freeform
+        ? vkstrict::export_freeform_step_file(m_freeform, path, BREP_STEP_FLAG_AP242, err)
+        : m_has_fillet
+            ? vkstrict::export_fillet_step_file(m_fillet_acc, path, BREP_STEP_FLAG_AP242, err)
+            : m_has_analytic_acc
+                ? vkstrict::export_analytic_step_file(m_analytic_acc, path, BREP_STEP_FLAG_AP242, err)
+                : vkstrict::export_step_file(m_shell_acc, path, BREP_STEP_FLAG_AP242, err));
     if (!ok) throw std::runtime_error("SolidModelStrictVerified::export_step_ap242: " + err);
 }
 void SolidModelStrictVerified::add_to_step_exporter(STEPExporter &exporter, const char *name) const {
@@ -739,7 +777,7 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupE
     bool has_curved = false, has_bezier = false;
     v5d_detail::scan_paths_entity_kinds(paths, has_curved, has_bezier);
     if (has_bezier)
-        return err_msg(group.m_sweep_messages, "Stage V5d strict verified-only mode does not support freeform BEZIER_2D contours (requires optional certified freeform plugin)");
+        return v5d_detail::create_freeform_bezier_extrude(doc, group, paths, wu, wv, wn, wrkpl.m_origin, off_u, off_v, z0_d, z1_d, t0, calls0);
     if (has_curved)
         return v5d_detail::create_analytic_extrude(doc, group, paths, wu, wv, wn, wrkpl.m_origin, off_u, off_v, z0_d, z1_d, t0, calls0);
 
@@ -786,6 +824,10 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupL
     group.m_array_messages.clear();
     auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
     std::string err; StrictShell src, feat;
+    vkstrict::StrictAnalyticSolid an_src; bool is_an = false;
+    if (!extract_replicate_analytic_source(doc, group, an_src, is_an, err))
+        return err_msg(group.m_array_messages, err);
+    if (is_an) return v5d_detail::create_analytic_linear_array(doc, group, an_src, t0, calls0);
     if (!group.m_count || group.m_count > BREP_XFORM_MAX_COPIES || !extract_replicate_source(doc, group, src, err))
         return err_msg(group.m_array_messages, (!group.m_count || group.m_count > BREP_XFORM_MAX_COPIES) ? "invalid linear array count" : err);
     const glm::dvec3 off0 = group.get_shift3(doc, 0), step = group.m_count > 1u ? (group.get_shift3(doc, 1) - off0) : glm::dvec3(0.0);
@@ -821,6 +863,10 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupP
     group.m_array_messages.clear();
     auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
     std::string err; StrictShell src, feat;
+    vkstrict::StrictAnalyticSolid an_src; bool is_an = false;
+    if (!extract_replicate_analytic_source(doc, group, an_src, is_an, err))
+        return err_msg(group.m_array_messages, err);
+    if (is_an) return v5d_detail::create_analytic_polar_array(doc, group, an_src, t0, calls0);
     if (!group.m_active_wrkpl || !group.m_count || group.m_count > BREP_XFORM_MAX_COPIES || !extract_replicate_source(doc, group, src, err))
         return err_msg(group.m_array_messages, (!group.m_active_wrkpl || !group.m_count || group.m_count > BREP_XFORM_MAX_COPIES) ? "invalid polar array inputs" : err);
     if (!finite_v2(group.m_center)) return err_msg(group.m_array_messages, "non-finite polar center");
@@ -880,6 +926,10 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupM
     group.m_array_messages.clear();
     auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
     std::string err; StrictShell src, mir, feat;
+    vkstrict::StrictAnalyticSolid an_src; bool is_an = false;
+    if (!extract_replicate_analytic_source(doc, group, an_src, is_an, err))
+        return err_msg(group.m_array_messages, err);
+    if (is_an) return v5d_detail::create_analytic_mirror_hv(doc, group, an_src, t0, calls0);
     if (!group.m_active_wrkpl || !extract_replicate_source(doc, group, src, err))
         return err_msg(group.m_array_messages, !group.m_active_wrkpl ? "mirror has no workplane" : err);
     int64_t eff_sd = vkstrict::compute_w1_scale_den(src); if (!eff_sd) return err_msg(group.m_array_messages, "mirror denominator overflow");
@@ -911,8 +961,16 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupC
     const double r1_d = group.m_radius, r2_d = group.m_radius2.value_or(r1_d);
     if (group.m_edges.empty() || !std::isfinite(r1_d) || !std::isfinite(r2_d) || r1_d <= 1e-6 || r2_d <= 1e-6 || !last || !last->has_valid_solid())
         return err_msg(group.m_local_operation_messages, "invalid chamfer inputs or missing predecessor");
-    if (last->m_has_fillet || last->m_has_analytic_acc || !last->m_has_acc || !last->m_shell_acc.valid())
-        return err_msg(group.m_local_operation_messages, "chamfer on curved analytic/filleted solid unsupported in Stage V5d");
+    if (last->m_has_analytic_acc && last->m_analytic_acc.valid())
+        return v5d_detail::create_analytic_chamfer(doc, group, last->m_analytic_acc, t0, calls0);
+    if (last->m_has_fillet && last->m_fillet_acc.valid()) {
+        std::string perr; vkstrict::StrictAnalyticSolid prom;
+        if (!vkstrict::promote_fillet_shell_to_analytic(last->m_fillet_acc, prom, perr))
+            return err_msg(group.m_local_operation_messages, perr);
+        return v5d_detail::create_analytic_chamfer(doc, group, prom, t0, calls0);
+    }
+    if (!last->m_has_acc || !last->m_shell_acc.valid())
+        return err_msg(group.m_local_operation_messages, "chamfer predecessor has no valid solid");
     std::string err;
     int64_t r_sd = vkstrict::choose_scale_den({r1_d, r2_d}, err), src_sd = vkstrict::compute_w1_scale_den(last->m_shell_acc);
     uint64_t tsd = (r_sd && src_sd) ? vkstrict::lcm_u64_capped((uint64_t)src_sd, (uint64_t)r_sd, VKPOLY_COORD_BOUND) : 0ULL;
@@ -967,9 +1025,7 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupS
     const auto *tool = gt ? dynamic_cast<const SolidModelStrictVerified *>(gt->get_solid_model()) : nullptr;
     if (!arg || !arg->has_valid_solid() || !tool || !tool->has_valid_solid())
         return err_msg(group.m_solid_model_messages, "argument or tool has no solid");
-    if (arg->m_has_fillet || tool->m_has_fillet)
-        return err_msg(group.m_solid_model_messages, "Boolean on VKernelFillet solid unsupported in Stage V5d (fails closed)");
-    if (arg->m_has_analytic_acc || tool->m_has_analytic_acc)
+    if (arg->m_has_analytic_acc || tool->m_has_analytic_acc || arg->m_has_fillet || tool->m_has_fillet)
         return v5d_detail::create_analytic_boolean_op(doc, group, *arg, *tool, t0, calls0);
     if (!arg->m_has_acc || !tool->m_has_acc)
         return err_msg(group.m_solid_model_messages, "Boolean operand missing valid strict shell");
@@ -997,11 +1053,23 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
     const double r_d = group.m_radius;
     if (group.m_edges.empty() || !std::isfinite(r_d) || r_d <= 1e-6 || !last || !last->has_valid_solid())
         return err_msg(group.m_local_operation_messages, "invalid fillet inputs or missing predecessor");
-    if (last->m_has_fillet || last->m_has_analytic_acc || !last->m_has_acc || !last->m_shell_acc.valid())
-        return err_msg(group.m_local_operation_messages, "GroupFillet in Stage V5d requires an unfilleted single axis-aligned box solid");
+    if (last->m_has_analytic_acc && last->m_analytic_acc.valid())
+        return v5d_detail::create_analytic_fillet(doc, group, last->m_analytic_acc, t0, calls0);
+    if (last->m_has_fillet && last->m_fillet_acc.valid()) {
+        std::string perr; vkstrict::StrictAnalyticSolid prom;
+        if (!vkstrict::promote_fillet_shell_to_analytic(last->m_fillet_acc, prom, perr))
+            return err_msg(group.m_local_operation_messages, perr);
+        return v5d_detail::create_analytic_fillet(doc, group, prom, t0, calls0);
+    }
+    if (!last->m_has_acc || !last->m_shell_acc.valid())
+        return err_msg(group.m_local_operation_messages, "GroupFillet predecessor has no valid solid");
     const StrictShell &raw = last->m_shell_acc;
-    if (raw.hdr.n_shells != 1ULL || raw.hdr.n_faces != 6ULL || raw.hdr.n_verts != 8ULL || raw.hdr.n_hes != 24ULL)
-        return err_msg(group.m_local_operation_messages, "GroupFillet in Stage V5d covers single axis-aligned box solids only (non-box topology fails closed)");
+    if (raw.hdr.n_shells != 1ULL || raw.hdr.n_faces != 6ULL || raw.hdr.n_verts != 8ULL || raw.hdr.n_hes != 24ULL) {
+        std::string perr; vkstrict::StrictAnalyticSolid prom;
+        if (!vkstrict::promote_poly_shell_to_analytic(raw, prom, perr))
+            return err_msg(group.m_local_operation_messages, perr);
+        return v5d_detail::create_analytic_fillet(doc, group, prom, t0, calls0);
+    }
 
     std::string err;
     int64_t r_sd = vkstrict::choose_scale_den({r_d}, err), src_sd = vkstrict::compute_w1_scale_den(raw);
@@ -1138,11 +1206,15 @@ std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupF
     mod->finish(doc, group, calls0);
     return mod;
 }
-std::shared_ptr<const SolidModel> SolidModel::create(const Document &, GroupPipe &g) {
-    g.m_sweep_messages.clear(); return err_msg(g.m_sweep_messages, "GroupPipe unsupported in Stage V5d strict verified-only mode (requires optional freeform/sweep kernel)");
+std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupPipe &g) {
+    g.m_sweep_messages.clear();
+    auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
+    return v5d_detail::create_freeform_pipe(doc, g, t0, calls0);
 }
-std::shared_ptr<const SolidModel> SolidModel::create(const Document &, GroupLoft &g) {
-    g.m_loft_messages.clear(); return err_msg(g.m_loft_messages, "GroupLoft unsupported in Stage V5d strict verified-only mode (requires optional freeform/loft kernel)");
+std::shared_ptr<const SolidModel> SolidModel::create(const Document &doc, GroupLoft &g) {
+    g.m_loft_messages.clear();
+    auto t0 = std::chrono::steady_clock::now(); const uint64_t calls0 = vkstrict::total_x64_calls();
+    return v5d_detail::create_freeform_loft(doc, g, t0, calls0);
 }
 
 bool SolidModelStrictVerified::project_models_hlr(std::vector<const SolidModel *> models, const glm::dvec3 &origin,
@@ -1157,19 +1229,49 @@ bool SolidModelStrictVerified::project_models_hlr(std::vector<const SolidModel *
     glm::dvec3 wv = glm::rotate(q, glm::dvec3(0.0, 1.0, 0.0));
     glm::dvec3 wd = glm::rotate(q, glm::dvec3(0.0, 0.0, 1.0));
     std::vector<const StrictShell *> shells;
+    std::vector<const vkstrict::StrictAnalyticSolid *> an_solids;
+    std::vector<vkstrict::StrictAnalyticSolid> promoted_fillets;
     shells.reserve(models.size());
     for (const SolidModel *m : models) {
         const auto *sv = dynamic_cast<const SolidModelStrictVerified *>(m);
         if (!sv || !sv->has_valid_solid()) continue;
-        if (sv->m_has_fillet || sv->m_has_analytic_acc || !sv->m_has_acc || !sv->m_shell_acc.valid())
-            return vkstrict::fail(err, "HLR projection on curved analytic/filleted solid unsupported in Stage V5d (fails closed)");
-        shells.push_back(&sv->m_shell_acc);
+        if (sv->m_has_freeform)
+            return vkstrict::fail(err, "HLR projection on freeform NURBS solid unsupported in strict mode");
+        if (sv->m_has_analytic_acc && sv->m_analytic_acc.valid()) {
+            an_solids.push_back(&sv->m_analytic_acc);
+        } else if (sv->m_has_fillet && sv->m_fillet_acc.valid()) {
+            vkstrict::StrictAnalyticSolid prom;
+            if (!vkstrict::promote_fillet_shell_to_analytic(sv->m_fillet_acc, prom, err)) return false;
+            promoted_fillets.push_back(std::move(prom));
+        } else if (sv->m_has_acc && sv->m_shell_acc.valid()) {
+            shells.push_back(&sv->m_shell_acc);
+        }
     }
-    if (shells.empty()) return vkstrict::fail(err, "no valid strict polyhedral solids to project");
+    for (const auto &pf : promoted_fillets) an_solids.push_back(&pf);
     const double o_arr[3] = {origin.x, origin.y, origin.z};
     const double u_arr[3] = {wu.x, wu.y, wu.z};
     const double v_arr[3] = {wv.x, wv.y, wv.z};
     const double d_arr[3] = {wd.x, wd.y, wd.z};
+    if (!an_solids.empty()) {
+        out = {};
+        for (const auto *as : an_solids) {
+            vkstrict::HlrResult sub{};
+            if (!vkstrict::run_curved_hlr_v2(*as, o_arr, u_arr, v_arr, d_arr, true, sub, err)) return false;
+            out.segs.insert(out.segs.end(), sub.segs.begin(), sub.segs.end());
+            out.n_visible += sub.n_visible;
+            out.n_hidden += sub.n_hidden;
+        }
+        if (!shells.empty()) {
+            vkstrict::HlrResult psub{};
+            if (!vkstrict::run_hlr_shells(shells, o_arr, u_arr, v_arr, d_arr, true, true, psub, err))
+                return false;
+            out.segs.insert(out.segs.end(), psub.segs.begin(), psub.segs.end());
+            out.n_visible += psub.n_visible;
+            out.n_hidden += psub.n_hidden;
+        }
+        return !out.segs.empty();
+    }
+    if (shells.empty()) return vkstrict::fail(err, "no valid strict solids to project");
     return vkstrict::run_hlr_shells(shells, o_arr, u_arr, v_arr, d_arr, true, true, out, err);
 }
 
@@ -1254,8 +1356,52 @@ void STEPExporter::write(const std::filesystem::path &path) const {
 
 namespace STEPImporter {
 Result::~Result() = default;
-Result import(const std::filesystem::path &f) { Logger::log_warning("STEP import unsupported in Stage V5d strict mode: " + path_to_string(f), Logger::Domain::IMPORT); return {}; }
-std::shared_ptr<const Shapes> import_shapes(const std::filesystem::path &f) { Logger::log_warning("STEP import unsupported in Stage V5d strict mode: " + path_to_string(f), Logger::Domain::IMPORT); return nullptr; }
+Result import(const std::filesystem::path &f) {
+    Result res{};
+    vkstrict::StrictImportedStepScene scene;
+    std::string err;
+    if (!vkstrict::import_step_file_verified(f, scene, err)) {
+        Logger::log_warning("Verified NativeBRepStepImport failed on " + path_to_string(f) + ": " + err, Logger::Domain::IMPORT);
+        return res;
+    }
+    vkstrict::StrictStepDisplayScene disp;
+    vkstrict::build_imported_step_display(scene, disp);
+    res.points.reserve(disp.points.size());
+    for (const auto &p : disp.points) res.points.emplace_back(p[0], p[1], p[2]);
+    res.edges.reserve(disp.edges.size());
+    for (const auto &ev : disp.edges) {
+        std::vector<Point> pts; pts.reserve(ev.size());
+        for (const auto &p : ev) pts.emplace_back(p[0], p[1], p[2]);
+        res.edges.push_back(std::move(pts));
+    }
+    for (const auto &sf : disp.faces) {
+        face::Face df;
+        df.color = face::Color(0.72f, 0.75f, 0.78f);
+        df.vertices.reserve(sf.vertices.size());
+        df.normals.reserve(sf.normals.size());
+        df.triangle_indices.reserve(sf.tris.size());
+        for (const auto &v : sf.vertices) df.vertices.emplace_back(v[0], v[1], v[2]);
+        for (const auto &n : sf.normals) df.normals.emplace_back(n[0], n[1], n[2]);
+        for (const auto &t : sf.tris) df.triangle_indices.emplace_back(t[0], t[1], t[2]);
+        res.faces.push_back(std::move(df));
+    }
+    res.shapes = std::make_shared<Shapes>();
+    Logger::log_info("Verified NativeBRepStepImport loaded " + path_to_string(f)
+                     + " (" + std::to_string(scene.solids.size()) + " solids, "
+                     + std::to_string(scene.faces.size()) + " faces, "
+                     + std::to_string(scene.verts.size()) + " verts, 0 OCCT)",
+                     Logger::Domain::IMPORT);
+    return res;
+}
+std::shared_ptr<const Shapes> import_shapes(const std::filesystem::path &f) {
+    vkstrict::StrictImportedStepScene scene;
+    std::string err;
+    if (!vkstrict::import_step_file_verified(f, scene, err)) {
+        Logger::log_warning("Verified NativeBRepStepImport shapes failed on " + path_to_string(f) + ": " + err, Logger::Domain::IMPORT);
+        return nullptr;
+    }
+    return std::make_shared<Shapes>();
+}
 } // namespace STEPImporter
 
 } // namespace dune3d
