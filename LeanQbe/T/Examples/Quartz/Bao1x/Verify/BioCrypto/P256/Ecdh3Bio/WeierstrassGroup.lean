@@ -61,13 +61,11 @@ theorem sw_mul_ne_zero {a b : F} (ha : a ≠ 0) (hb : b ≠ 0) : a * b ≠ 0 :=
   fun h => (SwField.mul_eq_zero h).elim ha hb
 
 theorem sw_pow2_ne_zero {a : F} (ha : a ≠ 0) : a ^ 2 ≠ 0 := by
-  have h : a ^ 2 = a * a := by grobner
-  rw [h]
+  rw [show a ^ 2 = a * a by grobner]
   exact sw_mul_ne_zero ha ha
 
 theorem sw_pow3_ne_zero {a : F} (ha : a ≠ 0) : a ^ 3 ≠ 0 := by
-  have h : a ^ 3 = a * a * a := by grobner
-  rw [h]
+  rw [show a ^ 3 = a * a * a by grobner]
   exact sw_mul_ne_zero (sw_mul_ne_zero ha ha) ha
 
 theorem sw_eq_of_sub_zero {a b : F} (h : a - b = 0) : a = b := by grobner
@@ -96,26 +94,25 @@ theorem sw_eq2_expand {x1 y1 x2 x3 l1 l2 : F}
     (h : l2 * (2 * (y1 + l1 * (x2 - x1)) + l2 * (x3 - x2)) = x3 ^ 2 + x2 * x3 + x2 ^ 2 - 3) :
     l2 * (2 * y1 + 2 * l1 * (x2 - x1) + l2 * (x3 - x2)) = x3 ^ 2 + x2 * x3 + x2 ^ 2 - 3 := by
   grobner
+
 theorem sw_mul_cancel_left {c a b : F} (hc : c ≠ 0) (h : c * a = c * b) : a = b := by
-  have h0 : c * (a - b) = 0 := by grobner
-  have hsub := (SwField.mul_eq_zero h0).resolve_left hc
+  have hsub := (SwField.mul_eq_zero (by grobner : c * (a - b) = 0)).resolve_left hc
   grobner
 
 theorem sw_inv_mul {a : F} (ha : a ≠ 0) : SwField.inv a * a = 1 := by
-  have hi := SwField.mul_inv ha
+  have := SwField.mul_inv ha
   grobner
 
 theorem sw_mul_inv_cancel {a b : F} (hb : b ≠ 0) : (a * SwField.inv b) * b = a := by
-  have hi := sw_inv_mul hb
-  have h : ∀ {R : Type} [Lean.Grind.CommRing R] {x y z : R}, z * y = 1 → (x * z) * y = x :=
-    fun _ => by grobner
-  exact h hi
+  have := sw_inv_mul hb
+  grobner
 
 theorem sw_sq_eq_sq {a b : F} (h : a ^ 2 = b ^ 2) : a = b ∨ a = -b := by
-  have h0 : (a - b) * (a + b) = 0 := by grobner
-  rcases SwField.mul_eq_zero h0 with h1 | h2
-  · left; grobner
-  · right; grobner
+  rcases SwField.mul_eq_zero (by grobner : (a - b) * (a + b) = 0) with _ | _
+  · left
+    grobner
+  · right
+    grobner
 
 /-- Affine point on `y^2 = x^3 - 3x + b` over `F`. -/
 inductive EcPt (F : Type) where
@@ -177,19 +174,26 @@ private theorem slopeRel_of_ecAdd {x1 y1 x2 y2 x3 y3 : F}
       have h2y : (2 : F) * y1 ≠ 0 := fun h0 => hy (by grobner)
       let lam := (3 * x1 ^ 2 - 3) * SwField.inv (2 * y1)
       have hlam : lam * (2 * y1) = 3 * x1 ^ 2 - 3 := by
-        dsimp only [lam]; have hi := sw_inv_mul h2y; grobner
+        dsimp only [lam]
+        have hi := sw_inv_mul h2y
+        grobner
       refine ⟨lam, ⟨by grobner, by grobner⟩, ?_, ?_⟩
-      · rw [← hadd.1]; grobner
+      · rw [← hadd.1]
+        grobner
       · rw [← hadd.2, ← hadd.1]
   · simp only [hx, ↓reduceIte, EcPt.pt.injEq] at hadd
     have hdx : x2 - x1 ≠ 0 := fun h0 => hx (by grobner)
     have hlam : ((y2 - y1) * SwField.inv (x2 - x1)) * (x2 - x1) = y2 - y1 := sw_mul_inv_cancel hdx
     generalize hL : (y2 - y1) * SwField.inv (x2 - x1) = lam at hlam hadd
     have hprod : (x2 - x1) * (lam * (2 * y1 + lam * (x2 - x1))) =
-        (x2 - x1) * (x2 ^ 2 + x1 * x2 + x1 ^ 2 - 3) := by clear hL hadd; grobner
+        (x2 - x1) * (x2 ^ 2 + x1 * x2 + x1 ^ 2 - 3) := by
+          clear hL hadd
+          grobner
     rcases hadd with ⟨hx3, hy3⟩
     rw [hx3] at hy3
-    exact ⟨lam, ⟨by clear hL hx3 hy3; grobner, sw_mul_cancel_left hdx hprod⟩, hx3.symm, hy3.symm⟩
+    exact ⟨lam, ⟨by
+        clear hL hx3 hy3
+        grobner, sw_mul_cancel_left hdx hprod⟩, hx3.symm, hy3.symm⟩
 
 private theorem ecAdd_of_slopeRel {x1 y1 x2 y2 lam : F}
     (hrel : SlopeRel x1 y1 x2 y2 lam) (hnotneg : x1 = x2 → y1 + y2 ≠ 0) :
@@ -220,7 +224,9 @@ private theorem ecAdd_of_slopeRel {x1 y1 x2 y2 lam : F}
 theorem ecNeg_onCurve {P : EcPt F} (hP : P.onCurve) : (ecNeg P).onCurve := by
   cases P with
   | inf => trivial
-  | pt x y => dsimp only [ecNeg, EcPt.onCurve] at hP ⊢; grobner
+  | pt x y =>
+    dsimp only [ecNeg, EcPt.onCurve] at hP ⊢
+    grobner
 
 theorem ecAdd_onCurve {P Q : EcPt F} (hP : P.onCurve) (hQ : Q.onCurve) :
     (ecAdd P Q).onCurve := by
@@ -245,7 +251,10 @@ theorem ecAdd_inf_right (P : EcPt F) : ecAdd P .inf = P := by
 theorem ecNeg_neg (P : EcPt F) : ecNeg (ecNeg P) = P := by
   cases P with
   | inf => rfl
-  | pt x y => dsimp only [ecNeg]; congr 1; grobner
+  | pt x y =>
+    dsimp only [ecNeg]
+    congr 1
+    grobner
 
 theorem ecAdd_neg_self (P : EcPt F) : ecAdd P (ecNeg P) = .inf := by
   cases P with
@@ -332,7 +341,9 @@ theorem ecAdd_eq_inf_iff {P Q : EcPt F} (hP : P.onCurve) (hQ : Q.onCurve) :
         · subst hx
           simp only [↓reduceIte] at h
           by_cases hy : y1 + y2 = 0
-          · dsimp only [ecNeg]; congr 1; grobner
+          · dsimp only [ecNeg]
+            congr 1
+            grobner
           · simp [hy] at h
         · simp [hx] at h
   · rintro rfl
@@ -416,7 +427,8 @@ private theorem poly_tan_chord_x {R : Type} [Lean.Grind.CommRing R] {x1 y1 x2 x3
     let y5 := l2 * (x2 - x5) - (y1 + l1 * (x2 - x1))
     (3 * x3 ^ 2 - 3) ^ 2 * (x5 - x1) ^ 2 - (y5 - y1) ^ 2 * (2 * y3) ^ 2 +
       (x1 + x5 - 2 * x3) * (2 * y3) ^ 2 * (x5 - x1) ^ 2 = 0 := by
-  dsimp only; grobner
+  dsimp only
+  grobner
 
 private theorem poly_tan_chord_y {R : Type} [Lean.Grind.CommRing R] {x1 y1 x2 x3 l1 l2 : R}
     (heq1 : l1 * (2 * y1 + l1 * (x2 - x1)) = x2 ^ 2 + x1 * x2 + x1 ^ 2 - 3)
@@ -444,7 +456,8 @@ private theorem poly_chord_chord_x {R : Type} [Lean.Grind.CommRing R] {x1 y1 x2 
     let y5 := l2 * (x2 - x5) - (y1 + l1 * (x2 - x1))
     (y3 - y4) ^ 2 * (x5 - x1) ^ 2 - (y5 - y1) ^ 2 * (x3 - x4) ^ 2 +
       (x1 + x5 - (x4 + x3)) * (x3 - x4) ^ 2 * (x5 - x1) ^ 2 = 0 := by
-  dsimp only; grobner
+  dsimp only
+  grobner
 
 private theorem poly_chord_chord_y {R : Type} [Lean.Grind.CommRing R] {x1 y1 x2 x3 l1 l2 : R}
     (heq1 : l1 * (2 * y1 + l1 * (x2 - x1)) = x2 ^ 2 + x1 * x2 + x1 ^ 2 - 3)
@@ -459,7 +472,8 @@ private theorem poly_chord_chord_y {R : Type} [Lean.Grind.CommRing R] {x1 y1 x2 
       (y5 - y1) * (x3 - x4) *
         (x1 * (x3 - x4) ^ 2 - ((y3 - y4) ^ 2 - (x4 + x3) * (x3 - x4) ^ 2)) -
       (y4 - y1) * (x3 - x4) ^ 3 * (x5 - x1) = 0 := by
-  dsimp only; grobner
+  dsimp only
+  grobner
 
 private theorem ecAdd_assoc_tan_chord {x1 y1 x2 y2 x3 y3 x4 y4 x5 y5 l1 l2 : F}
     (hrel1 : SlopeRel x1 y1 x2 y2 l1) (hrel2 : SlopeRel x2 y2 x3 y3 l2)
@@ -486,6 +500,23 @@ private theorem ecAdd_assoc_tan_chord {x1 y1 x2 y2 x3 y3 x4 y4 x5 y5 l1 l2 : F}
   subst hx5 hy5
   exact sw_eq_pair_of_clear h2y3 hd4 hpx hpy
 
+private theorem eq_y_and_two_y_ne_zero {x1 y1 x2 y2 : F}
+    (h1 : EcPt.onCurve (.pt x1 y1)) (h2 : EcPt.onCurve (.pt x2 y2))
+    (hx : x1 = x2) (hne : ecAdd (.pt x1 y1) (.pt x2 y2) ≠ .inf) :
+    y1 = y2 ∧ 2 * y2 ≠ 0 := by
+  dsimp only [EcPt.onCurve] at h1 h2
+  have hy : y1 = y2 := by
+    rcases sw_sq_eq_sq (a := y1) (b := y2) (by rw [h1, hx, ← h2]) with h | h
+    · exact h
+    · exact absurd (by
+        dsimp only [ecAdd]
+        simp [hx, show y1 + y2 = 0 by grobner]) hne
+  exact ⟨hy, fun h0 => hne (by
+      dsimp only [ecAdd]
+      simp [hx, show y1 + y2 = 0 by
+          rw [hy]
+          grobner])⟩
+
 /-- **Associativity of Short-Weierstrass Addition (`ecAdd_assoc`).** -/
 theorem ecAdd_assoc {P Q R : EcPt F} (hP : P.onCurve) (hQ : Q.onCurve) (hR : R.onCurve) :
     ecAdd (ecAdd P Q) R = ecAdd P (ecAdd Q R) := by
@@ -500,93 +531,66 @@ theorem ecAdd_assoc {P Q R : EcPt F} (hP : P.onCurve) (hQ : Q.onCurve) (hR : R.o
       | pt x3 y3 =>
         cases hS : ecAdd (.pt x1 y1) (.pt x2 y2) with
         | inf =>
-          have hPQ := (ecAdd_eq_inf_iff hP hQ).mp hS
-          rw [ecAdd_inf_left, hPQ, ecAdd_comm (ecNeg_onCurve hQ) (ecAdd_onCurve hQ hR),
-            ecAdd_comm hQ hR, ecAdd_neg_cancel hR hQ]
+          rw [ecAdd_inf_left, (ecAdd_eq_inf_iff hP hQ).mp hS,
+            ecAdd_comm (ecNeg_onCurve hQ) (ecAdd_onCurve hQ hR), ecAdd_comm hQ hR,
+              ecAdd_neg_cancel hR hQ]
         | pt x4 y4 =>
           cases hT : ecAdd (.pt x2 y2) (.pt x3 y3) with
           | inf =>
-            have hQR := (ecAdd_eq_inf_iff hQ hR).mp hT
-            rw [ecAdd_inf_right, ← hS, hQR]
-            have hcan := ecAdd_neg_cancel hP (ecNeg_onCurve hR)
-            rwa [ecNeg_neg] at hcan
+            rw [ecAdd_inf_right, ← hS, (ecAdd_eq_inf_iff hQ hR).mp hT]
+            simpa [ecNeg_neg] using ecAdd_neg_cancel hP (ecNeg_onCurve hR)
           | pt x5 y5 =>
             by_cases hLinf : ecAdd (.pt x4 y4) (.pt x3 y3) = .inf
             · rw [hLinf]
-              have hInf := ecAdd_assoc_inf_iff hP hQ hR (by rw [hS]; exact hLinf)
+              have hInf := ecAdd_assoc_inf_iff hP hQ hR (by
+                  rw [hS]
+                  exact hLinf)
               rw [hT] at hInf
               exact hInf.symm
-            · have hRinf : ecAdd (.pt x1 y1) (.pt x5 y5) ≠ .inf := by
-                intro h0; apply hLinf
+            · have hRinf : ecAdd (.pt x1 y1) (.pt x5 y5) ≠ .inf := fun h0 => hLinf <| by
                 have hRev := ecAdd_assoc_inf_iff hR hQ hP (by
                   rw [ecAdd_comm hR hQ, hT, ecAdd_comm (hT ▸ ecAdd_onCurve hQ hR) hP, h0])
-                rw [ecAdd_comm hQ hP, hS, ecAdd_comm hR (hS ▸ ecAdd_onCurve hP hQ)] at hRev
-                exact hRev
+                rwa [ecAdd_comm hQ hP, hS, ecAdd_comm hR (hS ▸ ecAdd_onCurve hP hQ)] at hRev
               obtain ⟨l1, hrel1, hx4, hy4⟩ := slopeRel_of_ecAdd hP hQ hS
               obtain ⟨l2, hrel2, hx5, hy5⟩ := slopeRel_of_ecAdd hQ hR hT
               by_cases hx43 : x4 = x3
-              · have hy43 : y4 = y3 := by
-                  have hc4 : EcPt.onCurve (.pt x4 y4) := hS ▸ ecAdd_onCurve hP hQ
-                  dsimp only [EcPt.onCurve] at hc4 hR
-                  rcases sw_sq_eq_sq (a := y4) (b := y3) (by rw [hc4, hx43, ← hR]) with h1 | h2
-                  · exact h1
-                  · exfalso; apply hLinf; dsimp only [ecAdd]
-                    have hsum : y4 + y3 = 0 := by
-                      clear hS hT hrel1 hrel2 hx4 hy4 hx5 hy5 hc4 hR
-                      grobner
-                    simp [hx43, hsum]
-                have h2y3 : 2 * y3 ≠ 0 := fun h0 => hLinf (by
-                  dsimp only [ecAdd]
-                  have hsum : y4 + y3 = 0 := by rw [hy43]; grobner
-                  simp [hx43, hsum])
+              · obtain ⟨hy43, h2y3⟩ :=
+                  eq_y_and_two_y_ne_zero (hS ▸ ecAdd_onCurve hP hQ) hR hx43 hLinf
                 by_cases hx51 : x5 = x1
-                · have hy51 : y5 = y1 := by
-                    have hc5 : EcPt.onCurve (.pt x5 y5) := hT ▸ ecAdd_onCurve hQ hR
-                    dsimp only [EcPt.onCurve] at hc5 hP
-                    rcases sw_sq_eq_sq (a := y5) (b := y1) (by rw [hc5, hx51, ← hP]) with h1 | h2
-                    · exact h1
-                    · exfalso; apply hRinf; dsimp only [ecAdd]
-                      have hsum : y1 + y5 = 0 := by
-                        clear hS hT hrel1 hrel2 hx4 hy4 hx5 hy5 hc5 hP
-                        grobner
-                      simp [hx51.symm, hsum]
-                  have h2y1 : 2 * y1 ≠ 0 := fun h0 => hRinf (by
-                    dsimp only [ecAdd]
-                    have hsum : y1 + y5 = 0 := by rw [hy51]; grobner
-                    simp [hx51.symm, hsum])
+                · obtain ⟨hy51, h2y1⟩ := eq_y_and_two_y_ne_zero (hT ▸ ecAdd_onCurve hQ hR) hP hx51
+                    (by rwa [ecAdd_comm (hT ▸ ecAdd_onCurve hQ hR) hP])
                   rcases hrel1 with ⟨hy2, heq1⟩
                   rcases hrel2 with ⟨hy3, _⟩
                   subst hy2 hy3
+                  let Y3 := y1 + l1 * (x2 - x1) + l2 * (x3 - x2)
                   have hx43' : l1 ^ 2 - x1 - x2 = x3 := hx4.symm.trans hx43
                   have hx51' : l2 ^ 2 - x2 - x3 = x1 := hx5.symm.trans hx51
-                  have hlSq : l1 ^ 2 = l2 ^ 2 := sw_sq_eq_of_sum hx43' hx51'
-                  have hy43' : l1 * (x1 - x3) - y1 = y1 + l1 * (x2 - x1) + l2 * (x3 - x2) := by
+                  have hy43' : l1 * (x1 - x3) - y1 = Y3 := by
+                    dsimp only [Y3]
                     rw [← hy43, hy4, hx43]
                   have hy51' : l2 * (x2 - x1) - (y1 + l1 * (x2 - x1)) = y1 := by
                     have h := hy5
                     rw [hy51, hx51] at h
                     exact h.symm
-                  rcases sw_sq_eq_sq hlSq with hEq | hNeg
-                  · have h20 : 2 * y1 = 0 := by
+                  rcases sw_sq_eq_sq (sw_sq_eq_of_sum hx43' hx51') with hEq | hNeg
+                  · exact absurd (by
                       clear hx4 hy4 hx5 hy5 hx43 hy43 hx51 hy51 hx43' hx51' heq1 hS hT
+                      dsimp only [Y3] at hy43'
+                      grobner : 2 * y1 = 0) h2y1
+                  · have hpx : (3 * x3 ^ 2 - 3) ^ 2 * (2 * y1) ^ 2 - (3 * x1 ^ 2 - 3) ^ 2 * (2 * Y3)
+                    ^ 2 +
+                        (2 * x1 - 2 * x3) * (2 * Y3) ^ 2 * (2 * y1) ^ 2 = 0 := by
+                      clear hx4 hy4 hx5 hy5 hx43 hy43 hx51 hy51 hx51' hy51' hS hT
+                      dsimp only [Y3] at hy43' ⊢
                       grobner
-                    exact absurd h20 h2y1
-                  · have hpx : (3 * x3 ^ 2 - 3) ^ 2 * (2 * y1) ^ 2 -
-                        (3 * x1 ^ 2 - 3) ^ 2 * (2 * (y1 + l1 * (x2 - x1) + l2 * (x3 - x2))) ^ 2 +
-                        (2 * x1 - 2 * x3) * (2 * (y1 + l1 * (x2 - x1) + l2 * (x3 - x2))) ^ 2 *
-                          (2 * y1) ^ 2 = 0 := by
-                      clear hx4 hy4 hx5 hy5 hx43 hy43 hx51 hy51 hx51' hy51' hS hT; grobner
                     have hpy : (3 * x3 ^ 2 - 3) * (2 * y1) *
-                          (x3 * (2 * (y1 + l1 * (x2 - x1) + l2 * (x3 - x2))) ^ 2 -
-                            ((3 * x3 ^ 2 - 3) ^ 2 -
-                              2 * x3 * (2 * (y1 + l1 * (x2 - x1) + l2 * (x3 - x2))) ^ 2)) -
-                        (3 * x1 ^ 2 - 3) * (2 * (y1 + l1 * (x2 - x1) + l2 * (x3 - x2))) *
-                          (x1 * (2 * (y1 + l1 * (x2 - x1) + l2 * (x3 - x2))) ^ 2 -
-                            ((3 * x3 ^ 2 - 3) ^ 2 -
-                              2 * x3 * (2 * (y1 + l1 * (x2 - x1) + l2 * (x3 - x2))) ^ 2)) -
-                        (y1 + l1 * (x2 - x1) + l2 * (x3 - x2) - y1) *
-                          (2 * (y1 + l1 * (x2 - x1) + l2 * (x3 - x2))) ^ 3 * (2 * y1) = 0 := by
-                      clear hx4 hy4 hx5 hy5 hx43 hy43 hx51 hy51 hx51' hy51' hS hT; grobner
+                          (x3 * (2 * Y3) ^ 2 - ((3 * x3 ^ 2 - 3) ^ 2 - 2 * x3 * (2 * Y3) ^ 2)) -
+                        (3 * x1 ^ 2 - 3) * (2 * Y3) *
+                          (x1 * (2 * Y3) ^ 2 - ((3 * x3 ^ 2 - 3) ^ 2 - 2 * x3 * (2 * Y3) ^ 2)) -
+                        (Y3 - y1) * (2 * Y3) ^ 3 * (2 * y1) = 0 := by
+                      clear hx4 hy4 hx5 hy5 hx43 hy43 hx51 hy51 hx51' hy51' hS hT
+                      dsimp only [Y3] at hy43' ⊢
+                      grobner
                     rw [hx43, hy43, hx51, hy51]
                     dsimp only [ecAdd]
                     have hs3 : (y1 + l1 * (x2 - x1) + l2 * (x3 - x2)) +
@@ -596,33 +600,28 @@ theorem ecAdd_assoc {P Q R : EcPt F} (hP : P.onCurve) (hQ : Q.onCurve) (hR : R.o
                     exact sw_eq_pair_of_clear h2y3 h2y1 hpx hpy
                 · exact ecAdd_assoc_tan_chord hrel1 hrel2 hx4 hy4 hx5 hy5 ⟨hx43, hy43⟩ h2y3 hx51
               · by_cases hx51 : x5 = x1
-                · have hy51 : y5 = y1 := by
-                    have hc5 : EcPt.onCurve (.pt x5 y5) := hT ▸ ecAdd_onCurve hQ hR
-                    dsimp only [EcPt.onCurve] at hc5 hP
-                    rcases sw_sq_eq_sq (a := y5) (b := y1) (by rw [hc5, hx51, ← hP]) with h1 | h2
-                    · exact h1
-                    · exfalso; apply hRinf; dsimp only [ecAdd]
-                      have hsum : y1 + y5 = 0 := by
-                        clear hS hT hrel1 hrel2 hx4 hy4 hx5 hy5 hc5 hP
-                        grobner
-                      simp [hx51.symm, hsum]
-                  have h2y1 : 2 * y1 ≠ 0 := fun h0 => hRinf (by
-                    dsimp only [ecAdd]
-                    have hsum : y1 + y5 = 0 := by rw [hy51]; grobner
-                    simp [hx51.symm, hsum])
+                · obtain ⟨hy51, h2y1⟩ := eq_y_and_two_y_ne_zero (hT ▸ ecAdd_onCurve hQ hR) hP hx51
+                    (by rwa [ecAdd_comm (hT ▸ ecAdd_onCurve hQ hR) hP])
                   have hrel2' : SlopeRel x3 y3 x2 y2 l2 :=
-                    ⟨by rcases hrel2 with ⟨h, _⟩; grobner,
-                     by rcases hrel2 with ⟨h1, h2⟩; grobner⟩
+                    ⟨by
+                        rcases hrel2 with ⟨h, _⟩
+                        grobner, by
+                          rcases hrel2 with ⟨h1, h2⟩
+                          grobner⟩
                   have hrel1' : SlopeRel x2 y2 x1 y1 l1 :=
-                    ⟨by rcases hrel1 with ⟨h, _⟩; grobner,
-                     by rcases hrel1 with ⟨h1, h2⟩; grobner⟩
-                  have hx5' : x5 = l2 ^ 2 - x3 - x2 := by grobner
-                  have hy5' : y5 = l2 * (x3 - x5) - y3 := by rcases hrel2 with ⟨h, _⟩; grobner
-                  have hx4' : x4 = l1 ^ 2 - x2 - x1 := by grobner
+                    ⟨by
+                        rcases hrel1 with ⟨h, _⟩
+                        grobner, by
+                          rcases hrel1 with ⟨h1, h2⟩
+                          grobner⟩
                   have hy4' : y4 = l1 * (x2 - x4) - y2 := by
-                    rcases hrel1 with ⟨h, _⟩; clear hrel2 hrel2' hrel1' hx5 hy5 hx5' hy5' hS hT
+                    rcases hrel1 with ⟨h, _⟩
+                    clear hrel2 hrel2' hrel1' hx5 hy5 hS hT
                     grobner
-                  have hsym := ecAdd_assoc_tan_chord hrel2' hrel1' hx5' hy5' hx4' hy4'
+                  have hsym := ecAdd_assoc_tan_chord hrel2' hrel1'
+                    (by grobner) (by
+                        rcases hrel2 with ⟨h, _⟩
+                        grobner) (by grobner) hy4'
                     ⟨hx51, hy51⟩ h2y1 hx43
                   rw [ecAdd_comm (hT ▸ ecAdd_onCurve hQ hR) hP,
                     ecAdd_comm hR (hS ▸ ecAdd_onCurve hP hQ)] at hsym
@@ -631,15 +630,12 @@ theorem ecAdd_assoc {P Q R : EcPt F} (hP : P.onCurve) (hQ : Q.onCurve) (hR : R.o
                   rcases hrel2 with ⟨hy3, heq2⟩
                   subst hy2 hy3
                   have heq2' := sw_eq2_expand heq2
-                  have hpx := poly_chord_chord_x heq1 heq2'
-                  have hpy := poly_chord_chord_y heq1 heq2'
                   dsimp only [ecAdd]
                   simp only [hx43, Ne.symm hx51, ↓reduceIte, EcPt.pt.injEq]
-                  have hd3 : x3 - x4 ≠ 0 := sw_sub_ne_zero (Ne.symm hx43)
-                  have hd4 : x5 - x1 ≠ 0 := sw_sub_ne_zero hx51
                   rw [sw_sub_sub, sw_sub_sub]
                   subst hx4 hy4 hx5 hy5
-                  exact sw_eq_pair_of_clear hd3 hd4 hpx hpy
+                  exact sw_eq_pair_of_clear (sw_sub_ne_zero (Ne.symm hx43)) (sw_sub_ne_zero hx51)
+                    (poly_chord_chord_x heq1 heq2') (poly_chord_chord_y heq1 heq2')
 
 /-- Natural scalar multiplication on `EcPt F`. -/
 def ecMul : Nat → EcPt F → EcPt F
@@ -676,18 +672,17 @@ theorem ecMul_sub {P : EcPt F} (hP : P.onCurve) {a b : Nat} (h : b ≤ a) :
   rw [Nat.sub_add_cancel h] at h1
   rw [h1, ecAdd_neg_cancel (ecMul_onCurve hP (a - b)) (ecMul_onCurve hP b)]
 
+private theorem ecMul_inf : ∀ n, ecMul n (.inf : EcPt F) = .inf
+  | 0 => rfl
+  | k + 1 => by simp [ecMul, ecMul_inf k, ecAdd_inf_left]
+
 theorem ecMul_mod {P : EcPt F} (hP : P.onCurve) {m : Nat} (hm : ecMul m P = .inf) (a : Nat) :
     ecMul (a % m) P = ecMul a P := by
-  have hdiv : a = m * (a / m) + a % m := (Nat.div_add_mod a m).symm
-  have hz : ∀ n, ecMul n (.inf : EcPt F) = .inf := fun n => by
-    induction n with
-    | zero => rfl
-    | succ k ih => simp [ecMul, ih, ecAdd_inf_left]
   calc ecMul (a % m) P
-      = ecAdd (ecMul (a / m) (ecMul m P)) (ecMul (a % m) P) := by rw [hm, hz, ecAdd_inf_left]
+      = ecAdd (ecMul (a / m) (ecMul m P)) (ecMul (a % m) P) := by rw [hm, ecMul_inf, ecAdd_inf_left]
     _ = ecAdd (ecMul (m * (a / m)) P) (ecMul (a % m) P) := by rw [ecMul_mul hP]
     _ = ecMul (m * (a / m) + a % m) P := (ecMul_add hP _ _).symm
-    _ = ecMul a P := by rw [← hdiv]
+    _ = ecMul a P := by rw [Nat.div_add_mod]
 
 theorem ecMul_gcd {P : EcPt F} (hP : P.onCurve) {a b : Nat}
     (ha : ecMul a P = .inf) (hb : ecMul b P = .inf) :
@@ -888,15 +883,25 @@ private theorem abstract_jacDouble_eq {F : Type} [SwField F] {X Y Z : F}
     ecAdd (EcPt.pt x1 y1) (EcPt.pt x1 y1) := by
   intro zi x1 y1 M X3 Z3 Y3
   have hi : Z * zi = 1 := SwField.mul_inv hz
-  have hX : X = x1 * Z ^ 2 := by dsimp only [x1]; grobner
-  have hY : Y = y1 * Z ^ 3 := by dsimp only [y1]; grobner
+  have hX : X = x1 * Z ^ 2 := by
+    dsimp only [x1]
+    grobner
+  have hY : Y = y1 * Z ^ 3 := by
+    dsimp only [y1]
+    grobner
   by_cases hy0 : y1 = 0
-  · have hZ0 : Z3 = 0 := by dsimp only [Z3]; rw [hY, hy0]; grobner
+  · have hZ0 : Z3 = 0 := by
+      dsimp only [Z3]
+      rw [hY, hy0]
+      grobner
     have h0 : (0 : F) + 0 = 0 := by grobner
     simp [hZ0, ecAdd, hy0, h0]
   · have h2y1 : 2 * y1 ≠ 0 := sw_mul_ne_zero SwField.two_ne_zero hy0
     have hZne : Z3 ≠ 0 := by
-      have hEq : Z3 = (2 * y1) * (Z ^ 2 * Z ^ 2) := by dsimp only [Z3]; rw [hY]; grobner
+      have hEq : Z3 = (2 * y1) * (Z ^ 2 * Z ^ 2) := by
+        dsimp only [Z3]
+        rw [hY]
+        grobner
       rw [hEq]
       exact sw_mul_ne_zero h2y1 (sw_mul_ne_zero (sw_pow2_ne_zero hz) (sw_pow2_ne_zero hz))
     have hySum : y1 + y1 ≠ 0 := fun h0 => h2y1 (by grobner)
@@ -905,19 +910,31 @@ private theorem abstract_jacDouble_eq {F : Type} [SwField F] {X Y Z : F}
     have hli := SwField.mul_inv h2y1
     have hXc : X3 = ((3 * x1 ^ 2 - 3) * SwField.inv (2 * y1) ^ 1) ^ 2 * Z3 ^ 2 -
         2 * x1 * Z3 ^ 2 := by
-      dsimp only [X3, M, Z3]; rw [hX, hY]; grobner
+      dsimp only [X3, M, Z3]
+      rw [hX, hY]
+      grobner
     have hXcc : X3 = (((3 * x1 ^ 2 - 3) * SwField.inv (2 * y1)) ^ 2 - 2 * x1) * Z3 ^ 2 := by
-      dsimp only [X3, M, Z3]; rw [hX, hY]; grobner
+      dsimp only [X3, M, Z3]
+      rw [hX, hY]
+      grobner
     have hYcc : Y3 = ((3 * x1 ^ 2 - 3) * SwField.inv (2 * y1) *
         (x1 - (((3 * x1 ^ 2 - 3) * SwField.inv (2 * y1)) ^ 2 - 2 * x1)) - y1) * Z3 ^ 3 := by
-      dsimp only [Y3, X3, M, Z3]; rw [hX, hY]; grobner
+      dsimp only [Y3, X3, M, Z3]
+      rw [hX, hY]
+      grobner
     rw [hXcc, hYcc]
     exact ring_jac_cancel hi3
 
 private theorem jacDouble_poly_match {R : Type} [Lean.Grind.CommRing R] (X Y Z : R) :
-    let s0 := Z ^ 2; let s1 := Y ^ 2; let s2 := X * s1
-    let s3 := X - s0; let s4 := X + s0; let s5 := s3 * s4
-    let s3' := s5 + s5 + s5; let s4' := s2 + s2 + (s2 + s2); let s5' := s4' + s4'
+    let s0 := Z ^ 2
+    let s1 := Y ^ 2
+    let s2 := X * s1
+    let s3 := X - s0
+    let s4 := X + s0
+    let s5 := s3 * s4
+    let s3' := s5 + s5 + s5
+    let s4' := s2 + s2 + (s2 + s2)
+    let s5' := s4' + s4'
     let X3 := s3' ^ 2 - s5'
     let Z3 := (Y + Z) ^ 2 - s1 - s0
     let s0' := s1 ^ 2 + s1 ^ 2 + (s1 ^ 2 + s1 ^ 2) + (s1 ^ 2 + s1 ^ 2 + (s1 ^ 2 + s1 ^ 2))
@@ -925,23 +942,28 @@ private theorem jacDouble_poly_match {R : Type} [Lean.Grind.CommRing R] (X Y Z :
     X3 = (3 * (X - Z ^ 2) * (X + Z ^ 2)) ^ 2 - 8 * X * Y ^ 2 ∧
     Z3 = 2 * Y * Z ∧
     Y3 = 3 * (X - Z ^ 2) * (X + Z ^ 2) * (4 * X * Y ^ 2 - X3) - 8 * Y ^ 4 := by
-  dsimp only; refine ⟨by grobner, by grobner, by grobner⟩
+  dsimp only
+  refine ⟨by grobner, by grobner, by grobner⟩
 
 theorem jacToEc_double (J : JacPt) :
     jacToEc (jacDouble J) = ecAdd (jacToEc J) (jacToEc J) := by
   by_cases hz : natToFp J.Z = 0
   · have hzm : J.Z % p256 = 0 := congrArg Fin.val hz
     have hd := jacDouble_inf hzm
-    have hzd : natToFp (jacDouble J).Z = 0 := by rw [hd]; exact Fin.ext (Nat.zero_mod p256)
+    have hzd : natToFp (jacDouble J).Z = 0 := by
+      rw [hd]
+      exact Fin.ext (Nat.zero_mod p256)
     simp [jacToEc, hz, hzd, ecAdd]
   · obtain ⟨hX, hZ, hY⟩ := jacDouble_poly_match (natToFp J.X) (natToFp J.Y) (natToFp J.Z)
     have hJdX : natToFp (jacDouble J).X =
         (3 * (natToFp J.X - natToFp J.Z ^ 2) * (natToFp J.X + natToFp J.Z ^ 2)) ^ 2 -
           8 * natToFp J.X * natToFp J.Y ^ 2 := by
-      unfold jacDouble; simp only [natToFp_fpSub, natToFp_fpSqr, natToFp_fpAdd, natToFp_fpMul]
+      unfold jacDouble
+      simp only [natToFp_fpSub, natToFp_fpSqr, natToFp_fpAdd, natToFp_fpMul]
       exact hX
     have hJdZ : natToFp (jacDouble J).Z = 2 * natToFp J.Y * natToFp J.Z := by
-      unfold jacDouble; simp only [natToFp_fpSub, natToFp_fpSqr, natToFp_fpAdd]
+      unfold jacDouble
+      simp only [natToFp_fpSub, natToFp_fpSqr, natToFp_fpAdd]
       exact hZ
     have hJdY : natToFp (jacDouble J).Y =
         3 * (natToFp J.X - natToFp J.Z ^ 2) * (natToFp J.X + natToFp J.Z ^ 2) *
@@ -949,8 +971,10 @@ theorem jacToEc_double (J : JacPt) :
             ((3 * (natToFp J.X - natToFp J.Z ^ 2) * (natToFp J.X + natToFp J.Z ^ 2)) ^ 2 -
               8 * natToFp J.X * natToFp J.Y ^ 2)) -
         8 * natToFp J.Y ^ 4 := by
-      unfold jacDouble; simp only [natToFp_fpSub, natToFp_fpSqr, natToFp_fpAdd, natToFp_fpMul]
-      rw [← hX]; exact hY
+      unfold jacDouble
+      simp only [natToFp_fpSub, natToFp_fpSqr, natToFp_fpAdd, natToFp_fpMul]
+      rw [← hX]
+      exact hY
     have hEq := abstract_jacDouble_eq hz (X := natToFp J.X) (Y := natToFp J.Y)
     unfold jacToEc
     simp only [hz, ↓reduceIte]
@@ -959,12 +983,19 @@ theorem jacToEc_double (J : JacPt) :
 
 private theorem abstract_jacAddCore_eq {F : Type} [SwField F] {X1 Y1 Z1 X2 Y2 Z2 : F}
     (hz1 : Z1 ≠ 0) (hz2 : Z2 ≠ 0) :
-    let x1 := X1 * SwField.inv Z1 ^ 2; let y1 := Y1 * (SwField.inv Z1 ^ 2 * SwField.inv Z1)
-    let x2 := X2 * SwField.inv Z2 ^ 2; let y2 := Y2 * (SwField.inv Z2 ^ 2 * SwField.inv Z2)
-    let U1 := X1 * Z2 ^ 2; let U2 := X2 * Z1 ^ 2
-    let S1 := Y1 * (Z2 ^ 2 * Z2); let S2 := Y2 * (Z1 ^ 2 * Z1)
-    let H := U2 - U1; let Rr := S2 - S1
-    let HH := H ^ 2; let HHH := H * HH; let V := U1 * HH
+    let x1 := X1 * SwField.inv Z1 ^ 2
+    let y1 := Y1 * (SwField.inv Z1 ^ 2 * SwField.inv Z1)
+    let x2 := X2 * SwField.inv Z2 ^ 2
+    let y2 := Y2 * (SwField.inv Z2 ^ 2 * SwField.inv Z2)
+    let U1 := X1 * Z2 ^ 2
+    let U2 := X2 * Z1 ^ 2
+    let S1 := Y1 * (Z2 ^ 2 * Z2)
+    let S2 := Y2 * (Z1 ^ 2 * Z1)
+    let H := U2 - U1
+    let Rr := S2 - S1
+    let HH := H ^ 2
+    let HHH := H * HH
+    let V := U1 * HH
     let Xa := Rr ^ 2 - HHH - V - V
     let Ya := Rr * (V - Xa) - S1 * HHH
     let Za := Z1 * Z2 * H
@@ -975,27 +1006,47 @@ private theorem abstract_jacAddCore_eq {F : Type} [SwField F] {X1 Y1 Z1 X2 Y2 Z2
   intro x1 y1 x2 y2 U1 U2 S1 S2 H Rr HH HHH V Xa Ya Za
   have hi1 := SwField.mul_inv hz1
   have hi2 := SwField.mul_inv hz2
-  have hX1 : X1 = x1 * Z1 ^ 2 := by dsimp only [x1]; grobner
-  have hY1 : Y1 = y1 * Z1 ^ 3 := by dsimp only [y1]; grobner
-  have hX2 : X2 = x2 * Z2 ^ 2 := by dsimp only [x2]; grobner
-  have hY2 : Y2 = y2 * Z2 ^ 3 := by dsimp only [y2]; grobner
-  have hH : H = (x2 - x1) * Z1 ^ 2 * Z2 ^ 2 := by dsimp only [H, U1, U2]; rw [hX1, hX2]; grobner
-  have hR : Rr = (y2 - y1) * Z1 ^ 3 * Z2 ^ 3 := by dsimp only [Rr, S1, S2]; rw [hY1, hY2]; grobner
+  have hX1 : X1 = x1 * Z1 ^ 2 := by
+    dsimp only [x1]
+    grobner
+  have hY1 : Y1 = y1 * Z1 ^ 3 := by
+    dsimp only [y1]
+    grobner
+  have hX2 : X2 = x2 * Z2 ^ 2 := by
+    dsimp only [x2]
+    grobner
+  have hY2 : Y2 = y2 * Z2 ^ 3 := by
+    dsimp only [y2]
+    grobner
+  have hH : H = (x2 - x1) * Z1 ^ 2 * Z2 ^ 2 := by
+    dsimp only [H, U1, U2]
+    rw [hX1, hX2]
+    grobner
+  have hR : Rr = (y2 - y1) * Z1 ^ 3 * Z2 ^ 3 := by
+    dsimp only [Rr, S1, S2]
+    rw [hY1, hY2]
+    grobner
   refine ⟨⟨fun h0 => by
       rw [hH] at h0
       have hdx := (SwField.mul_eq_zero ((SwField.mul_eq_zero h0).resolve_right
         (sw_pow2_ne_zero hz2))).resolve_right (sw_pow2_ne_zero hz1)
       grobner,
-    fun hx => by rw [hH, hx]; grobner⟩,
+    fun hx => by
+      rw [hH, hx]
+      grobner⟩,
     ⟨fun h0 => by
       rw [hR] at h0
       have hdy := (SwField.mul_eq_zero ((SwField.mul_eq_zero h0).resolve_right
         (sw_pow3_ne_zero hz2))).resolve_right (sw_pow3_ne_zero hz1)
       grobner,
-    fun hy => by rw [hR, hy]; grobner⟩,
+    fun hy => by
+      rw [hR, hy]
+      grobner⟩,
     fun hx => ?_⟩
   have hdx : x2 - x1 ≠ 0 := fun h0 => hx (by grobner)
-  have hZa : Za = Z1 * Z2 * ((x2 - x1) * Z1 ^ 2 * Z2 ^ 2) := by dsimp only [Za]; rw [hH]
+  have hZa : Za = Z1 * Z2 * ((x2 - x1) * Z1 ^ 2 * Z2 ^ 2) := by
+    dsimp only [Za]
+    rw [hH]
   have hZne : Za ≠ 0 := by
     rw [hZa]
     exact sw_mul_ne_zero (sw_mul_ne_zero hz1 hz2)
@@ -1006,10 +1057,14 @@ private theorem abstract_jacAddCore_eq {F : Type} [SwField F] {X1 Y1 Z1 X2 Y2 Z2
   have hdi := SwField.mul_inv hdx
   have hzi := SwField.mul_inv hZne
   have hXc : Xa = (((y2 - y1) * SwField.inv (x2 - x1)) ^ 2 - x1 - x2) * Za ^ 2 := by
-    dsimp only [Xa, Rr, HHH, HH, V, H, U1, U2, S1, S2, Za]; rw [hX1, hY1, hX2, hY2]; grobner
+    dsimp only [Xa, Rr, HHH, HH, V, H, U1, U2, S1, S2, Za]
+    rw [hX1, hY1, hX2, hY2]
+    grobner
   have hYc : Ya = ((y2 - y1) * SwField.inv (x2 - x1) *
       (x1 - (((y2 - y1) * SwField.inv (x2 - x1)) ^ 2 - x1 - x2)) - y1) * Za ^ 3 := by
-    dsimp only [Ya, Xa, Rr, HHH, HH, V, H, U1, U2, S1, S2, Za]; rw [hX1, hY1, hX2, hY2]; grobner
+    dsimp only [Ya, Xa, Rr, HHH, HH, V, H, U1, U2, S1, S2, Za]
+    rw [hX1, hY1, hX2, hY2]
+    grobner
   rw [hXc, hYc]
   exact ring_jac_cancel hzi
 
@@ -1031,11 +1086,13 @@ theorem jacToEc_add {J1 J2 : JacPt} (h1 : (jacToEc J1).onCurve) (h2 : (jacToEc J
       dsimp only at hCore
       have hHeq : natToFp (jacAddCore J1 J2).2.1 =
           natToFp J2.X * natToFp J1.Z ^ 2 - natToFp J1.X * natToFp J2.Z ^ 2 := by
-        unfold jacAddCore; simp only [natToFp_fpSub, natToFp_fpMul, natToFp_fpSqr]
+        unfold jacAddCore
+        simp only [natToFp_fpSub, natToFp_fpMul, natToFp_fpSqr]
       have hReq : natToFp (jacAddCore J1 J2).2.2 =
           natToFp J2.Y * (natToFp J1.Z ^ 2 * natToFp J1.Z) -
           natToFp J1.Y * (natToFp J2.Z ^ 2 * natToFp J2.Z) := by
-        unfold jacAddCore; simp only [natToFp_fpSub, natToFp_fpMul, natToFp_fpSqr]
+        unfold jacAddCore
+        simp only [natToFp_fpSub, natToFp_fpMul, natToFp_fpSqr]
       have hHlt : (jacAddCore J1 J2).2.1 < p256 := Nat.mod_lt _ p256_pos
       have hRlt : (jacAddCore J1 J2).2.2 < p256 := Nat.mod_lt _ p256_pos
       have hH0_iff : (jacAddCore J1 J2).2.1 = 0 ↔
@@ -1043,15 +1100,21 @@ theorem jacToEc_add {J1 J2 : JacPt} (h1 : (jacToEc J1).onCurve) (h2 : (jacToEc J
             natToFp J2.X * SwField.inv (natToFp J2.Z) ^ 2 := by
         rw [← hCore.1, ← hHeq]
         constructor
-        · intro h; exact Fin.ext (by simp [natToFp, h])
-        · intro h; have := congrArg Fin.val h; simpa [natToFp, Nat.mod_eq_of_lt hHlt] using this
+        · intro h
+          exact Fin.ext (by simp [natToFp, h])
+        · intro h
+          have := congrArg Fin.val h
+          simpa [natToFp, Nat.mod_eq_of_lt hHlt] using this
       have hR0_iff : (jacAddCore J1 J2).2.2 = 0 ↔
           natToFp J1.Y * (SwField.inv (natToFp J1.Z) ^ 2 * SwField.inv (natToFp J1.Z)) =
             natToFp J2.Y * (SwField.inv (natToFp J2.Z) ^ 2 * SwField.inv (natToFp J2.Z)) := by
         rw [← hCore.2.1, ← hReq]
         constructor
-        · intro h; exact Fin.ext (by simp [natToFp, h])
-        · intro h; have := congrArg Fin.val h; simpa [natToFp, Nat.mod_eq_of_lt hRlt] using this
+        · intro h
+          exact Fin.ext (by simp [natToFp, h])
+        · intro h
+          have := congrArg Fin.val h
+          simpa [natToFp, Nat.mod_eq_of_lt hRlt] using this
       unfold jacAdd
       simp only [hm1, hm2, ↓reduceIte]
       by_cases hx : natToFp J1.X * SwField.inv (natToFp J1.Z) ^ 2 =
@@ -1067,7 +1130,9 @@ theorem jacToEc_add {J1 J2 : JacPt} (h1 : (jacToEc J1).onCurve) (h2 : (jacToEc J
           simp only [hH0, hRne, and_false, ↓reduceIte]
           have hZ0 : natToFp (jacAddCore J1 J2).1.Z = 0 := by
             change natToFp (fpMul (fpMul J1.Z J2.Z) (jacAddCore J1 J2).2.1) = 0
-            rw [hH0]; apply Fin.ext; simp [natToFp, fpMul]
+            rw [hH0]
+            apply Fin.ext
+            simp [natToFp, fpMul]
           simp only [jacToEc, hZ0, hz1, hz2, ↓reduceIte, ecAdd, hx]
           simp only [jacToEc, hz1, hz2, ↓reduceIte, EcPt.onCurve] at h1 h2
           have hsqEq :
@@ -1086,33 +1151,31 @@ theorem jacToEc_add {J1 J2 : JacPt} (h1 : (jacToEc J1).onCurve) (h2 : (jacToEc J
       · have hHne : (jacAddCore J1 J2).2.1 ≠ 0 := fun h => hx (hH0_iff.mp h)
         simp only [hHne, false_and, ↓reduceIte]
         obtain ⟨hZne, hPtEq⟩ := hCore.2.2 hx
-        have hZa : natToFp (jacAddCore J1 J2).1.Z =
-            natToFp J1.Z * natToFp J2.Z *
-              (natToFp J2.X * natToFp J1.Z ^ 2 - natToFp J1.X * natToFp J2.Z ^ 2) := by
-          unfold jacAddCore; simp only [natToFp_fpSub, natToFp_fpMul, natToFp_fpSqr]
-        have hXa : natToFp (jacAddCore J1 J2).1.X =
-            (natToFp J2.Y * (natToFp J1.Z ^ 2 * natToFp J1.Z) -
-              natToFp J1.Y * (natToFp J2.Z ^ 2 * natToFp J2.Z)) ^ 2 -
-            (natToFp J2.X * natToFp J1.Z ^ 2 - natToFp J1.X * natToFp J2.Z ^ 2) *
-              (natToFp J2.X * natToFp J1.Z ^ 2 - natToFp J1.X * natToFp J2.Z ^ 2) ^ 2 -
-            natToFp J1.X * natToFp J2.Z ^ 2 *
-              (natToFp J2.X * natToFp J1.Z ^ 2 - natToFp J1.X * natToFp J2.Z ^ 2) ^ 2 -
-            natToFp J1.X * natToFp J2.Z ^ 2 *
-              (natToFp J2.X * natToFp J1.Z ^ 2 - natToFp J1.X * natToFp J2.Z ^ 2) ^ 2 := by
-          unfold jacAddCore; simp only [natToFp_fpSub, natToFp_fpMul, natToFp_fpSqr]
-        have hYa : natToFp (jacAddCore J1 J2).1.Y =
-            (natToFp J2.Y * (natToFp J1.Z ^ 2 * natToFp J1.Z) -
-              natToFp J1.Y * (natToFp J2.Z ^ 2 * natToFp J2.Z)) *
-              (natToFp J1.X * natToFp J2.Z ^ 2 *
-                (natToFp J2.X * natToFp J1.Z ^ 2 - natToFp J1.X * natToFp J2.Z ^ 2) ^ 2 -
-                natToFp (jacAddCore J1 J2).1.X) -
-            natToFp J1.Y * (natToFp J2.Z ^ 2 * natToFp J2.Z) *
-              ((natToFp J2.X * natToFp J1.Z ^ 2 - natToFp J1.X * natToFp J2.Z ^ 2) *
-                (natToFp J2.X * natToFp J1.Z ^ 2 - natToFp J1.X * natToFp J2.Z ^ 2) ^ 2) := by
-          unfold jacAddCore; simp only [natToFp_fpSub, natToFp_fpMul, natToFp_fpSqr]
         unfold jacToEc
         simp only [hz1, hz2, ↓reduceIte]
-        rw [hZa, hYa, hXa]
+        have hEqs : natToFp (jacAddCore J1 J2).1.Z =
+              natToFp J1.Z * natToFp J2.Z * (natToFp J2.X * natToFp J1.Z ^ 2 - natToFp J1.X *
+                natToFp J2.Z ^ 2) ∧
+            natToFp (jacAddCore J1 J2).1.X =
+              (
+                  let u1 := natToFp J1.X * natToFp J2.Z ^ 2
+                  let h := natToFp J2.X * natToFp J1.Z ^ 2 - u1
+               let r :=
+                 natToFp J2.Y * (natToFp J1.Z ^ 2 * natToFp J1.Z) - natToFp J1.Y * (natToFp J2.Z ^ 2
+                 * natToFp J2.Z)
+               r ^ 2 - h * h ^ 2 - u1 * h ^ 2 - u1 * h ^ 2) ∧
+            natToFp (jacAddCore J1 J2).1.Y =
+              (
+                  let u1 := natToFp J1.X * natToFp J2.Z ^ 2
+                  let h := natToFp J2.X * natToFp J1.Z ^ 2 - u1
+               let s1 := natToFp J1.Y * (natToFp J2.Z ^ 2 * natToFp J2.Z)
+               let r := natToFp J2.Y * (natToFp J1.Z ^ 2 * natToFp J1.Z) - s1
+               r * (u1 * h ^ 2 - (r ^ 2 - h * h ^ 2 - u1 * h ^ 2 - u1 * h ^ 2)) - s1 * (h * h ^ 2))
+                 := by
+          unfold jacAddCore
+          simp only [natToFp_fpSub, natToFp_fpMul, natToFp_fpSqr]
+          exact ⟨trivial, trivial, trivial⟩
+        rw [hEqs.1, hEqs.2.1, hEqs.2.2]
         simp only [hZne, ↓reduceIte]
         exact hPtEq
 
@@ -1129,8 +1192,11 @@ theorem jacToEc_scalarMulLoop {P : JacPt} (hP : (jacToEc P).onCurve) (k : Nat) :
     have hstepOn : (jacToEc (jacScalarStep ((k / 2 ^ rem) % 2) P acc)).onCurve := by
       unfold jacScalarStep
       split
-      · rw [jacToEc_double]; exact ecAdd_onCurve hacc hacc
-      · rw [jacToEc_add (by rw [jacToEc_double]; exact ecAdd_onCurve hacc hacc) hP, jacToEc_double]
+      · rw [jacToEc_double]
+        exact ecAdd_onCurve hacc hacc
+      · rw [jacToEc_add (by
+          rw [jacToEc_double]
+          exact ecAdd_onCurve hacc hacc) hP, jacToEc_double]
         exact ecAdd_onCurve (ecAdd_onCurve hacc hacc) hP
     rw [jacToEc_scalarMulLoop hP k rem _ hstepOn]
     have hstep : jacToEc (jacScalarStep ((k / 2 ^ rem) % 2) P acc) =
@@ -1139,7 +1205,9 @@ theorem jacToEc_scalarMulLoop {P : JacPt} (hP : (jacToEc P).onCurve) (k : Nat) :
       by_cases hb : (k / 2 ^ rem) % 2 = 0
       · simp [hb, hdbl, ecMul, ecAdd_inf_right]
       · have hb1 : (k / 2 ^ rem) % 2 = 1 := by omega
-        simp [hb1, jacToEc_add (by rw [hdbl]; exact ecMul_onCurve hacc 2) hP, hdbl, ecMul,
+        simp [hb1, jacToEc_add (by
+            rw [hdbl]
+            exact ecMul_onCurve hacc 2) hP, hdbl, ecMul,
           ecAdd_inf_left]
     rw [hstep, ecMul_dist_add (ecMul_onCurve hacc 2) (ecMul_onCurve hP _),
       ← ecMul_mul hacc, ← ecMul_mul hP,
@@ -1151,13 +1219,25 @@ theorem jacToEc_scalarMulLoop {P : JacPt} (hP : (jacToEc P).onCurve) (k : Nat) :
       omega
     rw [hpow, hmod]
 
+private theorem jacToEc_unit (x y : Nat) :
+    jacToEc ⟨x, y, 1⟩ = affToEc (.pt x y) := by
+  have h1 : natToFp 1 = 1 := by decide
+  exact jacToEc_of_coords (by decide : natToFp 1 ≠ 0)
+    (by
+        change natToFp x = natToFp x * natToFp 1 ^ 2
+        rw [h1]
+        grobner)
+    (by
+        change natToFp y = natToFp y * natToFp 1 ^ 3
+        rw [h1]
+        grobner)
+
 /-- Exact equivalence between `FiatCrypto.P256Ecc.p256ScalarMul` and `ecMul k (affToEc (.pt x y))`
 for any `k < 2^256` and any on-curve point `(x, y)`. -/
 theorem p256ScalarMul_eq_ecMul {k x y : Nat} (hk : k < 2 ^ 256)
     (hOn : AffPt.onCurve (.pt x y)) :
     p256ScalarMul k x y = (ecToAff (ecMul k (affToEc (.pt x y)))).toPair := by
-  have hnz : ¬ (x % p256 = 0 ∧ y % p256 = 0) := by
-    rintro ⟨hx0, hy0⟩
+  have hnz : ¬ (x % p256 = 0 ∧ y % p256 = 0) := fun ⟨hx0, hy0⟩ => by
     rcases hOn with ⟨hx, hy, heq⟩
     rw [Nat.mod_eq_of_lt hx] at hx0
     rw [Nat.mod_eq_of_lt hy] at hy0
@@ -1167,25 +1247,11 @@ theorem p256ScalarMul_eq_ecMul {k x y : Nat} (hk : k < 2 ^ 256)
   simp only [hnz, ↓reduceIte]
   rw [jacToEc_toAffPair]
   have hP : jacToEc ⟨x % p256, y % p256, 1⟩ = affToEc (.pt x y) := by
-    apply jacToEc_of_coords (by decide : natToFp 1 ≠ 0)
-    · have h1 : natToFp 1 = 1 := by decide
-      have hx : natToFp (x % p256) = natToFp x := Fin.ext (Nat.mod_mod _ _)
-      change natToFp (x % p256) = natToFp x * natToFp 1 ^ 2
-      rw [h1, hx]
-      exact (fun {R : Type} [Lean.Grind.CommRing R] (u : R) => by grobner) (natToFp x)
-    · have h1 : natToFp 1 = 1 := by decide
-      have hy : natToFp (y % p256) = natToFp y := Fin.ext (Nat.mod_mod _ _)
-      change natToFp (y % p256) = natToFp y * natToFp 1 ^ 3
-      rw [h1, hy]
-      exact (fun {R : Type} [Lean.Grind.CommRing R] (u : R) => by grobner) (natToFp y)
-  have hOnEc : (jacToEc ⟨x % p256, y % p256, 1⟩).onCurve := hP ▸ affToEc_onCurve hOn
-  rw [jacToEc_scalarMulLoop hOnEc k 256 JacPt.inf trivial, hP, Nat.mod_eq_of_lt hk]
+    rw [jacToEc_unit]
+    simp [affToEc, natToFp]
   have hinf : jacToEc JacPt.inf = .inf := by simp [jacToEc, JacPt.inf, natToFp]
-  have hz : ∀ n, ecMul n (.inf : EcPt Fp) = .inf := fun n => by
-    induction n with
-    | zero => rfl
-    | succ m ih => simp [ecMul, ih, ecAdd_inf_left]
-  rw [hinf, hz, ecAdd_inf_left]
+  rw [jacToEc_scalarMulLoop (hP ▸ affToEc_onCurve hOn) k 256 JacPt.inf trivial,
+    hP, hinf, ecMul_inf, ecAdd_inf_left, Nat.mod_eq_of_lt hk]
 
 /-- Prime-order P-256 affine point predicate (zero Kraken TCB): `(x, y)` lies on NIST P-256 and
 satisfies `n256 · (x, y) = O` (automatically implies exact prime order `n256`!). -/
@@ -1202,21 +1268,10 @@ order `n256`! -/
 theorem G_aff_primeOrder : P256PrimeOrderPoint Gx Gy := by
   refine ⟨G_onCurve, ?_⟩
   have hZ : (jacScalarMulLoop n256 ⟨Gx, Gy, 1⟩ 256 JacPt.inf).Z % p256 = 0 := by t_kernel_rfl
-  have hP : jacToEc ⟨Gx, Gy, 1⟩ = affToEc (.pt Gx Gy) := by
-    apply jacToEc_of_coords (by decide : natToFp 1 ≠ 0)
-    · have h1 : natToFp 1 = 1 := by decide
-      rw [h1]
-      exact (fun {R : Type} [Lean.Grind.CommRing R] (u : R) => by grobner) (natToFp Gx)
-    · have h1 : natToFp 1 = 1 := by decide
-      rw [h1]
-      exact (fun {R : Type} [Lean.Grind.CommRing R] (u : R) => by grobner) (natToFp Gy)
+  have hP := jacToEc_unit Gx Gy
   have hloop := jacToEc_scalarMulLoop (hP ▸ affToEc_onCurve G_onCurve) n256 256 JacPt.inf trivial
   have hinf : jacToEc JacPt.inf = .inf := by simp [jacToEc, JacPt.inf, natToFp]
-  have hz : ∀ n, ecMul n (.inf : EcPt Fp) = .inf := fun n => by
-    induction n with
-    | zero => rfl
-    | succ m ih => simp [ecMul, ih, ecAdd_inf_left]
-  rw [hP, hinf, hz, ecAdd_inf_left, Nat.mod_eq_of_lt n256_lt_pow256] at hloop
+  rw [hP, hinf, ecMul_inf, ecAdd_inf_left, Nat.mod_eq_of_lt n256_lt_pow256] at hloop
   rw [← hloop]
   have hzf : natToFp (jacScalarMulLoop n256 ⟨Gx, Gy, 1⟩ 256 JacPt.inf).Z = 0 := Fin.ext hZ
   simp [jacToEc, hzf]

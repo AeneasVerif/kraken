@@ -49,10 +49,9 @@ theorem mlkem3BootCluster_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid
     (s'.cores.get cid).pc = mlkem3BootNextPc (s.cores.get cid).pc ∧
     (∀ o : CoreId, o ≠ cid → s'.cores.get o = s.cores.get o) := by
   have hLane : ∃ c : MlKemLane, mlKemLaneCoreId c = cid := by
-    rcases cid with ⟨n, hn⟩
-    match n, hn with
-    | 0, _ => exact ⟨0, rfl⟩ | 1, _ => exact ⟨1, rfl⟩
-    | 2, _ => exact ⟨2, rfl⟩ | 3, _ => exact absurd rfl hc3
+    match cid, hc3 with
+    | ⟨0, _⟩, _ => exact ⟨0, rfl⟩ | ⟨1, _⟩, _ => exact ⟨1, rfl⟩
+    | ⟨2, _⟩, _ => exact ⟨2, rfl⟩ | ⟨3, _⟩, h => exact absurd rfl h
   rcases hLane with ⟨c, rfl⟩
   have hEnC := hI.1 c
   obtain ⟨hConf, hNoQ, _, hInv', hDec, hIdle, hNxt, hFif, _, hFev, _, hExt, hFlt, _, hOthIm⟩ :=
@@ -73,74 +72,49 @@ theorem mlkem3BootCluster_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid
     · rw [(hIdle h20).1]
       exact Nat.le_refl _
     · exact Nat.le_of_lt (hDec h20)
-  refine ⟨hConf, hNoQ, ?_, ?_, ?_, ?_, ?_, ?_, fun o ho => ?_⟩
+  refine ⟨hConf, hNoQ, ?_, ?_, ?_, ?_, ?_, ?_, fun o ho => by rw [hSysEq,
+    Vec4.get_set_of_ne _ ho.symm]⟩
   · rw [hSysEq]
     refine ⟨hI.1, fun c' => hFif.symm ▸ hI.2.1 c', hFev.symm ▸ hI.2.2.1, fun c' => ?_⟩
     by_cases hcc : c' = c
     · subst hcc
       simpa [Vec4.get_set_same] using hInv'
-    · have hne : mlKemLaneCoreId c' ≠ mlKemLaneCoreId c := mlKemLaneCoreId_ne hcc
+    · have hne := mlKemLaneCoreId_ne hcc
       rw [Vec4.get_set_of_ne _ hne.symm]
       have himEq := hOthIm (mlKemLaneCoreId c') hne
       rcases hI.2.2.2 c' with ⟨him', hnt', hnp', hst'⟩
       refine ⟨himEq.symm ▸ him', hnt', hnp', ?_⟩
-      have hr0 := bioReadWord32_of_imem_eq (mlKemLaneCoreId c') himEq spInit (by decide)
-      have hr4 := bioReadWord32_of_imem_eq (mlKemLaneCoreId c') himEq (spInit + 4#32) (by decide)
-      rcases hst' with h | h | h | h | h | h | h | h | h | ⟨a, b, d, e, f, g, h0⟩ |
-        ⟨a, b, d, e, f, g, h0, h4⟩
-      · exact .inl h
-      · exact .inr (.inl h)
-      · exact .inr (.inr (.inl h))
-      · exact .inr (.inr (.inr (.inl h)))
-      · exact .inr (.inr (.inr (.inr (.inl h))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inl h)))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl
-          ⟨a, b, d, e, f, g, hr0.trans h0⟩)))))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr
-          ⟨a, b, d, e, f, g, hr0.trans h0, hr4.trans h4⟩)))))))))
+      rw [bioReadWord32_of_imem_eq (mlKemLaneCoreId c') himEq spInit (by decide),
+        bioReadWord32_of_imem_eq (mlKemLaneCoreId c') himEq (spInit + 4#32) (by decide)]
+      exact hst'
   · rw [hSysEq]
     exact ⟨(Vec4.get_set_of_ne _ hc3 _).symm, rfl, (hOthIm 3 hc3.symm).symm,
       by rw [hFif], hExt.symm, hFlt.symm⟩
   · rw [hSysEq]
     unfold mlkem3BootClusterRank
     rcases mlKemLane_three_cases c with rfl | rfl | rfl
-    · have hl : mlKemLaneCoreId 0 = 0 := rfl
-      rw [hl] at hLeSelf ⊢
-      rw [Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 1),
-        Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 2)]
+    · simp only [show mlKemLaneCoreId 0 = 0 from rfl] at hLeSelf ⊢
+      simp [Vec4.get_set_same, Vec4.get_set_of_ne]
       omega
-    · have hl : mlKemLaneCoreId 1 = 1 := rfl
-      rw [hl] at hLeSelf ⊢
-      rw [Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (1 : CoreId) ≠ 0),
-        Vec4.get_set_of_ne _ (by decide : (1 : CoreId) ≠ 2)]
+    · simp only [show mlKemLaneCoreId 1 = 1 from rfl] at hLeSelf ⊢
+      simp [Vec4.get_set_same, Vec4.get_set_of_ne]
       omega
-    · have hl : mlKemLaneCoreId 2 = 2 := rfl
-      rw [hl] at hLeSelf ⊢
-      rw [Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (2 : CoreId) ≠ 0),
-        Vec4.get_set_of_ne _ (by decide : (2 : CoreId) ≠ 1)]
+    · simp only [show mlKemLaneCoreId 2 = 2 from rfl] at hLeSelf ⊢
+      simp [Vec4.get_set_same, Vec4.get_set_of_ne]
       omega
   · intro hne20
     rw [hSysEq]
     unfold mlkem3BootClusterRank
     have hlt := hDec hne20
     rcases mlKemLane_three_cases c with rfl | rfl | rfl
-    · have hl : mlKemLaneCoreId 0 = 0 := rfl
-      rw [hl] at hlt ⊢
-      rw [Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 1),
-        Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 2)]
+    · simp only [show mlKemLaneCoreId 0 = 0 from rfl] at hlt ⊢
+      simp [Vec4.get_set_same, Vec4.get_set_of_ne]
       omega
-    · have hl : mlKemLaneCoreId 1 = 1 := rfl
-      rw [hl] at hlt ⊢
-      rw [Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (1 : CoreId) ≠ 0),
-        Vec4.get_set_of_ne _ (by decide : (1 : CoreId) ≠ 2)]
+    · simp only [show mlKemLaneCoreId 1 = 1 from rfl] at hlt ⊢
+      simp [Vec4.get_set_same, Vec4.get_set_of_ne]
       omega
-    · have hl : mlKemLaneCoreId 2 = 2 := rfl
-      rw [hl] at hlt ⊢
-      rw [Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (2 : CoreId) ≠ 0),
-        Vec4.get_set_of_ne _ (by decide : (2 : CoreId) ≠ 1)]
+    · simp only [show mlKemLaneCoreId 2 = 2 from rfl] at hlt ⊢
+      simp [Vec4.get_set_same, Vec4.get_set_of_ne]
       omega
   · intro h20
     rw [hSysEq]
@@ -152,7 +126,6 @@ theorem mlkem3BootCluster_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid
       rcases mlKemLane_three_cases c with rfl | rfl | rfl <;> rfl
   · rw [hSysEq, Vec4.get_set_same]
     exact hNxt
-  · rw [hSysEq, Vec4.get_set_of_ne _ ho.symm]
 
 /-- **Pure 3-Core `ActiveCoresFair` Liveness (`mlkem3_boot_coreFair_terminates`):**
 Under ANY infinite `IsCryptoEnvBioEvent` schedule `evs` with Core `3` disabled and Cores `0..2`
@@ -184,7 +157,7 @@ theorem mlkem3_boot_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSystem
         refine ⟨⟨hI', hSt3.2.1.symm.trans hd3⟩, hLe, fun c hne hEq => ?_⟩
         by_cases hcc : mlKemLaneCoreId c = cid
         · rw [hcc] at hne
-          have hlt := hDec hne
+          have := hDec hne
           omega
         · rw [hOth (mlKemLaneCoreId c) hcc]
           exact hne
@@ -196,14 +169,13 @@ theorem mlkem3_boot_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSystem
     | quantumTick mask clks =>
       have hNoQ : ∀ c : CoreId, s.coreEnabled.get c = true →
           NoQuantumAccess c (s.cores.get c) s.shared := fun c hen => by
-        rcases c with ⟨n, hn⟩
-        match n, hn with
-        | 0, _ => exact (mlkem3BootCore_step 0 0#30 (hI.2.2.2 0) (fun _ => hI.2.1 0)).2.1
-        | 1, _ => exact (mlkem3BootCore_step 1 0#30 (hI.2.2.2 1) (fun _ => hI.2.1 1)).2.1
-        | 2, _ => exact (mlkem3BootCore_step 2 0#30 (hI.2.2.2 2) (fun _ => hI.2.1 2)).2.1
-        | 3, _ => exact absurd (hd3.symm.trans hen) (by decide)
+        match c, hen with
+        | ⟨0, _⟩, _ => exact (mlkem3BootCore_step 0 0#30 (hI.2.2.2 0) (fun _ => hI.2.1 0)).2.1
+        | ⟨1, _⟩, _ => exact (mlkem3BootCore_step 1 0#30 (hI.2.2.2 1) (fun _ => hI.2.1 1)).2.1
+        | ⟨2, _⟩, _ => exact (mlkem3BootCore_step 2 0#30 (hI.2.2.2 2) (fun _ => hI.2.1 2)).2.1
+        | ⟨3, _⟩, h => exact absurd (hd3.symm.trans h) (by decide)
       have hv := stepSystem_quantumTick_viewEq s mask clks hNoQ
-      have hEq : StateEq012 s (stepSystem s (.quantumTick mask clks)).1 := stateEq012_of_viewEq hv
+      have hEq := stateEq012_of_viewEq hv
       exact ⟨⟨mlkem3BootClusterInv_eq012 hEq hI, hv.2.1.symm ▸ hd3⟩,
         (mlkem3BootClusterRank_eq012 hEq).symm ▸ Nat.le_refl _,
         fun c hne _ => (hEq.1 (mlKemLaneCoreId c) (mlKemLaneCoreId_ne_three c)) ▸ hne⟩
@@ -217,17 +189,15 @@ theorem mlkem3_boot_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSystem
     unfold mlkem3BootClusterRank at hpos
     by_cases h0ne : (s.cores.get 0).pc ≠ 0x20#32
     · exact ⟨0, by decide, fun clk =>
-        (mlkem3BootCluster_step_core012 (by decide) clk hI).2.2.2.2.2.1 h0ne⟩
+      (mlkem3BootCluster_step_core012 (by decide) clk hI).2.2.2.2.2.1 h0ne⟩
     · by_cases h1ne : (s.cores.get 1).pc ≠ 0x20#32
       · exact ⟨1, by decide, fun clk =>
-          (mlkem3BootCluster_step_core012 (by decide) clk hI).2.2.2.2.2.1 h1ne⟩
+        (mlkem3BootCluster_step_core012 (by decide) clk hI).2.2.2.2.2.1 h1ne⟩
       · by_cases h2ne : (s.cores.get 2).pc ≠ 0x20#32
         · exact ⟨2, by decide, fun clk =>
-            (mlkem3BootCluster_step_core012 (by decide) clk hI).2.2.2.2.2.1 h2ne⟩
-        · have e0 : (s.cores.get 0).pc = 0x20#32 := Classical.not_not.mp h0ne
-          have e1 : (s.cores.get 1).pc = 0x20#32 := Classical.not_not.mp h1ne
-          have e2 : (s.cores.get 2).pc = 0x20#32 := Classical.not_not.mp h2ne
-          simp [mlkem3BootPcRank, e0, e1, e2] at hpos
+          (mlkem3BootCluster_step_core012 (by decide) clk hI).2.2.2.2.2.1 h2ne⟩
+        · simp [mlkem3BootPcRank, Classical.not_not.mp h0ne, Classical.not_not.mp h1ne,
+            Classical.not_not.mp h2ne] at hpos
   · intro s ev cid ⟨hI, hd3⟩ hev hDec hEq clk
     by_cases hc3 : cid = 3
     · subst hc3
@@ -239,14 +209,13 @@ theorem mlkem3_boot_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSystem
         rw [(mlkem3BootCluster_step_core012 hc3 clk hI).2.2.2.2.2.2.1 h20] at hlt
         omega
       have hne20' : ((stepSystem s ev).1.cores.get cid).pc ≠ 0x20#32 := by
-        rcases cid with ⟨n, hn⟩
-        match n, hn with
-        | 0, _ => exact (hStepPres s ev ⟨hI, hd3⟩ hev).2.2 0 hne20 hEq
-        | 1, _ => exact (hStepPres s ev ⟨hI, hd3⟩ hev).2.2 1 hne20 hEq
-        | 2, _ => exact (hStepPres s ev ⟨hI, hd3⟩ hev).2.2 2 hne20 hEq
-        | 3, _ => exact absurd rfl hc3
-      exact (mlkem3BootCluster_step_core012 hc3 clk
-        (hStepPres s ev ⟨hI, hd3⟩ hev).1.1).2.2.2.2.2.1 hne20'
+        match cid, hc3 with
+        | ⟨0, _⟩, _ => exact (hStepPres s ev ⟨hI, hd3⟩ hev).2.2 0 hne20 hEq
+        | ⟨1, _⟩, _ => exact (hStepPres s ev ⟨hI, hd3⟩ hev).2.2 1 hne20 hEq
+        | ⟨2, _⟩, _ => exact (hStepPres s ev ⟨hI, hd3⟩ hev).2.2 2 hne20 hEq
+        | ⟨3, _⟩, h => exact absurd rfl h
+      exact (mlkem3BootCluster_step_core012 hc3 clk (hStepPres s ev ⟨hI,
+        hd3⟩ hev).1.1).2.2.2.2.2.1 hne20'
 
 /-- **Universal-Schedule 4-Core `corePcTrace` CT (`mlkem3_boot_universal_pc_ct`):**
 For ANY two states `sA, sB` in `MlKem3BootClusterInv` with equal initial PCs across all 4 cores
@@ -264,7 +233,6 @@ theorem mlkem3_boot_universal_pc_ct (sA sB : BioSystem) (evs : List BioEvent)
     simp [corePcTrace, hPcs c]
   | cons ev rest ih =>
     obtain ⟨lane, clk, rfl⟩ := hevs ev (List.mem_cons_self ..)
-    have hRest := fun e h => hevs e (List.mem_cons_of_mem _ h)
     obtain ⟨_, _, hIA', _, _, _, _, hNxtA, hOthA⟩ :=
       mlkem3BootCluster_step_core012 (mlKemLaneCoreId_ne_three lane) clk hIA
     obtain ⟨_, _, hIB', _, _, _, _, hNxtB, hOthB⟩ :=
@@ -275,7 +243,7 @@ theorem mlkem3_boot_universal_pc_ct (sA sB : BioSystem) (evs : List BioEvent)
       · subst hc
         rw [hNxtA, hNxtB, hPcs]
       · rw [hOthA c hc, hOthB c hc, hPcs c]
-    have hR := ih _ _ hIA' hIB' hPcs' hRest
+    have hR := ih _ _ hIA' hIB' hPcs' (fun e h => hevs e (List.mem_cons_of_mem _ h))
     intro c
     simp only [corePcTrace, hPcs c, hR c]
 
@@ -303,8 +271,6 @@ private theorem qPicoRv32_refines_indexed (cid : CoreId) (q : PicoRv32State)
       qPicoRv32_refines_stepCore_stream_explicit cid q core shared envs readys t0 (fun _ => hlive)
         hrel (fun t => hInvPre 0 core shared t (Nat.zero_lt_succ m) hInv0)
     let e1 : BioCoreEnv := { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
-    let core1 := (stepCore cid core shared e1).1
-    let sh1 := (stepCore cid core shared e1).2.1
     let wbReady1 : Bool := match (stepCore cid core shared e1).2.2 with
       | .blocked .quantum | .blocked (.fifoFull _) | .blockedWriteback _ => true
       | _ => false
@@ -328,15 +294,16 @@ private theorem qPicoRv32_refines_indexed (cid : CoreId) (q : PicoRv32State)
       | stepped | trapped =>
         intro h
         cases h
-    have hInv1 : Inv 1 core1 sh1 := hInvNext 0 core shared tRd tWb (Nat.zero_lt_succ m) hInv0
     obtain ⟨K2, restEnvs, q2, hK2, hlen2, halign2, hrun2, hrel2⟩ :=
-      ih q1 core1 sh1 (t0 + k1) wbReady1 hrel1 hwbR1 (fun i => Inv (i + 1)) hInv1
+      ih q1 _ _ (t0 + k1) wbReady1 hrel1 hwbR1 (fun i => Inv (i + 1))
+        (hInvNext 0 core shared tRd tWb (Nat.zero_lt_succ m) hInv0)
         (fun i c sh t hi => hInvPre (i + 1) c sh t (Nat.succ_lt_succ hi))
         (fun i c sh tr tw hi => hInvNext (i + 1) c sh tr tw (Nat.succ_lt_succ hi))
     refine ⟨k1 + K2, e1 :: restEnvs, q2, by omega, by simp [hlen2],
-      ⟨k1, tRd, tWb, hk1, by omega, hlo1, hmid1, hhi1, rfl, by simpa using halign2⟩, ?_, hrel2⟩
-    rw [runPicoCoreStream_add, hrun1]
-    exact hrun2
+      ⟨k1, tRd, tWb, hk1, by omega, hlo1, hmid1, hhi1, rfl, by simpa using halign2⟩,
+      by
+        rw [runPicoCoreStream_add, hrun1]
+        exact hrun2, hrel2⟩
 
 private theorem boot_rank_succ_of_inv {lane : MlKemLane} {c : BioCoreState} {sh : BioSharedState}
     {i : Nat} (hI : MlKem3BootCoreInv lane c sh) (hRk : mlkem3BootPcRank c.pc = 10 - i)
@@ -345,38 +312,17 @@ private theorem boot_rank_succ_of_inv {lane : MlKemLane} {c : BioCoreState} {sh 
     rw [h20] at hRk
     simp [mlkem3BootPcRank] at hRk
     omega
-  rcases hI.2.2.2 with h | h | h | h | h | h | h | h | h | h | h
-  · rw [h] at hRk ⊢
-    simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
-    omega
-  · rw [h.1] at hRk ⊢
-    simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
-    omega
-  · rw [h.1] at hRk ⊢
-    simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
-    omega
-  · rw [h.1] at hRk ⊢
-    simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
-    omega
-  · rw [h.1] at hRk ⊢
-    simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
-    omega
-  · rw [h.1] at hRk ⊢
-    simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
-    omega
-  · rw [h.1] at hRk ⊢
-    simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
-    omega
-  · rw [h.1] at hRk ⊢
-    simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
-    omega
-  · rw [h.1] at hRk ⊢
-    simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
-    omega
-  · rw [h.1] at hRk ⊢
-    simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
-    omega
-  · exact absurd h.1 hne20
+  rcases hI.2.2.2 with h | h | h | h | h | h | h | h | h | h | h <;>
+    first
+    | (
+        rw [h] at hRk ⊢
+        simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
+        omega)
+    | (
+        rw [h.1] at hRk ⊢
+        simp [mlkem3BootPcRank, mlkem3BootNextPc] at hRk ⊢
+        omega)
+    | exact absurd h.1 hne20
 
 /-- **Unconditional From-Reset Fabricated `1,202`-FF `qPicoRv32` Boot Lift (ALL 3 Cores):**
 Starts directly from active-low hardware reset (`rstInp.resetn = 0#1`) on fabricated
@@ -442,10 +388,10 @@ theorem mlkem3_qPicoRv32_boot_all3 (lane : MlKemLane)
     induction es with
     | nil =>
       intro k c sh hk _ hI
-      have hk10 : k = 10 := by
+      have : k = 10 := by
         simp at hk
         omega
-      subst hk10
+      subst this
       exact hI
     | cons e rest ih =>
       intro k c sh hk hq hI
@@ -465,7 +411,7 @@ theorem mlkem3_qPicoRv32_boot_all3 (lane : MlKemLane)
         intro _ _ _ _ hm
         cases hm
       | cons e rest ih =>
-        intro tS len ⟨k1, tRd, tWb, _, _, _, _, _, heEq, hrest⟩ e' hm
+        intro tS len ⟨k1, _, tWb, _, _, _, _, _, heEq, hrest⟩ e' hm
         rcases List.mem_cons.mp hm with rfl | hmR
         · rw [heEq]
           exact hNoQEnv tWb
@@ -481,18 +427,11 @@ theorem mlkem3_qPicoRv32_boot_all3 (lane : MlKemLane)
       (bioCoreSteps cid (BioCoreState.reset core0) shared stepEnvs).1.regs.X9 = mlkemMask16Bv ∧
       bioReadWord32 cid (bioCoreSteps cid (BioCoreState.reset core0) shared stepEnvs).2 spInit =
         0#32 := by
-    rcases hCasesF with h | h | h | h | h | h | h | h | h | h | h
-    · simp [mlkem3BootPcRank, h] at hRkFin
-    · simp [mlkem3BootPcRank, h.1] at hRkFin
-    · simp [mlkem3BootPcRank, h.1] at hRkFin
-    · simp [mlkem3BootPcRank, h.1] at hRkFin
-    · simp [mlkem3BootPcRank, h.1] at hRkFin
-    · simp [mlkem3BootPcRank, h.1] at hRkFin
-    · simp [mlkem3BootPcRank, h.1] at hRkFin
-    · simp [mlkem3BootPcRank, h.1] at hRkFin
-    · simp [mlkem3BootPcRank, h.1] at hRkFin
-    · simp [mlkem3BootPcRank, h.1] at hRkFin
-    · exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1⟩
+    rcases hCasesF with h | h | h | h | h | h | h | h | h | h | h <;>
+      first
+      | exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1⟩
+      | simp [mlkem3BootPcRank, h] at hRkFin
+      | simp [mlkem3BootPcRank, h.1] at hRkFin
   refine ⟨K, stepEnvs, q', hK, hlen, halign, ?_, hrel',
     hAt20.1, hntF, hnpF, hAt20.2.1, hAt20.2.2.2.1, hAt20.2.2.2.2.1,
     hAt20.2.2.1, hAt20.2.2.2.2.2.1, hAt20.2.2.2.2.2.2, himF⟩

@@ -111,7 +111,8 @@ private theorem feMulCompactPrologue1_spec {subrBase sp0 outPtr xPtr yPtr : BitV
   obtain ⟨rf1, hrf1⟩ : ∃ r, evalAluOps d.regs [(2, .ADDI .sp .sp (.int64 (-80)))] = r := ⟨_, rfl⟩
   have hrf1E : rf1.get .sp = sp ∧ rf1.get .ra = d.regs.get .ra ∧
       rf1.get .a0 = outPtr ∧ rf1.get .a1 = xPtr ∧ rf1.get .a2 = yPtr ∧ rf1.get .x0 = 0#32 := by
-    rw [← hrf1]; dsimp only [evalAluOps, evalAluOp32]
+    rw [← hrf1]
+    dsimp only [evalAluOps, evalAluOp32]
     refine ⟨by rw [RegFile.get_set_same _ (by decide), hsp, hspEq],
       RegFile.get_set_of_ne _ (by decide) _, (RegFile.get_set_of_ne _ (by decide) _).trans ha0,
       (RegFile.get_set_of_ne _ (by decide) _).trans ha1,
@@ -142,15 +143,23 @@ private theorem feMulCompactPrologue1_spec {subrBase sp0 outPtr xPtr yPtr : BitV
     ⟨_, by simp [hlen], ?_, ?_, ?_, ?_, h7⟩, ?_⟩
   · intro i hi
     rcases i with _ | _ | _ | _ | i
-    all_goals first | omega | (repeat first | (rw [List.getElem_set_self]; rfl) |
-      (rw [List.getElem_set_ne (by omega)]))
+    all_goals first
+      | omega
+      | repeat first
+          | (rw [List.getElem_set_self]
+             rfl)
+          | rw [List.getElem_set_ne (by omega)]
   · repeat (rw [List.getElem_set_ne (by omega)])
-    rw [List.getElem_set_self]; exact hrf1E.2.1
+    rw [List.getElem_set_self]
+    exact hrf1E.2.1
   · repeat (rw [List.getElem_set_ne (by omega)])
-    rw [List.getElem_set_self]; exact hrf1E.2.2.1
+    rw [List.getElem_set_self]
+    exact hrf1E.2.2.1
   · repeat (rw [List.getElem_set_ne (by omega)])
-    rw [List.getElem_set_self]; exact hrf1E.2.2.2.1
-  · dsimp only [sp]; simp only [aluBlockLeak, List.append_assoc, List.cons_append, List.nil_append]
+    rw [List.getElem_set_self]
+    exact hrf1E.2.2.2.1
+  · dsimp only [sp]
+    simp only [aluBlockLeak, List.append_assoc, List.cons_append, List.nil_append]
     have h0 : (sp0 - 80#32) + BitVec.ofNat 32 (4 * 0) = sp0 - 80#32 := by simp
     rw [h0]
 
@@ -232,27 +241,19 @@ private theorem feMulCompactPrologue_spec {subrBase sp0 outPtr xPtr yPtr : BitVe
     h11⟩, ?_⟩
   · intro i hi
     rcases i with _ | _ | _ | _ | _ | _ | _ | _ | i
-    · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-        List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]; exact hfr1Z 0 (by omega)
-    · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-        List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]; exact hfr1Z 1 (by omega)
-    · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-        List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]; exact hfr1Z 2 (by omega)
-    · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-        List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]; exact hfr1Z 3 (by omega)
-    · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-        List.getElem_set_ne (by omega), List.getElem_set_self]; rfl
-    · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-        List.getElem_set_self]; rfl
-    · rw [List.getElem_set_ne (by omega), List.getElem_set_self]; rfl
-    · rw [List.getElem_set_self]; rfl
-    · omega
-  · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-      List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]; exact hfr1Ra
-  · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-      List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]; exact hfr1Out
-  · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-      List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]; exact hfr1X
+    all_goals first
+      | omega
+      | repeat first
+          | (rw [List.getElem_set_self]
+             rfl)
+          | rw [List.getElem_set_ne (by omega)]
+    all_goals exact hfr1Z _ (by omega)
+  · repeat rw [List.getElem_set_ne (by omega)]
+    exact hfr1Ra
+  · repeat rw [List.getElem_set_ne (by omega)]
+    exact hfr1Out
+  · repeat rw [List.getElem_set_ne (by omega)]
+    exact hfr1X
   · dsimp only [sp]
     simp only [mvOps, aluBlockLeak, List.append_assoc, List.cons_append, List.nil_append]
 
@@ -339,19 +340,30 @@ private theorem feMulCompactMid_spec {subrBase sp xPtr yPtr : BitVec 32}
   rw [h248]
   obtain ⟨rfP1, hrfP1⟩ : ∃ r, evalAluOps d1.regs fmcPdOps = r := ⟨_, rfl⟩
   have hrfP1E : rfP1.get .a3 = -16#32 ∧ ∀ r, r ≠ .a3 → rfP1.get r = d1.regs.get r := by
-    rw [← hrfP1]; dsimp only [fmcPdOps, evalAluOps, evalAluOp32]
-    refine ⟨by rw [RegFile.get_set_same _ (by decide), RegFile.get_set_same _ (by decide),
-        ha11, hsp1, BitVec.add_comm sp 16#32, BitVec.add_sub_cancel]; rfl,
+    rw [← hrfP1]
+    dsimp only [fmcPdOps, evalAluOps, evalAluOp32]
+    refine ⟨by
+        rw [RegFile.get_set_same _ (by decide), RegFile.get_set_same _ (by decide),
+          ha11, hsp1, BitVec.add_comm sp 16#32, BitVec.add_sub_cancel]
+        rfl,
       fun r hr => by rw [RegFile.get_set_of_ne _ hr.symm, RegFile.get_set_of_ne _ hr.symm]⟩
   rw [hrfP1]
   refine reloc_beq_step (off := 0x248) (sz := 4) (rs1 := .a3) (rs2 := .x0) (delta := 28)
     hal hfit (by omega) hdec.2.1
-    (fun _ => by rw [show (28 : Int64).toInt = 28 from rfl]; decide)
-    (fun _ => by rw [show (28 : Int64).toInt = 28 from rfl]; omega)
-    (fun _ => by rw [show (28 : Int64).toInt = 28 from rfl]; decide) ?_
+    (fun _ => by
+        rw [show (28 : Int64).toInt = 28 from rfl]
+        decide)
+    (fun _ => by
+        rw [show (28 : Int64).toInt = 28 from rfl]
+        omega)
+    (fun _ => by
+        rw [show (28 : Int64).toInt = 28 from rfl]
+        decide) ?_
   have hne16 : (rfP1.get .a3 == rfP1.get .x0) = false := by
-    rw [hrfP1E.1, show rfP1.get .x0 = 0#32 from rfl]; rfl
-  rw [hne16]; simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [hrfP1E.1, show rfP1.get .x0 = 0#32 from rfl]
+    rfl
+  rw [hne16]
+  simp only [Bool.false_eq_true, ↓reduceIte]
   have hspP1 : rfP1.get .sp = sp := (hrfP1E.2 .sp (by decide)).trans hsp1
   refine sw_wordsAt_step (off := 0x24c) (sz := 2) (idx := 8) (rs2 := .t0)
     hal hfit (by omega) (by omega) hspAl' hspP1 hdec.2.2.1 hdm1 fun dmS0 hS0 => ?_
@@ -371,23 +383,36 @@ private theorem feMulCompactMid_spec {subrBase sp xPtr yPtr : BitVec 32}
   have hM :=
     list_set4_8_11 fr1 (d1.regs.get .t0) (d1.regs.get .t1) (d1.regs.get .t2) (d1.regs.get .x26)
       hfr1Len
-  obtain ⟨Fx18, hFx18⟩ := wordsAt_read_cell hS3 (i := 18) (by rw [hM.1]; omega)
+  obtain ⟨Fx18, hFx18⟩ := wordsAt_read_cell hS3 (i := 18) (by
+      rw [hM.1]
+      omega)
   rw [hM.2.2.2.2.2.2 18 (by decide) (by decide), hfr1_18] at hFx18
   refine reloc_lw_step (off := 0x254) (sz := 2) (rd := .a0) (rs1 := .sp) (imm := 72)
     (v := xPtr) (R := Fx18) hal hfit (by omega) hdec.2.2.2.2.2.2.1
-    (by rw [hspP1]; exact hFx18) (by rw [hspP1]; exact isAligned_add_mul4 hspAl' 18) ?_
+    (by
+        rw [hspP1]
+        exact hFx18) (by
+            rw [hspP1]
+            exact isAligned_add_mul4 hspAl' 18) ?_
   refine reloc_aluBlock_step fmcSetOps hal hfit hdec.2.2.2.2.2.2.2.1 ?_
   have h260 : 0x254 + 2 + blockByteSize fmcSetOps = 0x260 := rfl
   rw [h260]
   obtain ⟨rfS2, hrfS2⟩ : ∃ r, evalAluOps (rfP1.set .a0 xPtr) fmcSetOps = r := ⟨_, rfl⟩
   have hrfS2E : rfS2.get .sp = sp ∧ rfS2.get .a0 = xPtr + 16#32 ∧
       rfS2.get .a1 = sp + 16#32 ∧ rfS2.get .a2 = yPtr := by
-    rw [← hrfS2]; dsimp only [fmcSetOps, evalAluOps, evalAluOp32]
-    refine ⟨by repeat (rw [RegFile.get_set_of_ne _ (by decide)]); exact hspP1,
-      by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide), RegFile.get_set_same _ (by decide)]; rfl,
-      by rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hspP1]; rfl,
+    rw [← hrfS2]
+    dsimp only [fmcSetOps, evalAluOps, evalAluOp32]
+    refine ⟨by
+        repeat (rw [RegFile.get_set_of_ne _ (by decide)])
+        exact hspP1,
+      by
+        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
+          RegFile.get_set_same _ (by decide), RegFile.get_set_same _ (by decide)]
+        rfl,
+      by
+        rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
+          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hspP1]
+        rfl,
       by
         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide),
           RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
@@ -397,13 +422,20 @@ private theorem feMulCompactMid_spec {subrBase sp xPtr yPtr : BitVec 32}
   rw [hrfS2]
   refine reloc_jal_step (off := 0x260) (sz := 4) (rd := .x0) (delta := -524)
     hal hfit (by omega) hdec.2.2.2.2.2.2.2.2.1
-    (by rw [show (-524 : Int64).toInt = -524 from rfl]; decide)
-    (by rw [show (-524 : Int64).toInt = -524 from rfl]; omega)
-    (by rw [show (-524 : Int64).toInt = -524 from rfl]; decide) ?_
+    (by
+        rw [show (-524 : Int64).toInt = -524 from rfl]
+        decide)
+    (by
+        rw [show (-524 : Int64).toInt = -524 from rfl]
+        omega)
+    (by
+        rw [show (-524 : Int64).toInt = -524 from rfl]
+        decide) ?_
   have hx0_s2 : rfS2.set .x0 (subrBase + BitVec.ofNat 32 (0x260 + 4)) = rfS2 := by
     simp [RegFile.set]
   have h54pc : (((0x260 : Nat) : Int) + (-524 : Int64).toInt).toNat = 0x54 := by
-    rw [show (-524 : Int64).toInt = -524 from rfl]; decide
+    rw [show (-524 : Int64).toInt = -524 from rfl]
+    decide
   rw [hx0_s2, h54pc]
   refine .done _ ⟨rfl, hrfS2E.1, hrfS2E.2.1, hrfS2E.2.2.1, hrfS2E.2.2.2, hS3, ?_⟩
   rw [hspP1]
@@ -441,22 +473,34 @@ private theorem feMulCompactEnd_spec {subrBase sp : BitVec 32}
   rw [h248]
   obtain ⟨rfP2, hrfP2⟩ : ∃ r, evalAluOps d2.regs fmcPdOps = r := ⟨_, rfl⟩
   have hrfP2E : rfP2.get .a3 = 0#32 ∧ ∀ r, r ≠ .a3 → rfP2.get r = d2.regs.get r := by
-    rw [← hrfP2]; dsimp only [fmcPdOps, evalAluOps, evalAluOp32]
+    rw [← hrfP2]
+    dsimp only [fmcPdOps, evalAluOps, evalAluOp32]
     refine ⟨by
         rw [RegFile.get_set_same _ (by decide), RegFile.get_set_same _ (by decide), ha12, hsp2,
-          BitVec.add_assoc sp 16#32 16#32, BitVec.add_comm sp, BitVec.add_sub_cancel]; rfl,
+          BitVec.add_assoc sp 16#32 16#32, BitVec.add_comm sp, BitVec.add_sub_cancel]
+        rfl,
       fun r hr => by rw [RegFile.get_set_of_ne _ hr.symm, RegFile.get_set_of_ne _ hr.symm]⟩
   rw [hrfP2]
   refine reloc_beq_step (off := 0x248) (sz := 4) (rs1 := .a3) (rs2 := .x0) (delta := 28)
     hal hfit (by omega) hdec.2.1
-    (fun _ => by rw [show (28 : Int64).toInt = 28 from rfl]; decide)
-    (fun _ => by rw [show (28 : Int64).toInt = 28 from rfl]; omega)
-    (fun _ => by rw [show (28 : Int64).toInt = 28 from rfl]; decide) ?_
+    (fun _ => by
+        rw [show (28 : Int64).toInt = 28 from rfl]
+        decide)
+    (fun _ => by
+        rw [show (28 : Int64).toInt = 28 from rfl]
+        omega)
+    (fun _ => by
+        rw [show (28 : Int64).toInt = 28 from rfl]
+        decide) ?_
   have heq0 : (rfP2.get .a3 == rfP2.get .x0) = true := by
-    rw [hrfP2E.1, show rfP2.get .x0 = 0#32 from rfl]; rfl
+    rw [hrfP2E.1, show rfP2.get .x0 = 0#32 from rfl]
+    rfl
   have h264pc : (((0x248 : Nat) : Int) + (28 : Int64).toInt).toNat = 0x264 := by
-    rw [show (28 : Int64).toInt = 28 from rfl]; decide
-  rw [heq0]; simp only [↓reduceIte]; rw [h264pc]
+    rw [show (28 : Int64).toInt = 28 from rfl]
+    decide
+  rw [heq0]
+  simp only [↓reduceIte]
+  rw [h264pc]
   have hspP2 : rfP2.get .sp = sp := (hrfP2E.2 .sp (by decide)).trans hsp2
   refine sw_wordsAt_step (off := 0x264) (sz := 2) (idx := 12) (rs2 := .t0)
     hal hfit (by omega) (by omega) hspAl' hspP2 hdec.2.2.2.2.2.2.2.2.2.1 hdm2 fun dmF0 hF0 => ?_
@@ -474,7 +518,9 @@ private theorem feMulCompactEnd_spec {subrBase sp : BitVec 32}
     rw [hrfP2E.2 .t0 (by decide), hrfP2E.2 .t1 (by decide), hrfP2E.2 .t2 (by decide)]
   rw [htEq] at hF2
   refine .done _ ⟨rfl,
-    by dsimp only [evalAluOps, evalAluOp32]; rw [RegFile.get_set_of_ne _ (by decide), hspP2],
+    by
+      dsimp only [evalAluOps, evalAluOp32]
+      rw [RegFile.get_set_of_ne _ (by decide), hspP2],
     by dsimp only [evalAluOps, evalAluOp32]
        rw [RegFile.get_set_same _ (by decide), show rfP2.get .x0 = 0#32 from rfl, BitVec.zero_add,
          hrfP2E.2 .x26 (by decide)],
@@ -571,9 +617,14 @@ theorem feMulCompactBody_spec {subrBase sp0 outPtr xPtr yPtr : BitVec 32}
     have h8 : (fr0.drop 0).take 8 = List.replicate 8 0#32 := by
       apply List.ext_getElem
       · simp [hfr0Len]
-      · intro i hi _; simp only [List.getElem_take, List.getElem_drop, Nat.zero_add,
-          List.getElem_replicate]; exact hfr0Z i (by simp [hfr0Len] at hi; exact hi)
-    rw [h8]; decide
+      · intro i hi _
+        simp only [List.getElem_take, List.getElem_drop, Nat.zero_add,
+          List.getElem_replicate]
+        exact hfr0Z i (by
+          simp [hfr0Len] at hi
+          exact hi)
+    rw [h8]
+    decide
   have hTval : T.val = x.val * y.val := by
     rw [hZeroFr0, Nat.zero_add] at hsum1
     dsimp only at hM hF
@@ -623,9 +674,14 @@ theorem feMulCompactBody_spec {subrBase sp0 outPtr xPtr yPtr : BitVec 32}
     rw [← hfrF16, ← hfrF17]
     exact montRed8FrameReadable_of_wordsAt hfrFLen hdmF
   have hTle : T.val ≤ (2 ^ 256 - 1) * (2 ^ 256 - 1) :=
-    hTval ▸ Nat.mul_le_mul (by have := x.val_lt; omega) (by have := y.val_lt; omega)
+    hTval ▸ Nat.mul_le_mul (by
+        have := x.val_lt
+        omega) (by
+            have := y.val_lt
+            omega)
   refine .done _ ⟨hpcF, hspF, ⟨T, frF, hTval, hTle, ht2F, hfrFLen, hdmF, hMfr⟩, ?_⟩
-  rw [hlkF]; dsimp only [sp]
+  rw [hlkF]
+  dsimp only [sp]
   simp only [feMulCompactBodyLeak, Nat.mul_zero, BitVec.add_zero,
     List.append_assoc, List.cons_append, List.nil_append]
 
@@ -675,7 +731,9 @@ theorem feMulCompact_spec {img : ByteArray}
           lazyFoldAddLeak foldBase outPtr (d.regs.get .ra))
       ⟨⟨d, pcAt mulBase 0x38⟩, tr⟩ := by
   have hfitM : mulBase.toNat + feMulCompactSubr.size ≤ 2 ^ 32 := by
-    have := hsubMul.1; have := hsubMul.2.2.1; omega
+    have := hsubMul.1
+    have := hsubMul.2.2.1
+    omega
   have hev1 := eventually_byteStepCT_subimage hsubMul
     (feMulCompactBody_spec (tr := tr) halMul hfitM hspAl hxAl hyAl hlen hsp ha0 ha1 ha2 hmem
       hxDisj hyDisj)
@@ -683,13 +741,17 @@ theorem feMulCompact_spec {img : ByteArray}
   rintro ⟨⟨d1, pc1⟩, tr1⟩ ⟨hpc1, hsp1, ⟨T, frame', hTval, hTle, ht21, hlen', hmem1, hMfr⟩, hlk1⟩
   dsimp only at hpc1 hsp1 hTval hTle ht21 hlen' hmem1 hMfr hlk1
   have hpcRed : pc1 = pcAt redBase 0 := by
-    rw [hpc1]; unfold pcAt; rw [hFallthrough, BitVec.add_zero]
+    rw [hpc1]
+    unfold pcAt
+    rw [hFallthrough, BitVec.add_zero]
   subst hpcRed hlk1
   have hspAl' : isAligned .W32 (sp0 - 80#32) = true := by
     have h80 : sp0 + (-80 : Int64).toBitVec.setWidth 32 = sp0 - 80#32 := by
       apply BitVec.eq_of_toNat_eq
       have h : ((-80 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 80 := rfl
-      rw [BitVec.toNat_add, BitVec.toNat_sub, h]; simp; omega
+      rw [BitVec.toNat_add, BitVec.toNat_sub, h]
+      simp
+      omega
     exact h80 ▸ isAligned_sub80 hspAl
   have hmem1' : d1.dmem =⋆ fe8At outPtr old ⋆ (wordsAt (sp0 - 80#32) frame' ⋆ R) := by ecancel
   refine eventually_trans _ _ _ _

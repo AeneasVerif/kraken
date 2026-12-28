@@ -193,6 +193,73 @@ theorem ecdhC0_unimp_halt {c : BioCoreState} {sh : BioSharedState} (clk : BitVec
 
 /-! ## 3. Core 1 (`p256_ecdh_3core_c1`) `CoreIoExec 1` Driver Theorems -/
 
+private theorem ecdhC12_startup_core {cid : CoreId} {img : BioCryptoImage}
+    {c : BioCoreState} {sh : BioSharedState} {kMain : Nat} {jmpImm spImm : Int64}
+    {spVal pc2 pc3 pc4 pc5 : BitVec 32} (clk0 clk1 clk2 clk3 clk4 : BitVec 30)
+    (hfit : (imemWordsOfImage img).length ≤ 1024)
+    (hload : ImemMatchesImage (sh.imems.get cid) img)
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0x0000#32)
+    (hd0 : checkEcdhDecodeHw (wordsToHalfwords (imemWordsOfImage img)) 0 4 (.LUI .x2 (.int64 1)) =
+      true)
+    (hd2 : checkEcdhDecodeHw (wordsToHalfwords (imemWordsOfImage img)) 2 4 (.JAL .x0 (.int64
+      jmpImm)) = true)
+    (hd3 : checkEcdhDecodeHw (wordsToHalfwords (imemWordsOfImage img)) kMain 2 (.ADDI .x2 .x2
+      (.int64 spImm)) = true)
+    (hd4 : checkEcdhDecodeHw (wordsToHalfwords (imemWordsOfImage img)) (kMain + 1) 2 (.ADDI .x10 .x0
+      (.int64 1)) = true)
+    (hd5 : checkEcdhDecodeHw (wordsToHalfwords (imemWordsOfImage img)) (kMain + 2) 2 (.ADD .x27 .x0
+      .x10) = true)
+    (hpc2 : BitVec.ofNat 32 (2 * kMain) = pc2)
+    (hpc3 : BitVec.ofNat 32 (2 * (kMain + 1)) = pc3)
+    (hpc4 : BitVec.ofNat 32 (2 * (kMain + 2)) = pc4)
+    (hjmp : ((Int64.ofBitVec ((0x0004#32 &&& ~~~1#32).zeroExtend 64) + jmpImm).toBitVec.setWidth 32)
+      &&& ~~~1#32 = pc2)
+    (hp23 : ((pc2 &&& ~~~1#32) + 2#32) &&& ~~~1#32 = pc3)
+    (hp34 : ((pc3 &&& ~~~1#32) + 2#32) &&& ~~~1#32 = pc4)
+    (hp45 : ((pc4 &&& ~~~1#32) + 2#32) &&& ~~~1#32 = pc5)
+    (hsp : 0x1000#32 + spImm.toBitVec.setWidth 32 = spVal) :
+    let regs1 := ((c.regs.set .x2 0x1000#32).set .x2 spVal).set .x10 1#32
+    CoreIoExec cid c sh [clk0, clk1, clk2, clk3, clk4]
+      { c with pc := pc5, regs := regs1, eventMask := 1#32 } sh []
+      [0x0000#32, 0x0004#32, pc2, pc3, pc4] := by
+  obtain ⟨d0, hdec0, hsz0, hop0, hwf0⟩ := bioDecode_at_of_checkEcdhHw hfit hload hd0
+  obtain ⟨d2, hdec2, _, hop2, hwf2⟩ := bioDecode_at_of_checkEcdhHw hfit hload hd2
+  obtain ⟨d3, hdec3, hsz3, hop3, hwf3⟩ := bioDecode_at_of_checkEcdhHw hfit hload hd3
+  obtain ⟨d4, hdec4, hsz4, hop4, hwf4⟩ := bioDecode_at_of_checkEcdhHw hfit hload hd4
+  obtain ⟨d5, hdec5, hsz5, hop5, hwf5⟩ := bioDecode_at_of_checkEcdhHw hfit hload hd5
+  have hS0 := ecdhCoreIo_lui (cid := cid) (c := c) (sh := sh) clk0 hnt hnp
+    (by simpa [hpc] using hdec0) hwf0 hop0 (by decide) (by decide)
+  dsimp only at hS0
+  rw [hpc, hsz0, show ((0#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x0004#32 by decide,
+    show ((1 : Int64).toBitVec.setWidth 32) <<< 12 = 0x1000#32 by decide] at hS0
+  let c1 : BioCoreState := { c with pc := 0x0004#32, regs := c.regs.set .x2 0x1000#32 }
+  have hS1 := ecdhCoreIo_jal (cid := cid) (c := c1) (sh := sh) clk1 hnt hnp
+    (by simpa [c1] using hdec2) hwf2 hop2 (by decide)
+  dsimp only [c1] at hS1
+  rw [ite_eq_left rfl, hjmp] at hS1
+  let c2 : BioCoreState := { c with pc := pc2, regs := c.regs.set .x2 0x1000#32 }
+  have hS2 := ecdhCoreIo_addi (cid := cid) (c := c2) (sh := sh) clk2 hnt hnp
+    (by simpa [c2, hpc2] using hdec3) hwf3 hop3 (by decide) (by decide) (by decide)
+  dsimp only [c2] at hS2
+  rw [hsz3, hp23, show (c.regs.set .x2 0x1000#32).get .x2 = 0x1000#32 by
+      cases c.regs
+      rfl, hsp] at hS2
+  let c3 : BioCoreState := { c with pc := pc3, regs := (c.regs.set .x2 0x1000#32).set .x2 spVal }
+  have hS3 := ecdhCoreIo_addi (cid := cid) (c := c3) (sh := sh) clk3 hnt hnp
+    (by simpa [c3, hpc3] using hdec4) hwf4 hop4 (by decide) (by decide) (by decide)
+  dsimp only [c3] at hS3
+  rw [hsz4, hp34, show ((c.regs.set .x2 0x1000#32).set .x2 spVal).get .x0 = 0#32 from rfl,
+    show 0#32 + (1 : Int64).toBitVec.setWidth 32 = 1#32 by decide] at hS3
+  let c4 : BioCoreState :=
+    { c with pc := pc4, regs := ((c.regs.set .x2 0x1000#32).set .x2 spVal).set .x10 1#32 }
+  have hS4 := ecdhCoreIo_cmv_setEvMask (cid := cid) (c := c4) (sh := sh) clk4 hnt hnp
+    (by simpa [c4, hpc4] using hdec5) hwf5 hop5 (by decide)
+  dsimp only [c4] at hS4
+  rw [hsz5, hp45, show (((c.regs.set .x2 0x1000#32).set .x2 spVal).set .x10 1#32).get .x10 = 1#32 by
+    cases c.regs
+    rfl] at hS4
+  exact (((hS0.trans hS1).trans hS2).trans hS3).trans hS4
+
 /-- **Core 1 Startup (`0x0000 → 0x0b9a`, 5 cycles, `x27`-before-`x30`):**
 Executes `_start` (`lui sp, 1; j main`) + `main` startup (`addi sp, -480; li a0, 1; mv x27, a0`)
 directly on `p256_ecdh_3core_c1` IMEM, arriving at `0x0b9a` (`mv a0, x30`) with
@@ -204,53 +271,11 @@ theorem ecdhC1_startup_to_ev0_wait {c : BioCoreState} {sh : BioSharedState}
     let regs1 := ((c.regs.set .x2 0x1000#32).set .x2 0x0e20#32).set .x10 1#32
     CoreIoExec 1 c sh [clk0, clk1, clk2, clk3, clk4]
       { c with pc := 0x0b9a#32, regs := regs1, eventMask := 1#32 } sh []
-      [0x0000#32, 0x0004#32, 0x0b94#32, 0x0b96#32, 0x0b98#32] := by
-  have ⟨hd0, hd2, hd3, hd4, hd5, _, _⟩ := ecdhC1_hw_certs
-  obtain ⟨d0, hdec0, hsz0, hop0, hwf0⟩ := bioDecode_at_of_checkEcdhHw ecdhC1_imem_fit hload hd0
-  obtain ⟨d2, hdec2, _, hop2, hwf2⟩ := bioDecode_at_of_checkEcdhHw ecdhC1_imem_fit hload hd2
-  obtain ⟨d3, hdec3, hsz3, hop3, hwf3⟩ := bioDecode_at_of_checkEcdhHw ecdhC1_imem_fit hload hd3
-  obtain ⟨d4, hdec4, hsz4, hop4, hwf4⟩ := bioDecode_at_of_checkEcdhHw ecdhC1_imem_fit hload hd4
-  obtain ⟨d5, hdec5, hsz5, hop5, hwf5⟩ := bioDecode_at_of_checkEcdhHw ecdhC1_imem_fit hload hd5
-  have hS0 := ecdhCoreIo_lui (cid := 1) (c := c) (sh := sh) clk0 hnt hnp
-    (by simpa [hpc] using hdec0) hwf0 hop0 (by decide) (by decide)
-  dsimp only at hS0
-  rw [hpc, hsz0, show ((0#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x0004#32 by decide,
-    show ((1 : Int64).toBitVec.setWidth 32) <<< 12 = 0x1000#32 by decide] at hS0
-  let c1 : BioCoreState := { c with pc := 0x0004#32, regs := c.regs.set .x2 0x1000#32 }
-  have hS1 := ecdhCoreIo_jal (cid := 1) (c := c1) (sh := sh) clk1 hnt hnp
-    (by simpa [c1] using hdec2) hwf2 hop2 (by decide)
-  dsimp only [c1] at hS1
-  rw [ite_eq_left rfl,
-    show ((Int64.ofBitVec ((0x0004#32 &&& ~~~1#32).zeroExtend 64) +
-      (2960 : Int64)).toBitVec.setWidth 32) &&& ~~~1#32 = 0x0b94#32 by decide] at hS1
-  let c2 : BioCoreState := { c with pc := 0x0b94#32, regs := c.regs.set .x2 0x1000#32 }
-  have hS2 := ecdhCoreIo_addi (cid := 1) (c := c2) (sh := sh) clk2 hnt hnp
-    (by simpa [c2] using hdec3) hwf3 hop3 (by decide) (by decide) (by decide)
-  dsimp only [c2] at hS2
-  rw [hsz3, show ((0x0b94#32 &&& ~~~1#32) + BitVec.ofNat 32 2) &&& ~~~1#32 = 0x0b96#32 by decide,
-    show (c.regs.set .x2 0x1000#32).get .x2 = 0x1000#32 by
-      cases c.regs
-      rfl,
-    show 0x1000#32 + (-480 : Int64).toBitVec.setWidth 32 = 0x0e20#32 by decide] at hS2
-  let c3 : BioCoreState :=
-    { c with pc := 0x0b96#32, regs := (c.regs.set .x2 0x1000#32).set .x2 0x0e20#32 }
-  have hS3 := ecdhCoreIo_addi (cid := 1) (c := c3) (sh := sh) clk3 hnt hnp
-    (by simpa [c3] using hdec4) hwf4 hop4 (by decide) (by decide) (by decide)
-  dsimp only [c3] at hS3
-  rw [hsz4, show ((0x0b96#32 &&& ~~~1#32) + BitVec.ofNat 32 2) &&& ~~~1#32 = 0x0b98#32 by decide,
-    show ((c.regs.set .x2 0x1000#32).set .x2 0x0e20#32).get .x0 = 0#32 from rfl,
-    show 0#32 + (1 : Int64).toBitVec.setWidth 32 = 1#32 by decide] at hS3
-  let c4 : BioCoreState :=
-    { c with pc := 0x0b98#32,
-             regs := ((c.regs.set .x2 0x1000#32).set .x2 0x0e20#32).set .x10 1#32 }
-  have hS4 := ecdhCoreIo_cmv_setEvMask (cid := 1) (c := c4) (sh := sh) clk4 hnt hnp
-    (by simpa [c4] using hdec5) hwf5 hop5 (by decide)
-  dsimp only [c4] at hS4
-  rw [hsz5, show ((0x0b98#32 &&& ~~~1#32) + BitVec.ofNat 32 2) &&& ~~~1#32 = 0x0b9a#32 by decide,
-    show (((c.regs.set .x2 0x1000#32).set .x2 0x0e20#32).set .x10 1#32).get .x10 = 1#32 by
-      cases c.regs
-      rfl] at hS4
-  exact (((hS0.trans hS1).trans hS2).trans hS3).trans hS4
+      [0x0000#32, 0x0004#32, 0x0b94#32, 0x0b96#32, 0x0b98#32] :=
+  let ⟨hd0, hd2, hd3, hd4, hd5, _, _⟩ := ecdhC1_hw_certs
+  ecdhC12_startup_core (kMain := 1482) clk0 clk1 clk2 clk3 clk4 ecdhC1_imem_fit hload hnt hnp hpc
+    hd0 hd2 hd3 hd4 hd5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide)
 
 /-- **Core 1 Pre-`ev0` Blocking Stutter Safety (`0x0b9a`):**
 Before Core 0 asserts `ev0 = 1`, `mv a0, x30` stalls cleanly with zero state mutation. -/
@@ -278,8 +303,8 @@ theorem ecdhC1_ev0_wait_wakeup {c : BioCoreState} {sh : BioSharedState} (clk : B
   have hS := ecdhCoreIo_cmv_evWait (cid := 1) (c := c) (sh := sh) clk hnt hnp
     (by simpa [hpc] using hdec) hwf hop (by decide) (by decide) (Or.inr (hmask ▸ hready))
   dsimp only at hS
-  rw [hpc, hsz,
-    show ((0x0b9a#32 &&& ~~~1#32) + BitVec.ofNat 32 2) &&& ~~~1#32 = 0x0b9c#32 by decide] at hS
+  rw [hpc, hsz, show ((0x0b9a#32 &&& ~~~1#32) + BitVec.ofNat 32 2) &&& ~~~1#32 =
+    0x0b9c#32 by decide] at hS
   simpa [hmask] using hS
 
 /-- **Core 1 Parked Halt Loop (`.Lc1_done = 0x0d7c`, arbitrary `N` cycles):**
@@ -291,7 +316,9 @@ theorem ecdhC1_done_parked_loop {c : BioCoreState} {sh : BioSharedState} (clks :
   have ⟨_, _, _, _, _, _, hdp⟩ := ecdhC1_hw_certs
   obtain ⟨d, hdec, _, hop, hwf⟩ := bioDecode_at_of_checkEcdhHw ecdhC1_imem_fit hload hdp
   have hP := ecdhCoreIo_parked_j_self_n (cid := 1) clks hnt hnp
-    (by rw [hpc]; decide) (by simpa [hpc] using hdec) hwf hop
+    (by
+        rw [hpc]
+        decide) (by simpa [hpc] using hdec) hwf hop
   rwa [hpc] at hP
 
 /-! ## 4. Core 2 (`p256_ecdh_3core_c2`) `CoreIoExec 2` Driver Theorems -/
@@ -307,53 +334,11 @@ theorem ecdhC2_startup_to_ev0_wait {c : BioCoreState} {sh : BioSharedState}
     let regs1 := ((c.regs.set .x2 0x1000#32).set .x2 0x0e40#32).set .x10 1#32
     CoreIoExec 2 c sh [clk0, clk1, clk2, clk3, clk4]
       { c with pc := 0x0af6#32, regs := regs1, eventMask := 1#32 } sh []
-      [0x0000#32, 0x0004#32, 0x0af0#32, 0x0af2#32, 0x0af4#32] := by
-  have ⟨hd0, hd2, hd3, hd4, hd5, _, _⟩ := ecdhC2_hw_certs
-  obtain ⟨d0, hdec0, hsz0, hop0, hwf0⟩ := bioDecode_at_of_checkEcdhHw ecdhC2_imem_fit hload hd0
-  obtain ⟨d2, hdec2, _, hop2, hwf2⟩ := bioDecode_at_of_checkEcdhHw ecdhC2_imem_fit hload hd2
-  obtain ⟨d3, hdec3, hsz3, hop3, hwf3⟩ := bioDecode_at_of_checkEcdhHw ecdhC2_imem_fit hload hd3
-  obtain ⟨d4, hdec4, hsz4, hop4, hwf4⟩ := bioDecode_at_of_checkEcdhHw ecdhC2_imem_fit hload hd4
-  obtain ⟨d5, hdec5, hsz5, hop5, hwf5⟩ := bioDecode_at_of_checkEcdhHw ecdhC2_imem_fit hload hd5
-  have hS0 := ecdhCoreIo_lui (cid := 2) (c := c) (sh := sh) clk0 hnt hnp
-    (by simpa [hpc] using hdec0) hwf0 hop0 (by decide) (by decide)
-  dsimp only at hS0
-  rw [hpc, hsz0, show ((0#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x0004#32 by decide,
-    show ((1 : Int64).toBitVec.setWidth 32) <<< 12 = 0x1000#32 by decide] at hS0
-  let c1 : BioCoreState := { c with pc := 0x0004#32, regs := c.regs.set .x2 0x1000#32 }
-  have hS1 := ecdhCoreIo_jal (cid := 2) (c := c1) (sh := sh) clk1 hnt hnp
-    (by simpa [c1] using hdec2) hwf2 hop2 (by decide)
-  dsimp only [c1] at hS1
-  rw [ite_eq_left rfl,
-    show ((Int64.ofBitVec ((0x0004#32 &&& ~~~1#32).zeroExtend 64) +
-      (2796 : Int64)).toBitVec.setWidth 32) &&& ~~~1#32 = 0x0af0#32 by decide] at hS1
-  let c2 : BioCoreState := { c with pc := 0x0af0#32, regs := c.regs.set .x2 0x1000#32 }
-  have hS2 := ecdhCoreIo_addi (cid := 2) (c := c2) (sh := sh) clk2 hnt hnp
-    (by simpa [c2] using hdec3) hwf3 hop3 (by decide) (by decide) (by decide)
-  dsimp only [c2] at hS2
-  rw [hsz3, show ((0x0af0#32 &&& ~~~1#32) + BitVec.ofNat 32 2) &&& ~~~1#32 = 0x0af2#32 by decide,
-    show (c.regs.set .x2 0x1000#32).get .x2 = 0x1000#32 by
-      cases c.regs
-      rfl,
-    show 0x1000#32 + (-448 : Int64).toBitVec.setWidth 32 = 0x0e40#32 by decide] at hS2
-  let c3 : BioCoreState :=
-    { c with pc := 0x0af2#32, regs := (c.regs.set .x2 0x1000#32).set .x2 0x0e40#32 }
-  have hS3 := ecdhCoreIo_addi (cid := 2) (c := c3) (sh := sh) clk3 hnt hnp
-    (by simpa [c3] using hdec4) hwf4 hop4 (by decide) (by decide) (by decide)
-  dsimp only [c3] at hS3
-  rw [hsz4, show ((0x0af2#32 &&& ~~~1#32) + BitVec.ofNat 32 2) &&& ~~~1#32 = 0x0af4#32 by decide,
-    show ((c.regs.set .x2 0x1000#32).set .x2 0x0e40#32).get .x0 = 0#32 from rfl,
-    show 0#32 + (1 : Int64).toBitVec.setWidth 32 = 1#32 by decide] at hS3
-  let c4 : BioCoreState :=
-    { c with pc := 0x0af4#32,
-             regs := ((c.regs.set .x2 0x1000#32).set .x2 0x0e40#32).set .x10 1#32 }
-  have hS4 := ecdhCoreIo_cmv_setEvMask (cid := 2) (c := c4) (sh := sh) clk4 hnt hnp
-    (by simpa [c4] using hdec5) hwf5 hop5 (by decide)
-  dsimp only [c4] at hS4
-  rw [hsz5, show ((0x0af4#32 &&& ~~~1#32) + BitVec.ofNat 32 2) &&& ~~~1#32 = 0x0af6#32 by decide,
-    show (((c.regs.set .x2 0x1000#32).set .x2 0x0e40#32).set .x10 1#32).get .x10 = 1#32 by
-      cases c.regs
-      rfl] at hS4
-  exact (((hS0.trans hS1).trans hS2).trans hS3).trans hS4
+      [0x0000#32, 0x0004#32, 0x0af0#32, 0x0af2#32, 0x0af4#32] :=
+  let ⟨hd0, hd2, hd3, hd4, hd5, _, _⟩ := ecdhC2_hw_certs
+  ecdhC12_startup_core (kMain := 1400) clk0 clk1 clk2 clk3 clk4 ecdhC2_imem_fit hload hnt hnp hpc
+    hd0 hd2 hd3 hd4 hd5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide) (by decide)
 
 /-- **Core 2 Pre-`ev0` Blocking Stutter Safety (`0x0af6`):**
 Before Core 0 asserts `ev0 = 1`, `mv a0, x30` stalls cleanly with zero state mutation. -/
@@ -394,7 +379,9 @@ theorem ecdhC2_done_parked_loop {c : BioCoreState} {sh : BioSharedState} (clks :
   have ⟨_, _, _, _, _, _, hdp⟩ := ecdhC2_hw_certs
   obtain ⟨d, hdec, _, hop, hwf⟩ := bioDecode_at_of_checkEcdhHw ecdhC2_imem_fit hload hdp
   have hP := ecdhCoreIo_parked_j_self_n (cid := 2) clks hnt hnp
-    (by rw [hpc]; decide) (by simpa [hpc] using hdec) hwf hop
+    (by
+        rw [hpc]
+        decide) (by simpa [hpc] using hdec) hwf hop
   rwa [hpc] at hP
 
 /-! ## 5. Exact `qPicoRv32` RTL Cycle-Count Certificates (`RtlCycleSoundness`) -/

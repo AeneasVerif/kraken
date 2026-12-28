@@ -121,6 +121,70 @@ private theorem bioCoreExec3_congr_stateEq3 {c₀ c₁ : BioCoreState} {sh₀ sh
           simp at hlen
           omega) hEq3' (by simp [stepSystem, haEn]) hNextA
 
+private theorem ghash_blocks_job_exec3 {c₀ : BioCoreState} {sh₀ : BioSharedState}
+    {jobs lastAck dmaBase : BitVec 32} {h : GhashBlock} {blocks : List GhashBlock}
+    (isOneShot reloadH resetY : Bool) (hRelImp : reloadH = true → isOneShot = true)
+    (clks : List (BitVec 30))
+    (hlen : clks.length = if isOneShot then ghashOneShotSteps blocks.length reloadH resetY
+      else ghashUpdateSteps blocks.length resetY)
+    (hPoll : GhashCore3PollReady c₀ sh₀ jobs lastAck)
+    (hNew : ghashMbCmd sh₀ ≠ lastAck)
+    (hOp : ghashMbBody sh₀ ⟨0, by decide⟩ = if isOneShot then 3#32 else 2#32)
+    (hPtr : ghashMbBody sh₀ ⟨2, by decide⟩ = dmaBase)
+    (hNum : ghashMbBody sh₀ ⟨3, by decide⟩ = BitVec.ofNat 32 blocks.length)
+    (hF0 : (ghashMbBody sh₀ ⟨4, by decide⟩).getLsbD 0 = resetY)
+    (hF1 : (ghashMbBody sh₀ ⟨4, by decide⟩).getLsbD 1 = reloadH)
+    (hBuf : GhashDmaBufOk sh₀.filter dmaBase blocks.length)
+    (hDma : GhashExtHasBlocks sh₀ dmaBase blocks)
+    (hKeyC : if reloadH then ghashMbHKey sh₀ = h else GhashCore3KeyInstalled sh₀ h) :
+    let pcs := if isOneShot then oneShotPcs blocks.length reloadH resetY
+               else updatePcs blocks.length resetY
+    let y0 := if resetY then GhashBlock.zero else ghashMbTagY sh₀
+    ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState),
+      BioCoreExec3 c₀ sh₀ clks c₁ sh₁ pcs ∧
+      (∀ p ∈ pcs, p.toNat ∈ ghashValidPcs) ∧
+      GhashCore3PollReady c₁ sh₁ (jobs + 1#32) (ghashMbCmd sh₀) ∧
+      GhashCore3KeyInstalled sh₁ h ∧
+      ghashMbTagY sh₁ = ghashBlocksAcc h y0 blocks := by
+  have hBlocksMap : (blocks.map ghashBlockToWords4).length = blocks.length := List.length_map ..
+  have hDmaW : ExtHasDmaBlocks sh₀ dmaBase (blocks.map ghashBlockToWords4) := fun i hi => by
+    have hEq := blocksToDmaWords_map_eq blocks
+    simpa [hEq] using hDma i (by simpa [hEq] using hi)
+  have hDmaV : GhashDmaValid sh₀.filter dmaBase
+      (blocksToDmaWords (blocks.map ghashBlockToWords4)) := by
+    refine ⟨hBuf.2.2.1, hBuf.2.2.2.1, ?_⟩
+    rw [blocksToDmaWords_length, hBlocksMap, show 4 * (4 * blocks.length) =
+      16 * blocks.length by omega]
+    exact hBuf.2.2.2.2
+  have hKC : if reloadH then mbHKeyOfShared sh₀ = ghashBlockToWords4 h
+      else GhashCore3KeyLoaded sh₀ (ghashBlockToWords4 h) := by
+    cases reloadH with
+    | true => simpa using mbHKey_eq_of_ghashMbHKey (by simpa using hKeyC)
+    | false => simpa using (ghashKeyInstalled_iff_loaded sh₀ h).mp (by simpa using hKeyC)
+  obtain ⟨c₁, sh₁, hEx, hP, hT, _, _, _, _, _, _⟩ :=
+    ghash_core3_ghash_exec (isOneShot := isOneShot) (reloadH := reloadH) (resetY := resetY)
+      (h := ghashBlockToWords4 h) (blocks := blocks.map ghashBlockToWords4) hRelImp clks
+      (by
+          rw [hBlocksMap]
+          exact hlen.trans (ghash_job_pcs_len_eq isOneShot reloadH resetY blocks.length).symm)
+      hPoll hNew hOp hPtr (by
+          change ghashMbBody sh₀ _ = _
+          rw [hBlocksMap]
+          exact hNum)
+      hF0 hF1 (by simpa [hBlocksMap] using hBuf.1) (by simpa [hBlocksMap] using hBuf.2.1)
+      hDmaV hDmaW hKC
+  have hEx' : BioCoreExec3 c₀ sh₀ clks c₁ sh₁
+      (if isOneShot then oneShotPcs blocks.length reloadH resetY else updatePcs blocks.length
+        resetY) := by
+    rwa [hBlocksMap] at hEx
+  have hC3 := ghash_c3_ghash_exec (isOneShot := isOneShot) (reloadH := reloadH) (resetY := resetY)
+    (h := h) (blocks := blocks) hRelImp clks hlen hPoll hNew hOp hPtr hNum hF0 hF1 hBuf hDma hKeyC
+  have hRun : bioCoreSteps 3 c₀ sh₀
+      (clks.map fun clk => { quantum := false, clkCount := clk }) = (c₁, sh₁) := hEx'.run_eq
+  rw [hRun] at hC3
+  exact ⟨c₁, sh₁, hEx', ghash_jobPcs_valid isOneShot reloadH resetY blocks.length,
+    hP, (ghashKeyInstalled_iff_loaded sh₁ h).mpr hT, hC3.2.2.1⟩
+
 private theorem ghash_single_job_exec3 {c₀ : BioCoreState} {sh₀ : BioSharedState}
     {jobs lastAck : BitVec 32} {curH? : Option GhashBlock} {curTagY : GhashBlock}
     (job : GhashJobSpec) (clks : List (BitVec 30)) (hlen : clks.length = ghashJobStepCount job)
@@ -138,123 +202,58 @@ private theorem ghash_single_job_exec3 {c₀ : BioCoreState} {sh₀ : BioSharedS
   cases job with
   | setKey cmdSeq h =>
     rcases hPre with ⟨hNew, hCmd, hOp, hH⟩
-    have hNew' : mbCmdOfShared sh₀ ≠ lastAck := by
-      change ghashMbCmd sh₀ ≠ lastAck
-      rw [hCmd]
-      exact hNew
+    have hNew' : ghashMbCmd sh₀ ≠ lastAck := by rwa [hCmd]
     obtain ⟨c₁, sh₁, hEx, hP, hT, _, _, _, _, _⟩ :=
       ghash_core3_setKey_exec clks (hlen.trans ghash_setKeyPcs_len_eq.symm)
         hPoll hNew' hOp (mbHKey_eq_of_ghashMbHKey hH)
-    have hC3 := ghash_c3_setKey_exec clks hlen hPoll (hCmd ▸ hNew) hOp hH
+    have hC3 := ghash_c3_setKey_exec clks hlen hPoll hNew' hOp hH
     have hRun : bioCoreSteps 3 c₀ sh₀
         (clks.map fun clk => { quantum := false, clkCount := clk }) = (c₁, sh₁) := hEx.run_eq
     rw [hRun] at hC3
-    exact ⟨c₁, sh₁, setKeyPcs, hEx, ghash_setKeyPcs_valid, hCmd ▸ hP, fun h' hh => by
-      injection hh with heq
-      subst heq
-      exact (ghashKeyInstalled_iff_loaded sh₁ h).mpr hT,
+    exact ⟨c₁, sh₁, setKeyPcs, hEx, ghash_setKeyPcs_valid,
+      by
+        dsimp only [ghashJobCmdSeq]
+        rwa [← hCmd],
+      fun _ hh => Option.some.inj hh ▸ (ghashKeyInstalled_iff_loaded sh₁ h).mpr hT,
       hC3.2.2.1⟩
   | update cmdSeq dmaBase blocks resetY =>
     rcases hPre with ⟨hNew, hCmd, hOp, hPtr, hNum, hF0, hF1, hBuf, hDma, hCur⟩
-    cases hHopt : curH? with
-    | none => simp [hHopt] at hCur
+    cases curH? with
+    | none => simp at hCur
     | some h =>
-      have hNew' : mbCmdOfShared sh₀ ≠ lastAck := by
-        change ghashMbCmd sh₀ ≠ lastAck
-        rw [hCmd]
-        exact hNew
-      have hBlocksMap : (blocks.map ghashBlockToWords4).length = blocks.length := List.length_map ..
-      have hDmaW : ExtHasDmaBlocks sh₀ dmaBase (blocks.map ghashBlockToWords4) := fun i hi => by
-        have hEq := blocksToDmaWords_map_eq blocks
-        simpa [hEq] using hDma i (by simpa [hEq] using hi)
-      have hDmaV : GhashDmaValid sh₀.filter dmaBase
-          (blocksToDmaWords (blocks.map ghashBlockToWords4)) := by
-        refine ⟨hBuf.2.2.1, hBuf.2.2.2.1, ?_⟩
-        rw [blocksToDmaWords_length, hBlocksMap]
-        have : 4 * (4 * blocks.length) = 16 * blocks.length := by omega
-        rw [this]
-        exact hBuf.2.2.2.2
-      obtain ⟨c₁, sh₁, hEx, hP, hT, _, _, _, _, _, _⟩ :=
-        ghash_core3_ghash_exec (isOneShot := false) (reloadH := false) (resetY := resetY)
-          (h := ghashBlockToWords4 h) (blocks := blocks.map ghashBlockToWords4)
-          (fun h' => by cases h') clks
-          (by
-              rw [hBlocksMap]
-              exact hlen.trans (ghash_job_pcs_len_eq false false resetY blocks.length).symm)
-          hPoll hNew' hOp hPtr (by
-              change ghashMbBody sh₀ _ = _
-              rw [hBlocksMap]
-              exact hNum)
-          hF0 hF1 (by simpa [hBlocksMap] using hBuf.1) (by simpa [hBlocksMap] using hBuf.2.1)
-          hDmaV hDmaW ((ghashKeyInstalled_iff_loaded sh₀ h).mp (hKey h hHopt))
-      have hEx' : BioCoreExec3 c₀ sh₀ clks c₁ sh₁ (updatePcs blocks.length resetY) := by
-        rwa [hBlocksMap] at hEx
-      have hC3 := ghash_c3_ghash_exec (isOneShot := false) (reloadH := false) (resetY := resetY)
-        (h := h) (blocks := blocks) (fun h' => by cases h') clks hlen
-        hPoll (hCmd ▸ hNew) hOp hPtr hNum hF0 hF1 hBuf hDma (hKey h hHopt)
-      have hRun : bioCoreSteps 3 c₀ sh₀
-          (clks.map fun clk => { quantum := false, clkCount := clk }) = (c₁, sh₁) := hEx'.run_eq
-      rw [hRun] at hC3
-      exact ⟨c₁, sh₁, updatePcs blocks.length resetY, hEx',
-        ghash_jobPcs_valid false false resetY blocks.length, hCmd ▸ hP,
-        fun h' hh => by
-          injection hh with heq
-          subst heq
-          exact (ghashKeyInstalled_iff_loaded sh₁ h).mpr hT,
-        by simpa [ghashJobNextModel, hTag] using hC3.2.2.1⟩
+      obtain ⟨c₁, sh₁, hEx, hV, hP, hK, hT⟩ := ghash_blocks_job_exec3 (h := h) false false resetY
+        (fun h' => by cases h') clks hlen hPoll (by rwa [hCmd]) hOp hPtr hNum hF0 hF1 hBuf hDma
+        (hKey h rfl)
+      simp only [Bool.false_eq_true, ↓reduceIte] at hEx hV
+      exact ⟨c₁, sh₁, updatePcs blocks.length resetY, hEx, hV,
+        by
+          dsimp only [ghashJobCmdSeq]
+          rwa [← hCmd],
+        fun _ hh => Option.some.inj hh ▸ hK,
+        by
+          dsimp only [ghashJobNextModel, Option.getD]
+          rw [← hTag]
+          exact hT⟩
   | oneShot cmdSeq dmaBase h blocks reloadH resetY =>
     rcases hPre with ⟨hNew, hCmd, hOp, hPtr, hNum, hF0, hF1, hBuf, hDma, hKeyC⟩
-    have hNew' : mbCmdOfShared sh₀ ≠ lastAck := by
-      change ghashMbCmd sh₀ ≠ lastAck
-      rw [hCmd]
-      exact hNew
-    have hBlocksMap : (blocks.map ghashBlockToWords4).length = blocks.length := List.length_map ..
-    have hDmaW : ExtHasDmaBlocks sh₀ dmaBase (blocks.map ghashBlockToWords4) := fun i hi => by
-      have hEq := blocksToDmaWords_map_eq blocks
-      simpa [hEq] using hDma i (by simpa [hEq] using hi)
-    have hDmaV : GhashDmaValid sh₀.filter dmaBase
-        (blocksToDmaWords (blocks.map ghashBlockToWords4)) := by
-      refine ⟨hBuf.2.2.1, hBuf.2.2.2.1, ?_⟩
-      rw [blocksToDmaWords_length, hBlocksMap]
-      have : 4 * (4 * blocks.length) = 16 * blocks.length := by omega
-      rw [this]
-      exact hBuf.2.2.2.2
-    have hKC : if reloadH then mbHKeyOfShared sh₀ = ghashBlockToWords4 h
-        else GhashCore3KeyLoaded sh₀ (ghashBlockToWords4 h) := by
-      cases reloadH with
-      | true => simpa using mbHKey_eq_of_ghashMbHKey (by simpa using hKeyC)
-      | false => simpa using (ghashKeyInstalled_iff_loaded sh₀ h).mp (hKey h (by simpa using hKeyC))
     have hKCond : if reloadH then ghashMbHKey sh₀ = h else GhashCore3KeyInstalled sh₀ h := by
-      cases reloadH with
-      | true => simpa using hKeyC
-      | false => simpa using hKey h (by simpa using hKeyC)
-    obtain ⟨c₁, sh₁, hEx, hP, hT, _, _, _, _, _, _⟩ :=
-      ghash_core3_ghash_exec (isOneShot := true) (reloadH := reloadH) (resetY := resetY)
-        (h := ghashBlockToWords4 h) (blocks := blocks.map ghashBlockToWords4)
-        (fun _ => rfl) clks
-        (by
-            rw [hBlocksMap]
-            exact hlen.trans (ghash_job_pcs_len_eq true reloadH resetY blocks.length).symm)
-        hPoll hNew' hOp hPtr (by
-            change ghashMbBody sh₀ _ = _
-            rw [hBlocksMap]
-            exact hNum)
-        hF0 hF1 (by simpa [hBlocksMap] using hBuf.1) (by simpa [hBlocksMap] using hBuf.2.1)
-        hDmaV hDmaW hKC
-    have hEx' : BioCoreExec3 c₀ sh₀ clks c₁ sh₁ (oneShotPcs blocks.length reloadH resetY) := by
-      rwa [hBlocksMap] at hEx
-    have hC3 := ghash_c3_ghash_exec (isOneShot := true) (reloadH := reloadH) (resetY := resetY)
-      (h := h) (blocks := blocks) (fun _ => rfl) clks hlen
-      hPoll (hCmd ▸ hNew) hOp hPtr hNum hF0 hF1 hBuf hDma hKCond
-    have hRun : bioCoreSteps 3 c₀ sh₀
-        (clks.map fun clk => { quantum := false, clkCount := clk }) = (c₁, sh₁) := hEx'.run_eq
-    rw [hRun] at hC3
-    exact ⟨c₁, sh₁, oneShotPcs blocks.length reloadH resetY, hEx',
-      ghash_jobPcs_valid true reloadH resetY blocks.length, hCmd ▸ hP, fun h' hh => by
-        injection hh with heq
-        subst heq
-        exact (ghashKeyInstalled_iff_loaded sh₁ h).mpr hT,
-      by simpa [ghashJobNextModel, hTag] using hC3.2.2.1⟩
+      cases reloadH
+      · simp only [Bool.false_eq_true, ↓reduceIte] at hKeyC ⊢
+        exact hKey h hKeyC
+      · simp only [↓reduceIte] at hKeyC ⊢
+        exact hKeyC
+    obtain ⟨c₁, sh₁, hEx, hV, hP, hK, hT⟩ := ghash_blocks_job_exec3 (h := h) true reloadH resetY
+      (fun _ => rfl) clks hlen hPoll (by rwa [hCmd]) hOp hPtr hNum hF0 hF1 hBuf hDma hKCond
+    simp only [↓reduceIte] at hEx hV
+    exact ⟨c₁, sh₁, oneShotPcs blocks.length reloadH resetY, hEx, hV,
+      by
+        dsimp only [ghashJobCmdSeq]
+        rwa [← hCmd],
+      fun _ hh => Option.some.inj hh ▸ hK,
+      by
+        dsimp only [ghashJobNextModel]
+        rw [← hTag]
+        exact hT⟩
 
 private theorem ghash_multijob_exec3 {c₀ : BioCoreState} {sh₀ : BioSharedState}
     (bootClks : List (BitVec 30)) (hBootLen : bootClks.length = ghashBootSteps)
@@ -637,140 +636,119 @@ theorem mlkem3Ghash_idle_poll_step {c : BioCoreState} {sh : BioSharedState}
       bioSetReg c r v = { c with regs := c.regs.set r v } := fun r v h0 h16 => by
     simp [bioSetReg, h0, h16]
   rcases hi with ⟨hnt, hnp, hx2, him, hcfg, hlast, hCases⟩
-  rcases hCases with hpc | ⟨hpc, hx13⟩ | ⟨hpc, hx13, hx15⟩ | ⟨hpc, hx13, hx15, hx14⟩ |
-    ⟨hpc | hpc | hpc | hpc, hx13, hx15⟩
-  · obtain ⟨hr1, hr2⟩ := ghash_idle_evalStep clk hnt hnp him (off := 0x10) (sz := 4)
-      (op := .LUI .x13 (.int64 327680)) (by decide) (by decide) hpc dec_0x10 rfl
-      (c' := { c with pc := 0x14#32, regs := c.regs.set .x13 0x50000000#32 }) (sh' := sh)
-      (by
-        unfold evalBioOp
-        dsimp only
-        rw [hpc, show (0x10#32 + 4#32) &&& ~~~1#32 = 0x14#32 by wnf_omega,
-          show BitVec.setWidth 32 (327680 : Int64).toBitVec = 0x50000#32 by decide,
-          show (0x50000#32 <<< 12) = 0x50000000#32 by wnf_omega,
-          hSet .x13 _ (by decide) (by decide)])
+  have hDone : ∀ {off sz : Nat} {op : Operation} (c' : BioCoreState),
+      off % 2 = 0 → off + 4 ≤ 708 → c.pc = BitVec.ofNat 32 off →
+      (fetchDecode Config.rv32imc ghashImg 0#32 (Int64.ofNat off) = some (sz, ⟨op⟩) ∧
+        off ∈ ghashValidPcs) →
+      opUsesOnlyRv32eScratchRegs op = true → evalBioOp 3 op sz c sh = some (c', sh) →
+      GhashCore3IdleDone c' sh →
+      let r := stepCore 3 c sh { quantum := false, clkCount := clk }
+      GhashCore3IdleDone r.1 r.2.1 ∧ r.2.1 = sh := fun c' hov hle hpc hfd hreg hev hi' => by
+    obtain ⟨hr1, hr2⟩ := ghash_idle_evalStep clk hnt hnp him hov hle hpc hfd hreg hev
     dsimp only
     rw [hr1, hr2]
-    exact ⟨⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inl ⟨rfl, rfl⟩)⟩, rfl⟩
+    exact ⟨hi', rfl⟩
+  rcases hCases with hpc | ⟨hpc, hx13⟩ | ⟨hpc, hx13, hx15⟩ | ⟨hpc, hx13, hx15, hx14⟩ |
+    ⟨hpc | hpc | hpc | hpc, hx13, hx15⟩
+  · exact hDone { c with pc := 0x14#32, regs := c.regs.set .x13 0x50000000#32 }
+      (by decide) (by decide) hpc dec_0x10 rfl
+      (by
+          unfold evalBioOp
+          dsimp only
+          rw [hpc, show (0x10#32 + 4#32) &&& ~~~1#32 = 0x14#32 by wnf_omega,
+            show BitVec.setWidth 32 (327680 : Int64).toBitVec = 0x50000#32 by decide,
+            show (0x50000#32 <<< 12) = 0x50000000#32 by wnf_omega,
+            hSet .x13 _ (by decide) (by decide)])
+      ⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inl ⟨rfl, rfl⟩)⟩
   · have hSr11 : bioReadWord32 3 sh 0x02FC#32 = ghashSramWord sh ⟨11, by decide⟩ := by
       unfold bioReadWord32 routeAddr ghashSramWord
       rw [show (0x02FC#32 &&& ~~~3#32) = 0x02FC#32 by wnf_omega]
       rfl
-    have hx2' : c.regs.X2 = 0x02D0#32 := hx2
-    obtain ⟨hr1, hr2⟩ := ghash_idle_evalStep clk hnt hnp him (off := 0x14) (sz := 2)
-      (op := .LW .x15 { base := .x2, offset := .int64 44 }) (by decide) (by decide) hpc dec_0x14 rfl
-      (c' := { c with pc := 0x16#32, regs := c.regs.set .x15 (ghashMbCmd sh) }) (sh' := sh)
+    exact hDone { c with pc := 0x16#32, regs := c.regs.set .x15 (ghashMbCmd sh) }
+      (by decide) (by decide) hpc dec_0x14 rfl
       (by
-        unfold evalBioOp
-        dsimp only
-        rw [hpc, bioGetReg_x2, hx2',
-          show (0x14#32 + 2#32) &&& ~~~1#32 = 0x16#32 by wnf_omega,
-          show (0x02D0#32 + BitVec.setWidth 32 (44 : Int64).toBitVec) = 0x02FC#32 by decide,
-          hSr11, hlast, hSet .x15 _ (by decide) (by decide)])
-    dsimp only
-    rw [hr1, hr2]
-    exact ⟨⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inr (.inl ⟨rfl, hx13, rfl⟩))⟩, rfl⟩
-  · obtain ⟨hr1, hr2⟩ := ghash_idle_evalStep clk hnt hnp him (off := 0x16) (sz := 2)
-      (op := .LW .x14 { base := .x13, offset := .int64 4 }) (by decide) (by decide) hpc dec_0x16 rfl
-      (c' := { c with pc := 0x18#32, regs := c.regs.set .x14 (ghashMbCmd sh) }) (sh' := sh)
+          unfold evalBioOp
+          dsimp only
+          rw [hpc, bioGetReg_x2, show c.regs.X2 = 0x02D0#32 from hx2,
+            show (0x14#32 + 2#32) &&& ~~~1#32 = 0x16#32 by wnf_omega,
+            show (0x02D0#32 + BitVec.setWidth 32 (44 : Int64).toBitVec) = 0x02FC#32 by decide,
+            hSr11, hlast, hSet .x15 _ (by decide) (by decide)])
+      ⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inr (.inl ⟨rfl, hx13, rfl⟩))⟩
+  · exact hDone { c with pc := 0x18#32, regs := c.regs.set .x14 (ghashMbCmd sh) }
+      (by decide) (by decide) hpc dec_0x16 rfl
       (by
-        unfold evalBioOp
-        dsimp only
-        have hx13' : bioGetReg c .x13 = 0x50000000#32 := hx13
-        rw [hpc, hx13', show (0x16#32 + 2#32) &&& ~~~1#32 = 0x18#32 by wnf_omega,
-          show (0x50000000#32 + BitVec.setWidth 32 (4 : Int64).toBitVec) =
-            0x50000004#32 by decide, bioReadWord32_ifram0_mbCmd hcfg,
-          hSet .x14 _ (by decide) (by decide)])
-    dsimp only
-    rw [hr1, hr2]
-    exact ⟨⟨hnt, hnp, hx2, him, hcfg, hlast,
-      .inr (.inr (.inr (.inl ⟨rfl, hx13, hx15, rfl⟩)))⟩, rfl⟩
-  · obtain ⟨hr1, hr2⟩ := ghash_idle_evalStep clk hnt hnp him (off := 0x18) (sz := 4)
-      (op := .BNE .x14 .x15 (.int64 12)) (by decide) (by decide) hpc dec_0x18 rfl
-      (c' := { c with pc := 0x1c#32 }) (sh' := sh)
+          unfold evalBioOp
+          dsimp only
+          rw [hpc, show bioGetReg c .x13 = 0x50000000#32 from hx13,
+            show (0x16#32 + 2#32) &&& ~~~1#32 = 0x18#32 by wnf_omega,
+            show (0x50000000#32 + BitVec.setWidth 32 (4 : Int64).toBitVec) =
+              0x50000004#32 by decide,
+            bioReadWord32_ifram0_mbCmd hcfg, hSet .x14 _ (by decide) (by decide)])
+      ⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inr (.inr (.inl ⟨rfl, hx13, hx15, rfl⟩)))⟩
+  · exact hDone { c with pc := 0x1c#32 }
+      (by decide) (by decide) hpc dec_0x18 rfl
       (by
-        unfold evalBioOp
-        dsimp only
-        have hx14' : bioGetReg c .x14 = ghashMbCmd sh := hx14
-        have hx15' : bioGetReg c .x15 = ghashMbCmd sh := hx15
-        rw [hpc, hx14', hx15', bne_self_eq_false,
-          show (0x18#32 + 4#32) &&& ~~~1#32 = 0x1c#32 by wnf_omega]
-        simp only [Bool.false_eq_true, ↓reduceIte])
-    dsimp only
-    rw [hr1, hr2]
-    exact ⟨⟨hnt, hnp, hx2, him, hcfg, hlast,
-      .inr (.inr (.inr (.inr ⟨.inl rfl, hx13, hx15⟩)))⟩, rfl⟩
-  · obtain ⟨hr1, hr2⟩ := ghash_idle_evalStep clk hnt hnp him (off := 0x1c) (sz := 2)
-      (op := .ADDI .x12 .x0 (.int64 16)) (by decide) (by decide) hpc dec_0x1c rfl
-      (c' := { c with pc := 0x1e#32, regs := c.regs.set .x12 16#32 }) (sh' := sh)
+          unfold evalBioOp
+          dsimp only
+          rw [hpc, show bioGetReg c .x14 = ghashMbCmd sh from hx14,
+            show bioGetReg c .x15 = ghashMbCmd sh from hx15, bne_self_eq_false,
+            show (0x18#32 + 4#32) &&& ~~~1#32 = 0x1c#32 by wnf_omega]
+          simp only [Bool.false_eq_true, ↓reduceIte])
+      ⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inr (.inr (.inr ⟨.inl rfl, hx13, hx15⟩)))⟩
+  · exact hDone { c with pc := 0x1e#32, regs := c.regs.set .x12 16#32 }
+      (by decide) (by decide) hpc dec_0x1c rfl
       (by
-        unfold evalBioOp
-        dsimp only
-        rw [hpc, show (0x1c#32 + 2#32) &&& ~~~1#32 = 0x1e#32 by wnf_omega,
-          show bioGetReg c .x0 = 0#32 from rfl,
-          show (0#32 + BitVec.setWidth 32 (16 : Int64).toBitVec) = 16#32 by decide,
-          hSet .x12 _ (by decide) (by decide)])
-    dsimp only
-    rw [hr1, hr2]
-    exact ⟨⟨hnt, hnp, hx2, him, hcfg, hlast,
-      .inr (.inr (.inr (.inr ⟨.inr (.inl rfl), hx13, hx15⟩)))⟩, rfl⟩
-  · let v12 : BitVec 32 := bioGetReg c .x12 + 0xFFFFFFFF#32
-    obtain ⟨hr1, hr2⟩ := ghash_idle_evalStep clk hnt hnp him (off := 0x1e) (sz := 2)
-      (op := .ADDI .x12 .x12 (.int64 (-1))) (by decide) (by decide) hpc dec_0x1e rfl
-      (c' := { c with pc := 0x20#32, regs := c.regs.set .x12 v12 }) (sh' := sh)
-      (by
-        unfold evalBioOp
-        dsimp only
-        rw [hpc, show (0x1e#32 + 2#32) &&& ~~~1#32 = 0x20#32 by wnf_omega,
-          show BitVec.setWidth 32 (-1 : Int64).toBitVec = 0xFFFFFFFF#32 by decide,
-          hSet .x12 _ (by decide) (by decide)])
-    dsimp only
-    rw [hr1, hr2]
+          unfold evalBioOp
+          dsimp only
+          rw [hpc, show (0x1c#32 + 2#32) &&& ~~~1#32 = 0x1e#32 by wnf_omega,
+            show bioGetReg c .x0 = 0#32 from rfl,
+            show (0#32 + BitVec.setWidth 32 (16 : Int64).toBitVec) = 16#32 by decide,
+            hSet .x12 _ (by decide) (by decide)])
+      ⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inr (.inr (.inr ⟨.inr (.inl rfl), hx13, hx15⟩)))⟩
+  · let v12 := bioGetReg c .x12 + 0xFFFFFFFF#32
     have h12_2 : ∀ v, (c.regs.set .x12 v).get .x2 = c.regs.get .x2 := fun _ => rfl
     have h12_13 : ∀ v, (c.regs.set .x12 v).get .x13 = c.regs.get .x13 := fun _ => rfl
     have h12_15 : ∀ v, (c.regs.set .x12 v).get .x15 = c.regs.get .x15 := fun _ => rfl
-    exact ⟨⟨hnt, hnp, (h12_2 v12).trans hx2, him, hcfg, hlast,
-      .inr (.inr (.inr (.inr ⟨.inr (.inr (.inl rfl)),
-        (h12_13 v12).trans hx13, (h12_15 v12).trans hx15⟩)))⟩, rfl⟩
-  · by_cases h12 : (bioGetReg c .x12 != 0#32) = true
-    · obtain ⟨hr1, hr2⟩ := ghash_idle_evalStep clk hnt hnp him (off := 0x20) (sz := 2)
-        (op := .BNE .x12 .x0 (.int64 (-2))) (by decide) (by decide) hpc dec_0x20 rfl
-        (c' := { c with pc := 0x1e#32 }) (sh' := sh)
-        (by
-          unfold evalBioOp
-          dsimp only
-          rw [hpc, show bioGetReg c .x0 = 0#32 from rfl, h12,
-            show BitVec.setWidth 32 (-2 : Int64).toBitVec = 0xFFFFFFFE#32 by decide,
-            show (0x20#32 + 0xFFFFFFFE#32) &&& ~~~1#32 = 0x1e#32 by wnf_omega]
-          simp only [↓reduceIte])
-      dsimp only
-      rw [hr1, hr2]
-      exact ⟨⟨hnt, hnp, hx2, him, hcfg, hlast,
-        .inr (.inr (.inr (.inr ⟨.inr (.inl rfl), hx13, hx15⟩)))⟩, rfl⟩
-    · obtain ⟨hr1, hr2⟩ := ghash_idle_evalStep clk hnt hnp him (off := 0x20) (sz := 2)
-        (op := .BNE .x12 .x0 (.int64 (-2))) (by decide) (by decide) hpc dec_0x20 rfl
-        (c' := { c with pc := 0x22#32 }) (sh' := sh)
-        (by
-          unfold evalBioOp
-          dsimp only
-          rw [hpc, show bioGetReg c .x0 = 0#32 from rfl, ite_eq_right h12,
-            show (0x20#32 + 2#32) &&& ~~~1#32 = 0x22#32 by wnf_omega])
-      dsimp only
-      rw [hr1, hr2]
-      exact ⟨⟨hnt, hnp, hx2, him, hcfg, hlast,
-        .inr (.inr (.inr (.inr ⟨.inr (.inr (.inr rfl)), hx13, hx15⟩)))⟩, rfl⟩
-  · obtain ⟨hr1, hr2⟩ := ghash_idle_evalStep clk hnt hnp him (off := 0x22) (sz := 2)
-      (op := .JAL .x0 (.int64 (-12))) (by decide) (by decide) hpc dec_0x22 rfl
-      (c' := { c with pc := 0x16#32 }) (sh' := sh)
+    exact hDone { c with pc := 0x20#32, regs := c.regs.set .x12 v12 }
+      (by decide) (by decide) hpc dec_0x1e rfl
       (by
-        unfold evalBioOp
-        dsimp only
-        rw [hpc, show BitVec.setWidth 32 (-12 : Int64).toBitVec = 0xFFFFFFF4#32 by decide,
-          show (0x22#32 + 0xFFFFFFF4#32) &&& ~~~1#32 = 0x16#32 by wnf_omega]
-        simp [bioSetReg])
-    dsimp only
-    rw [hr1, hr2]
-    exact ⟨⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inr (.inl ⟨rfl, hx13, hx15⟩))⟩, rfl⟩
+          unfold evalBioOp
+          dsimp only
+          rw [hpc, show (0x1e#32 + 2#32) &&& ~~~1#32 = 0x20#32 by wnf_omega,
+            show BitVec.setWidth 32 (-1 : Int64).toBitVec = 0xFFFFFFFF#32 by decide,
+            hSet .x12 _ (by decide) (by decide)])
+      ⟨hnt, hnp, (h12_2 v12).trans hx2, him, hcfg, hlast,
+        .inr (.inr (.inr (.inr ⟨.inr (.inr (.inl rfl)),
+          (h12_13 v12).trans hx13, (h12_15 v12).trans hx15⟩)))⟩
+  · by_cases h12 : (bioGetReg c .x12 != 0#32) = true
+    · exact hDone { c with pc := 0x1e#32 }
+        (by decide) (by decide) hpc dec_0x20 rfl
+        (by
+            unfold evalBioOp
+            dsimp only
+            rw [hpc, show bioGetReg c .x0 = 0#32 from rfl, h12,
+              show BitVec.setWidth 32 (-2 : Int64).toBitVec = 0xFFFFFFFE#32 by decide,
+              show (0x20#32 + 0xFFFFFFFE#32) &&& ~~~1#32 = 0x1e#32 by wnf_omega]
+            simp only [↓reduceIte])
+        ⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inr (.inr (.inr ⟨.inr (.inl rfl), hx13, hx15⟩)))⟩
+    · exact hDone { c with pc := 0x22#32 }
+        (by decide) (by decide) hpc dec_0x20 rfl
+        (by
+            unfold evalBioOp
+            dsimp only
+            rw [hpc, show bioGetReg c .x0 = 0#32 from rfl, ite_eq_right h12,
+              show (0x20#32 + 2#32) &&& ~~~1#32 = 0x22#32 by wnf_omega])
+        ⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inr (.inr (.inr ⟨.inr (.inr (.inr rfl)), hx13,
+          hx15⟩)))⟩
+  · exact hDone { c with pc := 0x16#32 }
+      (by decide) (by decide) hpc dec_0x22 rfl
+      (by
+          unfold evalBioOp
+          dsimp only
+          rw [hpc, show BitVec.setWidth 32 (-12 : Int64).toBitVec = 0xFFFFFFF4#32 by decide,
+            show (0x22#32 + 0xFFFFFFF4#32) &&& ~~~1#32 = 0x16#32 by wnf_omega]
+          simp [bioSetReg])
+      ⟨hnt, hnp, hx2, him, hcfg, hlast, .inr (.inr (.inl ⟨rfl, hx13, hx15⟩))⟩
 
 end
 
