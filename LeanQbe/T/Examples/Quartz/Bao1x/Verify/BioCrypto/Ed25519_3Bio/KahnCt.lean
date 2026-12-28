@@ -6,22 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.SafeGcdDataflow
 
-/-!
-# Full-Trace Constant-Time & Halt-Position Properties (`Ed25519_3Bio.KahnCt`)
-
-Proves all 5 trace-level constant-time and structural properties of `ed3CoreTrace rs c` across
-arbitrary 8-word secret scalars `rs₁, rs₂`:
-1. `ed3CoreTrace_comm_indep`: identical secret-erased communication channel trace (`traceCommKind`)
-   on every active core `c ∈ {0, 1, 2}`.
-2. `ed3CoreTrace_core2_pcs_indep`: identical full retired PC trace on Core 2.
-3. `ed3CoreTrace_filtered_pcs_indep`: identical retired PC trace outside `isAddSubCtPc c` on every
-   active core `c ∈ {0, 1, 2}`.
-4. `ed3CoreTrace_cycles_indep`: identical PicoRV32 hardware cycle count (`ed3PicoCycles c`) on
-   every active core `c ∈ {0, 1, 2}` (using `467 == 467` balance on `c0_addsub_ct`/`c1_addsub_ct`).
-5. `ed3CoreTrace_len_le` & `ed3CoreTrace_halt_last`: uniform schedule upper bound and unique
-   trailing `.halt` on Core 0.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -41,17 +25,17 @@ private theorem c1_0632_is_jal : (classifyRv32imcAt (imgOfCore 1) 0x0632#32).2 =
 private theorem c1_064e_is_jal : (classifyRv32imcAt (imgOfCore 1) 0x064e#32).2 = .jal := by
   decide +kernel
 
-private theorem feAddFifoTr_pcs_indep (pf qf : FifoId) (a₁ b₁ a₂ b₂ : List (BitVec 32))
+private theorem feAddFifoTr_pcs_indep (pf qf : FifoId) (a₁ b₁ a₂ b₂ : L32)
     (ha1 : a₁.length = 8) (hb1 : b₁.length = 8) (ha2 : a₂.length = 8) (hb2 : b₂.length = 8) :
     (feAddFifoTr pf qf a₁ b₁).map Prod.fst = (feAddFifoTr pf qf a₂ b₂).map Prod.fst := by
   rw [feAddFifoTr_pcs pf qf a₁ b₁ ha1 hb1, feAddFifoTr_pcs pf qf a₂ b₂ ha2 hb2]
 
-private theorem feSubBaFifoTr_pcs_indep (pf qf : FifoId) (a₁ b₁ a₂ b₂ : List (BitVec 32))
+private theorem feSubBaFifoTr_pcs_indep (pf qf : FifoId) (a₁ b₁ a₂ b₂ : L32)
     (ha1 : a₁.length = 8) (hb1 : b₁.length = 8) (ha2 : a₂.length = 8) (hb2 : b₂.length = 8) :
     (feSubBaFifoTr pf qf a₁ b₁).map Prod.fst = (feSubBaFifoTr pf qf a₂ b₂).map Prod.fst := by
   rw [feSubBaFifoTr_pcs pf qf a₁ b₁ ha1 hb1, feSubBaFifoTr_pcs pf qf a₂ b₂ ha2 hb2]
 
-private theorem feSubSFifoTr_pcs_indep (s₁ s₂ : List (BitVec 32))
+private theorem feSubSFifoTr_pcs_indep (s₁ s₂ : L32)
     (h1 : s₁.length = 8) (h2 : s₂.length = 8) :
     (feSubSFifoTr s₁).map Prod.fst = (feSubSFifoTr s₂).map Prod.fst := by
   match s₁, h1, s₂, h2 with
@@ -65,7 +49,7 @@ private theorem c1AddSubCtPcs_len_eq (n₁ n₂ : Bool) :
     (c1AddSubCtPcs n₁).length = (c1AddSubCtPcs n₂).length := by
   cases n₁ <;> cases n₂ <;> decide
 
-private theorem c0MaddCoreTr_len_le (c₁ c₂ : BitVec 32) (x₁ y₁ m₁ x₂ y₂ m₂ : List (BitVec 32))
+private theorem c0MaddCoreTr_len_le (c₁ c₂ : W32) (x₁ y₁ m₁ x₂ y₂ m₂ : L32)
     (hc1 : isC2TblCmd c₁) (hc2 : isC2TblCmd c₂)
     (hx1 : x₁.length = 8) (hy1 : y₁.length = 8) (hm1 : m₁.length = 8)
     (hx2 : x₂.length = 8) (hy2 : y₂.length = 8) (hm2 : m₂.length = 8) :
@@ -76,7 +60,7 @@ private theorem c0MaddCoreTr_len_le (c₁ c₂ : BitVec 32) (x₁ y₁ m₁ x₂
   have hle := c0AddSubCtPcs_len_le c₁.msb c₂.msb
   omega
 
-private theorem c1MaddCoreTr_len_eq (c₁ c₂ : BitVec 32) (y₁ x₁ m₁ y₂ x₂ m₂ : List (BitVec 32))
+private theorem c1MaddCoreTr_len_eq (c₁ c₂ : W32) (y₁ x₁ m₁ y₂ x₂ m₂ : L32)
     (hc1 : isC2TblCmd c₁) (hc2 : isC2TblCmd c₂)
     (hy1 : y₁.length = 8) (hx1 : x₁.length = 8) (hm1 : m₁.length = 8)
     (hy2 : y₂.length = 8) (hx2 : x₂.length = 8) (hm2 : m₂.length = 8) :
@@ -87,12 +71,12 @@ private theorem c1MaddCoreTr_len_eq (c₁ c₂ : BitVec 32) (y₁ x₁ m₁ y₂
   have heq := c1AddSubCtPcs_len_eq c₁.msb c₂.msb
   omega
 
-private theorem len_eq_of_pcs_eq {a b : List (BitVec 32 × BioIoOp)}
+private theorem len_eq_of_pcs_eq {a b : IoTr}
     (h : a.map Prod.fst = b.map Prod.fst) : a.length = b.length := by
   have := congrArg List.length h
   simpa using this
 
-private theorem filter_eq_of_pcs_eq {c : Fin 3} {a b : List (BitVec 32 × BioIoOp)}
+private theorem filter_eq_of_pcs_eq {c : Fin 3} {a b : IoTr}
     (h : a.map Prod.fst = b.map Prod.fst) :
     (a.map Prod.fst).filter (!isAddSubCtPc c ·) = (b.map Prod.fst).filter (!isAddSubCtPc c ·) :=
   congrArg (List.filter (!isAddSubCtPc c ·)) h
@@ -100,25 +84,26 @@ private theorem filter_eq_of_pcs_eq {c : Fin 3} {a b : List (BitVec 32 × BioIoO
 private theorem getLast?_append_singleton {α : Type} (l : List α) (x : α) :
     (l ++ [x]).getLast? = some x := by simp
 
-private theorem getLast?_append_map_singleton (pre : List (BitVec 32))
-    (l : List (BitVec 32 × BioIoOp)) (pc : BitVec 32) (op : BioIoOp) :
+private theorem getLast?_append_map_singleton (pre : L32)
+    (l : IoTr) (pc : W32) (op : BioIoOp) :
     (pre ++ (l ++ [(pc, op)]).map Prod.fst).getLast? = some pc := by
-  rw [List.map_append, ← List.append_assoc]; exact getLast?_append_singleton _ _
+  rw [List.map_append, ← List.append_assoc]
+  exact getLast?_append_singleton _ _
 
-private theorem getLast?_map_append_pair (l : List (BitVec 32 × BioIoOp))
-    (p1 p2 : BitVec 32) (o1 o2 : BioIoOp) :
+private theorem getLast?_map_append_pair (l : IoTr)
+    (p1 p2 : W32) (o1 o2 : BioIoOp) :
     ((l ++ [(p1, o1), (p2, o2)]).map Prod.fst).getLast? = some p2 := by
   rw [List.map_append, show [(p1, o1), (p2, o2)].map Prod.fst = [p1] ++ [p2] from rfl,
     ← List.append_assoc]
   exact getLast?_append_singleton _ _
 
 private theorem ed3PicoCycles_c0MaddCore_congr
-    (a₁ a₂ b₁ b₂ : List (BitVec 32)) (c₁ c₂ : BitVec 32)
-    (x₁ y₁ m₁ x₂ y₂ m₂ : List (BitVec 32))
+    (a₁ a₂ b₁ b₂ : L32) (c₁ c₂ : W32)
+    (x₁ y₁ m₁ x₂ y₂ m₂ : L32)
     (hc1 : isC2TblCmd c₁) (hc2 : isC2TblCmd c₂)
     (hx1 : x₁.length = 8) (hy1 : y₁.length = 8) (hm1 : m₁.length = 8)
     (hx2 : x₂.length = 8) (hy2 : y₂.length = 8) (hm2 : m₂.length = 8)
-    (pcLast : BitVec 32) (hL1 : a₁.getLast? = some pcLast) (hL2 : a₂.getLast? = some pcLast)
+    (pcLast : W32) (hL1 : a₁.getLast? = some pcLast) (hL2 : a₂.getLast? = some pcLast)
     (hJmp : (classifyRv32imcAt (imgOfCore 0) pcLast).2 = .jal ∨
             (classifyRv32imcAt (imgOfCore 0) pcLast).2 = .jalr)
     (ha : a₁ = a₂) (hb : ed3PicoCycles 0 b₁ = ed3PicoCycles 0 b₂) :
@@ -129,12 +114,12 @@ private theorem ed3PicoCycles_c0MaddCore_congr
       ha, hb]
 
 private theorem ed3PicoCycles_c1MaddCore_congr
-    (a₁ a₂ b₁ b₂ : List (BitVec 32)) (c₁ c₂ : BitVec 32)
-    (y₁ x₁ m₁ y₂ x₂ m₂ : List (BitVec 32))
+    (a₁ a₂ b₁ b₂ : L32) (c₁ c₂ : W32)
+    (y₁ x₁ m₁ y₂ x₂ m₂ : L32)
     (hc1 : isC2TblCmd c₁) (hc2 : isC2TblCmd c₂)
     (hy1 : y₁.length = 8) (hx1 : x₁.length = 8) (hm1 : m₁.length = 8)
     (hy2 : y₂.length = 8) (hx2 : x₂.length = 8) (hm2 : m₂.length = 8)
-    (pcLast : BitVec 32) (hL1 : a₁.getLast? = some pcLast) (hL2 : a₂.getLast? = some pcLast)
+    (pcLast : W32) (hL1 : a₁.getLast? = some pcLast) (hL2 : a₂.getLast? = some pcLast)
     (hJmp : (classifyRv32imcAt (imgOfCore 1) pcLast).2 = .jal ∨
             (classifyRv32imcAt (imgOfCore 1) pcLast).2 = .jalr)
     (ha : a₁ = a₂) (hb : ed3PicoCycles 1 b₁ = ed3PicoCycles 1 b₂) :
@@ -146,8 +131,8 @@ private theorem ed3PicoCycles_c1MaddCore_congr
 
 /-! ## 2. Core 0 Full-Trace CT (`comm`, `filtered_pcs`, `cycles`, `len_le`) -/
 
-private theorem c0SgLoopRun_ct (d₁ e₁ d₂ e₂ : List (BitVec 32))
-    (m₁ m₂ : List (BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32))
+private theorem c0SgLoopRun_ct (d₁ e₁ d₂ e₂ : L32)
+    (m₁ m₂ : List (W32 × W32 × W32 × W32))
     (hm : m₁.length = m₂.length) :
     traceCommKind (c0SgLoopRun d₁ e₁ m₁).1 = traceCommKind (c0SgLoopRun d₂ e₂ m₂).1 ∧
     (c0SgLoopRun d₁ e₁ m₁).1.map Prod.fst = (c0SgLoopRun d₂ e₂ m₂).1.map Prod.fst := by
@@ -166,8 +151,7 @@ private theorem c0SgLoopRun_ct (d₁ e₁ d₂ e₂ : List (BitVec 32))
       | nil =>
         cases r₂ with
         | nil =>
-          simp only [c0SgLoopRun, c0SgRoundTrace, traceCommKind_append, List.map_append,
-            List.map_cons, List.map_nil]
+          simp_map [c0SgLoopRun, c0SgRoundTrace, traceCommKind_append]
           exact ⟨by simp [traceCommKind, bioIoCommKind], trivial⟩
         | cons _ _ => simp at hm
       | cons b₁ t₁ =>
@@ -181,13 +165,12 @@ private theorem c0SgLoopRun_ct (d₁ e₁ d₂ e₂ : List (BitVec 32))
               traceCommKind (c0SgRoundTrace u2 v2 q2 r2' false) ∧
               (c0SgRoundTrace u1 v1 q1 r1' false).map Prod.fst =
               (c0SgRoundTrace u2 v2 q2 r2' false).map Prod.fst := by
-            simp only [c0SgRoundTrace, traceCommKind_append, List.map_append,
-              List.map_cons, List.map_nil]
+            simp_map [c0SgRoundTrace, traceCommKind_append]
             exact ⟨by simp [traceCommKind, bioIoCommKind], trivial⟩
           exact ⟨by rw [traceCommKind_append, traceCommKind_append, hRnd.1, hRec.1],
             by rw [List.map_append, List.map_append, hRnd.2, hRec.2]⟩
 
-private theorem c0Phase5Trace_ct (x₁ d₁ y₁ x₂ d₂ y₂ : List (BitVec 32)) (f₁ f₂ : BitVec 32)
+private theorem c0Phase5Trace_ct (x₁ d₁ y₁ x₂ d₂ y₂ : L32) (f₁ f₂ : W32)
     (hx1 : x₁.length = 8) (hd1 : d₁.length = 8) (hy1 : y₁.length = 8)
     (hx2 : x₂.length = 8) (hd2 : d₂.length = 8) (hy2 : y₂.length = 8) :
     traceCommKind (c0Phase5Trace x₁ d₁ f₁ y₁) = traceCommKind (c0Phase5Trace x₂ d₂ f₂ y₂) ∧
@@ -221,7 +204,7 @@ private theorem c0Phase5Trace_ct (x₁ d₁ y₁ x₂ d₂ y₂ : List (BitVec 3
     rw [c0CnegTrace_pcs_indep f₁ f₂, c0Phase5MidTrace_pcs_indep _ _ hz1 hz2,
       c0Phase5PopYTrace_pcs_indep y₁ y₂ hy1 hy2, c0PackOutHaltTrace_pcs_indep _ _ ho1 ho2]
 
-private theorem c0LoopIterTrace_ct (x₁ x₂ : List (BitVec 32)) (i₁ i₂ : C0IterInputs)
+private theorem c0LoopIterTrace_ct (x₁ x₂ : L32) (i₁ i₂ : C0IterInputs)
     (hx1 : x₁.length = 8) (hx2 : x₂.length = 8) (hv1 : i₁.Valid) (hv2 : i₂.Valid) :
     (c0IterNextX x₁ i₁).length = 8 ∧ (c0IterNextX x₂ i₂).length = 8 ∧
     traceCommKind (c0LoopIterTrace x₁ i₁) = traceCommKind (c0LoopIterTrace x₂ i₂) ∧
@@ -371,7 +354,7 @@ private theorem c0LoopIterTrace_ct (x₁ x₂ : List (BitVec 32)) (i₁ i₂ : C
     dsimp only [c0LoopIterTrace]
     simpa only [List.map_append, List.append_assoc] using hR
 
-private theorem c0LoopRun_ct (n : Nat) (x₁ x₂ : List (BitVec 32)) (l₁ l₂ : List C0IterInputs)
+private theorem c0LoopRun_ct (n : Nat) (x₁ x₂ : L32) (l₁ l₂ : List C0IterInputs)
     (hl1 : l₁.length = n) (hl2 : l₂.length = n) (hx1 : x₁.length = 8) (hx2 : x₂.length = 8)
     (hv1 : ∀ i ∈ l₁, i.Valid) (hv2 : ∀ i ∈ l₂, i.Valid) :
     (c0LoopRun x₁ l₁).2.length = 8 ∧ (c0LoopRun x₂ l₂).2.length = 8 ∧
@@ -408,13 +391,14 @@ private theorem c0LoopRun_ct (n : Nat) (x₁ x₂ : List (BitVec 32)) (l₁ l₂
           ((c0LoopRun (c0IterNextX x₁ a₁) r₁).1.map Prod.fst ++ b₁)) =
         ed3PicoCycles 0 ((c0MaddLoTailTrace a₂.fL).map Prod.fst ++
           ((c0LoopRun (c0IterNextX x₂ a₂) r₂).1.map Prod.fst ++ b₂)) := by
-      rw [← hTailEq]; simpa only [List.append_assoc] using hSub
+      rw [← hTailEq]
+      simpa only [List.append_assoc] using hSub
     simpa only [List.append_assoc] using hIt.2.2.2.2.2 pre _ _ hSub2
 
 /-! ## 3. Core 1 Full-Trace CT (`comm`, `filtered_pcs`, `cycles`, `len_le`) -/
 
-private theorem c1SgLoopRun_ct (f₁ g₁ f₂ g₂ : List (BitVec 32))
-    (m₁ m₂ : List (BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32))
+private theorem c1SgLoopRun_ct (f₁ g₁ f₂ g₂ : L32)
+    (m₁ m₂ : List (W32 × W32 × W32 × W32))
     (hm : m₁.length = m₂.length) :
     traceCommKind (c1SgLoopRun f₁ g₁ m₁).1 = traceCommKind (c1SgLoopRun f₂ g₂ m₂).1 ∧
     (c1SgLoopRun f₁ g₁ m₁).1.map Prod.fst = (c1SgLoopRun f₂ g₂ m₂).1.map Prod.fst := by
@@ -433,8 +417,7 @@ private theorem c1SgLoopRun_ct (f₁ g₁ f₂ g₂ : List (BitVec 32))
       | nil =>
         cases r₂ with
         | nil =>
-          simp only [c1SgLoopRun, c1SgRoundLastTrace, traceCommKind_append, List.map_append,
-            List.map_cons, List.map_nil]
+          simp_map [c1SgLoopRun, c1SgRoundLastTrace, traceCommKind_append]
           exact ⟨by simp [traceCommKind, bioIoCommKind], trivial⟩
         | cons _ _ => simp at hm
       | cons b₁ t₁ =>
@@ -460,13 +443,12 @@ private theorem c1SgLoopRun_ct (f₁ g₁ f₂ g₂ : List (BitVec 32))
                 (sgLimb0 u2 v2 (f₂.getD 0 0#32) (f₂.getD 1 0#32) (g₂.getD 0 0#32) (g₂.getD 1 0#32))
                 (sgLimb0 q2 r2' (f₂.getD 0 0#32) (f₂.getD 1 0#32) (g₂.getD 0 0#32)
                   (g₂.getD 1 0#32))).map Prod.fst := by
-            simp only [c1SgRoundContTrace, traceCommKind_append, List.map_append,
-              List.map_cons, List.map_nil]
+            simp_map [c1SgRoundContTrace, traceCommKind_append]
             exact ⟨by simp [traceCommKind, bioIoCommKind], trivial⟩
           exact ⟨by rw [traceCommKind_append, traceCommKind_append, hRnd.1, hRec.1],
             by rw [List.map_append, List.map_append, hRnd.2, hRec.2]⟩
 
-private theorem c1LoopIterTrace_ct (b₁ b₂ j : Nat) (y₁ y₂ : List (BitVec 32))
+private theorem c1LoopIterTrace_ct (b₁ b₂ j : Nat) (y₁ y₂ : L32)
     (i₁ i₂ : C1IterInputs) (hy1 : y₁.length = 8) (hy2 : y₂.length = 8)
     (hv1 : i₁.Valid) (hv2 : i₂.Valid) :
     (c1IterNextY b₁ j y₁ i₁).length = 8 ∧ (c1IterNextY b₂ j y₂ i₂).length = 8 ∧
@@ -619,7 +601,7 @@ private theorem c1LoopIterTrace_ct (b₁ b₂ j : Nat) (y₁ y₂ : List (BitVec
     dsimp only [c1LoopIterTrace]
     simpa only [List.map_append, List.append_assoc] using hR
 
-private theorem c1LoopRun_ct (b₁ b₂ : Nat) (n : Nat) (y₁ y₂ : List (BitVec 32))
+private theorem c1LoopRun_ct (b₁ b₂ : Nat) (n : Nat) (y₁ y₂ : L32)
     (l₁ l₂ : List C1IterInputs) (hl1 : l₁.length = n) (hl2 : l₂.length = n)
     (hy1 : y₁.length = 8) (hy2 : y₂.length = 8)
     (hv1 : ∀ i ∈ l₁, i.Valid) (hv2 : ∀ i ∈ l₂, i.Valid) :
@@ -660,31 +642,32 @@ private theorem c1LoopRun_ct (b₁ b₂ : Nat) (n : Nat) (y₁ y₂ : List (BitV
           ((c1LoopRun b₁ (c1IterNextY b₁ k y₁ a₁) r₁).1.map Prod.fst ++ rest₁)) =
         ed3PicoCycles 1 ((c1MaddLoTailTrace a₂.gL).map Prod.fst ++
           ((c1LoopRun b₂ (c1IterNextY b₂ k y₂ a₂) r₂).1.map Prod.fst ++ rest₂)) := by
-      rw [← hTailEq]; simpa only [List.append_assoc] using hSub
+      rw [← hTailEq]
+      simpa only [List.append_assoc] using hSub
     simpa only [List.append_assoc] using hIt.2.2.2.2.2 pre _ _ hSub2
 
-private theorem ed3CoreTrace_0 (rs : List (BitVec 32)) :
+private theorem ed3CoreTrace_0 (rs : L32) :
     ed3CoreTrace rs 0 = c0FullTrace rs (ed3Run rs).cmdHi21 (ed3Run rs).cmdLo21 (ed3Run rs).ypx21
       (ed3Run rs).x2Init (ed3Run rs).y2Init (ed3Run rs).m1Lo21 (ed3Run rs).fLo21
       (ed3Run rs).c0Iters c2ConstInv2Words (ed3Run rs).sgMats (ed3Run rs).fSign
       (ed3Run rs).yOut := rfl
 
-private theorem ed3CoreTrace_1 (rs : List (BitVec 32)) :
+private theorem ed3CoreTrace_1 (rs : L32) :
     ed3CoreTrace rs 1 = c1FullTrace rs (ed3Run rs).ymx21 (ed3Run rs).y2Init (ed3Run rs).x2Init
       (ed3Run rs).m0Lo21 (ed3Run rs).gLo21 (ed3Run rs).c1Iters (ed3Run rs).zf (ed3Run rs).sgMats
       (ed3Run rs).zInv := rfl
 
-private theorem ed3CoreTrace_2 (rs : List (BitVec 32)) :
+private theorem ed3CoreTrace_2 (rs : L32) :
     ed3CoreTrace rs 2 = c2FullTrace (ed3Run rs).cmdLo21 (ed3Run rs).eInit (ed3Run rs).hInit
       (ed3Run rs).c2Iters (ed3Run rs).sgNexts := rfl
 
-private theorem sgUpdateDeBv_len8 (u v : BitVec 32) (d e : List (BitVec 32))
+private theorem sgUpdateDeBv_len8 (u v : W32) (d e : L32)
     (hd : d.length = 8) (he : e.length = 8) :
     (sgUpdateDeBv u v d e).length = 8 := by
   match d, hd, e, he with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-private theorem c0SgLoopRun_len8 (d e : List (BitVec 32)) (ms : List SgMat4)
+private theorem c0SgLoopRun_len8 (d e : L32) (ms : List SgMat4)
     (hd : d.length = 8) (he : e.length = 8) : (c0SgLoopRun d e ms).2.length = 8 := by
   induction ms generalizing d e with
   | nil => exact hd
@@ -694,7 +677,7 @@ private theorem c0SgLoopRun_len8 (d e : List (BitVec 32)) (ms : List SgMat4)
     | nil => exact sgUpdateDeBv_len8 u v d e hd he
     | cons _ _ => exact ih _ _ (sgUpdateDeBv_len8 u v d e hd he) (sgUpdateDeBv_len8 q r d e hd he)
 
-private theorem c0FullTrace_ct_gen (rs₁ rs₂ : List (BitVec 32)) (d1 d2 : Ed3RunData)
+private theorem c0FullTrace_ct_gen (rs₁ rs₂ : L32) (d1 d2 : Ed3RunData)
     (h1 : rs₁.length = 8) (h2 : rs₂.length = 8)
     (hch1 : isC2TblCmd d1.cmdHi21) (hcl1 : isC2TblCmd d1.cmdLo21)
     (hypx1 : d1.ypx21.length = 8) (hx2I1 : d1.x2Init.length = 8) (hy2I1 : d1.y2Init.length = 8)
@@ -763,7 +746,8 @@ private theorem c0FullTrace_ct_gen (rs₁ rs₂ : List (BitVec 32)) (d1 d2 : Ed3
       (c0Phase4PrepTrace c2ConstInv2Words ++
         (c0SgLoopRun (List.replicate 8 0#32) c2ConstInv2Words d2.sgMats).1 ++
         c0Phase5Trace x2Fin d2Fin d2.fSign d2.yOut).map Prod.fst := by
-    simp only [List.map_append]; rw [hSg.2, hP5.2]
+    simp only [List.map_append]
+    rw [hSg.2, hP5.2]
   dsimp only [c0FullTrace, c0CombToPhase4]
   refine ⟨?_, ?_, ?_, ?_⟩
   · simp only [traceCommKind_append]
@@ -800,7 +784,8 @@ private theorem c0FullTrace_ct_gen (rs₁ rs₂ : List (BitVec 32)) (d1 d2 : Ed3
             (c0Phase4PrepTrace c2ConstInv2Words ++
               (c0SgLoopRun (List.replicate 8 0#32) c2ConstInv2Words d2.sgMats).1 ++
               c0Phase5Trace x2Fin d2Fin d2.fSign d2.yOut).map Prod.fst) := by
-      rw [← hTailPcs]; exact hRest
+      rw [← hTailPcs]
+      exact hRest
     have hS := ed3PicoCycles_c0MaddCore_congr
       ((c0StartPopFwdTrace rs₁ d1.cmdHi21 d1.cmdLo21 ++ [(0x0610#32, BioIoOp.pure)] ++
         feSubBaFifoTr ⟨1, by decide⟩ ⟨0, by decide⟩ (c0TblWords d1.cmdHi21) d1.ypx21 ++
@@ -824,7 +809,7 @@ private theorem c0FullTrace_ct_gen (rs₁ rs₂ : List (BitVec 32)) (d1 d2 : Ed3
     have hLpLen := hLp.2.2.2.2.1
     omega
 
-private theorem c1FullTrace_ct_gen (rs₁ rs₂ : List (BitVec 32)) (d1 d2 : Ed3RunData)
+private theorem c1FullTrace_ct_gen (rs₁ rs₂ : L32) (d1 d2 : Ed3RunData)
     (h1 : rs₁.length = 8) (h2 : rs₂.length = 8)
     (hymx1 : d1.ymx21.length = 8) (hx2I1 : d1.x2Init.length = 8) (hy2I1 : d1.y2Init.length = 8)
     (hm0_1 : d1.m0Lo21.length = 8) (hgL1 : d1.gLo21.length = 8)
@@ -952,7 +937,8 @@ private theorem c1FullTrace_ct_gen (rs₁ rs₂ : List (BitVec 32)) (d1 d2 : Ed3
             (c1Phase4PrepTrace d2.zf ++
               (c1SgLoopRun c1Phase4FInitWords (d2.zf ++ [0#32]) d2.sgMats).1 ++
               c1Phase5Trace d2.zInv (feMulWords y2Fin d2.zInv)).map Prod.fst) := by
-      rw [← hTailPcs]; exact hRest
+      rw [← hTailPcs]
+      exact hRest
     have hS := ed3PicoCycles_c1MaddCore_congr
       ((c1StartOddCmdsTrace rs₁ (combCmdWord ⟨1, by decide⟩ b1 21)
           (combCmdWord ⟨0, by decide⟩ b1 21) ++
@@ -989,29 +975,18 @@ private theorem c1FullTrace_ct_gen (rs₁ rs₂ : List (BitVec 32)) (d1 d2 : Ed3
 
 /-! ## 4. Public Constant-Time & Bound Theorems for `ed3CoreTrace` -/
 
-/-- Canonical fixed zero 8-word scalar used to anchor secret-independent CT constants. -/
-def ed3RefScalar : List (BitVec 32) := List.replicate 8 0#32
+def ed3RefScalar : L32 := List.replicate 8 0#32
 
 theorem ed3RefScalar_length : ed3RefScalar.length = 8 := rfl
 
-/-- Parametric constant-length schedule upper bound anchored at scalar `rs`. -/
-noncomputable def ed3SchedBoundOf (rs : List (BitVec 32)) : Nat :=
+noncomputable def ed3SchedBoundOf (rs : L32) : Nat :=
   (ed3CoreTrace rs 0).length +
   (ed3CoreTrace rs 1).length +
   (ed3CoreTrace rs 2).length + 172
 
-/-- Uniform constant-length padded schedule upper bound across all 256-bit secret scalars. -/
 noncomputable def ed3SchedBound : Nat := ed3SchedBoundOf ed3RefScalar
 
-/-- **Full-Trace CT Bundle for `ed3CoreTrace rs c`:**
-For any two 8-word scalars `rs₁, rs₂`:
-1. `traceCommKind` is identical on all 3 cores,
-2. Core 2 retired PCs are identical,
-3. Filtered retired PCs outside `isAddSubCtPc c` are identical on all 3 cores,
-4. PicoRV32 RTL cycles (`ed3PicoCycles c`) are identical on all 3 cores, and
-5. `(ed3CoreTrace rs₁ 0).length + (ed3CoreTrace rs₁ 1).length + (ed3CoreTrace rs₁ 2).length
-    ≤ ed3SchedBound`. -/
-theorem ed3CoreTrace_ct_all (rs₁ rs₂ : List (BitVec 32))
+theorem ed3CoreTrace_ct_all (rs₁ rs₂ : L32)
     (h1 : rs₁.length = 8) (h2 : rs₂.length = 8) :
     (∀ c : Fin 3, traceCommKind (ed3CoreTrace rs₁ c) = traceCommKind (ed3CoreTrace rs₂ c)) ∧
     ((ed3CoreTrace rs₁ 2).map Prod.fst = (ed3CoreTrace rs₂ 2).map Prod.fst) ∧
@@ -1081,34 +1056,33 @@ private theorem nat_add3_le_eq {x0 x1 x2 a0 a1 a2 : Nat}
     (h0 : x0 ≤ a0 + 172) (h1 : x1 = a1) (h2 : x2 = a2) :
     x0 + x1 + x2 ≤ a0 + a1 + a2 + 172 := by omega
 
-private theorem ed3CoreTrace_sum_len_le_aux (rs₁ rs₂ : List (BitVec 32))
+private theorem ed3CoreTrace_sum_len_le_aux (rs₁ rs₂ : L32)
     (h1 : rs₁.length = 8) (h2 : rs₂.length = 8) :
     (ed3CoreTrace rs₁ 0).length + (ed3CoreTrace rs₁ 1).length + (ed3CoreTrace rs₁ 2).length ≤
       ed3SchedBoundOf rs₂ :=
   let ⟨_, _, _, _, h0, h1', h2'⟩ := ed3CoreTrace_ct_all rs₁ rs₂ h1 h2
   nat_add3_le_eq h0 h1' h2'
 
-/-- Total 3-core instruction count is uniformly bounded by `ed3SchedBound`. -/
-theorem ed3CoreTrace_sum_len_le (rs : List (BitVec 32)) (hr : rs.length = 8) :
+theorem ed3CoreTrace_sum_len_le (rs : L32) (hr : rs.length = 8) :
     (ed3CoreTrace rs 0).length + (ed3CoreTrace rs 1).length + (ed3CoreTrace rs 2).length ≤
       ed3SchedBound :=
   ed3CoreTrace_sum_len_le_aux rs ed3RefScalar hr ed3RefScalar_length
 
-private theorem noHalt_feAddFifo (pf qf : FifoId) (a b : List (BitVec 32))
+private theorem noHalt_feAddFifo (pf qf : FifoId) (a b : L32)
     (ha : a.length = 8) (hb : b.length = 8) :
     ∀ op ∈ ioOfTrace (feAddFifoTr pf qf a b), op ≠ .halt := by
   rw [ioOfTrace_feAddFifo pf qf a b ha hb]
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => simp
 
-private theorem noHalt_feSubBaFifo (pf qf : FifoId) (a b : List (BitVec 32))
+private theorem noHalt_feSubBaFifo (pf qf : FifoId) (a b : L32)
     (ha : a.length = 8) (hb : b.length = 8) :
     ∀ op ∈ ioOfTrace (feSubBaFifoTr pf qf a b), op ≠ .halt := by
   rw [ioOfTrace_feSubBaFifo pf qf a b ha hb]
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => simp
 
-private theorem noHalt_append {a b : List (BitVec 32 × BioIoOp)}
+private theorem noHalt_append {a b : IoTr}
     (ha : ∀ e ∈ a, e.2 ≠ .halt)
     (hb : ∀ k (hk : k < b.length), (b[k]'hk).2 = .halt → k + 1 = b.length) :
     ∀ k (hk : k < (a ++ b).length), ((a ++ b)[k]'hk).2 = .halt → k + 1 = (a ++ b).length := by
@@ -1121,17 +1095,17 @@ private theorem noHalt_append {a b : List (BitVec 32 × BioIoOp)}
     simp only [List.length_append]
     omega
 
-private theorem c0PackOutHalt_halt_last (outWs : List (BitVec 32)) (hoL : outWs.length = 8) :
+private theorem c0PackOutHalt_halt_last (outWs : L32) (hoL : outWs.length = 8) :
     ∀ k (hk : k < (c0PackOutHaltTrace outWs).length),
       ((c0PackOutHaltTrace outWs)[k]'hk).2 = .halt →
       k + 1 = (c0PackOutHaltTrace outWs).length := by
   let pre := pureOffsTrace 0 [0x0722, 0x0724, 0x0726, 0x0728, 0x072a] ++
-    [(BitVec.ofNat 32 0x072c, .readClk), (BitVec.ofNat 32 0x072e, BioIoOp.pure),
-     (BitVec.ofNat 32 0x0730, BioIoOp.pure), (BitVec.ofNat 32 0x0732, BioIoOp.pure)] ++
+    [(w32 0x072c, .readClk), (w32 0x072e, BioIoOp.pure),
+     (w32 0x0730, BioIoOp.pure), (w32 0x0732, BioIoOp.pure)] ++
     fifoPush2xTrace 0x0596 ⟨2, by decide⟩ outWs ++
-    [(BitVec.ofNat 32 0x0734, .fifoPushAny ⟨3, by decide⟩)]
-  have hSplit : c0PackOutHaltTrace outWs = pre ++ [(BitVec.ofNat 32 0x0736, .halt)] := by
-    simp only [c0PackOutHaltTrace, pre, List.append_assoc, List.cons_append, List.nil_append]
+    [(w32 0x0734, .fifoPushAny ⟨3, by decide⟩)]
+  have hSplit : c0PackOutHaltTrace outWs = pre ++ [(w32 0x0736, .halt)] := by
+    simp_app [c0PackOutHaltTrace, pre]
   rw [hSplit]
   refine noHalt_append ?_ (fun k hk _ => by simp only [List.length_singleton] at hk ⊢; omega)
   intro e he hh
@@ -1142,10 +1116,12 @@ private theorem c0PackOutHalt_halt_last (outWs : List (BitVec 32)) (hoL : outWs.
     ioOfTrace_cons, ioOfTrace_nil, isCommOp, Bool.false_eq_true, ↓reduceIte, List.nil_append,
     List.mem_append, List.mem_map, List.mem_cons, List.not_mem_nil, or_false] at hMem
   rcases hMem with ⟨_, _, heq⟩ | heq
-  · rw [hh] at heq; cases heq
-  · rw [hh] at heq; cases heq
+  · rw [hh] at heq
+    cases heq
+  · rw [hh] at heq
+    cases heq
 
-private theorem c0FullTrace_halt_last_gen (rs : List (BitVec 32)) (d : Ed3RunData)
+private theorem c0FullTrace_halt_last_gen (rs : L32) (d : Ed3RunData)
     (hr : rs.length = 8) (hch : isC2TblCmd d.cmdHi21) (hcl : isC2TblCmd d.cmdLo21)
     (hypx : d.ypx21.length = 8) (hx2I : d.x2Init.length = 8) (hy2I : d.y2Init.length = 8)
     (hm1 : d.m1Lo21.length = 8) (hfL : d.fLo21.length = 8) (hl0 : d.c0Iters.length = 21)
@@ -1158,7 +1134,7 @@ private theorem c0FullTrace_halt_last_gen (rs : List (BitVec 32)) (d : Ed3RunDat
         d.fLo21 d.c0Iters c2ConstInv2Words d.sgMats d.fSign d.yOut =
         pre ++ c0PackOutHaltTrace outWs ∧
       (∀ e ∈ pre, e.2 ≠ .halt) := by
-    have hNeHaltComm : ∀ (tr : List (BitVec 32 × BioIoOp)),
+    have hNeHaltComm : ∀ (tr : IoTr),
         (∀ op ∈ ioOfTrace tr, op ≠ .halt) → ∀ e ∈ tr, e.2 ≠ .halt := by
       intro tr hio e he hh
       have hMem : e.2 ∈ ioOfTrace tr := by
@@ -1203,21 +1179,25 @@ private theorem c0FullTrace_halt_last_gen (rs : List (BitVec 32)) (d : Ed3RunDat
     refine ⟨pre, c0Phase5OutWords comb.2 sg.2 d.fSign d.yOut, hoL, ?_, hNeHaltComm pre ?_⟩
     · dsimp only [c0FullTrace, c0Phase5Trace, comb, sg, zInv, pre]
       simp only [List.append_assoc]
-    · have hApp : ∀ {a b : List (BitVec 32 × BioIoOp)},
+    · have hApp : ∀ {a b : IoTr},
           (∀ op ∈ ioOfTrace a, op ≠ .halt) → (∀ op ∈ ioOfTrace b, op ≠ .halt) →
           ∀ op ∈ ioOfTrace (a ++ b), op ≠ .halt := fun ha hb op hop => by
-        rw [ioOfTrace_append, List.mem_append] at hop; exact hop.elim (ha op) (hb op)
-      have hNil : ∀ {a : List (BitVec 32 × BioIoOp)},
+        rw [ioOfTrace_append, List.mem_append] at hop
+        exact hop.elim (ha op) (hb op)
+      have hNil : ∀ {a : IoTr},
           ioOfTrace a = [] → ∀ op ∈ ioOfTrace a, op ≠ .halt := fun h op hop => by
-        rw [h] at hop; cases hop
-      have hPure : ∀ {l : List (BitVec 32 × BioIoOp)},
+        rw [h] at hop
+        cases hop
+      have hPure : ∀ {l : IoTr},
           (∀ e ∈ l, e.2 = .pure) → ∀ op ∈ ioOfTrace l, op ≠ .halt := fun hp op hop => by
         simp only [ioOfTrace, List.mem_filter, List.mem_map] at hop
         rcases hop with ⟨⟨e, he, rfl⟩, hcomm⟩
-        rw [hp e he] at hcomm; cases hcomm
+        rw [hp e he] at hcomm
+        cases hcomm
       have hMap : ∀ {α : Type} (f : α → BioIoOp) (l : List α),
           (∀ x, f x ≠ .halt) → ∀ op ∈ l.map f, op ≠ .halt := fun f l hf op hop => by
-        rcases List.mem_map.mp hop with ⟨x, _, rfl⟩; exact hf x
+        rcases List.mem_map.mp hop with ⟨x, _, rfl⟩
+        exact hf x
       have hList : ∀ {a b : List BioIoOp},
           (∀ op ∈ a, op ≠ .halt) → (∀ op ∈ b, op ≠ .halt) →
           ∀ op ∈ a ++ b, op ≠ .halt := fun ha hb op hop =>
@@ -1227,7 +1207,8 @@ private theorem c0FullTrace_halt_last_gen (rs : List (BitVec 32)) (d : Ed3RunDat
           rw [ioOfTrace_waitEv] at hop
           rcases List.mem_cons.mp hop with rfl | h2
           · simp
-          · rcases List.mem_singleton.mp h2 with rfl; simp
+          · rcases List.mem_singleton.mp h2 with rfl
+            simp
       have hAddSub : ∀ neg a b, a.length = 8 → b.length = 8 →
           ∀ op ∈ ioOfTrace (c0AddSubCtTr neg a b), op ≠ .halt := fun neg a b ha hb => by
         rw [ioOfTrace_c0AddSubCt neg a b ha hb]
@@ -1252,7 +1233,7 @@ private theorem c0FullTrace_halt_last_gen (rs : List (BitVec 32)) (d : Ed3RunDat
           rw [ioOfTrace_c0MaddLoTail f hf]
           exact hList (hList (hPair (by simp) (by simp))
             (hMap _ _ fun _ => by simp)) (fun _ h => by rw [List.mem_singleton.mp h]; simp)
-      have hNoHaltLoop : ∀ (x : List (BitVec 32)) (its : List C0IterInputs),
+      have hNoHaltLoop : ∀ (x : L32) (its : List C0IterInputs),
           x.length = 8 → (∀ i ∈ its, i.Valid) →
           ∀ op ∈ ioOfTrace (c0LoopRun x its).1, op ≠ .halt := by
         intro x its
@@ -1359,8 +1340,7 @@ private theorem c0FullTrace_halt_last_gen (rs : List (BitVec 32)) (d : Ed3RunDat
   rw [hEq]
   exact noHalt_append hPre (c0PackOutHalt_halt_last outWs hoL)
 
-/-- Every `.halt` in Core 0's trace occurs strictly at the last instruction (`k + 1 = length`). -/
-theorem ed3CoreTrace0_halt_last (rs : List (BitVec 32)) (hr : rs.length = 8) :
+theorem ed3CoreTrace0_halt_last (rs : L32) (hr : rs.length = 8) :
     ∀ k (hk : k < (ed3CoreTrace rs 0).length),
       ((ed3CoreTrace rs 0)[k]'hk).2 = .halt → k + 1 = (ed3CoreTrace rs 0).length := by
   have hV := ed3Run_valid_all rs hr

@@ -20,24 +20,6 @@ import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgCommon
 import Kraken.RISCV.Regs
 
-/-!
-# Shared Real-ISA, Image-Loading, Scratch-Lift & Ed25519 Comb Foundations (`Ed25519Multi.Common`)
-
-Shared infrastructure for Stage 5b assembly-level per-core and multi-core `BioSystem`
-verification of `ed25519_3bio` (3 binaries) and `ed25519_4bio` (4 Phase-A binaries):
-1. Canonical `BioCryptoImage` → `BioIsa.Imem` loading (`bioCryptoImageWords`,
-   `bioCryptoImageToImem`, `bioCryptoImemLoaded`) with `O(1)` halfword/word fetch and
-   4-byte-aligned `.rodata` read theorems.
-2. Pure-`BioIsa` single-step and multi-step helpers for `_start`, RV32C `c.mv` FIFO/event
-   instructions, `c.j +0` parking loops, `0x0000` halt traps, and Quartz `qPicoRv32` stream
-   refinement (`qPicoRv32_lift_bioCoreSteps`).
-3. Pure Ed25519 2×6-comb (`w=6, t=2, d=22`) scalar reconstruction, projective-negation
-   invariance, coordinate-split `pt_dbl` equivalence, 8-word ↔ 32-byte FIFO encoding, and
-   590-step SafeGCD inversion bridge to `Ed25519.edScalarmultBaseSpec`.
-
-Zero `Kraken.RISCV.*` or `BioKrakenRel*` types appear in any public theorem signature.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi
@@ -51,40 +33,38 @@ open LeanQbe.T.Examples.Crypto.Ed25519
 
 @[expose] public section
 
+abbrev W32 := BitVec 32
+macro "w32" : term => `(BitVec.ofNat 32)
+abbrev L32 := List W32
+abbrev CSt := BioCoreState
+abbrev SSt := BioSharedState
+
 /-! ## 1. Canonical `BioCryptoImage` → `BioIsa.Imem` Loader & Fetch Theorems -/
 
-/-- Full `.text` + zero-padding halfword stream of a linked `BioCryptoImage`. -/
 def bioCryptoTextPaddedHalfwords (img : BioCryptoImage) : List (BitVec 16) :=
   img.textHalfwords ++ List.replicate (img.padBytes / 2) 0x0000#16
 
-/-- Pack an even-length list of little-endian 16-bit halfwords into 32-bit words. -/
-def packHalfwordsLE : List (BitVec 16) → List (BitVec 32)
+def packHalfwordsLE : List (BitVec 16) → L32
   | [] => []
   | [lo] => [0x0000#16 ++ lo]
   | lo :: hi :: rest => (hi ++ lo) :: packHalfwordsLE rest
 
-/-- Complete 32-bit word image (`0..imageBytes/4 - 1`) loaded into a core's 4 KiB local SRAM. -/
-def bioCryptoImageWords (img : BioCryptoImage) : List (BitVec 32) :=
+def bioCryptoImageWords (img : BioCryptoImage) : L32 :=
   packHalfwordsLE (bioCryptoTextPaddedHalfwords img) ++ img.rodataWords
 
-/-- Load a linked `BioCryptoImage` into a fresh `BioIsa.Imem` starting at word `0`. -/
 def bioCryptoImageToImem (img : BioCryptoImage) : Imem :=
   ({} : Imem).loadWords 0#10 (bioCryptoImageWords img)
 
-/-- Predicate asserting that `im : Imem` holds every 32-bit word of `img` at `0..len-1`. -/
 def bioCryptoImemLoaded (img : BioCryptoImage) (im : Imem) : Prop :=
   let ws := bioCryptoImageWords img
   ∀ (i : Nat) (h : i < ws.length), im.readWord (BitVec.ofNat 10 i) = ws[i]
 
-/-- Read 8 consecutive 32-bit little-endian words starting at word index `baseWord` in `im`. -/
-def readImem8 (im : Imem) (baseWord : Nat) : List (BitVec 32) :=
+def readImem8 (im : Imem) (baseWord : Nat) : L32 :=
   (List.range 8).map fun k => im.readWord (BitVec.ofNat 10 (baseWord + k))
 
-/-- Read 8 consecutive 32-bit little-endian words starting at byte address `baseAddr`. -/
-def bioRead8 (cid : CoreId) (sh : BioSharedState) (baseAddr : BitVec 32) : List (BitVec 32) :=
-  (List.range 8).map fun k => bioReadWord32 cid sh (baseAddr + BitVec.ofNat 32 (4 * k))
+def bioRead8 (cid : CoreId) (sh : SSt) (baseAddr : W32) : L32 :=
+  (List.range 8).map fun k => bioReadWord32 cid sh (baseAddr + w32 (4 * k))
 
-/-- Extract the halfword slice `[base, base + lenBytes)` from `img.textHalfwords`. -/
 def bioSliceHalfwords (img : BioCryptoImage) (base lenBytes : Nat) : List (BitVec 16) :=
   (img.textHalfwords.drop (base / 2)).take (lenBytes / 2)
 
@@ -118,7 +98,7 @@ private theorem packHalfwordsLE_getElem :
     rw [ih]
     congr 1 <;> rfl
 
-private theorem wordMem_loadWords_go_other (ws : List (BitVec 32)) :
+private theorem wordMem_loadWords_go_other (ws : L32) :
     ∀ (idx : Nat) (acc : Imem) (_ : idx + ws.length ≤ 1024) (j : Nat) (_ : j < idx),
       (WordMem.loadWords.go 0#10 idx acc ws).readWord (BitVec.ofNat 10 j) =
         acc.readWord (BitVec.ofNat 10 j) := by
@@ -135,7 +115,7 @@ private theorem wordMem_loadWords_go_other (ws : List (BitVec 32)) :
       simp at this
       omega) w
 
-private theorem wordMem_loadWords_go_get (ws : List (BitVec 32)) :
+private theorem wordMem_loadWords_go_get (ws : L32) :
     ∀ (idx : Nat) (acc : Imem) (_ : idx + ws.length ≤ 1024) (i : Nat) (hi : i < ws.length),
       (WordMem.loadWords.go 0#10 idx acc ws).readWord (BitVec.ofNat 10 (idx + i)) = ws[i] := by
   induction ws with
@@ -155,10 +135,10 @@ private theorem wordMem_loadWords_go_get (ws : List (BitVec 32)) :
       exact ih (idx + 1) _ (by omega) k (by omega)
 
 private theorem bv32_bit1_ofNat_lt4k (pc : Nat) (hlt : pc < 0x1000) :
-    (BitVec.ofNat 32 pc).getLsbD 1 = (pc / 2 % 2 == 1) := by
+    (w32 pc).getLsbD 1 = (pc / 2 % 2 == 1) := by
   simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
     Nat.pow_one, Nat.one_and_eq_mod_two, show pc % 2 ^ 32 = pc by omega]
-  rcases (by omega : pc / 2 % 2 = 0 ∨ pc / 2 % 2 = 1) with h | h <;> simp [h]
+  grind
 
 private theorem bv32_extract_lo16 (hi lo : BitVec 16) : (hi ++ lo).extractLsb' 0 16 = lo := by
   apply BitVec.eq_of_getLsbD_eq
@@ -172,18 +152,16 @@ private theorem bv32_extract_hi16 (hi lo : BitVec 16) : (hi ++ lo).extractLsb' 1
   simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi', decide_true,
     Bool.true_and, show ¬ (16 + i < 16) by omega, ↓reduceIte, show 16 + i - 16 = i by omega]
 
-private theorem bv32_add_even {pc0 : BitVec 32} (heven : pc0 &&& ~~~1#32 = pc0) (k : Nat) :
-    (pc0 + BitVec.ofNat 32 (2 * k)) &&& ~~~1#32 = pc0 + BitVec.ofNat 32 (2 * k) := by
+private theorem bv32_add_even {pc0 : W32} (heven : pc0 &&& ~~~1#32 = pc0) (k : Nat) :
+    (pc0 + w32 (2 * k)) &&& ~~~1#32 = pc0 + w32 (2 * k) := by
   have h0b : pc0.getLsbD 0 = false := by
-    have h := congrArg (fun x : BitVec 32 => x.getLsbD 0) heven
+    have h := congrArg (fun x : W32 => x.getLsbD 0) heven
     rw [BitVec.getLsbD_and, BitVec.getLsbD_not] at h
     simpa using h.symm
   have hpc0 : pc0.toNat % 2 = 0 := by
     simp only [BitVec.getLsbD, Nat.testBit_zero] at h0b
-    rcases (by omega : pc0.toNat % 2 = 0 ∨ pc0.toNat % 2 = 1) with h | h
-    · exact h
-    · simp [h] at h0b
-  have hsum : (pc0 + BitVec.ofNat 32 (2 * k)).toNat % 2 = 0 := by
+    grind
+  have hsum : (pc0 + w32 (2 * k)).toNat % 2 = 0 := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
   apply BitVec.eq_of_getLsbD_eq
@@ -194,22 +172,20 @@ private theorem bv32_add_even {pc0 : BitVec 32} (heven : pc0 &&& ~~~1#32 = pc0) 
     simp only [BitVec.getLsbD, Nat.testBit_zero, hsum]
     decide
   | succ m =>
-    have hpow : 2 ≤ 2 ^ (m + 1) := by
-      have := Nat.pow_le_pow_right (by omega : 0 < 2) (by omega : 1 ≤ m + 1)
-      omega
-    have h1 : (1#32 : BitVec 32).getLsbD (m + 1) = false := by
+    have h1 : (1#32 : W32).getLsbD (m + 1) = false := by
       simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow]
-      rw [Nat.div_eq_of_lt (by omega : 1 % 2 ^ 32 < 2 ^ (m + 1))]
+      have : 1 < 2 ^ (m + 1) := Nat.one_lt_two_pow (Nat.succ_ne_zero m)
+      rw [Nat.div_eq_of_lt (by omega)]
       rfl
     simp only [hi, decide_true, h1, Bool.not_false, Bool.and_true]
 
-private theorem bv32_add_assoc_const (pc0 : BitVec 32) (a b : Nat) :
-    pc0 + BitVec.ofNat 32 a + BitVec.ofNat 32 b = pc0 + BitVec.ofNat 32 (a + b) := by
+private theorem bv32_add_assoc_const (pc0 : W32) (a b : Nat) :
+    pc0 + w32 a + w32 b = pc0 + w32 (a + b) := by
   apply BitVec.eq_of_toNat_eq
   simp
   omega
 
-private theorem bioDecode_16_irrel (lo : BitVec 16) (w : BitVec 32)
+private theorem bioDecode_16_irrel (lo : BitVec 16) (w : W32)
     (h16 : (lo.extractLsb' 0 2 == 3#2) = false) :
     bioDecode lo w = bioDecode lo (0#16 ++ lo) := by
   unfold bioDecode
@@ -217,38 +193,33 @@ private theorem bioDecode_16_irrel (lo : BitVec 16) (w : BitVec 32)
 
 public section
 
-/-- Any `Imem.loadWords 0#10 (bioCryptoImageWords img)` satisfies `bioCryptoImemLoaded img`
-provided the image fits within the 4 KiB local SRAM (`≤ 1024` words). -/
 theorem bioCryptoImemLoaded_loadWords (img : BioCryptoImage)
     (hfit : (bioCryptoImageWords img).length ≤ 1024) (im : Imem) :
     bioCryptoImemLoaded img (im.loadWords 0#10 (bioCryptoImageWords img)) := fun i hi => by
   unfold WordMem.loadWords
   simpa only [Nat.zero_add] using wordMem_loadWords_go_get _ 0 im (by omega) i hi
 
-/-- `bioCryptoImageToImem img` satisfies `bioCryptoImemLoaded img`. -/
 theorem bioCryptoImemLoaded_toImem (img : BioCryptoImage)
     (hfit : (bioCryptoImageWords img).length ≤ 1024) :
     bioCryptoImemLoaded img (bioCryptoImageToImem img) :=
   bioCryptoImemLoaded_loadWords img hfit {}
 
-/-- Exact local-RAM 16-bit halfword fetch from a loaded `BioCryptoImage` at ANY even byte
-address `pc` (`pc + 2 ≤ img.textBytes`, handling both `pc % 4 == 0` and `pc % 4 == 2`). -/
-theorem fetch_bioCryptoImage_half (cid : CoreId) (img : BioCryptoImage) (sh : BioSharedState)
+theorem fetch_bioCryptoImage_half (cid : CoreId) (img : BioCryptoImage) (sh : SSt)
     (hload : bioCryptoImemLoaded img (sh.imems.get cid))
     (htxt : img.textHalfwords.length * 2 = img.textBytes)
     (hfit : img.textBytes + img.padBytes ≤ 4096)
     (hpad : (img.textBytes + img.padBytes) % 4 = 0)
     (pc : Nat) (heven : pc % 2 = 0) (hpc : pc + 2 ≤ img.textBytes) :
-    bioFetchHalf cid sh (BitVec.ofNat 32 pc) =
+    bioFetchHalf cid sh (w32 pc) =
       img.textHalfwords[pc / 2]'(by omega) := by
   have hpLen : (bioCryptoTextPaddedHalfwords img).length = (img.textBytes + img.padBytes) / 2 := by
     simp [bioCryptoTextPaddedHalfwords]
     omega
-  have hwIdx : (BitVec.ofNat 32 pc).extractLsb' 2 10 = BitVec.ofNat 10 (pc / 4) := by
+  have hwIdx : (w32 pc).extractLsb' 2 10 = BitVec.ofNat 10 (pc / 4) := by
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.extractLsb', Nat.shiftRight_eq_div_pow]
     omega
-  have hreadW : bioReadWord32 cid sh (BitVec.ofNat 32 pc) =
+  have hreadW : bioReadWord32 cid sh (w32 pc) =
       (bioCryptoTextPaddedHalfwords img)[2 * (pc / 4) + 1]'(by omega) ++
         (bioCryptoTextPaddedHalfwords img)[2 * (pc / 4)]'(by omega) := by
     unfold bioReadWord32
@@ -285,43 +256,40 @@ theorem fetch_bioCryptoImage_half (cid : CoreId) (img : BioCryptoImage) (sh : Bi
       ↓reduceIte, bv32_extract_hi16]
     exact hpadGet _ (by omega) (by omega)
 
-/-- Exact local-RAM 32-bit instruction fetch from a loaded `BioCryptoImage` at ANY even byte
-address `pc` (`pc + 4 ≤ img.textBytes`, seamlessly handling `pc % 4 == 2` straddles!). -/
-theorem fetch_bioCryptoImage_word32 (cid : CoreId) (img : BioCryptoImage) (sh : BioSharedState)
+theorem fetch_bioCryptoImage_word32 (cid : CoreId) (img : BioCryptoImage) (sh : SSt)
     (hload : bioCryptoImemLoaded img (sh.imems.get cid))
     (htxt : img.textHalfwords.length * 2 = img.textBytes)
     (hfit : img.textBytes + img.padBytes ≤ 4096)
     (hpad : (img.textBytes + img.padBytes) % 4 = 0)
     (pc : Nat) (heven : pc % 2 = 0) (hpc : pc + 4 ≤ img.textBytes) :
-    bioFetchWord32 cid sh (BitVec.ofNat 32 pc) =
+    bioFetchWord32 cid sh (w32 pc) =
       img.textHalfwords[pc / 2 + 1]'(by omega) ++ img.textHalfwords[pc / 2]'(by omega) := by
   have hlo := fetch_bioCryptoImage_half cid img sh hload htxt hfit hpad pc heven (by omega)
   have hhi := fetch_bioCryptoImage_half cid img sh hload htxt hfit hpad (pc + 2) (by omega) hpc
-  have hadd : BitVec.ofNat 32 pc + 2#32 = BitVec.ofNat 32 (pc + 2) := by
+  have hadd : w32 pc + 2#32 = w32 (pc + 2) := by
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
   unfold bioFetchWord32
-  change bioFetchHalf cid sh (BitVec.ofNat 32 pc + 2#32) ++
-      bioFetchHalf cid sh (BitVec.ofNat 32 pc) =
+  change bioFetchHalf cid sh (w32 pc + 2#32) ++
+      bioFetchHalf cid sh (w32 pc) =
     img.textHalfwords[pc / 2 + 1]'(by omega) ++ img.textHalfwords[pc / 2]'(by omega)
   rw [hadd, hlo, hhi]
   simp only [show (pc + 2) / 2 = pc / 2 + 1 by omega]
 
-/-- Exact 4-byte-aligned `.rodata` word read from a loaded `BioCryptoImage` in local SRAM. -/
-theorem read_bioCryptoImage_rodata (cid : CoreId) (img : BioCryptoImage) (sh : BioSharedState)
+theorem read_bioCryptoImage_rodata (cid : CoreId) (img : BioCryptoImage) (sh : SSt)
     (hload : bioCryptoImemLoaded img (sh.imems.get cid))
     (htxt : img.textHalfwords.length * 2 = img.textBytes)
     (hroBase : img.rodataBase = img.textBytes + img.padBytes)
     (hro4 : img.rodataBase % 4 = 0)
     (hfit : img.rodataBase + img.rodataWords.length * 4 ≤ 4096)
     (k : Nat) (hk : k < img.rodataWords.length) :
-    bioReadWord32 cid sh (BitVec.ofNat 32 (img.rodataBase + 4 * k)) = img.rodataWords[k] := by
+    bioReadWord32 cid sh (w32 (img.rodataBase + 4 * k)) = img.rodataWords[k] := by
   have hplen :
       (packHalfwordsLE (bioCryptoTextPaddedHalfwords img)).length = img.rodataBase / 4 := by
     simp [packHalfwordsLE_length, bioCryptoTextPaddedHalfwords]
     omega
-  have hidx : (BitVec.ofNat 32 (img.rodataBase + 4 * k)).extractLsb' 2 10 =
+  have hidx : (w32 (img.rodataBase + 4 * k)).extractLsb' 2 10 =
       BitVec.ofNat 10 (img.rodataBase / 4 + k) := by
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.extractLsb', Nat.shiftRight_eq_div_pow]
@@ -339,10 +307,8 @@ theorem read_bioCryptoImage_rodata (cid : CoreId) (img : BioCryptoImage) (sh : B
   congr 1
   omega
 
-/-- Bridge a loaded `BioCryptoImage` in `Imem` to `bioCodeMatchesImage` for any even-aligned
-instruction slice `bioSliceHalfwords img base lenBytes` (`base + lenBytes ≤ img.textBytes`). -/
 theorem bioCodeMatchesSlice_of_imemLoaded (cid : CoreId) (img : BioCryptoImage)
-    (sh : BioSharedState) (base lenBytes : Nat)
+    (sh : SSt) (base lenBytes : Nat)
     (hload : bioCryptoImemLoaded img (sh.imems.get cid))
     (htxt : img.textHalfwords.length * 2 = img.textBytes)
     (hfit : img.textBytes + img.padBytes ≤ 4096)
@@ -350,7 +316,7 @@ theorem bioCodeMatchesSlice_of_imemLoaded (cid : CoreId) (img : BioCryptoImage)
     (hbe : base % 2 = 0) (hle : lenBytes % 2 = 0)
     (hbound : base + lenBytes ≤ img.textBytes) :
     bioCodeMatchesImage cid sh (bioHalfwordsToBytes (bioSliceHalfwords img base lenBytes))
-      (BitVec.ofNat 32 base) := by
+      (w32 base) := by
   let pushHw := fun (acc : ByteArray) (h : BitVec 16) =>
     (acc.push (UInt8.ofBitVec (h.extractLsb' 0 8))).push (UInt8.ofBitVec (h.extractLsb' 8 8))
   have hbaLen : ∀ (xs : List (BitVec 16)) (ba : ByteArray),
@@ -434,7 +400,7 @@ theorem bioCodeMatchesSlice_of_imemLoaded (cid : CoreId) (img : BioCryptoImage)
       simp [ByteArray.size_empty, hslLen]
       omega)
   simp only [ByteArray.size_empty, Nat.not_lt_zero, ↓reduceIte, Nat.sub_zero] at hgetByte
-  change bioReadByte cid sh (BitVec.ofNat 32 base + BitVec.ofNat 32 off) =
+  change bioReadByte cid sh (w32 base + w32 off) =
     (Kraken.RISCV.byteAt (bioHalfwordsToBytes (bioSliceHalfwords img base lenBytes)) off).toBitVec
   unfold bioHalfwordsToBytes
   rw [hgetByte]
@@ -445,17 +411,17 @@ theorem bioCodeMatchesSlice_of_imemLoaded (cid : CoreId) (img : BioCryptoImage)
   rw [hslGet]
   have hfh := fetch_bioCryptoImage_half cid img sh hload htxt hfit hpad
     (base + 2 * (off / 2)) (by omega) (by omega)
-  have hfh' : bioFetchHalf cid sh (BitVec.ofNat 32 (base + 2 * (off / 2))) =
+  have hfh' : bioFetchHalf cid sh (w32 (base + 2 * (off / 2))) =
       img.textHalfwords[base / 2 + off / 2]'(by omega) := by
     rw [hfh]
     congr 1
     omega
-  have haddrEq : BitVec.ofNat 32 base + BitVec.ofNat 32 off = BitVec.ofNat 32 (base + off) := by
+  have haddrEq : w32 base + w32 off = w32 (base + off) := by
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
-  have hwEq : bioReadWord32 cid sh (BitVec.ofNat 32 (base + off)) =
-      bioReadWord32 cid sh (BitVec.ofNat 32 (base + 2 * (off / 2))) := by
+  have hwEq : bioReadWord32 cid sh (w32 (base + off)) =
+      bioReadWord32 cid sh (w32 (base + 2 * (off / 2))) := by
     unfold bioReadWord32
     rw [routeAddr_localRam_of_lt_0x1000 _ _ (by
         simp
@@ -472,7 +438,7 @@ theorem bioCodeMatchesSlice_of_imemLoaded (cid : CoreId) (img : BioCryptoImage)
   rw [haddrEq, hwEq, ← hfh']
   unfold bioFetchHalf bioReadHalf
   rw [bv32_bit1_ofNat_lt4k (base + 2 * (off / 2)) (by omega),
-      show ((BitVec.ofNat 32 (base + off)).extractLsb' 0 2).toNat = (base + off) % 4 by
+      show ((w32 (base + off)).extractLsb' 0 2).toNat = (base + off) % 4 by
         simp [BitVec.extractLsb']]
   have hdiv2 :
       ((base + 2 * (off / 2)) / 2 % 2 == 1) = !decide ((base + 2 * (off / 2)) % 4 = 0) := by
@@ -504,9 +470,8 @@ theorem bioCodeMatchesSlice_of_imemLoaded (cid : CoreId) (img : BioCryptoImage)
 
 /-! ## 2. Real-ISA Stepping Lemmas (Pure `BioIsa` Public Signatures) -/
 
-/-- Composition of two `BioCoreSteps` derivations. -/
 theorem bioCoreSteps_trans {cid : CoreId} {m n : Nat}
-    {c0 c1 c2 : BioCoreState} {sh0 sh1 sh2 : BioSharedState}
+    {c0 c1 c2 : CSt} {sh0 sh1 sh2 : SSt}
     (h1 : BioCoreSteps cid m c0 sh0 c1 sh1) (h2 : BioCoreSteps cid n c1 sh1 c2 sh2) :
     BioCoreSteps cid (m + n) c0 sh0 c2 sh2 := by
   induction h1 with
@@ -515,8 +480,7 @@ theorem bioCoreSteps_trans {cid : CoreId} {m n : Nat}
     rw [Nat.succ_add]
     exact .step env hs (ih h2)
 
-/-- `bioCoreSteps` (from `CoreRefines`) is definitionally identical to `bioCoreRunEnvs`. -/
-theorem bioCoreSteps_eq_runEnvs (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+theorem bioCoreSteps_eq_runEnvs (cid : CoreId) (c : CSt) (sh : SSt)
     (envs : List BioCoreEnv) :
     bioCoreSteps cid c sh envs = bioCoreRunEnvs cid c sh envs := by
   induction envs generalizing c sh with
@@ -525,7 +489,7 @@ theorem bioCoreSteps_eq_runEnvs (cid : CoreId) (c : BioCoreState) (sh : BioShare
 
 end
 
-private theorem stepCore_of_c16 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCore_of_c16 (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (hw : BitVec 16) (d : DecodedBioInstr)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc) (hfetch : bioFetchHalf cid sh c.pc = hw)
@@ -539,9 +503,7 @@ private theorem stepCore_of_c16 (cid : CoreId) (c : BioCoreState) (sh : BioShare
 
 public section
 
-/-- Any non-trapped, no-`pendingWb` core parked at a `0xa001#16` (`c.j +0`) self-loop steps
-in place forever with zero register or shared-state mutation under ANY `BioCoreEnv`. -/
-theorem stepCore_park_cJ_zero (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+theorem stepCore_park_cJ_zero (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc)
     (hfetch : bioFetchHalf cid sh c.pc = 0xa001#16) :
@@ -551,13 +513,11 @@ theorem stepCore_park_cJ_zero (cid : CoreId) (c : BioCoreState) (sh : BioSharedS
     hnt hnp heven hfetch rfl rfl (by decide)]
   have hjal := stepCoreCleanOp_jal_x0 cid c sh env 0 2
   dsimp only at hjal
-  rw [heven, show ((0 : Int64).toBitVec.setWidth 32 : BitVec 32) = 0#32 from rfl,
+  rw [heven, show ((0 : Int64).toBitVec.setWidth 32 : W32) = 0#32 from rfl,
       BitVec.add_zero, heven] at hjal
   exact hjal
 
-/-- Any non-trapped, no-`pendingWb` core at an intentional `0x0000#16` (`c.unimp`) halt trap
-transitions cleanly to `trapped = true` with zero shared-state change under ANY `BioCoreEnv`. -/
-theorem stepCore_haltTrap_zero (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+theorem stepCore_haltTrap_zero (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc)
     (hfetch : bioFetchHalf cid sh c.pc = 0x0000#16) :
@@ -575,11 +535,11 @@ end
 section
 open Kraken.RISCV
 
-private theorem execBioDatapathOp_cMv (cid : CoreId) (sh : BioSharedState)
-    (rf : RegFile 32) (pc32 : BitVec 32) (rd rs : Reg) (sz : Nat)
+private theorem execBioDatapathOp_cMv (cid : CoreId) (sh : SSt)
+    (rf : RegFile 32) (pc32 : W32) (rd rs : Reg) (sz : Nat)
     (hrd0 : rd ≠ .x0) :
     execBioDatapathOp cid sh rf pc32 (.ADD rd .x0 rs) sz (some rd) =
-      some (((pc32 + BitVec.ofNat 32 sz) &&& ~~~1#32), some (rf.get rs), sh) := by
+      some (((pc32 + w32 sz) &&& ~~~1#32), some (rf.get rs), sh) := by
   unfold execBioDatapathOp
   dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, Option.map]
   rw [show rf.get .x0 = 0#32 from rfl, BitVec.zero_add, RegFile.get_set_same _ hrd0]
@@ -589,8 +549,8 @@ private theorem execBioDatapathOp_cMv (cid : CoreId) (sh : BioSharedState)
   intro i hi
   simp [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, hi]
 
-private theorem stepCoreCleanOp_cMv_src16 (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (rd rs : Reg)
+private theorem stepCoreCleanOp_cMv_src16 (cid : CoreId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (rd rs : Reg)
     (hrd0 : rd ≠ .x0) (hrs : rs.toNat < 16) (hcw : checkWriteBlock sh env rd = none)
     (heven : c.pc &&& ~~~1#32 = c.pc) :
     let (c', sh') := applyDeviceWrite c sh rd (c.regs.get rs)
@@ -620,8 +580,8 @@ private theorem stepCoreCleanOp_cMv_src16 (cid : CoreId) (c : BioCoreState)
   dsimp only
   rw [hget, hcw, heven]
 
-private theorem stepCoreCleanOp_cMv_eventWait_block (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (rd : Reg)
+private theorem stepCoreCleanOp_cMv_eventWait_block (cid : CoreId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (rd : Reg)
     (hm : c.eventMask ≠ 0#32) (he : (c.eventMask &&& sh.aggregatedEvents) = 0#32) :
     stepCoreCleanOp cid c sh env (.ADD rd .x0 .x30) 2 = (c, sh, .blocked .event) := by
   have hrb : checkArchReadBlock c sh (.ADD rd .x0 .x30) = some .event := by
@@ -636,8 +596,8 @@ private theorem stepCoreCleanOp_cMv_eventWait_block (cid : CoreId) (c : BioCoreS
   dsimp only
   rw [hrb]
 
-private theorem stepCoreCleanOp_cMv_eventWait_ok (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (rd : Reg)
+private theorem stepCoreCleanOp_cMv_eventWait_ok (cid : CoreId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (rd : Reg)
     (hrd0 : rd ≠ .x0) (hrd16 : rd.toNat < 16) (heven : c.pc &&& ~~~1#32 = c.pc)
     (hready : c.eventMask = 0#32 ∨ (c.eventMask &&& sh.aggregatedEvents) ≠ 0#32) :
     stepCoreCleanOp cid c sh env (.ADD rd .x0 .x30) 2 =
@@ -676,8 +636,8 @@ private theorem stepCoreCleanOp_cMv_eventWait_ok (cid : CoreId) (c : BioCoreStat
   dsimp only
   rw [hwr]
 
-private theorem stepCoreCleanOp_cMv_pushFifo_ok (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (fid : FifoId) (rs : Reg)
+private theorem stepCoreCleanOp_cMv_pushFifo_ok (cid : CoreId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (fid : FifoId) (rs : Reg)
     (hrs : rs.toNat < 16) (hw : (sh.fifos.get fid).writable = true)
     (heven : c.pc &&& ~~~1#32 = c.pc) :
     let rd : Reg := match fid.val with | 0 => .x16 | 1 => .x17 | 2 => .x18 | _ => .x19
@@ -689,35 +649,19 @@ private theorem stepCoreCleanOp_cMv_pushFifo_ok (cid : CoreId) (c : BioCoreState
   match n, hn with
   | 0, _ =>
     exact stepCoreCleanOp_cMv_src16 cid c sh env .x16 rs (by decide) hrs
-      (by
-        unfold checkWriteBlock
-        dsimp only
-        rw [hw]
-        rfl) heven
+      (by unfold checkWriteBlock; dsimp only; rw [hw]; rfl) heven
   | 1, _ =>
     exact stepCoreCleanOp_cMv_src16 cid c sh env .x17 rs (by decide) hrs
-      (by
-        unfold checkWriteBlock
-        dsimp only
-        rw [hw]
-        rfl) heven
+      (by unfold checkWriteBlock; dsimp only; rw [hw]; rfl) heven
   | 2, _ =>
     exact stepCoreCleanOp_cMv_src16 cid c sh env .x18 rs (by decide) hrs
-      (by
-        unfold checkWriteBlock
-        dsimp only
-        rw [hw]
-        rfl) heven
+      (by unfold checkWriteBlock; dsimp only; rw [hw]; rfl) heven
   | 3, _ =>
     exact stepCoreCleanOp_cMv_src16 cid c sh env .x19 rs (by decide) hrs
-      (by
-        unfold checkWriteBlock
-        dsimp only
-        rw [hw]
-        rfl) heven
+      (by unfold checkWriteBlock; dsimp only; rw [hw]; rfl) heven
 
-private theorem stepCoreCleanOp_cMv_popFifo_ok (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (fid : FifoId) (rd : Reg)
+private theorem stepCoreCleanOp_cMv_popFifo_ok (cid : CoreId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (fid : FifoId) (rd : Reg)
     (hrd0 : rd ≠ .x0) (hrd16 : rd.toNat < 16) (hr : (sh.fifos.get fid).readable = true)
     (heven : c.pc &&& ~~~1#32 = c.pc) :
     let rs : Reg := match fid.val with | 0 => .x16 | 1 => .x17 | 2 => .x18 | _ => .x19
@@ -742,11 +686,7 @@ private theorem stepCoreCleanOp_cMv_popFifo_ok (cid : CoreId) (c : BioCoreState)
          { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 }, .stepped) := by
     intro fid rs m hrs0 hrs16 hm hfe hev hpop hread
     have hrb : checkArchReadBlock c sh (.ADD rd .x0 rs) = none := by
-      unfold checkArchReadBlock
-      rw [hm, hfe]
-      dsimp only
-      rw [hev]
-      rfl
+      simp [checkArchReadBlock, hm, hfe, hev]
     unfold stepCoreCleanOp
     dsimp only
     rw [hrb, hm, hpop, hop rs, execBioDatapathOp_cMv _ _ _ _ _ _ _ hrd0]
@@ -762,31 +702,19 @@ private theorem stepCoreCleanOp_cMv_popFifo_ok (cid : CoreId) (c : BioCoreState)
   match n, hn with
   | 0, _ =>
     exact hstep ⟨0, by decide⟩ .x16 0b0001#4 (by decide) (by decide) rfl
-      (by
-        unfold firstEmptyFifo
-        rw [hr]
-        rfl) rfl rfl rfl
+      (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl rfl
   | 1, _ =>
     exact hstep ⟨1, by decide⟩ .x17 0b0010#4 (by decide) (by decide) rfl
-      (by
-        unfold firstEmptyFifo
-        rw [hr]
-        rfl) rfl rfl rfl
+      (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl rfl
   | 2, _ =>
     exact hstep ⟨2, by decide⟩ .x18 0b0100#4 (by decide) (by decide) rfl
-      (by
-        unfold firstEmptyFifo
-        rw [hr]
-        rfl) rfl rfl rfl
+      (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl rfl
   | 3, _ =>
     exact hstep ⟨3, by decide⟩ .x19 0b1000#4 (by decide) (by decide) rfl
-      (by
-        unfold firstEmptyFifo
-        rw [hr]
-        rfl) rfl rfl rfl
+      (by unfold firstEmptyFifo; rw [hr]; rfl) rfl rfl rfl
 
-private theorem stepCoreCleanOp_cMv_popFifo_empty (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (fid : FifoId) (rd : Reg)
+private theorem stepCoreCleanOp_cMv_popFifo_empty (cid : CoreId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (fid : FifoId) (rd : Reg)
     (he : (sh.fifos.get fid).readable = false) :
     let rs : Reg := match fid.val with | 0 => .x16 | 1 => .x17 | 2 => .x18 | _ => .x19
     stepCoreCleanOp cid c sh env (.ADD rd .x0 rs) 2 = (c, sh, .blocked (.fifoEmpty fid)) := by
@@ -794,36 +722,16 @@ private theorem stepCoreCleanOp_cMv_popFifo_empty (cid : CoreId) (c : BioCoreSta
       archFifoRdMask (.ADD rd .x0 rs) = m → firstEmptyFifo sh m = some fid →
       stepCoreCleanOp cid c sh env (.ADD rd .x0 rs) 2 = (c, sh, .blocked (.fifoEmpty fid)) := by
     intro fid rs m hm hfe
-    unfold stepCoreCleanOp
-    dsimp only
-    rw [show checkArchReadBlock c sh (.ADD rd .x0 rs) = some (.fifoEmpty fid) by
-      unfold checkArchReadBlock
-      rw [hm, hfe]]
+    simp [stepCoreCleanOp, checkArchReadBlock, hm, hfe]
   rcases fid with ⟨n, hn⟩
   match n, hn with
-  | 0, _ =>
-    exact hblk ⟨0, by decide⟩ .x16 0b0001#4 rfl (by
-      unfold firstEmptyFifo
-      rw [he]
-      rfl)
-  | 1, _ =>
-    exact hblk ⟨1, by decide⟩ .x17 0b0010#4 rfl (by
-      unfold firstEmptyFifo
-      rw [he]
-      rfl)
-  | 2, _ =>
-    exact hblk ⟨2, by decide⟩ .x18 0b0100#4 rfl (by
-      unfold firstEmptyFifo
-      rw [he]
-      rfl)
-  | 3, _ =>
-    exact hblk ⟨3, by decide⟩ .x19 0b1000#4 rfl (by
-      unfold firstEmptyFifo
-      rw [he]
-      rfl)
+  | 0, _ => exact hblk ⟨0, by decide⟩ .x16 0b0001#4 rfl (by unfold firstEmptyFifo; rw [he]; rfl)
+  | 1, _ => exact hblk ⟨1, by decide⟩ .x17 0b0010#4 rfl (by unfold firstEmptyFifo; rw [he]; rfl)
+  | 2, _ => exact hblk ⟨2, by decide⟩ .x18 0b0100#4 rfl (by unfold firstEmptyFifo; rw [he]; rfl)
+  | 3, _ => exact hblk ⟨3, by decide⟩ .x19 0b1000#4 rfl (by unfold firstEmptyFifo; rw [he]; rfl)
 
-private theorem stepCoreCleanOp_lui_sp1 (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (hpc : c.pc = 0#32) :
+private theorem stepCoreCleanOp_lui_sp1 (cid : CoreId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (hpc : c.pc = 0#32) :
     stepCoreCleanOp cid c sh env (.LUI .x2 (.int64 1)) 4 =
       ({ c with pc := 4#32, regs := { c.regs with X2 := 0x1000#32 } }, sh, .stepped) := by
   unfold stepCoreCleanOp
@@ -836,8 +744,8 @@ private theorem stepCoreCleanOp_lui_sp1 (cid : CoreId) (c : BioCoreState)
   rw [hpc]
   rfl
 
-private theorem stepCoreCleanOp_ret (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) :
+private theorem stepCoreCleanOp_ret (cid : CoreId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) :
     stepCoreCleanOp cid c sh env (.JALR .x0 .x1 (.int64 0)) 2 =
       ({ c with pc := c.regs.X1 &&& ~~~1#32 }, sh, .stepped) := by
   unfold stepCoreCleanOp
@@ -861,19 +769,19 @@ private theorem stepCoreCleanOp_ret (cid : CoreId) (c : BioCoreState)
   dsimp only [p1]
   rw [hpc', hpc']
 
-private theorem stepCore_waitEv_steps (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
-    (e0 e1 e2 : BioCoreEnv) (pc0 : BitVec 32)
+private theorem stepCore_waitEv_steps (cid : CoreId) (c : CSt) (sh : SSt)
+    (e0 e1 e2 : BioCoreEnv) (pc0 : W32)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (hpc : c.pc = pc0) (heven : pc0 &&& ~~~1#32 = pc0)
     (h0 : bioFetchHalf cid sh pc0 = 0x8daa#16)
     (h2 : bioFetchHalf cid sh (pc0 + 2#32) = 0x85fa#16)
     (h4 : bioFetchHalf cid sh (pc0 + 4#32) = 0x8eaa#16) :
     let mask := c.regs.X10
-    let c1 : BioCoreState := { c with pc := pc0 + 2#32, eventMask := mask }
-    let c2 : BioCoreState :=
+    let c1 : CSt := { c with pc := pc0 + 2#32, eventMask := mask }
+    let c2 : CSt :=
       { c1 with pc := pc0 + 4#32, regs := { c.regs with X11 := sh.aggregatedEvents } }
-    let cEnd : BioCoreState := { c2 with pc := pc0 + 6#32 }
-    let shEnd : BioSharedState :=
+    let cEnd : CSt := { c2 with pc := pc0 + 6#32 }
+    let shEnd : SSt :=
       { sh with eventBits := sh.eventBits &&& ~~~(mask.extractLsb' 0 24) }
     stepCore cid c sh e0 = (c1, sh, .stepped) ∧
     (mask ≠ 0#32 → (mask &&& sh.aggregatedEvents) = 0#32 →
@@ -886,8 +794,8 @@ private theorem stepCore_waitEv_steps (cid : CoreId) (c : BioCoreState) (sh : Bi
   have he6 : (pc0 + 6#32) &&& ~~~1#32 = pc0 + 6#32 := bv32_add_even heven 3
   have ha22 : pc0 + 2#32 + 2#32 = pc0 + 4#32 := bv32_add_assoc_const pc0 2 2
   have ha42 : pc0 + 4#32 + 2#32 = pc0 + 6#32 := bv32_add_assoc_const pc0 4 2
-  let c1 : BioCoreState := { c with pc := pc0 + 2#32, eventMask := c.regs.X10 }
-  let c2 : BioCoreState :=
+  let c1 : CSt := { c with pc := pc0 + 2#32, eventMask := c.regs.X10 }
+  let c2 : CSt :=
     { c1 with pc := pc0 + 4#32, regs := { c.regs with X11 := sh.aggregatedEvents } }
   refine ⟨?_, fun hne hz => ?_, fun hready => ⟨?_, ?_⟩⟩
   · rw [stepCore_of_c16 cid c sh e0 0x8daa#16
@@ -914,7 +822,7 @@ private theorem stepCore_waitEv_steps (cid : CoreId) (c : BioCoreState) (sh : Bi
     have h := stepCoreCleanOp_cMv_src16 cid c2 sh e2 .x29 .x10 (by decide) (by decide) rfl he4
     simpa only [c2, c1, applyDeviceWrite, BioRegs.get, ha42, he6] using h
 
-private theorem stepCore_cMv_setEv (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCore_cMv_setEv (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (rs : Reg) (hw : BitVec 16)
     (hrs : rs.toNat < 16) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc) (hfetch : bioFetchHalf cid sh c.pc = hw)
@@ -929,7 +837,7 @@ private theorem stepCore_cMv_setEv (cid : CoreId) (c : BioCoreState) (sh : BioSh
   exact stepCoreCleanOp_cMv_src16 cid c sh env .x28 rs (by decide) hrs rfl heven
 
 private theorem stepCore_cMv_pushFifo_case (cid : CoreId) (fid : FifoId) (rd : Reg) (hw : BitVec 16)
-    (c : BioCoreState) (sh : BioSharedState) (env : BioCoreEnv)
+    (c : CSt) (sh : SSt) (env : BioCoreEnv)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none) (heven : c.pc &&& ~~~1#32 = c.pc)
     (hwOk : (sh.fifos.get fid).writable = true) (hfetch : bioFetchHalf cid sh c.pc = hw)
     (hrd : (match fid.val with | 0 => Reg.x16 | 1 => .x17 | 2 => .x18 | _ => .x19) = rd)
@@ -944,7 +852,7 @@ private theorem stepCore_cMv_pushFifo_case (cid : CoreId) (fid : FifoId) (rd : R
   exact stepCoreCleanOp_cMv_pushFifo_ok cid c sh env fid .x14 (by decide) hwOk heven
 
 private theorem stepCore_cMv_popFifo_case (cid : CoreId) (fid : FifoId) (rs : Reg) (hw : BitVec 16)
-    (c : BioCoreState) (sh : BioSharedState) (env : BioCoreEnv)
+    (c : CSt) (sh : SSt) (env : BioCoreEnv)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none) (heven : c.pc &&& ~~~1#32 = c.pc)
     (hrOk : (sh.fifos.get fid).readable = true) (hfetch : bioFetchHalf cid sh c.pc = hw)
     (hrs : (match fid.val with | 0 => Reg.x16 | 1 => .x17 | 2 => .x18 | _ => .x19) = rs)
@@ -961,7 +869,7 @@ private theorem stepCore_cMv_popFifo_case (cid : CoreId) (fid : FifoId) (rs : Re
     stepCoreCleanOp_cMv_popFifo_ok cid c sh env fid .x14 (by decide) (by decide) hrOk heven
 
 private theorem stepCore_cMv_popFifoEmpty_case (cid : CoreId) (fid : FifoId) (rs : Reg)
-    (hw : BitVec 16) (c : BioCoreState) (sh : BioSharedState) (env : BioCoreEnv)
+    (hw : BitVec 16) (c : CSt) (sh : SSt) (env : BioCoreEnv)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none) (heven : c.pc &&& ~~~1#32 = c.pc)
     (heOk : (sh.fifos.get fid).readable = false) (hfetch : bioFetchHalf cid sh c.pc = hw)
     (hrs : (match fid.val with | 0 => Reg.x16 | 1 => .x17 | 2 => .x18 | _ => .x19) = rs)
@@ -977,9 +885,7 @@ end
 
 public section
 
-/-- Pure-`BioIsa` step 1 of `_start`: executes `lui sp, 1` (`0x00001137`) at `pc = 0#32`,
-setting `sp (X2) := 0x1000#32` and `pc := 4#32`. -/
-theorem stepCore_start_lui_sp1 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+theorem stepCore_start_lui_sp1 (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (hpc : c.pc = 0#32)
     (h0 : bioFetchHalf cid sh 0#32 = 0x1137#16)
@@ -989,27 +895,24 @@ theorem stepCore_start_lui_sp1 (cid : CoreId) (c : BioCoreState) (sh : BioShared
   have hd : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
       (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) =
       some ⟨⟨.LUI .x2 (.int64 1)⟩, 4, .x0, .x0, true, false, some .x2⟩ := by
-    rw [hpc, show (0#32 &&& ~~~1#32 : BitVec 32) = 0#32 from rfl, h0, h0w]
+    rw [hpc, show (0#32 &&& ~~~1#32 : W32) = 0#32 from rfl, h0, h0w]
     rfl
   rw [stepCore_eq_clean_of_wellFormed cid c sh env hnt hnp hd (by decide)]
   exact stepCoreCleanOp_lui_sp1 cid c sh env hpc
 
-/-- Kernel-decidable check that 16-bit compressed halfword `lo` decodes to `JAL x0, ofs`. -/
 @[expose] def bioIsJump16 (lo : BitVec 16) (ofs : Int) : Bool :=
   (lo.extractLsb' 0 2 != 3#2) &&
   decide (bioDecode lo (0#16 ++ lo) =
     some ⟨⟨.JAL .x0 (.int64 (Int64.ofInt ofs))⟩, 2, .x0, .x0, false, false, none⟩)
 
-/-- Kernel-decidable check that 32-bit word `w` decodes to well-formed `JAL x0, ofs`. -/
-@[expose] def bioIsJump32 (w : BitVec 32) (ofs : Int) : Bool :=
+@[expose] def bioIsJump32 (w : W32) (ofs : Int) : Bool :=
   let r1 := Kraken.RISCV.Reg.ofBitVec5 (w.extractLsb' 15 5)
   let r2 := Kraken.RISCV.Reg.ofBitVec5 (w.extractLsb' 20 5)
   let d : DecodedBioInstr := ⟨⟨.JAL .x0 (.int64 (Int64.ofInt ofs))⟩, 4, r1, r2, false, false, none⟩
   bioWellFormedInstr d && decide (bioDecode (w.extractLsb' 0 16) w = some d)
 
-/-- Pure-`BioIsa` execution of a 16-bit `c.j ofs` jump at `c.pc` to `tgt`. -/
-theorem stepCore_cJ_to (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
-    (env : BioCoreEnv) (lo : BitVec 16) (ofs : Int) (tgt : BitVec 32)
+theorem stepCore_cJ_to (cid : CoreId) (c : CSt) (sh : SSt)
+    (env : BioCoreEnv) (lo : BitVec 16) (ofs : Int) (tgt : W32)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc) (hlo : bioFetchHalf cid sh c.pc = lo)
     (hj : bioIsJump16 lo ofs = true)
@@ -1022,9 +925,8 @@ theorem stepCore_cJ_to (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
   rw [heven, htgt] at hjal
   exact hjal
 
-/-- Pure-`BioIsa` execution of a 32-bit `jal x0, ofs` jump at `c.pc` to `tgt`. -/
-theorem stepCore_jal32_to (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
-    (env : BioCoreEnv) (w : BitVec 32) (ofs : Int) (tgt : BitVec 32)
+theorem stepCore_jal32_to (cid : CoreId) (c : CSt) (sh : SSt)
+    (env : BioCoreEnv) (w : W32) (ofs : Int) (tgt : W32)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc)
     (hlo : bioFetchHalf cid sh c.pc = w.extractLsb' 0 16)
@@ -1042,27 +944,25 @@ theorem stepCore_jal32_to (cid : CoreId) (c : BioCoreState) (sh : BioSharedState
   rw [heven, htgt] at hjal
   exact hjal
 
-/-- Pure-`BioIsa` execution of an inline 3-instruction event wait+clear sequence
-`mv x27, a0 (0x8daa); mv a1, x30 (0x85fa); mv x29, a0 (0x8eaa)` at even address `pc0`. -/
-theorem stepCore_waitEv_inline (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
-    (e0 e1 e2 : BioCoreEnv) (pc0 : BitVec 32)
+theorem stepCore_waitEv_inline (cid : CoreId) (c : CSt) (sh : SSt)
+    (e0 e1 e2 : BioCoreEnv) (pc0 : W32)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (hpc : c.pc = pc0) (heven : pc0 &&& ~~~1#32 = pc0)
     (h0 : bioFetchHalf cid sh pc0 = 0x8daa#16)
     (h2 : bioFetchHalf cid sh (pc0 + 2#32) = 0x85fa#16)
     (h4 : bioFetchHalf cid sh (pc0 + 4#32) = 0x8eaa#16) :
     let mask := c.regs.X10
-    let c1 : BioCoreState := { c with pc := pc0 + 2#32, eventMask := mask }
+    let c1 : CSt := { c with pc := pc0 + 2#32, eventMask := mask }
     stepCore cid c sh e0 = (c1, sh, .stepped) ∧
     (mask ≠ 0#32 → (mask &&& sh.aggregatedEvents) = 0#32 →
       stepCore cid c1 sh e1 = (c1, sh, .blocked .event)) ∧
     ((mask &&& sh.aggregatedEvents) ≠ 0#32 →
-      let cEnd : BioCoreState :=
+      let cEnd : CSt :=
         { c with
           pc := pc0 + 6#32
           regs := { c.regs with X11 := sh.aggregatedEvents }
           eventMask := mask }
-      let shEnd : BioSharedState :=
+      let shEnd : SSt :=
         { sh with eventBits := sh.eventBits &&& ~~~(mask.extractLsb' 0 24) }
       BioCoreSteps cid 3 c sh cEnd shEnd) := by
   obtain ⟨hs0, hblk, hok⟩ := stepCore_waitEv_steps cid c sh e0 e1 e2 pc0 hnt hnp hpc heven h0 h2 h4
@@ -1070,11 +970,8 @@ theorem stepCore_waitEv_inline (cid : CoreId) (c : BioCoreState) (sh : BioShared
   obtain ⟨hs1, hs2⟩ := hok hr
   exact .step e0 hs0 (.step e1 hs1 (.step e2 hs2 (.zero _ _)))
 
-/-- Pure-`BioIsa` execution of the 4-instruction `wait_ev` subroutine
-`mv x27, a0 (0x8daa); mv a1, x30 (0x85fa); mv x29, a0 (0x8eaa); ret (0x8082)`
-located at even address `pc0`. -/
-theorem stepCore_waitEv_subroutine (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
-    (e0 e1 e2 e3 : BioCoreEnv) (pc0 : BitVec 32)
+theorem stepCore_waitEv_subroutine (cid : CoreId) (c : CSt) (sh : SSt)
+    (e0 e1 e2 e3 : BioCoreEnv) (pc0 : W32)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (hpc : c.pc = pc0) (heven : pc0 &&& ~~~1#32 = pc0)
     (h0 : bioFetchHalf cid sh pc0 = 0x8daa#16)
@@ -1082,27 +979,27 @@ theorem stepCore_waitEv_subroutine (cid : CoreId) (c : BioCoreState) (sh : BioSh
     (h4 : bioFetchHalf cid sh (pc0 + 4#32) = 0x8eaa#16)
     (h6 : bioFetchHalf cid sh (pc0 + 6#32) = 0x8082#16) :
     let mask := c.regs.X10
-    let c1 : BioCoreState := { c with pc := pc0 + 2#32, eventMask := mask }
+    let c1 : CSt := { c with pc := pc0 + 2#32, eventMask := mask }
     stepCore cid c sh e0 = (c1, sh, .stepped) ∧
     (mask ≠ 0#32 → (mask &&& sh.aggregatedEvents) = 0#32 →
       stepCore cid c1 sh e1 = (c1, sh, .blocked .event)) ∧
     ((mask &&& sh.aggregatedEvents) ≠ 0#32 →
-      let cEnd : BioCoreState :=
+      let cEnd : CSt :=
         { c with
           pc := c.regs.X1 &&& ~~~1#32
           regs := { c.regs with X11 := sh.aggregatedEvents }
           eventMask := mask }
-      let shEnd : BioSharedState :=
+      let shEnd : SSt :=
         { sh with eventBits := sh.eventBits &&& ~~~(mask.extractLsb' 0 24) }
       BioCoreSteps cid 4 c sh cEnd shEnd) := by
   obtain ⟨hs0, hblk, h3⟩ := stepCore_waitEv_inline cid c sh e0 e1 e2 pc0 hnt hnp hpc heven h0 h2 h4
   refine ⟨hs0, hblk, fun hr => ?_⟩
-  let c3 : BioCoreState :=
+  let c3 : CSt :=
     { c with
       pc := pc0 + 6#32
       regs := { c.regs with X11 := sh.aggregatedEvents }
       eventMask := c.regs.X10 }
-  let shEnd : BioSharedState :=
+  let shEnd : SSt :=
     { sh with eventBits := sh.eventBits &&& ~~~(c.regs.X10.extractLsb' 0 24) }
   have hs3 :
       stepCore cid c3 shEnd e3 = ({ c3 with pc := c.regs.X1 &&& ~~~1#32 }, shEnd, .stepped) := by
@@ -1112,8 +1009,7 @@ theorem stepCore_waitEv_subroutine (cid : CoreId) (c : BioCoreState) (sh : BioSh
     exact stepCoreCleanOp_ret cid c3 shEnd e3
   exact bioCoreSteps_trans (h3 hr) (.step e3 hs3 (.zero _ _))
 
-/-- Pure-`BioIsa` execution of `c.mv x28, a0` (`0x8e2a`) setting event bits. -/
-theorem stepCore_setEv_a0 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+theorem stepCore_setEv_a0 (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc) (hfetch : bioFetchHalf cid sh c.pc = 0x8e2a#16) :
     stepCore cid c sh env =
@@ -1122,8 +1018,7 @@ theorem stepCore_setEv_a0 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState
   stepCore_cMv_setEv cid c sh env .x10 0x8e2a#16
     (by decide) hnt hnp heven hfetch rfl rfl (by decide)
 
-/-- Pure-`BioIsa` execution of `c.mv x28, a3` (`0x8e36`) setting event bits. -/
-theorem stepCore_setEv_a3 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+theorem stepCore_setEv_a3 (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc) (hfetch : bioFetchHalf cid sh c.pc = 0x8e36#16) :
     stepCore cid c sh env =
@@ -1132,8 +1027,7 @@ theorem stepCore_setEv_a3 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState
   stepCore_cMv_setEv cid c sh env .x13 0x8e36#16
     (by decide) hnt hnp heven hfetch rfl rfl (by decide)
 
-/-- Pure-`BioIsa` execution of `c.mv x28, t0` (`0x8e16`) setting `MUL_A_FIFO_EV` bits. -/
-theorem stepCore_setEv_t0 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+theorem stepCore_setEv_t0 (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc) (hfetch : bioFetchHalf cid sh c.pc = 0x8e16#16) :
     stepCore cid c sh env =
@@ -1142,9 +1036,8 @@ theorem stepCore_setEv_t0 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState
   stepCore_cMv_setEv cid c sh env .x5 0x8e16#16
     (by decide) hnt hnp heven hfetch rfl rfl (by decide)
 
-/-- Pure-`BioIsa` execution of `c.mv x(16+fid), a4` (push `X14` to FIFO `fid`). -/
-theorem stepCore_pushFifo_a4 (cid : CoreId) (fid : FifoId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (hnt : c.trapped = false)
+theorem stepCore_pushFifo_a4 (cid : CoreId) (fid : FifoId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (hnt : c.trapped = false)
     (hnp : c.pendingWb = none) (heven : c.pc &&& ~~~1#32 = c.pc)
     (hw : (sh.fifos.get fid).writable = true)
     (hfetch : bioFetchHalf cid sh c.pc =
@@ -1168,9 +1061,8 @@ theorem stepCore_pushFifo_a4 (cid : CoreId) (fid : FifoId) (c : BioCoreState)
     exact stepCore_cMv_pushFifo_case cid ⟨3, by decide⟩ .x19 0x89ba#16 c sh env
       hnt hnp heven hw hfetch rfl rfl rfl (by decide)
 
-/-- Pure-`BioIsa` execution of `c.mv a4, x(16+fid)` (pop FIFO `fid` into `X14`). -/
-theorem stepCore_popFifo_a4 (cid : CoreId) (fid : FifoId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (hnt : c.trapped = false)
+theorem stepCore_popFifo_a4 (cid : CoreId) (fid : FifoId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (hnt : c.trapped = false)
     (hnp : c.pendingWb = none) (heven : c.pc &&& ~~~1#32 = c.pc)
     (hr : (sh.fifos.get fid).readable = true)
     (hfetch : bioFetchHalf cid sh c.pc =
@@ -1194,9 +1086,8 @@ theorem stepCore_popFifo_a4 (cid : CoreId) (fid : FifoId) (c : BioCoreState)
     exact stepCore_cMv_popFifo_case cid ⟨3, by decide⟩ .x19 0x874e#16 c sh env
       hnt hnp heven hr hfetch rfl rfl rfl (by decide)
 
-/-- Pure-`BioIsa` blocking lemma for `c.mv a4, x(16+fid)` when FIFO `fid` is empty. -/
-theorem stepCore_popFifo_a4_empty (cid : CoreId) (fid : FifoId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (hnt : c.trapped = false)
+theorem stepCore_popFifo_a4_empty (cid : CoreId) (fid : FifoId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (hnt : c.trapped = false)
     (hnp : c.pendingWb = none) (heven : c.pc &&& ~~~1#32 = c.pc)
     (he : (sh.fifos.get fid).readable = false)
     (hfetch : bioFetchHalf cid sh c.pc =
@@ -1217,14 +1108,11 @@ theorem stepCore_popFifo_a4_empty (cid : CoreId) (fid : FifoId) (c : BioCoreStat
     exact stepCore_cMv_popFifoEmpty_case cid ⟨3, by decide⟩ .x19 0x874e#16 c sh env
       hnt hnp heven he hfetch rfl rfl rfl (by decide)
 
-/-- Pure-`BioIsa` Quartz `qPicoRv32` stream lift wrapper: lifts any `n`-step `BioCore`
-invariant trace directly onto fabricated `qPicoRv32` (`runPicoCoreStream`) under arbitrary
-`BusLive` memory wait states and arbitrary per-cycle `envs`. -/
 theorem qPicoRv32_lift_bioCoreSteps (cid : CoreId) (q : PicoRv32State)
-    (core : BioCoreState) (shared : BioSharedState)
+    (core : CSt) (shared : SSt)
     (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 n : Nat)
     (hlive : BusLive readys) (hrel : CoreBoundaryRel cid q core shared)
-    (Inv : BioCoreState → BioSharedState → Prop) (hInv0 : Inv core shared)
+    (Inv : CSt → SSt → Prop) (hInv0 : Inv core shared)
     (hInvPre : ∀ c sh t, Inv c sh → StepPrecondStream cid c sh (envs t))
     (hInvNext : ∀ c sh tRd tWb, Inv c sh →
       let stepEnv : BioCoreEnv :=
@@ -1241,8 +1129,7 @@ theorem qPicoRv32_lift_bioCoreSteps (cid : CoreId) (q : PicoRv32State)
 
 /-! ## 3. Pure Ed25519 8-Word FIFO Encoding, 2×6-Comb Math & SafeGCD Bridge -/
 
-/-- Pack a 32-byte little-endian value into 8 `BitVec 32` FIFO words. -/
-def words8OfBytes32 (bs : List UInt8) : List (BitVec 32) :=
+def words8OfBytes32 (bs : List UInt8) : L32 :=
   (List.range 8).map fun k =>
     let b0 := bs.getD (4 * k) 0
     let b1 := bs.getD (4 * k + 1) 0
@@ -1250,13 +1137,10 @@ def words8OfBytes32 (bs : List UInt8) : List (BitVec 32) :=
     let b3 := bs.getD (4 * k + 3) 0
     bytesToWordLE b0 b1 b2 b3
 
-/-- Unpack 8 `BitVec 32` FIFO words into 32 little-endian bytes (`words32ToBytes`). -/
-def bytes32OfWords8 (ws : List (BitVec 32)) : List UInt8 :=
+def bytes32OfWords8 (ws : L32) : List UInt8 :=
   words32ToBytes ws
 
-/-- Canonical 8-word `FIFO2` output specification for Ed25519 base-point scalar multiplication:
-`words8OfBytes32 (Ed25519.edScalarmultBaseSpec r)`. -/
-def edScalarmultBaseWords (r : List UInt8) : List (BitVec 32) :=
+def edScalarmultBaseWords (r : List UInt8) : L32 :=
   words8OfBytes32 (edScalarmultBaseSpec r)
 
 theorem words8OfBytes32_length (bs : List UInt8) : (words8OfBytes32 bs).length = 8 := by
@@ -1278,7 +1162,6 @@ private theorem wordToBytesLE_bytesToWordLE (b0 b1 b2 b3 : UInt8) :
       simp [BitVec.extractLsb', Nat.shiftRight_eq_div_pow]
       try omega))
 
-/-- Exact roundtrip: unpacking `words8OfBytes32 bs` recovers `bs` for any 32-byte list. -/
 theorem bytes32OfWords8_words8OfBytes32 (bs : List UInt8) (hlen : bs.length = 32) :
     bytes32OfWords8 (words8OfBytes32 bs) = bs := by
   have hblk : ∀ (n : Nat) (l : List UInt8), l.length = 4 * n →
@@ -1319,7 +1202,7 @@ theorem bytes32OfWords8_words8OfBytes32 (bs : List UInt8) (hlen : bs.length = 32
               ((b0 :: b1 :: b2 :: b3 :: rest).getD (4 * (x + 1) + 2) 0)
               ((b0 :: b1 :: b2 :: b3 :: rest).getD (4 * (x + 1) + 3) 0))).flatten = rest by
           simpa only [hg0, hg] using htail]
-  have hflat : ∀ ws : List (BitVec 32), words32ToBytes ws = (ws.map wordToBytesLE).flatten := by
+  have hflat : ∀ ws : L32, words32ToBytes ws = (ws.map wordToBytesLE).flatten := by
     intro ws
     induction ws with
     | nil => rfl
@@ -1328,21 +1211,16 @@ theorem bytes32OfWords8_words8OfBytes32 (bs : List UInt8) (hlen : bs.length = 32
   rw [hflat, List.map_map]
   exact hblk 8 bs hlen
 
-/-- Exact roundtrip: `bytes32OfWords8 (edScalarmultBaseWords r) = edScalarmultBaseSpec r`. -/
 theorem bytes32OfWords8_edScalarmultBaseWords (r : List UInt8) :
     bytes32OfWords8 (edScalarmultBaseWords r) = edScalarmultBaseSpec r :=
   bytes32OfWords8_words8OfBytes32 _ (natToLEBytes_length 32 _)
 
-/-- Constant-time odd scalar adjustment: `k = r` if `r` is odd, else `k = r + L`. -/
 def combOddScalar (r : Nat) : Nat :=
   if r % 2 = 1 then r else r + edL
 
-/-- 264-bit shifted scalar `b = (k >> 1) | 2^263` used by `c1_get_cmd` (3-core) and
-`c2_get_cmd` (4-core). -/
 def combShiftedScalar (k : Nat) : Nat :=
   k / 2 + 2 ^ 263
 
-/-- Extract 6 comb tooth bits (`t = 5..0`, spacing 22) for column `j ∈ 0..21`, half `isHi`. -/
 def combRawTooth (k j : Nat) (isHi : Bool) : Nat :=
   let b := combShiftedScalar k
   let base := j + (if isHi then 132 else 0)
@@ -1350,16 +1228,13 @@ def combRawTooth (k j : Nat) (isHi : Bool) : Nat :=
     let pos := base + 22 * (5 - t)
     2 * acc + (b / 2 ^ pos) % 2) 0
 
-/-- Exact signed 2×6-comb command word `(neg_bit << 31) | (is_hi << 10) | (idx << 5)`
-computed by `c1_get_cmd` and `c2_get_cmd`. -/
-def combCmdWord (k j : Nat) (isHi : Bool) : BitVec 32 :=
+def combCmdWord (k j : Nat) (isHi : Bool) : W32 :=
   let raw := combRawTooth k j isHi
   let b5 := raw / 32
-  let negMask : BitVec 32 := BitVec.ofNat 32 b5 - 1#32
-  let idx := (BitVec.ofNat 32 raw ^^^ negMask) &&& 31#32
-  (negMask <<< 31) ||| (BitVec.ofNat 32 (if isHi then 1 else 0) <<< 10) ||| (idx <<< 5)
+  let negMask : W32 := w32 b5 - 1#32
+  let idx := (w32 raw ^^^ negMask) &&& 31#32
+  (negMask <<< 31) ||| (w32 (if isHi then 1 else 0) <<< 10) ||| (idx <<< 5)
 
-/-- Signed table scalar `s(isHi, idx)` for the 64-entry precomputed 2×6-comb table. -/
 def combTableScalar (isHi : Bool) (idx : Nat) : Int :=
   let base : Int :=
     (2 ^ 110 : Int) +
@@ -1367,7 +1242,6 @@ def combTableScalar (isHi : Bool) (idx : Nat) : Int :=
       acc + (if (idx / 2 ^ t) % 2 = 1 then (2 ^ (22 * t) : Int) else -(2 ^ (22 * t) : Int))) 0)
   if isHi then base * (2 ^ 132 : Int) else base
 
-/-- Single signed comb contribution for column `j`, half `isHi` from `b = combShiftedScalar k`. -/
 def combSignedTerm (k j : Nat) (isHi : Bool) : Int :=
   let raw := combRawTooth k j isHi
   let neg := raw / 32 = 0
@@ -1375,7 +1249,6 @@ def combSignedTerm (k j : Nat) (isHi : Bool) : Int :=
   let s := combTableScalar isHi idx
   if neg then -s else s
 
-/-- Horner reconstruction of the signed 2×6-comb scalar across columns `j = 21` down to `0`. -/
 def combReconstructScalar (k : Nat) : Int :=
   (List.range 22).foldl (fun acc step =>
     let j := 21 - step
@@ -1386,8 +1259,6 @@ theorem combOddScalar_odd (r : Nat) : combOddScalar r % 2 = 1 := by
   have hL : edL % 2 = 1 := by decide
   split <;> omega
 
-/-- Projective negation of an extended Edwards point `(-X : -Y : -Z : -T)` (used by 4-core
-`pt_dbl` to avoid a separate negation step). -/
 def edPointProjNeg (P : ExtPoint) : ExtPoint :=
   ⟨feNeg P.X, feNeg P.Y, feNeg P.Z, feNeg P.T⟩
 
@@ -1446,13 +1317,10 @@ private theorem feNeg_feNeg (a : Nat) : feNeg (feNeg a) = a % p25519 := by
 
 public section
 
-/-- Projective negation preserves `ExtPoint.Equiv` (`(-X)*Z ≡ X*(-Z)` and `(-Y)*Z ≡ Y*(-Z)`). -/
 theorem edPointProjNeg_equiv (P : ExtPoint) : (edPointProjNeg P).Equiv P :=
   ⟨(feMul_neg_left P.X P.Z).trans (feMul_neg_right P.X P.Z).symm,
    (feMul_neg_left P.Y P.Z).trans (feMul_neg_right P.Y P.Z).symm⟩
 
-/-- Projective negation preserves `edPointEncode`: `(-X : -Y : -Z : -T)` encodes to the exact
-same 32-byte RFC 8032 point compression as `(X : Y : Z : T)`. -/
 theorem edPointProjNeg_encode (P : ExtPoint) :
     edPointEncode (edPointProjNeg P) = edPointEncode P := by
   have hpowNeg : ∀ z : Nat,
@@ -1480,8 +1348,6 @@ theorem edPointProjNeg_encode (P : ExtPoint) :
   dsimp only [edPointProjNeg]
   rw [feInv_eq_pow, feInv_eq_pow, hpowNeg, feMul_neg_neg, feMul_neg_neg]
 
-/-- Coordinate-split extended doubling matching 4-core `pt_dbl` projective negation:
-`(-X' : -Y' : -Z' : -T')` encodes identically to `edPointDouble P`. -/
 theorem edPointDouble_coordSplit_encode (P : ExtPoint) :
     let a := feSqr P.X
     let b := feSqr P.Y
@@ -1513,7 +1379,6 @@ theorem edPointDouble_coordSplit_encode (P : ExtPoint) :
   rw [heq]
   exact edPointProjNeg_encode _
 
-/-- SafeGCD 590-step field inversion agreement with `Ed25519.feInv`. -/
 theorem safegcd_590_eq_feInv {z : Nat} {s d f g : Int} {m : DivstepMat}
     (hs : s = 1 ∨ s = -1)
     (hiter : divstep2Iter safeGcdSteps590 1 p25519 z = (d, f, g, m))
@@ -1540,9 +1405,7 @@ theorem safegcd_590_eq_feInv {z : Nat} {s d f g : Int} {m : DivstepMat}
 
 /-! ## 4. Additional Pure-`BioIsa` Helpers, Comb Reconstruction & `BioSystem` Composition -/
 
-/-- Exact 8-word little-endian representation of the Ed25519 group order `L = edL`
-embedded in `.rodata` of `ed25519_3core_c1` (`0x0f10`) and `ed25519_4core_c2` (`0x0ea8`). -/
-@[expose] def ed25519ConstLWords : List (BitVec 32) :=
+@[expose] def ed25519ConstLWords : L32 :=
   [ 0x5cf5d3ed#32, 0x5812631a#32, 0xa2f79cd6#32, 0x14def9de#32
   , 0x00000000#32, 0x00000000#32, 0x00000000#32, 0x10000000#32 ]
 
@@ -1552,9 +1415,8 @@ theorem ed25519ConstLWords_eq_edL :
 theorem safeGcdE0Words_eq_inv2_590 :
     leBytesToNat (bytes32OfWords8 safeGcdE0Words) = inv2_590 := by decide
 
-/-- Pure-`BioIsa` 2-step `_start` entry (`lui sp, 1; c.j main`) for any 16-bit jump image. -/
-theorem stepCore_start_to_main_16 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
-    (e0 e1 : BioCoreEnv) (lo4 : BitVec 16) (ofs : Int) (mainPc : BitVec 32)
+theorem stepCore_start_to_main_16 (cid : CoreId) (c : CSt) (sh : SSt)
+    (e0 e1 : BioCoreEnv) (lo4 : BitVec 16) (ofs : Int) (mainPc : W32)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0#32)
     (h0 : bioFetchHalf cid sh 0#32 = 0x1137#16)
     (h0w : bioFetchWord32 cid sh 0#32 = 0x00001137#32)
@@ -1565,11 +1427,10 @@ theorem stepCore_start_to_main_16 (cid : CoreId) (c : BioCoreState) (sh : BioSha
       { c with pc := mainPc, regs := { c.regs with X2 := 0x1000#32 } } sh :=
   .step e0 (stepCore_start_lui_sp1 cid c sh e0 hnt hnp hpc h0 h0w)
     (.step e1 (stepCore_cJ_to cid _ sh e1 lo4 ofs mainPc hnt hnp
-      (show (4#32 &&& ~~~1#32 : BitVec 32) = 4#32 from rfl) h4 hj htgt) (.zero _ _))
+      (show (4#32 &&& ~~~1#32 : W32) = 4#32 from rfl) h4 hj htgt) (.zero _ _))
 
-/-- Pure-`BioIsa` 2-step `_start` entry (`lui sp, 1; jal x0, main`) for any 32-bit jump image. -/
-theorem stepCore_start_to_main_32 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
-    (e0 e1 : BioCoreEnv) (w4 : BitVec 32) (ofs : Int) (mainPc : BitVec 32)
+theorem stepCore_start_to_main_32 (cid : CoreId) (c : CSt) (sh : SSt)
+    (e0 e1 : BioCoreEnv) (w4 : W32) (ofs : Int) (mainPc : W32)
     (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = 0#32)
     (h0 : bioFetchHalf cid sh 0#32 = 0x1137#16)
     (h0w : bioFetchWord32 cid sh 0#32 = 0x00001137#32)
@@ -1581,10 +1442,9 @@ theorem stepCore_start_to_main_32 (cid : CoreId) (c : BioCoreState) (sh : BioSha
       { c with pc := mainPc, regs := { c.regs with X2 := 0x1000#32 } } sh :=
   .step e0 (stepCore_start_lui_sp1 cid c sh e0 hnt hnp hpc h0 h0w)
     (.step e1 (stepCore_jal32_to cid _ sh e1 w4 ofs mainPc hnt hnp
-      (show (4#32 &&& ~~~1#32 : BitVec 32) = 4#32 from rfl) h4 h4w hj htgt) (.zero _ _))
+      (show (4#32 &&& ~~~1#32 : W32) = 4#32 from rfl) h4 h4w hj htgt) (.zero _ _))
 
-/-- Pure-`BioIsa` execution of `c.mv a3, x17` (`0x86c6#16`, pop FIFO1 into `X13`). -/
-theorem stepCore_popFifo1_a3 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+theorem stepCore_popFifo1_a3 (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc) (hr : (sh.fifos.get ⟨1, by decide⟩).readable = true)
     (hfetch : bioFetchHalf cid sh c.pc = 0x86c6#16) :
@@ -1598,9 +1458,7 @@ theorem stepCore_popFifo1_a3 (cid : CoreId) (c : BioCoreState) (sh : BioSharedSt
   simpa only [BioRegs.set] using
     stepCoreCleanOp_cMv_popFifo_ok cid c sh env ⟨1, by decide⟩ .x13 (by decide) (by decide) hr heven
 
-/-- Pure-`BioIsa` execution of `c.mv x19, a5` (`0x89be#16`, push `X15` to FIFO3, used for
-4-core C3 `f_sign -> x19`). -/
-theorem stepCore_pushFifo3_a5 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+theorem stepCore_pushFifo3_a5 (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc) (hw : (sh.fifos.get ⟨3, by decide⟩).writable = true)
     (hfetch : bioFetchHalf cid sh c.pc = 0x89be#16) :
@@ -1613,9 +1471,7 @@ theorem stepCore_pushFifo3_a5 (cid : CoreId) (c : BioCoreState) (sh : BioSharedS
     hnt hnp heven hfetch rfl rfl (by decide)]
   exact stepCoreCleanOp_cMv_pushFifo_ok cid c sh env ⟨3, by decide⟩ .x15 (by decide) hw heven
 
-/-- Pure-`BioIsa` execution of `c.mv x16, a5` (`0x883e#16`, push `X15` to FIFO0, used for
-3-core C1 `f_sign -> x16`). -/
-theorem stepCore_pushFifo0_a5 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+theorem stepCore_pushFifo0_a5 (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (heven : c.pc &&& ~~~1#32 = c.pc) (hw : (sh.fifos.get ⟨0, by decide⟩).writable = true)
     (hfetch : bioFetchHalf cid sh c.pc = 0x883e#16) :
@@ -1628,17 +1484,15 @@ theorem stepCore_pushFifo0_a5 (cid : CoreId) (c : BioCoreState) (sh : BioSharedS
     hnt hnp heven hfetch rfl rfl (by decide)]
   exact stepCoreCleanOp_cMv_pushFifo_ok cid c sh env ⟨0, by decide⟩ .x15 (by decide) hw heven
 
-/-- Pure-`BioIsa` PC trace recorded by executing `envs` on core `cid`. -/
 @[expose] def corePcTrace (cid : CoreId) :
-    BioCoreState → BioSharedState → List BioCoreEnv → List (BitVec 32)
+    CSt → SSt → List BioCoreEnv → L32
   | _, _, [] => []
   | c, sh, e :: rest =>
     let (c', sh', _) := stepCore cid c sh e
     c.pc :: corePcTrace cid c' sh' rest
 
-/-- Exact `BioSystem` step lifting from a single `stepCore` derivation on an enabled core. -/
 theorem stepSystem_coreStep_of_stepCore (sys : BioSystem) (cid : CoreId) (clk : BitVec 30)
-    (c' : BioCoreState) (sh' : BioSharedState) (st : StepStatus)
+    (c' : CSt) (sh' : SSt) (st : StepStatus)
     (hen : sys.coreEnabled.get cid = true)
     (hs : stepCore cid (sys.cores.get cid) sys.shared { quantum := false, clkCount := clk } =
       (c', sh', st)) :
@@ -1647,7 +1501,6 @@ theorem stepSystem_coreStep_of_stepCore (sys : BioSystem) (cid : CoreId) (clk : 
   unfold stepSystem
   simp only [hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hs]
 
-/-- Transitivity of multi-core `BioSystemSteps`. -/
 theorem bioSystemSteps_trans {evs1 evs2 : List BioEvent} {s0 s1 s2 : BioSystem}
     (h1 : BioSystemSteps evs1 s0 s1) (h2 : BioSystemSteps evs2 s1 s2) :
     BioSystemSteps (evs1 ++ evs2) s0 s2 := by
@@ -1655,7 +1508,6 @@ theorem bioSystemSteps_trans {evs1 evs2 : List BioEvent} {s0 s1 s2 : BioSystem}
   | nil _ => simpa using h2
   | cons hs _ ih => exact .cons hs (ih h2)
 
-/-- Single-event `BioSystemSteps`. -/
 theorem bioSystemSteps_single {ev : BioEvent} {s0 s1 : BioSystem}
     (h : (stepSystem s0 ev).1 = s1) : BioSystemSteps [ev] s0 s1 :=
   .cons h (.nil _)
@@ -1694,75 +1546,11 @@ private theorem combSignedTerm_bits6 (isHi : Bool) (c0 c1 c2 c3 c4 c5 : Nat)
         (2 * (c2 : Int) - 1) * 2 ^ (22 * 2)) + (2 * (c3 : Int) - 1) * 2 ^ (22 * 3)) +
         (2 * (c4 : Int) - 1) * 2 ^ (22 * 4)) + (2 * (c5 : Int) - 1) * 2 ^ (22 * 5))
     (if neg then -s else s) = if isHi then sum6 * 2 ^ 132 else sum6 := by
-  have hsign : ∀ (c : Nat) (p : Int), c < 2 →
-      (if c = 1 then p else -p) = (2 * (c : Int) - 1) * p := fun c p hc => by
-    rcases (by omega : c = 0 ∨ c = 1) with rfl | rfl <;> simp <;> omega
-  have hsignN : ∀ (c : Nat) (p : Int), c < 2 →
-      -(if 1 - c = 1 then p else -p) = (2 * (c : Int) - 1) * p := fun c p hc => by
-    rcases (by omega : c = 0 ∨ c = 1) with rfl | rfl <;> simp <;> omega
-  have hlinN : ∀ (a0 a1 a2 a3 a4 a5 : Int),
-      -(a5 + ((((a0 + a1) + a2) + a3) + a4)) =
-      (((((-a0) + (-a1)) + (-a2)) + (-a3)) + (-a4)) + (-a5) := by
-    intros
-    omega
-  have hlinP : ∀ (a0 a1 a2 a3 a4 a5 : Int),
-      a5 + ((((a0 + a1) + a2) + a3) + a4) = ((((a0 + a1) + a2) + a3) + a4) + a5 := by
-    intros
-    omega
-  let m := c4 * 16 + c3 * 8 + c2 * 4 + c1 * 2 + c0
-  have hm : m < 32 := by omega
-  dsimp only
-  unfold combTableScalar
-  rw [show List.range 5 = [0, 1, 2, 3, 4] from rfl,
-      List.foldl_cons, List.foldl_cons, List.foldl_cons, List.foldl_cons, List.foldl_cons,
-      List.foldl_nil]
-  dsimp only
-  rw [Int.zero_add, Nat.pow_zero, Nat.pow_one, show (2 : Nat) ^ 2 = 4 from rfl,
-      show (2 : Nat) ^ 3 = 8 from rfl, show (2 : Nat) ^ 4 = 16 from rfl,
-      show c5 * 32 + c4 * 16 + c3 * 8 + c2 * 4 + c1 * 2 + c0 = c5 * 32 + m by omega]
-  rcases (by omega : c5 = 0 ∨ c5 = 1) with rfl | rfl
-  · rw [show (0 * 32 + m) / 32 = 0 by omega, show (0 * 32 + m) % 32 = m by omega,
-        ite_eq_left rfl, ite_eq_left rfl,
-        show (31 - m) / 1 % 2 = 1 - c0 by omega, show (31 - m) / 2 % 2 = 1 - c1 by omega,
-        show (31 - m) / 4 % 2 = 1 - c2 by omega, show (31 - m) / 8 % 2 = 1 - c3 by omega,
-        show (31 - m) / 16 % 2 = 1 - c4 by omega]
-    have hcore : -((2 : Int) ^ 110 +
-        (((((if 1 - c0 = 1 then (2 : Int) ^ (22 * 0) else -(2 : Int) ^ (22 * 0)) +
-          (if 1 - c1 = 1 then 2 ^ (22 * 1) else -(2 ^ (22 * 1)))) +
-          (if 1 - c2 = 1 then 2 ^ (22 * 2) else -(2 ^ (22 * 2)))) +
-          (if 1 - c3 = 1 then 2 ^ (22 * 3) else -(2 ^ (22 * 3)))) +
-          (if 1 - c4 = 1 then 2 ^ (22 * 4) else -(2 ^ (22 * 4))))) =
-        ((((2 * (c0 : Int) - 1) * 2 ^ (22 * 0) + (2 * (c1 : Int) - 1) * 2 ^ (22 * 1)) +
-          (2 * (c2 : Int) - 1) * 2 ^ (22 * 2)) + (2 * (c3 : Int) - 1) * 2 ^ (22 * 3)) +
-          (2 * (c4 : Int) - 1) * 2 ^ (22 * 4) + (2 * ((0 : Nat) : Int) - 1) * 2 ^ (22 * 5) := by
-      rw [Int.natCast_zero, Int.mul_zero, Int.zero_sub, Int.neg_mul, Int.one_mul,
-          hlinN, hsignN c0 _ hc0, hsignN c1 _ hc1, hsignN c2 _ hc2,
-          hsignN c3 _ hc3, hsignN c4 _ hc4]
-    cases isHi
-    · rw [ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
-      exact hcore
-    · rw [ite_eq_left rfl, ite_eq_left rfl, ← Int.neg_mul, hcore]
-  · rw [show (1 * 32 + m) / 32 = 1 by omega, show (1 * 32 + m) % 32 = m by omega,
-        ite_eq_right (by decide : ¬ (1 = 0)), ite_eq_right (by decide : ¬ (1 = 0)),
-        show m / 1 % 2 = c0 by omega, show m / 2 % 2 = c1 by omega,
-        show m / 4 % 2 = c2 by omega, show m / 8 % 2 = c3 by omega,
-        show m / 16 % 2 = c4 by omega]
-    have hcore : (2 : Int) ^ 110 +
-        (((((if c0 = 1 then (2 : Int) ^ (22 * 0) else -(2 : Int) ^ (22 * 0)) +
-          (if c1 = 1 then 2 ^ (22 * 1) else -(2 ^ (22 * 1)))) +
-          (if c2 = 1 then 2 ^ (22 * 2) else -(2 ^ (22 * 2)))) +
-          (if c3 = 1 then 2 ^ (22 * 3) else -(2 ^ (22 * 3)))) +
-          (if c4 = 1 then 2 ^ (22 * 4) else -(2 ^ (22 * 4)))) =
-        ((((2 * (c0 : Int) - 1) * 2 ^ (22 * 0) + (2 * (c1 : Int) - 1) * 2 ^ (22 * 1)) +
-          (2 * (c2 : Int) - 1) * 2 ^ (22 * 2)) + (2 * (c3 : Int) - 1) * 2 ^ (22 * 3)) +
-          (2 * (c4 : Int) - 1) * 2 ^ (22 * 4) + (2 * ((1 : Nat) : Int) - 1) * 2 ^ (22 * 5) := by
-      rw [Int.natCast_one, show (2 : Int) * 1 - 1 = 1 from rfl, Int.one_mul,
-          hlinP, hsign c0 _ hc0, hsign c1 _ hc1, hsign c2 _ hc2,
-          hsign c3 _ hc3, hsign c4 _ hc4]
-    cases isHi
-    · rw [ite_eq_right Bool.false_ne_true, ite_eq_right Bool.false_ne_true]
-      exact hcore
-    · rw [ite_eq_left rfl, ite_eq_left rfl, hcore]
+  have hbit : ∀ c < 2, c = 0 ∨ c = 1 := fun _ hc => by omega
+  rcases hbit c0 hc0 with rfl | rfl <;> rcases hbit c1 hc1 with rfl | rfl <;>
+    rcases hbit c2 hc2 with rfl | rfl <;> rcases hbit c3 hc3 with rfl | rfl <;>
+    rcases hbit c4 hc4 with rfl | rfl <;> rcases hbit c5 hc5 with rfl | rfl <;>
+    cases isHi <;> decide
 
 private theorem combSignedTerm_eq_fold (k j : Nat) (isHi : Bool) :
     let b := combShiftedScalar k
@@ -1924,9 +1712,6 @@ private theorem foldl_chunk_range (g : Nat → Int) (m : Nat) :
     rw [show m * 22 + j = j + 22 * m by omega]
 
 set_option exponentiation.threshold 512 in
-/-- Exact mathematical soundness of the 2×6 signed comb scalar reconstruction used by
-`ed25519_3core` (`c1_get_cmd`) and `ed25519_4core` (`c2_get_cmd`): for every odd 256-bit
-scalar `k < 2^256`, the Horner sum over columns `j = 21..0` reconstructs `k` exactly. -/
 theorem combReconstructScalar_eq (k : Nat) (hodd : k % 2 = 1) (hk : k < 2 ^ 256) :
     combReconstructScalar k = k := by
   have hk2 : 2 * ((k / 2 : Nat) : Int) + 1 = (k : Int) := by
@@ -1998,12 +1783,10 @@ theorem combReconstructScalar_eq (k : Nat) (hodd : k % 2 = 1) (hk : k < 2 ^ 256)
 
 /-! ## 5. O(1)-Depth Chunked Image Indexing & `qPicoRv32` Park Lift -/
 
-/-- Chunked list lookup (`O(chunks + chunkLen)` recursion depth, never flattening). -/
 @[expose] def getChunked {α : Type} : List (List α) → Nat → Option α
   | [], _ => none
   | c :: rest, i => if i < c.length then c[i]? else getChunked rest (i - c.length)
 
-/-- Chunked `.text` halfword lookup directly on `List BioTextRegion` (recursion depth ≤ 64). -/
 @[expose] def getRegionHalf : List BioTextRegion → Nat → Option (BitVec 16)
   | [], _ => none
   | .exec cs :: rest, i =>
@@ -2029,7 +1812,7 @@ private theorem getChunked_eq_flatten_getElem? {α : Type} (cs : List (List α))
     · rw [List.getElem?_append_right (Nat.le_of_not_lt ‹_›)]
       exact ih _
 
-private theorem word32ToHalfwords_flatten_getElem? (ws : List (BitVec 32)) (i : Nat)
+private theorem word32ToHalfwords_flatten_getElem? (ws : L32) (i : Nat)
     (hi : i < ws.length * 2) :
     (ws.map word32ToHalfwords).flatten[i]? =
       let w := ws.getD (i / 2) 0#32
@@ -2082,7 +1865,6 @@ private theorem getRegionHalf_eq_regionsToHalfwords_getElem? (rs : List BioTextR
       · rw [List.getElem?_append_right (by omega), hlen]
         exact ih _
 
-/-- Every certified `BioCryptoImage` fits within the 1024-word (4 KiB) BIO local SRAM. -/
 theorem bioCryptoImageWords_length_le_1024 (img : BioCryptoImage)
     (hcert : checkBioCryptoImage img = true)
     (hpad : img.textBytes + img.padBytes + img.rodataBytes = img.imageBytes) :
@@ -2092,15 +1874,14 @@ theorem bioCryptoImageWords_length_le_1024 (img : BioCryptoImage)
     bioCryptoTextPaddedHalfwords, List.length_replicate]
   omega
 
-/-- Fast O(1)-depth halfword fetch directly via `getRegionHalf img.textRegions (pc / 2)`. -/
 theorem fetch_bioCryptoImage_half_of_region (cid : CoreId) (img : BioCryptoImage)
-    (sh : BioSharedState) (hload : bioCryptoImemLoaded img (sh.imems.get cid))
+    (sh : SSt) (hload : bioCryptoImemLoaded img (sh.imems.get cid))
     (hcert : checkBioCryptoImage img = true)
     (hfit : img.textBytes + img.padBytes ≤ 4096)
     (hpad : (img.textBytes + img.padBytes) % 4 = 0)
     (pc : Nat) (hw : BitVec 16) (heven : pc % 2 = 0) (hpc : pc + 2 ≤ img.textBytes)
     (hget : getRegionHalf img.textRegions (pc / 2) = some hw) :
-    bioFetchHalf cid sh (BitVec.ofNat 32 pc) = hw := by
+    bioFetchHalf cid sh (w32 pc) = hw := by
   have htxt := (checkBioCryptoImage_sound img hcert).2.2.1
   rw [fetch_bioCryptoImage_half cid img sh hload htxt hfit hpad pc heven hpc]
   have hopt : img.textHalfwords[pc / 2]? = some hw := by
@@ -2109,39 +1890,37 @@ theorem fetch_bioCryptoImage_half_of_region (cid : CoreId) (img : BioCryptoImage
   rw [List.getElem?_eq_getElem (by omega)] at hopt
   exact Option.some.inj hopt
 
-/-- Fast O(1)-depth 32-bit word fetch directly via two `getRegionHalf` lookups. -/
 theorem fetch_bioCryptoImage_word32_of_region (cid : CoreId) (img : BioCryptoImage)
-    (sh : BioSharedState) (hload : bioCryptoImemLoaded img (sh.imems.get cid))
+    (sh : SSt) (hload : bioCryptoImemLoaded img (sh.imems.get cid))
     (hcert : checkBioCryptoImage img = true)
     (hfit : img.textBytes + img.padBytes ≤ 4096)
     (hpad : (img.textBytes + img.padBytes) % 4 = 0)
     (pc : Nat) (lo hi : BitVec 16) (heven : pc % 2 = 0) (hpc : pc + 4 ≤ img.textBytes)
     (hlo : getRegionHalf img.textRegions (pc / 2) = some lo)
     (hhi : getRegionHalf img.textRegions (pc / 2 + 1) = some hi) :
-    bioFetchWord32 cid sh (BitVec.ofNat 32 pc) = hi ++ lo := by
+    bioFetchWord32 cid sh (w32 pc) = hi ++ lo := by
   have hlo' :=
     fetch_bioCryptoImage_half_of_region cid img sh hload hcert hfit hpad pc lo heven (by omega) hlo
   have hhi' :=
     fetch_bioCryptoImage_half_of_region cid img sh hload hcert hfit hpad (pc + 2) hi (by omega) hpc
       (by rwa [show (pc + 2) / 2 = pc / 2 + 1 by omega])
   unfold bioFetchWord32
-  change bioFetchHalf cid sh (BitVec.ofNat 32 pc + 2#32) ++
-    bioFetchHalf cid sh (BitVec.ofNat 32 pc) = hi ++ lo
-  rw [show BitVec.ofNat 32 pc + 2#32 = BitVec.ofNat 32 (pc + 2) by
+  change bioFetchHalf cid sh (w32 pc + 2#32) ++
+    bioFetchHalf cid sh (w32 pc) = hi ++ lo
+  rw [show w32 pc + 2#32 = w32 (pc + 2) by
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
       omega,
     hlo', hhi']
 
-/-- Fast O(1)-depth `.rodata` word read directly via `getChunked img.rodataChunks k`. -/
 theorem read_bioCryptoImage_rodata_of_chunk (cid : CoreId) (img : BioCryptoImage)
-    (sh : BioSharedState) (hload : bioCryptoImemLoaded img (sh.imems.get cid))
+    (sh : SSt) (hload : bioCryptoImemLoaded img (sh.imems.get cid))
     (hcert : checkBioCryptoImage img = true)
     (hroBase : img.rodataBase = img.textBytes + img.padBytes)
     (hfit : img.rodataBase + img.rodataBytes ≤ 4096)
-    (k : Nat) (w : BitVec 32) (hk : k * 4 < img.rodataBytes)
+    (k : Nat) (w : W32) (hk : k * 4 < img.rodataBytes)
     (hget : getChunked img.rodataChunks k = some w) :
-    bioReadWord32 cid sh (BitVec.ofNat 32 (img.rodataBase + 4 * k)) = w := by
+    bioReadWord32 cid sh (w32 (img.rodataBase + 4 * k)) = w := by
   have hs := checkBioCryptoImage_sound img hcert
   rw [read_bioCryptoImage_rodata cid img sh hload hs.2.2.1 hroBase hs.2.2.2.2.2.1
     (by omega) k (by omega)]
@@ -2151,9 +1930,8 @@ theorem read_bioCryptoImage_rodata_of_chunk (cid : CoreId) (img : BioCryptoImage
   rw [List.getElem?_eq_getElem (by omega)] at hopt
   exact Option.some.inj hopt
 
-/-- Reusable Quartz `qPicoRv32` hardware stream lift for any `c.j +0` (`0xa001#16`) park loop. -/
 theorem qPicoRv32_park_cJ_zero_lift (cid : CoreId) (q : PicoRv32State)
-    (core : BioCoreState) (sh : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool)
+    (core : CSt) (sh : SSt) (envs : Nat → BioCoreEnv) (readys : Nat → Bool)
     (t0 n : Nat) (hlive : BusLive readys) (hrel : CoreBoundaryRel cid q core sh)
     (hnt : core.trapped = false) (hnp : core.pendingWb = none)
     (heven : core.pc &&& ~~~1#32 = core.pc)
@@ -2203,22 +1981,18 @@ private theorem vec4_set_set_same {α : Type} (v : Vec4 α) (i : Fin 4) (x y : �
   cases v
   match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
 
-/-- Any `BioSharedState` whose `eventBits` has bit `k < 24` set satisfies
-`((1#32 <<< k) &&& sh.aggregatedEvents) ≠ 0#32` regardless of `fifoEvents`. -/
-theorem bit_and_aggregatedEvents_ne_zero (sh : BioSharedState) (k : Nat) (hk : k < 24)
+theorem bit_and_aggregatedEvents_ne_zero (sh : SSt) (k : Nat) (hk : k < 24)
     (hbit : sh.eventBits.getLsbD k = true) :
     ((1#32 <<< k) &&& sh.aggregatedEvents) ≠ 0#32 := by
   intro heq
-  have h := congrArg (fun v : BitVec 32 => v.getLsbD k) heq
+  have h := congrArg (fun v : W32 => v.getLsbD k) heq
   simp only [BioSharedState.aggregatedEvents, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
     show k < 32 by omega, decide_true, Bool.true_and, Nat.lt_irrefl, decide_false, Bool.not_false,
     Nat.sub_self, BitVec.getLsbD_append, hk, ↓reduceIte, hbit, BitVec.getLsbD_zero] at h
   exact Bool.false_ne_true h.symm
 
-/-- Lift an inline 3-instruction `wait_ev` sequence (`mv x27,a0; mv a1,x30; mv x29,a0`) directly
-to 3 `BioSystemSteps` on an enabled core when its mask bit is ready in `aggregatedEvents`. -/
 theorem stepSystem_waitEv_inline (cid : CoreId) (sys : BioSystem) (clk : BitVec 30)
-    (pc0 : BitVec 32) (hen : sys.coreEnabled.get cid = true)
+    (pc0 : W32) (hen : sys.coreEnabled.get cid = true)
     (hnt : (sys.cores.get cid).trapped = false) (hnp : (sys.cores.get cid).pendingWb = none)
     (hpc : (sys.cores.get cid).pc = pc0) (heven : pc0 &&& ~~~1#32 = pc0)
     (h0 : bioFetchHalf cid sys.shared pc0 = 0x8daa#16)
@@ -2226,22 +2000,22 @@ theorem stepSystem_waitEv_inline (cid : CoreId) (sys : BioSystem) (clk : BitVec 
     (h4 : bioFetchHalf cid sys.shared (pc0 + 4#32) = 0x8eaa#16)
     (hready : ((sys.cores.get cid).regs.X10 &&& sys.shared.aggregatedEvents) ≠ 0#32) :
     let c := sys.cores.get cid
-    let cEnd : BioCoreState :=
+    let cEnd : CSt :=
       { c with
         pc := pc0 + 6#32
         regs := { c.regs with X11 := sys.shared.aggregatedEvents }
         eventMask := c.regs.X10 }
-    let shEnd : BioSharedState :=
+    let shEnd : SSt :=
       { sys.shared with eventBits := sys.shared.eventBits &&& ~~~(c.regs.X10.extractLsb' 0 24) }
     BioSystemSteps [.coreStep cid clk, .coreStep cid clk, .coreStep cid clk] sys
       { sys with cores := sys.cores.set cid cEnd, shared := shEnd } := by
   let env : BioCoreEnv := { quantum := false, clkCount := clk }
   let c := sys.cores.get cid
-  let c1 : BioCoreState := { c with pc := pc0 + 2#32, eventMask := c.regs.X10 }
-  let c2 : BioCoreState :=
+  let c1 : CSt := { c with pc := pc0 + 2#32, eventMask := c.regs.X10 }
+  let c2 : CSt :=
     { c1 with pc := pc0 + 4#32, regs := { c.regs with X11 := sys.shared.aggregatedEvents } }
-  let cEnd : BioCoreState := { c2 with pc := pc0 + 6#32 }
-  let shEnd : BioSharedState :=
+  let cEnd : CSt := { c2 with pc := pc0 + 6#32 }
+  let shEnd : SSt :=
     { sys.shared with eventBits := sys.shared.eventBits &&& ~~~(c.regs.X10.extractLsb' 0 24) }
   obtain ⟨hs0, _, hok⟩ :=
     stepCore_waitEv_steps cid c sys.shared env env env pc0 hnt hnp hpc heven h0 h2 h4
@@ -2266,10 +2040,8 @@ theorem stepSystem_waitEv_inline (cid : CoreId) (sys : BioSystem) (clk : BitVec 
     simp only [sys2, vec4_set_set_same]
   exact .cons (congrArg Prod.fst hst0) (.cons h1eq (.cons h2eq (.nil _)))
 
-/-- Lift a 4-instruction `wait_ev` subroutine (`mv x27,a0; mv a1,x30; mv x29,a0; ret`) directly
-to 4 `BioSystemSteps` on an enabled core when its mask bit is ready in `aggregatedEvents`. -/
 theorem stepSystem_waitEv_subroutine (cid : CoreId) (sys : BioSystem) (clk : BitVec 30)
-    (pc0 : BitVec 32) (hen : sys.coreEnabled.get cid = true)
+    (pc0 : W32) (hen : sys.coreEnabled.get cid = true)
     (hnt : (sys.cores.get cid).trapped = false) (hnp : (sys.cores.get cid).pendingWb = none)
     (hpc : (sys.cores.get cid).pc = pc0) (heven : pc0 &&& ~~~1#32 = pc0)
     (h0 : bioFetchHalf cid sys.shared pc0 = 0x8daa#16)
@@ -2278,28 +2050,28 @@ theorem stepSystem_waitEv_subroutine (cid : CoreId) (sys : BioSystem) (clk : Bit
     (h6 : bioFetchHalf cid sys.shared (pc0 + 6#32) = 0x8082#16)
     (hready : ((sys.cores.get cid).regs.X10 &&& sys.shared.aggregatedEvents) ≠ 0#32) :
     let c := sys.cores.get cid
-    let cEnd : BioCoreState :=
+    let cEnd : CSt :=
       { c with
         pc := c.regs.X1 &&& ~~~1#32
         regs := { c.regs with X11 := sys.shared.aggregatedEvents }
         eventMask := c.regs.X10 }
-    let shEnd : BioSharedState :=
+    let shEnd : SSt :=
       { sys.shared with eventBits := sys.shared.eventBits &&& ~~~(c.regs.X10.extractLsb' 0 24) }
     BioSystemSteps [.coreStep cid clk, .coreStep cid clk, .coreStep cid clk, .coreStep cid clk] sys
       { sys with cores := sys.cores.set cid cEnd, shared := shEnd } := by
   have h3 := stepSystem_waitEv_inline cid sys clk pc0 hen hnt hnp hpc heven h0 h2 h4 hready
   let c := sys.cores.get cid
-  let c3 : BioCoreState :=
+  let c3 : CSt :=
     { c with
       pc := pc0 + 6#32
       regs := { c.regs with X11 := sys.shared.aggregatedEvents }
       eventMask := c.regs.X10 }
-  let cEnd : BioCoreState :=
+  let cEnd : CSt :=
     { c with
       pc := c.regs.X1 &&& ~~~1#32
       regs := { c.regs with X11 := sys.shared.aggregatedEvents }
       eventMask := c.regs.X10 }
-  let shEnd : BioSharedState :=
+  let shEnd : SSt :=
     { sys.shared with eventBits := sys.shared.eventBits &&& ~~~(c.regs.X10.extractLsb' 0 24) }
   let sys3 : BioSystem := { sys with cores := sys.cores.set cid c3, shared := shEnd }
   let env : BioCoreEnv := { quantum := false, clkCount := clk }
@@ -2317,7 +2089,7 @@ theorem stepSystem_waitEv_subroutine (cid : CoreId) (sys : BioSystem) (clk : Bit
     simp only [sys3, vec4_set_set_same]
     rfl))
 
-private theorem bioIsJump16_of_eq (lo : BitVec 16) (ofs : Int)
+theorem bioIsJump16_of_eq (lo : BitVec 16) (ofs : Int)
     (h16 : lo.extractLsb' 0 2 ≠ 3#2)
     (hdec : bioDecode lo (0#16 ++ lo) =
       some ⟨⟨.JAL .x0 (.int64 (Int64.ofInt ofs))⟩, 2, .x0, .x0, false, false, none⟩) :
@@ -2325,7 +2097,45 @@ private theorem bioIsJump16_of_eq (lo : BitVec 16) (ofs : Int)
   simp only [bioIsJump16, Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq]
   exact ⟨h16, hdec⟩
 
-/-- Verified `_start` jump decode certificates for all 7 multi-core Ed25519 binaries. -/
+theorem fetch_startWord0 (cid : CoreId) (img : BioCryptoImage) {sh : SSt}
+    (h : bioCryptoImemLoaded img (sh.imems.get cid)) (hc : checkBioCryptoImage img = true)
+    (hfit : img.textBytes + img.padBytes ≤ 4096 := by decide)
+    (hpad : (img.textBytes + img.padBytes) % 4 = 0 := by decide)
+    (hb : 4 ≤ img.textBytes := by decide)
+    (h0 : getRegionHalf img.textRegions 0 = some 0x1137#16 := by rfl)
+    (h1 : getRegionHalf img.textRegions 1 = some 0x0000#16 := by rfl) :
+    bioFetchWord32 cid sh 0#32 = 0x00001137#32 :=
+  fetch_bioCryptoImage_word32_of_region cid img sh h hc hfit hpad 0 0x1137#16 0x0000#16
+    (by decide) hb h0 h1
+
+theorem bioRead8_rodata_of_chunks (cid : CoreId) (img : BioCryptoImage) {sh : SSt}
+    (h : bioCryptoImemLoaded img (sh.imems.get cid)) (hc : checkBioCryptoImage img = true)
+    (baseAddr : W32) (off : Nat) (ws : L32)
+    (hb : ∀ k < 8,
+      baseAddr + w32 (4 * k) = w32 (img.rodataBase + 4 * (off + k)))
+    (hws : (List.range 8).map (fun k => getChunked img.rodataChunks (off + k)) = ws.map some)
+    (hro : img.rodataBase = img.textBytes + img.padBytes := by rfl)
+    (hfit : img.rodataBase + img.rodataBytes ≤ 4096 := by decide)
+    (hk : (off + 7) * 4 < img.rodataBytes := by decide) :
+    bioRead8 cid sh baseAddr = ws := by
+  have hlen : ws.length = 8 := by
+    have := congrArg List.length hws
+    simp at this
+    omega
+  apply List.ext_getElem (by simp [bioRead8, hlen])
+  intro k hk1 hk2
+  have h8 : k < 8 := by
+    simp [bioRead8] at hk1
+    exact hk1
+  have hg : getChunked img.rodataChunks (off + k) = some (ws[k]'hk2) := by
+    have hidx := congrArg (fun l => l[k]?) hws
+    simp only [List.getElem?_map, List.getElem?_range h8, List.getElem?_eq_getElem hk2,
+      Option.map_some] at hidx
+    exact Option.some.inj hidx
+  simp only [bioRead8, List.getElem_map, List.getElem_range]
+  rw [hb k h8]
+  exact read_bioCryptoImage_rodata_of_chunk cid img sh h hc hro hfit (off + k) _ (by omega) hg
+
 theorem bioIsJump16_3c0 : bioIsJump16 0xad01#16 1552 = true := bioIsJump16_of_eq _ _ (by decide) rfl
 theorem bioIsJump16_3c1 : bioIsJump16 0xa345#16 1440 = true := bioIsJump16_of_eq _ _ (by decide) rfl
 theorem bioIsJump16_3c2 : bioIsJump16 0xab69#16 1434 = true := bioIsJump16_of_eq _ _ (by decide) rfl
@@ -2334,7 +2144,7 @@ theorem bioIsJump16_4c1 : bioIsJump16 0xa54d#16 1698 = true := bioIsJump16_of_eq
 theorem bioIsJump32_4c2 : bioIsJump32 0x4a10006f#32 3232 = true := by
   simp only [bioIsJump32, Bool.and_eq_true, decide_eq_true_eq]
   refine ⟨by decide, ?_⟩
-  rw [show (0x4a10006f#32 : BitVec 32).extractLsb' 0 16 = 0x006f#16 by decide,
+  rw [show (0x4a10006f#32 : W32).extractLsb' 0 16 = 0x006f#16 by decide,
       show Int64.ofInt 3232 = (3232 : Int64) by decide]
   rfl
 theorem bioIsJump16_4c3 : bioIsJump16 0xa59d#16 1638 = true := bioIsJump16_of_eq _ _ (by decide) rfl

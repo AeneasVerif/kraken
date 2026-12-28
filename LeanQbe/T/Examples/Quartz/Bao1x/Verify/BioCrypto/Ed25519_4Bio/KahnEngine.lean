@@ -6,28 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.KahnExec
 
-/-!
-# Generalized 4-Core Kahn Engine, Communication Projection & Epoch Composition
-  (`Ed25519_4Bio.KahnEngine`)
-
-Zero-Kraken-TCB multi-core Kahn infrastructure extending `KahnExec` for exact RTL-cycle-balanced
-4-core BIO firmware (where per-core PC lengths inside cycle-balanced `addsub_ct` / `c2_madd`
-branches may vary by 1–2 instructions while communication traces and PicoRV32 RTL cycle counts
-remain 100% secret-independent):
-1. `Ed4KahnSpec`: generalized 4-core Kahn spec yielding arbitrary-interleaving `Ed4KahnInv`,
-   constructive `.coreStep`-only reachability (`ed4Kahn_reaches_done`), `Safely`
-   (`ed4Kahn_safely`), and `LiveRank` fair termination (`ed4Kahn_fair_terminates`) with an
-   automatic view-invariant minimum-remaining-steps rank (`ed4KahnRank`).
-2. `commProj` / `commCount` / `liftCommSched`: projects full ~80k-step instruction traces onto
-   their pure communication-op streams (`BioIoOp.isComm`), automatically lifting any
-   communication-level invariant and schedule back to full instruction-level `BioSystemSteps`.
-3. `KahnEpoch` & `KahnEpoch.seq`: compositional barrier-delimited epoch combinator so each
-   phase (`Phase 1`, `madd_lo + pt_dbl`, `madd_hi`, `madd_lo_final`, `Phase 4 + 5`) is verified
-   in isolation and composed sequentially under full arbitrary interleaving.
-4. `FifoWindow` & `evBit_and_aggregatedEvents`: reusable SPSC FIFO-window and 24-bit hardware
-   event lemmas.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio
@@ -42,12 +20,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 
 /-! ## 1. Generalized 4-Core Kahn Spec (`Ed4KahnSpec`) -/
 
-/-- **Generalized 4-Core Kahn Execution Specification (`Ed4KahnSpec`):**
-Same zero-Kraken-TCB safety/liveness core as `Kahn4CoreSpec`, allowing `waveSched` and trace
-lengths to vary by branch-balanced `c.nop`s while keeping exact arbitrary-interleaving safety,
-constructive `.coreStep`-only reachability, `Safely`, and `LiveRank` fair termination. -/
 structure Ed4KahnSpec (Inp : Type) (imemPred : Vec4 Imem → Prop) (validInp : Inp → Prop)
-    (feedInputs : Inp → BioSystem → BioSystem) (expectedOut : Inp → List (BitVec 32)) where
+    (feedInputs : Inp → BioSystem → BioSystem) (expectedOut : Inp → L32) where
   coreImemOk : CoreId → Imem → Prop
   imemPred_iff : ∀ imems : Vec4 Imem, (∀ cid : CoreId, coreImemOk cid (imems.get cid)) ↔
     imemPred imems
@@ -55,9 +29,9 @@ structure Ed4KahnSpec (Inp : Type) (imemPred : Vec4 Imem → Prop) (validInp : I
     (feedInputs inp bio0).cores = bio0.cores ∧
     (feedInputs inp bio0).coreEnabled = bio0.coreEnabled ∧
     (feedInputs inp bio0).shared.imems = bio0.shared.imems
-  endPc : CoreId → BitVec 32
-  tr : Inp → CoreId → List (BitVec 32 × BioIoOp)
-  coreAt : Inp → CoreId → Nat → BioCoreState → Imem → Prop
+  endPc : CoreId → W32
+  tr : Inp → CoreId → IoTr
+  coreAt : Inp → CoreId → Nat → CSt → Imem → Prop
   coreAt_init : ∀ inp bio0 cid, validInp inp → CryptoBioReadyState 15#4 imemPred bio0 →
     coreAt inp cid 0 ((feedInputs inp bio0).cores.get cid)
       ((feedInputs inp bio0).shared.imems.get cid)
@@ -71,7 +45,7 @@ structure Ed4KahnSpec (Inp : Type) (imemPred : Vec4 Imem → Prop) (validInp : I
   coreAt_end : ∀ inp cid c im, validInp inp →
     coreAt inp cid (tr inp cid).length c im →
     CoreEndState cid c im ∧ c.pc = endPc cid
-  commInv : Inp → Vec4 Nat → BioSharedState → Prop
+  commInv : Inp → Vec4 Nat → SSt → Prop
   comm_eq : ∀ inp p sh₁ sh₂, SharedCommStateEq sh₁ sh₂ → commInv inp p sh₁ → commInv inp p sh₂
   comm_init : ∀ inp bio0, validInp inp → CryptoBioReadyState 15#4 imemPred bio0 →
     commInv inp ⟨0, 0, 0, 0⟩ (feedInputs inp bio0).shared
@@ -106,9 +80,8 @@ structure Ed4KahnSpec (Inp : Type) (imemPred : Vec4 Imem → Prop) (validInp : I
   wave_reaches_c0_end : ∀ inp, validInp inp →
     (schedProgress (waveSched inp) ⟨0, 0, 0, 0⟩).get 0 = (tr inp 0).length
 
-/-- Core states match progress vector `p` under `spec : Ed4KahnSpec`. -/
 def Ed4KahnAt {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Ed4KahnSpec Inp imemPred validInp feedInputs expectedOut)
     (inp : Inp) (p : Vec4 Nat) (bio : BioSystem) : Prop :=
   validInp inp ∧
@@ -117,22 +90,19 @@ def Ed4KahnAt {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → P
   spec.commInv inp p bio.shared ∧
   ∀ cid : CoreId, spec.coreAt inp cid (p.get cid) (bio.cores.get cid) (bio.shared.imems.get cid)
 
-/-- Existential arbitrary-interleaving invariant for `Ed4KahnSpec`. -/
 def Ed4KahnInv {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Ed4KahnSpec Inp imemPred validInp feedInputs expectedOut)
     (inp : Inp) (bio : BioSystem) : Prop :=
   ∃ p : Vec4 Nat, Ed4KahnAt spec inp p bio
 
-/-- Total remaining steps across all 4 cores at progress `p`. -/
 noncomputable def ed4KahnRem {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Ed4KahnSpec Inp imemPred validInp feedInputs expectedOut)
     (inp : Inp) (p : Vec4 Nat) : Nat :=
   ((spec.tr inp 0).length - p.get 0) + ((spec.tr inp 1).length - p.get 1) +
   ((spec.tr inp 2).length - p.get 2) + ((spec.tr inp 3).length - p.get 3)
 
-/-- Bounded minimum natural number `≤ bound` satisfying `P` (falls back to `bound`). -/
 noncomputable def findMin (P : Nat → Prop) : Nat → Nat
   | 0 => 0
   | n + 1 =>
@@ -198,9 +168,8 @@ private theorem findMin_congr {P Q : Nat → Prop} :
     · have hp : ¬ P (findMin Q n) := fun h => hm ((hiff _ (by omega)).mp h)
       simp only [hp, hm, ↓reduceIte]
 
-/-- Minimum remaining step count across all valid progress vectors matching `bio`. -/
 noncomputable def ed4KahnRank {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Ed4KahnSpec Inp imemPred validInp feedInputs expectedOut)
     (inp : Inp) (bio : BioSystem) : Nat :=
   let maxRem := (spec.tr inp 0).length + (spec.tr inp 1).length +
@@ -234,7 +203,7 @@ private theorem mask15_enabled' (bio : BioSystem)
 section Ed4KahnSection
 
 variable {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-  {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+  {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
   (spec : Ed4KahnSpec Inp imemPred validInp feedInputs expectedOut)
 
 private theorem ed4KahnAt_viewEq {inp : Inp} {p : Vec4 Nat} {s₁ s₂ : BioSystem}
@@ -286,7 +255,7 @@ private theorem ed4KahnAt_unblocked_step {inp : Inp} {p : Vec4 Nat} {bio : BioSy
       let r := stepCore cid (bio.cores.get cid) bio.shared { clkCount := clk }
       { bio with cores := bio.cores.set cid r.1, shared := r.2.1 } := by
     simp [stepSystem, hen]
-  have hother : ∀ (c' : BioCoreState) (sh' : BioSharedState),
+  have hother : ∀ (c' : CSt) (sh' : SSt),
       (∀ o : CoreId, o ≠ cid → sh'.imems.get o = bio.shared.imems.get o) →
       spec.coreAt inp cid (p.get cid + 1) c' (sh'.imems.get cid) →
       ∀ o : CoreId, spec.coreAt inp o ((p.set cid (p.get cid + 1)).get o)
@@ -517,7 +486,7 @@ theorem ed4Kahn_done_mono (inp : Inp) (bio : BioSystem) (ev : BioEvent)
   by_cases h0 : cid = 0
   · subst h0
     simpa [Core4Done, stepSystem_coreStep_trapped_eq bio 0 clk hDone] using hDone
-  · simp only [Core4Done, stepSystem, hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  · simp_ite [Core4Done, stepSystem, hen, Bool.not_true]
     rw [Vec4.get_set_of_ne _ h0]
     exact hDone
 
@@ -557,7 +526,6 @@ theorem ed4Kahn_reaches_done (inp : Inp) (bio0 : BioSystem)
   trivial
 
 include spec in
-/-- Arbitrary-interleaving `Safely` theorem for any `Ed4KahnSpec`. -/
 theorem ed4Kahn_safely {inp : Inp} {bio0 : BioSystem}
     (hI : validInp inp) (hR : CryptoBioReadyState 15#4 imemPred bio0) :
     Safely cryptoEnvStepTrans
@@ -573,7 +541,6 @@ theorem ed4Kahn_safely {inp : Inp} {bio0 : BioSystem}
       (fun _ => .inr ⟨Ed4KahnInv spec inp,
         fun _ hEv => ed4Kahn_step_preserves spec inp y _ hy hEv, fun _ => id⟩)⟩
 
-/-- `LiveRank` fair termination for any `Ed4KahnSpec` using `ed4KahnRank`. -/
 theorem ed4Kahn_fair_terminates {inp : Inp} {bio0 : BioSystem}
     (hI : validInp inp) (hR : CryptoBioReadyState 15#4 imemPred bio0)
     (tr : Nat → BioSystem) (evs : Nat → BioEvent)
@@ -641,23 +608,16 @@ theorem ed4Kahn_fair_terminates {inp : Inp} {bio0 : BioSystem}
   have hOut := ed4Kahn_done_exact_output spec inp (tr i) ⟨p, hp⟩ hDone
   exact ⟨hDone, hOut.1, hOut.2.2⟩
 
-/-- Predicate asserting that communication op `op` is currently enabled (unblocked) in `sh`. -/
-@[expose] def CommOpEnabled (op : BioIoOp) (sh : BioSharedState) : Prop :=
+@[expose] def CommOpEnabled (op : BioIoOp) (sh : SSt) : Prop :=
   match op with
   | .fifoPush fid _ | .fifoPushAny fid => (sh.fifos.get fid).writable = true
   | .fifoPop fid _ => (sh.fifos.get fid).readable = true
   | .evWait mask => (mask &&& sh.aggregatedEvents) ≠ 0#32
   | _ => True
 
-/-- Per-core scheduler fairness: every BIO core `cid : CoreId` is scheduled infinitely often. -/
 @[expose] def CoreFair (evs : Nat → BioEvent) : Prop :=
   ∀ cid : CoreId, ∀ i : Nat, ∃ j, i ≤ j ∧ ∃ clk, evs j = .coreStep cid clk
 
-/-- **Real Per-Core Fairness Liveness (`ed4Kahn_fair_terminates_of_coreFair`):**
-Given a progress witness (`hProg`) picking an unblocked core `cid` at every unfinished progress
-vector `p`, standard per-core scheduler fairness (`CoreFair`) guarantees termination to `Core4Done`
-with exact output `expectedOut inp`, `FIFO3.length = 1`, and clean auxiliary cores
-(`∀ c ≠ 0, trapped = false`) — with ZERO rank-decrease fairness assumption! -/
 theorem ed4Kahn_fair_terminates_of_coreFair {inp : Inp} {bio0 : BioSystem}
     (hI : validInp inp) (hR : CryptoBioReadyState 15#4 imemPred bio0)
     (hProg : ∀ p, (∀ c, p.get c ≤ (spec.tr inp c).length) →
@@ -677,7 +637,8 @@ theorem ed4Kahn_fair_terminates_of_coreFair {inp : Inp} {bio0 : BioSystem}
   let maxRem := (spec.tr inp 0).length + (spec.tr inp 1).length +
     (spec.tr inp 2).length + (spec.tr inp 3).length
   have hRemLe : ∀ p, ed4KahnRem spec inp p ≤ maxRem := fun _ => by
-    unfold ed4KahnRem; omega
+    unfold ed4KahnRem
+    omega
   have hInv : ∀ i, Ed4KahnInv spec inp (tr i) := fun i => by
     induction i with
     | zero => exact h0 ▸ ed4Kahn_init_ok spec inp bio0 hI hR
@@ -744,7 +705,8 @@ theorem ed4Kahn_fair_terminates_of_coreFair {inp : Inp} {bio0 : BioSystem}
               · exact ⟨3, h3⟩
               · exfalso
                 have := hp.2.2.1 0; have := hp.2.2.1 1; have := hp.2.2.1 2; have := hp.2.2.1 3
-                unfold ed4KahnRem at hPos0; omega
+                unfold ed4KahnRem at hPos0
+                omega
       obtain ⟨cid, hk, hEn⟩ := hProg p hp.2.2.1 hex
       have hStay : ∀ k, Ed4KahnAt spec inp p (tr (i0 + k)) := by
         intro k
@@ -802,37 +764,33 @@ end Ed4KahnSection
 
 @[expose] public section
 
-/-- Whether a `BioIoOp` interacts with shared FIFOs, event bits, or halts core 0. -/
 def BioIoOp.isComm : BioIoOp → Bool
   | .pure | .readClk => false
   | _ => true
 
-/-- Projection of a full PC+IO trace onto its communication/sync operations only. -/
-noncomputable def commProj (tr : List (BitVec 32 × BioIoOp)) : List BioIoOp :=
+noncomputable def commProj (tr : IoTr) : List BioIoOp :=
   (tr.map Prod.snd).filter BioIoOp.isComm
 
-/-- Number of communication operations retired in the first `k` steps of `tr`. -/
-noncomputable def commCount (tr : List (BitVec 32 × BioIoOp)) (k : Nat) : Nat :=
+noncomputable def commCount (tr : IoTr) (k : Nat) : Nat :=
   (commProj (tr.take k)).length
 
-/-- Vector of retired communication counts across all 4 cores at progress `p`. -/
-noncomputable def vec4CommCount (tr : CoreId → List (BitVec 32 × BioIoOp)) (p : Vec4 Nat) :
+noncomputable def vec4CommCount (tr : CoreId → IoTr) (p : Vec4 Nat) :
     Vec4 Nat :=
   ⟨commCount (tr 0) (p.get 0), commCount (tr 1) (p.get 1),
    commCount (tr 2) (p.get 2), commCount (tr 3) (p.get 3)⟩
 
-theorem commProj_append (t1 t2 : List (BitVec 32 × BioIoOp)) :
+theorem commProj_append (t1 t2 : IoTr) :
     commProj (t1 ++ t2) = commProj t1 ++ commProj t2 := by
   simp only [commProj, List.map_append, List.filter_append]
 
-theorem commCount_zero (tr : List (BitVec 32 × BioIoOp)) : commCount tr 0 = 0 := by
+theorem commCount_zero (tr : IoTr) : commCount tr 0 = 0 := by
   simp [commCount, commProj]
 
-theorem commCount_full (tr : List (BitVec 32 × BioIoOp)) :
+theorem commCount_full (tr : IoTr) :
     commCount tr tr.length = (commProj tr).length := by
   simp [commCount]
 
-theorem commCount_le_len (tr : List (BitVec 32 × BioIoOp)) (k : Nat) :
+theorem commCount_le_len (tr : IoTr) (k : Nat) :
     commCount tr k ≤ (commProj tr).length := by
   have hsp : tr.take k ++ tr.drop k = tr := List.take_append_drop k tr
   have hl : (commProj (tr.take k ++ tr.drop k)).length =
@@ -842,14 +800,14 @@ theorem commCount_le_len (tr : List (BitVec 32 × BioIoOp)) (k : Nat) :
   unfold commCount
   omega
 
-theorem commCount_succ_nonComm {tr : List (BitVec 32 × BioIoOp)} {k : Nat}
+theorem commCount_succ_nonComm {tr : IoTr} {k : Nat}
     (hk : k < tr.length) (h : (tr[k]'hk).2.isComm = false) :
     commCount tr (k + 1) = commCount tr k := by
   unfold commCount
   rw [List.take_succ_eq_append_getElem hk, commProj_append]
   simp [commProj, h]
 
-theorem commCount_succ_comm {tr : List (BitVec 32 × BioIoOp)} {k : Nat}
+theorem commCount_succ_comm {tr : IoTr} {k : Nat}
     (hk : k < tr.length) (h : (tr[k]'hk).2.isComm = true) :
     ∃ hq : commCount tr k < (commProj tr).length,
       (commProj tr)[commCount tr k]'hq = (tr[k]'hk).2 ∧
@@ -865,7 +823,7 @@ theorem commCount_succ_comm {tr : List (BitVec 32 × BioIoOp)} {k : Nat}
     rwa [hsp] at h1
   have hq : commCount tr k < (commProj tr).length := by
     rw [hproj]
-    simp only [commCount, List.length_append, List.length_cons, List.length_nil]
+    simp_len [commCount]
     omega
   refine ⟨hq, ?_, ?_⟩
   · have hproj2 : commProj tr =
@@ -883,13 +841,13 @@ theorem commCount_succ_comm {tr : List (BitVec 32 × BioIoOp)} {k : Nat}
     rw [List.take_succ_eq_append_getElem hk, commProj_append]
     simp [commProj, h]
 
-theorem vec4CommCount_get (tr : CoreId → List (BitVec 32 × BioIoOp)) (p : Vec4 Nat) (c : CoreId) :
+theorem vec4CommCount_get (tr : CoreId → IoTr) (p : Vec4 Nat) (c : CoreId) :
     (vec4CommCount tr p).get c = commCount (tr c) (p.get c) := by
   rcases c with ⟨n, hn⟩
   match n, hn with
   | 0, _ | 1, _ | 2, _ | 3, _ => rfl
 
-theorem vec4CommCount_set_eq (tr : CoreId → List (BitVec 32 × BioIoOp)) (p : Vec4 Nat)
+theorem vec4CommCount_set_eq (tr : CoreId → IoTr) (p : Vec4 Nat)
     (cid : CoreId) (v : Nat) :
     vec4CommCount tr (p.set cid v) = (vec4CommCount tr p).set cid (commCount (tr cid) v) := by
   rcases p with ⟨p0, p1, p2, p3⟩
@@ -897,9 +855,8 @@ theorem vec4CommCount_set_eq (tr : CoreId → List (BitVec 32 × BioIoOp)) (p : 
   match n, hn with
   | 0, _ | 1, _ | 2, _ | 3, _ => rfl
 
-/-- Step-soundness obligation for a single communication op `op` at progress `q`. -/
 def CommOpStepOk (op : BioIoOp) (cid : CoreId) (q : Vec4 Nat) (len0 : Nat)
-    (sh : BioSharedState) (Next : BioSharedState → Prop) : Prop :=
+    (sh : SSt) (Next : SSt → Prop) : Prop :=
   match op with
   | .pure | .readClk => Next sh
   | .fifoPush fid val =>
@@ -917,17 +874,15 @@ def CommOpStepOk (op : BioIoOp) (cid : CoreId) (q : Vec4 Nat) (len0 : Nat)
   | .evWait mask => (mask &&& sh.aggregatedEvents) ≠ 0#32 → Next sh
   | .halt => cid = 0 ∧ q.get 0 + 1 = len0 ∧ Next sh
 
-/-- Predicate asserting that communication op `op` is currently blocked in `sh`. -/
-def CommOpBlocked (op : BioIoOp) (sh : BioSharedState) : Prop :=
+def CommOpBlocked (op : BioIoOp) (sh : SSt) : Prop :=
   match op with
   | .fifoPush fid _ | .fifoPushAny fid => (sh.fifos.get fid).writable = false
   | .fifoPop fid _ => (sh.fifos.get fid).readable = false
   | .evWait mask => (mask &&& sh.aggregatedEvents) = 0#32
   | _ => False
 
-/-- Predicate asserting that every communication step in `sched` retires cleanly. -/
 def CommSchedUnblocked (ops : CoreId → List BioIoOp)
-    (Inv : Vec4 Nat → BioSharedState → Prop) :
+    (Inv : Vec4 Nat → SSt → Prop) :
     List CoreId → Vec4 Nat → Prop
   | [], _ => True
   | cid :: rest, q =>
@@ -940,16 +895,14 @@ def CommSchedUnblocked (ops : CoreId → List BioIoOp)
         | _ => True) ∧
       CommSchedUnblocked ops Inv rest (q.set cid (q.get cid + 1))
 
-/-- Number of consecutive leading non-communication steps in `tr` starting at index `k`. -/
-noncomputable def purePrefixLen (tr : List (BitVec 32 × BioIoOp)) (k : Nat) : Nat :=
+noncomputable def purePrefixLen (tr : IoTr) (k : Nat) : Nat :=
   go (tr.drop k)
 where
-  go : List (BitVec 32 × BioIoOp) → Nat
+  go : IoTr → Nat
     | [] => 0
     | e :: rest => if e.2.isComm then 0 else go rest + 1
 
-/-- Lift a communication-op schedule `cs` onto full instruction traces `tr`. -/
-noncomputable def liftCommSchedAux (tr : CoreId → List (BitVec 32 × BioIoOp)) :
+noncomputable def liftCommSchedAux (tr : CoreId → IoTr) :
     List CoreId → Vec4 Nat → List CoreId
   | [], p =>
     List.replicate ((tr 0).length - p.get 0) 0 ++
@@ -961,8 +914,7 @@ noncomputable def liftCommSchedAux (tr : CoreId → List (BitVec 32 × BioIoOp))
     List.replicate (nPure + 1) cid ++
       liftCommSchedAux tr rest (p.set cid (p.get cid + nPure + 1))
 
-/-- Lift a complete communication schedule `cs` from `⟨0,0,0,0⟩` to full instruction traces `tr`. -/
-noncomputable def liftCommSched (tr : CoreId → List (BitVec 32 × BioIoOp)) (cs : List CoreId) :
+noncomputable def liftCommSched (tr : CoreId → IoTr) (cs : List CoreId) :
     List CoreId :=
   liftCommSchedAux tr cs ⟨0, 0, 0, 0⟩
 
@@ -983,8 +935,8 @@ private theorem schedProgress_replicate (n : Nat) (cid : CoreId) (p : Vec4 Nat) 
     congr 1
     omega
 
-private theorem schedUnblocked_append {tr : CoreId → List (BitVec 32 × BioIoOp)}
-    {CommInv : Vec4 Nat → BioSharedState → Prop} {s1 s2 : List CoreId} {p : Vec4 Nat}
+private theorem schedUnblocked_append {tr : CoreId → IoTr}
+    {CommInv : Vec4 Nat → SSt → Prop} {s1 s2 : List CoreId} {p : Vec4 Nat}
     (h1 : SchedUnblocked tr CommInv s1 p)
     (h2 : SchedUnblocked tr CommInv s2 (schedProgress s1 p)) :
     SchedUnblocked tr CommInv (s1 ++ s2) p := by
@@ -994,7 +946,7 @@ private theorem schedUnblocked_append {tr : CoreId → List (BitVec 32 × BioIoO
     rcases h1 with ⟨hk, hg, hr⟩
     exact ⟨hk, hg, ih hr h2⟩
 
-private theorem purePrefixLen_go_spec (xs : List (BitVec 32 × BioIoOp)) :
+private theorem purePrefixLen_go_spec (xs : IoTr) :
     purePrefixLen.go xs ≤ xs.length ∧
     (∀ i, i < purePrefixLen.go xs →
       ∃ hi : i < xs.length, (xs[i]'hi).2.isComm = false) ∧
@@ -1009,7 +961,7 @@ private theorem purePrefixLen_go_spec (xs : List (BitVec 32 × BioIoOp)) :
     · simp only [hc, ↓reduceIte]
       exact ⟨Nat.zero_le _, fun _ hi => absurd hi (Nat.not_lt_zero _), fun _ => hc⟩
     · have hcf : e.2.isComm = false := Bool.eq_false_iff.mpr hc
-      simp only [hcf, Bool.false_eq_true, ↓reduceIte]
+      simp_ite [hcf]
       rcases ih with ⟨hle, hall, hlast⟩
       refine ⟨by simp; omega, fun i hi => ?_, fun hlt => ?_⟩
       · cases i with
@@ -1019,7 +971,7 @@ private theorem purePrefixLen_go_spec (xs : List (BitVec 32 × BioIoOp)) :
           exact ⟨by simp; omega, hfl⟩
       · exact hlast (by simp at hlt; omega)
 
-private theorem purePrefixLen_spec (tr : List (BitVec 32 × BioIoOp)) {k : Nat} (hk : k ≤
+private theorem purePrefixLen_spec (tr : IoTr) {k : Nat} (hk : k ≤
     tr.length) :
     let n := purePrefixLen tr k
     k + n ≤ tr.length ∧
@@ -1062,8 +1014,8 @@ private theorem purePrefixLen_spec (tr : List (BitVec 32 × BioIoOp)) {k : Nat} 
     rw [heq, commCount_full] at hc
     omega
 
-private theorem schedUnblocked_pure_run {tr : CoreId → List (BitVec 32 × BioIoOp)}
-    {CommInv : Vec4 Nat → BioSharedState → Prop} (cid : CoreId) (p : Vec4 Nat) (n : Nat)
+private theorem schedUnblocked_pure_run {tr : CoreId → IoTr}
+    {CommInv : Vec4 Nat → SSt → Prop} (cid : CoreId) (p : Vec4 Nat) (n : Nat)
     (hle : p.get cid + n ≤ (tr cid).length)
     (hpure : ∀ j, j < n →
       ∃ hj : p.get cid + j < (tr cid).length, ((tr cid)[p.get cid + j]'hj).2.isComm = false) :
@@ -1087,11 +1039,9 @@ private theorem schedUnblocked_pure_run {tr : CoreId → List (BitVec 32 × BioI
 
 public section
 
-/-- Lift a complete unblocked communication schedule `cs` to an unblocked full-trace schedule
-retiring EVERY instruction of ALL 4 cores. -/
 theorem liftCommSched_unblocked_complete
-    (tr : CoreId → List (BitVec 32 × BioIoOp))
-    (CommInv : Vec4 Nat → BioSharedState → Prop)
+    (tr : CoreId → IoTr)
+    (CommInv : Vec4 Nat → SSt → Prop)
     (cs : List CoreId)
     (hunb : CommSchedUnblocked (fun c => commProj (tr c)) CommInv cs ⟨0, 0, 0, 0⟩)
     (hcomp : schedProgress cs ⟨0, 0, 0, 0⟩ =
@@ -1146,7 +1096,8 @@ theorem liftCommSched_unblocked_complete
       ((tr 0).length - p.get 0) (by have := hle 0; omega) (hRemPure 0)
     let p1 := schedProgress (List.replicate ((tr 0).length - p.get 0) 0) p
     have hp1 : p1 = p.set 0 (tr 0).length := by
-      dsimp only [p1]; rw [schedProgress_replicate, Nat.add_sub_of_le (hle 0)]
+      dsimp only [p1]
+      rw [schedProgress_replicate, Nat.add_sub_of_le (hle 0)]
     have h1 := schedUnblocked_pure_run (tr := tr) (CommInv := CommInv) 1 p1
       ((tr 1).length - p.get 1)
       (by rw [hp1, Vec4.get_set_of_ne _ (by decide)]; have := hle 1; omega)
@@ -1234,8 +1185,11 @@ theorem liftCommSched_unblocked_complete
     have hleNext : ∀ c : CoreId, pNext.get c ≤ (tr c).length := by
       intro c
       by_cases hc : c = cid
-      · subst hc; rw [Vec4.get_set_same]; omega
-      · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]; exact hle c
+      · subst hc
+        rw [Vec4.get_set_same]
+        omega
+      · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]
+        exact hle c
     have ⟨hRestUnb, hRestProg⟩ := ih pNext hleNext (hCcNext ▸ hrest) (by
       rw [hCcNext]
       simpa [schedProgress] using hfull)
@@ -1258,15 +1212,11 @@ end
 
 @[expose] public section
 
-/-- **Barrier-Delimited 4-Core Kahn Epoch (`KahnEpoch`):**
-Verifies one phase of 4-core communication traces `(ops 0..3)` from `pre` to `post` under full
-arbitrary interleaving, with a strict barrier `barrier_blocks` preventing any early-finishing
-core from entering the next epoch before all 4 cores finish this one. -/
 structure KahnEpoch where
   ops : CoreId → List BioIoOp
-  pre : BioSharedState → Prop
-  post : BioSharedState → Prop
-  inv : Vec4 Nat → BioSharedState → Prop
+  pre : SSt → Prop
+  post : SSt → Prop
+  inv : Vec4 Nat → SSt → Prop
   inv_eq : ∀ q sh₁ sh₂, SharedCommStateEq sh₁ sh₂ → inv q sh₁ → inv q sh₂
   inv_init : ∀ sh, pre sh → inv ⟨0, 0, 0, 0⟩ sh
   inv_step : ∀ q sh cid (hk : q.get cid < (ops cid).length),
@@ -1288,16 +1238,13 @@ structure KahnEpoch where
     ∃ (cid : CoreId) (hk : q.get cid < (ops cid).length),
       ∀ sh, inv q sh → CommOpEnabled ((ops cid)[q.get cid]'hk) sh
 
-/-- Subtract fixed epoch lengths `e1.ops` from `q`. -/
 noncomputable def vec4SubLens (q : Vec4 Nat) (ops : CoreId → List BioIoOp) : Vec4 Nat :=
   ⟨q.get 0 - (ops 0).length, q.get 1 - (ops 1).length,
    q.get 2 - (ops 2).length, q.get 3 - (ops 3).length⟩
 
-/-- Total end progress vector of an epoch. -/
 noncomputable def epochEndVec (ops : CoreId → List BioIoOp) : Vec4 Nat :=
   ⟨(ops 0).length, (ops 1).length, (ops 2).length, (ops 3).length⟩
 
-/-- Pointwise `≤` on `Vec4 Nat`. -/
 def Vec4Le (a b : Vec4 Nat) : Prop := ∀ c : CoreId, a.get c ≤ b.get c
 
 end
@@ -1333,31 +1280,35 @@ private theorem vec4SubLens_set (q : Vec4 Nat) (ops : CoreId → List BioIoOp) (
       q2 - (ops 2).length, q3 - (ops 3).length⟩ : Vec4 Nat) =
       ⟨q0 - (ops 0).length + 1, q1 - (ops 1).length,
       q2 - (ops 2).length, q3 - (ops 3).length⟩
-    congr 1; omega
+    congr 1
+    omega
   | 1, _ =>
     change (ops 1).length ≤ q1 at hge
     change (⟨q0 - (ops 0).length, q1 + 1 - (ops 1).length,
       q2 - (ops 2).length, q3 - (ops 3).length⟩ : Vec4 Nat) =
       ⟨q0 - (ops 0).length, q1 - (ops 1).length + 1,
       q2 - (ops 2).length, q3 - (ops 3).length⟩
-    congr 1; omega
+    congr 1
+    omega
   | 2, _ =>
     change (ops 2).length ≤ q2 at hge
     change (⟨q0 - (ops 0).length, q1 - (ops 1).length,
       q2 + 1 - (ops 2).length, q3 - (ops 3).length⟩ : Vec4 Nat) =
       ⟨q0 - (ops 0).length, q1 - (ops 1).length,
       q2 - (ops 2).length + 1, q3 - (ops 3).length⟩
-    congr 1; omega
+    congr 1
+    omega
   | 3, _ =>
     change (ops 3).length ≤ q3 at hge
     change (⟨q0 - (ops 0).length, q1 - (ops 1).length,
       q2 - (ops 2).length, q3 + 1 - (ops 3).length⟩ : Vec4 Nat) =
       ⟨q0 - (ops 0).length, q1 - (ops 1).length,
       q2 - (ops 2).length, q3 - (ops 3).length + 1⟩
-    congr 1; omega
+    congr 1
+    omega
 
 private theorem commOpStepOk_of_blocked {op : BioIoOp} {cid : CoreId} {q : Vec4 Nat}
-    {len0 : Nat} {sh : BioSharedState} {Next : BioSharedState → Prop}
+    {len0 : Nat} {sh : SSt} {Next : SSt → Prop}
     (hb : CommOpBlocked op sh) : CommOpStepOk op cid q len0 sh Next := by
   cases op with
   | fifoPush fid val =>
@@ -1382,7 +1333,7 @@ private theorem commOpStepOk_of_blocked {op : BioIoOp} {cid : CoreId} {q : Vec4 
     exact hb.elim
 
 private theorem commOpStepOk_mono {op : BioIoOp} {cid : CoreId} {q q' : Vec4 Nat}
-    {len0 len0' : Nat} {sh : BioSharedState} {P Q : BioSharedState → Prop}
+    {len0 len0' : Nat} {sh : SSt} {P Q : SSt → Prop}
     (h : CommOpStepOk op cid q len0 sh P)
     (himp : ∀ sh', P sh' → Q sh')
     (hhalt : op = .halt → q.get 0 = q'.get 0 ∧ len0 = len0') :
@@ -1397,7 +1348,7 @@ private theorem commOpStepOk_mono {op : BioIoOp} {cid : CoreId} {q q' : Vec4 Nat
     exact ⟨h.1, hq ▸ hl ▸ h.2.1, himp _ h.2.2⟩
 
 private theorem commSchedUnblocked_shift (e1 e2 : KahnEpoch)
-    (seqInv : Vec4 Nat → BioSharedState → Prop)
+    (seqInv : Vec4 Nat → SSt → Prop)
     (hLift2 : ∀ q sh, Vec4Le (epochEndVec e1.ops) q → seqInv q sh →
       e2.inv (vec4SubLens q e1.ops) sh)
     (s : List CoreId) (q : Vec4 Nat) (hge : Vec4Le (epochEndVec e1.ops) q)
@@ -1425,8 +1376,11 @@ private theorem commSchedUnblocked_shift (e1 e2 : KahnEpoch)
     · have hge' : Vec4Le (epochEndVec e1.ops) (q.set cid (q.get cid + 1)) := by
         intro c
         by_cases hc : c = cid
-        · subst hc; rw [Vec4.get_set_same, epochEndVec_get]; omega
-        · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]; exact hge c
+        · subst hc
+          rw [Vec4.get_set_same, epochEndVec_get]
+          omega
+        · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]
+          exact hge c
       exact ih (q.set cid (q.get cid + 1)) hge' (by
         rw [vec4SubLens_set q e1.ops cid hcidGe]; exact hr)
 
@@ -1441,17 +1395,17 @@ private theorem schedProgress_shift (s : List CoreId) (q : Vec4 Nat) (ops : Core
     have hge' : Vec4Le (epochEndVec ops) (q.set cid (q.get cid + 1)) := by
       intro c
       by_cases hc : c = cid
-      · subst hc; rw [Vec4.get_set_same, epochEndVec_get]; omega
-      · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]; exact hge c
+      · subst hc
+        rw [Vec4.get_set_same, epochEndVec_get]
+        omega
+      · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]
+        exact hge c
     have ⟨h1, h2⟩ := ih (q.set cid (q.get cid + 1)) hge'
     rw [vec4SubLens_set q ops cid hcidGe] at h1
     exact ⟨h1, h2⟩
 
 public section
 
-/-- **Sequential Epoch Composition (`KahnEpoch.seq`):**
-Composes two barrier-delimited epochs `e1` and `e2` under full arbitrary interleaving whenever
-`e1.post → e2.pre`, `e1` contains no `.halt`, and `e1.nextBlocked` covers the first op of `e2`. -/
 noncomputable def KahnEpoch.seq (e1 e2 : KahnEpoch)
     (hLink : ∀ sh, e1.post sh → e2.pre sh)
     (hNoHalt1 : ∀ cid op, op ∈ e1.ops cid → op ≠ .halt)
@@ -1459,7 +1413,7 @@ noncomputable def KahnEpoch.seq (e1 e2 : KahnEpoch)
     (hGate : ∀ cid, e1.nextBlocked cid ((e2.ops cid)[0]'(hNonEmpty2 cid))) :
     KahnEpoch :=
   let seqOps : CoreId → List BioIoOp := fun c => e1.ops c ++ e2.ops c
-  let seqInv : Vec4 Nat → BioSharedState → Prop := fun q sh =>
+  let seqInv : Vec4 Nat → SSt → Prop := fun q sh =>
     (Vec4Le q (epochEndVec e1.ops) ∧ (∃ c, q.get c < (e1.ops c).length) ∧ e1.inv q sh) ∨
     (Vec4Le (epochEndVec e1.ops) q ∧ e2.inv (vec4SubLens q e1.ops) sh)
   { ops := seqOps
@@ -1496,8 +1450,11 @@ noncomputable def KahnEpoch.seq (e1 e2 : KahnEpoch)
           have hle1' : Vec4Le (q.set cid (q.get cid + 1)) (epochEndVec e1.ops) := by
             intro c
             by_cases hc : c = cid
-            · subst hc; rw [Vec4.get_set_same, epochEndVec_get]; omega
-            · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]; exact hle1 c
+            · subst hc
+              rw [Vec4.get_set_same, epochEndVec_get]
+              omega
+            · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]
+              exact hle1 c
           refine commOpStepOk_mono hst (fun sh' hi1' => ?_) (fun hh =>
             absurd hh (hNoHalt1 cid _ (List.getElem_mem hlt1)))
           by_cases hex' : ∃ c, (q.set cid (q.get cid + 1)).get c < (e1.ops c).length
@@ -1551,8 +1508,11 @@ noncomputable def KahnEpoch.seq (e1 e2 : KahnEpoch)
         have hge1' : Vec4Le (epochEndVec e1.ops) (q.set cid (q.get cid + 1)) := by
           intro c
           by_cases hc : c = cid
-          · subst hc; rw [Vec4.get_set_same, epochEndVec_get]; omega
-          · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]; exact hge1 c
+          · subst hc
+            rw [Vec4.get_set_same, epochEndVec_get]
+            omega
+          · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]
+            exact hge1 c
         have hNext : ∀ sh',
             e2.inv ((vec4SubLens q e1.ops).set cid ((vec4SubLens q e1.ops).get cid + 1)) sh' →
             seqInv (q.set cid (q.get cid + 1)) sh' := fun sh' hi2' =>
@@ -1636,7 +1596,9 @@ noncomputable def KahnEpoch.seq (e1 e2 : KahnEpoch)
           · exact ih (q.set c (q.get c + 1))
               (fun o => by
                 by_cases ho : o = c
-                · subst ho; rw [Vec4.get_set_same, epochEndVec_get]; omega
+                · subst ho
+                  rw [Vec4.get_set_same, epochEndVec_get]
+                  omega
                 · rw [Vec4.get_set_of_ne _ (Ne.symm ho)]; exact hle1 o)
               hr1
       have hu1 := h1 e1.sched ⟨0, 0, 0, 0⟩
@@ -1686,7 +1648,8 @@ noncomputable def KahnEpoch.seq (e1 e2 : KahnEpoch)
       · by_cases hle1 : ∀ c, q.get c ≤ (e1.ops c).length
         · obtain ⟨cid, hk1, hen1⟩ := e1.progress q hle1 hex1
           have hk' : q.get cid < (seqOps cid).length := by
-            simp only [seqOps, List.length_append]; omega
+            simp only [seqOps, List.length_append]
+            omega
           refine ⟨cid, hk', fun sh hinv => ?_⟩
           rw [show (seqOps cid)[q.get cid]'hk' = (e1.ops cid)[q.get cid]'hk1 from
             List.getElem_append_left hk1]
@@ -1697,7 +1660,7 @@ noncomputable def KahnEpoch.seq (e1 e2 : KahnEpoch)
             have := hge1 c
             rw [epochEndVec_get] at this
             omega
-        · -- Unreachable progress vector (`∃ c1 < len1` and `∃ c2 > len1`): `seqInv q sh` is False!
+        ·
           rcases hex with ⟨cid, hk⟩
           refine ⟨cid, hk, fun sh hinv => ?_⟩
           exfalso
@@ -1731,7 +1694,8 @@ noncomputable def KahnEpoch.seq (e1 e2 : KahnEpoch)
           simp [vec4SubLens_get]
         rw [hEqOp]
         rcases hinv with ⟨_, ⟨c, hlt⟩, _⟩ | ⟨_, hi2⟩
-        · exfalso; exact hex1 ⟨c, hlt⟩
+        · exfalso
+          exact hex1 ⟨c, hlt⟩
         · exact hen2 sh hi2 }
 
 theorem KahnEpoch.seq_ops (e1 e2 : KahnEpoch)
@@ -1775,7 +1739,7 @@ theorem KahnEpoch.seq_inv_right_of_gt0 (e1 e2 : KahnEpoch)
     (hNH : ∀ cid op, op ∈ e1.ops cid → op ≠ .halt)
     (hNE : ∀ cid, 0 < (e2.ops cid).length)
     (hG : ∀ cid, e1.nextBlocked cid ((e2.ops cid)[0]'(hNE cid)))
-    {q : Vec4 Nat} {sh : BioSharedState}
+    {q : Vec4 Nat} {sh : SSt}
     (hgt : (e1.ops 0).length < q.get 0)
     (hinv : (e1.seq e2 hL hNH hNE hG).inv q sh) :
     Vec4Le (epochEndVec e1.ops) q ∧ e2.inv (vec4SubLens q e1.ops) sh := by
@@ -1787,8 +1751,7 @@ theorem KahnEpoch.seq_inv_right_of_gt0 (e1 e2 : KahnEpoch)
     omega
   · exact hr
 
-/-- Lift a `KahnEpoch`'s communication-level progress witness to full instruction traces `tr`. -/
-theorem commEpoch_progress_lift (tr : CoreId → List (BitVec 32 × BioIoOp)) (e : KahnEpoch)
+theorem commEpoch_progress_lift (tr : CoreId → IoTr) (e : KahnEpoch)
     (hOps : ∀ c, commProj (tr c) = e.ops c) :
     ∀ p, (∀ c, p.get c ≤ (tr c).length) → (∃ c, p.get c < (tr c).length) →
       ∃ (cid : CoreId) (hk : p.get cid < (tr cid).length),
@@ -1839,19 +1802,18 @@ end
 
 @[expose] public section
 
-/-- SPSC FIFO window invariant: `f.entries` equals the exact slice `(xs.take wr).drop rd`. -/
-def FifoWindow (xs : List (BitVec 32)) (rd wr : Nat) (f : BioFifo) : Prop :=
+def FifoWindow (xs : L32) (rd wr : Nat) (f : BioFifo) : Prop :=
   rd ≤ wr ∧ wr ≤ xs.length ∧ f.entries = (xs.take wr).drop rd
 
-theorem fifoWindow_init (xs : List (BitVec 32)) {f : BioFifo} (he : f.entries = []) :
+theorem fifoWindow_init (xs : L32) {f : BioFifo} (he : f.entries = []) :
     FifoWindow xs 0 0 f :=
   ⟨Nat.le_refl 0, Nat.zero_le _, by simp [he]⟩
 
-theorem fifoWindow_full_init (xs : List (BitVec 32)) {f : BioFifo} (he : f.entries = xs) :
+theorem fifoWindow_full_init (xs : L32) {f : BioFifo} (he : f.entries = xs) :
     FifoWindow xs 0 xs.length f :=
   ⟨Nat.zero_le _, Nat.le_refl _, by simp [he]⟩
 
-theorem fifoWindow_push {xs : List (BitVec 32)} {rd wr : Nat} {f : BioFifo}
+theorem fifoWindow_push {xs : L32} {rd wr : Nat} {f : BioFifo}
     (h : FifoWindow xs rd wr f) (hlt : wr < xs.length) (hw : f.writable = true) :
     FifoWindow xs rd (wr + 1) (f.push (xs[wr]'hlt)) := by
   rcases h with ⟨hrw, hwl, hent⟩
@@ -1859,9 +1821,9 @@ theorem fifoWindow_push {xs : List (BitVec 32)} {rd wr : Nat} {f : BioFifo}
   simp only [BioFifo.push, hw, ↓reduceIte, hent]
   rw [List.take_succ_eq_append_getElem hlt, List.drop_append_of_le_length (by simp; omega)]
 
-theorem fifoWindow_pop {xs : List (BitVec 32)} {rd wr : Nat} {f : BioFifo}
+theorem fifoWindow_pop {xs : L32} {rd wr : Nat} {f : BioFifo}
     (h : FifoWindow xs rd wr f) (hr : f.readable = true) :
-    ∃ (hrd : rd < wr) (rest : List (BitVec 32)),
+    ∃ (hrd : rd < wr) (rest : L32),
       f.entries = (xs[rd]'(by rcases h with ⟨_, hwl, _⟩; omega)) :: rest ∧
       FifoWindow xs (rd + 1) wr f.pop.2 := by
   rcases h with ⟨hrw, hwl, hent⟩
@@ -1878,7 +1840,7 @@ theorem fifoWindow_pop {xs : List (BitVec 32)} {rd wr : Nat} {f : BioFifo}
   refine ⟨by omega, hwl, ?_⟩
   simp [BioFifo.pop, hent, hdrop]
 
-theorem fifoWindow_empty {xs : List (BitVec 32)} {rd wr : Nat} {f : BioFifo}
+theorem fifoWindow_empty {xs : L32} {rd wr : Nat} {f : BioFifo}
     (h : FifoWindow xs rd wr f) (heq : rd = wr) :
     f.entries = [] ∧ f.readable = false := by
   rcases h with ⟨_, hwl, hent⟩
@@ -1887,14 +1849,14 @@ theorem fifoWindow_empty {xs : List (BitVec 32)} {rd wr : Nat} {f : BioFifo}
     exact List.drop_eq_nil_of_le (by simp; omega)
   exact ⟨he, by simp [BioFifo.readable, he]⟩
 
-theorem fifoWindow_writable_of_lt {xs : List (BitVec 32)} {rd wr : Nat} {f : BioFifo}
+theorem fifoWindow_writable_of_lt {xs : L32} {rd wr : Nat} {f : BioFifo}
     (h : FifoWindow xs rd wr f) (hlt : wr - rd < bioFifoDepth) :
     f.writable = true := by
   rcases h with ⟨_, hwl, hent⟩
   simp only [BioFifo.writable, hent, List.length_drop, List.length_take, decide_eq_true_eq]
   omega
 
-theorem fifoWindow_readable_of_lt {xs : List (BitVec 32)} {rd wr : Nat} {f : BioFifo}
+theorem fifoWindow_readable_of_lt {xs : L32} {rd wr : Nat} {f : BioFifo}
     (h : FifoWindow xs rd wr f) (hlt : rd < wr) :
     f.readable = true := by
   rcases h with ⟨_, hwl, hent⟩
@@ -1904,9 +1866,7 @@ theorem fifoWindow_readable_of_lt {xs : List (BitVec 32)} {rd wr : Nat} {f : Bio
   simp only [List.length_drop, List.length_take, List.length_nil] at hlen
   omega
 
-/-- Hardware event bit `b < 24` in `sh.eventBits` controls `((1#32 <<< b) &&& sh.aggregatedEvents) ≠
-0`. -/
-theorem evBit_and_aggregatedEvents_ne_zero (sh : BioSharedState) {b : Nat} (hb : b < 24) :
+theorem evBit_and_aggregatedEvents_ne_zero (sh : SSt) {b : Nat} (hb : b < 24) :
     ((1#32 <<< b) &&& sh.aggregatedEvents) ≠ 0#32 ↔ sh.eventBits.getLsbD b = true := by
   constructor
   · intro hne
@@ -1922,31 +1882,29 @@ theorem evBit_and_aggregatedEvents_ne_zero (sh : BioSharedState) {b : Nat} (hb :
         simp only [hb, ↓reduceIte, hbf, Bool.and_false]
       · by_cases hlt : i < b
         · simp [hlt]
-        · have h1 : (1#32 : BitVec 32).getLsbD (i - b) = false := by
+        · have h1 : (1#32 : W32).getLsbD (i - b) = false := by
             cases hsub : i - b with
             | zero => omega
             | succ k =>
-              have : (1#32 : BitVec 32).toNat = 1 := rfl
+              have : (1#32 : W32).toNat = 1 := rfl
               simp [BitVec.getLsbD, this, Nat.testBit, Nat.shiftRight_eq_div_pow,
                 Nat.div_eq_of_lt (Nat.one_lt_pow (Nat.succ_ne_zero k) (by omega : 1 < 2))]
           simp [hlt, h1]
   · intro hbt
     intro hz
-    have hbit := congrArg (fun v : BitVec 32 => v.getLsbD b) hz
+    have hbit := congrArg (fun v : W32 => v.getLsbD b) hz
     have hb32 : b < 32 := by omega
     simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BioSharedState.aggregatedEvents,
       BitVec.getLsbD_append, BitVec.getLsbD_zero, hb, hb32, decide_true, Nat.lt_irrefl,
       decide_false, Bool.not_false, Nat.sub_self,
-      show (1#32 : BitVec 32).getLsbD 0 = true from rfl,
+      show (1#32 : W32).getLsbD 0 = true from rfl,
       Bool.true_and, ↓reduceIte, hbt] at hbit
     cases hbit
 
-/-- Setting bit `b < 24` in `eventBits` via `||| (1#24 <<< b)`. -/
 theorem evBits_or_getLsbD (ev m : BitVec 24) (i : Nat) :
     (ev ||| m).getLsbD i = (ev.getLsbD i || m.getLsbD i) :=
   BitVec.getLsbD_or
 
-/-- Clearing bit `b < 24` in `eventBits` via `&&& ~~~m`. -/
 theorem evBits_and_not_getLsbD (ev m : BitVec 24) {i : Nat} (hi : i < 24) :
     (ev &&& ~~~m).getLsbD i = (ev.getLsbD i && !m.getLsbD i) := by
   simp [hi]

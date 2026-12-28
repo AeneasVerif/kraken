@@ -6,19 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.TraceCtIndep
 
-/-!
-# Compressed IO-Channel Projection & Schedule-Lifting Engine (`Ed25519_3Bio.KahnTokenNet`)
-
-Zero-Kraken-TCB abstraction that strips all `.pure` and `.readClk` steps (~97% of the ~50k
-instructions) from each core's `BioIoOp` trace before proving arbitrary-interleaving `commInv`,
-`comm_step`, and `SchedUnblocked`:
-1. `ioOfTrace` & `ioPos`: exact index correspondence between full per-core traces `tr c` and
-   compressed channel/event traces `io c := ioOfTrace (tr c)`.
-2. `expandIoSched`: deterministic expansion of a compressed IO-level schedule `ioSched` into a
-   full instruction-level `waveSched` satisfying `SchedUnblocked` and reaching all core ends.
-3. Closed-form `ioOfTrace_*` reductions for all verified shared & Core 2 subroutines.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -30,56 +17,52 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 
 /-! ## 1. Compressed IO Trace Projection (`ioOfTrace`, `ioPos`) -/
 
-/-- Whether a `BioIoOp` interacts with shared BIO FIFOs, events, or halt. -/
 def isCommOp : BioIoOp → Bool
   | .pure => false
   | .readClk => false
   | _ => true
 
-/-- Compress a full instruction IO trace to only its shared-channel/event/halt operations. -/
-def ioOfTrace (tr : List (BitVec 32 × BioIoOp)) : List BioIoOp :=
+def ioOfTrace (tr : IoTr) : List BioIoOp :=
   (tr.map Prod.snd).filter isCommOp
 
-/-- Number of shared-channel/event/halt operations executed in the first `k` steps of `tr`. -/
-def ioPos (tr : List (BitVec 32 × BioIoOp)) (k : Nat) : Nat :=
+def ioPos (tr : IoTr) (k : Nat) : Nat :=
   (ioOfTrace (tr.take k)).length
 
-/-- Project a 3-core instruction progress triple `p` to its compressed IO progress triple. -/
-def ioProg (tr : Fin 3 → List (BitVec 32 × BioIoOp)) (p : Nat × Nat × Nat) : Nat × Nat × Nat :=
+def ioProg (tr : Fin 3 → IoTr) (p : Nat × Nat × Nat) : Nat × Nat × Nat :=
   (ioPos (tr 0) p.1, ioPos (tr 1) p.2.1, ioPos (tr 2) p.2.2)
 
 theorem ioOfTrace_nil : ioOfTrace [] = [] := rfl
 
-theorem ioOfTrace_cons (e : BitVec 32 × BioIoOp) (rest : List (BitVec 32 × BioIoOp)) :
+theorem ioOfTrace_cons (e : W32 × BioIoOp) (rest : IoTr) :
     ioOfTrace (e :: rest) =
       if isCommOp e.2 then e.2 :: ioOfTrace rest else ioOfTrace rest := by
   simp only [ioOfTrace, List.map_cons, List.filter_cons]
 
-theorem ioOfTrace_append (a b : List (BitVec 32 × BioIoOp)) :
+theorem ioOfTrace_append (a b : IoTr) :
     ioOfTrace (a ++ b) = ioOfTrace a ++ ioOfTrace b := by
   simp only [ioOfTrace, List.map_append, List.filter_append]
 
-theorem ioPos_zero (tr : List (BitVec 32 × BioIoOp)) : ioPos tr 0 = 0 := rfl
+theorem ioPos_zero (tr : IoTr) : ioPos tr 0 = 0 := rfl
 
-theorem ioPos_length (tr : List (BitVec 32 × BioIoOp)) :
+theorem ioPos_length (tr : IoTr) :
     ioPos tr tr.length = (ioOfTrace tr).length := by
   simp only [ioPos, List.take_length]
 
-theorem ioPos_le (tr : List (BitVec 32 × BioIoOp)) (k : Nat) :
+theorem ioPos_le (tr : IoTr) (k : Nat) :
     ioPos tr k ≤ (ioOfTrace tr).length := by
   have h := congrArg (fun l => (ioOfTrace l).length) (List.take_append_drop k tr).symm
   rw [ioOfTrace_append, List.length_append] at h
   change (ioOfTrace (tr.take k)).length ≤ _
   omega
 
-theorem ioPos_step_of_false (tr : List (BitVec 32 × BioIoOp)) (k : Nat) (hk : k < tr.length)
+theorem ioPos_step_of_false (tr : IoTr) (k : Nat) (hk : k < tr.length)
     (hf : isCommOp (tr[k]'hk).2 = false) :
     ioPos tr (k + 1) = ioPos tr k := by
   simp only [ioPos, List.take_add_one, List.getElem?_eq_getElem hk, Option.toList_some,
     ioOfTrace_append, ioOfTrace_cons, hf, Bool.false_eq_true, ↓reduceIte, ioOfTrace_nil,
     List.length_append, List.length_nil, Nat.add_zero]
 
-theorem ioPos_step_of_true (tr : List (BitVec 32 × BioIoOp)) (k : Nat) (hk : k < tr.length)
+theorem ioPos_step_of_true (tr : IoTr) (k : Nat) (hk : k < tr.length)
     (ht : isCommOp (tr[k]'hk).2 = true) :
     ioPos tr (k + 1) = ioPos tr k + 1 ∧
     ∃ hlt : ioPos tr k < (ioOfTrace tr).length,
@@ -101,7 +84,7 @@ theorem ioPos_step_of_true (tr : List (BitVec 32 × BioIoOp)) (k : Nat) (hk : k 
     simpa only [ioOfTrace_append, ioOfTrace_cons, ht, ↓reduceIte, ioOfTrace_nil] using h
   have hlt : ioPos tr k < (ioOfTrace tr).length := by
     rw [hIo]
-    simp only [ioPos, List.length_append, List.length_cons, List.length_nil]
+    simp_len [ioPos]
     omega
   refine ⟨hStep, hlt, ?_⟩
   have h1 : (ioOfTrace tr)[ioPos tr k]? = some (tr[k]'hk).2 := by
@@ -112,13 +95,13 @@ theorem ioPos_step_of_true (tr : List (BitVec 32 × BioIoOp)) (k : Nat) (hk : k 
   rw [List.getElem?_eq_getElem hlt] at h1
   exact Option.some.inj h1
 
-theorem progGet_ioProg (tr : Fin 3 → List (BitVec 32 × BioIoOp)) (p : Nat × Nat × Nat)
+theorem progGet_ioProg (tr : Fin 3 → IoTr) (p : Nat × Nat × Nat)
     (c : Fin 3) :
     progGet (ioProg tr p) c = ioPos (tr c) (progGet p c) := by
   rcases c with ⟨n, hn⟩
   match n, hn with | 0, _ | 1, _ | 2, _ => rfl
 
-theorem ioProg_inc_of_false (tr : Fin 3 → List (BitVec 32 × BioIoOp)) (p : Nat × Nat × Nat)
+theorem ioProg_inc_of_false (tr : Fin 3 → IoTr) (p : Nat × Nat × Nat)
     (c : Fin 3) (hk : progGet p c < (tr c).length)
     (hf : isCommOp ((tr c)[progGet p c]'hk).2 = false) :
     ioProg tr (progInc p c) = ioProg tr p := by
@@ -137,7 +120,7 @@ theorem ioProg_inc_of_false (tr : Fin 3 → List (BitVec 32 × BioIoOp)) (p : Na
     rw [ioPos_step_of_false (tr 2) p.2.2 hk hf]
     rfl
 
-theorem ioProg_inc_of_true (tr : Fin 3 → List (BitVec 32 × BioIoOp)) (p : Nat × Nat × Nat)
+theorem ioProg_inc_of_true (tr : Fin 3 → IoTr) (p : Nat × Nat × Nat)
     (c : Fin 3) (hk : progGet p c < (tr c).length)
     (ht : isCommOp ((tr c)[progGet p c]'hk).2 = true) :
     ioProg tr (progInc p c) = progInc (ioProg tr p) c := by
@@ -158,19 +141,18 @@ theorem ioProg_inc_of_true (tr : Fin 3 → List (BitVec 32 × BioIoOp)) (p : Nat
 
 /-! ## 2. Compressed-IO Schedule Expansion (`expandIoSched`) & Lifting -/
 
-/-- Number of leading non-comm (`.pure` / `.readClk`) instructions in `l`. -/
-def purePrefixLen : List (BitVec 32 × BioIoOp) → Nat
+def purePrefixLen : IoTr → Nat
   | [] => 0
   | e :: rest => if isCommOp e.2 then 0 else purePrefixLen rest + 1
 
-theorem purePrefixLen_le (l : List (BitVec 32 × BioIoOp)) : purePrefixLen l ≤ l.length := by
+theorem purePrefixLen_le (l : IoTr) : purePrefixLen l ≤ l.length := by
   induction l with
   | nil => exact Nat.le_refl 0
   | cons e rest ih =>
     simp only [purePrefixLen, List.length_cons]
     cases isCommOp e.2 <;> simp <;> omega
 
-theorem purePrefixLen_lt_of_comm (l : List (BitVec 32 × BioIoOp)) (hne : ioOfTrace l ≠ []) :
+theorem purePrefixLen_lt_of_comm (l : IoTr) (hne : ioOfTrace l ≠ []) :
     purePrefixLen l < l.length ∧
     ∀ (hlt : purePrefixLen l < l.length), isCommOp (l[purePrefixLen l]'hlt).2 = true := by
   induction l with
@@ -184,10 +166,10 @@ theorem purePrefixLen_lt_of_comm (l : List (BitVec 32 × BioIoOp)) (hne : ioOfTr
       have hne' : ioOfTrace rest ≠ [] := by
         simpa [ioOfTrace_cons, h] using hne
       obtain ⟨hlt, hcomm⟩ := ih hne'
-      simp only [purePrefixLen, h, Bool.false_eq_true, ↓reduceIte, List.length_cons]
+      simp_ite [purePrefixLen, h, List.length_cons]
       exact ⟨Nat.succ_lt_succ hlt, fun _ => hcomm hlt⟩
 
-theorem purePrefixLen_all_pure (l : List (BitVec 32 × BioIoOp)) (i : Nat)
+theorem purePrefixLen_all_pure (l : IoTr) (i : Nat)
     (hi : i < purePrefixLen l) :
     isCommOp (l[i]'(Nat.lt_of_lt_of_le hi (purePrefixLen_le l))).2 = false := by
   induction l generalizing i with
@@ -198,12 +180,12 @@ theorem purePrefixLen_all_pure (l : List (BitVec 32 × BioIoOp)) (i : Nat)
       simp only [purePrefixLen, h, ↓reduceIte] at hi
       omega
     | false =>
-      simp only [purePrefixLen, h, Bool.false_eq_true, ↓reduceIte] at hi
+      simp_ite [purePrefixLen, h] at hi
       cases i with
       | zero => exact h
       | succ i' => exact ih i' (Nat.lt_of_succ_lt_succ hi)
 
-theorem purePrefixLen_eq_len_of_nil (l : List (BitVec 32 × BioIoOp)) (he : ioOfTrace l = []) :
+theorem purePrefixLen_eq_len_of_nil (l : IoTr) (he : ioOfTrace l = []) :
     purePrefixLen l = l.length := by
   induction l with
   | nil => rfl
@@ -212,12 +194,11 @@ theorem purePrefixLen_eq_len_of_nil (l : List (BitVec 32 × BioIoOp)) (he : ioOf
     | true =>
       simp [ioOfTrace_cons, h] at he
     | false =>
-      simp only [purePrefixLen, h, Bool.false_eq_true, ↓reduceIte, List.length_cons]
+      simp_ite [purePrefixLen, h, List.length_cons]
       rw [ih (by simpa [ioOfTrace_cons, h] using he)]
 
-/-- Unblockedness predicate on compressed IO traces `io : Fin 3 → List BioIoOp`. -/
 def IoSchedUnblocked (io : Fin 3 → List BioIoOp)
-    (IoInv : Nat × Nat × Nat → BioSharedState → Prop) :
+    (IoInv : Nat × Nat × Nat → SSt → Prop) :
     List (Fin 3) → Nat × Nat × Nat → Prop
   | [], _ => True
   | c :: rest, q =>
@@ -230,10 +211,7 @@ def IoSchedUnblocked (io : Fin 3 → List BioIoOp)
         | _ => True) ∧
       IoSchedUnblocked io IoInv rest (progInc q c)
 
-/-- Expand a compressed IO schedule `ioSched` starting from instruction progress `p` into a full
-instruction-level schedule by prepending each core's leading pure run before every comm op and
-appending trailing pure tails at the end. -/
-def expandIoSchedAux (tr : Fin 3 → List (BitVec 32 × BioIoOp)) :
+def expandIoSchedAux (tr : Fin 3 → IoTr) :
     List (Fin 3) → Nat × Nat × Nat → List (Fin 3)
   | [], p =>
     List.replicate ((tr 0).length - p.1) 0 ++
@@ -244,8 +222,7 @@ def expandIoSchedAux (tr : Fin 3 → List (BitVec 32 × BioIoOp)) :
     let p' := schedProgress (List.replicate (k + 1) c) p
     List.replicate (k + 1) c ++ expandIoSchedAux tr rest p'
 
-/-- Full instruction-level schedule expanded from compressed `ioSched`. -/
-def expandIoSched (tr : Fin 3 → List (BitVec 32 × BioIoOp)) (ioSched : List (Fin 3)) :
+def expandIoSched (tr : Fin 3 → IoTr) (ioSched : List (Fin 3)) :
     List (Fin 3) :=
   expandIoSchedAux tr ioSched (0, 0, 0)
 
@@ -253,7 +230,7 @@ private theorem isCommOp_false_disj (op : BioIoOp) (hf : isCommOp op = false) :
     op = .pure ∨ op = .readClk := by
   cases op <;> simp [isCommOp] at hf <;> simp
 
-private theorem ioPos_add_pure_eq (tr : List (BitVec 32 × BioIoOp)) (m : Nat) :
+private theorem ioPos_add_pure_eq (tr : IoTr) (m : Nat) :
     ∀ (k : Nat) (hle : m + k ≤ tr.length),
       (∀ i (hi : i < k), isCommOp (tr[m + i]'(by omega)).2 = false) →
       ioPos tr (m + k) = ioPos tr m := by
@@ -278,7 +255,7 @@ private theorem schedProgress_add_self (c : Fin 3) (n : Nat) (p : Nat × Nat × 
     simpa using hSame
   · simp [h, hOther d h]
 
-private theorem ioProg_replicate_pure (tr : Fin 3 → List (BitVec 32 × BioIoOp))
+private theorem ioProg_replicate_pure (tr : Fin 3 → IoTr)
     (c : Fin 3) (n : Nat) (p : Nat × Nat × Nat)
     (hle : progGet p c + n ≤ (tr c).length)
     (hpure : ∀ i (hi : i < n), isCommOp ((tr c)[progGet p c + i]'(by omega)).2 = false) :
@@ -298,8 +275,8 @@ private theorem ioProg_replicate_pure (tr : Fin 3 → List (BitVec 32 × BioIoOp
   have h2 := hEq 2
   exact Prod.ext h0 (Prod.ext h1 h2)
 
-theorem expandIoSchedAux_spec (tr : Fin 3 → List (BitVec 32 × BioIoOp))
-    (IoInv : Nat × Nat × Nat → BioSharedState → Prop)
+theorem expandIoSchedAux_spec (tr : Fin 3 → IoTr)
+    (IoInv : Nat × Nat × Nat → SSt → Prop)
     (ioSched : List (Fin 3)) (p : Nat × Nat × Nat)
     (hLe : ∀ c : Fin 3, progGet p c ≤ (tr c).length)
     (hUnb : IoSchedUnblocked (fun c => ioOfTrace (tr c)) IoInv ioSched (ioProg tr p))
@@ -553,9 +530,8 @@ theorem expandIoSchedAux_spec (tr : Fin 3 → List (BitVec 32 × BioIoOp))
         change p.2.2 + k < (tr 2).length at hkLt
         omega
 
-/-- Top-level compressed-IO schedule lifting theorem from `(0, 0, 0)` to all core ends. -/
-theorem expandIoSched_spec (tr : Fin 3 → List (BitVec 32 × BioIoOp))
-    (IoInv : Nat × Nat × Nat → BioSharedState → Prop)
+theorem expandIoSched_spec (tr : Fin 3 → IoTr)
+    (IoInv : Nat × Nat × Nat → SSt → Prop)
     (ioSched : List (Fin 3))
     (hUnb : IoSchedUnblocked (fun c => ioOfTrace (tr c)) IoInv ioSched (0, 0, 0))
     (hEnd : ∀ c : Fin 3,
@@ -575,8 +551,7 @@ theorem expandIoSched_spec (tr : Fin 3 → List (BitVec 32 × BioIoOp))
 
 /-! ## 3. Closed-Form `ioOfTrace` Reductions for Shared & Per-Core Subroutines -/
 
-/-- 7-first rotation `[w7, w0, w1, w2, w3, w4, w5, w6]` used by `fifoPush7f*` & `fe_dbl` FIFO. -/
-def rot7f (ws : List (BitVec 32)) : List (BitVec 32) :=
+def rot7f (ws : L32) : L32 :=
   ws.getD 7 0#32 :: ws.take 7
 
 theorem ioOfTrace_pureOffs (b : Nat) (offs : List Nat) :
@@ -584,32 +559,28 @@ theorem ioOfTrace_pureOffs (b : Nat) (offs : List Nat) :
   induction offs with
   | nil => rfl
   | cons _ _ ih =>
-    simp only [pureOffsTrace, List.map_cons, ioOfTrace_cons, isCommOp, Bool.false_eq_true,
-      ↓reduceIte]
+    simp_ite [pureOffsTrace, List.map_cons, ioOfTrace_cons, isCommOp]
     exact ih
 
 private theorem ioOfTrace_p2Step (b : Nat) (j : Fin 4) : ioOfTrace (p2StepTrace b j) = [] := by
   simp only [p2StepTrace, ioOfTrace_append, ioOfTrace_pureOffs, List.nil_append]
 
 private theorem ioOfTrace_mulPassBody (b : Nat) : ioOfTrace (mulPassBodyTrace b) = [] := by
-  simp only [mulPassBodyTrace, mulHalf1Trace, mulHalf2Trace, ioOfTrace_append,
-    ioOfTrace_pureOffs, ioOfTrace_p2Step, ioOfTrace_cons, ioOfTrace_nil, isCommOp,
-    Bool.false_eq_true, ↓reduceIte, List.append_nil]
+  simp_ite [mulPassBodyTrace, mulHalf1Trace, mulHalf2Trace, ioOfTrace_append, ioOfTrace_pureOffs,
+    ioOfTrace_p2Step, ioOfTrace_cons, ioOfTrace_nil, isCommOp, List.append_nil]
 
 private theorem ioOfTrace_mulRed (b : Nat) : ioOfTrace (mulRedTrace b) = [] := by
-  simp only [mulRedTrace, ioOfTrace_append, ioOfTrace_pureOffs, ioOfTrace_cons,
-    ioOfTrace_nil, isCommOp, Bool.false_eq_true, ↓reduceIte, List.append_nil]
+  simp_ite [mulRedTrace, ioOfTrace_append, ioOfTrace_pureOffs, ioOfTrace_cons, ioOfTrace_nil,
+    isCommOp, List.append_nil]
 
 theorem ioOfTrace_feMulMem (c : Fin 3) : ioOfTrace (feMulMemTrace c) = [] := by
-  simp only [feMulMemTrace, ioOfTrace_append, ioOfTrace_pureOffs, ioOfTrace_mulPassBody,
-    ioOfTrace_mulRed, ioOfTrace_cons, ioOfTrace_nil, isCommOp, Bool.false_eq_true, ↓reduceIte,
-    List.append_nil]
+  simp_ite [feMulMemTrace, ioOfTrace_append, ioOfTrace_pureOffs, ioOfTrace_mulPassBody,
+    ioOfTrace_mulRed, ioOfTrace_cons, ioOfTrace_nil, isCommOp, List.append_nil]
 
 theorem ioOfTrace_feSqr (c : Fin 3) : ioOfTrace (feSqrTrace c) = [] := by
-  simp only [feSqrTrace, ioOfTrace_cons, isCommOp, Bool.false_eq_true, ↓reduceIte,
-    ioOfTrace_feMulMem]
+  simp_ite [feSqrTrace, ioOfTrace_cons, isCommOp, ioOfTrace_feMulMem]
 
-theorem ioOfTrace_feMulFifo (c : Fin 3) (ws : List (BitVec 32)) (hw : ws.length = 8) :
+theorem ioOfTrace_feMulFifo (c : Fin 3) (ws : L32) (hw : ws.length = 8) :
     ioOfTrace (feMulFifoTrace c ws) = ws.map (.fifoPop (mulFifoId c)) := by
   match ws, hw with
   | [_, _, _, _, _, _, _, _], _ =>
@@ -619,43 +590,43 @@ theorem ioOfTrace_feMulFifo (c : Fin 3) (ws : List (BitVec 32)) (hw : ws.length 
       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, List.map_cons,
       List.map_nil, List.cons_append]
 
-theorem ioOfTrace_fifoPop2x (base : Nat) (fid : FifoId) (ws : List (BitVec 32))
+theorem ioOfTrace_fifoPop2x (base : Nat) (fid : FifoId) (ws : L32)
     (hw : ws.length = 8) :
     ioOfTrace (fifoPop2xTrace base fid ws) = ws.map (.fifoPop fid) := by
   match ws, hw with
   | [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem ioOfTrace_fifoPush2x (base : Nat) (fid : FifoId) (ws : List (BitVec 32))
+theorem ioOfTrace_fifoPush2x (base : Nat) (fid : FifoId) (ws : L32)
     (hw : ws.length = 8) :
     ioOfTrace (fifoPush2xTrace base fid ws) = ws.map (.fifoPush fid) := by
   match ws, hw with
   | [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem ioOfTrace_fifoPush7f2x (base : Nat) (fid : FifoId) (ws : List (BitVec 32))
+theorem ioOfTrace_fifoPush7f2x (base : Nat) (fid : FifoId) (ws : L32)
     (hw : ws.length = 8) :
     ioOfTrace (fifoPush7f2xTrace base fid ws) = (rot7f ws).map (.fifoPush fid) := by
   match ws, hw with
   | [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem ioOfTrace_fifoPushC (base : Nat) (fid : FifoId) (ws : List (BitVec 32))
+theorem ioOfTrace_fifoPushC (base : Nat) (fid : FifoId) (ws : L32)
     (hw : ws.length = 8) :
     ioOfTrace (fifoPushCTrace base fid ws) = ws.map (.fifoPush fid) := by
   match ws, hw with
   | [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem ioOfTrace_fifoPush7fC (base : Nat) (fid : FifoId) (ws : List (BitVec 32))
+theorem ioOfTrace_fifoPush7fC (base : Nat) (fid : FifoId) (ws : L32)
     (hw : ws.length = 8) :
     ioOfTrace (fifoPush7fCTrace base fid ws) = (rot7f ws).map (.fifoPush fid) := by
   match ws, hw with
   | [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem ioOfTrace_fifoPopC (base : Nat) (fid : FifoId) (ws : List (BitVec 32))
+theorem ioOfTrace_fifoPopC (base : Nat) (fid : FifoId) (ws : L32)
     (hw : ws.length = 8) :
     ioOfTrace (fifoPopCTrace base fid ws) = ws.map (.fifoPop fid) := by
   match ws, hw with
   | [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem ioOfTrace_waitEv (base : Nat) (hasNop : Bool) (mask : BitVec 32) :
+theorem ioOfTrace_waitEv (base : Nat) (hasNop : Bool) (mask : W32) :
     ioOfTrace (waitEvTrace base hasNop mask) =
       [.evWait mask, .evClr (mask.extractLsb' 0 24)] := by
   cases hasNop <;> rfl
@@ -665,7 +636,7 @@ theorem ioOfTrace_c2TblA2 : ioOfTrace c2TblA2Trace = [] := rfl
 theorem ioOfTrace_feDblMem : ioOfTrace feDblMemTrace = [] := by
   simp only [feDblMemTrace, ioOfTrace_pureOffs]
 
-theorem ioOfTrace_feDblFifo (ws : List (BitVec 32)) (hw : ws.length = 8) :
+theorem ioOfTrace_feDblFifo (ws : L32) (hw : ws.length = 8) :
     ioOfTrace (feDblFifoTrace ws) = (rot7f ws).map (.fifoPop ⟨3, by decide⟩) := by
   match ws, hw with
   | [_, _, _, _, _, _, _, _], _ => rfl
@@ -673,7 +644,7 @@ theorem ioOfTrace_feDblFifo (ws : List (BitVec 32)) (hw : ws.length = 8) :
 private theorem ioOfTrace_c2AddPrefold7 : ioOfTrace c2AddPrefold7Trace = [] := by
   simp only [c2AddPrefold7Trace, ioOfTrace_pureOffs]
 
-theorem ioOfTrace_c2MaddFg (f g : List (BitVec 32)) (hf : f.length = 8) (hg : g.length = 8) :
+theorem ioOfTrace_c2MaddFg (f g : L32) (hf : f.length = 8) (hg : g.length = 8) :
     ioOfTrace (c2MaddFgTrace f g) =
       (List.zipWith (fun a b =>
         [.fifoPush ⟨2, by decide⟩ a, .fifoPush ⟨3, by decide⟩ b]) f g).flatten ++
@@ -687,7 +658,7 @@ theorem ioOfTrace_c2MaddFg (f g : List (BitVec 32)) (hf : f.length = 8) (hg : g.
       List.zipWith_cons_cons, List.zipWith_nil_left, List.flatten_cons, List.flatten_nil,
       List.cons_append, List.append_assoc]
 
-theorem ioOfTrace_c2W0Add (x y : List (BitVec 32)) (hx : x.length = 8) (hy : y.length = 8) :
+theorem ioOfTrace_c2W0Add (x y : L32) (hx : x.length = 8) (hy : y.length = 8) :
     ioOfTrace (c2W0AddTrace x y) =
       .fifoPop ⟨2, by decide⟩ (x.getD 7 0#32) :: .fifoPop ⟨3, by decide⟩ (y.getD 7 0#32) ::
       (List.zipWith (fun a b => [.fifoPop ⟨2, by decide⟩ a, .fifoPop ⟨3, by decide⟩ b])
@@ -701,7 +672,7 @@ theorem ioOfTrace_c2W0Add (x y : List (BitVec 32)) (hx : x.length = 8) (hy : y.l
       List.take_zero, List.zipWith_cons_cons, List.zipWith_nil_left, List.flatten_cons,
       List.flatten_nil, List.cons_append]
 
-theorem ioOfTrace_c2W1W2 (g f' : List (BitVec 32)) (hg : g.length = 8) (hf : f'.length = 8) :
+theorem ioOfTrace_c2W1W2 (g f' : L32) (hg : g.length = 8) (hf : f'.length = 8) :
     ioOfTrace (c2W1W2DblAddTrace g f') =
       .fifoPop ⟨3, by decide⟩ (g.getD 7 0#32) ::
       (List.zipWith (fun a b => [.fifoPop ⟨3, by decide⟩ a, .fifoPush ⟨0, by decide⟩ b])
@@ -719,24 +690,23 @@ theorem ioOfTrace_c2W1W2 (g f' : List (BitVec 32)) (hg : g.length = 8) (hf : f'.
     rw [ioOfTrace_fifoPushC _ _ _ rfl]
     rfl
 
-private theorem ioOfTrace_c2Inv2Loop (ws : List (BitVec 32)) :
+private theorem ioOfTrace_c2Inv2Loop (ws : L32) :
     ioOfTrace (c2Inv2LoopTrace ws) = ws.map (.fifoPush ⟨0, by decide⟩) := by
   induction ws with
   | nil => rfl
   | cons w rest ih =>
-    simp only [c2Inv2LoopTrace, ioOfTrace_cons, isCommOp, Bool.false_eq_true, ↓reduceIte,
-      List.cons_append, List.nil_append, List.map_cons, ih]
+    simp_ite [c2Inv2LoopTrace, ioOfTrace_cons, isCommOp, List.cons_append, List.nil_append,
+      List.map_cons, ih]
 
-theorem ioOfTrace_c2Phase4Prep (z : List (BitVec 32)) (hz : z.length = 8) :
+theorem ioOfTrace_c2Phase4Prep (z : L32) (hz : z.length = 8) :
     ioOfTrace (c2Phase4PrepTrace z) =
       z.map (.fifoPush ⟨1, by decide⟩) ++
       c2ConstInv2Words.map (.fifoPush ⟨0, by decide⟩) := by
   match z, hz with
   | [_, _, _, _, _, _, _, _], _ =>
-    simp only [c2Phase4PrepTrace, c2SgZLoopTrace, ioOfTrace_append, ioOfTrace_pureOffs,
-      ioOfTrace_c2Inv2Loop, ioOfTrace_cons, ioOfTrace_nil, isCommOp, Bool.false_eq_true,
-      ↓reduceIte, List.append_nil, List.nil_append, List.map_cons, List.map_nil,
-      List.cons_append]
+    simp_ite [c2Phase4PrepTrace, c2SgZLoopTrace, ioOfTrace_append, ioOfTrace_pureOffs,
+      ioOfTrace_c2Inv2Loop, ioOfTrace_cons, ioOfTrace_nil, isCommOp, List.append_nil,
+      List.nil_append, List.map_cons, List.map_nil, List.cons_append]
 
 end
 

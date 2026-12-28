@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.EndToEnd
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.EndToEnd
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.FiveCore.AmbaBus
 public import LeanQbe.T.Examples.Crypto.Sha512.Spec
 
@@ -72,103 +74,66 @@ private theorem decodeBioPort_sfr (a : BitVec 32) (off : BitVec 12)
     (h : a.toNat = 0x5012_4000 + off.toNat) :
     decodeBioPort a = some (.sfr, off) := by
   unfold decodeBioPort
-  have hHi : a.extractLsb' 16 16 = 0x5012#16 := by
-    apply BitVec.eq_of_toNat_eq
+  have hHi : a.extractLsb' 16 16 = 0x5012#16 := BitVec.eq_of_toNat_eq (by
     rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, h]
-    simp only [BitVec.toNat_ofNat]; omega
-  have hSlot : a.extractLsb' 12 4 = 0x4#4 := by
-    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_ofNat]
+    omega)
+  have hSlot : a.extractLsb' 12 4 = 0x4#4 := BitVec.eq_of_toNat_eq (by
     rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, h]
-    simp only [BitVec.toNat_ofNat]; omega
-  have hOff : a.extractLsb' 0 12 = off := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero, h]; omega
-  rw [hHi, hSlot, hOff]; rfl
+    simp only [BitVec.toNat_ofNat]
+    omega)
+  have hOff : a.extractLsb' 0 12 = off := BitVec.eq_of_toNat_eq (by
+    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero, h]
+    omega)
+  rw [hHi, hSlot, hOff]
+  rfl
 
 private theorem decodeBioWrite_txf (fid : FifoId) (v : BitVec 32) :
     decodeBioWrite .sfr (BitVec.ofNat 12 (0x010 + 4 * fid.val)) v = some (.pushFifo fid v) := by
   rcases fid with ⟨n, hn⟩
-  cases n with
-  | zero =>
-    change decodeBioWrite .sfr 0x010#12 v = _
-    unfold decodeBioWrite; rw [show (0x010#12).extractLsb' 0 2 = 0#2 by decide]
-    rfl
-  | succ n => cases n with
-    | zero =>
-      change decodeBioWrite .sfr 0x014#12 v = _
-      unfold decodeBioWrite; rw [show (0x014#12).extractLsb' 0 2 = 0#2 by decide]
-      rfl
-    | succ n => cases n with
-      | zero =>
-        change decodeBioWrite .sfr 0x018#12 v = _
-        unfold decodeBioWrite; rw [show (0x018#12).extractLsb' 0 2 = 0#2 by decide]
-        rfl
-      | succ n => cases n with
-        | zero =>
-          change decodeBioWrite .sfr 0x01C#12 v = _
-          unfold decodeBioWrite; rw [show (0x01C#12).extractLsb' 0 2 = 0#2 by decide]
-          rfl
-        | succ _ => omega
+  match n, hn with
+  | 0, _ | 1, _ | 2, _ | 3, _ => simp [decodeBioWrite]
 
 theorem txfAddr_props (fid : FifoId) (v : BitVec 32) :
-    IsBioM0Addr (txfAddr fid) ∧
-    (txfAddr fid &&& 3#32) = 0#32 ∧
+    IsBioM0Addr (txfAddr fid) ∧ (txfAddr fid &&& 3#32) = 0#32 ∧
     decodeBioWriteAddr (txfAddr fid) v = some (.pushFifo fid v) := by
   have hLt := fid.isLt
   have hToNat : (txfAddr fid).toNat = 0x5012_4010 + 4 * fid.val := by
-    unfold txfAddr HW_BIO_SFR_TXF0
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [txfAddr, HW_BIO_SFR_TXF0, BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   refine ⟨⟨by omega, by omega⟩, bv32_and3_eq_zero_of_mod4 (by omega), ?_⟩
   unfold decodeBioWriteAddr
-  have hOff : (txfAddr fid).toNat =
-      0x5012_4000 + (BitVec.ofNat 12 (0x010 + 4 * fid.val)).toNat := by
-    simp only [BitVec.toNat_ofNat]; omega
-  rw [decodeBioPort_sfr (txfAddr fid) (BitVec.ofNat 12 (0x010 + 4 * fid.val)) hOff]
+  rw [decodeBioPort_sfr (txfAddr fid) (BitVec.ofNat 12 (0x010 + 4 * fid.val))
+    (by simp only [BitVec.toNat_ofNat]; omega)]
   exact decodeBioWrite_txf fid v
 
 theorem rxfAddr_props (fid : FifoId) :
-    IsBioM0Addr (rxfAddr fid) ∧
-    (rxfAddr fid &&& 3#32) = 0#32 ∧
+    IsBioM0Addr (rxfAddr fid) ∧ (rxfAddr fid &&& 3#32) = 0#32 ∧
     decodeBioRead (rxfAddr fid) = .rxf fid := by
   have hLt := fid.isLt
   have hToNat : (rxfAddr fid).toNat = 0x5012_4020 + 4 * fid.val := by
-    unfold rxfAddr HW_BIO_SFR_RXF0
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [rxfAddr, HW_BIO_SFR_RXF0, BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   refine ⟨⟨by omega, by omega⟩, bv32_and3_eq_zero_of_mod4 (by omega), ?_⟩
   unfold decodeBioRead
-  have hOff : (rxfAddr fid).toNat =
-      0x5012_4000 + (BitVec.ofNat 12 (0x020 + 4 * fid.val)).toNat := by
-    simp only [BitVec.toNat_ofNat]; omega
-  rw [decodeBioPort_sfr (rxfAddr fid) (BitVec.ofNat 12 (0x020 + 4 * fid.val)) hOff]; dsimp only
-  have hLo : (BitVec.ofNat 12 (0x020 + 4 * fid.val)).extractLsb' 0 2 = 0#2 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero, BitVec.toNat_ofNat, BitVec.toNat_zero]
-    have := fid.isLt
-    omega
-  rw [hLo]
+  rw [decodeBioPort_sfr (rxfAddr fid) (BitVec.ofNat 12 (0x020 + 4 * fid.val))
+    (by simp only [BitVec.toNat_ofNat]; omega)]
   rcases fid with ⟨n, hn⟩
-  cases n with
-  | zero => rfl
-  | succ n => cases n with
-    | zero => rfl
-    | succ n => cases n with
-      | zero => rfl
-      | succ n => cases n with
-        | zero => rfl
-        | succ _ => omega
+  match n, hn with
+  | 0, _ | 1, _ | 2, _ | 3, _ => simp
 
 theorem sfrCtrl_props (mask : BitVec 4) :
-    IsBioM0Addr HW_BIO_SFR_CTRL ∧
-    (HW_BIO_SFR_CTRL &&& 3#32) = 0#32 ∧
+    IsBioM0Addr HW_BIO_SFR_CTRL ∧ (HW_BIO_SFR_CTRL &&& 3#32) = 0#32 ∧
     decodeBioWriteAddr HW_BIO_SFR_CTRL (ctrlWordOfMask mask) = some (.setCoreCtrl mask mask) := by
   have hToNat : HW_BIO_SFR_CTRL.toNat = 0x5012_4000 := rfl
   refine ⟨⟨by omega, by omega⟩, bv32_and3_eq_zero_of_mod4 (by omega), ?_⟩
-  unfold decodeBioWriteAddr; rw [decodeBioPort_sfr HW_BIO_SFR_CTRL 0x000#12 hToNat]
+  unfold decodeBioWriteAddr
+  rw [decodeBioPort_sfr HW_BIO_SFR_CTRL 0x000#12 hToNat]
   dsimp only
-  unfold decodeBioWrite; rw [show (0x000#12).extractLsb' 0 2 = 0#2 by decide]
+  unfold decodeBioWrite
+  rw [show (0x000#12).extractLsb' 0 2 = 0#2 by decide]
   dsimp only
-  have hExt :
-      (ctrlWordOfMask mask).extractLsb' 8 4 = 0#4 ∧
+  have hExt : (ctrlWordOfMask mask).extractLsb' 8 4 = 0#4 ∧
       (ctrlWordOfMask mask).extractLsb' 0 4 = mask ∧
       (ctrlWordOfMask mask).extractLsb' 4 4 = mask := by
     refine ⟨?_, ?_, ?_⟩ <;> (
@@ -185,30 +150,16 @@ theorem sfrCtrl_props (mask : BitVec 4) :
   simp [hExt.1, hExt.2.1, hExt.2.2]
 
 theorem sfrFifoClr_props :
-    IsBioM0Addr HW_BIO_SFR_FIFO_CLR ∧
-    (HW_BIO_SFR_FIFO_CLR &&& 3#32) = 0#32 ∧
-    decodeBioWriteAddr HW_BIO_SFR_FIFO_CLR 0xF#32 = some (.clearFifos 0xF#4) := by
-  have hToNat : HW_BIO_SFR_FIFO_CLR.toNat = 0x5012_4048 := rfl
-  refine ⟨⟨by omega, by omega⟩, bv32_and3_eq_zero_of_mod4 (by omega), ?_⟩
-  unfold decodeBioWriteAddr; rw [decodeBioPort_sfr HW_BIO_SFR_FIFO_CLR 0x048#12 hToNat]
-  dsimp only
-  unfold decodeBioWrite
-  rw [show (0x048#12).extractLsb' 0 2 = 0#2 by decide,
-      show (0xF#32).extractLsb' 0 4 = 0xF#4 by decide]
-  rfl
+    IsBioM0Addr HW_BIO_SFR_FIFO_CLR ∧ (HW_BIO_SFR_FIFO_CLR &&& 3#32) = 0#32 ∧
+    decodeBioWriteAddr HW_BIO_SFR_FIFO_CLR 0xF#32 = some (.clearFifos 0xF#4) :=
+  ⟨⟨by decide, by decide⟩, by decide, by
+    simp [decodeBioWriteAddr, decodeBioPort_sfr HW_BIO_SFR_FIFO_CLR 0x048#12 rfl, decodeBioWrite]⟩
 
 theorem sfrEventClr_props :
-    IsBioM0Addr HW_BIO_SFR_EVENT_CLR ∧
-    (HW_BIO_SFR_EVENT_CLR &&& 3#32) = 0#32 ∧
-    decodeBioWriteAddr HW_BIO_SFR_EVENT_CLR 0x00FF_FFFF#32 = some (.clearEvents 0xFF_FFFF#24) := by
-  have hToNat : HW_BIO_SFR_EVENT_CLR.toNat = 0x5012_403C := rfl
-  refine ⟨⟨by omega, by omega⟩, bv32_and3_eq_zero_of_mod4 (by omega), ?_⟩
-  unfold decodeBioWriteAddr; rw [decodeBioPort_sfr HW_BIO_SFR_EVENT_CLR 0x03C#12 hToNat]
-  dsimp only
-  unfold decodeBioWrite
-  rw [show (0x03C#12).extractLsb' 0 2 = 0#2 by decide,
-      show (0x00FF_FFFF#32).extractLsb' 0 24 = 0xFF_FFFF#24 by decide]
-  rfl
+    IsBioM0Addr HW_BIO_SFR_EVENT_CLR ∧ (HW_BIO_SFR_EVENT_CLR &&& 3#32) = 0#32 ∧
+    decodeBioWriteAddr HW_BIO_SFR_EVENT_CLR 0x00FF_FFFF#32 = some (.clearEvents 0xFF_FFFF#24) :=
+  ⟨⟨by decide, by decide⟩, by decide, by
+    simp [decodeBioWriteAddr, decodeBioPort_sfr HW_BIO_SFR_EVENT_CLR 0x03C#12 rfl, decodeBioWrite]⟩
 
 /-! ## 2. Vex Main SRAM Model & Word-Range Framing -/
 
@@ -245,29 +196,21 @@ theorem writeWordsToSram_frame (sram : VexMainSram) (base : BitVec 32) (ws : Lis
   | nil => rfl
   | cons w rest ih =>
     have hNe0 : a ≠ base := by simpa using hOut 0 (by simp)
-    have hOut' : OutsideWordRange (base + 4#32) rest.length a := by
-      intro i hi
-      have hi' : i + 1 < (w :: rest).length := by
-        simp
-        omega
-      have h1 := hOut (i + 1) hi'
+    have hOut' : OutsideWordRange (base + 4#32) rest.length a := fun i hi => by
+      have h1 := hOut (i + 1) (by simp; omega)
       have hAddr :
-          base + BitVec.ofNat 32 (4 * (i + 1)) = (base + 4#32) + BitVec.ofNat 32 (4 * i) := by
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+          base + BitVec.ofNat 32 (4 * (i + 1)) = (base + 4#32) + BitVec.ofNat 32 (4 * i) :=
+        BitVec.eq_of_toNat_eq (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
       rwa [← hAddr]
     rw [writeWordsToSram, ih _ (base + 4#32) hOut']
     simp [beq_false_of_ne hNe0]
 
 private theorem add_ofNat_ne_self_of_no_wrap {base : BitVec 32} {k : Nat}
     (hPos : 0 < k) (hBound : base.toNat + 4 * k < 2 ^ 32) :
-    base ≠ base + BitVec.ofNat 32 (4 * k) := by
-  intro hEq
+    base ≠ base + BitVec.ofNat 32 (4 * k) := fun hEq => by
   have hNat := congrArg BitVec.toNat hEq
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hNat
-  have hMod : 4 * k % 2 ^ 32 = 4 * k := Nat.mod_eq_of_lt (by omega)
-  rw [hMod] at hNat
-  have hMod2 : (base.toNat + 4 * k) % 2 ^ 32 = base.toNat + 4 * k := Nat.mod_eq_of_lt hBound
+  rw [Nat.mod_eq_of_lt (by omega : 4 * k < 2 ^ 32), Nat.mod_eq_of_lt hBound] at hNat
   omega
 
 theorem readWordsFromSram_writeWordsToSram (sram : VexMainSram) (base : BitVec 32)
@@ -276,26 +219,18 @@ theorem readWordsFromSram_writeWordsToSram (sram : VexMainSram) (base : BitVec 3
   induction ws generalizing sram base with
   | nil => rfl
   | cons w rest ih =>
-    simp only [List.length_cons, writeWordsToSram, readWordsFromSram]
-    simp only [List.length_cons] at hBound
+    simp only [List.length_cons, writeWordsToSram, readWordsFromSram] at hBound ⊢
     have hStep : (base + 4#32).toNat = base.toNat + 4 := by
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-      have : base.toNat + 4 < 2 ^ 32 := by omega
       omega
-    have hBound' : (base + 4#32).toNat + 4 * rest.length < 2 ^ 32 := by
-      rw [hStep]; omega
-    have hOut0 : OutsideWordRange (base + 4#32) rest.length base := by
-      intro i hi
+    have hOut0 : OutsideWordRange (base + 4#32) rest.length base := fun i hi => by
       have hAddr :
-          (base + 4#32) + BitVec.ofNat 32 (4 * i) = base + BitVec.ofNat 32 (4 * (i + 1)) := by
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-      rw [hAddr]; exact add_ofNat_ne_self_of_no_wrap (by omega) (by omega)
-    have hHead :
-        writeWordsToSram (fun a => if a == base then w else sram a)
-          (base + 4#32) rest base = w := by
-      rw [writeWordsToSram_frame _ (base + 4#32) rest base hOut0]; simp
-    rw [hHead, ih _ (base + 4#32) hBound']
+          (base + 4#32) + BitVec.ofNat 32 (4 * i) = base + BitVec.ofNat 32 (4 * (i + 1)) :=
+        BitVec.eq_of_toNat_eq (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
+      rw [hAddr]
+      exact add_ofNat_ne_self_of_no_wrap (by omega) (by omega)
+    rw [writeWordsToSram_frame _ (base + 4#32) rest base hOut0]
+    simp [ih _ (base + 4#32) (by rw [hStep]; omega)]
 
 theorem inVexMainSram_no_wrap {base : BitVec 32} {n : Nat} (h : InVexMainSram base n) :
     base.toNat + 4 * n < 2 ^ 32 := by
@@ -392,16 +327,8 @@ private theorem mem_eraseIdx_mem {α : Type} :
     exact hx.elim Or.inl (fun hm => Or.inr (mem_eraseIdx_mem tl k x hm))
 
 private theorem vec4_get_set_other {α : Type} (v : Vec4 α) {a b : CoreId}
-    (hne : a ≠ b) (x : α) : (v.set b x).get a = v.get a := by
-  rcases a with ⟨na, hna⟩
-  rcases b with ⟨nb, hnb⟩
-  have hnv : na ≠ nb := fun h => hne (Fin.ext h)
-  match na, hna, nb, hnb with
-  | 0, _, 0, _ | 1, _, 1, _ | 2, _, 2, _ | 3, _, 3, _ => exact absurd rfl hnv
-  | 0, _, 1, _ | 0, _, 2, _ | 0, _, 3, _
-  | 1, _, 0, _ | 1, _, 2, _ | 1, _, 3, _
-  | 2, _, 0, _ | 2, _, 1, _ | 2, _, 3, _
-  | 3, _, 0, _ | 3, _, 1, _ | 3, _, 2, _ => rfl
+    (hne : a ≠ b) (x : α) : (v.set b x).get a = v.get a :=
+  Vec4.get_set_of_ne v (Ne.symm hne) x
 
 private theorem imem_frame_tau_step {cid : CoreId} {word : BitVec 10} {old target : BitVec 32}
     {b0 b1 : AmbaBusState} {bio0 bio1 : BioSystem}
@@ -440,8 +367,7 @@ private theorem imem_frame_tau_step {cid : CoreId} {word : BitVec 10} {old targe
           (∀ j, sys.coreEnabled.get j = false) →
           (releaseQuantumCore sys mask clkCounts c).coreEnabled = sys.coreEnabled ∧
           (releaseQuantumCore sys mask clkCounts c).cores = sys.cores ∧
-          (releaseQuantumCore sys mask clkCounts c).shared = sys.shared := by
-        intro sys c hAll
+          (releaseQuantumCore sys mask clkCounts c).shared = sys.shared := fun sys c hAll => by
         unfold releaseQuantumCore
         cases mask.getLsbD c.val
         · exact ⟨rfl, rfl, rfl⟩
@@ -453,18 +379,13 @@ private theorem imem_frame_tau_step {cid : CoreId} {word : BitVec 10} {old targe
       have r2 := hRel _ ⟨2, by decide⟩ (fun j => r1.1 ▸ r0.1 ▸ hDis j)
       have r3 := hRel _ ⟨3, by decide⟩ (fun j => r2.1 ▸ r1.1 ▸ r0.1 ▸ hDis j)
       have hEn : (stepSystem bio0 (.quantumTick mask clkCounts)).1.coreEnabled =
-          bio0.coreEnabled := by
-        dsimp only [stepSystem]
-        rw [r3.1, r2.1, r1.1, r0.1]
+          bio0.coreEnabled := by dsimp only [stepSystem]; rw [r3.1, r2.1, r1.1, r0.1]
       have hCores : (stepSystem bio0 (.quantumTick mask clkCounts)).1.cores = bio0.cores := by
-        dsimp only [stepSystem]
-        rw [r3.2.1, r2.2.1, r1.2.1, r0.2.1]
+        dsimp only [stepSystem]; rw [r3.2.1, r2.2.1, r1.2.1, r0.2.1]
       have hSh : (stepSystem bio0 (.quantumTick mask clkCounts)).1.shared = s0.shared := by
-        dsimp only [stepSystem]
-        rw [r3.2.2, r2.2.2, r1.2.2, r0.2.2]
-      refine ⟨⟨fun c => hEn ▸ hDis c, hRst, hTaint, hWq, ?_⟩,
-        hOnly, fun c w _ => by rw [hSh], hCores, by rw [hSh], by rw [hSh], by rw [hSh]⟩
-      rw [hSh]; exact hState
+        dsimp only [stepSystem]; rw [r3.2.2, r2.2.2, r1.2.2, r0.2.2]
+      exact ⟨⟨fun c => hEn ▸ hDis c, hRst, hTaint, hWq, hSh.symm ▸ hState⟩,
+        hOnly, fun _ _ _ => by rw [hSh], hCores, by rw [hSh], by rw [hSh], by rw [hSh]⟩
     | pinChange _ =>
       exact ⟨⟨hDis, hRst, hTaint, hWq, hState⟩, hOnly, fun _ _ _ => rfl, rfl, rfl, rfl, rfl⟩
     | dmaReqSet _ | host _ => exact False.elim hEnv'
@@ -511,29 +432,23 @@ private theorem imem_frame_tau_step {cid : CoreId} {word : BitVec 10} {old targe
     have hCnt0 : (b0.wq.eraseIdx i.val).countP (isWriteToAddr (imemWordAddr cid word)) = 0 := by
       have := hDrop b0.wq i.val i.isLt hIsTrue
       omega
-    have hEn1 : ∀ c, bio1.coreEnabled.get c = false := by
-      intro c
-      rw [hBio1]
-      simp [applyHostAction, hDis cid]
-      exact hDis c
+    have hEn1 : ∀ c, bio1.coreEnabled.get c = false := fun c => by
+      simp [hBio1, applyHostAction, hDis cid, hDis c]
     have hRam1 : (bio1.shared.imems.get cid).readWord word = target := by
-      rw [hBio1]
-      simp [applyHostAction, hDis cid, Vec4.get_set_same, WordMem.readWord_writeWord_same]
-    have hTaint1 : (b0.cfgTainted || !isModeledBusOp (b0.wq[i]).2) = false := by
-      rw [hTaint, hMod]; rfl
-    refine ⟨⟨hEn1, hRst1.trans hRst, hTaint1,
+      simp [hBio1, applyHostAction, hDis cid, Vec4.get_set_same, WordMem.readWord_writeWord_same]
+    refine ⟨⟨hEn1, hRst1.trans hRst, by
+        change (b0.cfgTainted || !isModeledBusOp (b0.wq[i]).2) = false
+        rw [hTaint, hMod]
+        rfl,
         fun e he => Or.inl (hOnly' e he), Or.inl ⟨hCnt0, hRam1⟩⟩,
       hOnly', fun c w hNe => ?_,
-      by simp [hBio1, applyHostAction, hDis cid],
-      by simp [hBio1, applyHostAction, hDis cid],
-      by simp [hBio1, applyHostAction, hDis cid],
-      by simp [hBio1, applyHostAction, hDis cid]⟩
+      by simp [hBio1, applyHostAction, hDis cid], by simp [hBio1, applyHostAction, hDis cid],
+      by simp [hBio1, applyHostAction, hDis cid], by simp [hBio1, applyHostAction, hDis cid]⟩
     rw [hBio1]
     simp only [applyHostAction, hDis cid, Bool.false_eq_true, ↓reduceIte]
     by_cases hEqC : c = cid
     · subst hEqC
-      have hNeW : word ≠ w := fun h => hNe.elim (· rfl) (· h.symm)
-      rw [Vec4.get_set_same, WordMem.readWord_writeWord_ne _ hNeW]
+      rw [Vec4.get_set_same, WordMem.readWord_writeWord_ne _ (fun h => hNe.elim (· rfl) (· h.symm))]
     · rw [vec4_get_set_other _ hEqC]
 
 private theorem imem_frame_tau_steps {cid : CoreId} {word : BitVec 10} {old target : BitVec 32}
@@ -547,8 +462,7 @@ private theorem imem_frame_tau_steps {cid : CoreId} {word : BitVec 10} {old targ
       e.2 = .write { addr := imemWordAddr cid word, data := target, strb := 0xF#4 }) ∧
     (∀ c : CoreId, ∀ w : BitVec 10, (c ≠ cid ∨ w ≠ word) →
       (bio1.shared.imems.get c).readWord w = (bio0.shared.imems.get c).readWord w) ∧
-    bio1.cores = bio0.cores ∧
-    bio1.shared.fifos = bio0.shared.fifos ∧
+    bio1.cores = bio0.cores ∧ bio1.shared.fifos = bio0.shared.fifos ∧
     bio1.shared.eventBits = bio0.shared.eventBits ∧
     bio1.shared.fifoEvents = bio0.shared.fifoEvents := by
   suffices h : ∀ s0 s1, AmbaBusTauSteps s0 s1 →
@@ -566,13 +480,8 @@ private theorem imem_frame_tau_steps {cid : CoreId} {word : BitVec 10} {old targ
     h (b0, bio0) (b1, bio1) hTau hInv hOnly
   intro s0 s1 ht
   induction ht with
-  | refl _ =>
-    intro hI hO
-    exact ⟨hI, hO, fun _ _ _ => rfl, rfl, rfl, rfl, rfl⟩
-  | @step sA sB sC hOne _ ih =>
-    rcases sA with ⟨bA, bioA⟩
-    rcases sB with ⟨bB, bioB⟩
-    rcases sC with ⟨bC, bioC⟩
+  | refl _ => exact fun hI hO => ⟨hI, hO, fun _ _ _ => rfl, rfl, rfl, rfl, rfl⟩
+  | step hOne _ ih =>
     intro hIA hOA
     obtain ⟨hIB, hOB, hImB, hCoB, hFiB, hEvB, hFeB⟩ := imem_frame_tau_step hIA hOA hOne
     obtain ⟨hIC, hOC, hImC, hCoC, hFiC, hEvC, hFeC⟩ := ih hIB hOB
@@ -620,57 +529,47 @@ theorem ambaBusLoadVerifyWord_sound {cid : CoreId} {word : BitVec 10} {target : 
       let bw : BusWrite := { addr := imemWordAddr cid word, data := target, strb := 0xF#4 }
       have hAl := (imemWordAddr_props cid word).2.1
       have hTaint3 : (b0.cfgTainted || storeTaintsCfg bw) = false := by
-        rw [hTaint0, storeTaintsCfg_aligned_full hAl]; rfl
+        rw [hTaint0, storeTaintsCfg_aligned_full hAl]
+        rfl
       have hWq3 : b2.wq ++ [(b2.next, BusOp.write bw)] = [(b2.next, BusOp.write bw)] := by
-        rw [hb2, hb1, hWq0]; rfl
-      have hOnly3 : ∀ e ∈ (b2.wq ++ [(b2.next, BusOp.write bw)]), e.2 = BusOp.write bw := by
-        intro e he
-        rw [hWq3] at he
-        simp only [List.mem_singleton] at he
-        rw [he]
+        rw [hb2, hb1, hWq0]
+        rfl
+      have hOnly3 : ∀ e ∈ (b2.wq ++ [(b2.next, BusOp.write bw)]), e.2 = BusOp.write bw :=
+        fun e he => by
+          rw [hWq3, List.mem_singleton] at he
+          rw [he]
       have hCnt3 : (b2.wq ++ [(b2.next, BusOp.write bw)]).countP
           (isWriteToAddr (imemWordAddr cid word)) = 1 := by
         rw [hWq3]
         simp [isWriteToAddr, bw]
       let b3' : AmbaBusState :=
         { b2 with
-          wq := b2.wq ++ [(b2.next, BusOp.write bw)]
-          next := b2.next + 1
-          pclkCtrlEn := pclk3
-          cfgTainted := b2.cfgTainted || storeTaintsCfg bw }
+          wq := b2.wq ++ [(b2.next, BusOp.write bw)], next := b2.next + 1,
+          pclkCtrlEn := pclk3, cfgTainted := b2.cfgTainted || storeTaintsCfg bw }
       have hInv3 : ImemVerifyPhaseInv cid word ((bio0.shared.imems.get cid).readWord word) target
-          b3' bio2 := by
-        refine ⟨hbio2.symm ▸ hbio1.symm ▸ hDis0, ?_, ?_, fun e he => Or.inl (hOnly3 e he),
-          Or.inr ⟨hCnt3, by rw [hbio2, hbio1]⟩⟩
-        · dsimp only [b3']
-          rw [hb2, hb1]; exact hRst0
-        · dsimp only [b3']
-          rw [hb2, hb1]; exact hTaint3
+          b3' bio2 :=
+        ⟨hbio2.symm ▸ hbio1.symm ▸ hDis0, by dsimp only [b3']; rw [hb2, hb1]; exact hRst0,
+         by dsimp only [b3']; rw [hb2, hb1]; exact hTaint3, fun e he => Or.inl (hOnly3 e he),
+         Or.inr ⟨hCnt3, by rw [hbio2, hbio1]⟩⟩
       obtain ⟨hInv4, hOnly4, hIm4, hCo4, hFi4, hEv4, hFe4⟩ :=
         imem_frame_tau_steps hInv3 hOnly3 hTau1
       obtain ⟨_, _, hInvEnd, hPost⟩ := imem_load_verify_sound hOldNe hInv4 hRd3 hTau2 hRd4
       obtain ⟨hRamEnd, hCnt0⟩ := hPost rfl
       obtain ⟨_, _, hb5, hbio5⟩ := ambaBus_load_imem_disabled hInv4.2.2.1 (hInv4.1 cid) hRd3
       have hInv5 : ImemVerifyPhaseInv cid word ((bio0.shared.imems.get cid).readWord word) target
-          b5 bio5 := by
-        rw [hb5, hbio5]; exact hInv4
+          b5 bio5 := by rw [hb5, hbio5]; exact hInv4
       obtain ⟨hInv6, hOnly6, hIm6, hCo6, hFi6, hEv6, hFe6⟩ :=
         imem_frame_tau_steps hInv5 (hb5.symm ▸ hOnly4) hTau2
       obtain ⟨_, _, hbEnd, hbioEnd⟩ :=
         ambaBus_load_imem_disabled hInv6.2.2.1 (hInv6.1 cid) hRd4
-      have hOnlyEnd : ∀ e ∈ bEnd.wq,
-          ∃ d s, e.2 = .write { addr := imemWordAddr cid word, data := d, strb := s } := by
-        intro e he
-        rw [hbEnd] at he
-        exact ⟨target, 0xF#4, hOnly6 e he⟩
-      have hWqEnd : bEnd.wq = [] := wq_eq_nil_of_countP_zero_only_addr hOnlyEnd hCnt0
-      refine ⟨⟨⟨hWqEnd, hInvEnd.2.1, hInvEnd.2.2.1⟩, hInvEnd.1⟩, hRamEnd, ?_, ?_, ?_, ?_, ?_⟩
-      · intro c w hne
-        rw [hbioEnd, hIm6 c w hne, hbio5, hIm4 c w hne, hbio2, hbio1]
-      · rw [hbioEnd, hCo6, hbio5, hCo4, hbio2, hbio1]
-      · rw [hbioEnd, hFi6, hbio5, hFi4, hbio2, hbio1]
-      · rw [hbioEnd, hEv6, hbio5, hEv4, hbio2, hbio1]
-      · rw [hbioEnd, hFe6, hbio5, hFe4, hbio2, hbio1]
+      have hWqEnd : bEnd.wq = [] := wq_eq_nil_of_countP_zero_only_addr
+        (fun e he => ⟨target, 0xF#4, hOnly6 e (by rwa [hbEnd] at he)⟩) hCnt0
+      exact ⟨⟨⟨hWqEnd, hInvEnd.2.1, hInvEnd.2.2.1⟩, hInvEnd.1⟩, hRamEnd,
+        fun c w hne => by rw [hbioEnd, hIm6 c w hne, hbio5, hIm4 c w hne, hbio2, hbio1],
+        by rw [hbioEnd, hCo6, hbio5, hCo4, hbio2, hbio1],
+        by rw [hbioEnd, hFi6, hbio5, hFi4, hbio2, hbio1],
+        by rw [hbioEnd, hEv6, hbio5, hEv4, hbio2, hbio1],
+        by rw [hbioEnd, hFe6, hbio5, hFe4, hbio2, hbio1]⟩
 
 /-- **Constructive Reachability of Per-Word IMEM `load_verify`:**
 From any `DisabledCleanState` (arbitrary dirty IMEMs, arbitrary `imemLatch`, arbitrary `pclkSnap`),
@@ -704,14 +603,11 @@ theorem ambaBusLoadVerifyWord_reachable (cid : CoreId) (word : BitVec 10) (targe
     have hTaint3 : b3.cfgTainted = false := by
       simp [b3, b1, hTaint0, bw, addr, storeTaintsCfg_aligned_full hAl]
     let bio4 := applyHostAction bio0 (.writeImem cid word target)
-    have hPos3 : 0 < b3.wq.length := by
-      rw [hWq3]; simp
+    have hPos3 : 0 < b3.wq.length := by simp [hWq3]
     let idx0 : Fin b3.wq.length := ⟨0, hPos3⟩
     let b4 : AmbaBusState :=
       { b3 with
-        wq := b3.wq.eraseIdx 0
-        imemLatch := b3.imemLatch
-        restartActive := b3.restartActive
+        wq := b3.wq.eraseIdx 0,
         cfgTainted := b3.cfgTainted || !isModeledBusOp (b3.wq[idx0]).2 }
     have hAt0 : (b3.wq[idx0]).2 = .write bw := by
       change (b3.wq[0]'hPos3).2 = .write bw
@@ -719,10 +615,10 @@ theorem ambaBusLoadVerifyWord_reachable (cid : CoreId) (word : BitVec 10) (targe
     have hCommit : AmbaBusStep (b3, bio0) .tau (b4, bio4) := by
       refine .commitOp b3 bio0 bio4 idx0 b3.imemLatch b3.restartActive
         (canCommit_head b3.wq _) ?_
-      unfold CommitOpSem; rw [hAt0]
-      have hCnt : b3.wq.countP (isWriteToImemPort cid) ≤ 1 := by
-        refine Nat.le_trans List.countP_le_length ?_
-        rw [hWq3]; simp
+      unfold CommitOpSem
+      rw [hAt0]
+      have hCnt : b3.wq.countP (isWriteToImemPort cid) ≤ 1 :=
+        Nat.le_trans List.countP_le_length (by simp [hWq3])
       simp [hTaint3, bw, addr, hAl, hDecWr, hCnt, bio4]
     have hTaint4 : b4.cfgTainted = false := by
       have hMod : isModeledBusOp (b3.wq[idx0]).2 = true := by
@@ -730,18 +626,16 @@ theorem ambaBusLoadVerifyWord_reachable (cid : CoreId) (word : BitVec 10) (targe
         dsimp only [isModeledBusOp, bw, addr]
         simp [hAl, hDecWr]
       change (b3.cfgTainted || !isModeledBusOp (b3.wq[idx0]).2) = false
-      rw [hTaint3, hMod]; rfl
-    have hDis4 : bio4.coreEnabled.get cid = false := by
-      simp [bio4, applyHostAction, hDis0 cid]
+      rw [hTaint3, hMod]
+      rfl
+    have hDis4 : bio4.coreEnabled.get cid = false := by simp [bio4, applyHostAction, hDis0 cid]
     have hRam4 : (bio4.shared.imems.get cid).readWord word = target := by
       simp [bio4, applyHostAction, hDis0 cid, Vec4.get_set_same, WordMem.readWord_writeWord_same]
     let b5 : AmbaBusState := { b4 with imemLatch := target }
-    have hRd3 : AmbaBusStep (b4, bio4) (.load addr 32 target true) (b5, bio4) := by
-      refine .load _ _ _ _ _ _ _ _ hM0 ?_
-      simp [LoadBioSem, addr, hTaint4, hAl, hDecRd, hDis4, hRam4, b5]
-    have hRd4 : AmbaBusStep (b5, bio4) (.load addr 32 target true) (b5, bio4) := by
-      refine .load _ _ _ _ _ _ _ _ hM0 ?_
-      simp [LoadBioSem, addr, hTaint4, hAl, hDecRd, hDis4, hRam4, b5]
+    have hRd3 : AmbaBusStep (b4, bio4) (.load addr 32 target true) (b5, bio4) :=
+      .load _ _ _ _ _ _ _ _ hM0 (by simp [LoadBioSem, addr, hTaint4, hAl, hDecRd, hDis4, hRam4, b5])
+    have hRd4 : AmbaBusStep (b5, bio4) (.load addr 32 target true) (b5, bio4) :=
+      .load _ _ _ _ _ _ _ _ hM0 (by simp [LoadBioSem, addr, hTaint4, hAl, hDecRd, hDis4, hRam4, b5])
     exact ⟨b5, bio4, .writeAndVerify hRd1 hRd2 hEq hWr
       (.step hCommit (.refl _)) hRd3 (.refl _) hRd4⟩
 
@@ -845,21 +739,17 @@ theorem ambaBusLoadCoreWords_sound (cid : CoreId) (start : Nat) (ws : List (BitV
           · exact Or.inr (Or.inl (by omega))
           · exact Or.inr (Or.inr (by omega))
         have hNe1 : c ≠ cid ∨ a ≠ BitVec.ofNat 10 start := by
+          simp only [List.length_cons] at hOut
           rcases hOut with hc | hlo | hhi
           · exact Or.inl hc
-          · right
-            intro he
-            have := congrArg BitVec.toNat he
-            simp only [BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by omega : start < 2 ^ 10)] at this
-            omega
-          · right
-            intro he
-            have := congrArg BitVec.toNat he
-            simp only [BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by omega : start < 2 ^ 10)] at this
-            simp only [List.length_cons] at hhi
-            omega
+          · exact Or.inr fun he => by
+              have := congrArg BitVec.toNat he
+              simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : start < 2 ^ 10)] at this
+              omega
+          · exact Or.inr fun he => by
+              have := congrArg BitVec.toNat he
+              simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : start < 2 ^ 10)] at this
+              omega
         rw [hFr2 c a hOut2, hFr1 c a hNe1]
 
 theorem ambaBusLoadImage_sound (cid : CoreId) (img : BioCryptoImage)
@@ -941,47 +831,31 @@ theorem ambaBusLoadTarget_sound (t : BioCryptoTarget)
     bioEnd.shared.eventBits = bio0.shared.eventBits ∧
     bioEnd.shared.fifoEvents = bio0.shared.fifoEvents := by
   have hActMask : ∀ c ∈ t.activeCores, (t.coreImage c).isSome = true := by
-    intro c hc
+    intro ⟨n, hn⟩ hc
     rw [coreImage_isSome_iff_mask]
-    rcases c with ⟨n, hn⟩
-    cases t <;> cases n with
-    | zero => simp [BioCryptoTarget.activeCores, BioCryptoTarget.coreMask] at hc ⊢
-    | succ n => cases n with
-      | zero => simp [BioCryptoTarget.activeCores, BioCryptoTarget.coreMask] at hc ⊢
-      | succ n => cases n with
-        | zero => simp [BioCryptoTarget.activeCores, BioCryptoTarget.coreMask] at hc ⊢
-        | succ n => cases n with
-          | zero => simp [BioCryptoTarget.activeCores, BioCryptoTarget.coreMask] at hc ⊢
-          | succ _ => omega
+    cases t <;> match n, hn with
+    | 0, _ | 1, _ | 2, _ | 3, _ =>
+      simp [BioCryptoTarget.activeCores, BioCryptoTarget.coreMask] at hc ⊢
   have hFst : t.coreImagePairs.map Prod.fst = t.activeCores :=
     filterMap_pair_map_fst t.coreImage t.activeCores hActMask
   have hNodup : (t.coreImagePairs.map Prod.fst).Nodup := by
     rw [hFst]
     cases t <;> decide
-  have hLens : ∀ p ∈ t.coreImagePairs, (imemWordsOfImage p.2).length ≤ 1024 := by
-    intro p hp
-    have hIn : p.2 ∈ t.allImages := by
-      unfold BioCryptoTarget.allImages; exact List.mem_append_left _ (List.mem_map.mpr ⟨p, hp, rfl⟩)
-    exact (target_allImages_valid t p.2 hIn).2.2
+  have hLens : ∀ p ∈ t.coreImagePairs, (imemWordsOfImage p.2).length ≤ 1024 := fun p hp =>
+    (target_allImages_valid t p.2
+      (List.mem_append_left _ (List.mem_map.mpr ⟨p, hp, rfl⟩))).2.2
   obtain ⟨hC, hLoaded, _, hCo, hFi, hEv, hFe⟩ :=
     ambaBusLoadPairs_sound t.coreImagePairs hNodup hLens hClean hRun
   refine ⟨hC, fun cid img hImg => ?_, hCo, hFi, hEv, hFe⟩
   have hAct : cid ∈ t.activeCores := by
     have hMask : t.coreMask.getLsbD cid.val = true := by
-      rw [← coreImage_isSome_iff_mask, hImg]; rfl
+      rw [← coreImage_isSome_iff_mask, hImg]
+      rfl
     rcases cid with ⟨n, hn⟩
-    cases t <;> cases n with
-    | zero => simp [BioCryptoTarget.activeCores, BioCryptoTarget.coreMask] at hMask ⊢
-    | succ n => cases n with
-      | zero => simp [BioCryptoTarget.activeCores, BioCryptoTarget.coreMask] at hMask ⊢
-      | succ n => cases n with
-        | zero => simp [BioCryptoTarget.activeCores, BioCryptoTarget.coreMask] at hMask ⊢
-        | succ n => cases n with
-          | zero => simp [BioCryptoTarget.activeCores, BioCryptoTarget.coreMask] at hMask ⊢
-          | succ _ => omega
-  have hMem : (cid, img) ∈ t.coreImagePairs :=
-    List.mem_filterMap.mpr ⟨cid, hAct, hImg ▸ rfl⟩
-  exact hLoaded (cid, img) hMem
+    cases t <;> match n, hn with
+    | 0, _ | 1, _ | 2, _ | 3, _ =>
+      simp [BioCryptoTarget.activeCores, BioCryptoTarget.coreMask] at hMask ⊢
+  exact hLoaded (cid, img) (List.mem_filterMap.mpr ⟨cid, hAct, hImg ▸ rfl⟩)
 
 /-- **Phase-B IMEM `load_verify` Soundness (`ambaBusLoadPhaseB_sound`):**
 Loading `phaseBImemWriteList` establishes `PhaseBImemLoaded bioEnd.shared.imems`. -/
@@ -1048,22 +922,21 @@ private theorem sole_write_commit_eq {addr data : BitVec 32}
         have hi0 : i.val = 0 := by
           have hLt : i.val < 1 := by simpa [bw, hWq1] using i.isLt
           omega
-        have hAt0 : ((b0.wq ++ [(b0.next, BusOp.write bw)])[i]).2 = .write bw := by
-          simp [hWq1, hi0]
+        have hAt0 : ((b0.wq ++ [(b0.next, BusOp.write bw)])[i]).2 = .write bw := by simp [hWq1, hi0]
         have hModeled : isModeledBusOp ((b0.wq ++ [(b0.next, BusOp.write bw)])[i]).2 = true := by
           rw [hAt0]
           simp [isModeledBusOp, bw, hAl, hMod]
         refine ⟨pclk', imemL', rst', hDrained, ?_, rfl, ?_⟩
         · change (b0.cfgTainted || storeTaintsCfg bw ||
             !isModeledBusOp ((b0.wq ++ [(b0.next, BusOp.write bw)])[i]).2) = false
-          rw [hTaint1, hModeled]; rfl
+          rw [hTaint1, hModeled]
+          rfl
         · rw [hAt0] at hSem
           simpa [bw, hWq1, hTaint1] using hSem
       | applyRestartReset _ _ mask hNz hSub =>
         exact False.elim (applyRestartReset_absurd_of_zero hNz (hRst0 ▸ hSub))
       | finishRestart _ _ hAct => exact absurd hRst0 hAct
-      | refreshPclkSnap _ _ _ _ | bioStep _ _ _ _ =>
-        simp at hDrained
+      | refreshPclkSnap _ _ _ _ | bioStep _ _ _ _ => simp at hDrained
 
 /-- Disable all 4 BIO cores (`SFR_CTRL := 0`), entering `DisabledCleanState`. -/
 def AmbaBusDisableAll (s0 sEnd : AmbaBusState × BioSystem) : Prop :=
@@ -1083,28 +956,21 @@ theorem ambaBusDisableAll_sound {b0 bEnd : AmbaBusState} {bio0 bioEnd : BioSyste
   obtain ⟨_, hAl, hDec0⟩ := sfrCtrl_props 0#4
   have hDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0#32 = some (.setCoreCtrl 0#4 0#4) :=
     ctrlWordOfMask_zero ▸ hDec0
-  obtain ⟨_, _, rst', hWq, hTaint, hRstEq, hSem⟩ :=
+  obtain ⟨_, _, _, hWq, hTaint, hRstEq, hSem⟩ :=
     sole_write_commit_eq hClean hAl (by simp [hDec]) hRun
-  unfold CommitOpSem at hSem
-  dsimp only at hSem
-  have hRst0 := hClean.2.1
   have hE15 : ((0#4 : BitVec 4) &&& ~~~0#4) = 0#4 := rfl
-  rw [hAl, hDec, hRst0] at hSem
-  simp only [Bool.false_eq_true, hE15, and_self, ↓reduceIte] at hSem
+  simp only [CommitOpSem, hAl, hDec, hClean.2.1, Bool.false_eq_true, hE15, and_self,
+    ↓reduceIte] at hSem
   rcases hSem with ⟨hBio, _, hRst'⟩
-  have hDis : ∀ c : CoreId, bioEnd.coreEnabled.get c = false := fun c => by
-    rw [hBio]
-    rcases c with ⟨n, hn⟩
-    match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-  have hCores : bioEnd.cores = bio0.cores := by
-    rw [hBio]
+  refine ⟨⟨⟨hWq, hRstEq.trans hRst', hTaint⟩, fun ⟨n, hn⟩ => by
+      rw [hBio]
+      match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl⟩, ?_, ?_⟩
+  · rw [hBio]
     rcases bio0 with ⟨⟨_, _, _, _⟩, _, _, _⟩
     rfl
-  have hShared : bioEnd.shared = bio0.shared := by
-    rw [hBio]
+  · rw [hBio]
     rcases bio0 with ⟨_, _, _, ⟨⟨_, _, _, _⟩, _, _, _, _, _, _, _⟩⟩
     rfl
-  exact ⟨⟨⟨hWq, hRstEq.trans hRst', hTaint⟩, hDis⟩, hCores, hShared⟩
 
 private theorem mk_write_commit_reachable (addr data : BitVec 32)
     (b0 : AmbaBusState) (bio0 bio2 : BioSystem) (rst' : BitVec 4)
@@ -1141,53 +1007,6 @@ private theorem mk_write_commit_reachable (addr data : BitVec 32)
   change (b1.cfgTainted || !isModeledBusOp (b1.wq[idx0]).2) = _
   rw [hAt0]
 
-private theorem commitOpSem_write_setCoreCtrl (b : AmbaBusState) (bio : BioSystem)
-    (addr data : BitVec 32) (en rst : BitVec 4)
-    (hTaint : b.cfgTainted = false) (hRst : b.restartActive = 0#4)
-    (hAl : (addr &&& 3#32) = 0#32)
-    (hDec : decodeBioWriteAddr addr data = some (.setCoreCtrl en rst))
-    (hE15 : (rst &&& ~~~en) = 0#4) :
-    CommitOpSem b bio (.write { addr := addr, data := data, strb := 0xF#4 })
-      (applyHostAction bio (.setCoreCtrl en 0#4)) b.imemLatch rst := by
-  unfold CommitOpSem; dsimp only
-  rw [hTaint, hRst, hAl, hDec]; dsimp only
-  simp only [Bool.false_eq_true, hE15, and_self, ↓reduceIte]
-
-private theorem commitOpSem_write_clearFifos (b : AmbaBusState) (bio : BioSystem)
-    (addr data : BitVec 32) (mask : BitVec 4)
-    (hTaint : b.cfgTainted = false) (hRst : b.restartActive = 0#4)
-    (hAl : (addr &&& 3#32) = 0#32)
-    (hDec : decodeBioWriteAddr addr data = some (.clearFifos mask)) :
-    CommitOpSem b bio (.write { addr := addr, data := data, strb := 0xF#4 })
-      (applyHostAction bio (.clearFifos mask)) b.imemLatch 0#4 := by
-  unfold CommitOpSem; dsimp only
-  rw [hTaint, hRst, hAl, hDec]; dsimp only
-  simp only [Bool.false_eq_true, and_self, ↓reduceIte]
-
-private theorem commitOpSem_write_clearEvents (b : AmbaBusState) (bio : BioSystem)
-    (addr data : BitVec 32) (mask : BitVec 24)
-    (hTaint : b.cfgTainted = false) (hRst : b.restartActive = 0#4)
-    (hAl : (addr &&& 3#32) = 0#32)
-    (hDec : decodeBioWriteAddr addr data = some (.clearEvents mask)) :
-    CommitOpSem b bio (.write { addr := addr, data := data, strb := 0xF#4 })
-      (applyHostAction bio (.clearEvents mask)) b.imemLatch 0#4 := by
-  unfold CommitOpSem; dsimp only
-  rw [hTaint, hRst, hAl, hDec]; dsimp only
-  simp only [Bool.false_eq_true, and_self, ↓reduceIte]
-
-private theorem commitOpSem_write_pushFifo (b : AmbaBusState) (bio : BioSystem)
-    (addr data : BitVec 32) (fid : FifoId)
-    (hTaint : b.cfgTainted = false) (hRst : b.restartActive = 0#4)
-    (hAl : (addr &&& 3#32) = 0#32)
-    (hDec : decodeBioWriteAddr addr data = some (.pushFifo fid data))
-    (hWr : (bio.shared.fifos.get fid).writable = true)
-    (hCnt : b.wq.countP (isWriteToFifoId fid) ≤ 1) :
-    CommitOpSem b bio (.write { addr := addr, data := data, strb := 0xF#4 })
-      (applyHostAction bio (.pushFifo fid data)) b.imemLatch 0#4 := by
-  unfold CommitOpSem; dsimp only
-  rw [hTaint, hRst, hAl, hDec]; dsimp only
-  simp only [Bool.false_eq_true, BitVec.getLsbD_zero, hWr, hCnt, and_self, ↓reduceIte]
-
 theorem ambaBusDisableAll_reachable (b0 : AmbaBusState) (bio0 : BioSystem)
     (hClean : CleanBusState b0) :
     ∃ bEnd bioEnd, AmbaBusDisableAll (b0, bio0) (bEnd, bioEnd) := by
@@ -1196,10 +1015,8 @@ theorem ambaBusDisableAll_reachable (b0 : AmbaBusState) (bio0 : BioSystem)
   have hDec : decodeBioWriteAddr HW_BIO_SFR_CTRL 0#32 = some (.setCoreCtrl 0#4 0#4) :=
     ctrlWordOfMask_zero ▸ hDec0
   obtain ⟨bEnd, hRun, _⟩ := mk_write_commit_reachable HW_BIO_SFR_CTRL 0#32 b0 bio0
-    (applyHostAction bio0 (.setCoreCtrl 0#4 0#4)) 0#4 hWq0 hM0 (by
-      intro bw b1
-      exact commitOpSem_write_setCoreCtrl b1 bio0 HW_BIO_SFR_CTRL 0#32 0#4 0#4
-        (by simp [b1, hTaint0, bw, storeTaintsCfg_aligned_full hAl]) hRst0 hAl hDec rfl)
+    (applyHostAction bio0 (.setCoreCtrl 0#4 0#4)) 0#4 hWq0 hM0
+    (by simp [CommitOpSem, hTaint0, storeTaintsCfg_aligned_full hAl, hRst0, hAl, hDec])
   exact ⟨bEnd, _, hRun⟩
 
 /-- Clear all 4 FIFOs (`SFR_FIFO_CLR := 0xF`) and all 24 event bits
@@ -1222,34 +1039,25 @@ theorem ambaBusClearFifosEvents_sound {b0 bEnd : AmbaBusState} {bio0 bioEnd : Bi
     bioEnd.shared.fifoEvents = bio0.shared.fifoEvents := by
   match hRun with
   | @AmbaBusClearFifosEvents.mk _ ⟨b1, bio1⟩ _ hFifo hEvt =>
-    obtain ⟨hM0F, hAlF, hDecF⟩ := sfrFifoClr_props
-    obtain ⟨_, _, rst1, hWq1, hTaint1, hRst1Eq, hSem1⟩ :=
+    obtain ⟨_, hAlF, hDecF⟩ := sfrFifoClr_props
+    obtain ⟨_, _, _, hWq1, hTaint1, hRst1Eq, hSem1⟩ :=
       sole_write_commit_eq hClean.1 hAlF (by simp [hDecF]) hFifo
-    unfold CommitOpSem at hSem1
-    dsimp only at hSem1
-    rw [hAlF, hDecF, hClean.1.2.1] at hSem1
-    simp only [Bool.false_eq_true, and_self, ↓reduceIte] at hSem1
+    simp only [CommitOpSem, hAlF, hDecF, hClean.1.2.1, Bool.false_eq_true, and_self,
+      ↓reduceIte] at hSem1
     rcases hSem1 with ⟨hBio1, _, hRst1⟩
     have hClean1 : CleanBusState b1 := ⟨hWq1, hRst1Eq.trans hRst1, hTaint1⟩
-    obtain ⟨hM0E, hAlE, hDecE⟩ := sfrEventClr_props
-    obtain ⟨_, _, rst2, hWq2, hTaint2, hRst2Eq, hSem2⟩ :=
+    obtain ⟨_, hAlE, hDecE⟩ := sfrEventClr_props
+    obtain ⟨_, _, _, hWq2, hTaint2, hRst2Eq, hSem2⟩ :=
       sole_write_commit_eq hClean1 hAlE (by simp [hDecE]) hEvt
-    unfold CommitOpSem at hSem2
-    dsimp only at hSem2
-    rw [hAlE, hDecE] at hSem2
-    simp only [Bool.false_eq_true, and_self, ↓reduceIte] at hSem2
+    simp only [CommitOpSem, hAlE, hDecE, Bool.false_eq_true, and_self, ↓reduceIte] at hSem2
     rcases hSem2 with ⟨hBio2, _, hRst2⟩
-    have hClean2 : CleanBusState bEnd := ⟨hWq2, hRst2Eq.trans (hRst2.trans hClean1.2.1), hTaint2⟩
-    have hDisEnd : ∀ c, bioEnd.coreEnabled.get c = false := fun c => by
-      rw [hBio2, hBio1]; exact hClean.2 c
-    have hFifos : ∀ f : FifoId, (bioEnd.shared.fifos.get f).entries = [] := fun f => by
-      rw [hBio2, hBio1]
-      rcases f with ⟨n, hn⟩
-      match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-    have hEv0 : bioEnd.shared.eventBits = 0#24 := by
-      rw [hBio2]
-      simp [applyHostAction]
-    exact ⟨⟨hClean2, hDisEnd⟩, hFifos, hEv0,
+    refine ⟨⟨⟨hWq2, hRst2Eq.trans (hRst2.trans hClean1.2.1), hTaint2⟩, fun c => by
+        rw [hBio2, hBio1]
+        exact hClean.2 c⟩,
+      fun ⟨n, hn⟩ => by
+        rw [hBio2, hBio1]
+        match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl,
+      by simp [hBio2, applyHostAction],
       hBio2 ▸ hBio1 ▸ rfl, hBio2 ▸ hBio1 ▸ rfl, hBio2 ▸ hBio1 ▸ rfl⟩
 
 theorem ambaBusClearFifosEvents_reachable (b0 : AmbaBusState) (bio0 : BioSystem)
@@ -1258,25 +1066,16 @@ theorem ambaBusClearFifosEvents_reachable (b0 : AmbaBusState) (bio0 : BioSystem)
   rcases hClean with ⟨⟨hWq0, hRst0, hTaint0⟩, _⟩
   obtain ⟨hM0F, hAlF, hDecF⟩ := sfrFifoClr_props
   obtain ⟨b2, hFifo, hWq2, hRst2, hT2Eq⟩ := mk_write_commit_reachable HW_BIO_SFR_FIFO_CLR 0xF#32
-    b0 bio0 (applyHostAction bio0 (.clearFifos 0xF#4)) 0#4 hWq0 hM0F (by
-      intro bw b1
-      exact commitOpSem_write_clearFifos b1 bio0 HW_BIO_SFR_FIFO_CLR 0xF#32 0xF#4
-        (by simp [b1, hTaint0, bw, storeTaintsCfg_aligned_full hAlF]) hRst0 hAlF hDecF)
+    b0 bio0 (applyHostAction bio0 (.clearFifos 0xF#4)) 0#4 hWq0 hM0F
+    (by simp [CommitOpSem, hTaint0, storeTaintsCfg_aligned_full hAlF, hRst0, hAlF, hDecF])
   have hTaint2 : b2.cfgTainted = false := by
-    rw [hT2Eq, hTaint0, storeTaintsCfg_aligned_full hAlF]
-    have hMod : isModeledBusOp
-        (.write { addr := HW_BIO_SFR_FIFO_CLR, data := 0xF#32, strb := 0xF#4 }) = true := by
-      dsimp only [isModeledBusOp]
-      rw [hAlF, hDecF]; rfl
-    rw [hMod]; rfl
+    simp [hT2Eq, hTaint0, storeTaintsCfg_aligned_full hAlF, isModeledBusOp, hAlF, hDecF]
   obtain ⟨hM0E, hAlE, hDecE⟩ := sfrEventClr_props
   obtain ⟨b4, hEvt, _⟩ := mk_write_commit_reachable HW_BIO_SFR_EVENT_CLR 0x00FF_FFFF#32
     b2 (applyHostAction bio0 (.clearFifos 0xF#4))
     (applyHostAction (applyHostAction bio0 (.clearFifos 0xF#4)) (.clearEvents 0xFF_FFFF#24))
-    0#4 hWq2 hM0E (by
-      intro bw b3
-      exact commitOpSem_write_clearEvents b3 _ HW_BIO_SFR_EVENT_CLR 0x00FF_FFFF#32 0xFF_FFFF#24
-        (by simp [b3, hTaint2, bw, storeTaintsCfg_aligned_full hAlE]) hRst2 hAlE hDecE)
+    0#4 hWq2 hM0E
+    (by simp [CommitOpSem, hTaint2, storeTaintsCfg_aligned_full hAlE, hRst2, hAlE, hDecE])
   exact ⟨b4, _, .mk hFifo hEvt⟩
 
 /-- Atomic `SFR_CTRL` enable+restart (`0x11` / `0x77` / `0xFF`) followed by `finishRestart`
@@ -1331,43 +1130,36 @@ theorem ambaBusEnableMask_sound {mask : BitVec 4} (hNz : mask ≠ 0#4)
           applyHostAction bio1 (.setCoreCtrl (packCoreEn bio1.coreEnabled) b1.restartActive) =
           applyHostAction bio0 (.setCoreCtrl mask mask) := by
         rw [hBio1, hPack, hAct1]; exact hBioEnd
-      refine ⟨⟨hWq1, rfl, hTaint1⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · intro c
-        rw [hFinEq]
-        rcases c with ⟨n, hn⟩
-        match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-      · intro c hc
-        rw [hFinEq]
-        rcases c with ⟨n, hn⟩
-        match n, hn with
-        | 0, _ | 1, _ | 2, _ | 3, _ =>
-          dsimp only at hc
-          simp [applyHostAction, Vec4.get, hc, BioCoreState.reset]
-      · intro c hc
-        rw [hFinEq]
-        have h0 := hBase.2 c hc
-        rcases c with ⟨n, hn⟩
-        match n, hn with
-        | 0, _ | 1, _ | 2, _ | 3, _ =>
-          dsimp only at hc h0
-          simp only [applyHostAction, Vec4.get, hc, Bool.false_eq_true, ↓reduceIte]
-          exact h0
-      · intro f
-        rw [hFinEq]
-        have hf := hFifos f
-        rcases f with ⟨n, hn⟩
-        match n, hn with
-        | 0, _ | 1, _ | 2, _ | 3, _ =>
-          simp only [applyHostAction, Vec4.get] at hf ⊢
-          split
-          · rfl
-          · exact hf
-      · rw [hFinEq]
-        exact hEv
-      · rw [hFinEq]
-        exact hBase.1
-      · rw [hFinEq]
-        exact hImem
+      refine ⟨⟨hWq1, rfl, hTaint1⟩,
+        fun ⟨n, hn⟩ => by
+          rw [hFinEq]
+          match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl,
+        fun ⟨n, hn⟩ hc => by
+          rw [hFinEq]
+          match n, hn with
+          | 0, _ | 1, _ | 2, _ | 3, _ =>
+            dsimp only at hc
+            simp [applyHostAction, Vec4.get, hc, BioCoreState.reset],
+        fun c hc => by
+          rw [hFinEq]
+          have h0 := hBase.2 c hc
+          rcases c with ⟨n, hn⟩
+          match n, hn with
+          | 0, _ | 1, _ | 2, _ | 3, _ =>
+            dsimp only at hc h0
+            simp only [applyHostAction, Vec4.get, hc, Bool.false_eq_true, ↓reduceIte]
+            exact h0,
+        fun f => by
+          rw [hFinEq]
+          have hf := hFifos f
+          rcases f with ⟨n, hn⟩
+          match n, hn with
+          | 0, _ | 1, _ | 2, _ | 3, _ =>
+            simp only [applyHostAction, Vec4.get] at hf ⊢
+            split
+            · rfl
+            · exact hf,
+        hFinEq.symm ▸ hEv, hFinEq.symm ▸ hBase.1, hFinEq.symm ▸ hImem⟩
     | commitOp _ _ _ i _ _ _ _ =>
       have hLt : i.val < 0 := by simpa [hWq1] using i.isLt
       exact absurd hLt (Nat.not_lt_zero _)
@@ -1387,8 +1179,11 @@ theorem ambaBusEnableMask_reachable (mask : BitVec 4) (hNz : mask ≠ 0#4)
   obtain ⟨b2, hWrite, _, hRst2, _⟩ := mk_write_commit_reachable HW_BIO_SFR_CTRL
     (ctrlWordOfMask mask) b0 bio0 bio2 mask hWq0 hM0 (by
       intro bw b1
-      exact commitOpSem_write_setCoreCtrl b1 bio0 HW_BIO_SFR_CTRL (ctrlWordOfMask mask) mask mask
-        (by simp [b1, hTaint0, bw, storeTaintsCfg_aligned_full hAl]) hRst0 hAl hDec hE15)
+      unfold CommitOpSem
+      dsimp only
+      rw [show b1.cfgTainted = false by simp [b1, hTaint0, bw, storeTaintsCfg_aligned_full hAl],
+        show b1.restartActive = 0#4 from hRst0, hAl, hDec]
+      simp [hE15, bio2])
   exact ⟨{ b2 with restartActive := 0#4 },
     applyHostAction bio2 (.setCoreCtrl (packCoreEn bio2.coreEnabled) b2.restartActive),
     .mk hWrite (.finishRestart b2 bio2 (hRst2.symm ▸ hNz)) rfl⟩
@@ -1427,20 +1222,15 @@ theorem ambaBusPushWords_sound {fid : FifoId} {ws : List (BitVec 32)}
           ([(b0.next, BusOp.write { addr := txfAddr fid, data := w, strb := 0xF#4 })].countP
             (isWriteToFifoId fid)) ≤ 1 :=
         Nat.le_trans List.countP_le_length (by simp)
-      unfold CommitOpSem at hSem1
-      dsimp only at hSem1
-      rw [hAl, hDec, hClean.2.1] at hSem1
-      simp only [Bool.false_eq_true, BitVec.getLsbD_zero, hWr, hCnt,
-        and_self, ↓reduceIte] at hSem1
+      simp only [CommitOpSem, hAl, hDec, hClean.2.1, Bool.false_eq_true, BitVec.getLsbD_zero, hWr,
+        hCnt, and_self, ↓reduceIte] at hSem1
       rcases hSem1 with ⟨hBio1, _, hRst1⟩
-      have hClean1 : CleanBusState b1 := ⟨hWq1, hRst1Eq.trans hRst1, hTaint1⟩
       have hCap1 : (bio1.shared.fifos.get fid).entries.length + rest.length ≤ bioFifoDepth := by
-        rw [hBio1]
-        simp only [applyHostAction, Vec4.get_set_same, BioFifo.push, hWr, ↓reduceIte,
+        simp only [hBio1, applyHostAction, Vec4.get_set_same, BioFifo.push, hWr, ↓reduceIte,
           List.length_append, List.length_cons, List.length_nil]
         simp only [List.length_cons] at hCap
         omega
-      obtain ⟨hCleanEnd, hBioEnd⟩ := ih hClean1 hCap1 hRest
+      obtain ⟨hCleanEnd, hBioEnd⟩ := ih ⟨hWq1, hRst1Eq.trans hRst1, hTaint1⟩ hCap1 hRest
       exact ⟨hCleanEnd, hBioEnd.trans (hBio1 ▸ rfl)⟩
 
 theorem ambaBusPushWords_reachable (fid : FifoId) (ws : List (BitVec 32))
@@ -1461,17 +1251,21 @@ theorem ambaBusPushWords_reachable (fid : FifoId) (ws : List (BitVec 32))
     obtain ⟨b2, hOne, hWq2, hRst2, hT2Eq⟩ := mk_write_commit_reachable (txfAddr fid) w
       b0 bio0 bio2 0#4 hWq0 hM0 (by
         intro bw b1
-        exact commitOpSem_write_pushFifo b1 bio0 (txfAddr fid) w fid
-          (by simp [b1, hTaint0, bw, storeTaintsCfg_aligned_full hAl]) hRst0 hAl hDec hWr
-          (Nat.le_trans List.countP_le_length (by simp [b1, hWq0])))
-    have hClean2 : CleanBusState b2 := by
-      refine ⟨hWq2, hRst2, ?_⟩
-      rw [hT2Eq, hTaint0, storeTaintsCfg_aligned_full hAl]
-      have hMod : isModeledBusOp
-          (.write { addr := txfAddr fid, data := w, strb := 0xF#4 }) = true := by
-        dsimp only [isModeledBusOp]
-        rw [hAl, hDec]; rfl
-      rw [hMod]; rfl
+        have hCnt : b1.wq.countP (isWriteToFifoId fid) ≤ 1 :=
+          Nat.le_trans List.countP_le_length (by simp [b1, hWq0])
+        unfold CommitOpSem
+        dsimp only
+        rw [show b1.cfgTainted = false by simp [b1, hTaint0, bw, storeTaintsCfg_aligned_full hAl],
+          show b1.restartActive = 0#4 from hRst0, hAl, hDec]
+        simp [hWr, hCnt, bio2])
+    have hClean2 : CleanBusState b2 :=
+      ⟨hWq2, hRst2, by
+        rw [hT2Eq, hTaint0, storeTaintsCfg_aligned_full hAl,
+          show isModeledBusOp (.write { addr := txfAddr fid, data := w, strb := 0xF#4 }) = true by
+            dsimp only [isModeledBusOp]
+            rw [hAl, hDec]
+            rfl]
+        rfl⟩
     have hCap2 : (bio2.shared.fifos.get fid).entries.length + rest.length ≤ bioFifoDepth := by
       simp only [bio2, applyHostAction, Vec4.get_set_same, BioFifo.push, hWr, ↓reduceIte,
         List.length_append, List.length_cons, List.length_nil]
@@ -1582,17 +1376,12 @@ theorem ambaBusPopWords_sound {fid : FifoId} {xs outs : List (BitVec 32)}
             have hi0 : i.val = 0 := by
               have hLt : i.val < 1 := by simpa [hWq2] using i.isLt
               omega
-            have hIdxEq : (b2s.wq[i]).2 = BusOp.fifoPop fid := by
-              have hIdx : b2s.wq[i] = (b0.next, BusOp.fifoPop fid) := by
-                simp [hWq2, hi0]
-              exact congrArg Prod.snd hIdx
-            unfold CommitOpSem at hCSem
-            rw [hIdxEq] at hCSem
+            have hIdxEq : (b2s.wq[i]).2 = BusOp.fifoPop fid :=
+              congrArg Prod.snd (by simp [hWq2, hi0] : b2s.wq[i] = (b0.next, BusOp.fifoPop fid))
             have hTaint2 : b2s.cfgTainted = false := by rw [hb2]
             have hRst2 : b2s.restartActive = 0#4 := hb2.symm ▸ hRst0
-            rw [hbio2] at hCSem
-            simp only [hTaint2, Bool.false_eq_true, hRst2, BitVec.getLsbD_zero, hRd, and_self,
-              ↓reduceIte] at hCSem
+            simp only [CommitOpSem, hIdxEq, hbio2, hTaint2, Bool.false_eq_true, hRst2,
+              BitVec.getLsbD_zero, hRd, and_self, ↓reduceIte] at hCSem
             rcases hCSem with ⟨hBio1, _, hRst1⟩
             let b1' : AmbaBusState :=
               { b2s with
@@ -1600,21 +1389,20 @@ theorem ambaBusPopWords_sound {fid : FifoId} {xs outs : List (BitVec 32)}
                 imemLatch := imL1
                 restartActive := rst1
                 cfgTainted := b2s.cfgTainted || !isModeledBusOp b2s.wq[i].snd }
-            have hClean1 : CleanBusState b1' := by
-              refine ⟨hDrained, hRst1, ?_⟩
-              change (b2s.cfgTainted || !isModeledBusOp (b2s.wq[i]).2) = false
-              rw [hTaint2, hIdxEq]; rfl
+            have hClean1 : CleanBusState b1' :=
+              ⟨hDrained, hRst1, by
+                change (b2s.cfgTainted || !isModeledBusOp (b2s.wq[i]).2) = false
+                rw [hTaint2, hIdxEq]
+                rfl⟩
             have hEnt1 : (bio1.shared.fifos.get fid).entries = rest := by
-              rw [hBio1]
-              simp [applyHostAction, Vec4.get_set_same, BioFifo.pop, hEnt]
-            have hNe1 : ∀ f', f' ≠ fid → bio1.shared.fifos.get f' = bio0.shared.fifos.get f' := by
-              intro f' hne
-              rw [hBio1]
-              simp only [applyHostAction]; exact vec4_get_set_other _ hne _
+              simp [hBio1, applyHostAction, Vec4.get_set_same, BioFifo.pop, hEnt]
+            have hNe1 : ∀ f', f' ≠ fid → bio1.shared.fifos.get f' = bio0.shared.fifos.get f' :=
+              fun f' hne => by
+                rw [hBio1]
+                exact vec4_get_set_other _ hne _
             obtain ⟨hCE, hWs, hEmp, hOther, hImE, hFeE, hCoE⟩ := ih hClean1 hEnt1 hRest
             exact ⟨hCE, by rw [hVal, hWs], hEmp, fun f' hf => (hOther f' hf).trans (hNe1 f' hf),
-              hImE.trans (hBio1 ▸ rfl), hFeE.trans (hBio1 ▸ rfl),
-              hCoE.trans (hBio1 ▸ rfl)⟩
+              hImE.trans (hBio1 ▸ rfl), hFeE.trans (hBio1 ▸ rfl), hCoE.trans (hBio1 ▸ rfl)⟩
           | applyRestartReset _ _ mask hNz hSub =>
             rw [hb2] at hSub
             exact False.elim (applyRestartReset_absurd_of_zero hNz (hRst0 ▸ hSub))
@@ -1635,8 +1423,7 @@ theorem ambaBusPopWords_reachable (fid : FifoId) (xs : List (BitVec 32))
   | cons x rest ih =>
     rcases hClean with ⟨hWq0, hRst0, hTaint0⟩
     obtain ⟨hM0, hAl, hDec⟩ := rxfAddr_props fid
-    have hRd : (bio0.shared.fifos.get fid).readable = true := by
-      simp [BioFifo.readable, hEnt]
+    have hRd : (bio0.shared.fifos.get fid).readable = true := by simp [BioFifo.readable, hEnt]
     let b1 : AmbaBusState := { b0 with pclkSnap := snapOfBio bio0 }
     have hSnap : AmbaBusStep (b0, bio0) .tau (b1, bio0) :=
       .refreshPclkSnap b0 bio0 (snapOfBio bio0) (Or.inr (snapOfBio_rel bio0))
@@ -1644,37 +1431,34 @@ theorem ambaBusPopWords_reachable (fid : FifoId) (xs : List (BitVec 32))
       { b1 with wq := b1.wq ++ [(b1.next, .fifoPop fid)], next := b1.next + 1 }
     have hLoad : AmbaBusStep (b1, bio0) (.load (rxfAddr fid) 32 x true) (b2, bio0) := by
       refine .load _ _ _ _ _ _ _ _ hM0 ?_
-      unfold LoadBioSem
       have hPeek : (snapOfBio bio0).fdout fid = x := by
         simp [snapOfBio, hostPeekFifo, BioFifo.peek, hEnt]
-      simp [b1, b2, hTaint0, hAl, hDec, hPeek]
+      simp [LoadBioSem, b1, b2, hTaint0, hAl, hDec, hPeek]
     have hWq2 : b2.wq = [(b0.next, .fifoPop fid)] := by simp [b2, b1, hWq0]
-    have hPos2 : 0 < b2.wq.length := by
-      rw [hWq2]; simp
+    have hPos2 : 0 < b2.wq.length := by simp [hWq2]
     let idx0 : Fin b2.wq.length := ⟨0, hPos2⟩
     let bio3 := applyHostAction bio0 (.popFifo fid)
     let b3 : AmbaBusState :=
       { b2 with
         wq := b2.wq.eraseIdx 0
-        imemLatch := b2.imemLatch
-        restartActive := b2.restartActive
         cfgTainted := b2.cfgTainted || !isModeledBusOp (b2.wq[idx0]).2 }
     have hAt0 : (b2.wq[idx0]).2 = .fifoPop fid := by
       change (b2.wq[0]'hPos2).2 = .fifoPop fid
       simp [hWq2]
-    have hPop : AmbaBusStep (b2, bio0) .tau (b3, bio3) := by
-      refine .commitOp b2 bio0 bio3 idx0 b2.imemLatch b2.restartActive
-        (canCommit_head b2.wq _) ?_
-      unfold CommitOpSem; rw [hAt0]
-      simp [b2, b1, hTaint0, hRst0, hRd, bio3]
+    have hPop : AmbaBusStep (b2, bio0) .tau (b3, bio3) :=
+      .commitOp b2 bio0 bio3 idx0 b2.imemLatch b2.restartActive (canCommit_head b2.wq _)
+        (by
+          unfold CommitOpSem
+          rw [hAt0]
+          simp [b2, b1, hTaint0, hRst0, hRd, bio3])
     have hOne : AmbaBusPopOneWord fid x (b0, bio0) (b3, bio3) :=
       .mk hSnap ⟨rfl, snapOfBio_rel bio0, rfl⟩ hLoad hPop (by simp [b3, hWq2])
-    have hClean3 : CleanBusState b3 := by
-      have hMod : isModeledBusOp (b2.wq[idx0]).2 = true := hAt0.symm ▸ rfl
-      refine ⟨by simp [b3, hWq2], hRst0, ?_⟩
-      change (b2.cfgTainted || !isModeledBusOp (b2.wq[idx0]).2) = false
-      rw [hMod]
-      simp [b2, b1, hTaint0]
+    have hClean3 : CleanBusState b3 :=
+      ⟨by simp [b3, hWq2], hRst0, by
+        have hMod : isModeledBusOp (b2.wq[idx0]).2 = true := hAt0.symm ▸ rfl
+        change (b2.cfgTainted || !isModeledBusOp (b2.wq[idx0]).2) = false
+        rw [hMod]
+        simp [b2, b1, hTaint0]⟩
     have hEnt3 : (bio3.shared.fifos.get fid).entries = rest := by
       simp [bio3, applyHostAction, Vec4.get_set_same, BioFifo.pop, hEnt]
     obtain ⟨bEnd, bioEnd, hRest⟩ := ih b3 bio3 hClean3 hEnt3
@@ -1716,21 +1500,6 @@ private theorem bioWriteMasked_fifoEvents (cid : CoreId) (sh : BioSharedState)
   unfold bioWriteMasked
   cases routeAddr sh.filter a <;> rfl
 
-private theorem bioWriteByte_fifoEvents (cid : CoreId) (sh : BioSharedState)
-    (a : BitVec 32) (v : BitVec 8) :
-    (bioWriteByte cid sh a v).fifoEvents = sh.fifoEvents :=
-  bioWriteMasked_fifoEvents cid sh _ _ _
-
-private theorem bioWriteHalf_fifoEvents (cid : CoreId) (sh : BioSharedState)
-    (a : BitVec 32) (v : BitVec 16) :
-    (bioWriteHalf cid sh a v).fifoEvents = sh.fifoEvents :=
-  bioWriteMasked_fifoEvents cid sh _ _ _
-
-private theorem bioWriteWord32_fifoEvents (cid : CoreId) (sh : BioSharedState)
-    (a v : BitVec 32) :
-    (bioWriteWord32 cid sh a v).fifoEvents = sh.fifoEvents :=
-  bioWriteMasked_fifoEvents cid sh _ _ _
-
 private theorem evalBioEffects_fifoEvents (cid : CoreId) (sh : BioSharedState)
     (eff : Kraken.RISCV.Effects 32) {st' : Kraken.RISCV.MachineState 32} {sh' : BioSharedState}
     (h : evalBioEffects cid sh eff = some (st', sh')) : sh'.fifoEvents = sh.fifoEvents := by
@@ -1742,13 +1511,10 @@ private theorem evalBioEffects_fifoEvents (cid : CoreId) (sh : BioSharedState)
     exact ih () sh h
   | nonmem_load _ _ _ _ ih => exact ih _ _ sh h
   | nonmem_store _ addr v _ ih =>
-    have h1 := ih _ _ h
-    refine h1.trans ?_
+    refine (ih _ _ h).trans ?_
     split
-    · exact bioWriteByte_fifoEvents cid sh _ _
-    · split
-      · exact bioWriteHalf_fifoEvents cid sh _ _
-      · exact bioWriteWord32_fifoEvents cid sh _ _
+    · exact bioWriteMasked_fifoEvents cid sh _ _ _
+    · split <;> exact bioWriteMasked_fifoEvents cid sh _ _ _
   | unimplemented | gp_unaligned | divide_error | unaligned_sp | undefined =>
     simp [evalBioEffects] at h
 
@@ -1759,12 +1525,8 @@ private theorem execMisalignedFallback_fifoEvents (cid : CoreId) (sh : BioShared
     (h : execMisalignedFallback cid sh evalRegs p nextPc32 op = some (npc, wb?, sh')) :
     sh'.fifoEvents = sh.fifoEvents := by
   unfold execMisalignedFallback at h
-  cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
-  · exact h.2.2 ▸ rfl
-  · exact h.2.2 ▸ rfl
-  · exact h.2.2 ▸ rfl
-  · exact h.2.2 ▸ bioWriteHalf_fifoEvents cid sh _ _
-  · exact h.2.2 ▸ bioWriteWord32_fifoEvents cid sh _ _
+  cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;>
+    exact h.2.2 ▸ (by first | rfl | exact bioWriteMasked_fifoEvents cid sh _ _ _)
 
 private theorem applyDeviceWrite_fifoEvents (c : BioCoreState) (sh : BioSharedState)
     (rd : Kraken.RISCV.Reg) (w : BitVec 32) :
@@ -1780,12 +1542,11 @@ private theorem stepCore_preserves_fifoEvents (cid : CoreId) (c : BioCoreState)
     cases c.pendingWb with
     | some wb =>
       dsimp only
-      cases checkWriteBlock sh env wb.rd with
-      | some _ => rfl
-      | none => exact applyDeviceWrite_fifoEvents _ _ _ _
+      cases checkWriteBlock sh env wb.rd <;>
+        first | rfl | exact applyDeviceWrite_fifoEvents _ _ _ _
     | none =>
       dsimp only
-      cases hdec : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
+      cases bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
           (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) with
       | none => rfl
       | some d =>
@@ -1800,30 +1561,163 @@ private theorem stepCore_preserves_fifoEvents (cid : CoreId) (c : BioCoreState)
           | none => rfl
           | some res =>
             rcases res with ⟨nextPc, wbVal?, sh1⟩
-            have hEx : sh1.fifoEvents = (popMaskedFifos sh (bioFifoRdMask d)).fifoEvents := by
+            have hEx : sh1.fifoEvents = sh.fifoEvents := by
               unfold execBioDatapath execBioDatapathOp at hex
               dsimp only at hex
               cases hEv : evalBioEffects cid (popMaskedFifos sh (bioFifoRdMask d)) _ with
               | none =>
                 rw [hEv] at hex
-                exact execMisalignedFallback_fifoEvents cid _ _ _ _ _ hex
+                exact (execMisalignedFallback_fifoEvents cid _ _ _ _ _ hex).trans hPop
               | some pair =>
                 rcases pair with ⟨st', shE⟩
                 rw [hEv] at hex
                 simp only [Option.some.injEq, Prod.mk.injEq] at hex
-                exact hex.2.2 ▸ evalBioEffects_fifoEvents cid _ _ hEv
+                exact hex.2.2 ▸ (evalBioEffects_fifoEvents cid _ _ hEv).trans hPop
             cases d.rd with
-            | none => exact hEx.trans hPop
+            | none => exact hEx
             | some rd =>
               cases wbVal? with
-              | none => exact hEx.trans hPop
+              | none => exact hEx
               | some wdata =>
                 dsimp only
                 cases checkWriteBlock sh1 env rd with
-                | none => exact (applyDeviceWrite_fifoEvents _ _ _ _).trans (hEx.trans hPop)
-                | some _ =>
-                  cases hasSideEffectOrVolatileRead d <;> first | rfl | exact hEx.trans hPop
+                | none => exact (applyDeviceWrite_fifoEvents _ _ _ _).trans hEx
+                | some _ => cases hasSideEffectOrVolatileRead d <;> first | rfl | exact hEx
   · simp only [↓reduceIte]
+
+private theorem bioSystemSteps_preserves_fifoEvents {es : List BioEvent} {sA sB : BioSystem}
+    (hs : BioSystemSteps es sA sB) (hes : ∀ ev ∈ es, IsCryptoEnvBioEvent ev) :
+    sB.shared.fifoEvents = sA.shared.fifoEvents := by
+  induction hs with
+  | nil _ => rfl
+  | @cons ev _ s0 _ _ hStep _ ih =>
+    have h1 := hes _ (List.mem_cons_self ..)
+    have hFe1 : (stepSystem s0 ev).1.shared.fifoEvents = s0.shared.fifoEvents := by
+      cases ev with
+      | coreStep c _ =>
+        simp only [stepSystem]
+        split <;> first | rfl | exact stepCore_preserves_fifoEvents c _ _ _
+      | quantumTick m clks =>
+        have hRel : ∀ (sys : BioSystem) (c : CoreId),
+            (releaseQuantumCore sys m clks c).shared.fifoEvents = sys.shared.fifoEvents :=
+          fun sys c => by
+            unfold releaseQuantumCore
+            repeat (dsimp only; split)
+            all_goals first | rfl | exact stepCore_preserves_fifoEvents c _ _ _
+        dsimp only [stepSystem]
+        rw [hRel, hRel, hRel, hRel]
+      | pinChange _ => rfl
+      | dmaReqSet _ | host _ => exact False.elim h1
+    exact (ih fun e he => hes e (List.mem_cons_of_mem _ he)).trans (hStep ▸ hFe1)
+
+private theorem ambaBusPush3_sound {b4 b5 b6 b7 : AmbaBusState}
+    {bio4 bio5 bio6 bio7 : BioSystem} {inF0 inF1 inF2 : List (BitVec 32)}
+    (hClean4 : CleanBusState b4)
+    (hEmp : ∀ f : FifoId, (bio4.shared.fifos.get f).entries = [])
+    (hLen0 : inF0.length ≤ 8) (hLen1 : inF1.length ≤ 8) (hLen2 : inF2.length ≤ 8)
+    (hP0 : AmbaBusPushWords ⟨0, by decide⟩ inF0 (b4, bio4) (b5, bio5))
+    (hP1 : AmbaBusPushWords ⟨1, by decide⟩ inF1 (b5, bio5) (b6, bio6))
+    (hP2 : AmbaBusPushWords ⟨2, by decide⟩ inF2 (b6, bio6) (b7, bio7)) :
+    CleanBusState b7 ∧
+    bio5 = hostPushFifoWords bio4 ⟨0, by decide⟩ inF0 ∧
+    bio6 = hostPushFifoWords bio5 ⟨1, by decide⟩ inF1 ∧
+    bio7 = hostPushFifoWords bio6 ⟨2, by decide⟩ inF2 := by
+  have hCap0 : (bio4.shared.fifos.get ⟨0, by decide⟩).entries.length + inF0.length ≤
+      bioFifoDepth := by
+    rw [hEmp ⟨0, by decide⟩]; simp [bioFifoDepth]; omega
+  obtain ⟨hClean5, hBio5⟩ := ambaBusPushWords_sound hClean4 hCap0 hP0
+  have hCap1 : (bio5.shared.fifos.get ⟨1, by decide⟩).entries.length + inF1.length ≤
+      bioFifoDepth := by
+    rw [hBio5, (hostPushFifoWords_entries bio4 ⟨0, by decide⟩ inF0 hCap0).2.1
+      ⟨1, by decide⟩ (by decide), hEmp ⟨1, by decide⟩]
+    simp [bioFifoDepth]
+    omega
+  obtain ⟨hClean6, hBio6⟩ := ambaBusPushWords_sound hClean5 hCap1 hP1
+  have hCap2 : (bio6.shared.fifos.get ⟨2, by decide⟩).entries.length + inF2.length ≤
+      bioFifoDepth := by
+    rw [hBio6, (hostPushFifoWords_entries bio5 ⟨1, by decide⟩ inF1 hCap1).2.1
+      ⟨2, by decide⟩ (by decide),
+      hBio5, (hostPushFifoWords_entries bio4 ⟨0, by decide⟩ inF0 hCap0).2.1
+      ⟨2, by decide⟩ (by decide), hEmp ⟨2, by decide⟩]
+    simp [bioFifoDepth]
+    omega
+  obtain ⟨hClean7, hBio7⟩ := ambaBusPushWords_sound hClean6 hCap2 hP2
+  exact ⟨hClean7, hBio5, hBio6, hBio7⟩
+
+private theorem ambaBusCryptoInvoke_sound_ext_core {Inp : Type} {mask : BitVec 4}
+    {imemPred imemPredOut : Vec4 Imem → Prop} {validInp : Inp → Prop}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {writes : List (CoreId × BitVec 10 × BitVec 32)}
+    (Inv : Inp → BioSystem → Prop) (Done : BioSystem → Prop)
+    (hTraceSafe : ∀ {inp : Inp} {bio0 bio' : BioSystem} {evs : List BioEvent},
+      validInp inp → CryptoBioReadyState mask imemPred bio0 →
+      (∀ ev ∈ evs, IsCryptoEnvBioEvent ev) →
+      BioSystemSteps evs (feedInputs inp bio0) bio' →
+      Inv inp bio' ∧ imemPredOut bio'.shared.imems)
+    (hDoneOut : ∀ inp bio, Inv inp bio → Done bio →
+      (bio.shared.fifos.get ⟨2, by decide⟩).entries = expectedOut inp ∧
+      (expectedOut inp).length = 8 ∧
+      (bio.shared.fifos.get ⟨3, by decide⟩).entries.length = 1)
+    (hNz : mask ≠ 0#4)
+    (hLoadSound : ∀ b0 bio0 b1 bio1, DisabledCleanState b0 bio0 →
+      AmbaBusLoadWordList writes (b0, bio0) (b1, bio1) →
+      DisabledCleanState b1 bio1 ∧ imemPred bio1.shared.imems ∧
+      bio1.cores = bio0.cores ∧ bio1.shared.fifos = bio0.shared.fifos ∧
+      bio1.shared.eventBits = bio0.shared.eventBits ∧
+      bio1.shared.fifoEvents = bio0.shared.fifoEvents)
+    {inp : Inp} {inF0 inF1 inF2 outWords cycWords : List (BitVec 32)}
+    {b0 bEnd : AmbaBusState} {bio0 bioEnd : BioSystem}
+    (hInp : validInp inp)
+    (hLen0 : inF0.length ≤ 8) (hLen1 : inF1.length ≤ 8) (hLen2 : inF2.length ≤ 8)
+    (hFeedEq : ∀ bio,
+      hostPushFifoWords (hostPushFifoWords (hostPushFifoWords bio ⟨0, by decide⟩ inF0)
+        ⟨1, by decide⟩ inF1) ⟨2, by decide⟩ inF2 = feedInputs inp bio)
+    (hClean0 : CleanBusState b0)
+    (hBase0 : BioCryptoCleanBaseFor mask bio0)
+    (hCall : AmbaBusCryptoInvoke mask writes inF0 inF1 inF2 Done outWords cycWords
+      (b0, bio0) (bEnd, bioEnd)) :
+    (CleanBusState bEnd ∧
+     outWords = expectedOut inp ∧
+     cycWords.length = 1 ∧
+     imemPredOut bioEnd.shared.imems ∧
+     bioEnd.shared.fifoEvents = {}) ∧
+    (∃ bioDone, Inv inp bioDone ∧ Done bioDone ∧ bioEnd.cores = bioDone.cores) := by
+  rcases hCall with ⟨⟨b1, bio1⟩, ⟨b2, bio2⟩, ⟨b3, bio3⟩, ⟨b4, bio4⟩, ⟨b5, bio5⟩, ⟨b6, bio6⟩,
+    ⟨b7, bio7⟩, ⟨b8, bio8⟩, ⟨b9, bio9⟩, evs, hDis, hClr, hLoad, hEn, hP0, hP1, hP2, hRun, hDone,
+    hPop2, hPop3⟩
+  obtain ⟨hDis1, hCo1, hSh1⟩ := ambaBusDisableAll_sound hClean0 hDis
+  obtain ⟨hDis2, hFifos2, hEv2, hCo2, _, hFe2⟩ := ambaBusClearFifosEvents_sound hDis1 hClr
+  obtain ⟨hDis3, hIm3, hCo3, hFi3, hEv3, hFe3⟩ := hLoadSound b2 bio2 b3 bio3 hDis2 hLoad
+  have hBase3 : BioCryptoCleanBaseFor mask bio3 :=
+    ⟨hFe3.symm ▸ hFe2.symm ▸ hSh1.symm ▸ hBase0.1,
+     fun cid hc => hCo3.symm ▸ hCo2.symm ▸ hCo1.symm ▸ hBase0.2 cid hc⟩
+  obtain ⟨hClean4, hReady4⟩ := ambaBusEnableMask_sound hNz hDis3 hIm3
+    (fun f => hFi3.symm ▸ hFifos2 f) (hEv3.symm ▸ hEv2) hBase3 hEn
+  obtain ⟨hClean7, hBio5, hBio6, hBio7⟩ :=
+    ambaBusPush3_sound hClean4 hReady4.2.2.2.1 hLen0 hLen1 hLen2 hP0 hP1 hP2
+  have hFed7 : bio7 = feedInputs inp bio4 := by rw [hBio7, hBio6, hBio5, hFeedEq]
+  obtain ⟨hb8, hEvs, hSteps⟩ := ambaBusRunBio_to_bioSystemSteps hRun
+  have hSafe := hTraceSafe hInp hReady4 hEvs (hFed7 ▸ hSteps)
+  obtain ⟨hF2_8, hOutLen, hF3_8⟩ := hDoneOut inp bio8 hSafe.1 hDone
+  obtain ⟨hClean9, hOutEq, _, hOther9, hIm9, hFe9, hCo9⟩ :=
+    ambaBusPopWords_sound (hb8 ▸ hClean7) hF2_8 (hOutLen.symm ▸ hPop2)
+  have hF3_9 : (bio9.shared.fifos.get ⟨3, by decide⟩).entries =
+      (bio8.shared.fifos.get ⟨3, by decide⟩).entries := by
+    rw [hOther9 ⟨3, by decide⟩ (by decide)]
+  obtain ⟨hCleanEnd, hCycEq, _, _, hImEnd, hFeEnd, hCoEnd⟩ :=
+    ambaBusPopWords_sound hClean9 hF3_9 (hF3_8.symm ▸ hPop3)
+  have hFePush : ∀ (sys : BioSystem) (fid : FifoId) (ws : List (BitVec 32)),
+      (hostPushFifoWords sys fid ws).shared.fifoEvents = sys.shared.fifoEvents := by
+    intro sys fid ws
+    induction ws generalizing sys with
+    | nil => rfl
+    | cons _ _ ih => exact ih _
+  have hFe8 : bio8.shared.fifoEvents = {} := by
+    rw [bioSystemSteps_preserves_fifoEvents hSteps hEvs, hBio7, hFePush, hBio6, hFePush, hBio5,
+      hFePush]
+    exact hReady4.2.2.2.2.2.1
+  refine ⟨⟨hCleanEnd, hOutEq, hCycEq ▸ hF3_8, (hImEnd.trans hIm9).symm ▸ hSafe.2,
+    hFeEnd.trans (hFe9.trans hFe8)⟩, bio8, hSafe.1, hDone, hCoEnd.trans hCo9⟩
 
 private theorem ambaBusCryptoInvoke_sound_ext {Inp : Type} {mask : BitVec 4}
     {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
@@ -1853,112 +1747,11 @@ private theorem ambaBusCryptoInvoke_sound_ext {Inp : Type} {mask : BitVec 4}
      cycWords.length = 1 ∧
      imemPred bioEnd.shared.imems ∧
      bioEnd.shared.fifoEvents = {}) ∧
-    (∃ bioDone, c.Done bioDone ∧ bioEnd.cores = bioDone.cores) := by
-  rcases hCall with ⟨⟨b1, bio1⟩, ⟨b2, bio2⟩, ⟨b3, bio3⟩, ⟨b4, bio4⟩, ⟨b5, bio5⟩, ⟨b6, bio6⟩,
-    ⟨b7, bio7⟩, ⟨b8, bio8⟩, ⟨b9, bio9⟩, evs, hDis, hClr, hLoad, hEn, hP0, hP1, hP2, hRun, hDone,
-    hPop2, hPop3⟩
-  obtain ⟨hDis1, hCo1, hSh1⟩ := ambaBusDisableAll_sound hClean0 hDis
-  obtain ⟨hDis2, hFifos2, hEv2, hCo2, _, hFe2⟩ := ambaBusClearFifosEvents_sound hDis1 hClr
-  obtain ⟨hDis3, hIm3, hCo3, hFi3, hEv3, hFe3⟩ := hLoadSound b2 bio2 b3 bio3 hDis2 hLoad
-  have hBase3 : BioCryptoCleanBaseFor mask bio3 :=
-    ⟨by
-      rw [hFe3, hFe2, hSh1]
-      exact hBase0.1,
-     fun cid hc => by
-      rw [hCo3, hCo2, hCo1]
-      exact hBase0.2 cid hc⟩
-  obtain ⟨hClean4, hReady4⟩ := ambaBusEnableMask_sound hNz hDis3 hIm3
-    (fun f => by
-      rw [hFi3]; exact hFifos2 f)
-    (by
-      rw [hEv3]; exact hEv2) hBase3 hEn
-  have hCap0 : (bio4.shared.fifos.get ⟨0, by decide⟩).entries.length + inF0.length ≤
-      bioFifoDepth := by
-    rw [hReady4.2.2.2.1 ⟨0, by decide⟩]
-    simp [bioFifoDepth]
-    omega
-  obtain ⟨hClean5, hBio5⟩ := ambaBusPushWords_sound hClean4 hCap0 hP0
-  have hF1_5 : (bio5.shared.fifos.get ⟨1, by decide⟩).entries = [] := by
-    rw [hBio5, (hostPushFifoWords_entries bio4 ⟨0, by decide⟩ inF0 hCap0).2.1
-      ⟨1, by decide⟩ (by decide)]
-    exact hReady4.2.2.2.1 ⟨1, by decide⟩
-  have hCap1 : (bio5.shared.fifos.get ⟨1, by decide⟩).entries.length + inF1.length ≤
-      bioFifoDepth := by
-    rw [hF1_5]
-    simp [bioFifoDepth]
-    omega
-  obtain ⟨hClean6, hBio6⟩ := ambaBusPushWords_sound hClean5 hCap1 hP1
-  have hF2_6 : (bio6.shared.fifos.get ⟨2, by decide⟩).entries = [] := by
-    rw [hBio6, (hostPushFifoWords_entries bio5 ⟨1, by decide⟩ inF1 hCap1).2.1
-      ⟨2, by decide⟩ (by decide),
-      hBio5, (hostPushFifoWords_entries bio4 ⟨0, by decide⟩ inF0 hCap0).2.1
-      ⟨2, by decide⟩ (by decide)]
-    exact hReady4.2.2.2.1 ⟨2, by decide⟩
-  have hCap2 : (bio6.shared.fifos.get ⟨2, by decide⟩).entries.length + inF2.length ≤
-      bioFifoDepth := by
-    rw [hF2_6]
-    simp [bioFifoDepth]
-    omega
-  obtain ⟨hClean7, hBio7⟩ := ambaBusPushWords_sound hClean6 hCap2 hP2
-  have hFed7 : bio7 = feedInputs inp bio4 := by
-    rw [hBio7, hBio6, hBio5, hFeedEq]
-  obtain ⟨hb8, hEvs, hSteps⟩ := ambaBusRunBio_to_bioSystemSteps hRun
-  have hSafe := c.trace_safe hInp hReady4 hEvs (hFed7 ▸ hSteps)
-  obtain ⟨hF2_8, hOutLen, hF3_8⟩ := c.done_exact_output inp bio8 hSafe.1 hDone
-  have hClean8 : CleanBusState b8 := hb8 ▸ hClean7
-  obtain ⟨hClean9, hOutEq, _, hOther9, hIm9, hFe9, hCo9⟩ :=
-    ambaBusPopWords_sound hClean8 hF2_8 (hOutLen.symm ▸ hPop2)
-  have hF3_9 : (bio9.shared.fifos.get ⟨3, by decide⟩).entries =
-      (bio8.shared.fifos.get ⟨3, by decide⟩).entries := by
-    rw [hOther9 ⟨3, by decide⟩ (by decide)]
-  obtain ⟨hCleanEnd, hCycEq, _, _, hImEnd, hFeEnd, hCoEnd⟩ :=
-    ambaBusPopWords_sound hClean9 hF3_9 (hF3_8.symm ▸ hPop3)
-  have hBioStepFe : ∀ {es sA sB}, BioSystemSteps es sA sB →
-      (∀ ev ∈ es, IsCryptoEnvBioEvent ev) → sB.shared.fifoEvents = sA.shared.fifoEvents := by
-    intro es sA sB hs
-    induction hs with
-    | nil _ => exact fun _ => rfl
-    | @cons ev _ s0 _ _ hStep _ ih =>
-      intro hes
-      have h1 := hes _ (List.mem_cons_self ..)
-      have hFe1 : (stepSystem s0 ev).1.shared.fifoEvents = s0.shared.fifoEvents := by
-        cases ev with
-        | coreStep c _ =>
-          simp only [stepSystem]
-          split
-          · rfl
-          · exact stepCore_preserves_fifoEvents c _ _ _
-        | quantumTick m clks =>
-          have hRel : ∀ (sys : BioSystem) (c : CoreId),
-              (releaseQuantumCore sys m clks c).shared.fifoEvents = sys.shared.fifoEvents := by
-            intro sys c
-            unfold releaseQuantumCore
-            split
-            · rfl
-            · dsimp only
-              split
-              · rfl
-              · split
-                · exact stepCore_preserves_fifoEvents c _ _ _
-                · rfl
-          dsimp only [stepSystem]
-          rw [hRel, hRel, hRel, hRel]
-        | pinChange _ => rfl
-        | dmaReqSet _ | host _ => exact False.elim h1
-      exact (ih fun e he => hes e (List.mem_cons_of_mem _ he)).trans (hStep ▸ hFe1)
-  have hFePush : ∀ (sys : BioSystem) (fid : FifoId) (ws : List (BitVec 32)),
-      (hostPushFifoWords sys fid ws).shared.fifoEvents = sys.shared.fifoEvents := by
-    intro sys fid ws
-    induction ws generalizing sys with
-    | nil => rfl
-    | cons _ _ ih => exact ih _
-  have hFe8 : bio8.shared.fifoEvents = {} := by
-    rw [hBioStepFe hSteps hEvs, hBio7, hFePush, hBio6, hFePush, hBio5, hFePush]
-    exact hReady4.2.2.2.2.2.1
-  refine ⟨⟨hCleanEnd, hOutEq, hCycEq ▸ hF3_8, ?_, ?_⟩, bio8, hDone, hCoEnd.trans hCo9⟩
-  · rw [hImEnd, hIm9]
-    exact hSafe.2.1
-  · rw [hFeEnd, hFe9, hFe8]
+    (∃ bioDone, c.Done bioDone ∧ bioEnd.cores = bioDone.cores) :=
+  let ⟨h1, bioDone, _, hd, hco⟩ := ambaBusCryptoInvoke_sound_ext_core c.Inv c.Done
+    (fun hI hR hE hS => let h := c.trace_safe hI hR hE hS; ⟨h.1, h.2.1⟩)
+    c.done_exact_output hNz hLoadSound hInp hLen0 hLen1 hLen2 hFeedEq hClean0 hBase0 hCall
+  ⟨h1, bioDone, hd, hco⟩
 
 /-- Unified safety & reachability theorem for ANY single-phase `AmbaBusCryptoInvoke` backed by a
 `BioCryptoOpContract` (covers all 3 X25519 targets, all 3 Ed25519 Phase-A targets, and Ed25519
@@ -1994,6 +1787,109 @@ theorem ambaBusCryptoInvoke_sound {Inp : Type} {mask : BitVec 4}
   (ambaBusCryptoInvoke_sound_ext c hNz hLoadSound hInp hLen0 hLen1 hLen2 hFeedEq
     hClean0 hBase0 hCall).1
 
+private theorem ambaBusPush3_reachable {b4 : AmbaBusState} {bio4 : BioSystem}
+    {inF0 inF1 inF2 : List (BitVec 32)}
+    (hClean4 : CleanBusState b4)
+    (hEmp : ∀ f : FifoId, (bio4.shared.fifos.get f).entries = [])
+    (hLen0 : inF0.length ≤ 8) (hLen1 : inF1.length ≤ 8) (hLen2 : inF2.length ≤ 8) :
+    ∃ b5 bio5 b6 bio6 b7 bio7,
+      AmbaBusPushWords ⟨0, by decide⟩ inF0 (b4, bio4) (b5, bio5) ∧
+      AmbaBusPushWords ⟨1, by decide⟩ inF1 (b5, bio5) (b6, bio6) ∧
+      AmbaBusPushWords ⟨2, by decide⟩ inF2 (b6, bio6) (b7, bio7) ∧
+      CleanBusState b7 ∧
+      bio7 = hostPushFifoWords (hostPushFifoWords (hostPushFifoWords bio4 ⟨0, by decide⟩ inF0)
+        ⟨1, by decide⟩ inF1) ⟨2, by decide⟩ inF2 := by
+  have hCap0 : (bio4.shared.fifos.get ⟨0, by decide⟩).entries.length + inF0.length ≤
+      bioFifoDepth := by
+    rw [hEmp ⟨0, by decide⟩]
+    simp [bioFifoDepth]
+    omega
+  obtain ⟨b5, bio5, hP0⟩ := ambaBusPushWords_reachable ⟨0, by decide⟩ inF0 b4 bio4 hClean4 hCap0
+  obtain ⟨hClean5, hBio5⟩ := ambaBusPushWords_sound hClean4 hCap0 hP0
+  have hCap1 : (bio5.shared.fifos.get ⟨1, by decide⟩).entries.length + inF1.length ≤
+      bioFifoDepth := by
+    rw [hBio5, (hostPushFifoWords_entries bio4 ⟨0, by decide⟩ inF0 hCap0).2.1
+      ⟨1, by decide⟩ (by decide), hEmp ⟨1, by decide⟩]
+    simp [bioFifoDepth]
+    omega
+  obtain ⟨b6, bio6, hP1⟩ := ambaBusPushWords_reachable ⟨1, by decide⟩ inF1 b5 bio5 hClean5 hCap1
+  obtain ⟨hClean6, hBio6⟩ := ambaBusPushWords_sound hClean5 hCap1 hP1
+  have hCap2 : (bio6.shared.fifos.get ⟨2, by decide⟩).entries.length + inF2.length ≤
+      bioFifoDepth := by
+    rw [hBio6, (hostPushFifoWords_entries bio5 ⟨1, by decide⟩ inF1 hCap1).2.1
+      ⟨2, by decide⟩ (by decide),
+      hBio5, (hostPushFifoWords_entries bio4 ⟨0, by decide⟩ inF0 hCap0).2.1
+      ⟨2, by decide⟩ (by decide), hEmp ⟨2, by decide⟩]
+    simp [bioFifoDepth]
+    omega
+  obtain ⟨b7, bio7, hP2⟩ := ambaBusPushWords_reachable ⟨2, by decide⟩ inF2 b6 bio6 hClean6 hCap2
+  obtain ⟨hClean7, hBio7⟩ := ambaBusPushWords_sound hClean6 hCap2 hP2
+  exact ⟨b5, bio5, b6, bio6, b7, bio7, hP0, hP1, hP2, hClean7, by rw [hBio7, hBio6, hBio5]⟩
+
+private theorem ambaBusCryptoInvoke_reachable_core {Inp : Type} {mask : BitVec 4}
+    {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {writes : List (CoreId × BitVec 10 × BitVec 32)}
+    (Done : BioSystem → Prop)
+    (hOutLen : ∀ inp bio4, validInp inp → CryptoBioReadyState mask imemPred bio4 →
+      (expectedOut inp).length = 8)
+    (hReaches : ∀ inp bio0, validInp inp → CryptoBioReadyState mask imemPred bio0 →
+      ∃ (evs : List BioEvent) (bioDone : BioSystem),
+        (∀ ev ∈ evs, IsCryptoEnvBioEvent ev) ∧
+        BioSystemSteps evs (feedInputs inp bio0) bioDone ∧
+        Done bioDone ∧
+        (bioDone.shared.fifos.get ⟨2, by decide⟩).entries = expectedOut inp ∧
+        (bioDone.shared.fifos.get ⟨3, by decide⟩).entries.length = 1)
+    (hNz : mask ≠ 0#4)
+    (hLoadSound : ∀ b0 bio0 b1 bio1, DisabledCleanState b0 bio0 →
+      AmbaBusLoadWordList writes (b0, bio0) (b1, bio1) →
+      DisabledCleanState b1 bio1 ∧ imemPred bio1.shared.imems ∧
+      bio1.cores = bio0.cores ∧ bio1.shared.fifos = bio0.shared.fifos ∧
+      bio1.shared.eventBits = bio0.shared.eventBits ∧
+      bio1.shared.fifoEvents = bio0.shared.fifoEvents)
+    (inp : Inp) (inF0 inF1 inF2 : List (BitVec 32))
+    (b0 : AmbaBusState) (bio0 : BioSystem)
+    (hInp : validInp inp)
+    (hLen0 : inF0.length ≤ 8) (hLen1 : inF1.length ≤ 8) (hLen2 : inF2.length ≤ 8)
+    (hFeedEq : ∀ bio,
+      hostPushFifoWords (hostPushFifoWords (hostPushFifoWords bio ⟨0, by decide⟩ inF0)
+        ⟨1, by decide⟩ inF1) ⟨2, by decide⟩ inF2 = feedInputs inp bio)
+    (hClean0 : CleanBusState b0)
+    (hBase0 : BioCryptoCleanBaseFor mask bio0) :
+    ∃ (cycWords : List (BitVec 32)) (bEnd : AmbaBusState) (bioEnd : BioSystem),
+      AmbaBusCryptoInvoke mask writes inF0 inF1 inF2 Done (expectedOut inp) cycWords
+        (b0, bio0) (bEnd, bioEnd) := by
+  obtain ⟨b1, bio1, hDis⟩ := ambaBusDisableAll_reachable b0 bio0 hClean0
+  obtain ⟨hDis1, hCo1, hSh1⟩ := ambaBusDisableAll_sound hClean0 hDis
+  obtain ⟨b2, bio2, hClr⟩ := ambaBusClearFifosEvents_reachable b1 bio1 hDis1
+  obtain ⟨hDis2, hFifos2, hEv2, hCo2, _, hFe2⟩ := ambaBusClearFifosEvents_sound hDis1 hClr
+  obtain ⟨b3, bio3, hLoad⟩ := ambaBusLoadWordList_reachable writes b2 bio2 hDis2
+  obtain ⟨hDis3, hIm3, hCo3, hFi3, hEv3, hFe3⟩ := hLoadSound b2 bio2 b3 bio3 hDis2 hLoad
+  have hBase3 : BioCryptoCleanBaseFor mask bio3 :=
+    ⟨hFe3.symm ▸ hFe2.symm ▸ hSh1.symm ▸ hBase0.1,
+     fun cid hc => hCo3.symm ▸ hCo2.symm ▸ hCo1.symm ▸ hBase0.2 cid hc⟩
+  obtain ⟨b4, bio4, hEn⟩ := ambaBusEnableMask_reachable mask hNz b3 bio3 hDis3
+  obtain ⟨hClean4, hReady4⟩ := ambaBusEnableMask_sound hNz hDis3 hIm3
+    (fun f => hFi3.symm ▸ hFifos2 f) (hEv3.symm ▸ hEv2) hBase3 hEn
+  obtain ⟨b5, bio5, b6, bio6, b7, bio7, hP0, hP1, hP2, hClean7, hBio7⟩ :=
+    ambaBusPush3_reachable hClean4 hReady4.2.2.2.1 hLen0 hLen1 hLen2
+  have hFed7 : bio7 = feedInputs inp bio4 := hBio7.trans (hFeedEq bio4)
+  obtain ⟨evs, bio8, hEvs, hSteps, hDone, hF2_8, hF3_8⟩ := hReaches inp bio4 hInp hReady4
+  have hRun := ambaBusRunBio_of_bioSystemSteps (b := b7) hClean7.2.1 hEvs (hFed7.symm ▸ hSteps)
+  obtain ⟨b9, bio9, hPop2⟩ :=
+    ambaBusPopWords_reachable ⟨2, by decide⟩ (expectedOut inp) b7 bio8 hClean7 hF2_8
+  obtain ⟨hClean9, _, _, hOther9, _, _, _⟩ := ambaBusPopWords_sound hClean7 hF2_8 hPop2
+  have hF3_9 : (bio9.shared.fifos.get ⟨3, by decide⟩).entries =
+      (bio8.shared.fifos.get ⟨3, by decide⟩).entries :=
+    congrArg BioFifo.entries (hOther9 ⟨3, by decide⟩ (by decide))
+  obtain ⟨bEnd, bioEnd, hPop3⟩ :=
+    ambaBusPopWords_reachable ⟨3, by decide⟩ (bio8.shared.fifos.get ⟨3, by decide⟩).entries b9 bio9
+      hClean9 hF3_9
+  exact ⟨(bio8.shared.fifos.get ⟨3, by decide⟩).entries, bEnd, bioEnd,
+    ⟨(b1, bio1), (b2, bio2), (b3, bio3), (b4, bio4), (b5, bio5), (b6, bio6), (b7, bio7),
+     (b7, bio8), (b9, bio9), evs, hDis, hClr, hLoad, hEn, hP0, hP1, hP2, hRun, hDone,
+     (hOutLen inp bio4 hInp hReady4) ▸ hPop2, hF3_8 ▸ hPop3⟩⟩
+
 /-- Constructive reachability for ANY single-phase `AmbaBusCryptoInvoke` backed by a
 `BioCryptoOpContract` from arbitrary dirty power-on IMEMs, arbitrary `imemLatch`, and arbitrary
 `pclkSnap`. -/
@@ -2020,68 +1916,13 @@ theorem ambaBusCryptoInvoke_reachable {Inp : Type} {mask : BitVec 4}
     (hBase0 : BioCryptoCleanBaseFor mask bio0) :
     ∃ (cycWords : List (BitVec 32)) (bEnd : AmbaBusState) (bioEnd : BioSystem),
       AmbaBusCryptoInvoke mask writes inF0 inF1 inF2 c.Done (expectedOut inp) cycWords
-        (b0, bio0) (bEnd, bioEnd) := by
-  obtain ⟨b1, bio1, hDis⟩ := ambaBusDisableAll_reachable b0 bio0 hClean0
-  obtain ⟨hDis1, hCo1, hSh1⟩ := ambaBusDisableAll_sound hClean0 hDis
-  obtain ⟨b2, bio2, hClr⟩ := ambaBusClearFifosEvents_reachable b1 bio1 hDis1
-  obtain ⟨hDis2, hFifos2, hEv2, hCo2, _, hFe2⟩ := ambaBusClearFifosEvents_sound hDis1 hClr
-  obtain ⟨b3, bio3, hLoad⟩ := ambaBusLoadWordList_reachable writes b2 bio2 hDis2
-  obtain ⟨hDis3, hIm3, hCo3, hFi3, hEv3, hFe3⟩ := hLoadSound b2 bio2 b3 bio3 hDis2 hLoad
-  have hBase3 : BioCryptoCleanBaseFor mask bio3 :=
-    ⟨hFe3.symm ▸ hFe2.symm ▸ hSh1.symm ▸ hBase0.1,
-     fun cid hc => hCo3.symm ▸ hCo2.symm ▸ hCo1.symm ▸ hBase0.2 cid hc⟩
-  obtain ⟨b4, bio4, hEn⟩ := ambaBusEnableMask_reachable mask hNz b3 bio3 hDis3
-  obtain ⟨hClean4, hReady4⟩ := ambaBusEnableMask_sound hNz hDis3 hIm3
-    (fun f => hFi3.symm ▸ hFifos2 f) (hEv3.symm ▸ hEv2) hBase3 hEn
-  have hCap0 : (bio4.shared.fifos.get ⟨0, by decide⟩).entries.length + inF0.length ≤
-      bioFifoDepth := by
-    rw [hReady4.2.2.2.1 ⟨0, by decide⟩]
-    simp [bioFifoDepth]
-    omega
-  obtain ⟨b5, bio5, hP0⟩ := ambaBusPushWords_reachable ⟨0, by decide⟩ inF0 b4 bio4 hClean4 hCap0
-  obtain ⟨hClean5, hBio5⟩ := ambaBusPushWords_sound hClean4 hCap0 hP0
-  have hF1_5 : (bio5.shared.fifos.get ⟨1, by decide⟩).entries = [] := by
-    rw [hBio5, (hostPushFifoWords_entries bio4 ⟨0, by decide⟩ inF0 hCap0).2.1
-      ⟨1, by decide⟩ (by decide)]
-    exact hReady4.2.2.2.1 ⟨1, by decide⟩
-  have hCap1 : (bio5.shared.fifos.get ⟨1, by decide⟩).entries.length + inF1.length ≤
-      bioFifoDepth := by
-    rw [hF1_5]
-    simp [bioFifoDepth]
-    omega
-  obtain ⟨b6, bio6, hP1⟩ := ambaBusPushWords_reachable ⟨1, by decide⟩ inF1 b5 bio5 hClean5 hCap1
-  obtain ⟨hClean6, hBio6⟩ := ambaBusPushWords_sound hClean5 hCap1 hP1
-  have hF2_6 : (bio6.shared.fifos.get ⟨2, by decide⟩).entries = [] := by
-    rw [hBio6, (hostPushFifoWords_entries bio5 ⟨1, by decide⟩ inF1 hCap1).2.1
-      ⟨2, by decide⟩ (by decide),
-      hBio5, (hostPushFifoWords_entries bio4 ⟨0, by decide⟩ inF0 hCap0).2.1
-      ⟨2, by decide⟩ (by decide)]
-    exact hReady4.2.2.2.1 ⟨2, by decide⟩
-  have hCap2 : (bio6.shared.fifos.get ⟨2, by decide⟩).entries.length + inF2.length ≤
-      bioFifoDepth := by
-    rw [hF2_6]
-    simp [bioFifoDepth]
-    omega
-  obtain ⟨b7, bio7, hP2⟩ := ambaBusPushWords_reachable ⟨2, by decide⟩ inF2 b6 bio6 hClean6 hCap2
-  obtain ⟨hClean7, hBio7⟩ := ambaBusPushWords_sound hClean6 hCap2 hP2
-  have hFed7 : bio7 = feedInputs inp bio4 := by rw [hBio7, hBio6, hBio5, hFeedEq]
-  obtain ⟨evs, bio8, hEvs, hSteps, hDone, hF2_8, hF3_8⟩ := c.reaches_done inp bio4 hInp hReady4
-  have hRun := ambaBusRunBio_of_bioSystemSteps (b := b7) hClean7.2.1 hEvs (hFed7.symm ▸ hSteps)
-  have hSafe := c.trace_safe hInp hReady4 hEvs hSteps
-  have hOutLen : (expectedOut inp).length = 8 := (c.done_exact_output inp bio8 hSafe.1 hDone).2.1
-  obtain ⟨b9, bio9, hPop2⟩ :=
-    ambaBusPopWords_reachable ⟨2, by decide⟩ (expectedOut inp) b7 bio8 hClean7 hF2_8
-  obtain ⟨hClean9, _, _, hOther9, _, _, _⟩ := ambaBusPopWords_sound hClean7 hF2_8 hPop2
-  have hF3_9 : (bio9.shared.fifos.get ⟨3, by decide⟩).entries =
-      (bio8.shared.fifos.get ⟨3, by decide⟩).entries :=
-    congrArg BioFifo.entries (hOther9 ⟨3, by decide⟩ (by decide))
-  obtain ⟨bEnd, bioEnd, hPop3⟩ :=
-    ambaBusPopWords_reachable ⟨3, by decide⟩ (bio8.shared.fifos.get ⟨3, by decide⟩).entries b9 bio9
-      hClean9 hF3_9
-  exact ⟨(bio8.shared.fifos.get ⟨3, by decide⟩).entries, bEnd, bioEnd,
-    ⟨(b1, bio1), (b2, bio2), (b3, bio3), (b4, bio4), (b5, bio5), (b6, bio6), (b7, bio7),
-     (b7, bio8), (b9, bio9), evs, hDis, hClr, hLoad, hEn, hP0, hP1, hP2, hRun, hDone,
-     hOutLen ▸ hPop2, hF3_8 ▸ hPop3⟩⟩
+        (b0, bio0) (bEnd, bioEnd) :=
+  ambaBusCryptoInvoke_reachable_core c.Done
+    (fun i bio4 hi hR4 => by
+      obtain ⟨es, bd, hEs, hSt, hDn, _, _⟩ := c.reaches_done i bio4 hi hR4
+      exact (c.done_exact_output i bd (c.trace_safe hi hR4 hEs hSt).1 hDn).2.1)
+    c.reaches_done hNz hLoadSound inp inF0 inF1 inF2 b0 bio0 hInp hLen0 hLen1 hLen2 hFeedEq
+    hClean0 hBase0
 
 /-! ## 5. Full Vex Driver Calls & Safety/Reachability Theorems for ALL 6 Targets -/
 
@@ -2220,8 +2061,7 @@ theorem vex_x25519_call_safe_and_reachable (t : BioCryptoTarget) (c : BioSystemX
         (inp := (bytesToWords32 scalar, bytesToWords32 u))
         ⟨hKLen, hULen⟩ (by omega) (by omega) (by decide)
         (feed_x25519_eq _ _) hClean0 (bioCryptoCleanBaseFor_of_cleanBase _ hBase) hInv
-    have hOutLen : outW.length = 8 := by
-      rw [hOutEq]; exact x25519SpecWords_length _ _
+    have hOutLen : outW.length = 8 := hOutEq ▸ x25519SpecWords_length _ _
     have hRead : readWordsFromSram (writeWordsToSram sram0 dstAddr outW) dstAddr 8 = outW := by
       have hr := readWordsFromSram_writeWordsToSram sram0 dstAddr outW
         (hOutLen ▸ inVexMainSram_no_wrap hDst)
@@ -2229,14 +2069,11 @@ theorem vex_x25519_call_safe_and_reachable (t : BioCryptoTarget) (c : BioSystemX
     refine ⟨?_, fun a hOut => writeWordsToSram_frame sram0 dstAddr outW a (hOutLen ▸ hOut),
       hCE, hImEnd⟩
     rw [hRead, hOutEq, words32ToBytes_x25519SpecWords,
-      words32ToBytes_bytesToWords32 scalar (by omega),
-      words32ToBytes_bytesToWords32 u (by omega)]
-  · obtain ⟨cycW, bEnd, bioEnd, hInv⟩ :=
-      ambaBusCryptoInvoke_reachable c hNz hLoadS
-        (bytesToWords32 scalar, bytesToWords32 u)
-        (bytesToWords32 scalar) (bytesToWords32 u) [] b0 bio0
-        ⟨hKLen, hULen⟩ (by omega) (by omega) (by decide)
-        (feed_x25519_eq _ _) hClean0 (bioCryptoCleanBaseFor_of_cleanBase _ hBase)
+      words32ToBytes_bytesToWords32 scalar (by omega), words32ToBytes_bytesToWords32 u (by omega)]
+  · obtain ⟨cycW, bEnd, bioEnd, hInv⟩ := ambaBusCryptoInvoke_reachable c hNz hLoadS
+      (bytesToWords32 scalar, bytesToWords32 u) (bytesToWords32 scalar) (bytesToWords32 u) []
+      b0 bio0 ⟨hKLen, hULen⟩ (by omega) (by omega) (by decide) (feed_x25519_eq _ _) hClean0
+      (bioCryptoCleanBaseFor_of_cleanBase _ hBase)
     exact ⟨writeWordsToSram sram0 dstAddr
         (x25519SpecWords (bytesToWords32 scalar) (bytesToWords32 u)),
       bEnd, bioEnd, ⟨_, cycW, hInv, rfl⟩⟩
@@ -2246,37 +2083,55 @@ private theorem ed25519_sign_bytes_eq (seed msg : List UInt8) :
     let rPtBytes := Ed25519.edScalarmultBaseSpec pre.2.1
     let hBytes := Ed25519.edScalarReduceBytes
       (sha512 (rPtBytes ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
-    rPtBytes ++ Ed25519.edScalarMulAddBytes hBytes pre.2.2 pre.2.1 = ed25519SignRef seed msg :=
-  rfl
+    rPtBytes ++ Ed25519.edScalarMulAddBytes hBytes pre.2.2 pre.2.1 = ed25519SignRef seed msg := rfl
 
 private theorem vexEd25519Precompute_r_len (seed msg : List UInt8) :
-    (vexEd25519Precompute seed msg).2.1.length = 32 := by
-  unfold vexEd25519Precompute; dsimp only
-  exact edScalarReduceBytes_length _
-
+    (vexEd25519Precompute seed msg).2.1.length = 32 := edScalarReduceBytes_length _
 private theorem vexEd25519Precompute_a_len (seed msg : List UInt8) :
-    (vexEd25519Precompute seed msg).2.2.length = 32 := by
-  unfold vexEd25519Precompute; dsimp only
-  exact natToLEBytes_length 32 _
-
+    (vexEd25519Precompute seed msg).2.2.length = 32 := natToLEBytes_length 32 _
 private theorem vexEd25519Precompute_r_valid (seed msg : List UInt8) :
     ValidEdBaseWords (bytesToWords32 (vexEd25519Precompute seed msg).2.1) :=
   validEdBaseWords_edScalarReduceBytes _
-
 private theorem vexEd25519_phaseB_valid (seed msg : List UInt8) (hBs : List UInt8) :
-    ValidEdScalarSWords
-      (bytesToWords32 (vexEd25519Precompute seed msg).2.1,
-       bytesToWords32 (Ed25519.edScalarReduceBytes hBs),
-       bytesToWords32 (vexEd25519Precompute seed msg).2.2) :=
+    ValidEdScalarSWords (bytesToWords32 (vexEd25519Precompute seed msg).2.1,
+      bytesToWords32 (Ed25519.edScalarReduceBytes hBs),
+      bytesToWords32 (vexEd25519Precompute seed msg).2.2) :=
   validEdScalarSWords_of_sign_inputs _ hBs _
-
 private theorem phaseB_cleanBase_of_siblings {bio : BioSystem}
     (hFe : bio.shared.fifoEvents = {})
     (hSib : ∀ cid : CoreId, cid ≠ 0 → (bio.cores.get cid).trapped = false) :
     BioCryptoCleanBaseFor phaseBCoreMask bio :=
-  ⟨hFe, fun cid hc => hSib cid (fun h0 => by
-    subst h0
-    simp [phaseBCoreMask] at hc)⟩
+  ⟨hFe, fun cid hc => hSib cid (fun h0 => by subst h0; simp [phaseBCoreMask] at hc)⟩
+
+private theorem ed25519_sram_write_ok (seed msg : List UInt8) (dstAddr : BitVec 32)
+    (hDst : InVexMainSram dstAddr 16) (sram0 : VexMainSram) (rPtW sW : List (BitVec 32))
+    (hRPtEq : rPtW = edScalarmultBaseSpecWords (bytesToWords32 (vexEd25519Precompute seed msg).2.1))
+    (hSBytes : words32ToBytes sW =
+      let pre := vexEd25519Precompute seed msg
+      let hBytes := Ed25519.edScalarReduceBytes
+        (sha512 (words32ToBytes rPtW ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
+      Ed25519.edScalarMulAddBytes hBytes pre.2.2 pre.2.1)
+    (hSLen : sW.length = 8) :
+    words32ToBytes (readWordsFromSram (writeWordsToSram sram0 dstAddr (rPtW ++ sW)) dstAddr 16) =
+      ed25519SignRef seed msg ∧
+    (∀ a, OutsideWordRange dstAddr 16 a →
+      writeWordsToSram sram0 dstAddr (rPtW ++ sW) a = sram0 a) := by
+  let pre := vexEd25519Precompute seed msg
+  have hRBytes : words32ToBytes (bytesToWords32 pre.2.1) = pre.2.1 :=
+    words32ToBytes_bytesToWords32 _ (by rw [vexEd25519Precompute_r_len])
+  have hRPtLen : rPtW.length = 8 := hRPtEq ▸ edScalarmultBaseSpecWords_length _
+  have hTotLen : (rPtW ++ sW).length = 16 := by rw [List.length_append, hRPtLen, hSLen]
+  have hRead : readWordsFromSram (writeWordsToSram sram0 dstAddr (rPtW ++ sW)) dstAddr 16 =
+      rPtW ++ sW := by
+    have hr := readWordsFromSram_writeWordsToSram sram0 dstAddr (rPtW ++ sW)
+      (hTotLen ▸ inVexMainSram_no_wrap hDst)
+    rwa [hTotLen] at hr
+  have hRPtBytes : words32ToBytes rPtW = Ed25519.edScalarmultBaseSpec pre.2.1 := by
+    rw [hRPtEq, words32ToBytes_edScalarmultBaseSpecWords, hRBytes]
+  refine ⟨?_, fun a hOut => writeWordsToSram_frame sram0 dstAddr (rPtW ++ sW) a (hTotLen ▸ hOut)⟩
+  rw [hRead, words32ToBytes_append, hSBytes]
+  simp only [pre, hRPtBytes]
+  exact ed25519_sign_bytes_eq seed msg
 
 private theorem vex_ed25519_singlePhase_safe (t : BioCryptoTarget) (hNz : t.coreMask ≠ 0#4)
     (cA : BioSystemEdBaseContract t) (seed msg : List UInt8) (dstAddr : BitVec 32)
@@ -2294,39 +2149,15 @@ private theorem vex_ed25519_singlePhase_safe (t : BioCryptoTarget) (hNz : t.core
     CleanBusState bEnd := by
   have hRValid := vexEd25519Precompute_r_valid seed msg
   have hRLen : (bytesToWords32 (vexEd25519Precompute seed msg).2.1).length = 8 := hRValid.1
-  have hRBytes : words32ToBytes (bytesToWords32 (vexEd25519Precompute seed msg).2.1) =
-      (vexEd25519Precompute seed msg).2.1 :=
-    words32ToBytes_bytesToWords32 _ (by rw [vexEd25519Precompute_r_len])
   obtain ⟨hCE, hRPtEq, _, _, _⟩ :=
     ambaBusCryptoInvoke_sound cA hNz (fun _ _ _ _ => ambaBusLoadTarget_sound t)
       (inp := bytesToWords32 (vexEd25519Precompute seed msg).2.1)
       hRValid (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0
       (bioCryptoCleanBaseFor_of_cleanBase _ hBase) hPhaseA
-  let pre := vexEd25519Precompute seed msg
-  let hBytes := Ed25519.edScalarReduceBytes
-    (sha512 (words32ToBytes rPtW ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
-  let sW := bytesToWords32 (Ed25519.edScalarMulAddBytes hBytes pre.2.2 pre.2.1)
-  have hRPtLen : rPtW.length = 8 := by
-    rw [hRPtEq]; exact edScalarmultBaseSpecWords_length _
-  have hSLen : sW.length = 8 := by
-    rw [bytesToWords32_length, edScalarMulAddBytes_length]
-  have hTotLen : (rPtW ++ sW).length = 16 := by
-    rw [List.length_append, hRPtLen, hSLen]
-  have hRead : readWordsFromSram (writeWordsToSram sram0 dstAddr (rPtW ++ sW)) dstAddr 16 =
-      rPtW ++ sW := by
-    have hr := readWordsFromSram_writeWordsToSram sram0 dstAddr (rPtW ++ sW)
-      (hTotLen ▸ inVexMainSram_no_wrap hDst)
-    rwa [hTotLen] at hr
-  have hRPtBytes : words32ToBytes rPtW = Ed25519.edScalarmultBaseSpec pre.2.1 := by
-    rw [hRPtEq, words32ToBytes_edScalarmultBaseSpecWords, hRBytes]
-  have hSBytes : words32ToBytes sW = Ed25519.edScalarMulAddBytes hBytes pre.2.2 pre.2.1 :=
-    words32ToBytes_bytesToWords32 _ (by rw [edScalarMulAddBytes_length])
-  refine ⟨?_, fun a hOut => writeWordsToSram_frame sram0 dstAddr (rPtW ++ sW) a (hTotLen ▸ hOut),
-    hCE⟩
-  change words32ToBytes
-    (readWordsFromSram (writeWordsToSram sram0 dstAddr (rPtW ++ sW)) dstAddr 16) = _
-  rw [hRead, words32ToBytes_append, hSBytes]
-  simp only [hBytes, hRPtBytes]; exact ed25519_sign_bytes_eq seed msg
+  have hOk := ed25519_sram_write_ok seed msg dstAddr hDst sram0 rPtW _ hRPtEq
+    (words32ToBytes_bytesToWords32 _ (by rw [edScalarMulAddBytes_length]))
+    (by rw [bytesToWords32_length, edScalarMulAddBytes_length])
+  exact ⟨hOk.1, hOk.2, hCE⟩
 
 /-- **Vex-Perspective Ed25519 Safety & Reachability (`vex_ed25519_call_safe_and_reachable`):**
 For ALL 3 Ed25519 targets (`ed25519_1bio`, `ed25519_3bio`, `ed25519_4bio` including Phase B
@@ -2359,10 +2190,6 @@ theorem vex_ed25519_call_safe
     have hRLen : (bytesToWords32 pre.2.1).length = 8 := hRValid.1
     have hALen : (bytesToWords32 pre.2.2).length = 8 := by
       rw [bytesToWords32_length, vexEd25519Precompute_a_len]
-    have hRBytes : words32ToBytes (bytesToWords32 pre.2.1) = pre.2.1 :=
-      words32ToBytes_bytesToWords32 _ (by rw [vexEd25519Precompute_r_len])
-    have hABytes : words32ToBytes (bytesToWords32 pre.2.2) = pre.2.2 :=
-      words32ToBytes_bytesToWords32 _ (by rw [vexEd25519Precompute_a_len])
     obtain ⟨hCMid, hRPtEq, _, _, hFeMid⟩ :=
       ambaBusCryptoInvoke_sound cA (by decide)
         (fun _ _ _ _ => ambaBusLoadTarget_sound .ed25519_4bio)
@@ -2374,34 +2201,19 @@ theorem vex_ed25519_call_safe
     have hBValid := vexEd25519_phaseB_valid seed msg
       (sha512 (words32ToBytes rPtW ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
     have hHLen : (bytesToWords32 hBytes).length = 8 := hBValid.2.1
-    have hHBytes : words32ToBytes (bytesToWords32 hBytes) = hBytes :=
-      words32ToBytes_bytesToWords32 _ (by rw [edScalarReduceBytes_length])
     obtain ⟨hCE, hSEq, _, _, _⟩ :=
       ambaBusCryptoInvoke_sound cB (by decide) (fun _ _ _ _ => ambaBusLoadPhaseB_sound)
         (inp := (bytesToWords32 pre.2.1, bytesToWords32 hBytes, bytesToWords32 pre.2.2))
         hBValid (by omega) (by omega) (by omega) (feed_edScalarS_eq _ _ _)
         hCMid (phaseB_cleanBase_of_siblings hFeMid hMidSib) hPhaseB
-    have hRPtLen : rPtW.length = 8 := by
-      rw [hRPtEq]; exact edScalarmultBaseSpecWords_length _
-    have hSLen : sW.length = 8 := by
-      rw [hSEq]; exact edScalarMulAddSpecWords_length _ _ _
-    have hTotLen : (rPtW ++ sW).length = 16 := by
-      rw [List.length_append, hRPtLen, hSLen]
-    have hRead : readWordsFromSram (writeWordsToSram sram0 dstAddr (rPtW ++ sW)) dstAddr 16 =
-        rPtW ++ sW := by
-      have hr := readWordsFromSram_writeWordsToSram sram0 dstAddr (rPtW ++ sW)
-        (hTotLen ▸ inVexMainSram_no_wrap hDst)
-      rwa [hTotLen] at hr
-    have hRPtBytes : words32ToBytes rPtW = Ed25519.edScalarmultBaseSpec pre.2.1 := by
-      rw [hRPtEq, words32ToBytes_edScalarmultBaseSpecWords, hRBytes]
-    have hSBytes : words32ToBytes sW = Ed25519.edScalarMulAddBytes hBytes pre.2.2 pre.2.1 := by
-      rw [hSEq, words32ToBytes_edScalarMulAddSpecWords, hHBytes, hABytes, hRBytes]
-    refine ⟨?_, fun a hOut => writeWordsToSram_frame sram0 dstAddr (rPtW ++ sW) a (hTotLen ▸ hOut),
-      hCE⟩
-    change words32ToBytes
-      (readWordsFromSram (writeWordsToSram sram0 dstAddr (rPtW ++ sW)) dstAddr 16) = _
-    rw [hRead, words32ToBytes_append, hSBytes]
-    simp only [hBytes, hRPtBytes]; exact ed25519_sign_bytes_eq seed msg
+    have hOk := ed25519_sram_write_ok seed msg dstAddr hDst sram0 rPtW sW hRPtEq
+      (by
+        rw [hSEq, words32ToBytes_edScalarMulAddSpecWords,
+          words32ToBytes_bytesToWords32 _ (by rw [edScalarReduceBytes_length]),
+          words32ToBytes_bytesToWords32 _ (by rw [vexEd25519Precompute_a_len]),
+          words32ToBytes_bytesToWords32 _ (by rw [vexEd25519Precompute_r_len])])
+      (hSEq ▸ edScalarMulAddSpecWords_length _ _ _)
+    exact ⟨hOk.1, hOk.2, hCE⟩
 
 /-- Constructive reachability of `VexEd25519Call` for `{ed25519_1bio, ed25519_3bio}`. -/
 theorem vex_ed25519_1_3_call_reachable
@@ -2482,6 +2294,200 @@ theorem vex_ed25519_4bio_call_reachable
     bMid bioMid hBValid (by omega) (by omega) (by omega)
     (feed_edScalarS_eq _ _ _) hCMid (phaseB_cleanBase_of_siblings hFeMid hMidSib)
   exact ⟨_, bEnd, bioEnd, .fourBio hInvA hMidSib hInvB⟩
+
+/-! ## 6. Concrete Landed `Ed25519_3Bio` & `Ed25519_4Bio` Vex-Driver Wiring -/
+
+/-- Concrete Vex-side Ed25519 signing driver call over conservative `AmbaBusStep` backed directly
+by landed `Ed25519_3Bio.ed25519_3bio_contract` (ZERO abstract contract parameter). -/
+inductive VexEd25519_3BioCall (seed msg : List UInt8) (dstAddr : BitVec 32)
+    (sram0 : VexMainSram) (b0 : AmbaBusState) (bio0 : BioSystem)
+    (sramEnd : VexMainSram) (bEnd : AmbaBusState) (bioEnd : BioSystem) : Prop where
+  | mk (rPtWords cycWords : List (BitVec 32))
+      (hPhaseA : AmbaBusCryptoInvoke BioCryptoTarget.ed25519_3bio.coreMask
+        (targetImemWriteList .ed25519_3bio)
+        (bytesToWords32 (vexEd25519Precompute seed msg).2.1) [] []
+        Ed25519_3Bio.ed25519_3bio_contract.Done rPtWords cycWords (b0, bio0) (bEnd, bioEnd))
+      (hSram : sramEnd = writeWordsToSram sram0 dstAddr (vexEd25519OutWords seed msg rPtWords)) :
+      VexEd25519_3BioCall seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd
+
+/-- Concrete Vex-side 4-BIO Ed25519 signing driver call over conservative `AmbaBusStep` backed
+directly by landed `Ed25519_4Bio` (`Core4Done`, Phase A `[r]B` with automatic sibling-trap
+discharge via `ed4Kahn_aux_cores_untrapped`) + Phase B `cB : BioSystemEdScalarSContract`. -/
+inductive VexEd25519_4BioCall (cB : BioSystemEdScalarSContract)
+    (seed msg : List UInt8) (dstAddr : BitVec 32)
+    (sram0 : VexMainSram) (b0 : AmbaBusState) (bio0 : BioSystem)
+    (sramEnd : VexMainSram) (bEnd : AmbaBusState) (bioEnd : BioSystem) : Prop where
+  | mk {bMid : AmbaBusState} {bioMid : BioSystem}
+      (rPtWords cycA sWords cycB : List (BitVec 32))
+      (hPhaseA : AmbaBusCryptoInvoke BioCryptoTarget.ed25519_4bio.coreMask
+        (targetImemWriteList .ed25519_4bio)
+        (bytesToWords32 (vexEd25519Precompute seed msg).2.1) [] []
+        Ed25519_4Bio.Core4Done rPtWords cycA (b0, bio0) (bMid, bioMid))
+      (hPhaseB :
+        let pre := vexEd25519Precompute seed msg
+        let hBytes := Ed25519.edScalarReduceBytes
+          (sha512 (words32ToBytes rPtWords ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
+        AmbaBusCryptoInvoke phaseBCoreMask phaseBImemWriteList
+          (bytesToWords32 pre.2.1) (bytesToWords32 hBytes) (bytesToWords32 pre.2.2)
+          cB.Done sWords cycB (bMid, bioMid) (bEnd, bioEnd))
+      (hSram : sramEnd = writeWordsToSram sram0 dstAddr (rPtWords ++ sWords)) :
+      VexEd25519_4BioCall cB seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd
+
+private theorem ed25519_4bio_feedEdBase_trace_safe
+    {rW : List (BitVec 32)} {bio0 bio' : BioSystem} {evs : List BioEvent}
+    (hr : rW.length = 8)
+    (hR : CryptoBioReadyState 15#4 (TargetImemsLoaded .ed25519_4bio) bio0)
+    (hEvs : ∀ ev ∈ evs, IsCryptoEnvBioEvent ev)
+    (hSteps : BioSystemSteps evs (feedEdBaseInputs rW bio0) bio') :
+    Ed25519_4Bio.Ed4KahnInv Ed25519_4Bio.ed4KahnSpec rW bio' ∧
+    Ed25519_4Bio.Ed4ImemsLoaded bio'.shared.imems := by
+  have hInv : Ed25519_4Bio.Ed4KahnInv Ed25519_4Bio.ed4KahnSpec rW bio' := by
+    have hGo : ∀ {es s0 s1}, BioSystemSteps es s0 s1 →
+        (∀ ev ∈ es, IsCryptoEnvBioEvent ev) →
+        Ed25519_4Bio.Ed4KahnInv Ed25519_4Bio.ed4KahnSpec rW s0 →
+        Ed25519_4Bio.Ed4KahnInv Ed25519_4Bio.ed4KahnSpec rW s1 := by
+      intro es s0 s1 hs
+      induction hs with
+      | nil _ => exact fun _ h0 => h0
+      | cons hst _ ih =>
+        intro hes h0
+        exact ih (fun e he => hes e (List.mem_cons_of_mem _ he))
+          (hst ▸ Ed25519_4Bio.ed4Kahn_step_preserves Ed25519_4Bio.ed4KahnSpec rW _ _ h0
+            (hes _ (List.mem_cons_self ..)))
+    exact hGo hSteps hEvs ⟨_, Ed25519_4Bio.ed25519_4bio_feedEdBase_at0 rW bio0 hr hR⟩
+  exact ⟨hInv, Ed25519_4Bio.ed4Kahn_imem_preserved Ed25519_4Bio.ed4KahnSpec rW bio' hInv⟩
+
+/-- **Concrete Vex-Perspective `Ed25519_3Bio` Safety & Reachability:**
+Instantiates `VexCryptoDriver` directly onto landed `Ed25519_3Bio.ed25519_3bio_contract` with
+ZERO abstract contract hypothesis. -/
+theorem vex_ed25519_3bio_call_safe_and_reachable
+    (seed msg : List UInt8) (dstAddr : BitVec 32) (hDst : InVexMainSram dstAddr 16)
+    (sram0 : VexMainSram) (b0 : AmbaBusState) (bio0 : BioSystem)
+    (hInit : b0.Init) (hBase : BioCryptoCleanBase bio0) :
+    (∀ sramEnd bEnd bioEnd,
+      VexEd25519_3BioCall seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd →
+      words32ToBytes (readWordsFromSram sramEnd dstAddr 16) = ed25519SignRef seed msg ∧
+      (∀ a, OutsideWordRange dstAddr 16 a → sramEnd a = sram0 a) ∧
+      CleanBusState bEnd) ∧
+    (∃ sramEnd bEnd bioEnd,
+      VexEd25519_3BioCall seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd) := by
+  let c := Ed25519_3Bio.ed25519_3bio_contract
+  let pre := vexEd25519Precompute seed msg
+  have hClean0 := cleanBusState_of_init hInit
+  have hRLen : (bytesToWords32 pre.2.1).length = 8 := (vexEd25519Precompute_r_valid seed msg).1
+  constructor
+  · intro sramEnd bEnd bioEnd hCall
+    rcases hCall with ⟨rPtW, _, hPhaseA, rfl⟩
+    obtain ⟨⟨hCE, hRPtEq, _, _, _⟩, _⟩ := ambaBusCryptoInvoke_sound_ext_core c.Inv c.Done
+      (fun hI hR hE hS =>
+        let h := c.trace_safe hI hR hE hS
+        ⟨h.1, h.2.1⟩)
+      c.done_exact_output (by decide)
+      (fun _ _ _ _ => ambaBusLoadTarget_sound .ed25519_3bio) hRLen (by omega) (by decide)
+      (by decide) (feed_edBase_eq _) hClean0 (bioCryptoCleanBaseFor_of_cleanBase _ hBase) hPhaseA
+    have hOk := ed25519_sram_write_ok seed msg dstAddr hDst sram0 rPtW _ hRPtEq
+      (words32ToBytes_bytesToWords32 _ (by rw [edScalarMulAddBytes_length]))
+      (by rw [bytesToWords32_length, edScalarMulAddBytes_length])
+    exact ⟨hOk.1, hOk.2, hCE⟩
+  · obtain ⟨cycW, bEnd, bioEnd, hInv⟩ := ambaBusCryptoInvoke_reachable_core c.Done
+      (fun r _ _ _ => edScalarmultBaseSpecWords_length r) c.reaches_done (by decide)
+      (fun _ _ _ _ => ambaBusLoadTarget_sound .ed25519_3bio) (bytesToWords32 pre.2.1)
+      (bytesToWords32 pre.2.1) [] [] b0 bio0 hRLen (by omega) (by decide) (by decide)
+      (feed_edBase_eq _) hClean0 (bioCryptoCleanBaseFor_of_cleanBase _ hBase)
+    exact ⟨_, bEnd, bioEnd, .mk _ cycW hInv rfl⟩
+
+private theorem ed4_phaseA_sound_ext {seed msg : List UInt8} {rPtW cycA : List (BitVec 32)}
+    {b0 bMid : AmbaBusState} {bio0 bioMid : BioSystem}
+    (hClean0 : CleanBusState b0) (hBase : BioCryptoCleanBase bio0)
+    (hPhaseA : AmbaBusCryptoInvoke BioCryptoTarget.ed25519_4bio.coreMask
+      (targetImemWriteList .ed25519_4bio)
+      (bytesToWords32 (vexEd25519Precompute seed msg).2.1) [] []
+      Ed25519_4Bio.Core4Done rPtW cycA (b0, bio0) (bMid, bioMid)) :
+    CleanBusState bMid ∧
+    rPtW = edScalarmultBaseSpecWords (bytesToWords32 (vexEd25519Precompute seed msg).2.1) ∧
+    bioMid.shared.fifoEvents = {} ∧
+    (∀ cid : CoreId, cid ≠ 0 → (bioMid.cores.get cid).trapped = false) := by
+  have hRLen : (bytesToWords32 (vexEd25519Precompute seed msg).2.1).length = 8 :=
+    (vexEd25519Precompute_r_valid seed msg).1
+  obtain ⟨⟨hCMid, hRPtEq, _, _, hFeMid⟩, bioDone, hInvDone, _, hCoMid⟩ :=
+    ambaBusCryptoInvoke_sound_ext_core
+      (Ed25519_4Bio.Ed4KahnInv Ed25519_4Bio.ed4KahnSpec) Ed25519_4Bio.Core4Done
+      ed25519_4bio_feedEdBase_trace_safe
+      (Ed25519_4Bio.ed4Kahn_done_exact_output Ed25519_4Bio.ed4KahnSpec)
+      (by decide) (fun _ _ _ _ => ambaBusLoadTarget_sound .ed25519_4bio)
+      hRLen (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0
+      (bioCryptoCleanBaseFor_of_cleanBase _ hBase) hPhaseA
+  exact ⟨hCMid, hRPtEq, hFeMid, fun cid hne => hCoMid.symm ▸
+    Ed25519_4Bio.ed4Kahn_aux_cores_untrapped Ed25519_4Bio.ed4KahnSpec _ bioDone hInvDone cid hne⟩
+
+/-- **Concrete Vex-Perspective `Ed25519_4Bio` Safety & Reachability (Zero Sibling Assumption):**
+Instantiates `VexCryptoDriver` directly onto landed `Ed25519_4Bio` (Phase A `[r]B`, discharging
+sibling trap-freedom via `ed4Kahn_aux_cores_untrapped`) + Phase B `cB`. -/
+theorem vex_ed25519_4bio_concrete_safe_and_reachable
+    (cB : BioSystemEdScalarSContract)
+    (seed msg : List UInt8) (dstAddr : BitVec 32) (hDst : InVexMainSram dstAddr 16)
+    (sram0 : VexMainSram) (b0 : AmbaBusState) (bio0 : BioSystem)
+    (hInit : b0.Init) (hBase : BioCryptoCleanBase bio0) :
+    (∀ sramEnd bEnd bioEnd,
+      VexEd25519_4BioCall cB seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd →
+      words32ToBytes (readWordsFromSram sramEnd dstAddr 16) = ed25519SignRef seed msg ∧
+      (∀ a, OutsideWordRange dstAddr 16 a → sramEnd a = sram0 a) ∧
+      CleanBusState bEnd) ∧
+    (∃ sramEnd bEnd bioEnd,
+      VexEd25519_4BioCall cB seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd) := by
+  let pre := vexEd25519Precompute seed msg
+  have hClean0 := cleanBusState_of_init hInit
+  have hRLen : (bytesToWords32 pre.2.1).length = 8 := (vexEd25519Precompute_r_valid seed msg).1
+  have hALen : (bytesToWords32 pre.2.2).length = 8 := by
+    rw [bytesToWords32_length, vexEd25519Precompute_a_len]
+  constructor
+  · intro sramEnd bEnd bioEnd hCall
+    cases hCall with
+    | @mk bMid bioMid rPtW _ sW _ hPhaseA hPhaseB hSram =>
+    subst hSram
+    obtain ⟨hCMid, hRPtEq, hFeMid, hMidSib⟩ := ed4_phaseA_sound_ext hClean0 hBase hPhaseA
+    let hBytes := Ed25519.edScalarReduceBytes
+      (sha512 (words32ToBytes rPtW ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
+    have hBValid := vexEd25519_phaseB_valid seed msg
+      (sha512 (words32ToBytes rPtW ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
+    have hHLen : (bytesToWords32 hBytes).length = 8 := hBValid.2.1
+    obtain ⟨hCE, hSEq, _, _, _⟩ :=
+      ambaBusCryptoInvoke_sound cB (by decide) (fun _ _ _ _ => ambaBusLoadPhaseB_sound)
+        (inp := (bytesToWords32 pre.2.1, bytesToWords32 hBytes, bytesToWords32 pre.2.2))
+        hBValid (by omega) (by omega) (by omega) (feed_edScalarS_eq _ _ _)
+        hCMid (phaseB_cleanBase_of_siblings hFeMid hMidSib) hPhaseB
+    have hOk := ed25519_sram_write_ok seed msg dstAddr hDst sram0 rPtW sW hRPtEq
+      (by
+        rw [hSEq, words32ToBytes_edScalarMulAddSpecWords,
+          words32ToBytes_bytesToWords32 _ (by rw [edScalarReduceBytes_length]),
+          words32ToBytes_bytesToWords32 _ (by rw [vexEd25519Precompute_a_len]),
+          words32ToBytes_bytesToWords32 _ (by rw [vexEd25519Precompute_r_len])])
+      (hSEq ▸ edScalarMulAddSpecWords_length _ _ _)
+    exact ⟨hOk.1, hOk.2, hCE⟩
+  · obtain ⟨cycA, bMid, bioMid, hInvA⟩ := ambaBusCryptoInvoke_reachable_core
+      Ed25519_4Bio.Core4Done (fun r _ _ _ => edScalarmultBaseSpecWords_length r)
+      (fun r bio4 hr hR4 =>
+        let ⟨es, bd, hEs, hSt, hDn, _, hF2, hF3⟩ :=
+          Ed25519_4Bio.ed25519_4bio_feedEdBase_reaches_done r bio4 hr hR4
+        ⟨es, bd, hEs, hSt, hDn, hF2, hF3⟩)
+      (by decide) (fun _ _ _ _ => ambaBusLoadTarget_sound .ed25519_4bio)
+      (bytesToWords32 pre.2.1) (bytesToWords32 pre.2.1) [] [] b0 bio0
+      hRLen (by omega) (by decide) (by decide) (feed_edBase_eq _) hClean0
+      (bioCryptoCleanBaseFor_of_cleanBase _ hBase)
+    obtain ⟨hCMid, _, hFeMid, hMidSib⟩ := ed4_phaseA_sound_ext hClean0 hBase hInvA
+    let rPtW := edScalarmultBaseSpecWords (bytesToWords32 pre.2.1)
+    let hBytes := Ed25519.edScalarReduceBytes
+      (sha512 (words32ToBytes rPtW ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
+    have hBValid := vexEd25519_phaseB_valid seed msg
+      (sha512 (words32ToBytes rPtW ++ Ed25519.edDerivePubkeySpec pre.1 ++ msg))
+    have hHLen : (bytesToWords32 hBytes).length = 8 := hBValid.2.1
+    obtain ⟨cycB, bEnd, bioEnd, hInvB⟩ := ambaBusCryptoInvoke_reachable cB (by decide)
+      (fun _ _ _ _ => ambaBusLoadPhaseB_sound)
+      (bytesToWords32 pre.2.1, bytesToWords32 hBytes, bytesToWords32 pre.2.2)
+      (bytesToWords32 pre.2.1) (bytesToWords32 hBytes) (bytesToWords32 pre.2.2)
+      bMid bioMid hBValid (by omega) (by omega) (by omega)
+      (feed_edScalarS_eq _ _ _) hCMid (phaseB_cleanBase_of_siblings hFeMid hMidSib)
+    exact ⟨_, bEnd, bioEnd, .mk _ cycA _ cycB hInvA hInvB rfl⟩
 
 end
 

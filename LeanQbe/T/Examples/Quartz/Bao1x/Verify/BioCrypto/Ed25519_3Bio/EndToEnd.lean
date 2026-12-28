@@ -7,36 +7,6 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.KahnNet
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesBioMachine
 
-/-!
-# End-to-End 3-Core Ed25519 BIO Verification (`Ed25519_3Bio.EndToEnd`)
-
-Zero-hypothesis, zero-`.host _`, zero-Kraken-TCB end-to-end verification of the linked 3-core
-Baochip-1x BIO Ed25519 Phase-A (`[r]B`) firmware (`ed25519_3core_c0`, `ed25519_3core_c1`,
-`ed25519_3core_c2`, `coreEnabled = 7#4`):
-
-1. **Concrete Non-Vacuity Witness (`ed3ReadyBioInit`, `ed25519_3bio_init_exists`):**
-   Constructs a concrete 3-core `BioSystem` satisfying `CryptoBioReadyState 7#4
-   (TargetImemsLoaded .ed25519_3bio)` together with `CoreBoundaryRel` on all 3 active cores for
-   fabricated `1,202`-FF Quartz `qPicoRv32`.
-2. **`ed25519_3bio_kahnSpec` & `ed25519_3bio_contract : Ed3BioSystemContract`:**
-   Complete arbitrary-interleaving 3-core Kahn specification & `BioCryptoOpContractCt` connecting
-   `ed3_core_full_exec`, `ed3IoInv_*`, `ed3CoreTrace_ct_all`, and `ed3Run_outWords_eq_spec`.
-3. **Constructive `.coreStep`-Only Correctness & Safety (`ed25519_3bio_end_to_end`,
-   `ed25519_3bio_end_to_end_bytes`, `ed25519_3bio_trace_safe`, `ed25519_3bio_safely`):**
-   Zero `.host _` events, zero SafeGCD assumptions, refining `Ed25519.edScalarmultBaseSpec`.
-4. **Universal Deadlock-Freedom & Per-Core Scheduler-Fair Liveness (`ed25519_3bio_kahn_progress`,
-   `ed25519_3bio_fair_terminates_of_coreFair`):**
-   Derives `LeadsTo` termination directly from per-core scheduler fairness
-   (`ActiveCoresFair evs 7#4`) via `ed3IoInv_progress` without any rank-fairness hypothesis.
-5. **Constant-Time & Exact `qPicoRv32` (`RtlCycleSoundness`) Cycle Alignment:**
-   `ed25519_3bio_constant_time`, `ed25519_3bio_core2_exact_rtl_cycles_indep` (0-cycle delta on
-   Core 2), and `ed25519_3bio_addsub_ct_exact_rtl_cycles` (honest exact `qPicoRv32` cycle counts
-   `356/352` on `c0_addsub_ct` and `353/355` on `c1_addsub_ct`).
-6. **Fabricated `1,202`-FF Quartz `qPicoRv32` Per-Core Lift (`ed25519_3bio_qPicoRv32_core_lift`):**
-   Instantiates `bioCoreSteps_to_qPicoRv32_crypto` onto all 3 active cores `c : Fin 3` from any
-   reachable `ed25519_3bio` `BioSystem` state under arbitrary `BusLive readys` wait states.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -63,12 +33,12 @@ def ActiveCoresFair (evs : Nat → BioEvent) (activeMask : BitVec 4) : Prop :=
   ∀ cid : CoreId, activeMask.getLsbD cid.val = true → CoreFair evs cid
 
 /-- Load a word list into a fresh `BioIsa.Imem` at sequential word indices `0..ws.length - 1`. -/
-def ed3ImemOfWords (ws : List (BitVec 32)) : Imem :=
+def ed3ImemOfWords (ws : L32) : Imem :=
   ⟨ws.zipIdx.map fun (w, i) => (BitVec.ofNat 10 i, w)⟩
 
 /-- Concrete ready 3-core `BioSystem` loaded with `ed25519_3core_c{0,1,2}` on cores `0..2`. -/
 def ed3ReadyBioInit : BioSystem :=
-  let cRst : BioCoreState := BioCoreState.reset { regs := { ({} : BioRegs) with X2 := 0#32 } }
+  let cRst : CSt := BioCoreState.reset { regs := { ({} : BioRegs) with X2 := 0#32 } }
   { cores := Vec4.replicate cRst
     coreEnabled := ⟨true, true, true, false⟩
     quantumEpoch := Vec4.replicate 0
@@ -84,7 +54,7 @@ end
 
 section InitHelpers
 
-private theorem lookup_zipIdx_map (ws : List (BitVec 32)) :
+private theorem lookup_zipIdx_map (ws : L32) :
     ∀ (base i : Nat) (hi : i < ws.length), base + ws.length ≤ 1024 →
       List.lookup (BitVec.ofNat 10 (base + i))
         ((ws.zipIdx base).map fun (w, j) => (BitVec.ofNat 10 j, w)) =
@@ -216,13 +186,13 @@ private theorem noQuantaRdAt_0000_ed3 (c : Fin 3) :
     rw [hEq, hw0]
   unfold NoQuantaRdAt picoLatchedWord
   dsimp only
-  rw [show (0#32 : BitVec 32).getLsbD 1 = false by decide, Bool.false_and]
-  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [show (0#32 : W32).getLsbD 1 = false by decide, Bool.false_and]
+  simp_ite
   unfold bioFetchWord32 bioReadHalf
   rw [hw0, hw2, picoDecodeAll_eq_direct]
   exact ⟨by decide, by decide⟩
 
-private theorem feedEdBaseInputs_frame (rs : List (BitVec 32)) (bio0 : BioSystem)
+private theorem feedEdBaseInputs_frame (rs : L32) (bio0 : BioSystem)
     (hr : rs.length = 8)
     (hR : CryptoBioReadyState 7#4 (TargetImemsLoaded .ed25519_3bio) bio0) :
     (feedEdBaseInputs rs bio0).cores = bio0.cores ∧
@@ -234,8 +204,8 @@ private theorem feedEdBaseInputs_frame (rs : List (BitVec 32)) (bio0 : BioSystem
   have hP := hostPushFifoWords_entries bio0 0 rs hCap
   exact ⟨hP.2.2.1, hP.2.2.2.1, hP.2.2.2.2⟩
 
-private theorem ed3_core_indexed_exists (rs : List (BitVec 32)) (c : Fin 3) :
-    ∃ InvAt : Nat → BioCoreState → Imem → Prop,
+private theorem ed3_core_indexed_exists (rs : L32) (c : Fin 3) :
+    ∃ InvAt : Nat → CSt → Imem → Prop,
       rs.length = 8 →
       (∀ st im, ImemMatchesImage im (imgOfCore c) → st.trapped = false →
         st.pendingWb = none → st.pc = 0#32 → InvAt 0 st im) ∧
@@ -263,12 +233,12 @@ private theorem ed3_core_indexed_exists (rs : List (BitVec 32)) (c : Fin 3) :
        hIm, hEnd, hStep⟩⟩
   · exact ⟨fun _ _ _ => False, fun h => absurd h hr⟩
 
-private noncomputable def ed3CoreAt (rs : List (BitVec 32)) (c : Fin 3) :
-    Nat → BioCoreState → Imem → Prop :=
+private noncomputable def ed3CoreAt (rs : L32) (c : Fin 3) :
+    Nat → CSt → Imem → Prop :=
   Classical.choose (ed3_core_indexed_exists rs c)
 
-private theorem ed3_comm_done_out (rs : List (BitVec 32)) (p : Nat × Nat × Nat)
-    (sh : BioSharedState) (hr : rs.length = 8)
+private theorem ed3_comm_done_out (rs : L32) (p : Nat × Nat × Nat)
+    (sh : SSt) (hr : rs.length = 8)
     (hp0 : p.1 = (ed3CoreTrace rs 0).length)
     (hInv : ed3IoInv rs (ioProg (ed3CoreTrace rs) p) sh) :
     (sh.fifos.get ⟨2, by decide⟩).entries = edScalarmultBaseSpecWords rs ∧
@@ -279,7 +249,7 @@ private theorem ed3_comm_done_out (rs : List (BitVec 32)) (p : Nat × Nat × Nat
     rw [hp0, ioPos_length]
   exact ed3IoInv_done_out rs hr hInv hq0
 
-private theorem ed3_wave_spec (rs : List (BitVec 32)) (hr : rs.length = 8) :
+private theorem ed3_wave_spec (rs : L32) (hr : rs.length = 8) :
     SchedUnblocked (ed3CoreTrace rs) (fun p' sh => ed3IoInv rs (ioProg (ed3CoreTrace rs) p') sh)
       (expandIoSched (ed3CoreTrace rs) ed3IoSched) (0, 0, 0) ∧
     (∀ c : Fin 3,
@@ -292,12 +262,12 @@ private theorem ed3_wave_spec (rs : List (BitVec 32)) (hr : rs.length = 8) :
   rw [hExp.2.2]
   exact ed3CoreTrace_sum_len_le rs hr
 
-private theorem ed3_reset_rel_aux (sh : BioSharedState) (c : Fin 3)
+private theorem ed3_reset_rel_aux (sh : SSt) (c : Fin 3)
     (hnqr : NoQuantaRdAt (activeCoreId c) sh 0#32) :
     ∃ qc : PicoRv32State,
       CoreBoundaryRel (activeCoreId c) qc
         (BioCoreState.reset { regs := { ({} : BioRegs) with X2 := 0#32 } }) sh := by
-  let preCore : BioCoreState := { regs := { ({} : BioRegs) with X2 := 0#32 } }
+  let preCore : CSt := { regs := { ({} : BioRegs) with X2 := 0#32 } }
   have hRegs0 : absBioRegs witnessQ0.cpuregs.regs = preCore.regs := by
     dsimp only [witnessQ0, preCore, absBioRegs,
       LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio.readReg, zeroQVec32]
@@ -336,7 +306,7 @@ theorem ed25519_3bio_init_exists :
 /-- Complete zero-Kraken-TCB `Kahn3CoreSpecCt` instantiating `ed25519_3core_c{0,1,2}`
 (`mask = 7#4`). -/
 noncomputable def ed25519_3bio_kahnSpec :
-    Kahn3CoreSpecCt (List (BitVec 32)) (TargetImemsLoaded .ed25519_3bio)
+    Kahn3CoreSpecCt (L32) (TargetImemsLoaded .ed25519_3bio)
       (fun r => r.length = 8) feedEdBaseInputs edScalarmultBaseSpecWords where
   coreImemOk c im := ImemMatchesImage im (imgOfCore c)
   imemPred_of_ok := targetImems_ed25519_3bio_of_ok
@@ -405,7 +375,7 @@ end
 section KahnGenericHelpers
 
 variable {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-  {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+  {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
   (spec : Kahn3CoreSpecCt Inp imemPred validInp feedInputs expectedOut)
 
 private theorem progGet_inc_same_e2e (p : Nat × Nat × Nat) (c : Fin 3) :
@@ -472,8 +442,11 @@ private theorem kahn3At_unblocked_stepCore_e2e {inp : Inp} {p : Nat × Nat × Na
   have hComm := spec.comm_step inp p bio.shared c hk h.1 h.2.2.2.2.1
   have hle' : ∀ d : Fin 3, progGet (progInc p c) d ≤ (spec.tr inp d).length := fun d => by
     by_cases hdc : c = d
-    · subst hdc; rw [progGet_inc_same_e2e]; omega
-    · rw [progGet_inc_ne_e2e p hdc]; exact h.2.2.2.1 d
+    · subst hdc
+      rw [progGet_inc_same_e2e]
+      omega
+    · rw [progGet_inc_ne_e2e p hdc]
+      exact h.2.2.2.1 d
   have hc3ne : activeCoreId c ≠ (3 : CoreId) := fun heq => by
     have := congrArg (Fin.val : CoreId → Nat) heq
     simp [activeCoreId] at this
@@ -481,14 +454,16 @@ private theorem kahn3At_unblocked_stepCore_e2e {inp : Inp} {p : Nat × Nat × Na
   have hc3t : ∀ st', ((bio.cores.set (activeCoreId c) st').get 3).trapped = false := fun st' => by
     rw [Vec4.get_set_of_ne _ hc3ne]
     exact h.2.2.1
-  have hother : ∀ (st' : BioCoreState) (sh' : BioSharedState), (∀ d : Fin 3, d ≠ c →
+  have hother : ∀ (st' : CSt) (sh' : SSt), (∀ d : Fin 3, d ≠ c →
       sh'.imems.get (activeCoreId d) = bio.shared.imems.get (activeCoreId d)) →
       spec.coreAt inp c (progGet p c + 1) st' (sh'.imems.get (activeCoreId c)) →
       ∀ d : Fin 3, spec.coreAt inp d (progGet (progInc p c) d)
         ((bio.cores.set (activeCoreId c) st').get (activeCoreId d))
         (sh'.imems.get (activeCoreId d)) := fun st' sh' himO hAtC d => by
     by_cases hdc : d = c
-    · subst hdc; rw [progGet_inc_same_e2e, Vec4.get_set_same]; exact hAtC
+    · subst hdc
+      rw [progGet_inc_same_e2e, Vec4.get_set_same]
+      exact hAtC
     · have hne : activeCoreId c ≠ activeCoreId d := fun heq =>
         hdc (Fin.ext (show d.val = c.val from (congrArg (Fin.val : CoreId → Nat) heq).symm))
       rw [progGet_inc_ne_e2e p (Ne.symm hdc), Vec4.get_set_of_ne _ hne, himO d hdc]
@@ -558,7 +533,7 @@ private theorem kahn3At_unblocked_step_e2e {inp : Inp} {p : Nat × Nat × Nat} {
     rcases c with ⟨n, hn⟩
     match n, hn with | 0, _ | 1, _ | 2, _ => rfl
   have hsc := kahn3At_unblocked_stepCore_e2e spec h c { clkCount := clk } hk hUnb
-  simp only [stepSystem, hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp_ite [stepSystem, hen, Bool.not_true]
   exact hsc
 
 private theorem kahn3RemCt_inc_lt (inp : Inp) (p : Nat × Nat × Nat) (c : Fin 3)
@@ -963,7 +938,7 @@ For ANY 8-word scalar `rWords` and ANY clean ready 3-core `BioSystem`, there exi
 `.coreStep`-only schedule `evs` (ZERO `.host _` events, ZERO SafeGCD hypotheses) executing
 `ed25519_3core_c{0,1,2}` to Core 0 halt with IMEMs preserved,
 `FIFO2 = edScalarmultBaseSpecWords rWords`, and 1-word cycle count in `FIFO3`. -/
-theorem ed25519_3bio_end_to_end {rWords : List (BitVec 32)} {bio0 : BioSystem}
+theorem ed25519_3bio_end_to_end {rWords : L32} {bio0 : BioSystem}
     (hr : rWords.length = 8)
     (hReady : CryptoBioReadyState 7#4 (TargetImemsLoaded .ed25519_3bio) bio0) :
     ∃ (evs : List BioEvent) (bioDone : BioSystem),
@@ -1008,7 +983,7 @@ theorem ed25519_3bio_end_to_end_bytes {r : List UInt8} {bio0 : BioSystem}
 Along ANY `BioSystemSteps` trace of `IsCryptoEnvBioEvent`s from `feedEdBaseInputs`, IMEMs remain
 intact, no core traps before Core 0 halts, and once halted popping 8 words from `FIFO2` returns
 exact `edScalarmultBaseSpecWords rWords` with 1-word cycle count in `FIFO3`. -/
-theorem ed25519_3bio_trace_safe {rWords : List (BitVec 32)} {bio0 bio' : BioSystem}
+theorem ed25519_3bio_trace_safe {rWords : L32} {bio0 bio' : BioSystem}
     {evs : List BioEvent} (hr : rWords.length = 8)
     (hReady : CryptoBioReadyState 7#4 (TargetImemsLoaded .ed25519_3bio) bio0)
     (hEvs : ∀ ev ∈ evs, IsCryptoEnvBioEvent ev)
@@ -1023,7 +998,7 @@ theorem ed25519_3bio_trace_safe {rWords : List (BitVec 32)} {bio0 bio' : BioSyst
 /-- **`Safely` Safety Theorem for 3-Core Ed25519 (`ed25519_3bio_safely`):**
 Arbitrary interleavings of `IsCryptoEnvBioEvent` transitions preserve the 3-core Kahn invariant
 and guarantee exact `FIFO2 = edScalarmultBaseSpecWords rWords` and `FIFO3.length = 1` upon halt. -/
-theorem ed25519_3bio_safely {rWords : List (BitVec 32)} {bio0 : BioSystem}
+theorem ed25519_3bio_safely {rWords : L32} {bio0 : BioSystem}
     (hr : rWords.length = 8)
     (hReady : CryptoBioReadyState 7#4 (TargetImemsLoaded .ed25519_3bio) bio0) :
     Safely cryptoEnvStepTrans
@@ -1039,7 +1014,7 @@ theorem ed25519_3bio_safely {rWords : List (BitVec 32)} {bio0 : BioSystem}
 At ANY reachable `Kahn3AtCt` state `(p, bio)` where Core 0 has not yet completed its trace,
 at least one active core `c : Fin 3` has its next instruction-level step unblocked in `bio.shared`.
 Directly lifts the kernel-verified `ed3WaitEcPinned_cert` / `ed3IoInv_progress` certificate. -/
-theorem ed25519_3bio_kahn_progress {rWords : List (BitVec 32)} {p : Nat × Nat × Nat}
+theorem ed25519_3bio_kahn_progress {rWords : L32} {p : Nat × Nat × Nat}
     {bio : BioSystem}
     (hAt : Kahn3AtCt ed25519_3bio_kahnSpec rWords p bio)
     (hlt0 : p.1 < (ed3CoreTrace rWords 0).length) :
@@ -1091,7 +1066,7 @@ Under pure per-core scheduler fairness (`ActiveCoresFair evs 7#4`, i.e., every a
 is scheduled infinitely often — no rank-fairness hypothesis!), every infinite `IsCryptoEnvBioEvent`
 trace of the real linked 3-core `ed25519_3core_c{0,1,2}` binaries `LeadsTo` halted Core 0 with exact
 `FIFO2 = edScalarmultBaseSpecWords rWords` and 1-word cycle count in `FIFO3`. -/
-theorem ed25519_3bio_fair_terminates_of_coreFair {rWords : List (BitVec 32)} {bio0 : BioSystem}
+theorem ed25519_3bio_fair_terminates_of_coreFair {rWords : L32} {bio0 : BioSystem}
     (hr : rWords.length = 8)
     (hR : CryptoBioReadyState 7#4 (TargetImemsLoaded .ed25519_3bio) bio0)
     (tr : Nat → BioSystem) (evs : Nat → BioEvent)
@@ -1115,7 +1090,7 @@ equal-length `.coreStep`-only executions reaching Core 0 halt with identical FIF
 traces on all 3 cores, identical full retired PC traces on Core 2 & Core 3, identical filtered PC
 traces outside `isAddSubCtPc` on Cores 0 & 1, and identical `ed3PicoCycles` counts across all
 3 active cores. -/
-theorem ed25519_3bio_constant_time {r₁ r₂ : List (BitVec 32)} {bio0 : BioSystem}
+theorem ed25519_3bio_constant_time {r₁ r₂ : L32} {bio0 : BioSystem}
     (hr₁ : r₁.length = 8) (hr₂ : r₂.length = 8)
     (hReady : CryptoBioReadyState 7#4 (TargetImemsLoaded .ed25519_3bio) bio0) :
     ∃ (evs₁ evs₂ : List BioEvent) (bioDone₁ bioDone₂ : BioSystem),
@@ -1145,7 +1120,7 @@ theorem ed25519_3bio_constant_time {r₁ r₂ : List (BitVec 32)} {bio0 : BioSys
 
 /-- True iff the RV32IMC instruction at `pc` in `img` straddles two 32-bit words (`pc % 4 = 2`,
 32-bit opcode). Matches `KrakenKit.RtlCycleSoundness.isUnaligned32Img` identically. -/
-@[expose] def isUnaligned32Img (img : BioCryptoImage) (pc : BitVec 32) : Bool :=
+@[expose] def isUnaligned32Img (img : BioCryptoImage) (pc : W32) : Bool :=
   pc.getLsbD 1 && ((fetchHalfAt img pc).extractLsb' 0 2 == 3#2)
 
 /-- Exact single-instruction `qPicoRv32.stepFn` clock-cycle formula proved sound against fabricated
@@ -1163,15 +1138,15 @@ theorem ed25519_3bio_constant_time {r₁ r₂ : List (BitVec 32)} {bio0 : BioSys
     else 3 + if nextU32 then 1 else 0
 
 /-- Exact single-instruction `qPicoRv32` cycle count evaluated purely on `BioCryptoImage`. -/
-@[expose] def picoInsnCyclesRtl (img : BioCryptoImage) (pc nextPc : BitVec 32) : Nat :=
+@[expose] def picoInsnCyclesRtl (img : BioCryptoImage) (pc nextPc : W32) : Nat :=
   let (sz, cls) := classifyRv32imcAt img pc
-  let seqPc := pc + BitVec.ofNat 32 sz
+  let seqPc := pc + w32 sz
   let taken := nextPc != seqPc
   picoStepCyclesRtl cls taken (isUnaligned32Img img seqPc) (isUnaligned32Img img nextPc)
 
 /-- Exact `qPicoRv32` RTL cycle total over a retired PC trace `pcs` ending at `endPc`.
 Matches `KrakenKit.RtlCycleSoundness.picoTraceCyclesImg` identically. -/
-@[expose] def picoTraceCyclesRtl (img : BioCryptoImage) : List (BitVec 32) → BitVec 32 → Nat
+@[expose] def picoTraceCyclesRtl (img : BioCryptoImage) : L32 → W32 → Nat
   | [], _ => 0
   | [pc], endPc => picoInsnCyclesRtl img pc endPc
   | pc :: nxt :: rest, endPc =>
@@ -1181,7 +1156,7 @@ Matches `KrakenKit.RtlCycleSoundness.picoTraceCyclesImg` identically. -/
 Under the exact `qPicoRv32.stepFn` cycle model (`picoTraceCyclesRtl`, matching
 `KrakenKit.RtlCycleSoundness.picoTraceCyclesImg`), Core 2 executes the exact same number of
 hardware clock cycles on EVERY pair of 8-word secret scalars `r₁, r₂`. -/
-theorem ed25519_3bio_core2_exact_rtl_cycles_indep {r₁ r₂ : List (BitVec 32)}
+theorem ed25519_3bio_core2_exact_rtl_cycles_indep {r₁ r₂ : L32}
     (hr₁ : r₁.length = 8) (hr₂ : r₂.length = 8) :
     picoTraceCyclesRtl ed25519_3core_c2 ((ed3CoreTrace r₁ 2).map Prod.fst) 0x072a#32 =
     picoTraceCyclesRtl ed25519_3core_c2 ((ed3CoreTrace r₂ 2).map Prod.fst) 0x072a#32 := by
@@ -1200,12 +1175,46 @@ theorem ed25519_3bio_addsub_ct_exact_rtl_cycles :
     picoTraceCyclesRtl ed25519_3core_c1 (c1AddSubCtPcs true)  0x0514#32 = 355 := by
   decide +kernel
 
+/-- **Hardware-Sound `KrakenKit.RtlCycleSoundness` Core 2 0-Cycle Secret Independence:**
+Directly over `KrakenKit.picoTraceCyclesImg` (proved sound against fabricated `1,202`-FF
+`qPicoRv32.stepFn`), Core 2 executes in the exact same hardware clock-cycle count across EVERY
+pair of 8-word secret scalars `r₁, r₂`. -/
+theorem ed25519_3bio_core2_krakenKit_rtl_cycles_indep {r₁ r₂ : L32}
+    (hr₁ : r₁.length = 8) (hr₂ : r₂.length = 8) (endPc : W32) :
+    KrakenKit.picoTraceCyclesImg ed25519_3core_c2 ((ed3CoreTrace r₁ 2).map Prod.fst) endPc =
+    KrakenKit.picoTraceCyclesImg ed25519_3core_c2 ((ed3CoreTrace r₂ 2).map Prod.fst) endPc := by
+  rw [(ed3CoreTrace_ct_all r₁ r₂ hr₁ hr₂).2.1]
+
+/-- **Fabricated `1,202`-FF `qPicoRv32` Core 2 Equal-Cycles CT Theorem (P0-5 End-to-End):**
+Lifts `ed25519_3bio_core2_krakenKit_rtl_cycles_indep` via `KrakenKit.RtlCycleSoundness`
+directly onto identical exact `runPicoCore` tick counts `K` across secret scalars `r₁, r₂`. -/
+theorem ed25519_3bio_core2_qPicoRv32_equal_cycles (env : BioCoreEnv)
+    {r₁ r₂ : L32} (hr₁ : r₁.length = 8) (hr₂ : r₂.length = 8)
+    {core₁ core₁' core₂ core₂' : CSt} {sh₁ sh₁' sh₂ sh₂' : SSt}
+    {q₁ q₂ : PicoRv32State}
+    (hrdy₁ : KrakenKit.ReadyBoundary (activeCoreId 2) q₁ core₁ sh₁)
+    (hrdy₂ : KrakenKit.ReadyBoundary (activeCoreId 2) q₂ core₂ sh₂)
+    (htr₁ : KrakenKit.ExactCycleTrace (activeCoreId 2) ed25519_3core_c2 env
+      ((ed3CoreTrace r₁ 2).map Prod.fst) core₁ sh₁ core₁' sh₁')
+    (htr₂ : KrakenKit.ExactCycleTrace (activeCoreId 2) ed25519_3core_c2 env
+      ((ed3CoreTrace r₂ 2).map Prod.fst) core₂ sh₂ core₂' sh₂')
+    (hend : core₁'.pc = core₂'.pc) :
+    let K := KrakenKit.picoTraceCyclesImg ed25519_3core_c2
+      ((ed3CoreTrace r₁ 2).map Prod.fst) core₁'.pc
+    ∃ q₁' q₂' : PicoRv32State,
+      runPicoCore (activeCoreId 2) q₁ sh₁ env K = (q₁', sh₁') ∧
+      runPicoCore (activeCoreId 2) q₂ sh₂ env K = (q₂', sh₂') ∧
+      KrakenKit.ReadyBoundary (activeCoreId 2) q₁' core₁' sh₁' ∧
+      KrakenKit.ReadyBoundary (activeCoreId 2) q₂' core₂' sh₂' :=
+  ed25519_3bio_qPicoRv32_equal_cycles 2 env hrdy₁ hrdy₂ htr₁ htr₂
+    (hend ▸ ed25519_3bio_core2_krakenKit_rtl_cycles_indep hr₁ hr₂ core₁'.pc)
+
 /-! ## 8. Fabricated `1,202`-FF Quartz `qPicoRv32` Multi-Core Hardware Lift (All 3 Active Cores) -/
 
 /-- Reachable single-core `(BioCoreState, BioSharedState)` states along `bioCoreSteps` for active
 core `c : Fin 3` of `ed25519_3bio`. -/
-@[expose] def Ed25519_3BioCoreReach (c : Fin 3) (st₀ : BioCoreState) (sh₀ : BioSharedState)
-    (st : BioCoreState) (sh : BioSharedState) : Prop :=
+@[expose] def Ed25519_3BioCoreReach (c : Fin 3) (st₀ : CSt) (sh₀ : SSt)
+    (st : CSt) (sh : SSt) : Prop :=
   ∃ stepEnvs : List BioCoreEnv, bioCoreSteps (activeCoreId c) st₀ sh₀ stepEnvs = (st, sh)
 
 /-- **Fabricated `1,202`-FF Quartz `qPicoRv32` Per-Core Full-Run Lift
@@ -1218,7 +1227,7 @@ Certifies all 3 firmware IMEMs remain intact (`TargetImemsLoaded .ed25519_3bio`)
 `FIFO2 = edScalarmultBaseSpecWords rWords` and `FIFO3.length = 1`.
 ZERO Kraken types in the theorem signature! -/
 theorem ed25519_3bio_qPicoRv32_core_lift (c : Fin 3)
-    {rWords : List (BitVec 32)} {bio0 bio : BioSystem} {evs : List BioEvent}
+    {rWords : L32} {bio0 bio : BioSystem} {evs : List BioEvent}
     (hr : rWords.length = 8)
     (hR : CryptoBioReadyState 7#4 (TargetImemsLoaded .ed25519_3bio) bio0)
     (hEv : ∀ ev ∈ evs, IsCryptoEnvBioEvent ev)
@@ -1229,7 +1238,7 @@ theorem ed25519_3bio_qPicoRv32_core_lift (c : Fin 3)
     (hPre : ∀ st sh t, Ed25519_3BioCoreReach c (bio.cores.get (activeCoreId c)) bio.shared st sh →
       StepPrecondStream (activeCoreId c) st sh (envs t)) :
     ∃ (K : Nat) (stepEnvs : List BioCoreEnv) (q' : PicoRv32State)
-      (st' : BioCoreState) (sh' : BioSharedState),
+      (st' : CSt) (sh' : SSt),
       K ≥ n ∧ stepEnvs.length = n ∧ StreamSampleAligned envs t0 K stepEnvs ∧
       bioCoreSteps (activeCoreId c) (bio.cores.get (activeCoreId c)) bio.shared stepEnvs =
         (st', sh') ∧
@@ -1360,8 +1369,8 @@ theorem ed25519_3bio_qPicoRv32_core_lift (c : Fin 3)
 Any `CoreBoundaryRel` for active core `c : Fin 3` running `ed25519_3core_c{0,1,2}` is preserved
 across arbitrary `BioSharedState` mutations (other cores' IMEM/FIFO/event steps, GPIO, or host
 DMA into other regions) that preserve core `c`'s local IMEM. -/
-theorem ed25519_3bio_qPicoRv32_imem_frame (c : Fin 3) (q : PicoRv32State) (core : BioCoreState)
-    (sh₁ sh₂ : BioSharedState)
+theorem ed25519_3bio_qPicoRv32_imem_frame (c : Fin 3) (q : PicoRv32State) (core : CSt)
+    (sh₁ sh₂ : SSt)
     (himem : sh₂.imems.get (activeCoreId c) = sh₁.imems.get (activeCoreId c))
     (hfilter : sh₂.filter = sh₁.filter) (hext : sh₂.extMem = sh₁.extMem)
     (hrel : CoreBoundaryRel (activeCoreId c) q core sh₁) :

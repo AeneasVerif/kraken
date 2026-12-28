@@ -6,17 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.KahnEngine
 
-/-!
-# Happens-Before Vector-Clock Kahn Epoch Verifier (`Ed25519_4Bio.HBEpoch`)
-
-Sound, `O(N log N)` decidable happens-before verifier for 4-core BIO Kahn epochs under full
-arbitrary interleaving. Given a data-independent symbolic communication schedule (`SymOp` per
-core), a single `by decide` certificate (`hbCheck spec = true`) automatically constructs a full
-`KahnEpoch` (exact `FifoWindow` + event-bit invariant, step preservation, barrier blocking,
-complete unblocked schedule, and per-core `progress` witness for `CoreFair` liveness) for ANY
-concrete secret `BitVec 32` word streams.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio
@@ -28,24 +17,20 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 
 /-! ## 1. `O(log N)` Indexed Binary Tree & Symbolic Communication Operations -/
 
-/-- Complete binary tree indexed by `Nat` bits (`O(log N)` kernel reduction). -/
 inductive NatTree (α : Type) where
   | leaf
   | node (val : Option α) (l r : NatTree α)
   deriving DecidableEq, Repr
 
-/-- `O(log N)` lookup in `NatTree`. -/
 def NatTree.get? {α : Type} : NatTree α → Nat → Option α
   | .leaf, _ => none
   | .node v _ _, 0 => v
   | .node _ l r, n + 1 =>
     if n % 2 = 0 then l.get? (n / 2) else r.get? (n / 2)
 
-/-- `O(log N)` lookup with default value. -/
 def NatTree.getD {α : Type} (t : NatTree α) (n : Nat) (d : α) : α :=
   (t.get? n).getD d
 
-/-- Structurally recursive `O(log N)` insertion in `NatTree` (bounded by `fuel` bit depth). -/
 def NatTree.setAux {α : Type} : Nat → NatTree α → Nat → α → NatTree α
   | 0, _, _, _ => .leaf
   | _ + 1, .leaf, 0, x => .node (some x) .leaf .leaf
@@ -57,16 +42,13 @@ def NatTree.setAux {α : Type} : Nat → NatTree α → Nat → α → NatTree �
     if n % 2 = 0 then .node v (NatTree.setAux f l (n / 2) x) r
     else .node v l (NatTree.setAux f r (n / 2) x)
 
-/-- `O(log N)` insertion in `NatTree` (supports indices `< 2^14 = 16384`). -/
 def NatTree.set {α : Type} (t : NatTree α) (n : Nat) (x : α) : NatTree α :=
   NatTree.setAux 14 t n x
 
-/-- Build a `NatTree` from a list indexed `0..xs.length - 1`. -/
 def NatTree.ofList {α : Type} (xs : List α) : NatTree α :=
   (xs.foldl (fun (acc : NatTree α × Nat) x => (acc.1.set acc.2 x, acc.2 + 1))
     (.leaf, 0)).1
 
-/-- Data-independent symbolic communication op template for 4-core BIO epochs. -/
 inductive SymOp where
   | push (fid : FifoId) (slot : Nat)
   | pushAny (fid : FifoId)
@@ -77,12 +59,10 @@ inductive SymOp where
   | halt
   deriving DecidableEq, Repr
 
-/-- 24-bit hardware event mask built from a list of event bit indices `< 10`. -/
 def bitsMask24 (bits : List (Fin 10)) : BitVec 24 :=
   bits.foldl (fun acc b => acc ||| (1#24 <<< b.val)) 0#24
 
-/-- Concretize a symbolic communication op against concrete word streams. -/
-def SymOp.toBioIoOp (streams : FifoId → List (BitVec 32)) : SymOp → BioIoOp
+def SymOp.toBioIoOp (streams : FifoId → L32) : SymOp → BioIoOp
   | .push fid slot => .fifoPush fid ((streams fid).getD slot 0#32)
   | .pushAny fid => .fifoPushAny fid
   | .pop fid slot => .fifoPop fid ((streams fid).getD slot 0#32)
@@ -91,21 +71,17 @@ def SymOp.toBioIoOp (streams : FifoId → List (BitVec 32)) : SymOp → BioIoOp
   | .evWait b _ => .evWait (1#32 <<< b.val)
   | .halt => .halt
 
-/-- Componentwise `=` check on `Vec4 Nat` (fully reducible across module boundaries). -/
 def vec4EqB (a b : Vec4 Nat) : Bool :=
   decide (a.e0 = b.e0) && decide (a.e1 = b.e1) &&
   decide (a.e2 = b.e2) && decide (a.e3 = b.e3)
 
-/-- Componentwise `≤` check on `Vec4 Nat`. -/
 def vec4LeB (a b : Vec4 Nat) : Bool :=
   decide (a.e0 ≤ b.e0) && decide (a.e1 ≤ b.e1) &&
   decide (a.e2 ≤ b.e2) && decide (a.e3 ≤ b.e3)
 
-/-- Componentwise `max` on `Vec4 Nat`. -/
 def vec4Max (a b : Vec4 Nat) : Vec4 Nat :=
   ⟨max a.e0 b.e0, max a.e1 b.e1, max a.e2 b.e2, max a.e3 b.e3⟩
 
-/-- Barrier classification for a core finishing an `HBSpec` epoch. -/
 inductive HBBarrier where
   | none
   | last
@@ -113,7 +89,6 @@ inductive HBBarrier where
   | evWait (b : Fin 10)
   deriving DecidableEq, Repr
 
-/-- Full happens-before specification of a 4-core BIO Kahn epoch. -/
 structure HBSpec where
   ops : CoreId → List SymOp
   opsTree : CoreId → NatTree SymOp
@@ -131,21 +106,17 @@ structure HBSpec where
   sched : List CoreId
   barrier : CoreId → HBBarrier
 
-/-- Lookup vector clock at `(c, k)`. -/
 def hbVcAt (spec : HBSpec) (c : CoreId) (k : Nat) : Vec4 Nat :=
   (spec.vc c).getD k ⟨0, 0, 0, 0⟩
 
-/-- Happens-before precedence check `a ≺ b`: reaching `b` implies `a` is already retired. -/
 def hbPrec (spec : HBSpec) (a b : CoreId × Nat) : Bool :=
   decide (a.2 + 1 ≤ (hbVcAt spec b.1 b.2).get a.1)
 
-/-- Interleave two equal-length lists `[a0, b0, a1, b1, ...]`. -/
 def listInterleave {α : Type} : List α → List α → List α
   | [], [] => []
   | a :: as, b :: bs => a :: b :: listInterleave as bs
   | _, _ => []
 
-/-- Check that every entry of `locs` is in bounds and adjacent entries satisfy `hbPrec`. -/
 def hbChainOk (spec : HBSpec) : List (CoreId × Nat) → Bool
   | [] => true
   | [(c, i)] => decide (i < (spec.ops c).length)
@@ -154,17 +125,14 @@ def hbChainOk (spec : HBSpec) : List (CoreId × Nat) → Bool
     hbPrec spec a b &&
     hbChainOk spec (b :: rest)
 
-/-- Check `opsTree` matches `ops` at every index. -/
 def hbCheckOpsTreeAux (t : NatTree SymOp) : Nat → List SymOp → Bool
   | _, [] => true
   | k, op :: rest => decide (t.get? k = some op) && hbCheckOpsTreeAux t (k + 1) rest
 
-/-- Check `locTree` matches `locs` at every index. -/
 def hbCheckLocTreeAux (t : NatTree (CoreId × Nat)) : Nat → List (CoreId × Nat) → Bool
   | _, [] => true
   | k, loc :: rest => decide (t.get? k = some loc) && hbCheckLocTreeAux t (k + 1) rest
 
-/-- Per-operation step soundness and coverage check at `(c, k)`. -/
 def hbStepCheck (spec : HBSpec) (c : CoreId) (k : Nat) (op : SymOp) : Bool :=
   let vCur := hbVcAt spec c k
   let vNxt := hbVcAt spec c (k + 1)
@@ -213,7 +181,6 @@ def hbStepCheck (spec : HBSpec) (c : CoreId) (k : Nat) (op : SymOp) : Bool :=
     decide (k + 1 = (spec.ops 0).length) &&
     vec4LeB vNxt base
 
-/-- Check `vc` monotonicity, self-bound, and step-soundness across `ops c`. -/
 def hbCheckCoreAux (spec : HBSpec) (c : CoreId) : Nat → List SymOp → Bool
   | k, [] => decide ((hbVcAt spec c k).get c ≤ k)
   | k, op :: rest =>
@@ -222,7 +189,6 @@ def hbCheckCoreAux (spec : HBSpec) (c : CoreId) : Nat → List SymOp → Bool
     hbStepCheck spec c k op &&
     hbCheckCoreAux spec c (k + 1) rest
 
-/-- Check FIFO `fid` push/pop chains and exact op correspondence. -/
 def hbCheckFifo (spec : HBSpec) (fid : FifoId) : Bool :=
   let pushes := spec.pushLoc fid
   let pops := spec.popLoc fid
@@ -240,7 +206,6 @@ def hbCheckFifo (spec : HBSpec) (fid : FifoId) : Bool :=
     (acc.1 && decide ((spec.opsTree loc.1).get? loc.2 = some (.pop fid acc.2)), acc.2 + 1))
     (true, 0)).1
 
-/-- Check optional `pushAny3` occurs strictly after all regular FIFO3 pushes and pops. -/
 def hbCheckPushAny3 (spec : HBSpec) : Bool :=
   match spec.pushAny3 with
   | none => true
@@ -255,7 +220,6 @@ def hbCheckPushAny3 (spec : HBSpec) : Bool :=
      | none => true
      | some loc => hbPrec spec loc (cA, iA))
 
-/-- Check event bit `b : Fin 10` alternating set/clr chain and exact op correspondence. -/
 def hbCheckEvent (spec : HBSpec) (b : Fin 10) : Bool :=
   let sets := spec.evSetLoc b
   let clrs := spec.evClrLoc b
@@ -268,7 +232,6 @@ def hbCheckEvent (spec : HBSpec) (b : Fin 10) : Bool :=
   clrs.all (fun loc =>
     decide ((spec.opsTree loc.1).get? loc.2 = some (.evClr b)))
 
-/-- Check barrier condition for core `c`. -/
 def hbCheckBarrier (spec : HBSpec) (c : CoreId) : Bool :=
   let endLoc : CoreId × Nat := (c, (spec.ops c).length)
   match spec.barrier c with
@@ -290,7 +253,6 @@ def hbCheckBarrier (spec : HBSpec) (c : CoreId) : Bool :=
     | none => true
     | some loc => hbPrec spec loc endLoc
 
-/-- Symbolic schedule simulation state for `hbCheckSched`. -/
 structure HBSimState where
   q : Vec4 Nat
   rd : Vec4 Nat
@@ -298,7 +260,6 @@ structure HBSimState where
   ev : BitVec 24
   any3 : Bool
 
-/-- Simulate `sched` symbolically, checking every step is unblocked and all 4 cores finish. -/
 def hbCheckSchedAux (spec : HBSpec) : List CoreId → HBSimState → Bool
   | [], st =>
     vec4EqB st.q ⟨(spec.ops 0).length, (spec.ops 1).length,
@@ -330,7 +291,6 @@ def hbCheckSchedAux (spec : HBSpec) : List CoreId → HBSimState → Bool
       | .halt =>
         hbCheckSchedAux spec rest { st with q := q' }
 
-/-- Complete decidable happens-before epoch verification predicate. -/
 def hbCheck (spec : HBSpec) : Bool :=
   ([0, 1, 2, 3] : List CoreId).all (fun c =>
     vec4EqB (hbVcAt spec c 0) ⟨0, 0, 0, 0⟩ &&
@@ -347,7 +307,6 @@ def hbCheck (spec : HBSpec) : Bool :=
 
 /-! ## 2. Automatic `HBSpec` Builder (Greedy Unblocked Simulation + Vector Clocks) -/
 
-/-- One greedy simulation step for `mkHBSpec` (`Vec4`-backed, zero closure nesting). -/
 def hbAutoStep (opsT : Vec4 (NatTree SymOp)) (initWr : Vec4 Nat)
     (pushT : Vec4 (NatTree (CoreId × Nat))) (evSetA : List (List (CoreId × Nat)))
     (vc : Vec4 (NatTree (Vec4 Nat))) (st : HBSimState) (cid : CoreId) :
@@ -418,7 +377,6 @@ def hbAutoStep (opsT : Vec4 (NatTree SymOp)) (initWr : Vec4 Nat)
       let vc' := vc.set cid ((vc.get cid).set (k + 1) vNxt)
       some ({ st with q := q' }, pushT, evSetA, vc', none, none, none, none)
 
-/-- Greedy simulation loop for `mkHBSpec` (`O(N log N)`, `Vec4`-backed). -/
 def hbAutoRun (opsT : Vec4 (NatTree SymOp)) (initWr : Vec4 Nat) :
     Nat → HBSimState →
     Vec4 (List (CoreId × Nat)) → Vec4 (NatTree (CoreId × Nat)) →
@@ -459,8 +417,6 @@ def hbAutoRun (opsT : Vec4 (NatTree SymOp)) (initWr : Vec4 Nat) :
       let any3' := match mAny with | some p => some p | none => any3
       hbAutoRun opsT initWr fuel st' pushL' pushT' popL' evS' evC' vc' any3' (cid :: schedRev)
 
-/-- Automatically build a complete `HBSpec` from 4 `SymOp` lists, initial FIFO counts,
-and barriers. -/
 def mkHBSpec (ops : CoreId → List SymOp) (initWr : FifoId → Nat)
     (barrier : CoreId → HBBarrier) : HBSpec :=
   let opsT : Vec4 (NatTree SymOp) :=
@@ -501,15 +457,11 @@ def mkHBSpec (ops : CoreId → List SymOp) (initWr : FifoId → Nat)
     sched := sched
     barrier := barrier }
 
-/-- Exact epoch precondition for `HBSpec`: FIFO `fid` holds `(streams fid).take (initWr fid)`,
-and `ev = 0`. -/
-def HBPre (spec : HBSpec) (streams : FifoId → List (BitVec 32)) (sh : BioSharedState) : Prop :=
+def HBPre (spec : HBSpec) (streams : FifoId → L32) (sh : SSt) : Prop :=
   (∀ fid : FifoId, (sh.fifos.get fid).entries = (streams fid).take (spec.initWr fid)) ∧
   sh.eventBits = 0#24
 
-/-- Exact epoch postcondition for `HBSpec`: FIFO `0..2` hold remaining unread suffixes, FIFO `3`
-holds either remaining suffix or 1 word (if `pushAny3.isSome`), and `eventBits = 0#24`. -/
-def HBPost (spec : HBSpec) (streams : FifoId → List (BitVec 32)) (sh : BioSharedState) : Prop :=
+def HBPost (spec : HBSpec) (streams : FifoId → L32) (sh : SSt) : Prop :=
   (∀ fid : FifoId, fid ≠ 3 →
     (sh.fifos.get fid).entries = ((streams fid).take (spec.totalWr fid)).drop (spec.totalRd fid)) ∧
   (match spec.pushAny3 with
@@ -517,7 +469,6 @@ def HBPost (spec : HBSpec) (streams : FifoId → List (BitVec 32)) (sh : BioShar
    | none => (sh.fifos.get 3).entries = ((streams 3).take (spec.totalWr 3)).drop (spec.totalRd 3)) ∧
   sh.eventBits = 0#24
 
-/-- Barrier predicate induced by `spec.barrier`. -/
 def HBNextBlocked (spec : HBSpec) (cid : CoreId) (op : BioIoOp) : Prop :=
   match spec.barrier cid with
   | .none => False
@@ -559,8 +510,11 @@ private theorem vec4Le_trans {a b c : Vec4 Nat} (h1 : Vec4Le a b) (h2 : Vec4Le b
 private theorem vec4Le_set_succ (q : Vec4 Nat) (cid : CoreId) :
     Vec4Le q (q.set cid (q.get cid + 1)) := fun c => by
   by_cases hc : c = cid
-  · subst hc; rw [Vec4.get_set_same]; omega
-  · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]; exact Nat.le_refl _
+  · subst hc
+    rw [Vec4.get_set_same]
+    omega
+  · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]
+    exact Nat.le_refl _
 
 private theorem all_fin4_iff {P : Fin 4 → Bool} :
     ([0, 1, 2, 3] : List (Fin 4)).all P = true ↔ ∀ c : Fin 4, P c = true := by
@@ -626,8 +580,8 @@ private def hbAny3Done (spec : HBSpec) (q : Vec4 Nat) : Prop :=
   | some (cA, iA) => iA < q.get cA
   | none => False
 
-private def HBInv (spec : HBSpec) (streams : FifoId → List (BitVec 32))
-    (q : Vec4 Nat) (sh : BioSharedState) : Prop :=
+private def HBInv (spec : HBSpec) (streams : FifoId → L32)
+    (q : Vec4 Nat) (sh : SSt) : Prop :=
   CausalSat spec q ∧
   (∀ fid : FifoId, fid ≠ 3 →
     FifoWindow (streams fid) (hbRdOf spec fid q) (hbWrOf spec fid q) (sh.fifos.get fid)) ∧
@@ -785,7 +739,7 @@ private theorem filter_prefix_len {α : Type} (xs : List α) (p : α → Bool) (
     cases k with
     | zero =>
       simp only [List.getElem_cons_zero, Nat.not_lt_zero, decide_false] at h0
-      simp only [List.filter_cons, h0, Bool.false_eq_true, ↓reduceIte]
+      simp_ite [List.filter_cons, h0]
       exact ih 0 (Nat.zero_le _) fun i hi => by
         have := hpre (i + 1) (by simp; omega)
         simpa using this
@@ -828,8 +782,8 @@ private theorem filter_prefix_iff {α : Type} (xs : List α) (p : α → Bool)
       cases i with
       | zero => simp [hx, hflt]
       | succ i' =>
-        simp only [List.getElem_cons_succ, List.filter_cons, hx, Bool.false_eq_true, ↓reduceIte,
-          hflt, List.length_nil, Nat.not_lt_zero, decide_false]
+        simp_ite [List.getElem_cons_succ, List.filter_cons, hx, hflt, List.length_nil,
+          Nat.not_lt_zero, decide_false]
         exact hallF i' (by simp at hi; omega)
 
 private theorem hbChain_prefix {spec : HBSpec} {locs : List (CoreId × Nat)} {q : Vec4 Nat}
@@ -971,10 +925,9 @@ private theorem retiredCount_mono (locs : List (CoreId × Nat)) {q1 q2 : Vec4 Na
       simp only [hlt1, hlt2, decide_true, ↓reduceIte, List.length_cons]
       omega
     · by_cases hlt2 : loc.2 < q2.get loc.1
-      · simp only [hlt1, decide_false, Bool.false_eq_true, ↓reduceIte, hlt2, decide_true,
-          List.length_cons]
+      · simp_ite [hlt1, decide_false, hlt2, decide_true, List.length_cons]
         omega
-      · simp only [hlt1, hlt2, decide_false, Bool.false_eq_true, ↓reduceIte]
+      · simp_ite [hlt1, hlt2, decide_false]
         exact ih
 
 private theorem listInterleave_length {α : Type} (xs ys : List α) (h : xs.length = ys.length) :
@@ -1235,7 +1188,8 @@ private theorem hb_causal_step {spec : HBSpec} {q : Vec4 Nat} {cid : CoreId}
     CausalSat spec (q.set cid (q.get cid + 1)) := by
   intro c
   by_cases hc : c = cid
-  · subst hc; rwa [Vec4.get_set_same]
+  · subst hc
+    rwa [Vec4.get_set_same]
   · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]
     exact vec4Le_trans (hcs c) (vec4Le_set_succ q cid)
 
@@ -1246,7 +1200,9 @@ private theorem hb_base_vc_le {spec : HBSpec} {q : Vec4 Nat} {cid : CoreId}
     Vec4Le (hbVcAt spec cid (q.get cid + 1)) (q.set cid (q.get cid + 1)) :=
   vec4Le_trans ((vec4LeB_iff _ _).mp hvb) fun c => by
     by_cases hc : c = cid
-    · subst hc; rw [Vec4.get_set_same, Vec4.get_set_same]; exact Nat.le_refl _
+    · subst hc
+      rw [Vec4.get_set_same, Vec4.get_set_same]
+      exact Nat.le_refl _
     · rw [Vec4.get_set_of_ne _ (Ne.symm hc), Vec4.get_set_of_ne _ (Ne.symm hc)]
       exact hcs cid c
 
@@ -1370,7 +1326,8 @@ private theorem hb_evBit_flipClr {spec : HBSpec} (hc : HBChecks spec) (b : Fin 1
   obtain ⟨m, hm, hmEq⟩ := List.getElem_of_mem hmem
   let alt := listInterleave (spec.evSetLoc b) (spec.evClrLoc b)
   have h2mLt : 2 * m + 1 < alt.length := by
-    rw [listInterleave_length _ _ (hc.evLen b), hc.evLen b]; omega
+    rw [listInterleave_length _ _ (hc.evLen b), hc.evLen b]
+    omega
   have h2mEq : alt[2 * m + 1]'h2mLt = (cid, q.get cid) := by
     rw [listInterleave_getElem_odd _ _ (hc.evLen b) hm, hmEq]
   have hcnt0 := hbChain_count_at hc.vcMono hleQ hcs (hc.evCh b) h2mLt (by rw [h2mEq])
@@ -1388,7 +1345,7 @@ private theorem hb_evBit_flipClr {spec : HBSpec} (hc : HBChecks spec) (b : Fin 1
   omega
 
 private theorem hb_ev_unch_all {spec : HBSpec} (hc : HBChecks spec)
-    {q : Vec4 Nat} {sh : BioSharedState} {cid : CoreId}
+    {q : Vec4 Nat} {sh : SSt} {cid : CoreId}
     (hkS : q.get cid < (spec.ops cid).length)
     (hev : ∀ i, i < 24 → sh.eventBits.getLsbD i =
       if hi : i < 10 then hbEvBitOf spec ⟨i, hi⟩ q else false)
@@ -1406,7 +1363,7 @@ private theorem hb_ev_unch_all {spec : HBSpec} (hc : HBChecks spec)
   · rfl
 
 private theorem hb_fifo_unch_all {spec : HBSpec} (hc : HBChecks spec)
-    {streams : FifoId → List (BitVec 32)} {q : Vec4 Nat} {sh : BioSharedState} {cid : CoreId}
+    {streams : FifoId → L32} {q : Vec4 Nat} {sh : SSt} {cid : CoreId}
     (hkS : q.get cid < (spec.ops cid).length)
     (hwin012 : ∀ fid : FifoId, fid ≠ 3 →
       FifoWindow (streams fid) (hbRdOf spec fid q) (hbWrOf spec fid q) (sh.fifos.get fid))
@@ -1436,9 +1393,9 @@ private theorem hb_fifo_unch_all {spec : HBSpec} (hc : HBChecks spec)
   exact hwin3
 
 private theorem hbEpoch_inv_init {spec : HBSpec} (hc : HBChecks spec)
-    (streams : FifoId → List (BitVec 32))
+    (streams : FifoId → L32)
     (hLen : ∀ fid, spec.totalWr fid ≤ (streams fid).length)
-    (sh : BioSharedState) (hpre : HBPre spec streams sh) :
+    (sh : SSt) (hpre : HBPre spec streams sh) :
     HBInv spec streams ⟨0, 0, 0, 0⟩ sh := by
   have hrc0 : ∀ locs, retiredCount locs ⟨0, 0, 0, 0⟩ = 0 := by
     intro locs
@@ -1473,9 +1430,9 @@ private theorem hbEpoch_inv_init {spec : HBSpec} (hc : HBChecks spec)
     split <;> simp [hbEvBitOf, hrc0]
 
 private theorem hbEpoch_inv_step_push {spec : HBSpec} (hc : HBChecks spec)
-    (streams : FifoId → List (BitVec 32))
+    (streams : FifoId → L32)
     (hLen : ∀ fid, spec.totalWr fid ≤ (streams fid).length)
-    {q : Vec4 Nat} {sh : BioSharedState} {cid : CoreId} {fid : FifoId} {slot : Nat}
+    {q : Vec4 Nat} {sh : SSt} {cid : CoreId} {fid : FifoId} {slot : Nat}
     (hkS : q.get cid < (spec.ops cid).length)
     (hleS : ∀ c, q.get c ≤ (spec.ops c).length)
     (hop : (spec.ops cid)[q.get cid]'hkS = .push fid slot)
@@ -1498,11 +1455,13 @@ private theorem hbEpoch_inv_step_push {spec : HBSpec} (hc : HBChecks spec)
     exact Option.some.inj h1.symm
   have hwrEq : hbWrOf spec fid q = slot := by
     have hcnt := hbChain_count_at hc.vcMono hleS hcs (hc.pushCh fid) hmLt (by rw [hlocAt])
-    simp only [hbWrOf, hcnt]; omega
+    simp only [hbWrOf, hcnt]
+    omega
   have hwrInc : hbWrOf spec fid q' = hbWrOf spec fid q + 1 := by
     have h1 := (hbChain_retired_count_set_succ hc.vcMono hleS hcs (hc.pushCh fid)).1 hmLt hlocAt
     change retiredCount (spec.pushLoc fid) q' = _ at h1
-    simp only [hbWrOf, h1]; omega
+    simp only [hbWrOf, h1]
+    omega
   have hrdUnch : ∀ f, hbRdOf spec f q' = hbRdOf spec f q := fun f =>
     hb_retired_unch (hb_pop_not_mem hc f hkS fun _ he => by rw [hop] at he; cases he)
   have hwrOther : ∀ f, f ≠ fid → hbWrOf spec f q' = hbWrOf spec f q := fun f hne => by
@@ -1527,7 +1486,8 @@ private theorem hbEpoch_inv_step_push {spec : HBSpec} (hc : HBChecks spec)
     · subst hf3
       rw [Vec4.get_set_same, hb_any3_pres q cid hna, hrdUnch, hwrInc]
       rcases hwin3 with ⟨_, _, hwr3, _⟩ | ⟨hna3, hwin3⟩
-      · exfalso; omega
+      · exfalso
+        omega
       · refine .inr ⟨hna3, ?_⟩
         rw [hwrEq] at hwin3 ⊢
         exact fifoWindow_push hwin3 hSlotStream hw
@@ -1536,8 +1496,8 @@ private theorem hbEpoch_inv_step_push {spec : HBSpec} (hc : HBChecks spec)
       exact hwin3
 
 private theorem hbEpoch_inv_step_pushAny {spec : HBSpec} (hc : HBChecks spec)
-    (streams : FifoId → List (BitVec 32))
-    {q : Vec4 Nat} {sh : BioSharedState} {cid : CoreId} {fid : FifoId}
+    (streams : FifoId → L32)
+    {q : Vec4 Nat} {sh : SSt} {cid : CoreId} {fid : FifoId}
     (hkS : q.get cid < (spec.ops cid).length)
     (hleS : ∀ c, q.get c ≤ (spec.ops c).length)
     (hop : (spec.ops cid)[q.get cid]'hkS = .pushAny fid)
@@ -1578,15 +1538,17 @@ private theorem hbEpoch_inv_step_pushAny {spec : HBSpec} (hc : HBChecks spec)
   intro hw val
   refine ⟨hcs', fun f hf3 => ?_, .inl ⟨hDoneAfter, ?_, ?_, ?_⟩, hb_ev_unch_all hc hkS hev
     (fun _ he => by rw [hop] at he; cases he) (fun _ he => by rw [hop] at he; cases he)⟩
-  · rw [Vec4.get_set_of_ne _ (Ne.symm hf3), hrdUnch, hwrUnch]; exact hwin012 f hf3
+  · rw [Vec4.get_set_of_ne _ (Ne.symm hf3), hrdUnch, hwrUnch]
+    exact hwin012 f hf3
   · rw [hrdUnch, hrd3Full]
   · rw [hwrUnch, hwr3Full]
-  · rw [Vec4.get_set_same]; simp [BioFifo.push, hw, hEmpty3]
+  · rw [Vec4.get_set_same]
+    simp [BioFifo.push, hw, hEmpty3]
 
 private theorem hbEpoch_inv_step_pop {spec : HBSpec} (hc : HBChecks spec)
-    (streams : FifoId → List (BitVec 32))
+    (streams : FifoId → L32)
     (hLen : ∀ fid, spec.totalWr fid ≤ (streams fid).length)
-    {q : Vec4 Nat} {sh : BioSharedState} {cid : CoreId} {fid : FifoId} {slot : Nat}
+    {q : Vec4 Nat} {sh : SSt} {cid : CoreId} {fid : FifoId} {slot : Nat}
     (hkS : q.get cid < (spec.ops cid).length)
     (hleS : ∀ c, q.get c ≤ (spec.ops c).length)
     (hop : (spec.ops cid)[q.get cid]'hkS = .pop fid slot)
@@ -1613,7 +1575,8 @@ private theorem hbEpoch_inv_step_pop {spec : HBSpec} (hc : HBChecks spec)
     by_cases hf3 : fid = 3
     · subst hf3
       rcases hwin3 with ⟨_, hrd3, _, _⟩ | ⟨_, hw3⟩
-      · exfalso; omega
+      · exfalso
+        omega
       · exact hw3
     · exact hwin012 fid hf3
   intro hr
@@ -1631,7 +1594,8 @@ private theorem hbEpoch_inv_step_pop {spec : HBSpec} (hc : HBChecks spec)
       let pLoc := (spec.pushLoc fid)[slot - spec.initWr fid]'hpLt
       have hPre := hbChain_prefix hc.vcMono hleS hcs (hc.pushCh fid) (slot - spec.initWr fid) hpLt
       have hIdxLt : slot - spec.initWr fid < retiredCount (spec.pushLoc fid) q := by
-        simp only [hbWrOf] at hrdLt; omega
+        simp only [hbWrOf] at hrdLt
+        omega
       have hRetP : pLoc.2 < q.get pLoc.1 := by
         have htr : decide (slot - spec.initWr fid < retiredCount (spec.pushLoc fid) q) = true :=
           decide_eq_true hIdxLt
@@ -1641,7 +1605,9 @@ private theorem hbEpoch_inv_step_pop {spec : HBSpec} (hc : HBChecks spec)
         vec4Le_trans (vc_mono_le (hc.vcMono pLoc.1) (by omega) (hleS pLoc.1)) (hcs pLoc.1)
       exact vec4Le_trans ((vec4LeB_iff _ _).mp hstep2) fun c => by
         by_cases hcc : c = cid
-        · subst hcc; rw [Vec4.get_set_same, Vec4.get_set_same]; exact Nat.le_refl _
+        · subst hcc
+          rw [Vec4.get_set_same, Vec4.get_set_same]
+          exact Nat.le_refl _
         · rw [Vec4.get_set_of_ne _ (Ne.symm hcc), Vec4.get_set_of_ne _ (Ne.symm hcc), vec4Max_get]
           exact Nat.max_le.mpr ⟨hcs cid c, hVcP c⟩
   have hcs' : CausalSat spec q' := hb_causal_step hcs hBaseLe
@@ -1662,21 +1628,25 @@ private theorem hbEpoch_inv_step_pop {spec : HBSpec} (hc : HBChecks spec)
       congr 1
     exact ⟨_, hElem ▸ hEnt⟩
   · by_cases hff : f = fid
-    · subst hff; rw [Vec4.get_set_same, hrdInc, hwrUnch]; exact hPopWin
-    · rw [Vec4.get_set_of_ne _ (Ne.symm hff), hrdOther f hff, hwrUnch]; exact hwin012 f hf3
+    · subst hff
+      rw [Vec4.get_set_same, hrdInc, hwrUnch]
+      exact hPopWin
+    · rw [Vec4.get_set_of_ne _ (Ne.symm hff), hrdOther f hff, hwrUnch]
+      exact hwin012 f hf3
   · by_cases hf3 : fid = 3
     · subst hf3
       rw [Vec4.get_set_same, hb_any3_pres q cid hna, hrdInc, hwrUnch]
       rcases hwin3 with ⟨_, hrd3, _, _⟩ | ⟨hna3, _⟩
-      · exfalso; omega
+      · exfalso
+        omega
       · exact .inr ⟨hna3, hPopWin⟩
     · rw [Vec4.get_set_of_ne _ hf3, hb_any3_pres q cid hna,
         hrdOther 3 (Ne.symm hf3), hwrUnch]
       exact hwin3
 
 private theorem hbEpoch_inv_step_ev {spec : HBSpec} (hc : HBChecks spec)
-    (streams : FifoId → List (BitVec 32))
-    {q : Vec4 Nat} {sh : BioSharedState} {cid : CoreId}
+    (streams : FifoId → L32)
+    {q : Vec4 Nat} {sh : SSt} {cid : CoreId}
     (hkS : q.get cid < (spec.ops cid).length)
     (hleS : ∀ c, q.get c ≤ (spec.ops c).length)
     (hinv : HBInv spec streams q sh)
@@ -1691,8 +1661,11 @@ private theorem hbEpoch_inv_step_ev {spec : HBSpec} (hc : HBChecks spec)
   have hleS' : ∀ c, q'.get c ≤ (spec.ops c).length := by
     intro c
     by_cases hcc : c = cid
-    · subst hcc; rw [Vec4.get_set_same]; omega
-    · rw [Vec4.get_set_of_ne _ (Ne.symm hcc)]; exact hleS c
+    · subst hcc
+      rw [Vec4.get_set_same]
+      omega
+    · rw [Vec4.get_set_of_ne _ (Ne.symm hcc)]
+      exact hleS c
   have ⟨hf012, hf3⟩ := hb_fifo_unch_all hc hkS hwin012 hwin3
     hNotFifo.1 hNotFifo.2.2 (hNotFifo.2.1 3)
   cases hop : (spec.ops cid)[q.get cid]'hkS with
@@ -1775,7 +1748,8 @@ private theorem hbEpoch_inv_step_ev {spec : HBSpec} (hc : HBChecks spec)
         have hmLtS : m < (spec.evSetLoc b).length := Classical.byContradiction fun hge => by
           rw [List.getElem?_eq_none (by omega)] at hSetM; cases hSetM
         have hSetAt : (spec.evSetLoc b)[m]'hmLtS = setLoc := by
-          rw [List.getElem?_eq_getElem hmLtS] at hSetM; exact Option.some.inj hSetM
+          rw [List.getElem?_eq_getElem hmLtS] at hSetM
+          exact Option.some.inj hSetM
         let alt := listInterleave (spec.evSetLoc b) (spec.evClrLoc b)
         have ⟨hs, hcl⟩ := listInterleave_prefix_counts (spec.evSetLoc b) (spec.evClrLoc b)
           (hc.evLen b) (fun loc => decide (loc.2 < q.get loc.1))
@@ -1792,7 +1766,8 @@ private theorem hbEpoch_inv_step_ev {spec : HBSpec} (hc : HBChecks spec)
             rw [List.getElem?_eq_getElem hm'LtC] at hprev
             have hRetPrev := hbPrec_implies_retired hc.vcMono hleS hcs hprev (Nat.le_refl _)
             have h2mLt : 2 * m' + 1 < alt.length := by
-              rw [listInterleave_length _ _ (hc.evLen b)]; omega
+              rw [listInterleave_length _ _ (hc.evLen b)]
+              omega
             have hPre := hbChain_prefix hc.vcMono hleS hcs (hc.evCh b) (2 * m' + 1) h2mLt
             change decide ((alt[2 * m' + 1]'h2mLt).2 < q.get (alt[2 * m' + 1]'h2mLt).1) =
               decide (2 * m' + 1 < retiredCount alt q) at hPre
@@ -1811,7 +1786,9 @@ private theorem hbEpoch_inv_step_ev {spec : HBSpec} (hc : HBChecks spec)
         have hcs' : CausalSat spec q' := hb_causal_step hcs
           (vec4Le_trans ((vec4LeB_iff _ _).mp hStep.2) fun c => by
             by_cases hcc : c = cid
-            · subst hcc; rw [Vec4.get_set_same, Vec4.get_set_same]; exact Nat.le_refl _
+            · subst hcc
+              rw [Vec4.get_set_same, Vec4.get_set_same]
+              exact Nat.le_refl _
             · rw [Vec4.get_set_of_ne _ (Ne.symm hcc), Vec4.get_set_of_ne _ (Ne.symm hcc),
                 vec4Max_get]
               exact Nat.max_le.mpr ⟨hcs cid c, hVcS c⟩)
@@ -1829,9 +1806,9 @@ private theorem hbEpoch_inv_step_ev {spec : HBSpec} (hc : HBChecks spec)
     exact hStep.1.2
 
 private theorem hbEpoch_inv_step {spec : HBSpec} (hc : HBChecks spec)
-    (streams : FifoId → List (BitVec 32))
+    (streams : FifoId → L32)
     (hLen : ∀ fid, spec.totalWr fid ≤ (streams fid).length)
-    (q : Vec4 Nat) (sh : BioSharedState) (cid : CoreId)
+    (q : Vec4 Nat) (sh : SSt) (cid : CoreId)
     (hk : q.get cid < ((spec.ops cid).map (SymOp.toBioIoOp streams)).length)
     (hle : ∀ c, q.get c ≤ ((spec.ops c).map (SymOp.toBioIoOp streams)).length)
     (hinv : HBInv spec streams q sh) :
@@ -1853,8 +1830,8 @@ private theorem hbEpoch_inv_step {spec : HBSpec} (hc : HBChecks spec)
        fun _ _ h => (by rw [hop] at h; cases h)⟩
 
 private theorem hbEpoch_inv_done {spec : HBSpec} (hc : HBChecks spec)
-    (streams : FifoId → List (BitVec 32))
-    (sh : BioSharedState)
+    (streams : FifoId → L32)
+    (sh : SSt)
     (hinv : HBInv spec streams
       ⟨((spec.ops 0).map (SymOp.toBioIoOp streams)).length,
        ((spec.ops 1).map (SymOp.toBioIoOp streams)).length,
@@ -1903,7 +1880,8 @@ private theorem hbEpoch_inv_done {spec : HBSpec} (hc : HBChecks spec)
       have hchkA := hc.any3Chk
       simp only [hbCheckPushAny3, ha, Bool.and_eq_true, decide_eq_true_eq] at hchkA
       have hd : hbAny3Done spec qEnd := by
-        simp only [hbAny3Done, ha, hqEndGet cA]; exact hchkA.1.1.1.1
+        simp only [hbAny3Done, ha, hqEndGet cA]
+        exact hchkA.1.1.1.1
       rcases hwin3 with ⟨_, _, _, hlen1⟩ | ⟨hnd, _⟩
       · exact hlen1
       · exact absurd hd hnd
@@ -1917,14 +1895,16 @@ private theorem hbEpoch_inv_done {spec : HBSpec} (hc : HBChecks spec)
         refine hRetAll _ fun loc hmem => ?_
         obtain ⟨m, hm, rfl⟩ := List.getElem_of_mem hmem
         have h2mLt : 2 * m < (listInterleave (spec.evSetLoc b) (spec.evClrLoc b)).length := by
-          rw [listInterleave_length _ _ (hc.evLen b)]; omega
+          rw [listInterleave_length _ _ (hc.evLen b)]
+          omega
         have h1 := (hbChainOk_adj (hc.evCh b)).1 (2 * m) h2mLt
         rwa [listInterleave_getElem_even _ _ (hc.evLen b) hm] at h1
       have hCAll : retiredCount (spec.evClrLoc b) qEnd = (spec.evClrLoc b).length := by
         refine hRetAll _ fun loc hmem => ?_
         obtain ⟨m, hm, rfl⟩ := List.getElem_of_mem hmem
         have h2mLt : 2 * m + 1 < (listInterleave (spec.evSetLoc b) (spec.evClrLoc b)).length := by
-          rw [listInterleave_length _ _ (hc.evLen b), hc.evLen b]; omega
+          rw [listInterleave_length _ _ (hc.evLen b), hc.evLen b]
+          omega
         have h1 := (hbChainOk_adj (hc.evCh b)).1 (2 * m + 1) h2mLt
         rwa [listInterleave_getElem_odd _ _ (hc.evLen b) hm] at h1
       change hbEvBitOf spec b qEnd = false
@@ -1932,8 +1912,8 @@ private theorem hbEpoch_inv_done {spec : HBSpec} (hc : HBChecks spec)
     · rfl
 
 private theorem hbEpoch_barrier_blocks {spec : HBSpec} (hc : HBChecks spec)
-    (streams : FifoId → List (BitVec 32))
-    (q : Vec4 Nat) (sh : BioSharedState) (cid : CoreId) (op : BioIoOp)
+    (streams : FifoId → L32)
+    (q : Vec4 Nat) (sh : SSt) (cid : CoreId) (op : BioIoOp)
     (hle : ∀ c, q.get c ≤ ((spec.ops c).map (SymOp.toBioIoOp streams)).length)
     (heq : q.get cid = ((spec.ops cid).map (SymOp.toBioIoOp streams)).length)
     (hex : ∃ c, q.get c < ((spec.ops c).map (SymOp.toBioIoOp streams)).length)
@@ -2014,7 +1994,7 @@ private theorem hbEpoch_barrier_blocks {spec : HBSpec} (hc : HBChecks spec)
       cases hbt
 
 private theorem hbEpoch_en_at {spec : HBSpec} (hc : HBChecks spec)
-    (streams : FifoId → List (BitVec 32))
+    (streams : FifoId → L32)
     {cid : CoreId} {rest : List CoreId} {st : HBSimState}
     (hchk : hbCheckSchedAux spec (cid :: rest) st = true)
     (hleS : ∀ c, st.q.get c ≤ (spec.ops c).length)
@@ -2026,7 +2006,7 @@ private theorem hbEpoch_en_at {spec : HBSpec} (hc : HBChecks spec)
     {q : Vec4 Nat} (hleQ : ∀ c, q.get c ≤ (spec.ops c).length)
     (hleStQ : Vec4Le st.q q) (hEqCid : q.get cid = st.q.get cid)
     (hkQ : q.get cid < ((spec.ops cid).map (SymOp.toBioIoOp streams)).length)
-    (sh : BioSharedState) (hinv : HBInv spec streams q sh) :
+    (sh : SSt) (hinv : HBInv spec streams q sh) :
     CommOpEnabled (((spec.ops cid).map (SymOp.toBioIoOp streams))[q.get cid]'hkQ) sh := by
   rcases hinv with ⟨hcsQ, hwin012Q, hwin3Q, hevQ⟩
   simp only [hbCheckSchedAux, Bool.and_eq_true, decide_eq_true_eq] at hchk
@@ -2047,14 +2027,17 @@ private theorem hbEpoch_en_at {spec : HBSpec} (hc : HBChecks spec)
     have hmLt : slot - spec.initWr fid < (spec.pushLoc fid).length := by omega
     have hlocAt : (spec.pushLoc fid)[slot - spec.initWr fid]'hmLt = (cid, st.q.get cid) := by
       have h1 := hc.pushT fid (slot - spec.initWr fid) hmLt
-      rw [hStepC.1.2] at h1; exact Option.some.inj h1.symm
+      rw [hStepC.1.2] at h1
+      exact Option.some.inj h1.symm
     have hwrQ : hbWrOf spec fid q = slot := by
       have hcnt := hbChain_count_at hc.vcMono hleQ hcsQ (hc.pushCh fid) hmLt
         (by rw [hlocAt, hEqCid])
-      simp only [hbWrOf, hcnt]; omega
+      simp only [hbWrOf, hcnt]
+      omega
     have hwrSt : hbWrOf spec fid st.q = slot := by
       have hcnt := hbChain_count_at hc.vcMono hleS hcsSt (hc.pushCh fid) hmLt (by rw [hlocAt])
-      simp only [hbWrOf, hcnt]; omega
+      simp only [hbWrOf, hcnt]
+      omega
     have hrdLe : hbRdOf spec fid st.q ≤ hbRdOf spec fid q := retiredCount_mono _ hleStQ
     have hltDepth : hbWrOf spec fid q - hbRdOf spec fid q < bioFifoDepth := by
       have h1 := hchk2.1; rw [hwrS fid, hrdS fid] at h1; omega
@@ -2062,7 +2045,8 @@ private theorem hbEpoch_en_at {spec : HBSpec} (hc : HBChecks spec)
     by_cases hf3 : fid = 3
     · subst hf3
       rcases hwin3Q with ⟨_, _, hwr3, _⟩ | ⟨_, hw3⟩
-      · exfalso; omega
+      · exfalso
+        omega
       · exact fifoWindow_writable_of_lt hw3 hltDepth
     · exact fifoWindow_writable_of_lt (hwin012Q fid hf3) hltDepth
   | pushAny fid =>
@@ -2095,7 +2079,8 @@ private theorem hbEpoch_en_at {spec : HBSpec} (hc : HBChecks spec)
     have hmLt : slot < (spec.popLoc fid).length := by omega
     have hlocAt : (spec.popLoc fid)[slot]'hmLt = (cid, st.q.get cid) := by
       have h1 := hc.popT fid slot hmLt
-      rw [hStepC.1.2] at h1; exact Option.some.inj h1.symm
+      rw [hStepC.1.2] at h1
+      exact Option.some.inj h1.symm
     have hrdQ : hbRdOf spec fid q = slot :=
       hbChain_count_at hc.vcMono hleQ hcsQ (hc.popCh fid) hmLt (by rw [hlocAt, hEqCid])
     have hrdSt : hbRdOf spec fid st.q = slot :=
@@ -2108,7 +2093,8 @@ private theorem hbEpoch_en_at {spec : HBSpec} (hc : HBChecks spec)
     by_cases hf3 : fid = 3
     · subst hf3
       rcases hwin3Q with ⟨_, hrd3, _, _⟩ | ⟨_, hw3⟩
-      · exfalso; omega
+      · exfalso
+        omega
       · exact fifoWindow_readable_of_lt hw3 hltRW
     · exact fifoWindow_readable_of_lt (hwin012Q fid hf3) hltRW
   | evWait b m =>
@@ -2133,7 +2119,8 @@ private theorem hbEpoch_en_at {spec : HBSpec} (hc : HBChecks spec)
         have hmLtC : m < (spec.evClrLoc b).length := Classical.byContradiction fun hge => by
           rw [List.getElem?_eq_none (by omega)] at hClrM; cases hClrM
         have hClrAt : (spec.evClrLoc b)[m]'hmLtC = clrLoc := by
-          rw [List.getElem?_eq_getElem hmLtC] at hClrM; exact Option.some.inj hClrM
+          rw [List.getElem?_eq_getElem hmLtC] at hClrM
+          exact Option.some.inj hClrM
         let alt := listInterleave (spec.evSetLoc b) (spec.evClrLoc b)
         have hmLeClrSt : m ≤ retiredCount (spec.evClrLoc b) st.q := by
           cases m with
@@ -2145,7 +2132,8 @@ private theorem hbEpoch_en_at {spec : HBSpec} (hc : HBChecks spec)
             rw [List.getElem?_eq_getElem hm'LtC] at hprev
             have hRetPrev := hbPrec_implies_retired hc.vcMono hleS hcsSt hprev (Nat.le_refl _)
             have h2mLt : 2 * m' + 1 < alt.length := by
-              rw [listInterleave_length _ _ (hc.evLen b), hc.evLen b]; omega
+              rw [listInterleave_length _ _ (hc.evLen b), hc.evLen b]
+              omega
             have hPre := hbChain_prefix hc.vcMono hleS hcsSt (hc.evCh b) (2 * m' + 1) h2mLt
             change decide ((alt[2 * m' + 1]'h2mLt).2 < st.q.get (alt[2 * m' + 1]'h2mLt).1) =
               decide (2 * m' + 1 < retiredCount alt st.q) at hPre
@@ -2184,7 +2172,7 @@ private theorem hbEpoch_en_at {spec : HBSpec} (hc : HBChecks spec)
     exact trivial
 
 private theorem hbEpoch_sim_all {spec : HBSpec} (hc : HBChecks spec)
-    (streams : FifoId → List (BitVec 32))
+    (streams : FifoId → L32)
     (hLen : ∀ fid, spec.totalWr fid ≤ (streams fid).length)
     (s : List CoreId) (st : HBSimState)
     (hchk : hbCheckSchedAux spec s st = true)
@@ -2263,7 +2251,7 @@ private theorem hbEpoch_sim_all {spec : HBSpec} (hc : HBChecks spec)
       dsimp only [qNext]
       rw [hb_any3_pres st.q cid (hb_any3_ne_of_op hc hkS hne)]
       exact hanyS
-    have hNoFifoStep := fun {sh1 : BioSharedState}
+    have hNoFifoStep := fun {sh1 : SSt}
         (hchk' : hbCheckSchedAux spec rest { st with q := qNext, ev := sh1.eventBits } = true)
         (hinv1 : HBInv spec streams qNext sh1)
         (hnpop : ∀ f s, (spec.ops cid)[st.q.get cid]'hkS ≠ .pop f s)
@@ -2374,12 +2362,8 @@ private theorem hbEpoch_sim_all {spec : HBSpec} (hc : HBChecks spec)
 
 public section
 
-/-- **Main Soundness Theorem (`hbEpoch_of_check`):**
-From a single decidable check `hbCheck spec = true`, constructs a verified `KahnEpoch` (including
-arbitrary-interleaving safety, barrier blocking, complete schedule, and `CoreFair` progress) for
-ANY concrete word streams `streams` with `∀ fid, spec.totalWr fid ≤ (streams fid).length`. -/
 noncomputable def hbEpoch_of_check (spec : HBSpec)
-    (streams : FifoId → List (BitVec 32))
+    (streams : FifoId → L32)
     (hChk : hbCheck spec = true)
     (hLen : ∀ fid : FifoId, spec.totalWr fid ≤ (streams fid).length) : KahnEpoch :=
   have hc := hbChecks_of_check hChk
@@ -2394,8 +2378,8 @@ noncomputable def hbEpoch_of_check (spec : HBSpec)
       match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => simp [Vec4.get]
     rw [hnil]
     rfl
-  let shInit : BioSharedState :=
-    { ({} : BioSharedState) with
+  let shInit : SSt :=
+    { ({} : SSt) with
       fifos := ⟨{ entries := (streams 0).take (spec.initWr 0) },
         { entries := (streams 1).take (spec.initWr 1) },
         { entries := (streams 2).take (spec.initWr 2) },
@@ -2449,28 +2433,28 @@ noncomputable def hbEpoch_of_check (spec : HBSpec)
           rcases c with ⟨n, hn⟩
           match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => exact Nat.zero_le _)
         (by rcases hex with ⟨c, hlt⟩; exact ⟨c, by simpa [List.length_map] using hlt⟩) }
-theorem hbEpoch_ops (spec : HBSpec) (streams : FifoId → List (BitVec 32))
+theorem hbEpoch_ops (spec : HBSpec) (streams : FifoId → L32)
     (hChk : hbCheck spec = true) (hLen : ∀ fid, spec.totalWr fid ≤ (streams fid).length)
     (c : CoreId) :
     (hbEpoch_of_check spec streams hChk hLen).ops c =
       (spec.ops c).map (SymOp.toBioIoOp streams) := by
   unfold hbEpoch_of_check; rfl
-theorem hbEpoch_pre (spec : HBSpec) (streams : FifoId → List (BitVec 32))
+theorem hbEpoch_pre (spec : HBSpec) (streams : FifoId → L32)
     (hChk : hbCheck spec = true) (hLen : ∀ fid, spec.totalWr fid ≤ (streams fid).length) :
     (hbEpoch_of_check spec streams hChk hLen).pre = HBPre spec streams := by
   unfold hbEpoch_of_check; rfl
-theorem hbEpoch_post (spec : HBSpec) (streams : FifoId → List (BitVec 32))
+theorem hbEpoch_post (spec : HBSpec) (streams : FifoId → L32)
     (hChk : hbCheck spec = true) (hLen : ∀ fid, spec.totalWr fid ≤ (streams fid).length) :
     (hbEpoch_of_check spec streams hChk hLen).post = HBPost spec streams := by
   unfold hbEpoch_of_check; rfl
-theorem hbEpoch_nextBlocked (spec : HBSpec) (streams : FifoId → List (BitVec 32))
+theorem hbEpoch_nextBlocked (spec : HBSpec) (streams : FifoId → L32)
     (hChk : hbCheck spec = true) (hLen : ∀ fid, spec.totalWr fid ≤ (streams fid).length) :
     (hbEpoch_of_check spec streams hChk hLen).nextBlocked = HBNextBlocked spec := by
   unfold hbEpoch_of_check; rfl
-theorem hbEpoch_post_of_c0_done (spec : HBSpec) (streams : FifoId → List (BitVec 32))
+theorem hbEpoch_post_of_c0_done (spec : HBSpec) (streams : FifoId → L32)
     (hChk : hbCheck spec = true) (hLen : ∀ fid, spec.totalWr fid ≤ (streams fid).length)
     (hDom : ∀ c : CoreId, (hbVcAt spec 0 (spec.ops 0).length).get c = (spec.ops c).length)
-    {q : Vec4 Nat} {sh : BioSharedState} (hle : ∀ c, q.get c ≤ (spec.ops c).length)
+    {q : Vec4 Nat} {sh : SSt} (hle : ∀ c, q.get c ≤ (spec.ops c).length)
     (hq0 : q.get 0 = (spec.ops 0).length)
     (hinv : (hbEpoch_of_check spec streams hChk hLen).inv q sh) : HBPost spec streams sh := by
   unfold hbEpoch_of_check at hinv

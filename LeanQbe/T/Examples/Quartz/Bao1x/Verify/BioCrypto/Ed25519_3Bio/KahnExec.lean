@@ -7,15 +7,6 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.Common
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency.LiveRank
 
-/-!
-# Generic 3-Core Kahn Process Network Composition Engine (`Ed25519_3Bio.KahnExec`)
-
-Composes 3 independent single-core `CoreIoExec` traces (`c ∈ {0, 1, 2}`, core 3 disabled)
-together with a shared channel/event invariant `commInv` and a secret-independent `.coreStep`-only
-wave schedule `waveSched : List (Fin 3)` into a complete zero-Kraken-TCB `MultiCoreExecSpec`
-(`mask = 7#4`), `BioCryptoOpContract`, `Safely`, and `LiveRank` fair termination.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -30,7 +21,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 
 /-! ## 1. Pure Schedule-Progress Helpers & `Kahn3CoreSpec` -/
 
-/-- Exact retired step count per active core (`Fin 3`) after executing `sched`. -/
 def schedProgress : List (Fin 3) → (Nat × Nat × Nat) → Nat × Nat × Nat
   | [], p => p
   | c :: rest, (p0, p1, p2) =>
@@ -39,23 +29,20 @@ def schedProgress : List (Fin 3) → (Nat × Nat × Nat) → Nat × Nat × Nat
     | 1 => schedProgress rest (p0, p1 + 1, p2)
     | _ => schedProgress rest (p0, p1, p2 + 1)
 
-/-- Read active core `c`'s progress from a 3-tuple `(p0, p1, p2)`. -/
 def progGet (p : Nat × Nat × Nat) (c : Fin 3) : Nat :=
   match c.val with
   | 0 => p.1
   | 1 => p.2.1
   | _ => p.2.2
 
-/-- Increment active core `c`'s progress in a 3-tuple `(p0, p1, p2)`. -/
 def progInc (p : Nat × Nat × Nat) (c : Fin 3) : Nat × Nat × Nat :=
   match c.val with
   | 0 => (p.1 + 1, p.2.1, p.2.2)
   | 1 => (p.1, p.2.1 + 1, p.2.2)
   | _ => (p.1, p.2.1, p.2.2 + 1)
 
-/-- Predicate asserting that every step `c` in `sched` retires cleanly (unblocked). -/
-def SchedUnblocked (tr : Fin 3 → List (BitVec 32 × BioIoOp))
-    (CommInv : Nat × Nat × Nat → BioSharedState → Prop) :
+def SchedUnblocked (tr : Fin 3 → IoTr)
+    (CommInv : Nat × Nat × Nat → SSt → Prop) :
     List (Fin 3) → Nat × Nat × Nat → Prop
   | [], _ => True
   | c :: rest, p =>
@@ -68,14 +55,10 @@ def SchedUnblocked (tr : Fin 3 → List (BitVec 32 × BioIoOp))
         | _ => True) ∧
       SchedUnblocked tr CommInv rest (progInc p c)
 
-/-- Completion predicate for a 3-core BIO crypto program (`mask = 7#4`): Core 0 has halted. -/
 def Core3Done (bio : BioSystem) : Prop := (bio.cores.get 0).trapped = true
 
-/-- **3-Core Kahn Channel & Execution Specification (`Kahn3CoreSpec`):**
-Decouples per-core instruction-level `CoreIoExec` proofs from multi-core channel/event
-serialization (`commInv`) and the secret-independent `.coreStep`-only schedule `waveSched`. -/
 structure Kahn3CoreSpec (Inp : Type) (imemPred : Vec4 Imem → Prop) (validInp : Inp → Prop)
-    (feedInputs : Inp → BioSystem → BioSystem) (expectedOut : Inp → List (BitVec 32)) where
+    (feedInputs : Inp → BioSystem → BioSystem) (expectedOut : Inp → L32) where
   coreImemOk : Fin 3 → Imem → Prop
   imemPred_of_ok : ∀ imems : Vec4 Imem,
     (∀ c : Fin 3, coreImemOk c (imems.get (activeCoreId c))) → imemPred imems
@@ -83,11 +66,11 @@ structure Kahn3CoreSpec (Inp : Type) (imemPred : Vec4 Imem → Prop) (validInp :
     (feedInputs inp bio0).cores = bio0.cores ∧
     (feedInputs inp bio0).coreEnabled = bio0.coreEnabled ∧
     (feedInputs inp bio0).shared.imems = bio0.shared.imems
-  pcs : Fin 3 → List (BitVec 32)
-  endPc : Fin 3 → BitVec 32
-  tr : Inp → Fin 3 → List (BitVec 32 × BioIoOp)
+  pcs : Fin 3 → L32
+  endPc : Fin 3 → W32
+  tr : Inp → Fin 3 → IoTr
   tr_pcs : ∀ inp c, validInp inp → (tr inp c).map Prod.fst = pcs c
-  coreAt : Inp → Fin 3 → Nat → BioCoreState → Imem → Prop
+  coreAt : Inp → Fin 3 → Nat → CSt → Imem → Prop
   coreAt_init : ∀ inp bio0 c, validInp inp → CryptoBioReadyState 7#4 imemPred bio0 →
     coreAt inp c 0 ((feedInputs inp bio0).cores.get (activeCoreId c))
       ((feedInputs inp bio0).shared.imems.get (activeCoreId c))
@@ -101,7 +84,7 @@ structure Kahn3CoreSpec (Inp : Type) (imemPred : Vec4 Imem → Prop) (validInp :
   coreAt_end : ∀ inp c st im, validInp inp →
     coreAt inp c (tr inp c).length st im →
     CoreEndState c st im ∧ st.pc = endPc c
-  commInv : Inp → Nat × Nat × Nat → BioSharedState → Prop
+  commInv : Inp → Nat × Nat × Nat → SSt → Prop
   comm_eq : ∀ inp p sh₁ sh₂, SharedCommStateEq sh₁ sh₂ → commInv inp p sh₁ → commInv inp p sh₂
   comm_init : ∀ inp bio0, validInp inp → CryptoBioReadyState 7#4 imemPred bio0 →
     commInv inp (0, 0, 0) (feedInputs inp bio0).shared
@@ -135,9 +118,8 @@ structure Kahn3CoreSpec (Inp : Type) (imemPred : Vec4 Imem → Prop) (validInp :
     SchedUnblocked (tr inp) (commInv inp) waveSched (0, 0, 0)
   wave_reaches_c0_end : (schedProgress waveSched (0, 0, 0)).1 = (pcs 0).length
 
-/-- Core states match progress triple `p = (p0, p1, p2)` under `spec` (with core 3 disabled). -/
 def Kahn3At {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Kahn3CoreSpec Inp imemPred validInp feedInputs expectedOut)
     (inp : Inp) (p : Nat × Nat × Nat) (bio : BioSystem) : Prop :=
   validInp inp ∧
@@ -149,16 +131,14 @@ def Kahn3At {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Pro
     spec.coreAt inp c (progGet p c) (bio.cores.get (activeCoreId c))
       (bio.shared.imems.get (activeCoreId c))
 
-/-- Existential arbitrary-interleaving invariant for `Kahn3CoreSpec`. -/
 def Kahn3Inv {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Kahn3CoreSpec Inp imemPred validInp feedInputs expectedOut)
     (inp : Inp) (bio : BioSystem) : Prop :=
   ∃ p : Nat × Nat × Nat, Kahn3At spec inp p bio
 
-/-- Total remaining steps across all 3 active cores at progress `p`. -/
 def kahn3Rem {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Kahn3CoreSpec Inp imemPred validInp feedInputs expectedOut)
     (p : Nat × Nat × Nat) : Nat :=
   ((spec.pcs 0).length - p.1) + ((spec.pcs 1).length - p.2.1) + ((spec.pcs 2).length - p.2.2)
@@ -226,7 +206,7 @@ private theorem enabled_to_fin3 {bio : BioSystem}
 section Kahn3Core
 
 variable {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-  {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+  {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
   (spec : Kahn3CoreSpec Inp imemPred validInp feedInputs expectedOut)
 
 private theorem kahn3At_tr_len {inp : Inp} {c : Fin 3} (hI : validInp inp) :
@@ -318,7 +298,7 @@ private theorem kahn3At_unblocked_step {inp : Inp} {p : Nat × Nat × Nat} {bio 
     exact h.2.2.1
   have hc3pc : ∀ st', ((bio.cores.set (activeCoreId c) st').get 3).pc = (bio.cores.get 3).pc :=
     fun st' => by rw [Vec4.get_set_of_ne _ (activeCoreId_ne_3 c)]
-  have hother : ∀ (st' : BioCoreState) (sh' : BioSharedState),
+  have hother : ∀ (st' : CSt) (sh' : SSt),
       (∀ d : Fin 3, d ≠ c →
         sh'.imems.get (activeCoreId d) = bio.shared.imems.get (activeCoreId d)) →
       spec.coreAt inp c (progGet p c + 1) st' (sh'.imems.get (activeCoreId c)) →
@@ -441,20 +421,20 @@ private theorem kahn3At_coreStep {inp : Inp} {p : Nat × Nat × Nat} {bio : BioS
         simp [stepSystem, hen, hnoop, vec4_set_get_same]
       rwa [heqSys]
 
-private def schedPcAt (c3pc : BitVec 32) (cid : CoreId) (p : Nat × Nat × Nat) : BitVec 32 :=
+private def schedPcAt (c3pc : W32) (cid : CoreId) (p : Nat × Nat × Nat) : W32 :=
   if h3 : cid.val < 3 then
     let c : Fin 3 := ⟨cid.val, h3⟩
     if hk : progGet p c < (spec.pcs c).length then (spec.pcs c)[progGet p c]'hk
     else spec.endPc c
   else c3pc
 
-private def schedPcTrace (c3pc : BitVec 32) (cid : CoreId) :
-    List (Fin 3) → Nat × Nat × Nat → List (BitVec 32)
+private def schedPcTrace (c3pc : W32) (cid : CoreId) :
+    List (Fin 3) → Nat × Nat × Nat → L32
   | [], p => [schedPcAt spec c3pc cid p]
   | c :: rest, p => schedPcAt spec c3pc cid p :: schedPcTrace c3pc cid rest (progInc p c)
 
 private theorem kahn3At_pc {inp : Inp} {p : Nat × Nat × Nat} {bio : BioSystem}
-    (h : Kahn3At spec inp p bio) (c3pc : BitVec 32) (hc3 : (bio.cores.get 3).pc = c3pc)
+    (h : Kahn3At spec inp p bio) (c3pc : W32) (hc3 : (bio.cores.get 3).pc = c3pc)
     (cid : CoreId) :
     (bio.cores.get cid).pc = schedPcAt spec c3pc cid p := by
   unfold schedPcAt
@@ -466,7 +446,7 @@ private theorem kahn3At_pc {inp : Inp} {p : Nat × Nat × Nat} {bio : BioSystem}
     exact hc3
 
 private theorem runTrace_sched_ok {inp : Inp} (sched : List (Fin 3)) (p : Nat × Nat × Nat)
-    (bio : BioSystem) (c3pc : BitVec 32) (hc3 : (bio.cores.get 3).pc = c3pc)
+    (bio : BioSystem) (c3pc : W32) (hc3 : (bio.cores.get 3).pc = c3pc)
     (h : Kahn3At spec inp p bio)
     (hunb : SchedUnblocked (spec.tr inp) (spec.commInv inp) sched p) :
     Kahn3At spec inp (schedProgress sched p)
@@ -504,9 +484,8 @@ end Kahn3Core
 
 public section
 
-/-- Lower any `Kahn3CoreSpec` into a zero-Kraken-TCB `MultiCoreExecSpec` (`mask = 7#4`). -/
 def Kahn3CoreSpec.toMultiCoreSpec {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Kahn3CoreSpec Inp imemPred validInp feedInputs expectedOut) :
     MultiCoreExecSpec Inp 7#4 imemPred validInp feedInputs expectedOut where
   KInv := Kahn3Inv spec
@@ -547,7 +526,7 @@ def Kahn3CoreSpec.toMultiCoreSpec {Inp : Type} {imemPred : Vec4 Imem → Prop} {
     by_cases h0 : cid = 0
     · subst h0
       simpa [Core3Done, stepSystem_coreStep_trapped_eq bio 0 clk hd] using hd
-    · simp only [Core3Done, stepSystem, hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    · simp_ite [Core3Done, stepSystem, hen, Bool.not_true]
       rw [Vec4.get_set_of_ne _ h0]
       exact hd
   done_exact_output := fun inp _ ⟨p, hp⟩ hd => by
@@ -585,17 +564,14 @@ def Kahn3CoreSpec.toMultiCoreSpec {Inp : Type} {imemPred : Vec4 Imem → Prop} {
       (spec.wave_unblocked inp₂ hI2)).2 cid
     exact h1.trans h2.symm
 
-/-- Construct a complete zero-Kraken-TCB `BioCryptoOpContract` (`mask = 7#4`) from any
-`Kahn3CoreSpec`. -/
 def mkKahn3CoreBioContract {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Kahn3CoreSpec Inp imemPred validInp feedInputs expectedOut) :
     BioCryptoOpContract Inp 7#4 imemPred validInp feedInputs expectedOut :=
   mkMultiCoreBioContract spec.toMultiCoreSpec
 
-/-- `Safely` safety theorem for any `Kahn3CoreSpec`. -/
 theorem kahn3Core_safely {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Kahn3CoreSpec Inp imemPred validInp feedInputs expectedOut)
     {inp : Inp} {bio0 : BioSystem} (hI : validInp inp)
     (hR : CryptoBioReadyState 7#4 imemPred bio0) :
@@ -606,9 +582,8 @@ theorem kahn3Core_safely {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp 
       (feedInputs inp bio0) :=
   multiCore_safely spec.toMultiCoreSpec hI hR
 
-/-- `LiveRank` fair termination for any `Kahn3CoreSpec` (weak fairness on productive steps). -/
 theorem kahn3Core_fair_terminates {Inp : Type} {imemPred : Vec4 Imem → Prop} {validInp : Inp → Prop}
-    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → List (BitVec 32)}
+    {feedInputs : Inp → BioSystem → BioSystem} {expectedOut : Inp → L32}
     (spec : Kahn3CoreSpec Inp imemPred validInp feedInputs expectedOut)
     {inp : Inp} {bio0 : BioSystem} (hI : validInp inp)
     (hR : CryptoBioReadyState 7#4 imemPred bio0)

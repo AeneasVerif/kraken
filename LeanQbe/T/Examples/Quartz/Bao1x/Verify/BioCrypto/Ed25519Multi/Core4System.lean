@@ -7,24 +7,6 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.EndToEnd
 
-/-!
-# Multi-Core `BioSystem` Safety, Liveness, Refinement & CT of `ed25519_4bio` Phase A
-  (`Ed25519Multi.Core4System`)
-
-Multi-core assembly-level `BioSystem` composition of the 4 finalized `ed25519_4core_c{0,1,2,3}`
-Phase-A binaries:
-1. Concrete loaded 4-core `BioSystem` (`ed4BioSystemInit r`) with arbitrary-interleaving boot
-   (`0x0000 -> main`) and real-`stepSystem` handshakes (`f_sign -> x19` from C3 to C2, Phase 5
-   `ev2` from C2 releasing C0 `c0_wait_ev2` to halt trap `0x0768` while C1/C2/C3 park).
-2. Arbitrary-interleaving protocol safety (`Safely`) covering all 6 event bits `0..5`,
-   `MUL_A_FIFO_EV` barriers (`ev3/ev4/ev5`), `pt_dbl` `G_neg` drain ordering, projective
-   negation (`edPointDouble_coordSplit_encode`), and `f_sign -> x19`.
-3. Deadlock-free fair termination (`LiveRank` / `LeadsTo` + `WeakFairOn`), end-to-end
-   refinement to `Ed25519.edScalarmultBaseSpec r`, and system-level uniform-PC CT.
-
-Zero `Kraken.RISCV.*` types appear in any public signature.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi
@@ -41,7 +23,7 @@ open LeanQbe.T.Examples.Crypto.Ed25519
 /-- Fresh 4-core Phase-A `BioSystem` loaded with exact `ed25519_4core_c{0,1,2,3}` binaries
 on all 4 cores (`coreEnabled = all true`) and 8-word scalar `r` preloaded in `FIFO0`. -/
 def ed4BioSystemInit (r : List UInt8) : BioSystem :=
-  let c0 := ({} : BioCoreState).reset
+  let c0 := ({} : CSt).reset
   { cores := Vec4.replicate c0
     coreEnabled := Vec4.replicate true
     quantumEpoch := Vec4.replicate 0
@@ -53,7 +35,7 @@ def ed4BioSystemInit (r : List UInt8) : BioSystem :=
                   bioCryptoImageToImem ed25519_4core_c3⟩ } }
 
 /-- Per-core 4-core Phase-A boot progress (`0 = reset`, `1 = after lui sp, 1`, `2 = at main`). -/
-def ed4BootCoreAt (cid : CoreId) (stage : Nat) (c : BioCoreState) : Prop :=
+def ed4BootCoreAt (cid : CoreId) (stage : Nat) (c : CSt) : Prop :=
   c.trapped = false ∧ c.pendingWb = none ∧
   match stage with
   | 0 => c.pc = 0#32
@@ -95,7 +77,7 @@ private theorem ed4_boot_step_lui (cid : CoreId) (img : BioCryptoImage) (sys : B
   ⟨_, stepSystem_coreStep_of_stepCore sys cid clk _ _ _ hen hstep, hcur.1, hcur.2.1, rfl, rfl⟩
 
 private theorem ed4_boot_core_step16 (cid : CoreId) (img : BioCryptoImage) (sys : BioSystem)
-    (clk : BitVec 30) (s : Nat) (lo4 : BitVec 16) (ofs : Int) (mainPc : BitVec 32)
+    (clk : BitVec 30) (s : Nat) (lo4 : BitVec 16) (ofs : Int) (mainPc : W32)
     (hen : sys.coreEnabled.get cid = true)
     (him : bioCryptoImemLoaded img (sys.shared.imems.get cid))
     (hc : checkBioCryptoImage img = true) (hj : bioIsJump16 lo4 ofs = true)
@@ -306,9 +288,9 @@ theorem ed25519_4bio_system_phase5_ev2_halt (sys : BioSystem) (clk : BitVec 30)
   let sys1 : BioSystem :=
     { sys with
       cores := sys.cores.set ⟨2, by decide⟩ { sys.cores.e2 with pc := ed4C2ParkPc }
-      shared := { sys.shared with eventBits := 0#24 ||| (4#32 : BitVec 32).extractLsb' 0 24 } }
+      shared := { sys.shared with eventBits := 0#24 ||| (4#32 : W32).extractLsb' 0 24 } }
   have hbit2 : sys1.shared.eventBits.getLsbD 2 = true := by
-    change (0#24 ||| (4#32 : BitVec 32).extractLsb' 0 24).getLsbD 2 = true
+    change (0#24 ||| (4#32 : W32).extractLsb' 0 24).getLsbD 2 = true
     decide
   have hagg :
       ((sys1.cores.get ⟨0, by decide⟩).regs.X10 &&& sys1.shared.aggregatedEvents) ≠ 0#32 := by
@@ -330,12 +312,12 @@ theorem ed25519_4bio_system_phase5_ev2_halt (sys : BioSystem) (clk : BitVec 30)
     (fetch_bioCryptoImage_half_of_region ⟨0, by decide⟩ ed25519_4core_c0 sys1.shared him.1
       ed25519_4core_c0_cert (by decide) (by decide) 0x064a 0x8082#16 (by decide) (by decide) rfl)
     hagg
-  let c0' : BioCoreState :=
+  let c0' : CSt :=
     { sys1.cores.e0 with
       pc := sys1.cores.e0.regs.X1 &&& ~~~1#32
       regs := { sys1.cores.e0.regs with X11 := sys1.shared.aggregatedEvents }
       eventMask := sys1.cores.e0.regs.X10 }
-  let sh5 : BioSharedState :=
+  let sh5 : SSt :=
     { sys1.shared with
       eventBits := sys1.shared.eventBits &&& ~~~(sys1.cores.e0.regs.X10.extractLsb' 0 24) }
   let sys5 : BioSystem := { sys1 with cores := sys1.cores.set ⟨0, by decide⟩ c0', shared := sh5 }
@@ -352,7 +334,7 @@ theorem ed25519_4bio_system_phase5_ev2_halt (sys : BioSystem) (clk : BitVec 30)
   refine ⟨_, .cons (congrArg Prod.fst hsys1)
       (bioSystemSteps_trans h4 (bioSystemSteps_single (congrArg Prod.fst hst5))),
     rfl, h5pc, rfl, ?_⟩
-  change (0#24 ||| (4#32 : BitVec 32).extractLsb' 0 24) &&&
+  change (0#24 ||| (4#32 : W32).extractLsb' 0 24) &&&
     ~~~(sys.cores.e0.regs.X10.extractLsb' 0 24) = 0#24
   rw [h0a0]
   decide
@@ -384,7 +366,7 @@ structure Ed4ProtoSys where
   c1Parked  : Bool
   c2Parked  : Bool
   c3Parked  : Bool
-  outWords  : List (BitVec 32)
+  outWords  : L32
   faulted   : Bool
   deriving Repr, DecidableEq
 

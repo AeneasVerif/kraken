@@ -6,20 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.HBEpoch
 
-/-!
-# Concrete Verified 4-Core Ed25519 Phase-A Kahn Epochs (`Ed25519_4Bio.KahnEpochs`)
-
-Defines the 5 symbolic 4-core communication epochs of `ed25519_4bio` Phase A, certifies ALL 5
-under full arbitrary interleaving via `HBEpoch.hbCheck` (`by decide`), and provides concrete
-`KahnEpoch` constructors and sequential composition helpers:
-1. `ep1Spec`: Phase 1 scalar forward + Phase 2a `j = 21` comb init (`InitSh r -> ShQuiet`),
-2. `epLoDblSpec`: `madd_lo` + `pt_dbl` (`ShQuiet -> ShQuiet`, reused 21 times),
-3. `epHiSpec`: `madd_hi` (`ShQuiet -> ShQuiet`, reused 21 times),
-4. `epLoFinalSpec`: final `j = 0 madd_lo` (`ShQuiet -> ShQuiet`),
-5. `epPhase45Spec`: Phase 4 setup + 19 SafeGCD rounds + Round 20 + Phase 5 + `halt`
-   (`ShQuiet -> FIFO2 = encR ∧ FIFO3.length = 1`).
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio
@@ -31,54 +17,45 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 
 /-! ## 1. Reusable `SymOp` Pattern Combinators & Limb-7-First Rotation -/
 
-/-- Rotate an 8-word field element to limb-7-first order `[w7, w0, w1, w2, w3, w4, w5, w6]`. -/
-def rot7 (ws : List (BitVec 32)) : List (BitVec 32) :=
+def rot7 (ws : L32) : L32 :=
   match ws with
   | [w0, w1, w2, w3, w4, w5, w6, w7] => [w7, w0, w1, w2, w3, w4, w5, w6]
   | _ => []
 
-theorem rot7_length {ws : List (BitVec 32)} (h : ws.length = 8) : (rot7 ws).length = 8 := by
+theorem rot7_length {ws : L32} (h : ws.length = 8) : (rot7 ws).length = 8 := by
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ |
     ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;> try cases h
   rfl
 
-/-- `n` consecutive symbolic pushes to `fid` starting at stream slot `s`. -/
 def symRangePush (fid : FifoId) (s n : Nat) : List SymOp :=
   (List.range n).map fun i => .push fid (s + i)
 
-/-- `n` consecutive symbolic pops from `fid` starting at stream slot `s`. -/
 def symRangePop (fid : FifoId) (s n : Nat) : List SymOp :=
   (List.range n).map fun i => .pop fid (s + i)
 
-/-- `n` alternating `(push pushFid, pop popFid)` pairs starting at slots `(ps, rs)`. -/
 def symSwap (pushFid popFid : FifoId) (ps rs n : Nat) : List SymOp :=
   ((List.range n).map fun i => [.push pushFid (ps + i), .pop popFid (rs + i)]).flatten
 
-/-- Symbolic wait + clear on event bit `b` at round `m`. -/
 def symEvWC (b : Fin 10) (m : Nat) : List SymOp :=
   [.evWait b m, .evClr b]
 
-/-- Quiescent 4-core barrier state: all 4 FIFOs empty and all 24 event bits cleared. -/
-def ShQuiet (sh : BioSharedState) : Prop :=
+def ShQuiet (sh : SSt) : Prop :=
   (∀ fid : FifoId, (sh.fifos.get fid).entries = []) ∧ sh.eventBits = 0#24
 
-/-- Initial 4-core state after host preloads `rWords` into FIFO 0. -/
-def ShInitScalar (rWords : List (BitVec 32)) (sh : BioSharedState) : Prop :=
+def ShInitScalar (rWords : L32) (sh : SSt) : Prop :=
   (sh.fifos.get 0).entries = rWords ∧
   (sh.fifos.get 1).entries = [] ∧
   (sh.fifos.get 2).entries = [] ∧
   (sh.fifos.get 3).entries = [] ∧
   sh.eventBits = 0#24
 
-/-- Final 4-core output state at halt: `FIFO2 = encR`, `FIFO3.length = 1`. -/
-def ShDoneOut (encR : List (BitVec 32)) (sh : BioSharedState) : Prop :=
+def ShDoneOut (encR : L32) (sh : SSt) : Prop :=
   (sh.fifos.get 2).entries = encR ∧
   (sh.fifos.get 3).entries.length = 1 ∧
   sh.eventBits = 0#24
 
 /-! ## 2. The 5 Symbolic 4-Core Epochs & Decidable Happens-Before Certificates -/
 
-/-- Epoch 1 (`ep1Spec`): Phase 1 scalar forward + Phase 2a `j = 21` init (`Init -> ShQuiet`). -/
 def ep1Ops : CoreId → List SymOp
   | ⟨0, _⟩ =>
     symRangePop 0 0 8 ++ symRangePush 2 0 8 ++ symEvWC 6 0 ++ [.pop 0 8] ++
@@ -96,7 +73,6 @@ def ep1Spec : HBSpec :=
     (fun c => match c.val with
       | 0 => .evWait 6 | 1 => .evWait 7 | 2 => .last | _ => .evWait 9)
 
-/-- Epoch 2 (`epLoDblSpec`): `madd_lo` + `pt_dbl` (`ShQuiet -> ShQuiet`, reused 21×). -/
 def epLoDblOps : CoreId → List SymOp
   | ⟨0, _⟩ =>
     symEvWC 6 0 ++ [.pop 0 0] ++ symSwap 1 0 1 1 8 ++ symSwap 1 0 9 9 8 ++
@@ -129,7 +105,6 @@ def epLoDblSpec : HBSpec :=
     (fun c => match c.val with
       | 0 => .evWait 6 | 1 => .evWait 7 | 2 => .last | _ => .evWait 9)
 
-/-- Epoch 3 (`epHiSpec`): `madd_hi` (`h = 1`, `ShQuiet -> ShQuiet`, reused 21×). -/
 def epHiOps : CoreId → List SymOp
   | ⟨0, _⟩ =>
     symEvWC 6 0 ++ [.pop 0 0] ++ symSwap 1 0 1 1 8 ++ symSwap 1 0 9 9 8 ++
@@ -150,7 +125,6 @@ def epHiSpec : HBSpec :=
     (fun c => match c.val with
       | 0 => .evWait 6 | 1 => .evWait 7 | 2 => .last | _ => .evWait 9)
 
-/-- Epoch 4 (`epLoFinalSpec`): `j = 0 madd_lo` (`ShQuiet -> ShQuiet`, barriers for Phase 4). -/
 def epLoFinalOps : CoreId → List SymOp
   | ⟨0, _⟩ =>
     symEvWC 6 0 ++ [.pop 0 0] ++ symSwap 1 0 1 1 8 ++ symSwap 1 0 9 9 8 ++
@@ -170,7 +144,6 @@ def epLoFinalSpec : HBSpec :=
     (fun c => match c.val with
       | 0 => .pop 0 | 1 => .pop 1 | 2 => .last | _ => .evWait 3)
 
-/-- Epoch 5 (`epPhase45Spec`): Phase 4 setup + 19 SafeGCD rounds + Round 20 + Phase 5 + `halt`. -/
 def epPhase45Ops : CoreId → List SymOp
   | ⟨0, _⟩ =>
     symRangePop 0 0 8 ++

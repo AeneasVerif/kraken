@@ -7,14 +7,6 @@ module
 public meta import Lean.Elab.Command
 public meta import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.KahnNetDef
 
-/-!
-# Build-Time Literal Certificate Elaborator for `ed25519_3bio` (`Ed25519_3Bio.KahnNetElab`)
-
-Emits pure kernel constructor-literal definitions (`ed3PreSched`, `ed3RepSched`, `ed3PostSched`,
-`ed3Sk0`, `ed3Sk1`, `ed3Sk2`, `ed3Cert3`) at elaboration time so `KahnNetCert.lean` verifies all
-arbitrary-interleaving Kahn invariants in the kernel with ZERO `unsafe` and ZERO extra axioms.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio

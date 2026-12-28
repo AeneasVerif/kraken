@@ -6,15 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.KahnSkelEngine
 
-/-!
-# Periodic 3-Zone Arithmetic & Causal-Clock Lifting (`Ed25519_3Bio.KahnSkelBase`)
-
-Unpacks `checkSkMatches3` + `checkPeriodicSkel3With` into `CertFacts`, and proves the 3-zone
-periodic lifting lemmas (`zoneOf_spec`, `fullSk_getElem_zone`, `prefixCounts_shift_in_win`,
-`needN_at_shift`, `hiN_at_shift`, `needN_mono`, `hiN_sound`, `tot_shift_in_win`,
-`step_counts_effect`, `causal_step_of_bound`) for arbitrary `N ≥ 3`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -75,7 +66,6 @@ theorem sum3_le {a0 a1 a2 b0 b1 b2 : Nat}
 
 /-! ## 2. Unpacked `M = 3` Certificate Facts (`CertFacts`) -/
 
-/-- Unpacked propositional consequences of `checkSkMatches3` and `checkPeriodicSkel3With`. -/
 structure CertFacts (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) (C : SkelCert3) : Prop where
   lrep_pos : ∀ c : Fin 3, 0 < (P.repSk c).length
   l3_bound : ∀ c : Fin 3, P.lenN 3 c + 1 ≤ 4096
@@ -794,13 +784,15 @@ theorem needN_at_shift (P : PeriodicSkel) {sk0 sk1 sk2 C} (F : CertFacts P sk0 s
                 (P.repSk c).length = s + 1 := by
               rw [show j3 + s * (P.repSk c).length - (P.preSk c).length =
                 (j3 - (P.preSk c).length - (P.repSk c).length) + (s + 1) * (P.repSk c).length by
-                rw [Nat.succ_mul]; omega,
+                rw [Nat.succ_mul]
+                omega,
                 Nat.add_mul_div_right _ _ hPos, Nat.div_eq_of_lt (by omega), Nat.zero_add]
             have hm : (j3 + s * (P.repSk c).length - (P.preSk c).length) %
                 (P.repSk c).length = j3 - (P.preSk c).length - (P.repSk c).length := by
               rw [show j3 + s * (P.repSk c).length - (P.preSk c).length =
                 (j3 - (P.preSk c).length - (P.repSk c).length) + (s + 1) * (P.repSk c).length by
-                rw [Nat.succ_mul]; omega,
+                rw [Nat.succ_mul]
+                omega,
                 Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt (by omega)]
             rw [hq, hm, Nat.add_sub_cancel,
               show (P.preSk c).length + (P.repSk c).length +
@@ -944,13 +936,15 @@ theorem hiN_at_shift (P : PeriodicSkel) {sk0 sk1 sk2 C} (F : CertFacts P sk0 sk1
             (P.repSk c).length = s + 1 := by
           rw [show j3 + s * (P.repSk c).length - (P.preSk c).length =
             (j3 - (P.preSk c).length - (P.repSk c).length) + (s + 1) * (P.repSk c).length by
-            rw [Nat.succ_mul]; omega,
+            rw [Nat.succ_mul]
+            omega,
             Nat.add_mul_div_right _ _ hPos, Nat.div_eq_of_lt (by omega), Nat.zero_add]
         have hm : (j3 + s * (P.repSk c).length - (P.preSk c).length) %
             (P.repSk c).length = j3 - (P.preSk c).length - (P.repSk c).length := by
           rw [show j3 + s * (P.repSk c).length - (P.preSk c).length =
             (j3 - (P.preSk c).length - (P.repSk c).length) + (s + 1) * (P.repSk c).length by
-            rw [Nat.succ_mul]; omega,
+            rw [Nat.succ_mul]
+            omega,
             Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt (by omega)]
         rw [hq, hm, Nat.add_sub_cancel,
           show (P.preSk c).length + (P.repSk c).length +

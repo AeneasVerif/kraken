@@ -666,6 +666,122 @@ theorem all_6_bio_crypto_targets_vex_and_silicon_sound
     fun w _ _ _ _ _ _ _ _ _ hRV hRB hPV hPB hStep =>
       dualSilicon_crypto_wireTransfer w hVex hBio hRV hRB hPV hPB hStep⟩
 
+/-- **Concrete End-to-End Vex + `23,397`-FF Dual-Silicon + `1,202`-FF `qPicoRv32` + P0-5 Exact
+RTL Cycle Soundness for Landed `Ed25519_3Bio` (`ed25519_3bio_vex_and_silicon_sound`):**
+Wires landed `Ed25519_3Bio` directly (ZERO abstract contract argument) across conservative
+`AmbaBusStep` Vex signing, `11,849`-FF `bio_bdma` silicon IMEM loading, `1,202`-FF `qPicoRv32`
+per-core refinement, hardware-sound `KrakenKit.RtlCycleSoundness` Core 2 cycle independence,
+and `23,397`-FF two-endpoint dual-silicon transfer. -/
+theorem ed25519_3bio_vex_and_silicon_sound
+    (hVex : SiliconStepEquiv vexSiliconStep vexRmap vexInv)
+    (hBioBij : BijectiveRMap BioBdmaState.qtype.size bioRmap)
+    (hBio : BioSiliconStepEquiv bioPinPred BioBdmaOut.qtype.pack bioSiliconStep bioRmap bioInv) :
+    (∀ (seed msg : List UInt8) (dstAddr : BitVec 32),
+      InVexMainSram dstAddr 16 →
+      ∀ (sram0 : VexMainSram) (b0 : AmbaBusState) (bio0 : BioSystem),
+        b0.Init → BioCryptoCleanBase bio0 →
+        (∀ sramEnd bEnd bioEnd,
+          VexEd25519_3BioCall seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd →
+          words32ToBytes (readWordsFromSram sramEnd dstAddr 16) = ed25519SignRef seed msg ∧
+          (∀ a, OutsideWordRange dstAddr 16 a → sramEnd a = sram0 a) ∧
+          CleanBusState bEnd) ∧
+        (∃ sramEnd bEnd bioEnd,
+          VexEd25519_3BioCall seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd)) ∧
+    (∀ (a0 : BitVec BioBdmaState.qtype.size) (initRams : BioRams4),
+      unpackBioSiliconState hBioBij bioInv a0 = QType.default BioBdmaState.qtype →
+      (∀ (k : Nat) (r : BioRams4), k < 4 * (targetImemWriteList .ed25519_3bio).length →
+        bioPinPred (feedBioRams4Wrap r
+          (mkCryptoImemLoadTrace (targetImemWriteList .ed25519_3bio) k))) →
+      TargetImemsLoaded .ed25519_3bio (imemsOfBioRams4
+        (runBioSiliconClosedLoop bioSiliconStep cryptoBioImemDec (a0, initRams)
+          (mkCryptoImemLoadTrace (targetImemWriteList .ed25519_3bio))
+          (4 * (targetImemWriteList .ed25519_3bio).length)).2)) ∧
+    (∀ (r₁ r₂ : List (BitVec 32)), r₁.length = 8 → r₂.length = 8 → ∀ endPc : BitVec 32,
+      KrakenKit.picoTraceCyclesImg ed25519_3core_c2
+        ((Ed25519_3Bio.ed3CoreTrace r₁ 2).map Prod.fst) endPc =
+      KrakenKit.picoTraceCyclesImg ed25519_3core_c2
+        ((Ed25519_3Bio.ed3CoreTrace r₂ 2).map Prod.fst) endPc) ∧
+    (∀ {F E : Type}
+      (w : TwoEndpointWiring Baochip1xSiliconWrapIn.interp (BitVec 2319)
+        BioBdmaSiliconWrapIn.qtype.interp (BitVec BioBdmaOut.qtype.size) F E)
+      {gv gv' qv gb gb' qb f f' e},
+      StatesRelated vexRmap vexInv qv gv → StatesRelated bioRmap bioInv qb gb →
+      SiliconFunctionalPins (w.vexInOf f e) → bioPinPred (w.bioInOf f e) →
+      coupledStep w vexSiliconStep bioSiliconStep (gv, gb, f) e (gv', gb', f') →
+      ∃ qv' qb', coupledStep w vexQuartzStep bioQuartzStep (qv, qb, f) e (qv', qb', f') ∧
+        StatesRelated vexRmap vexInv qv' gv' ∧ StatesRelated bioRmap bioInv qb' gb') :=
+  ⟨fun seed msg dst hdst sr0 b0 bio0 hi hb =>
+      vex_ed25519_3bio_call_safe_and_reachable seed msg dst hdst sr0 b0 bio0 hi hb,
+   fun a0 initRams hi hp =>
+      (bioSilicon_loads_crypto_target .ed25519_3bio hBioBij hBio a0 initRams hi hp).2.2,
+   fun _ _ hr₁ hr₂ endPc =>
+      Ed25519_3Bio.ed25519_3bio_core2_krakenKit_rtl_cycles_indep hr₁ hr₂ endPc,
+   fun w _ _ _ _ _ _ _ _ _ hRV hRB hPV hPB hStep =>
+      dualSilicon_crypto_wireTransfer w hVex hBio hRV hRB hPV hPB hStep⟩
+
+/-- **Concrete End-to-End Vex + `23,397`-FF Dual-Silicon + `1,202`-FF `qPicoRv32` + P0-5 Exact
+RTL Cycle Soundness for Landed `Ed25519_4Bio` (`ed25519_4bio_vex_and_silicon_sound`):**
+Wires landed `Ed25519_4Bio` directly (ZERO sibling-untrapped assumption!) + Phase B `cB` across
+conservative `AmbaBusStep` Vex signing, `11,849`-FF `bio_bdma` silicon IMEM loading (Phase A &
+Phase B), hardware-sound `KrakenKit.RtlCycleSoundness` Core 3 cycle independence, and
+`23,397`-FF two-endpoint dual-silicon transfer. -/
+theorem ed25519_4bio_vex_and_silicon_sound
+    (cB : BioSystemEdScalarSContract)
+    (hVex : SiliconStepEquiv vexSiliconStep vexRmap vexInv)
+    (hBioBij : BijectiveRMap BioBdmaState.qtype.size bioRmap)
+    (hBio : BioSiliconStepEquiv bioPinPred BioBdmaOut.qtype.pack bioSiliconStep bioRmap bioInv) :
+    (∀ (seed msg : List UInt8) (dstAddr : BitVec 32),
+      InVexMainSram dstAddr 16 →
+      ∀ (sram0 : VexMainSram) (b0 : AmbaBusState) (bio0 : BioSystem),
+        b0.Init → BioCryptoCleanBase bio0 →
+        (∀ sramEnd bEnd bioEnd,
+          VexEd25519_4BioCall cB seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd →
+          words32ToBytes (readWordsFromSram sramEnd dstAddr 16) = ed25519SignRef seed msg ∧
+          (∀ a, OutsideWordRange dstAddr 16 a → sramEnd a = sram0 a) ∧
+          CleanBusState bEnd) ∧
+        (∃ sramEnd bEnd bioEnd,
+          VexEd25519_4BioCall cB seed msg dstAddr sram0 b0 bio0 sramEnd bEnd bioEnd)) ∧
+    (∀ (a0 : BitVec BioBdmaState.qtype.size) (initRams : BioRams4),
+      unpackBioSiliconState hBioBij bioInv a0 = QType.default BioBdmaState.qtype →
+      (∀ (k : Nat) (r : BioRams4), k < 4 * (targetImemWriteList .ed25519_4bio).length →
+        bioPinPred (feedBioRams4Wrap r
+          (mkCryptoImemLoadTrace (targetImemWriteList .ed25519_4bio) k))) →
+      TargetImemsLoaded .ed25519_4bio (imemsOfBioRams4
+        (runBioSiliconClosedLoop bioSiliconStep cryptoBioImemDec (a0, initRams)
+          (mkCryptoImemLoadTrace (targetImemWriteList .ed25519_4bio))
+          (4 * (targetImemWriteList .ed25519_4bio).length)).2)) ∧
+    (∀ (a0 : BitVec BioBdmaState.qtype.size) (initRams : BioRams4),
+      unpackBioSiliconState hBioBij bioInv a0 = QType.default BioBdmaState.qtype →
+      (∀ (k : Nat) (r : BioRams4), k < 4 * phaseBImemWriteList.length →
+        bioPinPred (feedBioRams4Wrap r (mkCryptoImemLoadTrace phaseBImemWriteList k))) →
+      PhaseBImemLoaded (imemsOfBioRams4
+        (runBioSiliconClosedLoop bioSiliconStep cryptoBioImemDec (a0, initRams)
+          (mkCryptoImemLoadTrace phaseBImemWriteList) (4 * phaseBImemWriteList.length)).2)) ∧
+    (∀ (r₁ r₂ : List (BitVec 32)), r₁.length = 8 → r₂.length = 8 → ∀ endPc : BitVec 32,
+      KrakenKit.picoTraceCyclesImg ed25519_4core_c3
+        ((Ed25519_4Bio.core3FullTr (Ed25519_4Bio.ed4BuildWitnesses r₁).c3).map Prod.fst) endPc =
+      KrakenKit.picoTraceCyclesImg ed25519_4core_c3
+        ((Ed25519_4Bio.core3FullTr (Ed25519_4Bio.ed4BuildWitnesses r₂).c3).map Prod.fst) endPc) ∧
+    (∀ {F E : Type}
+      (w : TwoEndpointWiring Baochip1xSiliconWrapIn.interp (BitVec 2319)
+        BioBdmaSiliconWrapIn.qtype.interp (BitVec BioBdmaOut.qtype.size) F E)
+      {gv gv' qv gb gb' qb f f' e},
+      StatesRelated vexRmap vexInv qv gv → StatesRelated bioRmap bioInv qb gb →
+      SiliconFunctionalPins (w.vexInOf f e) → bioPinPred (w.bioInOf f e) →
+      coupledStep w vexSiliconStep bioSiliconStep (gv, gb, f) e (gv', gb', f') →
+      ∃ qv' qb', coupledStep w vexQuartzStep bioQuartzStep (qv, qb, f) e (qv', qb', f') ∧
+        StatesRelated vexRmap vexInv qv' gv' ∧ StatesRelated bioRmap bioInv qb' gb') :=
+  ⟨fun seed msg dst hdst sr0 b0 bio0 hi hb =>
+      vex_ed25519_4bio_concrete_safe_and_reachable cB seed msg dst hdst sr0 b0 bio0 hi hb,
+   fun a0 initRams hi hp =>
+      (bioSilicon_loads_crypto_target .ed25519_4bio hBioBij hBio a0 initRams hi hp).2.2,
+   fun a0 initRams hi hp =>
+      (bioSilicon_loads_phaseB hBioBij hBio a0 initRams hi hp).2.2,
+   fun _ _ hr₁ hr₂ endPc =>
+      Ed25519_4Bio.ed25519_4bio_core3_krakenKit_rtl_cycles_indep hr₁ hr₂ endPc,
+   fun w _ _ _ _ _ _ _ _ _ hRV hRB hPV hPB hStep =>
+      dualSilicon_crypto_wireTransfer w hVex hBio hRV hRB hPV hPB hStep⟩
+
 end SiliconParams
 
 end

@@ -11,22 +11,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract
 
-/-!
-# 3-Core Field Arithmetic, Twisted-Edwards `2×6`-Comb & SafeGCD Math (`Ed25519_3Bio.EdwardsMath`)
-
-Pure `BitVec 32` field reference models and twisted-Edwards curve / SafeGCD mathematical proofs
-(`<= std3`, zero Kraken, zero hypotheses) shared across all 3 cores of `ed25519_3bio`:
-1. Pure `BitVec 32` multiply-high & carry/borrow helpers (`bv32Mulhu`, `bv32Mulhsu`, `bv32Mulh`).
-2. Single-pass pre-fold field addition (`pfAdd8`), subtraction (`pfSub8`), and doubling (`pfDbl8`).
-3. Canonical reduction (`feFreeze8`) and constant-time conditional select (`cswap8`).
-4. 3-core `pt_dbl` (`ed3Dbl_valid_equiv`, `ed3DblNeg_valid_equiv`) and algebraic sign-trick `madd`
-   (`ed3Madd_valid_equiv`).
-5. Full-256-bit `2×6`-comb scalar reconstruction (`ed3Comb2x6_reconstruct_all256`).
-6. Unconditional 590-step SafeGCD convergence & bounds for all `g0 < 2^255`
-   (`divstep2_590_lt_pow255`).
-7. Phase 5 affine point packing equivalence (`ed3Phase5_encode_eq_spec`).
--/
-
 set_option autoImplicit false
 set_option exponentiation.threshold 600
 
@@ -125,18 +109,18 @@ private theorem p25519_eq_sub : (p25519 : Int) = (2 ^ 255 : Int) - 19 := by
 
 @[expose] public section
 
-/-! ## 1. Pure `BitVec 32` Multiply-High & Carry/Borrow Helpers -/
+/-! ## 1. Pure `W32` Multiply-High & Carry/Borrow Helpers -/
 
-def bv32Mulhu (a b : BitVec 32) : BitVec 32 :=
+def bv32Mulhu (a b : W32) : W32 :=
   (a.zeroExtend 64 * b.zeroExtend 64).extractLsb' 32 32
 
-def bv32Mulhsu (a b : BitVec 32) : BitVec 32 :=
+def bv32Mulhsu (a b : W32) : W32 :=
   (a.signExtend 64 * b.zeroExtend 64).extractLsb' 32 32
 
-def bv32Mulh (a b : BitVec 32) : BitVec 32 :=
+def bv32Mulh (a b : W32) : W32 :=
   (a.signExtend 64 * b.signExtend 64).extractLsb' 32 32
 
-theorem bv32Mulhu_exact (a b : BitVec 32) :
+theorem bv32Mulhu_exact (a b : W32) :
     (a * b).toNat + 2 ^ 32 * (bv32Mulhu a b).toNat = a.toNat * b.toNat := by
   have ha := a.isLt
   have hb := b.isLt
@@ -156,28 +140,28 @@ theorem bv32Mulhu_exact (a b : BitVec 32) :
   rw [hlo, hhi]
   omega
 
-theorem bv32_ult_toNat (a b : BitVec 32) :
-    (if a.ult b then (1#32 : BitVec 32) else 0#32).toNat =
+theorem bv32_ult_toNat (a b : W32) :
+    (if a.ult b then (1#32 : W32) else 0#32).toNat =
       if a.toNat < b.toNat then 1 else 0 := by
   simp only [BitVec.ult, decide_eq_true_eq]
   split <;> rfl
 
-theorem bv32_add3_step (a b c : BitVec 32) :
+theorem bv32_add3_step (a b c : W32) :
     let s1 := a + b
-    let c1 : BitVec 32 := if s1.ult b then 1#32 else 0#32
+    let c1 : W32 := if s1.ult b then 1#32 else 0#32
     let s2 := s1 + c
-    let c2 : BitVec 32 := if s2.ult c then 1#32 else 0#32
+    let c2 : W32 := if s2.ult c then 1#32 else 0#32
     (c2 + c1).toNat = (if s1.ult b then 1 else 0) + (if s2.ult c then 1 else 0) ∧
     (c2 + c1).toNat ≤ 2 ∧
     s2.toNat + 2 ^ 32 * (c2 + c1).toNat = a.toNat + b.toNat + c.toNat := by
   dsimp only
   have h1 := bv32_add_carry_eq a b
   have h2 := bv32_add_carry_eq (a + b) c
-  have hb1 : (if (a + b).ult b then (1#32 : BitVec 32) else 0#32).toNat =
+  have hb1 : (if (a + b).ult b then (1#32 : W32) else 0#32).toNat =
       if (a + b).ult b then 1 else 0 := by split <;> rfl
-  have hb2 : (if (a + b + c).ult c then (1#32 : BitVec 32) else 0#32).toNat =
+  have hb2 : (if (a + b + c).ult c then (1#32 : W32) else 0#32).toNat =
       if (a + b + c).ult c then 1 else 0 := by split <;> rfl
-  have hsum : ((if (a + b + c).ult c then (1#32 : BitVec 32) else 0#32) +
+  have hsum : ((if (a + b + c).ult c then (1#32 : W32) else 0#32) +
       (if (a + b).ult b then 1#32 else 0#32)).toNat =
       (if (a + b).ult b then 1 else 0) + (if (a + b + c).ult c then 1 else 0) := by
     rw [BitVec.toNat_add, hb1, hb2]
@@ -188,23 +172,22 @@ theorem bv32_add3_step (a b c : BitVec 32) :
   rw [hsum]
   omega
 
-/-- Commuted variant of `bv32_add3_step` (`a + c` then `+ b`, matching `ADD_FIFO_STEP_B`). -/
-theorem bv32_add3_step_comm (a b c : BitVec 32) :
+theorem bv32_add3_step_comm (a b c : W32) :
     let s1 := a + c
-    let c1 : BitVec 32 := if s1.ult c then 1#32 else 0#32
+    let c1 : W32 := if s1.ult c then 1#32 else 0#32
     let s2 := s1 + b
-    let c2 : BitVec 32 := if s2.ult b then 1#32 else 0#32
+    let c2 : W32 := if s2.ult b then 1#32 else 0#32
     (c2 + c1).toNat = (if s1.ult c then 1 else 0) + (if s2.ult b then 1 else 0) ∧
     (c2 + c1).toNat ≤ 2 ∧
     s2.toNat + 2 ^ 32 * (c2 + c1).toNat = a.toNat + b.toNat + c.toNat := by
   dsimp only
   have h1 := bv32_add_carry_eq a c
   have h2 := bv32_add_carry_eq (a + c) b
-  have hb1 : (if (a + c).ult c then (1#32 : BitVec 32) else 0#32).toNat =
+  have hb1 : (if (a + c).ult c then (1#32 : W32) else 0#32).toNat =
       if (a + c).ult c then 1 else 0 := by split <;> rfl
-  have hb2 : (if (a + c + b).ult b then (1#32 : BitVec 32) else 0#32).toNat =
+  have hb2 : (if (a + c + b).ult b then (1#32 : W32) else 0#32).toNat =
       if (a + c + b).ult b then 1 else 0 := by split <;> rfl
-  have hsum : ((if (a + c + b).ult b then (1#32 : BitVec 32) else 0#32) +
+  have hsum : ((if (a + c + b).ult b then (1#32 : W32) else 0#32) +
       (if (a + c).ult c then 1#32 else 0#32)).toNat =
       (if (a + c).ult c then 1 else 0) + (if (a + c + b).ult b then 1 else 0) := by
     rw [BitVec.toNat_add, hb1, hb2]
@@ -215,10 +198,10 @@ theorem bv32_add3_step_comm (a b c : BitVec 32) :
   rw [hsum]
   omega
 
-theorem bv32_sub3_step (a b bor : BitVec 32) :
-    let b1 : BitVec 32 := if a.ult bor then 1#32 else 0#32
+theorem bv32_sub3_step (a b bor : W32) :
+    let b1 : W32 := if a.ult bor then 1#32 else 0#32
     let d1 := a - bor
-    let b2 : BitVec 32 := if d1.ult b then 1#32 else 0#32
+    let b2 : W32 := if d1.ult b then 1#32 else 0#32
     let d2 := d1 - b
     (b2 + b1).toNat ≤ 2 ∧
     (d2.toNat : Int) - 2 ^ 32 * ((b2 + b1).toNat : Int) =
@@ -226,11 +209,11 @@ theorem bv32_sub3_step (a b bor : BitVec 32) :
   dsimp only
   have h1 := bv32_sub_borrow_eq a bor
   have h2 := bv32_sub_borrow_eq (a - bor) b
-  have hb1 : (if a.ult bor then (1#32 : BitVec 32) else 0#32).toNat =
+  have hb1 : (if a.ult bor then (1#32 : W32) else 0#32).toNat =
       if a.ult bor then 1 else 0 := by split <;> rfl
-  have hb2 : (if (a - bor).ult b then (1#32 : BitVec 32) else 0#32).toNat =
+  have hb2 : (if (a - bor).ult b then (1#32 : W32) else 0#32).toNat =
       if (a - bor).ult b then 1 else 0 := by split <;> rfl
-  have hsum : ((if (a - bor).ult b then (1#32 : BitVec 32) else 0#32) +
+  have hsum : ((if (a - bor).ult b then (1#32 : W32) else 0#32) +
       (if a.ult bor then 1#32 else 0#32)).toNat =
       (if a.ult bor then 1 else 0) + (if (a - bor).ult b then 1 else 0) := by
     rw [BitVec.toNat_add, hb1, hb2]
@@ -240,9 +223,9 @@ theorem bv32_sub3_step (a b bor : BitVec 32) :
     split <;> split <;> omega), ?_⟩
   rw [hsum]
   cases hu1 : a.ult bor <;> cases hu2 : (a - bor).ult b <;>
-    simp only [hu1, hu2, Bool.false_eq_true, ↓reduceIte] at h1 h2 ⊢ <;> omega
+    simp_ite [hu1, hu2] at h1 h2 ⊢ <;> omega
 
-private theorem bv32_shl1_or_bit (x b : BitVec 32) (hx : x.toNat < 2 ^ 31) (hb : b.toNat ≤ 1) :
+private theorem bv32_shl1_or_bit (x b : W32) (hx : x.toNat < 2 ^ 31) (hb : b.toNat ≤ 1) :
     ((x <<< 1) ||| b).toNat = 2 * x.toNat + b.toNat := by
   have h1 : (x <<< 1).toNat = 2 * x.toNat := by
     rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
@@ -267,12 +250,12 @@ private theorem bv32_shl1_or_bit (x b : BitVec 32) (hx : x.toNat < 2 ^ 31) (hb :
   omega
 
 private theorem bv32_msb_lo_false :
-    ∀ i : Fin 31, (0x80000000#32 : BitVec 32).getLsbD i.val = false := by decide
+    ∀ i : Fin 31, (0x80000000#32 : W32).getLsbD i.val = false := by decide
 
-private theorem bv32_or_msb (d : BitVec 32) :
+private theorem bv32_or_msb (d : W32) :
     (0x80000000#32 ||| d).toNat = d.toNat + (1 - d.toNat / 2 ^ 31) * 2 ^ 31 := by
   have hd := d.isLt
-  have hms : (0x80000000#32 : BitVec 32).toNat = 2 ^ 31 := rfl
+  have hms : (0x80000000#32 : W32).toNat = 2 ^ 31 := rfl
   by_cases hlt : d.toNat < 2 ^ 31
   · have hq : d.toNat / 2 ^ 31 = 0 := Nat.div_eq_of_lt hlt
     have hand : 0x80000000#32 &&& d = 0#32 := by
@@ -305,26 +288,25 @@ private theorem bv32_or_msb (d : BitVec 32) :
 
 /-! ## 2. Single-Pass Pre-Fold Addition (`pfAdd8`), Subtraction (`pfSub8`), & Doubling (`pfDbl8`) -/
 
-def pfAddStepA (a b cin : BitVec 32) : BitVec 32 × BitVec 32 :=
+def pfAddStepA (a b cin : W32) : W32 × W32 :=
   let s1 := a + b
-  let c1 : BitVec 32 := if s1.ult b then 1#32 else 0#32
+  let c1 : W32 := if s1.ult b then 1#32 else 0#32
   let s2 := s1 + cin
-  let c2 : BitVec 32 := if s2.ult cin then 1#32 else 0#32
+  let c2 : W32 := if s2.ult cin then 1#32 else 0#32
   (s2, c2 + c1)
 
-def pfAddStepB (a b cin : BitVec 32) : BitVec 32 × BitVec 32 :=
+def pfAddStepB (a b cin : W32) : W32 × W32 :=
   let s1 := a + cin
-  let c1 : BitVec 32 := if s1.ult cin then 1#32 else 0#32
+  let c1 : W32 := if s1.ult cin then 1#32 else 0#32
   let s2 := s1 + b
-  let c2 : BitVec 32 := if s2.ult b then 1#32 else 0#32
+  let c2 : W32 := if s2.ult b then 1#32 else 0#32
   (s2, c2 + c1)
 
-/-- Exact BitVec model of `fe_add_fifo` (C0 & C1). -/
-def pfAdd8 (a b : List (BitVec 32)) : List (BitVec 32) :=
+def pfAdd8 (a b : L32) : L32 :=
   match a, b with
   | [a0, a1, a2, a3, a4, a5, a6, a7], [b0, b1, b2, b3, b4, b5, b6, b7] =>
     let s7 := a7 + b7
-    let c7 : BitVec 32 := if s7.ult b7 then 1#32 else 0#32
+    let c7 : W32 := if s7.ult b7 then 1#32 else 0#32
     let top := (c7 <<< 1) ||| s7.ushiftRight 31
     let hi7 := (s7 <<< 1).ushiftRight 1
     let c0 := top * 19#32
@@ -338,9 +320,9 @@ def pfAdd8 (a b : List (BitVec 32)) : List (BitVec 32) :=
     [r0, r1, r2, r3, r4, r5, r6, hi7 + k7]
   | _, _ => []
 
-private theorem pfAdd_top_arith (a7 b7 : BitVec 32) :
+private theorem pfAdd_top_arith (a7 b7 : W32) :
     let s7 := a7 + b7
-    let c7 : BitVec 32 := if s7.ult b7 then 1#32 else 0#32
+    let c7 : W32 := if s7.ult b7 then 1#32 else 0#32
     let top := (c7 <<< 1) ||| s7.ushiftRight 31
     let hi7 := (s7 <<< 1).ushiftRight 1
     top.toNat ≤ 3 ∧ (top * 19#32).toNat = 19 * top.toNat ∧
@@ -358,9 +340,9 @@ private theorem pfAdd_top_arith (a7 b7 : BitVec 32) :
       simp [BitVec.ushiftRight, Nat.shiftRight_eq_div_pow]
     rw [h2, h1]
     omega
-  have hc7 : (if (a7 + b7).ult b7 then (1#32 : BitVec 32) else 0#32).toNat =
+  have hc7 : (if (a7 + b7).ult b7 then (1#32 : W32) else 0#32).toNat =
       if (a7 + b7).ult b7 then 1 else 0 := by split <;> rfl
-  have htop : (((if (a7 + b7).ult b7 then (1#32 : BitVec 32) else 0#32) <<< 1) |||
+  have htop : (((if (a7 + b7).ult b7 then (1#32 : W32) else 0#32) <<< 1) |||
       (a7 + b7).ushiftRight 31).toNat =
       2 * (if (a7 + b7).ult b7 then 1 else 0) + (a7 + b7).toNat / 2 ^ 31 := by
     rw [bv32_shl1_or_bit _ _ (by
@@ -371,13 +353,13 @@ private theorem pfAdd_top_arith (a7 b7 : BitVec 32) :
   refine ⟨(by
     rw [htop]
     split <;> omega), ?_, by omega, ?_⟩
-  · simp only [BitVec.toNat_mul, htop, show (19#32 : BitVec 32).toNat = 19 from rfl]
+  · simp only [BitVec.toNat_mul, htop, show (19#32 : W32).toNat = 19 from rfl]
     split <;> omega
   · rw [hhi, htop]
     cases hu : (a7 + b7).ult b7 <;>
-      simp only [hu, Bool.false_eq_true, ↓reduceIte] at hc ⊢ <;> omega
+      simp_ite [hu] at hc ⊢ <;> omega
 
-theorem pfAdd8_mod {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+theorem pfAdd8_mod {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     (pfAdd8 a b).length = 8 ∧
     limbs32Val (pfAdd8 a b) % p25519 = (limbs32Val a + limbs32Val b) % p25519 := by
   rcases a with
@@ -389,7 +371,7 @@ theorem pfAdd8_mod {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length =
   unfold pfAdd8
   dsimp only
   have ⟨htLe, hmul19, hhiLt, htopEq⟩ := pfAdd_top_arith a7 b7
-  generalize htopDef : (((if (a7 + b7).ult b7 then (1#32 : BitVec 32) else 0#32) <<< 1) |||
+  generalize htopDef : (((if (a7 + b7).ult b7 then (1#32 : W32) else 0#32) <<< 1) |||
     (a7 + b7).ushiftRight 31) = top at htLe hmul19 htopEq ⊢
   generalize hhiDef : (((a7 + b7) <<< 1).ushiftRight 1) = hi7 at hhiLt htopEq ⊢
   have h0 := bv32_add3_step a0 b0 (top * 19#32)
@@ -447,17 +429,16 @@ theorem pfAdd8_mod {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length =
   have hmod := congrArg (· % p25519) heq
   simpa [Nat.add_mul_mod_self_left] using hmod
 
-def pfSubStepE (a b bor : BitVec 32) : BitVec 32 × BitVec 32 :=
-  let b1 : BitVec 32 := if a.ult bor then 1#32 else 0#32
+def pfSubStepE (a b bor : W32) : W32 × W32 :=
+  let b1 : W32 := if a.ult bor then 1#32 else 0#32
   let d1 := a - bor
-  let b2 : BitVec 32 := if d1.ult b then 1#32 else 0#32
+  let b2 : W32 := if d1.ult b then 1#32 else 0#32
   (d1 - b, b2 + b1)
 
-/-- Exact BitVec model of `fe_sub_ba_fifo` (C0 & C1) and `fe_sub_s_fifo` (C0). -/
-def pfSub8 (a b : List (BitVec 32)) : List (BitVec 32) :=
+def pfSub8 (a b : L32) : L32 :=
   match a, b with
   | [a0, a1, a2, a3, a4, a5, a6, a7], [b0, b1, b2, b3, b4, b5, b6, b7] =>
-    let br : BitVec 32 := if a7.ult b7 then 1#32 else 0#32
+    let br : W32 := if a7.ult b7 then 1#32 else 0#32
     let d7 := a7 - b7
     let k := (br <<< 1) - d7.ushiftRight 31 + 1#32
     let bor0 := k * 19#32
@@ -472,8 +453,8 @@ def pfSub8 (a b : List (BitVec 32)) : List (BitVec 32) :=
     [r0, r1, r2, r3, r4, r5, r6, hi7 - bor7]
   | _, _ => []
 
-private theorem pfSub_top_arith (a7 b7 : BitVec 32) :
-    let br : BitVec 32 := if a7.ult b7 then 1#32 else 0#32
+private theorem pfSub_top_arith (a7 b7 : W32) :
+    let br : W32 := if a7.ult b7 then 1#32 else 0#32
     let d7 := a7 - b7
     let k := (br <<< 1) - d7.ushiftRight 31 + 1#32
     let hi7 := 0x80000000#32 ||| d7
@@ -486,13 +467,13 @@ private theorem pfSub_top_arith (a7 b7 : BitVec 32) :
   have hsr : ((a7 - b7).ushiftRight 31).toNat = (a7 - b7).toNat / 2 ^ 31 := by
     simp [BitVec.ushiftRight, Nat.shiftRight_eq_div_pow]
   have hhi := bv32_or_msb (a7 - b7)
-  have hk : (((if a7.ult b7 then (1#32 : BitVec 32) else 0#32) <<< 1) -
+  have hk : (((if a7.ult b7 then (1#32 : W32) else 0#32) <<< 1) -
       (a7 - b7).ushiftRight 31 + 1#32).toNat =
       2 * (if a7.ult b7 then 1 else 0) + 1 - (a7 - b7).toNat / 2 ^ 31 := by
     have hbit : (a7 - b7).toNat / 2 ^ 31 = 0 ∨ (a7 - b7).toNat / 2 ^ 31 = 1 := by omega
     cases hult : a7.ult b7 <;> rcases hbit with hb | hb
     all_goals
-      have hsrEq : (a7 - b7).ushiftRight 31 = BitVec.ofNat 32 ((a7 - b7).toNat / 2 ^ 31) := by
+      have hsrEq : (a7 - b7).ushiftRight 31 = w32 ((a7 - b7).toNat / 2 ^ 31) := by
         apply BitVec.eq_of_toNat_eq
         rw [hsr, BitVec.toNat_ofNat]
         omega
@@ -503,13 +484,13 @@ private theorem pfSub_top_arith (a7 b7 : BitVec 32) :
     split <;> omega), ?_, (by
     rw [hhi]
     omega), ?_⟩
-  · simp only [BitVec.toNat_mul, hk, show (19#32 : BitVec 32).toNat = 19 from rfl]
+  · simp only [BitVec.toNat_mul, hk, show (19#32 : W32).toNat = 19 from rfl]
     split <;> omega
   · rw [hhi, hk]
     cases hu : a7.ult b7 <;>
-      simp only [hu, Bool.false_eq_true, ↓reduceIte] at hsub ⊢ <;> omega
+      simp_ite [hu] at hsub ⊢ <;> omega
 
-theorem pfSub8_mod {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+theorem pfSub8_mod {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     (pfSub8 a b).length = 8 ∧
     ((limbs32Val (pfSub8 a b) : Int) % (p25519 : Int)) =
       ((limbs32Val a : Int) - (limbs32Val b : Int)) % (p25519 : Int) := by
@@ -522,7 +503,7 @@ theorem pfSub8_mod {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length =
   unfold pfSub8
   dsimp only
   have ⟨hkLe, hmul19, hhiGe, htopEq⟩ := pfSub_top_arith a7 b7
-  generalize hkDef : (((if a7.ult b7 then (1#32 : BitVec 32) else 0#32) <<< 1) -
+  generalize hkDef : (((if a7.ult b7 then (1#32 : W32) else 0#32) <<< 1) -
     (a7 - b7).ushiftRight 31 + 1#32) = k at hkLe hmul19 htopEq ⊢
   generalize hhiDef : (0x80000000#32 ||| (a7 - b7)) = hi7 at hhiGe htopEq ⊢
   have h0 := bv32_sub3_step a0 b0 (k * 19#32)
@@ -588,15 +569,14 @@ theorem pfSub8_mod {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length =
     omega
   rw [heq, Int.add_mul_emod_self_left]
 
-def pfDblStep (a cin : BitVec 32) : BitVec 32 × BitVec 32 :=
+def pfDblStep (a cin : W32) : W32 × W32 :=
   let hi := a.ushiftRight 31
   let lo := a <<< 1
   let s := lo + cin
-  let c : BitVec 32 := if s.ult cin then 1#32 else 0#32
+  let c : W32 := if s.ult cin then 1#32 else 0#32
   (s, c + hi)
 
-/-- Exact BitVec model of C2's single-pass pre-fold `fe_dbl` (`2 * a mod p25519`). -/
-def pfDbl8 (a : List (BitVec 32)) : List (BitVec 32) :=
+def pfDbl8 (a : L32) : L32 :=
   match a with
   | [a0, a1, a2, a3, a4, a5, a6, a7] =>
     let top := a7.ushiftRight 30
@@ -612,7 +592,7 @@ def pfDbl8 (a : List (BitVec 32)) : List (BitVec 32) :=
     [r0, r1, r2, r3, r4, r5, r6, hi7 + k7]
   | _ => []
 
-private theorem pfDblStep_exact (a cin : BitVec 32) :
+private theorem pfDblStep_exact (a cin : W32) :
     (pfDblStep a cin).2.toNat ≤ 2 ∧
     (pfDblStep a cin).1.toNat + 2 ^ 32 * (pfDblStep a cin).2.toNat =
       2 * a.toNat + cin.toNat := by
@@ -624,9 +604,9 @@ private theorem pfDblStep_exact (a cin : BitVec 32) :
     rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
     omega
   have hc := bv32_add_carry_eq (a <<< 1) cin
-  have hb : (if (a <<< 1 + cin).ult cin then (1#32 : BitVec 32) else 0#32).toNat =
+  have hb : (if (a <<< 1 + cin).ult cin then (1#32 : W32) else 0#32).toNat =
       if (a <<< 1 + cin).ult cin then 1 else 0 := by split <;> rfl
-  have hcout : ((if (a <<< 1 + cin).ult cin then (1#32 : BitVec 32) else 0#32) +
+  have hcout : ((if (a <<< 1 + cin).ult cin then (1#32 : W32) else 0#32) +
       a.ushiftRight 31).toNat =
       (if (a <<< 1 + cin).ult cin then 1 else 0) + a.toNat / 2 ^ 31 := by
     rw [BitVec.toNat_add, hb, hhi]
@@ -636,9 +616,9 @@ private theorem pfDblStep_exact (a cin : BitVec 32) :
     split <;> omega), ?_⟩
   rw [hcout]
   cases hu : (a <<< 1 + cin).ult cin <;>
-    simp only [hu, Bool.false_eq_true, ↓reduceIte] at hc ⊢ <;> omega
+    simp_ite [hu] at hc ⊢ <;> omega
 
-theorem pfDbl8_mod {a : List (BitVec 32)} (ha : a.length = 8) :
+theorem pfDbl8_mod {a : L32} (ha : a.length = 8) :
     (pfDbl8 a).length = 8 ∧
     limbs32Val (pfDbl8 a) % p25519 = (2 * limbs32Val a) % p25519 := by
   rcases a with
@@ -650,7 +630,7 @@ theorem pfDbl8_mod {a : List (BitVec 32)} (ha : a.length = 8) :
   have htop : (a7.ushiftRight 30).toNat = a7.toNat / 2 ^ 30 := by
     simp [BitVec.ushiftRight, Nat.shiftRight_eq_div_pow]
   have hmul19 : (a7.ushiftRight 30 * 19#32).toNat = 19 * (a7.toNat / 2 ^ 30) := by
-    rw [BitVec.toNat_mul, htop, show (19#32 : BitVec 32).toNat = 19 from rfl]
+    rw [BitVec.toNat_mul, htop, show (19#32 : W32).toNat = 19 from rfl]
     omega
   have hhi7 : ((a7 <<< 2).ushiftRight 1).toNat = 2 * (a7.toNat % 2 ^ 30) := by
     have h1 : (a7 <<< 2).toNat = (a7.toNat * 4) % 2 ^ 32 := by
@@ -701,16 +681,16 @@ theorem pfDbl8_mod {a : List (BitVec 32)} (ha : a.length = 8) :
 
 /-! ## 3. Canonical Field Reduction `feFreeze8` (C0 `fe_freeze`) & `cswap8` -/
 
-def freezePass1 (xs : List (BitVec 32)) (cin : BitVec 32) : List (BitVec 32) × BitVec 32 :=
+def freezePass1 (xs : L32) (cin : W32) : L32 × W32 :=
   match xs with
   | [] => ([], cin)
   | x :: rest =>
     let s := x + cin
-    let c' : BitVec 32 := if s.ult cin then 1#32 else 0#32
+    let c' : W32 := if s.ult cin then 1#32 else 0#32
     let (rs, cout) := freezePass1 rest c'
     (s :: rs, cout)
 
-private theorem freezePass1_exact (xs : List (BitVec 32)) (cin : BitVec 32) :
+private theorem freezePass1_exact (xs : L32) (cin : W32) :
     let (rs, cout) := freezePass1 xs cin
     rs.length = xs.length ∧ (xs ≠ [] → cout.toNat ≤ 1) ∧
     limbs32Val rs + 2 ^ (32 * xs.length) * cout.toNat = limbs32Val xs + cin.toNat := by
@@ -719,7 +699,7 @@ private theorem freezePass1_exact (xs : List (BitVec 32)) (cin : BitVec 32) :
   | cons x rest ih =>
     simp only [freezePass1]
     have h1 := bv32_add_carry_eq x cin
-    have hc' : (if (x + cin).ult cin then (1#32 : BitVec 32) else 0#32).toNat =
+    have hc' : (if (x + cin).ult cin then (1#32 : W32) else 0#32).toNat =
         if (x + cin).ult cin then 1 else 0 := by split <;> rfl
     have hrec := ih (if (x + cin).ult cin then 1#32 else 0#32)
     rcases hfp : freezePass1 rest (if (x + cin).ult cin then 1#32 else 0#32) with ⟨rs, cout⟩
@@ -737,8 +717,7 @@ private theorem freezePass1_exact (xs : List (BitVec 32)) (cin : BitVec 32) :
       rw [hc'] at this
       grind
 
-/-- Exact BitVec model of C0's `fe_freeze`. -/
-def feFreeze8 (a : List (BitVec 32)) : List (BitVec 32) :=
+def feFreeze8 (a : L32) : L32 :=
   match a with
   | [a0, a1, a2, a3, a4, a5, a6, a7] =>
     let top := a7.ushiftRight 31
@@ -752,21 +731,21 @@ def feFreeze8 (a : List (BitVec 32)) : List (BitVec 32) :=
     List.zipWith (fun x y => x ^^^ ((y ^^^ x) &&& mask)) p1 p2
   | _ => []
 
-private theorem bv32_srai31_mask (x : BitVec 32) :
+private theorem bv32_srai31_mask (x : W32) :
     x.sshiftRight 31 = if x.toNat < 2 ^ 31 then 0#32 else 0xffffffff#32 := by
   have hx := x.isLt
   apply BitVec.eq_of_toInt_eq
   rw [BitVec.toInt_sshiftRight, BitVec.toInt_eq_toNat_cond, Int.shiftRight_eq_div_pow]
   split
   · have hlt : x.toNat < 2 ^ 31 := by omega
-    simp only [hlt, ↓reduceIte, show (0#32 : BitVec 32).toInt = 0 from rfl]
+    simp only [hlt, ↓reduceIte, show (0#32 : W32).toInt = 0 from rfl]
     omega
   · have hge : ¬(x.toNat < 2 ^ 31) := by omega
-    simp only [hge, ↓reduceIte, show (0xffffffff#32 : BitVec 32).toInt = -1 from rfl]
+    simp only [hge, ↓reduceIte, show (0xffffffff#32 : W32).toInt = -1 from rfl]
     omega
 
-private theorem zipWith_cmov_eq (xs ys : List (BitVec 32)) (hlen : xs.length = ys.length)
-    (m : BitVec 32) (hm : m = 0#32 ∨ m = 0xffffffff#32) :
+private theorem zipWith_cmov_eq (xs ys : L32) (hlen : xs.length = ys.length)
+    (m : W32) (hm : m = 0#32 ∨ m = 0xffffffff#32) :
     List.zipWith (fun x y => x ^^^ ((y ^^^ x) &&& m)) xs ys =
       if m = 0#32 then xs else ys := by
   induction xs generalizing ys with
@@ -784,7 +763,7 @@ private theorem zipWith_cmov_eq (xs ys : List (BitVec 32)) (hlen : xs.length = y
       simp only [List.zipWith_cons_cons, hhd, htl]
       rcases hm with rfl | rfl <;> simp
 
-theorem feFreeze8_exact {a : List (BitVec 32)} (ha : a.length = 8) :
+theorem feFreeze8_exact {a : L32} (ha : a.length = 8) :
     (feFreeze8 a).length = 8 ∧
     limbs32Val (feFreeze8 a) = limbs32Val a % p25519 := by
   rcases a with
@@ -803,7 +782,7 @@ theorem feFreeze8_exact {a : List (BitVec 32)} (ha : a.length = 8) :
     rw [h2, h1]
     omega
   have hmul19 : (a7.ushiftRight 31 * 19#32).toNat = 19 * (a7.toNat / 2 ^ 31) := by
-    rw [BitVec.toNat_mul, htop, show (19#32 : BitVec 32).toNat = 19 from rfl]
+    rw [BitVec.toNat_mul, htop, show (19#32 : W32).toNat = 19 from rfl]
     omega
   have hp1 := freezePass1_exact [a0, a1, a2, a3, a4, a5, a6] (a7.ushiftRight 31 * 19#32)
   rcases hfp1 : freezePass1 [a0, a1, a2, a3, a4, a5, a6] (a7.ushiftRight 31 * 19#32) with ⟨p1lo, c1⟩
@@ -848,12 +827,12 @@ theorem feFreeze8_exact {a : List (BitVec 32)} (ha : a.length = 8) :
   have hp2RawLen : p2raw.length = 8 := by rw [hp2.1, hp1Len]
   have hc2zero : c2.toNat = 0 := by
     have h2eq := hp2.2.2
-    rw [hp1Len, show (19#32 : BitVec 32).toNat = 19 from rfl] at h2eq
+    rw [hp1Len, show (19#32 : W32).toNat = 19 from rfl] at h2eq
     change limbs32Val p2raw + 2 ^ 256 * c2.toNat = limbs32Val p1 + 19 at h2eq
     omega
   have hp2RawVal : limbs32Val p2raw = limbs32Val p1 + 19 := by
     have h2eq := hp2.2.2
-    rw [hp1Len, hc2zero, show (19#32 : BitVec 32).toNat = 19 from rfl] at h2eq
+    rw [hp1Len, hc2zero, show (19#32 : W32).toNat = 19 from rfl] at h2eq
     omega
   have hp2Split : p2raw = p2raw.take 7 ++ [p2raw.getD 7 0#32] := by
     rcases p2raw with
@@ -900,7 +879,7 @@ theorem feFreeze8_exact {a : List (BitVec 32)} (ha : a.length = 8) :
       unfold p25519
       omega
     exact ⟨hp1Len, (Nat.mod_eq_of_lt hp1LtP).symm.trans hp1Mod⟩
-  · have hne : ¬((0xffffffff#32 : BitVec 32) = 0#32) := by decide
+  · have hne : ¬((0xffffffff#32 : W32) = 0#32) := by decide
     simp only [hlt, ↓reduceIte, hne]
     have hp2Eq : limbs32Val p2 + p25519 = limbs32Val p1 := by
       have := last.isLt
@@ -912,18 +891,16 @@ theorem feFreeze8_exact {a : List (BitVec 32)} (ha : a.length = 8) :
     refine ⟨hp2Len, ?_⟩
     rw [← hp1Mod, ← hp2Eq, Nat.add_mod_right, Nat.mod_eq_of_lt hp2LtP]
 
-/-- Constant-time 8-word conditional select helper. -/
-def cswap8 (mask : BitVec 32) (a b : List (BitVec 32)) : List (BitVec 32) :=
+def cswap8 (mask : W32) (a b : L32) : L32 :=
   List.zipWith (fun x y => x ^^^ ((y ^^^ x) &&& mask)) a b
 
-theorem cswap8_eq {a b : List (BitVec 32)} (h : a.length = b.length) {mask : BitVec 32}
+theorem cswap8_eq {a b : L32} (h : a.length = b.length) {mask : W32}
     (hm : mask = 0#32 ∨ mask = 0xffffffff#32) :
     cswap8 mask a b = if mask = 0#32 then a else b :=
   zipWith_cmov_eq a b h mask hm
 
 /-! ## 4. 3-Core `pt_dbl` & Algebraic Sign-Trick `madd` -/
 
-/-- Projective negation `(-X, -Y, -Z, -T) mod p` preserves `ExtPoint.Valid` and `ExtPoint.Equiv`. -/
 theorem extPoint_projNeg_valid_equiv {P : ExtPoint} (hP : P.Valid) :
     let Q : ExtPoint := ⟨feNeg P.X, feNeg P.Y, feNeg P.Z, feNeg P.T⟩
     Q.Valid ∧ Q.Equiv P := by
@@ -974,9 +951,6 @@ theorem extPoint_projNeg_valid_equiv {P : ExtPoint} (hP : P.Valid) :
       rw [Int.mul_neg] at h2
       exact h1.trans h2.symm
 
-/-- **3-Core Standard 4S+4M `pt_dbl` Equivalence (`ed3Dbl_valid_equiv`):**
-Matches `ed25519_3core`'s exact formulas (`H' = A + B`, `G' = A - B`, `E' = H' - S`,
-`F' = G' + 2*Z^2`, `(X3, Y3, Z3, T3) = (E'*F', G'*H', F'*G', E'*H')`) to `edPointDouble P`. -/
 theorem ed3Dbl_valid_equiv {P : ExtPoint} (hP : P.Valid)
     {A B C S H' G' F' E' X3 Y3 Z3 T3 : Nat}
     (hA : A % p25519 = feSqr P.X)
@@ -998,9 +972,6 @@ theorem ed3Dbl_valid_equiv {P : ExtPoint} (hP : P.Valid)
   rw [heq]
   exact ⟨edPointDouble_valid hP, extPointEquiv_refl _⟩
 
-/-- **Projective-Negation `pt_dbl` Equivalence (`ed3DblNeg_valid_equiv`):**
-Matches sign-flipped `pt_dbl` (`G_neg = B - A`, `H' = B + A`, `F' = C - G_neg`, `E_neg = S -
-H'`). -/
 theorem ed3DblNeg_valid_equiv {P : ExtPoint} (hP : P.Valid)
     {A B C S H' Gneg F' Eneg X3 Y3 Z3 T3 : Nat}
     (hA : A % p25519 = feSqr P.X)
@@ -1088,9 +1059,6 @@ theorem ed3DblNeg_valid_equiv {P : ExtPoint} (hP : P.Valid)
   rw [hReq, hQeq]
   exact extPoint_projNeg_valid_equiv (edPointDouble_valid hP)
 
-/-- **3-Core Algebraic Sign-Trick `madd` Equivalence (`ed3Madd_valid_equiv`):**
-Matches `ed25519_3core`'s exact formulas (C0 `U0, M0, E`; C1 `U1, M1, H`; C2 `D, C, Feff, Geff`)
-for both `neg = false` and `neg = true`. -/
 theorem ed3Madd_valid_equiv {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid)
     {ymx ypx dxy : Nat}
     (hYmx : (ymx * Q.Z) % p25519 = feSub Q.Y Q.X)
@@ -1125,7 +1093,7 @@ theorem ed3Madd_valid_equiv {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid)
       exact Nat.mod_lt a p25519_pos
     rw [Nat.mul_mod a c p25519, h, Nat.mul_mod b c p25519, Nat.mod_eq_of_lt hlt]
   cases neg
-  · simp only [Bool.false_eq_true, ↓reduceIte] at *
+  · simp_ite at *
     exact edExtMadd_valid_equiv hP hQ hYmx hYpx hDxy false
       (A := M0) (B := M1) (C := C) (D := D) (H := H) (E := E) (F0 := Feff) (G0 := Geff)
       (X3 := X3) (Y3 := Y3) (Z3 := Z3) (T3 := T3)
@@ -1342,9 +1310,6 @@ private theorem checkOverP18Round_sound (r : Nat) (hok : checkOverP18Round r = t
     generalize hG : 30 * (19 - 0) + 20 = M at h2 hEqN
     exact hEqN ▸ h2
 
-/-- **Unconditional 590-Step SafeGCD Convergence & 20-Round Limb Bounds for All `g0 < 2^255`:**
-Covers `Z_folded` directly (`Z_folded < 2^255`, `Z_folded % p25519 ≠ 0`) without requiring a full
-`fe_freeze` before Phase 4! -/
 theorem divstep2_590_lt_pow255 {g0 : Nat} (hlt : g0 < 2 ^ 255) (hnz : g0 % p25519 ≠ 0) :
     (∀ i, i < 20 →
       let t1 := min ((19 - i) / 2 + 2) 8
@@ -1395,7 +1360,7 @@ theorem divstep2_590_lt_pow255 {g0 : Nat} (hlt : g0 < 2 ^ 255) (hnz : g0 % p2551
 
 /-! ## 7. Phase 5 Affine Point Packing Equals `edScalarmultBaseSpecWords` -/
 
-theorem ed3Phase5_encode_eq_spec (rWords outWords : List (BitVec 32))
+theorem ed3Phase5_encode_eq_spec (rWords outWords : L32)
     {P : ExtPoint} (hP : P.Valid) (hEq : P.Equiv (edScalarmultBase (limbs32Val rWords)))
     {zInv x y : Nat}
     (hzInv : (zInv * P.Z) % p25519 = 1)
@@ -1405,7 +1370,7 @@ theorem ed3Phase5_encode_eq_spec (rWords outWords : List (BitVec 32))
     (houtVal : limbs32Val outWords = y + (x % 2) * 2 ^ 255) :
     outWords = edScalarmultBaseSpecWords rWords := by
   have hrBytes : leBytesToNat (words32ToBytes rWords) = limbs32Val rWords := by
-    have goR : ∀ ws : List (BitVec 32), leBytesToNat (words32ToBytes ws) = limbs32Val ws := by
+    have goR : ∀ ws : L32, leBytesToNat (words32ToBytes ws) = limbs32Val ws := by
       intro ws
       induction ws with
       | nil => rfl
@@ -1417,7 +1382,7 @@ theorem ed3Phase5_encode_eq_spec (rWords outWords : List (BitVec 32))
             (w.extractLsb' 0 8).toNat + 256 * ((w.extractLsb' 8 8).toNat +
               256 * ((w.extractLsb' 16 8).toNat + 256 * (w.extractLsb' 24 8).toNat)) := by
           have hlt := w.isLt
-          simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+          simp_ext
           omega
         simp only [UInt8.toNat_ofBitVec]
         omega
@@ -1449,7 +1414,7 @@ theorem ed3Phase5_encode_eq_spec (rWords outWords : List (BitVec 32))
   have hEnc : edPointEncode P = edPointEncode (edScalarmultBase (limbs32Val rWords)) :=
     edPointEncode_congr hP (Boot0.edScalarmult_valid edPointBase_valid' _) hEq
   have hBytes : words32ToBytes outWords = natToLEBytes 32 (limbs32Val outWords) := by
-    have go : ∀ (ws : List (BitVec 32)),
+    have go : ∀ (ws : L32),
         words32ToBytes ws = natToLEBytes (4 * ws.length) (limbs32Val ws) := by
       intro ws
       induction ws with
@@ -1474,8 +1439,7 @@ theorem ed3Phase5_encode_eq_spec (rWords outWords : List (BitVec 32))
           subst hd
           apply UInt8.eq_of_toBitVec_eq
           apply BitVec.eq_of_toNat_eq
-          simp only [UInt8.ofNat, UInt8.toBitVec_ofBitVec, BitVec.extractLsb',
-            BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+          simp_ext [UInt8.ofNat, UInt8.toBitVec_ofBitVec]
           omega
         rw [hb 0 1 rfl, hb 8 256 rfl, hb 16 65536 rfl, hb 24 16777216 rfl]
         simp only [Nat.div_one]

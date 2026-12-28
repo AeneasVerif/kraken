@@ -11,17 +11,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.EdwardsMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.SafeGcdMath
 
-/-!
-# 4-Core Lockstep Functional Model & End-to-End Math Correctness (`Ed25519_4Bio.MathModel`)
-
-Constructs the exact deterministic peer-stream witnesses `(c0In, c1In, c2W, c3W)` for all 4
-cores of `ed25519_4bio` from ANY 8-word scalar `rWords : List (BitVec 32)` (`r < 2^256`) and
-proves unconditionally (`<= std3`, zero Kraken, zero external SafeGCD hypotheses):
-1. `ed4BuildWitnesses_valid`: all 4 per-core witness invariants (`.Valid`) hold.
-2. `ed4BuildWitnesses_encR_eq_spec`: the exact 8 words pushed by Core 2 to host `FIFO2` equal
-   `VexPerspective.edScalarmultBaseSpecWords rWords` (RFC 8032 `[r]B`).
--/
-
 set_option autoImplicit false
 set_option exponentiation.threshold 600
 
@@ -47,31 +36,26 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 
 /-! ## 1. Pure 4-Core Lockstep Functional Execution Model -/
 
-/-- Extended projective point represented as four 8-limb `BitVec 32` arrays across Cores 0..3. -/
 structure Ed4PointWords where
-  X : List (BitVec 32)
-  Y : List (BitVec 32)
-  Z : List (BitVec 32)
-  T : List (BitVec 32)
+  X : L32
+  Y : L32
+  Z : L32
+  T : L32
 
-/-- All four coordinate limb lists have length 8. -/
 def Ed4PointWords.Valid (P : Ed4PointWords) : Prop :=
   P.X.length = 8 ∧ P.Y.length = 8 ∧ P.Z.length = 8 ∧ P.T.length = 8
 
-/-- Reduce the four 8-limb coordinate arrays mod `p25519` into an `ExtPoint`. -/
 def Ed4PointWords.toExtPoint (P : Ed4PointWords) : ExtPoint :=
   ⟨limbs32Val P.X % p25519, limbs32Val P.Y % p25519,
    limbs32Val P.Z % p25519, limbs32Val P.T % p25519⟩
 
-/-- Decoded comb table index `idx : Fin 32` for half `h`, column `j` from `bs`. -/
-noncomputable def ed4CombIdx (bs : List (BitVec 32)) (h : Fin 2) (j : Nat) : Fin 32 :=
+noncomputable def ed4CombIdx (bs : L32) (h : Fin 2) (j : Nat) : Fin 32 :=
   let dec := combDecodeCmd 6 (combExtractBits 6 22 (limbs32Val bs) h.val j)
   ⟨dec.2, by dsimp only [dec, combDecodeCmd]; split <;> omega⟩
 
-/-- One 4-core projective-negation `pt_dbl` step + peer streams `(A, B, Gneg, H', F', Eneg)`. -/
 noncomputable def ed4StepDbl (P : Ed4PointWords) :
-    Ed4PointWords × List (BitVec 32) × List (BitVec 32) × List (BitVec 32) ×
-    List (BitVec 32) × List (BitVec 32) × List (BitVec 32) :=
+    Ed4PointWords × L32 × L32 × L32 ×
+    L32 × L32 × L32 :=
   let A := reduce512_8 (win4Mul16 P.X P.X)
   let B := reduce512_8 (win4Mul16 P.Y P.Y)
   let Z2 := reduce512_8 (win4Mul16 P.Z P.Z)
@@ -88,10 +72,9 @@ noncomputable def ed4StepDbl (P : Ed4PointWords) :
   let T' := reduce512_8 (win4Mul16 Eneg H')
   (⟨X', Y', Z', T'⟩, A, B, Gneg, H', F', Eneg)
 
-/-- One 4-core `madd(h, idx, neg)` step + peer streams `(c0m, c1m, cVal, eOut, hOut)`. -/
 noncomputable def ed4StepMadd (h : Fin 2) (idx : Fin 32) (neg : Bool) (P : Ed4PointWords) :
-    Ed4PointWords × C0MaddIn × C1MaddIn × List (BitVec 32) ×
-    List (BitVec 32) × List (BitVec 32) :=
+    Ed4PointWords × C0MaddIn × C1MaddIn × L32 ×
+    L32 × L32 :=
   let U0 := if neg then pfAdd8 P.X P.Y else pfSub8 P.Y P.X
   let U1 := if neg then pfSub8 P.X P.Y else pfAdd8 P.Y P.X
   let M0 := reduce512_8 (win4Mul16 U0 (coreTblWords 0 h idx))
@@ -110,8 +93,7 @@ noncomputable def ed4StepMadd (h : Fin 2) (idx : Fin 32) (neg : Bool) (P : Ed4Po
   let c1m : C1MaddIn := ⟨idx, neg, P.X, M0, Geff⟩
   (⟨X', Y', Z', T'⟩, c0m, c1m, C, E, H)
 
-/-- One full Phase-3 comb round (`pt_dbl + madd_hi + madd_lo`) at column `j`. -/
-noncomputable def ed4StepCombRound (bs : List (BitVec 32)) (j : Nat) (P : Ed4PointWords) :
+noncomputable def ed4StepCombRound (bs : L32) (j : Nat) (P : Ed4PointWords) :
     Ed4PointWords × C0CombRoundIn × C1CombRoundIn × Core2CombRound × Core3CombRound :=
   let (Pdbl, A, B, Gneg, H', F', Eneg) := ed4StepDbl P
   let idxHi := ed4CombIdx bs 1 j
@@ -126,8 +108,7 @@ noncomputable def ed4StepCombRound (bs : List (BitVec 32)) (j : Nat) (P : Ed4Poi
   let r3 : Core3CombRound := ⟨P.X, P.Y, H', idxHi, negHi, eHi, hHi, idxLo, negLo⟩
   (Plo, r0, r1, r2, r3)
 
-/-- Iterated Phase-3 comb loop (`count` rounds from `j = count - 1` down to `0`). -/
-noncomputable def ed4CombLoop (bs : List (BitVec 32)) :
+noncomputable def ed4CombLoop (bs : L32) :
     Nat → Ed4PointWords →
     Ed4PointWords × List C0CombRoundIn × List C1CombRoundIn ×
     List Core2CombRound × List Core3CombRound
@@ -137,16 +118,14 @@ noncomputable def ed4CombLoop (bs : List (BitVec 32)) :
     let (Pf, l0, l1, l2, l3) := ed4CombLoop bs k P1
     (Pf, r0 :: l0, r1 :: l1, r2 :: l2, r3 :: l3)
 
-/-- Exact SafeGCD active limb count `n = min(rem / 2 + 2, 8)`. -/
 def ed4SgN (rem : Nat) : Nat := min (rem / 2 + 2) 8
 
-/-- Iterated Phase-4 SafeGCD 19 full rounds (`rem = 19` down to `1`). -/
 noncomputable def ed4SgLoop :
-    Nat → BitVec 32 → BitVec 32 → BitVec 32 →
-    List (BitVec 32) → List (BitVec 32) → List (BitVec 32) → List (BitVec 32) →
-    (BitVec 32 × BitVec 32 × BitVec 32 ×
-     List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × List (BitVec 32)) ×
-    List C0SgRoundIn × List C1SgRoundIn × List (BitVec 32 × BitVec 32) × List Core3SgRound
+    Nat → W32 → W32 → W32 →
+    L32 → L32 → L32 → L32 →
+    (W32 × W32 × W32 ×
+     L32 × L32 × L32 × L32) ×
+    List C0SgRoundIn × List C1SgRoundIn × List (W32 × W32) × List Core3SgRound
   | 0, m, f0, g0, f, g, d, e => ((m, f0, g0, f, g, d, e), [], [], [], [])
   | k + 1, m, f0, g0, f, g, d, e =>
     let (m', _, _, u, v, q, r) := c2SwarRoundMat false m f0 g0
@@ -160,16 +139,14 @@ noncomputable def ed4SgLoop :
     let (stF, s0, s1, s2, s3) := ed4SgLoop k m' f0' g0' f' g' d' e'
     (stF, ⟨u, v, e'⟩ :: s0, ⟨q, r, d'⟩ :: s1, (f0', g0') :: s2, ⟨u, v, q, r⟩ :: s3)
 
-/-- Complete bundled 4-core witnesses + final encoded point `encR` for scalar `rWords`. -/
 structure Ed4WitnessBundle where
   c0   : C0RunInputs
   c1   : C1RunInputs
   c2   : Core2Witness
   c3   : Core3Witness
-  encR : List (BitVec 32)
+  encR : L32
 
-/-- Build all 4 synchronized core witnesses and final `FIFO2` output `encR` from `rWords`. -/
-noncomputable def ed4BuildWitnesses (rWords : List (BitVec 32)) : Ed4WitnessBundle :=
+noncomputable def ed4BuildWitnesses (rWords : L32) : Ed4WitnessBundle :=
   let bs := c2BuildCombWords rWords
   let idx21 := ed4CombIdx bs 1 21
   let ymx21 := coreTblWords 0 1 idx21
@@ -178,7 +155,7 @@ noncomputable def ed4BuildWitnesses (rWords : List (BitVec 32)) : Ed4WitnessBund
   let h21 := pfAdd8 ypx21 ymx21
   let xInit := reduce512_8 (win4Mul16 c0TwoWords e21)
   let yInit := reduce512_8 (win4Mul16 c1TwoWords h21)
-  let zInit : List (BitVec 32) := [4#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32]
+  let zInit : L32 := [4#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32]
   let tInit := reduce512_8 (win4Mul16 e21 h21)
   let pInit : Ed4PointWords := ⟨xInit, yInit, zInit, tInit⟩
   let idxLo21 := ed4CombIdx bs 0 21
@@ -186,8 +163,8 @@ noncomputable def ed4BuildWitnesses (rWords : List (BitVec 32)) : Ed4WitnessBund
   let (p21, c0Lo21, c1Lo21, cLo21, _, _) := ed4StepMadd 0 idxLo21 negLo21 pInit
   let (pEnd, cr0, cr1, cr2, cr3) := ed4CombLoop bs 21 p21
   let zf := c2FoldZ pEnd.Z
-  let f0Init : List (BitVec 32) := p25519Words ++ [0#32]
-  let g0Init : List (BitVec 32) := zf ++ [0#32]
+  let f0Init : L32 := p25519Words ++ [0#32]
+  let g0Init : L32 := zf ++ [0#32]
   let e0 := c2ConstInv2Words
   let ((m19, f019, g019, f19, g19, d19, e19), sg0, sg1, sg2, sg3) :=
     ed4SgLoop 19 0xffffffff#32 0xffffffed#32 (zf.getD 0 0#32) f0Init g0Init c0ZeroWords e0
@@ -217,28 +194,33 @@ private theorem edPointDouble_congr' {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Val
   rw [extPointEquiv_iff_aff (edPointDouble_valid hP) (edPointDouble_valid hQ),
     aff_edPointDouble hP, aff_edPointDouble hQ, (extPointEquiv_iff_aff hP hQ).mp h]
 
-private theorem bv32_or_shl31_toNat (lo hi : BitVec 32) (hlo : lo.toNat < 2 ^ 31) :
+private theorem bv32_or_shl31_toNat (lo hi : W32) (hlo : lo.toNat < 2 ^ 31) :
     (lo ||| (hi <<< 31)).toNat = lo.toNat + (hi.toNat % 2) * 2 ^ 31 := by
   have hshl : (hi <<< 31).toNat = (hi.toNat % 2) * 2 ^ 31 := by
     have hhi := hi.isLt; rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
   by_cases hb : hi.toNat % 2 = 0
   · have hz : hi <<< 31 = 0#32 := by apply BitVec.eq_of_toNat_eq; rw [hshl, hb]; simp
-    rw [hz, BitVec.or_zero, hb]; omega
+    rw [hz, BitVec.or_zero, hb]
+    omega
   · have hb1 : hi.toNat % 2 = 1 := by omega
     have hbit : hi <<< 31 = 0x80000000#32 := by
-      apply BitVec.eq_of_toNat_eq; rw [hshl, hb1]; decide
+      apply BitVec.eq_of_toNat_eq
+      rw [hshl, hb1]
+      decide
     have hsum : lo ||| 0x80000000#32 = lo + 0x80000000#32 := by
       apply BitVec.eq_of_toNat_eq
       rw [BitVec.toNat_or, BitVec.toNat_add,
-        show (0x80000000#32 : BitVec 32).toNat = 2 ^ 31 by decide]
+        show (0x80000000#32 : W32).toNat = 2 ^ 31 by decide]
       rw [Nat.mod_eq_of_lt (by omega)]
-      apply Nat.eq_of_testBit_eq; intro i
+      apply Nat.eq_of_testBit_eq
+      intro i
       rw [Nat.testBit_or, Nat.testBit_two_pow]
       by_cases h31 : i = 31
       · subst h31
         simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, decide_true, Bool.or_true]
         have : (lo.toNat + 2 ^ 31) / 2 ^ 31 = 1 := by omega
-        rw [this]; rfl
+        rw [this]
+        rfl
       · have hne : decide (31 = i) = false := decide_eq_false (Ne.symm h31)
         simp only [hne, Bool.or_false]
         by_cases hlt : i < 31
@@ -255,13 +237,13 @@ private theorem bv32_or_shl31_toNat (lo hi : BitVec 32) (hlo : lo.toNat < 2 ^ 31
               (Nat.pow_le_pow_right (by omega) hge)
           simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt h1,
             Nat.div_eq_of_lt h2]
-    rw [hbit, hsum, BitVec.toNat_add, show (0x80000000#32 : BitVec 32).toNat = 2 ^ 31 by decide,
+    rw [hbit, hsum, BitVec.toNat_add, show (0x80000000#32 : W32).toNat = 2 ^ 31 by decide,
       hb1]
     omega
 
-private theorem c2OddAddLoop_exact (mask : BitVec 32)
+private theorem c2OddAddLoop_exact (mask : W32)
     (hm : mask = 0#32 ∨ mask = 0xffffffff#32) :
-    ∀ (rs ls : List (BitVec 32)) (cin : BitVec 32),
+    ∀ (rs ls : L32) (cin : W32),
       rs.length = ls.length → cin.toNat ≤ 1 →
       let (kw, carry) := c2OddAddLoop mask rs ls cin
       kw.length = rs.length ∧ carry.toNat ≤ 1 ∧
@@ -275,31 +257,31 @@ private theorem c2OddAddLoop_exact (mask : BitVec 32)
       rcases hm with rfl | rfl
       · simp
       · rw [ite_eq_right (by decide),
-          show (0xffffffff#32 : BitVec 32) = BitVec.allOnes 32 from by decide,
+          show (0xffffffff#32 : W32) = BitVec.allOnes 32 from by decide,
           BitVec.and_allOnes]
     have hs1 := bv32_add_carry_eq r (l &&& mask)
     have hs2 := bv32_add_carry_eq (r + (l &&& mask)) cin
-    have hc1v : (if (r + (l &&& mask)).ult (l &&& mask) then (1#32 : BitVec 32) else 0#32).toNat =
+    have hc1v : (if (r + (l &&& mask)).ult (l &&& mask) then (1#32 : W32) else 0#32).toNat =
         if (r + (l &&& mask)).ult (l &&& mask) then 1 else 0 := by split <;> rfl
-    have hc2v : (if (r + (l &&& mask) + cin).ult cin then (1#32 : BitVec 32) else 0#32).toNat =
+    have hc2v : (if (r + (l &&& mask) + cin).ult cin then (1#32 : W32) else 0#32).toNat =
         if (r + (l &&& mask) + cin).ult cin then 1 else 0 := by split <;> rfl
-    have hcin' : ((if (r + (l &&& mask)).ult (l &&& mask) then (1#32 : BitVec 32) else 0#32) +
-        (if (r + (l &&& mask) + cin).ult cin then (1#32 : BitVec 32) else 0#32)).toNat ≤ 1 := by
+    have hcin' : ((if (r + (l &&& mask)).ult (l &&& mask) then (1#32 : W32) else 0#32) +
+        (if (r + (l &&& mask) + cin).ult cin then (1#32 : W32) else 0#32)).toNat ≤ 1 := by
       have hr := r.isLt; have hlmLt := (l &&& mask).isLt
       simp only [BitVec.toNat_add, hc1v, hc2v]
       cases h1 : (r + (l &&& mask)).ult (l &&& mask) <;>
         cases h2 : (r + (l &&& mask) + cin).ult cin <;>
-        simp only [h1, h2, Bool.false_eq_true, ↓reduceIte] at hs1 hs2 ⊢ <;> omega
+        simp_ite [h1, h2] at hs1 hs2 ⊢ <;> omega
     have hsum1 : (r + (l &&& mask) + cin).toNat +
-        2 ^ 32 * ((if (r + (l &&& mask)).ult (l &&& mask) then (1#32 : BitVec 32) else 0#32) +
-          (if (r + (l &&& mask) + cin).ult cin then (1#32 : BitVec 32) else 0#32)).toNat =
+        2 ^ 32 * ((if (r + (l &&& mask)).ult (l &&& mask) then (1#32 : W32) else 0#32) +
+          (if (r + (l &&& mask) + cin).ult cin then (1#32 : W32) else 0#32)).toNat =
         r.toNat + (if mask = 0#32 then 0 else l.toNat) + cin.toNat := by
       have hr := r.isLt; have hlmLt := (l &&& mask).isLt
       rw [← hlm]
       simp only [BitVec.toNat_add, hc1v, hc2v]
       cases h1 : (r + (l &&& mask)).ult (l &&& mask) <;>
         cases h2 : (r + (l &&& mask) + cin).ult cin <;>
-        simp only [h1, h2, Bool.false_eq_true, ↓reduceIte] at hs1 hs2 ⊢ <;> omega
+        simp_ite [h1, h2] at hs1 hs2 ⊢ <;> omega
     have ih := c2OddAddLoop_exact mask hm rs ls _ htl hcin'
     simp only [c2OddAddLoop]
     rcases hrec : c2OddAddLoop mask rs ls _ with ⟨kw, carry⟩
@@ -312,20 +294,20 @@ private theorem c2OddAddLoop_exact (mask : BitVec 32)
     rw [hpow, Nat.mul_assoc]
     rcases hm with rfl | rfl <;>
       simp only [↓reduceIte,
-        show (0xffffffff#32 : BitVec 32) ≠ 0#32 from by decide] at hsum1 hval ⊢ <;>
+        show (0xffffffff#32 : W32) ≠ 0#32 from by decide] at hsum1 hval ⊢ <;>
       omega
   | [], _ :: _, _, hlen, _ => by simp at hlen
   | _ :: _, [], _, hlen, _ => by simp at hlen
 
-private theorem bv32_shr1_or_shl31 (a b : BitVec 32) :
+private theorem bv32_shr1_or_shl31 (a b : W32) :
     ((a.ushiftRight 1) ||| (b <<< 31)).toNat = a.toNat / 2 + (b.toNat % 2) * 2 ^ 31 := by
   have ha : (a.ushiftRight 1).toNat = a.toNat / 2 := by
     simp [BitVec.ushiftRight, Nat.shiftRight_eq_div_pow]
   have hlt := a.isLt
   rw [bv32_or_shl31_toNat (a.ushiftRight 1) b (by omega), ha]
 
-private theorem c2BuildCombWords_eq (xs : List (BitVec 32)) (mx : BitVec 32)
-    (k0 k1 k2 k3 k4 k5 k6 k7 carry : BitVec 32)
+private theorem c2BuildCombWords_eq (xs : L32) (mx : W32)
+    (k0 k1 k2 k3 k4 k5 k6 k7 carry : W32)
     (hmx : mx = (xs.getD 0 0#32 &&& 1#32) + 0xffffffff#32)
     (hl : c2OddAddLoop mx xs c2ConstLWords 0#32 = ([k0, k1, k2, k3, k4, k5, k6, k7], carry)) :
     c2BuildCombWords xs =
@@ -338,13 +320,14 @@ private theorem c2BuildCombWords_eq (xs : List (BitVec 32)) (mx : BitVec 32)
   dsimp only
   rw [← hmx, hl]
 
-public theorem c2BuildCombWords_exact (rWords : List (BitVec 32)) (hr : rWords.length = 8) :
+public theorem c2BuildCombWords_exact (rWords : L32) (hr : rWords.length = 8) :
     (c2BuildCombWords rWords).length = 9 ∧
     limbs32Val (c2BuildCombWords rWords) = combBits 264 (oddAdjustL (limbs32Val rWords)) := by
   obtain ⟨r0, r1, r2, r3, r4, r5, r6, r7, rfl⟩ := c2ListEq8 hr
   let rWs := [r0, r1, r2, r3, r4, r5, r6, r7]
   have hrOdd : limbs32Val rWs % 2 = r0.toNat % 2 := by
-    simp only [rWs, limbs32Val]; omega
+    simp only [rWs, limbs32Val]
+    omega
   have hmask : ((rWs.getD 0 0#32 &&& 1#32) + 0xffffffff#32) =
       if r0.toNat % 2 = 1 then 0#32 else 0xffffffff#32 := by
     have h0 : rWs.getD 0 0#32 = r0 := rfl
@@ -354,12 +337,13 @@ public theorem c2BuildCombWords_exact (rWords : List (BitVec 32)) (hr : rWords.l
     by_cases ho : r0.toNat % 2 = 1
     · rw [ite_eq_left ho]
       have h1 : r0 &&& 1#32 = 1#32 := by apply BitVec.eq_of_toNat_eq; rw [hand, ho]; rfl
-      rw [h1]; decide
+      rw [h1]
+      decide
     · rw [ite_eq_right ho]
       have h0' : r0 &&& 1#32 = 0#32 := by
         apply BitVec.eq_of_toNat_eq; rw [hand, show r0.toNat % 2 = 0 by omega]; rfl
       rw [h0', BitVec.zero_add]
-  obtain ⟨m, hm⟩ : ∃ x : BitVec 32, x = (rWs.getD 0 0#32 &&& 1#32) + 0xffffffff#32 := ⟨_, rfl⟩
+  obtain ⟨m, hm⟩ : ∃ x : W32, x = (rWs.getD 0 0#32 &&& 1#32) + 0xffffffff#32 := ⟨_, rfl⟩
   have hmCases : m = 0#32 ∨ m = 0xffffffff#32 := by
     rw [hm, hmask]; by_cases ho : r0.toNat % 2 = 1
     · exact .inl (ite_eq_left ho)
@@ -377,22 +361,25 @@ public theorem c2BuildCombWords_exact (rWords : List (BitVec 32)) (hr : rWords.l
   refine ⟨rfl, ?_⟩
   have hoddEq : limbs32Val [k0, k1, k2, k3, k4, k5, k6, k7] + 2 ^ 256 * carry.toNat =
       oddAdjustL (limbs32Val rWs) := by
-    simp only [rWs, List.length_cons, List.length_nil, show (0#32 : BitVec 32).toNat = 0 from rfl,
+    simp only [rWs, List.length_cons, List.length_nil, show (0#32 : W32).toNat = 0 from rfl,
       Nat.add_zero] at hval
     rw [hm, hmask] at hval
     unfold oddAdjustL
     rw [hrOdd]
     by_cases ho : r0.toNat % 2 = 1
-    · rw [ite_eq_left ho] at hval ⊢; rw [ite_eq_left rfl, Nat.add_zero] at hval; exact hval
+    · rw [ite_eq_left ho] at hval ⊢
+      rw [ite_eq_left rfl, Nat.add_zero] at hval
+      exact hval
     · rw [ite_eq_right ho] at hval ⊢
-      rw [ite_eq_right (by decide : (0xffffffff#32 : BitVec 32) ≠ 0#32), c2ConstLWords_val] at hval
+      rw [ite_eq_right (by decide : (0xffffffff#32 : W32) ≠ 0#32), c2ConstLWords_val] at hval
       exact hval
   have hcarMod : carry.toNat % 2 = carry.toNat := Nat.mod_eq_of_lt (by omega)
-  have hstep : ∀ (a b : BitVec 32) (rest : Nat),
+  have hstep : ∀ (a b : W32) (rest : Nat),
       2 * (((a.ushiftRight 1 ||| b <<< 31).toNat + 2 ^ 32 * rest)) + a.toNat % 2 =
         a.toNat + 2 ^ 32 * (2 * rest + b.toNat % 2) := fun a b rest => by
-    rw [bv32_shr1_or_shl31]; omega
-  let lo8 : List (BitVec 32) :=
+    rw [bv32_shr1_or_shl31]
+    omega
+  let lo8 : L32 :=
     [(k0.ushiftRight 1) ||| (k1 <<< 31), (k1.ushiftRight 1) ||| (k2 <<< 31),
      (k2.ushiftRight 1) ||| (k3 <<< 31), (k3.ushiftRight 1) ||| (k4 <<< 31),
      (k4.ushiftRight 1) ||| (k5 <<< 31), (k5.ushiftRight 1) ||| (k6 <<< 31),
@@ -428,14 +415,15 @@ public theorem c2BuildCombWords_exact (rWords : List (BitVec 32)) (hr : rWords.l
 
 /-! ## 3. Length Preservation, `c2FoldZ` Bound & Phase 2–3 Edwards Correctness -/
 
-private theorem reduce512_8_top_lt {t : List (BitVec 32)} (ht : t.length = 16) :
+private theorem reduce512_8_top_lt {t : L32} (ht : t.length = 16) :
     ((reduce512_8 t).getD 7 0#32).toNat < 2 ^ 31 + 40 := by
   obtain ⟨t0, t1, t2, t3, t4, t5, t6, t7, ht1⟩ :=
     c2ListEq8 (show (t.take 8).length = 8 by simp [ht])
   obtain ⟨t8, t9, t10, t11, t12, t13, t14, t15, ht2⟩ :=
     c2ListEq8 (show (t.drop 8).length = 8 by simp [ht])
   have htEq : t = [t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15] := by
-    rw [← List.take_append_drop 8 t, ht1, ht2]; rfl
+    rw [← List.take_append_drop 8 t, ht1, ht2]
+    rfl
   subst htEq
   unfold reduce512_8
   dsimp only [List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some]
@@ -445,16 +433,17 @@ private theorem reduce512_8_top_lt {t : List (BitVec 32)} (ht : t.length = 16) :
     have h2 : (((t7 + t15 * 38#32) <<< 1).ushiftRight 1).toNat =
         ((t7 + t15 * 38#32) <<< 1).toNat / 2 := by
       simp [BitVec.ushiftRight, Nat.shiftRight_eq_div_pow]
-    rw [h2, h1]; omega
-  have hk7 : ∀ lo hi cin : BitVec 32, (red512Step lo hi cin).2.toNat ≤ 39 := fun lo hi cin => by
+    rw [h2, h1]
+    omega
+  have hk7 : ∀ lo hi cin : W32, (red512Step lo hi cin).2.toNat ≤ 39 := fun lo hi cin => by
     dsimp only [red512Step]
     have hm := bv32Mulhu_exact hi 38#32
-    rw [show (38#32 : BitVec 32).toNat = 38 from rfl] at hm
+    rw [show (38#32 : W32).toNat = 38 from rfl] at hm
     have hhi := hi.isLt
     have hpHi : (bv32Mulhu hi 38#32).toNat < 38 := by omega
-    have hb1 : (if (hi * 38#32 + cin).ult cin then (1#32 : BitVec 32) else 0#32).toNat ≤ 1 := by
+    have hb1 : (if (hi * 38#32 + cin).ult cin then (1#32 : W32) else 0#32).toNat ≤ 1 := by
       split <;> decide
-    have hb2 : (if (lo + (hi * 38#32 + cin)).ult (hi * 38#32 + cin) then (1#32 : BitVec 32)
+    have hb2 : (if (lo + (hi * 38#32 + cin)).ult (hi * 38#32 + cin) then (1#32 : W32)
       else 0#32).toNat ≤ 1 := by
       split <;> decide
     simp only [BitVec.toNat_add]
@@ -467,7 +456,7 @@ private theorem reduce512_8_top_lt {t : List (BitVec 32)} (ht : t.length = 16) :
   rw [BitVec.toNat_add]
   omega
 
-private theorem freezePass1_exact' : ∀ (xs : List (BitVec 32)) (cin : BitVec 32),
+private theorem freezePass1_exact' : ∀ (xs : L32) (cin : W32),
     (freezePass1 xs cin).1.length = xs.length ∧
     (freezePass1 xs cin).2.toNat ≤ (if xs = [] then cin.toNat else 1) ∧
     limbs32Val (freezePass1 xs cin).1 + 2 ^ (32 * xs.length) * (freezePass1 xs cin).2.toNat =
@@ -475,7 +464,7 @@ private theorem freezePass1_exact' : ∀ (xs : List (BitVec 32)) (cin : BitVec 3
   | [], cin => by simp [freezePass1, limbs32Val]
   | x :: xs, cin => by
     have hc := bv32_add_carry_eq x cin
-    have hb : (if (x + cin).ult cin then (1#32 : BitVec 32) else 0#32).toNat =
+    have hb : (if (x + cin).ult cin then (1#32 : W32) else 0#32).toNat =
         if (x + cin).ult cin then 1 else 0 := by split <;> rfl
     have ih := freezePass1_exact' xs (if (x + cin).ult cin then 1#32 else 0#32)
     rcases hfp : freezePass1 xs _ with ⟨ys, cout⟩
@@ -492,9 +481,9 @@ private theorem freezePass1_exact' : ∀ (xs : List (BitVec 32)) (cin : BitVec 3
         rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm]
       rw [hpow, Nat.mul_assoc]
       cases hu : (x + cin).ult cin <;>
-        simp only [hu, Bool.false_eq_true, ↓reduceIte] at hc hb hval ⊢ <;> omega
+        simp_ite [hu] at hc hb hval ⊢ <;> omega
 
-private theorem c2FoldZ_exact {z : List (BitVec 32)} (hz : z.length = 8)
+private theorem c2FoldZ_exact {z : L32} (hz : z.length = 8)
     (htop : (z.getD 7 0#32).toNat < 2 ^ 31 + 40) :
     (c2FoldZ z).length = 8 ∧
     limbs32Val (c2FoldZ z) < 2 ^ 255 ∧
@@ -509,7 +498,8 @@ private theorem c2FoldZ_exact {z : List (BitVec 32)} (hz : z.length = 8)
     have hz7Lt := z7.isLt
     by_cases hge : 2 ^ 31 ≤ z7.toNat
     · have hs : z7.sshiftRight 31 = BitVec.allOnes 32 := by
-        apply BitVec.eq_of_getLsbD_eq; intro i hi
+        apply BitVec.eq_of_getLsbD_eq
+        intro i hi
         have hmsb : z7.msb = true := by
           rw [BitVec.msb_eq_decide]; exact decide_eq_true (by omega)
         rw [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_allOnes]
@@ -517,36 +507,42 @@ private theorem c2FoldZ_exact {z : List (BitVec 32)} (hz : z.length = 8)
         by_cases h0 : i = 0
         · subst h0; simp only [Nat.add_zero, show (31 < 32) = True by decide, ↓reduceIte]
           change z7.getLsbD (32 - 1) = true
-          rw [← BitVec.msb_eq_getLsbD_last]; exact hmsb
+          rw [← BitVec.msb_eq_getLsbD_last]
+          exact hmsb
         · have : ¬(31 + i < 32) := by omega
           simp [hi, this, hmsb]
-      rw [ite_eq_left hge, hs, BitVec.allOnes_and]; rfl
+      rw [ite_eq_left hge, hs, BitVec.allOnes_and]
+      rfl
     · have hs : z7.sshiftRight 31 = 0#32 := by
-        apply BitVec.eq_of_getLsbD_eq; intro i hi
+        apply BitVec.eq_of_getLsbD_eq
+        intro i hi
         have hmsb : z7.msb = false := by
           rw [BitVec.msb_eq_decide]; exact decide_eq_false (by omega)
         rw [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_zero]
         by_cases h0 : i = 0
         · subst h0; simp only [Nat.add_zero, show (31 < 32) = True by decide, ↓reduceIte]
           change z7.getLsbD (32 - 1) = false
-          rw [← BitVec.msb_eq_getLsbD_last]; exact hmsb
+          rw [← BitVec.msb_eq_getLsbD_last]
+          exact hmsb
         · have : ¬(31 + i < 32) := by omega
           simp [this, hmsb]
-      rw [ite_eq_right hge, hs, BitVec.zero_and]; rfl
+      rw [ite_eq_right hge, hs, BitVec.zero_and]
+      rfl
   have hz7' : ((z7 <<< 1).ushiftRight 1).toNat = z7.toNat % 2 ^ 31 := by
     have h1 : (z7 <<< 1).toNat = (z7.toNat * 2) % 2 ^ 32 := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
     have h2 : ((z7 <<< 1).ushiftRight 1).toNat = (z7 <<< 1).toNat / 2 := by
       simp [BitVec.ushiftRight, Nat.shiftRight_eq_div_pow]
-    rw [h2, h1]; omega
+    rw [h2, h1]
+    omega
   have hfp := freezePass1_exact' [z0, z1, z2, z3, z4, z5, z6, (z7 <<< 1).ushiftRight 1]
     (z7.sshiftRight 31 &&& 19#32)
   rcases hfp with ⟨hfl, hfc, hfv⟩
   simp only [List.length_cons, List.length_nil] at hfl hfc hfv
-  have hSplit8 : ∀ w : BitVec 32,
+  have hSplit8 : ∀ w : W32,
       limbs32Val [z0, z1, z2, z3, z4, z5, z6, w] =
         limbs32Val [z0, z1, z2, z3, z4, z5, z6] + 2 ^ 224 * w.toNat := fun w => by
-    have h7 : ([z0, z1, z2, z3, z4, z5, z6] : List (BitVec 32)).length = 7 := rfl
+    have h7 : ([z0, z1, z2, z3, z4, z5, z6] : L32).length = 7 := rfl
     have heq : [z0, z1, z2, z3, z4, z5, z6, w] = [z0, z1, z2, z3, z4, z5, z6] ++ [w] := rfl
     rw [heq, X25519_1Bio.limbs32Val_append, h7]
     simp only [limbs32Val, Nat.mul_zero, Nat.add_zero]
@@ -554,8 +550,10 @@ private theorem c2FoldZ_exact {z : List (BitVec 32)} (hz : z.length = 8)
       (z7.sshiftRight 31 &&& 19#32).toNat < 2 ^ 255 := by
     rw [hSplit8, hz7', hcin]
     by_cases hge : 2 ^ 31 ≤ z7.toNat
-    · rw [ite_eq_left hge]; omega
-    · rw [ite_eq_right hge]; omega
+    · rw [ite_eq_left hge]
+      omega
+    · rw [ite_eq_right hge]
+      omega
   have hcout0 : (freezePass1 [z0, z1, z2, z3, z4, z5, z6, (z7 <<< 1).ushiftRight 1]
       (z7.sshiftRight 31 &&& 19#32)).2.toNat = 0 := by omega
   rw [hcout0, Nat.mul_zero, Nat.add_zero] at hfv
@@ -570,12 +568,12 @@ private theorem c2FoldZ_exact {z : List (BitVec 32)} (hz : z.length = 8)
     rw [heq, Nat.add_mod_right]
   · rw [ite_eq_right hge, Nat.add_zero, Nat.mod_eq_of_lt (by omega : z7.toNat < 2 ^ 31)]
 
-private theorem pfAdd8_feAdd {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+private theorem pfAdd8_feAdd {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     (pfAdd8 a b).length = 8 ∧
     limbs32Val (pfAdd8 a b) % p25519 = feAdd (limbs32Val a) (limbs32Val b) :=
   pfAdd8_mod ha hb
 
-private theorem pfSub8_feSub {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+private theorem pfSub8_feSub {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     (pfSub8 a b).length = 8 ∧
     limbs32Val (pfSub8 a b) % p25519 = feSub (limbs32Val a) (limbs32Val b) := by
   have ⟨hl, hm⟩ := pfSub8_mod ha hb
@@ -594,12 +592,12 @@ private theorem pfSub8_feSub {a b : List (BitVec 32)} (ha : a.length = 8) (hb : 
     rw [Int.natCast_emod, Int.natCast_emod, hm, ← hsubEq]
   exact Int.ofNat.inj h1
 
-private theorem feMul8_feMul {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+private theorem feMul8_feMul {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     (reduce512_8 (win4Mul16 a b)).length = 8 ∧
     limbs32Val (reduce512_8 (win4Mul16 a b)) % p25519 = feMul (limbs32Val a) (limbs32Val b) :=
   feMul8_mod ha hb
 
-private theorem pfDbl8_feAdd {a : List (BitVec 32)} (ha : a.length = 8) :
+private theorem pfDbl8_feAdd {a : L32} (ha : a.length = 8) :
     (pfDbl8 a).length = 8 ∧
     limbs32Val (pfDbl8 a) % p25519 = feAdd (limbs32Val a) (limbs32Val a) := by
   have ⟨hl, hm⟩ := pfDbl8_mod ha
@@ -681,11 +679,14 @@ private theorem ed4StepDbl_valid_equiv {P : Ed4PointWords} (hPw : P.Valid)
     (by simp only [Ed4PointWords.toExtPoint, feSqr, hMod]; exact hAm)
     (by simp only [Ed4PointWords.toExtPoint, feSqr, hMod]; exact hBm)
     (by
-      rw [hCm]; simp only [Ed4PointWords.toExtPoint, feAdd, feSqr]
+      rw [hCm]
+      simp only [Ed4PointWords.toExtPoint, feAdd, feSqr]
       rw [Nat.add_mod, hZ2m]; unfold feMul; rw [← hMod, ← Nat.add_mod])
     (by
-      rw [hSm]; simp only [Ed4PointWords.toExtPoint, feSqr, feMul, feAdd]
-      rw [Nat.mul_mod, hXYm]; unfold feAdd
+      rw [hSm]
+      simp only [Ed4PointWords.toExtPoint, feSqr, feMul, feAdd]
+      rw [Nat.mul_mod, hXYm]
+      unfold feAdd
       rw [Nat.add_mod (limbs32Val P.X), ← Nat.mul_mod])
     hH'm hGnm hF'm hEnm hX'm hY'm hZ'm hT'm
   exact ⟨⟨hX'l, hY'l, hZ'l, hT'l⟩, hAl, hBl, hGnl, hH'l, hF'l, hEnl, hEd.1, hEd.2⟩
@@ -706,7 +707,7 @@ private theorem feSub_mod_left_right (a b : Nat) :
   rw [heq, Nat.add_mul_mod_self_left]
 
 private theorem ed4StepMadd_eq (h : Fin 2) (idx : Fin 32) (neg : Bool) (P : Ed4PointWords)
-    (U0 U1 M0 M1 E H C D Feff Geff X' Y' Z' T' : List (BitVec 32))
+    (U0 U1 M0 M1 E H C D Feff Geff X' Y' Z' T' : L32)
     (hU0 : U0 = if neg then pfAdd8 P.X P.Y else pfSub8 P.Y P.X)
     (hU1 : U1 = if neg then pfSub8 P.X P.Y else pfAdd8 P.Y P.X)
     (hM0 : M0 = reduce512_8 (win4Mul16 U0 (coreTblWords 0 h idx)))
@@ -777,13 +778,17 @@ private theorem ed4StepMadd_valid_equiv (h : Fin 2) (idx : Fin 32) (neg : Bool)
   have hU0l : U0.length = 8 := by
     rw [hU0]
     cases neg
-    · simp only [Bool.false_eq_true, ↓reduceIte]; exact c2PfSub8_len hY hX
-    · simp only [↓reduceIte]; exact c2PfAdd8_len hX hY
+    · simp_ite
+      exact c2PfSub8_len hY hX
+    · simp only [↓reduceIte]
+      exact c2PfAdd8_len hX hY
   have hU1l : U1.length = 8 := by
     rw [hU1]
     cases neg
-    · simp only [Bool.false_eq_true, ↓reduceIte]; exact c2PfAdd8_len hY hX
-    · simp only [↓reduceIte]; exact c2PfSub8_len hX hY
+    · simp_ite
+      exact c2PfAdd8_len hY hX
+    · simp only [↓reduceIte]
+      exact c2PfSub8_len hX hY
   have ⟨hM0l, hM0m⟩ : M0.length = 8 ∧
       limbs32Val M0 % p25519 = feMul (limbs32Val U0) (limbs32Val (coreTblWords 0 h idx)) :=
     hM0.symm ▸ feMul8_feMul hU0l ht0
@@ -793,13 +798,17 @@ private theorem ed4StepMadd_valid_equiv (h : Fin 2) (idx : Fin 32) (neg : Bool)
   have hEl : E.length = 8 := by
     rw [hE]
     cases neg
-    · simp only [Bool.false_eq_true, ↓reduceIte]; exact c2PfSub8_len hM1l hM0l
-    · simp only [↓reduceIte]; exact c2PfAdd8_len hM0l hM1l
+    · simp_ite
+      exact c2PfSub8_len hM1l hM0l
+    · simp only [↓reduceIte]
+      exact c2PfAdd8_len hM0l hM1l
   have hHl : H.length = 8 := by
     rw [hH]
     cases neg
-    · simp only [Bool.false_eq_true, ↓reduceIte]; exact c2PfAdd8_len hM1l hM0l
-    · simp only [↓reduceIte]; exact c2PfSub8_len hM0l hM1l
+    · simp_ite
+      exact c2PfAdd8_len hM1l hM0l
+    · simp only [↓reduceIte]
+      exact c2PfSub8_len hM0l hM1l
   have ⟨hCl, hCm⟩ : C.length = 8 ∧
       limbs32Val C % p25519 = feMul (limbs32Val P.T) (limbs32Val (coreTblWords 3 h idx)) :=
     hC.symm ▸ feMul8_feMul hT ht3
@@ -809,13 +818,17 @@ private theorem ed4StepMadd_valid_equiv (h : Fin 2) (idx : Fin 32) (neg : Bool)
   have hFl : Feff.length = 8 := by
     rw [hFeff]
     cases neg
-    · simp only [Bool.false_eq_true, ↓reduceIte]; exact c2PfSub8_len hDl hCl
-    · simp only [↓reduceIte]; exact c2PfAdd8_len hDl hCl
+    · simp_ite
+      exact c2PfSub8_len hDl hCl
+    · simp only [↓reduceIte]
+      exact c2PfAdd8_len hDl hCl
   have hGl : Geff.length = 8 := by
     rw [hGeff]
     cases neg
-    · simp only [Bool.false_eq_true, ↓reduceIte]; exact c2PfAdd8_len hDl hCl
-    · simp only [↓reduceIte]; exact c2PfSub8_len hDl hCl
+    · simp_ite
+      exact c2PfAdd8_len hDl hCl
+    · simp only [↓reduceIte]
+      exact c2PfSub8_len hDl hCl
   have ⟨hX'l, hX'm⟩ : X'.length = 8 ∧
       limbs32Val X' % p25519 = feMul (limbs32Val Feff) (limbs32Val E) :=
     hX'.symm ▸ feMul8_feMul hFl hEl
@@ -841,47 +854,56 @@ private theorem ed4StepMadd_valid_equiv (h : Fin 2) (idx : Fin 32) (neg : Bool)
     (Feff := limbs32Val Feff) (Geff := limbs32Val Geff)
     (X3 := limbs32Val X') (Y3 := limbs32Val Y') (Z3 := limbs32Val Z') (T3 := limbs32Val T')
     (by
-      rw [hU0]; cases neg
-      · simp only [Bool.false_eq_true, ↓reduceIte, Ed4PointWords.toExtPoint]
+      rw [hU0]
+      cases neg
+      · simp_ite [Ed4PointWords.toExtPoint]
         exact (pfSub8_feSub hY hX).2.trans (feSub_mod_left_right _ _)
       · simp only [↓reduceIte, Ed4PointWords.toExtPoint]
         rw [(pfAdd8_feAdd hX hY).2]; unfold feAdd; rw [Nat.add_comm, Nat.add_mod])
     (by
-      rw [hU1]; cases neg
-      · simp only [Bool.false_eq_true, ↓reduceIte, Ed4PointWords.toExtPoint]
-        rw [(pfAdd8_feAdd hY hX).2]; unfold feAdd; rw [Nat.add_mod]
+      rw [hU1]
+      cases neg
+      · simp_ite [Ed4PointWords.toExtPoint]
+        rw [(pfAdd8_feAdd hY hX).2]
+        unfold feAdd
+        rw [Nat.add_mod]
       · simp only [↓reduceIte, Ed4PointWords.toExtPoint]
         exact (pfSub8_feSub hX hY).2.trans (feSub_mod_left_right _ _))
     hM0m hM1m
     (by
       rw [hE]
       cases neg
-      · simp only [Bool.false_eq_true, ↓reduceIte]; exact (pfSub8_feSub hM1l hM0l).2
+      · simp_ite
+        exact (pfSub8_feSub hM1l hM0l).2
       · simp only [↓reduceIte]; exact (pfAdd8_feAdd hM0l hM1l).2)
     (by
       rw [hH]
       cases neg
-      · simp only [Bool.false_eq_true, ↓reduceIte]; exact (pfAdd8_feAdd hM1l hM0l).2
+      · simp_ite
+        exact (pfAdd8_feAdd hM1l hM0l).2
       · simp only [↓reduceIte]; exact (pfSub8_feSub hM0l hM1l).2)
     (by
-      rw [hCm]; simp only [Ed4PointWords.toExtPoint]
+      rw [hCm]
+      simp only [Ed4PointWords.toExtPoint]
       exact feMul_mod_left _ _)
     (by rw [hDm]; simp only [Ed4PointWords.toExtPoint, feAdd]; rw [Nat.add_mod])
     (by
       rw [hFeff]
       cases neg
-      · simp only [Bool.false_eq_true, ↓reduceIte]; exact (pfSub8_feSub hDl hCl).2
+      · simp_ite
+        exact (pfSub8_feSub hDl hCl).2
       · simp only [↓reduceIte]; exact (pfAdd8_feAdd hDl hCl).2)
     (by
       rw [hGeff]
       cases neg
-      · simp only [Bool.false_eq_true, ↓reduceIte]; exact (pfAdd8_feAdd hDl hCl).2
+      · simp_ite
+        exact (pfAdd8_feAdd hDl hCl).2
       · simp only [↓reduceIte]; exact (pfSub8_feSub hDl hCl).2)
     hX'm hY'm hZ'm hT'm
   exact ⟨⟨hX'l, hY'l, hZ'l, hT'l⟩, ⟨hY, hM1l, hFl⟩, ⟨hX, hM0l, hGl⟩, hCl, hEl, hHl,
     hEd.1, hEd.2, hZtop⟩
 
-private theorem ed4CombDigit_equiv (bs : List (BitVec 32)) (h : Fin 2) (j : Nat) :
+private theorem ed4CombDigit_equiv (bs : L32) (h : Fin 2) (j : Nat) :
     let idx := ed4CombIdx bs h j
     let neg := c2CmdNeg bs h j
     let Q := if neg then Boot0.edPointNeg (ed4CombPoint h idx) else ed4CombPoint h idx
@@ -891,7 +913,7 @@ private theorem ed4CombDigit_equiv (bs : List (BitVec 32)) (h : Fin 2) (j : Nat)
     ⟨(combDecodeCmd 6 (combExtractBits 6 22 (limbs32Val bs) h.val j)).2,
       by dsimp only [combDecodeCmd]; split <;> omega⟩
   cases hneg : (combDecodeCmd 6 (combExtractBits 6 22 (limbs32Val bs) h.val j)).1
-  · simp only [Bool.false_eq_true, ↓reduceIte]
+  · simp_ite
     exact ⟨hQv, hQe⟩
   · simp only [↓reduceIte]
     have hVbase : edPointBase.Valid := (ed4CombPoint_valid_equiv 0 0).1 |> fun _ =>
@@ -901,10 +923,10 @@ private theorem ed4CombDigit_equiv (bs : List (BitVec 32)) (h : Fin 2) (j : Nat)
         (edPointNeg_congr hQv (edZMul_valid hVbase _) hQe)
         (extPointEquiv_symm (edZMul_neg_pub hVbase _))⟩
 
-private theorem ed4CombLoop_succ_eq (bs : List (BitVec 32)) (k : Nat) (P : Ed4PointWords)
-    (Pdbl : Ed4PointWords) (A B Gneg H' F' Eneg : List (BitVec 32))
-    (Phi : Ed4PointWords) (c0Hi : C0MaddIn) (c1Hi : C1MaddIn) (cHi eHi hHi : List (BitVec 32))
-    (Plo : Ed4PointWords) (c0Lo : C0MaddIn) (c1Lo : C1MaddIn) (cLo eLo hLo : List (BitVec 32))
+private theorem ed4CombLoop_succ_eq (bs : L32) (k : Nat) (P : Ed4PointWords)
+    (Pdbl : Ed4PointWords) (A B Gneg H' F' Eneg : L32)
+    (Phi : Ed4PointWords) (c0Hi : C0MaddIn) (c1Hi : C1MaddIn) (cHi eHi hHi : L32)
+    (Plo : Ed4PointWords) (c0Lo : C0MaddIn) (c1Lo : C1MaddIn) (cLo eLo hLo : L32)
     (Pf : Ed4PointWords) (l0 : List C0CombRoundIn) (l1 : List C1CombRoundIn)
     (l2 : List Core2CombRound) (l3 : List Core3CombRound)
     (hdbl : ed4StepDbl P = (Pdbl, A, B, Gneg, H', F', Eneg))
@@ -929,7 +951,7 @@ private theorem ed4CombLoop_succ_eq (bs : List (BitVec 32)) (k : Nat) (P : Ed4Po
   simp only []
   rw [hrec]
 
-private theorem ed4CombLoop_valid_equiv (bs : List (BitVec 32)) :
+private theorem ed4CombLoop_valid_equiv (bs : L32) :
     ∀ (k : Nat) (P : Ed4PointWords) (acc : Int),
       P.Valid → P.toExtPoint.Valid → P.toExtPoint.Equiv (edZMul acc edPointBase) →
       (P.Z.getD 7 0#32).toNat < 2 ^ 31 + 40 →
@@ -1004,7 +1026,7 @@ private theorem ed4CombLoop_valid_equiv (bs : List (BitVec 32)) :
 /-! ## 4. Phase 4 SafeGCD Loop Invariant (`divstep2Iter 590`) & Phase 5 Encoding -/
 
 private theorem c2SwarRoundMat_eq_divstepsN (is10 : Bool) (nB : Nat)
-    (hk : (if is10 then 10 else 15) = 5 * nB) (m f0 g0 : BitVec 32) :
+    (hk : (if is10 then 10 else 15) = 5 * nB) (m f0 g0 : W32) :
     let r := c2SwarRoundMat is10 m f0 g0
     let d := divstepsN_bv32 nB m f0 g0
     r.1 = d.1 ∧ r.2.2.2.1 = d.2.1 ∧ r.2.2.2.2.1 = d.2.2.1 ∧
@@ -1044,7 +1066,7 @@ private theorem sg_de_mod_step {p g0 c pw stepPow d e f g x y sVal out : Int}
 
 private theorem divstepsN_bv32_sound_op {nB nStep : Nat} (hn1 : 1 ≤ nB) (hn3 : nB ≤ 3)
     (hEq : nStep = 10 * nB) (m f g : Int) (hmLo : -(2 ^ 29 : Int) ≤ m) (hmHi : m ≤ 2 ^ 29)
-    (f0 g0 : BitVec 32)
+    (f0 g0 : W32)
     (hf0 : (f0.toNat : Int) % (2 ^ nStep : Int) = f % (2 ^ nStep : Int))
     (hg0 : (g0.toNat : Int) % (2 ^ nStep : Int) = g % (2 ^ nStep : Int)) :
     let (m', u, v, q, r) := divstepsN_bv32 nB (BitVec.ofInt 32 m) f0 g0
@@ -1095,13 +1117,13 @@ private theorem divstep2_590_end_op {g0 n590 : Nat} (hlt : g0 < 2 ^ 255)
   rw [← hn, hit] at h
   exact h
 
-private theorem ed4SgLoop_succ_eq (k : Nat) (m f0 g0 : BitVec 32)
-    (f g d e : List (BitVec 32))
-    (m' fh' gh' u v q r f0' g0' : BitVec 32) (f' g' d' e' : List (BitVec 32))
-    (stF : BitVec 32 × BitVec 32 × BitVec 32 ×
-      List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × List (BitVec 32))
+private theorem ed4SgLoop_succ_eq (k : Nat) (m f0 g0 : W32)
+    (f g d e : L32)
+    (m' fh' gh' u v q r f0' g0' : W32) (f' g' d' e' : L32)
+    (stF : W32 × W32 × W32 ×
+      L32 × L32 × L32 × L32)
     (s0 : List C0SgRoundIn) (s1 : List C1SgRoundIn)
-    (s2 : List (BitVec 32 × BitVec 32)) (s3 : List Core3SgRound)
+    (s2 : List (W32 × W32)) (s3 : List Core3SgRound)
     (hrm : c2SwarRoundMat false m f0 g0 = (m', fh', gh', u, v, q, r))
     (hf0' : f0' = sgLimb0 u v (f.getD 0 0#32) (f.getD 1 0#32) (g.getD 0 0#32) (g.getD 1 0#32))
     (hg0' : g0' = sgLimb0 q r (f.getD 0 0#32) (f.getD 1 0#32) (g.getD 0 0#32) (g.getD 1 0#32))
@@ -1123,7 +1145,7 @@ set_option maxRecDepth 2000 in
 private theorem ed4SgLoop_exact {g0Nat : Nat} (hgLt : g0Nat < 2 ^ 255) (hgNz : g0Nat % p25519 ≠ 0)
     (n570 : Nat) (hn570 : n570 = 30 * 19) :
     ∀ (k : Nat), k ≤ 19 →
-      ∀ (m f0 g0 : BitVec 32) (f g d e : List (BitVec 32)),
+      ∀ (m f0 g0 : W32) (f g d e : L32),
       let done := 19 - k
       let sD := mDivstep2N (30 * done) ⟨-1, (p25519 : Int), (g0Nat : Int), SwarMat.id⟩
       m = BitVec.ofInt 32 sD.m →
@@ -1178,7 +1200,8 @@ private theorem ed4SgLoop_exact {g0Nat : Nat} (hgLt : g0Nat < 2 ^ 255) (hgNz : g
     have hmBd : -(2 ^ 29 : Int) ≤ sD.m ∧ sD.m ≤ 2 ^ 29 := by
       have hab : iabs dn ≤ iabs 1 + 2 * ((30 * done : Nat) : Int) := hIterP.2.1
       have hsm : -(2 * sD.m + 1) = dn := hBY.2.2
-      unfold iabs at hab; omega
+      unfold iabs at hab
+      omega
     obtain ⟨n30, hn30⟩ : ∃ x : Nat, x = 30 := ⟨_, rfl⟩
     have hSwar := divstepsN_bv32_sound_op (nB := 3) (nStep := n30) (by decide) (by decide)
       hn30 sD.m sD.f sD.g hmBd.1 hmBd.2 f0 g0 (by rw [hn30]; exact hf0) (by rw [hn30]; exact hg0)
@@ -1209,14 +1232,17 @@ private theorem ed4SgLoop_exact {g0Nat : Nat} (hgLt : g0Nat < 2 ^ 255) (hgNz : g
       omega
     have hMatInv := mDivstep2N_matrix_invariant n30 sD.m sD.f sD.g hFodd
     have hMatInv1 : (2 : Int) ^ 30 * sStep.f = sStep.mat.u * sD.f + sStep.mat.v * sD.g := by
-      rw [← hn30]; exact hMatInv.2.1
+      rw [← hn30]
+      exact hMatInv.2.1
     have hMatInv2 : (2 : Int) ^ 30 * sStep.g = sStep.mat.q * sD.f + sStep.mat.r * sD.g := by
-      rw [← hn30]; exact hMatInv.2.2
+      rw [← hn30]
+      exact hMatInv.2.2
     have huvNat : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30 := by
-      rw [huI, hvI, ← hn30]; exact huvL1
+      rw [huI, hvI, ← hn30]
+      exact huvL1
     have hqrNat : q.toInt.natAbs + r.toInt.natAbs ≤ 2 ^ 30 := by
-      rw [hqI, hrI, ← hn30]; exact hqrL1
-    -- Limb bounds for next round (`done + 1`)
+      rw [hqI, hrI, ← hn30]
+      exact hqrL1
     obtain ⟨dNxt, hdNxt⟩ : ∃ x : Nat, x = done + 1 := ⟨_, rfl⟩
     have hbNxt := divstep2_590_bounds_op hgLt hgNz dNxt (by rw [hdNxt]; omega)
     have hBYnxt := mDivstep2N_to_by g0Nat (30 * dNxt)
@@ -1227,17 +1253,21 @@ private theorem ed4SgLoop_exact {g0Nat : Nat} (hgLt : g0Nat < 2 ^ 255) (hgNz : g
     have hsfNxt : sStep.f = fn1 := by
       have h1 : (mDivstep2N (30 * dNxt) ⟨-1, (p25519 : Int), (g0Nat : Int), SwarMat.id⟩).f = fn1 :=
         hBYnxt.1
-      rw [hdNxt, hNextEq] at h1; exact h1
+      rw [hdNxt, hNextEq] at h1
+      exact h1
     have hsgNxt : sStep.g = gn1 := by
       have h1 : (mDivstep2N (30 * dNxt) ⟨-1, (p25519 : Int), (g0Nat : Int), SwarMat.id⟩).g = gn1 :=
         hBYnxt.2.1
-      rw [hdNxt, hNextEq] at h1; exact h1
+      rw [hdNxt, hNextEq] at h1
+      exact h1
     have hDoneNext : 19 - k = done + 1 := by omega
     have hnLe8 : ed4SgN (k + 1) ≤ 8 := Nat.min_le_right _ 8
     have hnGe2 : 2 ≤ ed4SgN (k + 1) := by unfold ed4SgN; omega
     have hnMono : ed4SgN k ≤ ed4SgN (k + 1) := by unfold ed4SgN; omega
     have hnNextEq : ed4SgN k = min ((19 - (done + 1)) / 2 + 2) 8 := by
-      unfold ed4SgN; congr 1; omega
+      unfold ed4SgN
+      congr 1
+      omega
     have hf01 : sD.f % (2 ^ 62 : Int) =
         (((f.getD 0 0#32).toNat + 2 ^ 32 * (f.getD 1 0#32).toNat : Nat) : Int) % (2 ^ 62 : Int) :=
           by
@@ -1284,7 +1314,7 @@ private theorem ed4SgLoop_exact {g0Nat : Nat} (hgLt : g0Nat < 2 ^ 255) (hgNz : g
         ⟨sStep.g, by rw [hqI, hrI]; exact hMatInv2.symm⟩
       rw [hqI, hrI, ← hMatInv2, Int.mul_ediv_cancel_left sStep.g (by decide)] at h
       rw [h, Int.emod_emod]
-    have hMod30 : ∀ (w : BitVec 32) (x : Int),
+    have hMod30 : ∀ (w : W32) (x : Int),
         (w.toNat : Int) % (2 ^ 32 : Int) = x % (2 ^ 32 : Int) →
         (w.toNat : Int) % (2 ^ 30 : Int) = x % (2 ^ 30 : Int) := fun w x h => by
       have hdvd : (2 ^ 30 : Int) ∣ (2 ^ 32 : Int) := ⟨4, by omega⟩
@@ -1303,7 +1333,8 @@ private theorem ed4SgLoop_exact {g0Nat : Nat} (hgLt : g0Nat < 2 ^ 255) (hgNz : g
         (2 : Int) ^ (32 * (ed4SgN (k + 1)) + 31) := by
       have hExpLe : 32 * (min ((19 - (done + 1)) / 2 + 2) 8 + 1) - 1 ≤ 32 * ed4SgN (k + 1) + 31 :=
         by
-        rw [← hnNextEq]; omega
+        rw [← hnNextEq]
+        omega
       have h := Int.ofNat_le.mpr (Nat.pow_le_pow_right (by omega : 0 < 2) hExpLe)
       simpa only [Int.natCast_pow, show ((2 : Nat) : Int) = 2 from rfl] using h
     have hFnBd := int_bounds_of_iabs_lt hbNxt.1 hPowN
@@ -1311,7 +1342,8 @@ private theorem ed4SgLoop_exact {g0Nat : Nat} (hgLt : g0Nat < 2 ^ 255) (hgNz : g
     have hFnBdNext := int_bounds_of_iabs_lt hbNxt.1 (Int.le_refl _)
     have hGnBdNext := int_bounds_of_iabs_lt hbNxt.2 (Int.le_refl _)
     have hExpEq : 32 * (min ((19 - (done + 1)) / 2 + 2) 8 + 1) - 1 = 32 * ed4SgN k + 31 := by
-      rw [← hnNextEq]; omega
+      rw [← hnNextEq]
+      omega
     rw [hExpEq] at hFnBdNext hGnBdNext
     have hTakeLen : (f.take (ed4SgN (k + 1) + 1)).length - 1 = ed4SgN (k + 1) := by
       rw [List.length_take, hfl, Nat.min_eq_left (by omega : ed4SgN (k + 1) + 1 ≤ 9),
@@ -1324,36 +1356,45 @@ private theorem ed4SgLoop_exact {g0Nat : Nat} (hgLt : g0Nat < 2 ^ 255) (hgNz : g
       (by simp [hfl, hgl]) (by simp [hfl]; omega) hqrNat
       (by rw [hgDiv, hsgNxt, hTakeLen]; exact hGnBd.1)
       (by rw [hgDiv, hsgNxt, hTakeLen]; exact hGnBd.2)
-    rw [hfDiv] at hfUpd; rw [hgDiv] at hgUpd
+    rw [hfDiv] at hfUpd
+    rw [hgDiv] at hgUpd
     have hfUpdLen : (sgUpdateFg u v (f.take (ed4SgN (k + 1) + 1))
       (g.take (ed4SgN (k + 1) + 1))).length =
         ed4SgN (k + 1) + 1 := by
-      rw [hfUpd.1, List.length_take, hfl]; omega
+      rw [hfUpd.1, List.length_take, hfl]
+      omega
     have hgUpdLen : (sgUpdateFg q r (f.take (ed4SgN (k + 1) + 1))
       (g.take (ed4SgN (k + 1) + 1))).length =
         ed4SgN (k + 1) + 1 := by
-      rw [hgUpd.1, List.length_take, hfl]; omega
+      rw [hgUpd.1, List.length_take, hfl]
+      omega
     have hf'Len : (sgUpdateFg u v (f.take (ed4SgN (k + 1) + 1)) (g.take (ed4SgN (k + 1) + 1)) ++
         f.drop (ed4SgN (k + 1) + 1)).length = 9 := by
-      simp [hfUpdLen, hfl]; omega
+      simp [hfUpdLen, hfl]
+      omega
     have hg'Len : (sgUpdateFg q r (f.take (ed4SgN (k + 1) + 1)) (g.take (ed4SgN (k + 1) + 1)) ++
         g.drop (ed4SgN (k + 1) + 1)).length = 9 := by
-      simp [hgUpdLen, hgl]; omega
+      simp [hgUpdLen, hgl]
+      omega
     have hExpSub : 32 * (ed4SgN k + 1 - 1) + 31 = 32 * ed4SgN k + 31 := by omega
     have hf'Take : limbsSigned ((sgUpdateFg u v (f.take (ed4SgN (k + 1) + 1))
         (g.take (ed4SgN (k + 1) + 1)) ++
           f.drop (ed4SgN (k + 1) + 1)).take (ed4SgN k + 1)) = sStep.f := by
       rw [List.take_append_of_le_length (by omega), ← hfUpd.2]
       refine limbsSigned_take_of_bounds (by omega) (by rw [hfUpdLen]; omega) ?_ ?_
-      · rw [hfUpd.2, hsfNxt, hExpSub]; exact hFnBdNext.1
-      · rw [hfUpd.2, hsfNxt, hExpSub]; exact hFnBdNext.2
+      · rw [hfUpd.2, hsfNxt, hExpSub]
+        exact hFnBdNext.1
+      · rw [hfUpd.2, hsfNxt, hExpSub]
+        exact hFnBdNext.2
     have hg'Take : limbsSigned ((sgUpdateFg q r (f.take (ed4SgN (k + 1) + 1))
         (g.take (ed4SgN (k + 1) + 1)) ++
           g.drop (ed4SgN (k + 1) + 1)).take (ed4SgN k + 1)) = sStep.g := by
       rw [List.take_append_of_le_length (by omega), ← hgUpd.2]
       refine limbsSigned_take_of_bounds (by omega) (by rw [hgUpdLen]; omega) ?_ ?_
-      · rw [hgUpd.2, hsgNxt, hExpSub]; exact hGnBdNext.1
-      · rw [hgUpd.2, hsgNxt, hExpSub]; exact hGnBdNext.2
+      · rw [hgUpd.2, hsgNxt, hExpSub]
+        exact hGnBdNext.1
+      · rw [hgUpd.2, hsgNxt, hExpSub]
+        exact hGnBdNext.2
     have hdUpd := sgUpdateDeBv_exact u v d e hdl hel hdb heb huvNat
     have heUpd := sgUpdateDeBv_exact q r d e hdl hel hdb heb hqrNat
     have hPowStep : (2 ^ (30 * done) : Int) * (2 ^ 30 : Int) = (2 ^ (30 * (done + 1)) : Int) := by
@@ -1405,16 +1446,16 @@ private theorem constInv2_590_mul_pow590 :
   simpa only [Int.ofNat_eq_natCast, Int.natCast_emod, Int.natCast_mul, Int.natCast_pow,
     show ((2 : Nat) : Int) = 2 from rfl, show ((1 : Nat) : Int) = 1 from rfl] using h
 
-private theorem ed4Phase4_exact {zWords : List (BitVec 32)} (hzLen : zWords.length = 8)
+private theorem ed4Phase4_exact {zWords : L32} (hzLen : zWords.length = 8)
     (hzTop : (zWords.getD 7 0#32).toNat < 2 ^ 31 + 40) (hzNz : limbs32Val zWords % p25519 ≠ 0)
-    (zf : List (BitVec 32)) (hzf : zf = c2FoldZ zWords)
-    (m19 f019 g019 : BitVec 32) (f19 g19 d19 e19 : List (BitVec 32))
+    (zf : L32) (hzf : zf = c2FoldZ zWords)
+    (m19 f019 g019 : W32) (f19 g19 d19 e19 : L32)
     (sg0 : List C0SgRoundIn) (sg1 : List C1SgRoundIn)
-    (sg2 : List (BitVec 32 × BitVec 32)) (sg3 : List Core3SgRound)
+    (sg2 : List (W32 × W32)) (sg3 : List Core3SgRound)
     (hL : ed4SgLoop 19 0xffffffff#32 0xffffffed#32 (zf.getD 0 0#32)
       (p25519Words ++ [0#32]) (zf ++ [0#32]) c0ZeroWords c2ConstInv2Words =
       ((m19, f019, g019, f19, g19, d19, e19), sg0, sg1, sg2, sg3))
-    (m20 f020 g020 u20 v20 q20 r20 : BitVec 32)
+    (m20 f020 g020 u20 v20 q20 r20 : W32)
     (hrm20 : c2SwarRoundMat true m19 f019 g019 = (m20, f020, g020, u20, v20, q20, r20)) :
     let d20 := sgUpdateDeBv u20 v20 d19 e19
     let fSign := (sgUpdateFg u20 v20 (f19.take 3) (g19.take 3)).getLastD 0#32
@@ -1429,8 +1470,8 @@ private theorem ed4Phase4_exact {zWords : List (BitVec 32)} (hzLen : zWords.leng
   rw [← hzf] at hzfLen hzfLt hzfMod
   let g0Nat := limbs32Val zf
   have hgNz : g0Nat % p25519 ≠ 0 := by rw [hzfMod]; exact hzNz
-  obtain ⟨mInit, hmInit⟩ : ∃ x : BitVec 32, x = 0xffffffff#32 := ⟨_, rfl⟩
-  obtain ⟨fInit, hfInit⟩ : ∃ x : BitVec 32, x = 0xffffffed#32 := ⟨_, rfl⟩
+  obtain ⟨mInit, hmInit⟩ : ∃ x : W32, x = 0xffffffff#32 := ⟨_, rfl⟩
+  obtain ⟨fInit, hfInit⟩ : ∃ x : W32, x = 0xffffffed#32 := ⟨_, rfl⟩
   obtain ⟨n570, hn570⟩ : ∃ x : Nat, x = 30 * 19 := ⟨_, rfl⟩
   obtain ⟨n590, hn590⟩ : ∃ x : Nat, x = 590 := ⟨_, rfl⟩
   have h570_20 : n570 + 20 = n590 := by rw [hn570, hn590]
@@ -1443,24 +1484,31 @@ private theorem ed4Phase4_exact {zWords : List (BitVec 32)} (hzLen : zWords.leng
     (by decide) (by simp [hzfLen]) (by decide) c2ConstInv2Words_len
     (by
       have h0 : 30 * (19 - 19) = 0 := rfl
-      rw [h0]; dsimp only [mDivstep2N]
+      rw [h0]
+      dsimp only [mDivstep2N]
       have h1 : (p25519Words ++ [0#32]).take (ed4SgN 19 + 1) = p25519Words ++ [0#32] := by decide
       rw [h1, limbsSigned_append_zero, limbs32Val_p25519Words]; rfl)
     (by
       have h0 : 30 * (19 - 19) = 0 := rfl
-      rw [h0]; dsimp only [mDivstep2N]
+      rw [h0]
+      dsimp only [mDivstep2N]
       have h1 : (zf ++ [0#32]).take (ed4SgN 19 + 1) = zf ++ [0#32] := by
-        rw [List.take_of_length_le]; simp [hzfLen, ed4SgN]
+        rw [List.take_of_length_le]
+        simp [hzfLen, ed4SgN]
       rw [h1, limbsSigned_append_zero])
     (by
       have h0 : 30 * (19 - 19) = 0 := rfl
-      rw [h0, hfInit]; dsimp only [mDivstep2N]; unfold p25519
-      rw [show (0xffffffed#32 : BitVec 32).toNat = 2 ^ 32 - 19 by decide]; omega)
+      rw [h0, hfInit]
+      dsimp only [mDivstep2N]
+      unfold p25519
+      rw [show (0xffffffed#32 : W32).toNat = 2 ^ 32 - 19 by decide]; omega)
     (by
       have h0 : 30 * (19 - 19) = 0 := rfl
-      rw [h0]; dsimp only [mDivstep2N, g0Nat]
+      rw [h0]
+      dsimp only [mDivstep2N, g0Nat]
       rcases hzf0 : zf with _ | ⟨z0, rest⟩
-      · rw [hzf0] at hzfLen; simp at hzfLen
+      · rw [hzf0] at hzfLen
+        simp at hzfLen
       · simp only [limbs32Val, List.getD, List.getElem?_cons_zero, Option.getD_some,
           Int.natCast_add, Int.natCast_mul]
         rw [show ((2 ^ 32 : Nat) : Int) * (limbs32Val rest : Int) =
@@ -1485,12 +1533,14 @@ private theorem ed4Phase4_exact {zWords : List (BitVec 32)} (hzLen : zWords.leng
     (by omega) (by unfold p25519; omega)
   have hBY19 := mDivstep2N_to_by g0Nat n570
   rcases hit19 : divstep2Iter n570 1 (p25519 : Int) (g0Nat : Int) with ⟨d19i, f19i, g19i, m19i⟩
-  rw [hit19] at hIter19 hBY19; dsimp only at hIter19 hBY19
+  rw [hit19] at hIter19 hBY19
+  dsimp only at hIter19 hBY19
   have hm19Bd : -(2 ^ 29 : Int) ≤ s19.m ∧ s19.m ≤ 2 ^ 29 := by
     have := hIter19.2.1; have hsm : -(2 * s19.m + 1) = d19i := hBY19.2.2
     have hnLe : n570 = 570 := hn570
-    unfold iabs at this; omega
-  have hMod20 : ∀ (w : BitVec 32) (x : Int),
+    unfold iabs at this
+    omega
+  have hMod20 : ∀ (w : W32) (x : Int),
       (w.toNat : Int) % (2 ^ 30 : Int) = x % (2 ^ 30 : Int) →
       (w.toNat : Int) % (2 ^ 20 : Int) = x % (2 ^ 20 : Int) := fun w x h => by
     have hdvd : (2 ^ 20 : Int) ∣ (2 ^ 30 : Int) := ⟨2 ^ 10, by omega⟩
@@ -1517,7 +1567,8 @@ private theorem ed4Phase4_exact {zWords : List (BitVec 32)} (hzLen : zWords.leng
   have hs20f : s20.f = f590i := by
     have h1 : (mDivstep2N n590 ⟨-1, (p25519 : Int), (g0Nat : Int), SwarMat.id⟩).f = f590i :=
       hBY590.1
-    rw [← h570_20, ← hn20, hComp20] at h1; exact h1
+    rw [← h570_20, ← hn20, hComp20] at h1
+    exact h1
   have huv20Nat : u20.toInt.natAbs + v20.toInt.natAbs ≤ 2 ^ 30 := by
     have hle : 2 ^ n20 ≤ 2 ^ 30 := by
       rw [hn20]; exact Nat.pow_le_pow_right (by omega) (by omega)
@@ -1526,7 +1577,8 @@ private theorem ed4Phase4_exact {zWords : List (BitVec 32)} (hzLen : zWords.leng
   have hMatInv20 := mDivstep2N_matrix_invariant n20 s19.m s19.f s19.g (by
     have h1 : s19.f = f19i := hBY19.1; have h2 : f19i % 2 = 1 := hIter19.2.2.1; omega)
   have hMatInv20_1 : (2 : Int) ^ 20 * s20.f = s20.mat.u * s19.f + s20.mat.v * s19.g := by
-    rw [← hn20]; exact hMatInv20.2.1
+    rw [← hn20]
+    exact hMatInv20.2.1
   have hd20Upd := sgUpdateDeBv_exact u20 v20 d19 e19 hd19l he19l hd19b he19b huv20Nat
   have hd20Mod : ((limbs32Val (sgUpdateDeBv u20 v20 d19 e19) : Int) * (g0Nat : Int))
     % (p25519 : Int) =
@@ -1541,8 +1593,10 @@ private theorem ed4Phase4_exact {zWords : List (BitVec 32)} (hzLen : zWords.leng
       if f590i = 1 then 0 else -1 := by
     rw [hf19s, hg19s, hu20I, hv20I, ← hMatInv20_1, hs20f]
     rcases hConv2.1 with h1 | hm1
-    · rw [h1]; decide
-    · rw [hm1]; decide
+    · rw [h1]
+      decide
+    · rw [hm1]
+      decide
   have hPow95 : (1 : Int) ≤ (2 : Int) ^ (32 * (min 3 9 - 1) + 31) := by
     have : (0 : Int) < (2 : Int) ^ (32 * (min 3 9 - 1) + 31) := Int.pow_pos (by omega)
     omega
@@ -1552,7 +1606,8 @@ private theorem ed4Phase4_exact {zWords : List (BitVec 32)} (hzLen : zWords.leng
     (by rw [hfSignEd]; simp only [List.length_take, hf19l]; split <;> omega)
   rw [hfSignEd] at hfUpd20
   have hfUpd20Len : (sgUpdateFg u20 v20 (f19.take 3) (g19.take 3)).length = 3 := by
-    rw [hfUpd20.1, List.length_take, hf19l]; rfl
+    rw [hfUpd20.1, List.length_take, hf19l]
+    rfl
   have hfSignEq : ((sgUpdateFg u20 v20 (f19.take 3) (g19.take 3)).getLastD 0#32).sshiftRight 31 =
       if f590i = 1 then 0#32 else 0xffffffff#32 := by
     have hval := hfUpd20.2
@@ -1567,12 +1622,17 @@ private theorem ed4Phase4_exact {zWords : List (BitVec 32)} (hzLen : zWords.leng
     rcases hConv2.1 with h1 | hm1
     · rw [h1, ite_eq_left rfl] at hval ⊢
       have hw2_0 : w2 = 0#32 := by
-        apply BitVec.eq_of_toInt_eq; change w2.toInt = 0; omega
-      rw [hw2_0]; rfl
+        apply BitVec.eq_of_toInt_eq
+        change w2.toInt = 0
+        omega
+      rw [hw2_0]
+      rfl
     · rw [hm1, ite_eq_right (by omega : (-1 : Int) ≠ 1)] at hval ⊢
       have hw2_m1 : w2 = 0xffffffff#32 := by
-        apply BitVec.eq_of_toInt_eq; change w2.toInt = -1; omega
-      rw [hw2_m1]; exact (by decide : (0xffffffff#32 : BitVec 32).sshiftRight 31 = 0xffffffff#32)
+        apply BitVec.eq_of_toInt_eq
+        change w2.toInt = -1
+        omega
+      rw [hw2_m1]; exact (by decide : (0xffffffff#32 : W32).sshiftRight 31 = 0xffffffff#32)
   have ⟨hdFrzL, hdFrzV⟩ := feFreeze8_exact hd20Upd.1
   have hpeqB : LeanQbe.T.Examples.Bignum.p25519 = p25519 := rfl
   rw [hpeqB] at hdFrzV
@@ -1603,7 +1663,7 @@ private theorem ed4Phase4_exact {zWords : List (BitVec 32)} (hzLen : zWords.leng
     rw [← Int.natCast_emod, Int.toNat_natCast] at hEq
     exact hEq
   · simp only [hm1, show (-1 : Int) ≠ 1 by omega, ↓reduceIte,
-      show (0xffffffff#32 : BitVec 32) ≠ 0#32 from by decide]
+      show (0xffffffff#32 : W32) ≠ 0#32 from by decide]
     rw [← hzfMod]
     have hpSubMod : (limbs32Val
       (pfSub8 p25519Words (feFreeze8 (sgUpdateDeBv u20 v20 d19 e19))) : Int) %
@@ -1650,22 +1710,20 @@ public section
 
 /-! ## 5. Headline Lockstep Validity & End-to-End Spec Correctness (`r < 2^256`) -/
 
-/-- Non-unfolding structural characterization of `ed4BuildWitnesses rWords` (prevents kernel
-unrolling of `ed4CombLoop 21` and `ed4SgLoop 19` in downstream lockstep proofs). -/
-theorem ed4BuildWitnesses_unfold (rWords : List (BitVec 32))
-    (bs : List (BitVec 32)) (idx21 idxLo21 : Fin 32) (negLo21 : Bool)
-    (ymx21 ypx21 e21 h21 xInit yInit tInit : List (BitVec 32))
+theorem ed4BuildWitnesses_unfold (rWords : L32)
+    (bs : L32) (idx21 idxLo21 : Fin 32) (negLo21 : Bool)
+    (ymx21 ypx21 e21 h21 xInit yInit tInit : L32)
     (pInit p21 pEnd : Ed4PointWords)
-    (c0Lo21 : C0MaddIn) (c1Lo21 : C1MaddIn) (cLo21 eLo21 hLo21 : List (BitVec 32))
+    (c0Lo21 : C0MaddIn) (c1Lo21 : C1MaddIn) (cLo21 eLo21 hLo21 : L32)
     (cr0 : List C0CombRoundIn) (cr1 : List C1CombRoundIn)
     (cr2 : List Core2CombRound) (cr3 : List Core3CombRound)
-    (zf : List (BitVec 32))
-    (m19 f019 g019 : BitVec 32) (f19 g19 d19 e19 : List (BitVec 32))
+    (zf : L32)
+    (m19 f019 g019 : W32) (f19 g19 d19 e19 : L32)
     (sg0 : List C0SgRoundIn) (sg1 : List C1SgRoundIn)
-    (sg2 : List (BitVec 32 × BitVec 32)) (sg3 : List Core3SgRound)
-    (m20 f020 g020 u20 v20 q20 r20 : BitVec 32)
-    (d20 : List (BitVec 32)) (fSign : BitVec 32) (dFrz pSubD zInv : List (BitVec 32))
-    (xRaw yRaw xFrz yFrz encR : List (BitVec 32))
+    (sg2 : List (W32 × W32)) (sg3 : List Core3SgRound)
+    (m20 f020 g020 u20 v20 q20 r20 : W32)
+    (d20 : L32) (fSign : W32) (dFrz pSubD zInv : L32)
+    (xRaw yRaw xFrz yFrz encR : L32)
     (hbs : bs = c2BuildCombWords rWords)
     (hidx21 : idx21 = ed4CombIdx bs 1 21)
     (hymx : ymx21 = coreTblWords 0 1 idx21)
@@ -1727,13 +1785,7 @@ theorem ed4BuildWitnesses_unfold (rWords : List (BitVec 32))
   rw [← hd20, ← hfSign, ← hdFrz, ← hpSubD, ← hzInv, ← hxRaw, ← hyRaw, ← hxFrz, ← hyFrz, ← hencR,
     eidx21, eypx, eymx, ee21, eh21]
 
-/-- **Headline (`ed4BuildWitnesses_valid_and_spec`):**
-For ANY 8-word little-endian scalar `rWords` (`r < 2^256`, unrestricted), the synchronized 4-core
-witness bundle `b := ed4BuildWitnesses rWords` satisfies:
-1. All 4 core witness validity predicates (`b.c0.Valid`, `b.c1.Valid`, `b.c2.Valid`, `b.c3.Valid`),
-2. `c2CmdNeg (c2BuildCombWords rWords) 1 21 = false` (Phase 2a sign is unconditionally `+`), and
-3. **`b.encR = edScalarmultBaseSpecWords rWords`** (exact RFC 8032 `[r]B` encoding)! -/
-theorem ed4BuildWitnesses_valid_and_spec (rWords : List (BitVec 32)) (hr : rWords.length = 8) :
+theorem ed4BuildWitnesses_valid_and_spec (rWords : L32) (hr : rWords.length = 8) :
     let b := ed4BuildWitnesses rWords
     b.c0.Valid ∧ b.c1.Valid ∧ b.c2.Valid ∧ b.c3.Valid ∧
     c2CmdNeg (c2BuildCombWords rWords) 1 21 = false ∧
@@ -1744,7 +1796,9 @@ theorem ed4BuildWitnesses_valid_and_spec (rWords : List (BitVec 32)) (hr : rWord
   have ⟨hbsLen, hbsVal⟩ := c2BuildCombWords_exact rWords hr
   have ⟨hHorner, hNeg21⟩ := ed4Comb2x6_reconstruct_all256 (limbs32Val rWords) hrLt
   have hNeg21' : c2CmdNeg (c2BuildCombWords rWords) 1 21 = false := by
-    unfold c2CmdNeg; rw [hbsVal]; exact hNeg21
+    unfold c2CmdNeg
+    rw [hbsVal]
+    exact hNeg21
   obtain ⟨bs, hbs⟩ : ∃ x, x = c2BuildCombWords rWords := ⟨_, rfl⟩
   obtain ⟨idx21, hidx21⟩ : ∃ x, x = ed4CombIdx bs 1 21 := ⟨_, rfl⟩
   obtain ⟨ymx21, hymx⟩ : ∃ x, x = coreTblWords 0 1 idx21 := ⟨_, rfl⟩
@@ -1783,16 +1837,18 @@ theorem ed4BuildWitnesses_valid_and_spec (rWords : List (BitVec 32)) (hr : rWord
     (Z := limbs32Val pInit.Z) (T := limbs32Val pInit.T)
     (by
       change limbs32Val xInit % p25519 = _
-      rw [hxIM]; simp only [c0TwoWords, limbs32Val, feAdd, feMul]
-      have h2 : (2#32 : BitVec 32).toNat = 2 := rfl
-      rw [h2, show (0#32 : BitVec 32).toNat = 0 from rfl]; simp only [Nat.mul_zero, Nat.add_zero]
+      rw [hxIM]
+      simp only [c0TwoWords, limbs32Val, feAdd, feMul]
+      have h2 : (2#32 : W32).toNat = 2 := rfl
+      rw [h2, show (0#32 : W32).toNat = 0 from rfl]; simp only [Nat.mul_zero, Nat.add_zero]
       rw [Nat.mul_mod, he21M, Nat.mod_eq_of_lt (by unfold p25519; omega : 2 < p25519),
         Nat.two_mul, hymx, hypx])
     (by
       change limbs32Val yInit % p25519 = _
-      rw [hyIM]; simp only [c1TwoWords, limbs32Val, feAdd, feMul]
-      have h2 : (2#32 : BitVec 32).toNat = 2 := rfl
-      rw [h2, show (0#32 : BitVec 32).toNat = 0 from rfl]; simp only [Nat.mul_zero, Nat.add_zero]
+      rw [hyIM]
+      simp only [c1TwoWords, limbs32Val, feAdd, feMul]
+      have h2 : (2#32 : W32).toNat = 2 := rfl
+      rw [h2, show (0#32 : W32).toNat = 0 from rfl]; simp only [Nat.mul_zero, Nat.add_zero]
       rw [Nat.mul_mod, hh21M, Nat.mod_eq_of_lt (by unfold p25519; omega : 2 < p25519),
         Nat.two_mul, hymx, hypx]; rfl)
     (by
@@ -1800,15 +1856,19 @@ theorem ed4BuildWitnesses_valid_and_spec (rWords : List (BitVec 32)) (hr : rWord
       exact Nat.mod_eq_of_lt (by unfold p25519; omega))
     (by
       change limbs32Val tInit % p25519 = _
-      rw [htIM]; unfold feMul
+      rw [htIM]
+      unfold feMul
       rw [Nat.mul_mod, he21M, hh21M, hymx, hypx])
   have hInitZ : pInit.toExtPoint.Equiv (edZMul (combDigit 6 22 (limbs32Val bs) 1 21) edPointBase) :=
     by
     have hD21 : combDigit 6 22 (limbs32Val bs) 1 21 = combTableVal 6 22 1 idx21.val := by
-      unfold combDigit; rw [hidx21]; dsimp only [ed4CombIdx]
+      unfold combDigit
+      rw [hidx21]
+      dsimp only [ed4CombIdx]
       have hneg : (combDecodeCmd 6 (combExtractBits 6 22 (limbs32Val bs) 1 21)).1 = false := by
         simpa only [c2CmdNeg, ← hbs, Fin.val_one] using hNeg21'
-      rw [hneg]; rfl
+      rw [hneg]
+      rfl
     rw [hD21]
     exact extPointEquiv_trans hQ21V hInitEd.2 hQ21E
   obtain ⟨idxLo21, hidxLo⟩ : ∃ x, x = ed4CombIdx bs 0 21 := ⟨_, rfl⟩
@@ -1884,15 +1944,16 @@ theorem ed4BuildWitnesses_valid_and_spec (rWords : List (BitVec 32)) (hr : rWord
     obtain ⟨y0, y1, y2, y3, y4, y5, y6, y7, hyf⟩ := c2ListEq8 hyFrzL
     rw [hyf]
     rcases hxf : xFrz with _ | ⟨x0, xrest⟩; · rw [hxf] at hxFrzL; simp at hxFrzL
-    have hSplitY : ∀ w : BitVec 32,
+    have hSplitY : ∀ w : W32,
         limbs32Val [y0, y1, y2, y3, y4, y5, y6, w] =
           limbs32Val [y0, y1, y2, y3, y4, y5, y6] + 2 ^ 224 * w.toNat := fun w => by
-      have h7 : ([y0, y1, y2, y3, y4, y5, y6] : List (BitVec 32)).length = 7 := rfl
+      have h7 : ([y0, y1, y2, y3, y4, y5, y6] : L32).length = 7 := rfl
       have heq : [y0, y1, y2, y3, y4, y5, y6, w] = [y0, y1, y2, y3, y4, y5, y6] ++ [w] := rfl
       rw [heq, X25519_1Bio.limbs32Val_append, h7]
       simp only [limbs32Val, Nat.mul_zero, Nat.add_zero]
     have hyLtP : limbs32Val [y0, y1, y2, y3, y4, y5, y6, y7] < p25519 := by
-      rw [← hyf, hyFrzV]; exact Nat.mod_lt _ p25519_pos
+      rw [← hyf, hyFrzV]
+      exact Nat.mod_lt _ p25519_pos
     have hy7Lt : y7.toNat < 2 ^ 31 := by
       rw [hSplitY] at hyLtP; have hp : p25519 = 2 ^ 255 - 19 := rfl; omega
     have hor := bv32_or_shl31_toNat y7 x0 hy7Lt
@@ -1905,10 +1966,12 @@ theorem ed4BuildWitnesses_valid_and_spec (rWords : List (BitVec 32)) (hr : rWord
   have hEncSpec := ed4Phase5_encode_eq_spec rWords encR
     hpEndV hpEndSpec hzInvEq
     (by
-      rw [hxFrzV, hxRawM]; simp only [Ed4PointWords.toExtPoint]
+      rw [hxFrzV, hxRawM]
+      simp only [Ed4PointWords.toExtPoint]
       exact feMul_mod_left _ _)
     (by
-      rw [hyFrzV, hyRawM]; simp only [Ed4PointWords.toExtPoint]
+      rw [hyFrzV, hyRawM]
+      simp only [Ed4PointWords.toExtPoint]
       exact feMul_mod_left _ _)
     hEncLen hEncVal
   have hUnf := ed4BuildWitnesses_unfold rWords bs idx21 idxLo21 negLo21
@@ -1928,7 +1991,9 @@ theorem ed4BuildWitnesses_valid_and_spec (rWords : List (BitVec 32)) (hr : rWord
   intro r hrm
   rcases List.mem_append.mp hrm with h1 | h2
   · exact hsg0V r h1
-  · simp only [List.mem_singleton] at h2; rw [h2]; rfl
+  · simp only [List.mem_singleton] at h2
+    rw [h2]
+    rfl
 
 end
 

@@ -8,20 +8,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.Shar
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.RodataCert
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.StepEngine
 
-/-!
-# Core 1 Scalar Odd-Adjust & 2×6 Comb Command Extractor (`Ed25519_3Bio.Core1Comb`)
-
-Zero-Kraken-TCB `CoreIoExec` verification of Core 1's pure scalar preprocessing and comb-digit
-extraction routines (`ed25519_3core_c1.S`):
-1. `readWords_rodata8`: generic `.rodata` 8-word loader from `coreImemLoaded c im`.
-2. `.Lc1_odd` (`0x0586..0x05d2`): constant-time odd-adjust `k = r + ((r & 1) - 1) & L` fused
-   with `>> 1` and top sentinel `b[8] = 128`, producing exact 9-word `combBits 264 (oddAdjustL r)`.
-3. `c1_get_both_cmds` (`0x052a..0x057e`): extracts 6-bit comb slices for `h ∈ {1, 0}` at column
-   `j < 22`, encoding `(neg, idx)` into 32-bit command words `combCmdWord h b j`.
-
-Both routines have 100% secret-independent, purely `.pure` PC traces.
--/
-
 set_option autoImplicit false
 set_option exponentiation.threshold 600
 
@@ -39,10 +25,9 @@ open LeanQbe.T.Examples.Crypto.Ed25519 (edL)
 
 /-! ## 1. Generic `.rodata` Slice Loader, Pure Command-Word Spec, & Exact PC Traces -/
 
-/-- Any 8-word slice at word offset `off` inside `.rodata` of core `c` reads directly from `im`. -/
 theorem readWords_rodata8 (c : Fin 3) (im : Imem) (off : Nat)
     (hload : coreImemLoaded c im) (hlt : off + 8 ≤ coreRodataLen c) :
-    readWords im (BitVec.ofNat 32 (coreRodataBase c + 4 * off)) 8 =
+    readWords im (w32 (coreRodataBase c + 4 * off)) 8 =
       ((imgOfCore c).rodataWords.drop off).take 8 := by
   have hBaseLt : coreRodataBase c + 4 * (off + 8) ≤ 0x1000 := by
     have h1 := coreImageWords_le_stackWord c
@@ -58,20 +43,17 @@ theorem readWords_rodata8 (c : Fin 3) (im : Imem) (off : Nat)
       rw [readWords_length] at hk1
       exact hk1
     rw [readWords_getElem im _ 8 k hk (by simp only [BitVec.toNat_ofNat]; omega)]
-    have hIdx : ((BitVec.ofNat 32 (coreRodataBase c + 4 * off) +
-        BitVec.ofNat 32 (4 * k)).extractLsb' 2 10) =
+    have hIdx : ((w32 (coreRodataBase c + 4 * off) +
+        w32 (4 * k)).extractLsb' 2 10) =
         BitVec.ofNat 10 (coreRodataWord c + (off + k)) := by
       apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.extractLsb', BitVec.toNat_add, BitVec.toNat_ofNat,
-        Nat.shiftRight_eq_div_pow, coreRodataBase]
+      simp_ext [BitVec.toNat_add, coreRodataBase]
       omega
     rw [hIdx, hload.2 (off + k) (by omega), List.getElem_take, List.getElem_drop]
 
-/-- Exact 32-bit command word emitted by `c1_get_both_cmds` for half `h : Fin 2`, comb bits `b`,
-and column `j`: low 11 bits = `32 * idx + 1024 * h.val`, bit 31 = `neg`. -/
-def combCmdWord (h : Fin 2) (b j : Nat) : BitVec 32 :=
+def combCmdWord (h : Fin 2) (b j : Nat) : W32 :=
   let (neg, idx) := combDecodeCmd 6 (combExtractBits 6 22 b h.val j)
-  BitVec.ofNat 32 (32 * idx + 1024 * h.val) ||| (if neg then 0x80000000#32 else 0#32)
+  w32 (32 * idx + 1024 * h.val) ||| (if neg then 0x80000000#32 else 0#32)
 
 theorem combCmdWord_off (h : Fin 2) (b j : Nat) :
     let (_, idx) := combDecodeCmd 6 (combExtractBits 6 22 b h.val j)
@@ -113,7 +95,7 @@ theorem combCmdWord_neg (h : Fin 2) (b j : Nat) :
     have hlt : 32 * (31 - combExtractBits 6 22 b h.val j % 32) + 1024 * h.val < 2048 := by
       have := h.isLt
       omega
-    have hOr : (BitVec.ofNat 32 (32 * (31 - combExtractBits 6 22 b h.val j % 32) + 1024 * h.val) |||
+    have hOr : (w32 (32 * (31 - combExtractBits 6 22 b h.val j % 32) + 1024 * h.val) |||
         0x80000000#32).toNat ≥ 2 ^ 31 := by
       simp only [BitVec.toNat_or, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt
@@ -124,9 +106,9 @@ theorem combCmdWord_neg (h : Fin 2) (b j : Nat) :
       rw [h1, Bool.or_true] at htest
       exact Nat.ge_two_pow_of_testBit htest
     have hLt32 :=
-      (BitVec.ofNat 32 (32 * (31 - combExtractBits 6 22 b h.val j % 32) + 1024 * h.val) |||
+      (w32 (32 * (31 - combExtractBits 6 22 b h.val j % 32) + 1024 * h.val) |||
       0x80000000#32).isLt
-    have hZ : (0#32 : BitVec 32).toNat = 0 := rfl
+    have hZ : (0#32 : W32).toNat = 0 := rfl
     simp only [hZ]
     split
     · omega
@@ -139,16 +121,13 @@ theorem combCmdWord_neg (h : Fin 2) (b j : Nat) :
       omega
     split <;> simp <;> omega
 
-/-- Pure PC trace of one `.Lcmd_bit` iteration (`0x0540..0x0558`). -/
 noncomputable def c1CmdBitOffs : List Nat :=
   [0x0540, 0x0544, 0x0546, 0x0548, 0x054a, 0x054c, 0x0550, 0x0552, 0x0554, 0x0556, 0x0558]
 
-/-- Pure PC trace of `.Lcmd_bit` decode tail (`0x055a..0x0570`). -/
 noncomputable def c1CmdDecodeOffs : List Nat :=
   [0x055a, 0x055e, 0x0560, 0x0562, 0x0564, 0x0566, 0x056a, 0x056c, 0x056e, 0x0570]
 
-/-- Exact 100%-pure, secret-independent PC trace of `c1_get_both_cmds` (`0x052a..0x057c`). -/
-noncomputable def c1GetBothCmdsTrace : List (BitVec 32 × BioIoOp) :=
+noncomputable def c1GetBothCmdsTrace : IoTr :=
   pureOffsTrace 0 (
     [0x052a, 0x052c, 0x0530, 0x0532, 0x0534, 0x0538, 0x053c, 0x053e] ++
     c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++
@@ -157,13 +136,11 @@ noncomputable def c1GetBothCmdsTrace : List (BitVec 32 × BioIoOp) :=
     c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++
     c1CmdDecodeOffs ++ [0x0578, 0x057a, 0x057c])
 
-/-- Pure PC trace of one `.Lc1_odd` loop iteration (`0x0598..0x05c2`). -/
 noncomputable def c1OddIterOffs : List Nat :=
   [0x0598, 0x059a, 0x059c, 0x059e, 0x05a0, 0x05a4, 0x05a6, 0x05aa,
    0x05ac, 0x05b0, 0x05b4, 0x05b8, 0x05bc, 0x05be, 0x05c0, 0x05c2]
 
-/-- Exact 100%-pure, secret-independent PC trace of Core 1 scalar odd-adjust (`0x0586..0x05d2`). -/
-noncomputable def c1OddAdjustTrace : List (BitVec 32 × BioIoOp) :=
+noncomputable def c1OddAdjustTrace : IoTr :=
   pureOffsTrace 0 (
     [0x0586, 0x0588, 0x058a, 0x058c, 0x0590, 0x0594, 0x0596] ++
     c1OddIterOffs ++ c1OddIterOffs ++ c1OddIterOffs ++ c1OddIterOffs ++
@@ -174,9 +151,9 @@ end
 
 /-! ## 2. Arithmetic & Bit-Extraction Helpers -/
 
-private theorem bv32_add_k_toNat' {a : BitVec 32} {k : Nat} (h : a.toNat + k < 2 ^ 32) :
-    (a + BitVec.ofNat 32 k).toNat = a.toNat + k := by
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+private theorem bv32_add_k_toNat' {a : W32} {k : Nat} (h : a.toNat + k < 2 ^ 32) :
+    (a + w32 k).toNat = a.toNat + k := by
+  simp_bv
   omega
 
 private theorem nat_or_pow2_eq_add (x k : Nat) (hx : x < 2 ^ k) : x ||| 2 ^ k = x + 2 ^ k := by
@@ -226,7 +203,7 @@ private theorem nat_mul2_or_bit (x b : Nat) (hb : b < 2) : (x * 2) ||| b = x * 2
         Nat.mul_add_div (by decide), show (1 : Nat) / 2 = 0 from rfl, Nat.add_zero,
         Nat.mul_div_right x (by decide)]
 
-private theorem limbs32Val_natBit (ws : List (BitVec 32)) (i : Nat) (hi : i / 32 < ws.length) :
+private theorem limbs32Val_natBit (ws : L32) (i : Nat) (hi : i / 32 < ws.length) :
     natBit (limbs32Val ws) i = ((ws.getD (i / 32) 0#32).toNat / 2 ^ (i % 32)) % 2 := by
   induction ws generalizing i with
   | nil => simp at hi
@@ -266,20 +243,20 @@ private theorem combBits_msb_eq (b h j : Nat) :
     show 132 * h + 22 * 5 + j = 132 * h + 110 + j by omega]
   omega
 
-private theorem bv32_ushiftRight_toNat (x : BitVec 32) (n : Nat) :
+private theorem bv32_ushiftRight_toNat (x : W32) (n : Nat) :
     (x.ushiftRight n).toNat = x.toNat / 2 ^ n := by
   change (x >>> n).toNat = x.toNat / 2 ^ n
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 private theorem cmdDecode_bv_eq (bits : Nat) (hbits : bits < 64) (h : Fin 2) :
-    let a0 := BitVec.ofNat 32 bits
+    let a0 := w32 bits
     let a3 := a0.ushiftRight 5 + (-1 : Int64).toBitVec.setWidth 32
-    let out := ((((a0 ^^^ a3) &&& 31#32) <<< 5) ||| (BitVec.ofNat 32 h.val <<< 10)) ||| (a3 <<< 31)
-    out = BitVec.ofNat 32 (32 * (combDecodeCmd 6 bits).2 + 1024 * h.val) |||
+    let out := ((((a0 ^^^ a3) &&& 31#32) <<< 5) ||| (w32 h.val <<< 10)) ||| (a3 <<< 31)
+    out = w32 (32 * (combDecodeCmd 6 bits).2 + 1024 * h.val) |||
       (if (combDecodeCmd 6 bits).1 then 0x80000000#32 else 0#32) := by
   dsimp only [combDecodeCmd]
   simp only [Nat.reduceSub, Nat.reducePow]
-  have h10 : BitVec.ofNat 32 h.val <<< 10 = BitVec.ofNat 32 (1024 * h.val) := by
+  have h10 : w32 h.val <<< 10 = w32 (1024 * h.val) := by
     rcases h with ⟨hv, hlt⟩
     match hv, hlt with
     | 0, _ =>
@@ -289,23 +266,23 @@ private theorem cmdDecode_bv_eq (bits : Nat) (hbits : bits < 64) (h : Fin 2) :
       dsimp only
       decide
   rw [h10]
-  have htop : (BitVec.ofNat 32 bits).ushiftRight 5 = BitVec.ofNat 32 (bits / 32) := by
+  have htop : (w32 bits).ushiftRight 5 = w32 (bits / 32) := by
     apply BitVec.eq_of_toNat_eq
     rw [bv32_ushiftRight_toNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : bits < 2 ^ 32), Nat.mod_eq_of_lt (by omega : bits / 32 < 2 ^ 32)]
   rw [htop]
   have hdisj : ∀ idx : Nat, idx < 32 →
-      (BitVec.ofNat 32 idx <<< 5) ||| BitVec.ofNat 32 (1024 * h.val) =
-      BitVec.ofNat 32 (32 * idx + 1024 * h.val) := by
+      (w32 idx <<< 5) ||| w32 (1024 * h.val) =
+      w32 (32 * idx + 1024 * h.val) := by
     intro idx hidx
     apply BitVec.eq_of_toNat_eq
-    have hsh : (BitVec.ofNat 32 idx <<< 5).toNat = 32 * idx := by
+    have hsh : (w32 idx <<< 5).toNat = 32 * idx := by
       rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
         Nat.mod_eq_of_lt (by omega : idx < 2 ^ 32), show idx * 2 ^ 5 = 32 * idx by omega,
         Nat.mod_eq_of_lt (by omega : 32 * idx < 2 ^ 32)]
     have hcases : h = 0 ∨ h = 1 := by omega
     rcases hcases with rfl | rfl
-    · rw [BitVec.toNat_or, hsh, show (BitVec.ofNat 32 (1024 * (0 : Fin 2).val)).toNat = 0 from rfl,
+    · rw [BitVec.toNat_or, hsh, show (w32 (1024 * (0 : Fin 2).val)).toNat = 0 from rfl,
         Nat.or_zero, BitVec.toNat_ofNat, show (0 : Fin 2).val = 0 from rfl, Nat.mul_zero,
           Nat.add_zero,
         Nat.mod_eq_of_lt (by omega : 32 * idx < 2 ^ 32)]
@@ -318,14 +295,14 @@ private theorem cmdDecode_bv_eq (bits : Nat) (hbits : bits < 64) (h : Fin 2) :
   · have hdiv0 : bits / 32 = 0 := Nat.div_eq_of_lt hlt32
     have hmod : bits % 32 = bits := Nat.mod_eq_of_lt hlt32
     simp only [hdiv0, hmod, beq_self_eq_true, ↓reduceIte]
-    have ha3 : BitVec.ofNat 32 0 + (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 := by decide
-    have hsh31 : (0xffffffff#32 : BitVec 32) <<< 31 = 0x80000000#32 := by decide
+    have ha3 : w32 0 + (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 := by decide
+    have hsh31 : (0xffffffff#32 : W32) <<< 31 = 0x80000000#32 := by decide
     rw [ha3, hsh31]
-    have hxor : (BitVec.ofNat 32 bits ^^^ 0xffffffff#32) &&& 31#32 = BitVec.ofNat 32 (31 - bits) :=
+    have hxor : (w32 bits ^^^ 0xffffffff#32) &&& 31#32 = w32 (31 - bits) :=
       by
       apply BitVec.eq_of_toNat_eq
-      have hnot : (BitVec.ofNat 32 bits ^^^ 0xffffffff#32) = ~~~(BitVec.ofNat 32 bits) := by
-        rw [show (0xffffffff#32 : BitVec 32) = BitVec.allOnes 32 from rfl, BitVec.xor_allOnes]
+      have hnot : (w32 bits ^^^ 0xffffffff#32) = ~~~(w32 bits) := by
+        rw [show (0xffffffff#32 : W32) = BitVec.allOnes 32 from rfl, BitVec.xor_allOnes]
       rw [hnot, BitVec.toNat_and, BitVec.toNat_not, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
         BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : bits < 2 ^ 32),
         Nat.mod_eq_of_lt (by omega : 31 - bits < 2 ^ 32),
@@ -337,10 +314,10 @@ private theorem cmdDecode_bv_eq (bits : Nat) (hbits : bits < 64) (h : Fin 2) :
     have hmod : bits % 32 = bits - 32 := by omega
     simp only [hdiv1, hmod, show (1 == 0) = false by decide, Bool.false_eq_true, ↓reduceIte,
       BitVec.or_zero]
-    have ha3 : BitVec.ofNat 32 1 + (-1 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-    have hsh31 : (0#32 : BitVec 32) <<< 31 = 0#32 := by decide
+    have ha3 : w32 1 + (-1 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
+    have hsh31 : (0#32 : W32) <<< 31 = 0#32 := by decide
     rw [ha3, hsh31, BitVec.xor_zero, BitVec.or_zero]
-    have hand : BitVec.ofNat 32 bits &&& 31#32 = BitVec.ofNat 32 (bits - 32) := by
+    have hand : w32 bits &&& 31#32 = w32 (bits - 32) := by
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_and, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega : bits < 2 ^ 32),
@@ -367,31 +344,31 @@ private theorem dec_c1CmdBit : decodeSLBlock 1 0x0540 10 = some c1CmdBitOps := b
 private theorem chk_c1CmdBitBr : checkBranchAt 1 0x0558 1 .x15 .x0 (-24) 2 = true := by
   decide +kernel
 
-private theorem c1CmdBitStep_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
-    (bs : List (BitVec 32)) (pos cnt acc : Nat)
+private theorem c1CmdBitStep_exec (st : CSt) (im : Imem) (sp : W32)
+    (bs : L32) (pos cnt acc : Nat)
     (hsp : isCoreStackRange 1 sp 36) (hbsLen : bs.length = 9)
     (hbs : readWords im (sp + 96#32) 9 = bs)
     (hpos : pos < 264) (hcnt : 0 < cnt ∧ cnt ≤ 6) (hacc : acc < 32)
     (hload : coreImemLoaded 1 im) (hnt : st.trapped = false) (hnp : st.pendingWb = none)
-    (hpc : st.pc = BitVec.ofNat 32 0x0540)
+    (hpc : st.pc = w32 0x0540)
     (hx2 : st.regs.X2 = sp) (hx4 : st.regs.X4 = sp + 96#32)
-    (hx10 : st.regs.X10 = BitVec.ofNat 32 acc)
-    (hx12 : st.regs.X12 = BitVec.ofNat 32 pos)
-    (hx15 : st.regs.X15 = BitVec.ofNat 32 cnt) :
+    (hx10 : st.regs.X10 = w32 acc)
+    (hx12 : st.regs.X12 = w32 pos)
+    (hx15 : st.regs.X15 = w32 cnt) :
     CoreIoExec (activeCoreId 1) (pureOffsTrace 0 c1CmdBitOffs)
       (fun s m => s = st ∧ m = im)
       (fun s m => m = im ∧ coreImemLoaded 1 m ∧ s.trapped = false ∧ s.pendingWb = none ∧
-        s.pc = BitVec.ofNat 32 (if cnt = 1 then 0x055a else 0x0540) ∧
+        s.pc = w32 (if cnt = 1 then 0x055a else 0x0540) ∧
         s.regs.X1 = st.regs.X1 ∧ s.regs.X2 = sp ∧ s.regs.X4 = sp + 96#32 ∧
         s.regs.X11 = st.regs.X11 ∧
-        s.regs.X10 = BitVec.ofNat 32 (acc * 2 + natBit (limbs32Val bs) pos) ∧
-        (22 ≤ pos → s.regs.X12 = BitVec.ofNat 32 (pos - 22)) ∧
-        s.regs.X15 = BitVec.ofNat 32 (cnt - 1)) := by
+        s.regs.X10 = w32 (acc * 2 + natBit (limbs32Val bs) pos) ∧
+        (22 ≤ pos → s.regs.X12 = w32 (pos - 22)) ∧
+        s.regs.X15 = w32 (cnt - 1)) := by
   rcases hsp with ⟨hspLo, hspAl, hspLt⟩
   have hsp96 := bv32_add_k_toNat' (a := sp) (k := 96) (by omega)
   have hwIdx : pos / 32 < 9 := by omega
-  have hSh : ((BitVec.ofNat 32 pos).ushiftRight (Int64.ofNat 5).toBitVec.toNat) <<<
-      (Int64.ofNat 2).toBitVec.toNat = BitVec.ofNat 32 (4 * (pos / 32)) := by
+  have hSh : ((w32 pos).ushiftRight (Int64.ofNat 5).toBitVec.toNat) <<<
+      (Int64.ofNat 2).toBitVec.toNat = w32 (4 * (pos / 32)) := by
     apply BitVec.eq_of_toNat_eq
     have h5 : (Int64.ofNat 5).toBitVec.toNat = 5 := rfl
     have h2 : (Int64.ofNat 2).toBitVec.toNat = 2 := rfl
@@ -399,20 +376,20 @@ private theorem c1CmdBitStep_exec (st : BioCoreState) (im : Imem) (sp : BitVec 3
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : pos < 2 ^ 32), Nat.shiftLeft_eq]
     have h1 : pos / 2 ^ 5 * 2 ^ 2 = 4 * (pos / 32) := by omega
     rw [h1]
-  have hAddr : BitVec.ofNat 32 (4 * (pos / 32)) + (sp + 96#32) =
-      (sp + 96#32) + BitVec.ofNat 32 (4 * (pos / 32)) := BitVec.add_comm _ _
+  have hAddr : w32 (4 * (pos / 32)) + (sp + 96#32) =
+      (sp + 96#32) + w32 (4 * (pos / 32)) := BitVec.add_comm _ _
   have hLoc : isLocalWordAddr
-    (BitVec.ofNat 32 (4 * (pos / 32)) + (sp + 96#32) + (0 : Int64).toBitVec.setWidth 32) := by
-    rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero, hAddr]
+    (w32 (4 * (pos / 32)) + (sp + 96#32) + (0 : Int64).toBitVec.setWidth 32) := by
+    rw [i64w3 0 0#32, BitVec.add_zero, hAddr]
     have := bv32_add_k_toNat' (a := sp + 96#32) (k := 4 * (pos / 32)) (by omega)
     exact ⟨by omega, by omega⟩
-  have hRdW : im.readWord (((sp + 96#32) + BitVec.ofNat 32 (4 * (pos / 32))).extractLsb' 2 10) =
+  have hRdW : im.readWord (((sp + 96#32) + w32 (4 * (pos / 32))).extractLsb' 2 10) =
       bs.getD (pos / 32) 0#32 := by
     have h1 := readWords_getElem im (sp + 96#32) 9 (pos / 32) hwIdx (by omega)
     rw [List.getD_eq_getElem?_getD, ← hbs,
       List.getElem?_eq_getElem (by rw [readWords_length]; omega), Option.getD_some, h1]
-  have hBit : ((bs.getD (pos / 32) 0#32).ushiftRight ((BitVec.ofNat 32 pos).toNat % 32) &&&
-      (1 : Int64).toBitVec.setWidth 32) = BitVec.ofNat 32 (natBit (limbs32Val bs) pos) := by
+  have hBit : ((bs.getD (pos / 32) 0#32).ushiftRight ((w32 pos).toNat % 32) &&&
+      (1 : Int64).toBitVec.setWidth 32) = w32 (natBit (limbs32Val bs) pos) := by
     rw [limbs32Val_natBit bs pos (by omega)]
     apply BitVec.eq_of_toNat_eq
     have h1 : ((1 : Int64).toBitVec.setWidth 32).toNat = 1 := rfl
@@ -420,9 +397,9 @@ private theorem c1CmdBitStep_exec (st : BioCoreState) (im : Imem) (sp : BitVec 3
       Nat.mod_eq_of_lt (by omega : pos < 2 ^ 32),
       show (1 : Nat) = 2 ^ 1 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
       Nat.mod_eq_of_lt (by omega : ((bs.getD (pos / 32) 0#32).toNat / 2 ^ (pos % 32)) % 2 < 2 ^ 32)]
-  have hAcc : (BitVec.ofNat 32 acc <<< (Int64.ofNat 1).toBitVec.toNat) |||
-      BitVec.ofNat 32 (natBit (limbs32Val bs) pos) =
-      BitVec.ofNat 32 (acc * 2 + natBit (limbs32Val bs) pos) := by
+  have hAcc : (w32 acc <<< (Int64.ofNat 1).toBitVec.toNat) |||
+      w32 (natBit (limbs32Val bs) pos) =
+      w32 (acc * 2 + natBit (limbs32Val bs) pos) := by
     have hnb : natBit (limbs32Val bs) pos < 2 := Nat.mod_lt _ (by decide)
     apply BitVec.eq_of_toNat_eq
     have h1 : (Int64.ofNat 1).toBitVec.toNat = 1 := rfl
@@ -432,8 +409,8 @@ private theorem c1CmdBitStep_exec (st : BioCoreState) (im : Imem) (sp : BitVec 3
       Nat.mod_eq_of_lt (by omega : natBit (limbs32Val bs) pos < 2 ^ 32),
       Nat.mod_eq_of_lt (by omega : acc * 2 + natBit (limbs32Val bs) pos < 2 ^ 32)]
     exact nat_mul2_or_bit acc (natBit (limbs32Val bs) pos) hnb
-  have hCntDec : BitVec.ofNat 32 cnt +
-    (-1 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 (cnt - 1) := by
+  have hCntDec : w32 cnt +
+    (-1 : Int64).toBitVec.setWidth 32 = w32 (cnt - 1) := by
     apply BitVec.eq_of_toNat_eq
     have h1 : ((-1 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 1 := by decide
     rw [BitVec.toNat_add, h1, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
@@ -450,34 +427,32 @@ private theorem c1CmdBitStep_exec (st : BioCoreState) (im : Imem) (sp : BitVec 3
   subst hx10
   subst hx12
   subst hx15
-  let st0 : BioCoreState :=
-    ⟨BitVec.ofNat 32 0x0540,
-     ⟨r1, sp, r3, sp + 96#32, r5, r6, r7, r8, r9, BitVec.ofNat 32 acc, r11,
-      BitVec.ofNat 32 pos, r13, r14, BitVec.ofNat 32 cnt⟩,
+  let st0 : CSt :=
+    ⟨w32 0x0540,
+     ⟨r1, sp, r3, sp + 96#32, r5, r6, r7, r8, r9, w32 acc, r11,
+      w32 pos, r13, r14, w32 cnt⟩,
      r26, r27, false, none⟩
   have hBlk := coreIoExec_of_slBlock 1 0x0540 10 c1CmdBitOps st0 im [] dec_c1CmdBit
     hload rfl rfl rfl (by
-      dsimp only [st0, c1CmdBitOps, SLBlockPre, MiniPre, execMini, evalBinOp3, evalImmOp3,
-        X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set]
+      dsimp_pre [st0, c1CmdBitOps, evalBinOp3, evalImmOp3]
       rw [hSh]
       exact ⟨trivial, trivial, trivial, hLoc, trivial, trivial, trivial, trivial, trivial, trivial,
         trivial⟩)
-  dsimp only [st0, c1CmdBitOps, evalSLBlock, execMini, evalBinOp3, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hBlk
-  rw [hSh, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero, hAddr, hRdW,
+  dsimp_sl [st0, c1CmdBitOps] at hBlk
+  rw [hSh, i64w3 0 0#32, BitVec.add_zero, hAddr, hRdW,
     hBit, hAcc, hCntDec] at hBlk
   have hTr : pureOffsTrace 0 c1CmdBitOffs =
-      [(BitVec.ofNat 32 0x0540, .pure), (BitVec.ofNat 32 0x0544, .pure),
-       (BitVec.ofNat 32 0x0546, .pure), (BitVec.ofNat 32 0x0548, .pure),
-       (BitVec.ofNat 32 0x054a, .pure), (BitVec.ofNat 32 0x054c, .pure),
-       (BitVec.ofNat 32 0x0550, .pure), (BitVec.ofNat 32 0x0552, .pure),
-       (BitVec.ofNat 32 0x0554, .pure), (BitVec.ofNat 32 0x0556, .pure)] ++
-      [(BitVec.ofNat 32 0x0558, .pure)] := by decide
+      [(w32 0x0540, .pure), (w32 0x0544, .pure),
+       (w32 0x0546, .pure), (w32 0x0548, .pure),
+       (w32 0x054a, .pure), (w32 0x054c, .pure),
+       (w32 0x0550, .pure), (w32 0x0552, .pure),
+       (w32 0x0554, .pure), (w32 0x0556, .pure)] ++
+      [(w32 0x0558, .pure)] := by decide
   rw [hTr]
   refine hBlk.bind fun s1 m1 ⟨hs1, hm1, hld1, hnt1, hnp1⟩ => ?_
   subst m1
-  have hBr := coreIoExec_branch 1 0x0558 1 .x15 .x0 (-24) 2 (BitVec.ofNat 32 0x0540)
-    (BitVec.ofNat 32 0x055a) s1 im chk_c1CmdBitBr (by decide) (by decide) hld1 hnt1 hnp1
+  have hBr := coreIoExec_branch 1 0x0558 1 .x15 .x0 (-24) 2 (w32 0x0540)
+    (w32 0x055a) s1 im chk_c1CmdBitBr (by decide) (by decide) hld1 hnt1 hnp1
     (by rw [hs1]; dsimp only; decide)
   refine hBr.conseq (fun _ _ h => h) fun s2 m2 ⟨hs2, hm2, hld2, _, _⟩ => ?_
   rw [hs1] at hs2
@@ -487,7 +462,7 @@ private theorem c1CmdBitStep_exec (st : BioCoreState) (im : Imem) (sp : BitVec 3
   · simp only [branchTaken, X25519_1Bio.getSReg, BioRegs.get]
     rcases (by omega : cnt = 1 ∨ (cnt ≠ 1 ∧ 0 < cnt - 1)) with rfl | ⟨hne, hgt⟩
     · decide
-    · have hne0 : (BitVec.ofNat 32 (cnt - 1) != 0#32) = true := by
+    · have hne0 : (w32 (cnt - 1) != 0#32) = true := by
         simp only [bne_iff_ne]
         intro h
         have := congrArg BitVec.toNat h
@@ -501,15 +476,15 @@ private theorem c1CmdBitStep_exec (st : BioCoreState) (im : Imem) (sp : BitVec 3
       Nat.mod_eq_of_lt (by omega : pos < 2 ^ 32),
       show pos + (2 ^ 32 - 22) = 2 ^ 32 + (pos - 22) by omega, Nat.add_mod_left]
 
-private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
-    (bs : List (BitVec 32)) (h : Fin 2) (j : Nat)
+private theorem c1CmdHalf_exec (st : CSt) (im : Imem) (sp : W32)
+    (bs : L32) (h : Fin 2) (j : Nat)
     (hsp : isCoreStackRange 1 sp 36) (hbsLen : bs.length = 9)
     (hbs : readWords im (sp + 96#32) 9 = bs)
-    (hjRd : im.readWord ((sp + 132#32).extractLsb' 2 10) = BitVec.ofNat 32 j) (hjLt : j < 22)
+    (hjRd : im.readWord ((sp + 132#32).extractLsb' 2 10) = w32 j) (hjLt : j < 22)
     (hload : coreImemLoaded 1 im) (hnt : st.trapped = false) (hnp : st.pendingWb = none)
-    (hpc : st.pc = BitVec.ofNat 32 0x0530)
+    (hpc : st.pc = w32 0x0530)
     (hx2 : st.regs.X2 = sp) (hx4 : st.regs.X4 = sp + 96#32)
-    (hx11 : st.regs.X11 = BitVec.ofNat 32 h.val) :
+    (hx11 : st.regs.X11 = w32 h.val) :
     CoreIoExec (activeCoreId 1)
       (pureOffsTrace 0 (
         (if h.val = 1 then [0x0530, 0x0532, 0x0534, 0x0538, 0x053c, 0x053e]
@@ -519,12 +494,12 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
         c1CmdDecodeOffs))
       (fun s m => s = st ∧ m = im)
       (fun s m => m = im ∧ coreImemLoaded 1 m ∧ s.trapped = false ∧ s.pendingWb = none ∧
-        s.pc = BitVec.ofNat 32 (if h.val = 1 then 0x0572 else 0x0578) ∧
+        s.pc = w32 (if h.val = 1 then 0x0572 else 0x0578) ∧
         s.regs.X1 = st.regs.X1 ∧ s.regs.X2 = sp ∧ s.regs.X4 = sp + 96#32 ∧
         s.regs.X10 = combCmdWord h (limbs32Val bs) j) := by
   rcases hsp with ⟨hspLo, hspAl, hspLt⟩
   have hLoc132 : isLocalWordAddr (sp + (132 : Int64).toBitVec.setWidth 32) := by
-    rw [show (132 : Int64).toBitVec.setWidth 32 = 132#32 from rfl]
+    rw [i64w3 132 132#32]
     have := bv32_add_k_toNat' (a := sp) (k := 132) (by omega)
     exact ⟨by omega, by omega⟩
   have hPre : CoreIoExec (activeCoreId 1)
@@ -532,9 +507,9 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
         else [0x0530, 0x0532, 0x0538, 0x053c, 0x053e]))
       (fun s m => s = st ∧ m = im)
       (fun s m => m = im ∧ coreImemLoaded 1 m ∧ s.trapped = false ∧ s.pendingWb = none ∧
-        s.pc = BitVec.ofNat 32 0x0540 ∧ s.regs.X1 = st.regs.X1 ∧ s.regs.X2 = sp ∧
-        s.regs.X4 = sp + 96#32 ∧ s.regs.X10 = 0#32 ∧ s.regs.X11 = BitVec.ofNat 32 h.val ∧
-        s.regs.X12 = BitVec.ofNat 32 (132 * h.val + 110 + j) ∧ s.regs.X15 = 6#32) := by
+        s.pc = w32 0x0540 ∧ s.regs.X1 = st.regs.X1 ∧ s.regs.X2 = sp ∧
+        s.regs.X4 = sp + 96#32 ∧ s.regs.X10 = 0#32 ∧ s.regs.X11 = w32 h.val ∧
+        s.regs.X12 = w32 (132 * h.val + 110 + j) ∧ s.regs.X15 = 6#32) := by
     rcases st with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
       r26, r27, tr, pwb⟩
     dsimp only at hnt hnp hpc hx2 hx4 hx11
@@ -544,37 +519,35 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
     subst r2
     subst hx4
     subst hx11
-    let st0 : BioCoreState :=
-      ⟨BitVec.ofNat 32 0x0530,
-       ⟨r1, sp, r3, sp + 96#32, r5, r6, r7, r8, r9, r10, BitVec.ofNat 32 h.val, r12, r13, r14, r15⟩,
+    let st0 : CSt :=
+      ⟨w32 0x0530,
+       ⟨r1, sp, r3, sp + 96#32, r5, r6, r7, r8, r9, r10, w32 h.val, r12, r13, r14, r15⟩,
        r26, r27, false, none⟩
     have hL0 := coreIoExec_of_slBlock 1 0x0530 1 [(0x0530, .lw .x12 .x2 132, 2)] st0 im []
       (by decide +kernel) hload rfl rfl rfl
-      (by dsimp only [st0, SLBlockPre, MiniPre, execMini, X25519_1Bio.getSReg,
-        BioRegs.get]; exact ⟨hLoc132, trivial⟩)
-    dsimp only [st0, evalSLBlock, execMini, X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get,
-      BioRegs.set] at hL0
-    rw [show (132 : Int64).toBitVec.setWidth 32 = 132#32 from rfl, hjRd] at hL0
+      (by dsimp_pre [st0]; exact ⟨hLoc132, trivial⟩)
+    dsimp_sl [st0] at hL0
+    rw [i64w3 132 132#32, hjRd] at hL0
     rcases h with ⟨hv, hlt⟩
     match hv, hlt with
     | 1, _ =>
       have hT : pureOffsTrace 0 [0x0530, 0x0532, 0x0534, 0x0538, 0x053c, 0x053e] =
-          [(BitVec.ofNat 32 0x0530, .pure)] ++
-          ([(BitVec.ofNat 32 0x0532, .pure)] ++
-            [(BitVec.ofNat 32 0x0534, .pure), (BitVec.ofNat 32 0x0538, .pure),
-             (BitVec.ofNat 32 0x053c, .pure), (BitVec.ofNat 32 0x053e, .pure)]) := by decide
+          [(w32 0x0530, .pure)] ++
+          ([(w32 0x0532, .pure)] ++
+            [(w32 0x0534, .pure), (w32 0x0538, .pure),
+             (w32 0x053c, .pure), (w32 0x053e, .pure)]) := by decide
       simp only [↓reduceIte]
       rw [hT]
       refine hL0.bind fun s1 m1 ⟨hs1, hm1, hld1, hnt1, hnp1⟩ => ?_
       subst m1
-      have hBr := coreIoExec_branch 1 0x0532 0 .x11 .x0 6 2 (BitVec.ofNat 32 0x0538)
-        (BitVec.ofNat 32 0x0534) s1 im (by decide +kernel) (by decide) (by decide) hld1 hnt1 hnp1
+      have hBr := coreIoExec_branch 1 0x0532 0 .x11 .x0 6 2 (w32 0x0538)
+        (w32 0x0534) s1 im (by decide +kernel) (by decide) (by decide) hld1 hnt1 hnp1
         (by rw [hs1]; dsimp only; decide)
       refine hBr.bind fun s2 m2 ⟨hs2, hm2, hld2, hnt2, hnp2⟩ => ?_
       rw [hs1] at hs2
       subst m2
-      have hs2Eq : s2 = ⟨BitVec.ofNat 32 0x0534,
-          ⟨r1, sp, r3, sp + 96#32, r5, r6, r7, r8, r9, r10, 1#32, BitVec.ofNat 32 j, r13, r14, r15⟩,
+      have hs2Eq : s2 = ⟨w32 0x0534,
+          ⟨r1, sp, r3, sp + 96#32, r5, r6, r7, r8, r9, r10, 1#32, w32 j, r13, r14, r15⟩,
           r26, r27, false, none⟩ := by
         rw [hs2]
         simp only [branchTaken, X25519_1Bio.getSReg, BioRegs.get]
@@ -583,10 +556,9 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
         [(0x0534, .imm .addi .x12 .x12 132, 4), (0x0538, .imm .addi .x12 .x12 110, 4),
          (0x053c, .imm .addi .x10 .x0 0, 2), (0x053e, .imm .addi .x15 .x0 6, 2)]
         s2 im [] (by decide +kernel) hld2 hnt2 hnp2 (by rw [hs2Eq])
-        (by dsimp only [SLBlockPre, MiniPre, execMini]; exact ⟨trivial, trivial, trivial, trivial,
+        (by dsimp_pre; exact ⟨trivial, trivial, trivial, trivial,
           trivial⟩)
-      dsimp only [evalSLBlock, execMini, evalImmOp3, X25519_1Bio.getSReg, X25519_1Bio.setSReg,
-        BioRegs.get, BioRegs.set] at hB
+      dsimp_sl at hB
       refine hB.conseq (fun _ _ h => h) fun s3 m3 ⟨hs3, hm3, hld3, _, _⟩ => ?_
       rw [hs2Eq] at hs3
       subst hs3
@@ -594,27 +566,27 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
       refine ⟨rfl, hld3, rfl, rfl, by dsimp only; decide, rfl, rfl, rfl, by dsimp only; decide, rfl,
         ?_, by dsimp only; decide⟩
       apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      simp_bv
       rw [show ((132 : Int64).toBitVec.setWidth 32).toNat = 132 from rfl,
         show ((110 : Int64).toBitVec.setWidth 32).toNat = 110 from rfl]; omega
     | 0, _ =>
       have hT : pureOffsTrace 0 [0x0530, 0x0532, 0x0538, 0x053c, 0x053e] =
-          [(BitVec.ofNat 32 0x0530, .pure)] ++
-          ([(BitVec.ofNat 32 0x0532, .pure)] ++
-            [(BitVec.ofNat 32 0x0538, .pure), (BitVec.ofNat 32 0x053c, .pure),
-             (BitVec.ofNat 32 0x053e, .pure)]) := by decide
+          [(w32 0x0530, .pure)] ++
+          ([(w32 0x0532, .pure)] ++
+            [(w32 0x0538, .pure), (w32 0x053c, .pure),
+             (w32 0x053e, .pure)]) := by decide
       simp only [show (0 = 1) = False by decide, ↓reduceIte]
       rw [hT]
       refine hL0.bind fun s1 m1 ⟨hs1, hm1, hld1, hnt1, hnp1⟩ => ?_
       subst m1
-      have hBr := coreIoExec_branch 1 0x0532 0 .x11 .x0 6 2 (BitVec.ofNat 32 0x0538)
-        (BitVec.ofNat 32 0x0534) s1 im (by decide +kernel) (by decide) (by decide) hld1 hnt1 hnp1
+      have hBr := coreIoExec_branch 1 0x0532 0 .x11 .x0 6 2 (w32 0x0538)
+        (w32 0x0534) s1 im (by decide +kernel) (by decide) (by decide) hld1 hnt1 hnp1
         (by rw [hs1]; dsimp only; decide)
       refine hBr.bind fun s2 m2 ⟨hs2, hm2, hld2, hnt2, hnp2⟩ => ?_
       rw [hs1] at hs2
       subst m2
-      have hs2Eq : s2 = ⟨BitVec.ofNat 32 0x0538,
-          ⟨r1, sp, r3, sp + 96#32, r5, r6, r7, r8, r9, r10, 0#32, BitVec.ofNat 32 j, r13, r14, r15⟩,
+      have hs2Eq : s2 = ⟨w32 0x0538,
+          ⟨r1, sp, r3, sp + 96#32, r5, r6, r7, r8, r9, r10, 0#32, w32 j, r13, r14, r15⟩,
           r26, r27, false, none⟩ := by
         rw [hs2]
         simp only [branchTaken, X25519_1Bio.getSReg, BioRegs.get]
@@ -623,9 +595,8 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
         [(0x0538, .imm .addi .x12 .x12 110, 4),
          (0x053c, .imm .addi .x10 .x0 0, 2), (0x053e, .imm .addi .x15 .x0 6, 2)]
         s2 im [] (by decide +kernel) hld2 hnt2 hnp2 (by rw [hs2Eq])
-        (by dsimp only [SLBlockPre, MiniPre, execMini]; exact ⟨trivial, trivial, trivial, trivial⟩)
-      dsimp only [evalSLBlock, execMini, evalImmOp3, X25519_1Bio.getSReg, X25519_1Bio.setSReg,
-        BioRegs.get, BioRegs.set] at hB
+        (by dsimp_pre; exact ⟨trivial, trivial, trivial, trivial⟩)
+      dsimp_sl at hB
       refine hB.conseq (fun _ _ h => h) fun s3 m3 ⟨hs3, hm3, hld3, _, _⟩ => ?_
       rw [hs2Eq] at hs3
       subst hs3
@@ -633,7 +604,7 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
       refine ⟨rfl, hld3, rfl, rfl, by dsimp only; decide, rfl, rfl, rfl, by dsimp only; decide, rfl,
         ?_, by dsimp only; decide⟩
       apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      simp_bv
       rw [show ((110 : Int64).toBitVec.setWidth 32).toNat = 110 from rfl]
       omega
   have hTrAll : pureOffsTrace 0 (
@@ -716,15 +687,15 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
     have := combBits_msb_eq (limbs32Val bs) h.val j
     omega
   have hDecTr : pureOffsTrace 0 c1CmdDecodeOffs =
-      [(BitVec.ofNat 32 0x055a, .pure), (BitVec.ofNat 32 0x055e, .pure),
-       (BitVec.ofNat 32 0x0560, .pure), (BitVec.ofNat 32 0x0562, .pure),
-       (BitVec.ofNat 32 0x0564, .pure), (BitVec.ofNat 32 0x0566, .pure),
-       (BitVec.ofNat 32 0x056a, .pure), (BitVec.ofNat 32 0x056c, .pure),
-       (BitVec.ofNat 32 0x056e, .pure)] ++ [(BitVec.ofNat 32 0x0570, .pure)] := by decide
+      [(w32 0x055a, .pure), (w32 0x055e, .pure),
+       (w32 0x0560, .pure), (w32 0x0562, .pure),
+       (w32 0x0564, .pure), (w32 0x0566, .pure),
+       (w32 0x056a, .pure), (w32 0x056c, .pure),
+       (w32 0x056e, .pure)] ++ [(w32 0x0570, .pure)] := by decide
   rw [hDecTr]
   have hx1_all : s6.regs.X1 = st.regs.X1 :=
     hx1_6.trans (hx1_5.trans (hx1_4.trans (hx1_3.trans (hx1_2.trans (hx1_1.trans hx1_0)))))
-  have hx11_all : s6.regs.X11 = BitVec.ofNat 32 h.val :=
+  have hx11_all : s6.regs.X11 = w32 h.val :=
     hx11_6.trans (hx11_5.trans (hx11_4.trans (hx11_3.trans (hx11_2.trans (hx11_1.trans hx11_0)))))
   rcases s6 with ⟨pc6, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
     r26, r27, tr, pwb⟩
@@ -737,10 +708,10 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
   subst hx4_6
   subst hx10_6
   subst hx11_all
-  let st6 : BioCoreState :=
-    ⟨BitVec.ofNat 32 0x055a,
-     ⟨st.regs.X1, sp, r3, sp + 96#32, r5, r6, r7, r8, r9, BitVec.ofNat 32 bits,
-      BitVec.ofNat 32 h.val, r12, r13, r14, r15⟩,
+  let st6 : CSt :=
+    ⟨w32 0x055a,
+     ⟨st.regs.X1, sp, r3, sp + 96#32, r5, r6, r7, r8, r9, w32 bits,
+      w32 h.val, r12, r13, r14, r15⟩,
      r26, r27, false, none⟩
   have hDec := coreIoExec_of_slBlock 1 0x055a 9
     [(0x055a, .imm .srli .x13 .x10 (Int64.ofNat 5), 4),
@@ -753,14 +724,13 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
      (0x056c, .imm .slli .x13 .x13 (Int64.ofNat 31), 2),
      (0x056e, .bin .or .x10 .x10 .x13, 2)]
     st6 im [] (by decide +kernel) hld6 rfl rfl rfl
-    (by dsimp only [st6, SLBlockPre, MiniPre, execMini]; exact ⟨trivial, trivial, trivial, trivial,
+    (by dsimp_pre [st6]; exact ⟨trivial, trivial, trivial, trivial,
       trivial, trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [st6, evalSLBlock, execMini, evalBinOp3, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hDec
+  dsimp_sl [st6] at hDec
   refine hDec.bind fun s7 m7 ⟨hs7, hm7, hld7, hnt7, hnp7⟩ => ?_
   subst m7
-  have hBr := coreIoExec_branch 1 0x0570 0 .x11 .x0 8 2 (BitVec.ofNat 32 0x0578)
-    (BitVec.ofNat 32 0x0572) s7 im (by decide +kernel) (by decide) (by decide) hld7 hnt7 hnp7
+  have hBr := coreIoExec_branch 1 0x0570 0 .x11 .x0 8 2 (w32 0x0578)
+    (w32 0x0572) s7 im (by decide +kernel) (by decide) (by decide) hld7 hnt7 hnp7
     (by rw [hs7]; dsimp only; decide)
   refine hBr.conseq (fun _ _ h => h) fun s8 m8 ⟨hs8, hm8, hld8, _, _⟩ => ?_
   rw [hs7] at hs8
@@ -778,23 +748,19 @@ private theorem c1CmdHalf_exec (st : BioCoreState) (im : Imem) (sp : BitVec 32)
   · rw [show (Int64.ofNat 5).toBitVec.toNat = 5 from rfl,
       show (Int64.ofNat 10).toBitVec.toNat = 10 from rfl,
       show (Int64.ofNat 31).toBitVec.toNat = 31 from rfl,
-      show (31 : Int64).toBitVec.setWidth 32 = 31#32 from rfl]
+      i64w3 31 31#32]
     exact hCmd
 
 @[expose] public section
 
-/-- Full `CoreIoExec` specification for `c1_get_both_cmds` (`0x052a..0x057e` on Core 1).
-100% pure, secret-independent PC trace
-stores `cmd_hi` at `136(sp)` and `cmd_lo` at `140(sp)`,
-returning `a4 = cmd_hi`, `a0 = cmd_lo`. -/
-theorem c1_get_both_cmds_exec (st : BioCoreState) (im : Imem) (sp retPc : BitVec 32)
-    (bs : List (BitVec 32)) (j : Nat)
+theorem c1_get_both_cmds_exec (st : CSt) (im : Imem) (sp retPc : W32)
+    (bs : L32) (j : Nat)
     (hsp : isCoreStackRange 1 sp 36) (hbsLen : bs.length = 9)
     (hbs : readWords im (sp + 96#32) 9 = bs)
-    (hjRd : im.readWord ((sp + 132#32).extractLsb' 2 10) = BitVec.ofNat 32 j) (hjLt : j < 22)
+    (hjRd : im.readWord ((sp + 132#32).extractLsb' 2 10) = w32 j) (hjLt : j < 22)
     (hretEven : retPc.toNat % 2 = 0)
     (hload : coreImemLoaded 1 im) (hnt : st.trapped = false) (hnp : st.pendingWb = none)
-    (hpc : st.pc = BitVec.ofNat 32 0x052a) (hx1 : st.regs.X1 = retPc) (hx2 : st.regs.X2 = sp) :
+    (hpc : st.pc = w32 0x052a) (hx1 : st.regs.X1 = retPc) (hx2 : st.regs.X2 = sp) :
     let cmdHi := combCmdWord ⟨1, by decide⟩ (limbs32Val bs) j
     let cmdLo := combCmdWord ⟨0, by decide⟩ (limbs32Val bs) j
     CoreIoExec (activeCoreId 1) c1GetBothCmdsTrace
@@ -807,31 +773,31 @@ theorem c1_get_both_cmds_exec (st : BioCoreState) (im : Imem) (sp retPc : BitVec
   have h136 := bv32_add_k_toNat' (a := sp) (k := 136) (by omega)
   have h140 := bv32_add_k_toNat' (a := sp) (k := 140) (by omega)
   have hStk136 : isCoreStackAddr 1 (sp + (136 : Int64).toBitVec.setWidth 32) := by
-    rw [show (136 : Int64).toBitVec.setWidth 32 = 136#32 from rfl]
+    rw [i64w3 136 136#32]
     exact ⟨by omega, by omega, by omega⟩
   have hStk140 : isCoreStackAddr 1 (sp + (140 : Int64).toBitVec.setWidth 32) := by
-    rw [show (140 : Int64).toBitVec.setWidth 32 = 140#32 from rfl]
+    rw [i64w3 140 140#32]
     exact ⟨by omega, by omega, by omega⟩
   have hLoc136 : isLocalWordAddr (sp + (136 : Int64).toBitVec.setWidth 32) :=
     ⟨hStk136.2.1, hStk136.2.2⟩
   have hTr : c1GetBothCmdsTrace =
-      [(BitVec.ofNat 32 0x052a, .pure), (BitVec.ofNat 32 0x052c, .pure)] ++
+      [(w32 0x052a, .pure), (w32 0x052c, .pure)] ++
       (pureOffsTrace 0 (
         (if (⟨1, by decide⟩ : Fin 2).val = 1 then [0x0530, 0x0532, 0x0534, 0x0538, 0x053c, 0x053e]
          else [0x0530, 0x0532, 0x0538, 0x053c, 0x053e]) ++
         c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++
           c1CmdBitOffs ++
         c1CmdDecodeOffs) ++
-      ([(BitVec.ofNat 32 0x0572, .pure), (BitVec.ofNat 32 0x0574, .pure)] ++
-      ([(BitVec.ofNat 32 0x0576, .pure)] ++
+      ([(w32 0x0572, .pure), (w32 0x0574, .pure)] ++
+      ([(w32 0x0576, .pure)] ++
       (pureOffsTrace 0 (
         (if (⟨0, by decide⟩ : Fin 2).val = 1 then [0x0530, 0x0532, 0x0534, 0x0538, 0x053c, 0x053e]
          else [0x0530, 0x0532, 0x0538, 0x053c, 0x053e]) ++
         c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++ c1CmdBitOffs ++
           c1CmdBitOffs ++
         c1CmdDecodeOffs) ++
-      ([(BitVec.ofNat 32 0x0578, .pure), (BitVec.ofNat 32 0x057a, .pure)] ++
-        [(BitVec.ofNat 32 0x057c, .pure)]))))) := by
+      ([(w32 0x0578, .pure), (w32 0x057a, .pure)] ++
+        [(w32 0x057c, .pure)]))))) := by
     simp only [c1GetBothCmdsTrace, pureOffsTrace, List.map_append, List.map_cons, List.map_nil,
       List.cons_append, List.nil_append, List.append_assoc, Nat.zero_add, ↓reduceIte,
       show (0 = 1) = False by decide]
@@ -844,15 +810,14 @@ theorem c1_get_both_cmds_exec (st : BioCoreState) (im : Imem) (sp retPc : BitVec
   subst hpc
   subst r1
   subst r2
-  let st0 : BioCoreState :=
-    ⟨BitVec.ofNat 32 0x052a, ⟨retPc, sp, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+  let st0 : CSt :=
+    ⟨w32 0x052a, ⟨retPc, sp, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
      r26, r27, false, none⟩
   have hInit := coreIoExec_of_slBlock 1 0x052a 2
     [(0x052a, .imm .addi .x11 .x0 1, 2), (0x052c, .imm .addi .x4 .x2 96, 4)]
     st0 im [] (by decide +kernel) hload rfl rfl rfl
-    (by dsimp only [st0, SLBlockPre, MiniPre, execMini]; exact ⟨trivial, trivial, trivial⟩)
-  dsimp only [st0, evalSLBlock, execMini, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hInit
+    (by dsimp_pre [st0]; exact ⟨trivial, trivial, trivial⟩)
+  dsimp_sl [st0] at hInit
   refine hInit.bind fun s1 m1 ⟨hs1, hm1, hld1, hnt1, hnp1⟩ => ?_
   subst m1
   have hH1 := c1CmdHalf_exec s1 im sp bs ⟨1, by decide⟩ j ⟨hspLo, hspAl, hspLt⟩ hbsLen hbs hjRd hjLt
@@ -865,12 +830,11 @@ theorem c1_get_both_cmds_exec (st : BioCoreState) (im : Imem) (sp retPc : BitVec
   have hMid := coreIoExec_of_slBlock 1 0x0572 2
     [(0x0572, .sw .x10 .x2 136, 2), (0x0574, .imm .addi .x11 .x0 0, 2)]
     s2 im [] (by decide +kernel) hld2 hnt2 hnp2 hpc2 (by
-      dsimp only [SLBlockPre, MiniPre, execMini, X25519_1Bio.getSReg, BioRegs.get]
+      dsimp_pre
       rw [hx2_2]; exact ⟨hStk136, trivial, trivial⟩)
-  dsimp only [evalSLBlock, execMini, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hMid
+  dsimp_sl at hMid
   refine hMid.bind fun s3 m3 ⟨hs3, hm3, hld3, hnt3, hnp3⟩ => ?_
-  have hJ := coreIoExec_jal 1 0x0576 .x0 (-70) 2 (BitVec.ofNat 32 0x0578) (BitVec.ofNat 32 0x0530)
+  have hJ := coreIoExec_jal 1 0x0576 .x0 (-70) 2 (w32 0x0578) (w32 0x0530)
     s3 m3 (by decide +kernel) (by decide) (by decide) hld3 hnt3 hnp3
     (by rw [hs3]; dsimp only; rw [hpc2]; decide)
   refine hJ.bind fun s4 m4 ⟨hs4, hm4, hld4, hnt4, hnp4⟩ => ?_
@@ -882,22 +846,22 @@ theorem c1_get_both_cmds_exec (st : BioCoreState) (im : Imem) (sp retPc : BitVec
   have hm3Ag : imemAgreeOutside im m3 (sp.toNat / 4 + 34) (sp.toNat / 4 + 35) := by
     rw [hm3eq]
     have hidx : ((sp + 136#32).extractLsb' 2 10).toNat = sp.toNat / 4 + 34 := by
-      simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+      simp_ext
       omega
     exact imemAgreeOutside_writeWord (by omega) (by omega) _
   have hbs3 : readWords m3 (sp + 96#32) 9 = bs := by
     have h96 := bv32_add_k_toNat' (a := sp) (k := 96) (by omega)
     rw [X25519_1Bio.readWords_eq_of_agreeOutside hm3Ag (by omega) (by omega) (.inl (by omega)), hbs]
-  have hjRd3 : m3.readWord ((sp + 132#32).extractLsb' 2 10) = BitVec.ofNat 32 j := by
+  have hjRd3 : m3.readWord ((sp + 132#32).extractLsb' 2 10) = w32 j := by
     have h132 := bv32_add_k_toNat' (a := sp) (k := 132) (by omega)
     have hidx : ((sp + 132#32).extractLsb' 2 10).toNat = sp.toNat / 4 + 33 := by
-      simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+      simp_ext
       omega
     rw [hm3Ag _ (.inl (by omega)), hjRd]
   have hs4r : s4.regs.X1 = retPc ∧ s4.regs.X2 = sp ∧ s4.regs.X4 = sp + 96#32 ∧
     s4.regs.X11 = 0#32 := by
     rw [hs4, hs3]
-    dsimp only [X25519_1Bio.setSReg, BioRegs.set]
+    dsimp_sreg
     exact ⟨hx1_2, hx2_2, hx4_2, by decide⟩
   have hH0 :=
     c1CmdHalf_exec s4 m3 sp bs ⟨0, by decide⟩ j ⟨hspLo, hspAl, hspLt⟩ hbsLen hbs3 hjRd3 hjLt
@@ -907,10 +871,9 @@ theorem c1_get_both_cmds_exec (st : BioCoreState) (im : Imem) (sp retPc : BitVec
   have hEnd := coreIoExec_of_slBlock 1 0x0578 2
     [(0x0578, .sw .x10 .x2 140, 2), (0x057a, .lw .x14 .x2 136, 2)]
     s5 m3 [] (by decide +kernel) hld5 hnt5 hnp5 hpc5 (by
-      dsimp only [SLBlockPre, MiniPre, execMini, X25519_1Bio.getSReg, BioRegs.get]
+      dsimp_pre
       rw [hx2_5]; exact ⟨hStk140, hLoc136, trivial⟩)
-  dsimp only [evalSLBlock, execMini, X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get,
-    BioRegs.set] at hEnd
+  dsimp_sl at hEnd
   refine hEnd.bind fun s6 m6 ⟨hs6, hm6, hld6, hnt6, hnp6⟩ => ?_
   have hRet := coreIoExec_ret 1 0x057c s6 m6 (by decide +kernel) hld6 hnt6 hnp6
     (by rw [hs6]; dsimp only; rw [hpc5]; decide)
@@ -920,16 +883,16 @@ theorem c1_get_both_cmds_exec (st : BioCoreState) (im : Imem) (sp retPc : BitVec
   have h136ne140 : ((sp + 140#32).extractLsb' 2 10) ≠ ((sp + 136#32).extractLsb' 2 10) := by
     intro h
     have := congrArg BitVec.toNat h
-    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow] at this
+    simp_ext at this
     omega
   have hRdHi : m6.readWord ((sp + 136#32).extractLsb' 2 10) = combCmdWord ⟨1, by decide⟩
     (limbs32Val bs) j := by
-    rw [hm6, hx2_5, hm3eq, show (140 : Int64).toBitVec.setWidth 32 = 140#32 from rfl,
+    rw [hm6, hx2_5, hm3eq, i64w3 140 140#32,
       WordMem.readWord_writeWord_ne (hne := h136ne140), WordMem.readWord_writeWord_same]
   refine ⟨?_, hld7, hnt7, hnp7, ?_, ?_, ?_, ?_⟩
   · rw [hm6, hx2_5, hx10_5, hm3eq]
     dsimp only [writeWords]
-    rw [show (140 : Int64).toBitVec.setWidth 32 = 140#32 from rfl,
+    rw [i64w3 140 140#32,
       show sp + 136#32 + 4#32 = sp + 140#32 by rw [BitVec.add_assoc]; rfl]
   · dsimp only
     rw [hs6]
@@ -940,7 +903,7 @@ theorem c1_get_both_cmds_exec (st : BioCoreState) (im : Imem) (sp retPc : BitVec
     exact hx2_5
   · rw [hs6]
     dsimp only
-    rw [hx2_5, show (136 : Int64).toBitVec.setWidth 32 = 136#32 from rfl]
+    rw [hx2_5, i64w3 136 136#32]
     have : (m3.writeWord ((sp + (140 : Int64).toBitVec.setWidth 32).extractLsb' 2 10) s5.regs.X10) =
       m6 := by
       rw [hm6, hx2_5]
@@ -965,11 +928,11 @@ private noncomputable def c1OddIterOps : List (Nat × MiniOp × Nat) :=
 private theorem dec_c1OddIter : decodeSLBlock 1 0x0598 15 = some c1OddIterOps := by decide +kernel
 private theorem chk_c1OddBr : checkBranchAt 1 0x05c2 1 .x12 .x0 (-42) 2 = true := by decide +kernel
 
-private theorem add_carry_step_exact (r l cin : BitVec 32) (hcin : cin.toNat ≤ 1) :
+private theorem add_carry_step_exact (r l cin : W32) (hcin : cin.toNat ≤ 1) :
     let s1 := r + l
-    let c1 : BitVec 32 := if s1.ult l then 1#32 else 0#32
+    let c1 : W32 := if s1.ult l then 1#32 else 0#32
     let s2 := s1 + cin
-    let c2 : BitVec 32 := if s2.ult cin then 1#32 else 0#32
+    let c2 : W32 := if s2.ult cin then 1#32 else 0#32
     let cout := c2 + c1
     cout.toNat ≤ 1 ∧ s2.toNat + 2 ^ 32 * cout.toNat = r.toNat + l.toNat + cin.toNat := by
   dsimp only
@@ -977,19 +940,19 @@ private theorem add_carry_step_exact (r l cin : BitVec 32) (hcin : cin.toNat ≤
   have h2 := bv32_add_carry_eq (r + l) cin
   have hr := r.isLt
   have hl := l.isLt
-  have hb1 : (if (r + l).ult l then (1#32 : BitVec 32) else 0#32).toNat =
+  have hb1 : (if (r + l).ult l then (1#32 : W32) else 0#32).toNat =
       if (r + l).ult l then 1 else 0 := by split <;> rfl
-  have hb2 : (if (r + l + cin).ult cin then (1#32 : BitVec 32) else 0#32).toNat =
+  have hb2 : (if (r + l + cin).ult cin then (1#32 : W32) else 0#32).toNat =
       if (r + l + cin).ult cin then 1 else 0 := by split <;> rfl
   have hsum : (if (r + l + cin).ult cin then 1 else 0) + (if (r + l).ult l then 1 else 0) ≤ 1 := by
     omega
-  have hco : ((if (r + l + cin).ult cin then (1#32 : BitVec 32) else 0#32) +
+  have hco : ((if (r + l + cin).ult cin then (1#32 : W32) else 0#32) +
       (if (r + l).ult l then 1#32 else 0#32)).toNat =
       (if (r + l + cin).ult cin then 1 else 0) + (if (r + l).ult l then 1 else 0) := by
     rw [BitVec.toNat_add, hb1, hb2, Nat.mod_eq_of_lt (by omega)]
   omega
 
-private theorem half_pack_exact (hi31 loWord : BitVec 32) (hhi : hi31.toNat < 2 ^ 31) :
+private theorem half_pack_exact (hi31 loWord : W32) (hhi : hi31.toNat < 2 ^ 31) :
     (hi31 ||| (loWord <<< 31)).toNat = hi31.toNat + 2 ^ 31 * (loWord.toNat % 2) ∧
     (loWord.ushiftRight 1).toNat = loWord.toNat / 2 ∧
     (loWord.ushiftRight 1).toNat < 2 ^ 31 := by
@@ -1013,16 +976,15 @@ private theorem half_pack_exact (hi31 loWord : BitVec 32) (hhi : hi31.toNat < 2 
   · rw [h1, Nat.mul_one]
     exact nat_or_pow2_eq_add hi31.toNat 31 hhi
 
-/-- Pure functional model of the `.Lc1_odd` loop producing `(out0..out7, lastCarry, lastGp)`. -/
-def oddShiftLoop (mask : BitVec 32) :
-    List (BitVec 32) → List (BitVec 32) → BitVec 32 → BitVec 32 →
-    List (BitVec 32) × BitVec 32 × BitVec 32
+def oddShiftLoop (mask : W32) :
+    L32 → L32 → W32 → W32 →
+    L32 × W32 × W32
   | r :: rs, l :: ls, cin, gp =>
     let lm := l &&& mask
     let s1 := r + lm
-    let c1 : BitVec 32 := if s1.ult lm then 1#32 else 0#32
+    let c1 : W32 := if s1.ult lm then 1#32 else 0#32
     let s2 := s1 + cin
-    let c2 : BitVec 32 := if s2.ult cin then 1#32 else 0#32
+    let c2 : W32 := if s2.ult cin then 1#32 else 0#32
     let cout := c2 + c1
     let w := gp ||| (s2 <<< 31)
     let gp' := s2.ushiftRight 1
@@ -1030,8 +992,8 @@ def oddShiftLoop (mask : BitVec 32) :
     (w :: rest, cOut, gpOut)
   | _, _, cin, gp => ([], cin, gp)
 
-private theorem oddShiftLoop_length (mask : BitVec 32) :
-    ∀ (rs ls : List (BitVec 32)) (cin gp : BitVec 32), rs.length = ls.length →
+private theorem oddShiftLoop_length (mask : W32) :
+    ∀ (rs ls : L32) (cin gp : W32), rs.length = ls.length →
       (oddShiftLoop mask rs ls cin gp).1.length = rs.length
   | [], [], _, _, _ => rfl
   | r :: rs, l :: ls, cin, gp, hlen => by
@@ -1041,8 +1003,8 @@ private theorem oddShiftLoop_length (mask : BitVec 32) :
   | _ :: _, [], _, _, h => by simp at h
   | [], _ :: _, _, _, h => by simp at h
 
-private theorem oddShiftLoop_arith (mask : BitVec 32) (hmask : mask = 0#32 ∨ mask = 0xffffffff#32) :
-    ∀ (rs ls : List (BitVec 32)) (cin gp : BitVec 32),
+private theorem oddShiftLoop_arith (mask : W32) (hmask : mask = 0#32 ∨ mask = 0xffffffff#32) :
+    ∀ (rs ls : L32) (cin gp : W32),
       rs.length = ls.length → cin.toNat ≤ 1 → gp.toNat < 2 ^ 31 →
       let (ws, cout, gpOut) := oddShiftLoop mask rs ls cin gp
       ws.length = rs.length ∧ cout.toNat ≤ 1 ∧ gpOut.toNat < 2 ^ 31 ∧
@@ -1072,14 +1034,14 @@ private theorem oddShiftLoop_arith (mask : BitVec 32) (hmask : mask = 0#32 ∨ m
         · simp
         · have hall : l &&& 0xffffffff#32 = l := by
             apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_and, show (0xffffffff#32 : BitVec 32).toNat = 2 ^ 32 - 1 by decide,
+            rw [BitVec.toNat_and, show (0xffffffff#32 : W32).toNat = 2 ^ 32 - 1 by decide,
               Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt l.isLt]
           simp only [show (0xffffffff#32 = 0#32) = False by decide, ↓reduceIte, hall]
       let lm := l &&& mask
       let s1 := r + lm
-      let c1 : BitVec 32 := if s1.ult lm then 1#32 else 0#32
+      let c1 : W32 := if s1.ult lm then 1#32 else 0#32
       let s2 := s1 + cin
-      let c2 : BitVec 32 := if s2.ult cin then 1#32 else 0#32
+      let c2 : W32 := if s2.ult cin then 1#32 else 0#32
       let cout := c2 + c1
       have hst := add_carry_step_exact r lm cin hcin
       have hpk := half_pack_exact gp s2 hgp
@@ -1148,22 +1110,22 @@ private theorem oddShiftLoop_arith (mask : BitVec 32) (hmask : mask = 0#32 ∨ m
             omega
 
 private theorem c1OddLoop_exec :
-    ∀ (n : Nat) (_hn : 0 < n) (_hnLt : n ≤ 8) (rs ls : List (BitVec 32))
-      (st : BioCoreState) (im : Imem) (pPtr lPtr mask cin gp : BitVec 32),
+    ∀ (n : Nat) (_hn : 0 < n) (_hnLt : n ≤ 8) (rs ls : L32)
+      (st : CSt) (im : Imem) (pPtr lPtr mask cin gp : W32),
       isCoreStackRange 1 (pPtr + (-4 : Int64).toBitVec.setWidth 32) (n + 1) →
       isLocalWordRange lPtr n →
       rangesDisjoint (pPtr + (-4 : Int64).toBitVec.setWidth 32) (4 * (n + 1)) lPtr (4 * n) →
       readWords im pPtr n = rs → readWords im lPtr n = ls →
       coreImemLoaded 1 im → st.trapped = false → st.pendingWb = none →
-      st.pc = BitVec.ofNat 32 0x0598 →
+      st.pc = w32 0x0598 →
       st.regs.X3 = gp → st.regs.X5 = cin → st.regs.X8 = mask →
-      st.regs.X10 = pPtr → st.regs.X11 = lPtr → st.regs.X12 = BitVec.ofNat 32 n →
+      st.regs.X10 = pPtr → st.regs.X11 = lPtr → st.regs.X12 = w32 n →
       let (ws, cout, gpOut) := oddShiftLoop mask rs ls cin gp
       CoreIoExec (activeCoreId 1) (pureOffsTrace 0 (List.replicate n c1OddIterOffs).flatten)
         (fun s m => s = st ∧ m = im)
         (fun s m => m = writeWords im (pPtr + (-4 : Int64).toBitVec.setWidth 32) ws ∧
           coreImemLoaded 1 m ∧ s.trapped = false ∧ s.pendingWb = none ∧
-          s.pc = BitVec.ofNat 32 0x05c4 ∧ s.regs.X2 = st.regs.X2 ∧
+          s.pc = w32 0x05c4 ∧ s.regs.X2 = st.regs.X2 ∧
           s.regs.X3 = gpOut ∧ s.regs.X5 = cout) := by
   intro n
   induction n with
@@ -1180,7 +1142,7 @@ private theorem c1OddLoop_exec :
       rcases hp with ⟨hpLo, hpAl, hpLt⟩
       rcases hl with ⟨hlAl, hlLt⟩
       have hpm4 : pPtr + (-4 : Int64).toBitVec.setWidth 32 + 4#32 = pPtr := by
-        have h4 : (-4 : Int64).toBitVec.setWidth 32 = (-4#32 : BitVec 32) := by decide
+        have h4 : (-4 : Int64).toBitVec.setWidth 32 = (-4#32 : W32) := by decide
         rw [h4]
         grind
       have hpNat : pPtr.toNat = (pPtr + (-4 : Int64).toBitVec.setWidth 32).toNat + 4 := by
@@ -1194,10 +1156,10 @@ private theorem c1OddLoop_exec :
       have hl0 : im.readWord (lPtr.extractLsb' 2 10) = l0 := (List.cons.inj hls).1
       have hrestL : readWords im (lPtr + 4#32) k = ls' := (List.cons.inj hls).2
       have hLocP : isLocalWordAddr (pPtr + (0 : Int64).toBitVec.setWidth 32) := by
-        rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
+        rw [i64w3 0 0#32, BitVec.add_zero]
         exact ⟨by omega, by omega⟩
       have hLocL : isLocalWordAddr (lPtr + (0 : Int64).toBitVec.setWidth 32) := by
-        rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
+        rw [i64w3 0 0#32, BitVec.add_zero]
         exact ⟨by omega, hlAl⟩
       have hStkM4 : isCoreStackAddr 1 (pPtr + (-4 : Int64).toBitVec.setWidth 32) :=
         ⟨hpLo, by omega, hpAl⟩
@@ -1213,48 +1175,46 @@ private theorem c1OddLoop_exec :
       subst r10
       subst r11
       subst hx12
-      let st0 : BioCoreState :=
-        ⟨BitVec.ofNat 32 0x0598,
-         ⟨r1, r2, gp, r4, cin, r6, r7, mask, r9, pPtr, lPtr, BitVec.ofNat 32 (k + 1), r13, r14,
+      let st0 : CSt :=
+        ⟨w32 0x0598,
+         ⟨r1, r2, gp, r4, cin, r6, r7, mask, r9, pPtr, lPtr, w32 (k + 1), r13, r14,
            r15⟩,
          r26, r27, false, none⟩
       have hBlk := coreIoExec_of_slBlock 1 0x0598 15 c1OddIterOps st0 im [] dec_c1OddIter
         hload rfl rfl rfl (by
-          dsimp only [st0, c1OddIterOps, SLBlockPre, MiniPre, execMini, evalBinOp3, evalImmOp3,
-            X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set]
+          dsimp_pre [st0, c1OddIterOps, evalBinOp3, evalImmOp3]
           exact ⟨hLocP, hLocL, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
             trivial, hStkM4, trivial, trivial, trivial, trivial, trivial⟩)
-      dsimp only [st0, c1OddIterOps, evalSLBlock, execMini, evalBinOp3, evalImmOp3,
-        X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hBlk
-      rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero, BitVec.add_zero,
+      dsimp_sl [st0, c1OddIterOps] at hBlk
+      rw [i64w3 0 0#32, BitVec.add_zero, BitVec.add_zero,
         hr0, hl0, show (Int64.ofNat 31).toBitVec.toNat = 31 from rfl,
         show (Int64.ofNat 1).toBitVec.toNat = 1 from rfl,
-        show (4 : Int64).toBitVec.setWidth 32 = 4#32 from rfl] at hBlk
+        i64w3 4 4#32] at hBlk
       have hTr : pureOffsTrace 0 (List.replicate (k + 1) c1OddIterOffs).flatten =
-          [(BitVec.ofNat 32 0x0598, .pure), (BitVec.ofNat 32 0x059a, .pure),
-           (BitVec.ofNat 32 0x059c, .pure), (BitVec.ofNat 32 0x059e, .pure),
-           (BitVec.ofNat 32 0x05a0, .pure), (BitVec.ofNat 32 0x05a4, .pure),
-           (BitVec.ofNat 32 0x05a6, .pure), (BitVec.ofNat 32 0x05aa, .pure),
-           (BitVec.ofNat 32 0x05ac, .pure), (BitVec.ofNat 32 0x05b0, .pure),
-           (BitVec.ofNat 32 0x05b4, .pure), (BitVec.ofNat 32 0x05b8, .pure),
-           (BitVec.ofNat 32 0x05bc, .pure), (BitVec.ofNat 32 0x05be, .pure),
-           (BitVec.ofNat 32 0x05c0, .pure)] ++
-          ([(BitVec.ofNat 32 0x05c2, .pure)] ++
+          [(w32 0x0598, .pure), (w32 0x059a, .pure),
+           (w32 0x059c, .pure), (w32 0x059e, .pure),
+           (w32 0x05a0, .pure), (w32 0x05a4, .pure),
+           (w32 0x05a6, .pure), (w32 0x05aa, .pure),
+           (w32 0x05ac, .pure), (w32 0x05b0, .pure),
+           (w32 0x05b4, .pure), (w32 0x05b8, .pure),
+           (w32 0x05bc, .pure), (w32 0x05be, .pure),
+           (w32 0x05c0, .pure)] ++
+          ([(w32 0x05c2, .pure)] ++
             pureOffsTrace 0 (List.replicate k c1OddIterOffs).flatten) := by
         simp only [List.replicate_succ, List.flatten_cons, pureOffsTrace,
           c1OddIterOffs, List.map_cons, List.cons_append, List.nil_append, Nat.zero_add]
       rw [hTr]
       refine hBlk.bind fun s1 m1 ⟨hs1, hm1, hld1, hnt1, hnp1⟩ => ?_
-      have hdec1 : BitVec.ofNat 32 (k + 1) +
-        (-1 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 k := by
+      have hdec1 : w32 (k + 1) +
+        (-1 : Int64).toBitVec.setWidth 32 = w32 k := by
         apply BitVec.eq_of_toNat_eq
         have h1 : ((-1 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 1 := by decide
         rw [BitVec.toNat_add, h1, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 32),
           show k + 1 + (2 ^ 32 - 1) = 2 ^ 32 + k by omega, Nat.add_mod_left]
       rw [hdec1] at hs1
-      have hBr := coreIoExec_branch 1 0x05c2 1 .x12 .x0 (-42) 2 (BitVec.ofNat 32 0x0598)
-        (BitVec.ofNat 32 0x05c4) s1 m1 chk_c1OddBr (by decide) (by decide) hld1 hnt1 hnp1
+      have hBr := coreIoExec_branch 1 0x05c2 1 .x12 .x0 (-42) 2 (w32 0x0598)
+        (w32 0x05c4) s1 m1 chk_c1OddBr (by decide) (by decide) hld1 hnt1 hnp1
         (by rw [hs1]; dsimp only; decide)
       refine hBr.bind fun s2 m2 ⟨hs2, hm2, hld2, hnt2, hnp2⟩ => ?_
       rw [hs1] at hs2
@@ -1267,7 +1227,7 @@ private theorem c1OddLoop_exec :
           cases ls' with
           | nil =>
             dsimp only [List.replicate, List.flatten, pureOffsTrace, List.map, oddShiftLoop]
-            have hs2Pc : s2.pc = BitVec.ofNat 32 0x05c4 := by
+            have hs2Pc : s2.pc = w32 0x05c4 := by
               rw [hs2]
               simp only [branchTaken, X25519_1Bio.getSReg, BioRegs.get]
               rfl
@@ -1280,13 +1240,13 @@ private theorem c1OddLoop_exec :
           | cons _ _ => simp at hlsLen'
         | cons _ _ => simp at hrsLen'
       | succ k' =>
-        have hNe0 : (BitVec.ofNat 32 (k' + 1) != 0#32) = true := by
+        have hNe0 : (w32 (k' + 1) != 0#32) = true := by
           simp only [bne_iff_ne]
           intro h
           have := congrArg BitVec.toNat h
           simp only [BitVec.toNat_ofNat] at this
           omega
-        have hs2Pc : s2.pc = BitVec.ofNat 32 0x0598 := by
+        have hs2Pc : s2.pc = w32 0x0598 := by
           rw [hs2]
           simp only [branchTaken, X25519_1Bio.getSReg, BioRegs.get, hNe0]
           rfl
@@ -1296,13 +1256,13 @@ private theorem c1OddLoop_exec :
           rw [hm1]
           have hidx : ((pPtr + (-4 : Int64).toBitVec.setWidth 32).extractLsb' 2 10).toNat =
               (pPtr + (-4 : Int64).toBitVec.setWidth 32).toNat / 4 := by
-            simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+            simp_ext
             omega
           exact imemAgreeOutside_writeWord (by omega) (by omega) _
         have hp4 := bv32_add_k_toNat' (a := pPtr) (k := 4) (by omega)
         have hl4 := bv32_add_k_toNat' (a := lPtr) (k := 4) (by omega)
         have hp4m4 : pPtr + 4#32 + (-4 : Int64).toBitVec.setWidth 32 = pPtr := by
-          have h4 : (-4 : Int64).toBitVec.setWidth 32 = (-4#32 : BitVec 32) := by decide
+          have h4 : (-4 : Int64).toBitVec.setWidth 32 = (-4#32 : W32) := by decide
           rw [h4]
           grind
         have hrs1 : readWords m1 (pPtr + 4#32) (k' + 1) = rs' := by
@@ -1328,39 +1288,34 @@ private theorem c1OddLoop_exec :
 
 @[expose] public section
 
-/-- Full `CoreIoExec` specification for Core 1's scalar odd-adjust & `>> 1` (`0x0586..0x05d2`).
-Produces 9 words `bs` at `sp +
-  96#32` (`0x0fd0`) with `limbs32Val bs = combBits 264 (oddAdjustL (limbs32Val rs))`
-and modifies ONLY `[sp + 92, sp + 132)`. -/
-theorem c1_odd_adjust_exec (st : BioCoreState) (im : Imem) (rs : List (BitVec 32))
+theorem c1_odd_adjust_exec (st : CSt) (im : Imem) (rs : L32)
     (hsp : st.regs.X2 = 0x0f70#32) (ha0 : st.regs.X10 = 0x0fd0#32)
     (hrs : readWords im 0x0fd0#32 8 = rs)
     (hload : coreImemLoaded 1 im) (hnt : st.trapped = false) (hnp : st.pendingWb = none)
-    (hpc : st.pc = BitVec.ofNat 32 0x0586) :
+    (hpc : st.pc = w32 0x0586) :
     CoreIoExec (activeCoreId 1) c1OddAdjustTrace
       (fun s m => s = st ∧ m = im)
       (fun s m =>
         limbs32Val (readWords m 0x0fd0#32 9) = combBits 264 (oddAdjustL (limbs32Val rs)) ∧
         imemAgreeOutside im m (0x0fcc / 4) (0x0ff4 / 4) ∧
         coreImemLoaded 1 m ∧ s.trapped = false ∧ s.pendingWb = none ∧
-        s.pc = BitVec.ofNat 32 0x05d2 ∧ s.regs.X2 = 0x0f70#32) := by
+        s.pc = w32 0x05d2 ∧ s.regs.X2 = 0x0f70#32) := by
   have hrsLen : rs.length = 8 := by rw [← hrs, readWords_length]
   have hConstL : readWords im 0x0f00#32 8 = c1ConstLWords :=
     readWords_rodata8 1 im 512 hload (by decide)
   have hLval : limbs32Val c1ConstLWords = edL := c1ConstLWords_eq_edL
   have hTr : c1OddAdjustTrace =
-      [(BitVec.ofNat 32 0x0586, .pure), (BitVec.ofNat 32 0x0588, .pure),
-       (BitVec.ofNat 32 0x058a, .pure), (BitVec.ofNat 32 0x058c, .pure),
-       (BitVec.ofNat 32 0x0590, .pure), (BitVec.ofNat 32 0x0594, .pure),
-       (BitVec.ofNat 32 0x0596, .pure)] ++
+      [(w32 0x0586, .pure), (w32 0x0588, .pure),
+       (w32 0x058a, .pure), (w32 0x058c, .pure),
+       (w32 0x0590, .pure), (w32 0x0594, .pure),
+       (w32 0x0596, .pure)] ++
       (pureOffsTrace 0 (List.replicate 8 c1OddIterOffs).flatten ++
-        [(BitVec.ofNat 32 0x05c4, .pure), (BitVec.ofNat 32 0x05c6, .pure),
-         (BitVec.ofNat 32 0x05ca, .pure), (BitVec.ofNat 32 0x05cc, .pure),
-         (BitVec.ofNat 32 0x05d0, .pure)]) := by
-    simp only [c1OddAdjustTrace, pureOffsTrace, List.replicate_succ, List.replicate_zero,
-      List.flatten_cons, List.flatten_nil, List.append_nil, List.map_append,
-      List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.append_assoc,
-        Nat.zero_add]
+        [(w32 0x05c4, .pure), (w32 0x05c6, .pure),
+         (w32 0x05ca, .pure), (w32 0x05cc, .pure),
+         (w32 0x05d0, .pure)]) := by
+    simp_app [c1OddAdjustTrace, pureOffsTrace, List.replicate_succ, List.replicate_zero,
+      List.flatten_cons, List.flatten_nil, List.append_nil, List.map_append, List.map_cons,
+      List.map_nil, Nat.zero_add]
   rw [hTr]
   rcases st with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
     r26, r27, tr, pwb⟩
@@ -1370,8 +1325,8 @@ theorem c1_odd_adjust_exec (st : BioCoreState) (im : Imem) (rs : List (BitVec 32
   subst hpc
   subst hsp
   subst ha0
-  let st0 : BioCoreState :=
-    ⟨BitVec.ofNat 32 0x0586,
+  let st0 : CSt :=
+    ⟨w32 0x0586,
      ⟨r1, 0x0f70#32, r3, r4, r5, r6, r7, r8, r9, 0x0fd0#32, r11, r12, r13, r14, r15⟩,
      r26, r27, false, none⟩
   have hPre := coreIoExec_of_slBlock 1 0x0586 7
@@ -1380,10 +1335,9 @@ theorem c1_odd_adjust_exec (st : BioCoreState) (im : Imem) (rs : List (BitVec 32
      (0x0590, .imm .addi .x11 .x11 (-256), 4), (0x0594, .imm .addi .x5 .x0 0, 2),
      (0x0596, .imm .addi .x12 .x0 8, 2)]
     st0 im [] (by decide +kernel) hload rfl rfl rfl (by
-      dsimp only [st0, SLBlockPre, MiniPre, execMini, X25519_1Bio.getSReg, BioRegs.get]
+      dsimp_pre [st0]
       exact ⟨⟨by decide, by decide⟩, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [st0, evalSLBlock, execMini, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hPre
+  dsimp_sl [st0] at hPre
   refine hPre.bind fun s1 m1 ⟨hs1, hm1, hld1, hnt1, hnp1⟩ => ?_
   subst m1
   have hr0Eq : im.readWord ((0x0f70#32 + (96 : Int64).toBitVec.setWidth 32).extractLsb' 2 10) =
@@ -1401,7 +1355,7 @@ theorem c1_odd_adjust_exec (st : BioCoreState) (im : Imem) (rs : List (BitVec 32
       have hmod : limbs32Val (r0 :: rs') % 2 = r0.toNat % 2 := by
         rw [limbs32Val, show (2 ^ 32 : Nat) = 2 * 2 ^ 31 from rfl, Nat.mul_assoc,
           Nat.add_mul_mod_self_left]
-      have h1 : (r0 &&& (1 : Int64).toBitVec.setWidth 32) = BitVec.ofNat 32 (r0.toNat % 2) := by
+      have h1 : (r0 &&& (1 : Int64).toBitVec.setWidth 32) = w32 (r0.toNat % 2) := by
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_and, BitVec.toNat_ofNat,
           show ((1 : Int64).toBitVec.setWidth 32).toNat = 1 from rfl,
@@ -1435,8 +1389,8 @@ theorem c1_odd_adjust_exec (st : BioCoreState) (im : Imem) (rs : List (BitVec 32
   subst hx2_val
   subst q3
   subst q5
-  let st2 : BioCoreState :=
-    ⟨BitVec.ofNat 32 0x05c4,
+  let st2 : CSt :=
+    ⟨w32 0x05c4,
      ⟨q1, 0x0f70#32, gpOut, q4, cout, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15⟩,
      q26, q27, false, none⟩
   have hEpi := coreIoExec_of_slBlock 1 0x05c4 5
@@ -1446,19 +1400,17 @@ theorem c1_odd_adjust_exec (st : BioCoreState) (im : Imem) (rs : List (BitVec 32
      (0x05cc, .imm .addi .x13 .x0 128, 4),
      (0x05d0, .sw .x13 .x2 128, 2)]
     st2 m2 [] (by decide +kernel) hld2 rfl rfl rfl (by
-      dsimp only [st2, SLBlockPre, MiniPre, execMini, evalBinOp3, evalImmOp3,
-        X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set]
+      dsimp_pre [st2, evalBinOp3, evalImmOp3]
       exact ⟨trivial, trivial, ⟨by decide, by decide, by decide⟩, trivial,
         ⟨by decide, by decide, by decide⟩, trivial⟩)
-  dsimp only [st2, evalSLBlock, execMini, evalBinOp3, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hEpi
+  dsimp_sl [st2] at hEpi
   refine hEpi.conseq (fun _ _ h => h) fun s3 m3 ⟨hs3, hm3, hld3, hnt3, hnp3⟩ => ?_
   have hcLLen : c1ConstLWords.length = 8 := by rw [← hConstL, readWords_length]
   have hAr := oddShiftLoop_arith mask
     (hmaskCases.elim (fun h => .inl h.2) (fun h => .inr h.2))
     rs c1ConstLWords 0#32 (r3 &&& 0x7fffffff#32) (by rw [hrsLen, hcLLen]) (by decide)
     (by
-      rw [BitVec.toNat_and, show (0x7fffffff#32 : BitVec 32).toNat = 2 ^ 31 - 1 by decide,
+      rw [BitVec.toNat_and, show (0x7fffffff#32 : W32).toNat = 2 ^ 31 - 1 by decide,
         Nat.and_two_pow_sub_one_eq_mod]
       exact Nat.mod_lt _ (by decide))
   have hcLCons : ∃ l0 ls', c1ConstLWords = l0 :: ls' := by
@@ -1468,7 +1420,7 @@ theorem c1_odd_adjust_exec (st : BioCoreState) (im : Imem) (rs : List (BitVec 32
       simp at hcLLen
     | cons l0 ls' => exact ⟨l0, ls', rfl⟩
   rcases hcLCons with ⟨l0, ls', hlEq⟩
-  have hTailIndep : ∀ (g1 g2 : BitVec 32),
+  have hTailIndep : ∀ (g1 g2 : W32),
       (oddShiftLoop mask rs c1ConstLWords 0#32 g1).1.tail =
       (oddShiftLoop mask rs c1ConstLWords 0#32 g2).1.tail ∧
       (oddShiftLoop mask rs c1ConstLWords 0#32 g1).2 =
@@ -1497,10 +1449,10 @@ theorem c1_odd_adjust_exec (st : BioCoreState) (im : Imem) (rs : List (BitVec 32
       show (Int64.ofNat 31).toBitVec.toNat = 31 from rfl,
       show 0x0f70#32 + (124 : Int64).toBitVec.setWidth 32 = 0x0fec#32 by decide,
       show 0x0f70#32 + (128 : Int64).toBitVec.setWidth 32 = 0x0ff0#32 by decide,
-      show (0#32 : BitVec 32) + (128 : Int64).toBitVec.setWidth 32 = 128#32 by decide]
+      show (0#32 : W32) + (128 : Int64).toBitVec.setWidth 32 = 128#32 by decide]
     rw [writeWords_append, hWsLen]
     dsimp only [writeWords]
-    rw [show 0x0fcc#32 + BitVec.ofNat 32 (4 * 8) = 0x0fec#32 by decide,
+    rw [show 0x0fcc#32 + w32 (4 * 8) = 0x0fec#32 by decide,
       show 0x0fec#32 + 4#32 = 0x0ff0#32 by decide]
   have hRd9 : readWords m3 0x0fd0#32 9 = ws.tail ++ [gpOut ||| (cout <<< 31), 128#32] := by
     have hFull := readWords_writeWords_same im 0x0fcc#32 (ws ++ [gpOut ||| (cout <<< 31), 128#32])
@@ -1508,9 +1460,9 @@ theorem c1_odd_adjust_exec (st : BioCoreState) (im : Imem) (rs : List (BitVec 32
     rw [← hm3eq,
       show (ws ++ [gpOut ||| (cout <<< 31), 128#32]).length = 10 by simp [hWsLen]] at hFull
     have hCons : readWords m3 0x0fcc#32 10 =
-        m3.readWord ((0x0fcc#32 : BitVec 32).extractLsb' 2 10) :: readWords m3 0x0fd0#32 9 := by
+        m3.readWord ((0x0fcc#32 : W32).extractLsb' 2 10) :: readWords m3 0x0fd0#32 9 := by
       dsimp only [readWords]
-      rw [show (0x0fcc#32 : BitVec 32) + 4#32 = 0x0fd0#32 by decide]
+      rw [show (0x0fcc#32 : W32) + 4#32 = 0x0fd0#32 by decide]
     rw [hCons] at hFull
     have htl := congrArg List.tail hFull
     cases ws with
@@ -1533,21 +1485,21 @@ theorem c1_odd_adjust_exec (st : BioCoreState) (im : Imem) (rs : List (BitVec 32
       have hPar : oddAdjustL (limbs32Val rs) % 2 = 1 := oddAdjustL_odd _
       dsimp only [oddAdjustL] at hPar
       rcases hmaskCases with ⟨hrOdd, hm0⟩ | ⟨hrEv, hm1⟩
-      · simp only [hm0, ↓reduceIte, Nat.add_zero, show (0#32 : BitVec 32).toNat = 0 from rfl] at h2
+      · simp only [hm0, ↓reduceIte, Nat.add_zero, show (0#32 : W32).toNat = 0 from rfl] at h2
         omega
       · simp only [hm1, show (0xffffffff#32 = 0#32) = False by decide, ↓reduceIte, hLval,
-          show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.add_zero] at h2
+          show (0#32 : W32).toNat = 0 from rfl, Nat.add_zero] at h2
         have hLed : edL % 2 = 1 := by decide
         omega
     rw [hHeadOdd] at h1
     dsimp only [oddAdjustL]
     rcases hmaskCases with ⟨hrOdd, hm0⟩ | ⟨hrEv, hm1⟩
     · simp only [hrOdd, ↓reduceIte, hm0, Nat.add_zero,
-        show (0#32 : BitVec 32).toNat = 0 from rfl] at h1 ⊢
+        show (0#32 : W32).toNat = 0 from rfl] at h1 ⊢
       omega
     · simp only [hrEv, show (0 = 1) = False by decide, ↓reduceIte, hm1,
         show (0xffffffff#32 = 0#32) = False by decide, hLval,
-        show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.add_zero] at h1 ⊢
+        show (0#32 : W32).toNat = 0 from rfl, Nat.add_zero] at h1 ⊢
       omega
   refine ⟨?_, ?_, hld3, hnt3, hnp3, ?_, ?_⟩
   · rw [hRd9, show ws.tail ++ [gpOut ||| (cout <<< 31), 128#32] =

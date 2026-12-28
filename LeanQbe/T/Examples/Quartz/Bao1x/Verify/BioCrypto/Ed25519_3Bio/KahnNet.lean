@@ -8,20 +8,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.Kahn
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.KahnNetCert
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.KahnCt
 
-/-!
-# Instantiated 3-Core Kahn Process Network for `ed25519_3bio` (`Ed25519_3Bio.KahnNet`)
-
-Connects `ed3CoreTrace rs` (`DataflowMath`) to the kernel-verified periodic skeleton
-`ed3PeriodicSkel` (`KahnNetCert`) at `N = 21`:
-1. `ed3WaitEcPinned_cert`: kernel-verified `checkWaitEcPinned` for universal deadlock-freedom.
-2. `ed3Streams`: global 4-FIFO word streams built directly from `ed3Run rs`.
-3. `ed3_ioOfTrace_matches_skel`: proves `SkelMatchList (ed3Streams rs)` for
-   `ioOfTrace (ed3CoreTrace rs c)`
-   (ed3PeriodicSkel.fullSk 21 c)` for all 3 cores and all 8-word scalars `rs`.
-4. Exports `ed3IoInv`, `ed3IoSched`, `ed3IoInv_eq`, `ed3IoInv_init`, `ed3IoInv_step`,
-   `ed3IoSched_unblocked`, `ed3IoSched_end`, `ed3IoInv_done_out`, and `ed3IoInv_progress`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -36,20 +22,16 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency (limbs32Val)
 /-! ## 1. Kernel Deadlock-Freedom Certificate (`ed3WaitEcPinned_cert`) -/
 
 set_option maxRecDepth 2048 in
-/-- At every `.evWait b` in `ed3PeriodicSkel.fullSk 3`, no other core clears `b` inside the
-causal window `[lo..up]`. Proved directly in the Lean 4 kernel (`decide +kernel`). -/
 theorem ed3WaitEcPinned_cert :
     checkWaitEcPinned ed3PeriodicSkel ed3Sk0 ed3Sk1 ed3Sk2 ed3Cert3 = true := by
   decide +kernel
 
 /-! ## 2. Global 4-FIFO Word Streams (`ed3Streams`) -/
 
-/-- Per-round FIFO token deltas for `ed3PeriodicSkel` (avoids unfolding literal schedules). -/
 abbrev ed3DeltaF : Vec4 Nat := ⟨50, 50, 48, 56⟩
 
-/-- One comb iteration's contribution to the 4 FIFO streams (lengths `50, 50, 48, 56`). -/
 noncomputable def ed3CombStreamStep (i0 : C0IterInputs) (i1 : C1IterInputs) (i2 : C2IterInputs) :
-    FifoId → List (Option (BitVec 32))
+    FifoId → List (Option (W32))
   | ⟨0, _⟩ =>
     (rot7f i0.bB ++ (i0.f' ++ ([i0.cmdHi, i0.cmdLo] ++
       (rot7f i0.y1 ++ (rot7f i0.m1H ++ (rot7f i0.y2 ++ rot7f i0.m1L)))))).map some
@@ -62,55 +44,46 @@ noncomputable def ed3CombStreamStep (i0 : C0IterInputs) (i1 : C1IterInputs) (i2 
     (rot7f i2.y0 ++ (rot7f i2.g' ++ (i1.f' ++
       (rot7f i2.z1 ++ (i1.gH ++ (i2.hH ++ i1.gL)))))).map some
 
-/-- Concatenated comb-round streams over lockstep lists `(l0, l1, l2)`. -/
 noncomputable def ed3CombStreams :
     List C0IterInputs → List C1IterInputs → List C2IterInputs →
-    FifoId → List (Option (BitVec 32))
+    FifoId → List (Option (W32))
   | i0 :: r0, i1 :: r1, i2 :: r2, f =>
     ed3CombStreamStep i0 i1 i2 f ++ ed3CombStreams r0 r1 r2 f
   | _, _, _, _ => []
 
-/-- Flatten 4-word SafeGCD transition matrices `(u, v, q, r)` into a word list. -/
-def flatSgMats : List SgMat4 → List (BitVec 32)
+def flatSgMats : List SgMat4 → L32
   | [] => []
   | (u, v, q, r) :: rest => u :: v :: q :: r :: flatSgMats rest
 
-/-- Flatten 2-word SafeGCD feedback pairs `(f0', g0')` into a word list. -/
-def flatSgNexts : List (BitVec 32 × BitVec 32) → List (BitVec 32)
+def flatSgNexts : List (W32 × W32) → L32
   | [] => []
   | (f0', g0') :: rest => f0' :: g0' :: flatSgNexts rest
 
-/-- Pre-stage stream prefix (lengths `34, 32, 24, 25`). -/
-noncomputable def ed3PreStream (rs : List (BitVec 32)) (d : Ed3RunData) :
-    FifoId → List (Option (BitVec 32))
+noncomputable def ed3PreStream (rs : L32) (d : Ed3RunData) :
+    FifoId → List (Option (W32))
   | ⟨0, _⟩ => (rs ++ ([d.cmdHi21, d.cmdLo21] ++
       (rot7f d.ypx21 ++ (rot7f d.y2Init ++ rot7f d.m1Lo21)))).map some
   | ⟨1, _⟩ => (rs ++ (rot7f d.ymx21 ++ (rot7f d.x2Init ++ rot7f d.m0Lo21))).map some
   | ⟨2, _⟩ => (d.eInit ++ (d.x2Init ++ d.fLo21)).map some
   | ⟨3, _⟩ => ([d.cmdLo21] ++ (d.hInit ++ (d.y2Init ++ d.gLo21))).map some
 
-/-- Post-stage stream suffix (lengths `97, 96, 46, 1`). -/
-noncomputable def ed3PostStream (d : Ed3RunData) : FifoId → List (Option (BitVec 32))
+noncomputable def ed3PostStream (d : Ed3RunData) : FifoId → List (Option (W32))
   | ⟨0, _⟩ => (c2ConstInv2Words ++ (flatSgMats d.sgMats ++ ([d.fSign] ++ d.yOut))).map some
   | ⟨1, _⟩ => (d.zf ++ (flatSgMats d.sgMats ++ d.zInv)).map some
   | ⟨2, _⟩ => (flatSgNexts d.sgNexts ++ d.outWs).map some
   | ⟨3, _⟩ => [none]
 
-/-- Complete global 4-FIFO streams parameterized by `(rs, d)`. -/
-noncomputable def ed3StreamsOf (rs : List (BitVec 32)) (d : Ed3RunData) (f : FifoId) :
-    List (Option (BitVec 32)) :=
+noncomputable def ed3StreamsOf (rs : L32) (d : Ed3RunData) (f : FifoId) :
+    List (Option (W32)) :=
   ed3PreStream rs d f ++ ed3CombStreams d.c0Iters d.c1Iters d.c2Iters f ++ ed3PostStream d f
 
-/-- Complete global 4-FIFO streams for 8-word input scalar `rs`. -/
-noncomputable def ed3Streams (rs : List (BitVec 32)) : FifoId → List (Option (BitVec 32)) :=
+noncomputable def ed3Streams (rs : L32) : FifoId → List (Option (W32)) :=
   ed3StreamsOf rs (ed3Run rs)
 
-/-- Instantiated compressed-IO Kahn invariant for `ed25519_3bio`. -/
-noncomputable def ed3IoInv (rs : List (BitVec 32)) (q : Nat × Nat × Nat)
-    (sh : BioSharedState) : Prop :=
+noncomputable def ed3IoInv (rs : L32) (q : Nat × Nat × Nat)
+    (sh : SSt) : Prop :=
   ed3PeriodicSkel.IoInvWith ed3Cert3 (ed3Streams rs) 21 q sh
 
-/-- Instantiated compressed-IO unblocked schedule for `ed25519_3bio` (length `9,973`). -/
 noncomputable def ed3IoSched : List (Fin 3) :=
   ed3PeriodicSkel.fullSched 21
 
@@ -131,11 +104,11 @@ private theorem ed3Sk_repDeltaF : ed3PeriodicSkel.repDeltaF = ed3DeltaF := rfl
 private theorem range8_eq : List.range 8 = [0, 1, 2, 3, 4, 5, 6, 7] := rfl
 private theorem range7_eq : List.range 7 = [0, 1, 2, 3, 4, 5, 6] := rfl
 
-private def OptSliceAt (S : FifoId → List (Option (BitVec 32))) (f : FifoId) (base : Nat)
-    (ws : List (BitVec 32)) : Prop :=
+private def OptSliceAt (S : FifoId → List (Option (W32))) (f : FifoId) (base : Nat)
+    (ws : L32) : Prop :=
   ∀ i (hi : i < ws.length), (S f)[base + i]? = some (some (ws[i]'hi))
 
-private theorem rot7f_length (ws : List (BitVec 32)) (hw : ws.length = 8) :
+private theorem rot7f_length (ws : L32) (hw : ws.length = 8) :
     (rot7f ws).length = 8 := by
   match ws, hw with
   | [_, _, _, _, _, _, _, _], _ => rfl
@@ -180,8 +153,7 @@ private theorem shift_skWaitEv (dF : Vec4 Nat) (b : Fin 5) :
 private theorem shift_skMaddFg (dF : Vec4 Nat) (fb gb : Nat) :
     (skMaddFg fb gb).map (shiftSkelOp dF) =
       skMaddFg (fb + dF.get ⟨2, by decide⟩) (gb + dF.get ⟨3, by decide⟩) := by
-  simp only [skMaddFg, List.map_append, List.map_flatten, List.map_map, List.map_cons,
-    List.map_nil, shiftSkelOp]
+  simp_map [skMaddFg, List.map_flatten, List.map_map, shiftSkelOp]
   congr 2
   refine List.map_congr_left fun i _ => ?_
   simp only [Function.comp, List.map_cons, List.map_nil, shiftSkelOp, Nat.add_assoc,
@@ -200,8 +172,7 @@ private theorem shift_skW1W2 (dF : Vec4 Nat) (gb f0b f3b : Nat) :
     (skW1W2 gb f0b f3b).map (shiftSkelOp dF) =
       skW1W2 (gb + dF.get ⟨3, by decide⟩) (f0b + dF.get ⟨0, by decide⟩)
         (f3b + dF.get ⟨3, by decide⟩) := by
-  simp only [skW1W2, List.map_append, List.map_flatten, List.map_map, List.map_cons,
-    List.map_nil, shiftSkelOp, shift_skPushN]
+  simp_map [skW1W2, List.map_flatten, List.map_map, shiftSkelOp, shift_skPushN]
   congr 3
   · congr 1
     refine List.map_congr_left fun i _ => ?_
@@ -359,7 +330,7 @@ private theorem skelMatch_w1W2 {S gb f0b f3b g f'}
       (skelMatchList_cons ⟨rfl, h3 6 (by decide)⟩ (skelMatchList_cons ⟨rfl, h3 7 (by decide)⟩
         (skelMatchList_nil S))))))))))))))))))))))))
 
-private theorem ioOfTrace_c0SgRound (u v q r : BitVec 32) (isLast : Bool) :
+private theorem ioOfTrace_c0SgRound (u v q r : W32) (isLast : Bool) :
     ioOfTrace (c0SgRoundTrace u v q r isLast) =
       [.fifoPop ⟨0, by decide⟩ u, .fifoPop ⟨0, by decide⟩ v,
        .fifoPop ⟨0, by decide⟩ q, .fifoPop ⟨0, by decide⟩ r] := by
@@ -367,7 +338,7 @@ private theorem ioOfTrace_c0SgRound (u v q r : BitVec 32) (isLast : Bool) :
     simp [c0SgRoundTrace, ioOfTrace_append, ioOfTrace_pureOffs, ioOfTrace_sgUpdateDe,
       ioOfTrace_cons, ioOfTrace_nil, isCommOp]
 
-private theorem ioOfTrace_c1SgRoundCont (u v q r f0' g0' : BitVec 32) :
+private theorem ioOfTrace_c1SgRoundCont (u v q r f0' g0' : W32) :
     ioOfTrace (c1SgRoundContTrace u v q r f0' g0') =
       [.fifoPop ⟨1, by decide⟩ u, .fifoPop ⟨1, by decide⟩ v,
        .fifoPop ⟨1, by decide⟩ q, .fifoPop ⟨1, by decide⟩ r,
@@ -375,7 +346,7 @@ private theorem ioOfTrace_c1SgRoundCont (u v q r f0' g0' : BitVec 32) :
   simp [c1SgRoundContTrace, ioOfTrace_append, ioOfTrace_pureOffs, ioOfTrace_sgLimb0Reg,
     ioOfTrace_sgUpdateFg8, ioOfTrace_c1SgCpy, ioOfTrace_cons, isCommOp]
 
-private theorem ioOfTrace_c1SgRoundLast (u v q r fSign : BitVec 32) :
+private theorem ioOfTrace_c1SgRoundLast (u v q r fSign : W32) :
     ioOfTrace (c1SgRoundLastTrace u v q r fSign) =
       [.fifoPop ⟨1, by decide⟩ u, .fifoPop ⟨1, by decide⟩ v,
        .fifoPop ⟨1, by decide⟩ q, .fifoPop ⟨1, by decide⟩ r,
@@ -383,14 +354,14 @@ private theorem ioOfTrace_c1SgRoundLast (u v q r fSign : BitVec 32) :
   simp [c1SgRoundLastTrace, ioOfTrace_append, ioOfTrace_pureOffs, ioOfTrace_sgUpdateFg,
     ioOfTrace_cons, ioOfTrace_nil, isCommOp]
 
-private theorem ioOfTrace_c2InitPopX (ws : List (BitVec 32)) :
+private theorem ioOfTrace_c2InitPopX (ws : L32) :
     ioOfTrace (c2InitPopXTrace ws) = ws.map (.fifoPop ⟨2, by decide⟩) := by
   induction ws with
   | nil => rfl
   | cons _ _ ih =>
     simp [c2InitPopXTrace, ioOfTrace_cons, isCommOp, ih]
 
-private theorem skelMatch_c0SgLoop {S} : ∀ (n b0 : Nat) (d e : List (BitVec 32))
+private theorem skelMatch_c0SgLoop {S} : ∀ (n b0 : Nat) (d e : L32)
     (mats : List SgMat4),
     mats.length = n + 1 → OptSliceAt S ⟨0, by decide⟩ b0 (flatSgMats mats) →
     SkelMatchList S (ioOfTrace (c0SgLoopRun d e mats).1)
@@ -412,7 +383,7 @@ private theorem skelMatch_c0SgLoop {S} : ∀ (n b0 : Nat) (d e : List (BitVec 32
   | _, _, _, _, [], hLen, _ => by simp at hLen
   | _ + 1, _, _, _, [_], hLen, _ => by simp at hLen
 
-private theorem skelMatch_c1SgLoop {S} : ∀ (n b1 b2 bSign : Nat) (f g : List (BitVec 32))
+private theorem skelMatch_c1SgLoop {S} : ∀ (n b1 b2 bSign : Nat) (f g : L32)
     (mats : List SgMat4),
     mats.length = n + 1 →
     OptSliceAt S ⟨1, by decide⟩ b1 (flatSgMats mats) →
@@ -463,8 +434,8 @@ private theorem skelMatch_c1SgLoop {S} : ∀ (n b1 b2 bSign : Nat) (f g : List (
   | _, _, _, _, _, _, [], hLen, _, _, _ => by simp at hLen
   | _ + 1, _, _, _, _, _, [_], hLen, _, _, _ => by simp at hLen
 
-private theorem skelMatch_c2SgLoop {S} : ∀ (n b0 b1 b2 : Nat) (m f0 g0 : BitVec 32)
-    (nexts : List (BitVec 32 × BitVec 32)),
+private theorem skelMatch_c2SgLoop {S} : ∀ (n b0 b1 b2 : Nat) (m f0 g0 : W32)
+    (nexts : List (W32 × W32)),
     nexts.length = n →
     OptSliceAt S ⟨0, by decide⟩ b0 (flatSgMats (c2SgLoopRun m f0 g0 nexts).2) →
     OptSliceAt S ⟨1, by decide⟩ b1 (flatSgMats (c2SgLoopRun m f0 g0 nexts).2) →
@@ -561,7 +532,7 @@ private theorem ed3CombStreams_length :
   | [], _ :: _, _, h01, _, _, _, _, _ | _ :: _, [], _, h01, _, _, _, _, _ => by simp at h01
   | _ :: _, _ :: _, [], _, h12, _, _, _, _ => by simp at h12
 
-private structure CombIterSlices (S : FifoId → List (Option (BitVec 32))) (r : Nat)
+private structure CombIterSlices (S : FifoId → List (Option (W32))) (r : Nat)
     (i0 : C0IterInputs) (i1 : C1IterInputs) (i2 : C2IterInputs) : Prop where
   s0_bB : OptSliceAt S 0 (34 + (scaleVec4 r ed3DeltaF).get 0) (rot7f i0.bB)
   s0_f' : OptSliceAt S 0 (42 + (scaleVec4 r ed3DeltaF).get 0) i0.f'
@@ -593,7 +564,7 @@ private structure CombIterSlices (S : FifoId → List (Option (BitVec 32))) (r :
   s3_hH : OptSliceAt S 3 (65 + (scaleVec4 r ed3DeltaF).get 3) i2.hH
   s3_gL : OptSliceAt S 3 (73 + (scaleVec4 r ed3DeltaF).get 3) i1.gL
 
-private theorem combIterSlices_mk {S : FifoId → List (Option (BitVec 32))} (r : Nat)
+private theorem combIterSlices_mk {S : FifoId → List (Option (W32))} (r : Nat)
     (i0 : C0IterInputs) (i1 : C1IterInputs) (i2 : C2IterInputs)
     (hv0 : i0.Valid) (hv1 : i1.Valid) (hv2 : i2.Valid)
     (hSl : ∀ f : FifoId,
@@ -712,7 +683,7 @@ private theorem combIterSlices_mk {S : FifoId → List (Option (BitVec 32))} (r 
     s2_x0, s2_sC2, s2_t1, s2_fH, s2_eH, s2_fL,
     s3_y0, s3_g', s3_f', s3_z1, s3_gH, s3_hH, s3_gL⟩
 
-private theorem ioOfTrace_c0MaddCore (cmd : BitVec 32) (x y m1 : List (BitVec 32))
+private theorem ioOfTrace_c0MaddCore (cmd : W32) (x y m1 : L32)
     (hx : x.length = 8) (hy : y.length = 8) (hcmd : isC2TblCmd cmd) (hm1 : m1.length = 8) :
     ioOfTrace (c0MaddCoreTr cmd x y m1) =
       ioOfTrace (feAddFifoTr ⟨1, by decide⟩ ⟨0, by decide⟩ x y) ++
@@ -724,7 +695,7 @@ private theorem ioOfTrace_c0MaddCore (cmd : BitVec 32) (x y m1 : List (BitVec 32
     ioOfTrace_c0AddSubCt _ _ _ hx hy, ioOfTrace_c0AddSubCt _ _ _ hm hm1,
     List.nil_append, List.append_nil]
 
-private theorem ioOfTrace_c1MaddCore (cmd : BitVec 32) (y x m0 : List (BitVec 32))
+private theorem ioOfTrace_c1MaddCore (cmd : W32) (y x m0 : L32)
     (hy : y.length = 8) (hx : x.length = 8) (hcmd : isC2TblCmd cmd) (hm0 : m0.length = 8) :
     ioOfTrace (c1MaddCoreTr cmd y x m0) =
       ioOfTrace (feAddFifoTr ⟨0, by decide⟩ ⟨1, by decide⟩ y x) ++
@@ -736,8 +707,8 @@ private theorem ioOfTrace_c1MaddCore (cmd : BitVec 32) (y x m0 : List (BitVec 32
     ioOfTrace_c1AddSubCt _ _ _ hy hx, ioOfTrace_c1AddSubCt _ _ _ hm hm0,
     List.nil_append, List.append_nil]
 
-private theorem ed3CombIter_c0_match {S : FifoId → List (Option (BitVec 32))} (r : Nat)
-    (x0 : List (BitVec 32)) (i0 : C0IterInputs) (i1 : C1IterInputs) (i2 : C2IterInputs)
+private theorem ed3CombIter_c0_match {S : FifoId → List (Option (W32))} (r : Nat)
+    (x0 : L32) (i0 : C0IterInputs) (i1 : C1IterInputs) (i2 : C2IterInputs)
     (hv0 : i0.Valid) (hv1 : i1.Valid) (hv2 : i2.Valid) (sl : CombIterSlices S r i0 i1 i2)
     (hx0Eq : i2.x0 = x0) (haA : feMulWords x0 x0 = i1.aA)
     (hh' : pfAdd8 i1.aA i0.bB = i1.h') (ht1 : feMulWords (pfSub8 i1.h' i0.sC2) i1.h' = i2.t1)
@@ -785,8 +756,8 @@ private theorem ed3CombIter_c0_match {S : FifoId → List (Option (BitVec 32))} 
     (skelMatchList_append (skelMatch_popN sl.s2_fL hfL)
       (skelMatchList_cons rfl (skelMatchList_nil S)))))))))))))))))))
 
-private theorem ed3CombIter_c1_match {S : FifoId → List (Option (BitVec 32))} (b j r : Nat)
-    (y0 : List (BitVec 32)) (i0 : C0IterInputs) (i1 : C1IterInputs) (i2 : C2IterInputs)
+private theorem ed3CombIter_c1_match {S : FifoId → List (Option (W32))} (b j r : Nat)
+    (y0 : L32) (i0 : C0IterInputs) (i1 : C1IterInputs) (i2 : C2IterInputs)
     (hv0 : i0.Valid) (hv1 : i1.Valid) (hv2 : i2.Valid) (sl : CombIterSlices S r i0 i1 i2)
     (hy0Eq : i2.y0 = y0) (hbB : feMulWords y0 y0 = i0.bB)
     (hg' : pfSub8 i1.aA i0.bB = i2.g') (hy1 : feMulWords i2.g' i1.h' = i0.y1)
@@ -840,8 +811,8 @@ private theorem ed3CombIter_c1_match {S : FifoId → List (Option (BitVec 32))} 
     (skelMatchList_append (skelMatch_popN sl.s3_gL hgLL)
       (skelMatchList_cons rfl (skelMatchList_nil S)))))))))))))))))))))
 
-private theorem ed3CombIter_c2_match {S : FifoId → List (Option (BitVec 32))} (r : Nat)
-    (z0 z3 : List (BitVec 32)) (i0 : C0IterInputs) (i1 : C1IterInputs) (i2 : C2IterInputs)
+private theorem ed3CombIter_c2_match {S : FifoId → List (Option (W32))} (r : Nat)
+    (z0 z3 : L32) (i0 : C0IterInputs) (i1 : C1IterInputs) (i2 : C2IterInputs)
     (hv0 : i0.Valid) (hv1 : i1.Valid) (hv2 : i2.Valid) (sl : CombIterSlices S r i0 i1 i2)
     (hf'Eq : i1.f' = i0.f') (hchEq : i2.cmdHi = i0.cmdHi) (hclEq : i2.cmdLo = i0.cmdLo)
     (hC2Step : c2IterStep z0 i2 =
@@ -884,12 +855,12 @@ private theorem ed3CombIter_c2_match {S : FifoId → List (Option (BitVec 32))} 
 
 private theorem ed3CombIterStep_elim
     {P : C0IterInputs × C1IterInputs × C2IterInputs ×
-      (List (BitVec 32) × List (BitVec 32) × List (BitVec 32)) → Prop}
-    (b j : Nat) (x0 y0 z0 : List (BitVec 32))
-    (h : ∀ (aA bB s0 sC2 h' g' e' t1 z2 f' x1 y1 z1 : List (BitVec 32))
-           (cmdHi cmdLo : BitVec 32)
-           (dH cH fH gH u0H u1H m0H m1H eH hH x2 y2 z2h t2 dL : List (BitVec 32))
-           (x3 y3 z3 m0L m1L eL hL fL gL : List (BitVec 32)),
+      (L32 × L32 × L32) → Prop}
+    (b j : Nat) (x0 y0 z0 : L32)
+    (h : ∀ (aA bB s0 sC2 h' g' e' t1 z2 f' x1 y1 z1 : L32)
+           (cmdHi cmdLo : W32)
+           (dH cH fH gH u0H u1H m0H m1H eH hH x2 y2 z2h t2 dL : L32)
+           (x3 y3 z3 m0L m1L eL hL fL gL : L32),
       feMulWords x0 x0 = aA → feMulWords y0 y0 = bB → pfAdd8Words x0 y0 = s0 →
       feMulWords s0 s0 = sC2 → pfAdd8 aA bB = h' → pfSub8 aA bB = g' →
       pfSub8 h' sC2 = e' → feMulWords e' h' = t1 → feMulWords z0 z0 = z2 →
@@ -920,8 +891,8 @@ private theorem ed3CombIterStep_elim
     rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hMl
 
-private theorem ed3CombIterStep_match {S : FifoId → List (Option (BitVec 32))}
-    (b j r : Nat) (x0 y0 z0 : List (BitVec 32))
+private theorem ed3CombIterStep_match {S : FifoId → List (Option (W32))}
+    (b j r : Nat) (x0 y0 z0 : L32)
     (hx0 : x0.length = 8) (hy0 : y0.length = 8) (hz0 : z0.length = 8)
     (hSl : ∀ f : FifoId,
       let step := ed3CombIterStep b j x0 y0 z0
@@ -1019,7 +990,7 @@ private theorem ed3CombIterStep_match {S : FifoId → List (Option (BitVec 32))}
     injection e2 with e2 e3; injection e3 with e3 e4; injection e4 with e4 e5
     injection e5 with e5 e6; injection e6 with e6 e7; injection e7 with e7 e8
     injection e8 with e8 e9
-    subst e1; subst e2; subst e3; subst e4; subst e5; subst e6; subst e7; subst e8; subst e9
+    subst e1 e2 e3 e4 e5 e6 e7 e8 e9
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   let i0 : C0IterInputs := ⟨bB, sC2, f', cmdHi, cmdLo, y1, m1H, fH, y2, m1L, fL⟩
   let i1 : C1IterInputs := ⟨aA, h', f', x1, m0H, gH, x2, m0L, gL⟩
@@ -1049,8 +1020,8 @@ private theorem ed3CombIterStep_match {S : FifoId → List (Option (BitVec 32))}
       hz1Def (hu1HDef.symm ▸ hm1HDef) hhHDef hy2Def hMlUnf.2.2.2.1.symm,
     ed3CombIter_c2_match r z0 z3 i0 i1 i2 hv0 hv1 hv2 sl rfl rfl rfl hC2Step⟩
 
-private theorem ed3CombRun_match {S : FifoId → List (Option (BitVec 32))} (b : Nat) :
-    ∀ (n r : Nat) (x0 y0 z0 : List (BitVec 32)),
+private theorem ed3CombRun_match {S : FifoId → List (Option (W32))} (b : Nat) :
+    ∀ (n r : Nat) (x0 y0 z0 : L32),
       x0.length = 8 → y0.length = 8 → z0.length = 8 →
       (∀ f : FifoId,
         let cr := ed3CombRun b n x0 y0 z0
@@ -1099,7 +1070,8 @@ private theorem ed3CombRun_match {S : FifoId → List (Option (BitVec 32))} (b :
             (match f.val with | 0 => 34 | 1 => 32 | 2 => 24 | _ => 25) +
             (scaleVec4 r ed3DeltaF).get f +
             ((ed3CombStreamStep i0 i1 i2 f).length + i) := by
-          rw [scaleVec4_get, scaleVec4_get, hStepLen f, Nat.add_mul, Nat.one_mul]; omega
+          rw [scaleVec4_get, scaleVec4_get, hStepLen f, Nat.add_mul, Nat.one_mul]
+          omega
         rw [hIdx]
         simpa only [hRunEq] using h)
     rw [hRunEq] at hRec
@@ -1116,7 +1088,7 @@ private theorem ed3CombRun_match {S : FifoId → List (Option (BitVec 32))} (b :
       skelMatchList_append hM2 hRec.2.2.2.2.2⟩
 
 private theorem ed3SgRun_c0_c1 :
-    ∀ (k : Nat) (m : BitVec 32) (d e f g : List (BitVec 32)),
+    ∀ (k : Nat) (m : W32) (d e f g : L32),
       let sg := ed3SgRun (k + 1) m d e f g
       (c0SgLoopRun d e sg.1).2 = sg.2.2.1 ∧
       (c1SgLoopRun f g sg.1).2 = (sg.2.2.2, sg.2.1)
@@ -1136,7 +1108,9 @@ private theorem ed3SgRun_c0_c1 :
         (sgUpdateFg u v f g) (sgUpdateFg q r f g)).1 ≠ [] := by
       have hL := (ed3SgRun_lengths (k + 1) (Nat.succ_pos _) m' (sgUpdateDeBv u v d e)
         (sgUpdateDeBv q r d e) (sgUpdateFg u v f g) (sgUpdateFg q r f g)).1
-      intro h; rw [h] at hL; simp at hL
+      intro h
+      rw [h] at hL
+      simp at hL
     cases hMs : (ed3SgRun (k + 1) m' (sgUpdateDeBv u v d e) (sgUpdateDeBv q r d e)
         (sgUpdateFg u v f g) (sgUpdateFg q r f g)).1 with
     | nil => exact absurd hMs hNe
@@ -1150,7 +1124,7 @@ private theorem ed3SgRun_c0_c1 :
       injection hRec.2 with e1 e2
       rw [e1, e2]
 
-private theorem ed3PreStream_length (rs : List (BitVec 32)) (hr : rs.length = 8)
+private theorem ed3PreStream_length (rs : L32) (hr : rs.length = 8)
     (d : Ed3RunData) (hymx : d.ymx21.length = 8) (hypx : d.ypx21.length = 8)
     (heI : d.eInit.length = 8) (hhI : d.hInit.length = 8)
     (hx2 : d.x2Init.length = 8) (hy2 : d.y2Init.length = 8)
@@ -1171,21 +1145,21 @@ private theorem flatSgMats_length (ms : List SgMat4) : (flatSgMats ms).length = 
   | nil => rfl
   | cons m rest ih => rcases m with ⟨_, _, _, _⟩; simp [flatSgMats, ih]; omega
 
-private theorem flatSgNexts_length (ns : List (BitVec 32 × BitVec 32)) :
+private theorem flatSgNexts_length (ns : List (W32 × W32)) :
     (flatSgNexts ns).length = 2 * ns.length := by
   induction ns with
   | nil => rfl
   | cons p rest ih => rcases p with ⟨_, _⟩; simp [flatSgNexts, ih]; omega
 
-private theorem hostPushFifoWords_ev (sys : BioSystem) (fid : FifoId) (ws : List (BitVec 32)) :
+private theorem hostPushFifoWords_ev (sys : BioSystem) (fid : FifoId) (ws : L32) :
     (hostPushFifoWords sys fid ws).shared.eventBits = sys.shared.eventBits ∧
     (hostPushFifoWords sys fid ws).shared.fifoEvents = sys.shared.fifoEvents := by
   induction ws generalizing sys with
   | nil => exact ⟨rfl, rfl⟩
   | cons _ _ ih => exact ih _
 
-private structure Ed3StreamSlices (S : FifoId → List (Option (BitVec 32)))
-    (rs : List (BitVec 32)) (d : Ed3RunData) : Prop where
+private structure Ed3StreamSlices (S : FifoId → List (Option (W32)))
+    (rs : L32) (d : Ed3RunData) : Prop where
   p0_rs : OptSliceAt S 0 0 rs
   p0_cmd0 : (S 0)[8]? = some (some d.cmdHi21)
   p0_cmd1 : (S 0)[9]? = some (some d.cmdLo21)
@@ -1216,7 +1190,7 @@ private structure Ed3StreamSlices (S : FifoId → List (Option (BitVec 32)))
 
 private theorem c2ConstInv2Words_len : c2ConstInv2Words.length = 8 := by decide +kernel
 
-private theorem ed3StreamSlices_mk (rs : List (BitVec 32)) (hrLen : rs.length = 8) :
+private theorem ed3StreamSlices_mk (rs : L32) (hrLen : rs.length = 8) :
     Ed3StreamSlices (ed3Streams rs) rs (ed3Run rs) := by
   have hV := ed3Run_valid_all rs hrLen
   rcases hV with ⟨_, _, hymx, hypx, heI, hhI, hx2I, hy2I, hm0, hm1, hfL, hgL,
@@ -1243,7 +1217,8 @@ private theorem ed3StreamSlices_mk (rs : List (BitVec 32)) (hrLen : rs.length = 
     have hSub : ((match f.val with | 0 => 34 | 1 => 32 | 2 => 24 | _ => 25) +
         21 * ed3DeltaF.get f + i) -
         (ed3PreStream rs d f ++ ed3CombStreams d.c0Iters d.c1Iters d.c2Iters f).length = i := by
-      rw [hL]; omega
+      rw [hL]
+      omega
     rw [hSub, List.getElem?_eq_getElem hi]
   have p0All : OptSliceAt (ed3Streams rs) 0 0
       (rs ++ ([d.cmdHi21, d.cmdLo21] ++ (rot7f d.ypx21 ++ (rot7f d.y2Init ++ rot7f d.m1Lo21)))) :=
@@ -1278,26 +1253,30 @@ private theorem ed3StreamSlices_mk (rs : List (BitVec 32)) (hrLen : rs.length = 
     have h := hPostS 0 i (by simp only [ed3PostStream, List.length_map]; exact hi)
     have hOff : (match (0 : FifoId).val with | 0 => 34 | 1 => 32 | 2 => 24 | _ => 25) +
         21 * ed3DeltaF.get 0 = 1084 := by decide
-    rw [hOff] at h; simpa only [ed3PostStream, List.getElem_map] using h
+    rw [hOff] at h
+    simpa only [ed3PostStream, List.getElem_map] using h
   have q1All : OptSliceAt (ed3Streams rs) 1 1082
       (d.zf ++ (flatSgMats d.sgMats ++ d.zInv)) := fun i hi => by
     have h := hPostS 1 i (by simp only [ed3PostStream, List.length_map]; exact hi)
     have hOff : (match (1 : FifoId).val with | 0 => 34 | 1 => 32 | 2 => 24 | _ => 25) +
         21 * ed3DeltaF.get 1 = 1082 := by decide
-    rw [hOff] at h; simpa only [ed3PostStream, List.getElem_map] using h
+    rw [hOff] at h
+    simpa only [ed3PostStream, List.getElem_map] using h
   have q2All : OptSliceAt (ed3Streams rs) 2 1032 (flatSgNexts d.sgNexts ++ d.outWs) :=
     fun i hi => by
       have h := hPostS 2 i (by simp only [ed3PostStream, List.length_map]; exact hi)
       have hOff : (match (2 : FifoId).val with | 0 => 34 | 1 => 32 | 2 => 24 | _ => 25) +
           21 * ed3DeltaF.get 2 = 1032 := by decide
-      rw [hOff] at h; simpa only [ed3PostStream, List.getElem_map] using h
+      rw [hOff] at h
+      simpa only [ed3PostStream, List.getElem_map] using h
   have q3Clk : (ed3Streams rs 3)[1201]? = some none := by
     have h := hPostS 3 0 (by
       simp only [ed3PostStream, List.length_singleton]
       exact Nat.zero_lt_one)
     have hOff : (match (3 : FifoId).val with | 0 => 34 | 1 => 32 | 2 => 24 | _ => 25) +
         21 * ed3DeltaF.get 3 = 1201 := by decide
-    rw [hOff, Nat.add_zero] at h; exact h
+    rw [hOff, Nat.add_zero] at h
+    exact h
   obtain ⟨q0_inv2, q0_a⟩ := optSliceAt_append q0All; rw [c2ConstInv2Words_len] at q0_a
   obtain ⟨q0_mats, q0_b⟩ := optSliceAt_append q0_a; rw [flatSgMats_length, hsgML] at q0_b
   obtain ⟨q0_fSign, q0_yOut⟩ := optSliceAt_append q0_b
@@ -1309,7 +1288,7 @@ private theorem ed3StreamSlices_mk (rs : List (BitVec 32)) (hrLen : rs.length = 
     q0_inv2, q0_mats, optSliceAt_single q0_fSign, q0_yOut, q1_zf, q1_mats, q1_zInv, q2_nx, q2_out,
     q3Clk⟩
 
-private theorem ed3Run_fields (rs : List (BitVec 32)) :
+private theorem ed3Run_fields (rs : L32) :
     let d := ed3Run rs
     let ml21 := ed3MaddStep d.cmdLo21 d.x2Init d.y2Init c2InitDWords (feMulWords d.eInit d.hInit)
     d.b = combBits 264 (oddAdjustL (limbs32Val rs)) ∧
@@ -1330,7 +1309,7 @@ private theorem ed3Run_fields (rs : List (BitVec 32)) :
     c1Phase4FInitWords (c2FoldZWords cr.2.2.2.2.2 ++ [0#32]) = sg
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem ed3MaddStep_proj (cmd : BitVec 32) (x y d t2 : List (BitVec 32)) :
+private theorem ed3MaddStep_proj (cmd : W32) (x y d t2 : L32) :
     let ml := ed3MaddStep cmd x y d t2
     (c0MaddCoreOut cmd x y ml.2.2.2.2.1).1 = ml.2.2.2.1 ∧
     (c1MaddCoreOut cmd y x ml.2.2.2.1).1 = ml.2.2.2.2.1 ∧
@@ -1355,8 +1334,7 @@ private theorem ed3PostSk0_shift :
       (skPushN ⟨2, by decide⟩ 1070 8 ++
       [.push ⟨3, by decide⟩ 1201 true, .halt]))))) := by
   dsimp only [ed3PostSk]
-  simp only [List.map_append, shift_skPopN, shift_skPushN, shift_skSgC0Loop,
-    List.map_cons, List.map_nil, shiftSkelOp, Vec4.get, List.append_assoc]
+  simp_map [shift_skPopN, shift_skPushN, shift_skSgC0Loop, shiftSkelOp, Vec4.get, List.append_assoc]
   rfl
 
 private theorem ed3PostSk1_shift :
@@ -1367,8 +1345,8 @@ private theorem ed3PostSk1_shift :
       (skPopN ⟨1, by decide⟩ 1170 8 ++
        skPushN ⟨0, by decide⟩ 1173 8)) := by
   dsimp only [ed3PostSk]
-  simp only [List.map_append, shift_skPopN, shift_skPushN, shift_skSgC1ContLoop,
-    List.map_cons, List.map_nil, shiftSkelOp, Vec4.get, List.append_assoc]
+  simp_map [shift_skPopN, shift_skPushN, shift_skSgC1ContLoop, shiftSkelOp, Vec4.get,
+    List.append_assoc]
   rfl
 
 private theorem ed3PostSk2_shift :
@@ -1382,23 +1360,23 @@ private theorem ed3PostSk2_shift :
   simp only [List.map_append, shift_skPushN, shift_skSgC2ContLoop, Vec4.get, List.append_assoc]
   rfl
 
-private theorem ed3CoreTrace_0 (rs : List (BitVec 32)) :
+private theorem ed3CoreTrace_0 (rs : L32) :
     ed3CoreTrace rs 0 = c0FullTrace rs (ed3Run rs).cmdHi21 (ed3Run rs).cmdLo21 (ed3Run rs).ypx21
       (ed3Run rs).x2Init (ed3Run rs).y2Init (ed3Run rs).m1Lo21 (ed3Run rs).fLo21
       (ed3Run rs).c0Iters c2ConstInv2Words (ed3Run rs).sgMats (ed3Run rs).fSign
       (ed3Run rs).yOut := rfl
 
-private theorem ed3CoreTrace_1 (rs : List (BitVec 32)) :
+private theorem ed3CoreTrace_1 (rs : L32) :
     ed3CoreTrace rs 1 = c1FullTrace rs (ed3Run rs).ymx21 (ed3Run rs).y2Init (ed3Run rs).x2Init
       (ed3Run rs).m0Lo21 (ed3Run rs).gLo21 (ed3Run rs).c1Iters (ed3Run rs).zf
       (ed3Run rs).sgMats (ed3Run rs).zInv := rfl
 
-private theorem ed3CoreTrace_2 (rs : List (BitVec 32)) :
+private theorem ed3CoreTrace_2 (rs : L32) :
     ed3CoreTrace rs 2 = c2FullTrace (ed3Run rs).cmdLo21 (ed3Run rs).eInit (ed3Run rs).hInit
       (ed3Run rs).c2Iters (ed3Run rs).sgNexts := rfl
 
-private theorem ed3_ioOfTrace_matches_c0 {S : FifoId → List (Option (BitVec 32))}
-    (rs : List (BitVec 32)) (hrLen : rs.length = 8) (d : Ed3RunData)
+private theorem ed3_ioOfTrace_matches_c0 {S : FifoId → List (Option (W32))}
+    (rs : L32) (hrLen : rs.length = 8) (d : Ed3RunData)
     (sl : Ed3StreamSlices S rs d)
     (hcl : isC2TblCmd d.cmdLo21) (hymx : d.ymx21.length = 8) (hypx : d.ypx21.length = 8)
     (heI : d.eInit.length = 8) (hx2I : d.x2Init.length = 8) (hy2I : d.y2Init.length = 8)
@@ -1484,8 +1462,8 @@ private theorem ed3_ioOfTrace_matches_c0 {S : FifoId → List (Option (BitVec 32
   simpa only [List.append_assoc, repeatShiftOps] using
     skelMatchList_append (skelMatchList_append hPre0 hComb0) hPost0
 
-private theorem ed3_ioOfTrace_matches_c1 {S : FifoId → List (Option (BitVec 32))}
-    (rs : List (BitVec 32)) (hrLen : rs.length = 8) (d : Ed3RunData)
+private theorem ed3_ioOfTrace_matches_c1 {S : FifoId → List (Option (W32))}
+    (rs : L32) (hrLen : rs.length = 8) (d : Ed3RunData)
     (sl : Ed3StreamSlices S rs d)
     (hcl : isC2TblCmd d.cmdLo21) (hymx : d.ymx21.length = 8) (hypx : d.ypx21.length = 8)
     (hhI : d.hInit.length = 8) (hx2I : d.x2Init.length = 8) (hy2I : d.y2Init.length = 8)
@@ -1568,8 +1546,8 @@ private theorem ed3_ioOfTrace_matches_c1 {S : FifoId → List (Option (BitVec 32
   simpa only [List.append_assoc, repeatShiftOps] using
     skelMatchList_append (skelMatchList_append hPre1 hComb1) hPost1
 
-private theorem ed3_ioOfTrace_matches_c2 {S : FifoId → List (Option (BitVec 32))}
-    (rs : List (BitVec 32)) (d : Ed3RunData)
+private theorem ed3_ioOfTrace_matches_c2 {S : FifoId → List (Option (W32))}
+    (rs : L32) (d : Ed3RunData)
     (sl : Ed3StreamSlices S rs d)
     (heI : d.eInit.length = 8) (hhI : d.hInit.length = 8) (hx2I : d.x2Init.length = 8)
     (hy2I : d.y2Init.length = 8) (hfL : d.fLo21.length = 8) (hgL : d.gLo21.length = 8)
@@ -1645,10 +1623,7 @@ end MatchHelpers
 
 /-! ## 5. Master Skeleton Match & Instantiated 3-Core Kahn Process Network -/
 
-/-- **Master Skeleton-Match Theorem (`ed3_ioOfTrace_matches_skel`):**
-For EVERY 8-word scalar `rs` and every core `c : Fin 3`, the exact compressed IO trace
-`ioOfTrace (ed3CoreTrace rs c)` matches `ed3PeriodicSkel.fullSk 21 c` against `ed3Streams rs`. -/
-theorem ed3_ioOfTrace_matches_skel (rs : List (BitVec 32)) (hrLen : rs.length = 8) (c : Fin 3) :
+theorem ed3_ioOfTrace_matches_skel (rs : L32) (hrLen : rs.length = 8) (c : Fin 3) :
     SkelMatchList (ed3Streams rs) (ioOfTrace (ed3CoreTrace rs c))
       (ed3PeriodicSkel.fullSk 21 c) := by
   have sl := ed3StreamSlices_mk rs hrLen
@@ -1676,7 +1651,8 @@ theorem ed3_ioOfTrace_matches_skel (rs : List (BitVec 32)) (hrLen : rs.length = 
   have hCombEq : ed3CombRun d.b 21 x21 y21 z21 =
       (d.c0Iters, d.c1Iters, d.c2Iters, (d.xFin, d.yFin, d.zFin)) := by
     dsimp only [d, x21, y21, z21]
-    rw [← hx21P, ← hy21P, ← hz21P]; exact hCombEqRaw
+    rw [← hx21P, ← hy21P, ← hz21P]
+    exact hCombEqRaw
   have hx21L : x21.length = 8 := by
     dsimp only [x21, c0MaddCoreOut]
     have hu := c0AddSubCtOut_length d.cmdLo21.msb _ _ hx2I hy2I
@@ -1693,7 +1669,7 @@ theorem ed3_ioOfTrace_matches_skel (rs : List (BitVec 32)) (hrLen : rs.length = 
     have hc := (feMulWords_spec _ _ ht (c2TblWords_length _ hcl)).1
     exact (feMulWords_spec _ _ (pfSub8Words_spec _ _ rfl hc).1 (pfAdd8Words_spec _ _ rfl hc).1).1
   have hCombGen : ∀ (n : Nat) (i0 : List C0IterInputs) (i1 : List C1IterInputs)
-      (i2 : List C2IterInputs) (xf yf zf : List (BitVec 32)),
+      (i2 : List C2IterInputs) (xf yf zf : L32),
       ed3CombRun d.b n x21 y21 z21 = (i0, i1, i2, (xf, yf, zf)) →
       (∀ f : FifoId, ∀ i (hi : i < (ed3CombStreams i0 i1 i2 f).length),
         (ed3Streams rs f)[(match f.val with | 0 => 34 | 1 => 32 | 2 => 24 | _ => 25) +
@@ -1710,7 +1686,7 @@ theorem ed3_ioOfTrace_matches_skel (rs : List (BitVec 32)) (hrLen : rs.length = 
     have hM := ed3CombRun_match (S := ed3Streams rs) d.b n 0 x21 y21 z21 hx21L hy21L hz21L
       (fun f i hi => by
         have h1 : ∀ {a b : List C0IterInputs × List C1IterInputs × List C2IterInputs ×
-            (List (BitVec 32) × List (BitVec 32) × List (BitVec 32))}
+            (L32 × L32 × L32)}
             (he : a = b) (h : i < (ed3CombStreams a.1 a.2.1 a.2.2.1 f).length)
             (h' : i < (ed3CombStreams b.1 b.2.1 b.2.2.1 f).length),
             (ed3Streams rs f)[(match f.val with | 0 => 34 | 1 => 32 | 2 => 24 | _ => 25) +
@@ -1722,7 +1698,9 @@ theorem ed3_ioOfTrace_matches_skel (rs : List (BitVec 32)) (hrLen : rs.length = 
               fun he _ _ h => by subst he; exact h
         have hi' : i < (ed3CombStreams i0 i1 i2 f).length := by rw [hcr] at hi; exact hi
         exact h1 hcr hi hi' (hSl f i hi'))
-    dsimp only at hM; rw [hcr] at hM; exact hM
+    dsimp only at hM
+    rw [hcr] at hM
+    exact hM
   have hCombM' := hCombGen 21 d.c0Iters d.c1Iters d.c2Iters d.xFin d.yFin d.zFin
     hCombEq (fun f i hi => by
       dsimp only [ed3Streams, ed3StreamsOf]
@@ -1740,7 +1718,8 @@ theorem ed3_ioOfTrace_matches_skel (rs : List (BitVec 32)) (hrLen : rs.length = 
       (c2FoldZWords (ed3Run rs).zFin ++ [0#32])
   have hSg2 : (c2SgLoopRun (-1#32) (-19#32) ((ed3Run rs).zf.getD 0 0#32) (ed3Run rs).sgNexts).2 =
       (ed3Run rs).sgMats := by
-    rw [hzfEq, hsgMEq, hsgNEq]; exact hSgCorr.2.2.1
+    rw [hzfEq, hsgMEq, hsgNEq]
+    exact hSgCorr.2.2.1
   have hzInvEq' : (ed3Run rs).zInv = c0CnegWords (ed3Run rs).fSign (feFreeze8 (ed3Run rs).d20) := by
     rw [hzInvEq, hd20Eq, hfSignEq]
   dsimp only [d, c0MaddCoreOut] at hm0LoEq
@@ -1766,22 +1745,23 @@ theorem ed3_ioOfTrace_matches_skel (rs : List (BitVec 32)) (hrLen : rs.length = 
 
 /-! ## 6. Exported Kahn Process Network Invariants, Schedule, & Universal Deadlock-Freedom -/
 
-theorem ed3IoInv_eq (rs : List (BitVec 32)) (hr : rs.length = 8)
-    (q : Nat × Nat × Nat) (sh₁ sh₂ : BioSharedState)
+theorem ed3IoInv_eq (rs : L32) (hr : rs.length = 8)
+    (q : Nat × Nat × Nat) (sh₁ sh₂ : SSt)
     (hEq : SharedCommStateEq sh₁ sh₂) (hInv : ed3IoInv rs q sh₁) :
     ed3IoInv rs q sh₂ :=
   (ed3PeriodicSkel.sound ed3Sk0 ed3Sk1 ed3Sk2 ed3Cert3 ed3Sk_match_cert ed3PeriodicSkel_cert
     21 (by decide) (ed3Streams rs) (fun c => ioOfTrace (ed3CoreTrace rs c))
     (ed3_ioOfTrace_matches_skel rs hr)).1 q sh₁ sh₂ hEq hInv
 
-private theorem ed3SharedSlice_init (rs : List (BitVec 32)) (hr : rs.length = 8)
+private theorem ed3SharedSlice_init (rs : L32) (hr : rs.length = 8)
     {imemPred : Vec4 Imem → Prop} {bio0 : BioSystem}
     (hReady : CryptoBioReadyState 7#4 imemPred bio0) :
     SharedSliceMatch (ed3Streams rs) (fun _ => 0) (fun f => ed3PeriodicSkel.initPush.get f)
       (fun _ => false) (feedEdBaseInputs rs bio0).shared := by
   have hF0Empty := hReady.2.2.2.1 0
   have hCap : (bio0.shared.fifos.get 0).entries.length + rs.length ≤ bioFifoDepth := by
-    rw [hF0Empty, List.length_nil, hr]; decide
+    rw [hF0Empty, List.length_nil, hr]
+    decide
   have hPush := hostPushFifoWords_entries bio0 0 rs hCap
   have hEv := hostPushFifoWords_ev bio0 0 rs
   refine ⟨fun f => ?_, ?_, ?_⟩
@@ -1795,7 +1775,8 @@ private theorem ed3SharedSlice_init (rs : List (BitVec 32)) (hr : rs.length = 8)
     rcases hFDisj with rfl | rfl | rfl | rfl
     · have hLen0 : 8 ≤ (ed3Streams rs 0).length := by
         dsimp only [ed3Streams, ed3StreamsOf, ed3PreStream]
-        simp only [List.length_append, List.length_map, hr]; omega
+        simp only [List.length_append, List.length_map, hr]
+        omega
       have hTake0 : ((ed3Streams rs 0).drop 0).take 8 = rs.map some := by
         dsimp only [ed3Streams, ed3StreamsOf, ed3PreStream]
         simp only [List.drop_zero, List.map_append, List.append_assoc,
@@ -1806,7 +1787,7 @@ private theorem ed3SharedSlice_init (rs : List (BitVec 32)) (hr : rs.length = 8)
       dsimp only [feedEdBaseInputs]
       rw [show (⟨0, by decide⟩ : FifoId) = 0 from rfl, hPush.1, hF0Empty, List.nil_append,
         show (⟨8, 0, 0, 0⟩ : Vec4 Nat).get 0 - 0 = 8 from rfl, hTake0]
-      have hLM : ∀ xs : List (BitVec 32), ListMatchOpt xs (xs.map some) := fun xs => by
+      have hLM : ∀ xs : L32, ListMatchOpt xs (xs.map some) := fun xs => by
         induction xs with
         | nil => trivial
         | cons _ _ ih => exact ⟨rfl, ih⟩
@@ -1831,7 +1812,7 @@ private theorem ed3SharedSlice_init (rs : List (BitVec 32)) (hr : rs.length = 8)
   · rw [show (feedEdBaseInputs rs bio0).shared.fifoEvents = bio0.shared.fifoEvents from hEv.2,
       hReady.2.2.2.2.2.1]
 
-theorem ed3IoInv_init (rs : List (BitVec 32)) (hr : rs.length = 8)
+theorem ed3IoInv_init (rs : L32) (hr : rs.length = 8)
     {imemPred : Vec4 Imem → Prop} {bio0 : BioSystem}
     (hReady : CryptoBioReadyState 7#4 imemPred bio0) :
     ed3IoInv rs (0, 0, 0) (feedEdBaseInputs rs bio0).shared :=
@@ -1839,20 +1820,20 @@ theorem ed3IoInv_init (rs : List (BitVec 32)) (hr : rs.length = 8)
     21 (by decide) (ed3Streams rs) (fun c => ioOfTrace (ed3CoreTrace rs c))
     (ed3_ioOfTrace_matches_skel rs hr)).2.1 _ (ed3SharedSlice_init rs hr hReady)
 
-theorem ed3IoInv_step (rs : List (BitVec 32)) (hr : rs.length = 8) :
+theorem ed3IoInv_step (rs : L32) (hr : rs.length = 8) :
     IoStepOk (fun c => ioOfTrace (ed3CoreTrace rs c)) (ed3IoInv rs) :=
   (ed3PeriodicSkel.sound ed3Sk0 ed3Sk1 ed3Sk2 ed3Cert3 ed3Sk_match_cert ed3PeriodicSkel_cert
     21 (by decide) (ed3Streams rs) (fun c => ioOfTrace (ed3CoreTrace rs c))
     (ed3_ioOfTrace_matches_skel rs hr)).2.2.1
 
-theorem ed3IoSched_unblocked (rs : List (BitVec 32)) (hr : rs.length = 8) :
+theorem ed3IoSched_unblocked (rs : L32) (hr : rs.length = 8) :
     IoSchedUnblocked (fun c => ioOfTrace (ed3CoreTrace rs c)) (ed3IoInv rs)
       ed3IoSched (0, 0, 0) :=
   (ed3PeriodicSkel.sound ed3Sk0 ed3Sk1 ed3Sk2 ed3Cert3 ed3Sk_match_cert ed3PeriodicSkel_cert
     21 (by decide) (ed3Streams rs) (fun c => ioOfTrace (ed3CoreTrace rs c))
     (ed3_ioOfTrace_matches_skel rs hr)).2.2.2.1
 
-theorem ed3IoSched_end (rs : List (BitVec 32)) (hr : rs.length = 8) (c : Fin 3) :
+theorem ed3IoSched_end (rs : L32) (hr : rs.length = 8) (c : Fin 3) :
     progGet (schedProgress ed3IoSched (0, 0, 0)) c = (ioOfTrace (ed3CoreTrace rs c)).length :=
   (ed3PeriodicSkel.sound ed3Sk0 ed3Sk1 ed3Sk2 ed3Cert3 ed3Sk_match_cert ed3PeriodicSkel_cert
     21 (by decide) (ed3Streams rs) (fun c => ioOfTrace (ed3CoreTrace rs c))
@@ -1897,8 +1878,8 @@ private theorem ed3_end_counts :
   exact ⟨(hTot.2.1 2).trans h2Po, (hTot.1 2).trans h2Pu,
     (hTot.2.1 3).trans h3Po, (hTot.1 3).trans h3Pu⟩
 
-theorem ed3IoInv_done_out (rs : List (BitVec 32)) (hr : rs.length = 8)
-    {q : Nat × Nat × Nat} {sh : BioSharedState}
+theorem ed3IoInv_done_out (rs : L32) (hr : rs.length = 8)
+    {q : Nat × Nat × Nat} {sh : SSt}
     (hInv : ed3IoInv rs q sh) (hq0 : q.1 = (ioOfTrace (ed3CoreTrace rs 0)).length) :
     (sh.fifos.get ⟨2, by decide⟩).entries = edScalarmultBaseSpecWords rs ∧
     (edScalarmultBaseSpecWords rs).length = 8 ∧
@@ -1947,13 +1928,10 @@ theorem ed3IoInv_done_out (rs : List (BitVec 32)) (hr : rs.length = 8)
   rw [show (⟨2, by decide⟩ : FifoId) = 2 from rfl, hF2Eq, ed3Run_outWords_eq_spec rs hr]
   exact ⟨rfl, edScalarmultBaseSpecWords_length rs, hF3Len⟩
 
-/-- **Universal Arbitrary-Interleaving Deadlock-Freedom for `ed25519_3bio` (`ed3IoInv_progress`):**
-At ANY reachable `ed3IoInv` state `(q, sh)` where not all 3 cores have finished their compressed
-IO trace, at least one core `c : Fin 3` has its next compressed IO op unblocked in `sh`. -/
-theorem ed3IoInv_progress (rs : List (BitVec 32)) (hr : rs.length = 8)
+theorem ed3IoInv_progress (rs : L32) (hr : rs.length = 8)
     {imemPred : Vec4 Imem → Prop} {bio0 : BioSystem}
     (hReady : CryptoBioReadyState 7#4 imemPred bio0)
-    {q : Nat × Nat × Nat} {sh : BioSharedState}
+    {q : Nat × Nat × Nat} {sh : SSt}
     (hInv : ed3IoInv rs q sh)
     (hNotEnd : ∃ c : Fin 3, progGet q c < (ioOfTrace (ed3CoreTrace rs c)).length) :
     ∃ (c : Fin 3) (hk : progGet q c < (ioOfTrace (ed3CoreTrace rs c)).length),

@@ -9,18 +9,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.Roda
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.CombAndScalarSMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SgUpdateDeMath
 
-/-!
-# 4-Core `.rodata` Certificates (`Ed25519_4Bio.RodataCert`)
-
-Kernel-checked (`<= std3`, zero `native_decide`, zero `sorry`) certificates for ALL `.rodata`
-tables across the 4 finalized `ed25519_4core_c{0,1,2,3}` Phase-A binaries:
-1. Core 2 (`ed25519_4core_c2`): `const_L = edL` (`0x0ea4`), `const_inv2_590 = constInv2_590`
-   (`0x0ec4`).
-2. Cores 0, 1, 3 (`tbl_ymx`, `tbl_ypx`, `tbl_2dxy`, 64 entries = `T_lo[0..31]` ++ `T_hi[0..31]`):
-   every entry `(h, idx)` (`h ∈ {0, 1}`, `idx ∈ 0..31`) matches the exact twisted-Edwards
-   signed `2×6`-comb (`w = 6, t = 2, d = 22`) point `ed4CombPoint h idx`.
--/
-
 set_option autoImplicit false
 set_option exponentiation.threshold 600
 
@@ -37,11 +25,9 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency (limbs32Val)
 
 /-! ## 1. Core 2 `.rodata` Constants (`const_L`, `const_inv2_590`) -/
 
-/-- Exact 8-word `const_L` slice from `ed25519_4core_c2.rodataWords`. -/
-def c2ConstLWords : List (BitVec 32) := ed25519_4core_c2.rodataWords.take 8
+def c2ConstLWords : L32 := ed25519_4core_c2.rodataWords.take 8
 
-/-- Exact 8-word `const_inv2_590` slice from `ed25519_4core_c2.rodataWords`. -/
-def c2ConstInv2Words : List (BitVec 32) := (ed25519_4core_c2.rodataWords.drop 8).take 8
+def c2ConstInv2Words : L32 := (ed25519_4core_c2.rodataWords.drop 8).take 8
 
 theorem c2ConstLWords_val : limbs32Val c2ConstLWords = edL := by decide +kernel
 
@@ -53,8 +39,7 @@ theorem c2ConstInv2Words_len : c2ConstInv2Words.length = 8 := by decide
 
 /-! ## 2. 4-Core `2×6`-Comb (`w=6, t=2, d=22`) Table Words & Spec Points -/
 
-/-- Extract 8-word entry `idx < 64` from core `cid`'s `.rodata` table (`cid ∈ {0, 1, 3}`). -/
-def coreTblWords (cid : CoreId) (h : Fin 2) (idx : Fin 32) : List (BitVec 32) :=
+def coreTblWords (cid : CoreId) (h : Fin 2) (idx : Fin 32) : L32 :=
   ((imgOfCore cid).rodataWords.drop (8 * (32 * h.val + idx.val))).take 8
 
 theorem coreTblWords_len (cid : CoreId) (h : Fin 2) (idx : Fin 32)
@@ -63,15 +48,11 @@ theorem coreTblWords_len (cid : CoreId) (h : Fin 2) (idx : Fin 32)
   simp only [coreTblWords, List.length_take, List.length_drop, coreRodataLen_exact, h512]
   omega
 
-/-- Niels triple `(ymx, ypx, 2dxy)` stored across Cores `0, 1, 3` `.rodata` for `(h, idx)`. -/
 def ed4RodataNiels (h : Fin 2) (idx : Fin 32) : Nat × Nat × Nat :=
   (limbs32Val (coreTblWords 0 h idx),
    limbs32Val (coreTblWords 1 h idx),
    limbs32Val (coreTblWords 3 h idx))
 
-/-- Exact twisted-Edwards point for `2×6`-comb half `h ∈ {0, 1}`, index `idx ∈ 0..31`:
-`P(h, idx) = +[2^(132h+110)]B ± [2^(132h+88)]B ± [2^(132h+66)]B ± [2^(132h+44)]B ±
- [2^(132h+22)]B ± [2^(132h)]B`. -/
 def ed4CombPoint (h : Fin 2) (idx : Fin 32) : ExtPoint :=
   let sh := 132 * h.val
   let p0 := edSignedTooth sh ((idx.val &&& 1) == 1)
@@ -82,8 +63,6 @@ def ed4CombPoint (h : Fin 2) (idx : Fin 32) : ExtPoint :=
   let p5 := edBasePow2 (110 + sh)
   edPointAdd (edPointAdd (edPointAdd p5 p4) (edPointAdd p3 p2)) (edPointAdd p1 p0)
 
-/-- Signed integer scalar multiple represented by `ed4CombPoint h idx`
-(equals `combTableVal 6 22 h.val idx.val`). -/
 def ed4CombCoeffInt (h : Fin 2) (idx : Fin 32) : Int :=
   let sh := 132 * h.val
   let s (b : Bool) : Int := if b then 1 else -1
@@ -98,13 +77,13 @@ end
 
 /-! ## 3. Fast Precomputed Tooth Certificates & O(N) Table Check -/
 
-private def chunk8Limbs4 : List (BitVec 32) → List Nat
+private def chunk8Limbs4 : L32 → List Nat
   | w0 :: w1 :: w2 :: w3 :: w4 :: w5 :: w6 :: w7 :: rest =>
       limbs32Val [w0, w1, w2, w3, w4, w5, w6, w7] :: chunk8Limbs4 rest
   | _ => []
 
 private theorem chunk8Limbs4_getD :
-    ∀ (ws : List (BitVec 32)) (k : Nat), 8 * (k + 1) ≤ ws.length →
+    ∀ (ws : L32) (k : Nat), 8 * (k + 1) ≤ ws.length →
       (chunk8Limbs4 ws).getD k 0 = limbs32Val ((ws.drop (8 * k)).take 8) := by
   intro ws k
   induction k generalizing ws with
@@ -275,9 +254,6 @@ private theorem checkAll64Entries_true :
 
 public section
 
-/-- **64-Entry `2×6`-Comb `.rodata` Certificate (`ed4_rodata_niels_matches`):**
-Every precomputed Niels triple `(tbl_ymx[h,idx], tbl_ypx[h,idx], tbl_2dxy[h,idx])` across
-Cores `0, 1, 3` satisfies cleared-denominator equality with `ed4CombPoint h idx` (`< p25519`). -/
 theorem ed4_rodata_niels_matches (h : Fin 2) (idx : Fin 32) :
     nielsMatchesPointB (ed4RodataNiels h idx) (ed4CombPoint h idx) = true := by
   have hall := checkAll64Entries_true

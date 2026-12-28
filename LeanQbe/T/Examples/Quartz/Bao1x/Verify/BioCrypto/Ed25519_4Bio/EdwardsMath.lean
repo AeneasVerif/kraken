@@ -10,24 +10,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract
 
-/-!
-# 4-Core Twisted-Edwards `2×6`-Comb, Projective Negation & SafeGCD Math (`Ed25519_4Bio.EdwardsMath`)
-
-Pure mathematical correctness proofs (`<= std3`, zero Kraken, zero hypotheses) for all phases of
-`ed25519_4core_c{0,1,2,3}` across **all 256-bit scalars `r < 2^256`**:
-1. `ed4CombPoint_valid_equiv`: every `2×6`-comb table point `ed4CombPoint h idx` is valid and
-   projectively equivalent to `[combTableVal 6 22 h idx] B`.
-2. `ed4DblNeg_valid_equiv`: 4-core projective-negation `pt_dbl` (`-X', -Y', -Z', -T'`) is valid
-   and equivalent to `edPointDouble P`.
-3. `ed4Madd_valid_equiv`: 4-core algebraic sign-trick `madd` (`neg = false / true`) is valid and
-   equivalent to `edPointAdd P (if neg then -Q else Q)`.
-4. `ed4Comb2x6_reconstruct_all256`: `combHorner 6 22 (combBits 264 (oddAdjustL r)) = oddAdjustL r`
-   and `[oddAdjustL r] B ≡ edScalarmultBase r` for **ALL `r < 2^256`** (no `< 2^255` restriction!).
-5. `divstep2_590_lt_pow255`: unconditional 590-step SafeGCD convergence + 20-round limb bounds
-   for all `0 < g0 < 2^255` with `g0 % p25519 ≠ 0` (covering `Z_folded` without extra freeze).
-6. `ed4Encode_eq_spec`: Phase 5 affine inversion + packing matches `edScalarmultBaseSpecWords`.
--/
-
 set_option autoImplicit false
 set_option exponentiation.threshold 600
 
@@ -176,7 +158,6 @@ theorem ed4CombPoint_valid_equiv (h : Fin 2) (idx : Fin 32) :
 
 /-! ## 2. Projective-Negation `pt_dbl` & Algebraic Sign-Trick `madd` -/
 
-/-- Projective negation `(-X, -Y, -Z, -T) mod p` preserves `ExtPoint.Valid` and `ExtPoint.Equiv`. -/
 theorem extPoint_projNeg_valid_equiv {P : ExtPoint} (hP : P.Valid) :
     let Q : ExtPoint := ⟨feNeg P.X, feNeg P.Y, feNeg P.Z, feNeg P.T⟩
     Q.Valid ∧ Q.Equiv P := by
@@ -231,10 +212,6 @@ theorem extPoint_projNeg_valid_equiv {P : ExtPoint} (hP : P.Valid) :
       rw [Int.mul_neg] at h2
       exact h1.trans h2.symm
 
-/-- **4-Core Projective-Negation `pt_dbl` Equivalence (`ed4DblNeg_valid_equiv`):**
-Matches `ed25519_4core`'s exact formulas (`G_neg = B - A`, `H' = B + A`, `F' = C - G_neg`,
-`E_neg = S - H'`, `(X3, Y3, Z3, T3) = (E_neg*F', G_neg*H', F'*G_neg, E_neg*H')`) to
-`edPointDouble P`. -/
 theorem ed4DblNeg_valid_equiv {P : ExtPoint} (hP : P.Valid)
     {A B C S H' Gneg F' Eneg X3 Y3 Z3 T3 : Nat}
     (hA : A % p25519 = feSqr P.X)
@@ -322,9 +299,6 @@ theorem ed4DblNeg_valid_equiv {P : ExtPoint} (hP : P.Valid)
   rw [hReq, hQeq]
   exact extPoint_projNeg_valid_equiv (edPointDouble_valid hP)
 
-/-- **4-Core Algebraic Sign-Trick `madd` Equivalence (`ed4Madd_valid_equiv`):**
-Matches `ed25519_4core`'s exact formulas (C0 `U0`, `M0`, `E`; C1 `U1`, `M1`, `H`; C2 `D`, `F`,
-`G`; C3 `C`, `T3`) for both `neg = false` and `neg = true`. -/
 theorem ed4Madd_valid_equiv {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid)
     {ymx ypx dxy : Nat}
     (hYmx : (ymx * Q.Z) % p25519 = feSub Q.Y Q.X)
@@ -359,7 +333,7 @@ theorem ed4Madd_valid_equiv {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid)
       exact Nat.mod_lt a p25519_pos
     rw [Nat.mul_mod a c p25519, h, Nat.mul_mod b c p25519, Nat.mod_eq_of_lt hlt]
   cases neg
-  · simp only [Bool.false_eq_true, ↓reduceIte] at *
+  · simp_ite at *
     exact edExtMadd_valid_equiv hP hQ hYmx hYpx hDxy false
       (A := M0) (B := M1) (C := C) (D := D) (H := H) (E := E) (F0 := Feff) (G0 := Geff)
       (X3 := X3) (Y3 := Y3) (Z3 := Z3) (T3 := T3)
@@ -427,7 +401,6 @@ theorem ed4Comb2x6_reconstruct_all256 (r : Nat) (hr : r < 2 ^ 256) :
       (oddAdjustL_lt_264 r hr),
    comb2_init_nonneg 6 22 (oddAdjustL r) (by omega) (by omega) (oddAdjustL_lt_264 r hr)⟩
 
-/-- `[oddAdjustL r] B ≡ edScalarmultBase r` for **ALL** `r < 2^256` (unrestricted!). -/
 theorem edZMul_oddAdjustL_equiv_all256 {r : Nat} (hr : r < 2 ^ 256) :
     (edZMul (oddAdjustL r : Int) edPointBase).Equiv (edScalarmultBase r) := by
   have hLlt : edL < 2 ^ 256 := by decide +kernel
@@ -608,9 +581,6 @@ private theorem checkOverP18Round_sound (r : Nat) (hok : checkOverP18Round r = t
     generalize hG : 30 * (19 - 0) + 20 = M at h2 hEqN
     exact hEqN ▸ h2
 
-/-- **Unconditional 590-Step SafeGCD Convergence & 20-Round Limb Bounds for All `g0 < 2^255`:**
-Covers `Z_folded` directly (`Z_folded < 2^255`, `Z_folded % p25519 ≠ 0`) without requiring a full
-`fe_freeze` before Phase 4! -/
 theorem divstep2_590_lt_pow255 {g0 : Nat} (hlt : g0 < 2 ^ 255) (hnz : g0 % p25519 ≠ 0) :
     (∀ i, i < 20 →
       let t1 := min ((19 - i) / 2 + 2) 8
@@ -661,7 +631,7 @@ theorem divstep2_590_lt_pow255 {g0 : Nat} (hlt : g0 < 2 ^ 255) (hnz : g0 % p2551
 
 /-! ## 5. Phase 5 Affine Point Packing Equals `edScalarmultBaseSpecWords` -/
 
-theorem ed4Phase5_encode_eq_spec (rWords outWords : List (BitVec 32))
+theorem ed4Phase5_encode_eq_spec (rWords outWords : L32)
     {P : ExtPoint} (hP : P.Valid) (hEq : P.Equiv (edScalarmultBase (limbs32Val rWords)))
     {zInv x y : Nat}
     (hzInv : (zInv * P.Z) % p25519 = 1)
@@ -671,7 +641,7 @@ theorem ed4Phase5_encode_eq_spec (rWords outWords : List (BitVec 32))
     (houtVal : limbs32Val outWords = y + (x % 2) * 2 ^ 255) :
     outWords = edScalarmultBaseSpecWords rWords := by
   have hrBytes : leBytesToNat (words32ToBytes rWords) = limbs32Val rWords := by
-    have goR : ∀ ws : List (BitVec 32), leBytesToNat (words32ToBytes ws) = limbs32Val ws := by
+    have goR : ∀ ws : L32, leBytesToNat (words32ToBytes ws) = limbs32Val ws := by
       intro ws
       induction ws with
       | nil => rfl
@@ -683,7 +653,7 @@ theorem ed4Phase5_encode_eq_spec (rWords outWords : List (BitVec 32))
             (w.extractLsb' 0 8).toNat + 256 * ((w.extractLsb' 8 8).toNat +
               256 * ((w.extractLsb' 16 8).toNat + 256 * (w.extractLsb' 24 8).toNat)) := by
           have hlt := w.isLt
-          simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+          simp_ext
           omega
         simp only [UInt8.toNat_ofBitVec]
         omega
@@ -713,7 +683,7 @@ theorem ed4Phase5_encode_eq_spec (rWords outWords : List (BitVec 32))
   have hEnc : edPointEncode P = edPointEncode (edScalarmultBase (limbs32Val rWords)) :=
     edPointEncode_congr hP (Boot0.edScalarmult_valid edPointBase_valid' _) hEq
   have hBytes : words32ToBytes outWords = natToLEBytes 32 (limbs32Val outWords) := by
-    have go : ∀ (ws : List (BitVec 32)),
+    have go : ∀ (ws : L32),
         words32ToBytes ws = natToLEBytes (4 * ws.length) (limbs32Val ws) := by
       intro ws
       induction ws with
@@ -738,8 +708,7 @@ theorem ed4Phase5_encode_eq_spec (rWords outWords : List (BitVec 32))
           subst hd
           apply UInt8.eq_of_toBitVec_eq
           apply BitVec.eq_of_toNat_eq
-          simp only [UInt8.ofNat, UInt8.toBitVec_ofBitVec, BitVec.extractLsb',
-            BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+          simp_ext [UInt8.ofNat, UInt8.toBitVec_ofBitVec]
           omega
         rw [hb 0 1 rfl, hb 8 256 rfl, hb 16 65536 rfl, hb 24 16777216 rfl]
         simp only [Nat.div_one]

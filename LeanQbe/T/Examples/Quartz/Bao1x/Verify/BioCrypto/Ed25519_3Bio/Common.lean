@@ -10,19 +10,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.MultiCoreKahn
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.Common
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
 
-/-!
-# Shared 3-Core Machine-Code & IO-Trace Foundation (`Ed25519_3Bio.Common`)
-
-Zero-Kraken-TCB public foundation for all 3 linked Baochip-1x RV32IMC+Zmmul+BIO firmware images
-`ed25519_3core_c{0,1,2}` (`[r]B -> encode(R)`, active cores `0, 1, 2`, core 3 disabled):
-1. Parametric per-core image accessors (`imgOfCore`, `coreHwAt`, `coreDecodeAt`, `coreImemLoaded`)
-   covering both `.text` halfwords and `.rodata` word tables (`tbl_ymx`, `tbl_ypx`, `const_L`,
-   `tbl_2dxy`, `const_inv2_590`), bridged from `TargetImemsLoaded .ed25519_3bio`.
-2. Single-core IO-traced execution predicate (`BioIoOp`, `IoStepMatches`, `CoreIoExec`,
-   `CoreEndState`) capturing exact deterministic PC traces, FIFO pushes/pops, 24-bit event ops,
-   clock reads, and `NoQuantumAccess` / `NoGpioAccess` purely over `BioIsa.stepCore`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -39,52 +26,95 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 
 @[expose] public section
 
+abbrev W32 := BitVec 32
+macro "w32" : term => `(BitVec.ofNat 32)
+abbrev L32 := List W32
+abbrev CSt := BioCoreState
+abbrev SSt := BioSharedState
+
+theorem bve3 (a b : W32) (h : a = b := by decide) : a = b := h
+
+macro "simp_len" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [List.length_cons, List.length_append, List.length_nil] $[$loc]?)
+
+macro "simp_len" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [$[$xs:term],*, List.length_cons, List.length_append,
+    List.length_nil] $[$loc]?)
+
+macro "simp_app" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [List.cons_append, List.nil_append, List.append_assoc] $[$loc]?)
+
+macro "simp_app" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [$[$xs:term],*, List.cons_append, List.nil_append,
+    List.append_assoc] $[$loc]?)
+
+macro "simp_getD" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Option.getD] $[$loc]?)
+
+macro "simp_getD" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [$[$xs:term],*, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+    Option.getD] $[$loc]?)
+
+macro "simp_bv" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [BitVec.toNat_add, BitVec.toNat_ofNat] $[$loc]?)
+
+macro "simp_bv" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [$[$xs:term],*, BitVec.toNat_add, BitVec.toNat_ofNat] $[$loc]?)
+
+macro "simp_map" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [$[$xs:term],*, List.map_append, List.map_cons, List.map_nil] $[$loc]?)
+
+macro "simp_ite" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [Bool.false_eq_true, ↓reduceIte] $[$loc]?)
+
+macro "simp_ite" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [$[$xs:term],*, Bool.false_eq_true, ↓reduceIte] $[$loc]?)
+
+macro "simp_ext" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [BitVec.extractLsb', BitVec.toNat_ofNat,
+    Nat.shiftRight_eq_div_pow] $[$loc]?)
+
+macro "simp_ext" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [$[$xs:term],*, BitVec.extractLsb', BitVec.toNat_ofNat,
+    Nat.shiftRight_eq_div_pow] $[$loc]?)
+
 /-! ## 1. Active Core Indices, Linked Images, Fast Halfword/Rodata Lookup & Stack Bounds -/
 
-/-- Lift active 3-BIO core index `c : Fin 3` to hardware `CoreId` (`Fin 4`). -/
 def activeCoreId (c : Fin 3) : CoreId := ⟨c.val, by omega⟩
 
-/-- Exact checked-in `BioCryptoImage` for active core `c : Fin 3` of `ed25519_3bio`. -/
 noncomputable def imgOfCore (c : Fin 3) : BioCryptoImage :=
   match c.val with
   | 0 => ed25519_3core_c0
   | 1 => ed25519_3core_c1
   | _ => ed25519_3core_c2
 
-/-- Exact `.text` byte size of active core `c` of `ed25519_3bio`. -/
 def coreTextBytes (c : Fin 3) : Nat :=
   match c.val with
   | 0 => 1850
   | 1 => 1792
   | _ => 1836
 
-/-- Exact `.text` halfword count of active core `c`. -/
 def coreHwLen (c : Fin 3) : Nat := coreTextBytes c / 2
 
-/-- Exact 32-bit word index of `.rodata` base for active core `c`. -/
 def coreRodataWord (c : Fin 3) : Nat := (coreHwLen c + 1) / 2
 
-/-- Exact byte address of `.rodata` base for active core `c`. -/
 def coreRodataBase (c : Fin 3) : Nat := 4 * coreRodataWord c
 
-/-- Exact 32-bit `.rodata` word count for active core `c`. -/
 def coreRodataLen (c : Fin 3) : Nat :=
   match c.val with
   | 0 => 512
   | 1 => 520
   | _ => 520
 
-/-- Minimum stack byte address (`0x1000 - peakStackBytes`) for active core `c`. -/
 def coreStackBase (c : Fin 3) : Nat :=
   match c.val with
   | 0 => 0x0F50
   | 1 => 0x0F30
   | _ => 0x0F50
 
-/-- Minimum stack word index (`coreStackBase c / 4`) for active core `c`. -/
 def coreStackWord (c : Fin 3) : Nat := coreStackBase c / 4
 
-/-- Total 32-bit image words (`.text` + pad + `.rodata`) for active core `c`. -/
 def coreImageWords (c : Fin 3) : Nat := coreRodataWord c + coreRodataLen c
 
 theorem coreImageWords_le_stackWord (c : Fin 3) :
@@ -154,7 +184,6 @@ theorem coreHwLen_exact (c : Fin 3) :
   unfold coreHwLen
   omega
 
-/-- Small halfword chunks of active core `c` (`≤ 64` halfwords each, never flattens `.text`). -/
 noncomputable def coreHwChunks (c : Fin 3) : List (List (BitVec 16)) :=
   ((imgOfCore c).textRegions.map regionToHwChunks).flatten
 
@@ -189,11 +218,9 @@ private theorem chunksGetHw_eq_flatten' :
         omega
       rw [chunksGetHw_eq_flatten' rest (idx - c.length) hrest, List.getElem_append_right hge]
 
-/-- Fast O(chunks + chunk_len) halfword lookup for active core `c`. -/
 noncomputable def coreHwAt (c : Fin 3) (idx : Nat) : BitVec 16 :=
   chunksGetHw (coreHwChunks c) idx
 
-/-- Fast `bioDecode` at even byte PC `pc` in active core `c`. -/
 noncomputable def coreDecodeAt (c : Fin 3) (pc : Nat) : Option DecodedBioInstr :=
   let idx := pc / 2
   let lo := coreHwAt c idx
@@ -211,8 +238,6 @@ theorem coreHwAt_eq (c : Fin 3) (idx : Nat) (hi : idx < coreHwLen c) :
   have hf := coreHwChunks_flatten c
   grind
 
-/-- Active core `c`'s private 4 KiB local RAM holds every `.text` halfword AND every `.rodata`
-word of `imgOfCore c`. Implied by `TargetImemsLoaded .ed25519_3bio`. -/
 def coreImemLoaded (c : Fin 3) (im : Imem) : Prop :=
   (∀ (idx : Nat), idx < coreHwLen c →
     (if idx % 2 = 1 then (im.readWord (BitVec.ofNat 10 (idx / 2))).extractLsb' 16 16
@@ -350,10 +375,9 @@ theorem coreImemLoaded_of_agreeOutside (c : Fin 3) {im0 im1 : Imem}
     rw [hag _ (.inl hlt)]
     exact h.2 j hj
 
-/-- Read an `n`-word `.rodata` slice starting at word offset `off` from loaded core IMEM. -/
 theorem readWords_rodata (c : Fin 3) {im : Imem} (hload : coreImemLoaded c im)
     (off n : Nat) (hbound : off + n ≤ coreRodataLen c) :
-    readWords im (BitVec.ofNat 32 (coreRodataBase c + 4 * off)) n =
+    readWords im (w32 (coreRodataBase c + 4 * off)) n =
       ((imgOfCore c).rodataWords.drop off).take n := by
   have hle := coreImageWords_le_stackWord c
   have hstk := coreStackWord_lt_1024 c
@@ -361,14 +385,14 @@ theorem readWords_rodata (c : Fin 3) {im : Imem} (hload : coreImemLoaded c im)
   | zero => rfl
   | succ k ih =>
     simp only [readWords, coreRodataBase]
-    have haddr : (BitVec.ofNat 32 (4 * coreRodataWord c + 4 * off)).extractLsb' 2 10 =
+    have haddr : (w32 (4 * coreRodataWord c + 4 * off)).extractLsb' 2 10 =
         BitVec.ofNat 10 (coreRodataWord c + off) := by
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
       unfold coreImageWords at hle
       omega
-    have hnext : BitVec.ofNat 32 (4 * coreRodataWord c + 4 * off) + 4#32 =
-        BitVec.ofNat 32 (4 * coreRodataWord c + 4 * (off + 1)) := by
+    have hnext : w32 (4 * coreRodataWord c + 4 * off) + 4#32 =
+        w32 (4 * coreRodataWord c + 4 * (off + 1)) := by
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
       unfold coreImageWords at hle
@@ -383,28 +407,26 @@ theorem readWords_rodata (c : Fin 3) {im : Imem} (hload : coreImemLoaded c im)
 
 /-! ## 2. Local RAM Read/Write & Fast Fetch Lemmas (Parametric in `c : Fin 3`) -/
 
-/-- 32-bit word-aligned local RAM stack address for active core `c`. -/
-def isCoreStackAddr (c : Fin 3) (a : BitVec 32) : Prop :=
+def isCoreStackAddr (c : Fin 3) (a : W32) : Prop :=
   coreStackBase c ≤ a.toNat ∧ a.toNat < 0x1000 ∧ a.toNat % 4 = 0
 
-/-- 32-bit word-aligned local RAM address (`addr < 0x1000`, `addr % 4 = 0`). -/
-def isLocalWordAddr (a : BitVec 32) : Prop :=
+def isLocalWordAddr (a : W32) : Prop :=
   a.toNat < 0x1000 ∧ a.toNat % 4 = 0
 
-theorem isCoreStackAddr_wordIdx_ge {c : Fin 3} {a : BitVec 32} (h : isCoreStackAddr c a) :
+theorem isCoreStackAddr_wordIdx_ge {c : Fin 3} {a : W32} (h : isCoreStackAddr c a) :
     coreStackWord c ≤ (a.extractLsb' 2 10).toNat := by
   rcases h with ⟨h1, h2, _⟩
   simp only [coreStackWord, BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
   omega
 
-theorem bioReadWord32_of_local (cid : CoreId) {sh : BioSharedState} {a : BitVec 32}
+theorem bioReadWord32_of_local (cid : CoreId) {sh : SSt} {a : W32}
     (h : a.toNat < 0x1000) :
     bioReadWord32 cid sh a = (sh.imems.get cid).readWord (a.extractLsb' 2 10) := by
   unfold bioReadWord32
   rw [routeAddr_localRam_of_lt_0x1000 sh.filter a h]
 
-theorem bioWriteWord32_of_local (cid : CoreId) (sh : BioSharedState) {a : BitVec 32}
-    (h : a.toNat < 0x1000) (v : BitVec 32) :
+theorem bioWriteWord32_of_local (cid : CoreId) (sh : SSt) {a : W32}
+    (h : a.toNat < 0x1000) (v : W32) :
     bioWriteWord32 cid sh a v =
       { sh with
         imems := sh.imems.set cid ((sh.imems.get cid).writeWord (a.extractLsb' 2 10) v) } := by
@@ -413,21 +435,21 @@ theorem bioWriteWord32_of_local (cid : CoreId) (sh : BioSharedState) {a : BitVec
   simp only [WordMem.writeMasked, show (0b1111#4 == 0#4) = false from rfl, Bool.false_eq_true,
     ↓reduceIte, mergeWordMask_all]
 
-theorem bioFetchHalf_core (c : Fin 3) {sh : BioSharedState}
+theorem bioFetchHalf_core (c : Fin 3) {sh : SSt}
     (hload : coreImemLoaded c (sh.imems.get (activeCoreId c)))
     {pc : Nat} (heven : pc % 2 = 0) (hlt : pc < coreTextBytes c) :
-    bioFetchHalf (activeCoreId c) sh (BitVec.ofNat 32 pc &&& ~~~1#32) = coreHwAt c (pc / 2) := by
+    bioFetchHalf (activeCoreId c) sh (w32 pc &&& ~~~1#32) = coreHwAt c (pc / 2) := by
   have htb := coreTextBytes_lt_0x1000 c
   have htbe := coreTextBytes_even c
   have hmask := bv32_even_and_not1 heven (by omega)
-  have hlt1000 : (BitVec.ofNat 32 pc).toNat < 0x1000 := by
+  have hlt1000 : (w32 pc).toNat < 0x1000 := by
     simp only [BitVec.toNat_ofNat]
     omega
-  have hidx : (BitVec.ofNat 32 pc).extractLsb' 2 10 = BitVec.ofNat 10 (pc / 4) := by
+  have hidx : (w32 pc).extractLsb' 2 10 = BitVec.ofNat 10 (pc / 4) := by
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
     omega
-  have hb1 : (BitVec.ofNat 32 pc).getLsbD 1 = decide ((pc / 2) % 2 = 1) := by
+  have hb1 : (w32 pc).getLsbD 1 = decide ((pc / 2) % 2 = 1) := by
     simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
       Nat.pow_one, Nat.one_and_eq_mod_two, Nat.mod_eq_of_lt (by omega : pc < 2 ^ 32)]
     by_cases hm : (pc / 2) % 2 = 1 <;> simp [hm]
@@ -440,14 +462,14 @@ theorem bioFetchHalf_core (c : Fin 3) {sh : BioSharedState}
   · simpa [hm] using hhw
   · simpa [hm] using hhw
 
-theorem bioFetchWord32_core (c : Fin 3) {sh : BioSharedState}
+theorem bioFetchWord32_core (c : Fin 3) {sh : SSt}
     (hload : coreImemLoaded c (sh.imems.get (activeCoreId c)))
     {pc : Nat} (heven : pc % 2 = 0) (hlt : pc + 2 < coreTextBytes c) :
-    bioFetchWord32 (activeCoreId c) sh (BitVec.ofNat 32 pc &&& ~~~1#32) =
+    bioFetchWord32 (activeCoreId c) sh (w32 pc &&& ~~~1#32) =
       coreHwAt c (pc / 2 + 1) ++ coreHwAt c (pc / 2) := by
   have htb := coreTextBytes_lt_0x1000 c
   have hmask := bv32_even_and_not1 heven (by omega)
-  have hadd2 : BitVec.ofNat 32 pc + 2#32 = BitVec.ofNat 32 (pc + 2) := by
+  have hadd2 : w32 pc + 2#32 = w32 (pc + 2) := by
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_add]
   have hmask2 := bv32_even_and_not1 (pc := pc + 2) (by omega) (by omega)
@@ -460,12 +482,12 @@ theorem bioFetchWord32_core (c : Fin 3) {sh : BioSharedState}
   rw [hadd2]
   exact (congrArg (· ++ _) h2).trans (congrArg (_ ++ ·) h1)
 
-theorem bioDecode_core (c : Fin 3) {sh : BioSharedState}
+theorem bioDecode_core (c : Fin 3) {sh : SSt}
     (hload : coreImemLoaded c (sh.imems.get (activeCoreId c)))
     {pc : Nat} (heven : pc % 2 = 0) (hlt : pc < coreTextBytes c)
     (h16 : pc + 2 < coreTextBytes c ∨ (coreHwAt c (pc / 2)).extractLsb' 0 2 ≠ 3#2) :
-    bioDecode (bioFetchHalf (activeCoreId c) sh (BitVec.ofNat 32 pc &&& ~~~1#32))
-              (bioFetchWord32 (activeCoreId c) sh (BitVec.ofNat 32 pc &&& ~~~1#32)) =
+    bioDecode (bioFetchHalf (activeCoreId c) sh (w32 pc &&& ~~~1#32))
+              (bioFetchWord32 (activeCoreId c) sh (w32 pc &&& ~~~1#32)) =
       coreDecodeAt c pc := by
   rw [bioFetchHalf_core c hload heven hlt]
   rcases h16 with hlt2 | hcomp
@@ -476,22 +498,22 @@ theorem bioDecode_core (c : Fin 3) {sh : BioSharedState}
 
 /-! ## 3. Single-Core IO-Traced Execution (`BioIoOp`, `CoreIoExec`, `CoreEndState`) -/
 
-/-- Single-step observable I/O action of one BIO core under `BioIsa.stepCore`. -/
 inductive BioIoOp where
   | pure
   | readClk
-  | fifoPush (fid : FifoId) (val : BitVec 32)
+  | fifoPush (fid : FifoId) (val : W32)
   | fifoPushAny (fid : FifoId)
-  | fifoPop (fid : FifoId) (val : BitVec 32)
+  | fifoPop (fid : FifoId) (val : W32)
   | evSet (mask : BitVec 24)
   | evClr (mask : BitVec 24)
-  | evWait (mask : BitVec 32)
+  | evWait (mask : W32)
   | halt
   deriving DecidableEq, Repr
 
-/-- Exact one-step `BioIsa.stepCore` behavior matching `op : BioIoOp`. -/
-def IoStepMatches (cid : CoreId) (op : BioIoOp) (c : BioCoreState) (sh : BioSharedState)
-    (M : BioCoreState → Imem → Prop) : Prop :=
+abbrev IoTr := List (W32 × BioIoOp)
+
+def IoStepMatches (cid : CoreId) (op : BioIoOp) (c : CSt) (sh : SSt)
+    (M : CSt → Imem → Prop) : Prop :=
   match op with
   | .pure =>
     ∀ env : BioCoreEnv, ∃ c' im',
@@ -545,19 +567,15 @@ def IoStepMatches (cid : CoreId) (op : BioIoOp) (c : BioCoreState) (sh : BioShar
       stepCore cid c sh env = ({ c with trapped := true }, sh, .trapped) ∧
       M { c with trapped := true } (sh.imems.get cid)
 
-/-- **Inductive Single-Core IO-Traced Execution (`CoreIoExec`):**
-Core `cid` executes the exact sequence `tr : List (BitVec 32 × BioIoOp)` from any state
-satisfying `P` to a state satisfying `Q`, with exact PCs, `NoQuantumAccess`, `NoGpioAccess`,
-and exact `IoStepMatches` at every single step. Zero Kraken types. -/
 inductive CoreIoExec (cid : CoreId) :
-    List (BitVec 32 × BioIoOp) →
-    (BioCoreState → Imem → Prop) →
-    (BioCoreState → Imem → Prop) → Prop where
-  | nil {P Q : BioCoreState → Imem → Prop} :
+    IoTr →
+    (CSt → Imem → Prop) →
+    (CSt → Imem → Prop) → Prop where
+  | nil {P Q : CSt → Imem → Prop} :
       (∀ c im, P c im → Q c im) →
       CoreIoExec cid [] P Q
-  | step {pc : BitVec 32} {op : BioIoOp} {rest : List (BitVec 32 × BioIoOp)}
-      {P M Q : BioCoreState → Imem → Prop} :
+  | step {pc : W32} {op : BioIoOp} {rest : IoTr}
+      {P M Q : CSt → Imem → Prop} :
       (∀ c im sh, P c im → sh.imems.get cid = im →
         c.pc = pc ∧ c.trapped = false ∧
         NoQuantumAccess cid c sh ∧ NoGpioAccess cid c sh ∧
@@ -565,8 +583,8 @@ inductive CoreIoExec (cid : CoreId) :
       CoreIoExec cid rest M Q →
       CoreIoExec cid ((pc, op) :: rest) P Q
 
-theorem CoreIoExec.trans {cid : CoreId} {tr1 tr2 : List (BitVec 32 × BioIoOp)}
-    {P M Q : BioCoreState → Imem → Prop}
+theorem CoreIoExec.trans {cid : CoreId} {tr1 tr2 : IoTr}
+    {P M Q : CSt → Imem → Prop}
     (h1 : CoreIoExec cid tr1 P M) (h2 : CoreIoExec cid tr2 M Q) :
     CoreIoExec cid (tr1 ++ tr2) P Q := by
   induction h1 with
@@ -576,16 +594,16 @@ theorem CoreIoExec.trans {cid : CoreId} {tr1 tr2 : List (BitVec 32 × BioIoOp)}
     | step hs hrest => exact .step (fun c im sh hp him => hs c im sh (hPQ c im hp) him) hrest
   | step hs _ ih => exact .step hs (ih h2)
 
-theorem CoreIoExec.conseq {cid : CoreId} {tr : List (BitVec 32 × BioIoOp)}
-    {P P' Q Q' : BioCoreState → Imem → Prop}
+theorem CoreIoExec.conseq {cid : CoreId} {tr : IoTr}
+    {P P' Q Q' : CSt → Imem → Prop}
     (hP : ∀ c im, P' c im → P c im)
     (h : CoreIoExec cid tr P Q)
     (hQ : ∀ c im, Q c im → Q' c im) :
     CoreIoExec cid tr P' Q' := by
   simpa using (CoreIoExec.nil hP).trans (h.trans (CoreIoExec.nil hQ))
 
-theorem CoreIoExec.single {cid : CoreId} {pc : BitVec 32} {op : BioIoOp}
-    {P Q : BioCoreState → Imem → Prop}
+theorem CoreIoExec.single {cid : CoreId} {pc : W32} {op : BioIoOp}
+    {P Q : CSt → Imem → Prop}
     (hs : ∀ c im sh, P c im → sh.imems.get cid = im →
       c.pc = pc ∧ c.trapped = false ∧
       NoQuantumAccess cid c sh ∧ NoGpioAccess cid c sh ∧
@@ -593,10 +611,8 @@ theorem CoreIoExec.single {cid : CoreId} {pc : BitVec 32} {op : BioIoOp}
     CoreIoExec cid [(pc, op)] P Q :=
   .step hs (.nil fun _ _ h => h)
 
-/-- Lift a pointwise family of `CoreIoExec` derivations over a fixed trace `tr` into a single
-`CoreIoExec` over precondition `P`. -/
-theorem CoreIoExec.of_pointwise {cid : CoreId} {tr : List (BitVec 32 × BioIoOp)}
-    {P Q : BioCoreState → Imem → Prop}
+theorem CoreIoExec.of_pointwise {cid : CoreId} {tr : IoTr}
+    {P Q : CSt → Imem → Prop}
     (h : ∀ s m, P s m → CoreIoExec cid tr (fun s' m' => s' = s ∧ m' = m) Q) :
     CoreIoExec cid tr P Q := by
   induction tr generalizing P with
@@ -639,28 +655,23 @@ theorem CoreIoExec.of_pointwise {cid : CoreId} {tr : List (BitVec 32 × BioIoOp)
         intro env; obtain ⟨h1, hm'⟩ := hio env
         exact ⟨h1, _, hrest, hm'⟩
 
-/-- Monadic bind for `CoreIoExec`: chain `h1` with a pointwise continuation `h2`. -/
-theorem CoreIoExec.bind {cid : CoreId} {tr1 tr2 : List (BitVec 32 × BioIoOp)}
-    {P M Q : BioCoreState → Imem → Prop}
+theorem CoreIoExec.bind {cid : CoreId} {tr1 tr2 : IoTr}
+    {P M Q : CSt → Imem → Prop}
     (h1 : CoreIoExec cid tr1 P M)
     (h2 : ∀ s m, M s m → CoreIoExec cid tr2 (fun s' m' => s' = s ∧ m' = m) Q) :
     CoreIoExec cid (tr1 ++ tr2) P Q :=
   h1.trans (.of_pointwise h2)
 
-/-- Terminal state predicate for active core `c : Fin 3`:
-- Core `0`: halted (`st.trapped = true`),
-- Cores `1, 2`: parked in self-loop (`j .Lc{1,2}_done`, pure no-op `.stepped`). -/
-def CoreEndState (c : Fin 3) (st : BioCoreState) (im : Imem) : Prop :=
+def CoreEndState (c : Fin 3) (st : CSt) (im : Imem) : Prop :=
   if c.val = 0 then st.trapped = true
   else st.trapped = false ∧
     ∀ sh, sh.imems.get (activeCoreId c) = im →
       NoQuantumAccess (activeCoreId c) st sh ∧ NoGpioAccess (activeCoreId c) st sh ∧
       ∀ env : BioCoreEnv, stepCore (activeCoreId c) st sh env = (st, sh, .stepped)
 
-/-- Extract the per-index invariant sequence `InvAt k` (`k ≤ tr.length`) from `CoreIoExec`. -/
-theorem coreIoExec_to_indexed {cid : CoreId} {tr : List (BitVec 32 × BioIoOp)}
-    {P Q : BioCoreState → Imem → Prop} (h : CoreIoExec cid tr P Q) :
-    ∃ InvAt : Nat → BioCoreState → Imem → Prop,
+theorem coreIoExec_to_indexed {cid : CoreId} {tr : IoTr}
+    {P Q : CSt → Imem → Prop} (h : CoreIoExec cid tr P Q) :
+    ∃ InvAt : Nat → CSt → Imem → Prop,
       (∀ c im, P c im → InvAt 0 c im) ∧
       (∀ c im, InvAt tr.length c im → Q c im) ∧
       (∀ (k : Nat) (hk : k < tr.length) c im sh,
@@ -719,11 +730,9 @@ theorem coreIoExec_to_indexed {cid : CoreId} {tr : List (BitVec 32 × BioIoOp)}
     | succ j =>
       exact hStep j (Nat.lt_of_succ_lt_succ hk) c im sh hi him
 
-/-- Extract the per-index invariant sequence `InvAt k` (`k ≤ tr.length`) from `CoreIoExec`,
-conjoined with `ImemMatchesImage im (imgOfCore c)` preserved across every step. -/
-theorem coreIoExec_to_indexed_imem {c : Fin 3} {tr : List (BitVec 32 × BioIoOp)}
-    {P Q : BioCoreState → Imem → Prop} (h : CoreIoExec (activeCoreId c) tr P Q) :
-    ∃ InvAt : Nat → BioCoreState → Imem → Prop,
+theorem coreIoExec_to_indexed_imem {c : Fin 3} {tr : IoTr}
+    {P Q : CSt → Imem → Prop} (h : CoreIoExec (activeCoreId c) tr P Q) :
+    ∃ InvAt : Nat → CSt → Imem → Prop,
       (∀ st im, P st im → ImemMatchesImage im (imgOfCore c) → InvAt 0 st im) ∧
       (∀ k st im, k ≤ tr.length → InvAt k st im → ImemMatchesImage im (imgOfCore c)) ∧
       (∀ st im, InvAt tr.length st im → Q st im) ∧

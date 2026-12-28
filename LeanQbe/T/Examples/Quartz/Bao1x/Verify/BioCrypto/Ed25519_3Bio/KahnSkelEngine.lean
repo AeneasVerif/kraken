@@ -6,19 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.KahnEventNet
 
-/-!
-# Generic Periodic 3-Core Kahn Skeleton Verifier (`Ed25519_3Bio.KahnSkelEngine`)
-
-Zero-Kraken-TCB, O(log N)-lookup periodic 3-core Kahn process network verification engine:
-- Represents a 3-core compressed-IO protocol as `preSk ++ (N × repSk) ++ postSk` (`N ≥ 3`)
-  with exact stream indices on all 4 BIO FIFOs (`F0..F3`) and 5 binary event bits (`ev0..ev4`).
-- Computes an untrusted causal-clock certificate on the small `M = 3` model (`~670` ops/core)
-  and verifies all arbitrary-interleaving FIFO/event safety, causal-clock preservation, and
-  unblocked schedule invariants via a pure boolean checker `checkPeriodicSkel3`.
-- Proves `PeriodicSkel.sound`: for ANY `N ≥ 3`, `checkPeriodicSkel3 P = true` implies
-  `IoStepOk`, `IoSchedUnblocked`, `schedProgress_end`, and exact final `SharedSliceMatch`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -30,13 +17,11 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 
 /-! ## 1. Balanced Binary Tree (`BTree`) for Fast O(log N) Kernel Lookup -/
 
-/-- Simple static balanced binary tree for O(log N) lookup inside `decide +kernel`. -/
 inductive BTree (α : Type) where
   | leaf (v : α)
   | node (sz : Nat) (l r : BTree α)
   deriving Repr
 
-/-- Index into a `BTree` using kernel primitive `Nat.blt` / `Nat.sub`. -/
 def BTree.get {α : Type} (d : α) : BTree α → Nat → α
   | .leaf v, _ => v
   | .node sz l r, i =>
@@ -44,7 +29,6 @@ def BTree.get {α : Type} (d : α) : BTree α → Nat → α
     | true => l.get d i
     | false => r.get d (Nat.sub i sz)
 
-/-- Build a balanced `BTree` from `xs` with recursion depth `fuel`. -/
 def BTree.ofListAux {α : Type} (d : α) : Nat → List α → BTree α
   | 0, xs => .leaf (xs.headD d)
   | fuel + 1, xs =>
@@ -54,7 +38,6 @@ def BTree.ofListAux {α : Type} (d : α) : Nat → List α → BTree α
       let half := n / 2
       .node half (ofListAux d fuel (xs.take half)) (ofListAux d fuel (xs.drop half))
 
-/-- Update index `i` in a `BTree` in O(log N) steps using kernel primitives. -/
 def BTree.set {α : Type} : BTree α → Nat → α → BTree α
   | .leaf _, _, v => .leaf v
   | .node sz l r, i, v =>
@@ -62,7 +45,6 @@ def BTree.set {α : Type} : BTree α → Nat → α → BTree α
     | true => .node sz (l.set i v) r
     | false => .node sz l (r.set (Nat.sub i sz) v)
 
-/-- Build a balanced `BTree` of length `n` from `f : Nat → α` in O(n) steps. -/
 def BTree.ofFnAux {α : Type} (f : Nat → α) : Nat → Nat → Nat → BTree α
   | 0, base, _ => .leaf (f base)
   | fuel + 1, base, n =>
@@ -74,7 +56,6 @@ def BTree.ofFnAux {α : Type} (f : Nat → α) : Nat → Nat → Nat → BTree �
 def BTree.ofFn {α : Type} (n : Nat) (f : Nat → α) : BTree α :=
   BTree.ofFnAux f 12 0 n
 
-/-- Build a balanced `BTree` supporting up to `2^12 = 4096` elements. -/
 def BTree.ofList {α : Type} (d : α) (xs : List α) : BTree α :=
   BTree.ofListAux d 12 xs
 
@@ -106,7 +87,8 @@ theorem BTree.ofListAux_get {α : Type} (d : α) :
     · next hgt =>
       dsimp only [BTree.get]
       have hPow : 2 ^ (fuel + 1) = 2 ^ fuel + 2 ^ fuel := by
-        rw [Nat.pow_succ]; omega
+        rw [Nat.pow_succ]
+        omega
       split
       · next hlt =>
         have hlt' : i < xs.length / 2 := Nat.blt_eq.mp hlt
@@ -133,7 +115,6 @@ theorem BTree.ofList_get {α : Type} (d : α) (xs : List α) (hle : xs.length �
 
 /-! ## 2. Data-Free Skeleton Operations, Counts & Stream Matching -/
 
-/-- Data-free 3-core communication skeleton operation with static FIFO stream index. -/
 inductive SkelOp where
   | push (fid : FifoId) (idx : Nat) (any : Bool)
   | pop (fid : FifoId) (idx : Nat)
@@ -143,13 +124,11 @@ inductive SkelOp where
   | halt
   deriving DecidableEq, Repr
 
-/-- Shift a `SkelOp`'s FIFO stream index by `dF`. -/
 def shiftSkelOp (dF : Vec4 Nat) : SkelOp → SkelOp
   | .push f idx a => .push f (idx + dF.get f) a
   | .pop f idx => .pop f (idx + dF.get f)
   | op => op
 
-/-- Scale a `Vec4 Nat` componentwise by `m`. -/
 def scaleVec4 (m : Nat) (v : Vec4 Nat) : Vec4 Nat :=
   ⟨m * v.e0, m * v.e1, m * v.e2, m * v.e3⟩
 
@@ -158,8 +137,7 @@ theorem scaleVec4_get (m : Nat) (v : Vec4 Nat) (f : FifoId) :
   rcases f with ⟨n, hn⟩
   match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
 
-/-- Exact data-level correspondence between a concrete `BioIoOp` and a `SkelOp` under stream `S`. -/
-def opMatchesSkel (S : FifoId → List (Option (BitVec 32))) : BioIoOp → SkelOp → Prop
+def opMatchesSkel (S : FifoId → List (Option (W32))) : BioIoOp → SkelOp → Prop
   | .fifoPush fid v, .push fid' idx false => fid = fid' ∧ (S fid)[idx]? = some (some v)
   | .fifoPushAny fid, .push fid' idx true => fid = fid' ∧ (S fid)[idx]? = some none
   | .fifoPop fid v, .pop fid' idx => fid = fid' ∧ (S fid)[idx]? = some (some v)
@@ -169,14 +147,13 @@ def opMatchesSkel (S : FifoId → List (Option (BitVec 32))) : BioIoOp → SkelO
   | .halt, .halt => True
   | _, _ => False
 
-/-- Pointwise stream-matching relation between a compressed IO list and a `SkelOp` list. -/
-def SkelMatchList (S : FifoId → List (Option (BitVec 32))) (io : List BioIoOp)
+def SkelMatchList (S : FifoId → List (Option (W32))) (io : List BioIoOp)
     (sk : List SkelOp) : Prop :=
   io.length = sk.length ∧
   ∀ (k : Nat) (h1 : k < io.length) (h2 : k < sk.length),
     opMatchesSkel S (io[k]'h1) (sk[k]'h2)
 
-theorem skelMatchList_nil (S : FifoId → List (Option (BitVec 32))) :
+theorem skelMatchList_nil (S : FifoId → List (Option (W32))) :
     SkelMatchList S [] [] :=
   ⟨rfl, fun _ h1 => by cases h1⟩
 
@@ -205,7 +182,6 @@ theorem skelMatchList_append {S io₁ io₂ sk₁ sk₂}
     exact h2.2 (k - sk₁.length) (by simp only [List.length_append] at hk1; omega)
       (by simp only [List.length_append] at hk2; omega)
 
-/-- Per-core cumulative FIFO push/pop and event set/clr counts. -/
 structure CoreCounts where
   pu0 : Nat
   pu1 : Nat
@@ -346,25 +322,27 @@ theorem CoreCounts.step_add (op : SkelOp) (a b : CoreCounts) :
   | evWait _ | halt => rfl
 
 theorem CoreCounts.add_zero_right (a : CoreCounts) : a.add .zero = a := by
-  cases a; simp [add, zero]
+  cases a
+  simp [add, zero]
 
 theorem CoreCounts.add_assoc (a b c : CoreCounts) :
     (a.add b).add c = a.add (b.add c) := by
-  cases a; cases b; cases c; simp [add, Nat.add_assoc]
+  cases a
+  cases b
+  cases c
+  simp [add, Nat.add_assoc]
 
 theorem CoreCounts.scale_succ (m : Nat) (a : CoreCounts) :
     a.scale (m + 1) = (a.scale m).add a := by
-  cases a; simp [scale, add, Nat.add_mul]
+  cases a
+  simp [scale, add, Nat.add_mul]
 
-/-- Fold `CoreCounts.step` over a list of `SkelOp`s. -/
 def listCounts (ops : List SkelOp) : CoreCounts :=
   ops.foldl (fun acc op => CoreCounts.step op acc) .zero
 
-/-- Prefix counts after the first `k` ops of `ops`. -/
 def prefixCounts (ops : List SkelOp) (k : Nat) : CoreCounts :=
   listCounts (ops.take k)
 
-/-- Build the full list of prefix counts `[prefixCounts ops 0, ..., prefixCounts ops len]`. -/
 def prefixCountsListAux (acc : CoreCounts) : List SkelOp → List CoreCounts
   | [] => [acc]
   | op :: rest => acc :: prefixCountsListAux (CoreCounts.step op acc) rest
@@ -486,7 +464,8 @@ private theorem prefixCountsListAux_get (acc : CoreCounts) (ops : List SkelOp) (
   induction ops generalizing acc i with
   | nil =>
     have h0 : i = 0 := by simp at hi; omega
-    subst h0; rfl
+    subst h0
+    rfl
   | cons op rest ih =>
     cases i with
     | zero => rfl
@@ -504,7 +483,6 @@ theorem prefixCountsList_get (ops : List SkelOp) (i : Nat) (hi : i ≤ ops.lengt
 
 /-! ## 3. Periodic 3-Core Skeleton (`PeriodicSkel`) & `M = 3` Certificate Checker -/
 
-/-- Repeat `rep` `n` times, shifting the `r`-th copy (`r = 0..n-1`) by `r * dF`. -/
 def repeatShiftOpsAux (dF : Vec4 Nat) (rep : List SkelOp) : Nat → Nat → List SkelOp
   | 0, _ => []
   | n + 1, base =>
@@ -534,7 +512,8 @@ theorem repeatShiftOpsAux_take (dF : Vec4 Nat) (rep : List SkelOp) (n base r off
     cases n with
     | zero =>
       have h0 : off = 0 := by simp at hbd; omega
-      subst h0; simp [CoreCounts.scale, prefixCounts, listCounts, CoreCounts.add, CoreCounts.zero]
+      subst h0
+      simp [CoreCounts.scale, prefixCounts, listCounts, CoreCounts.add, CoreCounts.zero]
     | succ m =>
       simp only [Nat.zero_mul, Nat.zero_add, repeatShiftOpsAux, List.take_append_of_le_length
         (show off ≤ (rep.map (shiftSkelOp (scaleVec4 base dF))).length by simp [hoff]),
@@ -547,7 +526,8 @@ theorem repeatShiftOpsAux_take (dF : Vec4 Nat) (rep : List SkelOp) (n base r off
     | succ m =>
       have hLen : (rep.map (shiftSkelOp (scaleVec4 base dF))).length = rep.length := by simp
       have hEq : (r' + 1) * rep.length + off = rep.length + (r' * rep.length + off) := by
-        rw [Nat.succ_mul]; omega
+        rw [Nat.succ_mul]
+        omega
       rw [repeatShiftOpsAux, hEq, List.take_append, hLen, List.take_of_length_le (by omega),
         Nat.add_sub_cancel_left, listCounts_append, listCounts_map_shift,
         ih m (base + 1) (by omega) (by simp only [Nat.succ_mul] at hbd; omega)]
@@ -575,15 +555,20 @@ theorem repeatShiftOpsAux_getElem (dF : Vec4 Nat) (rep : List SkelOp) (n base r 
     | zero => omega
     | succ m =>
       have hEq : (r' + 1) * rep.length + off = rep.length + (r' * rep.length + off) := by
-        rw [Nat.succ_mul]; omega
+        rw [Nat.succ_mul]
+        omega
       simp only [repeatShiftOpsAux]
       have hge :
           (rep.map (shiftSkelOp (scaleVec4 base dF))).length ≤ (r' + 1) * rep.length + off := by
-        simp; rw [Nat.succ_mul]; omega
+        simp
+        rw [Nat.succ_mul]
+        omega
       rw [List.getElem_append_right hge]
       have hSub : (r' + 1) * rep.length + off - (rep.map (shiftSkelOp (scaleVec4 base dF))).length =
           r' * rep.length + off := by
-        simp; rw [Nat.succ_mul]; omega
+        simp
+        rw [Nat.succ_mul]
+        omega
       have hRec := ih m (base + 1) (by omega) (by
         rw [repeatShiftOpsAux_length]
         have := Nat.mul_le_mul_right rep.length (show r' + 1 ≤ m by omega)
@@ -592,7 +577,6 @@ theorem repeatShiftOpsAux_getElem (dF : Vec4 Nat) (rep : List SkelOp) (n base r 
       simp only [hSub]
       rw [hRec, show base + 1 + r' = base + (r' + 1) by omega]
 
-/-- Periodic 3-core skeleton specification (`preSk ++ N × repSk ++ postSk`, `N ≥ 3`). -/
 structure PeriodicSkel where
   initPush  : Vec4 Nat
   preSk     : Fin 3 → List SkelOp
@@ -617,8 +601,6 @@ theorem PeriodicSkel.fullSk_length (P : PeriodicSkel) (N : Nat) (c : Fin 3) :
     (P.fullSk N c).length = P.lenN N c := by
   simp only [fullSk, lenN, List.length_append, repeatShiftOps_length, List.length_map]
 
-/-- 3-zone index reduction from `N ≥ 3` to `M = 3`, returning `(k3, shift)` with
-`k = k3 + shift * Lrep c`. -/
 def PeriodicSkel.zoneOf (P : PeriodicSkel) (N : Nat) (c : Fin 3) (k : Nat) : Nat × Nat :=
   let lp := (P.preSk c).length
   let lr := (P.repSk c).length
@@ -628,7 +610,6 @@ def PeriodicSkel.zoneOf (P : PeriodicSkel) (N : Nat) (c : Fin 3) (k : Nat) : Nat
     (lp + lr + (k - lp) % lr, q - 1)
   else (k - (N - 3) * lr, N - 3)
 
-/-- Shift a 3-core progress triple by `s` repetitions of `repSk`. -/
 def PeriodicSkel.shiftTriple (P : PeriodicSkel) (s : Nat) (t : Nat × Nat × Nat) :
     Nat × Nat × Nat :=
   (t.1 + s * (P.repSk 0).length,
@@ -641,7 +622,6 @@ theorem PeriodicSkel.progGet_shiftTriple (P : PeriodicSkel) (s : Nat) (t : Nat �
   rcases c with ⟨n, hn⟩
   match n, hn with | 0, _ | 1, _ | 2, _ => rfl
 
-/-- Certificate tables computed on the `M = 3` model and stored in 12 strict `BTree` fields. -/
 structure SkelCert3 where
   n0 : BTree (Nat × Nat × Nat)
   n1 : BTree (Nat × Nat × Nat)
@@ -854,7 +834,6 @@ def buildHiListAux (n0 n1 n2 : BTree (Nat × Nat × Nat)) (l0 l1 l2 : Nat) (c : 
       if c.val == 2 then k else kd2')
     buildHiListAux n0 n1 n2 l0 l1 l2 c rem (k + 1) kd0' kd1' kd2' (t :: acc)
 
-/-- Fast O(N log N) kernel-reducible certificate builder on `P.fullSk 3` (no `Array`/closures). -/
 def computeSkelCert3WithSk (s0 s1 s2 : List SkelOp)
     (sk0 sk1 sk2 : BTree SkelOp) (sched3 : List (Fin 3)) : SkelCert3 :=
   let l0 := s0.length
@@ -897,7 +876,6 @@ def fin3All (p : Fin 3 → Bool) : Bool := p 0 && p 1 && p 2
 def fin4All (p : FifoId → Bool) : Bool := p 0 && p 1 && p 2 && p 3
 def fin5All (p : Fin 5 → Bool) : Bool := p 0 && p 1 && p 2 && p 3 && p 4
 
-/-- O(log n)-depth divide-and-conquer universal check over `[base .. base + n)`. -/
 def natAllRangeAux (p : Nat → Bool) : Nat → Nat → Nat → Bool
   | 0, base, n => if n == 0 then true else p base
   | fuel + 1, base, n =>
@@ -971,13 +949,11 @@ def zoneIdxOf (P : PeriodicSkel) (c : Fin 3) (k : Nat) : Nat :=
   let lr := (P.repSk c).length
   if k < lp + lr then 0 else if k < lp + 2 * lr then 1 else 2
 
-/-- Check that `cnt` BTree matches `prefixCounts` along `P.fullSk 3 c` (O(N log N)). -/
 def checkCntTreeAux (t : BTree CoreCounts) : Nat → CoreCounts → List SkelOp → Bool
   | i, acc, [] => t.get .zero i == acc
   | i, acc, op :: rest =>
     (t.get .zero i == acc) && checkCntTreeAux t (i + 1) (CoreCounts.step op acc) rest
 
-/-- Check one arbitrary-interleaving step `(c, k)` on the `M = 3` certificate. -/
 def checkStep3 (P : PeriodicSkel) (C : SkelCert3) (c : Fin 3) (k : Nat) (op : SkelOp) : Bool :=
   let z := zoneIdxOf P c k
   let lo := C.need c |>.get (0, 0, 0) k
@@ -1067,13 +1043,11 @@ def checkStep3 (P : PeriodicSkel) (C : SkelCert3) (c : Fin 3) (k : Nat) (op : Sk
   | .halt =>
     (c == 0) && (k + 1 == P.lenN 3 0) && sameOther
 
-/-- Walk `ops` checking `checkStep3` on every `(c, k)` without O(N) list indexing. -/
 def checkAllStepsAux (P : PeriodicSkel) (C : SkelCert3) (c : Fin 3) :
     Nat → List SkelOp → Bool
   | _, [] => true
   | k, op :: rest => checkStep3 P C c k op && checkAllStepsAux P C c (k + 1) rest
 
-/-- Check a compressed schedule fragment is unblocked on `P.fullSk 3`, returning final `q`. -/
 def checkSchedFrag (P : PeriodicSkel) (skT : Fin 3 → BTree SkelOp) (C : SkelCert3)
     (sched : List (Fin 3)) (q0 : Nat × Nat × Nat) : Option (Nat × Nat × Nat) :=
   sched.foldlM (fun q c =>
@@ -1117,7 +1091,6 @@ def checkSkMatches3 (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) : Bool :=
   checkSkMatchesAux sk1 0 (P.fullSk 3 1) &&
   checkSkMatchesAux sk2 0 (P.fullSk 3 2)
 
-/-- Complete pure boolean verifier on `M = 3` (`~670` ops/core) certifying ALL `N ≥ 3`. -/
 def checkPeriodicSkel3With (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) (C : SkelCert3) : Bool :=
   let lpre := fun c => (P.preSk c).length
   let lrep := fun c => (P.repSk c).length
@@ -1180,19 +1153,16 @@ def checkPeriodicSkel3 (P : PeriodicSkel) : Bool :=
 
 /-! ## 4. Lifted `needN`, `hiN`, `SkelIoInv` & Generic Soundness Proof -/
 
-/-- Lifted causal clock `needN` for arbitrary `N ≥ 3`. -/
 def PeriodicSkel.needN (P : PeriodicSkel) (C : SkelCert3) (N : Nat) (c : Fin 3) (k : Nat) :
     Nat × Nat × Nat :=
   let (k3, s) := P.zoneOf N c k
   P.shiftTriple s ((C.need c).get (0, 0, 0) k3)
 
-/-- Lifted upper-bound clock `hiN` for arbitrary `N ≥ 3`. -/
 def PeriodicSkel.hiN (P : PeriodicSkel) (C : SkelCert3) (N : Nat) (c : Fin 3) (k : Nat) :
     Nat × Nat × Nat :=
   let (k3, s) := P.zoneOf N c k
   P.shiftTriple s ((C.hi c).get (0, 0, 0) k3)
 
-/-- Total FIFO pushes/pops and event sets/clrs at progress `q` on `P.fullSk N`. -/
 def PeriodicSkel.totPu (P : PeriodicSkel) (N : Nat) (q : Nat × Nat × Nat) (f : FifoId) : Nat :=
   P.initPush.get f + (prefixCounts (P.fullSk N 0) q.1).pu f +
     (prefixCounts (P.fullSk N 1) q.2.1).pu f + (prefixCounts (P.fullSk N 2) q.2.2).pu f
@@ -1209,15 +1179,13 @@ def PeriodicSkel.totEc (P : PeriodicSkel) (N : Nat) (q : Nat × Nat × Nat) (b :
   (prefixCounts (P.fullSk N 0) q.1).ec b +
     (prefixCounts (P.fullSk N 1) q.2.1).ec b + (prefixCounts (P.fullSk N 2) q.2.2).ec b
 
-/-- Causal-clock invariant `CausalAt` for `P.needN`. -/
 def PeriodicSkel.CausalAt (P : PeriodicSkel) (C : SkelCert3) (N : Nat)
     (q : Nat × Nat × Nat) : Prop :=
   ∀ c d : Fin 3, progGet (P.needN C N c (progGet q c)) d ≤ progGet q d
 
-/-- Full arbitrary-interleaving compressed-IO invariant `SkelIoInv` parameterized by `C`. -/
 def PeriodicSkel.IoInvWith (P : PeriodicSkel) (C : SkelCert3)
-    (S : FifoId → List (Option (BitVec 32))) (N : Nat)
-    (q : Nat × Nat × Nat) (sh : BioSharedState) : Prop :=
+    (S : FifoId → List (Option (W32))) (N : Nat)
+    (q : Nat × Nat × Nat) (sh : SSt) : Prop :=
   (∀ c : Fin 3, progGet q c ≤ P.lenN N c) ∧
   P.CausalAt C N q ∧
   (∀ b : Fin 5, P.totEc N q b ≤ P.totEs N q b ∧ P.totEs N q b ≤ P.totEc N q b + 1) ∧

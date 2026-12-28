@@ -7,11 +7,6 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.SharedFieldMulSpec
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.StepEngine
 
-/-!
-# Shared `fe_mul` / `fe_sqr` / `fe_mul_a_fifo` Decode Certificates & BitVec Bridges
-(Internal proof helper module — imported privately by `SharedFieldMul`.)
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -26,10 +21,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 /-! ## 2. Private `BitVec` Arithmetic Bridges to `FeMulWin4Math` -/
 
 theorem ite_bv1_toNat (b : Bool) :
-    (if b then (1#32 : BitVec 32) else 0#32).toNat = if b then 1 else 0 := by
+    (if b then (1#32 : W32) else 0#32).toNat = if b then 1 else 0 := by
   cases b <;> rfl
 
-theorem wmac_bv_eq_wmacPP (ai bj w cin : BitVec 32) :
+theorem wmac_bv_eq_wmacPP (ai bj w cin : W32) :
     let a3 := ai * bj + cin
     let w' := w + a3
     let cOut := Kraken.RISCV.rvMulhu ai bj +
@@ -60,7 +55,7 @@ theorem wmac_bv_eq_wmacPP (ai bj w cin : BitVec 32) :
   have hlt1 : (ai.toNat * bj.toNat) / 2 ^ 32 ≤ 2 ^ 32 - 2 := by omega
   split <;> split <;> simp_all <;> omega
 
-theorem p1_first_bv_eq_wmacPP (a0 bj w0 : BitVec 32) :
+theorem p1_first_bv_eq_wmacPP (a0 bj w0 : W32) :
     let a3 := a0 * bj + w0
     let cOut := Kraken.RISCV.rvMulhu a0 bj + (if a3.ult w0 then 1#32 else 0#32)
     a3.toNat = (wmacPP a0.toNat bj.toNat 0 w0.toNat).1 ∧
@@ -72,7 +67,7 @@ theorem p1_first_bv_eq_wmacPP (a0 bj w0 : BitVec 32) :
   rw [hz, hu] at h
   simpa using h
 
-theorem p2_first_bv_eq_wmacPP (a0 bj prev w0 : BitVec 32) :
+theorem p2_first_bv_eq_wmacPP (a0 bj prev w0 : W32) :
     let s1 := a0 * bj + prev
     let s2 := s1 + w0
     let cOut := Kraken.RISCV.rvMulhu a0 bj +
@@ -89,25 +84,27 @@ theorem p2_first_bv_eq_wmacPP (a0 bj prev w0 : BitVec 32) :
     Nat.mul_le_mul (by omega) (by omega)
   have hs2 : (a0 * bj + prev + w0).toNat + 2 ^ 32 *
       ((Kraken.RISCV.rvMulhu a0 bj).toNat +
-        (if (a0 * bj + prev).ult prev then (1#32 : BitVec 32) else 0#32).toNat +
-        (if (a0 * bj + prev + w0).ult w0 then (1#32 : BitVec 32) else 0#32).toNat) =
+        (if (a0 * bj + prev).ult prev then (1#32 : W32) else 0#32).toNat +
+        (if (a0 * bj + prev + w0).ult w0 then (1#32 : W32) else 0#32).toNat) =
       a0.toNat * bj.toNat + prev.toNat + w0.toNat := by
-    rw [ite_bv1_toNat, ite_bv1_toNat]; omega
+    rw [ite_bv1_toNat, ite_bv1_toNat]
+    omega
   have hlt : (Kraken.RISCV.rvMulhu a0 bj).toNat +
-      (if (a0 * bj + prev).ult prev then (1#32 : BitVec 32) else 0#32).toNat +
-      (if (a0 * bj + prev + w0).ult w0 then (1#32 : BitVec 32) else 0#32).toNat < 2 ^ 32 := by
+      (if (a0 * bj + prev).ult prev then (1#32 : W32) else 0#32).toNat +
+      (if (a0 * bj + prev + w0).ult w0 then (1#32 : W32) else 0#32).toNat < 2 ^ 32 := by
     omega
   have hcN : (Kraken.RISCV.rvMulhu a0 bj +
       (if (a0 * bj + prev).ult prev then 1#32 else 0#32) +
       (if (a0 * bj + prev + w0).ult w0 then 1#32 else 0#32)).toNat =
       (Kraken.RISCV.rvMulhu a0 bj).toNat +
-      (if (a0 * bj + prev).ult prev then (1#32 : BitVec 32) else 0#32).toNat +
-      (if (a0 * bj + prev + w0).ult w0 then (1#32 : BitVec 32) else 0#32).toNat := by
-    rw [BitVec.toNat_add, BitVec.toNat_add]; omega
+      (if (a0 * bj + prev).ult prev then (1#32 : W32) else 0#32).toNat +
+      (if (a0 * bj + prev + w0).ult w0 then (1#32 : W32) else 0#32).toNat := by
+    rw [BitVec.toNat_add, BitVec.toNat_add]
+    omega
   have hltS := (a0 * bj + prev + w0).isLt
   omega
 
-theorem red_step_bv_eq (lo hi cin : BitVec 32) (hcin : cin.toNat ≤ 1463) :
+theorem red_step_bv_eq (lo hi cin : W32) (hcin : cin.toNat ≤ 1463) :
     let a5 := hi * 38#32 + cin
     let out := lo + a5
     let cout := (if a5.ult cin then 1#32 else 0#32) + Kraken.RISCV.rvMulhu hi 38#32 +
@@ -118,9 +115,9 @@ theorem red_step_bv_eq (lo hi cin : BitVec 32) (hcin : cin.toNat ≤ 1463) :
   have h := wmac_bv_eq_wmacPP hi 38#32 lo cin
   have he := wmacPP_exact hi.toNat 38 lo.toNat cin.toNat hi.isLt (by decide) lo.isLt cin.isLt
   have hlo := lo.isLt; have hhi := hi.isLt
-  have h38 : (38#32 : BitVec 32).toNat = 38 := rfl
+  have h38 : (38#32 : W32).toNat = 38 := rfl
   rw [h38] at h
-  have hcomm : ((if (hi * 38#32 + cin).ult cin then (1#32 : BitVec 32) else 0#32) +
+  have hcomm : ((if (hi * 38#32 + cin).ult cin then (1#32 : W32) else 0#32) +
       Kraken.RISCV.rvMulhu hi 38#32 +
       (if (lo + (hi * 38#32 + cin)).ult (hi * 38#32 + cin) then 1#32 else 0#32)) =
       (Kraken.RISCV.rvMulhu hi 38#32 +
@@ -130,7 +127,7 @@ theorem red_step_bv_eq (lo hi cin : BitVec 32) (hcin : cin.toNat ≤ 1463) :
   rw [hcomm]
   refine ⟨by omega, by omega, by omega⟩
 
-theorem red_top_bv_eq (t7 t15 : BitVec 32) :
+theorem red_top_bv_eq (t7 t15 : W32) :
     let a5 := t15 * 38#32
     let a4 := t7 + a5
     let c0 := Kraken.RISCV.rvMulhu t15 38#32 + (if a4.ult a5 then 1#32 else 0#32)
@@ -143,7 +140,7 @@ theorem red_top_bv_eq (t7 t15 : BitVec 32) :
   have hmul := bv32_mul_mulhu_eq t15 38#32
   have hc := bv32_add_carry_eq t7 (t15 * 38#32)
   have ht7 := t7.isLt; have ht15 := t15.isLt
-  have h38 : (38#32 : BitVec 32).toNat = 38 := rfl
+  have h38 : (38#32 : W32).toNat = 38 := rfl
   rw [h38] at hmul
   have hc0 : (Kraken.RISCV.rvMulhu t15 38#32 +
       (if (t7 + t15 * 38#32).ult (t15 * 38#32) then 1#32 else 0#32)).toNat =
@@ -203,10 +200,10 @@ theorem red_top_bv_eq (t7 t15 : BitVec 32) :
   dsimp only
   refine ⟨hrem, ?_, ?_⟩
   · simp only [BitVec.toNat_mul, htop]
-    have h19 : (19#32 : BitVec 32).toNat = 19 := rfl
+    have h19 : (19#32 : W32).toNat = 19 := rfl
     rw [h19, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
   · simp only [BitVec.toNat_mul, htop]
-    have h19 : (19#32 : BitVec 32).toNat = 19 := rfl
+    have h19 : (19#32 : W32).toNat = 19 := rfl
     rw [h19, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
     omega
 
@@ -301,16 +298,18 @@ theorem decodeSLBlock_mul_transfer (c : Fin 3) :
         cases hcd : coreDecodeAt 0 (mulBase 0 + off) with
         | none => rw [hcd] at hd; cases hd
         | some d =>
-          rw [hcd] at hd; dsimp only at hd
+          rw [hcd] at hd
+          dsimp only at hd
           split at hd <;> try cases hd
           cases hmo : opToMini? d.instr.op with
           | none => rw [hmo] at hd; cases hd
           | some _ =>
-            rw [hmo] at hd; cases hd
+            rw [hmo] at hd
+            cases hd
             unfold coreDecodeAt at hcd
             unfold bioDecode at hcd
             cases h3 : ((coreHwAt 0 ((mulBase 0 + off) / 2)).extractLsb' 0 2 == 3#2) <;>
-              simp only [h3, Bool.false_eq_true, ↓reduceIte] at hcd
+              simp_ite [h3] at hcd
             · cases hd16 : Kraken.RISCV.decode16 .RV32 _ <;> rw [hd16] at hcd <;> try cases hcd
               dsimp only at hcd; split at hcd <;> cases hcd; exact .inl rfl
             · cases hd32 : Kraken.RISCV.decode32 .RV32 _ <;> rw [hd32] at hcd <;> try cases hcd
@@ -318,7 +317,8 @@ theorem decodeSLBlock_mul_transfer (c : Fin 3) :
       cases hr : decodeSLBlock 0 (mulBase 0 + off + sz) k with
       | none => rw [hr] at h0; cases h0
       | some rest =>
-        rw [hr] at h0; dsimp only at h0
+        rw [hr] at h0
+        dsimp only at h0
         cases rel with
         | nil => simp [shiftOps] at h0
         | cons x xs =>
@@ -669,22 +669,22 @@ theorem chk_mulJFifoGo (c : Fin 3) :
 /-! ## 4. Exact Public Traces & Parametric `CoreIoExec` Execution Proofs -/
 
 noncomputable def pureRelTrace (b : Nat) (rel : List (Nat × MiniOp × Nat)) :
-    List (BitVec 32 × BioIoOp) :=
-  rel.map fun x => (BitVec.ofNat 32 (b + x.1), .pure)
+    IoTr :=
+  rel.map fun x => (w32 (b + x.1), .pure)
 
 def isPureMini : MiniOp → Bool
   | .nop | .bin _ _ _ _ | .imm _ _ _ _ | .lw _ _ _ | .sw _ _ _ => true
   | _ => false
 
-theorem execMini_pure_io (op : MiniOp) (sz : Nat) (st : BioCoreState) (im : Imem)
-    (popVals : List (BitVec 32)) (h : isPureMini op = true) :
+theorem execMini_pure_io (op : MiniOp) (sz : Nat) (st : CSt) (im : Imem)
+    (popVals : L32) (h : isPureMini op = true) :
     (execMini op sz st im popVals).2.2.2 = .pure := by
   cases op <;> simp [isPureMini, execMini] at h ⊢
 
-theorem evalSLBlock_trace_pure (ops : List (Nat × MiniOp × Nat)) (st : BioCoreState)
-    (im : Imem) (popVals : List (BitVec 32))
+theorem evalSLBlock_trace_pure (ops : List (Nat × MiniOp × Nat)) (st : CSt)
+    (im : Imem) (popVals : L32)
     (hp : ops.all (fun x => isPureMini x.2.1) = true) :
-    (evalSLBlock ops st im popVals).2.2.2 = ops.map fun x => (BitVec.ofNat 32 x.1, .pure) := by
+    (evalSLBlock ops st im popVals).2.2.2 = ops.map fun x => (w32 x.1, .pure) := by
   induction ops generalizing st im popVals with
   | nil => rfl
   | cons x rest ih =>
@@ -694,11 +694,10 @@ theorem evalSLBlock_trace_pure (ops : List (Nat × MiniOp × Nat)) (st : BioCore
     rw [execMini_pure_io op sz st im popVals hp.1, ih _ _ _ hp.2]
 
 theorem evalSLBlock_trace_pureRel (b : Nat) (rel : List (Nat × MiniOp × Nat))
-    (st : BioCoreState) (im : Imem) (hp : rel.all (fun x => isPureMini x.2.1) = true) :
+    (st : CSt) (im : Imem) (hp : rel.all (fun x => isPureMini x.2.1) = true) :
     (evalSLBlock (shiftOps b rel) st im []).2.2.2 = pureRelTrace b rel := by
   rw [evalSLBlock_trace_pure (shiftOps b rel) st im [] (by simpa [shiftOps, List.all_map] using hp)]
   simp [shiftOps, pureRelTrace, List.map_map, Function.comp_def]
-
 
 end
 

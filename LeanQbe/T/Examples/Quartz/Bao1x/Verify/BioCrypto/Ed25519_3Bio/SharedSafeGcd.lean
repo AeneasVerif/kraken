@@ -7,14 +7,6 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.SharedSafeGcdA
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.StepEngine
 
-/-!
-# Shared SafeGCD Subroutines Across Cores 0, 1, 2 (`Ed25519_3Bio.SharedSafeGcd`)
-
-Re-exports `SharedSafeGcdA` (Core 0 `sg_update_de`, Core 1 `sg_limb0_reg`, `sg_update_fg`,
-`sg_update_fg8`) and proves Core 2's 2x-unrolled SWAR `divsteps_swar_half` (`0x0394 -> ret`)
-and `divsteps_n` (`0x0448 -> ret`).
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -135,9 +127,9 @@ private theorem sgC2_dec :
    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 private theorem swarStep_exec (base : Nat) (hbase : base = 0x3a4 ∨ base = 0x3e0)
-    (st : BioCoreState) (im : Imem) (sw : SwarRegState)
+    (st : CSt) (im : Imem) (sw : SwarRegState)
     (hld : coreImemLoaded c2S im) (hnt : st.trapped = false) (hnp : st.pendingWb = none)
-    (hpc : st.pc = BitVec.ofNat 32 base)
+    (hpc : st.pc = w32 base)
     (hm : st.regs.X10 = sw.m) (hf : st.regs.X11 = sw.f0) (hg : st.regs.X12 = sw.g0)
     (huv : st.regs.X8 = sw.uv) (hqr : st.regs.X9 = sw.qr) :
     let sw' := divstep2SwarStep sw
@@ -145,7 +137,7 @@ private theorem swarStep_exec (base : Nat) (hbase : base = 0x3a4 ∨ base = 0x3e
       (fun s m => s = st ∧ m = im)
       (fun s m =>
         m = im ∧ coreImemLoaded c2S m ∧ s.trapped = false ∧ s.pendingWb = none ∧
-        s.pc = BitVec.ofNat 32 (base + 60) ∧
+        s.pc = w32 (base + 60) ∧
         s.regs.X1 = st.regs.X1 ∧ s.regs.X2 = st.regs.X2 ∧ s.regs.X4 = st.regs.X4 ∧
         s.regs.X5 = st.regs.X5 ∧ s.regs.X6 = st.regs.X6 ∧ s.regs.X7 = st.regs.X7 ∧
         s.gpioMask = st.gpioMask ∧ s.eventMask = st.eventMask ∧
@@ -162,53 +154,50 @@ private theorem swarStep_exec (base : Nat) (hbase : base = 0x3a4 ∨ base = 0x3e
   subst hg
   subst huv
   subst hqr
-  have hpc16 : BitVec.ofNat 32 base + 4#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 =
-      BitVec.ofNat 32 (base + 16) := by rcases hbase with rfl | rfl <;> decide
-  have hpc40 : BitVec.ofNat 32 (base + 16) + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 2#32 + 2#32 =
-      BitVec.ofNat 32 (base + 40) := by rcases hbase with rfl | rfl <;> decide
-  have hpc60 : BitVec.ofNat 32 (base + 40) + 4#32 + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 =
-      BitVec.ofNat 32 (base + 60) := by rcases hbase with rfl | rfl <;> decide
-  have h31 : (31 : Int64).toBitVec.toNat = 31 := by decide
-  have h1 : (1 : Int64).toBitVec.toNat = 1 := by decide
+  have hpc16 : w32 base + 4#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 =
+      w32 (base + 16) := by rcases hbase with rfl | rfl <;> decide
+  have hpc40 : w32 (base + 16) + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 2#32 + 2#32 =
+      w32 (base + 40) := by rcases hbase with rfl | rfl <;> decide
+  have hpc60 : w32 (base + 40) + 4#32 + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 =
+      w32 (base + 60) := by rcases hbase with rfl | rfl <;> decide
+  have h31 := i64n3 31 31
+  have h1 := i64n3 1 1
   have hm1 : (-1 : Int64).toBitVec.setWidth 32 = BitVec.ofInt 32 (-1) := by decide
   obtain ⟨a3, ha3⟩ : ∃ x, x = (sw.g0 <<< 31).sshiftRight 31 := ⟨_, rfl⟩
   obtain ⟨a4, ha4⟩ : ∃ x, x = (sw.m.sshiftRight 31) &&& a3 := ⟨_, rfl⟩
   let m' := (sw.m ^^^ a4) + BitVec.ofInt 32 (-1)
-  let st0 : BioCoreState :=
-    ⟨BitVec.ofNat 32 base, ⟨y1, y2, y3, y4, y5, y6, y7, sw.uv, sw.qr, sw.m, sw.f0, sw.g0,
+  let st0 : CSt :=
+    ⟨w32 base, ⟨y1, y2, y3, y4, y5, y6, y7, sw.uv, sw.qr, sw.m, sw.f0, sw.g0,
       y13, y14, y15⟩, gm, em, false, none⟩
   have hA := coreIoExec_of_slBlock c2S base 6 (swarStepAOps base) st0 im []
     (sgC2Swar_dec base hbase).1 hld rfl rfl rfl
     (by
       dsimp [st0, swarStepAOps, SLBlockPre, MiniPre, execMini]
       exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [st0, swarStepAOps, evalSLBlock, execMini, evalBinOp3, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hA
+  dsimp_sl [st0, swarStepAOps] at hA
   simp only [h31, hm1, hpc16, ← ha3, ← ha4] at hA
-  let stA : BioCoreState :=
-    ⟨BitVec.ofNat 32 (base + 16), ⟨y1, y2, y3, y4, y5, y6, y7, sw.uv, sw.qr, m', sw.f0, sw.g0,
+  let stA : CSt :=
+    ⟨w32 (base + 16), ⟨y1, y2, y3, y4, y5, y6, y7, sw.uv, sw.qr, m', sw.f0, sw.g0,
       a3, a4, y15⟩, gm, em, false, none⟩
   have hB := coreIoExec_of_slBlock c2S (base + 16) 8 (swarStepBOps base) stA im []
     (sgC2Swar_dec base hbase).2.1 hld rfl rfl rfl
     (by
       dsimp [stA, swarStepBOps, SLBlockPre, MiniPre, execMini]
       exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [stA, swarStepBOps, evalSLBlock, execMini, evalBinOp3, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hB
+  dsimp_sl [stA, swarStepBOps] at hB
   simp only [h1, hpc40] at hB
   let a5fg := ((sw.f0 &&& a3) ^^^ a4) - a4
   let f0' := sw.f0 ^^^ ((sw.f0 ^^^ sw.g0) &&& a4)
   let g0' := (sw.g0 + a5fg).sshiftRight 1
-  let stB : BioCoreState :=
-    ⟨BitVec.ofNat 32 (base + 40), ⟨y1, y2, (sw.f0 ^^^ sw.g0) &&& a4, y4, y5, y6, y7, sw.uv, sw.qr,
+  let stB : CSt :=
+    ⟨w32 (base + 40), ⟨y1, y2, (sw.f0 ^^^ sw.g0) &&& a4, y4, y5, y6, y7, sw.uv, sw.qr,
       m', f0', g0', a3, a4, a5fg⟩, gm, em, false, none⟩
   have hC := coreIoExec_of_slBlock c2S (base + 40) 8 (swarStepCOps base) stB im []
     (sgC2Swar_dec base hbase).2.2 hld rfl rfl rfl
     (by
       dsimp [stB, swarStepCOps, SLBlockPre, MiniPre, execMini]
       exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [stB, swarStepCOps, evalSLBlock, execMini, evalBinOp3, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hC
+  dsimp_sl [stB, swarStepCOps] at hC
   simp only [h1, hpc60] at hC
   have hTr : pureOffsTrace 0 (swarStepOffs base) =
       pureOffsTrace 0 [base, base + 4, base + 8, base + 10, base + 12, base + 14] ++
@@ -240,9 +229,9 @@ private theorem divstep2SwarN_succ (k : Nat) (st : SwarRegState) :
   divstep2SwarN.eq_2 st k
 
 private theorem swarLoop_exec :
-    ∀ (k : Nat), 1 ≤ k → k ≤ 8 → ∀ (st : BioCoreState) (im : Imem) (sw : SwarRegState),
+    ∀ (k : Nat), 1 ≤ k → k ≤ 8 → ∀ (st : CSt) (im : Imem) (sw : SwarRegState),
       coreImemLoaded c2S im → st.trapped = false → st.pendingWb = none →
-      st.pc = 0x3a4#32 → st.regs.X4 = BitVec.ofNat 32 k →
+      st.pc = 0x3a4#32 → st.regs.X4 = w32 k →
       st.regs.X10 = sw.m → st.regs.X11 = sw.f0 → st.regs.X12 = sw.g0 →
       st.regs.X8 = sw.uv → st.regs.X9 = sw.qr →
       let sw' := divstep2SwarN (2 * k) sw
@@ -296,25 +285,24 @@ private theorem swarLoop_exec :
     subst tr2
     subst pw2
     subst pc2
-    have h4' : b4 = BitVec.ofNat 32 (m + 1) := h4_2.trans (h4_1.trans hcnt)
+    have h4' : b4 = w32 (m + 1) := h4_2.trans (h4_1.trans hcnt)
     subst h4'
-    let st2 : BioCoreState :=
-      ⟨0x41c#32, ⟨b1, b2, b3, BitVec.ofNat 32 (m + 1), b5, b6, b7, b8, b9, b10, b11, b12, b13, b14,
+    let st2 : CSt :=
+      ⟨0x41c#32, ⟨b1, b2, b3, w32 (m + 1), b5, b6, b7, b8, b9, b10, b11, b12, b13, b14,
         b15⟩, gm2, em2, false, none⟩
     have hDec := coreIoExec_of_slBlock c2S 0x41c 1 _ st2 im []
       sgC2_dec.2.2.2.2.1 hld2 rfl rfl rfl
       (by
         dsimp [st2, SLBlockPre, MiniPre, execMini]
         exact ⟨trivial, trivial⟩)
-    dsimp only [st2, evalSLBlock, execMini, evalImmOp3, X25519_1Bio.getSReg, X25519_1Bio.setSReg,
-      BioRegs.get, BioRegs.set] at hDec
+    dsimp_sl [st2] at hDec
     simp only [show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 by decide,
-      show (0x41c#32 : BitVec 32) + 4#32 = 0x420#32 by decide,
+      show (0x41c#32 : W32) + 4#32 = 0x420#32 by decide,
       bv32_ofNat_sub1 (m + 1) hk (by omega), Nat.add_sub_cancel] at hDec
     refine hDec.bind fun s3 m3 ⟨hs3, hm3, hld3, _, _⟩ => ?_
     rw [hm3] at hld3 ⊢
-    let st3 : BioCoreState :=
-      ⟨0x420#32, ⟨b1, b2, b3, BitVec.ofNat 32 m, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15⟩,
+    let st3 : CSt :=
+      ⟨0x420#32, ⟨b1, b2, b3, w32 m, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15⟩,
         gm2, em2, false, none⟩
     have hs3' : s3 = st3 := hs3
     subst hs3'
@@ -325,7 +313,7 @@ private theorem swarLoop_exec :
     dsimp only [st3, branchTaken, X25519_1Bio.getSReg, BioRegs.get] at hs4
     cases m with
     | zero =>
-      simp only [show (BitVec.ofNat 32 0 != 0#32) = false by decide, Bool.false_eq_true,
+      simp only [show (w32 0 != 0#32) = false by decide, Bool.false_eq_true,
         ↓reduceIte] at hs4
       refine .nil fun sF mF ⟨hsF, hmF⟩ => ?_
       rw [hsF, hmF, hs4]
@@ -337,12 +325,12 @@ private theorem swarLoop_exec :
         h6_2.trans h6_1, h7_2.trans h7_1, hgm2.trans hgm1, hem2.trans hem1,
         hm_2, hf_2, hg_2, huv_2, hqr_2⟩
     | succ m' =>
-      have hne : (BitVec.ofNat 32 (m' + 1) != 0#32) = true := by
+      have hne : (w32 (m' + 1) != 0#32) = true := by
         have hcc : m' = 0 ∨ m' = 1 ∨ m' = 2 ∨ m' = 3 ∨ m' = 4 ∨ m' = 5 ∨ m' = 6 := by omega
         rcases hcc with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
       simp only [hne, ↓reduceIte] at hs4
-      let st4 : BioCoreState :=
-        ⟨0x3a4#32, ⟨b1, b2, b3, BitVec.ofNat 32 (m' + 1), b5, b6, b7, b8, b9, b10, b11, b12, b13,
+      let st4 : CSt :=
+        ⟨0x3a4#32, ⟨b1, b2, b3, w32 (m' + 1), b5, b6, b7, b8, b9, b10, b11, b12, b13,
           b14, b15⟩, gm2, em2, false, none⟩
       have hs4' : s4 = st4 := hs4
       subst hs4'
@@ -364,10 +352,7 @@ private theorem swarLoop_exec :
 
 @[expose] public section
 
-/-- **Core 2 `divsteps_swar_half` (`0x0394 -> ret`):** executes 10 SWAR divsteps (`t2 = 0`)
-or 15 SWAR divsteps (`t2 ≠ 0`) and unpacks `(m, f0, g0, u, v, q, r)` into
-`(a0, a1, a2, a3, s0, a5, s1)` matching `SwarDivstepMath.divstepsSwarHalf`. -/
-theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
+theorem divsteps_swar_half_exec (st0 : CSt) (im0 : Imem) (is10 : Bool)
     (hload : coreImemLoaded ⟨2, by decide⟩ im0) (hnt : st0.trapped = false)
     (hnp : st0.pendingWb = none) (hpc : st0.pc = 0x394#32)
     (ht2 : (st0.regs.X7 == 0#32) = is10) :
@@ -388,20 +373,19 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
   subst tr
   subst pw
   subst pc0
-  let st0 : BioCoreState :=
+  let st0 : CSt :=
     ⟨0x394#32, ⟨y1, y2, y3, y4, y5, y6, y7, y8, y9, m0, f0, g0, y13, y14, y15⟩, gm, em, false, none⟩
   have hInit := coreIoExec_of_slBlock c2S 0x394 3 swarInitOps st0 im0 [] sgC2_dec.1
     hload rfl rfl rfl
     (by
       dsimp [st0, swarInitOps, SLBlockPre, MiniPre, execMini]
       exact ⟨trivial, trivial, trivial, trivial⟩)
-  dsimp only [st0, swarInitOps, evalSLBlock, execMini, evalImmOp3, X25519_1Bio.getSReg,
-    X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hInit
+  dsimp_sl [st0, swarInitOps] at hInit
   simp only [show (1 : Int64).toBitVec.setWidth 32 = 1#32 by decide,
     show (16 : Int64).toBitVec.setWidth 32 <<< 12 = 0x10000#32 by decide,
     show (5 : Int64).toBitVec.setWidth 32 = 5#32 by decide,
-    show (0x394#32 : BitVec 32) + 2#32 + 2#32 + 2#32 = 0x39a#32 by decide, BitVec.zero_add] at hInit
-  let stI : BioCoreState :=
+    show (0x394#32 : W32) + 2#32 + 2#32 + 2#32 = 0x39a#32 by decide, BitVec.zero_add] at hInit
+  let stI : CSt :=
     ⟨0x39a#32, ⟨y1, y2, y3, 5#32, y5, y6, y7, 1#32, 0x10000#32, m0, f0, g0, y13, y14, y15⟩,
       gm, em, false, none⟩
   let sw0 : SwarRegState := ⟨m0, f0, g0, 1#32, 0x10000#32⟩
@@ -451,12 +435,12 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
               ([(0x420#32, .pure)] ++ pureOffsTrace 0 (List.replicate 7
                 (swarStepOffs 0x3a4 ++ swarStepOffs 0x3e0 ++ [0x41c, 0x420])).flatten))))) := by
         simp [pureOffsTrace]
-      simp only [Bool.false_eq_true, ↓reduceIte, hTr15]
+      simp_ite [hTr15]
       refine hBr.bind fun s1 m1 ⟨hs1, hm1, hld1, hnt1, hnp1⟩ => ?_
       rw [hm1] at hld1 ⊢
       dsimp only [stI, branchTaken, X25519_1Bio.getSReg, BioRegs.get] at hs1
-      simp only [ht2, Bool.false_eq_true, ↓reduceIte] at hs1
-      let st1 : BioCoreState :=
+      simp_ite [ht2] at hs1
+      let st1 : CSt :=
         ⟨0x39e#32, ⟨y1, y2, y3, 5#32, y5, y6, y7, 1#32, 0x10000#32, m0, f0, g0, y13, y14, y15⟩,
           gm, em, false, none⟩
       have hs1' : s1 = st1 := hs1
@@ -465,13 +449,12 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
         (by
           dsimp [SLBlockPre, MiniPre, execMini]
           exact ⟨trivial, trivial⟩)
-      dsimp only [st1, evalSLBlock, execMini, evalImmOp3, X25519_1Bio.getSReg, X25519_1Bio.setSReg,
-        BioRegs.get, BioRegs.set] at hLi8
+      dsimp_sl [st1] at hLi8
       simp only [show (8 : Int64).toBitVec.setWidth 32 = 8#32 by decide, BitVec.zero_add,
-        show (0x39e#32 : BitVec 32) + 2#32 = 0x3a0#32 by decide] at hLi8
+        show (0x39e#32 : W32) + 2#32 = 0x3a0#32 by decide] at hLi8
       refine hLi8.bind fun s2 m2 ⟨hs2, hm2, hld2, _, _⟩ => ?_
       rw [hm2] at hld2 ⊢
-      let st2 : BioCoreState :=
+      let st2 : CSt :=
         ⟨0x3a0#32, ⟨y1, y2, y3, 8#32, y5, y6, y7, 1#32, 0x10000#32, m0, f0, g0, y13, y14, y15⟩,
           gm, em, false, none⟩
       have hs2' : s2 = st2 := hs2
@@ -481,7 +464,7 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
       refine hJ.bind fun s3 m3 ⟨hs3, hm3, hld3, _, _⟩ => ?_
       rw [hm3] at hld3 ⊢
       dsimp only [st2, X25519_1Bio.setSReg] at hs3
-      let st3 : BioCoreState :=
+      let st3 : CSt :=
         ⟨0x3e0#32, ⟨y1, y2, y3, 8#32, y5, y6, y7, 1#32, 0x10000#32, m0, f0, g0, y13, y14, y15⟩,
           gm, em, false, none⟩
       have hs3' : s3 = st3 := hs3
@@ -501,7 +484,7 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
       subst pw4
       subst pc4
       subst c4
-      let st4 : BioCoreState :=
+      let st4 : CSt :=
         ⟨0x41c#32, ⟨c1, c2, c3, 8#32, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15⟩,
           gm4, em4, false, none⟩
       have hDec := coreIoExec_of_slBlock c2S 0x41c 1 _ st4 im0 []
@@ -509,14 +492,13 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
         (by
           dsimp [st4, SLBlockPre, MiniPre, execMini]
           exact ⟨trivial, trivial⟩)
-      dsimp only [st4, evalSLBlock, execMini, evalImmOp3, X25519_1Bio.getSReg, X25519_1Bio.setSReg,
-        BioRegs.get, BioRegs.set] at hDec
+      dsimp_sl [st4] at hDec
       simp only [show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 by decide,
-        show (0x41c#32 : BitVec 32) + 4#32 = 0x420#32 by decide,
-        show (8#32 : BitVec 32) + 0xffffffff#32 = 7#32 by decide] at hDec
+        show (0x41c#32 : W32) + 4#32 = 0x420#32 by decide,
+        show (8#32 : W32) + 0xffffffff#32 = 7#32 by decide] at hDec
       refine hDec.bind fun s5 m5 ⟨hs5, hm5, hld5, _, _⟩ => ?_
       rw [hm5] at hld5 ⊢
-      let st5 : BioCoreState :=
+      let st5 : CSt :=
         ⟨0x420#32, ⟨c1, c2, c3, 7#32, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15⟩,
           gm4, em4, false, none⟩
       have hs5' : s5 = st5 := hs5
@@ -526,8 +508,8 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
       refine hBr5.bind fun s6 m6 ⟨hs6, hm6, hld6, _, _⟩ => ?_
       rw [hm6] at hld6 ⊢
       dsimp only [st5, branchTaken, X25519_1Bio.getSReg, BioRegs.get] at hs6
-      simp only [show ((7#32 : BitVec 32) != 0#32) = true by decide, ↓reduceIte] at hs6
-      let st6 : BioCoreState :=
+      simp only [show ((7#32 : W32) != 0#32) = true by decide, ↓reduceIte] at hs6
+      let st6 : CSt :=
         ⟨0x3a4#32, ⟨c1, c2, c3, 7#32, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15⟩,
           gm4, em4, false, none⟩
       have hs6' : s6 = st6 := hs6
@@ -540,7 +522,7 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
       dsimp only [st6] at h1F h2F h5F h6F h7F hgmF hemF
       have h15 : divstep2SwarN (2 * 7) sw1 = swEnd := by
         rw [hswEnd]
-        simp only [Bool.false_eq_true, ↓reduceIte]
+        simp_ite
         rw [show (15 : Nat) = 2 * 7 + 1 from rfl, divstep2SwarN_succ (2 * 7) sw0, ← hsw1]
       rw [h15] at hmF' hfF' hgF' huvF' hqrF'
       exact ⟨hmF, hldF, hntF, hnpF, hpcF, h1F.trans h1_4, h2F.trans h2_4, h5F.trans h5_4,
@@ -586,7 +568,7 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
   subst p12
   subst p8
   subst p9
-  let stM : BioCoreState :=
+  let stM : CSt :=
     ⟨0x424#32, ⟨y1, y2, p3, p4, y5, y6, y7, swEnd.uv, swEnd.qr, swEnd.m, swEnd.f0, swEnd.g0,
       p13, p14, p15⟩, gm, em, false, none⟩
   have hUA := coreIoExec_of_slBlock c2S 0x424 8 swarUnpackAOps stM im0 []
@@ -594,17 +576,16 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
     (by
       dsimp [stM, swarUnpackAOps, SLBlockPre, MiniPre, execMini]
       exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [stM, swarUnpackAOps, evalSLBlock, execMini, evalBinOp3, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hUA
+  dsimp_sl [stM, swarUnpackAOps] at hUA
   simp only [show (6 : Int64).toBitVec.setWidth 32 <<< 12 = 0x6000#32 by decide,
     show (16 : Int64).toBitVec.toNat = 16 by decide, BitVec.zero_add,
-    show (0x424#32 : BitVec 32) + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 =
+    show (0x424#32 : W32) + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 + 2#32 =
       0x434#32 by decide] at hUA
   refine hUA.bind fun sUA mUA ⟨hsUA, hmUA, hldUA, _, _⟩ => ?_
   rw [hmUA] at hldUA ⊢
   let qOut := (swEnd.qr <<< 16).sshiftRight 16
   let rOut := (swEnd.qr - qOut).sshiftRight 16
-  let stUA : BioCoreState :=
+  let stUA : CSt :=
     ⟨0x434#32, ⟨y1, y2, p3, p4, y5, y6, y7, swEnd.uv, rOut, swEnd.m, swEnd.f0, swEnd.g0,
       swEnd.uv + 0x6000#32, 0x6000#32, qOut⟩, gm, em, false, none⟩
   have hsUA' : sUA = stUA := hsUA
@@ -614,17 +595,16 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
     (by
       dsimp [stUA, swarUnpackBOps, SLBlockPre, MiniPre, execMini]
       exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [stUA, swarUnpackBOps, evalSLBlock, execMini, evalBinOp3, evalImmOp3,
-    X25519_1Bio.getSReg, X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hUB
+  dsimp_sl [stUA, swarUnpackBOps] at hUB
   simp only [show (393216 : Int64).toBitVec.setWidth 32 <<< 12 = 0x60000000#32 by decide,
     show (16 : Int64).toBitVec.toNat = 16 by decide,
-    show (0x434#32 : BitVec 32) + 2#32 + 2#32 + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 2#32 =
+    show (0x434#32 : W32) + 2#32 + 2#32 + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 2#32 =
       0x446#32 by decide] at hUB
   refine hUB.bind fun sUB mUB ⟨hsUB, hmUB, hldUB, _, _⟩ => ?_
   rw [hmUB] at hldUB ⊢
   let uOut := (((swEnd.uv + 0x6000#32) <<< 16).ushiftRight 16) - 0x6000#32
   let vOut := (((swEnd.uv - uOut) + 0x60000000#32).ushiftRight 16) - 0x6000#32
-  let stUB : BioCoreState :=
+  let stUB : CSt :=
     ⟨0x446#32, ⟨y1, y2, p3, 0x60000000#32, y5, y6, y7, vOut, rOut, swEnd.m, swEnd.f0, swEnd.g0,
       uOut, 0x6000#32, qOut⟩, gm, em, false, none⟩
   have hsUB' : sUB = stUB := hsUB
@@ -640,11 +620,7 @@ theorem divsteps_swar_half_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
   exact ⟨rfl, hldF, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- **Core 2 `divsteps_n` (`0x0448 -> ret`):** executes two SWAR halves (`10+10` when `t2 = 0`,
-`15+15` when `t2 ≠ 0`) and multiplies their 2×2 transition matrices into `(s0, s1, t0, t1)`
-matching `SafeGcdMath.divstepsN_bv32 (if is10 then 2 else 3) m f0 g0`.
-Saves/restores `ra` at `8(sp)` and preserves `sp, t2` and all IMEM outside `8(sp)`. -/
-theorem divsteps_n_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
+theorem divsteps_n_exec (st0 : CSt) (im0 : Imem) (is10 : Bool)
     (hload : coreImemLoaded ⟨2, by decide⟩ im0) (hnt : st0.trapped = false)
     (hnp : st0.pendingWb = none) (hpc : st0.pc = 0x448#32)
     (ht2 : (st0.regs.X7 == 0#32) = is10)
@@ -665,18 +641,18 @@ theorem divsteps_n_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
   subst tr
   subst pw
   subst pc0
-  let st0 : BioCoreState :=
+  let st0 : CSt :=
     ⟨0x448#32, ⟨ra0, sp, y3, y4, y5, y6, t2, y8, y9, m0, f0, g0, y13, y14, y15⟩, gm, em, false,
       none⟩
-  have h8 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := by decide
+  have h8 := i64w3 8 8#32
   have hSw := coreIoExec_of_slBlock c2S 0x448 1 _ st0 im0 []
     sgC2_dec.2.2.2.2.2.2.2.2.2.1 hload rfl rfl rfl
     (by
-      dsimp only [st0, SLBlockPre, MiniPre, execMini, X25519_1Bio.getSReg, BioRegs.get]
+      dsimp_pre [st0]
       simp only [h8]
       exact ⟨hSp8, trivial⟩)
-  dsimp only [st0, evalSLBlock, execMini, X25519_1Bio.getSReg, BioRegs.get] at hSw
-  simp only [h8, show (0x448#32 : BitVec 32) + 2#32 = 0x44a#32 by decide] at hSw
+  dsimp_sl [st0] at hSw
+  simp only [h8, show (0x448#32 : W32) + 2#32 = 0x44a#32 by decide] at hSw
   have hTr : divstepsNTr is10 =
       [(0x448#32, .pure)] ++
       ([(0x44a#32, .pure)] ++
@@ -693,7 +669,7 @@ theorem divsteps_n_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
   let im1 := im0.writeWord ((sp + 8#32).extractLsb' 2 10) ra0
   have hm1' : m1 = im1 := hm1
   subst hm1'
-  let st1 : BioCoreState :=
+  let st1 : CSt :=
     ⟨0x44a#32, ⟨ra0, sp, y3, y4, y5, y6, t2, y8, y9, m0, f0, g0, y13, y14, y15⟩, gm, em, false,
       none⟩
   have hs1' : s1 = st1 := hs1
@@ -702,8 +678,8 @@ theorem divsteps_n_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
     sgC2_dec.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide) hld1 rfl rfl rfl
   refine hJ1.bind fun s2 m2 ⟨hs2, hm2, hld2, _, _⟩ => ?_
   rw [hm2] at hld2 ⊢
-  dsimp only [st1, X25519_1Bio.setSReg, BioRegs.set] at hs2
-  let st2 : BioCoreState :=
+  dsimp_sreg [st1] at hs2
+  let st2 : CSt :=
     ⟨0x394#32, ⟨0x44c#32, sp, y3, y4, y5, y6, t2, y8, y9, m0, f0, g0, y13, y14, y15⟩,
       gm, em, false, none⟩
   have hs2' : s2 = st2 := hs2
@@ -733,7 +709,7 @@ theorem divsteps_n_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
     rw [hpc3]
     decide
   subst hpc44c
-  let st3 : BioCoreState :=
+  let st3 : CSt :=
     ⟨0x44c#32, ⟨a1, sp, a3, a4, a5, a6, t2, h1.v, h1.r, h1.m, h1.f0, h1.g0, h1.u, a14, h1.q⟩,
       gm3, em3, false, none⟩
   have hMid := coreIoExec_of_slBlock c2S 0x44c 4 divstepsMidOps st3 im1 []
@@ -741,13 +717,12 @@ theorem divsteps_n_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
     (by
       dsimp [st3, divstepsMidOps, SLBlockPre, MiniPre, execMini]
       exact ⟨trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [st3, divstepsMidOps, evalSLBlock, execMini, evalBinOp3, X25519_1Bio.getSReg,
-    X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hMid
+  dsimp_sl [st3, divstepsMidOps] at hMid
   simp only [BitVec.zero_add,
-    show (0x44c#32 : BitVec 32) + 2#32 + 2#32 + 2#32 + 2#32 = 0x454#32 by decide] at hMid
+    show (0x44c#32 : W32) + 2#32 + 2#32 + 2#32 + 2#32 = 0x454#32 by decide] at hMid
   refine hMid.bind fun s4 m4 ⟨hs4, hm4, hld4, _, _⟩ => ?_
   rw [hm4] at hld4 ⊢
-  let st4 : BioCoreState :=
+  let st4 : CSt :=
     ⟨0x454#32, ⟨a1, sp, a3, a4, h1.q, h1.r, t2, h1.v, h1.r, h1.m, h1.f0, h1.g0, h1.u, a14, h1.q⟩,
       h1.u, h1.v, false, none⟩
   have hs4' : s4 = st4 := hs4
@@ -756,8 +731,8 @@ theorem divsteps_n_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
     sgC2_dec.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide) hld4 rfl rfl rfl
   refine hJ2.bind fun s5 m5 ⟨hs5, hm5, hld5, _, _⟩ => ?_
   rw [hm5] at hld5 ⊢
-  dsimp only [st4, X25519_1Bio.setSReg, BioRegs.set] at hs5
-  let st5 : BioCoreState :=
+  dsimp_sreg [st4] at hs5
+  let st5 : CSt :=
     ⟨0x394#32, ⟨0x456#32, sp, a3, a4, h1.q, h1.r, t2, h1.v, h1.r, h1.m, h1.f0, h1.g0, h1.u, a14,
       h1.q⟩, h1.u, h1.v, false, none⟩
   have hs5' : s5 = st5 := hs5
@@ -793,7 +768,7 @@ theorem divsteps_n_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
     rw [hpc6]
     decide
   subst hpc456
-  let st6 : BioCoreState :=
+  let st6 : CSt :=
     ⟨0x456#32, ⟨b1, sp, b3, b4, h1.q, h1.r, t2, h2.v, h2.r, h2.m, h2.f0, h2.g0, h2.u, b14, h2.q⟩,
       h1.u, h1.v, false, none⟩
   have hMA := coreIoExec_of_slBlock c2S 0x456 8 divstepsMulAOps st6 im1 []
@@ -801,13 +776,12 @@ theorem divsteps_n_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
     (by
       dsimp [st6, divstepsMulAOps, SLBlockPre, MiniPre, execMini]
       exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [st6, divstepsMulAOps, evalSLBlock, execMini, evalBinOp3, X25519_1Bio.getSReg,
-    X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hMA
-  simp only [show (0x456#32 : BitVec 32) + 4#32 + 4#32 + 4#32 + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 =
+  dsimp_sl [st6, divstepsMulAOps] at hMA
+  simp only [show (0x456#32 : W32) + 4#32 + 4#32 + 4#32 + 4#32 + 2#32 + 2#32 + 4#32 + 4#32 =
       0x472#32 by decide] at hMA
   refine hMA.bind fun s7 m7 ⟨hs7, hm7, hld7, _, _⟩ => ?_
   rw [hm7] at hld7 ⊢
-  let st7 : BioCoreState :=
+  let st7 : CSt :=
     ⟨0x472#32, ⟨b1, sp, h2.u * h1.v, h2.v * h1.r, h2.r * h1.q + h2.q * h1.u, h1.r, t2, h2.v, h2.r,
       h2.m, h2.f0, h2.g0, h2.u, h2.u * h1.u + h2.v * h1.q, h2.q⟩, h1.u, h1.v, false, none⟩
   have hs7' : s7 = st7 := hs7
@@ -815,14 +789,12 @@ theorem divsteps_n_exec (st0 : BioCoreState) (im0 : Imem) (is10 : Bool)
   have hMB := coreIoExec_of_slBlock c2S 0x472 7 divstepsMulBOps st7 im1 []
     sgC2_dec.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hld7 rfl rfl rfl
     (by
-      dsimp only [st7, divstepsMulBOps, SLBlockPre, MiniPre, execMini, X25519_1Bio.getSReg,
-        X25519_1Bio.setSReg, BioRegs.get, BioRegs.set, evalBinOp3]
+      dsimp_pre [st7, divstepsMulBOps, evalBinOp3]
       simp only [h8]
       exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, ⟨hSp8.2.1, hSp8.2.2⟩, trivial⟩)
-  dsimp only [st7, divstepsMulBOps, evalSLBlock, execMini, evalBinOp3, X25519_1Bio.getSReg,
-    X25519_1Bio.setSReg, BioRegs.get, BioRegs.set] at hMB
+  dsimp_sl [st7, divstepsMulBOps] at hMB
   simp only [BitVec.zero_add, h8,
-    show (0x472#32 : BitVec 32) + 4#32 + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 2#32 =
+    show (0x472#32 : W32) + 4#32 + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 2#32 =
       0x484#32 by decide] at hMB
   refine hMB.bind fun s8 m8 ⟨hs8, hm8, hld8, hnt8, hnp8⟩ => ?_
   rw [hm8] at hld8 ⊢

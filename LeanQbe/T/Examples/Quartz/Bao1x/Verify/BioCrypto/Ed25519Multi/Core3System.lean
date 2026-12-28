@@ -6,23 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore
 
-/-!
-# Multi-Core `BioSystem` Safety, Liveness, Refinement & CT of `ed25519_3bio`
-  (`Ed25519Multi.Core3System`)
-
-Multi-core assembly-level `BioSystem` composition of the 3 finalized `ed25519_3core_c{0,1,2}`
-binaries:
-1. Concrete loaded `BioSystem` (`ed3BioSystemInit r`) with arbitrary-interleaving boot
-   (`0x0000 -> main`) and exact real-`stepSystem` handshakes for event bits `0, 1, 2`
-   (`cmd_hi/lo` before `ev2`, `ev1` before W4 `x19` pop, C0 halt trap + C1/C2 park).
-2. Arbitrary-interleaving protocol safety (`Safely`), deadlock-free fair termination
-   (`LiveRank` / `LeadsTo` + `WeakFairOn`), refinement to `Ed25519.edScalarmultBaseSpec r`
-   (combining `combReconstructScalar_eq`, `safegcd_590_eq_feInv`, and
-   `bytes32OfWords8_edScalarmultBaseWords`), and system-level uniform-PC CT.
-
-Zero `Kraken.RISCV.*` types appear in any public signature.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi
@@ -39,7 +22,7 @@ open LeanQbe.T.Examples.Crypto.Ed25519
 /-- Fresh 3-core `BioSystem` loaded with exact `ed25519_3core_c{0,1,2}` binaries on cores 0..2,
 core 3 disabled, and 8-word scalar `r` preloaded in host input `FIFO0`. -/
 def ed3BioSystemInit (r : List UInt8) : BioSystem :=
-  let c0 := ({} : BioCoreState).reset
+  let c0 := ({} : CSt).reset
   { cores := Vec4.replicate c0
     coreEnabled := ⟨true, true, true, false⟩
     quantumEpoch := Vec4.replicate 0
@@ -50,7 +33,7 @@ def ed3BioSystemInit (r : List UInt8) : BioSystem :=
                   bioCryptoImageToImem ed25519_3core_c2, {}⟩ } }
 
 /-- Per-core boot progress predicate (`0 = reset`, `1 = after lui sp, 1`, `2 = at main`). -/
-def ed3BootCoreAt (cid : CoreId) (stage : Nat) (c : BioCoreState) : Prop :=
+def ed3BootCoreAt (cid : CoreId) (stage : Nat) (c : CSt) : Prop :=
   c.trapped = false ∧ c.pendingWb = none ∧
   match stage with
   | 0 => c.pc = 0#32
@@ -71,7 +54,7 @@ def Ed3BootInv (r : List UInt8) (s0 s1 s2 : Nat) (sys : BioSystem) : Prop :=
   ed3BootCoreAt ⟨2, by decide⟩ s2 sys.cores.e2
 
 private theorem ed3_boot_core_step (cid : CoreId) (img : BioCryptoImage) (sys : BioSystem)
-    (clk : BitVec 30) (s : Nat) (lo4 : BitVec 16) (ofs : Int) (mainPc : BitVec 32)
+    (clk : BitVec 30) (s : Nat) (lo4 : BitVec 16) (ofs : Int) (mainPc : W32)
     (hen : sys.coreEnabled.get cid = true)
     (him : bioCryptoImemLoaded img (sys.shared.imems.get cid))
     (hc : checkBioCryptoImage img = true) (hj : bioIsJump16 lo4 ofs = true)
@@ -187,9 +170,9 @@ theorem ed25519_3bio_system_w4_ev1_handshake (sys : BioSystem) (clk : BitVec 30)
   let sys1 : BioSystem :=
     { sys with
       cores := sys.cores.set ⟨1, by decide⟩ { sys.cores.e1 with pc := 0x0644#32 }
-      shared := { sys.shared with eventBits := 0#24 ||| (2#32 : BitVec 32).extractLsb' 0 24 } }
+      shared := { sys.shared with eventBits := 0#24 ||| (2#32 : W32).extractLsb' 0 24 } }
   have hbit1 : sys1.shared.eventBits.getLsbD 1 = true := by
-    change (0#24 ||| (2#32 : BitVec 32).extractLsb' 0 24).getLsbD 1 = true
+    change (0#24 ||| (2#32 : W32).extractLsb' 0 24).getLsbD 1 = true
     decide
   have hagg :
       ((sys1.cores.get ⟨2, by decide⟩).regs.X10 &&& sys1.shared.aggregatedEvents) ≠ 0#32 := by
@@ -210,7 +193,7 @@ theorem ed25519_3bio_system_w4_ev1_handshake (sys : BioSystem) (clk : BitVec 30)
       ed25519_3core_c2_cert (by decide) (by decide) 0x04c4 0x8eaa#16 (by decide) (by decide) rfl)
     hagg
   refine ⟨_, .cons (congrArg Prod.fst hsys1) h3, rfl, rfl, ?_⟩
-  change (0#24 ||| (2#32 : BitVec 32).extractLsb' 0 24) &&&
+  change (0#24 ||| (2#32 : W32).extractLsb' 0 24) &&&
     ~~~(sys.cores.e2.regs.X10.extractLsb' 0 24) = 0#24
   rw [h2a0]
   decide
@@ -240,7 +223,7 @@ structure Ed3ProtoSys where
   c1Parked  : Bool
   c2Parked  : Bool
   c3En      : Bool
-  outWords  : List (BitVec 32)
+  outWords  : L32
   faulted   : Bool
   deriving Repr, DecidableEq
 

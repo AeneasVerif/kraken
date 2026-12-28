@@ -6,17 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.KahnSkelBase
 
-/-!
-# Soundness & Universal Deadlock-Freedom of `PeriodicSkel` (`Ed25519_3Bio.KahnSkelSound`)
-
-Proves from `checkSkMatches3` + `checkPeriodicSkel3With` (and `checkWaitEcPinned`):
-- `PeriodicSkel.sound`: for ALL `N ≥ 3`, arbitrary-interleaving FIFO/event safety (`IoStepOk`),
-  initial invariant, unblocked compressed schedule `P.fullSched N`, schedule completion, and
-  Core-0-halt endpoint forcing.
-- `PeriodicSkel.progress`: universal arbitrary-interleaving deadlock-freedom for ALL `N ≥ 3`
-  (at any reachable `IoInv` state not yet at all-end, some core's next IO op is unblocked).
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -26,16 +15,13 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 
 @[expose] public section
 
-/-- Concrete single-op unblockedness predicate on `BioSharedState`. -/
-def IoOpUnblocked (op : BioIoOp) (sh : BioSharedState) : Prop :=
+def IoOpUnblocked (op : BioIoOp) (sh : SSt) : Prop :=
   match op with
   | .pure | .readClk | .evSet _ | .evClr _ | .halt => True
   | .fifoPush fid _ | .fifoPushAny fid => (sh.fifos.get fid).writable = true
   | .fifoPop fid _ => (sh.fifos.get fid).readable = true
   | .evWait mask => (mask &&& sh.aggregatedEvents) ≠ 0#32
 
-/-- Check that at every `.evWait b` step in `P.fullSk 3`, no other core `d ≠ c` clears `b`
-inside the causal window `[lo[d] .. up[d]]`. Enables universal deadlock-freedom (`progress`). -/
 def checkWaitEcPinned (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) (C : SkelCert3) : Bool :=
   fin3All fun c =>
     let skT := match c.val with | 0 => sk0 | 1 => sk1 | _ => sk2
@@ -64,7 +50,7 @@ private theorem fin3_disj (c : Fin 3) : c = 0 ∨ c = 1 ∨ c = 2 := by
   | 2, _ => exact .inr (.inr rfl)
 
 private theorem sharedSliceMatch_congr {S} {nPo₁ nPo₂ nPu₁ nPu₂ : FifoId → Nat}
-    {fl₁ fl₂ : Fin 5 → Bool} {sh : BioSharedState}
+    {fl₁ fl₂ : Fin 5 → Bool} {sh : SSt}
     (hPo : ∀ f, nPo₁ f = nPo₂ f) (hPu : ∀ f, nPu₁ f = nPu₂ f) (hFl : ∀ b, fl₁ b = fl₂ b)
     (h : SharedSliceMatch S nPo₁ nPu₁ fl₁ sh) :
     SharedSliceMatch S nPo₂ nPu₂ fl₂ sh := by
@@ -89,10 +75,9 @@ private theorem inZoneWin_le_len3 (P : PeriodicSkel) {z : Nat} (hz : z = 0 ∨ z
       Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hw
     exact of_decide_eq_true hw.2
 
-/-- Bundled per-step context at `(q, sh, c)` inside `skel_ioStepOk`. -/
 private structure StepCtx (P : PeriodicSkel) {sk0 sk1 sk2 C} (F : CertFacts P sk0 sk1 sk2 C)
-    (N : Nat) (S : FifoId → List (Option (BitVec 32))) (io : Fin 3 → List BioIoOp)
-    (q : Nat × Nat × Nat) (sh : BioSharedState) (c : Fin 3) where
+    (N : Nat) (S : FifoId → List (Option (W32))) (io : Fin 3 → List BioIoOp)
+    (q : Nat × Nat × Nat) (sh : SSt) (c : Fin 3) where
   hN : 3 ≤ N
   hq : progGet q c < (io c).length
   hk : progGet q c < P.lenN N c
@@ -129,9 +114,9 @@ private structure StepCtx (P : PeriodicSkel) {sk0 sk1 sk2 C} (F : CertFacts P sk
   hLe' : ∀ d : Fin 3, progGet (progInc q c) d ≤ P.lenN N d
 
 private theorem mkStepCtx (P : PeriodicSkel) {sk0 sk1 sk2 C} (F : CertFacts P sk0 sk1 sk2 C)
-    {N : Nat} (hN : 3 ≤ N) (S : FifoId → List (Option (BitVec 32))) (io : Fin 3 → List BioIoOp)
+    {N : Nat} (hN : 3 ≤ N) (S : FifoId → List (Option (W32))) (io : Fin 3 → List BioIoOp)
     (hMatch : ∀ d : Fin 3, SkelMatchList S (io d) (P.fullSk N d))
-    {q : Nat × Nat × Nat} {sh : BioSharedState} {c : Fin 3} (hq : progGet q c < (io c).length)
+    {q : Nat × Nat × Nat} {sh : SSt} {c : Fin 3} (hq : progGet q c < (io c).length)
     (hInv : P.IoInvWith C S N q sh) :
     ∃ ctx : StepCtx P F N S io q sh c,
       checkStep3 P C c ctx.k3
@@ -201,7 +186,9 @@ private theorem mkStepCtx (P : PeriodicSkel) {sk0 sk1 sk2 C} (F : CertFacts P sk
     hNeedNext,
     fun d => by
       by_cases hd : d = c
-      · subst hd; rw [progGet_inc_same_ks]; omega
+      · subst hd
+        rw [progGet_inc_same_ks]
+        omega
       · rw [progGet_inc_ne_ks _ hd]; exact hLe d⟩, hStep3⟩
 
 private theorem ctx_pinned_count {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C} {N S io q sh c}
@@ -316,8 +303,10 @@ private theorem ctx_contra_bound {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 
     rw [hWHi, P.progGet_shiftTriple] at h2
     by_cases hMin : progGet ((C.hi c).get (0, 0, 0) ctx.k3) d ≤
         progGet ((C.hi wc).get (0, 0, 0) wk) d
-    · rw [Nat.min_eq_left hMin]; omega
-    · rw [Nat.min_eq_right (Nat.le_of_not_ge hMin)]; omega
+    · rw [Nat.min_eq_left hMin]
+      omega
+    · rw [Nat.min_eq_right (Nat.le_of_not_ge hMin)]
+      omega
 
 private theorem skel_step_push {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C}
     {N S io q sh c} (ctx : StepCtx P F N S io q sh c)
@@ -325,8 +314,8 @@ private theorem skel_step_push {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C}
     (hOp3 : (P.fullSk 3 c)[ctx.k3]'(by rw [P.fullSk_length]; exact ctx.hk3Lt) =
       .push fid idx3 any)
     (hChk : checkStep3 P C c ctx.k3 (.push fid idx3 any) = true)
-    (val : BitVec 32) (hw : (sh.fifos.get fid).writable = true)
-    (ow : Option (BitVec 32))
+    (val : W32) (hw : (sh.fifos.get fid).writable = true)
+    (ow : Option (W32))
     (hAt : (S fid)[idx3 + ctx.s * P.repDeltaF.get fid]? = some ow)
     (hMatchVal : OptWordMatch val ow) :
     P.IoInvWith C S N (progInc q c)
@@ -391,11 +380,15 @@ private theorem skel_step_push {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C}
                 (progGet ((C.hi wc).get (0, 0, 0) wk) d)
             have hB := ctx_contra_bound ctx wc wk hWinU hwkW1 (by omega)
             have hB0 := hB 0; have hB1 := hB 1; have hB2 := hB 2
-            rw [progGet_0] at hB0; rw [progGet_1] at hB1; rw [progGet_2] at hB2
+            rw [progGet_0] at hB0
+            rw [progGet_1] at hB1
+            rw [progGet_2] at hB2
             have hInW : ∀ d : Fin 3, inZoneWin P ctx.z d (bnd d) = true := fun d => by
               dsimp only [bnd]
               by_cases hd : d = wc
-              · subst hd; simp only [beq_self_eq_true, ↓reduceIte]; exact hwkW1
+              · subst hd
+                simp only [beq_self_eq_true, ↓reduceIte]
+                exact hwkW1
               · simp only [beq_false_of_ne hd, Bool.false_eq_true, ↓reduceIte]
                 exact fin3All_true hWMin d
             have hTotB := tot_shift_in_win P F ctx.hN ctx.z ctx.s ctx.hzDisj ctx.hsLe
@@ -424,11 +417,12 @@ private theorem skel_step_push {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C}
   · have h := hEff.2.1 f; simp only [shiftSkelOp] at h; exact h.symm
   · have h := hEff.1 f; simp only [shiftSkelOp] at h; exact h.symm
   · have h1 := hEff.2.2.1 b; have h2 := hEff.2.2.2 b
-    simp only [shiftSkelOp] at h1 h2; rw [h1, h2]
+    simp only [shiftSkelOp] at h1 h2
+    rw [h1, h2]
 
 private theorem skel_step_pop {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C}
     {N S io q sh c} (ctx : StepCtx P F N S io q sh c)
-    (fid : FifoId) (idx3 : Nat) (val : BitVec 32)
+    (fid : FifoId) (idx3 : Nat) (val : W32)
     (hOp3 : (P.fullSk 3 c)[ctx.k3]'(by rw [P.fullSk_length]; exact ctx.hk3Lt) = .pop fid idx3)
     (hChk : checkStep3 P C c ctx.k3 (.pop fid idx3) = true)
     (hr : (sh.fifos.get fid).readable = true)
@@ -497,11 +491,15 @@ private theorem skel_step_pop {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C}
                 (progGet ((C.hi wc).get (0, 0, 0) wk) d)
             have hB := ctx_contra_bound ctx wc wk hWinU hwkW1 (by omega)
             have hB0 := hB 0; have hB1 := hB 1; have hB2 := hB 2
-            rw [progGet_0] at hB0; rw [progGet_1] at hB1; rw [progGet_2] at hB2
+            rw [progGet_0] at hB0
+            rw [progGet_1] at hB1
+            rw [progGet_2] at hB2
             have hInW : ∀ d : Fin 3, inZoneWin P ctx.z d (bnd d) = true := fun d => by
               dsimp only [bnd]
               by_cases hd : d = wc
-              · subst hd; simp only [beq_self_eq_true, ↓reduceIte]; exact hwkW1
+              · subst hd
+                simp only [beq_self_eq_true, ↓reduceIte]
+                exact hwkW1
               · simp only [beq_false_of_ne hd, Bool.false_eq_true, ↓reduceIte]
                 exact fin3All_true hWMin d
             have hTotB := tot_shift_in_win P F ctx.hN ctx.z ctx.s ctx.hzDisj ctx.hsLe
@@ -527,11 +525,14 @@ private theorem skel_step_pop {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C}
   refine ⟨hEnt, ctx.hLe', hCau', fun b => ?_, sharedSliceMatch_congr (fun f => ?_) (fun f => ?_)
     (fun b => ?_) hSlice'⟩
   · have h1 := hEff.2.2.1 b; have h2 := hEff.2.2.2 b
-    simp only [shiftSkelOp] at h1 h2; rw [h1, h2]; exact ctx.hEvBnd b
+    simp only [shiftSkelOp] at h1 h2
+    rw [h1, h2]
+    exact ctx.hEvBnd b
   · have h := hEff.2.1 f; simp only [shiftSkelOp] at h; exact h.symm
   · have h := hEff.1 f; simp only [shiftSkelOp] at h; exact h.symm
   · have h1 := hEff.2.2.1 b; have h2 := hEff.2.2.2 b
-    simp only [shiftSkelOp] at h1 h2; rw [h1, h2]
+    simp only [shiftSkelOp] at h1 h2
+    rw [h1, h2]
 
 private theorem skel_step_evPin {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C}
     {N S io q sh c} (ctx : StepCtx P F N S io q sh c) (b : Fin 5) (isSet : Bool)
@@ -589,19 +590,25 @@ private theorem skel_step_evPin {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C
     refine ⟨ctx.hLe', hCau', fun b' => ?_, sharedSliceMatch_congr (fun f => ?_) (fun f => ?_)
       (fun b' => ?_) hSlice'⟩
     · have h1 := hEff.2.2.1 b'; have h2 := hEff.2.2.2 b'
-      simp only [shiftSkelOp] at h1 h2; rw [h1, h2]
+      simp only [shiftSkelOp] at h1 h2
+      rw [h1, h2]
       by_cases hbb : b' = b
-      · subst hbb; simp only [↓reduceIte]; omega
-      · simp only [hbb, ↓reduceIte]; exact ctx.hEvBnd b'
+      · subst hbb
+        simp only [↓reduceIte]
+        omega
+      · simp only [hbb, ↓reduceIte]
+        exact ctx.hEvBnd b'
     · have h := hEff.2.1 f; simp only [shiftSkelOp] at h; exact h.symm
     · have h := hEff.1 f; simp only [shiftSkelOp] at h; exact h.symm
     · have h1 := hEff.2.2.1 b'; have h2 := hEff.2.2.2 b'
-      simp only [shiftSkelOp, flagSet] at h1 h2 ⊢; rw [h1, h2]
+      simp only [shiftSkelOp, flagSet] at h1 h2 ⊢
+      rw [h1, h2]
       by_cases hbb : b' = b
-      · subst hbb; simp only [↓reduceIte, hEsEc, decide_true]
+      · subst hbb
+        simp only [↓reduceIte, hEsEc, decide_true]
       · simp only [hbb, ↓reduceIte]
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte] at hChk hEff ⊢
+    simp_ite at hChk hEff ⊢
     dsimp only [checkStep3] at hChk
     simp only [Bool.and_eq_true] at hChk
     rcases hChk with ⟨_, ⟨⟨hSame, hPin⟩, hEqEsEc⟩⟩
@@ -639,14 +646,19 @@ private theorem skel_step_evPin {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 C
     refine ⟨ctx.hLe', hCau', fun b' => ?_, sharedSliceMatch_congr (fun f => ?_) (fun f => ?_)
       (fun b' => ?_) hSlice'⟩
     · have h1 := hEff.2.2.1 b'; have h2 := hEff.2.2.2 b'
-      simp only [shiftSkelOp] at h1 h2; rw [h1, h2]
+      simp only [shiftSkelOp] at h1 h2
+      rw [h1, h2]
       by_cases hbb : b' = b
-      · subst hbb; simp only [↓reduceIte]; omega
-      · simp only [hbb, ↓reduceIte]; exact ctx.hEvBnd b'
+      · subst hbb
+        simp only [↓reduceIte]
+        omega
+      · simp only [hbb, ↓reduceIte]
+        exact ctx.hEvBnd b'
     · have h := hEff.2.1 f; simp only [shiftSkelOp] at h; exact h.symm
     · have h := hEff.1 f; simp only [shiftSkelOp] at h; exact h.symm
     · have h1 := hEff.2.2.1 b'; have h2 := hEff.2.2.2 b'
-      simp only [shiftSkelOp, flagSet] at h1 h2 ⊢; rw [h1, h2]
+      simp only [shiftSkelOp, flagSet] at h1 h2 ⊢
+      rw [h1, h2]
       by_cases hbb : b' = b
       · subst hbb
         simp only [↓reduceIte, hEsEc]
@@ -701,7 +713,9 @@ private theorem skel_step_evWait {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 
                 (progGet ((C.hi wc).get (0, 0, 0) wk) d)
             have hB := ctx_contra_bound ctx wc wk hWinU hwkW1 (by omega)
             have hB0 := hB 0; have hB1 := hB 1; have hB2 := hB 2
-            rw [progGet_0] at hB0; rw [progGet_1] at hB1; rw [progGet_2] at hB2
+            rw [progGet_0] at hB0
+            rw [progGet_1] at hB1
+            rw [progGet_2] at hB2
             have hQ0 := (ctx.hQBounds 0).1; have hQ1 := (ctx.hQBounds 1).1
             have hQ2 := (ctx.hQBounds 2).1
             rw [progGet_0, progGet_0] at hQ0
@@ -710,7 +724,9 @@ private theorem skel_step_evWait {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 
             have hInW : ∀ d : Fin 3, inZoneWin P ctx.z d (bnd d) = true := fun d => by
               dsimp only [bnd]
               by_cases hd : d = wc
-              · subst hd; simp only [beq_self_eq_true, ↓reduceIte]; exact hwkW1
+              · subst hd
+                simp only [beq_self_eq_true, ↓reduceIte]
+                exact hwkW1
               · simp only [beq_false_of_ne hd, Bool.false_eq_true, ↓reduceIte]
                 exact fin3All_true hWMin d
             have hTotB := tot_shift_in_win P F ctx.hN ctx.z ctx.s ctx.hzDisj ctx.hsLe
@@ -742,15 +758,18 @@ private theorem skel_step_evWait {P sk0 sk1 sk2 C} {F : CertFacts P sk0 sk1 sk2 
   refine ⟨ctx.hLe', hCau', fun b' => ?_, sharedSliceMatch_congr (fun f => ?_) (fun f => ?_)
     (fun b' => ?_) ctx.hSlice⟩
   · have h1 := hEff.2.2.1 b'; have h2 := hEff.2.2.2 b'
-    simp only [shiftSkelOp] at h1 h2; rw [h1, h2]; exact ctx.hEvBnd b'
+    simp only [shiftSkelOp] at h1 h2
+    rw [h1, h2]
+    exact ctx.hEvBnd b'
   · have h := hEff.2.1 f; simp only [shiftSkelOp] at h; exact h.symm
   · have h := hEff.1 f; simp only [shiftSkelOp] at h; exact h.symm
   · have h1 := hEff.2.2.1 b'; have h2 := hEff.2.2.2 b'
-    simp only [shiftSkelOp] at h1 h2; rw [h1, h2]
+    simp only [shiftSkelOp] at h1 h2
+    rw [h1, h2]
 
 private theorem skel_ioStepOk (P : PeriodicSkel) {sk0 sk1 sk2 C}
     (F : CertFacts P sk0 sk1 sk2 C) {N : Nat} (hN : 3 ≤ N)
-    (S : FifoId → List (Option (BitVec 32))) (io : Fin 3 → List BioIoOp)
+    (S : FifoId → List (Option (W32))) (io : Fin 3 → List BioIoOp)
     (hMatch : ∀ c : Fin 3, SkelMatchList S (io c) (P.fullSk N c)) :
     IoStepOk io (P.IoInvWith C S N) := by
   intro q sh c hq hInv
@@ -792,7 +811,8 @@ private theorem skel_ioStepOk (P : PeriodicSkel) {sk0 sk1 sk2 C}
       intro hr
       exact skel_step_pop ctx fid' idx3 val hOp3 hStep3 hr hAtS
     | pure | readClk | fifoPush _ _ | fifoPushAny _ | evSet _ | evClr _ | evWait _ | halt =>
-      rw [hOpIo] at hM; cases hM
+      rw [hOpIo] at hM
+      cases hM
   | evSet b =>
     rw [hOp3] at hM hStep3
     cases hOpIo : (io c)[progGet q c]'hq with
@@ -802,7 +822,8 @@ private theorem skel_ioStepOk (P : PeriodicSkel) {sk0 sk1 sk2 C}
       subst hM
       exact skel_step_evPin ctx b true hOp3 hStep3
     | pure | readClk | fifoPush _ _ | fifoPushAny _ | fifoPop _ _ | evClr _ | evWait _ | halt =>
-      rw [hOpIo] at hM; cases hM
+      rw [hOpIo] at hM
+      cases hM
   | evClr b =>
     rw [hOp3] at hM hStep3
     cases hOpIo : (io c)[progGet q c]'hq with
@@ -812,7 +833,8 @@ private theorem skel_ioStepOk (P : PeriodicSkel) {sk0 sk1 sk2 C}
       subst hM
       exact skel_step_evPin ctx b false hOp3 hStep3
     | pure | readClk | fifoPush _ _ | fifoPushAny _ | fifoPop _ _ | evSet _ | evWait _ | halt =>
-      rw [hOpIo] at hM; cases hM
+      rw [hOpIo] at hM
+      cases hM
   | evWait b =>
     rw [hOp3] at hM hStep3
     cases hOpIo : (io c)[progGet q c]'hq with
@@ -823,7 +845,8 @@ private theorem skel_ioStepOk (P : PeriodicSkel) {sk0 sk1 sk2 C}
       intro hNz
       exact skel_step_evWait ctx b hOp3 hStep3 hNz
     | pure | readClk | fifoPush _ _ | fifoPushAny _ | fifoPop _ _ | evSet _ | evClr _ | halt =>
-      rw [hOpIo] at hM; cases hM
+      rw [hOpIo] at hM
+      cases hM
   | halt =>
     rw [hOp3] at hM hStep3
     cases hOpIo : (io c)[progGet q c]'hq with
@@ -841,16 +864,20 @@ private theorem skel_ioStepOk (P : PeriodicSkel) {sk0 sk1 sk2 C}
       refine ⟨hc0, ctx.hLe', hCau', fun b' => ?_, sharedSliceMatch_congr (fun f => ?_)
         (fun f => ?_) (fun b' => ?_) ctx.hSlice⟩
       · have h1 := hEff.2.2.1 b'; have h2 := hEff.2.2.2 b'
-        simp only [shiftSkelOp] at h1 h2; rw [h1, h2]; exact ctx.hEvBnd b'
+        simp only [shiftSkelOp] at h1 h2
+        rw [h1, h2]
+        exact ctx.hEvBnd b'
       · have h := hEff.2.1 f; simp only [shiftSkelOp] at h; exact h.symm
       · have h := hEff.1 f; simp only [shiftSkelOp] at h; exact h.symm
       · have h1 := hEff.2.2.1 b'; have h2 := hEff.2.2.2 b'
-        simp only [shiftSkelOp] at h1 h2; rw [h1, h2]
+        simp only [shiftSkelOp] at h1 h2
+        rw [h1, h2]
     | pure | readClk | fifoPush _ _ | fifoPushAny _ | fifoPop _ _ | evSet _ | evClr _ | evWait _ =>
-      rw [hOpIo] at hM; cases hM
+      rw [hOpIo] at hM
+      cases hM
 
 private theorem ioSchedUnblocked_append {io : Fin 3 → List BioIoOp}
-    {IoInv : Nat × Nat × Nat → BioSharedState → Prop}
+    {IoInv : Nat × Nat × Nat → SSt → Prop}
     {s₁ s₂ : List (Fin 3)} {q : Nat × Nat × Nat}
     (h₁ : IoSchedUnblocked io IoInv s₁ q)
     (h₂ : IoSchedUnblocked io IoInv s₂ (schedProgress s₁ q)) :
@@ -927,8 +954,11 @@ private theorem checkSchedFrag_mono (P : PeriodicSkel) (skT : Fin 3 → BTree Sk
     obtain ⟨_, _, hRest⟩ := (checkSchedFrag_cons_iff P skT C c' r' a b).mp h
     have hm := ih _ hRest d
     by_cases hd : d = c'
-    · subst hd; rw [progGet_inc_same_ks] at hm; omega
-    · rw [progGet_inc_ne_ks _ hd] at hm; exact hm
+    · subst hd
+      rw [progGet_inc_same_ks] at hm
+      omega
+    · rw [progGet_inc_ne_ks _ hd] at hm
+      exact hm
 
 private theorem schedFrag_shift (P : PeriodicSkel) {sk0 sk1 sk2 C}
     (F : CertFacts P sk0 sk1 sk2 C) (r : Nat) (hr : r ≤ 2) :
@@ -994,11 +1024,16 @@ private theorem schedFrag_shift (P : PeriodicSkel) {sk0 sk1 sk2 C}
       have had : progGet a d ≤ (P.preSk d).length + (P.repSk d).length := by
         have hm := hM d; have hbd := hb d
         by_cases hd : d = c'
-        · subst hd; rw [progGet_inc_same_ks] at hm; omega
-        · rw [progGet_inc_ne_ks _ hd] at hm; exact Nat.le_trans hm hbd
+        · subst hd
+          rw [progGet_inc_same_ks] at hm
+          omega
+        · rw [progGet_inc_ne_ks _ hd] at hm
+          exact Nat.le_trans hm hbd
       have hMul := Nat.mul_le_mul_right (P.repSk d).length hr
       have hShLe : progGet (P.shiftTriple r a) d ≤ P.lenN 3 d := by
-        rw [P.progGet_shiftTriple]; simp only [PeriodicSkel.lenN]; omega
+        rw [P.progGet_shiftTriple]
+        simp only [PeriodicSkel.lenN]
+        omega
       rw [F.cnt_eq d _ hShLe, F.cnt_eq d _ (by simp only [PeriodicSkel.lenN]; omega)]
       have hP1 := prefixCounts_fullSk P 3 d (F.lrep_pos d) (k := progGet a d)
         (by simp only [PeriodicSkel.lenN]; omega)
@@ -1023,9 +1058,12 @@ private theorem schedFrag_shift (P : PeriodicSkel) {sk0 sk1 sk2 C}
       rw [hDiv, hMod]
       have hScaleAdd : ∀ (x : CoreCounts) (u v : Nat),
           x.scale (u + v) = (x.scale u).add (x.scale v) := fun x u v => by
-        cases x; simp [CoreCounts.scale, CoreCounts.add, Nat.add_mul]
+        cases x
+        simp [CoreCounts.scale, CoreCounts.add, Nat.add_mul]
       have hAddComm : ∀ x y : CoreCounts, x.add y = y.add x := fun x y => by
-        cases x; cases y; simp [CoreCounts.add, Nat.add_comm]
+        cases x
+        cases y
+        simp [CoreCounts.add, Nat.add_comm]
       rw [hScaleAdd, CoreCounts.add_assoc, CoreCounts.add_assoc]
       congr 1
       rw [CoreCounts.add_assoc,
@@ -1075,7 +1113,7 @@ private theorem schedFrag_shift (P : PeriodicSkel) {sk0 sk1 sk2 C}
 
 private theorem schedFrag_sound (P : PeriodicSkel) {sk0 sk1 sk2 C}
     (F : CertFacts P sk0 sk1 sk2 C) {N : Nat} (hN : 3 ≤ N)
-    (S : FifoId → List (Option (BitVec 32))) (io : Fin 3 → List BioIoOp)
+    (S : FifoId → List (Option (W32))) (io : Fin 3 → List BioIoOp)
     (hMatch : ∀ c : Fin 3, SkelMatchList S (io c) (P.fullSk N c))
     (z s : Nat) (hz : z = 0 ∨ z = 1 ∨ z = 2) (hs : s ≤ N - 3)
     (hzs : (z = 0 → s = 0) ∧ (z = 2 → s = N - 3)) :
@@ -1109,15 +1147,18 @@ private theorem schedFrag_sound (P : PeriodicSkel) {sk0 sk1 sk2 C}
         dsimp only [inZoneWin] at h1 h2 ⊢
         rcases hz with rfl | rfl | rfl
         · simp only [beq_self_eq_true, ↓reduceIte, decide_eq_true_eq] at h1 h2 ⊢
-          rw [progGet_inc_same_ks] at hm ⊢; omega
+          rw [progGet_inc_same_ks] at hm ⊢
+          omega
         · simp only [show (1 == 0) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
             ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at h1 h2 ⊢
-          rw [progGet_inc_same_ks] at hm ⊢; omega
+          rw [progGet_inc_same_ks] at hm ⊢
+          omega
         · simp only [show (2 == 0) = false from rfl, show (2 == 1) = false from rfl,
             Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at h1 h2 ⊢
           rw [progGet_inc_same_ks] at hm ⊢
           exact ⟨by omega, by omega⟩
-      · rw [progGet_inc_ne_ks _ hd]; exact hW3 d
+      · rw [progGet_inc_ne_ks _ hd]
+        exact hW3 d
     have hRngNext : ∀ d, progGet (progInc q3 c) d ≤ progGet qEnd3 d →
         ∀ j, progGet (progInc q3 c) d ≤ j → j < progGet qEnd3 d →
           (z = 0 → j < (P.preSk d).length + (P.repSk d).length) ∧
@@ -1127,10 +1168,14 @@ private theorem schedFrag_sound (P : PeriodicSkel) {sk0 sk1 sk2 C}
       hRng d (by
         have := hMonoQ d
         by_cases hd : d = c
-        · subst hd; rw [progGet_inc_same_ks] at this; omega
+        · subst hd
+          rw [progGet_inc_same_ks] at this
+          omega
         · rw [progGet_inc_ne_ks _ hd] at this; exact this) j (by
         by_cases hd : d = c
-        · subst hd; rw [progGet_inc_same_ks] at hj1; omega
+        · subst hd
+          rw [progGet_inc_same_ks] at hj1
+          omega
         · rw [progGet_inc_ne_ks _ hd] at hj1; exact hj1) hj2
     have hRec := ih (progInc q3 c) qEnd3 hRest hWNext hWEnd hRngNext
     have hShiftInc : P.shiftTriple s (progInc q3 c) = progInc (P.shiftTriple s q3) c := by
@@ -1192,7 +1237,8 @@ private theorem schedFrag_sound (P : PeriodicSkel) {sk0 sk1 sk2 C}
           rw [hP, show progGet q3 c + s * (P.repSk c).length - (P.preSk c).length =
             (progGet q3 c - (P.preSk c).length) + s * (P.repSk c).length by omega,
             Nat.add_mul_mod_self_right]
-        rw [h1, h2, shiftSkelOp_add, hDiv]; simp only [hMod]
+        rw [h1, h2, shiftSkelOp_add, hDiv]
+        simp only [hMod]
       · have hs2 : s = N - 3 := hzs.2 rfl
         subst hs2
         have hlo2 := hCurRng.2.2 rfl
@@ -1214,13 +1260,15 @@ private theorem schedFrag_sound (P : PeriodicSkel) {sk0 sk1 sk2 C}
             rw [hP, show progGet q3 c + (N - 3) * (P.repSk c).length - (P.preSk c).length =
               (progGet q3 c - (P.preSk c).length) + (N - 3) * (P.repSk c).length by omega,
               Nat.add_mul_mod_self_right]
-          rw [h1, h2, shiftSkelOp_add, hDiv]; simp only [hMod]
+          rw [h1, h2, shiftSkelOp_add, hDiv]
+          simp only [hMod]
         · obtain ⟨_, h1⟩ := hSN.2.2 (by omega)
           obtain ⟨_, h2⟩ := hS3.2.2 (by omega)
           have hSub : progGet (P.shiftTriple (N - 3) q3) c -
               ((P.preSk c).length + N * (P.repSk c).length) =
               progGet q3 c - ((P.preSk c).length + 3 * (P.repSk c).length) := by omega
-          rw [h1, h2, shiftSkelOp_add, Nat.sub_self, Nat.zero_add]; simp only [hSub]
+          rw [h1, h2, shiftSkelOp_add, Nat.sub_self, Nat.zero_add]
+          simp only [hSub]
     dsimp only [schedStepOk] at hOk
     have hSkTAt : (match c.val with | 0 => sk0 | 1 => sk1 | _ => sk2).get .halt (progGet q3 c) =
         (P.fullSk 3 c)[progGet q3 c]'(by rw [P.fullSk_length]; exact hk3) := by
@@ -1306,7 +1354,7 @@ private theorem schedFrag_sound (P : PeriodicSkel) {sk0 sk1 sk2 C}
         omega
       | push _ _ _ | pop _ _ | evSet _ | evClr _ | halt => cases hOpM
 
-private def stepSharedOfIo (sh : BioSharedState) (op : BioIoOp) : BioSharedState :=
+private def stepSharedOfIo (sh : SSt) (op : BioIoOp) : SSt :=
   match op with
   | .pure | .readClk | .evWait _ | .halt => sh
   | .fifoPush fid val => { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push val) }
@@ -1316,14 +1364,14 @@ private def stepSharedOfIo (sh : BioSharedState) (op : BioIoOp) : BioSharedState
   | .evClr mask => { sh with eventBits := sh.eventBits &&& ~~~mask }
 
 private theorem find_first_meet {io : Fin 3 → List BioIoOp}
-    {IoInv : Nat × Nat × Nat → BioSharedState → Prop}
+    {IoInv : Nat × Nat × Nat → SSt → Prop}
     (hStep : IoStepOk io IoInv) (q : Nat × Nat × Nat) :
-    ∀ (sched : List (Fin 3)) (q0 : Nat × Nat × Nat) (sh0 : BioSharedState),
+    ∀ (sched : List (Fin 3)) (q0 : Nat × Nat × Nat) (sh0 : SSt),
       IoInv q0 sh0 →
       IoSchedUnblocked io IoInv sched q0 →
       (∀ d : Fin 3, progGet q0 d ≤ progGet q d) →
       (∃ d : Fin 3, progGet q d < progGet (schedProgress sched q0) d) →
-      ∃ (c : Fin 3) (qMeet : Nat × Nat × Nat) (shMeet : BioSharedState)
+      ∃ (c : Fin 3) (qMeet : Nat × Nat × Nat) (shMeet : SSt)
         (hk : progGet q c < (io c).length),
         IoInv qMeet shMeet ∧
         (∀ d : Fin 3, progGet qMeet d ≤ progGet q d) ∧
@@ -1354,7 +1402,8 @@ private theorem find_first_meet {io : Fin 3 → List BioIoOp}
     · have hLe' : ∀ d : Fin 3, progGet (progInc q0 c) d ≤ progGet q d := fun d => by
         by_cases hd : d = c
         · subst hd; rw [progGet_inc_same_ks]; have := hLe d; omega
-        · rw [progGet_inc_ne_ks _ hd]; exact hLe d
+        · rw [progGet_inc_ne_ks _ hd]
+          exact hLe d
       have hG0 := hG sh0 hInv0
       have hSt := hStep q0 sh0 c hk0 hInv0
       dsimp only at hSt
@@ -1376,15 +1425,11 @@ end SoundProof
 
 @[expose] public section
 
-/-- **Master Generic Soundness Theorem for `PeriodicSkel` (`PeriodicSkel.sound`):**
-From a single kernel-verified `M = 3` certificate (`checkSkMatches3` + `checkPeriodicSkel3With`),
-certifies ALL arbitrary-interleaving FIFO/event safety, initial state, unblocked full schedule,
-schedule completion, and Core-0-halt endpoint forcing for EVERY `N ≥ 3`. -/
 theorem PeriodicSkel.sound (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) (C : SkelCert3)
     (hSk : checkSkMatches3 P sk0 sk1 sk2 = true)
     (hCert : checkPeriodicSkel3With P sk0 sk1 sk2 C = true)
     (N : Nat) (hN : 3 ≤ N)
-    (S : FifoId → List (Option (BitVec 32))) (io : Fin 3 → List BioIoOp)
+    (S : FifoId → List (Option (W32))) (io : Fin 3 → List BioIoOp)
     (hMatch : ∀ c : Fin 3, SkelMatchList S (io c) (P.fullSk N c)) :
     let IoInv := P.IoInvWith C S N
     (∀ q sh₁ sh₂, SharedCommStateEq sh₁ sh₂ → IoInv q sh₁ → IoInv q sh₂) ∧
@@ -1430,7 +1475,9 @@ theorem PeriodicSkel.sound (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) (C : 
         match n, hn with | 0, _ | 1, _ | 2, _ => simp [PeriodicSkel.shiftTriple, progGet])
       F.sched_rep
     have hSh : ∀ t, P.shiftTriple r (P.shiftTriple 1 t) = P.shiftTriple (r + 1) t := by
-      intro ⟨a, b, c⟩; simp only [PeriodicSkel.shiftTriple, Nat.add_mul, Nat.one_mul]; grind
+      intro ⟨a, b, c⟩
+      simp only [PeriodicSkel.shiftTriple, Nat.add_mul, Nat.one_mul]
+      grind
     rwa [hSh] at hRes
   have hRepLoop : ∀ (m : Nat), m ≤ N →
       let qPre := ((P.preSk 0).length, (P.preSk 1).length, (P.preSk 2).length)
@@ -1498,13 +1545,17 @@ theorem PeriodicSkel.sound (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) (C : 
                     omega)),
                  fun h => absurd h (by decide)⟩)
             have hAdd : ∀ t, P.shiftTriple k (P.shiftTriple 1 t) = P.shiftTriple (k + 1) t := by
-              intro ⟨a, b, c⟩; simp only [PeriodicSkel.shiftTriple, Nat.add_mul, Nat.one_mul]; grind
+              intro ⟨a, b, c⟩
+              simp only [PeriodicSkel.shiftTriple, Nat.add_mul, Nat.one_mul]
+              grind
             rw [hAdd] at h1
             exact h1
           · have hKOff : k - (N - 3) = 1 ∨ k - (N - 3) = 2 := by omega
             have hS1 : ∀ a b t, P.shiftTriple a (P.shiftTriple b t) =
                 P.shiftTriple (a + b) t := by
-              intro a b ⟨x, y, z⟩; simp only [PeriodicSkel.shiftTriple, Nat.add_mul]; grind
+              intro a b ⟨x, y, z⟩
+              simp only [PeriodicSkel.shiftTriple, Nat.add_mul]
+              grind
             rcases hKOff with h1 | h2
             · have hkEq : k = (N - 3) + 1 := by omega
               have hRes := schedFrag_sound P F hN S io hMatch 1 (N - 3) (.inr (.inl rfl))
@@ -1663,21 +1714,16 @@ theorem PeriodicSkel.sound (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) (C : 
     rcases fin3_disj c with rfl | rfl | rfl <;>
       (simp only [progGet_0, progGet_1, progGet_2] at h1 h2 ⊢; omega)
 
-/-- **Universal Arbitrary-Interleaving Deadlock-Freedom (`PeriodicSkel.progress`):**
-At ANY reachable `IoInvWith` state `(q, sh)` where not all cores have completed their IO trace,
-at least one core `c : Fin 3` has `progGet q c < (io c).length` and its next IO op is UNBLOCKED
-in `sh`. Combined with per-core scheduler fairness (`CoreFair`), this proves genuine liveness
-without assuming deadlock-freedom! -/
 theorem PeriodicSkel.progress (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) (C : SkelCert3)
     (hSk : checkSkMatches3 P sk0 sk1 sk2 = true)
     (hCert : checkPeriodicSkel3With P sk0 sk1 sk2 C = true)
     (hWaitPin : checkWaitEcPinned P sk0 sk1 sk2 C = true)
     (N : Nat) (hN : 3 ≤ N)
-    (S : FifoId → List (Option (BitVec 32))) (io : Fin 3 → List BioIoOp)
+    (S : FifoId → List (Option (W32))) (io : Fin 3 → List BioIoOp)
     (hMatch : ∀ c : Fin 3, SkelMatchList S (io c) (P.fullSk N c))
-    (sh₀ : BioSharedState)
+    (sh₀ : SSt)
     (hSh₀ : SharedSliceMatch S (fun _ => 0) (fun f => P.initPush.get f) (fun _ => false) sh₀)
-    {q : Nat × Nat × Nat} {sh : BioSharedState}
+    {q : Nat × Nat × Nat} {sh : SSt}
     (hInv : P.IoInvWith C S N q sh)
     (hNotEnd : ∃ c : Fin 3, progGet q c < (io c).length) :
     ∃ (c : Fin 3) (hk : progGet q c < (io c).length),
@@ -1812,7 +1858,8 @@ theorem PeriodicSkel.progress (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) (C
         | cons _ _ => simp
       exact sharedSliceMatch_readable ctxQ.hSlice fid' (by omega)
     | pure | readClk | fifoPush _ _ | fifoPushAny _ | evSet _ | evClr _ | evWait _ | halt =>
-      rw [hOpIo] at hOpM; cases hOpM
+      rw [hOpIo] at hOpM
+      cases hOpM
   | evWait b =>
     rw [hOp3] at hOpM
     dsimp only [checkWaitEcPinned] at hWaitPin
@@ -1871,14 +1918,19 @@ theorem PeriodicSkel.progress (P : PeriodicSkel) (sk0 sk1 sk2 : BTree SkelOp) (C
       rw [evWait_ne_zero_iff sh _ b ctxQ.hSlice.2.1]
       exact decide_eq_true (by omega)
     | pure | readClk | fifoPush _ _ | fifoPushAny _ | fifoPop _ _ | evSet _ | evClr _ | halt =>
-      rw [hOpIo] at hOpM; cases hOpM
+      rw [hOpIo] at hOpM
+      cases hOpM
   | evSet _ | evClr _ | halt =>
     rw [hOp3] at hOpM
     cases hOpIo : (io c)[progGet q c]'hkQ <;> simp only [IoOpUnblocked]
-    · rw [hOpIo] at hOpM; simp only [shiftSkelOp, opMatchesSkel] at hOpM
-    · rw [hOpIo] at hOpM; simp only [shiftSkelOp, opMatchesSkel] at hOpM
-    · rw [hOpIo] at hOpM; simp only [shiftSkelOp, opMatchesSkel] at hOpM
-    · rw [hOpIo] at hOpM; simp only [shiftSkelOp, opMatchesSkel] at hOpM
+    · rw [hOpIo] at hOpM
+      simp only [shiftSkelOp, opMatchesSkel] at hOpM
+    · rw [hOpIo] at hOpM
+      simp only [shiftSkelOp, opMatchesSkel] at hOpM
+    · rw [hOpIo] at hOpM
+      simp only [shiftSkelOp, opMatchesSkel] at hOpM
+    · rw [hOpIo] at hOpM
+      simp only [shiftSkelOp, opMatchesSkel] at hOpM
 
 end
 
