@@ -742,6 +742,406 @@ noncomputable def vkHlrSphereImplicit (c : Pt3Real) (r : CReal) (p : Pt3Real) : 
 noncomputable def vkHlrSphereGrad (c : Pt3Real) (p : Pt3Real) : Pt3Real :=
   pt3Scale (2 : CReal) (pt3Sub p c)
 
+/-! ## 7. Stage V5b / Track D Curved Analytic HLR v2 Reference Models (100% Additive) -/
+
+def vkHlrSurfPlane : Nat := 0
+def vkHlrSurfCylinder : Nat := 1
+def vkHlrSurfCone : Nat := 2
+def vkHlrSurfSphere : Nat := 3
+def vkHlrSurfTorus : Nat := 4
+
+def vkHlrV2CoordBound : Int := 1024
+def vkHlrV2DirBound : Int := 64
+def vkHlrV2ScaleMax : Nat := 64
+def vkHlrV2RadMax : Int := 256
+def vkHlrV2TNumMax : Nat := 4096
+def vkHlrV2TDenMax : Nat := 64
+def vkHlrV2SlabBound : Int := 524288
+
+def vkHlrSilhEndOn : Nat := 0
+def vkHlrSilhCylLines : Nat := 1
+def vkHlrSilhConeLines : Nat := 2
+def vkHlrSilhSphereCircle : Nat := 3
+def vkHlrSilhTorusAxial : Nat := 4
+def vkHlrSilhTorusGeneral : Nat := 5
+
+/-- 128-byte analytic surface model (`BrepVkHlrSurf`, ABI-identical to `BrepVkabSurf`). -/
+structure VkHlrSurfModel where
+  surfId     : Nat
+  kind       : Nat
+  frameScale : Nat
+  cx         : Int
+  cy         : Int
+  cz         : Int
+  ux         : Int
+  uy         : Int
+  uz         : Int
+  vx         : Int
+  vy         : Int
+  vz         : Int
+  wx         : Int
+  wy         : Int
+  wz         : Int
+  r1         : Int
+  r2         : Int
+  deriving DecidableEq, Repr, Inhabited
+
+/-- 128-byte curved analytic silhouette output model (`BrepVkHlrCurvedSilhOut`). -/
+structure VkHlrCurvedSilhOutModel where
+  silhKind   : Nat
+  nGen       : Nat
+  gx         : Int
+  gy         : Int
+  gz         : Int
+  du         : Int
+  dv         : Int
+  dw         : Int
+  rhoDSq     : Nat
+  rOuter     : Int
+  rInner     : Int
+  planeNx    : Int
+  planeNy    : Int
+  planeNz    : Int
+  frameScale : Nat
+  pad        : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- 96-byte ray + optional axial slab query model (`BrepVkHlrRayOccIn`). -/
+structure VkHlrRayOccInModel where
+  ox      : Int
+  oy      : Int
+  oz      : Int
+  dx      : Int
+  dy      : Int
+  dz      : Int
+  tNum    : Nat
+  tDen    : Nat
+  hasSlab : Nat
+  zLo     : Int
+  zHi     : Int
+  pad     : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- 64-byte ray-surface occlusion output model (`BrepVkHlrRayOccOut`). -/
+structure VkHlrRayOccOutModel where
+  occluded : Nat
+  surfKind : Nat
+  coefA    : Int
+  coefB    : Int
+  coefC    : Int
+  discNeg  : Nat
+  nRoots   : Nat
+  pad      : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Exact V2 analytic surface validity predicate. -/
+def VkHlrSurfV2Valid (s : VkHlrSurfModel) : Prop :=
+  s.surfId < 2 ^ 32 ∧ s.kind ≤ vkHlrSurfTorus ∧
+  1 ≤ s.frameScale ∧ s.frameScale ≤ vkHlrV2ScaleMax ∧
+  -vkHlrV2CoordBound ≤ s.cx ∧ s.cx ≤ vkHlrV2CoordBound ∧
+  -vkHlrV2CoordBound ≤ s.cy ∧ s.cy ≤ vkHlrV2CoordBound ∧
+  -vkHlrV2CoordBound ≤ s.cz ∧ s.cz ≤ vkHlrV2CoordBound ∧
+  -vkHlrV2DirBound ≤ s.ux ∧ s.ux ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ s.uy ∧ s.uy ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ s.uz ∧ s.uz ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ s.vx ∧ s.vx ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ s.vy ∧ s.vy ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ s.vz ∧ s.vz ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ s.wx ∧ s.wx ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ s.wy ∧ s.wy ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ s.wz ∧ s.wz ≤ vkHlrV2DirBound ∧
+  0 ≤ s.r1 ∧ s.r1 ≤ vkHlrV2RadMax ∧ 0 ≤ s.r2 ∧ s.r2 ≤ vkHlrV2RadMax ∧
+  let sc : Int := (s.frameScale : Int)
+  let s2 : Int := sc * sc
+  s.ux * s.ux + s.uy * s.uy + s.uz * s.uz = s2 ∧
+  s.vx * s.vx + s.vy * s.vy + s.vz * s.vz = s2 ∧
+  s.wx * s.wx + s.wy * s.wy + s.wz * s.wz = s2 ∧
+  s.ux * s.vx + s.uy * s.vy + s.uz * s.vz = 0 ∧
+  s.ux * s.wx + s.uy * s.wy + s.uz * s.wz = 0 ∧
+  s.vx * s.wx + s.vy * s.wy + s.vz * s.wz = 0 ∧
+  s.ux * (s.vy * s.wz - s.vz * s.wy) - s.uy * (s.vx * s.wz - s.vz * s.wx) +
+    s.uz * (s.vx * s.wy - s.vy * s.wx) = s2 * sc ∧
+  ((s.kind = vkHlrSurfCylinder ∨ s.kind = vkHlrSurfSphere) → 1 ≤ s.r1) ∧
+  (s.kind = vkHlrSurfCone → 1 ≤ s.r1 ∧ 1 ≤ s.r2) ∧
+  (s.kind = vkHlrSurfTorus → 1 ≤ s.r2 ∧ s.r2 < s.r1)
+
+/-- Exact V2 curved silhouette input validity (curved surface + nonzero bounded view dir). -/
+def VkHlrCurvedSilhOk (d : VkHlrPt3Model) (s : VkHlrSurfModel) : Prop :=
+  VkHlrSurfV2Valid s ∧ s.kind ≠ vkHlrSurfPlane ∧
+  -vkHlrV2DirBound ≤ d.x ∧ d.x ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ d.y ∧ d.y ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ d.z ∧ d.z ≤ vkHlrV2DirBound ∧
+  (d.x ≠ 0 ∨ d.y ≠ 0 ∨ d.z ≠ 0)
+
+/-- Exact pure reference curved silhouette producer matching `brep_vkhlr_curved_silhouette`. -/
+def vkHlrComputeCurvedSilh (d : VkHlrPt3Model) (s : VkHlrSurfModel) :
+    VkHlrCurvedSilhOutModel :=
+  let du := d.x * s.ux + d.y * s.uy + d.z * s.uz
+  let dv := d.x * s.vx + d.y * s.vy + d.z * s.vz
+  let dw := d.x * s.wx + d.y * s.wy + d.z * s.wz
+  let gx := s.wy * d.z - s.wz * d.y
+  let gy := s.wz * d.x - s.wx * d.z
+  let gz := s.wx * d.y - s.wy * d.x
+  let rhoSq : Nat := (du * du + dv * dv).toNat
+  let (skind, ngen, rout, rinn, pnx, pny, pnz) :
+      Nat × Nat × Int × Int × Int × Int × Int :=
+    if s.kind = vkHlrSurfCylinder then
+      if rhoSq ≠ 0 then (vkHlrSilhCylLines, 2, s.r1, 0, d.x, d.y, d.z)
+      else (vkHlrSilhEndOn, 0, s.r1, 0, s.wx, s.wy, s.wz)
+    else if s.kind = vkHlrSurfCone then
+      let lhs := (s.r1 * s.r1) * (dw * dw)
+      let rhs := (s.r2 * s.r2) * (du * du + dv * dv)
+      let ng := if lhs < rhs then 2 else if lhs = rhs ∧ rhoSq ≠ 0 then 1 else 0
+      (vkHlrSilhConeLines, ng, s.r1, s.r2, d.x, d.y, d.z)
+    else if s.kind = vkHlrSurfSphere then
+      (vkHlrSilhSphereCircle, 1, s.r1, 0, d.x, d.y, d.z)
+    else
+      if rhoSq = 0 then (vkHlrSilhTorusAxial, 2, s.r1 + s.r2, s.r1 - s.r2, s.wx, s.wy, s.wz)
+      else (vkHlrSilhTorusGeneral, 2, s.r1 + s.r2, s.r1 - s.r2, d.x, d.y, d.z)
+  { silhKind := skind, nGen := ngen, gx := gx, gy := gy, gz := gz
+    du := du, dv := dv, dw := dw, rhoDSq := rhoSq, rOuter := rout, rInner := rinn
+    planeNx := pnx, planeNy := pny, planeNz := pnz, frameScale := s.frameScale, pad := 0 }
+
+/-- Exact 3-way sign code (`0 = neg, 1 = zero, 2 = pos`) of `a*p^2 + b*p*q + c*q^2`. -/
+def vkHlrSignQuadRat (a b c : Int) (p q : Nat) : Nat :=
+  let v := a * ((p : Int) * (p : Int)) + b * ((p : Int) * (q : Int)) +
+    c * ((q : Int) * (q : Int))
+  if v < 0 then 0 else if v = 0 then 1 else 2
+
+/-- Exact 8-case quadratic root count (`0, 1, 2`) matching `brep_vkhlr_quad_root_count`. -/
+def vkHlrQuadRootCount (sa sb vaVb abCl dzero : Nat) : Nat :=
+  if abCl &&& 4 ≠ 0 then
+    if sa = 1 then 1 else 0
+  else
+    let va := vaVb &&& 1
+    let vb := (vaVb >>> 1) &&& 1
+    let acl := abCl &&& 1
+    let bcl := (abCl >>> 1) &&& 1
+    let c0 : Nat :=
+      if sa = 0 ∧ sb = 2 then 1
+      else if sa = 2 ∧ sb = 0 then 1
+      else if sa = 1 ∧ sb = 2 ∧ va ≠ 0 then 1
+      else if sa = 2 ∧ sb = 1 ∧ vb ≠ 0 then 1
+      else if sa = 2 ∧ sb = 2 ∧ va ≠ 0 ∧ vb ≠ 0 then (if dzero ≠ 0 then 1 else 2)
+      else 0
+    let c1 := if acl ≠ 0 ∧ sa = 1 then c0 + 1 else c0
+    let c2 := if bcl ≠ 0 ∧ sb = 1 then c1 + 1 else c1
+    if c2 > 2 then 2 else c2
+
+/-- Exact V2 ray-quadric occlusion input validity. -/
+def VkHlrRayOccOk (r : VkHlrRayOccInModel) (s : VkHlrSurfModel) : Prop :=
+  VkHlrSurfV2Valid s ∧
+  -vkHlrV2CoordBound ≤ r.ox ∧ r.ox ≤ vkHlrV2CoordBound ∧
+  -vkHlrV2CoordBound ≤ r.oy ∧ r.oy ≤ vkHlrV2CoordBound ∧
+  -vkHlrV2CoordBound ≤ r.oz ∧ r.oz ≤ vkHlrV2CoordBound ∧
+  -vkHlrV2DirBound ≤ r.dx ∧ r.dx ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ r.dy ∧ r.dy ≤ vkHlrV2DirBound ∧
+  -vkHlrV2DirBound ≤ r.dz ∧ r.dz ≤ vkHlrV2DirBound ∧
+  (r.dx ≠ 0 ∨ r.dy ≠ 0 ∨ r.dz ≠ 0) ∧
+  1 ≤ r.tNum ∧ r.tNum ≤ vkHlrV2TNumMax ∧
+  1 ≤ r.tDen ∧ r.tDen ≤ vkHlrV2TDenMax ∧
+  r.hasSlab ≤ 1 ∧
+  (r.hasSlab ≠ 0 →
+    -vkHlrV2SlabBound ≤ r.zLo ∧ r.zLo ≤ vkHlrV2SlabBound ∧
+    -vkHlrV2SlabBound ≤ r.zHi ∧ r.zHi ≤ vkHlrV2SlabBound ∧
+    r.zLo ≤ r.zHi)
+
+/-- Admissible `t`-interval after intersecting `(0, tNum/tDen)` with optional axial slab. -/
+def vkHlrClipInterval (ozl dzl : Int) (tNum tDen effSlab : Nat) (ezLo ezHi : Int) :
+    Bool × Nat × Nat × Nat × Nat × Nat × Nat × Nat :=
+  if effSlab = 0 then
+    (false, 0, 1, 0, tNum, tDen, 0, 0)
+  else if ezLo > ezHi then
+    (true, 0, 1, 0, tNum, tDen, 0, 0)
+  else if dzl = 0 then
+    (ozl < ezLo ∨ ozl > ezHi, 0, 1, 0, tNum, tDen, 0, 0)
+  else
+    let (empty0, pa, qa, acl, pb, qb, bcl) :=
+      if dzl > 0 then
+        let (pa1, qa1, acl1) :=
+          if ezLo > ozl then ((ezLo - ozl).toNat, dzl.toNat, 1) else (0, 1, 0)
+        if ezHi ≤ ozl then (true, pa1, qa1, acl1, tNum, tDen, 0)
+        else
+          let sh := (ezHi - ozl).toNat
+          if sh * tDen < tNum * dzl.toNat then (false, pa1, qa1, acl1, sh, dzl.toNat, 1)
+          else (false, pa1, qa1, acl1, tNum, tDen, 0)
+      else
+        let ndz := (-dzl).toNat
+        let (pa1, qa1, acl1) :=
+          if ozl > ezHi then ((ozl - ezHi).toNat, ndz, 1) else (0, 1, 0)
+        if ozl ≤ ezLo then (true, pa1, qa1, acl1, tNum, tDen, 0)
+        else
+          let sh := (ozl - ezLo).toNat
+          if sh * tDen < tNum * ndz then (false, pa1, qa1, acl1, sh, ndz, 1)
+          else (false, pa1, qa1, acl1, tNum, tDen, 0)
+    if empty0 then (true, pa, qa, acl, pb, qb, bcl, 0)
+    else if pa * qb > pb * qa then (true, pa, qa, acl, pb, qb, bcl, 0)
+    else if pa * qb = pb * qa then
+      if acl ≠ 0 ∧ bcl ≠ 0 then (false, pa, qa, acl, pb, qb, bcl, 1)
+      else (true, pa, qa, acl, pb, qb, bcl, 0)
+    else (false, pa, qa, acl, pb, qb, bcl, 0)
+
+/-- Exact root count of upward parabola `ap*t^2 + bp*t + cp` (`ap > 0`) on clipped interval. -/
+def vkHlrUpwardQuadRoots (ap bp cp : Int) (pa qa acl pb qb bcl aEqB : Nat) : Nat × Nat :=
+  let dneg : Nat := if cp > 0 ∧ bp * bp < 4 * ap * cp then 1 else 0
+  let dzero : Nat := if (cp > 0 ∧ bp * bp = 4 * ap * cp) ∨ (cp = 0 ∧ bp = 0) then 1 else 0
+  if dneg ≠ 0 then (1, 0)
+  else
+    let sa := vkHlrSignQuadRat ap bp cp pa qa
+    let sb := vkHlrSignQuadRat ap bp cp pb qb
+    let va : Nat := if bp < 0 ∧ pa * (2 * ap.toNat) < (-bp).toNat * qa then 1 else 0
+    let vb : Nat :=
+      if bp < 0 then (if (-bp).toNat * qb < pb * (2 * ap.toNat) then 1 else 0)
+      else (if pb > 0 ∨ bp > 0 then 1 else 0)
+    (0, vkHlrQuadRootCount sa sb (va ||| (vb <<< 1)) (acl ||| (bcl <<< 1) ||| (aEqB <<< 2)) dzero)
+
+/-- Exact pure reference model of `brep_vkhlr_ray_quadric_occlude`. -/
+def vkHlrComputeRayOcc (r : VkHlrRayOccInModel) (s : VkHlrSurfModel) : VkHlrRayOccOutModel :=
+  let sc : Int := (s.frameScale : Int)
+  let rx := r.ox - s.cx; let ry := r.oy - s.cy; let rz := r.oz - s.cz
+  let oxl := rx * s.ux + ry * s.uy + rz * s.uz
+  let oyl := rx * s.vx + ry * s.vy + rz * s.vz
+  let ozl := rx * s.wx + ry * s.wy + rz * s.wz
+  let dxl := r.dx * s.ux + r.dy * s.uy + r.dz * s.uz
+  let dyl := r.dx * s.vx + r.dy * s.vy + r.dz * s.vz
+  let dzl := r.dx * s.wx + r.dy * s.wy + r.dz * s.wz
+  let (effSlab, ezLo, ezHi) :=
+    if s.kind = vkHlrSurfTorus then
+      let tlim := sc * s.r2
+      if r.hasSlab = 0 then (1, -tlim, tlim)
+      else (1, max r.zLo (-tlim), min r.zHi tlim)
+    else (r.hasSlab, r.zLo, r.zHi)
+  let (emptyIv, pa, qa, acl, pb, qb, bcl, aEqB) :=
+    vkHlrClipInterval ozl dzl r.tNum r.tDen effSlab ezLo ezHi
+  let (ca, cb, cc) : Int × Int × Int :=
+    if s.kind = vkHlrSurfPlane then (0, dzl, ozl)
+    else if s.kind = vkHlrSurfCylinder then
+      let sr := sc * s.r1
+      (dxl * dxl + dyl * dyl, 2 * (oxl * dxl + oyl * dyl), oxl * oxl + oyl * oyl - sr * sr)
+    else if s.kind = vkHlrSurfCone then
+      let r1_2 := s.r1 * s.r1; let r2_2 := s.r2 * s.r2
+      ( r2_2 * (dxl * dxl + dyl * dyl) - r1_2 * (dzl * dzl)
+      , 2 * (r2_2 * (oxl * dxl + oyl * dyl) - r1_2 * (ozl * dzl))
+      , r2_2 * (oxl * oxl + oyl * oyl) - r1_2 * (ozl * ozl) )
+    else if s.kind = vkHlrSurfSphere then
+      let sr := sc * s.r1
+      ( dxl * dxl + dyl * dyl + dzl * dzl
+      , 2 * (oxl * dxl + oyl * dyl + ozl * dzl)
+      , oxl * oxl + oyl * oyl + ozl * ozl - sr * sr )
+    else
+      let sr := sc * (s.r1 + s.r2)
+      (dxl * dxl + dyl * dyl, 2 * (oxl * dxl + oyl * dyl), oxl * oxl + oyl * oyl - sr * sr)
+  let (occ, dneg, nroots) : Nat × Nat × Nat :=
+    if emptyIv then (0, 1, 0)
+    else if s.kind = vkHlrSurfTorus then
+      let sri := sc * (s.r1 - s.r2)
+      let cIn := oxl * oxl + oyl * oyl - sri * sri
+      let missCyl : Bool :=
+        if ca = 0 then cc > 0
+        else
+          let (dn, nr) := vkHlrUpwardQuadRoots ca cb cc pa qa acl pb qb bcl aEqB
+          dn ≠ 0 ∨ (nr = 0 ∧ vkHlrSignQuadRat ca cb cc pa qa = 2 ∧
+            vkHlrSignQuadRat ca cb cc pb qb = 2)
+      if missCyl then (0, 1, 0)
+      else if dzl ≠ 0 then
+        let (num, den) := if dzl < 0 then (ozl, -dzl) else (-ozl, dzl)
+        if 0 ≤ num then
+          let peq := num.toNat; let qeq := den.toNat
+          let ok1 := pa * qeq < peq * qa ∨ (acl ≠ 0 ∧ pa * qeq = peq * qa)
+          let ok2 := peq * qb < pb * qeq ∨ (bcl ≠ 0 ∧ peq * qb = pb * qeq)
+          if ok1 ∧ ok2 ∧ vkHlrSignQuadRat ca cb cc peq qeq ≠ 2 ∧
+             vkHlrSignQuadRat ca cb cIn peq qeq ≠ 0 then (1, 0, 1)
+          else (0, 0, 0)
+        else (0, 0, 0)
+      else if ozl = 0 ∧ ca > 0 then
+        let nr1 := (vkHlrUpwardQuadRoots ca cb cc pa qa acl pb qb bcl aEqB).2
+        let nr := if nr1 > 0 then nr1 else
+          (vkHlrUpwardQuadRoots ca cb cIn pa qa acl pb qb bcl aEqB).2
+        (if nr > 0 then 1 else 0, 0, nr)
+      else (0, 0, 0)
+    else if ca = 0 then
+      if cb = 0 then (if cc = 0 then (1, 0, 1) else (0, 0, 0))
+      else
+        let (num, den) := if cb < 0 then (cc, -cb) else (-cc, cb)
+        if 0 ≤ num then
+          let pr := num.toNat; let qr := den.toNat
+          let ok1 := pa * qr < pr * qa ∨ (acl ≠ 0 ∧ pa * qr = pr * qa)
+          let ok2 := pr * qb < pb * qr ∨ (bcl ≠ 0 ∧ pr * qb = pb * qr)
+          if ok1 ∧ ok2 then (1, 0, 1) else (0, 0, 0)
+        else (0, 0, 0)
+    else
+      let (ap, bp, cp) := if ca < 0 then (-ca, -cb, -cc) else (ca, cb, cc)
+      let (dn, nr) := vkHlrUpwardQuadRoots ap bp cp pa qa acl pb qb bcl aEqB
+      (if nr > 0 then 1 else 0, dn, nr)
+  { occluded := occ, surfKind := s.kind, coefA := ca, coefB := cb, coefC := cc
+    discNeg := dneg, nRoots := nroots, pad := 0 }
+
+/-- Exact `CReal³` local scaled coordinates `(lx, ly, lz)` of point `p` on `VkHlrSurfModel`. -/
+noncomputable def vkHlrSurfLocalReal (s : VkHlrSurfModel) (p : Pt3) : CReal × CReal × CReal :=
+  let ofI (v : Int) : CReal := CReal.ofRat (v : Rat)
+  let dx := p.1 - ofI s.cx
+  let dy := p.2.1 - ofI s.cy
+  let dz := p.2.2 - ofI s.cz
+  ( dx * ofI s.ux + dy * ofI s.uy + dz * ofI s.uz
+  , dx * ofI s.vx + dy * ofI s.vy + dz * ofI s.vz
+  , dx * ofI s.wx + dy * ofI s.wy + dz * ofI s.wz )
+
+/-- Exact `CReal³` implicit surface polynomial `F_surf(p)` for all 5 analytic kinds. -/
+noncomputable def vkHlrSurfEvalReal (s : VkHlrSurfModel) (p : Pt3) : CReal :=
+  let ofI (v : Int) : CReal := CReal.ofRat (v : Rat)
+  let (lx, ly, lz) := vkHlrSurfLocalReal s p
+  let sc := ofI (s.frameScale : Int)
+  if s.kind = vkHlrSurfPlane then lz
+  else if s.kind = vkHlrSurfCylinder then
+    let sr := sc * ofI s.r1
+    (lx * lx + ly * ly) - sr * sr
+  else if s.kind = vkHlrSurfCone then
+    let r1 := ofI s.r1; let r2 := ofI s.r2
+    (r2 * r2) * (lx * lx + ly * ly) - (r1 * r1) * (lz * lz)
+  else if s.kind = vkHlrSurfSphere then
+    let sr := sc * ofI s.r1
+    (lx * lx + ly * ly + lz * lz) - sr * sr
+  else
+    let sr1 := sc * ofI s.r1; let sr2 := sc * ofI s.r2
+    let rho2 := lx * lx + ly * ly
+    let q := rho2 + lz * lz + sr1 * sr1 - sr2 * sr2
+    q * q - CReal.ofRat 4 * (sr1 * sr1) * rho2
+
+/-- Exact `CReal³` outward surface gradient `∇F_surf(p)` (world space, positive-scaled). -/
+noncomputable def vkHlrSurfGradReal (s : VkHlrSurfModel) (p : Pt3) : Pt3 :=
+  let ofI (v : Int) : CReal := CReal.ofRat (v : Rat)
+  let (lx, ly, lz) := vkHlrSurfLocalReal s p
+  let (glx, gly, glz) : CReal × CReal × CReal :=
+    if s.kind = vkHlrSurfPlane then (0, 0, 1)
+    else if s.kind = vkHlrSurfCylinder then (lx, ly, 0)
+    else if s.kind = vkHlrSurfCone then
+      let r1 := ofI s.r1; let r2 := ofI s.r2
+      (r2 * r2 * lx, r2 * r2 * ly, -(r1 * r1 * lz))
+    else if s.kind = vkHlrSurfSphere then (lx, ly, lz)
+    else
+      let sc := ofI (s.frameScale : Int)
+      let sr1 := sc * ofI s.r1; let sr2 := sc * ofI s.r2
+      let d2 := lx * lx + ly * ly + lz * lz
+      (lx * (d2 - sr1 * sr1 - sr2 * sr2), ly * (d2 - sr1 * sr1 - sr2 * sr2),
+       lz * (d2 + sr1 * sr1 - sr2 * sr2))
+  ( glx * ofI s.ux + gly * ofI s.vx + glz * ofI s.wx
+  , glx * ofI s.uy + gly * ofI s.vy + glz * ofI s.wy
+  , glx * ofI s.uz + gly * ofI s.vz + glz * ofI s.wz )
+
+/-- Exact 3D ray point `R(t) = O + t · D` in `CReal³`. -/
+noncomputable def vkHlrRayAtReal (r : VkHlrRayOccInModel) (t : CReal) : Pt3 :=
+  let ofI (v : Int) : CReal := CReal.ofRat (v : Rat)
+  (ofI r.ox + t * ofI r.dx, ofI r.oy + t * ofI r.dy, ofI r.oz + t * ofI r.dz)
+
+/-- Exact `CReal` admissible ray parameter predicate (`0 < t < t_target` + optional axial slab). -/
+noncomputable def VkHlrRayParamInAdmissible (r : VkHlrRayOccInModel) (s : VkHlrSurfModel)
+    (t : CReal) : Prop :=
+  (0 : CReal) < t ∧
+  t < CReal.ofRat (r.tNum : Rat) / CReal.ofRat (r.tDen : Rat) ∧
+  (r.hasSlab ≠ 0 →
+    let lz := (vkHlrSurfLocalReal s (vkHlrRayAtReal r t)).2.2
+    CReal.ofRat (r.zLo : Rat) ≤ lz ∧ lz ≤ CReal.ofRat (r.zHi : Rat))
+
 end
 
 end LeanQbe.T.Examples.BRep.Ref

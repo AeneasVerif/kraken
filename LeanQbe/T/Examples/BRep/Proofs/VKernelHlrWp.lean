@@ -10,6 +10,9 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrProdWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2Wp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2SilhWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2OccWp
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Logic.FrameCalc
@@ -1235,6 +1238,18 @@ public theorem brepVKernelHlrSegCert :
   have hCls : Γ.Has "brep_vkhlr_classify_segment_vis" brepVkHlrClassifySegmentVisSpec :=
     hOwn.has (e := ⟨"brep_vkhlr_classify_segment_vis", [i64, i64, i64, i64, i64, i64], [i64],
       brepVkHlrClassifySegmentVisSpec, false⟩) (by simp [brepVKernelHlrSpecs]) (by xfree)
+  have hMulHi : Γ.Has "brep_vkhlr_mul_i64_u64_hi" brepVkHlrMulI64U64HiSpec :=
+    hOwn.has (e := ⟨"brep_vkhlr_mul_i64_u64_hi", [i64, i64], [i64],
+      brepVkHlrMulI64U64HiSpec, false⟩) (by simp [brepVKernelHlrSpecs]) (by xfree)
+  have hSignQ : Γ.Has "brep_vkhlr_sign_quad_rat" brepVkHlrSignQuadRatSpec :=
+    hOwn.has (e := ⟨"brep_vkhlr_sign_quad_rat", [i64, i64, i64, i64, i64], [i64],
+      brepVkHlrSignQuadRatSpec, false⟩) (by simp [brepVKernelHlrSpecs]) (by xfree)
+  have hQrc : Γ.Has "brep_vkhlr_quad_root_count" brepVkHlrQuadRootCountSpec :=
+    hOwn.has (e := ⟨"brep_vkhlr_quad_root_count", [i64, i64, i64, i64, i64], [i64],
+      brepVkHlrQuadRootCountSpec, false⟩) (by simp [brepVKernelHlrSpecs]) (by xfree)
+  have hSurfV2 : Γ.Has "brep_vkhlr_check_surf_v2" brepVkHlrCheckSurfV2Spec :=
+    hOwn.has (e := ⟨"brep_vkhlr_check_surf_v2", [i64], [i64],
+      brepVkHlrCheckSurfV2Spec, false⟩) (by simp [brepVKernelHlrSpecs]) (by xfree)
   simp only [TableImpl, brepVKernelHlr_fns, brepVKernelHlrSpecs]
   exact ⟨⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_cmp_mul_u64_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_sign_lin2_wp Γ hCmp⟩,
@@ -1253,6 +1268,12 @@ public theorem brepVKernelHlrSegCert :
     ⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_ray_hits_tri_front_wp Γ hSign⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_classify_segment_vis_wp Γ hCmp hRay⟩,
     ⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_run_hlr_wp Γ hCam hProjT hEmitE hSplit hCls⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_mul_i64_u64_hi_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_sign_quad_rat_wp Γ hMulHi⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_quad_root_count_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_check_surf_v2_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_curved_silhouette_wp Γ hSurfV2 hCmp⟩,
+    ⟨⟨rfl, rfl, rfl⟩, brep_vkhlr_ray_quadric_occlude_wp Γ hCmp hSignQ hQrc hSurfV2⟩,
     trivial⟩
 
 public theorem brepVKernelHlrMod_checkAcyclic : brepVKernelHlrMod.checkAcyclic = true := by
@@ -1268,7 +1289,10 @@ public theorem brepVKernelHlr_allFns_wf : AllFns Fn.Wf brepVKernelHlrMod.fns := 
     brep_vkhlr_emit_cone_silh_wf, brep_vkhlr_seg_cross_param_wf,
     brep_vkhlr_sort_splits_wf, brep_vkhlr_split_edge_by_occluders_wf,
     brep_vkhlr_ray_hits_tri_front_wf, brep_vkhlr_classify_segment_vis_wf,
-    brep_vkhlr_run_hlr_wf, trivial⟩
+    brep_vkhlr_run_hlr_wf, brep_vkhlr_mul_i64_u64_hi_wf,
+    brep_vkhlr_sign_quad_rat_wf, brep_vkhlr_quad_root_count_wf,
+    brep_vkhlr_check_surf_v2_wf, brep_vkhlr_curved_silhouette_wf,
+    brep_vkhlr_ray_quadric_occlude_wf, trivial⟩
 
 public theorem brepVKernelHlrSpecs_sigs :
     brepVKernelHlrSpecs.map SpecEntry.sig = brepVKernelHlrMod.fns.map Fn.sig := rfl

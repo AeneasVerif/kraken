@@ -779,7 +779,155 @@ open LeanQbe.T.Examples.BRep.Ref
              VkHlrOutSegSlots segBufPtr capSegs ⋆ R) m') →
         Q (rc, ()) m'
 
-/-- Full canonical specification table for all `17` `brepVKernelHlr_fns`. -/
+/-! ## 3. Stage V5b / Track D Curved Analytic HLR v2 Heap Predicates & Specs (100% Additive) -/
+
+/-- All fields of `VkHlrSurfModel` lie in LP64 struct range (`u32`/`u64`/`i64`). -/
+@[expose] public def VkHlrSurfInRange (s : VkHlrSurfModel) : Prop :=
+  s.surfId < 2 ^ 32 ∧ s.kind < 2 ^ 32 ∧ s.frameScale < 2 ^ 64 ∧
+  vkHlrInI64 s.cx ∧ vkHlrInI64 s.cy ∧ vkHlrInI64 s.cz ∧
+  vkHlrInI64 s.ux ∧ vkHlrInI64 s.uy ∧ vkHlrInI64 s.uz ∧
+  vkHlrInI64 s.vx ∧ vkHlrInI64 s.vy ∧ vkHlrInI64 s.vz ∧
+  vkHlrInI64 s.wx ∧ vkHlrInI64 s.wy ∧ vkHlrInI64 s.wz ∧
+  vkHlrInI64 s.r1 ∧ vkHlrInI64 s.r2
+
+/-- Read-only 128-byte `BrepVkHlrSurf` at `p` (ABI-identical to `BrepVkabSurf`). -/
+@[expose] public def VkHlrSurfRoAt (p : BitVec 64) (s : VkHlrSurfModel) (m : Mem 64) : Prop :=
+  VkHlrSurfInRange s ∧
+  loadVal m i32 p = some (BitVec.ofNat 32 s.surfId) ∧
+  loadVal m i32 (p + 4#64) = some (BitVec.ofNat 32 s.kind) ∧
+  loadVal m i64 (p + 8#64) = some (BitVec.ofNat 64 s.frameScale) ∧
+  loadVal m i64 (p + 16#64) = some (BitVec.ofInt 64 s.cx) ∧
+  loadVal m i64 (p + 24#64) = some (BitVec.ofInt 64 s.cy) ∧
+  loadVal m i64 (p + 32#64) = some (BitVec.ofInt 64 s.cz) ∧
+  loadVal m i64 (p + 40#64) = some (BitVec.ofInt 64 s.ux) ∧
+  loadVal m i64 (p + 48#64) = some (BitVec.ofInt 64 s.uy) ∧
+  loadVal m i64 (p + 56#64) = some (BitVec.ofInt 64 s.uz) ∧
+  loadVal m i64 (p + 64#64) = some (BitVec.ofInt 64 s.vx) ∧
+  loadVal m i64 (p + 72#64) = some (BitVec.ofInt 64 s.vy) ∧
+  loadVal m i64 (p + 80#64) = some (BitVec.ofInt 64 s.vz) ∧
+  loadVal m i64 (p + 88#64) = some (BitVec.ofInt 64 s.wx) ∧
+  loadVal m i64 (p + 96#64) = some (BitVec.ofInt 64 s.wy) ∧
+  loadVal m i64 (p + 104#64) = some (BitVec.ofInt 64 s.wz) ∧
+  loadVal m i64 (p + 112#64) = some (BitVec.ofInt 64 s.r1) ∧
+  loadVal m i64 (p + 120#64) = some (BitVec.ofInt 64 s.r2)
+
+/-- Owned 128-byte `BrepVkHlrCurvedSilhOut` at `p`. -/
+@[expose] public def VkHlrCurvedSilhOutAt (p : BitVec 64) (o : VkHlrCurvedSilhOutModel) :
+    Mem 64 → Prop :=
+  fun m =>
+    o.silhKind < 2 ^ 64 ∧ o.nGen < 2 ^ 64 ∧
+    vkHlrInI64 o.gx ∧ vkHlrInI64 o.gy ∧ vkHlrInI64 o.gz ∧
+    vkHlrInI64 o.du ∧ vkHlrInI64 o.dv ∧ vkHlrInI64 o.dw ∧
+    o.rhoDSq < 2 ^ 64 ∧ vkHlrInI64 o.rOuter ∧ vkHlrInI64 o.rInner ∧
+    vkHlrInI64 o.planeNx ∧ vkHlrInI64 o.planeNy ∧ vkHlrInI64 o.planeNz ∧
+    o.frameScale < 2 ^ 64 ∧ o.pad < 2 ^ 64 ∧
+    array64 p
+      [ BitVec.ofNat 64 o.silhKind, BitVec.ofNat 64 o.nGen
+      , BitVec.ofInt 64 o.gx, BitVec.ofInt 64 o.gy, BitVec.ofInt 64 o.gz
+      , BitVec.ofInt 64 o.du, BitVec.ofInt 64 o.dv, BitVec.ofInt 64 o.dw
+      , BitVec.ofNat 64 o.rhoDSq, BitVec.ofInt 64 o.rOuter, BitVec.ofInt 64 o.rInner
+      , BitVec.ofInt 64 o.planeNx, BitVec.ofInt 64 o.planeNy, BitVec.ofInt 64 o.planeNz
+      , BitVec.ofNat 64 o.frameScale, BitVec.ofNat 64 o.pad ] m
+
+/-- Writable 128-byte `BrepVkHlrCurvedSilhOut` slot at `p`. -/
+@[expose] public def VkHlrCurvedSilhOutSlot (p : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ ws : List (BitVec 64), ws.length = 16 ∧ array64 p ws m
+
+/-- Read-only 96-byte `BrepVkHlrRayOccIn` at `p`. -/
+@[expose] public def VkHlrRayOccInRoAt (p : BitVec 64) (r : VkHlrRayOccInModel)
+    (m : Mem 64) : Prop :=
+  vkHlrInI64 r.ox ∧ vkHlrInI64 r.oy ∧ vkHlrInI64 r.oz ∧
+  vkHlrInI64 r.dx ∧ vkHlrInI64 r.dy ∧ vkHlrInI64 r.dz ∧
+  r.tNum < 2 ^ 64 ∧ r.tDen < 2 ^ 64 ∧ r.hasSlab < 2 ^ 64 ∧
+  vkHlrInI64 r.zLo ∧ vkHlrInI64 r.zHi ∧ r.pad < 2 ^ 64 ∧
+  loadVal m i64 p = some (BitVec.ofInt 64 r.ox) ∧
+  loadVal m i64 (p + 8#64) = some (BitVec.ofInt 64 r.oy) ∧
+  loadVal m i64 (p + 16#64) = some (BitVec.ofInt 64 r.oz) ∧
+  loadVal m i64 (p + 24#64) = some (BitVec.ofInt 64 r.dx) ∧
+  loadVal m i64 (p + 32#64) = some (BitVec.ofInt 64 r.dy) ∧
+  loadVal m i64 (p + 40#64) = some (BitVec.ofInt 64 r.dz) ∧
+  loadVal m i64 (p + 48#64) = some (BitVec.ofNat 64 r.tNum) ∧
+  loadVal m i64 (p + 56#64) = some (BitVec.ofNat 64 r.tDen) ∧
+  loadVal m i64 (p + 64#64) = some (BitVec.ofNat 64 r.hasSlab) ∧
+  loadVal m i64 (p + 72#64) = some (BitVec.ofInt 64 r.zLo) ∧
+  loadVal m i64 (p + 80#64) = some (BitVec.ofInt 64 r.zHi) ∧
+  loadVal m i64 (p + 88#64) = some (BitVec.ofNat 64 r.pad)
+
+/-- Owned 64-byte `BrepVkHlrRayOccOut` at `p`. -/
+@[expose] public def VkHlrRayOccOutAt (p : BitVec 64) (o : VkHlrRayOccOutModel) :
+    Mem 64 → Prop :=
+  fun m =>
+    o.occluded < 2 ^ 64 ∧ o.surfKind < 2 ^ 64 ∧
+    vkHlrInI64 o.coefA ∧ vkHlrInI64 o.coefB ∧ vkHlrInI64 o.coefC ∧
+    o.discNeg < 2 ^ 64 ∧ o.nRoots < 2 ^ 64 ∧ o.pad < 2 ^ 64 ∧
+    array64 p
+      [ BitVec.ofNat 64 o.occluded, BitVec.ofNat 64 o.surfKind
+      , BitVec.ofInt 64 o.coefA, BitVec.ofInt 64 o.coefB, BitVec.ofInt 64 o.coefC
+      , BitVec.ofNat 64 o.discNeg, BitVec.ofNat 64 o.nRoots, BitVec.ofNat 64 o.pad ] m
+
+/-- Writable 64-byte `BrepVkHlrRayOccOut` slot at `p`. -/
+@[expose] public def VkHlrRayOccOutSlot (p : BitVec 64) : Mem 64 → Prop :=
+  fun m => ∃ ws : List (BitVec 64), ws.length = 8 ∧ array64 p ws m
+
+/-- Spec 18: `brep_vkhlr_mul_i64_u64_hi(x, y)` — exact signed*unsigned high 64 bits. -/
+@[expose] public def brepVkHlrMulI64U64HiSpec : Spec [i64, i64] [i64] :=
+  fun (x, y, ()) m Q _ =>
+    let prod : Int := x.toInt * (y.toNat : Int)
+    let lo : Int := (((x * y).toNat : Nat) : Int)
+    let hi : Int := (prod - lo) / (2 ^ 64 : Int)
+    Q (BitVec.ofInt 64 hi, ()) m
+
+/-- Spec 19: `brep_vkhlr_sign_quad_rat(a, b, c, p, q)` — exact 128-bit quadratic sign. -/
+@[expose] public def brepVkHlrSignQuadRatSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (a, b, c, p, q, ()) m Q _ =>
+    -(2 ^ 60 : Int) ≤ a.toInt ∧ a.toInt ≤ (2 ^ 60 : Int) ∧
+    -(2 ^ 60 : Int) ≤ b.toInt ∧ b.toInt ≤ (2 ^ 60 : Int) ∧
+    -(2 ^ 60 : Int) ≤ c.toInt ∧ c.toInt ≤ (2 ^ 60 : Int) ∧
+    p.toNat ≤ 2 ^ 24 ∧ q.toNat ≤ 2 ^ 24 ∧
+    Q (BitVec.ofNat 64 (vkHlrSignQuadRat a.toInt b.toInt c.toInt p.toNat q.toNat), ()) m
+
+/-- Spec 20: `brep_vkhlr_quad_root_count(sa, sb, va_vb, ab_cl, dzero)`. -/
+@[expose] public def brepVkHlrQuadRootCountSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (sa, sb, vaVb, abCl, dz, ()) m Q _ =>
+    Q (BitVec.ofNat 64 (vkHlrQuadRootCount sa.toNat sb.toNat vaVb.toNat abCl.toNat dz.toNat), ()) m
+
+/-- Spec 21: `brep_vkhlr_check_surf_v2(surf)`. -/
+@[expose] public def brepVkHlrCheckSurfV2Spec : Spec [i64] [i64] :=
+  fun (sPtr, ()) m Q _ =>
+    ∃ (s : VkHlrSurfModel),
+      VkHlrSurfRoAt sPtr s m ∧
+      ∀ rc : BitVec 64,
+        (rc = 1#64 ∨ rc = 6#64) →
+        (rc = 1#64 ↔ VkHlrSurfV2Valid s) →
+        Q (rc, ()) m
+
+/-- Spec 22 [EXPORT 18]: `brep_vkhlr_curved_silhouette(d_view, surf, out)`. -/
+@[expose] public def brepVkHlrCurvedSilhouetteSpec : Spec [i64, i64, i64] [i64] :=
+  fun (dPtr, sPtr, outPtr, ()) m Q _ =>
+    ∃ (d : VkHlrPt3Model) (s : VkHlrSurfModel) (R : Mem 64 → Prop),
+      (VkHlrCurvedSilhOutSlot outPtr ⋆ R) m ∧
+      (∀ mR, R mR → VkHlrPt3RoAt dPtr d mR ∧ VkHlrSurfRoAt sPtr s mR) ∧
+      ∀ rc m',
+        (rc = 1#64 ∨ rc = 6#64) →
+        (rc = 1#64 ↔ VkHlrCurvedSilhOk d s) →
+        (rc = 1#64 → (VkHlrCurvedSilhOutAt outPtr (vkHlrComputeCurvedSilh d s) ⋆ R) m') →
+        (rc ≠ 1#64 → (VkHlrCurvedSilhOutSlot outPtr ⋆ R) m') →
+        Q (rc, ()) m'
+
+/-- Spec 23 [EXPORT 19]: `brep_vkhlr_ray_quadric_occlude(ray, surf, out)`. -/
+@[expose] public def brepVkHlrRayQuadricOccludeSpec : Spec [i64, i64, i64] [i64] :=
+  fun (rPtr, sPtr, outPtr, ()) m Q _ =>
+    ∃ (r : VkHlrRayOccInModel) (s : VkHlrSurfModel) (R : Mem 64 → Prop),
+      (VkHlrRayOccOutSlot outPtr ⋆ R) m ∧
+      (∀ mR, R mR → VkHlrRayOccInRoAt rPtr r mR ∧ VkHlrSurfRoAt sPtr s mR) ∧
+      ∀ rc m',
+        (rc = 1#64 ∨ rc = 6#64) →
+        (rc = 1#64 ↔ VkHlrRayOccOk r s) →
+        (rc = 1#64 → (VkHlrRayOccOutAt outPtr (vkHlrComputeRayOcc r s) ⋆ R) m') →
+        (rc ≠ 1#64 → (VkHlrRayOccOutSlot outPtr ⋆ R) m') →
+        Q (rc, ()) m'
+
+/-- Full canonical specification table for all `23` `brepVKernelHlr_fns` (V1 `17` + V2 `6`). -/
 @[expose] public def brepVKernelHlrSpecs : List SpecEntry :=
   [ ⟨"brep_vkhlr_cmp_mul_u64", [i64, i64, i64, i64], [i64], brepVkHlrCmpMulU64Spec, false⟩
   , ⟨"brep_vkhlr_sign_lin2", [i64, i64, i64, i64], [i64], brepVkHlrSignLin2Spec, false⟩
@@ -805,6 +953,16 @@ open LeanQbe.T.Examples.BRep.Ref
   , ⟨"brep_vkhlr_classify_segment_vis", [i64, i64, i64, i64, i64, i64], [i64],
       brepVkHlrClassifySegmentVisSpec, false⟩
   , ⟨"brep_vkhlr_run_hlr", [i64, i64, i64, i64], [i64], brepVkHlrRunHlrSpec, false⟩
+  , ⟨"brep_vkhlr_mul_i64_u64_hi", [i64, i64], [i64], brepVkHlrMulI64U64HiSpec, false⟩
+  , ⟨"brep_vkhlr_sign_quad_rat", [i64, i64, i64, i64, i64], [i64],
+      brepVkHlrSignQuadRatSpec, false⟩
+  , ⟨"brep_vkhlr_quad_root_count", [i64, i64, i64, i64, i64], [i64],
+      brepVkHlrQuadRootCountSpec, false⟩
+  , ⟨"brep_vkhlr_check_surf_v2", [i64], [i64], brepVkHlrCheckSurfV2Spec, false⟩
+  , ⟨"brep_vkhlr_curved_silhouette", [i64, i64, i64], [i64],
+      brepVkHlrCurvedSilhouetteSpec, false⟩
+  , ⟨"brep_vkhlr_ray_quadric_occlude", [i64, i64, i64], [i64],
+      brepVkHlrRayQuadricOccludeSpec, false⟩
   ]
 
 end LeanQbe.T.Examples.BRep.Spec
