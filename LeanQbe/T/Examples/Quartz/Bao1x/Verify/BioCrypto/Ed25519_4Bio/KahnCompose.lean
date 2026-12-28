@@ -6,20 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.KahnProj
 
-/-!
-# 4-Core Epoch Composition & Full `Ed4KahnSpec` Instantiation (`Ed25519_4Bio.KahnCompose`)
-
-Composes the 5 decidably certified epochs of `KahnEpochs` + `KahnProj` across all 21 comb rounds
-and all 19+1 SafeGCD rounds + Phase 5, matches `commProj` against all 4 verified RV32IMC+Zmmul+BIO
-firmware drivers (`c0_driver_exec`, `c1_full_exec`, `core2_full_exec`, `core3_full_exec`), and
-exports:
-1. `ed4KahnSpec`: full `Ed4KahnSpec` instantiation for `ed25519_4bio` Phase A (`r < 2^256`),
-2. `ed25519_4bio_kahn_progress`: decidable-certificate-backed arbitrary-interleaving progress
-   feeding directly into `ed4Kahn_fair_terminates_of_coreFair` (`CoreFair`),
-3. `ed4KahnSpec_coreAt_meta`: step-level `pc`/`pendingWb`/`coreImemLoaded` metadata for the
-   full-run 4-core `qPicoRv32` RTL lift.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio
@@ -38,9 +24,9 @@ private structure PendingLo where
   pOut : Ed4PointWords
   c0m : C0MaddIn
   c1m : C1MaddIn
-  cVal : List (BitVec 32)
-  eVal : List (BitVec 32)
-  hVal : List (BitVec 32)
+  cVal : L32
+  eVal : L32
+  hVal : L32
   hIn : pIn.Valid
   hStep : ed4StepMadd 0 idx neg pIn = (pOut, c0m, c1m, cVal, eVal, hVal)
 
@@ -108,19 +94,19 @@ private theorem pendingLo_parts (pl : PendingLo) :
     ⟨mul8_len' hF hE, mul8_len' hG hH, mul8_len' hF hG, mul8_len' hH hE⟩,
     ⟨hpY, hM1, hF⟩, ⟨hpX, hM0, hG⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem ep1_post_quiet (st : FifoId → List (BitVec 32)) (sh : BioSharedState) :
+private theorem ep1_post_quiet (st : FifoId → L32) (sh : SSt) :
     HBPost ep1Spec st sh → ShQuiet sh :=
   shQuiet_of_hbPost_eq ep1Spec st ep1Spec_meta.2.2.2.2.1 ep1Spec_meta.2.2.2.2.2.1 sh
 
-private theorem epLoDbl_post_quiet (st : FifoId → List (BitVec 32)) (sh : BioSharedState) :
+private theorem epLoDbl_post_quiet (st : FifoId → L32) (sh : SSt) :
     HBPost epLoDblSpec st sh → ShQuiet sh :=
   shQuiet_of_hbPost_eq epLoDblSpec st epLoDblSpec_meta.2.2.2.2.1 epLoDblSpec_meta.2.2.2.2.2.1 sh
 
-private theorem epHi_post_quiet (st : FifoId → List (BitVec 32)) (sh : BioSharedState) :
+private theorem epHi_post_quiet (st : FifoId → L32) (sh : SSt) :
     HBPost epHiSpec st sh → ShQuiet sh :=
   shQuiet_of_hbPost_eq epHiSpec st epHiSpec_meta.2.2.2.2.1 epHiSpec_meta.2.2.2.2.2.1 sh
 
-private theorem epLoFinal_post_quiet (st : FifoId → List (BitVec 32)) (sh : BioSharedState) :
+private theorem epLoFinal_post_quiet (st : FifoId → L32) (sh : SSt) :
     HBPost epLoFinalSpec st sh → ShQuiet sh :=
   shQuiet_of_hbPost_eq epLoFinalSpec st epLoFinalSpec_meta.2.2.2.2.1 epLoFinalSpec_meta.2.2.2.2.2.1
     sh
@@ -145,25 +131,36 @@ private theorem hbNextBlocked_comb_gate (spec : HBSpec)
   match n, hn with
   | 0, _ =>
     rw [show (⟨0, _⟩ : CoreId) = 0 from rfl]
-    unfold HBNextBlocked; rw [hBar.1]; simp [h0]; rfl
+    unfold HBNextBlocked
+    rw [hBar.1]
+    simp [h0]
+    rfl
   | 1, _ =>
     rw [show (⟨1, _⟩ : CoreId) = 1 from rfl]
-    unfold HBNextBlocked; rw [hBar.2.1]; simp [h1]; rfl
+    unfold HBNextBlocked
+    rw [hBar.2.1]
+    simp [h1]
+    rfl
   | 2, _ =>
     rw [show (⟨2, _⟩ : CoreId) = 2 from rfl]
-    unfold HBNextBlocked; rw [hBar.2.2.1]; trivial
+    unfold HBNextBlocked
+    rw [hBar.2.2.1]
+    trivial
   | 3, _ =>
     rw [show (⟨3, _⟩ : CoreId) = 3 from rfl]
-    unfold HBNextBlocked; rw [hBar.2.2.2]; simp [h3]; rfl
+    unfold HBNextBlocked
+    rw [hBar.2.2.2]
+    simp [h3]
+    rfl
 
-private theorem ed4CombLoop_l2_length (bs : List (BitVec 32)) :
+private theorem ed4CombLoop_l2_length (bs : L32) :
     ∀ (k : Nat) (p : Ed4PointWords), (ed4CombLoop bs k p).2.2.2.1.length = k
   | 0, _ => rfl
   | k + 1, p => by
     simp only [ed4CombLoop, List.length_cons]
     exact congrArg (· + 1) (ed4CombLoop_l2_length bs k (ed4StepCombRound bs k p).1)
 
-private theorem ed4CombChain_build (bs : List (BitVec 32)) :
+private theorem ed4CombChain_build (bs : L32) :
     ∀ (k : Nat) (pl : PendingLo),
       let (pEnd, cr0, cr1, cr2, cr3) := ed4CombLoop bs k pl.pOut
       ∃ (e : KahnEpoch),
@@ -231,13 +228,16 @@ private theorem ed4CombChain_build (bs : List (BitVec 32)) :
       hM.1 hM.2.1 (by rw [hM.2.2.1]; exact Nat.zero_lt_succ _) hM.2.2.2
     refine ⟨ep,
       fun sh h => by
-        dsimp only [ep, mkEpLoFinal]; rw [hbEpoch_pre]
+        dsimp only [ep, mkEpLoFinal]
+        rw [hbEpoch_pre]
         exact hbPre_of_shQuiet epLoFinalSpec _ epLoFinalSpec_initWr sh h,
       fun sh h => by
-        dsimp only [ep, mkEpLoFinal] at h; rw [hbEpoch_post] at h
+        dsimp only [ep, mkEpLoFinal] at h
+        rw [hbEpoch_post] at h
         exact epLoFinal_post_quiet _ sh h,
       fun cid op hmem => by
-        dsimp only [ep, mkEpLoFinal] at hmem; rw [hbEpoch_ops] at hmem
+        dsimp only [ep, mkEpLoFinal] at hmem
+        rw [hbEpoch_ops] at hmem
         exact noHalt_of_symOps epLoFinalSpec _ epLoFinalSpec_meta.2.2.2.2.2.2 cid op hmem,
       fun cid => ⟨hNE cid, hGate cid⟩,
       fun cid op h => by dsimp only [ep, mkEpLoFinal]; rw [hbEpoch_nextBlocked]; exact h,
@@ -366,29 +366,39 @@ private theorem ed4CombChain_build (bs : List (BitVec 32)) :
       epH.ops hMH.1 hMH.2.1 (by rw [hMH.2.2.1]; exact Nat.zero_lt_succ _) hMH.2.2.2
     let eLDH := epLD.seq epH
       (fun sh h => by
-        dsimp only [epLD, mkEpLoDbl] at h; rw [hbEpoch_post] at h
-        dsimp only [epH, mkEpHi]; rw [hbEpoch_pre]
+        dsimp only [epLD, mkEpLoDbl] at h
+        rw [hbEpoch_post] at h
+        dsimp only [epH, mkEpHi]
+        rw [hbEpoch_pre]
         exact hbPre_of_shQuiet epHiSpec _ epHiSpec_initWr sh (epLoDbl_post_quiet _ sh h))
       (fun cid op hmem => by
-        dsimp only [epLD, mkEpLoDbl] at hmem; rw [hbEpoch_ops] at hmem
+        dsimp only [epLD, mkEpLoDbl] at hmem
+        rw [hbEpoch_ops] at hmem
         exact noHalt_of_symOps epLoDblSpec _ epLoDblSpec_meta.2.2.2.2.2.2 cid op hmem)
       hNE_H (fun cid => by dsimp only [epLD, mkEpLoDbl]; rw [hbEpoch_nextBlocked]; exact hG_LDH cid)
     have hNE_R : ∀ cid, 0 < (eRest.ops cid).length := fun cid => (hRGate cid).1
     have hG_HR : ∀ cid, eLDH.nextBlocked cid ((eRest.ops cid)[0]'(hNE_R cid)) := fun cid => by
-      dsimp only [eLDH]; rw [KahnEpoch.seq_nextBlocked]
-      dsimp only [epH, mkEpHi]; rw [hbEpoch_nextBlocked]
+      dsimp only [eLDH]
+      rw [KahnEpoch.seq_nextBlocked]
+      dsimp only [epH, mkEpHi]
+      rw [hbEpoch_nextBlocked]
       exact (hRGate cid).2
     let eAll := eLDH.seq eRest
       (fun sh h => by
-        dsimp only [eLDH] at h; rw [KahnEpoch.seq_post] at h
-        dsimp only [epH, mkEpHi] at h; rw [hbEpoch_post] at h
+        dsimp only [eLDH] at h
+        rw [KahnEpoch.seq_post] at h
+        dsimp only [epH, mkEpHi] at h
+        rw [hbEpoch_post] at h
         exact hRPre sh (epHi_post_quiet _ sh h))
       (fun cid op hmem => by
-        dsimp only [eLDH] at hmem; rw [KahnEpoch.seq_ops] at hmem
+        dsimp only [eLDH] at hmem
+        rw [KahnEpoch.seq_ops] at hmem
         rcases List.mem_append.mp hmem with h1 | h2
-        · dsimp only [epLD, mkEpLoDbl] at h1; rw [hbEpoch_ops] at h1
+        · dsimp only [epLD, mkEpLoDbl] at h1
+          rw [hbEpoch_ops] at h1
           exact noHalt_of_symOps epLoDblSpec _ epLoDblSpec_meta.2.2.2.2.2.2 cid op h1
-        · dsimp only [epH, mkEpHi] at h2; rw [hbEpoch_ops] at h2
+        · dsimp only [epH, mkEpHi] at h2
+          rw [hbEpoch_ops] at h2
           exact noHalt_of_symOps epHiSpec _ epHiSpec_meta.2.2.2.2.2.2 cid op h2)
       hNE_R hG_HR
     have ⟨hNE_LD, hG_1LD⟩ := hbNextBlocked_comb_gate ep1Spec
@@ -430,7 +440,8 @@ private theorem ed4CombChain_build (bs : List (BitVec 32)) :
         commProj_append, hR0]
       have hc0P := commProj_c0Madd 0 pl.c0m pl.pIn.X pl.hIn.1 hp.2.2.2.2.2.2.1
       have hGnB : (pfSub8 B (reduce512_8 (win4Mul16 pl.pOut.X pl.pOut.X))).length = 8 := by
-        rw [← hBeq]; exact hGeq ▸ hGnL
+        rw [← hBeq]
+        exact hGeq ▸ hGnL
       have hc0D := commProj_c0PtDbl hPoV.1 (hAeq ▸ hAL) hBL hGnB hF'L hEnL
       have hc0H := commProj_c0Madd 1 c0Hi Pdbl.X hPdblV.1 hC0HiV
       rw [hMLD.1, hMH.1, ← hAeq, ← hGeq, hPdblX,
@@ -516,8 +527,7 @@ private theorem ed4CombChain_build (bs : List (BitVec 32)) :
         show mulAFifoId 3 = 1 from rfl, show mulAFifoEv 3 = 8#24 from rfl,
         List.append_nil]
       rw [hMLD.2.2.2, hMH.2.2.2, ← hHeq, ← hEeq]
-      simp only [commProj_cons_pure, commProj_cons_evSet, commProj_nil,
-        List.append_assoc, List.cons_append, List.nil_append]
+      simp_app [commProj_cons_pure, commProj_cons_evSet, commProj_nil]
       rfl
     refine ⟨eAll,
       fun sh h => by
@@ -573,26 +583,22 @@ private theorem ed4CombChain_build (bs : List (BitVec 32)) :
 
 @[expose] public section
 
-/-- Exact 4-core full trace for scalar `rWords` (derived from `ed4BuildWitnesses rWords`). -/
-noncomputable def ed4CoreTr (rWords : List (BitVec 32)) :
-    CoreId → List (BitVec 32 × BioIoOp)
+noncomputable def ed4CoreTr (rWords : L32) :
+    CoreId → IoTr
   | ⟨0, _⟩ => c0FullTr (ed4BuildWitnesses rWords).c0
   | ⟨1, _⟩ => c1FullTr (ed4BuildWitnesses rWords).c1
   | ⟨2, _⟩ => core2FullTr (ed4BuildWitnesses rWords).c2
   | ⟨3, _⟩ => core3FullTr (ed4BuildWitnesses rWords).c3
 
-/-- Exact end PC of each core of `ed25519_4bio` (Core 0 traps at `0x762`, Cores 1..3 park). -/
-def ed4EndPc : CoreId → BitVec 32
+def ed4EndPc : CoreId → W32
   | ⟨0, _⟩ => 0x0762#32
   | ⟨1, _⟩ => 0x0760#32
   | ⟨2, _⟩ => 0x0e94#32
   | ⟨3, _⟩ => 0x0764#32
 
-/-- Feed an 8-word scalar `rWords` into FIFO 0 of a clean `BioSystem`. -/
-def ed4FeedScalar (rWords : List (BitVec 32)) (bio0 : BioSystem) : BioSystem :=
+def ed4FeedScalar (rWords : L32) (bio0 : BioSystem) : BioSystem :=
   { bio0 with shared := { bio0.shared with fifos := bio0.shared.fifos.set 0 ⟨rWords, 0#32⟩ } }
 
-/-- All 4 BIO IMEMs hold the exact `.text` + `.rodata` of `ed25519_4core_c{0,1,2,3}`. -/
 def Ed4ImemsLoaded (imems : Vec4 Imem) : Prop :=
   ∀ cid : CoreId, coreImemLoaded cid (imems.get cid)
 
@@ -608,7 +614,7 @@ theorem cryptoBioReady_to_ed4 {bio0 : BioSystem}
 
 end
 
-private theorem commProj_zfPush (zs : List (BitVec 32)) :
+private theorem commProj_zfPush (zs : L32) :
     (zs.map fun v => commProj [(0xd88#32, BioIoOp.pure), (0xd8a#32, .pure),
       (0xd8c#32, .pure), (0xd90#32, .pure), (0xd92#32, .fifoPush 3 v), (0xd94#32, .pure),
       (0xd96#32, .pure), (0xd98#32, .pure)]).flatten = pushOps 3 zs := by
@@ -616,7 +622,7 @@ private theorem commProj_zfPush (zs : List (BitVec 32)) :
   | nil => rfl
   | cons w r ih => simp only [List.map_cons, List.flatten_cons, ih]; rfl
 
-private theorem commProj_c3Pop18 (ws : List (BitVec 32)) :
+private theorem commProj_c3Pop18 (ws : L32) :
     commProj ((ws.map fun v => [(0x662#32, BioIoOp.fifoPop 2 v), (0x664#32, .pure),
       (0x666#32, .pure), (0x668#32, .pure), (0x66a#32, .pure)]).flatten) = popOps 2 ws := by
   rw [commProj_flatten_map]
@@ -628,12 +634,12 @@ set_option maxRecDepth 16000 in
 private theorem epPhase45Spec_pushAny3_isSome : epPhase45Spec.pushAny3.isSome = true := by
   decide
 
-private theorem ep45_ops_match (pEndZ zf s0 s1 s2 s3 : List (BitVec 32))
-    (m19 f019 g019 : BitVec 32) (f19 g19 d19 e19 : List (BitVec 32))
+private theorem ep45_ops_match (pEndZ zf s0 s1 s2 s3 : L32)
+    (m19 f019 g019 : W32) (f19 g19 d19 e19 : L32)
     (sg0 : List C0SgRoundIn) (sg1 : List C1SgRoundIn)
-    (sg2 : List (BitVec 32 × BitVec 32)) (sg3 : List Core3SgRound)
-    (m20 f020 g020 u20 v20 q20 r20 fSign : BitVec 32)
-    (d20 dFrz pSubD zInv xRaw yRaw xFrz yFrz encR : List (BitVec 32))
+    (sg2 : List (W32 × W32)) (sg3 : List Core3SgRound)
+    (m20 f020 g020 u20 v20 q20 r20 fSign : W32)
+    (d20 dFrz pSubD zInv xRaw yRaw xFrz yFrz encR : L32)
     (hzf : zf = c2FoldZ pEndZ)
     (hSg : ed4SgLoop 19 0xffffffff#32 0xffffffed#32 (zf.getD 0 0#32)
       (p25519Words ++ [0#32]) (zf ++ [0#32]) c0ZeroWords c2ConstInv2Words =
@@ -735,7 +741,7 @@ private theorem ep45_ops_match (pEndZ zf s0 s1 s2 s3 : List (BitVec 32))
       rw [← hSgMatch.1]
       congr 1
     simp only [List.map_cons, List.map_nil, SymOp.toBioIoOp,
-      show (1#32 <<< (2 : Fin 10).val : BitVec 32) = 4#32 from rfl,
+      show (1#32 <<< (2 : Fin 10).val : W32) = 4#32 from rfl,
       show (1#24 <<< (2 : Fin 10).val : BitVec 24) = 4#24 from rfl]
     have hSg0' :
         (((List.range 19).map fun k =>
@@ -789,9 +795,9 @@ private theorem ep45_ops_match (pEndZ zf s0 s1 s2 s3 : List (BitVec 32))
       commProj_c2FeFreeze, commProj_c2FeSub, commProj_c2Cswap32,
       show commProj (c2WaitEvTr 8#32) = [.evWait 8#32, .evClr 8#24] from rfl,
       show bitsMask24 [3] = 8#24 from rfl, show bitsMask24 [2] = 4#24 from rfl,
-      show (1#32 <<< (4 : Fin 10).val : BitVec 32) = 16#32 from rfl,
+      show (1#32 <<< (4 : Fin 10).val : W32) = 16#32 from rfl,
       show (1#24 <<< (4 : Fin 10).val : BitVec 24) = 16#24 from rfl,
-      show (1#32 <<< (3 : Fin 10).val : BitVec 32) = 8#32 from rfl,
+      show (1#32 <<< (3 : Fin 10).val : W32) = 8#32 from rfl,
       show (1#24 <<< (3 : Fin 10).val : BitVec 24) = 8#24 from rfl,
       List.append_nil, List.nil_append]
     rw [commProj_zfPush]
@@ -863,16 +869,16 @@ private theorem ep45_ops_match (pEndZ zf s0 s1 s2 s3 : List (BitVec 32))
         simp only [st45, epPhase45Streams]
         rw [getD_append_right (by simp [hs2L, hd20L, hxRawL])]
         simp [hs2L, hd20L, hxRawL]]
-    simp only [commProj_cons_pure, commProj_cons_readClk, commProj_cons_push, commProj_cons_pushAny,
+    simp_app [commProj_cons_pure, commProj_cons_readClk, commProj_cons_push, commProj_cons_pushAny,
       commProj_cons_pop, commProj_cons_evSet, commProj_cons_evClr, commProj_cons_evWait,
-      commProj_nil, List.append_assoc, List.cons_append, List.nil_append]
+      commProj_nil]
   · rw [show ep45.ops 3 = (epPhase45Spec.ops 3).map (SymOp.toBioIoOp st45) from hbEpoch_ops ..,
       epPhase45Spec_ops]
     unfold epPhase45Ops symEvWC c3Phase4InitTr c3SgLastTr
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, commProj_append,
       commProj_purePcs, commProj_c3PopX19, commProj_sgUpdateFg,
       show commProj (c3WaitEvTr 8#32) = [.evWait 8#32, .evClr 8#24] from rfl,
-      show (1#32 <<< (3 : Fin 10).val : BitVec 32) = 8#32 from rfl,
+      show (1#32 <<< (3 : Fin 10).val : W32) = 8#32 from rfl,
       show (1#24 <<< (3 : Fin 10).val : BitVec 24) = 8#24 from rfl,
       show bitsMask24 [3] = 8#24 from rfl, List.append_nil]
     rw [show (symRangePop 3 0 8).map (SymOp.toBioIoOp st45) = popOps 3 zf from by
@@ -897,10 +903,10 @@ private theorem ep45_ops_match (pEndZ zf s0 s1 s2 s3 : List (BitVec 32))
       have h := getD_slice_mid (zf ++ s3) [u20, v20, fSign] yRaw 2 (by simp)
       simpa [st45, epPhase45Streams, hzfL, hs3L] using h
     rw [hu3_84, hv3_85, hfs3_86, ← hfSign]
-    simp only [commProj_cons_pure, commProj_cons_push, commProj_cons_pop, commProj_cons_evSet,
-      commProj_nil, List.append_assoc, List.cons_append, List.nil_append]
+    simp_app [commProj_cons_pure, commProj_cons_push, commProj_cons_pop, commProj_cons_evSet,
+      commProj_nil]
 
-private theorem ed4FullEpoch_exists (rWords : List (BitVec 32)) (hr : rWords.length = 8) :
+private theorem ed4FullEpoch_exists (rWords : L32) (hr : rWords.length = 8) :
     ∃ e : KahnEpoch,
       (∀ sh, ShInitScalar rWords sh → e.pre sh) ∧
       (∀ c : CoreId, commProj (ed4CoreTr rWords c) = e.ops c) ∧
@@ -918,7 +924,7 @@ private theorem ed4FullEpoch_exists (rWords : List (BitVec 32)) (hr : rWords.len
   obtain ⟨xInit, hxI⟩ : ∃ x, x = reduce512_8 (win4Mul16 c0TwoWords e21) := ⟨_, rfl⟩
   obtain ⟨yInit, hyI⟩ : ∃ x, x = reduce512_8 (win4Mul16 c1TwoWords h21) := ⟨_, rfl⟩
   obtain ⟨tInit, htI⟩ : ∃ x, x = reduce512_8 (win4Mul16 e21 h21) := ⟨_, rfl⟩
-  let zInit : List (BitVec 32) := [4#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32]
+  let zInit : L32 := [4#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32]
   let pInit : Ed4PointWords := ⟨xInit, yInit, zInit, tInit⟩
   obtain ⟨idxLo21, hidxLo⟩ : ∃ x, x = ed4CombIdx bs 0 21 := ⟨_, rfl⟩
   obtain ⟨negLo21, hnegLo⟩ : ∃ x, x = c2CmdNeg bs 0 21 := ⟨_, rfl⟩
@@ -1027,17 +1033,21 @@ private theorem ed4FullEpoch_exists (rWords : List (BitVec 32)) (hr : rWords.len
   have hNE_C : ∀ cid, 0 < (eComb.ops cid).length := fun cid => (hCGate cid).1
   let e1C := ep1.seq eComb
     (fun sh h => by
-      dsimp only [ep1, mkEp1] at h; rw [hbEpoch_post] at h
+      dsimp only [ep1, mkEp1] at h
+      rw [hbEpoch_post] at h
       exact hCPre sh (ep1_post_quiet _ sh h))
     (fun cid op hmem => by
-      dsimp only [ep1, mkEp1] at hmem; rw [hbEpoch_ops] at hmem
+      dsimp only [ep1, mkEp1] at hmem
+      rw [hbEpoch_ops] at hmem
       exact noHalt_of_symOps ep1Spec _ ep1Spec_meta.2.2.2.2.2.2 cid op hmem)
     hNE_C (fun cid => by dsimp only [ep1, mkEp1]; rw [hbEpoch_nextBlocked]; exact (hCGate cid).2)
   have hNE_45 : ∀ cid, 0 < (ep45.ops cid).length := fun cid => by
-    dsimp only [ep45, mkEpPhase45]; rw [hbEpoch_ops, List.length_map]
+    dsimp only [ep45, mkEpPhase45]
+    rw [hbEpoch_ops, List.length_map]
     exact epPhase45Spec_meta.2.2.2.2.2 cid
   have hG_C45 : ∀ cid, e1C.nextBlocked cid ((ep45.ops cid)[0]'(hNE_45 cid)) := fun cid => by
-    dsimp only [e1C]; rw [KahnEpoch.seq_nextBlocked]
+    dsimp only [e1C]
+    rw [KahnEpoch.seq_nextBlocked]
     apply hCNextB
     have hOpEq : ∀ c : CoreId, ep45.ops c = (epPhase45Spec.ops c).map (SymOp.toBioIoOp st45) :=
       fun c => hbEpoch_ops ..
@@ -1083,20 +1093,26 @@ private theorem ed4FullEpoch_exists (rWords : List (BitVec 32)) (hr : rWords.len
       rfl
   let eFull := e1C.seq ep45
     (fun sh h => by
-      dsimp only [e1C] at h; rw [KahnEpoch.seq_post] at h
-      dsimp only [ep45, mkEpPhase45]; rw [hbEpoch_pre]
+      dsimp only [e1C] at h
+      rw [KahnEpoch.seq_post] at h
+      dsimp only [ep45, mkEpPhase45]
+      rw [hbEpoch_pre]
       exact hbPre_of_shQuiet epPhase45Spec _ epPhase45Spec_initWr sh (hCPost sh h))
     (fun cid op hmem => by
-      dsimp only [e1C] at hmem; rw [KahnEpoch.seq_ops] at hmem
+      dsimp only [e1C] at hmem
+      rw [KahnEpoch.seq_ops] at hmem
       rcases List.mem_append.mp hmem with h1 | h2
-      · dsimp only [ep1, mkEp1] at h1; rw [hbEpoch_ops] at h1
+      · dsimp only [ep1, mkEp1] at h1
+        rw [hbEpoch_ops] at h1
         exact noHalt_of_symOps ep1Spec _ ep1Spec_meta.2.2.2.2.2.2 cid op h1
       · exact hCNoHalt cid op h2)
     hNE_45 hG_C45
   refine ⟨eFull, ?_, ?_, ?_⟩
   · intro sh hInit
-    dsimp only [eFull, e1C]; rw [KahnEpoch.seq_pre, KahnEpoch.seq_pre]
-    dsimp only [ep1, mkEp1]; rw [hbEpoch_pre]
+    dsimp only [eFull, e1C]
+    rw [KahnEpoch.seq_pre, KahnEpoch.seq_pre]
+    dsimp only [ep1, mkEp1]
+    rw [hbEpoch_pre]
     refine ⟨fun fid => ?_, hInit.2.2.2.2⟩
     rcases fid with ⟨n, hn⟩
     match n, hn with
@@ -1211,20 +1227,25 @@ private theorem ed4FullEpoch_exists (rWords : List (BitVec 32)) (hr : rWords.len
     have hgt : (e1C.ops 0).length < q.get 0 := by
       have hpos := hNE_45 0
       have hlen : (eFull.ops 0).length = (e1C.ops 0).length + (ep45.ops 0).length := by
-        dsimp only [eFull]; rw [KahnEpoch.seq_ops, List.length_append]
+        dsimp only [eFull]
+        rw [KahnEpoch.seq_ops, List.length_append]
       omega
     have ⟨_, hinv45⟩ := KahnEpoch.seq_inv_right_of_gt0 e1C ep45 _ _ _ _ hgt hinv
     have hsubGet : ∀ c : CoreId, (vec4SubLens q e1C.ops).get c = q.get c - (e1C.ops c).length := by
       intro c; rcases c with ⟨n, hn⟩; match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
     have hle45 : ∀ c, (vec4SubLens q e1C.ops).get c ≤ (epPhase45Spec.ops c).length := fun c => by
       have hc := hle c
-      dsimp only [eFull] at hc; rw [KahnEpoch.seq_ops, List.length_append] at hc
-      dsimp only [ep45, mkEpPhase45] at hc; rw [hbEpoch_ops, List.length_map] at hc
+      dsimp only [eFull] at hc
+      rw [KahnEpoch.seq_ops, List.length_append] at hc
+      dsimp only [ep45, mkEpPhase45] at hc
+      rw [hbEpoch_ops, List.length_map] at hc
       rw [hsubGet]
       omega
     have hq0_45 : (vec4SubLens q e1C.ops).get 0 = (epPhase45Spec.ops 0).length := by
-      dsimp only [eFull] at hq0; rw [KahnEpoch.seq_ops, List.length_append] at hq0
-      dsimp only [ep45, mkEpPhase45] at hq0; rw [hbEpoch_ops, List.length_map] at hq0
+      dsimp only [eFull] at hq0
+      rw [KahnEpoch.seq_ops, List.length_append] at hq0
+      dsimp only [ep45, mkEpPhase45] at hq0
+      rw [hbEpoch_ops, List.length_map] at hq0
       rw [hsubGet]
       omega
     have hPost45 := hbEpoch_post_of_c0_done epPhase45Spec st45 epPhase45Spec_hb_ok _
@@ -1254,7 +1275,7 @@ private theorem ed4FullEpoch_exists (rWords : List (BitVec 32)) (hr : rWords.len
         exact h3
     exact ⟨hf2, by rw [← hEncEq]; exact hencRL, h3'⟩
 
-private noncomputable def ed4EpochOf (rWords : List (BitVec 32)) : KahnEpoch :=
+private noncomputable def ed4EpochOf (rWords : L32) : KahnEpoch :=
   if h : rWords.length = 8 then Classical.choose (ed4FullEpoch_exists rWords h)
   else hbEpoch_of_check epPhase45Spec (fun _ => List.replicate 210 0#32) epPhase45Spec_hb_ok
     (fun f => by
@@ -1267,12 +1288,13 @@ private noncomputable def ed4EpochOf (rWords : List (BitVec 32)) : KahnEpoch :=
         rw [show (⟨1, _⟩ : FifoId) = 1 from rfl, hm.2.1]; simp only [List.length_replicate]; omega
       | 2, _ =>
         rw [show (⟨2, _⟩ : FifoId) = 2 from rfl, hm.2.2.1]
-        simp only [List.length_replicate]; omega
+        simp only [List.length_replicate]
+        omega
       | 3, _ =>
         rw [show (⟨3, _⟩ : FifoId) = 3 from rfl, hm.2.2.2.1]
         simp only [List.length_replicate]; omega)
 
-private theorem ed4EpochOf_spec (rWords : List (BitVec 32)) (hr : rWords.length = 8) :
+private theorem ed4EpochOf_spec (rWords : L32) (hr : rWords.length = 8) :
     (∀ sh, ShInitScalar rWords sh → (ed4EpochOf rWords).pre sh) ∧
     (∀ c : CoreId, commProj (ed4CoreTr rWords c) = (ed4EpochOf rWords).ops c) ∧
     (∀ q sh, (∀ c, q.get c ≤ ((ed4EpochOf rWords).ops c).length) →
@@ -1283,9 +1305,9 @@ private theorem ed4EpochOf_spec (rWords : List (BitVec 32)) (hr : rWords.length 
   simp only [ed4EpochOf, hr, ↓reduceDIte]
   exact Classical.choose_spec (ed4FullEpoch_exists rWords hr)
 
-private theorem ed4CoreExec_indexed (rWords : List (BitVec 32)) (hr : rWords.length = 8)
+private theorem ed4CoreExec_indexed (rWords : L32) (hr : rWords.length = 8)
     (cid : CoreId) :
-    ∃ InvAt : Nat → BioCoreState → Imem → Prop,
+    ∃ InvAt : Nat → CSt → Imem → Prop,
       (∀ c im, coreImemLoaded cid im → c.trapped = false → c.pendingWb = none → c.pc = 0#32 →
         InvAt 0 c im) ∧
       (∀ c im, InvAt (ed4CoreTr rWords cid).length c im →
@@ -1303,7 +1325,7 @@ private theorem ed4CoreExec_indexed (rWords : List (BitVec 32)) (hr : rWords.len
     have hExec : CoreIoExec 0 (ed4CoreTr rWords 0)
         (fun c im => coreImemLoaded 0 im ∧ c.trapped = false ∧ c.pendingWb = none ∧ c.pc = 0#32)
         (fun c im => CoreEndState 0 c im ∧ c.pc = ed4EndPc 0 ∧ coreImemLoaded 0 im) :=
-      (coreIoExec_exists_left fun (x : { p : BioCoreState × Imem //
+      (coreIoExec_exists_left fun (x : { p : CSt × Imem //
           coreImemLoaded 0 p.2 ∧ p.1.trapped = false ∧ p.1.pendingWb = none ∧ p.1.pc = 0#32 }) =>
         c0_driver_exec x.val.1 x.val.2 (ed4BuildWitnesses rWords).c0 hSpec.1
           x.property.1 x.property.2.1 x.property.2.2.1 x.property.2.2.2).conseq
@@ -1314,7 +1336,7 @@ private theorem ed4CoreExec_indexed (rWords : List (BitVec 32)) (hr : rWords.len
     have hExec : CoreIoExec 1 (ed4CoreTr rWords 1)
         (fun c im => coreImemLoaded 1 im ∧ c.trapped = false ∧ c.pendingWb = none ∧ c.pc = 0#32)
         (fun c im => CoreEndState 1 c im ∧ c.pc = ed4EndPc 1 ∧ coreImemLoaded 1 im) :=
-      (coreIoExec_exists_left fun (x : { p : BioCoreState × Imem //
+      (coreIoExec_exists_left fun (x : { p : CSt × Imem //
           coreImemLoaded 1 p.2 ∧ p.1.trapped = false ∧ p.1.pendingWb = none ∧ p.1.pc = 0#32 }) =>
         (c1_full_exec x.val.1 x.val.2 (ed4BuildWitnesses rWords).c1 hSpec.2.1
           x.property.1 x.property.2.1 x.property.2.2.1 x.property.2.2.2).conseq
@@ -1331,12 +1353,12 @@ private theorem ed4CoreExec_indexed (rWords : List (BitVec 32)) (hr : rWords.len
     obtain ⟨InvAt, h0, hEnd, hStep⟩ := coreIoExec_to_indexed hExec
     exact ⟨InvAt, fun c im h1 h2 h3 h4 => h0 c im ⟨h1, h2, h3, h4⟩, hEnd, hStep⟩
 
-private noncomputable def ed4CoreAtOf (rWords : List (BitVec 32)) (cid : CoreId) :
-    Nat → BioCoreState → Imem → Prop :=
+private noncomputable def ed4CoreAtOf (rWords : L32) (cid : CoreId) :
+    Nat → CSt → Imem → Prop :=
   if h : rWords.length = 8 then Classical.choose (ed4CoreExec_indexed rWords h cid)
   else fun _ _ _ => False
 
-private theorem ed4CoreAtOf_spec (rWords : List (BitVec 32)) (hr : rWords.length =
+private theorem ed4CoreAtOf_spec (rWords : L32) (hr : rWords.length =
     8) (cid : CoreId) :
     (∀ c im, coreImemLoaded cid im → c.trapped = false → c.pendingWb = none → c.pc = 0#32 →
       ed4CoreAtOf rWords cid 0 c im) ∧
@@ -1352,13 +1374,13 @@ private theorem ed4CoreAtOf_spec (rWords : List (BitVec 32)) (hr : rWords.length
   simp only [ed4CoreAtOf, hr, ↓reduceDIte]
   exact Classical.choose_spec (ed4CoreExec_indexed rWords hr cid)
 
-private theorem ed4CoreAtOf_imem (rWords : List (BitVec 32)) (hr : rWords.length = 8)
+private theorem ed4CoreAtOf_imem (rWords : L32) (hr : rWords.length = 8)
     (cid : CoreId) (k : Nat) (hk : k ≤ (ed4CoreTr rWords cid).length)
-    (c : BioCoreState) (im : Imem) (hat : ed4CoreAtOf rWords cid k c im) :
+    (c : CSt) (im : Imem) (hat : ed4CoreAtOf rWords cid k c im) :
     coreImemLoaded cid im := by
   have hs := ed4CoreAtOf_spec rWords hr cid
   by_cases hlt : k < (ed4CoreTr rWords cid).length
-  · let sh : BioSharedState := { ({} : BioSharedState) with imems := Vec4.replicate im }
+  · let sh : SSt := { ({} : SSt) with imems := Vec4.replicate im }
     have him : sh.imems.get cid = im := by
       rcases cid with ⟨n, hn⟩
       match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
@@ -1379,7 +1401,7 @@ private theorem c0FullTr_end_halt (w : C0RunInputs) :
       c0PushX18Tr (c0FinalAffX w) ++ [(0x760#32, .pure)] ++ c0WaitEv2Tr), ?_⟩
   simp only [c0FullTr, c0PostLoopTr, List.append_assoc]
 
-private theorem commCount_eq_len_of_halt_last {tr : List (BitVec 32 × BioIoOp)} {k : Nat}
+private theorem commCount_eq_len_of_halt_last {tr : IoTr} {k : Nat}
     (hk : k < tr.length) (hlast : ∃ pre, tr = pre ++ [(0x762#32, .halt)])
     (hfull : commCount tr (k + 1) = (commProj tr).length) : k + 1 = tr.length := by
   rcases hlast with ⟨pre, rfl⟩
@@ -1407,7 +1429,7 @@ private theorem commCount_eq_len_of_halt_last {tr : List (BitVec 32 × BioIoOp)}
     change commCount tr' (k + 1) = (commProj tr').length at hfull
     omega
 
-private theorem wave_c0_end_aux (tr : CoreId → List (BitVec 32 × BioIoOp)) (e : KahnEpoch)
+private theorem wave_c0_end_aux (tr : CoreId → IoTr) (e : KahnEpoch)
     (hOps : ∀ c, commProj (tr c) = e.ops c) :
     (schedProgress (liftCommSched tr e.sched) ⟨0, 0, 0, 0⟩).get 0 = (tr 0).length := by
   have hOpsEq : (fun c => commProj (tr c)) = e.ops := funext hOps
@@ -1422,12 +1444,8 @@ private theorem wave_c0_end_aux (tr : CoreId → List (BitVec 32 × BioIoOp)) (e
 
 public section
 
-/-- **Complete 4-Core `Ed4KahnSpec` Instantiation for `ed25519_4bio` Phase A (`ed4KahnSpec`):**
-Composes all 4 verified RV32IMC+Zmmul+BIO firmware drivers (`c0_driver_exec`, `c1_full_exec`,
-`core2_full_exec`, `core3_full_exec`) with the 5 decidably certified happens-before epochs
-(`ep1Spec`..`epPhase45Spec`) and `MathModel.ed4BuildWitnesses_valid_and_spec`. -/
 noncomputable def ed4KahnSpec :
-    Ed4KahnSpec (List (BitVec 32)) Ed4ImemsLoaded (fun r => r.length = 8)
+    Ed4KahnSpec (L32) Ed4ImemsLoaded (fun r => r.length = 8)
       ed4FeedScalar edScalarmultBaseSpecWords where
   coreImemOk := coreImemLoaded
   imemPred_iff := fun _ => Iff.rfl
@@ -1549,11 +1567,7 @@ noncomputable def ed4KahnSpec :
   wave_reaches_c0_end := fun r hr =>
     wave_c0_end_aux (ed4CoreTr r) (ed4EpochOf r) (ed4EpochOf_spec r hr).2.1
 
-/-- **P0-2 Decidable-Certificate Progress (`ed25519_4bio_kahn_progress`):**
-At every unfinished 4-core instruction progress vector `p`, at least one core `cid` is guaranteed
-unblocked (`CommOpEnabled`) in every reachable `ed4KahnSpec.commInv` state — derived directly from
-the 5 decidable happens-before certificates (`ep1Spec_hb_ok`..`epPhase45Spec_hb_ok`). -/
-theorem ed25519_4bio_kahn_progress (rWords : List (BitVec 32)) (hr : rWords.length = 8) :
+theorem ed25519_4bio_kahn_progress (rWords : L32) (hr : rWords.length = 8) :
     ∀ p, (∀ c : CoreId, p.get c ≤ (ed4KahnSpec.tr rWords c).length) →
       (∃ c : CoreId, p.get c < (ed4KahnSpec.tr rWords c).length) →
       ∃ (cid : CoreId) (hk : p.get cid < (ed4KahnSpec.tr rWords cid).length),
@@ -1562,14 +1576,21 @@ theorem ed25519_4bio_kahn_progress (rWords : List (BitVec 32)) (hr : rWords.leng
   commEpoch_progress_lift (ed4CoreTr rWords) (ed4EpochOf rWords)
     (ed4EpochOf_spec rWords hr).2.1
 
-/-- Projection `ed4KahnSpec.tr = ed4CoreTr` for downstream RTL lift without exposing internals. -/
 theorem ed4KahnSpec_tr : ed4KahnSpec.tr = ed4CoreTr := by rfl
 
-/-- Exported step-level metadata from `ed4KahnSpec.coreAt` (used for the full-run `qPicoRv32` lift).
--/
-theorem ed4KahnSpec_coreAt_meta (rWords : List (BitVec 32)) (hr : rWords.length = 8)
+theorem ed4KahnSpec_comm_init_of_entries (rWords : L32) (sh : SSt)
+    (hr : rWords.length = 8)
+    (hf0 : (sh.fifos.get 0).entries = rWords)
+    (hf1 : (sh.fifos.get 1).entries = [])
+    (hf2 : (sh.fifos.get 2).entries = [])
+    (hf3 : (sh.fifos.get 3).entries = [])
+    (hev : sh.eventBits = 0#24) :
+    ed4KahnSpec.commInv rWords ⟨0, 0, 0, 0⟩ sh :=
+  (ed4EpochOf rWords).inv_init sh ((ed4EpochOf_spec rWords hr).1 sh ⟨hf0, hf1, hf2, hf3, hev⟩)
+
+theorem ed4KahnSpec_coreAt_meta (rWords : L32) (hr : rWords.length = 8)
     (cid : CoreId) (k : Nat) (hk : k < (ed4KahnSpec.tr rWords cid).length)
-    (c : BioCoreState) (im : Imem) (sh : BioSharedState)
+    (c : CSt) (im : Imem) (sh : SSt)
     (hat : ed4KahnSpec.coreAt rWords cid k c im) (him : sh.imems.get cid = im) :
     c.pc = ((ed4KahnSpec.tr rWords cid)[k]'hk).1 ∧ c.trapped = false ∧ c.pendingWb = none ∧
     coreImemLoaded cid im ∧ c.pc.toNat < coreTextBytes cid := by

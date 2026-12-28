@@ -8,23 +8,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.Comm
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.CombAndScalarSMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.Core1EdwardsMath
 
-/-!
-# 3-Core `.rodata` Table Certificates & `2×6`-Comb Edwards Algebra (`Ed25519_3Bio.RodataCert`)
-
-Kernel-checked (`<= std3`, zero `native_decide`, zero `sorry`) mathematical certificates for all
-three linked `ed25519_3core_c{0,1,2}` `.rodata` sections and the signed `2×6`-comb (`w = 6`,
-`d = 22`, `N = 264`) twisted-Edwards scalar multiplication algorithm covering EVERY 256-bit scalar
-`0 ≤ r < 2^256`:
-1. `const_L` on Core 1 (`off = 512`, `0x0f00`) equals `edL`.
-2. `const_inv2_590` on Core 2 (`off = 512`, `0x0f2c`) equals `inv2_590`.
-3. All `64` precomputed Niels triples `(tbl_ymx[h, idx], tbl_ypx[h, idx], tbl_2dxy[h, idx])`
-   across Cores `0, 1, 2` match the exact `2×6`-comb twisted-Edwards multiples
-   `edComb6Point h idx ≡ [combTableVal 6 22 h idx] B`.
-4. Full `2×6`-comb Edwards algebra: `j = 21` direct 1-mul init + `madd_lo(21)` followed by
-   `21` iterations (`j = 20..0`) of `(DBL, madd_hi(j), madd_lo(j))` produces a valid `ExtPoint`
-   projectively equivalent to `edScalarmultBase r` for ALL `r < 2^256`.
--/
-
 set_option autoImplicit false
 set_option exponentiation.threshold 600
 
@@ -50,12 +33,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio
 
 /-! ## 1. `.rodata` Constants (`const_L` on Core 1, `const_inv2_590` on Core 2) -/
 
-/-- Exact 8-word `const_L` slice at offset `512` (`0x0f00`) of `ed25519_3core_c1.rodataWords`. -/
-noncomputable def c1ConstLWords : List (BitVec 32) :=
+noncomputable def c1ConstLWords : L32 :=
   (ed25519_3core_c1.rodataWords.drop 512).take 8
 
-/-- Exact 8-word `const_inv2_590` slice at offset `512` (`0x0f2c`) of `ed25519_3core_c2`. -/
-noncomputable def c2ConstInv2Words : List (BitVec 32) :=
+noncomputable def c2ConstInv2Words : L32 :=
   (ed25519_3core_c2.rodataWords.drop 512).take 8
 
 theorem c1ConstLWords_eq_edL : limbs32Val c1ConstLWords = edL := by decide +kernel
@@ -64,20 +45,15 @@ theorem c2ConstInv2Words_eq_inv2 : limbs32Val c2ConstInv2Words = inv2_590 := by 
 
 /-! ## 2. 64-Entry `2×6`-Comb `.rodata` Tables Across Cores `0, 1, 2` -/
 
-/-- Extract entry `(h, idx)` (`k = 32*h + idx`) from `tbl_ymx` in `ed25519_3core_c0.rodata`. -/
 noncomputable def rodataYmx (h : Fin 2) (idx : Fin 32) : Nat :=
   limbs32Val ((ed25519_3core_c0.rodataWords.drop (8 * (32 * h.val + idx.val))).take 8)
 
-/-- Extract entry `(h, idx)` (`k = 32*h + idx`) from `tbl_ypx` in `ed25519_3core_c1.rodata`. -/
 noncomputable def rodataYpx (h : Fin 2) (idx : Fin 32) : Nat :=
   limbs32Val ((ed25519_3core_c1.rodataWords.drop (8 * (32 * h.val + idx.val))).take 8)
 
-/-- Extract entry `(h, idx)` (`k = 32*h + idx`) from `tbl_2dxy` in `ed25519_3core_c2.rodata`. -/
 noncomputable def rodata2Dxy (h : Fin 2) (idx : Fin 32) : Nat :=
   limbs32Val ((ed25519_3core_c2.rodataWords.drop (8 * (32 * h.val + idx.val))).take 8)
 
-/-- Exact twisted-Edwards point for `2×6`-comb half `h ∈ {0, 1}` and index `idx ∈ 0..31`:
-`P(h, idx) = +[2^(132*h + 110)]B ± [2^(132*h + 88)]B ± ... ± [2^(132*h)]B`. -/
 noncomputable def edComb6Point (h : Fin 2) (idx : Fin 32) : ExtPoint :=
   let sh := 132 * h.val
   let p0 := edSignedTooth sh ((idx.val &&& 1) == 1)
@@ -90,13 +66,13 @@ noncomputable def edComb6Point (h : Fin 2) (idx : Fin 32) : ExtPoint :=
 
 end
 
-private noncomputable def chunk8Limbs : List (BitVec 32) → List Nat
+private noncomputable def chunk8Limbs : L32 → List Nat
   | w0 :: w1 :: w2 :: w3 :: w4 :: w5 :: w6 :: w7 :: rest =>
       limbs32Val [w0, w1, w2, w3, w4, w5, w6, w7] :: chunk8Limbs rest
   | _ => []
 
 private theorem chunk8Limbs_getD :
-    ∀ (ws : List (BitVec 32)) (k : Nat), 8 * (k + 1) ≤ ws.length →
+    ∀ (ws : L32) (k : Nat), 8 * (k + 1) ≤ ws.length →
       (chunk8Limbs ws).getD k 0 = limbs32Val ((ws.drop (8 * k)).take 8) := by
   intro ws k
   induction k generalizing ws with
@@ -282,10 +258,6 @@ private theorem checkComb6_h1_3 : checkComb6Range 1 24 8 = true := by decide +ke
 
 public section
 
-/-- **Headline 3-Core `.rodata` Table Certificate (`ed25519_3core_comb_rodata_cert`):**
-Every entry `(h, idx)` (`h ∈ {0, 1}`, `idx ∈ 0..31`) of `(tbl_ymx, tbl_ypx, tbl_2dxy)` across
-linked `ed25519_3core_c{0,1,2}` satisfies the exact cleared-denominator Niels equations for
-`edComb6Point h idx`. -/
 theorem ed25519_3core_comb_rodata_cert (h : Fin 2) (idx : Fin 32) :
     let ymx := rodataYmx h idx
     let ypx := rodataYpx h idx
@@ -442,7 +414,6 @@ theorem edComb6Point_valid_equiv (h : Fin 2) (idx : Fin 32) :
   rw [hCoeff] at hAll
   exact hAll
 
-/-- `[oddAdjustL r] B ≡ edScalarmultBase r` unconditionally for EVERY 256-bit `r < 2^256`! -/
 theorem edZMul_oddAdjustL_equiv_edScalarmultBase {r : Nat} (hr : r < 2 ^ 256) :
     (edZMul (oddAdjustL r : Int) edPointBase).Equiv (edScalarmultBase r) := by
   have hLlt : edL < 2 ^ 256 := by decide +kernel
@@ -482,7 +453,6 @@ theorem edZMul_oddAdjustL_equiv_edScalarmultBase {r : Nat} (hr : r < 2 ^ 256) :
     exact extPointEquiv_trans (edNMul_valid edPointBase_valid r) hStep2
       (extPointEquiv_symm (edScalarmult_equiv_edNMul edPointBase_valid hr))
 
-/-- Unconditional 264-bit bound `oddAdjustL r < 2^264` for every `r < 2^256`. -/
 theorem oddAdjustL_lt_pow264 {r : Nat} (hr : r < 2 ^ 256) : oddAdjustL r < 2 ^ 264 := by
   have hL : edL < 2 ^ 256 := by decide +kernel
   unfold oddAdjustL

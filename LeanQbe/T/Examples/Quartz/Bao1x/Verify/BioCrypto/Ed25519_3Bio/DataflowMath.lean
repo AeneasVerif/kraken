@@ -8,20 +8,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.Core1Driver
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.Core2Driver
 
-/-!
-# Unified 3-Core Dataflow Model & `2×6`-Comb Correctness (`Ed25519_3Bio.DataflowMath`)
-
-Connects the three per-core drivers (`Core0Driver`, `Core1Driver`, `Core2Driver`) into a single
-deterministic 3-core execution model `ed3Run rs` for any 8-word scalar `rs`:
-1. `ed3CombRun` / `ed3SgRun` / `ed3Run` / `ed3CoreTrace`: computes the exact shared intermediate
-   words across Cores 0, 1, and 2, proving structural length invariants and exact agreement with
-   `c0LoopRun`, `c1LoopRun`, and `c2LoopRun`.
-2. `ed3Comb_correct`: proves that for EVERY 8-word scalar `rs` (`0 ≤ limbs32Val rs < 2^256`), the
-   22-round `2×6`-comb output `(xFin, yFin, zFin)` represents a valid twisted-Edwards point `P`
-   projectively equivalent to `Ed25519.edScalarmultBase (limbs32Val rs)` (in particular
-   `limbs32Val zFin % p25519 ≠ 0`).
--/
-
 set_option autoImplicit false
 set_option exponentiation.threshold 600
 
@@ -42,12 +28,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio
 
 /-! ## 1. Unified Lockstep 3-Core Comb & SafeGCD Model -/
 
-/-- One lockstep `madd` step across Cores 0, 1, 2 given `(cmd, x, y, d, t2)`:
-returns `(xNext, yNext, zNext, m0, m1, eOut, hOut, fOut, gOut)`. -/
-noncomputable def ed3MaddStep (cmd : BitVec 32) (x y d t2 : List (BitVec 32)) :
-    List (BitVec 32) × List (BitVec 32) × List (BitVec 32) ×
-    List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × List (BitVec 32) ×
-    List (BitVec 32) × List (BitVec 32) :=
+noncomputable def ed3MaddStep (cmd : W32) (x y d t2 : L32) :
+    L32 × L32 × L32 ×
+    L32 × L32 × L32 × L32 ×
+    L32 × L32 :=
   let u0 := c0AddSubCtOut cmd.msb x y
   let u1 := c1AddSubCtOut cmd.msb y x
   let m0 := feMulWords u0 (c0TblWords cmd)
@@ -57,11 +41,9 @@ noncomputable def ed3MaddStep (cmd : BitVec 32) (x y d t2 : List (BitVec 32)) :
   let (zNext, fOut, gOut) := c2MaddLoStep d t2 cmd
   (feMulWords fOut eOut, feMulWords gOut hOut, zNext, m0, m1, eOut, hOut, fOut, gOut)
 
-/-- One lockstep `.Lc{0,1,2}_loop` iteration at index `j` (`j = 20..0`) across all 3 cores.
-Returns `(c0Inp, c1Inp, c2Inp, (x3, y3, z3))`. -/
-noncomputable def ed3CombIterStep (b j : Nat) (x0 y0 z0 : List (BitVec 32)) :
+noncomputable def ed3CombIterStep (b j : Nat) (x0 y0 z0 : L32) :
     C0IterInputs × C1IterInputs × C2IterInputs ×
-    (List (BitVec 32) × List (BitVec 32) × List (BitVec 32)) :=
+    (L32 × L32 × L32) :=
   let aA := feMulWords x0 x0
   let bB := feMulWords y0 y0
   let s0 := pfAdd8Words x0 y0
@@ -98,23 +80,19 @@ noncomputable def ed3CombIterStep (b j : Nat) (x0 y0 z0 : List (BitVec 32)) :
   let c2Inp : C2IterInputs := ⟨x0, y0, g', cmdHi, cmdLo, t1, z1, hH, eH⟩
   (c0Inp, c1Inp, c2Inp, (x3, y3, z3))
 
-/-- Run `n` descending comb iterations (`j = n-1 .. 0`), producing lockstep input lists for all
-3 cores and final `(xFin, yFin, zFin)`. -/
-noncomputable def ed3CombRun (b : Nat) : Nat → List (BitVec 32) → List (BitVec 32) →
-    List (BitVec 32) →
+noncomputable def ed3CombRun (b : Nat) : Nat → L32 → L32 →
+    L32 →
     List C0IterInputs × List C1IterInputs × List C2IterInputs ×
-    (List (BitVec 32) × List (BitVec 32) × List (BitVec 32))
+    (L32 × L32 × L32)
   | 0, x, y, z => ([], [], [], (x, y, z))
   | n + 1, x, y, z =>
     let (i0, i1, i2, (x', y', z')) := ed3CombIterStep b n x y z
     let (r0, r1, r2, fin) := ed3CombRun b n x' y' z'
     (i0 :: r0, i1 :: r1, i2 :: r2, fin)
 
-/-- Lockstep 20-round SafeGCD simulation across C0 `(d, e)`, C1 `(f, g)`, C2 `(m, f0, g0)`.
-Returns `(mats, nextFgs, dFin, fSign)`. -/
-noncomputable def ed3SgRun : Nat → BitVec 32 → List (BitVec 32) → List (BitVec 32) →
-    List (BitVec 32) → List (BitVec 32) →
-    List SgMat4 × List (BitVec 32 × BitVec 32) × List (BitVec 32) × BitVec 32
+noncomputable def ed3SgRun : Nat → W32 → L32 → L32 →
+    L32 → L32 →
+    List SgMat4 × List (W32 × W32) × L32 × W32
   | 0, _, d, _, _, _ => ([], [], d, 0#32)
   | 1, m, d, e, f, g =>
     let (_, u, v, q, r) := divstepsN_bv32 2 m (f.getD 0 0#32) (g.getD 0 0#32)
@@ -136,38 +114,36 @@ noncomputable def ed3SgRun : Nat → BitVec 32 → List (BitVec 32) → List (Bi
     let (ms, nxs, dFin, fSign) := ed3SgRun (k + 1) m' d' e' f' g'
     ((u, v, q, r) :: ms, (f0', g0') :: nxs, dFin, fSign)
 
-/-- Complete unified 3-core run data for an 8-word input scalar `rs`. -/
 structure Ed3RunData where
   b       : Nat
-  cmdHi21 : BitVec 32
-  cmdLo21 : BitVec 32
-  ymx21   : List (BitVec 32)
-  ypx21   : List (BitVec 32)
-  eInit   : List (BitVec 32)
-  hInit   : List (BitVec 32)
-  x2Init  : List (BitVec 32)
-  y2Init  : List (BitVec 32)
-  m0Lo21  : List (BitVec 32)
-  m1Lo21  : List (BitVec 32)
-  fLo21   : List (BitVec 32)
-  gLo21   : List (BitVec 32)
+  cmdHi21 : W32
+  cmdLo21 : W32
+  ymx21   : L32
+  ypx21   : L32
+  eInit   : L32
+  hInit   : L32
+  x2Init  : L32
+  y2Init  : L32
+  m0Lo21  : L32
+  m1Lo21  : L32
+  fLo21   : L32
+  gLo21   : L32
   c0Iters : List C0IterInputs
   c1Iters : List C1IterInputs
   c2Iters : List C2IterInputs
-  xFin    : List (BitVec 32)
-  yFin    : List (BitVec 32)
-  zFin    : List (BitVec 32)
-  zf      : List (BitVec 32)
+  xFin    : L32
+  yFin    : L32
+  zFin    : L32
+  zf      : L32
   sgMats  : List SgMat4
-  sgNexts : List (BitVec 32 × BitVec 32)
-  d20     : List (BitVec 32)
-  fSign   : BitVec 32
-  zInv    : List (BitVec 32)
-  yOut    : List (BitVec 32)
-  outWs   : List (BitVec 32)
+  sgNexts : List (W32 × W32)
+  d20     : L32
+  fSign   : W32
+  zInv    : L32
+  yOut    : L32
+  outWs   : L32
 
-/-- Compute the complete unified 3-core execution data for 8-word scalar `rs`. -/
-noncomputable def ed3Run (rs : List (BitVec 32)) : Ed3RunData :=
+noncomputable def ed3Run (rs : L32) : Ed3RunData :=
   let b := combBits 264 (oddAdjustL (limbs32Val rs))
   let cmdHi21 := combCmdWord ⟨1, by decide⟩ b 21
   let cmdLo21 := combCmdWord ⟨0, by decide⟩ b 21
@@ -191,8 +167,7 @@ noncomputable def ed3Run (rs : List (BitVec 32)) : Ed3RunData :=
    fLo21, gLo21, c0Iters, c1Iters, c2Iters, xFin, yFin, zFin, zf, sgMats, sgNexts, d20,
    fSign, zInv, yOut, outWs⟩
 
-/-- Unified per-core IO trace for `c : Fin 3` from `ed3Run rs`. -/
-noncomputable def ed3CoreTrace (rs : List (BitVec 32)) (c : Fin 3) : List (BitVec 32 × BioIoOp) :=
+noncomputable def ed3CoreTrace (rs : L32) (c : Fin 3) : IoTr :=
   let d := ed3Run rs
   match c.val with
   | 0 => c0FullTrace rs d.cmdHi21 d.cmdLo21 d.ypx21 d.x2Init d.y2Init d.m1Lo21 d.fLo21
@@ -204,11 +179,11 @@ end
 
 /-! ## 2. Length & Lockstep Agreement Lemmas -/
 
-private theorem ite_len8 (p : Bool) (a b : List (BitVec 32))
+private theorem ite_len8 (p : Bool) (a b : L32)
     (ha : a.length = 8) (hb : b.length = 8) : (if p then a else b).length = 8 := by
   cases p <;> simp [ha, hb]
 
-public theorem ed3MaddStep_lengths (cmd : BitVec 32) (x y d t2 : List (BitVec 32))
+public theorem ed3MaddStep_lengths (cmd : W32) (x y d t2 : L32)
     (hcmd : isC2TblCmd cmd) (hx : x.length = 8) (hy : y.length = 8)
     (hd : d.length = 8) (ht : t2.length = 8) :
     let r := ed3MaddStep cmd x y d t2
@@ -232,7 +207,7 @@ public theorem ed3MaddStep_lengths (cmd : BitVec 32) (x y d t2 : List (BitVec 32
   exact ⟨(feMulWords_spec _ _ hf he).1, (feMulWords_spec _ _ hg hh).1, hz,
     hm0, hm1, he, hh, hf, hg⟩
 
-private theorem ed3CombIterStep_valid (b j : Nat) (x0 y0 z0 : List (BitVec 32))
+private theorem ed3CombIterStep_valid (b j : Nat) (x0 y0 z0 : L32)
     (hx : x0.length = 8) (hy : y0.length = 8) (hz : z0.length = 8) :
     let r := ed3CombIterStep b j x0 y0 z0
     r.1.Valid ∧ r.2.1.Valid ∧ r.2.2.1.Valid ∧
@@ -322,7 +297,7 @@ private theorem ed3CombIterStep_valid (b j : Nat) (x0 y0 z0 : List (BitVec 32))
 
 public section
 
-theorem ed3CombRun_valid (b n : Nat) (x0 y0 z0 : List (BitVec 32))
+theorem ed3CombRun_valid (b n : Nat) (x0 y0 z0 : L32)
     (hx : x0.length = 8) (hy : y0.length = 8) (hz : z0.length = 8) :
     let r := ed3CombRun b n x0 y0 z0
     r.1.length = n ∧ r.2.1.length = n ∧ r.2.2.1.length = n ∧
@@ -354,8 +329,8 @@ theorem ed3CombRun_valid (b n : Nat) (x0 y0 z0 : List (BitVec 32))
     · simp only [c1LoopRun, hl1, hnx1, hc1]
     · simp only [c2LoopRun, hnx2, hc2]
 
-theorem ed3SgRun_lengths (n : Nat) (hn : 1 ≤ n) (m : BitVec 32)
-    (d e f g : List (BitVec 32)) :
+theorem ed3SgRun_lengths (n : Nat) (hn : 1 ≤ n) (m : W32)
+    (d e f g : L32) :
     let r := ed3SgRun n m d e f g
     r.1.length = n ∧ r.2.1.length = n - 1 ∧
     (c0SgLoopRun d e r.1).2 = r.2.2.1 ∧
@@ -406,18 +381,22 @@ private theorem natMod_of_modP {a b : Nat} (h : ModP (a : Int) (b : Int)) :
 
 private theorem modP_add {a₁ b₁ a₂ b₂ : Int} (h1 : ModP a₁ b₁) (h2 : ModP a₂ b₂) :
     ModP (a₁ + a₂) (b₁ + b₂) := by
-  unfold ModP at h1 h2 ⊢; rw [Int.add_emod, h1, h2, ← Int.add_emod]
+  unfold ModP at h1 h2 ⊢
+  rw [Int.add_emod, h1, h2, ← Int.add_emod]
 
 private theorem modP_sub {a₁ b₁ a₂ b₂ : Int} (h1 : ModP a₁ b₁) (h2 : ModP a₂ b₂) :
     ModP (a₁ - a₂) (b₁ - b₂) := by
-  unfold ModP at h1 h2 ⊢; rw [Int.sub_emod, h1, h2, ← Int.sub_emod]
+  unfold ModP at h1 h2 ⊢
+  rw [Int.sub_emod, h1, h2, ← Int.sub_emod]
 
 private theorem modP_mul {a₁ b₁ a₂ b₂ : Int} (h1 : ModP a₁ b₁) (h2 : ModP a₂ b₂) :
     ModP (a₁ * a₂) (b₁ * b₂) := by
-  unfold ModP at h1 h2 ⊢; rw [Int.mul_emod, h1, h2, ← Int.mul_emod]
+  unfold ModP at h1 h2 ⊢
+  rw [Int.mul_emod, h1, h2, ← Int.mul_emod]
 
 private theorem modP_feAdd (a b : Nat) : ModP (feAdd a b : Int) ((a : Int) + (b : Int)) := by
-  unfold feAdd ModP; rw [← Int.natCast_emod, Nat.mod_mod, Int.natCast_emod, Int.natCast_add]
+  unfold feAdd ModP
+  rw [← Int.natCast_emod, Nat.mod_mod, Int.natCast_emod, Int.natCast_add]
 
 private theorem modP_feSub (a b : Nat) : ModP (feSub a b : Int) ((a : Int) - (b : Int)) := by
   unfold feSub ModP
@@ -427,12 +406,13 @@ private theorem modP_feSub (a b : Nat) : ModP (feSub a b : Int) ((a : Int) - (b 
   rw [← Int.natCast_emod, Nat.mod_mod, Int.natCast_emod, hN, Int.add_emod_right,
     Int.sub_emod (a : Int), Int.emod_emod, ← Int.sub_emod]
 
-private theorem bv32_msb_eq_slt_zero (x : BitVec 32) : x.msb = x.slt 0#32 := by
+private theorem bv32_msb_eq_slt_zero (x : W32) : x.msb = x.slt 0#32 := by
   simp only [BitVec.slt, BitVec.toInt, BitVec.msb_eq_decide]
   by_cases h : 2 ^ 31 ≤ x.toNat
   · have hlt := x.isLt
     have h2 : ¬ (2 * x.toNat < 2 ^ 32) := by omega
-    simp [h, h2]; omega
+    simp [h, h2]
+    omega
   · have h2 : 2 * x.toNat < 2 ^ 32 := by omega
     simp [h, h2]
 
@@ -468,7 +448,8 @@ private theorem natMod_feSub_of_intMod {a b c : Nat}
 private theorem feAdd_congr_mod {a₁ a₂ b₁ b₂ : Nat}
     (ha : a₁ % p25519 = a₂ % p25519) (hb : b₁ % p25519 = b₂ % p25519) :
     feAdd a₁ b₁ = feAdd a₂ b₂ := by
-  unfold feAdd; rw [Nat.add_mod a₁, ha, hb, ← Nat.add_mod]
+  unfold feAdd
+  rw [Nat.add_mod a₁, ha, hb, ← Nat.add_mod]
 
 private theorem feSub_congr_mod {a₁ a₂ b₁ b₂ : Nat}
     (ha : a₁ % p25519 = a₂ % p25519) (hb : b₁ % p25519 = b₂ % p25519) :
@@ -481,27 +462,28 @@ private theorem feSub_congr_mod {a₁ a₂ b₁ b₂ : Nat}
 private theorem feMul_congr_mod {a₁ a₂ b₁ b₂ : Nat}
     (ha : a₁ % p25519 = a₂ % p25519) (hb : b₁ % p25519 = b₂ % p25519) :
     feMul a₁ b₁ = feMul a₂ b₂ := by
-  unfold feMul; rw [Nat.mul_mod a₁, ha, hb, ← Nat.mul_mod]
+  unfold feMul
+  rw [Nat.mul_mod a₁, ha, hb, ← Nat.mul_mod]
 
 private theorem edPointDouble_congr' {P Q : ExtPoint} (hP : P.Valid) (hQ : Q.Valid)
     (h : P.Equiv Q) : (edPointDouble P).Equiv (edPointDouble Q) := by
   rw [extPointEquiv_iff_aff (edPointDouble_valid hP) (edPointDouble_valid hQ),
     aff_edPointDouble hP, aff_edPointDouble hQ, (extPointEquiv_iff_aff hP hQ).mp h]
 
-private theorem pfAdd8_mod_feAdd {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+private theorem pfAdd8_mod_feAdd {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     limbs32Val (pfAdd8 a b) % p25519 = feAdd (limbs32Val a) (limbs32Val b) :=
   (pfAdd8_mod ha hb).2
 
-private theorem pfSub8_mod_feSub {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+private theorem pfSub8_mod_feSub {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     limbs32Val (pfSub8 a b) % p25519 = feSub (limbs32Val a) (limbs32Val b) :=
   natMod_feSub_of_intMod (pfSub8_mod ha hb).2
 
-private theorem pfAdd8Words_mod_feAdd {a b : List (BitVec 32)}
+private theorem pfAdd8Words_mod_feAdd {a b : L32}
     (ha : a.length = 8) (hb : b.length = 8) :
     limbs32Val (pfAdd8Words a b) % p25519 = feAdd (limbs32Val a) (limbs32Val b) :=
   (pfAdd8Words_spec a b ha hb).2
 
-private theorem pfSub8Words_mod_feSub {a b : List (BitVec 32)}
+private theorem pfSub8Words_mod_feSub {a b : L32}
     (ha : a.length = 8) (hb : b.length = 8) :
     limbs32Val (pfSub8Words a b) % p25519 = feSub (limbs32Val a) (limbs32Val b) := by
   have h := modP_of_natMod (pfSub8Words_spec a b ha hb).2
@@ -510,13 +492,13 @@ private theorem pfSub8Words_mod_feSub {a b : List (BitVec 32)}
     limbs32Val (pfSub8Words a b) by omega] at hsub
   exact natMod_feSub_of_intMod hsub
 
-private theorem feDbl8Words_mod_feAdd {a : List (BitVec 32)} (ha : a.length = 8) :
+private theorem feDbl8Words_mod_feAdd {a : L32} (ha : a.length = 8) :
     limbs32Val (feDbl8Words a) % p25519 = feAdd (limbs32Val a) (limbs32Val a) := by
   have h := (feDbl8Words_spec a ha).2
   unfold feAdd
   rwa [show 2 * limbs32Val a = limbs32Val a + limbs32Val a by omega] at h
 
-private theorem pfDblAdd8Words_mod_feAdd {z g : List (BitVec 32)}
+private theorem pfDblAdd8Words_mod_feAdd {z g : L32}
     (hz : z.length = 8) (hg : g.length = 8) :
     limbs32Val (pfDblAdd8Words z g) % p25519 =
       feAdd (limbs32Val g) (feAdd (limbs32Val z) (limbs32Val z)) := by
@@ -526,11 +508,10 @@ private theorem pfDblAdd8Words_mod_feAdd {z g : List (BitVec 32)}
     show limbs32Val g + (limbs32Val z + limbs32Val z) = 2 * limbs32Val z + limbs32Val g by omega]
   exact h
 
-private theorem feMulWords_mod {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+private theorem feMulWords_mod {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     limbs32Val (feMulWords a b) % p25519 = feMul (limbs32Val a) (limbs32Val b) :=
   (feMulWords_spec a b ha hb).2.2.2
 
-/-- Scaling a valid `ExtPoint` by any nonzero `λ mod p25519` yields a valid equivalent point. -/
 private theorem extPoint_scale_valid_equiv {Q : ExtPoint} (hQ : Q.Valid) {lam : Nat}
     (hLamNz : lam % p25519 ≠ 0) :
     let P : ExtPoint := ⟨feMul lam Q.X, feMul lam Q.Y, feMul lam Q.Z, feMul lam Q.T⟩
@@ -545,11 +526,15 @@ private theorem extPoint_scale_valid_equiv {Q : ExtPoint} (hQ : Q.Valid) {lam : 
       Nat.one_mul, Nat.mod_mod] at h1
     exact hQZ h1
   have hXEq : (feMul lam Q.X * Q.Z) % p25519 = (Q.X * feMul lam Q.Z) % p25519 := by
-    unfold feMul; rw [Nat.mod_mul_mod, Nat.mul_mod Q.X, Nat.mod_mod, ← Nat.mul_mod]
-    congr 1; grind
+    unfold feMul
+    rw [Nat.mod_mul_mod, Nat.mul_mod Q.X, Nat.mod_mod, ← Nat.mul_mod]
+    congr 1
+    grind
   have hYEq : (feMul lam Q.Y * Q.Z) % p25519 = (Q.Y * feMul lam Q.Z) % p25519 := by
-    unfold feMul; rw [Nat.mod_mul_mod, Nat.mul_mod Q.Y, Nat.mod_mod, ← Nat.mul_mod]
-    congr 1; grind
+    unfold feMul
+    rw [Nat.mod_mul_mod, Nat.mul_mod Q.Y, Nat.mod_mod, ← Nat.mul_mod]
+    congr 1
+    grind
   have hTvalid : (feMul lam Q.X * feMul lam Q.Y) % p25519 =
       (feMul lam Q.Z * feMul lam Q.T) % p25519 := by
     have hQT := hQ.1.2.2.2.2.2
@@ -563,13 +548,15 @@ private theorem extPoint_scale_valid_equiv {Q : ExtPoint} (hQ : Q.Valid) {lam : 
       (feMul lam Q.X * feMul lam Q.X + feMul lam Q.Z * feMul lam Q.Z +
         edD * (feMul lam Q.T * feMul lam Q.T)) % p25519 := by
     have hMul : ∀ a : Nat, ModP (feMul lam a : Int) ((lam : Int) * a) := fun a => by
-      unfold feMul ModP; rw [← Int.natCast_emod, Nat.mod_mod, Int.natCast_emod, Int.natCast_mul]
+      unfold feMul ModP
+      rw [← Int.natCast_emod, Nat.mod_mod, Int.natCast_emod, Int.natCast_mul]
     have hSq : ∀ a : Nat, ModP ((feMul lam a * feMul lam a : Nat) : Int)
         (((lam : Int) * lam) * ((a : Int) * a)) := fun a => by
       have h1 := modP_mul (hMul a) (hMul a)
       have h2 : ((lam : Int) * a) * ((lam : Int) * a) = ((lam : Int) * lam) * ((a : Int) * a) := by
         grind
-      rw [h2] at h1; simpa [Int.natCast_mul] using h1
+      rw [h2] at h1
+      simpa [Int.natCast_mul] using h1
     have hQc := modP_of_natMod hQ.1.2.2.2.2.1
     have hScale := modP_mul (rfl : ModP ((lam : Int) * lam) _) hQc
     have hR : ModP (((feMul lam Q.X * feMul lam Q.X + feMul lam Q.Z * feMul lam Q.Z +
@@ -580,17 +567,18 @@ private theorem extPoint_scale_valid_equiv {Q : ExtPoint} (hQ : Q.Valid) {lam : 
       have h2 : ((lam : Int) * lam) * (Q.X * Q.X) + ((lam : Int) * lam) * (Q.Z * Q.Z) +
           (edD : Int) * (((lam : Int) * lam) * (Q.T * Q.T)) =
           ((lam : Int) * lam) * ((Q.X * Q.X + Q.Z * Q.Z + edD * (Q.T * Q.T) : Nat) : Int) := by
-        simp only [Int.natCast_add, Int.natCast_mul]; grind
-      rw [h2] at h1; simpa [Int.natCast_add, Int.natCast_mul] using h1
+        simp only [Int.natCast_add, Int.natCast_mul]
+        grind
+      rw [h2] at h1
+      simpa [Int.natCast_add, Int.natCast_mul] using h1
     exact natMod_of_modP ((hSq Q.Y).trans (by simpa [Int.natCast_mul] using hScale.trans hR.symm))
   exact ⟨⟨⟨Nat.mod_lt _ (by decide), Nat.mod_lt _ (by decide), Nat.mod_lt _ (by decide),
     Nat.mod_lt _ (by decide), hCurve, hTvalid⟩, hPZnz⟩, hXEq, hYEq⟩
 
 /-! ## 4. `2×6`-Comb Algebraic Correctness (`ed3Comb_correct`) -/
 
-/-- `ed3MaddStep` adds `[combDigit 6 22 b h j]B` to `P`! -/
 private theorem ed3MaddStep_correct (h : Fin 2) (b j : Nat) (acc : Int)
-    (x y z d t2 : List (BitVec 32))
+    (x y z d t2 : L32)
     (hx : x.length = 8) (hy : y.length = 8) (_hz : z.length = 8)
     (hd : d.length = 8) (ht : t2.length = 8)
     (hD : limbs32Val d % p25519 = feAdd (limbs32Val z) (limbs32Val z))
@@ -624,23 +612,32 @@ private theorem ed3MaddStep_correct (h : Fin 2) (b j : Nat) (acc : Int)
   have hU0 : limbs32Val (c0AddSubCtOut cmd.msb x y) % p25519 =
       if neg then feAdd (limbs32Val y % p25519) (limbs32Val x % p25519)
       else feSub (limbs32Val y % p25519) (limbs32Val x % p25519) := by
-    rw [hmsb]; cases neg with
+    rw [hmsb]
+    cases neg with
     | true =>
-      dsimp only [c0AddSubCtOut]; simp only [↓reduceIte]; rw [pfAdd8_mod_feAdd hx hy]
-      unfold feAdd; rw [Nat.add_comm (limbs32Val x), Nat.add_mod (limbs32Val y)]
+      dsimp only [c0AddSubCtOut]
+      simp only [↓reduceIte]
+      rw [pfAdd8_mod_feAdd hx hy]
+      unfold feAdd
+      rw [Nat.add_comm (limbs32Val x), Nat.add_mod (limbs32Val y)]
     | false =>
-      dsimp only [c0AddSubCtOut]; simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [c0AddSubCtOut]
+      simp_ite
       rw [pfSub8_mod_feSub hy hx]
       exact feSub_congr_mod (Nat.mod_mod ..).symm (Nat.mod_mod ..).symm
   have hU1 : limbs32Val (c1AddSubCtOut cmd.msb y x) % p25519 =
       if neg then feSub (limbs32Val x % p25519) (limbs32Val y % p25519)
       else feAdd (limbs32Val y % p25519) (limbs32Val x % p25519) := by
-    rw [hmsb]; cases neg with
+    rw [hmsb]
+    cases neg with
     | true =>
-      dsimp only [c1AddSubCtOut]; simp only [↓reduceIte]; rw [pfSub8_mod_feSub hx hy]
+      dsimp only [c1AddSubCtOut]
+      simp only [↓reduceIte]
+      rw [pfSub8_mod_feSub hx hy]
       exact feSub_congr_mod (Nat.mod_mod ..).symm (Nat.mod_mod ..).symm
     | false =>
-      dsimp only [c1AddSubCtOut]; simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [c1AddSubCtOut]
+      simp_ite
       rw [pfAdd8_mod_feAdd hy hx]
       exact feAdd_congr_mod (Nat.mod_mod ..).symm (Nat.mod_mod ..).symm
   have hM0 : limbs32Val (feMulWords (c0AddSubCtOut cmd.msb x y) (c0TblWords cmd)) % p25519 =
@@ -656,11 +653,15 @@ private theorem ed3MaddStep_correct (h : Fin 2) (b j : Nat) (acc : Int)
         (limbs32Val (feMulWords (c1AddSubCtOut cmd.msb y x) (c1TblWords cmd)))
       else feSub (limbs32Val (feMulWords (c1AddSubCtOut cmd.msb y x) (c1TblWords cmd)))
         (limbs32Val (feMulWords (c0AddSubCtOut cmd.msb x y) (c0TblWords cmd))) := by
-    rw [hmsb] at hm0L hm1L ⊢; cases neg with
+    rw [hmsb] at hm0L hm1L ⊢
+    cases neg with
     | true =>
-      dsimp only [c0AddSubCtOut]; simp only [↓reduceIte]; exact pfAdd8_mod_feAdd hm0L hm1L
+      dsimp only [c0AddSubCtOut]
+      simp only [↓reduceIte]
+      exact pfAdd8_mod_feAdd hm0L hm1L
     | false =>
-      dsimp only [c0AddSubCtOut]; simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [c0AddSubCtOut]
+      simp_ite
       exact pfSub8_mod_feSub hm1L hm0L
   have hH : limbs32Val (c1AddSubCtOut cmd.msb
       (feMulWords (c1AddSubCtOut cmd.msb y x) (c1TblWords cmd))
@@ -669,11 +670,15 @@ private theorem ed3MaddStep_correct (h : Fin 2) (b j : Nat) (acc : Int)
         (limbs32Val (feMulWords (c1AddSubCtOut cmd.msb y x) (c1TblWords cmd)))
       else feAdd (limbs32Val (feMulWords (c1AddSubCtOut cmd.msb y x) (c1TblWords cmd)))
         (limbs32Val (feMulWords (c0AddSubCtOut cmd.msb x y) (c0TblWords cmd))) := by
-    rw [hmsb] at hm0L hm1L ⊢; cases neg with
+    rw [hmsb] at hm0L hm1L ⊢
+    cases neg with
     | true =>
-      dsimp only [c1AddSubCtOut]; simp only [↓reduceIte]; exact pfSub8_mod_feSub hm0L hm1L
+      dsimp only [c1AddSubCtOut]
+      simp only [↓reduceIte]
+      exact pfSub8_mod_feSub hm0L hm1L
     | false =>
-      dsimp only [c1AddSubCtOut]; simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [c1AddSubCtOut]
+      simp_ite
       exact pfAdd8_mod_feAdd hm1L hm0L
   have hC : limbs32Val (feMulWords t2 (c2TblWords cmd)) % p25519 =
       feMul (limbs32Val t2 % p25519) (rodata2Dxy h ⟨idx, hidx⟩) := by
@@ -685,16 +690,18 @@ private theorem ed3MaddStep_correct (h : Fin 2) (b j : Nat) (acc : Int)
       else pfSub8Words d (feMulWords t2 (c2TblWords cmd))) % p25519 =
       if neg then feAdd (limbs32Val d) (limbs32Val (feMulWords t2 (c2TblWords cmd)))
       else feSub (limbs32Val d) (limbs32Val (feMulWords t2 (c2TblWords cmd))) := by
-    rw [hmsb]; cases neg with
+    rw [hmsb]
+    cases neg with
     | true => simp only [↓reduceIte]; exact pfAdd8Words_mod_feAdd hd hcL
-    | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact pfSub8Words_mod_feSub hd hcL
+    | false => simp_ite; exact pfSub8Words_mod_feSub hd hcL
   have hGe : limbs32Val (if cmd.msb then pfSub8Words d (feMulWords t2 (c2TblWords cmd))
       else pfAdd8Words d (feMulWords t2 (c2TblWords cmd))) % p25519 =
       if neg then feSub (limbs32Val d) (limbs32Val (feMulWords t2 (c2TblWords cmd)))
       else feAdd (limbs32Val d) (limbs32Val (feMulWords t2 (c2TblWords cmd))) := by
-    rw [hmsb]; cases neg with
+    rw [hmsb]
+    cases neg with
     | true => simp only [↓reduceIte]; exact pfSub8Words_mod_feSub hd hcL
-    | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact pfAdd8Words_mod_feAdd hd hcL
+    | false => simp_ite; exact pfAdd8Words_mod_feAdd hd hcL
   have hZmul : limbs32Val (feMulWords (pfSub8Words d (feMulWords t2 (c2TblWords cmd)))
       (pfAdd8Words d (feMulWords t2 (c2TblWords cmd)))) % p25519 =
       feMul (limbs32Val (if cmd.msb then pfAdd8Words d (feMulWords t2 (c2TblWords cmd))
@@ -716,14 +723,17 @@ private theorem ed3MaddStep_correct (h : Fin 2) (b j : Nat) (acc : Int)
         (limbs32Val (c0AddSubCtOut cmd.msb
           (feMulWords (c0AddSubCtOut cmd.msb x y) (c0TblWords cmd))
           (feMulWords (c1AddSubCtOut cmd.msb y x) (c1TblWords cmd)))) := by
-    rw [feMulWords_mod heL hhL]; unfold feMul; rw [Nat.mul_comm]
+    rw [feMulWords_mod heL hhL]
+    unfold feMul
+    rw [Nat.mul_comm]
   have hMadd := ed3Madd_valid_equiv hP.1 hQeq.1 hQcert.2.2.2.2.1 hQcert.2.2.2.2.2.1
     hQcert.2.2.2.2.2.2 neg hU0 hU1 hM0 hM1 hE hH hC hDm hFe hGe
     (feMulWords_mod hfL heL) (feMulWords_mod hgL hhL) hZmul hTmul
   refine ⟨hMadd.1, ?_⟩
   have hDig : combDigit 6 22 b h.val j =
       if neg then -(combTableVal 6 22 h.val idx) else combTableVal 6 22 h.val idx := by
-    unfold combDigit; rw [hdec]
+    unfold combDigit
+    rw [hdec]
   rw [hDig]
   have hQ' : (if neg then Boot0.edPointNeg Q else Q).Valid ∧
       (if neg then Boot0.edPointNeg Q else Q).Equiv
@@ -743,9 +753,6 @@ private theorem ed3MaddStep_correct (h : Fin 2) (b j : Nat) (acc : Int)
     (extPointEquiv_trans (edPointAdd_valid hP.1 hQ'.1) hMadd.2 hAddC)
     (extPointEquiv_symm (edZMul_add_pub edPointBase_valid _ _))
 
-/-- `j = 21` direct 1-mul init
-(`X2 = 2*(ypx-ymx), Y2 = 2*(ypx+ymx), Z2 = 4, T2 = (ypx-ymx)*(ypx+ymx)`)
-represents `[combDigit 6 22 b 1 21]B`! -/
 private theorem ed3Init_valid_equiv (r : Nat) (hr : r < 2 ^ 256) :
     let b := combBits 264 (oddAdjustL r)
     let cmdHi21 := combCmdWord ⟨1, by decide⟩ b 21
@@ -783,7 +790,6 @@ private theorem ed3Init_valid_equiv (r : Nat) (hr : r < 2 ^ 256) :
       (c0TblWords (combCmdWord ⟨1, by decide⟩ b 21))) % p25519 =
       feAdd (rodataYpx ⟨1, by decide⟩ ⟨idx, hidx⟩) (rodataYmx ⟨1, by decide⟩ ⟨idx, hidx⟩) := by
     rw [pfAdd8_mod_feAdd (c1TblWords_length _ hch) (c0TblWords_length _ hch), hypx, hymx]
-  -- P is literally Q scaled by λ = 4 * feInv Q.Z!
   have hQZ : Q.Z % p25519 ≠ 0 := by rw [Nat.mod_eq_of_lt hQeq.1.1.2.2.1]; exact hQcert.2.2.2.1
   have hInvZ := Boot0.feMul_feInv hQZ
   let lam := feMul 4 (feInv Q.Z)
@@ -794,7 +800,8 @@ private theorem ed3Init_valid_equiv (r : Nat) (hr : r < 2 ^ 256) :
   have hLamNz : lam % p25519 ≠ 0 := by
     intro h0
     have : feMul lam Q.Z = 0 := by unfold feMul; rw [Nat.mul_mod, h0, Nat.zero_mul, Nat.zero_mod]
-    rw [hLamZ] at this; cases this
+    rw [hLamZ] at this
+    cases this
   have hSc := extPoint_scale_valid_equiv hQeq.1 hLamNz
   let ymx := rodataYmx ⟨1, by decide⟩ ⟨idx, hidx⟩
   let ypx := rodataYpx ⟨1, by decide⟩ ⟨idx, hidx⟩
@@ -833,7 +840,8 @@ private theorem ed3Init_valid_equiv (r : Nat) (hr : r < 2 ^ 256) :
           (c0TblWords (combCmdWord ⟨1, by decide⟩ b 21))) % p25519 = feSub ypx ymx % p25519 :=
         hEm.trans
           (Nat.mod_eq_of_lt (show feSub ypx ymx < p25519 from Nat.mod_lt _ (by decide))).symm
-      rw [feDbl8Words_mod_feAdd hElen, feAdd_congr_mod hEm' hEm']; unfold feAdd
+      rw [feDbl8Words_mod_feAdd hElen, feAdd_congr_mod hEm' hEm']
+      unfold feAdd
       rw [show feSub ypx ymx + feSub ypx ymx = 2 * feSub ypx ymx by omega]
     rw [hL]
     unfold lam feMul
@@ -886,7 +894,8 @@ private theorem ed3Init_valid_equiv (r : Nat) (hr : r < 2 ^ 256) :
             (c0TblWords (combCmdWord ⟨1, by decide⟩ b 21))) % p25519 = feSub ypx ymx % p25519 :=
           hEm.trans
             (Nat.mod_eq_of_lt (show feSub ypx ymx < p25519 from Nat.mod_lt _ (by decide))).symm
-        rw [feDbl8Words_mod_feAdd hElen, feAdd_congr_mod hEm' hEm']; unfold feAdd
+        rw [feDbl8Words_mod_feAdd hElen, feAdd_congr_mod hEm' hEm']
+        unfold feAdd
         rw [show feSub ypx ymx + feSub ypx ymx = 2 * feSub ypx ymx by omega]
       have hY2 : limbs32Val (feDbl8Words (pfAdd8 (c1TblWords (combCmdWord ⟨1, by decide⟩ b 21))
           (c0TblWords (combCmdWord ⟨1, by decide⟩ b 21)))) % p25519 =
@@ -898,10 +907,12 @@ private theorem ed3Init_valid_equiv (r : Nat) (hr : r < 2 ^ 256) :
         rw [feDbl8Words_mod_feAdd hHlen, feAdd_congr_mod hHm' hHm']
         change (feAdd ypx ymx + feAdd ypx ymx) % p25519 = (2 * feAdd ypx ymx) % p25519
         rw [show feAdd ypx ymx + feAdd ypx ymx = 2 * feAdd ypx ymx by omega]
-      rw [hX2, hY2]; unfold feMul
+      rw [hX2, hY2]
+      unfold feMul
       rw [Nat.mul_mod 4, Nat.mod_mod, ← Nat.mul_mod,
         Nat.mul_mod ((2 * feSub ypx ymx) % p25519), Nat.mod_mod, Nat.mod_mod, ← Nat.mul_mod]
-      congr 1; grind
+      congr 1
+      grind
     have hInv4 : (4 * feInv 4) % p25519 = 1 := Boot0.feMul_feInv (by decide)
     have hCancel : (feInv 4 * (4 * feMul (feSub ypx ymx) (feAdd ypx ymx))) % p25519 =
         (feInv 4 * (4 * feMul lam Q.T)) % p25519 := by
@@ -926,13 +937,13 @@ private theorem ed3Init_valid_equiv (r : Nat) (hr : r < 2 ^ 256) :
       ⟨feMul lam Q.X, feMul lam Q.Y, feMul lam Q.Z, feMul lam Q.T⟩ := by
     rw [hXeq, hYeq, hLamZ, hTeq]
   have hDig : combDigit 6 22 b 1 21 = combTableVal 6 22 1 idx := by
-    unfold combDigit; rw [hdec]; rfl
+    unfold combDigit
+    rw [hdec]
+    rfl
   rw [hPeq, hDig]
   exact ⟨hSc.1, extPointEquiv_trans hQeq.1 hSc.2 hQeq.2⟩
 
-/-- One `.Lc{0,1,2}_loop` iteration advances the represented scalar from `acc` to
-`2 * acc + combDigit 6 22 b 1 j + combDigit 6 22 b 0 j`! -/
-private theorem ed3CombIterStep_correct (b j : Nat) (acc : Int) (x0 y0 z0 : List (BitVec 32))
+private theorem ed3CombIterStep_correct (b j : Nat) (acc : Int) (x0 y0 z0 : L32)
     (t0 : Nat) (hx : x0.length = 8) (hy : y0.length = 8) (hz : z0.length = 8)
     (hP0 : let P0 : ExtPoint := ⟨limbs32Val x0 % p25519, limbs32Val y0 % p25519,
              limbs32Val z0 % p25519, t0 % p25519⟩
@@ -969,7 +980,8 @@ private theorem ed3CombIterStep_correct (b j : Nat) (acc : Int) (x0 y0 z0 : List
   have hsL := (feMulWords_spec s0 s0 hs0L hs0L).1
   have hsM : limbs32Val (feMulWords s0 s0) % p25519 =
       feSqr (feAdd (limbs32Val x0 % p25519) (limbs32Val y0 % p25519)) := by
-    rw [feMulWords_mod hs0L hs0L]; unfold feSqr
+    rw [feMulWords_mod hs0L hs0L]
+    unfold feSqr
     have h1 : limbs32Val s0 % p25519 =
         feAdd (limbs32Val x0 % p25519) (limbs32Val y0 % p25519) % p25519 :=
       hs0M.trans (Nat.mod_eq_of_lt (show feAdd _ _ < p25519 from Nat.mod_lt _ (by decide))).symm
@@ -1047,7 +1059,8 @@ private theorem ed3CombIterStep_correct (b j : Nat) (acc : Int) (x0 y0 z0 : List
       limbs32Val (feMulWords fH eH) % p25519 := by
     rw [feMulWords_mod hMaddHL.2.2.2.2.2.1 hMaddHL.2.2.2.2.2.2.2.1,
       feMulWords_mod hMaddHL.2.2.2.2.2.2.2.1 hMaddHL.2.2.2.2.2.1]
-    unfold feMul; rw [Nat.mul_comm]
+    unfold feMul
+    rw [Nat.mul_comm]
   rw [← hX2Comm] at hMaddH
   have hMaddL := ed3MaddStep_correct ⟨0, by decide⟩ b j (2 * acc + combDigit 6 22 b 1 j)
     (feMulWords eH fH) (feMulWords gH hH) _ (feDbl8Words _) (feMulWords eH hH)
@@ -1058,7 +1071,7 @@ private theorem ed3CombIterStep_correct (b j : Nat) (acc : Int) (x0 y0 z0 : List
   exact ⟨limbs32Val (feMulWords (ed3MaddStep (combCmdWord ⟨0, by decide⟩ b j) _ _ _ _).2.2.2.2.2.1
     (ed3MaddStep (combCmdWord ⟨0, by decide⟩ b j) _ _ _ _).2.2.2.2.2.2.1), hMaddL⟩
 
-private theorem ed3CombRun_correct (b n : Nat) (acc : Int) (x0 y0 z0 : List (BitVec 32))
+private theorem ed3CombRun_correct (b n : Nat) (acc : Int) (x0 y0 z0 : L32)
     (t0 : Nat) (hx : x0.length = 8) (hy : y0.length = 8) (hz : z0.length = 8)
     (hP0 : let P0 : ExtPoint := ⟨limbs32Val x0 % p25519, limbs32Val y0 % p25519,
              limbs32Val z0 % p25519, t0 % p25519⟩
@@ -1082,10 +1095,7 @@ private theorem ed3CombRun_correct (b n : Nat) (acc : Int) (x0 y0 z0 : List (Bit
 
 public section
 
-/-- **End-to-End 22-Round `2×6`-Comb Correctness (`ed3Comb_correct`):**
-For EVERY 8-word scalar `rs`, `(d.xFin, d.yFin, d.zFin)` of `d := ed3Run rs` represents a valid
-twisted-Edwards point projectively equivalent to `Ed25519.edScalarmultBase (limbs32Val rs)`. -/
-theorem ed3Comb_correct (rs : List (BitVec 32)) (hrLen : rs.length = 8) :
+theorem ed3Comb_correct (rs : L32) (hrLen : rs.length = 8) :
     let d := ed3Run rs
     ∃ tf : Nat,
       let P : ExtPoint :=

@@ -9,20 +9,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.Core0LoopParts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.Core1LoopParts
 
-/-!
-# Compositional 3-Core Kahn Channel/Event & Communication-Trace Engine
-  (`Ed25519_3Bio.KahnSchedule`)
-
-Zero-Kraken-TCB infrastructure for instantiating `Kahn3CoreSpecCt` on `ed25519_3core`:
-1. `KahnCommState` + `kahnCommMatch`: pure channel/event state projection of `BioSharedState`
-   with `SharedCommStateEq` invariance, `aggregatedEvents` simplification (`fifoEvents = {}`),
-   and 1-bit event-mask (`ev0..ev4`) set/clr/wait lemmas.
-2. Compositional `SchedUnblocked` & `schedProgress` helpers (`schedProgress_append`,
-   `schedUnblocked_append`, `schedUnblocked_pure_block`) for wave-by-wave schedule assembly.
-3. Secret-erased communication-trace (`traceCommKind`) algebra and independence proofs for all
-   verified shared/per-core subroutines across Cores 0, 1, and 2.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -36,25 +22,23 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 
 /-! ## 1. Pure Channel/Event State (`KahnCommState`) & `BioSharedState` Projection -/
 
-/-- Pure channel & event-bit projection of `BioSharedState` (ignoring IMEMs, GPIOs, and clocks). -/
 structure KahnCommState where
-  fifos  : Vec4 (List (BitVec 32))
+  fifos  : Vec4 (L32)
   evBits : BitVec 24
 
-/-- `BioSharedState` matches pure `KahnCommState` (with `fifoEvents = {}` untouched). -/
-def kahnCommMatch (sh : BioSharedState) (ks : KahnCommState) : Prop :=
+def kahnCommMatch (sh : SSt) (ks : KahnCommState) : Prop :=
   (∀ f : FifoId, (sh.fifos.get f).entries = ks.fifos.get f) ∧
   sh.eventBits = ks.evBits ∧
   sh.fifoEvents = {}
 
-theorem kahnCommMatch_eq {sh₁ sh₂ : BioSharedState} {ks : KahnCommState}
+theorem kahnCommMatch_eq {sh₁ sh₂ : SSt} {ks : KahnCommState}
     (heq : SharedCommStateEq sh₁ sh₂) (hm : kahnCommMatch sh₁ ks) :
     kahnCommMatch sh₂ ks := by
   rcases hm with ⟨hf, hev, hfe⟩
   refine ⟨fun f => ?_, heq.2.1 ▸ hev, heq.2.2.1 ▸ hfe⟩
   rw [← heq.1, hf f]
 
-theorem kahnCommMatch_init (bio0 : BioSystem) (rWords : List (BitVec 32))
+theorem kahnCommMatch_init (bio0 : BioSystem) (rWords : L32)
     (hrLen : rWords.length = 8)
     (hR : CryptoBioReadyState 7#4 (TargetImemsLoaded .ed25519_3bio) bio0) :
     kahnCommMatch (feedEdBaseInputs rWords bio0).shared
@@ -65,7 +49,7 @@ theorem kahnCommMatch_init (bio0 : BioSystem) (rWords : List (BitVec 32))
     decide
   have hPush := hostPushFifoWords_entries bio0 ⟨0, by decide⟩ rWords hCap
   have hFe : (feedEdBaseInputs rWords bio0).shared.fifoEvents = bio0.shared.fifoEvents := by
-    have hGo : ∀ (ws : List (BitVec 32)) (s : BioSystem),
+    have hGo : ∀ (ws : L32) (s : BioSystem),
         (hostPushFifoWords s ⟨0, by decide⟩ ws).shared.fifoEvents = s.shared.fifoEvents := by
       intro ws
       induction ws with
@@ -77,7 +61,7 @@ theorem kahnCommMatch_init (bio0 : BioSystem) (rWords : List (BitVec 32))
         exact ih _
     exact hGo rWords bio0
   have hEv : (feedEdBaseInputs rWords bio0).shared.eventBits = bio0.shared.eventBits := by
-    have hGo : ∀ (ws : List (BitVec 32)) (s : BioSystem),
+    have hGo : ∀ (ws : L32) (s : BioSystem),
         (hostPushFifoWords s ⟨0, by decide⟩ ws).shared.eventBits = s.shared.eventBits := by
       intro ws
       induction ws with
@@ -108,8 +92,8 @@ theorem kahnCommMatch_init (bio0 : BioSystem) (rWords : List (BitVec 32))
       by decide⟩).entries = []
     rw [hPush.2.1 ⟨3, by decide⟩ (by decide), hR.2.2.2.1 ⟨3, by decide⟩]
 
-theorem kahnCommMatch_push {sh : BioSharedState} {ks : KahnCommState}
-    (hm : kahnCommMatch sh ks) (fid : FifoId) (val : BitVec 32)
+theorem kahnCommMatch_push {sh : SSt} {ks : KahnCommState}
+    (hm : kahnCommMatch sh ks) (fid : FifoId) (val : W32)
     (hw : (sh.fifos.get fid).writable = true) :
     kahnCommMatch { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push val) }
       { ks with fifos := ks.fifos.set fid (ks.fifos.get fid ++ [val]) } := by
@@ -120,8 +104,8 @@ theorem kahnCommMatch_push {sh : BioSharedState} {ks : KahnCommState}
     simp only [Vec4.get_set_same, BioFifo.push, hw, ↓reduceIte, hf]
   · simp only [Vec4.get_set_of_ne _ (Ne.symm h), hf]
 
-theorem kahnCommMatch_pop {sh : BioSharedState} {ks : KahnCommState}
-    (hm : kahnCommMatch sh ks) (fid : FifoId) {val : BitVec 32} {rest : List (BitVec 32)}
+theorem kahnCommMatch_pop {sh : SSt} {ks : KahnCommState}
+    (hm : kahnCommMatch sh ks) (fid : FifoId) {val : W32} {rest : L32}
     (hent : ks.fifos.get fid = val :: rest) :
     (sh.fifos.get fid).entries = val :: rest ∧
     (sh.fifos.get fid).readable = true ∧
@@ -135,27 +119,27 @@ theorem kahnCommMatch_pop {sh : BioSharedState} {ks : KahnCommState}
     simp [Vec4.get_set_same, BioFifo.pop, he]
   · simp [Vec4.get_set_of_ne _ (Ne.symm h), hf]
 
-theorem kahnCommMatch_evSet {sh : BioSharedState} {ks : KahnCommState}
+theorem kahnCommMatch_evSet {sh : SSt} {ks : KahnCommState}
     (hm : kahnCommMatch sh ks) (mask : BitVec 24) :
     kahnCommMatch { sh with eventBits := sh.eventBits ||| mask }
       { ks with evBits := ks.evBits ||| mask } :=
   ⟨hm.1, by rw [hm.2.1], hm.2.2⟩
 
-theorem kahnCommMatch_evClr {sh : BioSharedState} {ks : KahnCommState}
+theorem kahnCommMatch_evClr {sh : SSt} {ks : KahnCommState}
     (hm : kahnCommMatch sh ks) (mask : BitVec 24) :
     kahnCommMatch { sh with eventBits := sh.eventBits &&& ~~~mask }
       { ks with evBits := ks.evBits &&& ~~~mask } :=
   ⟨hm.1, by rw [hm.2.1], hm.2.2⟩
 
-theorem kahnCommMatch_writable {sh : BioSharedState} {ks : KahnCommState}
+theorem kahnCommMatch_writable {sh : SSt} {ks : KahnCommState}
     (hm : kahnCommMatch sh ks) (fid : FifoId)
     (hlt : (ks.fifos.get fid).length < bioFifoDepth) :
     (sh.fifos.get fid).writable = true := by
   simp only [BioFifo.writable, hm.1 fid, decide_eq_true_eq]
   exact hlt
 
-theorem kahnCommMatch_evWait_ne_zero {sh : BioSharedState} {ks : KahnCommState}
-    (hm : kahnCommMatch sh ks) (mask : BitVec 32)
+theorem kahnCommMatch_evWait_ne_zero {sh : SSt} {ks : KahnCommState}
+    (hm : kahnCommMatch sh ks) (mask : W32)
     (hlo : (mask &&& ks.evBits.setWidth 32) ≠ 0#32) :
     (mask &&& sh.aggregatedEvents) ≠ 0#32 := by
   have hAgg : sh.aggregatedEvents =
@@ -216,8 +200,8 @@ theorem schedProgress_replicate (c : Fin 3) (k : Nat) (p : Nat × Nat × Nat) :
     | 0, _, 0, _ | 1, _, 1, _ | 2, _, 2, _ => exact absurd rfl hab
     | 0, _, 1, _ | 0, _, 2, _ | 1, _, 0, _ | 1, _, 2, _ | 2, _, 0, _ | 2, _, 1, _ => rfl
 
-theorem schedUnblocked_append (tr : Fin 3 → List (BitVec 32 × BioIoOp))
-    (CommInv : Nat × Nat × Nat → BioSharedState → Prop)
+theorem schedUnblocked_append (tr : Fin 3 → IoTr)
+    (CommInv : Nat × Nat × Nat → SSt → Prop)
     (s₁ s₂ : List (Fin 3)) (p : Nat × Nat × Nat)
     (h₁ : SchedUnblocked tr CommInv s₁ p)
     (h₂ : SchedUnblocked tr CommInv s₂ (schedProgress s₁ p)) :
@@ -232,8 +216,8 @@ theorem schedUnblocked_append (tr : Fin 3 → List (BitVec 32 × BioIoOp))
     rw [hP] at h₂
     exact ⟨hk, hGuard, ih (progInc p c) hRest h₂⟩
 
-theorem schedUnblocked_pure_replicate (tr : Fin 3 → List (BitVec 32 × BioIoOp))
-    (CommInv : Nat × Nat × Nat → BioSharedState → Prop)
+theorem schedUnblocked_pure_replicate (tr : Fin 3 → IoTr)
+    (CommInv : Nat × Nat × Nat → SSt → Prop)
     (c : Fin 3) (k : Nat) (p : Nat × Nat × Nat)
     (hLen : progGet p c + k ≤ (tr c).length)
     (hPure : ∀ i (hi : i < k),
@@ -259,11 +243,10 @@ theorem schedUnblocked_pure_replicate (tr : Fin 3 → List (BitVec 32 × BioIoOp
 
 /-! ## 3. Communication-Channel Trace (`traceCommKind`) Algebra & Independence -/
 
-/-- Secret-erased communication-channel sequence of an IO trace. -/
-def traceCommKind (tr : List (BitVec 32 × BioIoOp)) : List BioCommKind :=
+def traceCommKind (tr : IoTr) : List BioCommKind :=
   tr.filterMap (fun e => bioIoCommKind e.2)
 
-theorem traceCommKind_append (a b : List (BitVec 32 × BioIoOp)) :
+theorem traceCommKind_append (a b : IoTr) :
     traceCommKind (a ++ b) = traceCommKind a ++ traceCommKind b :=
   List.filterMap_append
 
@@ -273,44 +256,44 @@ theorem traceCommKind_pureOffs (b : Nat) (offs : List Nat) :
   | nil => rfl
   | cons _ _ ih => simp [traceCommKind, pureOffsTrace, bioIoCommKind]
 
-theorem traceCommKind_fifoPop2x (base : Nat) (fid : FifoId) (a b : List (BitVec 32))
+theorem traceCommKind_fifoPop2x (base : Nat) (fid : FifoId) (a b : L32)
     (ha : a.length = 8) (hb : b.length = 8) :
     traceCommKind (fifoPop2xTrace base fid a) = traceCommKind (fifoPop2xTrace base fid b) := by
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem traceCommKind_fifoPush2x (base : Nat) (fid : FifoId) (a b : List (BitVec 32))
+theorem traceCommKind_fifoPush2x (base : Nat) (fid : FifoId) (a b : L32)
     (ha : a.length = 8) (hb : b.length = 8) :
     traceCommKind (fifoPush2xTrace base fid a) = traceCommKind (fifoPush2xTrace base fid b) := by
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem traceCommKind_fifoPush7f2x (base : Nat) (fid : FifoId) (a b : List (BitVec 32))
+theorem traceCommKind_fifoPush7f2x (base : Nat) (fid : FifoId) (a b : L32)
     (ha : a.length = 8) (hb : b.length = 8) :
     traceCommKind (fifoPush7f2xTrace base fid a) = traceCommKind (fifoPush7f2xTrace base fid b) :=
       by
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem traceCommKind_fifoPushC (base : Nat) (fid : FifoId) (a b : List (BitVec 32))
+theorem traceCommKind_fifoPushC (base : Nat) (fid : FifoId) (a b : L32)
     (ha : a.length = 8) (hb : b.length = 8) :
     traceCommKind (fifoPushCTrace base fid a) = traceCommKind (fifoPushCTrace base fid b) := by
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem traceCommKind_fifoPush7fC (base : Nat) (fid : FifoId) (a b : List (BitVec 32))
+theorem traceCommKind_fifoPush7fC (base : Nat) (fid : FifoId) (a b : L32)
     (ha : a.length = 8) (hb : b.length = 8) :
     traceCommKind (fifoPush7fCTrace base fid a) = traceCommKind (fifoPush7fCTrace base fid b) := by
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem traceCommKind_fifoPopC (base : Nat) (fid : FifoId) (a b : List (BitVec 32))
+theorem traceCommKind_fifoPopC (base : Nat) (fid : FifoId) (a b : L32)
     (ha : a.length = 8) (hb : b.length = 8) :
     traceCommKind (fifoPopCTrace base fid a) = traceCommKind (fifoPopCTrace base fid b) := by
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem traceCommKind_feMulFifo (c : Fin 3) (a b : List (BitVec 32))
+theorem traceCommKind_feMulFifo (c : Fin 3) (a b : L32)
     (ha : a.length = 8) (hb : b.length = 8) :
     traceCommKind (feMulFifoTrace c a) = traceCommKind (feMulFifoTrace c b) := by
   match a, ha, b, hb with
@@ -318,12 +301,12 @@ theorem traceCommKind_feMulFifo (c : Fin 3) (a b : List (BitVec 32))
     simp only [traceCommKind, feMulFifoTrace, mulFifoLoadTrace, List.filterMap_append]
     rfl
 
-theorem traceCommKind_feDblFifo (a b : List (BitVec 32)) (ha : a.length = 8) (hb : b.length = 8) :
+theorem traceCommKind_feDblFifo (a b : L32) (ha : a.length = 8) (hb : b.length = 8) :
     traceCommKind (feDblFifoTrace a) = traceCommKind (feDblFifoTrace b) := by
   match a, ha, b, hb with
   | [_, _, _, _, _, _, _, _], _, [_, _, _, _, _, _, _, _], _ => rfl
 
-theorem traceCommKind_c2MaddFg (f₁ g₁ f₂ g₂ : List (BitVec 32))
+theorem traceCommKind_c2MaddFg (f₁ g₁ f₂ g₂ : L32)
     (hf1 : f₁.length = 8) (hg1 : g₁.length = 8) (hf2 : f₂.length = 8) (hg2 : g₂.length = 8) :
     traceCommKind (c2MaddFgTrace f₁ g₁) = traceCommKind (c2MaddFgTrace f₂ g₂) := by
   match f₁, hf1, g₁, hg1, f₂, hf2, g₂, hg2 with
@@ -332,7 +315,7 @@ theorem traceCommKind_c2MaddFg (f₁ g₁ f₂ g₂ : List (BitVec 32))
     simp only [traceCommKind, c2MaddFgTrace, List.filterMap_append]
     rfl
 
-theorem traceCommKind_c2W0Add (x₁ y₁ x₂ y₂ : List (BitVec 32))
+theorem traceCommKind_c2W0Add (x₁ y₁ x₂ y₂ : L32)
     (hx1 : x₁.length = 8) (hy1 : y₁.length = 8) (hx2 : x₂.length = 8) (hy2 : y₂.length = 8) :
     traceCommKind (c2W0AddTrace x₁ y₁) = traceCommKind (c2W0AddTrace x₂ y₂) := by
   match x₁, hx1, y₁, hy1, x₂, hx2, y₂, hy2 with
@@ -341,7 +324,7 @@ theorem traceCommKind_c2W0Add (x₁ y₁ x₂ y₂ : List (BitVec 32))
     simp only [traceCommKind, c2W0AddTrace, List.filterMap_append]
     rfl
 
-theorem traceCommKind_c2W1W2 (g₁ f₁ g₂ f₂ : List (BitVec 32))
+theorem traceCommKind_c2W1W2 (g₁ f₁ g₂ f₂ : L32)
     (hg1 : g₁.length = 8) (hf1 : f₁.length = 8) (hg2 : g₂.length = 8) (hf2 : f₂.length = 8) :
     traceCommKind (c2W1W2DblAddTrace g₁ f₁) = traceCommKind (c2W1W2DblAddTrace g₂ f₂) := by
   match g₁, hg1, f₁, hf1, g₂, hg2, f₂, hf2 with
@@ -350,7 +333,7 @@ theorem traceCommKind_c2W1W2 (g₁ f₁ g₂ f₂ : List (BitVec 32))
     simp only [traceCommKind, c2W1W2DblAddTrace, List.filterMap_append]
     rfl
 
-theorem traceCommKind_c2Phase4Prep (z₁ z₂ : List (BitVec 32))
+theorem traceCommKind_c2Phase4Prep (z₁ z₂ : L32)
     (h1 : z₁.length = 8) (h2 : z₂.length = 8) :
     traceCommKind (c2Phase4PrepTrace z₁) = traceCommKind (c2Phase4PrepTrace z₂) := by
   match z₁, h1, z₂, h2 with

@@ -11,14 +11,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.Core
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.Core2Driver
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.Core3Driver
 
-/-!
-# Communication-Projection & Concrete Certified Epoch Builders (`Ed25519_4Bio.KahnProj`)
-
-Pure `commProj` formulas for all 4 cores' sub-traces (`c0`, `c1`, `c2`, `c3`), stream-indexing
-helpers, and the 5 concrete `KahnEpoch` constructors (`mkEp1`, `mkEpLoDbl`, `mkEpHi`,
-`mkEpLoFinal`, `mkEpPhase45`) backed by the decidable certificates in `KahnEpochs`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio
@@ -30,19 +22,19 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 
 /-! ## 1. Length & Pure `commProj` Helpers -/
 
-theorem pfAdd8_len' {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+theorem pfAdd8_len' {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     (pfAdd8 a b).length = 8 := (pfAdd8_mod ha hb).1
 
-theorem pfSub8_len' {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+theorem pfSub8_len' {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     (pfSub8 a b).length = 8 := (pfSub8_mod ha hb).1
 
-theorem pfDbl8_len' {a : List (BitVec 32)} (ha : a.length = 8) :
+theorem pfDbl8_len' {a : L32} (ha : a.length = 8) :
     (pfDbl8 a).length = 8 := (pfDbl8_mod ha).1
 
-theorem mul8_len' {a b : List (BitVec 32)} (ha : a.length = 8) (hb : b.length = 8) :
+theorem mul8_len' {a b : L32} (ha : a.length = 8) (hb : b.length = 8) :
     (reduce512_8 (win4Mul16 a b)).length = 8 := (feMul8_mod ha hb).1
 
-theorem sgUpdateDeBv_len' (u v : BitVec 32) {d e : List (BitVec 32)}
+theorem sgUpdateDeBv_len' (u v : W32) {d e : L32}
     (hd : d.length = 8) (he : e.length = 8) :
     (sgUpdateDeBv u v d e).length = 8 := by
   rcases d with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
@@ -53,56 +45,56 @@ theorem sgUpdateDeBv_len' (u v : BitVec 32) {d e : List (BitVec 32)}
 
 theorem commProj_nil : commProj [] = [] := rfl
 
-theorem commProj_cons_pure (pc : BitVec 32) (rest : List (BitVec 32 × BioIoOp)) :
+theorem commProj_cons_pure (pc : W32) (rest : IoTr) :
     commProj ((pc, .pure) :: rest) = commProj rest := rfl
 
-theorem commProj_cons_readClk (pc : BitVec 32) (rest : List (BitVec 32 × BioIoOp)) :
+theorem commProj_cons_readClk (pc : W32) (rest : IoTr) :
     commProj ((pc, .readClk) :: rest) = commProj rest := rfl
 
-theorem commProj_cons_push (pc : BitVec 32) (fid : FifoId) (v : BitVec 32)
-    (rest : List (BitVec 32 × BioIoOp)) :
+theorem commProj_cons_push (pc : W32) (fid : FifoId) (v : W32)
+    (rest : IoTr) :
     commProj ((pc, .fifoPush fid v) :: rest) = .fifoPush fid v :: commProj rest := rfl
 
-theorem commProj_cons_pushAny (pc : BitVec 32) (fid : FifoId)
-    (rest : List (BitVec 32 × BioIoOp)) :
+theorem commProj_cons_pushAny (pc : W32) (fid : FifoId)
+    (rest : IoTr) :
     commProj ((pc, .fifoPushAny fid) :: rest) = .fifoPushAny fid :: commProj rest := rfl
 
-theorem commProj_cons_pop (pc : BitVec 32) (fid : FifoId) (v : BitVec 32)
-    (rest : List (BitVec 32 × BioIoOp)) :
+theorem commProj_cons_pop (pc : W32) (fid : FifoId) (v : W32)
+    (rest : IoTr) :
     commProj ((pc, .fifoPop fid v) :: rest) = .fifoPop fid v :: commProj rest := rfl
 
-theorem commProj_cons_evSet (pc : BitVec 32) (m : BitVec 24)
-    (rest : List (BitVec 32 × BioIoOp)) :
+theorem commProj_cons_evSet (pc : W32) (m : BitVec 24)
+    (rest : IoTr) :
     commProj ((pc, .evSet m) :: rest) = .evSet m :: commProj rest := rfl
 
-theorem commProj_cons_evClr (pc : BitVec 32) (m : BitVec 24)
-    (rest : List (BitVec 32 × BioIoOp)) :
+theorem commProj_cons_evClr (pc : W32) (m : BitVec 24)
+    (rest : IoTr) :
     commProj ((pc, .evClr m) :: rest) = .evClr m :: commProj rest := rfl
 
-theorem commProj_cons_evWait (pc : BitVec 32) (m : BitVec 32)
-    (rest : List (BitVec 32 × BioIoOp)) :
+theorem commProj_cons_evWait (pc : W32) (m : W32)
+    (rest : IoTr) :
     commProj ((pc, .evWait m) :: rest) = .evWait m :: commProj rest := rfl
 
-theorem commProj_cons_halt (pc : BitVec 32) (rest : List (BitVec 32 × BioIoOp)) :
+theorem commProj_cons_halt (pc : W32) (rest : IoTr) :
     commProj ((pc, .halt) :: rest) = .halt :: commProj rest := rfl
 
-theorem commProj_cons_comm (pc : BitVec 32) (op : BioIoOp)
-    (rest : List (BitVec 32 × BioIoOp)) (h : op.isComm = true) :
+theorem commProj_cons_comm (pc : W32) (op : BioIoOp)
+    (rest : IoTr) (h : op.isComm = true) :
     commProj ((pc, op) :: rest) = op :: commProj rest := by
   simp only [commProj, List.map_cons, List.filter_cons, h, ↓reduceIte]
 
-theorem commProj_purePcs (pcs : List (BitVec 32)) : commProj (purePcs pcs) = [] := by
+theorem commProj_purePcs (pcs : L32) : commProj (purePcs pcs) = [] := by
   induction pcs with
   | nil => rfl
   | cons _ _ ih => exact ih
 
-theorem commProj_map_pure {α : Type} (f : α → BitVec 32) (xs : List α) :
+theorem commProj_map_pure {α : Type} (f : α → W32) (xs : List α) :
     commProj (xs.map fun x => (f x, BioIoOp.pure)) = [] := by
   induction xs with
   | nil => rfl
   | cons _ _ ih => exact ih
 
-theorem commProj_flatten_map {α : Type} (f : α → List (BitVec 32 × BioIoOp)) (xs : List α) :
+theorem commProj_flatten_map {α : Type} (f : α → IoTr) (xs : List α) :
     commProj ((xs.map f).flatten) = (xs.map fun x => commProj (f x)).flatten := by
   induction xs with
   | nil => rfl
@@ -152,22 +144,22 @@ theorem commProj_c0Mul032 : commProj c0Mul032Tr = [] := by
   simp only [commProj_append, commProj_purePcs, commProj_feMul, List.append_nil]
 theorem commProj_c1Zero8 : commProj c1Zero8Tr = [] := commProj_purePcs _
 
-def pushOps (fid : FifoId) (ws : List (BitVec 32)) : List BioIoOp :=
+def pushOps (fid : FifoId) (ws : L32) : List BioIoOp :=
   ws.map (.fifoPush fid)
 
-def popOps (fid : FifoId) (ws : List (BitVec 32)) : List BioIoOp :=
+def popOps (fid : FifoId) (ws : L32) : List BioIoOp :=
   ws.map (.fifoPop fid)
 
-def swapOps (pf rf : FifoId) (ps rs : List (BitVec 32)) : List BioIoOp :=
+def swapOps (pf rf : FifoId) (ps rs : L32) : List BioIoOp :=
   ((ps.zip rs).map fun (p, r) => [.fifoPush pf p, .fifoPop rf r]).flatten
 
-theorem list_eq8 {xs : List (BitVec 32)} (h : xs.length = 8) :
+theorem list_eq8 {xs : L32} (h : xs.length = 8) :
     ∃ x0 x1 x2 x3 x4 x5 x6 x7, xs = [x0, x1, x2, x3, x4, x5, x6, x7] := by
   rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ |
     ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ | ⟨x7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;> try simp at h
   exact ⟨x0, x1, x2, x3, x4, x5, x6, x7, rfl⟩
 
-theorem commProj_c0PopX16 (ws : List (BitVec 32)) :
+theorem commProj_c0PopX16 (ws : L32) :
     commProj (c0PopX16Tr ws) = popOps 0 ws := by
   unfold c0PopX16Tr popOps
   simp only [commProj_append, commProj_flatten_map]
@@ -178,7 +170,7 @@ theorem commProj_c0PopX16 (ws : List (BitVec 32)) :
   | nil => rfl
   | cons w rest ih => simp only [List.map_cons, List.flatten_cons, ih]; rfl
 
-theorem commProj_c0PushX18N (ws : List (BitVec 32)) :
+theorem commProj_c0PushX18N (ws : L32) :
     commProj (c0PushX18NTr ws) = pushOps 2 ws := by
   unfold c0PushX18NTr pushOps
   simp only [commProj_append, commProj_flatten_map]
@@ -188,11 +180,11 @@ theorem commProj_c0PushX18N (ws : List (BitVec 32)) :
   | nil => rfl
   | cons w rest ih => simp only [List.map_cons, List.flatten_cons, ih]; rfl
 
-theorem commProj_c0PushX18 (ws : List (BitVec 32)) :
+theorem commProj_c0PushX18 (ws : L32) :
     commProj (c0PushX18Tr ws) = pushOps 2 ws :=
   commProj_c0PushX18N ws
 
-theorem commProj_c1PopX17 (ws : List (BitVec 32)) :
+theorem commProj_c1PopX17 (ws : L32) :
     commProj (c1PopX17Tr ws) = popOps 1 ws := by
   unfold c1PopX17Tr popOps
   simp only [commProj_append, commProj_flatten_map]
@@ -203,20 +195,20 @@ theorem commProj_c1PopX17 (ws : List (BitVec 32)) :
   | nil => rfl
   | cons w rest ih => simp only [List.map_cons, List.flatten_cons, ih]; rfl
 
-theorem commProj_c1PushX19S1 (w0 w1 w2 w3 w4 w5 w6 : BitVec 32) :
+theorem commProj_c1PushX19S1 (w0 w1 w2 w3 w4 w5 w6 : W32) :
     commProj (c1PushX19S1Tr w0 w1 w2 w3 w4 w5 w6) = pushOps 3 [w0, w1, w2, w3, w4, w5, w6] := rfl
 
-theorem commProj_c1PushX19 {ws : List (BitVec 32)} (h : ws.length = 8) :
+theorem commProj_c1PushX19 {ws : L32} (h : ws.length = 8) :
     commProj (c1PushX19Tr ws) = pushOps 3 ws := by
   obtain ⟨w0, w1, w2, w3, w4, w5, w6, w7, rfl⟩ := list_eq8 h
   rfl
 
-theorem commProj_c2PopX18 {ws : List (BitVec 32)} (h : ws.length = 8) :
+theorem commProj_c2PopX18 {ws : L32} (h : ws.length = 8) :
     commProj (c2PopX18Tr ws) = popOps 2 ws := by
   obtain ⟨w0, w1, w2, w3, w4, w5, w6, w7, rfl⟩ := list_eq8 h
   rfl
 
-theorem commProj_c2PopX19 (ws : List (BitVec 32)) :
+theorem commProj_c2PopX19 (ws : L32) :
     commProj (c2PopX19Tr ws) = popOps 3 ws := by
   unfold c2PopX19Tr popOps
   simp only [commProj_append, commProj_flatten_map]
@@ -227,19 +219,19 @@ theorem commProj_c2PopX19 (ws : List (BitVec 32)) :
   | nil => rfl
   | cons w rest ih => simp only [List.map_cons, List.flatten_cons, ih]; rfl
 
-theorem commProj_c2PushFifo (fid : FifoId) (ws : List (BitVec 32)) :
+theorem commProj_c2PushFifo (fid : FifoId) (ws : L32) :
     commProj (c2PushFifoTr fid ws) = pushOps fid ws := by
   unfold c2PushFifoTr pushOps
   simp only [commProj_append, commProj_flatten_map]
-  have h1 : commProj [(BitVec.ofNat 32 (c2PushBase fid), BioIoOp.pure),
-      (BitVec.ofNat 32 (c2PushBase fid + 2), .pure)] = [] := rfl
-  have h2 : commProj [(BitVec.ofNat 32 (c2PushBase fid + 14), BioIoOp.pure)] = [] := rfl
+  have h1 : commProj [(w32 (c2PushBase fid), BioIoOp.pure),
+      (w32 (c2PushBase fid + 2), .pure)] = [] := rfl
+  have h2 : commProj [(w32 (c2PushBase fid + 14), BioIoOp.pure)] = [] := rfl
   rw [h1, h2, List.nil_append, List.append_nil]
   induction ws with
   | nil => rfl
   | cons w rest ih => simp only [List.map_cons, List.flatten_cons, ih]; rfl
 
-theorem commProj_c3PopX19 (ws : List (BitVec 32)) :
+theorem commProj_c3PopX19 (ws : L32) :
     commProj (c3PopX19Tr ws) = popOps 3 ws := by
   unfold c3PopX19Tr popOps
   simp only [commProj_append, commProj_flatten_map]
@@ -250,31 +242,31 @@ theorem commProj_c3PopX19 (ws : List (BitVec 32)) :
   | nil => rfl
   | cons w rest ih => simp only [List.map_cons, List.flatten_cons, ih]; rfl
 
-theorem commProj_c3PopX16 {ws : List (BitVec 32)} (h : ws.length = 8) :
+theorem commProj_c3PopX16 {ws : L32} (h : ws.length = 8) :
     commProj (c3PopX16Tr ws) = popOps 0 ws := by
   obtain ⟨w0, w1, w2, w3, w4, w5, w6, w7, rfl⟩ := list_eq8 h
   rfl
 
-theorem commProj_c3PushX18 {ws : List (BitVec 32)} (h : ws.length = 8) :
+theorem commProj_c3PushX18 {ws : L32} (h : ws.length = 8) :
     commProj (c3PushX18Tr ws) = pushOps 2 ws := by
   obtain ⟨w0, w1, w2, w3, w4, w5, w6, w7, rfl⟩ := list_eq8 h
   rfl
 
-theorem commProj_feSubBaFifo (pf rf : FifoId) {a b : List (BitVec 32)}
+theorem commProj_feSubBaFifo (pf rf : FifoId) {a b : L32}
     (ha : a.length = 8) (hb : b.length = 8) :
     commProj (feSubBaFifoTr pf rf a b) = swapOps pf rf (rot7 a) (rot7 b) := by
   obtain ⟨a0, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := list_eq8 ha
   obtain ⟨b0, b1, b2, b3, b4, b5, b6, b7, rfl⟩ := list_eq8 hb
   rfl
 
-theorem commProj_feAddFifo (pf rf : FifoId) {a b : List (BitVec 32)}
+theorem commProj_feAddFifo (pf rf : FifoId) {a b : L32}
     (ha : a.length = 8) (hb : b.length = 8) :
     commProj (feAddFifoTr pf rf a b) = swapOps pf rf (rot7 a) (rot7 b) := by
   obtain ⟨a0, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := list_eq8 ha
   obtain ⟨b0, b1, b2, b3, b4, b5, b6, b7, rfl⟩ := list_eq8 hb
   rfl
 
-theorem commProj_c0AddSubCt (neg : Bool) {a b : List (BitVec 32)}
+theorem commProj_c0AddSubCt (neg : Bool) {a b : L32}
     (ha : a.length = 8) (hb : b.length = 8) :
     commProj (c0AddSubCtTr neg a b) = swapOps 1 0 (rot7 a) (rot7 b) := by
   cases neg
@@ -285,7 +277,7 @@ theorem commProj_c0AddSubCt (neg : Bool) {a b : List (BitVec 32)}
     simp only [↓reduceIte, commProj_append, commProj_feAddFifo 1 0 ha hb]
     rfl
 
-theorem commProj_c1AddSubCt (neg : Bool) {a b : List (BitVec 32)}
+theorem commProj_c1AddSubCt (neg : Bool) {a b : L32}
     (ha : a.length = 8) (hb : b.length = 8) :
     commProj (c1AddSubCtTr neg a b) = swapOps 0 1 (rot7 a) (rot7 b) := by
   cases neg
@@ -296,7 +288,7 @@ theorem commProj_c1AddSubCt (neg : Bool) {a b : List (BitVec 32)}
     simp only [↓reduceIte, commProj_append, commProj_feSubBaFifo 0 1 ha hb]
     rfl
 
-theorem commProj_feMulAFifo (cid : CoreId) {a : List (BitVec 32)} (ha : a.length = 8) :
+theorem commProj_feMulAFifo (cid : CoreId) {a : L32} (ha : a.length = 8) :
     commProj (feMulAFifoTr cid a) = popOps (mulAFifoId cid) a ++ [.evSet (mulAFifoEv cid)] := by
   obtain ⟨a0, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := list_eq8 ha
   unfold feMulAFifoTr
@@ -314,26 +306,26 @@ theorem cmd_c1_eq_mk (h : Fin 2) (idx : Fin 32) (neg : Bool) :
   revert h idx neg
   decide +kernel
 
-theorem cmd_c2_eq_mk (bs : List (BitVec 32)) (h : Fin 2) (j : Nat) :
+theorem cmd_c2_eq_mk (bs : L32) (h : Fin 2) (j : Nat) :
     c2CmdOfWords bs h j = mkCombCmd h (ed4CombIdx bs h j) (c2CmdNeg bs h j) := rfl
 
 /-! ## 2. Stream Indexing & Symbolic-to-Concrete Conversion -/
 
-theorem getD_append_left {xs ys : List (BitVec 32)} {i : Nat} (hi : i < xs.length) :
+theorem getD_append_left {xs ys : L32} {i : Nat} (hi : i < xs.length) :
     (xs ++ ys).getD i 0#32 = xs.getD i 0#32 := by
   simp only [List.getD_eq_getElem?_getD, List.getElem?_append_left hi]
 
-theorem getD_append_right {xs ys : List (BitVec 32)} {i : Nat} (hi : xs.length ≤ i) :
+theorem getD_append_right {xs ys : L32} {i : Nat} (hi : xs.length ≤ i) :
     (xs ++ ys).getD i 0#32 = ys.getD (i - xs.length) 0#32 := by
   simp only [List.getD_eq_getElem?_getD, List.getElem?_append_right hi]
 
-theorem getD_slice_mid (a b c : List (BitVec 32)) (i : Nat) (hi : i < b.length) :
+theorem getD_slice_mid (a b c : L32) (i : Nat) (hi : i < b.length) :
     (a ++ b ++ c).getD (a.length + i) 0#32 = b.getD i 0#32 := by
   rw [List.append_assoc, getD_append_right (by omega), Nat.add_sub_cancel_left,
     getD_append_left hi]
 
-theorem symRangePush_toOps (streams : FifoId → List (BitVec 32))
-    (fid : FifoId) (s : Nat) (xs : List (BitVec 32))
+theorem symRangePush_toOps (streams : FifoId → L32)
+    (fid : FifoId) (s : Nat) (xs : L32)
     (h : ∀ i, i < xs.length → (streams fid).getD (s + i) 0#32 = xs.getD i 0#32) :
     (symRangePush fid s xs.length).map (SymOp.toBioIoOp streams) = pushOps fid xs := by
   unfold symRangePush pushOps
@@ -346,8 +338,8 @@ theorem symRangePush_toOps (streams : FifoId → List (BitVec 32))
     rw [h i hi2]
     simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi2, Option.getD_some]
 
-theorem symRangePop_toOps (streams : FifoId → List (BitVec 32))
-    (fid : FifoId) (s : Nat) (xs : List (BitVec 32))
+theorem symRangePop_toOps (streams : FifoId → L32)
+    (fid : FifoId) (s : Nat) (xs : L32)
     (h : ∀ i, i < xs.length → (streams fid).getD (s + i) 0#32 = xs.getD i 0#32) :
     (symRangePop fid s xs.length).map (SymOp.toBioIoOp streams) = popOps fid xs := by
   unfold symRangePop popOps
@@ -360,8 +352,8 @@ theorem symRangePop_toOps (streams : FifoId → List (BitVec 32))
     rw [h i hi2]
     simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi2, Option.getD_some]
 
-theorem symSwap_toOps (streams : FifoId → List (BitVec 32))
-    (pf rf : FifoId) (sp sr : Nat) (ps rs : List (BitVec 32))
+theorem symSwap_toOps (streams : FifoId → L32)
+    (pf rf : FifoId) (sp sr : Nat) (ps rs : L32)
     (hLen : ps.length = rs.length)
     (hp : ∀ i, i < ps.length → (streams pf).getD (sp + i) 0#32 = ps.getD i 0#32)
     (hr : ∀ i, i < rs.length → (streams rf).getD (sr + i) 0#32 = rs.getD i 0#32) :
@@ -390,9 +382,9 @@ theorem symSwap_toOps (streams : FifoId → List (BitVec 32))
 
 /-! ## 3. The 5 Concrete Certified Epochs & `ops` Matching Lemmas -/
 
-theorem shQuiet_of_hbPost_eq (spec : HBSpec) (streams : FifoId → List (BitVec 32))
+theorem shQuiet_of_hbPost_eq (spec : HBSpec) (streams : FifoId → L32)
     (hEq : ∀ fid, spec.totalRd fid = spec.totalWr fid) (hNoAny : spec.pushAny3 = none)
-    (sh : BioSharedState) (h : HBPost spec streams sh) : ShQuiet sh := by
+    (sh : SSt) (h : HBPost spec streams sh) : ShQuiet sh := by
   rcases h with ⟨h02, h3, hev⟩
   refine ⟨fun fid => ?_, hev⟩
   have hdrop : ∀ f, ((streams f).take (spec.totalWr f)).drop (spec.totalRd f) = [] := fun f =>
@@ -403,12 +395,12 @@ theorem shQuiet_of_hbPost_eq (spec : HBSpec) (streams : FifoId → List (BitVec 
     exact h3.trans (hdrop 3)
   · exact (h02 fid h3f).trans (hdrop fid)
 
-theorem hbPre_of_shQuiet (spec : HBSpec) (streams : FifoId → List (BitVec 32))
-    (hInit0 : ∀ fid, spec.initWr fid = 0) (sh : BioSharedState) (h : ShQuiet sh) :
+theorem hbPre_of_shQuiet (spec : HBSpec) (streams : FifoId → L32)
+    (hInit0 : ∀ fid, spec.initWr fid = 0) (sh : SSt) (h : ShQuiet sh) :
     HBPre spec streams sh :=
   ⟨fun fid => by rw [h.1 fid, hInit0 fid]; rfl, h.2⟩
 
-theorem noHalt_of_symOps (spec : HBSpec) (streams : FifoId → List (BitVec 32))
+theorem noHalt_of_symOps (spec : HBSpec) (streams : FifoId → L32)
     (hNo : ∀ c : CoreId, (spec.ops c).all (fun op => op != .halt) = true) :
     ∀ cid op, op ∈ (spec.ops cid).map (SymOp.toBioIoOp streams) → op ≠ .halt := by
   intro cid op hmem
@@ -416,15 +408,15 @@ theorem noHalt_of_symOps (spec : HBSpec) (streams : FifoId → List (BitVec 32))
   have hne : (sop != .halt) = true := List.all_eq_true.mp (hNo cid) sop hsop
   cases sop <;> simp [SymOp.toBioIoOp] at hne ⊢
 
-noncomputable def ep1Streams (rWords : List (BitVec 32)) (cmdHi21 : BitVec 32)
-    (ymx21 ypx21 e21 h21 : List (BitVec 32)) : FifoId → List (BitVec 32)
+noncomputable def ep1Streams (rWords : L32) (cmdHi21 : W32)
+    (ymx21 ypx21 e21 h21 : L32) : FifoId → L32
   | ⟨0, _⟩ => rWords ++ [cmdHi21] ++ rot7 ypx21
   | ⟨1, _⟩ => [cmdHi21] ++ rot7 ymx21
   | ⟨2, _⟩ => rWords ++ e21
   | ⟨3, _⟩ => h21
 
-noncomputable def mkEp1 (rWords : List (BitVec 32)) (cmdHi21 : BitVec 32)
-    (ymx21 ypx21 e21 h21 : List (BitVec 32))
+noncomputable def mkEp1 (rWords : L32) (cmdHi21 : W32)
+    (ymx21 ypx21 e21 h21 : L32)
     (hr : rWords.length = 8) (hymx : ymx21.length = 8) (hypx : ypx21.length = 8)
     (he21 : e21.length = 8) (hh21 : h21.length = 8) : KahnEpoch :=
   hbEpoch_of_check ep1Spec (ep1Streams rWords cmdHi21 ymx21 ypx21 e21 h21) ep1Spec_hb_ok fun fid =>
@@ -439,15 +431,15 @@ noncomputable def mkEp1 (rWords : List (BitVec 32)) (cmdHi21 : BitVec 32)
     | 2, _ => change ep1Spec.totalWr 2 ≤ _; rw [hm.2.2.1]; simp [ep1Streams, hr, he21]
     | 3, _ => change ep1Spec.totalWr 3 ≤ _; rw [hm.2.2.2.1]; simp [ep1Streams, hh21]
 
-noncomputable def epLoDblStreams (cmdLo : BitVec 32)
-    (X Y M0 M1 C F G Xd Yd A B Gneg F' H' Eneg : List (BitVec 32)) : FifoId → List (BitVec 32)
+noncomputable def epLoDblStreams (cmdLo : W32)
+    (X Y M0 M1 C F G Xd Yd A B Gneg F' H' Eneg : L32) : FifoId → L32
   | ⟨0, _⟩ => [cmdLo] ++ rot7 Y ++ rot7 M1 ++ rot7 B ++ F'
   | ⟨1, _⟩ => [cmdLo] ++ rot7 X ++ rot7 M0 ++ rot7 A ++ Gneg ++ Eneg
   | ⟨2, _⟩ => C ++ F ++ rot7 Xd ++ rot7 Gneg
   | ⟨3, _⟩ => [cmdLo] ++ G ++ rot7 Yd ++ rot7 H'
 
-noncomputable def mkEpLoDbl (cmdLo : BitVec 32)
-    (X Y M0 M1 C F G Xd Yd A B Gneg F' H' Eneg : List (BitVec 32))
+noncomputable def mkEpLoDbl (cmdLo : W32)
+    (X Y M0 M1 C F G Xd Yd A B Gneg F' H' Eneg : L32)
     (hX : X.length = 8) (hY : Y.length = 8) (hM0 : M0.length = 8) (hM1 : M1.length = 8)
     (hC : C.length = 8) (hF : F.length = 8) (hG : G.length = 8)
     (hXd : Xd.length = 8) (hYd : Yd.length = 8) (hA : A.length = 8) (hB : B.length = 8)
@@ -473,15 +465,15 @@ noncomputable def mkEpLoDbl (cmdLo : BitVec 32)
     | 2, _ => change epLoDblSpec.totalWr 2 ≤ _; rw [hm.2.2.1]; simp [epLoDblStreams, *]
     | 3, _ => change epLoDblSpec.totalWr 3 ≤ _; rw [hm.2.2.2.1]; simp [epLoDblStreams, *]
 
-noncomputable def epHiStreams (cmdHi : BitVec 32)
-    (X Y M0 M1 E H C F G : List (BitVec 32)) : FifoId → List (BitVec 32)
+noncomputable def epHiStreams (cmdHi : W32)
+    (X Y M0 M1 E H C F G : L32) : FifoId → L32
   | ⟨0, _⟩ => [cmdHi] ++ rot7 Y ++ rot7 M1 ++ E
   | ⟨1, _⟩ => [cmdHi] ++ rot7 X ++ rot7 M0 ++ H
   | ⟨2, _⟩ => C ++ F
   | ⟨3, _⟩ => [cmdHi] ++ G
 
-noncomputable def mkEpHi (cmdHi : BitVec 32)
-    (X Y M0 M1 E H C F G : List (BitVec 32))
+noncomputable def mkEpHi (cmdHi : W32)
+    (X Y M0 M1 E H C F G : L32)
     (hX : X.length = 8) (hY : Y.length = 8) (hM0 : M0.length = 8) (hM1 : M1.length = 8)
     (hE : E.length = 8) (hH : H.length = 8) (hC : C.length = 8) (hF : F.length = 8)
     (hG : G.length = 8) : KahnEpoch :=
@@ -498,15 +490,15 @@ noncomputable def mkEpHi (cmdHi : BitVec 32)
     | 2, _ => change epHiSpec.totalWr 2 ≤ _; rw [hm.2.2.1]; simp [epHiStreams, *]
     | 3, _ => change epHiSpec.totalWr 3 ≤ _; rw [hm.2.2.2.1]; simp [epHiStreams, *]
 
-noncomputable def epLoFinalStreams (cmdLo : BitVec 32)
-    (X Y M0 M1 C F G : List (BitVec 32)) : FifoId → List (BitVec 32)
+noncomputable def epLoFinalStreams (cmdLo : W32)
+    (X Y M0 M1 C F G : L32) : FifoId → L32
   | ⟨0, _⟩ => [cmdLo] ++ rot7 Y ++ rot7 M1
   | ⟨1, _⟩ => [cmdLo] ++ rot7 X ++ rot7 M0
   | ⟨2, _⟩ => C ++ F
   | ⟨3, _⟩ => [cmdLo] ++ G
 
-noncomputable def mkEpLoFinal (cmdLo : BitVec 32)
-    (X Y M0 M1 C F G : List (BitVec 32))
+noncomputable def mkEpLoFinal (cmdLo : W32)
+    (X Y M0 M1 C F G : L32)
     (hX : X.length = 8) (hY : Y.length = 8) (hM0 : M0.length = 8) (hM1 : M1.length = 8)
     (hC : C.length = 8) (hF : F.length = 8) (hG : G.length = 8) : KahnEpoch :=
   hbEpoch_of_check epLoFinalSpec (epLoFinalStreams cmdLo X Y M0 M1 C F G) epLoFinalSpec_hb_ok
@@ -524,9 +516,9 @@ noncomputable def mkEpLoFinal (cmdLo : BitVec 32)
       | 3, _ => change epLoFinalSpec.totalWr 3 ≤ _; rw [hm.2.2.2.1]; simp [epLoFinalStreams, *]
 
 noncomputable def sgStreamsAux :
-    Nat → BitVec 32 → BitVec 32 → BitVec 32 →
-    List (BitVec 32) → List (BitVec 32) → List (BitVec 32) → List (BitVec 32) →
-    List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × List (BitVec 32)
+    Nat → W32 → W32 → W32 →
+    L32 → L32 → L32 → L32 →
+    L32 × L32 × L32 × L32
   | 0, _, _, _, _, _, _, _ => ([], [], [], [])
   | k + 1, m, f0, g0, f, g, d, e =>
     let (m', _, _, u, v, q, r) := c2SwarRoundMat false m f0 g0
@@ -541,7 +533,7 @@ noncomputable def sgStreamsAux :
     ([u, v] ++ e' ++ s0, [q, r] ++ d' ++ s1, [f0', g0'] ++ s2, [u, v, q, r] ++ s3)
 
 theorem sgStreamsAux_lens :
-    ∀ (k : Nat) (m f0 g0 : BitVec 32) (f g d e : List (BitVec 32)),
+    ∀ (k : Nat) (m f0 g0 : W32) (f g d e : L32),
       d.length = 8 → e.length = 8 →
       let (s0, s1, s2, s3) := sgStreamsAux k m f0 g0 f g d e
       s0.length = 10 * k ∧ s1.length = 10 * k ∧ s2.length = 2 * k ∧ s3.length = 4 * k
@@ -565,19 +557,19 @@ theorem sgStreamsAux_lens :
       ([f0', g0'] ++ s2).length = 2 * (k + 1) ∧ ([u, v, q, r] ++ s3).length = 4 * (k + 1)
     rcases hs : sgStreamsAux k m' f0' g0' f' g' d' e' with ⟨s0, s1, s2, s3⟩
     rw [hs] at ih
-    simp only [List.length_append, List.length_cons, List.length_nil] at ih ⊢
+    simp_len at ih ⊢
     omega
 
-noncomputable def epPhase45Streams (zf s0 s1 s2 s3 : List (BitVec 32))
-    (u20 v20 fSign : BitVec 32) (d20 zInv xRaw yRaw encR : List (BitVec 32)) :
-    FifoId → List (BitVec 32)
+noncomputable def epPhase45Streams (zf s0 s1 s2 s3 : L32)
+    (u20 v20 fSign : W32) (d20 zInv xRaw yRaw encR : L32) :
+    FifoId → L32
   | ⟨0, _⟩ => c2ConstInv2Words ++ s0 ++ [u20, v20] ++ zInv
   | ⟨1, _⟩ => c2ConstInv2Words ++ s1 ++ zInv
   | ⟨2, _⟩ => s2 ++ d20 ++ xRaw ++ encR
   | ⟨3, _⟩ => zf ++ s3 ++ [u20, v20, fSign] ++ yRaw
 
-noncomputable def mkEpPhase45 (zf s0 s1 s2 s3 : List (BitVec 32))
-    (u20 v20 fSign : BitVec 32) (d20 zInv xRaw yRaw encR : List (BitVec 32))
+noncomputable def mkEpPhase45 (zf s0 s1 s2 s3 : L32)
+    (u20 v20 fSign : W32) (d20 zInv xRaw yRaw encR : L32)
     (hzf : zf.length = 8) (hs0 : s0.length = 190) (hs1 : s1.length = 190)
     (hs2 : s2.length = 38) (hs3 : s3.length = 76) (hd20 : d20.length = 8)
     (hzInv : zInv.length = 8) (hxRaw : xRaw.length = 8) (hyRaw : yRaw.length = 8)
@@ -608,8 +600,8 @@ noncomputable def mkEpPhase45 (zf s0 s1 s2 s3 : List (BitVec 32))
 
 /-! ## 4. Per-Epoch `commProj` Matching Lemmas -/
 
-theorem ep1_ops_match (rWords : List (BitVec 32)) (idx21 : Fin 32)
-    (ymx21 ypx21 e21 h21 : List (BitVec 32))
+theorem ep1_ops_match (rWords : L32) (idx21 : Fin 32)
+    (ymx21 ypx21 e21 h21 : L32)
     (hr : rWords.length = 8) (hymx : ymx21.length = 8) (hypx : ypx21.length = 8)
     (he21 : e21.length = 8) (hh21 : h21.length = 8) :
     let cmd := mkCombCmd 1 idx21 false
@@ -656,7 +648,7 @@ theorem ep1_ops_match (rWords : List (BitVec 32)) (idx21 : Fin 32)
   · rw [show ep.ops 0 = (ep1Spec.ops 0).map (SymOp.toBioIoOp st) from hbEpoch_ops .., ep1Spec_ops]
     unfold ep1Ops symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h0_c,
-      show (1#32 <<< (6 : Fin 10).val : BitVec 32) = 64#32 from rfl,
+      show (1#32 <<< (6 : Fin 10).val : W32) = 64#32 from rfl,
       show (1#24 <<< (6 : Fin 10).val : BitVec 24) = 64#24 from rfl,
       show bitsMask24 [0] = 1#24 from rfl]
     rw [show (symRangePop 0 0 8).map (SymOp.toBioIoOp st) = popOps 0 rWords from
@@ -667,11 +659,11 @@ theorem ep1_ops_match (rWords : List (BitVec 32)) (idx21 : Fin 32)
         hrx ▸ symSwap_toOps st 1 0 1 9 (rot7 ymx21) (rot7 ypx21) (by omega) h1_x h0_y,
       show (symRangePush 2 8 8).map (SymOp.toBioIoOp st) = pushOps 2 e21 from
         he21 ▸ symRangePush_toOps st 2 8 e21 h2_e]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 1 = (ep1Spec.ops 1).map (SymOp.toBioIoOp st) from hbEpoch_ops .., ep1Spec_ops]
     unfold ep1Ops symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h1_c,
-      show (1#32 <<< (7 : Fin 10).val : BitVec 32) = 128#32 from rfl,
+      show (1#32 <<< (7 : Fin 10).val : W32) = 128#32 from rfl,
       show (1#24 <<< (7 : Fin 10).val : BitVec 24) = 128#24 from rfl]
     rw [show (symSwap 0 1 9 1 8).map (SymOp.toBioIoOp st) =
       swapOps 0 1 (rot7 ypx21) (rot7 ymx21) from
@@ -683,15 +675,15 @@ theorem ep1_ops_match (rWords : List (BitVec 32)) (idx21 : Fin 32)
     unfold ep1Ops symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h0_c, h1_c,
       show bitsMask24 [6, 7] = 192#24 from rfl,
-      show (1#32 <<< (2 : Fin 10).val : BitVec 32) = 4#32 from rfl,
+      show (1#32 <<< (2 : Fin 10).val : W32) = 4#32 from rfl,
       show (1#24 <<< (2 : Fin 10).val : BitVec 24) = 4#24 from rfl]
     rw [show (symRangePop 2 0 8).map (SymOp.toBioIoOp st) = popOps 2 rWords from
         hr ▸ symRangePop_toOps st 2 0 rWords h2_r]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 3 = (ep1Spec.ops 3).map (SymOp.toBioIoOp st) from hbEpoch_ops .., ep1Spec_ops]
     unfold ep1Ops symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp,
-      show (1#32 <<< (0 : Fin 10).val : BitVec 32) = 1#32 from rfl,
+      show (1#32 <<< (0 : Fin 10).val : W32) = 1#32 from rfl,
       show (1#24 <<< (0 : Fin 10).val : BitVec 24) = 1#24 from rfl,
       show bitsMask24 [2] = 4#24 from rfl]
     rw [show (symRangePop 2 8 8).map (SymOp.toBioIoOp st) = popOps 2 e21 from
@@ -699,7 +691,7 @@ theorem ep1_ops_match (rWords : List (BitVec 32)) (idx21 : Fin 32)
       show (symRangePop 3 0 8).map (SymOp.toBioIoOp st) = popOps 3 h21 from
         hh21 ▸ symRangePop_toOps st 3 0 h21 h3_h]
 
-theorem commProj_c0PtDbl {X A B Gneg F' Eneg : List (BitVec 32)}
+theorem commProj_c0PtDbl {X A B Gneg F' Eneg : L32}
     (hX : X.length = 8) (hA : A.length = 8) (hB : B.length = 8)
     (hG : Gneg.length = 8) (_hF : F'.length = 8) (_hE : Eneg.length = 8) :
     commProj (c0PtDblTr X A B Gneg F' Eneg) =
@@ -730,11 +722,11 @@ theorem commProj_c0PtDbl {X A B Gneg F' Eneg : List (BitVec 32)}
         [BioIoOp.fifoPush 1 ([g0, g1, g2, g3, g4, g5, g6, g7].getD i 0#32),
          .fifoPush 2 ([g0, g1, g2, g3, g4, g5, g6, g7].getD i 0#32)]).flatten := rfl
   rw [hG7]
-  simp only [rot7, pushOps, commProj_cons_pure, commProj_cons_push, commProj_cons_evSet,
-    commProj_nil, List.map_cons, List.map_nil, List.append_assoc, List.cons_append, List.nil_append]
+  simp_app [rot7, pushOps, commProj_cons_pure, commProj_cons_push, commProj_cons_evSet,
+    commProj_nil, List.map_cons, List.map_nil]
   rfl
 
-theorem commProj_c1PtDbl {Y A Gneg : List (BitVec 32)}
+theorem commProj_c1PtDbl {Y A Gneg : L32}
     (hY : Y.length = 8) (hA : A.length = 8) (_hG : Gneg.length = 8) :
     let B := reduce512_8 (win4Mul16 Y Y)
     let H' := pfAdd8 B A
@@ -756,11 +748,11 @@ theorem commProj_c1PtDbl {Y A Gneg : List (BitVec 32)}
   simp only [commProj_append, commProj_c1PushX19S1, commProj_feSqr, commProj_purePcs,
     commProj_feAddFifo 0 1 hB' hA, commProj_c1PopX17, commProj_feMul,
     List.append_nil]
-  simp only [rot7, pushOps, commProj_cons_pure, commProj_cons_push, commProj_cons_evSet,
-    commProj_nil, List.map_cons, List.map_nil, List.append_assoc, List.cons_append, List.nil_append]
+  simp_app [rot7, pushOps, commProj_cons_pure, commProj_cons_push, commProj_cons_evSet,
+    commProj_nil, List.map_cons, List.map_nil]
   rfl
 
-theorem commProj_c2SubPopX18PushX16 {cDbl Gneg : List (BitVec 32)}
+theorem commProj_c2SubPopX18PushX16 {cDbl Gneg : L32}
     (hC : cDbl.length = 8) (hG : Gneg.length = 8) :
     let F' := pfSub8 cDbl Gneg
     commProj (c2SubPopX18PushX16Tr cDbl Gneg) =
@@ -776,12 +768,11 @@ theorem commProj_c2SubPopX18PushX16 {cDbl Gneg : List (BitVec 32)}
   have hFeq' : pfSub8 cDbl [g0, g1, g2, g3, g4, g5, g6, g7] = [f0, f1, f2, f3, f4, f5, f6, f7] :=
     hFeq
   rw [hFeq', show F' = [f0, f1, f2, f3, f4, f5, f6, f7] from hFeq]
-  simp only [commProj_append, commProj_purePcs, commProj_cons_pure, commProj_cons_pop,
-    commProj_cons_push, commProj_nil, List.nil_append, List.append_assoc,
-    List.cons_append]
+  simp_app [commProj_append, commProj_purePcs, commProj_cons_pure, commProj_cons_pop,
+    commProj_cons_push, commProj_nil]
   rfl
 
-theorem commProj_c3AddX18X19 {X Y : List (BitVec 32)}
+theorem commProj_c3AddX18X19 {X Y : L32}
     (hX : X.length = 8) (hY : Y.length = 8) :
     commProj (c3AddX18X19Tr X Y) =
       ((List.range 8).map fun i =>
@@ -790,11 +781,10 @@ theorem commProj_c3AddX18X19 {X Y : List (BitVec 32)}
   obtain ⟨x0, x1, x2, x3, x4, x5, x6, x7, rfl⟩ := list_eq8 hX
   obtain ⟨y0, y1, y2, y3, y4, y5, y6, y7, rfl⟩ := list_eq8 hY
   unfold c3AddX18X19Tr
-  simp only [commProj_append, commProj_purePcs, commProj_cons_pop,
-    List.append_nil, List.nil_append, List.append_assoc, List.cons_append]
+  simp_app [commProj_append, commProj_purePcs, commProj_cons_pop, List.append_nil]
   rfl
 
-theorem commProj_c3SubPopX19PushX17 {S H' : List (BitVec 32)}
+theorem commProj_c3SubPopX19PushX17 {S H' : L32}
     (hS : S.length = 8) (hH : H'.length = 8) :
     let Eneg := pfSub8 S H'
     commProj (c3SubPopX19PushX17Tr S H') =
@@ -809,12 +799,11 @@ theorem commProj_c3SubPopX19PushX17 {S H' : List (BitVec 32)}
   unfold c3SubPopX19PushX17Tr
   have hEeq' : pfSub8 S [h0, h1, h2, h3, h4, h5, h6, h7] = [e0, e1, e2, e3, e4, e5, e6, e7] := hEeq
   rw [hEeq', show Eneg = [e0, e1, e2, e3, e4, e5, e6, e7] from hEeq]
-  simp only [commProj_append, commProj_purePcs, commProj_cons_pure, commProj_cons_pop,
-    commProj_cons_push, commProj_nil, List.nil_append, List.append_assoc,
-    List.cons_append]
+  simp_app [commProj_append, commProj_purePcs, commProj_cons_pure, commProj_cons_pop,
+    commProj_cons_push, commProj_nil]
   rfl
 
-theorem commProj_c0Madd (h : Fin 2) (m : C0MaddIn) (X : List (BitVec 32))
+theorem commProj_c0Madd (h : Fin 2) (m : C0MaddIn) (X : L32)
     (hX : X.length = 8) (hm : m.Valid) :
     let U0 := if m.neg then pfAdd8 X m.Y else pfSub8 m.Y X
     let M0 := reduce512_8 (win4Mul16 U0 (coreTblWords 0 h m.idx))
@@ -860,10 +849,9 @@ theorem commProj_c0Madd (h : Fin 2) (m : C0MaddIn) (X : List (BitVec 32))
     show commProj c0WaitEv2Tr = [.evWait 4#32, .evClr 4#24] from rfl,
     show mulAFifoId 0 = 2 from rfl, show mulAFifoEv 0 = 16#24 from rfl,
     List.append_nil]
-  simp only [commProj_cons_pure, commProj_cons_pop, commProj_nil,
-    List.append_assoc, List.cons_append, List.nil_append]
+  simp_app [commProj_cons_pure, commProj_cons_pop, commProj_nil]
 
-theorem commProj_c1Madd (h : Fin 2) (m : C1MaddIn) (Y : List (BitVec 32))
+theorem commProj_c1Madd (h : Fin 2) (m : C1MaddIn) (Y : L32)
     (hY : Y.length = 8) (hm : m.Valid) :
     let U1 := if m.neg then pfSub8 m.X Y else pfAdd8 Y m.X
     let M1 := reduce512_8 (win4Mul16 U1 (coreTblWords 1 h m.idx))
@@ -904,11 +892,10 @@ theorem commProj_c1Madd (h : Fin 2) (m : C1MaddIn) (Y : List (BitVec 32))
     show commProj (c1WaitEvTr 256#32) = [.evWait 256#32, .evClr 256#24] from rfl,
     show mulAFifoId 1 = 3 from rfl, show mulAFifoEv 1 = 32#24 from rfl,
     List.append_nil, List.nil_append]
-  simp only [commProj_cons_pure, commProj_cons_pop, commProj_nil,
-    List.append_assoc, List.cons_append, List.nil_append]
+  simp_app [commProj_cons_pure, commProj_cons_pop, commProj_nil]
 
 theorem commProj_c2Madd (neg isHi hasNext nextIsHi : Bool)
-    {zVals cVals : List (BitVec 32)} (hc : cVals.length = 8) :
+    {zVals cVals : L32} (hc : cVals.length = 8) :
     let dVals := pfDbl8 zVals
     let fEff := if neg then pfAdd8 dVals cVals else pfSub8 dVals cVals
     let gEff := if neg then pfSub8 dVals cVals else pfAdd8 dVals cVals
@@ -924,21 +911,24 @@ theorem commProj_c2Madd (neg isHi hasNext nextIsHi : Bool)
     else []) = [] := by
     cases hasNext
     · rfl
-    · simp only [↓reduceIte, commProj_append, commProj_c2GetCmd, List.append_nil]; rfl
+    · simp only [↓reduceIte, commProj_append, commProj_c2GetCmd, List.append_nil]
+      rfl
   have hFArm : commProj (if neg then
       [(0xc2c#32, BioIoOp.pure)] ++ c2FeAddTr ++ [(0xc30#32, .pure)]
     else [(0xc24#32, .pure)] ++ c2FeSubTr ++ [(0xc28#32, .pure), (0xc2a#32, .pure)]) = [] := by
     cases neg
-    · simp only [Bool.false_eq_true, ↓reduceIte, commProj_append, commProj_c2FeSub,
-        List.append_nil]; rfl
-    · simp only [↓reduceIte, commProj_append, commProj_c2FeAdd, List.append_nil]; rfl
+    · simp_ite [commProj_append, commProj_c2FeSub, List.append_nil]
+      rfl
+    · simp only [↓reduceIte, commProj_append, commProj_c2FeAdd, List.append_nil]
+      rfl
   have hGArm : commProj (if neg then
       [(0xc4c#32, BioIoOp.pure)] ++ c2FeSubTr ++ [(0xc50#32, .pure)]
     else [(0xc44#32, .pure)] ++ c2FeAddTr ++ [(0xc48#32, .pure), (0xc4a#32, .pure)]) = [] := by
     cases neg
-    · simp only [Bool.false_eq_true, ↓reduceIte, commProj_append, commProj_c2FeAdd,
-        List.append_nil]; rfl
-    · simp only [↓reduceIte, commProj_append, commProj_c2FeSub, List.append_nil]; rfl
+    · simp_ite [commProj_append, commProj_c2FeAdd, List.append_nil]
+      rfl
+    · simp only [↓reduceIte, commProj_append, commProj_c2FeSub, List.append_nil]
+      rfl
   have hHiW : commProj (if isHi then
       [(0xc7c#32, BioIoOp.pure), (0xc7e#32, .pure)] ++ c2WaitEvTr 8#32
     else []) = (if isHi then [.evWait 8#32, .evClr 8#24] else []) := by
@@ -948,11 +938,10 @@ theorem commProj_c2Madd (neg isHi hasNext nextIsHi : Bool)
     show commProj (c2WaitEvTr 16#32) = [.evWait 16#32, .evClr 16#24] from rfl,
     show commProj (c2WaitEvTr 32#32) = [.evWait 32#32, .evClr 32#24] from rfl,
     List.append_nil, List.nil_append]
-  simp only [commProj_cons_pure, commProj_cons_evSet, commProj_nil,
-    List.append_assoc, List.cons_append, List.nil_append]
+  simp_app [commProj_cons_pure, commProj_cons_evSet, commProj_nil]
   rfl
 
-theorem commProj_c3MaddS1 (cmd : BitVec 32) {cOut : List (BitVec 32)} (hc : cOut.length = 8) :
+theorem commProj_c3MaddS1 (cmd : W32) {cOut : L32} (hc : cOut.length = 8) :
     commProj (c3MaddS1Tr cmd cOut) =
       [.evWait 512#32, .evClr 512#24, .fifoPop 3 cmd] ++ pushOps 2 cOut := by
   unfold c3MaddS1Tr
@@ -961,8 +950,8 @@ theorem commProj_c3MaddS1 (cmd : BitVec 32) {cOut : List (BitVec 32)} (hc : cOut
     List.append_nil]
   rfl
 
-theorem epLoDbl_ops_match (cmdLo : BitVec 32)
-    (X Y M0 M1 C F G Xd Yd A B Gneg F' H' Eneg : List (BitVec 32))
+theorem epLoDbl_ops_match (cmdLo : W32)
+    (X Y M0 M1 C F G Xd Yd A B Gneg F' H' Eneg : L32)
     (hX : X.length = 8) (hY : Y.length = 8) (hM0 : M0.length = 8) (hM1 : M1.length = 8)
     (hC : C.length = 8) (hF : F.length = 8) (hG : G.length = 8)
     (hXd : Xd.length = 8) (hYd : Yd.length = 8) (hA : A.length = 8) (hB : B.length = 8)
@@ -1074,12 +1063,12 @@ theorem epLoDbl_ops_match (cmdLo : BitVec 32)
       simp only [st, epLoDblStreams]
       rw [getD_append_right (by simp [hG, hrYd])]
       simp [hG, hrYd]
-  have hRot0 : ∀ {xs : List (BitVec 32)}, xs.length = 8 → (rot7 xs).getD 0 0#32 = xs.getD 7 0#32 :=
+  have hRot0 : ∀ {xs : L32}, xs.length = 8 → (rot7 xs).getD 0 0#32 = xs.getD 7 0#32 :=
     by
     intro xs hx
     obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := list_eq8 hx
     rfl
-  have hRotS : ∀ {xs : List (BitVec 32)}, xs.length = 8 → ∀ i, i < 7 →
+  have hRotS : ∀ {xs : L32}, xs.length = 8 → ∀ i, i < 7 →
       (rot7 xs).getD (i + 1) 0#32 = xs.getD i 0#32 := by
     intro xs hx i hi
     obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := list_eq8 hx
@@ -1089,9 +1078,9 @@ theorem epLoDbl_ops_match (cmdLo : BitVec 32)
       epLoDblSpec_ops]
     unfold epLoDblOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h00,
-      show (1#32 <<< (6 : Fin 10).val : BitVec 32) = 64#32 from rfl,
+      show (1#32 <<< (6 : Fin 10).val : W32) = 64#32 from rfl,
       show (1#24 <<< (6 : Fin 10).val : BitVec 24) = 64#24 from rfl,
-      show (1#32 <<< (2 : Fin 10).val : BitVec 32) = 4#32 from rfl,
+      show (1#32 <<< (2 : Fin 10).val : W32) = 4#32 from rfl,
       show (1#24 <<< (2 : Fin 10).val : BitVec 24) = 4#24 from rfl,
       show bitsMask24 [4] = 16#24 from rfl, show bitsMask24 [0] = 1#24 from rfl]
     rw [show (symSwap 1 0 1 1 8).map (SymOp.toBioIoOp st) = swapOps 1 0 (rot7 X) (rot7 Y) from
@@ -1125,14 +1114,14 @@ theorem epLoDbl_ops_match (cmdLo : BitVec 32)
         show (st 2).getD (25 + i) 0#32 = Gneg.getD i 0#32 from by
           rw [show 25 + i = 24 + (i + 1) by omega, h2_Gn (i + 1) (by omega), hRotS hGn i hi]]
     rw [hLoop]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 1 = (epLoDblSpec.ops 1).map (SymOp.toBioIoOp st) from hbEpoch_ops ..,
       epLoDblSpec_ops]
     unfold epLoDblOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h10,
-      show (1#32 <<< (7 : Fin 10).val : BitVec 32) = 128#32 from rfl,
+      show (1#32 <<< (7 : Fin 10).val : W32) = 128#32 from rfl,
       show (1#24 <<< (7 : Fin 10).val : BitVec 24) = 128#24 from rfl,
-      show (1#32 <<< (8 : Fin 10).val : BitVec 32) = 256#32 from rfl,
+      show (1#32 <<< (8 : Fin 10).val : W32) = 256#32 from rfl,
       show (1#24 <<< (8 : Fin 10).val : BitVec 24) = 256#24 from rfl,
       show bitsMask24 [5] = 32#24 from rfl, show bitsMask24 [1] = 2#24 from rfl,
       show bitsMask24 [2] = 4#24 from rfl]
@@ -1150,18 +1139,18 @@ theorem epLoDbl_ops_match (cmdLo : BitVec 32)
         hGn ▸ symRangePop_toOps st 1 25 Gneg h1_Gn,
       show (symRangePush 3 17 8).map (SymOp.toBioIoOp st) = pushOps 3 (rot7 H') from
         hrH' ▸ symRangePush_toOps st 3 17 (rot7 H') h3_H']
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 2 = (epLoDblSpec.ops 2).map (SymOp.toBioIoOp st) from hbEpoch_ops ..,
       epLoDblSpec_ops]
     unfold epLoDblOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h00, h10, h30,
       show bitsMask24 [6, 7, 9] = 704#24 from rfl, show bitsMask24 [2] = 4#24 from rfl,
       show bitsMask24 [8] = 256#24 from rfl,
-      show (1#32 <<< (4 : Fin 10).val : BitVec 32) = 16#32 from rfl,
+      show (1#32 <<< (4 : Fin 10).val : W32) = 16#32 from rfl,
       show (1#24 <<< (4 : Fin 10).val : BitVec 24) = 16#24 from rfl,
-      show (1#32 <<< (5 : Fin 10).val : BitVec 32) = 32#32 from rfl,
+      show (1#32 <<< (5 : Fin 10).val : W32) = 32#32 from rfl,
       show (1#24 <<< (5 : Fin 10).val : BitVec 24) = 32#24 from rfl,
-      show (1#32 <<< (3 : Fin 10).val : BitVec 32) = 8#32 from rfl,
+      show (1#32 <<< (3 : Fin 10).val : W32) = 8#32 from rfl,
       show (1#24 <<< (3 : Fin 10).val : BitVec 24) = 8#24 from rfl]
     rw [show (symRangePop 2 0 8).map (SymOp.toBioIoOp st) = popOps 2 C from
         hC ▸ symRangePop_toOps st 2 0 C h2_C,
@@ -1186,16 +1175,16 @@ theorem epLoDbl_ops_match (cmdLo : BitVec 32)
         show (st 2).getD (25 + i) 0#32 = Gneg.getD i 0#32 from by
           rw [show 25 + i = 24 + (i + 1) by omega, h2_Gn (i + 1) (by omega), hRotS hGn i hi]]
     rw [hLoop]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 3 = (epLoDblSpec.ops 3).map (SymOp.toBioIoOp st) from hbEpoch_ops ..,
       epLoDblSpec_ops]
     unfold epLoDblOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h30,
-      show (1#32 <<< (9 : Fin 10).val : BitVec 32) = 512#32 from rfl,
+      show (1#32 <<< (9 : Fin 10).val : W32) = 512#32 from rfl,
       show (1#24 <<< (9 : Fin 10).val : BitVec 24) = 512#24 from rfl,
-      show (1#32 <<< (0 : Fin 10).val : BitVec 32) = 1#32 from rfl,
+      show (1#32 <<< (0 : Fin 10).val : W32) = 1#32 from rfl,
       show (1#24 <<< (0 : Fin 10).val : BitVec 24) = 1#24 from rfl,
-      show (1#32 <<< (1 : Fin 10).val : BitVec 32) = 2#32 from rfl,
+      show (1#32 <<< (1 : Fin 10).val : W32) = 2#32 from rfl,
       show (1#24 <<< (1 : Fin 10).val : BitVec 24) = 2#24 from rfl,
       show bitsMask24 [3] = 8#24 from rfl]
     rw [show (symRangePush 2 0 8).map (SymOp.toBioIoOp st) = pushOps 2 C from
@@ -1230,10 +1219,10 @@ theorem epLoDbl_ops_match (cmdLo : BitVec 32)
         show (st 3).getD (18 + i) 0#32 = H'.getD i 0#32 from by
           rw [show 18 + i = 17 + (i + 1) by omega, h3_H' (i + 1) (by omega), hRotS hH' i hi]]
     rw [hL1, hL2]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
 
-theorem epHi_ops_match (cmdHi : BitVec 32)
-    (X Y M0 M1 E H C F G : List (BitVec 32))
+theorem epHi_ops_match (cmdHi : W32)
+    (X Y M0 M1 E H C F G : L32)
     (hX : X.length = 8) (hY : Y.length = 8) (hM0 : M0.length = 8) (hM1 : M1.length = 8)
     (hE : E.length = 8) (hH : H.length = 8) (hC : C.length = 8) (hF : F.length = 8)
     (hG : G.length = 8) :
@@ -1299,9 +1288,9 @@ theorem epHi_ops_match (cmdHi : BitVec 32)
   · rw [show ep.ops 0 = (epHiSpec.ops 0).map (SymOp.toBioIoOp st) from hbEpoch_ops .., epHiSpec_ops]
     unfold epHiOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h00,
-      show (1#32 <<< (6 : Fin 10).val : BitVec 32) = 64#32 from rfl,
+      show (1#32 <<< (6 : Fin 10).val : W32) = 64#32 from rfl,
       show (1#24 <<< (6 : Fin 10).val : BitVec 24) = 64#24 from rfl,
-      show (1#32 <<< (2 : Fin 10).val : BitVec 32) = 4#32 from rfl,
+      show (1#32 <<< (2 : Fin 10).val : W32) = 4#32 from rfl,
       show (1#24 <<< (2 : Fin 10).val : BitVec 24) = 4#24 from rfl,
       show bitsMask24 [0] = 1#24 from rfl, show bitsMask24 [4] = 16#24 from rfl]
     rw [show (symSwap 1 0 1 1 8).map (SymOp.toBioIoOp st) = swapOps 1 0 (rot7 X) (rot7 Y) from
@@ -1312,13 +1301,13 @@ theorem epHi_ops_match (cmdHi : BitVec 32)
         hE ▸ symRangePush_toOps st 0 17 E h0_E,
       show (symRangePop 2 8 8).map (SymOp.toBioIoOp st) = popOps 2 F from
         hF ▸ symRangePop_toOps st 2 8 F h2_F]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 1 = (epHiSpec.ops 1).map (SymOp.toBioIoOp st) from hbEpoch_ops .., epHiSpec_ops]
     unfold epHiOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h10,
-      show (1#32 <<< (7 : Fin 10).val : BitVec 32) = 128#32 from rfl,
+      show (1#32 <<< (7 : Fin 10).val : W32) = 128#32 from rfl,
       show (1#24 <<< (7 : Fin 10).val : BitVec 24) = 128#24 from rfl,
-      show (1#32 <<< (8 : Fin 10).val : BitVec 32) = 256#32 from rfl,
+      show (1#32 <<< (8 : Fin 10).val : W32) = 256#32 from rfl,
       show (1#24 <<< (8 : Fin 10).val : BitVec 24) = 256#24 from rfl,
       show bitsMask24 [1] = 2#24 from rfl, show bitsMask24 [5] = 32#24 from rfl]
     rw [show (symSwap 0 1 1 1 8).map (SymOp.toBioIoOp st) = swapOps 0 1 (rot7 Y) (rot7 X) from
@@ -1329,17 +1318,17 @@ theorem epHi_ops_match (cmdHi : BitVec 32)
         hH ▸ symRangePush_toOps st 1 17 H h1_H,
       show (symRangePop 3 1 8).map (SymOp.toBioIoOp st) = popOps 3 G from
         hG ▸ symRangePop_toOps st 3 1 G h3_G]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 2 = (epHiSpec.ops 2).map (SymOp.toBioIoOp st) from hbEpoch_ops .., epHiSpec_ops]
     unfold epHiOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h00, h10, h30,
       show bitsMask24 [6, 7, 9] = 704#24 from rfl, show bitsMask24 [2] = 4#24 from rfl,
       show bitsMask24 [8] = 256#24 from rfl,
-      show (1#32 <<< (4 : Fin 10).val : BitVec 32) = 16#32 from rfl,
+      show (1#32 <<< (4 : Fin 10).val : W32) = 16#32 from rfl,
       show (1#24 <<< (4 : Fin 10).val : BitVec 24) = 16#24 from rfl,
-      show (1#32 <<< (5 : Fin 10).val : BitVec 32) = 32#32 from rfl,
+      show (1#32 <<< (5 : Fin 10).val : W32) = 32#32 from rfl,
       show (1#24 <<< (5 : Fin 10).val : BitVec 24) = 32#24 from rfl,
-      show (1#32 <<< (3 : Fin 10).val : BitVec 32) = 8#32 from rfl,
+      show (1#32 <<< (3 : Fin 10).val : W32) = 8#32 from rfl,
       show (1#24 <<< (3 : Fin 10).val : BitVec 24) = 8#24 from rfl]
     rw [show (symRangePop 2 0 8).map (SymOp.toBioIoOp st) = popOps 2 C from
         hC ▸ symRangePop_toOps st 2 0 C h2_C,
@@ -1347,15 +1336,15 @@ theorem epHi_ops_match (cmdHi : BitVec 32)
         hF ▸ symRangePush_toOps st 2 8 F h2_F,
       show (symRangePush 3 1 8).map (SymOp.toBioIoOp st) = pushOps 3 G from
         hG ▸ symRangePush_toOps st 3 1 G h3_G]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 3 = (epHiSpec.ops 3).map (SymOp.toBioIoOp st) from hbEpoch_ops .., epHiSpec_ops]
     unfold epHiOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h30,
-      show (1#32 <<< (9 : Fin 10).val : BitVec 32) = 512#32 from rfl,
+      show (1#32 <<< (9 : Fin 10).val : W32) = 512#32 from rfl,
       show (1#24 <<< (9 : Fin 10).val : BitVec 24) = 512#24 from rfl,
-      show (1#32 <<< (0 : Fin 10).val : BitVec 32) = 1#32 from rfl,
+      show (1#32 <<< (0 : Fin 10).val : W32) = 1#32 from rfl,
       show (1#24 <<< (0 : Fin 10).val : BitVec 24) = 1#24 from rfl,
-      show (1#32 <<< (1 : Fin 10).val : BitVec 32) = 2#32 from rfl,
+      show (1#32 <<< (1 : Fin 10).val : W32) = 2#32 from rfl,
       show (1#24 <<< (1 : Fin 10).val : BitVec 24) = 2#24 from rfl,
       show bitsMask24 [3] = 8#24 from rfl]
     rw [show (symRangePush 2 0 8).map (SymOp.toBioIoOp st) = pushOps 2 C from
@@ -1364,10 +1353,10 @@ theorem epHi_ops_match (cmdHi : BitVec 32)
         hE ▸ symRangePop_toOps st 0 17 E h0_E,
       show (symRangePop 1 17 8).map (SymOp.toBioIoOp st) = popOps 1 H from
         hH ▸ symRangePop_toOps st 1 17 H h1_H]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
 
-theorem epLoFinal_ops_match (cmdLo : BitVec 32)
-    (X Y M0 M1 C F G : List (BitVec 32))
+theorem epLoFinal_ops_match (cmdLo : W32)
+    (X Y M0 M1 C F G : L32)
     (hX : X.length = 8) (hY : Y.length = 8) (hM0 : M0.length = 8) (hM1 : M1.length = 8)
     (hC : C.length = 8) (hF : F.length = 8) (hG : G.length = 8) :
     let ep := mkEpLoFinal cmdLo X Y M0 M1 C F G hX hY hM0 hM1 hC hF hG
@@ -1424,9 +1413,9 @@ theorem epLoFinal_ops_match (cmdLo : BitVec 32)
       epLoFinalSpec_ops]
     unfold epLoFinalOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h00,
-      show (1#32 <<< (6 : Fin 10).val : BitVec 32) = 64#32 from rfl,
+      show (1#32 <<< (6 : Fin 10).val : W32) = 64#32 from rfl,
       show (1#24 <<< (6 : Fin 10).val : BitVec 24) = 64#24 from rfl,
-      show (1#32 <<< (2 : Fin 10).val : BitVec 32) = 4#32 from rfl,
+      show (1#32 <<< (2 : Fin 10).val : W32) = 4#32 from rfl,
       show (1#24 <<< (2 : Fin 10).val : BitVec 24) = 4#24 from rfl,
       show bitsMask24 [4] = 16#24 from rfl]
     rw [show (symSwap 1 0 1 1 8).map (SymOp.toBioIoOp st) = swapOps 1 0 (rot7 X) (rot7 Y) from
@@ -1435,14 +1424,14 @@ theorem epLoFinal_ops_match (cmdLo : BitVec 32)
         hrM0 ▸ symSwap_toOps st 1 0 9 9 (rot7 M0) (rot7 M1) (by omega) h1_M0 h0_M1,
       show (symRangePop 2 8 8).map (SymOp.toBioIoOp st) = popOps 2 F from
         hF ▸ symRangePop_toOps st 2 8 F h2_F]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 1 = (epLoFinalSpec.ops 1).map (SymOp.toBioIoOp st) from hbEpoch_ops ..,
       epLoFinalSpec_ops]
     unfold epLoFinalOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h10,
-      show (1#32 <<< (7 : Fin 10).val : BitVec 32) = 128#32 from rfl,
+      show (1#32 <<< (7 : Fin 10).val : W32) = 128#32 from rfl,
       show (1#24 <<< (7 : Fin 10).val : BitVec 24) = 128#24 from rfl,
-      show (1#32 <<< (8 : Fin 10).val : BitVec 32) = 256#32 from rfl,
+      show (1#32 <<< (8 : Fin 10).val : W32) = 256#32 from rfl,
       show (1#24 <<< (8 : Fin 10).val : BitVec 24) = 256#24 from rfl,
       show bitsMask24 [5] = 32#24 from rfl]
     rw [show (symSwap 0 1 1 1 8).map (SymOp.toBioIoOp st) = swapOps 0 1 (rot7 Y) (rot7 X) from
@@ -1451,16 +1440,16 @@ theorem epLoFinal_ops_match (cmdLo : BitVec 32)
         hrM1 ▸ symSwap_toOps st 0 1 9 9 (rot7 M1) (rot7 M0) (by omega) h0_M1 h1_M0,
       show (symRangePop 3 1 8).map (SymOp.toBioIoOp st) = popOps 3 G from
         hG ▸ symRangePop_toOps st 3 1 G h3_G]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 2 = (epLoFinalSpec.ops 2).map (SymOp.toBioIoOp st) from hbEpoch_ops ..,
       epLoFinalSpec_ops]
     unfold epLoFinalOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h00, h10, h30,
       show bitsMask24 [6, 7, 9] = 704#24 from rfl, show bitsMask24 [2] = 4#24 from rfl,
       show bitsMask24 [8] = 256#24 from rfl,
-      show (1#32 <<< (4 : Fin 10).val : BitVec 32) = 16#32 from rfl,
+      show (1#32 <<< (4 : Fin 10).val : W32) = 16#32 from rfl,
       show (1#24 <<< (4 : Fin 10).val : BitVec 24) = 16#24 from rfl,
-      show (1#32 <<< (5 : Fin 10).val : BitVec 32) = 32#32 from rfl,
+      show (1#32 <<< (5 : Fin 10).val : W32) = 32#32 from rfl,
       show (1#24 <<< (5 : Fin 10).val : BitVec 24) = 32#24 from rfl]
     rw [show (symRangePop 2 0 8).map (SymOp.toBioIoOp st) = popOps 2 C from
         hC ▸ symRangePop_toOps st 2 0 C h2_C,
@@ -1468,18 +1457,18 @@ theorem epLoFinal_ops_match (cmdLo : BitVec 32)
         hF ▸ symRangePush_toOps st 2 8 F h2_F,
       show (symRangePush 3 1 8).map (SymOp.toBioIoOp st) = pushOps 3 G from
         hG ▸ symRangePush_toOps st 3 1 G h3_G]
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
+    simp_app
   · rw [show ep.ops 3 = (epLoFinalSpec.ops 3).map (SymOp.toBioIoOp st) from hbEpoch_ops ..,
       epLoFinalSpec_ops]
     unfold epLoFinalOps symEvWC
     simp only [List.map_append, List.map_cons, List.map_nil, SymOp.toBioIoOp, h30,
-      show (1#32 <<< (9 : Fin 10).val : BitVec 32) = 512#32 from rfl,
+      show (1#32 <<< (9 : Fin 10).val : W32) = 512#32 from rfl,
       show (1#24 <<< (9 : Fin 10).val : BitVec 24) = 512#24 from rfl]
     rw [show (symRangePush 2 0 8).map (SymOp.toBioIoOp st) = pushOps 2 C from
         hC ▸ symRangePush_toOps st 2 0 C h2_C]
     simp only [List.cons_append, List.nil_append]
 
-theorem commProj_c0SgPushX17 (ws : List (BitVec 32)) :
+theorem commProj_c0SgPushX17 (ws : L32) :
     commProj (c0SgPushX17Tr ws) = pushOps 1 ws := by
   unfold c0SgPushX17Tr pushOps
   rw [commProj_flatten_map]
@@ -1487,7 +1476,7 @@ theorem commProj_c0SgPushX17 (ws : List (BitVec 32)) :
   | nil => rfl
   | cons w r ih => simp only [List.map_cons, List.flatten_cons, ih]; rfl
 
-theorem commProj_c1E0Fwd (ws : List (BitVec 32)) :
+theorem commProj_c1E0Fwd (ws : L32) :
     commProj (c1E0FwdTr ws) = (ws.map fun w => [BioIoOp.fifoPop 1 w, .fifoPush 0 w]).flatten := by
   unfold c1E0FwdTr
   rw [commProj_flatten_map]
@@ -1495,8 +1484,8 @@ theorem commProj_c1E0Fwd (ws : List (BitVec 32)) :
   | nil => rfl
   | cons w r ih => simp only [List.map_cons, List.flatten_cons, ih]; rfl
 
-private theorem ed4SgLoop_sg3_len (k : Nat) (m f0 g0 : BitVec 32)
-    (f g d e : List (BitVec 32)) :
+private theorem ed4SgLoop_sg3_len (k : Nat) (m f0 g0 : W32)
+    (f g d e : L32) :
     (ed4SgLoop k m f0 g0 f g d e).2.2.2.2.length = k := by
   induction k generalizing m f0 g0 f g d e with
   | zero => rfl
@@ -1506,7 +1495,7 @@ private theorem ed4SgLoop_sg3_len (k : Nat) (m f0 g0 : BitVec 32)
     rw [List.length_cons, ih]
 
 private theorem c0SgLoopTr_cons_of_ne_nil (sg : C0SgRoundIn) {rs : List C0SgRoundIn} (hne : rs ≠ [])
-    (d e : List (BitVec 32)) :
+    (d e : L32) :
     c0SgLoopTr (sg :: rs) d e =
       [(0x72a#32, .pure), (0x72c#32, .evSet 16#24),
        (0x72e#32, .fifoPop 0 sg.u), (0x730#32, .fifoPop 0 sg.v),
@@ -1525,15 +1514,15 @@ private theorem c0SgLoopTr_cons_of_ne_nil (sg : C0SgRoundIn) {rs : List C0SgRoun
 
 private theorem c0SgLoopEval_cons_of_ne_nil (sg : C0SgRoundIn) {rs : List C0SgRoundIn} (hne : rs ≠
     [])
-    (d e : List (BitVec 32)) :
+    (d e : L32) :
     c0SgLoopEval (sg :: rs) d e = c0SgLoopEval rs (sgUpdateDeBv sg.u sg.v d e) sg.eNext := by
   cases rs with
   | nil => exact absurd rfl hne
   | cons _ _ => rfl
 
-theorem sgLoop_comm_match (st : FifoId → List (BitVec 32)) :
-    ∀ (k : Nat) (o0 o1 o2 o3 : Nat) (m f0 g0 : BitVec 32)
-      (f g d e : List (BitVec 32)) (u20 v20 : BitVec 32),
+theorem sgLoop_comm_match (st : FifoId → L32) :
+    ∀ (k : Nat) (o0 o1 o2 o3 : Nat) (m f0 g0 : W32)
+      (f g d e : L32) (u20 v20 : W32),
       d.length = 8 → e.length = 8 →
       let (s0, s1, s2, s3) := sgStreamsAux k m f0 g0 f g d e
       (∀ i, i < s0.length → (st 0).getD (o0 + i) 0#32 = s0.getD i 0#32) →
@@ -1616,14 +1605,12 @@ theorem sgLoop_comm_match (st : FifoId → List (BitVec 32)) :
         dsimp only
         intro i hi
         have h := hs0 (10 + i) (by
-          simp only [List.length_append, List.length_cons,
-            List.length_nil]; change 10 + i < 2 + e'.length + r0.length; omega)
+          simp_len; change 10 + i < 2 + e'.length + r0.length; omega)
         rw [show o0 + (10 + i) = o0 + 10 + i by omega] at h
         rw [h, getD_append_right (by
-          simp only [List.length_append, List.length_cons,
-            List.length_nil]; change 2 + e'.length ≤ 10 + i; omega)]
+          simp_len; change 2 + e'.length ≤ 10 + i; omega)]
         congr 1
-        simp only [List.length_append, List.length_cons, List.length_nil]
+        simp_len
         change 10 + i - (2 + e'.length) = i
         omega)
       (by
@@ -1631,14 +1618,12 @@ theorem sgLoop_comm_match (st : FifoId → List (BitVec 32)) :
         dsimp only
         intro i hi
         have h := hs1 (10 + i) (by
-          simp only [List.length_append, List.length_cons,
-            List.length_nil]; change 10 + i < 2 + d'.length + r1.length; omega)
+          simp_len; change 10 + i < 2 + d'.length + r1.length; omega)
         rw [show o1 + (10 + i) = o1 + 10 + i by omega] at h
         rw [h, getD_append_right (by
-          simp only [List.length_append, List.length_cons,
-            List.length_nil]; change 2 + d'.length ≤ 10 + i; omega)]
+          simp_len; change 2 + d'.length ≤ 10 + i; omega)]
         congr 1
-        simp only [List.length_append, List.length_cons, List.length_nil]
+        simp_len
         change 10 + i - (2 + d'.length) = i
         omega)
       (by
@@ -1646,7 +1631,7 @@ theorem sgLoop_comm_match (st : FifoId → List (BitVec 32)) :
         dsimp only
         intro i hi
         have h := hs2 (2 + i) (by
-          simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+          simp_len; omega)
         rw [show o2 + (2 + i) = o2 + 2 + i by omega] at h
         rw [h, getD_append_right (by simp only [List.length_cons, List.length_nil]; omega)]
         simp only [List.length_cons, List.length_nil, show 2 + i - 2 = i by omega])
@@ -1655,7 +1640,7 @@ theorem sgLoop_comm_match (st : FifoId → List (BitVec 32)) :
         dsimp only
         intro i hi
         have h := hs3 (4 + i) (by
-          simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+          simp_len; omega)
         rw [show o3 + (4 + i) = o3 + 4 + i by omega] at h
         rw [h, getD_append_right (by simp only [List.length_cons, List.length_nil]; omega)]
         simp only [List.length_cons, List.length_nil, show 4 + i - 4 = i by omega])
@@ -1664,48 +1649,46 @@ theorem sgLoop_comm_match (st : FifoId → List (BitVec 32)) :
     rw [hsgR] at hRec
     dsimp only at hRec
     have hu0 : (st 0).getD o0 0#32 = u := by
-      have h := hs0 0 (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      have h := hs0 0 (by simp_len; omega)
       simpa only [Nat.add_zero, List.cons_append, List.getD_cons_zero] using h
     have hv0 : (st 0).getD (o0 + 1) 0#32 = v := by
-      have h := hs0 1 (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      have h := hs0 1 (by simp_len; omega)
       simpa only [List.cons_append, List.getD_cons_succ, List.getD_cons_zero] using h
     have he0 : ∀ i, i < e'.length → (st 0).getD (o0 + 2 + i) 0#32 = e'.getD i 0#32 := fun i hi => by
       have h := hs0 (2 + i) (by
-        simp only [List.length_append, List.length_cons,
-          List.length_nil]; change 2 + i < 2 + e'.length + r0.length; omega)
+        simp_len; change 2 + i < 2 + e'.length + r0.length; omega)
       rw [show o0 + (2 + i) = o0 + 2 + i by omega] at h
       rw [h]
       exact getD_slice_mid [u, v] e' r0 i hi
     have hq1 : (st 1).getD o1 0#32 = q := by
-      have h := hs1 0 (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      have h := hs1 0 (by simp_len; omega)
       simpa only [Nat.add_zero, List.cons_append, List.getD_cons_zero] using h
     have hr1 : (st 1).getD (o1 + 1) 0#32 = r := by
-      have h := hs1 1 (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      have h := hs1 1 (by simp_len; omega)
       simpa only [List.cons_append, List.getD_cons_succ, List.getD_cons_zero] using h
     have hd1 : ∀ i, i < d'.length → (st 1).getD (o1 + 2 + i) 0#32 = d'.getD i 0#32 := fun i hi => by
       have h := hs1 (2 + i) (by
-        simp only [List.length_append, List.length_cons,
-          List.length_nil]; change 2 + i < 2 + d'.length + r1.length; omega)
+        simp_len; change 2 + i < 2 + d'.length + r1.length; omega)
       rw [show o1 + (2 + i) = o1 + 2 + i by omega] at h
       rw [h]
       exact getD_slice_mid [q, r] d' r1 i hi
     have hf02 : (st 2).getD o2 0#32 = f0' := by
-      have h := hs2 0 (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      have h := hs2 0 (by simp_len; omega)
       simpa only [Nat.add_zero, List.cons_append, List.getD_cons_zero] using h
     have hg02 : (st 2).getD (o2 + 1) 0#32 = g0' := by
-      have h := hs2 1 (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      have h := hs2 1 (by simp_len; omega)
       simpa only [List.cons_append, List.getD_cons_succ, List.getD_cons_zero] using h
     have hu3 : (st 3).getD o3 0#32 = u := by
-      have h := hs3 0 (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      have h := hs3 0 (by simp_len; omega)
       simpa only [Nat.add_zero, List.cons_append, List.getD_cons_zero] using h
     have hv3 : (st 3).getD (o3 + 1) 0#32 = v := by
-      have h := hs3 1 (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      have h := hs3 1 (by simp_len; omega)
       simpa only [List.cons_append, List.getD_cons_succ, List.getD_cons_zero] using h
     have hq3 : (st 3).getD (o3 + 2) 0#32 = q := by
-      have h := hs3 2 (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      have h := hs3 2 (by simp_len; omega)
       simpa only [List.cons_append, List.getD_cons_succ, List.getD_cons_zero] using h
     have hr3 : (st 3).getD (o3 + 3) 0#32 = r := by
-      have h := hs3 3 (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
+      have h := hs3 3 (by simp_len; omega)
       simpa only [List.cons_append, List.getD_cons_succ, List.getD_cons_zero] using h
     have hRangeSucc : ∀ {α : Type} (fn : Nat → List α),
         ((List.range (k + 1)).map fn).flatten =
@@ -1745,8 +1728,7 @@ theorem sgLoop_comm_match (st : FifoId → List (BitVec 32)) :
           hd' ▸ symRangePush_toOps st 1 (o1 + 2) d' hd1,
         show (symRangePop 0 (o0 + 2) 8).map (SymOp.toBioIoOp st) = popOps 0 e' from
           he' ▸ symRangePop_toOps st 0 (o0 + 2) e' he0]
-      simp only [commProj_cons_pure, commProj_cons_evSet, commProj_cons_pop, commProj_nil,
-        List.append_assoc, List.cons_append, List.nil_append]
+      simp_app [commProj_cons_pure, commProj_cons_evSet, commProj_cons_pop, commProj_nil]
       rfl
     · rw [hRangeSucc, List.map_append]
       have hShift :
@@ -1764,9 +1746,9 @@ theorem sgLoop_comm_match (st : FifoId → List (BitVec 32)) :
           show o1 + 2 + 10 * (j + 1) = o1 + 10 + 2 + 10 * j by omega,
           show o0 + 2 + 10 * (j + 1) = o0 + 10 + 2 + 10 * j by omega]
       rw [hShift]
-      simp only [c1SgLoopTr, c1SgIterTr, commProj_append, commProj_sgDe, commProj_purePcs,
-        commProj_c1PopX17, commProj_flatten_map, List.map_append, List.map_cons, List.map_nil,
-        SymOp.toBioIoOp, hq1, hr1, Nat.mul_zero, Nat.add_zero, List.append_nil]
+      simp_map [c1SgLoopTr, c1SgIterTr, commProj_append, commProj_sgDe, commProj_purePcs,
+        commProj_c1PopX17, commProj_flatten_map, SymOp.toBioIoOp, hq1, hr1, Nat.mul_zero,
+        Nat.add_zero, List.append_nil]
       rw [show (symRangePop 1 (o1 + 2) 8).map (SymOp.toBioIoOp st) = popOps 1 d' from
           hd' ▸ symRangePop_toOps st 1 (o1 + 2) d' hd1,
         show (symRangePush 0 (o0 + 2) 8).map (SymOp.toBioIoOp st) = pushOps 0 e' from
@@ -1778,8 +1760,7 @@ theorem sgLoop_comm_match (st : FifoId → List (BitVec 32)) :
         | nil => rfl
         | cons w r ih => simp only [List.map_cons, List.flatten_cons, ih]; rfl
       rw [hP]
-      simp only [commProj_cons_pure, commProj_cons_pop, commProj_nil,
-        List.append_assoc, List.cons_append, List.nil_append]
+      simp_app [commProj_cons_pure, commProj_cons_pop, commProj_nil]
       rfl
     · rw [hRangeSucc, List.map_append]
       have hShift :
@@ -1808,7 +1789,7 @@ theorem sgLoop_comm_match (st : FifoId → List (BitVec 32)) :
         commProj_c2DivstepsHalf, List.append_nil, List.nil_append, symEvWC, List.map_append,
         List.map_cons, List.map_nil, SymOp.toBioIoOp, Nat.mul_zero, Nat.add_zero,
         hu3, hv3, hq3, hr3, hq1, hr1, hu0, hv0, hf02, hg02,
-        show (1#32 <<< (4 : Fin 10).val : BitVec 32) = 16#32 from rfl,
+        show (1#32 <<< (4 : Fin 10).val : W32) = 16#32 from rfl,
         show (1#24 <<< (4 : Fin 10).val : BitVec 24) = 16#24 from rfl]
       rfl
     · rw [hRangeSucc, List.map_append]

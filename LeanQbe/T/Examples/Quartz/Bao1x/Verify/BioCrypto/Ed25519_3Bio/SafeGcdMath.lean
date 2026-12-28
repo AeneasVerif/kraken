@@ -9,20 +9,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SwarDivstepMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SgUpdateDeMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.SafeGcdConvergence
 
-/-!
-# SafeGCD Pure-BitVec Evaluators & Arithmetic Proofs (`Ed25519_3Bio.SafeGcdMath`)
-
-Pure `BitVec 32` reference models and exact arithmetic proofs (`<= std3`, zero Kraken) for the
-3-core SafeGCD subroutines:
-1. `sgLimb0` (C1 `sg_limb0_reg`: register-resident 30-bit shifted low-limb predictor).
-2. `divstepsN_bv32` (C2 `divsteps_n` for `nBlocks ∈ {2, 3}`, i.e. 20 or 30 divsteps) bridging
-   directly to `SwarDivstepMath.mDivstep2N` and `Concurrency.divstep2Iter`.
-3. `limbsSigned` & `sgUpdateFg` (C1 `sg_update_fg` / `sg_update_fg8` for arbitrary `n ≥ 1`),
-   plus `limbsSigned_take_of_bounds` justifying progressive limb-count shrinking.
-4. `sgUpdateDeBv` (C0 single-pass `b30`-centered `sg_update_de`), bridging directly to
-   `SgUpdateDeMath.sgUpdateDe` and `sgDeBound`.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -36,7 +22,7 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio (bv32_add_carr
 
 /-! ## 1. Signed-Unsigned / Signed Multiply-High & C1 `sg_limb0_reg` (`sgLimb0`) -/
 
-theorem bv32Mulhsu_exact (a b : BitVec 32) :
+theorem bv32Mulhsu_exact (a b : W32) :
     ((a * b).toNat : Int) + 2 ^ 32 * (bv32Mulhsu a b).toInt = a.toInt * (b.toNat : Int) := by
   have ha := a.le_toInt
   have ha' := a.toInt_lt
@@ -88,7 +74,7 @@ theorem bv32Mulhsu_exact (a b : BitVec 32) :
   unfold bv32Mulhsu
   rw [hlo, hsplit, hmul]
 
-theorem bv32Mulh_exact (a b : BitVec 32) :
+theorem bv32Mulh_exact (a b : W32) :
     ((a * b).toNat : Int) + 2 ^ 32 * (bv32Mulh a b).toInt = a.toInt * b.toInt := by
   have ha := a.le_toInt
   have ha' := a.toInt_lt
@@ -121,7 +107,7 @@ theorem bv32Mulh_exact (a b : BitVec 32) :
     simp only [BitVec.toInt_eq_toNat_cond, BitVec.extractLsb', BitVec.toNat_ofNat,
       Nat.shiftRight_eq_div_pow, Nat.mod_eq_of_lt (by omega : p.toNat / 2 ^ 32 < 2 ^ 32)]
     split <;> split <;> omega
-  have hse : ∀ x : BitVec 32, (x.signExtend 64).toNat % 2 ^ 32 = x.toNat := by
+  have hse : ∀ x : W32, (x.signExtend 64).toNat % 2 ^ 32 = x.toNat := by
     intro x
     have h1 : (x.signExtend 64).setWidth 32 = x := by
       apply BitVec.eq_of_getLsbD_eq
@@ -137,15 +123,14 @@ theorem bv32Mulh_exact (a b : BitVec 32) :
   unfold bv32Mulh
   rw [hlo, hsplit, hmul]
 
-/-- Exact BitVec model of C1's `sg_limb0_reg`. -/
-def sgLimb0 (u v f0 f1 g0 g1 : BitVec 32) : BitVec 32 :=
+def sgLimb0 (u v f0 f1 g0 g1 : W32) : W32 :=
   let a5a := u * f0
   let gpa := bv32Mulhsu u f0
   let a3a := v * g0
   let tpa := bv32Mulhsu v g0
   let a5b := a5a + a3a
   let gpb := gpa + tpa
-  let c : BitVec 32 := if a5b.ult a3a then 1#32 else 0#32
+  let c : W32 := if a5b.ult a3a then 1#32 else 0#32
   let lo := a5b.ushiftRight 30
   let gpc := gpb + c
   let hi := u * f1 + v * g1 + gpc
@@ -209,7 +194,7 @@ private theorem sgLimb0_mul_emod (q : Int) :
       _ = 2 ^ 62 := by decide
   exact Int.emod_eq_of_lt hb1 hb2
 
-private theorem bv32_splice_lo4 (hi lo : BitVec 32) (hlo : lo.toNat < 4) :
+private theorem bv32_splice_lo4 (hi lo : W32) (hlo : lo.toNat < 4) :
     ((hi <<< 2) ||| lo).toNat = (hi.toNat % 2 ^ 30) * 4 + lo.toNat := by
   have hand : (hi <<< 2) &&& lo = 0#32 := by
     apply BitVec.eq_of_getLsbD_eq
@@ -231,8 +216,7 @@ private theorem bv32_splice_lo4 (hi lo : BitVec 32) (hlo : lo.toNat < 4) :
   have hhiLt := hi.isLt
   omega
 
-/-- Exact mod-`2^32` correctness of `sgLimb0`: matches `((u*f + v*g) / 2^30) % 2^32`. -/
-theorem sgLimb0_exact (u v f0 f1 g0 g1 : BitVec 32) (f g : Int)
+theorem sgLimb0_exact (u v f0 f1 g0 g1 : W32) (f g : Int)
     (hf : f % (2 ^ 62 : Int) = ((f0.toNat + 2 ^ 32 * f1.toNat : Nat) : Int) % (2 ^ 62 : Int))
     (hg : g % (2 ^ 62 : Int) = ((g0.toNat + 2 ^ 32 * g1.toNat : Nat) : Int) % (2 ^ 62 : Int))
     (hdvd : (2 ^ 30 : Int) ∣ (u.toInt * f + v.toInt * g)) :
@@ -261,7 +245,7 @@ theorem sgLimb0_exact (u v f0 f1 g0 g1 : BitVec 32) (f g : Int)
       (u.toInt * (f1.toNat : Int) + v.toInt * (g1.toNat : Int) +
         (bv32Mulhsu u f0).toInt + (bv32Mulhsu v g0).toInt +
         (if (u * f0 + v * g0).ult (v * g0) then 1 else 0 : Int)) % (2 ^ 30 : Int) := by
-    have hbv : ∀ x : BitVec 32, (x.toNat : Int) % (2 ^ 30 : Int) = x.toInt % (2 ^ 30 : Int) := by
+    have hbv : ∀ x : W32, (x.toNat : Int) % (2 ^ 30 : Int) = x.toInt % (2 ^ 30 : Int) := by
       intro x
       rw [BitVec.toInt_eq_toNat_cond]
       split
@@ -269,7 +253,7 @@ theorem sgLimb0_exact (u v f0 f1 g0 g1 : BitVec 32) (f g : Int)
       · have : (x.toNat : Int) - (2 ^ 32 : Int) = (x.toNat : Int) + (2 ^ 30 : Int) * (-4) := by
           omega
         rw [show ((2 ^ 32 : Nat) : Int) = (2 ^ 32 : Int) from rfl, this, Int.add_mul_emod_self_left]
-    have hmulMod : ∀ x y : BitVec 32,
+    have hmulMod : ∀ x y : W32,
         ((x * y).toNat : Int) % (2 ^ 30 : Int) = (x.toInt * (y.toNat : Int)) % (2 ^ 30 : Int) := by
       intro x y
       have h1 : ((x * y).toNat : Int) % (2 ^ 30 : Int) =
@@ -277,14 +261,14 @@ theorem sgLimb0_exact (u v f0 f1 g0 g1 : BitVec 32) (f g : Int)
         simp only [BitVec.toNat_mul, Int.natCast_emod]
         exact Int.emod_emod_of_dvd _ ⟨4, by decide⟩
       rw [h1, Int.natCast_mul, Int.mul_emod, hbv x, ← Int.mul_emod]
-    have haddMod : ∀ x y : BitVec 32,
+    have haddMod : ∀ x y : W32,
         ((x + y).toNat : Int) % (2 ^ 30 : Int) =
           ((x.toNat : Int) + (y.toNat : Int)) % (2 ^ 30 : Int) := by
       intro x y
       simp only [BitVec.toNat_add, Int.natCast_emod, Int.natCast_add]
       exact Int.emod_emod_of_dvd _ ⟨4, by decide⟩
     have hcMod : ((if (u * f0 +
-      v * g0).ult (v * g0) then (1#32 : BitVec 32) else 0#32).toNat : Int) =
+      v * g0).ult (v * g0) then (1#32 : W32) else 0#32).toNat : Int) =
         if (u * f0 + v * g0).ult (v * g0) then 1 else 0 := by split <;> rfl
     have hstep1 := haddMod (u * f1 + v * g1) (bv32Mulhsu u f0 + bv32Mulhsu v g0 +
       if (u * f0 + v * g0).ult (v * g0) then 1#32 else 0#32)
@@ -365,9 +349,8 @@ theorem sgLimb0_exact (u v f0 f1 g0 g1 : BitVec 32) (f g : Int)
 
 /-! ## 2. C2 `divsteps_n` (`divstepsN_bv32`) & Bridge to `divstep2Iter` -/
 
-/-- Exact `BitVec 32` model of C2's `divsteps_n` (two `5 * nBlocks`-step SWAR halves + 2×2 mul). -/
-def divstepsN_bv32 (nBlocks : Nat) (m f0 g0 : BitVec 32) :
-    BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 :=
+def divstepsN_bv32 (nBlocks : Nat) (m f0 g0 : W32) :
+    W32 × W32 × W32 × W32 × W32 :=
   let h1 := divstepsSwarHalf (5 * nBlocks) m f0 g0
   let h2 := divstepsSwarHalf (5 * nBlocks) h1.m h1.f0 h1.g0
   let u := h2.u * h1.u + h2.v * h1.q
@@ -384,7 +367,6 @@ private theorem divstepMat_mul_assoc (A B C : DivstepMat) :
   simp only [DivstepMat.mul, DivstepMat.mk.injEq]
   grind
 
-/-- Exact correspondence between `SwarDivstepMath.byDivstep2N` and `Concurrency.divstep2Iter`. -/
 theorem byDivstep2N_eq_divstep2Iter (k : Nat) (d f g : Int) :
     let s := byDivstep2N k ⟨d, f, g, SwarMat.id⟩
     let (dk, fk, gk, m) := divstep2Iter k d f g
@@ -492,10 +474,9 @@ theorem byDivstep2N_eq_divstep2Iter (k : Nat) (d f g : Int) :
     rw [divstepMat_mul_assoc]
     exact hrec
 
-/-- Soundness of `divstepsN_bv32` for `nBlocks ∈ {1, 2, 3}` (covers 30-step & 20-step rounds). -/
 theorem divstepsN_bv32_sound (nBlocks : Nat) (hb1 : 1 ≤ nBlocks) (hb3 : nBlocks ≤ 3)
     (m f g : Int) (hm_lo : -(2 ^ 29 : Int) ≤ m) (hm_hi : m ≤ (2 ^ 29 : Int))
-    (f0 g0 : BitVec 32)
+    (f0 g0 : W32)
     (hf0 : (f0.toNat : Int) % (2 ^ (10 * nBlocks) : Int) = f % (2 ^ (10 * nBlocks) : Int))
     (hg0 : (g0.toNat : Int) % (2 ^ (10 * nBlocks) : Int) = g % (2 ^ (10 * nBlocks) : Int)) :
     let s' := mDivstep2N (10 * nBlocks) ⟨m, f, g, SwarMat.id⟩
@@ -508,13 +489,13 @@ theorem divstepsN_bv32_sound (nBlocks : Nat) (hb1 : 1 ≤ nBlocks) (hb3 : nBlock
   have hk1 : 1 ≤ 5 * nBlocks := by omega
   have hk15 : 5 * nBlocks ≤ 15 := by omega
   have h2k : 5 * nBlocks + 5 * nBlocks = 10 * nBlocks := by omega
-  have hpow_le : ∀ (a b : Nat) (x : BitVec 32) (z : Int), a ≤ b →
+  have hpow_le : ∀ (a b : Nat) (x : W32) (z : Int), a ≤ b →
       (x.toNat : Int) % (2 ^ b : Int) = z % (2 ^ b : Int) →
       (x.toNat : Int) % (2 ^ a : Int) = z % (2 ^ a : Int) := by
     intro a b x z hab h
     have hdvd : (2 ^ a : Int) ∣ (2 ^ b : Int) := Int.ofNat_dvd.mpr (Nat.pow_dvd_pow 2 hab)
     rw [← Int.emod_emod_of_dvd _ hdvd, h, Int.emod_emod_of_dvd _ hdvd]
-  have hswar_fg : ∀ (k d : Nat) (s : DivstepState) (f_ g_ : BitVec 32),
+  have hswar_fg : ∀ (k d : Nat) (s : DivstepState) (f_ g_ : W32),
       k + d ≤ 30 →
       -(2 ^ 30 : Int) + ((k + d : Nat) : Int) ≤ s.m →
       s.m ≤ (2 ^ 30 : Int) - ((k + d : Nat) : Int) →
@@ -606,14 +587,12 @@ theorem divstepsN_bv32_sound (nBlocks : Nat) (hb1 : 1 ≤ nBlocks) (hb3 : nBlock
 
 /-! ## 3. Signed `(n+1)`-Limb Representation & C1 `sg_update_fg` (`sgUpdateFg`) -/
 
-/-- Exact signed two's-complement integer value of a non-empty `BitVec 32` limb list
-(limbs `0..n-1` unsigned u32, top limb `n` signed s32). -/
-def limbsSigned : List (BitVec 32) → Int
+def limbsSigned : L32 → Int
   | [] => 0
   | [x] => x.toInt
   | x :: rest => (x.toNat : Int) + 2 ^ 32 * limbsSigned rest
 
-theorem limbsSigned_eq_limbs9Signed {xs : List (BitVec 32)} (h : xs.length = 9) :
+theorem limbsSigned_eq_limbs9Signed {xs : L32} (h : xs.length = 9) :
     limbsSigned xs = X25519_1Bio.limbs9Signed xs := by
   rcases xs with
     _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ |
@@ -622,7 +601,7 @@ theorem limbsSigned_eq_limbs9Signed {xs : List (BitVec 32)} (h : xs.length = 9) 
   simp [limbsSigned, X25519_1Bio.limbs9Signed, limbs32Val]
   omega
 
-theorem limbsSigned_range : ∀ {xs : List (BitVec 32)}, xs ≠ [] →
+theorem limbsSigned_range : ∀ {xs : L32}, xs ≠ [] →
     -(2 ^ (32 * (xs.length - 1) + 31) : Int) ≤ limbsSigned xs ∧
     limbsSigned xs < (2 ^ (32 * (xs.length - 1) + 31) : Int)
   | [], h => absurd rfl h
@@ -642,7 +621,7 @@ theorem limbsSigned_range : ∀ {xs : List (BitVec 32)}, xs ≠ [] →
     rw [hpow]
     omega
 
-theorem limbsSigned_take_of_bounds : ∀ {xs : List (BitVec 32)} {m : Nat},
+theorem limbsSigned_take_of_bounds : ∀ {xs : L32} {m : Nat},
     1 ≤ m → m ≤ xs.length →
     -(2 ^ (32 * (m - 1) + 31) : Int) ≤ limbsSigned xs →
     limbsSigned xs < (2 ^ (32 * (m - 1) + 31) : Int) →
@@ -695,7 +674,7 @@ theorem limbsSigned_take_of_bounds : ∀ {xs : List (BitVec 32)} {m : Nat},
           rw [htake] at hrec
           rw [hrec]
 
-theorem limbsSigned_append_zero (xs : List (BitVec 32)) :
+theorem limbsSigned_append_zero (xs : L32) :
     limbsSigned (xs ++ [0#32]) = (limbs32Val xs : Int) := by
   induction xs with
   | nil => rfl
@@ -703,15 +682,15 @@ theorem limbsSigned_append_zero (xs : List (BitVec 32)) :
     cases rest with
     | nil =>
       simp only [List.cons_append, List.nil_append, limbsSigned, limbs32Val,
-        show (0#32 : BitVec 32).toInt = 0 from rfl, Int.mul_zero, Int.add_zero,
+        show (0#32 : W32).toInt = 0 from rfl, Int.mul_zero, Int.add_zero,
         Nat.mul_zero, Nat.add_zero]
     | cons y ys =>
       simp only [List.cons_append, limbsSigned, limbs32Val, Int.natCast_add,
         Int.natCast_mul] at ih ⊢
       rw [ih, show ((2 ^ 32 : Nat) : Int) = 2 ^ 32 from rfl]
 
-theorem limbsSigned_mod_two_pow_62 {xs : List (BitVec 32)} {x0 x1 : BitVec 32}
-    {rest : List (BitVec 32)} (h : xs = x0 :: x1 :: rest) :
+theorem limbsSigned_mod_two_pow_62 {xs : L32} {x0 x1 : W32}
+    {rest : L32} (h : xs = x0 :: x1 :: rest) :
     limbsSigned xs % (2 ^ 62 : Int) =
       ((x0.toNat + 2 ^ 32 * x1.toNat : Nat) : Int) % (2 ^ 62 : Int) := by
   subst h
@@ -733,39 +712,37 @@ theorem limbsSigned_mod_two_pow_62 {xs : List (BitVec 32)} {x0 x1 : BitVec 32}
           (2 ^ 62 : Int) * (4 * limbsSigned (x2 :: xs')) := by omega
     rw [this, Int.add_mul_emod_self_left]
 
-/-- Unsigned-limb MAC step shared by `sg_update_fg` (limbs `1..n-1`) and `sg_update_de` (`0..7`). -/
-def sgMacU (u v fi gi acc : BitVec 32) : BitVec 32 × BitVec 32 :=
+def sgMacU (u v fi gi acc : W32) : W32 × W32 :=
   let a5a := u * fi
   let gp := bv32Mulhsu u fi
   let a3a := v * gi
   let tp := bv32Mulhsu v gi
   let a5b := a5a + a3a
-  let c1 : BitVec 32 := if a5b.ult a3a then 1#32 else 0#32
+  let c1 : W32 := if a5b.ult a3a then 1#32 else 0#32
   let a5c := a5b + acc
-  let c2 : BitVec 32 := if a5c.ult acc then 1#32 else 0#32
+  let c2 : W32 := if a5c.ult acc then 1#32 else 0#32
   let acc' := acc.sshiftRight 31 + (gp + tp) + c1 + c2
   (a5c, acc')
 
-/-- Top signed-limb MAC step of `sg_update_fg` (limb `n`). -/
-def sgMacS (u v fn gn acc : BitVec 32) : BitVec 32 × BitVec 32 :=
+def sgMacS (u v fn gn acc : W32) : W32 × W32 :=
   let a5a := u * fn
   let gp := bv32Mulh u fn
   let a3a := v * gn
   let tp := bv32Mulh v gn
   let a5b := a5a + a3a
-  let c1 : BitVec 32 := if a5b.ult a3a then 1#32 else 0#32
+  let c1 : W32 := if a5b.ult a3a then 1#32 else 0#32
   let a5c := a5b + acc
-  let c2 : BitVec 32 := if a5c.ult acc then 1#32 else 0#32
+  let c2 : W32 := if a5c.ult acc then 1#32 else 0#32
   let acc' := acc.sshiftRight 31 + (gp + tp) + c1 + c2
   (a5c, acc')
 
-theorem bv32_srai31_add_toNat (x : BitVec 32) :
+theorem bv32_srai31_add_toNat (x : W32) :
     (x.toNat : Int) + 2 ^ 32 * (x.sshiftRight 31).toInt = x.toInt := by
   have hx := x.isLt
   rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow, BitVec.toInt_eq_toNat_cond]
   split <;> omega
 
-private theorem bv32_carry_int (a b : BitVec 32) :
+private theorem bv32_carry_int (a b : W32) :
     (a.toNat : Int) + (b.toNat : Int) =
       ((a + b).toNat : Int) + 2 ^ 32 * (if (a + b).ult b then 1 else 0 : Int) := by
   have hc := congrArg Int.ofNat (bv32_add_carry_eq a b).symm
@@ -780,7 +757,7 @@ private theorem sgMac_sum_int {p1 p2 h1 h2 lo1 lo2 sr c1 c2 u_f v_g acc acc' : I
     (hsr : acc + 2 ^ 32 * sr = acc') :
     lo2 + 2 ^ 32 * (sr + h1 + h2 + c1 + c2) = u_f + v_g + acc' := by grind
 
-theorem sgMacU_exact (u v fi gi acc : BitVec 32)
+theorem sgMacU_exact (u v fi gi acc : W32)
     (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30)
     (hacc : acc.toInt.natAbs ≤ 2 ^ 30) :
     let (lo, acc') := sgMacU u v fi gi acc
@@ -794,9 +771,9 @@ theorem sgMacU_exact (u v fi gi acc : BitVec 32)
   have h1 := bv32_carry_int (u * fi) (v * gi)
   have h2 := bv32_carry_int (u * fi + v * gi) acc
   have hsr := bv32_srai31_add_toNat acc
-  have hb1 : ((if (u * fi + v * gi).ult (v * gi) then (1#32 : BitVec 32) else 0#32).toInt) =
+  have hb1 : ((if (u * fi + v * gi).ult (v * gi) then (1#32 : W32) else 0#32).toInt) =
       if (u * fi + v * gi).ult (v * gi) then 1 else 0 := by split <;> rfl
-  have hb2 : ((if (u * fi + v * gi + acc).ult acc then (1#32 : BitVec 32) else 0#32).toInt) =
+  have hb2 : ((if (u * fi + v * gi + acc).ult acc then (1#32 : W32) else 0#32).toInt) =
       if (u * fi + v * gi + acc).ult acc then 1 else 0 := by split <;> rfl
   have hsumInt := sgMac_sum_int hm1 hm2 h1 h2 hsr
   have hbd : -(2 ^ 30 : Int) ≤ (acc.sshiftRight 31).toInt + (bv32Mulhsu u fi).toInt +
@@ -821,7 +798,7 @@ theorem sgMacU_exact (u v fi gi acc : BitVec 32)
     have := acc.toInt_lt
     rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]
     omega
-  have hadd : ∀ x y : BitVec 32,
+  have hadd : ∀ x y : W32,
       -(2 ^ 31 : Int) ≤ x.toInt + y.toInt → x.toInt + y.toInt < 2 ^ 31 →
       (x + y).toInt = x.toInt + y.toInt := by
     intro x y h1' h2'
@@ -872,7 +849,7 @@ theorem sgMacU_exact (u v fi gi acc : BitVec 32)
   rw [ha3]
   exact ⟨by omega, hsumInt⟩
 
-theorem sgMacS_exact (u v fn gn acc : BitVec 32)
+theorem sgMacS_exact (u v fn gn acc : W32)
     (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30)
     (hacc : acc.toInt.natAbs ≤ 2 ^ 30) :
     let (lo, acc') := sgMacS u v fn gn acc
@@ -886,9 +863,9 @@ theorem sgMacS_exact (u v fn gn acc : BitVec 32)
   have h1 := bv32_carry_int (u * fn) (v * gn)
   have h2 := bv32_carry_int (u * fn + v * gn) acc
   have hsr := bv32_srai31_add_toNat acc
-  have hb1 : ((if (u * fn + v * gn).ult (v * gn) then (1#32 : BitVec 32) else 0#32).toInt) =
+  have hb1 : ((if (u * fn + v * gn).ult (v * gn) then (1#32 : W32) else 0#32).toInt) =
       if (u * fn + v * gn).ult (v * gn) then 1 else 0 := by split <;> rfl
-  have hb2 : ((if (u * fn + v * gn + acc).ult acc then (1#32 : BitVec 32) else 0#32).toInt) =
+  have hb2 : ((if (u * fn + v * gn + acc).ult acc then (1#32 : W32) else 0#32).toInt) =
       if (u * fn + v * gn + acc).ult acc then 1 else 0 := by split <;> rfl
   have hsumInt := sgMac_sum_int hm1 hm2 h1 h2 hsr
   have hfn := fn.le_toInt
@@ -915,7 +892,7 @@ theorem sgMacS_exact (u v fn gn acc : BitVec 32)
     have := acc.toInt_lt
     rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]
     omega
-  have hadd : ∀ x y : BitVec 32,
+  have hadd : ∀ x y : W32,
       -(2 ^ 31 : Int) ≤ x.toInt + y.toInt → x.toInt + y.toInt < 2 ^ 31 →
       (x + y).toInt = x.toInt + y.toInt := by
     intro x y h1' h2'
@@ -960,9 +937,8 @@ theorem sgMacS_exact (u v fn gn acc : BitVec 32)
   rw [ha3]
   exact ⟨by omega, hsumInt⟩
 
-/-- Exact BitVec model of `sg_update_fg`'s on-the-fly right-shift-by-30 loop (limbs `1..n`). -/
-def sgFgLoop (u v : BitVec 32) :
-    List (BitVec 32) → List (BitVec 32) → BitVec 32 → BitVec 32 → List (BitVec 32)
+def sgFgLoop (u v : W32) :
+    L32 → L32 → W32 → W32 → L32
   | [], _, prev, acc => [(prev.ushiftRight 30) ||| (acc <<< 2)]
   | [fn], [gn], prev, acc =>
     let (a5, acc') := sgMacS u v fn gn acc
@@ -974,8 +950,7 @@ def sgFgLoop (u v : BitVec 32) :
     w :: sgFgLoop u v fs gs a5 acc'
   | _, _, _, _ => []
 
-/-- Exact BitVec model of C1's `sg_update_fg` (`out = (u*f + v*g) >> 30`, length `n + 1`). -/
-def sgUpdateFg (u v : BitVec 32) (f g : List (BitVec 32)) : List (BitVec 32) :=
+def sgUpdateFg (u v : W32) (f g : L32) : L32 :=
   match f, g with
   | f0 :: fs, g0 :: gs =>
     let p0 := u * f0
@@ -983,12 +958,12 @@ def sgUpdateFg (u v : BitVec 32) (f g : List (BitVec 32)) : List (BitVec 32) :=
     let q0 := v * g0
     let tp := bv32Mulhsu v g0
     let t2 := p0 + q0
-    let c : BitVec 32 := if t2.ult q0 then 1#32 else 0#32
+    let c : W32 := if t2.ult q0 then 1#32 else 0#32
     let t0 := (gp + tp) + c
     sgFgLoop u v fs gs t2 t0
   | _, _ => []
 
-private theorem bv32_splice30_u_toNat (prev a5 : BitVec 32) :
+private theorem bv32_splice30_u_toNat (prev a5 : W32) :
     ((prev.ushiftRight 30 ||| (a5 <<< 2)).toNat : Int) +
       2 ^ 32 * ((a5.ushiftRight 30).toNat : Int) =
     ((prev.ushiftRight 30).toNat : Int) + 4 * (a5.toNat : Int) := by
@@ -1019,7 +994,7 @@ private theorem bv32_splice30_u_toNat (prev a5 : BitVec 32) :
   rw [Nat.mod_eq_of_lt hmod]
   omega
 
-private theorem bv32_splice30_s_toInt (prev acc : BitVec 32)
+private theorem bv32_splice30_s_toInt (prev acc : W32)
     (hacc : -(2 ^ 29 : Int) ≤ acc.toInt ∧ acc.toInt < 2 ^ 29) :
     ((prev.ushiftRight 30) ||| (acc <<< 2)).toInt =
       ((prev.ushiftRight 30).toNat : Int) + 4 * acc.toInt := by
@@ -1054,9 +1029,9 @@ private theorem bv32_splice30_s_toInt (prev acc : BitVec 32)
   rw [← BitVec.add_eq_or_of_and_eq_zero _ _ hand, BitVec.toInt_add, hprI, hsh,
     Int.bmod_eq_of_le (by omega) (by omega)]
 
-private theorem sgFgLoop_exact (u v : BitVec 32)
+private theorem sgFgLoop_exact (u v : W32)
     (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30) :
-    ∀ (fs gs : List (BitVec 32)) (prev acc : BitVec 32),
+    ∀ (fs gs : L32) (prev acc : W32),
       fs.length = gs.length → 1 ≤ fs.length → acc.toInt.natAbs ≤ 2 ^ 30 →
       -(2 ^ (32 * fs.length + 31) : Int) ≤
         ((prev.ushiftRight 30).toNat : Int) +
@@ -1155,9 +1130,7 @@ private theorem sgFgLoop_exact (u v : BitVec 32)
             simp only [limbsSigned, hrec.2]
             exact hSsplit.symm
 
-/-- Exact Euclidean floor-division correctness of C1's `sg_update_fg` for ANY limb count `n ≥ 1`
-    (`f.length = g.length = n + 1`), WITHOUT requiring `2^30` divisibility (final round 19). -/
-theorem sgUpdateFg_ediv (u v : BitVec 32) (f g : List (BitVec 32))
+theorem sgUpdateFg_ediv (u v : W32) (f g : L32)
     (hlen : f.length = g.length) (h2 : 2 ≤ f.length)
     (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30)
     (hlo : -(2 ^ (32 * (f.length - 1) + 31) : Int) ≤
@@ -1183,8 +1156,8 @@ theorem sgUpdateFg_ediv (u v : BitVec 32) (f g : List (BitVec 32))
         (bv32Mulhsu u f0 + bv32Mulhsu v g0) +
           if (u * f0 + v * g0).ult (v * g0) then 1#32 else 0#32) := by
     unfold sgMacU
-    have hult0 : ∀ x : BitVec 32, x.ult 0#32 = false := fun x => by simp [BitVec.ult]
-    simp [hult0, show (0#32 : BitVec 32).sshiftRight 31 = 0#32 by decide]
+    have hult0 : ∀ x : W32, x.ult 0#32 = false := fun x => by simp [BitVec.ult]
+    simp [hult0, show (0#32 : W32).sshiftRight 31 = 0#32 by decide]
   rw [h0eq] at hm0
   dsimp only at hm0
   let t2 := u * f0 + v * g0
@@ -1208,7 +1181,7 @@ theorem sgUpdateFg_ediv (u v : BitVec 32) (f g : List (BitVec 32))
       | cons _ _ =>
         simp only [limbsSigned]
         have h0 := hm0.2
-        rw [show (0#32 : BitVec 32).toInt = 0 from rfl, Int.add_zero] at h0
+        rw [show (0#32 : W32).toInt = 0 from rfl, Int.add_zero] at h0
         grind
   have ht2div : (t2.toNat : Int) =
       2 ^ 30 * ((t2.ushiftRight 30).toNat : Int) + ((t2.toNat % 2 ^ 30 : Nat) : Int) := by
@@ -1229,8 +1202,7 @@ theorem sgUpdateFg_ediv (u v : BitVec 32) (f g : List (BitVec 32))
   rw [hquot] at hlo hhi ⊢
   exact sgFgLoop_exact u v huv fs gs t2 t0 hfslen hfs1 hm0.1 hlo hhi
 
-/-- Exact correctness of C1's `sg_update_fg` for ANY limb count `n ≥ 1` (`len = n + 1`). -/
-theorem sgUpdateFg_exact (u v : BitVec 32) (f g : List (BitVec 32))
+theorem sgUpdateFg_exact (u v : W32) (f g : L32)
     (hlen : f.length = g.length) (h2 : 2 ≤ f.length)
     (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30)
     (_hdvd : (2 ^ 30 : Int) ∣ u.toInt * limbsSigned f + v.toInt * limbsSigned g)
@@ -1245,9 +1217,8 @@ theorem sgUpdateFg_exact (u v : BitVec 32) (f g : List (BitVec 32))
 
 /-! ## 4. C0 Single-Pass `b30`-Centered `sg_update_de` (`sgUpdateDeBv`) -/
 
-/-- Pass-1 8-limb signed-by-unsigned MAC loop of `sg_update_de`. -/
-def sgDePass1 (u v : BitVec 32) :
-    List (BitVec 32) → List (BitVec 32) → BitVec 32 → List (BitVec 32) × BitVec 32
+def sgDePass1 (u v : W32) :
+    L32 → L32 → W32 → L32 × W32
   | [], _, acc => ([], acc)
   | di :: ds, ei :: es, acc =>
     let (a5, acc') := sgMacU u v di ei acc
@@ -1255,20 +1226,18 @@ def sgDePass1 (u v : BitVec 32) :
     (a5 :: rs, t0)
   | _, _, acc => ([], acc)
 
-/-- Pass-2 8-limb carry-propagating addition of `[m0, m1, sg, sg, sg, sg, sg, sg]` to `a'`. -/
-def sgDeAdd (xs ys : List (BitVec 32)) (cin : BitVec 32) : List (BitVec 32) :=
+def sgDeAdd (xs ys : L32) (cin : W32) : L32 :=
   match xs, ys with
   | [], _ => []
   | x :: xr, y :: yr =>
     let s1 := x + y
-    let c1 : BitVec 32 := if s1.ult y then 1#32 else 0#32
+    let c1 : W32 := if s1.ult y then 1#32 else 0#32
     let s2 := s1 + cin
-    let c2 : BitVec 32 := if s2.ult cin then 1#32 else 0#32
+    let c2 : W32 := if s2.ult cin then 1#32 else 0#32
     s2 :: sgDeAdd xr yr (c1 + c2)
   | _, _ => []
 
-/-- Exact BitVec model of C0's single-pass `b30`-centered `sg_update_de`. -/
-def sgUpdateDeBv (u v : BitVec 32) (d e : List (BitVec 32)) : List (BitVec 32) :=
+def sgUpdateDeBv (u v : W32) (d e : L32) : L32 :=
   let (aRaw, t0) := sgDePass1 u v d e 0#32
   match aRaw with
   | [a0, a1, a2, a3, a4, a5, a6, a7] =>
@@ -1283,9 +1252,9 @@ def sgUpdateDeBv (u v : BitVec 32) (d e : List (BitVec 32)) : List (BitVec 32) :
     sgDeAdd [a0, a1, a2, a3, a4, a5, a6, a7'] [m0, m1, sg, sg, sg, sg, sg, sg] 0#32
   | _ => []
 
-private theorem sgDePass1_exact (u v : BitVec 32)
+private theorem sgDePass1_exact (u v : W32)
     (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30) :
-    ∀ (ds es : List (BitVec 32)) (acc : BitVec 32),
+    ∀ (ds es : L32) (acc : W32),
       ds.length = es.length → acc.toInt.natAbs ≤ 2 ^ 30 →
       let (rs, t0) := sgDePass1 u v ds es acc
       rs.length = ds.length ∧ t0.toInt.natAbs ≤ 2 ^ 30 ∧
@@ -1318,7 +1287,7 @@ private theorem sgDePass1_exact (u v : BitVec 32)
       have h2 := hrec.2.2
       grind
 
-private theorem sgDeAdd_mod_2pow : ∀ (xs ys : List (BitVec 32)) (cin : BitVec 32),
+private theorem sgDeAdd_mod_2pow : ∀ (xs ys : L32) (cin : W32),
     xs.length = ys.length → cin.toNat ≤ 2 →
     (sgDeAdd xs ys cin).length = xs.length ∧
     (limbs32Val (sgDeAdd xs ys cin) : Int) % (2 ^ (32 * xs.length) : Int) =
@@ -1337,11 +1306,11 @@ private theorem sgDeAdd_mod_2pow : ∀ (xs ys : List (BitVec 32)) (cin : BitVec 
       simp only [sgDeAdd]
       have hc1 := bv32_add_carry_eq x y
       have hc2 := bv32_add_carry_eq (x + y) cin
-      have hb1 : (if (x + y).ult y then (1#32 : BitVec 32) else 0#32).toNat =
+      have hb1 : (if (x + y).ult y then (1#32 : W32) else 0#32).toNat =
           if (x + y).ult y then 1 else 0 := by split <;> rfl
-      have hb2 : (if (x + y + cin).ult cin then (1#32 : BitVec 32) else 0#32).toNat =
+      have hb2 : (if (x + y + cin).ult cin then (1#32 : W32) else 0#32).toNat =
           if (x + y + cin).ult cin then 1 else 0 := by split <;> rfl
-      let c' : BitVec 32 := (if (x + y).ult y then 1#32 else 0#32) +
+      let c' : W32 := (if (x + y).ult y then 1#32 else 0#32) +
         if (x + y + cin).ult cin then 1#32 else 0#32
       have hcSum : c'.toNat =
           (if (x + y).ult y then 1 else 0) + (if (x + y + cin).ult cin then 1 else 0) := by
@@ -1371,8 +1340,7 @@ private theorem sgDeAdd_mod_2pow : ∀ (xs ys : List (BitVec 32)) (cin : BitVec 
         grind
       rw [hdiff, Int.add_mul_emod_self_left]
 
-/-- Exact correctness of C0's single-pass `b30`-centered `sg_update_de`. -/
-theorem sgUpdateDeBv_exact (u v : BitVec 32) (d e : List (BitVec 32))
+theorem sgUpdateDeBv_exact (u v : W32) (d e : L32)
     (hdLen : d.length = 8) (heLen : e.length = 8)
     (hdBd : sgDeBound (limbs32Val d)) (heBd : sgDeBound (limbs32Val e))
     (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30) :
@@ -1396,7 +1364,7 @@ theorem sgUpdateDeBv_exact (u v : BitVec 32) (d e : List (BitVec 32))
   have hS : (limbs32Val [a0, a1, a2, a3, a4, a5, a6, a7] : Int) + 2 ^ 256 * t0.toInt =
       u.toInt * (limbs32Val d : Int) + v.toInt * (limbs32Val e : Int) := by
     have h := hp1.2.2
-    rw [hdLen, show (0#32 : BitVec 32).toInt = 0 from rfl, Int.add_zero] at h
+    rw [hdLen, show (0#32 : W32).toInt = 0 from rfl, Int.add_zero] at h
     exact h
   have hnoOv := sgUpdateDe_no_overflow_and_preserves_bound u.toInt v.toInt
     (limbs32Val d) (limbs32Val e) hdBd heBd huv
@@ -1470,14 +1438,14 @@ theorem sgUpdateDeBv_exact (u v : BitVec 32) (d e : List (BitVec 32))
         exact ho
     rcases hb with hz | ho
     · rw [hz] at hb30_nat ⊢
-      have h0 : (0#32 : BitVec 32).toNat = 0 := rfl
-      have hx : ((0#32 : BitVec 32) ^^^ 1#32).toNat = 1 := rfl
+      have h0 : (0#32 : W32).toNat = 0 := rfl
+      have hx : ((0#32 : W32) ^^^ 1#32).toNat = 1 := rfl
       rw [h0] at hb30_nat
       rw [hx]
       omega
     · rw [ho] at hb30_nat ⊢
-      have h1' : (1#32 : BitVec 32).toNat = 1 := rfl
-      have hx : ((1#32 : BitVec 32) ^^^ 1#32).toNat = 0 := rfl
+      have h1' : (1#32 : W32).toNat = 1 := rfl
+      have hx : ((1#32 : W32) ^^^ 1#32).toNat = 0 := rfl
       rw [h1'] at hb30_nat
       rw [hx]
       omega
@@ -1554,7 +1522,7 @@ theorem sgUpdateDeBv_exact (u v : BitVec 32) (d e : List (BitVec 32))
   have hm19 : (limbs32Val [m0, m1, sg, sg, sg, sg, sg, sg] : Int) % (2 ^ 256 : Int) =
       (19 * q.toInt) % (2 ^ 256 : Int) := by
     have hmul : (m0.toNat : Int) + 2 ^ 32 * m1.toInt = q.toInt * 19 := by
-      simpa [m0, m1, show (19#32 : BitVec 32).toInt = 19 from rfl] using bv32Mulh_exact q 19#32
+      simpa [m0, m1, show (19#32 : W32).toInt = 19 from rfl] using bv32Mulh_exact q 19#32
     have hsr := bv32_srai31_add_toNat m1
     have hsgCase : sg = 0#32 ∨ sg = 0xffffffff#32 := by
       have := m1.le_toInt
@@ -1577,7 +1545,7 @@ theorem sgUpdateDeBv_exact (u v : BitVec 32) (d e : List (BitVec 32))
         rw [h0'] at hsr
         omega
       rw [hsg0]
-      simp only [limbs32Val, show (0#32 : BitVec 32).toNat = 0 from rfl,
+      simp only [limbs32Val, show (0#32 : W32).toNat = 0 from rfl,
         Nat.mul_zero, Nat.add_zero, Int.natCast_add, Int.natCast_mul,
         show ((2 ^ 32 : Nat) : Int) = 2 ^ 32 from rfl]
       rw [hm1nn]
@@ -1590,7 +1558,7 @@ theorem sgUpdateDeBv_exact (u v : BitVec 32) (d e : List (BitVec 32))
         rw [h1'] at hsr
         omega
       rw [hsg1]
-      simp only [limbs32Val, show (0xffffffff#32 : BitVec 32).toNat = 2 ^ 32 - 1 from rfl,
+      simp only [limbs32Val, show (0xffffffff#32 : W32).toNat = 2 ^ 32 - 1 from rfl,
         Int.natCast_add, Int.natCast_mul, show ((2 ^ 32 : Nat) : Int) = 2 ^ 32 from rfl,
         Int.natCast_zero]
       have hrew : (m0.toNat : Int) + 2 ^ 32 * ((m1.toNat : Int) + 2 ^ 32 * ((2 ^ 32 - 1 : Nat) +
@@ -1615,7 +1583,7 @@ theorem sgUpdateDeBv_exact (u v : BitVec 32) (d e : List (BitVec 32))
         [m0, m1, sg, sg, sg, sg, sg, sg] 0#32) : Int) % (2 ^ 256 : Int) =
         ((limbs32Val [a0, a1, a2, a3, a4, a5, a6, a7'] : Int) +
           (limbs32Val [m0, m1, sg, sg, sg, sg, sg, sg] : Int)) % (2 ^ 256 : Int) := by
-      simpa only [List.length_cons, List.length_nil, show (0#32 : BitVec 32).toNat = 0 from rfl,
+      simpa only [List.length_cons, List.length_nil, show (0#32 : W32).toNat = 0 from rfl,
         Int.natCast_zero, Int.add_zero] using hadd.2
     rw [Int.emod_eq_of_lt (by omega) (by exact_mod_cast hresLt), Int.add_emod, hm19,
       ← Int.add_emod] at hmod

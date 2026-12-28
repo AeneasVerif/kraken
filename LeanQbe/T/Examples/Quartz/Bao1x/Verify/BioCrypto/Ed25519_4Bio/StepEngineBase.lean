@@ -10,15 +10,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
 public import Kraken.RISCV.Regs
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
 
-/-!
-# Parametric 4-Core Reflective `CoreIoExec` Stepping Engine (`Ed25519_4Bio.StepEngine`)
-
-Internal stepping engine for proving per-core subroutine and full-program `CoreIoExec` theorems
-for all 4 linked binaries `ed25519_4core_c{0,1,2,3}` directly over `BioIsa.stepCore`. Imported
-**privately** (`import`, never `public import`) so ZERO `Kraken` types leak into exported theorem
-signatures.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio
@@ -32,6 +23,24 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 open Kraken.RISCV
 
 @[expose] public section
+
+theorem i64w4 (n : Int64) (v : W32) (h : n.toBitVec.setWidth 32 = v := by rfl) :
+    n.toBitVec.setWidth 32 = v := h
+
+theorem i64n4 (n : Int64) (k : Nat) (h : n.toBitVec.toNat = k := by rfl) :
+    n.toBitVec.toNat = k := h
+
+macro "dsimp_sreg4" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| dsimp only [setSReg, BioRegs.set] $[$loc]?)
+
+macro "dsimp_sreg4" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| dsimp only [$[$xs:term],*, setSReg, BioRegs.set] $[$loc]?)
+
+macro "simp_sreg4" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [setSReg, BioRegs.set] $[$loc]?)
+
+macro "simp_sreg4" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [$[$xs:term],*, setSReg, BioRegs.set] $[$loc]?)
 
 /-! ## 1. Extended Micro-Operations (`MiniOp4`) & Parametric Block Decoder -/
 
@@ -56,7 +65,7 @@ inductive MiniOp4 where
   | evClr (rs : Reg)
   deriving DecidableEq, Repr
 
-def evalBinOp4 : BinOp4 → BitVec 32 → BitVec 32 → BitVec 32
+def evalBinOp4 : BinOp4 → W32 → W32 → W32
   | .add, a, b => a + b
   | .sub, a, b => a - b
   | .xor, a, b => a ^^^ b
@@ -70,7 +79,7 @@ def evalBinOp4 : BinOp4 → BitVec 32 → BitVec 32 → BitVec 32
   | .mulhsu, a, b => rvMulhsu a b
   | .mulhu, a, b => rvMulhu a b
 
-def evalImmOp4 (pc : BitVec 32) : ImmOp4 → BitVec 32 → Int64 → BitVec 32
+def evalImmOp4 (pc : W32) : ImmOp4 → W32 → Int64 → W32
   | .addi, a, v => a + v.toBitVec.setWidth 32
   | .andi, a, v => a &&& v.toBitVec.setWidth 32
   | .xori, a, v => a ^^^ v.toBitVec.setWidth 32
@@ -183,7 +192,7 @@ def decodeSLBlock4 (cid : CoreId) : Nat → Nat → Option (List (Nat × MiniOp4
       | none => none
       | some rest => some ((pc, op, sz) :: rest)
 
-def Mini4Pre (cid : CoreId) (op : MiniOp4) (c : BioCoreState) (pops : List (BitVec 32)) : Prop :=
+def Mini4Pre (cid : CoreId) (op : MiniOp4) (c : CSt) (pops : L32) : Prop :=
   match op with
   | .nop | .bin _ _ _ _ | .imm _ _ _ _ | .fifoPush _ _ | .fifoPushZero _
   | .evSet _ | .evClr _ => True
@@ -192,9 +201,9 @@ def Mini4Pre (cid : CoreId) (op : MiniOp4) (c : BioCoreState) (pops : List (BitV
   | .fifoPop _ _ => pops ≠ []
 
 def execMini4 (op : MiniOp4) (sz : Nat)
-    (c : BioCoreState) (im : Imem) (pops : List (BitVec 32)) :
-    BioCoreState × Imem × List (BitVec 32) × BioIoOp :=
-  let nextPc := c.pc + BitVec.ofNat 32 sz
+    (c : CSt) (im : Imem) (pops : L32) :
+    CSt × Imem × L32 × BioIoOp :=
+  let nextPc := c.pc + w32 sz
   match op with
   | .nop => ({ c with pc := nextPc }, im, pops, .pure)
   | .bin bop rd rs1 rs2 =>
@@ -224,7 +233,7 @@ def execMini4 (op : MiniOp4) (sz : Nat)
     ({ c with pc := nextPc }, im, pops, .evClr ((getSReg c rs).extractLsb' 0 24))
 
 def SLBlock4Pre (cid : CoreId) :
-    List (Nat × MiniOp4 × Nat) → BioCoreState → Imem → List (BitVec 32) → Prop
+    List (Nat × MiniOp4 × Nat) → CSt → Imem → L32 → Prop
   | [], _, _, _ => True
   | (_, op, sz) :: rest, c, im, pops =>
     Mini4Pre cid op c pops ∧
@@ -232,13 +241,29 @@ def SLBlock4Pre (cid : CoreId) :
     SLBlock4Pre cid rest c' im' pops'
 
 def evalSLBlock4 :
-    List (Nat × MiniOp4 × Nat) → BioCoreState → Imem → List (BitVec 32) →
-    BioCoreState × Imem × List (BitVec 32) × List (BitVec 32 × BioIoOp)
+    List (Nat × MiniOp4 × Nat) → CSt → Imem → L32 →
+    CSt × Imem × L32 × IoTr
   | [], c, im, pops => (c, im, pops, [])
   | (pc, op, sz) :: rest, c, im, pops =>
     let (c1, im1, pops1, io1) := execMini4 op sz c im pops
     let (c2, im2, pops2, ios) := evalSLBlock4 rest c1 im1 pops1
-    (c2, im2, pops2, (BitVec.ofNat 32 pc, io1) :: ios)
+    (c2, im2, pops2, (w32 pc, io1) :: ios)
+
+macro "dsimp_sl4" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| dsimp only [evalSLBlock4, execMini4, evalBinOp4, evalImmOp4,
+    getSReg, setSReg, BioRegs.get, BioRegs.set] $[$loc]?)
+
+macro "dsimp_sl4" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| dsimp only [$[$xs:term],*, evalSLBlock4, execMini4, evalBinOp4, evalImmOp4,
+    getSReg, setSReg, BioRegs.get, BioRegs.set] $[$loc]?)
+
+macro "dsimp_pre4" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| dsimp only [SLBlock4Pre, Mini4Pre, execMini4,
+    getSReg, setSReg, BioRegs.get, BioRegs.set] $[$loc]?)
+
+macro "dsimp_pre4" "[" xs:term,* "]" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| dsimp only [$[$xs:term],*, SLBlock4Pre, Mini4Pre, execMini4,
+    getSReg, setSReg, BioRegs.get, BioRegs.set] $[$loc]?)
 
 end
 
@@ -253,14 +278,14 @@ private theorem reg_bne_ne4 {a b : Reg} (h : (a != b) = true) : a ≠ b := by
 public theorem reg_beq_false4 {a b : Reg} (h : a ≠ b) : (a == b) = false := by
   cases a <;> cases b <;> first | exact absurd rfl h | rfl
 
-public theorem noGpioAccess_of_decoded {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
+public theorem noGpioAccess_of_decoded {cid : CoreId} {c : CSt} {sh : SSt}
     {d : DecodedBioInstr}
     (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (hdec : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
       (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) = some d)
     (hng : noGpioDecoded d = true) : NoGpioAccess cid c sh := by
   unfold NoGpioAccess
-  simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp, hdec]
+  simp_ite [hnt, hnp, hdec]
   unfold noGpioDecoded at hng
   simp only [Bool.and_eq_true] at hng
   refine ⟨Or.inl ⟨reg_bne_ne4 hng.1.1, reg_bne_ne4 hng.1.2⟩, ?_⟩
@@ -273,7 +298,7 @@ public theorem noGpioAccess_of_decoded {cid : CoreId} {c : BioCoreState} {sh : B
     exact ⟨reg_bne_ne4 hng.2.1.1.1.1, reg_bne_ne4 hng.2.1.1.1.2,
       reg_bne_ne4 hng.2.1.1.2, reg_bne_ne4 hng.2.1.2, reg_bne_ne4 hng.2.2⟩
 
-public theorem bv32_mask_not1_idem (x : BitVec 32) :
+public theorem bv32_mask_not1_idem (x : W32) :
     (x &&& ~~~1#32) &&& ~~~1#32 = x &&& ~~~1#32 := by
   apply BitVec.eq_of_getLsbD_eq
   intro i _
@@ -282,18 +307,18 @@ public theorem bv32_mask_not1_idem (x : BitVec 32) :
 
 public theorem pc_next_even (cid : CoreId) {pc sz : Nat} (heven : pc % 2 = 0)
     (hsz : sz = 2 ∨ sz = 4) (hlt : pc < coreTextBytes cid) :
-    ((BitVec.ofNat 32 pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32 =
-      BitVec.ofNat 32 pc + BitVec.ofNat 32 sz := by
+    ((w32 pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32 =
+      w32 pc + w32 sz := by
   have htb := coreTextBytes_lt_0x1000 cid
   rw [bv32_even_and_not1 heven (by omega)]
-  have hadd : BitVec.ofNat 32 pc + BitVec.ofNat 32 sz = BitVec.ofNat 32 (pc + sz) := by
+  have hadd : w32 pc + w32 sz = w32 (pc + sz) := by
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_add]
   rw [hadd]
   exact bv32_even_and_not1 (by rcases hsz with rfl | rfl <;> omega)
     (by rcases hsz with rfl | rfl <;> omega)
 
-public theorem int64_setWidth32_zeroExtend (a : BitVec 32) :
+public theorem int64_setWidth32_zeroExtend (a : W32) :
     (Int64.ofBitVec (a.zeroExtend 64)).toBitVec.setWidth 32 = a := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
@@ -305,12 +330,12 @@ public theorem sreg_no_fifo {r : Reg} (hr : isSReg r = true) : fifoMaskOfReg r =
 public theorem sreg_no_event {r : Reg} (hr : isSReg r = true) : (some r == some .x30) = false := by
   cases r <;> first | rfl | exact absurd hr (by decide)
 
-public theorem sreg_no_wb {r : Reg} (hr : isSReg r = true) (sh : BioSharedState)
+public theorem sreg_no_wb {r : Reg} (hr : isSReg r = true) (sh : SSt)
     (env : BioCoreEnv) : checkWriteBlock sh env r = none := by
   cases r <;> first | rfl | exact absurd hr (by decide)
 
 public theorem sreg_applyDeviceWrite {r : Reg} (hr : isWritableSReg r = true)
-    (c : BioCoreState) (sh : BioSharedState) (v : BitVec 32) :
+    (c : CSt) (sh : SSt) (v : W32) :
     applyDeviceWrite c sh r v = (setSReg c r v, sh) := by
   cases r <;> first | rfl | exact absurd hr (by decide)
 
@@ -324,7 +349,7 @@ public theorem wsreg_beq_x0_false {r : Reg} (hr : isWritableSReg r = true) :
 public theorem wsreg_isSReg {r : Reg} (hr : isWritableSReg r = true) : isSReg r = true := by
   cases r <;> first | exact absurd hr (by decide) | rfl
 
-private theorem set_sreg_get_same (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem set_sreg_get_same (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) {r : Reg} (hr : isSReg r = true) :
     (if r.toNat ≥ 16 then c.regs.toRegFile.set r (readBioReg cid c sh env r)
       else c.regs.toRegFile).get r = getSReg c r := by
@@ -333,11 +358,11 @@ private theorem set_sreg_get_same (cid : CoreId) (c : BioCoreState) (sh : BioSha
     | rfl
     | (dsimp only [Reg.toNat]; rw [if_pos (by decide), RegFile.get_set_same _ (by decide)]; rfl)
 
-private theorem toRegFile_get_sreg_lt16 (c : BioCoreState) {r : Reg} (h : r.toNat < 16) :
+private theorem toRegFile_get_sreg_lt16 (c : CSt) {r : Reg} (h : r.toNat < 16) :
     c.regs.toRegFile.get r = getSReg c r := by
   cases r <;> first | rfl | exact absurd h (by decide)
 
-public theorem archEvalRegs_get_sreg_1 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+public theorem archEvalRegs_get_sreg_1 (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) {op : Operation} {r1 : Reg}
     (hs : opSrcRegs op = (some r1, none)) (h1 : isSReg r1 = true) :
     (archEvalRegs cid c sh env op).get r1 = getSReg c r1 := by
@@ -346,7 +371,7 @@ public theorem archEvalRegs_get_sreg_1 (cid : CoreId) (c : BioCoreState) (sh : B
   dsimp only
   exact set_sreg_get_same cid c sh env h1
 
-public theorem archEvalRegs_get_sreg_2 (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+public theorem archEvalRegs_get_sreg_2 (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) {op : Operation} {r1 r2 : Reg}
     (hs : opSrcRegs op = (some r1, some r2))
     (h1 : isSReg r1 = true) (h2 : isSReg r2 = true) :
@@ -387,10 +412,10 @@ public theorem archEvalRegs_get_sreg_2 (cid : CoreId) (c : BioCoreState) (sh : B
       · simp only [h1ge, ↓reduceIte]
         exact toRegFile_get_sreg_lt16 c hr2_16
 
-public theorem bioDecode_size_2_or_4 {lo : BitVec 16} {full : BitVec 32} {d : DecodedBioInstr}
+public theorem bioDecode_size_2_or_4 {lo : BitVec 16} {full : W32} {d : DecodedBioInstr}
     (h : bioDecode lo full = some d) : d.size = 2 ∨ d.size = 4 := by
   unfold bioDecode at h
-  cases h3 : (lo.extractLsb' 0 2 == 3#2) <;> simp only [h3, Bool.false_eq_true, ↓reduceIte] at h
+  cases h3 : (lo.extractLsb' 0 2 == 3#2) <;> simp_ite [h3] at h
   · cases h16 : decode16 .RV32 lo with
     | none => rw [h16] at h; cases h
     | some _ =>
@@ -424,10 +449,10 @@ private def mkBinOp4 : BinOp4 → Reg → Reg → Reg → Operation
   | .mulhsu, rd, r1, r2 => .MULHSU rd r1 r2
   | .mulhu, rd, r1, r2 => .MULHU rd r1 r2
 
-private theorem stepCoreCleanOp_sreg_bin (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCoreCleanOp_sreg_bin (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (bop : BinOp4) (rd rs1 rs2 : Reg) (sz : Nat)
     (hrd : isWritableSReg rd = true) (h1 : isSReg rs1 = true) (h2 : isSReg rs2 = true) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     stepCoreCleanOp cid c sh env (mkBinOp4 bop rd rs1 rs2) sz =
       ({ setSReg c rd (evalBinOp4 bop (getSReg c rs1) (getSReg c rs2)) with pc := nextPc },
        sh, .stepped) := by
@@ -464,7 +489,7 @@ private theorem stepCoreCleanOp_sreg_bin (cid : CoreId) (c : BioCoreState) (sh :
       bv32_mask_not1_idem]
   )
 
-private theorem stepCoreCleanOp_sreg_imm (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCoreCleanOp_sreg_imm (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (iop : ImmOp4) (rd rs1 : Reg) (v : Int64) (sz : Nat) (op : Operation)
     (hpcEven : c.pc &&& ~~~1#32 = c.pc)
     (hop : match iop with
@@ -477,7 +502,7 @@ private theorem stepCoreCleanOp_sreg_imm (cid : CoreId) (c : BioCoreState) (sh :
       | .lui => rs1 = .x0 ∧ op = .LUI rd (.int64 v)
       | .auipc => rs1 = .x0 ∧ op = .AUIPC rd (.int64 v))
     (hrd : isWritableSReg rd = true) (h1 : isSReg rs1 = true) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     stepCoreCleanOp cid c sh env op sz =
       ({ setSReg c rd (evalImmOp4 c.pc iop (getSReg c rs1) v) with pc := nextPc },
        sh, .stepped) := by
@@ -651,7 +676,7 @@ private theorem stepCoreCleanOp_sreg_imm (cid : CoreId) (c : BioCoreState) (sh :
       RegFile.get_set_same _ hrd0 _, BitVec.signExtend_eq, hcw, hdw, int64_setWidth32_zeroExtend,
       bv32_mask_not1_idem, hpcEven]
 
-private theorem isAligned_W32_of_mod4 {a : BitVec 32} (hm : a.toNat % 4 = 0) :
+private theorem isAligned_W32_of_mod4 {a : W32} (hm : a.toNat % 4 = 0) :
     isAligned .W32 a = true := by
   unfold isAligned
   simp only [beq_iff_eq]
@@ -659,12 +684,12 @@ private theorem isAligned_W32_of_mod4 {a : BitVec 32} (hm : a.toNat % 4 = 0) :
   simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_zero]
   omega
 
-private theorem mem_loadInt_empty_4 (addr : BitVec 32) :
+private theorem mem_loadInt_empty_4 (addr : W32) :
     Mem.loadInt (∅ : Mem 32) addr 4 = none := by
   rw [LeanQbe.T.mem_loadInt_def, LeanQbe.T.mem_loadBytes_def]
   simp [List.range, List.range.loop, Std.ExtHashMap.get?_eq_getElem?]
 
-private theorem evalBioEffects_require_r (cid : CoreId) {sh : BioSharedState} {addr : BitVec 32}
+private theorem evalBioEffects_require_r (cid : CoreId) {sh : SSt} {addr : W32}
     {k} :
     evalBioEffects cid sh (Kraken.require_access require_read_access addr 4#32 k) =
       evalBioEffects cid sh (k ()) := by
@@ -672,7 +697,7 @@ private theorem evalBioEffects_require_r (cid : CoreId) {sh : BioSharedState} {a
   dsimp only
   split <;> rfl
 
-private theorem evalBioEffects_require_w (cid : CoreId) {sh : BioSharedState} {addr : BitVec 32}
+private theorem evalBioEffects_require_w (cid : CoreId) {sh : SSt} {addr : W32}
     {k} :
     evalBioEffects cid sh (Kraken.require_access require_write_access addr 4#32 k) =
       evalBioEffects cid sh (k ()) := by
@@ -680,11 +705,11 @@ private theorem evalBioEffects_require_w (cid : CoreId) {sh : BioSharedState} {a
   dsimp only
   split <;> rfl
 
-private theorem stepCoreCleanOp_sreg_lw (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCoreCleanOp_sreg_lw (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (rd base : Reg) (ofs : Int64) (sz : Nat)
     (hrd : isWritableSReg rd = true) (hb : isSReg base = true)
     (haddr : isLocalWordAddr (getSReg c base + ofs.toBitVec.setWidth 32)) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     let addr := getSReg c base + ofs.toBitVec.setWidth 32
     let v := (sh.imems.get cid).readWord (addr.extractLsb' 2 10)
     stepCoreCleanOp cid c sh env (.LW rd ⟨base, .int64 ofs⟩) sz =
@@ -713,7 +738,7 @@ private theorem stepCoreCleanOp_sreg_lw (cid : CoreId) (c : BioCoreState) (sh : 
   dsimp only [Operation.interp, MemExpr.eval, ConstExpr.interp!, MachineData.load,
     MachineData.setReg, evalBioEffects, opArchRd, bioDestReg, Config.bits, Xlen.bits,
     MemWidth.bytes, MemWidth.bits, isFenceOp]
-  simp only [hg1, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp_ite [hg1, hal, Bool.not_true]
   rw [evalBioEffects_require_r cid, mem_loadInt_empty_4]
   dsimp only [evalBioEffects, MachineData.setReg]
   simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
@@ -721,11 +746,11 @@ private theorem stepCoreCleanOp_sreg_lw (cid : CoreId) (c : BioCoreState) (sh : 
     hrdne, Option.map_some, RegFile.get_set_same _ hrd0 _, bioReadWord32_of_local cid haddr.1,
     hcw, hdw, int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
 
-private theorem stepCoreCleanOp_sreg_sw (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCoreCleanOp_sreg_sw (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (rs2 base : Reg) (ofs : Int64) (sz : Nat)
     (h2 : isSReg rs2 = true) (hb : isSReg base = true)
     (haddr : isCoreStackAddr cid (getSReg c base + ofs.toBitVec.setWidth 32)) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     let addr := getSReg c base + ofs.toBitVec.setWidth 32
     let im' := (sh.imems.get cid).writeWord (addr.extractLsb' 2 10) (getSReg c rs2)
     stepCoreCleanOp cid c sh env (.SW rs2 ⟨base, .int64 ofs⟩) sz =
@@ -753,7 +778,7 @@ private theorem stepCoreCleanOp_sreg_sw (cid : CoreId) (c : BioCoreState) (sh : 
   unfold execBioDatapathOp
   dsimp only [Operation.interp, MemExpr.eval, ConstExpr.interp!, MachineData.store,
     evalBioEffects, Config.bits, Xlen.bits, MemWidth.bytes, MemWidth.bits]
-  simp only [hg1, hg2, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp_ite [hg1, hg2, hal, Bool.not_true]
   rw [evalBioEffects_require_w cid, mem_loadInt_empty_4]
   dsimp only [evalBioEffects]
   simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
@@ -765,15 +790,15 @@ private theorem regToFifoId_eq {r : Reg} {fid : FifoId} (h : regToFifoId? r = so
   cases r <;> try cases h
   all_goals rfl
 
-private theorem fifoReg_checkWriteBlock (fid : FifoId) (sh : BioSharedState) (env : BioCoreEnv) :
+private theorem fifoReg_checkWriteBlock (fid : FifoId) (sh : SSt) (env : BioCoreEnv) :
     checkWriteBlock sh env (fifoReg fid) =
       if (sh.fifos.get fid).writable then none else some (.fifoFull fid) := by
   rcases fid with ⟨n, hn⟩
   match n, hn with
   | 0, _ | 1, _ | 2, _ | 3, _ => rfl
 
-private theorem fifoReg_applyDeviceWrite (fid : FifoId) (c : BioCoreState) (sh : BioSharedState)
-    (v : BitVec 32) :
+private theorem fifoReg_applyDeviceWrite (fid : FifoId) (c : CSt) (sh : SSt)
+    (v : W32) :
     applyDeviceWrite c sh (fifoReg fid) v =
       (c, { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push v) }) := by
   rcases fid with ⟨n, hn⟩
@@ -786,7 +811,7 @@ private theorem fifoReg_mask (fid : FifoId) :
   match n, hn with
   | 0, _ | 1, _ | 2, _ | 3, _ => rfl
 
-private theorem fifoReg_readBlock (fid : FifoId) (c : BioCoreState) (sh : BioSharedState)
+private theorem fifoReg_readBlock (fid : FifoId) (c : CSt) (sh : SSt)
     (rd : Reg) :
     checkArchReadBlock c sh (.ADD rd .x0 (fifoReg fid)) =
       if (sh.fifos.get fid).readable then none else some (.fifoEmpty fid) := by
@@ -816,7 +841,7 @@ private theorem fifoReg_readBlock (fid : FifoId) (c : BioCoreState) (sh : BioSha
     intro h
     exact absurd h (by decide)
 
-private theorem popMaskedFifos_single (fid : FifoId) (sh : BioSharedState) :
+private theorem popMaskedFifos_single (fid : FifoId) (sh : SSt) :
     popMaskedFifos sh (archFifoRdMask (.ADD .x0 .x0 (fifoReg fid))) =
       { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 } := by
   match fid with
@@ -828,7 +853,7 @@ private theorem popMaskedFifos_single (fid : FifoId) (sh : BioSharedState) :
       show (0#4 ||| 4#4 : BitVec 4) = 4#4 from rfl,
       show (0#4 ||| 8#4 : BitVec 4) = 8#4 from rfl]
 
-private theorem archEvalRegs_fifoPop (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem archEvalRegs_fifoPop (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (rd : Reg) (fid : FifoId) :
     (archEvalRegs cid c sh env (.ADD rd .x0 (fifoReg fid))).get .x0 = 0#32 ∧
     (archEvalRegs cid c sh env (.ADD rd .x0 (fifoReg fid))).get (fifoReg fid) =
@@ -867,9 +892,9 @@ private theorem archEvalRegs_fifoPop (cid : CoreId) (c : BioCoreState) (sh : Bio
     · rw [RegFile.get_set_same _ (by decide)]
       rfl
 
-private theorem stepCoreCleanOp_nop (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCoreCleanOp_nop (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (sz : Nat) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     stepCoreCleanOp cid c sh env (.ADDI .x0 .x0 (.int64 0)) sz =
       ({ c with pc := nextPc }, sh, .stepped) := by
   unfold stepCoreCleanOp
@@ -882,10 +907,10 @@ private theorem stepCoreCleanOp_nop (cid : CoreId) (c : BioCoreState) (sh : BioS
   simp only [show (Reg.x0 == Reg.x0) = true from rfl, ↓reduceIte, Option.map_none,
     int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
 
-private theorem stepCoreCleanOp_addi_fifoPush (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (fid : FifoId) (rs : Reg) (sz : Nat)
+private theorem stepCoreCleanOp_addi_fifoPush (cid : CoreId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (fid : FifoId) (rs : Reg) (sz : Nat)
     (hrs : isSReg rs = true) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     let f := sh.fifos.get fid
     stepCoreCleanOp cid c sh env (.ADDI (fifoReg fid) rs (.int64 0)) sz =
       if f.writable then
@@ -900,7 +925,10 @@ private theorem stepCoreCleanOp_addi_fifoPush (cid : CoreId) (c : BioCoreState)
     simp only [hm, he]
     rfl
   have ham : archFifoRdMask (.ADDI (fifoReg fid) rs (.int64 0)) = 0#4 := by
-    unfold archFifoRdMask; dsimp only [opSrcRegs]; rw [hm]; rfl
+    unfold archFifoRdMask
+    dsimp only [opSrcRegs]
+    rw [hm]
+    rfl
   have hgr := archEvalRegs_get_sreg_1 cid c sh env (op := .ADDI (fifoReg fid) rs (.int64 0)) rfl hrs
   have hfNe0 : fifoReg fid ≠ .x0 := by
     match fid with | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ => intro h; cases h
@@ -918,10 +946,10 @@ private theorem stepCoreCleanOp_addi_fifoPush (cid : CoreId) (c : BioCoreState)
     fifoReg_checkWriteBlock, fifoReg_applyDeviceWrite, hse]
   cases (sh.fifos.get fid).writable <;> rfl
 
-private theorem stepCoreCleanOp_addi_fifoPop (cid : CoreId) (c : BioCoreState)
-    (sh : BioSharedState) (env : BioCoreEnv) (rd : Reg) (fid : FifoId) (sz : Nat)
+private theorem stepCoreCleanOp_addi_fifoPop (cid : CoreId) (c : CSt)
+    (sh : SSt) (env : BioCoreEnv) (rd : Reg) (fid : FifoId) (sz : Nat)
     (hrd : isWritableSReg rd = true) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     let f := sh.fifos.get fid
     stepCoreCleanOp cid c sh env (.ADDI rd (fifoReg fid) (.int64 0)) sz =
       if f.readable then
@@ -977,14 +1005,16 @@ private theorem stepCoreCleanOp_addi_fifoPop (cid : CoreId) (c : BioCoreState)
   rw [hrb]
   dsimp only
   cases hr : (sh.fifos.get fid).readable with
-  | false => simp only [Bool.false_eq_true, ↓reduceIte]
+  | false => simp_ite
   | true =>
     simp only [↓reduceIte]
     rw [show archFifoRdMask (.ADDI rd (fifoReg fid) (.int64 0)) =
         archFifoRdMask (.ADD .x0 .x0 (fifoReg fid)) from by
           match fid with
           | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ =>
-            unfold archFifoRdMask; dsimp only [opSrcRegs, fifoReg, fifoMaskOfReg]; decide,
+            unfold archFifoRdMask
+            dsimp only [opSrcRegs, fifoReg, fifoMaskOfReg]
+            decide,
       hpop]
     unfold execBioDatapathOp
     dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg, evalBioEffects,
@@ -993,9 +1023,9 @@ private theorem stepCoreCleanOp_addi_fifoPop (cid : CoreId) (c : BioCoreState)
       RegFile.get_set_same _ hrd0 _, hget, int64_setWidth32_zeroExtend, bv32_mask_not1_idem,
       show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero, hcw, hdw]
 
-private theorem stepCoreCleanOp_fifoPush (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCoreCleanOp_fifoPush (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (fid : FifoId) (rs : Reg) (sz : Nat) (hrs : isSReg rs = true) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     let f := sh.fifos.get fid
     stepCoreCleanOp cid c sh env (.ADD (fifoReg fid) .x0 rs) sz =
       if f.writable then
@@ -1034,9 +1064,9 @@ private theorem stepCoreCleanOp_fifoPush (cid : CoreId) (c : BioCoreState) (sh :
     fifoReg_applyDeviceWrite, hse]
   cases (sh.fifos.get fid).writable <;> rfl
 
-private theorem stepCoreCleanOp_fifoPushZero (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCoreCleanOp_fifoPushZero (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (fid : FifoId) (sz : Nat) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     let f := sh.fifos.get fid
     stepCoreCleanOp cid c sh env (.ADDI (fifoReg fid) .x0 (.int64 0)) sz =
       if f.writable then
@@ -1066,9 +1096,9 @@ private theorem stepCoreCleanOp_fifoPushZero (cid : CoreId) (c : BioCoreState) (
     show archHasSideEffectOrVolatileRead (.ADDI (fifoReg fid) .x0 (.int64 0)) = false from rfl]
   cases (sh.fifos.get fid).writable <;> rfl
 
-private theorem stepCoreCleanOp_fifoPop (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCoreCleanOp_fifoPop (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (rd : Reg) (fid : FifoId) (sz : Nat) (hrd : isWritableSReg rd = true) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     let f := sh.fifos.get fid
     stepCoreCleanOp cid c sh env (.ADD rd .x0 (fifoReg fid)) sz =
       if f.readable then
@@ -1089,7 +1119,7 @@ private theorem stepCoreCleanOp_fifoPop (cid : CoreId) (c : BioCoreState) (sh : 
   dsimp only
   cases hr : (sh.fifos.get fid).readable with
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
+    simp_ite
   | true =>
     simp only [↓reduceIte]
     rw [show archFifoRdMask (.ADD rd .x0 (fifoReg fid)) =
@@ -1101,9 +1131,9 @@ private theorem stepCoreCleanOp_fifoPop (cid : CoreId) (c : BioCoreState) (sh : 
       RegFile.get_set_same _ hrd0 _, hg0, hgf, int64_setWidth32_zeroExtend, bv32_mask_not1_idem,
       BitVec.zero_add, hcw, hdw]
 
-private theorem stepCoreCleanOp_evSet (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCoreCleanOp_evSet (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (rs : Reg) (sz : Nat) (hrs : isSReg rs = true) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     let m : BitVec 24 := (getSReg c rs).extractLsb' 0 24
     stepCoreCleanOp cid c sh env (.ADD .x28 .x0 rs) sz =
       ({ c with pc := nextPc }, { sh with eventBits := sh.eventBits ||| m }, .stepped) := by
@@ -1131,9 +1161,9 @@ private theorem stepCoreCleanOp_evSet (cid : CoreId) (c : BioCoreState) (sh : Bi
     BitVec.zero_add, show checkWriteBlock sh env .x28 = none from rfl]
   rfl
 
-private theorem stepCoreCleanOp_evClr (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+private theorem stepCoreCleanOp_evClr (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (rs : Reg) (sz : Nat) (hrs : isSReg rs = true) :
-    let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32
+    let nextPc := ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32
     let m : BitVec 24 := (getSReg c rs).extractLsb' 0 24
     stepCoreCleanOp cid c sh env (.ADD .x29 .x0 rs) sz =
       ({ c with pc := nextPc }, { sh with eventBits := sh.eventBits &&& ~~~m }, .stepped) := by
@@ -1164,9 +1194,9 @@ private theorem stepCoreCleanOp_evClr (cid : CoreId) (c : BioCoreState) (sh : Bi
 /-! ## 3. Straight-Line Block Soundness → `CoreIoExec cid` -/
 
 private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? op = some m)
-    (cid : CoreId) (c : BioCoreState) (sh : BioSharedState) (pops : List (BitVec 32))
+    (cid : CoreId) (c : CSt) (sh : SSt) (pops : L32)
     {pc sz : Nat} (heven : pc % 2 = 0) (hsz : sz = 2 ∨ sz = 4) (hlt : pc < coreTextBytes cid)
-    (hpc : c.pc = BitVec.ofNat 32 pc)
+    (hpc : c.pc = w32 pc)
     (hpre : Mini4Pre cid m c pops)
     (hStep : ∀ env : BioCoreEnv, stepCore cid c sh env = stepCoreCleanOp cid c sh env op sz) :
     let (c', im', _, io) := execMini4 m sz c (sh.imems.get cid) pops
@@ -1174,8 +1204,8 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
     IoStepMatches cid io c sh (fun c1 im1 => c1 = c' ∧ im1 = im') := by
   have htb := coreTextBytes_lt_0x1000 cid
   have hpcEven : c.pc &&& ~~~1#32 = c.pc := hpc ▸ bv32_even_and_not1 heven (by omega)
-  have hnext : ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32 =
-      c.pc + BitVec.ofNat 32 sz := hpc ▸ pc_next_even cid heven hsz hlt
+  have hnext : ((c.pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32 =
+      c.pc + w32 sz := hpc ▸ pc_next_even cid heven hsz hlt
   have hnqOf : (∀ env, (stepCore cid c sh env).2.2 ≠ .blocked .quantum ∧
       (stepCore cid c sh env).2.2 ≠ .blockedWriteback .quantum) → NoQuantumAccess cid c sh :=
     fun hq => noQuantumAccess_of_stepCore_nonQuantum cid c sh 0#30 (hq _).1 (hq _).2
@@ -1198,7 +1228,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
       simp only [Bool.and_eq_true] at hok
       have hst : ∀ env, stepCore cid c sh env =
           ({ setSReg c rd (evalBinOp4 bop (getSReg c rs1) (getSReg c rs2)) with
-            pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+            pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
         rw [hSt env, stepCoreCleanOp_sreg_bin cid c sh env bop rd rs1 rs2 sz hok.1.1 hok.1.2 hok.2,
           hnext]
       refine ⟨hnqStep hst, fun env => ⟨_, sh.imems.get cid, ?_, rfl, rfl⟩⟩
@@ -1224,7 +1254,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
       have hst : ∀ env, stepCore cid c sh env =
           ({ setSReg c rd (evalImmOp4 c.pc iop (getSReg c rs1) (Int64.ofNat n)) with
-            pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+            pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
         cases iop <;> try exact hop'.elim
         · rw [hSt env, stepCoreCleanOp_sreg_imm cid c sh env .slli rd rs1 (Int64.ofNat n) sz op'
             hpcEven ⟨n, hok.1.1, rfl, hop' hok.1.1⟩ hok.1.2 hok.2, hnext]
@@ -1249,7 +1279,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
         · simp only [hrs2, ↓reduceIte, Option.some.injEq] at h
           subst h
           have hst : ∀ env, stepCore cid c sh env =
-              ({ c with pc := c.pc + BitVec.ofNat 32 sz },
+              ({ c with pc := c.pc + w32 sz },
                { sh with eventBits := sh.eventBits ||| (getSReg c rs2).extractLsb' 0 24 },
                .stepped) := fun env => by
             rw [hStep env, stepCoreCleanOp_evSet cid c sh env rs2 sz hrs2, hnext]
@@ -1257,7 +1287,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
         · simp only [hrs2] at h
           cases h
       · have h28f : (rd == .x28) = false := reg_beq_false4 h28
-        simp only [h28f, Bool.false_eq_true, ↓reduceIte] at h
+        simp_ite [h28f] at h
         by_cases h29 : rd = .x29
         · subst h29
           simp only [show (Reg.x29 == Reg.x29) = true from rfl, ↓reduceIte] at h
@@ -1265,7 +1295,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
           · simp only [hrs2, ↓reduceIte, Option.some.injEq] at h
             subst h
             have hst : ∀ env, stepCore cid c sh env =
-                ({ c with pc := c.pc + BitVec.ofNat 32 sz },
+                ({ c with pc := c.pc + w32 sz },
                  { sh with eventBits := sh.eventBits &&& ~~~(getSReg c rs2).extractLsb' 0 24 },
                  .stepped) := fun env => by
               rw [hStep env, stepCoreCleanOp_evClr cid c sh env rs2 sz hrs2, hnext]
@@ -1273,7 +1303,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
           · simp only [hrs2] at h
             cases h
         · have h29f : (rd == .x29) = false := reg_beq_false4 h29
-          simp only [h29f, Bool.false_eq_true, ↓reduceIte] at h
+          simp_ite [h29f] at h
           cases hrf1 : regToFifoId? rd <;> cases hrf2 : regToFifoId? rs2 <;>
             simp only [hrf1, hrf2] at h <;> try cases h
           · by_cases hok : (isWritableSReg rd && isSReg rs2) = true
@@ -1282,7 +1312,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
               simp only [Bool.and_eq_true] at hok
               have hst : ∀ env, stepCore cid c sh env =
                   ({ setSReg c rd (evalBinOp4 .add (getSReg c .x0) (getSReg c rs2)) with
-                    pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+                    pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
                 have hb := stepCoreCleanOp_sreg_bin cid c sh env .add rd .x0 rs2 sz hok.1
                   (by decide) hok.2
                 dsimp only [mkBinOp4] at hb
@@ -1299,7 +1329,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
               subst hEq2
               have hst : ∀ env, stepCore cid c sh env =
                   if (sh.fifos.get fid).readable then
-                    ({ setSReg c rd (sh.fifos.get fid).peek with pc := c.pc + BitVec.ofNat 32 sz },
+                    ({ setSReg c rd (sh.fifos.get fid).peek with pc := c.pc + w32 sz },
                      { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 }, .stepped)
                   else (c, sh, .blocked (.fifoEmpty fid)) := fun env => by
                 rw [hStep env, stepCoreCleanOp_fifoPop cid c sh env rd fid sz hrd, hnext]
@@ -1327,7 +1357,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
               subst hEq1
               have hst : ∀ env, stepCore cid c sh env =
                   if (sh.fifos.get fid).writable then
-                    ({ c with pc := c.pc + BitVec.ofNat 32 sz },
+                    ({ c with pc := c.pc + w32 sz },
                      { sh with
                        fifos := sh.fifos.set fid ((sh.fifos.get fid).push (getSReg c rs2)) },
                      .stepped)
@@ -1342,7 +1372,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
             · simp only [hrs2] at h
               cases h
     · have h1f : (rs1 == .x0) = false := reg_beq_false4 h1
-      simp only [h1f, Bool.false_eq_true, ↓reduceIte] at h
+      simp_ite [h1f] at h
       exact hBin .add rd rs1 rs2 hStep h
   case LUI rd ce =>
     cases ce <;> try (unfold opToMini4? at h; cases h)
@@ -1353,7 +1383,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
       subst h
       have hst : ∀ env, stepCore cid c sh env =
           ({ setSReg c rd (evalImmOp4 c.pc .lui (getSReg c .x0) imm) with
-            pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+            pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
         rw [hStep env, stepCoreCleanOp_sreg_imm cid c sh env .lui rd .x0 imm sz _ hpcEven ⟨rfl, rfl⟩
           hrd (by decide), hnext]
       refine ⟨hnqStep hst, fun env => ⟨_, sh.imems.get cid, ?_, rfl, rfl⟩⟩
@@ -1369,7 +1399,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
       subst h
       have hst : ∀ env, stepCore cid c sh env =
           ({ setSReg c rd (evalImmOp4 c.pc .auipc (getSReg c .x0) imm) with
-            pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+            pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
         rw [hStep env, stepCoreCleanOp_sreg_imm cid c sh env .auipc rd .x0 imm sz _ hpcEven
           ⟨rfl, rfl⟩ hrd (by decide), hnext]
       refine ⟨hnqStep hst, fun env => ⟨_, sh.imems.get cid, ?_, rfl, rfl⟩⟩
@@ -1388,7 +1418,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
       have hst : ∀ env, stepCore cid c sh env =
           ({ setSReg c rd ((sh.imems.get cid).readWord
               ((getSReg c base + ofs.toBitVec.setWidth 32).extractLsb' 2 10)) with
-            pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+            pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
         rw [hStep env, stepCoreCleanOp_sreg_lw cid c sh env rd base ofs sz hok.1 hok.2 hpre, hnext]
       refine ⟨hnqStep hst, fun env => ⟨_, sh.imems.get cid, ?_, rfl, rfl⟩⟩
       simpa [vec4_set_get_same] using hst env
@@ -1404,7 +1434,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
       subst h
       simp only [Bool.and_eq_true] at hok
       have hst : ∀ env, stepCore cid c sh env =
-          ({ c with pc := c.pc + BitVec.ofNat 32 sz },
+          ({ c with pc := c.pc + w32 sz },
            { sh with imems := sh.imems.set cid ((sh.imems.get cid).writeWord
                ((getSReg c base + ofs.toBitVec.setWidth 32).extractLsb' 2 10) (getSReg c rs2)) },
            .stepped) := fun env => by
@@ -1428,11 +1458,11 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
         have hrs0 := reg_beq_eq4 hnop.2
         subst hrd0 hrs0
         have hst : ∀ env, stepCore cid c sh env =
-            ({ c with pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+            ({ c with pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
           rw [hStep env, stepCoreCleanOp_nop cid c sh env sz, hnext]
         refine ⟨hnqStep hst, fun env => ⟨_, sh.imems.get cid, ?_, rfl, rfl⟩⟩
         simpa [vec4_set_get_same] using hst env
-      · simp only [hnop, Bool.false_eq_true, ↓reduceIte] at h
+      · simp_ite [hnop] at h
         cases hrf1 : regToFifoId? rd <;> cases hrf2 : regToFifoId? rs1 <;>
           simp only [hrf1, hrf2] at h <;> try cases h
         · by_cases hok : (isWritableSReg rd && isSReg rs1) = true
@@ -1441,12 +1471,13 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
             simp only [Bool.and_eq_true] at hok
             have hst : ∀ env, stepCore cid c sh env =
                 ({ setSReg c rd (evalImmOp4 c.pc .addi (getSReg c rs1) 0) with
-                  pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+                  pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
               rw [hStep env, stepCoreCleanOp_sreg_imm cid c sh env .addi rd rs1 0 sz _ hpcEven rfl
                 hok.1 hok.2, hnext]
             refine ⟨hnqStep hst, fun env => ⟨_, sh.imems.get cid, ?_, rfl, rfl⟩⟩
             simpa [vec4_set_get_same] using hst env
-          · simp only [hok] at h; cases h
+          · simp only [hok] at h
+            cases h
         · rename_i fid
           by_cases hrd : isWritableSReg rd = true
           · simp only [hrd, ↓reduceIte, Option.some.injEq] at h
@@ -1455,7 +1486,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
             subst hEq2
             have hst : ∀ env, stepCore cid c sh env =
                 if (sh.fifos.get fid).readable then
-                  ({ setSReg c rd (sh.fifos.get fid).peek with pc := c.pc + BitVec.ofNat 32 sz },
+                  ({ setSReg c rd (sh.fifos.get fid).peek with pc := c.pc + w32 sz },
                    { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 }, .stepped)
                 else (c, sh, .blocked (.fifoEmpty fid)) := fun env => by
               rw [hStep env, stepCoreCleanOp_addi_fifoPop cid c sh env rd fid sz hrd, hnext]
@@ -1471,7 +1502,8 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
             · have hrb : (sh.fifos.get fid).readable = true := by simp [BioFifo.readable, hent]
               have hpk : (sh.fifos.get fid).peek = v := by simp [BioFifo.peek, hent]
               exact ⟨_, by rw [hst env, hrb, hpk]; rfl, rfl, rfl⟩
-          · simp only [hrd] at h; cases h
+          · simp only [hrd] at h
+            cases h
         · rename_i fid
           by_cases hrs0 : (rs1 == .x0) = true
           · simp only [hrs0, ↓reduceIte, Option.some.injEq] at h
@@ -1482,7 +1514,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
             subst hEq1
             have hst : ∀ env, stepCore cid c sh env =
                 if (sh.fifos.get fid).writable then
-                  ({ c with pc := c.pc + BitVec.ofNat 32 sz },
+                  ({ c with pc := c.pc + w32 sz },
                    { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push 0#32) }, .stepped)
                 else (c, sh, .blocked (.fifoFull fid)) := fun env => by
               rw [hStep env, stepCoreCleanOp_fifoPushZero cid c sh env fid sz, hnext]
@@ -1492,7 +1524,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
                   exact ⟨(fun h => by cases h), (fun h => by cases h)⟩,
               fun hw env => by rw [hst env, hw]; rfl,
               fun hw env => ⟨_, by rw [hst env, hw]; rfl, rfl, rfl⟩⟩
-          · simp only [hrs0, Bool.false_eq_true, ↓reduceIte] at h
+          · simp_ite [hrs0] at h
             by_cases hrs1 : isSReg rs1 = true
             · simp only [hrs1, ↓reduceIte, Option.some.injEq] at h
               subst h
@@ -1500,7 +1532,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
               subst hEq1
               have hst : ∀ env, stepCore cid c sh env =
                   if (sh.fifos.get fid).writable then
-                    ({ c with pc := c.pc + BitVec.ofNat 32 sz },
+                    ({ c with pc := c.pc + w32 sz },
                      { sh with
                        fifos := sh.fifos.set fid ((sh.fifos.get fid).push (getSReg c rs1)) },
                      .stepped)
@@ -1512,15 +1544,16 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
                     exact ⟨(fun h => by cases h), (fun h => by cases h)⟩,
                 fun hw env => by rw [hst env, hw]; rfl,
                 fun hw env => ⟨_, by rw [hst env, hw]; rfl, rfl, rfl⟩⟩
-            · simp only [hrs1] at h; cases h
-    · simp only [himm0, Bool.false_eq_true, ↓reduceIte] at h
+            · simp only [hrs1] at h
+              cases h
+    · simp_ite [himm0] at h
       by_cases hok : (isWritableSReg rd && isSReg rs1) = true
       · simp only [hok, ↓reduceIte, Option.some.injEq] at h
         subst h
         simp only [Bool.and_eq_true] at hok
         have hst : ∀ env, stepCore cid c sh env =
             ({ setSReg c rd (evalImmOp4 c.pc .addi (getSReg c rs1) imm) with
-              pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+              pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
           rw [hStep env, stepCoreCleanOp_sreg_imm cid c sh env .addi rd rs1 imm sz _ hpcEven rfl
             hok.1 hok.2, hnext]
         refine ⟨hnqStep hst, fun env => ⟨_, sh.imems.get cid, ?_, rfl, rfl⟩⟩
@@ -1537,7 +1570,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
       simp only [Bool.and_eq_true] at hok
       have hst : ∀ env, stepCore cid c sh env =
           ({ setSReg c rd (evalImmOp4 c.pc .xori (getSReg c rs1) imm) with
-            pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+            pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
         rw [hStep env, stepCoreCleanOp_sreg_imm cid c sh env .xori rd rs1 imm sz _ hpcEven rfl
           hok.1 hok.2, hnext]
       refine ⟨hnqStep hst, fun env => ⟨_, sh.imems.get cid, ?_, rfl, rfl⟩⟩
@@ -1554,7 +1587,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
       simp only [Bool.and_eq_true] at hok
       have hst : ∀ env, stepCore cid c sh env =
           ({ setSReg c rd (evalImmOp4 c.pc .andi (getSReg c rs1) imm) with
-            pc := c.pc + BitVec.ofNat 32 sz }, sh, .stepped) := fun env => by
+            pc := c.pc + w32 sz }, sh, .stepped) := fun env => by
         rw [hStep env, stepCoreCleanOp_sreg_imm cid c sh env .andi rd rs1 imm sz _ hpcEven rfl
           hok.1 hok.2, hnext]
       refine ⟨hnqStep hst, fun env => ⟨_, sh.imems.get cid, ?_, rfl, rfl⟩⟩
@@ -1577,7 +1610,7 @@ private theorem opToMini4_sound {op : Operation} {m : MiniOp4} (h : opToMini4? o
   case MULHU => exact hBin .mulhu _ _ _ hStep h
 
 private theorem execMini4_preserves_meta (cid : CoreId) (op : MiniOp4) (sz : Nat)
-    (c : BioCoreState) (im : Imem) (pops : List (BitVec 32))
+    (c : CSt) (im : Imem) (pops : L32)
     (hload : coreImemLoaded cid im) (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (hpre : Mini4Pre cid op c pops) :
     let (c', im', _, _) := execMini4 op sz c im pops
@@ -1601,13 +1634,11 @@ private theorem execMini4_preserves_meta (cid : CoreId) (op : MiniOp4) (sz : Nat
 
 @[expose] public section
 
-/-- **Straight-Line Block Soundness (`coreIoExec_of_slBlock4`):**
-Executes any `decodeSLBlock4`-certified straight-line block directly as a `CoreIoExec cid`! -/
 theorem coreIoExec_of_slBlock4 (cid : CoreId) (n pc0 : Nat) (ops : List (Nat × MiniOp4 × Nat))
-    (c0 : BioCoreState) (im0 : Imem) (pops0 : List (BitVec 32))
+    (c0 : CSt) (im0 : Imem) (pops0 : L32)
     (hdec : decodeSLBlock4 cid pc0 n = some ops)
     (hload : coreImemLoaded cid im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
-    (hpc : c0.pc = BitVec.ofNat 32 pc0)
+    (hpc : c0.pc = w32 pc0)
     (hpre : SLBlock4Pre cid ops c0 im0 pops0) :
     let (c1, im1, _, ios) := evalSLBlock4 ops c0 im0 pops0
     CoreIoExec cid ios
@@ -1638,7 +1669,7 @@ theorem coreIoExec_of_slBlock4 (cid : CoreId) (n pc0 : Nat) (ops : List (Nat × 
             (pc0 + 2 < coreTextBytes cid || (coreHwAt cid (pc0 / 2)).extractLsb' 0 2 != 3#2)) with
         | false =>
           rw [hbounds] at hm
-          simp only [Bool.false_eq_true, ↓reduceIte] at hm
+          simp_ite at hm
           cases hm
         | true =>
           rw [hbounds] at hm
@@ -1654,7 +1685,7 @@ theorem coreIoExec_of_slBlock4 (cid : CoreId) (n pc0 : Nat) (ops : List (Nat × 
             cases hwfng : (bioWellFormedInstr d && noGpioDecoded d) with
             | false =>
               rw [hwfng] at hm
-              simp only [Bool.false_eq_true, ↓reduceIte] at hm
+              simp_ite at hm
               cases hm
             | true =>
               rw [hwfng] at hm
@@ -1671,9 +1702,9 @@ theorem coreIoExec_of_slBlock4 (cid : CoreId) (n pc0 : Nat) (ops : List (Nat × 
                 have hmeta1 := execMini4_preserves_meta cid op d.size c0 im0 pops0 hload hnt hnp
                   hpre1
                 rw [hev1] at hmeta1 hpreRest
-                have hpc1 : c1.pc = BitVec.ofNat 32 (pc0 + d.size) := by
+                have hpc1 : c1.pc = w32 (pc0 + d.size) := by
                   have hpcOf : (execMini4 op d.size c0 im0 pops0).1.pc =
-                      c0.pc + BitVec.ofNat 32 d.size := by cases op <;> rfl
+                      c0.pc + w32 d.size := by cases op <;> rfl
                   rw [hev1] at hpcOf
                   rw [hpcOf, hpc]
                   apply BitVec.eq_of_toNat_eq

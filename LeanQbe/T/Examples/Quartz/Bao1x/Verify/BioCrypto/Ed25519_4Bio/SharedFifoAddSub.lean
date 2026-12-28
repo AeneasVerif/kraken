@@ -9,16 +9,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.Fiel
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.SafeGcdMath
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio.StepEngine
 
-/-!
-# Shared Core 0 / Core 1 Subroutines (`Ed25519_4Bio.SharedFifoAddSub`)
-
-Zero-Kraken-TCB verified `CoreIoExec` specifications proven **once** for BOTH Core 0 and Core 1:
-1. `fe_sub_ba_fifo` (`0x0014 -> ret`): FIFO-fused `out = remote - local` (`pfSub8`, in-place safe!).
-2. `fe_add_fifo` (`0x0088 -> ret`): FIFO-fused `out = local + remote` (`pfAdd8`, in-place safe!).
-3. `sg_update_de` (`0x0586` on C0, `0x0588` on C1): `b30`-centered single-pass SafeGCD `d`/`e`
-   update (`sgUpdateDeBv`, in-place safe!).
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_4Bio
@@ -33,13 +23,11 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 
 /-! ## 1. Shared Combinators & Trace Builders -/
 
-/-- Helper: trace of pure-local PCs. -/
-def purePcs (pcs : List (BitVec 32)) : List (BitVec 32 × BioIoOp) :=
+def purePcs (pcs : L32) : IoTr :=
   pcs.map (·, .pure)
 
-/-- Monotonicity of `IoStepMatches` in the postcondition `M`. -/
-theorem ioStepMatches_mono {cid : CoreId} {op : BioIoOp} {c : BioCoreState} {sh : BioSharedState}
-    {M M' : BioCoreState → Imem → Prop} (h : IoStepMatches cid op c sh M)
+theorem ioStepMatches_mono {cid : CoreId} {op : BioIoOp} {c : CSt} {sh : SSt}
+    {M M' : CSt → Imem → Prop} (h : IoStepMatches cid op c sh M)
     (himp : ∀ c' im', M c' im' → M' c' im') : IoStepMatches cid op c sh M' := by
   cases op <;> dsimp only [IoStepMatches] at h ⊢
   · intro env; obtain ⟨c', im', hs, hm⟩ := h env; exact ⟨c', im', hs, himp c' im' hm⟩
@@ -54,11 +42,11 @@ theorem ioStepMatches_mono {cid : CoreId} {op : BioIoOp} {c : BioCoreState} {sh 
   · intro env; obtain ⟨c', hs, hm⟩ := h env; exact ⟨c', hs, himp c' _ hm⟩
   · refine ⟨h.1, fun hne env => ?_⟩
     obtain ⟨c', hs, hm⟩ := h.2 hne env; exact ⟨c', hs, himp c' _ hm⟩
-  · intro env; exact ⟨(h env).1, himp _ _ (h env).2⟩
+  · intro env
+    exact ⟨(h env).1, himp _ _ (h env).2⟩
 
-/-- Eliminate an existential witness on the precondition of `CoreIoExec`. -/
-theorem coreIoExec_exists_left {α : Type} {cid : CoreId} {tr : List (BitVec 32 × BioIoOp)}
-    {P : α → BioCoreState → Imem → Prop} {Q : BioCoreState → Imem → Prop}
+theorem coreIoExec_exists_left {α : Type} {cid : CoreId} {tr : IoTr}
+    {P : α → CSt → Imem → Prop} {Q : CSt → Imem → Prop}
     (h : ∀ a, CoreIoExec cid tr (P a) Q) :
     CoreIoExec cid tr (fun c im => ∃ a, P a c im) Q := by
   induction tr generalizing P with
@@ -72,7 +60,7 @@ theorem coreIoExec_exists_left {α : Type} {cid : CoreId} {tr : List (BitVec 32 
         NoGpioAccess cid c sh ∧ IoStepMatches cid hd.2 c sh M) ∧
         CoreIoExec cid rest M Q := fun a => by
       cases h a with | step hs hrest => exact ⟨_, hs, hrest⟩
-    let M : α → BioCoreState → Imem → Prop := fun a => Classical.choose (hstep a)
+    let M : α → CSt → Imem → Prop := fun a => Classical.choose (hstep a)
     have hMs : ∀ a, ∀ c im sh, P a c im → sh.imems.get cid = im →
         c.pc = hd.1 ∧ c.trapped = false ∧ c.pendingWb = none ∧ coreImemLoaded cid im ∧
         c.pc.toNat < coreTextBytes cid ∧ NoQuantumAccess cid c sh ∧
@@ -84,32 +72,29 @@ theorem coreIoExec_exists_left {α : Type} {cid : CoreId} {tr : List (BitVec 32 
       obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := hMs a c im sh hpa him
       exact ⟨h1, h2, h3, h4, h5, h6, h7, ioStepMatches_mono h8 fun c' im' hm => ⟨a, hm⟩⟩) (ih hMr)
 
-/-- Push/pop FIFO IDs for Core 0 (`push=1, pop=0`) and Core 1 (`push=0, pop=1`). -/
 def c01Fifos (cid : CoreId) : FifoId × FifoId :=
   if cid = 0 then (1, 0) else (0, 1)
 
-/-- Exact IO trace of one `SUB_BA_FIFO_STEP` starting at `pc`. -/
-def subBaFifoStepTr (pc : Nat) (pushFid popFid : FifoId) (loc rem : BitVec 32) :
-    List (BitVec 32 × BioIoOp) :=
-  [(BitVec.ofNat 32 pc, .pure),
-   (BitVec.ofNat 32 (pc + 2), .fifoPush pushFid loc),
-   (BitVec.ofNat 32 (pc + 4), .fifoPop popFid rem),
-   (BitVec.ofNat 32 (pc + 6), .pure),
-   (BitVec.ofNat 32 (pc + 10), .pure),
-   (BitVec.ofNat 32 (pc + 14), .pure),
-   (BitVec.ofNat 32 (pc + 18), .pure),
-   (BitVec.ofNat 32 (pc + 20), .pure),
-   (BitVec.ofNat 32 (pc + 22), .pure)]
+def subBaFifoStepTr (pc : Nat) (pushFid popFid : FifoId) (loc rem : W32) :
+    IoTr :=
+  [(w32 pc, .pure),
+   (w32 (pc + 2), .fifoPush pushFid loc),
+   (w32 (pc + 4), .fifoPop popFid rem),
+   (w32 (pc + 6), .pure),
+   (w32 (pc + 10), .pure),
+   (w32 (pc + 14), .pure),
+   (w32 (pc + 18), .pure),
+   (w32 (pc + 20), .pure),
+   (w32 (pc + 22), .pure)]
 
-/-- Exact IO trace of `fe_sub_ba_fifo` (`0x0014 -> ret`) on Core 0 or Core 1. -/
-def feSubBaFifoTr (pushFid popFid : FifoId) (loc rem : List (BitVec 32)) :
-    List (BitVec 32 × BioIoOp) :=
+def feSubBaFifoTr (pushFid popFid : FifoId) (loc rem : L32) :
+    IoTr :=
   match loc, rem with
   | [a0, a1, a2, a3, a4, a5, a6, a7], [b0, b1, b2, b3, b4, b5, b6, b7] =>
-    let tail := purePcs ([0x72, 0x74, 0x76, 0x78].map (BitVec.ofNat 32))
+    let tail := purePcs ([0x72, 0x74, 0x76, 0x78].map w32)
     [(0x14#32, .pure), (0x16#32, .fifoPush pushFid a7), (0x18#32, .fifoPop popFid b7)] ++
     purePcs ([0x1a, 0x1c, 0x20, 0x22, 0x24, 0x28, 0x2a, 0x2c, 0x30, 0x34, 0x38, 0x3a, 0x3c,
-      0x40].map (BitVec.ofNat 32)) ++
+      0x40].map w32) ++
     subBaFifoStepTr 0x5a pushFid popFid a0 b0 ++ tail ++
     subBaFifoStepTr 0x42 pushFid popFid a1 b1 ++
     subBaFifoStepTr 0x5a pushFid popFid a2 b2 ++ tail ++
@@ -117,30 +102,27 @@ def feSubBaFifoTr (pushFid popFid : FifoId) (loc rem : List (BitVec 32)) :
     subBaFifoStepTr 0x5a pushFid popFid a4 b4 ++ tail ++
     subBaFifoStepTr 0x42 pushFid popFid a5 b5 ++
     subBaFifoStepTr 0x5a pushFid popFid a6 b6 ++ tail ++
-    purePcs ([0x7a, 0x7c, 0x80, 0x82, 0x84].map (BitVec.ofNat 32))
+    purePcs ([0x7a, 0x7c, 0x80, 0x82, 0x84].map w32)
   | _, _ => []
 
-/-- Exact IO trace of one `ADD_FIFO_STEP_A` (`pc = 0xb4`). -/
-def addFifoStepATr (pushFid popFid : FifoId) (loc rem : BitVec 32) :
-    List (BitVec 32 × BioIoOp) :=
+def addFifoStepATr (pushFid popFid : FifoId) (loc rem : W32) :
+    IoTr :=
   [(0xb4#32, .pure), (0xb6#32, .fifoPush pushFid loc), (0xb8#32, .fifoPop popFid rem)] ++
-  purePcs ([0xba, 0xbc, 0xc0, 0xc2, 0xc4, 0xc8].map (BitVec.ofNat 32))
+  purePcs ([0xba, 0xbc, 0xc0, 0xc2, 0xc4, 0xc8].map w32)
 
-/-- Exact IO trace of one `ADD_FIFO_STEP_B` (`pc = 0xca`). -/
-def addFifoStepBTr (pushFid popFid : FifoId) (loc rem : BitVec 32) :
-    List (BitVec 32 × BioIoOp) :=
+def addFifoStepBTr (pushFid popFid : FifoId) (loc rem : W32) :
+    IoTr :=
   [(0xca#32, .pure), (0xcc#32, .fifoPush pushFid loc), (0xce#32, .fifoPop popFid rem)] ++
-  purePcs ([0xd0, 0xd2, 0xd4, 0xd8, 0xdc, 0xde].map (BitVec.ofNat 32))
+  purePcs ([0xd0, 0xd2, 0xd4, 0xd8, 0xdc, 0xde].map w32)
 
-/-- Exact IO trace of `fe_add_fifo` (`0x0088 -> ret`) on Core 0 or Core 1. -/
-def feAddFifoTr (pushFid popFid : FifoId) (loc rem : List (BitVec 32)) :
-    List (BitVec 32 × BioIoOp) :=
+def feAddFifoTr (pushFid popFid : FifoId) (loc rem : L32) :
+    IoTr :=
   match loc, rem with
   | [a0, a1, a2, a3, a4, a5, a6, a7], [b0, b1, b2, b3, b4, b5, b6, b7] =>
-    let tail := purePcs ([0xe0, 0xe2, 0xe4, 0xe6].map (BitVec.ofNat 32))
+    let tail := purePcs ([0xe0, 0xe2, 0xe4, 0xe6].map w32)
     [(0x88#32, .pure), (0x8a#32, .fifoPush pushFid a7), (0x8c#32, .fifoPop popFid b7)] ++
     purePcs ([0x8e, 0x90, 0x94, 0x98, 0x9c, 0x9e, 0xa0, 0xa4, 0xa8, 0xaa, 0xac, 0xae,
-      0xb0].map (BitVec.ofNat 32)) ++
+      0xb0].map w32) ++
     addFifoStepBTr pushFid popFid a0 b0 ++ tail ++
     addFifoStepATr pushFid popFid a1 b1 ++
     addFifoStepBTr pushFid popFid a2 b2 ++ tail ++
@@ -148,21 +130,19 @@ def feAddFifoTr (pushFid popFid : FifoId) (loc rem : List (BitVec 32)) :
     addFifoStepBTr pushFid popFid a4 b4 ++ tail ++
     addFifoStepATr pushFid popFid a5 b5 ++
     addFifoStepBTr pushFid popFid a6 b6 ++ tail ++
-    purePcs ([0xe8, 0xea, 0x80, 0x82, 0x84].map (BitVec.ofNat 32))
+    purePcs ([0xe8, 0xea, 0x80, 0x82, 0x84].map w32)
   | _, _ => []
 
-/-- Base PC of `sg_update_de` (`0x0586` on Core 0, `0x0588` on Core 1). -/
 def sgDeBase (cid : CoreId) : Nat := if cid = 0 then 0x0586 else 0x0588
 
-/-- Exact pure-PC IO trace of `sg_update_de` (`base -> ret`) on Core 0 or Core 1. -/
-def sgDeTr (base : Nat) : List (BitVec 32 × BioIoOp) :=
+def sgDeTr (base : Nat) : IoTr :=
   let p1 := [4, 6, 8, 12, 16, 20, 24, 26, 28, 32, 34, 36, 40, 44, 46, 48, 50, 52, 54, 56, 58]
   let mid := [62, 64, 66, 70, 72, 74, 76, 80, 82, 84, 86, 88, 90, 92, 94, 98, 102, 104, 106]
   let p2 := [108, 110, 112, 116, 118, 120, 124, 126, 128, 130, 132, 134]
   purePcs (([0, 2] ++ (List.replicate 8 p1).flatten ++ mid ++
-    (List.replicate 8 p2).flatten ++ [136]).map fun o => BitVec.ofNat 32 (base + o))
+    (List.replicate 8 p2).flatten ++ [136]).map fun o => w32 (base + o))
 
-theorem feSubBaFifoTr_pcs (pushFid popFid : FifoId) (loc rem : List (BitVec 32))
+theorem feSubBaFifoTr_pcs (pushFid popFid : FifoId) (loc rem : L32)
     (hl : loc.length = 8) (hr : rem.length = 8) :
     (feSubBaFifoTr pushFid popFid loc rem).map Prod.fst =
       (feSubBaFifoTr pushFid popFid (List.replicate 8 0#32) (List.replicate 8 0#32)).map Prod.fst :=
@@ -173,10 +153,9 @@ theorem feSubBaFifoTr_pcs (pushFid popFid : FifoId) (loc rem : List (BitVec 32))
   rcases rem with _ | ⟨b0,
     _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hr
-  simp only [feSubBaFifoTr, subBaFifoStepTr, purePcs, List.replicate, List.map_append,
-    List.map_cons, List.map_nil]
+  simp_map [feSubBaFifoTr, subBaFifoStepTr, purePcs, List.replicate]
 
-theorem feAddFifoTr_pcs (pushFid popFid : FifoId) (loc rem : List (BitVec 32))
+theorem feAddFifoTr_pcs (pushFid popFid : FifoId) (loc rem : L32)
     (hl : loc.length = 8) (hr : rem.length = 8) :
     (feAddFifoTr pushFid popFid loc rem).map Prod.fst =
       (feAddFifoTr pushFid popFid (List.replicate 8 0#32) (List.replicate 8 0#32)).map Prod.fst :=
@@ -187,14 +166,13 @@ theorem feAddFifoTr_pcs (pushFid popFid : FifoId) (loc rem : List (BitVec 32))
   rcases rem with _ | ⟨b0,
     _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try cases hr
-  simp only [feAddFifoTr, addFifoStepATr, addFifoStepBTr, purePcs, List.replicate,
-    List.map_append, List.map_cons, List.map_nil]
+  simp_map [feAddFifoTr, addFifoStepATr, addFifoStepBTr, purePcs, List.replicate]
 
 end
 
 /-! ## 2. Pure BitVec & Memory Helpers -/
 
-private theorem pfAddStepB_comm_eq (a b cin : BitVec 32) :
+private theorem pfAddStepB_comm_eq (a b cin : W32) :
     pfAddStepB b a cin = pfAddStepA a b cin := by
   have h1 := bv32_add3_step a b cin
   have h2 := bv32_add3_step_comm b a cin
@@ -207,7 +185,7 @@ private theorem pfAddStepB_comm_eq (a b cin : BitVec 32) :
   rw [hs] at h2
   omega
 
-private theorem pfAddStepA_eq_B (a b cin : BitVec 32) :
+private theorem pfAddStepA_eq_B (a b cin : W32) :
     pfAddStepA a b cin = pfAddStepB a b cin := by
   have h1 := bv32_add3_step a b cin
   have h2 := bv32_add3_step_comm a b cin
@@ -220,11 +198,11 @@ private theorem pfAddStepA_eq_B (a b cin : BitVec 32) :
   rw [hs] at h1
   omega
 
-private theorem pfAddStep_comm (a b cin : BitVec 32) :
+private theorem pfAddStep_comm (a b cin : W32) :
     let a4 := b + cin
-    let s1 : BitVec 32 := if a4.ult cin then 1#32 else 0#32
+    let s1 : W32 := if a4.ult cin then 1#32 else 0#32
     let a3 := a + a4
-    let t0 : BitVec 32 := if a3.ult a4 then 1#32 else 0#32
+    let t0 : W32 := if a3.ult a4 then 1#32 else 0#32
     (a3, t0 + s1) = pfAddStepA a b cin := by
   have h := pfAddStepB_comm_eq a b cin
   unfold pfAddStepB at h
@@ -235,45 +213,45 @@ private theorem pfAddStep_comm (a b cin : BitVec 32) :
     have h2 := bv32_add_carry_eq (b + cin) a
     rw [hs] at h1 ⊢
     cases hb1 : (b + cin + a).ult (b + cin) <;> cases hb2 : (b + cin + a).ult a <;>
-      simp only [hb1, hb2, Bool.false_eq_true, ↓reduceIte] at h1 h2 ⊢ <;> omega
+      simp_ite [hb1, hb2] at h1 h2 ⊢ <;> omega
   rw [← h, hu]
   exact congrArg (·, _) hs
 
-public theorem bv32_add_k_toNat (p : BitVec 32) (k : Nat) (h : p.toNat + k < 2 ^ 32) :
-    (p + BitVec.ofNat 32 k).toNat = p.toNat + k := by
+public theorem bv32_add_k_toNat (p : W32) (k : Nat) (h : p.toNat + k < 2 ^ 32) :
+    (p + w32 k).toNat = p.toNat + k := by
   rw [BitVec.toNat_add, BitVec.toNat_ofNat]
   omega
 
-public theorem bv32_idx_add_k (p : BitVec 32) (k : Nat) (h : p.toNat + 4 * k < 0x1000)
+public theorem bv32_idx_add_k (p : W32) (k : Nat) (h : p.toNat + 4 * k < 0x1000)
     (hal : p.toNat % 4 = 0) :
-    ((p + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10).toNat = p.toNat / 4 + k := by
+    ((p + w32 (4 * k)).extractLsb' 2 10).toNat = p.toNat / 4 + k := by
   rw [BitVec.extractLsb'_toNat, bv32_add_k_toNat p (4 * k) (by omega), Nat.shiftRight_eq_div_pow,
     Nat.mod_eq_of_lt (by omega)]
   have : (p.toNat + 4 * k) / 2 ^ 2 = p.toNat / 4 + k := by omega
   exact this
 
-public theorem readWord_of_readWords {im : Imem} {p : BitVec 32} {xs : List (BitVec 32)} {n : Nat}
+public theorem readWord_of_readWords {im : Imem} {p : W32} {xs : L32} {n : Nat}
     (h : readWords im p n = xs) (hhi : p.toNat + 4 * n ≤ 0x1000) (_hal : p.toNat % 4 = 0)
     (k : Nat) (hk : k < n) :
-    im.readWord ((p + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10) =
+    im.readWord ((p + w32 (4 * k)).extractLsb' 2 10) =
       xs[k]'(by rw [← h, readWords_length]; exact hk) := by
   have he := readWords_getElem im p n k hk hhi
   simp only [h] at he
   exact he.symm
 
-public theorem writeWord_idx_ne {p q : BitVec 32} {i j : Nat}
+public theorem writeWord_idx_ne {p q : W32} {i j : Nat}
     (hp : p.toNat + 4 * i < 0x1000) (halp : p.toNat % 4 = 0)
     (hq : q.toNat + 4 * j < 0x1000) (halq : q.toNat % 4 = 0)
     (hne : p.toNat / 4 + i ≠ q.toNat / 4 + j) :
-    (p + BitVec.ofNat 32 (4 * i)).extractLsb' 2 10 ≠
-      (q + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10 := by
+    (p + w32 (4 * i)).extractLsb' 2 10 ≠
+      (q + w32 (4 * j)).extractLsb' 2 10 := by
   intro heq
   have ht := congrArg BitVec.toNat heq
   rw [bv32_idx_add_k p i hp halp, bv32_idx_add_k q j hq halq] at ht
   exact hne ht
 
-public theorem readWords_8_eq (im : Imem) (p : BitVec 32) (_hhi : p.toNat + 32 ≤ 0x1000)
-    (_hal : p.toNat % 4 = 0) (v0 v1 v2 v3 v4 v5 v6 v7 : BitVec 32)
+public theorem readWords_8_eq (im : Imem) (p : W32) (_hhi : p.toNat + 32 ≤ 0x1000)
+    (_hal : p.toNat % 4 = 0) (v0 v1 v2 v3 v4 v5 v6 v7 : W32)
     (h0 : im.readWord ((p + 0#32).extractLsb' 2 10) = v0)
     (h1 : im.readWord ((p + 4#32).extractLsb' 2 10) = v1)
     (h2 : im.readWord ((p + 8#32).extractLsb' 2 10) = v2)
@@ -283,7 +261,7 @@ public theorem readWords_8_eq (im : Imem) (p : BitVec 32) (_hhi : p.toNat + 32 �
     (h6 : im.readWord ((p + 24#32).extractLsb' 2 10) = v6)
     (h7 : im.readWord ((p + 28#32).extractLsb' 2 10) = v7) :
     readWords im p 8 = [v0, v1, v2, v3, v4, v5, v6, v7] := by
-  have hr : ∀ k : Nat, (p + BitVec.ofNat 32 k + 4#32) = p + BitVec.ofNat 32 (k + 4) := fun k => by
+  have hr : ∀ k : Nat, (p + w32 k + 4#32) = p + w32 (k + 4) := fun k => by
     rw [BitVec.add_assoc]
     congr 1
     apply BitVec.eq_of_toNat_eq
@@ -292,9 +270,8 @@ public theorem readWords_8_eq (im : Imem) (p : BitVec 32) (_hhi : p.toNat + 32 �
   rw [show p = p + 0#32 from (BitVec.add_zero p).symm, h0]
   rw [hr 0, h1, hr 4, h2, hr 8, h3, hr 12, h4, hr 16, h5, hr 20, h6, hr 24, h7]
 
-/-- Write 8 consecutive 32-bit words starting at `p`. -/
-@[expose] public def writeWords8 (im0 : Imem) (p : BitVec 32)
-  (v0 v1 v2 v3 v4 v5 v6 v7 : BitVec 32) : Imem :=
+@[expose] public def writeWords8 (im0 : Imem) (p : W32)
+  (v0 v1 v2 v3 v4 v5 v6 v7 : W32) : Imem :=
   let im1 := im0.writeWord ((p + 0#32).extractLsb' 2 10) v0
   let im2 := im1.writeWord ((p + 4#32).extractLsb' 2 10) v1
   let im3 := im2.writeWord ((p + 8#32).extractLsb' 2 10) v2
@@ -304,16 +281,16 @@ public theorem readWords_8_eq (im : Imem) (p : BitVec 32) (_hhi : p.toNat + 32 �
   let im7 := im6.writeWord ((p + 24#32).extractLsb' 2 10) v6
   im7.writeWord ((p + 28#32).extractLsb' 2 10) v7
 
-public theorem readWords_write8 (im0 : Imem) (p : BitVec 32)
+public theorem readWords_write8 (im0 : Imem) (p : W32)
     (hhi : p.toNat + 32 ≤ 0x1000) (hal : p.toNat % 4 = 0)
-    (v0 v1 v2 v3 v4 v5 v6 v7 : BitVec 32) :
+    (v0 v1 v2 v3 v4 v5 v6 v7 : W32) :
     let im := writeWords8 im0 p v0 v1 v2 v3 v4 v5 v6 v7
     readWords im p 8 = [v0, v1, v2, v3, v4, v5, v6, v7] ∧
     imemAgreeOutside im0 im (p.toNat / 4) (p.toNat / 4 + 8) := by
   dsimp only [writeWords8]
   have hne : ∀ i j : Nat, i < 8 → j < 8 → i ≠ j →
-      ((p + BitVec.ofNat 32 (4 * i)).extractLsb' 2 10 ==
-        (p + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) = false := fun i j hi hj hij =>
+      ((p + w32 (4 * i)).extractLsb' 2 10 ==
+        (p + w32 (4 * j)).extractLsb' 2 10) = false := fun i j hi hj hij =>
     beq_false_of_ne (writeWord_idx_ne (by omega) hal (by omega) hal (by omega))
   have h01 := hne 0 1 (by omega) (by omega) (by omega)
   have h02 := hne 0 2 (by omega) (by omega) (by omega)
@@ -345,21 +322,16 @@ public theorem readWords_write8 (im0 : Imem) (p : BitVec 32)
   have h67 := hne 6 7 (by omega) (by omega) (by omega)
   constructor
   · apply readWords_8_eq _ p hhi hal
-    · simp only [readWord_writeWord_ite, h07, h06, h05, h04, h03, h02, h01, beq_self_eq_true,
-        Bool.false_eq_true, ↓reduceIte]
-    · simp only [readWord_writeWord_ite, h17, h16, h15, h14, h13, h12, beq_self_eq_true,
-        Bool.false_eq_true, ↓reduceIte]
-    · simp only [readWord_writeWord_ite, h27, h26, h25, h24, h23, beq_self_eq_true,
-        Bool.false_eq_true, ↓reduceIte]
-    · simp only [readWord_writeWord_ite, h37, h36, h35, h34, beq_self_eq_true, Bool.false_eq_true,
-        ↓reduceIte]
-    · simp only [readWord_writeWord_ite, h47, h46, h45, beq_self_eq_true, Bool.false_eq_true,
-        ↓reduceIte]
-    · simp only [readWord_writeWord_ite, h57, h56, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-    · simp only [readWord_writeWord_ite, h67, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+    · simp_ite [readWord_writeWord_ite, h07, h06, h05, h04, h03, h02, h01, beq_self_eq_true]
+    · simp_ite [readWord_writeWord_ite, h17, h16, h15, h14, h13, h12, beq_self_eq_true]
+    · simp_ite [readWord_writeWord_ite, h27, h26, h25, h24, h23, beq_self_eq_true]
+    · simp_ite [readWord_writeWord_ite, h37, h36, h35, h34, beq_self_eq_true]
+    · simp_ite [readWord_writeWord_ite, h47, h46, h45, beq_self_eq_true]
+    · simp_ite [readWord_writeWord_ite, h57, h56, beq_self_eq_true]
+    · simp_ite [readWord_writeWord_ite, h67, beq_self_eq_true]
     · simp only [readWord_writeWord_ite, beq_self_eq_true, ↓reduceIte]
   · intro idx hidx
-    have hout : ∀ k < 8, idx ≠ (p + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10 := fun k hk heq => by
+    have hout : ∀ k < 8, idx ≠ (p + w32 (4 * k)).extractLsb' 2 10 := fun k hk heq => by
       have ht := congrArg BitVec.toNat heq
       rw [bv32_idx_add_k p k (by omega) hal] at ht
       omega
@@ -370,36 +342,36 @@ public theorem readWords_write8 (im0 : Imem) (p : BitVec 32)
       beq_false_of_ne (hout 1 (by omega)), beq_false_of_ne (hout 0 (by omega)),
       Bool.false_eq_true, ↓reduceIte]
 
-public theorem isCoreStackAddr_add {cid : CoreId} {p : BitVec 32} {k : Nat}
+public theorem isCoreStackAddr_add {cid : CoreId} {p : W32} {k : Nat}
     (hlo : coreStackBase cid ≤ p.toNat) (hhi : p.toNat + k < 0x1000)
     (hal : p.toNat % 4 = 0) (hk : k % 4 = 0) :
-    isCoreStackAddr cid (p + BitVec.ofNat 32 k) := by
+    isCoreStackAddr cid (p + w32 k) := by
   refine ⟨?_, ?_, ?_⟩ <;> rw [bv32_add_k_toNat p k (by omega)] <;> omega
 
-public theorem isLocalWordAddr_add {p : BitVec 32} {k : Nat}
+public theorem isLocalWordAddr_add {p : W32} {k : Nat}
     (hhi : p.toNat + k < 0x1000) (hal : p.toNat % 4 = 0) (hk : k % 4 = 0) :
-    isLocalWordAddr (p + BitVec.ofNat 32 k) := by
+    isLocalWordAddr (p + w32 k) := by
   refine ⟨?_, ?_⟩ <;> rw [bv32_add_k_toNat p k (by omega)] <;> omega
 
-private theorem bv32_add_sub_cancel_4 (p : BitVec 32) (k : Nat) :
-    p + 0xfffffffc#32 + BitVec.ofNat 32 (k + 4) = p + BitVec.ofNat 32 k := by
+private theorem bv32_add_sub_cancel_4 (p : W32) (k : Nat) :
+    p + 0xfffffffc#32 + w32 (k + 4) = p + w32 k := by
   rw [BitVec.add_assoc]
   congr 1
   apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+  simp_bv
   omega
 
-private theorem bv32_sub28_add28 (p : BitVec 32) :
+private theorem bv32_sub28_add28 (p : W32) :
     p + 0xfffffffc#32 + 8#32 + 8#32 + 8#32 + 8#32 + 0xffffffe4#32 = p := by
   rw [BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc]
-  have h0 : (0xfffffffc#32 : BitVec 32) + (8#32 + (8#32 + (8#32 + (8#32 + 0xffffffe4#32)))) =
+  have h0 : (0xfffffffc#32 : W32) + (8#32 + (8#32 + (8#32 + (8#32 + 0xffffffe4#32)))) =
     0#32 := by
     decide
   rw [h0, BitVec.add_zero]
 
 public theorem bv32_ofNat_sub1 (k : Nat) (hk : 1 ≤ k) (hlt : k < 2 ^ 32) :
-    BitVec.ofNat 32 k + 0xffffffff#32 = BitVec.ofNat 32 (k - 1) := by
-  have h1 : (0xffffffff#32 : BitVec 32) = -1#32 := by decide
+    w32 k + 0xffffffff#32 = w32 (k - 1) := by
+  have h1 : (0xffffffff#32 : W32) = -1#32 := by decide
   rw [h1, ← BitVec.sub_eq_add_neg]
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
@@ -410,7 +382,7 @@ public theorem imemAgreeOutside_mono {im0 im1 : Imem} {lo hi lo' hi' : Nat}
     imemAgreeOutside im0 im1 lo' hi' :=
   fun idx hidx => h idx (by omega)
 
-private theorem imemAgreeOutside_write8 {im0 im1 : Imem} {p : BitVec 32}
+private theorem imemAgreeOutside_write8 {im0 im1 : Imem} {p : W32}
     (_hhi : p.toNat + 32 ≤ 0x1000) (_hal : p.toNat % 4 = 0)
     (h : ∀ idx : BitVec 10, idx.toNat < p.toNat / 4 ∨ p.toNat / 4 + 8 ≤ idx.toNat →
       im1.readWord idx = im0.readWord idx) :
@@ -462,62 +434,54 @@ private theorem feSubFifo_dec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1) :
 
 private theorem feSubFifoStep_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
     (pc : Nat) (ofs : Int64) (hpcOk : (pc = 0x42 ∧ ofs = 0) ∨ (pc = 0x5a ∧ ofs = 4))
-    (c0 : BioCoreState) (im0 : Imem) (remVal : BitVec 32)
+    (c0 : CSt) (im0 : Imem) (remVal : W32)
     (hload : coreImemLoaded cid im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
-    (hpc : c0.pc = BitVec.ofNat 32 pc)
+    (hpc : c0.pc = w32 pc)
     (hIn : isLocalWordAddr (c0.regs.X11 + ofs.toBitVec.setWidth 32))
     (hOut : isCoreStackAddr cid (c0.regs.X10 + ofs.toBitVec.setWidth 32)) :
     let (pushFid, popFid) := c01Fifos cid
     let locVal := im0.readWord ((c0.regs.X11 + ofs.toBitVec.setWidth 32).extractLsb' 2 10)
     let st := pfSubStep remVal locVal c0.regs.X8
-    ∃ (c1 : BioCoreState) (im1 : Imem),
+    ∃ (c1 : CSt) (im1 : Imem),
       CoreIoExec cid (subBaFifoStepTr pc pushFid popFid locVal remVal)
         (fun c im => c = c0 ∧ im = im0) (fun c im => c = c1 ∧ im = im1) ∧
       im1 = im0.writeWord ((c0.regs.X10 + ofs.toBitVec.setWidth 32).extractLsb' 2 10) st.1 ∧
       coreImemLoaded cid im1 ∧ c1.trapped = false ∧ c1.pendingWb = none ∧
-      c1.pc = BitVec.ofNat 32 (pc + 24) ∧
+      c1.pc = w32 (pc + 24) ∧
       c1.regs.X1 = c0.regs.X1 ∧ c1.regs.X2 = c0.regs.X2 ∧ c1.regs.X5 = c0.regs.X5 ∧
       c1.regs.X8 = st.2 ∧ c1.regs.X10 = c0.regs.X10 ∧ c1.regs.X11 = c0.regs.X11 ∧
       c1.regs.X15 = c0.regs.X15 ∧ c1.gpioMask = c0.gpioMask ∧ c1.eventMask = c0.eventMask := by
   rcases c0 with ⟨pc', ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
     gm, em, tr, pw⟩
   dsimp only at hnt hnp hpc hIn hOut ⊢
-  subst tr; subst pw; subst pc'
+  subst tr pw pc'
   have hdec := feSubFifo_dec cid hcid
   rcases hpcOk with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · have hB := coreIoExec_of_slBlock4 cid 9 0x42
       (feSubFifoStepOps 0x42 0 (c01Fifos cid).1 (c01Fifos cid).2)
       ⟨0x42#32, ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
        gm, em, false, none⟩ im0 [remVal] hdec.2.2.2.1 hload rfl rfl rfl (by
-        dsimp only [SLBlock4Pre, feSubFifoStepOps, Mini4Pre, execMini4, getSReg, setSReg,
-          BioRegs.get, BioRegs.set]
+        dsimp_pre4 [feSubFifoStepOps]
         exact ⟨hIn, trivial, List.cons_ne_nil _ _, trivial, trivial, trivial, trivial, hOut,
           trivial, trivial⟩)
-    dsimp only [evalSLBlock4, feSubFifoStepOps, execMini4, evalBinOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set, List.headD_cons, List.tail_cons] at hB
+    dsimp_sl4 [feSubFifoStepOps, List.headD_cons, List.tail_cons] at hB
     rcases hB with ⟨hex, hld, _, _, _⟩
     exact ⟨_, _, hex, rfl, hld, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · have hB := coreIoExec_of_slBlock4 cid 9 0x5a
       (feSubFifoStepOps 0x5a 4 (c01Fifos cid).1 (c01Fifos cid).2)
       ⟨0x5a#32, ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
        gm, em, false, none⟩ im0 [remVal] hdec.2.2.2.2.1 hload rfl rfl rfl (by
-        dsimp only [SLBlock4Pre, feSubFifoStepOps, Mini4Pre, execMini4, getSReg, setSReg,
-          BioRegs.get, BioRegs.set]
+        dsimp_pre4 [feSubFifoStepOps]
         exact ⟨hIn, trivial, List.cons_ne_nil _ _, trivial, trivial, trivial, trivial, hOut,
           trivial, trivial⟩)
-    dsimp only [evalSLBlock4, feSubFifoStepOps, execMini4, evalBinOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set, List.headD_cons, List.tail_cons] at hB
+    dsimp_sl4 [feSubFifoStepOps, List.headD_cons, List.tail_cons] at hB
     rcases hB with ⟨hex, hld, _, _, _⟩
     exact ⟨_, _, hex, rfl, hld, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public section
 
-/-- **Shared `fe_sub_ba_fifo` (`0x0014 -> ret`, Core 0 & Core 1):**
-Computes `out = pfSub8 remote local` (in-place safe when `outPtr = inPtr` OR disjoint!),
-streaming `local[7], local[0..6]` to `pushFid` and popping `remote[7], remote[0..6]` from `popFid`.
-Preserves `a0 (X10)`, `sp (X2)`, `ra (X1)`, `x26`, `x27`, and all IMEM outside `outPtr[0..7]`. -/
 theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
-    (c0 : BioCoreState) (im0 : Imem) (loc rem : List (BitVec 32))
+    (c0 : CSt) (im0 : Imem) (loc rem : L32)
     (hload : coreImemLoaded cid im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
     (hpc : c0.pc = 0x14#32)
     (hInLo : c0.regs.X11.toNat + 32 ≤ 0x1000) (hInAl : c0.regs.X11.toNat % 4 = 0)
@@ -527,7 +491,7 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
       c0.regs.X10.toNat + 32 ≤ c0.regs.X11.toNat ∨ c0.regs.X11.toNat + 32 ≤ c0.regs.X10.toNat)
     (hLoc : readWords im0 c0.regs.X11 8 = loc) (hRemLen : rem.length = 8) :
     let (pushFid, popFid) := c01Fifos cid
-    ∃ (c1 : BioCoreState) (im1 : Imem),
+    ∃ (c1 : CSt) (im1 : Imem),
       CoreIoExec cid (feSubBaFifoTr pushFid popFid loc rem)
         (fun c im => c = c0 ∧ im = im0) (fun c im => c = c1 ∧ im = im1) ∧
       readWords im1 c0.regs.X10 8 = pfSub8 rem loc ∧
@@ -546,21 +510,20 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   rcases c0 with ⟨pc', ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
     gm, em, tr, pw⟩
   dsimp only at hnt hnp hpc hInLo hInAl hOutLo hOutHi hOutAl hAlias hLoc ⊢
-  subst tr; subst pw; subst pc'
+  subst tr pw pc'
   let pF := (c01Fifos cid).1
   let gF := (c01Fifos cid).2
-  have hrIn : ∀ k (hk : k < 8), im0.readWord ((x11 + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10) =
+  have hrIn : ∀ k (hk : k < 8), im0.readWord ((x11 + w32 (4 * k)).extractLsb' 2 10) =
       [a0, a1, a2, a3, a4, a5, a6, a7][k]'(by simp; omega) :=
     fun k hk => readWord_of_readWords hLoc hInLo hInAl k hk
-  have h28 : (28 : Int64).toBitVec.setWidth 32 = 28#32 := by decide
-  have hm4 : (-4 : Int64).toBitVec.setWidth 32 = 0xfffffffc#32 := by decide
-  have h0_64 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-  have h4_64 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
-  have h8_64 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := by decide
-  have hm1_64 : (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 := by decide
-  have hm28_64 : (-28 : Int64).toBitVec.setWidth 32 = 0xffffffe4#32 := by decide
-  -- 1. Init blocks (0x14..0x24, 0x28..0x3c) + j 0x5a (0x40)
-  let c0' : BioCoreState :=
+  have h28 := i64w4 28 28#32
+  have hm4 := i64w4 (-4) 0xfffffffc#32
+  have h0_64 := i64w4 0 0#32
+  have h4_64 := i64w4 4 4#32
+  have h8_64 := i64w4 8 8#32
+  have hm1_64 := i64w4 (-1) 0xffffffff#32
+  have hm28_64 := i64w4 (-28) 0xffffffe4#32
+  let c0' : CSt :=
     ⟨0x14#32, ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
      gm, em, false, none⟩
   have hInit1 := coreIoExec_of_slBlock4 cid 8 0x14 (feSubFifoInit1Ops pF gF) c0' im0 [b7]
@@ -569,83 +532,78 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
       rw [h28]
       exact ⟨isLocalWordAddr_add (by omega) hInAl (by decide), trivial, List.cons_ne_nil _ _,
         trivial, trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [evalSLBlock4, feSubFifoInit1Ops, execMini4, evalBinOp4, evalImmOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set, List.headD_cons, List.tail_cons, c0'] at hInit1
+  dsimp_sreg4 [evalSLBlock4, feSubFifoInit1Ops, execMini4, evalBinOp4, evalImmOp4, getSReg,
+    BioRegs.get, List.headD_cons, List.tail_cons, c0'] at hInit1
   rcases hInit1 with ⟨hexInit1, hldInit1, _, _, _⟩
   have ha7 : im0.readWord ((x11 + 28#32).extractLsb' 2 10) = a7 := hrIn 7 (by omega)
-  simp only [h28, ha7, show (19 : Int64).toBitVec.setWidth 32 = 19#32 from by decide,
-    show (1 : Int64).toBitVec.toNat = 1 from rfl,
-    show (31 : Int64).toBitVec.toNat = 31 from rfl, BitVec.zero_add,
-    show (0x14#32 : BitVec 32) + 2#32 + 2#32 + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 4#32 = 0x28#32
-      from by decide] at hexInit1
-  let cI1 : BioCoreState :=
+  simp only [h28, ha7, i64w4 19 19#32,
+    i64n4 1 1,
+    i64n4 31 31, BitVec.zero_add,
+    bve4 (0x14#32 + 2#32 + 2#32 + 2#32 + 2#32 + 4#32 + 2#32 + 2#32 + 4#32) 0x28#32] at hexInit1
+  let cI1 : CSt :=
     ⟨0x28#32, ⟨x1, x2, x3, x4, x5, x6, x7,
       (if b7.ult a7 then 1#32 else 0#32) <<< 1, 19#32, x10, x11, x12,
       b7 - a7, (b7 - a7).ushiftRight 31, x15⟩, gm, em, false, none⟩
   have hInit2 := coreIoExec_of_slBlock4 cid 8 0x28 feSubFifoInit2Ops cI1 im0 []
     hdec.2.1 hldInit1 rfl rfl rfl (by
-      dsimp only [SLBlock4Pre, feSubFifoInit2Ops, Mini4Pre, execMini4]; trivial)
-  dsimp only [evalSLBlock4, feSubFifoInit2Ops, execMini4, evalBinOp4, evalImmOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set, cI1] at hInit2
+      dsimp_pre4 [feSubFifoInit2Ops]; trivial)
+  dsimp_sl4 [feSubFifoInit2Ops, cI1] at hInit2
   rcases hInit2 with ⟨hexInit2, hldInit, _, _, _⟩
-  simp only [hm4, show (1 : Int64).toBitVec.setWidth 32 = 1#32 from by decide,
+  simp only [hm4, i64w4 1 1#32,
     show (524288 : Int64).toBitVec.setWidth 32 <<< 12 = 0x80000000#32 from by decide,
-    show (4 : Int64).toBitVec.setWidth 32 = 4#32 from by decide, BitVec.zero_add,
-    show (0x28#32 : BitVec 32) + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 2#32 + 2#32 + 4#32 = 0x40#32
-      from by decide] at hexInit2
+    i64w4 4 4#32, BitVec.zero_add,
+    bve4 (0x28#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 2#32 + 2#32 + 4#32) 0x40#32] at hexInit2
   have hexInit := hexInit1.trans hexInit2
   let bor0 := ((if b7.ult a7 then 1#32 else 0#32) <<< 1 - (b7 - a7).ushiftRight 31 + 1#32) * 19#32
   let hi7 := 0x80000000#32 ||| (b7 - a7)
-  let cI2 : BioCoreState :=
+  let cI2 : CSt :=
     ⟨0x40#32, ⟨x1, x2, x3, x4, hi7, x6, x7, bor0, 19#32, x10 + 0xfffffffc#32,
       x11 + 0xfffffffc#32, x12, b7 - a7, (b7 - a7).ushiftRight 31, 4#32⟩, gm, em, false, none⟩
   have hJ := coreIoExec_jal4_tgt cid 0x40 .x0 26 2 0x42#32 0x5a#32 cI2 im0 hdec.2.2.1
     (by decide) (by decide) hldInit rfl rfl rfl
   dsimp only [setSReg] at hJ
-  -- Helper for reading `a_j` after writes to `x10 + 4*0 .. x10 + 4*(j-1)`
   have hNoClob : ∀ (i j : Nat), i < j → j < 8 →
-      (x10 + BitVec.ofNat 32 (4 * i)).extractLsb' 2 10 ≠
-        (x11 + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10 := by
+      (x10 + w32 (4 * i)).extractLsb' 2 10 ≠
+        (x11 + w32 (4 * j)).extractLsb' 2 10 := by
     intro i j hij hj
     apply writeWord_idx_ne (by omega) hOutAl (by omega) hInAl
     rcases hAlias with rfl | hlt | hgt <;> omega
-  have hTail : ∀ (cT : BioCoreState) (imT : Imem) (cnt : Nat) (h1 : 1 ≤ cnt) (h4 : cnt ≤ 4),
+  have hTail : ∀ (cT : CSt) (imT : Imem) (cnt : Nat) (h1 : 1 ≤ cnt) (h4 : cnt ≤ 4),
       coreImemLoaded cid imT → cT.trapped = false → cT.pendingWb = none →
-      cT.pc = 0x72#32 → cT.regs.X15 = BitVec.ofNat 32 cnt →
+      cT.pc = 0x72#32 → cT.regs.X15 = w32 cnt →
       ∃ cT',
-        CoreIoExec cid (purePcs ([0x72, 0x74, 0x76, 0x78].map (BitVec.ofNat 32)))
+        CoreIoExec cid (purePcs ([0x72, 0x74, 0x76, 0x78].map w32))
           (fun c im => c = cT ∧ im = imT) (fun c im => c = cT' ∧ im = imT) ∧
         cT'.trapped = false ∧ cT'.pendingWb = none ∧
         cT'.pc = (if cnt - 1 ≠ 0 then 0x42#32 else 0x7a#32) ∧
         cT'.regs.X1 = cT.regs.X1 ∧ cT'.regs.X2 = cT.regs.X2 ∧ cT'.regs.X5 = cT.regs.X5 ∧
         cT'.regs.X8 = cT.regs.X8 ∧ cT'.regs.X10 = cT.regs.X10 + 8#32 ∧
-        cT'.regs.X11 = cT.regs.X11 + 8#32 ∧ cT'.regs.X15 = BitVec.ofNat 32 (cnt - 1) ∧
+        cT'.regs.X11 = cT.regs.X11 + 8#32 ∧ cT'.regs.X15 = w32 (cnt - 1) ∧
         cT'.gpioMask = cT.gpioMask ∧ cT'.eventMask = cT.eventMask := by
     intro cT imT cnt h1 h4 hldT hntT hnpT hpcT hcnt
     have hT := coreIoExec_of_slBlock4 cid 3 0x72 feSubFifoTailOps cT imT [] hdec.2.2.2.2.2.1
       hldT hntT hnpT hpcT (by
-        dsimp only [SLBlock4Pre, feSubFifoTailOps, Mini4Pre, execMini4]; trivial)
-    dsimp only [evalSLBlock4, feSubFifoTailOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set] at hT
+        dsimp_pre4 [feSubFifoTailOps]; trivial)
+    dsimp_sl4 [feSubFifoTailOps] at hT
     rcases hT with ⟨hexT, hldT', _, hntT', hnpT'⟩
     have hpc78 : cT.pc + 2#32 + 2#32 + 2#32 = 0x78#32 := by rw [hpcT]; decide
-    have hcnt' : cT.regs.X15 + (-1 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 (cnt - 1) := by
+    have hcnt' : cT.regs.X15 + (-1 : Int64).toBitVec.setWidth 32 = w32 (cnt - 1) := by
       rw [hcnt, hm1_64]
       exact bv32_ofNat_sub1 cnt h1 (by omega)
-    let cT1 : BioCoreState :=
+    let cT1 : CSt :=
       { cT with
         pc := 0x78#32
         regs := { cT.regs with
           X10 := cT.regs.X10 + 8#32
           X11 := cT.regs.X11 + 8#32
-          X15 := BitVec.ofNat 32 (cnt - 1) } }
-    have hexT' : CoreIoExec cid (purePcs ([0x72, 0x74, 0x76].map (BitVec.ofNat 32)))
+          X15 := w32 (cnt - 1) } }
+    have hexT' : CoreIoExec cid (purePcs ([0x72, 0x74, 0x76].map w32))
         (fun c im => c = cT ∧ im = imT) (fun c im => c = cT1 ∧ im = imT) := by
       simp only [hpc78, hcnt', h8_64] at hexT
       exact hexT
     have hBr := coreIoExec_branch4_tgt cid 0x78 1 .x15 .x0 (-54) 2 0x42#32 0x7a#32
       cT1 imT hdec.2.2.2.2.2.2.1 (by decide) (by decide) hldT' hntT hnpT rfl
-    have hcond : (BitVec.ofNat 32 (cnt - 1) != 0#32) = decide (cnt - 1 ≠ 0) := by
+    have hcond : (w32 (cnt - 1) != 0#32) = decide (cnt - 1 ≠ 0) := by
       have hcc : cnt = 1 ∨ cnt = 2 ∨ cnt = 3 ∨ cnt = 4 := by omega
       rcases hcc with rfl | rfl | rfl | rfl <;> decide
     have hpcT' : (if (getSReg cT1 .x15 != getSReg cT1 .x0) = true then 0x42#32 else 0x7a#32) =
@@ -658,14 +616,15 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
       by simpa only [purePcs, List.append_assoc, List.cons_append, List.nil_append, List.map_cons,
         List.map_nil] using hexT'.trans hBr,
       hntT, hnpT, hpcT', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  -- Step 0 (limb 0, offset 4 at pc=0x5a)
   have hS0 := feSubFifoStep_exec cid hcid 0x5a 4 (.inr ⟨rfl, rfl⟩) { cI2 with pc := 0x5a#32 }
     im0 b0 hldInit rfl rfl rfl
     (by
       dsimp only [cI2]; rw [h4_64, bv32_add_sub_cancel_4 x11 0]; exact isLocalWordAddr_add (by
         omega) hInAl (by decide))
     (by
-      dsimp only [cI2]; rw [h4_64, bv32_add_sub_cancel_4 x10 0]; exact isCoreStackAddr_add hOutLo
+      dsimp only [cI2]
+      rw [h4_64, bv32_add_sub_cancel_4 x10 0]
+      exact isCoreStackAddr_add hOutLo
         (by omega) hOutAl (by decide))
   rcases hS0 with ⟨cS0, im1, hexS0, him1, hld1, hnt1, hnp1, hpc1, h1x1, h1x2, h1x5, h1x8, h1x10,
     h1x11, h1x15, h1gm, h1em⟩
@@ -679,15 +638,24 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   have ⟨cT0, hexT0, hntT0, hnpT0, hpcT0, ht0x1, ht0x2, ht0x5, ht0x8, ht0x10, ht0x11, ht0x15, ht0gm,
     ht0em⟩ :=
     hTail cS0 im1 4 (by omega) (by omega) hld1 hnt1 hnp1 hpc1 h1x15
-  -- Step 1 (limb 1, offset 0 at pc=0x42) & Step 2 (limb 2, offset 4 at pc=0x5a)
   have h10_1 : cT0.regs.X10 + (0 : Int64).toBitVec.setWidth 32 = x10 + 4#32 := by
-    rw [ht0x10, h1x10, h0_64, BitVec.add_zero]; dsimp only [cI2]; exact bv32_add_sub_cancel_4 x10 4
+    rw [ht0x10, h1x10, h0_64, BitVec.add_zero]
+    dsimp only [cI2]
+    exact bv32_add_sub_cancel_4 x10 4
   have h11_1 : cT0.regs.X11 + (0 : Int64).toBitVec.setWidth 32 = x11 + 4#32 := by
-    rw [ht0x11, h1x11, h0_64, BitVec.add_zero]; dsimp only [cI2]; exact bv32_add_sub_cancel_4 x11 4
+    rw [ht0x11, h1x11, h0_64, BitVec.add_zero]
+    dsimp only [cI2]
+    exact bv32_add_sub_cancel_4 x11 4
   have h10_2 : cT0.regs.X10 + (4 : Int64).toBitVec.setWidth 32 = x10 + 8#32 := by
-    rw [ht0x10, h1x10, h4_64]; dsimp only [cI2]; rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1
+    rw [ht0x10, h1x10, h4_64]
+    dsimp only [cI2]
+    rw [BitVec.add_assoc, BitVec.add_assoc]
+    congr 1
   have h11_2 : cT0.regs.X11 + (4 : Int64).toBitVec.setWidth 32 = x11 + 8#32 := by
-    rw [ht0x11, h1x11, h4_64]; dsimp only [cI2]; rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1
+    rw [ht0x11, h1x11, h4_64]
+    dsimp only [cI2]
+    rw [BitVec.add_assoc, BitVec.add_assoc]
+    congr 1
   have hS1 := feSubFifoStep_exec cid hcid 0x42 0 (.inl ⟨rfl, rfl⟩) cT0 im1 b1 hld1 hntT0 hnpT0
     (by simpa using hpcT0) (h11_1 ▸ isLocalWordAddr_add (by omega) hInAl (by decide))
     (h10_1 ▸ isCoreStackAddr_add hOutLo (by omega) hOutAl (by decide))
@@ -722,7 +690,6 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   have ⟨cT1, hexT1, hntT1, hnpT1, hpcT1, ht1x1, ht1x2, ht1x5, ht1x8, ht1x10, ht1x11, ht1x15, ht1gm,
     ht1em⟩ :=
     hTail cS2 im3 3 (by omega) (by omega) hld3 hnt3 hnp3 hpc3 (h3x15.trans (h2x15.trans ht0x15))
-  -- Step 3 (limb 3, offset 0) & Step 4 (limb 4, offset 4)
   have h10_3 : cT1.regs.X10 + (0 : Int64).toBitVec.setWidth 32 = x10 + 12#32 := by
     rw [ht1x10, h3x10, h2x10, ht0x10, h1x10, h0_64, BitVec.add_zero, BitVec.add_assoc,
       BitVec.add_assoc]; congr 1
@@ -775,7 +742,6 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   have ⟨cT2, hexT2, hntT2, hnpT2, hpcT2, ht2x1, ht2x2, ht2x5, ht2x8, ht2x10, ht2x11, ht2x15, ht2gm,
     ht2em⟩ :=
     hTail cS4 im5 2 (by omega) (by omega) hld5 hnt5 hnp5 hpc5 (h5x15.trans (h4x15.trans ht1x15))
-  -- Step 5 (limb 5, offset 0) & Step 6 (limb 6, offset 4)
   have h10_5 : cT2.regs.X10 + (0 : Int64).toBitVec.setWidth 32 = x10 + 20#32 := by
     rw [ht2x10, h5x10, h4x10, ht1x10, h3x10, h2x10, ht0x10, h1x10, h0_64, BitVec.add_zero,
       BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc]; congr 1
@@ -831,7 +797,6 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   rw [hst6] at him7 h7x8
   have ⟨cT3, hexT3, hntT3, hnpT3, hpcT3, ht3x1, ht3x2, ht3x5, ht3x8, ht3x10, _, _, ht3gm, ht3em⟩ :=
     hTail cS6 im7 1 (by omega) (by omega) hld7 hnt7 hnp7 hpc7 (h7x15.trans (h6x15.trans ht2x15))
-  -- End block (0x7a..0x82) + ret (0x84)
   have h10_7 : cT3.regs.X10 + (0 : Int64).toBitVec.setWidth 32 = x10 + 28#32 := by
     rw [ht3x10, h7x10, h6x10, ht2x10, h5x10, h4x10, ht1x10, h3x10, h2x10, ht0x10, h1x10,
       h0_64, BitVec.add_zero, BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc,
@@ -839,16 +804,14 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
     congr 1
   have hEnd := coreIoExec_of_slBlock4 cid 4 0x7a feSubFifoEndOps cT3 im7 [] hdec.2.2.2.2.2.2.2.1
     hld7 hntT3 hnpT3 (by simpa using hpcT3) (by
-      dsimp only [SLBlock4Pre, feSubFifoEndOps, Mini4Pre, execMini4, getSReg, setSReg,
-        BioRegs.get, BioRegs.set]
+      dsimp_pre4 [feSubFifoEndOps]
       exact ⟨trivial, trivial, h10_7 ▸ isCoreStackAddr_add hOutLo (by omega) hOutAl (by decide),
         trivial, trivial⟩)
-  dsimp only [evalSLBlock4, feSubFifoEndOps, execMini4, evalBinOp4, evalImmOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set] at hEnd
+  dsimp_sl4 [feSubFifoEndOps] at hEnd
   rcases hEnd with ⟨hexEnd, hld8, _, hnt8, hnp8⟩
   let imFin := im7.writeWord ((x10 + 28#32).extractLsb' 2 10)
     (cT3.regs.X5 - cT3.regs.X8)
-  let cPreRet : BioCoreState :=
+  let cPreRet : CSt :=
     { cT3 with
       pc := 0x84#32
       regs := { cT3.regs with
@@ -857,7 +820,7 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   have h10Fin : cT3.regs.X10 + (-28 : Int64).toBitVec.setWidth 32 = x10 := by
     rw [ht3x10, h7x10, h6x10, ht2x10, h5x10, h4x10, ht1x10, h3x10, h2x10, ht0x10, h1x10, hm28_64]
     exact bv32_sub28_add28 x10
-  have hexEnd' : CoreIoExec cid (purePcs ([0x7a, 0x7c, 0x80, 0x82].map (BitVec.ofNat 32)))
+  have hexEnd' : CoreIoExec cid (purePcs ([0x7a, 0x7c, 0x80, 0x82].map w32))
       (fun c im => c = cT3 ∧ im = im7) (fun c im => c = cPreRet ∧ im = imFin) := by
     have hpc84 : cT3.pc + 2#32 + 4#32 + 2#32 + 2#32 = 0x84#32 := by
       rw [show cT3.pc = 0x7a#32 by simpa using hpcT3]; decide
@@ -867,7 +830,7 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
     simpa only [imFin, h10_7, BitVec.zero_add] using hld8
   have hRet' :=
     coreIoExec_jalr4 cid 0x84 .x1 cPreRet imFin hdec.2.2.2.2.2.2.2.2 hld8' hntT3 hnpT3 rfl
-  let cFin : BioCoreState := { cPreRet with pc := cT3.regs.X1 &&& ~~~1#32 }
+  let cFin : CSt := { cPreRet with pc := cT3.regs.X1 &&& ~~~1#32 }
   have hRet'' : CoreIoExec cid [(0x84#32, .pure)]
       (fun c im => c = cPreRet ∧ im = imFin) (fun c im => c = cFin ∧ im = imFin) := hRet'
   have hx5eq : cT3.regs.X5 = hi7 := by
@@ -890,13 +853,13 @@ theorem fe_sub_ba_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
     rw [hst0, hst1, hst2, hst3, hst4, hst5, hst6]
   have ⟨hRead8, hAgree8⟩ := readWords_write8 im0 x10 hOutHi hOutAl r0 r1 r2 r3 r4 r5 r6 (hi7 - bor7)
   have hEndRet : CoreIoExec cid
-      (purePcs ([0x7a, 0x7c, 0x80, 0x82, 0x84].map (BitVec.ofNat 32)))
+      (purePcs ([0x7a, 0x7c, 0x80, 0x82, 0x84].map w32))
       (fun c im => c = cT3 ∧ im = im7) (fun c im => c = cFin ∧ im = imFin) :=
     hexEnd'.trans hRet''
   have hInitJ : CoreIoExec cid
       ([(0x14#32, .pure), (0x16#32, .fifoPush pF a7), (0x18#32, .fifoPop gF b7)] ++
        purePcs ([0x1a, 0x1c, 0x20, 0x22, 0x24, 0x28, 0x2a, 0x2c, 0x30, 0x34, 0x38, 0x3a, 0x3c,
-         0x40].map (BitVec.ofNat 32)))
+         0x40].map w32))
       (fun c im => c = c0' ∧ im = im0) (fun c im => c = { cI2 with pc := 0x5a#32 } ∧ im = im0) :=
     hexInit.trans hJ
   have hFull : CoreIoExec cid
@@ -969,7 +932,7 @@ private theorem feAddFifo_dec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1) :
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem feAddFifoStepA_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
-    (c0 : BioCoreState) (im0 : Imem) (remVal : BitVec 32)
+    (c0 : CSt) (im0 : Imem) (remVal : W32)
     (hload : coreImemLoaded cid im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
     (hpc : c0.pc = 0xb4#32)
     (hIn : isLocalWordAddr (c0.regs.X11 + 0#32))
@@ -977,7 +940,7 @@ private theorem feAddFifoStepA_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
     let (pushFid, popFid) := c01Fifos cid
     let locVal := im0.readWord ((c0.regs.X11 + 0#32).extractLsb' 2 10)
     let st := pfAddStepA locVal remVal c0.regs.X5
-    ∃ (c1 : BioCoreState) (im1 : Imem),
+    ∃ (c1 : CSt) (im1 : Imem),
       CoreIoExec cid (addFifoStepATr pushFid popFid locVal remVal)
         (fun c im => c = c0 ∧ im = im0) (fun c im => c = c1 ∧ im = im1) ∧
       im1 = im0.writeWord ((c0.regs.X10 + 0#32).extractLsb' 2 10) st.1 ∧
@@ -989,20 +952,18 @@ private theorem feAddFifoStepA_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   rcases c0 with ⟨pc', ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
     gm, em, tr, pw⟩
   dsimp only at hnt hnp hpc hIn hOut ⊢
-  subst tr; subst pw; subst pc'
+  subst tr pw pc'
   have hdec := feAddFifo_dec cid hcid
   have h0' : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
   have hB := coreIoExec_of_slBlock4 cid 9 0xb4 (feAddFifoStepAOps (c01Fifos cid).1 (c01Fifos cid).2)
     ⟨0xb4#32, ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩, gm, em, false,
       none⟩
     im0 [remVal] hdec.2.2.2.1 hload rfl rfl rfl (by
-      dsimp only [SLBlock4Pre, feAddFifoStepAOps, Mini4Pre, execMini4, getSReg, setSReg,
-        BioRegs.get, BioRegs.set]
+      dsimp_pre4 [feAddFifoStepAOps]
       rw [h0']
       exact ⟨hIn, trivial, List.cons_ne_nil _ _, trivial, trivial, trivial, hOut, trivial,
         trivial, trivial⟩)
-  dsimp only [evalSLBlock4, feAddFifoStepAOps, execMini4, evalBinOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set, List.headD_cons, List.tail_cons] at hB
+  dsimp_sl4 [feAddFifoStepAOps, List.headD_cons, List.tail_cons] at hB
   rcases hB with ⟨hex, hld, _, _, _⟩
   rw [h0'] at hex
   have hst := pfAddStep_comm (im0.readWord ((x11 + 0#32).extractLsb' 2 10)) remVal x5
@@ -1018,7 +979,7 @@ private theorem feAddFifoStepA_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
     by simp only [h2], rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem feAddFifoStepB_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
-    (c0 : BioCoreState) (im0 : Imem) (remVal : BitVec 32)
+    (c0 : CSt) (im0 : Imem) (remVal : W32)
     (hload : coreImemLoaded cid im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
     (hpc : c0.pc = 0xca#32)
     (hIn : isLocalWordAddr (c0.regs.X11 + 4#32))
@@ -1026,7 +987,7 @@ private theorem feAddFifoStepB_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
     let (pushFid, popFid) := c01Fifos cid
     let locVal := im0.readWord ((c0.regs.X11 + 4#32).extractLsb' 2 10)
     let st := pfAddStepA locVal remVal c0.regs.X5
-    ∃ (c1 : BioCoreState) (im1 : Imem),
+    ∃ (c1 : CSt) (im1 : Imem),
       CoreIoExec cid (addFifoStepBTr pushFid popFid locVal remVal)
         (fun c im => c = c0 ∧ im = im0) (fun c im => c = c1 ∧ im = im1) ∧
       im1 = im0.writeWord ((c0.regs.X10 + 4#32).extractLsb' 2 10) st.1 ∧
@@ -1038,20 +999,18 @@ private theorem feAddFifoStepB_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   rcases c0 with ⟨pc', ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
     gm, em, tr, pw⟩
   dsimp only at hnt hnp hpc hIn hOut ⊢
-  subst tr; subst pw; subst pc'
+  subst tr pw pc'
   have hdec := feAddFifo_dec cid hcid
   have h4' : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
   have hB := coreIoExec_of_slBlock4 cid 9 0xca (feAddFifoStepBOps (c01Fifos cid).1 (c01Fifos cid).2)
     ⟨0xca#32, ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩, gm, em, false,
       none⟩
     im0 [remVal] hdec.2.2.2.2.1 hload rfl rfl rfl (by
-      dsimp only [SLBlock4Pre, feAddFifoStepBOps, Mini4Pre, execMini4, getSReg, setSReg,
-        BioRegs.get, BioRegs.set]
+      dsimp_pre4 [feAddFifoStepBOps]
       rw [h4']
       exact ⟨hIn, trivial, List.cons_ne_nil _ _, trivial, trivial, trivial, trivial, hOut,
         trivial, trivial⟩)
-  dsimp only [evalSLBlock4, feAddFifoStepBOps, execMini4, evalBinOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set, List.headD_cons, List.tail_cons] at hB
+  dsimp_sl4 [feAddFifoStepBOps, List.headD_cons, List.tail_cons] at hB
   rcases hB with ⟨hex, hld, _, _, _⟩
   rw [h4'] at hex
   have hst := pfAddStep_comm (im0.readWord ((x11 + 4#32).extractLsb' 2 10)) remVal x5
@@ -1070,12 +1029,8 @@ private theorem feAddFifoStepB_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
 
 public section
 
-/-- **Shared `fe_add_fifo` (`0x0088 -> ret`, Core 0 & Core 1):**
-Computes `out = pfAdd8 local remote` (in-place safe when `outPtr = inPtr` OR disjoint!),
-streaming `local[7], local[0..6]` to `pushFid` and popping `remote[7], remote[0..6]` from `popFid`.
-Preserves `a0 (X10)`, `sp (X2)`, `ra (X1)`, `x26`, `x27`, and all IMEM outside `outPtr[0..7]`. -/
 theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
-    (c0 : BioCoreState) (im0 : Imem) (loc rem : List (BitVec 32))
+    (c0 : CSt) (im0 : Imem) (loc rem : L32)
     (hload : coreImemLoaded cid im0) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
     (hpc : c0.pc = 0x88#32)
     (hInLo : c0.regs.X11.toNat + 32 ≤ 0x1000) (hInAl : c0.regs.X11.toNat % 4 = 0)
@@ -1085,7 +1040,7 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
       c0.regs.X10.toNat + 32 ≤ c0.regs.X11.toNat ∨ c0.regs.X11.toNat + 32 ≤ c0.regs.X10.toNat)
     (hLoc : readWords im0 c0.regs.X11 8 = loc) (hRemLen : rem.length = 8) :
     let (pushFid, popFid) := c01Fifos cid
-    ∃ (c1 : BioCoreState) (im1 : Imem),
+    ∃ (c1 : CSt) (im1 : Imem),
       CoreIoExec cid (feAddFifoTr pushFid popFid loc rem)
         (fun c im => c = c0 ∧ im = im0) (fun c im => c = c1 ∧ im = im1) ∧
       readWords im1 c0.regs.X10 8 = pfAdd8 loc rem ∧
@@ -1104,19 +1059,19 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   rcases c0 with ⟨pc', ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
     gm, em, tr, pw⟩
   dsimp only at hnt hnp hpc hInLo hInAl hOutLo hOutHi hOutAl hAlias hLoc ⊢
-  subst tr; subst pw; subst pc'
+  subst tr pw pc'
   let pF := (c01Fifos cid).1
   let gF := (c01Fifos cid).2
-  have hrIn : ∀ k (hk : k < 8), im0.readWord ((x11 + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10) =
+  have hrIn : ∀ k (hk : k < 8), im0.readWord ((x11 + w32 (4 * k)).extractLsb' 2 10) =
       [a0, a1, a2, a3, a4, a5, a6, a7][k]'(by simp; omega) :=
     fun k hk => readWord_of_readWords hLoc hInLo hInAl k hk
-  have h28 : (28 : Int64).toBitVec.setWidth 32 = 28#32 := by decide
-  have hm4 : (-4 : Int64).toBitVec.setWidth 32 = 0xfffffffc#32 := by decide
-  have h0_64 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-  have h8_64 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := by decide
-  have hm1_64 : (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 := by decide
-  have hm28_64 : (-28 : Int64).toBitVec.setWidth 32 = 0xffffffe4#32 := by decide
-  let c0' : BioCoreState :=
+  have h28 := i64w4 28 28#32
+  have hm4 := i64w4 (-4) 0xfffffffc#32
+  have h0_64 := i64w4 0 0#32
+  have h8_64 := i64w4 8 8#32
+  have hm1_64 := i64w4 (-1) 0xffffffff#32
+  have hm28_64 := i64w4 (-28) 0xffffffe4#32
+  let c0' : CSt :=
     ⟨0x88#32, ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15⟩,
      gm, em, false, none⟩
   have hInit1 := coreIoExec_of_slBlock4 cid 8 0x88 (feAddFifoInit1Ops pF gF) c0' im0 [b7]
@@ -1125,79 +1080,75 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
       rw [h28]
       exact ⟨isLocalWordAddr_add (by omega) hInAl (by decide), trivial, List.cons_ne_nil _ _,
         trivial, trivial, trivial, trivial, trivial, trivial⟩)
-  dsimp only [evalSLBlock4, feAddFifoInit1Ops, execMini4, evalBinOp4, evalImmOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set, List.headD_cons, List.tail_cons, c0'] at hInit1
+  dsimp_sreg4 [evalSLBlock4, feAddFifoInit1Ops, execMini4, evalBinOp4, evalImmOp4, getSReg,
+    BioRegs.get, List.headD_cons, List.tail_cons, c0'] at hInit1
   rcases hInit1 with ⟨hexInit1, hldInit1, _, _, _⟩
   have ha7 : im0.readWord ((x11 + 28#32).extractLsb' 2 10) = a7 := hrIn 7 (by omega)
-  simp only [h28, ha7, show (19 : Int64).toBitVec.setWidth 32 = 19#32 from by decide,
-    show (1 : Int64).toBitVec.toNat = 1 from rfl,
-    show (31 : Int64).toBitVec.toNat = 31 from rfl, BitVec.zero_add,
-    show (0x88#32 : BitVec 32) + 2#32 + 2#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 2#32 = 0x9e#32
-      from by decide] at hexInit1
-  let cI1 : BioCoreState :=
+  simp only [h28, ha7, i64w4 19 19#32,
+    i64n4 1 1,
+    i64n4 31 31, BitVec.zero_add,
+    bve4 (0x88#32 + 2#32 + 2#32 + 2#32 + 2#32 + 4#32 + 4#32 + 4#32 + 2#32) 0x9e#32] at hexInit1
+  let cI1 : CSt :=
     ⟨0x9e#32, ⟨x1, x2, x3, x4, (if (a7 + b7).ult b7 then 1#32 else 0#32) <<< 1, x6, x7, x8, 19#32,
       x10, x11, x12, (a7 + b7).ushiftRight 31, b7, a7 + b7⟩, gm, em, false, none⟩
   have hInit2 := coreIoExec_of_slBlock4 cid 7 0x9e feAddFifoInit2Ops cI1 im0 []
     hdec.2.1 hldInit1 rfl rfl rfl (by
-      dsimp only [SLBlock4Pre, feAddFifoInit2Ops, Mini4Pre, execMini4]; trivial)
-  dsimp only [evalSLBlock4, feAddFifoInit2Ops, execMini4, evalBinOp4, evalImmOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set, cI1] at hInit2
+      dsimp_pre4 [feAddFifoInit2Ops]; trivial)
+  dsimp_sl4 [feAddFifoInit2Ops, cI1] at hInit2
   rcases hInit2 with ⟨hexInit2, hldInit, _, _, _⟩
-  simp only [hm4, show (1 : Int64).toBitVec.toNat = 1 from rfl,
-    show (4 : Int64).toBitVec.setWidth 32 = 4#32 from by decide, BitVec.zero_add,
-    show (0x9e#32 : BitVec 32) + 2#32 + 4#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32 = 0xb0#32
-      from by decide] at hexInit2
+  simp only [hm4, i64n4 1 1,
+    i64w4 4 4#32, BitVec.zero_add,
+    bve4 (0x9e#32 + 2#32 + 4#32 + 4#32 + 2#32 + 2#32 + 2#32 + 2#32) 0xb0#32] at hexInit2
   have hexInit := hexInit1.trans hexInit2
   let cin0 := ((if (a7 + b7).ult b7 then 1#32 else 0#32) <<< 1 ||| (a7 + b7).ushiftRight 31) * 19#32
   let hi7 := ((a7 + b7) <<< 1).ushiftRight 1
-  let cI2 : BioCoreState :=
+  let cI2 : CSt :=
     ⟨0xb0#32, ⟨x1, x2, x3, x4, cin0, x6, x7, 4#32, 19#32, x10 + 0xfffffffc#32, x11 + 0xfffffffc#32,
       x12, (a7 + b7).ushiftRight 31, b7, hi7⟩, gm, em, false, none⟩
   have hJ := coreIoExec_jal4_tgt cid 0xb0 .x0 26 4 0xb4#32 0xca#32 cI2 im0 hdec.2.2.1
     (by decide) (by decide) hldInit rfl rfl rfl
   dsimp only [setSReg] at hJ
   have hNoClob : ∀ (i j : Nat), i < j → j < 8 →
-      (x10 + BitVec.ofNat 32 (4 * i)).extractLsb' 2 10 ≠
-        (x11 + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10 := by
+      (x10 + w32 (4 * i)).extractLsb' 2 10 ≠
+        (x11 + w32 (4 * j)).extractLsb' 2 10 := by
     intro i j hij hj
     apply writeWord_idx_ne (by omega) hOutAl (by omega) hInAl
     rcases hAlias with rfl | hlt | hgt <;> omega
-  have hTail : ∀ (cT : BioCoreState) (imT : Imem) (cnt : Nat) (h1 : 1 ≤ cnt) (h4 : cnt ≤ 4),
+  have hTail : ∀ (cT : CSt) (imT : Imem) (cnt : Nat) (h1 : 1 ≤ cnt) (h4 : cnt ≤ 4),
       coreImemLoaded cid imT → cT.trapped = false → cT.pendingWb = none →
-      cT.pc = 0xe0#32 → cT.regs.X8 = BitVec.ofNat 32 cnt →
+      cT.pc = 0xe0#32 → cT.regs.X8 = w32 cnt →
       ∃ cT',
-        CoreIoExec cid (purePcs ([0xe0, 0xe2, 0xe4, 0xe6].map (BitVec.ofNat 32)))
+        CoreIoExec cid (purePcs ([0xe0, 0xe2, 0xe4, 0xe6].map w32))
           (fun c im => c = cT ∧ im = imT) (fun c im => c = cT' ∧ im = imT) ∧
         cT'.trapped = false ∧ cT'.pendingWb = none ∧
         cT'.pc = (if cnt - 1 ≠ 0 then 0xb4#32 else 0xe8#32) ∧
         cT'.regs.X1 = cT.regs.X1 ∧ cT'.regs.X2 = cT.regs.X2 ∧ cT'.regs.X5 = cT.regs.X5 ∧
-        cT'.regs.X8 = BitVec.ofNat 32 (cnt - 1) ∧ cT'.regs.X10 = cT.regs.X10 + 8#32 ∧
+        cT'.regs.X8 = w32 (cnt - 1) ∧ cT'.regs.X10 = cT.regs.X10 + 8#32 ∧
         cT'.regs.X11 = cT.regs.X11 + 8#32 ∧ cT'.regs.X15 = cT.regs.X15 ∧
         cT'.gpioMask = cT.gpioMask ∧ cT'.eventMask = cT.eventMask := by
     intro cT imT cnt h1 h4 hldT hntT hnpT hpcT hcnt
     have hT := coreIoExec_of_slBlock4 cid 3 0xe0 feAddFifoTailOps cT imT [] hdec.2.2.2.2.2.1
       hldT hntT hnpT hpcT (by
-        dsimp only [SLBlock4Pre, feAddFifoTailOps, Mini4Pre, execMini4]; trivial)
-    dsimp only [evalSLBlock4, feAddFifoTailOps, execMini4, evalImmOp4, getSReg, setSReg,
-      BioRegs.get, BioRegs.set] at hT
+        dsimp_pre4 [feAddFifoTailOps]; trivial)
+    dsimp_sl4 [feAddFifoTailOps] at hT
     rcases hT with ⟨hexT, hldT', _, hntT', hnpT'⟩
     have hpcE6 : cT.pc + 2#32 + 2#32 + 2#32 = 0xe6#32 := by rw [hpcT]; decide
-    have hcnt' : cT.regs.X8 + (-1 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 (cnt - 1) := by
+    have hcnt' : cT.regs.X8 + (-1 : Int64).toBitVec.setWidth 32 = w32 (cnt - 1) := by
       rw [hcnt, hm1_64]; exact bv32_ofNat_sub1 cnt h1 (by omega)
-    let cT1 : BioCoreState :=
+    let cT1 : CSt :=
       { cT with
         pc := 0xe6#32
         regs := { cT.regs with
-          X8 := BitVec.ofNat 32 (cnt - 1)
+          X8 := w32 (cnt - 1)
           X10 := cT.regs.X10 + 8#32
           X11 := cT.regs.X11 + 8#32 } }
-    have hexT' : CoreIoExec cid (purePcs ([0xe0, 0xe2, 0xe4].map (BitVec.ofNat 32)))
+    have hexT' : CoreIoExec cid (purePcs ([0xe0, 0xe2, 0xe4].map w32))
         (fun c im => c = cT ∧ im = imT) (fun c im => c = cT1 ∧ im = imT) := by
       simp only [hpcE6, hcnt', h8_64] at hexT
       exact hexT
     have hBr := coreIoExec_branch4_tgt cid 0xe6 1 .x8 .x0 (-50) 2 0xb4#32 0xe8#32
       cT1 imT hdec.2.2.2.2.2.2.1 (by decide) (by decide) hldT' hntT hnpT rfl
-    have hcond : (BitVec.ofNat 32 (cnt - 1) != 0#32) = decide (cnt - 1 ≠ 0) := by
+    have hcond : (w32 (cnt - 1) != 0#32) = decide (cnt - 1 ≠ 0) := by
       have hcc : cnt = 1 ∨ cnt = 2 ∨ cnt = 3 ∨ cnt = 4 := by omega
       rcases hcc with rfl | rfl | rfl | rfl <;> decide
     have hpcT' : (if (getSReg cT1 .x8 != getSReg cT1 .x0) = true then 0xb4#32 else 0xe8#32) =
@@ -1210,7 +1161,6 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
       by simpa only [purePcs, List.append_assoc, List.cons_append, List.nil_append, List.map_cons,
         List.map_nil] using hexT'.trans hBr,
       hntT, hnpT, hpcT', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  -- Step 0 (limb 0, Step B)
   have hS0 := feAddFifoStepB_exec cid hcid { cI2 with pc := 0xca#32 } im0 b0 hldInit rfl rfl rfl
     (by
       dsimp only [cI2]; rw [bv32_add_sub_cancel_4 x11 0]; exact isLocalWordAddr_add (by omega)
@@ -1229,15 +1179,24 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   have ⟨cT0, hexT0, hntT0, hnpT0, hpcT0, ht0x1, ht0x2, ht0x5, ht0x8, ht0x10, ht0x11, ht0x15, ht0gm,
     ht0em⟩ :=
     hTail cS0 im1 4 (by omega) (by omega) hld1 hnt1 hnp1 hpc1 h1x8
-  -- Steps 1 & 2
   have h10_1 : cT0.regs.X10 + 0#32 = x10 + 4#32 := by
-    rw [ht0x10, h1x10, BitVec.add_zero]; dsimp only [cI2]; exact bv32_add_sub_cancel_4 x10 4
+    rw [ht0x10, h1x10, BitVec.add_zero]
+    dsimp only [cI2]
+    exact bv32_add_sub_cancel_4 x10 4
   have h11_1 : cT0.regs.X11 + 0#32 = x11 + 4#32 := by
-    rw [ht0x11, h1x11, BitVec.add_zero]; dsimp only [cI2]; exact bv32_add_sub_cancel_4 x11 4
+    rw [ht0x11, h1x11, BitVec.add_zero]
+    dsimp only [cI2]
+    exact bv32_add_sub_cancel_4 x11 4
   have h10_2 : cT0.regs.X10 + 4#32 = x10 + 8#32 := by
-    rw [ht0x10, h1x10]; dsimp only [cI2]; rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1
+    rw [ht0x10, h1x10]
+    dsimp only [cI2]
+    rw [BitVec.add_assoc, BitVec.add_assoc]
+    congr 1
   have h11_2 : cT0.regs.X11 + 4#32 = x11 + 8#32 := by
-    rw [ht0x11, h1x11]; dsimp only [cI2]; rw [BitVec.add_assoc, BitVec.add_assoc]; congr 1
+    rw [ht0x11, h1x11]
+    dsimp only [cI2]
+    rw [BitVec.add_assoc, BitVec.add_assoc]
+    congr 1
   have hS1 := feAddFifoStepA_exec cid hcid cT0 im1 b1 hld1 hntT0 hnpT0 (by simpa using hpcT0)
     (h11_1 ▸ isLocalWordAddr_add (by omega) hInAl (by decide))
     (h10_1 ▸ isCoreStackAddr_add hOutLo (by omega) hOutAl (by decide))
@@ -1270,7 +1229,6 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   have ⟨cT1, hexT1, hntT1, hnpT1, hpcT1, ht1x1, ht1x2, ht1x5, ht1x8, ht1x10, ht1x11, ht1x15, ht1gm,
     ht1em⟩ :=
     hTail cS2 im3 3 (by omega) (by omega) hld3 hnt3 hnp3 hpc3 (h3x8.trans (h2x8.trans ht0x8))
-  -- Steps 3 & 4
   have h10_3 : cT1.regs.X10 + 0#32 = x10 + 12#32 := by
     rw [ht1x10, h3x10, h2x10, ht0x10, h1x10, BitVec.add_zero, BitVec.add_assoc, BitVec.add_assoc]
     congr 1
@@ -1321,7 +1279,6 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   have ⟨cT2, hexT2, hntT2, hnpT2, hpcT2, ht2x1, ht2x2, ht2x5, ht2x8, ht2x10, ht2x11, ht2x15, ht2gm,
     ht2em⟩ :=
     hTail cS4 im5 2 (by omega) (by omega) hld5 hnt5 hnp5 hpc5 (h5x8.trans (h4x8.trans ht1x8))
-  -- Steps 5 & 6
   have h10_5 : cT2.regs.X10 + 0#32 = x10 + 20#32 := by
     rw [ht2x10, h5x10, h4x10, ht1x10, h3x10, h2x10, ht0x10, h1x10, BitVec.add_zero,
       BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc]; congr 1
@@ -1375,7 +1332,6 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
   rw [hst6] at him7 h7x5
   have ⟨cT3, hexT3, hntT3, hnpT3, hpcT3, ht3x1, ht3x2, ht3x5, _, ht3x10, _, ht3x15, ht3gm, ht3em⟩ :=
     hTail cS6 im7 1 (by omega) (by omega) hld7 hnt7 hnp7 hpc7 (h7x8.trans (h6x8.trans ht2x8))
-  -- End: 0xe8 (add) -> 0xea (j 0x80) -> 0x80..0x82 -> 0x84 (ret)
   have h10_7 : cT3.regs.X10 + (0 : Int64).toBitVec.setWidth 32 = x10 + 28#32 := by
     rw [ht3x10, h7x10, h6x10, ht2x10, h5x10, h4x10, ht1x10, h3x10, h2x10, ht0x10, h1x10,
       h0_64, BitVec.add_zero, BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc,
@@ -1383,11 +1339,10 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
     congr 1
   have hE1 := coreIoExec_of_slBlock4 cid 1 0xe8 feAddFifoEnd1Ops cT3 im7 [] hdec.2.2.2.2.2.2.2.1
     hld7 hntT3 hnpT3 (by simpa using hpcT3) (by
-      dsimp only [SLBlock4Pre, feAddFifoEnd1Ops, Mini4Pre]; trivial)
-  dsimp only [evalSLBlock4, feAddFifoEnd1Ops, execMini4, evalBinOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set] at hE1
+      dsimp_pre4 [feAddFifoEnd1Ops]; trivial)
+  dsimp_sl4 [feAddFifoEnd1Ops] at hE1
   rcases hE1 with ⟨hexE1, hldE1, _, hntE1, hnpE1⟩
-  let cE1 : BioCoreState :=
+  let cE1 : CSt :=
     { cT3 with pc := 0xea#32, regs := { cT3.regs with X15 := cT3.regs.X15 + cT3.regs.X5 } }
   have hexE1' : CoreIoExec cid [(0xe8#32, .pure)]
       (fun c im => c = cT3 ∧ im = im7) (fun c im => c = cE1 ∧ im = im7) := by
@@ -1396,18 +1351,16 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
     simpa only [hpcEa] using hexE1
   have hJ2 := coreIoExec_jal4_tgt cid 0xea .x0 (-106) 2 0xec#32 0x80#32 cE1 im7
     hdec.2.2.2.2.2.2.2.2.1 (by decide) (by decide) hldE1 hntT3 hnpT3 rfl
-  let cJ2 : BioCoreState := { cE1 with pc := 0x80#32 }
+  let cJ2 : CSt := { cE1 with pc := 0x80#32 }
   have hE2 := coreIoExec_of_slBlock4 cid 2 0x80 feAddFifoEnd2Ops cJ2 im7 [] hdec.2.2.2.2.2.2.2.2.2.1
     hldE1 hntT3 hnpT3 rfl (by
-      dsimp only [SLBlock4Pre, feAddFifoEnd2Ops, Mini4Pre, execMini4, getSReg, setSReg,
-        BioRegs.get, BioRegs.set, cJ2, cE1]
+      dsimp_pre4 [feAddFifoEnd2Ops, cJ2, cE1]
       exact ⟨h10_7 ▸ isCoreStackAddr_add hOutLo (by omega) hOutAl (by decide), trivial, trivial⟩)
-  dsimp only [evalSLBlock4, feAddFifoEnd2Ops, execMini4, evalImmOp4, getSReg, setSReg,
-    BioRegs.get, BioRegs.set, cJ2, cE1] at hE2
+  dsimp_sl4 [feAddFifoEnd2Ops, cJ2, cE1] at hE2
   rcases hE2 with ⟨hexE2, hld8, _, hnt8, hnp8⟩
   let imFin := im7.writeWord ((x10 + 28#32).extractLsb' 2 10)
     (cT3.regs.X15 + cT3.regs.X5)
-  let cPreRet : BioCoreState :=
+  let cPreRet : CSt :=
     { cT3 with
       pc := 0x84#32
       regs := { cT3.regs with
@@ -1418,13 +1371,13 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
     exact bv32_sub28_add28 x10
   have hexE2' : CoreIoExec cid [(0x80#32, .pure), (0x82#32, .pure)]
       (fun c im => c = cJ2 ∧ im = im7) (fun c im => c = cPreRet ∧ im = imFin) := by
-    simpa only [h10_7, h10Fin, show (0x80#32 : BitVec 32) + 2#32 + 2#32 = 0x84#32 from by decide]
+    simpa only [h10_7, h10Fin, bve4 (0x80#32 + 2#32 + 2#32) 0x84#32]
       using hexE2
   have hld8' : coreImemLoaded cid imFin := by
     simpa only [imFin, h10_7] using hld8
   have hRet := coreIoExec_jalr4 cid 0x84 .x1 cPreRet imFin hdec.2.2.2.2.2.2.2.2.2.2
     hld8' hntT3 hnpT3 rfl
-  let cFin : BioCoreState := { cPreRet with pc := cT3.regs.X1 &&& ~~~1#32 }
+  let cFin : CSt := { cPreRet with pc := cT3.regs.X1 &&& ~~~1#32 }
   have hRet'' : CoreIoExec cid [(0x84#32, .pure)]
       (fun c im => c = cPreRet ∧ im = imFin) (fun c im => c = cFin ∧ im = imFin) := hRet
   have hx15eq : cT3.regs.X15 = hi7 := by
@@ -1448,13 +1401,13 @@ theorem fe_add_fifo_exec (cid : CoreId) (hcid : cid = 0 ∨ cid = 1)
       hst5, hst6]
   have ⟨hRead8, hAgree8⟩ := readWords_write8 im0 x10 hOutHi hOutAl r0 r1 r2 r3 r4 r5 r6 (hi7 + k7)
   have hEndRet : CoreIoExec cid
-      (purePcs ([0xe8, 0xea, 0x80, 0x82, 0x84].map (BitVec.ofNat 32)))
+      (purePcs ([0xe8, 0xea, 0x80, 0x82, 0x84].map w32))
       (fun c im => c = cT3 ∧ im = im7) (fun c im => c = cFin ∧ im = imFin) :=
     hexE1'.trans (hJ2.trans (hexE2'.trans hRet''))
   have hInitJ : CoreIoExec cid
       ([(0x88#32, .pure), (0x8a#32, .fifoPush pF a7), (0x8c#32, .fifoPop gF b7)] ++
        purePcs ([0x8e, 0x90, 0x94, 0x98, 0x9c, 0x9e, 0xa0, 0xa4, 0xa8, 0xaa, 0xac, 0xae,
-         0xb0].map (BitVec.ofNat 32)))
+         0xb0].map w32))
       (fun c im => c = c0' ∧ im = im0) (fun c im => c = { cI2 with pc := 0xca#32 } ∧ im = im0) :=
     hexInit.trans hJ
   have hFull : CoreIoExec cid

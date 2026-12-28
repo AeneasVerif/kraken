@@ -6,15 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.KahnSkelEngine
 
-/-!
-# Concrete Periodic 3-Core Kahn Skeleton & Kernel Certificate for `ed25519_3bio`
-  (`Ed25519_3Bio.KahnNetDef`)
-
-Defines the exact compressed-IO skeleton `ed3PeriodicSkel` for `ed25519_3core_c{0,1,2}`
-(`Init + 21 × Comb + 20 × SafeGCD + Phase 5`) and proves
-`ed3PeriodicSkel_cert : checkPeriodicSkel3 ed3PeriodicSkel = true` by `decide +kernel`!
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -155,7 +146,6 @@ def ed3PostSk : Fin 3 → List SkelOp
     skPushN ⟨0, by decide⟩ 268 4 ++
     skPushN ⟨1, by decide⟩ 266 4
 
-/-- Fast O(N log N) kernel-reducible greedy schedule generator on one stage (ZERO `Array`). -/
 def greedyTryCore (skT : Fin 3 → BTree SkelOp) (l0 l1 l2 : Nat)
     (q0 q1 q2 : Nat) (fill : Vec4 Nat) (e0 e1 e2 e3 e4 : Bool) (c : Fin 3) :
     Option (Nat × Nat × Nat × Vec4 Nat × Bool × Bool × Bool × Bool × Bool) :=
@@ -225,7 +215,6 @@ def greedyStageSched (initFill : Vec4 Nat) (sk : Fin 3 → List SkelOp) : List (
     | _ => BTree.ofList .halt s2
   greedyLoopAux skT l0 l1 l2 (l0 + l1 + l2) 0 0 0 initFill false false false false false []
 
-/-- Raw periodic 3-core Kahn skeleton for `ed25519_3bio` (used by `KahnNetElab` at build time). -/
 def ed3PeriodicSkelRaw : PeriodicSkel where
   initPush  := ⟨8, 0, 0, 0⟩
   preSk     := ed3PreSk

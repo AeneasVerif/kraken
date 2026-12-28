@@ -6,18 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio.KahnIoEpoch
 
-/-!
-# Binary 5-Bit Event-Barrier & Shared-State Slice Engine (`Ed25519_3Bio.KahnEventNet`)
-
-Zero-Kraken-TCB bidirectional event-bit and FIFO-slice lemmas for `BioSharedState`:
-1. `evBitsOfFlags`: canonical `BitVec 24` encoding of the 5 point-to-point BIO event bits
-   (`ev0..ev4`, masks `1, 2, 4, 8, 16`), with exact set/clr/wait-iff lemmas (`evWait_ne_zero_iff`
-   requires only `sh.fifoEvents = {}`, giving BOTH causal-order deduction in `comm_step` AND
-   unblockedness in `IoSchedUnblocked`).
-2. `FifoSliceInv`: direct `BioSharedState` wrapper over `ListMatchOpt` for all 4 FIFOs, with
-   1-step `push`, `pushAny`, `pop`, `readable_imp_lt`, and `writable_of_lt` theorems.
--/
-
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_3Bio
@@ -29,7 +17,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 
 /-! ## 1. 5-Bit Binary Event Flags (`ev0..ev4`) & Bidirectional `evWait` Equivalence -/
 
-/-- Canonical 24-bit BIO event register built from 5 single-bit flags `ev0..ev4`. -/
 def evBitsOfFlags (f : Fin 5 → Bool) : BitVec 24 :=
   (if f 0 then 1#24 else 0#24) |||
   (if f 1 then 2#24 else 0#24) |||
@@ -37,13 +24,10 @@ def evBitsOfFlags (f : Fin 5 → Bool) : BitVec 24 :=
   (if f 3 then 8#24 else 0#24) |||
   (if f 4 then 16#24 else 0#24)
 
-/-- 24-bit single-bit event mask for event index `b : Fin 5`. -/
 def evMask24 (b : Fin 5) : BitVec 24 := 1#24 <<< b.val
 
-/-- 32-bit single-bit event wait mask for event index `b : Fin 5`. -/
-def evMask32 (b : Fin 5) : BitVec 32 := 1#32 <<< b.val
+def evMask32 (b : Fin 5) : W32 := 1#32 <<< b.val
 
-/-- Flip/assign bit `b` in a 5-bit flag vector. -/
 def flagSet (f : Fin 5 → Bool) (b : Fin 5) (v : Bool) : Fin 5 → Bool :=
   fun i => if i = b then v else f i
 
@@ -123,9 +107,7 @@ theorem evBitsOfFlags_and_not_mask (f : Fin 5 → Bool) (b : Fin 5) :
       simp [heq, hne]
   · simp [hi]
 
-/-- Exact bidirectional `evWait` characterization: when `sh.eventBits = evBitsOfFlags f`,
-`(evMask32 b &&& sh.aggregatedEvents) ≠ 0#32` holds if and only if `f b = true`. -/
-theorem evWait_ne_zero_iff (sh : BioSharedState) (f : Fin 5 → Bool) (b : Fin 5)
+theorem evWait_ne_zero_iff (sh : SSt) (f : Fin 5 → Bool) (b : Fin 5)
     (hEv : sh.eventBits = evBitsOfFlags f) :
     (evMask32 b &&& sh.aggregatedEvents) ≠ 0#32 ↔ f b = true := by
   have hAgg : (sh.aggregatedEvents).getLsbD b.val = f b := by
@@ -147,23 +129,21 @@ theorem evWait_ne_zero_iff (sh : BioSharedState) (f : Fin 5 → Bool) (b : Fin 5
         simp [hb]
       · simp [hi]
   · intro hb hZero
-    have hBit := congrArg (fun x : BitVec 32 => x.getLsbD b.val) hZero
+    have hBit := congrArg (fun x : W32 => x.getLsbD b.val) hZero
     rw [BitVec.getLsbD_and, BitVec.getLsbD_zero, evMask32_getLsbD, hAgg] at hBit
     simp [hb] at hBit
 
 /-! ## 2. Direct `BioSharedState` Stream-Slice Wrappers -/
 
-/-- All 4 BIO FIFOs in `sh` match slices `[nPop f .. nPush f)` of global streams `S f`,
-`sh.eventBits = evBitsOfFlags flags`, and `sh.fifoEvents = {}`. -/
-def SharedSliceMatch (S : FifoId → List (Option (BitVec 32)))
-    (nPop nPush : FifoId → Nat) (flags : Fin 5 → Bool) (sh : BioSharedState) : Prop :=
+def SharedSliceMatch (S : FifoId → List (Option (W32)))
+    (nPop nPush : FifoId → Nat) (flags : Fin 5 → Bool) (sh : SSt) : Prop :=
   (∀ f : FifoId,
     nPop f ≤ nPush f ∧ nPush f ≤ (S f).length ∧
     ListMatchOpt (sh.fifos.get f).entries (((S f).drop (nPop f)).take (nPush f - nPop f))) ∧
   sh.eventBits = evBitsOfFlags flags ∧
   sh.fifoEvents = {}
 
-theorem sharedSliceMatch_eq {S nPop nPush flags} {sh₁ sh₂ : BioSharedState}
+theorem sharedSliceMatch_eq {S nPop nPush flags} {sh₁ sh₂ : SSt}
     (hEq : SharedCommStateEq sh₁ sh₂)
     (hM : SharedSliceMatch S nPop nPush flags sh₁) :
     SharedSliceMatch S nPop nPush flags sh₂ :=
@@ -199,7 +179,7 @@ theorem sharedSliceMatch_readable {S nPop nPush flags sh}
 
 theorem sharedSliceMatch_push {S nPop nPush flags sh}
     (hM : SharedSliceMatch S nPop nPush flags sh)
-    (fid : FifoId) (v : BitVec 32) {o : Option (BitVec 32)}
+    (fid : FifoId) (v : W32) {o : Option (W32)}
     (hw : (sh.fifos.get fid).writable = true)
     (hAt : (S fid)[nPush fid]? = some o) (hOpt : OptWordMatch v o) :
     SharedSliceMatch S nPop (fun f => if f = fid then nPush f + 1 else nPush f) flags
@@ -218,7 +198,7 @@ theorem sharedSliceMatch_push {S nPop nPush flags sh}
 
 theorem sharedSliceMatch_pop {S nPop nPush flags sh}
     (hM : SharedSliceMatch S nPop nPush flags sh)
-    (fid : FifoId) (val : BitVec 32)
+    (fid : FifoId) (val : W32)
     (hr : (sh.fifos.get fid).readable = true)
     (hAt : (S fid)[nPop fid]? = some (some val)) :
     (∃ rest, (sh.fifos.get fid).entries = val :: rest) ∧
