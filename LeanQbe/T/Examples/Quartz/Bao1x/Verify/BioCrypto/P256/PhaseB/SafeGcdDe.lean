@@ -54,33 +54,8 @@ private theorem signed_add1_exact (x c : BitVec 32) (_hc : c.toInt.natAbs ≤ 2 
     let cout := c.sshiftRight 31 + (if lo.ult c then 1#32 else 0#32)
     (lo.toNat : Int) + (2 ^ 32 : Int) * cout.toInt = (x.toNat : Int) + c.toInt ∧
     cout.toInt.natAbs ≤ 1 := by
-  dsimp only
-  have hadd := u32_add_carry_spec c x
-  rw [BitVec.add_comm c x] at hadd
-  have hs := sshiftRight31_toInt c
-  have hlo := (x + c).isLt
-  have hx := x.isLt
-  have hcCond := BitVec.toInt_eq_toNat_cond c
-  have hcLt := c.isLt
-  have hcarB : (if (x + c).ult c then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hcout : (c.sshiftRight 31 + (if (x + c).ult c then 1#32 else 0#32)).toInt =
-      (c.sshiftRight 31).toInt + ((if (x + c).ult c then 1#32 else 0#32).toNat : Int) := by
-    split
-    · rw [BitVec.toInt_add]
-      have h1 : (1#32 : BitVec 32).toInt = 1 := rfl
-      have h1n : (1#32 : BitVec 32).toNat = 1 := rfl
-      rw [h1, h1n]
-      have hs0 : (c.sshiftRight 31).toInt = 0 ∨ (c.sshiftRight 31).toInt = -1 := by
-        split at hs <;> omega
-      rcases hs0 with h0 | hm1
-      · rw [h0]
-        decide
-      · rw [hm1]
-        decide
-    · rw [BitVec.add_zero]
-      simp
-  rw [hcout]
-  split at hs <;> split at hcCond <;> omega
+  have h := signed_add_carry_exact x c
+  exact ⟨h.1, by omega⟩
 
 private theorem signed_mac1_u_exact (q k x c : BitVec 32)
     (hq : q.toInt.natAbs ≤ 2 ^ 30) (hc : c.toInt.natAbs ≤ 2 ^ 30) :
@@ -99,88 +74,37 @@ private theorem signed_mac1_u_exact (q k x c : BitVec 32)
   have hm := bv32_mul_mulhsu_exact q k
   have ha1 := u32_add_carry_spec (q * k) x
   rw [BitVec.add_comm (q * k) x] at ha1
-  have ha2 := u32_add_carry_spec c (x + q * k)
-  rw [BitVec.add_comm c (x + q * k)] at ha2
-  have hs := sshiftRight31_toInt c
-  have hcCond := BitVec.toInt_eq_toNat_cond c
-  have hqB : -(2 ^ 30 : Int) ≤ q.toInt ∧ q.toInt ≤ 2 ^ 30 := by omega
+  have ha2 := signed_add_carry_exact (x + q * k) c
   have hkLt := k.isLt
   have hxLt := x.isLt
-  have hcLt := c.isLt
   have hpLt := (q * k).isLt
-  have hhiB : -((2 ^ 30 : Int) + 1) ≤ ((q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32).toInt
-    ∧
-      ((q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32).toInt ≤ 2 ^ 30 := by
-    have hmulLo : -(2 ^ 30 : Int) * (2 ^ 32 : Int) ≤ q.toInt * (k.toNat : Int) := by
-      have h1 : -(2 ^ 30 : Int) * (k.toNat : Int) ≤ q.toInt * (k.toNat : Int) :=
-        Int.mul_le_mul_of_nonneg_right hqB.1 (Int.natCast_nonneg _)
-      have h2 : -(2 ^ 30 : Int) * (2 ^ 32 : Int) ≤ -(2 ^ 30 : Int) * (k.toNat : Int) :=
-        Int.mul_le_mul_of_nonpos_left (by omega) (by omega)
-      exact Int.le_trans h2 h1
-    have hmulHi : q.toInt * (k.toNat : Int) ≤ (2 ^ 30 : Int) * ((2 ^ 32 : Int) - 1) := by
-      have h1 : q.toInt * (k.toNat : Int) ≤ (2 ^ 30 : Int) * (k.toNat : Int) :=
-        Int.mul_le_mul_of_nonneg_right hqB.2 (Int.natCast_nonneg _)
-      have h2 : (2 ^ 30 : Int) * (k.toNat : Int) ≤ (2 ^ 30 : Int) * ((2 ^ 32 : Int) - 1) :=
-        Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
-      exact Int.le_trans h1 h2
-    omega
+  have hlo2Lt := (x + q * k + c).isLt
+  have hprod : (q.toInt * (k.toNat : Int)).natAbs ≤ 2 ^ 30 * (2 ^ 32 - 1) := by
+    rw [Int.natAbs_mul]
+    exact Nat.mul_le_mul hq (by omega)
   have hc1N : (if (x + q * k).ult (q * k) then 1#32 else 0#32).toInt =
       ((if (x + q * k).ult (q * k) then 1#32 else 0#32).toNat : Int) := by split <;> decide
-  have hc2N : (if (x + q * k + c).ult c then 1#32 else 0#32).toInt =
-      ((if (x + q * k + c).ult c then 1#32 else 0#32).toNat : Int) := by split <;> decide
-  have hc1B : (if (x + q * k).ult (q * k) then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hc2B : (if (x + q * k + c).ult c then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hsumInt :
-      (c.sshiftRight 31 + (q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32 +
-        (if (x + q * k).ult (q * k) then 1#32 else 0#32) +
-        (if (x + q * k + c).ult c then 1#32 else 0#32)).toInt =
-      (c.sshiftRight 31).toInt +
-        ((q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32).toInt +
-        ((if (x + q * k).ult (q * k) then 1#32 else 0#32).toNat : Int) +
-        ((if (x + q * k + c).ult c then 1#32 else 0#32).toNat : Int) := by
-    have h1 := bv32_toInt_add_exact (c.sshiftRight 31)
-      ((q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32)
-      (by split at hs <;> omega) (by split at hs <;> omega)
-    have h2 := bv32_toInt_add_exact
-      (c.sshiftRight 31 + (q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32)
-      (if (x + q * k).ult (q * k) then 1#32 else 0#32)
-      (by
-        rw [h1, hc1N]
-        split at hs <;> omega) (by
-          rw [h1, hc1N]
-          split at hs <;> omega)
-    have h3 := bv32_toInt_add_exact
-      (c.sshiftRight 31 + (q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32 +
-        (if (x + q * k).ult (q * k) then 1#32 else 0#32))
-      (if (x + q * k + c).ult c then 1#32 else 0#32)
-      (by
-        rw [h2, h1, hc1N, hc2N]
-        split at hs <;> omega)
-      (by
-        rw [h2, h1, hc1N, hc2N]
-        split at hs <;> omega)
-    rw [h3, h2, h1, hc1N, hc2N]
-  have hEq : ((x + q * k + c).toNat : Int) + (2 ^ 32 : Int) *
-      (c.sshiftRight 31 + (q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32 +
-        (if (x + q * k).ult (q * k) then 1#32 else 0#32) +
-        (if (x + q * k + c).ult c then 1#32 else 0#32)).toInt =
-      (x.toNat : Int) + q.toInt * (k.toNat : Int) + c.toInt := by
-    rw [hsumInt]
-    split at hs <;> split at hcCond <;> omega
-  refine ⟨hEq, ?_⟩
-  have hlo2Lt := (x + q * k + c).isLt
-  have hmulLo : -(2 ^ 30 : Int) * ((2 ^ 32 : Int) - 1) ≤ q.toInt * (k.toNat : Int) := by
-    have h1 : -(2 ^ 30 : Int) * (k.toNat : Int) ≤ q.toInt * (k.toNat : Int) :=
-      Int.mul_le_mul_of_nonneg_right hqB.1 (Int.natCast_nonneg _)
-    have h2 : -(2 ^ 30 : Int) * ((2 ^ 32 : Int) - 1) ≤ -(2 ^ 30 : Int) * (k.toNat : Int) :=
-      Int.mul_le_mul_of_nonpos_left (by omega) (by omega)
-    exact Int.le_trans h2 h1
-  have hmulHi : q.toInt * (k.toNat : Int) ≤ (2 ^ 30 : Int) * ((2 ^ 32 : Int) - 1) := by
-    have h1 : q.toInt * (k.toNat : Int) ≤ (2 ^ 30 : Int) * (k.toNat : Int) :=
-      Int.mul_le_mul_of_nonneg_right hqB.2 (Int.natCast_nonneg _)
-    have h2 : (2 ^ 30 : Int) * (k.toNat : Int) ≤ (2 ^ 30 : Int) * ((2 ^ 32 : Int) - 1) :=
-      Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
-    exact Int.le_trans h1 h2
+  have hre : c.sshiftRight 31 + (q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32 +
+      (if (x + q * k).ult (q * k) then 1#32 else 0#32) +
+      (if (x + q * k + c).ult c then 1#32 else 0#32) =
+      (q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32 +
+      (if (x + q * k).ult (q * k) then 1#32 else 0#32) +
+      (c.sshiftRight 31 + (if (x + q * k + c).ult c then 1#32 else 0#32)) := by ac_rfl
+  have hbmod : ∀ a b : Int,
+      (a.bmod (2 ^ 32 : Nat) + b).bmod (2 ^ 32 : Nat) = (a + b).bmod (2 ^ 32 : Nat) := fun a b => by
+    simp only [Int.bmod_def]
+    omega
+  have hsumInt : (c.sshiftRight 31 + (q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32 +
+      (if (x + q * k).ult (q * k) then 1#32 else 0#32) +
+      (if (x + q * k + c).ult c then 1#32 else 0#32)).toInt =
+      ((q.signExtend 64 * k.zeroExtend 64).extractLsb' 32 32).toInt +
+      (if (x + q * k).ult (q * k) then 1#32 else 0#32).toInt +
+      (c.sshiftRight 31 + (if (x + q * k + c).ult c then 1#32 else 0#32)).toInt := by
+    rw [hre, BitVec.toInt_add, BitVec.toInt_add, hbmod, Int.bmod_def]
+    have := ha2.1
+    omega
+  rw [hsumInt]
+  have := ha2.1
   omega
 
 private theorem signed_mac1_limb0_exact (q k x : BitVec 32) (hq : q.toInt.natAbs ≤ 2 ^ 30) :
@@ -193,15 +117,13 @@ private theorem signed_mac1_limb0_exact (q k x : BitVec 32) (hq : q.toInt.natAbs
       (x.toNat : Int) + q.toInt * (k.toNat : Int) ∧
     cout.toInt.natAbs ≤ 2 ^ 30 := by
   have hm := signed_mac1_u_exact q k x 0#32 hq (by decide)
-  dsimp only at hm ⊢
-  have h0s : (0#32 : BitVec 32).sshiftRight 31 = 0#32 := by decide
   have h0u : ∀ w : BitVec 32, w.ult 0#32 = false := fun w => by simp [BitVec.ult]
-  simp only [h0s, BitVec.zero_add, BitVec.add_zero, h0u, Bool.false_eq_true, ↓reduceIte,
-    show (0#32 : BitVec 32).toInt = 0 from rfl, Int.add_zero] at hm
-  exact hm
+  simpa only [show (0#32 : BitVec 32).sshiftRight 31 = 0#32 by decide, BitVec.zero_add,
+    BitVec.add_zero, h0u, Bool.false_eq_true, ↓reduceIte,
+    show (0#32 : BitVec 32).toInt = 0 from rfl, Int.add_zero] using hm
 
 private theorem signed_add2_exact (x c a : BitVec 32)
-    (hc : c.toInt.natAbs ≤ 2) (_ha : a.toInt.natAbs ≤ 2 ^ 30) :
+    (_hc : c.toInt.natAbs ≤ 2) (_ha : a.toInt.natAbs ≤ 2 ^ 30) :
     let lo1 := x + c
     let c1 : BitVec 32 := if lo1.ult c then 1#32 else 0#32
     let acc1 := c.sshiftRight 31 + c1
@@ -212,37 +134,16 @@ private theorem signed_add2_exact (x c a : BitVec 32)
       (x.toNat : Int) + c.toInt + a.toInt ∧
     cout.toInt.natAbs ≤ 2 := by
   dsimp only
-  have h1 := signed_add1_exact x c (by omega)
-  dsimp only at h1
-  have ha2 := u32_add_carry_spec a (x + c)
-  rw [BitVec.add_comm a (x + c)] at ha2
-  have hsa := sshiftRight31_toInt a
-  have haCond := BitVec.toInt_eq_toNat_cond a
-  have haLt := a.isLt
-  have hxLt := x.isLt
-  have hlo2Lt := (x + c + a).isLt
-  have hc2N : (if (x + c + a).ult a then 1#32 else 0#32).toInt =
-      ((if (x + c + a).ult a then 1#32 else 0#32).toNat : Int) := by split <;> decide
-  have hc2B : (if (x + c + a).ult a then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hsum1 := bv32_toInt_add_exact
-    (c.sshiftRight 31 + (if (x + c).ult c then 1#32 else 0#32)) (a.sshiftRight 31)
-    (by split at hsa <;> omega) (by split at hsa <;> omega)
-  have hsum2 := bv32_toInt_add_exact
-    (c.sshiftRight 31 + (if (x + c).ult c then 1#32 else 0#32) + a.sshiftRight 31)
-    (if (x + c + a).ult a then 1#32 else 0#32)
-    (by
-      rw [hsum1, hc2N]
-      split at hsa <;> omega)
-    (by
-      rw [hsum1, hc2N]
-      split at hsa <;> omega)
-  have hEq : ((x + c + a).toNat : Int) + (2 ^ 32 : Int) *
-      (c.sshiftRight 31 + (if (x + c).ult c then 1#32 else 0#32) + a.sshiftRight 31 +
-        (if (x + c + a).ult a then 1#32 else 0#32)).toInt =
-      (x.toNat : Int) + c.toInt + a.toInt := by
-    rw [hsum2, hsum1, hc2N]
-    split at hsa <;> split at haCond <;> omega
-  exact ⟨hEq, by omega⟩
+  have h1 := signed_add_carry_exact x c
+  have h2 := signed_add_carry_exact (x + c) a
+  have hre : c.sshiftRight 31 + (if (x + c).ult c then 1#32 else 0#32) + a.sshiftRight 31 +
+      (if (x + c + a).ult a then 1#32 else 0#32) =
+      (c.sshiftRight 31 + (if (x + c).ult c then 1#32 else 0#32)) +
+      (a.sshiftRight 31 + (if (x + c + a).ult a then 1#32 else 0#32)) := by ac_rfl
+  rw [hre, bv32_toInt_add_exact _ _ (by omega) (by omega)]
+  have := h1.1
+  have := h2.1
+  omega
 
 private theorem unsigned_add_carry_exact (x y c : BitVec 32) (hc : c.toNat ≤ 1) :
     let s1 := x + y
@@ -259,11 +160,11 @@ private theorem unsigned_add_carry_exact (x y c : BitVec 32) (hc : c.toNat ≤ 1
   rw [BitVec.add_comm c (x + y)] at h2
   have hc1B : (if (x + y).ult y then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
   have hc2B : (if (x + y + c).ult c then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hxLt := x.isLt
-  have hyLt := y.isLt
-  have hs2Lt := (x + y + c).isLt
-  have hsum : (if (x + y + c).ult c then 1#32 else 0#32).toNat +
-      (if (x + y).ult y then 1#32 else 0#32).toNat ≤ 1 := by omega
+  have := h1.1
+  have := h2.1
+  have := x.isLt
+  have := y.isLt
+  have := (x + y + c).isLt
   have hadd : ((if (x + y + c).ult c then 1#32 else 0#32) +
       (if (x + y).ult y then 1#32 else 0#32)).toNat =
       (if (x + y + c).ult c then 1#32 else 0#32).toNat +
@@ -274,14 +175,8 @@ private theorem unsigned_add_carry_exact (x y c : BitVec 32) (hc : c.toNat ≤ 1
 
 private theorem bv32_neg_toInt_of_abs (q : BitVec 32) (hq : q.toInt.natAbs ≤ 2 ^ 30) :
     (0#32 - q).toInt = -q.toInt := by
-  have hqLt := q.isLt
-  have hqC := BitVec.toInt_eq_toNat_cond q
-  have hsub : (0#32 - q).toNat = (2 ^ 32 - q.toNat) % 2 ^ 32 := by
-    rw [BitVec.toNat_sub]
-    simp
-  have hsubC := BitVec.toInt_eq_toNat_cond (0#32 - q)
-  rw [hsub] at hsubC
-  split at hqC <;> split at hsubC <;> omega
+  rw [BitVec.toInt_sub, show (0#32 : BitVec 32).toInt = 0 from rfl, Int.zero_sub, Int.bmod_def]
+  omega
 
 private theorem kN_words_identity :
     ((phaseBKnWords[0]'(by decide)).toNat : Int) +
@@ -412,6 +307,25 @@ private theorem deMacStepB_eval (pc : Nat) (rf : RegFile 32) :
   dsimp only [deMacStepBPost, deMacStepB]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rf_norm
 
+private theorem de_mac_step_certs : ∀ i : Fin 8, 1 ≤ i.1 →
+    phaseBFetchDecodeFast (0x0618 + 0x30 * (i.1 - 1)) =
+      some (2, ⟨.LW .x13 ⟨.x11, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0618 + 0x30 * (i.1 - 1))) = true ∧
+    phaseBFetchDecodeFast (0x0618 + 0x30 * (i.1 - 1) + 2) =
+      some (2, ⟨.LW .x14 ⟨.x12, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0618 + 0x30 * (i.1 - 1) + 2)) = true ∧
+    checkPhaseBAluBlock (0x0618 + 0x30 * (i.1 - 1) + 4) deMacStepA = true ∧
+    checkPhaseBAluBlock (0x0618 + 0x30 * (i.1 - 1) + 0x18) deMacStepB = true ∧
+    phaseBFetchDecodeFast (0x0618 + 0x30 * (i.1 - 1) + 0x2c) =
+      some (2, ⟨.SW .x15 ⟨.x10, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0618 + 0x30 * (i.1 - 1) + 0x2c)) = true ∧
+    checkPhaseBAluBlock (0x0618 + 0x30 * (i.1 - 1) + 0x2e) [(2, ⟨.ADD .x5 .x5 .x14⟩)] = true := by
+  rintro ⟨i, hi⟩ h1
+  match i, hi, h1 with
+  | 1, _, _ | 2, _, _ | 3, _, _ | 4, _, _ | 5, _, _ | 6, _, _ | 7, _, _ =>
+    dsimp only
+    decide
+
 private theorem de_mac_step {i : Nat} {inplace : Bool}
     {outPtr dPtr ePtr u v : BitVec 32} {outWs dWs eWs : List (BitVec 32)}
     {R : Mem 32 → Prop} {d : MachineData 32} {tr : LeakTrace 32}
@@ -429,18 +343,6 @@ private theorem de_mac_step {i : Nat} {inplace : Bool}
       u.toInt * (evalWords32 (dWs.take i) : Int) + v.toInt * (evalWords32 (eWs.take i) : Int))
     (hmem : d.dmem =⋆ deMem inplace outPtr dPtr ePtr outWs dWs eWs ⋆
       wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)
-    (hfdD : phaseBFetchDecodeFast (0x0618 + 0x30 * (i - 1)) =
-      some (2, ⟨.LW .x13 ⟨.x11, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpD : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0618 + 0x30 * (i - 1))) = true)
-    (hfdE : phaseBFetchDecodeFast (0x0618 + 0x30 * (i - 1) + 2) =
-      some (2, ⟨.LW .x14 ⟨.x12, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpE : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0618 + 0x30 * (i - 1) + 2)) = true)
-    (hblkA : checkPhaseBAluBlock (0x0618 + 0x30 * (i - 1) + 4) deMacStepA = true)
-    (hblkB : checkPhaseBAluBlock (0x0618 + 0x30 * (i - 1) + 0x18) deMacStepB = true)
-    (hfdS : phaseBFetchDecodeFast (0x0618 + 0x30 * (i - 1) + 0x2c) =
-      some (2, ⟨.SW .x15 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpS : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0618 + 0x30 * (i - 1) + 0x2c)) = true)
-    (hblkC : checkPhaseBAluBlock (0x0618 + 0x30 * (i - 1) + 0x2e) [(2, ⟨.ADD .x5 .x5 .x14⟩)] = true)
     (hcont : ∀ (d' : MachineData 32) (w : BitVec 32),
       d'.regs.get .x1 = d.regs.get .x1 → d'.regs.get .x2 = d.regs.get .x2 →
       d'.regs.get .x26 = d.regs.get .x26 →
@@ -456,6 +358,8 @@ private theorem de_mac_step {i : Nat} {inplace : Bool}
       Eventually byteStepCTPure Q
         ⟨⟨d', Int64.ofNat (0x0618 + 0x30 * i)⟩, tr ++ deMacStepLeak outPtr dPtr ePtr i⟩) :
     Eventually byteStepCTPure Q ⟨⟨d, Int64.ofNat (0x0618 + 0x30 * (i - 1))⟩, tr⟩ := by
+  obtain ⟨hfdD, hpD, hfdE, hpE, hblkA, hblkB, hfdS, hpS, hblkC⟩ :=
+    de_mac_step_certs ⟨i, by omega⟩ hi1
   let off := 0x0618 + 0x30 * (i - 1)
   have hro : RodataInv d.dmem :=
     ⟨deMem inplace outPtr dPtr ePtr outWs dWs eWs ⋆ R, fperm% hmem⟩
@@ -495,24 +399,8 @@ private theorem de_mac_step {i : Nat} {inplace : Bool}
     rcases eB with ⟨eB1, eB2, eB5, eB8, eB9, eB10, eB11, eB12, eB14, eB15, eB26⟩
     dsimp only at eA1 eA2 eA3 eA5 eA8 eA9 eA10 eA11 eA12 eA13 eA15 eA26
     dsimp only at eB1 eB2 eB5 eB8 eB9 eB10 eB11 eB12 eB14 eB15 eB26
-    have hIn :
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x1 = d.regs.get .x1 ∧
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x2 = d.regs.get .x2 ∧
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x5 = d.regs.get .x5 ∧
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x8 = u ∧
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x9 = v ∧
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x10 = outPtr ∧
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x11 = dPtr ∧
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x12 = ePtr ∧
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x13 = dWs[i]'(by omega) ∧
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x14 = eWs[i]'(by omega) ∧
-        ((d.regs.set .x13 (dWs[i]'(by omega))).set .x14 eVal).get .x26 = d.regs.get .x26 := by
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-        (rf_norm
-         try (first | exact heVal | assumption | rfl))
-    simp only [hIn.1, hIn.2.1, hIn.2.2.1, hIn.2.2.2.1, hIn.2.2.2.2.1, hIn.2.2.2.2.2.1,
-      hIn.2.2.2.2.2.2.1, hIn.2.2.2.2.2.2.2.1, hIn.2.2.2.2.2.2.2.2.1, hIn.2.2.2.2.2.2.2.2.2.1,
-      hIn.2.2.2.2.2.2.2.2.2.2] at eA1 eA2 eA3 eA5 eA8 eA9 eA10 eA11 eA12 eA13 eA15 eA26
+    simp only [rf_get_set, ne_eq, reduceCtorEq, not_false_eq_true, and_true, ↓reduceIte,
+      h8, h9, h10, h11, h12, heVal] at eA1 eA2 eA3 eA5 eA8 eA9 eA10 eA11 eA12 eA13 eA15 eA26
     simp only [eA1, eA2, eA3, eA5, eA8, eA9, eA10, eA11, eA12, eA13, eA15,
       eA26] at eB1 eB2 eB5 eB8 eB9 eB10 eB11 eB12 eB14 eB15 eB26
     have hmemO : d.dmem =⋆ wordsAt outPtr outWs ⋆
@@ -617,6 +505,67 @@ private theorem de_mac_step {i : Nat} {inplace : Bool}
       (base := ePtr) (ws := outWs) (i := i) (by omega) hro hfdE hpE (by rf_norm [h12, h4i])
       (by omega) (by omega) heAlI hmemE (hstepE _ (hsuf i (by omega) (Nat.le_refl i)))
 
+private noncomputable def deMacStepsLeak (outPtr dPtr ePtr : BitVec 32) : Nat → Nat → LeakTrace 32
+  | _, 0 => []
+  | i, n + 1 => deMacStepLeak outPtr dPtr ePtr i ++ deMacStepsLeak outPtr dPtr ePtr (i + 1) n
+
+private theorem de_mac_loop {inplace : Bool}
+    {outPtr dPtr ePtr u v : BitVec 32} {dWs eWs : List (BitVec 32)}
+    {R : Mem 32 → Prop} {Q : MachineStateCT 32 → Prop}
+    (hdL : dWs.length = 8) (heL : eWs.length = 8)
+    (hoAl : outPtr.toNat % 4 = 0) (hdAl : dPtr.toNat % 4 = 0) (heAl : ePtr.toNat % 4 = 0)
+    (huv : u.toInt.natAbs + v.toInt.natAbs ≤ 2 ^ 30) :
+    ∀ (n i : Nat) (outWs : List (BitVec 32)) (d : MachineData 32) (tr : LeakTrace 32),
+      1 ≤ i → i + n = 8 → (hoL : outWs.length = 8) →
+      (inplace = true → outPtr = ePtr ∧ ∀ k (hk : k < 8), i ≤ k → outWs[k]'(by omega) = eWs[k]'(by
+        omega)) →
+      d.regs.get .x10 = outPtr → d.regs.get .x11 = dPtr → d.regs.get .x12 = ePtr →
+      d.regs.get .x8 = u → d.regs.get .x9 = v →
+      (d.regs.get .x5).toInt.natAbs ≤ 2 ^ 30 →
+      (evalWords32 (outWs.take i) : Int) + (2 ^ (32 * i) : Int) * (d.regs.get .x5).toInt =
+        u.toInt * (evalWords32 (dWs.take i) : Int) + v.toInt * (evalWords32 (eWs.take i) : Int) →
+      (d.dmem =⋆ deMem inplace outPtr dPtr ePtr outWs dWs eWs ⋆
+        wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R) →
+      (∀ (d' : MachineData 32) (outWs' : List (BitVec 32)),
+        outWs'.length = 8 →
+        d'.regs.get .x1 = d.regs.get .x1 → d'.regs.get .x2 = d.regs.get .x2 →
+        d'.regs.get .x26 = d.regs.get .x26 →
+        d'.regs.get .x8 = u → d'.regs.get .x9 = v → d'.regs.get .x10 = outPtr →
+        (d'.regs.get .x5).toInt.natAbs ≤ 2 ^ 30 →
+        (evalWords32 outWs' : Int) + (2 ^ 256 : Int) * (d'.regs.get .x5).toInt =
+          u.toInt * (evalWords32 dWs : Int) + v.toInt * (evalWords32 eWs : Int) →
+        (d'.dmem =⋆ deMem inplace outPtr dPtr ePtr outWs' dWs eWs ⋆
+          wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R) →
+        Eventually byteStepCTPure Q
+          ⟨⟨d', Int64.ofNat 0x0768⟩, tr ++ deMacStepsLeak outPtr dPtr ePtr i n⟩) →
+      Eventually byteStepCTPure Q ⟨⟨d, Int64.ofNat (0x0618 + 0x30 * (i - 1))⟩, tr⟩ := by
+  intro n
+  induction n with
+  | zero =>
+    intro i outWs d tr _ hi hoL _ _ _ _ h8 h9 hcB hInv hmem hcont
+    have hi8 : i = 8 := by omega
+    subst hi8
+    have htake : ∀ ws : List (BitVec 32), ws.length = 8 → ws.take 8 = ws :=
+      fun ws h => List.take_of_length_le (by omega)
+    rw [htake outWs hoL, htake dWs hdL, htake eWs heL] at hInv
+    simpa [deMacStepsLeak] using hcont d outWs hoL rfl rfl rfl h8 h9 (by assumption) hcB hInv hmem
+  | succ m ih =>
+    intro i outWs d tr hi1 hin hoL hinp h10 h11 h12 h8 h9 hcB hInv hmem hcont
+    refine de_mac_step (i := i) hi1 (by omega) hoL hdL heL hinp hoAl hdAl heAl
+      h10 h11 h12 h8 h9 huv hcB hInv hmem
+      fun d1 w1 h1_1 h1_2 h1_26 h1_8 h1_9 h1_10 h1_11 h1_12 h1_c h1_inv h1_m => ?_
+    rw [show 0x0618 + 0x30 * i = 0x0618 + 0x30 * ((i + 1) - 1) by omega]
+    refine ih (i + 1) (outWs.set i w1) d1 (tr ++ deMacStepLeak outPtr dPtr ePtr i)
+      (by omega) (by omega) (by simp [hoL])
+      (fun h => ⟨(hinp h).1, fun k hk hik => by
+        rw [List.getElem_set_ne (by omega)]
+        exact (hinp h).2 k hk (by omega)⟩)
+      h1_10 h1_11 h1_12 h1_8 h1_9 h1_c h1_inv h1_m
+      fun dF outF hoF hF1 hF2 hF26 hF8 hF9 hF10 hFc hFinv hFm => ?_
+    simpa only [deMacStepsLeak, List.append_assoc] using
+      hcont dF outF hoF (hF1.trans h1_1) (hF2.trans h1_2) (hF26.trans h1_26)
+        hF8 hF9 hF10 hFc hFinv hFm
+
 /-- Exact CT machine-code spec for `.Lde_mac8` (`0x05f4..0x076a`), supporting both disjoint
 (`inplace = false`) and in-place (`inplace = true`, `outPtr = ePtr`) output buffers. -/
 theorem de_mac8_spec {inplace : Bool} {d : MachineData 32} {tr : LeakTrace 32}
@@ -694,23 +643,8 @@ theorem de_mac8_spec {inplace : Bool} {d : MachineData 32} {tr : LeakTrace 32}
     rw [show blockBytes deMac0A = 20 by decide]
     rcases eA with ⟨eA1, eA2, eA3, _, eA8, eA9, eA10, eA11, eA12, eA13, eA15, eA26⟩
     dsimp only at eA1 eA2 eA3 eA8 eA9 eA10 eA11 eA12 eA13 eA15 eA26
-    have hIn :
-        ((d.regs.set .x13 (dWs[0]'(by omega))).set .x14 eVal).get .x1 = d.regs.get .x1 ∧
-        ((d.regs.set .x13 (dWs[0]'(by omega))).set .x14 eVal).get .x2 = d.regs.get .x2 ∧
-        ((d.regs.set .x13 (dWs[0]'(by omega))).set .x14 eVal).get .x8 = u ∧
-        ((d.regs.set .x13 (dWs[0]'(by omega))).set .x14 eVal).get .x9 = v ∧
-        ((d.regs.set .x13 (dWs[0]'(by omega))).set .x14 eVal).get .x10 = outPtr ∧
-        ((d.regs.set .x13 (dWs[0]'(by omega))).set .x14 eVal).get .x11 = dPtr ∧
-        ((d.regs.set .x13 (dWs[0]'(by omega))).set .x14 eVal).get .x12 = ePtr ∧
-        ((d.regs.set .x13 (dWs[0]'(by omega))).set .x14 eVal).get .x13 = dWs[0]'(by omega) ∧
-        ((d.regs.set .x13 (dWs[0]'(by omega))).set .x14 eVal).get .x14 = eWs[0]'(by omega) ∧
-        ((d.regs.set .x13 (dWs[0]'(by omega))).set .x14 eVal).get .x26 = retPc := by
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-        (rf_norm
-         try (first | exact heVal | assumption | rfl))
-    simp only [hIn.1, hIn.2.1, hIn.2.2.1, hIn.2.2.2.1, hIn.2.2.2.2.1, hIn.2.2.2.2.2.1,
-      hIn.2.2.2.2.2.2.1, hIn.2.2.2.2.2.2.2.1, hIn.2.2.2.2.2.2.2.2.1,
-        hIn.2.2.2.2.2.2.2.2.2] at eA1 eA2 eA3 eA8 eA9 eA10 eA11 eA12 eA13 eA15 eA26
+    simp only [rf_get_set, ne_eq, reduceCtorEq, not_false_eq_true,
+      h8, h9, h10, h11, h12, h26, heVal] at eA1 eA2 eA3 eA8 eA9 eA10 eA11 eA12 eA13 eA15 eA26
     refine aluBlockPure_sound (block := [(4, ⟨.SLTU .x13 .x15 .x13⟩)]) hro (by decide) ?_
     rw [show blockBytes [(4, ⟨.SLTU .x13 .x15 .x13⟩)] = 4 by decide]
     have hmemO : d.dmem =⋆ wordsAt outPtr outWs ⋆
@@ -772,124 +706,35 @@ theorem de_mac8_spec {inplace : Bool} {d : MachineData 32} {tr : LeakTrace 32}
         wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R := by
       cases inplace <;> simp only [deMem, Bool.false_eq_true, ↓reduceIte] at hdm0 ⊢ <;>
         fperm hdm0
-    -- Chain limbs 1..7 via `de_mac_step`
-    refine de_mac_step (i := 1) (by decide) (by decide)
-      (by simp [hoL]) hdL heL
+    -- Chain limbs 1..7 via `de_mac_loop`
+    refine de_mac_loop hdL heL hoAl hdAl heAl huv 7 1 _ _ _ (by decide) rfl (by simp [hoL])
       (fun h => ⟨(hinp h).1, fun k hk hk1 => by
         rw [List.getElem_set_ne (by omega)]
         have heq := (hinp h).2
         subst heq
         rfl⟩)
-      hoAl hdAl heAl
-      (by rf_norm [deMac0B, eA10])
-      (by rf_norm [deMac0B, eA11])
-      (by rf_norm [deMac0B, eA12])
-      (by rf_norm [deMac0B, eA8])
-      (by rf_norm [deMac0B, eA9])
-      huv (by
+      (by rf_norm [deMac0B, eA10]) (by rf_norm [deMac0B, eA11]) (by rf_norm [deMac0B, eA12])
+      (by rf_norm [deMac0B, eA8]) (by rf_norm [deMac0B, eA9])
+      (by
         rw [h5_0]
         exact hmac0.2) hInv0 hmem0
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide)
-      fun d1 w1 h1_1 h1_2 h1_26 h1_8 h1_9 h1_10 h1_11 h1_12 h1_c h1_inv h1_m => ?_
-    refine de_mac_step (i := 2) (by decide) (by decide)
-      (by simp [hoL]) hdL heL
-      (fun h => ⟨(hinp h).1, fun k hk hk2 => by
-        rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]
-        have heq := (hinp h).2
-        subst heq
-        rfl⟩)
-      hoAl hdAl heAl h1_10 h1_11 h1_12 h1_8 h1_9 huv h1_c h1_inv h1_m
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide)
-      fun d2 w2 h2_1 h2_2 h2_26 h2_8 h2_9 h2_10 h2_11 h2_12 h2_c h2_inv h2_m => ?_
-    refine de_mac_step (i := 3) (by decide) (by decide)
-      (by simp [hoL]) hdL heL
-      (fun h => ⟨(hinp h).1, fun k hk hk3 => by
-        rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-          List.getElem_set_ne (by omega)]
-        have heq := (hinp h).2
-        subst heq
-        rfl⟩)
-      hoAl hdAl heAl h2_10 h2_11 h2_12 h2_8 h2_9 huv h2_c h2_inv h2_m
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide)
-      fun d3 w3 h3_1 h3_2 h3_26 h3_8 h3_9 h3_10 h3_11 h3_12 h3_c h3_inv h3_m => ?_
-    refine de_mac_step (i := 4) (by decide) (by decide)
-      (by simp [hoL]) hdL heL
-      (fun h => ⟨(hinp h).1, fun k hk hk4 => by
-        simp only [List.getElem_set_ne (show 3 ≠ k by omega), List.getElem_set_ne (show 2 ≠ k by
-          omega),
-          List.getElem_set_ne (show 1 ≠ k by omega), List.getElem_set_ne (show 0 ≠ k by omega)]
-        have heq := (hinp h).2
-        subst heq
-        rfl⟩)
-      hoAl hdAl heAl h3_10 h3_11 h3_12 h3_8 h3_9 huv h3_c h3_inv h3_m
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide)
-      fun d4 w4 h4_1 h4_2 h4_26 h4_8 h4_9 h4_10 h4_11 h4_12 h4_c h4_inv h4_m => ?_
-    refine de_mac_step (i := 5) (by decide) (by decide)
-      (by simp [hoL]) hdL heL
-      (fun h => ⟨(hinp h).1, fun k hk hk5 => by
-        simp only [List.getElem_set_ne (show 4 ≠ k by omega), List.getElem_set_ne (show 3 ≠ k by
-          omega),
-          List.getElem_set_ne (show 2 ≠ k by omega), List.getElem_set_ne (show 1 ≠ k by omega),
-          List.getElem_set_ne (show 0 ≠ k by omega)]
-        have heq := (hinp h).2
-        subst heq
-        rfl⟩)
-      hoAl hdAl heAl h4_10 h4_11 h4_12 h4_8 h4_9 huv h4_c h4_inv h4_m
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide)
-      fun d5 w5 h5_1 h5_2 h5_26 h5_8 h5_9 h5_10 h5_11 h5_12 h5_c h5_inv h5_m => ?_
-    refine de_mac_step (i := 6) (by decide) (by decide)
-      (by simp [hoL]) hdL heL
-      (fun h => ⟨(hinp h).1, fun k hk hk6 => by
-        simp only [List.getElem_set_ne (show 5 ≠ k by omega), List.getElem_set_ne (show 4 ≠ k by
-          omega),
-          List.getElem_set_ne (show 3 ≠ k by omega), List.getElem_set_ne (show 2 ≠ k by omega),
-          List.getElem_set_ne (show 1 ≠ k by omega), List.getElem_set_ne (show 0 ≠ k by omega)]
-        have heq := (hinp h).2
-        subst heq
-        rfl⟩)
-      hoAl hdAl heAl h5_10 h5_11 h5_12 h5_8 h5_9 huv h5_c h5_inv h5_m
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide)
-      fun d6 w6 h6_1 h6_2 h6_26 h6_8 h6_9 h6_10 h6_11 h6_12 h6_c h6_inv h6_m => ?_
-    refine de_mac_step (i := 7) (by decide) (by decide)
-      (by simp [hoL]) hdL heL
-      (fun h => ⟨(hinp h).1, fun k hk hk7 => by
-        simp only [List.getElem_set_ne (show 6 ≠ k by omega), List.getElem_set_ne (show 5 ≠ k by
-          omega),
-          List.getElem_set_ne (show 4 ≠ k by omega), List.getElem_set_ne (show 3 ≠ k by omega),
-          List.getElem_set_ne (show 2 ≠ k by omega), List.getElem_set_ne (show 1 ≠ k by omega),
-          List.getElem_set_ne (show 0 ≠ k by omega)]
-        have heq := (hinp h).2
-        subst heq
-        rfl⟩)
-      hoAl hdAl heAl h6_10 h6_11 h6_12 h6_8 h6_9 huv h6_c h6_inv h6_m
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide)
-      fun d7 w7 h7_1 h7_2 h7_26 h7_8 h7_9 h7_10 h7_11 h7_12 h7_c h7_inv h7_m => ?_
+      fun d7 out7 ho7 h7_1 h7_2 h7_26 h7_8 h7_9 h7_10 h7_c h7_inv h7_m => ?_
     have hro7 : RodataInv d7.dmem :=
-      ⟨deMem inplace outPtr dPtr ePtr _ dWs eWs ⋆ R, fperm% h7_m⟩
+      ⟨deMem inplace outPtr dPtr ePtr out7 dWs eWs ⋆ R, fperm% h7_m⟩
     have hret7 : d7.regs.get .x26 = retPc := by
-      rw [h7_26, h6_26, h5_26, h4_26, h3_26, h2_26, h1_26]
+      rw [h7_26]
       rf_norm [deMac0B, eA26]
     refine pure_step_jr (sz := 2) (rs1 := .x26) (by decide) hro7 (by decide) (by decide) hret7 hev
       (.done _ ?_)
-    have htake8 : ∀ (ws : List (BitVec 32)), ws.length = 8 → ws.take 8 = ws :=
-      fun ws h => by rw [List.take_of_length_le (by omega)]
-    rw [htake8 _ (by simp [hoL]), htake8 dWs hdL, htake8 eWs heL] at h7_inv
     refine ⟨rfl,
       by
-        rw [h7_1, h6_1, h5_1, h4_1, h3_1, h2_1, h1_1]
+        rw [h7_1]
         rf_norm [deMac0B, eA1],
       by
-        rw [h7_2, h6_2, h5_2, h4_2, h3_2, h2_2, h1_2]
+        rw [h7_2]
         rf_norm [deMac0B, eA2],
-      h7_8, h7_9, h7_10, h7_c, ⟨_, by simp [hoL], h7_inv, h7_m⟩, ?_⟩
-    dsimp only [deMac8Leak]
+      h7_8, h7_9, h7_10, h7_c, ⟨out7, ho7, h7_inv, h7_m⟩, ?_⟩
+    dsimp only [deMac8Leak, deMacStepsLeak]
     rw [show aluBlockLeak (0x05f4 + 2 + 2 + 20) [(4, ⟨.SLTU .x13 .x15 .x13⟩)] =
       [.fetch 0x060c#32 4] from rfl]
     simp only [List.append_assoc, List.cons_append, List.nil_append,
@@ -1106,6 +951,25 @@ noncomputable def sgUpdateDeNLeak (outPtr dPtr ePtr retPc : BitVec 32) : LeakTra
   [.fetch 0x0958#32 2, .store (outPtr + 28#32) .W32,
    .fetch 0x095a#32 2, .jalr retPc]
 
+private theorem de_f1_mul_certs : ∀ i : Fin 4, 1 ≤ i.1 →
+    phaseBFetchDecodeFast (0x0794 + 0x28 * (i.1 - 1)) =
+      some (2, ⟨.LW .x14 ⟨.x11, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0794 + 0x28 * (i.1 - 1))) = true ∧
+    checkPhaseBAluBlock (0x0794 + 0x28 * (i.1 - 1) + 2) deF1MulA = true ∧
+    phaseBFetchDecodeFast (0x0794 + 0x28 * (i.1 - 1) + 0x10) =
+      some (2, ⟨.LW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0794 + 0x28 * (i.1 - 1) + 0x10)) = true ∧
+    checkPhaseBAluBlock (0x0794 + 0x28 * (i.1 - 1) + 0x12) deF1MulB = true ∧
+    phaseBFetchDecodeFast (0x0794 + 0x28 * (i.1 - 1) + 0x1a) =
+      some (2, ⟨.SW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0794 + 0x28 * (i.1 - 1) + 0x1a)) = true ∧
+    checkPhaseBAluBlock (0x0794 + 0x28 * (i.1 - 1) + 0x1c) deF1MulC = true := by
+  rintro ⟨i, hi⟩ h1
+  match i, hi, h1 with
+  | 1, _, _ | 2, _, _ | 3, _, _ =>
+    dsimp only
+    decide
+
 private theorem de_f1_mul_step {i : Nat} {outPtr q0 : BitVec 32}
     {outWs : List (BitVec 32)} {R : Mem 32 → Prop}
     {d : MachineData 32} {tr : LeakTrace 32} {Q : MachineStateCT 32 → Prop}
@@ -1114,18 +978,6 @@ private theorem de_f1_mul_step {i : Nat} {outPtr q0 : BitVec 32}
     (h5 : d.regs.get .x5 = q0) (hq0 : q0.toInt.natAbs ≤ 2 ^ 30)
     (hcB : (d.regs.get .x6).toInt.natAbs ≤ 2 ^ 30)
     (hmem : d.dmem =⋆ wordsAt outPtr outWs ⋆ wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)
-    (hfdK : phaseBFetchDecodeFast (0x0794 + 0x28 * (i - 1)) =
-      some (2, ⟨.LW .x14 ⟨.x11, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpK : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0794 + 0x28 * (i - 1))) = true)
-    (hblkA : checkPhaseBAluBlock (0x0794 + 0x28 * (i - 1) + 2) deF1MulA = true)
-    (hfdL : phaseBFetchDecodeFast (0x0794 + 0x28 * (i - 1) + 0x10) =
-      some (2, ⟨.LW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpL : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0794 + 0x28 * (i - 1) + 0x10)) = true)
-    (hblkB : checkPhaseBAluBlock (0x0794 + 0x28 * (i - 1) + 0x12) deF1MulB = true)
-    (hfdS : phaseBFetchDecodeFast (0x0794 + 0x28 * (i - 1) + 0x1a) =
-      some (2, ⟨.SW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpS : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0794 + 0x28 * (i - 1) + 0x1a)) = true)
-    (hblkC : checkPhaseBAluBlock (0x0794 + 0x28 * (i - 1) + 0x1c) deF1MulC = true)
     (hcont : ∀ (d' : MachineData 32) (w : BitVec 32),
       d'.regs.get .x1 = d.regs.get .x1 → d'.regs.get .x2 = d.regs.get .x2 →
       d'.regs.get .x8 = d.regs.get .x8 → d'.regs.get .x9 = d.regs.get .x9 →
@@ -1141,6 +993,8 @@ private theorem de_f1_mul_step {i : Nat} {outPtr q0 : BitVec 32}
       Eventually byteStepCTPure Q
         ⟨⟨d', Int64.ofNat (0x0794 + 0x28 * i)⟩, tr ++ deF1MulStepLeak outPtr i⟩) :
     Eventually byteStepCTPure Q ⟨⟨d, Int64.ofNat (0x0794 + 0x28 * (i - 1))⟩, tr⟩ := by
+  obtain ⟨hfdK, hpK, hblkA, hfdL, hpL, hblkB, hfdS, hpS, hblkC⟩ :=
+    de_f1_mul_certs ⟨i, by omega⟩ hi1
   let off := 0x0794 + 0x28 * (i - 1)
   have hro : RodataInv d.dmem := ⟨wordsAt outPtr outWs ⋆ R, fperm% hmem⟩
   have h4i : (Int64.ofNat (4 * i)).toBitVec.setWidth 32 = BitVec.ofNat 32 (4 * i) :=
@@ -1248,6 +1102,21 @@ private theorem de_f1_mul_step {i : Nat} {outPtr q0 : BitVec 32}
       exact hmac.1)
     (fperm% hdm1)
 
+private theorem de_f1_zero_certs : ∀ i : Fin 6, 4 ≤ i.1 →
+    checkPhaseBAluBlock (0x080c + 0x14 * (i.1 - 4)) [(4, ⟨.SRAI .x7 .x6 31⟩)] = true ∧
+    phaseBFetchDecodeFast (0x080c + 0x14 * (i.1 - 4) + 4) =
+      some (2, ⟨.LW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x080c + 0x14 * (i.1 - 4) + 4)) = true ∧
+    checkPhaseBAluBlock (0x080c + 0x14 * (i.1 - 4) + 6) deF1ZeroA = true ∧
+    phaseBFetchDecodeFast (0x080c + 0x14 * (i.1 - 4) + 0x10) =
+      some (4, ⟨.SW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x080c + 0x14 * (i.1 - 4) + 0x10)) = true := by
+  rintro ⟨i, hi⟩ h4
+  match i, hi, h4 with
+  | 4, _, _ | 5, _, _ =>
+    dsimp only
+    decide
+
 private theorem de_f1_zero_step {i : Nat} {outPtr q0 : BitVec 32}
     {outWs : List (BitVec 32)} {R : Mem 32 → Prop}
     {d : MachineData 32} {tr : LeakTrace 32} {Q : MachineStateCT 32 → Prop}
@@ -1255,14 +1124,6 @@ private theorem de_f1_zero_step {i : Nat} {outPtr q0 : BitVec 32}
     (h10 : d.regs.get .x10 = outPtr) (h11 : d.regs.get .x11 = 0x0ecc#32)
     (h5 : d.regs.get .x5 = q0) (hcB : (d.regs.get .x6).toInt.natAbs ≤ 2 ^ 30)
     (hmem : d.dmem =⋆ wordsAt outPtr outWs ⋆ wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)
-    (hblk0 : checkPhaseBAluBlock (0x080c + 0x14 * (i - 4)) [(4, ⟨.SRAI .x7 .x6 31⟩)] = true)
-    (hfdL : phaseBFetchDecodeFast (0x080c + 0x14 * (i - 4) + 4) =
-      some (2, ⟨.LW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpL : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x080c + 0x14 * (i - 4) + 4)) = true)
-    (hblkA : checkPhaseBAluBlock (0x080c + 0x14 * (i - 4) + 6) deF1ZeroA = true)
-    (hfdS : phaseBFetchDecodeFast (0x080c + 0x14 * (i - 4) + 0x10) =
-      some (4, ⟨.SW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpS : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x080c + 0x14 * (i - 4) + 0x10)) = true)
     (hcont : ∀ (d' : MachineData 32) (w : BitVec 32),
       d'.regs.get .x1 = d.regs.get .x1 → d'.regs.get .x2 = d.regs.get .x2 →
       d'.regs.get .x8 = d.regs.get .x8 → d'.regs.get .x9 = d.regs.get .x9 →
@@ -1274,6 +1135,7 @@ private theorem de_f1_zero_step {i : Nat} {outPtr q0 : BitVec 32}
       Eventually byteStepCTPure Q
         ⟨⟨d', Int64.ofNat (0x080c + 0x14 * (i - 3))⟩, tr ++ deF1ZeroStepLeak outPtr i⟩) :
     Eventually byteStepCTPure Q ⟨⟨d, Int64.ofNat (0x080c + 0x14 * (i - 4))⟩, tr⟩ := by
+  obtain ⟨hblk0, hfdL, hpL, hblkA, hfdS, hpS⟩ := de_f1_zero_certs ⟨i, by omega⟩ hi4
   let off := 0x080c + 0x14 * (i - 4)
   have hro : RodataInv d.dmem := ⟨wordsAt outPtr outWs ⋆ R, fperm% hmem⟩
   have h4i : (Int64.ofNat (4 * i)).toBitVec.setWidth 32 = BitVec.ofNat 32 (4 * i) :=
@@ -1328,6 +1190,25 @@ private theorem de_f1_zero_step {i : Nat} {outPtr q0 : BitVec 32}
         rw [hwVal, hcVal]
         exact ha.1) (fperm% hdm1)
 
+private theorem de_f2_lo_certs : ∀ i : Fin 4,
+    phaseBFetchDecodeFast (0x0894 + 0x20 * i.1) =
+      some (2, ⟨.LW .x14 ⟨.x11, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0894 + 0x20 * i.1)) = true ∧
+    checkPhaseBAluBlock (0x0894 + 0x20 * i.1 + 2) deF2LoA = true ∧
+    phaseBFetchDecodeFast (0x0894 + 0x20 * i.1 + 0x0c) =
+      some (2, ⟨.LW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0894 + 0x20 * i.1 + 0x0c)) = true ∧
+    checkPhaseBAluBlock (0x0894 + 0x20 * i.1 + 0x0e) deF2LoB = true ∧
+    phaseBFetchDecodeFast (0x0894 + 0x20 * i.1 + 0x16) =
+      some (2, ⟨.SW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0894 + 0x20 * i.1 + 0x16)) = true ∧
+    checkPhaseBAluBlock (0x0894 + 0x20 * i.1 + 0x18) deF2LoC = true := by
+  rintro ⟨i, hi⟩
+  match i, hi with
+  | 0, _ | 1, _ | 2, _ | 3, _ =>
+    dsimp only
+    decide
+
 private theorem de_f2_lo_step {i : Nat} {outPtr m3 m4 : BitVec 32}
     {outWs : List (BitVec 32)} {R : Mem 32 → Prop}
     {d : MachineData 32} {tr : LeakTrace 32} {Q : MachineStateCT 32 → Prop}
@@ -1336,18 +1217,6 @@ private theorem de_f2_lo_step {i : Nat} {outPtr m3 m4 : BitVec 32}
     (h3 : d.regs.get .x3 = m3) (h4 : d.regs.get .x4 = m4)
     (hcB : (d.regs.get .x6).toNat ≤ 1)
     (hmem : d.dmem =⋆ wordsAt outPtr outWs ⋆ wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)
-    (hfdK : phaseBFetchDecodeFast (0x0894 + 0x20 * i) =
-      some (2, ⟨.LW .x14 ⟨.x11, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpK : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0894 + 0x20 * i)) = true)
-    (hblkA : checkPhaseBAluBlock (0x0894 + 0x20 * i + 2) deF2LoA = true)
-    (hfdL : phaseBFetchDecodeFast (0x0894 + 0x20 * i + 0x0c) =
-      some (2, ⟨.LW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpL : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0894 + 0x20 * i + 0x0c)) = true)
-    (hblkB : checkPhaseBAluBlock (0x0894 + 0x20 * i + 0x0e) deF2LoB = true)
-    (hfdS : phaseBFetchDecodeFast (0x0894 + 0x20 * i + 0x16) =
-      some (2, ⟨.SW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpS : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0894 + 0x20 * i + 0x16)) = true)
-    (hblkC : checkPhaseBAluBlock (0x0894 + 0x20 * i + 0x18) deF2LoC = true)
     (hcont : ∀ (d' : MachineData 32) (w : BitVec 32),
       d'.regs.get .x1 = d.regs.get .x1 → d'.regs.get .x2 = d.regs.get .x2 →
       d'.regs.get .x8 = d.regs.get .x8 → d'.regs.get .x9 = d.regs.get .x9 →
@@ -1364,6 +1233,7 @@ private theorem de_f2_lo_step {i : Nat} {outPtr m3 m4 : BitVec 32}
       Eventually byteStepCTPure Q
         ⟨⟨d', Int64.ofNat (0x0894 + 0x20 * (i + 1))⟩, tr ++ deF2LoStepLeak outPtr i⟩) :
     Eventually byteStepCTPure Q ⟨⟨d, Int64.ofNat (0x0894 + 0x20 * i)⟩, tr⟩ := by
+  obtain ⟨hfdK, hpK, hblkA, hfdL, hpL, hblkB, hfdS, hpS, hblkC⟩ := de_f2_lo_certs ⟨i, by omega⟩
   let off := 0x0894 + 0x20 * i
   have hro : RodataInv d.dmem := ⟨wordsAt outPtr outWs ⋆ R, fperm% hmem⟩
   have h4i : (Int64.ofNat (4 * i)).toBitVec.setWidth 32 = BitVec.ofNat 32 (4 * i) :=
@@ -1457,6 +1327,21 @@ private theorem de_f2_lo_step {i : Nat} {outPtr m3 m4 : BitVec 32}
       exact ha.1)
     (fperm% hdm1)
 
+private theorem de_f2_mid_certs : ∀ i : Fin 6, 4 ≤ i.1 →
+    phaseBFetchDecodeFast (0x0914 + 0x14 * (i.1 - 4)) =
+      some (2, ⟨.LW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0914 + 0x14 * (i.1 - 4))) = true ∧
+    checkPhaseBAluBlock (0x0914 + 0x14 * (i.1 - 4) + 2) deF2MidA = true ∧
+    phaseBFetchDecodeFast (0x0914 + 0x14 * (i.1 - 4) + 0x0a) =
+      some (2, ⟨.SW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i.1))⟩⟩) ∧
+    checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0914 + 0x14 * (i.1 - 4) + 0x0a)) = true ∧
+    checkPhaseBAluBlock (0x0914 + 0x14 * (i.1 - 4) + 0x0c) deF2MidB = true := by
+  rintro ⟨i, hi⟩ h4
+  match i, hi, h4 with
+  | 4, _, _ | 5, _, _ =>
+    dsimp only
+    decide
+
 private theorem de_f2_mid_step {i : Nat} {outPtr m3 m4 : BitVec 32}
     {outWs : List (BitVec 32)} {R : Mem 32 → Prop}
     {d : MachineData 32} {tr : LeakTrace 32} {Q : MachineStateCT 32 → Prop}
@@ -1464,14 +1349,6 @@ private theorem de_f2_mid_step {i : Nat} {outPtr m3 m4 : BitVec 32}
     (h10 : d.regs.get .x10 = outPtr) (h3 : d.regs.get .x3 = m3) (h4 : d.regs.get .x4 = m4)
     (hcB : (d.regs.get .x6).toNat ≤ 1)
     (hmem : d.dmem =⋆ wordsAt outPtr outWs ⋆ wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)
-    (hfdL : phaseBFetchDecodeFast (0x0914 + 0x14 * (i - 4)) =
-      some (2, ⟨.LW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpL : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0914 + 0x14 * (i - 4))) = true)
-    (hblkA : checkPhaseBAluBlock (0x0914 + 0x14 * (i - 4) + 2) deF2MidA = true)
-    (hfdS : phaseBFetchDecodeFast (0x0914 + 0x14 * (i - 4) + 0x0a) =
-      some (2, ⟨.SW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩))
-    (hpS : checkPureAndPrecondAtPc (BitVec.ofNat 32 (0x0914 + 0x14 * (i - 4) + 0x0a)) = true)
-    (hblkB : checkPhaseBAluBlock (0x0914 + 0x14 * (i - 4) + 0x0c) deF2MidB = true)
     (hcont : ∀ (d' : MachineData 32) (w : BitVec 32),
       d'.regs.get .x1 = d.regs.get .x1 → d'.regs.get .x2 = d.regs.get .x2 →
       d'.regs.get .x8 = d.regs.get .x8 → d'.regs.get .x9 = d.regs.get .x9 →
@@ -1483,6 +1360,7 @@ private theorem de_f2_mid_step {i : Nat} {outPtr m3 m4 : BitVec 32}
       Eventually byteStepCTPure Q
         ⟨⟨d', Int64.ofNat (0x0914 + 0x14 * (i - 3))⟩, tr ++ deF2MidStepLeak outPtr i⟩) :
     Eventually byteStepCTPure Q ⟨⟨d, Int64.ofNat (0x0914 + 0x14 * (i - 4))⟩, tr⟩ := by
+  obtain ⟨hfdL, hpL, hblkA, hfdS, hpS, hblkB⟩ := de_f2_mid_certs ⟨i, by omega⟩ hi4
   let off := 0x0914 + 0x14 * (i - 4)
   have hro : RodataInv d.dmem := ⟨wordsAt outPtr outWs ⋆ R, fperm% hmem⟩
   have h4i : (Int64.ofNat (4 * i)).toBitVec.setWidth 32 = BitVec.ofNat 32 (4 * i) :=
@@ -1643,33 +1521,7 @@ private theorem fold1_telescope
       2 ^ 192 * a6 + 2 ^ 224 * a7) + 2 ^ 256 * q1 =
     (b0 + 2 ^ 32 * b1 + 2 ^ 64 * b2 + 2 ^ 96 * b3 + 2 ^ 128 * b4 + 2 ^ 160 * b5 +
       2 ^ 192 * b6 + 2 ^ 224 * b7) + q0 * kN := by
-  have p32 : (2 : Int) ^ 64 = (2 ^ 32 : Int) * (2 ^ 32 : Int) := by decide
-  have p64 : (2 : Int) ^ 96 = (2 ^ 64 : Int) * (2 ^ 32 : Int) := by decide
-  have p96 : (2 : Int) ^ 128 = (2 ^ 96 : Int) * (2 ^ 32 : Int) := by decide
-  have p128 : (2 : Int) ^ 160 = (2 ^ 128 : Int) * (2 ^ 32 : Int) := by decide
-  have p160 : (2 : Int) ^ 192 = (2 ^ 160 : Int) * (2 ^ 32 : Int) := by decide
-  have p192 : (2 : Int) ^ 224 = (2 ^ 192 : Int) * (2 ^ 32 : Int) := by decide
-  have p224 : (2 : Int) ^ 256 = (2 ^ 224 : Int) * (2 ^ 32 : Int) := by decide
-  have m1 := congrArg ((2 ^ 32 : Int) * ·) h1
-  have m2 := congrArg ((2 ^ 64 : Int) * ·) h2
-  have m3 := congrArg ((2 ^ 96 : Int) * ·) h3
-  have m4 := congrArg ((2 ^ 128 : Int) * ·) h4
-  have m5 := congrArg ((2 ^ 160 : Int) * ·) h5
-  have m6 := congrArg ((2 ^ 192 : Int) * ·) h6
-  have m7 := congrArg ((2 ^ 224 : Int) * ·) h7
-  simp only [Int.mul_add, Int.mul_sub, ← Int.mul_assoc, ← p32, ← p64, ← p96, ← p128,
-    ← p160, ← p192, ← p224] at m1 m2 m3 m4 m5 m6 m7
-  have s1 : (2 ^ 32 : Int) * q0 * k1 = q0 * ((2 ^ 32 : Int) * k1) := by ac_rfl
-  have s2 : (2 ^ 64 : Int) * q0 * k2 = q0 * ((2 ^ 64 : Int) * k2) := by ac_rfl
-  have s3 : (2 ^ 96 : Int) * q0 * k3 = q0 * ((2 ^ 96 : Int) * k3) := by ac_rfl
-  rw [s1] at m1
-  rw [s2] at m2
-  rw [s3] at m3
-  rw [Int.mul_comm (2 ^ 192 : Int) q0] at m6
-  rw [Int.mul_comm (2 ^ 224 : Int) q0] at m7
-  rw [← hkN]
-  simp only [Int.mul_add, Int.mul_sub]
-  omega
+  grobner
 
 private theorem de_fold2_spec {d : MachineData 32} {tr : LeakTrace 32}
     {outPtr retPc q1 : BitVec 32} {w1 : List (BitVec 32)} {R' : Mem 32 → Prop}
@@ -1728,32 +1580,22 @@ private theorem de_fold2_spec {d : MachineData 32} {tr : LeakTrace 32}
   refine de_f2_lo_step (i := 0) (m3 := m3) (m4 := m4) (by decide) hw1L hoAl
     eF2_10 eF2_11 eF2_3 eF2_4 (by
       rw [eF2_6]
-      exact hF2mod.2)
-    hdm (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide)
+      exact hF2mod.2) hdm
     fun d2_0 u0 h20_1 h20_2 h20_8 h20_9 h20_10 h20_11 h20_3 h20_4 h20_cB h20_eq hdm2_0 => ?_
   refine de_f2_lo_step (i := 1) (m3 := m3) (m4 := m4) (by decide) (by simp [hw1L]) hoAl
     h20_10 h20_11 h20_3 h20_4 h20_cB hdm2_0
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide)
     fun d2_1 u1 h21_1 h21_2 h21_8 h21_9 h21_10 h21_11 h21_3 h21_4 h21_cB h21_eq hdm2_1 => ?_
   refine de_f2_lo_step (i := 2) (m3 := m3) (m4 := m4) (by decide) (by simp [hw1L]) hoAl
     h21_10 h21_11 h21_3 h21_4 h21_cB hdm2_1
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide)
     fun d2_2 u2 h22_1 h22_2 h22_8 h22_9 h22_10 h22_11 h22_3 h22_4 h22_cB h22_eq hdm2_2 => ?_
   refine de_f2_lo_step (i := 3) (m3 := m3) (m4 := m4) (by decide) (by simp [hw1L]) hoAl
     h22_10 h22_11 h22_3 h22_4 h22_cB hdm2_2
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide)
     fun d2_3 u3 h23_1 h23_2 h23_8 h23_9 h23_10 h23_11 h23_3 h23_4 h23_cB h23_eq hdm2_3 => ?_
   refine de_f2_mid_step (i := 4) (m3 := m3) (m4 := m4) (by decide) (by decide)
     (by simp [hw1L]) hoAl h23_10 h23_3 h23_4 h23_cB hdm2_3
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     fun d2_4 u4 h24_1 h24_2 h24_8 h24_9 h24_10 h24_3 h24_4 h24_cB h24_eq hdm2_4 => ?_
   refine de_f2_mid_step (i := 5) (m3 := m3) (m4 := m4) (by decide) (by decide)
     (by simp [hw1L]) hoAl h24_10 h24_3 h24_4 h24_cB hdm2_4
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     fun d2_5 u5 h25_1 h25_2 h25_8 h25_9 h25_10 h25_3 h25_4 h25_cB h25_eq hdm2_5 => ?_
   let w2_5s := (((((w1.set 0 u0).set 1 u1).set 2 u2).set 3 u3).set 4 u4).set 5 u5
   have hro25 : RodataInv d2_5.dmem := ⟨wordsAt outPtr w2_5s ⋆ R', fperm% hdm2_5⟩
@@ -1855,39 +1697,32 @@ private theorem de_fold2_spec {d : MachineData 32} {tr : LeakTrace 32}
             ((phaseBKnWords[3]'(by decide)) &&& m4) ^^^ m3,
             m3, m3, m4 ^^^ m3, m3] + c2_0.toNat := by
       rw [evalWords32_8_eq outFin (by simp [outFin, hw1L]),
-        evalWords32_8_eq w1 hw1L,
-        evalWords32_8_eq _ rfl]
-      have ht1 : (w1.set 0 u0)[1]'(by simp [hw1L]) = w1[1]'(by omega) := by simp
-      have ht2 : ((w1.set 0 u0).set 1 u1)[2]'(by simp [hw1L]) = w1[2]'(by omega) := by simp
-      have ht3 : (((w1.set 0 u0).set 1 u1).set 2 u2)[3]'(by simp [hw1L]) = w1[3]'(by omega) := by
-        simp
-      have ht4 : ((((w1.set 0 u0).set 1 u1).set 2 u2).set 3 u3)[4]'(by simp [hw1L]) = w1[4]'(by
-        omega) := by simp
-      have ht5 : (((((w1.set 0 u0).set 1 u1).set 2 u2).set 3 u3).set 4 u4)[5]'(by simp [hw1L]) =
-        w1[5]'(by omega) := by simp
-      rw [ht1] at h21_eq
-      rw [ht2] at h22_eq
-      rw [ht3] at h23_eq
-      rw [ht4] at h24_eq
-      rw [ht5] at h25_eq
+        evalWords32_8_eq w1 hw1L, evalWords32_8_eq _ rfl]
+      simp only [List.getElem_set_ne (by decide : 0 ≠ 1), List.getElem_set_ne (by decide : 0 ≠ 2),
+        List.getElem_set_ne (by decide : 1 ≠ 2), List.getElem_set_ne (by decide : 0 ≠ 3),
+        List.getElem_set_ne (by decide : 1 ≠ 3), List.getElem_set_ne (by decide : 2 ≠ 3),
+        List.getElem_set_ne (by decide : 0 ≠ 4), List.getElem_set_ne (by decide : 1 ≠ 4),
+        List.getElem_set_ne (by decide : 2 ≠ 4), List.getElem_set_ne (by decide : 3 ≠ 4),
+        List.getElem_set_ne (by decide : 0 ≠ 5), List.getElem_set_ne (by decide : 1 ≠ 5),
+        List.getElem_set_ne (by decide : 2 ≠ 5), List.getElem_set_ne (by decide : 3 ≠ 5),
+        List.getElem_set_ne (by decide : 4 ≠ 5)] at h21_eq h22_eq h23_eq h24_eq h25_eq
       rw [eF2_6] at h20_eq
-      have ho0 : outFin[0]'(by simp [outFin, hw1L]) = u0 := by simp [outFin]
-      have ho1 : outFin[1]'(by simp [outFin, hw1L]) = u1 := by simp [outFin]
-      have ho2 : outFin[2]'(by simp [outFin, hw1L]) = u2 := by simp [outFin]
-      have ho3 : outFin[3]'(by simp [outFin, hw1L]) = u3 := by simp [outFin]
-      have ho4 : outFin[4]'(by simp [outFin, hw1L]) = u4 := by simp [outFin]
-      have ho5 : outFin[5]'(by simp [outFin, hw1L]) = u5 := by simp [outFin]
-      have ho6 : outFin[6]'(by simp [outFin, hw1L]) = u6 := by simp [outFin]
-      have ho7 : outFin[7]'(by simp [outFin, hw1L]) = u7 := by simp [outFin]
-      rw [ho0, ho1, ho2, ho3, ho4, ho5, ho6, ho7]
-      simp only [List.getElem_cons_zero, List.getElem_cons_succ]
-      have np32 : 2 ^ 64 = 2 ^ 32 * 2 ^ 32 := by decide
-      have np64 : 2 ^ 96 = 2 ^ 64 * 2 ^ 32 := by decide
-      have np96 : 2 ^ 128 = 2 ^ 96 * 2 ^ 32 := by decide
-      have np128 : 2 ^ 160 = 2 ^ 128 * 2 ^ 32 := by decide
-      have np160 : 2 ^ 192 = 2 ^ 160 * 2 ^ 32 := by decide
-      have np192 : 2 ^ 224 = 2 ^ 192 * 2 ^ 32 := by decide
-      have np224 : 2 ^ 256 = 2 ^ 224 * 2 ^ 32 := by decide
+      simp only [outFin, List.getElem_set_self, List.getElem_set_ne (by decide : 7 ≠ 0),
+        List.getElem_set_ne (by decide : 6 ≠ 0), List.getElem_set_ne (by decide : 5 ≠ 0),
+        List.getElem_set_ne (by decide : 4 ≠ 0), List.getElem_set_ne (by decide : 3 ≠ 0),
+        List.getElem_set_ne (by decide : 2 ≠ 0), List.getElem_set_ne (by decide : 1 ≠ 0),
+        List.getElem_set_ne (by decide : 7 ≠ 1), List.getElem_set_ne (by decide : 6 ≠ 1),
+        List.getElem_set_ne (by decide : 5 ≠ 1), List.getElem_set_ne (by decide : 4 ≠ 1),
+        List.getElem_set_ne (by decide : 3 ≠ 1), List.getElem_set_ne (by decide : 2 ≠ 1),
+        List.getElem_set_ne (by decide : 7 ≠ 2), List.getElem_set_ne (by decide : 6 ≠ 2),
+        List.getElem_set_ne (by decide : 5 ≠ 2), List.getElem_set_ne (by decide : 4 ≠ 2),
+        List.getElem_set_ne (by decide : 3 ≠ 2), List.getElem_set_ne (by decide : 7 ≠ 3),
+        List.getElem_set_ne (by decide : 6 ≠ 3), List.getElem_set_ne (by decide : 5 ≠ 3),
+        List.getElem_set_ne (by decide : 4 ≠ 3), List.getElem_set_ne (by decide : 7 ≠ 4),
+        List.getElem_set_ne (by decide : 6 ≠ 4), List.getElem_set_ne (by decide : 5 ≠ 4),
+        List.getElem_set_ne (by decide : 7 ≠ 5), List.getElem_set_ne (by decide : 6 ≠ 5),
+        List.getElem_set_ne (by decide : 7 ≠ 6), List.getElem_cons_zero, List.getElem_cons_succ]
+      dsimp only [u6, u7, c2_6, c2_0, m3, m4] at *
       have s1 := congrArg (2 ^ 32 * ·) h21_eq
       have s2 := congrArg (2 ^ 64 * ·) h22_eq
       have s3 := congrArg (2 ^ 96 * ·) h23_eq
@@ -1895,9 +1730,6 @@ private theorem de_fold2_spec {d : MachineData 32} {tr : LeakTrace 32}
       have s5 := congrArg (2 ^ 160 * ·) h25_eq
       have s6 := congrArg (2 ^ 192 * ·) ha6.1
       have s7 := congrArg (2 ^ 224 * ·) ha7.1
-      simp only [Nat.mul_add, ← Nat.mul_assoc, ← np32, ← np64, ← np96, ← np128, ← np160,
-        ← np192, ← np224] at s1 s2 s3 s4 s5 s6 s7
-      dsimp only [u6, u7, c2_6, c2_0, m3, m4] at *
       omega
     have hsumI : (evalWords32 outFin : Int) % (2 ^ 256 : Int) =
         ((evalWords32 w1 : Int) +
@@ -2023,21 +1855,20 @@ theorem sg_update_de_n_spec {inplace : Bool} {d : MachineData 32} {tr : LeakTrac
   have hf1_0 := signed_mac1_limb0_exact q0 (phaseBKnWords[0]'(by decide)) (w0[0]'(by omega)) h0_q0B
   dsimp only at hf1_0
   have hk0Eq : phaseBRodataWords[0]'(by decide) = phaseBKnWords[0]'(by decide) := rfl
-  let wF0 := (evalAluBlock (0x0770 + 8 + 2 + 10 + 2) deF1L0B
+  let rfL0B := evalAluBlock (0x0770 + 8 + 2 + 10 + 2) deF1L0B
     ((evalAluBlock (0x0770 + 8 + 2) deF1L0A ((evalAluBlock 0x0770 deFold1Init d0.regs).set .x14
-      (phaseBRodataWords[0]'(by decide)))).set .x13 (w0[0]'(by omega)))).get .x13
-  let cF0 := (evalAluBlock (0x0770 + 8 + 2 + 10 + 2 + 6 + 4) [(4, ⟨.ADD .x6 .x3 .x14⟩)]
-    (evalAluBlock (0x0770 + 8 + 2 + 10 + 2) deF1L0B
-      ((evalAluBlock (0x0770 + 8 + 2) deF1L0A ((evalAluBlock 0x0770 deFold1Init d0.regs).set .x14
-        (phaseBRodataWords[0]'(by decide)))).set .x13 (w0[0]'(by omega))))).get .x6
+      (phaseBRodataWords[0]'(by decide)))).set .x13 (w0[0]'(by omega)))
+  let wF0 := rfL0B.get .x13
+  let cF0 := (evalAluBlock (0x0770 + 8 + 2 + 10 + 2 + 6 + 4) [(4,
+    ⟨.ADD .x6 .x3 .x14⟩)] rfL0B).get .x6
   have hwF0 : wF0 = w0[0]'(by omega) + q0 * (phaseBKnWords[0]'(by decide)) := by
-    dsimp only [wF0, deF1L0B, deF1L0A, deFold1Init]
+    dsimp only [wF0, rfL0B, deF1L0B, deF1L0A, deFold1Init]
     rf_norm
     rw [hk0Eq]
   have hcF0 : cF0 = rvMulhsu q0 (phaseBKnWords[0]'(by decide)) +
       (if (w0[0]'(by omega) + q0 * phaseBKnWords[0]'(by decide)).ult
           (q0 * phaseBKnWords[0]'(by decide)) then 1#32 else 0#32) := by
-    dsimp only [cF0, deF1L0B, deF1L0A, deFold1Init]
+    dsimp only [cF0, rfL0B, deF1L0B, deF1L0A, deFold1Init]
     rf_norm
     rw [hk0Eq]
   refine de_f1_mul_step (i := 1) (outWs := w0.set 0 wF0) (R := R')
@@ -2056,26 +1887,18 @@ theorem sg_update_de_n_spec {inplace : Bool} {d : MachineData 32} {tr : LeakTrac
     (by
       dsimp only [wF0]
       fperm hdmF0)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide)
     fun dF1 wF1 hF1_1 hF1_2 hF1_8 hF1_9 hF1_10 hF1_11 hF1_5 hF1_cB hF1_eq hdmF1 => ?_
   refine de_f1_mul_step (i := 2) (by decide) (by decide) (by simp [hw0L]) hoAl
     hF1_10 hF1_11 hF1_5 h0_q0B hF1_cB hdmF1
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide)
     fun dF2 wF2 hF2_1 hF2_2 hF2_8 hF2_9 hF2_10 hF2_11 hF2_5 hF2_cB hF2_eq hdmF2 => ?_
   refine de_f1_mul_step (i := 3) (by decide) (by decide) (by simp [hw0L]) hoAl
     hF2_10 hF2_11 hF2_5 h0_q0B hF2_cB hdmF2
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide)
     fun dF3 wF3 hF3_1 hF3_2 hF3_8 hF3_9 hF3_10 hF3_11 hF3_5 hF3_cB hF3_eq hdmF3 => ?_
   refine de_f1_zero_step (i := 4) (by decide) (by decide) (by simp [hw0L]) hoAl
     hF3_10 hF3_11 hF3_5 hF3_cB hdmF3
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     fun dF4 wF4 hF4_1 hF4_2 hF4_8 hF4_9 hF4_10 hF4_11 hF4_5 hF4_cB hF4_eq hdmF4 => ?_
   refine de_f1_zero_step (i := 5) (by decide) (by decide) (by simp [hw0L]) hoAl
     hF4_10 hF4_11 hF4_5 (by omega) hdmF4
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
     fun dF5 wF5 hF5_1 hF5_2 hF5_8 hF5_9 hF5_10 hF5_11 hF5_5 hF5_cB hF5_eq hdmF5 => ?_
   -- Fold 1 Limb 6 (`0x0834..0x0860`) & Limb 7 (`0x0860..0x0880`) via `aluBlockPure_bind`
   let wF5s := (((((w0.set 0 wF0).set 1 wF1).set 2 wF2).set 3 wF3).set 4 wF4).set 5 wF5
@@ -2099,42 +1922,9 @@ theorem sg_update_de_n_spec {inplace : Bool} {d : MachineData 32} {tr : LeakTrac
   rw [show blockBytes (deF1L6B1 ++ deF1L6B2) = 22 by decide]
   rcases e6B with ⟨e6B1, e6B2, e6B3, e6B5, e6B6, e6B8, e6B9, e6B10, e6B11, e6B13⟩
   dsimp only at e6B1 e6B2 e6B3 e6B5 e6B6 e6B8 e6B9 e6B10 e6B11 e6B13
-  have h6B_in : (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x1 = dF5.regs.get .x1 ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x2 = dF5.regs.get .x2 ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x3 = q0.sshiftRight 31 ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x4 = (0#32 - q0).sshiftRight 31 ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x5 = q0 ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x6 = dF5.regs.get .x6 ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x7 = (dF5.regs.get .x6).sshiftRight 31 ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x8 = dF5.regs.get .x8 ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x9 = dF5.regs.get .x9 ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x10 = outPtr ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x11 = 0x0ecc#32 ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x13 = w0[6]'(by omega) ∧
-      (rf6A.set .x13 (wF5s[6]'(by simp [wF5s, hw0L]))).get .x15 = 0#32 - q0 := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rf_norm [e6A1]
-    · rf_norm [e6A2]
-    · rf_norm
-      rw [e6A3, hF5_5]
-    · rf_norm
-      rw [e6A4, hF5_5]
-    · rf_norm
-      rw [e6A5, hF5_5]
-    · rf_norm [e6A6]
-    · rf_norm [e6A7]
-    · rf_norm [e6A8]
-    · rf_norm [e6A9]
-    · rf_norm [e6A10, hF5_10]
-    · rf_norm [e6A11, hF5_11]
-    · rf_norm [hw5_6]
-    · rf_norm
-      rw [e6A15, hF5_5]
-  simp only [h6B_in.1, h6B_in.2.1, h6B_in.2.2.1, h6B_in.2.2.2.1, h6B_in.2.2.2.2.1,
-    h6B_in.2.2.2.2.2.1,
-    h6B_in.2.2.2.2.2.2.1, h6B_in.2.2.2.2.2.2.2.1, h6B_in.2.2.2.2.2.2.2.2.1,
-    h6B_in.2.2.2.2.2.2.2.2.2.1, h6B_in.2.2.2.2.2.2.2.2.2.2.1, h6B_in.2.2.2.2.2.2.2.2.2.2.2.1,
-    h6B_in.2.2.2.2.2.2.2.2.2.2.2.2] at e6B1 e6B2 e6B3 e6B5 e6B6 e6B8 e6B9 e6B10 e6B11 e6B13
+  simp only [rf_get_set, ne_eq, reduceCtorEq, not_false_eq_true, and_true, ↓reduceIte,
+    e6A1, e6A2, e6A3, e6A4, e6A5, e6A6, e6A7, e6A8, e6A9, e6A10, e6A11, e6A15,
+    hF5_5, hF5_10, hF5_11, hw5_6] at e6B1 e6B2 e6B3 e6B5 e6B6 e6B8 e6B9 e6B10 e6B11 e6B13
   let cF6 := (dF5.regs.get .x6).sshiftRight 31 +
     (if (w0[6]'(by omega) + dF5.regs.get .x6).ult (dF5.regs.get .x6) then 1#32 else 0#32) +
     (0#32 - q0).sshiftRight 31 +
@@ -2160,46 +1950,9 @@ theorem sg_update_de_n_spec {inplace : Bool} {d : MachineData 32} {tr : LeakTrac
   rw [show blockBytes (deF1L7A ++ deF1L7B) = 20 by decide]
   rcases e7 with ⟨e7_1, e7_2, e7_6, e7_8, e7_9, e7_10, e7_11, e7_13, e7_14⟩
   dsimp only at e7_1 e7_2 e7_6 e7_8 e7_9 e7_10 e7_11 e7_13 e7_14
-  have h7_in : ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x1 = dF5.regs.get .x1 ∧
-      ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x2 = dF5.regs.get .x2 ∧
-      ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x3 = q0.sshiftRight 31 ∧
-      ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x5 = q0 ∧
-      ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x6 = cF6 ∧
-      ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x7 = cF6.sshiftRight 31 ∧
-      ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x8 = dF5.regs.get .x8 ∧
-      ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x9 = dF5.regs.get .x9 ∧
-      ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x10 = outPtr ∧
-      ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x11 = 0x0ecc#32 ∧
-      ((evalAluBlock 0x0860 [(4, ⟨.SRAI .x7 .x6 31⟩)] rf6B).set .x13
-        (wF6s[7]'(by simp [wF6s, wF5s, hw0L]))).get .x13 = w0[7]'(by omega) := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rf_norm [e6B1]
-    · rf_norm [e6B2]
-    · rf_norm [e6B3]
-    · rf_norm [e6B5]
-    · rf_norm
-      rw [e6B6]
-    · rf_norm
-      rw [e6B6]
-    · rf_norm [e6B8]
-    · rf_norm [e6B9]
-    · rf_norm [e6B10]
-    · rf_norm [e6B11]
-    · rf_norm
-      simp [wF6s, wF5s]
-  simp only [h7_in.1, h7_in.2.1, h7_in.2.2.1, h7_in.2.2.2.1, h7_in.2.2.2.2.1, h7_in.2.2.2.2.2.1,
-    h7_in.2.2.2.2.2.2.1, h7_in.2.2.2.2.2.2.2.1, h7_in.2.2.2.2.2.2.2.2.1,
-    h7_in.2.2.2.2.2.2.2.2.2.1, h7_in.2.2.2.2.2.2.2.2.2.2]
+  have hw6_7 : wF6s[7]'(by simp [wF6s, wF5s, hw0L]) = w0[7]'(by omega) := by simp [wF6s, wF5s]
+  simp only [evalAluBlock, stepAluOp, rf_get_set, ne_eq, reduceCtorEq, not_false_eq_true,
+    and_true, ↓reduceIte, e6B1, e6B2, e6B3, e6B5, e6B6, e6B8, e6B9, e6B10, e6B11, hw6_7]
     at e7_1 e7_2 e7_6 e7_8 e7_9 e7_10 e7_11 e7_13 e7_14
   refine pure_step_sw (sz := 2) (rs2 := .x13) (rs1 := .x10) (imm := 28)
     (base := outPtr) (ws := wF6s) (R := wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R') (i := 7)
@@ -2275,9 +2028,7 @@ theorem sg_update_de_n_spec {inplace : Bool} {d : MachineData 32} {tr : LeakTrac
       exact hf1_0.1
     rw [hnegQ0] at hf1_6
     have hcF0_eq : (evalAluBlock (0x0770 + 8 + 2 + 10 + 2 + 6 + 4) [(4, ⟨.ADD .x6 .x3 .x14⟩)]
-      (evalAluBlock (0x0770 + 8 + 2 + 10 + 2) deF1L0B
-        ((evalAluBlock (0x0770 + 8 + 2) deF1L0A ((evalAluBlock 0x0770 deFold1Init d0.regs).set .x14
-          (phaseBRodataWords[0]'(by decide)))).set .x13 (w0[0]'(by omega))))).get .x6 = cF0 := rfl
+      rfL0B).get .x6 = cF0 := rfl
     rw [hcF0_eq] at hF1_eq
     have h6' : ((w0[6]'(by omega) + dF5.regs.get .x6 + (0#32 - q0)).toNat : Int) +
         (2 ^ 32 : Int) * cF6.toInt = ((w0[6]'(by omega)).toNat : Int) +

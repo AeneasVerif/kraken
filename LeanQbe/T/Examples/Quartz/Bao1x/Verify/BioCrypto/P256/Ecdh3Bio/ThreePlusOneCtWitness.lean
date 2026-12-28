@@ -72,19 +72,9 @@ private theorem coreStatusTrace_core3_getElem (s : BioSystem) (clks : List (BitV
     | succ k' =>
       simp only [List.map_cons, coreStatusTrace, List.getElem_cons_succ, List.take_succ_cons,
         nonQuantumEnvs, bioCoreSteps]
-      let s1 := (stepSystem s (.coreStep 3 clk)).1
-      have hs1en : s1.coreEnabled.get 3 = true := by simp [s1, stepSystem, hen]
-      have hk' : k' < rest.length := by
-        simp only [List.length_cons] at hk
-        omega
-      have hrec := ih s1 hs1en k' hk'
-      have hs1c : s1.cores.get 3 =
-          (stepCore 3 (s.cores.get 3) s.shared { clkCount := clk }).1 := by
-        simp [s1, stepSystem, hen, Vec4.get_set_same]
-      have hs1sh : s1.shared = (stepCore 3 (s.cores.get 3) s.shared { clkCount := clk }).2.1 := by
-        simp [s1, stepSystem, hen]
-      dsimp only [s1] at hrec hs1c hs1sh
-      simpa only [hs1c, hs1sh, nonQuantumEnvs] using hrec
+      simpa only [stepSystem, hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+        Vec4.get_set_same, nonQuantumEnvs] using
+        ih (stepSystem s (.coreStep 3 clk)).1 (by simp [stepSystem, hen]) k' (by simpa using hk)
 
 private theorem feedP256Ecdh3Inputs_ghash_spec {s₀ : BioSystem} {inp : P256Ecdh3Input}
     {jobs lastAck dmaBase : BitVec 32} {h : GhashBlock} {blocks : List GhashBlock}
@@ -111,39 +101,27 @@ private theorem feedP256Ecdh3Inputs_ghash_spec {s₀ : BioSystem} {inp : P256Ecd
     GhashExtHasBlocks s.shared dmaBase blocks ∧
     (if reloadH then ghashMbHKey s.shared = h else GhashCore3KeyInstalled s.shared h) := by
   have hEq3 := (feedP256Ecdh3Inputs_preserves_3plus1 inp s₀).1
-  have hExt : (feedP256Ecdh3Inputs inp s₀).shared.extMem = s₀.shared.extMem :=
-    hEq3.2.2.2.2.1.symm
-  have hFlt : (feedP256Ecdh3Inputs inp s₀).shared.filter = s₀.shared.filter :=
-    hEq3.2.2.2.2.2.symm
-  refine ⟨ecdh3_ghashPollReady_of_stateEq3 hEq3 hPoll,
-    by
-      unfold ghashMbCmd
-      rwa [hExt],
-    by
-      unfold ghashMbBody
-      rwa [hExt],
-    by
-      unfold ghashMbBody
-      rwa [hExt],
-    by
-      unfold ghashMbBody
-      rwa [hExt],
-    by
-      unfold ghashMbBody
-      rwa [hExt],
-    by
-      unfold ghashMbBody
-      rwa [hExt],
-    hFlt.symm ▸ hBuf,
-    by
-      unfold GhashExtHasBlocks
-      rwa [hExt],
-    ?_⟩
-  cases reloadH with
-  | true =>
-    unfold ghashMbHKey ghashMbBody at hK ⊢
+  have hExt := hEq3.2.2.2.2.1.symm
+  refine ⟨ecdh3_ghashPollReady_of_stateEq3 hEq3 hPoll, ?_, ?_, ?_, ?_, ?_, ?_,
+    hEq3.2.2.2.2.2 ▸ hBuf, ?_, ?_⟩
+  · unfold ghashMbCmd
     rwa [hExt]
-  | false => exact ecdh3_ghashKeyInstalled_of_stateEq3 hEq3 hK
+  · unfold ghashMbBody
+    rwa [hExt]
+  · unfold ghashMbBody
+    rwa [hExt]
+  · unfold ghashMbBody
+    rwa [hExt]
+  · unfold ghashMbBody
+    rwa [hExt]
+  · unfold ghashMbBody
+    rwa [hExt]
+  · unfold GhashExtHasBlocks
+    rwa [hExt]
+  · cases reloadH
+    · exact ecdh3_ghashKeyInstalled_of_stateEq3 hEq3 hK
+    · unfold ghashMbHKey ghashMbBody at hK ⊢
+      rwa [hExt]
 
 /-- **Global 4-Core Universal-Schedule CT (`ecdh3_ghash_universal_ct`):**
 Across arbitrary secret ECDH inputs `inp₁, inp₂ : P256Ecdh3Input` (different secret scalars
@@ -229,124 +207,111 @@ theorem ecdh3_ghash_universal_ct
     dsimp only [pcs]
     rw [hSameLen]
     exact hExecB
-  have hOtherPcAB : ∀ c : CoreId, c ≠ 3 → (sA.cores.get c).pc = (sB.cores.get c).pc := by
-    intro c hc
-    rcases c with ⟨n, hn⟩
-    match n, hn with
-    | 0, _ => exact hIA.2.2.2.2.2.1.trans hIB.2.2.2.2.2.1.symm
-    | 1, _ => exact hIA.2.2.2.2.2.2.2.2.1.trans hIB.2.2.2.2.2.2.2.2.1.symm
-    | 2, _ => exact hIA.2.2.2.2.2.2.2.2.2.2.2.trans hIB.2.2.2.2.2.2.2.2.2.2.2.symm
-    | 3, _ => exact absurd rfl hc
+  have hPc012Eq : ∀ (a b : BioSystem), Ecdh3FinalizeInv012 a → Ecdh3FinalizeInv012 b →
+      ∀ c : CoreId, c ≠ 3 → (a.cores.get c).pc = (b.cores.get c).pc := fun a b ha hb c hc => by
+    rcases c with ⟨_ | _ | _ | _ | _, h⟩
+    · exact ha.2.2.2.2.2.1.trans hb.2.2.2.2.2.1.symm
+    · exact ha.2.2.2.2.2.2.2.2.1.trans hb.2.2.2.2.2.2.2.2.1.symm
+    · exact ha.2.2.2.2.2.2.2.2.2.2.2.trans hb.2.2.2.2.2.2.2.2.2.2.2.symm
+    · exact absurd rfl hc
+    · omega
   have hGhashCt := ghash_c3_ct_and_private_sram sA sB jobs₁ jobs₂ lastAck₁ lastAck₂ dmaBase₁
-    dmaBase₂ h₁ h₂ blocks₁ blocks₂ isOneShot reloadH resetY clksFull hRelImp hSameLen hOtherPcAB
-    (heA.symm ▸ hen3A) (heB.symm ▸ hen3B) (hFullLen.trans hPcsLen) hPollAF hPollBF hNewAF hNewBF
-    hOpAF hOpBF hPtrAF hPtrBF hNumAF hNumBF hF0AF hF0BF hF1AF hF1BF hBufAF hBufBF hDmaAF hDmaBF
-    hKAF hKBF
+    dmaBase₂ h₁ h₂ blocks₁ blocks₂ isOneShot reloadH resetY clksFull hRelImp hSameLen
+    (hPc012Eq sA sB hIA hIB) (heA.symm ▸ hen3A) (heB.symm ▸ hen3B) (hFullLen.trans hPcsLen)
+    hPollAF hPollBF hNewAF hNewBF hOpAF hOpBF hPtrAF hPtrBF hNumAF hNumBF hF0AF hF0BF hF1AF hF1BF
+    hBufAF hBufBF hDmaAF hDmaBF hKAF hKBF
   have hConfPcs := ecdh3GhashJobPcs_allowed3 blocks₁.length isOneShot reloadH resetY
-  let stepA : Nat → BioCoreState × BioSharedState := fun k =>
-    bioCoreSteps 3 (sA.cores.get 3) sA.shared (nonQuantumEnvs (clksFull.take k))
-  let stepB : Nat → BioCoreState × BioSharedState := fun k =>
-    bioCoreSteps 3 (sB.cores.get 3) sB.shared (nonQuantumEnvs (clksFull.take k))
-  have hValidAt : ∀ (k : Nat) (a b a3 b3 : BioSystem), k ≤ pcs.length →
-      StateEq3 a a3 → StateEq3 b b3 →
-      a3.cores.get 3 = (stepA k).1 → a3.shared = (stepA k).2 →
-      b3.cores.get 3 = (stepB k).1 → b3.shared = (stepB k).2 →
-      (a.cores.get 3).pc = (b.cores.get 3).pc ∧
+  let mkS3 : BioSystem → Nat → BioSystem := fun sBase k =>
+    let r := bioCoreSteps 3 (sBase.cores.get 3) sBase.shared (nonQuantumEnvs (clksFull.take k))
+    { sBase with cores := sBase.cores.set 3 r.1, shared := r.2 }
+  have hValid1 : ∀ {sBase : BioSystem} {cEnd shEnd}
+      (hEx : BioCoreExec3 (sBase.cores.get 3) sBase.shared clksFull cEnd shEnd pcs)
+      (_ : cEnd.pendingWb = none) (_ : cEnd.pc = 0x10#32)
+      (k : Nat) (a : BioSystem), k ≤ pcs.length → StateEq3 a (mkS3 sBase k) →
       GhashImemOk a.shared.imems ∧ (a.cores.get 3).pendingWb = none ∧
       ecdh3CheckGhashPcAllowed3 (a.cores.get 3).pc.toNat = true ∧
-      GhashImemOk b.shared.imems ∧ (b.cores.get 3).pendingWb = none ∧
-      ecdh3CheckGhashPcAllowed3 (b.cores.get 3).pc.toNat = true := by
-    intro k a b a3 b3 hle h3A h3B hcA3 hshA3 hcB3 hshB3
+      (a.cores.get 3).pc = if h : k < clksFull.length then pcs[k]'(by omega) else 0x10#32 := by
+    intro sBase cEnd shEnd hEx hNpE hPcE k a hle h3
+    have hc3 : (mkS3 sBase k).cores.get 3 =
+        (bioCoreSteps 3 (sBase.cores.get 3) sBase.shared (nonQuantumEnvs (clksFull.take k))).1 := by
+      simp [mkS3, Vec4.get_set_same]
     by_cases hLt : k < clksFull.length
-    · have hSA := hExecA.prefix_safe k hLt
-      have hSB := hExecB'.prefix_safe k hLt
-      have hPA := hExecA.pcs_at k hLt
-      have hPB := hExecB'.pcs_at k hLt
-      refine ⟨by rw [h3A.1, h3B.1, hcA3, hcB3, hPA, hPB], ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · unfold GhashImemOk
-        rw [h3A.2.2.1, hshA3]
-        exact hSA.2.2.2.2.2.1
-      · rw [h3A.1, hcA3]
-        exact hSA.2.1
-      · rw [h3A.1, hcA3, hPA]
-        exact hConfPcs _ (List.getElem_mem _)
-      · unfold GhashImemOk
-        rw [h3B.2.2.1, hshB3]
-        exact hSB.2.2.2.2.2.1
-      · rw [h3B.1, hcB3]
-        exact hSB.2.1
-      · rw [h3B.1, hcB3, hPB]
-        exact hConfPcs _ (List.getElem_mem _)
+    · have hS := hEx.prefix_safe k hLt
+      have hP := hEx.pcs_at k hLt
+      exact ⟨
+        (by
+          unfold GhashImemOk
+          rw [h3.2.2.1]
+          exact hS.2.2.2.2.2.1),
+        by
+          rw [h3.1, hc3]
+          exact hS.2.1,
+        by
+          rw [h3.1, hc3, hP]
+          exact hConfPcs _ (List.getElem_mem _),
+        by simp [hLt, h3.1, hc3, hP]⟩
     · have hkEq : k = clksFull.length := by omega
-      dsimp only [stepA, stepB] at hcA3 hshA3 hcB3 hshB3
-      rw [hkEq, List.take_length, hExecA.run_eq] at hcA3 hshA3
-      rw [hkEq, List.take_length, hExecB'.run_eq] at hcB3 hshB3
-      refine ⟨by rw [h3A.1, h3B.1, hcA3, hcB3, hPcEndA, hPcEndB], ?_, ?_, ?_, ?_, ?_, ?_⟩
-      · unfold GhashImemOk
-        rw [h3A.2.2.1, hshA3]
-        exact hExecA.imem3_ok
-      · rw [h3A.1, hcA3]
-        exact hNpEndA
-      · rw [h3A.1, hcA3, hPcEndA]
-        exact ecdh3PollPc_allowed3
-      · unfold GhashImemOk
-        rw [h3B.2.2.1, hshB3]
-        exact hExecB'.imem3_ok
-      · rw [h3B.1, hcB3]
-        exact hNpEndB
-      · rw [h3B.1, hcB3, hPcEndB]
-        exact ecdh3PollPc_allowed3
-  suffices hWalk : ∀ (suf : List BioEvent) (k : Nat) (a b a3 b3 : BioSystem),
+      have hRun : bioCoreSteps 3 (sBase.cores.get 3) sBase.shared (nonQuantumEnvs
+        (clksFull.take k)) =
+          (cEnd, shEnd) := by rw [hkEq, List.take_length, hEx.run_eq]
+      exact ⟨
+        (by
+          unfold GhashImemOk
+          rw [h3.2.2.1]
+          dsimp only [mkS3]
+          rw [hRun]
+          exact hEx.imem3_ok),
+        by
+          rw [h3.1, hc3, hRun]
+          exact hNpE,
+        by
+          rw [h3.1, hc3, hRun, hPcE]
+          exact ecdh3PollPc_allowed3,
+        by simp [hLt, h3.1, hc3, hRun, hPcE]⟩
+  suffices hWalk : ∀ (suf : List BioEvent) (k : Nat) (a b : BioSystem),
       (∀ ev ∈ suf, IsCryptoEnvBioEvent ev) →
       ecdh3GhashCore3Clks suf = (clksFull.drop k).take (ecdh3GhashCore3Clks suf).length →
       k + (ecdh3GhashCore3Clks suf).length ≤ pcs.length →
-      StateEq3 a a3 → StateEq3 b b3 →
+      StateEq3 a (mkS3 sA k) → StateEq3 b (mkS3 sB k) →
       Ecdh3FinalizeInv012 a → Ecdh3FinalizeInv012 b →
       (a.cores.get 0).trapped = (b.cores.get 0).trapped →
       a.coreEnabled.get 3 = true → b.coreEnabled.get 3 = true →
       FifoEventsDisjointFrom3 a.shared.fifoEvents →
       FifoEventsDisjointFrom3 b.shared.fifoEvents →
-      a3.coreEnabled.get 3 = true → b3.coreEnabled.get 3 = true →
-      a3.cores.get 3 = (stepA k).1 → a3.shared = (stepA k).2 →
-      b3.cores.get 3 = (stepB k).1 → b3.shared = (stepB k).2 →
       (∀ c : CoreId, corePcTrace c a suf = corePcTrace c b suf) ∧
       coreStatusTrace a suf = coreStatusTrace b suf by
-    have hTr0AB : (sA.cores.get 0).trapped = (sB.cores.get 0).trapped := by
-      rw [hcA, hcB]
-      exact hTr0Eq
-    have hMain := hWalk evs 0 sA sB sA sB hEv (by simp [clksFull]) (by omega)
-      (.refl sA) (.refl sB) hIA hIB hTr0AB
+    have hEq0 : ∀ s : BioSystem, StateEq3 s (mkS3 s 0) := fun s =>
+      ⟨by simp [mkS3, Vec4.get_set_same, nonQuantumEnvs, bioCoreSteps], rfl, rfl, rfl, rfl, rfl⟩
+    have hMain := hWalk evs 0 sA sB hEv (by simp [clksFull]) (by omega)
+      (hEq0 sA) (hEq0 sB) hIA hIB (by
+        rw [hcA, hcB]
+        exact hTr0Eq)
       (heA.symm ▸ hen3A) (heB.symm ▸ hen3B) (hfeA.symm ▸ hdisjA) (hfeB.symm ▸ hdisjB)
-      (heA.symm ▸ hen3A) (heB.symm ▸ hen3B) rfl rfl rfl rfl
     exact ⟨hMain.1, hMain.2, qImemRam_obs_irrelevant⟩
   intro suf
   induction suf with
   | nil =>
-    intro k a b a3 b3 _ _ hle h3A h3B hIa hIb _ _ _ _ _ _ _ hcA3 hshA3 hcB3 hshB3
-    have hV := hValidAt k a b a3 b3 (by simpa [ecdh3GhashCore3Clks] using hle)
-      h3A h3B hcA3 hshA3 hcB3 hshB3
+    intro k a b _ _ hle h3A h3B hIa hIb _ _ _ _ _
+    have hVA := hValid1 hExecA hNpEndA hPcEndA k a (by simpa [ecdh3GhashCore3Clks] using hle) h3A
+    have hVB := hValid1 hExecB' hNpEndB hPcEndB k b (by simpa [ecdh3GhashCore3Clks] using hle) h3B
     refine ⟨fun c => ?_, rfl⟩
     simp only [corePcTrace]
     congr 1
-    rcases c with ⟨n, hn⟩
-    match n, hn with
-    | 0, _ => exact hIa.2.2.2.2.2.1.trans hIb.2.2.2.2.2.1.symm
-    | 1, _ => exact hIa.2.2.2.2.2.2.2.2.1.trans hIb.2.2.2.2.2.2.2.2.1.symm
-    | 2, _ => exact hIa.2.2.2.2.2.2.2.2.2.2.2.trans hIb.2.2.2.2.2.2.2.2.2.2.2.symm
-    | 3, _ => exact hV.1
+    by_cases hc : c = 3
+    · subst hc
+      exact hVA.2.2.2.trans hVB.2.2.2.symm
+    · exact hPc012Eq a b hIa hIb c hc
   | cons ev rest ih =>
-    intro k a b a3 b3 hEvS hClks hle h3A h3B hIa hIb htr0 hEnA hEnB hDA hDB hEnA3 hEnB3
-      hcA3 hshA3 hcB3 hshB3
+    intro k a b hEvS hClks hle h3A h3B hIa hIb htr0 hEnA hEnB hDA hDB
     have hE := hEvS ev (List.mem_cons_self ..)
     have hR := fun e hm => hEvS e (List.mem_cons_of_mem _ hm)
-    have hV := hValidAt k a b a3 b3 (by omega) h3A h3B hcA3 hshA3 hcB3 hshB3
+    have hVA := hValid1 hExecA hNpEndA hPcEndA k a (by omega) h3A
+    have hVB := hValid1 hExecB' hNpEndB hPcEndB k b (by omega) h3B
     have hHeadPc : ∀ c : CoreId, (a.cores.get c).pc = (b.cores.get c).pc := fun c => by
-      rcases c with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => exact hIa.2.2.2.2.2.1.trans hIb.2.2.2.2.2.1.symm
-      | 1, _ => exact hIa.2.2.2.2.2.2.2.2.1.trans hIb.2.2.2.2.2.2.2.2.1.symm
-      | 2, _ => exact hIa.2.2.2.2.2.2.2.2.2.2.2.trans hIb.2.2.2.2.2.2.2.2.2.2.2.symm
-      | 3, _ => exact hV.1
+      by_cases hc : c = 3
+      · subst hc
+        exact hVA.2.2.2.trans hVB.2.2.2.symm
+      · exact hPc012Eq a b hIa hIb c hc
     have hNeutral : ∀ (hVA : BioCryptoViewEq a (stepSystem a ev).1)
         (hVB : BioCryptoViewEq b (stepSystem b ev).1)
         (hStN : (stepSystem a ev).2 = (stepSystem b ev).2)
@@ -359,13 +324,12 @@ theorem ecdh3_ghash_universal_ct
       have hFr0B := stateEq012_of_viewEq hVB
       have hFr3A := stateEq3_of_viewEq hVA
       have hFr3B := stateEq3_of_viewEq hVB
-      obtain ⟨hPcR, hStR⟩ := ih k _ _ a3 b3 hR hClks hle
+      obtain ⟨hPcR, hStR⟩ := ih k _ _ hR hClks hle
         (hFr3A.symm.trans h3A) (hFr3B.symm.trans h3B)
         (ecdh3FinalizeInv012_eq012 hFr0A hIa) (ecdh3FinalizeInv012_eq012 hFr0B hIb)
         (by rw [← hFr0A.1 0 (by decide), ← hFr0B.1 0 (by decide), htr0])
         (hFr3A.2.1.symm.trans hEnA) (hFr3B.2.1.symm.trans hEnB)
         (hFr0A.2.2.2.2.2 ▸ hDA) (hFr0B.2.2.2.2.2 ▸ hDB)
-        hEnA3 hEnB3 hcA3 hshA3 hcB3 hshB3
       exact ⟨fun c => by simp [corePcTrace, hHeadPc c, hPcR c],
         by simp [coreStatusTrace, hStN, hStR]⟩
     cases ev with
@@ -373,87 +337,59 @@ theorem ecdh3_ghash_universal_ct
       by_cases hc3 : cid = 3
       · subst hc3
         obtain ⟨h3A', hStA, hFr0A, hEnA', _, _, _, _⟩ :=
-          ecdh3Ghash_stepSystem_core3_frame_congr clk h3A hV.2.1 hV.2.2.1 hV.2.2.2.1
+          ecdh3Ghash_stepSystem_core3_frame_congr clk h3A hVA.1 hVA.2.1 hVA.2.2.1
         obtain ⟨h3B', hStB, hFr0B, hEnB', _, _, _, _⟩ :=
-          ecdh3Ghash_stepSystem_core3_frame_congr clk h3B hV.2.2.2.2.1 hV.2.2.2.2.2.1
-            hV.2.2.2.2.2.2
-        have hLt : k < clksFull.length := by
-          simp only [ecdh3GhashCore3Clks, List.length_cons] at hle
-          omega
-        have hClkEq : clksFull[k]'hLt = clk := by
-          simp only [ecdh3GhashCore3Clks, List.length_cons] at hClks
-          rw [List.drop_eq_getElem_cons hLt, List.take_succ_cons] at hClks
-          exact (List.cons.inj hClks).1.symm
-        have hClksR : ecdh3GhashCore3Clks rest =
-            (clksFull.drop (k + 1)).take (ecdh3GhashCore3Clks rest).length := by
-          simp only [ecdh3GhashCore3Clks, List.length_cons] at hClks
-          rw [List.drop_eq_getElem_cons hLt, List.take_succ_cons] at hClks
-          exact (List.cons.inj hClks).2
+          ecdh3Ghash_stepSystem_core3_frame_congr clk h3B hVB.1 hVB.2.1 hVB.2.2.1
+        simp only [ecdh3GhashCore3Clks, List.length_cons] at hle hClks
+        have hLt : k < clksFull.length := by omega
+        rw [List.drop_eq_getElem_cons hLt, List.take_succ_cons] at hClks
+        obtain ⟨hClkEq, hClksR⟩ := List.cons.inj hClks
         have hTakeSucc : clksFull.take (k + 1) = clksFull.take k ++ [clk] := by
           rw [List.take_add_one, List.getElem?_eq_getElem hLt, Option.toList_some, hClkEq]
-        have mkStep3 : ∀ (sBase s3 : BioSystem), s3.coreEnabled.get 3 = true →
-            s3.cores.get 3 = (bioCoreSteps 3 (sBase.cores.get 3) sBase.shared
-              (nonQuantumEnvs (clksFull.take k))).1 →
-            s3.shared = (bioCoreSteps 3 (sBase.cores.get 3) sBase.shared
-              (nonQuantumEnvs (clksFull.take k))).2 →
-            let s3' := (stepSystem s3 (.coreStep 3 clk)).1
-            s3'.coreEnabled.get 3 = true ∧
-            s3'.cores.get 3 = (bioCoreSteps 3 (sBase.cores.get 3) sBase.shared
-              (nonQuantumEnvs (clksFull.take (k + 1)))).1 ∧
-            s3'.shared = (bioCoreSteps 3 (sBase.cores.get 3) sBase.shared
-              (nonQuantumEnvs (clksFull.take (k + 1)))).2 := fun sBase s3 hen hc hsh => by
-          refine ⟨by simp [stepSystem, hen], ?_⟩
-          rw [hTakeSucc, show nonQuantumEnvs (clksFull.take k ++ [clk]) =
-            nonQuantumEnvs (clksFull.take k) ++ [{ quantum := false, clkCount := clk }] by
-              simp [nonQuantumEnvs], bioCoreSteps_append]
-          rcases hPrev : bioCoreSteps 3 (sBase.cores.get 3) sBase.shared
-              (nonQuantumEnvs (clksFull.take k)) with ⟨cK, shK⟩
-          rw [hPrev] at hc hsh
-          simp only [stepSystem, hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-            Vec4.get_set_same, bioCoreSteps, hc, hsh]
-          exact ⟨trivial, trivial⟩
-        obtain ⟨hEnA3', hcA3', hshA3'⟩ := mkStep3 sA a3 hEnA3 hcA3 hshA3
-        obtain ⟨hEnB3', hcB3', hshB3'⟩ := mkStep3 sB b3 hEnB3 hcB3 hshB3
+        have mkStepEq : ∀ (sBase : BioSystem), sBase.coreEnabled.get 3 = true →
+            StateEq3 (stepSystem (mkS3 sBase k) (.coreStep 3 clk)).1 (mkS3 sBase (k + 1)) :=
+          fun sBase hen => by
+            dsimp only [mkS3]
+            rw [hTakeSucc, show nonQuantumEnvs (clksFull.take k ++ [clk]) =
+              nonQuantumEnvs (clksFull.take k) ++ [{ quantum := false, clkCount := clk }] by
+                simp [nonQuantumEnvs], bioCoreSteps_append]
+            rcases bioCoreSteps 3 (sBase.cores.get 3) sBase.shared
+                (nonQuantumEnvs (clksFull.take k)) with ⟨cK, shK⟩
+            refine ⟨by simp [stepSystem, hen, Vec4.get_set_same, bioCoreSteps],
+              by simp [stepSystem, hen], by simp [stepSystem, hen, Vec4.get_set_same, bioCoreSteps],
+              by simp [stepSystem, hen, Vec4.get_set_same, bioCoreSteps],
+              by simp [stepSystem, hen, Vec4.get_set_same, bioCoreSteps],
+              by simp [stepSystem, hen, Vec4.get_set_same, bioCoreSteps]⟩
         have hStEq3 : (stepSystem a (.coreStep 3 clk)).2 = (stepSystem b (.coreStep 3 clk)).2 := by
           have hKLtA : k < (coreStatusTrace sA (clksFull.map fun c => BioEvent.coreStep 3 c)).length
               := by
-            rw [coreStatusTrace_length, List.length_map]
-            exact hLt
+                rw [coreStatusTrace_length, List.length_map]
+                exact hLt
           have hKLtB : k < (coreStatusTrace sB (clksFull.map fun c => BioEvent.coreStep 3 c)).length
               := by
-            rw [coreStatusTrace_length, List.length_map]
-            exact hLt
-          have hA3St : (stepSystem a3 (.coreStep 3 clk)).2 =
-              (coreStatusTrace sA (clksFull.map fun c => BioEvent.coreStep 3 c))[k]'hKLtA := by
-            rw [coreStatusTrace_core3_getElem sA clksFull (heA.symm ▸ hen3A) k hLt, hClkEq]
-            simp [stepSystem, hEnA3, hcA3, hshA3, stepA]
-          have hB3St : (stepSystem b3 (.coreStep 3 clk)).2 =
-              (coreStatusTrace sB (clksFull.map fun c => BioEvent.coreStep 3 c))[k]'hKLtB := by
-            rw [coreStatusTrace_core3_getElem sB clksFull (heB.symm ▸ hen3B) k hLt, hClkEq]
-            simp [stepSystem, hEnB3, hcB3, hshB3, stepB]
+                rw [coreStatusTrace_length, List.length_map]
+                exact hLt
           have hEqK := congrArg (fun l => l[k]?) hGhashCt.2.2
           rw [List.getElem?_eq_getElem hKLtA, List.getElem?_eq_getElem hKLtB] at hEqK
-          rw [hStA, hStB, hA3St, hB3St]
-          exact Option.some.inj hEqK
-        have htr0' : ((stepSystem a (.coreStep 3 clk)).1.cores.get 0).trapped =
-            ((stepSystem b (.coreStep 3 clk)).1.cores.get 0).trapped := by
-          rw [← hFr0A.1 0 (by decide), ← hFr0B.1 0 (by decide), htr0]
-        have hleR : k + 1 + (ecdh3GhashCore3Clks rest).length ≤ pcs.length := by
-          simp only [ecdh3GhashCore3Clks, List.length_cons] at hle
-          omega
-        obtain ⟨hPcR, hStR⟩ := ih (k + 1) _ _ _ _ hR hClksR hleR h3A' h3B'
+          rw [hStA, hStB]
+          have hEnA3 : sA.coreEnabled.get 3 = true := heA.symm ▸ hen3A
+          have hEnB3 : sB.coreEnabled.get 3 = true := heB.symm ▸ hen3B
+          simpa [coreStatusTrace_core3_getElem sA clksFull hEnA3 k hLt,
+            coreStatusTrace_core3_getElem sB clksFull hEnB3 k hLt,
+            hClkEq, stepSystem, mkS3, hEnA3, hEnB3, Vec4.get_set_same] using
+            Option.some.inj hEqK
+        obtain ⟨hPcR, hStR⟩ := ih (k + 1) _ _ hR hClksR (by omega)
+          (h3A'.trans (mkStepEq sA (heA.symm ▸ hen3A)))
+          (h3B'.trans (mkStepEq sB (heB.symm ▸ hen3B)))
           (ecdh3FinalizeInv012_eq012 hFr0A hIa) (ecdh3FinalizeInv012_eq012 hFr0B hIb)
-          htr0' (hEnA'.trans hEnA) (hEnB'.trans hEnB)
+          (by rw [← hFr0A.1 0 (by decide), ← hFr0B.1 0 (by decide), htr0])
+          (hEnA'.trans hEnA) (hEnB'.trans hEnB)
           (hFr0A.2.2.2.2.2 ▸ hDA) (hFr0B.2.2.2.2.2 ▸ hDB)
-          hEnA3' hEnB3' hcA3' hshA3' hcB3' hshB3'
         exact ⟨fun c => by simp [corePcTrace, hHeadPc c, hPcR c],
           by simp [coreStatusTrace, hStEq3, hStR]⟩
       · have hClkRest :
             ecdh3GhashCore3Clks (.coreStep cid clk :: rest) = ecdh3GhashCore3Clks rest := by
-          rcases cid with ⟨n, hn⟩
-          match n, hn with
-          | 0, _ | 1, _ | 2, _ => rfl
-          | 3, _ => exact absurd rfl hc3
+          rcases cid with ⟨_ | _ | _ | _ | _, h⟩ <;> first | rfl | exact absurd rfl hc3 | omega
         rw [hClkRest] at hClks hle
         have hSA := ecdh3Finalize_step_core012 hc3 clk hIa
         have hSB := ecdh3Finalize_step_core012 hc3 clk hIb
@@ -472,33 +408,26 @@ theorem ecdh3_ghash_universal_ct
           stepSystem_event012_frame_congr h012ev (.refl b) hEnB hDB fun _ _ h => by
             cases h
             exact hSB.1
-        obtain ⟨hPcR, hStR⟩ := ih k _ _ a3 b3 hR hClks hle
+        obtain ⟨hPcR, hStR⟩ := ih k _ _ hR hClks hle
           (hFr3A.symm.trans h3A) (hFr3B.symm.trans h3B)
-          hSA.2.2.1 hSB.2.2.1 htr0' hEnA' hEnB' hDA' hDB' hEnA3 hEnB3 hcA3 hshA3 hcB3 hshB3
-        have hStEq : (stepSystem a (.coreStep cid clk)).2 =
-            (stepSystem b (.coreStep cid clk)).2 := by
-          rw [hSA.2.2.2.2.2.2.1, hSB.2.2.2.2.2.2.1, htr0]
+          hSA.2.2.1 hSB.2.2.1 htr0' hEnA' hEnB' hDA' hDB'
         exact ⟨fun c => by simp [corePcTrace, hHeadPc c, hPcR c],
-          by simp [coreStatusTrace, hStEq, hStR]⟩
+          by simp [coreStatusTrace, hSA.2.2.2.2.2.2.1, hSB.2.2.2.2.2.2.1, htr0, hStR]⟩
     | pinChange p =>
       exact hNeutral (stepSystem_pinChange_viewEq a p) (stepSystem_pinChange_viewEq b p) rfl rfl
     | quantumTick m clks =>
-      have hNoQA : ∀ c : CoreId, a.coreEnabled.get c = true →
-          NoQuantumAccess c (a.cores.get c) a.shared := fun c _ => by
-        by_cases hc3 : c = 3
-        · subst hc3
-          exact (ecdh3Ghash_stepSystem_core3_frame_congr
-            0#30 h3A hV.2.1 hV.2.2.1 hV.2.2.2.1).2.2.2.2.2.2.2
-        · exact (ecdh3Finalize_step_core012 hc3 0#30 hIa).2.1
-      have hNoQB : ∀ c : CoreId, b.coreEnabled.get c = true →
-          NoQuantumAccess c (b.cores.get c) b.shared := fun c _ => by
-        by_cases hc3 : c = 3
-        · subst hc3
-          exact (ecdh3Ghash_stepSystem_core3_frame_congr
-            0#30 h3B hV.2.2.2.2.1 hV.2.2.2.2.2.1 hV.2.2.2.2.2.2).2.2.2.2.2.2.2
-        · exact (ecdh3Finalize_step_core012 hc3 0#30 hIb).2.1
-      exact hNeutral (stepSystem_quantumTick_viewEq a m clks hNoQA)
-        (stepSystem_quantumTick_viewEq b m clks hNoQB) rfl rfl
+      have mkNoQ : ∀ {x sBase : BioSystem}, Ecdh3FinalizeInv012 x → StateEq3 x (mkS3 sBase k) →
+          GhashImemOk x.shared.imems → (x.cores.get 3).pendingWb = none →
+          ecdh3CheckGhashPcAllowed3 (x.cores.get 3).pc.toNat = true →
+          ∀ c : CoreId, x.coreEnabled.get c = true → NoQuantumAccess c (x.cores.get c) x.shared :=
+        fun hIx h3x hIm hNp hPc c _ => by
+          by_cases hc3 : c = 3
+          · subst hc3
+            exact (ecdh3Ghash_stepSystem_core3_frame_congr 0#30 h3x hIm hNp hPc).2.2.2.2.2.2.2
+          · exact (ecdh3Finalize_step_core012 hc3 0#30 hIx).2.1
+      exact hNeutral (stepSystem_quantumTick_viewEq a m clks
+        (mkNoQ hIa h3A hVA.1 hVA.2.1 hVA.2.2.1))
+        (stepSystem_quantumTick_viewEq b m clks (mkNoQ hIb h3B hVB.1 hVB.2.1 hVB.2.2.1)) rfl rfl
     | host _ | dmaReqSet _ => exact False.elim hE
 
 /-! ## 2. Constructive Non-Vacuous `3+1` Initial-State Witness -/
@@ -630,85 +559,66 @@ theorem ecdh3bio_ghash_3plus1_init_witness :
         filterRangeMatches r p = false := fun r p hl => by
       unfold filterRangeMatches
       rw [hl]
-      have h1 : BitVec.zeroExtend 21 r.base + BitVec.zeroExtend 21 (0#20) =
-          BitVec.zeroExtend 21 r.base := by wnf_omega
-      have h2 : (1048575#21 : BitVec 21).ult (BitVec.zeroExtend 21 r.base) = false := by wnf_omega
-      have h3 : BitVec.truncate 20 (BitVec.zeroExtend 21 r.base) = r.base := by wnf_omega
-      dsimp only
-      simp only [h1, h2, h3, Bool.false_eq_true, ↓reduceIte]
+      simp only [show BitVec.zeroExtend 21 r.base + BitVec.zeroExtend 21 0#20 =
+          BitVec.zeroExtend 21 r.base by wnf_omega,
+        show (1048575#21 : BitVec 21).ult (BitVec.zeroExtend 21 r.base) = false by wnf_omega,
+        show BitVec.truncate 20 (BitVec.zeroExtend 21 r.base) = r.base by wnf_omega,
+        Bool.false_eq_true, ↓reduceIte]
       cases p.ult r.base <;> simp
     rcases h3Flt with ⟨hd, hb0, _, h31, hl1, hl2, hl3, hpg⟩
     refine ⟨hd, ?_, hZero _ _ hl1, hZero _ _ hl2, hZero _ _ hl3, hpg.symm ▸ hwNePeri, hwNeMem⟩
     unfold filterRangeMatches
     rw [hb0, hwPage]
-    have hlo : (0x60001#20 : BitVec 20).ult 0x50000#20 = false := by decide
-    have hclamp : (1048575#21 : BitVec 21).ult
-        (BitVec.zeroExtend 21 0x50000#20 + BitVec.zeroExtend 21 shG0.filter.r0.length) = false := by
-      wnf_omega
-    have hhi : (0x60001#20 : BitVec 20).ult
-        (BitVec.truncate 20 (BitVec.zeroExtend 21 0x50000#20 +
-          BitVec.zeroExtend 21 shG0.filter.r0.length)) = false := by
-      wnf_omega
-    dsimp only
-    simp only [hlo, hclamp, Bool.false_eq_true, ↓reduceIte, hhi]
+    simp only [show (0x60001#20 : BitVec 20).ult 0x50000#20 = false by decide,
+      show (1048575#21 : BitVec 21).ult (BitVec.zeroExtend 21 0x50000#20 +
+        BitVec.zeroExtend 21 shG0.filter.r0.length) = false by wnf_omega,
+      show (0x60001#20 : BitVec 20).ult (BitVec.truncate 20 (BitVec.zeroExtend 21 0x50000#20 +
+        BitVec.zeroExtend 21 shG0.filter.r0.length)) = false by wnf_omega,
+      Bool.false_eq_true, ↓reduceIte]
     rfl
   have hFltEq : shGPoll.filter = shG0.filter := hBoot.2.1.2.2.2.2.1
   have hExtWord : ∀ a : BitVec 32, 0x50000000 ≤ a.toNat → a.toNat % 4 = 0 →
-      shGPoll.extMem.readWord (a.extractLsb' 2 30) = shG0.extMem.readWord (a.extractLsb' 2 30) := by
-    intro a ha hmod
-    refine hBoot.2.2 (a.extractLsb' 2 30) ?_
-    wnf_omega
-  have hPollLive : GhashCore3PollReady c3Poll bio3Plus1Live.shared 0#32 0#32 := by
-    rcases hBoot.1 with ⟨h1, h2, h3p, h4, h5, h6, h7, h8⟩
-    have hIm3L : bio3Plus1Live.shared.imems.get 3 = shGPoll.imems.get 3 := rfl
-    have hFltL : bio3Plus1Live.shared.filter = shGPoll.filter := rfl
-    unfold GhashCore3PollReady GhashImemOk ghashSramWord
-    rw [hIm3L, hFltL]
-    exact ⟨h1, h2, h3p, h4, h5, h6, h7, h8⟩
+      shGPoll.extMem.readWord (a.extractLsb' 2 30) = shG0.extMem.readWord (a.extractLsb' 2 30) :=
+    fun a ha hmod => hBoot.2.2 (a.extractLsb' 2 30) (by wnf_omega)
+  have hMb : ∀ i : Fin 16, ghashMbBody bio3Plus1Live.shared i = ghashMbBody shG0 i := fun i =>
+    hExtWord _ (by
+      have := i.isLt
+      wnf_omega) (by
+        have := i.isLt
+        wnf_omega)
   refine ⟨bio3Core, bio3Plus1Reset, bio3Plus1Live, inp, q0, q3Boot, core0, witnessRstInp, widx,
     hInpValid, ?_, rfl, ⟨hIm0, hIm1, hIm2⟩, h3Im, h3Flt, rfl, fifoEventsDisjointFrom3_default,
     hProt0, rfl, rfl, rfl, hRel3Boot,
     ⟨rfl, rfl, rfl, ⟨hIm0, hIm1, hIm2⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    rfl, fifoEventsDisjointFrom3_default, hFltEq.symm ▸ hProt0, hPollLive,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, hFltEq.symm ▸ hBuf, ?_, rfl, ⟨by decide, by decide⟩, rfl⟩
+    rfl, fifoEventsDisjointFrom3_default, hFltEq.symm ▸ hProt0, hBoot.1,
+    by
+      unfold ghashMbCmd
+      rw [hExtWord _ (by decide) (by decide)]
+      exact hMbCmd,
+    (hMb _).trans hOp, (hMb _).trans hPtr, (hMb _).trans hNum,
+    by
+      rw [hMb]
+      exact hF0,
+    by
+      rw [hMb]
+      exact hF1,
+    by
+      unfold ghashMbHKey
+      simp only [hMb]
+      exact hHKey, hFltEq.symm ▸ hBuf, ?_, rfl,
+    ⟨by decide, by decide⟩, rfl⟩
   · refine ⟨fun c => by
-        rcases c with ⟨n, hn⟩
-        match n, hn with
-        | 0, _ | 1, _ | 2, _ | 3, _ =>
-          dsimp only [bio3Core, Vec4.get]
-          decide,
+        rcases c with ⟨_ | _ | _ | _ | _, h⟩ <;> first
+          | (dsimp only [bio3Core, Vec4.get]
+             decide)
+          | omega,
       fun c _ => by
-        rcases c with ⟨n, hn⟩
-        match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => exact ⟨rfl, rfl, rfl, rfl, rfl⟩,
-      fun c _ => by
-        rcases c with ⟨n, hn⟩
-        match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl,
-      fun f => by
-        rcases f with ⟨n, hn⟩
-        match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => rfl,
+        rcases c with ⟨_ | _ | _ | _ | _, h⟩ <;> first
+          | exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+          | omega,
+      fun c _ => by rcases c with ⟨_ | _ | _ | _ | _, h⟩ <;> first | rfl | omega,
+      fun f => by rcases f with ⟨_ | _ | _ | _ | _, h⟩ <;> first | rfl | omega,
       rfl, rfl, ⟨hIm0, hIm1, hIm2⟩⟩
-  · unfold ghashMbCmd
-    rw [hExtWord 0x50000004#32 (by decide) (by decide)]
-    exact hMbCmd
-  · unfold ghashMbBody
-    rw [hExtWord _ (by decide) (by decide)]
-    exact hOp
-  · unfold ghashMbBody
-    rw [hExtWord _ (by decide) (by decide)]
-    exact hPtr
-  · unfold ghashMbBody
-    rw [hExtWord _ (by decide) (by decide)]
-    exact hNum
-  · unfold ghashMbBody
-    rw [hExtWord _ (by decide) (by decide)]
-    exact hF0
-  · unfold ghashMbBody
-    rw [hExtWord _ (by decide) (by decide)]
-    exact hF1
-  · unfold ghashMbHKey ghashMbBody
-    rw [hExtWord _ (by decide) (by decide), hExtWord _ (by decide) (by decide),
-      hExtWord _ (by decide) (by decide), hExtWord _ (by decide) (by decide)]
-    exact hHKey
   · intro i hi
     have hL : (ghashBlocksToWords (katTc2Blocks.map words4ToGhashBlock)).length = 8 := by
       decide +kernel

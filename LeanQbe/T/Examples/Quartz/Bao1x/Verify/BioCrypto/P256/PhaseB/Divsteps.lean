@@ -377,7 +377,7 @@ private def swarStepA_post (rf rf1 : RegFile 32) : Prop :=
 private theorem swarStepA_eval (off : Nat) (rf : RegFile 32) :
     swarStepA_post rf (evalAluBlock off swarStepA rf) := by
   have hm1 : ((-1 : Int64).toBitVec.setWidth 32) = BitVec.ofInt 32 (-1) := by decide
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r hr => ?_⟩
   · rf_norm [swarStepA]
   · rf_norm [swarStepA]
   · rf_norm [swarStepA, hm1]
@@ -385,9 +385,8 @@ private theorem swarStepA_eval (off : Nat) (rf : RegFile 32) :
   · rf_norm [swarStepA]
   · rf_norm [swarStepA]
   · rf_norm [swarStepA]
-  · intro r hr
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (rf_norm [swarStepA])
+  · rcases (by simpa using hr : r = .x1 ∨ r = .x2 ∨ r = .x5 ∨ r = .x6 ∨ r = .x7 ∨ r = .x26 ∨
+      r = .x27) with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rf_norm [swarStepA]
 
 private def swarStepB1_post (rf rf1 : RegFile 32) : Prop :=
   rf1.get .x10 = rf.get .x10 ∧ rf1.get .x11 = rf.get .x11 ∧ rf1.get .x12 = rf.get .x12 ∧
@@ -399,19 +398,12 @@ private def swarStepB1_post (rf rf1 : RegFile 32) : Prop :=
 
 private theorem swarStepB1_eval (off : Nat) (rf : RegFile 32) :
     swarStepB1_post rf (evalAluBlock off swarStepB1 rf) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rf_norm [swarStepB1]
-  · rf_norm [swarStepB1]
-  · rf_norm [swarStepB1]
-  · rf_norm [swarStepB1]
-  · rf_norm [swarStepB1]
-  · rf_norm [swarStepB1]
-  · rf_norm [swarStepB1]
-  · rf_norm [swarStepB1]
-  · rf_norm [swarStepB1]
-  · intro r hr
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (rf_norm [swarStepB1])
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r hr => ?_⟩ <;>
+    first
+    | (rf_norm [swarStepB1]
+       done)
+    | rcases (by simpa using hr : r = .x1 ∨ r = .x2 ∨ r = .x5 ∨ r = .x6 ∨ r = .x7 ∨ r = .x26 ∨
+        r = .x27) with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rf_norm [swarStepB1]
 
 private def swarStepB2_post (rf rf1 : RegFile 32) : Prop :=
   rf1.get .x10 = rf.get .x10 ∧
@@ -423,17 +415,12 @@ private def swarStepB2_post (rf rf1 : RegFile 32) : Prop :=
 
 private theorem swarStepB2_eval (off : Nat) (rf : RegFile 32) :
     swarStepB2_post rf (evalAluBlock off swarStepB2 rf) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rf_norm [swarStepB2]
-  · rf_norm [swarStepB2]
-  · rf_norm [swarStepB2]
-  · rf_norm [swarStepB2]
-  · rf_norm [swarStepB2]
-  · rf_norm [swarStepB2]
-  · rf_norm [swarStepB2]
-  · intro r hr
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (rf_norm [swarStepB2])
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r hr => ?_⟩ <;>
+    first
+    | (rf_norm [swarStepB2]
+       done)
+    | rcases (by simpa using hr : r = .x1 ∨ r = .x2 ∨ r = .x5 ∨ r = .x6 ∨ r = .x7 ∨ r = .x26 ∨
+        r = .x27) with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rf_norm [swarStepB2]
 
 private def swarStepC_post (rf rf1 : RegFile 32) : Prop :=
   rf1.get .x10 = rf.get .x10 ∧ rf1.get .x11 = rf.get .x11 ∧ rf1.get .x12 = rf.get .x12 ∧
@@ -443,15 +430,12 @@ private def swarStepC_post (rf rf1 : RegFile 32) : Prop :=
 
 private theorem swarStepC_eval (off : Nat) (rf : RegFile 32) :
     swarStepC_post rf (evalAluBlock off swarStepC rf) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rf_norm [swarStepC]
-  · rf_norm [swarStepC]
-  · rf_norm [swarStepC]
-  · rf_norm [swarStepC]
-  · rf_norm [swarStepC]
-  · intro r hr
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (rf_norm [swarStepC])
+  refine ⟨?_, ?_, ?_, ?_, ?_, fun r hr => ?_⟩ <;>
+    first
+    | (rf_norm [swarStepC]
+       done)
+    | rcases (by simpa using hr : r = .x1 ∨ r = .x2 ∨ r = .x5 ∨ r = .x6 ∨ r = .x7 ∨ r = .x26 ∨
+        r = .x27) with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rf_norm [swarStepC]
 
 private def swarEpilogueA1_post (rf rf1 : RegFile 32) : Prop :=
   rf1.get .x10 = rf.get .x10 ∧ rf1.get .x11 = rf.get .x11 ∧
@@ -464,19 +448,13 @@ private theorem swarEpilogueA1_eval (rf : RegFile 32) :
     swarEpilogueA1_post rf (evalAluBlock 0x0354 swarEpilogueA1 rf) := by
   have h6 : ((6 : Int64).toBitVec.setWidth 32 <<< 12) = 0x00006000#32 := by decide
   have h60 : ((393216 : Int64).toBitVec.setWidth 32 <<< 12) = 0x60000000#32 := by decide
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rf_norm [swarEpilogueA1]
-  · rf_norm [swarEpilogueA1]
-  · rf_norm [swarEpilogueA1]
-  · rf_norm [swarEpilogueA1]
-  · rf_norm [swarEpilogueA1]
-  · rf_norm [swarEpilogueA1, h6]
-  · rf_norm [swarEpilogueA1, h60]
-  · rf_norm [swarEpilogueA1, unpackBiasedUV, h6]
-    rfl
-  · intro r hr
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (rf_norm [swarEpilogueA1])
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r hr => ?_⟩ <;>
+    first
+    | (rf_norm [swarEpilogueA1, h6, h60, unpackBiasedUV]
+       (try rfl)
+       done)
+    | rcases (by simpa using hr : r = .x1 ∨ r = .x2 ∨ r = .x5 ∨ r = .x6 ∨ r = .x7 ∨ r = .x26 ∨
+        r = .x27) with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rf_norm [swarEpilogueA1]
 
 private def swarEpilogueA2_post (rf rf1 : RegFile 32) : Prop :=
   rf1.get .x10 = rf.get .x10 ∧ rf1.get .x11 = rf.get .x11 ∧
@@ -486,17 +464,13 @@ private def swarEpilogueA2_post (rf rf1 : RegFile 32) : Prop :=
 
 private theorem swarEpilogueA2_eval (rf : RegFile 32) :
     swarEpilogueA2_post rf (evalAluBlock 0x0366 swarEpilogueA2 rf) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rf_norm [swarEpilogueA2]
-  · rf_norm [swarEpilogueA2]
-  · rf_norm [swarEpilogueA2]
-  · rf_norm [swarEpilogueA2]
-  · rf_norm [swarEpilogueA2]
-  · rf_norm [swarEpilogueA2]
-    rfl
-  · intro r hr
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (rf_norm [swarEpilogueA2])
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun r hr => ?_⟩ <;>
+    first
+    | (rf_norm [swarEpilogueA2]
+       (try rfl)
+       done)
+    | rcases (by simpa using hr : r = .x1 ∨ r = .x2 ∨ r = .x5 ∨ r = .x6 ∨ r = .x7 ∨ r = .x26 ∨
+        r = .x27) with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rf_norm [swarEpilogueA2]
 
 private def swarEpilogueB_post (rf rf1 : RegFile 32) : Prop :=
   rf1.get .x10 = rf.get .x10 ∧ rf1.get .x11 = rf.get .x11 ∧ rf1.get .x12 = rf.get .x12 ∧
@@ -507,17 +481,12 @@ private def swarEpilogueB_post (rf rf1 : RegFile 32) : Prop :=
 
 private theorem swarEpilogueB_eval (rf : RegFile 32) :
     swarEpilogueB_post rf (evalAluBlock 0x036e swarEpilogueB rf) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rf_norm [swarEpilogueB]
-  · rf_norm [swarEpilogueB]
-  · rf_norm [swarEpilogueB]
-  · rf_norm [swarEpilogueB]
-  · rf_norm [swarEpilogueB]
-  · rf_norm [swarEpilogueB, unpackSignedQR, BitVec.zero_add]
-  · rf_norm [swarEpilogueB, unpackSignedQR, BitVec.zero_add]
-  · intro r hr
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (rf_norm [swarEpilogueB])
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun r hr => ?_⟩ <;>
+    first
+    | (rf_norm [swarEpilogueB, unpackSignedQR, BitVec.zero_add]
+       done)
+    | rcases (by simpa using hr : r = .x1 ∨ r = .x2 ∨ r = .x5 ∨ r = .x6 ∨ r = .x7 ∨ r = .x26 ∨
+        r = .x27) with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rf_norm [swarEpilogueB]
 
 /-! ## 3. `divsteps_swar_half` (`0x0008..0x037c`) -/
 
@@ -1057,24 +1026,20 @@ theorem divsteps_n_spec {d : MachineData 32} {tr : LeakTrace 32}
     hr2.trans ((congrArg SwarUnpackState.r hsw2).trans hs2.2.2.2.2)
   have h26 : d2.regs.get .x26 = BitVec.ofInt 32 s1.mat.u := by
     have h := hpres2 .x26 (by simp)
-    dsimp only [divstepsNMidBlock] at h
     rw [h]
-    rf_norm [BitVec.zero_add, hd1u]
+    rf_norm [divstepsNMidBlock, BitVec.zero_add, hd1u]
   have h27 : d2.regs.get .x27 = BitVec.ofInt 32 s1.mat.v := by
     have h := hpres2 .x27 (by simp)
-    dsimp only [divstepsNMidBlock] at h
     rw [h]
-    rf_norm [BitVec.zero_add, hd1v]
+    rf_norm [divstepsNMidBlock, BitVec.zero_add, hd1v]
   have h5 : d2.regs.get .x5 = BitVec.ofInt 32 s1.mat.q := by
     have h := hpres2 .x5 (by simp)
-    dsimp only [divstepsNMidBlock] at h
     rw [h]
-    rf_norm [BitVec.zero_add, hd1q]
+    rf_norm [divstepsNMidBlock, BitVec.zero_add, hd1q]
   have h6 : d2.regs.get .x6 = BitVec.ofInt 32 s1.mat.r := by
     have h := hpres2 .x6 (by simp)
-    dsimp only [divstepsNMidBlock] at h
     rw [h]
-    rf_norm [BitVec.zero_add, hd1r]
+    rf_norm [divstepsNMidBlock, BitVec.zero_add, hd1r]
   have hmul := swarMatMul_bv32_exact s2.mat s1.mat
   have hs32 := divsteps_30_s32_exact m f g
   have hl1 := mDivstep2N_l1_bounds 30 m f g

@@ -89,22 +89,6 @@ theorem evalSigned32_truncate {ws : List (BitVec 32)} {m n : Nat}
       ← Int.natCast_emod, evalWords32_take_mod hmn hn]
   have hmodM : evalSigned32 (ws.take m) % (2 ^ (32 * m) : Int) = (evalWords32 (ws.take m) : Int) :=
     evalSigned32_mod_pow hm1 (by omega)
-  have hneM : ws.take m ≠ [] := by
-    intro h
-    have := congrArg List.length h
-    rw [List.length_take_of_le (by omega)] at this
-    simp at this
-    omega
-  have hneN : ws.take n ≠ [] := by
-    intro h
-    have := congrArg List.length h
-    rw [List.length_take_of_le hn] at this
-    simp at this
-    omega
-  have hMsub := evalSigned32_eq_evalWords32_sub (ws.take m) hneM
-  rw [List.length_take_of_le (by omega)] at hMsub
-  have hMlt := evalWords32_lt_pow (ws.take m)
-  rw [List.length_take_of_le (by omega)] at hMlt
   have hM_rng : -((2 : Int) ^ (32 * m - 1)) ≤ evalSigned32 (ws.take m) ∧
       evalSigned32 (ws.take m) < (2 : Int) ^ (32 * m - 1) := by
     have hM := evalSigned32_take_succ ws (n := m - 1) (by omega)
@@ -138,21 +122,17 @@ theorem evalSigned32_truncate {ws : List (BitVec 32)} {m n : Nat}
     have h := Int.pow_succ (2 : Int) (32 * m - 1)
     rw [Nat.succ_eq_add_one, Nat.sub_add_cancel (by omega)] at h
     omega
-  have hdiff0 : (evalSigned32 (ws.take m) - evalSigned32 (ws.take n)) % (2 ^ (32 * m) : Int) =
-    0 := by
-    rw [Int.sub_emod, hmodM, hmodN, Int.sub_self, Int.zero_emod]
   have hdvdD : (2 ^ (32 * m) : Int) ∣ (evalSigned32 (ws.take m) - evalSigned32 (ws.take n)) :=
-    Int.dvd_of_emod_eq_zero hdiff0
+    Int.dvd_of_emod_eq_zero (by rw [Int.sub_emod, hmodM, hmodN, Int.sub_self, Int.zero_emod])
   rcases hdvdD with ⟨q, hq⟩
+  have hpos2 : (0 : Int) ≤ (2 : Int) ^ (32 * m) := Int.pow_nonneg (by decide)
   have hq0 : q = 0 := by
     rcases (by omega : q ≤ -1 ∨ q = 0 ∨ 1 ≤ q) with h1 | h0 | h1
-    · have := Int.mul_le_mul_of_nonneg_left h1 (Int.pow_nonneg (n := (2 : Int)) (m := 32 * m) (by
-      decide))
+    · have := Int.mul_le_mul_of_nonneg_left h1 hpos2
       simp only [Int.mul_neg, Int.mul_one] at this
       omega
     · exact h0
-    · have := Int.mul_le_mul_of_nonneg_left h1 (Int.pow_nonneg (n := (2 : Int)) (m := 32 * m) (by
-      decide))
+    · have := Int.mul_le_mul_of_nonneg_left h1 hpos2
       simp only [Int.mul_one] at this
       omega
   rw [hq0, Int.mul_zero] at hq
@@ -615,24 +595,16 @@ theorem phaseA_toggle_loop {d : MachineData 32} {tr : LeakTrace 32}
     Eventually byteStepCTPure Q ⟨⟨d, Int64.ofNat 0x0e36⟩, tr⟩ := by
   have hro : RodataInv d.dmem :=
     ⟨phaseAFrame stk4 f0Ws f1Ws gWs d0Ws d1Ws eWs metaWs pad1 ⋆ R, fperm% [phaseAFrame] hmem⟩
+  have hToggle : ∀ (c : BitVec 32),
+      (if b % 2 = 0 then 0#32 else c) ^^^ c = if (b + 1) % 2 = 0 then 0#32 else c := by
+    intro c
+    by_cases he : b % 2 = 0
+    · simp [he, show (b + 1) % 2 ≠ 0 by omega]
+    · simp [he, show (b + 1) % 2 = 0 by omega]
   have hfToggle : (if b % 2 = 0 then 0#32 else 36#32) ^^^ (36 : Int64).toBitVec.setWidth 32 =
-      if (b + 1) % 2 = 0 then 0#32 else 36#32 := by
-    by_cases he : b % 2 = 0
-    · have hne : (b + 1) % 2 ≠ 0 := by omega
-      simp only [he, hne, ↓reduceIte]
-      decide
-    · have he1 : (b + 1) % 2 = 0 := by omega
-      simp only [he, he1, ↓reduceIte]
-      decide
+      if (b + 1) % 2 = 0 then 0#32 else 36#32 := hToggle 36#32
   have hdToggle : (if b % 2 = 0 then 0#32 else 32#32) ^^^ (32 : Int64).toBitVec.setWidth 32 =
-      if (b + 1) % 2 = 0 then 0#32 else 32#32 := by
-    by_cases he : b % 2 = 0
-    · have hne : (b + 1) % 2 ≠ 0 := by omega
-      simp only [he, hne, ↓reduceIte]
-      decide
-    · have he1 : (b + 1) % 2 = 0 := by omega
-      simp only [he, he1, ↓reduceIte]
-      decide
+      if (b + 1) % 2 = 0 then 0#32 else 32#32 := hToggle 32#32
   refine phaseA_lw_meta (rd := .x13) (rs1 := .x2) (imm := 208) (i := 1)
     (by decide) (by decide) (by decide) (by
       rw [hsp]
@@ -806,10 +778,6 @@ theorem phaseA_divsteps_header {k b : Nat} {startCyc : BitVec 32}
     subst hpc1Eq
     rw [hstk0] at hdm1
     let stk4' := stk4.set 0 0x0d90#32
-    let Rmeta1 : Mem 32 → Prop :=
-      wordsAt 0x0f00#32 stk4' ⋆ wordsAt 0x0f10#32 f0Ws ⋆ wordsAt 0x0f34#32 f1Ws ⋆
-      wordsAt 0x0f58#32 gWs ⋆ wordsAt 0x0f7c#32 d0Ws ⋆ wordsAt 0x0f9c#32 d1Ws ⋆
-      wordsAt 0x0fbc#32 eWs ⋆ wordsAt 0x0ffc#32 pad1 ⋆ wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R
     obtain ⟨s30, hs30⟩ : ∃ s, s = mDivstep2N 30 ⟨m_b, f_b, g_b, SwarMat.id⟩ := ⟨_, rfl⟩
     rw [← hs30] at hm1 hu1 hv1 hq1 hr1 hl1u hl1q
     have hu1' : d1.regs.get .x8 = BitVec.ofInt 32 s30.mat.u := by rw [← hu1, BitVec.ofInt_toInt]
@@ -897,42 +865,38 @@ theorem phaseA_divsteps_header {k b : Nat} {startCyc : BitVec 32}
       exact ⟨by rf_norm [hu1'], by rf_norm [hv1'],
         huInt, hvInt, hqInt, hrInt, hl1u, hl1q,
         by
-          dsimp only [phaseAFrame, Rmeta1, meta3] at hdm5 ⊢
+          dsimp only [phaseAFrame, meta3] at hdm5 ⊢
           fperm [phaseAFrame] hdm5⟩
     rw [hlk1]
     dsimp only [phaseAHeadLeak]
     simp only [aluBlockLeak, List.append_assoc, List.cons_append, List.nil_append,
       show BitVec.ofNat 32 (4 * 0) = 0#32 from rfl, BitVec.add_zero]
     rfl
-  by_cases he : b % 2 = 0
-  · simp only [he, ↓reduceIte] at hmeta1 hfEv hdivCont ⊢
-    refine pure_step_lw (sz := 2) (rd := .x11) (rs1 := .x11) (imm := 0)
-      (base := 0x0f10#32) (ws := f0Ws)
-      (R := wordsAt 0x0f00#32 stk4 ⋆ wordsAt 0x0f34#32 f1Ws ⋆ wordsAt 0x0f58#32 gWs ⋆
-        wordsAt 0x0f7c#32 d0Ws ⋆ wordsAt 0x0f9c#32 d1Ws ⋆ wordsAt 0x0fbc#32 eWs ⋆
-        wordsAt 0x0fdc#32 metaWs ⋆ wordsAt 0x0ffc#32 pad1 ⋆ wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)
-      (i := 0) (by decide) hro (by decide) (by decide) (by
-        rf_norm [hsp, hmeta1]
-        decide)
-      (by omega) (by omega) (by decide)
-      (fperm% [phaseAFrame] hmem) ?_
-    exact hdivCont (f0Ws[0]'(by omega)) (by
-      rw [← hfEv]
-      exact (evalSigned32_lsb f0Ws ht1pos (by omega)).symm)
-  · simp only [he, ↓reduceIte] at hmeta1 hfEv hdivCont ⊢
-    refine pure_step_lw (sz := 2) (rd := .x11) (rs1 := .x11) (imm := 0)
-      (base := 0x0f34#32) (ws := f1Ws)
-      (R := wordsAt 0x0f00#32 stk4 ⋆ wordsAt 0x0f10#32 f0Ws ⋆ wordsAt 0x0f58#32 gWs ⋆
-        wordsAt 0x0f7c#32 d0Ws ⋆ wordsAt 0x0f9c#32 d1Ws ⋆ wordsAt 0x0fbc#32 eWs ⋆
-        wordsAt 0x0fdc#32 metaWs ⋆ wordsAt 0x0ffc#32 pad1 ⋆ wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)
-      (i := 0) (by decide) hro (by decide) (by decide) (by
-        rf_norm [hsp, hmeta1]
-        decide)
-      (by omega) (by omega) (by decide)
-      (fperm% [phaseAFrame] hmem) ?_
-    exact hdivCont (f1Ws[0]'(by omega)) (by
-      rw [← hfEv]
-      exact (evalSigned32_lsb f1Ws ht1pos (by omega)).symm)
+  let fCurWs := if b % 2 = 0 then f0Ws else f1Ws
+  let fCurPtr : BitVec 32 := if b % 2 = 0 then 0x0f10#32 else 0x0f34#32
+  have hfCurL : fCurWs.length = 9 := by
+    dsimp only [fCurWs]
+    split <;> assumption
+  refine pure_step_lw (sz := 2) (rd := .x11) (rs1 := .x11) (imm := 0)
+    (base := fCurPtr) (ws := fCurWs)
+    (R := wordsAt 0x0f00#32 stk4 ⋆
+      wordsAt (if b % 2 = 0 then 0x0f34#32 else 0x0f10#32) (if b % 2 = 0 then f1Ws else f0Ws) ⋆
+      wordsAt 0x0f58#32 gWs ⋆ wordsAt 0x0f7c#32 d0Ws ⋆ wordsAt 0x0f9c#32 d1Ws ⋆
+      wordsAt 0x0fbc#32 eWs ⋆ wordsAt 0x0fdc#32 metaWs ⋆ wordsAt 0x0ffc#32 pad1 ⋆
+      wordsAt 0x0ecc#32 phaseBRodataWords ⋆ R)
+    (i := 0) (by decide) hro (by decide) (by decide)
+    (by
+      rf_norm [fCurPtr, hsp, hmeta1]
+      split <;> decide)
+    (by omega) (by omega) (by
+      dsimp only [fCurPtr]
+      split <;> decide)
+    (by by_cases he : b % 2 = 0 <;> (simp only [fCurPtr, fCurWs, he, ↓reduceIte]
+                                     exact fperm% [phaseAFrame] hmem))
+    ?_
+  exact hdivCont (fCurWs[0]'(by omega)) (by
+    rw [← hfEv]
+    exact (evalSigned32_lsb fCurWs ht1pos (by omega)).symm)
 
 theorem phaseA_batch_fg_step {k b : Nat} {_startCyc : BitVec 32} {m_b : Int}
     {d : MachineData 32} {tr : LeakTrace 32}
@@ -1273,35 +1237,29 @@ theorem phaseA_batch_fg_step {k b : Nat} {_startCyc : BitVec 32} {m_b : Int}
     rw [huInt, hvInt, hfEv, hgEv, hbr.2.2.2.1] at hEvF
     rw [hqInt, hrInt, hfEv, hgEv, hbr.2.2.2.2.1] at hEvG
     rw [hstk0] at hdm1
-    by_cases he : b % 2 = 0
-    · have hne1 : (b + 1) % 2 ≠ 0 := by omega
-      simp only [fCurPtr, fOutPtr, fCurWs, fOutWs, he, ↓reduceIte] at hfOut' hdm1 hlk1
-      exact hAfterFg d1 tr1 stk4' f0Ws fOut' gWs' hstk' hf0L (hfOut'.trans hf1L) (hg'.trans hgL)
-        hsp1 hu1 hv1 (by
-          simp only [hne1, ↓reduceIte]
-          exact hTrunc fOut' f_n (hfOut'.trans hf1L)
-            hEvF (hbd.2.2 (by omega)).1)
-        (hTrunc gWs' g_n (hg'.trans hgL) hEvG (hbd.2.2 (by omega)).2)
-        (fperm% [phaseAFrame] hdm1)
-        (by
-          rw [hlk1]
-          dsimp only [ptrBlk, aluBlockLeak]
-          simp only [he, ↓reduceIte, List.append_assoc, List.cons_append, List.nil_append]
-          rfl)
-    · have he1 : (b + 1) % 2 = 0 := by omega
-      simp only [fCurPtr, fOutPtr, fCurWs, fOutWs, he, ↓reduceIte] at hfOut' hdm1 hlk1
-      exact hAfterFg d1 tr1 stk4' fOut' f1Ws gWs' hstk' (hfOut'.trans hf0L) hf1L (hg'.trans hgL)
-        hsp1 hu1 hv1 (by
-          simp only [he1, ↓reduceIte]
-          exact hTrunc fOut' f_n (hfOut'.trans hf0L)
-            hEvF (hbd.2.2 (by omega)).1)
-        (hTrunc gWs' g_n (hg'.trans hgL) hEvG (hbd.2.2 (by omega)).2)
-        (fperm% [phaseAFrame] hdm1)
-        (by
-          rw [hlk1]
-          dsimp only [ptrBlk, aluBlockLeak]
-          simp only [he, ↓reduceIte, List.append_assoc, List.cons_append, List.nil_append]
-          rfl)
+    let f0New := if b % 2 = 0 then f0Ws else fOut'
+    let f1New := if b % 2 = 0 then fOut' else f1Ws
+    have hNextEq : (if (b + 1) % 2 = 0 then f0New else f1New) = fOut' := by
+      by_cases he : b % 2 = 0
+      · simp [f0New, f1New, he, show (b + 1) % 2 ≠ 0 by omega]
+      · simp [f0New, f1New, he, show (b + 1) % 2 = 0 by omega]
+    exact hAfterFg d1 tr1 stk4' f0New f1New gWs' hstk'
+      (by by_cases he : b % 2 = 0 <;> simp [f0New, he, hf0L, hfOut'.trans hfOutL])
+      (by by_cases he : b % 2 = 0 <;> simp [f1New, he, hf1L, hfOut'.trans hfOutL])
+      (hg'.trans hgL) hsp1 hu1 hv1
+      (by
+        rw [hNextEq]
+        exact hTrunc fOut' f_n (hfOut'.trans hfOutL) hEvF (hbd.2.2 (by omega)).1)
+      (hTrunc gWs' g_n (hg'.trans hgL) hEvG (hbd.2.2 (by omega)).2)
+      (by
+        by_cases he : b % 2 = 0 <;>
+          (simp only [fCurPtr, fOutPtr, fCurWs, f0New, f1New, he, ↓reduceIte] at hdm1 ⊢
+           exact fperm% [phaseAFrame] hdm1))
+      (by
+        rw [hlk1]
+        dsimp only [ptrBlk, aluBlockLeak, fCurPtr, fOutPtr]
+        simp only [List.append_assoc, List.cons_append, List.nil_append]
+        rfl)
   by_cases hlt8 : (19 - b) / 2 + 3 < 8
   · have hslt : ((BitVec.ofNat 32 (19 - b) >>> 1) + 3#32).slt 8#32 = true := by
       rw [ht1c.1]

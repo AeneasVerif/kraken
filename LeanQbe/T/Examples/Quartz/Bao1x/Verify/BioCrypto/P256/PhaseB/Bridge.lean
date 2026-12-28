@@ -66,16 +66,12 @@ structure PhaseBExec (c₀ : BioCoreState) (sh₀ : BioSharedState)
       then .trapped else .stepped
 
 theorem PhaseBExec.refl (c : BioCoreState) (sh : BioSharedState)
-    (him : PhaseBImemLoaded sh.imems) : PhaseBExec c sh [] c sh [] [] := by
-  refine ⟨CoreIoExec.refl 0 c sh, ?_, (fun _ hk => nomatch hk), ?_, (fun _ hk => nomatch hk)⟩
-  · intro k hk
-    cases k with
-    | zero => exact him
-    | succ _ => simp at hk
-  · intro k hk
-    cases k with
-    | zero => rfl
-    | succ _ => simp at hk
+    (him : PhaseBImemLoaded sh.imems) : PhaseBExec c sh [] c sh [] [] :=
+  ⟨CoreIoExec.refl 0 c sh,
+   (fun k hk => match k, hk with | 0, _ => him),
+   (fun _ hk => nomatch hk),
+   (fun k hk => match k, hk with | 0, _ => rfl),
+   (fun _ hk => nomatch hk)⟩
 
 theorem PhaseBExec.trans {c₀ c₁ c₂ : BioCoreState} {sh₀ sh₁ sh₂ : BioSharedState}
     {clks₁ clks₂ : List (BitVec 30)} {ops₁ ops₂ : List BioIoOp} {pcs₁ pcs₂ : List (BitVec 32)}
@@ -266,44 +262,14 @@ private theorem byteStepCT_fetch_gen {img : ByteArray} {d : MachineData 32} {pc 
   rw [hfd]
   unfold byteStep1 stepB
   unfold fetchDecode at hfd
-  by_cases hin : pcInImage 0#32 img.size pc
-  · simp only [hin, ↓reduceIte] at hfd ⊢
-    by_cases hal : pc.toUInt64.toNat % Config.rv32imc.ialign = 0
-    · simp only [hal, ↓reduceIte] at hfd ⊢
-      by_cases h2 : pc.toUInt64.toNat - (0#32 : BitVec 32).toNat + 2 ≤ img.size
-      · simp only [h2, ↓reduceIte] at hfd ⊢
-        by_cases h32 : ((readU16LE img (pc.toUInt64.toNat -
-          (0#32 : BitVec 32).toNat)).extractLsb' 0 2 == 3#2) = true
-        · simp only [h32, ↓reduceIte] at hfd ⊢
-          by_cases h4 : pc.toUInt64.toNat - (0#32 : BitVec 32).toNat + 4 ≤ img.size
-          · simp only [h4, ↓reduceIte, Config.rv32imc, Config.hasExt32] at hfd ⊢
-            cases hdec : decode32 .RV32
-                (readU32LE img (pc.toUInt64.toNat - (0#32 : BitVec 32).toNat)) with
-            | none =>
-              rw [hdec] at hfd
-              cases hfd
-            | some ins' =>
-              rw [hdec] at hfd
-              cases hfd
-              exact hcont
-          · simp only [h4, ↓reduceIte] at hfd
-            cases hfd
-        · simp only [h32, Bool.false_eq_true, ↓reduceIte, Config.rv32imc] at hfd ⊢
-          cases hdec : decode16 .RV32
-              (readU16LE img (pc.toUInt64.toNat - (0#32 : BitVec 32).toNat)) with
-          | none =>
-            rw [hdec] at hfd
-            cases hfd
-          | some ins' =>
-            rw [hdec] at hfd
-            cases hfd
-            exact hcont
-      · simp only [h2, ↓reduceIte] at hfd
-        cases hfd
-    · simp only [hal, ↓reduceIte] at hfd
-      cases hfd
-  · simp only [hin, ↓reduceIte] at hfd
-    cases hfd
+  dsimp only [Config.rv32imc, Config.hasExt32] at hfd ⊢
+  repeat (split at hfd <;> try cases hfd)
+  all_goals
+    simp only [*, Bool.false_eq_true, ↓reduceIte]
+    first
+    | exact hcont
+    | (split <;> simp_all
+       exact hcont)
 
 /-- Single-step fetch rule for `byteStepCTRo`. -/
 theorem byteStepCTRo_fetch {d : MachineData 32} {pc : Int64} {tr : LeakTrace 32}
@@ -882,21 +848,27 @@ private theorem phaseB_step_precond_of_checked
     have hNextLt4 : (core.pc + BitVec.ofNat 32 d.size + 4#32).toNat < 0x0ecc := by
       rw [hNextEq, BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
       omega
+    have hPres : ∀ (w : BitVec 32) (strb : BitVec 4),
+        bioReadWord32 0 (bioWriteMasked 0 sh
+            ((archEvalRegs 0 core sh env d.instr.op).get rs1 + imm64.toBitVec.setWidth 32) w strb)
+            (core.pc + BitVec.ofNat 32 d.size) =
+          bioReadWord32 0 sh (core.pc + BitVec.ofNat 32 d.size) ∧
+        bioReadWord32 0 (bioWriteMasked 0 sh
+            ((archEvalRegs 0 core sh env d.instr.op).get rs1 + imm64.toBitVec.setWidth 32) w strb)
+            (core.pc + BitVec.ofNat 32 d.size + 2#32) =
+          bioReadWord32 0 sh (core.pc + BitVec.ofNat 32 d.size + 2#32) ∧
+        bioReadWord32 0 (bioWriteMasked 0 sh
+            ((archEvalRegs 0 core sh env d.instr.op).get rs1 + imm64.toBitVec.setWidth 32) w strb)
+            (core.pc + BitVec.ofNat 32 d.size + 4#32) =
+          bioReadWord32 0 sh (core.pc + BitVec.ofNat 32 d.size + 4#32) := fun _ _ =>
+      ⟨bioWriteMasked_local_preserves_low hA' hNextLt0,
+       bioWriteMasked_local_preserves_low hA' hNextLt2,
+       bioWriteMasked_local_preserves_low hA' hNextLt4⟩
     cases k with
-    | sb =>
-      exact ⟨bioWriteMasked_local_preserves_low hA' hNextLt0,
-        bioWriteMasked_local_preserves_low hA' hNextLt2,
-        bioWriteMasked_local_preserves_low hA' hNextLt4⟩
+    | sb | sw => exact hPres _ _
     | sh =>
       unfold bioWriteHalf
-      split <;>
-        exact ⟨bioWriteMasked_local_preserves_low hA' hNextLt0,
-          bioWriteMasked_local_preserves_low hA' hNextLt2,
-          bioWriteMasked_local_preserves_low hA' hNextLt4⟩
-    | sw =>
-      exact ⟨bioWriteMasked_local_preserves_low hA' hNextLt0,
-        bioWriteMasked_local_preserves_low hA' hNextLt2,
-        bioWriteMasked_local_preserves_low hA' hNextLt4⟩
+      split <;> exact hPres _ _
   · intro k rs1 rs2 imm64 hbrOp _
     have hBr : d.instr.op = .BEQ rs1 rs2 (.int64 imm64) ∨
         d.instr.op = .BNE rs1 rs2 (.int64 imm64) ∨
@@ -1072,6 +1044,16 @@ private theorem phaseB_step_extMem_and_precond
           ks.data.regs.get dst.base := by
         have hsrc : opSrcRegs d.instr.op = (some dst.base, some rs2) := by
           rcases hst with h | h | h <;> simp [h, opSrcRegs]
+        have hget1 : (if dst.base.toNat ≥ 16 then
+            core.regs.toRegFile.set dst.base (readBioReg 0 core sh env dst.base)
+          else core.regs.toRegFile).get dst.base = ks.data.regs.get dst.base := by
+          by_cases h16 : dst.base.toNat ≥ 16
+          · have hne0 : dst.base ≠ .x0 := fun h => by
+              rw [h] at h16
+              exact absurd h16 (by decide)
+            rw [ite_eq_left h16, RegFile.get_set_same _ hne0, hReadSc dst.base hbaseSc]
+          · rw [ite_eq_right h16, BioRegs.toRegFile_get_lt16 _ (by omega),
+              (hrel.regsEq dst.base (by omega)).symm]
         unfold archEvalRegs
         rw [hsrc]
         dsimp only
@@ -1081,27 +1063,14 @@ private theorem phaseB_step_extMem_and_precond
           · have hne0 : dst.base ≠ .x0 := fun h => by
               rw [h] at h16
               exact absurd h16 (by decide)
-            rw [ite_eq_left h16, ite_eq_left h16, RegFile.get_set_same _ hne0,
-              hReadSc dst.base hbaseSc]
+            rw [ite_eq_left h16, RegFile.get_set_same _ hne0, hReadSc dst.base hbaseSc]
           · rw [ite_eq_right h16, ite_eq_right h16, BioRegs.toRegFile_get_lt16 _ (by omega),
               (hrel.regsEq dst.base (by omega)).symm]
         · by_cases h16_2 : rs2.toNat ≥ 16
           · rw [ite_eq_left h16_2, RegFile.get_set_of_ne _ heq]
-            by_cases h16_1 : dst.base.toNat ≥ 16
-            · have hne0 : dst.base ≠ .x0 := fun h => by
-                rw [h] at h16_1
-                exact absurd h16_1 (by decide)
-              rw [ite_eq_left h16_1, RegFile.get_set_same _ hne0, hReadSc dst.base hbaseSc]
-            · rw [ite_eq_right h16_1, BioRegs.toRegFile_get_lt16 _ (by omega),
-                (hrel.regsEq dst.base (by omega)).symm]
+            exact hget1
           · rw [ite_eq_right h16_2]
-            by_cases h16_1 : dst.base.toNat ≥ 16
-            · have hne0 : dst.base ≠ .x0 := fun h => by
-                rw [h] at h16_1
-                exact absurd h16_1 (by decide)
-              rw [ite_eq_left h16_1, RegFile.get_set_same _ hne0, hReadSc dst.base hbaseSc]
-            · rw [ite_eq_right h16_1, BioRegs.toRegFile_get_lt16 _ (by omega),
-                (hrel.regsEq dst.base (by omega)).symm]
+            exact hget1
       have hpcSetW : ks.pc.toBitVec.setWidth 32 = core.pc := by
         rw [hrel.pcEq]
         wnf_omega

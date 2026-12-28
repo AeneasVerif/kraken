@@ -300,6 +300,11 @@ private theorem mn_sub_borrow_step (a b : BitVec 32) :
       show (0#32 : BitVec 32).toNat = 0 from rfl]
     omega
 
+private theorem bv32_bit_toInt (b : Bool) :
+    (if b then 1#32 else 0#32).toInt = ((if b then 1#32 else 0#32).toNat : Int) ∧
+    (if b then 1#32 else 0#32).toNat ≤ 1 := by
+  cases b <;> decide
+
 private theorem mn_l4_exact (c t4 m : BitVec 32) :
     let s1 := c + t4
     let c1 : BitVec 32 := if s1.ult c then 1#32 else 0#32
@@ -312,20 +317,9 @@ private theorem mn_l4_exact (c t4 m : BitVec 32) :
   dsimp only
   have ha := u32_add_carry_spec c t4
   have hs := mn_sub_borrow_step (c + t4) m
-  have hc1N : (if (c + t4).ult c then 1#32 else 0#32).toInt =
-      ((if (c + t4).ult c then 1#32 else 0#32).toNat : Int) := by split <;> decide
-  have hb1N : (if (c + t4).ult m then 1#32 else 0#32).toInt =
-      ((if (c + t4).ult m then 1#32 else 0#32).toNat : Int) := by split <;> decide
-  have hc1B : (if (c + t4).ult c then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hb1B : (if (c + t4).ult m then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hsub := bv32_toInt_sub_small
-    (if (c + t4).ult c then 1#32 else 0#32) (if (c + t4).ult m then 1#32 else 0#32)
-    (by
-      rw [hc1N, hb1N]
-      omega) (by
-        rw [hc1N, hb1N]
-        omega)
-  rw [hsub, hc1N, hb1N]
+  have ⟨hc1N, hc1B⟩ := bv32_bit_toInt ((c + t4).ult c)
+  have ⟨hb1N, hb1B⟩ := bv32_bit_toInt ((c + t4).ult m)
+  rw [bv32_toInt_sub_small _ _ (by omega) (by omega), hc1N, hb1N]
   omega
 
 private theorem mn_signed_add_exact (c t : BitVec 32) (_hc : c.toInt.natAbs ≤ 2) :
@@ -341,16 +335,8 @@ private theorem mn_signed_add_exact (c t : BitVec 32) (_hc : c.toInt.natAbs ≤ 
   have hcLt := c.isLt
   have htLt := t.isLt
   have hsLt := (c + t).isLt
-  have hc1N : (if (c + t).ult c then 1#32 else 0#32).toInt =
-      ((if (c + t).ult c then 1#32 else 0#32).toNat : Int) := by split <;> decide
-  have hc1B : (if (c + t).ult c then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hadd := bv32_toInt_add_small (c.sshiftRight 31) (if (c + t).ult c then 1#32 else 0#32)
-    (by
-      rw [hc1N]
-      split at hsr <;> omega) (by
-        rw [hc1N]
-        split at hsr <;> omega)
-  rw [hadd, hc1N]
+  have ⟨hc1N, hc1B⟩ := bv32_bit_toInt ((c + t).ult c)
+  rw [bv32_toInt_add_small _ _ (by split at hsr <;> omega) (by split at hsr <;> omega), hc1N]
   split at hsr <;> split at hcC <;> omega
 
 private theorem mn_signed_add_plus_m (c t m : BitVec 32) (hc : c.toInt.natAbs ≤ 2) :
@@ -367,17 +353,8 @@ private theorem mn_signed_add_plus_m (c t m : BitVec 32) (hc : c.toInt.natAbs �
   dsimp only at h1
   have h2 := u32_add_carry_spec m (c + t)
   rw [BitVec.add_comm m (c + t)] at h2
-  have hc2N : (if (c + t + m).ult m then 1#32 else 0#32).toInt =
-      ((if (c + t + m).ult m then 1#32 else 0#32).toNat : Int) := by split <;> decide
-  have hc2B : (if (c + t + m).ult m then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hadd := bv32_toInt_add_small (c.sshiftRight 31 + (if (c + t).ult c then 1#32 else 0#32))
-    (if (c + t + m).ult m then 1#32 else 0#32)
-    (by
-      rw [hc2N]
-      omega) (by
-        rw [hc2N]
-        omega)
-  rw [hadd, hc2N]
+  have ⟨hc2N, hc2B⟩ := bv32_bit_toInt ((c + t + m).ult m)
+  rw [bv32_toInt_add_small _ _ (by omega) (by omega), hc2N]
   omega
 
 private theorem mn_signed_add_minus_m (c t m : BitVec 32) (hc : c.toInt.natAbs ≤ 2) :
@@ -393,17 +370,8 @@ private theorem mn_signed_add_minus_m (c t m : BitVec 32) (hc : c.toInt.natAbs �
   have h1 := mn_signed_add_exact c t hc
   dsimp only at h1
   have h2 := mn_sub_borrow_step (c + t) m
-  have hb2N : (if (c + t).ult m then 1#32 else 0#32).toInt =
-      ((if (c + t).ult m then 1#32 else 0#32).toNat : Int) := by split <;> decide
-  have hb2B : (if (c + t).ult m then 1#32 else 0#32).toNat ≤ 1 := by split <;> decide
-  have hsub := bv32_toInt_sub_small (c.sshiftRight 31 + (if (c + t).ult c then 1#32 else 0#32))
-    (if (c + t).ult m then 1#32 else 0#32)
-    (by
-      rw [hb2N]
-      omega) (by
-        rw [hb2N]
-        omega)
-  rw [hsub, hb2N]
+  have ⟨hb2N, hb2B⟩ := bv32_bit_toInt ((c + t).ult m)
+  rw [bv32_toInt_sub_small _ _ (by omega) (by omega), hb2N]
   omega
 
 private theorem n256_sparse_identity :
@@ -583,54 +551,26 @@ private theorem mn_red_dense_step {i : Nat} {m n_i t_i c_in : BitVec 32}
       (sh'.fifos.get 0).entries = f0rest ++ [u] ∧
       (∀ f : FifoId, f ≠ 0 → sh'.fifos.get f = sh.fifos.get f) := by
   let off := 0x0b06 + 0x20 * (i - 1)
-  have hcpc := corePc_of_rel_ofNat (by omega) hrel hpc
-  have hpop := fun clk => phaseB_step_add_fifoPop (off := off) (sz := 4)
-    (rd := .x3) (rs1 := .x15) (fid := 0) (v := t_i) (rest := f0rest)
-    clk hrel hro hcpc hchkPop (by decide) (by decide) (by decide) hf0
-  obtain ⟨_, hrel1, hro1, hf0_1, hfo_1⟩ := hpop 0#30
-  have hExec1 := phaseB_single_any (fun clk => (hpop clk).1)
-  have hev2 : Eventually byteStepCTPure
-      (fun st => st.ms.pc = Int64.ofNat (off + 0x0a) ∧
-        (st.ms.data.dmem = ks.data.dmem ∧
-         st.ms.data.regs = evalAluBlock (off + 4) mnRDensePre
-           (ks.data.regs.set .x3 (ks.data.regs.get .x15 + t_i))) ∧
-        st.leak = aluBlockLeak (off + 4) mnRDensePre)
-      ⟨{ data := { ks.data with regs := ks.data.regs.set .x3 (ks.data.regs.get .x15 + t_i) },
-         pc := Int64.ofNat (off + 4) }, []⟩ := by
-    refine aluBlockPure_sound (block := mnRDensePre) hro1 hblkPre ?_
-    rw [show blockBytes mnRDensePre = 6 by decide, show off + 4 + 6 = off + 0x0a by omega]
-    exact .done _ ⟨rfl, ⟨rfl, rfl⟩, rfl⟩
-  have hks1pc : Int64.ofBitVec ((BitVec.ofNat 32 (off + 4)).zeroExtend 64) =
-    Int64.ofNat (off + 4) :=
-    int64_ofBitVec_zeroExtend_ofNat (by omega)
-  obtain ⟨core2, sh2, ks2, hExec2, hrel2, hloc2, hro2, hpc2, ⟨hdm2, hrf2⟩, hfif2, _, _⟩ :=
-    phaseB_pure_lift (rel_pc_cast hks1pc hrel1) hloc hro1 hev2
-  dsimp only at hdm2 hrf2
-  have hcpc2 := corePc_of_rel_ofNat (by omega) hrel2 hpc2
-  have hf0_2 : (sh2.fifos.get 0).writable = true :=
-    fifo_writable_of_lt (by
-      rw [hfif2, hf0_1, hflen]
-      decide)
-  have hpush := fun clk => phaseB_step_cmv_fifoPush (off := off + 0x0a) (sz := 2)
-    (fid := 0) (rs := .x3) clk hrel2 hro2 hcpc2 hchkPush (by decide) hf0_2
-  obtain ⟨_, hrel3, hro3, hf0_3, hfo_3⟩ := hpush 0#30
-  have hExec3 := phaseB_single_any (fun clk => (hpush clk).1)
-  have hev4 : Eventually byteStepCTPure
-      (fun st => st.ms.pc = Int64.ofNat (off + 0x16) ∧
-        (st.ms.data.dmem = ks2.data.dmem ∧
-         st.ms.data.regs = evalAluBlock (off + 0x0c) mnRDensePost ks2.data.regs) ∧
-        st.leak = aluBlockLeak (off + 0x0c) mnRDensePost)
-      ⟨{ data := ks2.data, pc := Int64.ofNat (off + 0x0c) }, []⟩ := by
-    refine aluBlockPure_sound (block := mnRDensePost) hro3 hblkPost ?_
-    rw [show blockBytes mnRDensePost = 10 by decide, show off + 0x0c + 10 = off + 0x16 by omega]
-    exact .done _ ⟨rfl, ⟨rfl, rfl⟩, rfl⟩
-  have hks3pc : Int64.ofBitVec ((BitVec.ofNat 32 (off + 0x0a + 2)).zeroExtend 64) =
-      Int64.ofNat (off + 0x0c) := by
-    rw [show off + 0x0a + 2 = off + 0x0c by omega]
-    exact int64_ofBitVec_zeroExtend_ofNat (by omega)
-  obtain ⟨core4, sh4, ks4, hExec4, hrel4, hloc4, hro4, hpc4, ⟨hdm4, hrf4⟩, hfif4, _, _⟩ :=
-    phaseB_pure_lift (rel_pc_cast hks3pc hrel3) hloc2 hro3 hev4
-  dsimp only at hdm4 hrf4
+  obtain ⟨core1, sh1, ks1, hExec1, hrel1, hloc1, hro1, hpc1, hdm1, hrf1, hf0_1, hfo_1⟩ :=
+    phaseB_pop_ex (off := off) (sz := 4) (rd := .x3) (rs1 := .x15) (fid := 0)
+      (v := t_i) (rest := f0rest) hrel hloc hro hpc (by omega) hchkPop
+      (by decide) (by decide) (by decide) hf0
+  obtain ⟨core2, sh2, ks2, hExec2, hrel2, hloc2, hro2, hpc2, hdm2, hrf2, hfif2⟩ :=
+    phaseB_alu_ex (block := mnRDensePre) hrel1 hloc1 hro1 hpc1 hblkPre
+  have hpc2' : ks2.pc = Int64.ofNat (off + 0x0a) := by
+    rw [hpc2, show blockBytes mnRDensePre = 6 by decide, show off + 4 + 6 = off + 0x0a by omega]
+  obtain ⟨core3, sh3, ks3, hExec3, hrel3, hloc3, hro3, hpc3, hdm3, hrf3, hf0_3, hfo_3⟩ :=
+    phaseB_push_ex (off := off + 0x0a) (sz := 2) (fid := 0) (rs := .x3) hrel2 hloc2 hro2 hpc2'
+      (by omega) hchkPush (by decide) (fifo_writable_of_lt (by
+        rw [hfif2, hf0_1, hflen]
+        decide))
+  have hpc3' : ks3.pc = Int64.ofNat (off + 0x0c) := by
+    rw [hpc3, show off + 0x0a + 2 = off + 0x0c by omega]
+  obtain ⟨core4, sh4, ks4, hExec4, hrel4, hloc4, hro4, hpc4, hdm4, hrf4, hfif4⟩ :=
+    phaseB_alu_ex (block := mnRDensePost) hrel3 hloc3 hro3 hpc3' hblkPost
+  have hpc4' : ks4.pc = Int64.ofNat (off + 0x16) := by
+    rw [hpc4, show blockBytes mnRDensePost = 10 by decide,
+      show off + 0x0c + 10 = off + 0x16 by omega]
   have hExecAll := phaseB_seq (phaseB_seq (phaseB_seq hExec1 hExec2) hExec3) hExec4
   have hpcsEq : [BitVec.ofNat 32 off] ++ fetchPcsOfLeak (aluBlockLeak (off + 4) mnRDensePre) ++
       [BitVec.ofNat 32 (off + 0x0a)] ++ fetchPcsOfLeak (aluBlockLeak (off + 0x0c) mnRDensePost) =
@@ -643,49 +583,27 @@ private theorem mn_red_dense_step {i : Nat} {m n_i t_i c_in : BitVec 32}
       show off + 0x0c + 4 + 4 = off + 0x14 by omega]
   rw [hpcsEq] at hExecAll
   have huEq : ks2.data.regs.get .x3 = m * n_i + t_i + c_in := by
-    rw [hrf2]
+    rw [hrf2, hrf1]
     rf_norm [mnRDensePre, h15, h5]
   have hcEq : ks4.data.regs.get .x5 = rvMulhu m n_i +
       (if (m * n_i + t_i).ult (m * n_i) then 1#32 else 0#32) +
       (if (m * n_i + t_i + c_in).ult c_in then 1#32 else 0#32) := by
-    rw [hrf4, hrf2]
+    rw [hrf4, hrf3, hrf2, hrf1]
     rf_norm [mnRDensePost, mnRDensePre, h9, h15, h5]
+  have hPres : ∀ r : Reg, r = .x1 ∨ r = .x2 ∨ r = .x6 ∨ r = .x7 ∨ r = .x8 ∨ r = .x10 ∨
+      r = .x11 ∨ r = .x12 ∨ r = .x14 ∨ r = .x26 ∨ r = .x27 →
+      ks4.data.regs.get r = ks.data.regs.get r := by
+    intro r hr
+    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (
+      rw [hrf4, hrf3, hrf2, hrf1]
+      rf_norm [mnRDensePost, mnRDensePre])
   refine ⟨core4, sh4, ks4, _, ks2.data.regs.get .x3, ks4.data.regs.get .x5,
-    hExecAll, hrel4, hloc4, hro4, hpc4, hdm4.trans hdm2,
+    hExecAll, hrel4, hloc4, hro4, hpc4', by rw [hdm4, hdm3, hdm2, hdm1],
+    hPres .x1 (by simp), hPres .x2 (by simp), hPres .x6 (by simp), hPres .x7 (by simp),
+    (hPres .x8 (by simp)).trans h8, hPres .x10 (by simp), hPres .x11 (by simp),
+    (hPres .x12 (by simp)).trans h12, hPres .x14 (by simp), hPres .x26 (by simp),
+    hPres .x27 (by simp), rfl,
     by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre],
-    by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre],
-    by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre],
-    by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre],
-    by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre, h8],
-    by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre],
-    by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre],
-    by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre, h12],
-    by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre],
-    by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre],
-    by
-      rw [hrf4, hrf2]
-      rf_norm [mnRDensePost, mnRDensePre],
-    rfl, by
       rw [huEq, hcEq]
       exact mn_dense_step_exact m n_i t_i c_in,
     by rw [hfif4, hf0_3, hfif2, hf0_1],
@@ -770,43 +688,18 @@ private theorem mn_red_load_mul {i : Nat} {m : BitVec 32}
       fetchPcsOfLeak, show off + 2 + 4 = off + 6 by omega]
   rw [hpcsEq] at hExec
   have hnEq := phaseBRodata_n_idx i (by omega)
+  have hPres : ∀ r : Reg, r = .x1 ∨ r = .x2 ∨ r = .x5 ∨ r = .x6 ∨ r = .x7 ∨ r = .x8 ∨
+      r = .x10 ∨ r = .x11 ∨ r = .x12 ∨ r = .x14 ∨ r = .x26 ∨ r = .x27 →
+      ks'.data.regs.get r = ks.data.regs.get r := by
+    intro r hr
+    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (
+      rw [hrf']
+      rf_norm [mnR0C])
   refine ⟨core', sh', ks', hExec, hrel', hloc', hro1, hpc', hdm',
-    by
-      rw [hrf']
-      rf_norm [mnR0C],
-    by
-      rw [hrf']
-      rf_norm [mnR0C],
-    by
-      rw [hrf']
-      rf_norm [mnR0C],
-    by
-      rw [hrf']
-      rf_norm [mnR0C],
-    by
-      rw [hrf']
-      rf_norm [mnR0C],
-    by
-      rw [hrf']
-      rf_norm [mnR0C, h8],
-    by
-      rw [hrf']
-      rf_norm [mnR0C],
-    by
-      rw [hrf']
-      rf_norm [mnR0C],
-    by
-      rw [hrf']
-      rf_norm [mnR0C, h12],
-    by
-      rw [hrf']
-      rf_norm [mnR0C],
-    by
-      rw [hrf']
-      rf_norm [mnR0C],
-    by
-      rw [hrf']
-      rf_norm [mnR0C],
+    hPres .x1 (by simp), hPres .x2 (by simp), hPres .x5 (by simp), hPres .x6 (by simp),
+    hPres .x7 (by simp), (hPres .x8 (by simp)).trans h8, hPres .x10 (by simp),
+    hPres .x11 (by simp), (hPres .x12 (by simp)).trans h12, hPres .x14 (by simp),
+    hPres .x26 (by simp), hPres .x27 (by simp),
     by
       rw [hrf']
       rf_norm [mnR0C, h8]
@@ -873,40 +766,29 @@ private theorem mn_red_1step_dense {core : BioCoreState} {sh : BioSharedState}
   have hev0 : Eventually byteStepCTPure
       (fun st => st.ms.pc = Int64.ofNat 0x0b06 ∧
         (st.ms.data.dmem = ks.data.dmem ∧
-         st.ms.data.regs.get .x1 = ks.data.regs.get .x1 ∧
-         st.ms.data.regs.get .x2 = ks.data.regs.get .x2 ∧
-         st.ms.data.regs.get .x6 = ks.data.regs.get .x6 ∧
-         st.ms.data.regs.get .x7 = retPc ∧
+         (∀ r : Reg, r = .x1 ∨ r = .x2 ∨ r = .x6 ∨ r = .x7 ∨ r = .x10 ∨ r = .x11 ∨
+            r = .x14 ∨ r = .x26 ∨ r = .x27 → st.ms.data.regs.get r = ks.data.regs.get r) ∧
          st.ms.data.regs.get .x8 = m ∧
-         st.ms.data.regs.get .x10 = t9 ∧
-         st.ms.data.regs.get .x11 = ks.data.regs.get .x11 ∧
          st.ms.data.regs.get .x12 = 0x0edc#32 ∧
-         st.ms.data.regs.get .x14 = 0xee00bc4f#32 ∧
-         st.ms.data.regs.get .x26 = ks.data.regs.get .x26 ∧
-         st.ms.data.regs.get .x27 = t8 ∧
          st.ms.data.regs.get .x5 = c0 ∧
          st.ms.data.regs.get .x15 = m * (phaseBNWords[1]'(by decide)) ∧
          st.ms.data.regs.get .x9 = rvMulhu m (phaseBNWords[1]'(by decide))) ∧
         st.leak = L0)
       ⟨{ data := { ks.data with regs := ks.data.regs.set .x13 (ks.data.regs.get .x0 + t0) },
          pc := Int64.ofNat 0x0ae2 }, []⟩ := by
+    let Pres (rf : RegFile 32) : Prop :=
+      ∀ r : Reg, r = .x1 ∨ r = .x2 ∨ r = .x6 ∨ r = .x7 ∨ r = .x10 ∨ r = .x11 ∨
+        r = .x14 ∨ r = .x26 ∨ r = .x27 → rf.get r = ks.data.regs.get r
     refine aluBlockPure_bindM (block := mnR0A) hro0' (by decide)
-      (P := fun rf => rf.get .x1 = ks.data.regs.get .x1 ∧ rf.get .x2 = ks.data.regs.get .x2 ∧
-        rf.get .x6 = ks.data.regs.get .x6 ∧ rf.get .x7 = retPc ∧ rf.get .x8 = m ∧
-        rf.get .x10 = t9 ∧ rf.get .x11 = ks.data.regs.get .x11 ∧ rf.get .x12 = 0x0edc#32 ∧
-        rf.get .x13 = t0 ∧ rf.get .x14 = 0xee00bc4f#32 ∧ rf.get .x26 = ks.data.regs.get .x26 ∧
-        rf.get .x27 = t8)
-      ⟨by rf_norm [mnR0A], by rf_norm [mnR0A],
-       by rf_norm [mnR0A], by rf_norm [mnR0A, h7],
+      (P := fun rf => Pres rf ∧ rf.get .x8 = m ∧ rf.get .x12 = 0x0edc#32 ∧ rf.get .x13 = t0)
+      ⟨fun r hr => by rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        rf_norm [mnR0A],
        by rf_norm [mnR0A, m, BitVec.zero_add, h14],
-       by rf_norm [mnR0A, h10], by rf_norm [mnR0A],
        by
          rf_norm [mnR0A]
          decide,
-       by rf_norm [mnR0A, BitVec.zero_add],
-       by rf_norm [mnR0A, h14], by rf_norm [mnR0A],
-       by rf_norm [mnR0A, h27]⟩
-      fun rfA ⟨hA1, hA2, hA6, hA7, hA8, hA10, hA11, hA12, hA13, hA14, hA26, hA27⟩ => ?_
+       by rf_norm [mnR0A, BitVec.zero_add]⟩
+      fun rfA ⟨hAP, hA8, hA12, hA13⟩ => ?_
     rw [show blockBytes mnR0A = 12 by decide]
     refine pure_step_lw (sz := 4) (rd := .x15) (rs1 := .x12) (imm := 0)
       (base := 0x0ecc#32) (ws := phaseBRodataWords) (R := Rro) (i := 4)
@@ -915,21 +797,16 @@ private theorem mn_red_1step_dense {core : BioCoreState} {sh : BioSharedState}
         rw [hA12]
         decide) (by decide) (by decide) (by decide) hsep ?_
     refine aluBlockPure_bindM (block := mnR0B) hro0' (by decide)
-      (P := fun rf => rf.get .x1 = ks.data.regs.get .x1 ∧ rf.get .x2 = ks.data.regs.get .x2 ∧
-        rf.get .x6 = ks.data.regs.get .x6 ∧ rf.get .x7 = retPc ∧ rf.get .x8 = m ∧
-        rf.get .x10 = t9 ∧ rf.get .x11 = ks.data.regs.get .x11 ∧ rf.get .x12 = 0x0edc#32 ∧
-        rf.get .x14 = 0xee00bc4f#32 ∧ rf.get .x26 = ks.data.regs.get .x26 ∧
-        rf.get .x27 = t8 ∧ rf.get .x5 = c0)
-      ⟨by rf_norm [mnR0B, hA1], by rf_norm [mnR0B, hA2],
-       by rf_norm [mnR0B, hA6], by rf_norm [mnR0B, hA7],
-       by rf_norm [mnR0B, hA8], by rf_norm [mnR0B, hA10],
-       by rf_norm [mnR0B, hA11], by rf_norm [mnR0B, hA12],
-       by rf_norm [mnR0B, hA14], by rf_norm [mnR0B, hA26],
-       by rf_norm [mnR0B, hA27],
+      (P := fun rf => Pres rf ∧ rf.get .x8 = m ∧ rf.get .x12 = 0x0edc#32 ∧ rf.get .x5 = c0)
+      ⟨fun r hr => by
+        rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          (rf_norm [mnR0B]
+           exact hAP _ (by simp)),
+       by rf_norm [mnR0B, hA8], by rf_norm [mnR0B, hA12],
        by
          rf_norm [mnR0B, c0, hA8, hA13]
          rfl⟩
-      fun rfB ⟨hB1, hB2, hB6, hB7, hB8, hB10, hB11, hB12, hB14, hB26, hB27, hB5⟩ => ?_
+      fun rfB ⟨hBP, hB8, hB12, hB5⟩ => ?_
     rw [show blockBytes mnR0B = 10 by decide]
     refine pure_step_lw (sz := 2) (rd := .x13) (rs1 := .x12) (imm := 4)
       (base := 0x0ecc#32) (ws := phaseBRodataWords) (R := Rro) (i := 5)
@@ -939,33 +816,35 @@ private theorem mn_red_1step_dense {core : BioCoreState} {sh : BioSharedState}
         decide) (by decide) (by decide) (by decide) hsep ?_
     refine aluBlockPure_sound (block := mnR0C) hro0' (by decide) ?_
     rw [show blockBytes mnR0C = 8 by decide]
-    refine .done _ ⟨rfl, ⟨rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-    · rf_norm [mnR0C, hB1]
-    · rf_norm [mnR0C, hB2]
-    · rf_norm [mnR0C, hB6]
-    · rf_norm [mnR0C, hB7]
-    · rf_norm [mnR0C, hB8]
-    · rf_norm [mnR0C, hB10]
-    · rf_norm [mnR0C, hB11]
-    · rf_norm [mnR0C, hB12]
-    · rf_norm [mnR0C, hB14]
-    · rf_norm [mnR0C, hB26]
-    · rf_norm [mnR0C, hB27]
-    · rf_norm [mnR0C, hB5]
-    · rf_norm [mnR0C, hB8]
-      rfl
-    · rf_norm [mnR0C, hB8]
-      rfl
-    · dsimp only [L0]
-      simp only [List.append_assoc, List.cons_append, List.nil_append]
+    refine .done _ ⟨rfl, ⟨rfl,
+      fun r hr => by
+        rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+          (rf_norm [mnR0C]
+           exact hBP _ (by simp)),
+      by rf_norm [mnR0C, hB8], by rf_norm [mnR0C, hB12], by rf_norm [mnR0C, hB5],
+      by
+        rf_norm [mnR0C, hB8]
+        rfl,
+      by
+        rf_norm [mnR0C, hB8]
+        rfl⟩,
+      by
+        dsimp only [L0]
+        simp only [List.append_assoc, List.cons_append, List.nil_append]⟩
   have hks0pc : Int64.ofBitVec ((BitVec.ofNat 32 (0x0ae0 + 2)).zeroExtend 64) =
       Int64.ofNat 0x0ae2 := by decide
   obtain ⟨core0', sh0', ks0', hExec0', hrel0', hloc0', hro0'', hpc0',
-    ⟨hdm0', hr0_1, hr0_2, hr0_6, hr0_7, hr0_8, hr0_10, hr0_11, hr0_12, hr0_14, hr0_26, hr0_27,
-     hr0_5, hr0_15, hr0_9⟩, hfif0', _, _⟩ :=
+    ⟨hdm0', hr0P, hr0_8, hr0_12, hr0_5, hr0_15, hr0_9⟩, hfif0', _, _⟩ :=
     phaseB_pure_lift (rel_pc_cast hks0pc hrel0) hloc hro0' hev0
-  dsimp only at hdm0' hr0_1 hr0_2 hr0_6 hr0_7 hr0_8 hr0_10 hr0_11 hr0_12 hr0_14 hr0_26 hr0_27
-  dsimp only at hr0_5 hr0_15 hr0_9
+  dsimp only at hdm0' hr0P hr0_8 hr0_12 hr0_5 hr0_15 hr0_9
+  have hr0_1 := hr0P .x1 (by simp)
+  have hr0_2 := hr0P .x2 (by simp)
+  have hr0_7 := (hr0P .x7 (by simp)).trans h7
+  have hr0_10 := (hr0P .x10 (by simp)).trans h10
+  have hr0_11 := hr0P .x11 (by simp)
+  have hr0_14 := (hr0P .x14 (by simp)).trans h14
+  have hr0_26 := hr0P .x26 (by simp)
+  have hr0_27 := (hr0P .x27 (by simp)).trans h27
   obtain ⟨core1a, sh1a, ks1a, ops1a, u0, c1, hEx1a, hrel1a, hloc1a, hro1a, hpc1a, hdm1a,
     h1a_1, h1a_2, _, h1a_7, h1a_8, h1a_10, h1a_11, h1a_12, h1a_14, h1a_26, h1a_27, h1a_5,
     hEq1, hf0_1a, hfo_1a⟩ :=
@@ -1040,23 +919,7 @@ private theorem mn_red_1step_dense {core : BioCoreState} {sh : BioSharedState}
     have h3I : (u2.toNat : Int) + (2 ^ 32 : Int) * (c3.toNat : Int) =
         (t3.toNat : Int) + (m.toNat : Int) * ((phaseBNWords[3]'(by decide)).toNat : Int) +
         (c2.toNat : Int) := by exact_mod_cast hEq3
-    have p32 : (2 : Int) ^ 64 = (2 ^ 32 : Int) * (2 ^ 32 : Int) := by decide
-    have p64 : (2 : Int) ^ 96 = (2 ^ 64 : Int) * (2 ^ 32 : Int) := by decide
-    have p96 : (2 : Int) ^ 128 = (2 ^ 96 : Int) * (2 ^ 32 : Int) := by decide
-    have m1 := congrArg ((2 ^ 32 : Int) * ·) h1I
-    have m2 := congrArg ((2 ^ 64 : Int) * ·) h2I
-    have m3 := congrArg ((2 ^ 96 : Int) * ·) h3I
-    simp only [Int.mul_add, ← Int.mul_assoc, ← p32, ← p64, ← p96] at m1 m2 m3 ⊢
-    have s1 : (2 ^ 32 : Int) * (m.toNat : Int) * ((phaseBNWords[1]'(by decide)).toNat : Int) =
-        (m.toNat : Int) * (2 ^ 32 : Int) * ((phaseBNWords[1]'(by decide)).toNat : Int) := by ac_rfl
-    have s2 : (2 ^ 64 : Int) * (m.toNat : Int) * ((phaseBNWords[2]'(by decide)).toNat : Int) =
-        (m.toNat : Int) * (2 ^ 64 : Int) * ((phaseBNWords[2]'(by decide)).toNat : Int) := by ac_rfl
-    have s3 : (2 ^ 96 : Int) * (m.toNat : Int) * ((phaseBNWords[3]'(by decide)).toNat : Int) =
-        (m.toNat : Int) * (2 ^ 96 : Int) * ((phaseBNWords[3]'(by decide)).toNat : Int) := by ac_rfl
-    rw [s1] at m1
-    rw [s2] at m2
-    rw [s3] at m3
-    omega
+    grobner
   exact ⟨core3, sh3, ks3, _, u0, u1, u2, c3, hExecD, hrel3, hloc3, hro3, hpc3,
     hdm3.trans (hdm2b.trans (hdm2a.trans (hdm1b.trans (hdm1a.trans hdm0')))),
     h3_1.trans (h2b_1.trans (h2a_1.trans (h1b_1.trans (h1a_1.trans hr0_1)))),
@@ -1239,18 +1102,25 @@ private theorem mn_red_1step_sparse {core3 : BioCoreState} {sh3 : BioSharedState
       (fifo_writable_of_lt (by
         rw [hfif7d, hf0_7c, hfif7b, hf0_7a]
         simp))
-  have hPres : ∀ r : Reg, r = .x1 ∨ r = .x2 ∨ r = .x7 ∨ r = .x10 ∨ r = .x11 ∨ r = .x14 ∨
-      r = .x26 → ks7d.data.regs.get r = ks3.data.regs.get r := by
+  have hPres7b : ∀ r : Reg, r = .x1 ∨ r = .x2 ∨ r = .x7 ∨ r = .x8 ∨ r = .x10 ∨ r = .x11 ∨
+      r = .x14 ∨ r = .x26 ∨ r = .x27 → ks7b.data.regs.get r = ks3.data.regs.get r := by
     intro r hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (
-      rw [hrf7d, hrf7c, hrf7b, hrf7a]
-      rf_norm [mnRL8Pre, mnRL7Pre]
+    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (
+      rw [hrf7b, hrf7a]
+      rf_norm [mnRL7Pre]
       rw [hrf6d, hrf6c, hrf6b, hrf6a]
       rf_norm [mnRL6Pre]
       rw [hrf5d, hrf5c, hrf5b, hrf5a]
       rf_norm [mnRL5Pre]
       rw [hrf4d, hrf4c, hrf4b, hrf4a]
       rf_norm [mnRL4Pre])
+  have hPres : ∀ r : Reg, r = .x1 ∨ r = .x2 ∨ r = .x7 ∨ r = .x10 ∨ r = .x11 ∨ r = .x14 ∨
+      r = .x26 → ks7d.data.regs.get r = ks3.data.regs.get r := by
+    intro r hr
+    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> (
+      rw [hrf7d, hrf7c]
+      rf_norm [mnRL8Pre]
+      exact hPres7b _ (by simp))
   have h7d_7 : ks7d.data.regs.get .x7 = retPc := (hPres .x7 (by simp)).trans h3_7
   have hev8b : Eventually byteStepCTPure
       (fun st => st.ms.pc = Int64.ofBitVec (retPc.zeroExtend 64) ∧
@@ -1309,27 +1179,9 @@ private theorem mn_red_1step_sparse {core3 : BioCoreState} {sh3 : BioSharedState
     dsimp only [c7, c6]
     rw [hrf7b, hrf7a]
     rf_norm [mnRL7Pre, h6d_8]
-  have h7b_27 : ks7b.data.regs.get .x27 = t8 := by
-    rw [hrf7b, hrf7a]
-    rf_norm [mnRL7Pre]
-    rw [hrf6d, hrf6c, hrf6b, hrf6a]
-    rf_norm [mnRL6Pre]
-    rw [hrf5d, hrf5c, hrf5b, hrf5a]
-    rf_norm [mnRL5Pre]
-    rw [hrf4d, hrf4c, hrf4b, hrf4a]
-    rf_norm [mnRL4Pre, h3_27]
-  have h7b_10 : ks7b.data.regs.get .x10 = t9 := by
-    rw [hrf7b, hrf7a]
-    rf_norm [mnRL7Pre]
-    rw [hrf6d, hrf6c, hrf6b, hrf6a]
-    rf_norm [mnRL6Pre]
-    rw [hrf5d, hrf5c, hrf5b, hrf5a]
-    rf_norm [mnRL5Pre]
-    rw [hrf4d, hrf4c, hrf4b, hrf4a]
-    rf_norm [mnRL4Pre, h3_10]
-  have h7b_8 : ks7b.data.regs.get .x8 = m := by
-    rw [hrf7b, hrf7a]
-    rf_norm [mnRL7Pre, h6d_8]
+  have h7b_27 : ks7b.data.regs.get .x27 = t8 := (hPres7b .x27 (by simp)).trans h3_27
+  have h7b_10 : ks7b.data.regs.get .x10 = t9 := (hPres7b .x10 (by simp)).trans h3_10
+  have h7b_8 : ks7b.data.regs.get .x8 = m := (hPres7b .x8 (by simp)).trans h3_8
   have hEq8 := mn_signed_add_plus_m c7 t8 m (by
     rw [hc7Eq]
     exact hEq7.2)
@@ -1361,26 +1213,17 @@ private theorem mn_red_1step_sparse {core3 : BioCoreState} {sh3 : BioSharedState
         (2 ^ 128 : Int) * (t8.toNat : Int) + (2 ^ 160 : Int) * (t9.toNat : Int) +
         (c3.toNat : Int) +
         (m.toNat : Int) * (-1 + (2 ^ 64 : Int) - (2 ^ 96 : Int) + (2 ^ 128 : Int))) := by
-    apply congrArg ((2 ^ 32 : Int) * ·)
     rw [← hu3Eq, ← hc4Eq] at hEq4
     rw [← hc5Eq, ← hu4Eq] at hEq5
     rw [← hc6Eq, ← hu5Eq] at hEq6
     rw [← hu6Eq, ← hc7Eq] at hEq7
     rw [← hc8Eq, ← hu7Eq] at hEq8
-    have p32 : (2 : Int) ^ 64 = (2 ^ 32 : Int) * (2 ^ 32 : Int) := by decide
-    have p64 : (2 : Int) ^ 96 = (2 ^ 64 : Int) * (2 ^ 32 : Int) := by decide
-    have p96 : (2 : Int) ^ 128 = (2 ^ 96 : Int) * (2 ^ 32 : Int) := by decide
-    have p128 : (2 : Int) ^ 160 = (2 ^ 128 : Int) * (2 ^ 32 : Int) := by decide
-    have m5 := congrArg ((2 ^ 32 : Int) * ·) hEq5.1
-    have m6 := congrArg ((2 ^ 64 : Int) * ·) hEq6.1
-    have m7 := congrArg ((2 ^ 96 : Int) * ·) hEq7.1
-    have m8 := congrArg ((2 ^ 128 : Int) * ·) hEq8.1
-    simp only [Int.mul_add, Int.mul_sub, ← Int.mul_assoc,
-      ← p32, ← p64, ← p96, ← p128] at m5 m6 m7 m8 ⊢
-    rw [Int.mul_comm (2 ^ 64 : Int) (m.toNat : Int)] at m6
-    rw [Int.mul_comm (2 ^ 96 : Int) (m.toNat : Int)] at m7
-    rw [Int.mul_comm (2 ^ 128 : Int) (m.toNat : Int)] at m8
-    omega
+    have h4 := hEq4.1
+    have h5 := hEq5.1
+    have h6 := hEq6.1
+    have h7 := hEq7.1
+    have h8 := hEq8.1
+    grobner
   refine ⟨core8b, sh8b, ks8b, _, u3, u4, u5, u6, u7, u8, c8, hExecS, hrel8b, hloc8b, hro8b, hpc8b,
     by rw [hdm8b, hdm8a, hdm7d, hdm7c, hdm7b, hdm7a, hdm6d, hdm6c, hdm6b, hdm6a,
       hdm5d, hdm5c, hdm5b, hdm5a, hdm4d, hdm4c, hdm4b, hdm4a],
@@ -1467,37 +1310,10 @@ theorem mn_red_1step_spec {core : BioCoreState} {sh : BioSharedState} {ks : Mach
         2 ^ 256 * t8.toNat + 2 ^ 288 * t9.toNat : Nat) : Int) + (m.toNat : Int) * (n256 : Int) := by
     rw [evalWords32_8_nat u0 u1 u2 u3 u4 u5 u6 u7, evalWords32_8_nat t0 t1 t2 t3 t4 t5 t6 t7,
       ← n256_sparse_identity]
-    have hS := congrArg ((2 ^ 96 : Int) * ·) hSparseEq
-    have q1 : (2 : Int) ^ 96 * (2 ^ 32 : Int) = 2 ^ 128 := by rw [← Int.pow_add]
-    have q2 : (2 : Int) ^ 128 * (2 ^ 32 : Int) = 2 ^ 160 := by rw [← Int.pow_add]
-    have q3 : (2 : Int) ^ 128 * (2 ^ 64 : Int) = 2 ^ 192 := by rw [← Int.pow_add]
-    have q4 : (2 : Int) ^ 128 * (2 ^ 96 : Int) = 2 ^ 224 := by rw [← Int.pow_add]
-    have q5 : (2 : Int) ^ 128 * (2 ^ 128 : Int) = 2 ^ 256 := by rw [← Int.pow_add]
-    have q6 : (2 : Int) ^ 128 * (2 ^ 160 : Int) = 2 ^ 288 := by rw [← Int.pow_add]
-    have r1 : (2 : Int) ^ 32 * (2 ^ 32 : Int) = 2 ^ 64 := by rw [← Int.pow_add]
-    have r2 : (2 : Int) ^ 32 * (2 ^ 64 : Int) = 2 ^ 96 := by rw [← Int.pow_add]
-    have r3 : (2 : Int) ^ 32 * (2 ^ 96 : Int) = 2 ^ 128 := by rw [← Int.pow_add]
-    have r4 : (2 : Int) ^ 32 * (2 ^ 128 : Int) = 2 ^ 160 := by rw [← Int.pow_add]
-    have r5 : (2 : Int) ^ 32 * (2 ^ 160 : Int) = 2 ^ 192 := by rw [← Int.pow_add]
-    have r6 : (2 : Int) ^ 32 * (2 ^ 192 : Int) = 2 ^ 224 := by rw [← Int.pow_add]
-    have r7 : (2 : Int) ^ 32 * (2 ^ 224 : Int) = 2 ^ 256 := by rw [← Int.pow_add]
-    have r8 : (2 : Int) ^ 32 * (2 ^ 256 : Int) = 2 ^ 288 := by rw [← Int.pow_add]
-    rw [← Int.mul_assoc, ← Int.mul_assoc, q1] at hS
-    simp only [Int.natCast_add, Int.natCast_mul, Int.natCast_pow,
-      show ((2 : Nat) : Int) = 2 from rfl, Int.mul_add, Int.mul_sub, Int.mul_neg, Int.mul_one,
-      ← Int.mul_assoc, q2, q3, q4, q5, q6, r1, r2, r3, r4, r5, r6, r7, r8] at hDenseEq hS ⊢
-    have hm1 : (2 ^ 128 : Int) * (m.toNat : Int) * (2 ^ 64 : Int) =
-      (m.toNat : Int) * (2 ^ 192 : Int) := by
-      rw [Int.mul_right_comm, q3, Int.mul_comm]
-    have hm2 : (2 ^ 128 : Int) * (m.toNat : Int) * (2 ^ 96 : Int) =
-      (m.toNat : Int) * (2 ^ 224 : Int) := by
-      rw [Int.mul_right_comm, q4, Int.mul_comm]
-    have hm3 : (2 ^ 128 : Int) * (m.toNat : Int) * (2 ^ 128 : Int) =
-      (m.toNat : Int) * (2 ^ 256 : Int) := by
-      rw [Int.mul_right_comm, q5, Int.mul_comm]
-    rw [hm1, hm2, hm3, Int.mul_comm (2 ^ 128 : Int) (m.toNat : Int)] at hS
-    dsimp only [m] at hDenseEq hS ⊢
-    omega
+    simp only [Int.natCast_add, Int.natCast_mul, Int.natCast_pow, show ((2 : Nat) : Int) =
+      2 from rfl]
+    dsimp only [m] at hDenseEq hSparseEq ⊢
+    grobner
   have hMont : evalWords32 [u0, u1, u2, u3, u4, u5, u6, u7] + 2 ^ 256 * u8.toNat =
       montRed32N (evalWords32 [t0, t1, t2, t3, t4, t5, t6, t7] +
         2 ^ 256 * t8.toNat + 2 ^ 288 * t9.toNat) := by

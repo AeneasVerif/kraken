@@ -58,49 +58,26 @@ noncomputable def ecdh3CheckGhashPcAllowed3 (off : Nat) : Bool :=
 private theorem bioReadHalf_eq_bytes3 (sh : BioSharedState) (a : BitVec 32)
     (hae : a.toNat % 2 = 0) (hlt : a.toNat + 2 ≤ 708) :
     bioReadHalf 3 sh a = bioReadByte 3 sh (a + 1#32) ++ bioReadByte 3 sh a := by
-  have hm4 : a.toNat % 4 = 0 ∨ a.toNat % 4 = 2 := by omega
-  have haAl : (a + 1#32) &&& ~~~3#32 = a &&& ~~~3#32 := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_and, BitVec.toNat_add, BitVec.toNat_ofNat]
-    have hm : (~~~3#32 : BitVec 32).toNat = 2 ^ 32 - 4 := by decide
-    rw [hm]
-    apply Nat.eq_of_testBit_eq
-    intro i
-    rw [Nat.testBit_and, Nat.testBit_and]
-    cases i with
-    | zero => simp [Nat.testBit_zero]
-    | succ j =>
-      cases j with
-      | zero =>
-        have : Nat.testBit (2 ^ 32 - 4) 1 = false := by decide
-        simp [this]
-      | succ m =>
-        rw [Nat.mod_eq_of_lt (by omega)]
-        simp only [Nat.testBit_succ, Nat.div_div_eq_div_mul]
-        rw [show (2 : Nat) * 2 = 4 from rfl, show (a.toNat + 1) / 4 = a.toNat / 4 by omega]
+  have haAl : (a + 1#32) &&& ~~~3#32 = a &&& ~~~3#32 := by wnf_omega
   have hRdEq : bioReadWord32 3 sh (a + 1#32) = bioReadWord32 3 sh a := by
-    unfold bioReadWord32 routeAddr
-    rw [haAl]
+    simp only [bioReadWord32, routeAddr, haAl]
   have hBit1 : a.getLsbD 1 = decide (a.toNat % 4 = 2) := by
     simp only [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq]
     have : a.toNat / 2 % 2 = 1 ↔ a.toNat % 4 = 2 := by omega
     simp [this]
-  have hSplitLo : ∀ w : BitVec 32,
-      w.extractLsb' 0 16 = w.extractLsb' 8 8 ++ w.extractLsb' 0 8 := fun _ => by wnf_omega
-  have hSplitHi : ∀ w : BitVec 32,
-      w.extractLsb' 16 16 = w.extractLsb' 24 8 ++ w.extractLsb' 16 8 := fun _ => by wnf_omega
   unfold bioReadHalf bioReadByte
   rw [hRdEq, hBit1]
-  rcases hm4 with h0m | h2m
+  rcases (by omega : a.toNat % 4 = 0 ∨ a.toNat % 4 = 2) with hm | hm
   · have hl0 : a.extractLsb' 0 2 = 0#2 := by wnf_omega
     have hl1 : (a + 1#32).extractLsb' 0 2 = 1#2 := by wnf_omega
-    rw [h0m]
-    simp only [hl0, hl1]
-    exact hSplitLo _
+    simp only [hm, show ¬ (0 = 2) by decide, decide_false, Bool.false_eq_true, ↓reduceIte, hl0, hl1]
+    generalize bioReadWord32 3 sh a = w
+    wnf_omega
   · have hl0 : a.extractLsb' 0 2 = 2#2 := by wnf_omega
     have hl1 : (a + 1#32).extractLsb' 0 2 = 3#2 := by wnf_omega
-    simp only [h2m, decide_true, ↓reduceIte, hl0, hl1]
-    exact hSplitHi _
+    simp only [hm, decide_true, ↓reduceIte, hl0, hl1]
+    generalize bioReadWord32 3 sh a = w
+    wnf_omega
 
 private theorem bioFetch_eq_readU_ghash3 {sh : BioSharedState} (him : GhashImemOk sh.imems)
     {pc : BitVec 32} (heven : pc.toNat % 2 = 0) (hlt : pc.toNat < 706) :
@@ -108,15 +85,12 @@ private theorem bioFetch_eq_readU_ghash3 {sh : BioSharedState} (him : GhashImemO
     (pc.toNat + 4 ≤ 708 → bioFetchWord32 3 sh pc = readU32LE ghashImg pc.toNat) := by
   have hcode := ghashCodeMatchesImage him
   have hhalf : ∀ a : BitVec 32, a.toNat % 2 = 0 → a.toNat + 2 ≤ 708 →
-      bioReadHalf 3 sh a = readU16LE ghashImg a.toNat := by
-    intro a hae halt
+      bioReadHalf 3 sh a = readU16LE ghashImg a.toNat := fun a hae halt => by
     have hsz : ghashImg.size = 708 := ghashImg_size
     have h0 := hcode.2.2 a.toNat (by omega)
     have h1 := hcode.2.2 (a.toNat + 1) (by omega)
-    have ha0 : 0#32 + BitVec.ofNat 32 a.toNat = a := by wnf_omega
-    have ha1 : 0#32 + BitVec.ofNat 32 (a.toNat + 1) = a + 1#32 := by wnf_omega
-    rw [ha0] at h0
-    rw [ha1] at h1
+    rw [show 0#32 + BitVec.ofNat 32 a.toNat = a by wnf_omega] at h0
+    rw [show 0#32 + BitVec.ofNat 32 (a.toNat + 1) = a + 1#32 by wnf_omega] at h1
     rw [bioReadHalf_eq_bytes3 sh a hae halt, h0, h1]
     rfl
   refine ⟨hhalf pc heven (by omega), fun h4 => ?_⟩
@@ -139,20 +113,29 @@ private theorem bioReadWord32_congr3 {sh₁ sh₂ : BioSharedState}
   rw [hflt]
   cases routeAddr sh₂.filter a <;> simp [him, hext]
 
+private def ShEq3Frame (sh₁ sh₂ sh₁' sh₂' : BioSharedState) : Prop :=
+  sh₁'.imems.get 3 = sh₂'.imems.get 3 ∧ sh₁'.extMem = sh₂'.extMem ∧
+  sh₁'.filter = sh₂'.filter ∧
+  (∀ c : CoreId, c ≠ 3 → sh₁'.imems.get c = sh₁.imems.get c) ∧
+  sh₁'.fifos = sh₁.fifos ∧ sh₂'.fifos = sh₂.fifos ∧ sh₁'.gpio = sh₁.gpio ∧
+  sh₁'.eventBits = sh₁.eventBits ∧ sh₁'.fifoEvents = sh₁.fifoEvents ∧
+  sh₁'.filter = sh₁.filter ∧ sh₁'.irqCfg = sh₁.irqCfg
+
+private theorem ShEq3Frame.trans {a₁ a₂ b₁ b₂ c₁ c₂ : BioSharedState}
+    (h1 : ShEq3Frame a₁ a₂ b₁ b₂) (h2 : ShEq3Frame b₁ b₂ c₁ c₂) : ShEq3Frame a₁ a₂ c₁ c₂ :=
+  ⟨h2.1, h2.2.1, h2.2.2.1, fun o ho => (h2.2.2.2.1 o ho).trans (h1.2.2.2.1 o ho),
+   h2.2.2.2.2.1.trans h1.2.2.2.2.1, h2.2.2.2.2.2.1.trans h1.2.2.2.2.2.1,
+   h2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.1,
+   h2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.1,
+   h2.2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.1,
+   h2.2.2.2.2.2.2.2.2.2.2.trans h1.2.2.2.2.2.2.2.2.2.2⟩
+
 private theorem bioWriteMasked_congr3 {sh₁ sh₂ : BioSharedState}
     (him : sh₁.imems.get 3 = sh₂.imems.get 3) (hext : sh₁.extMem = sh₂.extMem)
     (hflt : sh₁.filter = sh₂.filter) (addr w : BitVec 32) (strb : BitVec 4) :
-    let sh₁' := bioWriteMasked 3 sh₁ addr w strb
-    let sh₂' := bioWriteMasked 3 sh₂ addr w strb
-    sh₁'.imems.get 3 = sh₂'.imems.get 3 ∧ sh₁'.extMem = sh₂'.extMem ∧
-    sh₁'.filter = sh₂'.filter ∧
-    (∀ c : CoreId, c ≠ 3 → sh₁'.imems.get c = sh₁.imems.get c) ∧
-    sh₁'.fifos = sh₁.fifos ∧ sh₂'.fifos = sh₂.fifos ∧ sh₁'.gpio = sh₁.gpio ∧
-    sh₁'.eventBits = sh₁.eventBits ∧ sh₁'.fifoEvents = sh₁.fifoEvents ∧
-    sh₁'.filter = sh₁.filter ∧ sh₁'.irqCfg = sh₁.irqCfg := by
-  have hr : routeAddr sh₁.filter addr = routeAddr sh₂.filter addr := by rw [hflt]
+    ShEq3Frame sh₁ sh₂ (bioWriteMasked 3 sh₁ addr w strb) (bioWriteMasked 3 sh₂ addr w strb) := by
   unfold bioWriteMasked
-  rw [hr]
+  rw [show routeAddr sh₁.filter addr = routeAddr sh₂.filter addr by rw [hflt]]
   cases routeAddr sh₂.filter addr with
   | localRam _ =>
     exact ⟨by simp [Vec4.get_set_same, him], hext, hflt,
@@ -167,64 +150,34 @@ private theorem evalBioEffects_congr3 {sh₁ sh₂ : BioSharedState}
     (hflt : sh₁.filter = sh₂.filter) (eff : Kraken.RISCV.Effects 32) :
     match evalBioEffects 3 sh₁ eff, evalBioEffects 3 sh₂ eff with
     | none, none => True
-    | some (st₁, sh₁'), some (st₂, sh₂') =>
-      st₁ = st₂ ∧ sh₁'.imems.get 3 = sh₂'.imems.get 3 ∧
-      sh₁'.extMem = sh₂'.extMem ∧ sh₁'.filter = sh₂'.filter ∧
-      (∀ c : CoreId, c ≠ 3 → sh₁'.imems.get c = sh₁.imems.get c) ∧
-      sh₁'.fifos = sh₁.fifos ∧ sh₂'.fifos = sh₂.fifos ∧ sh₁'.gpio = sh₁.gpio ∧
-      sh₁'.eventBits = sh₁.eventBits ∧ sh₁'.fifoEvents = sh₁.fifoEvents ∧
-      sh₁'.filter = sh₁.filter ∧ sh₁'.irqCfg = sh₁.irqCfg
+    | some (st₁, sh₁'), some (st₂, sh₂') => st₁ = st₂ ∧ ShEq3Frame sh₁ sh₂ sh₁' sh₂'
     | _, _ => False := by
   induction eff generalizing sh₁ sh₂ with
-  | done st =>
-    exact ⟨rfl, him, hext, hflt, fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | done st => exact ⟨rfl, him, hext, hflt, fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact ih () him hext hflt
-  | nonmem_load _ addr bits _ ih =>
-    simp only [evalBioEffects, bioReadByte, bioReadHalf,
-      bioReadWord32_congr3 him hext hflt addr]
+  | nonmem_load _ addr _ _ ih =>
+    simp only [evalBioEffects, bioReadByte, bioReadHalf, bioReadWord32_congr3 him hext hflt addr]
     exact ih _ _ him hext hflt
   | @nonmem_store dmem addr bits v ret ih =>
     simp only [evalBioEffects, bioWriteByte, bioWriteHalf, bioWriteWord32]
     have hStep : ∀ (w : BitVec 32) (strb : BitVec 4),
-        let sh₁' := bioWriteMasked 3 sh₁ addr w strb
-        let sh₂' := bioWriteMasked 3 sh₂ addr w strb
-        match evalBioEffects 3 sh₁' (ret dmem), evalBioEffects 3 sh₂' (ret dmem) with
+        match evalBioEffects 3 (bioWriteMasked 3 sh₁ addr w strb) (ret dmem),
+              evalBioEffects 3 (bioWriteMasked 3 sh₂ addr w strb) (ret dmem) with
         | none, none => True
-        | some (st₁, sh₁''), some (st₂, sh₂'') =>
-          st₁ = st₂ ∧ sh₁''.imems.get 3 = sh₂''.imems.get 3 ∧
-          sh₁''.extMem = sh₂''.extMem ∧ sh₁''.filter = sh₂''.filter ∧
-          (∀ c : CoreId, c ≠ 3 → sh₁''.imems.get c = sh₁.imems.get c) ∧
-          sh₁''.fifos = sh₁.fifos ∧ sh₂''.fifos = sh₂.fifos ∧ sh₁''.gpio = sh₁.gpio ∧
-          sh₁''.eventBits = sh₁.eventBits ∧ sh₁''.fifoEvents = sh₁.fifoEvents ∧
-          sh₁''.filter = sh₁.filter ∧ sh₁''.irqCfg = sh₁.irqCfg
+        | some (st₁, sh₁''), some (st₂, sh₂'') => st₁ = st₂ ∧ ShEq3Frame sh₁ sh₂ sh₁'' sh₂''
         | _, _ => False := fun w strb => by
-      obtain ⟨h1, h2, h3, h4, h5, h5b, h6, h7, h8, h9, h10⟩ :=
-        bioWriteMasked_congr3 him hext hflt addr w strb
-      have hRec := ih dmem h1 h2 h3
-      cases he1 : evalBioEffects 3 (bioWriteMasked 3 sh₁ addr w strb) (ret dmem) with
-      | none =>
-        cases he2 : evalBioEffects 3 (bioWriteMasked 3 sh₂ addr w strb) (ret dmem) with
-        | none => simp only [he1, he2]
-        | some _ => simp only [he1, he2] at hRec
-      | some p1 =>
-        cases he2 : evalBioEffects 3 (bioWriteMasked 3 sh₂ addr w strb) (ret dmem) with
-        | none => simp only [he1, he2] at hRec
-        | some p2 =>
-          simp only [he1, he2] at hRec ⊢
-          rcases hRec with ⟨r1, r2, r3, r4, r5, r6, r6b, r7, r8, r9, r10, r11⟩
-          exact ⟨r1, r2, r3, r4, fun c hc => (r5 c hc).trans (h4 c hc), r6.trans h5, r6b.trans h5b,
-            r7.trans h6, r8.trans h7, r9.trans h8, r10.trans h9, r11.trans h10⟩
+      have hW := bioWriteMasked_congr3 him hext hflt addr w strb
+      have hRec := ih dmem hW.1 hW.2.1 hW.2.2.1
+      cases he1 : evalBioEffects 3 (bioWriteMasked 3 sh₁ addr w strb) (ret dmem) <;>
+        cases he2 : evalBioEffects 3 (bioWriteMasked 3 sh₂ addr w strb) (ret dmem) <;>
+        simp only [he1, he2] at hRec ⊢
+      exact ⟨hRec.1, hW.trans hRec.2⟩
     by_cases h8 : (bits == 8) = true
     · simp only [h8, ↓reduceIte]
       exact hStep _ _
-    · by_cases h16 : (bits == 16) = true
-      · simp only [h8, h16, ↓reduceIte]
-        exact hStep _ _
-      · simp only [h8, h16]
-        exact hStep _ _
-  | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _ | undefined _ =>
-    trivial
+    · by_cases h16 : (bits == 16) = true <;> simp only [h8, h16, ↓reduceIte] <;> exact hStep _ _
+  | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _ | undefined _ => trivial
 
 private theorem execBioDatapathOp_congr3 {sh₁ sh₂ : BioSharedState}
     (him : sh₁.imems.get 3 = sh₂.imems.get 3) (hext : sh₁.extMem = sh₂.extMem)
@@ -233,37 +186,23 @@ private theorem execBioDatapathOp_congr3 {sh₁ sh₂ : BioSharedState}
     match execBioDatapathOp 3 sh₁ er pc32 op sz rd?, execBioDatapathOp 3 sh₂ er pc32 op sz rd? with
     | none, none => True
     | some (npc₁, wb₁, sh₁'), some (npc₂, wb₂, sh₂') =>
-      npc₁ = npc₂ ∧ wb₁ = wb₂ ∧ sh₁'.imems.get 3 = sh₂'.imems.get 3 ∧
-      sh₁'.extMem = sh₂'.extMem ∧ sh₁'.filter = sh₂'.filter ∧
-      (∀ c : CoreId, c ≠ 3 → sh₁'.imems.get c = sh₁.imems.get c) ∧
-      sh₁'.fifos = sh₁.fifos ∧ sh₂'.fifos = sh₂.fifos ∧ sh₁'.gpio = sh₁.gpio ∧
-      sh₁'.eventBits = sh₁.eventBits ∧ sh₁'.fifoEvents = sh₁.fifoEvents ∧
-      sh₁'.filter = sh₁.filter ∧ sh₁'.irqCfg = sh₁.irqCfg
+      npc₁ = npc₂ ∧ wb₁ = wb₂ ∧ ShEq3Frame sh₁ sh₂ sh₁' sh₂'
     | _, _ => False := by
   unfold execBioDatapathOp
   dsimp only
   letI : Kraken.Labels := ⟨fun _ => none⟩
   generalize Operation.interp Config.rv32imc op _ _ _ _ = eff
   have hE' := evalBioEffects_congr3 him hext hflt eff
-  cases he1 : evalBioEffects 3 sh₁ eff with
-  | none =>
-    cases he2 : evalBioEffects 3 sh₂ eff with
-    | some _ => simp only [he1, he2] at hE'
-    | none =>
-      unfold execMisalignedFallback
-      dsimp only
-      cases op with
-      | LH _ _ | LHU _ _ | LW _ _ =>
-        simp [bioReadHalf, bioReadWord32_congr3 him hext hflt, him, hext, hflt]
-      | SH _ _ | SW _ _ => exact ⟨rfl, rfl, bioWriteMasked_congr3 him hext hflt _ _ _⟩
-      | _ => trivial
-  | some _ =>
-    cases he2 : evalBioEffects 3 sh₂ eff with
-    | none => simp only [he1, he2] at hE'
-    | some _ =>
-      simp only [he1, he2] at hE'
-      rcases hE' with ⟨h1, r2, r3, r4, r5, r6, r6b, r7, r8, r9, r10, r11⟩
-      exact ⟨by rw [h1], by rw [h1], r2, r3, r4, r5, r6, r6b, r7, r8, r9, r10, r11⟩
+  cases he1 : evalBioEffects 3 sh₁ eff <;> cases he2 : evalBioEffects 3 sh₂ eff <;>
+    simp only [he1, he2] at hE'
+  · unfold execMisalignedFallback
+    dsimp only
+    cases op with
+    | LH _ _ | LHU _ _ | LW _ _ =>
+      simp [ShEq3Frame, bioReadHalf, bioReadWord32_congr3 him hext hflt, him, hext, hflt]
+    | SH _ _ | SW _ _ => exact ⟨rfl, rfl, bioWriteMasked_congr3 him hext hflt _ _ _⟩
+    | _ => trivial
+  · exact ⟨by rw [hE'.1], by rw [hE'.1], hE'.2⟩
 
 /-- **Clean Architectural Core `3` Frame, Congruence & `NoQuantumAccess 3`:**
 For ANY instruction of `ghash_shoup22_dma_c3` (`ecdh3CheckGhashPcAllowed3 (s₁.cores.get 3).pc`),
@@ -288,8 +227,7 @@ theorem ecdh3Ghash_stepSystem_core3_frame_congr {s₁ s₂ : BioSystem} (clk : B
   have hc2 : s₂.cores.get 3 = c := h3.1.symm
   have him2 : GhashImemOk s₂.shared.imems := by
     unfold GhashImemOk
-    rw [← h3.2.2.1]
-    exact him
+    rwa [← h3.2.2.1]
   unfold ecdh3CheckGhashPcAllowed3 at hchk
   dsimp only at hchk
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
@@ -307,8 +245,7 @@ theorem ecdh3Ghash_stepSystem_core3_frame_congr {s₁ s₂ : BioSystem} (clk : B
       wnf_omega
     have mkDec : ∀ sh, GhashImemOk sh.imems →
         bioDecode (bioFetchHalf 3 sh (c.pc &&& ~~~1#32))
-          (bioFetchWord32 3 sh (c.pc &&& ~~~1#32)) = some d := by
-      intro sh hsh
+          (bioFetchWord32 3 sh (c.pc &&& ~~~1#32)) = some d := fun sh hsh => by
       have ⟨hlo, hfull⟩ := bioFetch_eq_readU_ghash3 hsh heven hlt706
       rw [hpcAl, hlo]
       by_cases h32 : ((readU16LE ghashImg c.pc.toNat).extractLsb' 0 2 == 3#2) = true
@@ -318,133 +255,72 @@ theorem ecdh3Ghash_stepSystem_core3_frame_congr {s₁ s₂ : BioSystem} (clk : B
           | none => simp [hd32] at hbd
           | some _ =>
             simp only [hd32] at hbd
-            split at hbd
-            · cases hbd
-            · cases hbd
-              rfl
-        have hEnd4 : c.pc.toNat + 4 ≤ 708 := by
+            split at hbd <;> cases hbd
+            rfl
+        rw [hfull (by
           change (s₁.cores.get 3).pc.toNat + 4 ≤ 708
-          omega
-        rw [hfull hEnd4, hbd]
+          omega), hbd]
       · unfold bioDecode at hbd ⊢
         rw [ite_eq_right h32] at hbd ⊢
         exact hbd
-    unfold isGhashAllowedBioInstr at hall
-    dsimp only at hall
-    simp only [Bool.and_eq_true] at hall
+    simp only [isGhashAllowedBioInstr, Bool.and_eq_true] at hall
     rcases hall with ⟨⟨⟨⟨hwf, _⟩, hrdLt⟩, hs1Ok⟩, hs2Ok⟩
+    have hFifoR : ∀ o : Option Reg, (match o with | none => true | some r => isRv32eOrClkReg r) =
+        true → (match o with | none => 0#4 | some r => fifoMaskOfReg r) = 0#4 ∧
+        (o == some .x30) = false := fun o ho => by
+      cases o with
+      | none => exact ⟨rfl, rfl⟩
+      | some r => cases r <;> first | exact absurd ho (by decide) | exact ⟨rfl, rfl⟩
     have hArchFifo : archFifoRdMask d.instr.op = 0#4 := by
       rcases hop : opSrcRegs d.instr.op with ⟨s1, s2⟩
       rw [hop] at hs1Ok hs2Ok
       simp only [archFifoRdMask, hop]
-      dsimp only at hs1Ok hs2Ok ⊢
-      cases s1 with
-      | none =>
-        cases s2 with
-        | none => rfl
-        | some r2 => cases r2 <;> first | exact absurd hs2Ok (by decide) | rfl
-      | some r1 =>
-        cases s2 with
-        | none => cases r1 <;> first | exact absurd hs1Ok (by decide) | rfl
-        | some r2 =>
-          have h1 : fifoMaskOfReg r1 = 0#4 := by
-            cases r1 <;> first | exact absurd hs1Ok (by decide) | rfl
-          have h2 : fifoMaskOfReg r2 = 0#4 := by
-            cases r2 <;> first | exact absurd hs2Ok (by decide) | rfl
-          change (fifoMaskOfReg r1 ||| fifoMaskOfReg r2) = 0#4
-          rw [h1, h2]
-          rfl
+      have h1 := (hFifoR s1 hs1Ok).1
+      have h2 := (hFifoR s2 hs2Ok).1
+      cases s1 <;> cases s2 <;> simp_all
     have hArchEv : archEventRd d.instr.op = false := by
       rcases hop : opSrcRegs d.instr.op with ⟨s1, s2⟩
       rw [hop] at hs1Ok hs2Ok
-      simp only [archEventRd, hop]
-      dsimp only at hs1Ok hs2Ok ⊢
-      have hne : ∀ o : Option Reg,
-          (match o with | none => true | some r => isRv32eOrClkReg r) = true →
-          (o == some .x30) = false := fun o ho => by
-        cases o with
-        | none => rfl
-        | some r => cases r <;> first | exact absurd ho (by decide) | rfl
-      rw [hne s1 hs1Ok, hne s2 hs2Ok]
+      simp only [archEventRd, hop, (hFifoR s1 hs1Ok).2, (hFifoR s2 hs2Ok).2]
       rfl
     have hReadBlk : ∀ sh, checkArchReadBlock c sh d.instr.op = none := fun sh => by
-      unfold checkArchReadBlock
-      rw [hArchFifo, show firstEmptyFifo sh 0#4 = none from rfl, hArchEv]
-      rfl
+      simp [checkArchReadBlock, hArchFifo, firstEmptyFifo, hArchEv]
     have hEvalEq : ∀ env, archEvalRegs 3 c s₁.shared env d.instr.op =
         archEvalRegs 3 c s₂.shared env d.instr.op := fun env => by
       rcases hop : opSrcRegs d.instr.op with ⟨s1, s2⟩
       rw [hop] at hs1Ok hs2Ok
       simp only [archEvalRegs, hop]
-      dsimp only at hs1Ok hs2Ok ⊢
-      cases s1 with
-      | none =>
-        cases s2 with
-        | none => rfl
-        | some r2 => simp only [readBioReg_rv32eOrClk c s₁.shared s₂.shared env r2 hs2Ok]
-      | some r1 =>
-        cases s2 with
-        | none => simp only [readBioReg_rv32eOrClk c s₁.shared s₂.shared env r1 hs1Ok]
-        | some r2 =>
-          simp only [readBioReg_rv32eOrClk c s₁.shared s₂.shared env r1 hs1Ok,
-            readBioReg_rv32eOrClk c s₁.shared s₂.shared env r2 hs2Ok]
+      have hR := readBioReg_rv32eOrClk c s₁.shared s₂.shared env
+      cases s1 <;> cases s2
+      · rfl
+      · simp only [hR _ hs2Ok]
+      · simp only [hR _ hs1Ok]
+      · simp only [hR _ hs1Ok, hR _ hs2Ok]
     have hRdWrite : ∀ (sh : BioSharedState) (env : BioCoreEnv) (rd : Reg) (v : BitVec 32),
         opArchRd d.instr.op = some rd →
         checkWriteBlock sh env rd = none ∧
-        applyDeviceWrite c sh rd v = ({ c with regs := c.regs.set rd v }, sh) := by
-      intro sh env rd v hrd
-      rw [hrd] at hrdLt
-      cases rd <;> first | exact ⟨rfl, rfl⟩ | (simp [Reg.toNat] at hrdLt)
-    cases ht : c.trapped with
-    | true =>
-      have hst1 : ∀ e, stepCore 3 c s₁.shared e = (c, s₁.shared, .blocked .trapped) :=
-        fun e => by simp [stepCore, ht]
-      have hst2 : ∀ e, stepCore 3 c s₂.shared e = (c, s₂.shared, .blocked .trapped) :=
-        fun e => by simp [stepCore, ht]
-      have hnoq : NoQuantumAccess 3 c s₁.shared := by
-        simp [NoQuantumAccess, isWaitingQuantum, hst1]
-      cases hen1 : s₁.coreEnabled.get 3 with
-      | false =>
-        have hen2 : s₂.coreEnabled.get 3 = false := h3.2.1.symm.trans hen1
-        dsimp only
-        simp only [stepSystem, hen1, hen2, Bool.not_false, ↓reduceIte]
-        exact ⟨h3, trivial, .refl s₁, trivial, trivial, trivial, trivial, hnoq⟩
+        applyDeviceWrite c sh rd v = ({ c with regs := c.regs.set rd v }, sh) :=
+      fun sh env rd v hrd => by
+        rw [hrd] at hrdLt
+        cases rd <;> first | exact ⟨rfl, rfl⟩ | simp [Reg.toNat] at hrdLt
+    have hStepCon : ∀ e,
+        let r1 := stepCore 3 c s₁.shared e
+        let r2 := stepCore 3 c s₂.shared e
+        r1.1 = r2.1 ∧ r1.2.2 = r2.2.2 ∧
+        r1.2.2 ≠ .blocked .quantum ∧ r1.2.2 ≠ .blockedWriteback .quantum ∧
+        ShEq3Frame s₁.shared s₂.shared r1.2.1 r2.2.1 := by
+      intro e
+      dsimp only
+      cases ht : c.trapped with
       | true =>
-        have hen2 : s₂.coreEnabled.get 3 = true := h3.2.1.symm.trans hen1
-        dsimp only
-        simp only [stepSystem, hen1, hen2, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          hc2, hst2]
-        have h1' : stepCore 3 (s₁.cores.get 3) s₁.shared { clkCount := clk } =
-            (c, s₁.shared, .blocked .trapped) := hst1 _
-        rw [h1']
-        exact ⟨⟨by simp [Vec4.get_set_same], h3.2.1, h3.2.2.1, h3.2.2.2.1,
-            h3.2.2.2.2.1, h3.2.2.2.2.2⟩, rfl,
-          ⟨fun c' hc' => (Vec4.get_set_of_ne _ hc'.symm _).symm, fun _ _ => rfl, fun _ _ => rfl,
-            fun _ _ => rfl, rfl, rfl⟩, trivial, trivial, rfl, rfl, hnoq⟩
-    | false =>
-      have hClean1 : ∀ e, stepCore 3 c s₁.shared e =
-          stepCoreCleanOp 3 c s₁.shared e d.instr.op d.size := fun e =>
-        stepCore_eq_clean_of_wellFormed 3 c s₁.shared e ht hnp (mkDec s₁.shared him) hwf
-      have hClean2 : ∀ e, stepCore 3 c s₂.shared e =
-          stepCoreCleanOp 3 c s₂.shared e d.instr.op d.size := fun e =>
-        stepCore_eq_clean_of_wellFormed 3 c s₂.shared e ht hnp (mkDec s₂.shared him2) hwf
-      have hStepCon : ∀ e,
-          let r1 := stepCore 3 c s₁.shared e
-          let r2 := stepCore 3 c s₂.shared e
-          r1.1 = r2.1 ∧ r1.2.2 = r2.2.2 ∧
-          r1.2.2 ≠ .blocked .quantum ∧ r1.2.2 ≠ .blockedWriteback .quantum ∧
-          r1.2.1.imems.get 3 = r2.2.1.imems.get 3 ∧ r1.2.1.extMem = r2.2.1.extMem ∧
-          r1.2.1.filter = r2.2.1.filter ∧
-          (∀ o : CoreId, o ≠ 3 → r1.2.1.imems.get o = s₁.shared.imems.get o) ∧
-          r1.2.1.fifos = s₁.shared.fifos ∧ r2.2.1.fifos = s₂.shared.fifos ∧
-          r1.2.1.gpio = s₁.shared.gpio ∧
-          r1.2.1.eventBits = s₁.shared.eventBits ∧ r1.2.1.fifoEvents = s₁.shared.fifoEvents ∧
-          r1.2.1.filter = s₁.shared.filter ∧ r1.2.1.irqCfg = s₁.shared.irqCfg := by
-        intro e
-        dsimp only
-        rw [hClean1 e, hClean2 e]
-        unfold stepCoreCleanOp
-        simp only [hReadBlk, hArchFifo, show popMaskedFifos s₁.shared 0#4 = s₁.shared from rfl,
+        simp only [stepCore, ht, ↓reduceIte]
+        exact ⟨trivial, trivial, (fun h => nomatch h), (fun h => nomatch h), h3.2.2.1,
+          h3.2.2.2.2.1, h3.2.2.2.2.2, fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      | false =>
+        rw [stepCore_eq_clean_of_wellFormed 3 c s₁.shared e ht hnp (mkDec s₁.shared him) hwf,
+          stepCore_eq_clean_of_wellFormed 3 c s₂.shared e ht hnp (mkDec s₂.shared him2) hwf]
+        simp only [stepCoreCleanOp, hReadBlk, hArchFifo,
+          show popMaskedFifos s₁.shared 0#4 = s₁.shared from rfl,
           show popMaskedFifos s₂.shared 0#4 = s₂.shared from rfl, ← hEvalEq e]
         have hDp := execBioDatapathOp_congr3 h3.2.2.1 h3.2.2.2.2.1 h3.2.2.2.2.2
           (archEvalRegs 3 c s₁.shared e d.instr.op) (c.pc &&& ~~~1#32) d.instr.op d.size
@@ -466,121 +342,100 @@ theorem ecdh3Ghash_stepSystem_core3_frame_congr {s₁ s₂ : BioSystem} (clk : B
             rcases p1 with ⟨np1, wb1, sh1'⟩
             rcases p2 with ⟨np2, wb2, sh2'⟩
             simp only [h1, h2] at hDp
-            rcases hDp with ⟨rfl, rfl, hf1, hf2, hf3, hf4, hf5, hf5b, hf6, hf7, hf8, hf9, hf10⟩
+            rcases hDp with ⟨rfl, rfl, hFr⟩
             cases hRd : opArchRd d.instr.op with
-            | none =>
-              exact ⟨rfl, rfl, (fun h => nomatch h), (fun h => nomatch h), hf1, hf2, hf3, hf4, hf5,
-                hf5b, hf6, hf7, hf8, hf9, hf10⟩
+            | none => exact ⟨rfl, rfl, (fun h => nomatch h), (fun h => nomatch h), hFr⟩
             | some rd =>
               cases wb1 with
-              | none =>
-                exact ⟨rfl, rfl, (fun h => nomatch h), (fun h => nomatch h), hf1, hf2, hf3, hf4,
-                  hf5, hf5b, hf6, hf7, hf8, hf9, hf10⟩
+              | none => exact ⟨rfl, rfl, (fun h => nomatch h), (fun h => nomatch h), hFr⟩
               | some wdata =>
                 obtain ⟨hw1, ha1⟩ := hRdWrite sh1' e rd wdata hRd
                 obtain ⟨hw2, ha2⟩ := hRdWrite sh2' e rd wdata hRd
                 dsimp only
                 rw [hw1, hw2, ha1, ha2]
-                exact ⟨rfl, rfl, (fun h => nomatch h), (fun h => nomatch h), hf1, hf2, hf3, hf4,
-                  hf5, hf5b, hf6, hf7, hf8, hf9, hf10⟩
-      have hnoq : NoQuantumAccess 3 c s₁.shared := by
-        have h0 := hStepCon { quantum := false, clkCount := 0#30 }
-        unfold NoQuantumAccess isWaitingQuantum
-        cases hst : (stepCore 3 c s₁.shared { quantum := false, clkCount := 0#30 }).2.2 with
-        | blocked r =>
-          cases r with
-          | quantum => exact absurd hst h0.2.2.1
-          | _ => rfl
-        | blockedWriteback r =>
-          cases r with
-          | quantum => exact absurd hst h0.2.2.2.1
-          | _ => rfl
-        | _ => rfl
-      cases hen1 : s₁.coreEnabled.get 3 with
-      | false =>
-        have hen2 : s₂.coreEnabled.get 3 = false := h3.2.1.symm.trans hen1
-        dsimp only
-        simp only [stepSystem, hen1, hen2, Bool.not_false, ↓reduceIte]
-        exact ⟨h3, trivial, .refl s₁, trivial, trivial, trivial, trivial, hnoq⟩
-      | true =>
-        have hen2 : s₂.coreEnabled.get 3 = true := h3.2.1.symm.trans hen1
-        have hS := hStepCon { quantum := false, clkCount := clk }
-        dsimp only
-        simp only [stepSystem, hen1, hen2, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hc2]
-        refine ⟨⟨?_, h3.2.1, hS.2.2.2.2.1,
-            by rw [hS.2.2.2.2.2.2.2.2.1, hS.2.2.2.2.2.2.2.2.2.1, h3.2.2.2.1],
-            hS.2.2.2.2.2.1, hS.2.2.2.2.2.2.1⟩,
-          congrArg some hS.2.1,
-          ⟨fun o ho => (Vec4.get_set_of_ne _ ho.symm _).symm, fun _ _ => rfl,
-            fun o ho => (hS.2.2.2.2.2.2.2.1 o ho).symm,
-            fun _ _ => by rw [hS.2.2.2.2.2.2.2.2.1],
-            hS.2.2.2.2.2.2.2.2.2.2.2.1.symm, hS.2.2.2.2.2.2.2.2.2.2.2.2.1.symm⟩,
-          trivial, trivial, hS.2.2.2.2.2.2.2.2.2.2.1, hS.2.2.2.2.2.2.2.2.2.2.2.2.2.2, hnoq⟩
-        simpa [Vec4.get_set_same] using hS.1
+                exact ⟨rfl, rfl, (fun h => nomatch h), (fun h => nomatch h), hFr⟩
+    have hnoq : NoQuantumAccess 3 c s₁.shared := by
+      have h0 := hStepCon { quantum := false, clkCount := 0#30 }
+      unfold NoQuantumAccess isWaitingQuantum
+      cases hst : (stepCore 3 c s₁.shared { quantum := false, clkCount := 0#30 }).2.2 with
+      | blocked r => cases r with | quantum => exact absurd hst h0.2.2.1 | _ => rfl
+      | blockedWriteback r => cases r with | quantum => exact absurd hst h0.2.2.2.1 | _ => rfl
+      | _ => rfl
+    cases hen1 : s₁.coreEnabled.get 3 with
+    | false =>
+      have hen2 : s₂.coreEnabled.get 3 = false := h3.2.1.symm.trans hen1
+      simp only [stepSystem, hen1, hen2, Bool.not_false, ↓reduceIte]
+      exact ⟨h3, trivial, .refl s₁, trivial, trivial, trivial, trivial, hnoq⟩
+    | true =>
+      have hen2 : s₂.coreEnabled.get 3 = true := h3.2.1.symm.trans hen1
+      obtain ⟨hSc, hSst, _, _, hFr⟩ := hStepCon { quantum := false, clkCount := clk }
+      simp only [stepSystem, hen1, hen2, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hc2]
+      refine ⟨⟨by simpa [Vec4.get_set_same] using hSc, h3.2.1, hFr.1,
+          by rw [hFr.2.2.2.2.1, hFr.2.2.2.2.2.1, h3.2.2.2.1], hFr.2.1, hFr.2.2.1⟩,
+        congrArg some hSst,
+        ⟨fun o ho => (Vec4.get_set_of_ne _ ho.symm _).symm, fun _ _ => rfl,
+          fun o ho => (hFr.2.2.2.1 o ho).symm, fun _ _ => by rw [hFr.2.2.2.2.1],
+          hFr.2.2.2.2.2.2.2.1.symm, hFr.2.2.2.2.2.2.2.2.1.symm⟩,
+        trivial, trivial, hFr.2.2.2.2.2.2.1, hFr.2.2.2.2.2.2.2.2.2.2, hnoq⟩
 
 def ecdh3AllAllowedGhashPcs (pcs : List (BitVec 32)) : Prop :=
   ∀ pc ∈ pcs, ecdh3CheckGhashPcAllowed3 pc.toNat = true
 
 private theorem allAllowed_append {xs ys : List (BitVec 32)}
     (hx : ecdh3AllAllowedGhashPcs xs) (hy : ecdh3AllAllowedGhashPcs ys) :
-    ecdh3AllAllowedGhashPcs (xs ++ ys) := fun pc hm =>
-  (List.mem_append.mp hm).elim (hx pc) (hy pc)
+    ecdh3AllAllowedGhashPcs (xs ++ ys) := fun pc hm => (List.mem_append.mp hm).elim (hx pc) (hy pc)
 
 private theorem allAllowed_of_all {pcs : List (BitVec 32)}
     (h : pcs.all (fun pc => ecdh3CheckGhashPcAllowed3 pc.toNat) = true) :
-    ecdh3AllAllowedGhashPcs pcs := fun pc hm =>
-  List.all_eq_true.mp h pc hm
-
-private theorem allAllowed_nil : ecdh3AllAllowedGhashPcs [] := fun _ h => nomatch h
+    ecdh3AllAllowedGhashPcs pcs := List.all_eq_true.mp h
 
 private theorem rebuildTablesCoreLeak_allowed :
     ecdh3AllAllowedGhashPcs (fetchPcsOfLeak rebuildTablesCoreLeak) := by
-  have hPow2 : ∀ base k, ecdh3AllAllowedGhashPcs (fetchPcsOfLeak (btPow2Leak base k)) := by
-    intro base k
-    induction k with
-    | zero => exact allAllowed_nil
-    | succ k' ih =>
-      cases k' with
-      | zero =>
-        refine allAllowed_of_all ?_
-        simp only [btPow2Leak, btPow2IterLeak, fetchPcsOfLeak]
-        decide +kernel
-      | succ _ =>
-        simp only [btPow2Leak, fetchPcsOfLeak_append]
-        refine allAllowed_append (allAllowed_of_all ?_) ih
-        simp only [btPow2IterLeak, fetchPcsOfLeak]
-        decide +kernel
-  have hIn : ∀ base p j n, ecdh3AllAllowedGhashPcs (fetchPcsOfLeak (btInnerLeak base p j n)) := by
-    intro base p j n
-    induction n generalizing j with
-    | zero => exact allAllowed_nil
-    | succ n' ih =>
-      cases n' with
-      | zero =>
-        refine allAllowed_of_all ?_
-        simp only [btInnerLeak, btInnerIterLeak, fetchPcsOfLeak]
-        decide +kernel
-      | succ _ =>
-        simp only [btInnerLeak, fetchPcsOfLeak_append]
-        refine allAllowed_append (allAllowed_of_all ?_) (ih (j + 1))
-        simp only [btInnerIterLeak, fetchPcsOfLeak]
-        decide +kernel
+  have hPow2 : ∀ base k, ecdh3AllAllowedGhashPcs (fetchPcsOfLeak (btPow2Leak base k)) :=
+    fun base k => by
+      induction k with
+      | zero => exact fun _ h => nomatch h
+      | succ k' ih =>
+        cases k' with
+        | zero => exact allAllowed_of_all (by
+          simp only [btPow2Leak, btPow2IterLeak, fetchPcsOfLeak]
+          decide +kernel)
+        | succ _ =>
+          simp only [btPow2Leak, fetchPcsOfLeak_append]
+          exact allAllowed_append
+            (allAllowed_of_all (by
+              simp only [btPow2IterLeak, fetchPcsOfLeak]
+              decide +kernel)) ih
+  have hIn : ∀ base p j n, ecdh3AllAllowedGhashPcs (fetchPcsOfLeak (btInnerLeak base p j n)) :=
+    fun base p j n => by
+      induction n generalizing j with
+      | zero => exact fun _ h => nomatch h
+      | succ n' ih =>
+        cases n' with
+        | zero => exact allAllowed_of_all (by
+          simp only [btInnerLeak, btInnerIterLeak, fetchPcsOfLeak]
+          decide +kernel)
+        | succ _ =>
+          simp only [btInnerLeak, fetchPcsOfLeak_append]
+          exact allAllowed_append
+            (allAllowed_of_all (by
+              simp only [btInnerIterLeak, fetchPcsOfLeak]
+              decide +kernel))
+            (ih (j + 1))
   have hOut : ∀ base p n, ecdh3AllAllowedGhashPcs (fetchPcsOfLeak (btOuterLoopLeak base p n)) := by
     have hIter : ∀ base p' cont,
         ecdh3AllAllowedGhashPcs (fetchPcsOfLeak (btOuterIterLeak base p' cont)) :=
       fun base p' cont => by
         simp only [btOuterIterLeak, fetchPcsOfLeak_append]
-        refine allAllowed_append
-          (allAllowed_append (allAllowed_of_all ?_) (hIn base p' 1 (p' - 1)))
+        refine allAllowed_append (allAllowed_append (allAllowed_of_all ?_) (hIn base p' 1 (p' - 1)))
           (allAllowed_of_all ?_)
         · simp only [fetchPcsOfLeak]
           decide +kernel
-        · cases cont <;> (
-            simp only [fetchPcsOfLeak]
-            decide +kernel)
+        · cases cont <;> (simp only [fetchPcsOfLeak]
+                          decide +kernel)
     intro base p n
     induction n generalizing p with
-    | zero => exact allAllowed_nil
+    | zero => exact fun _ h => nomatch h
     | succ n' ih =>
       cases n' with
       | zero => exact hIter base p false
@@ -590,73 +445,30 @@ private theorem rebuildTablesCoreLeak_allowed :
   have hBt : ∀ base w ra, ecdh3AllAllowedGhashPcs (fetchPcsOfLeak (buildTableLeak base w ra)) :=
     fun base w ra => by
       simp only [buildTableLeak, fetchPcsOfLeak_append]
-      refine allAllowed_append
-        (allAllowed_append
-          (allAllowed_append
-            (allAllowed_append (allAllowed_of_all ?_) (hPow2 base w))
-            (allAllowed_of_all (by decide +kernel)))
-          (hOut base 2 (w - 1)))
-        (allAllowed_of_all ?_)
-      · simp only [fetchPcsOfLeak]
-        decide +kernel
-      · simp only [fetchPcsOfLeak]
-        decide +kernel
+      refine allAllowed_append (allAllowed_append (allAllowed_append (allAllowed_append
+        (allAllowed_of_all (by
+          simp only [fetchPcsOfLeak]
+          decide +kernel)) (hPow2 base w))
+        (allAllowed_of_all (by decide +kernel))) (hOut base 2 (w - 1)))
+        (allAllowed_of_all (by
+          simp only [fetchPcsOfLeak]
+          decide +kernel))
   simp only [rebuildTablesCoreLeak, fetchPcsOfLeak_append]
-  refine allAllowed_append (allAllowed_append (allAllowed_append
-    (allAllowed_append (allAllowed_append (allAllowed_append
-      (allAllowed_append (allAllowed_of_all (by decide +kernel)) (hBt 76 6 0x9c#32))
-      (allAllowed_of_all (by decide +kernel)))
-      (hBt 332 6 0x9c#32))
-      (allAllowed_of_all (by decide +kernel)))
-      (hBt 588 6 0x9c#32))
-      (allAllowed_of_all (by decide +kernel)))
-      (hBt 12 4 0xac#32)
+  repeat' apply allAllowed_append
+  all_goals first | exact hBt _ _ _ | exact allAllowed_of_all (by decide +kernel)
 
 theorem ecdh3GhashJobPcs_allowed3 (n : Nat) (isOneShot reloadH resetY : Bool) :
     ecdh3AllAllowedGhashPcs
       (if isOneShot then oneShotPcs n reloadH resetY else updatePcs n resetY) := by
   have hBlk : ecdh3AllAllowedGhashPcs (blockLoopPcs n) := by
     induction n with
-    | zero => exact allAllowed_nil
-    | succ _ ih =>
-      simp only [blockLoopPcs]
-      exact allAllowed_append (allAllowed_of_all (by decide +kernel)) ih
-  have hBody : ecdh3AllAllowedGhashPcs (ghashBodyPcs n resetY) := by
-    simp only [ghashBodyPcs]
-    exact allAllowed_append
-      (allAllowed_append
-        (allAllowed_append
-          (allAllowed_of_all (by decide +kernel))
-          (by cases resetY <;> exact allAllowed_of_all (by decide +kernel)))
-        hBlk)
-      (allAllowed_of_all (by decide +kernel))
-  have hEndComm : ∀ (pcsA : List (BitVec 32)), ecdh3AllAllowedGhashPcs pcsA →
-      ecdh3AllAllowedGhashPcs (pcsA ++ [0x58#32] ++
-        fetchPcsOfLeak finishOkPreAckLeak ++ fetchPcsOfLeak commitAckLoopLeak) := fun pcsA hA =>
-    allAllowed_append (allAllowed_append (allAllowed_append hA
-      (allAllowed_of_all (by decide +kernel)))
-      (allAllowed_of_all (by decide +kernel)))
-      (allAllowed_of_all (by decide +kernel))
-  have hPollCmd : ecdh3AllAllowedGhashPcs (fetchPcsOfLeak pollGotCmdLeak ++ [0x26#32]) :=
-    allAllowed_append (allAllowed_of_all (by decide +kernel))
-      (allAllowed_of_all (by decide +kernel))
-  cases isOneShot with
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, updatePcs]
-    exact hEndComm _ (allAllowed_append
-      (allAllowed_append hPollCmd (allAllowed_of_all (by decide +kernel))) hBody)
-  | true =>
-    simp only [↓reduceIte, oneShotPcs]
-    refine hEndComm _ (allAllowed_append (allAllowed_append
-      (allAllowed_append hPollCmd (allAllowed_of_all (by cases reloadH <;> decide +kernel)))
-      (by
-        cases reloadH with
-        | false => exact allAllowed_nil
-        | true =>
-          exact allAllowed_append (allAllowed_append (allAllowed_append
-            (allAllowed_of_all (by decide +kernel)) rebuildTablesCoreLeak_allowed)
-            (allAllowed_of_all (by decide +kernel)))
-            (allAllowed_of_all (by decide +kernel)))) hBody)
+    | zero => exact fun _ h => nomatch h
+    | succ _ ih => exact allAllowed_append (allAllowed_of_all (by decide +kernel)) ih
+  cases isOneShot <;> cases reloadH <;> cases resetY <;>
+    simp only [Bool.false_eq_true, ↓reduceIte, updatePcs, oneShotPcs, ghashBodyPcs] <;>
+    repeat' apply allAllowed_append
+  all_goals first | exact hBlk | exact rebuildTablesCoreLeak_allowed |
+    exact allAllowed_of_all (by decide +kernel) | exact fun _ h => nomatch h
 
 theorem ecdh3PollPc_allowed3 : ecdh3CheckGhashPcAllowed3 (0x10#32 : BitVec 32).toNat = true := by
   decide +kernel
@@ -691,50 +503,37 @@ private theorem imem_loadWords_go_read (m : Imem) (base : Nat) (ws : List (BitVe
           intro hle hlt
           simp only [WordMem.loadWords.go, List.length_cons] at hle ⊢
           rw [ihR _ (b + 1) (by omega) (by omega)]
-          have hne : BitVec.ofNat 10 base ≠ 0#10 + BitVec.ofNat 10 b := by
-            intro heq
-            have h := congrArg BitVec.toNat heq
-            simp only [BitVec.zero_add, BitVec.toNat_ofNat] at h
-            rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h
-            omega
-          exact WordMem.readWord_writeWord_ne m' hne.symm x
+          exact WordMem.readWord_writeWord_ne m' (by
+            intro h
+            have := congrArg BitVec.toNat h
+            simp at this
+            omega) x
       simp only [Nat.add_zero, List.length_cons] at hfit ⊢
-      rw [hRest _ (base + 1) rest (by omega) (by omega),
-        BitVec.zero_add, WordMem.readWord_writeWord_same]
+      rw [hRest _ (base + 1) rest (by omega) (by omega), BitVec.zero_add,
+        WordMem.readWord_writeWord_same]
       rfl
     | succ j =>
       simp only [List.length_cons] at hfit hi
-      have hEq : base + (j + 1) = (base + 1) + j := by omega
-      rw [hEq]
+      rw [show base + (j + 1) = (base + 1) + j by omega]
       exact ih _ (base + 1) (by omega) j (by omega)
 
 theorem ecdh3_imemMatchesImage_loadWords (m : Imem) (img : BioCryptoImage)
     (hfit : (imemWordsOfImage img).length ≤ 1024) :
     ImemMatchesImage (m.loadWords 0#10 (imemWordsOfImage img)) img := fun idx hidx => by
-  have h := imem_loadWords_go_read m 0 (imemWordsOfImage img) (by omega) idx hidx
-  simpa [WordMem.loadWords] using h
+  simpa [WordMem.loadWords] using imem_loadWords_go_read m 0 (imemWordsOfImage img) (by
+    omega) idx hidx
 
 theorem ecdh3_ghashPollReady_of_stateEq3 {s₁ s₂ : BioSystem} {jobs lastAck : BitVec 32}
     (h3 : StateEq3 s₁ s₂) (hP : GhashCore3PollReady (s₁.cores.get 3) s₁.shared jobs lastAck) :
     GhashCore3PollReady (s₂.cores.get 3) s₂.shared jobs lastAck := by
-  rcases hP with ⟨h1, h2, h3p, h4, h5, h6, h7, h8⟩
-  refine ⟨h3.1 ▸ h1, h3.1 ▸ h2, h3.1 ▸ h3p, h3.1 ▸ h4, ?_, h3.2.2.2.2.2 ▸ h6, ?_, ?_⟩
-  · unfold GhashImemOk
-    rw [← h3.2.2.1]
-    exact h5
-  · unfold ghashSramWord
-    rw [← h3.2.2.1]
-    exact h7
-  · unfold ghashSramWord
-    rw [← h3.2.2.1]
-    exact h8
+  unfold GhashCore3PollReady GhashImemOk ghashSramWord at hP ⊢
+  rwa [← h3.1, ← h3.2.2.1, ← h3.2.2.2.2.2]
 
 theorem ecdh3_ghashKeyInstalled_of_stateEq3 {s₁ s₂ : BioSystem} {h : GhashBlock}
     (h3 : StateEq3 s₁ s₂) (hK : GhashCore3KeyInstalled s₁.shared h) :
     GhashCore3KeyInstalled s₂.shared h := by
   unfold GhashCore3KeyInstalled ghashSramWord at hK ⊢
-  rw [← h3.2.2.1]
-  exact hK
+  rwa [← h3.2.2.1]
 
 /-- **Host Overlay Reload Preservation (`P256/Ecdh3Bio ⊗ Ghash`):**
 Executing `ecdh3HostReload012Evs true` on ANY `BioSystem` with Core `3` enabled preserves Core `3`
@@ -764,19 +563,13 @@ theorem ecdh3_hostReload012_preserves_ghash_core3 (sys : BioSystem)
     ⟨hIm0 ▸ ecdh3_imemMatchesImage_loadWords _ p256_ecdh_3core_c0 ecdhC0_imem_fit,
      hIm1 ▸ ecdh3_imemMatchesImage_loadWords _ p256_ecdh_3core_c1 ecdhC1_imem_fit,
      hIm2 ▸ ecdh3_imemMatchesImage_loadWords _ p256_ecdh_3core_c2 ecdhC2_imem_fit⟩,
-    hReset012,
-    fun h => by
+    hReset012, fun h => by
       unfold GhashImemOk
-      rw [← hEq3.2.2.1]
-      exact h,
-    fun jobs lastAck hP => ecdh3_ghashPollReady_of_stateEq3 hEq3 hP,
-    fun h hK => ecdh3_ghashKeyInstalled_of_stateEq3 hEq3 hK,
-    by
-      unfold ghashMbTagY ghashMbBody
-      rw [← hEq3.2.2.2.2.1],
-    by
-      unfold ghashMbAck
-      rw [← hEq3.2.2.2.2.1]⟩
+      rwa [← hEq3.2.2.1],
+    fun _ _ => ecdh3_ghashPollReady_of_stateEq3 hEq3,
+    fun _ => ecdh3_ghashKeyInstalled_of_stateEq3 hEq3,
+    by simp [ghashMbTagY, ghashMbBody, hEq3.2.2.2.2.1],
+    by simp [ghashMbAck, hEq3.2.2.2.2.1]⟩
 
 /-- **Exact Single-Step `3+1` Commutation (`P256/Ecdh3Bio ⊗ Ghash`):**
 Any Cluster `012` ECDH step (`cid ≠ 3`) and ANY Core `3` GHASH step
