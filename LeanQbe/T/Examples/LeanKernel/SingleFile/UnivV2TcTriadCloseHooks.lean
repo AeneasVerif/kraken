@@ -39,13 +39,14 @@ Bridges live `hooks = blk + 400#64 ≠ 0#64` Kissat Mode-V non-inductive 4-adapt
 `lk_sf_v2_check_std3_decl` (`v2CheckStd3DeclSoundSpec`) + `lk_sf_v2_check_decl_hooks` straight
 into MR 205's `v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed`:
 1. **`v2TcTriad_checkDeclHooks_bound8_fullCic_closed`**: directly discharges
-   `sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0` across ALL `4` non-inductive supported declaration kinds
-   (`axDecl`, `defnDecl`, `thmDecl`, AND `quotDecl`) + rejection of `opaqueDecl` /
-   `mutualDefnDecl`, preserving `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`, `SfQuotUvarsOk`,
-   `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`, `ed.ver` version bump, and `td`/`mvTc`
-   cache staleness with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO `TcLowerCicInvH`**,
-   **ZERO `hEnterInv`**, and **ZERO `hExitInv`** (parameterized ONLY by hardened
-   `v2ModeVTc4EntrySound ro Ψ_tc`)!
+   `sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0` across non-inductive declarations (`axDecl`, `defnDecl`,
+   `thmDecl`, plus safe rejection of `opaqueDecl` / `mutualDefnDecl` and `quotDecl` since `Hooks`
+   maintains `lkenv.find? "Eq" = none ∧ lkenv.quotInit = false`, whereas `Step` handles `quotDecl`
+   for both `quotInit = false/true`), preserving `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`,
+   `SfQuotUvarsOk`, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`, `ed.ver` version bump,
+   and `td`/`mvTc` cache staleness with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO
+   `TcLowerCicInvH`**, **ZERO `hEnterInv`**, and **ZERO `hExitInv`** (parameterized ONLY by
+   hardened `v2ModeVTc4EntrySound ro Ψ_tc`)!
 -/
 
 set_option autoImplicit false

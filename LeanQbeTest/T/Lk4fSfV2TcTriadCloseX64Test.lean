@@ -19,7 +19,7 @@ meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# X64 Phase-4 Full-CIC All-4 Non-Inductive TC-Triad Closure on `lkSfV2KissatX64Img`
+# X64 Phase-4 Full-CIC Non-Inductive TC-Triad Closure on `lkSfV2KissatX64Img`
 (`Lk4fSfV2TcTriadCloseX64Test`)
 
 Strictly X64-isolated (`checkEnvNoArm`, `0` Arm64 imports), leaf test (`0` `public import`s),
@@ -35,9 +35,11 @@ branch (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`)**:
 
 1. **`lkSfV2KissatX64_v2Std3_all4NonInd_fullCic_tc4Entry_byteSemRoRel8M`**:
    Over `lkSfV2SingleFileStd3NoMDataNoIndBound8Dom slabLen maxNativeArenaBytes` (100% of malformed
-   streams, empty `LKSF` `[]`, and ALL `4` non-inductive declaration kinds: `.quotDecl`, canonical
-   `std3` `.axDecl`, kernel-hook-non-shadowing bound-8 `.lit`/`.mdata`/`.proj`-free `.defnDecl` /
-   `.thmDecl`, plus rejected `.opaqueDecl` / `.mutualDefnDecl`), proves simultaneous total memory
+   streams, empty `LKSF` `[]`, canonical `std3` `.axDecl`, kernel-hook-non-shadowing bound-8
+   `.lit`/`.mdata`/`.proj`-free `.defnDecl` / `.thmDecl`, plus safe rejection of `.opaqueDecl` /
+   `.mutualDefnDecl` and `.quotDecl` since `Hooks`/`Top`/`X64Test` maintain
+   `lkenv.find? "Eq" = none ∧ lkenv.quotInit = false`, while `Step` handles `.quotDecl` for
+   `quotInit = false/true`), proves simultaneous total memory
    safety (`XPost := False`, `0` leaks, `8`-byte `hits`) + **`lkSfV2SingleFileStd3FullCicPost`**
    (REAL `SfBudAll3Ok` `HasTypeCastB` at `tcOkVal3` — NEVER `okVal := False`! +
    `EnvModel boundedHierarchy8` + `HasAllStdHooks` + `DefEqSemHasType` + `OneCtorProjSem` +
@@ -2051,7 +2053,7 @@ private theorem gf_x64_l2_pres_and_mono (ro : RoState) :
   · rw [ite_eq_left hm] at h ⊢; exact gf_tcCert_roDisj_lift h1bP g a b xs m P _ hd h
   · rw [ite_eq_right hm] at h ⊢; exact h1bP g a b xs m P _ hd h
 
-/-! ## 4. Headline End-to-End Full-CIC All-4 Non-Inductive X64 Theorems on `lkSfV2KissatX64Img` -/
+/-! ## 4. Headline End-to-End Full-CIC Non-Inductive X64 Theorems on `lkSfV2KissatX64Img` -/
 
 /-- **Headline 1 — Full-CIC (`tcOkVal3`) Non-Inductive End-to-End X64 Grand Fusion on Real
 `1,345`-fn `lkSfV2KissatX64Img`

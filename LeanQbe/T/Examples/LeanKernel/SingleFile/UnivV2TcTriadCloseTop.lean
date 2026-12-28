@@ -37,10 +37,12 @@ meta import LeanQbe.T.Native.Std3Guard
 `class`/`abbrev .*Hyp`**):
 
 Exports the end-to-end arch-free Full-CIC (`tcOkVal3`, NEVER `okVal := False`!) Grand Fusion
-closure across ALL `4` non-inductive declaration kinds (`.quotDecl`, canonical `std3` `.axDecl`,
-kernel-hook-non-shadowing bound-8 `.lit`/`.mdata`/`.proj`-free `.defnDecl` / `.thmDecl`, plus
-rejection of `.opaqueDecl` / `.mutualDefnDecl` and 100% of malformed streams) under REAL LIVE
-Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`):
+closure across non-inductive streams (canonical `std3` `.axDecl`, kernel-hook-non-shadowing
+bound-8 `.lit`/`.mdata`/`.proj`-free `.defnDecl` / `.thmDecl`, plus safe rejection of
+`.opaqueDecl` / `.mutualDefnDecl`, `.quotDecl` since `Hooks`/`Top` maintain
+`lkenv.find? "Eq" = none ∧ lkenv.quotInit = false` — whereas `Step` handles `.quotDecl` for
+`quotInit = false/true` — and 100% of malformed streams) under REAL LIVE Kissat Mode-V
+(`hooks = blk + 400#64 ≠ 0#64`):
 1. **`v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed`**: proves
    `ArenaSpecLiftNoWrap ro.mem (lkSfV2SingleFileStd3Abi slabLen)
    (lkSfV2SingleFileStd3NoMDataNoIndBound8Dom slabLen maxArena) lkSfV2SingleFileStd3FullCicPost`
@@ -223,7 +225,7 @@ private theorem tc_top_null_file_ptr {ro : RoState} {slabPtr hitsPtr mvPtr mvLen
         by_cases hc : (13#32 : BitVec 32).setWidth 64 = 0#64 ∧ lk ≠ 0#64
         · rw [ite_eq_left hc] at h; cases h
         · rw [ite_eq_right hc] at h; cases h) (by fperm hm')
-/-! ## 2. 100% Zero-Hook End-to-End Arena Driver for Bound-8 All-4 Non-Inductive Full-CIC Streams -/
+/-! ## 2. 100% Zero-Hook End-to-End Arena Driver for Bound-8 Non-Inductive Full-CIC Streams -/
 
 private theorem pt_init_arena_buf_inv
     {G_slab : List RegionEntry → Prop} {slabPtr filePtr ab : BitVec 64}
@@ -629,7 +631,7 @@ private theorem pt_adPost_has_single_file_std3_declOut
 
 public section
 
-/-- **All-4 Non-Inductive Full-CIC (`tcOkVal3`) End-to-End Closed Grand Fusion
+/-- **Non-Inductive Full-CIC (`tcOkVal3`) End-to-End Closed Grand Fusion
 (`v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed`):**
 over `lkSfV2SingleFileStd3NoMDataNoIndBound8Dom slabLen maxArena` (covering 100% of malformed
 streams, empty `LKSF` `[]`, `.axDecl`, `.defnDecl`, `.thmDecl`, plus rejected `.opaqueDecl` /
