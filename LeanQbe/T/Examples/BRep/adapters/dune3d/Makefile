@@ -67,6 +67,7 @@ STRICT_HEADERS := \
 	verified_brep/vkernel_strict_v5d_curved_ops.hpp \
 	verified_brep/vkernel_strict_v5d_general_curved.hpp \
 	verified_brep/vkernel_strict_step_import_host.hpp \
+	verified_brep/vkernel_strict_step_roundtrip_host.hpp \
 	verified_brep/vkernel_strict_v5d_fillet_host.hpp \
 	verified_brep/vkernel_strict_v5d_freeform_hlr_host.hpp \
 	$(RUNTIME_DIR)/brep_vkernel_poly_proto.h \
@@ -125,7 +126,7 @@ $(BUILD_DIR)/libvbrep_strict.a: $(STRICT_VERIFIED_OBJS)
 	rm -f $@
 	ar rcs $@ $^
 
-$(BUILD_DIR)/strict_vkernel_standalone_test: verified_brep/strict_vkernel_standalone_test.cpp $(STRICT_HEADERS) $(BUILD_DIR)/libvbrep_strict.a
+$(BUILD_DIR)/strict_vkernel_standalone_test: verified_brep/strict_vkernel_standalone_test.cpp verified_brep/strict_vkernel_tracks_ad_tests.inc $(STRICT_HEADERS) $(BUILD_DIR)/libvbrep_strict.a
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) $(STRICT_CXXFLAGS) -o $@ verified_brep/strict_vkernel_standalone_test.cpp -Wl,--whole-archive $(BUILD_DIR)/libvbrep_strict.a -Wl,--no-whole-archive $(LDFLAGS)
 
@@ -133,7 +134,7 @@ strict_test: $(BUILD_DIR)/strict_vkernel_standalone_test
 	bash $(SCRIPTS_DIR)/check_strict_verified_only.sh --expect-v5d --allow-no-slvs2 $(BUILD_DIR)/strict_vkernel_standalone_test
 	$(BUILD_DIR)/strict_vkernel_standalone_test
 
-$(BUILD_DIR)/strict_vkernel_standalone_test_asan: verified_brep/strict_vkernel_standalone_test.cpp $(STRICT_HEADERS) $(BUILD_DIR)/libvbrep_strict.a
+$(BUILD_DIR)/strict_vkernel_standalone_test_asan: verified_brep/strict_vkernel_standalone_test.cpp verified_brep/strict_vkernel_tracks_ad_tests.inc $(STRICT_HEADERS) $(BUILD_DIR)/libvbrep_strict.a
 	@mkdir -p $(BUILD_DIR)
 	$(CXX) -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined,leak -DBREP_STRICT_VERIFIED_ONLY -I$(RUNTIME_DIR) -I. -o $@ verified_brep/strict_vkernel_standalone_test.cpp -Wl,--whole-archive $(BUILD_DIR)/libvbrep_strict.a -Wl,--no-whole-archive $(LDFLAGS)
 
