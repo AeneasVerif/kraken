@@ -368,6 +368,16 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp.Seg20
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp.Seg21
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp.Sk0
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp.Sk1
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffset
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffset.Bounds
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffset.Cert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffset.Chk0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffset.Enc0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffset.Lit
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffset.Meta
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffset.SBatch00
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffset.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffsetSoundness
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepSoundness
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepExport.Bounds

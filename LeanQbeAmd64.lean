@@ -432,6 +432,16 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp.Sort4
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp.Sort5
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp.Sort6
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp.Sort7
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepShellOffset
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepShellOffset.Bounds
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepShellOffset.Cert
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepShellOffset.Chk0
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepShellOffset.Enc0
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepShellOffset.Lit
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepShellOffset.Meta
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepShellOffset.SBatch00
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepShellOffset.SBatch01
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepShellOffsetSoundness
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepSoundness
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExport.Bounds
