@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.BioSymTree
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.PackedRomTree
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
 import Kraken.RISCV.Regs
@@ -245,6 +246,52 @@ noncomputable def execBioBlock (st : BioSymState) (hws : List (BitVec 16)) :
 noncomputable def execBioBlockImg (img : BioCryptoImage) (st : BioSymState) (nSteps : Nat) :
     Option BioBlockResult :=
   execBioBlock st (img.textHalfwords.drop (st.pc.toNat / 2)) nSteps
+
+/-- Single-pass reflective decoder + symbolic step fetching halfwords in `<= romDepth` hops
+via `PackedRomTree.getHalf` (O(log₄ N) random access instead of linear `List.drop`). -/
+noncomputable def execBioStepRom (rom : PackedRomTree) (romDepth romLen : Nat)
+    (st : BioSymState) : Option (BioSymState × List SymIoOp × SymObs) :=
+  let idx := st.pc.toNat / 2
+  if idx + 2 ≤ romLen then
+    let lo16 := rom.getHalf romDepth idx
+    let hi16 := rom.getHalf romDepth (idx + 1)
+    match bioDecode lo16 (hi16 ++ lo16) with
+    | none => none
+    | some d =>
+      let nIdx := if d.size = 4 then idx + 2 else idx + 1
+      if nIdx + 2 ≤ romLen then
+        let nlo := rom.getHalf romDepth nIdx
+        let nhi := rom.getHalf romDepth (nIdx + 1)
+        if !checkStepGuard lo16 hi16 nlo nhi st.pc d then none
+        else
+          match classifyStepOp d.instr.op with
+          | none => none
+          | some sop => execClassifiedOp st lo16 hi16 d sop
+      else none
+  else none
+
+/-- Multi-step straight-line reflective block executor over a `PackedRomTree`. -/
+noncomputable def execBioBlockRom (rom : PackedRomTree) (romDepth romLen : Nat)
+    (st : BioSymState) : Nat → Option BioBlockResult
+  | 0 => some { endState := st, ioOps := [], pcs := [], obs := [] }
+  | n + 1 =>
+    match execBioStepRom rom romDepth romLen st with
+    | none => none
+    | some (st1, stepOps, stepObs) =>
+      match execBioBlockRom rom romDepth romLen st1 n with
+      | none => none
+      | some res =>
+        some { endState := res.endState
+               ioOps := stepOps ++ res.ioOps
+               pcs := st.pc :: res.pcs
+               obs := stepObs :: res.obs }
+
+/-- Convenience wrapper running `execBioBlockRom` on `PackedRomTree.ofBioCryptoImage img depth`
+(default depth `4`, `<= 4` hops for `4 KiB` BIO IMEM). -/
+noncomputable def execBioBlockTree (img : BioCryptoImage) (st : BioSymState) (nSteps : Nat)
+    (depth : Nat := 4) : Option BioBlockResult :=
+  execBioBlockRom (PackedRomTree.ofBioCryptoImage img depth) depth
+    img.textHalfwords.length st nSteps
 
 /-! ## 2. Phase 1 / 2 / 3 Step Soundness Lemmas -/
 
@@ -2046,6 +2093,206 @@ theorem bioExecBundle_of_execBioBlockImg {cid : CoreId} {img : BioCryptoImage}
       LocalWindowFrame cid memBase st₀.nSlots sh₀ sh₁ :=
   bioExecBundle_of_execBioBlock hwin hwf heven hclks hpc hnt hnp him0 hregs hmem hrun hio
 
+/-! ## 4b. `PackedRomTree` Fetch Equivalence & One-Shot Soundness -/
+
+private theorem list_drop_two_eq {α : Type} (xs : List α) {i : Nat} (hi : i + 2 ≤ xs.length) :
+    xs.drop i = xs[i]'(by omega) :: xs[i + 1]'(by omega) :: xs.drop (i + 2) := by
+  rw [List.drop_eq_getElem_cons (by omega), List.drop_eq_getElem_cons (by omega)]
+
+private theorem getHalf_eq_getElem {rom : PackedRomTree} {romDepth romLen i : Nat}
+    {hws : List (BitVec 16)}
+    (hRom : ∀ j < romLen, rom.getHalf romDepth j = hws.getD j 0#16)
+    (hLen : romLen ≤ hws.length) (hi : i < romLen) :
+    rom.getHalf romDepth i = hws[i]'(by omega) := by
+  rw [hRom i hi, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
+  rfl
+
+private theorem textHalfwords_le_2048_of_stackWindow {img : BioCryptoImage} {memBase : BitVec 32}
+    {depth nSlots : Nat} (hwin : StackWindowOk img memBase depth nSlots) :
+    img.textHalfwords.length ≤ 2048 := by
+  rcases hwin with ⟨_, hLo, hHi, _⟩
+  have hImLen : (imemWordsOfImage img).length =
+      (img.textHalfwords.length + 1) / 2 + img.rodataWords.length := by
+    simp [imemWordsOfImage, packHalfwordsToWords32_length]
+  omega
+
+private theorem execBioStepRom_imp_execBioStep {rom : PackedRomTree} {romDepth romLen : Nat}
+    {hws : List (BitVec 16)} {st st1 : BioSymState} {stepOps : List SymIoOp} {stepObs : SymObs}
+    (hRom : ∀ i < romLen, rom.getHalf romDepth i = hws.getD i 0#16)
+    (hLen : romLen ≤ hws.length) (hCap : romLen < 2 ^ 31)
+    (hle : st.nSlots ≤ 4 ^ st.depth) (hwf : st.Wf) (heven : st.pc.toNat % 2 = 0)
+    (hstep : execBioStepRom rom romDepth romLen st = some (st1, stepOps, stepObs)) :
+    execBioStep st (hws.drop (st.pc.toNat / 2)) =
+      some (st1, hws.drop (st1.pc.toNat / 2), stepOps, stepObs) ∧
+    st1.Wf ∧ st1.depth = st.depth ∧ st1.nSlots = st.nSlots ∧ st1.pc.toNat % 2 = 0 := by
+  unfold execBioStepRom at hstep
+  dsimp only at hstep
+  split at hstep
+  · rename_i hIdx
+    rw [getHalf_eq_getElem hRom hLen (by omega : st.pc.toNat / 2 < romLen),
+      getHalf_eq_getElem hRom hLen (by omega : st.pc.toNat / 2 + 1 < romLen)] at hstep
+    cases hdec : bioDecode (hws[st.pc.toNat / 2]'(by omega))
+        (hws[st.pc.toNat / 2 + 1]'(by omega) ++ hws[st.pc.toNat / 2]'(by omega)) with
+    | none => simp [hdec] at hstep
+    | some d =>
+      rw [hdec] at hstep
+      dsimp only at hstep
+      let nIdx := if d.size = 4 then st.pc.toNat / 2 + 2 else st.pc.toNat / 2 + 1
+      by_cases hNIdx : nIdx + 2 ≤ romLen
+      · simp only [nIdx, hNIdx, ↓reduceIte] at hstep
+        rw [getHalf_eq_getElem hRom hLen (by omega : nIdx < romLen),
+          getHalf_eq_getElem hRom hLen (by omega : nIdx + 1 < romLen)] at hstep
+        cases hG : checkStepGuard (hws[st.pc.toNat / 2]'(by omega))
+            (hws[st.pc.toNat / 2 + 1]'(by omega))
+            (hws[nIdx]'(by omega)) (hws[nIdx + 1]'(by omega)) st.pc d with
+        | false => simp [hG] at hstep
+        | true =>
+          simp only [hG, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hstep
+          cases hcls : classifyStepOp d.instr.op with
+          | none => simp [hcls] at hstep
+          | some sop =>
+            rw [hcls] at hstep
+            obtain ⟨hwf1, _, hpc1, hd1, hn1, _⟩ := execClassifiedOp_meta hle hwf hstep
+            have hsz24 : d.size = 2 ∨ d.size = 4 := by
+              unfold checkStepGuard at hG
+              simp only [Bool.and_eq_true, decide_eq_true_eq] at hG
+              exact hG.1.1.1.1.1.2
+            have hnextNat : st1.pc.toNat = st.pc.toNat + d.size := by
+              rw [hpc1, BitVec.toNat_add, BitVec.toNat_ofNat,
+                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+            have hNIdxEq : st1.pc.toNat / 2 = nIdx := by
+              dsimp only [nIdx]
+              rcases hsz24 with h2 | h4
+              · simp [h2]
+                omega
+              · simp [h4]
+                omega
+            have hRest : (if d.size = 4 then hws.drop (st.pc.toNat / 2 + 2)
+                else hws[st.pc.toNat / 2 + 1]'(by omega) :: hws.drop (st.pc.toNat / 2 + 2)) =
+                hws.drop nIdx := by
+              dsimp only [nIdx]
+              split
+              · rfl
+              · exact (List.drop_eq_getElem_cons (by omega)).symm
+            refine ⟨?_, hwf1, hd1, hn1, by omega⟩
+            rw [list_drop_two_eq hws (by omega : st.pc.toNat / 2 + 2 ≤ hws.length)]
+            unfold execBioStep
+            dsimp only
+            rw [hdec]
+            dsimp only
+            rw [hRest, list_drop_two_eq hws (by omega : nIdx + 2 ≤ hws.length)]
+            simp only [hG, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcls, hstep, hNIdxEq,
+              list_drop_two_eq hws (by omega : nIdx + 2 ≤ hws.length)]
+      · simp only [nIdx, hNIdx, ↓reduceIte] at hstep
+        cases hstep
+  · cases hstep
+
+/-- Exact reduction of O(log₄ N) `PackedRomTree` block execution (`execBioBlockRom`) to linear
+halfword-stream execution (`execBioBlock`) with zero proof duplication. -/
+theorem execBioBlockRom_imp_execBioBlock {rom : PackedRomTree} {romDepth romLen : Nat}
+    {hws : List (BitVec 16)} {st : BioSymState} {nSteps : Nat} {res : BioBlockResult}
+    (hRom : ∀ i < romLen, rom.getHalf romDepth i = hws.getD i 0#16)
+    (hLen : romLen ≤ hws.length) (hCap : romLen < 2 ^ 31)
+    (hle : st.nSlots ≤ 4 ^ st.depth) (hwf : st.Wf) (heven : st.pc.toNat % 2 = 0)
+    (hrun : execBioBlockRom rom romDepth romLen st nSteps = some res) :
+    execBioBlock st (hws.drop (st.pc.toNat / 2)) nSteps = some res := by
+  induction nSteps generalizing st res with
+  | zero =>
+    simp only [execBioBlockRom, Option.some.injEq] at hrun
+    subst hrun
+    rfl
+  | succ m ih =>
+    unfold execBioBlockRom at hrun
+    cases hs : execBioStepRom rom romDepth romLen st with
+    | none => simp [hs] at hrun
+    | some p =>
+      rcases p with ⟨st1, stepOps, stepObs⟩
+      rw [hs] at hrun
+      dsimp only at hrun
+      cases hr : execBioBlockRom rom romDepth romLen st1 m with
+      | none => simp [hr] at hrun
+      | some res' =>
+        rw [hr] at hrun
+        simp only [Option.some.injEq] at hrun
+        subst hrun
+        obtain ⟨hs', hwf1, hd1, hn1, hEv1⟩ :=
+          execBioStepRom_imp_execBioStep hRom hLen hCap hle hwf heven hs
+        unfold execBioBlock
+        rw [hs']
+        dsimp only
+        rw [ih (hd1 ▸ hn1 ▸ hle) hwf1 hEv1 hr]
+
+/-- **One-Shot `PackedRomTree` Soundness (`bioExecBundle_of_execBioBlockRom`):**
+Lifts any successful O(log₄ N) `execBioBlockRom` directly into `BioExecBundle` by reducing cleanly
+to `bioExecBundle_of_execBioBlock`. -/
+theorem bioExecBundle_of_execBioBlockRom {cid : CoreId} {img : BioCryptoImage}
+    {rom : PackedRomTree} {romDepth romLen : Nat}
+    {memBase : BitVec 32} {env : Nat → BitVec 32}
+    {st₀ : BioSymState} {nSteps : Nat} {res : BioBlockResult}
+    {c₀ : BioCoreState} {sh₀ : BioSharedState} {clks : List (BitVec 30)}
+    (hRom : ∀ i < romLen, rom.getHalf romDepth i = img.textHalfwords.getD i 0#16)
+    (hLen : romLen ≤ img.textHalfwords.length)
+    (hwin : StackWindowOk img memBase st₀.depth st₀.nSlots)
+    (hwf : st₀.Wf) (heven : st₀.pc.toNat % 2 = 0)
+    (hclks : clks.length = nSteps)
+    (hpc : c₀.pc = st₀.pc) (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
+    (him0 : ImemMatchesImage (sh₀.imems.get cid) img)
+    (hregs : SymRegsMatch memBase env st₀.dag st₀.regs c₀)
+    (hmem : SymMemMatch cid memBase env st₀.dag st₀.depth st₀.nSlots st₀.mem sh₀)
+    (hrun : execBioBlockRom rom romDepth romLen st₀ nSteps = some res)
+    (hio : SymIoReady memBase env res.endState.dag sh₀ res.ioOps) :
+    ∃ c₁ sh₁,
+      BioExecBundle cid img c₀ sh₀ clks c₁ sh₁
+        (res.ioOps.map (SymIoOp.eval memBase env res.endState.dag))
+        res.pcs
+        (res.obs.map (SymObs.eval memBase)) ∧
+      c₁.pc = res.endState.pc ∧ c₁.trapped = false ∧ c₁.pendingWb = none ∧
+      ImemMatchesImage (sh₁.imems.get cid) img ∧
+      SymRegsMatch memBase env res.endState.dag res.endState.regs c₁ ∧
+      SymMemMatch cid memBase env res.endState.dag st₀.depth st₀.nSlots res.endState.mem sh₁ ∧
+      LocalWindowFrame cid memBase st₀.nSlots sh₀ sh₁ :=
+  bioExecBundle_of_execBioBlock hwin hwf heven hclks hpc hnt hnp him0 hregs hmem
+    (execBioBlockRom_imp_execBioBlock hRom hLen
+      (Nat.lt_of_le_of_lt (Nat.le_trans hLen (textHalfwords_le_2048_of_stackWindow hwin))
+        (by decide))
+      hwin.2.2.2 hwf heven hrun) hio
+
+/-- One-line wrapper for `bioExecBundle_of_execBioBlockRom` automatically discharging `hRom` from
+`PackedRomTree.getHalf_ofBioCryptoImage` for any tree depth `depth ≥ 4` (`capacity ≥ 4,096`
+halfwords = `8 KiB`, covering any `4 KiB` Baochip-1x BIO IMEM). -/
+theorem bioExecBundle_of_execBioBlockTree {cid : CoreId} {img : BioCryptoImage} {depth : Nat}
+    {memBase : BitVec 32} {env : Nat → BitVec 32}
+    {st₀ : BioSymState} {nSteps : Nat} {res : BioBlockResult}
+    {c₀ : BioCoreState} {sh₀ : BioSharedState} {clks : List (BitVec 30)}
+    (hDepth : 4 ≤ depth)
+    (hwin : StackWindowOk img memBase st₀.depth st₀.nSlots)
+    (hwf : st₀.Wf) (heven : st₀.pc.toNat % 2 = 0)
+    (hclks : clks.length = nSteps)
+    (hpc : c₀.pc = st₀.pc) (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
+    (him0 : ImemMatchesImage (sh₀.imems.get cid) img)
+    (hregs : SymRegsMatch memBase env st₀.dag st₀.regs c₀)
+    (hmem : SymMemMatch cid memBase env st₀.dag st₀.depth st₀.nSlots st₀.mem sh₀)
+    (hrun : execBioBlockTree img st₀ nSteps depth = some res)
+    (hio : SymIoReady memBase env res.endState.dag sh₀ res.ioOps) :
+    ∃ c₁ sh₁,
+      BioExecBundle cid img c₀ sh₀ clks c₁ sh₁
+        (res.ioOps.map (SymIoOp.eval memBase env res.endState.dag))
+        res.pcs
+        (res.obs.map (SymObs.eval memBase)) ∧
+      c₁.pc = res.endState.pc ∧ c₁.trapped = false ∧ c₁.pendingWb = none ∧
+      ImemMatchesImage (sh₁.imems.get cid) img ∧
+      SymRegsMatch memBase env res.endState.dag res.endState.regs c₁ ∧
+      SymMemMatch cid memBase env res.endState.dag st₀.depth st₀.nSlots res.endState.mem sh₁ ∧
+      LocalWindowFrame cid memBase st₀.nSlots sh₀ sh₁ := by
+  have hCap : img.textHalfwords.length ≤ PackedRomTree.capacity depth := by
+    have hLe := textHalfwords_le_2048_of_stackWindow hwin
+    have hPow : 4 ^ 4 ≤ 4 ^ depth := Nat.pow_le_pow_right (by decide) hDepth
+    unfold PackedRomTree.capacity
+    omega
+  exact bioExecBundle_of_execBioBlockRom
+    (fun i hi => PackedRomTree.getHalf_ofBioCryptoImage img depth i (Nat.lt_of_lt_of_le hi hCap))
+    (Nat.le_refl _) hwin hwf heven hclks hpc hnt hnp him0 hregs hmem hrun hio
+
 /-! ## 5. Real Live End-to-End Firmware Validation Tests -/
 
 /-- Initial symbolic state for `x25519_3core_c0` `fe_e_t2` (`0x0008#32`, 36 straight-line
@@ -2075,6 +2322,29 @@ theorem c0FeEt2_exec_ok :
   | none => simp [heq] at h
   | some r => rfl
 
+private theorem c0FeEt2_setup {sh₀ : BioSharedState} {env : Nat → BitVec 32}
+    (hf3 : (sh₀.fifos.get 3).writable = true) :
+    StackWindowOk x25519_3core_c0 0x0f80#32 3 24 ∧ c0FeEt2Init.Wf ∧
+    SymIoReady 0x0f80#32 env c0FeEt2Result.endState.dag sh₀ c0FeEt2Result.ioOps := by
+  have hwin : StackWindowOk x25519_3core_c0 0x0f80#32 3 24 := by
+    have hLen : (imemWordsOfImage x25519_3core_c0).length = 963 := by decide +kernel
+    refine ⟨by decide, ?_, by decide, by decide⟩
+    rw [hLen]
+    decide
+  have hwf : c0FeEt2Init.Wf := ⟨SymDag.withVars_wf 24,
+    fun r => by cases r <;> trivial,
+    fun i hi => by
+      dsimp only [c0FeEt2Init] at hi ⊢
+      rw [WordTree4.get_ofFn 3 _ i (by omega)]
+      simp only [hi, ↓reduceIte, SymVal.Wf, SymDag.withVars_size]⟩
+  have hio : SymIoReady 0x0f80#32 env c0FeEt2Result.endState.dag sh₀ c0FeEt2Result.ioOps := by
+    have hOps : c0FeEt2Result.ioOps =
+        [.fifoPush 3 (c0FeEt2Result.ioOps.headD (.fifoPush 3 (.const 0#32)) |> fun
+          | .fifoPush _ v => v | _ => .const 0#32)] := by decide
+    rw [hOps]
+    exact ⟨hf3, trivial⟩
+  exact ⟨hwin, hwf, hio⟩
+
 /-- **Live End-to-End Validation Test 1 (`x25519_3core_c0` `fe_e_t2`, 36 instructions):**
 Executes 36 genuine straight-line instructions from `ImageDataX25519.x25519_3core_c0` (mixing
 RV32IMC ALU, `mul`, `mulhu`, `x26` scratch, stack `lw`/`sw`, and BIO FIFO 3 push `mv x19, a5`)
@@ -2096,23 +2366,7 @@ theorem validate_x25519_c0_fe_e_t2_block
         (c0FeEt2Result.obs.map (SymObs.eval 0x0f80#32)) ∧
       c₁.pc = c0FeEt2Result.endState.pc ∧
       SymRegsMatch 0x0f80#32 env c0FeEt2Result.endState.dag c0FeEt2Result.endState.regs c₁ := by
-  have hwin : StackWindowOk x25519_3core_c0 0x0f80#32 3 24 := by
-    have hLen : (imemWordsOfImage x25519_3core_c0).length = 963 := by decide +kernel
-    refine ⟨by decide, ?_, by decide, by decide⟩
-    rw [hLen]
-    decide
-  have hwf : c0FeEt2Init.Wf := ⟨SymDag.withVars_wf 24,
-    fun r => by cases r <;> trivial,
-    fun i hi => by
-      dsimp only [c0FeEt2Init] at hi ⊢
-      rw [WordTree4.get_ofFn 3 _ i (by omega)]
-      simp only [hi, ↓reduceIte, SymVal.Wf, SymDag.withVars_size]⟩
-  have hio : SymIoReady 0x0f80#32 env c0FeEt2Result.endState.dag sh₀ c0FeEt2Result.ioOps := by
-    have hOps : c0FeEt2Result.ioOps =
-        [.fifoPush 3 (c0FeEt2Result.ioOps.headD (.fifoPush 3 (.const 0#32)) |> fun
-          | .fifoPush _ v => v | _ => .const 0#32)] := by decide
-    rw [hOps]
-    exact ⟨hf3, trivial⟩
+  obtain ⟨hwin, hwf, hio⟩ := c0FeEt2_setup (env := env) hf3
   obtain ⟨c₁, sh₁, hB, hPc1, _, _, _, hR1, _, _⟩ :=
     bioExecBundle_of_execBioBlockImg hwin hwf (by decide) hclks hpc hnt hnp him0 hregs hmem
       c0FeEt2_exec_ok hio
@@ -2184,6 +2438,38 @@ theorem validate_x25519_c1_fe_mul_bfifo_block
   obtain ⟨c₁, sh₁, hB, hPc1, _, _, _, hR1, _, _⟩ :=
     bioExecBundle_of_execBioBlockImg hwin hwf (by decide) hclks hpc hnt hnp him0 hregs hmem
       c1FeMul_exec_ok hio
+  exact ⟨c₁, sh₁, hB, hPc1, hR1⟩
+
+/-- Live `PackedRomTree` validation: executes the 36-instruction `x25519_3core_c0` `fe_e_t2`
+block via 4-hop `PackedRomTree.getHalf` (`execBioBlockTree`) and produces the identical
+`c0FeEt2Result` symbolic output. -/
+theorem c0FeEt2Tree_exec_ok :
+    execBioBlockTree x25519_3core_c0 c0FeEt2Init 36 4 = some c0FeEt2Result := by
+  decide +kernel
+
+/-- **Live End-to-End Validation Test 3 (`PackedRomTree` O(log₄ N) fetch on `x25519_3core_c0`):**
+Certifies the 36-instruction `x25519_3core_c0` `fe_e_t2` block through
+`bioExecBundle_of_execBioBlockTree` using depth-4 `PackedRomTree` halfword fetches (`<= 4` hops). -/
+theorem validate_x25519_c0_fe_e_t2_rom_block
+    {c₀ : BioCoreState} {sh₀ : BioSharedState} {clks : List (BitVec 30)}
+    {env : Nat → BitVec 32}
+    (hclks : clks.length = 36)
+    (hpc : c₀.pc = 0x0008#32) (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
+    (him0 : ImemMatchesImage (sh₀.imems.get 0) x25519_3core_c0)
+    (hregs : SymRegsMatch 0x0f80#32 env c0FeEt2Init.dag c0FeEt2Init.regs c₀)
+    (hmem : SymMemMatch 0 0x0f80#32 env c0FeEt2Init.dag 3 24 c0FeEt2Init.mem sh₀)
+    (hf3 : (sh₀.fifos.get 3).writable = true) :
+    ∃ c₁ sh₁,
+      BioExecBundle 0 x25519_3core_c0 c₀ sh₀ clks c₁ sh₁
+        (c0FeEt2Result.ioOps.map (SymIoOp.eval 0x0f80#32 env c0FeEt2Result.endState.dag))
+        c0FeEt2Result.pcs
+        (c0FeEt2Result.obs.map (SymObs.eval 0x0f80#32)) ∧
+      c₁.pc = c0FeEt2Result.endState.pc ∧
+      SymRegsMatch 0x0f80#32 env c0FeEt2Result.endState.dag c0FeEt2Result.endState.regs c₁ := by
+  obtain ⟨hwin, hwf, hio⟩ := c0FeEt2_setup (env := env) hf3
+  obtain ⟨c₁, sh₁, hB, hPc1, _, _, _, hR1, _, _⟩ :=
+    bioExecBundle_of_execBioBlockTree (by decide) hwin hwf (by decide) hclks hpc hnt hnp him0
+      hregs hmem c0FeEt2Tree_exec_ok hio
   exact ⟨c₁, sh₁, hB, hPc1, hR1⟩
 
 end
