@@ -1,0 +1,114 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO NIST P-256 Wave 0: 24 zero-overlay static BLEP-001/SRAM certs +
+# Field/SafeGCD/XYZZ-Curve/Comb/Root-Merge math foundations (<= std3, zero Kraken TCB types).
+
+# Static BLEP-001, BIO ISA, alignment & 4 KiB SRAM certificates (24 binaries across 11 targets)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.checkBlep001RawHalfwords_append
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.checkBlep001RawHalfwords_flatten
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.checkP256CryptoImage_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.checkP256_textHalfwords_of_pureExec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_4core_c0_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_4core_c1_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_4core_c2_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_4core_c3_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_3core_c0_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_3core_c1_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_3core_c2_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_1core_xyzz_kg_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_1core_xyzz_ecdsa_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_1core_online_s_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_1core_phase_b_ecdsa_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_1core_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_3core_c0_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_3core_c1_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_3core_c2_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_4core_c0_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_4core_c1_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_4core_c2_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_4core_c3_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_verify_1core_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_verify_mega_c0_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_verify_mega_c1_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_verify_mega_c2_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_verify_mega_c3_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_4core_c1_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_4core_c2_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_4core_c3_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_3core_c1_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_3core_c2_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_3core_c1_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_3core_c2_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_4core_c1_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_4core_c2_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_ecdh_4core_c3_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.all_10_p256_pure_exec_worker_binaries_blep001_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.all_24_p256_zero_overlay_binaries_blep001_free_and_sram_fit
+
+# Field & scalar-order arithmetic (P256FieldMath)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feLazyAdd_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feLazySub_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feLazySub2u_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.montQ4_limbs
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.montRed4_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feLazyMulPass1_le_max
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feLazyMulPass2_le_max
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feLazyMul_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feCnegP_bitwise_identity
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feCnegP_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feFreezeGeP_iff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feFreeze_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.csubN_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.ciosStep32N_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feMacModN_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.feMulModN_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.muN_eq_div
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.onlineSBarrett_bounds
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.onlineSBarrett_correct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.onlineSBarrett_ecdsa_zrd
+
+# Primality, 600-step SafeGCD convergence, sg_update_de & direct ZZ⁻¹ / scalar-s (P256SafeGcdMath)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.p256_isPrime
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.n256_isPrime
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.divstep2_600_converges_of_coprime
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.divstep2_600_converges_p256
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.divstep2_600_converges_n256
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.sgUpdateDe2Fold_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.sgUpdateDeP_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.sgUpdateDeN_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.sgLimb0_mod_pow32
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.safegcd_batch_invariant_step
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.constE0SgPZz_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.constE0SgN_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.constE0NR2_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.divstep2_600_mod_identity
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.safegcd_600_direct_zz_inv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.safegcd_600_ecdsa_s_multicore
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.safegcd_600_ecdsa_s_1core
+
+# XYZZ curve formulas, signed 2x4 comb, Theorem 2.1 exception freedom & root-merge guard (P256CurveMath)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzDblXzz_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzDblMont_comm
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzMaddMont_comm
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzAddMont_comm
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzMmadd_eq_madd
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzz_onCurve_of_representsAff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzDbl_representsAff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzAdd_zz_zero_iff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzAdd_representsAff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzMadd_eq_add_aff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzMadd_representsAff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.xyzzMmadd_representsAff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.oddAdjustN256_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.combSliceScalar_eq_range
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.comb4Core_reconstruct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.comb3Core_reconstruct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.comb1Core_reconstruct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.hasVal2_not_dvd_n256
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.combSlice_val2
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.combSlice_inner_exception_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.comb1Core_exception_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.combL1_merges_exception_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.kColl4c_formula
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.kColl3c_formula
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.rootMerge_collision_iff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.rootMerge_guard_complete

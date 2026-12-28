@@ -1,0 +1,19 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x 1-BIO Ed25519 (`ed25519_1core.bin` + `ed25519_4core_scalar_s.bin`) end-to-end verification (<= std3, ZERO Kraken-RISCV types).
+
+# Phase A: `ed25519_1core.bin` (`[r]B -> encode(R)`, 2x4 comb + 590-step SafeGCD)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_1core_bioCoreExec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_1core_uniform_pc_ct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_1core_bioSystemSteps
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_1core_qPicoRv32
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_1core_core0_safely
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_1core_core0_fair_terminates
+
+# Phase B: `ed25519_4core_scalar_s.bin` (`(r + h * a) mod L`, Barrett-508)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ScalarS LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_4core_scalar_s_bioCoreExec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ScalarS LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_4core_scalar_s_uniform_pc_ct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ScalarS LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_4core_scalar_s_bioSystemSteps
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ScalarS LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_4core_scalar_s_qPicoRv32
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_4core_scalar_s_bioSystemSteps_core0
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_4core_scalar_s_core0_safely
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519_1Bio.ed25519_4core_scalar_s_core0_fair_terminates

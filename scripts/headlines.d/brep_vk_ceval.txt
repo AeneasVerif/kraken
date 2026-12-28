@@ -1,0 +1,62 @@
+# One per line: <module to import> <fully qualified constant>.
+# Track C: Dual-Arch Verified Curved Boolean Host Evaluation Kernel
+# (NativeBRepVKernelCurvedEval, 17 pure-GPR fns / 6 exports, 0 externs, 0 exits, 0 relocations).
+# All 53 arch-free headlines below (ArrMath, Math, Tier-1 WP, Unit, CallSpecs) are verified
+# audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3);
+# {Amd64,Arm64}.NativeBRepVKernelCurvedEval.{brepVkCeImg_ok,brepVkCeReal} and all 14
+# dual-arch ByteSteps total-correctness & rax/X0=1#64 witness theorems carry passing
+# in-file #assert_std3 + arch-isolated #print axioms <= std3.
+
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalArrMath LeanQbe.T.Examples.BRep.Proofs.vkce_arrange_uv_2d_ok_inv
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_umul64_hi_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_mul128_hi_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_cmp_mul128_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_i128_val_ofInt
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_i128_ofInt_range
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_add_i128_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_sub_i128_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_isqrt64_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_floor_ceil_div_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_cmp_angle_antisymm
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_trapezoid_eq_shoelace
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_arrange_uv_2d_euler_and_loops
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_uv_point_winding_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_cubic_bezier_convex_hull_aabb
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_ssi_chain_monotone_and_residual_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_tri_det_bound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_tri_normSq_bound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_vol_area_divergence_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_vol_area_incremental_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMath LeanQbe.T.Examples.BRep.Proofs.vkce_merge_shell_vol_bounds_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCoreWp LeanQbe.T.Examples.BRep.Proofs.vkce_umul64_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCoreWp LeanQbe.T.Examples.BRep.Proofs.vkce_mul128_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCoreWp LeanQbe.T.Examples.BRep.Proofs.vkce_cmp_mul128_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCoreWp LeanQbe.T.Examples.BRep.Proofs.vkce_add_i128_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCoreWp LeanQbe.T.Examples.BRep.Proofs.vkce_sub_i128_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCoreWp LeanQbe.T.Examples.BRep.Proofs.vkce_isqrt64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCoreWp LeanQbe.T.Examples.BRep.Proofs.vkce_floor_div_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCoreWp LeanQbe.T.Examples.BRep.Proofs.vkce_cmp_angle_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalSegsWp LeanQbe.T.Examples.BRep.Proofs.vkce_segs_noncrossing_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalArrLinkWp LeanQbe.T.Examples.BRep.Proofs.vkce_arrange_link_verts_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalArrWp LeanQbe.T.Examples.BRep.Proofs.vkce_arrange_uv_2d_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalUvCoreWp LeanQbe.T.Examples.BRep.Proofs.vkce_uv_point_winding_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalSsiWp LeanQbe.T.Examples.BRep.Proofs.vkce_check_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalSsiWp LeanQbe.T.Examples.BRep.Proofs.vkce_surf_tol_ok_q_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalSsiChainWp LeanQbe.T.Examples.BRep.Proofs.vkce_certify_ssi_monotone_chain_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalVolWp LeanQbe.T.Examples.BRep.Proofs.vkce_accumulate_poly_vol_area_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalMergeWp LeanQbe.T.Examples.BRep.Proofs.vkce_merge_shell_vol_bounds_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedEvalEnv
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedEvalMod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedEval_allFns_wf
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedEvalSpecs_sigs
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedEvalSegCert
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedEvalMod_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCurvedEvalUnit
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkceArrangeUv2d_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkceUvPointWinding_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkceCheckSurf_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkceCertifySsiMonotoneChain_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkceAccumulatePolyVolArea_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkceMergeShellVolBounds_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkceHollowBoxPayload_length
+LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkceMergeShellVolBounds_nativeSpec_ok

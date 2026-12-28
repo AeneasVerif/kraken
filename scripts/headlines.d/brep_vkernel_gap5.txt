@@ -1,0 +1,34 @@
+# One per line: <module to import> <fully qualified constant>.
+# Wave G5a: Grand Single-Witness End-to-End Composition, All 6 V-Kernel CallSpecs
+# (VKernelPoly, VKernelAlg, VKernelCurvedSsi, VKernelAnalyticBool, VKernelCad3D, StepExportV3),
+# Gap-4a Host-Glue Bridges, Non-Vacuity Witnesses, and Promoted VKernelAlg Headlines.
+# Note: {Amd64,Arm64}.NativeBRepVKernelSoundness theorems (22 per arch) are verified via in-file
+# #assert_std3 + arch-isolated `#print axioms <= std3` (excluded here per >16 GiB RAM guard).
+
+# Promoted VKernelAlg Math headlines (previously commented in brep_cad.txt; verified <= std3)
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMathBase LeanQbe.T.Examples.BRep.Proofs.vkAlg_squarefree_same_roots
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMath LeanQbe.T.Examples.BRep.Proofs.vkAlg_sturm_sign_variation_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelAlgMath LeanQbe.T.Examples.BRep.Proofs.vkAlg_algreal_refine_preserves_unique_root
+
+# Wave G5a VKernelTotalSoundness headlines (Grand single-witness CAD3D -> V4a -> V4b & PBT Set3)
+LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkGrand_shared_witness_cad3d_to_stepv3_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkGrand_concentric_spheres_cad3d_witness
+LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkCad3d_promote_poly_to_pbt_set3_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkCad3d_buildBase2D_len
+LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness LeanQbe.T.Examples.BRep.Proofs.vkCad3d_liftAllStacksAux_snoc
+
+# Wave G5a VKernelCallSpecs headlines (VKernelCad3D + VKernelAlg + VKernelCurvedSsi + Gap-4a + Witness)
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dCheckSurf_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dEvalSurfSignQ_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dCmpMul128_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkAlgBiGcdU64_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkAlgBiCmpMag_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkSsiCheckSurf_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkSsiAngleLt_callSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dCheckConvexContainment_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dCheck2dLoopSimple_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dPromotePolyToPbt_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkCad3dBuildAndRegularize_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.witCad3dSphCont_valid
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.witCad3dSphContPayload_length
+LeanQbe.T.Examples.BRep.Proofs.VKernelCallSpecs LeanQbe.T.Examples.BRep.Proofs.witCad3dCheckConvexContainment_nativeSpec_ok

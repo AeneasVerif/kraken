@@ -174,7 +174,7 @@ theorem Operation.interp_mono [address_size : AddressSize] {w} (i : Operation w)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     @Operation.interp L₁ _ w i p s next jmp = @Operation.interp L₂ _ w i p s next jmp := by
   cases i with
-  | movs _ | stos _ | bswap _ | cld | std | ret | nop _ | nopalign _ _ | prefetch _ _ => rfl
+  | movs _ | stos _ | bswap _ | cld | std | cwd | ret | nop _ | nopalign _ _ | prefetch _ _ => rfl
   | jmp target | call target =>
     unfold_op at hb
     exact RelRegOrMem.interp_mono hL target hb s p _
