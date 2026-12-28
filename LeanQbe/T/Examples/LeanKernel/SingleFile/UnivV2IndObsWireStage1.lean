@@ -93,7 +93,7 @@ private def ws1Post (rt pool st : BitVec 64) (lkenv : LkEnv) : Post [i32] :=
       (ed1.mem (H1, ext1) envRaw ⋆ R_e) m1 →
       (td1.mem (H1, ext1) stRaw rt pool envRaw ⋆ R_t) m1 →
       v2ObsEnvSlotsMatch H1 ed1 lkenv ∧ v2ObsLctxAllCdeclNoLet H1 lctxN1 ∧
-      td1.envVer = lkTcEnvVerTag envRaw ed1.ver
+      td1.envVer = lkTcEnvVerTag envRaw ed1.ver ∧ v2ObsEnvMetaMatch ed1 lkenv
 
 private theorem ws1_lctxAllCdeclNoLet_of_mkLocalFor {H H1 : LkHeapMap}
     {pfxNm : LkName} {ngIdx lh lh1 : BitVec 64} {lctxN lctxN1 : List (BitVec 64)}
@@ -240,7 +240,8 @@ private theorem ws1_finish_ok {Γc : Env} {lkenv : LkEnv}
     (hIndNmR : HeapReach H (rcSupp (bagAdd (v2BagOfOptPtr lh) Rown)) indName)
     (hLvls : LiveLevelsIn H lvls (lps.map LkLevel.param))
     (hLvlsR : HeapReach H (rcSupp (bagAdd (v2BagOfOptPtr lh) Rown)) lvls)
-    (hSlot : v2ObsEnvSlotsMatch H ed lkenv) (hCd : v2ObsLctxAllCdeclNoLet H lctxN)
+    (hSlot : v2ObsEnvSlotsMatch H ed lkenv) (hMeta : v2ObsEnvMetaMatch ed lkenv)
+    (hCd : v2ObsLctxAllCdeclNoLet H lctxN)
     (hVer : td.envVer = lkTcEnvVerTag envRaw ed.ver)
     (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN Rown
       (v2IndPosExtraMem st pool nparams indName 0#64 ngPfx ngIdx 0#64 par ta
@@ -374,10 +375,12 @@ private theorem ws1_finish_ok {Γc : Env} {lkenv : LkEnv}
     have hmTd4 : (td.mem (H4, ext) stRaw rt pool envRaw ⋆ _) m5 :=
       sep_mono (fun _ => v2_pos_tc_mem_mono (HA := H3) (HB := H4)) (by fperm hm5)
     have hEdEq := v2ObsWire_mem_envData_eq hEnv4 hEnv' hmEd4 hEd'
+    have ⟨hQi, hTl⟩ := v2ObsWire_mem_envMeta_eq hEnv4 hEnv' hmEd4 hEd'
     have hTdEq := v2ObsWire_mem_tdEnvVer_eq hmTd4 hTd'
     exact ⟨v2ObsWire_mem_envSlotsMatch_transfer hLh4 hLh' hEnv4 hEnv' hmEd4 hEd' hSlot4,
       (v2ObsWire_mem_lctxAllCdeclNoLet_transfer hLh4 hLh' hLc4 hLc' hCd4).2,
-      by rw [← hTdEq, ← hEdEq.2.2.1]; exact hVer⟩
+      by rw [← hTdEq, ← hEdEq.2.2.1]; exact hVer,
+      by unfold v2ObsEnvMetaMatch; rw [← hQi, ← hTl]; exact hMeta⟩
 
 private theorem ws1_tail_walk
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
@@ -415,7 +418,8 @@ private theorem ws1_tail_walk
     (hLvls : LiveLevelsIn H lvls (lps.map LkLevel.param))
     (hLvlsR : HeapReach H (rcSupp (if hs ≠ 0#32 then bagAdd (v2BagOfOptPtr sh) Rown else Rown))
       lvls)
-    (hSlot : v2ObsEnvSlotsMatch H ed lkenv) (hCd : v2ObsLctxAllCdeclNoLet H lctxN)
+    (hSlot : v2ObsEnvSlotsMatch H ed lkenv) (hMeta : v2ObsEnvMetaMatch ed lkenv)
+    (hCd : v2ObsLctxAllCdeclNoLet H lctxN)
     (hSav : hs ≠ 0#32 → LiveLctxChainMemSafe H lctxNSav sh ∧ v2ObsLctxAllCdeclNoLet H lctxNSav ∧
       (∀ p ∈ lctxNSav, p ∈ lctxN))
     (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN
@@ -692,7 +696,7 @@ private theorem ws1_tail_walk
               (hLift45 lvls hLvlsR)
               (v2Obs_envSlotsMatch_mono (R := bagAdd (v2BagOfOptPtr sh)
                 (bagAdd (v2BagOfOptPtr rlP) Rown)) hPre9.2.2.2.1 hPre10.2.2.2.2.2.2.2.2.1.1.1 hLe45E
-                hSlot4)
+                hSlot4) hMeta
               (v2Obs_lctxAllCdeclNoLet_mono hLe45E hSavLc4 hShR4 hSavCd4) hVer1 hPre10
           · rw [ite_eq_right hhs]
             have hRrestEq : Rrest = Rown := ite_eq_right hhs
@@ -708,7 +712,7 @@ private theorem ws1_tail_walk
                     simp only [rcSupp, bagAdd] at hq ⊢; omega)
                   (fun _ hq => TwoZoneReach.root hq) p hp)
             exact ws1_finish_ok hInc hMkConst hInd4 (hLift04 indName hIndNmR)
-              hLv4 (hLift04 lvls hLvlsR) hSlot4 hCd4 hVer1 hPre7'
+              hLv4 (hLift04 lvls hLvlsR) hSlot4 hMeta hCd4 hVer1 hPre7'
 
 private theorem ws1_loop_param_branch {Γc : Env} {lkenv : LkEnv}
     {st rt pool envRaw stRaw lparams nparams indName origTy ngPfx lvls rnm
@@ -738,7 +742,8 @@ private theorem ws1_loop_param_branch {Γc : Env} {lkenv : LkEnv}
       (bagAdd (v2BagOfOptPtr rnm) (bagAdd (v2BagOfOptPtr lvls)
         (bagAdd (v2BagOfOptPtr ngPfx) Rbase))))) lvls)
     (hPfx : LiveNameIn H ngPfx pfxNm)
-    (hSlot : v2ObsEnvSlotsMatch H ed lkenv) (hCd : v2ObsLctxAllCdeclNoLet H lctxN)
+    (hSlot : v2ObsEnvSlotsMatch H ed lkenv) (hMeta : v2ObsEnvMetaMatch ed lkenv)
+    (hCd : v2ObsLctxAllCdeclNoLet H lctxN)
     (hFrL : v2ObsLctxFreshAt pfxNm ngIdx H lctxN) (hNdL : v2ObsLctxNoDup H lctxN)
     (hSav : hs ≠ 0#32 → LiveLctxChainMemSafe H lctxNSav sh ∧ v2ObsLctxAllCdeclNoLet H lctxNSav ∧
       (∀ p ∈ lctxNSav, p ∈ lctxN))
@@ -766,7 +771,7 @@ private theorem ws1_loop_param_branch {Γc : Env} {lkenv : LkEnv}
       LiveNameIn H indName indNm → HeapReach H (rcSupp Rown) indName →
       LiveLevelsIn H lvls (lps.map LkLevel.param) → HeapReach H (rcSupp Rown) lvls →
       LiveNameIn H ngPfx pfxNm →
-      v2ObsEnvSlotsMatch H ed lkenv → v2ObsLctxAllCdeclNoLet H lctxN →
+      v2ObsEnvSlotsMatch H ed lkenv → v2ObsEnvMetaMatch ed lkenv → v2ObsLctxAllCdeclNoLet H lctxN →
       v2ObsLctxFreshAt pfxNm ngIdx H lctxN → v2ObsLctxNoDup H lctxN →
       (hs ≠ 0#32 → LiveLctxChainMemSafe H lctxNSav sh ∧ v2ObsLctxAllCdeclNoLet H lctxNSav ∧
         (∀ p ∈ lctxNSav, p ∈ lctxN)) →
@@ -1075,7 +1080,7 @@ private theorem ws1_loop_param_branch {Γc : Env} {lkenv : LkEnv}
             simp only [Rown, rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hne, bagSingle, ↓reduceIte]
             omega)) hPfx)
           (v2Obs_envSlotsMatch_mono (R := bagAdd (v2BagOfOptPtr lh1) Rrest')
-            hPre3.2.2.2.1 hWf5 hLe15 hSlot1)
+            hPre3.2.2.2.1 hWf5 hLe15 hSlot1) hMeta
           (v2Obs_lctxAllCdeclNoLet_mono hLe15 hLctx1 hLhR1 hCd1)
           (v2ObsLctxFreshAt_mono hLe15 hWf5 hLctx1 hLhR1 (Nat.le_refl _) hFr1)
           (v2ObsLctxNoDup_mono hLe15 hWf5 hLctx1 hLhR1 hNd1)
@@ -1137,7 +1142,8 @@ private theorem ws1_loop_idx_afterSave {Γc : Env} {lkenv : LkEnv}
       (bagAdd (v2BagOfOptPtr rnm) (bagAdd (v2BagOfOptPtr lvls)
         (bagAdd (v2BagOfOptPtr ngPfx) Rbase))))) lvls)
     (hPfx' : LiveNameIn H0' ngPfx pfxNm)
-    (hSlot' : v2ObsEnvSlotsMatch H0' ed lkenv) (hCd' : v2ObsLctxAllCdeclNoLet H0' lctxN)
+    (hSlot' : v2ObsEnvSlotsMatch H0' ed lkenv) (hMeta : v2ObsEnvMetaMatch ed lkenv)
+    (hCd' : v2ObsLctxAllCdeclNoLet H0' lctxN)
     (hFrL' : v2ObsLctxFreshAt pfxNm ngIdx H0' lctxN) (hNdL' : v2ObsLctxNoDup H0' lctxN)
     (hSavLc' : LiveLctxChainMemSafe H0' lctxNSav1 sh1)
     (hSavCd' : v2ObsLctxAllCdeclNoLet H0' lctxNSav1)
@@ -1165,7 +1171,7 @@ private theorem ws1_loop_idx_afterSave {Γc : Env} {lkenv : LkEnv}
       LiveNameIn H indName indNm → HeapReach H (rcSupp Rown) indName →
       LiveLevelsIn H lvls (lps.map LkLevel.param) → HeapReach H (rcSupp Rown) lvls →
       LiveNameIn H ngPfx pfxNm →
-      v2ObsEnvSlotsMatch H ed lkenv → v2ObsLctxAllCdeclNoLet H lctxN →
+      v2ObsEnvSlotsMatch H ed lkenv → v2ObsEnvMetaMatch ed lkenv → v2ObsLctxAllCdeclNoLet H lctxN →
       v2ObsLctxFreshAt pfxNm ngIdx H lctxN → v2ObsLctxNoDup H lctxN →
       (hs ≠ 0#32 → LiveLctxChainMemSafe H lctxNSav sh ∧ v2ObsLctxAllCdeclNoLet H lctxNSav ∧
         (∀ p ∈ lctxNSav, p ∈ lctxN)) →
@@ -1454,7 +1460,7 @@ private theorem ws1_loop_idx_afterSave {Γc : Env} {lkenv : LkEnv}
                 ↓reduceIte]; omega)) hPfx')
             (v2Obs_envSlotsMatch_mono
               (R := bagAdd (v2BagOfOptPtr lh1) (bagAdd (v2BagOfOptPtr sh1) Rown))
-              hPre4.2.2.2.1 hWf6 hLe16 hSlot1)
+              hPre4.2.2.2.1 hWf6 hLe16 hSlot1) hMeta
             (v2Obs_lctxAllCdeclNoLet_mono hLe16 hLctx1 hLhR1 hCd1)
             (v2ObsLctxFreshAt_mono hLe16 hWf6 hLctx1 hLhR1 (Nat.le_refl _) hFr1)
             (v2ObsLctxNoDup_mono hLe16 hWf6 hLctx1 hLhR1 hNd1)
@@ -1513,7 +1519,7 @@ private theorem ws1_loop_walk
       LiveNameIn H indName indNm → HeapReach H (rcSupp Rown) indName →
       LiveLevelsIn H lvls (lps.map LkLevel.param) → HeapReach H (rcSupp Rown) lvls →
       LiveNameIn H ngPfx pfxNm →
-      v2ObsEnvSlotsMatch H ed lkenv → v2ObsLctxAllCdeclNoLet H lctxN →
+      v2ObsEnvSlotsMatch H ed lkenv → v2ObsEnvMetaMatch ed lkenv → v2ObsLctxAllCdeclNoLet H lctxN →
       v2ObsLctxFreshAt pfxNm ngIdx H lctxN → v2ObsLctxNoDup H lctxN →
       (hs ≠ 0#32 → LiveLctxChainMemSafe H lctxNSav sh ∧ v2ObsLctxAllCdeclNoLet H lctxNSav ∧
         (∀ p ∈ lctxNSav, p ∈ lctxN)) →
@@ -1533,6 +1539,7 @@ private theorem ws1_loop_walk
   | succ k ih =>
     intro cur i nidx sh sn lh ln ngIdx te hs par H ext td lctxN lctxNSav curE m Rown Rrest
       hlt hiLe hniLe hparL hngB hcurNe hcurL hcurPiS hcurNl hIndNm hIndNmR hLvls hLvlsR hPfx hSlot
+      hMeta
       hCd hFrL hNdL hSav hPre
     have hLh0 : LkLiveHeapInv rt H m :=
       lkTwoZoneExt_to_liveHeapInv (by fperm hPre.2.2.2.2.2.2.2.2.2.2.2)
@@ -1561,8 +1568,8 @@ private theorem ws1_loop_walk
       · rw [ite_eq_left hUlt]
         have hiLt : i.toNat < nparams.toNat := by simp [BitVec.ult] at hUlt; exact hUlt
         exact ws1_loop_param_branch hDec hGet hInst hMkLoc hWhnfE hst192 hnpLe hlt hiLt hniLe
-          hparL hngB hcurNe hcurL hcurPiS hcurNl hIndNm hIndNmR hLvls hLvlsR hPfx hSlot hCd hFrL
-          hNdL hSav hPre ih
+          hparL hngB hcurNe hcurL hcurPiS hcurNl hIndNm hIndNmR hLvls hLvlsR hPfx hSlot hMeta hCd
+          hFrL hNdL hSav hPre ih
       · rw [ite_eq_right hUlt]
         by_cases hhs0 : hs = 0#32
         · rw [ite_eq_left hhs0]
@@ -1630,7 +1637,7 @@ private theorem ws1_loop_walk
               simp only [Rown, rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hne]
               simp only [bagSingle, ↓reduceIte]; omega))) hPfx)
             (v2Obs_envSlotsMatch_mono (R := bagAdd (v2BagOfOptPtr lh) Rown) hPre0'.2.2.2.1 hWf1
-              hLe01E hSlot)
+              hLe01E hSlot) hMeta
             (v2Obs_lctxAllCdeclNoLet_mono hLe01E hPre0'.2.2.2.2.2.2.2.1 hLhR0 hCd)
             (v2ObsLctxFreshAt_mono hLe01E hWf1 hPre0'.2.2.2.2.2.2.2.1 hLhR0 (Nat.le_refl _) hFrL)
             (v2ObsLctxNoDup_mono hLe01E hWf1 hPre0'.2.2.2.2.2.2.2.1 hLhR0 hNdL)
@@ -1643,11 +1650,12 @@ private theorem ws1_loop_walk
             (bagAdd (v2BagOfOptPtr sh) Rown))
             (fun q => by dsimp only [Rrest]; rw [ite_eq_left hhs0]) hPre
           exact ws1_loop_idx_afterSave hDec hGet hInst hMkLoc hWhnfE hst192 hlt hiLe hparL
-            hngB hcurNe hhs0 hcurL hcurPiS hcurNl hIndNm hIndNmR hLvls hLvlsR hPfx hSlot hCd hFrL
-            hNdL hSL hSC hSS hPre' ih
+            hngB hcurNe hhs0 hcurL hcurPiS hcurNl hIndNm hIndNmR hLvls hLvlsR hPfx hSlot hMeta
+            hCd hFrL hNdL hSL hSC hSS hPre' ih
     · rw [ite_eq_right htg7]
       exact ws1_tail_walk deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA hInc hDec hGet hIsNz
-        hMkConst (fun _ => hcurNe) (fun _ => hcurL) hIndNm hIndR' hLvls hLvR' hSlot hCd hSav hPre
+        hMkConst (fun _ => hcurNe) (fun _ => hcurL) hIndNm hIndR' hLvls hLvR' hSlot hMeta hCd
+        hSav hPre
 
 public section
 
@@ -1704,8 +1712,7 @@ theorem v2ObsWire_stage1_check_type
     have hm0 := hPre0.2.2.2.2.2.2.2.2.2.2.2
     have hLh0 : LkLiveHeapInv rt H0 m0 :=
       lkTwoZoneExt_to_liveHeapInv (by fperm hm0) hPre0.2.2.2.2.2.2.2.2.1.1.2.2.2.2.2.1
-    have hSlot0 : v2ObsEnvSlotsMatch H0 ed0 lkenv :=
-      hSt0.2.2 envRaw H0 ext0 ed0 _ _
+    have ⟨hSlot0, hMeta0⟩ := hSt0.2.2 envRaw H0 ext0 ed0 _ _
         (by unfold v2IndTcSliceMem v2IndTcOuterMem at hm0; fperm hm0)
         hLh0 hPre0.2.2.2.1 (by unfold v2IndTcSliceMem at hm0; fperm hm0)
     obtain ⟨_, _, _, _, _, hEnvC, hMkRec, _, hChkS, hHasLB, hNoMf, _, hTcChkS, _, _,
@@ -2093,7 +2100,7 @@ theorem v2ObsWire_stage1_check_type
                             simp only [Rkeep0, rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hne]
                             simp only [bagSingle, ↓reduceIte]; omega))) hPfx0)
                         (v2Obs_envSlotsMatch_mono (R := bagAdd (v2BagOfOptPtr 1#64) Rkeep0)
-                          hPre0.2.2.2.1 hPre12'.2.2.2.2.2.2.2.2.1.1.1 hLe06 hSlot0)
+                          hPre0.2.2.2.1 hPre12'.2.2.2.2.2.2.2.2.1.1.1 hLe06 hSlot0) hMeta0
                         (fun _ hp => nomatch hp) (fun _ hp => nomatch hp) (fun _ hp => nomatch hp)
                         (fun h => absurd rfl h) hPre12'⟩
   exact hCal.1 _ _ _ _ _ _ _ _

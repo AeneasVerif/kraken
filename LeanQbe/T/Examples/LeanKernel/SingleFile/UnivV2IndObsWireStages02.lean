@@ -90,7 +90,8 @@ private def ws02_hdrEnv (Γc : Env) (rt envRaw : BitVec 64) (lkenv : LkEnv) : En
       (∃ (H1 : LkHeapMap) (ext1 : AllocMap) (ed1 : LkDecodeEnvData) (Re Rc : Mem 64 → Prop),
         (cell64 (st + 16#64) envRaw ⋆ Rc) m ∧
         LkLiveHeapInv rt H1 m ∧ sfSafeEnvInv (H1, ext1) envRaw ed1 ∧
-        (ed1.mem (H1, ext1) envRaw ⋆ Re) m ∧ v2ObsEnvSlotsMatch H1 ed1 lkenv) ∧
+        (ed1.mem (H1, ext1) envRaw ⋆ Re) m ∧ v2ObsEnvSlotsMatch H1 ed1 lkenv ∧
+        v2ObsEnvMetaMatch ed1 lkenv) ∧
       Γc f as bs xs m Q X
     else Γc f as bs xs m Q X
 
@@ -669,6 +670,7 @@ private theorem ws02_initFields_lift_to_hdrEnv {Γc : Env} {lkenv : LkEnv}
       (sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
        (if outErr = 0#64 then emp else cell (t := i32) outErr oe0) ⋆ F))
     (hMatch0 : v2ObsEnvSlotsMatch H0 ed0 lkenv)
+    (hMeta0 : v2ObsEnvMetaMatch ed0 lkenv)
     {itNm itTy : BitVec 64}
     (hInmCell : ∀ mx0, LkLiveHeapInv rt H0 mx0 →
       lkFieldGetSpec 0 (itPtr, ()) mx0 (fun r m' => r.1 = itNm ∧ m' = mx0)
@@ -1060,7 +1062,8 @@ private theorem ws02_initFields_lift_to_hdrEnv {Γc : Env} {lkenv : LkEnv}
       refine ⟨Qp, ?_, fun r m1 hp =>
         ws02_v2AdStage2_mono (fun f as bs xs' m0 Q0 X0 hne => hEqNe hne) (hkp r m1 hp)⟩
       dsimp only [Γ', ws02_hdrEnv]; rw [dite_eq_left ⟨rfl, rfl, rfl⟩]
-      exact ⟨⟨H', ext0.insert st stCap, ed0, _, _, hEC43, hLh43, hEnv43, hmEd43, hMatch43⟩, hQp⟩
+      exact ⟨⟨H', ext0.insert st stCap, ed0, _, _, hEC43, hLh43, hEnv43, hmEd43, hMatch43,
+        hMeta0⟩, hQp⟩
 
 private theorem ws02_header_lift_to_hdrEnv {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
     {tcCtx rt pool envRaw decl outErr : BitVec 64} {declV : LkDecl} {m : Mem 64} {Q : Post [i32]}
@@ -1081,8 +1084,7 @@ private theorem ws02_header_lift_to_hdrEnv {Γc : Env} {env : Spec.VEnv} {lkenv 
   obtain ⟨stRaw, hooks, mrdP, fuelP, errP, padP, oe0, H0, ext0, ed0, td0, R0, F,
     hrtNe, htcNe, henvNe, hstRawNe, hdeclNe, hEnv0, hTc0, hAr0, hNg0, hLh0, hPair0,
     hDecl0, hDeclR0, hInv0, hSp0, hFr0, hm0, _, _⟩ := hE
-  have hMatch0 : v2ObsEnvSlotsMatch H0 ed0 lkenv :=
-    hSlotE H0 ext0 ed0 _ hLh0 hEnv0 (by fperm hm0)
+  have ⟨hMatch0, hMeta0⟩ := hSlotE H0 ext0 ed0 _ hLh0 hEnv0 (by fperm hm0)
   have hNotNull : ¬ (tcCtx = 0#64 ∨ rt = 0#64 ∨ envRaw = 0#64 ∨ decl = 0#64) := by
     rintro (rfl | rfl | rfl | rfl) <;> contradiction
   unfold v2AdAddInductiveSpec at hPre ⊢; dsimp only at hPre ⊢
@@ -1335,7 +1337,8 @@ private theorem ws02_header_lift_to_hdrEnv {Γc : Env} {env : Spec.VEnv} {lkenv 
                               rw [← huK, ExtHashMap.union_eq, ExtHashMap.getElem?_union,
                                 ExtHashMap.getElem?_eq_none hnr, Option.none_or, hp]
                             exact ws02_initFields_lift_to_hdrEnv hConj hInm hIty hLctx hNgen hEnv0
-                              hInv0 hSp0 hMatch0 (fun mx0 hLhX => hInmCell mx0 hLhX _ _ ⟨rfl, rfl⟩)
+                              hInv0 hSp0 hMatch0 hMeta0
+                              (fun mx0 hLhX => hInmCell mx0 hLhX _ _ ⟨rfl, rfl⟩)
                               (fun mx0 hLhX => hItyCell mx0 hLhX _ _ ⟨rfl, rfl⟩) hcap4952 hstFit
                               hstNone huK hdK hmKeep huR huW hmLo hmHi hmRest0 hDisjLo hDisjHi
                               hSub16 h16
@@ -1368,7 +1371,7 @@ theorem v2ObsWire_header_walk_decl {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
       unfold v2AdPipeline at hPipe' ⊢
       obtain ⟨Qp, hQp', hkp'⟩ := hPipe'
       dsimp only [Γ', ws02_hdrEnv] at hQp'; rw [dite_eq_left ⟨rfl, rfl, rfl⟩] at hQp'
-      obtain ⟨⟨H1, ext1, ed1, Re1, Rc1, hCellEnv, hLh1, hEnv1, hEd1, hMatch1⟩, hQp⟩ := hQp'
+      obtain ⟨⟨H1, ext1, ed1, Re1, Rc1, hCellEnv, hLh1, hEnv1, hEd1, hMatch1, hMeta1⟩, hQp⟩ := hQp'
       have hPipeReal : v2AdPipeline Γc st rt envRaw outErr Q m43 :=
         ⟨Qp, hQp, fun r m1 hp =>
           ws02_v2AdStage2_mono (fun f as bs xs' m0 Q0 X0 _ => ws02_hdrEnv_sub Γc rt envRaw lkenv
@@ -1379,14 +1382,16 @@ theorem v2ObsWire_header_walk_decl {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
           have hEq : envRaw' = envRaw :=
             Option.some.inj ((loadVal_cell64 hCell).symm.trans (loadVal_cell64 hCellEnv))
           subst hEq
-          exact v2ObsWire_mem_envSlotsMatch_transfer hLh1 hLh0 hEnv1 hEnv0 hEd1 hEd0 hMatch1⟩
+          have ⟨hQi, hTl⟩ := v2ObsWire_mem_envMeta_eq hEnv1 hEnv0 hEd1 hEd0
+          exact ⟨v2ObsWire_mem_envSlotsMatch_transfer hLh1 hLh0 hEnv1 hEnv0 hEd1 hEd0 hMatch1,
+            by unfold v2ObsEnvMetaMatch; rw [← hQi, ← hTl]; exact hMeta1⟩⟩
       obtain ⟨Qout, hQout, hkout⟩ := hPipeExt st lps lkIt m43 ⟨np, hDeclEq⟩ hNd hWireSt0 hPipeReal
       refine ⟨Qout, ?_, fun r m1 hp =>
         ws02_v2AdStage2_mono (fun f as bs xs' m0 Q0 X0 hne h => by
           dsimp only [Γ', ws02_hdrEnv]; rw [dite_eq_right (fun hc => hne hc.1)]; exact h)
           (hkout r m1 hp)⟩
       dsimp only [Γ', ws02_hdrEnv]; rw [dite_eq_left ⟨rfl, rfl, rfl⟩]
-      exact ⟨⟨H1, ext1, ed1, Re1, Rc1, hCellEnv, hLh1, hEnv1, hEd1, hMatch1⟩, hQout⟩) hPre'
+      exact ⟨⟨H1, ext1, ed1, Re1, Rc1, hCellEnv, hLh1, hEnv1, hEd1, hMatch1, hMeta1⟩, hQout⟩) hPre'
   exact ws02_v2AdAddInd_mono (ws02_hdrEnv_sub Γc rt envRaw lkenv) hRes'
 
 end
@@ -1430,7 +1435,7 @@ theorem v2ObsWire_stage2_check_flags_and_elim {InBound : Nat → Prop} {budSub :
   have hm1 := hPre1.2.2.2.2.2.2.2.2.2.2.2
   have hLh1 : LkLiveHeapInv rt H1 m1 :=
     lkTwoZoneExt_to_liveHeapInv (by fperm hm1) hPre1.2.2.2.2.2.2.2.2.1.1.2.2.2.2.2.1
-  have ⟨hSlot1, hCd1, hVer1⟩ := hSt1.2.2 envRaw stRaw lh' H1 ext1 ed1 td1 lctxN' _ _ _
+  have ⟨hSlot1, hCd1, hVer1, hMeta1⟩ := hSt1.2.2 envRaw stRaw lh' H1 ext1 ed1 td1 lctxN' _ _ _
     (by unfold v2IndTcSliceMem v2IndTcOuterMem sfLocalCtxMem sfCtxMem at hm1; fperm hm1)
     hLh1 hPre1.2.2.2.1 hPre1.2.2.2.2.2.2.2.1
     (by unfold v2IndTcSliceMem at hm1; fperm hm1) (by unfold v2IndTcSliceMem at hm1; fperm hm1)
@@ -1459,7 +1464,8 @@ theorem v2ObsWire_stage2_check_flags_and_elim {InBound : Nat → Prop} {budSub :
         (ed2.mem (H2, ext2) envRaw' ⋆ R_e) m2 →
         (td2.mem (H2, ext2) stRaw' rt pool envRaw' ⋆ R_t) m2 →
         v2ObsEnvSlotsMatch H2 ed2 lkenv ∧ v2ObsLctxAllCdeclNoLet H2 lctxN2 ∧
-        td2.envVer = lkTcEnvVerTag envRaw' ed2.ver) (fun _ _ _ _ => False) := by
+        td2.envVer = lkTcEnvVerTag envRaw' ed2.ver ∧ v2ObsEnvMetaMatch ed2 lkenv)
+        (fun _ _ _ _ => False) := by
     apply hCal2.2.2.1
     refine ⟨rt, pool, lparams, nparams, indType, indName, ctors, nctors, rl', isNz, isImp0, isK0,
       hasPrj0, hasEta0, hasLE0, isRec0, nindices, H1, ext1, Rall, lps, lkIt, lkIt.name, uRes,
@@ -1514,10 +1520,12 @@ theorem v2ObsWire_stage2_check_flags_and_elim {InBound : Nat → Prop} {budSub :
         (loadVal_cell64 (by unfold v2CfSliceMem Frest sfCtxMem at hm2; fperm hm2)))
     subst hEqEnv; subst hEqLh; subst hEqSt
     have hEdEq := v2ObsWire_mem_envData_eq hEnv' hEnv2 hmEd' hEd2
+    have ⟨hQi, hTl⟩ := v2ObsWire_mem_envMeta_eq hEnv' hEnv2 hmEd' hEd2
     have hTdEq := v2ObsWire_mem_tdEnvVer_eq hmTd' hTd2
     exact ⟨v2ObsWire_mem_envSlotsMatch_transfer hLh' hLh2 hEnv' hEnv2 hmEd' hEd2 hSlot',
       (v2ObsWire_mem_lctxAllCdeclNoLet_transfer hLh' hLh2 hLctx' hLc2 hCd').2,
-      by rw [← hTdEq, ← hEdEq.2.2.1]; exact hVer1⟩
+      by rw [← hTdEq, ← hEdEq.2.2.1]; exact hVer1,
+      by unfold v2ObsEnvMetaMatch; rw [← hQi, ← hTl]; exact hMeta1⟩
   exact hCal2.1 _ _ _ _ _ _ _ _
     (fun r m2 ⟨⟨hq, hSt2⟩, hTr⟩ => ⟨hq, fun h0 => by
       obtain ⟨a, b, c, d, e, f, g, h2Ok, hFull⟩ := hSt2 h0

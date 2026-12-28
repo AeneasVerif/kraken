@@ -302,7 +302,7 @@ private theorem ws4_addConst_step
     · rw [ite_eq_left h0]; exact hErr 15#32 H1 ext1 envData1 m1 (by decide) hPre1
     · rw [ite_eq_right h0]
       have harc0 : arc = 0#32 := Classical.not_not.mp h0
-      obtain ⟨hVer1, hAl1, hSlot1⟩ := hOk1 harc0
+      obtain ⟨hVer1, hAl1, hSlot1, _, _⟩ := hOk1 harc0
       have hAddrA : st + 1040#64 + nAdd * 8#64 =
           st + 1040#64 + BitVec.ofNat 64 (nAdd.toNat * 8) :=
         congrArg (st + 1040#64 + ·) (by

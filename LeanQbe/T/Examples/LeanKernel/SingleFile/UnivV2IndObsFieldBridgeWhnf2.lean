@@ -328,8 +328,13 @@ private theorem fb2_c3_mem_rebuild {H5 H8 : LkHeapMap} {ext ext8 : AllocMap}
   have h8g := sep_mono (fun _ => hKeepE) (by fperm h8f : (ed.mem (H5, ext) envRaw ⋆ _) m8)
   unfold LkDecodeTcStateData.mem; fperm h8g
 
-private def fb2WhnfTdPres (eE : LkExpr) (H H' : LkHeapMap) (td td' : LkDecodeTcStateData) : Prop :=
+/-- Cache-preservation relation across a WHNF-inert `lk_tc_whnf` step: `c0`, `c1`, `c2`, `c4`,
+`s0`, `s1` are untouched (with heap preserved on all non-`c3` cache roots), and every occupied
+`c3` slot either came from `td.c3` or maps `kE' ↦ vE'` with `kE'.eqv vE' = true`. -/
+@[expose] public def v2ObsWhnfTdPres (eE : LkExpr) (H H' : LkHeapMap)
+    (td td' : LkDecodeTcStateData) : Prop :=
   td'.c0 = td.c0 ∧ td'.c1 = td.c1 ∧ td'.c2 = td.c2 ∧ td'.c4 = td.c4 ∧
+  td'.s0 = td.s0 ∧ td'.s1 = td.s1 ∧
   LkHeapLeOn (HeapReach H (rcSupp { td with c3 := LkDecodeExprMapData.empty }.bag)) H H' ∧
   ∀ s ∈ td'.c3.slots, s.st = 1#32 →
     (∃ s0 ∈ td.c3.slots, s0.st = 1#32 ∧ s.key = s0.key ∧ s.val = s0.val ∧
@@ -337,6 +342,8 @@ private def fb2WhnfTdPres (eE : LkExpr) (H H' : LkHeapMap) (td td' : LkDecodeTcS
         H H') ∨
     (∃ kE' vE', LiveExprIn H' s.key kE' ∧ LiveExprIn H' s.val vE' ∧
       kE'.eqv vE' = true ∧ eE.eqv vE' = true)
+
+private abbrev fb2WhnfTdPres := v2ObsWhnfTdPres
 
 private theorem fb2_slot_bag_sub {slots : List LkExprMapSlot} {s : LkExprMapSlot} {q : BitVec 64}
     (hs : s ∈ slots) (hst : s.st = 1#32)
@@ -359,7 +366,7 @@ private theorem fb2_tdPres_of_same {eE : LkExpr} {H H' : LkHeapMap}
     {td : LkDecodeTcStateData} {R : Bag}
     (hle : LkHeapLeOn (HeapReach H (rcSupp (bagAdd td.bag R))) H H') :
     fb2WhnfTdPres eE H H' td td := by
-  refine ⟨rfl, rfl, rfl, rfl, hle.anti fun _ => heapReach_mono_roots fun q hq => by
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hle.anti fun _ => heapReach_mono_roots fun q hq => by
       simp only [LkDecodeTcStateData.bag, LkDecodeExprMapData.bag, LkDecodeExprMapData.empty,
         bagOfExprMapSlots, bagEmpty, rcSupp, bagAdd] at hq ⊢; omega,
     fun s hs hst => Or.inl ⟨s, hs, hst, rfl, rfl, hle.anti fun _ => heapReach_mono_roots fun q hq =>
@@ -376,7 +383,7 @@ private theorem fb2_cachesOk_of_tdPres {eE : LkExpr} {H H' : LkHeapMap} {ext : A
     (hleB : LkHeapLeOn (HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) R)))) H H')
     (hPres : fb2WhnfTdPres eE H H' td td')
     (hOk : v2ObsTcCachesOk H ed lctxN td) : v2ObsTcCachesOk H' ed lctxN td' := by
-  obtain ⟨_, hc1Eq, hc2Eq, _, hle12, hc3P⟩ := hPres
+  obtain ⟨_, hc1Eq, hc2Eq, _, _, _, hle12, hc3P⟩ := hPres
   let tdNoC3 := { td with c3 := LkDecodeExprMapData.empty }
   let Rall := bagAdd tdNoC3.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) R))
   have hleAll : LkHeapLeOn (HeapReach H (rcSupp Rall)) H H' := by
@@ -428,7 +435,7 @@ private theorem fb2_cachesNoLet_of_tdPres {eE : LkExpr} {H H' : LkHeapMap} {ext 
     (hNoLetE : v2ObsExprNoLet eE = true)
     (hPres : fb2WhnfTdPres eE H H' td td')
     (hOk : v2ObsTcCachesNoLet H td) : v2ObsTcCachesNoLet H' td' := by
-  obtain ⟨hc0Eq, hc1Eq, hc2Eq, hc4Eq, hle12, hc3P⟩ := hPres
+  obtain ⟨hc0Eq, hc1Eq, hc2Eq, hc4Eq, _, _, hle12, hc3P⟩ := hPres
   let tdNoC3 := { td with c3 := LkDecodeExprMapData.empty }
   have hNoC3 : v2ObsTcCachesNoLet H' tdNoC3 :=
     v2Obs_tcCachesNoLet_mono (envRaw := envRaw) (stRaw := stRaw) (R := bagEmpty)
@@ -482,7 +489,7 @@ private theorem fb2_tdPres_of_c3_insert {H H5 H8 : LkHeapMap} {td : LkDecodeTcSt
             bagOfExprMapSlots, bagEmpty, rcSupp, bagAdd] at hq ⊢; omega)
         (hle58R.anti fun _ => heapReach_mono_roots fun q hq => by
           have := hSubNoC3 q; simp only [rcSupp] at hq ⊢; omega)
-    refine ⟨rfl, rfl, rfl, rfl, hle12_08, fun s hs hst => ?_⟩
+    refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hle12_08, fun s hs hst => ?_⟩
     rcases hProv8 s hs hst with ⟨s0, hs0, hst0, hkEq, hvEq⟩ | ⟨hvEq, kE', hk8', hEqv'⟩
     · left; refine ⟨s0, hs0, hst0, hkEq.symm, hvEq.symm, ?_⟩
       exact lkHeapLeOn_reach_trans
@@ -496,8 +503,8 @@ private theorem fb2_tdPres_of_c3_insert {H H5 H8 : LkHeapMap} {td : LkDecodeTcSt
     · exact Or.inr ⟨kE', t1E, hk8', hvEq ▸ liveExprIn_mono_on hle58R (heapClosed_reach H5 _)
         ht1R5 ht1L, v2Obs_eqv_trans hEqv' ht1Eqv, ht1Eqv⟩
   intro H9 R9 hle89
-  refine ⟨rfl, rfl, rfl, rfl,
-    lkHeapLeOn_reach_trans hTdPres8.2.2.2.2.1 (hle89.anti fun _ => heapReach_mono_roots
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl,
+    lkHeapLeOn_reach_trans hTdPres8.2.2.2.2.2.2.1 (hle89.anti fun _ => heapReach_mono_roots
       fun q hq => by
       simp only [LkDecodeTcStateData.bag, LkDecodeExprMapData.bag,
         LkDecodeExprMapData.empty, bagOfExprMapSlots, bagEmpty, rcSupp, bagAdd] at hq ⊢; omega),
@@ -507,7 +514,7 @@ private theorem fb2_tdPres_of_c3_insert {H H5 H8 : LkHeapMap} {td : LkDecodeTcSt
     have h1 := fb2_slot_bag_sub hs hst hq
     dsimp only at h1
     simp only [LkDecodeTcStateData.bag, LkDecodeExprMapData.bag, rcSupp, bagAdd] at hq ⊢; omega
-  rcases hTdPres8.2.2.2.2.2 s hs hst with ⟨s0, hs0, hst0, hkEq, hvEq, hleS⟩ |
+  rcases hTdPres8.2.2.2.2.2.2.2 s hs hst with ⟨s0, hs0, hst0, hkEq, hvEq, hleS⟩ |
     ⟨kE', vE', hk8', hv8', hEqv', hEqvE⟩
   · exact Or.inl ⟨s0, hs0, hst0, hkEq, hvEq, lkHeapLeOn_reach_trans hleS (hkEq ▸ hvEq ▸ hleS89)⟩
   · exact Or.inr ⟨kE', vE',
@@ -1518,7 +1525,7 @@ theorem v2Obs_fb2_lkTcWhnf_inert {semL2 : Env → Env} {stepCost minFloor maxB :
     hInv hSplit hFr htc8 hfuel he hIn heR hm
     fun r err fuel' H' ext' td' m' hle hKeep hSpl hEnv' hTc' hNg hPres _ hInv' hFr' hm' hRes =>
       hQ r err fuel' H' ext' td' m' hle hKeep hSpl hEnv' hTc' hNg
-        ⟨hPres.2.1, hPres.2.2.2.2.1.anti fun _ => heapReach_mono_roots fun q hq => by
+        ⟨hPres.2.1, hPres.2.2.2.2.2.2.1.anti fun _ => heapReach_mono_roots fun q hq => by
           simp only [LkDecodeTcStateData.bag, rcSupp, bagAdd] at hq ⊢; omega⟩
         (fb2_cachesOk_of_tdPres hTc hLctx hInv'.1.1 hle hPres hCok)
         hInv' hFr' hm' hRes
@@ -1546,10 +1553,12 @@ private theorem fb2_whnfInert_canon_gen
     (hPcl : ∀ (H1 : LkHeapMap) (td1 : LkDecodeTcStateData),
       (∀ s ∈ td1.c0.slots, s.st = 0#32) → (∀ s ∈ td1.c1.slots, s.st = 0#32) →
       (∀ s ∈ td1.c2.slots, s.st = 0#32) → (∀ s ∈ td1.c3.slots, s.st = 0#32) →
-      (∀ s ∈ td1.c4.slots, s.st = 0#32) → P H1 td1)
+      (∀ s ∈ td1.c4.slots, s.st = 0#32) → (∀ s ∈ td1.s0.slots, s.st = 0#64) →
+      (∀ s ∈ td1.s1.slots, s.st = 0#64) → P H1 td1)
     (hPmono : ∀ {H1 H2 : LkHeapMap} {ext1 : AllocMap} {td1 : LkDecodeTcStateData} {R1 : Bag},
-      sfSafeTcInv (H1, ext1) stRaw envRaw td1 → LkHeapWf H2 →
-      LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd td1.bag (bagAdd ed.bag R1)))) H1 H2 →
+      sfSafeTcInv (H1, ext1) stRaw envRaw td1 → LiveLctxChainMemSafe H1 lctxN lh → LkHeapWf H2 →
+      LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd td1.bag (bagAdd ed.bag
+        (bagAdd (v2BagOfOptPtr lh) R1))))) H1 H2 →
       P H1 td1 → P H2 td1)
     (hPpres : ∀ {H1 H2 : LkHeapMap} {ext1 : AllocMap} {td1 td2 : LkDecodeTcStateData},
       sfSafeTcInv (H1, ext1) stRaw envRaw td1 → LkHeapWf H2 →
@@ -1603,7 +1612,7 @@ private theorem fb2_whnfInert_canon_gen
       by unfold v2IndTcSliceMem v2IndTcOuterMem; fperm hm0'⟩
   refine ⟨_, v2Obs_fb_allocTc_all5Clean_step_gen (P := P)
     hAlloc hPre0 hRdy hPcl
-    (fun _ _ _ hTc _ hWf hle hCok => hPmono hTc hWf hle hCok)
+    (fun _ _ _ hTc hLc hWf hle hCok => hPmono hTc hLc hWf hle hCok)
     (fun H1 td1 m1 hPost1 hRdy1 => ?_)
     (fun tcRaw tcCap H1 td1 m1 htcNe htc8 hcap120 htcFit hextNone hle01 hEnv1 hTc1 hVer1 hAr1 hNg1
         hLctx1 hCok1 hInv1 hSplit1 hFr1 hm1 => ?_),
@@ -1780,10 +1789,19 @@ private theorem fb2_whnfInert_canon_gen
         bagAdd (v2BagOfOptPtr r.1) (bagAdd (v2BagOfTcTmp lh 0#64 0#64 0#64)
           (bagAdd td2.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest)))) := by
       funext q; simp only [v2BagOfTcTmp, v2BagOfOptPtr, bagAdd, bagEmpty, ↓reduceIte]; omega
+    have hLctx2 : LiveLctxChainMemSafe H2 lctxN lh := by
+      cases hLctx1 with
+      | nil => exact .nil
+      | cons hnin hc hent htl =>
+        exact liveLctxChainMemSafe_mono_on hle12 (heapClosed_reach H1 _) (TwoZoneReach.root (by
+          simp only [Rbase, rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hc.1, bagSingle, ↓reduceIte]
+          omega)) (.cons hnin hc hent htl)
     refine ⟨_, v2Obs_fb_freeTc_post_step_gen (P := P)
       hFree htcNe hcap120 htcFit hextNone rfl hle01 hPres12 hSpl2 hEnv2 hTc2 hAr2
       (by rw [hNg2]; exact hNg1) hPre0.2.2.2.2.2.2.2.1 hCok2
-      (fun _ _ hWf hle hCok => hPmono hTc2 hWf hle hCok)
+      (fun _ _ hWf hle hCok => hPmono hTc2 hLctx2 hWf
+        (hle.anti fun _ => heapReach_mono_roots fun q hq => by simp only [rcSupp, bagAdd] at hq ⊢
+                                                               omega) hCok)
       (hBag2Swap ▸ hInv2) hFr2 hm2
       (fun H3 m3 hle23 hPost3 hRdy3 => ?_), fun _ _ h => h⟩
     refine v2Obs_fb2_exprTail_step hErrMap hPost3 hRdy3
@@ -1839,8 +1857,8 @@ theorem v2Obs_whnfInert_whnfReady_of_canon
      hPre, he, hIn, hAllCd, hRdy, heR, hQ⟩
   exact fb2_whnfInert_canon_gen (P := fun Hx tdx => v2ObsTcWhnfOk Hx ed tdx)
     deps api hL2Sub ro rt pool hL1Le hB128
-    (fun _ _ h => h) (fun _ _ _ _ hc2 hc3 _ => v2Obs_tcWhnfOk_of_cleared hc2 hc3)
-    (fun hTc hWf hle hCok => v2Obs_tcWhnfOk_mono hTc hWf hle hCok)
+    (fun _ _ h => h) (fun _ _ _ _ hc2 hc3 _ _ _ => v2Obs_tcWhnfOk_of_cleared hc2 hc3)
+    (fun hTc _ hWf hle hCok => v2Obs_tcWhnfOk_mono hTc hWf hle hCok)
     (fun _ _ _ hCok _ => hCok) hPre he hIn hAllCd hRdy heR hQ
 
 /-- `c2`/`c3` + all-5-cache `.letE`-free compiled WHNF-inert spec (`v2ObsTcWhnfNoLetReady`). -/
@@ -1883,9 +1901,67 @@ theorem v2Obs_whnfInert_whnfNoLetReady_of_canon
   exact fb2_whnfInert_canon_gen (P := fun Hx tdx => v2ObsTcWhnfNoLetOk Hx ed tdx)
     deps api hL2Sub ro rt pool hL1Le hB128
     (fun _ _ h => h.1)
-    (fun _ _ hc0 hc1 hc2 hc3 hc4 => v2Obs_tcWhnfNoLetOk_of_cleared hc0 hc1 hc2 hc3 hc4)
-    (fun hTc hWf hle hCok => v2Obs_tcWhnfNoLetOk_mono hTc hWf hle hCok)
+    (fun _ _ hc0 hc1 hc2 hc3 hc4 _ _ => v2Obs_tcWhnfNoLetOk_of_cleared hc0 hc1 hc2 hc3 hc4)
+    (fun hTc _ hWf hle hCok => v2Obs_tcWhnfNoLetOk_mono hTc hWf hle hCok)
     (fun hTc hWf hTdP hWhnf2 hCok => ⟨hWhnf2, fb2_cachesNoLet_of_tdPres hTc hWf hNoLet hTdP hCok.2⟩)
+    hPre he hIn hAllCd hRdy heR hQ
+
+/-- **Parametric Compiled WHNF-Inert + NoLet + Extra Cache Invariant `P` Discharge
+(`v2Obs_whnfInert_whnfNoLetReady_P_of_canon`):**
+threads ANY caller cache predicate `P` (satisfied by all-7 cleared caches `c0..c4, s0, s1`,
+monotone under `LkHeapLeOn`, and preserved by `v2ObsWhnfTdPres`) across compiled
+`lk_v2_ind_tc_whnf` on WHNF-inert inputs! -/
+theorem v2Obs_whnfInert_whnfNoLetReady_P_of_canon
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (rt pool : BitVec 64)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
+    {st e envRaw stRaw lh ln : BitVec 64} {te : BitVec 32}
+    {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
+    {lctxN : List (BitVec 64)} {rest : Bag} {eE : LkExpr} {F : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost} {P : LkHeapMap → LkDecodeTcStateData → Prop}
+    (hPcl : ∀ (H1 : LkHeapMap) (td1 : LkDecodeTcStateData),
+      (∀ s ∈ td1.c0.slots, s.st = 0#32) → (∀ s ∈ td1.c1.slots, s.st = 0#32) →
+      (∀ s ∈ td1.c2.slots, s.st = 0#32) → (∀ s ∈ td1.c3.slots, s.st = 0#32) →
+      (∀ s ∈ td1.c4.slots, s.st = 0#32) → (∀ s ∈ td1.s0.slots, s.st = 0#64) →
+      (∀ s ∈ td1.s1.slots, s.st = 0#64) → P H1 td1)
+    (hPmono : ∀ {H1 H2 : LkHeapMap} {ext1 : AllocMap} {td1 : LkDecodeTcStateData} {R1 : Bag},
+      sfSafeTcInv (H1, ext1) stRaw envRaw td1 → LiveLctxChainMemSafe H1 lctxN lh → LkHeapWf H2 →
+      LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd td1.bag (bagAdd ed.bag
+        (bagAdd (v2BagOfOptPtr lh) R1))))) H1 H2 →
+      P H1 td1 → P H2 td1)
+    (hPpres : ∀ {H1 H2 : LkHeapMap} {ext1 : AllocMap} {td1 td2 : LkDecodeTcStateData},
+      sfSafeTcInv (H1, ext1) stRaw envRaw td1 → LkHeapWf H2 →
+      v2ObsWhnfTdPres eE H1 H2 td1 td2 → P H1 td1 → P H2 td2)
+    (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN rest F m)
+    (he : LiveExprIn H e eE) (hIn : v2ObsWhnfInert H ed eE) (hNoLet : v2ObsExprNoLet eE = true)
+    (hAllCd : v2ObsLctxAllCdecl H lctxN)
+    (hRdy : td.envVer ≠ lkTcEnvVerTag envRaw ed.ver ∨ (v2ObsTcWhnfNoLetOk H ed td ∧ P H td))
+    (heR : HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) e)
+    (hQ : ∀ (r : BitVec 64) (tmpErr' : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap)
+        (td' : LkDecodeTcStateData) (m' : Mem 64),
+      v2IndTcPost st rt pool envRaw stRaw lh ln r tmpErr' H H' ext ext' ed td' lctxN rest F m' →
+      (td'.envVer ≠ lkTcEnvVerTag envRaw ed.ver ∨ (v2ObsTcWhnfNoLetOk H' ed td' ∧ P H' td')) →
+      (r = 0#64 → tmpErr' ≠ 0#32) →
+      (r ≠ 0#64 → tmpErr' = 0#32 ∧ ∃ rE, LiveExprIn H' r rE ∧ eE.eqv rE = true) →
+      Q (r, ()) m') :
+    sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro "lk_v2_ind_tc_whnf" [i64, i64] [i64]
+      (st, e, ()) m Q X :=
+  fb2_whnfInert_canon_gen (P := fun Hx tdx => v2ObsTcWhnfNoLetOk Hx ed tdx ∧ P Hx tdx)
+    deps api hL2Sub ro rt pool hL1Le hB128
+    (fun _ _ h => h.1.1)
+    (fun H1 td1 hc0 hc1 hc2 hc3 hc4 hs0 hs1 =>
+      ⟨v2Obs_tcWhnfNoLetOk_of_cleared hc0 hc1 hc2 hc3 hc4, hPcl H1 td1 hc0 hc1 hc2 hc3 hc4 hs0 hs1⟩)
+    (fun hTc hLc hWf hle hCok =>
+      ⟨v2Obs_tcWhnfNoLetOk_mono hTc hWf hle hCok.1, hPmono hTc hLc hWf hle hCok.2⟩)
+    (fun hTc hWf hTdP hWhnf2 hCok =>
+      ⟨⟨hWhnf2, fb2_cachesNoLet_of_tdPres hTc hWf hNoLet hTdP hCok.1.2⟩,
+       hPpres hTc hWf hTdP hCok.2⟩)
     hPre he hIn hAllCd hRdy heR hQ
 
 /-- **Compiled WHNF-Inert Discharge (`v2Obs_whnfInert_of_canon`):**
@@ -2199,11 +2275,13 @@ theorem v2Obs_whnfPosInert_of_canon
 
 end
 
+#assert_std3 v2ObsWhnfTdPres
 #assert_std3 v2Obs_fb2_lkTcWhnf_inert
 #assert_std3 v2ObsWhnfInertC23Spec
 #assert_std3 v2Obs_whnfInert_whnfReady_of_canon
 #assert_std3 v2ObsWhnfInertNoLetSpec
 #assert_std3 v2Obs_whnfInert_whnfNoLetReady_of_canon
+#assert_std3 v2Obs_whnfInert_whnfNoLetReady_P_of_canon
 #assert_std3 v2Obs_whnfInert_of_canon
 #assert_std3 v2ObsWhnfPosInertSpec
 #assert_std3 v2Obs_whnfPosInert_of_canon

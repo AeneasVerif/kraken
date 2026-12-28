@@ -220,10 +220,10 @@ private theorem we_addConst_insertSlot {envRaw ciPtr nmPtr : BitVec 64} {H : LkH
     (hm1 : (lkEnvFullMem envRaw es1 cap1 len1 tombs1 qi1 tl1 ver1 up1 gen1 ⋆
       lkEnvSlots es1 slots1 ⋆ (lkHeapObjsMem H addrs ⋆ R1)) m1)
     (hFail : Q (1#32, ()) m1)
-    (hQ : ∀ (es' cap' len' tombs' upEnv' upGen' : BitVec 64) (qi' tl' : BitVec 32)
+    (hQ : ∀ (es' cap' len' tombs' upEnv' upGen' : BitVec 64)
       (slots' : List LkEnvSlot) (R' : Mem 64 → Prop) (m' : Mem 64),
       slots'.length = cap'.toNat →
-      (lkEnvFullMem envRaw es' cap' len' tombs' qi' tl' (ver1 + 1#64) upEnv' upGen' ⋆
+      (lkEnvFullMem envRaw es' cap' len' tombs' qi1 tl1 (ver1 + 1#64) upEnv' upGen' ⋆
         lkEnvSlots es' slots' ⋆ R') m' →
       (∀ s, (s ∈ slots' ∧ (s.state &&& 3#64) = 1#64) ↔
         s = ⟨nmPtr, ci.name.hash, ciPtr, 1#64⟩ ∨
@@ -259,7 +259,7 @@ private theorem we_addConst_insertSlot {envRaw ciPtr nmPtr : BitVec 64} {H : LkH
         lkEnvSlots es1 slots1) (by fperm hT))
       fun () my h2 =>
       we_lkIncSpec_mono h2 fun () mz ⟨R2, hm2⟩ => ⟨R2, by fperm hm2, fun m3 hm3 => ?_⟩
-    refine hQ es1 cap1 (len1 + 1#64) _ up1 gen1 qi1 tl1
+    refine hQ es1 cap1 (len1 + 1#64) _ up1 gen1
       (slots1.set dst.toNat ⟨nmPtr, ci.name.hash, ciPtr, 1#64⟩) R2 m3
       (by rw [List.length_set, hsl1]) hm3 fun s => ?_
     constructor
@@ -324,13 +324,14 @@ private theorem we_addConst_rehash {rt envRaw ciPtr nmPtr newCap : BitVec 64}
            region (envData.es + BitVec.ofNat 64 (envData.cap.toNat * 32))
              (oldAlloc - envData.cap.toNat * 32)) ⋆ Rw) m)
     (hFail : ∀ m2, Q (1#32, ()) m2)
-    (hIns : ∀ {es1 cap1 len1 tombs1 : BitVec 64} {qi1 tl1 : BitVec 32} {up1 gen1 : BitVec 64}
+    (hIns : ∀ {es1 cap1 len1 tombs1 up1 gen1 : BitVec 64}
       {slots1 : List LkEnvSlot} {R1 : Mem 64 → Prop} {m1 : Mem 64},
       cap1 ≠ 0#64 → (cap1 &&& (cap1 - 1#64)) = 0#64 → cap1.toNat < 2 ^ 59 →
       slots1.length = cap1.toNat →
       (∀ s, (s ∈ slots1 ∧ (s.state &&& 3#64) = 1#64) ↔
         (s ∈ envData.slots ∧ (s.state &&& 3#64) = 1#64)) →
-      (lkEnvFullMem envRaw es1 cap1 len1 tombs1 qi1 tl1 (envData.ver + 1#64) up1 gen1 ⋆
+      (lkEnvFullMem envRaw es1 cap1 len1 tombs1 envData.qi envData.tl
+        (envData.ver + 1#64) up1 gen1 ⋆
         lkEnvSlots es1 slots1 ⋆ (Rw ⋆ R1)) m1 →
       lkSfEnvInsertSlotWrap envRaw ciPtr nmPtr ci.name.hash 0#32 m1 Q) :
     lkCps lkEnvRehashSpec (rt, envRaw, newCap, ()) (fun (ok, ()) m2 =>
@@ -453,23 +454,23 @@ private theorem we_envAddConst_ver_slots (ro : RoState)
     v2Call1 (sfCanonΓL1 lkSfRtLiveMod ro) "lk_env_add_const" [i64, i64, i64, i64] i32
       (rt, pool, envRaw, ciPtr, ())
       (fun arc m' => arc = 0#32 →
-        ∃ (es' cap' len' tombs' ver' upEnv' upGen' nmPtr : BitVec 64) (qi' tl' : BitVec 32)
+        ∃ (es' cap' len' tombs' ver' upEnv' upGen' nmPtr : BitVec 64)
           (slots' : List LkEnvSlot) (R' : Mem 64 → Prop),
           slots'.length = cap'.toNat ∧
           (ver' = envData.ver + 1#64 ∨ ver' = envData.ver + 2#64) ∧
           LiveNameIn H nmPtr ci.name ∧
-          (lkEnvFullMem envRaw es' cap' len' tombs' qi' tl' ver' upEnv' upGen' ⋆
+          (lkEnvFullMem envRaw es' cap' len' tombs' envData.qi envData.tl ver' upEnv' upGen' ⋆
             lkEnvSlots es' slots' ⋆ R') m' ∧
           (∀ s, (s ∈ slots' ∧ (s.state &&& 3#64) = 1#64) ↔
             (s = ⟨nmPtr, ci.name.hash, ciPtr, 1#64⟩ ∨
               (s ∈ envData.slots ∧ (s.state &&& 3#64) = 1#64)))) m := by
   let Q : Post [i32] := fun (arc, ()) m' => arc = 0#32 →
-    ∃ (es' cap' len' tombs' ver' upEnv' upGen' nmPtr : BitVec 64) (qi' tl' : BitVec 32)
+    ∃ (es' cap' len' tombs' ver' upEnv' upGen' nmPtr : BitVec 64)
       (slots' : List LkEnvSlot) (R' : Mem 64 → Prop),
       slots'.length = cap'.toNat ∧
       (ver' = envData.ver + 1#64 ∨ ver' = envData.ver + 2#64) ∧
       LiveNameIn H nmPtr ci.name ∧
-      (lkEnvFullMem envRaw es' cap' len' tombs' qi' tl' ver' upEnv' upGen' ⋆
+      (lkEnvFullMem envRaw es' cap' len' tombs' envData.qi envData.tl ver' upEnv' upGen' ⋆
         lkEnvSlots es' slots' ⋆ R') m' ∧
       (∀ s, (s ∈ slots' ∧ (s.state &&& 3#64) = 1#64) ↔
         (s = ⟨nmPtr, ci.name.hash, ciPtr, 1#64⟩ ∨
@@ -736,16 +737,16 @@ private theorem we_envAddConst_ver_slots (ro : RoState)
           else lkSfEnvInsertSlotWrap envRaw ciPtr nmPtr ci.name.hash 0#32 m2 Q) m :=
       fun newCap => we_addConst_rehash hEnv (fun h0 => absurd h0 (by decide)) hPreR
         (fun _ h0 => absurd h0 (by decide))
-        fun {es1 cap1 len1 tombs1 qi1 tl1 up1 gen1 slots1 R1 m1}
+        fun {es1 cap1 len1 tombs1 up1 gen1 slots1 R1 m1}
           hcap1 hpow1 hclt1 hsl1 hRehIff hm1 =>
           we_addConst_insertSlot (ver1 := envData.ver + 1#64) (R1 := lkRtMetaMem rt w.rm ⋆
             lkDelStackMem w.rm [] w.dsRest w.dsCapBytes ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
             LkPersistMem LkPersistMap.empty ⋆ F ⋆ R1) hIncPair hcap1 hpow1 hclt1 hsl1 hRehIff
             (by dsimp only [Rw] at hm1; fperm hm1)
             (fun h0 => absurd h0 (by decide))
-            fun es' cap' len' tombs' upEnv' upGen' qi' tl' slots' R' m' hsl' hm' hIff _ =>
-              ⟨es', cap', len', tombs', (envData.ver + 1#64) + 1#64, upEnv', upGen', nmPtr, qi',
-                tl', slots', R', hsl', Or.inr (by rw [BitVec.add_assoc]; rfl), hNmL, hm', hIff⟩
+            fun es' cap' len' tombs' upEnv' upGen' slots' R' m' hsl' hm' hIff _ =>
+              ⟨es', cap', len', tombs', (envData.ver + 1#64) + 1#64, upEnv', upGen', nmPtr,
+                slots', R', hsl', Or.inr (by rw [BitVec.add_assoc]; rfl), hNmL, hm', hIff⟩
     dsimp only [lkSfEnvInsertAfterLocalSpec]
     by_cases hc0 : envData.cap = 0#64
     · rw [ite_eq_left hc0]; exact hDoRehash 16#64
@@ -763,8 +764,8 @@ private theorem we_envAddConst_ver_slots (ro : RoState)
           LkPersistMem LkPersistMap.empty ⋆ F) hIncPair hc0 hpow hclt hsl (fun _ => Iff.rfl)
           (by dsimp only [Rw] at hm1; fperm hm1)
           (fun h0 => absurd h0 (by decide))
-          fun es' cap' len' tombs' upEnv' upGen' qi' tl' slots' R' m' hsl' hm' hIff _ =>
-            ⟨es', cap', len', tombs', envData.ver + 1#64, upEnv', upGen', nmPtr, qi', tl', slots',
+          fun es' cap' len' tombs' upEnv' upGen' slots' R' m' hsl' hm' hIff _ =>
+            ⟨es', cap', len', tombs', envData.ver + 1#64, upEnv', upGen', nmPtr, slots',
               R', hsl', Or.inl rfl, hNmL, hm', hIff⟩
   obtain ⟨mE, mRest, hu, hd, hEm, _⟩ := sep_iff.mp (by fperm hm :
     (envData.mem (H, ext) envRaw ⋆ (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F)) m)
@@ -1136,7 +1137,8 @@ theorem v2ObsWire_envAddConst_of_canon
         (arc = 0#32 →
           (envData'.ver = envData.ver + 1#64 ∨ envData'.ver = envData.ver + 2#64) ∧
           V2IndObsEnvTableAligned m' envData' (lkenvC.setConst ci) ∧
-          v2ObsEnvSlotsMatch H' envData' (lkenvC.setConst ci))) m := by
+          v2ObsEnvSlotsMatch H' envData' (lkenvC.setConst ci) ∧
+          envData'.qi = envData.qi ∧ envData'.tl = envData.tl)) m := by
   have hnd := UnivLeafQuotSafeWitness.lkSfRtLiveMod_fns_nodup
   have hConjL1 : v2ObsEnvConj (sfCanonΓL1 lkSfRtLiveMod ro) :=
     v2ObsEnvAll_to_conj (sfCanonΓL1_postMono lkSfRtLiveMod ro) (sfCanonΓL1_rtLive_all ro)
@@ -1148,7 +1150,7 @@ theorem v2ObsWire_envAddConst_of_canon
   obtain ⟨⟨H', ext', d', hSub, hKeep, hExtNew, hEnv', hAr', hInv', hFr', hm', hAl'⟩, hVerSl⟩ :=
     hk r m' hq
   refine ⟨H', ext', d', hSub, hKeep, hExtNew, hEnv', hAr', hInv', hFr', hm', fun h0 => ?_⟩
-  obtain ⟨es', cap', len', tombs', ver', upEnv', upGen', nmPtr, qi', tl', slots', R', hSlLen',
+  obtain ⟨es', cap', len', tombs', ver', upEnv', upGen', nmPtr, slots', R', hSlLen',
     hVerOk, hNmL, hmVer, hSlotsIff⟩ := hVerSl h0
   have hes'Ne : d'.es ≠ 0#64 := by
     intro hes0
@@ -1164,14 +1166,25 @@ theorem v2ObsWire_envAddConst_of_canon
     (F1 := lkEnvSlots d'.es d'.slots ⋆ lkDecodeModel.rawSlack d'.es (d'.cap.toNat * 32)
       (allocCap (d'.cap.toNat * 32)) ⋆ (LkTwoZoneExtInv rt H' LkPersistMap.empty ext' ⋆ F))
     (F2 := lkEnvSlots es' slots' ⋆ R') (by fperm hM) (by fperm hmVer)
+  have hEq32 : ∀ {a : BitVec 64} {v1 v2 : BitVec 32} {G1 G2 : Mem 64 → Prop},
+      (cell (t := i32) a v1 ⋆ G1) m' → (cell (t := i32) a v2 ⋆ G2) m' → v1 = v2 :=
+    fun h1 h2 => v2Obs_cell_eq_of_sep (t := i32) h1 h2 (by decide) fun x y hxy => by
+      have h := congrArg (scalarFromBytes i32) hxy
+      rwa [scalarFromBytes_toBytes i32 rfl, scalarFromBytes_toBytes i32 rfl] at h
+  have hQiEq : d'.qi = envData.qi :=
+    hEq32 (by unfold lkEnvFullMem lkEnvStructMem at hM; fperm hM)
+      (by unfold lkEnvFullMem lkEnvStructMem at hmVer; fperm hmVer)
+  have hTlEq : d'.tl = envData.tl :=
+    hEq32 (by unfold lkEnvFullMem lkEnvStructMem at hM; fperm hM)
+      (by unfold lkEnvFullMem lkEnvStructMem at hmVer; fperm hmVer)
   have hSlotsEq : d'.slots = slots' :=
     we_envSlots_eq (by rw [(hEnv'.2.2 hes'Ne).2.2.2.2.2.2.1, hCapEq, hSlLen'])
       (Q1 := lkEnvFullMem envRaw d'.es d'.cap d'.len d'.tombs d'.qi d'.tl d'.ver 0#64 d'.upGen ⋆
         lkDecodeModel.rawSlack d'.es (d'.cap.toNat * 32) (allocCap (d'.cap.toNat * 32)) ⋆
         (LkTwoZoneExtInv rt H' LkPersistMap.empty ext' ⋆ F))
-      (Q2 := lkEnvFullMem envRaw es' cap' len' tombs' qi' tl' ver' upEnv' upGen' ⋆
+      (Q2 := lkEnvFullMem envRaw es' cap' len' tombs' envData.qi envData.tl ver' upEnv' upGen' ⋆
         R') (by fperm hM) (by rw [hEsEq]; fperm hmVer)
-  refine ⟨hVerEq ▸ hVerOk, hAl' h0, fun s hs hu nm' ci' hnm' hci' => ?_⟩
+  refine ⟨hVerEq ▸ hVerOk, hAl' h0, fun s hs hu nm' ci' hnm' hci' => ?_, hQiEq, hTlEq⟩
   have hs' : s ∈ slots' := hSlotsEq ▸ hs
   rcases (hSlotsIff s).mp ⟨hs', hu⟩ with rfl | ⟨hs0, hu0⟩
   · have hEqN := liveNameIn_func hInv'.1.1 (liveNameIn_mono hSub hNmL) hnm'

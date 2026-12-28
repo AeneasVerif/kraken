@@ -424,9 +424,33 @@ theorem v2Obs_stage3Callees_of_closed {Frame : Type} {InBound : Nat → Prop} {b
     hPosSafe, hPosSpec, hWhnfPos, hEqvH, hGeq1, hGeq2, hNZ, hCval, hAxVal, hCiAx, hEnvAdd,
     hEnvEr, hLctxTy, hCtorNm, hCtorTy, hNonLit, hProjNoOcc, hAddAl, hErAl, hLctxPar, hCtorLvls,
     hCanonHooks⟩
-  refine ⟨hPosHelp, hS1Cal, hCcSpec, hCcSafe, hInfSpec, hInfSafe, hDeqSafe, hPosSafe, hEqvH,
+  have hS1Cal3 :
+      let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+      let vd0 : VInductDecl :=
+        { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+        , largeElim := hasLEB, isK := isKB }
+      V2IndObsStage3S1Callees InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env)
+        (fun _ _ _ _ _ _ => False)
+        (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) rt pool lps okInd okV
+        lctxOkInd Γc := by
+    have hS1' := hS1Cal
+    rcases hS1' with ⟨h1, h2, ⟨hNE, hOkV, hTcAll⟩, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13,
+      h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, _⟩
+    exact ⟨h1, h2, ⟨hNE, hOkV, fun us hl hok => ⟨(hTcAll us hl hok).1, trivial⟩⟩,
+      h4, h5, h6, h7, h8, h9, h10, h11, trivial, trivial, h14, h15, trivial, trivial, h18, h19,
+      h20, ⟨h21.1, h21.2.1, h21.2.2.1, trivial⟩, h22, h23, h24, h25, h26, h27, h28, h29,
+      (fun a1 a2 a3 a4 a5 a6 a7 _ a8 a9 a10 a11 =>
+        v2Call1_mono (h30 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11) fun fv m' h hne H' lh' lctxN' fid
+          hFv hLc _ hEx => h hne H' lh' lctxN' fid hFv hLc hEx),
+      ⟨(fun hPre _ hLc hO hOR hLp hLpR hLb =>
+          v2Obs_indTcCheck_step hS1Cal hPre hLc hO hOR hLp hLpR hLb),
+       (fun hPre _ hLc hE hER hELc hETr hInfP =>
+          v2Obs_indTcInfer_step hS1Cal hInfSpec hInfSafe hPre hLc hE hER hELc hETr hInfP),
+       (fun hPre _ hLc hD hDR hDLc hDTr hDTy =>
+          v2Obs_indTcEnsureSort_hasTy_step hS1Cal hPre hLc hD hDR hDLc hDTr hDTy)⟩⟩
+  refine ⟨hPosHelp, hS1Cal3, hCcSpec, hCcSafe, trivial, trivial, hDeqSafe, hPosSafe, hEqvH,
     hGeq1, hGeq2, hNZ, hCval, hAxVal, hCiAx, hEnvAdd, hEnvEr, hLctxTy, hCtorNm, hCtorTy,
-    hNonLit, hProjNoOcc, hAddAl, hErAl, ?_, (fun h1 h2 h3 _ => hLctxPar h1 h2 h3), hCtorLvls,
+    hNonLit, hProjNoOcc, hAddAl, hErAl, ?_, (fun h1 h2 h3 _ _ => hLctxPar h1 h2 h3), hCtorLvls,
     hCanonHooks⟩
   intro st envRaw stRaw lh ln tmpErr nparams indName indConst ngPfx ngIdx nindices par ta H ext
     envData td lctxN rest pfxNm dom domE domV Δ fi F m parFids hNd hParLen hIdxLen hFidsL hPosPre

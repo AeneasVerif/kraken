@@ -559,6 +559,40 @@ theorem v2ObsWire_liveHeapInv_cinfo_det {rt : BitVec 64} {H1 H2 : LkHeapMap} {m 
   obtain ⟨mObj2, _, hRo2, hm2⟩ := wb_liveHeapInv_split_ro h2
   exact wb_sameMem_cinfo_det hRo1 hRo2 hm1 hm2 hc1 hc2
 
+/-- Environment metadata alignment (`quotInit` flag bit-0 and `trustLevel`) between
+`LkDecodeEnvData` and logical `LkEnv`. -/
+@[expose] def v2ObsEnvMetaMatch (ed : LkDecodeEnvData) (lkenv : LkEnv) : Prop :=
+  ((ed.qi &&& 1#32) != 0#32) = lkenv.quotInit ∧ ed.tl.toNat = lkenv.trustLevel
+
+/-- Equality of `qi` and `tl` across ANY two `LkDecodeEnvData.mem` realizations of `envRaw` in the
+same memory `m`. -/
+theorem v2ObsWire_mem_envMeta_eq {H1 H2 : LkHeapMap} {ext1 ext2 : AllocMap}
+    {envRaw : BitVec 64} {ed1 ed2 : LkDecodeEnvData} {R1 R2 : Mem 64 → Prop} {m : Mem 64}
+    (hEnv1 : sfSafeEnvInv (H1, ext1) envRaw ed1) (hEnv2 : sfSafeEnvInv (H2, ext2) envRaw ed2)
+    (hm1 : (ed1.mem (H1, ext1) envRaw ⋆ R1) m) (hm2 : (ed2.mem (H2, ext2) envRaw ⋆ R2) m) :
+    ed1.qi = ed2.qi ∧ ed1.tl = ed2.tl := by
+  have unpack : ∀ {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {R : Mem 64 → Prop},
+      sfSafeEnvInv (H, ext) envRaw ed → (ed.mem (H, ext) envRaw ⋆ R) m →
+      ∃ RF, (cell (t := i32) (envRaw + 32#64) ed.qi ⋆
+        cell (t := i32) (envRaw + 36#64) ed.tl ⋆ RF) m := by
+    intro H ext ed R hE hm
+    obtain ⟨mE, mR, hu, hd, hEm, hRm⟩ := sep_iff.mp hm
+    unfold LkDecodeEnvData.mem at hEm
+    by_cases hes : ed.es = 0#64
+    · rw [ite_eq_left hes] at hEm
+      have t := sep_iff.mpr ⟨mE, mR, hu, hd, hEm.2.2, hRm⟩
+      unfold lkEnvFullMem lkEnvStructMem at t; exact ⟨_, by fperm t⟩
+    · rw [ite_eq_right hes, (hE.2.2 hes).2.2.2.2.2.1] at hEm
+      have t := sep_iff.mpr ⟨mE, mR, hu, hd, hEm.2.2, hRm⟩
+      unfold lkEnvFullMem lkEnvStructMem at t; exact ⟨_, by fperm t⟩
+  obtain ⟨RF1, hM1⟩ := unpack hEnv1 hm1; obtain ⟨RF2, hM2⟩ := unpack hEnv2 hm2
+  have hEq32 : ∀ {a : BitVec 64} {v1 v2 : BitVec 32} {G1 G2 : Mem 64 → Prop},
+      (cell (t := i32) a v1 ⋆ G1) m → (cell (t := i32) a v2 ⋆ G2) m → v1 = v2 :=
+    fun h1 h2 => v2Obs_cell_eq_of_sep (t := i32) h1 h2 (by decide) fun x y hxy => by
+      have h := congrArg (scalarFromBytes i32) hxy
+      rwa [scalarFromBytes_toBytes i32 rfl, scalarFromBytes_toBytes i32 rfl] at h
+  exact ⟨hEq32 (by fperm hM1) (by fperm hM2), hEq32 (by fperm hM1) (by fperm hM2)⟩
+
 /-- Any two `LkDecodeEnvData` realizations of the same `envRaw` in the same memory `m` have
 identical `es`, `cap`, `ver`, and `slots`! -/
 theorem v2ObsWire_mem_envData_eq {H1 H2 : LkHeapMap} {ext1 ext2 : AllocMap}
@@ -1096,11 +1130,12 @@ from `LkEnvDataReflectsLkEnv`!), `v2ObsEnvNoLet lkenv`, and `v2ObsCtorFieldsClea
     v2ObsExprNoLet lkIt.type = true) ∧
   (∀ H0 ext0 ed0 R_ed,
     LkLiveHeapInv rt H0 m → sfSafeEnvInv (H0, ext0) envRaw ed0 →
-    (ed0.mem (H0, ext0) envRaw ⋆ R_ed) m → v2ObsEnvSlotsMatch H0 ed0 lkenv)
+    (ed0.mem (H0, ext0) envRaw ⋆ R_ed) m →
+    v2ObsEnvSlotsMatch H0 ed0 lkenv ∧ v2ObsEnvMetaMatch ed0 lkenv)
 
 /-- Strengthened Stage-0 state invariant extending `V2IndObsSt0` with `v2ObsCtorFieldsClean`,
-`v2ObsEnvNoLet`, `v2ObsExprNoLet lkIt.type = true`, and `v2ObsEnvSlotsMatch` (`lctxN = []` already
-satisfies `v2ObsLctxAllCdeclNoLet` vacuously!). -/
+`v2ObsEnvNoLet`, `v2ObsExprNoLet lkIt.type = true`, and `v2ObsEnvSlotsMatch`/`v2ObsEnvMetaMatch`
+(`lctxN = []` already satisfies `v2ObsLctxAllCdeclNoLet` vacuously!). -/
 @[expose] def V2IndObsWireSt0 (env : Spec.VEnv) (lkenv : LkEnv) (rt pool : BitVec 64)
     (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType) (m0 : Mem 64) : Prop :=
   V2IndObsSt0 env lkenv rt pool st lps lkIt m0 ∧
@@ -1109,10 +1144,11 @@ satisfies `v2ObsLctxAllCdeclNoLet` vacuously!). -/
   (∀ envRaw H0 ext0 ed0 R_ed R_e,
     (cell64 (st + 16#64) envRaw ⋆ R_e) m0 →
     LkLiveHeapInv rt H0 m0 → sfSafeEnvInv (H0, ext0) envRaw ed0 →
-    (ed0.mem (H0, ext0) envRaw ⋆ R_ed) m0 → v2ObsEnvSlotsMatch H0 ed0 lkenv)
+    (ed0.mem (H0, ext0) envRaw ⋆ R_ed) m0 →
+    v2ObsEnvSlotsMatch H0 ed0 lkenv ∧ v2ObsEnvMetaMatch ed0 lkenv)
 
 /-- Strengthened Stage-1 state invariant extending `V2IndObsSt1` with `v2ObsCtorFieldsClean`,
-`v2ObsEnvNoLet`, `v2ObsExprNoLet lkIt.type = true`, `v2ObsEnvSlotsMatch`,
+`v2ObsEnvNoLet`, `v2ObsExprNoLet lkIt.type = true`, `v2ObsEnvSlotsMatch`, `v2ObsEnvMetaMatch`,
 `v2ObsLctxAllCdeclNoLet`, and `td1.envVer = lkTcEnvVerTag envRaw envData.ver`. -/
 @[expose] def V2IndObsWireSt1 (env : Spec.VEnv) (lkenv : LkEnv) (rt pool : BitVec 64)
     (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType)
@@ -1128,10 +1164,10 @@ satisfies `v2ObsLctxAllCdeclNoLet` vacuously!). -/
     (ed1.mem (H1, ext1) envRaw ⋆ R_e) m1 →
     (td1.mem (H1, ext1) stRaw rt pool envRaw ⋆ R_t) m1 →
     v2ObsEnvSlotsMatch H1 ed1 lkenv ∧ v2ObsLctxAllCdeclNoLet H1 lctxN1 ∧
-    td1.envVer = lkTcEnvVerTag envRaw ed1.ver)
+    td1.envVer = lkTcEnvVerTag envRaw ed1.ver ∧ v2ObsEnvMetaMatch ed1 lkenv)
 
 /-- Strengthened Stage-2 state invariant extending `V2IndObsFullSt2` with `v2ObsCtorFieldsClean`,
-`v2ObsEnvNoLet`, `v2ObsExprNoLet lkIt.type = true`, `v2ObsEnvSlotsMatch`,
+`v2ObsEnvNoLet`, `v2ObsExprNoLet lkIt.type = true`, `v2ObsEnvSlotsMatch`, `v2ObsEnvMetaMatch`,
 `v2ObsLctxAllCdeclNoLet`, and `td1.envVer = lkTcEnvVerTag envRaw envData.ver`. -/
 @[expose] def V2IndObsWireSt2 (env : Spec.VEnv) (lkenv : LkEnv) (rt pool : BitVec 64)
     (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType)
@@ -1149,7 +1185,7 @@ satisfies `v2ObsLctxAllCdeclNoLet` vacuously!). -/
     (ed2.mem (H2, ext2) envRaw ⋆ R_e) m2 →
     (td2.mem (H2, ext2) stRaw rt pool envRaw ⋆ R_t) m2 →
     v2ObsEnvSlotsMatch H2 ed2 lkenv ∧ v2ObsLctxAllCdeclNoLet H2 lctxN2 ∧
-    td2.envVer = lkTcEnvVerTag envRaw ed2.ver)
+    td2.envVer = lkTcEnvVerTag envRaw ed2.ver ∧ v2ObsEnvMetaMatch ed2 lkenv)
 
 /-- Strengthened Stage-3 state invariant extending `V2IndObsSt3` with `v2ObsCtorFieldsClean`,
 non-literal inductive name, `IsPosField` on every field of every `vC ∈ vCtors`,
@@ -1278,6 +1314,8 @@ end
 #assert_std3 v2ObsWire_init_state_ok
 #assert_std3 v2ObsWire_liveHeapInv_name_det
 #assert_std3 v2ObsWire_liveHeapInv_cinfo_det
+#assert_std3 v2ObsEnvMetaMatch
+#assert_std3 v2ObsWire_mem_envMeta_eq
 #assert_std3 v2ObsWire_mem_envData_eq
 #assert_std3 v2ObsWire_mem_envSlotsMatch_transfer
 #assert_std3 v2ObsWire_mem_lctxAllCdecl_transfer
