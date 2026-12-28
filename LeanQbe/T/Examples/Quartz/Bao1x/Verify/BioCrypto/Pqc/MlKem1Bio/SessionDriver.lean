@@ -72,13 +72,10 @@ private theorem decode_cmdLoop_chk {p : MlKem1BioParam} {cid : CoreId} {sh : Bio
         (bioFetchWord32 cid sh
           (((k41BioLayout p).cmdLoopPc + BitVec.ofNat 32 off) &&& ~~~1#32)) = some d ∧
       d.instr.op = op ∧ d.size = sz ∧ bioWellFormedInstr d = true ∧ decodedNoGpio1Bio d = true := by
-  have hsub := (k41Bio_driver_subimages p cid).2.2.1
   have hsz : (subrCmdLoop64 p cid).size = 64 := by cases p <;> rfl
   have hbase : (k41BioLayout p).cmdLoopPc.toNat % 2 = 0 := by cases p <;> decide
-  have hfit : (k41BioLayout p).cmdLoopPc.toNat + (subrCmdLoop64 p cid).size ≤ 0x1000 := by
-    rw [hsz]
-    cases p <;> decide
-  exact decode_of_checkSubInstr him hsub (by omega) (by omega) hfit hchk
+  exact decode_of_checkSubInstr him (k41Bio_driver_subimages p cid).2.2.1 (by omega)
+    (by omega) (by rw [hsz]; cases p <;> decide) hchk
 
 private theorem decode_foReset_chk {p : MlKem1BioParam} {cid : CoreId} {sh : BioSharedState}
     {off : Nat} {op : Operation} {sz : Nat}
@@ -91,13 +88,10 @@ private theorem decode_foReset_chk {p : MlKem1BioParam} {cid : CoreId} {sh : Bio
         (bioFetchWord32 cid sh
           (((k41BioLayout p).doFoCtrlPc + BitVec.ofNat 32 off) &&& ~~~1#32)) = some d ∧
       d.instr.op = op ∧ d.size = sz ∧ bioWellFormedInstr d = true ∧ decodedNoGpio1Bio d = true := by
-  have hsub := (k41Bio_driver_subimages p cid).2.2.2.1
   have hsz : (subrFoReset16 cid).size = 16 := rfl
   have hbase : (k41BioLayout p).doFoCtrlPc.toNat % 2 = 0 := by cases p <;> decide
-  have hfit : (k41BioLayout p).doFoCtrlPc.toNat + (subrFoReset16 cid).size ≤ 0x1000 := by
-    rw [hsz]
-    cases p <;> decide
-  exact decode_of_checkSubInstr him hsub (by omega) (by omega) hfit hchk
+  exact decode_of_checkSubInstr him (k41Bio_driver_subimages p cid).2.2.2.1 (by omega)
+    hoff (by rw [hsz]; cases p <;> decide) hchk
 
 private theorem decode_cmdDone_chk {p : MlKem1BioParam} {cid : CoreId} {sh : BioSharedState}
     {off : Nat} {op : Operation} {sz : Nat}
@@ -110,29 +104,16 @@ private theorem decode_cmdDone_chk {p : MlKem1BioParam} {cid : CoreId} {sh : Bio
         (bioFetchWord32 cid sh
           (((k41BioLayout p).cmdDonePc + BitVec.ofNat 32 off) &&& ~~~1#32)) = some d ∧
       d.instr.op = op ∧ d.size = sz ∧ bioWellFormedInstr d = true ∧ decodedNoGpio1Bio d = true := by
-  have hsub := (k41Bio_driver_subimages p cid).2.2.2.2
   have hsz : (subrCmdDone20 p cid).size = 20 := by cases p <;> rfl
   have hbase : (k41BioLayout p).cmdDonePc.toNat % 2 = 0 := by cases p <;> decide
-  have hfit : (k41BioLayout p).cmdDonePc.toNat + (subrCmdDone20 p cid).size ≤ 0x1000 := by
-    rw [hsz]
-    cases p <;> decide
-  exact decode_of_checkSubInstr him hsub (by omega) (by omega) hfit hchk
+  exact decode_of_checkSubInstr him (k41Bio_driver_subimages p cid).2.2.2.2 (by omega)
+    (by omega) (by rw [hsz]; cases p <;> decide) hchk
 
 private theorem pc_base_add_step {base : BitVec 32} (hbase : base.toNat % 2 = 0) (a b : Nat)
     (ha : a % 2 = 0) (hb : b % 2 = 0) :
     (((base + BitVec.ofNat 32 a) &&& ~~~1#32) + BitVec.ofNat 32 b) &&& ~~~1#32 =
     base + BitVec.ofNat 32 (a + b) := by
-  have h1 : (base + BitVec.ofNat 32 a).toNat % 2 = 0 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have hm : (base.toNat + a % 2 ^ 32) % 2 ^ 32 % 2 = (base.toNat + a % 2 ^ 32) % 2 :=
-      Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 2 ^ 32)
-    have ha2 : a % 2 ^ 32 % 2 = a % 2 := Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 2 ^ 32)
-    rw [hm, Nat.add_mod, ha2]
-    omega
-  have h2 : (BitVec.ofNat 32 b).toNat % 2 = 0 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 2 ^ 32)]
-    exact hb
-  rw [pc_even_step h1 h2, BitVec.add_assoc, ← BitVec.ofNat_add]
+  wnf_omega
 
 /-! ## 2. Shared `.Lcmd_loop` Dispatch Prefix (6 Steps, ALL 12 Binaries) -/
 
@@ -219,26 +200,19 @@ theorem k41Bio_dispatch_prefix_exec (p : MlKem1BioParam) (cid : CoreId)
       simpa only [c2, c3, hs2, hstep 4 4 (by decide) (by decide), hx10,
         show (255 : Int64).toBitVec.setWidth 32 = 255#32 from rfl, k41BioCmd_word_low8] using hs
     -- Step 3: c.swsp x11, 0(sp) -> word 756
-    obtain ⟨d3, hd3, ho3, hs3, hw3, hg3⟩ := decode_cmdLoop_chk (sh := sh1) him (off := 8)
-      (op := .SW .x11 ⟨.x2, .int64 0⟩) (sz := 2) (by decide) (by decide)
+    have hszC : (subrCmdLoop64 p cid).size = 64 := by cases p <;> rfl
+    have ⟨h3, himA⟩ := step_sw_sp (c := c3) (sh := sh1) (subr := subrCmdLoop64 p cid)
+      (subrBase := (k41BioLayout p).cmdLoopPc) (off := 8) (sz := 2) (widx := 756)
+      (rs2 := .x11) (imm := 0) (v := startClk) (pcNext := (k41BioLayout p).cmdLoopPc + 10#32)
+      k3 hnt hnp rfl hsp rfl him (k41Bio_driver_subimages p cid).2.2.1 (by omega)
+      (by rw [hszC]; decide) (by rw [hszC]; cases p <;> decide)
       (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
+      (by decide) (hstep 8 2 (by decide) (by decide)) (by decide) (by decide) (by decide)
+      (by decide)
+    dsimp only at h3 himA
     let imA := (sh₀.imems.get cid).writeWord (BitVec.ofNat 10 756) startClk
     let sh2 : BioSharedState := { sh1 with imems := sh1.imems.set cid imA }
     let c4 : BioCoreState := { c3 with pc := (k41BioLayout p).cmdLoopPc + 10#32 }
-    have h3 : CoreIoExec cid c3 sh1 [k3] c4 sh2 [] [(k41BioLayout p).cmdLoopPc + 8#32] := by
-      have hsp3 : c3.regs.get .x2 = k41BioSpBase := hsp
-      have hx11 : c3.regs.get .x11 = startClk := rfl
-      have ha3 : (c3.regs.get .x2 + (0 : Int64).toBitVec.setWidth 32).toNat % 4 = 0 ∧
-          (c3.regs.get .x2 + (0 : Int64).toBitVec.setWidth 32).toNat < 0x1000 := by
-        rw [hsp3]
-        decide
-      have hs := coreIoExec_sw_local (c := c3) (sh := sh1) k3 hnt hnp hd3 hw3 hg3 ho3
-        (by decide) (by decide) ha3
-      simpa only [c3, c4, hs3, hstep 8 2 (by decide) (by decide), hsp3, hx11, sh1, sh2, imA,
-        show (k41BioSpBase + (0 : Int64).toBitVec.setWidth 32).toNat / 4 = 756 by decide] using hs
-    have himA : ImemMatchesImage (sh2.imems.get cid) (k41BioImg p cid) := by
-      simpa only [sh2, Vec4.get_set_same] using
-        imemMatchesImage_writeWord_stack him (by decide) (by decide) startClk
     -- Step 4: c.srli x10, 8
     obtain ⟨d4, hd4, ho4, hs4, hw4, hg4⟩ := decode_cmdLoop_chk (sh := sh2) himA (off := 10)
       (op := .SRLI .x10 .x10 8) (sz := 2) (by decide) (by decide)
@@ -254,29 +228,21 @@ theorem k41Bio_dispatch_prefix_exec (p : MlKem1BioParam) (cid : CoreId)
       simpa only [c4, c5, hs4, hstep 10 2 (by decide) (by decide), hx10,
         k41BioCmd_word_srli8] using hs
     -- Step 5: c.swsp x10, 4(sp) -> word 757
-    obtain ⟨d5, hd5, ho5, hs5, hw5, hg5⟩ := decode_cmdLoop_chk (sh := sh2) himA (off := 12)
-      (op := .SW .x10 ⟨.x2, .int64 4⟩) (sz := 2) (by decide) (by decide)
+    have ⟨h5, himB⟩ := step_sw_sp (c := c5) (sh := sh2) (subr := subrCmdLoop64 p cid)
+      (subrBase := (k41BioLayout p).cmdLoopPc) (off := 12) (sz := 2) (widx := 757)
+      (rs2 := .x10) (imm := 4) (v := cmd.flags.zeroExtend 32)
+      (pcNext := (k41BioLayout p).cmdLoopPc + 14#32)
+      k5 hnt hnp rfl hsp rfl himA (k41Bio_driver_subimages p cid).2.2.1 (by omega)
+      (by rw [hszC]; decide) (by rw [hszC]; cases p <;> decide)
       (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
+      (by decide) (hstep 12 2 (by decide) (by decide)) (by decide) (by decide) (by decide)
+      (by decide)
+    simp only [sh2, Vec4.get_set_same, vec4_set_set_same] at h5
     let imB := imA.writeWord (BitVec.ofNat 10 757) (cmd.flags.zeroExtend 32)
     let sh3 : BioSharedState := { sh1 with imems := sh1.imems.set cid imB }
-    let c6 : BioCoreState := { c5 with pc := (k41BioLayout p).cmdLoopPc + 14#32 }
-    have h5 : CoreIoExec cid c5 sh2 [k5] c6 sh3 [] [(k41BioLayout p).cmdLoopPc + 12#32] := by
-      have hsp5 : c5.regs.get .x2 = k41BioSpBase := hsp
-      have hx10 : c5.regs.get .x10 = cmd.flags.zeroExtend 32 := rfl
-      have ha5 : (c5.regs.get .x2 + (4 : Int64).toBitVec.setWidth 32).toNat % 4 = 0 ∧
-          (c5.regs.get .x2 + (4 : Int64).toBitVec.setWidth 32).toNat < 0x1000 := by
-        rw [hsp5]
-        decide
-      have hs := coreIoExec_sw_local (c := c5) (sh := sh2) k5 hnt hnp hd5 hw5 hg5 ho5
-        (by decide) (by decide) ha5
-      simpa only [c5, c6, hs5, hstep 12 2 (by decide) (by decide), hsp5, hx10, sh2, sh3, imB,
-        Vec4.get_set_same, vec4_set_set_same,
-        show (k41BioSpBase + (4 : Int64).toBitVec.setWidth 32).toNat / 4 = 757 by decide] using hs
     have himB : ImemMatchesImage (sh3.imems.get cid) (k41BioImg p cid) := by
-      simpa only [sh3, Vec4.get_set_same] using
-        imemMatchesImage_writeWord_stack
-          (imemMatchesImage_writeWord_stack him (by decide) (by decide) startClk)
-          (by decide) (by decide) (cmd.flags.zeroExtend 32)
+      simpa only [sh3, sh2, Vec4.get_set_same] using himB
+    let c6 : BioCoreState := { c5 with pc := (k41BioLayout p).cmdLoopPc + 14#32 }
     have hAll := h0.trans (h1.trans (h2.trans (h3.trans (h4.trans h5))))
     refine ⟨c6, ?_, rfl, hnt, hnp, rfl, hsp, rfl, himB⟩
     have hgd : ([k0, k1, k2, k3, k4, k5] : List (BitVec 30)).getD 1 0#30 = k1 := rfl
@@ -339,8 +305,61 @@ private theorem bioCoreState_eq_set_x12 {c : BioCoreState} {pc v : BitVec 32}
     subst hv
     rfl
 
-/-- Executes the 11-step `.Lcmd_loop` dispatch chain (`+14..+48`) for `CMD 5` (`fo_ctrl`),
-arriving at `(k41BioLayout p).doFoCtrlPc` across ALL 12 binaries! -/
+private theorem dispatch_fallthrough_5 {p : MlKem1BioParam} {cid : CoreId}
+    {c₀ : BioCoreState} {sh : BioSharedState} (k0 k1 k2 k3 k4 k5 k6 k7 k8 k9 : BitVec 30)
+    (v : BitVec 32)
+    (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
+    (hpc : c₀.pc = (k41BioLayout p).cmdLoopPc + 14#32)
+    (hx12 : c₀.regs.get .x12 = v)
+    (hnz : v ≠ 0#32 ∧ v - 1#32 ≠ 0#32 ∧ v - 2#32 ≠ 0#32 ∧ v - 3#32 ≠ 0#32 ∧ v - 4#32 ≠ 0#32)
+    (him : ImemMatchesImage (sh.imems.get cid) (k41BioImg p cid)) :
+    let b := (k41BioLayout p).cmdLoopPc
+    CoreIoExec cid c₀ sh [k0, k1, k2, k3, k4, k5, k6, k7, k8, k9]
+      { c₀ with pc := b + 48#32, regs := c₀.regs.set .x12 (v - 5#32) } sh []
+      [b + 14#32, b + 16#32, b + 18#32, b + 20#32, b + 24#32, b + 28#32,
+       b + 32#32, b + 36#32, b + 40#32, b + 44#32] := by
+  have hdec : ∀ w : BitVec 32, w + (-1 : Int64).toBitVec.setWidth 32 = w - 1#32 := fun _ => by
+    wnf_bv
+  have hsub : ∀ (a b : BitVec 32), (v - a) - b = v - (a + b) := fun _ _ => by wnf_bv
+  have hAll : ([(14, 2, 2, 0), (18, 2, 4, 1), (24, 4, 4, 2), (32, 4, 4, 3), (40, 4, 4, 4)] :
+      List (Nat × Nat × Nat × Nat)).all (fun t =>
+      checkSubInstr (subrCmdLoop64 p cid) t.1 (.BEQ .x12 .x0 (.int64 (cmdBeqImm p t.2.2.2))) t.2.1
+      && checkSubInstr (subrCmdLoop64 p cid) (t.1 + t.2.1)
+          (.ADDI .x12 .x12 (.int64 (-1))) t.2.2.1) = true := by
+    cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide
+  have hChk : ∀ t ∈ ([(14, 2, 2, 0), (18, 2, 4, 1), (24, 4, 4, 2), (32, 4, 4, 3), (40, 4, 4, 4)] :
+      List (Nat × Nat × Nat × Nat)),
+      checkSubInstr (subrCmdLoop64 p cid) t.1 (.BEQ .x12 .x0 (.int64 (cmdBeqImm p t.2.2.2))) t.2.1
+        = true ∧
+      checkSubInstr (subrCmdLoop64 p cid) (t.1 + t.2.1)
+        (.ADDI .x12 .x12 (.int64 (-1))) t.2.2.1 = true :=
+    fun t ht => (Bool.and_eq_true _ _).mp (List.all_eq_true.mp hAll t ht)
+  have h01 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh) (off := 14) (szB := 2) (szA := 2)
+    (idx := 0) (kB := k0) (kA := k1) (v := v) (vNext := v - 1#32) hnt hnp hnz.1 (hdec v)
+    him (by decide) (by decide) (by decide) (by decide) (by decide)
+    (hChk (14, 2, 2, 0) (by decide)).1 (hChk (14, 2, 2, 0) (by decide)).2
+  have h23 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh) (off := 18) (szB := 2) (szA := 4)
+    (idx := 1) (kB := k2) (kA := k3) (v := v - 1#32) (vNext := v - 2#32) hnt hnp hnz.2.1
+    (by rw [hdec, hsub]; rfl) him (by decide) (by decide) (by decide) (by decide) (by decide)
+    (hChk (18, 2, 4, 1) (by decide)).1 (hChk (18, 2, 4, 1) (by decide)).2
+  have h45 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh) (off := 24) (szB := 4) (szA := 4)
+    (idx := 2) (kB := k4) (kA := k5) (v := v - 2#32) (vNext := v - 3#32) hnt hnp hnz.2.2.1
+    (by rw [hdec, hsub]; rfl) him (by decide) (by decide) (by decide) (by decide) (by decide)
+    (hChk (24, 4, 4, 2) (by decide)).1 (hChk (24, 4, 4, 2) (by decide)).2
+  have h67 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh) (off := 32) (szB := 4) (szA := 4)
+    (idx := 3) (kB := k6) (kA := k7) (v := v - 3#32) (vNext := v - 4#32) hnt hnp hnz.2.2.2.1
+    (by rw [hdec, hsub]; rfl) him (by decide) (by decide) (by decide) (by decide) (by decide)
+    (hChk (32, 4, 4, 3) (by decide)).1 (hChk (32, 4, 4, 3) (by decide)).2
+  have h89 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh) (off := 40) (szB := 4) (szA := 4)
+    (idx := 4) (kB := k8) (kA := k9) (v := v - 4#32) (vNext := v - 5#32) hnt hnp hnz.2.2.2.2
+    (by rw [hdec, hsub]; rfl) him (by decide) (by decide) (by decide) (by decide) (by decide)
+    (hChk (40, 4, 4, 4) (by decide)).1 (hChk (40, 4, 4, 4) (by decide)).2
+  dsimp only at h01
+  rw [bioCoreState_eq_set_x12 hpc hx12] at h01
+  simpa only [List.append_nil, List.cons_append, List.nil_append] using
+    h01.trans (h23.trans (h45.trans (h67.trans h89)))
+
+/-- Executes the 11-step `.Lcmd_loop` dispatch chain (`+14..+48`) for `CMD 5` (`fo_ctrl`). -/
 theorem k41Bio_dispatch_fo_tail_exec (p : MlKem1BioParam) (cid : CoreId)
     (c₀ : BioCoreState) (sh₀ : BioSharedState) (clks : List (BitVec 30)) (hclks : clks.length = 11)
     (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
@@ -356,31 +375,8 @@ theorem k41Bio_dispatch_fo_tail_exec (p : MlKem1BioParam) (cid : CoreId)
       c'.eventMask = c₀.eventMask ∧ c'.regs.get .sp = c₀.regs.get .sp := by
   match clks, hclks with
   | [k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10], _ =>
-    have h01 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 14) (szB := 2) (szA := 2)
-      (idx := 0) (kB := k0) (kA := k1) (v := 5#32) (vNext := 4#32) hnt hnp (by decide) (by decide)
-      him (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-    have h23 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 18) (szB := 2) (szA := 4)
-      (idx := 1) (kB := k2) (kA := k3) (v := 4#32) (vNext := 3#32) hnt hnp (by decide) (by decide)
-      him (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-    have h45 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 24) (szB := 4) (szA := 4)
-      (idx := 2) (kB := k4) (kA := k5) (v := 3#32) (vNext := 2#32) hnt hnp (by decide) (by decide)
-      him (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-    have h67 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 32) (szB := 4) (szA := 4)
-      (idx := 3) (kB := k6) (kA := k7) (v := 2#32) (vNext := 1#32) hnt hnp (by decide) (by decide)
-      him (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-    have h89 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 40) (szB := 4) (szA := 4)
-      (idx := 4) (kB := k8) (kA := k9) (v := 1#32) (vNext := 0#32) hnt hnp (by decide) (by decide)
-      him (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
+    have hPre := dispatch_fallthrough_5 k0 k1 k2 k3 k4 k5 k6 k7 k8 k9 5#32
+      hnt hnp hpc hx12 (by decide) him
     let c5 := { c₀ with pc := (k41BioLayout p).cmdLoopPc + 48#32, regs := c₀.regs.set .x12 0#32 }
     obtain ⟨d10, hd10, ho10, _, hw10, hg10⟩ := decode_cmdLoop_chk him (off := 48)
       (op := .BEQ .x12 .x0 (.int64 (cmdBeqImm p 5))) (sz := 4) (by decide) (by decide)
@@ -394,17 +390,10 @@ theorem k41Bio_dispatch_fo_tail_exec (p : MlKem1BioParam) (cid : CoreId)
         ho10 (by decide)
       simpa only [c5, show (c₀.regs.set .x12 0#32).get .x12 = 0#32 from rfl,
         ↓reduceIte, htgt] using hs
-    have h01' : CoreIoExec cid c₀ sh₀ [k0, k1]
-        { c₀ with pc := (k41BioLayout p).cmdLoopPc + 18#32, regs := c₀.regs.set .x12 4#32 }
-        sh₀ [] [(k41BioLayout p).cmdLoopPc + 14#32, (k41BioLayout p).cmdLoopPc + 16#32] := by
-      simpa only [bioCoreState_eq_set_x12 hpc hx12] using h01
-    have hAll := h01'.trans (h23.trans (h45.trans (h67.trans (h89.trans h10))))
     refine ⟨{ c5 with pc := (k41BioLayout p).doFoCtrlPc }, ?_, rfl, hnt, hnp, rfl, rfl⟩
-    simpa only [List.append_nil, List.cons_append, List.nil_append] using hAll
+    simpa only [List.append_nil, List.cons_append, List.nil_append] using hPre.trans h10
 
-/-- Executes the 14-step `.Lcmd_loop` dispatch + `.hword 0x0000` halt trap (`+14..+60`) for
-`CMD 7` (`halt`), cleanly reaching `trapped = true` at `(k41BioLayout p).trapPc` across ALL 12
-binaries! -/
+/-- Executes the 14-step `.Lcmd_loop` dispatch + `.hword 0x0000` halt trap (`+14..+60`). -/
 theorem k41Bio_dispatch_halt_tail_exec (p : MlKem1BioParam) (cid : CoreId)
     (c₀ : BioCoreState) (sh₀ : BioSharedState) (clks : List (BitVec 30)) (hclks : clks.length = 14)
     (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
@@ -421,31 +410,8 @@ theorem k41Bio_dispatch_halt_tail_exec (p : MlKem1BioParam) (cid : CoreId)
   match clks, hclks with
   | [k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13], _ =>
     have hbEv : (k41BioLayout p).cmdLoopPc.toNat % 2 = 0 := by cases p <;> decide
-    have h01 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 14) (szB := 2) (szA := 2)
-      (idx := 0) (kB := k0) (kA := k1) (v := 7#32) (vNext := 6#32) hnt hnp (by decide) (by decide)
-      him (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-    have h23 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 18) (szB := 2) (szA := 4)
-      (idx := 1) (kB := k2) (kA := k3) (v := 6#32) (vNext := 5#32) hnt hnp (by decide) (by decide)
-      him (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-    have h45 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 24) (szB := 4) (szA := 4)
-      (idx := 2) (kB := k4) (kA := k5) (v := 5#32) (vNext := 4#32) hnt hnp (by decide) (by decide)
-      him (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-    have h67 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 32) (szB := 4) (szA := 4)
-      (idx := 3) (kB := k6) (kA := k7) (v := 4#32) (vNext := 3#32) hnt hnp (by decide) (by decide)
-      him (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-    have h89 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 40) (szB := 4) (szA := 4)
-      (idx := 4) (kB := k8) (kA := k9) (v := 3#32) (vNext := 2#32) hnt hnp (by decide) (by decide)
-      him (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
+    have hPre := dispatch_fallthrough_5 k0 k1 k2 k3 k4 k5 k6 k7 k8 k9 7#32
+      hnt hnp hpc hx12 (by decide) him
     have h1011 := dispatch_fallthrough_2 (c₀ := c₀) (sh := sh₀) (off := 48) (szB := 4) (szA := 4)
       (idx := 5) (kB := k10) (kA := k11) (v := 2#32) (vNext := 1#32) hnt hnp (by decide) (by decide)
       him (by decide) (by decide) (by decide) (by decide) (by decide)
@@ -462,36 +428,21 @@ theorem k41Bio_dispatch_halt_tail_exec (p : MlKem1BioParam) (cid : CoreId)
       simpa only [c6, c7, hs12, show (c₀.regs.set .x12 1#32).get .x12 = 1#32 from rfl,
         show (1#32 : BitVec 32) ≠ 0#32 by decide, ↓reduceIte,
         pc_base_add_step hbEv 56 4 (by decide) (by decide)] using hs
+    have hszC : (subrCmdLoop64 p cid).size = 64 := by cases p <;> rfl
     have htrapDec : bioDecode (bioFetchHalf cid sh₀
           (((k41BioLayout p).cmdLoopPc + 60#32) &&& ~~~1#32))
-        (bioFetchWord32 cid sh₀ (((k41BioLayout p).cmdLoopPc + 60#32) &&& ~~~1#32)) = none := by
-      have hsub := (k41Bio_driver_subimages p cid).2.2.1
-      have hsz : (subrCmdLoop64 p cid).size = 64 := by cases p <;> rfl
-      have hfit : (k41BioLayout p).cmdLoopPc.toNat + (subrCmdLoop64 p cid).size ≤ 0x1000 := by
-        rw [hsz]
-        cases p <;> decide
-      have hle64 : 60 + 4 ≤ (subrCmdLoop64 p cid).size := by
-        rw [hsz]
-        decide
-      have hd := bioDecode_of_sub him hsub 60 (by omega) hle64 hfit
-      have hnone : bioDecode (readU16LE (subrCmdLoop64 p cid) 60)
-          (readU16LE (subrCmdLoop64 p cid) (60 + 2) ++
-            readU16LE (subrCmdLoop64 p cid) 60) = none := by
-        cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide
-      exact hd.trans hnone
+        (bioFetchWord32 cid sh₀ (((k41BioLayout p).cmdLoopPc + 60#32) &&& ~~~1#32)) = none :=
+      (bioDecode_of_sub him (k41Bio_driver_subimages p cid).2.2.1 60 (by omega)
+        (by omega) (by rw [hszC]; cases p <;> decide)).trans
+        (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
     have h13 : CoreIoExec cid c7 sh₀ [k13] { c7 with trapped := true } sh₀ [.halt]
         [(k41BioLayout p).cmdLoopPc + 60#32] :=
       coreIoExec_halt_trap k13 hnt hnp htrapDec
-    have h01' : CoreIoExec cid c₀ sh₀ [k0, k1]
-        { c₀ with pc := (k41BioLayout p).cmdLoopPc + 18#32, regs := c₀.regs.set .x12 6#32 }
-        sh₀ [] [(k41BioLayout p).cmdLoopPc + 14#32, (k41BioLayout p).cmdLoopPc + 16#32] := by
-      simpa only [bioCoreState_eq_set_x12 hpc hx12] using h01
-    have hAll := h01'.trans (h23.trans (h45.trans (h67.trans (h89.trans (h1011.trans
-      (h12.trans h13))))))
     have htrPc : (k41BioLayout p).cmdLoopPc + 60#32 = (k41BioLayout p).trapPc := by
       cases p <;> decide
     refine ⟨{ c7 with trapped := true }, ?_, htrPc, rfl, hnp⟩
-    simpa only [List.append_nil, List.cons_append, List.nil_append] using hAll
+    simpa only [List.append_nil, List.cons_append, List.nil_append] using
+      hPre.trans (h1011.trans (h12.trans h13))
 
 /-! ## 4. `CMD 5` (`fo_reset`) + `.Lcmd_done` → `evWaitPc p` (11 Steps, ALL 12 Binaries) -/
 
@@ -556,26 +507,19 @@ theorem k41Bio_foReset_body_exec (p : MlKem1BioParam) (cid : CoreId)
       simpa only [c1, c2, hs1, show c1.regs.get .x10 = 0#32 from rfl, Bool.false_eq_true, ne_eq,
         not_true_eq_false, ↓reduceIte, pc_base_add_step hfEv 2 2 (by decide) (by decide)] using hs
     -- Step 2: sw x0, 8(x2) -> word 758 := 0
-    obtain ⟨d2, hd2, ho2, hs2, hw2, hg2⟩ := decode_foReset_chk him (off := 4)
-      (op := .SW .x0 ⟨.x2, .int64 8⟩) (sz := 4) (by decide) (by decide)
+    have ⟨h2, him'⟩ := step_sw_sp (c := c2) (sh := sh₀) (subr := subrFoReset16 cid)
+      (subrBase := (k41BioLayout p).doFoCtrlPc) (off := 4) (sz := 4) (widx := 758)
+      (rs2 := .x0) (imm := 8) (v := 0#32) (pcNext := (k41BioLayout p).doFoCtrlPc + 8#32)
+      k2 hnt hnp rfl hsp (BioRegs.get_x0 _) him (k41Bio_driver_subimages p cid).2.2.2.1 (by omega)
       (by rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
+      (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
+      (by rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
+      (by decide) (pc_base_add_step hfEv 4 4 (by decide) (by decide)) (by decide) (by decide)
+      (by decide) (by decide)
+    dsimp only at h2 him'
     let im' := (sh₀.imems.get cid).writeWord (BitVec.ofNat 10 758) 0#32
     let sh1 : BioSharedState := { sh₀ with imems := sh₀.imems.set cid im' }
     let c3 : BioCoreState := { c2 with pc := (k41BioLayout p).doFoCtrlPc + 8#32 }
-    have h2 : CoreIoExec cid c2 sh₀ [k2] c3 sh1 [] [(k41BioLayout p).doFoCtrlPc + 4#32] := by
-      have hsp2 : c2.regs.get .x2 = k41BioSpBase := hsp
-      have ha2 : (c2.regs.get .x2 + (8 : Int64).toBitVec.setWidth 32).toNat % 4 = 0 ∧
-          (c2.regs.get .x2 + (8 : Int64).toBitVec.setWidth 32).toNat < 0x1000 := by
-        rw [hsp2]
-        decide
-      have hs := coreIoExec_sw_local (c := c2) (sh := sh₀) k2 hnt hnp hd2 hw2 hg2 ho2
-        (by decide) (by decide) ha2
-      simpa only [c2, c3, hs2, pc_base_add_step hfEv 4 4 (by decide) (by decide), hsp2,
-        BioRegs.get_x0, sh1, im',
-        show (k41BioSpBase + (8 : Int64).toBitVec.setWidth 32).toNat / 4 = 758 by decide] using hs
-    have him' : ImemMatchesImage (sh1.imems.get cid) (k41BioImg p cid) := by
-      simpa only [sh1, Vec4.get_set_same] using
-        imemMatchesImage_writeWord_stack him (by decide) (by decide) 0#32
     -- Step 3: addi x(16+c), x0, 0 -> fifoPush cid 0#32
     obtain ⟨d3, hd3, ho3, hs3, hw3, _⟩ := decode_foReset_chk (sh := sh1) him' (off := 8)
       (op := .ADDI (fifoReg cid) .x0 (.int64 0)) (sz := 4) (by decide) (by decide)

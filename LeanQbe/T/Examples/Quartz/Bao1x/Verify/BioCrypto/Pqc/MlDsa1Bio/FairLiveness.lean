@@ -44,10 +44,9 @@ theorem coreIoExec_to_bioSystemSteps {cid : CoreId} {c₀ c₁ : BioCoreState}
     simp only [nonQuantumEnvs, List.map_nil, bioCoreSteps, Prod.mk.injEq] at hrun
     rcases hrun with ⟨rfl, rfl⟩
     have hEq : { sys₀ with cores := sys₀.cores.set cid (sys₀.cores.get cid), shared :=
-      sys₀.shared } =
-        sys₀ := by
+      sys₀.shared } = sys₀ := by
       cases sys₀ with
-      | mk cs en qe sh =>
+      | mk cs _ _ _ =>
         dsimp only
         congr 1
         cases cs; rcases fin4_cases_mldsa cid with rfl | rfl | rfl | rfl <;> rfl
@@ -93,7 +92,7 @@ theorem coreClksPrefix_length (cid : CoreId) (evs : Nat → BioEvent) (i : Nat) 
   | succ k ih =>
     simp only [coreClksPrefix, coreStepsTaken, List.length_append, ih]
     cases evs k with
-    | coreStep c' clk => by_cases h : c' = cid <;> simp [h]
+    | coreStep c' _ => by_cases h : c' = cid <;> simp [h]
     | _ => simp
 
 theorem coreStepsTaken_mono (cid : CoreId) (evs : Nat → BioEvent) {i j : Nat} (hij : i ≤ j) :
@@ -137,7 +136,7 @@ theorem coreIoExec_singleCore_fair_terminates {cid : CoreId} {n : Nat}
     intro ks
     induction ks with
     | nil =>
-      intro s _
+      intro _ _
       exact ⟨rfl, rfl, rfl⟩
     | cons clk rest ih =>
       intro s hs
@@ -146,15 +145,8 @@ theorem coreIoExec_singleCore_fair_terminates {cid : CoreId} {n : Nat}
           { s with cores := s.cores.set cid r.1, shared := r.2.1 } := by
         unfold stepSystem
         simp [hs, r]
-      have hrt : runTrace s (List.map (fun clk => BioEvent.coreStep cid clk) (clk :: rest)) =
-          runTrace { s with cores := s.cores.set cid r.1, shared := r.2.1 }
-            (List.map (fun clk => BioEvent.coreStep cid clk) rest) := by
-        simp only [List.map_cons, runTrace, List.foldl_cons, hstep]
-      have hbc : bioCoreSteps cid (s.cores.get cid) s.shared (nonQuantumEnvs (clk :: rest)) =
-          bioCoreSteps cid r.1 r.2.1 (nonQuantumEnvs rest) := rfl
-      have hr := ih { s with cores := s.cores.set cid r.1, shared := r.2.1 } hs
-      rw [hrt, hbc]
-      simpa [Vec4.get_set_same] using hr
+      simpa [List.map_cons, runTrace, List.foldl_cons, hstep, bioCoreSteps, nonQuantumEnvs,
+        Vec4.get_set_same] using ih { s with cores := s.cores.set cid r.1, shared := r.2.1 } hs
   have hBioSteps : ∀ clks : List (BitVec 30),
       let r := runTrace sys₀ (clks.map fun clk => BioEvent.coreStep cid clk)
       let p := bioCoreSteps cid (sys₀.cores.get cid) sys₀.shared (nonQuantumEnvs clks)
@@ -162,32 +154,25 @@ theorem coreIoExec_singleCore_fair_terminates {cid : CoreId} {n : Nat}
       (clks.length < n → NoQuantumAccess cid p.1 p.2 ∧ BioCoreGpioIrrel cid p.1 p.2) ∧
       (n ≤ clks.length → p.1.trapped = true ∧ Post p.1 p.2) := by
     intro clks
-    have hTrappedTail : ∀ (pre suf : List (BitVec 30)) (c : BioCoreState) (sh : BioSharedState),
-        bioCoreSteps cid (sys₀.cores.get cid) sys₀.shared (nonQuantumEnvs pre) = (c, sh) →
-        c.trapped = true →
-        bioCoreSteps cid (sys₀.cores.get cid) sys₀.shared (nonQuantumEnvs (pre ++ suf)) =
-          (c, sh) := by
-      intro pre suf c sh hpre ht
-      rw [show nonQuantumEnvs (pre ++ suf) = nonQuantumEnvs pre ++ nonQuantumEnvs suf by
-        simp [nonQuantumEnvs], bioCoreSteps_append, hpre]
-      induction suf with
-      | nil => rfl
-      | cons clk rest ih =>
-        simp only [nonQuantumEnvs, List.map_cons, bioCoreSteps,
-          stepCore_trapped_idempotent_obs cid c sh _ ht]
-        exact ih
     have hR := hRunGen clks sys₀ hEn
     refine ⟨hR.1, hR.2.1, hR.2.2, fun hlt => ?_, fun hge => ?_⟩
     · let full := clks ++ List.replicate (n - clks.length) 0#30
       obtain ⟨_, _, _, _, hIo, _, _⟩ := hExec full (by simp [full]; omega)
-      have htk : full.take clks.length = clks := by simp [full]
       have hps := hIo.prefix_safe clks.length (by simp [full]; omega)
-      rw [htk] at hps
-      exact hps.2
-    · have hsplit : clks = clks.take n ++ clks.drop n := (List.take_append_drop n clks).symm
-      obtain ⟨c₁, sh₁, _, _, hIo, ht₁, hp₁⟩ := hExec (clks.take n) (by simp [hge])
-      have hEq := hTrappedTail (clks.take n) (clks.drop n) c₁ sh₁ hIo.run_eq ht₁
-      rw [← hsplit] at hEq
+      simpa [full] using hps.2
+    · obtain ⟨c₁, sh₁, _, _, hIo, ht₁, hp₁⟩ := hExec (clks.take n) (by simp [hge])
+      have hEq : bioCoreSteps cid (sys₀.cores.get cid) sys₀.shared (nonQuantumEnvs clks) =
+          (c₁, sh₁) := by
+        rw [← List.take_append_drop n clks,
+          show nonQuantumEnvs (clks.take n ++ clks.drop n) =
+            nonQuantumEnvs (clks.take n) ++ nonQuantumEnvs (clks.drop n) by simp [nonQuantumEnvs],
+          bioCoreSteps_append, hIo.run_eq]
+        induction clks.drop n with
+        | nil => rfl
+        | cons _ _ ih =>
+          simp only [nonQuantumEnvs, List.map_cons, bioCoreSteps,
+            stepCore_trapped_idempotent_obs cid c₁ sh₁ _ ht₁]
+          exact ih
       rw [hEq]
       exact ⟨ht₁, hp₁⟩
   have hView : ∀ i, BioCryptoViewEq (tr i)
@@ -205,24 +190,17 @@ theorem coreIoExec_singleCore_fair_terminates {cid : CoreId} {n : Nat}
       | coreStep c' clk =>
         dsimp only
         by_cases hc : c' = cid
-        · rw [hc]
+        · subst hc
           simp only [↓reduceIte, List.map_append, List.map_singleton, runTrace,
             List.foldl_append, List.foldl_cons, List.foldl_nil]
-          refine stepSystem_coreStep_viewEq_of_gpioIrrel cid clk ih fun _ => ?_
-          rw [ih.1, ih.symm.shared_eq_with_gpio]
-          by_cases hlt : (coreClksPrefix cid evs k).length < n
-          · intro e g
-            have hir := (hP.2.2.2.1 hlt).2
-            rw [hP.1, hP.2.1]
-            have h1 := hir e g
-            have h2 := hir e (tr k).shared.gpio
-            dsimp only at h1 h2 ⊢
-            rw [h1, h2]
-          · intro e g
-            have ht := (hP.2.2.2.2 (by omega)).1
-            rw [hP.1]
-            rw [stepCore_trapped_idempotent_obs cid _ _ e ht,
-              stepCore_trapped_idempotent_obs cid _ _ e ht]
+          refine stepSystem_coreStep_viewEq_of_gpioIrrel c' clk ih fun _ e g => ?_
+          rw [ih.1, ih.symm.shared_eq_with_gpio, hP.1, hP.2.1]
+          by_cases hlt : (coreClksPrefix c' evs k).length < n
+          · have hir := (hP.2.2.2.1 hlt).2
+            rw [hir e g, hir e (tr k).shared.gpio]
+          · have ht := (hP.2.2.2.2 (by omega)).1
+            rw [stepCore_trapped_idempotent_obs c' _ _ e ht,
+              stepCore_trapped_idempotent_obs c' _ _ e ht]
         · simp only [hc, ↓reduceIte, List.append_nil]
           have hdis' : (tr k).coreEnabled.get c' = false := by
             rw [ih.2.1, hP.2.2.1]
@@ -234,10 +212,7 @@ theorem coreIoExec_singleCore_fair_terminates {cid : CoreId} {n : Nat}
         have hc' : c' = cid := by
           by_cases h : c' = cid
           · exact h
-          · have hdis' : (tr k).coreEnabled.get c' = false := by
-              rw [ih.2.1, hP.2.2.1]
-              exact hDis c' h
-            rw [hdis'] at hen
+          · rw [ih.2.1, hP.2.2.1, hDis c' h] at hen
             cases hen
         rw [hc', ih.1, ih.symm.shared_eq_with_gpio, noQuantumAccess_withGpio, hP.1, hP.2.1]
         by_cases hlt : (coreClksPrefix cid evs k).length < n
@@ -246,11 +221,7 @@ theorem coreIoExec_singleCore_fair_terminates {cid : CoreId} {n : Nat}
       | pinChange rawPins =>
         simp only [List.append_nil]
         exact (stepSystem_pinChange_viewEq (tr k) rawPins).symm.trans ih
-      | dmaReqSet mask =>
-        have hf := hEv k
-        rw [hEk] at hf
-        exact False.elim hf
-      | host act =>
+      | dmaReqSet _ | host _ =>
         have hf := hEv k
         rw [hEk] at hf
         exact False.elim hf
@@ -274,8 +245,7 @@ theorem coreIoExec_singleCore_fair_terminates {cid : CoreId} {n : Nat}
         exact ⟨k, by omega, hk⟩
   obtain ⟨j, hmj, hge⟩ := hReach n m (by omega)
   have hP := hBioSteps (coreClksPrefix cid evs j)
-  have hlen : n ≤ (coreClksPrefix cid evs j).length := by rw [coreClksPrefix_length]; exact hge
-  obtain ⟨ht, hp⟩ := hP.2.2.2.2 hlen
+  obtain ⟨ht, hp⟩ := hP.2.2.2.2 (by rw [coreClksPrefix_length]; exact hge)
   have hv := hView j
   refine ⟨j, hmj, by rw [hv.1, hP.1]; exact ht, ?_⟩
   rw [hv.1, hP.1, hv.symm.shared_eq_with_gpio, hP.2.1]

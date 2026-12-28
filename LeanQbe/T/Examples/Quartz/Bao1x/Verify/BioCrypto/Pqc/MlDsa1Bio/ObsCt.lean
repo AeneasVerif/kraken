@@ -197,7 +197,9 @@ theorem fetch_of_imemLoaded_at_pc {cid : CoreId} {sh : BioSharedState}
       simp only [BitVec.toNat_ofNat]
       have := pc.isLt
       omega
-    have hb1f : pc.getLsbD 1 = false := by rw [hb1]; simp [hmod4]
+    have hb1f : pc.getLsbD 1 = false := by
+      rw [hb1]
+      simp [hmod4]
     refine ⟨?_, fun _ => ?_, fun _ ht => by rw [hb1f] at ht; cases ht⟩
     · rw [hb1f, hpcEq, bioFetchHalf_of_imemLoaded_0 hld hwi0 h1024, hval0]
       rfl
@@ -208,7 +210,9 @@ theorem fetch_of_imemLoaded_at_pc {cid : CoreId} {sh : BioSharedState}
       simp only [BitVec.toNat_ofNat]
       have := pc.isLt
       omega
-    have hb1t : pc.getLsbD 1 = true := by rw [hb1]; simp [hmod2]
+    have hb1t : pc.getLsbD 1 = true := by
+      rw [hb1]
+      simp [hmod2]
     refine ⟨?_, (fun hf => by rw [hb1t] at hf; cases hf), fun w1 _ h1024' hw1 => ?_⟩
     · rw [hb1t, hpcEq, bioFetchHalf_of_imemLoaded_2 hld hwi0 h1024, hval0]
       rfl
@@ -269,7 +273,7 @@ private theorem stepCore_status_trapped_of_trapped {cid : CoreId} {c : BioCoreSt
   simp only [hnt, Bool.false_eq_true, ↓reduceIte] at ht ⊢
   repeat (split at ht <;> try simp_all [applyDeviceWrite_trapped_obs])
 
-private theorem stepCore_sp_preserved_of_ne {cid : CoreId} {c : BioCoreState}
+theorem stepCore_sp_preserved_of_ne {cid : CoreId} {c : BioCoreState}
     {sh : BioSharedState} {e : BioCoreEnv} {d : DecodedBioInstr}
     (hnt : c.trapped = false) (hnp : c.pendingWb = none)
     (hdec : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
@@ -284,10 +288,7 @@ private theorem stepCore_sp_preserved_of_ne {cid : CoreId} {c : BioCoreState}
   | none =>
     cases hrd : opArchRd d.instr.op with
     | none =>
-      dsimp only [Option.map]
-      cases execBioDatapathOp cid _ _ _ _ _ none with
-      | none => rfl
-      | some res => rfl
+      dsimp only [Option.map]; cases execBioDatapathOp cid _ _ _ _ _ none <;> rfl
     | some rd =>
       have hrdNe : rd ≠ Reg.sp := fun h => hne (hrd.trans (congrArg some h))
       dsimp only [Option.map]
@@ -299,17 +300,15 @@ private theorem stepCore_sp_preserved_of_ne {cid : CoreId} {c : BioCoreState}
         | none => rfl
         | some v =>
           dsimp only
-          cases hcw : checkWriteBlock sh1 e rd with
-          | some _ =>
-            cases archHasSideEffectOrVolatileRead d.instr.op <;> rfl
+          cases checkWriteBlock sh1 e rd with
+          | some _ => cases archHasSideEffectOrVolatileRead d.instr.op <;> rfl
           | none =>
             dsimp only
             cases rd with
             | x2 => exact absurd rfl hrdNe
-            | x0 | x16 | x17 | x18 | x19 | x20 | x21 | x22 | x23 | x24 | x25 | x26 | x27 | x28
-            | x29 | x30 | x31 => rfl
             | x1 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 =>
               exact BioRegs.get_set_of_ne (r₂ := Reg.sp) c.regs (by decide) v
+            | _ => rfl
 
 /-- Recursive worker for `checkMlDsaObsTrace`. -/
 def checkMlDsaObsTraceGo (img : BioCryptoImage) (initSp : BitVec 32) (spStartIdx : Nat)
@@ -339,11 +338,152 @@ def checkMlDsaObsTrace (img : BioCryptoImage) (initSp : BitVec 32) (spStartIdx :
     (pcs : List (BitVec 32)) (endsTrapped : Bool) : Option (List MlDsaObsStep) :=
   checkMlDsaObsTraceGo img initSp spStartIdx endsTrapped 0 pcs
 
+theorem checkMlDsaObsTraceGo_len {img : BioCryptoImage} {initSp : BitVec 32}
+    {spStartIdx : Nat} {endsTrapped : Bool} (idx : Nat) (ps : List (BitVec 32))
+    (os : List MlDsaObsStep)
+    (hGo : checkMlDsaObsTraceGo img initSp spStartIdx endsTrapped idx ps = some os) :
+    os.length = ps.length := by
+  induction ps generalizing idx os with
+  | nil =>
+    cases hGo
+    rfl
+  | cons p rest ih =>
+    cases rest with
+    | nil =>
+      unfold checkMlDsaObsTraceGo at hGo
+      dsimp only at hGo
+      repeat (split at hGo <;> try cases hGo)
+      rfl
+    | cons p' tl =>
+      unfold checkMlDsaObsTraceGo at hGo
+      split at hGo <;> try cases hGo
+      split at hGo <;> try cases hGo
+      split at hGo <;> try cases hGo
+      cases hg : checkMlDsaObsTraceGo img initSp spStartIdx endsTrapped (idx + 1) (p' :: tl) with
+      | none =>
+        rw [hg] at hGo
+        cases hGo
+      | some otl =>
+        rw [hg] at hGo
+        cases hGo
+        simp [ih (idx + 1) otl hg]
+
+theorem checkMlDsaObsTraceGo_at {img : BioCryptoImage} {initSp : BitVec 32}
+    {spStartIdx : Nat} {endsTrapped : Bool} (idx : Nat) (ps : List (BitVec 32))
+    (os : List MlDsaObsStep)
+    (hGo : checkMlDsaObsTraceGo img initSp spStartIdx endsTrapped idx ps = some os)
+    (j : Nat) (hj : j < ps.length) :
+    let pc := ps[j]
+    let st : StepStatus := if j + 1 = ps.length ∧ endsTrapped then .trapped else .stepped
+    pc.toNat % 2 = 0 ∧ pc.toNat / 4 + 1 < 1024 ∧
+    (∀ hlt : j + 1 < ps.length, pc ≠ ps[j + 1]) ∧
+    mldsaExpectedObsAt img initSp pc (idx + j < spStartIdx) st =
+      some (os[j]'(by rw [checkMlDsaObsTraceGo_len idx ps os hGo]; exact hj)) ∧
+    (idx + j < spStartIdx →
+      (os[j]'(by rw [checkMlDsaObsTraceGo_len idx ps os hGo]; exact hj)).memAccess = none) := by
+  induction ps generalizing idx os j with
+  | nil => simp at hj
+  | cons p rest ih =>
+    cases rest with
+    | nil =>
+      have hj0 : j = 0 := by
+        simp at hj
+        omega
+      subst hj0
+      unfold checkMlDsaObsTraceGo at hGo
+      dsimp only at hGo
+      split at hGo <;> try cases hGo
+      rename_i hok
+      obtain ⟨h1, h2⟩ := of_decide_eq_true hok
+      split at hGo <;> try cases hGo
+      rename_i o hm
+      split at hGo <;> try cases hGo
+      rename_i hma
+      refine ⟨h1, h2, fun hlt => by simp at hlt, by simpa using hm, fun hlt => ?_⟩
+      cases hmo : o.memAccess with
+      | none => exact hmo
+      | some _ => simp [hmo, show idx < spStartIdx by omega] at hma
+    | cons p' tl =>
+      unfold checkMlDsaObsTraceGo at hGo
+      split at hGo <;> try cases hGo
+      rename_i hok
+      obtain ⟨h1, h2, hne⟩ := of_decide_eq_true hok
+      split at hGo <;> try cases hGo
+      rename_i o hm
+      split at hGo <;> try cases hGo
+      rename_i hma
+      cases hg : checkMlDsaObsTraceGo img initSp spStartIdx endsTrapped (idx + 1) (p' :: tl) with
+      | none =>
+        rw [hg] at hGo
+        cases hGo
+      | some otl =>
+        rw [hg] at hGo
+        cases hGo
+        cases j with
+        | zero =>
+          refine ⟨h1, h2, fun _ => hne, by simpa using hm, fun hlt => ?_⟩
+          cases hmo : o.memAccess with
+          | none => exact hmo
+          | some _ => simp [hmo, show idx < spStartIdx by omega] at hma
+        | succ j' =>
+          have hr := ih (idx + 1) otl hg j' (by simpa using hj)
+          have hidx : idx + (j' + 1) = idx + 1 + j' := by omega
+          simpa [hidx] using hr
+
+/-- Any instruction certified by `mldsaExpectedObsAt` with `allowSpWrite = false` preserves `sp`. -/
+theorem stepCore_sp_preserved_of_obsAt {cid : CoreId} {img : BioCryptoImage}
+    {initSp : BitVec 32} {st : StepStatus} {o : MlDsaObsStep}
+    {ck : BioCoreState} {shk : BioSharedState} (e : BioCoreEnv)
+    (hnt : ck.trapped = false) (hnp : ck.pendingWb = none)
+    (hImK : BioImemLoaded img (shk.imems.get cid))
+    (hEv : ck.pc.toNat % 2 = 0) (h1024 : ck.pc.toNat / 4 + 1 < 1024)
+    (hm : mldsaExpectedObsAt img initSp ck.pc false st = some o) :
+    (stepCore cid ck shk e).1.regs.get Reg.sp = ck.regs.get Reg.sp := by
+  simp only [mldsaExpectedObsAt] at hm
+  cases hw0 : (bioImageTextWords img)[ck.pc.toNat / 4]? with
+  | none =>
+    simp only [hw0] at hm
+    cases hm
+  | some w0 =>
+    simp only [hw0] at hm
+    have hF := fetch_of_imemLoaded_at_pc hImK hEv (by omega) hw0
+    have hDo : ∀ lo16 full32,
+        bioFetchHalf cid shk (ck.pc &&& ~~~1#32) = lo16 →
+        bioFetchWord32 cid shk (ck.pc &&& ~~~1#32) = full32 →
+        (match bioDecode lo16 full32 with
+          | none => true
+          | some d => bioWellFormedInstr d && decide (opArchRd d.instr.op ≠ some Reg.sp)) = true →
+        (stepCore cid ck shk e).1.regs.get Reg.sp = ck.regs.get Reg.sp := by
+      intro lo16 full32 hlo hfu hok
+      cases hdec : bioDecode lo16 full32 with
+      | none =>
+        unfold stepCore
+        simp only [hnt, hnp, hlo, hfu, hdec, Bool.false_eq_true, ↓reduceIte]
+      | some d =>
+        rw [hdec] at hok
+        obtain ⟨hwf, hne⟩ := (Bool.and_eq_true _ _).mp hok
+        exact stepCore_sp_preserved_of_ne hnt hnp (by rw [hlo, hfu, hdec]) hwf
+          (of_decide_eq_true hne)
+    have hSpOk : ∀ {b : Bool} {x : Option MlDsaObsStep},
+        (if !b then none else x) = some o → b = true := by
+      intro b _ h
+      cases b <;> simp_all
+    cases hb1 : ck.pc.getLsbD 1 with
+    | false =>
+      simp only [hb1, Bool.false_eq_true, ↓reduceIte] at hm
+      exact hDo _ _ (by rw [hF.1, hb1]; rfl) (hF.2.1 hb1) (hSpOk hm)
+    | true =>
+      simp only [hb1, ↓reduceIte] at hm
+      cases hw1 : (bioImageTextWords img)[ck.pc.toNat / 4 + 1]? with
+      | none =>
+        simp only [hw1] at hm
+        cases hm
+      | some w1 =>
+        simp only [hw1] at hm
+        exact hDo _ _ (by rw [hF.1, hb1]; rfl) (hF.2.2 w1 hb1 h1024 hw1) (hSpOk hm)
+
 /-- **Generic Full `(pc, memAccess, status)` Observation CT Lifter
-(`coreIoExec_obsTrace_of_cert`):**
-Proves that ANY `CoreIoExec` whose binary `img` stays loaded along every prefix step and whose
-stack pointer equals `initSp` at step `spStartIdx` emits the EXACT constant-time observation list
-`expected` produced by `checkMlDsaObsTrace`. -/
+(`coreIoExec_obsTrace_of_cert`):** -/
 theorem coreIoExec_obsTrace_of_cert {cid : CoreId} {img : BioCryptoImage}
     {initSp : BitVec 32} {spStartIdx : Nat} {endsTrapped : Bool}
     {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
@@ -360,148 +500,8 @@ theorem coreIoExec_obsTrace_of_cert {cid : CoreId} {img : BioCryptoImage}
     (hEnd : if endsTrapped then c₁.trapped = true
             else ∀ hne : pcs ≠ [], c₁.pc ≠ pcs.getLast hne) :
     mldsaCoreObsTrace cid c₀ sh₀ (nonQuantumEnvs clks) = expected := by
-  have hGoLen : ∀ (idx : Nat) (ps : List (BitVec 32)) (os : List MlDsaObsStep),
-      checkMlDsaObsTraceGo img initSp spStartIdx endsTrapped idx ps = some os →
-      os.length = ps.length := by
-    intro idx ps
-    induction ps generalizing idx with
-    | nil =>
-      intro os h
-      cases h
-      rfl
-    | cons p rest ih =>
-      cases rest with
-      | nil =>
-        intro os h
-        unfold checkMlDsaObsTraceGo at h
-        by_cases hok : p.toNat % 2 = 0 ∧ p.toNat / 4 + 1 < 1024
-        · rw [decide_eq_true hok] at h
-          dsimp only at h
-          cases hm : mldsaExpectedObsAt img initSp p (idx < spStartIdx) _ with
-          | none =>
-            rw [hm] at h
-            cases h
-          | some o =>
-            rw [hm] at h
-            cases hma : (decide (idx < spStartIdx) && o.memAccess.isSome) with
-            | true => simp [hma] at h
-            | false =>
-              simp only [hma, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
-              subst h
-              rfl
-        · rw [decide_eq_false hok] at h
-          cases h
-      | cons p' tl =>
-        intro os h
-        unfold checkMlDsaObsTraceGo at h
-        by_cases hok : p.toNat % 2 = 0 ∧ p.toNat / 4 + 1 < 1024 ∧ p ≠ p'
-        · rw [decide_eq_true hok] at h
-          cases hm : mldsaExpectedObsAt img initSp p (idx < spStartIdx) .stepped with
-          | none =>
-            rw [hm] at h
-            cases h
-          | some o =>
-            rw [hm] at h
-            cases hma : (decide (idx < spStartIdx) && o.memAccess.isSome) with
-            | true => simp [hma] at h
-            | false =>
-              simp only [hma, Bool.false_eq_true, ↓reduceIte] at h
-              cases hg : checkMlDsaObsTraceGo img initSp spStartIdx endsTrapped (idx + 1)
-                  (p' :: tl) with
-              | none =>
-                rw [hg] at h
-                cases h
-              | some otl =>
-                rw [hg] at h
-                cases h
-                simp [ih (idx + 1) otl hg]
-        · rw [decide_eq_false hok] at h
-          cases h
-  have hGoAt : ∀ (idx : Nat) (ps : List (BitVec 32)) (os : List MlDsaObsStep)
-      (hGo : checkMlDsaObsTraceGo img initSp spStartIdx endsTrapped idx ps = some os)
-      (j : Nat) (hj : j < ps.length),
-        let pc := ps[j]
-        let st : StepStatus := if j + 1 = ps.length ∧ endsTrapped then .trapped else .stepped
-        pc.toNat % 2 = 0 ∧ pc.toNat / 4 + 1 < 1024 ∧
-        (∀ hlt : j + 1 < ps.length, pc ≠ ps[j + 1]) ∧
-        mldsaExpectedObsAt img initSp pc (idx + j < spStartIdx) st =
-          some (os[j]'(by rw [hGoLen idx ps os hGo]; exact hj)) ∧
-        (idx + j < spStartIdx →
-          (os[j]'(by rw [hGoLen idx ps os hGo]; exact hj)).memAccess = none) := by
-    intro idx ps
-    induction ps generalizing idx with
-    | nil =>
-      intro _ _ _ hj
-      simp at hj
-    | cons p rest ih =>
-      cases rest with
-      | nil =>
-        intro os h j hj
-        have hj0 : j = 0 := by simp at hj; omega
-        subst hj0
-        unfold checkMlDsaObsTraceGo at h
-        by_cases hok : p.toNat % 2 = 0 ∧ p.toNat / 4 + 1 < 1024
-        · rw [decide_eq_true hok] at h
-          dsimp only at h
-          cases hm : mldsaExpectedObsAt img initSp p (idx < spStartIdx)
-              (if endsTrapped then .trapped else .stepped) with
-          | none =>
-            rw [hm] at h
-            cases h
-          | some o =>
-            rw [hm] at h
-            cases hma : (decide (idx < spStartIdx) && o.memAccess.isSome) with
-            | true => simp [hma] at h
-            | false =>
-              simp only [hma, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
-              subst h
-              refine ⟨hok.1, hok.2, fun hlt => by simp at hlt, by simpa using hm, fun hlt => ?_⟩
-              cases hmo : o.memAccess with
-              | none => exact hmo
-              | some _ =>
-                simp [hmo] at hma
-                omega
-        · rw [decide_eq_false hok] at h
-          cases h
-      | cons p' tl =>
-        intro os h j hj
-        unfold checkMlDsaObsTraceGo at h
-        by_cases hok : p.toNat % 2 = 0 ∧ p.toNat / 4 + 1 < 1024 ∧ p ≠ p'
-        · rw [decide_eq_true hok] at h
-          cases hm : mldsaExpectedObsAt img initSp p (idx < spStartIdx) .stepped with
-          | none =>
-            rw [hm] at h
-            cases h
-          | some o =>
-            rw [hm] at h
-            cases hma : (decide (idx < spStartIdx) && o.memAccess.isSome) with
-            | true => simp [hma] at h
-            | false =>
-              simp only [hma, Bool.false_eq_true, ↓reduceIte] at h
-              cases hg : checkMlDsaObsTraceGo img initSp spStartIdx endsTrapped (idx + 1)
-                  (p' :: tl) with
-              | none =>
-                rw [hg] at h
-                cases h
-              | some otl =>
-                rw [hg] at h
-                cases h
-                cases j with
-                | zero =>
-                  refine ⟨hok.1, hok.2.1, fun _ => hok.2.2, by simpa using hm, fun hlt => ?_⟩
-                  cases hmo : o.memAccess with
-                  | none => exact hmo
-                  | some _ =>
-                    simp [hmo] at hma
-                    omega
-                | succ j' =>
-                  have hr := ih (idx + 1) otl hg j' (by simpa using hj)
-                  have hidx : idx + (j' + 1) = idx + 1 + j' := by omega
-                  simpa [hidx] using hr
-        · rw [decide_eq_false hok] at h
-          cases h
   have hLenExp : expected.length = clks.length := by
-    rw [hGoLen 0 pcs expected hCert, hExec.pcs_len]
+    rw [checkMlDsaObsTraceGo_len 0 pcs expected hCert, hExec.pcs_len]
   have hSpGe : ∀ d, spStartIdx + d < clks.length →
       (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take (spStartIdx + d)))).1.regs.get Reg.sp =
         initSp := by
@@ -530,87 +530,23 @@ theorem coreIoExec_obsTrace_of_cert {cid : CoreId} {img : BioCryptoImage}
       rw [← Nat.add_assoc, hstep]
       dsimp only
       have hpcEq := hExec.pcs_at (spStartIdx + d') hk'
-      have hAt := hGoAt 0 pcs expected hCert (spStartIdx + d') (by rw [hExec.pcs_len]; exact hk')
+      have hAt := checkMlDsaObsTraceGo_at 0 pcs expected hCert (spStartIdx + d')
+        (by rw [hExec.pcs_len]; exact hk')
       have hSafe := hExec.prefix_safe (spStartIdx + d') hk'
       have hImK := hImAll (spStartIdx + d') hk'
       have hNpK := hNpAll (spStartIdx + d') hk'
       dsimp only at hAt hSafe
       have hm := hAt.2.2.2.1
       rw [decide_eq_false (show ¬ (0 + (spStartIdx + d') < spStartIdx) by omega)] at hm
-      simp only [mldsaExpectedObsAt] at hm
-      cases hw0 : (bioImageTextWords img)[(pcs[spStartIdx + d']'(by rw [hExec.pcs_len]; exact
-        hk')).toNat / 4]? with
-      | none =>
-        rw [hw0] at hm
-        cases hm
-      | some w0 =>
-        simp only [hw0] at hm
-        have hF := fetch_of_imemLoaded_at_pc hImK hAt.1 (by omega) hw0
-        have hSpStep : ∀ lo16 full32,
-            bioFetchHalf cid (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take (spStartIdx +
-              d')))).2
-              ((bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take (spStartIdx + d')))).1.pc &&&
-                ~~~1#32) = lo16 →
-            bioFetchWord32 cid (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take (spStartIdx +
-              d')))).2
-              ((bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take (spStartIdx + d')))).1.pc &&&
-                ~~~1#32) = full32 →
-            (match bioDecode lo16 full32 with
-              | none => true
-              | some d => bioWellFormedInstr d && decide (opArchRd d.instr.op ≠ some Reg.sp)) =
-                true →
-            (stepCore cid (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take (spStartIdx + d')))).1
-              (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take (spStartIdx + d')))).2
-              { quantum := false, clkCount :=
-                clks[spStartIdx + d'] }).1.regs.get Reg.sp = initSp := by
-          intro lo16 full32 hlo hfu hok
-          cases hdec : bioDecode lo16 full32 with
-          | none =>
-            unfold stepCore
-            simp only [hSafe.1, hNpK, hlo, hfu, hdec, Bool.false_eq_true, ↓reduceIte]
-            exact hprev
-          | some d =>
-            rw [hdec] at hok
-            obtain ⟨hwf, hne⟩ := (Bool.and_eq_true _ _).mp hok
-            exact (stepCore_sp_preserved_of_ne hSafe.1 hNpK (by rw [hlo, hfu, hdec]) hwf
-              (of_decide_eq_true hne)).trans hprev
-        cases hb1 : (pcs[spStartIdx + d']'(by rw [hExec.pcs_len]; exact hk')).getLsbD 1 with
-        | false =>
-          simp only [hb1, Bool.false_eq_true, ↓reduceIte] at hm
-          cases hspOk : (match bioDecode (w0.extractLsb' 0 16) w0 with
-            | none => true
-            | some d => bioWellFormedInstr d && decide (opArchRd d.instr.op ≠ some Reg.sp)) with
-          | true =>
-            exact hSpStep _ _
-              (by rw [hpcEq, hF.1, hb1]; rfl)
-              (by rw [hpcEq]; exact hF.2.1 hb1) hspOk
-          | false =>
-            simp only [↓reduceIte, hspOk, Bool.not_false] at hm
-            cases hm
-        | true =>
-          simp only [hb1, ↓reduceIte] at hm
-          cases hw1 : (bioImageTextWords img)[(pcs[spStartIdx + d']'(by rw [hExec.pcs_len]; exact
-            hk')).toNat / 4 + 1]? with
-          | none =>
-            simp only [hw1] at hm
-            cases hm
-          | some w1 =>
-            simp only [hw1] at hm
-            cases hspOk : (match bioDecode (w0.extractLsb' 16 16)
-                (w1.extractLsb' 0 16 ++ w0.extractLsb' 16 16) with
-              | none => true
-              | some d => bioWellFormedInstr d && decide (opArchRd d.instr.op ≠ some Reg.sp)) with
-            | true =>
-              exact hSpStep _ _ (by rw [hpcEq, hF.1, hb1]; rfl)
-                (by rw [hpcEq]; exact hF.2.2 w1 hb1 hAt.2.1 hw1) hspOk
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte, hspOk, Bool.not_false] at hm
-              cases hm
+      rw [← hpcEq] at hm hAt
+      exact (stepCore_sp_preserved_of_obsAt _ hSafe.1 hNpK hImK hAt.1 hAt.2.1 hm).trans hprev
   apply List.ext_getElem
   · rw [mldsaCoreObsTrace_length, hLenExp]
     simp [nonQuantumEnvs]
   · intro k hk1 hk2
-    have hk : k < clks.length := by rw [hLenExp] at hk2; exact hk2
+    have hk : k < clks.length := by
+      rw [hLenExp] at hk2
+      exact hk2
     have hGet := mldsaCoreObsTrace_getElem cid c₀ sh₀ (nonQuantumEnvs clks) k
       (by simp [nonQuantumEnvs]; exact hk)
     rw [hGet]
@@ -621,7 +557,7 @@ theorem coreIoExec_obsTrace_of_cert {cid : CoreId} {img : BioCryptoImage}
     have hpcEq := hExec.pcs_at k hk
     have hSafe := hExec.prefix_safe k hk
     have hImK := hImAll k hk
-    have hAt := hGoAt 0 pcs expected hCert k (by rw [hExec.pcs_len]; exact hk)
+    have hAt := checkMlDsaObsTraceGo_at 0 pcs expected hCert k (by rw [hExec.pcs_len]; exact hk)
     dsimp only at hAt hSafe
     have hStEq : (stepCore cid (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take k))).1
         (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take k))).2
@@ -650,7 +586,9 @@ theorem coreIoExec_obsTrace_of_cert {cid : CoreId} {img : BioCryptoImage}
         exact stepCore_status_stepped_of_pc_ne hSafe.1
           (by rw [hNextEq, hpc1, hpcEq]; exact hnePc.symm)
       · have hLast : k + 1 = clks.length := by omega
-        have hLastP : k + 1 = pcs.length := by rw [hExec.pcs_len]; exact hLast
+        have hLastP : k + 1 = pcs.length := by
+          rw [hExec.pcs_len]
+          exact hLast
         have hFull : clks.take (k + 1) = clks := List.take_of_length_le (by omega)
         rw [hFull, hExec.run_eq] at hNextEq
         cases endsTrapped with
@@ -659,7 +597,10 @@ theorem coreIoExec_obsTrace_of_cert {cid : CoreId} {img : BioCryptoImage}
           exact stepCore_status_trapped_of_trapped hSafe.1 (by rw [hNextEq]; exact hEnd)
         | false =>
           simp only [Bool.false_eq_true, and_false, ↓reduceIte] at hEnd ⊢
-          have hneL : pcs ≠ [] := by intro he; rw [he] at hLastP; simp at hLastP
+          have hneL : pcs ≠ [] := by
+            intro he
+            rw [he] at hLastP
+            simp at hLastP
           have hLastEl : pcs.getLast hneL = pcs[k]'(by rw [hExec.pcs_len]; exact hk) := by
             rw [List.getLast_eq_getElem]
             congr 1
