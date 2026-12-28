@@ -490,6 +490,27 @@ private theorem bioCoreGpioIrrel_of_keccak_op {isC1 : Bool} {c : BioCoreState}
     BioCoreGpioIrrel (kcCid isC1) c sh :=
   keccak_bioCoreGpioIrrel_of_clean hnt hnp hdec hwf hs1 hs2 hrd
 
+private theorem keccakStream_single_step {isC1 : Bool} {c c1 : BioCoreState}
+    {sh sh1 : BioSharedState} (op : BioIoOp) {pc : BitVec 32}
+    (hnt : c.trapped = false) (hpc : c.pc = pc)
+    (hstep : ∀ e : BioCoreEnv, stepCore (kcCid isC1) c sh e = (c1, sh1, .stepped))
+    (hnog : BioCoreGpioIrrel (kcCid isC1) c sh)
+    (hsafe : ∀ o ∈ [op], isKeccakSafeOp isC1 o)
+    (hcomm : SharedCommStateEq sh1 (applyBioIoOps sh [op]))
+    (hgpio : sh1.gpio = sh.gpio)
+    (himem : ∀ cid, cid ≠ kcCid isC1 → sh1.imems.get cid = sh.imems.get cid) :
+    KeccakStreamExec isC1 c sh c1 sh1 [] [] [op] [pc] := by
+  refine KeccakStreamExec.coreBurst (fun clks hcl => ?_) hsafe
+  rcases clks with _ | ⟨clk, _ | _⟩
+  · cases hcl
+  · exact hpc ▸ CoreIoExec.single (cid := kcCid isC1) (c₀ := c) (sh₀ := sh) (clk := clk)
+      (c₁ := c1) (sh₁ := sh1) (ops := [op])
+      (by rw [hstep]; exact ⟨rfl, rfl⟩) hnt
+      (noQuantumAccess_of_stepCore_nonQuantum _ _ _ clk
+        (by rw [hstep]; intro h; cases h) (by rw [hstep]; intro h; cases h))
+      hnog hcomm hgpio himem
+  · cases hcl
+
 /-- 1-step `KeccakStreamExec` **FIFO pop** (handles both `c.mv rd, x16/x17` and `addi rd, x16/x17,
   0`)
 when `kcFifo isC1` is empty: host pushes `w`, core pops `w` into `rd`, FIFO returns to `[]`. -/
@@ -516,25 +537,26 @@ theorem keccakStream_hostPush_pop {isC1 : Bool} {c : BioCoreState} {sh : BioShar
     sh1.eventBits = sh.eventBits ∧ sh1.fifoEvents = sh.fifoEvents := by
   let fid := kcFifo isC1
   let shP := { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push w) }
-  have hlt8 : (sh.fifos.get fid).entries.length < 8 := by rw [hempty]; decide
   have hpush : KeccakStreamExec isC1 c sh c shP [w] [] [] [] :=
-    KeccakStreamExec.hostPush hlt8
+    KeccakStreamExec.hostPush (by rw [hempty]; decide)
   have ⟨hentP, hempty1⟩ := bioFifo_push_pop_empty (sh.fifos.get fid) w hempty
-  have hentP' : (shP.fifos.get fid).entries = [w] := by
-    simp only [shP, Vec4.get_set_same, hentP]
+  have hentP' : (shP.fifos.get fid).entries = [w] := by simp only [shP, Vec4.get_set_same, hentP]
   have hrP : (shP.fifos.get fid).readable = true := by simp [BioFifo.readable, hentP']
   have hvP : (shP.fifos.get fid).pop.1 = w := by
     cases hf : shP.fifos.get fid with
     | mk es lr => simp only [hf] at hentP'; simp [BioFifo.pop, hentP']
   have hdecP : bioDecode (bioFetchHalf (kcCid isC1) shP (c.pc &&& ~~~1#32))
-      (bioFetchWord32 (kcCid isC1) shP (c.pc &&& ~~~1#32)) = some d := by
-    rw [hpc]; exact hdec
+      (bioFetchWord32 (kcCid isC1) shP (c.pc &&& ~~~1#32)) = some d := by rw [hpc]; exact hdec
   have hfr : kcFifoReg isC1 = fifoReg fid := by cases isC1 <;> rfl
+  have hshEq : { shP with fifos := shP.fifos.set fid (shP.fifos.get fid).pop.2 } =
+      { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push w).pop.2 } := by
+    simp only [shP, Vec4.get_set_same, vec4_set_set_same]
   have hstep : ∀ e : BioCoreEnv,
       stepCore (kcCid isC1) c shP e =
         ({ c with pc := ((pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
                   regs := c.regs.set rd w },
-         { shP with fifos := shP.fifos.set fid (shP.fifos.get fid).pop.2 }, .stepped) := fun e => by
+         { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push w).pop.2 }, .stepped) := by
+    intro e
     rw [stepCore_eq_clean_of_wellFormed (kcCid isC1) c shP e hnt hnp hdecP hwf]
     have hcl : stepCoreCleanOp (kcCid isC1) c shP e d.instr.op d.size =
         stepCoreCleanOp (kcCid isC1) c shP e (.ADDI rd (fifoReg fid) (.int64 0)) d.size := by
@@ -543,7 +565,7 @@ theorem keccakStream_hostPush_pop {isC1 : Bool} {c : BioCoreState} {sh : BioShar
       · rw [h, hfr]
     rw [hcl]
     have hok := stepCoreCleanOp_mv_popFifo_ok (kcCid isC1) c shP e fid rd d.size hrd0 hrd16 hrP
-    dsimp only at hok; rw [hpc, hvP] at hok; exact hok
+    dsimp only at hok; rw [hpc, hvP, hshEq] at hok; exact hok
   have hnog : BioCoreGpioIrrel (kcCid isC1) c shP := by
     refine bioCoreGpioIrrel_of_keccak_op hnt hnp hdecP hwf ?_ ?_ ?_
     · rcases hop with h | h <;> rw [h] <;> cases isC1 <;> simp [opSrcRegs, kcFifoReg]
@@ -551,32 +573,9 @@ theorem keccakStream_hostPush_pop {isC1 : Bool} {c : BioCoreState} {sh : BioShar
     · rcases hop with h | h
       · rw [h, opArchRd_add_eq _ _ _ hrd0]; exact reg_not_gpio_of_lt16 hrd16
       · rw [h, opArchRd_addi_eq _ _ _ hrd0]; exact reg_not_gpio_of_lt16 hrd16
-  have hburst : KeccakStreamExec isC1 c shP
-      { c with pc := ((pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-               regs := c.regs.set rd w }
-      { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push w).pop.2 }
-      [] [] [.fifoPop fid w] [pc] := by
-    refine KeccakStreamExec.coreBurst (fun clks hcl => ?_) (fun op hm => by
-      cases List.mem_singleton.mp hm; rfl)
-    cases clks with
-    | nil => cases hcl
-    | cons clk rest =>
-      cases rest with
-      | cons _ _ => cases hcl
-      | nil =>
-        have hshEq : { shP with fifos := shP.fifos.set fid (shP.fifos.get fid).pop.2 } =
-            { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push w).pop.2 } := by
-          simp only [shP, Vec4.get_set_same, vec4_set_set_same]
-        have h1 := CoreIoExec.single (cid := kcCid isC1) (c₀ := c) (sh₀ := shP) (clk := clk)
-          (c₁ := { c with pc := ((pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-                          regs := c.regs.set rd w })
-          (sh₁ := { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push w).pop.2 })
-          (ops := [.fifoPop fid w])
-          (by rw [hstep, hshEq]; exact ⟨rfl, rfl⟩) hnt
-          (noQuantumAccess_of_stepCore_nonQuantum _ _ _ clk
-            (by rw [hstep]; intro h; cases h) (by rw [hstep]; intro h; cases h))
-          hnog (by rw [← hshEq]; exact sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
-        simpa only [hpc] using h1
+  have hburst := keccakStream_single_step (.fifoPop fid w) hnt hpc hstep hnog
+    (fun op hm => by cases List.mem_singleton.mp hm; rfl)
+    (by rw [← hshEq]; exact sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
   have htr := hpush.trans hburst
   simp only [List.append_nil, List.nil_append] at htr
   exact ⟨htr, hnt, hnp, rfl, by dsimp only [fid] at hempty1; simp only [Vec4.get_set_same, hempty1],
@@ -626,26 +625,11 @@ theorem keccakStream_push_hostDrain {isC1 : Bool} {c : BioCoreState} {sh : BioSh
     · rw [hop]; simp [opSrcRegs]
     · rw [hop]; unfold opSrcRegs; dsimp only; intro h
       exact (reg_not_gpio_of_lt16 hrs).1 (Option.some.inj h)
-    · rw [hop]; cases isC1 <;>
-        (rw [opArchRd_add_eq _ _ _ (by decide)]; decide)
-  have hburst : KeccakStreamExec isC1 c sh c1 shP [] [] [.fifoPush fid v] [pc] := by
-    refine KeccakStreamExec.coreBurst (fun clks hcl => ?_) (fun op hm => by
-      cases List.mem_singleton.mp hm; rfl)
-    cases clks with
-    | nil => cases hcl
-    | cons clk rest =>
-      cases rest with
-      | cons _ _ => cases hcl
-      | nil =>
-        have h1 := CoreIoExec.single (cid := kcCid isC1) (c₀ := c) (sh₀ := sh) (clk := clk)
-          (c₁ := c1) (sh₁ := shP) (ops := [.fifoPush fid v])
-          (by rw [hstep]; exact ⟨rfl, rfl⟩) hnt
-          (noQuantumAccess_of_stepCore_nonQuantum _ _ _ clk
-            (by rw [hstep]; intro h; cases h) (by rw [hstep]; intro h; cases h))
-          hnog (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
-        simpa only [hpc] using h1
-  have hentP : (shP.fifos.get fid).entries = [v] := by
-    simp only [shP, Vec4.get_set_same, hentP0]
+    · rw [hop]; cases isC1 <;> (rw [opArchRd_add_eq _ _ _ (by decide)]; decide)
+  have hburst := keccakStream_single_step (.fifoPush fid v) hnt hpc hstep hnog
+    (fun op hm => by cases List.mem_singleton.mp hm; rfl) (sharedCommStateEq_refl _) rfl
+    (fun _ _ => rfl)
+  have hentP : (shP.fifos.get fid).entries = [v] := by simp only [shP, Vec4.get_set_same, hentP0]
   have hdrain : KeccakStreamExec isC1 c1 shP c1
       { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push v).pop.2 } [] [v] [] [] := by
     have h := KeccakStreamExec.hostDrain (isC1 := isC1) (c := c1) (sh := shP) (w := v)
@@ -687,17 +671,15 @@ theorem keccakStream_clkRead {isC1 : Bool} {c : BioCoreState} {sh : BioSharedSta
     have hok := stepCoreCleanOp_readClkId (kcCid isC1) c sh
       { quantum := false, clkCount := clk } rd d.size hrd0 hrd16
     dsimp only at hok; rw [hpc, hcidEq] at hok; exact hok
-  have hnog : BioCoreGpioIrrel (kcCid isC1) c sh := by
-    refine bioCoreGpioIrrel_of_keccak_op hnt hnp hdec' hwf
+  have hnog : BioCoreGpioIrrel (kcCid isC1) c sh :=
+    bioCoreGpioIrrel_of_keccak_op hnt hnp hdec' hwf (by rw [hop]; simp [opSrcRegs])
       (by rw [hop]; simp [opSrcRegs])
-      (by rw [hop]; simp [opSrcRegs]) ?_
-    rw [hop, opArchRd_add_eq _ _ _ hrd0]
-    exact reg_not_gpio_of_lt16 hrd16
+      (by rw [hop, opArchRd_add_eq _ _ _ hrd0]; exact reg_not_gpio_of_lt16 hrd16)
   have hio : CoreIoExec (kcCid isC1) c sh [clk]
       { c with pc := ((pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
                regs := c.regs.set rd (kcCidBits isC1 ++ clk) } sh
-      [.clkRead (kcCidBits isC1 ++ clk)] [pc] := by
-    have h1 := CoreIoExec.single (cid := kcCid isC1) (c₀ := c) (sh₀ := sh) (clk := clk)
+      [.clkRead (kcCidBits isC1 ++ clk)] [pc] :=
+    hpc ▸ CoreIoExec.single (cid := kcCid isC1) (c₀ := c) (sh₀ := sh) (clk := clk)
       (c₁ := { c with pc := ((pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
                       regs := c.regs.set rd (kcCidBits isC1 ++ clk) })
       (sh₁ := sh) (ops := [.clkRead (kcCidBits isC1 ++ clk)])
@@ -705,7 +687,6 @@ theorem keccakStream_clkRead {isC1 : Bool} {c : BioCoreState} {sh : BioSharedSta
       (noQuantumAccess_of_stepCore_nonQuantum _ _ _ clk
         (by rw [hstep]; intro h; cases h) (by rw [hstep]; intro h; cases h))
       hnog (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
-    simpa only [hpc] using h1
   exact ⟨KeccakStreamExec.coreClkStep hio (fun op hm => by cases List.mem_singleton.mp hm; trivial),
     hnt, hnp, rfl⟩
 
@@ -740,26 +721,12 @@ theorem keccakStream_evWait {isC1 : Bool} {c : BioCoreState} {sh : BioSharedStat
     dsimp only at hok; rw [hpc] at hok; exact hok
   have hnog : BioCoreGpioIrrel (kcCid isC1) c sh :=
     bioCoreGpioIrrel_of_keccak_op hnt hnp hdec' hwf
-      (by rw [hop]; simp [opSrcRegs])
-      (by rw [hop]; simp [opSrcRegs])
+      (by rw [hop]; simp [opSrcRegs]) (by rw [hop]; simp [opSrcRegs])
       (by rw [hop, opArchRd_add_eq _ _ _ (by decide)]; exact reg_not_gpio_of_lt16 (by decide))
-  refine ⟨KeccakStreamExec.coreBurst (fun clks hcl => ?_) (fun op hm => by
-      cases List.mem_singleton.mp hm; trivial), hnt, hnp, rfl⟩
-  cases clks with
-  | nil => cases hcl
-  | cons clk rest =>
-    cases rest with
-    | cons _ _ => cases hcl
-    | nil =>
-      have h1 := CoreIoExec.single (cid := kcCid isC1) (c₀ := c) (sh₀ := sh) (clk := clk)
-        (c₁ := { c with pc := ((pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-                        regs := c.regs.set .a4 sh.aggregatedEvents })
-        (sh₁ := sh) (ops := [.evWait c.eventMask sh.aggregatedEvents])
-        (by rw [hstep]; exact ⟨rfl, rfl⟩) hnt
-        (noQuantumAccess_of_stepCore_nonQuantum _ _ _ clk
-          (by rw [hstep]; intro h; cases h) (by rw [hstep]; intro h; cases h))
-        hnog (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
-      simpa only [hpc] using h1
+  exact ⟨keccakStream_single_step (.evWait c.eventMask sh.aggregatedEvents) hnt hpc hstep hnog
+      (fun op hm => by cases List.mem_singleton.mp hm; trivial) (sharedCommStateEq_refl _) rfl
+      (fun _ _ => rfl),
+    hnt, hnp, rfl⟩
 
 /-- 1-step `KeccakStreamExec` **halt trap** on `.word 0` at `kcHaltTrapPc isC1`. -/
 theorem keccakStream_haltTrap {isC1 : Bool} {c : BioCoreState} {sh : BioSharedState}

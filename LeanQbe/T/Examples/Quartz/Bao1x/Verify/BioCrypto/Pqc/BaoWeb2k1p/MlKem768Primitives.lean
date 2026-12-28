@@ -142,42 +142,25 @@ theorem wordsEncodeBytes_bytesToWordsLE (bs : List UInt8) :
     simp only [hget, hpack]
   rw [hEl]
   have h4 : i % 4 = 0 ∨ i % 4 = 1 ∨ i % 4 = 2 ∨ i % 4 = 3 := by omega
+  have hElem :
+      [bs.getD (4 * (i / 4)) 0, bs.getD (4 * (i / 4) + 1) 0,
+       bs.getD (4 * (i / 4) + 2) 0, bs.getD (4 * (i / 4) + 3) 0][i % 4]'(Nat.mod_lt _ (by decide)) =
+      bs.getD i 0 := by
+    rcases h4 with hm | hm | hm | hm
+    · simp only [hm, List.getElem_cons_zero, show 4 * (i / 4) = i by omega]
+    · simp only [hm, List.getElem_cons_succ, List.getElem_cons_zero,
+        show 4 * (i / 4) + 1 = i by omega]
+    · simp only [hm, List.getElem_cons_succ, List.getElem_cons_zero,
+        show 4 * (i / 4) + 2 = i by omega]
+    · simp only [hm, List.getElem_cons_succ, List.getElem_cons_zero,
+        show 4 * (i / 4) + 3 = i by omega]
+  rw [hElem]
   by_cases hlt : i < bs.length
-  · rw [List.getElem_append_left hlt]
-    rcases h4 with hm | hm | hm | hm
-    · simp only [hm, List.getElem_cons_zero]
-      rw [show 4 * (i / 4) = i by omega, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt]
-      rfl
-    · simp only [hm, List.getElem_cons_succ, List.getElem_cons_zero]
-      rw [show 4 * (i / 4) + 1 = i by omega, List.getD_eq_getElem?_getD,
-        List.getElem?_eq_getElem hlt]
-      rfl
-    · simp only [hm, List.getElem_cons_succ, List.getElem_cons_zero]
-      rw [show 4 * (i / 4) + 2 = i by omega, List.getD_eq_getElem?_getD,
-        List.getElem?_eq_getElem hlt]
-      rfl
-    · simp only [hm, List.getElem_cons_succ, List.getElem_cons_zero]
-      rw [show 4 * (i / 4) + 3 = i by omega, List.getD_eq_getElem?_getD,
-        List.getElem?_eq_getElem hlt]
-      rfl
-  · rw [List.getElem_append_right (by omega), List.getElem_replicate]
-    rcases h4 with hm | hm | hm | hm
-    · simp only [hm, List.getElem_cons_zero]
-      rw [show 4 * (i / 4) = i by omega, List.getD_eq_getElem?_getD,
-        List.getElem?_eq_none (by omega)]
-      rfl
-    · simp only [hm, List.getElem_cons_succ, List.getElem_cons_zero]
-      rw [show 4 * (i / 4) + 1 = i by omega, List.getD_eq_getElem?_getD,
-        List.getElem?_eq_none (by omega)]
-      rfl
-    · simp only [hm, List.getElem_cons_succ, List.getElem_cons_zero]
-      rw [show 4 * (i / 4) + 2 = i by omega, List.getD_eq_getElem?_getD,
-        List.getElem?_eq_none (by omega)]
-      rfl
-    · simp only [hm, List.getElem_cons_succ, List.getElem_cons_zero]
-      rw [show 4 * (i / 4) + 3 = i by omega, List.getD_eq_getElem?_getD,
-        List.getElem?_eq_none (by omega)]
-      rfl
+  · rw [List.getElem_append_left hlt, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt]
+    rfl
+  · rw [List.getElem_append_right (by omega), List.getElem_replicate, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_none (by omega)]
+    rfl
 
 theorem u32ListToBytesLE_eq_wordsLEBytes (ws : List (BitVec 32)) :
     u32ListToBytesLE ws = wordsLEBytes ws := by
@@ -723,24 +706,11 @@ theorem c2CbdCmd_sound {buf doNtt : Bool} {ws : List (BitVec 32)} (hws : ws.leng
       let rf0 : Kraken.RISCV.RegFile 32 :=
         ((({} : Kraken.RISCV.RegFile 32).set .x1 0x580#32).set .x2 0x09e0#32
           |>.set .x3 3329#32).set .x10 (polyBufAddr buf)
-      have hrf1 : rf0.get .x1 = 0x580#32 := by
-        dsimp only [rf0]
-        rw [Kraken.RISCV.RegFile.get_set_of_ne _ (by decide),
-          Kraken.RISCV.RegFile.get_set_of_ne _ (by decide),
-          Kraken.RISCV.RegFile.get_set_of_ne _ (by decide),
-          Kraken.RISCV.RegFile.get_set_same _ (by decide)]
-      have hrf2 : rf0.get .x2 = 0x09e0#32 := by
-        dsimp only [rf0]
-        rw [Kraken.RISCV.RegFile.get_set_of_ne _ (by decide),
-          Kraken.RISCV.RegFile.get_set_of_ne _ (by decide),
-          Kraken.RISCV.RegFile.get_set_same _ (by decide)]
-      have hrf3 : rf0.get .x3 = 3329#32 := by
-        dsimp only [rf0]
-        rw [Kraken.RISCV.RegFile.get_set_of_ne _ (by decide),
-          Kraken.RISCV.RegFile.get_set_same _ (by decide)]
-      have hrf10 : rf0.get .x10 = polyBufAddr buf := by
-        dsimp only [rf0]
-        exact Kraken.RISCV.RegFile.get_set_same _ (by decide) _
+      have hrf1 : rf0.get .x1 = 0x580#32 := by cases buf <;> decide
+      have hrf2 : rf0.get .x2 = 0x09e0#32 := by cases buf <;> decide
+      have hrf3 : rf0.get .x3 = 3329#32 := by cases buf <;> decide
+      have hrf10 : rf0.get .x10 = polyBufAddr buf :=
+        Kraken.RISCV.RegFile.get_set_same _ (by decide) _
       obtain ⟨_, _, _, _, _, _, _, hPresN, _, hModN⟩ :=
         c2_do_ntt_spec (regs := rf0) (st := st2) (csrs := {}) (buf := buf) (ra := 0x580#32)
           (by decide) hrf1 hrf2 hrf3 hrf10 hst2_4 hBnd2
@@ -831,17 +801,11 @@ theorem c2PolyOpCmd_sound (isSub : Bool) {st : Fin 392 → BitVec 32}
     ((({} : Kraken.RISCV.RegFile 32).set .x2 0x09e0#32).set .x3 3329#32).set .x12
       (if isSub then 1#32 else 0#32)
   have hrf2 : rf0.get .x2 = 0x09e0#32 := by
-    dsimp only [rf0]
-    rw [Kraken.RISCV.RegFile.get_set_of_ne _ (by decide),
-      Kraken.RISCV.RegFile.get_set_of_ne _ (by decide),
-      Kraken.RISCV.RegFile.get_set_same _ (by decide)]
+    cases isSub <;> decide
   have hrf3 : rf0.get .x3 = 3329#32 := by
-    dsimp only [rf0]
-    rw [Kraken.RISCV.RegFile.get_set_of_ne _ (by decide),
-      Kraken.RISCV.RegFile.get_set_same _ (by decide)]
-  have hrf12 : rf0.get .x12 = if isSub then 1#32 else 0#32 := by
-    dsimp only [rf0]
-    exact Kraken.RISCV.RegFile.get_set_same _ (by decide) _
+    cases isSub <;> decide
+  have hrf12 : rf0.get .x12 = if isSub then 1#32 else 0#32 :=
+    Kraken.RISCV.RegFile.get_set_same _ (by decide) _
   obtain ⟨_, _, _, _, hPres, hBnd', hPoly'⟩ :=
     c2_cmd_poly_op_spec (regs := rf0) (st := stD) (csrs := {}) (isSub := isSub)
       hrf2 hrf3 hrf12

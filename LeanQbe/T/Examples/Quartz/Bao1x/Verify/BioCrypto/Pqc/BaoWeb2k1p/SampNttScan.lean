@@ -28,6 +28,31 @@ open Kraken.RISCV.CT
 open LeanQbe.T.Examples.BoringSsl.Ref.MlKem768
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
+
+local macro "sw32 " n:term "," m:term : term =>
+  `(show ($n : Int64).toBitVec.setWidth 32 = $m by decide)
+
+local macro "rg_same" : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0]))
+
+local macro "pres4 " h:term "," r:term : term =>
+  `($h $r (by decide) (by decide) (by decide) (by decide))
+
+local macro "rg_get " h:term : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0])
+    first | done | exact $h)
+
+local macro "pres5 " h:term "," r:term : term =>
+  `($h $r (by decide) (by decide) (by decide) (by decide) (by decide))
+
 @[expose] public section
 
 /-! ## 1. Single-Pass Halfword-Stream Decode Table & `AuxCoreLeakOk` -/
@@ -494,7 +519,7 @@ theorem sampChk_ct {auxBase roBase : BitVec 32} {acc : List Nat} {cand : Nat}
         (BitVec.ofNat 32 (mlkemN - (acc.length + 1)))
       have h2Eval : evalAluBlock sampNttImg auxBase 2 0x0d4 rf =
           some (0x0d8, rf2, [.fetch (auxBase + 0x0d4#32) 2, .fetch (auxBase + 0x0d6#32) 2]) := by
-        have hi2 : (2 : Int64).toBitVec.setWidth 32 = 2#32 := by decide
+        have hi2 := sw32 2, 2#32
         have him1 : (-1 : Int64).toBitVec.setWidth 32 = (-1#32 : BitVec 32) := by decide
         have ha2' : rf.get .a2 + 2#32 =
             kStkBase + BitVec.ofNat 32 (2 * (230 + (acc.length + 1))) := by
@@ -543,7 +568,7 @@ theorem sampChk_ct {auxBase roBase : BitVec 32} {acc : List Nat} {cand : Nat}
           hokF 0x0d4 2 _ (by decide) (by decide) (by decide) <|
           hokF 0x0d6 2 _ (by decide) (by decide) (by decide) (hokTail _)
       refine hcont rf2 _ dm1 _ hokΔ (haccEq ▸ hp')
-        (by rw [haccEq]; exact RegFile.get_set_same _ (by decide) _)
+        (by rw [haccEq]; dsimp only [rf2]; rw [RegFile.get_set_same _ (by decide)]; rfl)
         (by rw [haccEq]; dsimp only [rf2]
             rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]; rfl)
         (fun r h2 h1 => by
@@ -634,10 +659,10 @@ private theorem callChk_ct {auxBase roBase : BitVec 32} (off : Nat) (imm : Int64
     rw [RegFile.get_set_same _ (by decide), even_and_not1 _ hret, BitVec.add_assoc,
       ← BitVec.ofNat_add]
   refine sampChk_ct halAux hfitAux hclt hpC
-    (by rw [RegFile.get_set_of_ne _ (by decide)]; exact hs1C)
-    (by rw [RegFile.get_set_of_ne _ (by decide)]; exact ha2C)
-    (by rw [RegFile.get_set_of_ne _ (by decide)]; exact ha3C)
-    (by rw [RegFile.get_set_of_ne _ (by decide)]; exact ha4C)
+    (rg_get hs1C)
+    (rg_get ha2C)
+    (rg_get ha3C)
+    (rg_get ha4C)
     (by rw [hretEq]; exact even_add_const auxBase (off + 4) halAux (by omega) (by omega))
     hdmC fun rf' stk' dm' Δ hokΔ hp' hs1' ha2' hfr' hpres' hdm' => ?_
   rw [hretEq, List.append_assoc]
@@ -656,9 +681,9 @@ private theorem evalAlu_srli_and {auxBase : BitVec 32} {off : Nat} {rs : Reg} (s
       some (off + 8, (rf.set .a3 (v >>> sh)).set .a3 ((v >>> sh) &&& 0xfff#32),
         [.fetch (auxBase + BitVec.ofNat 32 off) 4,
          .fetch (auxBase + BitVec.ofNat 32 (off + 4)) 4]) := by
-  have ha3 : (rf.set .a3 (v >>> sh)).get .a3 = v >>> sh := RegFile.get_set_same rf (by decide) _
+  have ha3 : (rf.set .a3 (v >>> sh)).get .a3 = v >>> sh := rg_same
   have hx : (rf.set .a3 (v >>> sh)).get .x27 = 0xfff#32 :=
-    (RegFile.get_set_of_ne rf (by decide) _).trans hx27
+    rg_get hx27
   simp only [evalAluBlock, sampNttImg_size, show off < 220 by omega, hoff, hsh, ↓reduceIte,
     hfa, hfb, stepFlatOp, hrs, ha3, hx, List.cons_append, List.nil_append, Nat.add_assoc]
 
@@ -673,9 +698,9 @@ private theorem evalAlu_nop_srli_and {auxBase : BitVec 32} {off : Nat} {rs : Reg
         [.fetch (auxBase + BitVec.ofNat 32 off) 4,
          .fetch (auxBase + BitVec.ofNat 32 (off + 4)) 4,
          .fetch (auxBase + BitVec.ofNat 32 (off + 8)) 4]) := by
-  have ha3 : (rf.set .a3 (v >>> sh)).get .a3 = v >>> sh := RegFile.get_set_same rf (by decide) _
+  have ha3 : (rf.set .a3 (v >>> sh)).get .a3 = v >>> sh := rg_same
   have hx : (rf.set .a3 (v >>> sh)).get .x27 = 0xfff#32 :=
-    (RegFile.get_set_of_ne rf (by decide) _).trans hx27
+    rg_get hx27
   simp only [evalAluBlock, sampNttImg_size, show off < 220 by omega,
     show off + 4 < 220 by omega, hoff, hsh, ↓reduceIte, hfa, hfb, hfc, stepFlatOp,
     RegFile.set_x0, hrs, ha3, hx, List.cons_append, List.nil_append, Nat.add_assoc]
@@ -742,8 +767,8 @@ private theorem sampScan12_lo4_ct {auxBase roBase : BitVec 32} {acc : List Nat}
   refine callChk_ct 0x50 120 halAux hfitAux (by decide) (by decide)
     (fetchAtOff_sampNtt (k := 0x28) (by simp [sampNttTable])) (by rw [BitVec.add_assoc]; rfl)
     (h12_lt _) hp1
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hs1_1)
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha2_1)
+    (rg_get hs1_1)
+    (rg_get ha2_1)
     (by rw [RegFile.get_set_same _ (by decide)]; exact bv32_eq_ofNat_toNat _)
     (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
         hfr1 .a4 (by decide) (by decide) (by decide)]; exact ha4)
@@ -770,21 +795,18 @@ private theorem sampScan12_lo4_ct {auxBase roBase : BitVec 32} {acc : List Nat}
       fetchAtOff_sampNtt_at 28 (by decide)
     have hfe : fetchAtOff sampNttImg 0x62 = some (2, ⟨.OR .a3 .a3 .a5⟩) :=
       fetchAtOff_sampNtt_at 29 (by decide)
-    have hi15 : (15 : Int64).toBitVec.setWidth 32 = 0xf#32 := by decide
+    have hi15 := sw32 15, 0xf#32
     have ht0_2 : rf2.get .t0 = w0 :=
-      (hfr2_k .t0 (by decide) (by decide) (by decide) (by decide)).trans ht0
+      (pres4 hfr2_k, .t0).trans ht0
     have ht1_2 : rf2.get .t1 = w1 :=
-      (hfr2_k .t1 (by decide) (by decide) (by decide) (by decide)).trans ht1
+      (pres4 hfr2_k, .t1).trans ht1
     let r1 := rf2.set .a3 (w0 >>> 24)
     let r2 := r1.set .a5 (w1 &&& 0xf#32)
     let r3 := r2.set .a5 ((w1 &&& 0xf#32) <<< 8)
-    have hr1t1 : r1.get .t1 = w1 := (RegFile.get_set_of_ne rf2 (by decide) _).trans ht1_2
-    have hr2a5 : r2.get .a5 = w1 &&& 0xf#32 := RegFile.get_set_same r1 (by decide) _
-    have hr3a3 : r3.get .a3 = w0 >>> 24 := by
-      dsimp only [r3, r2, r1]
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)]
-    have hr3a5 : r3.get .a5 = (w1 &&& 0xf#32) <<< 8 := RegFile.get_set_same r2 (by decide) _
+    have hr1t1 : r1.get .t1 = w1 := rg_get ht1_2
+    have hr2a5 : r2.get .a5 = w1 &&& 0xf#32 := rg_same
+    have hr3a3 : r3.get .a3 = w0 >>> 24 := rg_same
+    have hr3a5 : r3.get .a5 = (w1 &&& 0xf#32) <<< 8 := rg_same
     simp only [evalAluBlock, hsz, show (0x54 : Nat) < 220 by decide,
       show (0x54 + 4 : Nat) < 220 by decide, show (0x54 + 4 + 4 : Nat) < 220 by decide,
       show (0x54 + 4 + 4 + 4 : Nat) < 220 by decide,
@@ -800,12 +822,8 @@ private theorem sampScan12_lo4_ct {auxBase roBase : BitVec 32} {acc : List Nat}
   refine callChk_ct 0x64 100 halAux hfitAux (by decide) (by decide)
     (fetchAtOff_sampNtt (k := 0x32) (by simp [sampNttTable])) (by rw [BitVec.add_assoc]; rfl)
     hcand2 hp2
-    (by dsimp only [rf2a]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hs1_2)
-    (by dsimp only [rf2a]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha2_2)
+    (rg_get hs1_2)
+    (rg_get ha2_2)
     (by dsimp only [rf2a]; rw [RegFile.get_set_same _ (by decide)]; exact bv32_eq_ofNat_toNat _)
     (by dsimp only [rf2a]
         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
@@ -822,14 +840,14 @@ private theorem sampScan12_lo4_ct {auxBase roBase : BitVec 32} {acc : List Nat}
   have hE3 := evalAlu_srli_and (auxBase := auxBase) (off := 0x68) 4 (by decide) (by decide)
     (fetchAtOff_sampNtt (k := 0x34) (by simp [sampNttTable]))
     (fetchAtOff_sampNtt (k := 0x36) (by simp [sampNttTable]))
-    ((hfr3_k .t1 (by decide) (by decide) (by decide) (by decide) (by decide)).trans ht1)
-    ((hfr3_k .x27 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hx27)
+    ((pres5 hfr3_k, .t1).trans ht1)
+    ((pres5 hfr3_k, .x27).trans hx27)
   refine evalAluBlock_sound halAux (by rw [hsz]; exact hfitAux) hE3 ?_
   refine callChk_ct 0x70 88 halAux hfitAux (by decide) (by decide)
     (fetchAtOff_sampNtt (k := 0x38) (by simp [sampNttTable])) (by rw [BitVec.add_assoc]; rfl)
     (h12_lt _) hp3
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hs1_3)
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha2_3)
+    (rg_get hs1_3)
+    (rg_get ha2_3)
     (by rw [RegFile.get_set_same _ (by decide)]; exact bv32_eq_ofNat_toNat _)
     (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
         hfr3_k .a4 (by decide) (by decide) (by decide) (by decide) (by decide)]; exact ha4)
@@ -911,10 +929,10 @@ private theorem sampScan12_hi4_ct {auxBase roBase : BitVec 32} {acc : List Nat}
   refine callChk_ct 0x80 72 halAux hfitAux (by decide) (by decide)
     (fetchAtOff_sampNtt (k := 0x40) (by simp [sampNttTable])) (by rw [BitVec.add_assoc]; rfl)
     (h12_lt _) hp
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hs1)
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha2)
+    (rg_get hs1)
+    (rg_get ha2)
     (by rw [RegFile.get_set_same _ (by decide)]; exact bv32_eq_ofNat_toNat _)
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha4)
+    (rg_get ha4)
     hmem fun rf5 stk5 dm5 Δ5 hok5 hp5 hs1_5 ha2_5 hfr5 hpr5 hdm5 => ?_
   have hfr5_k : ∀ r : Reg, r ≠ .a2 → r ≠ .s1 → r ≠ .a3 → r ≠ .x26 → rf5.get r = rf.get r :=
     fun r h2 h1 h3 hx => by
@@ -934,21 +952,18 @@ private theorem sampScan12_hi4_ct {auxBase roBase : BitVec 32} {acc : List Nat}
       fetchAtOff_sampNtt_at 40 (by decide)
     have hfd : fetchAtOff sampNttImg 0x8e = some (2, ⟨.OR .a3 .a3 .a5⟩) :=
       fetchAtOff_sampNtt_at 41 (by decide)
-    have hi255 : (255 : Int64).toBitVec.setWidth 32 = 0xff#32 := by decide
+    have hi255 := sw32 255, 0xff#32
     have ht1_5 : rf5.get .t1 = w1 :=
-      (hfr5_k .t1 (by decide) (by decide) (by decide) (by decide)).trans ht1
+      (pres4 hfr5_k, .t1).trans ht1
     have ht2_5 : rf5.get .t2 = w2 :=
-      (hfr5_k .t2 (by decide) (by decide) (by decide) (by decide)).trans ht2
+      (pres4 hfr5_k, .t2).trans ht2
     let r1 := rf5.set .a3 (w1 >>> 28)
     let r2 := r1.set .a5 (w2 &&& 0xff#32)
     let r3 := r2.set .a5 ((w2 &&& 0xff#32) <<< 4)
-    have hr1t2 : r1.get .t2 = w2 := (RegFile.get_set_of_ne rf5 (by decide) _).trans ht2_5
-    have hr2a5 : r2.get .a5 = w2 &&& 0xff#32 := RegFile.get_set_same r1 (by decide) _
-    have hr3a3 : r3.get .a3 = w1 >>> 28 := by
-      dsimp only [r3, r2, r1]
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)]
-    have hr3a5 : r3.get .a5 = (w2 &&& 0xff#32) <<< 4 := RegFile.get_set_same r2 (by decide) _
+    have hr1t2 : r1.get .t2 = w2 := rg_get ht2_5
+    have hr2a5 : r2.get .a5 = w2 &&& 0xff#32 := rg_same
+    have hr3a3 : r3.get .a3 = w1 >>> 28 := rg_same
+    have hr3a5 : r3.get .a5 = (w2 &&& 0xff#32) <<< 4 := rg_same
     simp only [evalAluBlock, hsz, show (0x84 : Nat) < 220 by decide,
       show (0x84 + 4 : Nat) < 220 by decide, show (0x84 + 4 + 4 : Nat) < 220 by decide,
       show (0x84 + 4 + 4 + 2 : Nat) < 220 by decide,
@@ -963,12 +978,8 @@ private theorem sampScan12_hi4_ct {auxBase roBase : BitVec 32} {acc : List Nat}
   refine callChk_ct 0x90 56 halAux hfitAux (by decide) (by decide)
     (fetchAtOff_sampNtt (k := 0x48) (by simp [sampNttTable])) (by rw [BitVec.add_assoc]; rfl)
     hcand5 hp5
-    (by dsimp only [rf5a]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hs1_5)
-    (by dsimp only [rf5a]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha2_5)
+    (rg_get hs1_5)
+    (rg_get ha2_5)
     (by dsimp only [rf5a]; rw [RegFile.get_set_same _ (by decide)]; exact bv32_eq_ofNat_toNat _)
     (by dsimp only [rf5a]
         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
@@ -986,14 +997,14 @@ private theorem sampScan12_hi4_ct {auxBase roBase : BitVec 32} {acc : List Nat}
     (fetchAtOff_sampNtt (k := 0x4a) (by simp [sampNttTable]))
     (fetchAtOff_sampNtt (k := 0x4c) (by simp [sampNttTable]))
     (fetchAtOff_sampNtt (k := 0x4e) (by simp [sampNttTable]))
-    ((hfr6_k .t2 (by decide) (by decide) (by decide) (by decide) (by decide)).trans ht2)
-    ((hfr6_k .x27 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hx27)
+    ((pres5 hfr6_k, .t2).trans ht2)
+    ((pres5 hfr6_k, .x27).trans hx27)
   refine evalAluBlock_sound halAux (by rw [hsz]; exact hfitAux) hE6 ?_
   refine callChk_ct 0xa0 40 halAux hfitAux (by decide) (by decide)
     (fetchAtOff_sampNtt (k := 0x50) (by simp [sampNttTable])) (by rw [BitVec.add_assoc]; rfl)
     (h12_lt _) hp6
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hs1_6)
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha2_6)
+    (rg_get hs1_6)
+    (rg_get ha2_6)
     (by rw [RegFile.get_set_same _ (by decide)]; exact bv32_eq_ofNat_toNat _)
     (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
         hfr6_k .a4 (by decide) (by decide) (by decide) (by decide) (by decide)]; exact ha4)
@@ -1011,9 +1022,9 @@ private theorem sampScan12_hi4_ct {auxBase roBase : BitVec 32} {acc : List Nat}
     have hfb : fetchAtOff sampNttImg 0xa8 = some (4, ⟨.SRLI .a3 .a3 4⟩) :=
       fetchAtOff_sampNtt_at 48 (by decide)
     have ht2_7 : rf7.get .t2 = w2 :=
-      (hfr7_k .t2 (by decide) (by decide) (by decide) (by decide) (by decide)).trans ht2
+      (pres5 hfr7_k, .t2).trans ht2
     have hr1 : (rf7.set .a3 (w2 >>> 16)).get .a3 = w2 >>> 16 :=
-      RegFile.get_set_same rf7 (by decide) _
+      rg_same
     simp only [evalAluBlock, hsz, show (0xa4 : Nat) < 220 by decide,
       show (0xa4 + 4 : Nat) < 220 by decide,
       show (16 : Nat) < 32 by decide, show (4 : Nat) < 32 by decide,
@@ -1023,10 +1034,8 @@ private theorem sampScan12_hi4_ct {auxBase roBase : BitVec 32} {acc : List Nat}
   refine callChk_ct 0xac 28 halAux hfitAux (by decide) (by decide)
     (fetchAtOff_sampNtt (k := 0x56) (by simp [sampNttTable])) (by rw [BitVec.add_assoc]; rfl)
     hcand7 hp7
-    (by dsimp only [rf7a]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hs1_7)
-    (by dsimp only [rf7a]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact ha2_7)
+    (rg_get hs1_7)
+    (rg_get ha2_7)
     (by dsimp only [rf7a]; rw [RegFile.get_set_same _ (by decide)]; exact bv32_eq_ofNat_toNat _)
     (by dsimp only [rf7a]
         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
@@ -1119,10 +1128,10 @@ theorem sampScan12_ct {auxBase roBase : BitVec 32} {acc : List Nat} {inIdx : Nat
   have hLoadEval : evalAutoBlock sampNttImg auxBase kStkBase roBase hHintL 5 0 0x30
       rf stk ro = some (0x44, rf0, stk, ΔL) := by
     have hlen := hp.stkLen
-    have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-    have hi4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
-    have hi8 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := by decide
-    have hi12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := by decide
+    have hi0 := sw32 0, 0#32
+    have hi4 := sw32 4, 4#32
+    have hi8 := sw32 8, 8#32
+    have hi12 := sw32 12, 12#32
     have hA0 : rf.get .a0 + 0#32 = kStkBase + BitVec.ofNat 32 (4 * inIdx) := by
       rw [BitVec.add_zero, ha0]
     have hA1 : rf.get .a0 + 4#32 = kStkBase + BitVec.ofNat 32 (4 * (inIdx + 1)) := by
@@ -1137,16 +1146,10 @@ theorem sampScan12_ct {auxBase roBase : BitVec 32} {acc : List Nat} {inIdx : Nat
     let r1 := rf.set .t0 w0; let r2 := r1.set .t1 w1; let r3 := r2.set .t2 w2
     let r4 := r3.set .a0 (kStkBase + BitVec.ofNat 32 (4 * (inIdx + 3)))
     have hr1a0 : r1.get .a0 = rf.get .a0 := RegFile.get_set_of_ne rf (by decide) _
-    have hr2a0 : r2.get .a0 = rf.get .a0 := (RegFile.get_set_of_ne r1 (by decide) _).trans hr1a0
-    have hr3a0 : r3.get .a0 = rf.get .a0 := (RegFile.get_set_of_ne r2 (by decide) _).trans hr2a0
-    have hr4t0 : r4.get .t0 = w0 := by
-      dsimp only [r4, r3, r2, r1]
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]
-    have hr4x27 : r4.get .x27 = 0xfff#32 := by
-      dsimp only [r4, r3, r2, r1]
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hx27
+    have hr2a0 : r2.get .a0 = rf.get .a0 := rg_get hr1a0
+    have hr3a0 : r3.get .a0 = rf.get .a0 := rg_get hr2a0
+    have hr4t0 : r4.get .t0 = w0 := rg_same
+    have hr4x27 : r4.get .x27 = 0xfff#32 := rg_get hx27
     simp only [evalAutoBlock, hsz, show (0x30 : Nat) < 220 by decide,
       show (0x30 + 4 : Nat) < 220 by decide, show (0x30 + 4 + 4 : Nat) < 220 by decide,
       show (0x30 + 4 + 4 + 4 : Nat) < 220 by decide,
@@ -1177,17 +1180,13 @@ theorem sampScan12_ct {auxBase roBase : BitVec 32} {acc : List Nat} {inIdx : Nat
       RegFile.get_set_of_ne _ ht2.symm, RegFile.get_set_of_ne _ ht1.symm,
       RegFile.get_set_of_ne _ ht0.symm]
   refine sampScan12_lo4_ct (w0 := w0) (w1 := w1) halAux hfitAux hp
-    (by dsimp only [rf0]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)])
-    (by dsimp only [rf0]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)])
-    ((hrf0_keep .s1 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hs1)
-    ((hrf0_keep .a2 (by decide) (by decide) (by decide) (by decide) (by decide)).trans ha2)
-    (RegFile.get_set_same _ (by decide) _)
-    ((hrf0_keep .a4 (by decide) (by decide) (by decide) (by decide) (by decide)).trans ha4)
-    ((hrf0_keep .x27 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hx27)
+    (rg_same)
+    (rg_same)
+    ((pres5 hrf0_keep, .s1).trans hs1)
+    ((pres5 hrf0_keep, .a2).trans ha2)
+    (rg_same)
+    ((pres5 hrf0_keep, .a4).trans ha4)
+    ((pres5 hrf0_keep, .x27).trans hx27)
     hdm0 fun rf4 stk4 dm4 Δ4 hok4 hp4 hs1_4 ha2_4 hfr4 hpr4 hdm4 => ?_
   refine sampScan12_hi4_ct (w1 := w1) (w2 := w2) halAux hfitAux hp4
     (by rw [hfr4 .t1 (by decide) (by decide) (by decide) (by decide) (by decide)]; dsimp only [rf0]

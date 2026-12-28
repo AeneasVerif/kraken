@@ -30,6 +30,82 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
+
+local macro "sw32 " n:term "," m:term : term =>
+  `(show ($n : Int64).toBitVec.setWidth 32 = $m by decide)
+
+local macro "r_get " hr:term "," r:term "," h:term : term =>
+  `(($hr $r (by decide)).trans $h)
+
+local macro "pres4 " h:term "," r:term : term =>
+  `($h $r (by decide) (by decide) (by decide) (by decide))
+
+local macro "rg_get " h:term : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0])
+    first | done | exact $h)
+
+local macro "rg_same" : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0]))
+
+local macro "bi_masks" : term =>
+  `(by
+    repeat (first
+      | assumption
+      | refine hasBiMasks_set ?_ (by decide) (by decide) (by decide) (by decide)))
+
+local macro "hf_head " c:ident "," i0:term "," i1:term : term =>
+  `(by
+    revert $c
+    rintro (_ | _)
+    · intros
+      exact fetchAtOff_c0Head $i0 (by decide)
+    · intros
+      exact fetchAtOff_c1Head $i1 (by decide))
+
+local macro "rf_bio " c:term "," h:term : term =>
+  `((BioCoreState.toScratchRegFile_get_lt16 $c (by decide)).trans $h)
+
+local macro "pres5 " h:term "," r:term : term =>
+  `($h $r (by decide) (by decide) (by decide) (by decide) (by decide))
+
+local macro "kc_safe_c " c:ident : term =>
+  `(by
+    repeat (first
+      | assumption
+      | exact keccakLeakSafe_nil _
+      | refine keccakLeakSafe_append ?_ ?_
+      | refine keccakLeakSafe_cons_off (by revert $c; rintro (_ | _) <;> (intros; decide)) ?_
+      | refine keccakLeakSafe_cons_off0 (by revert $c; rintro (_ | _) <;> (intros; decide)) ?_
+      | refine keccakLeakSafe_cons_store (by decide) (by decide) ?_
+      | refine keccakLeakSafe_cons_store (by assumption) (by assumption) ?_
+      | refine keccakLeakSafe_cons_store
+          (by simp only [kStkBase, BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
+          (by simp only [kStkBase, BitVec.toNat_add, BitVec.toNat_ofNat]; omega) ?_
+      | refine keccakLeakSafe_cons_other (by simp) (by simp) ?_))
+
+local macro "kc_safe" : term =>
+  `(by
+    repeat (first
+      | assumption
+      | exact keccakLeakSafe_nil _
+      | refine keccakLeakSafe_append ?_ ?_
+      | refine keccakLeakSafe_cons_off (by decide) ?_
+      | refine keccakLeakSafe_cons_off0 (by decide) ?_
+      | refine keccakLeakSafe_cons_store (by decide) (by decide) ?_
+      | refine keccakLeakSafe_cons_store (by assumption) (by assumption) ?_
+      | refine keccakLeakSafe_cons_store
+          (by simp only [kStkBase, BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
+          (by simp only [kStkBase, BitVec.toNat_add, BitVec.toNat_ofNat]; omega) ?_
+      | refine keccakLeakSafe_cons_other (by simp) (by simp) ?_))
+
 @[expose] public section
 
 /-! ## 1. `unpackLaneWords = laneWords` & Lifted Aux Subroutines on `kcTextImg` -/
@@ -76,7 +152,7 @@ theorem kc_permInit_ct {isC1 : Bool} {st : KeccakState} {rf : RegFile 32} {stk :
   have hok : KeccakLeakSafe isC1
       (permInitLeakTrace (kcAuxBase isC1) ++ [.jalr (rf.get .ra &&& ~~~1#32)]) :=
     keccakLeakSafe_append (keccakLeakSafe_of_auxCore (auxCoreLeakOk_permInit (kcAuxBase isC1)))
-      (keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1))
+      (kc_safe_c isC1)
   have hstep := hcont rf' stk' dm'
     (permInitLeakTrace (kcAuxBase isC1) ++ [.jalr (rf.get .ra &&& ~~~1#32)])
     hbuf' hra' hsp' hs0' hs1' htp' hgp' hpres' hok (hroEq ▸ hdm')
@@ -148,35 +224,27 @@ theorem keccak_postAbsorb_branch_exec {isC1 : Bool} {core₀ : BioCoreState} {sh
       sh₁.fifoEvents = sh₀.fifoEvents := by
   intro tgtPc
   let rf0 := core₀.toScratchRegFile
-  have hsp0 : rf0.get .sp = kStkBase := (core₀.toScratchRegFile_get_lt16 (by decide)).trans hsp
+  have hsp0 : rf0.get .sp = kStkBase := rf_bio core₀, hsp
   let off0 : Nat := if isC1 then 0x134 else 0x13c
   obtain ⟨c1, sh1, rf1, stk1, pcs, hStr, hnt1, hnp1, hpc1, hregs1, _, _, him1, hstk1, _,
       ⟨hsp1, hst1⟩, hfif1, hev1, hfev1⟩ :=
     keccakStream_of_ct_pred (isC1 := isC1) (pc₁ := tgtPc)
       (Post := fun rf' stk' => rf'.get .sp = kStkBase ∧ stk' = stk)
       hlen (by cases isC1 <;> decide) hnt hnp hpc him₀ hstk (fun dm R hdm => by
-        have hfLw : fetchAtOff (kcHeadImg isC1) off0 = some (2, ⟨.LW .a1 ⟨.sp, .int64 8⟩⟩) := by
-          cases isC1
-          · exact fetchAtOff_c0Head 99 (by decide)
-          · exact fetchAtOff_c1Head 96 (by decide)
+        have hfLw : fetchAtOff (kcHeadImg isC1) off0 = some (2, ⟨.LW .a1 ⟨.sp, .int64 8⟩⟩) :=
+          hf_head isC1, 99, 96
         have hfLi3 : fetchAtOff (kcHeadImg isC1) (off0 + 2) =
-            some (2, ⟨.ADDI .a5 .x0 (.int64 3)⟩) := by
-          cases isC1
-          · exact fetchAtOff_c0Head 100 (by decide)
-          · exact fetchAtOff_c1Head 97 (by decide)
+            some (2, ⟨.ADDI .a5 .x0 (.int64 3)⟩) := hf_head isC1, 100, 97
         have hfBeq3 : fetchAtOff (kcHeadImg isC1) (off0 + 4) =
-            some (4, ⟨.BEQ .a1 .a5 (.int64 (if isC1 then 68 else 200))⟩) := by
-          cases isC1
-          · exact fetchAtOff_c0Head 101 (by decide)
-          · exact fetchAtOff_c1Head 98 (by decide)
+            some (4, ⟨.BEQ .a1 .a5 (.int64 (if isC1 then 68 else 200))⟩) := hf_head isC1, 101, 98
         let r1 := (rf0.set .a1 (BitVec.ofNat 32 op)).set .a5 3#32
         have hE1 : evalAutoBlock (kcHeadImg isC1) 0#32 kStkBase (kcRoBase isC1)
             (fun i _ => match i with | 0 => .stk 2 | _ => .none) 2 0 off0 rf0 stk
             sharedRodataWords = some (off0 + 4, r1, stk,
               [.fetch (BitVec.ofNat 32 off0) 2, .load (kStkBase + 8#32) .W32,
                .fetch (BitVec.ofNat 32 (off0 + 2)) 2]) := by
-          have hi8 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := by decide
-          have hi3 : (3 : Int64).toBitVec.setWidth 32 = 3#32 := by decide
+          have hi8 := sw32 8, 8#32
+          have hi3 := sw32 3, 3#32
           have ha8 : (kStkBase + 8#32 == kStkBase + BitVec.ofNat 32 (4 * 2)) = true := by decide
           have hlt0 : off0 < (kcHeadImg isC1).size := by
             cases isC1 <;> simp [off0, kcHeadImg, c0HeadImg_size, c1HeadImg_size]
@@ -191,11 +259,10 @@ theorem keccak_postAbsorb_branch_exec {isC1 : Bool} {core₀ : BioCoreState} {sh
             ConstExpr.interp!, hi8, hi3, hsp0, ha8, hlen, hstk2, RegFile.get_x0, BitVec.zero_add,
             hadd0, hadd2, ↓reduceIte, ↓reduceDIte, List.cons_append, List.nil_append, r1]
         have hsp1' : r1.get .sp = kStkBase :=
-          (RegFile.get_set_of_ne _ (by decide) _).trans
-            ((RegFile.get_set_of_ne rf0 (by decide) _).trans hsp0)
+          rg_get hsp0
         have ha11 : r1.get .a1 = BitVec.ofNat 32 op :=
-          (RegFile.get_set_of_ne _ (by decide) _).trans (RegFile.get_set_same rf0 (by decide) _)
-        have ha51 : r1.get .a5 = 3#32 := RegFile.get_set_same _ (by decide) _
+          rg_same
+        have ha51 : r1.get .a5 = 3#32 := rg_same
         have hsf1 : KeccakLeakSafe isC1
             [.fetch (BitVec.ofNat 32 off0) 2, .load (kStkBase + 8#32) .W32,
              .fetch (BitVec.ofNat 32 (off0 + 2)) 2] :=
@@ -216,9 +283,7 @@ theorem keccak_postAbsorb_branch_exec {isC1 : Bool} {core₀ : BioCoreState} {sh
             dsimp only [tgtPc, off0]; simp only [hop3, ↓reduceIte]; cases isC1 <;> decide
           rw [htgtEq]
           refine .done _ ⟨r1, stk, dm1, _, rfl, rfl, ?_, hlen, ⟨hsp1', rfl⟩, hdm1⟩
-          exact keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_nil isC1) hsf1)
-            (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-              keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1))
+          exact kc_safe_c isC1
         · have hbeqF : (r1.get .a1 == r1.get .a5) = false := by
             rw [ha11, ha51, beq_eq_false_iff_ne]
             intro h; have hn := congrArg BitVec.toNat h
@@ -235,7 +300,7 @@ theorem keccak_postAbsorb_branch_exec {isC1 : Bool} {core₀ : BioCoreState} {sh
             let r2 := r1.set .a5 4#32
             have hE2 : evalAluBlock c0HeadImg 0#32 1 0x144 r1 =
                 some (0x148, r2, [.fetch 0x144#32 4]) := by
-              have hi4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
+              have hi4 := sw32 4, 4#32
               simp only [evalAluBlock, c0HeadImg_size, show (0x144 : Nat) < 520 by decide,
                 ↓reduceIte, hf102, stepFlatOp, ConstExpr.interp!, hi4, RegFile.get_x0,
                 BitVec.zero_add, List.cons_append, List.nil_append, r2]
@@ -244,10 +309,10 @@ theorem keccak_postAbsorb_branch_exec {isC1 : Bool} {core₀ : BioCoreState} {sh
               (fun _ => by decide) ?_
             dsimp only
             have ha12 : r2.get .a1 = BitVec.ofNat 32 op :=
-              (RegFile.get_set_of_ne r1 (by decide) _).trans ha11
-            have ha52 : r2.get .a5 = 4#32 := RegFile.get_set_same r1 (by decide) _
+              rg_get ha11
+            have ha52 : r2.get .a5 = 4#32 := rg_same
             have hsp2 : r2.get .sp = kStkBase :=
-              (RegFile.get_set_of_ne r1 (by decide) _).trans hsp1'
+              rg_get hsp1'
             have hpcOut : (if (r2.get .a1 == r2.get .a5) = true then
                 0#32 + BitVec.ofNat 32 0x148 + (68 : Int64).toBitVec.setWidth 32
                 else 0#32 + BitVec.ofNat 32 0x148 + 4#32) = tgtPc := by
@@ -261,23 +326,15 @@ theorem keccak_postAbsorb_branch_exec {isC1 : Bool} {core₀ : BioCoreState} {sh
                 rw [hne4]; simp only [Bool.false_eq_true, hop3, hop4, ↓reduceIte]; decide
             rw [hpcOut]
             refine .done _ ⟨r2, stk, dm1, _, rfl, rfl, ?_, hlen, ⟨hsp2, rfl⟩, hdm1⟩
-            exact keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-              (keccakLeakSafe_append (keccakLeakSafe_nil false) hsf1)
-              (keccakLeakSafe_cons_off0 (by decide) <|
-                keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false)))
-              (keccakLeakSafe_cons_off (by decide) (keccakLeakSafe_nil false)))
-              (keccakLeakSafe_cons_off0 (by decide) <|
-                keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false))
+            exact kc_safe
           · -- Core 1: falls straight through to `kcSqzStartPc true` (`0x013c`)
             have htgtEq : (0#32 + BitVec.ofNat 32 (off0 + 4) + 4#32 : BitVec 32) = tgtPc := by
               dsimp only [tgtPc, off0]; simp only [hop3, Bool.true_eq_false, false_and, ↓reduceIte]
               decide
             rw [htgtEq]
             refine .done _ ⟨r1, stk, dm1, _, rfl, rfl, ?_, hlen, ⟨hsp1', rfl⟩, hdm1⟩
-            exact keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_nil true) hsf1)
-              (keccakLeakSafe_cons_off0 (by decide) <|
-                keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil true)))
-  exact ⟨c1, sh1, pcs, hStr, hnt1, hnp1, hpc1, (hregs1 .sp (by decide)).trans hsp1, him1,
+            exact kc_safe)
+  exact ⟨c1, sh1, pcs, hStr, hnt1, hnp1, hpc1, (r_get hregs1, .sp, hsp1), him1,
     by rw [hstk1, hst1], hfif1, hev1, hfev1⟩
 
 /-! ## 3. Multi-Block Squeeze Loop (`.Lsqz_gen_blk`: `kcSqzStartPc` → `kcFlushBase`) -/
@@ -317,14 +374,10 @@ private theorem squeezeGen_min_branch_ct {isC1 : Bool} {rateLanes m outIdx : Nat
         pcOf32 (0#32 + BitVec.ofNat 32 (offL + 20))⟩, tr ++ trPre⟩ := by
   intro offL
   let cnt := min rateLanes ((m + 2) / 2)
-  have hfBltC : fetchAtOff (kcHeadImg isC1) (offL + 20) = some (4, ⟨.BLT .t2 .a5 (.int64 8)⟩) := by
-    cases isC1
-    · exact fetchAtOff_c0Head 113 (by decide)
-    · exact fetchAtOff_c1Head 108 (by decide)
-  have hfMvC : fetchAtOff (kcHeadImg isC1) (offL + 24) = some (4, ⟨.ADDI .t2 .a5 (.int64 0)⟩) := by
-    cases isC1
-    · exact fetchAtOff_c0Head 114 (by decide)
-    · exact fetchAtOff_c1Head 109 (by decide)
+  have hfBltC : fetchAtOff (kcHeadImg isC1) (offL + 20) = some (4, ⟨.BLT .t2 .a5 (.int64 8)⟩) :=
+    hf_head isC1, 113, 108
+  have hfMvC : fetchAtOff (kcHeadImg isC1) (offL + 24) = some (4, ⟨.ADDI .t2 .a5 (.int64 0)⟩) :=
+    hf_head isC1, 114, 109
   refine kc_blt_head (by cases isC1 <;> simp [offL, kcHeadImg, c0HeadImg_size, c1HeadImg_size])
     hfBltC (fun _ => by cases isC1 <;> decide) ?_
   dsimp only
@@ -336,9 +389,7 @@ private theorem squeezeGen_min_branch_ct {isC1 : Bool} {rateLanes m outIdx : Nat
         0#32 + BitVec.ofNat 32 (offL + 28) by cases isC1 <;> decide, List.append_assoc]
     have hcntEq : min rateLanes ((m + 2) / 2) = rateLanes := Nat.min_eq_left (by omega)
     exact hAfterMin rC4 _
-      (keccakLeakSafe_append hsfPre
-        (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-          keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1)))
+      (kc_safe_c isC1)
       hspC4 hs1C4 htpC4 hgpC4 ht1C4 (by rw [hcntEq]; exact ht2C4)
   · have hsltF : (rC4.get .t2).slt (rC4.get .a5) = false := by
       rw [ht2C4, ha5C4, slt_ofNat_lt' (by omega) (by omega)]; simp only [hltR, decide_false]
@@ -349,7 +400,7 @@ private theorem squeezeGen_min_branch_ct {isC1 : Bool} {rateLanes m outIdx : Nat
     let rC5 := rC4.set .t2 (BitVec.ofNat 32 cnt)
     have hEMv : evalAluBlock (kcHeadImg isC1) 0#32 1 (offL + 24) rC4 =
         some (offL + 28, rC5, [.fetch (BitVec.ofNat 32 (offL + 24)) 4]) := by
-      have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
+      have hi0 := sw32 0, 0#32
       have hlt : offL + 24 < (kcHeadImg isC1).size := by
         cases isC1 <;> simp [offL, kcHeadImg, c0HeadImg_size, c1HeadImg_size]
       simp only [evalAluBlock, hlt, show offL + 24 + 4 = offL + 28 by omega, ↓reduceIte,
@@ -362,16 +413,13 @@ private theorem squeezeGen_min_branch_ct {isC1 : Bool} {rateLanes m outIdx : Nat
           [.fetch (BitVec.ofNat 32 (offL + 24)) 4]) := by simp [List.append_assoc]
     rw [htrA]
     exact hAfterMin rC5 _
-      (keccakLeakSafe_append (keccakLeakSafe_append hsfPre
-        (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-          keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1)))
-        (keccakLeakSafe_cons_off (by cases isC1 <;> decide) (keccakLeakSafe_nil isC1)))
-      ((RegFile.get_set_of_ne rC4 (by decide) _).trans hspC4)
-      ((RegFile.get_set_of_ne rC4 (by decide) _).trans hs1C4)
-      ((RegFile.get_set_of_ne rC4 (by decide) _).trans htpC4)
-      ((RegFile.get_set_of_ne rC4 (by decide) _).trans hgpC4)
-      ((RegFile.get_set_of_ne rC4 (by decide) _).trans ht1C4)
-      (RegFile.get_set_same rC4 (by decide) _)
+      (kc_safe_c isC1)
+      (rg_get hspC4)
+      (rg_get hs1C4)
+      (rg_get htpC4)
+      (rg_get hgpC4)
+      (rg_get ht1C4)
+      (rg_same)
 
 private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
     (hrPos : 1 ≤ rateLanes) (hrLe : rateLanes ≤ 25) :
@@ -408,10 +456,8 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
   | ind remWords ih =>
     intro hev outIdx st rf stk dm R tr post h115 hfit hsp hs1 ht1 hbuf hstk1 hdm hcont
     let offL : Nat := if isC1 then 0x144 else 0x154
-    have hfBeq : fetchAtOff (kcHeadImg isC1) offL = some (4, ⟨.BEQ .s1 .x0 (.int64 44)⟩) := by
-      cases isC1
-      · exact fetchAtOff_c0Head 106 (by decide)
-      · exact fetchAtOff_c1Head 101 (by decide)
+    have hfBeq : fetchAtOff (kcHeadImg isC1) offL = some (4, ⟨.BEQ .s1 .x0 (.int64 44)⟩) :=
+      hf_head isC1, 106, 101
     refine kc_beq_head (by cases isC1 <;> simp [kcHeadImg, c0HeadImg_size, c1HeadImg_size])
       hfBeq (fun _ => by cases isC1 <;> decide) ?_
     dsimp only
@@ -422,8 +468,7 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
       rw [show (0#32 + BitVec.ofNat 32 offL + (44 : Int64).toBitVec.setWidth 32 : BitVec 32) =
           0#32 + BitVec.ofNat 32 (if isC1 then 0x170 else 0x180) by cases isC1 <;> decide]
       exact hcont rf stk dm _
-        (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-          keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1))
+        (kc_safe_c isC1)
         hsp hbuf.stkLen (fun _ hj => absurd hj (Nat.not_lt_zero _)) (fun _ _ _ => rfl) hdm
     | succ m =>
       have hne0 : (rf.get .s1 == rf.get .x0) = false := by
@@ -435,22 +480,16 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
           0#32 + BitVec.ofNat 32 (offL + 4) by cases isC1 <;> decide]
       -- `offL+4`: `sw t1, 12(sp)`; `offL+6`: `jal permInit_ct`
       have hfSw : fetchAtOff (kcHeadImg isC1) (offL + 4) =
-          some (2, ⟨.SW .t1 ⟨.sp, .int64 12⟩⟩) := by
-        cases isC1
-        · exact fetchAtOff_c0Head 107 (by decide)
-        · exact fetchAtOff_c1Head 102 (by decide)
+          some (2, ⟨.SW .t1 ⟨.sp, .int64 12⟩⟩) := hf_head isC1, 107, 102
       have hfJalP : fetchAtOff (kcHeadImg isC1) (offL + 6) =
-          some (2, ⟨.JAL .ra (.int64 (if isC1 then 338 else 462))⟩) := by
-        cases isC1
-        · exact fetchAtOff_c0Head 108 (by decide)
-        · exact fetchAtOff_c1Head 103 (by decide)
+          some (2, ⟨.JAL .ra (.int64 (if isC1 then 338 else 462))⟩) := hf_head isC1, 108, 103
       let stkS := stk.set 3 (kStkBase + BitVec.ofNat 32 (4 * outIdx))
       have hlen : stk.length = 244 := hbuf.stkLen
       have hESw : evalAutoBlock (kcHeadImg isC1) 0#32 kStkBase (kcRoBase isC1)
           (fun _ _ => .stk 3) 1 0 (offL + 4) rf stk sharedRodataWords =
           some (offL + 6, rf, stkS,
             [.fetch (BitVec.ofNat 32 (offL + 4)) 2, .store (kStkBase + 12#32) .W32]) := by
-        have hi12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := by decide
+        have hi12 := sw32 12, 12#32
         have ha12 : (kStkBase + 12#32 == kStkBase + BitVec.ofNat 32 (4 * 3)) = true := by decide
         have hlt : offL + 4 < (kcHeadImg isC1).size := by
           cases isC1 <;> simp [offL, kcHeadImg, c0HeadImg_size, c1HeadImg_size]
@@ -473,7 +512,7 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
           kcAuxBase isC1 + 0x120#32 by cases isC1 <;> decide]
       have hraJP : rfJP.get .ra &&& ~~~1#32 = 0#32 + BitVec.ofNat 32 (offL + 8) := by
         rw [RegFile.get_set_same rf (by decide)]; cases isC1 <;> decide
-      refine kc_permInit_ct ((RegFile.get_set_of_ne rf (by decide) _).trans hsp)
+      refine kc_permInit_ct (rg_get hsp)
         (by rw [hraJP]; cases isC1 <;> decide) hbufS hdmS
         fun rfP stkP dmP ΔP hbufP _ hspP _ hs1P htpP hgpP hpresP hsfP hdmP => ?_
       rw [hraJP]
@@ -484,7 +523,7 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
       have hcntLeR : cnt ≤ rateLanes := Nat.min_le_left ..
       have h2cntLe : 2 * cnt ≤ m + 1 := by dsimp only [cnt]; omega
       have hs1P' : rfP.get .s1 = BitVec.ofNat 32 (m + 1) :=
-        hs1P.trans ((RegFile.get_set_of_ne rf (by decide) _).trans hs1)
+        hs1P.trans (rg_get hs1)
       have hstkP3 : stkP[3]'(by rw [hbufP.stkLen]; decide) =
           kStkBase + BitVec.ofNat 32 (4 * outIdx) := by
         rw [hpresP 3 (by decide) (Or.inl ⟨by decide, by decide⟩)]
@@ -493,50 +532,25 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
         rw [hpresP 1 (by decide) (Or.inl ⟨by decide, by decide⟩)]
         dsimp only [stkS]; rw [List.getElem_set_ne (by decide)]; exact hstk1
       have hfLwT1 : fetchAtOff (kcHeadImg isC1) (offL + 8) = some (2, ⟨.LW .t1 ⟨.sp, .int64 12⟩⟩) :=
-        by
-        cases isC1
-        · exact fetchAtOff_c0Head 109 (by decide)
-        · exact fetchAtOff_c1Head 104 (by decide)
+        hf_head isC1, 109, 104
       have hfLwT2 : fetchAtOff (kcHeadImg isC1) (offL + 10) = some (2, ⟨.LW .t2 ⟨.sp, .int64 4⟩⟩) :=
-        by
-        cases isC1
-        · exact fetchAtOff_c0Head 110 (by decide)
-        · exact fetchAtOff_c1Head 105 (by decide)
+        hf_head isC1, 110, 105
       have hfAdd1 : fetchAtOff (kcHeadImg isC1) (offL + 12) = some (4,
-        ⟨.ADDI .a5 .s1 (.int64 1)⟩) := by
-        cases isC1
-        · exact fetchAtOff_c0Head 111 (by decide)
-        · exact fetchAtOff_c1Head 106 (by decide)
-      have hfSrl1 : fetchAtOff (kcHeadImg isC1) (offL + 16) = some (4, ⟨.SRLI .a5 .a5 1⟩) := by
-        cases isC1
-        · exact fetchAtOff_c0Head 112 (by decide)
-        · exact fetchAtOff_c1Head 107 (by decide)
-      have hfSll1 : fetchAtOff (kcHeadImg isC1) (offL + 28) = some (4, ⟨.SLLI .a5 .t2 1⟩) := by
-        cases isC1
-        · exact fetchAtOff_c0Head 115 (by decide)
-        · exact fetchAtOff_c1Head 110 (by decide)
-      have hfSubS : fetchAtOff (kcHeadImg isC1) (offL + 32) = some (4, ⟨.SUB .s1 .s1 .a5⟩) := by
-        cases isC1
-        · exact fetchAtOff_c0Head 116 (by decide)
-        · exact fetchAtOff_c1Head 111 (by decide)
-      have hfSll2 : fetchAtOff (kcHeadImg isC1) (offL + 36) = some (2, ⟨.SLLI .t2 .t2 2⟩) := by
-        cases isC1
-        · exact fetchAtOff_c0Head 117 (by decide)
-        · exact fetchAtOff_c1Head 112 (by decide)
-      have hfAddT : fetchAtOff (kcHeadImg isC1) (offL + 38) = some (2, ⟨.ADD .t2 .t2 .tp⟩) := by
-        cases isC1
-        · exact fetchAtOff_c0Head 118 (by decide)
-        · exact fetchAtOff_c1Head 113 (by decide)
+        ⟨.ADDI .a5 .s1 (.int64 1)⟩) := hf_head isC1, 111, 106
+      have hfSrl1 : fetchAtOff (kcHeadImg isC1) (offL + 16) = some (4, ⟨.SRLI .a5 .a5 1⟩) :=
+        hf_head isC1, 112, 107
+      have hfSll1 : fetchAtOff (kcHeadImg isC1) (offL + 28) = some (4, ⟨.SLLI .a5 .t2 1⟩) :=
+        hf_head isC1, 115, 110
+      have hfSubS : fetchAtOff (kcHeadImg isC1) (offL + 32) = some (4, ⟨.SUB .s1 .s1 .a5⟩) :=
+        hf_head isC1, 116, 111
+      have hfSll2 : fetchAtOff (kcHeadImg isC1) (offL + 36) = some (2, ⟨.SLLI .t2 .t2 2⟩) :=
+        hf_head isC1, 117, 112
+      have hfAddT : fetchAtOff (kcHeadImg isC1) (offL + 38) = some (2, ⟨.ADD .t2 .t2 .tp⟩) :=
+        hf_head isC1, 118, 113
       have hfJalU : fetchAtOff (kcHeadImg isC1) (offL + 40) =
-          some (2, ⟨.JAL .ra (.int64 (if isC1 then 324 else 448))⟩) := by
-        cases isC1
-        · exact fetchAtOff_c0Head 119 (by decide)
-        · exact fetchAtOff_c1Head 114 (by decide)
+          some (2, ⟨.JAL .ra (.int64 (if isC1 then 324 else 448))⟩) := hf_head isC1, 119, 114
       have hfJLoop : fetchAtOff (kcHeadImg isC1) (offL + 42) = some (2,
-        ⟨.JAL .x0 (.int64 (-42))⟩) := by
-        cases isC1
-        · exact fetchAtOff_c0Head 120 (by decide)
-        · exact fetchAtOff_c1Head 115 (by decide)
+        ⟨.JAL .x0 (.int64 (-42))⟩) := hf_head isC1, 120, 115
       let rC1 := rfP.set .t1 (kStkBase + BitVec.ofNat 32 (4 * outIdx))
       let rC2 := rC1.set .t2 (BitVec.ofNat 32 rateLanes)
       let rC3 := rC2.set .a5 (BitVec.ofNat 32 (m + 2))
@@ -548,16 +562,15 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
       have hEC4 : evalAutoBlock (kcHeadImg isC1) 0#32 kStkBase (kcRoBase isC1)
           (fun i _ => match i with | 0 => .stk 3 | 1 => .stk 1 | _ => .none) 4 0 (offL + 8)
           rfP stkP sharedRodataWords = some (offL + 20, rC4, stkP, trC4) := by
-        have hi12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := by decide
-        have hi4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
-        have hi1 : (1 : Int64).toBitVec.setWidth 32 = 1#32 := by decide
+        have hi12 := sw32 12, 12#32
+        have hi4 := sw32 4, 4#32
+        have hi1 := sw32 1, 1#32
         have ha12 : (kStkBase + 12#32 == kStkBase + BitVec.ofNat 32 (4 * 3)) = true := by decide
         have ha4 : (kStkBase + 4#32 == kStkBase + BitVec.ofNat 32 (4 * 1)) = true := by decide
-        have hsp1' : rC1.get .sp = kStkBase := (RegFile.get_set_of_ne rfP (by decide) _).trans hspP
+        have hsp1' : rC1.get .sp = kStkBase := rg_get hspP
         have hs12' : rC2.get .s1 = BitVec.ofNat 32 (m + 1) :=
-          (RegFile.get_set_of_ne rC1 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfP (by decide) _).trans hs1P')
-        have ha53 : rC3.get .a5 = BitVec.ofNat 32 (m + 2) := RegFile.get_set_same rC2 (by decide) _
+          rg_get hs1P'
+        have ha53 : rC3.get .a5 = BitVec.ofNat 32 (m + 2) := rg_same
         have hadd1 : BitVec.ofNat 32 (m + 1) + 1#32 = BitVec.ofNat 32 (m + 2) := by
           apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
         have hdiv2 : BitVec.ofNat 32 (m + 2) >>> 1 = BitVec.ofNat 32 ((m + 2) / 2) := by
@@ -603,18 +616,15 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
         have hEU : evalAluBlock (kcHeadImg isC1) 0#32 4 (offL + 28) rfM =
             some (offL + 40, rU4, trU) := by
           have hs11 : rU1.get .s1 = BitVec.ofNat 32 (m + 1) :=
-            (RegFile.get_set_of_ne rfM (by decide) _).trans hs1M
+            rg_get hs1M
           have ha51 : rU1.get .a5 = BitVec.ofNat 32 (2 * cnt) :=
-            RegFile.get_set_same rfM (by decide) _
+            rg_same
           have ht22 : rU2.get .t2 = BitVec.ofNat 32 cnt :=
-            (RegFile.get_set_of_ne rU1 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfM (by decide) _).trans ht2M)
+            rg_get ht2M
           have ht23 : rU3.get .t2 = BitVec.ofNat 32 (4 * cnt) :=
-            RegFile.get_set_same rU2 (by decide) _
+            rg_same
           have htp3 : rU3.get .tp = kStkBase + 32#32 :=
-            (RegFile.get_set_of_ne rU2 (by decide) _).trans
-              ((RegFile.get_set_of_ne rU1 (by decide) _).trans
-                ((RegFile.get_set_of_ne rfM (by decide) _).trans htpM))
+            rg_get htpM
           have hsh1 : BitVec.ofNat 32 cnt <<< 1 = BitVec.ofNat 32 (2 * cnt) := by
             apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_shiftLeft,
               BitVec.toNat_ofNat]; omega
@@ -662,23 +672,11 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
           rw [RegFile.get_set_same rU4 (by decide)]; cases isC1 <;> decide
         refine kc_unpackLanes_ct (lane0 := 0) (outIdx := outIdx) (count := cnt)
           hcntPos (by omega) (by omega) (by omega)
-          (by dsimp only [rfJU, rU4, rU3, rU2, rU1]
-              rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide)]; exact hspM)
-          (by dsimp only [rfJU, rU4, rU3, rU2, rU1]
-              rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide)]; exact htpM)
-          (by dsimp only [rfJU, rU4, rU3, rU2, rU1]
-              rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide)]; exact ht1M)
-          ((RegFile.get_set_of_ne rU4 (by decide) _).trans (RegFile.get_set_same rU3 (by decide) _))
-          (by dsimp only [rfJU, rU4, rU3, rU2, rU1]
-              rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide)]; exact hgpM)
+          (rg_get hspM)
+          (rg_get htpM)
+          (rg_get ht1M)
+          (rg_same)
+          (rg_get hgpM)
           (by rw [hraJU]; cases isC1 <;> decide) hbufP hdmC4
           fun rfU stkU dmU ΔU hstkUEq hbufU _ hspU hs1U _ ht1U _ _ hsfU hdmU => ?_
         rw [hraJU]
@@ -689,10 +687,7 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
             (-42 : Int64).toBitVec.setWidth 32 : BitVec 32) = 0#32 + BitVec.ofNat 32 offL by
             cases isC1 <;> decide]
         have hs1U' : rfU.get .s1 = BitVec.ofNat 32 (m + 1 - 2 * cnt) :=
-          hs1U.trans ((RegFile.get_set_of_ne rU4 (by decide) _).trans
-            ((RegFile.get_set_of_ne rU3 (by decide) _).trans
-              ((RegFile.get_set_of_ne rU2 (by decide) _).trans (RegFile.get_set_same rU1 (by decide)
-                _))))
+          hs1U.trans (rg_same)
         have hstkU1 : stkU[1]'(by rw [hbufU.stkLen]; decide) = BitVec.ofNat 32 rateLanes := by
           subst hstkUEq
           rw [writeStkWords_getElem_outside _ _ _ 1 (by simp [hbufP.stkLen]) (Or.inl (by omega)),
@@ -718,16 +713,7 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
         have hsfIter : KeccakLeakSafe isC1
             (trM ++ trU ++ [.fetch (0#32 + BitVec.ofNat 32 (offL + 40)) 2, .jump] ++ ΔU ++
               [.fetch (0#32 + BitVec.ofNat 32 (offL + 42)) 2, .jump]) :=
-          keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-            (keccakLeakSafe_append hsfM
-              (keccakLeakSafe_cons_off (by cases isC1 <;> decide) <|
-               keccakLeakSafe_cons_off (by cases isC1 <;> decide) <|
-               keccakLeakSafe_cons_off (by cases isC1 <;> decide) <|
-               keccakLeakSafe_cons_off (by cases isC1 <;> decide) (keccakLeakSafe_nil isC1)))
-            (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-              keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1))) hsfU)
-            (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-              keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1))
+          kc_safe_c isC1
         refine ih (m + 1 - 2 * cnt) (by omega) (by omega) (outIdx + 2 * cnt) (keccakF1600 st)
           rfU stkU dmU R _ (by omega) (by omega) hspU hs1U' ht1U hbufU hstkU1 hdmU
           fun rf' stk' dm' Δ' hsf' hsp' hlen' hsqz' hpres' hdm' => ?_
@@ -737,7 +723,7 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
               ΔU ++ [.fetch (0#32 + BitVec.ofNat 32 (offL + 42)) 2, .jump] ++ Δ') := by
           simp [List.append_assoc]
         rw [htrEq]
-        refine hcont rf' stk' dm' _ (keccakLeakSafe_append hsfIter hsf') hsp' hlen'
+        refine hcont rf' stk' dm' _ (kc_safe_c isC1) hsp' hlen'
           (fun j hj => ?_) (fun i hi hout => ?_) hdm'
         · have hsqzEq : bioSqueezeLoop rateLanes (m + 1) st =
               laneWords (keccakF1600 st) 0 cnt ++
@@ -767,30 +753,14 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
               · exact Or.inr ⟨h115', Or.inr (by omega)⟩))
       -- Branch on `rateLanes < (m + 2) / 2`
       have ht2C4 : rC4.get .t2 = BitVec.ofNat 32 rateLanes :=
-        (RegFile.get_set_of_ne rC3 (by decide) _).trans
-          ((RegFile.get_set_of_ne rC2 (by decide) _).trans (RegFile.get_set_same rC1 (by decide) _))
+        rg_same
       have ha5C4 : rC4.get .a5 = BitVec.ofNat 32 ((m + 2) / 2) :=
-        RegFile.get_set_same rC3 (by decide) _
-      have hspC4 : rC4.get .sp = kStkBase := by
-        dsimp only [rC4, rC3, rC2, rC1]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hspP
-      have hs1C4 : rC4.get .s1 = BitVec.ofNat 32 (m + 1) := by
-        dsimp only [rC4, rC3, rC2, rC1]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hs1P'
-      have htpC4 : rC4.get .tp = kStkBase + 32#32 := by
-        dsimp only [rC4, rC3, rC2, rC1]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact htpP
-      have hgpC4 : rC4.get .gp = 0x00121106#32 := by
-        dsimp only [rC4, rC3, rC2, rC1]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hgpP
-      have ht1C4 : rC4.get .t1 = kStkBase + BitVec.ofNat 32 (4 * outIdx) := by
-        dsimp only [rC4, rC3, rC2, rC1]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]
+        rg_same
+      have hspC4 : rC4.get .sp = kStkBase := rg_get hspP
+      have hs1C4 : rC4.get .s1 = BitVec.ofNat 32 (m + 1) := rg_get hs1P'
+      have htpC4 : rC4.get .tp = kStkBase + 32#32 := rg_get htpP
+      have hgpC4 : rC4.get .gp = 0x00121106#32 := rg_get hgpP
+      have ht1C4 : rC4.get .t1 = kStkBase + BitVec.ofNat 32 (4 * outIdx) := rg_same
       have htrPre : tr ++ [.fetch (0#32 + BitVec.ofNat 32 offL) 4, .branch false] ++
           [.fetch (BitVec.ofNat 32 (offL + 4)) 2, .store (kStkBase + 12#32) .W32] ++
           [.fetch (0#32 + BitVec.ofNat 32 (offL + 6)) 2, .jump] ++ ΔP ++ trC4 =
@@ -801,19 +771,7 @@ private theorem squeezeGen_loop_ct {isC1 : Bool} {rateLanes : Nat}
       have hsfPre : KeccakLeakSafe isC1 ([.fetch (0#32 + BitVec.ofNat 32 offL) 4, .branch false] ++
           [.fetch (BitVec.ofNat 32 (offL + 4)) 2, .store (kStkBase + 12#32) .W32] ++
           [.fetch (0#32 + BitVec.ofNat 32 (offL + 6)) 2, .jump] ++ ΔP ++ trC4) :=
-        keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-          (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-            keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1))
-          (keccakLeakSafe_cons_off (by cases isC1 <;> decide) <|
-            keccakLeakSafe_cons_store (by decide) (by decide) (keccakLeakSafe_nil isC1)))
-          (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-            keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1))) hsfP)
-          (keccakLeakSafe_cons_off (by cases isC1 <;> decide) <|
-           keccakLeakSafe_cons_other (by simp) (by simp) <|
-           keccakLeakSafe_cons_off (by cases isC1 <;> decide) <|
-           keccakLeakSafe_cons_other (by simp) (by simp) <|
-           keccakLeakSafe_cons_off (by cases isC1 <;> decide) <|
-           keccakLeakSafe_cons_off (by cases isC1 <;> decide) (keccakLeakSafe_nil isC1))
+        kc_safe_c isC1
       rw [htrPre]
       exact squeezeGen_min_branch_ct hrLe (by omega) hsfPre hspC4 hs1C4 htpC4 hgpC4 ht1C4 ht2C4
         ha5C4 hAfterMin
@@ -857,7 +815,7 @@ theorem keccak_squeezeGen_exec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
   intro out
   have hlen : stk.length = 244 := hbuf.stkLen
   let rf0 := core₀.toScratchRegFile
-  have hsp0 : rf0.get .sp = kStkBase := (core₀.toScratchRegFile_get_lt16 (by decide)).trans hsp
+  have hsp0 : rf0.get .sp = kStkBase := rf_bio core₀, hsp
   let off0 : Nat := if isC1 then 0x13c else 0x14c
   let offEpi : Nat := if isC1 then 0x170 else 0x180
   obtain ⟨c1, sh1, rf1, stk1, pcs, hStr, hnt1, hnp1, hpc1, hregs1, _, _, him1, hstk1', hlen1,
@@ -877,15 +835,10 @@ theorem keccak_squeezeGen_exec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
             else stk[123 + j]'(by rw [hlen]; omega))
           else stk[235 + j]'(by rw [hlen]; omega))
       hlen (by cases isC1 <;> decide) hnt hnp hpc him₀ hstk (fun dm R hdm => by
-        have hfT1 : fetchAtOff (kcHeadImg isC1) off0 = some (4, ⟨.ADDI .t1 .sp (.int64 460)⟩) := by
-          cases isC1
-          · exact fetchAtOff_c0Head 104 (by decide)
-          · exact fetchAtOff_c1Head 99 (by decide)
+        have hfT1 : fetchAtOff (kcHeadImg isC1) off0 = some (4, ⟨.ADDI .t1 .sp (.int64 460)⟩) :=
+          hf_head isC1, 104, 99
         have hfS1 : fetchAtOff (kcHeadImg isC1) (off0 + 4) = some (4, ⟨.LW .s1 ⟨.sp, .int64 16⟩⟩) :=
-          by
-          cases isC1
-          · exact fetchAtOff_c0Head 105 (by decide)
-          · exact fetchAtOff_c1Head 100 (by decide)
+          hf_head isC1, 105, 100
         let rS1 := rf0.set .t1 (kStkBase + 460#32)
         let rS := rS1.set .s1 (BitVec.ofNat 32 outWords)
         have hES : evalAutoBlock (kcHeadImg isC1) 0#32 kStkBase (kcRoBase isC1)
@@ -893,11 +846,11 @@ theorem keccak_squeezeGen_exec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
             sharedRodataWords = some (off0 + 8, rS, stk,
               [.fetch (BitVec.ofNat 32 off0) 4, .fetch (BitVec.ofNat 32 (off0 + 4)) 4,
                .load (kStkBase + 16#32) .W32]) := by
-          have hi460 : (460 : Int64).toBitVec.setWidth 32 = 460#32 := by decide
-          have hi16 : (16 : Int64).toBitVec.setWidth 32 = 16#32 := by decide
+          have hi460 := sw32 460, 460#32
+          have hi16 := sw32 16, 16#32
           have ha16 : (kStkBase + 16#32 == kStkBase + BitVec.ofNat 32 (4 * 4)) = true := by decide
           have hspS1 : rS1.get .sp = kStkBase :=
-            (RegFile.get_set_of_ne rf0 (by decide) _).trans hsp0
+            rg_get hsp0
           have hlt0 : off0 < (kcHeadImg isC1).size := by
             cases isC1 <;> simp [off0, kcHeadImg, c0HeadImg_size, c1HeadImg_size]
           have hlt4 : off0 + 4 < (kcHeadImg isC1).size := by
@@ -919,37 +872,28 @@ theorem keccak_squeezeGen_exec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
         rw [show off0 + 8 = if isC1 then 0x144 else 0x154 by cases isC1 <;> decide]
         refine squeezeGen_loop_ct hrPos hrLe outWords hev 115 st rS stk dmS R _ (by decide)
           (by omega)
-          ((RegFile.get_set_of_ne rS1 (by decide) _).trans
-            ((RegFile.get_set_of_ne rf0 (by decide) _).trans hsp0))
-          (RegFile.get_set_same rS1 (by decide) _)
-          ((RegFile.get_set_of_ne rS1 (by decide) _).trans (RegFile.get_set_same rf0 (by decide) _))
+          (rg_get hsp0)
+          (rg_same)
+          (rg_same)
           hbuf hstk1 hdmS fun rfL stkL dmL ΔL hsfL hspL hlenL hsqzL hpresL hdmL => ?_
         -- Epilogue at `offEpi`: `lw a1, 8(sp); li a5, 1; bne a1, a5, kcFlushBase; jal saveSeedR; j
         -- kcFlushBase`
         have hstkL2 : stkL[2]'(by rw [hlenL]; decide) = BitVec.ofNat 32 op :=
           (hpresL 2 (by decide) (Or.inl ⟨by decide, by decide, by decide⟩)).trans hstk2
-        have hfLwOp : fetchAtOff (kcHeadImg isC1) offEpi = some (2, ⟨.LW .a1 ⟨.sp, .int64 8⟩⟩) := by
-          cases isC1
-          · exact fetchAtOff_c0Head 121 (by decide)
-          · exact fetchAtOff_c1Head 116 (by decide)
+        have hfLwOp : fetchAtOff (kcHeadImg isC1) offEpi = some (2, ⟨.LW .a1 ⟨.sp, .int64 8⟩⟩) :=
+          hf_head isC1, 121, 116
         have hfLi1 : fetchAtOff (kcHeadImg isC1) (offEpi + 2) =
-            some (2, ⟨.ADDI .a5 .x0 (.int64 1)⟩) := by
-          cases isC1
-          · exact fetchAtOff_c0Head 122 (by decide)
-          · exact fetchAtOff_c1Head 117 (by decide)
+            some (2, ⟨.ADDI .a5 .x0 (.int64 1)⟩) := hf_head isC1, 122, 117
         have hfBne1 : fetchAtOff (kcHeadImg isC1) (offEpi + 4) =
-            some (4, ⟨.BNE .a1 .a5 (.int64 (if isC1 then 368 else 492))⟩) := by
-          cases isC1
-          · exact fetchAtOff_c0Head 123 (by decide)
-          · exact fetchAtOff_c1Head 118 (by decide)
+            some (4, ⟨.BNE .a1 .a5 (.int64 (if isC1 then 368 else 492))⟩) := hf_head isC1, 123, 118
         let rE := (rfL.set .a1 (BitVec.ofNat 32 op)).set .a5 1#32
         have hEE : evalAutoBlock (kcHeadImg isC1) 0#32 kStkBase (kcRoBase isC1)
             (fun i _ => match i with | 0 => .stk 2 | _ => .none) 2 0 offEpi rfL stkL
             sharedRodataWords = some (offEpi + 4, rE, stkL,
               [.fetch (BitVec.ofNat 32 offEpi) 2, .load (kStkBase + 8#32) .W32,
                .fetch (BitVec.ofNat 32 (offEpi + 2)) 2]) := by
-          have hi8 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := by decide
-          have hi1 : (1 : Int64).toBitVec.setWidth 32 = 1#32 := by decide
+          have hi8 := sw32 8, 8#32
+          have hi1 := sw32 1, 1#32
           have ha8 : (kStkBase + 8#32 == kStkBase + BitVec.ofNat 32 (4 * 2)) = true := by decide
           have hlt0 : offEpi < (kcHeadImg isC1).size := by
             cases isC1 <;> simp [offEpi, kcHeadImg, c0HeadImg_size, c1HeadImg_size]
@@ -960,11 +904,10 @@ theorem keccak_squeezeGen_exec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
             ConstExpr.interp!, hi8, hi1, hspL, ha8, hlenL, hstkL2, RegFile.get_x0, BitVec.zero_add,
             ↓reduceIte, ↓reduceDIte, List.cons_append, List.nil_append, rE]
         have hspE : rE.get .sp = kStkBase :=
-          (RegFile.get_set_of_ne _ (by decide) _).trans
-            ((RegFile.get_set_of_ne rfL (by decide) _).trans hspL)
+          rg_get hspL
         have ha1E : rE.get .a1 = BitVec.ofNat 32 op :=
-          (RegFile.get_set_of_ne _ (by decide) _).trans (RegFile.get_set_same rfL (by decide) _)
-        have ha5E : rE.get .a5 = 1#32 := RegFile.get_set_same _ (by decide) _
+          rg_same
+        have ha5E : rE.get .a5 = 1#32 := rg_same
         have hsfE : KeccakLeakSafe isC1
             [.fetch (BitVec.ofNat 32 offEpi) 2, .load (kStkBase + 8#32) .W32,
              .fetch (BitVec.ofNat 32 (offEpi + 2)) 2] :=
@@ -990,15 +933,9 @@ theorem keccak_squeezeGen_exec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
           rw [show (0#32 + BitVec.ofNat 32 (offEpi + 4) + 4#32 : BitVec 32) =
               0#32 + BitVec.ofNat 32 (offEpi + 8) by cases isC1 <;> decide]
           have hfJalS : fetchAtOff (kcHeadImg isC1) (offEpi + 8) =
-              some (2, ⟨.JAL .ra (.int64 (if isC1 then 268 else 392))⟩) := by
-            cases isC1
-            · exact fetchAtOff_c0Head 124 (by decide)
-            · exact fetchAtOff_c1Head 119 (by decide)
+              some (2, ⟨.JAL .ra (.int64 (if isC1 then 268 else 392))⟩) := hf_head isC1, 124, 119
           have hfJFl : fetchAtOff (kcHeadImg isC1) (offEpi + 10) =
-              some (2, ⟨.JAL .x0 (.int64 (if isC1 then 362 else 486))⟩) := by
-            cases isC1
-            · exact fetchAtOff_c0Head 125 (by decide)
-            · exact fetchAtOff_c1Head 120 (by decide)
+              some (2, ⟨.JAL .x0 (.int64 (if isC1 then 362 else 486))⟩) := hf_head isC1, 125, 120
           refine stepSub_jal (kc_subImage_head isC1) (by decide) (kcHeadImg_fit isC1)
             (by cases isC1 <;> simp [offEpi, kcHeadImg, c0HeadImg_size, c1HeadImg_size])
             hfJalS (by cases isC1 <;> decide) ?_
@@ -1011,7 +948,7 @@ theorem keccak_squeezeGen_exec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
           refine saveSeedR_ct (kc_subImage_aux isC1) (by cases isC1 <;> decide)
             (by cases isC1 <;> decide) (by cases isC1 <;> decide)
             (by cases isC1 <;> rw [sharedRodataWords_len] <;> decide)
-            ((RegFile.get_set_of_ne rE (by decide) _).trans hspE) hlenL
+            (rg_get hspE) hlenL
             (by rw [hraJS]; cases isC1 <;> decide) hdmE fun rfF dmF hpresF hdmF => ?_
           rw [hraJS]
           refine stepSub_jal (kc_subImage_head isC1) (by decide) (kcHeadImg_fit isC1)
@@ -1023,8 +960,8 @@ theorem keccak_squeezeGen_exec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
           let stkF := copyStkRange stkL 123 235 8
           have hlenF : stkF.length = 244 := by rw [copyStkRange_length, hlenL]
           refine .done _ ⟨rfF, stkF, dmF, _, rfl, rfl, ?_, hlenF,
-            ⟨(hpresF .sp (by decide) (by decide) (by decide) (by decide)).trans
-               ((RegFile.get_set_of_ne rE (by decide) _).trans hspE),
+            ⟨(pres4 hpresF, .sp).trans
+               (rg_get hspE),
              by rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlenF]; decide),
                   Option.getD_some,
                     copyStkRange_getElem_outside stkL 123 235 8 0 (by rw [hlenL]; decide)
@@ -1058,16 +995,10 @@ theorem keccak_squeezeGen_exec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
                · simp only [hlt, ↓reduceDIte]
                  exact hpresL (123 + j) (by omega) (Or.inr ⟨by omega, Or.inr (by omega)⟩)⟩, hdmF⟩
           exact keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-            (keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-              (keccakLeakSafe_append hsfS hsfL) hsfE)
-              (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-                keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1)))
-              (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-                keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1)))
+            (kc_safe_c isC1)
               (keccakLeakSafe_of_auxCore (auxCoreLeakOk_saveSeedR (kcAuxBase isC1))))
-              (keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1)))
-              (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-                keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1))
+              (kc_safe_c isC1))
+              (kc_safe_c isC1)
         · have hneT : (rE.get .a1 != rE.get .a5) = true := by
             rw [ha1E, ha5E, bne_iff_ne]
             intro h; have hn := congrArg BitVec.toNat h
@@ -1091,10 +1022,8 @@ theorem keccak_squeezeGen_exec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
                rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlenL]; omega),
                  Option.getD_some, ite_eq_right hop1]
                exact hpresL (235 + j) (by omega) (Or.inr ⟨by omega, Or.inr (by omega)⟩)⟩, hdmE⟩
-          exact keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append hsfS hsfL) hsfE)
-            (keccakLeakSafe_cons_off0 (by cases isC1 <;> decide) <|
-              keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil isC1)))
-  refine ⟨c1, sh1, stk1, pcs, hStr, hnt1, hnp1, hpc1, (hregs1 .sp (by decide)).trans hsp1, him1,
+          exact kc_safe_c isC1)
+  refine ⟨c1, sh1, stk1, pcs, hStr, hnt1, hnp1, hpc1, (r_get hregs1, .sp, hsp1), him1,
     hstk1', hlen1, ?_, ?_, ?_, hout1, fun j hj => ?_, hfif1, hev1, hfev1⟩
   · simpa [List.getD_eq_getElem?_getD, hlen1] using h01
   · simpa [List.getD_eq_getElem?_getD, hlen1] using h41
@@ -1162,11 +1091,11 @@ private theorem hg_absorb8_loop_ct {rem : Nat} (hrem : rem ≤ 8) {st : KeccakSt
     have hEL : evalAutoBlock c0HeadImg 0#32 kStkBase (kcRoBase false)
         (fun i _ => match i with | 0 => .stk (115 + 2 * idx) | _ => .stk (115 + 2 * idx + 1))
         2 0 0x1ac rf stk sharedRodataWords = some (0x1b4, rfL, stk, trL) := by
-      have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-      have hi4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
+      have hi0 := sw32 0, 0#32
+      have hi4 := sw32 4, 4#32
       have ht1' : rf.get .t1 = kStkBase + BitVec.ofNat 32 (4 * (115 + 2 * idx)) := ht1
       have ht1L1 : rfL1.get .t1 = kStkBase + BitVec.ofNat 32 (4 * (115 + 2 * idx)) :=
-        (RegFile.get_set_of_ne rf (by decide) _).trans ht1'
+        rg_get ht1'
       have ha1 : kStkBase + BitVec.ofNat 32 (4 * (115 + 2 * idx)) + 4#32 =
           kStkBase + BitVec.ofNat 32 (4 * (115 + 2 * idx + 1)) := by
         apply BitVec.eq_of_toNat_eq; simp only [kStkBase, BitVec.toNat_add,
@@ -1177,11 +1106,7 @@ private theorem hg_absorb8_loop_ct {rem : Nat} (hrem : rem ≤ 8) {st : KeccakSt
         ConstExpr.interp!, hi0, hi4, ht1', show rf.set .a0 w0 = rfL1 from rfl, ht1L1, ha1,
         BitVec.add_zero, BitVec.zero_add, beq_self_eq_true, hlen, ↓reduceIte, ↓reduceDIte,
         List.cons_append, List.nil_append, rfL, w0, w1, trL]
-    have hsfL : KeccakLeakSafe false trL :=
-      keccakLeakSafe_cons_off (by decide) <|
-      keccakLeakSafe_cons_other (by simp) (by simp) <|
-      keccakLeakSafe_cons_off (by decide) <|
-      keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false)
+    have hsfL : KeccakLeakSafe false trL := kc_safe
     simp only [Nat.succ_ne_zero, ↓reduceIte]
     rw [show (0x01ac#32 : BitVec 32) = 0#32 + BitVec.ofNat 32 0x1ac by decide]
     refine kc_evalAuto_head (isC1 := false) hlen hdm hEL fun dmL hdmL => ?_
@@ -1193,18 +1118,13 @@ private theorem hg_absorb8_loop_ct {rem : Nat} (hrem : rem ≤ 8) {st : KeccakSt
     have hraJ : rfJ.get .ra &&& ~~~1#32 = 0x01b8#32 := by
       rw [RegFile.get_set_same rfL (by decide)]; decide
     have ha0J : rfJ.get .a0 = w0 :=
-      (RegFile.get_set_of_ne rfL (by decide) _).trans
-        ((RegFile.get_set_of_ne rfL1 (by decide) _).trans (RegFile.get_set_same rf (by decide) _))
+      rg_same
     have ha1J : rfJ.get .a1 = w1 :=
-      (RegFile.get_set_of_ne rfL (by decide) _).trans (RegFile.get_set_same rfL1 (by decide) _)
+      rg_same
     refine kc_toBiXorTp_ct (isC1 := false) (lane := ⟨idx, by omega⟩)
-      (hasBiMasks_set (hasBiMasks_set (hasBiMasks_set hmasks (by decide) (by decide) (by decide)
-        (by decide)) (by decide) (by decide) (by decide) (by decide))
-        (by decide) (by decide) (by decide) (by decide))
+      bi_masks
       hlen
-      ((RegFile.get_set_of_ne rfL (by decide) _).trans
-        ((RegFile.get_set_of_ne rfL1 (by decide) _).trans
-          ((RegFile.get_set_of_ne rf (by decide) _).trans htp)))
+      (rg_get htp)
       (by rw [hraJ]; decide) hdmL fun dmX rfX ΔX hdmX hmX hpresX hsfX => ?_
     rw [hraJ]
     let stkX := (stk.set (8 + idx) (stk[8 + idx]'(by rw [hlen]; omega) ^^^
@@ -1216,31 +1136,23 @@ private theorem hg_absorb8_loop_ct {rem : Nat} (hrem : rem ≤ 8) {st : KeccakSt
     have hbufX : HasBiBuf stkX 8 (encodeCompState (xorLane st idx w0 w1)) :=
       hasBiBuf_xorLane hbuf hstLen ⟨idx, by omega⟩ w0 w1
     have htpX : rfX.get .tp = kStkBase + BitVec.ofNat 32 (4 * (8 + idx)) :=
-      (hpresX .tp (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-        ((RegFile.get_set_of_ne rfL (by decide) _).trans
-          ((RegFile.get_set_of_ne rfL1 (by decide) _).trans
-            ((RegFile.get_set_of_ne rf (by decide) _).trans htp)))
+      (pres5 hpresX, .tp).trans
+        (rg_get htp)
     have ht1X : rfX.get .t1 = kStkBase + BitVec.ofNat 32 (4 * (115 + 2 * idx)) :=
-      (hpresX .t1 (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-        ((RegFile.get_set_of_ne rfL (by decide) _).trans
-          ((RegFile.get_set_of_ne rfL1 (by decide) _).trans
-            ((RegFile.get_set_of_ne rf (by decide) _).trans ht1)))
+      (pres5 hpresX, .t1).trans
+        (rg_get ht1)
     have ht2X : rfX.get .t2 = kStkBase + 524#32 :=
-      (hpresX .t2 (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-        ((RegFile.get_set_of_ne rfL (by decide) _).trans
-          ((RegFile.get_set_of_ne rfL1 (by decide) _).trans
-            ((RegFile.get_set_of_ne rf (by decide) _).trans ht2)))
+      (pres5 hpresX, .t2).trans
+        (rg_get ht2)
     have hspX : rfX.get .sp = kStkBase :=
-      (hpresX .sp (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-        ((RegFile.get_set_of_ne rfL (by decide) _).trans
-          ((RegFile.get_set_of_ne rfL1 (by decide) _).trans
-            ((RegFile.get_set_of_ne rf (by decide) _).trans hsp)))
+      (pres5 hpresX, .sp).trans
+        (rg_get hsp)
     let rfN1 := rfX.set .tp (kStkBase + BitVec.ofNat 32 (4 * (8 + (8 - r))))
     let rfN := rfN1.set .t1 (kStkBase + BitVec.ofNat 32 (4 * (115 + 2 * (8 - r))))
     have hEN : evalAluBlock c0HeadImg 0#32 2 0x1b8 rfX =
         some (0x1bc, rfN, [.fetch 0x1b8#32 2, .fetch 0x1ba#32 2]) := by
-      have hi4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
-      have hi8 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := by decide
+      have hi4 := sw32 4, 4#32
+      have hi8 := sw32 8, 8#32
       have haddTp : kStkBase + BitVec.ofNat 32 (4 * (8 + idx)) + 4#32 =
           kStkBase + BitVec.ofNat 32 (4 * (8 + (8 - r))) := by
         apply BitVec.eq_of_toNat_eq; simp only [kStkBase, BitVec.toNat_add,
@@ -1250,7 +1162,7 @@ private theorem hg_absorb8_loop_ct {rem : Nat} (hrem : rem ≤ 8) {st : KeccakSt
         apply BitVec.eq_of_toNat_eq; simp only [kStkBase, BitVec.toNat_add,
           BitVec.toNat_ofNat]; omega
       have ht1N1 : rfN1.get .t1 = kStkBase + BitVec.ofNat 32 (4 * (115 + 2 * idx)) :=
-        (RegFile.get_set_of_ne rfX (by decide) _).trans ht1X
+        rg_get ht1X
       simp only [evalAluBlock, c0HeadImg_size, show (0x1b8 : Nat) < 520 by decide,
         show (0x1b8 + 2 : Nat) < 520 by decide, ↓reduceIte, hfTp, hfT1, stepFlatOp,
         ConstExpr.interp!, hi4, hi8, htpX, haddTp,
@@ -1262,9 +1174,8 @@ private theorem hg_absorb8_loop_ct {rem : Nat} (hrem : rem ≤ 8) {st : KeccakSt
       (fun _ => by decide) ?_
     dsimp only
     have hcond : (rfN.get .t1 != rfN.get .t2) = !(r == 0) := by
-      rw [RegFile.get_set_same rfN1 (by decide),
-        (RegFile.get_set_of_ne rfN1 (by decide) _).trans
-          ((RegFile.get_set_of_ne rfX (by decide) _).trans ht2X)]
+      rw [RegFile.get_set_same rfN1 (by decide), RegFile.get_set_of_ne rfN1 (by decide),
+        RegFile.get_set_of_ne rfX (by decide), ht2X]
       cases r with
       | zero => decide
       | succ r' =>
@@ -1284,23 +1195,13 @@ private theorem hg_absorb8_loop_ct {rem : Nat} (hrem : rem ≤ 8) {st : KeccakSt
         (trL ++ [.fetch (0#32 + BitVec.ofNat 32 0x1b4) 4, .jump] ++ ΔX ++
           [.fetch 0x1b8#32 2, .fetch 0x1ba#32 2] ++
           [.fetch (0#32 + BitVec.ofNat 32 0x1bc) 4, .branch (!(r == 0))]) :=
-      keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-        (keccakLeakSafe_append hsfL
-          (keccakLeakSafe_cons_off0 (by decide) <|
-            keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false))) hsfX)
-        (keccakLeakSafe_cons_off (by decide) <|
-          keccakLeakSafe_cons_off (by decide) (keccakLeakSafe_nil false)))
-        (keccakLeakSafe_cons_off0 (by decide) <|
-          keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false))
+      kc_safe
     refine ih (by omega) (by rw [xorLane_length, hstLen])
-      (hasBiMasks_set (hasBiMasks_set hmX (by decide) (by decide) (by decide) (by decide))
-        (by decide) (by decide) (by decide) (by decide))
-      ((RegFile.get_set_of_ne rfN1 (by decide) _).trans
-        ((RegFile.get_set_of_ne rfX (by decide) _).trans hspX))
-      ((RegFile.get_set_of_ne rfN1 (by decide) _).trans (RegFile.get_set_same rfX (by decide) _))
-      (RegFile.get_set_same rfN1 (by decide) _)
-      ((RegFile.get_set_of_ne rfN1 (by decide) _).trans
-        ((RegFile.get_set_of_ne rfX (by decide) _).trans ht2X))
+      bi_masks
+      (rg_get hspX)
+      (rg_same)
+      (rg_same)
+      (rg_get ht2X)
       hbufX hdmX' fun rf' stk' dm' Δ' hsf' hbuf' hm' hsp' htp' hpres' hdm' => ?_
     have hfold :
         (List.range r).foldl (fun acc j =>
@@ -1348,7 +1249,7 @@ private theorem hg_absorb8_loop_ct {rem : Nat} (hrem : rem ≤ 8) {st : KeccakSt
           [.fetch (0#32 + BitVec.ofNat 32 0x1bc) 4, .branch (!(r == 0))] ++ Δ') := by
       simp [List.append_assoc]
     rw [htrEq]
-    exact hcont rf' stk' dm' _ (keccakLeakSafe_append hsfStep hsf') hbuf' hm' hsp' htp'
+    exact hcont rf' stk' dm' _ kc_safe hbuf' hm' hsp' htp'
       (fun i hi hout => (hpres' i hi hout).trans (hpresStkX i hi hout)) hdm'
 
 private theorem keccak_hThenG_phase1 {core₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -1379,7 +1280,7 @@ private theorem keccak_hThenG_phase1 {core₀ : BioCoreState} {sh₀ : BioShared
   intro hWords stHg8
   have hlen : stk.length = 244 := hbuf.stkLen
   let rf0 := core₀.toScratchRegFile
-  have hsp0 : rf0.get .sp = kStkBase := (core₀.toScratchRegFile_get_lt16 (by decide)).trans hsp
+  have hsp0 : rf0.get .sp = kStkBase := rf_bio core₀, hsp
   obtain ⟨c1, sh1, rf1, stk1, pcs1, hPh1, hnt1, hnp1, hpc1, hregs1, _, _, him1, hstk1, _,
       ⟨hm1, hsp1, htp1, hbuf1, h01, h71⟩, hfif1, hev1, hfev1⟩ :=
     keccakStream_of_ct_pred (isC1 := false) (pc₁ := 0x01c0#32)
@@ -1400,7 +1301,7 @@ private theorem keccak_hThenG_phase1 {core₀ : BioCoreState} {sh₀ : BioShared
             kcAuxBase false + 0x120#32 by decide]
         have hra0 : rfJ0.get .ra &&& ~~~1#32 = 0x0190#32 := by
           dsimp only [rfJ0]; rw [RegFile.get_set_same rf0 (by decide)]; decide
-        refine kc_permInit_ct (isC1 := false) ((RegFile.get_set_of_ne rf0 (by decide) _).trans hsp0)
+        refine kc_permInit_ct (isC1 := false) (rg_get hsp0)
           (by dsimp only [rfJ0] at hra0; rw [hra0]; decide) hbuf hdm
           fun rfP stkP dmP ΔP hbufP _ hspP _ _ htpP hgpP hpresP hsfP hdmP => ?_
         dsimp only [rfJ0] at hra0
@@ -1414,10 +1315,10 @@ private theorem keccak_hThenG_phase1 {core₀ : BioCoreState} {sh₀ : BioShared
         let rfU2 := rfU1.set .t2 (kStkBase + 48#32)
         have hEU : evalAluBlock c0HeadImg 0#32 2 0x190 rfP =
             some (0x198, rfU2, [.fetch 0x190#32 4, .fetch 0x194#32 4]) := by
-          have hi492 : (492 : Int64).toBitVec.setWidth 32 = 492#32 := by decide
-          have hi16 : (16 : Int64).toBitVec.setWidth 32 = 16#32 := by decide
+          have hi492 := sw32 492, 492#32
+          have hi16 := sw32 16, 16#32
           have htp1' : rfU1.get .tp = kStkBase + 32#32 :=
-            (RegFile.get_set_of_ne rfP (by decide) _).trans htpP
+            rg_get htpP
           have hadd : kStkBase + 32#32 + 16#32 = kStkBase + 48#32 := by decide
           simp only [evalAluBlock, c0HeadImg_size, show (0x190 : Nat) < 520 by decide,
             show (0x190 + 4 : Nat) < 520 by decide, ↓reduceIte, hf127, hf128, stepFlatOp,
@@ -1436,20 +1337,11 @@ private theorem keccak_hThenG_phase1 {core₀ : BioCoreState} {sh₀ : BioShared
           dsimp only [rfJU]; rw [RegFile.get_set_same rfU2 (by decide)]; decide
         refine kc_unpackLanes_ct (isC1 := false) (lane0 := 0) (outIdx := 123) (count := 4)
           (by decide) (by decide) (by decide) (by decide)
-          ((RegFile.get_set_of_ne rfU2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfU1 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfP (by decide) _).trans hspP)))
-          ((RegFile.get_set_of_ne rfU2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfU1 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfP (by decide) _).trans htpP)))
-          ((RegFile.get_set_of_ne rfU2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfU1 (by decide) _).trans (RegFile.get_set_same rfP (by decide)
-              _)))
-          ((RegFile.get_set_of_ne rfU2 (by decide) _).trans (RegFile.get_set_same rfU1 (by decide)
-            _))
-          ((RegFile.get_set_of_ne rfU2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfU1 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfP (by decide) _).trans hgpP)))
+          (rg_get hspP)
+          (rg_get htpP)
+          (rg_same)
+          (rg_same)
+          (rg_get hgpP)
           (by dsimp only [rfJU] at hraU; rw [hraU]; decide) hbufP hdmP
           fun rfU stkU dmU ΔU hstkU hbufU _ hspU _ _ _ _ _ hsfU hdmU => ?_
         dsimp only [rfJU] at hraU
@@ -1466,13 +1358,13 @@ private theorem keccak_hThenG_phase1 {core₀ : BioCoreState} {sh₀ : BioShared
           dsimp only [rfJR]; rw [RegFile.get_set_same rfU (by decide)]; decide
         refine resetState_ct (kc_subImage_aux false) (by decide) (by decide) (by decide)
           (by rw [sharedRodataWords_len]; decide)
-          ((RegFile.get_set_of_ne rfU (by decide) _).trans hspU) hbufU.stkLen
+          (rg_get hspU) hbufU.stkLen
           (by dsimp only [rfJR] at hraR; rw [hraR]; decide) hdmU fun rfR dmR hbufR hpresR hdmR => ?_
         dsimp only [rfJR] at hraR
         rw [hraR, show (0x019e#32 : BitVec 32) = 0#32 + BitVec.ofNat 32 0x19e by decide]
         have hspR : rfR.get .sp = kStkBase :=
           (hpresR .sp (by decide) (by decide)).trans
-            ((RegFile.get_set_of_ne rfU (by decide) _).trans hspU)
+            (rg_get hspU)
         -- `[131] 0x19e`: `jal loadBiMasks`
         have hf131 : fetchAtOff c0HeadImg 0x19e = some (2, ⟨.JAL .ra (.int64 594)⟩) :=
           fetchAtOff_c0Head 131 (by decide)
@@ -1489,8 +1381,8 @@ private theorem keccak_hThenG_phase1 {core₀ : BioCoreState} {sh₀ : BioShared
         dsimp only [rfJM] at hraM
         rw [hraM, show (0x01a0#32 : BitVec 32) = 0#32 + BitVec.ofNat 32 0x1a0 by decide]
         have hspM : rfM.get .sp = kStkBase :=
-          (hpresM .sp (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-            ((RegFile.get_set_of_ne rfR (by decide) _).trans hspR)
+          (pres5 hpresM, .sp).trans
+            (rg_get hspR)
         -- `[132..134] 0x1a0..0x1a8`: `tp := sp+32; t1 := sp+460; t2 := sp+524`
         have hf132 : fetchAtOff c0HeadImg 0x1a0 = some (4, ⟨.ADDI .tp .sp (.int64 32)⟩) :=
           fetchAtOff_c0Head 132 (by decide)
@@ -1503,13 +1395,13 @@ private theorem keccak_hThenG_phase1 {core₀ : BioCoreState} {sh₀ : BioShared
         let rfS := rfS2.set .t2 (kStkBase + 524#32)
         have hES : evalAluBlock c0HeadImg 0#32 3 0x1a0 rfM =
             some (0x1ac, rfS, [.fetch 0x1a0#32 4, .fetch 0x1a4#32 4, .fetch 0x1a8#32 4]) := by
-          have hi32 : (32 : Int64).toBitVec.setWidth 32 = 32#32 := by decide
-          have hi460 : (460 : Int64).toBitVec.setWidth 32 = 460#32 := by decide
-          have hi524 : (524 : Int64).toBitVec.setWidth 32 = 524#32 := by decide
+          have hi32 := sw32 32, 32#32
+          have hi460 := sw32 460, 460#32
+          have hi524 := sw32 524, 524#32
           have hspS1 : rfS1.get .sp = kStkBase :=
-            (RegFile.get_set_of_ne rfM (by decide) _).trans hspM
+            rg_get hspM
           have hspS2 : rfS2.get .sp = kStkBase :=
-            (RegFile.get_set_of_ne rfS1 (by decide) _).trans hspS1
+            rg_get hspS1
           simp only [evalAluBlock, c0HeadImg_size, show (0x1a0 : Nat) < 520 by decide,
             show (0x1a0 + 4 : Nat) < 520 by decide, show (0x1a0 + 4 + 4 : Nat) < 520 by decide,
             ↓reduceIte, hf132, hf133, hf134, stepFlatOp, ConstExpr.interp!, hi32, hi460, hi524,
@@ -1541,18 +1433,11 @@ private theorem keccak_hThenG_phase1 {core₀ : BioCoreState} {sh₀ : BioShared
               List.getD_eq_getElem?_getD, List.getElem?_append_right (by rw [hmLen]; omega),
               hmLen, List.getElem?_eq_getElem (by rw [hhLen]; omega), Option.getD_some]
         refine hg_absorb8_loop_ct (rem := 8) (by decide) rfl
-          (hasBiMasks_set (hasBiMasks_set (hasBiMasks_set hmM (by decide) (by decide) (by decide)
-            (by decide)) (by decide) (by decide) (by decide) (by decide))
-            (by decide) (by decide) (by decide) (by decide))
-          ((RegFile.get_set_of_ne rfS2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfS1 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfM (by decide) _).trans hspM)))
-          ((RegFile.get_set_of_ne rfS2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfS1 (by decide) _).trans (RegFile.get_set_same rfM (by decide)
-              _)))
-          ((RegFile.get_set_of_ne rfS2 (by decide) _).trans (RegFile.get_set_same rfS1 (by decide)
-            _))
-          (RegFile.get_set_same rfS2 (by decide) _) hbufR hdmM
+          bi_masks
+          (rg_get hspM)
+          (rg_same)
+          (rg_same)
+          (rg_same) hbufR hdmM
           fun rf8 stk8 dm8 Δ8 hsf8 hbuf8 hm8 hsp8 htp8 hpres8 hdm8 => ?_
         have hst8Eq : (List.range 8).foldl (fun acc j =>
             xorLane acc (0 + j) (stkR.getD (115 + 2 * (0 + j)) 0#32)
@@ -1604,26 +1489,13 @@ private theorem keccak_hThenG_phase1 {core₀ : BioCoreState} {sh₀ : BioShared
           ⟨hm8, hsp8, htp8, hbuf8', hpres07 0 (Or.inl rfl), hpres07 7 (Or.inr rfl)⟩, hdm8⟩
         exact keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
           (keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-            (keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-              (keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-                (keccakLeakSafe_nil false)
-                (keccakLeakSafe_cons_off0 (by decide) <|
-                  keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false))) hsfP)
-                (keccakLeakSafe_cons_off (by decide) <|
-                  keccakLeakSafe_cons_off (by decide) (keccakLeakSafe_nil false)))
-                (keccakLeakSafe_cons_off0 (by decide) <|
-                  keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false))) hsfU)
-                (keccakLeakSafe_cons_off0 (by decide) <|
-                  keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false)))
+            kc_safe
                 (keccakLeakSafe_of_auxCore (auxCoreLeakOk_resetState (kcAuxBase false))))
-                (keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false)))
-                (keccakLeakSafe_cons_off0 (by decide) <|
-                  keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false))) hsfM)
-                (keccakLeakSafe_cons_off (by decide) <|
-                 keccakLeakSafe_cons_off (by decide) <|
-                 keccakLeakSafe_cons_off (by decide) (keccakLeakSafe_nil false))) hsf8)
+                kc_safe)
+                kc_safe) hsfM)
+                kc_safe) hsf8)
   exact ⟨c1, sh1, stk1, pcs1, hPh1, hnt1, hnp1, hpc1, hasBiMasksBio_of_regsEq hregs1 hm1,
-    (hregs1 .sp (by decide)).trans hsp1, (hregs1 .tp (by decide)).trans htp1, him1, hstk1,
+    (r_get hregs1, .sp, hsp1), (r_get hregs1, .tp, htp1), him1, hstk1,
     hbuf1, h01, h71, hfif1, hev1, hfev1⟩
 
 /-- Execute Core 0 fused `H(ek)`-then-`G(m || H(ek))` (`0x018c#32` → `kcFlushBase false`):
@@ -1672,9 +1544,9 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
   -- Phase 2 (`0x01c0` → `kcFlushBase false`)
   let rfA := c1.toScratchRegFile
   have hmA : HasBiMasks rfA := hasBiMasks_of_bio hm1
-  have hspA : rfA.get .sp = kStkBase := (c1.toScratchRegFile_get_lt16 (by decide)).trans hsp1
+  have hspA : rfA.get .sp = kStkBase := rf_bio c1, hsp1
   have htpA : rfA.get .tp = kStkBase + 64#32 :=
-    (c1.toScratchRegFile_get_lt16 (by decide)).trans htp1
+    rf_bio c1, htp1
   obtain ⟨c2, sh2, rf2, stk2, pcs2, hPh2, hnt2, hnp2, hpc2, hregs2, _, _, him2, hstk2, hlen2,
       ⟨hsp2, h02, h42, h72, hgOut2, hseed2⟩, hfif2, hev2, hfev2⟩ :=
     keccakStream_of_ct_pred (isC1 := false) (pc₁ := kcFlushBase false)
@@ -1696,8 +1568,8 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
         let rP2 := rP1.set .a1 0#32
         have hEP : evalAluBlock c0HeadImg 0#32 2 0x1c0 rfA =
             some (0x1c6, rP2, [.fetch 0x1c0#32 4, .fetch 0x1c4#32 2]) := by
-          have hi6 : (6 : Int64).toBitVec.setWidth 32 = 6#32 := by decide
-          have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
+          have hi6 := sw32 6, 6#32
+          have hi0 := sw32 0, 0#32
           simp only [evalAluBlock, c0HeadImg_size, show (0x1c0 : Nat) < 520 by decide,
             show (0x1c0 + 4 : Nat) < 520 by decide, ↓reduceIte, hf141, hf142, stepFlatOp,
             ConstExpr.interp!, hi6, hi0, RegFile.get_x0, BitVec.zero_add,
@@ -1714,19 +1586,13 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
         have hraJ : rfJ.get .ra &&& ~~~1#32 = 0x01c8#32 := by
           dsimp only [rfJ]; rw [RegFile.get_set_same rP2 (by decide)]; decide
         have ha0J : rfJ.get .a0 = 6#32 :=
-          (RegFile.get_set_of_ne rP2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rP1 (by decide) _).trans (RegFile.get_set_same rfA (by decide)
-              _))
+          rg_same
         have ha1J : rfJ.get .a1 = 0#32 :=
-          (RegFile.get_set_of_ne rP2 (by decide) _).trans (RegFile.get_set_same rP1 (by decide) _)
+          rg_same
         refine kc_toBiXorTp_ct (isC1 := false) (lane := ⟨8, by decide⟩)
-          (hasBiMasks_set (hasBiMasks_set (hasBiMasks_set hmA (by decide) (by decide) (by decide)
-            (by decide)) (by decide) (by decide) (by decide) (by decide))
-            (by decide) (by decide) (by decide) (by decide))
+          bi_masks
           hlen1
-          ((RegFile.get_set_of_ne rP2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rP1 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfA (by decide) _).trans htpA)))
+          (rg_get htpA)
           (by dsimp only [rfJ] at hraJ; rw [hraJ]; decide) hdm
           fun dmX rfX ΔX hdmX _ hpresX hsfX => ?_
         dsimp only [rfJ] at hraJ
@@ -1740,15 +1606,11 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
         have hbufX : HasBiBuf stkX 8 (encodeCompState (xorLane stHg8 8 6#32 0#32)) :=
           hasBiBuf_xorLane hbuf1 hstHg8Len ⟨8, by decide⟩ 6#32 0#32
         have htpX : rfX.get .tp = kStkBase + 64#32 :=
-          (hpresX .tp (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-            ((RegFile.get_set_of_ne rP2 (by decide) _).trans
-              ((RegFile.get_set_of_ne rP1 (by decide) _).trans
-                ((RegFile.get_set_of_ne rfA (by decide) _).trans htpA)))
+          (pres5 hpresX, .tp).trans
+            (rg_get htpA)
         have hspX : rfX.get .sp = kStkBase :=
-          (hpresX .sp (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-            ((RegFile.get_set_of_ne rP2 (by decide) _).trans
-              ((RegFile.get_set_of_ne rP1 (by decide) _).trans
-                ((RegFile.get_set_of_ne rfA (by decide) _).trans hspA)))
+          (pres5 hpresX, .sp).trans
+            (rg_get hspA)
         -- `[144..147] 0x1c8..0x1d4`: high pad at `100(tp)` = `stk[41]`
         have hf144 : fetchAtOff c0HeadImg 0x1c8 = some (4, ⟨.LW .a5 ⟨.tp, .int64 100⟩⟩) :=
           fetchAtOff_c0Head 144 (by decide)
@@ -1768,19 +1630,16 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
             rfX stkX sharedRodataWords = some (0x1d8, rfH, stkH,
               [.fetch 0x1c8#32 4, .load (kStkBase + 164#32) .W32, .fetch 0x1cc#32 4,
                .fetch 0x1d0#32 4, .fetch 0x1d4#32 4, .store (kStkBase + 164#32) .W32]) := by
-          have hi100 : (100 : Int64).toBitVec.setWidth 32 = 100#32 := by decide
+          have hi100 := sw32 100, 100#32
           have hiLui : (524288 : Int64).toBitVec.setWidth 32 <<< 12 = 0x80000000#32 := by decide
           have ha164 : kStkBase + 64#32 + 100#32 = kStkBase + 164#32 := by decide
           have ha41 : (kStkBase + 164#32 == kStkBase + BitVec.ofNat 32 (4 * 41)) = true := by decide
           have ha52 : rfH2.get .a5 = w41 :=
-            (RegFile.get_set_of_ne rfH1 (by decide) _).trans (RegFile.get_set_same rfX (by decide)
-              _)
-          have ht02 : rfH2.get .t0 = 0x80000000#32 := RegFile.get_set_same rfH1 (by decide) _
+            rg_same
+          have ht02 : rfH2.get .t0 = 0x80000000#32 := rg_same
           have htpH : rfH.get .tp = kStkBase + 64#32 :=
-            (RegFile.get_set_of_ne rfH2 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfH1 (by decide) _).trans
-                ((RegFile.get_set_of_ne rfX (by decide) _).trans htpX))
-          have ha5H : rfH.get .a5 = w41 ^^^ 0x80000000#32 := RegFile.get_set_same rfH2 (by decide) _
+            rg_get htpX
+          have ha5H : rfH.get .a5 = w41 ^^^ 0x80000000#32 := rg_same
           simp only [evalAutoBlock, c0HeadImg_size, show (0x1c8 : Nat) < 520 by decide,
             show (0x1c8 + 4 : Nat) < 520 by decide, show (0x1c8 + 4 + 4 : Nat) < 520 by decide,
             show (0x1c8 + 4 + 4 + 4 : Nat) < 520 by decide, show (41 : Nat) < 244 by decide,
@@ -1804,10 +1663,8 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
         have hraP : rfJP.get .ra &&& ~~~1#32 = 0x01dc#32 := by
           dsimp only [rfJP]; rw [RegFile.get_set_same rfH (by decide)]; decide
         have hspH : rfH.get .sp = kStkBase :=
-          (RegFile.get_set_of_ne rfH2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfH1 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfX (by decide) _).trans hspX))
-        refine kc_permInit_ct (isC1 := false) ((RegFile.get_set_of_ne rfH (by decide) _).trans hspH)
+          rg_get hspX
+        refine kc_permInit_ct (isC1 := false) (rg_get hspH)
           (by dsimp only [rfJP] at hraP; rw [hraP]; decide) hbufH hdmH
           fun rfP stkP dmP ΔP hbufP _ hspP _ _ htpP hgpP hpresP hsfP hdmP => ?_
         dsimp only [rfJP] at hraP
@@ -1822,10 +1679,10 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
         let rfU2 := rfU1.set .t2 (kStkBase + 64#32)
         have hEU : evalAluBlock c0HeadImg 0#32 2 0x1dc rfP =
             some (0x1e4, rfU2, [.fetch 0x1dc#32 4, .fetch 0x1e0#32 4]) := by
-          have hi460 : (460 : Int64).toBitVec.setWidth 32 = 460#32 := by decide
-          have hi32 : (32 : Int64).toBitVec.setWidth 32 = 32#32 := by decide
+          have hi460 := sw32 460, 460#32
+          have hi32 := sw32 32, 32#32
           have htp1' : rfU1.get .tp = kStkBase + 32#32 :=
-            (RegFile.get_set_of_ne rfP (by decide) _).trans htpP
+            rg_get htpP
           have hadd : kStkBase + 32#32 + 32#32 = kStkBase + 64#32 := by decide
           simp only [evalAluBlock, c0HeadImg_size, show (0x1dc : Nat) < 520 by decide,
             show (0x1dc + 4 : Nat) < 520 by decide, ↓reduceIte, hf149, hf150, stepFlatOp,
@@ -1844,20 +1701,11 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
           dsimp only [rfJU]; rw [RegFile.get_set_same rfU2 (by decide)]; decide
         refine kc_unpackLanes_ct (isC1 := false) (lane0 := 0) (outIdx := 115) (count := 8)
           (by decide) (by decide) (by decide) (by decide)
-          ((RegFile.get_set_of_ne rfU2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfU1 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfP (by decide) _).trans hspP)))
-          ((RegFile.get_set_of_ne rfU2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfU1 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfP (by decide) _).trans htpP)))
-          ((RegFile.get_set_of_ne rfU2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfU1 (by decide) _).trans (RegFile.get_set_same rfP (by decide)
-              _)))
-          ((RegFile.get_set_of_ne rfU2 (by decide) _).trans (RegFile.get_set_same rfU1 (by decide)
-            _))
-          ((RegFile.get_set_of_ne rfU2 (by decide) _).trans
-            ((RegFile.get_set_of_ne rfU1 (by decide) _).trans
-              ((RegFile.get_set_of_ne rfP (by decide) _).trans hgpP)))
+          (rg_get hspP)
+          (rg_get htpP)
+          (rg_same)
+          (rg_same)
+          (rg_get hgpP)
           (by dsimp only [rfJU] at hraU; rw [hraU]; decide) hbufP hdmP
           fun rfU stkU dmU ΔU hstkU hbufU _ hspU _ _ _ _ _ hsfU hdmU => ?_
         dsimp only [rfJU] at hraU
@@ -1867,7 +1715,7 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
           fetchAtOff_c0Head 152 (by decide)
         have hENop : evalAluBlock c0HeadImg 0#32 1 0x1e8 rfU = some (0x1ec, rfU,
           [.fetch 0x1e8#32 4]) := by
-          have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
+          have hi0 := sw32 0, 0#32
           simp only [evalAluBlock, c0HeadImg_size, show (0x1e8 : Nat) < 520 by decide, ↓reduceIte,
             hf152, stepFlatOp, ConstExpr.interp!, hi0, RegFile.get_x0, BitVec.zero_add,
             RegFile.set_x0, List.cons_append, List.nil_append]
@@ -1883,15 +1731,15 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
           dsimp only [rfJS]; rw [RegFile.get_set_same rfU (by decide)]; decide
         refine saveSeedR_ct (kc_subImage_aux false) (by decide) (by decide) (by decide)
           (by rw [sharedRodataWords_len]; decide)
-          ((RegFile.get_set_of_ne rfU (by decide) _).trans hspU) hbufU.stkLen
+          (rg_get hspU) hbufU.stkLen
           (by dsimp only [rfJS] at hraS; rw [hraS]; decide) hdmU fun rfS dmS hpresS hdmS => ?_
         dsimp only [rfJS] at hraS
         rw [hraS, show (0x01ee#32 : BitVec 32) = 0#32 + BitVec.ofNat 32 0x1ee by decide]
         let stkS := copyStkRange stkU 123 235 8
         have hlenS : stkS.length = 244 := by rw [copyStkRange_length, hbufU.stkLen]
         have hspS : rfS.get .sp = kStkBase :=
-          (hpresS .sp (by decide) (by decide) (by decide) (by decide)).trans
-            ((RegFile.get_set_of_ne rfU (by decide) _).trans hspU)
+          (pres4 hpresS, .sp).trans
+            (rg_get hspU)
         have hf154 : fetchAtOff c0HeadImg 0x1ee = some (2, ⟨.ADDI .a0 .x0 (.int64 16)⟩) :=
           fetchAtOff_c0Head 154 (by decide)
         have hf155 : fetchAtOff c0HeadImg 0x1f0 = some (2, ⟨.SW .a0 ⟨.sp, .int64 16⟩⟩) :=
@@ -1902,10 +1750,10 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
             (fun i _ => match i with | 1 => .stk 4 | _ => .none) 2 0 0x1ee rfS stkS
             sharedRodataWords = some (0x1f2, rfF, stkF,
               [.fetch 0x1ee#32 2, .fetch 0x1f0#32 2, .store (kStkBase + 16#32) .W32]) := by
-          have hi16 : (16 : Int64).toBitVec.setWidth 32 = 16#32 := by decide
+          have hi16 := sw32 16, 16#32
           have ha16 : (kStkBase + 16#32 == kStkBase + BitVec.ofNat 32 (4 * 4)) = true := by decide
-          have hspF : rfF.get .sp = kStkBase := (RegFile.get_set_of_ne rfS (by decide) _).trans hspS
-          have ha0F : rfF.get .a0 = 16#32 := RegFile.get_set_same rfS (by decide) _
+          have hspF : rfF.get .sp = kStkBase := rg_get hspS
+          have ha0F : rfF.get .a0 = 16#32 := rg_same
           simp only [evalAutoBlock, c0HeadImg_size, show (0x1ee : Nat) < 520 by decide,
             show (0x1ee + 2 : Nat) < 520 by decide, show (4 : Nat) < 244 by decide,
             hf154, hf155, stepFlatOp, MemExpr.eval, ConstExpr.interp!, hi16, RegFile.get_x0,
@@ -1946,7 +1794,7 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
           · simpa [List.getD_eq_getElem?_getD, hlen1] using h01
           · simpa [List.getD_eq_getElem?_getD, hlen1] using h71
         refine .done _ ⟨rfF, stkF, dmF, _, rfl, rfl, ?_, hlenF,
-          ⟨(RegFile.get_set_of_ne rfS (by decide) _).trans hspS,
+          ⟨rg_get hspS,
            hpresF07 0 (Or.inl rfl),
            by rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlenF]; decide),
                 Option.getD_some]; simp [stkF],
@@ -1974,40 +1822,14 @@ theorem keccak_hThenG_exec {core₀ : BioCoreState} {sh₀ : BioSharedState}
              exact writeStkWords_getElem_inside _ 115 gWords (8 + j) (by rw [hgLen]; omega)
                (by rw [List.length_set, hbufP.stkLen, hgLen]; omega)⟩, hdmF⟩
         exact keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-          (keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-            (keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-              (keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-                (keccakLeakSafe_append (keccakLeakSafe_append (keccakLeakSafe_append
-                  (keccakLeakSafe_nil false)
-                  (keccakLeakSafe_cons_off (by decide) <|
-                    keccakLeakSafe_cons_off (by decide) (keccakLeakSafe_nil false)))
-                (keccakLeakSafe_cons_off0 (by decide) <|
-                  keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false))) hsfX)
-                (keccakLeakSafe_cons_off (by decide) <|
-                 keccakLeakSafe_cons_other (by simp) (by simp) <|
-                 keccakLeakSafe_cons_off (by decide) <|
-                 keccakLeakSafe_cons_off (by decide) <|
-                 keccakLeakSafe_cons_off (by decide) <|
-                 keccakLeakSafe_cons_store (by decide) (by decide) (keccakLeakSafe_nil false)))
-                (keccakLeakSafe_cons_off0 (by decide) <|
-                  keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false))) hsfP)
-                (keccakLeakSafe_cons_off (by decide) <|
-                  keccakLeakSafe_cons_off (by decide) (keccakLeakSafe_nil false)))
-                (keccakLeakSafe_cons_off0 (by decide) <|
-                  keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false))) hsfU)
-                (keccakLeakSafe_cons_off (by decide) (keccakLeakSafe_nil false)))
-                (keccakLeakSafe_cons_off0 (by decide) <|
-                  keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false)))
+          (keccakLeakSafe_append kc_safe
                 (keccakLeakSafe_of_auxCore (auxCoreLeakOk_saveSeedR (kcAuxBase false))))
-                (keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false)))
-                (keccakLeakSafe_cons_off (by decide) <|
-                 keccakLeakSafe_cons_off (by decide) <|
-                 keccakLeakSafe_cons_store (by decide) (by decide) (keccakLeakSafe_nil false)))
-                (keccakLeakSafe_cons_off0 (by decide) <|
-                  keccakLeakSafe_cons_other (by simp) (by simp) (keccakLeakSafe_nil false)))
+                kc_safe)
+                kc_safe)
+                kc_safe)
   have htr := hPh1.trans hPh2
   simp only [List.append_nil] at htr
-  refine ⟨c2, sh2, stk2, _, htr, hnt2, hnp2, hpc2, (hregs2 .sp (by decide)).trans hsp2, him2,
+  refine ⟨c2, sh2, stk2, _, htr, hnt2, hnp2, hpc2, (r_get hregs2, .sp, hsp2), him2,
     hstk2, hlen2, ?_, ?_, ?_, hgOut2, fun j hj => ?_, hfif2.trans hfif1, hev2.trans hev1,
     hfev2.trans hfev1⟩
   · simpa [List.getD_eq_getElem?_getD, hlen2] using h02

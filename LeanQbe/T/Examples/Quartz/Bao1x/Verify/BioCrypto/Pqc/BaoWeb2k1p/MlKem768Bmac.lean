@@ -293,14 +293,21 @@ theorem c2InnerProd16Prog_sound (scaleMode : Bool) {a0 a1 a2 b0 b1 b2 : Poly}
     · cases sc
       · simp only [Bool.false_eq_true, ↓reduceIte, hRed, hAcc]
       · simp only [↓reduceIte, show ¬(136 ≤ 3 ∧ 3 < 264) by decide, hRed, hAcc]
+  have hLoadDisp : ∀ (s : Fin 392 → BitVec 32) {a : Poly} (haL : a.length = mlkemN)
+      (ha : ∀ k < mlkemN, a.getD k 0 < mlkemQ) (arg : BitVec 32),
+      let s1 := (c2LoadPolyCmd true a).nextStack s 0#30 0#30
+      let s1D := c2DispatchStack s1 arg 0#30
+      (c2LoadPolyCmd true a).valid s ∧ (c2LoadPolyCmd true a).outStream s 0#30 = [] ∧
+      C2BufCanon s1D true ∧ c2Poly s1D true = a ∧
+      s1 ⟨3, by decide⟩ = s ⟨3, by decide⟩ := fun s {a} haL ha arg =>
+    let hL := c2LoadPolyCmd_sound (buf := true) haL ha s
+    let hP := c2Dispatch_preserves_buf _ arg 0#30 true
+    ⟨hL.1, hL.2.1, c2BufCanon_of_stack_eq hP hL.2.2.1,
+     (c2Poly_eq_of_stack_eq hP).trans hL.2.2.2.1, hL.2.2.2.2.2.2⟩
   -- Term 0
-  have hL0 := c2LoadPolyCmd_sound (buf := true) ha0L ha0 st
+  have ⟨hL0V, hL0O, h1Dc, h1Dp, hL0S3⟩ := hLoadDisp st ha0L ha0 8#32
   let st1 := (c2LoadPolyCmd true a0).nextStack st 0#30 0#30
   let st1D := c2DispatchStack st1 8#32 0#30
-  have h1Dc : C2BufCanon st1D true :=
-    c2BufCanon_of_stack_eq (c2Dispatch_preserves_buf st1 8#32 0#30 true) hL0.2.2.1
-  have h1Dp : c2Poly st1D true = a0 :=
-    (c2Poly_eq_of_stack_eq (c2Dispatch_preserves_buf st1 8#32 0#30 true)).trans hL0.2.2.2.1
   obtain ⟨hb0Eq, hb0Map⟩ := packPolyWords_bCoeffs b0 hb0L hb0
   have hB0S := swarCmdBmac_sound false false false (bc b0) st1D
     (bmac_noOvf_of_bound (prevBound := 0) (by decide) h1Dc hb0 hb0Eq (fun h => nomatch h))
@@ -325,13 +332,9 @@ theorem c2InnerProd16Prog_sound (scaleMode : Bool) {a0 a1 a2 b0 b1 b2 : Poly}
     have hm := hB0S.1 k hk
     rwa [h1Dp, hb0Map] at hm
   -- Term 1
-  have hL1 := c2LoadPolyCmd_sound (buf := true) ha1L ha1 st2
+  have ⟨hL1V, hL1O, h3Dc, h3Dp, hL1S3⟩ := hLoadDisp st2 ha1L ha1 9#32
   let st3 := (c2LoadPolyCmd true a1).nextStack st2 0#30 0#30
   let st3D := c2DispatchStack st3 9#32 0#30
-  have h3Dc : C2BufCanon st3D true :=
-    c2BufCanon_of_stack_eq (c2Dispatch_preserves_buf st3 9#32 0#30 true) hL1.2.2.1
-  have h3Dp : c2Poly st3D true = a1 :=
-    (c2Poly_eq_of_stack_eq (c2Dispatch_preserves_buf st3 9#32 0#30 true)).trans hL1.2.2.2.1
   obtain ⟨hb1Eq, hb1Map⟩ := packPolyWords_bCoeffs b1 hb1L hb1
   have hB1S := swarCmdBmac_sound true false false (bc b1) st3D
     (bmac_noOvf_of_bound (prevBound := 23000000) (by decide) h3Dc hb1 hb1Eq
@@ -348,10 +351,8 @@ theorem c2InnerProd16Prog_sound (scaleMode : Bool) {a0 a1 a2 b0 b1 b2 : Poly}
       (st4 ⟨136 + k, by unfold mlkemN at hk; omega⟩).toNat < 46000000 := fun k hk => by
     rw [hSt4Eq k hk]
     exact bmacAcc_step_bound (prevBound := 23000000) (by decide) h3Dc hb1 hb1Eq
-      (fun _ k' hk' => by
-        dsimp only [st3D, st3]
-        rw [hLoadAcc _ _ _ k' hk']
-        exact hSt2Bd k' hk') k hk
+      (fun _ k' hk' => by rw [hLoadAcc _ _ _ k' hk']; exact hSt2Bd k' hk')
+      k hk
   have hSt4Mod : ∀ k (hk : k < mlkemN),
       (st4 ⟨136 + k, by unfold mlkemN at hk; omega⟩).toNat % mlkemQ =
         (polyAdd (multiplyNTTs a0 b0) (multiplyNTTs a1 b1)).getD k 0 % mlkemQ := fun k hk => by
@@ -367,14 +368,10 @@ theorem c2InnerProd16Prog_sound (scaleMode : Bool) {a0 a1 a2 b0 b1 b2 : Poly}
       hSt2Mod k hk, ← Nat.add_mod]
     simp [List.getD_eq_getElem?_getD]
   -- Term 2
-  have hL2 := c2LoadPolyCmd_sound (buf := true) ha2L ha2 st4
-  let st5 := (c2LoadPolyCmd true a2).nextStack st4 0#30 0#30
   let arg2 : BitVec 32 := if scaleMode then 42#32 else 10#32
+  have ⟨hL2V, hL2O, h5Dc, h5Dp, hL2S3⟩ := hLoadDisp st4 ha2L ha2 arg2
+  let st5 := (c2LoadPolyCmd true a2).nextStack st4 0#30 0#30
   let st5D := c2DispatchStack st5 arg2 0#30
-  have h5Dc : C2BufCanon st5D true :=
-    c2BufCanon_of_stack_eq (c2Dispatch_preserves_buf st5 arg2 0#30 true) hL2.2.2.1
-  have h5Dp : c2Poly st5D true = a2 :=
-    (c2Poly_eq_of_stack_eq (c2Dispatch_preserves_buf st5 arg2 0#30 true)).trans hL2.2.2.2.1
   obtain ⟨hb2Eq, hb2Map⟩ := packPolyWords_bCoeffs b2 hb2L hb2
   have hB2S := (swarCmdBmac_sound true true scaleMode (bc b2) st5D
     (bmac_noOvf_of_bound (prevBound := 46000000) (by decide) h5Dc hb2 hb2Eq
@@ -458,17 +455,17 @@ theorem c2InnerProd16Prog_sound (scaleMode : Bool) {a0 a1 a2 b0 b1 b2 : Poly}
   have hFlagEq : st' ⟨3, by decide⟩ = st ⟨3, by decide⟩ := by
     rw [hSt'Eq, c2RecCycStack_eq_of_gt2 _ _ (by decide), hBmacSlot3]
     dsimp only [st5D, st5]
-    rw [c2Dispatch_eq_of_ne (by decide) (by decide), hL2.2.2.2.2.2.2]
+    rw [c2Dispatch_eq_of_ne (by decide) (by decide), hL2S3]
     dsimp only [st4, Core2Cmd.nextStack, Core2Cmd.argWord]
     rw [c2RecCycStack_eq_of_gt2 _ _ (by decide), hBmacSlot3]
     dsimp only [st3D, st3]
-    rw [c2Dispatch_eq_of_ne (by decide) (by decide), hL1.2.2.2.2.2.2]
+    rw [c2Dispatch_eq_of_ne (by decide) (by decide), hL1S3]
     dsimp only [st2, Core2Cmd.nextStack, Core2Cmd.argWord]
     rw [c2RecCycStack_eq_of_gt2 _ _ (by decide), hBmacSlot3]
     dsimp only [st1D, st1]
-    rw [c2Dispatch_eq_of_ne (by decide) (by decide), hL0.2.2.2.2.2.2]
+    rw [c2Dispatch_eq_of_ne (by decide) (by decide), hL0S3]
   have hValAll : Core2ProgValid prog st := by
-    refine ⟨hL0.1, ⟨?_, ⟨hL1.1, ⟨?_, ⟨hL2.1, ⟨?_, trivial⟩⟩⟩⟩⟩⟩
+    refine ⟨hL0V, ⟨?_, ⟨hL1V, ⟨?_, ⟨hL2V, ⟨?_, trivial⟩⟩⟩⟩⟩⟩
     · dsimp only [Core2Cmd.valid, Core2Cmd.argWord]
       exact ⟨by decide, packPolyWords_length b0, by decide⟩
     · dsimp only [Core2Cmd.valid, Core2Cmd.argWord]

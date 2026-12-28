@@ -25,6 +25,31 @@ open Kraken.RISCV.CT
 open LeanQbe.T.Examples.BoringSsl.Ref.MlKem768
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
+
+local macro "sw32 " n:term "," m:term : term =>
+  `(show ($n : Int64).toBitVec.setWidth 32 = $m by decide)
+
+local macro "r_get " hr:term "," r:term "," h:term : term =>
+  `(($hr $r (by decide)).trans $h)
+
+local macro "rg_same" : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0]))
+
+local macro "rg_get " h:term : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0])
+    first | done | exact $h)
+
+local macro "pres5 " h:term "," r:term : term =>
+  `($h $r (by decide) (by decide) (by decide) (by decide) (by decide))
+
 @[expose] public section
 
 private theorem squeezeBlock168_eq_chunks (st : KeccakState) :
@@ -121,11 +146,11 @@ private theorem sampNtt_scan24_tail_ct {auxBase roBase : BitVec 32} {stP : Kecca
       (fun k _ => if k == 0 then .stk 3 else .none) 3 0 0xb8 rfS2 stkS2 sharedRodataWords =
       some (0xc0, rfS3, stkS3, ΔE3) := by
     have hlen2 := hpS2.stkLen
-    have h12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := by decide
-    have h112 : (112 : Int64).toBitVec.setWidth 32 = 112#32 := by decide
-    have h4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
+    have h12 := sw32 12, 12#32
+    have h112 := sw32 112, 112#32
+    have h4 := sw32 4, 4#32
     have ha5s : (rfS2.set .a5 (kStkBase + 112#32)).get .a5 = kStkBase + 112#32 :=
-      RegFile.get_set_same rfS2 (by decide) _
+      rg_same
     have h116 : kStkBase + 112#32 + 4#32 = kStkBase + 116#32 := by decide
     have hsp12 : (kStkBase + 12#32 == kStkBase + BitVec.ofNat 32 (4 * 3)) = true := by decide
     simp only [evalAutoBlock, hszS, show (0xb8 : Nat) < 220 by decide,
@@ -140,9 +165,9 @@ private theorem sampNtt_scan24_tail_ct {auxBase roBase : BitVec 32} {stP : Kecca
     dsimp only [rfS3]
     rw [RegFile.get_set_of_ne _ hr.symm, RegFile.get_set_of_ne _ hr.symm]
   have htpS3 : rfS3.get .tp = kStkBase + BitVec.ofNat 32 (4 * (8 + 3 * c + 3)) :=
-    (hrfS3_keep .tp (by decide)).trans htpS2
+    (r_get hrfS3_keep, .tp, htpS2)
   have hgpS3 : rfS3.get .gp = 0x00121106#32 >>> (3 * c + 3) :=
-    (hrfS3_keep .gp (by decide)).trans hgpS2
+    (r_get hrfS3_keep, .gp, hgpS2)
   have hbufS3 : HasBiBuf stkS3 8 (encodeCompState stP) :=
     ⟨by rw [List.length_set, hpS2.stkLen], by decide,
      fun i => by dsimp only [stkS3]; rw [List.getElem_set_ne (by omega)]; exact hbufS2.evenOk i,
@@ -169,7 +194,7 @@ private theorem sampNtt_scan24_tail_ct {auxBase roBase : BitVec 32} {stP : Kecca
   refine stepReloc_bne halAux (by rw [hszS]; exact hfitS) (by rw [hszS]; decide) hfBneTp
     (fun _ => by rw [hBack3l]; exact even_add_const auxBase 0x14 halAux (by omega) (by decide)) ?_
   dsimp only
-  have ha5S3 : rfS3.get .a5 = kStkBase + 116#32 := RegFile.get_set_same _ (by decide) _
+  have ha5S3 : rfS3.get .a5 = kStkBase + 116#32 := rg_same
   have h0S3 : stkS3[0]'(by rw [hpS3.stkLen]; omega) = stk[0]'(by rw [hstkLen0]; omega) := by
     dsimp only [stkS3]; rw [List.getElem_set_ne (by decide)]; exact h0S2
   have h3S3 : stkS3[3]'(by rw [hpS3.stkLen]; omega) =
@@ -200,7 +225,7 @@ private theorem sampNtt_scan24_tail_ct {auxBase roBase : BitVec 32} {stP : Kecca
         (auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide)
           (auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase))),
       by simp only [List.append_assoc], rfl, hbufS3, hpS3,
-      (hrfS3_keep .sp (by decide)).trans hspS2, (hrfS3_keep .s1 (by decide)).trans hs1S2,
+      (r_get hrfS3_keep, .sp, hspS2), r_get hrfS3_keep, .s1, hs1S2,
       htpS3, hgpS3, h0S3, h3S3, h4S3, h7S3, hdmS3, rfl⟩
   | succ remC'' =>
     have hneT : (rfS3.get .tp != rfS3.get .a5) = true := by
@@ -220,7 +245,7 @@ private theorem sampNtt_scan24_tail_ct {auxBase roBase : BitVec 32} {stP : Kecca
         (auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide)
           (auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase))),
       by simp only [List.append_assoc], rfl, hbufS3, hpS3,
-      (hrfS3_keep .sp (by decide)).trans hspS2, (hrfS3_keep .s1 (by decide)).trans hs1S2,
+      (r_get hrfS3_keep, .sp, hspS2), r_get hrfS3_keep, .s1, hs1S2,
       htpS3, hgpS3, h0S3, h3S3, h4S3, h7S3, hdmS3, rfl⟩
 
 /-- Helper executing the 2×12B scan (`+0x20..+0xc8`) for one 3-lane chunk `c` (`remC' = 6 - c`). -/
@@ -324,18 +349,18 @@ private theorem sampNtt_scan24_ct {auxBase roBase : BitVec 32} {stP : KeccakStat
       (fun k _ => if k == 2 then .stk 3 else .none) 7 0 0x20 rfU stkU sharedRodataWords =
       some (0x30, rfS0, stkU, ΔS0) := by
     have hlenU := hbufU.stkLen
-    have h240 : (240 : Int64).toBitVec.setWidth 32 = 240#32 := by decide
-    have h264 : (264 : Int64).toBitVec.setWidth 32 = 264#32 := by decide
-    have h12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := by decide
-    have h1 : (1 : Int64).toBitVec.setWidth 32 = 1#32 := by decide
+    have h240 := sw32 240, 240#32
+    have h264 := sw32 264, 264#32
+    have h12 := sw32 12, 12#32
+    have h1 := sw32 1, 1#32
     have hm767 : (-767 : Int64).toBitVec.setWidth 32 = (-767#32 : BitVec 32) := by decide
     have hm1 : (-1 : Int64).toBitVec.setWidth 32 = (-1#32 : BitVec 32) := by decide
     have hqAdd : (1#32 <<< 12) + (-767#32 : BitVec 32) = BitVec.ofNat 32 mlkemQ := by decide
     have hfAdd : (1#32 <<< 12) + (-1#32 : BitVec 32) = 0xfff#32 := by decide
-    have hr1sp : r1.get .sp = kStkBase := (RegFile.get_set_of_ne rfU (by decide) _).trans hspU
-    have hr2sp : r2.get .sp = kStkBase := (RegFile.get_set_of_ne r1 (by decide) _).trans hr1sp
-    have hr4a4 : r4.get .a4 = 1#32 <<< 12 := RegFile.get_set_same r3 (by decide) _
-    have hr6x27 : r6.get .x27 = 1#32 <<< 12 := RegFile.get_set_same r5 (by decide) _
+    have hr1sp : r1.get .sp = kStkBase := rg_get hspU
+    have hr2sp : r2.get .sp = kStkBase := rg_get hr1sp
+    have hr4a4 : r4.get .a4 = 1#32 <<< 12 := rg_same
+    have hr6x27 : r6.get .x27 = 1#32 <<< 12 := rg_same
     have hsp12 : (kStkBase + 12#32 == kStkBase + BitVec.ofNat 32 (4 * 3)) = true := by decide
     simp only [evalAutoBlock, hszS, show (0x20 : Nat) < 220 by decide,
       show (0x20 + 2 : Nat) < 220 by decide, show (0x20 + 2 + 2 : Nat) < 220 by decide,
@@ -376,20 +401,11 @@ private theorem sampNtt_scan24_ct {auxBase roBase : BitVec 32} {stP : KeccakStat
   have hW1 : stkU[61]'(by rw [hpU.stkLen]; omega) = w1 := hW 1 (by decide)
   have hW2 : stkU[62]'(by rw [hpU.stkLen]; omega) = w2 := hW 2 (by decide)
   refine sampScan12_ct (inIdx := 60) halAux hfitS halRo hfitRo (by decide) (by decide) hpU
-    (by dsimp only [rfS0, r6, r5, r4, r3, r2, r1]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_same _ (by decide)])
-    ((hrfS0_keep .s1 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hs1U)
-    (by dsimp only [rfS0, r6, r5, r4, r3, r2, r1]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_same _ (by decide)])
-    (by dsimp only [rfS0, r6, r5, r4, r3, r2, r1]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_same _ (by decide)])
-    (RegFile.get_set_same _ (by decide) _) hdmS0
+    (rg_same)
+    ((pres5 hrfS0_keep, .s1).trans hs1U)
+    (rg_same)
+    (rg_same)
+    (rg_same) hdmS0
     fun rfS1 stkS1 dmS1 ΔS1 hokS1 hpS1 ha0S1 hs1S1 ha2S1 ha4S1 hx27S1 hfrS1 hprS1 hdmS1 => ?_
   rw [hW0, hW1, hW2] at hpS1 hs1S1 ha2S1
   have hExitTgt : auxBase + 0xb0#32 + (184 : Int64).toBitVec.setWidth 32 = auxBase + 0x168#32 := by
@@ -418,7 +434,7 @@ private theorem sampNtt_scan24_ct {auxBase roBase : BitVec 32} {stP : KeccakStat
       by simp only [List.append_assoc], Or.inl ⟨rfl, hpS1.stkLen, ?_, ?_, ?_, ?_, ?_, hdmS1, rfl⟩⟩
     · rw [hfrS1 .sp (by decide) (by decide) (by decide) (by decide) (by decide)
           (by decide) (by decide) (by decide) (by decide)]
-      exact (hrfS0_keep .sp (by decide) (by decide) (by decide) (by decide) (by decide)).trans hspU
+      exact (pres5 hrfS0_keep, .sp).trans hspU
     · exact (hprS1 0 (by omega) (Or.inl (by omega))).trans h0U
     · exact (hprS1 4 (by omega) (Or.inl (by omega))).trans h4U
     · exact (hprS1 7 (by omega) (Or.inl (by omega))).trans h7U
@@ -463,7 +479,7 @@ private theorem sampNtt_scan24_ct {auxBase roBase : BitVec 32} {stP : KeccakStat
           (by decide) (by decide) (by decide) (by decide),
         hfrS1 .sp (by decide) (by decide) (by decide) (by decide) (by decide)
           (by decide) (by decide) (by decide) (by decide)]
-      exact (hrfS0_keep .sp (by decide) (by decide) (by decide) (by decide) (by decide)).trans hspU
+      exact (pres5 hrfS0_keep, .sp).trans hspU
     have hokMid : AuxCoreLeakOk auxBase
         (ΔS0 ++ ΔS1 ++ [.fetch (auxBase + 0xb0#32) 4, .branch false] ++
          [.fetch (auxBase + 0xb4#32) 4, .branch true] ++ ΔS2) :=
@@ -531,14 +547,14 @@ private theorem sampNtt_scan24_ct {auxBase roBase : BitVec 32} {stP : KeccakStat
             (by decide) (by decide) (by decide) (by decide),
           hfrS1 .tp (by decide) (by decide) (by decide) (by decide) (by decide)
             (by decide) (by decide) (by decide) (by decide)]
-        exact (hrfS0_keep .tp (by decide) (by decide) (by decide) (by decide) (by decide)).trans
+        exact (pres5 hrfS0_keep, .tp).trans
           htpU
       have hgpS2 : rfS2.get .gp = 0x00121106#32 >>> (3 * c + 3) := by
         rw [hfrS2 .gp (by decide) (by decide) (by decide) (by decide) (by decide)
             (by decide) (by decide) (by decide) (by decide),
           hfrS1 .gp (by decide) (by decide) (by decide) (by decide) (by decide)
             (by decide) (by decide) (by decide) (by decide)]
-        exact (hrfS0_keep .gp (by decide) (by decide) (by decide) (by decide) (by decide)).trans
+        exact (pres5 hrfS0_keep, .gp).trans
           hgpU
       have h0S2 := (hprS2 0 (by omega) (Or.inl (by omega))).trans <|
         (hprS1 0 (by omega) (Or.inl (by omega))).trans h0U
@@ -641,17 +657,15 @@ theorem sampNtt_ct {img : ByteArray} {auxBase : BitVec 32} {st0 : KeccakState}
     have hEvalP : evalAutoBlock sampNttImg auxBase kStkBase roBase hHintP 5 0 0
         rf stk sharedRodataWords = some (16, rfP, stkP, ΔP) := by
       have hlen := hbuf.stkLen
-      have h460 : (460 : Int64).toBitVec.setWidth 32 = 460#32 := by decide
-      have h12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := by decide
-      have h256 : (256 : Int64).toBitVec.setWidth 32 = 256#32 := by decide
-      have h128 : (128 : Int64).toBitVec.setWidth 32 = 128#32 := by decide
-      have h16 : (16 : Int64).toBitVec.setWidth 32 = 16#32 := by decide
-      have hrp1sp : rp1.get .sp = kStkBase := (RegFile.get_set_of_ne rf (by decide) _).trans hsp
-      have hrp1a0 : rp1.get .a0 = kStkBase + 460#32 := RegFile.get_set_same rf (by decide) _
-      have hrpPsp : rfP.get .sp = kStkBase := by
-        dsimp only [rfP, rp2]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hrp1sp
-      have hrpPa0 : rfP.get .a0 = 128#32 := RegFile.get_set_same rp2 (by decide) _
+      have h460 := sw32 460, 460#32
+      have h12 := sw32 12, 12#32
+      have h256 := sw32 256, 256#32
+      have h128 := sw32 128, 128#32
+      have h16 := sw32 16, 16#32
+      have hrp1sp : rp1.get .sp = kStkBase := rg_get hsp
+      have hrp1a0 : rp1.get .a0 = kStkBase + 460#32 := rg_same
+      have hrpPsp : rfP.get .sp = kStkBase := rg_get hrp1sp
+      have hrpPa0 : rfP.get .a0 = 128#32 := rg_same
       have hsp12 : (kStkBase + 12#32 == kStkBase + BitVec.ofNat 32 (4 * 3)) = true := by decide
       have hsp16 : (kStkBase + 16#32 == kStkBase + BitVec.ofNat 32 (4 * 4)) = true := by decide
       simp only [evalAutoBlock, hszS, show (0 : Nat) < 220 by decide,
@@ -728,7 +742,7 @@ theorem sampNtt_ct {img : ByteArray} {auxBase : BitVec 32} {st0 : KeccakState}
         rw [RegFile.get_set_same _ (by decide)]
         exact even_and_not1 _ (even_add_const auxBase 0x14 halAux (by omega) (by decide))
       refine permInit_ct haux hcore halAux hfitAux
-        (by rw [RegFile.get_set_of_ne _ (by decide)]; exact hspC)
+        (rg_get hspC)
         (by rw [hretP]; exact even_add_const auxBase 0x14 halAux (by omega) (by decide))
         hbufC hdmC fun rf1 stk1 dm1 hbuf1 _ hsp1 _ hs1_1 htp1 hgp1 hpres1 hdm1 => ?_
       rw [hretP, List.append_assoc, List.append_assoc]
@@ -741,7 +755,7 @@ theorem sampNtt_ct {img : ByteArray} {auxBase : BitVec 32} {st0 : KeccakState}
           (auxCoreLeakOk_append (auxCoreLeakOk_permInit auxBase)
             (auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)))
       have hs1_1' : rf1.get .s1 = BitVec.ofNat 32 (mlkemN - accCur.length) :=
-        hs1_1.trans ((RegFile.get_set_of_ne rfCur (by decide) _).trans hs1C)
+        hs1_1.trans (rg_get hs1C)
       have hp1 : HasSampledPrefix stk1 accCur :=
         ⟨hbuf1.stkLen, hpC.accLe, fun i hi => by
           rw [← hpC.halfOk i hi]; unfold getHalfInStk
@@ -807,8 +821,8 @@ theorem sampNtt_ct {img : ByteArray} {auxBase : BitVec 32} {st0 : KeccakState}
             have hEvalU0 : evalAluBlock sampNttImg auxBase 2 0x14 rfK =
                 some (0x1c, rfU0a, [.fetch (auxBase + 0x14#32) 4, .fetch (auxBase + 0x18#32) 4]) :=
                   by
-              have hi240 : (240 : Int64).toBitVec.setWidth 32 = 240#32 := by decide
-              have hi12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := by decide
+              have hi240 := sw32 240, 240#32
+              have hi12 := sw32 12, 12#32
               have ht2v : (rfK.set .t1 (kStkBase + 240#32)).get .tp + 12#32 =
                   kStkBase + BitVec.ofNat 32 (4 * (8 + 3 * c + 3)) := by
                 rw [RegFile.get_set_of_ne _ (by decide), htpK, BitVec.add_assoc, ← BitVec.ofNat_add]
@@ -831,23 +845,15 @@ theorem sampNtt_ct {img : ByteArray} {auxBase : BitVec 32} {st0 : KeccakState}
           refine eventually_bind (eventually_byteStepCT_subimage hsubS hStepU0) fun _ heq => ?_
           rw [heq]
           have hretU : (rfU0.get .ra &&& ~~~1#32) = auxBase + 0x20#32 := by
-            dsimp only [rfU0]; rw [RegFile.get_set_same _ (by decide)]
+            rw [RegFile.get_set_same _ (by decide)]
             exact even_and_not1 _ (even_add_const auxBase 0x20 halAux (by omega) (by decide))
           refine unpackLanes_ct (lane0 := 3 * c) (outIdx := 60) (count := 3)
             haux hcore halAux hfitAux (by decide) (by omega) (by decide) (by decide)
-            (by dsimp only [rfU0]; rw [RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide),
-                  RegFile.get_set_of_ne _ (by decide)]; exact hspK)
-            (by dsimp only [rfU0]; rw [RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide),
-                  RegFile.get_set_of_ne _ (by decide)]; exact htpK)
-            (by dsimp only [rfU0]; rw [RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)])
-            (by dsimp only [rfU0]; rw [RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_same _ (by decide)])
-            (by dsimp only [rfU0]; rw [RegFile.get_set_of_ne _ (by decide),
-                RegFile.get_set_of_ne _ (by decide),
-                  RegFile.get_set_of_ne _ (by decide)]; exact hgpK)
+            (rg_get hspK)
+            (rg_get htpK)
+            (rg_same)
+            (rg_same)
+            (rg_get hgpK)
             (by rw [hretU]; exact even_add_const auxBase 0x20 halAux (by omega) (by decide))
             hbufK hdmK fun rfU stkU dmU hstkU hbufU _ hspU hs1U htpU _ hgpU _ hdmU => ?_
           rw [hretU]
@@ -965,9 +971,7 @@ theorem sampNtt_ct {img : ByteArray} {auxBase : BitVec 32} {st0 : KeccakState}
        dsimp only [stkP]
        rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]; exact hbuf.oddOk i⟩
     (hasSampledPrefix_nil (by simp [stkP, hbuf.stkLen]))
-    (by dsimp only [rfP, rp2, rp1]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide)]; exact hsp)
+    (rg_get hsp)
     (by dsimp only [rfP, rp2]
         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]; rfl)
     (by dsimp only [stkP]; rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide)])

@@ -299,8 +299,7 @@ theorem ecdsa3Finalize_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid �
   have hStayEq : ∀ (c : CoreId), s.coreEnabled.get c = true →
       (stepCore c (s.cores.get c) s.shared env).1 = s.cores.get c →
       (stepCore c (s.cores.get c) s.shared env).2.1 = s.shared →
-      (stepSystem s (.coreStep c clk)).1 = s := by
-    intro c hen h1 h2
+      (stepSystem s (.coreStep c clk)).1 = s := fun c hen h1 h2 => by
     unfold stepSystem
     simp only [hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     change { s with
@@ -314,13 +313,24 @@ theorem ecdsa3Finalize_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid �
       bioStepMemAddr? c (s.cores.get c) s.shared env = none →
       (stepCore c (s.cores.get c) s.shared env).2.2 = .stepped →
       bioCoreObs c s clk =
-        ecdsa3FinalizeExpectedObs c (s.cores.get c).trapped (s.cores.get c).pc := by
-    intro c hc0 hen hmem hst
-    unfold bioCoreObs
-    simp only [hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ecdsa3FinalizeExpectedObs, hc0]
-    change BioObsEvent.mk _ (bioStepMemAddr? c (s.cores.get c) s.shared env)
-      (stepCore c (s.cores.get c) s.shared env).2.2 = _
-    rw [hmem, hst]
+        ecdsa3FinalizeExpectedObs c (s.cores.get c).trapped (s.cores.get c).pc :=
+    fun c hc0 hen hmem hst => by
+      unfold bioCoreObs
+      simp only [hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ecdsa3FinalizeExpectedObs, hc0]
+      change BioObsEvent.mk _ (bioStepMemAddr? c (s.cores.get c) s.shared env)
+        (stepCore c (s.cores.get c) s.shared env).2.2 = _
+      rw [hmem, hst]
+  have hC2Inv : ∀ (c2' : BioCoreState) (sh' : BioSharedState),
+      sh'.imems = s.shared.imems → c2'.pendingWb = none → c2'.trapped = false →
+      (c2'.pc = 0x099c#32 ∨ (c2'.pc = 0x099e#32 ∧ c2'.regs.get .x13 = 16#32) ∨
+       (c2'.pc = 0x09a0#32 ∧ (sh'.eventBits &&& 16#24) = 16#24)) →
+      Ecdsa3FinalizeInv012 { s with cores := s.cores.set 2 c2', shared := sh' } :=
+    fun c2' sh' himEq hp2' ht2' hc2' =>
+      ⟨he0, he1, he2, himEq ▸ him,
+       by simp [Vec4.get_set_of_ne, h0p], by simp [Vec4.get_set_of_ne, h0pc],
+       by simp [Vec4.get_set_of_ne, h1p], by simp [Vec4.get_set_of_ne, h1t],
+       by simp [Vec4.get_set_of_ne, h1pc], by simp [Vec4.get_set_same, hp2'],
+       by simp [Vec4.get_set_same, ht2'], by simpa [Vec4.get_set_same] using hc2'⟩
   rcases ecdsa3_coreId_four_cases cid with rfl | rfl | rfl | rfl
   · cases ht0 : (s.cores.get 0).trapped with
     | true =>
@@ -330,34 +340,21 @@ theorem ecdsa3Finalize_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid �
         hStayEq 0 he0 (by rw [hstep]) (by rw [hstep])
       refine ⟨by simp [Core012ConfinedAt, ht0],
         by simp [NoQuantumAccess, isWaitingQuantum, stepCore, ht0],
-        by
-          rw [hsys]
-          exact hIOrig,
-        by
-          rw [hsys]
-          exact .refl s,
-        by
-          rw [hsys]
-          exact Nat.le_refl _,
-        fun _ h => Bool.noConfusion h,
-        fun h => absurd h (by decide), ?_,
-        by
-          rw [hsys]
-          simp [ecdsa3FinalizeNextCtrl, ht0],
-        fun _ _ => by rw [hsys]⟩
+        hsys.symm ▸ hIOrig, by rw [hsys]; exact .refl s, by rw [hsys]; exact Nat.le_refl _,
+        fun _ h => Bool.noConfusion h, fun h => absurd h (by decide), ?_,
+        by rw [hsys]; simp [ecdsa3FinalizeNextCtrl, ht0], fun _ _ => by rw [hsys]⟩
       unfold bioCoreObs bioStepMemAddr?
-      simp only [he0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ht0,
-        ecdsa3FinalizeExpectedObs]
+      simp only [he0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ht0, ecdsa3FinalizeExpectedObs]
       change BioObsEvent.mk _ none (stepCore 0 (s.cores.get 0) s.shared env).2.2 = _
       simp [hstep]
     | false =>
       have hload0 : C0ImemLoaded (s.shared.imems.get 0) :=
         (c0ImemLoaded_iff_imemMatches _).mpr him.1
-      have ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-        _, _, _, _, _, _, _, _, _, _, hdTrap⟩ := c0_io_hw_certs
       have hdecNone : bioDecode (bioFetchHalf 0 s.shared ((s.cores.get 0).pc &&& ~~~1#32))
           (bioFetchWord32 0 s.shared ((s.cores.get 0).pc &&& ~~~1#32)) = none := by
-        simpa [h0pc] using c0BioDecode_none_of_checkHw hload0 hdTrap
+        simpa [h0pc] using
+          c0BioDecode_none_of_checkHw hload0
+            c0_io_hw_certs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
       let sc0 := s.cores.get 0
       have hstep : stepCore 0 sc0 s.shared env =
           ({ sc0 with trapped := true }, s.shared, .trapped) := by
@@ -371,64 +368,45 @@ theorem ecdsa3Finalize_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid �
           cores := s.cores.set 0 (stepCore 0 sc0 s.shared env).1
           shared := (stepCore 0 sc0 s.shared env).2.1 } = _
         rw [hstep]
-      have hconf0 : Core012ConfinedAt 0 (s.cores.get 0) s.shared := by
-        unfold Core012ConfinedAt
-        simp only [ht0, Bool.false_eq_true, ↓reduceIte, h0p, hdecNone]
-        exact ⟨h0pc.symm ▸ by decide, h0pc.symm ▸ by decide, trivial⟩
-      refine ⟨hconf0,
+      refine ⟨by
+          unfold Core012ConfinedAt
+          simp only [ht0, Bool.false_eq_true, ↓reduceIte, h0p, hdecNone]
+          exact ⟨h0pc.symm ▸ by decide, h0pc.symm ▸ by decide, trivial⟩,
         by
           unfold NoQuantumAccess isWaitingQuantum stepCore
           simp only [ht0, Bool.false_eq_true, ↓reduceIte, h0p, hdecNone],
-        ?_,
         by
           rw [hsys]
-          exact ⟨by simp [Vec4.get_set_of_ne], rfl, rfl, rfl, rfl, rfl⟩,
-        by
-          rw [hsys]
-          unfold ecdsa3FinalizeRank
-          simp [Vec4.get_set_same, Vec4.get_set_of_ne, ht0],
+          exact ⟨he0, he1, he2, him,
+            by simp [Vec4.get_set_same, sc0, h0p], by simp [Vec4.get_set_same, sc0, h0pc],
+            by simp [Vec4.get_set_of_ne, h1p], by simp [Vec4.get_set_of_ne, h1t],
+            by simp [Vec4.get_set_of_ne, h1pc], by simp [Vec4.get_set_of_ne, h2p],
+            by simp [Vec4.get_set_of_ne, h2t], by simpa [Vec4.get_set_of_ne] using h2c⟩,
+        by rw [hsys]; exact ⟨by simp [Vec4.get_set_of_ne], rfl, rfl, rfl, rfl, rfl⟩,
+        by rw [hsys]; unfold ecdsa3FinalizeRank; simp [Vec4.get_set_same, Vec4.get_set_of_ne, ht0],
         fun _ _ => by
           rw [hsys]
           unfold ecdsa3FinalizeRank
           simp [Vec4.get_set_same, Vec4.get_set_of_ne, ht0],
         fun h => absurd h (by decide), ?_,
-        by
-          rw [hsys]
-          simp [sc0, Vec4.get_set_same, ecdsa3FinalizeNextCtrl],
+        by rw [hsys]; simp [sc0, Vec4.get_set_same, ecdsa3FinalizeNextCtrl],
         fun o ho => by rw [hsys, Vec4.get_set_of_ne _ ho.symm]⟩
-      · rw [hsys]
-        exact ⟨he0, he1, he2, him,
-          by simp [Vec4.get_set_same, sc0, h0p], by simp [Vec4.get_set_same, sc0, h0pc],
-          by simp [Vec4.get_set_of_ne, h1p], by simp [Vec4.get_set_of_ne, h1t],
-          by simp [Vec4.get_set_of_ne, h1pc], by simp [Vec4.get_set_of_ne, h2p],
-          by simp [Vec4.get_set_of_ne, h2t], by simpa [Vec4.get_set_of_ne] using h2c⟩
-      · unfold bioCoreObs bioStepMemAddr?
-        simp only [he0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ht0, h0p, hdecNone,
-          ecdsa3FinalizeExpectedObs]
-        change BioObsEvent.mk _ none (stepCore 0 sc0 s.shared env).2.2 = _
-        simp [hstep]
+      unfold bioCoreObs bioStepMemAddr?
+      simp only [he0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ht0, h0p, hdecNone,
+        ecdsa3FinalizeExpectedObs]
+      change BioObsEvent.mk _ none (stepCore 0 sc0 s.shared env).2.2 = _
+      simp [hstep]
   · have hIo := c1_done_parked_loop [clk] him.2.1 h1t h1p h1pc
     obtain ⟨hc1', hsh1'⟩ := hStepUnpack 1 _ _ hIo
     obtain ⟨hconf, hmem, hstEq⟩ := core012_and_stepped_of_check hfit1 him.2.1 h1t h1p h1pc
       (h1pc.symm ▸ by decide) (h1pc.symm ▸ by decide) c1_park_hw_cert c12_fin_confined_checks.1
       trivial (hc1'.symm ▸ h1t)
     have hsys : (stepSystem s (.coreStep 1 clk)).1 = s := hStayEq 1 he1 hc1' hsh1'
-    exact ⟨hconf, (hIo.prefix_safe 0 (by simp)).2.1,
-      by
-        rw [hsys]
-        exact hIOrig,
-      by
-        rw [hsys]
-        exact .refl s,
-      by
-        rw [hsys]
-        exact Nat.le_refl _,
+    exact ⟨hconf, (hIo.prefix_safe 0 (by simp)).2.1, hsys.symm ▸ hIOrig,
+      by rw [hsys]; exact .refl s, by rw [hsys]; exact Nat.le_refl _,
       fun h => absurd h (by decide), fun h => absurd h (by decide),
       hObsNe0 1 (by decide) he1 hmem hstEq,
-      by
-        rw [hsys]
-        simp [ecdsa3FinalizeNextCtrl, h1t, h1pc],
-      fun _ _ => by rw [hsys]⟩
+      by rw [hsys]; simp [ecdsa3FinalizeNextCtrl, h1t, h1pc], fun _ _ => by rw [hsys]⟩
   · have ⟨hd30, hd31, hd32⟩ := c2_fin_hw_certs
     rcases h2c with hpc2 | ⟨hpc2, hx13⟩ | ⟨hpc2, hev4⟩
     · obtain ⟨d0, hdec0, hsz0, hop0, hwf0⟩ := bioDecode_at_of_checkHw hfit2 him.2.2 hd30
@@ -440,9 +418,7 @@ theorem ecdsa3Finalize_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid �
       obtain ⟨hc2', hsh2'⟩ := hStepUnpack 2 _ _ hIo
       obtain ⟨hconf, hmem, hstEq⟩ := core012_and_stepped_of_check hfit2 him.2.2 h2t h2p hpc2
         (hpc2.symm ▸ by decide) (hpc2.symm ▸ by decide) hd30 c12_fin_confined_checks.2.1
-        trivial (by
-          rw [hc2']
-          exact h2t)
+        trivial (by rw [hc2']; exact h2t)
       have hsys : (stepSystem s (.coreStep 2 clk)).1 =
           { s with cores := s.cores.set 2 (stepCore 2 (s.cores.get 2) s.shared env).1 } := by
         unfold stepSystem
@@ -451,10 +427,14 @@ theorem ecdsa3Finalize_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid �
           cores := s.cores.set 2 (stepCore 2 (s.cores.get 2) s.shared env).1
           shared := (stepCore 2 (s.cores.get 2) s.shared env).2.1 } = _
         rw [hsh2']
-      refine ⟨hconf, (hIo.prefix_safe 0 (by simp)).2.1, ?_,
-        by
-          rw [hsys]
-          exact ⟨by simp [Vec4.get_set_of_ne], rfl, rfl, rfl, rfl, rfl⟩,
+      exact ⟨hconf, (hIo.prefix_safe 0 (by simp)).2.1,
+        hsys ▸ hC2Inv _ s.shared rfl (by rw [hc2']; exact h2p) (by rw [hc2']; exact h2t)
+          (.inr (.inl ⟨by simp [hc2'], by
+            rw [hc2']
+            cases (s.cores.get 2).regs
+            dsimp only [BioRegs.set, BioRegs.get]
+            decide⟩)),
+        by rw [hsys]; exact ⟨by simp [Vec4.get_set_of_ne], rfl, rfl, rfl, rfl, rfl⟩,
         by
           rw [hsys]
           unfold ecdsa3FinalizeRank
@@ -465,21 +445,8 @@ theorem ecdsa3Finalize_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid �
           unfold ecdsa3FinalizeRank
           simp [Vec4.get_set_of_ne, Vec4.get_set_same, hc2', hpc2],
         hObsNe0 2 (by decide) he2 hmem hstEq,
-        by
-          rw [hsys]
-          simp [Vec4.get_set_same, hc2', h2t, hpc2, ecdsa3FinalizeNextCtrl],
+        by rw [hsys]; simp [Vec4.get_set_same, hc2', h2t, hpc2, ecdsa3FinalizeNextCtrl],
         fun o ho => by rw [hsys, Vec4.get_set_of_ne _ ho.symm]⟩
-      rw [hsys]
-      exact ⟨he0, he1, he2, him,
-        by simp [Vec4.get_set_of_ne, h0p], by simp [Vec4.get_set_of_ne, h0pc],
-        by simp [Vec4.get_set_of_ne, h1p], by simp [Vec4.get_set_of_ne, h1t],
-        by simp [Vec4.get_set_of_ne, h1pc], by simp [Vec4.get_set_same, hc2', h2p],
-        by simp [Vec4.get_set_same, hc2', h2t],
-        .inr (.inl ⟨by simp [Vec4.get_set_same, hc2'], by
-          simp only [Vec4.get_set_same, hc2']
-          cases (s.cores.get 2).regs
-          dsimp only [BioRegs.set, BioRegs.get]
-          decide⟩)⟩
     · obtain ⟨d1, hdec1, hsz1, hop1, hwf1⟩ := bioDecode_at_of_checkHw hfit2 him.2.2 hd31
       have hIo := coreIoExec_cmv_evSet (cid := 2) (c := s.cores.get 2) (sh := s.shared) clk h2t h2p
         (by simpa [hpc2] using hdec1) hwf1 hop1 (by decide)
@@ -489,9 +456,7 @@ theorem ecdsa3Finalize_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid �
       obtain ⟨hc2', hsh2'⟩ := hStepUnpack 2 _ _ hIo
       obtain ⟨hconf, hmem, hstEq⟩ := core012_and_stepped_of_check hfit2 him.2.2 h2t h2p hpc2
         (hpc2.symm ▸ by decide) (hpc2.symm ▸ by decide) hd31 c12_fin_confined_checks.2.2.1
-        trivial (by
-          rw [hc2']
-          exact h2t)
+        trivial (by rw [hc2']; exact h2t)
       have hsys : (stepSystem s (.coreStep 2 clk)).1 =
           { s with
             cores := s.cores.set 2 (stepCore 2 (s.cores.get 2) s.shared env).1
@@ -505,10 +470,10 @@ theorem ecdsa3Finalize_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid �
         ext i hi
         simp only [BitVec.getElem_and, BitVec.getElem_or]
         cases (16#24 : BitVec 24)[i] <;> simp
-      refine ⟨hconf, (hIo.prefix_safe 0 (by simp)).2.1, ?_,
-        by
-          rw [hsys, hsh2']
-          exact ⟨by simp [Vec4.get_set_of_ne], rfl, rfl, rfl, rfl, rfl⟩,
+      exact ⟨hconf, (hIo.prefix_safe 0 (by simp)).2.1,
+        hsys ▸ hC2Inv _ _ (by rw [hsh2']) (by rw [hc2']; exact h2p) (by rw [hc2']; exact h2t)
+          (.inr (.inr ⟨by simp [hc2'], by rw [hsh2']; exact hevBit⟩)),
+        by rw [hsys, hsh2']; exact ⟨by simp [Vec4.get_set_of_ne], rfl, rfl, rfl, rfl, rfl⟩,
         by
           rw [hsys]
           unfold ecdsa3FinalizeRank
@@ -519,39 +484,19 @@ theorem ecdsa3Finalize_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid �
           unfold ecdsa3FinalizeRank
           simp [Vec4.get_set_of_ne, Vec4.get_set_same, hc2', hpc2],
         hObsNe0 2 (by decide) he2 hmem hstEq,
-        by
-          rw [hsys]
-          simp [Vec4.get_set_same, hc2', h2t, hpc2, ecdsa3FinalizeNextCtrl],
+        by rw [hsys]; simp [Vec4.get_set_same, hc2', h2t, hpc2, ecdsa3FinalizeNextCtrl],
         fun o ho => by rw [hsys, Vec4.get_set_of_ne _ ho.symm]⟩
-      rw [hsys, hsh2']
-      exact ⟨he0, he1, he2, him,
-        by simp [Vec4.get_set_of_ne, h0p], by simp [Vec4.get_set_of_ne, h0pc],
-        by simp [Vec4.get_set_of_ne, h1p], by simp [Vec4.get_set_of_ne, h1t],
-        by simp [Vec4.get_set_of_ne, h1pc], by simp [Vec4.get_set_same, hc2', h2p],
-        by simp [Vec4.get_set_same, hc2', h2t],
-        .inr (.inr ⟨by simp [Vec4.get_set_same, hc2'], hevBit⟩)⟩
     · have hIo := c2_done_parked_loop [clk] him.2.2 h2t h2p hpc2
       obtain ⟨hc2', hsh2'⟩ := hStepUnpack 2 _ _ hIo
       obtain ⟨hconf, hmem, hstEq⟩ := core012_and_stepped_of_check hfit2 him.2.2 h2t h2p hpc2
         (hpc2.symm ▸ by decide) (hpc2.symm ▸ by decide) hd32 c12_fin_confined_checks.2.2.2
         trivial (hc2'.symm ▸ h2t)
       have hsys : (stepSystem s (.coreStep 2 clk)).1 = s := hStayEq 2 he2 hc2' hsh2'
-      exact ⟨hconf, (hIo.prefix_safe 0 (by simp)).2.1,
-        by
-          rw [hsys]
-          exact hIOrig,
-        by
-          rw [hsys]
-          exact .refl s,
-        by
-          rw [hsys]
-          exact Nat.le_refl _,
+      exact ⟨hconf, (hIo.prefix_safe 0 (by simp)).2.1, hsys.symm ▸ hIOrig,
+        by rw [hsys]; exact .refl s, by rw [hsys]; exact Nat.le_refl _,
         fun h => absurd h (by decide), fun _ h => absurd hpc2 h,
         hObsNe0 2 (by decide) he2 hmem hstEq,
-        by
-          rw [hsys]
-          simp [ecdsa3FinalizeNextCtrl, h2t, hpc2],
-        fun _ _ => by rw [hsys]⟩
+        by rw [hsys]; simp [ecdsa3FinalizeNextCtrl, h2t, hpc2], fun _ _ => by rw [hsys]⟩
   · exact absurd rfl hc3
 
 /-- **Pure 3-Core `ActiveCoresFair evs 7#4` Liveness & `Safely`:**
@@ -567,6 +512,11 @@ theorem ecdsa3Finalize_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSys
     LeadsTo (fun _ => True) (fun i => Ecdsa3Finalized (tr i)) ∧
     Safely cryptoEnvStepTrans Ecdsa3Finalized s0 := by
   let Inv : BioSystem → Prop := fun s => Ecdsa3FinalizeInv012 s ∧ s.coreEnabled.get 3 = false
+  have hNoQOf : ∀ {s}, Inv s → ∀ c : CoreId, s.coreEnabled.get c = true →
+      NoQuantumAccess c (s.cores.get c) s.shared := fun ⟨hI, hd3⟩ c hen => by
+    by_cases hc3 : c = 3
+    · subst hc3; exact absurd (hd3.symm.trans hen) (by decide)
+    · exact (ecdsa3Finalize_step_core012 hc3 0#30 hI).2.1
   have hPres : ∀ s ev, Inv s → IsCryptoEnvBioEvent ev →
       Inv (stepSystem s ev).1 ∧ ecdsa3FinalizeRank (stepSystem s ev).1 ≤ ecdsa3FinalizeRank s := by
     intro s ev ⟨hI, hd3⟩ hev
@@ -581,25 +531,12 @@ theorem ecdsa3Finalize_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSys
     | pinChange p =>
       have hEq : StateEq012 s (stepSystem s (.pinChange p)).1 := by simp [stepSystem, StateEq012]
       exact ⟨⟨ecdsa3FinalizeInv012_eq012 hEq hI, hd3⟩,
-        by
-          rw [ecdsa3FinalizeRank_eq012 hEq]
-          exact Nat.le_refl _⟩
+        (ecdsa3FinalizeRank_eq012 hEq).symm ▸ Nat.le_refl _⟩
     | quantumTick m clks =>
-      have hNoQ : ∀ c : CoreId, s.coreEnabled.get c = true →
-          NoQuantumAccess c (s.cores.get c) s.shared := fun c hen => by
-        by_cases hc3 : c = 3
-        · subst hc3
-          exact absurd (hd3.symm.trans hen) (by decide)
-        · exact (ecdsa3Finalize_step_core012 hc3 0#30 hI).2.1
-      have hv := stepSystem_quantumTick_viewEq s m clks hNoQ
+      have hv := stepSystem_quantumTick_viewEq s m clks (hNoQOf ⟨hI, hd3⟩)
       have hEq := stateEq012_of_viewEq hv
-      exact ⟨⟨ecdsa3FinalizeInv012_eq012 hEq hI,
-          by
-            rw [← hv.2.1]
-            exact hd3⟩,
-        by
-          rw [ecdsa3FinalizeRank_eq012 hEq]
-          exact Nat.le_refl _⟩
+      exact ⟨⟨ecdsa3FinalizeInv012_eq012 hEq hI, hv.2.1 ▸ hd3⟩,
+        (ecdsa3FinalizeRank_eq012 hEq).symm ▸ Nat.le_refl _⟩
     | host _ | dmaReqSet _ => exact False.elim hev
   have hFairDone : LeadsTo (fun _ => True) (fun i => Ecdsa3Finalized (tr i)) := by
     refine fair_terminates_of_coreFair_done (Inv := Inv) (rank := ecdsa3FinalizeRank)
@@ -612,18 +549,13 @@ theorem ecdsa3Finalize_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSys
       · exact ⟨0, by decide, fun clk =>
           (ecdsa3Finalize_step_core012 (by decide) clk hI).2.2.2.2.2.1 rfl ht0⟩
       · by_cases hp2 : (s.cores.get 2).pc = 0x09a0#32
-        · have ht0' : (s.cores.get 0).trapped = true := Bool.eq_true_of_ne_false ht0
+        · have ht0' := Bool.eq_true_of_ne_false ht0
           simp [ecdsa3FinalizeRank, ht0', hp2] at hpos
         · exact ⟨2, by decide, fun clk =>
             (ecdsa3Finalize_step_core012 (by decide) clk hI).2.2.2.2.2.2.1 rfl hp2⟩
     · intro s ev cid ⟨hI, hd3⟩ hev hDec hEq clk
       have hI' := (hPres s ev ⟨hI, hd3⟩ hev).1.1
-      have hNoQ : ∀ c : CoreId, s.coreEnabled.get c = true →
-          NoQuantumAccess c (s.cores.get c) s.shared := fun c hen => by
-        by_cases hc3 : c = 3
-        · subst hc3
-          exact absurd (hd3.symm.trans hen) (by decide)
-        · exact (ecdsa3Finalize_step_core012 hc3 0#30 hI).2.1
+      have hNoQ := hNoQOf ⟨hI, hd3⟩
       rcases ecdsa3_coreId_four_cases cid with rfl | rfl | rfl | rfl
       · have hnt0 : (s.cores.get 0).trapped = false := by
           cases ht : (s.cores.get 0).trapped
@@ -643,9 +575,7 @@ theorem ecdsa3Finalize_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSys
           cases ev with
           | coreStep c k =>
             by_cases hc3 : c = 3
-            · subst hc3
-              rw [stepSystem_coreStep_disabled_eq s 3 k hd3]
-              exact hnt0
+            · subst hc3; rw [stepSystem_coreStep_disabled_eq s 3 k hd3]; exact hnt0
             · by_cases hc0' : c = 0
               · subst hc0'
                 have hlt := (ecdsa3Finalize_step_core012 (by decide) k hI).2.2.2.2.2.1 rfl hnt0
@@ -653,9 +583,7 @@ theorem ecdsa3Finalize_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSys
               · rw [(ecdsa3Finalize_step_core012 hc3 k hI).2.2.2.2.2.2.2.2.2 0 (Ne.symm hc0')]
                 exact hnt0
           | pinChange _ => exact hnt0
-          | quantumTick m clks =>
-            rw [← (stepSystem_quantumTick_viewEq s m clks hNoQ).1]
-            exact hnt0
+          | quantumTick m clks => rw [← (stepSystem_quantumTick_viewEq s m clks hNoQ).1]; exact hnt0
           | host _ | dmaReqSet _ => exact False.elim hev
         exact (ecdsa3Finalize_step_core012 (by decide) clk hI').2.2.2.2.2.1 rfl hnt0'
       · have hlt := hDec clk
@@ -681,9 +609,7 @@ theorem ecdsa3Finalize_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSys
           cases ev with
           | coreStep c k =>
             by_cases hc3 : c = 3
-            · subst hc3
-              rw [stepSystem_coreStep_disabled_eq s 3 k hd3]
-              exact hne2
+            · subst hc3; rw [stepSystem_coreStep_disabled_eq s 3 k hd3]; exact hne2
             · by_cases hc2' : c = 2
               · subst hc2'
                 have hlt := (ecdsa3Finalize_step_core012 (by decide) k hI).2.2.2.2.2.2.1 rfl hne2
@@ -691,9 +617,7 @@ theorem ecdsa3Finalize_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSys
               · rw [(ecdsa3Finalize_step_core012 hc3 k hI).2.2.2.2.2.2.2.2.2 2 (Ne.symm hc2')]
                 exact hne2
           | pinChange _ => exact hne2
-          | quantumTick m clks =>
-            rw [← (stepSystem_quantumTick_viewEq s m clks hNoQ).1]
-            exact hne2
+          | quantumTick m clks => rw [← (stepSystem_quantumTick_viewEq s m clks hNoQ).1]; exact hne2
           | host _ | dmaReqSet _ => exact False.elim hev
         exact (ecdsa3Finalize_step_core012 (by decide) clk hI').2.2.2.2.2.2.1 rfl hne2'
       · have hlt := hDec clk

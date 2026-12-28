@@ -302,38 +302,15 @@ private theorem word32LEBytes_xor_dom (w : BitVec 32) (dom : UInt8) (r : Nat) (h
       rcases h4 with rfl | rfl | rfl | rfl <;> rfl
     rw [hget] at hmem
     exact congrArg UInt8.toBitVec hmem
-  have hdomByte : UInt8.ofBitVec (0#8 ^^^ dom.toBitVec) = dom := by
-    apply UInt8.eq_of_toBitVec_eq
-    simp [BitVec.zero_xor]
-  have hzByte : ∀ k, r ≤ k → k < 4 → UInt8.ofBitVec (w.extractLsb' (8 * k) 8) = 0 := fun k h1 h2 =>
-    by
-    rw [hzk k h1 h2]; rfl
+  have hzk' : (r ≤ 0 → w.extractLsb' 0 8 = 0#8) ∧ (r ≤ 1 → w.extractLsb' 8 8 = 0#8) ∧
+      (r ≤ 2 → w.extractLsb' 16 8 = 0#8) ∧ (r ≤ 3 → w.extractLsb' 24 8 = 0#8) :=
+    ⟨fun h => hzk 0 h (by decide), fun h => hzk 1 h (by decide),
+     fun h => hzk 2 h (by decide), fun h => hzk 3 h (by decide)⟩
   have hr4 : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3 := by omega
-  rcases hr4 with rfl | rfl | rfl | rfl
-  · simp only [word32LEBytes, hb 0 (by decide), hb 1 (by decide), hb 2 (by decide),
-      hb 3 (by decide),
-      ↓reduceIte, show (1 : Nat) ≠ 0 by decide, show (2 : Nat) ≠ 0 by decide,
-      show (3 : Nat) ≠ 0 by decide, hzk 0 (by decide) (by decide), hdomByte,
-      hzByte 1 (by decide) (by decide), hzByte 2 (by decide) (by decide),
-      hzByte 3 (by decide) (by decide)]
-    rfl
-  · simp only [word32LEBytes, hb 0 (by decide), hb 1 (by decide), hb 2 (by decide),
-      hb 3 (by decide),
-      ↓reduceIte, show (0 : Nat) ≠ 1 by decide, show (2 : Nat) ≠ 1 by decide,
-      show (3 : Nat) ≠ 1 by decide, hzk 1 (by decide) (by decide), hdomByte,
-      hzByte 2 (by decide) (by decide), hzByte 3 (by decide) (by decide)]
-    rfl
-  · simp only [word32LEBytes, hb 0 (by decide), hb 1 (by decide), hb 2 (by decide),
-      hb 3 (by decide),
-      ↓reduceIte, show (0 : Nat) ≠ 2 by decide, show (1 : Nat) ≠ 2 by decide,
-      show (3 : Nat) ≠ 2 by decide, hzk 2 (by decide) (by decide), hdomByte,
-      hzByte 3 (by decide) (by decide)]
-    rfl
-  · simp only [word32LEBytes, hb 0 (by decide), hb 1 (by decide), hb 2 (by decide),
-      hb 3 (by decide),
-      ↓reduceIte, show (0 : Nat) ≠ 3 by decide, show (1 : Nat) ≠ 3 by decide,
-      show (2 : Nat) ≠ 3 by decide, hzk 3 (by decide) (by decide), hdomByte]
-    rfl
+  rcases hr4 with rfl | rfl | rfl | rfl <;>
+    (simp only [word32LEBytes, hb 0 (by decide), hb 1 (by decide), hb 2 (by decide),
+      hb 3 (by decide)]
+     simp [hzk'])
 
 private theorem bioTailLaneWords_eq_loadU64LE (msg : List UInt8) (ws : List (BitVec 32))
     (dom : UInt8) (hlt : msg.length < 8) (henc : WordsEncodeBytes ws msg) :

@@ -342,6 +342,170 @@ private theorem noQuantumAccess_of_eq3 {s₁ s₂ : BioSystem}
   rw [← hst]
   exact hnoq
 
+private def stretchPcTrace (p : BioEvent → Bool) :
+    List BioEvent → List (BitVec 32) → List (BitVec 32)
+  | [], pcs => pcs
+  | ev :: rest, pc :: pcs =>
+    if p ev then pc :: stretchPcTrace p rest pcs
+    else pc :: stretchPcTrace p rest (pc :: pcs)
+  | _ :: _, [] => []
+
+private theorem corePcTrace_head_eq (c : CoreId) (s : BioSystem) (es : List BioEvent) :
+    ∃ tail, corePcTrace c s es = (s.cores.get c).pc :: tail := by
+  cases es <;> exact ⟨_, rfl⟩
+
+private theorem baoweb_3plus1_trace_proj_gen {en3 : Bool} (es : List BioEvent)
+    (s s012 s3 : BioSystem)
+    (hes : ∀ ev ∈ es, IsEvent3Plus1 en3 ev)
+    (h0 : StateEq012 s s012) (h3 : StateEq3 s s3)
+    (he : s.coreEnabled.get 3 = en3) (hd : FifoEventsDisjointFrom3 s.shared.fifoEvents)
+    (htc0 : Trace012Confined en3 s012 (project012 en3 es))
+    (htc3 : Trace3Confined s3 (project3 es)) :
+    StateEq012 (runTrace s es) (runTrace s012 (project012 en3 es)) ∧
+    StateEq3 (runTrace s es) (runTrace s3 (project3 es)) ∧
+    (∀ c : CoreId, c ≠ 3 → bioObsTrace c s es = bioObsTrace c s012 (project012 en3 es)) ∧
+    bioObsTrace 3 s es = bioObsTrace 3 s3 (project3 es) ∧
+    (runTrace s es).coreEnabled.get 3 = en3 ∧
+    FifoEventsDisjointFrom3 (runTrace s es).shared.fifoEvents ∧
+    (∀ c : CoreId, c ≠ 3 →
+      corePcTrace c s es =
+        stretchPcTrace (isEvent012 en3) es (corePcTrace c s012 (project012 en3 es))) ∧
+    corePcTrace 3 s es =
+      stretchPcTrace isEvent3 es (corePcTrace 3 s3 (project3 es)) := by
+  induction es generalizing s s012 s3 with
+  | nil =>
+    exact ⟨h0, h3, fun _ _ => rfl, rfl, he, hd,
+      fun c hc => by simp [corePcTrace, project012, stretchPcTrace, h0.1 c hc],
+      by simp [corePcTrace, project3, stretchPcTrace, h3.1]⟩
+  | cons ev rest ih =>
+    have hEv := hes ev (List.mem_cons_self ..)
+    have hRest := fun e h => hes e (List.mem_cons_of_mem _ h)
+    rcases hEv with h1 | h2 | hN
+    · have hNot3 : isEvent3 ev = false :=
+        Bool.eq_false_iff.mpr fun h => isEvent012_isEvent3_disjoint en3 ev ⟨h1, h⟩
+      simp only [project012, List.filter_cons, h1, ↓reduceIte] at htc0 ⊢
+      simp only [project3, List.filter_cons, hNot3, Bool.false_eq_true, ↓reduceIte] at htc3 ⊢
+      have hConfS : ∀ cid clk, ev = .coreStep cid clk →
+          Core012ConfinedAt cid (s.cores.get cid) s.shared := fun cid clk hEq => by
+        have hc : cid ≠ 3 := by subst hEq; simpa [isEvent012] using h1
+        exact core012ConfinedAt_of_eq012 hc h0.symm (h0.2.2.2.2.2 ▸ hd) (htc0.2.1 cid hc).1
+      obtain ⟨hEq0', hFr3, he', hd', _, _, _⟩ :=
+        stepSystem_event012_frame_congr h1 h0 he hd hConfS
+      obtain ⟨ih0, ih3, iho0, iho3, ihe, ihd, ihp0, ihp3⟩ :=
+        ih (stepSystem s ev).1 (stepSystem s012 ev).1 s3 hRest hEq0'
+          (hFr3.symm.trans h3) he' hd' htc0.2.2 htc3
+      refine ⟨ih0, ih3, fun c hc => ?_, ?_, ihe, ihd, fun c hc => ?_, ?_⟩
+      · cases ev with
+        | coreStep cid clk =>
+          have hcid3 : cid ≠ 3 := by simpa [isEvent012] using h1
+          have hEq := iho0 c hc
+          dsimp only [project012] at hEq
+          simp only [bioObsTrace]
+          by_cases hcc : cid = c
+          · subst hcc
+            have hObs := (stepCore_012_confined hcid3 clk h0 hd (hConfS cid clk rfl)).2.1
+            simp only [beq_self_eq_true, ↓reduceIte, hObs, hEq]
+          · simp only [beq_eq_false_iff_ne.mpr hcc, Bool.false_eq_true, ↓reduceIte, hEq]
+        | host _ | quantumTick _ _ | pinChange _ | dmaReqSet _ => exact iho0 c hc
+      · cases ev with
+        | coreStep cid clk =>
+          have hcid3 : cid ≠ 3 := by simpa [isEvent012] using h1
+          dsimp only [project3] at iho3
+          simpa [bioObsTrace, beq_eq_false_iff_ne.mpr hcid3] using iho3
+        | host _ | quantumTick _ _ | pinChange _ | dmaReqSet _ => exact iho3
+      · simp only [corePcTrace, stretchPcTrace, h1, ↓reduceIte, h0.1 c hc, List.cons.injEq,
+          true_and]
+        exact ihp0 c hc
+      · obtain ⟨t, ht⟩ := corePcTrace_head_eq 3 s3 (project3 rest)
+        dsimp only [project3] at ht ihp3 ⊢
+        rw [ht] at ihp3 ⊢
+        simp only [corePcTrace, stretchPcTrace, hNot3, Bool.false_eq_true, ↓reduceIte, h3.1,
+          List.cons.injEq, true_and]
+        exact ihp3
+    · have hNot0 : isEvent012 en3 ev = false :=
+        Bool.eq_false_iff.mpr fun h => isEvent012_isEvent3_disjoint en3 ev ⟨h, h2⟩
+      simp only [project012, List.filter_cons, hNot0, Bool.false_eq_true, ↓reduceIte] at htc0 ⊢
+      simp only [project3, List.filter_cons, h2, ↓reduceIte] at htc3 ⊢
+      have hConf3 : Core3GhashConfinedAt (s.cores.get 3) s.shared :=
+        core3GhashConfinedAt_of_eq3 h3.symm htc3.2.1
+      obtain ⟨hEq3', hFr0, he', _, _, _⟩ :=
+        stepSystem_event3_ghash_frame_congr h2 h3 fun _ _ => hConf3
+      obtain ⟨ih0, ih3, iho0, iho3, ihe, ihd, ihp0, ihp3⟩ :=
+        ih (stepSystem s ev).1 s012 (stepSystem s3 ev).1 hRest (hFr0.symm.trans h0)
+          hEq3' (he'.trans he) (hFr0.2.2.2.2.2 ▸ hd) htc0 htc3.2.2.2
+      refine ⟨ih0, ih3, fun c hc => ?_, ?_, ihe, ihd, fun c hc => ?_, ?_⟩
+      · cases ev with
+        | coreStep cid clk =>
+          have hcid3 : cid = 3 := by simpa [isEvent3] using h2
+          subst hcid3
+          have hEq := iho0 c hc
+          dsimp only [project012] at hEq
+          simpa [bioObsTrace, beq_eq_false_iff_ne.mpr hc.symm] using hEq
+        | host _ | quantumTick _ _ | pinChange _ | dmaReqSet _ => exact iho0 c hc
+      · cases ev with
+        | coreStep cid clk =>
+          have hcid3 : cid = 3 := by simpa [isEvent3] using h2
+          subst hcid3
+          have hObs := (stepCore_3_ghash_confined clk h3 hConf3).2.1
+          dsimp only [project3] at iho3
+          simp only [bioObsTrace, beq_self_eq_true, ↓reduceIte, hObs, iho3]
+        | host _ | quantumTick _ _ | pinChange _ | dmaReqSet _ => exact iho3
+      · obtain ⟨t, ht⟩ := corePcTrace_head_eq c s012 (project012 en3 rest)
+        have hp := ihp0 c hc
+        dsimp only [project012] at ht hp ⊢
+        rw [ht] at hp ⊢
+        simp only [corePcTrace, stretchPcTrace, hNot0, Bool.false_eq_true, ↓reduceIte, h0.1 c hc,
+          List.cons.injEq, true_and]
+        exact hp
+      · simp only [corePcTrace, stretchPcTrace, h2, ↓reduceIte, h3.1, List.cons.injEq, true_and]
+        exact ihp3
+    · have hNot0 : isEvent012 en3 ev = false := by
+        cases ev <;> simp_all [isEventNeutral, isEvent012]
+      have hNot3 : isEvent3 ev = false := by
+        cases ev <;> simp_all [isEventNeutral, isEvent3]
+      simp only [project012, List.filter_cons, hNot0, Bool.false_eq_true, ↓reduceIte] at htc0 ⊢
+      simp only [project3, List.filter_cons, hNot3, Bool.false_eq_true, ↓reduceIte] at htc3 ⊢
+      have hView : BioCryptoViewEq s (stepSystem s ev).1 := by
+        cases ev with
+        | pinChange p => exact stepSystem_pinChange_viewEq s p
+        | quantumTick m clks =>
+          exact stepSystem_quantumTick_viewEq s m clks fun cid hen => by
+            by_cases hc3 : cid = 3
+            · subst hc3
+              have h3h := trace3Confined_head htc3
+              exact noQuantumAccess_of_eq3 h3.symm h3h.1 (h3.2.1 ▸ hen) (h3h.2 (h3.2.1 ▸ hen))
+            · have h0h := trace012Confined_head htc0 cid hc3
+              exact noQuantumAccess_of_eq012 hc3 h0.symm (h0.2.2.2.2.2 ▸ hd) h0h.1
+                (h0.2.1 cid hc3 ▸ hen) (h0h.2 (h0.2.1 cid hc3 ▸ hen))
+        | _ => simp [isEventNeutral] at hN
+      have hFr0 := stateEq012_of_viewEq hView
+      have hFr3 := stateEq3_of_viewEq hView
+      obtain ⟨ih0, ih3, iho0, iho3, ihe, ihd, ihp0, ihp3⟩ :=
+        ih (stepSystem s ev).1 s012 s3 hRest (hFr0.symm.trans h0) (hFr3.symm.trans h3)
+          (hFr3.2.1.symm.trans he) (hFr0.2.2.2.2.2 ▸ hd) htc0 htc3
+      have hPc0 : ∀ c : CoreId, c ≠ 3 →
+          corePcTrace c s (ev :: rest) =
+            stretchPcTrace (isEvent012 en3) (ev :: rest)
+              (corePcTrace c s012 (List.filter (isEvent012 en3) rest)) := fun c hc => by
+        obtain ⟨t, ht⟩ := corePcTrace_head_eq c s012 (project012 en3 rest)
+        have hp := ihp0 c hc
+        dsimp only [project012] at ht hp ⊢
+        rw [ht] at hp ⊢
+        simp only [corePcTrace, stretchPcTrace, hNot0, Bool.false_eq_true, ↓reduceIte, h0.1 c hc,
+          List.cons.injEq, true_and]
+        exact hp
+      have hPc3 : corePcTrace 3 s (ev :: rest) =
+          stretchPcTrace isEvent3 (ev :: rest) (corePcTrace 3 s3 (List.filter isEvent3 rest)) := by
+        obtain ⟨t, ht⟩ := corePcTrace_head_eq 3 s3 (project3 rest)
+        dsimp only [project3] at ht ihp3 ⊢
+        rw [ht] at ihp3 ⊢
+        simp only [corePcTrace, stretchPcTrace, hNot3, Bool.false_eq_true, ↓reduceIte, h3.1,
+          List.cons.injEq, true_and]
+        exact ihp3
+      cases ev with
+      | pinChange _ | quantumTick _ _ => exact ⟨ih0, ih3, iho0, iho3, ihe, ihd, hPc0, hPc3⟩
+      | _ => simp [isEventNeutral] at hN
+
 /-- **Runtime-Certified `3+1` Interleaved Trace Projection
 (`baoweb_ghash_3plus1_trace_projection`):**
 Built directly on landed `StaticThreePlusOneCore` (`stepSystem_event012_frame_congr`,
@@ -370,130 +534,11 @@ theorem baoweb_ghash_3plus1_trace_projection {en3 : Bool} (sys0 : BioSystem)
     baoExtObsTrace 3 sys0 evs = baoExtObsTrace 3 sys0 (project3 evs) ∧
     sf.coreEnabled.get 3 = en3 ∧
     FifoEventsDisjointFrom3 sf.shared.fifoEvents := by
-  suffices hGen : ∀ (es : List BioEvent) (s s012 s3 : BioSystem),
-      (∀ ev ∈ es, IsEvent3Plus1 en3 ev) →
-      StateEq012 s s012 → StateEq3 s s3 →
-      s.coreEnabled.get 3 = en3 → FifoEventsDisjointFrom3 s.shared.fifoEvents →
-      Trace012Confined en3 s012 (project012 en3 es) →
-      Trace3Confined s3 (project3 es) →
-      StateEq012 (runTrace s es) (runTrace s012 (project012 en3 es)) ∧
-      StateEq3 (runTrace s es) (runTrace s3 (project3 es)) ∧
-      (∀ c : CoreId, c ≠ 3 → bioObsTrace c s es = bioObsTrace c s012 (project012 en3 es)) ∧
-      bioObsTrace 3 s es = bioObsTrace 3 s3 (project3 es) ∧
-      (runTrace s es).coreEnabled.get 3 = en3 ∧
-      FifoEventsDisjointFrom3 (runTrace s es).shared.fifoEvents by
-    obtain ⟨h0, h3, ho0, ho3, he, hd⟩ :=
-      hGen evs sys0 sys0 sys0 hevs (.refl _) (.refl _) hen3 hdisj hc012 hc3
-    exact ⟨h0, h3, ho0, ho3,
-      fun c hc => baoExtObsTrace_eq_of_bioObsTrace_eq (ho0 c hc),
-      baoExtObsTrace_eq_of_bioObsTrace_eq ho3, he, hd⟩
-  intro es
-  induction es with
-  | nil =>
-    intro s s012 s3 _ h0 h3 he hd _ _
-    exact ⟨h0, h3, fun _ _ => rfl, rfl, he, hd⟩
-  | cons ev rest ih =>
-    intro s s012 s3 hes h0 h3 he hd htc0 htc3
-    have hEv := hes ev (List.mem_cons_self ..)
-    have hRest := fun e h => hes e (List.mem_cons_of_mem _ h)
-    rcases hEv with h1 | h2 | hN
-    · have hNot3 : isEvent3 ev = false :=
-        Bool.eq_false_iff.mpr fun h => isEvent012_isEvent3_disjoint en3 ev ⟨h1, h⟩
-      simp only [project012, List.filter_cons, h1, ↓reduceIte] at htc0 ⊢
-      simp only [project3, List.filter_cons, hNot3, Bool.false_eq_true, ↓reduceIte] at htc3 ⊢
-      have hConfS : ∀ cid clk, ev = .coreStep cid clk →
-          Core012ConfinedAt cid (s.cores.get cid) s.shared := fun cid clk hEq => by
-        have hc : cid ≠ 3 := by
-          subst hEq
-          simpa [isEvent012] using h1
-        exact core012ConfinedAt_of_eq012 hc h0.symm (h0.2.2.2.2.2 ▸ hd) (htc0.2.1 cid hc).1
-      obtain ⟨hEq0', hFr3, he', hd', _, _, _⟩ :=
-        stepSystem_event012_frame_congr h1 h0 he hd hConfS
-      obtain ⟨ih0, ih3, iho0, iho3, ihe, ihd⟩ :=
-        ih (stepSystem s ev).1 (stepSystem s012 ev).1 s3 hRest hEq0'
-          (hFr3.symm.trans h3) he' hd' htc0.2.2 htc3
-      refine ⟨ih0, ih3, fun c hc => ?_, ?_, ihe, ihd⟩
-      · cases ev with
-        | coreStep cid clk =>
-          have hcid3 : cid ≠ 3 := by simpa [isEvent012] using h1
-          have hEq := iho0 c hc
-          dsimp only [project012] at hEq
-          simp only [bioObsTrace]
-          by_cases hcc : cid = c
-          · subst hcc
-            have hObs := (stepCore_012_confined hcid3 clk h0 hd (hConfS cid clk rfl)).2.1
-            simp only [beq_self_eq_true, ↓reduceIte, hObs, hEq]
-          · have hbf : (cid == c) = false := beq_eq_false_iff_ne.mpr hcc
-            simp only [hbf, Bool.false_eq_true, ↓reduceIte, hEq]
-        | host _ | quantumTick _ _ | pinChange _ | dmaReqSet _ =>
-          exact iho0 c hc
-      · cases ev with
-        | coreStep cid clk =>
-          have hcid3 : cid ≠ 3 := by simpa [isEvent012] using h1
-          have hbf : (cid == 3) = false := beq_eq_false_iff_ne.mpr hcid3
-          dsimp only [project3] at iho3
-          simpa [bioObsTrace, hbf] using iho3
-        | host _ | quantumTick _ _ | pinChange _ | dmaReqSet _ =>
-          exact iho3
-    · have hNot0 : isEvent012 en3 ev = false :=
-        Bool.eq_false_iff.mpr fun h => isEvent012_isEvent3_disjoint en3 ev ⟨h, h2⟩
-      simp only [project012, List.filter_cons, hNot0, Bool.false_eq_true, ↓reduceIte] at htc0 ⊢
-      simp only [project3, List.filter_cons, h2, ↓reduceIte] at htc3 ⊢
-      have hConf3 : Core3GhashConfinedAt (s.cores.get 3) s.shared :=
-        core3GhashConfinedAt_of_eq3 h3.symm htc3.2.1
-      obtain ⟨hEq3', hFr0, he', _, _, _⟩ :=
-        stepSystem_event3_ghash_frame_congr h2 h3 fun _ _ => hConf3
-      obtain ⟨ih0, ih3, iho0, iho3, ihe, ihd⟩ :=
-        ih (stepSystem s ev).1 s012 (stepSystem s3 ev).1 hRest (hFr0.symm.trans h0)
-          hEq3' (he'.trans he) (hFr0.2.2.2.2.2 ▸ hd) htc0 htc3.2.2.2
-      refine ⟨ih0, ih3, fun c hc => ?_, ?_, ihe, ihd⟩
-      · cases ev with
-        | coreStep cid clk =>
-          have hcid3 : cid = 3 := by simpa [isEvent3] using h2
-          subst hcid3
-          have hbf : ((3 : CoreId) == c) = false := beq_eq_false_iff_ne.mpr hc.symm
-          have hEq := iho0 c hc
-          dsimp only [project012] at hEq
-          simpa [bioObsTrace, hbf] using hEq
-        | host _ | quantumTick _ _ | pinChange _ | dmaReqSet _ =>
-          exact iho0 c hc
-      · cases ev with
-        | coreStep cid clk =>
-          have hcid3 : cid = 3 := by simpa [isEvent3] using h2
-          subst hcid3
-          have hObs := (stepCore_3_ghash_confined clk h3 hConf3).2.1
-          dsimp only [project3] at iho3
-          simp only [bioObsTrace, beq_self_eq_true, ↓reduceIte, hObs, iho3]
-        | host _ | quantumTick _ _ | pinChange _ | dmaReqSet _ =>
-          exact iho3
-    · have hNot0 : isEvent012 en3 ev = false := by
-        cases ev <;> simp_all [isEventNeutral, isEvent012]
-      have hNot3 : isEvent3 ev = false := by
-        cases ev <;> simp_all [isEventNeutral, isEvent3]
-      simp only [project012, List.filter_cons, hNot0, Bool.false_eq_true, ↓reduceIte] at htc0 ⊢
-      simp only [project3, List.filter_cons, hNot3, Bool.false_eq_true, ↓reduceIte] at htc3 ⊢
-      have hView : BioCryptoViewEq s (stepSystem s ev).1 := by
-        cases ev with
-        | pinChange p => exact stepSystem_pinChange_viewEq s p
-        | quantumTick m clks =>
-          exact stepSystem_quantumTick_viewEq s m clks fun cid hen => by
-            by_cases hc3 : cid = 3
-            · subst hc3
-              have h3h := trace3Confined_head htc3
-              exact noQuantumAccess_of_eq3 h3.symm h3h.1 (h3.2.1 ▸ hen) (h3h.2 (h3.2.1 ▸ hen))
-            · have h0h := trace012Confined_head htc0 cid hc3
-              exact noQuantumAccess_of_eq012 hc3 h0.symm (h0.2.2.2.2.2 ▸ hd) h0h.1
-                (h0.2.1 cid hc3 ▸ hen) (h0h.2 (h0.2.1 cid hc3 ▸ hen))
-        | _ => simp [isEventNeutral] at hN
-      have hFr0 := stateEq012_of_viewEq hView
-      have hFr3 := stateEq3_of_viewEq hView
-      obtain ⟨ih0, ih3, iho0, iho3, ihe, ihd⟩ :=
-        ih (stepSystem s ev).1 s012 s3 hRest (hFr0.symm.trans h0) (hFr3.symm.trans h3)
-          (hFr3.2.1.symm.trans he) (hFr0.2.2.2.2.2 ▸ hd) htc0 htc3
-      cases ev with
-      | pinChange _ | quantumTick _ _ =>
-        exact ⟨ih0, ih3, iho0, iho3, ihe, ihd⟩
-      | _ => simp [isEventNeutral] at hN
+  obtain ⟨h0, h3, ho0, ho3, he, hd, _, _⟩ :=
+    baoweb_3plus1_trace_proj_gen evs sys0 sys0 sys0 hevs (.refl _) (.refl _) hen3 hdisj hc012 hc3
+  exact ⟨h0, h3, ho0, ho3,
+    fun c hc => baoExtObsTrace_eq_of_bioObsTrace_eq (ho0 c hc),
+    baoExtObsTrace_eq_of_bioObsTrace_eq ho3, he, hd⟩
 
 /-- Exact 4-core `corePcTrace` noninterference under arbitrary interleaved `3+1` traces for
 runtime-certified `Trace012Confined` × `Trace3Confined` pairs. -/
@@ -511,130 +556,12 @@ theorem baoweb_ghash_3plus1_corePcTrace_eq {en3 : Bool} (sA sB : BioSystem)
       corePcTrace c sA (project012 en3 evs) = corePcTrace c sB (project012 en3 evs))
     (hPc3 : corePcTrace 3 sA (project3 evs) = corePcTrace 3 sB (project3 evs)) :
     ∀ c : CoreId, corePcTrace c sA evs = corePcTrace c sB evs := by
-  suffices hGen : ∀ (es : List BioEvent) (a b a0 b0 a3 b3 : BioSystem),
-      (∀ ev ∈ es, IsEvent3Plus1 en3 ev) →
-      StateEq012 a a0 → StateEq012 b b0 → StateEq3 a a3 → StateEq3 b b3 →
-      a.coreEnabled.get 3 = en3 → b.coreEnabled.get 3 = en3 →
-      FifoEventsDisjointFrom3 a.shared.fifoEvents → FifoEventsDisjointFrom3 b.shared.fifoEvents →
-      Trace012Confined en3 a0 (project012 en3 es) → Trace3Confined a3 (project3 es) →
-      Trace012Confined en3 b0 (project012 en3 es) → Trace3Confined b3 (project3 es) →
-      (∀ c : CoreId, c ≠ 3 →
-        corePcTrace c a0 (project012 en3 es) = corePcTrace c b0 (project012 en3 es)) →
-      corePcTrace 3 a3 (project3 es) = corePcTrace 3 b3 (project3 es) →
-      ∀ c : CoreId, corePcTrace c a es = corePcTrace c b es from
-    hGen evs sA sB sA sB sA sB hevs (.refl _) (.refl _) (.refl _) (.refl _)
-      henA henB hdA hdB hA0 hA3 hB0 hB3 hPc012 hPc3
-  intro es
-  induction es with
-  | nil =>
-    intro a b a0 b0 a3 b3 _ ha0 hb0 ha3 hb3 _ _ _ _ _ _ _ _ hp0 hp3 c
-    by_cases hc : c = 3
-    · subst hc
-      have hpc : (a3.cores.get 3).pc = (b3.cores.get 3).pc := by
-        simpa [corePcTrace, project3] using hp3
-      simp [corePcTrace, ha3.1, hb3.1, hpc]
-    · have hpc : (a0.cores.get c).pc = (b0.cores.get c).pc := by
-        simpa [corePcTrace, project012] using hp0 c hc
-      simp [corePcTrace, ha0.1 c hc, hb0.1 c hc, hpc]
-  | cons ev rest ih =>
-    intro a b a0 b0 a3 b3 hes ha0 hb0 ha3 hb3 hea heb hda hdb hta0 hta3 htb0 htb3 hp0 hp3 c
-    have hEv := hes ev (List.mem_cons_self ..)
-    have hRest := fun e h => hes e (List.mem_cons_of_mem _ h)
-    have hHeadPc : (a.cores.get c).pc = (b.cores.get c).pc := by
-      have hHead : ∀ o s es, (corePcTrace o s es).head? = some (s.cores.get o).pc := fun o s es =>
-        by cases es <;> rfl
-      by_cases hc : c = 3
-      · subst hc
-        have hp : (a3.cores.get 3).pc = (b3.cores.get 3).pc := by
-          have := congrArg List.head? hp3
-          rw [hHead, hHead] at this
-          exact Option.some.inj this
-        rw [ha3.1, hb3.1, hp]
-      · have hp : (a0.cores.get c).pc = (b0.cores.get c).pc := by
-          have := congrArg List.head? (hp0 c hc)
-          rw [hHead, hHead] at this
-          exact Option.some.inj this
-        rw [ha0.1 c hc, hb0.1 c hc, hp]
-    simp only [corePcTrace, hHeadPc, List.cons.injEq, true_and]
-    rcases hEv with h1 | h2 | hN
-    · have hNot3 : isEvent3 ev = false :=
-        Bool.eq_false_iff.mpr fun h => isEvent012_isEvent3_disjoint en3 ev ⟨h1, h⟩
-      simp only [project012, List.filter_cons, h1, ↓reduceIte] at hta0 htb0
-      simp only [project3, List.filter_cons, hNot3, Bool.false_eq_true, ↓reduceIte] at hta3 htb3
-      obtain ⟨ha0', haFr3, hea', hda', _, _, _⟩ :=
-        stepSystem_event012_frame_congr h1 ha0 hea hda fun cid clk hEq => by
-          have hc3 : cid ≠ 3 := by
-            subst hEq
-            simpa [isEvent012] using h1
-          exact core012ConfinedAt_of_eq012 hc3 ha0.symm (ha0.2.2.2.2.2 ▸ hda) (hta0.2.1 cid hc3).1
-      obtain ⟨hb0', hbFr3, heb', hdb', _, _, _⟩ :=
-        stepSystem_event012_frame_congr h1 hb0 heb hdb fun cid clk hEq => by
-          have hc3 : cid ≠ 3 := by
-            subst hEq
-            simpa [isEvent012] using h1
-          exact core012ConfinedAt_of_eq012 hc3 hb0.symm (hb0.2.2.2.2.2 ▸ hdb) (htb0.2.1 cid hc3).1
-      exact ih (stepSystem a ev).1 (stepSystem b ev).1 (stepSystem a0 ev).1 (stepSystem b0 ev).1
-        a3 b3 hRest ha0' hb0' (haFr3.symm.trans ha3) (hbFr3.symm.trans hb3)
-        hea' heb' hda' hdb' hta0.2.2 hta3 htb0.2.2 htb3
-        (fun o ho => by
-          have h := hp0 o ho
-          simp only [project012, List.filter_cons, h1, ↓reduceIte, corePcTrace,
-            List.cons.injEq] at h
-          exact h.2)
-        (by simpa [project3, List.filter_cons, hNot3] using hp3) c
-    · have hNot0 : isEvent012 en3 ev = false :=
-        Bool.eq_false_iff.mpr fun h => isEvent012_isEvent3_disjoint en3 ev ⟨h, h2⟩
-      simp only [project012, List.filter_cons, hNot0, Bool.false_eq_true, ↓reduceIte] at hta0 htb0
-      simp only [project3, List.filter_cons, h2, ↓reduceIte] at hta3 htb3
-      obtain ⟨ha3', haFr0, hea', _, _, _⟩ :=
-        stepSystem_event3_ghash_frame_congr h2 ha3 fun _ _ =>
-          core3GhashConfinedAt_of_eq3 ha3.symm hta3.2.1
-      obtain ⟨hb3', hbFr0, heb', _, _, _⟩ :=
-        stepSystem_event3_ghash_frame_congr h2 hb3 fun _ _ =>
-          core3GhashConfinedAt_of_eq3 hb3.symm htb3.2.1
-      exact ih (stepSystem a ev).1 (stepSystem b ev).1 a0 b0 (stepSystem a3 ev).1
-        (stepSystem b3 ev).1 hRest (haFr0.symm.trans ha0) (hbFr0.symm.trans hb0) ha3' hb3'
-        (hea'.trans hea) (heb'.trans heb) (haFr0.2.2.2.2.2 ▸ hda) (hbFr0.2.2.2.2.2 ▸ hdb)
-        hta0 hta3.2.2.2 htb0 htb3.2.2.2
-        (fun o ho => by simpa [project012, List.filter_cons, hNot0] using hp0 o ho)
-        (by
-          have h := hp3
-          simp only [project3, List.filter_cons, h2, ↓reduceIte, corePcTrace, List.cons.injEq] at h
-          exact h.2) c
-    · have hNot0 : isEvent012 en3 ev = false := by
-        cases ev <;> simp_all [isEventNeutral, isEvent012]
-      have hNot3 : isEvent3 ev = false := by
-        cases ev <;> simp_all [isEventNeutral, isEvent3]
-      simp only [project012, List.filter_cons, hNot0, Bool.false_eq_true, ↓reduceIte] at hta0 htb0
-      simp only [project3, List.filter_cons, hNot3, Bool.false_eq_true, ↓reduceIte] at hta3 htb3
-      have hView : ∀ (x x0 x3 : BioSystem),
-          StateEq012 x x0 → StateEq3 x x3 → FifoEventsDisjointFrom3 x.shared.fifoEvents →
-          Trace012Confined en3 x0 (project012 en3 rest) → Trace3Confined x3 (project3 rest) →
-          BioCryptoViewEq x (stepSystem x ev).1 := fun x x0 x3 hx0 hx3 hdx htx0 htx3 => by
-        cases ev with
-        | pinChange p => exact stepSystem_pinChange_viewEq x p
-        | quantumTick m clks =>
-          exact stepSystem_quantumTick_viewEq x m clks fun cid hen => by
-            by_cases hc3 : cid = 3
-            · subst hc3
-              have h3h := trace3Confined_head htx3
-              exact noQuantumAccess_of_eq3 hx3.symm h3h.1 (hx3.2.1 ▸ hen) (h3h.2 (hx3.2.1 ▸ hen))
-            · have h0h := trace012Confined_head htx0 cid hc3
-              exact noQuantumAccess_of_eq012 hc3 hx0.symm (hx0.2.2.2.2.2 ▸ hdx) h0h.1
-                (hx0.2.1 cid hc3 ▸ hen) (h0h.2 (hx0.2.1 cid hc3 ▸ hen))
-        | _ => simp [isEventNeutral] at hN
-      have haV := hView a a0 a3 ha0 ha3 hda hta0 hta3
-      have hbV := hView b b0 b3 hb0 hb3 hdb htb0 htb3
-      have haFr0 := stateEq012_of_viewEq haV
-      have haFr3 := stateEq3_of_viewEq haV
-      have hbFr0 := stateEq012_of_viewEq hbV
-      have hbFr3 := stateEq3_of_viewEq hbV
-      exact ih (stepSystem a ev).1 (stepSystem b ev).1 a0 b0 a3 b3 hRest
-        (haFr0.symm.trans ha0) (hbFr0.symm.trans hb0) (haFr3.symm.trans ha3) (hbFr3.symm.trans hb3)
-        (haFr3.2.1.symm.trans hea) (hbFr3.2.1.symm.trans heb)
-        (haFr0.2.2.2.2.2 ▸ hda) (hbFr0.2.2.2.2.2 ▸ hdb) hta0 hta3 htb0 htb3
-        (fun o ho => by simpa [project012, List.filter_cons, hNot0] using hp0 o ho)
-        (by simpa [project3, List.filter_cons, hNot3] using hp3) c
+  have hA := baoweb_3plus1_trace_proj_gen evs sA sA sA hevs (.refl _) (.refl _) henA hdA hA0 hA3
+  have hB := baoweb_3plus1_trace_proj_gen evs sB sB sB hevs (.refl _) (.refl _) henB hdB hB0 hB3
+  intro c
+  by_cases hc : c = 3
+  · subst hc; rw [hA.2.2.2.2.2.2.2, hB.2.2.2.2.2.2.2, hPc3]
+  · rw [hA.2.2.2.2.2.2.1 c hc, hB.2.2.2.2.2.2.1 c hc, hPc012 c hc]
 
 /-- **Universal-Schedule 4-Core `(pc, memAddr?, status)` + `corePcTrace` CT Composition
 (`baoweb_ghash_3plus1_universal_ct`):**
@@ -695,33 +622,25 @@ theorem baoweb_ghash_3plus1_hw_contention_free (P : BioSystem → Prop)
     unfold Core3ConfinedAt at hc
     simp only [ht, Bool.false_eq_true, ↓reduceIte] at hc
     cases hpw : (s.cores.get 3).pendingWb with
-    | some wb =>
-      simp only [hpw] at hc hw
-      exact hc.2.2.2.2.2.2.2.2.1 hw
+    | some wb => simp only [hpw] at hc hw; exact hc.2.2.2.2.2.2.2.2.1 hw
     | none =>
       simp only [hpw] at hc hw
       cases hdec : bioDecode (bioFetchHalf 3 s.shared ((s.cores.get 3).pc &&& ~~~1#32))
           (bioFetchWord32 3 s.shared ((s.cores.get 3).pc &&& ~~~1#32)) with
       | none => simp only [hdec] at hw
-      | some d =>
-        simp only [hdec] at hc hw
-        exact (hc.2.2.2 .x28 hw).2.2.2.2.2.2.2.2.1 rfl
+      | some d => simp only [hdec] at hc hw; exact (hc.2.2.2 .x28 hw).2.2.2.2.2.2.2.2.1 rfl
   have h3NoEvClr : ∀ {s}, Core3ConfinedAt (s.cores.get 3) s.shared → ¬ CoreWritesEvClr 3 s := by
     intro s hc ⟨_, ht, hw⟩
     unfold Core3ConfinedAt at hc
     simp only [ht, Bool.false_eq_true, ↓reduceIte] at hc
     cases hpw : (s.cores.get 3).pendingWb with
-    | some wb =>
-      simp only [hpw] at hc hw
-      exact hc.2.2.2.2.2.2.2.2.2 hw
+    | some wb => simp only [hpw] at hc hw; exact hc.2.2.2.2.2.2.2.2.2 hw
     | none =>
       simp only [hpw] at hc hw
       cases hdec : bioDecode (bioFetchHalf 3 s.shared ((s.cores.get 3).pc &&& ~~~1#32))
           (bioFetchWord32 3 s.shared ((s.cores.get 3).pc &&& ~~~1#32)) with
       | none => simp only [hdec] at hw
-      | some d =>
-        simp only [hdec] at hc hw
-        exact (hc.2.2.2 .x29 hw).2.2.2.2.2.2.2.2.2 rfl
+      | some d => simp only [hdec] at hc hw; exact (hc.2.2.2 .x29 hw).2.2.2.2.2.2.2.2.2 rfl
   have h012NoWF3 : ∀ {c s}, Core012ConfinedAt c (s.cores.get c) s.shared →
       ¬ CoreWritesFifo c 3 s := by
     intro c s hc ⟨_, ht, hw⟩
@@ -818,42 +737,31 @@ theorem baoweb_ghash_3plus1_hw_contention_free (P : BioSystem → Prop)
       change (bioFifoRdMask d).getLsbD f.val = true at hr
       rw [h0] at hr
       exact Bool.false_ne_true hr
-  refine ⟨fun s hp => ⟨fun c₁ c₂ hw1 hw2 => ?_, fun c₁ c₂ hw1 hw2 => ?_⟩,
-    fun s hp fid => ⟨fun c₁ c₂ hw1 hw2 => ?_, fun c₁ c₂ hr1 hr2 => ?_⟩⟩
-  · by_cases h1 : c₁ = 3
-    · subst h1; exact absurd hw1 (h3NoEvSet (hConf3 s hp))
+  have hSplit3 : ∀ {Q : CoreId → Prop},
+      (¬ Q 3) → (∀ c₁ c₂, c₁ ≠ 3 → c₂ ≠ 3 → Q c₁ → Q c₂ → c₁ = c₂) →
+      ∀ c₁ c₂, Q c₁ → Q c₂ → c₁ = c₂ := fun h3 h012 c₁ c₂ q1 q2 => by
+    by_cases h1 : c₁ = 3
+    · exact absurd (h1 ▸ q1) h3
     · by_cases h2 : c₂ = 3
-      · subst h2; exact absurd hw2 (h3NoEvSet (hConf3 s hp))
-      · exact (hDemux012 s hp).1 c₁ c₂ h1 h2 hw1 hw2
-  · by_cases h1 : c₁ = 3
-    · subst h1; exact absurd hw1 (h3NoEvClr (hConf3 s hp))
+      · exact absurd (h2 ▸ q2) h3
+      · exact h012 c₁ c₂ h1 h2 q1 q2
+  have hOnly3 : ∀ {Q : CoreId → Prop},
+      (∀ c, c ≠ 3 → ¬ Q c) → ∀ c₁ c₂, Q c₁ → Q c₂ → c₁ = c₂ := fun h012 c₁ c₂ q1 q2 => by
+    by_cases h1 : c₁ = 3
     · by_cases h2 : c₂ = 3
-      · subst h2; exact absurd hw2 (h3NoEvClr (hConf3 s hp))
-      · exact (hDemux012 s hp).2 c₁ c₂ h1 h2 hw1 hw2
-  · by_cases hf3 : fid = 3
-    · subst hf3
-      by_cases h1 : c₁ = 3
-      · by_cases h2 : c₂ = 3
-        · exact h1.trans h2.symm
-        · exact absurd hw2 (h012NoWF3 (hConf012 s hp c₂ h2))
-      · exact absurd hw1 (h012NoWF3 (hConf012 s hp c₁ h1))
-    · by_cases h1 : c₁ = 3
-      · subst h1; exact absurd hw1 (h3NoWF012 hf3 (hConf3 s hp))
-      · by_cases h2 : c₂ = 3
-        · subst h2; exact absurd hw2 (h3NoWF012 hf3 (hConf3 s hp))
-        · exact (hFifo012 s hp fid hf3).1 c₁ c₂ h1 h2 hw1 hw2
-  · by_cases hf3 : fid = 3
-    · subst hf3
-      by_cases h1 : c₁ = 3
-      · by_cases h2 : c₂ = 3
-        · exact h1.trans h2.symm
-        · exact absurd hr2 (h012NoRF3 (hConf012 s hp c₂ h2))
-      · exact absurd hr1 (h012NoRF3 (hConf012 s hp c₁ h1))
-    · by_cases h1 : c₁ = 3
-      · subst h1; exact absurd hr1 (h3NoRF012 hf3 (hConf3 s hp))
-      · by_cases h2 : c₂ = 3
-        · subst h2; exact absurd hr2 (h3NoRF012 hf3 (hConf3 s hp))
-        · exact (hFifo012 s hp fid hf3).2 c₁ c₂ h1 h2 hr1 hr2
+      · exact h1.trans h2.symm
+      · exact absurd q2 (h012 c₂ h2)
+    · exact absurd q1 (h012 c₁ h1)
+  refine ⟨fun s hp =>
+      ⟨hSplit3 (h3NoEvSet (hConf3 s hp)) (hDemux012 s hp).1,
+       hSplit3 (h3NoEvClr (hConf3 s hp)) (hDemux012 s hp).2⟩,
+    fun s hp fid => by
+      by_cases hf3 : fid = 3
+      · subst hf3
+        exact ⟨hOnly3 (fun c hc => h012NoWF3 (hConf012 s hp c hc)),
+          hOnly3 (fun c hc => h012NoRF3 (hConf012 s hp c hc))⟩
+      · exact ⟨hSplit3 (h3NoWF012 hf3 (hConf3 s hp)) (hFifo012 s hp fid hf3).1,
+          hSplit3 (h3NoRF012 hf3 (hConf3 s hp)) (hFifo012 s hp fid hf3).2⟩⟩
 
 /-- **Joint `3+1` `CoreFair` Scheduler-Fair Liveness (`baoweb_ghash_3plus1_coreFair_liveness`):**
 Under ANY infinite certified `3+1` schedule `sched` satisfying `AllCoresFair sched` (pure
@@ -1136,29 +1044,23 @@ private theorem ghash_boot_core3ConfinedAt {c : BioCoreState} {sh : BioSharedSta
       rw [ghash_imem_len]; omega
     simpa [List.getD, hlen] using him k hlen
   have hok := ghash_boot_dec_ok
+  have mkWord : ∀ (k : Nat) (hk : k < 5), c.pc = BitVec.ofNat 32 (4 * k) →
+      checkDecConfined3 ((imemWordsOfImage ghash_shoup22_dma_c3).getD k 0#32 |>.extractLsb' 0 16)
+        ((imemWordsOfImage ghash_shoup22_dma_c3).getD k 0#32) = true →
+      Core3GhashConfinedAt c sh := fun k hk hpc hchk => by
+    left
+    apply core3ConfinedAt_of_checkDec hnp
+    rw [hpc]
+    have hwk := hw k hk
+    match k, hk with
+    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ =>
+      simpa [bioFetchHalf, bioFetchWord32, bioReadHalf, bioReadWord32, routeAddr, hwk,
+        bv32_split16] using hchk
   rcases hpc with h | h | h | h | h | h
-  · left
-    apply core3ConfinedAt_of_checkDec hnp
-    rw [h]
-    have h0 : (0x0#32 &&& ~~~1#32 : BitVec 32) = 0x0#32 := by decide
-    have hw0 := hw 0 (by decide)
-    simpa [bioFetchHalf, bioFetchWord32, bioReadHalf, bioReadWord32, routeAddr, h0, hw0,
-      bv32_split16] using hok.1
-  · left
-    apply core3ConfinedAt_of_checkDec hnp
-    rw [h]
-    have h4 : (0x4#32 &&& ~~~1#32 : BitVec 32) = 0x4#32 := by decide
-    have hw1 := hw 1 (by decide)
-    simpa [bioFetchHalf, bioFetchWord32, bioReadHalf, bioReadWord32, routeAddr, h4, hw1,
-      bv32_split16] using hok.2.1
+  · exact mkWord 0 (by decide) h hok.1
+  · exact mkWord 1 (by decide) h hok.2.1
   · exact Or.inr ⟨hnt, hnp, h, (hw 2 (by decide)).trans hok.2.2.1⟩
-  · left
-    apply core3ConfinedAt_of_checkDec hnp
-    rw [h]
-    have hc : (0xc#32 &&& ~~~1#32 : BitVec 32) = 0xc#32 := by decide
-    have hw3 := hw 3 (by decide)
-    simpa [bioFetchHalf, bioFetchWord32, bioReadHalf, bioReadWord32, routeAddr, hc, hw3,
-      bv32_split16] using hok.2.2.2.1
+  · exact mkWord 3 (by decide) h hok.2.2.2.1
   · left
     apply core3ConfinedAt_of_checkDec hnp
     rw [h]
@@ -1167,13 +1069,7 @@ private theorem ghash_boot_core3ConfinedAt {c : BioCoreState} {sh : BioSharedSta
     have hw4 := hw 4 (by decide)
     simpa [bioFetchHalf, bioFetchWord32, bioReadHalf, bioReadWord32, routeAddr, he, hw3, hw4] using
       hok.2.2.2.2.1
-  · left
-    apply core3ConfinedAt_of_checkDec hnp
-    rw [h]
-    have h10 : (0x10#32 &&& ~~~1#32 : BitVec 32) = 0x10#32 := by decide
-    have hw4 := hw 4 (by decide)
-    simpa [bioFetchHalf, bioFetchWord32, bioReadHalf, bioReadWord32, routeAddr, h10, hw4,
-      bv32_split16] using hok.2.2.2.2.2.1
+  · exact mkWord 4 (by decide) h hok.2.2.2.2.2.1
 
 /-- Core `3` `StateEq012` preservation from `Core3IsolationFrame`. -/
 private theorem stateEq012_of_core3IsolationFrame {sys : BioSystem} {c₁ : BioCoreState}
@@ -2090,36 +1986,22 @@ private theorem baoweb_imems_pc0_confined012 {sys : BioSystem}
       (sys.coreEnabled.get c = true → NoQuantumAccess c (sys.cores.get c) sys.shared) := by
   intro c hc
   have hP := hPc c hc
+  have mk : ∀ {img : BioCryptoImage},
+      ImemMatchesImage (sys.shared.imems.get c) img →
+      0 < (imemWordsOfImage img).length →
+      (imemWordsOfImage img).getD 0 0#32 = 0x00001137#32 →
+      Core012ConfinedAt c (sys.cores.get c) sys.shared ∧
+      (sys.coreEnabled.get c = true → NoQuantumAccess c (sys.cores.get c) sys.shared) :=
+    fun hm hi hw0 =>
+      let h := confined012_of_pc0_lui_sp hP.1 hP.2.1 hP.2.2
+        ((hm 0 hi).trans (by simpa [List.getD, hi] using hw0))
+      ⟨h.1, fun _ => h.2⟩
   rcases hIm with ⟨h0, h1, h2⟩
   rcases c with ⟨n, hn⟩
   match n, hn with
-  | 0, _ =>
-    have hw : (sys.shared.imems.get 0).readWord 0#10 = 0x00001137#32 := by
-      have hi : 0 < (imemWordsOfImage baoweb_2k1p_768_c0).length := by rw [c0_imemWords_len]; decide
-      have h := h0 0 hi
-      rw [show (imemWordsOfImage baoweb_2k1p_768_c0)[0]'hi =
-          (imemWordsOfImage baoweb_2k1p_768_c0).getD 0 0#32 by simp [List.getD, hi]] at h
-      exact h.trans baoweb_word0_lui_sp.1
-    have h := confined012_of_pc0_lui_sp hP.1 hP.2.1 hP.2.2 hw
-    exact ⟨h.1, fun _ => h.2⟩
-  | 1, _ =>
-    have hw : (sys.shared.imems.get 1).readWord 0#10 = 0x00001137#32 := by
-      have hi : 0 < (imemWordsOfImage baoweb_2k1p_768_c1).length := by rw [c1_imemWords_len]; decide
-      have h := h1 0 hi
-      rw [show (imemWordsOfImage baoweb_2k1p_768_c1)[0]'hi =
-          (imemWordsOfImage baoweb_2k1p_768_c1).getD 0 0#32 by simp [List.getD, hi]] at h
-      exact h.trans baoweb_word0_lui_sp.2.1
-    have h := confined012_of_pc0_lui_sp hP.1 hP.2.1 hP.2.2 hw
-    exact ⟨h.1, fun _ => h.2⟩
-  | 2, _ =>
-    have hw : (sys.shared.imems.get 2).readWord 0#10 = 0x00001137#32 := by
-      have hi : 0 < (imemWordsOfImage baoweb_2k1p_768_c2).length := by rw [c2_imemWords_len]; decide
-      have h := h2 0 hi
-      rw [show (imemWordsOfImage baoweb_2k1p_768_c2)[0]'hi =
-          (imemWordsOfImage baoweb_2k1p_768_c2).getD 0 0#32 by simp [List.getD, hi]] at h
-      exact h.trans baoweb_word0_lui_sp.2.2
-    have h := confined012_of_pc0_lui_sp hP.1 hP.2.1 hP.2.2 hw
-    exact ⟨h.1, fun _ => h.2⟩
+  | 0, _ => exact mk h0 (by rw [c0_imemWords_len]; decide) baoweb_word0_lui_sp.1
+  | 1, _ => exact mk h1 (by rw [c1_imemWords_len]; decide) baoweb_word0_lui_sp.2.1
+  | 2, _ => exact mk h2 (by rw [c2_imemWords_len]; decide) baoweb_word0_lui_sp.2.2
   | 3, _ => exact absurd rfl hc
 
 private theorem trace012Confined_cons {en3 : Bool} {s0 s1 : BioSystem} {ev : BioEvent}
@@ -2195,12 +2077,12 @@ theorem baoweb_2k1p_3plus1_step_interleave_witness :
         (∀ o : CoreId, o ≠ cid → s'.shared.imems.get o = s.shared.imems.get o) := by
       intro s cid img hle hdis
       refine ⟨by simp [stepSystem, applyHostAction, hdis],
-        by simp [stepSystem, applyHostAction, hdis], ?_, fun o ho => ?_⟩
-      · intro i hi
-        simp only [stepSystem, applyHostAction, hdis, Bool.false_eq_true, ↓reduceIte,
-          Vec4.get_set_same]
-        exact readWord_loadWords_lt _ _ hle i hi
-      · simp [stepSystem, applyHostAction, hdis, Vec4.get_set_of_ne _ ho.symm]
+        by simp [stepSystem, applyHostAction, hdis],
+        fun i hi => by
+          simp only [stepSystem, applyHostAction, hdis, Bool.false_eq_true, ↓reduceIte,
+            Vec4.get_set_same]
+          exact readWord_loadWords_lt _ _ hle i hi,
+        fun o ho => by simp [stepSystem, applyHostAction, hdis, Vec4.get_set_of_ne _ ho.symm]⟩
     obtain ⟨s1, hs1⟩ : ∃ x, (stepSystem sys₀ (.host (.setCoreCtrl 0b1000#4 0b0111#4))).1 = x :=
       ⟨_, rfl⟩
     obtain ⟨s2, hs2⟩ : ∃ x,
@@ -2253,9 +2135,7 @@ theorem baoweb_2k1p_3plus1_step_interleave_witness :
       rw [← hs5]
       rcases c with ⟨n, hn⟩
       match n, hn with
-      | 0, _ => exact hPc4 0 (by decide)
-      | 1, _ => exact hPc4 1 (by decide)
-      | 2, _ => exact hPc4 2 (by decide)
+      | 0, _ | 1, _ | 2, _ => exact hPc4 _ hc
       | 3, _ => exact absurd rfl hc
     exact
       trace012Confined_cons hs1 (by decide)

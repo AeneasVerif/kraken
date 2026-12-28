@@ -375,6 +375,39 @@ private theorem core2Prog_cons_silent {c : Core2Cmd} {rest : List Core2Cmd}
   subst h1
   exact ⟨⟨hV, hRestV⟩, by simp [core2ProgOut, hO], rfl⟩
 
+private theorem c2AddCbd_sound (doNtt : Bool) (seed : List UInt8) (prfIdx : Nat)
+    {s : Fin 392 → BitVec 32} (hC : C2BufCanon s false) (hs4 : s ⟨4, by decide⟩ = 0x0758#32) :
+    let p := [c2CbdCmd true doNtt (bytesToWordsLE (prfEta2 seed (UInt8.ofNat prfIdx))),
+              .polyOp false]
+    let cbdP := samplePolyCBD2 (prfEta2 seed (UInt8.ofNat prfIdx))
+    let s' := core2ProgStack p s
+    Core2ProgValid p s ∧ core2ProgOut p s = [] ∧ C2BufCanon s' false ∧
+    c2Poly s' false = polyAdd (c2Poly s false) (if doNtt then ntt cbdP else cbdP) ∧
+    s' ⟨4, by decide⟩ = 0x0758#32 ∧ s' ⟨3, by decide⟩ = s ⟨3, by decide⟩ := by
+  intro p cbdP s'
+  have hCbd := c2CbdCmd_sound (buf := true) (doNtt := doNtt)
+    (prfEta2_words_len seed (UInt8.ofNat prfIdx)) s hs4
+  obtain ⟨s2, hs2⟩ : ∃ x,
+      (c2CbdCmd true doNtt (bytesToWordsLE (prfEta2 seed (UInt8.ofNat prfIdx)))).nextStack
+        s 0#30 0#30 = x := ⟨_, rfl⟩
+  dsimp only at hCbd; rw [hs2] at hCbd
+  have hs2_4 : s2 ⟨4, by decide⟩ = 0x0758#32 :=
+    (hs2 ▸ core2Cmd_preserves_slot4 _ s).trans hs4
+  have hPop := c2PolyOpCmd_sound (st := s2) false (hCbd.2.2.2.2.2.1 hC) hCbd.2.2.1 hs2_4
+  obtain ⟨s3, hs3⟩ : ∃ x, (Core2Cmd.polyOp false).nextStack s2 0#30 0#30 = x := ⟨_, rfl⟩
+  dsimp only at hPop; rw [hs3] at hPop
+  have hT2 := core2Prog_cons_silent (rest := []) hs3 hPop.1 hPop.2.1 trivial
+  have hT1 := core2Prog_cons_silent hs2 hCbd.1 hCbd.2.1 hT2.1
+  have hs'Eq : s' = s3 := by
+    dsimp only [s', p]; rw [hT1.2.2, hT2.2.2]; rfl
+  refine ⟨hT1.1, by dsimp only [p]; rw [hT1.2.1, hT2.2.1]; rfl, hs'Eq ▸ hPop.2.2.1, ?_,
+    (core2Prog_preserves_slot4 p s).trans hs4,
+    hs'Eq ▸ hPop.2.2.2.2.2.2.trans hCbd.2.2.2.2.2.2⟩
+  rw [hs'Eq, hPop.2.2.2.1]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [show c2Poly s2 false = c2Poly s false from hCbd.2.2.2.2.1, hCbd.2.2.2.1,
+    prfEta2_words_bytes]
+
 private theorem kpkeUStage_sound (cmpMode : Bool) {rand32 : List UInt8}
     {expWs : List (BitVec 32)} {c0 c1 c2 r0 r1 r2 : Poly} (prfIdx : Nat) (clrF : Bool)
     (hc0L : c0.length = mlkemN) (hc1L : c1.length = mlkemN) (hc2L : c2.length = mlkemN)
@@ -400,54 +433,33 @@ private theorem kpkeUStage_sound (cmpMode : Bool) {rand32 : List UInt8}
   intro p polyU encWs
   obtain ⟨hV1, hO1, hC1, hP1, hF1⟩ :=
     c2InnerProdInttProg_sound hc0L hc1L hc2L hr0L hr1L hr2L hc0 hc1 hc2 hr0 hr1 hr2 s hs4
-  obtain ⟨s1, hs1⟩ : ∃ x, core2ProgStack (c2InnerProdInttProg c0 c1 c2 r0 r1 r2) s = x := ⟨_, rfl⟩
-  rw [hs1] at hC1 hP1 hF1
-  have hs1_4 : s1 ⟨4, by decide⟩ = 0x0758#32 := by
-    rw [← hs1]; exact (core2Prog_preserves_slot4 _ s).trans hs4
-  have hCbd := c2CbdCmd_sound (buf := true) (doNtt := false)
-    (prfEta2_words_len rand32 (UInt8.ofNat prfIdx)) s1 hs1_4
-  obtain ⟨s2, hs2⟩ : ∃ x, (c2CbdCmd true false
-      (bytesToWordsLE (prfEta2 rand32 (UInt8.ofNat prfIdx)))).nextStack s1 0#30 0#30 = x :=
-    ⟨_, rfl⟩
-  dsimp only at hCbd
-  rw [hs2] at hCbd
-  have hs2_4 : s2 ⟨4, by decide⟩ = 0x0758#32 := by
-    rw [← hs2]; exact (core2Cmd_preserves_slot4 _ s1).trans hs1_4
-  have hPop := c2PolyOpCmd_sound (st := s2) false (hCbd.2.2.2.2.2.1 hC1) hCbd.2.2.1 hs2_4
-  obtain ⟨s3, hs3⟩ : ∃ x, (Core2Cmd.polyOp false).nextStack s2 0#30 0#30 = x := ⟨_, rfl⟩
-  dsimp only at hPop
-  rw [hs3] at hPop
+  let pre := c2InnerProdInttProg c0 c1 c2 r0 r1 r2
+  let mid := [c2CbdCmd true false (bytesToWordsLE (prfEta2 rand32 (UInt8.ofNat prfIdx))),
+              .polyOp false]
+  let s1 := core2ProgStack pre s
+  obtain ⟨hVm, hOm, hCm, hPm, _, hFm⟩ :=
+    c2AddCbd_sound false rand32 prfIdx hC1 ((core2Prog_preserves_slot4 pre s).trans hs4)
+  obtain ⟨s3, hs3⟩ : ∃ x, core2ProgStack mid s1 = x := ⟨_, rfl⟩
+  rw [hs3] at hCm hPm hFm
   have hk2 : core2KindD 2 = 10 := by decide
-  have hEnc := c2EncCmd_sound (st := s3) 2 cmpMode clrF expWs
-    (by simpa [hk2] using hExpL) hPop.2.2.1
+  have hEnc := c2EncCmd_sound (st := s3) 2 cmpMode clrF expWs (by simpa [hk2] using hExpL) hCm
   have hPolyU : c2Poly s3 false = polyU := by
-    have hP2 : c2Poly s2 false = invNtt (polyAdd (polyAdd (multiplyNTTs c0 r0)
-        (multiplyNTTs c1 r1)) (multiplyNTTs c2 r2)) := hCbd.2.2.2.2.1.trans hP1
     dsimp only [polyU]
-    rw [hPop.2.2.2.1, hP2, hCbd.2.2.2.1, prfEta2_words_bytes, vecInnerProdNTT_three]
+    rw [hPm, hP1, vecInnerProdNTT_three]
     simp only [Bool.false_eq_true, ↓reduceIte]
-  have hS3 : s3 ⟨3, by decide⟩ = s ⟨3, by decide⟩ :=
-    hPop.2.2.2.2.2.2.trans (hCbd.2.2.2.2.2.2.trans hF1)
-  have hTail2 := core2Prog_cons_silent (rest := [c2EncCmd 2 cmpMode clrF expWs])
-    hs3 hPop.1 hPop.2.1 ⟨hEnc.1, trivial⟩
-  have hTail1 := core2Prog_cons_silent hs2 hCbd.1 hCbd.2.1 hTail2.1
-  refine ⟨core2ProgValid_append hV1 (hs1.symm ▸ hTail1.1), ?_, ?_,
-    (core2Prog_preserves_slot4 _ s).trans hs4, ?_⟩
-  · dsimp only [p]
-    rw [core2ProgOut_append, hO1, List.nil_append, hs1, hTail1.2.1, hTail2.2.1]
-    simp only [core2ProgOut, List.append_nil]
-    have hE := hEnc.2.1
-    simp only [hk2, show (2 : Fin 4).val ≠ 3 by decide, ↓reduceIte, hPolyU] at hE
-    simpa only [encWs, polyCompress] using hE
-  · have hE := hEnc.2.2.1
-    simp only [hk2, show (2 : Fin 4).val ≠ 3 by decide, ↓reduceIte, hPolyU] at hE
-    simpa only [encWs, polyCompress] using hE
-  · dsimp only [p]
-    rw [core2ProgStack_append, hs1, hTail1.2.2, hTail2.2.2]
-    simp only [core2ProgStack]
-    have hE := hEnc.2.2.2
-    simp only [hk2, show (2 : Fin 4).val ≠ 3 by decide, ↓reduceIte, hPolyU, hS3] at hE
-    simpa only [encWs, polyCompress] using hE
+  have hpEq : p = (pre ++ mid) ++ [c2EncCmd 2 cmpMode clrF expWs] := by simp [p, pre, mid]
+  obtain ⟨hV, hS, hO⟩ := core2Prog_chain3 (p2 := [c2EncCmd 2 cmpMode clrF expWs]) hV1 hVm
+    (hs3.symm ▸ ⟨hEnc.1, trivial⟩)
+  rw [hpEq]
+  refine ⟨hV, ?_, ?_, (core2Prog_preserves_slot4 _ s).trans hs4, ?_⟩
+  · rw [hO, hO1, hOm, List.nil_append, List.nil_append, hs3]
+    simpa only [core2ProgOut, List.append_nil, hk2, show (2 : Fin 4).val ≠ 3 by decide, ↓reduceIte,
+      hPolyU, encWs, polyCompress] using hEnc.2.1
+  · simpa only [hk2, show (2 : Fin 4).val ≠ 3 by decide, ↓reduceIte, hPolyU, encWs,
+      polyCompress] using hEnc.2.2.1
+  · rw [hS, hs3]
+    simpa only [core2ProgStack, hk2, show (2 : Fin 4).val ≠ 3 by decide, ↓reduceIte, hPolyU,
+      hFm, hF1, encWs, polyCompress] using hEnc.2.2.2
 
 private theorem kpkeVStage_sound (cmpMode : Bool) {msg32 rand32 : List UInt8}
     {expWs : List (BitVec 32)} {t0 t1 t2 r0 r1 r2 : Poly}
@@ -473,75 +485,53 @@ private theorem kpkeVStage_sound (cmpMode : Bool) {msg32 rand32 : List UInt8}
   intro p v encWs
   have hk0 : core2KindD 0 = 1 := by decide
   have hk1 : core2KindD 1 = 4 := by decide
+  let pre := c2InnerProdInttProg t0 t1 t2 r0 r1 r2
+  let mid := [c2CbdCmd true false (bytesToWordsLE (prfEta2 rand32 (UInt8.ofNat 6))), .polyOp false]
   obtain ⟨hVt1, hOt1, hCt1, hPt1, hFt1⟩ :=
     c2InnerProdInttProg_sound ht0L ht1L ht2L hr0L hr1L hr2L ht0 ht1 ht2 hr0 hr1 hr2 s hs4
-  obtain ⟨s1, hs1⟩ : ∃ x, core2ProgStack (c2InnerProdInttProg t0 t1 t2 r0 r1 r2) s = x := ⟨_, rfl⟩
-  rw [hs1] at hCt1 hPt1 hFt1
-  have hS4_1 : s1 ⟨4, by decide⟩ = 0x0758#32 := by
-    rw [← hs1]; exact (core2Prog_preserves_slot4 _ s).trans hs4
-  have hCbd := c2CbdCmd_sound (buf := true) (doNtt := false)
-    (prfEta2_words_len rand32 (UInt8.ofNat 6)) s1 hS4_1
-  obtain ⟨s2, hs2⟩ : ∃ x, (c2CbdCmd true false
-      (bytesToWordsLE (prfEta2 rand32 (UInt8.ofNat 6)))).nextStack s1 0#30 0#30 = x := ⟨_, rfl⟩
-  dsimp only at hCbd
-  rw [hs2] at hCbd
-  have hS4_2 : s2 ⟨4, by decide⟩ = 0x0758#32 := by
-    rw [← hs2]; exact (core2Cmd_preserves_slot4 _ s1).trans hS4_1
-  have hPop1 := c2PolyOpCmd_sound (st := s2) false (hCbd.2.2.2.2.2.1 hCt1) hCbd.2.2.1 hS4_2
-  obtain ⟨s3, hs3⟩ : ∃ x, (Core2Cmd.polyOp false).nextStack s2 0#30 0#30 = x := ⟨_, rfl⟩
-  dsimp only at hPop1
-  rw [hs3] at hPop1
-  have hS4_3 : s3 ⟨4, by decide⟩ = 0x0758#32 := by
-    rw [← hs3]; exact (core2Cmd_preserves_slot4 _ s2).trans hS4_2
+  obtain ⟨hVm, hOm, hCm, hPm, hS4_3, hFm⟩ :=
+    c2AddCbd_sound false rand32 6 hCt1 ((core2Prog_preserves_slot4 pre s).trans hs4)
+  obtain ⟨s3, hs3⟩ : ∃ x, core2ProgStack mid (core2ProgStack pre s) = x := ⟨_, rfl⟩
+  rw [hs3] at hCm hPm hS4_3 hFm
   have hMsgWLen : (bytesToWordsLE msg32).length = 8 := by rw [bytesToWordsLE_length, hMsg]
   have hDecM := c2DecCmd_non12_sound 0 (by decide) true false (bytesToWordsLE msg32)
     (by simpa [hk0] using hMsgWLen) s3
   obtain ⟨s4, hs4'⟩ : ∃ x,
       (c2DecCmd 0 true false false (bytesToWordsLE msg32)).nextStack s3 0#30 0#30 = x := ⟨_, rfl⟩
-  dsimp only at hDecM
-  rw [hs4'] at hDecM
-  have hS4_4 : s4 ⟨4, by decide⟩ = 0x0758#32 := by
-    rw [← hs4']; exact (core2Cmd_preserves_slot4 _ s3).trans hS4_3
-  have hPop2 := c2PolyOpCmd_sound (st := s4) false (hDecM.2.2.2.2.2.1 hPop1.2.2.1) hDecM.2.2.1 hS4_4
+  dsimp only at hDecM; rw [hs4'] at hDecM
+  have hS4_4 : s4 ⟨4, by decide⟩ = 0x0758#32 :=
+    (hs4' ▸ core2Cmd_preserves_slot4 _ s3).trans hS4_3
+  have hPop2 := c2PolyOpCmd_sound (st := s4) false (hDecM.2.2.2.2.2.1 hCm) hDecM.2.2.1 hS4_4
   obtain ⟨s5, hs5⟩ : ∃ x, (Core2Cmd.polyOp false).nextStack s4 0#30 0#30 = x := ⟨_, rfl⟩
-  dsimp only at hPop2
-  rw [hs5] at hPop2
+  dsimp only at hPop2; rw [hs5] at hPop2
   have hEnc := c2EncCmd_sound (st := s5) 1 cmpMode false expWs
     (by simpa [hk1] using hExpL) hPop2.2.2.1
   have hPolyV : c2Poly s5 false = v := by
-    have hP2 : c2Poly s2 false = invNtt (polyAdd (polyAdd (multiplyNTTs t0 r0)
-        (multiplyNTTs t1 r1)) (multiplyNTTs t2 r2)) := hCbd.2.2.2.2.1.trans hPt1
-    have hP4 : c2Poly s4 false = c2Poly s3 false := hDecM.2.2.2.2.1
     dsimp only [v]
-    rw [hPop2.2.2.2.1, hP4, hPop1.2.2.2.1, hP2, hCbd.2.2.2.1, prfEta2_words_bytes,
-      hDecM.2.2.2.1, wordsLEBytes_bytesToWordsLE_of_mul4 (by omega), vecInnerProdNTT_three]
+    rw [hPop2.2.2.2.1]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [show c2Poly s4 false = c2Poly s3 false from hDecM.2.2.2.2.1, hPm, hPt1, hDecM.2.2.2.1,
+      wordsLEBytes_bytesToWordsLE_of_mul4 (by omega), vecInnerProdNTT_three]
     simp only [Bool.false_eq_true, ↓reduceIte, hk0]
   have hS5_3 : s5 ⟨3, by decide⟩ = s ⟨3, by decide⟩ :=
-    hPop2.2.2.2.2.2.2.trans (hDecM.2.2.2.2.2.2.trans
-      (hPop1.2.2.2.2.2.2.trans (hCbd.2.2.2.2.2.2.trans hFt1)))
+    hPop2.2.2.2.2.2.2.trans (hDecM.2.2.2.2.2.2.trans (hFm.trans hFt1))
   have hTail4 := core2Prog_cons_silent (rest := [c2EncCmd 1 cmpMode false expWs])
     hs5 hPop2.1 hPop2.2.1 ⟨hEnc.1, trivial⟩
   have hTail3 := core2Prog_cons_silent hs4' hDecM.1 hDecM.2.1 hTail4.1
-  have hTail2 := core2Prog_cons_silent hs3 hPop1.1 hPop1.2.1 hTail3.1
-  have hTail1 := core2Prog_cons_silent hs2 hCbd.1 hCbd.2.1 hTail2.1
-  refine ⟨core2ProgValid_append hVt1 (hs1.symm ▸ hTail1.1), ?_, ?_, ?_⟩
-  · dsimp only [p]
-    rw [core2ProgOut_append, hOt1, List.nil_append, hs1, hTail1.2.1, hTail2.2.1, hTail3.2.1,
-      hTail4.2.1]
-    simp only [core2ProgOut, List.append_nil]
-    have hE := hEnc.2.1
-    simp only [hk1, show (1 : Fin 4).val ≠ 3 by decide, ↓reduceIte, hPolyV] at hE
-    simpa only [encWs, polyCompress] using hE
-  · have hE := hEnc.2.2.1
-    simp only [hk1, show (1 : Fin 4).val ≠ 3 by decide, ↓reduceIte, hPolyV] at hE
-    simpa only [encWs, polyCompress] using hE
-  · dsimp only [p]
-    rw [core2ProgStack_append, hs1, hTail1.2.2, hTail2.2.2, hTail3.2.2, hTail4.2.2]
-    simp only [core2ProgStack]
-    have hE := hEnc.2.2.2
-    simp only [hk1, show (1 : Fin 4).val ≠ 3 by decide, Bool.false_eq_true, ↓reduceIte,
-      hPolyV, hS5_3] at hE
-    simpa only [encWs, polyCompress] using hE
+  have hpEq : p = (pre ++ mid) ++
+      [c2DecCmd 0 true false false (bytesToWordsLE msg32), .polyOp false,
+       c2EncCmd 1 cmpMode false expWs] := by simp [p, pre, mid]
+  obtain ⟨hV, hS, hO⟩ := core2Prog_chain3 hVt1 hVm (hs3.symm ▸ hTail3.1)
+  rw [hpEq]
+  refine ⟨hV, ?_, ?_, ?_⟩
+  · rw [hO, hOt1, hOm, List.nil_append, List.nil_append, hs3, hTail3.2.1, hTail4.2.1]
+    simpa only [core2ProgOut, List.append_nil, hk1, show (1 : Fin 4).val ≠ 3 by decide, ↓reduceIte,
+      hPolyV, encWs, polyCompress] using hEnc.2.1
+  · simpa only [hk1, show (1 : Fin 4).val ≠ 3 by decide, ↓reduceIte, hPolyV, encWs,
+      polyCompress] using hEnc.2.2.1
+  · rw [hS, hs3, hTail3.2.2, hTail4.2.2]
+    simpa only [core2ProgStack, hk1, show (1 : Fin 4).val ≠ 3 by decide, Bool.false_eq_true,
+      ↓reduceIte, hPolyV, hS5_3, encWs, polyCompress] using hEnc.2.2.2
 
 /-- Exact Core 2 program for `K-PKE.Encrypt` (used in BOTH Encaps with `cmpMode = false` and
 Decaps FO re-encryption with `cmpMode = true` + `POP_FLAG`!). -/
@@ -735,17 +725,11 @@ theorem kpkeEncryptC2Prog_sound (cmpMode : Bool) {ctExp msg32 rand32 : List UInt
     have hor0 : ∀ a b : BitVec 32, (a ||| b) = 0#32 ↔ a = 0#32 ∧ b = 0#32 := fun a b => by
       constructor
       · intro h
-        refine ⟨BitVec.eq_of_getLsbD_eq fun k _ => ?_, BitVec.eq_of_getLsbD_eq fun k _ => ?_⟩
-        · have hk := congrArg (fun x : BitVec 32 => x.getLsbD k) h
-          simp only [BitVec.getLsbD_or, BitVec.getLsbD_zero, Bool.or_eq_false_iff] at hk
-          rw [BitVec.getLsbD_zero]
-          exact hk.1
-        · have hk := congrArg (fun x : BitVec 32 => x.getLsbD k) h
-          simp only [BitVec.getLsbD_or, BitVec.getLsbD_zero, Bool.or_eq_false_iff] at hk
-          rw [BitVec.getLsbD_zero]
-          exact hk.2
-      · rintro ⟨rfl, rfl⟩
-        rfl
+        exact ⟨BitVec.eq_of_getLsbD_eq fun k _ => by
+            have hk := congrArg (·.getLsbD k) h; simp_all,
+          BitVec.eq_of_getLsbD_eq fun k _ => by
+            have hk := congrArg (·.getLsbD k) h; simp_all⟩
+      · rintro ⟨rfl, rfl⟩; rfl
     have hFlagIff4 : ∀ {x0 x1 x2 x3 y0 y1 y2 y3 : List (BitVec 32)},
         x0.length = y0.length → x1.length = y1.length →
         x2.length = y2.length → x3.length = y3.length →
@@ -934,53 +918,29 @@ theorem mlkem768_keygen_session_sound {d z ek dk : List UInt8} (hd : d.length = 
         wordsLEBytes encW = byteEncode 12 tP ∧
         core2ProgStack p s ⟨4, by decide⟩ = 0x0758#32 := by
       intro r0 r1 r2 eIdx s hr0L hr1L hr2L hr0 hr1 hr2 hs4
+      let pre := c2InnerProd16Prog true r0 r1 r2 (sHat 0) (sHat 1) (sHat 2)
+      let mid := [c2CbdCmd true true (sWs eIdx), .polyOp false]
       obtain ⟨hV1, hO1, hC1, hP1, _⟩ :=
         c2InnerProd16Prog_sound true hr0L hr1L hr2L hs0.1 hs1.1 hs2.1
           hr0 hr1 hr2 hs0.2 hs1.2 hs2.2 s
-      obtain ⟨s1, hs1⟩ : ∃ x,
-          core2ProgStack (c2InnerProd16Prog true r0 r1 r2 (sHat 0) (sHat 1) (sHat 2)) s = x :=
-        ⟨_, rfl⟩
-      rw [hs1] at hC1 hP1
-      have hs1_4 : s1 ⟨4, by decide⟩ = 0x0758#32 := by
-        rw [← hs1]; exact (core2Prog_preserves_slot4 _ s).trans hs4
-      have hCbd := c2CbdCmd_sound (buf := true) (doNtt := true)
-        (prfEta2_words_len sigma (UInt8.ofNat eIdx)) s1 hs1_4
-      obtain ⟨s2, hs2⟩ : ∃ x, (c2CbdCmd true true (sWs eIdx)).nextStack s1 0#30 0#30 = x := ⟨_, rfl⟩
-      dsimp only [sWs] at hs2
-      dsimp only at hCbd
-      rw [hs2] at hCbd
-      have hs2_4 : s2 ⟨4, by decide⟩ = 0x0758#32 := by
-        rw [← hs2]; exact (core2Cmd_preserves_slot4 _ s1).trans hs1_4
-      have hPop := c2PolyOpCmd_sound (st := s2) false (hCbd.2.2.2.2.2.1 hC1) hCbd.2.2.1 hs2_4
-      obtain ⟨s3, hs3⟩ : ∃ x, (Core2Cmd.polyOp false).nextStack s2 0#30 0#30 = x := ⟨_, rfl⟩
-      dsimp only at hPop
-      rw [hs3] at hPop
-      have hEnc := c2EncCmd_sound (st := s3) 3 false false [] (fun h => nomatch h) hPop.2.2.1
+      obtain ⟨hVm, hOm, hCm, hPm, _, _⟩ :=
+        c2AddCbd_sound true sigma eIdx hC1 ((core2Prog_preserves_slot4 pre s).trans hs4)
+      obtain ⟨s3, hs3⟩ : ∃ x, core2ProgStack mid (core2ProgStack pre s) = x := ⟨_, rfl⟩
+      rw [hs3] at hCm hPm
+      have hEnc := c2EncCmd_sound (st := s3) 3 false false [] (fun h => nomatch h) hCm
       have hTpEq : c2Poly s3 false =
           polyAdd (vecInnerProdNTT [r0, r1, r2] [sHat 0, sHat 1, sHat 2]) (sHat eIdx) := by
-        have hP2 : c2Poly s2 false =
-            polyAdd (polyAdd (multiplyNTTs r0 (sHat 0)) (multiplyNTTs r1 (sHat 1)))
-              (multiplyNTTs r2 (sHat 2)) := hCbd.2.2.2.2.1.trans hP1
-        have hCbdP : c2Poly s2 true = sHat eIdx := by
-          have h1 := hCbd.2.2.2.1
-          simp only [↓reduceIte, prfEta2_words_bytes] at h1
-          exact h1
-        rw [hPop.2.2.2.1, hP2, hCbdP, vecInnerProdNTT_three]
-        rfl
-      have hTail2 := core2Prog_cons_silent (rest := [c2EncCmd 3 false false []])
-        hs3 hPop.1 hPop.2.1 ⟨hEnc.1, trivial⟩
-      have hTail1 := core2Prog_cons_silent hs2 hCbd.1 hCbd.2.1 hTail2.1
-      refine ⟨core2ProgValid_append hV1 (hs1.symm ▸ hTail1.1), ?_, ?_,
-        (core2Prog_preserves_slot4 _ s).trans hs4⟩
-      · rw [core2ProgOut_append, hO1, List.nil_append, hs1, hTail1.2.1, hTail2.2.1]
-        simp only [core2ProgOut, List.append_nil]
-        have hE1 := hEnc.2.1
-        simp only [Bool.false_eq_true, show (3 : Fin 4).val = 3 by decide, ↓reduceIte, core2KindD,
-          hTpEq] at hE1
-        exact hE1
-      · have hE2 := hEnc.2.2.1
-        simp only [show (3 : Fin 4).val = 3 by decide, ↓reduceIte, core2KindD, hTpEq] at hE2
-        exact hE2
+        rw [hPm, hP1, vecInnerProdNTT_three]; simp only [↓reduceIte]; rfl
+      have hpEq : pre ++ [c2CbdCmd true true (sWs eIdx), .polyOp false, c2EncCmd 3 false false []] =
+          (pre ++ mid) ++ [c2EncCmd 3 false false []] := by simp [mid]
+      obtain ⟨hV, _, hO⟩ := core2Prog_chain3 (p2 := [c2EncCmd 3 false false []]) hV1 hVm
+        (hs3.symm ▸ ⟨hEnc.1, trivial⟩)
+      refine ⟨hpEq ▸ hV, ?_, ?_, (core2Prog_preserves_slot4 _ s).trans hs4⟩
+      · rw [hpEq, hO, hO1, hOm, List.nil_append, List.nil_append, hs3]
+        simpa only [core2ProgOut, List.append_nil, Bool.false_eq_true,
+          show (3 : Fin 4).val = 3 by decide, ↓reduceIte, core2KindD, hTpEq] using hEnc.2.1
+      · simpa only [show (3 : Fin 4).val = 3 by decide, ↓reduceIte, core2KindD, hTpEq] using
+          hEnc.2.2.1
     obtain ⟨hVs0, hOs0, hBs0, h4s0⟩ := hSBlock 0 (c2BootStack st) (c2BootStack_slot4 st)
     obtain ⟨hVs1, hOs1, hBs1, h4s1⟩ := hSBlock 1 (core2ProgStack pS0 (c2BootStack st)) h4s0
     obtain ⟨hVs2, hOs2, hBs2, h4s2⟩ :=
