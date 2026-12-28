@@ -442,7 +442,7 @@ theorem v2Obs_stage3Callees_of_closed {Frame : Type} {InBound : Nat → Prop} {b
       (fun a1 a2 a3 a4 a5 a6 a7 _ a8 a9 a10 a11 =>
         v2Call1_mono (h30 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11) fun fv m' h hne H' lh' lctxN' fid
           hFv hLc _ hEx => h hne H' lh' lctxN' fid hFv hLc hEx),
-      ⟨(fun hPre _ hLc hO hOR hLp hLpR hLb =>
+      ⟨(fun hPre _ hLc hO _ hOR hLp hLpR hLb =>
           v2Obs_indTcCheck_step hS1Cal hPre hLc hO hOR hLp hLpR hLb),
        (fun hPre _ hLc hE hER hELc hETr hInfP =>
           v2Obs_indTcInfer_step hS1Cal hInfSpec hInfSafe hPre hLc hE hER hELc hETr hInfP),

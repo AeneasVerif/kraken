@@ -148,7 +148,6 @@ open UnivV2CapstoneSoundStepInd
 open UnivV2Std3GateWpBase UnivV2Std3GateWpTop
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundTop UnivV2SimpleIndExtractTop
 open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeBase
-open UnivV2SimpleIndSafeChecksBase (v2FvarInLctx)
 open UnivV2SimpleIndSafeTcAdapters
 open UnivV2LoopInvAlignState (v2AlignEnvInv v2AlignTcInv)
 open UnivV2LoopInvAlignKissatAd4 (v2AdMvKissatRunMem)
@@ -175,6 +174,7 @@ open UnivV2IndObsFieldBridgeBase UnivV2IndObsFieldBridgeC1 UnivV2IndObsFieldBrid
 open UnivV2IndObsFieldBridgeWhnfCore (v2ObsExprNoLet)
 open UnivV2IndObsFieldBridgeTop
 open UnivV2IndObsWireBase UnivV2IndObsWirePos UnivV2IndObsWireStages02 UnivV2IndObsWireStage1
+open UnivV2IndObsWireTcVer (v2ObsWire_ngenInit_kf_of_canon)
 open UnivV2IndObsWireStage3a UnivV2IndObsWireStage3 UnivV2IndObsWireStage4 UnivV2IndObsWirePass5
 open scoped LeanQbe.T.FC
 
@@ -198,6 +198,25 @@ replacement for `v2ObsIndStage3Sem` where:
 @[expose] def v2ObsWireIndStage3Sem (L1Mod L2PlainMod : Module) (semL2Plain : Env → Env)
     (ro : RoState) (rt pool : BitVec 64) (budSub : VBudget) (env : Spec.VEnv) (lkenv : LkEnv)
     (declV : LkDecl) : Prop :=
+  -- Stage-1 `lk_v2_ind_tc_check` preserves `td.ngPfx ≠ lkKernelFreshName` (`lk_ngen_next` only
+  -- leaves `ngPfx` unchanged or rotates `p ↦ .num p 0`, which can never equal `.str _ _`):
+  (∀ {st envRaw stRaw lh ln origTy lparams : BitVec 64} {tmpErr : BitVec 32}
+      {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
+      {lctxN : List (BitVec 64)} {rest : Bag} {origTyE : LkExpr} {lps : List LkName}
+      {F : Mem 64 → Prop} {m : Mem 64},
+    v2IndTcPre st rt pool envRaw stRaw lh ln tmpErr H ext ed td lctxN rest F m →
+    LiveExprIn H origTy origTyE →
+    HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) origTy →
+    LiveLpsIn H lparams lps →
+    HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) lparams →
+    (∀ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) →
+    sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro "lk_v2_ind_tc_check" [i64, i64, i64] [i64]
+      (st, origTy, lparams, ()) m
+      (fun r m' => r.1 ≠ 0#64 → ∀ tmpErr' H' ext' td',
+        v2IndTcPost st rt pool envRaw stRaw lh ln r.1 tmpErr' H H' ext ext' ed td'
+          lctxN rest F m' →
+        ∀ tdPfxNm', LiveNameIn H' td'.ngPfx tdPfxNm' → tdPfxNm' ≠ lkKernelFreshName)
+      (fun _ _ _ _ => False)) ∧
   ∀ (lps' : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
     (resLvl : VLevel) (okInd : List Nat → Prop)
     (isRecB isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB : Bool),
@@ -609,7 +628,7 @@ private theorem wt_stages_obs_wired
     have hMod1 := v2Obs_stage1Model_of_gEnvIndState S hPos
     refine hMono _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hok⟩ => ⟨hq, fun h0 => ?_⟩)
       (v2ObsWire_stage1_check_type deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA hCal1 hLvlsB
-        hSt0 hQ0)
+        hS3.1 hSt0 hQ0)
     obtain ⟨params, indices, resLvl, h1Cast, hSt1⟩ := hok h0
     have h1Ok := v2Obs_stage1_checkOk_of_model.{10} hMod1 h1Cast
     exact ⟨params, indices, resLvl, okInd, h1Ok, hDecl, hMod1.1,
@@ -633,7 +652,7 @@ private theorem wt_stages_obs_wired
       exact ⟨hKEq, hLEEq, hIndTr⟩
     obtain ⟨⟨okV, tdCicOk, hNE, hOkV, hS3Tc, hCoh, hNonLit, hProjNoOcc, hCtorLvls, hCanonHooks,
       hParAl⟩, hResB, hTyEquiv, hF8, hDummy⟩ :=
-      hS3 lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
+      hS3.2 lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
         isNotZeroB hDecl h1Ok h2Ok hSt2Flags.1 hSt2Flags.2.1 hSt2Flags.2.2 hPos
     have hMeta3 := v2Obs_tcCastMeta_stage3_of_gEnvIndState (lkenv := lkenv) (lps := lps)
       (lkIt := lkIt) (params := params) (indices := indices) (resLvl := resLvl) (okInd := okInd)
@@ -770,11 +789,12 @@ theorem v2ObsWire_ad_add_inductive_extract_declContains
               vit.name = lkNameToVName it.name ∧
               ∀ c ∈ it.ctors, ∃ vc ∈ vit.ctors, vc.name = lkNameToVName c.name))) X := by
   have hHdr := v2Obs_headerCallees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
+  have hNgenKf := v2ObsWire_ngenInit_kf_of_canon deps api hL2Sub ro hL1Le hB128
   have hStages := wt_stages_obs_wired deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA S hConst
     hFresh hS1 hS3
   refine sfV2IndCanonΓ_has_ad_add_inductive_canon L1Mod L2PlainMod semL2Plain ro
     (tcCtx, rt, pool, envRaw, decl, outErr, ()) m _ X ?_
-  exact v2ObsWire_header_walk_decl hHdr hEntry
+  exact v2ObsWire_header_walk_decl hHdr hNgenKf hEntry
     (fun st lps lkIt m43 hDecl hLpsNd hSt0 hPipe => by
       have hExt := wt_v2AdPipeline_extract_declContains.{10} htr hFresh hLpsNd hStages
         ⟨hDecl, hSt0⟩ hPipe
@@ -845,12 +865,13 @@ private theorem wt_plain_align_to_wireEntryInv {rt envPtr stRaw ctxRaw opsRaw pC
       LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false →
       V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
       v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-      v2ObsExprNoLet lkIt.type = true) :
+      v2ObsExprNoLet lkIt.type = true)
+    (hTdNg : ∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) :
     V2IndObsWireEntryInv env lkenv ctxRaw rt 0#64 envPtr declPtr (opsRaw + 48#64)
       (.inductDecl lps np tys isU) m3 := by
   have hBase := sfV2Plain_align_to_indEntryInv hRef hDecl hDeclR hRun hCore hMpzB
     (fun lps' np' lkIt h => let ⟨a, b, _⟩ := hIndGuard lps' np' lkIt h; ⟨a, b⟩)
-  rcases hRun with ⟨_, _, _, ⟨hEnv, _⟩, _, hV2, _, hm⟩
+  rcases hRun with ⟨_, _, _, ⟨hEnv, _⟩, ⟨hTc, _⟩, hV2, _, hm⟩
   have hLh2 : LkLiveHeapInv rt H2 m3 :=
     lkTwoZoneExt_to_liveHeapInv (by fperm hm) hV2.1.2.2.2.2.2.1
   have hSlot2 := v2ObsWire_envSlotsMatch_of_reflects hEnv hV2.1.1 hRef
@@ -858,11 +879,22 @@ private theorem wt_plain_align_to_wireEntryInv {rt envPtr stRaw ctxRaw opsRaw pC
       (LkTwoZoneExtInv rt H2 LkPersistMap.empty ext ⋆ td.mem (H2, ext) stRaw rt 0#64 envPtr ⋆
        lkSfCtxMem ctxRaw stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
        lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ F_out)) m3 := by fperm hm
+  have hTd2M : (td.mem (H2, ext) stRaw rt 0#64 envPtr ⋆
+      (LkTwoZoneExtInv rt H2 LkPersistMap.empty ext ⋆ ed.mem (H2, ext) envPtr ⋆
+       lkSfCtxMem ctxRaw stRaw 0#64 64#64 128#64 0#32 0#32 ⋆
+       lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ F_out)) m3 := by fperm hm
   exact ⟨hBase, fun lps' np' lkIt h => (hIndGuard lps' np' lkIt h).2.2,
     fun H0 ext0 ed0 R_ed hLh0 hEnv0 hEd0 =>
       ⟨v2ObsWire_mem_envSlotsMatch_transfer hLh2 hLh0 hEnv hEnv0 hEd2M hEd0 hSlot2,
        wt_envMetaMatch_of_liveMem (H2 := H2) (F_l := LkLiveHeapInvCore rt H2 ⋆ F_l)
-         (by fperm hCore) hEnv0 hEd0⟩⟩
+         (by fperm hCore) hEnv0 hEd0⟩,
+    fun stRaw0 H0 ext0 td0 R_td R_c hCell0 hLh0 _ hTd0 tdPfxNm hNm0 => by
+      have hEqSt : stRaw0 = stRaw := Option.some.inj ((loadVal_cell64 hCell0).symm.trans
+        (loadVal_cell64 (by unfold lkSfCtxMem at hm; fperm hm)))
+      subst hEqSt
+      have hNgEq := v2ObsWire_mem_tdNgPfx_eq hTd2M hTd0
+      obtain ⟨nm2, _, hNm2⟩ := hTc.2.2.1
+      exact (v2ObsWire_liveHeapInv_name_det hLh0 hLh2 hNm0 (hNgEq ▸ hNm2)) ▸ hTdNg nm2 hNm2⟩
 
 private theorem wt_kissatMv_align_to_wireEntryInv {rt blk envPtr stRaw ctxRaw opsRaw pChk pES pIP
     pDE pAI declPtr : BitVec 64} {env : Spec.VEnv} {lkenv : LkEnv}
@@ -889,7 +921,8 @@ private theorem wt_kissatMv_align_to_wireEntryInv {rt blk envPtr stRaw ctxRaw op
       LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false →
       V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
       v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-      v2ObsExprNoLet lkIt.type = true) :
+      v2ObsExprNoLet lkIt.type = true)
+    (hTdNg : ∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) :
     V2IndObsWireEntryInv env lkenv ctxRaw rt 0#64 envPtr declPtr (opsRaw + 48#64)
       (.inductDecl lps np tys isU) m3 := by
   have hBase := sfV2KissatMv_align_to_indEntryInv hrtNe hctxNe herrNe hEnvEd hTcTd hRef hDecl
@@ -902,11 +935,22 @@ private theorem wt_kissatMv_align_to_wireEntryInv {rt blk envPtr stRaw ctxRaw op
       (LkTwoZoneExtInv rt H2 LkPersistMap.empty ext ⋆ td.mem (H2, ext) stRaw rt 0#64 envPtr ⋆
        lkSfCtxMem ctxRaw stRaw (blk + 400#64) 64#64 128#64 0#32 0#32 ⋆
        lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ F_mv)) m3 := by fperm hm
+  have hTd2M : (td.mem (H2, ext) stRaw rt 0#64 envPtr ⋆
+      (LkTwoZoneExtInv rt H2 LkPersistMap.empty ext ⋆ ed.mem (H2, ext) envPtr ⋆
+       lkSfCtxMem ctxRaw stRaw (blk + 400#64) 64#64 128#64 0#32 0#32 ⋆
+       lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw 0#32 0#32 ⋆ F_mv)) m3 := by fperm hm
   exact ⟨hBase, fun lps' np' lkIt h => (hIndGuard lps' np' lkIt h).2.2,
     fun H0 ext0 ed0 R_ed hLh0 hEnv0 hEd0 =>
       ⟨v2ObsWire_mem_envSlotsMatch_transfer hLh2 hLh0 hEnvEd.1 hEnv0 hEd2M hEd0 hSlot2,
        wt_envMetaMatch_of_liveMem (H2 := H2) (F_l := LkLiveHeapInvCore rt H2 ⋆ F_l)
-         (by fperm hCore) hEnv0 hEd0⟩⟩
+         (by fperm hCore) hEnv0 hEd0⟩,
+    fun stRaw0 H0 ext0 td0 R_td R_c hCell0 hLh0 _ hTd0 tdPfxNm hNm0 => by
+      have hEqSt : stRaw0 = stRaw := Option.some.inj ((loadVal_cell64 hCell0).symm.trans
+        (loadVal_cell64 (by unfold lkSfCtxMem at hm; fperm hm)))
+      subst hEqSt
+      have hNgEq := v2ObsWire_mem_tdNgPfx_eq hTd2M hTd0
+      obtain ⟨nm2, _, hNm2⟩ := hTcTd.1.2.2.1
+      exact (v2ObsWire_liveHeapInv_name_det hLh0 hLh2 hNm0 (hNgEq ▸ hNm2)) ▸ hTdNg nm2 hNm2⟩
 
 public section
 
@@ -1012,6 +1056,7 @@ theorem sfV2Plain_hAdSound_all5_wired
         V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
         v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
         v2ObsExprNoLet lkIt.type = true) ∧
+      (∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) ∧
       v2ObsIndStage1Sem L1Mod L2PlainMod semL2Plain ro rt budSub env lkenv lps np tys isU ∧
       v2ObsWireIndStage3Sem L1Mod L2PlainMod semL2Plain ro rt 0#64 budSub env lkenv
         (.inductDecl lps np tys isU) ∧
@@ -1063,13 +1108,13 @@ theorem sfV2Plain_hAdSound_all5_wired
       hMpzCl hInv3 hOwn3 hmE hNonEmpty hAxOk hLvlB hDet hCfgOf hChkCb hEsCb hIpCb hDeCb hPre3
   | opaqueDecl _ | mutualDefnDecl _ => rw [hD] at hSup; exact False.elim hSup
   | inductDecl lps np tys isU =>
-    obtain ⟨hIndGuard, hS1Sem, hS3Sem, ⟨F2, hm3⟩, hPreInd⟩ := hInd lps np tys isU hD
+    obtain ⟨hIndGuard, hTdNg, hS1Sem, hS3Sem, ⟨F2, hm3⟩, hPreInd⟩ := hInd lps np tys isU hD
     subst hD
     have hDeclR_ind : HeapReach H2 (rcSupp (bagAdd ex rest)) declPtr :=
       heapReach_mono_root (fun q hq => by dsimp only [rcSupp, bagAdd]; omega) declPtr hDeclR
     have hEntry := wt_plain_align_to_wireEntryInv hRef hDecl2 hDeclR_ind hRun
       (by fperm hm3 : (LkLiveHeapInvCore rt H2 ⋆ lkEnvLiveMem H2 envPtr lkenv ⋆ _) m3) hMpzB
-      hIndGuard
+      hIndGuard hTdNg
     have hExt := v2ObsWire_ad_add_inductive_extract_declContains (X := fun _ _ _ _ => False) deps
       api hL2Sub ro hL1Ro hB128 hL1Wf hSemM hSemA S hConst hInv3.2.1 hInv3.2.2.1 hS1Sem hS3Sem
       hEntry hPreInd
@@ -1264,6 +1309,7 @@ theorem sfV2KissatMv_hAdSound_all5_wired
         V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
         v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
         v2ObsExprNoLet lkIt.type = true) ∧
+      (∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) ∧
       v2ObsIndStage1Sem L1Mod L2PlainMod semL2Plain ro rt budSub env lkenv lps np tys isU ∧
       v2ObsWireIndStage3Sem L1Mod L2PlainMod semL2Plain ro rt 0#64 budSub env lkenv
         (.inductDecl lps np tys isU) ∧
@@ -1363,7 +1409,7 @@ theorem sfV2KissatMv_hAdSound_all5_wired
       hEdAtM_quot hRun hMpzCl hInv3 hOwn3 hOk0Ax hLvlB hmE hNonEmpty hDet hCfgOf hBridge hPre3
   | opaqueDecl _ | mutualDefnDecl _ => rw [hD] at hSup; exact False.elim hSup
   | inductDecl lps np tys isU =>
-    obtain ⟨⟨F_mv, hSpMv, hmMv⟩, hIndGuard, hS1Sem, hS3Sem, ⟨F2, hm3⟩, hPreInd⟩ :=
+    obtain ⟨⟨F_mv, hSpMv, hmMv⟩, hIndGuard, hTdNg, hS1Sem, hS3Sem, ⟨F2, hm3⟩, hPreInd⟩ :=
       hInd lps np tys isU hD
     subst hD
     let depsPlain : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain :=
@@ -1392,7 +1438,7 @@ theorem sfV2KissatMv_hAdSound_all5_wired
     · have hEntry := wt_kissatMv_align_to_wireEntryInv hrtNe hctxNe herrNe hEnvEd hTcTd hRef
         hDecl2 hDeclR hV2_ind hSpMv hmMv
         (by fperm hm3 : (LkLiveHeapInvCore rt H2 ⋆ lkEnvLiveMem H2 envPtr lkenv ⋆ _) m3) hMpzB
-        hIndGuard
+        hIndGuard hTdNg
       have hExt := v2ObsWire_ad_add_inductive_extract_declContains (X := fun _ _ _ _ => False)
         depsPlain apiPlain hL2Sub ro hL1Ro hB128 hL1Wf hSemM hSemA S hConst hInv3.2.1 hInv3.2.2.1
         hS1Sem hS3Sem hEntry hPreInd

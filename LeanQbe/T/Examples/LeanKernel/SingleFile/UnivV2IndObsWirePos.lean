@@ -64,7 +64,7 @@ open TypeChecker.EngineWpState
 open Spec Spec.Model Spec.ModelCastBase Spec.TcEnvMetaCastCore
 open UnivTcFullCicBase (TcInferPreCastB lkExprLC LkExprLevelsBound)
 open UnivV2SoundStepLeafCloseDet (LkCoreObjsRo lkLiveHeapInvCore_iff_at
-  lkLiveHeapInvCoreAt_split_mObj sameMem_ctor_eq sameMem_nat_det sameMem_name_det sameMem_expr_det)
+  lkLiveHeapInvCoreAt_split_mObj sameMem_ctor_eq sameMem_name_det sameMem_expr_det)
 open UnivV2IndObsFinalCloseTcBridge (v2Obs_liveHeapInv_expr_det)
 open Kernel SimpleInductV2 Wp FullWpCanon FullWpL1Env FullWpL1Env2 FullWpL2Api FullWpL3Plain
 open UnivHeapDen hiding LkHeapDen
@@ -2004,19 +2004,22 @@ theorem v2ObsWire_lctxOk_mkLoc
           h1, h2, h3, h4, h5, h6⟩
       exact ⟨ty0, (wp_mem_lctxFvarTy_transfer hLh1 hLh2 hLc1 hLc2 hTy1).2, hTr0⟩
 
-/-- Combined Stage-3 cache readiness: either `td.envVer` is stale (so `lk_sf_v2_alloc_tc` clears
-all 7 caches `c0..c4, s0, s1` automatically!) OR both `v2ObsTcWhnfNoLetOk` and `tdCicOk` hold. -/
+/-- Combined Stage-3 cache readiness + `LkTcState.ngen` disjointness: `v2ObsTdNgenFresh` ALWAYS
+holds (even when `td.envVer` is stale!), AND either `td.envVer` is stale (so `lk_sf_v2_alloc_tc`
+clears all 7 caches `c0..c4, s0, s1` automatically!) OR both `v2ObsTcWhnfNoLetOk` and `tdCicOk`
+hold. -/
 @[expose] def v2ObsWireS3CacheReady
     (tdCicOk : LkName → BitVec 64 → LkHeapMap → LkDecodeEnvData → List (BitVec 64) →
       LkDecodeTcStateData → Prop)
     (pfxNm : LkName) (ngIdx : BitVec 64) (H : LkHeapMap) (envRaw : BitVec 64)
     (ed : LkDecodeEnvData) (lctxN : List (BitVec 64)) (td : LkDecodeTcStateData) : Prop :=
-  td.envVer ≠ lkTcEnvVerTag envRaw ed.ver ∨
-    (v2ObsTcWhnfNoLetOk H ed td ∧ tdCicOk pfxNm ngIdx H ed lctxN td)
+  v2ObsTdNgenFresh pfxNm H lctxN td ∧
+  (td.envVer ≠ lkTcEnvVerTag envRaw ed.ver ∨
+    (v2ObsTcWhnfNoLetOk H ed td ∧ tdCicOk pfxNm ngIdx H ed lctxN td))
 
 /-- Structural invariants of a Stage-3 CIC cache-soundness predicate `tdCicOk` (all-7 cleared
-caches, heap+`ngIdx` monotonicity, WHNF-inert `v2ObsWhnfTdPres` preservation, fresh `cdecl` push,
-`lctx` suffix restoration, and same-memory transfer). -/
+caches, heap+`ngIdx` monotonicity, WHNF-inert `v2ObsWhnfTdPres` + `ed`/`lctx` heap preservation,
+fresh `cdecl` push, `lctx` suffix restoration, and same-memory transfer). -/
 @[expose] def v2ObsWireS3TdOkProps (rt pool : BitVec 64)
     (tdCicOk : LkName → BitVec 64 → LkHeapMap → LkDecodeEnvData → List (BitVec 64) →
       LkDecodeTcStateData → Prop) : Prop :=
@@ -2031,8 +2034,9 @@ caches, heap+`ngIdx` monotonicity, WHNF-inert `v2ObsWhnfTdPres` preservation, fr
     LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd td1.bag (bagAdd ed1.bag
       (bagAdd (v2BagOfOptPtr lh) R1))))) H1 H2 →
     tdCicOk pfxNm ng1 H1 ed1 lctxN td1 → tdCicOk pfxNm ng2 H2 ed1 lctxN td1) ∧
-  (∀ {pfxNm ngIdx H1 H2 ext1 stRaw envRaw lctxN ed1 td1 td2 eE},
-    sfSafeTcInv (H1, ext1) stRaw envRaw td1 → LkHeapWf H2 →
+  (∀ {pfxNm ngIdx H1 H2 ext1 stRaw envRaw lh lctxN ed1 td1 td2 eE R1},
+    sfSafeTcInv (H1, ext1) stRaw envRaw td1 → LiveLctxChainMemSafe H1 lctxN lh → LkHeapWf H2 →
+    LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd ed1.bag (bagAdd (v2BagOfOptPtr lh) R1)))) H1 H2 →
     v2ObsWhnfTdPres eE H1 H2 td1 td2 →
     tdCicOk pfxNm ngIdx H1 ed1 lctxN td1 → tdCicOk pfxNm ngIdx H2 ed1 lctxN td2) ∧
   (∀ {pfxNm ngIdx H1 H2 ext1 stRaw envRaw lh lh2 lctxN lctxN2 ed1 td1 domE R1},
@@ -2064,7 +2068,7 @@ theorem v2ObsWire_s3CacheReady_to_whnfNoLetReady
     {ed : LkDecodeEnvData} {lctxN : List (BitVec 64)} {td : LkDecodeTcStateData}
     (h : v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxN td) :
     v2ObsTcWhnfNoLetReady H envRaw ed td :=
-  h.imp_right And.left
+  h.2.imp_right And.left
 
 theorem v2ObsWire_s3CacheReady_mono {rt pool : BitVec 64}
     {tdCicOk : LkName → BitVec 64 → LkHeapMap → LkDecodeEnvData → List (BitVec 64) →
@@ -2079,8 +2083,11 @@ theorem v2ObsWire_s3CacheReady_mono {rt pool : BitVec 64}
       (bagAdd (v2BagOfOptPtr lh) R1))))) H1 H2)
     (hRdy : v2ObsWireS3CacheReady tdCicOk pfxNm ng1 H1 envRaw ed lctxN td) :
     v2ObsWireS3CacheReady tdCicOk pfxNm ng2 H2 envRaw ed lctxN td :=
-  hRdy.imp_right fun ⟨hW, hC⟩ =>
-    ⟨v2Obs_tcWhnfNoLetOk_mono hTc hWf2 hLe hW, hProps.2.1 hTc hLc hWf2 hng hLe hC⟩
+  ⟨v2ObsWire_tdNgenFresh_mono (R := bagAdd ed.bag R1) hLc
+     (hLe.anti fun _ => heapReach_mono_roots fun q hq => by
+       simp only [rcSupp, bagAdd] at hq ⊢; omega) hRdy.1,
+   hRdy.2.imp_right fun ⟨hW, hC⟩ =>
+     ⟨v2Obs_tcWhnfNoLetOk_mono hTc hWf2 hLe hW, hProps.2.1 hTc hLc hWf2 hng hLe hC⟩⟩
 
 theorem v2ObsWire_s3CacheReady_restore {rt pool : BitVec 64}
     {tdCicOk : LkName → BitVec 64 → LkHeapMap → LkDecodeEnvData → List (BitVec 64) →
@@ -2090,7 +2097,8 @@ theorem v2ObsWire_s3CacheReady_restore {rt pool : BitVec 64}
     (hProps : v2ObsWireS3TdOkProps rt pool tdCicOk)
     (hRdy : v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed (extL ++ lctxSav) td) :
     v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxSav td :=
-  hRdy.imp_right fun ⟨hW, hC⟩ => ⟨hW, hProps.2.2.2.2.1 hC⟩
+  ⟨v2ObsWire_tdNgenFresh_suffix hRdy.1,
+   hRdy.2.imp_right fun ⟨hW, hC⟩ => ⟨hW, hProps.2.2.2.2.1 hC⟩⟩
 
 theorem v2ObsWire_mem_s3CacheReady_transfer {rt pool envRaw stRaw lh : BitVec 64}
     {tdCicOk : LkName → BitVec 64 → LkHeapMap → LkDecodeEnvData → List (BitVec 64) →
@@ -2110,9 +2118,11 @@ theorem v2ObsWire_mem_s3CacheReady_transfer {rt pool envRaw stRaw lh : BitVec 64
     (hTd2 : (td2.mem (H2, ext2) stRaw rt pool envRaw ⋆ R4) m)
     (hRdy1 : v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H1 envRaw ed1 lctxN1 td1) :
     v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H2 envRaw ed2 lctxN2 td2 := by
+  have hNg2 := v2ObsWire_mem_tdNgenFresh_transfer hLh1 hLh2 hTc2 hLc1 hLc2 hTd1 hTd2 hRdy1.1
   have hEdEq := v2ObsWire_mem_envData_eq hEnv1 hEnv2 hEd1 hEd2
   have hTdEq := v2ObsWire_mem_tdEnvVer_eq hTd1 hTd2
-  rcases hRdy1 with hNe | ⟨hWn1, hC1⟩
+  refine ⟨hNg2, ?_⟩
+  rcases hRdy1.2 with hNe | ⟨hWn1, hC1⟩
   · exact Or.inl (by rw [← hTdEq, ← hEdEq.2.2.1]; exact hNe)
   · have hWn2 := v2ObsWire_mem_tcWhnfNoLetReady_transfer hLh1 hLh2 hEnv1 hEnv2 hTc1 hTc2
       hEd1 hEd2 hTd1 hTd2 (Or.inr hWn1)
@@ -2121,13 +2131,38 @@ theorem v2ObsWire_mem_s3CacheReady_transfer {rt pool envRaw stRaw lh : BitVec 64
     · exact Or.inr ⟨hWn2', hProps.2.2.2.2.2 hLh1 hLh2 hEnv1 hEnv2 hTc1 hTc2 hLc1 hLc2 hEd1 hEd2
         hTd1 hTd2 hC1⟩
 
+/-- Preserves `v2ObsWireS3CacheReady` across a fresh `cdecl` push of `.num pfxNm ngIdx.toNat`. -/
+theorem v2ObsWire_s3CacheReady_push {rt pool : BitVec 64}
+    {tdCicOk : LkName → BitVec 64 → LkHeapMap → LkDecodeEnvData → List (BitVec 64) →
+      LkDecodeTcStateData → Prop}
+    {pfxNm : LkName} {ngIdx : BitVec 64} {H1 H2 : LkHeapMap} {ext1 : AllocMap}
+    {stRaw envRaw lh lh2 : BitVec 64} {lctxN lctxN2 : List (BitVec 64)} {ed : LkDecodeEnvData}
+    {td : LkDecodeTcStateData} {domE : LkExpr} {R1 : Bag}
+    (hProps : v2ObsWireS3TdOkProps rt pool tdCicOk)
+    (hTc : sfSafeTcInv (H1, ext1) stRaw envRaw td) (hLc1 : LiveLctxChainMemSafe H1 lctxN lh)
+    (hLc2 : LiveLctxChainMemSafe H2 lctxN2 lh2) (hWf2 : LkHeapWf H2)
+    (hNgLt : ngIdx.toNat < 0xFFFFFFFF) (hFr1 : v2ObsLctxFreshAt pfxNm ngIdx H1 lctxN)
+    (hNd1 : v2ObsLctxNoDup H1 lctxN) (hPush : lctxN2 = lh2 :: lctxN)
+    (hFv : v2ObsLctxFvarTy H2 lctxN2 (.num pfxNm ngIdx.toNat) domE)
+    (hLe : LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd td.bag (bagAdd ed.bag
+      (bagAdd (v2BagOfOptPtr lh) R1))))) H1 H2)
+    (hRdy : v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H1 envRaw ed lctxN td) :
+    v2ObsWireS3CacheReady tdCicOk pfxNm (ngIdx + 1#64) H2 envRaw ed lctxN2 td :=
+  ⟨v2ObsWire_tdNgenFresh_push (R := bagAdd ed.bag R1) hLc1 hWf2 hFr1 hPush hFv
+     (hLe.anti fun _ => heapReach_mono_roots fun q hq => by
+       simp only [rcSupp, bagAdd] at hq ⊢; omega) hRdy.1,
+   hRdy.2.imp_right fun ⟨hW, hC⟩ =>
+     ⟨v2Obs_tcWhnfNoLetOk_mono hTc hWf2 hLe hW,
+      hProps.2.2.2.1 hTc hLc1 hLc2 hWf2 hNgLt hFr1 hNd1 hPush hFv hLe hC⟩⟩
+
 /-- Pure-data + cache-soundness precondition guard supplied at `"lk_v2_ind_tc_{check,infer,
-ensure_sort}"` call sites inside Stage 3. -/
+ensure_sort}"` call sites inside Stage 3 (`chkClosed = true` for `tc_check` additionally enforces
+`lkExprLC eE` and no fvars/mvars!). -/
 @[expose] def ws3TcPreGuard
     (tdCicOk : LkName → BitVec 64 → LkHeapMap → LkDecodeEnvData → List (BitVec 64) →
       LkDecodeTcStateData → Prop)
     (lkenvTmp : LkEnv) (rt pool st st' e : BitVec 64) (pfxNm : LkName) (ngIdx : BitVec 64)
-    (m : Mem 64) : Prop :=
+    (chkClosed : Bool) (m : Mem 64) : Prop :=
   st' = st ∧
   ∃ (envRaw stRaw lh : BitVec 64) (H : LkHeapMap) (ext : AllocMap)
     (ed : LkDecodeEnvData) (td : LkDecodeTcStateData) (lctxN : List (BitVec 64))
@@ -2145,6 +2180,8 @@ ensure_sort}"` call sites inside Stage 3. -/
     v2ObsLctxFreshAt pfxNm ngIdx H lctxN ∧
     v2ObsLctxNoDup H lctxN ∧
     v2ObsExprNoLet eE = true ∧
+    (chkClosed = true → lkExprLC eE ∧ eE.structHasFVar = false ∧
+      eE.structHasExprMVar = false ∧ eE.structHasLevelMVar = false) ∧
     v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxN td
 
 /-- Cache-soundness postcondition returned out of `ws3_posEnv` for `"lk_v2_ind_tc_{check,infer,
@@ -2196,7 +2233,10 @@ ensure_sort}`) on `sfV2IndCanonPreEnv` with `v2ObsWireLctxOk`, `v2ObsEnvSlotsMat
     v2ObsLctxFreshAt pfxNm ngIdx H lctxN → v2ObsLctxNoDup H lctxN →
     v2ObsWireLctxOk envInd lkenvTmp lps H lctxN lh .empty →
     v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxN td →
+    (∃ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm ∧ v2ObsLctxFreshAt tdPfxNm td.ngIdx H lctxN) →
     LiveExprIn H origTy origTyE → v2ObsExprNoLet origTyE = true →
+    lkExprLC origTyE → origTyE.structHasFVar = false →
+    origTyE.structHasExprMVar = false → origTyE.structHasLevelMVar = false →
     HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) origTy →
     LiveLpsIn H lparams lps →
     HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) lparams →
@@ -2229,6 +2269,7 @@ ensure_sort}`) on `sfV2IndCanonPreEnv` with `v2ObsWireLctxOk`, `v2ObsEnvSlotsMat
     v2ObsLctxFreshAt pfxNm ngIdx H lctxN → v2ObsLctxNoDup H lctxN →
     v2ObsWireLctxOk envInd lkenvTmp lps H lctxN lh Δ →
     v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxN td →
+    (∃ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm ∧ v2ObsLctxFreshAt tdPfxNm td.ngIdx H lctxN) →
     LiveExprIn H a aE → v2ObsExprNoLet aE = true →
     HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) a →
     LiveExprIn H b bE → v2ObsExprNoLet bE = true →
@@ -2251,6 +2292,7 @@ ensure_sort}`) on `sfV2IndCanonPreEnv` with `v2ObsWireLctxOk`, `v2ObsEnvSlotsMat
     v2ObsLctxFreshAt pfxNm ngIdx H lctxN → v2ObsLctxNoDup H lctxN →
     v2ObsWireLctxOk envInd lkenvTmp lps H lctxN lh Δ →
     v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxN td →
+    (∃ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm ∧ v2ObsLctxFreshAt tdPfxNm td.ngIdx H lctxN) →
     LiveExprIn H e eE → v2ObsExprNoLet eE = true →
     HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) e →
     lkExprLC eE → TrExprS envInd lkenvTmp lps Δ eE eV →
@@ -2288,6 +2330,7 @@ ensure_sort}`) on `sfV2IndCanonPreEnv` with `v2ObsWireLctxOk`, `v2ObsEnvSlotsMat
     v2ObsLctxFreshAt pfxNm ngIdx H lctxN → v2ObsLctxNoDup H lctxN →
     v2ObsWireLctxOk envInd lkenvTmp lps H lctxN lh Δ →
     v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxN td →
+    (∃ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm ∧ v2ObsLctxFreshAt tdPfxNm td.ngIdx H lctxN) →
     LiveExprIn H dty dtyE → v2ObsExprNoLet dtyE = true →
     HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) dty →
     lkExprLC dtyE → TrExprS envInd lkenvTmp lps Δ dtyE dtyV →
@@ -2332,6 +2375,7 @@ end
 #assert_std3 v2ObsWire_s3CacheReady_mono
 #assert_std3 v2ObsWire_s3CacheReady_restore
 #assert_std3 v2ObsWire_mem_s3CacheReady_transfer
+#assert_std3 v2ObsWire_s3CacheReady_push
 #assert_std3 ws3TcPreGuard
 #assert_std3 ws3TcPostGuard
 #assert_std3 ws3TcPostNoLet

@@ -398,7 +398,7 @@ guarded by `V2IndObsEnvTableAligned`, eliminating `stRawInd` pinning & `lp = 0` 
     v2IndTcPre st rt pool envRaw stRaw lh ln tmpErr H ext envData td lctxN rest F m →
     V2IndObsEnvTableAligned m envData lkenv →
     lctxOk H lctxN lh .empty →
-    LiveExprIn H origTy origTyE →
+    LiveExprIn H origTy origTyE → lkExprLC origTyE →
     HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) origTy →
     LiveLpsIn H lparams lps →
     HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) lparams →

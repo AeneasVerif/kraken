@@ -114,8 +114,7 @@ private theorem v2Obs_ctorAfterPos_step {Frame : Type} {InBound : Nat → Prop} 
     {onNext : BitVec 64 → BitVec 32 → Mem 64 → Prop} {k : Nat}
     (hCal : V2IndObsStage3Callees InBound budSub env oc lkenv rt pool lps lkIt params indices
       resLvl okInd okV isKB hasLEB invHInd lctxOkInd Γc)
-    (hst192 : st + 192#64 ≠ 0#64) (_hFidsL : parFids.length = nparams.toNat)
-    (_hta6L : ta6.length = 32) (hNg6Bud : ng6.toNat + 1 ≤ 0xFFFFFFFF)
+    (hst192 : st + 192#64 ≠ 0#64) (hNg6Bud : ng6.toNat + 1 ≤ 0xFFFFFFFF)
     (hGe : nparams.toNat ≤ i.toNat)
     (hFieldLen : fields.length = i.toNat - nparams.toNat) (hSortsLen : sorts.length = fields.length)
     (hCurNe : cur ≠ 0#64) (hCurL6 : LiveExprIn H6 cur (.forallE un domE bdE bi))
@@ -873,7 +872,7 @@ private theorem v2Obs_ctorAfterUniv_step {Frame : Type} {InBound : Nat → Prop}
         have hne := v2_pos_liveName_ne_zero hPfx
         simp only [Rkeep, rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hne]
         simp only [bagSingle, ↓reduceIte]; omega)) hPfx
-    exact v2Obs_ctorAfterPos_step (k := k) hCal hst192 hFidsL hta6L (by omega) hGe hFieldLen
+    exact v2Obs_ctorAfterPos_step (k := k) hCal hst192 (by omega) hGe hFieldLen
       hSortsLen hCurNe hCurL6 hCurLc hCtxEq hAllLam hLctx6Ok hParLu hDomTr hBdTr hFullTr
       huFWf hULeOrZ hUnivOk hPosDom hDomAll hCurTy hNoRecDom hNoRecF hFieldUniv hPfx6 hSav6
       hCs6 hCsR6 hPre6 hAl6
@@ -2297,8 +2296,8 @@ theorem v2Obs_ctorOnFresh_walk {Frame : Type} {InBound : Nat → Prop} {budSub :
         have hLpsRenv : HeapReach H (rcSupp (bagAdd envData.bag Rkeep)) lparams :=
           heapReach_mono_roots (fun q hq => by simp only [Rkeep, rcSupp, bagAdd] at hq ⊢; omega)
             hLpsR
-        refine v2Call1_mono (hS3Chk hPre2 hAl2
-            (hLctxEmpty hPre2.2.2.2.2.2.2.2.1) hT0 hT0Renv hLps hLpsRenv (hCtorPre lkC hlkCMem).1)
+        refine v2Call1_mono (hS3Chk hPre2 hAl2 (hLctxEmpty hPre2.2.2.2.2.2.2.2.1) hT0 hT0Lc
+            hT0Renv hLps hLpsRenv (hCtorPre lkC hlkCMem).1)
           fun chk m5 ⟨te5, H5, ext5, td5, hPost5, hchk0, hchkNe⟩ => ?_
         have hLe05_k : LkHeapLeOn (HeapReach H (rcSupp Rkeep)) H H5 :=
           hPost5.1.2.anti fun p hp => heapReach_mono_roots

@@ -7,8 +7,12 @@ module
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWireEnv
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFieldBridgeC1
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFieldBridgeWhnfCore
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFieldBridgeWhnf
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFieldBridgeWhnf2a
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Layer1bGlue
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivArenaDriverWpBase
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivTcFullAssemblyWpBase
+import LeanQbe.T.Examples.LeanKernel.Core.ProofsData
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -50,21 +54,25 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Rep LeanQbe.T.Native
 open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open Runtime.Spec Runtime.ProofsLeanObj Runtime.ProofsTwoZoneExt
-open Core.Spec Core.Expr Core.Name Core.Level Core.ProofsTwoZone
+open Core.Spec Core.Expr Core.Name Core.Level Core.ProofsTwoZone Core.ProofsData
 open Env.Spec Env.Decl Env.ProofsEnv Env.InductiveCicBridge Env.DeclCicBridge
 open TypeChecker.Whnf TypeChecker.Infer TypeChecker.DefEq TypeChecker.EngineWpState
-  TypeChecker.EngineWpCore2
+  TypeChecker.EngineWpCore TypeChecker.EngineWpCore2 TypeChecker.LocalCtxProofs
 open Spec
 open Kernel SimpleInductV2 Wp FullWpCanon FullWpL1Env FullWpL1Env2 FullWpL2Api FullWpL2Plain
 open FullWpL3Plain
 open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase UnivDeclStepTotalSafeBase
 open UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase UnivDeclStepTotalSafeTcBase
-open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf)
-open UnivTcDefEqDeltaWpBase (liveExprIn_liveObjAtH)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf
+  lkTwoZoneExt_to_liveHeapInv lkTwoZoneExt_unpack_mh)
+open UnivTcDefEqDeltaWpBase (liveExprIn_liveObjAtH lkExprTag liveExprIn_lkObjTagSpec)
 open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcAdd1 rcSupp rcFull)
 open UnivTcTotalTermBase (LiveLctxChainMemSafe SfTcMemSafeCfg RcReachMs)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub lkHeapReachPart)
+open UnivMpzBoundLeEnv (sfMpzBoundLe_lift_asm)
+open UnivTcFullAssemblyWpBase (sfAssemblyCore_compiledCalleeEnv)
+open UnivArenaDriverWpBase (sfCanonΓL1_has_ngen_init_kernel_fresh_ext lkNameMkStrExtDecSpec)
 open UnivMpzBoundLeReach (SfTcMemSafeInvAtMemReachCleanEx lkHeapMaskTwoZone
   liveExprIn_mask_iff liveLpsIn_mask_iff rcReachMs_mask_iff)
 open UnivTcBudgetStepSoundBase (sfTcSoundBudgetC)
@@ -79,7 +87,9 @@ open UnivV2IndObsBase UnivV2IndObsHeader UnivV2IndObsStage1 UnivV2IndObsStage1Lo
 open UnivV2IndObsCalleesCloseEnv UnivV2IndObsCalleesCloseSafe UnivV2IndObsCalleesCloseStages
 open UnivV2IndObsFinalCloseTcBridge (v2Obs_canon_has_alloc_free_err_dec)
 open UnivV2IndObsFieldBridgeBase UnivV2IndObsFieldBridgeWhnfCore
-open UnivV2IndObsFieldBridgeWhnf2a (v2Obs_fb2_mem_core_fns v2Obs_fb2_envRecArityOk_mono)
+open UnivV2IndObsFieldBridgeWhnf (v2Obs_fb_lift_ext)
+open UnivV2IndObsFieldBridgeWhnf2a (v2Obs_fb2_mem_core_fns v2Obs_fb2_envRecArityOk_mono
+  v2Obs_fb2_cell32_dom_eq v2Obs_fb2_lift_l2_to_canon v2Obs_fb2_exprTail_step)
 open UnivV2IndObsWireBase UnivV2IndObsWireEnv
 open scoped LeanQbe.T.FC
 
@@ -1673,6 +1683,670 @@ theorem v2ObsWire_tcIsDefEq_ver_of_canon
       obtain ⟨_, hTdM⟩ := hTdM
       exact ws02_cell64_eq hTdM hRv⟩
 
+/-- Exact read-only WP spec of `lk_v2_ind_check_no_mvar_fvar(e)` exposing structural
+`structHasFVar = false`, `structHasExprMVar = false`, and `structHasLevelMVar = false` whenever
+it returns `0#32`! -/
+@[expose] def v2ObsWireNoMvarFvarSpec : Spec [i64] [i32] :=
+  fun (e, ()) m Q _ =>
+    ∃ (rt : BitVec 64) (H : LkHeapMap) (eE : LkExpr),
+      LkLiveHeapInv rt H m ∧ LiveExprIn H e eE ∧
+      ∀ rc : BitVec 32,
+        (rc = 0#32 → eE.structHasFVar = false ∧ eE.structHasExprMVar = false ∧
+          eE.structHasLevelMVar = false) →
+        (rc = 0#32 ∨ rc = 13#32) → Q (rc, ()) m
+
+/-- Compiled `lk_v2_ind_check_no_mvar_fvar` on `sfV2IndCanonPreEnv` exposing no-fvar/no-mvar
+data flags on `rc = 0#32` (`0` semantic hypotheses!). -/
+theorem v2ObsWire_checkNoMvarFvar_of_canon
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB) :
+    (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_v2_ind_check_no_mvar_fvar"
+      v2ObsWireNoMvarFvarSpec := by
+  let Γc := sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro
+  have hL12 := v2Obs_canon_has_l12_wired86 deps api hL2Sub ro hL1Le hB128
+  have hScal := hL12.1.2.2.1
+  have hMvar := hL12.2.1.2.2.2.2.2.2.1
+  have hFvar := hL12.2.1.2.2.2.2.2.2.2.1
+  let Γ2 := sfCanonΓ2Plain L1Mod L2PlainMod semL2Plain ro
+  let p9 := lkSfV2SyncSrc_fns ++ [lk_v2_ind_dec_arr, lk_v2_ind_mk_short_str,
+    lk_v2_ind_mk_short_name, lk_v2_ind_name_in_list, lk_v2_ind_check_dup_lparams]
+  let suf10 := [lk_v2_ind_mk_app_n, lk_v2_ind_has_occ, lk_v2_ind_tc_whnf, lk_v2_ind_tc_infer,
+    lk_v2_ind_tc_check, lk_v2_ind_tc_ensure_sort, lk_v2_ind_tc_is_def_eq, lk_v2_ind_mk_local_for,
+    lk_v2_ind_is_valid_app, lk_v2_ind_check_positivity, lk_v2_ind_is_rec_arg] ++
+    lkSfV2IndCheckSrc_fns ++ lkSfV2IndBuildSrc_fns ++ [lk_v2_ind_declare_rec, lk_v2_ind_check_rec]
+  have hSp : sfV2IndPreFns = p9 ++ lk_v2_ind_check_no_mvar_fvar :: suf10 := by
+    dsimp only [sfV2IndPreFns, p9, suf10, lkSfV2IndHelperSrc_fns]
+    simp only [List.append_assoc, List.cons_append, List.nil_append]
+  have hx2 : EnvXFree Γ2 := by unfold Γ2 sfCanonΓ2Plain; exact extendSemEnv_xFree _ _ _
+  have hBack : ∀ f as bs xs' m' Q' X',
+      f ∈ ["lk_is_scalar", "lk_expr_has_mvar", "lk_expr_has_fvar"] →
+      Γc f as bs xs' m' Q' X' →
+      foldFnEnv ro sfBotCodeSpec Γ2 p9 f as bs xs' m' Q' X' := by
+    intro f as bs xs' m' Q' X' hf h'
+    have hNotTail : f ∉ (lk_v2_ind_check_no_mvar_fvar :: suf10).map Fn.name := by
+      rcases List.mem_cons.mp hf with rfl | hf1
+      · decide
+      · rcases List.mem_cons.mp hf1 with rfl | hf2
+        · decide
+        · rcases List.mem_singleton.mp hf2 with rfl; decide
+    unfold Γc sfV2IndCanonPreEnv sfV2IndPreEnv at h'
+    rw [hSp, foldFnEnv_append ro sfBotCodeSpec hx2 p9 (lk_v2_ind_check_no_mvar_fvar :: suf10)] at h'
+    rw [foldFnEnv_eq_of_not_mem hNotTail] at h'; exact h'
+  rintro ⟨e, ⟨⟩⟩ m Q X ⟨rt, H, eE, hinv, he, hQ⟩
+  unfold sfV2IndCanonPreEnv sfV2IndPreEnv
+  rw [hSp, foldFnEnv_append ro sfBotCodeSpec hx2 p9 (lk_v2_ind_check_no_mvar_fvar :: suf10)]
+  change foldFnEnv ro sfBotCodeSpec (extendFnEnv ro sfBotCodeSpec
+      (foldFnEnv ro sfBotCodeSpec Γ2 p9) lk_v2_ind_check_no_mvar_fvar) suf10
+    "lk_v2_ind_check_no_mvar_fvar" [i64] [i32] (e, ()) m Q X
+  rw [foldFnEnv_eq_of_not_mem (by decide)]
+  dsimp only [extendFnEnv, lk_v2_ind_check_no_mvar_fvar]
+  rw [ite_eq_left rfl]
+  refine ⟨rfl, rfl, func_wp_to_wpRoInd
+    (UnivV2SimpleIndSoundBase.lk_v2_ind_check_no_mvar_fvar_wp (v2EnvSub_refl _)
+      (e, ()) m Q _ ?_)⟩
+  have hc := v2Obs_liveExpr_ctor_s1 he
+  obtain ⟨hdrD, RD, hmData⟩ := v2_liveExpr_objDataAt hinv he
+  have hInvD := lkExpr_data_invariant eE (liveExprIn_bvarBounded he)
+  dsimp only [v2IndCheckNoMVarFVarSpec]
+  rw [ite_eq_right hc.1]
+  refine ⟨fun scV m1 => scV.1 = 0#32 ∧ m1 = m,
+    hBack "lk_is_scalar" _ _ _ _ _ _ (by simp) (hScal (e, ()) m _ _
+      (by dsimp only [lkIsScalarSpec]; rw [hc.2.1]; exact ⟨rfl, rfl⟩)), ?_⟩
+  rintro ⟨scV, ⟨⟩⟩ m1 ⟨rfl, hm1⟩; cases hm1
+  rw [ite_eq_right (by decide)]
+  let w : BitVec 64 := BitVec.ofInt 64 (Int.ofBytes (LeanObjHdr.bytesRep.toBytes hdrD))
+  have hwEq : LeanObjHdr.bytesRep.atPtr e hdrD = cell64 e w := by
+    funext mx
+    show bytes e (LeanObjHdr.bytesRep.toBytes hdrD) mx =
+      bytes e (Int.toBytes 8 w.toInt) mx
+    rw [toBytes_ofInt_ofBytes 64 8 rfl (LeanObjHdr.bytesRep.toBytes_length hdrD)]
+  refine ⟨w, _, by rw [← hwEq]; fperm hmData, ?_⟩
+  dsimp only
+  by_cases hBad1 : (w >>> 56).setWidth 32 = 2#32 ∨ (w >>> 56).setWidth 32 = 1#32 ∨
+      (11#32 : BitVec 32).ult ((w >>> 56).setWidth 32) = true
+  · rw [ite_eq_left hBad1]; exact hQ 13#32 (fun h => absurd h (by decide)) (Or.inr rfl)
+  · rw [ite_eq_right hBad1]
+    by_cases hBad2 : (((w >>> 32) &&& 0xFFFF#64).ult
+        (16#64 + (((w >>> 48) &&& 255#64) <<< 3))) = true
+    · rw [ite_eq_left hBad2]; exact hQ 13#32 (fun h => absurd h (by decide)) (Or.inr rfl)
+    · rw [ite_eq_right hBad2]
+      refine ⟨fun hm m2 => hm.1 = (if lkDataHasExprMVar eE.data || lkDataHasLevelMVar eE.data
+            then 1#32 else 0#32) ∧ m2 = m,
+        hBack "lk_expr_has_mvar" _ _ _ _ _ _ (by simp) (hMvar (e, ()) m _ _
+          ⟨hdrD, eE.data, RD, hmData, rfl, rfl⟩), ?_⟩
+      rintro ⟨hmV, ⟨⟩⟩ m2 ⟨rfl, hm2⟩; cases hm2
+      by_cases hmv : (lkDataHasExprMVar eE.data || lkDataHasLevelMVar eE.data) = true
+      · rw [hmv, ite_eq_left (by decide)]
+        exact hQ 13#32 (fun h => absurd h (by decide)) (Or.inr rfl)
+      · have hmvF : (lkDataHasExprMVar eE.data || lkDataHasLevelMVar eE.data) = false :=
+          Bool.eq_false_iff.mpr hmv
+        rw [hmvF, ite_eq_right (by decide)]
+        refine ⟨fun hf m3 => hf.1 = (if lkDataHasFVar eE.data then 1#32 else 0#32) ∧ m3 = m,
+          hBack "lk_expr_has_fvar" _ _ _ _ _ _ (by simp) (hFvar (e, ()) m _ _
+            ⟨hdrD, eE.data, RD, hmData, rfl, rfl⟩), ?_⟩
+        rintro ⟨hfV, ⟨⟩⟩ m3 ⟨rfl, hm3⟩; cases hm3
+        by_cases hfv : lkDataHasFVar eE.data = true
+        · rw [hfv, ite_eq_left (by decide)]
+          exact hQ 13#32 (fun h => absurd h (by decide)) (Or.inr rfl)
+        · have hfvF : lkDataHasFVar eE.data = false := Bool.eq_false_iff.mpr hfv
+          rw [hfvF, ite_eq_right (by decide)]
+          have hMvBoth := Bool.or_eq_false_iff.mp hmvF
+          exact hQ 0#32 (fun _ => ⟨hInvD.2.1 ▸ hfvF, hInvD.2.2.1 ▸ hMvBoth.1,
+            hInvD.2.2.2.1 ▸ hMvBoth.2⟩) (Or.inl rfl)
+
+/-- Exact `lk_ngen_init_kernel_fresh(rt, ng)` spec fixing `pfxNm = lkKernelFreshName`. -/
+@[expose] def v2ObsWireNgenInitKfSpec : Spec [i64, i64] [i32] :=
+  fun (rt, ng, ()) m Q _ =>
+    ∃ (H : LkHeapMap) (ext : AllocMap) (R : Bag) (F : Mem 64 → Prop),
+      v2HeapInv H R ∧ LkExtFramed ext (region ng 16 ⋆ F) ∧
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ region ng 16 ⋆ F) m ∧
+      (∀ (H' : LkHeapMap) (m' : Mem 64),
+        LkHeapLeOn (HeapReach H (rcSupp R)) H H' → v2HeapInv H' R →
+        (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ region ng 16 ⋆ F) m' →
+        Q (0#32, ()) m') ∧
+      (∀ (pfx : BitVec 64) (H' : LkHeapMap) (m' : Mem 64),
+        H ⊆_heap H' → v2HeapInv H' (rcAdd1 R pfx) → LiveNameIn H' pfx lkKernelFreshName →
+        (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ sfNameGenMem ng pfx 0#64 ⋆ F) m' →
+        Q (1#32, ()) m')
+
+/-- Compiled `lk_ngen_init_kernel_fresh` on `sfV2IndCanonPreEnv` proving exact
+`LiveNameIn H' pfx lkKernelFreshName` (`0` semantic hypotheses!). -/
+theorem v2ObsWire_ngenInit_kf_of_canon
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB) :
+    (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro).Has "lk_ngen_init_kernel_fresh"
+      v2ObsWireNgenInitKfSpec := by
+  have hL1 : (sfCanonΓL1 lkSfRtLiveMod ro).Has "lk_ngen_init_kernel_fresh"
+      v2ObsWireNgenInitKfSpec := by
+    have hnd := UnivLeafQuotSafeWitness.lkSfRtLiveMod_fns_nodup
+    rintro ⟨rt, ng, ⟨⟩⟩ m Q X ⟨H, ext, R, F, hInv, hFr, hm, hQ0, hQ1⟩
+    refine sfCanonΓL1_has_ngen_init_kernel_fresh_ext ro hnd (rt, ng, ()) m Q X ?_
+    obtain ⟨mTZ, mRF, hu, hd, hTZ, hRF⟩ := sep_iff.mp (by fperm hm :
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ (region ng 16 ⋆ F)) m)
+    obtain ⟨regs, live, rm, R0, hmU, _, hKeep, hIns⟩ :=
+      lkTwoZoneExt_unpack_mh (F := emp) (by rw [sep_emp]; exact hTZ)
+    have hmAll : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ region ng 16 ⋆ (R0 ⋆ F)) m := by
+      have h1 := sep_iff.mpr ⟨mTZ, mRF, hu, hd, hmU, hRF⟩; fperm h1
+    have hNgToReg : ∀ {p0 n0 : BitVec 64} {mx : Mem 64},
+        lkNameGenMem ng p0 n0 mx → region ng 16 mx := fun {p0 n0 mx} h => by
+      unfold lkNameGenMem at h
+      have h1 : (region ng 8 ⋆ region (ng + 8#64) 8) mx :=
+        sep_mono (fun _ => cell_to_region) (sep_mono_r (fun _ => cell_to_region) h)
+      rwa [region_merge_eq (n := 16) (by decide) (by decide)] at h1
+    refine ⟨regs, live, rm, R0 ⋆ F, hmAll, fun m1 _ hm1 => ?_, fun s m1 hsRes => ?_⟩
+    · obtain ⟨mA, mB, hu1, hd1, hA, hB⟩ := sep_iff.mp (by fperm hm1 :
+        ((MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ R0) ⋆ (lkNameGenMem ng 1#64 0#64 ⋆ F)) m1)
+      have hTZ1 : LkTwoZoneExtInv rt H LkPersistMap.empty ext mA := by
+        have := hKeep regs mA ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩ hA; rwa [sep_emp] at this
+      have hB' : (region ng 16 ⋆ F) mB := sep_mono (fun _ h => hNgToReg h) hB
+      exact hQ0 H m1 (LkHeapLeOn.refl _ H) hInv (by
+        have h1 := sep_iff.mpr ⟨mA, mB, hu1, hd1, hTZ1, hB'⟩; fperm h1)
+    · rcases hsRes with ⟨regs1, cap1, hgeom, hs0, hsAl, hsNs, h46, hcapEq, hsNone, hm1⟩
+      have hcapLt : cap1 ≤ 2 ^ 64 := by rw [hcapEq]; decide
+      let eoS : LkHeapObj :=
+        { hdr := Env.ProofsDeclCtors.lkStrHdr, cap := cap1,
+          pay := .string 14 14 13 lkKernelFreshBytes }
+      have hwfS : eoS.pay.Wf eoS.hdr eoS.cap := by
+        dsimp only [eoS, LkObjPayload.Wf, Env.ProofsDeclCtors.lkStrHdr, lkTagString,
+          lkKernelFreshBytes]
+        exact ⟨rfl, by decide, by decide, rfl, by omega, hcapLt⟩
+      have hcsS : LkObjCsSzWf eoS := fun _ _ hp => by cases hp
+      have hm1Pay : ((MultiHeapInv rt regs1 (AllocMap.insert live s cap1) ⋆
+          lkRtMetaMem rt { rm with liveObjs := (BitVec.ofNat 64 rm.liveObjs + 1#64).toNat } ⋆
+          LeanObjHdr.bytesRep.atPtr s eoS.hdr ⋆ eoS.pay.atPtr s cap1 ⋆ R0) ⋆
+         (region ng 16 ⋆ F)) m1 := by
+        dsimp only [eoS, LkObjPayload.atPtr]; fperm hm1
+      obtain ⟨mA, mB, hu1, hd1, hA, hB⟩ := sep_iff.mp hm1Pay
+      obtain ⟨hsHnone, hmTZ'⟩ := hIns s cap1 regs1 mA eoS.hdr eoS.pay hgeom hs0 hsAl hsNs
+        (by dsimp only [eoS, Env.ProofsDeclCtors.lkStrHdr]; decide) hsNone hwfS rfl hA
+      rw [sep_emp] at hmTZ'
+      have hm1TZ : (LkTwoZoneExtInv rt (LkHeapMap.insert H s eoS) LkPersistMap.empty ext ⋆
+          (region ng 16 ⋆ F)) m1 := sep_iff.mpr ⟨mA, mB, hu1, hd1, hmTZ', hB⟩
+      have ⟨hle1, hInv1⟩ := v2HeapInv_insert_fresh_steal (R := R) (cs := []) hInv
+        hs0 hsNs hsHnone rfl rfl (fun _ _ _ _ _ h => by cases h)
+        hcsS (fun _ h => by cases h)
+        (fun e he => by
+          cases e with
+          | bvar _ | fvar _ | mvar _ | sort _ | lit _ =>
+            rcases he with ⟨_, ⟨_, _, ⟨ox, hox, _, _, hp⟩ | ⟨_, hpe, _⟩⟩, _⟩
+            · rw [lkHeapMap_insert_self] at hox; cases hox; cases hp
+            · cases hpe
+          | const _ _ | app _ _ | mdata _ _ =>
+            rcases he with ⟨_, _, ⟨_, _, ⟨ox, hox, _, _, hp⟩ | ⟨_, hpe, _⟩⟩, _⟩
+            · rw [lkHeapMap_insert_self] at hox; cases hox; cases hp
+            · cases hpe
+          | lam _ _ _ _ | forallE _ _ _ _ | proj _ _ _ =>
+            rcases he with ⟨_, _, _, ⟨_, _, ⟨ox, hox, _, _, hp⟩ | ⟨_, hpe, _⟩⟩, _⟩
+            · rw [lkHeapMap_insert_self] at hox; cases hox; cases hp
+            · cases hpe
+          | letE _ _ _ _ _ =>
+            rcases he with ⟨_, _, _, _, ⟨_, _, ⟨ox, hox, _, _, hp⟩ | ⟨_, hpe, _⟩⟩, _⟩
+            · rw [lkHeapMap_insert_self] at hox; cases hox; cases hp
+            · cases hpe)
+      let bsKF : List UInt8 := lkKernelFreshBytes.take 13
+      have hKF : bsKF ++ [0] = lkKernelFreshBytes := rfl
+      have hsStr : LiveStrIn (LkHeapMap.insert H s eoS) s bsKF :=
+        ⟨hs0, hsNs, by decide, Or.inl ⟨eoS, 14, 14, 13, lkHeapMap_insert_self H s eoS,
+          by dsimp only [eoS, Env.ProofsDeclCtors.lkStrHdr]; decide,
+          by dsimp only [eoS]; rw [hKF], rfl⟩⟩
+      have hInv1a : v2HeapInv (LkHeapMap.insert H s eoS) (rcAdd1 (rcAdd1 R 1#64) s) := by
+        have hSwap : rcAdd1 (rcAdd1 R 1#64) s = rcAdd1 (rcAdd1 R s) 1#64 := by
+          funext q; unfold rcAdd1; split <;> split <;> omega
+        rw [hSwap]; exact v2HeapInv_add_scalar hInv1 (Or.inr (by decide))
+      dsimp only [Env.QuotProofs.lkCps, lkNameMkStrExtDecSpec]
+      have hStep := v2HeapInv_name_mk_str_step (preN := .anonymous) (F := region ng 16 ⋆ F)
+        (Q := fun (nm, ()) m2 => ∃ R2 : Mem 64 → Prop, (region ng 16 ⋆ R2) m2 ∧
+          if nm = 0#64 then ∀ m3, (lkNameGenMem ng 1#64 0#64 ⋆ R2) m3 → Q (0#32, ()) m3
+          else ∀ m3, (lkNameGenMem ng nm 0#64 ⋆ R2) m3 → Q (1#32, ()) m3)
+        (X := fun _ _ _ _ => False) hFr hInv1a
+          (by rfl : LiveNameIn (LkHeapMap.insert H s eoS) 1#64 .anonymous)
+        hsStr hm1TZ fun nm H2 m2 hres2 => by
+          rcases hres2 with ⟨rfl, hle2, hInv2, hm2⟩ | ⟨hnm0, hle2, _, hInv2, hnmL, hm2⟩
+          · refine ⟨LkTwoZoneExtInv rt H2 LkPersistMap.empty ext ⋆ F, by fperm hm2, ?_⟩
+            rw [ite_eq_left rfl]; intro m3 hm3
+            refine hQ0 H2 m3 (lkHeapLeOn_reach_trans hle1.to_on hle2) hInv2 ?_
+            have hm3' := sep_mono (fun _ h => hNgToReg h) hm3; fperm hm3'
+          · refine ⟨LkTwoZoneExtInv rt H2 LkPersistMap.empty ext ⋆ F, by fperm hm2, ?_⟩
+            rw [ite_eq_right hnm0]; intro m3 hm3
+            refine hQ1 nm H2 m3 (hle1.trans hle2) hInv2 hnmL ?_
+            unfold lkNameGenMem at hm3; unfold sfNameGenMem; fperm hm3
+      rcases hStep with ⟨preH, bs, regs2, live2, rm2, R2, hN, hS, hm2, hOom, hOk⟩
+      exact ⟨preH, bs, regs2, live2, rm2, R2, hN, hS, hm2,
+        fun m2 ho hm2' => Or.inl (UnivTcCicEnvWpZoneEx.lkDecExtCoreSpec_mono (hOom m2 ho hm2')
+          fun _ _ h2 => Or.inl h2), hOk⟩
+  intro xs m Q X hs
+  have hX : EnvXFree (sfCanonΓL1 lkSfRtLiveMod ro) := by
+    unfold sfCanonΓL1; exact foldFnEnv_xFree _ _ _ _
+  have h1 : sfCanonΓL1 lkSfRtLiveMod ro "lk_ngen_init_kernel_fresh" [i64, i64] [i32] xs m Q
+      (fun _ _ _ _ => False) :=
+    hX _ _ _ _ _ _ X _ (hL1 xs m Q X hs)
+  have hDom : EnvDomSub (sfCanonΓL1 lkSfRtLiveMod ro) (lkSfRtLiveMod.fns.map Fn.name) := by
+    unfold sfCanonΓL1
+    simpa only [List.append_nil] using
+      envDomSub_foldFn (ro := ro) (Ψ := sfBotCodeSpec) (fns := lkSfRtLiveMod.fns) envDomSub_bot
+  exact sfV2IndPreEnv_l1l2_le_canon deps api hL2Sub ro hL1Le hB128 _ _ _ xs m Q X
+    (sfV2IndL1L2Base_le_preEnv ro sfBotCodeSpec _ _ _ xs m Q X
+      (Or.inl ⟨hDom _ _ _ xs m Q _ h1, h1⟩))
+
+private theorem ws02_easy_ngPfx_core
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (rt pool : BitVec 64)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
+    {st e envRaw stRaw lh ln : BitVec 64} {te : BitVec 32}
+    {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
+    {lctxN : List (BitVec 64)} {rest : Bag} {eE : LkExpr} {F : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {as : List Ty} {tcFn : Sym} {mkArgs : BitVec 64 → Tup Val as}
+    {errFb : BitVec 32}
+    (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN rest F m)
+    (he : LiveExprIn H e eE)
+    (heR : HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) e)
+    (hInner : ∀ (tcRaw : BitVec 64) (tcCap : Nat) (H1 : LkHeapMap) (td1 : LkDecodeTcStateData)
+        (m1 : Mem 64),
+      let ext1 := AllocMap.insert ext tcRaw tcCap
+      let Rbase := bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest)
+      tcRaw ≠ 0#64 → LiveExprIn H1 e eE →
+      HeapReach H1 (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd td1.bag Rbase))) e →
+      v2HeapInv H1 (bagAdd (v2BagOfOptPtr lh) (bagAdd td1.bag Rbase)) →
+      (LkTwoZoneExtInv rt H1 LkPersistMap.empty ext1 ⋆
+        sfTcMem tcRaw stRaw lh ln pool 1#32 0#32 0#64 0#64 64#64 128#64
+          0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+        td1.mem (H1, ext1) stRaw rt pool envRaw ⋆ ed.mem (H1, ext1) envRaw ⋆
+        region (tcRaw + 120#64) (tcCap - 120) ⋆
+        v2IndTcOuterMem st rt pool envRaw stRaw lh ln 0#32 F) m1 →
+      sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro tcFn as [i64] (mkArgs tcRaw) m1
+        (fun r m2 => r.1 = e ∧ LkHeapLeOn (fun _ => True) H1 (H1.incAtN e 1) ∧
+          v2HeapInv (H1.incAtN e 1) (rcAdd1 (bagAdd (v2BagOfOptPtr lh) (bagAdd td1.bag Rbase)) e) ∧
+          (LkTwoZoneExtInv rt (H1.incAtN e 1) LkPersistMap.empty ext1 ⋆
+            sfTcMem tcRaw stRaw lh ln pool 1#32 0#32 0#64 0#64 64#64 128#64
+              0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+            td1.mem (H1, ext1) stRaw rt pool envRaw ⋆ ed.mem (H1, ext1) envRaw ⋆
+            region (tcRaw + 120#64) (tcCap - 120) ⋆
+            v2IndTcOuterMem st rt pool envRaw stRaw lh ln 0#32 F) m2) (fun _ _ _ _ => False))
+    (hQ : ∀ (r : BitVec 64) (tmpErr' : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap)
+        (td' : LkDecodeTcStateData) (m' : Mem 64),
+      v2IndTcPost st rt pool envRaw stRaw lh ln r tmpErr' H H' ext ext' ed td' lctxN rest F m' →
+      td'.ngPfx = td.ngPfx →
+      LkHeapLeOn (HeapReach H (rcSupp (bagSingle td.ngPfx))) H H' →
+      (r = 0#64 → tmpErr' ≠ 0#32) →
+      (r ≠ 0#64 → tmpErr' = 0#32 ∧ r = e ∧ LiveExprIn H' r eE) →
+      Q (r, ()) m') :
+    v2IndTcExprWrapSpec (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro) tcFn mkArgs errFb st Q
+      m := by
+  have hAlloc := v2Obs_canon_has_allocTc_all5Clean deps api hL2Sub ro hL1Le hB128
+  have hAf := v2Obs_canon_has_alloc_free_err_dec deps api hL2Sub ro hL1Le hB128
+  have hFree := hAf.2.1; have hErrMap := hAf.2.2.1
+  dsimp only [v2IndTcExprWrapSpec]
+  have hm0 := hPre.2.2.2.2.2.2.2.2.2.2.2
+  refine ⟨te, _, by unfold v2IndTcSliceMem v2IndTcOuterMem at hm0; fperm hm0, fun m0 hm0' => ?_⟩
+  refine ⟨envRaw, _, by fperm hm0', ?_⟩
+  have hPre0 : v2IndTcPre st rt pool envRaw stRaw lh ln 0#32 H ext ed td lctxN rest F m0 := by
+    rcases hPre with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, _⟩
+    have hDom : ∀ q mx, v2IndTcOuterMem st rt pool envRaw stRaw lh ln 0#32 F mx →
+        (∀ mA, v2IndTcOuterMem st rt pool envRaw stRaw lh ln te F mA → q ∈ mA) → q ∈ mx :=
+      fun q mx hmx h0 =>
+        v2Obs_fb2_cell32_dom_eq (st + 164#64) te 0#32
+          (F := cell64 st rt ⋆ cell64 (st + 16#64) envRaw ⋆
+            sfLocalCtxMem (st + 168#64) lh ln pool ⋆
+            sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆ F)
+          (by unfold v2IndTcOuterMem at hmx; fperm hmx)
+          (fun mA hmA => h0 mA (by unfold v2IndTcOuterMem; fperm hmA))
+    have h10' := v2Obs_extSplit_dom_eq h10 hDom
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10',
+      fun q c hq mx hmx => v2ExtFramed_of_split (H := H) (rt := rt) (pool := pool) h10' q c hq mx
+        (by unfold v2IndTcSliceMem at hmx; fperm hmx),
+      by unfold v2IndTcSliceMem v2IndTcOuterMem; fperm hm0'⟩
+  let Png : LkHeapMap → LkDecodeTcStateData → Prop := fun Hx tdx =>
+    tdx.ngPfx = td.ngPfx ∧ LkHeapLeOn (HeapReach H (rcSupp (bagSingle td.ngPfx))) H Hx
+  refine ⟨_, v2Obs_fb_allocTc_all5Clean_step_gen (P := Png)
+    hAlloc hPre0 (Or.inr ⟨rfl, LkHeapLeOn.refl _ H⟩)
+    (fun _ _ hNgEq hLeNg _ _ _ _ _ _ _ => ⟨hNgEq, hLeNg⟩)
+    (fun _ _ td1 _ _ _ hle hP => ⟨hP.1, lkHeapLeOn_reach_trans hP.2 (hP.1 ▸ hle.anti fun _ =>
+      heapReach_mono_roots fun q hq => by
+        simp only [LkDecodeTcStateData.bag, rcSupp, bagAdd] at hq ⊢; omega)⟩)
+    (fun H1 td1 m1 hPost1 hPng1 => ?_)
+    (fun tcRaw tcCap H1 td1 m1 htcNe _ hcap120 htcFit hextNone hle01 hEnv1 hTc1 _ hAr1 hNg1
+        _ hPng1 hInv1 hSplit1 hFr1 hm1 => ?_),
+    fun _ _ h => h⟩
+  · dsimp only; rw [ite_eq_left rfl]
+    have hm1 := hPost1.2.2.2.2.2.2.2.2.2
+    refine ⟨0#32, _, by unfold v2IndTcSliceMem v2IndTcOuterMem at hm1; fperm hm1, fun m2 hm2 => ?_⟩
+    have hPost2 : v2IndTcPost st rt pool envRaw stRaw lh ln 0#64 15#32 H H1 ext ext ed td1 lctxN
+        rest F m2 := by
+      rcases hPost1 with ⟨h1, h2, h3, h4, h5, h6, h7, h8, _, _⟩
+      have hDom : ∀ q mx, v2IndTcOuterMem st rt pool envRaw stRaw lh ln 15#32 F mx →
+          (∀ m0, v2IndTcOuterMem st rt pool envRaw stRaw lh ln 0#32 F m0 → q ∈ m0) → q ∈ mx :=
+        fun q mx hmx h0 =>
+          v2Obs_fb2_cell32_dom_eq (st + 164#64) 0#32 15#32
+            (F := cell64 st rt ⋆ cell64 (st + 16#64) envRaw ⋆
+              sfLocalCtxMem (st + 168#64) lh ln pool ⋆
+              sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆ F)
+            (by unfold v2IndTcOuterMem at hmx; fperm hmx)
+            (fun m0 hm0 => h0 m0 (by unfold v2IndTcOuterMem; fperm hm0))
+      have h8' := v2Obs_extSplit_dom_eq h8 hDom
+      have h1' : LkDecodePreservesReach (H, ext) (H1, ext)
+          (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))
+          (fun q => q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
+            ∀ mF, v2IndTcOuterMem st rt pool envRaw stRaw lh ln 15#32 F mF → q ∈ mF) :=
+        ⟨⟨h1.1.1, fun q sz tok hK hr => h1.1.2 q sz tok
+          (hK.imp id (fun h => h.imp id (fun h => h.imp id (fun hF mF hmF =>
+            v2Obs_fb2_cell32_dom_eq (st + 164#64) 15#32 0#32
+              (F := cell64 st rt ⋆ cell64 (st + 16#64) envRaw ⋆
+                sfLocalCtxMem (st + 168#64) lh ln pool ⋆
+                sfCtxMem (st + 4912#64) stRaw 0#64 64#64 128#64 0#32 0#32 ⋆ F)
+              (by unfold v2IndTcOuterMem at hmF; fperm hmF)
+              (fun m0 hm0 => hF m0 (by unfold v2IndTcOuterMem; fperm hm0)))))) hr⟩, h1.2⟩
+      exact ⟨h1', h2, h3, h4, h5, h6, h7, h8',
+        fun q c hq mx hmx => v2ExtFramed_of_split (H := H1) (rt := rt) (pool := pool) h8' q c hq mx
+          (by unfold v2IndTcSliceMem at hmx; fperm hmx),
+        by unfold v2IndTcSliceMem v2IndTcOuterMem; fperm hm2⟩
+    exact hQ 0#64 15#32 H1 ext td1 m2 hPost2 hPng1.1 hPng1.2 (fun _ => by decide)
+      (fun h => absurd rfl h)
+  · dsimp only; rw [ite_eq_right htcNe]
+    let ext1 := AllocMap.insert ext tcRaw tcCap
+    let Rbase := bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest)
+    have he1 : LiveExprIn H1 e eE := liveExprIn_mono_on hle01 (heapClosed_reach H _) heR he
+    have he0 : e ≠ 0#64 := (v2Obs_liveExpr_ctor_s1 he1).1
+    have heR1 : HeapReach H1 (rcSupp (bagAdd (v2BagOfOptPtr lh) (bagAdd td1.bag Rbase))) e :=
+      heapReach_mono_roots (fun q hq => by simp only [Rbase, rcSupp, bagAdd] at hq ⊢; omega)
+        (heapReach_mono_leOn_sub (heapClosed_reach H _) hle01 (fun _ hx => TwoZoneReach.root hx) e
+          heR)
+    refine ⟨_, hInner tcRaw tcCap H1 td1 m1 htcNe he1 heR1 hInv1 hm1,
+      fun r m2 ⟨hrEq, hle12a, hInv2, hm2⟩ => ?_⟩
+    rcases r with ⟨rVal, ⟨⟩⟩; dsimp only at hrEq; cases hrEq
+    let H2 := H1.incAtN e 1
+    have hle12 : LkHeapLeOn (HeapReach H1 (rcSupp Rbase)) H1 H2 := hle12a.anti fun _ _ => trivial
+    have hEnv2 := sfSafeEnvInv_preserve (KeepRaw := fun _ => True) hEnv1
+      (lkDecodePreservesOn_of_heapLeOn (hle12a.anti fun _ _ => trivial) (fun _ _ _ h => h))
+      hInv2.1.1
+    have hTc2 := sfSafeTcInv_preserve (KeepRaw := fun _ => True) hTc1
+      (lkDecodePreservesOn_of_heapLeOn (hle12a.anti fun _ _ => trivial) (fun _ _ _ h => h))
+    have hAr2 : v2EnvRecArityOk (H2, ext1) ed :=
+      v2Obs_fb2_envRecArityOk_mono hEnv1 hAr1 hInv2.1.1 hle12
+    have hPres12 : LkDecodePreservesReach (H1, ext1) (H2, ext1) Rbase
+        (fun q => q = tcRaw ∨ q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es) ∨
+          ∀ mF, v2IndTcOuterMem st rt pool envRaw stRaw lh ln 0#32 F mF → q ∈ mF) :=
+      ⟨lkDecodePreservesOn_of_heapLeOn hle12 (fun _ _ _ h => h), hle12⟩
+    have hBag2 : rcAdd1 (bagAdd (v2BagOfOptPtr lh) (bagAdd td1.bag Rbase)) e =
+        bagAdd (v2BagOfOptPtr e) (bagAdd (v2BagOfTcTmp lh 0#64 0#64 0#64)
+          (bagAdd td1.bag Rbase)) := by
+      funext q; simp only [rcAdd1, v2BagOfTcTmp, v2BagOfOptPtr, he0, ↓reduceIte, bagAdd, bagSingle,
+        bagEmpty]
+      split <;> omega
+    have hPng2 : Png H2 td1 :=
+      ⟨hPng1.1, lkHeapLeOn_reach_trans hPng1.2 (hle12a.anti fun _ _ => trivial)⟩
+    have hSwap : ∀ {Ha Hb : LkHeapMap} {P0 : Mem 64 → Prop} {mx : Mem 64},
+        (td1.mem (Ha, ext1) stRaw rt pool envRaw ⋆ ed.mem (Ha, ext1) envRaw ⋆ P0) mx →
+        (td1.mem (Hb, ext1) stRaw rt pool envRaw ⋆ ed.mem (Hb, ext1) envRaw ⋆ P0) mx := by
+      intro Ha Hb P0 mx h
+      have h1 := sep_mono (fun _ hx => v2_pos_tc_mem_mono (HA := Ha) (HB := Hb) hx)
+        (by fperm h : (td1.mem (Ha, ext1) stRaw rt pool envRaw ⋆ _) mx)
+      have h2 := sep_mono (fun _ hx => v2_pos_env_mem_mono (HA := Ha) (HB := Hb) hx)
+        (by fperm h1 : (ed.mem (Ha, ext1) envRaw ⋆ _) mx)
+      fperm h2
+    have hm2' := hSwap (Ha := H1) (Hb := H2) (by fperm hm2)
+    have hFr2 : LkExtFramed ext1
+        (sfTcMem tcRaw stRaw lh ln pool 1#32 0#32 0#64 0#64 64#64 128#64
+           0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+         td1.mem (H2, ext1) stRaw rt pool envRaw ⋆ ed.mem (H2, ext1) envRaw ⋆
+         region (tcRaw + 120#64) (tcCap - 120) ⋆
+         v2IndTcOuterMem st rt pool envRaw stRaw lh ln 0#32 F) := fun q c hq mx hmx =>
+      hFr1 q c hq mx (by have h1 := hSwap (Ha := H2) (Hb := H1) (by fperm hmx); fperm h1)
+    refine ⟨0#32, _, by unfold sfTcMem sfKernelDiagMem at hm2'; fperm hm2', ?_⟩
+    refine ⟨_, v2Obs_fb_freeTc_post_step_gen (P := Png)
+      hFree htcNe hcap120 htcFit hextNone rfl hle01 hPres12 hSplit1 hEnv2 hTc2 hAr2 hNg1
+      hPre0.2.2.2.2.2.2.2.1 hPng2
+      (fun H3 _ _ hle23 hP => ⟨hP.1, lkHeapLeOn_reach_trans hP.2 (hP.1 ▸ hle23.anti fun _ =>
+        heapReach_mono_roots fun q hq => by
+          simp only [LkDecodeTcStateData.bag, rcSupp, bagAdd] at hq ⊢; omega)⟩)
+      (hBag2 ▸ hInv2) hFr2 (by fperm hm2')
+      (fun H3 m3 hle23 hPost3 hPng3 => ?_), fun _ _ h => h⟩
+    refine v2Obs_fb2_exprTail_step hErrMap hPost3 hPng3 (Or.inl ⟨he0, rfl⟩)
+      (fun rOut teOut m4 hPost4 hPng4 h0 hne => ?_)
+    have he3 : LiveExprIn H3 e eE :=
+      liveExprIn_mono_on hle23 (heapClosed_reach H2 _)
+        (TwoZoneReach.root (by
+          simp only [rcSupp, bagAdd, v2BagOfOptPtr, he0, ↓reduceIte, bagSingle]; omega))
+        (liveExprIn_mono_on (hle12a.anti fun _ _ => trivial) (heapClosed_reach H1 _) heR1 he1)
+    exact hQ rOut teOut H3 (AllocMap.erase ext1 tcRaw) td1 m4 hPost4 hPng4.1 hPng4.2 h0
+      fun hrNe => by obtain ⟨hEq1, hEq2⟩ := hne hrNe; subst hEq1; subst hEq2; exact ⟨rfl, rfl, he3⟩
+
+/-- Compiled easy-tag (`v2ObsIsPiSort`) `lk_v2_ind_tc_whnf` preserving `td.ngPfx` (`0` cache
+preconditions, `0` semantic TC hypotheses!). -/
+theorem v2ObsWire_whnfEasy_ngPfx_of_canon
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (rt pool : BitVec 64)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
+    {st e envRaw stRaw lh ln : BitVec 64} {te : BitVec 32}
+    {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
+    {lctxN : List (BitVec 64)} {rest : Bag} {eE : LkExpr} {F : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN rest F m)
+    (he : LiveExprIn H e eE) (hPiS : v2ObsIsPiSort eE = true)
+    (heR : HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) e)
+    (hQ : ∀ (r : BitVec 64) (tmpErr' : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap)
+        (td' : LkDecodeTcStateData) (m' : Mem 64),
+      v2IndTcPost st rt pool envRaw stRaw lh ln r tmpErr' H H' ext ext' ed td' lctxN rest F m' →
+      td'.ngPfx = td.ngPfx →
+      LkHeapLeOn (HeapReach H (rcSupp (bagSingle td.ngPfx))) H H' →
+      (r = 0#64 → tmpErr' ≠ 0#32) →
+      (r ≠ 0#64 → tmpErr' = 0#32 ∧ r = e ∧ LiveExprIn H' r eE) →
+      Q (r, ()) m') :
+    sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro "lk_v2_ind_tc_whnf" [i64, i64] [i64]
+      (st, e, ()) m Q X := by
+  have hSound := (v2Obs_canon_has_sound_preFns L1Mod L2PlainMod semL2Plain ro).1
+  have hMemLk : lk_tc_whnf ∈ lkSfTcEngineSccMod.fns := v2Obs_fb2_mem_core_fns (by
+    dsimp only [lkTcCoreRecFns]; repeat (first | exact List.mem_cons_self | apply
+      List.mem_cons_of_mem))
+  have hMemLean : lean__tc_whnf ∈ lkSfTcEngineSccMod.fns := v2Obs_fb2_mem_core_fns (by
+    dsimp only [lkTcCoreRecFns]; repeat (first | exact List.mem_cons_self | apply
+      List.mem_cons_of_mem))
+  have hk5 : minFloor + 5 * stepCost ≤ maxB := by
+    have h1 : 5 * stepCost ≤ sfTcSoundBudgetC 0 * (128 + 1) * stepCost :=
+      Nat.mul_le_mul_right stepCost (by decide)
+    omega
+  refine hSound (st, e, ()) m Q X (ws02_easy_ngPfx_core deps api hL2Sub ro rt pool hL1Le hB128
+    hPre he heR (fun tcRaw tcCap H1 td1 m1 _ he1 heR1 hInv1 hm1 => ?_) hQ)
+  have hC := sfAssemblyCore_compiledCalleeEnv sfBotCodeSpec
+  have hTag := v2Obs_fb_lift_ext api ro (k := minFloor + 3 * stepCost) (Nat.le_refl _) (by omega)
+    (by decide) (by decide) (by decide) (sfMpzBoundLe_lift_asm hC.hRtCore.tag_has)
+  have hInc := v2Obs_fb_lift_ext api ro (k := minFloor + 3 * stepCost) (Nat.le_refl _) (by omega)
+    (by decide) (by decide) (by decide) (sfMpzBoundLe_lift_asm hC.hRtCore.inc_has)
+  have hDec1 := v2Obs_fb_lift_ext api ro (k := minFloor + 4 * stepCost) (by omega) (by omega)
+    (by decide) (by decide) (by decide) (sfMpzBoundLe_lift_asm hC.hDecExt)
+  refine v2Obs_fb2_lift_l2_to_canon (as := [i64, i64]) (bs := [i64])
+    (S := fun xs m' Q' _ => semAt (foldFnEnv ro sfBotCodeSpec (sfCanonΓL1 lkSfRtLiveMod ro)
+      lkSfAccHookMod.fns) (minFloor + 5 * stepCost) "lk_tc_whnf" [i64, i64] [i64] xs m' Q'
+      (fun _ _ _ _ => False))
+    deps hL2Sub ro hL1Le (List.mem_map_of_mem hMemLk) (by decide) (fun _ _ _ _ h => h)
+    (fun xs m' Q' _ hs => deps.hSemPlainXMono _
+      (v2Obs_envXFree_to_xMono (foldFnEnv_xFree _ _ _ _)) _ _ _ _ _ _ _ _
+      (fun _ _ _ _ h => h.elim) (api.hsem _ _ _ _ _ _ _ _
+        (api.hbmono _ (minFloor + 5 * stepCost) maxB hk5 _ _ _ _ _ _ _ hs)))
+    (tcRaw, e, ()) m1 _ _ ?_
+  refine api.step (k := minFloor + 5 * stepCost) hMemLk (by omega) (by omega) hk5 ?_
+  rw [show minFloor + 5 * stepCost - stepCost = minFloor + 4 * stepCost by omega]
+  refine lk_tc_whnf_wp _ _ (fun _ _ _ _ _ _ _ h => h) _ m1 _ _ ?_
+  refine ⟨stRaw, _, by unfold sfTcMem at hm1; fperm hm1, rt, _,
+    by unfold LkDecodeTcStateData.mem at hm1; fperm hm1,
+    fun (ok, r, err, ()) m2 => ok = true ∧ r = e ∧ err = 0#32 ∧
+      LkHeapLeOn (fun _ => True) H1 (H1.incAtN e 1) ∧
+      v2HeapInv (H1.incAtN e 1) (rcAdd1 (bagAdd (v2BagOfOptPtr lh) (bagAdd td1.bag
+        (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest)))) e) ∧
+      (LkTwoZoneExtInv rt (H1.incAtN e 1) LkPersistMap.empty (AllocMap.insert ext tcRaw tcCap) ⋆
+        sfTcMem tcRaw stRaw lh ln pool 1#32 0#32 0#64 0#64 64#64 128#64
+          0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+        td1.mem (H1, AllocMap.insert ext tcRaw tcCap) stRaw rt pool envRaw ⋆
+        ed.mem (H1, AllocMap.insert ext tcRaw tcCap) envRaw ⋆
+        region (tcRaw + 120#64) (tcCap - 120) ⋆
+        v2IndTcOuterMem st rt pool envRaw stRaw lh ln 0#32 F) m2, ?_,
+    fun ⟨ok, r, err, ⟨⟩⟩ m2 ⟨hok, hr, herr, h1, h2, h3⟩ => by
+      subst hok; subst hr; subst herr; simp only [Bool.true_eq_false, ↓reduceIte]
+      refine ⟨fun _ m3 => m3 = m2,
+        hDec1 (rt, 1#64, ()) m2 _ _ (Or.inl (Or.inr (by simp [lkDecNonFreeSpec, isTaggedScalar]))),
+        ?_⟩
+      rintro _ m3 rfl; exact ⟨trivial, h1, h2, h3⟩⟩
+  refine api.step (k := minFloor + 4 * stepCost) hMemLean (by omega) (by omega) (by omega) ?_
+  rw [show minFloor + 4 * stepCost - stepCost = minFloor + 3 * stepCost by omega]
+  refine lean__tc_whnf_wp _ _ (fun _ _ _ _ _ _ _ h => h) _ m1 _ _ ?_
+  refine ⟨0#32, _, by unfold sfTcMem sfKernelDiagMem at hm1; fperm hm1, ?_⟩
+  dsimp only; rw [ite_eq_right (fun h : (0#32 : BitVec 32) ≠ 0#32 => h rfl)]
+  have hLh1 := lkTwoZoneExt_to_liveHeapInv (by fperm hm1) hInv1.1.2.2.2.2.2.1
+  refine ⟨fun r mx => r.1 = BitVec.ofNat 32 (lkExprTag eE) ∧ m1 = mx,
+    hTag (e, ()) m1 _ _ (liveExprIn_lkObjTagSpec hLh1 he1 ⟨rfl, rfl⟩), ?_⟩
+  rintro ⟨tg, ⟨⟩⟩ mx ⟨htg, rfl⟩
+  have htg' : tg = BitVec.ofNat 32 (lkExprTag eE) := htg; subst htg'
+  cases eE with
+  | sort _ | forallE _ _ _ _ =>
+    rw [ite_eq_left (by dsimp only [lkExprTag]; decide)]
+    refine ⟨fun () m2 => LkHeapLeOn (fun _ => True) H1 (H1.incAtN e 1) ∧
+        v2HeapInv (H1.incAtN e 1) (rcAdd1 (bagAdd (v2BagOfOptPtr lh) (bagAdd td1.bag
+          (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest)))) e) ∧
+        (LkTwoZoneExtInv rt (H1.incAtN e 1) LkPersistMap.empty (AllocMap.insert ext tcRaw tcCap) ⋆
+          sfTcMem tcRaw stRaw lh ln pool 1#32 0#32 0#64 0#64 64#64 128#64
+            0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+          td1.mem (H1, AllocMap.insert ext tcRaw tcCap) stRaw rt pool envRaw ⋆
+          ed.mem (H1, AllocMap.insert ext tcRaw tcCap) envRaw ⋆
+          region (tcRaw + 120#64) (tcCap - 120) ⋆
+          v2IndTcOuterMem st rt pool envRaw stRaw lh ln 0#32 F) m2,
+      hInc (e, ()) m1 _ _ (v2HeapInv_inc hInv1 (liveExprIn_liveObjAtH he1) (Or.inr (Or.inr heR1))
+        (by fperm hm1) fun m2 hSub2 hInv2 hm2 => ⟨hSub2, hInv2, by fperm hm2⟩), ?_⟩
+    rintro ⟨⟩ m2 ⟨hSub2, hInv2, hm2⟩; exact ⟨rfl, rfl, rfl, hSub2, hInv2, hm2⟩
+  | _ => cases hPiS
+
+/-- Compiled easy-tag (`.sort uE`) `lk_v2_ind_tc_ensure_sort` preserving `td.ngPfx` (`0` cache
+preconditions, `0` semantic TC hypotheses!). -/
+theorem v2ObsWire_ensureSortEasy_ngPfx_of_canon
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (rt pool : BitVec 64)
+    (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
+    {st e envRaw stRaw lh ln : BitVec 64} {te : BitVec 32}
+    {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
+    {lctxN : List (BitVec 64)} {rest : Bag} {uE : LkLevel} {F : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN rest F m)
+    (he : LiveExprIn H e (.sort uE))
+    (heR : HeapReach H (rcSupp (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest))) e)
+    (hQ : ∀ (r : BitVec 64) (tmpErr' : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap)
+        (td' : LkDecodeTcStateData) (m' : Mem 64),
+      v2IndTcPost st rt pool envRaw stRaw lh ln r tmpErr' H H' ext ext' ed td' lctxN rest F m' →
+      td'.ngPfx = td.ngPfx →
+      LkHeapLeOn (HeapReach H (rcSupp (bagSingle td.ngPfx))) H H' →
+      (r = 0#64 → tmpErr' ≠ 0#32) →
+      (r ≠ 0#64 → tmpErr' = 0#32 ∧ r = e ∧ LiveExprIn H' r (.sort uE)) →
+      Q (r, ()) m') :
+    sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro "lk_v2_ind_tc_ensure_sort" [i64, i64] [i64]
+      (st, e, ()) m Q X := by
+  have hSound := (v2Obs_canon_has_sound_preFns L1Mod L2PlainMod semL2Plain ro).2.2.2.1
+  have hMemLk : lk_tc_ensure_sort ∈ lkSfTcEngineSccMod.fns := v2Obs_fb2_mem_core_fns (by
+    dsimp only [lkTcCoreRecFns]; repeat (first | exact List.mem_cons_self | apply
+      List.mem_cons_of_mem))
+  have hMemLean : lean__tc_ensure_sort ∈ lkSfTcEngineSccMod.fns := v2Obs_fb2_mem_core_fns (by
+    dsimp only [lkTcCoreRecFns]; repeat (first | exact List.mem_cons_self | apply
+      List.mem_cons_of_mem))
+  have hMemCore : lean__tc_ensure_sort_core ∈ lkSfTcEngineSccMod.fns := v2Obs_fb2_mem_core_fns (by
+    dsimp only [lkTcCoreRecFns]; repeat (first | exact List.mem_cons_self | apply
+      List.mem_cons_of_mem))
+  have hk6 : minFloor + 6 * stepCost ≤ maxB := by
+    have h1 : 6 * stepCost ≤ sfTcSoundBudgetC 0 * (128 + 1) * stepCost :=
+      Nat.mul_le_mul_right stepCost (by decide)
+    omega
+  refine hSound (st, e, ()) m Q X (ws02_easy_ngPfx_core deps api hL2Sub ro rt pool hL1Le hB128
+    hPre he heR (fun tcRaw tcCap H1 td1 m1 _ he1 heR1 hInv1 hm1 => ?_) hQ)
+  have hC := sfAssemblyCore_compiledCalleeEnv sfBotCodeSpec
+  have hTag := v2Obs_fb_lift_ext api ro (k := minFloor + 3 * stepCost) (Nat.le_refl _) (by omega)
+    (by decide) (by decide) (by decide) (sfMpzBoundLe_lift_asm hC.hRtCore.tag_has)
+  have hInc := v2Obs_fb_lift_ext api ro (k := minFloor + 3 * stepCost) (Nat.le_refl _) (by omega)
+    (by decide) (by decide) (by decide) (sfMpzBoundLe_lift_asm hC.hRtCore.inc_has)
+  have hDec := v2Obs_fb_lift_ext api ro (k := minFloor + 5 * stepCost) (by omega) (by omega)
+    (by decide) (by decide) (by decide) (sfMpzBoundLe_lift_asm hC.hDecExt)
+  refine v2Obs_fb2_lift_l2_to_canon (as := [i64, i64, i64]) (bs := [i64])
+    (S := fun xs m' Q' _ => semAt (foldFnEnv ro sfBotCodeSpec (sfCanonΓL1 lkSfRtLiveMod ro)
+      lkSfAccHookMod.fns) (minFloor + 6 * stepCost) "lk_tc_ensure_sort" [i64, i64, i64] [i64]
+      xs m' Q' (fun _ _ _ _ => False))
+    deps hL2Sub ro hL1Le (List.mem_map_of_mem hMemLk) (by decide) (fun _ _ _ _ h => h)
+    (fun xs m' Q' _ hs => deps.hSemPlainXMono _
+      (v2Obs_envXFree_to_xMono (foldFnEnv_xFree _ _ _ _)) _ _ _ _ _ _ _ _
+      (fun _ _ _ _ h => h.elim) (api.hsem _ _ _ _ _ _ _ _
+        (api.hbmono _ (minFloor + 6 * stepCost) maxB hk6 _ _ _ _ _ _ _ hs)))
+    (tcRaw, e, e, ()) m1 _ _ ?_
+  refine api.step (k := minFloor + 6 * stepCost) hMemLk (by omega) (by omega) hk6 ?_
+  rw [show minFloor + 6 * stepCost - stepCost = minFloor + 5 * stepCost by omega]
+  refine lk_tc_ensure_sort_wp _ _ (fun _ _ _ _ _ _ _ h => h) _ m1 _ _ ?_
+  let Qmid : Post tExpE := fun (ok, r, err, ()) m2 => ok = true ∧ r = e ∧ err = 0#32 ∧
+    LkHeapLeOn (fun _ => True) H1 (H1.incAtN e 1) ∧
+    v2HeapInv (H1.incAtN e 1) (rcAdd1 (bagAdd (v2BagOfOptPtr lh) (bagAdd td1.bag
+      (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest)))) e) ∧
+    (LkTwoZoneExtInv rt (H1.incAtN e 1) LkPersistMap.empty (AllocMap.insert ext tcRaw tcCap) ⋆
+      sfTcMem tcRaw stRaw lh ln pool 1#32 0#32 0#64 0#64 64#64 128#64
+        0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+      td1.mem (H1, AllocMap.insert ext tcRaw tcCap) stRaw rt pool envRaw ⋆
+      ed.mem (H1, AllocMap.insert ext tcRaw tcCap) envRaw ⋆
+      region (tcRaw + 120#64) (tcCap - 120) ⋆
+      v2IndTcOuterMem st rt pool envRaw stRaw lh ln 0#32 F) m2
+  refine ⟨stRaw, _, by unfold sfTcMem at hm1; fperm hm1, rt, _,
+    by unfold LkDecodeTcStateData.mem at hm1; fperm hm1, Qmid, ?_, ?_⟩
+  · refine api.step (k := minFloor + 5 * stepCost) hMemLean (by omega) (by omega) (by omega) ?_
+    rw [show minFloor + 5 * stepCost - stepCost = minFloor + 4 * stepCost by omega]
+    refine lean__tc_ensure_sort_wp _ _ (fun _ _ _ _ _ _ _ h => h) _ m1 Qmid _ ?_
+    refine ⟨Qmid, ?_, fun _ _ h => h⟩
+    refine api.step (k := minFloor + 4 * stepCost) hMemCore (by omega) (by omega) (by omega) ?_
+    rw [show minFloor + 4 * stepCost - stepCost = minFloor + 3 * stepCost by omega]
+    refine lean__tc_ensure_sort_core_wp _ _ (fun _ _ _ _ _ _ _ h => h) _ m1 Qmid _ ?_
+    have hLh1 := lkTwoZoneExt_to_liveHeapInv (by fperm hm1) hInv1.1.2.2.2.2.2.1
+    refine ⟨fun r mx => r.1 = 3#32 ∧ m1 = mx,
+      hTag (e, ()) m1 _ _ (liveExprIn_lkObjTagSpec hLh1 he1 ⟨rfl, rfl⟩), ?_⟩
+    rintro ⟨tg, ⟨⟩⟩ mx ⟨rfl, rfl⟩
+    dsimp only; rw [ite_eq_left rfl]
+    refine ⟨fun () m2 => LkHeapLeOn (fun _ => True) H1 (H1.incAtN e 1) ∧
+        v2HeapInv (H1.incAtN e 1) (rcAdd1 (bagAdd (v2BagOfOptPtr lh) (bagAdd td1.bag
+          (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) rest)))) e) ∧
+        (LkTwoZoneExtInv rt (H1.incAtN e 1) LkPersistMap.empty (AllocMap.insert ext tcRaw tcCap) ⋆
+          sfTcMem tcRaw stRaw lh ln pool 1#32 0#32 0#64 0#64 64#64 128#64
+            0#32 0#32 0#64 0#64 0#64 0#64 (128#64 * 1024#64 * 1024#64) ⋆
+          td1.mem (H1, AllocMap.insert ext tcRaw tcCap) stRaw rt pool envRaw ⋆
+          ed.mem (H1, AllocMap.insert ext tcRaw tcCap) envRaw ⋆
+          region (tcRaw + 120#64) (tcCap - 120) ⋆
+          v2IndTcOuterMem st rt pool envRaw stRaw lh ln 0#32 F) m2,
+      hInc (e, ()) m1 _ _ (v2HeapInv_inc hInv1 (liveExprIn_liveObjAtH he1) (Or.inr (Or.inr heR1))
+        (by fperm hm1) fun m2 hSub2 hInv2 hm2 => ⟨hSub2, hInv2, by fperm hm2⟩), ?_⟩
+    rintro ⟨⟩ m2 ⟨hSub2, hInv2, hm2⟩; exact ⟨rfl, rfl, rfl, hSub2, hInv2, hm2⟩
+  · rintro ⟨_, _, _, ⟨⟩⟩ m2 ⟨rfl, rfl, rfl, hSub2, hInv2, hm2⟩
+    simp only [Bool.true_eq_false, ↓reduceIte]
+    refine ⟨fun _ m3 => m3 = m2,
+      hDec (rt, 1#64, ()) m2 _ _ (Or.inl (Or.inr (by simp [lkDecNonFreeSpec, isTaggedScalar]))),
+      ?_⟩
+    rintro _ m3 rfl; exact ⟨trivial, hSub2, hInv2, hm2⟩
+
 end
 
 
@@ -1681,5 +2355,11 @@ end
 #assert_std3 v2ObsWire_tcInfer_ver_of_canon
 #assert_std3 v2ObsWire_tcCheck_ver_of_canon
 #assert_std3 v2ObsWire_tcIsDefEq_ver_of_canon
+#assert_std3 v2ObsWireNoMvarFvarSpec
+#assert_std3 v2ObsWire_checkNoMvarFvar_of_canon
+#assert_std3 v2ObsWireNgenInitKfSpec
+#assert_std3 v2ObsWire_ngenInit_kf_of_canon
+#assert_std3 v2ObsWire_whnfEasy_ngPfx_of_canon
+#assert_std3 v2ObsWire_ensureSortEasy_ngPfx_of_canon
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWireTcVer

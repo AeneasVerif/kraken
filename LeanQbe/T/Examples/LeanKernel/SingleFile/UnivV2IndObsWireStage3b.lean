@@ -64,6 +64,7 @@ open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
 open UnivTcWhnfDeepWpBase (rcSupp)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
 open UnivTcBudgetStepSoundBase (sfTcSoundBudgetC)
+open UnivTcFullCicBase (lkExprLC)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundChecks
 open UnivV2SimpleIndSoundCtors UnivV2SimpleIndSoundTop
 open UnivV2SimpleIndSafeBase UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs
@@ -206,7 +207,7 @@ theorem ws3_tcCheck_unguard {Γc : Env}
       LkDecodeTcStateData → Prop}
     {lkenvTmp : LkEnv} {rt pool st0 st e lp : BitVec 64} {pfxNm : LkName} {ngIdx : BitVec 64}
     {m : Mem 64} {k : Val i64 → Mem 64 → Prop}
-    (hG : ws3TcPreGuard tdCicOk lkenvTmp rt pool st0 st e pfxNm ngIdx m)
+    (hG : ws3TcPreGuard tdCicOk lkenvTmp rt pool st0 st e pfxNm ngIdx true m)
     (hW : v2Call1 (ws3_posEnv Γc tdCicOk lkenvTmp rt pool st0) "lk_v2_ind_tc_check"
       [i64, i64, i64] i64 (st, e, lp, ()) k m) :
     v2Call1 Γc "lk_v2_ind_tc_check" [i64, i64, i64] i64 (st, e, lp, ())
@@ -223,7 +224,7 @@ theorem ws3_tcInfer_unguard {Γc : Env}
       LkDecodeTcStateData → Prop}
     {lkenvTmp : LkEnv} {rt pool st0 st e : BitVec 64} {pfxNm : LkName} {ngIdx : BitVec 64}
     {m : Mem 64} {k : Val i64 → Mem 64 → Prop}
-    (hG : ws3TcPreGuard tdCicOk lkenvTmp rt pool st0 st e pfxNm ngIdx m)
+    (hG : ws3TcPreGuard tdCicOk lkenvTmp rt pool st0 st e pfxNm ngIdx false m)
     (hW : v2Call1 (ws3_posEnv Γc tdCicOk lkenvTmp rt pool st0) "lk_v2_ind_tc_infer"
       [i64, i64] i64 (st, e, ()) k m) :
     v2Call1 Γc "lk_v2_ind_tc_infer" [i64, i64] i64 (st, e, ())
@@ -240,7 +241,7 @@ theorem ws3_tcEnsureSort_unguard {Γc : Env}
       LkDecodeTcStateData → Prop}
     {lkenvTmp : LkEnv} {rt pool st0 st e : BitVec 64} {pfxNm : LkName} {ngIdx : BitVec 64}
     {m : Mem 64} {k : Val i64 → Mem 64 → Prop}
-    (hG : ws3TcPreGuard tdCicOk lkenvTmp rt pool st0 st e pfxNm ngIdx m)
+    (hG : ws3TcPreGuard tdCicOk lkenvTmp rt pool st0 st e pfxNm ngIdx false m)
     (hW : v2Call1 (ws3_posEnv Γc tdCicOk lkenvTmp rt pool st0) "lk_v2_ind_tc_ensure_sort"
       [i64, i64] i64 (st, e, ()) k m) :
     v2Call1 Γc "lk_v2_ind_tc_ensure_sort" [i64, i64] i64 (st, e, ())
@@ -254,7 +255,7 @@ theorem ws3_tcEnsureSort_unguard {Γc : Env}
 theorem ws3_mk_tcPreGuard {st rt pool envRaw stRaw lh ln e : BitVec 64} {te : BitVec 32}
     {H : LkHeapMap} {ext : AllocMap} {ed : LkDecodeEnvData} {td : LkDecodeTcStateData}
     {lctxN : List (BitVec 64)} {rest : Bag} {lkenvTmp : LkEnv} {pfxNm : LkName} {ngIdx : BitVec 64}
-    {eE : LkExpr} {F : Mem 64 → Prop} {m : Mem 64}
+    {eE : LkExpr} {chkClosed : Bool} {F : Mem 64 → Prop} {m : Mem 64}
     {tdCicOk : LkName → BitVec 64 → LkHeapMap → LkDecodeEnvData → List (BitVec 64) →
       LkDecodeTcStateData → Prop}
     (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN rest F m)
@@ -262,15 +263,17 @@ theorem ws3_mk_tcPreGuard {st rt pool envRaw stRaw lh ln e : BitVec 64} {te : Bi
     (hSlot : v2ObsEnvSlotsMatch H ed lkenvTmp) (hMeta : v2ObsEnvMetaMatch ed lkenvTmp)
     (hCd : v2ObsLctxAllCdeclNoLet H lctxN) (hFr : v2ObsLctxFreshAt pfxNm ngIdx H lctxN)
     (hNd : v2ObsLctxNoDup H lctxN)
+    (hCl : chkClosed = true → lkExprLC eE ∧ eE.structHasFVar = false ∧
+      eE.structHasExprMVar = false ∧ eE.structHasLevelMVar = false)
     (hRdy : v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H envRaw ed lctxN td) :
-    ws3TcPreGuard tdCicOk lkenvTmp rt pool st st e pfxNm ngIdx m := by
+    ws3TcPreGuard tdCicOk lkenvTmp rt pool st st e pfxNm ngIdx chkClosed m := by
   have hm := hPre.2.2.2.2.2.2.2.2.2.2.2
   exact ⟨rfl, envRaw, stRaw, lh, H, ext, ed, td, lctxN, eE, _, _, _,
     (by unfold v2IndTcSliceMem v2IndTcOuterMem sfLocalCtxMem sfCtxMem at hm; fperm hm),
     lkTwoZoneExt_to_liveHeapInv (by fperm hm) hPre.2.2.2.2.2.2.2.2.1.1.2.2.2.2.2.1,
     hPre.2.2.2.1, hPre.2.2.2.2.1, hPre.2.2.2.2.2.2.2.1, hLive,
     (by unfold v2IndTcSliceMem at hm; fperm hm), (by unfold v2IndTcSliceMem at hm; fperm hm),
-    hSlot, hMeta, hCd, hFr, hNd, hNl, hRdy⟩
+    hSlot, hMeta, hCd, hFr, hNd, hNl, hCl, hRdy⟩
 
 /-- Extracts `v2ObsWireS3CacheReady` from `ws3TcPostGuard` at any `v2IndTcPost` state. -/
 theorem ws3_tcPostGuard_extract {st rt pool envRaw stRaw lh ln r : BitVec 64} {te' : BitVec 32}
@@ -1321,14 +1324,10 @@ private theorem ws3_lift_tele_afterPos {Γc : Env}
           (fun _ hq => TwoZoneReach.root hq) p hp))
     have hWf10 := hPre10.2.2.2.2.2.2.2.2.1.1.1
     have hRdy7 : v2ObsWireS3CacheReady tdCicOk pfxNm ng7 H7 envRaw ed lctx7 td6 :=
-      hRdy6.imp_right fun ⟨hW, hC⟩ =>
-        ⟨v2Obs_tcWhnfNoLetOk_mono (R := bagEmpty) hPre6.2.2.2.2.1 hWf7
-          (hLe67.anti fun _ => heapReach_mono_roots fun q hq => by
-            simp only [Rloc, bagEmpty, rcSupp, bagAdd] at hq ⊢; omega) hW,
-         hng7E ▸ hProps.2.2.2.1 (R1 := bagEmpty) hPre6.2.2.2.2.1 hPre6.2.2.2.2.2.2.2.1 hLc7 hWf7
-          (Nat.lt_of_succ_le hng6B) hFr6 hNd6 hPush7 hLocTy7
-          (hLe67.anti fun _ => heapReach_mono_roots fun q hq => by
-            simp only [Rloc, bagEmpty, rcSupp, bagAdd] at hq ⊢; omega) hC⟩
+      hng7E ▸ v2ObsWire_s3CacheReady_push (R1 := bagEmpty) hProps hPre6.2.2.2.2.1
+        hPre6.2.2.2.2.2.2.2.1 hLc7 hWf7 (Nat.lt_of_succ_le hng6B) hFr6 hNd6 hPush7 hLocTy7
+        (hLe67.anti fun _ => heapReach_mono_roots fun q hq => by
+          simp only [Rloc, bagEmpty, rcSupp, bagAdd] at hq ⊢; omega) hRdy6
     have hRdy10 := v2ObsWire_s3CacheReady_mono hProps hPre7.2.2.2.2.1 hLc7 hWf10
       (Nat.le_refl _) hLe710 hRdy7
     have hSav10 : LiveLctxChainMemSafe H10 lctxNSav sh := by
@@ -1638,7 +1637,7 @@ private theorem ws3_lift_tele_field
     hPre hDomL (TwoZoneReach.step hCurR0 hDomEdge)
   have hInfW := ws3_tcInfer_unguard
     (ws3_mk_tcPreGuard hPre hDomL (v2ObsWire_exprClean_to_noLet hDomClean) hSlot hMeta hCd hFr hNd
-      hRdy) hW4
+      (fun h => absurd h (by decide)) hRdy) hW4
   refine v2Call1_mono (v2Obs_call1_conj hConj hInfW hInf1)
     fun dty m1 ⟨⟨hW5, hPg1, hNl1⟩, ⟨te1, H1, ext1, td1, hPost1, hdty0, hdtyNe⟩⟩ => ?_
   have hPre1 := v2Obs_tcPost_to_tcPre hPre.1 hPre.2.1 hPre.2.2.1 hPost1
@@ -1685,7 +1684,8 @@ private theorem ws3_lift_tele_field
     have hEs1 := v2ObsWire_tcEnsureSort_ver_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM
       hSemA hPre1 hDtyL1 hDtyR1
     have hEsW := ws3_tcEnsureSort_unguard
-      (ws3_mk_tcPreGuard hPre1 hDtyL1 hDtyNl1 hSl1 hMeta hCd1 hFr1 hNd1 hRdy1) hW5
+      (ws3_mk_tcPreGuard hPre1 hDtyL1 hDtyNl1 hSl1 hMeta hCd1 hFr1 hNd1
+        (fun h => absurd h (by decide)) hRdy1) hW5
     refine v2Call1_mono (v2Obs_call1_conj hConj hEsW hEs1)
       fun ds m2 ⟨⟨hW6, hPg2⟩, ⟨te2, H2, ext2, td2, hPost2, hds0, hdsNe⟩⟩ => ?_
     have hPre2 := v2Obs_tcPost_to_tcPre hPre1.1 hPre1.2.1 hPre1.2.2.1 hPost2
@@ -2235,7 +2235,8 @@ theorem ws3_lift_teleLoop
                 (v2IndPosExtraMem st pool nparams indName ic ngPfx ngIdx nindices par ta
                   (v2CcExtraMem st lparams origTy ctors rl rn isImp hasPrj hasLE seen F)) m2 →
               v2ObsWireS3CacheReady tdCicOk pfxNm ngIdx H2 envRaw ed lctxN td2) m :=
-          ⟨_, hS3Tc.2.2.1 hPre hSlot hMeta hEnvNl hCd hFr hNd hΔpar hRdy hDomL
+          ⟨_, hS3Tc.2.2.1 hPre hSlot hMeta hEnvNl hCd hFr hNd hΔpar hRdy
+            (v2ObsWire_lctxFreshAt_of_tdNgenFresh hPre.2.2.2.2.2.2.2.2.1.1.1 hRdy.1) hDomL
             (v2ObsWire_exprClean_to_noLet hDomClean) (TwoZoneReach.step hCurR0 eDom)
             hPtyL hPtyNl (heapReach_mono_roots (fun x hx => by simp only [rcSupp, bagAdd] at hx ⊢
                                                                omega) hPtyR), fun _ _ h => h⟩

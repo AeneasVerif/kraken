@@ -237,6 +237,171 @@ theorem v2Obs_lctxAllCdeclNoLet_mono {H H' : LkHeapMap} {S : BitVec 64 → Prop}
         (v2Obs_lctxAllCdeclNoLet_mono hle htl (fun _ => hEqP.2 ▸ TwoZoneReach.step hRp hEdgeN)
           fun q hq => hCd q (List.mem_cons_of_mem _ hq))
 
+/-- Every node in `lctxN` is a `cdecl` whose live fvar name has the form `.num pfxNm k`. -/
+@[expose] def v2ObsLctxAllFvarPfx (pfxNm : LkName) (H : LkHeapMap)
+    (lctxN : List (BitVec 64)) : Prop :=
+  ∀ p ∈ lctxN, ∃ dp np sc, LkTwoZoneCtor H LkPersistMap.empty p 0 [dp, np] sc ∧
+    ∃ ip fp up tp scD k, LkTwoZoneCtor H LkPersistMap.empty dp 0 [ip, fp, up, tp] scD ∧
+      LiveNameIn H fp (.num pfxNm k)
+
+/-- `LkTcState.ngen` prefix disjointness from `lctxN`: `pfxNm` is non-numeric (e.g.
+`lkKernelFreshName = .str .anonymous "_kernel_fresh"`), every fvar in `lctxN` has the form
+`.num pfxNm k`, and `td.ngPfx` realizes a name `tdPfxNm ≠ pfxNm` (automatically guaranteeing
+`v2ObsLctxFreshAt tdPfxNm anyIdx H lctxN` AND invariance under all `lk_ngen_next` overflow
+rotations `tdPfxNm ↦ .num tdPfxNm 0`!). -/
+@[expose] def v2ObsTdNgenFresh (pfxNm : LkName) (H : LkHeapMap)
+    (lctxN : List (BitVec 64)) (td : LkDecodeTcStateData) : Prop :=
+  (∀ p' k, pfxNm ≠ .num p' k) ∧
+  v2ObsLctxAllFvarPfx pfxNm H lctxN ∧
+  ∃ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm ∧ tdPfxNm ≠ pfxNm
+
+theorem v2ObsWire_lkKernelFreshName_ne_num : ∀ p' k, lkKernelFreshName ≠ .num p' k := by
+  intro _ _ h; cases h
+
+theorem v2ObsWire_lctxAllFvarPfx_nil {pfxNm : LkName} {H : LkHeapMap} :
+    v2ObsLctxAllFvarPfx pfxNm H [] := fun _ h => nomatch h
+
+theorem v2ObsWire_lctxAllFvarPfx_push {pfxNm : LkName} {H : LkHeapMap} {p : BitVec 64}
+    {lctxN : List (BitVec 64)}
+    (hp : ∃ dp np sc, LkTwoZoneCtor H LkPersistMap.empty p 0 [dp, np] sc ∧
+      ∃ ip fp up tp scD k, LkTwoZoneCtor H LkPersistMap.empty dp 0 [ip, fp, up, tp] scD ∧
+        LiveNameIn H fp (.num pfxNm k))
+    (htl : v2ObsLctxAllFvarPfx pfxNm H lctxN) : v2ObsLctxAllFvarPfx pfxNm H (p :: lctxN) :=
+  fun q hq => (List.mem_cons.mp hq).elim (fun h => h ▸ hp) (htl q)
+
+theorem v2ObsWire_lctxAllFvarPfx_mono {pfxNm : LkName} {H H' : LkHeapMap} {S : BitVec 64 → Prop}
+    (hle : LkHeapLeOn (HeapReach H S) H H') :
+    ∀ {lctxN : List (BitVec 64)} {lh : BitVec 64},
+      LiveLctxChainMemSafe H lctxN lh → (lh ≠ 1#64 → HeapReach H S lh) →
+      v2ObsLctxAllFvarPfx pfxNm H lctxN → v2ObsLctxAllFvarPfx pfxNm H' lctxN
+  | [], _, _, _, _ => fun _ h => nomatch h
+  | p :: ps, _, hLc, hR, hPfx => by
+    cases hLc with
+    | @cons _ dp0 np0 _ _ _ hc _ htl =>
+      have hRp : HeapReach H S p := hR (by intro h1; rw [h1] at hc; exact absurd hc.2.1 (by decide))
+      obtain ⟨dp, np, sc, hcP, ip, fp, up, tp, scD, k, hcD, hFp⟩ := hPfx p List.mem_cons_self
+      have hEqP : dp = dp0 ∧ np = np0 := by
+        rcases hc.2.2 with ⟨o1, ho1, _, _, hp1⟩ | ⟨_, h, _⟩
+        · rcases hcP.2.2 with ⟨o2, ho2, _, _, hp2⟩ | ⟨_, h, _⟩
+          · rw [ho1] at ho2; cases ho2; rw [hp1] at hp2; cases hp2; exact ⟨rfl, rfl⟩
+          · cases h
+        · cases h
+      have hEdgeD : TwoZoneEdge H LkPersistMap.empty p dp :=
+        (v2_ctor_obj_cell64 (rt := 0#64) hcP (k := 0) (by simp) (by simp)).1
+      have hEdgeN : TwoZoneEdge H LkPersistMap.empty p np :=
+        (v2_ctor_obj_cell64 (rt := 0#64) hcP (k := 1) (by simp) (by simp)).1
+      have hEdgeF : TwoZoneEdge H LkPersistMap.empty dp fp :=
+        (v2_ctor_obj_cell64 (rt := 0#64) hcD (k := 1) (by simp) (by simp)).1
+      have hRdp : HeapReach H S dp := TwoZoneReach.step hRp hEdgeD
+      have hRfp : HeapReach H S fp := TwoZoneReach.step hRdp hEdgeF
+      refine v2ObsWire_lctxAllFvarPfx_push
+        ⟨dp, np, sc, lkTwoZoneCtor_monoOn hle.to_lkHeapMonoOn hRp hcP,
+         ip, fp, up, tp, scD, k, lkTwoZoneCtor_monoOn hle.to_lkHeapMonoOn hRdp hcD,
+         liveNameIn_mono_on hle (heapClosed_reach H _) hRfp hFp⟩
+        (v2ObsWire_lctxAllFvarPfx_mono hle htl (fun _ => hEqP.2 ▸ TwoZoneReach.step hRp hEdgeN)
+          fun q hq => hPfx q (List.mem_cons_of_mem _ hq))
+
+theorem v2ObsWire_lctxAllFvarPfx_suffix {pfxNm : LkName} {H : LkHeapMap}
+    {extL lctxSav : List (BitVec 64)}
+    (h : v2ObsLctxAllFvarPfx pfxNm H (extL ++ lctxSav)) :
+    v2ObsLctxAllFvarPfx pfxNm H lctxSav :=
+  fun p hp => h p (List.mem_append_right _ hp)
+
+theorem v2ObsWire_lctxFreshAt_of_tdNgenFresh {pfxNm : LkName} {anyIdx : BitVec 64}
+    {H : LkHeapMap} {lctxN : List (BitVec 64)} {td : LkDecodeTcStateData}
+    (hWf : LkHeapWf H) (hNg : v2ObsTdNgenFresh pfxNm H lctxN td) :
+    ∃ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm ∧ v2ObsLctxFreshAt tdPfxNm anyIdx H lctxN := by
+  obtain ⟨_, hAllPfx, tdPfxNm, hTdPfx, hNe⟩ := hNg
+  refine ⟨tdPfxNm, hTdPfx, fun p hp dp np sc fid hcP hEnt k hEq => ?_⟩
+  obtain ⟨dp1, _, _, hcP1, _, fp1, _, _, _, k1, hcD1, hFp1⟩ := hAllPfx p hp
+  have hDetC : ∀ {q : BitVec 64} {t1 t2 : Nat} {os1 os2 : List (BitVec 64)} {s1 s2 : List UInt8},
+      LkTwoZoneCtor H LkPersistMap.empty q t1 os1 s1 →
+      LkTwoZoneCtor H LkPersistMap.empty q t2 os2 s2 → t1 = t2 ∧ os1 = os2 := fun ha hb => by
+    rcases ha.2.2 with ⟨o1, ho1, ht1, _, hp1⟩ | ⟨_, h, _⟩
+    · rcases hb.2.2 with ⟨o2, ho2, ht2, _, hp2⟩ | ⟨_, h, _⟩
+      · rw [ho1] at ho2; cases ho2; rw [hp1] at hp2; cases hp2; exact ⟨ht1.symm.trans ht2, rfl⟩
+      · cases h
+    · cases h
+  have hOsP := (hDetC hcP hcP1).2; injection hOsP with hdpEq _; subst hdpEq
+  rcases hEnt with ⟨_, fp, _, _, _, _, _, _, hcD, _, hFp, _, _⟩ |
+    ⟨_, _, _, _, _, _, _, _, _, hcD, _, _, _, _, _⟩
+  · have hOsD := (hDetC hcD hcD1).2
+    injection hOsD with _ h1; injection h1 with hfpEq _; subst hfpEq
+    have hNmEq := liveNameIn_func hWf hFp hFp1
+    rw [hEq] at hNmEq; injection hNmEq with hPfxEq _; exact absurd hPfxEq hNe
+  · exact absurd (hDetC hcD hcD1).1 (by decide)
+
+theorem v2ObsWire_tdNgenFresh_mono {pfxNm : LkName} {H1 H2 : LkHeapMap} {lh : BitVec 64}
+    {lctxN : List (BitVec 64)} {td : LkDecodeTcStateData} {R : Bag}
+    (hLc : LiveLctxChainMemSafe H1 lctxN lh)
+    (hle : LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd td.bag (bagAdd (v2BagOfOptPtr lh) R)))) H1 H2)
+    (hNg : v2ObsTdNgenFresh pfxNm H1 lctxN td) :
+    v2ObsTdNgenFresh pfxNm H2 lctxN td := by
+  obtain ⟨hNotNum, hAllPfx, tdPfxNm, hTdPfx, hNe⟩ := hNg
+  have hLhR : lh ≠ 1#64 →
+      HeapReach H1 (rcSupp (bagAdd td.bag (bagAdd (v2BagOfOptPtr lh) R))) lh := fun hne => by
+    cases hLc with
+    | nil => exact absurd rfl hne
+    | cons _ hc _ _ =>
+      exact TwoZoneReach.root (by
+        simp only [rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hc.1, bagSingle, ↓reduceIte]; omega)
+  have hNgR : HeapReach H1 (rcSupp (bagAdd td.bag (bagAdd (v2BagOfOptPtr lh) R))) td.ngPfx :=
+    TwoZoneReach.root (by
+      simp only [LkDecodeTcStateData.bag, rcSupp, bagAdd, bagSingle, ↓reduceIte]; omega)
+  exact ⟨hNotNum, v2ObsWire_lctxAllFvarPfx_mono hle hLc hLhR hAllPfx,
+    tdPfxNm, liveNameIn_mono_on hle (heapClosed_reach H1 _) hNgR hTdPfx, hNe⟩
+
+theorem v2ObsWire_tdNgenFresh_suffix {pfxNm : LkName} {H : LkHeapMap}
+    {extL lctxSav : List (BitVec 64)} {td : LkDecodeTcStateData}
+    (hNg : v2ObsTdNgenFresh pfxNm H (extL ++ lctxSav) td) :
+    v2ObsTdNgenFresh pfxNm H lctxSav td :=
+  ⟨hNg.1, v2ObsWire_lctxAllFvarPfx_suffix hNg.2.1, hNg.2.2⟩
+
+theorem v2ObsWire_lctxAllFvarPfx_of_fvarTy {H H1 : LkHeapMap}
+    {pfxNm : LkName} {ngIdx lh lh1 : BitVec 64} {lctxN lctxN1 : List (BitVec 64)}
+    {domE : LkExpr} {S : BitVec 64 → Prop}
+    (hLe : LkHeapLeOn (HeapReach H S) H H1) (hWf1 : LkHeapWf H1)
+    (hLctx0 : LiveLctxChainMemSafe H lctxN lh)
+    (hLhR0 : lh ≠ 1#64 → HeapReach H S lh)
+    (hFrL : v2ObsLctxFreshAt pfxNm ngIdx H lctxN)
+    (hPfx : v2ObsLctxAllFvarPfx pfxNm H lctxN)
+    (hPush : lctxN1 = lh1 :: lctxN)
+    (hTy : v2ObsLctxFvarTy H1 lctxN1 (.num pfxNm ngIdx.toNat) domE) :
+    v2ObsLctxAllFvarPfx pfxNm H1 lctxN1 := by
+  subst hPush
+  have hTail := v2ObsWire_lctxAllFvarPfx_mono hLe hLctx0 hLhR0 hPfx
+  have hFrTail := v2ObsLctxFreshAt_mono hLe hWf1 hLctx0 hLhR0 (Nat.le_refl _) hFrL
+  obtain ⟨q, dp, np, ip, fp, up, tp, idx, un, bi, hq, hc, hcD, hi, hf, hu, ht⟩ := hTy
+  rcases List.mem_cons.mp hq with rfl | htl
+  · exact v2ObsWire_lctxAllFvarPfx_push ⟨dp, np, _, hc, ip, fp, up, tp, _, ngIdx.toNat, hcD, hf⟩
+      hTail
+  · have hlt := hFrTail q htl dp np _ (.num pfxNm ngIdx.toNat) hc
+      (Or.inl ⟨ip, fp, up, tp, idx, un, domE, bi, hcD, hi, hf, hu, ht⟩) ngIdx.toNat rfl
+    omega
+
+theorem v2ObsWire_tdNgenFresh_push {pfxNm : LkName} {ngIdx : BitVec 64} {H1 H2 : LkHeapMap}
+    {lh lh2 : BitVec 64} {lctxN lctxN2 : List (BitVec 64)} {td : LkDecodeTcStateData}
+    {domE : LkExpr} {R : Bag}
+    (hLc : LiveLctxChainMemSafe H1 lctxN lh) (hWf2 : LkHeapWf H2)
+    (hFr1 : v2ObsLctxFreshAt pfxNm ngIdx H1 lctxN) (hPush : lctxN2 = lh2 :: lctxN)
+    (hFv : v2ObsLctxFvarTy H2 lctxN2 (.num pfxNm ngIdx.toNat) domE)
+    (hle : LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd td.bag (bagAdd (v2BagOfOptPtr lh) R)))) H1 H2)
+    (hNg : v2ObsTdNgenFresh pfxNm H1 lctxN td) :
+    v2ObsTdNgenFresh pfxNm H2 lctxN2 td := by
+  have hLhR : lh ≠ 1#64 →
+      HeapReach H1 (rcSupp (bagAdd td.bag (bagAdd (v2BagOfOptPtr lh) R))) lh := fun hne => by
+    cases hLc with
+    | nil => exact absurd rfl hne
+    | cons _ hc _ _ =>
+      exact TwoZoneReach.root (by
+        simp only [rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hc.1, bagSingle, ↓reduceIte]; omega)
+  have hNgR : HeapReach H1 (rcSupp (bagAdd td.bag (bagAdd (v2BagOfOptPtr lh) R))) td.ngPfx :=
+    TwoZoneReach.root (by
+      simp only [LkDecodeTcStateData.bag, rcSupp, bagAdd, bagSingle, ↓reduceIte]; omega)
+  obtain ⟨hNotNum, hAllPfx, tdPfxNm, hTdPfx, hNe⟩ := hNg
+  exact ⟨hNotNum, v2ObsWire_lctxAllFvarPfx_of_fvarTy hle hWf2 hLc hLhR hFr1 hAllPfx hPush hFv,
+    tdPfxNm, liveNameIn_mono_on hle (heapClosed_reach H1 _) hNgR hTdPfx, hNe⟩
+
 /-- `v2ObsCtorTypeClean lkenv e = true` implies `v2ObsExprClean e = true`. -/
 theorem v2ObsWire_ctorTypeClean_to_exprClean {lkenv : LkEnv} :
     ∀ {e : LkExpr}, v2ObsCtorTypeClean lkenv e = true → v2ObsExprClean e = true
@@ -766,6 +931,86 @@ theorem v2ObsWire_mem_lctxAllCdeclNoLet_transfer {rt lh : BitVec 64} {H1 H2 : Lk
         exact ⟨congrArg (p :: ·) hTailEq, v2Obs_lctxAllCdeclNoLet_push hHead2 hTailCd⟩
   exact go hLc1 hLc2 hAll1
 
+/-- Transfer `v2ObsLctxAllFvarPfx` across ANY two live-heap realizations of `lh` in the same
+memory `m`! -/
+theorem v2ObsWire_mem_lctxAllFvarPfx_transfer {rt lh : BitVec 64} {pfxNm : LkName}
+    {H1 H2 : LkHeapMap} {lctxN1 lctxN2 : List (BitVec 64)} {m : Mem 64}
+    (hLh1 : LkLiveHeapInv rt H1 m) (hLh2 : LkLiveHeapInv rt H2 m)
+    (hLc1 : LiveLctxChainMemSafe H1 lctxN1 lh) (hLc2 : LiveLctxChainMemSafe H2 lctxN2 lh)
+    (hAll1 : v2ObsLctxAllFvarPfx pfxNm H1 lctxN1) :
+    lctxN1 = lctxN2 ∧ v2ObsLctxAllFvarPfx pfxNm H2 lctxN2 := by
+  obtain ⟨mObj1, _, hRo1, hm1⟩ := wb_liveHeapInv_split_ro hLh1
+  obtain ⟨mObj2, _, hRo2, hm2⟩ := wb_liveHeapInv_split_ro hLh2
+  have go : ∀ {p : BitVec 64} {ns1 ns2 : List (BitVec 64)},
+      LiveLctxChainMemSafe H1 ns1 p → LiveLctxChainMemSafe H2 ns2 p →
+      v2ObsLctxAllFvarPfx pfxNm H1 ns1 → ns1 = ns2 ∧ v2ObsLctxAllFvarPfx pfxNm H2 ns2 := by
+    intro p ns1 ns2 h1
+    induction h1 generalizing ns2 with
+    | nil =>
+      intro h2 _
+      cases h2 with
+      | nil => exact ⟨rfl, fun _ h => nomatch h⟩
+      | cons _ hc2 _ _ => exact absurd hc2.2.1 (by decide)
+    | @cons p dp1 np1 rest1 fid1 _ hc1 _ hrest1 ih =>
+      intro h2 hAll
+      cases h2 with
+      | nil => exact absurd hc1.2.1 (by decide)
+      | @cons _ dp2 np2 rest2 fid2 _ hc2 hent2 hrest2 =>
+        obtain ⟨_, hOs, _⟩ := sameMem_ctor_eq hRo1 hRo2 hm1 hm2 hc1 hc2
+        injection hOs with hdp htl; injection htl with hnp _
+        cases hdp; cases hnp
+        obtain ⟨hTailEq, hTailPfx⟩ := ih hrest2 (fun x hx => hAll x (List.mem_cons_of_mem p hx))
+        obtain ⟨dpA, npA, scA, hcA, ipA, fpA, upA, tpA, scDA, kA, hcDA, hFpA⟩ :=
+          hAll p List.mem_cons_self
+        obtain ⟨_, hOsA, _⟩ := sameMem_ctor_eq hRo1 hRo2 hm1 hm2 hcA hc2
+        injection hOsA with hdpA _; subst hdpA
+        have hHead2 : ∃ dp np sc, LkTwoZoneCtor H2 LkPersistMap.empty p 0 [dp, np] sc ∧
+            ∃ ip fp up tp scD k, LkTwoZoneCtor H2 LkPersistMap.empty dp 0 [ip, fp, up, tp] scD ∧
+              LiveNameIn H2 fp (.num pfxNm k) := by
+          rcases hent2 with ⟨ip2, fp2, up2, tp2, _, _, _, _, hcD2, _, hFp2, _, _⟩ |
+            ⟨ip2, fp2, up2, tp2, vp2, _, _, _, _, hcD2, _, _, _, _, _⟩
+          · obtain ⟨_, hOsD, _⟩ := sameMem_ctor_eq hRo1 hRo2 hm1 hm2 hcDA hcD2
+            injection hOsD with _ d1; injection d1 with hfpEq _; subst hfpEq
+            have hNmEq := sameMem_name_det hRo1 hRo2 hm1 hm2 hFpA hFp2
+            exact ⟨dpA, np1, _, hc2, ip2, fpA, up2, tp2, _, kA, hcD2, hNmEq ▸ hFp2⟩
+          · exact absurd (sameMem_ctor_eq hRo1 hRo2 hm1 hm2 hcDA hcD2).1 (by decide)
+        exact ⟨congrArg (p :: ·) hTailEq, v2ObsWire_lctxAllFvarPfx_push hHead2 hTailPfx⟩
+  exact go hLc1 hLc2 hAll1
+
+/-- Any two `LkDecodeTcStateData` realizations of the same `stRaw` in the same memory `m` have
+equal `td1.ngPfx = td2.ngPfx`! -/
+theorem v2ObsWire_mem_tdNgPfx_eq {rt pool envRaw stRaw : BitVec 64}
+    {H1 H2 : LkHeapMap} {ext1 ext2 : AllocMap}
+    {td1 td2 : LkDecodeTcStateData} {R1 R2 : Mem 64 → Prop} {m : Mem 64}
+    (h1 : (td1.mem (H1, ext1) stRaw rt pool envRaw ⋆ R1) m)
+    (h2 : (td2.mem (H2, ext2) stRaw rt pool envRaw ⋆ R2) m) :
+    td1.ngPfx = td2.ngPfx := by
+  have ⟨_, c1⟩ : ∃ R, (cell64 (stRaw + 24#64) td1.ngPfx ⋆ R) m :=
+    ⟨_, by unfold LkDecodeTcStateData.mem TypeChecker.LocalCtxProofs.lkNameGenMem at h1; fperm h1⟩
+  have ⟨_, c2⟩ : ∃ R, (cell64 (stRaw + 24#64) td2.ngPfx ⋆ R) m :=
+    ⟨_, by unfold LkDecodeTcStateData.mem TypeChecker.LocalCtxProofs.lkNameGenMem at h2; fperm h2⟩
+  exact wb_cell64_eq c1 c2
+
+/-- Transfer `v2ObsTdNgenFresh` across ANY two realizations of `(lh, stRaw)` in the same memory
+`m`! -/
+theorem v2ObsWire_mem_tdNgenFresh_transfer {rt pool envRaw stRaw lh : BitVec 64} {pfxNm : LkName}
+    {H1 H2 : LkHeapMap} {ext1 ext2 : AllocMap}
+    {td1 td2 : LkDecodeTcStateData} {lctxN1 lctxN2 : List (BitVec 64)}
+    {Rt1 Rt2 : Mem 64 → Prop} {m : Mem 64}
+    (hLh1 : LkLiveHeapInv rt H1 m) (hLh2 : LkLiveHeapInv rt H2 m)
+    (hTc2 : sfSafeTcInv (H2, ext2) stRaw envRaw td2)
+    (hLc1 : LiveLctxChainMemSafe H1 lctxN1 lh) (hLc2 : LiveLctxChainMemSafe H2 lctxN2 lh)
+    (hTd1 : (td1.mem (H1, ext1) stRaw rt pool envRaw ⋆ Rt1) m)
+    (hTd2 : (td2.mem (H2, ext2) stRaw rt pool envRaw ⋆ Rt2) m)
+    (hNg1 : v2ObsTdNgenFresh pfxNm H1 lctxN1 td1) :
+    v2ObsTdNgenFresh pfxNm H2 lctxN2 td2 := by
+  obtain ⟨hNotNum, hAll1, tdPfxNm, hTdPfx1, hNe⟩ := hNg1
+  have hNgEq := v2ObsWire_mem_tdNgPfx_eq hTd1 hTd2
+  obtain ⟨nm2, _, hTdPfx2⟩ := hTc2.2.2.1
+  have hNmEq := v2ObsWire_liveHeapInv_name_det hLh1 hLh2 hTdPfx1 (hNgEq ▸ hTdPfx2)
+  exact ⟨hNotNum, (v2ObsWire_mem_lctxAllFvarPfx_transfer hLh1 hLh2 hLc1 hLc2 hAll1).2,
+    nm2, hTdPfx2, hNmEq ▸ hNe⟩
+
 /-- Any two `LkDecodeTcStateData` realizations of the same `stRaw` in the same memory `m` have
 equal `td1.envVer = td2.envVer`! -/
 theorem v2ObsWire_mem_tdEnvVer_eq {rt pool envRaw stRaw : BitVec 64} {H1 H2 : LkHeapMap}
@@ -1131,11 +1376,16 @@ from `LkEnvDataReflectsLkEnv`!), `v2ObsEnvNoLet lkenv`, and `v2ObsCtorFieldsClea
   (∀ H0 ext0 ed0 R_ed,
     LkLiveHeapInv rt H0 m → sfSafeEnvInv (H0, ext0) envRaw ed0 →
     (ed0.mem (H0, ext0) envRaw ⋆ R_ed) m →
-    v2ObsEnvSlotsMatch H0 ed0 lkenv ∧ v2ObsEnvMetaMatch ed0 lkenv)
+    v2ObsEnvSlotsMatch H0 ed0 lkenv ∧ v2ObsEnvMetaMatch ed0 lkenv) ∧
+  (∀ stRaw H0 ext0 td0 R_td R_c,
+    (cell64 tcCtx stRaw ⋆ R_c) m →
+    LkLiveHeapInv rt H0 m → sfSafeTcInv (H0, ext0) stRaw envRaw td0 →
+    (td0.mem (H0, ext0) stRaw rt pool envRaw ⋆ R_td) m →
+    ∀ tdPfxNm, LiveNameIn H0 td0.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName)
 
 /-- Strengthened Stage-0 state invariant extending `V2IndObsSt0` with `v2ObsCtorFieldsClean`,
-`v2ObsEnvNoLet`, `v2ObsExprNoLet lkIt.type = true`, and `v2ObsEnvSlotsMatch`/`v2ObsEnvMetaMatch`
-(`lctxN = []` already satisfies `v2ObsLctxAllCdeclNoLet` vacuously!). -/
+`v2ObsEnvNoLet`, `v2ObsExprNoLet lkIt.type = true`, `v2ObsEnvSlotsMatch`/`v2ObsEnvMetaMatch`,
+and `lkKernelFreshName` prefix disjointness from `td0.ngPfx`. -/
 @[expose] def V2IndObsWireSt0 (env : Spec.VEnv) (lkenv : LkEnv) (rt pool : BitVec 64)
     (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType) (m0 : Mem 64) : Prop :=
   V2IndObsSt0 env lkenv rt pool st lps lkIt m0 ∧
@@ -1145,11 +1395,19 @@ from `LkEnvDataReflectsLkEnv`!), `v2ObsEnvNoLet lkenv`, and `v2ObsCtorFieldsClea
     (cell64 (st + 16#64) envRaw ⋆ R_e) m0 →
     LkLiveHeapInv rt H0 m0 → sfSafeEnvInv (H0, ext0) envRaw ed0 →
     (ed0.mem (H0, ext0) envRaw ⋆ R_ed) m0 →
-    v2ObsEnvSlotsMatch H0 ed0 lkenv ∧ v2ObsEnvMetaMatch ed0 lkenv)
+    v2ObsEnvSlotsMatch H0 ed0 lkenv ∧ v2ObsEnvMetaMatch ed0 lkenv) ∧
+  (∀ envRaw stRaw ngPfx H0 ext0 td0 R_td R_c,
+    (cell64 (st + 16#64) envRaw ⋆ cell64 (st + 192#64) ngPfx ⋆
+     cell64 (st + 4912#64) stRaw ⋆ R_c) m0 →
+    LkLiveHeapInv rt H0 m0 → sfSafeTcInv (H0, ext0) stRaw envRaw td0 →
+    (td0.mem (H0, ext0) stRaw rt pool envRaw ⋆ R_td) m0 →
+    (∀ pfxNm, LiveNameIn H0 ngPfx pfxNm → pfxNm = lkKernelFreshName) ∧
+    ∀ tdPfxNm, LiveNameIn H0 td0.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName)
 
 /-- Strengthened Stage-1 state invariant extending `V2IndObsSt1` with `v2ObsCtorFieldsClean`,
 `v2ObsEnvNoLet`, `v2ObsExprNoLet lkIt.type = true`, `v2ObsEnvSlotsMatch`, `v2ObsEnvMetaMatch`,
-`v2ObsLctxAllCdeclNoLet`, and `td1.envVer = lkTcEnvVerTag envRaw envData.ver`. -/
+`v2ObsLctxAllCdeclNoLet`, `td1.envVer = lkTcEnvVerTag envRaw envData.ver`, and
+`v2ObsTdNgenFresh lkKernelFreshName`. -/
 @[expose] def V2IndObsWireSt1 (env : Spec.VEnv) (lkenv : LkEnv) (rt pool : BitVec 64)
     (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType)
     (params indices : List VExpr) (resLvl : VLevel) (okInd : List Nat → Prop)
@@ -1164,11 +1422,20 @@ from `LkEnvDataReflectsLkEnv`!), `v2ObsEnvNoLet lkenv`, and `v2ObsCtorFieldsClea
     (ed1.mem (H1, ext1) envRaw ⋆ R_e) m1 →
     (td1.mem (H1, ext1) stRaw rt pool envRaw ⋆ R_t) m1 →
     v2ObsEnvSlotsMatch H1 ed1 lkenv ∧ v2ObsLctxAllCdeclNoLet H1 lctxN1 ∧
-    td1.envVer = lkTcEnvVerTag envRaw ed1.ver ∧ v2ObsEnvMetaMatch ed1 lkenv)
+    td1.envVer = lkTcEnvVerTag envRaw ed1.ver ∧ v2ObsEnvMetaMatch ed1 lkenv) ∧
+  (∀ envRaw stRaw lh ngPfx H1 ext1 td1 lctxN1 R_c R_t,
+    (cell64 (st + 16#64) envRaw ⋆ cell64 (st + 168#64) lh ⋆
+     cell64 (st + 192#64) ngPfx ⋆ cell64 (st + 4912#64) stRaw ⋆ R_c) m1 →
+    LkLiveHeapInv rt H1 m1 → sfSafeTcInv (H1, ext1) stRaw envRaw td1 →
+    LiveLctxChainMemSafe H1 lctxN1 lh →
+    (td1.mem (H1, ext1) stRaw rt pool envRaw ⋆ R_t) m1 →
+    (∀ pfxNm, LiveNameIn H1 ngPfx pfxNm → pfxNm = lkKernelFreshName) ∧
+    v2ObsTdNgenFresh lkKernelFreshName H1 lctxN1 td1)
 
 /-- Strengthened Stage-2 state invariant extending `V2IndObsFullSt2` with `v2ObsCtorFieldsClean`,
 `v2ObsEnvNoLet`, `v2ObsExprNoLet lkIt.type = true`, `v2ObsEnvSlotsMatch`, `v2ObsEnvMetaMatch`,
-`v2ObsLctxAllCdeclNoLet`, and `td1.envVer = lkTcEnvVerTag envRaw envData.ver`. -/
+`v2ObsLctxAllCdeclNoLet`, `td1.envVer = lkTcEnvVerTag envRaw envData.ver`, and
+`v2ObsTdNgenFresh lkKernelFreshName`. -/
 @[expose] def V2IndObsWireSt2 (env : Spec.VEnv) (lkenv : LkEnv) (rt pool : BitVec 64)
     (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType)
     (params indices : List VExpr) (resLvl : VLevel) (okInd : List Nat → Prop)
@@ -1185,7 +1452,15 @@ from `LkEnvDataReflectsLkEnv`!), `v2ObsEnvNoLet lkenv`, and `v2ObsCtorFieldsClea
     (ed2.mem (H2, ext2) envRaw ⋆ R_e) m2 →
     (td2.mem (H2, ext2) stRaw rt pool envRaw ⋆ R_t) m2 →
     v2ObsEnvSlotsMatch H2 ed2 lkenv ∧ v2ObsLctxAllCdeclNoLet H2 lctxN2 ∧
-    td2.envVer = lkTcEnvVerTag envRaw ed2.ver ∧ v2ObsEnvMetaMatch ed2 lkenv)
+    td2.envVer = lkTcEnvVerTag envRaw ed2.ver ∧ v2ObsEnvMetaMatch ed2 lkenv) ∧
+  (∀ envRaw stRaw lh ngPfx H2 ext2 td2 lctxN2 R_c R_t,
+    (cell64 (st + 16#64) envRaw ⋆ cell64 (st + 168#64) lh ⋆
+     cell64 (st + 192#64) ngPfx ⋆ cell64 (st + 4912#64) stRaw ⋆ R_c) m2 →
+    LkLiveHeapInv rt H2 m2 → sfSafeTcInv (H2, ext2) stRaw envRaw td2 →
+    LiveLctxChainMemSafe H2 lctxN2 lh →
+    (td2.mem (H2, ext2) stRaw rt pool envRaw ⋆ R_t) m2 →
+    (∀ pfxNm, LiveNameIn H2 ngPfx pfxNm → pfxNm = lkKernelFreshName) ∧
+    v2ObsTdNgenFresh lkKernelFreshName H2 lctxN2 td2)
 
 /-- Strengthened Stage-3 state invariant extending `V2IndObsSt3` with `v2ObsCtorFieldsClean`,
 non-literal inductive name, `IsPosField` on every field of every `vC ∈ vCtors`,
@@ -1324,6 +1599,21 @@ end
 #assert_std3 v2ObsWire_mem_tcCachesReadyAt_transfer
 #assert_std3 v2ObsWire_mem_tcWhnfReady_transfer
 #assert_std3 v2ObsWire_mem_tcWhnfNoLetReady_transfer
+#assert_std3 v2ObsLctxAllFvarPfx
+#assert_std3 v2ObsTdNgenFresh
+#assert_std3 v2ObsWire_lkKernelFreshName_ne_num
+#assert_std3 v2ObsWire_lctxAllFvarPfx_nil
+#assert_std3 v2ObsWire_lctxAllFvarPfx_push
+#assert_std3 v2ObsWire_lctxAllFvarPfx_mono
+#assert_std3 v2ObsWire_lctxAllFvarPfx_suffix
+#assert_std3 v2ObsWire_lctxAllFvarPfx_of_fvarTy
+#assert_std3 v2ObsWire_lctxFreshAt_of_tdNgenFresh
+#assert_std3 v2ObsWire_tdNgenFresh_mono
+#assert_std3 v2ObsWire_tdNgenFresh_suffix
+#assert_std3 v2ObsWire_tdNgenFresh_push
+#assert_std3 v2ObsWire_mem_lctxAllFvarPfx_transfer
+#assert_std3 v2ObsWire_mem_tdNgPfx_eq
+#assert_std3 v2ObsWire_mem_tdNgenFresh_transfer
 #assert_std3 V2IndObsWireEntryInv
 #assert_std3 V2IndObsWireSt0
 #assert_std3 V2IndObsWireSt1
