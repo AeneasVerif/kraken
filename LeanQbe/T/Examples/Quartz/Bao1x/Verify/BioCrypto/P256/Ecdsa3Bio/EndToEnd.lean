@@ -213,39 +213,23 @@ private theorem ecdsa3Core3Clks_eq (evs : List BioEvent) :
       | 3, _ => simp [ecdsa3Core3Clks, ecdsa3GhashCore3Clks, ih]
     | _ => exact ih
 
-private theorem ecdsa3Proj012_eq (evs : List BioEvent) (h : ∀ ev ∈ evs, IsCryptoEnvBioEvent ev) :
-    ecdsa3Proj012 evs = project012 true evs := by
+private theorem ecdsa3Proj_eq {f g : BioEvent → Bool} (evs : List BioEvent)
+    (h : ∀ ev ∈ evs, IsCryptoEnvBioEvent ev)
+    (hfg : ∀ ev, IsCryptoEnvBioEvent ev → f ev = g ev) :
+    evs.filter f = evs.filter g := by
   induction evs with
   | nil => rfl
   | cons ev rest ih =>
-    have hE := h ev (List.mem_cons_self ..)
-    have hR := ih (fun e hm => h e (List.mem_cons_of_mem _ hm))
-    unfold ecdsa3Proj012 project012 at hR ⊢
-    cases ev with
-    | coreStep cid clk =>
-      simp only [List.filter_cons, isEvent012, hR]
-      rfl
-    | pinChange _ | quantumTick _ _ =>
-      simp only [List.filter_cons, isEvent012, hR]
-      rfl
-    | host _ | dmaReqSet _ => exact False.elim hE
+    simp only [List.filter_cons, hfg ev (h ev (List.mem_cons_self ..)),
+      ih fun e hm => h e (List.mem_cons_of_mem _ hm)]
+
+private theorem ecdsa3Proj012_eq (evs : List BioEvent) (h : ∀ ev ∈ evs, IsCryptoEnvBioEvent ev) :
+    ecdsa3Proj012 evs = project012 true evs :=
+  ecdsa3Proj_eq evs h fun ev he => by cases ev <;> first | rfl | exact False.elim he
 
 private theorem ecdsa3Proj3_eq (evs : List BioEvent) (h : ∀ ev ∈ evs, IsCryptoEnvBioEvent ev) :
-    ecdsa3Proj3 evs = project3 evs := by
-  induction evs with
-  | nil => rfl
-  | cons ev rest ih =>
-    have hE := h ev (List.mem_cons_self ..)
-    have hR := ih (fun e hm => h e (List.mem_cons_of_mem _ hm))
-    unfold ecdsa3Proj3 project3 at hR ⊢
-    cases ev with
-    | coreStep cid clk =>
-      simp only [List.filter_cons, isEvent3, hR]
-      rfl
-    | pinChange _ | quantumTick _ _ =>
-      simp only [List.filter_cons, isEvent3, hR]
-      rfl
-    | host _ | dmaReqSet _ => exact False.elim hE
+    ecdsa3Proj3 evs = project3 evs :=
+  ecdsa3Proj_eq evs h fun ev he => by cases ev <;> first | rfl | exact False.elim he
 
 /-! ## 2. Headline 1 — Unified 3-Core Static, SRAM, `BLEP-001` & FIFO/Channel Cert -/
 
@@ -659,42 +643,33 @@ theorem ecdsa3bio_ghash_3plus1_interleaved_and_multijob :
     dsimp only at hM ⊢
     have hFold : ∀ (l : List Ecdsa3GhashJob) (m : Ecdsa3GhashModel),
         (l.map toJ).foldl
-          (fun (acc : Ghash3Plus1Model) (j : Ghash3Plus1Job) =>
+          (fun acc j =>
             let (nh, nt) := ghashJobNextModel acc.curH? acc.curTagY j.spec
             { jobsDone := acc.jobsDone + 1#32, lastAck := ghashJobCmdSeq j.spec,
               curH? := nh, curTagY := nt })
           (toM m) =
         toM (l.foldl
-          (fun (acc : Ecdsa3GhashModel) (j : Ecdsa3GhashJob) =>
+          (fun acc j =>
             let (nh, nt) := ghashJobNextModel acc.curH? acc.curTagY j.spec
             { jobsDone := acc.jobsDone + 1#32, lastAck := ghashJobCmdSeq j.spec,
               curH? := nh, curTagY := nt }) m) := by
       intro l
       induction l with
-      | nil =>
-        intro m
-        rfl
+      | nil => intro _; rfl
       | cons x xs ih =>
         intro m
         rw [List.map_cons, List.foldl_cons, List.foldl_cons]
         have hstep :
-            (match ghashJobNextModel (toM m).curH? (toM m).curTagY (toJ x).spec with
-             | (nh, nt) => Ghash3Plus1Model.mk ((toM m).jobsDone + 1#32)
-                 (ghashJobCmdSeq (toJ x).spec) nh nt) =
-            toM (match ghashJobNextModel m.curH? m.curTagY x.spec with
-             | (nh, nt) => Ecdsa3GhashModel.mk (m.jobsDone + 1#32)
-                 (ghashJobCmdSeq x.spec) nh nt) := by
+            (let (nh, nt) := ghashJobNextModel (toM m).curH? (toM m).curTagY (toJ x).spec
+             Ghash3Plus1Model.mk ((toM m).jobsDone + 1#32) (ghashJobCmdSeq (toJ x).spec) nh nt) =
+            toM (let (nh, nt) := ghashJobNextModel m.curH? m.curTagY x.spec
+                 Ecdsa3GhashModel.mk (m.jobsDone + 1#32) (ghashJobCmdSeq x.spec) nh nt) := by
           cases ghashJobNextModel m.curH? m.curTagY x.spec
           rfl
         rw [hstep]
         exact ih _
-    have hFlat : (jobs.map toJ).flatMap
-        (fun j => j.prepEvs ++ (j.clks.map fun clk => BioEvent.coreStep 3 clk)) =
-        jobs.flatMap (fun j => j.prepEvs ++ (j.clks.map fun clk => BioEvent.coreStep 3 clk)) := by
-      rw [List.flatMap_map]
-    rw [hFold jobs m0, hFlat] at hM
-    have hRelEv : ecdsa3Reload012Evs true = ecdsa3HostReload012Evs true := rfl
-    rw [ecdsa3RunTrace_eq_runTrace, ecdsa3RunTrace_eq_runTrace, hRelEv]
+    rw [hFold jobs m0, List.flatMap_map] at hM
+    rw [ecdsa3RunTrace_eq_runTrace, ecdsa3RunTrace_eq_runTrace]
     exact ⟨hM.1, hM.2.1, hM.2.2.1, hM.2.2.2.1⟩
   · have hL := ecdsa3_ghash_allCoresFair_liveness sched hRel hI hen3 hdisj hPoll hNew hOp hPtr
       hNum hF0 hF1 hBuf hDma hKey hSched hFair

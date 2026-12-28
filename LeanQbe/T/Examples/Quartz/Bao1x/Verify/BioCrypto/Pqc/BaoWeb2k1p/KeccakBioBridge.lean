@@ -1305,6 +1305,74 @@ private theorem codeDisj_mkKeccakDmem {isC1 : Bool} (gap stk : List (BitVec 32))
     simp only [kcTextBytes, kcRoBase, kcGapWordCount, Bool.false_eq_true, ↓reduceIte,
       BitVec.toNat_add, BitVec.toNat_ofNat] at hi hlt <;> omega
 
+private theorem keccakCt_to_coreIoExec_core {isC1 : Bool} {core₀ : BioCoreState}
+    {sh₀ : BioSharedState} {stk : List (BitVec 32)} {pc₀ pc₁ : BitVec 32}
+    {Post : RegFile 32 → List (BitVec 32) → LeakTrace 32 → Prop}
+    (hlen : stk.length = 244) (hpc₀Even : pc₀.toNat % 2 = 0)
+    (hnt : core₀.trapped = false) (hnp : core₀.pendingWb = none) (hpc : core₀.pc = pc₀)
+    (him₀ : KeccakImemLoaded isC1 sh₀.imems)
+    (hstk : readBioWords (kcCid isC1) sh₀ kStkBase 244 = stk)
+    (hev : ∀ (dm : Mem 32) (R : Mem 32 → Prop),
+      (dm =⋆ Eq (words32Mem kStkBase stk) ⋆
+        Eq (words32Mem (kcRoBase isC1) sharedRodataWords) ⋆ R) →
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (kcTextImg isC1) 0#32)
+        (fun st => ∃ regs' stk' dm' Δ,
+          st.ms = ⟨{ regs := regs', dmem := dm', csrs := {} }, pcOf32 pc₁⟩ ∧
+          st.leak = Δ ∧ KeccakLeakSafe isC1 Δ ∧ stk'.length = 244 ∧ Post regs' stk' Δ ∧
+          (dm' =⋆ Eq (words32Mem kStkBase stk') ⋆
+            Eq (words32Mem (kcRoBase isC1) sharedRodataWords) ⋆ R))
+        ⟨⟨{ regs := core₀.toScratchRegFile, dmem := dm, csrs := {} },
+          pcOf32 pc₀⟩, []⟩) :
+    ∃ core₁ sh₁ regs' stk' Δ,
+      (∀ clks : List (BitVec 30), clks.length = (fetchPcsOfLeak Δ).length →
+        CoreIoExec (kcCid isC1) core₀ sh₀ clks core₁ sh₁ [] (fetchPcsOfLeak Δ)) ∧
+      core₁.trapped = false ∧ core₁.pendingWb = none ∧ core₁.pc = pc₁ ∧
+      (∀ r : Reg, r.toNat < 16 → core₁.regs.get r = regs'.get r) ∧
+      core₁.gpioMask = regs'.get .x26 ∧ core₁.eventMask = regs'.get .x27 ∧
+      KeccakImemLoaded isC1 sh₁.imems ∧
+      readBioWords (kcCid isC1) sh₁ kStkBase 244 = stk' ∧
+      stk'.length = 244 ∧ Post regs' stk' Δ ∧
+      sh₁.fifos = sh₀.fifos ∧ sh₁.eventBits = sh₀.eventBits ∧
+      sh₁.fifoEvents = sh₀.fifoEvents := by
+  let gap := readBioWords (kcCid isC1) sh₀ (kcRoEnd isC1) (kcGapWordCount isC1)
+  have hgap : gap.length = kcGapWordCount isC1 := by simp [gap, readBioWords]
+  let dm₀ := mkKeccakDmem isC1 gap stk
+  let R := Eq (words32Mem (kcRoEnd isC1) gap)
+  let ks₀ : MachineState 32 :=
+    ⟨{ regs := core₀.toScratchRegFile, dmem := dm₀, csrs := {} }, pcOf32 pc₀⟩
+  have hpcEven : core₀.pc.getLsbD 0 = false := by
+    rw [hpc]; simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not]; omega
+  have hrel₀ : BioKrakenRelScratch (kcCid isC1) (kcTextImg isC1) 0#32 core₀ sh₀ ks₀ :=
+    ⟨⟨hnt, hnp, hpcEven, by rw [hpc]; rfl,
+      fun _ hr => core₀.toScratchRegFile_get_lt16 hr,
+      bioMemAgrees_mkKeccakDmem him₀ stk hstk,
+      bioLocalSramDom_implies_noAliasDom (bioLocalSramDom_mkKeccakDmem gap stk hgap hlen),
+      keccakText_codeMatches him₀, codeDisj_mkKeccakDmem gap stk hgap hlen⟩,
+     core₀.toScratchRegFile_get_x26, core₀.toScratchRegFile_get_x27⟩
+  obtain ⟨L, core₁, sh₁, ks₁, hExec, hrel₁, him₁,
+      ⟨regs', stk', dm', Δ, hks₁, hLk, _, hlen', hPost, hdm'⟩⟩ :=
+    keccak_io_of_ct_aux him₀ hrel₀ (hev dm₀ R (mkKeccakDmem_sep isC1 gap stk hgap hlen))
+      (fun _ Ls ⟨_, _, _, Δ', _, hL, hsf, _, _, _⟩ hL' => by
+        rw [List.nil_append, hL] at hL'; subst hL'; exact hsf)
+  have hLeq : L = Δ := by simpa using hLk
+  subst hLeq hks₁
+  have hpc₁ : core₁.pc = pc₁ := by
+    have h32 := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) hrel₁.pcEq
+    rw [pcOf32_setWidth32] at h32
+    have hR : (Int64.ofBitVec (core₁.pc.zeroExtend 64)).toBitVec.setWidth 32 = core₁.pc := by
+      wnf_omega
+    exact (hR ▸ h32).symm
+  have hstk' : readBioWords (kcCid isC1) sh₁ kStkBase 244 = stk' := by
+    rw [Std.ExtHashMap.sep_assoc, words32Mem_eq_words32ToBytes] at hdm'
+    have h := bioMemAgrees_readBioWords_sep (cid := kcCid isC1) (sh := sh₁)
+      (baseAddr := kStkBase) (ws := stk') (by decide) (by rw [hlen']; decide)
+      hrel₁.memEq hdm'
+    rwa [hlen'] at h
+  have hEx0 := hExec (List.replicate (fetchPcsOfLeak L).length 0#30) List.length_replicate
+  exact ⟨core₁, sh₁, regs', stk', L, hExec, hrel₁.notTrapped, hrel₁.noPending, hpc₁,
+    fun r hr => (hrel₁.regsEq r hr).symm, hrel₁.x26Eq.symm, hrel₁.x27Eq.symm,
+    him₁, hstk', hlen', hPost, hEx0.comm_eq.1, hEx0.comm_eq.2.1, hEx0.comm_eq.2.2.1⟩
+
 /-- **One-Shot `CTByteSem` → `CoreIoExec` Lifter for Core 0 & Core 1 (`keccakCt_to_coreIoExec`):**
 Lifts any `Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (kcTextImg isC1) 0#32)` compute
 proof whose `LeakTrace 32` satisfies `KeccakLeakSafe isC1` directly into `CoreIoExec (kcCid isC1)`.
@@ -1338,50 +1406,13 @@ theorem keccakCt_to_coreIoExec {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : B
       readBioWords (kcCid isC1) sh₁ kStkBase 244 = stk' ∧
       sh₁.fifos = sh₀.fifos ∧ sh₁.eventBits = sh₀.eventBits ∧
       sh₁.fifoEvents = sh₀.fifoEvents := by
-  let gap := readBioWords (kcCid isC1) sh₀ (kcRoEnd isC1) (kcGapWordCount isC1)
-  have hgap : gap.length = kcGapWordCount isC1 := by simp [gap, readBioWords]
-  let dm₀ := mkKeccakDmem isC1 gap stk
-  let R := Eq (words32Mem (kcRoEnd isC1) gap)
-  let ks₀ : MachineState 32 :=
-    ⟨{ regs := core₀.toScratchRegFile, dmem := dm₀, csrs := {} }, pcOf32 pc₀⟩
-  have hpcEven : core₀.pc.getLsbD 0 = false := by
-    rw [hpc]; simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not]; omega
-  have hrel₀ : BioKrakenRelScratch (kcCid isC1) (kcTextImg isC1) 0#32 core₀ sh₀ ks₀ :=
-    ⟨⟨hnt, hnp, hpcEven, by rw [hpc]; rfl,
-      fun _ hr => core₀.toScratchRegFile_get_lt16 hr,
-      bioMemAgrees_mkKeccakDmem him₀ stk hstk,
-      bioLocalSramDom_implies_noAliasDom (bioLocalSramDom_mkKeccakDmem gap stk hgap hlen),
-      keccakText_codeMatches him₀, codeDisj_mkKeccakDmem gap stk hgap hlen⟩,
-     core₀.toScratchRegFile_get_x26, core₀.toScratchRegFile_get_x27⟩
-  have hev₀ := hev dm₀ R (mkKeccakDmem_sep isC1 gap stk hgap hlen)
-  obtain ⟨L, core₁, sh₁, ks₁, hExec, hrel₁, him₁, ⟨dm', hks₁, hLk, hdm'⟩⟩ :=
-    keccak_io_of_ct_aux him₀ hrel₀ hev₀
-      (fun _ Ls ⟨_, _, hL, _⟩ hL' => by
-        rw [List.nil_append] at hL'
-        rw [hL] at hL'
-        subst hL'
-        exact hsafe)
-  have hLeq : L = Δ := by simpa using hLk
-  subst hLeq
-  subst hks₁
-  have hpc₁ : core₁.pc = pc₁ := by
-    have hp := hrel₁.pcEq
-    have h32 := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) hp
-    rw [pcOf32_setWidth32] at h32
-    have hR : (Int64.ofBitVec (core₁.pc.zeroExtend 64)).toBitVec.setWidth 32 = core₁.pc := by
-      wnf_omega
-    rw [hR] at h32
-    exact h32.symm
-  have hstk' : readBioWords (kcCid isC1) sh₁ kStkBase 244 = stk' := by
-    rw [Std.ExtHashMap.sep_assoc, words32Mem_eq_words32ToBytes] at hdm'
-    have h := bioMemAgrees_readBioWords_sep (cid := kcCid isC1) (sh := sh₁)
-      (baseAddr := kStkBase) (ws := stk') (by decide) (by rw [hlen']; decide)
-      hrel₁.memEq hdm'
-    rwa [hlen'] at h
-  have hEx0 := hExec (List.replicate (fetchPcsOfLeak L).length 0#30) List.length_replicate
-  exact ⟨core₁, sh₁, hExec, hrel₁.notTrapped, hrel₁.noPending, hpc₁,
-    fun r hr => (hrel₁.regsEq r hr).symm, hrel₁.x26Eq.symm, hrel₁.x27Eq.symm,
-    him₁, hstk', hEx0.comm_eq.1, hEx0.comm_eq.2.1, hEx0.comm_eq.2.2.1⟩
+  obtain ⟨core₁, sh₁, _, _, _, hExec, hnt₁, hnp₁, hpc₁, hregs, hx26, hx27, him₁, hstk', _,
+      ⟨rfl, rfl, rfl⟩, hf, hev₁, hfev⟩ :=
+    keccakCt_to_coreIoExec_core
+      (Post := fun r s d => r = regs' ∧ s = stk' ∧ d = Δ) hlen hpc₀Even hnt hnp hpc him₀ hstk
+      (fun dm R hdm => eventually_bind (hev dm R hdm) fun _ ⟨dm', hms, hL, hd⟩ =>
+        .done _ ⟨regs', stk', dm', Δ, hms, hL, hsafe, hlen', ⟨rfl, rfl, rfl⟩, hd⟩)
+  exact ⟨core₁, sh₁, hExec, hnt₁, hnp₁, hpc₁, hregs, hx26, hx27, him₁, hstk', hf, hev₁, hfev⟩
 
 /-- **Predicate-Postcondition `CTByteSem` → `CoreIoExec` Lifter (`keccakCt_to_coreIoExec_pred`):**
 Lifts any `Eventually (byteStepCT ...)` whose postcondition existentially produces `(regs', stk',
@@ -1415,45 +1446,10 @@ theorem keccakCt_to_coreIoExec_pred {isC1 : Bool} {core₀ : BioCoreState} {sh�
       stk'.length = 244 ∧ Post regs' stk' ∧
       sh₁.fifos = sh₀.fifos ∧ sh₁.eventBits = sh₀.eventBits ∧
       sh₁.fifoEvents = sh₀.fifoEvents := by
-  let gap := readBioWords (kcCid isC1) sh₀ (kcRoEnd isC1) (kcGapWordCount isC1)
-  have hgap : gap.length = kcGapWordCount isC1 := by simp [gap, readBioWords]
-  let dm₀ := mkKeccakDmem isC1 gap stk
-  let R := Eq (words32Mem (kcRoEnd isC1) gap)
-  let ks₀ : MachineState 32 :=
-    ⟨{ regs := core₀.toScratchRegFile, dmem := dm₀, csrs := {} }, pcOf32 pc₀⟩
-  have hpcEven : core₀.pc.getLsbD 0 = false := by
-    rw [hpc]; simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not]; omega
-  have hrel₀ : BioKrakenRelScratch (kcCid isC1) (kcTextImg isC1) 0#32 core₀ sh₀ ks₀ :=
-    ⟨⟨hnt, hnp, hpcEven, by rw [hpc]; rfl,
-      fun _ hr => core₀.toScratchRegFile_get_lt16 hr,
-      bioMemAgrees_mkKeccakDmem him₀ stk hstk,
-      bioLocalSramDom_implies_noAliasDom (bioLocalSramDom_mkKeccakDmem gap stk hgap hlen),
-      keccakText_codeMatches him₀, codeDisj_mkKeccakDmem gap stk hgap hlen⟩,
-     core₀.toScratchRegFile_get_x26, core₀.toScratchRegFile_get_x27⟩
-  have hev₀ := hev dm₀ R (mkKeccakDmem_sep isC1 gap stk hgap hlen)
-  obtain ⟨L, core₁, sh₁, ks₁, hExec, hrel₁, him₁,
-      ⟨regs', stk', dm', Δ, hks₁, hLk, _, hlen', hPost, hdm'⟩⟩ :=
-    keccak_io_of_ct_aux him₀ hrel₀ hev₀
-      (fun _ Ls ⟨_, _, _, Δ', _, hL, hsf, _, _, _⟩ hL' => by
-        rw [List.nil_append] at hL'; rw [hL] at hL'; subst hL'; exact hsf)
-  subst hks₁
-  have hpc₁ : core₁.pc = pc₁ := by
-    have hp := hrel₁.pcEq
-    have h32 := congrArg (fun x : Int64 => x.toBitVec.setWidth 32) hp
-    rw [pcOf32_setWidth32] at h32
-    have hR : (Int64.ofBitVec (core₁.pc.zeroExtend 64)).toBitVec.setWidth 32 = core₁.pc := by
-      wnf_omega
-    rw [hR] at h32; exact h32.symm
-  have hstk' : readBioWords (kcCid isC1) sh₁ kStkBase 244 = stk' := by
-    rw [Std.ExtHashMap.sep_assoc, words32Mem_eq_words32ToBytes] at hdm'
-    have h := bioMemAgrees_readBioWords_sep (cid := kcCid isC1) (sh := sh₁)
-      (baseAddr := kStkBase) (ws := stk') (by decide) (by rw [hlen']; decide)
-      hrel₁.memEq hdm'
-    rwa [hlen'] at h
-  have hEx0 := hExec (List.replicate (fetchPcsOfLeak L).length 0#30) List.length_replicate
-  exact ⟨core₁, sh₁, regs', stk', fetchPcsOfLeak L, hExec, hrel₁.notTrapped, hrel₁.noPending, hpc₁,
-    fun r hr => (hrel₁.regsEq r hr).symm, hrel₁.x26Eq.symm, hrel₁.x27Eq.symm,
-    him₁, hstk', hlen', hPost, hEx0.comm_eq.1, hEx0.comm_eq.2.1, hEx0.comm_eq.2.2.1⟩
+  obtain ⟨core₁, sh₁, regs', stk', Δ, hExec, rest⟩ :=
+    keccakCt_to_coreIoExec_core (Post := fun r s _ => Post r s)
+      hlen hpc₀Even hnt hnp hpc him₀ hstk hev
+  exact ⟨core₁, sh₁, regs', stk', fetchPcsOfLeak Δ, hExec, rest⟩
 
 end
 

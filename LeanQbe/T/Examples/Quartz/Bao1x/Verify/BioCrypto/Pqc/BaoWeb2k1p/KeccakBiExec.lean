@@ -25,6 +25,30 @@ open Kraken.RISCV
 open Kraken.RISCV.CT
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
+
+local macro "sw32 " n:term "," m:term : term =>
+  `(show ($n : Int64).toBitVec.setWidth 32 = $m by decide)
+
+local macro "rg_get " h:term : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0])
+    first | done | exact $h)
+
+local macro "pres4 " h:term "," r:term : term =>
+  `($h $r (by decide) (by decide) (by decide) (by decide))
+
+local macro "bi_masks" : term =>
+  `(by
+    repeat (first
+      | assumption
+      | refine hasBiMasks_set ?_ (by decide) (by decide) (by decide) (by decide)))
+
+local macro "pres5 " h:term "," r:term : term =>
+  `($h $r (by decide) (by decide) (by decide) (by decide) (by decide))
+
 @[expose] public section
 
 /-- Canonical stack base `sp = 0x1000 - 976 = 0x0c30` shared by `K0` and `K1`. -/
@@ -253,10 +277,10 @@ theorem loadBiMasks_ct {subrBase : BitVec 32} {rf : RegFile 32} {stk : List (Bit
                .fetch (subrBase + 0x010#32) 2, .load (subrBase + 0x6e8#32 + 208#32) .W32])
         halSub (by rw [hsz]; omega) (by decide) hstkFit hroAl hroFit hmem ?_ ?_
       · have h7ac : (0x7ac : Int64).toBitVec.setWidth 32 = 0x7ac#32 := by decide
-        have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-        have hi4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
-        have hi8 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := by decide
-        have hi12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := by decide
+        have hi0 := sw32 0, 0#32
+        have hi4 := sw32 4, 4#32
+        have hi8 := sw32 8, 8#32
+        have hi12 := sw32 12, 12#32
         simp +decide only [evalAutoBlock, ↓reduceIte, hf0, hf1, hf2, hf3, hf4, hf5,
           stepFlatOp, hhint, MemExpr.eval, ConstExpr.interp!,
           ↓reduceDIte, hro49, hro50, hro51, hro52, h7ac, hi0, hi4, hi8, hi12,
@@ -628,14 +652,10 @@ theorem fromBiFast_ct {subrBase : BitVec 32} {rf : RegFile 32} {dm : Mem 32} {cs
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)] at ha1_1
     exact ha1_1
   have hrf1_m : HasBiMasks rf1 := ⟨
-    (hfr1 .a2 (by decide) (by decide) (by decide) (by decide)).trans (by
-      rw [RegFile.get_set_of_ne _ (by decide)]; exact hmasks.1),
-    (hfr1 .a3 (by decide) (by decide) (by decide) (by decide)).trans (by
-      rw [RegFile.get_set_of_ne _ (by decide)]; exact hmasks.2.1),
-    (hfr1 .a4 (by decide) (by decide) (by decide) (by decide)).trans (by
-      rw [RegFile.get_set_of_ne _ (by decide)]; exact hmasks.2.2.1),
-    (hfr1 .s0 (by decide) (by decide) (by decide) (by decide)).trans (by
-      rw [RegFile.get_set_of_ne _ (by decide)]; exact hmasks.2.2.2)⟩
+    (pres4 hfr1, .a2).trans (rg_get hmasks.1),
+    (pres4 hfr1, .a3).trans (rg_get hmasks.2.1),
+    (pres4 hfr1, .a4).trans (rg_get hmasks.2.2.1),
+    (pres4 hfr1, .s0).trans (rg_get hmasks.2.2.2)⟩
   -- Step 2: `jal x26, .Lbi_shuf_a0`
   rw [show b + 0#32 + 4#32 = b + 4#32 by rw [BitVec.add_zero]]
   refine stepSub_jal hsub hal6c hfit6c (by rw [hsz]; decide)
@@ -643,10 +663,10 @@ theorem fromBiFast_ct {subrBase : BitVec 32} {rf : RegFile 32} {dm : Mem 32} {cs
     (by rw [hpc2c1]; exact even_add_const subrBase 0x02c halSub (by omega) (by decide)) ?_
   rw [hpc2c1]
   refine biShuf_ct halSub hfitSub ⟨
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf1_m.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf1_m.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf1_m.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf1_m.2.2.2⟩
+    rg_get hrf1_m.1,
+    rg_get hrf1_m.2.1,
+    rg_get hrf1_m.2.2.1,
+    rg_get hrf1_m.2.2.2⟩
     (by rw [RegFile.get_set_same _ (by decide), even_and_not1 _ hret2]; exact hret2) ?_
   intro rf2 Δ2 ⟨ha0_2, hfr2, hlen2⟩
   rw [RegFile.get_set_same _ (by decide), even_and_not1 _ hret2]
@@ -696,10 +716,10 @@ theorem fromBiFast_ct {subrBase : BitVec 32} {rf : RegFile 32} {dm : Mem 32} {cs
         RegFile.get_set_of_ne _ (by decide), hfr2 .s0 (by decide) (by decide),
       RegFile.get_set_of_ne _ (by decide)]; exact hrf1_m.2.2.2⟩
   refine biShuf_ct halSub hfitSub ⟨
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf3_m.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf3_m.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf3_m.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf3_m.2.2.2⟩
+    rg_get hrf3_m.1,
+    rg_get hrf3_m.2.1,
+    rg_get hrf3_m.2.2.1,
+    rg_get hrf3_m.2.2.2⟩
     (by rw [RegFile.get_set_same _ (by decide), even_and_not1 _ hret3]; exact hret3) ?_
   intro rf4 Δ4 ⟨ha0_4, hfr4, hlen4⟩
   rw [RegFile.get_set_same _ (by decide), even_and_not1 _ hret3]
@@ -719,7 +739,7 @@ theorem fromBiFast_ct {subrBase : BitVec 32} {rf : RegFile 32} {dm : Mem 32} {cs
         mkFetchTrace b [(8,2), (10,2)] ++ [.fetch (b + 12#32) 4, .jump] ++ Δ4⟩ := by
     refine evalAluBlock_sound (n := 2) (off := 16) (off' := 22) (rf' := rf5)
       (Δ := mkFetchTrace b [(16,4), (20,2)]) hal6c hfit6c ?_ (.done _ rfl)
-    have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
+    have hi0 := sw32 0, 0#32
     cases rf4
     simp +decide only [evalAluBlock, ↓reduceIte, hf5a, hf5b, stepFlatOp, ConstExpr.interp!, hi0,
       RegFile.get, RegFile.set, BitVec.zero_add, BitVec.add_zero, List.cons_append,
@@ -756,10 +776,10 @@ theorem fromBiFast_ct {subrBase : BitVec 32} {rf : RegFile 32} {dm : Mem 32} {cs
       rw [RegFile.get_set_same _ (by decide), hrf2_a1]
     exact h1.trans (congrArg Prod.snd hPair)
   have hM5 : HasBiMasks rf5 := ⟨
-    (hfrAll .a2 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmasks.1,
-    (hfrAll .a3 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmasks.2.1,
-    (hfrAll .a4 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmasks.2.2.1,
-    (hfrAll .s0 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmasks.2.2.2⟩
+    (pres5 hfrAll, .a2).trans hmasks.1,
+    (pres5 hfrAll, .a3).trans hmasks.2.1,
+    (pres5 hfrAll, .a4).trans hmasks.2.2.1,
+    (pres5 hfrAll, .s0).trans hmasks.2.2.2⟩
   simp only [List.append_assoc]
   refine hcont rf5 _ ⟨hA0, hA1, hM5, hfrAll, ?_⟩
   rw [hpcs1, hlen2, hlen4, RegFile.get_set_same _ (by decide), RegFile.get_set_same _ (by decide),

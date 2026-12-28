@@ -145,67 +145,51 @@ private theorem stepPrecondStream_of_pure_hw {cid : CoreId} {c : BioCoreState}
     have h' := hop.symm.trans h
     cases bk <;> rw [h'] at hnsb <;> exact False.elim hnsb
 
-private theorem c0_rtl_startup_certs :
-    let hws := wordsToHalfwords (imemWordsOfImage p256_3core_c0)
-    checkImgNoQuantaAt p256_3core_c0 0 = true ∧
-    checkImgNoQuantaAt p256_3core_c0 2 = true ∧
-    checkImgNoQuantaAt p256_3core_c0 3 = true ∧
-    checkImgNoQuantaAt p256_3core_c0 1021 = true ∧
-    checkImgNoQuantaAt p256_3core_c0 1022 = true ∧
-    checkImgNoQuantaAt p256_3core_c0 1023 = true ∧
-    checkImgRefinableAt p256_3core_c0 0 = true ∧
-    checkImgRefinableAt p256_3core_c0 2 = true ∧
-    checkImgRefinableAt p256_3core_c0 1019 = true ∧
-    checkImgRefinableAt p256_3core_c0 1021 = true ∧
-    checkImgRefinableAt p256_3core_c0 1022 = true ∧
-    checkBioDecodeHw hws 0 4 (.LUI .x2 (.int64 1)) = true ∧
-    checkBioDecodeHw hws 2 2 (.JAL .x0 (.int64 2034)) = true ∧
-    checkBioDecodeHw hws 1019 4 (.ADDI .x2 .x2 (.int64 (-280))) = true ∧
-    checkBioDecodeHw hws 1021 2 (.ADD .x10 .x0 .x2) = true ∧
-    checkBioDecodeHw hws 1022 2 (.JAL .x1 (.int64 (-84))) = true := by
-  decide +kernel
+private noncomputable def checkPureStartupSpec (img : BioCryptoImage)
+    (steps : List (Nat × Nat × Operation × Nat)) : Bool :=
+  checkImgNoQuantaAt img 0 &&
+  steps.all fun (k, sz, op, kNext) =>
+    checkImgRefinableAt img k && checkImgNoQuantaAt img kNext &&
+    checkBioDecodeHw (wordsToHalfwords (imemWordsOfImage img)) k sz op
 
-private theorem c1_rtl_startup_certs :
-    let hws := wordsToHalfwords (imemWordsOfImage p256_3core_c1)
-    checkImgNoQuantaAt p256_3core_c1 0 = true ∧
-    checkImgNoQuantaAt p256_3core_c1 2 = true ∧
-    checkImgNoQuantaAt p256_3core_c1 4 = true ∧
-    checkImgNoQuantaAt p256_3core_c1 1212 = true ∧
-    checkImgNoQuantaAt p256_3core_c1 1213 = true ∧
-    checkImgNoQuantaAt p256_3core_c1 1214 = true ∧
-    checkImgRefinableAt p256_3core_c1 0 = true ∧
-    checkImgRefinableAt p256_3core_c1 2 = true ∧
-    checkImgRefinableAt p256_3core_c1 1211 = true ∧
-    checkImgRefinableAt p256_3core_c1 1212 = true ∧
-    checkImgRefinableAt p256_3core_c1 1213 = true ∧
-    checkBioDecodeHw hws 0 4 (.LUI .x2 (.int64 1)) = true ∧
-    checkBioDecodeHw hws 2 4 (.JAL .x0 (.int64 2418)) = true ∧
-    checkBioDecodeHw hws 1211 2 (.ADDI .x2 .x2 (.int64 (-304))) = true ∧
-    checkBioDecodeHw hws 1212 2 (.ADDI .x10 .x0 (.int64 16)) = true ∧
-    checkBioDecodeHw hws 1213 2 (.JAL .x1 (.int64 (-222))) = true := by
-  decide +kernel
+private theorem checkPureStartupSpec_get {img : BioCryptoImage}
+    {steps : List (Nat × Nat × Operation × Nat)}
+    (h : checkPureStartupSpec img steps = true) (i : Nat) (hi : i < steps.length) :
+    let e := steps[i]
+    checkImgRefinableAt img e.1 = true ∧ checkImgNoQuantaAt img e.2.2.2 = true ∧
+    checkBioDecodeHw (wordsToHalfwords (imemWordsOfImage img)) e.1 e.2.1 e.2.2.1 = true := by
+  simp only [checkPureStartupSpec, Bool.and_eq_true, List.all_eq_true] at h
+  have hmem := h.2 steps[i] (List.getElem_mem hi)
+  rcases hEq : steps[i] with ⟨k, sz, op, kNext⟩
+  rw [hEq] at hmem
+  exact ⟨hmem.1.1, hmem.1.2, hmem.2⟩
 
-private theorem c2_rtl_startup_certs :
-    let hws := wordsToHalfwords (imemWordsOfImage p256_3core_c2)
-    checkImgNoQuantaAt p256_3core_c2 0 = true ∧
-    checkImgNoQuantaAt p256_3core_c2 2 = true ∧
-    checkImgNoQuantaAt p256_3core_c2 4 = true ∧
-    checkImgNoQuantaAt p256_3core_c2 1071 = true ∧
-    checkImgNoQuantaAt p256_3core_c2 1072 = true ∧
-    checkImgNoQuantaAt p256_3core_c2 1074 = true ∧
-    checkImgNoQuantaAt p256_3core_c2 1075 = true ∧
-    checkImgRefinableAt p256_3core_c2 0 = true ∧
-    checkImgRefinableAt p256_3core_c2 2 = true ∧
-    checkImgRefinableAt p256_3core_c2 1070 = true ∧
-    checkImgRefinableAt p256_3core_c2 1071 = true ∧
-    checkImgRefinableAt p256_3core_c2 1072 = true ∧
-    checkImgRefinableAt p256_3core_c2 1074 = true ∧
-    checkBioDecodeHw hws 0 4 (.LUI .x2 (.int64 1)) = true ∧
-    checkBioDecodeHw hws 2 4 (.JAL .x0 (.int64 2136)) = true ∧
-    checkBioDecodeHw hws 1070 2 (.ADDI .x2 .x2 (.int64 (-352))) = true ∧
-    checkBioDecodeHw hws 1071 2 (.LUI .x10 (.int64 1)) = true ∧
-    checkBioDecodeHw hws 1072 4 (.ADDI .x10 .x10 (.int64 (-1464))) = true ∧
-    checkBioDecodeHw hws 1074 2 (.ADDI .x12 .x0 (.int64 8)) = true := by
+private noncomputable def c0StartupSpec : List (Nat × Nat × Operation × Nat) :=
+  [(0, 4, .LUI .x2 (.int64 1), 2),
+   (2, 2, .JAL .x0 (.int64 2034), 3),
+   (1019, 4, .ADDI .x2 .x2 (.int64 (-280)), 1021),
+   (1021, 2, .ADD .x10 .x0 .x2, 1022),
+   (1022, 2, .JAL .x1 (.int64 (-84)), 1023)]
+
+private noncomputable def c1StartupSpec : List (Nat × Nat × Operation × Nat) :=
+  [(0, 4, .LUI .x2 (.int64 1), 2),
+   (2, 4, .JAL .x0 (.int64 2418), 4),
+   (1211, 2, .ADDI .x2 .x2 (.int64 (-304)), 1212),
+   (1212, 2, .ADDI .x10 .x0 (.int64 16), 1213),
+   (1213, 2, .JAL .x1 (.int64 (-222)), 1214)]
+
+private noncomputable def c2StartupSpec : List (Nat × Nat × Operation × Nat) :=
+  [(0, 4, .LUI .x2 (.int64 1), 2),
+   (2, 4, .JAL .x0 (.int64 2136), 4),
+   (1070, 2, .ADDI .x2 .x2 (.int64 (-352)), 1071),
+   (1071, 2, .LUI .x10 (.int64 1), 1072),
+   (1072, 4, .ADDI .x10 .x10 (.int64 (-1464)), 1074),
+   (1074, 2, .ADDI .x12 .x0 (.int64 8), 1075)]
+
+private theorem all_rtl_startup_certs :
+    checkPureStartupSpec p256_3core_c0 c0StartupSpec = true ∧
+    checkPureStartupSpec p256_3core_c1 c1StartupSpec = true ∧
+    checkPureStartupSpec p256_3core_c2 c2StartupSpec = true := by
   decide +kernel
 
 private theorem step_pure_inv {cid : CoreId} {c c' : BioCoreState} {sh : BioSharedState}
@@ -218,6 +202,58 @@ private theorem step_pure_inv {cid : CoreId} {c c' : BioCoreState} {sh : BioShar
   simp only [nonQuantumEnvs, List.map_cons, List.map_nil, bioCoreSteps] at hr
   obtain ⟨h1, h2⟩ := Prod.mk.inj hr
   exact ⟨h1.symm ▸ hnt', h1.symm ▸ hnp', h2, h1.symm ▸ hpc'⟩
+
+private noncomputable def pureNextCond (op : Operation) (pc : BitVec 32) (sz : Nat)
+    (nextPc : BitVec 32) : Bool :=
+  match op with
+  | .LUI rd (.int64 _) =>
+    decide (rd ≠ .x0) && decide (rd.toNat < 16) &&
+    ((((pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32) == nextPc)
+  | .ADDI rd rs1 (.int64 _) =>
+    decide (rd ≠ .x0) && decide (rd.toNat < 16) && decide (rs1.toNat < 16) &&
+    ((((pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32) == nextPc)
+  | .JAL rd (.int64 imm) =>
+    decide (rd.toNat < 16) &&
+    ((((Int64.ofBitVec ((pc &&& ~~~1#32).zeroExtend 64) + imm).toBitVec.setWidth 32) &&& ~~~1#32) ==
+      nextPc)
+  | _ => false
+
+private theorem step_pure_hw {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
+    {img : BioCryptoImage} {clk : BitVec 30} {k sz : Nat} {op : Operation} {nextPc : BitVec 32}
+    (hfit : (imemWordsOfImage img).length ≤ 1024)
+    (hload : ImemMatchesImage (sh.imems.get cid) img)
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none)
+    (hchk : checkBioDecodeHw (wordsToHalfwords (imemWordsOfImage img)) k sz op = true)
+    (hpc : c.pc = BitVec.ofNat 32 (2 * k))
+    (hnext : pureNextCond op c.pc sz nextPc = true) :
+    let r := stepCore cid c sh { quantum := false, clkCount := clk }
+    r.1.trapped = false ∧ r.1.pendingWb = none ∧ r.2.1 = sh ∧ r.1.pc = nextPc := by
+  obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit hload hchk
+  have hdec' := hpc.symm ▸ hdec
+  cases op with
+  | LUI rd imm =>
+    cases imm with
+    | int64 v =>
+      simp only [pureNextCond, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnext
+      exact step_pure_inv (coreIoExec_lui_step clk hnt hnp hdec' hwf hop hnext.1.1 hnext.1.2)
+        hnt hnp (hsz ▸ hnext.2)
+    | _ => cases hnext
+  | ADDI rd rs1 imm =>
+    cases imm with
+    | int64 v =>
+      simp only [pureNextCond, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnext
+      exact step_pure_inv
+        (coreIoExec_addi_step clk hnt hnp hdec' hwf hop hnext.1.1.1 hnext.1.1.2 hnext.1.2)
+        hnt hnp (hsz ▸ hnext.2)
+    | _ => cases hnext
+  | JAL rd target =>
+    cases target with
+    | int64 imm =>
+      simp only [pureNextCond, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hnext
+      exact step_pure_inv (coreIoExec_jal_step clk hnt hnp hdec' hwf hop hnext.1)
+        hnt hnp (by dsimp only; exact hnext.2)
+    | _ => cases hnext
+  | _ => cases hnext
 
 /-- Step-indexed from-reset `CoreIoExec` → fabricated `1,202`-FF `qPicoRv32` lifter. -/
 private theorem lift_from_reset_indexed (cid : CoreId) (q0 : PicoRv32State)
@@ -322,80 +358,63 @@ theorem c0_startup5_qPicoRv32_from_reset (q0 : PicoRv32State) (core0 : BioCoreSt
       runPicoCoreStream 0 qRst shared envs readys t0 (1 + K) = (q', shared') ∧
       CoreBoundaryRel 0 q' core' shared' ∧
       core'.pc = 0x07a8#32 ∧ core'.trapped = false ∧ shared' = shared := by
-  have ⟨nq0, nq2, nq3, nq1021, nq1022, nq1023, r0, r2, r1019, r1021, r1022,
-    d0, d2, d1019, d1021, d1022⟩ := c0_rtl_startup_certs
+  have hcert := all_rtl_startup_certs.1
   have hfit0 := ecdsa3_all3_imem_fit.1
   have hL0 : C0ImemLoaded (shared.imems.get 0) := (c0ImemLoaded_iff_imemMatches _).mpr hload
   let pcs0 : List (BitVec 32) := [0x0000#32, 0x0004#32, 0x07f6#32, 0x07fa#32, 0x07fc#32, 0x07a8#32]
-  let Inv : Nat → BioCoreState → BioSharedState → Prop := fun i c sh =>
-    c.trapped = false ∧ c.pendingWb = none ∧ sh = shared ∧ c.pc = pcs0.getD i 0#32
   refine lift_from_reset_indexed 0 q0 core0 shared rstInp envs readys t0 5
-    hlive hregs0 hnqr0 hrst (noQuantaRdAt_of_imemMatches (k := 0) hfit0 hload nq0) hNoQEnv
-    Inv (fun c' sh' => c'.pc = 0x07a8#32 ∧ c'.trapped = false ∧ sh' = shared)
+    hlive hregs0 hnqr0 hrst
+    (noQuantaRdAt_of_imemMatches (k := 0) hfit0 hload (Bool.and_eq_true _ _ |>.mp hcert).1)
+    hNoQEnv (fun i c sh => c.trapped = false ∧ c.pendingWb = none ∧ sh = shared ∧
+      c.pc = pcs0.getD i 0#32)
+    (fun c' sh' => c'.pc = 0x07a8#32 ∧ c'.trapped = false ∧ sh' = shared)
     ⟨rfl, rfl, rfl, rfl⟩ ?_ ?_ ?_
   · rintro i c sh t hi ⟨hnt, hnp, rfl, hpc⟩
     match i with
-    | 0 => exact stepPrecondStream_of_pure_hw hfit0 hload hnt hnp d0 r0 nq2 hpc (by decide) trivial
-    | 1 => exact stepPrecondStream_of_pure_hw hfit0 hload hnt hnp d2 r2 nq3 hpc (by decide) trivial
+    | 0 =>
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 0 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit0 hload hnt hnp hd hr hnq hpc (by decide) trivial
+    | 1 =>
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 1 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit0 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | 2 =>
-      exact stepPrecondStream_of_pure_hw hfit0 hload hnt hnp d1019 r1019 nq1021 hpc (by decide)
-        trivial
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 2 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit0 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | 3 =>
-      exact stepPrecondStream_of_pure_hw hfit0 hload hnt hnp d1021 r1021 nq1022 hpc (by decide)
-        trivial
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 3 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit0 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | 4 =>
-      exact stepPrecondStream_of_pure_hw hfit0 hload hnt hnp d1022 r1022 nq1023 hpc (by decide)
-        trivial
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 4 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit0 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | _ + 5 => omega
   · rintro i c sh tRd tWb hi ⟨hnt, hnp, rfl, hpc⟩
-    have heEq : ({ clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum } : BioCoreEnv) =
-        { quantum := false, clkCount := (envs tRd).clkCount } := by rw [hNoQEnv tWb]
     dsimp only
-    rw [heEq]
+    rw [show ({ clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum } : BioCoreEnv) =
+        { quantum := false, clkCount := (envs tRd).clkCount } by rw [hNoQEnv tWb]]
     match i with
     | 0 =>
-      obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit0 hload d0
-      exact step_pure_inv (coreIoExec_lui_step (cid := 0) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
+      exact step_pure_hw hfit0 hload hnt hnp (checkPureStartupSpec_get hcert 0 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c0StartupSpec, pureNextCond]; decide)
     | 1 =>
-      obtain ⟨d, hdec, _, hop, hwf⟩ := bioDecode_at_of_checkHw hfit0 hload d2
-      exact step_pure_inv (coreIoExec_jal_step (cid := 0) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc]
-          decide)
+      exact step_pure_hw hfit0 hload hnt hnp (checkPureStartupSpec_get hcert 1 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c0StartupSpec, pureNextCond]; decide)
     | 2 =>
-      obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit0 hload d1019
-      exact step_pure_inv (coreIoExec_addi_step (cid := 0) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide) (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
+      exact step_pure_hw hfit0 hload hnt hnp (checkPureStartupSpec_get hcert 2 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c0StartupSpec, pureNextCond]; decide)
+    | 4 =>
+      exact step_pure_hw hfit0 hload hnt hnp (checkPureStartupSpec_get hcert 4 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c0StartupSpec, pureNextCond]; decide)
     | 3 =>
       have ⟨_, _, _, hd3, _⟩ := c0_io_hw_certs
       obtain ⟨d, hdec, hsz, hop, hwf, hng⟩ := c0BioDecode_at_of_checkHw hL0 hd3
-      exact step_pure_inv (c0_coreIoExec_add_pure_step (cid := 0) (c := c) (sh := sh)
-        (envs tRd).clkCount hnt hnp (hpc.symm ▸ hdec) hwf hng hop (by decide) (by decide)
-        (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
-    | 4 =>
-      obtain ⟨d, hdec, _, hop, hwf⟩ := bioDecode_at_of_checkHw hfit0 hload d1022
-      exact step_pure_inv (coreIoExec_jal_step (cid := 0) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc]
-          decide)
+      exact step_pure_inv (c0_coreIoExec_add_pure_step (envs tRd).clkCount hnt hnp
+        (hpc.symm ▸ hdec) hwf hng hop (by decide) (by decide) (by decide) (by decide)) hnt hnp
+        (by dsimp only; rw [hpc, hsz]; decide)
     | _ + 5 => omega
   · intro clks hcl
     rcases clks with _ | ⟨k0, _ | ⟨k1, _ | ⟨k2, _ | ⟨k3, _ | ⟨k4, _ | _⟩⟩⟩⟩⟩ <;>
       simp only [List.length_nil, List.length_cons] at hcl <;> try omega
-    exact ⟨_, shared, [], [0x0000#32, 0x0004#32, 0x07f6#32, 0x07fa#32, 0x07fc#32],
-      c0_startup_to_pop16_8 k0 k1 k2 k3 k4 hL0 rfl rfl rfl, rfl, rfl, rfl⟩
+    exact ⟨_, shared, [], _, c0_startup_to_pop16_8 k0 k1 k2 k3 k4 hL0 rfl rfl rfl, rfl, rfl, rfl⟩
 
 /-- **Core 1 Startup (`0x0000 → 0x089c`, 5 steps) From-Reset → `qPicoRv32`:** -/
 theorem c1_startup5_qPicoRv32_from_reset (q0 : PicoRv32State) (core0 : BioCoreState)
@@ -412,77 +431,59 @@ theorem c1_startup5_qPicoRv32_from_reset (q0 : PicoRv32State) (core0 : BioCoreSt
       runPicoCoreStream 1 qRst shared envs readys t0 (1 + K) = (q', shared') ∧
       CoreBoundaryRel 1 q' core' shared' ∧
       core'.pc = 0x089c#32 ∧ core'.trapped = false ∧ shared' = shared := by
-  have ⟨nq0, nq2, nq4, nq1212, nq1213, nq1214, r0, r2, r1211, r1212, r1213,
-    d0, d2, d1211, d1212, d1213⟩ := c1_rtl_startup_certs
+  have hcert := all_rtl_startup_certs.2.1
   have hfit1 := ecdsa3_all3_imem_fit.2.1
   let pcs1 : List (BitVec 32) := [0x0000#32, 0x0004#32, 0x0976#32, 0x0978#32, 0x097a#32, 0x089c#32]
-  let Inv : Nat → BioCoreState → BioSharedState → Prop := fun i c sh =>
-    c.trapped = false ∧ c.pendingWb = none ∧ sh = shared ∧ c.pc = pcs1.getD i 0#32
   refine lift_from_reset_indexed 1 q0 core0 shared rstInp envs readys t0 5
-    hlive hregs0 hnqr0 hrst (noQuantaRdAt_of_imemMatches (k := 0) hfit1 hload nq0) hNoQEnv
-    Inv (fun c' sh' => c'.pc = 0x089c#32 ∧ c'.trapped = false ∧ sh' = shared)
+    hlive hregs0 hnqr0 hrst
+    (noQuantaRdAt_of_imemMatches (k := 0) hfit1 hload (Bool.and_eq_true _ _ |>.mp hcert).1)
+    hNoQEnv (fun i c sh => c.trapped = false ∧ c.pendingWb = none ∧ sh = shared ∧
+      c.pc = pcs1.getD i 0#32)
+    (fun c' sh' => c'.pc = 0x089c#32 ∧ c'.trapped = false ∧ sh' = shared)
     ⟨rfl, rfl, rfl, rfl⟩ ?_ ?_ ?_
   · rintro i c sh t hi ⟨hnt, hnp, rfl, hpc⟩
     match i with
-    | 0 => exact stepPrecondStream_of_pure_hw hfit1 hload hnt hnp d0 r0 nq2 hpc (by decide) trivial
-    | 1 => exact stepPrecondStream_of_pure_hw hfit1 hload hnt hnp d2 r2 nq4 hpc (by decide) trivial
+    | 0 =>
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 0 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit1 hload hnt hnp hd hr hnq hpc (by decide) trivial
+    | 1 =>
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 1 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit1 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | 2 =>
-      exact stepPrecondStream_of_pure_hw hfit1 hload hnt hnp d1211 r1211 nq1212 hpc (by decide)
-        trivial
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 2 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit1 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | 3 =>
-      exact stepPrecondStream_of_pure_hw hfit1 hload hnt hnp d1212 r1212 nq1213 hpc (by decide)
-        trivial
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 3 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit1 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | 4 =>
-      exact stepPrecondStream_of_pure_hw hfit1 hload hnt hnp d1213 r1213 nq1214 hpc (by decide)
-        trivial
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 4 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit1 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | _ + 5 => omega
   · rintro i c sh tRd tWb hi ⟨hnt, hnp, rfl, hpc⟩
-    have heEq : ({ clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum } : BioCoreEnv) =
-        { quantum := false, clkCount := (envs tRd).clkCount } := by rw [hNoQEnv tWb]
     dsimp only
-    rw [heEq]
+    rw [show ({ clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum } : BioCoreEnv) =
+        { quantum := false, clkCount := (envs tRd).clkCount } by rw [hNoQEnv tWb]]
     match i with
     | 0 =>
-      obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit1 hload d0
-      exact step_pure_inv (coreIoExec_lui_step (cid := 1) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
+      exact step_pure_hw hfit1 hload hnt hnp (checkPureStartupSpec_get hcert 0 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c1StartupSpec, pureNextCond]; decide)
     | 1 =>
-      obtain ⟨d, hdec, _, hop, hwf⟩ := bioDecode_at_of_checkHw hfit1 hload d2
-      exact step_pure_inv (coreIoExec_jal_step (cid := 1) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc]
-          decide)
+      exact step_pure_hw hfit1 hload hnt hnp (checkPureStartupSpec_get hcert 1 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c1StartupSpec, pureNextCond]; decide)
     | 2 =>
-      obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit1 hload d1211
-      exact step_pure_inv (coreIoExec_addi_step (cid := 1) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide) (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
+      exact step_pure_hw hfit1 hload hnt hnp (checkPureStartupSpec_get hcert 2 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c1StartupSpec, pureNextCond]; decide)
     | 3 =>
-      obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit1 hload d1212
-      exact step_pure_inv (coreIoExec_addi_step (cid := 1) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide) (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
+      exact step_pure_hw hfit1 hload hnt hnp (checkPureStartupSpec_get hcert 3 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c1StartupSpec, pureNextCond]; decide)
     | 4 =>
-      obtain ⟨d, hdec, _, hop, hwf⟩ := bioDecode_at_of_checkHw hfit1 hload d1213
-      exact step_pure_inv (coreIoExec_jal_step (cid := 1) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc]
-          decide)
+      exact step_pure_hw hfit1 hload hnt hnp (checkPureStartupSpec_get hcert 4 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c1StartupSpec, pureNextCond]; decide)
     | _ + 5 => omega
   · intro clks hcl
     rcases clks with _ | ⟨k0, _ | ⟨k1, _ | ⟨k2, _ | ⟨k3, _ | ⟨k4, _ | _⟩⟩⟩⟩⟩ <;>
       simp only [List.length_nil, List.length_cons] at hcl <;> try omega
-    exact ⟨_, shared, [], [0x0000#32, 0x0004#32, 0x0976#32, 0x0978#32, 0x097a#32],
-      c1_startup_to_wait_ev4 k0 k1 k2 k3 k4 hload rfl rfl rfl, rfl, rfl, rfl⟩
+    exact ⟨_, shared, [], _, c1_startup_to_wait_ev4 k0 k1 k2 k3 k4 hload rfl rfl rfl, rfl, rfl, rfl⟩
 
 /-- **Core 2 Startup (`0x0000 → 0x0866`, 6 steps) From-Reset → `qPicoRv32`:** -/
 theorem c2_startup6_qPicoRv32_from_reset (q0 : PicoRv32State) (core0 : BioCoreState)
@@ -499,88 +500,67 @@ theorem c2_startup6_qPicoRv32_from_reset (q0 : PicoRv32State) (core0 : BioCoreSt
       runPicoCoreStream 2 qRst shared envs readys t0 (1 + K) = (q', shared') ∧
       CoreBoundaryRel 2 q' core' shared' ∧
       core'.pc = 0x0866#32 ∧ core'.trapped = false ∧ shared' = shared := by
-  have ⟨nq0, nq2, nq4, nq1071, nq1072, nq1074, nq1075, r0, r2, r1070, r1071, r1072, r1074,
-    d0, d2, d1070, d1071, d1072, d1074⟩ := c2_rtl_startup_certs
+  have hcert := all_rtl_startup_certs.2.2
   have hfit2 := ecdsa3_all3_imem_fit.2.2
   let pcs2 : List (BitVec 32) :=
     [0x0000#32, 0x0004#32, 0x085c#32, 0x085e#32, 0x0860#32, 0x0864#32, 0x0866#32]
-  let Inv : Nat → BioCoreState → BioSharedState → Prop := fun i c sh =>
-    c.trapped = false ∧ c.pendingWb = none ∧ sh = shared ∧ c.pc = pcs2.getD i 0#32
   refine lift_from_reset_indexed 2 q0 core0 shared rstInp envs readys t0 6
-    hlive hregs0 hnqr0 hrst (noQuantaRdAt_of_imemMatches (k := 0) hfit2 hload nq0) hNoQEnv
-    Inv (fun c' sh' => c'.pc = 0x0866#32 ∧ c'.trapped = false ∧ sh' = shared)
+    hlive hregs0 hnqr0 hrst
+    (noQuantaRdAt_of_imemMatches (k := 0) hfit2 hload (Bool.and_eq_true _ _ |>.mp hcert).1)
+    hNoQEnv (fun i c sh => c.trapped = false ∧ c.pendingWb = none ∧ sh = shared ∧
+      c.pc = pcs2.getD i 0#32)
+    (fun c' sh' => c'.pc = 0x0866#32 ∧ c'.trapped = false ∧ sh' = shared)
     ⟨rfl, rfl, rfl, rfl⟩ ?_ ?_ ?_
   · rintro i c sh t hi ⟨hnt, hnp, rfl, hpc⟩
     match i with
-    | 0 => exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp d0 r0 nq2 hpc (by decide) trivial
-    | 1 => exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp d2 r2 nq4 hpc (by decide) trivial
+    | 0 =>
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 0 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp hd hr hnq hpc (by decide) trivial
+    | 1 =>
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 1 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | 2 =>
-      exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp d1070 r1070 nq1071 hpc (by decide)
-        trivial
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 2 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | 3 =>
-      exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp d1071 r1071 nq1072 hpc (by decide)
-        trivial
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 3 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | 4 =>
-      exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp d1072 r1072 nq1074 hpc (by decide)
-        trivial
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 4 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | 5 =>
-      exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp d1074 r1074 nq1075 hpc (by decide)
-        trivial
+      have ⟨hr, hnq, hd⟩ := checkPureStartupSpec_get hcert 5 (by decide)
+      exact stepPrecondStream_of_pure_hw hfit2 hload hnt hnp hd hr hnq hpc (by decide) trivial
     | _ + 6 => omega
   · rintro i c sh tRd tWb hi ⟨hnt, hnp, rfl, hpc⟩
-    have heEq : ({ clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum } : BioCoreEnv) =
-        { quantum := false, clkCount := (envs tRd).clkCount } := by rw [hNoQEnv tWb]
     dsimp only
-    rw [heEq]
+    rw [show ({ clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum } : BioCoreEnv) =
+        { quantum := false, clkCount := (envs tRd).clkCount } by rw [hNoQEnv tWb]]
     match i with
     | 0 =>
-      obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit2 hload d0
-      exact step_pure_inv (coreIoExec_lui_step (cid := 2) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
+      exact step_pure_hw hfit2 hload hnt hnp (checkPureStartupSpec_get hcert 0 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c2StartupSpec, pureNextCond]; decide)
     | 1 =>
-      obtain ⟨d, hdec, _, hop, hwf⟩ := bioDecode_at_of_checkHw hfit2 hload d2
-      exact step_pure_inv (coreIoExec_jal_step (cid := 2) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc]
-          decide)
+      exact step_pure_hw hfit2 hload hnt hnp (checkPureStartupSpec_get hcert 1 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c2StartupSpec, pureNextCond]; decide)
     | 2 =>
-      obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit2 hload d1070
-      exact step_pure_inv (coreIoExec_addi_step (cid := 2) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide) (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
+      exact step_pure_hw hfit2 hload hnt hnp (checkPureStartupSpec_get hcert 2 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c2StartupSpec, pureNextCond]; decide)
     | 3 =>
-      obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit2 hload d1071
-      exact step_pure_inv (coreIoExec_lui_step (cid := 2) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
+      exact step_pure_hw hfit2 hload hnt hnp (checkPureStartupSpec_get hcert 3 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c2StartupSpec, pureNextCond]; decide)
     | 4 =>
-      obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit2 hload d1072
-      exact step_pure_inv (coreIoExec_addi_step (cid := 2) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide) (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
+      exact step_pure_hw hfit2 hload hnt hnp (checkPureStartupSpec_get hcert 4 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c2StartupSpec, pureNextCond]; decide)
     | 5 =>
-      obtain ⟨d, hdec, hsz, hop, hwf⟩ := bioDecode_at_of_checkHw hfit2 hload d1074
-      exact step_pure_inv (coreIoExec_addi_step (cid := 2) (c := c) (sh := sh) (envs tRd).clkCount
-        hnt hnp (hpc.symm ▸ hdec) hwf hop (by decide) (by decide) (by decide)) hnt hnp (by
-          dsimp only
-          rw [hpc, hsz]
-          decide)
+      exact step_pure_hw hfit2 hload hnt hnp (checkPureStartupSpec_get hcert 5 (by decide)).2.2 hpc
+        (by rw [hpc]; dsimp only [c2StartupSpec, pureNextCond]; decide)
     | _ + 6 => omega
   · intro clks hcl
     rcases clks with _ | ⟨k0, _ | ⟨k1, _ | ⟨k2, _ | ⟨k3, _ | ⟨k4, _ | ⟨k5, _ | _⟩⟩⟩⟩⟩⟩ <;>
       simp only [List.length_nil, List.length_cons] at hcl <;> try omega
-    exact ⟨_, shared, [], [0x0000#32, 0x0004#32, 0x085c#32, 0x085e#32, 0x0860#32, 0x0864#32],
-      c2_startup_to_constN_push k0 k1 k2 k3 k4 k5 hload rfl rfl rfl, rfl, rfl, rfl⟩
+    exact ⟨_, shared, [], _, c2_startup_to_constN_push k0 k1 k2 k3 k4 k5 hload rfl rfl rfl,
+      rfl, rfl, rfl⟩
 
 /-- Exact `qPicoRv32.stepFn` hardware clock-cycle counts (`RtlCycleSoundness.picoTraceCyclesImg`)
 for Core 0 (5-step startup), Core 1 (5-step startup), and Core 2 (6-step startup). -/

@@ -229,6 +229,57 @@ private theorem bioSystemSteps_coreRun_012 (s : BioSystem) (cid : CoreId)
   · rcases List.mem_map.mp hev with ⟨clk, _, rfl⟩
     simp [isEvent012, hc3]
 
+private theorem bioSystemSteps_core_refl (s : BioSystem) (cid : CoreId) (c : BioCoreState)
+    (sh : BioSharedState) (hcg : s.cores.get cid = c) (hsh : s.shared = sh) :
+    BioSystemSteps [] s { s with cores := s.cores.set cid c, shared := sh } := by
+  have hEq : { s with cores := s.cores.set cid c, shared := sh } = s := by
+    cases s
+    simp only [BioSystem.mk.injEq] at *
+    exact ⟨by rw [← hcg]; exact vec4_set_get_self _ _, trivial, trivial, hsh.symm⟩
+  rw [hEq]
+  exact BioSystemSteps.nil _
+
+private theorem bioSystemSteps_hostFifo_012 (s : BioSystem) (cid : CoreId) (c : BioCoreState)
+    (sh : BioSharedState) (fid : FifoId) (hfid3 : fid ≠ 3) (hcg : s.cores.get cid = c)
+    (hsh : s.shared = sh) (ev : BioEvent)
+    (hact :
+      (ev = .host (.pushFifo fid (0#32)) ∧ False) ∨
+      (∃ w, ev = .host (.pushFifo fid w)) ∨ ev = .host (.popFifo fid)) :
+    let f' := match ev with
+      | .host (.pushFifo _ w) => (sh.fifos.get fid).push w
+      | _ => (sh.fifos.get fid).pop.2
+    BioSystemSteps [ev] s
+      { s with cores := s.cores.set cid c, shared := { sh with fifos := sh.fifos.set fid f' } } ∧
+    (∀ e ∈ [ev], isEvent012 (s.coreEnabled.get 3) e = true) := by
+  have h1 : ∀ f',
+      (stepSystem s ev).1 = { s with shared := { sh with fifos := sh.fifos.set fid f' } } →
+      (stepSystem s ev).1 =
+        { s with cores := s.cores.set cid c,
+                 shared := { sh with fifos := sh.fifos.set fid f' } } := by
+    intro f' he
+    rw [he]
+    cases s
+    simp only [BioSystem.mk.injEq] at *
+    exact ⟨by rw [← hcg]; exact (vec4_set_get_self _ _).symm, trivial, trivial, trivial⟩
+  rcases hact with ⟨_, h⟩ | ⟨w, rfl⟩ | rfl
+  · exact h.elim
+  · exact ⟨BioSystemSteps.cons (h1 _ (by cases s; subst hsh; rfl)) (BioSystemSteps.nil _),
+      fun e he => by simp only [List.mem_singleton] at he; subst he; simp [isEvent012, hfid3]⟩
+  · exact ⟨BioSystemSteps.cons (h1 _ (by cases s; subst hsh; rfl)) (BioSystemSteps.nil _),
+      fun e he => by simp only [List.mem_singleton] at he; subst he; simp [isEvent012, hfid3]⟩
+
+private theorem bioSystemSteps_trans_012 {s : BioSystem} {cid : CoreId}
+    {c₁ c₂ : BioCoreState} {sh₁ sh₂ : BioSharedState} {e1 e2 : List BioEvent}
+    (h1 : BioSystemSteps e1 s { s with cores := s.cores.set cid c₁, shared := sh₁ })
+    (h01 : ∀ ev ∈ e1, isEvent012 (s.coreEnabled.get 3) ev = true)
+    (h2 : BioSystemSteps e2 { s with cores := s.cores.set cid c₁, shared := sh₁ }
+      { s with cores := (s.cores.set cid c₁).set cid c₂, shared := sh₂ })
+    (h02 : ∀ ev ∈ e2, isEvent012 (s.coreEnabled.get 3) ev = true) :
+    ∃ evs, BioSystemSteps evs s { s with cores := s.cores.set cid c₂, shared := sh₂ } ∧
+      (∀ ev ∈ evs, isEvent012 (s.coreEnabled.get 3) ev = true) :=
+  ⟨e1 ++ e2, bioSystemSteps_append h1 (by rwa [vec4_set_set_same] at h2),
+   fun ev hev => (List.mem_append.mp hev).elim (h01 ev) (h02 ev)⟩
+
 theorem KeccakStreamExec.to_bioSystemSteps_012 {isC1 : Bool} {sys : BioSystem}
     {c₁ : BioCoreState} {sh₁ : BioSharedState} {ins outs : List (BitVec 32)}
     {ops : List BioIoOp} {pcs : List (BitVec 32)}
@@ -261,85 +312,38 @@ theorem KeccakStreamExec.to_bioSystemSteps_012 {isC1 : Bool} {sys : BioSystem}
   induction hExec with
   | refl c sh =>
     intro s _ hcg hsh
-    refine ⟨[], ?_, fun _ hm => nomatch hm⟩
-    have hEq : { s with cores := s.cores.set (kcCid isC1) c, shared := sh } = s := by
-      cases s
-      simp only [BioSystem.mk.injEq] at *
-      exact ⟨by rw [← hcg]; exact vec4_set_get_self _ _, trivial, trivial, hsh.symm⟩
-    rw [hEq]
-    exact BioSystemSteps.nil _
+    exact ⟨[], bioSystemSteps_core_refl s _ c sh hcg hsh, fun _ hm => nomatch hm⟩
   | @coreBurst c₀ c₁ sh₀ sh₁ ops pcs hex _ =>
     intro s henS hcg hsh
-    let clks := List.replicate pcs.length 0#30
-    have hrun := (hex clks List.length_replicate).run_eq
-    obtain ⟨hS, h012⟩ := bioSystemSteps_coreRun_012 s (kcCid isC1) hcid3 clks henS
-    rw [hcg, hsh, hrun] at hS
+    obtain ⟨hS, h012⟩ := bioSystemSteps_coreRun_012 s (kcCid isC1) hcid3
+      (List.replicate pcs.length 0#30) henS
+    rw [hcg, hsh, (hex _ List.length_replicate).run_eq] at hS
     exact ⟨_, hS, h012⟩
   | @coreClkStep c₀ c₁ sh₀ sh₁ clk ops pc hex _ =>
     intro s henS hcg hsh
     have hrun := hex.run_eq
+    simp only [nonQuantumEnvs, bioCoreSteps, List.map_cons, List.map_nil] at hrun
+    have h1 := Prod.mk.inj hrun
     have hStep : (stepSystem s (.coreStep (kcCid isC1) clk)).1 =
         { s with cores := s.cores.set (kcCid isC1) c₁, shared := sh₁ } := by
-      have h1 : (stepCore (kcCid isC1) c₀ sh₀ { quantum := false, clkCount := clk }).1 = c₁ ∧
-          (stepCore (kcCid isC1) c₀ sh₀ { quantum := false, clkCount := clk }).2.1 = sh₁ := by
-        simp only [nonQuantumEnvs, bioCoreSteps, List.map_cons, List.map_nil] at hrun
-        cases hsc : stepCore (kcCid isC1) c₀ sh₀ { quantum := false, clkCount := clk } with
-        | mk cx p =>
-          cases p with
-          | mk shx stx =>
-            rw [hsc] at hrun
-            cases hrun
-            exact ⟨rfl, rfl⟩
       simp only [stepSystem, henS, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcg, hsh,
         h1.1, h1.2]
     exact ⟨[.coreStep (kcCid isC1) clk], BioSystemSteps.cons hStep (BioSystemSteps.nil _),
-      fun ev hev => by
-        simp only [List.mem_singleton] at hev; subst hev; simp [isEvent012, hcid3]⟩
+      fun ev hev => by simp only [List.mem_singleton] at hev; subst hev; simp [isEvent012, hcid3]⟩
   | @hostPush c sh w _ =>
     intro s _ hcg hsh
-    refine ⟨[.host (.pushFifo (kcFifo isC1) w)], ?_, fun ev hev => ?_⟩
-    · have h1 : (stepSystem s (.host (.pushFifo (kcFifo isC1) w))).1 =
-          { s with cores := s.cores.set (kcCid isC1) c,
-                   shared := { sh with
-                     fifos := sh.fifos.set (kcFifo isC1)
-                       ((sh.fifos.get (kcFifo isC1)).push w) } } := by
-        cases s
-        simp only [stepSystem, applyHostAction, BioSystem.mk.injEq] at *
-        exact ⟨by rw [← hcg]; exact (vec4_set_get_self _ _).symm, trivial, trivial,
-          by subst hsh; rfl⟩
-      exact BioSystemSteps.cons h1 (BioSystemSteps.nil _)
-    · simp only [List.mem_singleton] at hev
-      subst hev
-      simp [isEvent012, hfid3]
+    exact ⟨_, bioSystemSteps_hostFifo_012 s (kcCid isC1) c sh (kcFifo isC1) hfid3 hcg hsh
+      (.host (.pushFifo (kcFifo isC1) w)) (.inr (.inl ⟨w, rfl⟩))⟩
   | @hostDrain c sh w tl _ =>
     intro s _ hcg hsh
-    refine ⟨[.host (.popFifo (kcFifo isC1))], ?_, fun ev hev => ?_⟩
-    · have h1 : (stepSystem s (.host (.popFifo (kcFifo isC1)))).1 =
-          { s with cores := s.cores.set (kcCid isC1) c,
-                   shared := { sh with
-                     fifos := sh.fifos.set (kcFifo isC1)
-                       (sh.fifos.get (kcFifo isC1)).pop.2 } } := by
-        cases s
-        simp only [stepSystem, applyHostAction, BioSystem.mk.injEq] at *
-        exact ⟨by rw [← hcg]; exact (vec4_set_get_self _ _).symm, trivial, trivial,
-          by subst hsh; rfl⟩
-      exact BioSystemSteps.cons h1 (BioSystemSteps.nil _)
-    · simp only [List.mem_singleton] at hev
-      subst hev
-      simp [isEvent012, hfid3]
+    exact ⟨_, bioSystemSteps_hostFifo_012 s (kcCid isC1) c sh (kcFifo isC1) hfid3 hcg hsh
+      (.host (.popFifo (kcFifo isC1))) (.inr (.inr rfl))⟩
   | @trans _ c₁ c₂ _ sh₁ sh₂ _ _ _ _ _ _ _ _ _ _ ih1 ih2 =>
     intro s henS hcg hsh
     obtain ⟨e1, h1, h01⟩ := ih1 s henS hcg hsh
-    let sMid := { s with cores := s.cores.set (kcCid isC1) c₁, shared := sh₁ }
-    obtain ⟨e2, h2, h02⟩ := ih2 sMid henS (by dsimp only [sMid]; exact Vec4.get_set_same _ _ _) rfl
-    have hEq : { sMid with cores := sMid.cores.set (kcCid isC1) c₂, shared := sh₂ } =
-        { s with cores := s.cores.set (kcCid isC1) c₂, shared := sh₂ } := by
-      dsimp only [sMid]
-      exact congrArg (fun cs => { s with cores := cs, shared := sh₂ })
-        (vec4_set_set_same s.cores (kcCid isC1) c₁ c₂)
-    rw [hEq] at h2
-    exact ⟨e1 ++ e2, bioSystemSteps_append h1 h2, fun ev hev =>
-      (List.mem_append.mp hev).elim (h01 ev) (h02 ev)⟩
+    obtain ⟨e2, h2, h02⟩ := ih2 { s with cores := s.cores.set (kcCid isC1) c₁, shared := sh₁ }
+      henS (by dsimp only; exact Vec4.get_set_same _ _ _) rfl
+    exact bioSystemSteps_trans_012 h1 h01 h2 h02
 
 theorem Core2Exec.to_bioSystemSteps_012 {sys : BioSystem} {c₁ : BioCoreState}
     {sh₁ : BioSharedState} {inF : List (FifoId × BitVec 32)} {outF : List (BitVec 32)}
@@ -370,13 +374,7 @@ theorem Core2Exec.to_bioSystemSteps_012 {sys : BioSystem} {c₁ : BioCoreState}
   induction hExec with
   | refl c sh =>
     intro s _ hcg hsh
-    refine ⟨[], ?_, fun _ hm => nomatch hm⟩
-    have hEq : { s with cores := s.cores.set 2 c, shared := sh } = s := by
-      cases s
-      simp only [BioSystem.mk.injEq] at *
-      exact ⟨by rw [← hcg]; exact vec4_set_get_self _ _, trivial, trivial, hsh.symm⟩
-    rw [hEq]
-    exact BioSystemSteps.nil _
+    exact ⟨[], bioSystemSteps_core_refl s 2 c sh hcg hsh, fun _ hm => nomatch hm⟩
   | @coreBurst c₀ c₁ sh₀ sh₁ clks ops pcs hex _ =>
     intro s henS hcg hsh
     obtain ⟨hS, h012⟩ := bioSystemSteps_coreRun_012 s 2 (by decide) clks henS
@@ -384,47 +382,18 @@ theorem Core2Exec.to_bioSystemSteps_012 {sys : BioSystem} {c₁ : BioCoreState}
     exact ⟨_, hS, h012⟩
   | @peerPush c sh fid v hne3 _ =>
     intro s _ hcg hsh
-    refine ⟨[.host (.pushFifo fid v)], ?_, fun ev hev => ?_⟩
-    · have h1 : (stepSystem s (.host (.pushFifo fid v))).1 =
-          { s with cores := s.cores.set 2 c,
-                   shared := { sh with
-                     fifos := sh.fifos.set fid ((sh.fifos.get fid).push v) } } := by
-        cases s
-        simp only [stepSystem, applyHostAction, BioSystem.mk.injEq] at *
-        exact ⟨by rw [← hcg]; exact (vec4_set_get_self _ _).symm, trivial, trivial,
-          by subst hsh; rfl⟩
-      exact BioSystemSteps.cons h1 (BioSystemSteps.nil _)
-    · simp only [List.mem_singleton] at hev
-      subst hev
-      simp only [isEvent012, bne_iff_ne]
-      exact hne3
+    exact ⟨_, bioSystemSteps_hostFifo_012 s 2 c sh fid hne3 hcg hsh
+      (.host (.pushFifo fid v)) (.inr (.inl ⟨v, rfl⟩))⟩
   | @hostDrain2 c sh v rest _ =>
     intro s _ hcg hsh
-    refine ⟨[.host (.popFifo 2)], ?_, fun ev hev => ?_⟩
-    · have h1 : (stepSystem s (.host (.popFifo 2))).1 =
-          { s with cores := s.cores.set 2 c,
-                   shared := { sh with fifos := sh.fifos.set 2 (sh.fifos.get 2).pop.2 } } := by
-        cases s
-        simp only [stepSystem, applyHostAction, BioSystem.mk.injEq] at *
-        exact ⟨by rw [← hcg]; exact (vec4_set_get_self _ _).symm, trivial, trivial,
-          by subst hsh; rfl⟩
-      exact BioSystemSteps.cons h1 (BioSystemSteps.nil _)
-    · simp only [List.mem_singleton] at hev
-      subst hev
-      rfl
+    exact ⟨_, bioSystemSteps_hostFifo_012 s 2 c sh 2 (by decide) hcg hsh
+      (.host (.popFifo 2)) (.inr (.inr rfl))⟩
   | @trans _ c₁ c₂ _ sh₁ sh₂ _ _ _ _ _ _ _ _ _ _ ih1 ih2 =>
     intro s henS hcg hsh
     obtain ⟨e1, h1, h01⟩ := ih1 s henS hcg hsh
-    let sMid := { s with cores := s.cores.set 2 c₁, shared := sh₁ }
-    obtain ⟨e2, h2, h02⟩ := ih2 sMid henS (by dsimp only [sMid]; exact Vec4.get_set_same _ _ _) rfl
-    have hEq : { sMid with cores := sMid.cores.set 2 c₂, shared := sh₂ } =
-        { s with cores := s.cores.set 2 c₂, shared := sh₂ } := by
-      dsimp only [sMid]
-      exact congrArg (fun cs => { s with cores := cs, shared := sh₂ })
-        (vec4_set_set_same s.cores 2 c₁ c₂)
-    rw [hEq] at h2
-    exact ⟨e1 ++ e2, bioSystemSteps_append h1 h2, fun ev hev =>
-      (List.mem_append.mp hev).elim (h01 ev) (h02 ev)⟩
+    obtain ⟨e2, h2, h02⟩ := ih2 { s with cores := s.cores.set 2 c₁, shared := sh₁ }
+      henS (by dsimp only; exact Vec4.get_set_same _ _ _) rfl
+    exact bioSystemSteps_trans_012 h1 h01 h2 h02
 
 /-! ## 3. Unified 3-Core Session Execution & FIPS 203 KeyGen / Encaps / Decaps -/
 

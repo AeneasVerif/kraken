@@ -30,6 +30,28 @@ open Kraken.RISCV
 open Kraken.RISCV.CT
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
+
+local macro "sw32 " n:term "," m:term : term =>
+  `(show ($n : Int64).toBitVec.setWidth 32 = $m by decide)
+
+local macro "rg_get " h:term : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0])
+    first | done | exact $h)
+
+local macro "rg_same" : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0]))
+
+local macro "pres5 " h:term "," r:term : term =>
+  `($h $r (by decide) (by decide) (by decide) (by decide) (by decide))
+
 @[expose] public section
 
 /-- Zero stack words `[start, start + count)` inside `stk`. -/
@@ -129,8 +151,8 @@ theorem cmdHalt_ct {subrBase roBase : BitVec 32} {rf : RegFile 32} {stk ro : Lis
   let rfInit := (rf.set .a0 (kStkBase + 940#32)).set .a1 (kStkBase + 972#32)
   have hStep0 : evalAluBlock sharedHaltImg subrBase 2 0 rf =
       some (4, rfInit, mkFetchTrace subrBase [(0,2), (2,2)]) := by
-    have h940 : (940 : Int64).toBitVec.setWidth 32 = 940#32 := by decide
-    have h972 : (972 : Int64).toBitVec.setWidth 32 = 972#32 := by decide
+    have h940 := sw32 940, 940#32
+    have h972 := sw32 972, 972#32
     cases rf
     dsimp only [RegFile.get] at hsp
     subst hsp
@@ -178,8 +200,8 @@ theorem cmdHalt_ct {subrBase roBase : BitVec 32} {rf : RegFile 32} {stk ro : Lis
       have hfitCur : kStkBase.toNat + 4 * stkCur.length ≤ 0x1000 := by rw [hstkCurLen]; decide
       let rfNext := rfCur.set .a0 (kStkBase + BitVec.ofNat 32 (4 * (idx + 1)))
       let hHint2 : Nat → Operation → FlatHint := fun k _ => if k == 0 then .stk idx else .none
-      have hhi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-      have hhi4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
+      have hhi0 := sw32 0, 0#32
+      have hhi4 := sw32 4, 4#32
       have hAddr0 : rfCur.get .a0 + 0#32 = kStkBase + BitVec.ofNat 32 (4 * idx) := by
         rw [BitVec.add_zero, ha0Cur]
       have hAddr4 : rfCur.get .a0 + 4#32 = kStkBase + BitVec.ofNat 32 (4 * (idx + 1)) := by
@@ -201,9 +223,8 @@ theorem cmdHalt_ct {subrBase roBase : BitVec 32} {rf : RegFile 32} {stk ro : Lis
       refine stepReloc_bne halSub (by rw [hsz]; exact hfitSub) (by rw [hsz]; decide) hf4
         (fun _ => by rw [hBack]; exact even_add_const subrBase 4 halSub (by omega) (by decide)) ?_
       have ha0N : rfNext.get .a0 = kStkBase + BitVec.ofNat 32 (4 * (idx + 1)) :=
-        RegFile.get_set_same _ (by decide) _
-      have ha1N : rfNext.get .a1 = kStkBase + 972#32 := by
-        dsimp only [rfNext]; rw [RegFile.get_set_of_ne _ (by decide)]; exact ha1Cur
+        rg_same
+      have ha1N : rfNext.get .a1 = kStkBase + 972#32 := rg_get ha1Cur
       have hstkNext : stkCur.set idx 0#32 = zeroStkRange stk 235 (8 - rem') := by
         have hstepZ : ∀ (s : List (BitVec 32)) (a k : Nat),
             (zeroStkRange s a k).set (a + k) 0#32 = zeroStkRange s a (k + 1) := by
@@ -270,7 +291,7 @@ theorem cmdHalt_ct {subrBase roBase : BitVec 32} {rf : RegFile 32} {stk ro : Lis
       have hG : evalAluBlock sharedHaltImg subrBase 12 16
           ⟨x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19,
            x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31⟩ = some (40, rfZ, Δg) := by
-        have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
+        have hi0 := sw32 0, 0#32
         simp +decide only [evalAluBlock, ↓reduceIte, hfG0, hfG1, hfG2, hfG3, hfG4, hfG5,
           hfG6, hfG7, hfG8, hfG9, hfG10, hfG11, stepFlatOp, ConstExpr.interp!, hi0,
           RegFile.get, RegFile.set, BitVec.add_zero, List.cons_append, List.nil_append,
@@ -359,10 +380,10 @@ theorem toBiXorTp_ct {subrBase roBase : BitVec 32} {rf : RegFile 32} {stk ro : L
     (by rw [hpc84_1]; exact even_add_const subrBase 0x084 halSub (by omega) (by decide)) ?_
   rw [hpc84_1]
   refine biUnshuf_ct halSub hfitSub ⟨
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hmasks.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hmasks.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hmasks.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hmasks.2.2.2⟩
+    rg_get hmasks.1,
+    rg_get hmasks.2.1,
+    rg_get hmasks.2.2.1,
+    rg_get hmasks.2.2.2⟩
     (by rw [RegFile.get_set_same _ (by decide), even_and_not1 _ hret1]; exact hret1) ?_
   intro rf1 Δ1 ⟨ha0_1, hfr1, hlen1⟩
   rw [RegFile.get_set_same _ (by decide), even_and_not1 _ hret1]
@@ -411,10 +432,10 @@ theorem toBiXorTp_ct {subrBase roBase : BitVec 32} {rf : RegFile 32} {stk ro : L
         RegFile.get_set_of_ne _ (by decide), hfr1 .s0 (by decide) (by decide),
       RegFile.get_set_of_ne _ (by decide)]; exact hmasks.2.2.2⟩
   refine biUnshuf_ct halSub hfitSub ⟨
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf2_m.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf2_m.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf2_m.2.2.1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; exact hrf2_m.2.2.2⟩
+    rg_get hrf2_m.1,
+    rg_get hrf2_m.2.1,
+    rg_get hrf2_m.2.2.1,
+    rg_get hrf2_m.2.2.2⟩
     (by rw [RegFile.get_set_same _ (by decide), even_and_not1 _ hret2]; exact hret2) ?_
   intro rf3 Δ3 ⟨ha0_3, hfr3, hlen3⟩
   rw [RegFile.get_set_same _ (by decide), even_and_not1 _ hret2]
@@ -485,7 +506,7 @@ theorem toBiXorTp_ct {subrBase roBase : BitVec 32} {rf : RegFile 32} {stk ro : L
       RegFile.get_set_of_ne _ h0.symm, RegFile.get_set_of_ne _ ht.symm,
       hfr1 r h0 h5, RegFile.get_set_of_ne _ hx26.symm]
   have htp5 : rf5.get .tp = kStkBase + BitVec.ofNat 32 (4 * (8 + lane.val)) :=
-    (hfr5_all .tp (by decide) (by decide) (by decide) (by decide) (by decide)).trans htp
+    (pres5 hfr5_all, .tp).trans htp
   -- Step 6: 6 stack XOR instructions (`+0x0d8..+0x0f0`) + `jalr x0, x1, 0` (`+0x0f0`)
   rw [show b + 16#32 + 4#32 = b + BitVec.ofNat 32 20 by rw [BitVec.add_assoc]; rfl]
   let eIdx := 8 + lane.val
@@ -505,8 +526,8 @@ theorem toBiXorTp_ct {subrBase roBase : BitVec 32} {rf : RegFile 32} {stk ro : L
   have hf6_4 : fetchAtOff toBiXorTpImg 36 = some (4, ⟨.XOR .a5 .a5 .a1⟩) := by decide
   have hf6_5 : fetchAtOff toBiXorTpImg 40 = some (4, ⟨.SW .a5 ⟨.tp, .int64 100⟩⟩) := by decide
   have hf6_6 : fetchAtOff toBiXorTpImg 44 = some (4, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
-  have hhi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-  have hhi100 : (100 : Int64).toBitVec.setWidth 32 = 100#32 := by decide
+  have hhi0 := sw32 0, 0#32
+  have hhi100 := sw32 100, 100#32
   have hAddrE : rf5.get .tp + 0#32 = kStkBase + BitVec.ofNat 32 (4 * eIdx) := by
     rw [BitVec.add_zero, htp5]
   have hAddrO : rf5.get .tp + 100#32 = kStkBase + BitVec.ofNat 32 (4 * oIdx) := by
@@ -557,10 +578,10 @@ theorem toBiXorTp_ct {subrBase roBase : BitVec 32} {rf : RegFile 32} {stk ro : L
   refine stepSub_jalr0 hsub halC4 hfitC4 (by rw [hsz]; decide) hf6_6 (hra6 ▸ hretEven) ?_
   rw [hra6, RegFile.set_x0 rf6]
   have hM6 : HasBiMasks rf6 := ⟨
-    (hfr6 .a2 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmasks.1,
-    (hfr6 .a3 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmasks.2.1,
-    (hfr6 .a4 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmasks.2.2.1,
-    (hfr6 .s0 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmasks.2.2.2⟩
+    (pres5 hfr6, .a2).trans hmasks.1,
+    (pres5 hfr6, .a3).trans hmasks.2.1,
+    (pres5 hfr6, .a4).trans hmasks.2.2.1,
+    (pres5 hfr6, .s0).trans hmasks.2.2.2⟩
   simp only [List.append_assoc]
   refine hcont dm' rf6 _ hdm' ⟨hM6, hfr6, ?_⟩
   rw [hlen1, hlen3, hpcs5, RegFile.get_set_same _ (by decide), RegFile.get_set_same _ (by decide),

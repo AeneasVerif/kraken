@@ -990,107 +990,105 @@ theorem stepKRoundOp_sound {subr : ByteArray} {b roBase : BitVec 32}
     intro a b ha hb; rcases hdisj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> omega
   have hfitStk : kStkBase.toNat + 4 * stk.length ≤ 0x1000 := by rw [hag.stkLen]; decide
   have halStk : kStkBase.toNat % 4 = 0 := by decide
+  have hAlu : ∀ (rd : Reg) (v : BitVec 32) (sv : SymVal),
+      st1 = { st with regs := st.regs.set rd sv } → lk1 = [.fetch off sz] →
+      stepFlatOp kStkBase roBase (b + BitVec.ofNat 32 off) sz ins.op .none rf stk ro =
+        some (rf.set rd v, stk, [.fetch (b + BitVec.ofNat 32 off) sz]) →
+      (∀ w, sv.eval roBase srcOff dstOff r s rcE rcO rcN = some w → v = w) →
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr b) post
+        ⟨⟨{ regs := rf, dmem := dm, csrs := csrs }, pcOf32 (b + BitVec.ofNat 32 off)⟩, tr⟩ := by
+    rintro rd v sv rfl rfl hflat hev
+    exact stepFlatOp_sound (hint := .none) (rf' := rf.set rd v) (stk' := stk)
+      (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
+      halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem hflat
+      fun dm' hdm' => hcont _ stk dm' (hag.withReg rd sv v hev) hdm'
+  have hLwStk : ∀ (rd : Reg) (idx : Nat) (hlt : srcOff + idx < stk.length) (sv : SymVal),
+      st1 = { st with regs := st.regs.set rd sv } → lk1 = [.fetch off sz, .loadStk true idx] →
+      stepFlatOp kStkBase roBase (b + BitVec.ofNat 32 off) sz ins.op
+          (.stk (srcOff + idx)) rf stk ro =
+        some (rf.set rd (stk[srcOff + idx]'hlt), stk,
+          [.fetch (b + BitVec.ofNat 32 off) sz,
+           .load (kStkBase + BitVec.ofNat 32 (4 * (srcOff + idx))) .W32]) →
+      (∀ w, sv.eval roBase srcOff dstOff r s rcE rcO rcN = some w → stk[srcOff + idx]'hlt = w) →
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr b) post
+        ⟨⟨{ regs := rf, dmem := dm, csrs := csrs }, pcOf32 (b + BitVec.ofNat 32 off)⟩, tr⟩ := by
+    rintro rd idx hlt sv rfl rfl hflat hev
+    exact stepFlatOp_sound (hint := .stk (srcOff + idx)) (rf' := rf.set rd (stk[srcOff + idx]'hlt))
+      (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz,
+        .load (kStkBase + BitVec.ofNat 32 (4 * (srcOff + idx))) .W32])
+      halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem hflat
+      fun dm' hdm' => hcont _ stk dm' (hag.withReg rd sv _ hev) hdm'
+  have hLwRo : ∀ (rd : Reg) (k : Nat) (hlt : 2 * r + k < ro.length) (sv : SymVal),
+      st1 = { st with regs := st.regs.set rd sv } → lk1 = [.fetch off sz, .loadRo k] →
+      stepFlatOp kStkBase roBase (b + BitVec.ofNat 32 off) sz ins.op (.ro (2 * r + k)) rf stk ro =
+        some (rf.set rd (ro[2 * r + k]'hlt), stk,
+          [.fetch (b + BitVec.ofNat 32 off) sz,
+           .load (roBase + BitVec.ofNat 32 (4 * (2 * r + k))) .W32]) →
+      (∀ w, sv.eval roBase srcOff dstOff r s rcE rcO rcN = some w → ro[2 * r + k]'hlt = w) →
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr b) post
+        ⟨⟨{ regs := rf, dmem := dm, csrs := csrs }, pcOf32 (b + BitVec.ofNat 32 off)⟩, tr⟩ := by
+    rintro rd k hlt sv rfl rfl hflat hev
+    exact stepFlatOp_sound (hint := .ro (2 * r + k)) (rf' := rf.set rd (ro[2 * r + k]'hlt))
+      (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz,
+        .load (roBase + BitVec.ofNat 32 (4 * (2 * r + k))) .W32])
+      halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem hflat
+      fun dm' hdm' => hcont _ stk dm' (hag.withReg rd sv _ hev) hdm'
   cases hop : ins.op <;> rw [hop] at hstep
   case XOR rd rs1 rs2 =>
     dsimp only [stepKRoundOp] at hstep
-    cases h1 : st.regs.get rs1 with
-    | bv a =>
-      rw [h1] at hstep; cases h2 : st.regs.get rs2 with
-      | bv b' =>
-        rw [h2] at hstep; simp only [Option.some.injEq, Prod.mk.injEq] at hstep
-        rcases hstep with ⟨rfl, rfl⟩
-        refine stepFlatOp_sound (hint := .none) (rf' := rf.set rd (rf.get rs1 ^^^ rf.get rs2))
-          (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-          halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-          (by simp [stepFlatOp, hop]) fun dm' hdm' => hcont _ stk dm'
-            (hag.withReg rd _ _ fun w hw => by
-              simp [SymVal.eval, SymBV32.eval] at hw
-              rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hag.regsOk rs2 _ (by rw [h2]; rfl), hw]) hdm'
-      | _ => rw [h2] at hstep; cases hstep
-    | _ => rw [h1] at hstep; cases hstep
+    cases h1 : st.regs.get rs1 <;> rw [h1] at hstep <;> try (cases hstep; done)
+    cases h2 : st.regs.get rs2 <;> rw [h2] at hstep <;> try (cases hstep; done)
+    simp only [Option.some.injEq, Prod.mk.injEq] at hstep
+    exact hAlu rd (rf.get rs1 ^^^ rf.get rs2) _ hstep.1.symm hstep.2.symm
+      (by simp [stepFlatOp, hop]) fun w hw => by
+      simp [SymVal.eval, SymBV32.eval] at hw
+      rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hag.regsOk rs2 _ (by rw [h2]; rfl), hw]
   case AND rd rs1 rs2 =>
     dsimp only [stepKRoundOp] at hstep
-    cases h1 : st.regs.get rs1 with
-    | bv a =>
-      rw [h1] at hstep; cases h2 : st.regs.get rs2 with
-      | bv b' =>
-        rw [h2] at hstep; simp only [Option.some.injEq, Prod.mk.injEq] at hstep
-        rcases hstep with ⟨rfl, rfl⟩
-        refine stepFlatOp_sound (hint := .none) (rf' := rf.set rd (rf.get rs1 &&& rf.get rs2))
-          (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-          halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-          (by simp [stepFlatOp, hop]) fun dm' hdm' => hcont _ stk dm'
-            (hag.withReg rd _ _ fun w hw => by
-              simp [SymVal.eval, SymBV32.eval] at hw
-              rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hag.regsOk rs2 _ (by rw [h2]; rfl), hw]) hdm'
-      | _ => rw [h2] at hstep; cases hstep
-    | _ => rw [h1] at hstep; cases hstep
+    cases h1 : st.regs.get rs1 <;> rw [h1] at hstep <;> try (cases hstep; done)
+    cases h2 : st.regs.get rs2 <;> rw [h2] at hstep <;> try (cases hstep; done)
+    simp only [Option.some.injEq, Prod.mk.injEq] at hstep
+    exact hAlu rd (rf.get rs1 &&& rf.get rs2) _ hstep.1.symm hstep.2.symm
+      (by simp [stepFlatOp, hop]) fun w hw => by
+      simp [SymVal.eval, SymBV32.eval] at hw
+      rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hag.regsOk rs2 _ (by rw [h2]; rfl), hw]
   case OR rd rs1 rs2 =>
     dsimp only [stepKRoundOp] at hstep
-    cases h1 : st.regs.get rs1 with
-    | bv a =>
-      rw [h1] at hstep; cases h2 : st.regs.get rs2 with
-      | bv b' =>
-        rw [h2] at hstep; simp only [Option.some.injEq, Prod.mk.injEq] at hstep
-        rcases hstep with ⟨rfl, rfl⟩
-        refine stepFlatOp_sound (hint := .none) (rf' := rf.set rd (rf.get rs1 ||| rf.get rs2))
-          (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-          halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-          (by simp [stepFlatOp, hop]) fun dm' hdm' => hcont _ stk dm'
-            (hag.withReg rd _ _ fun w hw => by
-              simp [SymVal.eval, SymBV32.eval] at hw
-              rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hag.regsOk rs2 _ (by rw [h2]; rfl), hw]) hdm'
-      | _ => rw [h2] at hstep; cases hstep
-    | _ => rw [h1] at hstep; cases hstep
+    cases h1 : st.regs.get rs1 <;> rw [h1] at hstep <;> try (cases hstep; done)
+    cases h2 : st.regs.get rs2 <;> rw [h2] at hstep <;> try (cases hstep; done)
+    simp only [Option.some.injEq, Prod.mk.injEq] at hstep
+    exact hAlu rd (rf.get rs1 ||| rf.get rs2) _ hstep.1.symm hstep.2.symm
+      (by simp [stepFlatOp, hop]) fun w hw => by
+      simp [SymVal.eval, SymBV32.eval] at hw
+      rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hag.regsOk rs2 _ (by rw [h2]; rfl), hw]
   case ADD rd rs1 rs2 =>
     dsimp only [stepKRoundOp] at hstep
     by_cases hrs1 : rs1 = .x0
     · subst hrs1
-      have hbt : (Reg.x0 == Reg.x0) = true := rfl
-      rw [hbt] at hstep
+      rw [show (Reg.x0 == Reg.x0) = true from rfl] at hstep
       simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
-      rcases hstep with ⟨rfl, rfl⟩
-      refine stepFlatOp_sound (hint := .none) (rf' := rf.set rd (rf.get .x0 + rf.get rs2))
-        (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-        halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-        (by simp [stepFlatOp, hop]) fun dm' hdm' => hcont _ stk dm'
-          (hag.withReg rd _ _ fun w hw => by
-            rw [RegFile.get_x0, BitVec.zero_add]; exact hag.regsOk rs2 w hw) hdm'
-    · have hbf : (rs1 == .x0) = false := by cases rs1 <;> first | exact absurd rfl hrs1 | rfl
-      rw [hbf] at hstep; simp only [Bool.false_eq_true, ↓reduceIte] at hstep
-      cases h1 : st.regs.get rs1 with
-      | bv a =>
-        rw [h1] at hstep; cases h2 : st.regs.get rs2 with
-        | bv b' =>
-          rw [h2] at hstep; simp only [Option.some.injEq, Prod.mk.injEq] at hstep
-          rcases hstep with ⟨rfl, rfl⟩
-          refine stepFlatOp_sound (hint := .none) (rf' := rf.set rd (rf.get rs1 + rf.get rs2))
-            (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-            halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-            (by simp [stepFlatOp, hop]) fun dm' hdm' => hcont _ stk dm'
-              (hag.withReg rd _ _ fun w hw => by
-                simp [SymVal.eval, SymBV32.eval_mkAdd] at hw
-                rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hag.regsOk rs2 _ (by rw [h2]; rfl),
-                  hw]) hdm'
-        | _ => rw [h2] at hstep; cases hstep
-      | _ => rw [h1] at hstep; cases hstep
+      exact hAlu rd (rf.get .x0 + rf.get rs2) _ hstep.1.symm hstep.2.symm
+        (by simp [stepFlatOp, hop]) fun w hw => by
+        rw [RegFile.get_x0, BitVec.zero_add]; exact hag.regsOk rs2 w hw
+    · rw [show (rs1 == .x0) = false by cases rs1 <;> first | exact absurd rfl hrs1 | rfl] at hstep
+      simp only [Bool.false_eq_true, ↓reduceIte] at hstep
+      cases h1 : st.regs.get rs1 <;> rw [h1] at hstep <;> try (cases hstep; done)
+      cases h2 : st.regs.get rs2 <;> rw [h2] at hstep <;> try (cases hstep; done)
+      simp only [Option.some.injEq, Prod.mk.injEq] at hstep
+      exact hAlu rd (rf.get rs1 + rf.get rs2) _ hstep.1.symm hstep.2.symm
+        (by simp [stepFlatOp, hop]) fun w hw => by
+        simp [SymVal.eval, SymBV32.eval_mkAdd] at hw
+        rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hag.regsOk rs2 _ (by rw [h2]; rfl), hw]
   case XORI rd rs1 imm =>
     cases imm with
     | int64 immv =>
       dsimp only [stepKRoundOp] at hstep
-      cases h1 : st.regs.get rs1 with
-      | bv a =>
-        rw [h1] at hstep; simp only [Option.some.injEq, Prod.mk.injEq] at hstep
-        rcases hstep with ⟨rfl, rfl⟩
-        refine stepFlatOp_sound (hint := .none)
-          (rf' := rf.set rd (rf.get rs1 ^^^ immv.toBitVec.setWidth 32))
-          (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-          halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-          (by simp [stepFlatOp, hop, ConstExpr.interp!]) fun dm' hdm' => hcont _ stk dm'
-            (hag.withReg rd _ _ fun w hw => by
-              simp [SymVal.eval, SymBV32.eval] at hw
-              rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hw]) hdm'
-      | _ => rw [h1] at hstep; cases hstep
+      cases h1 : st.regs.get rs1 <;> rw [h1] at hstep <;> try (cases hstep; done)
+      simp only [Option.some.injEq, Prod.mk.injEq] at hstep
+      exact hAlu rd (rf.get rs1 ^^^ immv.toBitVec.setWidth 32) _ hstep.1.symm hstep.2.symm
+        (by simp [stepFlatOp, hop, ConstExpr.interp!]) fun w hw => by
+          simp [SymVal.eval, SymBV32.eval] at hw
+          rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hw]
     | _ => simp [stepKRoundOp] at hstep
   case ADDI rd rs1 imm =>
     cases imm with
@@ -1102,38 +1100,26 @@ theorem stepKRoundOp_sound {subr : ByteArray} {b roBase : BitVec 32}
         by_cases h100 : immv = 100
         · subst h100
           simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
-          rcases hstep with ⟨rfl, rfl⟩
-          refine stepFlatOp_sound (hint := .none)
-            (rf' := rf.set rd (rf.get rs1 + (100 : Int64).toBitVec.setWidth 32))
-            (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-            halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-            (by simp [stepFlatOp, hop, ConstExpr.interp!]) fun dm' hdm' => hcont _ stk dm'
-              (hag.withReg rd _ _ fun _ hw => by
-                simp only [SymVal.eval, Option.some.injEq] at hw
-                rw [← hw, hr1, show (100 : Int64).toBitVec.setWidth 32 =
-                  BitVec.ofNat 32 100 by decide,
-                  BitVec.add_assoc, ← BitVec.ofNat_add,
-                  show 4 * (dstOff + w) + 100 = 4 * (dstOff + (w + 25)) by omega]) hdm'
-        · have hb100 : (immv == 100) = false := beq_false_of_ne h100
-          rw [hb100] at hstep; simp only [Bool.false_eq_true, ↓reduceIte] at hstep
+          exact hAlu rd (rf.get rs1 + (100 : Int64).toBitVec.setWidth 32) _ hstep.1.symm
+            hstep.2.symm (by simp [stepFlatOp, hop, ConstExpr.interp!]) fun _ hw => by
+              simp only [SymVal.eval, Option.some.injEq] at hw
+              rw [← hw, hr1, show (100 : Int64).toBitVec.setWidth 32 =
+                BitVec.ofNat 32 100 by decide, BitVec.add_assoc, ← BitVec.ofNat_add,
+                show 4 * (dstOff + w) + 100 = 4 * (dstOff + (w + 25)) by omega]
+        · rw [beq_false_of_ne h100] at hstep; simp only [Bool.false_eq_true, ↓reduceIte] at hstep
           by_cases hneg : immv = -100 ∧ 25 ≤ w
           · rcases hneg with ⟨rfl, hw25⟩
-            have hbn : ((-100 : Int64) == -100 && decide (25 ≤ w)) = true := by simp [hw25]
-            rw [hbn] at hstep; simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
-            rcases hstep with ⟨rfl, rfl⟩
-            refine stepFlatOp_sound (hint := .none)
-              (rf' := rf.set rd (rf.get rs1 + (-100 : Int64).toBitVec.setWidth 32))
-              (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-              halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-              (by simp [stepFlatOp, hop, ConstExpr.interp!]) fun dm' hdm' => hcont _ stk dm'
-                (hag.withReg rd _ _ fun _ hw => by
-                  simp only [SymVal.eval, Option.some.injEq] at hw
-                  rw [← hw, hr1, BitVec.add_assoc,
-                    show (-100 : Int64).toBitVec.setWidth 32 = (-100#32 : BitVec 32) by decide,
-                    show 4 * (dstOff + w) = 4 * (dstOff + (w - 25)) + 100 by omega,
-                    BitVec.ofNat_add, BitVec.add_assoc,
-                    show BitVec.ofNat 32 100 + (-100#32 : BitVec 32) = 0#32 by decide,
-                    BitVec.add_zero]) hdm'
+            rw [show ((-100 : Int64) == -100 && decide (25 ≤ w)) = true by simp [hw25]] at hstep
+            simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
+            exact hAlu rd (rf.get rs1 + (-100 : Int64).toBitVec.setWidth 32) _ hstep.1.symm
+              hstep.2.symm (by simp [stepFlatOp, hop, ConstExpr.interp!]) fun _ hw => by
+                simp only [SymVal.eval, Option.some.injEq] at hw
+                rw [← hw, hr1, BitVec.add_assoc,
+                  show (-100 : Int64).toBitVec.setWidth 32 = (-100#32 : BitVec 32) by decide,
+                  show 4 * (dstOff + w) = 4 * (dstOff + (w - 25)) + 100 by omega,
+                  BitVec.ofNat_add, BitVec.add_assoc,
+                  show BitVec.ofNat 32 100 + (-100#32 : BitVec 32) = 0#32 by decide,
+                  BitVec.add_zero]
           · have hbn : (immv == -100 && decide (25 ≤ w)) = false := by
               simp only [Bool.and_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not]
               by_cases h1 : immv = -100
@@ -1145,50 +1131,33 @@ theorem stepKRoundOp_sound {subr : ByteArray} {b roBase : BitVec 32}
         by_cases h8 : immv = 8
         · subst h8
           simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
-          rcases hstep with ⟨rfl, rfl⟩
-          refine stepFlatOp_sound (hint := .none)
-            (rf' := rf.set rd (rf.get rs1 + (8 : Int64).toBitVec.setWidth 32))
-            (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-            halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-            (by simp [stepFlatOp, hop, ConstExpr.interp!]) fun dm' hdm' => hcont _ stk dm'
-              (hag.withReg rd _ _ fun _ hw => by
-                simp only [SymVal.eval, Option.some.injEq] at hw
-                rw [← hw, hr1, show (8 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 8 by decide,
-                  BitVec.add_assoc, ← BitVec.ofNat_add,
-                  show 4 * (2 * r + w) + 8 = 4 * (2 * r + (w + 2)) by omega]) hdm'
-        · have hb8 : (immv == 8) = false := beq_false_of_ne h8
-          rw [hb8] at hstep; simp only [Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
+          exact hAlu rd (rf.get rs1 + (8 : Int64).toBitVec.setWidth 32) _ hstep.1.symm
+            hstep.2.symm (by simp [stepFlatOp, hop, ConstExpr.interp!]) fun _ hw => by
+              simp only [SymVal.eval, Option.some.injEq] at hw
+              rw [← hw, hr1, show (8 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 8 by decide,
+                BitVec.add_assoc, ← BitVec.ofNat_add,
+                show 4 * (2 * r + w) + 8 = 4 * (2 * r + (w + 2)) by omega]
+        · rw [beq_false_of_ne h8] at hstep; simp only [Bool.false_eq_true, ↓reduceIte] at hstep
+          cases hstep
       | _ => rw [h1] at hstep; cases hstep
     | _ => simp [stepKRoundOp] at hstep
   case SLLI rd rs1 sh =>
     dsimp only [stepKRoundOp] at hstep; split at hstep
-    · rename_i hlt; cases h1 : st.regs.get rs1 with
-      | bv a =>
-        rw [h1] at hstep; simp only [Option.some.injEq, Prod.mk.injEq] at hstep
-        rcases hstep with ⟨rfl, rfl⟩
-        refine stepFlatOp_sound (hint := .none) (rf' := rf.set rd (rf.get rs1 <<< sh))
-          (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-          halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-          (by simp [stepFlatOp, hop, hlt]) fun dm' hdm' => hcont _ stk dm'
-            (hag.withReg rd _ _ fun w hw => by
-              simp [SymVal.eval, SymBV32.eval_mkShl] at hw
-              rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hw]) hdm'
-      | _ => rw [h1] at hstep; cases hstep
+    · rename_i hlt; cases h1 : st.regs.get rs1 <;> rw [h1] at hstep <;> try (cases hstep; done)
+      simp only [Option.some.injEq, Prod.mk.injEq] at hstep
+      exact hAlu rd (rf.get rs1 <<< sh) _ hstep.1.symm hstep.2.symm
+        (by simp [stepFlatOp, hop, hlt]) fun w hw => by
+        simp [SymVal.eval, SymBV32.eval_mkShl] at hw
+        rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hw]
     · cases hstep
   case SRLI rd rs1 sh =>
     dsimp only [stepKRoundOp] at hstep; split at hstep
-    · rename_i hlt; cases h1 : st.regs.get rs1 with
-      | bv a =>
-        rw [h1] at hstep; simp only [Option.some.injEq, Prod.mk.injEq] at hstep
-        rcases hstep with ⟨rfl, rfl⟩
-        refine stepFlatOp_sound (hint := .none) (rf' := rf.set rd (rf.get rs1 >>> sh))
-          (stk' := stk) (Δ := [.fetch (b + BitVec.ofNat 32 off) sz])
-          halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-          (by simp [stepFlatOp, hop, hlt]) fun dm' hdm' => hcont _ stk dm'
-            (hag.withReg rd _ _ fun w hw => by
-              simp [SymVal.eval, SymBV32.eval_mkShr] at hw
-              rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hw]) hdm'
-      | _ => rw [h1] at hstep; cases hstep
+    · rename_i hlt; cases h1 : st.regs.get rs1 <;> rw [h1] at hstep <;> try (cases hstep; done)
+      simp only [Option.some.injEq, Prod.mk.injEq] at hstep
+      exact hAlu rd (rf.get rs1 >>> sh) _ hstep.1.symm hstep.2.symm
+        (by simp [stepFlatOp, hop, hlt]) fun w hw => by
+        simp [SymVal.eval, SymBV32.eval_mkShr] at hw
+        rw [hag.regsOk rs1 _ (by rw [h1]; rfl), hw]
     · cases hstep
   case LW rd src =>
     rcases src with ⟨base, imm⟩
@@ -1207,154 +1176,108 @@ theorem stepKRoundOp_sound {subr : ByteArray} {b roBase : BitVec 32}
               kStkBase + BitVec.ofNat 32 (4 * (srcOff + (w + immv.toBitVec.toNat / 4))) := by
             rw [hr1, himm32, BitVec.add_assoc, ← BitVec.ofNat_add]
             congr 1; apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat]
-            have hm : 4 * (srcOff + w) + immv.toBitVec.toNat =
-                4 * (srcOff + (w + immv.toBitVec.toNat / 4)) := by omega
-            rw [hm]
+            rw [show 4 * (srcOff + w) + immv.toBitVec.toNat =
+              4 * (srcOff + (w + immv.toBitVec.toNat / 4)) by omega]
           by_cases h25 : w + immv.toBitVec.toNat / 4 < 25
           · simp only [h25, ↓reduceDIte, Option.some.injEq, Prod.mk.injEq] at hstep
-            rcases hstep with ⟨rfl, rfl⟩
             have hlt : srcOff + (w + immv.toBitVec.toNat / 4) < stk.length := by
               have := hag.stkLen; have := hag.srcOk; omega
-            refine stepFlatOp_sound (hint := .stk (srcOff + (w + immv.toBitVec.toNat / 4)))
-              (rf' := rf.set rd (stk[srcOff + (w + immv.toBitVec.toNat / 4)]'hlt)) (stk' := stk)
-              (Δ := [.fetch (b + BitVec.ofNat 32 off) sz,
-                .load (kStkBase + BitVec.ofNat 32 (4 * (srcOff + (w +
-                  immv.toBitVec.toNat / 4)))) .W32])
-              halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
+            exact hLwStk rd _ hlt _ hstep.1.symm hstep.2.symm
               (by simp [stepFlatOp, hop, MemExpr.eval, ConstExpr.interp!, hlt, haddr])
-              fun dm' hdm' => hcont _ stk dm'
-                (hag.withReg rd _ _ fun _ hw => by
-                  simp only [SymVal.eval, SymBV32.eval, Option.some.injEq] at hw
-                  rw [← hw]; exact hag.srcE ⟨w + immv.toBitVec.toNat / 4, h25⟩) hdm'
+              fun _ hw => by
+                simp only [SymVal.eval, SymBV32.eval, Option.some.injEq] at hw
+                rw [← hw]
+                exact hag.srcE ⟨w + immv.toBitVec.toNat / 4, h25⟩
           · simp only [h25, ↓reduceDIte] at hstep
             by_cases h50 : w + immv.toBitVec.toNat / 4 < 50
             · simp only [h50, ↓reduceDIte, Option.some.injEq, Prod.mk.injEq] at hstep
-              rcases hstep with ⟨rfl, rfl⟩
               have hlt : srcOff + (w + immv.toBitVec.toNat / 4) < stk.length := by
                 have := hag.stkLen; have := hag.srcOk; omega
-              refine stepFlatOp_sound (hint := .stk (srcOff + (w + immv.toBitVec.toNat / 4)))
-                (rf' := rf.set rd (stk[srcOff + (w + immv.toBitVec.toNat / 4)]'hlt)) (stk' := stk)
-                (Δ := [.fetch (b + BitVec.ofNat 32 off) sz,
-                  .load (kStkBase + BitVec.ofNat 32 (4 * (srcOff + (w +
-                    immv.toBitVec.toNat / 4)))) .W32])
-                halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
+              exact hLwStk rd _ hlt _ hstep.1.symm hstep.2.symm
                 (by simp [stepFlatOp, hop, MemExpr.eval, ConstExpr.interp!, hlt, haddr])
-                fun dm' hdm' => hcont _ stk dm'
-                  (hag.withReg rd _ _ fun _ hw => by
-                    simp only [SymVal.eval, SymBV32.eval, Option.some.injEq] at hw
-                    have hv := hag.srcO ⟨w + immv.toBitVec.toNat / 4 - 25, by omega⟩
-                    have hidx : srcOff + 25 + (w + immv.toBitVec.toNat / 4 - 25) =
-                        srcOff + (w + immv.toBitVec.toNat / 4) := by omega
-                    simp only [hidx] at hv; rw [← hw, hv]) hdm'
+                fun _ hw => by
+                  simp only [SymVal.eval, SymBV32.eval, Option.some.injEq] at hw
+                  have hv := hag.srcO ⟨w + immv.toBitVec.toNat / 4 - 25, by omega⟩
+                  have hidx : srcOff + 25 + (w + immv.toBitVec.toNat / 4 - 25) =
+                      srcOff + (w + immv.toBitVec.toNat / 4) := by omega
+                  simp only [hidx] at hv; rw [← hw, hv]
             · simp only [h50, ↓reduceDIte] at hstep
               by_cases h50eq : w + immv.toBitVec.toNat / 4 = 50
-              · have hb50 : (w + immv.toBitVec.toNat / 4 == 50) = true := by simp [h50eq]
-                rw [hb50] at hstep; simp only [↓reduceIte] at hstep
+              · rw [show (w + immv.toBitVec.toNat / 4 == 50) = true by simp [h50eq]] at hstep
+                simp only [↓reduceIte] at hstep
                 cases hd : st.dO4 with
                 | none => rw [hd] at hstep; cases hstep
                 | some e =>
                   rw [hd] at hstep; simp only [Option.some.injEq, Prod.mk.injEq] at hstep
-                  rcases hstep with ⟨rfl, rfl⟩; simp only [h50eq] at haddr
+                  simp only [h50eq] at haddr
                   have hlt : srcOff + 50 < stk.length := by
                     have := hag.stkLen; have := hag.srcOk; omega
-                  refine stepFlatOp_sound (hint := .stk (srcOff + 50))
-                    (rf' := rf.set rd (stk[srcOff + 50]'hlt)) (stk' := stk)
-                    (Δ := [.fetch (b + BitVec.ofNat 32 off) sz,
-                      .load (kStkBase + BitVec.ofNat 32 (4 * (srcOff + 50))) .W32])
-                    halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
+                  have hstEq : ({ regs := st.regs.set rd (.bv e), dO4 := some e, dstW :=
+                      st.dstW } : KSymState) = { st with regs := st.regs.set rd (.bv e) } := by
+                    cases st; dsimp only at hd; rw [hd]
+                  exact hLwStk rd 50 hlt (.bv e) (hstep.1.symm.trans hstEq) hstep.2.symm
                     (by simp [stepFlatOp, hop, MemExpr.eval, ConstExpr.interp!, hlt, haddr])
-                    fun dm' hdm' =>
-                      have hstEq : ({ regs := st.regs.set rd (.bv e), dO4 := some e, dstW :=
-                        st.dstW } : KSymState) =
-                          { st with regs := st.regs.set rd (.bv e) } := by
-                        cases st; dsimp only at hd; rw [hd]
-                      hcont _ stk dm' (hstEq ▸ hag.withReg rd _ _ fun _ hw => by
-                        simp only [SymVal.eval, Option.some.injEq] at hw
-                        rw [← hw]; exact hag.dO4Ok e hd) hdm'
-              · have hb50 : (w + immv.toBitVec.toNat / 4 == 50) = false := by simp [h50eq]
-                rw [hb50] at hstep; simp only [Bool.false_eq_true, ↓reduceIte] at hstep
+                    fun _ hw => by
+                      simp only [SymVal.eval, Option.some.injEq] at hw
+                      rw [← hw]; exact hag.dO4Ok e hd
+              · rw [show (w + immv.toBitVec.toNat / 4 == 50) = false by simp [h50eq]] at hstep
+                simp only [Bool.false_eq_true, ↓reduceIte] at hstep
                 by_cases h51eq : w + immv.toBitVec.toNat / 4 = 51
-                · have hb51 : (w + immv.toBitVec.toNat / 4 == 51) = true := by simp [h51eq]
-                  rw [hb51] at hstep
+                · rw [show (w + immv.toBitVec.toNat / 4 == 51) = true by simp [h51eq]] at hstep
                   simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
-                  rcases hstep with ⟨rfl, rfl⟩; rw [h51eq] at haddr
+                  rw [h51eq] at haddr
                   have hlt : srcOff + 51 < stk.length := by
                     have := hag.stkLen; have := hag.srcOk; omega
-                  refine stepFlatOp_sound (hint := .stk (srcOff + 51))
-                    (rf' := rf.set rd (stk[srcOff + 51]'hlt)) (stk' := stk)
-                    (Δ := [.fetch (b + BitVec.ofNat 32 off) sz,
-                      .load (kStkBase + BitVec.ofNat 32 (4 * (srcOff + 51))) .W32])
-                    halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
+                  exact hLwStk rd 51 hlt (.roPtr 0) hstep.1.symm hstep.2.symm
                     (by simp [stepFlatOp, hop, MemExpr.eval, ConstExpr.interp!, hlt, haddr])
-                    fun dm' hdm' => hcont _ stk dm'
-                      (hag.withReg rd _ _ fun _ hw => by
-                        simp only [SymVal.eval, Nat.add_zero, Option.some.injEq] at hw
-                        rw [← hw]; exact hag.rcPtrOk) hdm'
-                · have hb51 : (w + immv.toBitVec.toNat / 4 == 51) = false := by simp [h51eq]
-                  rw [hb51] at hstep; simp only [Bool.false_eq_true,
-                    ↓reduceIte] at hstep; cases hstep
+                    fun _ hw => by
+                      simp only [SymVal.eval, Nat.add_zero, Option.some.injEq] at hw
+                      rw [← hw]; exact hag.rcPtrOk
+                · rw [show (w + immv.toBitVec.toNat / 4 == 51) = false by simp [h51eq]] at hstep
+                  simp only [Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
         | roPtr w =>
           rw [h1] at hstep; dsimp only at hstep; have hr1 := hag.regsOk base _ (by rw [h1]; rfl)
           have haddr : rf.get base + immv.toBitVec.setWidth 32 =
               roBase + BitVec.ofNat 32 (4 * (2 * r + (w + immv.toBitVec.toNat / 4))) := by
             rw [hr1, himm32, BitVec.add_assoc, ← BitVec.ofNat_add]
             congr 1; apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat]
-            have hm : 4 * (2 * r + w) + immv.toBitVec.toNat =
-                4 * (2 * r + (w + immv.toBitVec.toNat / 4)) := by omega
-            rw [hm]
+            rw [show 4 * (2 * r + w) + immv.toBitVec.toNat =
+              4 * (2 * r + (w + immv.toBitVec.toNat / 4)) by omega]
           by_cases h0 : w + immv.toBitVec.toNat / 4 = 0
-          · have hb0 : (w + immv.toBitVec.toNat / 4 == 0) = true := by simp [h0]
-            rw [hb0] at hstep; simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
-            rcases hstep with ⟨rfl, rfl⟩; simp only [h0, Nat.add_zero] at haddr
-            have hlt : 2 * r < ro.length := by omega
-            dsimp only [evalKLeak] at hcont; rw [Nat.add_zero] at hcont
-            refine stepFlatOp_sound (hint := .ro (2 * r))
-              (rf' := rf.set rd (ro[2 * r]'hlt)) (stk' := stk)
-              (Δ := [.fetch (b + BitVec.ofNat 32 off) sz,
-                .load (roBase + BitVec.ofNat 32 (4 * (2 * r))) .W32])
-              halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-              (by simp [stepFlatOp, hop, MemExpr.eval, ConstExpr.interp!, hlt, haddr])
-              fun dm' hdm' => hcont _ stk dm'
-                (hag.withReg rd _ _ fun _ hw => by
-                  simp only [SymVal.eval, SymBV32.eval, Option.some.injEq] at hw; rw [← hw,
-                    hrcE]) hdm'
-          · have hb0 : (w + immv.toBitVec.toNat / 4 == 0) = false := by
-              simp only [beq_eq_false_iff_ne]; exact h0
-            rw [hb0] at hstep; simp only [Bool.false_eq_true, ↓reduceIte] at hstep
+          · rw [show (w + immv.toBitVec.toNat / 4 == 0) = true by simp [h0]] at hstep
+            simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
+            rw [h0] at haddr
+            exact hLwRo rd 0 (by omega) _ hstep.1.symm hstep.2.symm
+              (by simp [stepFlatOp, hop, MemExpr.eval, ConstExpr.interp!,
+                show 2 * r < ro.length by omega, haddr])
+              fun _ hw => by
+                simp only [SymVal.eval, SymBV32.eval, Option.some.injEq] at hw
+                rw [← hw]
+                exact hrcE
+          · rw [beq_false_of_ne h0] at hstep
+            simp only [Bool.false_eq_true, ↓reduceIte] at hstep
             by_cases h1eq : w + immv.toBitVec.toNat / 4 = 1
-            · have hb1 : (w + immv.toBitVec.toNat / 4 == 1) = true := by simp [h1eq]
-              rw [hb1] at hstep; simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
-              rcases hstep with ⟨rfl, rfl⟩; rw [h1eq] at haddr; have hlt : 2 * r + 1 < ro.length :=
-                by omega
-              refine stepFlatOp_sound (hint := .ro (2 * r + 1))
-                (rf' := rf.set rd (ro[2 * r + 1]'hlt)) (stk' := stk)
-                (Δ := [.fetch (b + BitVec.ofNat 32 off) sz,
-                  .load (roBase + BitVec.ofNat 32 (4 * (2 * r + 1))) .W32])
-                halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-                (by simp [stepFlatOp, hop, MemExpr.eval, ConstExpr.interp!, hlt, haddr])
-                fun dm' hdm' => hcont _ stk dm'
-                  (hag.withReg rd _ _ fun _ hw => by
-                    simp only [SymVal.eval, SymBV32.eval, Option.some.injEq] at hw; rw [← hw,
-                      hrcO]) hdm'
-            · have hb1 : (w + immv.toBitVec.toNat / 4 == 1) = false := by simp [h1eq]
-              rw [hb1] at hstep; simp only [Bool.false_eq_true, ↓reduceIte] at hstep
+            · rw [show (w + immv.toBitVec.toNat / 4 == 1) = true by simp [h1eq]] at hstep
+              simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
+              rw [h1eq] at haddr
+              exact hLwRo rd 1 (by omega) _ hstep.1.symm hstep.2.symm
+                (by simp [stepFlatOp, hop, MemExpr.eval, ConstExpr.interp!,
+                  show 2 * r + 1 < ro.length by omega, haddr])
+                fun _ hw => by
+                  simp only [SymVal.eval, SymBV32.eval, Option.some.injEq] at hw; rw [← hw, hrcO]
+            · rw [beq_false_of_ne h1eq] at hstep
+              simp only [Bool.false_eq_true, ↓reduceIte] at hstep
               by_cases h2eq : w + immv.toBitVec.toNat / 4 = 2
-              · have hb2 : (w + immv.toBitVec.toNat / 4 == 2) = true := by simp [h2eq]
-                rw [hb2] at hstep; simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
-                rcases hstep with ⟨rfl, rfl⟩; rw [h2eq] at haddr; have hlt :
-                  2 * r + 2 < ro.length := by omega
-                refine stepFlatOp_sound (hint := .ro (2 * r + 2))
-                  (rf' := rf.set rd (ro[2 * r + 2]'hlt)) (stk' := stk)
-                  (Δ := [.fetch (b + BitVec.ofNat 32 off) sz,
-                    .load (roBase + BitVec.ofNat 32 (4 * (2 * r + 2))) .W32])
-                  halB hfitB hoff halStk hfitStk halRo hfitRo hdec hmem
-                  (by simp [stepFlatOp, hop, MemExpr.eval, ConstExpr.interp!, hlt, haddr])
-                  fun dm' hdm' => hcont _ stk dm'
-                    (hag.withReg rd _ _ fun _ hw => by
-                      simp only [SymVal.eval, SymBV32.eval, Option.some.injEq] at hw
-                      rw [← hw, hrcN]) hdm'
-              · have hb2 : (w + immv.toBitVec.toNat / 4 == 2) = false := by simp [h2eq]
-                rw [hb2] at hstep; simp only [Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
+              · rw [show (w + immv.toBitVec.toNat / 4 == 2) = true by simp [h2eq]] at hstep
+                simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hstep
+                rw [h2eq] at haddr
+                exact hLwRo rd 2 (by omega) _ hstep.1.symm hstep.2.symm
+                  (by simp [stepFlatOp, hop, MemExpr.eval, ConstExpr.interp!,
+                    show 2 * r + 2 < ro.length by omega, haddr])
+                  fun _ hw => by
+                    simp only [SymVal.eval, SymBV32.eval, Option.some.injEq] at hw; rw [← hw, hrcN]
+              · rw [beq_false_of_ne h2eq] at hstep
+                simp only [Bool.false_eq_true, ↓reduceIte] at hstep; cases hstep
         | _ => rw [h1] at hstep; cases hstep
       · cases hstep
     | _ => simp [stepKRoundOp] at hstep

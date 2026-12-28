@@ -188,6 +188,112 @@ theorem keccak_startup_ready {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : Bio
   · rw [hstk1, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [hlen]),
       Option.getD_some, List.getElem_set_ne (by decide), List.getElem_set_self]
 
+private theorem keccak_cmd_prologue {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : BioSharedState}
+    {seedBuf mWords : List (BitVec 32)} {lastCyc totalCyc : BitVec 32}
+    {op inLen outWords : Nat} (clkStart : BitVec 30)
+    (hready : KeccakCmdReady isC1 core₀ sh₀ seedBuf lastCyc totalCyc)
+    (hopLt5 : op < 5) (hopNo4 : isC1 = true → op ≠ 4) (hin : inLen < 16384)
+    (hout : outWords < 32768) (hmLen : mWords.length = if isC1 = false ∧ op = 4 then 8 else 0) :
+    let cmd := kcEncodeCmd op inLen outWords
+    ∃ core₃ sh₃ stk₃ ops pcs,
+      KeccakStreamExec isC1 core₀ sh₀ core₃ sh₃ (cmd :: mWords) [] ops pcs ∧
+      core₃.trapped = false ∧ core₃.pendingWb = none ∧
+      core₃.pc = (if op = 2 ∧ 8192 ≤ inLen then kcPrfAbsPc isC1 else 0x00b4#32) ∧
+      core₃.regs.get .sp = kStkBase ∧ core₃.regs.get .s1 = BitVec.ofNat 32 inLen ∧
+      (sh₃.fifos.get (kcFifo isC1)).entries = [] ∧ KeccakImemLoaded isC1 sh₃.imems ∧
+      readBioWords (kcCid isC1) sh₃ kStkBase 244 = stk₃ ∧
+      sh₃.fifoEvents = sh₀.fifoEvents ∧
+      ∃ hbuf₃ : HasBiBuf stk₃ 8 (encodeCompState keccakZeroState),
+        stk₃[0]'(by rw [hbuf₃.stkLen]; decide) = kcCidBits isC1 ++ clkStart ∧
+        stk₃[1]'(by rw [hbuf₃.stkLen]; decide) = BitVec.ofNat 32 (kcRateLanes op) ∧
+        stk₃[2]'(by rw [hbuf₃.stkLen]; decide) = BitVec.ofNat 32 op ∧
+        stk₃[4]'(by rw [hbuf₃.stkLen]; decide) = BitVec.ofNat 32 outWords ∧
+        stk₃[7]'(by rw [hbuf₃.stkLen]; decide) = totalCyc ∧
+        (∀ j (hj : j < 8), stk₃[235 + j]'(by rw [hbuf₃.stkLen]; omega) =
+          seedBuf[j]'(by rw [hready.seedLen]; exact hj)) ∧
+        (∀ (hc : isC1 = false ∧ op = 4) j (hj : j < 8),
+          stk₃[115 + j]'(by rw [hbuf₃.stkLen]; omega) =
+            mWords[j]'(by simp [hmLen, hc, hj])) := by
+  intro cmd
+  let stk0 := readBioWords (kcCid isC1) sh₀ kStkBase 244
+  have hlen0 : stk0.length = 244 := by simp [stk0, readBioWords]
+  obtain ⟨c1, sh1, _, _, hPop, hnt1, hnp1, hpc1, hregs1, hemp1, him1, hstk1, _, hfev1⟩ :=
+    keccak_popCmd_exec cmd hready.notTrapped hready.noPending hready.atLoop hready.imemOk
+      hready.fifoEmpty
+  have hsp1 : c1.regs.get .sp = kStkBase := by
+    rw [hregs1]; simpa [BioRegs.get, BioRegs.set] using hready.spOk
+  have ha01 : c1.regs.get .a0 = cmd := by rw [hregs1]; simp [BioRegs.get, BioRegs.set]
+  obtain ⟨c2, sh2, _, hDisp, hnt2, hnp2, hsp2, him2, hfif2, _, hfev2, hBranch⟩ :=
+    keccak_dispatch_exec hlen0 hnt1 hnp1 hpc1 hsp1 ha01 him1 ((hstk1 244).trans rfl)
+  rw [kcEncodeCmd_op (by omega), kcEncodeCmd_inLen (by omega) hin,
+    kcEncodeCmd_outWords (by omega) hin hout] at hBranch
+  have hCond1 : ¬ (op ≥ 6 ∨ isC1 = true ∧ op = 4) := by
+    rintro (h | ⟨hc, h4⟩)
+    · omega
+    · exact hopNo4 hc h4
+  have hCond2 : ¬ (op = 5) := by omega
+  simp only [hCond1, hCond2, ↓reduceIte] at hBranch
+  obtain ⟨hpc2, ha12, hs12, hstk2⟩ := hBranch
+  let stk2 := ((stk0.set 2 (BitVec.ofNat 32 op)).set 4 (BitVec.ofNat 32 outWords)).set 1
+    (BitVec.ofNat 32 (kcRateLanes op))
+  have hlen2 : stk2.length = 244 := by simp [stk2, hlen0]
+  obtain ⟨c3, sh3, _, _, hPostClk, hnt3, hnp3, hpc3, hsp3, hs13, hemp3, him3, hstk3, hbuf3,
+      _, hfev3⟩ :=
+    keccak_postClk_exec (mWords := mWords) clkStart hlen2 hopLt5 hopNo4 hin hmLen
+      hnt2 hnp2 hpc2 hsp2 ha12 hs12
+      (by dsimp only [stk2]; rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
+            List.getElem_set_self])
+      him2 (by rw [hfif2]; exact hemp1) hstk2
+  let baseS := if isC1 = false ∧ op = 4 then
+      writeStkWords (stk2.set 0 (kcCidBits isC1 ++ clkStart)) 115 mWords
+    else stk2.set 0 (kcCidBits isC1 ++ clkStart)
+  have hlenB : baseS.length = 244 := by
+    dsimp only [baseS]; split <;> simp [writeStkWords_length, hlen2]
+  have hOut : ∀ k (hk : k < 244), k < 8 ∨ 235 ≤ k →
+      (applyCompZero baseS)[k]'(by rw [hbuf3.stkLen]; exact hk) =
+        (stk2.set 0 (kcCidBits isC1 ++ clkStart))[k]'(by simp [hlen2]; exact hk) := by
+    intro k hk hout
+    rw [applyCompZero_getElem_outside _ hlenB k (by rw [hlenB]; exact hk)
+      (hout.elim Or.inl fun h => Or.inr (by omega))]
+    dsimp only [baseS]
+    split
+    · rename_i hc
+      exact writeStkWords_getElem_outside _ 115 mWords k (by simp [hlen2]; exact hk)
+        (by simp [hmLen, hc]; omega)
+    · rfl
+  have htr := (hPop.trans hDisp).trans hPostClk
+  simp only [List.append_nil, List.nil_append, List.cons_append] at htr
+  refine ⟨c3, sh3, applyCompZero baseS, _, _, htr, hnt3, hnp3, hpc3, hsp3, hs13, hemp3, him3,
+    hstk3, hfev3.trans (hfev2.trans hfev1), hbuf3,
+    by rw [hOut 0 (by decide) (Or.inl (by decide)), List.getElem_set_self],
+    by rw [hOut 1 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
+       dsimp only [stk2]; rw [List.getElem_set_self],
+    by rw [hOut 2 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
+       dsimp only [stk2]
+       rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide), List.getElem_set_self],
+    by rw [hOut 4 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
+       dsimp only [stk2]; rw [List.getElem_set_ne (by decide), List.getElem_set_self],
+    by rw [hOut 7 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
+       dsimp only [stk2]
+       rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
+         List.getElem_set_ne (by decide)]
+       have htc := hready.totalCycOk
+       rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlen0]; decide),
+         Option.getD_some] at htc,
+    fun j hj => by
+      rw [hOut (235 + j) (by omega) (Or.inr (by omega)), List.getElem_set_ne (by omega)]
+      dsimp only [stk2]
+      rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
+        List.getElem_set_ne (by omega)]
+      have hs := hready.seedOk j hj
+      rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlen0]; omega),
+        Option.getD_some] at hs,
+    fun hc j hj => by
+      rw [applyCompZero_getElem_outside _ hlenB (115 + j) (by rw [hlenB]; omega)
+        (Or.inr (by omega))]
+      simp only [baseS, hc, and_self, ↓reduceIte]
+      exact writeStkWords_getElem_inside _ 115 mWords j (by simp_all) (by simp_all)⟩
+
 /-- Unified driver for standard sponge commands `op ∈ {0 (SHA3-256), 1 (SHA3-512), 2 (SHAKE256)}`
 with `inLen < 8192`, even `outWords ≤ 120`, and `op = 1 → 16 ≤ outWords`. -/
 theorem keccak_cmd_sponge {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -212,81 +318,11 @@ theorem keccak_cmd_sponge {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : BioSha
   have hopNe4 : op ≠ 4 := by omega
   have hrlPos : 1 ≤ kcRateLanes op := by rcases hop with rfl | rfl | rfl <;> decide
   have hrlLe : kcRateLanes op ≤ 25 := by rcases hop with rfl | rfl | rfl <;> decide
-  let stk0 := readBioWords (kcCid isC1) sh₀ kStkBase 244
-  have hlen0 : stk0.length = 244 := by simp [stk0, readBioWords]
-  obtain ⟨c1, sh1, _, _, hPop, hnt1, hnp1, hpc1, hregs1, hemp1, him1, hstk1, _, hfev1⟩ :=
-    keccak_popCmd_exec cmd hready.notTrapped hready.noPending hready.atLoop hready.imemOk
-      hready.fifoEmpty
-  have hsp1 : c1.regs.get .sp = kStkBase := by
-    rw [hregs1]; simpa [BioRegs.get, BioRegs.set] using hready.spOk
-  have ha01 : c1.regs.get .a0 = cmd := by rw [hregs1]; simp [BioRegs.get, BioRegs.set]
-  obtain ⟨c2, sh2, _, hDisp, hnt2, hnp2, hsp2, him2, hfif2, _, hfev2, hBranch⟩ :=
-    keccak_dispatch_exec hlen0 hnt1 hnp1 hpc1 hsp1 ha01 him1 ((hstk1 244).trans rfl)
-  rw [kcEncodeCmd_op (by omega), kcEncodeCmd_inLen (by omega) (by omega),
-    kcEncodeCmd_outWords (by omega) (by omega) (by omega)] at hBranch
-  have hCond1 : ¬ (op ≥ 6 ∨ isC1 = true ∧ op = 4) := by omega
-  have hCond2 : ¬ (op = 5) := by omega
-  simp only [hCond1, hCond2, ↓reduceIte] at hBranch
-  obtain ⟨hpc2, ha12, hs12, hstk2⟩ := hBranch
-  let stk2 := ((stk0.set 2 (BitVec.ofNat 32 op)).set 4 (BitVec.ofNat 32 outWords)).set 1
-    (BitVec.ofNat 32 (kcRateLanes op))
-  have hlen2 : stk2.length = 244 := by simp [stk2, hlen0]
-  obtain ⟨c3, sh3, _, _, hPostClk, hnt3, hnp3, hpc3, hsp3, hs13, hemp3, him3, hstk3, hbuf3,
-      _, hfev3⟩ :=
-    keccak_postClk_exec (mWords := []) clkStart hlen2 hopLt5 hopNo4 (by omega)
-      (by simp [hopNe4]) hnt2 hnp2 hpc2 hsp2 ha12 hs12
-      (by dsimp only [stk2]; rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-            List.getElem_set_self])
-      him2 (by rw [hfif2]; exact hemp1) hstk2
-  have hpc3' : c3.pc = 0x00b4#32 := by
-    have : ¬ (op = 2 ∧ 8192 ≤ inLen) := by omega
-    simpa [this] using hpc3
-  let stk3 := applyCompZero (if isC1 = false ∧ op = 4 then
-      writeStkWords (stk2.set 0 (kcCidBits isC1 ++ clkStart)) 115 []
-    else stk2.set 0 (kcCidBits isC1 ++ clkStart))
-  have hlen3 : stk3.length = 244 := hbuf3.stkLen
-  have hstk3_out : ∀ k (hk : k < 244), k < 8 ∨ 58 ≤ k →
-      stk3[k]'(by rw [hlen3]; exact hk) =
-        (stk2.set 0 (kcCidBits isC1 ++ clkStart))[k]'(by simp [hlen2]; exact hk) := by
-    intro k hk hout
-    have hif : (if isC1 = false ∧ op = 4 then
-        writeStkWords (stk2.set 0 (kcCidBits isC1 ++ clkStart)) 115 []
-      else stk2.set 0 (kcCidBits isC1 ++ clkStart)) =
-      stk2.set 0 (kcCidBits isC1 ++ clkStart) := by simp [hopNe4]
-    have hlenS : (stk2.set 0 (kcCidBits isC1 ++ clkStart)).length = 244 := by simp [hlen2]
-    change (applyCompZero _)[k]'_ = _
-    simp only [hif]
-    exact applyCompZero_getElem_outside _ hlenS k (by rw [hlenS]; exact hk) hout
-  have hstk3_0 : stk3[0]'(by rw [hlen3]; decide) = kcCidBits isC1 ++ clkStart := by
-    rw [hstk3_out 0 (by decide) (Or.inl (by decide)), List.getElem_set_self]
-  have hstk3_1 : stk3[1]'(by rw [hlen3]; decide) = BitVec.ofNat 32 (kcRateLanes op) := by
-    rw [hstk3_out 1 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
-    dsimp only [stk2]; rw [List.getElem_set_self]
-  have hstk3_2 : stk3[2]'(by rw [hlen3]; decide) = BitVec.ofNat 32 op := by
-    rw [hstk3_out 2 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
-    dsimp only [stk2]
-    rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide), List.getElem_set_self]
-  have hstk3_4 : stk3[4]'(by rw [hlen3]; decide) = BitVec.ofNat 32 outWords := by
-    rw [hstk3_out 4 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
-    dsimp only [stk2]; rw [List.getElem_set_ne (by decide), List.getElem_set_self]
-  have hstk3_7 : stk3[7]'(by rw [hlen3]; decide) = totalCyc := by
-    rw [hstk3_out 7 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
-    dsimp only [stk2]
-    rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-      List.getElem_set_ne (by decide)]
-    have htc := hready.totalCycOk
-    rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlen0]; decide),
-      Option.getD_some] at htc
-  have hstk3_seed : ∀ j (hj : j < 8), stk3[235 + j]'(by rw [hlen3]; omega) =
-      seedBuf[j]'(by rw [hready.seedLen]; exact hj) := by
-    intro j hj
-    rw [hstk3_out (235 + j) (by omega) (Or.inr (by omega)), List.getElem_set_ne (by omega)]
-    dsimp only [stk2]
-    rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-      List.getElem_set_ne (by omega)]
-    have hs := hready.seedOk j hj
-    rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlen0]; omega),
-      Option.getD_some] at hs
+  obtain ⟨c3, sh3, stk3, _, _, hPro, hnt3, hnp3, hpc3, hsp3, hs13, hemp3, him3, hstk3, hfev3,
+      hbuf3, hstk3_0, hstk3_1, hstk3_2, hstk3_4, hstk3_7, hstk3_seed, _⟩ :=
+    keccak_cmd_prologue (inLen := inLen) (outWords := outWords) (mWords := []) clkStart hready
+      hopLt5 hopNo4 (by omega) (by omega) (by simp [hopNe4])
+  have hpc3' : c3.pc = 0x00b4#32 := by simpa [show ¬ (op = 2 ∧ 8192 ≤ inLen) by omega] using hpc3
   obtain ⟨c4, sh4, stk4, _, _, hAbs, hnt4, hnp4, hpc4, hsp4, hemp4, him4, hstk4, hbuf4, hpres4,
       _, hfev4⟩ :=
     keccak_absorb_exec hopLt5 hopNo4 hrlPos hrlLe (by omega) hwsLen hnt3 hnp3 hpc3' hsp3 hs13
@@ -303,9 +339,9 @@ theorem keccak_cmd_sponge {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : BioSha
       ((hpres4 4 (by decide) (Or.inl (by decide))).trans hstk3_4) him5 hstk5
   obtain ⟨c7, sh7, _, _, hFl, hnt7, hnp7, hpc7, hsp7, hemp7, him7, hstk7, _, hfev7⟩ :=
     keccak_finishFlush_exec clkEnd hlen6 (by omega) hnt6 hnp6 hpc6 hsp6 h6_4 him6
-      (by rw [hfev6, hfev5, hfev4, hfev3, hfev2, hfev1]; exact hready.evCfg)
+      (by rw [hfev6, hfev5, hfev4, hfev3]; exact hready.evCfg)
       (by rw [hfif6, hfif5]; exact hemp4) hstk6
-  have htr := (((((hPop.trans hDisp).trans hPostClk).trans hAbs).trans hBr).trans hSqz).trans hFl
+  have htr := (((hPro.trans hAbs).trans hBr).trans hSqz).trans hFl
   simp only [List.append_nil, List.nil_append, List.cons_append] at htr
   rw [h6_out] at htr
   have h0Eq : stk6[0]'(by rw [hlen6]; decide) = kcCidBits isC1 ++ clkStart :=
@@ -317,7 +353,7 @@ theorem keccak_cmd_sponge {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : BioSha
   have houtLen : out.length = outWords :=
     bioSqueezeLoop_length (kcRateLanes op) (by omega) outWords _ hev
   refine ⟨c7, sh7, _, _, htr, ⟨hnt7, hnp7, hpc7, hsp7, him7,
-    by rw [hfev7, hfev6, hfev5, hfev4, hfev3, hfev2, hfev1]; exact hready.evCfg,
+    by rw [hfev7, hfev6, hfev5, hfev4, hfev3]; exact hready.evCfg,
     hemp7, by dsimp only [seed']; by_cases h1 : op = 1
               · simp [h1, houtLen]; have := h16 h1; omega
               · simp [h1, hready.seedLen],
@@ -411,107 +447,40 @@ theorem keccak_cmd_prfCached {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : Bio
       KeccakCmdReady isC1 core₁ sh₁ seedBuf delta (totalCyc + delta) := by
   intro out delta
   have hnonceLt : nonce.toNat < 256 := nonce.toBitVec.isLt
-  have hmod : (8192 + nonce.toNat) % 256 = nonce.toNat := by omega
   have hnonceEq : UInt8.ofNat ((8192 + nonce.toNat) % 256) = nonce := by
-    rw [hmod]; exact UInt8.ofNat_toNat
-  let cmd := kcEncodeCmd 2 (8192 + nonce.toNat) 32
-  let stk0 := readBioWords (kcCid isC1) sh₀ kStkBase 244
-  have hlen0 : stk0.length = 244 := by simp [stk0, readBioWords]
-  obtain ⟨c1, sh1, _, _, hPop, hnt1, hnp1, hpc1, hregs1, hemp1, him1, hstk1, _, hfev1⟩ :=
-    keccak_popCmd_exec cmd hready.notTrapped hready.noPending hready.atLoop hready.imemOk
-      hready.fifoEmpty
-  have hsp1 : c1.regs.get .sp = kStkBase := by
-    rw [hregs1]; simpa [BioRegs.get, BioRegs.set] using hready.spOk
-  have ha01 : c1.regs.get .a0 = cmd := by rw [hregs1]; simp [BioRegs.get, BioRegs.set]
-  obtain ⟨c2, sh2, _, hDisp, hnt2, hnp2, hsp2, him2, hfif2, _, hfev2, hBranch⟩ :=
-    keccak_dispatch_exec hlen0 hnt1 hnp1 hpc1 hsp1 ha01 him1 ((hstk1 244).trans rfl)
-  rw [kcEncodeCmd_op (by decide), kcEncodeCmd_inLen (by decide) (by omega),
-    kcEncodeCmd_outWords (by decide) (by omega) (by decide)] at hBranch
-  simp only [show ¬ ((2 : Nat) ≥ 6 ∨ isC1 = true ∧ 2 = 4) by cases isC1 <;> decide,
-    show ¬ ((2 : Nat) = 5) by decide, ↓reduceIte] at hBranch
-  obtain ⟨hpc2, ha12, hs12, hstk2⟩ := hBranch
-  let stk2 := ((stk0.set 2 2#32).set 4 32#32).set 1 17#32
-  have hlen2 : stk2.length = 244 := by simp [stk2, hlen0]
-  obtain ⟨c3, sh3, _, _, hPostClk, hnt3, hnp3, hpc3, hsp3, hs13, hemp3, him3, hstk3, hbuf3,
-      _, hfev3⟩ :=
-    keccak_postClk_exec (mWords := []) clkStart hlen2 (by decide) (fun _ => by decide) (by omega)
-      (by simp) hnt2 hnp2 hpc2 hsp2 ha12 hs12
-      (by dsimp only [stk2]; rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-            List.getElem_set_self])
-      him2 (by rw [hfif2]; exact hemp1) hstk2
+    rw [show (8192 + nonce.toNat) % 256 = nonce.toNat by omega]; exact UInt8.ofNat_toNat
+  obtain ⟨c3, sh3, stk3, _, _, hPro, hnt3, hnp3, hpc3, hsp3, hs13, hemp3, him3, hstk3, hfev3,
+      hbuf3, hstk3_0, hstk3_1, hstk3_2, hstk3_4, hstk3_7, hstk3_seed, _⟩ :=
+    keccak_cmd_prologue (op := 2) (inLen := 8192 + nonce.toNat) (outWords := 32) (mWords := [])
+      clkStart hready (by decide) (fun _ => by decide) (by omega) (by decide) (by simp)
   have hpc3' : c3.pc = kcPrfAbsPc isC1 := by
     simpa [show (2 : Nat) = 2 ∧ 8192 ≤ 8192 + nonce.toNat by omega] using hpc3
-  let stk3 := applyCompZero (if isC1 = false ∧ (2 : Nat) = 4 then
-      writeStkWords (stk2.set 0 (kcCidBits isC1 ++ clkStart)) 115 []
-    else stk2.set 0 (kcCidBits isC1 ++ clkStart))
-  have hlen3 : stk3.length = 244 := hbuf3.stkLen
-  have hstk3_out : ∀ k (hk : k < 244), k < 8 ∨ 58 ≤ k →
-      stk3[k]'(by rw [hlen3]; exact hk) =
-        (stk2.set 0 (kcCidBits isC1 ++ clkStart))[k]'(by simp [hlen2]; exact hk) := by
-    intro k hk hout
-    have hif : (if isC1 = false ∧ (2 : Nat) = 4 then
-        writeStkWords (stk2.set 0 (kcCidBits isC1 ++ clkStart)) 115 []
-      else stk2.set 0 (kcCidBits isC1 ++ clkStart)) =
-      stk2.set 0 (kcCidBits isC1 ++ clkStart) := by simp
-    have hlenS : (stk2.set 0 (kcCidBits isC1 ++ clkStart)).length = 244 := by simp [hlen2]
-    change (applyCompZero _)[k]'_ = _
-    simp only [hif]
-    exact applyCompZero_getElem_outside _ hlenS k (by rw [hlenS]; exact hk) hout
-  have hstk3_seed : ∀ j (hj : j < 8), stk3[235 + j]'(by rw [hlen3]; omega) =
-      seedBuf[j]'(by rw [hready.seedLen]; exact hj) := by
-    intro j hj
-    rw [hstk3_out (235 + j) (by omega) (Or.inr (by omega)), List.getElem_set_ne (by omega)]
-    dsimp only [stk2]
-    rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-      List.getElem_set_ne (by omega)]
-    have hs := hready.seedOk j hj
-    rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlen0]; omega),
-      Option.getD_some] at hs
   obtain ⟨c4, sh4, stk4, _, hPrf, hnt4, hnp4, hpc4, hsp4, him4, hstk4, hbuf4, hpres4,
       hfif4, _, hfev4⟩ :=
     keccak_prfCached_exec hready.seedLen hnt3 hnp3 hpc3' hsp3 hs13 him3 hstk3 hbuf3 hstk3_seed
   rw [hnonceEq] at hbuf4
-  have hstk4_1 : stk4[1]'(by rw [hbuf4.stkLen]; decide) = 17#32 := by
-    rw [hpres4 1 (by decide) (Or.inl (by decide)), hstk3_out 1 (by decide) (Or.inl (by decide)),
-      List.getElem_set_ne (by decide)]
-    dsimp only [stk2]; rw [List.getElem_set_self]
-  have hstk4_2 : stk4[2]'(by rw [hbuf4.stkLen]; decide) = 2#32 := by
-    rw [hpres4 2 (by decide) (Or.inl (by decide)), hstk3_out 2 (by decide) (Or.inl (by decide)),
-      List.getElem_set_ne (by decide)]
-    dsimp only [stk2]
-    rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide), List.getElem_set_self]
-  have hstk4_4 : stk4[4]'(by rw [hbuf4.stkLen]; decide) = 32#32 := by
-    rw [hpres4 4 (by decide) (Or.inl (by decide)), hstk3_out 4 (by decide) (Or.inl (by decide)),
-      List.getElem_set_ne (by decide)]
-    dsimp only [stk2]; rw [List.getElem_set_ne (by decide), List.getElem_set_self]
   obtain ⟨c5, sh5, stk5, _, hSqz, hnt5, hnp5, hpc5, hsp5, him5, hstk5, hlen5, h5_0, h5_4, h5_7,
       h5_out, h5_seed, hfif5, _, hfev5⟩ :=
     keccak_squeezeGen_exec (op := 2) (rateLanes := 17) (outWords := 32) (by decide) (by decide)
-      (by decide) rfl (by decide) hnt4 hnp4 hpc4 hsp4 hbuf4 hstk4_1 hstk4_2 hstk4_4 him4 hstk4
+      (by decide) rfl (by decide) hnt4 hnp4 hpc4 hsp4 hbuf4
+      ((hpres4 1 (by decide) (Or.inl (by decide))).trans hstk3_1)
+      ((hpres4 2 (by decide) (Or.inl (by decide))).trans hstk3_2)
+      ((hpres4 4 (by decide) (Or.inl (by decide))).trans hstk3_4) him4 hstk4
   obtain ⟨c6, sh6, _, _, hFl, hnt6, hnp6, hpc6, hsp6, hemp6, him6, hstk6, _, hfev6⟩ :=
     keccak_finishFlush_exec clkEnd hlen5 (by decide) hnt5 hnp5 hpc5 hsp5 h5_4 him5
-      (by rw [hfev5, hfev4, hfev3, hfev2, hfev1]; exact hready.evCfg)
+      (by rw [hfev5, hfev4, hfev3]; exact hready.evCfg)
       (by rw [hfif5, hfif4]; exact hemp3) hstk5
-  have htr := ((((hPop.trans hDisp).trans hPostClk).trans hPrf).trans hSqz).trans hFl
+  have htr := ((hPro.trans hPrf).trans hSqz).trans hFl
   simp only [List.append_nil, List.nil_append] at htr
   rw [h5_out] at htr
-  have h0Eq : stk5[0]'(by rw [hlen5]; decide) = kcCidBits isC1 ++ clkStart := by
-    rw [h5_0, hpres4 0 (by decide) (Or.inl (by decide)),
-      hstk3_out 0 (by decide) (Or.inl (by decide)), List.getElem_set_self]
-  have h7Eq : stk5[7]'(by rw [hlen5]; decide) = totalCyc := by
-    rw [h5_7, hpres4 7 (by decide) (Or.inl (by decide)),
-      hstk3_out 7 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
-    dsimp only [stk2]
-    rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-      List.getElem_set_ne (by decide)]
-    have htc := hready.totalCycOk
-    rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlen0]; decide),
-      Option.getD_some] at htc
+  have h0Eq : stk5[0]'(by rw [hlen5]; decide) = kcCidBits isC1 ++ clkStart :=
+    h5_0.trans ((hpres4 0 (by decide) (Or.inl (by decide))).trans hstk3_0)
+  have h7Eq : stk5[7]'(by rw [hlen5]; decide) = totalCyc :=
+    h5_7.trans ((hpres4 7 (by decide) (Or.inl (by decide))).trans hstk3_7)
   have hdeltaEq : (((kcCidBits isC1 ++ clkEnd) - stk5[0]'(by rw [hlen5]; decide)) <<< 2) >>> 2 =
       delta := by rw [h0Eq]; rfl
   refine ⟨c6, sh6, _, _, htr, bioPrfCached_eq_prfEta2 seedBuf hready.seedLen nonce,
-    ⟨hnt6, hnp6, hpc6, hsp6, him6, by
-      rw [hfev6, hfev5, hfev4, hfev3, hfev2, hfev1]; exact hready.evCfg,
+    ⟨hnt6, hnp6, hpc6, hsp6, him6, by rw [hfev6, hfev5, hfev4, hfev3]; exact hready.evCfg,
      hemp6, hready.seedLen, fun j hj => ?_, ?_, ?_⟩⟩
   · rw [hstk6, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [hlen5]; omega),
       Option.getD_some, List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]
@@ -540,65 +509,12 @@ theorem keccak_cmd_sampleNTT {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : Bio
         (kcEncodeCmd 3 (rho ++ [b0, b1]).length 128 :: ws) (packPolyU16 poly) ops pcs ∧
       KeccakCmdReady isC1 core₁ sh₁ ((packPolyU16 poly).drop 120) delta (totalCyc + delta) := by
   intro delta
-  let cmd := kcEncodeCmd 3 (rho ++ [b0, b1]).length 128
-  let stk0 := readBioWords (kcCid isC1) sh₀ kStkBase 244
-  have hlen0 : stk0.length = 244 := by simp [stk0, readBioWords]
-  obtain ⟨c1, sh1, _, _, hPop, hnt1, hnp1, hpc1, hregs1, hemp1, him1, hstk1, _, hfev1⟩ :=
-    keccak_popCmd_exec cmd hready.notTrapped hready.noPending hready.atLoop hready.imemOk
-      hready.fifoEmpty
-  have hsp1 : c1.regs.get .sp = kStkBase := by
-    rw [hregs1]; simpa [BioRegs.get, BioRegs.set] using hready.spOk
-  have ha01 : c1.regs.get .a0 = cmd := by rw [hregs1]; simp [BioRegs.get, BioRegs.set]
-  obtain ⟨c2, sh2, _, hDisp, hnt2, hnp2, hsp2, him2, hfif2, _, hfev2, hBranch⟩ :=
-    keccak_dispatch_exec hlen0 hnt1 hnp1 hpc1 hsp1 ha01 him1 ((hstk1 244).trans rfl)
-  rw [kcEncodeCmd_op (by decide), kcEncodeCmd_inLen (by decide) (by omega),
-    kcEncodeCmd_outWords (by decide) (by omega) (by decide)] at hBranch
-  simp only [show ¬ ((3 : Nat) ≥ 6 ∨ isC1 = true ∧ 3 = 4) by cases isC1 <;> decide,
-    show ¬ ((3 : Nat) = 5) by decide, ↓reduceIte] at hBranch
-  obtain ⟨hpc2, ha12, hs12, hstk2⟩ := hBranch
-  let stk2 := ((stk0.set 2 3#32).set 4 128#32).set 1 21#32
-  have hlen2 : stk2.length = 244 := by simp [stk2, hlen0]
-  obtain ⟨c3, sh3, _, _, hPostClk, hnt3, hnp3, hpc3, hsp3, hs13, hemp3, him3, hstk3, hbuf3,
-      _, hfev3⟩ :=
-    keccak_postClk_exec (mWords := []) clkStart hlen2 (by decide) (fun _ => by decide) (by omega)
-      (by simp) hnt2 hnp2 hpc2 hsp2 ha12 hs12
-      (by dsimp only [stk2]; rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-            List.getElem_set_self])
-      him2 (by rw [hfif2]; exact hemp1) hstk2
+  obtain ⟨c3, sh3, stk3, _, _, hPro, hnt3, hnp3, hpc3, hsp3, hs13, hemp3, him3, hstk3, hfev3,
+      hbuf3, hstk3_0, hstk3_1, hstk3_2, _, hstk3_7, _, _⟩ :=
+    keccak_cmd_prologue (op := 3) (inLen := (rho ++ [b0, b1]).length) (outWords := 128)
+      (mWords := []) clkStart hready (by decide) (fun _ => by decide) (by omega) (by decide)
+      (by simp)
   have hpc3' : c3.pc = 0x00b4#32 := by simp at hpc3; exact hpc3
-  let stk3 := applyCompZero (if isC1 = false ∧ (3 : Nat) = 4 then
-      writeStkWords (stk2.set 0 (kcCidBits isC1 ++ clkStart)) 115 []
-    else stk2.set 0 (kcCidBits isC1 ++ clkStart))
-  have hlen3 : stk3.length = 244 := hbuf3.stkLen
-  have hstk3_out : ∀ k (hk : k < 244), k < 8 ∨ 58 ≤ k →
-      stk3[k]'(by rw [hlen3]; exact hk) =
-        (stk2.set 0 (kcCidBits isC1 ++ clkStart))[k]'(by simp [hlen2]; exact hk) := by
-    intro k hk hout
-    have hif : (if isC1 = false ∧ (3 : Nat) = 4 then
-        writeStkWords (stk2.set 0 (kcCidBits isC1 ++ clkStart)) 115 []
-      else stk2.set 0 (kcCidBits isC1 ++ clkStart)) =
-      stk2.set 0 (kcCidBits isC1 ++ clkStart) := by simp
-    have hlenS : (stk2.set 0 (kcCidBits isC1 ++ clkStart)).length = 244 := by simp [hlen2]
-    change (applyCompZero _)[k]'_ = _
-    simp only [hif]
-    exact applyCompZero_getElem_outside _ hlenS k (by rw [hlenS]; exact hk) hout
-  have hstk3_0 : stk3[0]'(by rw [hlen3]; decide) = kcCidBits isC1 ++ clkStart := by
-    rw [hstk3_out 0 (by decide) (Or.inl (by decide)), List.getElem_set_self]
-  have hstk3_1 : stk3[1]'(by rw [hlen3]; decide) = 21#32 := by
-    rw [hstk3_out 1 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
-    dsimp only [stk2]; rw [List.getElem_set_self]
-  have hstk3_2 : stk3[2]'(by rw [hlen3]; decide) = 3#32 := by
-    rw [hstk3_out 2 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
-    dsimp only [stk2]
-    rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide), List.getElem_set_self]
-  have hstk3_7 : stk3[7]'(by rw [hlen3]; decide) = totalCyc := by
-    rw [hstk3_out 7 (by decide) (Or.inl (by decide)), List.getElem_set_ne (by decide)]
-    dsimp only [stk2]
-    rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-      List.getElem_set_ne (by decide)]
-    have htc := hready.totalCycOk
-    rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlen0]; decide),
-      Option.getD_some] at htc
   obtain ⟨c4, sh4, stk4, _, _, hAbs, hnt4, hnp4, hpc4, hsp4, hemp4, him4, hstk4, hbuf4, hpres4,
       _, hfev4⟩ :=
     keccak_absorb_exec (op := 3) (rateLanes := 21) (by decide) (fun _ => by decide) (by decide)
@@ -615,7 +531,7 @@ theorem keccak_cmd_sampleNTT {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : Bio
     keccak_sampNtt_exec hnt5 hnp5 hpc5' hsp5 him5 hstk5 hbuf4 hsamp'
   obtain ⟨c7, sh7, _, _, hFl, hnt7, hnp7, hpc7, hsp7, hemp7, him7, hstk7, _, hfev7⟩ :=
     keccak_finishFlush_exec clkEnd hlen6 (by decide) hnt6 hnp6 hpc6 hsp6 h6_4 him6
-      (by rw [hfev6, hfev5, hfev4, hfev3, hfev2, hfev1]; exact hready.evCfg)
+      (by rw [hfev6, hfev5, hfev4, hfev3]; exact hready.evCfg)
       (by rw [hfif6, hfif5]; exact hemp4) hstk6
   have houtEq : (stk6.drop 115).take 128 = packPolyU16 poly := by
     apply List.ext_getElem
@@ -623,7 +539,7 @@ theorem keccak_cmd_sampleNTT {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : Bio
     · intro k hk1 hk2
       simp only [List.getElem_take, List.getElem_drop]
       exact h6_pack k (by rw [packPolyU16_length] at hk2; exact hk2)
-  have htr := (((((hPop.trans hDisp).trans hPostClk).trans hAbs).trans hBr).trans hSamp).trans hFl
+  have htr := (((hPro.trans hAbs).trans hBr).trans hSamp).trans hFl
   simp only [List.append_nil, List.nil_append, List.cons_append] at htr
   rw [houtEq] at htr
   have h0Eq : stk6[0]'(by rw [hlen6]; decide) = kcCidBits isC1 ++ clkStart :=
@@ -633,7 +549,7 @@ theorem keccak_cmd_sampleNTT {isC1 : Bool} {core₀ : BioCoreState} {sh₀ : Bio
   have hdeltaEq : (((kcCidBits isC1 ++ clkEnd) - stk6[0]'(by rw [hlen6]; decide)) <<< 2) >>> 2 =
       delta := by rw [h0Eq]; rfl
   refine ⟨c7, sh7, _, _, htr, ⟨hnt7, hnp7, hpc7, hsp7, him7,
-    by rw [hfev7, hfev6, hfev5, hfev4, hfev3, hfev2, hfev1]; exact hready.evCfg,
+    by rw [hfev7, hfev6, hfev5, hfev4, hfev3]; exact hready.evCfg,
     hemp7, by simp [packPolyU16_length], fun j hj => ?_, ?_, ?_⟩⟩
   · rw [hstk7, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [hlen6]; omega),
       Option.getD_some, List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
@@ -665,75 +581,11 @@ theorem keccak_cmd_hThenG_c0 {core₀ : BioCoreState} {sh₀ : BioSharedState}
       wordsLEBytes gWords = sha3_512 (wordsLEBytes mWords ++ sha3_256 ek) ∧
       KeccakCmdReady false core₁ sh₁ ((gWords.drop 8).take 8) delta (totalCyc + delta) := by
   intro hWords gWords delta
-  let cmd := kcEncodeCmd 4 ek.length 16
-  let stk0 := readBioWords (kcCid false) sh₀ kStkBase 244
-  have hlen0 : stk0.length = 244 := by simp [stk0, readBioWords]
-  obtain ⟨c1, sh1, _, _, hPop, hnt1, hnp1, hpc1, hregs1, hemp1, him1, hstk1, _, hfev1⟩ :=
-    keccak_popCmd_exec cmd hready.notTrapped hready.noPending hready.atLoop hready.imemOk
-      hready.fifoEmpty
-  have hsp1 : c1.regs.get .sp = kStkBase := by
-    rw [hregs1]; simpa [BioRegs.get, BioRegs.set] using hready.spOk
-  have ha01 : c1.regs.get .a0 = cmd := by rw [hregs1]; simp [BioRegs.get, BioRegs.set]
-  obtain ⟨c2, sh2, _, hDisp, hnt2, hnp2, hsp2, him2, hfif2, _, hfev2, hBranch⟩ :=
-    keccak_dispatch_exec hlen0 hnt1 hnp1 hpc1 hsp1 ha01 him1 ((hstk1 244).trans rfl)
-  rw [kcEncodeCmd_op (by decide), kcEncodeCmd_inLen (by decide) (by omega),
-    kcEncodeCmd_outWords (by decide) (by omega) (by decide)] at hBranch
-  simp only [show ¬ ((4 : Nat) = 5) by decide, ↓reduceIte] at hBranch
-  obtain ⟨hpc2, ha12, hs12, hstk2⟩ := hBranch
-  let stk2 := ((stk0.set 2 4#32).set 4 16#32).set 1 17#32
-  have hlen2 : stk2.length = 244 := by simp [stk2, hlen0]
-  obtain ⟨c3, sh3, _, _, hPostClk, hnt3, hnp3, hpc3, hsp3, hs13, hemp3, him3, hstk3, hbuf3,
-      _, hfev3⟩ :=
-    keccak_postClk_exec (mWords := mWords) clkStart hlen2 (by decide) (by decide) (by omega)
-      (by simp [hmLen]) hnt2 hnp2 hpc2 hsp2 ha12 hs12
-      (by dsimp only [stk2]; rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-            List.getElem_set_self])
-      him2 (by rw [hfif2]; exact hemp1) hstk2
+  obtain ⟨c3, sh3, stk3, _, _, hPro, hnt3, hnp3, hpc3, hsp3, hs13, hemp3, him3, hstk3, hfev3,
+      hbuf3, hstk3_0, hstk3_1, hstk3_2, _, hstk3_7, _, hstk3_m⟩ :=
+    keccak_cmd_prologue (op := 4) (inLen := ek.length) (outWords := 16) (mWords := mWords)
+      clkStart hready (by decide) (by decide) (by omega) (by decide) (by simp [hmLen])
   have hpc3' : c3.pc = 0x00b4#32 := by simp at hpc3; exact hpc3
-  let stk3 := applyCompZero (if (false : Bool) = false ∧ (4 : Nat) = 4 then
-      writeStkWords (stk2.set 0 (kcCidBits false ++ clkStart)) 115 mWords
-    else stk2.set 0 (kcCidBits false ++ clkStart))
-  have hlen3 : stk3.length = 244 := hbuf3.stkLen
-  have hlenW : (writeStkWords (stk2.set 0 (kcCidBits false ++ clkStart)) 115 mWords).length = 244 :=
-    by
-    rw [writeStkWords_length]; simp [hlen2]
-  have hstk3_out : ∀ k (hk : k < 244), k < 8 ∨ 58 ≤ k →
-      stk3[k]'(by rw [hlen3]; exact hk) =
-        (writeStkWords (stk2.set 0 (kcCidBits false ++ clkStart)) 115 mWords)[k]'(by
-          rw [hlenW]; exact hk) := by
-    intro k hk hout
-    exact applyCompZero_getElem_outside _ hlenW k (by rw [hlenW]; exact hk) hout
-  have hstk3_0 : stk3[0]'(by rw [hlen3]; decide) = kcCidBits false ++ clkStart := by
-    rw [hstk3_out 0 (by decide) (Or.inl (by decide)),
-      writeStkWords_getElem_outside _ 115 mWords 0 (by simp [hlen2]) (Or.inl (by decide)),
-      List.getElem_set_self]
-  have hstk3_1 : stk3[1]'(by rw [hlen3]; decide) = 17#32 := by
-    rw [hstk3_out 1 (by decide) (Or.inl (by decide)),
-      writeStkWords_getElem_outside _ 115 mWords 1 (by simp [hlen2]) (Or.inl (by decide)),
-      List.getElem_set_ne (by decide)]
-    dsimp only [stk2]; rw [List.getElem_set_self]
-  have hstk3_2 : stk3[2]'(by rw [hlen3]; decide) = 4#32 := by
-    rw [hstk3_out 2 (by decide) (Or.inl (by decide)),
-      writeStkWords_getElem_outside _ 115 mWords 2 (by simp [hlen2]) (Or.inl (by decide)),
-      List.getElem_set_ne (by decide)]
-    dsimp only [stk2]
-    rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide), List.getElem_set_self]
-  have hstk3_7 : stk3[7]'(by rw [hlen3]; decide) = totalCyc := by
-    rw [hstk3_out 7 (by decide) (Or.inl (by decide)),
-      writeStkWords_getElem_outside _ 115 mWords 7 (by simp [hlen2]) (Or.inl (by decide)),
-      List.getElem_set_ne (by decide)]
-    dsimp only [stk2]
-    rw [List.getElem_set_ne (by decide), List.getElem_set_ne (by decide),
-      List.getElem_set_ne (by decide)]
-    have htc := hready.totalCycOk
-    rwa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hlen0]; decide),
-      Option.getD_some] at htc
-  have hstk3_m : ∀ j (hj : j < 8), stk3[115 + j]'(by rw [hlen3]; omega) =
-      mWords[j]'(by rw [hmLen]; exact hj) := by
-    intro j hj
-    rw [hstk3_out (115 + j) (by omega) (Or.inr (by omega)),
-      writeStkWords_getElem_inside _ 115 mWords j (by rw [hmLen]; exact hj)
-        (by simp [hlen2, hmLen])]
   obtain ⟨c4, sh4, stk4, _, _, hAbs, hnt4, hnp4, hpc4, hsp4, hemp4, him4, hstk4, hbuf4, hpres4,
       _, hfev4⟩ :=
     keccak_absorb_exec (isC1 := false) (op := 4) (rateLanes := 17) (by decide) (by decide)
@@ -746,13 +598,14 @@ theorem keccak_cmd_hThenG_c0 {core₀ : BioCoreState} {sh₀ : BioSharedState}
   obtain ⟨c6, sh6, stk6, _, hHg, hnt6, hnp6, hpc6, hsp6, him6, hstk6, hlen6, h6_0, h6_4, h6_7,
       h6_out, h6_seed, hfif6, _, hfev6⟩ :=
     keccak_hThenG_exec hmLen hnt5 hnp5 hpc5' hsp5 hbuf4
-      (fun j hj => (hpres4 (115 + j) (by omega) (Or.inr (by omega))).trans (hstk3_m j hj))
+      (fun j hj =>
+        (hpres4 (115 + j) (by omega) (Or.inr (by omega))).trans (hstk3_m ⟨rfl, rfl⟩ j hj))
       him5 hstk5
   obtain ⟨c7, sh7, _, _, hFl, hnt7, hnp7, hpc7, hsp7, hemp7, him7, hstk7, _, hfev7⟩ :=
     keccak_finishFlush_exec clkEnd hlen6 (by decide) hnt6 hnp6 hpc6 hsp6 h6_4 him6
-      (by rw [hfev6, hfev5, hfev4, hfev3, hfev2, hfev1]; exact hready.evCfg)
+      (by rw [hfev6, hfev5, hfev4, hfev3]; exact hready.evCfg)
       (by rw [hfif6, hfif5]; exact hemp4) hstk6
-  have htr := (((((hPop.trans hDisp).trans hPostClk).trans hAbs).trans hBr).trans hHg).trans hFl
+  have htr := (((hPro.trans hAbs).trans hBr).trans hHg).trans hFl
   simp only [List.append_nil, List.nil_append, List.cons_append] at htr
   rw [h6_out] at htr
   have h0Eq : stk6[0]'(by rw [hlen6]; decide) = kcCidBits false ++ clkStart :=
@@ -764,7 +617,7 @@ theorem keccak_cmd_hThenG_c0 {core₀ : BioCoreState} {sh₀ : BioSharedState}
   have hgLen : gWords.length = 16 := laneWords_length ..
   refine ⟨c7, sh7, _, _, htr, (bioHg_eq_sha3_512 mWords hmLen ek ekWords henc).2,
     ⟨hnt7, hnp7, hpc7, hsp7, him7,
-     by rw [hfev7, hfev6, hfev5, hfev4, hfev3, hfev2, hfev1]; exact hready.evCfg,
+     by rw [hfev7, hfev6, hfev5, hfev4, hfev3]; exact hready.evCfg,
      hemp7, by simp [hgLen], fun j hj => ?_, ?_, ?_⟩⟩
   · rw [hstk7, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simp [hlen6]; omega),
       Option.getD_some, List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),

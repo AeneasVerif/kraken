@@ -55,12 +55,8 @@ private theorem bioHalfwordsToWords_eq_packHalfwords :
       bioHalfwordsToWords hs = packHalfwordsToWords32 hs
   | [], _ => rfl
   | [_], h => by simp at h
-  | lo :: hi :: rest, h => by
-    simp only [bioHalfwordsToWords, packHalfwordsToWords32]
-    exact congrArg ((hi ++ lo) :: ·)
-      (bioHalfwordsToWords_eq_packHalfwords rest (by
-        simp at h
-        omega))
+  | lo :: hi :: rest, h =>
+    congrArg ((hi ++ lo) :: ·) (bioHalfwordsToWords_eq_packHalfwords rest (by simp at h; omega))
 
 theorem c0ImageWords_eq_imemWords :
     c0ImageWords = imemWordsOfImage p256_3core_c0 := by
@@ -76,16 +72,10 @@ theorem c0ImemLoaded_iff_imemMatches (im : Imem) :
 theorem ecdsa3_all3_imem_fit :
     (imemWordsOfImage p256_3core_c0).length ≤ 1024 ∧
     (imemWordsOfImage p256_3core_c1).length ≤ 1024 ∧
-    (imemWordsOfImage p256_3core_c2).length ≤ 1024 := by
-  refine ⟨?_, ?_, ?_⟩
-  · rw [← c0ImageWords_eq_imemWords, c0ImageWords_length]
-    decide
-  · change c1ImemWords.length ≤ 1024
-    rw [c1ImemWords_length]
-    decide
-  · change c2ImemWords.length ≤ 1024
-    rw [c2ImemWords_length]
-    decide
+    (imemWordsOfImage p256_3core_c2).length ≤ 1024 :=
+  ⟨by rw [← c0ImageWords_eq_imemWords, c0ImageWords_length]; decide,
+   by change c1ImemWords.length ≤ 1024; rw [c1ImemWords_length]; decide,
+   by change c2ImemWords.length ≤ 1024; rw [c2ImemWords_length]; decide⟩
 
 /-- Unified 3-core static `BLEP-001`, 4 KiB SRAM, `.rodata`, and daisy-chain protocol cert. -/
 theorem ecdsa3_stage2_static_cert :
@@ -151,17 +141,13 @@ private theorem feedP256Ecdsa3Inputs_props {inp : P256Ecdsa3Input} {bio0 : BioSy
     s.shared.imems = bio0.shared.imems ∧
     s.shared.extMem = bio0.shared.extMem ∧ s.shared.filter = bio0.shared.filter := by
   have hE := hR.2.2.2.1
-  have h0 := hostPushFifoWords_entries bio0 0 inp.1 (by
-    rw [hE 0, hI.1]
-    decide)
+  have h0 := hostPushFifoWords_entries bio0 0 inp.1 (by rw [hE 0, hI.1]; decide)
   let b1 := hostPushFifoWords bio0 0 inp.1
-  have h1 := hostPushFifoWords_entries b1 1 inp.2.1 (by
-    rw [h0.2.1 1 (by decide), hE 1, hI.2.1]
-    decide)
+  have h1 := hostPushFifoWords_entries b1 1 inp.2.1
+    (by rw [h0.2.1 1 (by decide), hE 1, hI.2.1]; decide)
   let b2 := hostPushFifoWords b1 1 inp.2.1
-  have h2 := hostPushFifoWords_entries b2 2 inp.2.2 (by
-    rw [h1.2.1 2 (by decide), h0.2.1 2 (by decide), hE 2, hI.2.2.1]
-    decide)
+  have h2 := hostPushFifoWords_entries b2 2 inp.2.2
+    (by rw [h1.2.1 2 (by decide), h0.2.1 2 (by decide), hE 2, hI.2.2.1]; decide)
   have hf0 := hostPushFifoWords_ext_filter bio0 0 inp.1
   have hf1 := hostPushFifoWords_ext_filter b1 1 inp.2.1
   have hf2 := hostPushFifoWords_ext_filter b2 2 inp.2.2
@@ -170,24 +156,26 @@ private theorem feedP256Ecdsa3Inputs_props {inp : P256Ecdsa3Input} {bio0 : BioSy
     intro b fid ws hne
     induction ws generalizing b with
     | nil => rfl
-    | cons w rest ih =>
+    | cons _ _ ih =>
       exact (ih _).trans (by simp [hostPushFifo, applyHostAction, Vec4.get_set_of_ne _ hne])
-  refine ⟨?_, ?_, ?_, ?_,
+  refine ⟨by
+      change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 0).entries = inp.1
+      rw [h2.2.1 0 (by decide), h1.2.1 0 (by decide), h0.1, hE 0]
+      rfl,
+    by
+      change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 1).entries = inp.2.1
+      rw [h2.2.1 1 (by decide), h1.1, h0.2.1 1 (by decide), hE 1]
+      rfl,
+    by
+      change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 2).entries = inp.2.2
+      rw [h2.1, h1.2.1 2 (by decide), h0.2.1 2 (by decide), hE 2]
+      rfl,
+    (hF3 b2 2 inp.2.2 (by decide)).trans
+      ((hF3 b1 1 inp.2.1 (by decide)).trans (hF3 bio0 0 inp.1 (by decide))),
     h2.2.2.1.trans (h1.2.2.1.trans h0.2.2.1),
     h2.2.2.2.1.trans (h1.2.2.2.1.trans h0.2.2.2.1),
     h2.2.2.2.2.trans (h1.2.2.2.2.trans h0.2.2.2.2),
     hf2.1.trans (hf1.1.trans hf0.1), hf2.2.1.trans (hf1.2.1.trans hf0.2.1)⟩
-  · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 0).entries = inp.1
-    rw [h2.2.1 0 (by decide), h1.2.1 0 (by decide), h0.1, hE 0]
-    rfl
-  · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 1).entries = inp.2.1
-    rw [h2.2.1 1 (by decide), h1.1, h0.2.1 1 (by decide), hE 1]
-    rfl
-  · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 2).entries = inp.2.2
-    rw [h2.1, h1.2.1 2 (by decide), h0.2.1 2 (by decide), hE 2]
-    rfl
-  · exact (hF3 b2 2 inp.2.2 (by decide)).trans
-      ((hF3 b1 1 inp.2.1 (by decide)).trans (hF3 bio0 0 inp.1 (by decide)))
 
 /-- **Full 3-Core Reset Startup Wave (`51` `.coreStep`-only events: 40 C0 + 5 C1 + 6 C2):**
 Composes `c0_startup_k_input_exec` + `c1_startup_to_wait_ev4` + `c2_startup_to_constN_push` on
@@ -251,19 +239,15 @@ theorem ecdsa3_3core_startup_wave_exec
     have hF0 : (s.shared.fifos.get 0).entries = inp.1 ++ [] := by simp [s, hF.1]
     obtain ⟨hIo0, hLoad0', hRd0⟩ := c0_startup_k_input_exec inp.1 c0Clks hI.1 h0len hload0
       (hSc ▸ hA0.2.1) (hSc ▸ hA0.2.2.1) (hSc ▸ hA0.1) hF0
-    let hne : inp.1 ≠ [] := fun h => by
-      have h0 := hI.1
-      rw [h] at h0
-      cases h0
-    let clkId := (BitVec.ofNat 2 0) ++ c0Clks[39]'(by omega)
+    let hne : inp.1 ≠ [] := fun h => by have h0 := hI.1; rw [h] at h0; cases h0
     let sc0 := s.cores.get 0
-    let sr0 := sc0.regs
     let c0' : BioCoreState :=
       { sc0 with
         pc := 0x0800#32
         regs :=
-          { sr0 with
-            X1 := 0x07fe#32, X2 := 0x0ee8#32, X10 := 0x0f08#32, X12 := 0#32, X13 := clkId } }
+          { sc0.regs with
+            X1 := 0x07fe#32, X2 := 0x0ee8#32, X10 := 0x0f08#32, X12 := 0#32
+            X13 := (BitVec.ofNat 2 0) ++ c0Clks[39]'(by omega) } }
     let sh0' : BioSharedState :=
       { s.shared with
         fifos := s.shared.fifos.set 0 { entries := [], lastRead := inp.1.getLast hne }
@@ -271,32 +255,33 @@ theorem ecdsa3_3core_startup_wave_exec
     let s1 : BioSystem := { s with cores := s.cores.set 0 c0', shared := sh0' }
     have hload1 : C1ImemLoaded s1.shared.imems := by
       change ImemMatchesImage (sh0'.imems.get 1) p256_3core_c1
-      rw [show sh0'.imems.get 1 = s.shared.imems.get 1 from
-        Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 1) _, hSim]
+      rw [Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 1), hSim]
       exact hIm0.2.1
-    have hIo1 := c1_startup_to_wait_ev4 (c := s1.cores.get 1) (sh := s1.shared)
-      a0 a1 a2 a3 a4 hload1
-      (by simp [s1, Vec4.get_set_of_ne, hSc, hA1.2.1])
+    have hIo1 := c1_startup_to_wait_ev4 (c := s1.cores.get 1) (sh := s1.shared) a0 a1 a2 a3 a4
+      hload1 (by simp [s1, Vec4.get_set_of_ne, hSc, hA1.2.1])
       (by simp [s1, Vec4.get_set_of_ne, hSc, hA1.2.2.1])
       (by simp [s1, Vec4.get_set_of_ne, hSc, hA1.1])
     let sc1 := s1.cores.get 1
-    let r1 := ((((sc1.regs.set .x2 0x1000#32).set .x2 0x0ed0#32).set .x10 16#32).set .x1 0x097c#32)
-    let c1' : BioCoreState := { sc1 with pc := 0x089c#32, regs := r1 }
+    let c1' : BioCoreState :=
+      { sc1 with
+        pc := 0x089c#32
+        regs := ((((sc1.regs.set .x2 0x1000#32).set .x2 0x0ed0#32).set
+          .x10 16#32).set .x1 0x097c#32) }
     let s2 : BioSystem := { s1 with cores := s1.cores.set 1 c1' }
     have hload2 : C2ImemLoaded s2.shared.imems := by
       change ImemMatchesImage (sh0'.imems.get 2) p256_3core_c2
-      rw [show sh0'.imems.get 2 = s.shared.imems.get 2 from
-        Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 2) _, hSim]
+      rw [Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 2), hSim]
       exact hIm0.2.2
-    have hIo2 := c2_startup_to_constN_push (c := s2.cores.get 2) (sh := s2.shared)
-      b0 b1 b2 b3 b4 b5 hload2
-      (by simp [s2, s1, Vec4.get_set_of_ne, hSc, hA2.2.1])
+    have hIo2 := c2_startup_to_constN_push (c := s2.cores.get 2) (sh := s2.shared) b0 b1 b2 b3 b4 b5
+      hload2 (by simp [s2, s1, Vec4.get_set_of_ne, hSc, hA2.2.1])
       (by simp [s2, s1, Vec4.get_set_of_ne, hSc, hA2.2.2.1])
       (by simp [s2, s1, Vec4.get_set_of_ne, hSc, hA2.1])
     let sc2 := s2.cores.get 2
-    let r2 := (((((sc2.regs.set .x2 0x1000#32).set .x2 0x0ea0#32).set
-        .x10 0x1000#32).set .x10 0x0a48#32).set .x12 8#32)
-    let c2' : BioCoreState := { sc2 with pc := 0x0866#32, regs := r2 }
+    let c2' : BioCoreState :=
+      { sc2 with
+        pc := 0x0866#32
+        regs := (((((sc2.regs.set .x2 0x1000#32).set .x2 0x0ea0#32).set
+          .x10 0x1000#32).set .x10 0x0a48#32).set .x12 8#32) }
     let s3 : BioSystem := { s2 with cores := s2.cores.set 2 c2' }
     refine ⟨s1, s2, s3, c0', c1', c2', sh0', _, hIo0, rfl, hIo1, rfl, hIo2, rfl,
       ⟨(c0ImemLoaded_iff_imemMatches _).mp hLoad0', hload1, hload2⟩,
@@ -312,17 +297,9 @@ theorem ecdsa3_3core_startup_wave_exec
       by simp [s3, c2', Vec4.get_set_same],
       by simp [s3, s2, s1, c2', sc2, Vec4.get_set_of_ne, Vec4.get_set_same, hSc, hA2.2.1],
       hRd0,
-      by
-        rw [hSe, hEn 0]
-        decide,
-      by
-        change s.coreEnabled.get 1 = true
-        rw [hSe, hEn 1]
-        decide,
-      by
-        change s.coreEnabled.get 2 = true
-        rw [hSe, hEn 2]
-        decide,
+      by rw [hSe, hEn 0]; decide,
+      by change s.coreEnabled.get 1 = true; rw [hSe, hEn 1]; decide,
+      by change s.coreEnabled.get 2 = true; rw [hSe, hEn 2]; decide,
       rfl, rfl, rfl⟩
   obtain ⟨s1a, s2a, s3a, c0a, c1a, c2a, sh0a, _, hIo0a, hs1a, hIo1a, hs2a, hIo2a, hs3a,
     hIm3a, hSt3a, hpc0, hnt0, hpc1, hnt1, hpc2, hnt2, hRd, he0a, he1a, he2a,
@@ -335,50 +312,35 @@ theorem ecdsa3_3core_startup_wave_exec
   let hw0b := coreIoExec_to_waveStep he0b hIo0b
   let hw1b := coreIoExec_to_waveStep he1b hIo1b
   let hw2b := coreIoExec_to_waveStep he2b hIo2b
-  have hSteps : BioSystemSteps
-      (ecdsa3StartupWaveEvs c0Clks [a0, a1, a2, a3, a4] [b0, b1, b2, b3, b4, b5])
-      (feedP256Ecdsa3Inputs inp₁ bio0) s3a := by
-    have h01 := bioSystemSteps_append hw0a.steps (by
-      rw [← hs1a]
-      exact hw1a.steps)
-    have h012 := bioSystemSteps_append h01 (by
-      rw [← hs2a]
-      exact hw2a.steps)
-    simpa [ecdsa3StartupWaveEvs, c12StartupWaveEvs, hw0a, hw1a, hw2a,
-      coreIoExec_to_waveStep, List.append_assoc, hs3a] using h012
-  have hPcsInit : AllCorePcsEq (feedP256Ecdsa3Inputs inp₁ bio0) (feedP256Ecdsa3Inputs inp₂ bio0) :=
-    fun cid => by
+  have hCt0 := coreIoExec_wave_pc_ct (fun _ => by
       rw [(feedP256Ecdsa3Inputs_props hI1 hR).2.2.2.2.1,
-        (feedP256Ecdsa3Inputs_props hI2 hR).2.2.2.2.1]
-  have hCt0 := coreIoExec_wave_pc_ct hPcsInit he0a he0b hIo0a hIo0b (hc0pa.trans hc0pb.symm)
-  have hCt1 := coreIoExec_wave_pc_ct (by
-    rw [hs1a, hs1b]
-    exact hCt0.2) he1a he1b hIo1a hIo1b (hc1pa.trans hc1pb.symm)
-  have hCt2 := coreIoExec_wave_pc_ct (by
-    rw [hs2a, hs2b]
-    exact hCt1.2) he2a he2b hIo2a hIo2b (hc2pa.trans hc2pb.symm)
-  have hCt12 : ∀ cid, corePcTrace cid s1a (hw1a.evs ++ hw2a.evs) =
-      corePcTrace cid s1b (hw1b.evs ++ hw2b.evs) := fun cid =>
-    corePcTrace_append_eq hw1a.steps hw1b.steps (hCt1.1 cid) (by
-      rw [← hs2a, ← hs2b]
-      exact hCt2.1 cid)
-  have hEvLen : (ecdsa3StartupWaveEvs c0Clks [a0, a1, a2, a3, a4] [b0, b1, b2, b3, b4, b5]).length =
-      51 := by simp [ecdsa3StartupWaveEvs, c12StartupWaveEvs, h0len]
-  have hEvCore : ∀ ev ∈ ecdsa3StartupWaveEvs c0Clks [a0, a1, a2, a3, a4] [b0, b1, b2, b3, b4, b5],
-      ∃ cid clk, ev = .coreStep cid clk := by
-    intro ev he
-    simp only [ecdsa3StartupWaveEvs, c12StartupWaveEvs, List.mem_append, List.mem_map] at he
-    rcases he with ⟨clk, _, rfl⟩ | ⟨clk, _, rfl⟩ | ⟨clk, _, rfl⟩
-    · exact ⟨0, clk, rfl⟩
-    · exact ⟨1, clk, rfl⟩
-    · exact ⟨2, clk, rfl⟩
-  refine ⟨hEvLen, hEvCore, ⟨s3a, hSteps, hIm3a, hSt3a, hpc0, hnt0, hpc1, hnt1, hpc2, hnt2, hRd⟩,
-    fun cid => ?_⟩
-  have hComb := corePcTrace_append_eq hw0a.steps hw0b.steps (hCt0.1 cid) (by
-    rw [← hs1a, ← hs1b]
-    exact hCt12 cid)
-  simpa [ecdsa3StartupWaveEvs, c12StartupWaveEvs, hw0a, hw1a, hw2a, hw0b, hw1b, hw2b,
-    coreIoExec_to_waveStep, List.append_assoc] using hComb
+        (feedP256Ecdsa3Inputs_props hI2 hR).2.2.2.2.1])
+    he0a he0b hIo0a hIo0b (hc0pa.trans hc0pb.symm)
+  have hCt1 := coreIoExec_wave_pc_ct (hs1a.symm ▸ hs1b.symm ▸ hCt0.2) he1a he1b hIo1a hIo1b
+    (hc1pa.trans hc1pb.symm)
+  have hCt2 := coreIoExec_wave_pc_ct (hs2a.symm ▸ hs2b.symm ▸ hCt1.2) he2a he2b hIo2a hIo2b
+    (hc2pa.trans hc2pb.symm)
+  refine ⟨by simp [ecdsa3StartupWaveEvs, c12StartupWaveEvs, h0len],
+    fun ev he => by
+      simp only [ecdsa3StartupWaveEvs, c12StartupWaveEvs, List.mem_append, List.mem_map] at he
+      rcases he with ⟨clk, _, rfl⟩ | ⟨clk, _, rfl⟩ | ⟨clk, _, rfl⟩
+      · exact ⟨0, clk, rfl⟩
+      · exact ⟨1, clk, rfl⟩
+      · exact ⟨2, clk, rfl⟩,
+    ⟨s3a, by
+      have h012 := bioSystemSteps_append (bioSystemSteps_append hw0a.steps (by
+        rw [← hs1a]; exact hw1a.steps)) (by rw [← hs2a]; exact hw2a.steps)
+      simpa [ecdsa3StartupWaveEvs, c12StartupWaveEvs, hw0a, hw1a, hw2a,
+        coreIoExec_to_waveStep, List.append_assoc, hs3a] using h012,
+      hIm3a, hSt3a, hpc0, hnt0, hpc1, hnt1, hpc2, hnt2, hRd⟩,
+    fun cid => by
+      have hComb := corePcTrace_append_eq hw0a.steps hw0b.steps (hCt0.1 cid)
+        (by
+          rw [← hs1a, ← hs1b]
+          exact corePcTrace_append_eq hw1a.steps hw1b.steps (hCt1.1 cid)
+            (by rw [← hs2a, ← hs2b]; exact hCt2.1 cid))
+      simpa [ecdsa3StartupWaveEvs, c12StartupWaveEvs, hw0a, hw1a, hw2a, hw0b, hw1b, hw2b,
+        coreIoExec_to_waveStep, List.append_assoc] using hComb⟩
 
 /-- **Real Binary 3-Core Kahn Event Handshakes (`C2→C0 ev0`, `C0→C1 ev4`, `C0→C2 ev2`):**
 Executes real linked-binary event-signal + event-wait pairs across Cores `0, 1, 2` on `BioSystem`,
@@ -422,68 +384,66 @@ theorem ecdsa3_kahn_event_handshakes
          P256Ecdsa3ImemsLoaded s'.shared.imems ∧ StateEq3 sys s') := by
   have hload0 : C0ImemLoaded (sys.shared.imems.get 0) :=
     (c0ImemLoaded_iff_imemMatches _).mpr hIm.1
-  refine ⟨fun hnt2 hnp2 hpc2 hnt0 hnp0 hpc0 hx13 c2a c2b c0a c0b c0c c0d => ?_,
-    fun hnt0 hnp0 hpc0 hnt1 hnp1 hpc1 hx10 c0a c0b c1a c1b c1c c1d => ?_,
-    fun hnt0 hnp0 hpc0 hnt2 hnp2 hpc2 c0a c0b c2a c2b c2c c2d => ?_⟩
-  · have hS2 := c2_signal_ev0_exec c2a c2b hIm.2.2 hnt2 hnp2 hpc2
-    let hw2 := coreIoExec_to_waveStep hen2 hS2
-    let sh1 : BioSharedState := { sys.shared with eventBits := sys.shared.eventBits ||| 1#24 }
-    let sc2 := sys.cores.get 2
+  have mkH : ∀ {cS cW : CoreId} {evMask : BitVec 24} {v32 pcS pcW : BitVec 32}
+      {sa sb wa wb wc wd : BitVec 30} {opsS opsW pcsS pcsW}
+      {cW' : BioCoreState} {sh2 : BioSharedState}
+      (hne : cS ≠ cW) (hcS3 : cS ≠ 3) (hcW3 : cW ≠ 3)
+      (heS : sys.coreEnabled.get cS = true) (heW : sys.coreEnabled.get cW = true),
+      let sh1 : BioSharedState := { sys.shared with eventBits := sys.shared.eventBits ||| evMask }
+      CoreIoExec cS (sys.cores.get cS) sys.shared [sa, sb]
+        { sys.cores.get cS with pc := pcS, regs := (sys.cores.get cS).regs.set .x13 v32 }
+        sh1 opsS pcsS →
+      CoreIoExec cW (sys.cores.get cW) sh1 [wa, wb, wc, wd] cW' sh2 opsW pcsW →
+      cW'.pc = pcW → sh2.imems = sys.shared.imems → sh2.fifos = sys.shared.fifos →
+      sh2.extMem = sys.shared.extMem → sh2.filter = sys.shared.filter →
+      ∃ s', BioSystemSteps
+        [.coreStep cS sa, .coreStep cS sb, .coreStep cW wa, .coreStep cW wb,
+         .coreStep cW wc, .coreStep cW wd] sys s' ∧
+        (s'.cores.get cS).pc = pcS ∧ (s'.cores.get cW).pc = pcW ∧
+        P256Ecdsa3ImemsLoaded s'.shared.imems ∧ StateEq3 sys s' := by
+    intro cS cW evMask v32 pcS pcW sa sb wa wb wc wd opsS opsW pcsS pcsW cW' sh2 hne hcS3 hcW3
+      heS heW sh1 hS hW hpcW him2 hf2 hext2 hflt2
     let s1 : BioSystem :=
       { sys with
-        cores := sys.cores.set 2 { sc2 with pc := 0x0886#32, regs := sc2.regs.set .x13 1#32 }
+        cores := sys.cores.set cS
+          { sys.cores.get cS with pc := pcS, regs := (sys.cores.get cS).regs.set .x13 v32 }
         shared := sh1 }
-    have hready0 : (1#32 &&& sh1.aggregatedEvents) ≠ 0#32 := by
-      simpa [sh1, eventBitMask24, eventBitMask32, applyBioIoOp] using
-        evSet_enables_evWait sys.shared ⟨0, by decide⟩
-    have hS0 := c0_wait_ev_exec (c := s1.cores.get 0) (sh := sh1) c0a c0b c0c c0d hload0
-      (by simp [s1, Vec4.get_set_of_ne, hnt0]) (by simp [s1, Vec4.get_set_of_ne, hnp0])
-      (by simp [s1, Vec4.get_set_of_ne, hpc0])
-      (Or.inr (by simpa [s1, Vec4.get_set_of_ne, hx13] using hready0))
-    let hw0 := coreIoExec_to_waveStep (sys := s1) (by exact hen0) hS0
-    refine ⟨_, bioSystemSteps_append hw2.steps hw0.steps,
-      by simp [s1, Vec4.get_set_of_ne, Vec4.get_set_same],
-      by simp [s1, Vec4.get_set_of_ne, Vec4.get_set_same],
-      hIm, ⟨by simp [s1, Vec4.get_set_of_ne], rfl, rfl, rfl, rfl, rfl⟩⟩
-  · have hS0 := (c0_signal_ev_exec c0a c0b hload0 hnt0 hnp0).1 hpc0
-    let hw0 := coreIoExec_to_waveStep hen0 hS0
-    let sh1 : BioSharedState := { sys.shared with eventBits := sys.shared.eventBits ||| 16#24 }
-    let sc0 := sys.cores.get 0
-    let s1 : BioSystem :=
-      { sys with
-        cores := sys.cores.set 0 { sc0 with pc := 0x0894#32, regs := sc0.regs.set .x13 16#32 }
-        shared := sh1 }
-    have hready1 : (16#32 &&& sh1.aggregatedEvents) ≠ 0#32 := by
-      simpa [sh1, eventBitMask24, eventBitMask32, applyBioIoOp] using
-        evSet_enables_evWait sys.shared ⟨4, by decide⟩
-    have hS1 := c1_wait_ev_exec (c := s1.cores.get 1) (sh := sh1) c1a c1b c1c c1d hIm.2.1
-      (by simp [s1, Vec4.get_set_of_ne, hnt1]) (by simp [s1, Vec4.get_set_of_ne, hnp1])
-      (by simp [s1, Vec4.get_set_of_ne, hpc1])
-      (Or.inr (by simpa [s1, Vec4.get_set_of_ne, hx10] using hready1))
-    let hw1 := coreIoExec_to_waveStep (sys := s1) (by exact hen1) hS1
-    refine ⟨_, bioSystemSteps_append hw0.steps hw1.steps,
-      by simp [s1, Vec4.get_set_of_ne, Vec4.get_set_same],
-      by simp [s1, Vec4.get_set_of_ne, Vec4.get_set_same],
-      hIm, ⟨by simp [s1, Vec4.get_set_of_ne], rfl, rfl, rfl, rfl, rfl⟩⟩
-  · have hS0 := (c0_signal_ev_exec c0a c0b hload0 hnt0 hnp0).2.2.2.2 hpc0
-    let hw0 := coreIoExec_to_waveStep hen0 hS0
-    let sh1 : BioSharedState := { sys.shared with eventBits := sys.shared.eventBits ||| 4#24 }
-    let sc0 := sys.cores.get 0
-    let s1 : BioSystem :=
-      { sys with
-        cores := sys.cores.set 0 { sc0 with pc := 0x0a10#32, regs := sc0.regs.set .x13 4#32 }
-        shared := sh1 }
-    have hready2 : (4#32 &&& sh1.aggregatedEvents) ≠ 0#32 := by
-      simpa [sh1, eventBitMask24, eventBitMask32, applyBioIoOp] using
-        evSet_enables_evWait sys.shared ⟨2, by decide⟩
-    have hS2 := c2_wait_ev2_exec (c := s1.cores.get 2) (sh := sh1) c2a c2b c2c c2d hIm.2.2
-      (by simp [s1, Vec4.get_set_of_ne, hnt2]) (by simp [s1, Vec4.get_set_of_ne, hnp2])
-      (by simp [s1, Vec4.get_set_of_ne, hpc2]) hready2
-    let hw2 := coreIoExec_to_waveStep (sys := s1) (by exact hen2) hS2
-    refine ⟨_, bioSystemSteps_append hw0.steps hw2.steps,
-      by simp [s1, Vec4.get_set_of_ne, Vec4.get_set_same],
-      by simp [s1, Vec4.get_set_same],
-      hIm, ⟨by simp [s1, Vec4.get_set_of_ne], rfl, rfl, rfl, rfl, rfl⟩⟩
+    have hW' : CoreIoExec cW (s1.cores.get cW) sh1 [wa, wb, wc, wd] cW' sh2 opsW pcsW := by
+      simpa [s1, Vec4.get_set_of_ne _ hne] using hW
+    exact ⟨_, bioSystemSteps_append (coreIoExec_to_waveStep heS hS).steps
+        (coreIoExec_to_waveStep (sys := s1) heW hW').steps,
+      by simp [s1, Vec4.get_set_of_ne _ hne.symm, Vec4.get_set_same],
+      by simp [s1, Vec4.get_set_same, hpcW],
+      him2.symm ▸ hIm,
+      ⟨by simp [s1, Vec4.get_set_of_ne _ hcS3, Vec4.get_set_of_ne _ hcW3],
+        rfl, congrArg (·.get 3) him2.symm, congrArg (·.get 3) hf2.symm, hext2.symm, hflt2.symm⟩⟩
+  refine ⟨fun hnt2 hnp2 hpc2 hnt0 hnp0 hpc0 hx13 c2a c2b c0a c0b c0c c0d =>
+      mkH (evMask := 1#24) (v32 := 1#32) (by decide) (by decide) (by decide) hen2 hen0
+        (c2_signal_ev0_exec c2a c2b hIm.2.2 hnt2 hnp2 hpc2)
+        (c0_wait_ev_exec (sh := { sys.shared with eventBits := sys.shared.eventBits ||| 1#24 })
+          c0a c0b c0c c0d hload0 hnt0 hnp0 hpc0
+          (Or.inr (by
+            simpa [hx13, eventBitMask24, eventBitMask32, applyBioIoOp] using
+              evSet_enables_evWait sys.shared ⟨0, by decide⟩)))
+        rfl rfl rfl rfl rfl,
+    fun hnt0 hnp0 hpc0 hnt1 hnp1 hpc1 hx10 c0a c0b c1a c1b c1c c1d =>
+      mkH (evMask := 16#24) (v32 := 16#32) (by decide) (by decide) (by decide) hen0 hen1
+        ((c0_signal_ev_exec c0a c0b hload0 hnt0 hnp0).1 hpc0)
+        (c1_wait_ev_exec (sh := { sys.shared with eventBits := sys.shared.eventBits ||| 16#24 })
+          c1a c1b c1c c1d hIm.2.1 hnt1 hnp1 hpc1
+          (Or.inr (by
+            simpa [hx10, eventBitMask24, eventBitMask32, applyBioIoOp] using
+              evSet_enables_evWait sys.shared ⟨4, by decide⟩)))
+        rfl rfl rfl rfl rfl,
+    fun hnt0 hnp0 hpc0 hnt2 hnp2 hpc2 c0a c0b c2a c2b c2c c2d =>
+      mkH (evMask := 4#24) (v32 := 4#32) (by decide) (by decide) (by decide) hen0 hen2
+        ((c0_signal_ev_exec c0a c0b hload0 hnt0 hnp0).2.2.2.2 hpc0)
+        (c2_wait_ev2_exec (sh := { sys.shared with eventBits := sys.shared.eventBits ||| 4#24 })
+          c2a c2b c2c c2d hIm.2.2 hnt2 hnp2 hpc2
+          (by
+            simpa [eventBitMask24, eventBitMask32, applyBioIoOp] using
+              evSet_enables_evWait sys.shared ⟨2, by decide⟩))
+        rfl rfl rfl rfl rfl⟩
 
 /-! ## 3. End-to-End P-256 ECDSA Cryptographic Correctness (`k·G`, FIPS 186-4, & `OnlineS`) -/
 

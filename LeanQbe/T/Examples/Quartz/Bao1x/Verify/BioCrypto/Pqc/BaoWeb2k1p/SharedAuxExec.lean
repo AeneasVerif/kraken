@@ -40,6 +40,34 @@ open Kraken.RISCV.CT
 open LeanQbe.T.Examples.BoringSsl.Ref.MlKem768
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
+
+local macro "sw32 " n:term "," m:term : term =>
+  `(show ($n : Int64).toBitVec.setWidth 32 = $m by decide)
+
+local macro "rg_get " h:term : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0])
+    first | done | exact $h)
+
+local macro "rg_same" : term =>
+  `(by
+    repeat (first
+      | rw [RegFile.get_set_same _ (by decide)]
+      | rw [RegFile.get_set_of_ne _ (by decide)]
+      | rw [RegFile.get_x0]))
+
+local macro "bi_masks" : term =>
+  `(by
+    repeat (first
+      | assumption
+      | refine hasBiMasks_set ?_ (by decide) (by decide) (by decide) (by decide)))
+
+local macro "pres5 " h:term "," r:term : term =>
+  `($h $r (by decide) (by decide) (by decide) (by decide) (by decide))
+
 @[expose] public section
 
 /-! ## 1. Sub-Image Slices & Pure Stack-Update Helpers -/
@@ -291,31 +319,8 @@ private theorem setComp12_getElem (s0 : List (BitVec 32)) (hlen : s0.length = 24
          j = 20 ∨ j = 45 ∨ j = 25 ∨ j = 50 ∨ j = 28 ∨ j = 53 then 0xffffffff#32
       else s0[j]'(by rw [hlen]; exact hj) := by
   unfold setComp12
-  by_cases h53 : j = 53; · subst h53; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h53)]
-  by_cases h28 : j = 28; · subst h28; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h28)]
-  by_cases h50 : j = 50; · subst h50; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h50)]
-  by_cases h25 : j = 25; · subst h25; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h25)]
-  by_cases h45 : j = 45; · subst h45; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h45)]
-  by_cases h20 : j = 20; · subst h20; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h20)]
-  by_cases h41 : j = 41; · subst h41; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h41)]
-  by_cases h16 : j = 16; · subst h16; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h16)]
-  by_cases h35 : j = 35; · subst h35; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h35)]
-  by_cases h10 : j = 10; · subst h10; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h10)]
-  by_cases h34 : j = 34; · subst h34; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h34)]
-  by_cases h9 : j = 9; · subst h9; simp [List.getElem_set_self]
-  rw [List.getElem_set_ne (Ne.symm h9)]
-  simp [h9, h34, h10, h35, h16, h41, h20, h45, h25, h50, h28, h53]
+  simp only [List.getElem_set]
+  grind
 
 theorem applyCompZero_hasBiBuf (stk : List (BitVec 32)) (hlen : stk.length = 244) :
     HasBiBuf (applyCompZero stk) 8 (encodeCompState keccakZeroState) := by
@@ -422,8 +427,8 @@ theorem resetState_ct {img : ByteArray} {auxBase roBase : BitVec 32} {rf : RegFi
     let rf0 := (rf.set .a0 (kStkBase + 32#32)).set .a1 (kStkBase + 232#32)
     have hInit : evalAluBlock resetStateImg b 2 0 rf =
         some (4, rf0, [.fetch (b + 0#32) 2, .fetch (b + 2#32) 2]) := by
-      have hi32 : (32 : Int64).toBitVec.setWidth 32 = 32#32 := by decide
-      have hi232 : (232 : Int64).toBitVec.setWidth 32 = 232#32 := by decide
+      have hi32 := sw32 32, 32#32
+      have hi232 := sw32 232, 232#32
       cases rf; dsimp only [RegFile.get] at hsp; subst hsp
       simp +decide only [evalAluBlock, ↓reduceIte, hf0, hf1, stepFlatOp, ConstExpr.interp!,
         hi32, hi232, RegFile.get, RegFile.set, List.cons_append, List.nil_append, rf0]
@@ -504,13 +509,13 @@ theorem resetState_ct {img : ByteArray} {auxBase roBase : BitVec 32} {rf : RegFi
                 (((((s.set 9 0xffffffff#32).set 34 0xffffffff#32).set 10 0xffffffff#32).set
                 35 0xffffffff#32).set 16 0xffffffff#32).set 41 0xffffffff#32, tailA) := by
           intro s hs
-          have hm1 : (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 := by decide
-          have h36 : (36 : Int64).toBitVec.setWidth 32 = 36#32 := by decide
-          have h136 : (136 : Int64).toBitVec.setWidth 32 = 136#32 := by decide
-          have h40 : (40 : Int64).toBitVec.setWidth 32 = 40#32 := by decide
-          have h140 : (140 : Int64).toBitVec.setWidth 32 = 140#32 := by decide
-          have h64 : (64 : Int64).toBitVec.setWidth 32 = 64#32 := by decide
-          have h164 : (164 : Int64).toBitVec.setWidth 32 = 164#32 := by decide
+          have hm1 := sw32 -1, 0xffffffff#32
+          have h36 := sw32 36, 36#32
+          have h136 := sw32 136, 136#32
+          have h40 := sw32 40, 40#32
+          have h140 := sw32 140, 140#32
+          have h64 := sw32 64, 64#32
+          have h164 := sw32 164, 164#32
           cases rfE; dsimp only [RegFile.get] at hspE; subst hspE
           simp +decide only [evalAutoBlock, ↓reduceIte, hfT0, hfT1, hfT2, hfT3, hfT4, hfT5, hfT6,
             stepFlatOp, hHintA, MemExpr.eval, ConstExpr.interp!, hm1, h36, h136, h40, h140, h64,
@@ -522,12 +527,12 @@ theorem resetState_ct {img : ByteArray} {auxBase roBase : BitVec 32} {rf : RegFi
                 (((((s.set 20 0xffffffff#32).set 45 0xffffffff#32).set 25 0xffffffff#32).set
                 50 0xffffffff#32).set 28 0xffffffff#32).set 53 0xffffffff#32, tailB) := by
           intro s hs
-          have h80 : (80 : Int64).toBitVec.setWidth 32 = 80#32 := by decide
-          have h180 : (180 : Int64).toBitVec.setWidth 32 = 180#32 := by decide
-          have h100 : (100 : Int64).toBitVec.setWidth 32 = 100#32 := by decide
-          have h200 : (200 : Int64).toBitVec.setWidth 32 = 200#32 := by decide
-          have h112 : (112 : Int64).toBitVec.setWidth 32 = 112#32 := by decide
-          have h212 : (212 : Int64).toBitVec.setWidth 32 = 212#32 := by decide
+          have h80 := sw32 80, 80#32
+          have h180 := sw32 180, 180#32
+          have h100 := sw32 100, 100#32
+          have h200 := sw32 200, 200#32
+          have h112 := sw32 112, 112#32
+          have h212 := sw32 212, 212#32
           cases rfE; dsimp only [RegFile.get] at hspE; subst hspE
           simp +decide only [evalAutoBlock, ↓reduceIte, hfT7, hfT8, hfT9, hfT10, hfT11, hfT12,
             stepFlatOp, hHintB, MemExpr.eval, ConstExpr.interp!, h80, h180, h100, h200, h112, h212,
@@ -565,8 +570,8 @@ theorem resetState_ct {img : ByteArray} {auxBase roBase : BitVec 32} {rf : RegFi
         have h2 : evalAutoBlock resetStateImg b kStkBase roBase hHint2 2 0 4
             rfC (zeroStkRange stk 8 k) ro =
             some (12, rfN, (zeroStkRange stk 8 k).set idx 0#32, Δstep) := by
-          have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-          have hi4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
+          have hi0 := sw32 0, 0#32
+          have hi4 := sw32 4, 4#32
           have hAddr0 : rfC.get .a0 + 0#32 = kStkBase + BitVec.ofNat 32 (4 * idx) := by
             rw [BitVec.add_zero, ha0C]
           have hAddr4 : rfC.get .a0 + 4#32 = kStkBase + BitVec.ofNat 32 (4 * (idx + 1)) := by
@@ -586,9 +591,8 @@ theorem resetState_ct {img : ByteArray} {auxBase roBase : BitVec 32} {rf : RegFi
           (fun _ => by rw [hBack]; exact even_add_const b 4 halB (by omega) (by decide)) ?_
         dsimp only
         have ha0N : rfN.get .a0 = kStkBase + BitVec.ofNat 32 (4 * (idx + 1)) :=
-          RegFile.get_set_same _ (by decide) _
-        have ha1N : rfN.get .a1 = kStkBase + 232#32 := by
-          dsimp only [rfN]; rw [RegFile.get_set_of_ne _ (by decide)]; exact ha1C
+          rg_same
+        have ha1N : rfN.get .a1 = kStkBase + 232#32 := rg_get ha1C
         have hstkNext : (zeroStkRange stk 8 k).set idx 0#32 = zeroStkRange stk 8 (50 - rem') := by
           have hstepZ : ∀ (s : List (BitVec 32)) (a n : Nat),
               (zeroStkRange s a n).set (a + n) 0#32 = zeroStkRange s a (n + 1) := by
@@ -636,10 +640,8 @@ theorem resetState_ct {img : ByteArray} {auxBase roBase : BitVec 32} {rf : RegFi
             by dsimp only [rfN]; rw [RegFile.get_set_of_ne _ hr0.symm]; exact hfrC r hr0 hr1)
           (hstkNext ▸ hdmN)
     have hL0 := hLoop 50 (Nat.le_refl 50) rf0 dm
-      (by
-        dsimp only [rf0]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_same _ (by decide)])
-      (by dsimp only [rf0]; rw [RegFile.get_set_same _ (by decide)])
+      (rg_same)
+      (rg_same)
       (fun r hr0 hr1 => by
         dsimp only [rf0]; rw [RegFile.get_set_of_ne _ hr1.symm, RegFile.get_set_of_ne _ hr0.symm])
       hmem
@@ -709,9 +711,9 @@ theorem saveSeedR_ct {img : ByteArray} {auxBase roBase : BitVec 32} {rf : RegFil
       (kStkBase + 972#32)
     have hInit : evalAluBlock saveSeedRImg b 3 0 rf =
         some (8, rf0, [.fetch (b + 0#32) 2, .fetch (b + 2#32) 2, .fetch (b + 4#32) 4]) := by
-      have hi492 : (492 : Int64).toBitVec.setWidth 32 = 492#32 := by decide
-      have hi940 : (940 : Int64).toBitVec.setWidth 32 = 940#32 := by decide
-      have hi32 : (32 : Int64).toBitVec.setWidth 32 = 32#32 := by decide
+      have hi492 := sw32 492, 492#32
+      have hi940 := sw32 940, 940#32
+      have hi32 := sw32 32, 32#32
       have h972 : (kStkBase + 940#32) + 32#32 = kStkBase + 972#32 := by decide
       cases rf; dsimp only [RegFile.get] at hsp; subst hsp
       simp +decide only [evalAluBlock, ↓reduceIte, hf0, hf1, hf2, stepFlatOp, ConstExpr.interp!,
@@ -773,8 +775,8 @@ theorem saveSeedR_ct {img : ByteArray} {auxBase roBase : BitVec 32} {rf : RegFil
            .fetch (b + 12#32) 2, .fetch (b + 14#32) 2]
         have h4 : evalAutoBlock saveSeedRImg b kStkBase roBase hHint4 4 0 8 rfC stkC ro =
             some (16, rfN, stkC.set dIdx v, Δstep) := by
-          have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-          have hi4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
+          have hi0 := sw32 0, 0#32
+          have hi4 := sw32 4, 4#32
           have hA0 : rfC.get .a0 + 0#32 = kStkBase + BitVec.ofNat 32 (4 * sIdx) := by
             rw [BitVec.add_zero, ha0C]
           have hA1 : rfC.get .a1 + 0#32 = kStkBase + BitVec.ofNat 32 (4 * dIdx) := by
@@ -799,15 +801,10 @@ theorem saveSeedR_ct {img : ByteArray} {auxBase roBase : BitVec 32} {rf : RegFil
         refine stepReloc_bne halB hfitB (by rw [hsz]; decide) hf7
           (fun _ => by rw [hBack]; exact even_add_const b 8 halB (by omega) (by decide)) ?_
         dsimp only
-        have ha0N : rfN.get .a0 = kStkBase + BitVec.ofNat 32 (4 * (sIdx + 1)) := by
-          dsimp only [rfN]; rw [RegFile.get_set_of_ne _ (by decide),
-            RegFile.get_set_same _ (by decide)]
+        have ha0N : rfN.get .a0 = kStkBase + BitVec.ofNat 32 (4 * (sIdx + 1)) := rg_same
         have ha1N : rfN.get .a1 = kStkBase + BitVec.ofNat 32 (4 * (dIdx + 1)) :=
-          RegFile.get_set_same _ (by decide) _
-        have ha2N : rfN.get .a2 = kStkBase + 972#32 := by
-          dsimp only [rfN]
-          rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-            RegFile.get_set_of_ne _ (by decide)]; exact ha2C
+          rg_same
+        have ha2N : rfN.get .a2 = kStkBase + 972#32 := rg_get ha2C
         have hstkNext : stkC.set dIdx v = copyStkRange stk 123 235 (8 - rem') := by
           have hstepC : ∀ (s : List (BitVec 32)) (a b n : Nat),
               (copyStkRange s a b n).set (b + n) ((copyStkRange s a b n).getD (a + n) 0#32) =
@@ -865,11 +862,9 @@ theorem saveSeedR_ct {img : ByteArray} {auxBase roBase : BitVec 32} {rf : RegFil
               RegFile.get_set_of_ne _ hr5.symm]; exact hfrC r hr0 hr1 hr2 hr5)
           (hstkNext ▸ hdmN)
     have hL0 := hLoop 8 (Nat.le_refl 8) rf0 dm
-      (by dsimp only [rf0]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)])
-      (by dsimp only [rf0]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_same _ (by decide)])
-      (by dsimp only [rf0]; rw [RegFile.get_set_same _ (by decide)])
+      (rg_same)
+      (rg_same)
+      (rg_same)
       (fun r hr0 hr1 hr2 _ => by
         dsimp only [rf0]; rw [RegFile.get_set_of_ne _ hr2.symm, RegFile.get_set_of_ne _ hr1.symm,
           RegFile.get_set_of_ne _ hr0.symm]) hmem
@@ -951,7 +946,7 @@ theorem permInit_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState} {
         (dm1 =⋆ Eq (words32Mem kStkBase (stk.set 6 (rf.get .ra))) ⋆
           Eq (words32Mem roBase sharedRodataWords) ⋆ R))
       ⟨⟨{ regs := rf, dmem := dm, csrs := csrs }, pcOf32 (b + 0#32)⟩, tr⟩ := by
-    have hhi24 : (24 : Int64).toBitVec.setWidth 32 = 24#32 := by decide
+    have hhi24 := sw32 24, 24#32
     have h1Eval : evalAutoBlock permInitImg b kStkBase roBase (fun _ _ => .stk 6) 1 0 0
         rf stk sharedRodataWords =
         some (2, rf, stk.set 6 (rf.get .ra), [.fetch (b + 0#32) 2,
@@ -964,7 +959,7 @@ theorem permInit_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState} {
     refine evalAutoBlock_sound halB hfitB (by decide) (by rw [hbuf.stkLen]; decide) halRo hfitRo
       hmem h1Eval fun dm1 hdm1 => ?_
     have htgt : b + 2#32 + (442 : Int64).toBitVec.setWidth 32 = coreBase + 0x0f4#32 := by
-      have hi442 : (442 : Int64).toBitVec.setWidth 32 = 442#32 := by decide
+      have hi442 := sw32 442, 442#32
       rw [hi442]; dsimp only [b, coreBase]
       rw [BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc]; rfl
     refine stepReloc_jal halB hfitB (by rw [hszP]; decide) hf1
@@ -1002,7 +997,7 @@ theorem permInit_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState} {
        tr ++ [.fetch (b + 0#32) 2, .store (kStkBase + 24#32) .W32, .fetch (b + 2#32) 2, .jump]⟩ :=
          by
     refine keccakF1600_ct halCore hfitCore hfitRo
-      (by rw [RegFile.get_set_of_ne _ (by decide)]; exact hsp)
+      (rg_get hsp)
       (by rw [hret1]; exact even_add_const b 4 halB (by omega) (by decide))
       hbuf1 hdm1 fun rf2 stk2 dm2 hbuf2 _ hsp2 hs02 hs12 hpres2 hdm2 => ?_
     rw [hret1]
@@ -1032,10 +1027,10 @@ theorem permInit_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState} {
         4 0 4 rf2 stk2 sharedRodataWords = some (18, rf3, stk2, tail4) := by
       have hlen2 := hbuf2.stkLen
       have h6 : stk2[6]'(by rw [hlen2]; omega) = rf.get .ra := h6eq
-      have hi32 : (32 : Int64).toBitVec.setWidth 32 = 32#32 := by decide
-      have hi289 : (289 : Int64).toBitVec.setWidth 32 = 289#32 := by decide
-      have hi262 : (262 : Int64).toBitVec.setWidth 32 = 262#32 := by decide
-      have hi24 : (24 : Int64).toBitVec.setWidth 32 = 24#32 := by decide
+      have hi32 := sw32 32, 32#32
+      have hi289 := sw32 289, 289#32
+      have hi262 := sw32 262, 262#32
+      have hi24 := sw32 24, 24#32
       have hgpEq : (289#32 <<< 12) + 262#32 = 0x00121106#32 := by decide
       cases rf2; dsimp only [RegFile.get] at hsp2; subst hsp2
       simp +decide only [evalAutoBlock, ↓reduceIte, ↓reduceDIte, hf2, hf3, hf4, hf5, stepFlatOp,
@@ -1043,7 +1038,7 @@ theorem permInit_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState} {
         hlen2, h6, List.cons_append, List.nil_append, rf3, tail4, kStkBase]
     refine evalAutoBlock_sound halB hfitB (by decide) (by rw [hbuf2.stkLen]; decide) halRo hfitRo
       hdm2 h4Eval fun dm3 hdm3 => ?_
-    have hra3 : rf3.get .ra = rf.get .ra := RegFile.get_set_same _ (by decide) _
+    have hra3 : rf3.get .ra = rf.get .ra := rg_same
     refine stepReloc_jalr0 halB hfitB (by rw [hszP]; decide) hf6 (hra3 ▸ hretEven) ?_
     rw [hra3, RegFile.set_x0]
     refine .done _ ⟨dm3, ?_, hdm3⟩
@@ -1051,17 +1046,12 @@ theorem permInit_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState} {
       List.nil_append]
   refine eventually_bind (eventually_byteStepCT_subimage hsubP hStep3) ?_
   rintro _ ⟨dm3, rfl, hdm3⟩
-  exact hcont rf3 stk2 dm3 hbuf2 (RegFile.get_set_same _ (by decide) _)
-    (by dsimp only [rf3]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hsp2)
-    (by dsimp only [rf3]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hs02)
-    (by dsimp only [rf3]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]; exact hs12)
-    (by dsimp only [rf3]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)])
-    (by dsimp only [rf3]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)])
+  exact hcont rf3 stk2 dm3 hbuf2 (rg_same)
+    (rg_get hsp2)
+    (rg_get hs02)
+    (rg_get hs12)
+    (rg_same)
+    (rg_same)
     hpres2 hdm3
 
 /-! ## 5. Relocatable `.Lunpack_lanes` Proof (`unpackLanes_ct`) -/
@@ -1125,7 +1115,7 @@ private theorem unpackLanes_prologue_ct {auxBase : BitVec 32} {rf : RegFile 32}
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
   have hf0 : fetchAtOff unpackLanesImg 0 = some (2, ⟨.SW .ra ⟨.sp, .int64 24⟩⟩) := by decide
   have hf1 : fetchAtOff unpackLanesImg 2 = some (2, ⟨.JAL .ra (.int64 178)⟩) := by decide
-  have hhi24 : (24 : Int64).toBitVec.setWidth 32 = 24#32 := by decide
+  have hhi24 := sw32 24, 24#32
   have h1Eval : evalAutoBlock unpackLanesImg b kStkBase roBase (fun _ _ => .stk 6) 1 0 0
       rf stk sharedRodataWords =
       some (2, rf, stk.set 6 (rf.get .ra), [.fetch (b + 0#32) 2, .store (kStkBase + 24#32) .W32]) :=
@@ -1179,7 +1169,7 @@ private theorem unpackLanes_epilogue_ct {auxBase retRa : BitVec 32} {rfN : RegFi
       rfN stkN sharedRodataWords =
       some (50, rfN.set .ra retRa, stkN, [.fetch (b + 48#32) 2, .load (kStkBase + 24#32) .W32]) :=
         by
-    have hi24 : (24 : Int64).toBitVec.setWidth 32 = 24#32 := by decide
+    have hi24 := sw32 24, 24#32
     have h24eq : (kStkBase + 24#32 == kStkBase + BitVec.ofNat 32 (4 * 6)) = true := by decide
     cases rfN; dsimp only [RegFile.get] at hspN; subst hspN
     simp +decide only [evalAutoBlock, ↓reduceIte, ↓reduceDIte, hf15, stepFlatOp,
@@ -1187,7 +1177,7 @@ private theorem unpackLanes_epilogue_ct {auxBase retRa : BitVec 32} {rfN : RegFi
       List.append_nil]
   refine evalAutoBlock_sound halB hfitB (by decide) (by rw [hlenN]; decide) halRo hfitRo hdmN
     hEpiEval fun dmE hdmE => ?_
-  have hraE : (rfN.set .ra retRa).get .ra = retRa := RegFile.get_set_same _ (by decide) _
+  have hraE : (rfN.set .ra retRa).get .ra = retRa := rg_same
   refine stepReloc_jalr0 halB hfitB (by rw [hszU]; decide) hf16 (hraE ▸ hretEven) ?_
   rw [hraE, RegFile.set_x0, List.append_assoc]
   exact .done _ ⟨dmE, rfl, hdmE⟩
@@ -1246,9 +1236,9 @@ private theorem unpackLanes_store_branch_ct {auxBase : BitVec 32}
     match j with | 0 => .stk o | 1 => .stk (o + 1) | _ => .none
   have hCEval : evalAutoBlock unpackLanesImg b kStkBase roBase hHintC 4 0 32
       rfB stkC sharedRodataWords = some (44, rfN, stkN, ΔC4) := by
-    have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-    have hi4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
-    have hi8 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := by decide
+    have hi0 := sw32 0, 0#32
+    have hi4 := sw32 4, 4#32
+    have hi8 := sw32 8, 8#32
     have ho0 : o < stkC.length := by omega
     have ho1 : o + 1 < stkC.length := by omega
     have hA0 : rfB.get .t1 + 0#32 = kStkBase + BitVec.ofNat 32 (4 * o) := by
@@ -1272,11 +1262,8 @@ private theorem unpackLanes_store_branch_ct {auxBase : BitVec 32}
   refine stepReloc_bne halB hfitB (by rw [hszU]; decide) hf14
     (fun _ => by rw [hBack]; exact even_add_const b 4 halB (by omega) (by decide)) ?_
   dsimp only
-  have htpN : rfN.get .tp = kStkBase + BitVec.ofNat 32 (4 * (8 + l + 1)) := by
-    dsimp only [rfN]; rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]
-  have ht2N : rfN.get .t2 = kStkBase + BitVec.ofNat 32 (4 * (8 + lane0 + count)) := by
-    dsimp only [rfN]; rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)]
-    exact ht2B
+  have htpN : rfN.get .tp = kStkBase + BitVec.ofNat 32 (4 * (8 + l + 1)) := rg_same
+  have ht2N : rfN.get .t2 = kStkBase + BitVec.ofNat 32 (4 * (8 + lane0 + count)) := rg_get ht2B
   have htaken : (rfN.get .tp != rfN.get .t2) = decide (k + 1 < count) := by
     rw [htpN, ht2N]
     cases rem' with
@@ -1495,9 +1482,9 @@ theorem unpackLanes_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState
            .fetch (b + 24#32) 4, .fetch (b + 28#32) 2]
         have hAEval : evalAutoBlock unpackLanesImg b kStkBase roBase hHintA 7 0 4
             rfC stkC sharedRodataWords = some (30, rfA, stkC, ΔA7) := by
-          have hi0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-          have hi100 : (100 : Int64).toBitVec.setWidth 32 = 100#32 := by decide
-          have hi1 : (1 : Int64).toBitVec.setWidth 32 = 1#32 := by decide
+          have hi0 := sw32 0, 0#32
+          have hi100 := sw32 100, 100#32
+          have hi1 := sw32 1, 1#32
           have hAE : rfC.get .tp + 0#32 = kStkBase + BitVec.ofNat 32 (4 * (8 + l)) := by
             rw [BitVec.add_zero, htpC, show 8 + lane0 + k = 8 + l by omega]
           have hAO : rfC.get .tp + 100#32 = kStkBase + BitVec.ofNat 32 (4 * (33 + l)) := by
@@ -1512,7 +1499,7 @@ theorem unpackLanes_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState
         refine evalAutoBlock_sound halB hfitB (by decide) (by rw [hstkCLen]; decide) halRo hfitRo
           hdmC hAEval fun dmA hdmA => ?_
         have htgt : b + 30#32 + (258 : Int64).toBitVec.setWidth 32 = coreBase + 0x06c#32 := by
-          have hi258 : (258 : Int64).toBitVec.setWidth 32 = 258#32 := by decide
+          have hi258 := sw32 258, 258#32
           rw [hi258]; dsimp only [b, coreBase]
           rw [BitVec.add_assoc, BitVec.add_assoc, BitVec.add_assoc]; rfl
         refine stepReloc_jal halB hfitB (by rw [hszU]; decide) hf9
@@ -1526,7 +1513,7 @@ theorem unpackLanes_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState
       rintro _ ⟨dmA, rfl, hdmA⟩
       -- Sub-step B: `from_bi_fast` on `sharedCoreImg`
       have hretB : (rfMid.get .ra &&& ~~~1#32) = b + 32#32 := by
-        dsimp only [rfMid]; rw [RegFile.get_set_same _ (by decide)]
+        rw [RegFile.get_set_same _ (by decide)]
         exact even_and_not1 _ (even_add_const b 32 halB (by omega) (by decide))
       have hmMid : HasBiMasks rfMid := by
         have hkeep : ∀ r : Reg, r ≠ .ra → r ≠ .gp → r ≠ .a5 → r ≠ .a1 → r ≠ .a0 →
@@ -1535,10 +1522,10 @@ theorem unpackLanes_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState
           rw [RegFile.get_set_of_ne _ h1.symm, RegFile.get_set_of_ne _ h2.symm,
             RegFile.get_set_of_ne _ h3.symm, RegFile.get_set_of_ne _ h4.symm,
             RegFile.get_set_of_ne _ h5.symm]
-        exact ⟨(hkeep .a2 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmC.1,
-          (hkeep .a3 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmC.2.1,
-          (hkeep .a4 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmC.2.2.1,
-          (hkeep .s0 (by decide) (by decide) (by decide) (by decide) (by decide)).trans hmC.2.2.2⟩
+        exact ⟨(pres5 hkeep, .a2).trans hmC.1,
+          (pres5 hkeep, .a3).trans hmC.2.1,
+          (pres5 hkeep, .a4).trans hmC.2.2.1,
+          (pres5 hkeep, .s0).trans hmC.2.2.2⟩
       have hUnp := unpackLane_encodeCompState st ⟨l, hlLt⟩
       have hFromBi : fromBi eM oM = st.getD l 0 := by
         have h1 : (biShuf32 (biSwap16 eM oM).1, biShuf32 (biSwap16 eM oM).2) =
@@ -1561,15 +1548,8 @@ theorem unpackLanes_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState
           (by rw [hretB]; exact even_add_const b 32 halB (by omega) (by decide))
           fun rfB ΔB ⟨ha0B, ha1B, hmB, hfrB, hΔB⟩ => ?_
         rw [hretB] at hΔB ⊢; rw [hΔB]
-        have hmA0 : rfMid.get .a0 = eM := by
-          dsimp only [rfMid, rfA]
-          rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-            RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-            RegFile.get_set_same _ (by decide)]
-        have hmA1 : rfMid.get .a1 = oM := by
-          dsimp only [rfMid, rfA]
-          rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-            RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]
+        have hmA0 : rfMid.get .a0 = eM := rg_same
+        have hmA1 : rfMid.get .a1 = oM := rg_same
         rw [hmA0, hmA1, hFromBi] at ha0B ha1B
         exact .done _ ⟨rfB, rfl, ha0B, ha1B, hmB, hfrB⟩
       refine eventually_bind (eventually_byteStepCT_subimage hcore hBRun) ?_
@@ -1648,27 +1628,13 @@ theorem unpackLanes_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState
           (hk .a3 (by decide) (by decide)).trans hmB.2.1,
           (hk .a4 (by decide) (by decide)).trans hmB.2.2.1,
           (hk .s0 (by decide) (by decide)).trans hmB.2.2.2⟩
-      have hspN : rfN.get .sp = kStkBase := by
-        dsimp only [rfN]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide)]
-        exact hspB
-      have hs1N : rfN.get .s1 = rf.get .s1 := by
-        dsimp only [rfN]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide)]
-        exact hs1B
-      have hgpN : rfN.get .gp = 0x00121106#32 >>> (l + 1) := by
-        dsimp only [rfN]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide)]
-        exact hgpB
-      have htpN : rfN.get .tp = kStkBase + BitVec.ofNat 32 (4 * (8 + l + 1)) := by
-        dsimp only [rfN]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_same _ (by decide)]
+      have hspN : rfN.get .sp = kStkBase := rg_get hspB
+      have hs1N : rfN.get .s1 = rf.get .s1 := rg_get hs1B
+      have hgpN : rfN.get .gp = 0x00121106#32 >>> (l + 1) := rg_get hgpB
+      have htpN : rfN.get .tp = kStkBase + BitVec.ofNat 32 (4 * (8 + l + 1)) := rg_same
       have ht1N : rfN.get .t1 = kStkBase + BitVec.ofNat 32 (4 * (o + 2)) :=
-        RegFile.get_set_same _ (by decide) _
-      have ht2N : rfN.get .t2 = kStkBase + BitVec.ofNat 32 (4 * (8 + lane0 + count)) := by
-        dsimp only [rfN]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide)]
-        exact ht2B
+        rg_same
+      have ht2N : rfN.get .t2 = kStkBase + BitVec.ofNat 32 (4 * (8 + lane0 + count)) := rg_get ht2B
       cases rem' with
       | zero =>
         simp only [beq_self_eq_true, ↓reduceIte]
@@ -1702,19 +1668,19 @@ theorem unpackLanes_ct {img : ByteArray} {auxBase : BitVec 32} {st : KeccakState
           · rw [writeStkWords_getElem_outside stk0 outIdx _ (33 +
               i.val) (by omega) (Or.inl (by omega))]
             exact hbuf0.oddOk i
-        exact hcont rfEnd stkN dmE hstkNextEq hbufEnd (RegFile.get_set_same _ (by decide) _)
-          (by dsimp only [rfEnd]; rw [RegFile.get_set_of_ne _ (by decide)]; exact hspN)
-          (by dsimp only [rfEnd]; rw [RegFile.get_set_of_ne _ (by decide)]; exact hs1N)
+        exact hcont rfEnd stkN dmE hstkNextEq hbufEnd (rg_same)
+          (rg_get hspN)
+          (rg_get hs1N)
           (by dsimp only [rfEnd]; rw [RegFile.get_set_of_ne _ (by decide), htpN,
               show 8 + l + 1 = 8 + lane0 + count by omega])
           (by dsimp only [rfEnd]; rw [RegFile.get_set_of_ne _ (by decide), ht1N,
               show o + 2 = outIdx + 2 * count by omega])
           (by dsimp only [rfEnd]; rw [RegFile.get_set_of_ne _ (by decide), hgpN,
               show l + 1 = lane0 + count by omega])
-          ⟨by dsimp only [rfEnd]; rw [RegFile.get_set_of_ne _ (by decide)]; exact hmN.1,
-           by dsimp only [rfEnd]; rw [RegFile.get_set_of_ne _ (by decide)]; exact hmN.2.1,
-           by dsimp only [rfEnd]; rw [RegFile.get_set_of_ne _ (by decide)]; exact hmN.2.2.1,
-           by dsimp only [rfEnd]; rw [RegFile.get_set_of_ne _ (by decide)]; exact hmN.2.2.2⟩ hdmE
+          ⟨rg_get hmN.1,
+           rg_get hmN.2.1,
+           rg_get hmN.2.2.1,
+           rg_get hmN.2.2.2⟩ hdmE
       | succ rem'' =>
         have hne0 : (rem'' + 1 == 0) = false := rfl
         simp only [hne0, Bool.false_eq_true, ↓reduceIte]

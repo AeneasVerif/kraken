@@ -92,70 +92,82 @@ private theorem auxCoreLeakOk_stkSlot {auxBase : BitVec 32} {slot : Nat} {mw : M
     (by simp only [kStkBase, BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
     (by simp only [kStkBase, BitVec.toNat_add, BitVec.toNat_ofNat]; omega) htl
 
+private theorem auxCoreLeakOk_cons_coreAdd {auxBase a b : BitVec 32} {sz : Nat}
+    {tl : LeakTrace 32} (h : checkCoreOffOk (a + b).toNat = true) (htl : AuxCoreLeakOk auxBase tl) :
+    AuxCoreLeakOk auxBase (.fetch (auxBase + 0x1e8#32 + a + b) sz :: tl) := by
+  rw [BitVec.add_assoc, show a + b = BitVec.ofNat 32 (a + b).toNat from
+    BitVec.eq_of_toNat_eq (by simp)]
+  exact auxCoreLeakOk_cons_coreOff h htl
+
+private theorem auxCoreLeakOk_cons_auxAdd {auxBase a b : BitVec 32} {sz : Nat}
+    {tl : LeakTrace 32} (h1 : (a + b).toNat < 360) (h2 : (a + b).toNat % 2 = 0)
+    (h3 : (a + b).toNat % 4 = 2 →
+      ((sharedAuxWords.getD ((a + b).toNat / 4) 0#32).extractLsb' 0 16).extractLsb' 0 2 ≠ 3#2)
+    (htl : AuxCoreLeakOk auxBase tl) :
+    AuxCoreLeakOk auxBase (.fetch (auxBase + a + b) sz :: tl) := by
+  rw [BitVec.add_assoc, show a + b = BitVec.ofNat 32 (a + b).toNat from
+    BitVec.eq_of_toNat_eq (by simp)]
+  exact auxCoreLeakOk_cons_auxFetch h1 h2 h3 htl
+
+local macro "aux_core_ok" : tactic =>
+  `(tactic| repeat (first
+    | assumption
+    | exact auxCoreLeakOk_nil _
+    | refine auxCoreLeakOk_append ?_ ?_
+    | refine auxCoreLeakOk_cons_coreAdd (by decide) ?_
+    | refine auxCoreLeakOk_cons_coreOff (by decide) ?_
+    | refine auxCoreLeakOk_cons_stkStore (by decide) (by decide) ?_
+    | refine auxCoreLeakOk_stkSlot (by omega) ?_
+    | refine auxCoreLeakOk_cons_other (by simp) (by simp) ?_))
+
+local macro "aux_fetch_ok" : tactic =>
+  `(tactic| repeat (first
+    | assumption
+    | exact auxCoreLeakOk_nil _
+    | refine auxCoreLeakOk_append ?_ ?_
+    | refine auxCoreLeakOk_cons_auxAdd (by decide) (by decide) (by decide) ?_
+    | refine auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) ?_
+    | refine auxCoreLeakOk_cons_stkStore (by decide) (by decide) ?_
+    | refine auxCoreLeakOk_stkSlot (by omega) ?_
+    | refine auxCoreLeakOk_cons_other (by simp) (by simp) ?_))
+
 theorem auxCoreLeakOk_loadBiMasks (auxBase retPc : BitVec 32) :
     AuxCoreLeakOk auxBase (loadBiMasksLeak (auxBase + 0x1e8#32) retPc) := by
   unfold loadBiMasksLeak
-  exact auxCoreLeakOk_cons_coreOff (by decide) <|
-    auxCoreLeakOk_cons_coreOff (by decide) <|
-    auxCoreLeakOk_cons_coreOff (by decide) <|
-    auxCoreLeakOk_cons_other (by simp) (by simp) <|
-    auxCoreLeakOk_cons_coreOff (by decide) <|
-    auxCoreLeakOk_cons_other (by simp) (by simp) <|
-    auxCoreLeakOk_cons_coreOff (by decide) <|
-    auxCoreLeakOk_cons_other (by simp) (by simp) <|
-    auxCoreLeakOk_cons_coreOff (by decide) <|
-    auxCoreLeakOk_cons_other (by simp) (by simp) <|
-    auxCoreLeakOk_cons_coreOff (by decide) <|
-    auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
+  repeat (first
+    | exact auxCoreLeakOk_nil _
+    | refine auxCoreLeakOk_cons_coreOff (by decide) ?_
+    | refine auxCoreLeakOk_cons_other (by simp) (by simp) ?_)
 
 private theorem auxCoreLeakOk_biSwap16 (auxBase retPc : BitVec 32) :
     AuxCoreLeakOk auxBase (biSwap16Leak (auxBase + 0x1e8#32) retPc) := by
   unfold biSwap16Leak
   refine auxCoreLeakOk_append (auxCoreLeakOk_mkFetchTrace_core (baseOff := 0x014) (by decide)) ?_
-  rw [BitVec.add_assoc, show (0x014#32 : BitVec 32) + 0x16#32 = BitVec.ofNat 32 0x02a by decide]
-  exact auxCoreLeakOk_cons_coreOff (by decide) <|
-    auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
+  aux_core_ok
 
 private theorem auxCoreLeakOk_biShuf (auxBase retPc : BitVec 32) :
     AuxCoreLeakOk auxBase (biShufLeak (auxBase + 0x1e8#32) retPc) := by
   unfold biShufLeak
   refine auxCoreLeakOk_append (auxCoreLeakOk_mkFetchTrace_core (baseOff := 0x02c) (by decide)) ?_
-  rw [BitVec.add_assoc, show (0x02c#32 : BitVec 32) + 0x3e#32 = BitVec.ofNat 32 0x06a by decide]
-  exact auxCoreLeakOk_cons_coreOff (by decide) <|
-    auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
+  aux_core_ok
 
 private theorem auxCoreLeakOk_biUnshuf (auxBase retPc : BitVec 32) :
     AuxCoreLeakOk auxBase (biUnshufLeak (auxBase + 0x1e8#32) retPc) := by
   unfold biUnshufLeak
   refine auxCoreLeakOk_append (auxCoreLeakOk_mkFetchTrace_core (baseOff := 0x084) (by decide)) ?_
-  rw [BitVec.add_assoc, show (0x084#32 : BitVec 32) + 0x3e#32 = BitVec.ofNat 32 0x0c2 by decide]
-  exact auxCoreLeakOk_cons_coreOff (by decide) <|
-    auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
+  aux_core_ok
 
 theorem auxCoreLeakOk_fromBiFast (auxBase retPc : BitVec 32) :
     AuxCoreLeakOk auxBase (fromBiFastLeak (auxBase + 0x1e8#32) retPc) := by
   unfold fromBiFastLeak
   dsimp only
-  have hcoreAdd : ∀ a b : BitVec 32,
-      (auxBase + 0x1e8#32 + a) + b = auxBase + 0x1e8#32 + (a + b) := fun _ _ => BitVec.add_assoc ..
-  simp only [List.append_assoc, hcoreAdd]
+  simp only [List.append_assoc]
   refine auxCoreLeakOk_append ?_ <| auxCoreLeakOk_append (auxCoreLeakOk_biSwap16 auxBase _) <|
     auxCoreLeakOk_append ?_ <| auxCoreLeakOk_append (auxCoreLeakOk_biShuf auxBase _) <|
     auxCoreLeakOk_append (auxCoreLeakOk_mkFetchTrace_core (baseOff := 0x06c) (by decide)) <|
     auxCoreLeakOk_append ?_ <| auxCoreLeakOk_append (auxCoreLeakOk_biShuf auxBase _) <|
-    auxCoreLeakOk_append (auxCoreLeakOk_mkFetchTrace_core (baseOff := 0x06c) (by decide)) ?_
-  · rw [show (0x06c#32 : BitVec 32) + 0#32 = BitVec.ofNat 32 0x06c by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · rw [show (0x06c#32 : BitVec 32) + 4#32 = BitVec.ofNat 32 0x070 by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · rw [show (0x06c#32 : BitVec 32) + 12#32 = BitVec.ofNat 32 0x078 by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · rw [show (0x06c#32 : BitVec 32) + 22#32 = BitVec.ofNat 32 0x082 by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
+    auxCoreLeakOk_append (auxCoreLeakOk_mkFetchTrace_core (baseOff := 0x06c) (by decide)) ?_ <;>
+    aux_core_ok
 
 theorem auxCoreLeakOk_toBiXorTp (auxBase retPc : BitVec 32) (lane : Fin 25) :
     AuxCoreLeakOk auxBase (toBiXorTpLeak (auxBase + 0x1e8#32) retPc lane) := by
@@ -167,42 +179,8 @@ theorem auxCoreLeakOk_toBiXorTp (auxBase retPc : BitVec 32) (lane : Fin 25) :
     auxCoreLeakOk_append (auxCoreLeakOk_mkFetchTrace_core (baseOff := 0x0c4) (by decide)) <|
     auxCoreLeakOk_append ?_ <| auxCoreLeakOk_append (auxCoreLeakOk_biUnshuf auxBase _) <|
     auxCoreLeakOk_append (auxCoreLeakOk_mkFetchTrace_core (baseOff := 0x0c4) (by decide)) <|
-    auxCoreLeakOk_append ?_ <| auxCoreLeakOk_append (auxCoreLeakOk_biSwap16 auxBase _) ?_
-  · rw [BitVec.add_assoc (auxBase + 0x1e8#32), show (0x0c4#32 : BitVec 32) + 0#32 =
-      BitVec.ofNat 32 0x0c4 by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · rw [BitVec.add_assoc (auxBase + 0x1e8#32), show (0x0c4#32 : BitVec 32) + 8#32 =
-      BitVec.ofNat 32 0x0cc by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · rw [BitVec.add_assoc (auxBase + 0x1e8#32), show (0x0c4#32 : BitVec 32) + 16#32 =
-      BitVec.ofNat 32 0x0d4 by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · have hcoreAdd : ∀ a b : BitVec 32,
-        (auxBase + 0x1e8#32 + a) + b = auxBase + 0x1e8#32 + (a + b) := fun _ _ =>
-          BitVec.add_assoc ..
-    simp only [hcoreAdd]
-    rw [show (0x0c4#32 : BitVec 32) + 20#32 = BitVec.ofNat 32 0x0d8 by decide,
-      show (0x0c4#32 : BitVec 32) + 24#32 = BitVec.ofNat 32 0x0dc by decide,
-      show (0x0c4#32 : BitVec 32) + 28#32 = BitVec.ofNat 32 0x0e0 by decide,
-      show (0x0c4#32 : BitVec 32) + 32#32 = BitVec.ofNat 32 0x0e4 by decide,
-      show (0x0c4#32 : BitVec 32) + 36#32 = BitVec.ofNat 32 0x0e8 by decide,
-      show (0x0c4#32 : BitVec 32) + 40#32 = BitVec.ofNat 32 0x0ec by decide,
-      show (0x0c4#32 : BitVec 32) + 44#32 = BitVec.ofNat 32 0x0f0 by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_stkSlot (by omega) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_stkSlot (by omega) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
+    auxCoreLeakOk_append ?_ <| auxCoreLeakOk_append (auxCoreLeakOk_biSwap16 auxBase _) ?_ <;>
+    aux_core_ok
 
 private noncomputable def checkKLeakOpOk : KLeakOp → Bool
   | .fetch off _ => checkCoreOffOk (0x110 + off)
@@ -592,51 +570,14 @@ theorem auxCoreLeakOk_kF1600 (auxBase roBase : BitVec 32) :
     AuxCoreLeakOk auxBase (kF1600LeakTrace (auxBase + 0x1e8#32) roBase) := by
   unfold kF1600LeakTrace
   dsimp only
-  have hcoreAdd : ∀ a b : BitVec 32,
-      (auxBase + 0x1e8#32 + a) + b = auxBase + 0x1e8#32 + (a + b) := fun _ _ => BitVec.add_assoc ..
   refine auxCoreLeakOk_append (auxCoreLeakOk_append ?_ (auxCoreLeakOk_flatten ?_)) ?_
-  · simp only [hcoreAdd]
-    rw [show (0x0f4#32 : BitVec 32) + 0#32 = BitVec.ofNat 32 0x0f4 by decide,
-      show (0x0f4#32 : BitVec 32) + 4#32 = BitVec.ofNat 32 0x0f8 by decide,
-      show (0x0f4#32 : BitVec 32) + 8#32 = BitVec.ofNat 32 0x0fc by decide,
-      show (0x0f4#32 : BitVec 32) + 12#32 = BitVec.ofNat 32 0x100 by decide,
-      show (0x0f4#32 : BitVec 32) + 16#32 = BitVec.ofNat 32 0x104 by decide,
-      show (0x0f4#32 : BitVec 32) + 20#32 = BitVec.ofNat 32 0x108 by decide,
-      show (0x0f4#32 : BitVec 32) + 24#32 = BitVec.ofNat 32 0x10c by decide,
-      show (0x0f4#32 : BitVec 32) + 26#32 = BitVec.ofNat 32 0x10e by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) (auxCoreLeakOk_nil auxBase)
+  · aux_core_ok
   · intro l hl
     rcases List.mem_map.mp hl with ⟨r, _, rfl⟩
     refine auxCoreLeakOk_append
       (auxCoreLeakOk_evalKLeak (by split <;> decide) (by split <;> decide) checkKLeakPlanOk_ok) ?_
-    rw [hcoreAdd, show (0x6d4#32 : BitVec 32) + 0#32 = BitVec.ofNat 32 0x6d4 by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · simp only [hcoreAdd]
-    rw [show (0x6d4#32 : BitVec 32) + 4#32 = BitVec.ofNat 32 0x6d8 by decide,
-      show (0x6d4#32 : BitVec 32) + 8#32 = BitVec.ofNat 32 0x6dc by decide,
-      show (0x6d4#32 : BitVec 32) + 12#32 = BitVec.ofNat 32 0x6e0 by decide,
-      show (0x6d4#32 : BitVec 32) + 16#32 = BitVec.ofNat 32 0x6e4 by decide,
-      show (0x6d4#32 : BitVec 32) + 18#32 = BitVec.ofNat 32 0x6e6 by decide]
-    exact auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) <|
-      auxCoreLeakOk_cons_coreOff (by decide) <|
-      auxCoreLeakOk_cons_coreOff (by decide) (auxCoreLeakOk_nil auxBase)
+    aux_core_ok
+  · aux_core_ok
 
 theorem auxCoreLeakOk_permInit (auxBase : BitVec 32) :
     AuxCoreLeakOk auxBase (permInitLeakTrace auxBase) := by
@@ -645,27 +586,7 @@ theorem auxCoreLeakOk_permInit (auxBase : BitVec 32) :
   simp only [List.append_assoc]
   refine auxCoreLeakOk_append ?_ <|
     auxCoreLeakOk_append (auxCoreLeakOk_kF1600 auxBase _) <|
-    auxCoreLeakOk_append (auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase))
-      ?_
-  · simp only [BitVec.add_assoc]
-    rw [show (0x120#32 : BitVec 32) + 0#32 = BitVec.ofNat 32 0x120 by decide,
-      show (0x120#32 : BitVec 32) + 2#32 = BitVec.ofNat 32 0x122 by decide]
-    exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · simp only [BitVec.add_assoc]
-    rw [show (0x120#32 : BitVec 32) + 4#32 = BitVec.ofNat 32 0x124 by decide,
-      show (0x120#32 : BitVec 32) + 8#32 = BitVec.ofNat 32 0x128 by decide,
-      show (0x120#32 : BitVec 32) + 12#32 = BitVec.ofNat 32 0x12c by decide,
-      show (0x120#32 : BitVec 32) + 16#32 = BitVec.ofNat 32 0x130 by decide,
-      show (0x120#32 : BitVec 32) + 18#32 = BitVec.ofNat 32 0x132 by decide]
-    exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) (auxCoreLeakOk_nil auxBase)
+    auxCoreLeakOk_append ?_ ?_ <;> aux_fetch_ok
 
 theorem auxCoreLeakOk_unpackLanes (auxBase retPc : BitVec 32) {lane0 outIdx count : Nat}
     (hout : outIdx + 2 * count ≤ 244) :
@@ -675,155 +596,38 @@ theorem auxCoreLeakOk_unpackLanes (auxBase retPc : BitVec 32) {lane0 outIdx coun
   refine auxCoreLeakOk_append
     (auxCoreLeakOk_append (auxCoreLeakOk_append ?_ (auxCoreLeakOk_loadBiMasks auxBase _))
       (auxCoreLeakOk_flatten ?_)) ?_
-  · simp only [BitVec.add_assoc]
-    rw [show (0x134#32 : BitVec 32) + 0#32 = BitVec.ofNat 32 0x134 by decide,
-      show (0x134#32 : BitVec 32) + 2#32 = BitVec.ofNat 32 0x136 by decide]
-    exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
+  · aux_fetch_ok
   · intro l hl
     rcases List.mem_map.mp hl with ⟨k, hk, rfl⟩
     have hklt : k < count := List.mem_range.mp hk
-    refine auxCoreLeakOk_append (auxCoreLeakOk_append ?_ (auxCoreLeakOk_fromBiFast auxBase _)) ?_
-    · simp only [BitVec.add_assoc]
-      rw [show (0x134#32 : BitVec 32) + 4#32 = BitVec.ofNat 32 0x138 by decide,
-        show (0x134#32 : BitVec 32) + 8#32 = BitVec.ofNat 32 0x13c by decide,
-        show (0x134#32 : BitVec 32) + 12#32 = BitVec.ofNat 32 0x140 by decide,
-        show (0x134#32 : BitVec 32) + 16#32 = BitVec.ofNat 32 0x144 by decide,
-        show (0x134#32 : BitVec 32) + 20#32 = BitVec.ofNat 32 0x148 by decide,
-        show (0x134#32 : BitVec 32) + 24#32 = BitVec.ofNat 32 0x14c by decide,
-        show (0x134#32 : BitVec 32) + 28#32 = BitVec.ofNat 32 0x150 by decide,
-        show (0x134#32 : BitVec 32) + 30#32 = BitVec.ofNat 32 0x152 by decide]
-      exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_other (by simp) (by simp) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_other (by simp) (by simp) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-    · simp only [BitVec.add_assoc]
-      rw [show (0x134#32 : BitVec 32) + 32#32 = BitVec.ofNat 32 0x154 by decide,
-        show (0x134#32 : BitVec 32) + 36#32 = BitVec.ofNat 32 0x158 by decide,
-        show (0x134#32 : BitVec 32) + 40#32 = BitVec.ofNat 32 0x15c by decide,
-        show (0x134#32 : BitVec 32) + 42#32 = BitVec.ofNat 32 0x15e by decide,
-        show (0x134#32 : BitVec 32) + 44#32 = BitVec.ofNat 32 0x160 by decide]
-      exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_stkSlot (by omega) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_stkSlot (by omega) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-        auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · simp only [BitVec.add_assoc]
-    rw [show (0x134#32 : BitVec 32) + 48#32 = BitVec.ofNat 32 0x164 by decide,
-      show (0x134#32 : BitVec 32) + 50#32 = BitVec.ofNat 32 0x166 by decide]
-    exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
+    refine auxCoreLeakOk_append
+      (auxCoreLeakOk_append ?_ (auxCoreLeakOk_fromBiFast auxBase _)) ?_ <;>
+      aux_fetch_ok
+  · aux_fetch_ok
 
 theorem auxCoreLeakOk_resetState (auxBase : BitVec 32) :
     AuxCoreLeakOk auxBase (resetStateLeakTrace auxBase) := by
   unfold resetStateLeakTrace
   dsimp only
   refine auxCoreLeakOk_append (auxCoreLeakOk_append ?_ (auxCoreLeakOk_flatten ?_)) ?_
-  · simp only [BitVec.add_assoc]
-    rw [show (0x0dc#32 : BitVec 32) + 0#32 = BitVec.ofNat 32 0x0dc by decide,
-      show (0x0dc#32 : BitVec 32) + 2#32 = BitVec.ofNat 32 0x0de by decide]
-    exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) (auxCoreLeakOk_nil auxBase)
+  · aux_fetch_ok
   · intro l hl
     rcases List.mem_map.mp hl with ⟨k, hk, rfl⟩
     have hklt : k < 50 := List.mem_range.mp hk
-    simp only [BitVec.add_assoc]
-    rw [show (0x0dc#32 : BitVec 32) + 4#32 = BitVec.ofNat 32 0x0e0 by decide,
-      show (0x0dc#32 : BitVec 32) + 8#32 = BitVec.ofNat 32 0x0e4 by decide,
-      show (0x0dc#32 : BitVec 32) + 12#32 = BitVec.ofNat 32 0x0e8 by decide]
-    exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_stkSlot (by omega) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · simp only [BitVec.add_assoc]
-    rw [show (0x0dc#32 : BitVec 32) + 16#32 = BitVec.ofNat 32 0x0ec by decide,
-      show (0x0dc#32 : BitVec 32) + 18#32 = BitVec.ofNat 32 0x0ee by decide,
-      show (0x0dc#32 : BitVec 32) + 20#32 = BitVec.ofNat 32 0x0f0 by decide,
-      show (0x0dc#32 : BitVec 32) + 22#32 = BitVec.ofNat 32 0x0f2 by decide,
-      show (0x0dc#32 : BitVec 32) + 24#32 = BitVec.ofNat 32 0x0f4 by decide,
-      show (0x0dc#32 : BitVec 32) + 26#32 = BitVec.ofNat 32 0x0f6 by decide,
-      show (0x0dc#32 : BitVec 32) + 28#32 = BitVec.ofNat 32 0x0f8 by decide,
-      show (0x0dc#32 : BitVec 32) + 30#32 = BitVec.ofNat 32 0x0fa by decide,
-      show (0x0dc#32 : BitVec 32) + 32#32 = BitVec.ofNat 32 0x0fc by decide,
-      show (0x0dc#32 : BitVec 32) + 34#32 = BitVec.ofNat 32 0x0fe by decide,
-      show (0x0dc#32 : BitVec 32) + 36#32 = BitVec.ofNat 32 0x100 by decide,
-      show (0x0dc#32 : BitVec 32) + 38#32 = BitVec.ofNat 32 0x102 by decide,
-      show (0x0dc#32 : BitVec 32) + 40#32 = BitVec.ofNat 32 0x104 by decide,
-      show (0x0dc#32 : BitVec 32) + 42#32 = BitVec.ofNat 32 0x106 by decide]
-    exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_stkStore (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) (auxCoreLeakOk_nil auxBase)
+    aux_fetch_ok
+  · aux_fetch_ok
 
 theorem auxCoreLeakOk_saveSeedR (auxBase : BitVec 32) :
     AuxCoreLeakOk auxBase (saveSeedRLeakTrace auxBase) := by
   unfold saveSeedRLeakTrace
   dsimp only
   refine auxCoreLeakOk_append (auxCoreLeakOk_append ?_ (auxCoreLeakOk_flatten ?_)) ?_
-  · simp only [BitVec.add_assoc]
-    rw [show (0x108#32 : BitVec 32) + 0#32 = BitVec.ofNat 32 0x108 by decide,
-      show (0x108#32 : BitVec 32) + 2#32 = BitVec.ofNat 32 0x10a by decide,
-      show (0x108#32 : BitVec 32) + 4#32 = BitVec.ofNat 32 0x10c by decide]
-    exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) (auxCoreLeakOk_nil auxBase)
+  · aux_fetch_ok
   · intro l hl
     rcases List.mem_map.mp hl with ⟨k, hk, rfl⟩
     have hklt : k < 8 := List.mem_range.mp hk
-    simp only [BitVec.add_assoc]
-    rw [show (0x108#32 : BitVec 32) + 8#32 = BitVec.ofNat 32 0x110 by decide,
-      show (0x108#32 : BitVec 32) + 10#32 = BitVec.ofNat 32 0x112 by decide,
-      show (0x108#32 : BitVec 32) + 12#32 = BitVec.ofNat 32 0x114 by decide,
-      show (0x108#32 : BitVec 32) + 14#32 = BitVec.ofNat 32 0x116 by decide,
-      show (0x108#32 : BitVec 32) + 16#32 = BitVec.ofNat 32 0x118 by decide]
-    exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_stkSlot (by omega) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide) <|
-      auxCoreLeakOk_cons_other (by simp) (by simp) (auxCoreLeakOk_nil auxBase)
-  · rw [BitVec.add_assoc, show (0x108#32 : BitVec 32) + 20#32 = BitVec.ofNat 32 0x11c by decide]
-    exact auxCoreLeakOk_cons_auxFetch (by decide) (by decide) (by decide)
-      (auxCoreLeakOk_nil auxBase)
+    aux_fetch_ok
+  · aux_fetch_ok
 
 end
 

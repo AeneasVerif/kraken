@@ -358,6 +358,44 @@ theorem stepReloc_jalr0 {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
   simp only [hsw, hlink, ↓reduceIte, htgtEven, Kraken.Effects.All]
   exact hcont
 
+private theorem stepReloc_branch {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat}
+    {rs1 rs2 : Reg} {imm : Int64} {op : Operation} {taken : Bool} {d : MachineData 32}
+    {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (halSub : subrBase.toNat % 4 = 0) (hfitSub : subrBase.toNat + subr.size ≤ 0x1000)
+    (hoff : off < subr.size) (hdec : fetchAtOff subr off = some (sz, ⟨op⟩))
+    (hop :
+      (op = .BGE rs1 rs2 (.int64 imm) ∧ taken = !(d.regs.get rs1).slt (d.regs.get rs2)) ∨
+      (op = .BNE rs1 rs2 (.int64 imm) ∧ taken = (d.regs.get rs1 != d.regs.get rs2)) ∨
+      (op = .BEQ rs1 rs2 (.int64 imm) ∧ taken = (d.regs.get rs1 == d.regs.get rs2)) ∨
+      (op = .BGEU rs1 rs2 (.int64 imm) ∧ taken = !(d.regs.get rs1).ult (d.regs.get rs2)))
+    (htgtEven : taken = true →
+      (subrBase + BitVec.ofNat 32 off + imm.toBitVec.setWidth 32).toNat % 2 = 0)
+    (hcont :
+      let nextPc := if taken then subrBase + BitVec.ofNat 32 off + imm.toBitVec.setWidth 32
+        else subrBase + BitVec.ofNat 32 off + BitVec.ofNat 32 sz
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
+        ⟨⟨d, pcOf32 nextPc⟩,
+         tr ++ [.fetch (subrBase + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
+      ⟨⟨d, pcOf32 (subrBase + BitVec.ofNat 32 off)⟩, tr⟩ := by
+  refine byteStepCT_reloc_step halSub hfitSub hoff hdec ?_
+  rcases hop with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> (
+    unfold execDecodedCT execDecoded Instr.interp
+    dsimp only [Config.rv32imc, Config.bits, Config.ialign, Xlen.bits, Operation.interp,
+      Operation.leakEvents, Operation.ctClass, Operation.isTaken, ConstExpr.evalBranchTarget,
+      ConstExpr.interp!, Kraken.Effects.All]
+    rw [pcOf32_setWidth32]
+    dsimp only at hcont
+    split
+    · rename_i ht
+      simp only [ht, ↓reduceIte, pcOf32_add_int64_setWidth32, htgtEven ht,
+        Kraken.Effects.All] at hcont ⊢
+      exact hcont
+    · rename_i ht
+      have htf := Bool.eq_false_iff.mpr ht
+      simp only [htf, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] at hcont ⊢
+      exact hcont)
+
 /-- Relocatable 1-step `BGE rs1, rs2, rel` (e.g. `bgez a0, .Lk_round`) rule. -/
 theorem stepReloc_bge {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat} {rs1 rs2 : Reg}
     {imm : Int64} {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
@@ -374,20 +412,8 @@ theorem stepReloc_bge {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat} {
         ⟨⟨d, pcOf32 nextPc⟩,
          tr ++ [.fetch (subrBase + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
-      ⟨⟨d, pcOf32 (subrBase + BitVec.ofNat 32 off)⟩, tr⟩ := by
-  refine byteStepCT_reloc_step halSub hfitSub hoff hdec ?_
-  unfold execDecodedCT execDecoded Instr.interp
-  dsimp only [Config.rv32imc, Config.bits, Config.ialign, Xlen.bits, Operation.interp,
-    Operation.leakEvents, Operation.ctClass, Operation.isTaken, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, Kraken.Effects.All]
-  rw [pcOf32_setWidth32]
-  dsimp only at hcont
-  cases ht : !(d.regs.get rs1).slt (d.regs.get rs2)
-  · simp only [ht, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] at hcont ⊢
-    exact hcont
-  · simp only [ht, ↓reduceIte, pcOf32_add_int64_setWidth32, htgtEven ht,
-      Kraken.Effects.All] at hcont ⊢
-    exact hcont
+      ⟨⟨d, pcOf32 (subrBase + BitVec.ofNat 32 off)⟩, tr⟩ :=
+  stepReloc_branch halSub hfitSub hoff hdec (.inl ⟨rfl, rfl⟩) htgtEven hcont
 
 /-- Relocatable 1-step `BNE rs1, rs2, rel` rule (loop back-edges in `.Lreset_state`, `.L_cmd_halt`,
 `.Lunpack_lanes`, `.Lsave_seed_r`, `.Lsamp_ntt_*`). -/
@@ -406,20 +432,8 @@ theorem stepReloc_bne {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat} {
         ⟨⟨d, pcOf32 nextPc⟩,
          tr ++ [.fetch (subrBase + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
-      ⟨⟨d, pcOf32 (subrBase + BitVec.ofNat 32 off)⟩, tr⟩ := by
-  refine byteStepCT_reloc_step halSub hfitSub hoff hdec ?_
-  unfold execDecodedCT execDecoded Instr.interp
-  dsimp only [Config.rv32imc, Config.bits, Config.ialign, Xlen.bits, Operation.interp,
-    Operation.leakEvents, Operation.ctClass, Operation.isTaken, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, Kraken.Effects.All]
-  rw [pcOf32_setWidth32]
-  dsimp only at hcont
-  cases ht : (d.regs.get rs1 != d.regs.get rs2)
-  · simp only [ht, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] at hcont ⊢
-    exact hcont
-  · simp only [ht, ↓reduceIte, pcOf32_add_int64_setWidth32, htgtEven ht,
-      Kraken.Effects.All] at hcont ⊢
-    exact hcont
+      ⟨⟨d, pcOf32 (subrBase + BitVec.ofNat 32 off)⟩, tr⟩ :=
+  stepReloc_branch halSub hfitSub hoff hdec (.inr (.inl ⟨rfl, rfl⟩)) htgtEven hcont
 
 /-- Relocatable 1-step `BEQ rs1, rs2, rel` rule. -/
 theorem stepReloc_beq {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat} {rs1 rs2 : Reg}
@@ -437,20 +451,8 @@ theorem stepReloc_beq {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat} {
         ⟨⟨d, pcOf32 nextPc⟩,
          tr ++ [.fetch (subrBase + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
-      ⟨⟨d, pcOf32 (subrBase + BitVec.ofNat 32 off)⟩, tr⟩ := by
-  refine byteStepCT_reloc_step halSub hfitSub hoff hdec ?_
-  unfold execDecodedCT execDecoded Instr.interp
-  dsimp only [Config.rv32imc, Config.bits, Config.ialign, Xlen.bits, Operation.interp,
-    Operation.leakEvents, Operation.ctClass, Operation.isTaken, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, Kraken.Effects.All]
-  rw [pcOf32_setWidth32]
-  dsimp only at hcont
-  cases ht : (d.regs.get rs1 == d.regs.get rs2)
-  · simp only [ht, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] at hcont ⊢
-    exact hcont
-  · simp only [ht, ↓reduceIte, pcOf32_add_int64_setWidth32, htgtEven ht,
-      Kraken.Effects.All] at hcont ⊢
-    exact hcont
+      ⟨⟨d, pcOf32 (subrBase + BitVec.ofNat 32 off)⟩, tr⟩ :=
+  stepReloc_branch halSub hfitSub hoff hdec (.inr (.inr (.inl ⟨rfl, rfl⟩))) htgtEven hcont
 
 /-- Relocatable 1-step `BGEU rs1, rs2, rel` rule (used in `.Lsamp_chk` and opcode bounds check). -/
 theorem stepReloc_bgeu {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat} {rs1 rs2 : Reg}
@@ -468,20 +470,8 @@ theorem stepReloc_bgeu {subr : ByteArray} {subrBase : BitVec 32} {off sz : Nat} 
         ⟨⟨d, pcOf32 nextPc⟩,
          tr ++ [.fetch (subrBase + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x subr subrBase) post
-      ⟨⟨d, pcOf32 (subrBase + BitVec.ofNat 32 off)⟩, tr⟩ := by
-  refine byteStepCT_reloc_step halSub hfitSub hoff hdec ?_
-  unfold execDecodedCT execDecoded Instr.interp
-  dsimp only [Config.rv32imc, Config.bits, Config.ialign, Xlen.bits, Operation.interp,
-    Operation.leakEvents, Operation.ctClass, Operation.isTaken, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, Kraken.Effects.All]
-  rw [pcOf32_setWidth32]
-  dsimp only at hcont
-  cases ht : !(d.regs.get rs1).ult (d.regs.get rs2)
-  · simp only [ht, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] at hcont ⊢
-    exact hcont
-  · simp only [ht, ↓reduceIte, pcOf32_add_int64_setWidth32, htgtEven ht,
-      Kraken.Effects.All] at hcont ⊢
-    exact hcont
+      ⟨⟨d, pcOf32 (subrBase + BitVec.ofNat 32 off)⟩, tr⟩ :=
+  stepReloc_branch halSub hfitSub hoff hdec (.inr (.inr (.inr ⟨rfl, rfl⟩))) htgtEven hcont
 
 /-! ## 3. Reachable-PC `CTByteSem` → `SeqCore.CoreIoExec` Lifter -/
 
