@@ -70,7 +70,7 @@ open Env.Decl Env.Spec Env.ProofsEnv Env.AddDecl Env.AddDeclProofs Env.Inductive
 open Env.DeclCicBridge
 open Env.QuotProofs (SpecMono lkCps lkExpVoidCps lkExpValCps)
 open TypeChecker.Spec TypeChecker.Whnf TypeChecker.Infer TypeChecker.DefEq TypeChecker.Engine
-open TypeChecker.EngineWpState (lkTcEnvVerTag LkExprMapSlot LkExprPsetSlot)
+open TypeChecker.EngineWpState (lkTcEnvVerTag)
 open TypeChecker.EngineWpCore2 (lkTcCoreRecFns)
 open TypeChecker.EngineWpFullCic (kBudget)
 open UnivDeclStepTotalSafeBase (sfSafeTcInv)
@@ -706,6 +706,17 @@ public theorem tc_lkEnvNonIndBound8_addQuot {lkenv lkenv' : LkEnv}
         lkenv.contains (lkStrName2 "Quot" "lift") || lkenv.contains (lkStrName2 "Quot" "ind")
     · rw [ite_eq_left hdup] at hAdd; simp at hAdd
     rw [ite_eq_right hdup] at hAdd; injection hAdd with hEq; subst hEq
+    have hQ1 : ∀ s : String, s.toUTF8.data.toList ≠ "Quot".toUTF8.data.toList →
+        ∀ ls, tcQuotConstArityOk (lkStrName1 s) ls = true := fun s hs ls => by
+      have hne : lkStrName1 s ≠ lkStrName1 "Quot" := fun h => by
+        simp only [lkStrName1, LkName.str.injEq] at h; exact tc_str_utf8_ne hs h.2
+      have hne2 : ∀ a b, lkStrName1 s ≠ lkStrName2 a b := fun a b h => by
+        simp [lkStrName1, lkStrName2] at h
+      unfold tcQuotConstArityOk; simp [hne, hne2]
+    have hQQ : ∀ l, tcQuotConstArityOk (lkStrName1 "Quot") [l] = true := fun l => by
+      unfold tcQuotConstArityOk; simp
+    have hQQm : ∀ l, tcQuotConstArityOk (lkStrName2 "Quot" "mk") [l] = true := fun l => by
+      unfold tcQuotConstArityOk; simp
     intro nm ci hf; dsimp only [LkEnv.find?] at hf
     simp only [List.find?_cons] at hf
     cases hb1 : (lkStrName2 "Quot" "ind" == nm)
@@ -718,12 +729,21 @@ public theorem tc_lkEnvNonIndBound8_addQuot {lkenv lkenv' : LkEnv}
           · rw [hb4] at hf
             have hOld := h nm ci hf
             cases ci with
-            | quotInfo _ => exact rfl
+            | quotInfo qv => exact ⟨rfl, hOld.2.1, hOld.2.2⟩
             | _ => exact hOld
-          · rw [hb4] at hf; simp at hf; subst hf; rfl
-        · rw [hb3] at hf; simp at hf; subst hf; rfl
-      · rw [hb2] at hf; simp at hf; subst hf; rfl
-    · rw [hb1] at hf; simp at hf; subst hf; rfl
+          · rw [hb4] at hf; simp at hf; subst hf
+            exact ⟨rfl, by simp [Env.QuotProofs.lkQuotVal, Env.QuotProofs.lkQuotType,
+              Env.QuotProofs.lkQuotRelTy, tcBound8Expr, tcEvalLevel3], rfl⟩
+        · rw [hb3] at hf; simp at hf; subst hf
+          exact ⟨rfl, by simp [Env.QuotProofs.lkQuotMkVal, Env.QuotProofs.lkQuotMkType,
+            Env.QuotProofs.lkQuotRelTy, tcBound8Expr, tcEvalLevel3, hQQ], rfl⟩
+      · rw [hb2] at hf; simp at hf; subst hf
+        exact ⟨rfl, by simp [Env.QuotProofs.lkQuotLiftVal, Env.QuotProofs.lkQuotLiftType,
+          Env.QuotProofs.lkQuotLiftSanity, Env.QuotProofs.lkQuotRelTy, tcBound8Expr, tcEvalLevel3,
+          hQQ, hQ1 "Eq" (by decide)], rfl⟩
+    · rw [hb1] at hf; simp at hf; subst hf
+      exact ⟨rfl, by simp [Env.QuotProofs.lkQuotIndVal, Env.QuotProofs.lkQuotIndType,
+        Env.QuotProofs.lkQuotRelTy, tcBound8Expr, tcEvalLevel3, hQQ, hQQm], rfl⟩
 
 private theorem tc_lkEnvNonIndBound8_addConst {lkenv lkenv' : LkEnv} {ci : LkConstInfo}
     (h : v2TcLkEnvNonIndBound8 lkenv) (hAdd : lkenv.addConst ci = some lkenv')
@@ -735,7 +755,8 @@ private theorem tc_lkEnvNonIndBound8_addConst {lkenv lkenv' : LkEnv} {ci : LkCon
       | .thmInfo tv =>
           tcBound8Expr tv.toConstantVal.type = true ∧ lkExprLC tv.toConstantVal.type ∧
           tcBound8Expr tv.value = true ∧ lkExprLC tv.value
-      | .quotInfo _ => lkenv.quotInit = true
+      | .quotInfo qv => lkenv.quotInit = true ∧
+          tcBound8Expr qv.toConstantVal.type = true ∧ lkExprLC qv.toConstantVal.type
       | .opaqueInfo _ | .inductInfo _ | .ctorInfo _ | .recInfo _ => False) :
     v2TcLkEnvNonIndBound8 lkenv' := by
   unfold LkEnv.addConst at hAdd
@@ -980,7 +1001,7 @@ theorem v2ModeV_adCheck_cic_sound
         (∀ us, us.length = lps.length → okVal us →
           v2MvBlkCacheAt bud env oc lkenv lps (fun i => us.getD i 0) envRaw blk rt ed' H' ext' m') ∧
         ∃ rE e' ty',
-          LiveExprIn H' r rE ∧ lkExprLC rE ∧
+          LiveExprIn H' r rE ∧ lkExprNoMData rE = true ∧ lkExprLC rE ∧
           TrExprS env lkenv lps .empty eE e' ∧ TrExprS env lkenv lps .empty rE ty' ∧
           e'.WF lps.length 0 ∧ e'.hasConst (fun n => (env.constants n).isNone) = false ∧
           ∀ us, us.length = lps.length → okVal us →
@@ -1015,7 +1036,7 @@ theorem v2ModeV_adCheck_cic_sound
             (∃ R2, (cell64 (envRaw + 40#64) ed_end.ver ⋆ R2) m4) ∧
             v2MvBlkCacheAt bud env oc lkenv lps (fun i => us.getD i 0) envRaw blk rt ed_end H_end
               ext_end m4 ∧
-            LiveExprIn H_end raw rE ∧ lkExprLC rE ∧
+            LiveExprIn H_end raw rE ∧ lkExprNoMData rE = true ∧ lkExprLC rE ∧
             TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps (fun i => us.getD i 0) .empty rE ∧
             TrExprS env lkenv lps .empty eE e' ∧ TrExprS env lkenv lps .empty rE ty' ∧
             HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length (fun i => us.getD i 0) [] e' ty' ∧
@@ -1062,9 +1083,11 @@ theorem v2ModeV_adCheck_cic_sound
       (fun te0 => let e0 := lkSfTcErrToAdErr te0; if r = 0#64 ∧ e0 = 0#32 then 13#32 else e0)
       fun H_end ext_end td_end ed_end m4 hInvEnd hLiveEnd hTcEnd hVerEnd hValEnd hmTdEnd hmVerEnd
         hMvEnd hr0 =>
-        let ⟨rE, e', ty', u, hdr, hlcR, hcohR, _, htrE, htrR, hT, hBu, hTyS⟩ := hPostR hr0
+        let ⟨⟨rE, e', ty', u, hdr, hlcR, hcohR, _, htrE, htrR, hT, hBu, hTyS⟩, hNoMd⟩ :=
+          hPostR hr0
         ⟨H_end, ext_end, td_end, ed_end, rE, e', ty', u, hInvEnd, hTcEnd, hVerEnd, hValEnd,
-          hmTdEnd, hmVerEnd, hMvEnd, hLiveEnd hr0 rE hdr, hlcR, hcohR, htrE, htrR, hT, hBu, hTyS⟩
+          hmTdEnd, hmVerEnd, hMvEnd, hLiveEnd hr0 rE hdr, hNoMd rE hdr, hlcR, hcohR, htrE, htrR,
+          hT, hBu, hTyS⟩
   let I := Option { us : List Nat // us.length = lps.length ∧ okVal us }
   let Qs : I → Post [i64] := fun
     | none => fun (r, ()) m' =>
@@ -1087,7 +1110,7 @@ theorem v2ModeV_adCheck_cic_sound
         (∃ R2, (cell64 (envRaw + 40#64) ed_end.ver ⋆ R2) m4) ∧
         v2MvBlkCacheAt bud env oc lkenv lps (fun i => us.getD i 0) envRaw blk rt ed_end H_end
           ext_end m4 ∧
-        LiveExprIn H_end raw rE ∧ lkExprLC rE ∧
+        LiveExprIn H_end raw rE ∧ lkExprNoMData rE = true ∧ lkExprLC rE ∧
         TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps (fun i => us.getD i 0) .empty rE ∧
         TrExprS env lkenv lps .empty eE e' ∧ TrExprS env lkenv lps .empty rE ty' ∧
         HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length (fun i => us.getD i 0) [] e' ty' ∧
@@ -1104,7 +1127,7 @@ theorem v2ModeV_adCheck_cic_sound
   refine hQ r H' ext' ex' hBag' ed' td' errOut m' hEd hle hRun' fun hr0 => ?_
   obtain ⟨us0, hus0, hok0⟩ := hNonEmpty lps
   obtain ⟨H_end0, ext_end0, td_end0, ed_end0, rE0, e0', ty0', u0, hInv0, hTc0, hVer0, hVal0,
-    hmTd0, hmVer0, hMv0, hrE0, hlc0, hcoh0, htrE0, htrR0, hT0, _, _⟩ :=
+    hmTd0, hmVer0, hMv0, hrE0, hNoMd0, hlc0, hcoh0, htrE0, htrR0, hT0, _, _⟩ :=
     hall (some ⟨us0, hus0, hok0⟩) hr0
   obtain ⟨rE', hrE'⟩ := hRes hr0
   have hInv' : LkLiveHeapInv rt H' m' := gfNi_run_liveHeapInv hRun'
@@ -1122,8 +1145,8 @@ theorem v2ModeV_adCheck_cic_sound
       let ⟨H1e, e1e, t1e, d1e, _, _, _, _, hi1, ht1, hv1, hvl1, hmt1, hmv1, hmve1, _⟩ :=
         hall (some ⟨us, hus, hok⟩) hr0
       (tc_transfer_run_caches hHkMv hRun' hi1 ht1 hv1 hvl1 hmt1 hmv1 hmve1).2.2),
-    rE0, e0', ty0', hrE', hlc0, htrE0, htrR0, hwfE0, huseE0.1, fun us hus hok => ?_⟩
-  obtain ⟨H_end1, _, _, _, rE1, e1', ty1', u1, hInv1, _, _, _, _, _, _, hrE1, _, hcoh1, htrE1,
+    rE0, e0', ty0', hrE', hNoMd0, hlc0, htrE0, htrR0, hwfE0, huseE0.1, fun us hus hok => ?_⟩
+  obtain ⟨H_end1, _, _, _, rE1, e1', ty1', u1, hInv1, _, _, _, _, _, _, hrE1, _, _, hcoh1, htrE1,
     htrR1, hT1, hBu1, hTyS1⟩ := hall (some ⟨us, hus, hok⟩) hr0
   have hrEq1 : rE1 = rE0 := v2Obs_liveHeapInv_expr_det hInv1 hInv' hrE1 hrE'
   subst hrEq1
@@ -1220,7 +1243,8 @@ theorem v2ModeV_adEnsureSort_cic_sound
     (hsE : LiveExprIn H sortEPtr sE) (hRsE : HeapReach H (fun q => 0 < rest q) sortEPtr)
     (hRty : tyPtr = 0#64 ∨ (∃ tyE : LkExpr, LiveExprIn H tyPtr tyE) ∧
       HeapReach H (fun q => 0 < rest q) tyPtr)
-    (hlcS : lkExprLC sE) (hNd : lps.Nodup) (htrS : TrExprS env lkenv lps .empty sE sortE')
+    (hNoMdS : lkExprNoMData sE = true) (hlcS : lkExprLC sE) (hNd : lps.Nodup)
+    (htrS : TrExprS env lkenv lps .empty sE sortE')
     (hTys : ∀ us, us.length = lps.length → okVal us →
       ∃ w : VLevel,
         TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps (fun i => us.getD i 0) .empty sE ∧
@@ -1306,7 +1330,8 @@ theorem v2ModeV_adEnsureSort_cic_sound
     have hEs := (hTc4 rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc budSub bud oc
       lkenv env (fun i => us.getD i 0) R_keep F_out hRun.1 hRun.2.1 hRun.2.2.1 hOps48 htc0
       hRoMatch hwfC htrC hmE hBudAr hBudDe hAl hUses hNoSh hLkNi
-      (tc_okVal3_getD (hOk3 us hok))).2.1 hInv1 hfp1 hRs1 hRt1 hs1 hlcS hNd hcohS htrS hBw hx hsT
+      (tc_okVal3_getD (hOk3 us hok))).2.1 hInv1 hfp1 hRs1 hRt1 hs1 hNoMdS hlcS hNd hcohS htrS
+      hBw hx hsT
     refine tc_lkTcFullRecBelow_core_mono (fn := lk_tc_ensure_sort)
       (by dsimp only [lkTcCoreRecFns]
           repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -1425,85 +1450,13 @@ public theorem tc_cacheSound_mono_on
     (hTc : sfSafeTcInv (H, ext) stRaw envRaw td) (hwf' : LkHeapWf H')
     (hle : LkHeapLeOn (HeapReach H (rcSupp td.bag)) H H')
     (hC : v2ModeVTcCacheSound bud env oc lkenv lps v envRaw ed H td) :
-    v2ModeVTcCacheSound bud env oc lkenv lps v envRaw ed H' td := by
-  rcases hC with hNe | ⟨pfxNm, hPfx, hV⟩
-  · exact Or.inl hNe
-  · have hMapPos : ∀ {ss : List LkExprMapSlot} {s : LkExprMapSlot}, s ∈ ss → s.st = 1#32 →
-        0 < bagOfExprMapSlots ss s.key ∧ 0 < bagOfExprMapSlots ss s.val := by
-      intro ss; induction ss with
-      | nil => intro _ h; cases h
-      | cons a as ih =>
-        intro s hs hst; unfold bagOfExprMapSlots
-        rcases List.mem_cons.mp hs with rfl | htl
-        · rw [ite_eq_left hst]; dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega
-        · obtain ⟨h1, h2⟩ := ih htl hst
-          by_cases ha : a.st = 1#32
-          · rw [ite_eq_left ha]; dsimp only [bagAdd]; omega
-          · rw [ite_eq_right ha]; exact ⟨h1, h2⟩
-    have hPsetPos : ∀ {ss : List LkExprPsetSlot} {s : LkExprPsetSlot}, s ∈ ss → s.st = 1#64 →
-        0 < bagOfExprPsetSlots ss s.a ∧ 0 < bagOfExprPsetSlots ss s.b := by
-      intro ss; induction ss with
-      | nil => intro _ h; cases h
-      | cons a as ih =>
-        intro s hs hst; unfold bagOfExprPsetSlots
-        rcases List.mem_cons.mp hs with rfl | htl
-        · rw [ite_eq_left hst]; dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega
-        · obtain ⟨h1, h2⟩ := ih htl hst
-          by_cases ha : a.st = 1#64
-          · rw [ite_eq_left ha]; dsimp only [bagAdd]; omega
-          · rw [ite_eq_right ha]; exact ⟨h1, h2⟩
-    have hMapBack : ∀ {mp : LkDecodeExprMapData},
-        UnivDeclStepTotalSafeBase.sfSafeExprMapInv (H, ext) mp →
-        (∀ q, 0 < mp.bag q → 0 < td.bag q) →
-        ∀ s ∈ mp.slots, s.st = 1#32 → ∀ kE vE,
-          LiveExprIn H' s.key kE → LiveExprIn H' s.val vE →
-          LiveExprIn H s.key kE ∧ LiveExprIn H s.val vE ∧ HeapReach H (rcSupp td.bag) s.val := by
-      intro mp hM hSub s hs hst kE vE hk' hv'
-      have hes : mp.es ≠ 0#64 := fun h0 => by rw [(hM.1 h0).2.2.1] at hs; cases hs
-      obtain ⟨⟨k0, hk0⟩, ⟨v0, hv0⟩⟩ := (hM.2 hes).2.2.2.2.2.2.2.2.2.2 s hs hst
-      have hpos := hMapPos hs hst
-      have hRk : HeapReach H (rcSupp td.bag) s.key := TwoZoneReach.root (hSub _ hpos.1)
-      have hRv : HeapReach H (rcSupp td.bag) s.val := TwoZoneReach.root (hSub _ hpos.2)
-      rw [liveExprIn_func hwf' hk' (liveExprIn_mono_on hle (heapClosed_reach _ _) hRk hk0),
-          liveExprIn_func hwf' hv' (liveExprIn_mono_on hle (heapClosed_reach _ _) hRv hv0)]
-      exact ⟨hk0, hv0, hRv⟩
-    have hWhnf : ∀ {mp : LkDecodeExprMapData},
-        UnivDeclStepTotalSafeBase.sfSafeExprMapInv (H, ext) mp →
-        (∀ q, 0 < mp.bag q → 0 < td.bag q) →
-        v2ModeVTcWhnfMapValid bud env oc lkenv lps v pfxNm td.ngIdx.toNat H mp →
-        v2ModeVTcWhnfMapValid bud env oc lkenv lps v pfxNm td.ngIdx.toNat H' mp :=
-      fun hM hSub hW s hs hst kE vE hk' hv' =>
-        let ⟨hk, hv, _⟩ := hMapBack hM hSub s hs hst kE vE hk' hv'; hW s hs hst kE vE hk hv
-    refine Or.inr ⟨pfxNm, liveNameIn_mono_on hle (heapClosed_reach _ _)
-        (TwoZoneReach.root (by
-          unfold rcSupp LkDecodeTcStateData.bag bagAdd bagSingle; simp only [↓reduceIte]; omega))
-        hPfx,
-      fun s hs hst kE vE hk' hv' => ?_, fun s hs hst kE vE hk' hv' => ?_,
-      hWhnf hTc.2.2.2.2.2.1 (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) hV.2.2.1,
-      hWhnf hTc.2.2.2.2.2.2.1 (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
-        hV.2.2.2.1,
-      hWhnf hTc.2.2.2.2.2.2.2.1 (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
-        hV.2.2.2.2.1,
-      fun s hs hst aE bE ha' hb' => ?_⟩
-    · obtain ⟨hk, hv, hRv⟩ := hMapBack hTc.2.2.2.1
-        (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) s hs hst kE vE hk' hv'
-      obtain ⟨hf1, hf2, hp⟩ := hV.1 s hs hst kE vE hk hv
-      exact ⟨hf1, hf2, fun hnf => (hp hnf).mono_on hle (heapClosed_reach _ _) hRv⟩
-    · obtain ⟨hk, hv, hRv⟩ := hMapBack hTc.2.2.2.2.1
-        (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) s hs hst kE vE hk' hv'
-      obtain ⟨hf1, hf2, hp⟩ := hV.2.1 s hs hst kE vE hk hv
-      exact ⟨hf1, hf2, fun hnf hwt hsu => (hp hnf hwt hsu).mono_on hle (heapClosed_reach _ _) hRv⟩
-    · have hP := hTc.2.2.2.2.2.2.2.2.1
-      have hes : td.s0.es ≠ 0#64 := fun h0 => by rw [(hP.1 h0).2.2.1] at hs; cases hs
-      obtain ⟨⟨a0, ha0⟩, ⟨b0, hb0⟩⟩ := (hP.2 hes).2.2.2.2.2.2.2.2.2.2 s hs hst
-      have hpos := hPsetPos hs hst
-      have hRa : HeapReach H (rcSupp td.bag) s.a := TwoZoneReach.root (by
-        unfold rcSupp LkDecodeTcStateData.bag LkDecodeExprPsetData.bag bagAdd; omega)
-      have hRb : HeapReach H (rcSupp td.bag) s.b := TwoZoneReach.root (by
-        unfold rcSupp LkDecodeTcStateData.bag LkDecodeExprPsetData.bag bagAdd; omega)
-      rw [liveExprIn_func hwf' ha' (liveExprIn_mono_on hle (heapClosed_reach _ _) hRa ha0),
-          liveExprIn_func hwf' hb' (liveExprIn_mono_on hle (heapClosed_reach _ _) hRb hb0)]
-      exact hV.2.2.2.2.2 s hs hst a0 b0 ha0 hb0
+    v2ModeVTcCacheSound bud env oc lkenv lps v envRaw ed H' td :=
+  hC.imp id fun ⟨pfxNm, hPfx, hV⟩ =>
+    ⟨pfxNm, liveNameIn_mono_on hle (heapClosed_reach _ _)
+      (TwoZoneReach.root (by
+        unfold rcSupp LkDecodeTcStateData.bag bagAdd bagSingle; simp only [↓reduceIte]; omega))
+      hPfx,
+     tc_cachesValid_mono_on hTc hwf' hle hV⟩
 
 public theorem tc_run_ops_cells_pres {ro : RoState}
     {rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI : BitVec 64}
@@ -2388,8 +2341,8 @@ public theorem v2TcTriad_checkConstantVal_sound
   rw [ite_eq_right hb1]; simp only [Bool.true_eq_false, ↓reduceIte]
   have htNe : tyOfTy ≠ 0#64 := fun h => hb1 (Or.inr h)
   rw [ite_eq_right htNe] at hRun2
-  obtain ⟨_, hTdC2, hMvC2, rE, ty', sTy', hrE, hlcR, htrTy, htrR, hwfTy, huseTy, hChkAll⟩ :=
-    hChkPost htNe
+  obtain ⟨_, hTdC2, hMvC2, rE, ty', sTy', hrE, hNoMdR, hlcR, htrTy, htrR, hwfTy, huseTy,
+    hChkAll⟩ := hChkPost htNe
   have hRtyOf : HeapReach H1 (fun q => 0 < bagAdd (bagSingle tyOfTy) rest q) tyOfTy :=
     TwoZoneReach.root (by dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega)
   have hleR1 : LkHeapLeOn (HeapReach H2 (fun q => 0 < rest q)) H2 H1 :=
@@ -2412,7 +2365,7 @@ public theorem v2TcTriad_checkConstantVal_sound
     (fun hCont => hSafeES hrE hRtyOf (Or.inr ⟨⟨ty, hty1⟩, hRtp1⟩) hRun2w hCont)
     hwfC htrC hBud hBudDe hAl hUses hNoSh hLkNi hmE (fun _ h => h) tc_okVal3_nonempty
     hRef1 hQi1 hTl1 hSnd1 hCmp1 hTdC2 hMvC2w hTc4 hDisj2
-    hrE hRtyOf (Or.inr ⟨⟨ty, hty1⟩, hRtp1⟩) hlcR hNd htrR hChkAll hRun2w
+    hrE hRtyOf (Or.inr ⟨⟨ty, hty1⟩, hRtp1⟩) hNoMdR hlcR hNd htrR hChkAll hRun2w
     fun sortRes H3 ext3 ex3 hBag3 ed3 td3 err3 m3 hEd3 hle3 hRun3 hEsPost => ?_
   have hEd13 : ed3.bag = ed.bag ∧ ed3.es = ed.es ∧ ed3.slots = ed.slots ∧ ed3.tl = ed.tl ∧
       ed3.ver = ed.ver ∧ (ed3.qi &&& 1#32) = (ed.qi &&& 1#32) :=

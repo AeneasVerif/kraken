@@ -642,7 +642,8 @@ safe bound-8 `defn`, bound-8 `thm`, or (when `quotInit = true`) `quotInfo` — r
     | .thmInfo tv =>
         tcBound8Expr tv.toConstantVal.type = true ∧ lkExprLC tv.toConstantVal.type ∧
         tcBound8Expr tv.value = true ∧ lkExprLC tv.value
-    | .quotInfo _ => lkenv.quotInit = true
+    | .quotInfo qv => lkenv.quotInit = true ∧
+        tcBound8Expr qv.toConstantVal.type = true ∧ lkExprLC qv.toConstantVal.type
     | .opaqueInfo _ | .inductInfo _ | .ctorInfo _ | .recInfo _ => False
 
 /-- Closedness w.r.t. free variables (`fvar`-free). -/
@@ -653,6 +654,29 @@ safe bound-8 `defn`, bound-8 `thm`, or (when `quotInit = true`) `quotInfo` — r
   | .lam _ d b _ | .forallE _ d b _ => lkExprNoFVar d && lkExprNoFVar b
   | .letE _ t val b _ => lkExprNoFVar t && lkExprNoFVar val && lkExprNoFVar b
   | .mdata _ ch | .proj _ _ ch => lkExprNoFVar ch
+
+/-- Absence of `.mdata` wrappers anywhere in an `LkExpr`. -/
+@[expose] def lkExprNoMData : LkExpr → Bool
+  | .mdata _ _ => false
+  | .bvar _ | .fvar _ | .mvar _ | .sort _ | .const _ _ | .lit _ => true
+  | .app f a => lkExprNoMData f && lkExprNoMData a
+  | .lam _ d b _ | .forallE _ d b _ => lkExprNoMData d && lkExprNoMData b
+  | .letE _ t val b _ => lkExprNoMData t && lkExprNoMData val && lkExprNoMData b
+  | .proj _ _ ch => lkExprNoMData ch
+
+theorem tc_bound8Expr_noMData : ∀ {e : LkExpr}, tcBound8Expr e = true → lkExprNoMData e = true := by
+  intro e; induction e with
+  | bvar _ | sort _ | const _ _ => intro _; rfl
+  | app f a ihf iha =>
+    intro h; simp only [tcBound8Expr, Bool.and_eq_true] at h
+    simp [lkExprNoMData, ihf h.1, iha h.2]
+  | lam _ d b _ ihd ihb | forallE _ d b _ ihd ihb =>
+    intro h; simp only [tcBound8Expr, Bool.and_eq_true] at h
+    simp [lkExprNoMData, ihd h.1, ihb h.2]
+  | letE _ t val b _ iht ihv ihb =>
+    intro h; simp only [tcBound8Expr, Bool.and_eq_true] at h
+    simp [lkExprNoMData, iht h.1.1, ihv h.1.2, ihb h.2]
+  | mdata _ _ | fvar _ | mvar _ | lit _ | proj _ _ _ => intro h; simp [tcBound8Expr] at h
 
 /-- Strict non-descendant predicate w.r.t. a `NameGen` rotation root. -/
 @[expose] def lkNameNotUnder (root : LkName) : LkName → Prop
@@ -692,6 +716,7 @@ safe bound-8 `defn`, bound-8 `thm`, or (when `quotInit = true`) `quotInfo` — r
   ∀ s ∈ mp.slots, s.st = 1#32 →
     ∀ kE vE, LiveExprIn H s.key kE → LiveExprIn H s.val vE →
       lkExprFVarsGenFresh pfxNm ngIdx kE ∧ lkExprFVarsGenFresh pfxNm ngIdx vE ∧
+      lkExprNoMData kE = true ∧ lkExprNoMData vE = true ∧
       (lkExprNoFVar kE = true → lkExprLC kE →
         TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty kE →
         ∀ k' T, TrExprS env lkenv lps .empty kE k' →
@@ -701,9 +726,9 @@ safe bound-8 `defn`, bound-8 `thm`, or (when `quotInit = true`) `quotInfo` — r
             TrExprS env lkenv lps .empty vE v' ∧
             IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' v' T)
 
-/-- Full inductive cache-soundness invariant across all soundness-relevant caches of an `LkTcState`
+/-- Full inductive cache-soundness invariant across all 7 caches of an `LkTcState`
 (`c0 = infer_type_chk`, `c1 = infer_type_inf`, `c2 = whnf_core_cache`, `c3 = whnf_cache`,
-`c4 = unfold_cache`, `s0 = defeq_success`). -/
+`c4 = unfold_cache`, `s0 = defeq_success`, `s1 = defeq_failure`). -/
 @[expose] def v2ModeVTcCachesValid
     (bud : VBudget) (env : Spec.VEnv) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
     (lkenv : LkEnv) (lps : List LkName) (v : Nat → Nat) (pfxNm : LkName)
@@ -712,18 +737,27 @@ safe bound-8 `defn`, bound-8 `thm`, or (when `quotInit = true`) `quotInfo` — r
   (∀ s ∈ td.c0.slots, s.st = 1#32 →
     ∀ kE vE, LiveExprIn H s.key kE → LiveExprIn H s.val vE →
       lkExprFVarsGenFresh pfxNm td.ngIdx.toNat kE ∧ lkExprFVarsGenFresh pfxNm td.ngIdx.toNat vE ∧
+      lkExprNoMData kE = true ∧ lkExprNoMData vE = true ∧
       (lkExprNoFVar kE = true →
         TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H .empty kE s.val)) ∧
   -- `c1` (`infer_type_inf`):
   (∀ s ∈ td.c1.slots, s.st = 1#32 →
     ∀ kE vE, LiveExprIn H s.key kE → LiveExprIn H s.val vE →
       lkExprFVarsGenFresh pfxNm td.ngIdx.toNat kE ∧ lkExprFVarsGenFresh pfxNm td.ngIdx.toNat vE ∧
+      lkExprNoMData kE = true ∧ lkExprNoMData vE = true ∧
+      (∀ uE, kE = .sort uE → vE = .sort (.succ uE)) ∧
       (lkExprNoFVar kE = true →
-        (∃ k' T, TrExprS env lkenv lps .empty kE k' ∧
+        (∀ k' T, TrExprS env lkenv lps .empty kE k' →
+          HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' T →
+          ∃ r', lkExprNoFVar vE = true ∧ lkExprLC vE ∧
+            TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty vE ∧
+            TrExprS env lkenv lps .empty vE r' ∧
+            HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' r') ∧
+        ((∃ k' T, TrExprS env lkenv lps .empty kE k' ∧
           HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' T) →
-        (∀ uE u', lkStripMData kE = .sort uE → lkLevelToVLevel lps uE = some u' →
-          u'.eval v + 2 ≤ 8) →
-        TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H .empty kE s.val)) ∧
+         (∀ uE u', lkStripMData kE = .sort uE → lkLevelToVLevel lps uE = some u' →
+           u'.eval v + 2 ≤ 8) →
+         TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H .empty kE s.val))) ∧
   -- `c2` (`whnf_core_cache`), `c3` (`whnf_cache`), `c4` (`unfold_cache`):
   v2ModeVTcWhnfMapValid bud env oc lkenv lps v pfxNm td.ngIdx.toNat H td.c2 ∧
   v2ModeVTcWhnfMapValid bud env oc lkenv lps v pfxNm td.ngIdx.toNat H td.c3 ∧
@@ -732,6 +766,7 @@ safe bound-8 `defn`, bound-8 `thm`, or (when `quotInit = true`) `quotInfo` — r
   (∀ s ∈ td.s0.slots, s.st = 1#64 →
     ∀ aE bE, LiveExprIn H s.a aE → LiveExprIn H s.b bE →
       lkExprFVarsGenFresh pfxNm td.ngIdx.toNat aE ∧ lkExprFVarsGenFresh pfxNm td.ngIdx.toNat bE ∧
+      lkExprNoMData aE = true ∧ lkExprNoMData bE = true ∧
       (lkExprNoFVar aE = true → lkExprNoFVar bE = true → lkExprLC aE → lkExprLC bE →
         TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty aE →
         TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty bE →
@@ -743,7 +778,12 @@ safe bound-8 `defn`, bound-8 `thm`, or (when `quotInit = true`) `quotInfo` — r
         (∀ a' b' A, TrExprS env lkenv lps .empty aE a' → TrExprS env lkenv lps .empty bE b' →
           HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] a' A →
           HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] b' A →
-          IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v [] a' b' A)))
+          IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v [] a' b' A))) ∧
+  -- `s1` (`defeq_failure`):
+  (∀ s ∈ td.s1.slots, s.st = 1#64 →
+    ∀ aE bE, LiveExprIn H s.a aE → LiveExprIn H s.b bE →
+      lkExprFVarsGenFresh pfxNm td.ngIdx.toNat aE ∧ lkExprFVarsGenFresh pfxNm td.ngIdx.toNat bE ∧
+      lkExprNoMData aE = true ∧ lkExprNoMData bE = true)
 
 /-- Version-aware cache soundness for `td`: vacuously true on version mismatch (where
 `lk_sf_v2_sync_ctx_env` / `lk_tc_sync_env` clears all caches), and full `v2ModeVTcCachesValid`
@@ -811,7 +851,8 @@ theorem v2ModeVTcCacheEmpty_to_cachesValid
    fun s hs hst => absurd hst (h.2.2.1 s hs),
    fun s hs hst => absurd hst (h.2.2.2.1 s hs),
    fun s hs hst => absurd hst (h.2.2.2.2.1 s hs),
-   fun s hs hst => absurd hst (h.2.2.2.2.2.1 s hs)⟩
+   fun s hs hst => absurd hst (h.2.2.2.2.2.1 s hs),
+   fun s hs hst => absurd hst (h.2.2.2.2.2.2 s hs)⟩
 
 theorem v2TdClearedOrStale_to_cacheSound
     {bud : VBudget} {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
@@ -893,7 +934,7 @@ private theorem tc_exprPset_bag_pos {ss : List LkExprPsetSlot} {s : LkExprPsetSl
       · rw [ite_eq_left ha]; dsimp only [bagAdd]; omega
       · rw [ite_eq_right ha]; exact ⟨h1, h2⟩
 
-private theorem tc_cachesValid_mono_on
+public theorem tc_cachesValid_mono_on
     {bud : VBudget} {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
     {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat} {pfxNm : LkName}
     {H H' : LkHeapMap} {ext : AllocMap} {stRaw envRaw : BitVec 64} {td : LkDecodeTcStateData}
@@ -913,46 +954,52 @@ private theorem tc_cachesValid_mono_on
     have hpos := tc_exprMap_bag_pos hs hst
     have hRk : HeapReach H (rcSupp td.bag) s.key := TwoZoneReach.root (hSub _ hpos.1)
     have hRv : HeapReach H (rcSupp td.bag) s.val := TwoZoneReach.root (hSub _ hpos.2)
-    have hk0' := liveExprIn_mono_on hle (heapClosed_reach _ _) hRk hk0
-    have hv0' := liveExprIn_mono_on hle (heapClosed_reach _ _) hRv hv0
-    rw [liveExprIn_func hwf' hk' hk0', liveExprIn_func hwf' hv' hv0']
+    rw [liveExprIn_func hwf' hk' (liveExprIn_mono_on hle (heapClosed_reach _ _) hRk hk0),
+        liveExprIn_func hwf' hv' (liveExprIn_mono_on hle (heapClosed_reach _ _) hRv hv0)]
     exact ⟨hk0, hv0, hRk, hRv⟩
+  have hPsetBack : ∀ {sp : LkDecodeExprPsetData}, sfSafeExprPsetInv (H, ext) sp →
+      (∀ q, 0 < sp.bag q → 0 < td.bag q) →
+      ∀ s ∈ sp.slots, s.st = 1#64 → ∀ aE bE,
+        LiveExprIn H' s.a aE → LiveExprIn H' s.b bE →
+        LiveExprIn H s.a aE ∧ LiveExprIn H s.b bE := by
+    intro sp hP hSub s hs hst aE bE ha' hb'
+    have hes : sp.es ≠ 0#64 := fun h0 => by rw [(hP.1 h0).2.2.1] at hs; cases hs
+    obtain ⟨⟨a0, ha0⟩, ⟨b0, hb0⟩⟩ := (hP.2 hes).2.2.2.2.2.2.2.2.2.2 s hs hst
+    have hpos := tc_exprPset_bag_pos hs hst
+    have hRa : HeapReach H (rcSupp td.bag) s.a := TwoZoneReach.root (hSub _ hpos.1)
+    have hRb : HeapReach H (rcSupp td.bag) s.b := TwoZoneReach.root (hSub _ hpos.2)
+    rw [liveExprIn_func hwf' ha' (liveExprIn_mono_on hle (heapClosed_reach _ _) hRa ha0),
+        liveExprIn_func hwf' hb' (liveExprIn_mono_on hle (heapClosed_reach _ _) hRb hb0)]
+    exact ⟨ha0, hb0⟩
   have hWhnf : ∀ {mp : LkDecodeExprMapData}, sfSafeExprMapInv (H, ext) mp →
       (∀ q, 0 < mp.bag q → 0 < td.bag q) →
       v2ModeVTcWhnfMapValid bud env oc lkenv lps v pfxNm td.ngIdx.toNat H mp →
-      v2ModeVTcWhnfMapValid bud env oc lkenv lps v pfxNm td.ngIdx.toNat H' mp := by
-    intro mp hM hSub hW s hs hst kE vE hk' hv'
-    obtain ⟨hk, hv, _, _⟩ := hMapBack hM hSub s hs hst kE vE hk' hv'
-    exact hW s hs hst kE vE hk hv
+      v2ModeVTcWhnfMapValid bud env oc lkenv lps v pfxNm td.ngIdx.toNat H' mp :=
+    fun hM hSub hW s hs hst kE vE hk' hv' =>
+      let ⟨hk, hv, _, _⟩ := hMapBack hM hSub s hs hst kE vE hk' hv'; hW s hs hst kE vE hk hv
   refine ⟨fun s hs hst kE vE hk' hv' => ?_, fun s hs hst kE vE hk' hv' => ?_,
     hWhnf hTc.2.2.2.2.2.1 (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) hV.2.2.1,
     hWhnf hTc.2.2.2.2.2.2.1 (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hV.2.2.2.1,
     hWhnf hTc.2.2.2.2.2.2.2.1 (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hV.2.2.2.2.1,
-    fun s hs hst aE bE ha' hb' => ?_⟩
+    fun s hs hst aE bE ha' hb' =>
+      let ⟨ha, hb⟩ := hPsetBack hTc.2.2.2.2.2.2.2.2.1
+        (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) s hs hst aE bE ha' hb'
+      hV.2.2.2.2.2.1 s hs hst aE bE ha hb,
+    fun s hs hst aE bE ha' hb' =>
+      let ⟨ha, hb⟩ := hPsetBack hTc.2.2.2.2.2.2.2.2.2
+        (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) s hs hst aE bE ha' hb'
+      hV.2.2.2.2.2.2 s hs hst aE bE ha hb⟩
   · obtain ⟨hk, hv, _, hRv⟩ := hMapBack hTc.2.2.2.1
       (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) s hs hst kE vE hk' hv'
-    obtain ⟨hf1, hf2, hp⟩ := hV.1 s hs hst kE vE hk hv
-    exact ⟨hf1, hf2, fun hnf => (hp hnf).mono_on hle (heapClosed_reach _ _) hRv⟩
+    obtain ⟨hf1, hf2, hm1, hm2, hp⟩ := hV.1 s hs hst kE vE hk hv
+    exact ⟨hf1, hf2, hm1, hm2, fun hnf => (hp hnf).mono_on hle (heapClosed_reach _ _) hRv⟩
   · obtain ⟨hk, hv, _, hRv⟩ := hMapBack hTc.2.2.2.2.1
       (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) s hs hst kE vE hk' hv'
-    obtain ⟨hf1, hf2, hp⟩ := hV.2.1 s hs hst kE vE hk hv
-    exact ⟨hf1, hf2, fun hnf hwt hsu => (hp hnf hwt hsu).mono_on hle (heapClosed_reach _ _) hRv⟩
-  · have hP := hTc.2.2.2.2.2.2.2.2.1
-    have hes : td.s0.es ≠ 0#64 := fun h0 => by rw [(hP.1 h0).2.2.1] at hs; cases hs
-    obtain ⟨⟨a0, ha0⟩, ⟨b0, hb0⟩⟩ := (hP.2 hes).2.2.2.2.2.2.2.2.2.2 s hs hst
-    have hpos := tc_exprPset_bag_pos hs hst
-    have hRa : HeapReach H (rcSupp td.bag) s.a :=
-      TwoZoneReach.root (by
-        unfold rcSupp LkDecodeTcStateData.bag LkDecodeExprPsetData.bag bagAdd; omega)
-    have hRb : HeapReach H (rcSupp td.bag) s.b :=
-      TwoZoneReach.root (by
-        unfold rcSupp LkDecodeTcStateData.bag LkDecodeExprPsetData.bag bagAdd; omega)
-    have ha0' := liveExprIn_mono_on hle (heapClosed_reach _ _) hRa ha0
-    have hb0' := liveExprIn_mono_on hle (heapClosed_reach _ _) hRb hb0
-    rw [liveExprIn_func hwf' ha' ha0', liveExprIn_func hwf' hb' hb0']
-    exact hV.2.2.2.2.2 s hs hst a0 b0 ha0 hb0
+    obtain ⟨hf1, hf2, hm1, hm2, hso, hp⟩ := hV.2.1 s hs hst kE vE hk hv
+    exact ⟨hf1, hf2, hm1, hm2, hso, fun hnf =>
+      ⟨(hp hnf).1, fun hwt hsu => ((hp hnf).2 hwt hsu).mono_on hle (heapClosed_reach _ _) hRv⟩⟩
 
 private theorem tc_tcState_sameMem_eq
     {rt stRaw env1 env2 : BitVec 64} {H1 H2 : LkHeapMap} {ext1 ext2 : AllocMap}
@@ -1133,7 +1180,7 @@ private theorem tc_mvBlkCacheAt_mono_on
       (hPfxEq ▸ hPfx)
     have hVal0 : v2ModeVTcCachesValid bud env oc lkenv lps v mvPfx H mvTc := by
       unfold v2ModeVTcCachesValid v2ModeVTcWhnfMapValid at hVal ⊢
-      rw [← hc0, ← hc1, ← hc2, ← hc3, ← hc4, ← hs0, ← hIdxEq]; exact hVal
+      rw [← hc0, ← hc1, ← hc2, ← hc3, ← hc4, ← hs0, ← hs1, ← hIdxEq]; exact hVal
     exact ⟨hVerEq.symm.trans hVeq, mvPfx, hPfx', tc_cachesValid_mono_on hMvTc.1 hwf' hleMv hVal0⟩
 
 private theorem tc_sameMem_name_det {rt : BitVec 64} {H1 H2 : LkHeapMap} {m : Mem 64}
@@ -1181,6 +1228,17 @@ public theorem tc_sameMem_tcState_transfer
     rw [v2Obs_liveHeapInv_expr_det hInv1 hInv2 hk1 hk2] at hk1
     rw [v2Obs_liveHeapInv_expr_det hInv1 hInv2 hv1 hv2] at hv1
     exact ⟨hk1, hv1⟩
+  have hPsetPair : ∀ {sp1 sp2 : LkDecodeExprPsetData}, sp1.slots = sp2.slots →
+      sfSafeExprPsetInv (H1, ext1) sp1 → ∀ s ∈ sp2.slots, s.st = 1#64 →
+      ∀ aE bE, LiveExprIn H2 s.a aE → LiveExprIn H2 s.b bE →
+      LiveExprIn H1 s.a aE ∧ LiveExprIn H1 s.b bE := by
+    intro sp1 sp2 hEq hP1 s hs hst aE bE ha2 hb2
+    have hs1' : s ∈ sp1.slots := hEq.symm ▸ hs
+    have hes : sp1.es ≠ 0#64 := fun h0 => by rw [(hP1.1 h0).2.2.1] at hs1'; cases hs1'
+    obtain ⟨⟨a1, ha1⟩, ⟨b1, hb1⟩⟩ := (hP1.2 hes).2.2.2.2.2.2.2.2.2.2 s hs1' hst
+    rw [v2Obs_liveHeapInv_expr_det hInv1 hInv2 ha1 ha2] at ha1
+    rw [v2Obs_liveHeapInv_expr_det hInv1 hInv2 hb1 hb2] at hb1
+    exact ⟨ha1, hb1⟩
   have hPostTr : ∀ {bud env oc lkenv lps v eE r},
       (∃ rE2, LiveExprIn H2 r rE2) →
       TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H1 .empty eE r →
@@ -1196,26 +1254,25 @@ public theorem tc_sameMem_tcState_transfer
   have hPfxEq := tc_sameMem_name_det hInv1 hInv2 (hPfx ▸ hPfx1) hPfx2; subst hPfxEq
   refine ⟨hPfx2, fun s hs hst kE vE hk2 hv2 => ?_, fun s hs hst kE vE hk2 hv2 => ?_,
     fun s hs hst kE vE hk2 hv2 => ?_, fun s hs hst kE vE hk2 hv2 => ?_,
-    fun s hs hst kE vE hk2 hv2 => ?_, fun s hs hst aE bE ha2 hb2 => ?_⟩
+    fun s hs hst kE vE hk2 hv2 => ?_, fun s hs hst aE bE ha2 hb2 => ?_,
+    fun s hs hst aE bE ha2 hb2 => ?_⟩
   · obtain ⟨hk1, hv1⟩ := hMapPair hc0 hTc1.2.2.2.1 s hs hst kE vE hk2 hv2
-    obtain ⟨hf1, hf2, hp⟩ := hV1.1 s (hc0 ▸ hs) hst kE vE hk1 hv1
-    exact ⟨hIdx ▸ hf1, hIdx ▸ hf2, fun hnf => hPostTr ⟨vE, hv2⟩ (hp hnf)⟩
+    obtain ⟨hf1, hf2, hm1, hm2, hp⟩ := hV1.1 s (hc0 ▸ hs) hst kE vE hk1 hv1
+    exact ⟨hIdx ▸ hf1, hIdx ▸ hf2, hm1, hm2, fun hnf => hPostTr ⟨vE, hv2⟩ (hp hnf)⟩
   · obtain ⟨hk1, hv1⟩ := hMapPair hc1 hTc1.2.2.2.2.1 s hs hst kE vE hk2 hv2
-    obtain ⟨hf1, hf2, hp⟩ := hV1.2.1 s (hc1 ▸ hs) hst kE vE hk1 hv1
-    exact ⟨hIdx ▸ hf1, hIdx ▸ hf2, fun hnf hwt hsu => hPostTr ⟨vE, hv2⟩ (hp hnf hwt hsu)⟩
+    obtain ⟨hf1, hf2, hm1, hm2, hso, hp⟩ := hV1.2.1 s (hc1 ▸ hs) hst kE vE hk1 hv1
+    exact ⟨hIdx ▸ hf1, hIdx ▸ hf2, hm1, hm2, hso, fun hnf =>
+      ⟨(hp hnf).1, fun hwt hsu => hPostTr ⟨vE, hv2⟩ ((hp hnf).2 hwt hsu)⟩⟩
   · obtain ⟨hk1, hv1⟩ := hMapPair hc2 hTc1.2.2.2.2.2.1 s hs hst kE vE hk2 hv2
     simpa only [← hIdx] using hV1.2.2.1 s (hc2 ▸ hs) hst kE vE hk1 hv1
   · obtain ⟨hk1, hv1⟩ := hMapPair hc3 hTc1.2.2.2.2.2.2.1 s hs hst kE vE hk2 hv2
     simpa only [← hIdx] using hV1.2.2.2.1 s (hc3 ▸ hs) hst kE vE hk1 hv1
   · obtain ⟨hk1, hv1⟩ := hMapPair hc4 hTc1.2.2.2.2.2.2.2.1 s hs hst kE vE hk2 hv2
     simpa only [← hIdx] using hV1.2.2.2.2.1 s (hc4 ▸ hs) hst kE vE hk1 hv1
-  · have hs0' : s ∈ td1.s0.slots := hs0 ▸ hs
-    have hP1 := hTc1.2.2.2.2.2.2.2.2.1
-    have hes : td1.s0.es ≠ 0#64 := fun h0 => by rw [(hP1.1 h0).2.2.1] at hs0'; cases hs0'
-    obtain ⟨⟨a1, ha1⟩, ⟨b1, hb1⟩⟩ := (hP1.2 hes).2.2.2.2.2.2.2.2.2.2 s hs0' hst
-    rw [v2Obs_liveHeapInv_expr_det hInv1 hInv2 ha1 ha2] at ha1
-    rw [v2Obs_liveHeapInv_expr_det hInv1 hInv2 hb1 hb2] at hb1
-    simpa only [← hIdx] using hV1.2.2.2.2.2 s hs0' hst aE bE ha1 hb1
+  · obtain ⟨ha1, hb1⟩ := hPsetPair hs0 hTc1.2.2.2.2.2.2.2.2.1 s hs hst aE bE ha2 hb2
+    simpa only [← hIdx] using hV1.2.2.2.2.2.1 s (hs0 ▸ hs) hst aE bE ha1 hb1
+  · obtain ⟨ha1, hb1⟩ := hPsetPair hs1 hTc1.2.2.2.2.2.2.2.2.2 s hs hst aE bE ha2 hb2
+    simpa only [← hIdx] using hV1.2.2.2.2.2.2 s (hs1 ▸ hs) hst aE bE ha1 hb1
 
 /-! ## 2. Clear-Caches-to-Empty, Alloc, Enter, Exit, & Free Helpers -/
 
@@ -1276,18 +1333,21 @@ private theorem tc_clearCaches_empty_step {rt envRaw stRaw : BitVec 64}
       let ⟨a, b, c, d1, e, f, g, h, i, j, _⟩ := hP.2 hes
       ⟨a, b, c, d1, e, f, g, h, i, j, fun s hs hst => absurd hst (h0 s hs)⟩⟩
   have hMapEmptyOf : ∀ (d : LkDecodeExprMapData),
-      ∀ s ∈ (d.slots.map fun s => if s.st = 1#32 then LkExprMapSlot.empty else s), s.st ≠ 1#32 := by
-    intro d s hs; obtain ⟨x, _, rfl⟩ := List.mem_map.mp hs
-    by_cases hx : x.st = 1#32
-    · rw [ite_eq_left hx]; decide
-    · rw [ite_eq_right hx]; exact hx
+      ∀ s ∈ (d.slots.map fun s => if s.st = 1#32 then LkExprMapSlot.empty else s), s.st ≠ 1#32 :=
+    fun _ _ hs => by
+      obtain ⟨x, _, rfl⟩ := List.mem_map.mp hs
+      exact dite (x.st = 1#32) (fun hx => by rw [ite_eq_left hx]; decide)
+        (fun hx => by rw [ite_eq_right hx]; exact hx)
   have hPsetEmptyOf : ∀ (d : LkDecodeExprPsetData),
-      ∀ s ∈ (d.slots.map fun s => if s.st = 1#64 then LkExprPsetSlot.empty else s),
-        s.st ≠ 1#64 := by
-    intro d s hs; obtain ⟨x, _, rfl⟩ := List.mem_map.mp hs
-    by_cases hx : x.st = 1#64
-    · rw [ite_eq_left hx]; decide
-    · rw [ite_eq_right hx]; exact hx
+      ∀ s ∈ (d.slots.map fun s => if s.st = 1#64 then LkExprPsetSlot.empty else s), s.st ≠ 1#64 :=
+    fun _ _ hs => by
+      obtain ⟨x, _, rfl⟩ := List.mem_map.mp hs
+      exact dite (x.st = 1#64) (fun hx => by rw [ite_eq_left hx]; decide)
+        (fun hx => by rw [ite_eq_right hx]; exact hx)
+  have hNg : ∀ {HA HB : LkHeapMap} {R1 : Bag}, 0 < R1 td.ngPfx →
+      LkHeapLeOn (HeapReach HA (rcSupp R1)) HA HB →
+      LiveNameIn HA td.ngPfx pfxNm → LiveNameIn HB td.ngPfx pfxNm := fun hpos hle h =>
+    liveNameIn_mono_on hle (heapClosed_reach _ _) (TwoZoneReach.root hpos) h
   refine ⟨rt, _, by unfold LkDecodeTcStateData.mem at hm; fperm hm, ?_⟩
   let Fhdr := cell64 stRaw rt ⋆ cell64 (stRaw + 8#64) 0#64 ⋆ cell64 (stRaw + 16#64) envRaw ⋆
     TypeChecker.LocalCtxProofs.lkNameGenMem (stRaw + 24#64) td.ngPfx td.ngIdx ⋆
@@ -1309,9 +1369,7 @@ private theorem tc_clearCaches_empty_step {rt envRaw stRaw : BitVec 64}
   have hc4_1 := hMapMono (fun q => by dsimp only [bagAdd]; omega) hle1 hc4
   have hs0_1 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle1 hs0
   have hs1_1 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle1 hs1
-  have hng_1 := liveNameIn_mono_on hle1 (heapClosed_reach _ _)
-    (TwoZoneReach.root
-      (by dsimp only [rcSupp, bagAdd, bagSingle]; simp only [↓reduceIte]; omega)) hng
+  have hng_1 := hNg (by dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega) hle1 hng
   simp only [hMapMemEq _ H H1, hPsetMemEq _ H H1] at hFr1 hm1
   refine v2_exprMap_clear_step
     (F := c0'.mem (H1, ext) (stRaw + 40#64) ⋆ td.c2.mem (H1, ext) (stRaw + 88#64) ⋆
@@ -1327,9 +1385,7 @@ private theorem tc_clearCaches_empty_step {rt envRaw stRaw : BitVec 64}
   have hc4_2 := hMapMono (fun q => by dsimp only [bagAdd]; omega) hle2 hc4_1
   have hs0_2 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle2 hs0_1
   have hs1_2 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle2 hs1_1
-  have hng_2 := liveNameIn_mono_on hle2 (heapClosed_reach _ _)
-    (TwoZoneReach.root (by dsimp only [rcSupp, bagAdd, bagSingle]; simp only [↓reduceIte]; omega))
-    hng_1
+  have hng_2 := hNg (by dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega) hle2 hng_1
   simp only [hMapMemEq _ H1 H2, hPsetMemEq _ H1 H2] at hFr2 hm2
   refine v2_exprMap_clear_step
     (F := c0'.mem (H2, ext) (stRaw + 40#64) ⋆ c1'.mem (H2, ext) (stRaw + 64#64) ⋆
@@ -1344,9 +1400,7 @@ private theorem tc_clearCaches_empty_step {rt envRaw stRaw : BitVec 64}
   have hc4_3 := hMapMono (fun q => by dsimp only [bagAdd]; omega) hle3 hc4_2
   have hs0_3 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle3 hs0_2
   have hs1_3 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle3 hs1_2
-  have hng_3 := liveNameIn_mono_on hle3 (heapClosed_reach _ _)
-    (TwoZoneReach.root (by dsimp only [rcSupp, bagAdd, bagSingle]; simp only [↓reduceIte]; omega))
-    hng_2
+  have hng_3 := hNg (by dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega) hle3 hng_2
   simp only [hMapMemEq _ H2 H3, hPsetMemEq _ H2 H3] at hFr3 hm3
   refine v2_exprMap_clear_step
     (F := c0'.mem (H3, ext) (stRaw + 40#64) ⋆ c1'.mem (H3, ext) (stRaw + 64#64) ⋆
@@ -1360,9 +1414,7 @@ private theorem tc_clearCaches_empty_step {rt envRaw stRaw : BitVec 64}
   have hc4_4 := hMapMono (fun q => by dsimp only [bagAdd]; omega) hle4 hc4_3
   have hs0_4 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle4 hs0_3
   have hs1_4 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle4 hs1_3
-  have hng_4 := liveNameIn_mono_on hle4 (heapClosed_reach _ _)
-    (TwoZoneReach.root (by dsimp only [rcSupp, bagAdd, bagSingle]; simp only [↓reduceIte]; omega))
-    hng_3
+  have hng_4 := hNg (by dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega) hle4 hng_3
   simp only [hMapMemEq _ H3 H4, hPsetMemEq _ H3 H4] at hFr4 hm4
   refine v2_exprMap_clear_step
     (F := c0'.mem (H4, ext) (stRaw + 40#64) ⋆ c1'.mem (H4, ext) (stRaw + 64#64) ⋆
@@ -1375,9 +1427,7 @@ private theorem tc_clearCaches_empty_step {rt envRaw stRaw : BitVec 64}
     { td.c4 with len := 0#64, slots := td.c4.slots.map fun s => if s.st = 1#32 then .empty else s }
   have hs0_5 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle5 hs0_4
   have hs1_5 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle5 hs1_4
-  have hng_5 := liveNameIn_mono_on hle5 (heapClosed_reach _ _)
-    (TwoZoneReach.root (by dsimp only [rcSupp, bagAdd, bagSingle]; simp only [↓reduceIte]; omega))
-    hng_4
+  have hng_5 := hNg (by dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega) hle5 hng_4
   simp only [hMapMemEq _ H4 H5, hPsetMemEq _ H4 H5] at hFr5 hm5
   refine v2_exprPset_clear_step
     (F := c0'.mem (H5, ext) (stRaw + 40#64) ⋆ c1'.mem (H5, ext) (stRaw + 64#64) ⋆
@@ -1389,9 +1439,7 @@ private theorem tc_clearCaches_empty_step {rt envRaw stRaw : BitVec 64}
   let s0' : LkDecodeExprPsetData :=
     { td.s0 with len := 0#64, slots := td.s0.slots.map fun s => if s.st = 1#64 then .empty else s }
   have hs1_6 := hPsetMono (fun q => by dsimp only [bagAdd]; omega) hle6 hs1_5
-  have hng_6 := liveNameIn_mono_on hle6 (heapClosed_reach _ _)
-    (TwoZoneReach.root (by dsimp only [rcSupp, bagAdd, bagSingle]; simp only [↓reduceIte]; omega))
-    hng_5
+  have hng_6 := hNg (by dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega) hle6 hng_5
   simp only [hMapMemEq _ H5 H6, hPsetMemEq _ H5 H6] at hFr6 hm6
   refine v2_exprPset_clear_step
     (F := c0'.mem (H6, ext) (stRaw + 40#64) ⋆ c1'.mem (H6, ext) (stRaw + 64#64) ⋆
@@ -1402,9 +1450,7 @@ private theorem tc_clearCaches_empty_step {rt envRaw stRaw : BitVec 64}
     (by dsimp only [s0']; fperm hm6) fun H7 m7 hle7 _ ⟨hs1', hsb1', hInv7, hFr7, hm7⟩ => ?_
   let s1' : LkDecodeExprPsetData :=
     { td.s1 with len := 0#64, slots := td.s1.slots.map fun s => if s.st = 1#64 then .empty else s }
-  have hng_7 := liveNameIn_mono_on hle7 (heapClosed_reach _ _)
-    (TwoZoneReach.root (by dsimp only [rcSupp, bagAdd, bagSingle]; simp only [↓reduceIte]; omega))
-    hng_6
+  have hng_7 := hNg (by dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega) hle7 hng_6
   simp only [hMapMemEq _ H6 H7, hPsetMemEq _ H6 H7] at hFr7 hm7
   let td' : LkDecodeTcStateData :=
     { td with c0 := c0', c1 := c1', c2 := c2', c3 := c3', c4 := c4', s0 := s0', s1 := s1' }
@@ -1423,23 +1469,19 @@ private theorem tc_clearCaches_empty_step {rt envRaw stRaw : BitVec 64}
     change s1'.bag = bagEmpty at hsb1'
     rw [hb0', hb1', hb2', hb3', hb4', hsb0', hsb1']; funext q; simp [bagAdd, bagEmpty]
   have hle07 : LkHeapLeOn (HeapReach H (rcSupp R)) H H7 := by
-    have w1 : LkHeapLeOn (HeapReach H (rcSupp R)) H H1 := hle1.anti fun _ =>
-      heapReach_mono_roots fun q hq => by dsimp only [rcSupp, bagAdd] at hq ⊢; omega
-    have w2 : LkHeapLeOn (HeapReach H1 (rcSupp R)) H1 H2 := hle2.anti fun _ =>
-      heapReach_mono_roots fun q hq => by dsimp only [rcSupp, bagAdd] at hq ⊢; omega
-    have w3 : LkHeapLeOn (HeapReach H2 (rcSupp R)) H2 H3 := hle3.anti fun _ =>
-      heapReach_mono_roots fun q hq => by dsimp only [rcSupp, bagAdd] at hq ⊢; omega
-    have w4 : LkHeapLeOn (HeapReach H3 (rcSupp R)) H3 H4 := hle4.anti fun _ =>
-      heapReach_mono_roots fun q hq => by dsimp only [rcSupp, bagAdd] at hq ⊢; omega
-    have w5 : LkHeapLeOn (HeapReach H4 (rcSupp R)) H4 H5 := hle5.anti fun _ =>
-      heapReach_mono_roots fun q hq => by dsimp only [rcSupp, bagAdd] at hq ⊢; omega
-    have w6 : LkHeapLeOn (HeapReach H5 (rcSupp R)) H5 H6 := hle6.anti fun _ =>
-      heapReach_mono_roots fun q hq => by dsimp only [rcSupp, bagAdd] at hq ⊢; omega
-    have w7 : LkHeapLeOn (HeapReach H6 (rcSupp R)) H6 H7 := hle7.anti fun _ =>
-      heapReach_mono_roots fun q hq => by dsimp only [rcSupp, bagAdd] at hq ⊢; omega
+    have w : ∀ {HA HB : LkHeapMap} {R1 : Bag}, (∀ q, 0 < R q → 0 < R1 q) →
+        LkHeapLeOn (HeapReach HA (rcSupp R1)) HA HB →
+        LkHeapLeOn (HeapReach HA (rcSupp R)) HA HB :=
+      fun hsub hle => hle.anti fun _ => heapReach_mono_roots hsub
     exact lkHeapLeOn_reach_trans (lkHeapLeOn_reach_trans (lkHeapLeOn_reach_trans
-      (lkHeapLeOn_reach_trans (lkHeapLeOn_reach_trans (lkHeapLeOn_reach_trans w1 w2) w3) w4) w5)
-      w6) w7
+      (lkHeapLeOn_reach_trans (lkHeapLeOn_reach_trans (lkHeapLeOn_reach_trans
+        (w (fun q _ => by dsimp only [bagAdd]; omega) hle1)
+        (w (fun q _ => by dsimp only [bagAdd]; omega) hle2))
+        (w (fun q _ => by dsimp only [bagAdd]; omega) hle3))
+        (w (fun q _ => by dsimp only [bagAdd]; omega) hle4))
+        (w (fun q _ => by dsimp only [bagAdd]; omega) hle5))
+        (w (fun q _ => by dsimp only [bagAdd]; omega) hle6))
+        (w (fun q _ => by dsimp only [bagAdd]; omega) hle7)
   exact hQ H7 td' m7 hle07 rfl rfl hTc' hEmp' (hTd'Bag ▸ hInv7)
     (fun q c hqc mx hmx => hFr7 q c hqc mx
       (by unfold LkDecodeTcStateData.mem at hmx; dsimp only [td', Fhdr] at hmx ⊢; fperm hmx))
@@ -2253,7 +2295,8 @@ structural `LkTypeChecker` fields, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonInd
           BorrowStepH (HeapReach H1 (rcSupp R_keep)) H1 H' ∧
           v2ModeVTcInvH ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc bud env oc
             lkenv lps v false R_keep F_out0 H' r m2 ∧
-          (r ≠ 0#64 → TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H' .empty eE r))
+          (r ≠ 0#64 → TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H' .empty eE r ∧
+            ∀ rE, LiveExprIn H' r rE → lkExprNoMData rE = true))
         (fun _ _ _ _ => False)) ∧
     -- 2. `lk_tc_ensure_sort`:
     (∀ {H1 : LkHeapMap} {lps : List LkName} {sortEPtr tyPtr : BitVec 64} {sE : LkExpr}
@@ -2264,7 +2307,7 @@ structural `LkTypeChecker` fields, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonInd
       HeapReach H1 (rcSupp R_keep) sortEPtr →
       (tyPtr = 0#64 ∨ (∃ tyE : LkExpr, LiveExprIn H1 tyPtr tyE) ∧
         HeapReach H1 (rcSupp R_keep) tyPtr) →
-      LiveExprIn H1 sortEPtr sE → lkExprLC sE → lps.Nodup →
+      LiveExprIn H1 sortEPtr sE → lkExprNoMData sE = true → lkExprLC sE → lps.Nodup →
       TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty sE →
       TrExprS env lkenv lps .empty sE sortE' →
       w.eval v ≤ 8 →
@@ -2285,7 +2328,8 @@ structural `LkTypeChecker` fields, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonInd
       v2ModeVTcInvH ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc bud env oc lkenv
         lps v true R_keep F_out0 H1 0#64 m1 →
       LiveFootprint H1 (HeapReach H1 (rcSupp R_keep)) →
-      HeapReach H1 (rcSupp R_keep) tyPtr → LiveExprIn H1 tyPtr tyE → lkExprLC tyE → lps.Nodup →
+      HeapReach H1 (rcSupp R_keep) tyPtr → LiveExprIn H1 tyPtr tyE →
+      tcBound8Expr tyE = true → lkExprNoMData tyE = true → lkExprLC tyE → lps.Nodup →
       TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty tyE →
       TrExprS env lkenv lps .empty tyE ty' →
       HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] ty' (.sort u) →
@@ -2303,7 +2347,8 @@ structural `LkTypeChecker` fields, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonInd
         lps v true R_keep F_out0 H1 0#64 m1 →
       LiveFootprint H1 (HeapReach H1 (rcSupp R_keep)) →
       HeapReach H1 (rcSupp R_keep) tPtr → HeapReach H1 (rcSupp R_keep) sPtr →
-      LiveExprIn H1 tPtr tE → LiveExprIn H1 sPtr sE → lkExprLC tE → lkExprLC sE → lps.Nodup →
+      LiveExprIn H1 tPtr tE → LiveExprIn H1 sPtr sE →
+      lkExprNoMData tE = true → lkExprNoMData sE = true → lkExprLC tE → lkExprLC sE → lps.Nodup →
       TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty tE →
       TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty sE →
       TrExprS env lkenv lps .empty tE t' → TrExprS env lkenv lps .empty sE s' →
@@ -2416,6 +2461,8 @@ end
 #assert_std3 v2TcEnvNoKernelHookShadow
 #assert_std3 v2TcLkEnvNonIndBound8
 #assert_std3 lkExprNoFVar
+#assert_std3 lkExprNoMData
+#assert_std3 tc_bound8Expr_noMData
 #assert_std3 lkNameNotUnder
 #assert_std3 lkNameGenFresh
 #assert_std3 lkExprFVarsGenFresh
@@ -2433,6 +2480,7 @@ end
 #assert_std3 v2MvBlkCacheClearedOrStale_to_at
 #assert_std3 v2TdClearedOrStale_of_ver_lt
 #assert_std3 v2ModeVMvTcSound_of_ver_lt
+#assert_std3 tc_cachesValid_mono_on
 #assert_std3 tc_sameMem_tcState_transfer
 #assert_std3 tc_allocTc_roDisj_step
 #assert_std3 tc_sfV2AdTcEnv_roDisj_has_4adapters

@@ -2053,17 +2053,19 @@ private theorem gf_x64_l2_pres_and_mono (ro : RoState) :
 
 /-! ## 4. Headline End-to-End Full-CIC All-4 Non-Inductive X64 Theorems on `lkSfV2KissatX64Img` -/
 
-/-- **Headline 1 — Full-CIC (`tcOkVal3`) All-4 Non-Inductive End-to-End X64 Grand Fusion on Real
+/-- **Headline 1 — Full-CIC (`tcOkVal3`) Non-Inductive End-to-End X64 Grand Fusion on Real
 `1,345`-fn `lkSfV2KissatX64Img`
 (`lkSfV2KissatX64_v2Std3_all4NonInd_fullCic_tc4Entry_byteSemRoRel8M`):**
 over `lkSfV2SingleFileStd3NoMDataNoIndBound8Dom slabLen maxNativeArenaBytes` (100% of malformed
-streams, empty `LKSF` `[]`, and ALL `4` non-inductive declaration kinds `.quotDecl` BOTH
-`quotInit = false/true`, `.axDecl`, `.defnDecl`, `.thmDecl`, plus rejected `.opaqueDecl` /
-`.mutualDefnDecl`), executing REAL LIVE Kissat Mode-V (`mvLen = 2018#64 ≠ 0#64`,
-`hooks = blk + 400#64 ≠ 0#64`), proves simultaneous total memory safety (`XPost := False`, `0`
-leaks, `8`-byte `hits`) + **`lkSfV2SingleFileStd3FullCicPost`** (REAL `SfBudAll3Ok` `HasTypeCastB`
-at `tcOkVal3` — NEVER `okVal := False`! + `EnvModel boundedHierarchy8` + `¬ ∃ t, HasTypeCastB ...
-False` + `SfBytesSoundDeclContainsCastB8`) with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO
+streams, empty `LKSF` `[]`, `.axDecl`, `.defnDecl`, `.thmDecl`, plus rejected `.opaqueDecl` /
+`.mutualDefnDecl`, and `.quotDecl` safely rejected since this top-level non-inductive stream driver
+starts from empty `lkenv` where `Eq` is absent and `quotInit` stays `false` — whereas `Step`'s
+`v2TcTriad_addDecl_bound8_fullCic_sound` covers `.quotDecl` for both `quotInit = false/true`),
+executing REAL LIVE Kissat Mode-V (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`),
+proves simultaneous total memory safety (`XPost := False`, `0` leaks, `8`-byte `hits`) +
+**`lkSfV2SingleFileStd3FullCicPost`** (REAL `SfBudAll3Ok` `HasTypeCastB` at `tcOkVal3` — NEVER
+`okVal := False`! + `EnvModel boundedHierarchy8` + `¬ ∃ t, HasTypeCastB ... False` +
+`SfBytesSoundDeclContainsCastB8`) with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO
 `TcLowerCicInvH`**, **ZERO `hEnterInv`**, **ZERO `hExitInv`**, **ZERO `hDeclSoundNonInd`**,
 **ZERO `v2NonIndTcBridge`**, **ZERO memory-safety hooks**, and **ZERO Kissat/JIT/callback/pin
 hooks** (parameterized ONLY by `hSlabFit` and the single minimal genuinely inhabitable 4-entry

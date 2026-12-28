@@ -1008,6 +1008,7 @@ private theorem v2ModeV_adIsDefEq_cic_sound
     (hTc4 : v2ModeVTc4EntrySound ro Ψ_tc) (hDisj : m.inter ro.mem = ∅)
     (ht : LiveExprIn H tPtr tE) (hRt : HeapReach H (fun q => 0 < rest q) tPtr)
     (hs : LiveExprIn H sPtr sE) (hRs : HeapReach H (fun q => 0 < rest q) sPtr)
+    (hNoMdT : lkExprNoMData tE = true) (hNoMdS : lkExprNoMData sE = true)
     (hlcT : lkExprLC tE) (hlcS : lkExprLC sE) (hNd : lps.Nodup)
     (htrT : TrExprS env lkenv lps .empty tE t') (htrS : TrExprS env lkenv lps .empty sE s')
     (hTys : ∀ us, us.length = lps.length → okVal us →
@@ -1088,8 +1089,8 @@ private theorem v2ModeV_adIsDefEq_cic_sound
     have hDeq := (hTc4 rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc budSub bud oc
       lkenv env (fun i => us.getD i 0) R_keep F_out hRun.1 hRun.2.1 hRun.2.2.1 hOps48 htc0
       hRoMatch hwfC htrC hmE hBudAr hBudDe hAl hUses hNoSh hLkNi
-      (tc_okVal3_getD (hOk3 us hok))).2.2.2 hInv1 hfp1 hRt1 hRs1 ht1 hs1 hlcT hlcS hNd hcohT hcohS
-      htrT htrS hBw htW hsU
+      (tc_okVal3_getD (hOk3 us hok))).2.2.2 hInv1 hfp1 hRt1 hRs1 ht1 hs1 hNoMdT hNoMdS hlcT hlcS
+      hNd hcohT hcohS htrT htrS hBw htW hsU
     refine tc_lkTcFullRecBelow_core_mono (fn := lk_tc_is_def_eq)
       (by dsimp only [lkTcCoreRecFns]
           repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -1305,8 +1306,8 @@ private theorem v2TcTriad_checkValHasType_sound
   rw [ite_eq_right hb1]; simp only [Bool.true_eq_false, ↓reduceIte]
   have hvNe : valTy ≠ 0#64 := fun h => hb1 (Or.inr h)
   rw [ite_eq_right hvNe] at hRun2
-  obtain ⟨_, hTdC2, hMvC2, vTyE, val', valTy', hvTyE, hlcVT, htrVal, htrVT, hwfVal, huseVal,
-    hValAll⟩ := hChkPost hvNe
+  obtain ⟨_, hTdC2, hMvC2, vTyE, val', valTy', hvTyE, hNoMdVT, hlcVT, htrVal, htrVT, hwfVal,
+    huseVal, hValAll⟩ := hChkPost hvNe
   have hRvt : HeapReach H1 (fun q => 0 < bagAdd (bagSingle valTy) rest q) valTy :=
     TwoZoneReach.root (by dsimp only [bagAdd, bagSingle]; simp only [↓reduceIte]; omega)
   have hleR1 : LkHeapLeOn (HeapReach H (fun q => 0 < rest q)) H H1 :=
@@ -1328,7 +1329,8 @@ private theorem v2TcTriad_checkValHasType_sound
     hB26 hRoMatch (fun h => hΨAd (Or.inr ⟨rfl, rfl⟩) h) hHkMv
     (fun hCont => hSafeDE hvTyE hRvt hty1 hRtp1 hRun2w hCont) hwfC htrC hBud hBudDe hAl hUses
     hNoSh hLkNi hmE (fun _ h => h) tc_okVal3_nonempty hRef1 hQi1 hTl1 hSnd1 hCmp1 hTdC2 hMvC2w
-    hTc4 hDisj2 hvTyE hRvt hty1 hRtp1 hlcVT hlcTy hNd htrVT htrTy
+    hTc4 hDisj2 hvTyE hRvt hty1 hRtp1 hNoMdVT (tc_bound8Expr_noMData hTyB8) hlcVT hlcTy hNd
+    htrVT htrTy
     (fun us hus hok =>
       let ⟨w, hcohVT, _, hBw, hVT_w⟩ := hValAll us hus hok
       ⟨w, u, hcohVT, trExprCohSub_of_noProj (tc_bound8Expr_noProj hTyB8), hBw, hVT_w,
@@ -1421,6 +1423,7 @@ private theorem v2ModeV_adIsProp_cic_sound
       v2MvBlkCacheAt bud env oc lkenv lps (fun i => us.getD i 0) envRaw blk rt ed H ext m)
     (hTc4 : v2ModeVTc4EntrySound ro Ψ_tc) (hDisj : m.inter ro.mem = ∅)
     (hty : LiveExprIn H tyPtr tyE) (hRty : HeapReach H (fun q => 0 < rest q) tyPtr)
+    (hTyB8 : tcBound8Expr tyE = true) (hNoMdTy : lkExprNoMData tyE = true)
     (hlcTy : lkExprLC tyE) (hNd : lps.Nodup) (htrTy : TrExprS env lkenv lps .empty tyE ty')
     (hTySort : ∀ us, us.length = lps.length → okVal us →
       TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps (fun i => us.getD i 0) .empty tyE ∧
@@ -1488,7 +1491,8 @@ private theorem v2ModeV_adIsProp_cic_sound
     have hIp := (hTc4 rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc budSub bud oc
       lkenv env (fun i => us.getD i 0) R_keep F_out hRun.1 hRun.2.1 hRun.2.2.1 hOps48 htc0
       hRoMatch hwfC htrC hmE hBudAr hBudDe hAl hUses hNoSh hLkNi
-      (tc_okVal3_getD (hOk3 us hok))).2.2.1 hInv1 hfp1 hRt1 hty1 hlcTy hNd hcohTy htrTy hTS
+      (tc_okVal3_getD (hOk3 us hok))).2.2.1 hInv1 hfp1 hRt1 hty1 hTyB8 hNoMdTy hlcTy hNd hcohTy
+      htrTy hTS
     refine tc_lkTcFullRecBelow_core_mono (fn := lk_tc_is_prop)
       (by dsimp only [lkTcCoreRecFns]
           repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -2191,7 +2195,7 @@ private theorem st_addDecl_thm
     hB26 hRoMatch (fun h => hΨAd (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))) h) hHkMv
     (fun hCont => hSafeIP hty5 hRtp5 hRun5w hCont) hwfC htrC hBudC hBudDeC hal hUses hNoSh hLkNi
     hmE (fun _ h => h) tc_okVal3_nonempty hRef5 hQi5 hTl5 hSnd5 hCmp5 hTdC5 hMvC5w hTc4 hDisj5
-    hty5 hRtp5 hLcTy hNd htrTy
+    hty5 hRtp5 hTyB8 (tc_bound8Expr_noMData hTyB8) hLcTy hNd htrTy
     (fun us hus hok => ⟨trExprCohSub_of_noProj (tc_bound8Expr_noProj hTyB8),
       (hHasTy us hus hok).2⟩) hRun5w
     fun ipRes H5b ext5b ex5b hBag5b ed5b td5b err5b m5b hEd5b hle5b hRun5b hIpPost => ?_

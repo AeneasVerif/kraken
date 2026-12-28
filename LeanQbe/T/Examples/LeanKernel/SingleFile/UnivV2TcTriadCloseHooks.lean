@@ -1387,9 +1387,11 @@ public section
 /-- **Direct Non-Inductive `hDeclSoundNonInd` Closure
 (`v2TcTriad_checkDeclHooks_bound8_fullCic_closed`):**
 discharges `sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0 (rt, 0#64, stRaw, dP, 1#32, blk + 400#64, ()) m_i`
-for ALL non-inductive declarations (`axDecl`, `defnDecl`, `thmDecl`, `quotDecl` BOTH
-`quotInit = false/true`, plus rejection of `opaqueDecl` / `mutualDefnDecl`), bridging
-`v2DeclDepthNoMDataSpec` + `v2CheckStd3DeclSoundSpec` + `v2AddDeclNonInd_preserves_align` +
+for all non-inductive declarations (`axDecl`, `defnDecl`, `thmDecl`, plus rejection of
+`opaqueDecl` / `mutualDefnDecl` and safe rejection of `quotDecl` under this hook's
+`lkenv.quotInit = false` & `Eq`-absent invariant — whereas `Step`'s
+`v2TcTriad_addDecl_bound8_fullCic_sound` covers `.quotDecl` for both `quotInit = false/true`),
+bridging `v2DeclDepthNoMDataSpec` + `v2CheckStd3DeclSoundSpec` + `v2AddDeclNonInd_preserves_align` +
 `v2TcTriad_addDecl_bound8_fullCic_sound` + `top_free_co_preserve_core` with ZERO
 `v2NonIndTcBridge`, ZERO external `TcCastMeta`, ZERO `SfScratchOwned`, ZERO memory-safety hooks,
 and ZERO Kissat/JIT/pin hooks (parameterized ONLY by `v2ModeVTc4EntrySound ro Ψ_tc`)! -/

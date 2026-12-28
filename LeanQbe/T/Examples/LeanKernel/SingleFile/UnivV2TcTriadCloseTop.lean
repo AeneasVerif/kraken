@@ -632,13 +632,15 @@ public section
 /-- **All-4 Non-Inductive Full-CIC (`tcOkVal3`) End-to-End Closed Grand Fusion
 (`v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed`):**
 over `lkSfV2SingleFileStd3NoMDataNoIndBound8Dom slabLen maxArena` (covering 100% of malformed
-streams, empty `LKSF` `[]`, and ALL `4` non-inductive declaration kinds `.quotDecl` BOTH
-`quotInit = false/true`, `.axDecl`, `.defnDecl`, `.thmDecl`, plus rejected `.opaqueDecl` /
-`.mutualDefnDecl`), executing REAL LIVE Kissat Mode-V (`mvLen = 2018#64 ≠ 0#64`,
-`hooks = blk + 400#64 ≠ 0#64`), proves simultaneous total memory safety (`XPost := False`, `0`
-leaks, `8`-byte `hits`) + **`lkSfV2SingleFileStd3FullCicPost`** (REAL `SfBudAll3Ok` `HasTypeCastB`
-at `tcOkVal3` — NEVER `okVal := False`! + `EnvModel boundedHierarchy8` + `¬ ∃ t, HasTypeCastB ...
-False` + `SfBytesSoundDeclContainsCastB8`) with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO
+streams, empty `LKSF` `[]`, `.axDecl`, `.defnDecl`, `.thmDecl`, plus rejected `.opaqueDecl` /
+`.mutualDefnDecl`, and `.quotDecl` safely rejected since this top-level non-inductive stream driver
+starts from empty `lkenv` where `Eq` is absent and `quotInit` stays `false` — whereas `Step`'s
+`v2TcTriad_addDecl_bound8_fullCic_sound` covers `.quotDecl` for both `quotInit = false/true`),
+executing REAL LIVE Kissat Mode-V (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`),
+proves simultaneous total memory safety (`XPost := False`, `0` leaks, `8`-byte `hits`) +
+**`lkSfV2SingleFileStd3FullCicPost`** (REAL `SfBudAll3Ok` `HasTypeCastB` at `tcOkVal3` — NEVER
+`okVal := False`! + `EnvModel boundedHierarchy8` + `¬ ∃ t, HasTypeCastB ... False` +
+`SfBytesSoundDeclContainsCastB8`) with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO
 `TcLowerCicInvH`**, **ZERO `hEnterInv`**, **ZERO `hExitInv`**, **ZERO `hDeclSoundNonInd`**,
 **ZERO memory-safety hooks**, and **ZERO Kissat/JIT/callback/pin hooks** (parameterized ONLY by
 `v2ModeVTc4EntrySound ro Ψ_tc`, `hSlabFit`, `hArenaFit`)! -/
