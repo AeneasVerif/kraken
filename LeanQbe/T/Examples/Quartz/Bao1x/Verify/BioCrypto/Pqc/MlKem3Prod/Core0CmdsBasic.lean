@@ -977,4 +977,3 @@ theorem c0_cbd_done_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.MlKem3Prod
-
