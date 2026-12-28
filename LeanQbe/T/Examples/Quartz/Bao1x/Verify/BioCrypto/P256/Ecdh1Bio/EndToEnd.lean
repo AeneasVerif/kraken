@@ -41,7 +41,8 @@ Top-level **ZERO-Kraken-TCB** verification headlines for the shipped zero-overla
    full zero-Kraken-TCB constant-time erasure of `Kraken.RISCV.CT` `CtProfile.bao1x` `LeakTrace`
    establishing secret-independent `(pc, memAccess, status)` (`BioObsStep` — instruction PC,
    data-memory load/store effective address & byte width, and step status) across all 3,369,585
-   steps, all 4 BIO cores, and all arbitrary non-host `IsCryptoEnvBioEvent` interleavings; plus
+   steps, all 4 BIO cores, and all arbitrary non-host `IsCryptoEnvBioEvent` interleavings
+   plus
    **`p256_ecdh_1core_timing_ct_and_sram`** pairing `corePcTrace` equality with `qImemRam`'s
    ATPG observability-mux wrapper-flop irrelevance (`ImemRam.qImemRam_obs_irrelevant`).
 7. **`p256_ecdh_1core_qPicoRv32`**: direct fabricated `1,202`-FF Quartz `qPicoRv32`
@@ -196,9 +197,25 @@ private theorem fe8_toList_length (x : Subr.Fe8) : x.toList.length = 8 := by
 
 private theorem fe8_val_eq_ecdhWordsVal (x : Subr.Fe8) : x.val = ecdhWordsVal x.toList := by
   rcases x with ⟨l0, l1, l2, l3, l4, l5, l6, l7⟩
-  unfold Subr.Fe8.val Subr.Fe8.toList
-  simp only [ecdhWordsVal]
+  simp only [Subr.Fe8.val, Subr.Fe8.toList, ecdhWordsVal]
   omega
+
+private theorem core0_of_mask {c : CoreId} (h : (1#4 : BitVec 4).getLsbD c.val = true) : c = 0 := by
+  rcases c with ⟨n, hn⟩
+  match n, hn with
+  | 0, _ => rfl
+  | 1, _ => exact absurd (show (1#4 : BitVec 4).getLsbD 1 = true from h) (by decide)
+  | 2, _ => exact absurd (show (1#4 : BitVec 4).getLsbD 2 = true from h) (by decide)
+  | 3, _ => exact absurd (show (1#4 : BitVec 4).getLsbD 3 = true from h) (by decide)
+
+private theorem mask_false_of_ne0 {c : CoreId} (h : c ≠ 0) :
+    (1#4 : BitVec 4).getLsbD c.val = false := by
+  rcases c with ⟨n, hn⟩
+  match n, hn with
+  | 0, _ => exact absurd rfl h
+  | 1, _ => exact (by decide : (1#4 : BitVec 4).getLsbD 1 = false)
+  | 2, _ => exact (by decide : (1#4 : BitVec 4).getLsbD 2 = false)
+  | 3, _ => exact (by decide : (1#4 : BitVec 4).getLsbD 3 = false)
 
 private theorem hostPushFifoWords_filter_ext_eq (bio : BioSystem) (fid : FifoId)
     (ws : List (BitVec 32)) :
@@ -206,10 +223,7 @@ private theorem hostPushFifoWords_filter_ext_eq (bio : BioSystem) (fid : FifoId)
     (hostPushFifoWords bio fid ws).shared.extMem = bio.shared.extMem := by
   induction ws generalizing bio with
   | nil => exact ⟨rfl, rfl⟩
-  | cons w rest ih =>
-    have h1 : (hostPushFifo bio fid w).shared.filter = bio.shared.filter ∧
-        (hostPushFifo bio fid w).shared.extMem = bio.shared.extMem := ⟨rfl, rfl⟩
-    exact ⟨(ih _).1.trans h1.1, (ih _).2.trans h1.2⟩
+  | cons _ _ ih => exact ih _
 
 private theorem feedEcdhInputs_spec {inp : EcdhInput} {bio0 : BioSystem}
     (hI : EcdhValidInput inp) (hR : CryptoBioReadyState 1#4 EcdhImemOk bio0) :
@@ -226,30 +240,30 @@ private theorem feedEcdhInputs_spec {inp : EcdhInput} {bio0 : BioSystem}
   have h0 := hostPushFifoWords_entries bio0 0 inp.1 (by rw [hE 0, hI.1]; decide)
   let b1 := hostPushFifoWords bio0 0 inp.1
   have h1 := hostPushFifoWords_entries b1 1 inp.2.1
-    (by rw [h0.2.1 1 (by decide), hE 1, hI.2.1]; decide)
+    (by
+      rw [h0.2.1 1 (by decide), hE 1, hI.2.1]
+      decide)
   let b2 := hostPushFifoWords b1 1 inp.2.1
   have h2 := hostPushFifoWords_entries b2 2 inp.2.2
-    (by rw [h1.2.1 2 (by decide), h0.2.1 2 (by decide), hE 2, hI.2.2.1]; decide)
+    (by
+      rw [h1.2.1 2 (by decide), h0.2.1 2 (by decide), hE 2, hI.2.2.1]
+      decide)
   have hf0 := hostPushFifoWords_filter_ext_eq bio0 0 inp.1
   have hf1 := hostPushFifoWords_filter_ext_eq b1 1 inp.2.1
   have hf2 := hostPushFifoWords_filter_ext_eq b2 2 inp.2.2
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 0).entries = inp.1
-    rw [h2.2.1 0 (by decide), h1.2.1 0 (by decide), h0.1, hE 0]
-    rfl
-  · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 1).entries = inp.2.1
-    rw [h2.2.1 1 (by decide), h1.1, h0.2.1 1 (by decide), hE 1]
-    rfl
-  · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 2).entries = inp.2.2
-    rw [h2.1, h1.2.1 2 (by decide), h0.2.1 2 (by decide), hE 2]
-    rfl
-  · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 3).entries = []
-    rw [h2.2.1 3 (by decide), h1.2.1 3 (by decide), h0.2.1 3 (by decide), hE 3]
-  · exact h2.2.2.1.trans (h1.2.2.1.trans h0.2.2.1)
-  · exact h2.2.2.2.1.trans (h1.2.2.2.1.trans h0.2.2.2.1)
-  · exact h2.2.2.2.2.trans (h1.2.2.2.2.trans h0.2.2.2.2)
-  · exact hf2.1.trans (hf1.1.trans hf0.1)
-  · exact hf2.2.trans (hf1.2.trans hf0.2)
+  have hfd : feedEcdhInputs inp bio0 = hostPushFifoWords b2 2 inp.2.2 := rfl
+  exact ⟨by rw [hfd, h2.2.1 0 (by decide), h1.2.1 0 (by decide), h0.1, hE 0]; rfl,
+    by
+      rw [hfd, h2.2.1 1 (by decide), h1.1, h0.2.1 1 (by decide), hE 1]
+      rfl,
+    by
+      rw [hfd, h2.1, h1.2.1 2 (by decide), h0.2.1 2 (by decide), hE 2]
+      rfl,
+    by rw [hfd, h2.2.1 3 (by decide), h1.2.1 3 (by decide), h0.2.1 3 (by decide), hE 3],
+    h2.2.2.1.trans (h1.2.2.1.trans h0.2.2.1),
+    h2.2.2.2.1.trans (h1.2.2.2.1.trans h0.2.2.2.1),
+    h2.2.2.2.2.trans (h1.2.2.2.2.trans h0.2.2.2.2),
+    hf2.1.trans (hf1.1.trans hf0.1), hf2.2.trans (hf1.2.trans hf0.2)⟩
 
 private theorem stepSystem_core0_trapped_eq (sys : BioSystem) (clk : BitVec 30)
     (htr : (sys.cores.get 0).trapped = true) :
@@ -383,9 +397,15 @@ private theorem ecdh_core0_prefix_props {inp : EcdhInput} {bio0 : BioSystem}
     obtain ⟨_, _, _, hEx, _, _, _, _, _⟩ := hFull full hFL
     have htk : full.take clks.length = clks := by simp [full]
     have hImK := hEx.imem_at clks.length
-      (by rw [hFL, ecdhFullPcs_length]; dsimp only [ecdhFullStepCount] at hlt; omega)
+      (by
+        rw [hFL, ecdhFullPcs_length]
+        dsimp only [ecdhFullStepCount] at hlt
+        omega)
     have hSafeK := hEx.io.prefix_safe clks.length
-      (by rw [hFL, ecdhFullPcs_length]; dsimp only [ecdhFullStepCount] at hlt; exact hlt)
+      (by
+        rw [hFL, ecdhFullPcs_length]
+        dsimp only [ecdhFullStepCount] at hlt
+        exact hlt)
     rw [htk] at hImK hSafeK
     dsimp only at hSafeK
     rw [hRun clks]
@@ -393,12 +413,7 @@ private theorem ecdh_core0_prefix_props {inp : EcdhInput} {bio0 : BioSystem}
       fun hge => absurd hlt (Nat.not_lt.mpr hge),
       fun c hne => by rw [Vec4.get_set_of_ne _ hne.symm, hF.2.2.2.2.1]⟩
     · rw [Vec4.get_set_of_ne _ hne.symm, hF.2.2.2.2.1]
-      exact hR.2.2.1 c (by
-        rcases c with ⟨n, hn⟩
-        have : n = 1 ∨ n = 2 ∨ n = 3 := by
-          have : n ≠ 0 := fun h => hne (Fin.ext h)
-          omega
-        rcases this with rfl | rfl | rfl <;> (dsimp only; decide))
+      exact hR.2.2.1 c (mask_false_of_ne0 hne)
     · rw [Vec4.get_set_same]
       exact hSafeK.2.1
     · rw [Vec4.get_set_same]
@@ -418,8 +433,7 @@ private theorem ecdh_core0_prefix_props {inp : EcdhInput} {bio0 : BioSystem}
       rw [hRun pre, hEx.io.run_eq]
     have hEqAll : runTrace b (clks.map fun clk => BioEvent.coreStep 0 clk) =
         { b with cores := b.cores.set 0 c', shared := sh' } := by
-      have hSp : clks = pre ++ suf := (List.take_append_drop ecdhFullStepCount clks).symm
-      rw [hSp, List.map_append]
+      rw [← List.take_append_drop ecdhFullStepCount clks, List.map_append]
       unfold runTrace
       rw [List.foldl_append]
       change runTrace (runTrace b (pre.map fun clk => BioEvent.coreStep 0 clk))
@@ -438,12 +452,7 @@ private theorem ecdh_core0_prefix_props {inp : EcdhInput} {bio0 : BioSystem}
       fun hlt' => absurd hlt' hlt, fun _ => ⟨?_, ?_, hF2', hF3'⟩,
       fun c hne => by rw [Vec4.get_set_of_ne _ hne.symm, hF.2.2.2.2.1]⟩
     · rw [Vec4.get_set_of_ne _ hne.symm, hF.2.2.2.2.1]
-      exact hR.2.2.1 c (by
-        rcases c with ⟨n, hn⟩
-        have : n = 1 ∨ n = 2 ∨ n = 3 := by
-          have : n ≠ 0 := fun h => hne (Fin.ext h)
-          omega
-        rcases this with rfl | rfl | rfl <;> (dsimp only; decide))
+      exact hR.2.2.1 c (mask_false_of_ne0 hne)
     · rw [Vec4.get_set_same]
       exact hNoQTr
     · rw [Vec4.get_set_same]
@@ -550,19 +559,8 @@ private theorem ecdh_step_env_viewEq {inp : EcdhInput} {bio0 s : BioSystem}
     simpa [core0EvClks] using (stepSystem_pinChange_viewEq s rawPins).symm.trans hv
   | quantumTick mask qclks =>
     have hNoQ : ∀ cid : CoreId, s.coreEnabled.get cid = true →
-        NoQuantumAccess cid (s.cores.get cid) s.shared := by
-      intro cid hen
-      have hCid0 : cid = 0 := by
-        have h1 : (runTrace (feedEcdhInputs inp bio0)
-            (clks.map fun c => BioEvent.coreStep 0 c)).coreEnabled.get cid = true :=
-          hv.2.1 ▸ hen
-        rw [hP.2.1 cid] at h1
-        rcases cid with ⟨n, hn⟩
-        match n, hn with
-        | 0, _ => rfl
-        | 1, _ | 2, _ | 3, _ =>
-          dsimp only at h1
-          exact absurd h1 (by decide)
+        NoQuantumAccess cid (s.cores.get cid) s.shared := fun cid hen => by
+      have hCid0 : cid = 0 := core0_of_mask ((hP.2.1 cid).symm.trans (hv.2.1 ▸ hen))
       subst hCid0
       have hnq := hP.2.2.2.1
       unfold NoQuantumAccess isWaitingQuantum at hnq ⊢
@@ -585,10 +583,7 @@ private theorem ecdh_step_env_viewEq {inp : EcdhInput} {bio0 s : BioSystem}
     | succ m =>
       have hDis : s.coreEnabled.get ⟨m + 1, hn⟩ = false := by
         rw [hv.2.1, hP.2.1 ⟨m + 1, hn⟩]
-        match m, hn with
-        | 0, _ | 1, _ | 2, _ =>
-          dsimp only
-          decide
+        exact mask_false_of_ne0 (by intro h; cases h)
       have hNoop : (stepSystem s (.coreStep ⟨m + 1, hn⟩ clk)).1 = s := by
         unfold stepSystem
         simp [hDis]
@@ -609,38 +604,18 @@ private noncomputable def ecdhKahnSpec :
   done_viewEq := fun _ _ hv hd => hv.1 ▸ hd
   no_quantum := fun inp bio ⟨hI, bio0, hR, clks, hv⟩ cid hen => by
     have hP := ecdh_core0_prefix_props hI hR clks
-    have hCid0 : cid = 0 := by
-      have h1 : (runTrace (feedEcdhInputs inp bio0)
-          (clks.map fun clk => BioEvent.coreStep 0 clk)).coreEnabled.get cid = true :=
-        hv.2.1 ▸ hen
-      rw [hP.2.1 cid] at h1
-      rcases cid with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => rfl
-      | 1, _ | 2, _ | 3, _ =>
-        dsimp only at h1
-        exact absurd h1 (by decide)
+    have hCid0 : cid = 0 := core0_of_mask ((hP.2.1 cid).symm.trans (hv.2.1 ▸ hen))
     subst hCid0
     have hnq := hP.2.2.2.1
     unfold NoQuantumAccess isWaitingQuantum at hnq ⊢
     rw [hv.1, hv.symm.shared_eq_with_gpio, hP.2.2.2.2.1 {} bio.shared.gpio]
     exact hnq
   feed_pcs_eq := fun inp₁ inp₂ bio0 hI1 hI2 hR cid => by
-    have h1 := feedEcdhInputs_spec hI1 hR
-    have h2 := feedEcdhInputs_spec hI2 hR
-    rw [h1.2.2.2.2.1, h2.2.2.2.2.1]
+    rw [(feedEcdhInputs_spec hI1 hR).2.2.2.2.1, (feedEcdhInputs_spec hI2 hR).2.2.2.2.1]
   init_ok := fun inp bio0 hI hR => ⟨hI, bio0, hR, [], BioCryptoViewEq.refl _⟩
   coreStep_preserves := fun inp bio cid clk ⟨hI, bio0, hR, clks, hv⟩ hen => by
-    have hP := ecdh_core0_prefix_props hI hR clks
-    have hCid0 : cid = 0 := by
-      have h1 := hv.2.1 ▸ hen
-      rw [hP.2.1 cid] at h1
-      rcases cid with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => rfl
-      | 1, _ | 2, _ | 3, _ =>
-        dsimp only at h1
-        exact absurd h1 (by decide)
+    have hCid0 : cid = 0 :=
+      core0_of_mask (((ecdh_core0_prefix_props hI hR clks).2.1 cid).symm.trans (hv.2.1 ▸ hen))
     subst hCid0
     exact ⟨hI, bio0, hR, clks ++ [clk],
       ecdh_step_env_viewEq hI hR clks hv (.coreStep 0 clk) trivial⟩
@@ -657,16 +632,8 @@ private noncomputable def ecdhKahnSpec :
       · exact absurd (hv.1 ▸ (hP.2.2.2.2.2.2.1 (Nat.le_of_not_lt hlt)).1) hnd
     · exact hP.2.2.1 cid h0
   done_coreStep_mono := fun inp bio cid clk ⟨hI, bio0, hR, clks, hv⟩ hdone hen => by
-    have hP := ecdh_core0_prefix_props hI hR clks
-    have hCid0 : cid = 0 := by
-      have h1 := hv.2.1 ▸ hen
-      rw [hP.2.1 cid] at h1
-      rcases cid with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => rfl
-      | 1, _ | 2, _ | 3, _ =>
-        dsimp only at h1
-        exact absurd h1 (by decide)
+    have hCid0 : cid = 0 :=
+      core0_of_mask (((ecdh_core0_prefix_props hI hR clks).2.1 cid).symm.trans (hv.2.1 ▸ hen))
     subst hCid0
     rw [stepSystem_core0_trapped_eq bio clk hdone]
     exact hdone
@@ -693,7 +660,9 @@ private noncomputable def ecdhKahnSpec :
     obtain ⟨c', sh', _, hEx, hTr, hPc', _⟩ :=
       ecdh_core0_full_exec_valid (c₀ := b.cores.get 0) (sh₀ := b.shared)
         (clks := List.replicate ecdhFullStepCount 0#30) hI
-        (by rw [List.length_replicate, ecdhFullPcs_length]; rfl)
+        (by
+          rw [List.length_replicate, ecdhFullPcs_length]
+          rfl)
         (hF.2.2.2.2.1 ▸ hC0.2.1) (hF.2.2.2.2.1 ▸ hC0.2.2.1) (hF.2.2.2.2.1 ▸ hC0.1)
         (hF.2.2.2.2.2.2.1 ▸ hR.2.2.2.2.2.2) hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1
     let bioDone : BioSystem := { b with cores := b.cores.set 0 c', shared := sh' }
@@ -1026,7 +995,8 @@ theorem p256_ecdh_1core_full_obs_ct_system {inp₁ inp₂ : EcdhInput} {bio0 : B
 Pairs constructive `BioSystem.corePcTrace` equality across ALL 4 BIO cores for ANY two valid
 secret inputs `inp₁, inp₂` with `ImemRam.qImemRam_obs_irrelevant` (ATPG observability-mux
 `rbmux.undft_q` wrapper-flop irrelevance of the `qImemRam` wrapper when `cmatpg = 0` — NOT a
-claim about SRAM data confidentiality; full cryptographic PC + data-memory load/store address
+claim about SRAM data confidentiality
+full cryptographic PC + data-memory load/store address
 & width + status non-interference is proved by `p256_ecdh_1core_full_obs_ct_core` and
 `p256_ecdh_1core_full_obs_ct_system`). -/
 theorem p256_ecdh_1core_timing_ct_and_sram {inp₁ inp₂ : EcdhInput} {bio0 : BioSystem}

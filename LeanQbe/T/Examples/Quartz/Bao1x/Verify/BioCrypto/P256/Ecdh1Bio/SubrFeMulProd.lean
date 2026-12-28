@@ -360,7 +360,8 @@ private theorem wmac1_eval (ai wDst cIn cOut : Reg)
   let r7 := r6.set cOut (pHi + k1)
   let r8 := r7.set cOut (pHi + k1 + k2)
   have hr2 : r1.set cOut (rvMulhu (r1.get ai) (r1.get .a0)) = r2 := by
-    dsimp only [r2, pHi]; rw [g0, g0a0]
+    dsimp only [r2, pHi]
+    rw [g0, g0a0]
   have hr3 : r2.set .a3 (r2.get .a3 + r2.get cIn) = r3 := by
     dsimp only [r3, s1, r2, r1]
     rw [RegFile.get_set_of_ne _ h8, RegFile.get_set_same _ (by decide),
@@ -406,137 +407,187 @@ private theorem wmac1_eval (ai wDst cIn cOut : Reg)
       RegFile.get_set_of_ne _ hw.symm, RegFile.get_set_of_ne _ ha3.symm,
       RegFile.get_set_of_ne _ hc.symm, RegFile.get_set_of_ne _ ha3.symm]
 
-private theorem fstep_mac_half0 (rf : RegFile 32) :
+private theorem fstep_mac_gen (isH1 : Bool) (rf : RegFile 32) :
     let s1 := rf.get .s1; let gp := rf.get .gp; let tp := rf.get .tp
     let a0 := rf.get .a0; let c0 := rf.get .ra
-    let w1 := rf.get .t1; let w2 := rf.get .t2; let w3 := rf.get .x26
-    let rf' := evalAluOps rf (fstepMacOps .t1 .t2 .x26 .t0)
+    let w1 : Reg := if isH1 then .t2 else .t1
+    let w2 : Reg := if isH1 then .x26 else .t2
+    let w3 : Reg := if isH1 then .t0 else .x26
+    let w0 : Reg := if isH1 then .t1 else .t0
+    let rf' := evalAluOps rf (fstepMacOps w1 w2 w3 w0)
     rf'.get .s0 = rf.get .s0 ∧ rf'.get .s1 = s1 ∧ rf'.get .gp = gp ∧ rf'.get .tp = tp ∧
     rf'.get .a2 = rf.get .a2 ∧ rf'.get .x27 = rf.get .x27 ∧ rf'.get .sp = rf.get .sp ∧
-    val4 (rf'.get .t1) (rf'.get .t2) (rf'.get .x26) (rf'.get .t0) =
+    val4 (rf'.get w1) (rf'.get w2) (rf'.get w3) (rf'.get w0) =
       (s1.toNat + 2 ^ 32 * gp.toNat + 2 ^ 64 * tp.toNat) * a0.toNat +
-      w1.toNat + 2 ^ 32 * w2.toNat + 2 ^ 64 * w3.toNat + c0.toNat := by
+      (rf.get w1).toNat + 2 ^ 32 * (rf.get w2).toNat + 2 ^ 64 * (rf.get w3).toNat + c0.toNat := by
+  let w1 : Reg := if isH1 then .t2 else .t1
+  let w2 : Reg := if isH1 then .x26 else .t2
+  let w3 : Reg := if isH1 then .t0 else .x26
+  let w0 : Reg := if isH1 then .t1 else .t0
   let ops1 : List (Nat × Operation) :=
-    [(4, .MUL .a3 .s1 .a0), (4, .MULHU .a4 .s1 .a0), (2, .ADD .a3 .a3 .ra), (2, .ADD .t1 .t1 .a3),
-     (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 .t1 .a3), (2, .ADD .a4 .a4 .a5), (2, .ADD .a4 .a4 .a3)]
+    [(4, .MUL .a3 .s1 .a0), (4, .MULHU .a4 .s1 .a0), (2, .ADD .a3 .a3 .ra), (2, .ADD w1 w1 .a3),
+     (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 w1 .a3), (2, .ADD .a4 .a4 .a5), (2, .ADD .a4 .a4 .a3)]
   let ops2 : List (Nat × Operation) :=
-    [(4, .MUL .a3 .gp .a0), (4, .MULHU .ra .gp .a0), (2, .ADD .a3 .a3 .a4), (2, .ADD .t2 .t2 .a3),
-     (4, .SLTU .a5 .a3 .a4), (4, .SLTU .a3 .t2 .a3), (2, .ADD .ra .ra .a5), (2, .ADD .ra .ra .a3)]
+    [(4, .MUL .a3 .gp .a0), (4, .MULHU .ra .gp .a0), (2, .ADD .a3 .a3 .a4), (2, .ADD w2 w2 .a3),
+     (4, .SLTU .a5 .a3 .a4), (4, .SLTU .a3 w2 .a3), (2, .ADD .ra .ra .a5), (2, .ADD .ra .ra .a3)]
   let ops3 : List (Nat × Operation) :=
-    [(4, .MUL .a3 .tp .a0), (4, .MULHU .t0 .tp .a0), (2, .ADD .a3 .a3 .ra), (2, .ADD .x26 .x26 .a3),
-     (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 .x26 .a3), (2, .ADD .t0 .t0 .a5), (2, .ADD .t0 .t0 .a3)]
-  have hsp : fstepMacOps .t1 .t2 .x26 .t0 = ops1 ++ ops2 ++ ops3 := rfl
+    [(4, .MUL .a3 .tp .a0), (4, .MULHU w0 .tp .a0), (2, .ADD .a3 .a3 .ra), (2, .ADD w3 w3 .a3),
+     (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 w3 .a3), (2, .ADD w0 w0 .a5), (2, .ADD w0 w0 .a3)]
+  have hsp : fstepMacOps w1 w2 w3 w0 = ops1 ++ ops2 ++ ops3 := rfl
   dsimp only
   rw [hsp, evalAluOps_append, evalAluOps_append]
-  have ⟨e1, p1⟩ := wmac1_eval .s1 .t1 .ra .a4 (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) rf
+  have ⟨e1, p1⟩ := wmac1_eval .s1 w1 .ra .a4 (by decide) (by decide) (by cases isH1 <;> decide)
+    (by decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+    (by decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+    (by cases isH1 <;> decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+    (by decide) rf
   let rf1 := evalAluOps rf ops1
-  have ⟨e2, p2⟩ := wmac1_eval .gp .t2 .a4 .ra (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) rf1
+  have ⟨e2, p2⟩ := wmac1_eval .gp w2 .a4 .ra (by decide) (by decide) (by cases isH1 <;> decide)
+    (by decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+    (by decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+    (by cases isH1 <;> decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+    (by decide) rf1
   let rf2 := evalAluOps rf1 ops2
-  have ⟨e3, p3⟩ := wmac1_eval .tp .x26 .ra .t0 (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) rf2
+  have ⟨e3, p3⟩ := wmac1_eval .tp w3 .ra w0 (by decide) (by decide) (by cases isH1 <;> decide)
+    (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+    (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+    (by decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+    (by cases isH1 <;> decide) (by decide) (by decide) (by cases isH1 <;> decide)
+    (by cases isH1 <;> decide) rf2
   have hpres : ∀ r : Reg, r ≠ .a3 → r ≠ .a4 → r ≠ .a5 → r ≠ .ra →
-      r ≠ .t0 → r ≠ .t1 → r ≠ .t2 → r ≠ .x26 → (evalAluOps rf2 ops3).get r = rf.get r :=
-    fun r h3 h4 h5 hra ht0 ht1 ht2 h26 => by
-      rw [p3 r h3 h5 h26 ht0, p2 r h3 h5 ht2 hra, p1 r h3 h5 ht1 h4]
-  refine ⟨hpres .s0 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide),
-    hpres .s1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide),
-    hpres .gp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide),
-    hpres .tp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide),
-    hpres .a2 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide),
-    hpres .x27 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide),
-    hpres .sp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide), ?_⟩
+      r ≠ w0 → r ≠ w1 → r ≠ w2 → r ≠ w3 → (evalAluOps rf2 ops3).get r = rf.get r :=
+    fun r h3 h4 h5 hra h0 h1 h2 h3' => by
+      rw [p3 r h3 h5 h3' h0, p2 r h3 h5 h2 hra, p1 r h3 h5 h1 h4]
+  refine ⟨hpres .s0 (by decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide),
+    hpres .s1 (by decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide),
+    hpres .gp (by decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide),
+    hpres .tp (by decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide),
+    hpres .a2 (by decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide),
+    hpres .x27 (by decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide),
+    hpres .sp (by decide) (by decide) (by decide) (by decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide), ?_⟩
   dsimp only [val4]
-  rw [p3 .t1 (by decide) (by decide) (by decide) (by decide),
-    p2 .t1 (by decide) (by decide) (by decide) (by decide),
-    p3 .t2 (by decide) (by decide) (by decide) (by decide)]
-  rw [p1 .gp (by decide) (by decide) (by decide) (by decide),
-    p1 .a0 (by decide) (by decide) (by decide) (by decide),
-    p1 .t2 (by decide) (by decide) (by decide) (by decide)] at e2
-  rw [p2 .tp (by decide) (by decide) (by decide) (by decide),
-    p1 .tp (by decide) (by decide) (by decide) (by decide),
-    p2 .a0 (by decide) (by decide) (by decide) (by decide),
-    p1 .a0 (by decide) (by decide) (by decide) (by decide),
-    p2 .x26 (by decide) (by decide) (by decide) (by decide),
-    p1 .x26 (by decide) (by decide) (by decide) (by decide)] at e3
+  rw [p3 w1 (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide),
+    p2 w1 (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide),
+    p3 w2 (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide)]
+  rw [p1 .gp (by decide) (by decide) (by cases isH1 <;> decide) (by decide),
+    p1 .a0 (by decide) (by decide) (by cases isH1 <;> decide) (by decide),
+    p1 w2 (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide)] at e2
+  rw [p2 .tp (by decide) (by decide) (by cases isH1 <;> decide) (by decide),
+    p1 .tp (by decide) (by decide) (by cases isH1 <;> decide) (by decide),
+    p2 .a0 (by decide) (by decide) (by cases isH1 <;> decide) (by decide),
+    p1 .a0 (by decide) (by decide) (by cases isH1 <;> decide) (by decide),
+    p2 w3 (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide),
+    p1 w3 (by cases isH1 <;> decide) (by cases isH1 <;> decide) (by cases isH1 <;> decide)
+      (by cases isH1 <;> decide)] at e3
   grind
 
-private theorem fstep_mac_half1 (rf : RegFile 32) :
-    let s1 := rf.get .s1; let gp := rf.get .gp; let tp := rf.get .tp
-    let a0 := rf.get .a0; let c0 := rf.get .ra
-    let w1 := rf.get .t2; let w2 := rf.get .x26; let w3 := rf.get .t0
-    let rf' := evalAluOps rf (fstepMacOps .t2 .x26 .t0 .t1)
-    rf'.get .s0 = rf.get .s0 ∧ rf'.get .s1 = s1 ∧ rf'.get .gp = gp ∧ rf'.get .tp = tp ∧
-    rf'.get .a2 = rf.get .a2 ∧ rf'.get .x27 = rf.get .x27 ∧ rf'.get .sp = rf.get .sp ∧
-    val4 (rf'.get .t2) (rf'.get .x26) (rf'.get .t0) (rf'.get .t1) =
-      (s1.toNat + 2 ^ 32 * gp.toNat + 2 ^ 64 * tp.toNat) * a0.toNat +
-      w1.toNat + 2 ^ 32 * w2.toNat + 2 ^ 64 * w3.toNat + c0.toNat := by
-  let ops1 : List (Nat × Operation) :=
-    [(4, .MUL .a3 .s1 .a0), (4, .MULHU .a4 .s1 .a0), (2, .ADD .a3 .a3 .ra), (2, .ADD .t2 .t2 .a3),
-     (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 .t2 .a3), (2, .ADD .a4 .a4 .a5), (2, .ADD .a4 .a4 .a3)]
-  let ops2 : List (Nat × Operation) :=
-    [(4, .MUL .a3 .gp .a0), (4, .MULHU .ra .gp .a0), (2, .ADD .a3 .a3 .a4), (2, .ADD .x26 .x26 .a3),
-     (4, .SLTU .a5 .a3 .a4), (4, .SLTU .a3 .x26 .a3), (2, .ADD .ra .ra .a5), (2, .ADD .ra .ra .a3)]
-  let ops3 : List (Nat × Operation) :=
-    [(4, .MUL .a3 .tp .a0), (4, .MULHU .t1 .tp .a0), (2, .ADD .a3 .a3 .ra), (2, .ADD .t0 .t0 .a3),
-     (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 .t0 .a3), (2, .ADD .t1 .t1 .a5), (2, .ADD .t1 .t1 .a3)]
-  have hsp : fstepMacOps .t2 .x26 .t0 .t1 = ops1 ++ ops2 ++ ops3 := rfl
-  dsimp only
-  rw [hsp, evalAluOps_append, evalAluOps_append]
-  have ⟨e1, p1⟩ := wmac1_eval .s1 .t2 .ra .a4 (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) rf
-  let rf1 := evalAluOps rf ops1
-  have ⟨e2, p2⟩ := wmac1_eval .gp .x26 .a4 .ra (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) rf1
-  let rf2 := evalAluOps rf1 ops2
-  have ⟨e3, p3⟩ := wmac1_eval .tp .t0 .ra .t1 (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) rf2
-  have hpres : ∀ r : Reg, r ≠ .a3 → r ≠ .a4 → r ≠ .a5 → r ≠ .ra →
-      r ≠ .t0 → r ≠ .t1 → r ≠ .t2 → r ≠ .x26 → (evalAluOps rf2 ops3).get r = rf.get r :=
-    fun r h3 h4 h5 hra ht0 ht1 ht2 h26 => by
-      rw [p3 r h3 h5 ht0 ht1, p2 r h3 h5 h26 hra, p1 r h3 h5 ht2 h4]
-  refine ⟨hpres .s0 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide) (by decide),
-    hpres .s1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide),
-    hpres .gp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide),
-    hpres .tp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide),
-    hpres .a2 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide),
-    hpres .x27 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide),
-    hpres .sp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide), ?_⟩
-  dsimp only [val4]
-  rw [p3 .t2 (by decide) (by decide) (by decide) (by decide),
-    p2 .t2 (by decide) (by decide) (by decide) (by decide),
-    p3 .x26 (by decide) (by decide) (by decide) (by decide)]
-  rw [p1 .gp (by decide) (by decide) (by decide) (by decide),
-    p1 .a0 (by decide) (by decide) (by decide) (by decide),
-    p1 .x26 (by decide) (by decide) (by decide) (by decide)] at e2
-  rw [p2 .tp (by decide) (by decide) (by decide) (by decide),
-    p1 .tp (by decide) (by decide) (by decide) (by decide),
-    p2 .a0 (by decide) (by decide) (by decide) (by decide),
-    p1 .a0 (by decide) (by decide) (by decide) (by decide),
-    p2 .t0 (by decide) (by decide) (by decide) (by decide),
-    p1 .t0 (by decide) (by decide) (by decide) (by decide)] at e3
-  grind
+private theorem aluStep {off byteLen : Nat} (ops : List (Nat × Operation))
+    {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hcont : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨{ d with regs := evalAluOps d.regs ops }, pcAt 0#32 (off + blockByteSize ops)⟩,
+        tr ++ aluBlockLeak 0#32 off ops⟩)
+    (he : off % 2 = 0 := by decide) (hle : off + byteLen ≤ 3054 := by decide)
+    (hlen : (bioSliceHws p256_ecdh_1core off (off + byteLen)).length * 2 = byteLen := by decide)
+    (hblk : decodeHwsAluBlock (bioSliceHws p256_ecdh_1core off (off + byteLen)) 0 ops.length =
+      some ops := by decide +kernel) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, pcAt 0#32 off⟩, tr⟩ :=
+  ecdh_aluBlock_step ops he hle hlen hblk hcont
+
+private theorem lwStep {pcOff sz off : Nat} {rd rs1 : Reg} {v : BitVec 32} {R : Mem 32 → Prop}
+    {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hmem : d.dmem =⋆ Eq ((UInt32.ofBitVec v).At (d.regs.get rs1 + BitVec.ofNat 32 off)) ⋆ R)
+    (hmal : isAligned .W32 (d.regs.get rs1 + BitVec.ofNat 32 off) = true)
+    (hcont : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨{ d with regs := d.regs.set rd v }, pcAt 0#32 (pcOff + sz)⟩,
+        tr ++ [.fetch (0#32 + BitVec.ofNat 32 pcOff) sz,
+          .load (d.regs.get rs1 + BitVec.ofNat 32 off) .W32]⟩)
+    (h1 : (0#32 : BitVec 32).toNat % 2 = 0 := by decide)
+    (h2 : (0#32 : BitVec 32).toNat + ecdhImg.size ≤ 2 ^ 32 := by rw [ecdhImg_size]; decide)
+    (h3 : pcOff < ecdhImg.size := by rw [ecdhImg_size]; decide)
+    (hdec : decodeAt ecdhImg pcOff = some (sz, ⟨.LW rd ⟨rs1, .int64 (Int64.ofNat off)⟩⟩) := by
+      exact ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel)) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, pcAt 0#32 pcOff⟩, tr⟩ :=
+  reloc_lw_off h1 h2 h3 hdec hmem hmal hcont
+
+private theorem jalStep {off sz : Nat} {rd : Reg} {delta : Int64} (tgt : BitVec 32)
+    {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hcont : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨{ d with regs := d.regs.set rd (0#32 + BitVec.ofNat 32 (off + sz)) }, pcAt tgt 0⟩,
+        tr ++ [.fetch (0#32 + BitVec.ofNat 32 off) sz, .jump]⟩)
+    (h1 : (0#32 : BitVec 32).toNat % 2 = 0 := by decide)
+    (h2 : (0#32 : BitVec 32).toNat + ecdhImg.size ≤ 2 ^ 32 := by rw [ecdhImg_size]; decide)
+    (h3 : off < ecdhImg.size := by rw [ecdhImg_size]; decide)
+    (hdec : decodeAt ecdhImg off = some (sz, ⟨.JAL rd (.int64 delta)⟩) := by
+      exact ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
+    (h4 : 0 ≤ (off : Int) + delta.toInt := by decide)
+    (h5 : (0#32 : BitVec 32).toNat + ((off : Int) + delta.toInt).toNat < 2 ^ 32 := by decide)
+    (h6 : ((off : Int) + delta.toInt).toNat % 2 = 0 := by decide)
+    (htgt : pcAt 0#32 ((off : Int) + delta.toInt).toNat = pcAt tgt 0 := by
+      unfold pcAt
+      decide) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, pcAt 0#32 off⟩, tr⟩ :=
+  reloc_jal_step h1 h2 h3 hdec h4 h5 h6 (by
+    rw [htgt]
+    exact hcont)
+
+private theorem bgeStep {off sz : Nat} {rs1 rs2 : Reg} {delta : Int64} (taken : Bool)
+    {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hcond : (!(d.regs.get rs1).slt (d.regs.get rs2)) = taken)
+    (hcont : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, if taken then pcAt 0#32 ((off : Int) + delta.toInt).toNat
+           else pcAt 0#32 (off + sz)⟩,
+        tr ++ [.fetch (0#32 + BitVec.ofNat 32 off) sz, .branch taken]⟩)
+    (h1 : (0#32 : BitVec 32).toNat % 2 = 0 := by decide)
+    (h2 : (0#32 : BitVec 32).toNat + ecdhImg.size ≤ 2 ^ 32 := by rw [ecdhImg_size]; decide)
+    (h3 : off < ecdhImg.size := by rw [ecdhImg_size]; decide)
+    (hdec : decodeAt ecdhImg off = some (sz, ⟨.BGE rs1 rs2 (.int64 delta)⟩) := by
+      exact ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
+    (h4 : 0 ≤ (off : Int) + delta.toInt := by decide)
+    (h5 : (0#32 : BitVec 32).toNat + ((off : Int) + delta.toInt).toNat < 2 ^ 32 := by decide)
+    (h6 : ((off : Int) + delta.toInt).toNat % 2 = 0 := by decide) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, pcAt 0#32 off⟩, tr⟩ :=
+  reloc_bge_step h1 h2 h3 hdec (fun _ => h4) (fun _ => h5) (fun _ => h6) (by
+    dsimp only
+    rw [hcond]
+    exact hcont)
+
+private theorem beqStep {off sz : Nat} {rs1 rs2 : Reg} {delta : Int64} (taken : Bool)
+    {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hcond : (d.regs.get rs1 == d.regs.get rs2) = taken)
+    (hcont : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, if taken then pcAt 0#32 ((off : Int) + delta.toInt).toNat
+           else pcAt 0#32 (off + sz)⟩,
+        tr ++ [.fetch (0#32 + BitVec.ofNat 32 off) sz, .branch taken]⟩)
+    (h1 : (0#32 : BitVec 32).toNat % 2 = 0 := by decide)
+    (h2 : (0#32 : BitVec 32).toNat + ecdhImg.size ≤ 2 ^ 32 := by rw [ecdhImg_size]; decide)
+    (h3 : off < ecdhImg.size := by rw [ecdhImg_size]; decide)
+    (hdec : decodeAt ecdhImg off = some (sz, ⟨.BEQ rs1 rs2 (.int64 delta)⟩) := by
+      exact ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
+    (h4 : 0 ≤ (off : Int) + delta.toInt := by decide)
+    (h5 : (0#32 : BitVec 32).toNat + ((off : Int) + delta.toInt).toNat < 2 ^ 32 := by decide)
+    (h6 : ((off : Int) + delta.toInt).toNat % 2 = 0 := by decide) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, pcAt 0#32 off⟩, tr⟩ :=
+  reloc_beq_step h1 h2 h3 hdec (fun _ => h4) (fun _ => h5) (fun _ => h6) (by
+    dsimp only
+    rw [hcond]
+    exact hcont)
 
 private theorem aluBlockLeak_fstepMac_eq (base : Nat) (w1 w2 w3 w0 : Reg) :
     aluBlockLeak 0#32 base (fstepMacOps w1 w2 w3 w0) =
@@ -624,50 +675,39 @@ private theorem fstep_exec_half_p1 (isH1 : Bool) {c₀ : BioCoreState} {sh₀ : 
     rcases ks₀ with ⟨d0, pc0⟩
     dsimp only at hpc ha2 hs0 hs1 hgp htp hx27 hw0 hw1 hw2 hw3 hmem
     subst hpc
+    have hbge : (!((evalAluOps (d0.regs.set .a0 bv)
+        [(4, .MUL .a3 .s0 .a0), (4, .MULHU .ra .s0 .a0)]).get .x27).slt
+        ((evalAluOps (d0.regs.set .a0 bv)
+        [(4, .MUL .a3 .s0 .a0), (4, .MULHU .ra .s0 .a0)]).get .x0)) = !pass2 := by
+      dsimp only [evalAluOps, evalAluOp32]
+      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
+        RegFile.get_set_of_ne _ (by decide), RegFile.get_x0, hx27, hpass]
     cases isH1
-    · refine reloc_lw_off (sz := 4) (off := 0) (rd := .a0) (rs1 := .a2) (v := bv)
-        (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-        (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-        (by rw [ha2, BitVec.add_zero]; exact hmem) (by rw [ha2, BitVec.add_zero]; exact hbAl) ?_
-      refine ecdh_aluBlock_step (byteLen := 8) [(4, .MUL .a3 .s0 .a0), (4, .MULHU .ra .s0 .a0)]
-        (by decide) (by decide) (by decide) (by decide +kernel) ?_
-      have hbge : (!((evalAluOps (d0.regs.set .a0 bv)
-          [(4, .MUL .a3 .s0 .a0), (4, .MULHU .ra .s0 .a0)]).get .x27).slt
-          ((evalAluOps (d0.regs.set .a0 bv)
-          [(4, .MUL .a3 .s0 .a0), (4, .MULHU .ra .s0 .a0)]).get .x0)) = !pass2 := by
-        dsimp only [evalAluOps, evalAluOp32]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_x0, hx27, hpass]
-      refine reloc_bge_step (off := 0x3f0) (sz := 4) (rs1 := .x27) (rs2 := .x0) (delta := 20)
-        (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-        (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-        (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) ?_
-      dsimp only
-      rw [hbge]
+    · refine lwStep (sz := 4) (off := 0) (rd := .a0) (rs1 := .a2) (v := bv)
+        (by
+          rw [ha2, BitVec.add_zero]
+          exact hmem)
+        (by
+          rw [ha2, BitVec.add_zero]
+          exact hbAl) ?_
+      refine aluStep (byteLen := 8) [(4, .MUL .a3 .s0 .a0), (4, .MULHU .ra .s0 .a0)] ?_
+      refine bgeStep (off := 0x3f0) (sz := 4) (rs1 := .x27) (rs2 := .x0) (delta := 20) (!pass2)
+        hbge ?_
       refine .done _ ⟨⟨by dsimp only; cases pass2 <;> (unfold pcAt; decide), rfl, rfl⟩, ?_⟩
       rw [ha2, BitVec.add_zero]
       dsimp only [preL, base, bAddr, aluBlockLeak, blockByteSize]
       simp only [List.cons_append, List.nil_append, BitVec.zero_add]
       rfl
-    · refine reloc_lw_off (sz := 4) (off := 4) (rd := .a0) (rs1 := .a2) (v := bv)
-        (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-        (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-        (by rw [ha2]; exact hmem) (by rw [ha2]; exact isAligned32_add_const hbAl 4 (by decide)) ?_
-      refine ecdh_aluBlock_step (byteLen := 8) [(4, .MUL .a3 .s0 .a0), (4, .MULHU .ra .s0 .a0)]
-        (by decide) (by decide) (by decide) (by decide +kernel) ?_
-      have hbge : (!((evalAluOps (d0.regs.set .a0 bv)
-          [(4, .MUL .a3 .s0 .a0), (4, .MULHU .ra .s0 .a0)]).get .x27).slt
-          ((evalAluOps (d0.regs.set .a0 bv)
-          [(4, .MUL .a3 .s0 .a0), (4, .MULHU .ra .s0 .a0)]).get .x0)) = !pass2 := by
-        dsimp only [evalAluOps, evalAluOp32]
-        rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_x0, hx27, hpass]
-      refine reloc_bge_step (off := 0x470) (sz := 4) (rs1 := .x27) (rs2 := .x0) (delta := 20)
-        (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-        (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-        (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) ?_
-      dsimp only
-      rw [hbge]
+    · refine lwStep (sz := 4) (off := 4) (rd := .a0) (rs1 := .a2) (v := bv)
+        (by
+          rw [ha2]
+          exact hmem)
+        (by
+          rw [ha2]
+          exact isAligned32_add_const hbAl 4 (by decide)) ?_
+      refine aluStep (byteLen := 8) [(4, .MUL .a3 .s0 .a0), (4, .MULHU .ra .s0 .a0)] ?_
+      refine bgeStep (off := 0x470) (sz := 4) (rs1 := .x27) (rs2 := .x0) (delta := 20) (!pass2)
+        hbge ?_
       refine .done _ ⟨⟨by dsimp only; cases pass2 <;> (unfold pcAt; decide), rfl, rfl⟩, ?_⟩
       rw [ha2]
       dsimp only [preL, base, bAddr, aluBlockLeak, blockByteSize]
@@ -731,7 +771,8 @@ private theorem fstep_exec_half_p1 (isH1 : Bool) {c₀ : BioCoreState} {sh₀ : 
     cases pass2
     · -- Pass 1: single pure `add a3, a3, t0/t1` at 0x404 / 0x484
       have hpcC1 : c1.pc = if isH1 then 0x484#32 else 0x404#32 := by
-        refine EcdhRun.pc_eq_of_rel hrel1 ?_; cases isH1 <;> exact hpc1
+        refine EcdhRun.pc_eq_of_rel hrel1 ?_
+        cases isH1 <;> exact hpc1
       let addL : LeakTrace 32 := [.fetch (base + 32#32) 2]
       have hEvAdd : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32)
           (fun st => (st.ms.pc = pcAt 0#32 (if isH1 then 0x486 else 0x406) ∧
@@ -739,22 +780,18 @@ private theorem fstep_exec_half_p1 (isH1 : Bool) {c₀ : BioCoreState} {sh₀ : 
             st.ms.data.regs = ks1.data.regs.set .a3 (a0v * bv + w0v)) ∧ st.leak = [] ++ addL)
           ⟨ks1, []⟩ := by
         rcases ks1 with ⟨d1, pc1⟩
-        dsimp only at hpc1 hr1; subst hpc1
-        cases isH1
-        · refine ecdh_aluBlock_step (byteLen := 2) [(2, .ADD .a3 .a3 .t0)]
-            (by decide) (by decide) (by decide) (by decide +kernel) ?_
+        dsimp only at hpc1 hr1
+        subst hpc1
+        let w0r : Reg := if isH1 then .t1 else .t0
+        cases isH1 <;> (
+          dsimp only [w0r]
+          refine aluStep (byteLen := 2) [(2, .ADD .a3 .a3 w0r)] ?_
           refine .done _ ⟨⟨rfl, rfl, ?_⟩, ?_⟩
           · dsimp only [evalAluOps, evalAluOp32]
             rw [hr1.2.2.2.2.2.2.2.2.2.2.2.2.1,
-              show d1.regs.get .t0 = w0v from hr1.2.2.2.2.2.2.2.2.1]
-          · dsimp only [addL, base, aluBlockLeak]; simp
-        · refine ecdh_aluBlock_step (byteLen := 2) [(2, .ADD .a3 .a3 .t1)]
-            (by decide) (by decide) (by decide) (by decide +kernel) ?_
-          refine .done _ ⟨⟨rfl, rfl, ?_⟩, ?_⟩
-          · dsimp only [evalAluOps, evalAluOp32]
-            rw [hr1.2.2.2.2.2.2.2.2.2.2.2.2.1,
-              show d1.regs.get .t1 = w0v from hr1.2.2.2.2.2.2.2.2.1]
-          · dsimp only [addL, base, aluBlockLeak]; simp
+              show d1.regs.get w0r = w0v from hr1.2.2.2.2.2.2.2.2.1]
+          · dsimp only [addL, base, aluBlockLeak]
+            simp)
       have hOkAdd : EcdhPureLeakOk addL := by
         cases isH1 <;> exact ecdhPureLeakOk_of_noStore
           (by dsimp only [addL, base, fetchPcsOfLeak]; decide +kernel) (fun _ _ h =>
@@ -771,46 +808,52 @@ private theorem fstep_exec_half_p1 (isH1 : Bool) {c₀ : BioCoreState} {sh₀ : 
       refine ⟨hp2, hd2.trans hdm1, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hf0, hf1,
         rfl, rfl⟩
       all_goals (try rw [hrg2])
-      · rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.1
-      · rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.1
-      · rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.1
-      · rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.2.1
-      · rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.2.2.1
-      · rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.2.2.2.1
-      · rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.1
-      · rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.1
+      · rw [RegFile.get_set_of_ne _ (by decide)]
+        exact hr1.1
+      · rw [RegFile.get_set_of_ne _ (by decide)]
+        exact hr1.2.1
+      · rw [RegFile.get_set_of_ne _ (by decide)]
+        exact hr1.2.2.1
+      · rw [RegFile.get_set_of_ne _ (by decide)]
+        exact hr1.2.2.2.1
+      · rw [RegFile.get_set_of_ne _ (by decide)]
+        exact hr1.2.2.2.2.1
+      · rw [RegFile.get_set_of_ne _ (by decide)]
+        exact hr1.2.2.2.2.2.1
+      · rw [RegFile.get_set_of_ne _ (by decide)]
+        exact hr1.2.2.2.2.2.2.1
+      · rw [RegFile.get_set_of_ne _ (by decide)]
+        exact hr1.2.2.2.2.2.2.2.1
       · cases isH1 <;> (rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.1)
       · cases isH1 <;> (rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.2.1)
       · cases isH1 <;> (rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.2.2.1)
       · cases isH1 <;> (rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.2.2.2.1)
       · exact RegFile.get_set_same _ (by decide) _
-      · rw [RegFile.get_set_of_ne _ (by decide)]; exact hr1.2.2.2.2.2.2.2.2.2.2.2.2.2
-    · -- Pass 2: BIO `add a4, a3, x17` at 0x3f4 / 0x474, then pure `sltu; add; add; j`!
+      · rw [RegFile.get_set_of_ne _ (by decide)]
+        exact hr1.2.2.2.2.2.2.2.2.2.2.2.2.2
+    · -- Pass 2: BIO `add a4, a3, x17` at 0x3f4 / 0x474, then pure `sltu`, `add`, `add`, `j`!
       have hpcC1 : c1.pc = if isH1 then 0x474#32 else 0x3f4#32 := by
-        refine EcdhRun.pc_eq_of_rel hrel1 ?_; cases isH1 <;> exact hpc1
+        refine EcdhRun.pc_eq_of_rel hrel1 ?_
+        cases isH1 <;> exact hpc1
       have hF1eq : (sh1.fifos.get 1).entries = pHead :: f1Tail := by rw [hfif1, hf1, hf1Pop rfl]
       have hBioPop : EcdhRun c1 sh1 ks1 [base + 16#32] [mkStepObs (base + 16#32)] fun ks1a sh1a =>
           ks1a = ⟨{ ks1.data with regs := ks1.data.regs.set .a4 (a0v * bv + pHead) },
             pcAt 0#32 (if isH1 then 0x478 else 0x3f8)⟩ ∧
           sh1a = { sh1 with fifos := sh1.fifos.set 1 { entries := f1Tail, lastRead := pHead } } :=
-            by
-        cases isH1
-        · have hs := ecdhRun_addFifo_at (pc := 0x3f4#32) (rd := .a4) (rs1 := .a3) (fid := 1) (sz :=
-            4)
+        by
+        cases isH1 <;> (
+          have hs := ecdhRun_addFifo_at (pc := base + 16#32) (rd := .a4) (rs1 := .a3)
+            (fid := 1) (sz := 4)
             hrel1 hdom1 him1 hpcC1 (by decide) (by decide) (by decide +kernel) (Or.inr rfl)
             (by decide) (by decide) (by decide) hF1eq (by decide)
           rw [hr1.2.2.2.2.2.2.2.2.2.2.2.2.1] at hs
-          exact hs.conseq fun k s ⟨hk, hs'⟩ => ⟨by rw [hk]; rfl, hs'⟩
-        · have hs := ecdhRun_addFifo_at (pc := 0x474#32) (rd := .a4) (rs1 := .a3) (fid := 1) (sz :=
-            4)
-            hrel1 hdom1 him1 hpcC1 (by decide) (by decide) (by decide +kernel) (Or.inr rfl)
-            (by decide) (by decide) (by decide) hF1eq (by decide)
-          rw [hr1.2.2.2.2.2.2.2.2.2.2.2.2.1] at hs
-          exact hs.conseq fun k s ⟨hk, hs'⟩ => ⟨by rw [hk]; rfl, hs'⟩
+          exact hs.conseq fun k s ⟨hk, hs'⟩ => ⟨by rw [hk]; rfl, hs'⟩)
       refine (hBioPop.trans fun c1a sh1a ks1a hrel1a hdom1a him1a ⟨hks1a, hsh1a⟩ => ?_).conseq
         fun k s h => h
       have hpcC1a : c1a.pc = if isH1 then 0x478#32 else 0x3f8#32 := by
-        refine EcdhRun.pc_eq_of_rel hrel1a ?_; rw [hks1a]; cases isH1 <;> rfl
+        refine EcdhRun.pc_eq_of_rel hrel1a ?_
+        rw [hks1a]
+        cases isH1 <;> rfl
       let p2Ops : List (Nat × Operation) :=
         [(4, .SLTU .a5 .a4 .a3), (4, .ADD .a3 .a4 (if isH1 then .t1 else .t0)),
           (2, .ADD .ra .ra .a5)]
@@ -822,30 +865,19 @@ private theorem fstep_exec_half_p1 (isH1 : Bool) {c₀ : BioCoreState} {sh₀ : 
             st.ms.data.regs = evalAluOps (ks1.data.regs.set .a4 (a0v * bv + pHead)) p2Ops) ∧
             st.leak = [] ++ p2L) ⟨ks1a, []⟩ := by
         rw [hks1a]
-        cases isH1
-        · refine ecdh_aluBlock_step (byteLen := 10) p2Ops
-            (by decide) (by decide) (by decide) (by decide +kernel) ?_
-          refine reloc_jal_step (off := 0x402) (sz := 2) (rd := .x0) (delta := 4)
-            (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-            (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-            (by decide) (by decide) (by decide) ?_
+        cases isH1 <;> (
+          refine aluStep (byteLen := 10) p2Ops ?_
+          refine jalStep (sz := 2) (rd := .x0) (delta := 4) (base + 34#32) ?_
           rw [RegFile.set_x0]
           refine .done _ ⟨⟨by dsimp only; unfold pcAt; decide, rfl, rfl⟩, ?_⟩
           dsimp only [p2L, base, aluBlockLeak, blockByteSize, p2Ops]
-          simp only [List.cons_append, List.nil_append, BitVec.zero_add]; rfl
-        · refine ecdh_aluBlock_step (byteLen := 10) p2Ops
-            (by decide) (by decide) (by decide) (by decide +kernel) ?_
-          refine reloc_jal_step (off := 0x482) (sz := 2) (rd := .x0) (delta := 4)
-            (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-            (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-            (by decide) (by decide) (by decide) ?_
-          rw [RegFile.set_x0]
-          refine .done _ ⟨⟨by dsimp only; unfold pcAt; decide, rfl, rfl⟩, ?_⟩
-          dsimp only [p2L, base, aluBlockLeak, blockByteSize, p2Ops]
-          simp only [List.cons_append, List.nil_append, BitVec.zero_add]; rfl
+          simp only [List.cons_append, List.nil_append, BitVec.zero_add]
+          rfl)
       have hOkP2 : EcdhPureLeakOk p2L := by
         cases isH1 <;> exact ecdhPureLeakOk_of_noStore
-          (by dsimp only [p2L, base, p2Ops, aluBlockLeak, fetchPcsOfLeak]; decide +kernel)
+          (by
+            dsimp only [p2L, base, p2Ops, aluBlockLeak, fetchPcsOfLeak]
+            decide +kernel)
           (fun _ _ h => by simp [p2L, p2Ops, aluBlockLeak] at h)
       have hR := EcdhRun.of_pure
         (P := fun ms => ms.pc = pcAt 0#32 (if isH1 then 0x486 else 0x406) ∧
@@ -893,7 +925,9 @@ private theorem fstep_exec_half_p1 (isH1 : Bool) {c₀ : BioCoreState} {sh₀ : 
         hregs.2.2.2.2.2.2.2.2.2.1, hregs.2.2.2.2.2.2.2.2.2.2.1, hregs.2.2.2.2.2.2.2.2.2.2.2.1,
         hregs.2.2.2.2.2.2.2.2.2.2.2.2.1, hregs.2.2.2.2.2.2.2.2.2.2.2.2.2,
         by rw [Vec4.get_set_of_ne _ (by decide), hfif1, hf0],
-        by rw [Vec4.get_set_same]; rfl,
+        by
+          rw [Vec4.get_set_same]
+          rfl,
         by rw [Vec4.get_set_of_ne _ (by decide), hfif1],
         by rw [Vec4.get_set_of_ne _ (by decide), hfif1]⟩
   exact hRun2
@@ -979,7 +1013,8 @@ private theorem fstep_exec_half_p2 (isH1 : Bool) {c2 : BioCoreState} {sh2 : BioS
       (if pass2 then rvMulhu a0v bv + cond ((a0v * bv + pHead).ult (a0v * bv)) 1#32 0#32
        else rvMulhu a0v bv) + cond (outW.ult w0v) 1#32 0#32
     have hpcC2 : c2.pc = if isH1 then 0x486#32 else 0x406#32 := by
-      refine EcdhRun.pc_eq_of_rel hrel2 ?_; cases isH1 <;> exact hpc2
+      refine EcdhRun.pc_eq_of_rel hrel2 ?_
+      cases isH1 <;> exact hpc2
     let m2Ops : List (Nat × Operation) :=
       [(4, .SLTU .a5 .a3 (if isH1 then .t1 else .t0)), (4, .ADD .ra .ra .a5),
        (4, .ANDI .a4 .x27 (.int64 2))]
@@ -988,41 +1023,27 @@ private theorem fstep_exec_half_p2 (isH1 : Bool) {c2 : BioCoreState} {sh2 : BioS
                                           else (if isH1 then 0x49a else 0x41a)) ∧
           st.ms.data.dmem = ks2.data.dmem ∧
           st.ms.data.regs = evalAluOps ks2.data.regs m2Ops) ∧ st.leak = [] ++ mid2L) ⟨ks2, []⟩ := by
-      rcases ks2 with ⟨d2, pc2⟩; dsimp only at hpc2 hx272; subst hpc2
-      cases isH1
-      · refine ecdh_aluBlock_step (byteLen := 12) m2Ops
-          (by decide) (by decide) (by decide) (by decide +kernel) ?_
+      rcases ks2 with ⟨d2, pc2⟩
+      dsimp only at hpc2 hx272
+      subst hpc2
+      cases isH1 <;> (
+        refine aluStep (byteLen := 12) m2Ops ?_
         have hbeq : ((evalAluOps d2.regs m2Ops).get .a4 == (evalAluOps d2.regs m2Ops).get .x0) =
             !pushF0 := by
           dsimp only [m2Ops, evalAluOps, evalAluOp32]
           rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-            RegFile.get_set_of_ne _ (by decide), RegFile.get_x0, hx272]; exact hpush
-        refine reloc_beq_step (off := 0x412) (sz := 4) (rs1 := .a4) (rs2 := .x0) (delta := 8)
-          (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-          (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-          (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) ?_
-        dsimp only; rw [hbeq]
+            RegFile.get_set_of_ne _ (by decide), RegFile.get_x0, hx272]
+          exact hpush
+        refine beqStep (sz := 4) (rs1 := .a4) (rs2 := .x0) (delta := 8) (!pushF0) hbeq ?_
         refine .done _ ⟨⟨by dsimp only; cases pushF0 <;> (unfold pcAt; decide), rfl, rfl⟩, ?_⟩
         dsimp only [mid2L, base, aluBlockLeak, m2Ops, blockByteSize]
-        simp only [List.cons_append, List.nil_append, BitVec.zero_add]; rfl
-      · refine ecdh_aluBlock_step (byteLen := 12) m2Ops
-          (by decide) (by decide) (by decide) (by decide +kernel) ?_
-        have hbeq : ((evalAluOps d2.regs m2Ops).get .a4 == (evalAluOps d2.regs m2Ops).get .x0) =
-            !pushF0 := by
-          dsimp only [m2Ops, evalAluOps, evalAluOp32]
-          rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-            RegFile.get_set_of_ne _ (by decide), RegFile.get_x0, hx272]; exact hpush
-        refine reloc_beq_step (off := 0x492) (sz := 4) (rs1 := .a4) (rs2 := .x0) (delta := 8)
-          (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-          (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-          (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) ?_
-        dsimp only; rw [hbeq]
-        refine .done _ ⟨⟨by dsimp only; cases pushF0 <;> (unfold pcAt; decide), rfl, rfl⟩, ?_⟩
-        dsimp only [mid2L, base, aluBlockLeak, m2Ops, blockByteSize]
-        simp only [List.cons_append, List.nil_append, BitVec.zero_add]; rfl
+        simp only [List.cons_append, List.nil_append, BitVec.zero_add]
+        rfl)
     have hOk3 : EcdhPureLeakOk mid2L := by
       cases isH1 <;> cases pushF0 <;> exact ecdhPureLeakOk_of_noStore
-        (by dsimp only [mid2L, base, fetchPcsOfLeak]; decide +kernel)
+        (by
+          dsimp only [mid2L, base, fetchPcsOfLeak]
+          decide +kernel)
         (fun _ _ h => by simp [mid2L] at h)
     have hRun3 := EcdhRun.of_pure
       (P := fun ms => ms.pc = pcAt 0#32 (if pushF0 then (if isH1 then 0x496 else 0x416)
@@ -1062,37 +1083,34 @@ private theorem fstep_exec_half_p2 (isH1 : Bool) {c2 : BioCoreState} {sh2 : BioS
       cases pushF0
       · -- Push to FIFO1 at 0x41a / 0x49a (falls straight through to 0x41c / 0x49c!)
         have hpcC3 : c3.pc = if isH1 then 0x49a#32 else 0x41a#32 := by
-          refine EcdhRun.pc_eq_of_rel hrel3 ?_; cases isH1 <;> exact hpc3
+          refine EcdhRun.pc_eq_of_rel hrel3 ?_
+          cases isH1 <;> exact hpc3
         have hw1Len : (sh3.fifos.get 1).entries.length < bioFifoDepth := by
           rw [hfif3, hf12]
           cases pass2 <;> simpa only [Bool.false_eq_true, ↓reduceIte] using hfLen
         dsimp only [pushPcs, pushObs, base]
-        cases isH1
-        · have hs := ecdhRun_pushFifo_at (pc := 0x41a#32) (fid := 1) (rs2 := .a3)
+        cases isH1 <;> (
+          have hs := ecdhRun_pushFifo_at (pc := base + 54#32) (fid := 1) (rs2 := .a3)
             hrel3 hdom3 him3 hpcC3 (by decide) (by decide) (by decide +kernel) (by decide)
             hw1Len (by decide)
           rw [hr3.2.2.2.2.2.2.2.2.1] at hs
           exact hs.conseq fun k s ⟨hk, hs'⟩ =>
             ⟨by rw [hk]; dsimp only [pcAt]; decide,
              by rw [hk],
-             by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf02]; rfl,
-             by rw [hs', Vec4.get_set_same]; dsimp only; rw [hfif3, hf12]; rfl,
+             by
+               rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf02]
+               rfl,
+             by
+               rw [hs', Vec4.get_set_same]
+               dsimp only
+               rw [hfif3, hf12]
+               rfl,
              by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf22],
-             by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf32]⟩
-        · have hs := ecdhRun_pushFifo_at (pc := 0x49a#32) (fid := 1) (rs2 := .a3)
-            hrel3 hdom3 him3 hpcC3 (by decide) (by decide) (by decide +kernel) (by decide)
-            hw1Len (by decide)
-          rw [hr3.2.2.2.2.2.2.2.2.1] at hs
-          exact hs.conseq fun k s ⟨hk, hs'⟩ =>
-            ⟨by rw [hk]; dsimp only [pcAt]; decide,
-             by rw [hk],
-             by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf02]; rfl,
-             by rw [hs', Vec4.get_set_same]; dsimp only; rw [hfif3, hf12]; rfl,
-             by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf22],
-             by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf32]⟩
+             by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf32]⟩)
       · -- Push to FIFO0 at 0x416 / 0x496 + pure `j +4` at 0x418 / 0x498!
         have hpcC3 : c3.pc = if isH1 then 0x496#32 else 0x416#32 := by
-          refine EcdhRun.pc_eq_of_rel hrel3 ?_; cases isH1 <;> exact hpc3
+          refine EcdhRun.pc_eq_of_rel hrel3 ?_
+          cases isH1 <;> exact hpc3
         have hw0Len : (sh3.fifos.get 0).entries.length < bioFifoDepth := by
           rw [hfif3, hf02]
           simpa only [↓reduceIte] using hfLen
@@ -1102,54 +1120,41 @@ private theorem fstep_exec_half_p2 (isH1 : Bool) {c2 : BioCoreState} {sh2 : BioS
             (sh3a.fifos.get 1).entries = (if pass2 then f1Tail else f1l) ∧
             sh3a.fifos.get 2 = f2_0 ∧ sh3a.fifos.get 3 = f3_0 := by
           dsimp only [base]
-          cases isH1
-          · have hs := ecdhRun_pushFifo_at (pc := 0x416#32) (fid := 0) (rs2 := .a3)
+          cases isH1 <;> (
+            have hs := ecdhRun_pushFifo_at (pc := base + 50#32) (fid := 0) (rs2 := .a3)
               hrel3 hdom3 him3 hpcC3 (by decide) (by decide) (by decide +kernel) (by decide)
               hw0Len (by decide)
             rw [hr3.2.2.2.2.2.2.2.2.1] at hs
             exact hs.conseq fun k s ⟨hk, hs'⟩ =>
               ⟨by rw [hk]; congr 1,
-               by rw [hs', Vec4.get_set_same]; dsimp only; rw [hfif3, hf02],
+               by
+                 rw [hs', Vec4.get_set_same]
+                 dsimp only
+                 rw [hfif3, hf02],
                by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf12],
                by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf22],
-               by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf32]⟩
-          · have hs := ecdhRun_pushFifo_at (pc := 0x496#32) (fid := 0) (rs2 := .a3)
-              hrel3 hdom3 him3 hpcC3 (by decide) (by decide) (by decide +kernel) (by decide)
-              hw0Len (by decide)
-            rw [hr3.2.2.2.2.2.2.2.2.1] at hs
-            exact hs.conseq fun k s ⟨hk, hs'⟩ =>
-              ⟨by rw [hk]; congr 1,
-               by rw [hs', Vec4.get_set_same]; dsimp only; rw [hfif3, hf02],
-               by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf12],
-               by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf22],
-               by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf32]⟩
+               by rw [hs', Vec4.get_set_of_ne _ (by decide), hfif3, hf32]⟩)
         refine hStep0.trans fun c3a sh3a ks3a hrel3a hdom3a him3a ⟨hks3a, hf0a, hf1a, hf2a, hf3a⟩ =>
           ?_
         have hpcC3a : c3a.pc = if isH1 then 0x498#32 else 0x418#32 := by
-          refine EcdhRun.pc_eq_of_rel hrel3a ?_; rw [hks3a]; cases isH1 <;> rfl
+          refine EcdhRun.pc_eq_of_rel hrel3a ?_
+          rw [hks3a]
+          cases isH1 <;> rfl
         let jL : LeakTrace 32 := [.fetch (base + 52#32) 2, .jump]
         have hEvJ : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32)
             (fun st => (st.ms.pc = pcAt 0#32 (if isH1 then 0x49c else 0x41c) ∧
               st.ms.data = ks3.data) ∧ st.leak = [] ++ jL) ⟨ks3a, []⟩ := by
           rw [hks3a]
-          cases isH1
-          · refine reloc_jal_step (off := 0x418) (sz := 2) (rd := .x0) (delta := 4)
-              (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-              (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-              (by decide) (by decide) (by decide) ?_
+          cases isH1 <;> (
+            refine jalStep (sz := 2) (rd := .x0) (delta := 4) (base + 56#32) ?_
             rw [RegFile.set_x0]
             exact .done _ ⟨⟨by dsimp only [pcAt]; decide, rfl⟩,
-              by dsimp only [jL, base]; simp only [List.nil_append]; rfl⟩
-          · refine reloc_jal_step (off := 0x498) (sz := 2) (rd := .x0) (delta := 4)
-              (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-              (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-              (by decide) (by decide) (by decide) ?_
-            rw [RegFile.set_x0]
-            exact .done _ ⟨⟨by dsimp only [pcAt]; decide, rfl⟩,
-              by dsimp only [jL, base]; simp only [List.nil_append]; rfl⟩
+              by dsimp only [jL, base]; simp only [List.nil_append]; rfl⟩)
         have hOkJ : EcdhPureLeakOk jL := by
           cases isH1 <;> exact ecdhPureLeakOk_of_noStore
-            (by dsimp only [jL, base, fetchPcsOfLeak]; decide +kernel)
+            (by
+              dsimp only [jL, base, fetchPcsOfLeak]
+              decide +kernel)
             (fun _ _ h => by simp [jL] at h)
         exact (EcdhRun.of_pure
           (P := fun ms => ms.pc = pcAt 0#32 (if isH1 then 0x49c else 0x41c) ∧ ms.data = ks3.data)
@@ -1161,7 +1166,8 @@ private theorem fstep_exec_half_p2 (isH1 : Bool) {c2 : BioCoreState} {sh2 : BioS
     refine hRunPush.trans fun c4 sh4 ks4 hrel4 hdom4 him4 ⟨hpc4, hdat4, hf04, hf14, hf24, hf34⟩ =>
       ?_
     have hpcC4 : c4.pc = if isH1 then 0x49c#32 else 0x41c#32 := by
-      refine EcdhRun.pc_eq_of_rel hrel4 ?_; cases isH1 <;> exact hpc4
+      refine EcdhRun.pc_eq_of_rel hrel4 ?_
+      cases isH1 <;> exact hpc4
     let macOps := if isH1 then fstepMacOps .t2 .x26 .t0 .t1 else fstepMacOps .t1 .t2 .x26 .t0
     have hEv5 : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32)
         (fun st => (st.ms.pc = pcAt 0#32 (if isH1 then 0x4e4 else 0x464) ∧
@@ -1170,70 +1176,40 @@ private theorem fstep_exec_half_p2 (isH1 : Bool) {c2 : BioCoreState} {sh2 : BioS
       rcases ks4 with ⟨d4, pc4⟩
       dsimp only at hpc4
       subst hpc4
-      cases isH1
-      · let o1 : List (Nat × Operation) :=
-          [(4, .MUL .a3 .s1 .a0), (4, .MULHU .a4 .s1 .a0), (2, .ADD .a3 .a3 .ra),
-            (2, .ADD .t1 .t1 .a3),
-           (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 .t1 .a3), (2, .ADD .a4 .a4 .a5),
-             (2, .ADD .a4 .a4 .a3)]
-        let o2 : List (Nat × Operation) :=
-          [(4, .MUL .a3 .gp .a0), (4, .MULHU .ra .gp .a0), (2, .ADD .a3 .a3 .a4),
-            (2, .ADD .t2 .t2 .a3),
-           (4, .SLTU .a5 .a3 .a4), (4, .SLTU .a3 .t2 .a3), (2, .ADD .ra .ra .a5),
-             (2, .ADD .ra .ra .a3)]
-        let o3 : List (Nat × Operation) :=
-          [(4, .MUL .a3 .tp .a0), (4, .MULHU .t0 .tp .a0), (2, .ADD .a3 .a3 .ra),
-            (2, .ADD .x26 .x26 .a3),
-           (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 .x26 .a3), (2, .ADD .t0 .t0 .a5),
-             (2, .ADD .t0 .t0 .a3)]
-        refine ecdh_aluBlock_step (byteLen :=
-          24) o1 (by decide) (by decide) (by decide) (by decide +kernel) ?_
-        refine ecdh_aluBlock_step (byteLen :=
-          24) o2 (by decide) (by decide) (by decide) (by decide +kernel) ?_
-        refine ecdh_aluBlock_step (byteLen :=
-          24) o3 (by decide) (by decide) (by decide) (by decide +kernel) ?_
-        have hrfEq : evalAluOps (evalAluOps (evalAluOps d4.regs o1) o2) o3 =
-            evalAluOps d4.regs (fstepMacOps .t1 .t2 .x26 .t0) := by
-          have hsp : fstepMacOps .t1 .t2 .x26 .t0 = o1 ++ o2 ++ o3 := rfl
+      let mkO1 (w : Reg) : List (Nat × Operation) :=
+        [(4, .MUL .a3 .s1 .a0), (4, .MULHU .a4 .s1 .a0), (2, .ADD .a3 .a3 .ra), (2, .ADD w w .a3),
+         (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 w .a3), (2, .ADD .a4 .a4 .a5),
+         (2, .ADD .a4 .a4 .a3)]
+      let mkO2 (w : Reg) : List (Nat × Operation) :=
+        [(4, .MUL .a3 .gp .a0), (4, .MULHU .ra .gp .a0), (2, .ADD .a3 .a3 .a4), (2, .ADD w w .a3),
+         (4, .SLTU .a5 .a3 .a4), (4, .SLTU .a3 w .a3), (2, .ADD .ra .ra .a5),
+         (2, .ADD .ra .ra .a3)]
+      let mkO3 (w c : Reg) : List (Nat × Operation) :=
+        [(4, .MUL .a3 .tp .a0), (4, .MULHU c .tp .a0), (2, .ADD .a3 .a3 .ra), (2, .ADD w w .a3),
+         (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 w .a3), (2, .ADD c c .a5), (2, .ADD c c .a3)]
+      let r1 : Reg := if isH1 then .t2 else .t1
+      let r2 : Reg := if isH1 then .x26 else .t2
+      let r3 : Reg := if isH1 then .t0 else .x26
+      let r0 : Reg := if isH1 then .t1 else .t0
+      cases isH1 <;> (
+        dsimp only [r1, r2, r3, r0]
+        refine aluStep (byteLen := 24) (mkO1 r1) ?_
+        refine aluStep (byteLen := 24) (mkO2 r2) ?_
+        refine aluStep (byteLen := 24) (mkO3 r3 r0) ?_
+        have hrfEq : evalAluOps (evalAluOps (evalAluOps d4.regs (mkO1 r1)) (mkO2 r2))
+            (mkO3 r3 r0) = evalAluOps d4.regs macOps := by
+          have hsp : macOps = mkO1 r1 ++ mkO2 r2 ++ mkO3 r3 r0 := rfl
           rw [hsp, evalAluOps_append, evalAluOps_append]
-        refine .done _ ⟨⟨by dsimp only [o1, o2, o3, blockByteSize]; unfold pcAt; decide, rfl,
-          hrfEq⟩, ?_⟩
-        dsimp only [macL, base, fstepMacOps, o1, o2, o3, aluBlockLeak, blockByteSize]
+        refine .done _ ⟨⟨by dsimp only [mkO1, mkO2, mkO3, blockByteSize]; unfold pcAt; decide,
+          rfl, hrfEq⟩, ?_⟩
+        dsimp only [macL, base, fstepMacOps, mkO1, mkO2, mkO3, aluBlockLeak, blockByteSize]
         simp only [List.cons_append, List.nil_append]
-        rfl
-      · let o1 : List (Nat × Operation) :=
-          [(4, .MUL .a3 .s1 .a0), (4, .MULHU .a4 .s1 .a0), (2, .ADD .a3 .a3 .ra),
-            (2, .ADD .t2 .t2 .a3),
-           (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 .t2 .a3), (2, .ADD .a4 .a4 .a5),
-             (2, .ADD .a4 .a4 .a3)]
-        let o2 : List (Nat × Operation) :=
-          [(4, .MUL .a3 .gp .a0), (4, .MULHU .ra .gp .a0), (2, .ADD .a3 .a3 .a4),
-            (2, .ADD .x26 .x26 .a3),
-           (4, .SLTU .a5 .a3 .a4), (4, .SLTU .a3 .x26 .a3), (2, .ADD .ra .ra .a5),
-             (2, .ADD .ra .ra .a3)]
-        let o3 : List (Nat × Operation) :=
-          [(4, .MUL .a3 .tp .a0), (4, .MULHU .t1 .tp .a0), (2, .ADD .a3 .a3 .ra),
-            (2, .ADD .t0 .t0 .a3),
-           (4, .SLTU .a5 .a3 .ra), (4, .SLTU .a3 .t0 .a3), (2, .ADD .t1 .t1 .a5),
-             (2, .ADD .t1 .t1 .a3)]
-        refine ecdh_aluBlock_step (byteLen :=
-          24) o1 (by decide) (by decide) (by decide) (by decide +kernel) ?_
-        refine ecdh_aluBlock_step (byteLen :=
-          24) o2 (by decide) (by decide) (by decide) (by decide +kernel) ?_
-        refine ecdh_aluBlock_step (byteLen :=
-          24) o3 (by decide) (by decide) (by decide) (by decide +kernel) ?_
-        have hrfEq : evalAluOps (evalAluOps (evalAluOps d4.regs o1) o2) o3 =
-            evalAluOps d4.regs (fstepMacOps .t2 .x26 .t0 .t1) := by
-          have hsp : fstepMacOps .t2 .x26 .t0 .t1 = o1 ++ o2 ++ o3 := rfl
-          rw [hsp, evalAluOps_append, evalAluOps_append]
-        refine .done _ ⟨⟨by dsimp only [o1, o2, o3, blockByteSize]; unfold pcAt; decide, rfl,
-          hrfEq⟩, ?_⟩
-        dsimp only [macL, base, fstepMacOps, o1, o2, o3, aluBlockLeak, blockByteSize]
-        simp only [List.cons_append, List.nil_append]
-        rfl
+        rfl)
     have hOk5 : EcdhPureLeakOk macL := by
       cases isH1 <;> exact ecdhPureLeakOk_aluBlock
-        (by dsimp only [base]; decide +kernel)
+        (by
+          dsimp only [base]
+          decide +kernel)
     refine (EcdhRun.of_pure
       (P := fun ms => ms.pc = pcAt 0#32 (if isH1 then 0x4e4 else 0x464) ∧
         ms.data.dmem = ks4.data.dmem ∧ ms.data.regs = evalAluOps ks4.data.regs macOps)
@@ -1252,9 +1228,9 @@ private theorem fstep_exec_half_p2 (isH1 : Bool) {c2 : BioCoreState} {sh2 : BioS
         dsimp only [outW, raNew] at *
         simp only [↓reduceIte] at h ⊢
         omega
-    cases isH1
-    · have hm := fstep_mac_half0 ks4.data.regs
-      simp only [Bool.false_eq_true, ↓reduceIte, macOps] at hr3 hrg5
+    have hm := fstep_mac_gen isH1 ks4.data.regs
+    cases isH1 <;> (
+      simp only [Bool.false_eq_true, ↓reduceIte, macOps] at hm hr3 hrg5
       rw [← hrg5, hdat4, hr3.1, hr3.2.1, hr3.2.2.1, hr3.2.2.2.1, hr3.2.2.2.2.1,
         hr3.2.2.2.2.2.1, hr3.2.2.2.2.2.2.1, hr3.2.2.2.2.2.2.2.1, hr3.2.2.2.2.2.2.2.2.2.1,
         hr3.2.2.2.2.2.2.2.2.2.2.1, hr3.2.2.2.2.2.2.2.2.2.2.2.1,
@@ -1264,19 +1240,7 @@ private theorem fstep_exec_half_p2 (isH1 : Bool) {c2 : BioCoreState} {sh2 : BioS
         outW, ?_, by rw [hff5, hf04], by rw [hff5, hf14]⟩
       dsimp only [val4] at hm ⊢
       have := hm.2.2.2.2.2.2.2
-      grind
-    · have hm := fstep_mac_half1 ks4.data.regs
-      simp only [↓reduceIte, macOps] at hr3 hrg5
-      rw [← hrg5, hdat4, hr3.1, hr3.2.1, hr3.2.2.1, hr3.2.2.2.1, hr3.2.2.2.2.1,
-        hr3.2.2.2.2.2.1, hr3.2.2.2.2.2.2.1, hr3.2.2.2.2.2.2.2.1, hr3.2.2.2.2.2.2.2.2.2.1,
-        hr3.2.2.2.2.2.2.2.2.2.2.1, hr3.2.2.2.2.2.2.2.2.2.2.2.1,
-        hr3.2.2.2.2.2.2.2.2.2.2.2.2] at hm
-      refine ⟨hp5, hd5', hm.2.2.2.2.1, hm.2.2.2.2.2.2.1, hm.1, hm.2.1, hm.2.2.1, hm.2.2.2.1,
-        hm.2.2.2.2.2.1, by rw [hff5, hf24], by rw [hff5, hf34],
-        outW, ?_, by rw [hff5, hf04], by rw [hff5, hf14]⟩
-      dsimp only [val4] at hm ⊢
-      have := hm.2.2.2.2.2.2.2
-      grind
+      grind)
 
 theorem fstep_exec_half (isH1 : Bool) {c₀ : BioCoreState} {sh₀ : BioSharedState}
     {ks₀ : MachineState 32} {bPtr bv a0v a1v a2v a3v w0v w1v w2v w3v x27v : BitVec 32}

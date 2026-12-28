@@ -78,101 +78,32 @@ theorem slots9At_extract {sp0 : BitVec 32} {S : Fin 9 → Fe8} (d : Fin 9) :
       rcases d with ⟨k, hk⟩
       rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 ∨ k = 8) with
         rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
+    let f (i : Fin 9) : Mem 32 → Prop := fe8At (slotPtr sp0 i) (S i)
     rcases hdEq with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · refine ⟨fe8At (slotPtr sp0 1) (S 1) ⋆ (fe8At (slotPtr sp0 2) (S 2) ⋆
-          (fe8At (slotPtr sp0 3) (S 3) ⋆ (fe8At (slotPtr sp0 4) (S 4) ⋆
-          (fe8At (slotPtr sp0 5) (S 5) ⋆ (fe8At (slotPtr sp0 6) (S 6) ⋆
-          (fe8At (slotPtr sp0 7) (S 7) ⋆ fe8At (slotPtr sp0 8) (S 8))))))),
-        fun v => by unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]⟩
-    · refine ⟨fe8At (slotPtr sp0 0) (S 0) ⋆ (fe8At (slotPtr sp0 2) (S 2) ⋆
-          (fe8At (slotPtr sp0 3) (S 3) ⋆ (fe8At (slotPtr sp0 4) (S 4) ⋆
-          (fe8At (slotPtr sp0 5) (S 5) ⋆ (fe8At (slotPtr sp0 6) (S 6) ⋆
-          (fe8At (slotPtr sp0 7) (S 7) ⋆ fe8At (slotPtr sp0 8) (S 8))))))),
-        fun v => by
-          unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-          rw [Std.ExtHashMap.sep_comm_l]⟩
-    · refine ⟨fe8At (slotPtr sp0 0) (S 0) ⋆ (fe8At (slotPtr sp0 1) (S 1) ⋆
-          (fe8At (slotPtr sp0 3) (S 3) ⋆ (fe8At (slotPtr sp0 4) (S 4) ⋆
-          (fe8At (slotPtr sp0 5) (S 5) ⋆ (fe8At (slotPtr sp0 6) (S 6) ⋆
-          (fe8At (slotPtr sp0 7) (S 7) ⋆ fe8At (slotPtr sp0 8) (S 8))))))),
-        fun v => by
-          unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-          rw [Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 1) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 0) _)]⟩
-    · refine ⟨fe8At (slotPtr sp0 0) (S 0) ⋆ (fe8At (slotPtr sp0 1) (S 1) ⋆
-          (fe8At (slotPtr sp0 2) (S 2) ⋆ (fe8At (slotPtr sp0 4) (S 4) ⋆
-          (fe8At (slotPtr sp0 5) (S 5) ⋆ (fe8At (slotPtr sp0 6) (S 6) ⋆
-          (fe8At (slotPtr sp0 7) (S 7) ⋆ fe8At (slotPtr sp0 8) (S 8))))))),
-        fun v => by
-          unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-          rw [Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 2) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 1) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 0) _)]⟩
-    · refine ⟨fe8At (slotPtr sp0 0) (S 0) ⋆ (fe8At (slotPtr sp0 1) (S 1) ⋆
-          (fe8At (slotPtr sp0 2) (S 2) ⋆ (fe8At (slotPtr sp0 3) (S 3) ⋆
-          (fe8At (slotPtr sp0 5) (S 5) ⋆ (fe8At (slotPtr sp0 6) (S 6) ⋆
-          (fe8At (slotPtr sp0 7) (S 7) ⋆ fe8At (slotPtr sp0 8) (S 8))))))),
-        fun v => by
-          unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-          rw [Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 3) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 2) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 1) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 0) _)]⟩
-    · refine ⟨fe8At (slotPtr sp0 0) (S 0) ⋆ (fe8At (slotPtr sp0 1) (S 1) ⋆
-          (fe8At (slotPtr sp0 2) (S 2) ⋆ (fe8At (slotPtr sp0 3) (S 3) ⋆
-          (fe8At (slotPtr sp0 4) (S 4) ⋆ (fe8At (slotPtr sp0 6) (S 6) ⋆
-          (fe8At (slotPtr sp0 7) (S 7) ⋆ fe8At (slotPtr sp0 8) (S 8))))))),
-        fun v => by
-          unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-          rw [Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 4) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 3) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 2) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 1) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 0) _)]⟩
-    · refine ⟨fe8At (slotPtr sp0 0) (S 0) ⋆ (fe8At (slotPtr sp0 1) (S 1) ⋆
-          (fe8At (slotPtr sp0 2) (S 2) ⋆ (fe8At (slotPtr sp0 3) (S 3) ⋆
-          (fe8At (slotPtr sp0 4) (S 4) ⋆ (fe8At (slotPtr sp0 5) (S 5) ⋆
-          (fe8At (slotPtr sp0 7) (S 7) ⋆ fe8At (slotPtr sp0 8) (S 8))))))),
-        fun v => by
-          unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-          rw [Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 5) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 4) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 3) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 2) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 1) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 0) _)]⟩
-    · refine ⟨fe8At (slotPtr sp0 0) (S 0) ⋆ (fe8At (slotPtr sp0 1) (S 1) ⋆
-          (fe8At (slotPtr sp0 2) (S 2) ⋆ (fe8At (slotPtr sp0 3) (S 3) ⋆
-          (fe8At (slotPtr sp0 4) (S 4) ⋆ (fe8At (slotPtr sp0 5) (S 5) ⋆
-          (fe8At (slotPtr sp0 6) (S 6) ⋆ fe8At (slotPtr sp0 8) (S 8))))))),
-        fun v => by
-          unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-          rw [Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 6) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 5) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 4) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 3) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 2) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 1) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 0) _)]⟩
-    · refine ⟨fe8At (slotPtr sp0 0) (S 0) ⋆ (fe8At (slotPtr sp0 1) (S 1) ⋆
-          (fe8At (slotPtr sp0 2) (S 2) ⋆ (fe8At (slotPtr sp0 3) (S 3) ⋆
-          (fe8At (slotPtr sp0 4) (S 4) ⋆ (fe8At (slotPtr sp0 5) (S 5) ⋆
-          (fe8At (slotPtr sp0 6) (S 6) ⋆ fe8At (slotPtr sp0 7) (S 7))))))),
-        fun v => by
-          unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-          rw [Std.ExtHashMap.sep_comm (fe8At (slotPtr sp0 7) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 6) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 5) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 4) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 3) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 2) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 1) _),
-            Std.ExtHashMap.sep_comm_l (fe8At (slotPtr sp0 0) _)]⟩
+    · exact ⟨f 1 ⋆ f 2 ⋆ f 3 ⋆ f 4 ⋆ f 5 ⋆ f 6 ⋆ f 7 ⋆ f 8,
+        fun v => by unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, f]; ac_rfl⟩
+    · exact ⟨f 0 ⋆ f 2 ⋆ f 3 ⋆ f 4 ⋆ f 5 ⋆ f 6 ⋆ f 7 ⋆ f 8,
+        fun v => by unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, f]; ac_rfl⟩
+    · exact ⟨f 0 ⋆ f 1 ⋆ f 3 ⋆ f 4 ⋆ f 5 ⋆ f 6 ⋆ f 7 ⋆ f 8,
+        fun v => by unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, f]; ac_rfl⟩
+    · exact ⟨f 0 ⋆ f 1 ⋆ f 2 ⋆ f 4 ⋆ f 5 ⋆ f 6 ⋆ f 7 ⋆ f 8,
+        fun v => by unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, f]; ac_rfl⟩
+    · exact ⟨f 0 ⋆ f 1 ⋆ f 2 ⋆ f 3 ⋆ f 5 ⋆ f 6 ⋆ f 7 ⋆ f 8,
+        fun v => by unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, f]; ac_rfl⟩
+    · exact ⟨f 0 ⋆ f 1 ⋆ f 2 ⋆ f 3 ⋆ f 4 ⋆ f 6 ⋆ f 7 ⋆ f 8,
+        fun v => by unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, f]; ac_rfl⟩
+    · exact ⟨f 0 ⋆ f 1 ⋆ f 2 ⋆ f 3 ⋆ f 4 ⋆ f 5 ⋆ f 7 ⋆ f 8,
+        fun v => by unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, f]; ac_rfl⟩
+    · exact ⟨f 0 ⋆ f 1 ⋆ f 2 ⋆ f 3 ⋆ f 4 ⋆ f 5 ⋆ f 6 ⋆ f 8,
+        fun v => by unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, f]; ac_rfl⟩
+    · exact ⟨f 0 ⋆ f 1 ⋆ f 2 ⋆ f 3 ⋆ f 4 ⋆ f 5 ⋆ f 6 ⋆ f 7,
+        fun v => by unfold slots9At; simp only [Fin.reduceEq, ↓reduceIte, f]; ac_rfl⟩
   obtain ⟨B, hB⟩ := hpull
   have hS : (fun i => if i = d then S d else S i) = S := by
     funext i
     by_cases hi : i = d
-    · subst hi; simp
+    · subst hi
+      simp
     · simp [hi]
   have hE : slots9At sp0 S = (fe8At (slotPtr sp0 d) (S d) ⋆ B) := by
     simpa [hS] using hB (S d)
@@ -240,9 +171,11 @@ private theorem bc9_decode_aux {opc d s1 s2 : Nat}
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
   refine ⟨?_, ?_, ?_, ?_⟩
   · apply BitVec.eq_of_toNat_eq
-    rw [hshr, hw, BitVec.toNat_ofNat]; omega
+    rw [hshr, hw, BitVec.toNat_ofNat]
+    omega
   · apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, h15, Nat.and_two_pow_sub_one_eq_mod, hw, BitVec.toNat_ofNat]; omega
+    rw [BitVec.toNat_and, h15, Nat.and_two_pow_sub_one_eq_mod, hw, BitVec.toNat_ofNat]
+    omega
   · apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_and, h15, Nat.and_two_pow_sub_one_eq_mod, hshr, hw,
       BitVec.toNat_ofNat]; omega
@@ -391,7 +324,13 @@ theorem bcDec_pure_spec {d : MachineData 32} {tr : LeakTrace 32} :
   have ha3 : (evalAluOps d.regs bcDecOps).get .a3 = d.regs.get .a3 :=
     (evalAluOps_bcDec d.regs).2.2 .a3 (by decide) (by decide)
   refine reloc_jr_step (off := 0x2cc) (sz := 2) (rs1 := .a3)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel)) ?_
   rw [ha3]
   refine .done _ ⟨rfl, rfl, rfl, ?_⟩
@@ -427,14 +366,36 @@ theorem bcOp_head_pure {sp0 ptr : BitVec 32} {op : Bc9Op} {d : MachineData 32}
   rcases d with ⟨rf, dm, csrs⟩
   dsimp only at hsp hmemSp hmemHw
   refine reloc_lw_off (sz := 2) (off := 0) (rd := .a3) (rs1 := .sp) (v := ptr)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by rw [hsp, BitVec.add_zero]; exact hmemSp) (by rw [hsp, BitVec.add_zero]; exact hspAl) ?_
+    (by
+      rw [hsp, BitVec.add_zero]
+      exact hmemSp)
+    (by
+      rw [hsp, BitVec.add_zero]
+      exact hspAl) ?_
   have ha3_1 : (rf.set .a3 ptr).get .a3 = ptr := RegFile.get_set_same _ (by decide) _
   refine reloc_lhu_off (sz := 4) (off := 0) (rd := .a4) (rs1 := .a3) (v := op.encode)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by rw [ha3_1, BitVec.add_zero]; exact hmemHw) (by rw [ha3_1, BitVec.add_zero]; exact hptrAl) ?_
+    (by
+      rw [ha3_1, BitVec.add_zero]
+      exact hmemHw)
+    (by
+      rw [ha3_1, BitVec.add_zero]
+      exact hptrAl) ?_
   refine ecdh_aluBlock_step (byteLen := 2) [(2, .ADDI .a3 .a3 (.int64 2))]
     (by decide) (by decide) (by decide) (by decide +kernel) ?_
   have hsp1 : (evalAluOps ((rf.set .a3 ptr).set .a4 (op.encode.zeroExtend 32))
@@ -448,9 +409,20 @@ theorem bcOp_head_pure {sp0 ptr : BitVec 32} {op : Bc9Op} {d : MachineData 32}
     rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide), ha3_1]
     wnf_bv
   refine reloc_sw_off (sz := 2) (off := 0) (rs1 := .sp) (rs2 := .a3) (old := ptr) (R := Rsp)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by rw [hsp1, BitVec.add_zero]; exact hmemSp) (by rw [hsp1, BitVec.add_zero]; exact hspAl)
+    (by
+      rw [hsp1, BitVec.add_zero]
+      exact hmemSp)
+    (by
+      rw [hsp1, BitVec.add_zero]
+      exact hspAl)
     fun dm1 hdm1 => ?_
   rw [hsp1, ha3_2, BitVec.add_zero] at hdm1
   refine ecdh_aluBlock_step (byteLen := 6) [(4, .SRLI .t0 .a4 12), (2, .ADDI .a5 .x0 (.int64 15))]
@@ -469,7 +441,13 @@ theorem bcOp_head_pure {sp0 ptr : BitVec 32} {op : Bc9Op} {d : MachineData 32}
       not_false_eq_true, RegFile.get_x0, BitVec.zero_add]
     exact ht0Ne15
   refine reloc_beq_step (off := 0x2ec) (sz := 4) (rs1 := .t0) (rs2 := .a5) (delta := 52)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
     (fun h => by rw [hbeqF] at h; cases h) (fun h => by rw [hbeqF] at h; cases h)
     (fun h => by rw [hbeqF] at h; cases h) ?_
@@ -478,47 +456,74 @@ theorem bcOp_head_pure {sp0 ptr : BitVec 32} {op : Bc9Op} {d : MachineData 32}
   simp only [Bool.false_eq_true, ↓reduceIte]
   -- 3 calls to .Lbc_dec (0x2f0, 0x2f6, 0x2fc)
   refine reloc_jal_step (off := 0x2f0) (sz := 4) (rd := .a3) (delta := -48)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
     (by decide) (by decide) (by decide) ?_
   have hpc0 : pcAt 0#32 (((0x2f0 : Nat) : Int) + (-48 : Int64).toInt).toNat = pcAt 0#32 0x2c0 := by
-    unfold pcAt; decide
+    unfold pcAt
+    decide
   rw [hpc0]
   refine eventually_trans _ _ _ _ bcDec_pure_spec fun st1 ⟨hpc1, hdm1', hrf1, hlk1⟩ => ?_
   rcases st1 with ⟨⟨⟨rf1, dm1', csrs1⟩, pc1⟩, tr1⟩
   dsimp only at hpc1 hdm1' hrf1 hlk1
   have hpc2f4 : pc1 = pcAt 0#32 0x2f4 := by
-    rw [hpc1, RegFile.get_set_same _ (by decide)]; unfold pcAt; decide
+    rw [hpc1, RegFile.get_set_same _ (by decide)]
+    unfold pcAt
+    decide
   subst hpc2f4 hdm1'
   refine ecdh_aluBlock_step (byteLen := 2) [(2, .ADD .a0 .x0 .a5)]
     (by decide) (by decide) (by decide) (by decide +kernel) ?_
   refine reloc_jal_step (off := 0x2f6) (sz := 4) (rd := .a3) (delta := -54)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
     (by decide) (by decide) (by decide) ?_
   have hpc1' : pcAt 0#32 (((0x2f6 : Nat) : Int) + (-54 : Int64).toInt).toNat = pcAt 0#32 0x2c0 := by
-    unfold pcAt; decide
+    unfold pcAt
+    decide
   rw [hpc1']
   refine eventually_trans _ _ _ _ bcDec_pure_spec fun st2 ⟨hpc2, hdm2', hrf2, hlk2⟩ => ?_
   rcases st2 with ⟨⟨⟨rf2, dm2', csrs2⟩, pc2⟩, tr2⟩
   dsimp only at hpc2 hdm2' hrf2 hlk2
   have hpc2fa : pc2 = pcAt 0#32 0x2fa := by
-    rw [hpc2, RegFile.get_set_same _ (by decide)]; unfold pcAt; decide
+    rw [hpc2, RegFile.get_set_same _ (by decide)]
+    unfold pcAt
+    decide
   subst hpc2fa hdm2'
   refine ecdh_aluBlock_step (byteLen := 2) [(2, .ADD .a1 .x0 .a5)]
     (by decide) (by decide) (by decide) (by decide +kernel) ?_
   refine reloc_jal_step (off := 0x2fc) (sz := 4) (rd := .a3) (delta := -60)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
     (by decide) (by decide) (by decide) ?_
   have hpc2' : pcAt 0#32 (((0x2fc : Nat) : Int) + (-60 : Int64).toInt).toNat = pcAt 0#32 0x2c0 := by
-    unfold pcAt; decide
+    unfold pcAt
+    decide
   rw [hpc2']
   refine eventually_trans _ _ _ _ bcDec_pure_spec fun st3 ⟨hpc3, hdm3', hrf3, hlk3⟩ => ?_
   rcases st3 with ⟨⟨⟨rf3, dm3', csrs3⟩, pc3⟩, tr3⟩
   dsimp only at hpc3 hdm3' hrf3 hlk3
   have hpc300 : pc3 = pcAt 0#32 0x300 := by
-    rw [hpc3, RegFile.get_set_same _ (by decide)]; unfold pcAt; decide
+    rw [hpc3, RegFile.get_set_same _ (by decide)]
+    unfold pcAt
+    decide
   subst hpc300 hdm3'
   refine ecdh_aluBlock_step (byteLen := 2) [(2, .ADD .a2 .x0 .a5)]
     (by decide) (by decide) (by decide) (by decide +kernel) ?_
@@ -666,13 +671,17 @@ theorem sp_sub16_rng {sp0 : BitVec 32}
     (hspRng : 0x0d30 ≤ (sp0 - 16#32).toNat ∧ sp0.toNat + 0x140 ≤ 0x1000 ∧ 0x0d30 ≤ sp0.toNat) :
     0x0d30 ≤ (sp0 - 16#32).toNat ∧ (sp0 - 16#32).toNat + 12 ≤ 0x1000 := by
   have hspSub : (sp0 - 16#32).toNat = sp0.toNat - 16 := by
-    rw [BitVec.toNat_sub]; simp only [BitVec.toNat_ofNat]; omega
+    rw [BitVec.toNat_sub]
+    simp only [BitVec.toNat_ofNat]
+    omega
   omega
 
 theorem pc_setWidth_of_ret_bc {pc : Int64} {ra : BitVec 32}
     (h : pc = Int64.ofBitVec ((ra &&& ~~~1#32).zeroExtend 64)) :
     pc.toBitVec.setWidth 32 = ra &&& ~~~1#32 := by
-  rw [h]; unfold BitVec.zeroExtend; apply BitVec.eq_of_toNat_eq
+  rw [h]
+  unfold BitVec.zeroExtend
+  apply BitVec.eq_of_toNat_eq
   simp only [Int64.toBitVec_ofBitVec, BitVec.toNat_setWidth]
   have := (ra &&& ~~~1#32).isLt; omega
 

@@ -31,6 +31,92 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.Subr
 
 @[expose] public section
 
+private theorem aluStep {off byteLen : Nat} (ops : List (Nat × Operation))
+    {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hcont : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨{ d with regs := evalAluOps d.regs ops }, pcAt 0#32 (off + blockByteSize ops)⟩,
+        tr ++ aluBlockLeak 0#32 off ops⟩)
+    (he : off % 2 = 0 := by decide) (hle : off + byteLen ≤ 3054 := by decide)
+    (hlen : (bioSliceHws p256_ecdh_1core off (off + byteLen)).length * 2 = byteLen := by decide)
+    (hblk : decodeHwsAluBlock (bioSliceHws p256_ecdh_1core off (off + byteLen)) 0 ops.length =
+      some ops := by decide +kernel) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, pcAt 0#32 off⟩, tr⟩ :=
+  ecdh_aluBlock_step ops he hle hlen hblk hcont
+
+private theorem lwStep {pcOff sz off : Nat} {rd rs1 : Reg} {v : BitVec 32} {R : Mem 32 → Prop}
+    {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hmem : d.dmem =⋆ Eq ((UInt32.ofBitVec v).At (d.regs.get rs1 + BitVec.ofNat 32 off)) ⋆ R)
+    (hmal : isAligned .W32 (d.regs.get rs1 + BitVec.ofNat 32 off) = true)
+    (hcont : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨{ d with regs := d.regs.set rd v }, pcAt 0#32 (pcOff + sz)⟩,
+        tr ++ [.fetch (0#32 + BitVec.ofNat 32 pcOff) sz,
+          .load (d.regs.get rs1 + BitVec.ofNat 32 off) .W32]⟩)
+    (h1 : (0#32 : BitVec 32).toNat % 2 = 0 := by decide)
+    (h2 : (0#32 : BitVec 32).toNat + ecdhImg.size ≤ 2 ^ 32 := by rw [ecdhImg_size]; decide)
+    (h3 : pcOff < ecdhImg.size := by rw [ecdhImg_size]; decide)
+    (hdec : decodeAt ecdhImg pcOff = some (sz, ⟨.LW rd ⟨rs1, .int64 (Int64.ofNat off)⟩⟩) := by
+      exact ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel)) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, pcAt 0#32 pcOff⟩, tr⟩ :=
+  reloc_lw_off h1 h2 h3 hdec hmem hmal hcont
+
+private theorem swStep {pcOff sz off : Nat} {rs2 rs1 : Reg} {old : BitVec 32} {R : Mem 32 → Prop}
+    {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hmem : d.dmem =⋆ Eq ((UInt32.ofBitVec old).At (d.regs.get rs1 + BitVec.ofNat 32 off)) ⋆ R)
+    (hmal : isAligned .W32 (d.regs.get rs1 + BitVec.ofNat 32 off) = true)
+    (hcont : ∀ dm',
+      (dm' =⋆ Eq ((UInt32.ofBitVec (d.regs.get rs2)).At (d.regs.get rs1 + BitVec.ofNat 32 off)) ⋆
+        R) →
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+        ⟨⟨{ d with dmem := dm' }, pcAt 0#32 (pcOff + sz)⟩,
+          tr ++ [.fetch (0#32 + BitVec.ofNat 32 pcOff) sz,
+            .store (d.regs.get rs1 + BitVec.ofNat 32 off) .W32]⟩)
+    (h1 : (0#32 : BitVec 32).toNat % 2 = 0 := by decide)
+    (h2 : (0#32 : BitVec 32).toNat + ecdhImg.size ≤ 2 ^ 32 := by rw [ecdhImg_size]; decide)
+    (h3 : pcOff < ecdhImg.size := by rw [ecdhImg_size]; decide)
+    (hdec : decodeAt ecdhImg pcOff = some (sz, ⟨.SW rs2 ⟨rs1, .int64 (Int64.ofNat off)⟩⟩) := by
+      exact ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel)) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, pcAt 0#32 pcOff⟩, tr⟩ :=
+  reloc_sw_off h1 h2 h3 hdec hmem hmal hcont
+
+private theorem jalStep {off sz : Nat} {rd : Reg} {delta : Int64} (tgt : BitVec 32)
+    {d : MachineData 32} {tr : LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hcont : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨{ d with regs := d.regs.set rd (0#32 + BitVec.ofNat 32 (off + sz)) }, pcAt tgt 0⟩,
+        tr ++ [.fetch (0#32 + BitVec.ofNat 32 off) sz, .jump]⟩)
+    (h1 : (0#32 : BitVec 32).toNat % 2 = 0 := by decide)
+    (h2 : (0#32 : BitVec 32).toNat + ecdhImg.size ≤ 2 ^ 32 := by rw [ecdhImg_size]; decide)
+    (h3 : off < ecdhImg.size := by rw [ecdhImg_size]; decide)
+    (hdec : decodeAt ecdhImg off = some (sz, ⟨.JAL rd (.int64 delta)⟩) := by
+      exact ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
+    (h4 : 0 ≤ (off : Int) + delta.toInt := by decide)
+    (h5 : (0#32 : BitVec 32).toNat + ((off : Int) + delta.toInt).toNat < 2 ^ 32 := by decide)
+    (h6 : ((off : Int) + delta.toInt).toNat % 2 = 0 := by decide)
+    (htgt : pcAt 0#32 ((off : Int) + delta.toInt).toNat = pcAt tgt 0 := by
+      unfold pcAt
+      decide) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, pcAt 0#32 off⟩, tr⟩ :=
+  reloc_jal_step h1 h2 h3 hdec h4 h5 h6 (by
+    rw [htgt]
+    exact hcont)
+
+private theorem retStep {off sz : Nat} {d : MachineData 32} {tr : LeakTrace 32}
+    {post : MachineStateCT 32 → Prop}
+    (hcont : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, Int64.ofBitVec (((d.regs.get .ra) &&& ~~~1#32).zeroExtend 64)⟩,
+        tr ++ [.fetch (0#32 + BitVec.ofNat 32 off) sz, .jalr ((d.regs.get .ra) &&& ~~~1#32)]⟩)
+    (h1 : (0#32 : BitVec 32).toNat % 2 = 0 := by decide)
+    (h2 : (0#32 : BitVec 32).toNat + ecdhImg.size ≤ 2 ^ 32 := by rw [ecdhImg_size]; decide)
+    (h3 : off < ecdhImg.size := by rw [ecdhImg_size]; decide)
+    (hdec : decodeAt ecdhImg off = some (sz, ⟨.JALR .x0 .ra (.int64 0)⟩) := by
+      exact ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel)) :
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x ecdhImg 0#32) post
+      ⟨⟨d, pcAt 0#32 off⟩, tr⟩ :=
+  reloc_ret_step h1 h2 h3 hdec hcont
+
 /-! ## 1. `is_zero_frozen` (`0x844`) -/
 
 /-- OR-reduction loop leakage of `is_zero_frozen` (`0x84e..0x856`) for `n` iterations. -/
@@ -64,13 +150,18 @@ private theorem orFold_eq_zero_iff (ws : List (BitVec 32)) :
       constructor
       · intro h
         refine ⟨?_, ?_⟩
-        · apply BitVec.eq_of_getLsbD_eq; intro i hi
+        · apply BitVec.eq_of_getLsbD_eq
+          intro i hi
           have := congrArg (fun x => x.getLsbD i) h
-          simp [BitVec.getLsbD_or] at this ⊢; exact this.1
-        · apply BitVec.eq_of_getLsbD_eq; intro i hi
+          simp [BitVec.getLsbD_or] at this ⊢
+          exact this.1
+        · apply BitVec.eq_of_getLsbD_eq
+          intro i hi
           have := congrArg (fun x => x.getLsbD i) h
-          simp [BitVec.getLsbD_or] at this ⊢; exact this.2
-      · rintro ⟨rfl, rfl⟩; rfl
+          simp [BitVec.getLsbD_or] at this ⊢
+          exact this.2
+      · rintro ⟨rfl, rfl⟩
+        rfl
     rw [hor0, and_assoc]
 
 private theorem fe8_allZero_iff (x : Fe8) :
@@ -79,7 +170,8 @@ private theorem fe8_allZero_iff (x : Fe8) :
   simp only [Fe8.toList, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
     forall_eq, Fe8.val]
   constructor
-  · rintro ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩; decide
+  · rintro ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    decide
   · intro h
     refine ⟨BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; omega),
       BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; omega),
@@ -125,23 +217,13 @@ theorem ecdh_isZeroFrozen_spec {sp0 ptr oldRa : BitVec 32} {x : Fe8} {d : Machin
             fe8At ptr out ⋆ R) ∧
         st.leak = tr ++ isZeroFrozenLeak sp0 ptr (d.regs.get .ra))
       ⟨⟨d, pcAt 0x844#32 0⟩, tr⟩ := by
-  have hpc0 : pcAt 0x844#32 0 = pcAt 0#32 0x844 := by unfold pcAt; simp
-  rw [hpc0]
+  rw [show pcAt 0x844#32 0 = pcAt 0#32 0x844 by unfold pcAt; simp]
   have hsp4Al : isAligned .W32 (sp0 + 4#32) = true := isAligned32_add_const hspAl 4 (by decide)
-  refine reloc_sw_off (sz := 2) (off := 4) (rs2 := .ra) (rs1 := .sp) (old := oldRa)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
+  refine swStep (pcOff := 0x844) (sz := 2) (off := 4) (rs2 := .ra) (rs1 := .sp) (old := oldRa)
     (by rw [hsp]; ecancel) (by rw [hsp]; exact hsp4Al) fun dm1 hdm1 => ?_
   rw [hsp] at hdm1
-  refine ecdh_aluBlock_step (byteLen := 2) [(2, .ADD .a1 .x0 .a0)]
-    (by decide) (by decide) (by decide) (by decide +kernel) ?_
-  refine reloc_jal_step (sz := 2) (rd := .ra) (delta := 0x280)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by decide) (by decide) (by decide) ?_
-  have hpcF : pcAt 0#32 (((0x844 + 2 + blockByteSize [(2, .ADD .a1 .x0 .a0)] : Nat) : Int) +
-      (0x280 : Int64).toInt).toNat = pcAt 0xac8#32 0 := by unfold pcAt blockByteSize; decide
-  rw [hpcF]
+  refine aluStep (off := 0x846) (byteLen := 2) [(2, .ADD .a1 .x0 .a0)] ?_
+  refine jalStep (off := 0x848) (sz := 2) (rd := .ra) (delta := 0x280) 0xac8#32 ?_
   refine eventually_trans _ _ _ _ (ecdh_feFreeze_spec (outPtr := ptr) (xPtr := ptr) (x := x) (old :=
     x) hpAl hpAl
     (by dsimp only [evalAluOps, evalAluOp32]
@@ -155,17 +237,20 @@ theorem ecdh_isZeroFrozen_spec {sp0 ptr oldRa : BitVec 32} {x : Fe8} {d : Machin
       R)))
     fun st1 ⟨hpc1, ha0_1, hsp1, _, ⟨out, houtV, houtLt, hdm1'⟩, hlk1⟩ => ?_
   have hpc84a : st1.ms.pc = pcAt 0#32 0x84a := by
-    rw [hpc1]; dsimp only; rw [RegFile.get_set_same _ (by decide)]; unfold pcAt blockByteSize;
-      decide
+    rw [hpc1]
+    dsimp only
+    rw [RegFile.get_set_same _ (by decide)]
+    unfold pcAt
+    decide
   have hsp1' : st1.ms.data.regs.get .sp = sp0 := by
-    rw [hsp1]; dsimp only [evalAluOps, evalAluOp32]
+    rw [hsp1]
+    dsimp only [evalAluOps, evalAluOp32]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hsp]
   rcases st1 with ⟨⟨⟨rf1, dm1', csrs1⟩, pc1⟩, tr1⟩
   dsimp only at hpc84a ha0_1 hsp1' hdm1' hlk1
   subst hpc84a
-  refine ecdh_aluBlock_step (byteLen := 4)
-    [(2, .ADDI .a1 .x0 (.int64 0)), (2, .ADDI .a2 .x0 (.int64 8))]
-    (by decide) (by decide) (by decide) (by decide +kernel) ?_
+  refine aluStep (off := 0x84a) (byteLen := 4)
+    [(2, .ADDI .a1 .x0 (.int64 0)), (2, .ADDI .a2 .x0 (.int64 8))] ?_
   have hOrLoop : ∀ (m : Nat) (p : BitVec 32) (acc : BitVec 32) (ws : List (BitVec 32))
       (dm : MachineData 32) (F : Mem 32 → Prop) (t0 : LeakTrace 32),
       ws.length = m + 1 → m < 8 → isAligned .W32 p = true →
@@ -185,100 +270,102 @@ theorem ecdh_isZeroFrozen_spec {sp0 ptr oldRa : BitVec 32} {x : Fe8} {d : Machin
       ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel)
     intro m
     induction m with
-    | zero =>
-      intro p acc ws dm F t0 hlen _ hpA ha0' ha1' ha2' hm'
-      match ws, hlen with
-      | [w], _ =>
-        dsimp only [wordsAt] at hm'
-        refine reloc_lw_off (sz := 2) (off := 0) (rd := .a3) (rs1 := .a0) (v := w)
-          (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide) hdLw
-          (by rw [ha0', BitVec.add_zero]; ecancel) (by rw [ha0', BitVec.add_zero]; exact hpA) ?_
-        refine ecdh_aluBlock_step (byteLen := 6)
-          [(2, .OR .a1 .a1 .a3), (2, .ADDI .a0 .a0 (.int64 4)), (2, .ADDI .a2 .a2 (.int64 (-1)))]
-          (by decide) (by decide) (by decide) (by decide +kernel) ?_
-        let rf1 := evalAluOps (dm.regs.set .a3 w)
-          [(2, .OR .a1 .a1 .a3), (2, .ADDI .a0 .a0 (.int64 4)), (2, .ADDI .a2 .a2 (.int64 (-1)))]
-        have hst := evalAluOps_orStep (dm.regs.set .a3 w)
-        have ha1n : rf1.get .a1 = (acc ||| w) := by
-          rw [hst.2.1, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide),
-            ha1']
-        have ha2n : rf1.get .a2 = 0#32 := by
-          rw [hst.2.2.1, RegFile.get_set_of_ne _ (by decide), ha2']
-          decide
-        have hspn : rf1.get .sp = dm.regs.get .sp := by
-          rw [hst.2.2.2, RegFile.get_set_of_ne _ (by decide)]
-        have hnt : (rf1.get .a2 != rf1.get .x0) = false := by
-          rw [ha2n, RegFile.get_x0]
-          decide
-        refine reloc_bne_step (off := 0x856) (sz := 2) (rs1 := .a2) (rs2 := .x0) (delta := -8)
-          (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-          hdBne (fun h => by rw [hnt] at h; cases h) (fun h => by rw [hnt] at h; cases h)
-          (fun h => by rw [hnt] at h; cases h) ?_
-        dsimp only; rw [hnt]; simp only [Bool.false_eq_true, ↓reduceIte]
-        refine .done _ ⟨rfl, ha1n, hspn, rfl, ?_⟩
-        rw [ha0', BitVec.add_zero]
-        dsimp only [isZeroOrLoopLeak, aluBlockLeak, blockByteSize]
-        simp only [List.append_assoc, List.cons_append, List.nil_append, BitVec.zero_add]; rfl
-    | succ j ih =>
+    | zero | succ j ih =>
       intro p acc ws dm F t0 hlen hlt8 hpA ha0' ha1' ha2' hm'
-      match ws, hlen with
-      | w :: wr, hwr =>
-        have hwr' : wr.length = j + 1 := Nat.succ.inj hwr
-        dsimp only [wordsAt] at hm'
-        refine reloc_lw_off (sz := 2) (off := 0) (rd := .a3) (rs1 := .a0) (v := w)
-          (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide) hdLw
-          (by rw [ha0', BitVec.add_zero]; ecancel) (by rw [ha0', BitVec.add_zero]; exact hpA) ?_
-        refine ecdh_aluBlock_step (byteLen := 6)
-          [(2, .OR .a1 .a1 .a3), (2, .ADDI .a0 .a0 (.int64 4)), (2, .ADDI .a2 .a2 (.int64 (-1)))]
-          (by decide) (by decide) (by decide) (by decide +kernel) ?_
-        let rf1 := evalAluOps (dm.regs.set .a3 w)
-          [(2, .OR .a1 .a1 .a3), (2, .ADDI .a0 .a0 (.int64 4)), (2, .ADDI .a2 .a2 (.int64 (-1)))]
-        have hst := evalAluOps_orStep (dm.regs.set .a3 w)
-        have ha0n : rf1.get .a0 = p + 4#32 := by
-          rw [hst.1, RegFile.get_set_of_ne _ (by decide), ha0']
-        have ha1n : rf1.get .a1 = (acc ||| w) := by
-          rw [hst.2.1, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide),
-            ha1']
-        have ha2n : rf1.get .a2 = BitVec.ofNat 32 (j + 1) := by
-          rw [hst.2.2.1, RegFile.get_set_of_ne _ (by decide), ha2']
-          apply BitVec.eq_of_toNat_eq
-          rw [BitVec.toNat_add,
-            show ((-1 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 1 from rfl,
-            BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-          omega
-        have hspn : rf1.get .sp = dm.regs.get .sp := by
-          rw [hst.2.2.2, RegFile.get_set_of_ne _ (by decide)]
-        have ht : (rf1.get .a2 != rf1.get .x0) = true := by
-          rw [ha2n, RegFile.get_x0]
-          simp only [bne_iff_ne, ne_eq]
-          intro h
-          have := congrArg BitVec.toNat h
-          simp [BitVec.toNat_ofNat] at this
-          omega
-        refine reloc_bne_step (off := 0x856) (sz := 2) (rs1 := .a2) (rs2 := .x0) (delta := -8)
-          (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-          hdBne (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) ?_
-        dsimp only
-        rw [ht]
-        simp only [↓reduceIte]
-        have hpcBack : pcAt 0#32 (((0x856 : Nat) : Int) + (-8 : Int64).toInt).toNat =
-            pcAt 0#32 0x84e := by unfold pcAt; decide
-        rw [hpcBack]
-        have hdm_next : dm.dmem =⋆ wordsAt (p + 4#32) wr ⋆
-            (Eq ((UInt32.ofBitVec w).At p) ⋆ F) := by
-          have heq : (Eq ((UInt32.ofBitVec w).At p) ⋆ wordsAt (p + 4#32) wr ⋆ F) =
-              (wordsAt (p + 4#32) wr ⋆ (Eq ((UInt32.ofBitVec w).At p) ⋆ F)) := by ecancel
-          exact heq ▸ hm'
-        refine eventually_trans _ _ _ _
-          (ih (p + 4#32) (acc ||| w) wr { dm with regs := rf1 }
-            (Eq ((UInt32.ofBitVec w).At p) ⋆ F) _
-            hwr' (by omega) (isAligned32_add_const hpA 4 (by decide)) ha0n ha1n ha2n hdm_next)
-          fun st ⟨hpc, ha1f, hspf, hdmf, hlkf⟩ =>
-          .done _ ⟨hpc, ha1f, by rw [hspf, hspn], hdmf, ?_⟩
-        rw [hlkf, ha0', BitVec.add_zero]
-        dsimp only [isZeroOrLoopLeak, aluBlockLeak, blockByteSize]
-        simp only [Nat.succ_ne_zero, ne_eq, not_false_eq_true, decide_true,
-          List.append_assoc, List.cons_append, List.nil_append, BitVec.zero_add]
+      rcases ws with _ | ⟨w, wr⟩
+      · cases hlen
+      dsimp only [wordsAt] at hm'
+      refine lwStep (pcOff := 0x84e) (sz := 2) (off := 0) (rd := .a3) (rs1 := .a0) (v := w)
+        (by
+          rw [ha0', BitVec.add_zero]
+          ecancel)
+        (by
+          rw [ha0', BitVec.add_zero]
+          exact hpA) ?_
+        (hdec := hdLw)
+      refine aluStep (off := 0x850) (byteLen := 6)
+        [(2, .OR .a1 .a1 .a3), (2, .ADDI .a0 .a0 (.int64 4)), (2, .ADDI .a2 .a2 (.int64 (-1)))] ?_
+      let rf1 := evalAluOps (dm.regs.set .a3 w)
+        [(2, .OR .a1 .a1 .a3), (2, .ADDI .a0 .a0 (.int64 4)), (2, .ADDI .a2 .a2 (.int64 (-1)))]
+      have hst := evalAluOps_orStep (dm.regs.set .a3 w)
+      have ha0n : rf1.get .a0 = p + 4#32 := by
+        rw [hst.1, RegFile.get_set_of_ne _ (by decide), ha0']
+      have ha1n : rf1.get .a1 = (acc ||| w) := by
+        rw [hst.2.1, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide), ha1']
+      have hspn : rf1.get .sp = dm.regs.get .sp := by
+        rw [hst.2.2.2, RegFile.get_set_of_ne _ (by decide)]
+      first
+      | ( cases wr with
+          | cons _ _ => cases hlen
+          | nil =>
+            have ha2n : rf1.get .a2 = 0#32 := by
+              rw [hst.2.2.1, RegFile.get_set_of_ne _ (by decide), ha2']
+              decide
+            have hnt : (rf1.get .a2 != rf1.get .x0) = false := by
+              rw [ha2n, RegFile.get_x0]
+              decide
+            refine reloc_bne_step (off := 0x856) (sz := 2) (rs1 := .a2) (rs2 := .x0) (delta := -8)
+              (by decide)
+              (by
+                rw [ecdhImg_size]
+                decide)
+              (by
+                rw [ecdhImg_size]
+                decide)
+              hdBne (fun h => by rw [hnt] at h; cases h) (fun h => by rw [hnt] at h; cases h)
+              (fun h => by rw [hnt] at h; cases h) ?_
+            dsimp only
+            rw [hnt]
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            refine .done _ ⟨rfl, ha1n, hspn, rfl, ?_⟩
+            rw [ha0', BitVec.add_zero]
+            dsimp only [isZeroOrLoopLeak, aluBlockLeak, blockByteSize]
+            simp only [List.append_assoc, List.cons_append, List.nil_append, BitVec.zero_add]
+            rfl )
+      | ( have hwr' : wr.length = j + 1 := Nat.succ.inj hlen
+          have ha2n : rf1.get .a2 = BitVec.ofNat 32 (j + 1) := by
+            rw [hst.2.2.1, RegFile.get_set_of_ne _ (by decide), ha2']
+            apply BitVec.eq_of_toNat_eq
+            rw [BitVec.toNat_add,
+              show ((-1 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 1 from rfl,
+              BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+            omega
+          have ht : (rf1.get .a2 != rf1.get .x0) = true := by
+            rw [ha2n, RegFile.get_x0]
+            simp only [bne_iff_ne, ne_eq]
+            intro h
+            have := congrArg BitVec.toNat h
+            simp [BitVec.toNat_ofNat] at this
+            omega
+          refine reloc_bne_step (off := 0x856) (sz := 2) (rs1 := .a2) (rs2 := .x0) (delta := -8)
+            (by decide)
+            (by
+              rw [ecdhImg_size]
+              decide)
+            (by
+              rw [ecdhImg_size]
+              decide)
+            hdBne (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) ?_
+          dsimp only
+          rw [ht]
+          simp only [↓reduceIte]
+          rw [show pcAt 0#32 (((0x856 : Nat) : Int) + (-8 : Int64).toInt).toNat =
+              pcAt 0#32 0x84e by unfold pcAt; decide]
+          have hdm_next : dm.dmem =⋆ wordsAt (p + 4#32) wr ⋆
+              (Eq ((UInt32.ofBitVec w).At p) ⋆ F) := by
+            have heq : (Eq ((UInt32.ofBitVec w).At p) ⋆ wordsAt (p + 4#32) wr ⋆ F) =
+                (wordsAt (p + 4#32) wr ⋆ (Eq ((UInt32.ofBitVec w).At p) ⋆ F)) := by ecancel
+            exact heq ▸ hm'
+          refine eventually_trans _ _ _ _
+            (ih (p + 4#32) (acc ||| w) wr { dm with regs := rf1 }
+              (Eq ((UInt32.ofBitVec w).At p) ⋆ F) _
+              hwr' (by omega) (isAligned32_add_const hpA 4 (by decide)) ha0n ha1n ha2n hdm_next)
+            fun st ⟨hpc, ha1f, hspf, hdmf, hlkf⟩ =>
+            .done _ ⟨hpc, ha1f, by rw [hspf, hspn], hdmf, ?_⟩
+          rw [hlkf, ha0', BitVec.add_zero]
+          dsimp only [isZeroOrLoopLeak, aluBlockLeak, blockByteSize]
+          simp only [Nat.succ_ne_zero, ne_eq, not_false_eq_true, decide_true,
+            List.append_assoc, List.cons_append, List.nil_append, BitVec.zero_add] )
   refine eventually_trans _ _ _ _ (hOrLoop 7 ptr 0#32 out.toList _
     (Eq ((UInt32.ofBitVec (d.regs.get .ra)).At (sp0 + 4#32)) ⋆ R) _
     rfl (by decide) hpAl
@@ -291,23 +378,21 @@ theorem ecdh_isZeroFrozen_spec {sp0 ptr oldRa : BitVec 32} {x : Fe8} {d : Machin
         rw [RegFile.get_set_same _ (by decide), RegFile.get_x0]; decide)
     (by rw [← fe8At_eq_wordsAt]; ecancel)) fun st2 ⟨hpc2, ha1_2, hsp2, hdm2, hlk2⟩ => ?_
   have hsp2' : st2.ms.data.regs.get .sp = sp0 := by
-    rw [hsp2]; dsimp only [evalAluOps, evalAluOp32]
+    rw [hsp2]
+    dsimp only [evalAluOps, evalAluOp32]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hsp1']
   rcases st2 with ⟨⟨⟨rf2, dm2, csrs2⟩, pc2⟩, tr2⟩
   dsimp only at hpc2 ha1_2 hsp2' hdm2 hlk2
   subst hpc2
-  refine ecdh_aluBlock_step (byteLen := 8)
-    [(4, .SLTIU .a0 .a1 (.int64 1)), (4, .SUB .a0 .x0 .a0)]
-    (by decide) (by decide) (by decide) (by decide +kernel) ?_
+  refine aluStep (off := 0x858) (byteLen := 8)
+    [(4, .SLTIU .a0 .a1 (.int64 1)), (4, .SUB .a0 .x0 .a0)] ?_
   have hmk := evalAluOps_orMask rf2
-  refine reloc_lw_off (sz := 2) (off := 4) (rd := .ra) (rs1 := .sp) (v := d.regs.get .ra)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by rw [hmk.2, hsp2', hdm2]; ecancel)
-    (by rw [hmk.2, hsp2']; exact hsp4Al) ?_
-  refine reloc_ret_step (sz := 2) (by decide) (by rw [ecdhImg_size]; decide)
-    (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel)) ?_
+  refine lwStep (pcOff := 0x860) (sz := 2) (off := 4) (rd := .ra) (rs1 := .sp)
+    (v := d.regs.get .ra) (by rw [hmk.2, hsp2', hdm2]; ecancel)
+    (by
+      rw [hmk.2, hsp2']
+      exact hsp4Al) ?_
+  refine retStep (off := 0x862) (sz := 2) ?_
   refine .done _ ⟨by rw [RegFile.get_set_same _ (by decide)], ?_,
     by rw [RegFile.get_set_of_ne _ (by decide), hmk.2, hsp2'],
     by rw [RegFile.get_set_same _ (by decide)],
@@ -316,7 +401,8 @@ theorem ecdh_isZeroFrozen_spec {sp0 ptr oldRa : BitVec 32} {x : Fe8} {d : Machin
     have hiff : out.toList.foldl (· ||| ·) 0#32 = 0#32 ↔ x.val % p256 = 0 := by
       rw [orFold_eq_zero_iff, fe8_allZero_iff, houtV]
     by_cases hz : x.val % p256 = 0
-    · rw [ite_eq_left hz, hiff.mpr hz]; decide
+    · rw [ite_eq_left hz, hiff.mpr hz]
+      decide
     · rw [ite_eq_right hz]
       have hne : out.toList.foldl (· ||| ·) 0#32 ≠ 0#32 := fun h => hz (hiff.mp h)
       have hult : (out.toList.foldl (· ||| ·) 0#32).ult 1#32 = false := by
@@ -324,9 +410,11 @@ theorem ecdh_isZeroFrozen_spec {sp0 ptr oldRa : BitVec 32} {x : Fe8} {d : Machin
         have : (out.toList.foldl (· ||| ·) 0#32).toNat ≠ 0 :=
           fun h0 => hne (BitVec.eq_of_toNat_eq h0)
         omega
-      rw [hult]; decide
+      rw [hult]
+      decide
   · rw [hlk2, hlk1, RegFile.get_set_same _ (by decide), hmk.2, hsp2', hsp]
-    dsimp only; rw [RegFile.get_set_same _ (by decide)]
+    dsimp only
+    rw [RegFile.get_set_same _ (by decide)]
     dsimp only [isZeroFrozenLeak, aluBlockLeak, blockByteSize]
     simp only [List.append_assoc, List.cons_append, List.nil_append, BitVec.zero_add]
 
@@ -421,24 +509,16 @@ private theorem ctScan_iter_spec {sp0 : BitVec 32} {i mag : Nat}
           fe8At (sp0 + BitVec.ofNat 32 (0x140 + 64 * i) + 32#32) eY ⋆ F) ∧
         st.leak = tr ++ ctScanIterLeak sp0 i)
       ⟨⟨d, pcAt 0#32 0x278⟩, tr⟩ := by
-  refine ecdh_aluBlock_step (byteLen := 16)
+  refine aluStep (off := 0x278) (byteLen := 16)
     [(4, .XOR .a3 .s0 .gp), (4, .SLTIU .a3 .a3 (.int64 1)),
-     (4, .SUB .t0 .x0 .a3), (2, .ADDI .a0 .sp (.int64 0x80)), (2, .ADD .a1 .x0 .s1)]
-    (by decide) (by decide) (by decide) (by decide +kernel) ?_
+     (4, .SUB .t0 .x0 .a3), (2, .ADDI .a0 .sp (.int64 0x80)), (2, .ADD .a1 .x0 .s1)] ?_
   have hpre := evalAluOps_ctScanPre d.regs
   have hmaskV : (evalAluOps d.regs [(4, .XOR .a3 .s0 .gp), (4, .SLTIU .a3 .a3 (.int64 1)),
       (4, .SUB .t0 .x0 .a3), (2, .ADDI .a0 .sp (.int64 0x80)), (2, .ADD .a1 .x0 .s1)]).get .t0 =
       (if i + 1 = mag then 0xffffffff#32 else 0#32) := by
-    rw [hpre.1, hs0, hgp]; exact ctMask_eq (by omega) hmag
-  refine reloc_jal_step (sz := 2) (rd := .ra) (delta := 0x600)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by decide) (by decide) (by decide) ?_
-  have hpcC : pcAt 0#32 (((0x278 + blockByteSize [(4, .XOR .a3 .s0 .gp),
-      (4, .SLTIU .a3 .a3 (.int64 1)), (4, .SUB .t0 .x0 .a3), (2, .ADDI .a0 .sp (.int64 0x80)),
-      (2, .ADD .a1 .x0 .s1)] : Nat) : Int) + (0x600 : Int64).toInt).toNat = pcAt 0x888#32 0 := by
-    unfold pcAt blockByteSize; decide
-  rw [hpcC]
+    rw [hpre.1, hs0, hgp]
+    exact ctMask_eq (by omega) hmag
+  refine jalStep (off := 0x288) (sz := 2) (rd := .ra) (delta := 0x600) 0x888#32 ?_
   refine eventually_trans _ _ _ _ (ecdh_cmov16_spec (dstPtr := sp0 + 0x80#32)
     (srcPtr := sp0 + BitVec.ofNat 32 (0x140 + 64 * i))
     (mask := if i + 1 = mag then 0xffffffff#32 else 0#32)
@@ -452,7 +532,9 @@ private theorem ctScan_iter_spec {sp0 : BitVec 32} {i mag : Nat}
     (by rw [BitVec.add_assoc, show (0x80#32 + 32#32 : BitVec 32) = 0xa0#32 by decide]; exact hmem))
     fun st1 ⟨hpc1, hsp1, _, hgp1, hs01, hs11, _, hdm1, hlk1⟩ => ?_
   have hpc28a : st1.ms.pc = pcAt 0#32 0x28a := by
-    rw [hpc1, RegFile.get_set_same _ (by decide)]; unfold pcAt blockByteSize; decide
+    rw [hpc1, RegFile.get_set_same _ (by decide)]
+    unfold pcAt
+    decide
   have hsp1' : st1.ms.data.regs.get .sp = sp0 := by
     rw [hsp1, RegFile.get_set_of_ne _ (by decide), hpre.2.2.2.1, hsp]
   have hgp1' : st1.ms.data.regs.get .gp = BitVec.ofNat 32 mag := by
@@ -484,22 +566,34 @@ private theorem ctScan_iter_spec {sp0 : BitVec 32} {i mag : Nat}
     rw [hs0n, hpost.2.2.1]
     rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3) with rfl | rfl | rfl | rfl <;> decide
   refine reloc_blt_step (sz := 4) (rs1 := .s0) (rs2 := .a3) (delta := -26)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
     (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) ?_
-  dsimp only; rw [hslt]
+  dsimp only
+  rw [hslt]
   refine .done _ ⟨?_, by rw [hpost.2.2.2.1, hsp1'], by rw [hpost.2.2.2.2, hgp1'], hs0n, hs1n, ?_,
     ?_⟩
   · by_cases hlt3 : i < 3
     · rw [ite_eq_left hlt3, show decide (i < 3) = true from decide_eq_true hlt3]
-      simp only [↓reduceIte]; unfold pcAt blockByteSize; decide
+      simp only [↓reduceIte]
+      unfold pcAt blockByteSize
+      decide
     · rw [ite_eq_right hlt3, show decide (i < 3) = false from decide_eq_false hlt3]
-      simp only [Bool.false_eq_true, ↓reduceIte]; unfold pcAt blockByteSize; decide
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      unfold pcAt blockByteSize
+      decide
   · rw [BitVec.add_assoc, show (0x80#32 + 32#32 : BitVec 32) = 0xa0#32 by decide] at hdm1
     by_cases hm : i + 1 = mag
     · simp only [hm, ↓reduceIte, show (0xffffffff#32 == 0#32) = false by decide,
         Bool.false_eq_true] at hdm1 ⊢; exact hdm1
-    · simp only [hm, ↓reduceIte, beq_self_eq_true] at hdm1 ⊢; exact hdm1
+    · simp only [hm, ↓reduceIte, beq_self_eq_true] at hdm1 ⊢
+      exact hdm1
   · rw [hlk1, RegFile.get_set_same _ (by decide)]
     dsimp only [ctScanIterLeak, aluBlockLeak, blockByteSize]
     simp only [List.append_assoc, List.cons_append, List.nil_append, BitVec.zero_add]
@@ -537,26 +631,15 @@ theorem ecdh_ctScanTbl_spec {sp0 oldRa : BitVec 32} {mag : Nat}
         st.leak = tr ++ ctScanTblLeak sp0 (d.regs.get .ra))
       ⟨⟨d, pcAt 0x268#32 0⟩, tr⟩ := by
   dsimp only
-  have hpc0 : pcAt 0x268#32 0 = pcAt 0#32 0x268 := by unfold pcAt; simp
-  rw [hpc0]
+  rw [show pcAt 0x268#32 0 = pcAt 0#32 0x268 by unfold pcAt; simp]
   have hsp4Al : isAligned .W32 (sp0 + 4#32) = true := isAligned32_add_const hspAl 4 (by decide)
   have hs3Al : isAligned .W32 (sp0 + 0x80#32) = true := isAligned32_add_const hspAl 0x80 (by decide)
-  refine reloc_sw_off (sz := 2) (off := 4) (rs2 := .ra) (rs1 := .sp) (old := oldRa)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
+  refine swStep (pcOff := 0x268) (sz := 2) (off := 4) (rs2 := .ra) (rs1 := .sp) (old := oldRa)
     (by rw [hsp]; ecancel) (by rw [hsp]; exact hsp4Al) fun dm1 hdm1 => ?_
   rw [hsp] at hdm1
-  refine ecdh_aluBlock_step (byteLen := 6)
-    [(2, .ADD .gp .x0 .a0), (2, .ADDI .a0 .sp (.int64 0x80)), (2, .ADDI .a1 .x0 (.int64 16))]
-    (by decide) (by decide) (by decide) (by decide +kernel) ?_
-  refine reloc_jal_step (sz := 4) (rd := .ra) (delta := 0x8d8)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by decide) (by decide) (by decide) ?_
-  have hpcZ : pcAt 0#32 (((0x268 + 2 + blockByteSize [(2, .ADD .gp .x0 .a0),
-      (2, .ADDI .a0 .sp (.int64 0x80)), (2, .ADDI .a1 .x0 (.int64 16))] : Nat) : Int) +
-      (0x8d8 : Int64).toInt).toNat = pcAt 0xb48#32 0 := by unfold pcAt blockByteSize; decide
-  rw [hpcZ]
+  refine aluStep (off := 0x26a) (byteLen := 6)
+    [(2, .ADD .gp .x0 .a0), (2, .ADDI .a0 .sp (.int64 0x80)), (2, .ADDI .a1 .x0 (.int64 16))] ?_
+  refine jalStep (off := 0x270) (sz := 4) (rd := .ra) (delta := 0x8d8) 0xb48#32 ?_
   have hlen16 : (s3old.toList ++ s4old.toList).length = 16 := rfl
   have h8 : ∀ f : Fe8, f.toList.length = 8 := fun _ => rfl
   have hdm1' : dm1 =⋆ wordsAt (sp0 + 0x80#32) (s3old.toList ++ s4old.toList) ⋆
@@ -580,13 +663,17 @@ theorem ecdh_ctScanTbl_spec {sp0 oldRa : BitVec 32} {mag : Nat}
           RegFile.get_x0]; decide)
     hdm1') fun st1 ⟨hpc1, hsp1, _, hgp1, hdm2, hlk1⟩ => ?_
   have hpc274 : st1.ms.pc = pcAt 0#32 0x274 := by
-    rw [hpc1, RegFile.get_set_same _ (by decide)]; unfold pcAt blockByteSize; decide
+    rw [hpc1, RegFile.get_set_same _ (by decide)]
+    unfold pcAt
+    decide
   have hsp1' : st1.ms.data.regs.get .sp = sp0 := by
-    rw [hsp1]; dsimp only [evalAluOps, evalAluOp32]
+    rw [hsp1]
+    dsimp only [evalAluOps, evalAluOp32]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
       RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hsp]
   have hgp1' : st1.ms.data.regs.get .gp = BitVec.ofNat 32 mag := by
-    rw [hgp1]; dsimp only [evalAluOps, evalAluOp32]
+    rw [hgp1]
+    dsimp only [evalAluOps, evalAluOp32]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
       RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide),
       RegFile.get_x0, ha0, BitVec.zero_add]
@@ -683,13 +770,12 @@ theorem ecdh_ctScanTbl_spec {sp0 oldRa : BitVec 32} {mag : Nat}
   dsimp only at hpc5 hsp5 hdm6 hlk5
   simp only [show ¬((3 : Nat) < 3) by decide, ↓reduceIte] at hpc5
   subst hpc5
-  refine reloc_lw_off (sz := 2) (off := 4) (rd := .ra) (rs1 := .sp) (v := d.regs.get .ra)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by dsimp only [Rra] at hdm6; rw [hsp5]; ecancel) (by rw [hsp5]; exact hsp4Al) ?_
-  refine reloc_ret_step (sz := 2) (by decide) (by rw [ecdhImg_size]; decide)
-    (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel)) ?_
+  refine lwStep (pcOff := 0x296) (sz := 2) (off := 4) (rd := .ra) (rs1 := .sp)
+    (v := d.regs.get .ra) (by dsimp only [Rra] at hdm6; rw [hsp5]; ecancel)
+    (by
+      rw [hsp5]
+      exact hsp4Al) ?_
+  refine retStep (off := 0x298) (sz := 2) ?_
   refine .done _ ⟨by rw [RegFile.get_set_same _ (by decide)],
     by rw [RegFile.get_set_of_ne _ (by decide), hsp5],
     by rw [RegFile.get_set_same _ (by decide)], ?_, ?_⟩
@@ -698,28 +784,23 @@ theorem ecdh_ctScanTbl_spec {sp0 oldRa : BitVec 32} {mag : Nat}
     rw [show BitVec.ofNat 32 (0x140 + 64 * 3) = 0x200#32 from rfl, BitVec.add_assoc,
       show (0x200#32 + 32#32 : BitVec 32) = 0x220#32 by decide] at hdm6
     rcases (by omega : mag = 0 ∨ mag = 1 ∨ mag = 2 ∨ mag = 3 ∨ mag = 4) with
-      rfl | rfl | rfl | rfl | rfl
-    · rw [dite_eq_right (by decide : ¬(1 ≤ 0 ∧ 0 ≤ 4))]
-      simp only [show (1 : Nat) ≠ 0 by decide, show (2 : Nat) ≠ 0 by decide,
-        show (3 : Nat) ≠ 0 by decide, show (4 : Nat) ≠ 0 by decide, ↓reduceIte] at hdm6
-      ecancel
-    · rw [dite_eq_left (by decide : 1 ≤ 1 ∧ 1 ≤ 4), show (⟨1 - 1, by omega⟩ : Fin 4) = 0 from rfl]
-      simp only [show (2 : Nat) ≠ 1 by decide, show (3 : Nat) ≠ 1 by decide,
-        show (4 : Nat) ≠ 1 by decide, ↓reduceIte] at hdm6
-      ecancel
-    · rw [dite_eq_left (by decide : 1 ≤ 2 ∧ 2 ≤ 4), show (⟨2 - 1, by omega⟩ : Fin 4) = 1 from rfl]
-      simp only [show (3 : Nat) ≠ 2 by decide, show (4 : Nat) ≠ 2 by decide, ↓reduceIte] at hdm6
-      ecancel
-    · rw [dite_eq_left (by decide : 1 ≤ 3 ∧ 3 ≤ 4), show (⟨3 - 1, by omega⟩ : Fin 4) = 2 from rfl]
-      simp only [show (4 : Nat) ≠ 3 by decide, ↓reduceIte] at hdm6
-      ecancel
-    · rw [dite_eq_left (by decide : 1 ≤ 4 ∧ 4 ≤ 4), show (⟨4 - 1, by omega⟩ : Fin 4) = 3 from rfl]
-      simp only [↓reduceIte] at hdm6
+      rfl | rfl | rfl | rfl | rfl <;>
+    · simp only [show (1 : Nat) ≠ 0 by decide, show (2 : Nat) ≠ 0 by decide,
+        show (3 : Nat) ≠ 0 by decide, show (4 : Nat) ≠ 0 by decide,
+        show (2 : Nat) ≠ 1 by decide, show (3 : Nat) ≠ 1 by decide, show (4 : Nat) ≠ 1 by decide,
+        show (3 : Nat) ≠ 2 by decide, show (4 : Nat) ≠ 2 by decide, show (4 : Nat) ≠ 3 by decide,
+        show (⟨1 - 1, by omega⟩ : Fin 4) = 0 from rfl,
+        show (⟨2 - 1, by omega⟩ : Fin 4) = 1 from rfl,
+        show (⟨3 - 1, by omega⟩ : Fin 4) = 2 from rfl,
+        show (⟨4 - 1, by omega⟩ : Fin 4) = 3 from rfl,
+        Nat.le_refl, Nat.reduceLeDiff, and_self, false_and, ↓reduceIte, ↓reduceDIte] at hdm6 ⊢
       ecancel
   · rw [hlk5, hlk4, hlk3, hlk2, hlk1, hlen16, RegFile.get_set_same _ (by decide), hsp5, hsp]
-    dsimp only; rw [RegFile.get_set_same _ (by decide)]
+    dsimp only
+    rw [RegFile.get_set_same _ (by decide)]
     dsimp only [ctScanTblLeak, aluBlockLeak, blockByteSize]
-    simp only [List.append_assoc, List.cons_append, List.nil_append, BitVec.zero_add]; rfl
+    simp only [List.append_assoc, List.cons_append, List.nil_append, BitVec.zero_add]
+    rfl
 
 /-! ## 3. `cneg_lazy` (`0x29c`) -/
 
@@ -766,37 +847,25 @@ theorem ecdh_cnegLazy_spec {sp0 ptr old0 old4 old24 : BitVec 32} {cond : BitVec 
             fe8At ptr out ⋆ fe8At (sp0 + 0x120#32) s8' ⋆ R) ∧
         st.leak = tr ++ cnegLazyLeak sp0 ptr (d.regs.get .ra))
       ⟨⟨d, pcAt 0x29c#32 0⟩, tr⟩ := by
-  have hpc0 : pcAt 0x29c#32 0 = pcAt 0#32 0x29c := by unfold pcAt; simp
-  rw [hpc0]
+  rw [show pcAt 0x29c#32 0 = pcAt 0#32 0x29c by unfold pcAt; simp]
   have hsp4Al : isAligned .W32 (sp0 + 4#32) = true := isAligned32_add_const hspAl 4 (by decide)
   have hsp24Al : isAligned .W32 (sp0 + 0x18#32) = true :=
     isAligned32_add_const hspAl 0x18 (by decide)
   have hs8Al : isAligned .W32 (sp0 + 0x120#32) = true :=
     isAligned32_add_const hspAl 0x120 (by decide)
-  refine reloc_sw_off (sz := 2) (off := 4) (rs2 := .ra) (rs1 := .sp) (old := old4)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
+  refine swStep (pcOff := 0x29c) (sz := 2) (off := 4) (rs2 := .ra) (rs1 := .sp) (old := old4)
     (by rw [hsp]; ecancel) (by rw [hsp]; exact hsp4Al) fun dm1 hdm1 => ?_
-  refine reloc_sw_off (sz := 2) (off := 0) (rs2 := .a0) (rs1 := .sp) (old := old0)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by rw [hsp, BitVec.add_zero]; ecancel) (by rw [hsp, BitVec.add_zero]; exact hspAl)
-    fun dm2 hdm2 => ?_
-  refine reloc_sw_off (sz := 2) (off := 0x18) (rs2 := .a2) (rs1 := .sp) (old := old24)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by rw [hsp]; ecancel) (by rw [hsp]; exact hsp24Al) fun dm3 hdm3 => ?_
+  refine swStep (pcOff := 0x29e) (sz := 2) (off := 0) (rs2 := .a0) (rs1 := .sp) (old := old0)
+    (by
+      dsimp only
+      rw [hsp, BitVec.add_zero]
+      ecancel)
+    (by rw [hsp, BitVec.add_zero]; exact hspAl) fun dm2 hdm2 => ?_
+  refine swStep (pcOff := 0x2a0) (sz := 2) (off := 0x18) (rs2 := .a2) (rs1 := .sp) (old := old24)
+    (by dsimp only; rw [hsp]; ecancel) (by rw [hsp]; exact hsp24Al) fun dm3 hdm3 => ?_
   rw [hsp, ha0, ha2, BitVec.add_zero] at hdm3
-  refine ecdh_aluBlock_step (byteLen := 2) [(2, .ADDI .a0 .sp (.int64 0x120))]
-    (by decide) (by decide) (by decide) (by decide +kernel) ?_
-  refine reloc_jal_step (sz := 2) (rd := .ra) (delta := 0x5c0)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by decide) (by decide) (by decide) ?_
-  have hpcZ8 : pcAt 0#32 (((0x29c + 2 + 2 + 2 +
-    blockByteSize [(2, .ADDI .a0 .sp (.int64 0x120))] : Nat) : Int) +
-      (0x5c0 : Int64).toInt).toNat = pcAt 0x864#32 0 := by unfold pcAt blockByteSize; decide
-  rw [hpcZ8]
+  refine aluStep (off := 0x2a2) (byteLen := 2) [(2, .ADDI .a0 .sp (.int64 0x120))] ?_
+  refine jalStep (off := 0x2a4) (sz := 2) (rd := .ra) (delta := 0x5c0) 0x864#32 ?_
   refine eventually_trans _ _ _ _ (ecdh_zero8_spec (dstPtr := sp0 + 0x120#32) (old := s8old) hs8Al
     (by dsimp only [evalAluOps, evalAluOp32]
         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide), hsp]; rfl)
@@ -805,33 +874,26 @@ theorem ecdh_cnegLazy_spec {sp0 ptr old0 old4 old24 : BitVec 32} {cond : BitVec 
        Eq ((UInt32.ofBitVec cond).At (sp0 + 0x18#32)) ⋆ fe8At ptr x ⋆ R)))
     fun st1 ⟨hpc1, hsp1, _, hdm4, hlk1⟩ => ?_
   have hpc2a6 : st1.ms.pc = pcAt 0#32 0x2a6 := by
-    rw [hpc1, RegFile.get_set_same _ (by decide)]; unfold pcAt blockByteSize; decide
+    rw [hpc1, RegFile.get_set_same _ (by decide)]
+    unfold pcAt
+    decide
   have hsp1' : st1.ms.data.regs.get .sp = sp0 := by
-    rw [hsp1]; dsimp only [evalAluOps, evalAluOp32]
+    rw [hsp1]
+    dsimp only [evalAluOps, evalAluOp32]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hsp]
   rcases st1 with ⟨⟨⟨rf1, dm1', csrs1⟩, pc1⟩, tr1⟩
   dsimp only at hpc2a6 hsp1' hdm4 hlk1
   subst hpc2a6
-  refine ecdh_aluBlock_step (byteLen := 4)
-    [(2, .ADDI .a0 .sp (.int64 0x120)), (2, .ADD .a1 .x0 .a0)]
-    (by decide) (by decide) (by decide) (by decide +kernel) ?_
-  refine reloc_lw_off (sz := 2) (off := 0) (rd := .a2) (rs1 := .sp) (v := ptr)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
+  refine aluStep (off := 0x2a6) (byteLen := 4)
+    [(2, .ADDI .a0 .sp (.int64 0x120)), (2, .ADD .a1 .x0 .a0)] ?_
+  refine lwStep (pcOff := 0x2aa) (sz := 2) (off := 0) (rd := .a2) (rs1 := .sp) (v := ptr)
     (by dsimp only [evalAluOps, evalAluOp32]
         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
           hsp1', BitVec.add_zero]; ecancel)
     (by dsimp only [evalAluOps, evalAluOp32]
         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
           hsp1', BitVec.add_zero]; exact hspAl) ?_
-  refine reloc_jal_step (sz := 2) (rd := .ra) (delta := 0x75c)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by decide) (by decide) (by decide) ?_
-  have hpcSub : pcAt 0#32 (((0x2a6 + blockByteSize [(2, .ADDI .a0 .sp (.int64 0x120)),
-      (2, .ADD .a1 .x0 .a0)] + 2 : Nat) : Int) + (0x75c : Int64).toInt).toNat =
-      pcAt 0xa08#32 0 := by unfold pcAt blockByteSize; decide
-  rw [hpcSub]
+  refine jalStep (off := 0x2ac) (sz := 2) (rd := .ra) (delta := 0x75c) 0xa08#32 ?_
   refine eventually_trans _ _ _ _ (ecdh_feSub_spec (outPtr := sp0 + 0x120#32) (aPtr :=
     sp0 + 0x120#32) (bPtr := ptr)
     (a := ⟨0#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32⟩) (b := x)
@@ -852,39 +914,34 @@ theorem ecdh_cnegLazy_spec {sp0 ptr old0 old4 old24 : BitVec 32} {cond : BitVec 
        Eq ((UInt32.ofBitVec cond).At (sp0 + 0x18#32)) ⋆ R)))
     hdm4) fun st2 ⟨hpc2, _, hsp2, _, ⟨negX, _, _, hnegMod, hdm5⟩, hlk2⟩ => ?_
   have hpc2ae : st2.ms.pc = pcAt 0#32 0x2ae := by
-    rw [hpc2, RegFile.get_set_same _ (by decide)]; unfold pcAt blockByteSize; decide
+    rw [hpc2, RegFile.get_set_same _ (by decide)]
+    unfold pcAt
+    decide
   have hsp2' : st2.ms.data.regs.get .sp = sp0 := by
-    rw [hsp2]; dsimp only [evalAluOps, evalAluOp32]
+    rw [hsp2]
+    dsimp only [evalAluOps, evalAluOp32]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
       RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hsp1']
   rcases st2 with ⟨⟨⟨rf2, dm2', csrs2⟩, pc2⟩, tr2⟩
   dsimp only at hpc2ae hsp2' hdm5 hlk2
   subst hpc2ae
-  refine reloc_lw_off (sz := 2) (off := 0x18) (rd := .t0) (rs1 := .sp) (v := cond)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by rw [hsp2']; ecancel) (by rw [hsp2']; exact hsp24Al) ?_
-  refine ecdh_aluBlock_step (byteLen := 4) [(4, .SUB .t0 .x0 .t0)]
-    (by decide) (by decide) (by decide) (by decide +kernel) ?_
-  refine reloc_lw_off (sz := 2) (off := 0) (rd := .a0) (rs1 := .sp) (v := ptr)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
+  refine lwStep (pcOff := 0x2ae) (sz := 2) (off := 0x18) (rd := .t0) (rs1 := .sp) (v := cond)
+    (by
+      rw [hsp2']
+      ecancel)
+    (by
+      rw [hsp2']
+      exact hsp24Al) ?_
+  refine aluStep (off := 0x2b0) (byteLen := 4) [(4, .SUB .t0 .x0 .t0)] ?_
+  refine lwStep (pcOff := 0x2b4) (sz := 2) (off := 0) (rd := .a0) (rs1 := .sp) (v := ptr)
     (by dsimp only [evalAluOps, evalAluOp32]
         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
           hsp2', BitVec.add_zero]; ecancel)
     (by dsimp only [evalAluOps, evalAluOp32]
         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
           hsp2', BitVec.add_zero]; exact hspAl) ?_
-  refine ecdh_aluBlock_step (byteLen := 2) [(2, .ADDI .a1 .sp (.int64 0x120))]
-    (by decide) (by decide) (by decide) (by decide +kernel) ?_
-  refine reloc_jal_step (sz := 2) (rd := .ra) (delta := 0x5c4)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by decide) (by decide) (by decide) ?_
-  have hpcCm : pcAt 0#32 (((0x2ae + 2 + blockByteSize [(4, .SUB .t0 .x0 .t0)] + 2 +
-      blockByteSize [(2, .ADDI .a1 .sp (.int64 0x120))] : Nat) : Int) +
-      (0x5c4 : Int64).toInt).toNat = pcAt 0x87c#32 0 := by unfold pcAt blockByteSize; decide
-  rw [hpcCm]
+  refine aluStep (off := 0x2b6) (byteLen := 2) [(2, .ADDI .a1 .sp (.int64 0x120))] ?_
+  refine jalStep (off := 0x2b8) (sz := 2) (rd := .ra) (delta := 0x5c4) 0x87c#32 ?_
   refine eventually_trans _ _ _ _ (ecdh_cmov8_spec (dstPtr := ptr) (srcPtr := sp0 + 0x120#32)
     (mask := 0#32 - cond) (dst := x) (src := negX)
     (by rcases hcond with rfl | rfl <;> simp) hpAl hs8Al
@@ -904,22 +961,21 @@ theorem ecdh_cnegLazy_spec {sp0 ptr old0 old4 old24 : BitVec 32} {cond : BitVec 
        Eq ((UInt32.ofBitVec cond).At (sp0 + 0x18#32)) ⋆ R)))
     fun st3 ⟨hpc3, hsp3, _, _, hdm6, hlk3⟩ => ?_
   have hpc2ba : st3.ms.pc = pcAt 0#32 0x2ba := by
-    rw [hpc3, RegFile.get_set_same _ (by decide)]; unfold pcAt blockByteSize; decide
+    rw [hpc3, RegFile.get_set_same _ (by decide)]
+    unfold pcAt
+    decide
   have hsp3' : st3.ms.data.regs.get .sp = sp0 := by
-    rw [hsp3]; dsimp only [evalAluOps, evalAluOp32]
+    rw [hsp3]
+    dsimp only [evalAluOps, evalAluOp32]
     rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
       RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
       RegFile.get_set_of_ne _ (by decide), hsp2']
   rcases st3 with ⟨⟨⟨rf3, dm3', csrs3⟩, pc3⟩, tr3⟩
   dsimp only at hpc2ba hsp3' hdm6 hlk3
   subst hpc2ba
-  refine reloc_lw_off (sz := 2) (off := 4) (rd := .ra) (rs1 := .sp) (v := d.regs.get .ra)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by rw [hsp3']; ecancel) (by rw [hsp3']; exact hsp4Al) ?_
-  refine reloc_ret_step (sz := 2) (by decide) (by rw [ecdhImg_size]; decide)
-    (by rw [ecdhImg_size]; decide)
-    (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel)) ?_
+  refine lwStep (pcOff := 0x2ba) (sz := 2) (off := 4) (rd := .ra) (rs1 := .sp)
+    (v := d.regs.get .ra) (by rw [hsp3']; ecancel) (by rw [hsp3']; exact hsp4Al) ?_
+  refine retStep (off := 0x2bc) (sz := 2) ?_
   refine .done _ ⟨by rw [RegFile.get_set_same _ (by decide)],
     by rw [RegFile.get_set_of_ne _ (by decide), hsp3'],
     by rw [RegFile.get_set_same _ (by decide)],
@@ -928,35 +984,26 @@ theorem ecdh_cnegLazy_spec {sp0 ptr old0 old4 old24 : BitVec 32} {cond : BitVec 
     · simp only [BitVec.sub_zero, beq_self_eq_true, ↓reduceIte]
     · simp only [show ((0#32 - 1#32 : BitVec 32) == 0#32) = false by decide,
         Bool.false_eq_true, ↓reduceIte, show (1#32 : BitVec 32) ≠ 0#32 by decide]
-      have h0v : (⟨0#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32, 0#32⟩ : Fe8).val = 0 := fe8_zero_val
-      rw [h0v] at hnegMod
+      rw [fe8_zero_val] at hnegMod
       have hp0 : 0 < p256 := by decide
-      have hsub : ((negX.val : Int) + (x.val : Int)) % (p256 : Int) = 0 := by
-        rw [Int.add_emod, hnegMod, ← Int.add_emod,
-          show ((0 : Nat) : Int) - (x.val : Int) + (x.val : Int) = 0 by omega]
-        rfl
-      have hsum : (negX.val + x.val) % p256 = 0 := by
-        have h := Int.natCast_emod (negX.val + x.val) p256
-        have hcast : ((negX.val + x.val : Nat) : Int) = (negX.val : Int) + (x.val : Int) := by
-          push_cast
-          rfl
-        rw [hcast, hsub] at h
-        exact Int.ofNat.inj h
       have h1 := Nat.mod_lt negX.val hp0
       have h2 := Nat.mod_lt x.val hp0
       have h3 : (negX.val % p256 + x.val % p256) % p256 = 0 := by
         rw [← Nat.add_mod]
-        exact hsum
+        have hsub : ((negX.val + x.val : Nat) : Int) % (p256 : Int) = 0 := by
+          rw [Int.natCast_add, Int.add_emod, hnegMod, ← Int.add_emod,
+            show ((0 : Nat) : Int) - x.val + x.val = 0 by omega]
+          rfl
+        rw [← Int.natCast_emod] at hsub
+        exact Int.ofNat.inj hsub
       by_cases hx0 : x.val % p256 = 0
-      · rw [hx0, Nat.sub_zero, Nat.mod_self]
-        rw [hx0, Nat.add_zero, Nat.mod_eq_of_lt h1] at h3
-        exact h3
-      · rw [Nat.mod_eq_of_lt (show p256 - x.val % p256 < p256 by omega)]
-        by_cases hsum0 : negX.val % p256 + x.val % p256 < p256
-        · rw [Nat.mod_eq_of_lt hsum0] at h3
+      · simpa [hx0, Nat.mod_eq_of_lt h1] using h3
+      · by_cases hlt : negX.val % p256 + x.val % p256 < p256
+        · rw [Nat.mod_eq_of_lt hlt] at h3
           omega
-        · have hlt2 : negX.val % p256 + x.val % p256 - p256 < p256 := by omega
-          rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt hlt2] at h3
+        · rw [Nat.mod_eq_sub_mod (by omega),
+            Nat.mod_eq_of_lt (show negX.val % p256 + x.val % p256 - p256 < p256 by omega)] at h3
+          rw [Nat.mod_eq_of_lt (show p256 - x.val % p256 < p256 by omega)]
           omega
   · dsimp only
     rw [hlk3, hlk2, hlk1, RegFile.get_set_same _ (by decide), hsp3', hsp2', hsp]

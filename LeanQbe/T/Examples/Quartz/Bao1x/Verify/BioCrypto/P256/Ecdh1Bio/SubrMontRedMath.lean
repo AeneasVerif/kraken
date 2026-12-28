@@ -68,12 +68,12 @@ theorem bv32_sub_not_sltu (a b : BitVec 32) :
   have hb := b.isLt
   rw [BitVec.toNat_sub]
   by_cases h : a.toNat < b.toNat
-  · have hlt : a.ult b = true := by simp only [BitVec.ult, decide_eq_true_eq]; exact h
+  · have hlt : a.ult b = true := by simpa [BitVec.ult] using h
     rw [hlt]
     have h0 : ((1#32 : BitVec 32) ^^^ 1#32).toNat = 0 := by decide
     rw [Bool.cond_true, h0]
     omega
-  · have hlt : a.ult b = false := by simp only [BitVec.ult, decide_eq_false_iff_not]; exact h
+  · have hlt : a.ult b = false := by simpa [BitVec.ult] using h
     rw [hlt]
     have h1 : ((0#32 : BitVec 32) ^^^ 1#32).toNat = 1 := by decide
     rw [Bool.cond_false, h1]
@@ -224,7 +224,8 @@ theorem montRed_lazyFold_mod {a b out uFe mFe : Fe8} {k : Nat}
     · by_cases hlt : uFe.val + 1 * p256Delta < 2 ^ 256
       · rw [hout, Nat.mod_eq_of_lt hlt]
         have h1 : uFe.val + 1 * 2 ^ 256 = (uFe.val + 1 * p256Delta) + 1 * p256 := by
-          rw [← hdelta]; omega
+          rw [← hdelta]
+          omega
         rw [h1, Nat.add_mul_mod_self_right]
       · exfalso
         have haLt := a.val_lt
@@ -280,7 +281,8 @@ theorem montLo_m4_eval (rf : RegFile 32) (rDst rSrc : Reg)
   let r3 := r2.set .t0 c2
   let r4 := r3.set .t0 (c2 + c1)
   have hr1 : rf.set .a4 (cond ((rf.get rDst).ult (rf.get rSrc)) 1#32 0#32) = r1 := by
-    dsimp only [r1, c1]; rw [hd]
+    dsimp only [r1, c1]
+    rw [hd]
   rw [hr1]
   have he1 : r1.set rDst (r1.get rDst + r1.get .t0) = r2 := by
     dsimp only [r2, r1, s2, s1]
@@ -305,7 +307,8 @@ theorem montLo_m4_eval (rf : RegFile 32) (rDst rSrc : Reg)
     have hA := bv32_add_sltu_left (rf.get rSrc) y
     have hB := bv32_add_sltu_right s1 (rf.get .t0)
     have hc1 : c1.toNat ≤ 1 := by
-      dsimp only [c1]; cases ((rf.get rSrc + y).ult (rf.get rSrc)) <;> decide
+      dsimp only [c1]
+      cases ((rf.get rSrc + y).ult (rf.get rSrc)) <;> decide
     have hc2 : c2.toNat ≤ 1 := by dsimp only [c2]; cases (s2.ult (rf.get .t0)) <;> decide
     have hadd : (c2 + c1).toNat = c2.toNat + c1.toNat := by rw [BitVec.toNat_add]; omega
     rw [hadd]
@@ -325,7 +328,6 @@ theorem montLo_m6_eval (rf : RegFile 32) (y : BitVec 32)
     (rf'.get .a1).toNat + 2 ^ 32 * (rf'.get .t0).toNat =
       y.toNat + (rf.get .tp).toNat + (rf.get .s0).toNat + (rf.get .t0).toNat ∧
     (∀ r, r ≠ .a1 → r ≠ .a4 → r ≠ .a5 → r ≠ .t0 → rf'.get r = rf.get r) := by
-  dsimp only [evalAluOps, evalAluOp32]
   let tpv := rf.get .tp
   let s0v := rf.get .s0
   let t0v := rf.get .t0
@@ -338,26 +340,14 @@ theorem montLo_m6_eval (rf : RegFile 32) (y : BitVec 32)
   let f7 :=
     ((((((rf.set .a4 c1).set .a1 s2).set .a5 c2).set .a4 (c1 + c2)).set .a1 s3).set .t0 c3).set .t0
     (c3 + (c1 + c2))
-  have hstep :
-      ((((((rf.set .a4 (cond ((rf.get .a1).ult (rf.get .tp)) 1#32 0#32))
-        |> fun r => r.set .a1 (r.get .a1 + r.get .s0))
-        |> fun r => r.set .a5 (cond ((r.get .a1).ult (r.get .s0)) 1#32 0#32))
-        |> fun r => r.set .a4 (r.get .a4 + r.get .a5))
-        |> fun r => r.set .a1 (r.get .a1 + r.get .t0))
-        |> fun r => r.set .t0 (cond ((r.get .a1).ult (r.get .t0)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4) = f7 := by
-    dsimp only [f7, s1, s2, s3, c1, c2, c3, tpv, s0v, t0v]
+  have hstep : evalAluOps rf [(4, .SLTU .a4 .a1 .tp), (4, .ADD .a1 .a1 .s0), (4, .SLTU .a5 .a1 .s0),
+      (2, .ADD .a4 .a4 .a5), (2, .ADD .a1 .a1 .t0), (4, .SLTU .t0 .a1 .t0),
+      (4, .ADD .t0 .t0 .a4)] = f7 := by
+    dsimp only [evalAluOps, evalAluOp32, f7, s1, s2, s3, c1, c2, c3, tpv, s0v, t0v]
     simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
       not_false_eq_true, ha1]
-  change ((((rf.set .a4 (cond ((rf.get .a1).ult (rf.get .tp)) 1#32 0#32))
-        |> fun r => r.set .a1 (r.get .a1 + r.get .s0))
-        |> fun r => r.set .a5 (cond ((r.get .a1).ult (r.get .s0)) 1#32 0#32))
-        |> fun r => r.set .a4 (r.get .a4 + r.get .a5)
-        |> fun r => r.set .a1 (r.get .a1 + r.get .t0)
-        |> fun r => r.set .t0 (cond ((r.get .a1).ult (r.get .t0)) 1#32 0#32)
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4)) |> fun rf' => _
-  rw [hstep]
   dsimp only
+  rw [hstep]
   have h1 := bv32_add_sltu_left tpv y
   have h2 := bv32_add_sltu_right s1 s0v
   have h3 := bv32_add_sltu_right s2 t0v
@@ -372,7 +362,8 @@ theorem montLo_m6_eval (rf : RegFile 32) (y : BitVec 32)
     have ht0' : f7.get .t0 = c3 + (c1 + c2) := RegFile.get_set_same _ (by decide) _
     rw [ha1', ht0']
     have hcs : (c3 + (c1 + c2)).toNat = c3.toNat + c1.toNat + c2.toNat := by
-      simp only [BitVec.toNat_add]; omega
+      simp only [BitVec.toNat_add]
+      omega
     rw [hcs]
     dsimp only [s1, s2, s3, c1, c2, c3, tpv, s0v, t0v] at *
     omega
@@ -395,45 +386,29 @@ theorem montLo_m7_eval (rf : RegFile 32) :
         (rf.get .t0).toNat ∧
     (rf'.get .a5).toNat + (rf.get .s1).toNat + 1 = 2 ^ 32 ∧
     (∀ r, r ≠ .a2 → r ≠ .a4 → r ≠ .a5 → r ≠ .t0 → rf'.get r = rf.get r) := by
-  dsimp only [evalAluOps, evalAluOp32]
-  let a3v := rf.get .a3
-  let s0v := rf.get .s0
-  let s1v := rf.get .s1
-  let x26v := rf.get .x26
-  let t0v := rf.get .t0
-  let d0 := a3v - s0v
-  let c0 := (cond (a3v.ult s0v) 1#32 0#32) ^^^ 1#32
-  let d1 := d0 + x26v
-  let c1 := cond (d1.ult x26v) 1#32 0#32
-  let d2 := d1 + s1v
-  let c2 := cond (d2.ult s1v) 1#32 0#32
-  let d3 := d2 + t0v
-  let c3 := cond (d3.ult t0v) 1#32 0#32
+  let ops1 : List (Nat × Operation) :=
+    [(2, .ADDI .x0 .x0 (.int64 0)), (4, .SUB .a2 .a3 .s0), (4, .SLTU .a5 .a3 .s0),
+     (4, .XORI .a5 .a5 (.int64 1)), (4, .ADD .a2 .a2 .x26), (4, .SLTU .a4 .a2 .x26),
+     (2, .ADD .a5 .a5 .a4)]
+  let ops2 : List (Nat × Operation) :=
+    [(2, .ADD .a2 .a2 .s1), (4, .SLTU .a4 .a2 .s1), (2, .ADD .a5 .a5 .a4),
+     (2, .ADD .a2 .a2 .t0), (4, .SLTU .t0 .a2 .t0), (4, .ADD .t0 .t0 .a5),
+     (4, .XORI .a5 .s1 (.int64 (-1)))]
+  let a3v := rf.get .a3; let s0v := rf.get .s0; let s1v := rf.get .s1
+  let x26v := rf.get .x26; let t0v := rf.get .t0
+  let d0 := a3v - s0v; let c0 := (cond (a3v.ult s0v) 1#32 0#32) ^^^ 1#32
+  let d1 := d0 + x26v; let c1 := cond (d1.ult x26v) 1#32 0#32
+  let d2 := d1 + s1v; let c2 := cond (d2.ult s1v) 1#32 0#32
+  let d3 := d2 + t0v; let c3 := cond (d3.ult t0v) 1#32 0#32
   let f6 := (((((rf.set .a2 d0).set .a5 (cond (a3v.ult s0v) 1#32 0#32)).set .a5 c0).set .a2
       d1).set .a4 c1).set .a5 (c0 + c1)
   let f13 := ((((((f6.set .a2 d2).set .a4 c2).set .a5 (c0 + c1 + c2)).set .a2 d3).set .t0 c3).set
       .t0 (c3 + (c0 + c1 + c2))).set .a5 (s1v ^^^ (-1#32))
-  have hstep1 :
-      ((((((rf.set .x0 (rf.get .x0 + BitVec.setWidth 32 (0 : Int64).toBitVec))
-        |> fun r => r.set .a2 (r.get .a3 - r.get .s0))
-        |> fun r => r.set .a5 (cond ((r.get .a3).ult (r.get .s0)) 1#32 0#32))
-        |> fun r => r.set .a5 (r.get .a5 ^^^ BitVec.setWidth 32 (1 : Int64).toBitVec))
-        |> fun r => r.set .a2 (r.get .a2 + r.get .x26))
-        |> fun r => r.set .a4 (cond ((r.get .a2).ult (r.get .x26)) 1#32 0#32))
-        |> fun r => r.set .a5 (r.get .a5 + r.get .a4) = f6 := by
-    have h1 : BitVec.setWidth 32 (1 : Int64).toBitVec = 1#32 := by decide
-    dsimp only [f6, d0, d1, c0, c1, a3v, s0v, x26v]
-    rw [RegFile.set_x0, h1]
+  have hstep1 : evalAluOps rf ops1 = f6 := by
+    dsimp only [ops1, evalAluOps, evalAluOp32, f6, d0, d1, c0, c1, a3v, s0v, x26v]
+    rw [RegFile.set_x0, show BitVec.setWidth 32 (1 : Int64).toBitVec = 1#32 by decide]
     simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]
-  have hstep2 :
-      ((((((f6.set .a2 (f6.get .a2 + f6.get .s1))
-        |> fun r => r.set .a4 (cond ((r.get .a2).ult (r.get .s1)) 1#32 0#32))
-        |> fun r => r.set .a5 (r.get .a5 + r.get .a4))
-        |> fun r => r.set .a2 (r.get .a2 + r.get .t0))
-        |> fun r => r.set .t0 (cond ((r.get .a2).ult (r.get .t0)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a5))
-        |> fun r => r.set .a5 (r.get .s1 ^^^ BitVec.setWidth 32 (-1 : Int64).toBitVec) = f13 := by
-    have hn1 : BitVec.setWidth 32 (-1 : Int64).toBitVec = -1#32 := by decide
+  have hstep2 : evalAluOps f6 ops2 = f13 := by
     have hf6a2 : f6.get .a2 = d1 := by
       dsimp only [f6]
       simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
@@ -447,29 +422,13 @@ theorem montLo_m7_eval (rf : RegFile 32) :
       dsimp only [f6]
       simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]
       rfl
-    dsimp only [f13, d2, d3, c2, c3]
-    rw [hn1]
+    dsimp only [ops2, evalAluOps, evalAluOp32, f13, d2, d3, c2, c3]
+    rw [show BitVec.setWidth 32 (-1 : Int64).toBitVec = -1#32 by decide]
     simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
       not_false_eq_true, hf6a2, hf6a5, hf6s1, hf6t0]
-  have hrfEq :
-      (((((((((((((rf.set .x0 (rf.get .x0 + BitVec.setWidth 32 (0 : Int64).toBitVec))
-        |> fun r => r.set .a2 (r.get .a3 - r.get .s0))
-        |> fun r => r.set .a5 (cond ((r.get .a3).ult (r.get .s0)) 1#32 0#32))
-        |> fun r => r.set .a5 (r.get .a5 ^^^ BitVec.setWidth 32 (1 : Int64).toBitVec))
-        |> fun r => r.set .a2 (r.get .a2 + r.get .x26))
-        |> fun r => r.set .a4 (cond ((r.get .a2).ult (r.get .x26)) 1#32 0#32))
-        |> fun r => r.set .a5 (r.get .a5 + r.get .a4))
-        |> fun r => r.set .a2 (r.get .a2 + r.get .s1))
-        |> fun r => r.set .a4 (cond ((r.get .a2).ult (r.get .s1)) 1#32 0#32))
-        |> fun r => r.set .a5 (r.get .a5 + r.get .a4))
-        |> fun r => r.set .a2 (r.get .a2 + r.get .t0))
-        |> fun r => r.set .t0 (cond ((r.get .a2).ult (r.get .t0)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a5))
-        |> fun r => r.set .a5 (r.get .s1 ^^^ BitVec.setWidth 32 (-1 : Int64).toBitVec) = f13 := by
-    dsimp only at hstep1 hstep2 ⊢
-    rw [hstep1]
-    exact hstep2
-  rw [hrfEq]
+  dsimp only [ops1, ops2] at hstep1 hstep2
+  dsimp only
+  rw [hstep1, hstep2]
   have h0 := bv32_sub_not_sltu a3v s0v
   have h1 := bv32_add_sltu_right d0 x26v
   have h2 := bv32_add_sltu_right d1 s1v
@@ -489,7 +448,8 @@ theorem montLo_m7_eval (rf : RegFile 32) :
         not_false_eq_true]
     rw [ha2', ht0']
     have hcs : (c3 + (c0 + c1 + c2)).toNat = c3.toNat + c0.toNat + c1.toNat + c2.toNat := by
-      simp only [BitVec.toNat_add]; omega
+      simp only [BitVec.toNat_add]
+      omega
     rw [hcs]
     dsimp only [d0, d1, d2, d3, c0, c1, c2, c3, a3v, s0v, s1v, x26v, t0v] at *
     omega
@@ -520,46 +480,30 @@ theorem montHi4_eval (rf : RegFile 32) (rA rB rDst : Reg)
         (rf.get rB).toNat + (rf.get rDst).toNat ∧
     (rf'.get .a5).toNat + (rf.get rB).toNat + 1 = 2 ^ 32 ∧
     (∀ r, r ≠ rDst → r ≠ .a3 → r ≠ .a4 → r ≠ .a5 → r ≠ .t0 → rf'.get r = rf.get r) := by
-  dsimp only [evalAluOps, evalAluOp32]
-  let t0v := rf.get .t0
-  let a5v := rf.get .a5
-  let rAv := rf.get rA
-  let rBv := rf.get rB
-  let rDv := rf.get rDst
-  let s0 := t0v + y
-  let c0 := cond (s0.ult t0v) 1#32 0#32
-  let s1 := s0 + a5v
-  let c1 := cond (s1.ult a5v) 1#32 0#32
-  let s2 := s1 + rAv
-  let c2 := cond (s2.ult rAv) 1#32 0#32
-  let s3 := s2 + rBv
-  let c3 := cond (s3.ult rBv) 1#32 0#32
-  let s4 := rDv + s3
-  let c4 := cond (s4.ult s3) 1#32 0#32
+  let ops1 : List (Nat × Operation) :=
+    [(4, .SLTU .t0 .a3 .t0), (4, .ADD .a3 .a3 .a5), (4, .SLTU .a4 .a3 .a5),
+     (2, .ADD .t0 .t0 .a4), (2, .ADD .a3 .a3 rA), (4, .SLTU .a4 .a3 rA),
+     (2, .ADD .t0 .t0 .a4)]
+  let ops2 : List (Nat × Operation) :=
+    [(2, .ADD .a3 .a3 rB), (4, .SLTU .a4 .a3 rB), (2, .ADD .t0 .t0 .a4),
+     (2, .ADD rDst rDst .a3), (4, .SLTU .a4 rDst .a3), (4, .ADD .t0 .t0 .a4),
+     (4, .XORI .a5 rB (.int64 (-1)))]
+  let t0v := rf.get .t0; let a5v := rf.get .a5; let rAv := rf.get rA
+  let rBv := rf.get rB; let rDv := rf.get rDst
+  let s0 := t0v + y; let c0 := cond (s0.ult t0v) 1#32 0#32
+  let s1 := s0 + a5v; let c1 := cond (s1.ult a5v) 1#32 0#32
+  let s2 := s1 + rAv; let c2 := cond (s2.ult rAv) 1#32 0#32
+  let s3 := s2 + rBv; let c3 := cond (s3.ult rBv) 1#32 0#32
+  let s4 := rDv + s3; let c4 := cond (s4.ult s3) 1#32 0#32
   let f7 := ((((((rf.set .t0 c0).set .a3 s1).set .a4 c1).set .t0 (c0 + c1)).set .a3 s2).set .a4
       c2).set .t0 (c0 + c1 + c2)
   let f14 := ((((((f7.set .a3 s3).set .a4 c3).set .t0 (c0 + c1 + c2 + c3)).set rDst s4).set .a4
       c4).set .t0 (c0 + c1 + c2 + c3 + c4)).set .a5 (rBv ^^^ (-1#32))
-  have hstep1 :
-      ((((((rf.set .t0 (cond ((rf.get .a3).ult (rf.get .t0)) 1#32 0#32))
-        |> fun r => r.set .a3 (r.get .a3 + r.get .a5))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get .a5)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set .a3 (r.get .a3 + r.get rA))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get rA)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4) = f7 := by
-    dsimp only [f7, s0, s1, s2, c0, c1, c2, t0v, a5v, rAv]
+  have hstep1 : evalAluOps rf ops1 = f7 := by
+    dsimp only [ops1, evalAluOps, evalAluOp32, f7, s0, s1, s2, c0, c1, c2, t0v, a5v, rAv]
     simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true,
       ha3, hA.1.symm, hA.2.1.symm, hA.2.2.2.symm]
-  have hstep2 :
-      ((((((f7.set .a3 (f7.get .a3 + f7.get rB))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get rB)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set rDst (r.get rDst + r.get .a3))
-        |> fun r => r.set .a4 (cond ((r.get rDst).ult (r.get .a3)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set .a5 (r.get rB ^^^ BitVec.setWidth 32 (-1 : Int64).toBitVec) = f14 := by
-    have hnot : BitVec.setWidth 32 (-1 : Int64).toBitVec = -1#32 := by decide
+  have hstep2 : evalAluOps f7 ops2 = f14 := by
     have hf7a3 : f7.get .a3 = s2 := by
       dsimp only [f7]
       simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
@@ -575,31 +519,15 @@ theorem montHi4_eval (rf : RegFile 32) (rA rB rDst : Reg)
       simp only [RegFile.get_set_of_ne, ne_eq, hDst.2.1.symm, hDst.2.2.1.symm, hDst.2.2.2.2.symm,
         not_false_eq_true]
       rfl
-    dsimp only [f14, s3, s4, c3, c4]
-    rw [hnot]
+    dsimp only [ops2, evalAluOps, evalAluOp32, f14, s3, s4, c3, c4]
+    rw [show BitVec.setWidth 32 (-1 : Int64).toBitVec = -1#32 by decide]
     simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true,
       hDst.1, hB.1.symm, hB.2.1.symm, hB.2.2.2.1.symm, hB.2.2.2.2.symm,
       hDst.2.1.symm, hDst.2.2.1.symm, hDst.2.2.2.2.symm, hDst.2.1, hDst.2.2.2.2,
       hf7a3, hf7t0, hf7rB, hf7rD]
-  have hrfEq :
-      (((((((((((((rf.set .t0 (cond ((rf.get .a3).ult (rf.get .t0)) 1#32 0#32))
-        |> fun r => r.set .a3 (r.get .a3 + r.get .a5))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get .a5)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set .a3 (r.get .a3 + r.get rA))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get rA)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set .a3 (r.get .a3 + r.get rB))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get rB)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set rDst (r.get rDst + r.get .a3))
-        |> fun r => r.set .a4 (cond ((r.get rDst).ult (r.get .a3)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set .a5 (r.get rB ^^^ BitVec.setWidth 32 (-1 : Int64).toBitVec) = f14 := by
-    dsimp only at hstep1 hstep2 ⊢
-    rw [hstep1]
-    exact hstep2
-  rw [hrfEq]
+  dsimp only [ops1, ops2] at hstep1 hstep2
+  dsimp only
+  rw [hstep1, hstep2]
   have h0 := bv32_add_sltu_left t0v y
   have h1 := bv32_add_sltu_right s0 a5v
   have h2 := bv32_add_sltu_right s1 rAv
@@ -621,7 +549,8 @@ theorem montHi4_eval (rf : RegFile 32) (rA rB rDst : Reg)
     rw [hD, hT]
     have hcs : (c0 + c1 + c2 + c3 + c4).toNat =
         c0.toNat + c1.toNat + c2.toNat + c3.toNat + c4.toNat := by
-      simp only [BitVec.toNat_add]; omega
+      simp only [BitVec.toNat_add]
+      omega
     rw [hcs]
     dsimp only [s0, s1, s2, s3, s4, c0, c1, c2, c3, c4, t0v, a5v, rAv, rBv, rDv] at *
     omega
@@ -650,54 +579,26 @@ theorem montHi3_eval (rf : RegFile 32) (rA rDst : Reg)
         (rf.get rDst).toNat ∧
     (rf'.get .a5).toNat + (rf.get rA).toNat + 1 = 2 ^ 32 ∧
     (∀ r, r ≠ rDst → r ≠ .a3 → r ≠ .a4 → r ≠ .a5 → r ≠ .t0 → rf'.get r = rf.get r) := by
-  dsimp only [evalAluOps, evalAluOp32]
-  let t0v := rf.get .t0
-  let a5v := rf.get .a5
-  let rAv := rf.get rA
-  let rDv := rf.get rDst
-  let s0 := t0v + y
-  let c0 := cond (s0.ult t0v) 1#32 0#32
-  let s1 := s0 + a5v
-  let c1 := cond (s1.ult a5v) 1#32 0#32
-  let s2 := s1 + rAv
-  let c2 := cond (s2.ult rAv) 1#32 0#32
-  let s3 := rDv + s2
-  let c3 := cond (s3.ult s2) 1#32 0#32
+  let t0v := rf.get .t0; let a5v := rf.get .a5; let rAv := rf.get rA; let rDv := rf.get rDst
+  let s0 := t0v + y; let c0 := cond (s0.ult t0v) 1#32 0#32
+  let s1 := s0 + a5v; let c1 := cond (s1.ult a5v) 1#32 0#32
+  let s2 := s1 + rAv; let c2 := cond (s2.ult rAv) 1#32 0#32
+  let s3 := rDv + s2; let c3 := cond (s3.ult s2) 1#32 0#32
   let f11 := ((((((((((rf.set .t0 c0).set .a3 s1).set .a4 c1).set .t0 (c0 + c1)).set .a3 s2).set .a4
       c2).set .t0 (c0 + c1 + c2)).set rDst s3).set .a4 c3).set .t0 (c0 + c1 + c2 + c3)).set .a5
       (rAv ^^^ (-1#32))
-  have hstep :
-      ((((((((((rf.set .t0 (cond ((rf.get .a3).ult (rf.get .t0)) 1#32 0#32))
-        |> fun r => r.set .a3 (r.get .a3 + r.get .a5))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get .a5)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set .a3 (r.get .a3 + r.get rA))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get rA)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set rDst (r.get rDst + r.get .a3))
-        |> fun r => r.set .a4 (cond ((r.get rDst).ult (r.get .a3)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set .a5 (r.get rA ^^^ BitVec.setWidth 32 (-1 : Int64).toBitVec) = f11 := by
-    have hnot : BitVec.setWidth 32 (-1 : Int64).toBitVec = -1#32 := by decide
-    dsimp only [f11, s0, s1, s2, s3, c0, c1, c2, c3, t0v, a5v, rAv, rDv]
-    rw [hnot]
+  have hstep : evalAluOps (evalAluOps rf
+      [(4, .SLTU .t0 .a3 .t0), (4, .ADD .a3 .a3 .a5), (4, .SLTU .a4 .a3 .a5),
+       (2, .ADD .t0 .t0 .a4), (2, .ADD .a3 .a3 rA), (4, .SLTU .a4 .a3 rA)])
+      [(2, .ADD .t0 .t0 .a4), (2, .ADD rDst rDst .a3), (4, .SLTU .a4 rDst .a3),
+       (4, .ADD .t0 .t0 .a4), (4, .XORI .a5 rA (.int64 (-1)))] = f11 := by
+    dsimp only [evalAluOps, evalAluOp32, f11, s0, s1, s2, s3, c0, c1, c2, c3, t0v, a5v, rAv, rDv]
+    rw [show BitVec.setWidth 32 (-1 : Int64).toBitVec = -1#32 by decide]
     simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true,
       ha3, hDst.1, hA.1.symm, hA.2.1.symm, hA.2.2.2.1.symm, hA.2.2.2.2.symm,
       hDst.2.1.symm, hDst.2.2.1.symm, hDst.2.2.2.2.symm, hDst.2.1, hDst.2.2.2.2]
-  change ((((rf.set .t0 (cond ((rf.get .a3).ult (rf.get .t0)) 1#32 0#32))
-        |> fun r => r.set .a3 (r.get .a3 + r.get .a5))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get .a5)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4)
-        |> fun r => r.set .a3 (r.get .a3 + r.get rA)
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get rA)) 1#32 0#32)
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4)
-        |> fun r => r.set rDst (r.get rDst + r.get .a3)
-        |> fun r => r.set .a4 (cond ((r.get rDst).ult (r.get .a3)) 1#32 0#32)
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4)
-        |> fun r => r.set .a5 (r.get rA ^^^ BitVec.setWidth 32 (-1 : Int64).toBitVec)) |> fun rf' =>
-          _
-  rw [hstep]
   dsimp only
+  rw [hstep]
   have h0 := bv32_add_sltu_left t0v y
   have h1 := bv32_add_sltu_right s0 a5v
   have h2 := bv32_add_sltu_right s1 rAv
@@ -716,7 +617,8 @@ theorem montHi3_eval (rf : RegFile 32) (rA rDst : Reg)
       rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]
     rw [hD, hT]
     have hcs : (c0 + c1 + c2 + c3).toNat = c0.toNat + c1.toNat + c2.toNat + c3.toNat := by
-      simp only [BitVec.toNat_add]; omega
+      simp only [BitVec.toNat_add]
+      omega
     rw [hcs]
     dsimp only [s0, s1, s2, s3, c0, c1, c2, c3, t0v, a5v, rAv, rDv] at *
     omega
@@ -738,39 +640,22 @@ theorem montHi6_eval (rf : RegFile 32) (y : BitVec 32)
     (rf'.get .a1).toNat + 2 ^ 32 * (rf'.get .t0).toNat =
       y.toNat + (rf.get .t0).toNat + (rf.get .a5).toNat + (rf.get .a1).toNat ∧
     (∀ r, r ≠ .a1 → r ≠ .a3 → r ≠ .a4 → r ≠ .t0 → rf'.get r = rf.get r) := by
-  dsimp only [evalAluOps, evalAluOp32]
-  let t0v := rf.get .t0
-  let a5v := rf.get .a5
-  let a1v := rf.get .a1
-  let s0 := t0v + y
-  let c0 := cond (s0.ult t0v) 1#32 0#32
-  let s1 := s0 + a5v
-  let c1 := cond (s1.ult a5v) 1#32 0#32
-  let s2 := a1v + s1
-  let c2 := cond (s2.ult s1) 1#32 0#32
+  let t0v := rf.get .t0; let a5v := rf.get .a5; let a1v := rf.get .a1
+  let s0 := t0v + y; let c0 := cond (s0.ult t0v) 1#32 0#32
+  let s1 := s0 + a5v; let c1 := cond (s1.ult a5v) 1#32 0#32
+  let s2 := a1v + s1; let c2 := cond (s2.ult s1) 1#32 0#32
   let f7 :=
     ((((((rf.set .t0 c0).set .a3 s1).set .a4 c1).set .t0 (c0 + c1)).set .a1 s2).set .a4 c2).set .t0
     (c0 + c1 + c2)
-  have hstep :
-      ((((((rf.set .t0 (cond ((rf.get .a3).ult (rf.get .t0)) 1#32 0#32))
-        |> fun r => r.set .a3 (r.get .a3 + r.get .a5))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get .a5)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set .a1 (r.get .a1 + r.get .a3))
-        |> fun r => r.set .a4 (cond ((r.get .a1).ult (r.get .a3)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4) = f7 := by
-    dsimp only [f7, s0, s1, s2, c0, c1, c2, t0v, a5v, a1v]
+  have hstep : evalAluOps rf
+      [(4, .SLTU .t0 .a3 .t0), (4, .ADD .a3 .a3 .a5), (4, .SLTU .a4 .a3 .a5),
+       (2, .ADD .t0 .t0 .a4), (2, .ADD .a1 .a1 .a3), (4, .SLTU .a4 .a1 .a3),
+       (4, .ADD .t0 .t0 .a4)] = f7 := by
+    dsimp only [evalAluOps, evalAluOp32, f7, s0, s1, s2, c0, c1, c2, t0v, a5v, a1v]
     simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
       not_false_eq_true, ha3]
-  change ((((rf.set .t0 (cond ((rf.get .a3).ult (rf.get .t0)) 1#32 0#32))
-        |> fun r => r.set .a3 (r.get .a3 + r.get .a5))
-        |> fun r => r.set .a4 (cond ((r.get .a3).ult (r.get .a5)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4)
-        |> fun r => r.set .a1 (r.get .a1 + r.get .a3)
-        |> fun r => r.set .a4 (cond ((r.get .a1).ult (r.get .a3)) 1#32 0#32)
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4)) |> fun rf' => _
-  rw [hstep]
   dsimp only
+  rw [hstep]
   have h0 := bv32_add_sltu_left t0v y
   have h1 := bv32_add_sltu_right s0 a5v
   have h2 := bv32_add_sltu_right a1v s1
@@ -785,7 +670,8 @@ theorem montHi6_eval (rf : RegFile 32) (y : BitVec 32)
     have ht0' : f7.get .t0 = c0 + c1 + c2 := RegFile.get_set_same _ (by decide) _
     rw [ha1', ht0']
     have hcs : (c0 + c1 + c2).toNat = c0.toNat + c1.toNat + c2.toNat := by
-      simp only [BitVec.toNat_add]; omega
+      simp only [BitVec.toNat_add]
+      omega
     rw [hcs]
     dsimp only [s0, s1, s2, c0, c1, c2, t0v, a5v, a1v] at *
     omega
@@ -805,44 +691,22 @@ theorem montTail_eval (rf : RegFile 32) :
       (rf'.get .a2).toNat + 1 = u7p.toNat + 2 ^ 32 * bor.toNat ∧
       rf'.get .a5 = c16p - bor ∧ c16p.toNat ≤ 2 ∧ bor.toNat ≤ 1 ∧
       (∀ r, r ≠ .a2 → r ≠ .a3 → r ≠ .a4 → r ≠ .a5 → r ≠ .t0 → rf'.get r = rf.get r) := by
-  dsimp only [evalAluOps, evalAluOp32]
-  let t2v := rf.get .t2
-  let t0v := rf.get .t0
-  let a2v := rf.get .a2
-  let s0 := t2v + t0v
-  let c0 := cond (s0.ult t0v) 1#32 0#32
-  let u7p := a2v + s0
-  let c1 := cond (u7p.ult s0) 1#32 0#32
-  let bor := cond (u7p.ult 1#32) 1#32 0#32
-  let c16p := c0 + c1
+  let t2v := rf.get .t2; let t0v := rf.get .t0; let a2v := rf.get .a2
+  let s0 := t2v + t0v; let c0 := cond (s0.ult t0v) 1#32 0#32
+  let u7p := a2v + s0; let c1 := cond (u7p.ult s0) 1#32 0#32
+  let bor := cond (u7p.ult 1#32) 1#32 0#32; let c16p := c0 + c1
   let f8 := (((((((rf.set .a3 s0).set .t0 c0).set .a2 u7p).set .a4 c1).set .a5 bor).set .t0
       c16p).set .a2 (u7p + (-1#32))).set .a5 (c16p - bor)
-  have hstep :
-      (((((((rf.set .a3 (rf.get .t2 + rf.get .t0))
-        |> fun r => r.set .t0 (cond ((r.get .a3).ult (r.get .t0)) 1#32 0#32))
-        |> fun r => r.set .a2 (r.get .a2 + r.get .a3))
-        |> fun r => r.set .a4 (cond ((r.get .a2).ult (r.get .a3)) 1#32 0#32))
-        |> fun r =>
-          r.set .a5 (cond ((r.get .a2).ult (BitVec.setWidth 32 (1 : Int64).toBitVec)) 1#32 0#32))
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4))
-        |> fun r => r.set .a2 (r.get .a2 + BitVec.setWidth 32 (-1 : Int64).toBitVec))
-        |> fun r => r.set .a5 (r.get .t0 - r.get .a5) = f8 := by
-    have h1 : BitVec.setWidth 32 (1 : Int64).toBitVec = 1#32 := by decide
-    have hn1 : BitVec.setWidth 32 (-1 : Int64).toBitVec = -1#32 := by decide
-    dsimp only [f8, s0, c0, u7p, c1, bor, c16p, t2v, t0v, a2v]
-    rw [h1, hn1]
+  have hstep : evalAluOps rf
+      [(4, .ADD .a3 .t2 .t0), (4, .SLTU .t0 .a3 .t0), (4, .ADD .a2 .a2 .a3),
+       (4, .SLTU .a4 .a2 .a3), (4, .SLTIU .a5 .a2 (.int64 1)), (2, .ADD .t0 .t0 .a4),
+       (2, .ADDI .a2 .a2 (.int64 (-1))), (4, .SUB .a5 .t0 .a5)] = f8 := by
+    dsimp only [evalAluOps, evalAluOp32, f8, s0, c0, u7p, c1, bor, c16p, t2v, t0v, a2v]
+    rw [show BitVec.setWidth 32 (1 : Int64).toBitVec = 1#32 by decide,
+      show BitVec.setWidth 32 (-1 : Int64).toBitVec = -1#32 by decide]
     simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]
-  change ((((rf.set .a3 (rf.get .t2 + rf.get .t0))
-        |> fun r => r.set .t0 (cond ((r.get .a3).ult (r.get .t0)) 1#32 0#32))
-        |> fun r => r.set .a2 (r.get .a2 + r.get .a3))
-        |> fun r => r.set .a4 (cond ((r.get .a2).ult (r.get .a3)) 1#32 0#32)
-        |> fun r =>
-          r.set .a5 (cond ((r.get .a2).ult (BitVec.setWidth 32 (1 : Int64).toBitVec)) 1#32 0#32)
-        |> fun r => r.set .t0 (r.get .t0 + r.get .a4)
-        |> fun r => r.set .a2 (r.get .a2 + BitVec.setWidth 32 (-1 : Int64).toBitVec)
-        |> fun r => r.set .a5 (r.get .t0 - r.get .a5)) |> fun rf' => _
-  rw [hstep]
   dsimp only
+  rw [hstep]
   have h0 := bv32_add_sltu_right t2v t0v
   have h1 := bv32_add_sltu_right a2v s0
   have h2 := bv32_seqz_sub1 u7p
@@ -951,7 +815,8 @@ theorem ecdhRun_aluBlock_at {c₀ : BioCoreState} {sh₀ : BioSharedState}
       ks₁.data.regs = evalAluOps ks₀.data.regs ops ∧
       sh₁.fifos = sh₀.fifos := by
   have hoffMod : (BitVec.ofNat 32 off).toNat = off := by
-    simp only [BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_ofNat]
+    omega
   have hpcC : c₀.pc = BitVec.ofNat 32 off :=
     EcdhRun.pc_eq_of_rel hrel₀ (by rw [hpc, hoffMod])
   have hoffEven : off % 2 = 0 := by
@@ -976,7 +841,9 @@ theorem ecdhRun_aluBlock_at {c₀ : BioCoreState} {sh₀ : BioSharedState}
     hrel₀ hdom₀ him₀ (isValidEcdhPc_of_fast (by rw [hpcC]; exact hvalid)) hEv hOk
     fun ks h => isValidEcdhPc_of_fast (by
       have hp : ks.pc.toBitVec.setWidth 32 = BitVec.ofNat 32 (off + byteLen) := by
-        rw [h.1]; unfold pcAt BitVec.zeroExtend; rw [BitVec.zero_add]
+        rw [h.1]
+        unfold pcAt BitVec.zeroExtend
+        rw [BitVec.zero_add]
         apply BitVec.eq_of_toNat_eq
         simp only [Int64.toBitVec_ofBitVec, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
         omega
