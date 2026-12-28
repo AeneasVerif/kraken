@@ -183,22 +183,16 @@ private theorem evalAluOps_ecdhDsStepC (rf : RegFile 32) :
        (2, .SLLI .s0 .s0 1), (2, .ADDI .tp .tp (.int64 (-1)))] := rfl
   dsimp only
   rw [hsp, evalAluOps_append]
-  have h1 := evalAluOps_ecdhDsStepC1 rf
-  dsimp only at h1
-  have h2 := evalAluOps_ecdhDsStepC2 (evalAluOps rf
+  rcases evalAluOps_ecdhDsStepC1 rf with
+    ⟨h1a0, h1a1, h1a2, h1a3, h1a5, h1s0, h1s1, h1tp, h1sp, h1ra, h1t0, h1t1, h1x26, h1x27⟩
+  rcases evalAluOps_ecdhDsStepC2 (evalAluOps rf
       [(4, .AND .a5 .s0 .a3), (2, .XOR .a5 .a5 .a4), (2, .SUB .a5 .a5 .a4),
-       (4, .XOR .a3 .s0 .s1), (2, .AND .a3 .a3 .a4)])
-  dsimp only at h2
-  exact ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.1.trans h1.2.2.1,
-    by rw [h2.2.2.2.1, h1.2.2.2.1, h1.2.2.2.2.2.1],
-    by rw [h2.2.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.2.1],
-    by rw [h2.2.2.2.2.2.1, h1.2.2.2.2.2.2.2.1],
-    h2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.2.2.2.2.trans h1.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+       (4, .XOR .a3 .s0 .s1), (2, .AND .a3 .a3 .a4)]) with
+    ⟨h2a0, h2a1, h2a2, h2s0, h2s1, h2tp, h2sp, h2ra, h2t0, h2t1, h2x26, h2x27⟩
+  exact ⟨h2a0.trans h1a0, h2a1.trans h1a1, h2a2.trans h1a2,
+    by rw [h2s0, h1a3, h1s0], by rw [h2s1, h1a5, h1s1], by rw [h2tp, h1tp],
+    h2sp.trans h1sp, h2ra.trans h1ra, h2t0.trans h1t0, h2t1.trans h1t1,
+    h2x26.trans h1x26, h2x27.trans h1x27⟩
 
 private theorem evalAluOps_ecdhDsStep (rf : RegFile 32) :
     let st := divstep2SwarStep ⟨rf.get .a0, rf.get .a1, rf.get .a2, rf.get .s0, rf.get .s1⟩
@@ -220,33 +214,26 @@ private theorem evalAluOps_ecdhDsStep (rf : RegFile 32) :
        (2, .ADD .s1 .s1 .a5), (2, .SLLI .s0 .s0 1), (2, .ADDI .tp .tp (.int64 (-1)))] := rfl
   dsimp only [divstep2SwarStep]
   rw [hsp, evalAluOps_append, evalAluOps_append]
-  have hA := evalAluOps_ecdhDsStepA rf
-  dsimp only at hA
+  rcases evalAluOps_ecdhDsStepA rf with
+    ⟨hAa0, hAa1, hAa2, hAa3, hAa4, hAs0, hAs1, hAtp, hAsp, hAra, hAt0, hAt1, hAx26, hAx27⟩
   let rf1 := evalAluOps rf
     [(4, .SLLI .a3 .a2 31), (4, .SRAI .a4 .a0 31), (2, .SRAI .a3 .a3 31),
      (2, .AND .a4 .a4 .a3), (2, .XOR .a0 .a0 .a4), (2, .ADDI .a0 .a0 (.int64 (-1)))]
-  have hB := evalAluOps_ecdhDsStepB rf1
-  dsimp only at hB
+  rcases evalAluOps_ecdhDsStepB rf1 with
+    ⟨hBa0, hBa1, hBa2, hBa3, hBa4, hBs0, hBs1, hBtp, hBsp, hBra, hBt0, hBt1, hBx26, hBx27⟩
   let rf2 := evalAluOps rf1
     [(4, .AND .a5 .a1 .a3), (2, .XOR .a5 .a5 .a4), (2, .SUB .a5 .a5 .a4),
      (4, .XOR .gp .a1 .a2), (4, .AND .gp .gp .a4), (4, .XOR .a1 .a1 .gp),
      (2, .ADD .a2 .a2 .a5), (2, .SRAI .a2 .a2 1)]
-  have hC := evalAluOps_ecdhDsStepC rf2
-  dsimp only at hC
-  exact ⟨by rw [hC.1, hB.1, hA.1]; wnf_bv,
-    by rw [hC.2.1, hB.2.1, hA.2.1, hA.2.2.1, hA.2.2.2.2.1],
-    by rw [hC.2.2.1, hB.2.2.1, hA.2.1, hA.2.2.1, hA.2.2.2.1, hA.2.2.2.2.1],
-    by rw [hC.2.2.2.1, hB.2.2.2.2.1, hB.2.2.2.2.2.1, hB.2.2.2.2.2.2.1,
-           hA.2.2.2.2.1, hA.2.2.2.2.2.1, hA.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.1, hB.2.2.2.1, hB.2.2.2.2.1, hB.2.2.2.2.2.1, hB.2.2.2.2.2.2.1,
-           hA.2.2.2.1, hA.2.2.2.2.1, hA.2.2.2.2.2.1, hA.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.2.2.2.1, hB.2.2.2.2.2.2.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.2.2.2.2.2.1],
-    by rw [hC.2.2.2.2.2.2.2.2.2.2.2, hB.2.2.2.2.2.2.2.2.2.2.2.2.2, hA.2.2.2.2.2.2.2.2.2.2.2.2.2]⟩
+  rcases evalAluOps_ecdhDsStepC rf2 with
+    ⟨hCa0, hCa1, hCa2, hCs0, hCs1, hCtp, hCsp, hCra, hCt0, hCt1, hCx26, hCx27⟩
+  exact ⟨by rw [hCa0, hBa0, hAa0]; wnf_bv,
+    by rw [hCa1, hBa1, hAa1, hAa2, hAa4], by rw [hCa2, hBa2, hAa1, hAa2, hAa3, hAa4],
+    by rw [hCs0, hBa4, hBs0, hBs1, hAa4, hAs0, hAs1],
+    by rw [hCs1, hBa3, hBa4, hBs0, hBs1, hAa3, hAa4, hAs0, hAs1],
+    by rw [hCtp, hBtp, hAtp], by rw [hCsp, hBsp, hAsp], by rw [hCra, hBra, hAra],
+    by rw [hCt0, hBt0, hAt0], by rw [hCt1, hBt1, hAt1],
+    by rw [hCx26, hBx26, hAx26], by rw [hCx27, hBx27, hAx27]⟩
 
 private theorem evalAluOps_ecdhDsUnpackA (rf : RegFile 32) :
     let rf' := evalAluOps rf
@@ -302,24 +289,20 @@ private theorem evalAluOps_ecdhDsUnpack (rf : RegFile 32) :
        (2, .SUB .s0 .s0 .a4), (2, .ADD .a5 .x0 .s1), (2, .SLLI .a5 .a5 16),
        (2, .SRAI .a5 .a5 16), (2, .SUB .s1 .s1 .a5), (2, .SRAI .s1 .s1 16)] := rfl
   rw [hsp, evalAluOps_append]
-  have hA := evalAluOps_ecdhDsUnpackA rf
-  dsimp only at hA
-  have hB := evalAluOps_ecdhDsUnpackB (evalAluOps rf
+  rcases evalAluOps_ecdhDsUnpackA rf with
+    ⟨hAa0, hAa1, hAa2, hAa3, hAa4, hAa5, hAs0, hAs1, hAsp, hAra, hAt0, hAt1, hAx26, hAx27⟩
+  rcases evalAluOps_ecdhDsUnpackB (evalAluOps rf
       [(4, .LUI .a5 (.int64 0x60000)), (4, .LUI .a4 (.int64 6)),
        (4, .ADD .a3 .s0 .a4), (2, .SLLI .a3 .a3 16), (2, .SRLI .a3 .a3 16),
-       (2, .SUB .a3 .a3 .a4)])
-  dsimp only at hB
-  exact ⟨hB.1.trans hA.1, hB.2.1.trans hA.2.1, hB.2.2.1.trans hA.2.2.1,
-    hB.2.2.2.1.trans hA.2.2.2.1,
-    by rw [hB.2.2.2.2.1, hA.2.2.2.1, hA.2.2.2.2.1, hA.2.2.2.2.2.1, hA.2.2.2.2.2.2.1]; rfl,
-    by rw [hB.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.1],
-    by rw [hB.2.2.2.2.2.2.1, hA.2.2.2.2.2.2.2.1],
-    hB.2.2.2.2.2.2.2.1.trans hA.2.2.2.2.2.2.2.2.1,
-    hB.2.2.2.2.2.2.2.2.1.trans hA.2.2.2.2.2.2.2.2.2.1,
-    hB.2.2.2.2.2.2.2.2.2.1.trans hA.2.2.2.2.2.2.2.2.2.2.1,
-    hB.2.2.2.2.2.2.2.2.2.2.1.trans hA.2.2.2.2.2.2.2.2.2.2.2.1,
-    hB.2.2.2.2.2.2.2.2.2.2.2.1.trans hA.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    hB.2.2.2.2.2.2.2.2.2.2.2.2.trans hA.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+       (2, .SUB .a3 .a3 .a4)]) with
+    ⟨hBa0, hBa1, hBa2, hBa3, hBs0, hBa5, hBs1, hBsp, hBra, hBt0, hBt1, hBx26, hBx27⟩
+  exact ⟨hBa0.trans hAa0, hBa1.trans hAa1, hBa2.trans hAa2, hBa3.trans hAa3,
+    by
+      rw [hBs0, hAa3, hAa4, hAa5, hAs0]
+      rfl,
+    by rw [hBa5, hAs1], by rw [hBs1, hAs1],
+    hBsp.trans hAsp, hBra.trans hAra, hBt0.trans hAt0, hBt1.trans hAt1,
+    hBx26.trans hAx26, hBx27.trans hAx27⟩
 
 /-- Sub-blocks of `ecdhDsStepOps` (each `≤ 6` ops so `decide +kernel` runs in < 0.2s). -/
 noncomputable def ecdhDsStepOpsA : List (Nat × Operation) :=
@@ -444,7 +427,13 @@ private theorem ecdhDs_loop_spec :
       rw [htp1, RegFile.get_x0]
       decide
     refine reloc_bne_step (off := 0x72e) (sz := 4) (rs1 := .tp) (rs2 := .x0) (delta := -62)
-      (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+      (by decide)
+      (by
+        rw [ecdhImg_size]
+        decide)
+      (by
+        rw [ecdhImg_size]
+        decide)
       hdBne (fun h => by rw [hnt] at h; cases h) (fun h => by rw [hnt] at h; cases h)
       (fun h => by rw [hnt] at h; cases h) ?_
     dsimp only
@@ -480,7 +469,13 @@ private theorem ecdhDs_loop_spec :
       simp [BitVec.toNat_ofNat] at this
       omega
     refine reloc_bne_step (off := 0x72e) (sz := 4) (rs1 := .tp) (rs2 := .x0) (delta := -62)
-      (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+      (by decide)
+      (by
+        rw [ecdhImg_size]
+        decide)
+      (by
+        rw [ecdhImg_size]
+        decide)
       hdBne (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) ?_
     dsimp only
     rw [ht]
@@ -571,7 +566,13 @@ theorem ecdh_divstepsSwar15_spec {d : MachineData 32} {tr : LeakTrace 32} :
   generalize hrf2 : evalAluOps rf1 ecdhDsUnpackOps = rf2 at hun ⊢
   clear hrf2
   refine reloc_ret_step (off := 0x756) (sz := 2)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel)) ?_
   have hst0 : (⟨(evalAluOps d.regs ecdhDsProOps).get .a0,
       (evalAluOps d.regs ecdhDsProOps).get .a1, (evalAluOps d.regs ecdhDsProOps).get .a2,
@@ -700,7 +701,13 @@ private theorem divsteps2x_bv_sound (k k2 : Nat) (hk1 : 1 ≤ k) (hk15 : k ≤ 1
       (mDivstep2N k ⟨m, f, g, SwarMat.id⟩).mat := by
     simpa only using congrArg DivstepState.mat hcomp
   have hf1 := divstep2_f0g0_mod k k k ⟨m, f, g, SwarMat.id⟩ (BitVec.ofInt 32 f) (BitVec.ofInt 32 g)
-    (by omega) (by dsimp only; omega) (by dsimp only; omega)
+    (by omega)
+    (by
+      dsimp only
+      omega)
+    (by
+      dsimp only
+      omega)
     (bv32_ofInt_mod_pow2 (k + k) f (by omega)) (bv32_ofInt_mod_pow2 (k + k) g (by omega))
   have hidPack : packUV SwarMat.id.u SwarMat.id.v = 0x00000001#32 ∧
       packQR SwarMat.id.q SwarMat.id.r = 0x00010000#32 := ⟨rfl, rfl⟩
@@ -772,13 +779,30 @@ private theorem ecdh_divstepsN_raw {sp0 oldRa m0 f0 g0 : BitVec 32}
     dsimp only [evalAluOps, evalAluOp32]
     rw [RegFile.get_set_of_ne _ (by decide)]
   refine reloc_sw_off (sz := 2) (off := 0) (rs2 := .ra) (rs1 := .sp) (old := oldRa)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
-    (by rw [hsp', BitVec.add_zero]; exact hmem) (by rw [hsp', BitVec.add_zero]; exact hsp16Al)
+    (by
+      rw [hsp', BitVec.add_zero]
+      exact hmem)
+    (by
+      rw [hsp', BitVec.add_zero]
+      exact hsp16Al)
     fun dm1 hdm1 => ?_
   rw [hra0, hsp', BitVec.add_zero] at hdm1
   refine reloc_jal_step (sz := 2) (rd := .ra) (delta := -116)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
     (by decide) (by decide) (by decide) ?_
   have hpc1 : pcAt 0#32 (((0x758 + blockByteSize [(2, .ADDI .sp .sp (.int64 (-16)))] + 2 : Nat) :
@@ -809,12 +833,19 @@ private theorem ecdh_divstepsN_raw {sp0 oldRa m0 f0 g0 : BitVec 32}
     (by decide) (by decide) (by decide) (by decide +kernel) ?_
   have hmid := evalAluOps_ecdhDsMid rf1
   refine reloc_jal_step (sz := 2) (rd := .ra) (delta := -126)
-    (by decide) (by rw [ecdhImg_size]; decide) (by rw [ecdhImg_size]; decide)
+    (by decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
+    (by
+      rw [ecdhImg_size]
+      decide)
     (ecdhImg_decodeAt_slice (by decide) (by decide) (by decide) (by decide +kernel))
     (by decide) (by decide) (by decide) ?_
   have hpc2 : pcAt 0#32 (((0x75e + blockByteSize ecdhDsMidOps : Nat) : Int) +
       (-126 : Int64).toInt).toNat = pcAt 0x6e8#32 0 := by
-        unfold pcAt blockByteSize ecdhDsMidOps; decide
+        unfold pcAt blockByteSize ecdhDsMidOps
+        decide
   rw [hpc2]
   refine eventually_trans _ _ _ _ ecdh_divstepsSwar15_spec fun st2
       ⟨hpc2', hdm2', ha02, _, _, ha32, hs02, ha52, hs12, hsp2, _, ht02, ht12, hx262, hx272, hlk2⟩ =>
@@ -826,13 +857,17 @@ private theorem ecdh_divstepsN_raw {sp0 oldRa m0 f0 g0 : BitVec 32}
   have hsp2' : st2.ms.data.regs.get .sp = sp0 - 16#32 := by
     rw [hsp2, RegFile.get_set_of_ne _ (by decide), hmid.2.2.2.2.2.2.2, hsp1']
   have hx26' : st2.ms.data.regs.get .x26 = (divstepsSwarHalf 15 m0 f0 g0).u := by
-    rw [hx262, RegFile.get_set_of_ne _ (by decide), hmid.2.2.2.1]; exact ha31
+    rw [hx262, RegFile.get_set_of_ne _ (by decide), hmid.2.2.2.1]
+    exact ha31
   have hx27' : st2.ms.data.regs.get .x27 = (divstepsSwarHalf 15 m0 f0 g0).v := by
-    rw [hx272, RegFile.get_set_of_ne _ (by decide), hmid.2.2.2.2.1]; exact hs01
+    rw [hx272, RegFile.get_set_of_ne _ (by decide), hmid.2.2.2.2.1]
+    exact hs01
   have ht0' : st2.ms.data.regs.get .t0 = (divstepsSwarHalf 15 m0 f0 g0).q := by
-    rw [ht02, RegFile.get_set_of_ne _ (by decide), hmid.2.2.2.2.2.1]; exact ha51
+    rw [ht02, RegFile.get_set_of_ne _ (by decide), hmid.2.2.2.2.2.1]
+    exact ha51
   have ht1' : st2.ms.data.regs.get .t1 = (divstepsSwarHalf 15 m0 f0 g0).r := by
-    rw [ht12, RegFile.get_set_of_ne _ (by decide), hmid.2.2.2.2.2.2.1]; exact hs11
+    rw [ht12, RegFile.get_set_of_ne _ (by decide), hmid.2.2.2.2.2.2.1]
+    exact hs11
   have hmidIn : ∀ r, r = .a0 ∨ r = .a1 ∨ r = .a2 →
       ((evalAluOps rf1 ecdhDsMidOps).set .ra
         (0#32 + BitVec.ofNat 32 (0x75e + blockByteSize ecdhDsMidOps + 2))).get r = rf1.get r :=
@@ -909,16 +944,13 @@ theorem ecdh_divstepsN_spec {sp0 oldRa : BitVec 32} {m f g : Int}
 theorem ecdhPureLeakOk_ecdhDsLoop (n : Nat) : EcdhPureLeakOk (ecdhDsLoopLeak n) := by
   have hstep : EcdhPureLeakOk (aluBlockLeak 0#32 0x6f0 ecdhDsStepOps) :=
     ecdhPureLeakOk_aluBlock (by decide +kernel)
-  have hbr : EcdhPureLeakOk [.fetch 0x72e#32 4, .branch true] :=
-    ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                  decide +kernel) (fun _ _ h => by simp at h)
   induction n with
   | zero => trivial
   | succ k ih =>
     dsimp only [ecdhDsLoopLeak]
     refine EcdhPureLeakOk.append (EcdhPureLeakOk.append hstep ?_) ih
-    exact ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                        decide +kernel) (fun _ _ h => by simp at h)
+    exact ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]; decide +kernel)
+      (fun _ _ h => by simp at h)
 
 theorem ecdhPureLeakOk_ecdhDsSwar15 (ra : BitVec 32) :
     EcdhPureLeakOk (ecdhDsSwar15Leak ra) :=
@@ -947,7 +979,9 @@ theorem ecdhPureLeakOk_ecdhDivstepsN {sp0 ra : BitVec 32}
                                      decide +kernel) (fun _ _ h => by simp at h)))
       (ecdhPureLeakOk_ecdhDsSwar15 0x768#32))
       (ecdhPureLeakOk_of_noStore
-        (by dsimp only [aluBlockLeak, dsMul2x2Ops, fetchPcsOfLeak]; decide +kernel)
+        (by
+          dsimp only [aluBlockLeak, dsMul2x2Ops, fetchPcsOfLeak]
+          decide +kernel)
         (fun a w h => by
           dsimp only [aluBlockLeak, dsMul2x2Ops] at h
           simp only [List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq] at h)))

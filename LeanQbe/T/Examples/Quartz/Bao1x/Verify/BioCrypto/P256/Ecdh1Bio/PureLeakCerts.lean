@@ -101,6 +101,16 @@ theorem ecdhPureLeakOk_of_noStore {L : LeakTrace 32}
     EcdhPureLeakOk L :=
   ecdhPureLeakOk_of_fetch_store hf fun a w h => absurd h (hs a w)
 
+private theorem okNoStore {L : LeakTrace 32}
+    (hf : (fetchPcsOfLeak L).all fastPureEcdhPc = true := by
+      dsimp only [fetchPcsOfLeak]
+      decide +kernel)
+    (hs : ∀ a w, .store a w ∉ L := by
+      intro _ _ h
+      simp at h) :
+    EcdhPureLeakOk L :=
+  ecdhPureLeakOk_of_noStore hf hs
+
 /-- Every pure-ALU block (`aluBlockLeak`) has zero stores and ground fetch PCs. -/
 theorem ecdhPureLeakOk_aluBlock {off : Nat} {ops : List (Nat × Operation)}
     (hf : (fetchPcsOfLeak (aluBlockLeak 0#32 off ops)).all fastPureEcdhPc = true) :
@@ -195,13 +205,7 @@ theorem ecdhPureLeakOk_lazyFoldAdd {outPtr ra : BitVec 32}
   rcases h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ |
     ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
   · exact ⟨ho.1, by omega⟩
-  · exact stackOff_in_range ho (k := 4) (by decide)
-  · exact stackOff_in_range ho (k := 8) (by decide)
-  · exact stackOff_in_range ho (k := 12) (by decide)
-  · exact stackOff_in_range ho (k := 16) (by decide)
-  · exact stackOff_in_range ho (k := 20) (by decide)
-  · exact stackOff_in_range ho (k := 24) (by decide)
-  · exact stackOff_in_range ho (k := 28) (by decide)
+  all_goals exact stackOff_in_range ho (by decide)
 
 theorem ecdhPureLeakOk_lazyFoldSub {outPtr ra : BitVec 32}
     (ho : 0x0d30 ≤ outPtr.toNat ∧ outPtr.toNat + 32 ≤ 0x1000) :
@@ -214,13 +218,7 @@ theorem ecdhPureLeakOk_lazyFoldSub {outPtr ra : BitVec 32}
   rcases h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ |
     ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
   · exact ⟨ho.1, by omega⟩
-  · exact stackOff_in_range ho (k := 4) (by decide)
-  · exact stackOff_in_range ho (k := 8) (by decide)
-  · exact stackOff_in_range ho (k := 12) (by decide)
-  · exact stackOff_in_range ho (k := 16) (by decide)
-  · exact stackOff_in_range ho (k := 20) (by decide)
-  · exact stackOff_in_range ho (k := 24) (by decide)
-  · exact stackOff_in_range ho (k := 28) (by decide)
+  all_goals exact stackOff_in_range ho (by decide)
 
 theorem ecdhPureLeakOk_feAddBody (aPtr bPtr : BitVec 32) :
     EcdhPureLeakOk (feAddBodyLeak 0x944#32 aPtr bPtr) :=
@@ -229,7 +227,7 @@ theorem ecdhPureLeakOk_feAddBody (aPtr bPtr : BitVec 32) :
       dsimp only [feAddBodyLeak, lazyAddSubLimbLeak]
       simp only [List.cons_append, List.nil_append, fetchPcsOfLeak]
       decide +kernel)
-    (fun a w h => by simp [feAddBodyLeak, lazyAddSubLimbLeak] at h)
+    (fun _ _ h => by simp [feAddBodyLeak, lazyAddSubLimbLeak] at h)
 
 theorem ecdhPureLeakOk_feSubBody (aPtr bPtr : BitVec 32) :
     EcdhPureLeakOk (feSubBodyLeak 0xa08#32 aPtr bPtr) :=
@@ -238,84 +236,50 @@ theorem ecdhPureLeakOk_feSubBody (aPtr bPtr : BitVec 32) :
       dsimp only [feSubBodyLeak, lazyAddSubLimbLeak]
       simp only [List.cons_append, List.nil_append, fetchPcsOfLeak]
       decide +kernel)
-    (fun a w h => by simp [feSubBodyLeak, lazyAddSubLimbLeak] at h)
+    (fun _ _ h => by simp [feSubBodyLeak, lazyAddSubLimbLeak] at h)
 
 theorem ecdhPureLeakOk_feFreezeBody (xPtr : BitVec 32) :
     EcdhPureLeakOk (feFreezeBodyLeak 0xac8#32 xPtr) :=
   ecdhPureLeakOk_of_noStore
-    (by dsimp only [feFreezeBodyLeak, fetchPcsOfLeak]; decide +kernel)
-    (fun a w h => by simp [feFreezeBodyLeak] at h)
+    (by
+      dsimp only [feFreezeBodyLeak, fetchPcsOfLeak]
+      decide +kernel)
+    (fun _ _ h => by simp [feFreezeBodyLeak] at h)
 
 theorem ecdhPureLeakOk_zero8 {dstPtr ra : BitVec 32}
     (hd : 0x0d30 ≤ dstPtr.toNat ∧ dstPtr.toNat + 32 ≤ 0x1000) :
     EcdhPureLeakOk (zero8Leak dstPtr ra) :=
-  EcdhPureLeakOk.append
-    (EcdhPureLeakOk.append
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h))
-      (ecdhPureLeakOk_zeroWLoop hd))
-    (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                   decide +kernel) (fun _ _ h => by simp at h))
+  EcdhPureLeakOk.append (EcdhPureLeakOk.append okNoStore (ecdhPureLeakOk_zeroWLoop hd)) okNoStore
 
 theorem ecdhPureLeakOk_copy8 {srcPtr dstPtr ra : BitVec 32}
     (hd : 0x0d30 ≤ dstPtr.toNat ∧ dstPtr.toNat + 32 ≤ 0x1000) :
     EcdhPureLeakOk (copy8Leak srcPtr dstPtr ra) :=
-  EcdhPureLeakOk.append
-    (EcdhPureLeakOk.append
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h))
-      (ecdhPureLeakOk_copyWLoop hd))
-    (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                   decide +kernel) (fun _ _ h => by simp at h))
+  EcdhPureLeakOk.append (EcdhPureLeakOk.append okNoStore (ecdhPureLeakOk_copyWLoop hd)) okNoStore
 
 theorem ecdhPureLeakOk_copy16 {srcPtr dstPtr ra : BitVec 32}
     (hd : 0x0d30 ≤ dstPtr.toNat ∧ dstPtr.toNat + 64 ≤ 0x1000) :
     EcdhPureLeakOk (copy16Leak srcPtr dstPtr ra) :=
-  EcdhPureLeakOk.append
-    (EcdhPureLeakOk.append
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h))
-      (ecdhPureLeakOk_copyWLoop hd))
-    (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                   decide +kernel) (fun _ _ h => by simp at h))
+  EcdhPureLeakOk.append (EcdhPureLeakOk.append okNoStore (ecdhPureLeakOk_copyWLoop hd)) okNoStore
 
 theorem ecdhPureLeakOk_copy8R {dstPtr ra : BitVec 32}
     (hd : 0x0d30 ≤ dstPtr.toNat ∧ dstPtr.toNat + 32 ≤ 0x1000) :
     EcdhPureLeakOk (copy8RLeak dstPtr ra) :=
-  EcdhPureLeakOk.append
-    (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                   decide +kernel) (fun _ _ h => by simp at h))
-    (ecdhPureLeakOk_copy8 hd)
+  EcdhPureLeakOk.append okNoStore (ecdhPureLeakOk_copy8 hd)
 
 theorem ecdhPureLeakOk_cmov8 {dstPtr srcPtr ra : BitVec 32}
     (hd : 0x0d30 ≤ dstPtr.toNat ∧ dstPtr.toNat + 32 ≤ 0x1000) :
     EcdhPureLeakOk (cmov8Leak dstPtr srcPtr ra) :=
-  EcdhPureLeakOk.append
-    (EcdhPureLeakOk.append
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h))
-      (ecdhPureLeakOk_cmovWLoop hd))
-    (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                   decide +kernel) (fun _ _ h => by simp at h))
+  EcdhPureLeakOk.append (EcdhPureLeakOk.append okNoStore (ecdhPureLeakOk_cmovWLoop hd)) okNoStore
 
 theorem ecdhPureLeakOk_cmov8R {dstPtr ra : BitVec 32}
     (hd : 0x0d30 ≤ dstPtr.toNat ∧ dstPtr.toNat + 32 ≤ 0x1000) :
     EcdhPureLeakOk (cmov8RLeak dstPtr ra) :=
-  EcdhPureLeakOk.append
-    (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                   decide +kernel) (fun _ _ h => by simp at h))
-    (ecdhPureLeakOk_cmov8 hd)
+  EcdhPureLeakOk.append okNoStore (ecdhPureLeakOk_cmov8 hd)
 
 theorem ecdhPureLeakOk_cmov16 {dstPtr srcPtr ra : BitVec 32}
     (hd : 0x0d30 ≤ dstPtr.toNat ∧ dstPtr.toNat + 64 ≤ 0x1000) :
     EcdhPureLeakOk (cmov16Leak dstPtr srcPtr ra) :=
-  EcdhPureLeakOk.append
-    (EcdhPureLeakOk.append
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h))
-      (ecdhPureLeakOk_cmovWLoop hd))
-    (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                   decide +kernel) (fun _ _ h => by simp at h))
+  EcdhPureLeakOk.append (EcdhPureLeakOk.append okNoStore (ecdhPureLeakOk_cmovWLoop hd)) okNoStore
 
 theorem ecdhPureLeakOk_isZeroOrLoop (ptr : BitVec 32) (n : Nat) :
     EcdhPureLeakOk (isZeroOrLoopLeak ptr n) := by
@@ -339,21 +303,21 @@ theorem ecdhPureLeakOk_isZeroFrozen {sp0 ptr ra : BitVec 32}
   unfold isZeroFrozenLeak
   refine EcdhPureLeakOk.append (EcdhPureLeakOk.append (EcdhPureLeakOk.append
     (EcdhPureLeakOk.append (EcdhPureLeakOk.append (EcdhPureLeakOk.append
-      (ecdhPureLeakOk_of_fetch_store (by dsimp only [fetchPcsOfLeak]
-                                         decide +kernel) fun a w h => by
+      (ecdhPureLeakOk_of_fetch_store
+        (by
+          dsimp only [fetchPcsOfLeak]
+          decide +kernel)
+        fun a w h => by
         simp only [List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, false_or,
           LeakEvent.store.injEq] at h
         rcases h with ⟨rfl, _⟩
         exact h4)
       (ecdhPureLeakOk_feFreezeBody ptr))
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h)))
+      okNoStore)
       (ecdhPureLeakOk_lazyFoldAdd hp))
-    (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                   decide +kernel) (fun _ _ h => by simp at h)))
+    okNoStore)
     (ecdhPureLeakOk_isZeroOrLoop ptr 8))
-    (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                   decide +kernel) (fun _ _ h => by simp at h))
+    okNoStore
 
 theorem ecdhPureLeakOk_ctScanTbl {sp0 ra : BitVec 32}
     (hsp : 0x0d30 ≤ sp0.toNat ∧ sp0.toNat + 0x240 ≤ 0x1000) :
@@ -361,33 +325,31 @@ theorem ecdhPureLeakOk_ctScanTbl {sp0 ra : BitVec 32}
   have hit : ∀ i, EcdhPureLeakOk (ctScanIterLeak sp0 i) := fun i =>
     EcdhPureLeakOk.append (EcdhPureLeakOk.append (EcdhPureLeakOk.append (EcdhPureLeakOk.append
       (ecdhPureLeakOk_aluBlock (by decide +kernel))
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h)))
+      okNoStore)
       (ecdhPureLeakOk_cmov16 (stackRange_of_off hsp (k := 0x80) (sz := 64) (by decide))))
       (ecdhPureLeakOk_aluBlock (by decide +kernel)))
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h))
+      okNoStore
   have h4 := stackOff_in_range hsp (k := 4) (by decide)
   unfold ctScanTblLeak
   refine EcdhPureLeakOk.append (EcdhPureLeakOk.append (EcdhPureLeakOk.append (EcdhPureLeakOk.append
     (EcdhPureLeakOk.append (EcdhPureLeakOk.append (EcdhPureLeakOk.append (EcdhPureLeakOk.append
     (EcdhPureLeakOk.append (EcdhPureLeakOk.append
-      (ecdhPureLeakOk_of_fetch_store (by dsimp only [fetchPcsOfLeak]
-                                         decide +kernel) fun a w h => by
+      (ecdhPureLeakOk_of_fetch_store
+        (by
+          dsimp only [fetchPcsOfLeak]
+          decide +kernel)
+        fun a w h => by
         simp only [List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, false_or,
           LeakEvent.store.injEq] at h
         rcases h with ⟨rfl, _⟩
         exact h4)
       (ecdhPureLeakOk_aluBlock (by decide +kernel)))
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h)))
+      okNoStore)
       (ecdhPureLeakOk_zeroWLoop (stackRange_of_off hsp (k := 0x80) (sz := 64) (by decide))))
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h)))
+      okNoStore)
       (ecdhPureLeakOk_aluBlock (by decide +kernel)))
       (hit 0)) (hit 1)) (hit 2)) (hit 3))
-    (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                   decide +kernel) (fun _ _ h => by simp at h))
+    okNoStore
 
 theorem ecdhPureLeakOk_cnegLazy {sp0 ptr ra : BitVec 32}
     (hsp : 0x0d30 ≤ sp0.toNat ∧ sp0.toNat + 0x140 ≤ 0x1000)
@@ -399,8 +361,11 @@ theorem ecdhPureLeakOk_cnegLazy {sp0 ptr ra : BitVec 32}
   refine EcdhPureLeakOk.append (EcdhPureLeakOk.append (EcdhPureLeakOk.append
     (EcdhPureLeakOk.append (EcdhPureLeakOk.append (EcdhPureLeakOk.append
     (EcdhPureLeakOk.append (EcdhPureLeakOk.append
-      (ecdhPureLeakOk_of_fetch_store (by dsimp only [fetchPcsOfLeak]
-                                         decide +kernel) fun a w h => by
+      (ecdhPureLeakOk_of_fetch_store
+        (by
+          dsimp only [fetchPcsOfLeak]
+          decide +kernel)
+        fun a w h => by
         simp only [List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, false_or,
           LeakEvent.store.injEq] at h
         rcases h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
@@ -408,17 +373,13 @@ theorem ecdhPureLeakOk_cnegLazy {sp0 ptr ra : BitVec 32}
         · exact ⟨hsp.1, by omega⟩
         · exact h24)
       (ecdhPureLeakOk_zero8 (stackRange_of_off hsp (k := 0x120) (sz := 32) (by decide))))
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h)))
+      okNoStore)
       (ecdhPureLeakOk_feSubBody (sp0 + 0x120#32) ptr))
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h)))
+      okNoStore)
       (ecdhPureLeakOk_lazyFoldSub (stackRange_of_off hsp (k := 0x120) (sz := 32) (by decide))))
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h)))
+      okNoStore)
       (ecdhPureLeakOk_cmov8 hp))
-      (ecdhPureLeakOk_of_noStore (by dsimp only [fetchPcsOfLeak]
-                                     decide +kernel) (fun _ _ h => by simp at h))
+      okNoStore
 
 end
 
