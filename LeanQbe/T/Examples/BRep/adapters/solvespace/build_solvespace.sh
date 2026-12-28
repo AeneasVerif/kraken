@@ -14,8 +14,8 @@
 #   --strict-verified-only  Stage V5d-2 / Wave G5 `-DBREP_STRICT_VERIFIED_ONLY` cutover:
 #                           unlinks ALL upstream `src/srf/*.cpp` Booleans/NURBS and
 #                           ALL `brep_exact_core.c` / `cag_bridge.cpp`; links ONLY
-#                           the 19 verified x86-64 objects (`libvbrep.a` +
-#                           `verified_slvs2_krawczyk_x64.o`, 261 syms) and audits every binary.
+#                           the 27 verified x86-64 objects (`libvbrep.a` [26 B-Rep] +
+#                           `verified_slvs2_krawczyk_x64.o`, 329 syms) and audits every binary.
 #   --clean                 Remove $BUILD_DIR/solvespace_src before staging.
 #
 # Environment variables (all optional):
@@ -113,6 +113,8 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
         verified_brep_step_import_x64.o
         verified_brep_nurbs_ssi_x64.o
         verified_brep_freeform_prod_x64.o
+        verified_brep_helix_sweep_x64.o
+        verified_brep_shell_offset_x64.o
         verified_slvs2_krawczyk_x64.o
     )
     if [[ -n "$OBJ_ENV_DIR" ]]; then
@@ -165,6 +167,8 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
         emit_if_missing verified_brep_step_import_x64 scripts/EmitStepImportAsm.lean
         emit_if_missing verified_brep_nurbs_ssi_x64 scripts/EmitNurbsSsiAsm.lean
         emit_if_missing verified_brep_freeform_prod_x64 scripts/EmitFreeformProdAsm.lean
+        emit_if_missing verified_brep_helix_sweep_x64 scripts/EmitHelixSweepAsm.lean
+        emit_if_missing verified_brep_shell_offset_x64 scripts/EmitShellOffsetAsm.lean
         emit_if_missing verified_slvs2_krawczyk_x64 scripts/EmitSlvs2Asm.lean
     fi
     SLVS2_OBJ="$OBJ_DIR/verified_slvs2_krawczyk_x64.o"

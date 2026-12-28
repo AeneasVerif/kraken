@@ -16,8 +16,8 @@
 """Dedicated Strict Verified-Only (`-DBREP_STRICT_VERIFIED_ONLY`) test suite for `pybrep_query`.
 
 Verifies:
-  1. `libpybrep_strict.so` builds cleanly against the 18 verified x86-64 objects (`libvbrep_full.a`)
-     and passes `nm`/ELF audit (`0` unverified `^brep_`, `0` `^c11_`, `0` OCCT, `245` verified syms).
+  1. `libpybrep_strict.so` builds cleanly against the 27 verified x86-64 objects (`libvbrep_full.a`)
+     and passes `nm`/ELF audit (`0` unverified `^brep_`, `0` `^c11_`, `0` OCCT, `329` verified syms).
   2. `BREP_STRICT_VERIFIED_ONLY=1` routes all supported operations exclusively through
      `libpybrep_strict.so` (never loading `libpybrep_bridge_*.so` / `brep_exact_core.c`) and fails
      closed with `StrictUnsupportedError` on unverified/freeform operations.
@@ -92,9 +92,9 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
         self.assertEqual(audit["occt_libs"], 0)
         self.assertEqual(audit["unverified_brep_syms"], 0)
         self.assertEqual(audit["missing_families"], [])
-        self.assertGreaterEqual(audit["verified_brep_syms"], 255)
+        self.assertGreaterEqual(audit["verified_brep_syms"], 323)
         self.assertEqual(audit["verified_slvs2_syms"], 6)
-        self.assertGreaterEqual(audit["verified_total_syms"], 261)
+        self.assertGreaterEqual(audit["verified_total_syms"], 329)
 
         info = pq.backend_info()
         self.assertTrue(info["strict_verified_only"])

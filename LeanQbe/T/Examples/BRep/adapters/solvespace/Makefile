@@ -49,6 +49,8 @@ STRICT_VERIFIED_OBJS := \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_step_import_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_nurbs_ssi_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_freeform_prod_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_helix_sweep_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_shell_offset_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_slvs2_krawczyk_x64.o
 
 STRICT_HEADERS := \
