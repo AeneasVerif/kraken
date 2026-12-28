@@ -256,7 +256,8 @@ theorem sfBudAll3ArityOk_empty : SfBudAll3ArityOk VBudget.empty Spec.VEnv.empty 
   fun _ h => False.elim (h rfl)
 
 theorem sfBudAll3DefEqOk_empty : SfBudAll3DefEqOk VBudget.empty Spec.VEnv.empty :=
-  fun _ h => False.elim h
+  ⟨fun _ h => False.elim h, fun _ _ _ _ _ h => False.elim h,
+   fun h => False.elim h, fun h => False.elim h⟩
 
 theorem sfQuotUvarsOk_empty : SfQuotUvarsOk Spec.VEnv.empty :=
   ⟨Or.inl rfl, Or.inl rfl, Or.inl rfl, Or.inl rfl⟩
@@ -463,26 +464,14 @@ private theorem tc_budQuot8_okConst_of_arity {bud : VBudget} {c : VName} {us : L
   dsimp only [Env.DeclCicBridge.budQuot8]
   by_cases hc1 : c = vNameQuot ∨ c = vNameQuotMk ∨ c = vNameQuotInd
   · rw [ite_eq_left hc1]; have hl := h1 hc1
-    cases us with
-    | nil => simp at hl
-    | cons u tl =>
-      cases tl with
-      | nil => exact ⟨u, rfl, Nat.le_trans (h3 u List.mem_cons_self) (by decide)⟩
-      | cons _ _ => simp at hl
+    rcases us with _ | ⟨u, _ | _⟩ <;> simp at hl
+    exact ⟨u, rfl, Nat.le_trans (h3 u List.mem_cons_self) (by decide)⟩
   · rw [ite_eq_right hc1]
     by_cases hc2 : c = vNameQuotLift
     · rw [ite_eq_left hc2]; have hl := h2 hc2
-      cases us with
-      | nil => simp at hl
-      | cons u tl =>
-        cases tl with
-        | nil => simp at hl
-        | cons w tl2 =>
-          cases tl2 with
-          | nil =>
-            exact ⟨u, w, rfl, Nat.le_trans (h3 u List.mem_cons_self) (by decide),
-              Nat.le_trans (h3 w (List.mem_cons_of_mem _ List.mem_cons_self)) (by decide)⟩
-          | cons _ _ => simp at hl
+      rcases us with _ | ⟨u, _ | ⟨w, _ | _⟩⟩ <;> simp at hl
+      exact ⟨u, w, rfl, Nat.le_trans (h3 u List.mem_cons_self) (by decide),
+        Nat.le_trans (h3 w (List.mem_cons_of_mem _ List.mem_cons_self)) (by decide)⟩
     · rw [ite_eq_right hc2]
       exact hOld (fun h => hc1 (Or.inl h)) (fun h => hc1 (Or.inr (Or.inl h))) hc2
         (fun h => hc1 (Or.inr (Or.inr h))) h3
@@ -560,75 +549,124 @@ private theorem tc_quotUvarsOk_addDefEq {env : Spec.VEnv} {df : VDefEq}
     (h : SfQuotUvarsOk env) : SfQuotUvarsOk (env.addDefEq df) := h
 
 public theorem tc_budAll3DefEq_addQuot {bud : VBudget} {env : Spec.VEnv}
+    (hUses : EnvUsesOnlyDeclared env)
+    (hFr : env.constants vNameQuot = none ∧ env.constants vNameQuotMk = none ∧
+      env.constants vNameQuotLift = none ∧ env.constants vNameQuotInd = none)
     (h : SfBudAll3DefEqOk bud env) :
     SfBudAll3DefEqOk (Env.DeclCicBridge.budQuot8 bud) env.addQuot := by
-  intro df hdf us hlen h3; dsimp only [Env.DeclCicBridge.budQuot8]
-  by_cases h1 : df = vQuotIndDefEq
-  · rw [ite_eq_left h1]; subst h1
-    cases us with
-    | nil => simp [vQuotIndDefEq] at hlen
-    | cons u tl =>
-      cases tl with
-      | nil => exact ⟨u, rfl, Nat.le_trans (h3 u List.mem_cons_self) (by decide)⟩
-      | cons _ _ => simp [vQuotIndDefEq] at hlen
-  · rw [ite_eq_right h1]
-    by_cases h2 : df = vQuotLiftDefEq
-    · rw [ite_eq_left h2]; subst h2
-      cases us with
-      | nil => simp [vQuotLiftDefEq] at hlen
-      | cons u tl =>
-        cases tl with
-        | nil => simp [vQuotLiftDefEq] at hlen
-        | cons w tl2 =>
-          cases tl2 with
-          | nil => exact ⟨u, w, rfl, Nat.le_trans (h3 u List.mem_cons_self) (by decide),
-              Nat.le_trans (h3 w (List.mem_cons_of_mem _ List.mem_cons_self)) (by decide)⟩
-          | cons _ _ => simp [vQuotLiftDefEq] at hlen
-    · rw [ite_eq_right h2]
-      have hOld : env.defeqs df := by
-        simp only [Spec.VEnv.addQuot, Spec.VEnv.addDefEqList, Spec.VEnv.addConstRaw,
-          List.mem_cons, List.not_mem_nil, or_false] at hdf
-        rcases hdf with h0 | rfl | rfl
-        · exact h0
-        · exact absurd rfl h2
-        · exact absurd rfl h1
-      exact h df hOld us hlen h3
+  have hDfNe : vQuotLiftDefEq ≠ vQuotIndDefEq := fun hx => by injection hx with hu; cases hu
+  refine ⟨fun df hdf us hlen h3 => ?_, fun nm uv val ty us hdf hok => ?_,
+    fun _ u w hu hw => ?_, fun _ u hu => ?_⟩
+  · dsimp only [Env.DeclCicBridge.budQuot8]
+    by_cases h1 : df = vQuotIndDefEq
+    · rw [ite_eq_left h1]; subst h1
+      rcases us with _ | ⟨u, _ | _⟩ <;> simp [vQuotIndDefEq] at hlen
+      exact ⟨u, rfl, Nat.le_trans (h3 u List.mem_cons_self) (by decide)⟩
+    · rw [ite_eq_right h1]
+      by_cases h2 : df = vQuotLiftDefEq
+      · rw [ite_eq_left h2]; subst h2
+        rcases us with _ | ⟨u, _ | ⟨w, _ | _⟩⟩ <;> simp [vQuotLiftDefEq] at hlen
+        exact ⟨u, w, rfl, Nat.le_trans (h3 u List.mem_cons_self) (by decide),
+          Nat.le_trans (h3 w (List.mem_cons_of_mem _ List.mem_cons_self)) (by decide)⟩
+      · rw [ite_eq_right h2]
+        have hOld : env.defeqs df := by
+          simp only [Spec.VEnv.addQuot, Spec.VEnv.addDefEqList, Spec.VEnv.addConstRaw,
+            List.mem_cons, List.not_mem_nil, or_false] at hdf
+          rcases hdf with h0 | rfl | rfl
+          · exact h0
+          · exact absurd rfl h2
+          · exact absurd rfl h1
+        exact h.1 df hOld us hlen h3
+  · have hOld : env.defeqs ⟨uv, .const nm (VLevel.params uv), val, ty⟩ := by
+      simp only [Spec.VEnv.addQuot, Spec.VEnv.addDefEqList, Spec.VEnv.addConstRaw,
+        List.mem_cons, List.not_mem_nil, or_false] at hdf
+      rcases hdf with h0 | h1 | h1
+      · exact h0
+      · injection h1 with _ hL; cases hL
+      · injection h1 with _ hL; cases hL
+    have hne : env.constants nm ≠ none := fun h0 => by
+      have hl := (hUses.2 _ hOld).1; simp [VExpr.hasConst, h0] at hl
+    have hnq1 : ¬ (nm = vNameQuot ∨ nm = vNameQuotMk ∨ nm = vNameQuotInd) := fun hx =>
+      hne (by rcases hx with rfl | rfl | rfl; exact hFr.1; exact hFr.2.1; exact hFr.2.2.2)
+    have hnq2 : nm ≠ vNameQuotLift := fun hx => hne (hx ▸ hFr.2.2.1)
+    dsimp only [Env.DeclCicBridge.budQuot8] at hok ⊢
+    rw [ite_eq_right hnq1, ite_eq_right hnq2] at hok
+    rw [ite_eq_right (fun hx => by injection hx with _ hL; cases hL),
+        ite_eq_right (fun hx => by injection hx with _ hL; cases hL)]
+    exact h.2.1 nm uv val ty us hOld hok
+  · dsimp only [Env.DeclCicBridge.budQuot8]
+    rw [ite_eq_right hDfNe, ite_eq_left rfl]; exact ⟨u, w, rfl, hu, hw⟩
+  · dsimp only [Env.DeclCicBridge.budQuot8]
+    rw [ite_eq_left rfl]; exact ⟨u, rfl, hu⟩
+
+private theorem tc_budAll3DefEq_addConstRaw {bud bud' : VBudget} {env : Spec.VEnv} {nm : VName}
+    {vc : VConstant} (hUses : EnvUsesOnlyDeclared env) (hFr : env.constants nm = none)
+    (hD : bud'.okDefEq = bud.okDefEq)
+    (hC : ∀ c us, c ≠ nm → bud'.okConst c us → bud.okConst c us)
+    (h : SfBudAll3DefEqOk bud env) :
+    SfBudAll3DefEqOk bud' (env.addConstRaw nm vc) := by
+  refine ⟨fun df hdf us hlen h3 => hD ▸ h.1 df hdf us hlen h3, fun c uv val ty us hdf hok => ?_,
+    fun hq u w hu hw => hD ▸ h.2.2.1 hq u w hu hw, fun hq u hu => hD ▸ h.2.2.2 hq u hu⟩
+  have hne : c ≠ nm := fun hx => by
+    have hl := (hUses.2 _ hdf).1; simp [VExpr.hasConst, hx, hFr] at hl
+  exact hD ▸ h.2.1 c uv val ty us hdf (hC c us hne hok)
 
 private theorem tc_budAll3DefEq_addAx {bud : VBudget} {env : Spec.VEnv} {nm : VName}
-    {vc : VConstant} (h : SfBudAll3DefEqOk bud env) :
-    SfBudAll3DefEqOk (budAx8 bud nm) (env.addConstRaw nm vc) := h
+    {vc : VConstant} (hUses : EnvUsesOnlyDeclared env) (hFr : env.constants nm = none)
+    (h : SfBudAll3DefEqOk bud env) :
+    SfBudAll3DefEqOk (budAx8 bud nm) (env.addConstRaw nm vc) :=
+  tc_budAll3DefEq_addConstRaw (bud := bud) (bud' := budAx8 bud nm) hUses hFr rfl
+    (fun _ _ hc hok => by dsimp only [budAx8] at hok; rwa [ite_eq_right hc] at hok) h
 
 private theorem tc_budAll3DefEq_addDefn {bud : VBudget} {env : Spec.VEnv} {nm : VName} {uv : Nat}
-    {ty' val' : VExpr} (h : SfBudAll3DefEqOk bud env) :
+    {ty' val' : VExpr} (hUses : EnvUsesOnlyDeclared env) (hFr : env.constants nm = none)
+    (h : SfBudAll3DefEqOk bud env) :
     SfBudAll3DefEqOk (budDefn8 bud nm uv ty' val' tcOkVal3)
       ((env.addConstRaw nm ⟨uv, ty'⟩).addDefEq ⟨uv, .const nm (VLevel.params uv), val', ty'⟩) := by
-  intro df hdf us hlen h3; dsimp only [budDefn8]
-  by_cases hEq : df = ⟨uv, .const nm (VLevel.params uv), val', ty'⟩
-  · rw [ite_eq_left hEq]; exact h3
-  · rw [ite_eq_right hEq]
-    have hOld : env.defeqs df := by
-      simp only [Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw] at hdf
-      exact hdf.elim id (fun he => absurd he hEq)
-    exact h df hOld us hlen h3
+  let dfNew : VDefEq := ⟨uv, .const nm (VLevel.params uv), val', ty'⟩
+  refine ⟨fun df hdf us hlen h3 => ?_, fun c uv0 val0 ty0 us hdf hok => ?_,
+    fun hq u w hu hw => ?_, fun hq u hu => ?_⟩
+  · dsimp only [budDefn8]
+    by_cases hEq : df = dfNew
+    · rw [ite_eq_left hEq]; exact h3
+    · rw [ite_eq_right hEq]
+      have hOld : env.defeqs df := by
+        simp only [Spec.VEnv.addDefEq, Spec.VEnv.addConstRaw] at hdf
+        exact hdf.elim id (fun he => absurd he hEq)
+      exact h.1 df hOld us hlen h3
+  · dsimp only [budDefn8] at hok ⊢
+    rcases hdf with hOld | hEq
+    · have hne : c ≠ nm := fun hx => by
+        have hl := (hUses.2 _ hOld).1; simp [VExpr.hasConst, hx, hFr] at hl
+      have hDfNe : (⟨uv0, .const c (VLevel.params uv0), val0, ty0⟩ : VDefEq) ≠ dfNew := fun hx => by
+        injection hx with _ hL; injection hL with hc _; exact hne hc
+      rw [ite_eq_right hne] at hok; rw [ite_eq_right hDfNe]
+      exact h.2.1 c uv0 val0 ty0 us hOld hok
+    · have hEq' : (⟨uv0, .const c (VLevel.params uv0), val0, ty0⟩ : VDefEq) = dfNew := hEq
+      have hc : c = nm := (VExpr.const.inj (VDefEq.mk.inj hEq').2.1).1
+      rw [ite_eq_left hc] at hok; rw [ite_eq_left hEq']; exact hok
+  · have hNe : vQuotLiftDefEq ≠ dfNew := fun hx => by injection hx with _ hL; cases hL
+    dsimp only [budDefn8]; rw [ite_eq_right hNe]
+    exact h.2.2.1 (hq.elim id (fun he => absurd he hNe)) u w hu hw
+  · have hNe : vQuotIndDefEq ≠ dfNew := fun hx => by injection hx with _ hL; cases hL
+    dsimp only [budDefn8]; rw [ite_eq_right hNe]
+    exact h.2.2.2 (hq.elim id (fun he => absurd he hNe)) u hu
 
 private theorem tc_budAll3DefEq_addThm {bud : VBudget} {env : Spec.VEnv} {nm : VName}
-    {vc : VConstant} (h : SfBudAll3DefEqOk bud env) :
-    SfBudAll3DefEqOk (budThm8 bud nm tcOkVal3) (env.addConstRaw nm vc) := h
+    {vc : VConstant} (hUses : EnvUsesOnlyDeclared env) (hFr : env.constants nm = none)
+    (h : SfBudAll3DefEqOk bud env) :
+    SfBudAll3DefEqOk (budThm8 bud nm tcOkVal3) (env.addConstRaw nm vc) :=
+  tc_budAll3DefEq_addConstRaw (bud := bud) (bud' := budThm8 bud nm tcOkVal3) hUses hFr rfl
+    (fun _ _ hc hok => by dsimp only [budThm8] at hok; rwa [ite_eq_right hc] at hok) h
 
 private theorem tc_str_not_mem_hookRoots {s : String}
     (h : s ≠ "Nat" ∧ s ≠ "Bool" ∧ s ≠ "String" ∧ s ≠ "Char" ∧ s ≠ "List" ∧
       s ≠ "eagerReduce" ∧ s ≠ "dontcare") :
     s.toUTF8.toList ∉ v2TcKernelHookRoots := by
   simp only [v2TcKernelHookRoots, List.mem_map, List.mem_cons, List.not_mem_nil, or_false]
-  rintro ⟨r, hr, heq⟩; have := String.toUTF8_toList_inj heq
-  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact h.1 this.symm
-  · exact h.2.1 this.symm
-  · exact h.2.2.1 this.symm
-  · exact h.2.2.2.1 this.symm
-  · exact h.2.2.2.2.1 this.symm
-  · exact h.2.2.2.2.2.1 this.symm
-  · exact h.2.2.2.2.2.2 this.symm
+  rintro ⟨r, hr, heq⟩; have hs := String.toUTF8_toList_inj heq
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    simp [hs.symm] at h
 
 private theorem tc_root_not_in_hooks_of_bool {nm : LkName}
     (h : tcNameNoKernelHookShadow nm = true) :
@@ -1083,10 +1121,10 @@ theorem v2ModeV_adCheck_cic_sound
       (fun te0 => let e0 := lkSfTcErrToAdErr te0; if r = 0#64 ∧ e0 = 0#32 then 13#32 else e0)
       fun H_end ext_end td_end ed_end m4 hInvEnd hLiveEnd hTcEnd hVerEnd hValEnd hmTdEnd hmVerEnd
         hMvEnd hr0 =>
-        let ⟨⟨rE, e', ty', u, hdr, hlcR, hcohR, _, htrE, htrR, hT, hBu, hTyS⟩, hNoMd⟩ :=
+        let ⟨rE, e', ty', u, hdr, _, hlcR, hNoMd, hcohR, htrE, htrR, _, hBu, hT, hTyS⟩ :=
           hPostR hr0
         ⟨H_end, ext_end, td_end, ed_end, rE, e', ty', u, hInvEnd, hTcEnd, hVerEnd, hValEnd,
-          hmTdEnd, hmVerEnd, hMvEnd, hLiveEnd hr0 rE hdr, hNoMd rE hdr, hlcR, hcohR, htrE, htrR,
+          hmTdEnd, hmVerEnd, hMvEnd, hLiveEnd hr0 rE hdr, hNoMd, hlcR, hcohR, htrE, htrR,
           hT, hBu, hTyS⟩
   let I := Option { us : List Nat // us.length = lps.length ∧ okVal us }
   let Qs : I → Post [i64] := fun
@@ -1962,6 +2000,7 @@ public theorem v2TcTriad_addConst_fullCic_step
       LkEnvContainsDecl lkenv'' decl ∧ VEnvContainsDecl env' decl ∧
       (SfEnvLiveCore rt H4 envPtr lkenv'' ⋆ F4) m4 := by
   have hSubLE := htr.wf_cast.sub_le
+  obtain ⟨_, _, _, _, _, _, hUses, _, _, _, _⟩ := wfStd3CastB_to_cum htr.wf_cast
   have hQiEq : lkenv'.quotInit = lkenv.quotInit := by
     unfold LkEnv.addConst at hAdd
     by_cases hc : lkenv.contains ci.name
@@ -2043,7 +2082,7 @@ public theorem v2TcTriad_addConst_fullCic_step
       (fun _ hc => by cases hc)
     have hContLk := lkEnvContainsDecl_ax_of_addConst hAdd
     exact ⟨_, _, _, lkenv', _, H4, _, hwf', tc_budAll3Arity_addAx hBud,
-      tc_budAll3DefEq_addAx hBudDe,
+      tc_budAll3DefEq_addAx hUses hFreshV hBudDe,
       tc_quotUvarsOk_addConstRaw hQUv hNotQ.1 hNotQ.2.1 hNotQ.2.2.1 hNotQ.2.2.2,
       tc_noKernelHookShadow_addConstRaw hQiEq hNoSh hRootAx hNotQ.1 hNotQ.2.1 hNotQ.2.2.1
         hNotQ.2.2.2,
@@ -2074,7 +2113,7 @@ public theorem v2TcTriad_addConst_fullCic_step
       (fun dv0 hci _ => by injection hci with hEq; subst hEq; exact ⟨val', htrVal, Or.inr rfl⟩)
     have hContLk := lkEnvContainsDecl_defn_of_addConst hAdd
     exact ⟨_, _, _, lkenv', _, H4, _, hwf', tc_budAll3Arity_addDefn hBud,
-      tc_budAll3DefEq_addDefn hBudDe,
+      tc_budAll3DefEq_addDefn hUses hFreshV hBudDe,
       tc_quotUvarsOk_addDefEq (tc_quotUvarsOk_addConstRaw hQUv hNotQ.1 hNotQ.2.1 hNotQ.2.2.1
         hNotQ.2.2.2),
       tc_noKernelHookShadow_addConstRaw hQiEq hNoSh (tc_root_not_in_hooks_of_bool hNmSh)
@@ -2108,7 +2147,7 @@ public theorem v2TcTriad_addConst_fullCic_step
       (fun _ hc => by cases hc)
     have hContLk := lkEnvContainsDecl_thm_of_addConst hAdd
     exact ⟨_, _, _, lkenv', _, H4, _, hwf', tc_budAll3Arity_addThm hBud,
-      tc_budAll3DefEq_addThm hBudDe,
+      tc_budAll3DefEq_addThm hUses hFreshV hBudDe,
       tc_quotUvarsOk_addConstRaw hQUv hNotQ.1 hNotQ.2.1 hNotQ.2.2.1 hNotQ.2.2.2,
       tc_noKernelHookShadow_addConstRaw hQiEq hNoSh (tc_root_not_in_hooks_of_bool hNmSh)
         hNotQ.1 hNotQ.2.1 hNotQ.2.2.1 hNotQ.2.2.2,

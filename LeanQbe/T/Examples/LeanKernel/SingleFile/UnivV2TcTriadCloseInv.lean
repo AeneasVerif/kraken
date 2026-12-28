@@ -45,32 +45,19 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/
 `class`/`abbrev .*Hyp`**):
 
-1. **Kernel-Hook Non-Shadowing, Non-Inductive Bound-8 Env, & Cache-Soundness Predicates**:
-   - `tcBound8Expr` (`.lit`/`.mdata`/`.proj`/`.fvar`/`.mvar`-free, `Quot`-arity-guarded,
-     level-bounded `≤ 3`/`≤ 6` at `tcOkVal3`), `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`.
-   - `v2TcEnvNoKernelHookShadow`: forbids shadowing any built-in kernel-hook root (`Nat`, `Bool`,
-     `String`, `Char`, `List`, `eagerReduce`, `dontcare`) and enforces canonical `Quot*` constants.
-   - `v2TcLkEnvNonIndBound8`: ensures `lkenv` contains only canonical `std3` axioms, safe bound-8
-     `defn`/`thm` entries, and (when `quotInit = true`) `quotInfo` entries.
-   - `v2ModeVTcCachesValid` / `v2ModeVTcCacheSound` / `v2ModeVMvTcSound`: full inductive cache
-     soundness across all `LkTcState` caches (`c0`..`c4`, `s0`, `s1`) with `NameGen` freshness
-     handling `0xFFFFFFFF` prefix rotation, plus `v2TdClearedOrStale` across `ed.ver` bumps.
+1. **Kernel-Hook Non-Shadowing, Non-Inductive Bound-8 Env, & Cache-Soundness**:
+   `tcBound8Expr`, `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`, `v2TcEnvNoKernelHookShadow`,
+   `v2TcLkEnvNonIndBound8`, `vExprLevelEquiv`, `v2ModeVTcInferPost`, `v2ModeVTcCachesValid`,
+   `v2ModeVTcCacheSound`, `v2ModeVMvTcSound`, and `v2TdClearedOrStale`.
 2. **Concrete Live-Mode-V TC Invariant (`v2ModeVTcInvH`) & Closed `enter`/`exit`**:
-   Carries exact structural `LkTypeChecker` invariants (`lh = 1#64`, `ln = 0#64`, `lp = 0#64`,
-   `ds = 1#32`, `er = 0#32`, `lps = 0#64`, `rd = 0#64`, `mrd = 64#64`, `fl ≤ 128`, `cleanEntry`
-   `te = 0#32 ∧ fl = 128#64`, `te = 0#32 → d1 = d2 = dn = 0#64`, `natMax = 134217728#64`),
-   `v2AlignTcInv`, synced `td.envVer = lkTcEnvVerTag envRaw ed.ver` + `v2ModeVTcCachesValid`,
-   pinned Kissat Mode-V blob (`univDecodeModeVBlobPure mv_kissat = some mvM0`) + `v2MvBlkMem` +
-   `v2MvBlkCacheAt` + `SfNativeBinTableMem ro [bvSolveVerifiedBin]`, `v2AlignEnvInv` +
-   `LkEnvDataReflectsLkEnv` + slot soundness/completeness, `m.inter ro.mem = ∅`, and `v2HeapInv`.
+   Exact structural `LkTypeChecker` fields (`lh = 1#64`, `ln = lp = 0#64`, `ds = 1#32`, `er = 0#32`,
+   `rd = 0#64`, `mrd = 64#64`, `fl ≤ 128`, `natMax = 134217728#64`), `v2AlignTcInv`, synced
+   `td` + `mvTc` caches, pinned `mv_kissat` + `v2MvBlkMem` + `SfNativeBinTableMem`,
+   `v2AlignEnvInv` + `LkEnvDataReflectsLkEnv`, `m.inter ro.mem = ∅`, and `v2HeapInv`.
 3. **Minimal Hardened 4-Entry TC Leaf (`v2ModeVTc4EntrySound`) & Fused 4-Adapter Bridges**:
-   Specifies the `4` top-level compiled TC entry points (`lk_tc_check`, `lk_tc_ensure_sort`,
-   `lk_tc_is_prop`, `lk_tc_is_def_eq`) on concrete `v2ModeVTcInvH` under
-   `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`, `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`,
-   `tcBound8Expr` (for `lk_tc_check`), and `∀ i, v i ≤ 3`, wiring through `sfV2AdTcEnv_has_ad_*`,
-   `lkTcStateClearCachesExt2Spec`, `v2ModeV_enterInv`, and `v2ModeV_exitInv`.
+   `lk_tc_check`, `lk_tc_ensure_sort`, `lk_tc_is_prop`, `lk_tc_is_def_eq` on `v2ModeVTcInvH`.
 4. **Candid `0`-Hypothesis Obstruction Certificates**:
-   - `v2ModeV_hTcTriad_dec_drop_and_boolTrue_obstruction` & `v2ModeV_hChkTr_lit_nat_obstruction`.
+   `v2ModeV_hTcTriad_dec_drop_and_boolTrue_obstruction` & `v2ModeV_hChkTr_lit_nat_obstruction`.
 -/
 
 set_option autoImplicit false
@@ -549,10 +536,14 @@ arity (matching `budQuot8`, `budAx8`, `budDefn8 ... tcOkVal3`, `budThm8 ... tcOk
     (c = vNameQuotLift → us.length = 2) →
     bud.okConst c us
 
-/-- Inductive `okDefEq` budget invariant ensuring EVERY definitional equality rule in `env.defeqs`
-is budgeted by `bud.okDefEq` at all valuations `tcOkVal3 us` (`∀ x ∈ us, x ≤ 3`). -/
+/-- Inductive `okDefEq` budget invariant: every `df ∈ env.defeqs` is budgeted at `tcOkVal3 us`,
+and synchronized with `bud.okConst` for all `defn` rules and `Quot.lift`/`Quot.ind` (`≤ 8`). -/
 @[expose] def SfBudAll3DefEqOk (bud : VBudget) (env : Spec.VEnv) : Prop :=
-  ∀ df, env.defeqs df → ∀ us, us.length = df.uvars → tcOkVal3 us → bud.okDefEq df us
+  (∀ df, env.defeqs df → ∀ us, us.length = df.uvars → tcOkVal3 us → bud.okDefEq df us) ∧
+  (∀ nm uv val ty us, env.defeqs ⟨uv, .const nm (VLevel.params uv), val, ty⟩ →
+    bud.okConst nm us → bud.okDefEq ⟨uv, .const nm (VLevel.params uv), val, ty⟩ us) ∧
+  (env.defeqs vQuotLiftDefEq → ∀ u w, u ≤ 8 → w ≤ 8 → bud.okDefEq vQuotLiftDefEq [u, w]) ∧
+  (env.defeqs vQuotIndDefEq → ∀ u, u ≤ 8 → bud.okDefEq vQuotIndDefEq [u])
 
 /-- Exact `Quot`-arity guard for `.const nm ls` (only constrains the 4 kernel `Quot*` names). -/
 @[expose] def tcQuotConstArityOk (nm : LkName) (ls : List LkLevel) : Bool :=
@@ -730,9 +721,31 @@ theorem tc_bound8Expr_noMData : ∀ {e : LkExpr}, tcBound8Expr e = true → lkEx
           ∃ v', lkExprNoFVar vE = true ∧ lkExprLC vE ∧
             TrExprS env lkenv lps .empty vE v' ∧ env.IsDefEq lps.length [] k' v' T))
 
-/-- Full inductive cache-soundness invariant across all 7 caches of an `LkTcState`
-(`c0 = infer_type_chk`, `c1 = infer_type_inf`, `c2 = whnf_core_cache`, `c3 = whnf_cache`,
-`c4 = unfold_cache`, `s0 = defeq_success`, `s1 = defeq_failure`). -/
+/-- Structural universe-level equivalence on `VExpr` (lifts `VLevel.Equiv` across all 6
+constructors without ever equating distinct levels or non-level syntax). -/
+@[expose] def vExprLevelEquiv : VExpr → VExpr → Prop
+  | .bvar i, .bvar j => i = j
+  | .sort u, .sort w => u.Equiv w
+  | .const c1 ls1, .const c2 ls2 => c1 = c2 ∧ VLevel.ListEquiv ls1 ls2
+  | .app f1 a1, .app f2 a2 => vExprLevelEquiv f1 f2 ∧ vExprLevelEquiv a1 a2
+  | .lam d1 b1, .lam d2 b2 => vExprLevelEquiv d1 d2 ∧ vExprLevelEquiv b1 b2
+  | .forallE d1 b1, .forallE d2 b2 => vExprLevelEquiv d1 d2 ∧ vExprLevelEquiv b1 b2
+  | _, _ => False
+
+/-- Direct `HasTypeCastB`-based type-inference postcondition (without over-syntactic
+`TcCheckRuleCastB`, so level-simplified `.forallE`/`.const` results hold via `defeq` + `sortDF`). -/
+@[expose] def v2ModeVTcInferPost (bud : VBudget) (env : Spec.VEnv)
+    (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
+    (lps : List LkName) (v : Nat → Nat) (H : LkHeapMap) (eE : LkExpr) (r : BitVec 64) : Prop :=
+  ∃ rE e' r' u,
+    LiveExprIn H r rE ∧ lkExprNoFVar rE = true ∧ lkExprLC rE ∧ lkExprNoMData rE = true ∧
+    TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty rE ∧
+    TrExprS env lkenv lps .empty eE e' ∧ TrExprS env lkenv lps .empty rE r' ∧
+    u.WF lps.length ∧ u.eval v ≤ 8 ∧
+    HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] e' r' ∧
+    HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] r' (.sort u)
+
+/-- Full inductive cache-soundness invariant across all 7 caches of an `LkTcState`. -/
 @[expose] def v2ModeVTcCachesValid
     (bud : VBudget) (env : Spec.VEnv) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop)
     (lkenv : LkEnv) (lps : List LkName) (v : Nat → Nat) (pfxNm : LkName)
@@ -743,7 +756,7 @@ theorem tc_bound8Expr_noMData : ∀ {e : LkExpr}, tcBound8Expr e = true → lkEx
       lkExprFVarsGenFresh pfxNm td.ngIdx.toNat kE ∧ lkExprFVarsGenFresh pfxNm td.ngIdx.toNat vE ∧
       lkExprNoMData kE = true ∧ lkExprNoMData vE = true ∧
       (lkExprNoFVar kE = true →
-        TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H .empty kE s.val ∧
+        v2ModeVTcInferPost bud env oc lkenv lps v H kE s.val ∧
         (∀ k' T, TrExprS env lkenv lps .empty kE k' →
           env.HasType lps.length [] k' T →
           ∃ r', lkExprNoFVar vE = true ∧ lkExprLC vE ∧
@@ -757,17 +770,14 @@ theorem tc_bound8Expr_noMData : ∀ {e : LkExpr}, tcBound8Expr e = true → lkEx
       (lkExprNoFVar kE = true →
         (∀ k' T, TrExprS env lkenv lps .empty kE k' →
           HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' T →
-          ∃ r', lkExprNoFVar vE = true ∧ lkExprLC vE ∧
+          ∃ r' r2, lkExprNoFVar vE = true ∧ lkExprLC vE ∧
             TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty vE ∧
-            TrExprS env lkenv lps .empty vE r' ∧
-            (HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' r' ∨
-              ∃ l1 l2, r' = .sort l1 ∧ l1.WF lps.length ∧ l2.WF lps.length ∧
-                l1.Equiv l2 ∧ l1.eval v ≤ 8 ∧
-                HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' (.sort l2))) ∧
+            TrExprS env lkenv lps .empty vE r' ∧ vExprLevelEquiv r' r2 ∧
+            HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' r2) ∧
         ((∃ k' T u, TrExprS env lkenv lps .empty kE k' ∧
             HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' T ∧ u.eval v ≤ 8 ∧
             HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] T (.sort u)) →
-          TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H .empty kE s.val) ∧
+          v2ModeVTcInferPost bud env oc lkenv lps v H kE s.val) ∧
         (∀ k' T, TrExprS env lkenv lps .empty kE k' →
           env.HasType lps.length [] k' T →
           ∃ r', lkExprNoFVar vE = true ∧ lkExprLC vE ∧
@@ -994,6 +1004,12 @@ public theorem tc_cachesValid_mono_on
       v2ModeVTcWhnfMapValid bud env oc lkenv lps v pfxNm td.ngIdx.toNat H' mp :=
     fun hM hSub hW s hs hst kE vE hk' hv' =>
       let ⟨hk, hv, _, _⟩ := hMapBack hM hSub s hs hst kE vE hk' hv'; hW s hs hst kE vE hk hv
+  have hPostMono : ∀ {eE r}, HeapReach H (rcSupp td.bag) r →
+      v2ModeVTcInferPost bud env oc lkenv lps v H eE r →
+      v2ModeVTcInferPost bud env oc lkenv lps v H' eE r :=
+    fun hR ⟨rE, e', r', u, hL, hnf, hlc, hnm, hcoh, htrE, htrR, huw, hub, hT, hS⟩ =>
+      ⟨rE, e', r', u, liveExprIn_mono_on hle (heapClosed_reach _ _) hR hL,
+        hnf, hlc, hnm, hcoh, htrE, htrR, huw, hub, hT, hS⟩
   refine ⟨fun s hs hst kE vE hk' hv' => ?_, fun s hs hst kE vE hk' hv' => ?_,
     hWhnf hTc.2.2.2.2.2.1 (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) hV.2.2.1,
     hWhnf hTc.2.2.2.2.2.2.1 (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
@@ -1011,14 +1027,12 @@ public theorem tc_cachesValid_mono_on
   · obtain ⟨hk, hv, _, hRv⟩ := hMapBack hTc.2.2.2.1
       (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) s hs hst kE vE hk' hv'
     obtain ⟨hf1, hf2, hm1, hm2, hp⟩ := hV.1 s hs hst kE vE hk hv
-    exact ⟨hf1, hf2, hm1, hm2, fun hnf =>
-      ⟨(hp hnf).1.mono_on hle (heapClosed_reach _ _) hRv, (hp hnf).2⟩⟩
+    exact ⟨hf1, hf2, hm1, hm2, fun hnf => ⟨hPostMono hRv (hp hnf).1, (hp hnf).2⟩⟩
   · obtain ⟨hk, hv, _, hRv⟩ := hMapBack hTc.2.2.2.2.1
       (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega) s hs hst kE vE hk' hv'
     obtain ⟨hf1, hf2, hm1, hm2, hso, hp⟩ := hV.2.1 s hs hst kE vE hk hv
     exact ⟨hf1, hf2, hm1, hm2, hso, fun hnf =>
-      ⟨(hp hnf).1, fun hwt => ((hp hnf).2.1 hwt).mono_on hle (heapClosed_reach _ _) hRv,
-        (hp hnf).2.2⟩⟩
+      ⟨(hp hnf).1, fun hwt => hPostMono hRv ((hp hnf).2.1 hwt), (hp hnf).2.2⟩⟩
 
 private theorem tc_tcState_sameMem_eq
     {rt stRaw env1 env2 : BitVec 64} {H1 H2 : LkHeapMap} {ext1 ext2 : AllocMap}
@@ -1243,12 +1257,12 @@ public theorem tc_sameMem_tcState_transfer
     exact ⟨ha1, hb1⟩
   have hPostTr : ∀ {bud env oc lkenv lps v eE r},
       (∃ rE2, LiveExprIn H2 r rE2) →
-      TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H1 .empty eE r →
-      TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H2 .empty eE r := by
+      v2ModeVTcInferPost bud env oc lkenv lps v H1 eE r →
+      v2ModeVTcInferPost bud env oc lkenv lps v H2 eE r := by
     intro bud env oc lkenv lps v eE r ⟨rE2, hr2⟩
-      ⟨rE1, e', r', u, hr1, hlc, hcoh, hchk, htrE, htrR, hT, hBu, hrS⟩
+      ⟨rE1, e', r', u, hr1, hnf, hlc, hnm, hcoh, htrE, htrR, huw, hub, hT, hrS⟩
     have hEq := v2Obs_liveHeapInv_expr_det hInv1 hInv2 hr1 hr2; subst hEq
-    exact ⟨rE1, e', r', u, hr2, hlc, hcoh, hchk, htrE, htrR, hT, hBu, hrS⟩
+    exact ⟨rE1, e', r', u, hr2, hnf, hlc, hnm, hcoh, htrE, htrR, huw, hub, hT, hrS⟩
   refine ⟨hEnv, hVer, fun hE => ⟨hc0 ▸ hE.1, hc1 ▸ hE.2.1, hc2 ▸ hE.2.2.1, hc3 ▸ hE.2.2.2.1,
       hc4 ▸ hE.2.2.2.2.1, hs0 ▸ hE.2.2.2.2.2.1, hs1 ▸ hE.2.2.2.2.2.2⟩,
     fun bud env oc lkenv lps v pfxNm hPfx1 hV1 => ?_⟩
@@ -2245,14 +2259,8 @@ public theorem tc_freeTc_step_pres {ro : RoState}
 public section
 
 /-- **Minimal Hardened 4-Entry Compiled TC Soundness Contract (`v2ModeVTc4EntrySound`):**
-specifies ONLY the `4` top-level compiled TypeChecker entry points (`lk_tc_check`,
-`lk_tc_ensure_sort`, `lk_tc_is_prop`, `lk_tc_is_def_eq`) in
-`lkTcFullRecBelow (sfTcCompiledExtEnv Ψ_tc) (kBudget 0 128 6 0 + 1)` directly on hardened
-concrete `v2ModeVTcInvH` with REAL LIVE Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`,
-`univDecodeModeVBlobPure mv_kissat = some mvM0`, synced & sound `td` + `mvTc` caches, exact
-structural `LkTypeChecker` fields, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`,
-`SfBudAll3ArityOk`, `SfBudAll3DefEqOk`, `∀ i, v i ≤ 3`, and `tcBound8Expr eE = true` on
-`lk_tc_check`). -/
+specifies the `4` top-level compiled TC entry points (`lk_tc_check`, `lk_tc_ensure_sort`,
+`lk_tc_is_prop`, `lk_tc_is_def_eq`) on concrete live Mode-V `v2ModeVTcInvH`. -/
 @[expose] def v2ModeVTc4EntrySound (ro : RoState) (Ψ_tc : CodeSpecEnv) : Prop :=
   let Γrec := lkTcFullRecBelow (sfTcCompiledExtEnv Ψ_tc) (kBudget 0 128 6 0 + 1)
   ∀ (rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc : BitVec 64)
@@ -2285,8 +2293,7 @@ structural `LkTypeChecker` fields, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonInd
           BorrowStepH (HeapReach H1 (rcSupp R_keep)) H1 H' ∧
           v2ModeVTcInvH ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc bud env oc
             lkenv lps v false R_keep F_out0 H' r m2 ∧
-          (r ≠ 0#64 → TcInferPostCastB (fun k => k ≤ 8) bud env oc lkenv lps v H' .empty eE r ∧
-            ∀ rE, LiveExprIn H' r rE → lkExprNoMData rE = true))
+          (r ≠ 0#64 → v2ModeVTcInferPost bud env oc lkenv lps v H' eE r))
         (fun _ _ _ _ => False)) ∧
     -- 2. `lk_tc_ensure_sort`:
     (∀ {H1 : LkHeapMap} {lps : List LkName} {sortEPtr tyPtr : BitVec 64} {sE : LkExpr}
@@ -2352,10 +2359,7 @@ structural `LkTypeChecker` fields, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonInd
             lkenv lps v false R_keep F_out0 H' 0#64 m2 ∧
           (res = 1#32 → IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v [] t' s' (.sort w)))
         (fun _ _ _ _ => False))
-
-
-/-- Transfer `v2MvBlkCacheAt` across two `LkLiveHeapInv` witnesses on the exact same memory `m`,
-given a `v2MvBlkMem` witness at `blk` in `(H2, ext2)`! -/
+/-- Transfer `v2MvBlkCacheAt` across two `LkLiveHeapInv` witnesses on the same memory `m`. -/
 theorem tc_sameMem_mvBlkCacheAt_transfer
     {bud : VBudget} {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop}
     {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat} {envRaw blk rt : BitVec 64}
@@ -2380,15 +2384,9 @@ theorem tc_sameMem_mvBlkCacheAt_transfer
 
 /-! ## 5. Candid `0`-Hypothesis Obstruction Certificates for MR 203's `hTcTriad` & `hChkTr` -/
 
-/-- **Candid `0`-Hypothesis Obstruction Certificate 1
-(`v2ModeV_hTcTriad_dec_drop_and_boolTrue_obstruction`):**
-Formally certifies BOTH obstructions showing why MR 203's raw `TcLowerCicInvH`-based `hTcTriad`
-cannot be inhabited on real compiled `sfTcCompiledExtEnv Ψ_tc`:
-1. Any heap invariant `invH` requiring an `rc = 1#32` leaf object `o` to remain live is refuted by
-   `TcLowerCicInvH.dec_drop_ok` at `S := fun _ => False` (real `lk_dec` erases `o`).
-2. `TcLowerCicInvH.isBoolTrue_sound` lacks a `HasTypeCastB` guard, so `.const Bool.true [.zero]`
-   translates to `.const vNameBoolTrue [.zero] ≠ vBoolCtor true` while compiled `lk_tc_is_bool_true`
-   returns `1#32`! -/
+/-- Candid `0`-hypothesis obstruction certificate 1: refutes MR 203's raw `TcLowerCicInvH`
+`dec_drop_ok` (erasing an `rc = 1#32` leaf at `S := False`) and `isBoolTrue_sound` on
+`.const Bool.true [.zero]`. -/
 theorem v2ModeV_hTcTriad_dec_drop_and_boolTrue_obstruction :
     (∀ {Frame : Type} {invH : LkHeapMap → Frame → VLCtx → List LkName → Nat → Mem 64 → Prop}
         {H : LkHeapMap} {Fr : Frame} {Δ : VLCtx} {lps : List LkName} {k : Nat}
@@ -2415,12 +2413,8 @@ theorem v2ModeV_hTcTriad_dec_drop_and_boolTrue_obstruction :
   · obtain ⟨obj, hobj⟩ := hneed (H.erase o) m' hm'
     rw [lkHeapMap_erase_self] at hobj; cases hobj
 
-/-- **Candid `0`-Hypothesis Obstruction Certificate 2 (`v2ModeV_hChkTr_lit_nat_obstruction`):**
-Formally certifies why MR 203's `hChkTr` is obstructed on `eE = .lit (.natVal 0)` in `VEnv.empty`:
-compiled `tc_infer_lit` calls `lk_lit_type` returning `.const "Nat" [] ≠ 0#64` without checking that
-`Nat.zero` is declared in `env`, yet EVERY `e'` with `TrExprS VEnv.empty lkEnvEmpty [] .empty
-(.lit (.natVal 0)) e'` equals `trNatLit 0 = .const vNameNatZero []` and satisfies
-`e'.hasConst (fun n => (VEnv.empty.constants n).isNone) = true ≠ false`! -/
+/-- Candid `0`-hypothesis obstruction certificate 2: refutes MR 203's `hChkTr` on
+`.lit (.natVal 0)` in `VEnv.empty` (`Nat.zero` undeclared). -/
 theorem v2ModeV_hChkTr_lit_nat_obstruction :
     let eE : LkExpr := .lit (.natVal 0)
     let lkenv0 : LkEnv := { constants := [], quotInit := false, trustLevel := 0 }
@@ -2458,6 +2452,8 @@ end
 #assert_std3 lkExprFVarsGenFresh
 #assert_std3 v2ModeVTcCacheEmpty
 #assert_std3 v2ModeVTcWhnfMapValid
+#assert_std3 vExprLevelEquiv
+#assert_std3 v2ModeVTcInferPost
 #assert_std3 v2ModeVTcCachesValid
 #assert_std3 v2ModeVTcCacheSound
 #assert_std3 v2TdClearedOrStale

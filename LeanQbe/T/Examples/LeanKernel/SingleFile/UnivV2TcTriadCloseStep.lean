@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDriverRoDisj
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2GrandFusionAlignBase
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2GfNonIndCloseStep
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatMvNonIndQuotInitCore
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMetaCicBase
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivMpzBoundLeBase
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivLeafQuotSafeWitness
 import LeanQbe.T.Logic.FrameCalc
@@ -1683,8 +1684,10 @@ private theorem st_addDecl_quot (ro : RoState) (Ψ_ad : CodeSpecEnv) {Γ0 : Env}
       vEnvContainsDecl_quot_of_quotInit htr' hQTrue
     have hLkCont : LkEnvContainsDecl lkenv' .quotDecl :=
       vEnvContainsDecl_to_lkEnv (envFreshAligned_addQuot hal hAddQ) hVCont
+    obtain ⟨_, _, _, _, _, _, hUsesQ, _, _, _, _⟩ := wfStd3CastB_to_cum hwfC
     exact ⟨_, _, _, lkenv', env.addQuot, H4, F4, htr'.wf_cast,
-      tc_budAll3Arity_addQuot hBudC, tc_budAll3DefEq_addQuot hBudDeC, tc_quotUvarsOk_addQuot env,
+      tc_budAll3Arity_addQuot hBudC, tc_budAll3DefEq_addQuot hUsesQ hFr hBudDeC,
+      tc_quotUvarsOk_addQuot env,
       tc_noKernelHookShadow_addQuot hQTrue hNoSh, tc_lkEnvNonIndBound8_addQuot hLkNi hqOk,
       htr', envFreshAligned_addQuot hal hAddQ, hle, hLkCont, hVCont, hCore4,
       Or.inl ⟨rfl, Or.inr hEqNe⟩⟩
@@ -2439,12 +2442,14 @@ theorem v2TcTriad_addDecl_bound8_fullCic_sound
   have ⟨hQi, hTl, hSnd0, hCmp0⟩ :=
     let ⟨_, hEdM⟩ := gfNi_run_edMem hRun
     gfNi_init_slots_of_loopInv hRun.2.2.2.2.1 hInv1 hRef hLoop hEdM
-  obtain ⟨budSubC, budC, hLeBud, hLeDefEq, _, hwfC, hUses, hPi, hApp, hConst, hSort⟩ :=
-    wfStd3CastB_to_cum hwf
+  obtain ⟨budSubC, budC, hLeBud, hLeDefEq, _, hwfC, hUses, hPi, hApp, hConst, hSort, hDefn⟩ :=
+    UnivMetaCicBase.wfStd3CastB_to_cum_full hwf
   have hBudC : SfBudAll3ArityOk budC env := fun c hne us h3 h1 h2 =>
     hLeBud c us (hBud c hne us h3 h1 h2)
-  have hBudDeC : SfBudAll3DefEqOk budC env := fun df hdf us hlen h3 =>
-    hLeDefEq df us (hBudDe df hdf us hlen h3)
+  have hBudDeC : SfBudAll3DefEqOk budC env :=
+    ⟨fun df hdf us hlen h3 => hLeDefEq df us (hBudDe.1 df hdf us hlen h3), hDefn,
+     fun hq u w hu hw => hLeDefEq _ _ (hBudDe.2.2.1 hq u w hu hw),
+     fun hq u hu => hLeDefEq _ _ (hBudDe.2.2.2 hq u hu)⟩
   have htrC : TrEnvCastB (fun k => k ≤ 8) budSubC budC env oc lkenv :=
     ⟨hwfC, htr.consts_tr, htr.quot_tr, htr.defns_tr⟩
   have hmE : TcCastMeta (fun k => k ≤ 8) budC env oc lkenv :=
