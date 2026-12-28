@@ -301,104 +301,15 @@ private theorem evalDsaOp_blockIo_memNone {img : BioCryptoImage} {minWrW maxWrW 
     (hio : (∃ f v, io = .fifoPop f v) ∨ (∃ f v, io = .fifoPush f v) ∨ (∃ m, io = .evWait m)) :
     ms.op.expectedMemSpec = none ∧ obs.memAccess = none := by
   rcases ms with ⟨pc, sz, op⟩
-  cases op with
-  | fifoPop _ _ _ =>
-    simp only [evalDsaOp, Option.some.injEq, Prod.mk.injEq] at heval
-    rcases heval with ⟨_, _, rfl⟩
-    exact ⟨rfl, rfl⟩
-  | fifoPush _ rs _ =>
+  cases op <;> (
     unfold evalDsaOp at heval
     dsimp only at heval
-    cases hgr : s.getReg rs with
-    | none =>
-      rw [hgr] at heval
-      cases heval
-    | some _ =>
-      rw [hgr] at heval
-      simp only [Option.some.injEq, Prod.mk.injEq] at heval
-      rcases heval with ⟨_, _, rfl⟩
-      exact ⟨rfl, rfl⟩
-  | evWait _ _ =>
-    unfold evalDsaOp at heval
-    dsimp only at heval
-    cases hm32 : s.x27 with
-    | none =>
-      rw [hm32] at heval
-      cases heval
-    | some _ =>
-      rw [hm32] at heval
-      simp only [Option.some.injEq, Prod.mk.injEq] at heval
-      rcases heval with ⟨_, _, rfl⟩
-      exact ⟨rfl, rfl⟩
-  | lui _ _ | auipc _ _ | addi _ _ _ | andi _ _ _ | sltiu _ _ _
-  | srli _ _ _ | slli _ _ _ | add _ _ _ | sub _ _ _ | jal _ _
-  | clkRead _ _ | setEvMaskCmv _ | halt =>
-    simp only [evalDsaOp, Option.some.injEq, Prod.mk.injEq] at heval
-    rcases heval with ⟨_, rfl, _⟩
-    rcases hio with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ <;> cases h
-  | lw _ base off =>
-    unfold evalDsaOp at heval
-    dsimp only at heval
-    cases hgb : s.getReg base with
-    | none =>
-      rw [hgb] at heval
-      cases heval
-    | some bv =>
-      rw [hgb] at heval
-      by_cases hc : ((bv + off.toBitVec.setWidth 32).toNat % 4 == 0 &&
-          decide ((bv + off.toBitVec.setWidth 32).toNat < 4096)) = true
-      · simp only [hc, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at heval
-        rcases heval with ⟨_, rfl, _⟩
-        rcases hio with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ <;> cases h
-      · simp only [hc] at heval
-        cases heval
-  | sw _ base off =>
-    unfold evalDsaOp at heval
-    dsimp only at heval
-    cases hgb : s.getReg base with
-    | none =>
-      rw [hgb] at heval
-      cases heval
-    | some bv =>
-      rw [hgb] at heval
-      by_cases hc : ((bv + off.toBitVec.setWidth 32).toNat % 4 == 0 &&
-          decide ((bv + off.toBitVec.setWidth 32).toNat < 4096) &&
-          decide (minWrW ≤ (bv + off.toBitVec.setWidth 32).toNat / 4) &&
-          decide ((bv + off.toBitVec.setWidth 32).toNat / 4 < maxWrW)) = true
-      · simp only [hc, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at heval
-        rcases heval with ⟨_, rfl, _⟩
-        rcases hio with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ <;> cases h
-      · simp only [hc] at heval
-        cases heval
-  | jalr rs | evSet rs _ | evClr rs _ =>
-    unfold evalDsaOp at heval
-    dsimp only at heval
-    cases hgr : s.getReg rs with
-    | none =>
-      rw [hgr] at heval
-      cases heval
-    | some _ =>
-      rw [hgr] at heval
-      simp only [Option.some.injEq, Prod.mk.injEq] at heval
-      rcases heval with ⟨_, rfl, _⟩
-      rcases hio with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ <;> cases h
-  | beq r1 r2 _ | bne r1 r2 _ =>
-    unfold evalDsaOp at heval
-    dsimp only at heval
-    cases hg1 : s.getReg r1 with
-    | none =>
-      rw [hg1] at heval
-      cases heval
-    | some _ =>
-      cases hg2 : s.getReg r2 with
-      | none =>
-        rw [hg1, hg2] at heval
-        cases heval
-      | some _ =>
-        rw [hg1, hg2] at heval
-        simp only [Option.some.injEq, Prod.mk.injEq] at heval
-        rcases heval with ⟨_, rfl, _⟩
-        rcases hio with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ <;> cases h
+    repeat' (first
+      | (injection heval with h
+         rcases h with ⟨rfl, rfl, rfl⟩
+         first | exact ⟨rfl, rfl⟩ | (rcases hio with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ <;> cases h))
+      | (cases heval)
+      | split at heval))
 
 private theorem evalDsaStep_memAccess_none_of_blockIo {img : BioCryptoImage}
     {minWrW maxWrW : Nat} {cid : CoreId} {s s' : DsaSymState} {io : DsaStepIo}
@@ -409,80 +320,54 @@ private theorem evalDsaStep_memAccess_none_of_blockIo {img : BioCryptoImage}
     (hio : (∃ f v, io = .fifoPop f v) ∨ (∃ f v, io = .fifoPush f v) ∨ (∃ m, io = .evWait m)) :
     bioCoreMemAccess cid c sh = none ∧ obs.memAccess = none := by
   unfold evalDsaStep at heval
-  cases htr : s.trapped with
-  | true =>
-    rw [htr] at heval
-    cases heval
-  | false =>
-    rw [htr] at heval
-    simp only [Bool.false_eq_true, ↓reduceIte] at heval
-    cases hlu : (memLookup s.mem (s.pc / 4) != none ||
-        memLookup s.mem ((s.pc + 2) / 4) != none) with
-    | true =>
-      rw [hlu] at heval
-      cases heval
-    | false =>
-      rw [hlu] at heval
-      simp only [Bool.false_eq_true, ↓reduceIte] at heval
-      simp only [Bool.or_eq_false_iff, bne_eq_false_iff_eq] at hlu
-      cases hms : decodeDsaMiniStep img s.pc with
-      | none =>
-        rw [hms] at heval
-        cases heval
-      | some ms =>
-        rw [hms] at heval
-        obtain ⟨hmsNone, hobsNone⟩ := evalDsaOp_blockIo_memNone heval hio
-        unfold decodeDsaMiniStep at hms
-        by_cases hbd : (s.pc % 2 == 0 && s.pc + 4 ≤ 4 * (img.imageBytes / 4)) = true
-        · simp only [hbd, ↓reduceIte] at hms
-          simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hbd
-          have hnt : c.trapped = false := hm.2.2.2.2.1.trans htr
-          have hpcAl : c.pc &&& ~~~1#32 = BitVec.ofNat 32 s.pc := by
-            rw [hm.2.2.1]
-            exact pc32_of_even_nat s.pc hbd.1 hm.2.2.2.1
-          have hw0 := hm.1 (s.pc / 4) (by omega) hlu.1
-          have hw1 := hm.1 ((s.pc + 2) / 4) (by omega) hlu.2
-          have hfh : bioFetchHalf cid sh (c.pc &&& ~~~1#32) = dsaImgHalfAt img s.pc := by
-            rw [hpcAl]
-            exact bioFetchHalf_of_word hbd.1 (by omega) hw0
-          have hfw : bioFetchWord32 cid sh (c.pc &&& ~~~1#32) = dsaImgWord32At img s.pc := by
-            rw [hpcAl]
-            exact bioFetchWord32_of_words hbd.1 (by omega) hw0 hw1
-          refine ⟨?_, hobsNone⟩
-          unfold bioCoreMemAccess
-          simp only [hnt, Bool.false_eq_true, ↓reduceIte, hfh, hfw]
-          cases hdec : bioDecode (dsaImgHalfAt img s.pc) (dsaImgWord32At img s.pc) with
-          | none =>
-            rw [hdec] at hms
-            by_cases hma0 : (decodeMemAccessSpec (dsaImgHalfAt img s.pc)
-                (dsaImgWord32At img s.pc) == none) = true
-            · rw [beq_iff_eq.mp hma0]
-            · simp only [Bool.eq_false_iff.mpr hma0, Bool.false_eq_true, ↓reduceIte] at hms
-              cases hms
-          | some d =>
-            rw [hdec] at hms
-            by_cases hwf : (bioWellFormedInstr d && decNoGpio d &&
-                (d.size == 2 || d.size == 4)) = true
-            · simp only [hwf, ↓reduceIte] at hms
-              cases hcl : classifyBioOp d.instr.op with
-              | none =>
-                rw [hcl] at hms
-                cases hms
-              | some op =>
-                rw [hcl] at hms
-                by_cases hchk : (op.regsOk && decide (op.toBioOp? = some d.instr.op) &&
-                    decodeMemAccessSpec (dsaImgHalfAt img s.pc) (dsaImgWord32At img s.pc) ==
-                      op.expectedMemSpec) = true
-                · simp only [hchk, ↓reduceIte, Option.some.injEq] at hms
-                  subst hms
-                  simp only [Bool.and_eq_true, beq_iff_eq] at hchk
-                  rw [hchk.2, hmsNone]
-                · simp only [Bool.eq_false_iff.mpr hchk, Bool.false_eq_true, ↓reduceIte] at hms
-                  cases hms
-            · simp only [Bool.eq_false_iff.mpr hwf, Bool.false_eq_true, ↓reduceIte] at hms
-              cases hms
-        · simp only [Bool.eq_false_iff.mpr hbd, Bool.false_eq_true, ↓reduceIte] at hms
-          cases hms
+  split at heval
+  · cases heval
+  rename_i htr
+  have htrF : s.trapped = false := Bool.eq_false_iff.mpr htr
+  split at heval
+  · cases heval
+  rename_i hlu
+  have hluF : memLookup s.mem (s.pc / 4) = none ∧ memLookup s.mem ((s.pc + 2) / 4) = none := by
+    have h0 := Bool.eq_false_iff.mpr hlu
+    simpa only [Bool.or_eq_false_iff, bne_eq_false_iff_eq] using h0
+  cases hms : decodeDsaMiniStep img s.pc with
+  | none => simp [hms] at heval
+  | some ms =>
+    rw [hms] at heval
+    obtain ⟨hmsNone, hobsNone⟩ := evalDsaOp_blockIo_memNone heval hio
+    unfold decodeDsaMiniStep at hms
+    split at hms
+    · rename_i hbd
+      dsimp only at hms
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hbd
+      have hnt : c.trapped = false := hm.2.2.2.2.1.trans htrF
+      have hpcAl : c.pc &&& ~~~1#32 = BitVec.ofNat 32 s.pc :=
+        hm.2.2.1 ▸ pc32_of_even_nat s.pc hbd.1 hm.2.2.2.1
+      have hw0 := hm.1 (s.pc / 4) (by omega) hluF.1
+      have hw1 := hm.1 ((s.pc + 2) / 4) (by omega) hluF.2
+      have hfh : bioFetchHalf cid sh (c.pc &&& ~~~1#32) = dsaImgHalfAt img s.pc :=
+        hpcAl ▸ bioFetchHalf_of_word hbd.1 (by omega) hw0
+      have hfw : bioFetchWord32 cid sh (c.pc &&& ~~~1#32) = dsaImgWord32At img s.pc :=
+        hpcAl ▸ bioFetchWord32_of_words hbd.1 (by omega) hw0 hw1
+      refine ⟨?_, hobsNone⟩
+      simp only [bioCoreMemAccess, hnt, Bool.false_eq_true, ↓reduceIte, hfh, hfw]
+      split at hms
+      · split at hms
+        · rename_i hma0
+          rw [beq_iff_eq.mp hma0]
+        · cases hms
+      · split at hms
+        · split at hms
+          · split at hms
+            · rename_i hchk
+              simp only [Option.some.injEq] at hms
+              subst hms
+              simp only [Bool.and_eq_true, beq_iff_eq] at hchk
+              rw [hchk.2, hmsNone]
+            · cases hms
+          · cases hms
+        · cases hms
+    · cases hms
 
 /-- Deterministic expected observation emitted by core `o` when event `ev` fires at step-vector `p`.
 Depends ONLY on `(R, p, o, ev)` (completely independent of secret SRAM and clock samples!). -/
@@ -557,14 +442,12 @@ theorem memAccess_eq_at {R : Kahn4Run} (hv : Kahn4RunValid R) {p bio}
       rw [h1, h2]
   · simp only [hlt, ↓reduceIte]
     have heq : p.get cid = R.lens cid := by
-      have hle := h.2.2.1 cid
+      have := h.2.2.1 cid
       omega
     have htr : (bio.cores.get cid).trapped = true := by
       have hm := (h.2.2.2.1 cid).2.2.2.2.1
-      rw [heq, hv.endTrapped cid] at hm
-      exact hm
-    unfold bioCoreMemAccess
-    simp [htr]
+      rwa [heq, hv.endTrapped cid] at hm
+    simp [bioCoreMemAccess, htr]
 
 private theorem kahn4_bioSelf (bio : BioSystem) (cid : CoreId) (c : BioCoreState)
     (hc : bio.cores.get cid = c) : { bio with cores := bio.cores.set cid c } = bio := by
@@ -723,8 +606,6 @@ theorem kahn4SysAt_coreStep {R : Kahn4Run} (hv : Kahn4RunValid R) {p : Vec4 Nat}
         kahn4ExpectedStepObs R p o (.coreStep cid clk))
   change G
   have hNoFifo : ∀ {c' sh' ops} (hcan : R.coreCanAdvance cid p),
-      (∀ f v, R.ioAt cid (p.get cid) ≠ .fifoPush f v) →
-      (∀ f v, R.ioAt cid (p.get cid) ≠ .fifoPop f v) →
       CoreObsExec cid (bio.cores.get cid) bio.shared [clk] c' sh' ops
         [(bio.cores.get cid).pc] [R.obsAt cid (p.get cid)] →
       DsaSymMatches (R.imgs cid) (R.minWrW cid) (R.maxWrW cid)
@@ -736,8 +617,14 @@ theorem kahn4SysAt_coreStep {R : Kahn4Run} (hv : Kahn4RunValid R) {p : Vec4 Nat}
       sh'.fifos = bio.shared.fifos →
       sh'.eventBits = R.evBitsOf (p.set cid (p.get cid + 1)) →
       (R.obsAt cid (p.get cid)).status =
-        (kahn4ExpectedStepObs R p cid (.coreStep cid clk)).status → G := by
-    intro c' sh' ops hcan hnpu hnpo hco hm' hsram hoth hff hev' hobsEq
+        (kahn4ExpectedStepObs R p cid (.coreStep cid clk)).status →
+      (hnpu : ∀ f v, R.ioAt cid (p.get cid) ≠ .fifoPush f v := by
+        intro _ _ h'
+        simp_all) →
+      (hnpo : ∀ f v, R.ioAt cid (p.get cid) ≠ .fifoPop f v := by
+        intro _ _ h'
+        simp_all) → G := by
+    intro c' sh' ops hcan hco hm' hsram hoth hff hev' hobsEq hnpu hnpo
     obtain ⟨st', hs, hst, hnq, hfe⟩ := kahn4_fromCo h hco
     dsimp only [G]
     rw [hStepSys hs]
@@ -766,6 +653,23 @@ theorem kahn4SysAt_coreStep {R : Kahn4Run} (hv : Kahn4RunValid R) {p : Vec4 Nat}
       NoQuantumAccess cid (bio.cores.get cid) bio.shared := fun hne hs =>
     noQuantumAccess_of_stepCore_nonQuantum cid _ _ clk
       (by simp [hs, hne]) (by simp [hs])
+  have hFifoPack : ∀ {c' sh' ops} (hcan : R.coreCanAdvance cid p),
+      CoreObsExec cid (bio.cores.get cid) bio.shared [clk] c' sh' ops
+        [(bio.cores.get cid).pc] [R.obsAt cid (p.get cid)] →
+      DsaSymMatches (R.imgs cid) (R.minWrW cid) (R.maxWrW cid)
+        (R.stateAt cid (p.get cid + 1)) c' (sh'.imems.get cid) →
+      sh'.imems = bio.shared.imems →
+      (∀ f, (sh'.fifos.get f).entries = R.expectedFifo f (p.set cid (p.get cid + 1))) →
+      sh'.eventBits = R.evBitsOf (p.set cid (p.get cid + 1)) →
+      (R.obsAt cid (p.get cid)).status =
+        (kahn4ExpectedStepObs R p cid (.coreStep cid clk)).status → G := by
+    intro c' sh' ops hcan hco hm' him hff' hev' hobsEq
+    obtain ⟨st', hs, hst, hnq, hfe⟩ := kahn4_fromCo h hco
+    dsimp only [G]
+    rw [hStepSys hs]
+    exact ⟨fun _ => ⟨kahn4_advPack hv h hcan hm' (fun _ _ => by rw [him]) hff' hev' hfe,
+      fun _ _ _ _ => by rw [him], hst⟩, fun hnc => absurd hcan hnc, hnq,
+      kahn4_obsCommon hv h (hst.trans hobsEq)⟩
   by_cases hlt : p.get cid < R.lens cid
   · obtain ⟨pv, hpv⟩ := kahn4_step_eval_at hv cid hlt
     have hres := evalDsaStep_sound (hv.bounds cid).1 (hv.bounds cid).2 hpv (h.2.2.2.1 cid)
@@ -776,9 +680,7 @@ theorem kahn4SysAt_coreStep {R : Kahn4Run} (hv : Kahn4RunValid R) {p : Vec4 Nat}
       have hcan : R.coreCanAdvance cid p := ⟨hlt, by simp [hio]⟩
       have hevS := hv.evStep p cid h.1 hcan
       rw [hio] at hevS
-      exact hNoFifo hcan (fun _ _ h' => by cases hio.symm.trans h')
-        (fun _ _ h' => by cases hio.symm.trans h') hco hm' hsram hoth hff
-        (by rw [hev, h.2.2.2.2.2.1, hevS])
+      exact hNoFifo hcan hco hm' hsram hoth hff (by rw [hev, h.2.2.2.2.2.1, hevS])
         (by
           unfold kahn4ExpectedStepObs
           simp only [↓reduceIte, hlt, hio])
@@ -788,9 +690,7 @@ theorem kahn4SysAt_coreStep {R : Kahn4Run} (hv : Kahn4RunValid R) {p : Vec4 Nat}
       have hcan : R.coreCanAdvance cid p := ⟨hlt, by simp [hio]⟩
       have hevS := hv.evStep p cid h.1 hcan
       rw [hio] at hevS
-      exact hNoFifo hcan (fun _ _ h' => by cases hio.symm.trans h')
-        (fun _ _ h' => by cases hio.symm.trans h') hco hm'
-        (fun _ _ _ => by rw [him]) (fun _ _ => by rw [him]) hff
+      exact hNoFifo hcan hco hm' (fun _ _ _ => by rw [him]) (fun _ _ => by rw [him]) hff
         (by rw [hev, h.2.2.2.2.2.1, hevS])
         (by
           unfold kahn4ExpectedStepObs
@@ -803,71 +703,57 @@ theorem kahn4SysAt_coreStep {R : Kahn4Run} (hv : Kahn4RunValid R) {p : Vec4 Nat}
         exact hBlk hs (fun hc => by
             have hc2 := hc.2
             rw [hio] at hc2
-            obtain ⟨r, hr⟩ := hc2
+            obtain ⟨_, hr⟩ := hc2
             rw [hemp] at hr
             cases hr)
-          (hnqOfBlk (fun h => by cases h) hs)
-          (by
-            unfold kahn4ExpectedStepObs
-            simp [hlt, hio, hemp])
-      · have hcan : R.coreCanAdvance cid p := ⟨hlt, by
+          (hnqOfBlk (fun h => by cases h) hs) (by
+              unfold kahn4ExpectedStepObs
+              simp [hlt, hio, hemp])
+      · have hcan : R.coreCanAdvance cid p :=
+          ⟨hlt, by
             rw [hio]
             exact ⟨rest, hcons⟩⟩
-        obtain ⟨c', sh', hco, hm', him, hev, hff⟩ := hres.2 rest
-          (by rw [h.2.2.2.2.1 fid, hcons]) clk
-        obtain ⟨st', hs, hst, hnq, hfe⟩ := kahn4_fromCo h hco
-        dsimp only [G]
-        rw [hStepSys hs]
-        have hObsSt : some st' = (kahn4ExpectedStepObs R p cid (.coreStep cid clk)).status := by
-          unfold kahn4ExpectedStepObs
-          simp [hlt, hio, hcons, hst]
-        have hff' : ∀ f : FifoId,
-            (sh'.fifos.get f).entries = R.expectedFifo f (p.set cid (p.get cid + 1)) := by
-          intro f
-          rw [hff]
-          unfold Kahn4Run.expectedFifo
-          rw [pushedOn_set_eq, poppedOn_set_eq]
-          have hpu : (match R.ioAt cid (p.get cid) with
-              | .fifoPush f' v' => if f' == f then [v'] else []
-              | _ => []) = [] := by rw [hio]
-          rw [hpu]
-          simp only [List.append_nil, ite_self]
-          by_cases hf : f = fid
-          · subst hf
-            subst hfidEq
-            rw [Vec4.get_set_same]
-            simp only [↓reduceIte, hio, beq_self_eq_true]
-            have hpopE : ((bio.shared.fifos.get f).pop.2).entries = rest := by
-              cases hfi : bio.shared.fifos.get f with
-              | mk es lr =>
-                have he := h.2.2.2.2.1 f
-                rw [hfi, hcons] at he
-                dsimp only at he
-                subst he
-                rfl
-            have hdropTail : ∀ (xs : List (BitVec 32)) (k : Nat),
-                xs.drop (k + 1) = (xs.drop k).tail := fun xs k => by
-              rw [← List.drop_one, List.drop_drop, Nat.add_comm]
-            rw [hpopE, hdropTail]
-            change rest = (R.expectedFifo f p).tail
-            rw [hcons]
-            rfl
-          · rw [Vec4.get_set_of_ne _ (Ne.symm hf)]
-            have hneC : f ≠ cid := by rwa [← hfidEq]
-            simp only [hneC, ↓reduceIte]
-            exact h.2.2.2.2.1 f
-        refine ⟨fun _ => ⟨kahn4_advPack hv h hcan hm' (fun _ _ => by rw [him]) hff'
+        obtain ⟨c', sh', hco, hm', him, hev, hff⟩ :=
+          hres.2 rest (by rw [h.2.2.2.2.1 fid, hcons]) clk
+        have hevS := hv.evStep p cid h.1 hcan
+        rw [hio] at hevS
+        refine hFifoPack hcan hco hm' him (fun f => ?_) (by rw [hev, h.2.2.2.2.2.1, hevS])
           (by
-            have hevS := hv.evStep p cid h.1 hcan
-            rw [hio] at hevS
-            rw [hev, h.2.2.2.2.2.1, hevS]) hfe,
-          fun _ _ _ _ => by rw [him], hst⟩, fun hnc => absurd hcan hnc, hnq,
-          kahn4_obsCommon hv h hObsSt⟩
+              unfold kahn4ExpectedStepObs
+              simp [hlt, hio, hcons])
+        rw [hff]
+        unfold Kahn4Run.expectedFifo
+        rw [pushedOn_set_eq, poppedOn_set_eq]
+        rw [show (match R.ioAt cid (p.get cid) with
+            | .fifoPush f' v' => if f' == f then [v'] else []
+            | _ => []) = [] by rw [hio]]
+        simp only [List.append_nil, ite_self]
+        by_cases hf : f = fid
+        · subst hf
+          subst hfidEq
+          rw [Vec4.get_set_same]
+          simp only [↓reduceIte, hio, beq_self_eq_true]
+          have hpopE : ((bio.shared.fifos.get f).pop.2).entries = rest := by
+            cases hfi : bio.shared.fifos.get f with
+            | mk es lr =>
+              have he := h.2.2.2.2.1 f
+              rw [hfi, hcons] at he
+              dsimp only at he
+              subst he
+              rfl
+          rw [hpopE, ← List.drop_drop, List.drop_one]
+          change rest = (R.expectedFifo f p).tail
+          rw [hcons]
+          rfl
+        · rw [Vec4.get_set_of_ne _ (Ne.symm hf)]
+          simp only [show f ≠ cid by rwa [← hfidEq], ↓reduceIte]
+          exact h.2.2.2.2.1 f
     | fifoPush fid v =>
       rw [hio] at hres
       have hprodEq : R.prod fid = some cid := (hv.fifoOwner cid (p.get cid) hlt).2 fid v hio
       by_cases hwr : (R.expectedFifo fid p).length < bioFifoDepth
-      · have hcan : R.coreCanAdvance cid p := ⟨hlt, by
+      · have hcan : R.coreCanAdvance cid p :=
+          ⟨hlt, by
             rw [hio]
             exact hwr⟩
         have hwrB : (bio.shared.fifos.get fid).writable = true := by
@@ -875,53 +761,39 @@ theorem kahn4SysAt_coreStep {R : Kahn4Run} (hv : Kahn4RunValid R) {p : Vec4 Nat}
           rw [h.2.2.2.2.1 fid]
           exact decide_eq_true hwr
         obtain ⟨c', sh', hco, hm', him, hev, hff⟩ := hres.2 hwrB clk
-        obtain ⟨st', hs, hst, hnq, hfe⟩ := kahn4_fromCo h hco
-        dsimp only [G]
-        rw [hStepSys hs]
-        have hObsSt : some st' = (kahn4ExpectedStepObs R p cid (.coreStep cid clk)).status := by
-          unfold kahn4ExpectedStepObs
-          simp [hlt, hio, hwr, hst]
-        have hff' : ∀ f : FifoId,
-            (sh'.fifos.get f).entries = R.expectedFifo f (p.set cid (p.get cid + 1)) := by
-          intro f
-          rw [hff]
-          unfold Kahn4Run.expectedFifo
-          rw [pushedOn_set_eq, poppedOn_set_eq]
-          have hpo : (match R.ioAt cid (p.get cid) with
-              | .fifoPop f' _ => if f' == f then 1 else 0
-              | _ => 0) = 0 := by rw [hio]
-          rw [hpo]
-          simp only [Nat.add_zero, ite_self]
-          by_cases hf : f = fid
-          · subst hf
-            rw [Vec4.get_set_same, hprodEq]
-            simp only [↓reduceIte, hio, beq_self_eq_true]
-            have hpushE : ((bio.shared.fifos.get f).push v).entries =
-                R.expectedFifo f p ++ [v] := by
-              unfold BioFifo.push
-              rw [hwrB]
-              simp [h.2.2.2.2.1 f]
-            rw [hpushE]
-            unfold Kahn4Run.expectedFifo
-            have hle := hv.popLePush p f h.1
-            have hlenLe : R.poppedOn f p ≤ (R.initFifos f ++ R.pushedOn f p).length := by
-              simp only [List.length_append]
-              omega
-            have hda := List.drop_append_of_le_length (l₁ := R.initFifos f ++ R.pushedOn f p)
-              (l₂ := [v]) (i := R.poppedOn f p) hlenLe
-            rw [← List.append_assoc]
-            exact hda.symm
-          · rw [Vec4.get_set_of_ne _ (Ne.symm hf)]
-            have hbf : (fid == f) = false := beq_false_of_ne (Ne.symm hf)
-            simp only [hio, hbf, Bool.false_eq_true, ↓reduceIte, List.append_nil, ite_self]
-            exact h.2.2.2.2.1 f
-        refine ⟨fun _ => ⟨kahn4_advPack hv h hcan hm' (fun _ _ => by rw [him]) hff'
+        have hevS := hv.evStep p cid h.1 hcan
+        rw [hio] at hevS
+        refine hFifoPack hcan hco hm' him (fun f => ?_) (by rw [hev, h.2.2.2.2.2.1, hevS])
           (by
-            have hevS := hv.evStep p cid h.1 hcan
-            rw [hio] at hevS
-            rw [hev, h.2.2.2.2.2.1, hevS]) hfe,
-          fun _ _ _ _ => by rw [him], hst⟩, fun hnc => absurd hcan hnc, hnq,
-          kahn4_obsCommon hv h hObsSt⟩
+              unfold kahn4ExpectedStepObs
+              simp [hlt, hio, hwr])
+        rw [hff]
+        unfold Kahn4Run.expectedFifo
+        rw [pushedOn_set_eq, poppedOn_set_eq]
+        rw [show (match R.ioAt cid (p.get cid) with
+            | .fifoPop f' _ => if f' == f then 1 else 0
+            | _ => 0) = 0 by rw [hio]]
+        simp only [Nat.add_zero, ite_self]
+        by_cases hf : f = fid
+        · subst hf
+          rw [Vec4.get_set_same, hprodEq]
+          simp only [↓reduceIte, hio, beq_self_eq_true]
+          have hpushE : ((bio.shared.fifos.get f).push v).entries = R.expectedFifo f p ++ [v] := by
+            unfold BioFifo.push
+            rw [hwrB]
+            simp [h.2.2.2.2.1 f]
+          rw [hpushE]
+          unfold Kahn4Run.expectedFifo
+          have hle := hv.popLePush p f h.1
+          rw [← List.append_assoc]
+          exact (List.drop_append_of_le_length (l₁ := R.initFifos f ++ R.pushedOn f p) (l₂ := [v])
+            (i := R.poppedOn f p) (by
+                simp only [List.length_append]
+                omega)).symm
+        · rw [Vec4.get_set_of_ne _ (Ne.symm hf)]
+          simp only [hio, beq_false_of_ne (Ne.symm hf), Bool.false_eq_true, ↓reduceIte,
+            List.append_nil, ite_self]
+          exact h.2.2.2.2.1 f
       · have hwrF : (bio.shared.fifos.get fid).writable = false := by
           unfold BioFifo.writable
           rw [h.2.2.2.2.1 fid]
@@ -931,68 +803,47 @@ theorem kahn4SysAt_coreStep {R : Kahn4Run} (hv : Kahn4RunValid R) {p : Vec4 Nat}
             have hc2 := hc.2
             rw [hio] at hc2
             exact hwr hc2)
-          (hnqOfBlk (fun h => by cases h) hs)
-          (by
-            unfold kahn4ExpectedStepObs
-            simp [hlt, hio, hwr])
+          (hnqOfBlk (fun h => by cases h) hs) (by
+              unfold kahn4ExpectedStepObs
+              simp [hlt, hio, hwr])
     | evWait m32 =>
       rw [hio] at hres
       by_cases hrdy : m32 = 0#32 ∨ (m32 &&& (0#8 ++ R.evBitsOf p)) ≠ 0#32
-      · have hcan : R.coreCanAdvance cid p := ⟨hlt, by
+      · have hcan : R.coreCanAdvance cid p :=
+          ⟨hlt, by
             rw [hio]
             exact hrdy⟩
-        have hrdy' : m32 = 0#32 ∨ (m32 &&& bio.shared.aggregatedEvents) ≠ 0#32 := by
-          rwa [hAgg]
-        obtain ⟨c', sh', hco, hm', him, hff, hev⟩ := hres.2 hrdy' clk
+        obtain ⟨c', sh', hco, hm', him, hff, hev⟩ := hres.2 (hAgg ▸ hrdy) clk
         have hevS := hv.evStep p cid h.1 hcan
         rw [hio] at hevS
         have hcond : (m32 == 0#32 || (m32 &&& (0#8 ++ R.evBitsOf p)) != 0#32) = true := by
-          rcases hrdy with hz | hnz
-          · simp [hz]
-          · simp [hnz]
-        exact hNoFifo hcan (fun _ _ h' => by cases hio.symm.trans h')
-          (fun _ _ h' => by cases hio.symm.trans h') hco hm'
-          (fun _ _ _ => by rw [him]) (fun _ _ => by rw [him]) hff
+          rcases hrdy with h | h <;> simp [h]
+        exact hNoFifo hcan hco hm' (fun _ _ _ => by rw [him]) (fun _ _ => by rw [him]) hff
           (by rw [hev, h.2.2.2.2.2.1, hevS])
           (by
             unfold kahn4ExpectedStepObs
             simp [hlt, hio, hcond])
-      · have hnz : m32 ≠ 0#32 := fun hz => hrdy (Or.inl hz)
+      · have hnz : m32 ≠ 0#32 := fun hz => hrdy (.inl hz)
         have hz : (m32 &&& (0#8 ++ R.evBitsOf p)) = 0#32 :=
-          Classical.not_not.mp fun hne => hrdy (Or.inr hne)
-        have hz' : (m32 &&& bio.shared.aggregatedEvents) = 0#32 := by
-          rw [hAgg]
-          exact hz
-        have hs := hres.1 hnz hz' { quantum := false, clkCount := clk }
+          Classical.not_not.mp fun hne => hrdy (.inr hne)
+        have hs := hres.1 hnz (hAgg ▸ hz) { quantum := false, clkCount := clk }
         exact hBlk hs (fun hc => by
             have hc2 := hc.2
             rw [hio] at hc2
             exact hrdy hc2)
-          (hnqOfBlk (fun h => by cases h) hs)
-          (by
+          (hnqOfBlk (fun h => by cases h) hs) (by
             unfold kahn4ExpectedStepObs
-            have h0 : (m32 == 0#32) = false := beq_false_of_ne hnz
-            have hne : ((m32 &&& (0#8 ++ R.evBitsOf p)) != 0#32) = false := by
-              rw [hz]
-              rfl
-            have hcond : (m32 == 0#32 || (m32 &&& (0#8 ++ R.evBitsOf p)) != 0#32) = false := by
-              rw [h0, hne]
-              rfl
-            simp [hlt, hio, hcond])
+            simp [hlt, hio, beq_false_of_ne hnz, hz])
   · have heq : p.get cid = R.lens cid := by
-      have hle := h.2.2.1 cid
+      have := h.2.2.1 cid
       omega
     have htr : (bio.cores.get cid).trapped = true := by
       have hm := (h.2.2.2.1 cid).2.2.2.2.1
-      rw [heq, hv.endTrapped cid] at hm
-      exact hm
-    have hs : stepCore cid (bio.cores.get cid) bio.shared { quantum := false, clkCount := clk } =
-        (bio.cores.get cid, bio.shared, .blocked .trapped) := by
-      unfold stepCore
-      simp [htr]
-    exact hBlk hs (fun hc => hlt hc.1) (noQuantumAccess_of_trapped cid _ _ htr) (by
-      unfold kahn4ExpectedStepObs
-      simp [hlt])
+      rwa [heq, hv.endTrapped cid] at hm
+    exact hBlk (bs := .trapped) (by simp [stepCore, htr]) (fun hc => hlt hc.1)
+      (noQuantumAccess_of_trapped cid _ _ htr) (by
+          unfold kahn4ExpectedStepObs
+          simp [hlt])
 
 end
 

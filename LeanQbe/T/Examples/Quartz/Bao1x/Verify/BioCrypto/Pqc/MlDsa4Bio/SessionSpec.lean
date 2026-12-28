@@ -247,7 +247,9 @@ def SignAllDone (fam : MlDsa4BioSignFam) (bio : BioSystem) : Prop :=
 
 /-- Exact verified `qPicoRv32` execution step count from hardware reset for EVERY one of the 76
 binaries (full reset-to-halt for C1..3 of broadcast, all 4 overlay, all 4 sign, and
-`w6_uncached_1bio`; full reset-through-barrier1+broadcast for C0 of broadcast; full boot/probe
+`w6_uncached_1bio`
+full reset-through-barrier1+broadcast for C0 of broadcast
+full boot/probe
 prefix for `ovlProbe`, `fnt257Fused`, `ntt769Fused`, `rowMajor`, `ver`, and `nttc`). -/
 def binLiftLen : MlDsa4BioBinary → Nat
   | .broadcast fam c =>
