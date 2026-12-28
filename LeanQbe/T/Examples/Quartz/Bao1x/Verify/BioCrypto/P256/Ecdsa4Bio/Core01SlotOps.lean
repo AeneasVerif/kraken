@@ -251,48 +251,8 @@ private theorem sepList_slot_list (sp : BitVec 32) (s : Fin 8 → List (BitVec 3
 /-- Extract `Words8In` from a `WordsAt a ws ⋆ R` separation hypothesis when `ws.length = 8`. -/
 theorem words8In_of_wordsAt_sep {dm : Mem 32} {a : BitVec 32}
     {ws : List (BitVec 32)} {R : Mem 32 → Prop}
-    (hlen : ws.length = 8) (hmem : dm =⋆ WordsAt a ws ⋆ R) : Words8In dm a ws := by
-  match ws, hlen with
-  | [w0, w1, w2, w3, w4, w5, w6, w7], _ =>
-    refine ⟨rfl, fun k hk => ?_⟩
-    have hmem' : (Eq ((UInt32.ofBitVec w0).At a) ⋆
-      Eq ((UInt32.ofBitVec w1).At (a + 4#32)) ⋆ Eq ((UInt32.ofBitVec w2).At (a + 8#32)) ⋆
-      Eq ((UInt32.ofBitVec w3).At (a + 12#32)) ⋆ Eq ((UInt32.ofBitVec w4).At (a + 16#32)) ⋆
-      Eq ((UInt32.ofBitVec w5).At (a + 20#32)) ⋆ Eq ((UInt32.ofBitVec w6).At (a + 24#32)) ⋆
-      Eq ((UInt32.ofBitVec w7).At (a + 28#32)) ⋆ (Eq (([] : List UInt8).At (a + 32#32)) ⋆ R)) dm :=
-        by
-      simp only [WordsAt] at hmem
-      have h1 : a + 4#32 + 4#32 = a + 8#32 := by wnf_omega
-      have h2 : a + 4#32 + 4#32 + 4#32 = a + 12#32 := by wnf_omega
-      have h3 : a + 4#32 + 4#32 + 4#32 + 4#32 = a + 16#32 := by wnf_omega
-      have h4 : a + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 = a + 20#32 := by wnf_omega
-      have h5 : a + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 = a + 24#32 := by wnf_omega
-      have h6 : a + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 = a + 28#32 := by wnf_omega
-      have h7 : a + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 + 4#32 = a + 32#32 := by
-        wnf_omega
-      rw [h7, h6, h5, h4, h3, h2, h1] at hmem
-      simpa only [Std.ExtHashMap.sep_assoc] using hmem
-    let Tail := Eq (([] : List UInt8).At (a + 32#32)) ⋆ R
-    have hmem'' : (Eq ((UInt32.ofBitVec w0).At a) ⋆
-      Eq ((UInt32.ofBitVec w1).At (a + 4#32)) ⋆ Eq ((UInt32.ofBitVec w2).At (a + 8#32)) ⋆
-      Eq ((UInt32.ofBitVec w3).At (a + 12#32)) ⋆ Eq ((UInt32.ofBitVec w4).At (a + 16#32)) ⋆
-      Eq ((UInt32.ofBitVec w5).At (a + 20#32)) ⋆ Eq ((UInt32.ofBitVec w6).At (a + 24#32)) ⋆
-      Eq ((UInt32.ofBitVec w7).At (a + 28#32)) ⋆ Tail) dm := hmem'
-    clear hmem'
-    match k, hk with
-    | 0, _ => exact ⟨_, by
-        change (Eq ((UInt32.ofBitVec w0).At (a + 0#32)) ⋆ _) dm
-        rw [BitVec.add_zero]
-        simpa only [Std.ExtHashMap.sep_assoc] using hmem''⟩
-    | 1, _ => exact ⟨_, by change (Eq ((UInt32.ofBitVec w1).At (a + 4#32)) ⋆ _) dm; ecancel⟩
-    | 2, _ => exact ⟨_, by
-        change (Eq ((UInt32.ofBitVec w2).At (a + 8#32)) ⋆ _) dm
-        ecancel⟩
-    | 3, _ => exact ⟨_, by change (Eq ((UInt32.ofBitVec w3).At (a + 12#32)) ⋆ _) dm; ecancel⟩
-    | 4, _ => exact ⟨_, by change (Eq ((UInt32.ofBitVec w4).At (a + 16#32)) ⋆ _) dm; ecancel⟩
-    | 5, _ => exact ⟨_, by change (Eq ((UInt32.ofBitVec w5).At (a + 20#32)) ⋆ _) dm; ecancel⟩
-    | 6, _ => exact ⟨_, by change (Eq ((UInt32.ofBitVec w6).At (a + 24#32)) ⋆ _) dm; ecancel⟩
-    | 7, _ => exact ⟨_, by change (Eq ((UInt32.ofBitVec w7).At (a + 28#32)) ⋆ _) dm; ecancel⟩
+    (hlen : ws.length = 8) (hmem : dm =⋆ WordsAt a ws ⋆ R) : Words8In dm a ws :=
+  words8In_of_wordsAt hlen hmem
 
 /-- Exact entry PC of field operation `opc ∈ {0=mul, 1=add, 2=sub}`. -/
 def bcOpEntryPc (opc : Nat) : BitVec 32 :=

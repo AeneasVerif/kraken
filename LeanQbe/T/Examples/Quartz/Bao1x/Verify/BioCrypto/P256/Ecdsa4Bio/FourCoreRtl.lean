@@ -126,35 +126,43 @@ private theorem ecdsa4_readWord_aligned_eq {cid : CoreId} {sh : BioSharedState}
   rw [heq]
   exact ecdsa4_readWord_eq him hidx
 
+private theorem park_noQuantaRdAt_aux {cid : CoreId} {sh : BioSharedState}
+    (him : ImemMatchesImage (sh.imems.get cid) (ecdsa4Img cid))
+    {pc : BitVec 32} {idx : Nat} (hidx0 : idx < (ecdsa4ImemWords cid).length)
+    (hidx1 : idx + 1 < (ecdsa4ImemWords cid).length)
+    (hhi : pc.getLsbD 1 = true) (hlo2 : (pc + 2#32).getLsbD 1 = false)
+    (ha0 : (pc &&& ~~~3#32) = (BitVec.ofNat 32 (4 * idx) &&& ~~~3#32))
+    (ha1 : ((pc + 2#32) &&& ~~~3#32) = (BitVec.ofNat 32 (4 * (idx + 1)) &&& ~~~3#32))
+    (hok : let w0 := (ecdsa4ImemWords cid)[idx]'hidx0
+           let w2 := (ecdsa4ImemWords cid)[idx + 1]'hidx1
+           let lo16 := w0.extractLsb' 16 16
+           let w := if lo16.extractLsb' 0 2 != 3#2 then 0#16 ++ lo16
+             else w2.extractLsb' 0 16 ++ lo16
+           (picoDecodeAll w).decoded_rs1 ≠ 20#5 ∧ (picoDecodeAll w).decoded_rs2 ≠ 20#5) :
+    NoQuantaRdAt cid sh pc :=
+  noQuantaRdAt_unaligned_of_word hhi hlo2
+    (ecdsa4_readWord_aligned_eq him hidx0 ha0) (ecdsa4_readWord_aligned_eq him hidx1 ha1) hok
+
 private theorem park_noQuantaRdAt_c1 {sh : BioSharedState}
     (him : ImemMatchesImage (sh.imems.get 1) p256_4core_c1) :
-    NoQuantaRdAt 1 sh (0x0a04#32 + 2#32) := by
-  have hw0 := ecdsa4_readWord_aligned_eq (cid := 1) him (pc := 0x0a06#32) (idx := 641)
-    (by rw [ecdsa4ImemWords_length]; decide) (by decide)
-  have hw2 := ecdsa4_readWord_aligned_eq (cid := 1) him (pc := 0x0a08#32) (idx := 642)
-    (by rw [ecdsa4ImemWords_length]; decide) (by decide)
-  refine noQuantaRdAt_unaligned_of_word (pc := 0x0a06#32) (by decide) (by decide) hw0 hw2 ?_
-  decide +kernel
+    NoQuantaRdAt 1 sh (0x0a04#32 + 2#32) :=
+  park_noQuantaRdAt_aux (cid := 1) (pc := 0x0a06#32) (idx := 641) him
+    (by rw [ecdsa4ImemWords_length]; decide) (by rw [ecdsa4ImemWords_length]; decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
 
 private theorem park_noQuantaRdAt_c2 {sh : BioSharedState}
     (him : ImemMatchesImage (sh.imems.get 2) p256_4core_c2) :
-    NoQuantaRdAt 2 sh (0x09fc#32 + 2#32) := by
-  have hw0 := ecdsa4_readWord_aligned_eq (cid := 2) him (pc := 0x09fe#32) (idx := 639)
-    (by rw [ecdsa4ImemWords_length]; decide) (by decide)
-  have hw2 := ecdsa4_readWord_aligned_eq (cid := 2) him (pc := 0x0a00#32) (idx := 640)
-    (by rw [ecdsa4ImemWords_length]; decide) (by decide)
-  refine noQuantaRdAt_unaligned_of_word (pc := 0x09fe#32) (by decide) (by decide) hw0 hw2 ?_
-  decide +kernel
+    NoQuantaRdAt 2 sh (0x09fc#32 + 2#32) :=
+  park_noQuantaRdAt_aux (cid := 2) (pc := 0x09fe#32) (idx := 639) him
+    (by rw [ecdsa4ImemWords_length]; decide) (by rw [ecdsa4ImemWords_length]; decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
 
 private theorem park_noQuantaRdAt_c3 {sh : BioSharedState}
     (him : ImemMatchesImage (sh.imems.get 3) p256_4core_c3) :
-    NoQuantaRdAt 3 sh (0x0a48#32 + 2#32) := by
-  have hw0 := ecdsa4_readWord_aligned_eq (cid := 3) him (pc := 0x0a4a#32) (idx := 658)
-    (by rw [ecdsa4ImemWords_length]; decide) (by decide)
-  have hw2 := ecdsa4_readWord_aligned_eq (cid := 3) him (pc := 0x0a4c#32) (idx := 659)
-    (by rw [ecdsa4ImemWords_length]; decide) (by decide)
-  refine noQuantaRdAt_unaligned_of_word (pc := 0x0a4a#32) (by decide) (by decide) hw0 hw2 ?_
-  decide +kernel
+    NoQuantaRdAt 3 sh (0x0a48#32 + 2#32) :=
+  park_noQuantaRdAt_aux (cid := 3) (pc := 0x0a4a#32) (idx := 658) him
+    (by rw [ecdsa4ImemWords_length]; decide) (by rw [ecdsa4ImemWords_length]; decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide +kernel)
 
 private theorem park_fetchHalf_at {cid : CoreId} {sh : BioSharedState}
     (him : ImemMatchesImage (sh.imems.get cid) (ecdsa4Img cid))
@@ -349,7 +357,9 @@ private theorem bioCoreMemAccess_c0_halt {c : BioCoreState} {sh : BioSharedState
   unfold bioCoreMemAccess
   cases c.trapped
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    have hpc32 : c.pc &&& ~~~1#32 = 0x0a42#32 := by rw [hpc]; decide
+    have hpc32 : c.pc &&& ~~~1#32 = 0x0a42#32 := by
+      rw [hpc]
+      decide
     have hlo : bioFetchHalf 0 sh 0x0a42#32 = 0x0000#16 := by
       have hw := ecdsa4_readWord_aligned_eq (cid := 0) him (pc := 0x0a42#32) (idx := 656)
         (by rw [ecdsa4ImemWords_length]; decide) (by decide)
@@ -382,16 +392,15 @@ private theorem bioCoreMemAccess_aux_park {cid : CoreId} {c : BioCoreState} {sh 
 private theorem termInv_noQuantum_rtl {r s : List (BitVec 32)} {b : BioSystem}
     (hb : Ecdsa4BioTermInv r s b) (cid : CoreId) :
     isWaitingQuantum cid (b.cores.get cid) b.shared = false := by
+  rcases hb with ⟨_, hIm, h0p, h0w, h1p, h1t, h1w, h2p, h2t, h2w, h3p, h3t, h3w, _, _, _⟩
   unfold isWaitingQuantum
   rcases ecdsa4Bio_coreId_cases cid with rfl | rfl | rfl | rfl
   · cases ht : (b.cores.get 0).trapped
-    · rw [core0_halt_trap_exact _ _ {} (hb.2.1 0) ht hb.2.2.2.1 hb.2.2.1]
+    · rw [core0_halt_trap_exact _ _ {} (hIm 0) ht h0w h0p]
     · rw [stepCore_trapped_idempotent 0 _ _ {} ht]
-  · rw [park_step_aux {} (hb.2.1 1) (by decide) hb.2.2.2.2.2.1 hb.2.2.2.2.2.2.1 hb.2.2.2.2.1]
-  · rw [park_step_aux {} (hb.2.1 2) (by decide) hb.2.2.2.2.2.2.2.2.1
-      hb.2.2.2.2.2.2.2.2.2.1 hb.2.2.2.2.2.2.2.1]
-  · rw [park_step_aux {} (hb.2.1 3) (by decide) hb.2.2.2.2.2.2.2.2.2.2.2.1
-      hb.2.2.2.2.2.2.2.2.2.2.2.2.1 hb.2.2.2.2.2.2.2.2.2.2.1]
+  · rw [park_step_aux {} (hIm 1) (by decide) h1t h1w h1p]
+  · rw [park_step_aux {} (hIm 2) (by decide) h2t h2w h2p]
+  · rw [park_step_aux {} (hIm 3) (by decide) h3t h3w h3p]
 
 private theorem termInv_step_exact {r s : List (BitVec 32)} {b : BioSystem} {ev : BioEvent}
     (hb : Ecdsa4BioTermInv r s b) (hEv : IsCryptoEnvBioEvent ev) :
@@ -458,7 +467,9 @@ theorem ecdsa4bio_term_4core_obs_ct {r₁ s₁ r₂ s₂ : List (BitVec 32)} {b�
     (htr : (b₁.cores.get 0).trapped = (b₂.cores.get 0).trapped) :
     ∀ cid : CoreId, bioSysObsTrace cid b₁ evs = bioSysObsTrace cid b₂ evs := by
   induction evs generalizing b₁ b₂ with
-  | nil => intro _; rfl
+  | nil =>
+    intro _
+    rfl
   | cons ev rest ih =>
     intro cid
     have hE0 := hEv ev (List.mem_cons_self ..)
@@ -468,22 +479,25 @@ theorem ecdsa4bio_term_4core_obs_ct {r₁ s₁ r₂ s₂ : List (BitVec 32)} {b�
     have hTrEq : ((stepSystem b₁ ev).1.cores.get 0).trapped =
         ((stepSystem b₂ ev).1.cores.get 0).trapped := by rw [hTr1, hTr2, htr]
     have hPcEq : (b₁.cores.get cid).pc = (b₂.cores.get cid).pc := by
+      rcases h1 with ⟨_, _, h0p1, _, h1p1, _, _, h2p1, _, _, h3p1, _, _, _, _, _⟩
+      rcases h2 with ⟨_, _, h0p2, _, h1p2, _, _, h2p2, _, _, h3p2, _, _, _, _, _⟩
       rcases ecdsa4Bio_coreId_cases cid with rfl | rfl | rfl | rfl
-      · exact h1.2.2.1.trans h2.2.2.1.symm
-      · exact h1.2.2.2.2.1.trans h2.2.2.2.2.1.symm
-      · exact h1.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.1.symm
-      · exact h1.2.2.2.2.2.2.2.2.2.2.1.trans h2.2.2.2.2.2.2.2.2.2.2.1.symm
+      · exact h0p1.trans h0p2.symm
+      · exact h1p1.trans h1p2.symm
+      · exact h2p1.trans h2p2.symm
+      · exact h3p1.trans h3p2.symm
     have hMaEq : bioCoreMemAccess cid (b₁.cores.get cid) b₁.shared =
         bioCoreMemAccess cid (b₂.cores.get cid) b₂.shared := by
+      rcases h1 with ⟨_, hI1, h0p1, _, h1p1, _, _, h2p1, _, _, h3p1, _, _, _, _, _⟩
+      rcases h2 with ⟨_, hI2, h0p2, _, h1p2, _, _, h2p2, _, _, h3p2, _, _, _, _, _⟩
       rcases ecdsa4Bio_coreId_cases cid with rfl | rfl | rfl | rfl
-      · rw [bioCoreMemAccess_c0_halt (h1.2.1 0) h1.2.2.1,
-          bioCoreMemAccess_c0_halt (h2.2.1 0) h2.2.2.1]
-      · rw [bioCoreMemAccess_aux_park (h1.2.1 1) (by decide) h1.2.2.2.2.1,
-          bioCoreMemAccess_aux_park (h2.2.1 1) (by decide) h2.2.2.2.2.1]
-      · rw [bioCoreMemAccess_aux_park (h1.2.1 2) (by decide) h1.2.2.2.2.2.2.2.1,
-          bioCoreMemAccess_aux_park (h2.2.1 2) (by decide) h2.2.2.2.2.2.2.2.1]
-      · rw [bioCoreMemAccess_aux_park (h1.2.1 3) (by decide) h1.2.2.2.2.2.2.2.2.2.2.1,
-          bioCoreMemAccess_aux_park (h2.2.1 3) (by decide) h2.2.2.2.2.2.2.2.2.2.2.1]
+      · rw [bioCoreMemAccess_c0_halt (hI1 0) h0p1, bioCoreMemAccess_c0_halt (hI2 0) h0p2]
+      · rw [bioCoreMemAccess_aux_park (hI1 1) (by decide) h1p1,
+          bioCoreMemAccess_aux_park (hI2 1) (by decide) h1p2]
+      · rw [bioCoreMemAccess_aux_park (hI1 2) (by decide) h2p1,
+          bioCoreMemAccess_aux_park (hI2 2) (by decide) h2p2]
+      · rw [bioCoreMemAccess_aux_park (hI1 3) (by decide) h3p1,
+          bioCoreMemAccess_aux_park (hI2 3) (by decide) h3p2]
     simp only [bioSysObsTrace, hPcEq, hMaEq, hStEq]
     exact congrArg _ (ih (fun e he => hEv e (List.mem_cons_of_mem _ he)) h1' h2' hTrEq cid)
 
@@ -573,27 +587,12 @@ theorem ecdsa4BioInitSystem_ready :
   · intro fid
     rcases ecdsa4Bio_coreId_cases fid with rfl | rfl | rfl | rfl <;> rfl
   · intro cid i hi
-    rcases ecdsa4Bio_coreId_cases cid with rfl | rfl | rfl | rfl
-    · dsimp only [ecdsa4BioInitSystem, ecdsa4BioImg, Vec4.get]
-      have h := wordMem_readWord_loadWords_in ({} : Imem) 0#10 (imemWordsOfImage p256_4core_c0)
-        (hfit 0) hi
-      rw [BitVec.zero_add] at h
-      exact h
-    · dsimp only [ecdsa4BioInitSystem, ecdsa4BioImg, Vec4.get]
-      have h := wordMem_readWord_loadWords_in ({} : Imem) 0#10 (imemWordsOfImage p256_4core_c1)
-        (hfit 1) hi
-      rw [BitVec.zero_add] at h
-      exact h
-    · dsimp only [ecdsa4BioInitSystem, ecdsa4BioImg, Vec4.get]
-      have h := wordMem_readWord_loadWords_in ({} : Imem) 0#10 (imemWordsOfImage p256_4core_c2)
-        (hfit 2) hi
-      rw [BitVec.zero_add] at h
-      exact h
-    · dsimp only [ecdsa4BioInitSystem, ecdsa4BioImg, Vec4.get]
-      have h := wordMem_readWord_loadWords_in ({} : Imem) 0#10 (imemWordsOfImage p256_4core_c3)
-        (hfit 3) hi
-      rw [BitVec.zero_add] at h
-      exact h
+    rcases cid with ⟨n, hn⟩
+    match n, hn with
+    | 0, _ | 1, _ | 2, _ | 3, _ =>
+      simpa only [ecdsa4BioInitSystem, ecdsa4BioImg, Vec4.get, BitVec.zero_add] using
+        wordMem_readWord_loadWords_in ({} : Imem) 0#10 (imemWordsOfImage (ecdsa4BioImg _))
+          (hfit _) hi
 
 /-- **Constructive Non-Vacuity Witness (`ecdsa4bio_init_witness`, ZERO Kraken TCB):**
 Exhibits concrete `BioSystem` (`ecdsa4BioInitSystem`), concrete valid ECDSA input
@@ -617,7 +616,9 @@ theorem ecdsa4bio_init_witness :
     have hZero : ∀ n i : Nat, (zeroQVec32 n).getD 0#32 i = 0#32 := by
       intro n
       induction n with
-      | zero => intro _; rfl
+      | zero =>
+        intro _
+        rfl
       | succ k ih =>
         intro i
         cases i with

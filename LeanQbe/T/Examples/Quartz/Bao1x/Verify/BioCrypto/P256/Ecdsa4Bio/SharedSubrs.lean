@@ -51,6 +51,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 
 /-! ## 1. Linear `O(N)` Word-Slice `SubImageAt`, `fetchDecode_reloc`, & Halfword Fetch Engine -/
 
+local macro "rg" : tactic =>
+  `(tactic| simp only [↓RegFile.get_set_same, ↓RegFile.get_set_of_ne, ↓RegFile.get_x0,
+    ne_eq, reduceCtorEq, not_false_eq_true, BitVec.zero_add])
+
 /-- Exact PC constructed by adding byte offset `off` to `base`. -/
 def pcAt (base : BitVec 32) (off : Nat) : Int64 :=
   Int64.ofBitVec ((base + BitVec.ofNat 32 off).zeroExtend 64)
@@ -74,13 +78,17 @@ private theorem words32ToBytes_getElem' (ws : List (BitVec 32)) (off : Nat)
     match off with
     | 0 | 1 | 2 | 3 => rfl
     | off' + 4 =>
-      have ho' : off' < 4 * rest.length := by simp at ho; omega
+      have ho' : off' < 4 * rest.length := by
+        simp at ho
+        omega
       simpa [Nat.add_div_right _ (by decide : 0 < 4), Nat.add_mod_right] using ih off' ho'
 
 theorem byteAt_wordsToByteArray (ws : List (BitVec 32)) (off : Nat) (ho : off < 4 * ws.length) :
     byteAt (wordsToByteArray ws) off =
       UInt8.ofBitVec ((ws[off / 4]'(by omega)).extractLsb' (8 * (off % 4)) 8) := by
-  have hsz : off < (wordsToByteArray ws).size := by rw [wordsToByteArray_size]; exact ho
+  have hsz : off < (wordsToByteArray ws).size := by
+    rw [wordsToByteArray_size]
+    exact ho
   unfold byteAt
   rw [dite_eq_left hsz]
   exact words32ToBytes_getElem' ws off ho
@@ -150,7 +158,9 @@ private theorem wordsToHalfwords_getElem (ws : List (BitVec 32)) (h : Nat)
     | 0 => rfl
     | 1 => rfl
     | h' + 2 =>
-      have hh' : h' < 2 * rest.length := by simp at hh; omega
+      have hh' : h' < 2 * rest.length := by
+        simp at hh
+        omega
       have hdiv : (h' + 2) / 2 = h' / 2 + 1 := by omega
       have hmod : (h' + 2) % 2 = h' % 2 := by omega
       have hrec := ih h' hh'
@@ -228,12 +238,17 @@ theorem checkStraightLineBlock_of_halfStream {ws : List (BitVec 32)} {base : Bit
   | cons hd rest ih =>
     rcases hd with ⟨sz, ins⟩
     cases hdrop : (wordsToHalfwords ws).drop h0 with
-    | nil => rw [hdrop] at hchk; cases hchk
+    | nil =>
+      rw [hdrop] at hchk
+      cases hchk
     | cons lo tl =>
       have hlenDrop : ((wordsToHalfwords ws).drop h0).length = 2 * ws.length - h0 := by
         rw [List.length_drop, wordsToHalfwords_length]
       have hh0 : h0 < 2 * ws.length := by
-        have := congrArg List.length hdrop; rw [hlenDrop] at this; simp at this; omega
+        have := congrArg List.length hdrop
+        rw [hlenDrop] at this
+        simp at this
+        omega
       have hloEq : lo = (wordsToHalfwords ws)[h0]'(by rw [wordsToHalfwords_length]; exact hh0) := by
         have h1 := congrArg (fun l => l[0]?) hdrop
         rw [List.getElem?_drop, Nat.add_zero,
@@ -242,12 +257,18 @@ theorem checkStraightLineBlock_of_halfStream {ws : List (BitVec 32)} {base : Bit
       have hpcB : (pcAt base (2 * h0)).toUInt64.toNat = base.toNat + 2 * h0 :=
         pcAt_toUInt64_toNat (by omega)
       have hinB : pcInImage base (wordsToByteArray ws).size (pcAt base (2 * h0)) := by
-        rw [wordsToByteArray_size, pcInImage, hpcB]; exact ⟨hfit, by omega, by omega⟩
+        rw [wordsToByteArray_size, pcInImage, hpcB]
+        exact ⟨hfit, by omega, by omega⟩
       have halB : (pcAt base (2 * h0)).toUInt64.toNat % Config.rv32imc.ialign = 0 := by
-        rw [hpcB, show Config.rv32imc.ialign = 2 from rfl]; omega
-      have hsub : (pcAt base (2 * h0)).toUInt64.toNat - base.toNat = 2 * h0 := by rw [hpcB]; omega
+        rw [hpcB, show Config.rv32imc.ialign = 2 from rfl]
+        omega
+      have hsub : (pcAt base (2 * h0)).toUInt64.toNat - base.toNat = 2 * h0 := by
+        rw [hpcB]
+        omega
       have h2B : (pcAt base (2 * h0)).toUInt64.toNat - base.toNat + 2 ≤
-          (wordsToByteArray ws).size := by rw [hsub, wordsToByteArray_size]; omega
+          (wordsToByteArray ws).size := by
+            rw [hsub, wordsToByteArray_size]
+            omega
       have hu16 : readU16LE (wordsToByteArray ws) ((pcAt base (2 * h0)).toUInt64.toNat -
         base.toNat) =
           lo := by rw [hsub, readU16LE_wordsToByteArray ws h0 hh0, hloEq]
@@ -255,11 +276,13 @@ theorem checkStraightLineBlock_of_halfStream {ws : List (BitVec 32)} {base : Bit
           Int64.ofBitVec ((((pcAt base (2 * h0)).toBitVec.setWidth 32) +
             BitVec.ofNat 32 (2 * k)).zeroExtend 64) = pcAt base (2 * (h0 + k)) := fun k => by
         unfold pcAt
-        congr 1; apply congrArg (BitVec.zeroExtend 64)
+        congr 1
+        apply congrArg (BitVec.zeroExtend 64)
         rw [show (Int64.ofBitVec ((base +
           BitVec.ofNat 32 (2 * h0)).zeroExtend 64)).toBitVec.setWidth 32 =
             base + BitVec.ofNat 32 (2 * h0) by
-          generalize base + BitVec.ofNat 32 (2 * h0) = a; wnf_omega]
+          generalize base + BitVec.ofNat 32 (2 * h0) = a
+          wnf_omega]
         rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_add]
       rw [hdrop] at hchk
       match sz, hchk with
@@ -268,7 +291,8 @@ theorem checkStraightLineBlock_of_halfStream {ws : List (BitVec 32)} {base : Bit
           decide_eq_true_eq] at hchk
         have htl : tl = (wordsToHalfwords ws).drop (h0 + 1) := by
           have h1 := @List.drop_drop _ 1 h0 (wordsToHalfwords ws)
-          rw [hdrop] at h1; exact h1
+          rw [hdrop] at h1
+          exact h1
         have hfd : fetchDecode Config.rv32imc (wordsToByteArray ws) base (pcAt base (2 * h0)) =
             some (2, ins) := by
           unfold fetchDecode
@@ -283,18 +307,25 @@ theorem checkStraightLineBlock_of_halfStream {ws : List (BitVec 32)} {base : Bit
         | cons hi tl2 =>
           simp only [checkHalfInsnStream, Bool.and_eq_true, decide_eq_true_eq] at hchk
           have hh1 : h0 + 1 < 2 * ws.length := by
-            have := congrArg List.length hdrop; rw [hlenDrop] at this; simp at this; omega
+            have := congrArg List.length hdrop
+            rw [hlenDrop] at this
+            simp at this
+            omega
           have hhiEq : hi = (wordsToHalfwords ws)[h0 + 1]'(by
-            rw [wordsToHalfwords_length]; exact hh1) := by
+            rw [wordsToHalfwords_length]
+            exact hh1) := by
             have h1 := congrArg (fun l => l[1]?) hdrop
             rw [List.getElem?_drop,
               List.getElem?_eq_getElem (by rw [wordsToHalfwords_length]; exact hh1)] at h1
             exact (Option.some.inj h1).symm
           have htl2 : tl2 = (wordsToHalfwords ws).drop (h0 + 2) := by
             have h1 := @List.drop_drop _ 2 h0 (wordsToHalfwords ws)
-            rw [hdrop] at h1; exact h1
+            rw [hdrop] at h1
+            exact h1
           have h4B : (pcAt base (2 * h0)).toUInt64.toNat - base.toNat + 4 ≤
-              (wordsToByteArray ws).size := by rw [hsub, wordsToByteArray_size]; omega
+              (wordsToByteArray ws).size := by
+                rw [hsub, wordsToByteArray_size]
+                omega
           have hu32 : readU32LE (wordsToByteArray ws)
               ((pcAt base (2 * h0)).toUInt64.toNat - base.toNat) = hi ++ lo := by
             rw [hsub, readU32LE_wordsToByteArray ws h0 hh1, hhiEq, hloEq]
@@ -335,7 +366,8 @@ def combExtBase : CoreId → BitVec 32
 
 private theorem ecdsa4Bytes_eq_wordsToByteArray (cid : CoreId) :
     ecdsa4Bytes cid = wordsToByteArray (ecdsa4ImemWords cid) := by
-  unfold ecdsa4Bytes wordsToByteArray; rfl
+  unfold ecdsa4Bytes wordsToByteArray
+  rfl
 
 private theorem ecdsa4Words_fit (cid : CoreId) : 4 * (ecdsa4ImemWords cid).length < 2 ^ 32 := by
   have := ecdsa4Bytes_size_le_sram cid
@@ -383,7 +415,11 @@ theorem sharedFieldImg_subimage (cid : CoreId) :
   rw [ecdsa4Bytes_eq_wordsToByteArray]
   refine subImageAt_of_wordSlice (w0 := 2) (ecdsa4Words_fit cid) ?_ ?_
   · rw [sharedFieldWords_length, ecdsa4ImemWords_length]
-    rcases cid with ⟨n, hn⟩; match n, hn with | 0, _ | 1, _ | 2, _ | 3, _ => simp only; omega
+    rcases cid with ⟨n, hn⟩
+    match n, hn with
+    | 0, _ | 1, _ | 2, _ | 3, _ =>
+      simp only
+      omega
   · rw [sharedFieldWords_length]
     rcases cid with ⟨n, hn⟩
     match n, hn with
@@ -480,17 +516,11 @@ theorem words8In_of_wordsAt {dm : Mem 32} {addr : BitVec 32} {ws : List (BitVec 
     rw [wordsAt8_unfold] at hmem
     refine ⟨rfl, fun i hi => ?_⟩
     have hcases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
-    rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · refine ⟨?_, by
-        change dm =⋆ Eq ((UInt32.ofBitVec w0).At (addr + 0#32)) ⋆ _
-        rw [BitVec.add_zero]; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w1).At (addr + 4#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w2).At (addr + 8#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w3).At (addr + 12#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w4).At (addr + 16#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w5).At (addr + 20#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w6).At (addr + 24#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w7).At (addr + 28#32)) ⋆ _; ecancel⟩
+    rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      refine ⟨?_, by
+        simp only [Nat.reduceMul, BitVec.add_zero, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+        ecancel⟩
 
 /-! ## 3. Shared `comb4c_extract` (`44 B`, Verified ONCE Across All 4 Cores) -/
 
@@ -603,20 +633,25 @@ theorem pcAt_step (base : BitVec 32) (off sz : Nat) :
     Int64.ofBitVec ((((pcAt base off).toBitVec.setWidth 32) +
       BitVec.ofNat 32 sz).zeroExtend 64) = pcAt base (off + sz) := by
   unfold pcAt
-  congr 1; apply congrArg (BitVec.zeroExtend 64)
+  congr 1
+  apply congrArg (BitVec.zeroExtend 64)
   rw [show (Int64.ofBitVec ((base + BitVec.ofNat 32 off).zeroExtend 64)).toBitVec.setWidth 32 =
       base + BitVec.ofNat 32 off by
-    generalize base + BitVec.ofNat 32 off = a; wnf_omega]
+    generalize base + BitVec.ofNat 32 off = a
+    wnf_omega]
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
 theorem pcAt_setWidth32 (base : BitVec 32) (off : Nat) :
     (pcAt base off).toBitVec.setWidth 32 = base + BitVec.ofNat 32 off := by
-  unfold pcAt; generalize base + BitVec.ofNat 32 off = a; wnf_omega
+  unfold pcAt
+  generalize base + BitVec.ofNat 32 off = a
+  wnf_omega
 
 theorem pcAt_add (base : BitVec 32) (off sz : Nat) :
     Int64.ofBitVec ((base + BitVec.ofNat 32 off + BitVec.ofNat 32 sz).zeroExtend 64) =
       pcAt base (off + sz) := by
-  unfold pcAt; rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  unfold pcAt
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
 /-- Linear `O(N)` single-step pure register-op rule for `execStraightLineCT` over explicit
 `⟨rf, dm, csrs⟩` (keeps `dm`/`csrs` unnested and `RegFile.set` chains strictly `O(N)`!). -/
@@ -642,7 +677,10 @@ theorem execStraightLineCT_regStep {prof : CtProfile}
   dsimp only at hpc hd htr ⊢
   rw [htr]
   have hms : ms₁ = ⟨⟨rf.set rd v, dm, csrs⟩, pcAt base (off + sz)⟩ := by
-    cases ms₁; cases hd; cases hpc; rfl
+    cases ms₁
+    cases hd
+    cases hpc
+    rfl
   rw [hms]
   exact ⟨(pcAt_step base off sz).symm, hcont _ rfl⟩
 
@@ -748,7 +786,8 @@ theorem comb4c_extract_ct {base ra : BitVec 32} (hfit : base.toNat + 44 ≤ 2 ^ 
       ⟨⟨d, pcAt base 0⟩, tr0⟩ := by
   rcases d with ⟨rf0, dm0, csrs0⟩
   have hfitW : base.toNat + 4 * sharedCombExtWords.length ≤ 2 ^ 32 := by
-    rw [sharedCombExtWords_length]; omega
+    rw [sharedCombExtWords_length]
+    omega
   have hbodyChk : checkStraightLineBlock Config.rv32imc sharedCombExtImg base (pcAt base 0)
       comb4cExtractBody = true :=
     checkStraightLineBlock_of_halfStream (h0 := 0) hfitW hal
@@ -780,99 +819,97 @@ theorem comb4c_extract_ct {base ra : BitVec 32} (hfit : base.toNat + 44 ≤ 2 ^ 
       st.leak = tr0 ++ (comb4cExtractLeak base ra).take 16) ?_) ?_
   · unfold comb4cExtractBody
     refine execStraightLineCT_regStep (rd := .a3) (v := s0) (by
-      kstep_clean_norm; rw [pcAt_setWidth32, pcAt_add]; exact ⟨rfl, rfl, rfl⟩) fun r1 hr1 => ?_
+      kstep_clean_norm
+      rw [pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a4) (v := s0 >>> 16) (by
-      kstep_clean_norm; rw [hr1, RegFile.get_set_same _ (by decide), pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r2 hr2 => ?_
+      kstep_clean_norm
+      rg
+      rw [pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a3) (v := b0) (by
       kstep_clean_norm
-      rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide), h1,
-        pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r3 hr3 => ?_
+      rg
+      rw [h1, pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a4) (v := b1) (by
       kstep_clean_norm
-      rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2, RegFile.get_set_same _ (by decide), h1,
-        pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r4 hr4 => ?_
+      rg
+      rw [h1, pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a4) (v := b1 <<< 1) (by
-      kstep_clean_norm; rw [hr4, RegFile.get_set_same _ (by decide), pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r5 hr5 => ?_
+      kstep_clean_norm
+      rg
+      rw [pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a3) (v := b0 ||| (b1 <<< 1)) (by
       kstep_clean_norm
-      rw [hr5, RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        hr4, RegFile.get_set_of_ne _ (by decide), hr3, RegFile.get_set_same _ (by decide),
-        pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r6 hr6 => ?_
-    have hr6_other : ∀ r : Reg, r ≠ .a3 → r ≠ .a4 → r6.get r = rf0.get r := fun r h3 h4 => by
-      rw [hr6, RegFile.get_set_of_ne _ h3.symm, hr5, RegFile.get_set_of_ne _ h4.symm,
-        hr4, RegFile.get_set_of_ne _ h4.symm, hr3, RegFile.get_set_of_ne _ h3.symm,
-        hr2, RegFile.get_set_of_ne _ h4.symm, hr1, RegFile.get_set_of_ne _ h3.symm]
+      rg
+      rw [pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, trivial, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a4) (v := s1) (by
       kstep_clean_norm
-      rw [hr6_other .a1 (by decide) (by decide), hr6_other .a2 (by decide) (by decide),
-        pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r7 hr7 => ?_
+      rg
+      rw [pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a5) (v := s1 >>> 16) (by
-      kstep_clean_norm; rw [hr7, RegFile.get_set_same _ (by decide), pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r8 hr8 => ?_
+      kstep_clean_norm
+      rg
+      rw [pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a4) (v := b2) (by
       kstep_clean_norm
-      rw [hr8, RegFile.get_set_of_ne _ (by decide), hr7, RegFile.get_set_same _ (by decide), h1,
-        pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r9 hr9 => ?_
+      rg
+      rw [h1, pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a4) (v := b2 <<< 2) (by
-      kstep_clean_norm; rw [hr9, RegFile.get_set_same _ (by decide), pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r10 hr10 => ?_
+      kstep_clean_norm
+      rg
+      rw [pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a2) (v := rawIdx) (by
       kstep_clean_norm
-      rw [hr10, RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        hr9, RegFile.get_set_of_ne _ (by decide), hr8, RegFile.get_set_of_ne _ (by decide),
-        hr7, RegFile.get_set_of_ne _ (by decide), hr6, RegFile.get_set_same _ (by decide),
-        pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r11 hr11 => ?_
+      rg
+      rw [pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a5) (v := b3) (by
       kstep_clean_norm
-      rw [hr11, RegFile.get_set_of_ne _ (by decide), hr10, RegFile.get_set_of_ne _ (by decide),
-        hr9, RegFile.get_set_of_ne _ (by decide), hr8, RegFile.get_set_same _ (by decide), h1,
-        pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r12 hr12 => ?_
+      rg
+      rw [h1, pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a5) (v := negMask) (by
-      kstep_clean_norm; rw [hr12, RegFile.get_set_same _ (by decide), hm1, pcAt_setWidth32,
-        pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r13 hr13 => ?_
+      kstep_clean_norm
+      rg
+      rw [hm1, pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a2) (v := rawIdx ^^^ negMask) (by
       kstep_clean_norm
-      rw [hr13, RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        hr12, RegFile.get_set_of_ne _ (by decide), hr11, RegFile.get_set_same _ (by decide),
-        pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r14 hr14 => ?_
+      rg
+      rw [pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, trivial, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .a2) (v := idx) (by
-      kstep_clean_norm; rw [hr14, RegFile.get_set_same _ (by decide), h7, pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r15 hr15 => ?_
+      kstep_clean_norm
+      rg
+      rw [h7, pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, rfl, rfl⟩) ?_; rintro _ rfl
     refine execStraightLineCT_regStep (rd := .t2) (v := negMask) (by
       kstep_clean_norm
-      rw [RegFile.get_x0, BitVec.zero_add, hr15, RegFile.get_set_of_ne _ (by decide),
-        hr14, RegFile.get_set_of_ne _ (by decide), hr13, RegFile.get_set_same _ (by decide),
-        pcAt_setWidth32, pcAt_add]
-      exact ⟨rfl, rfl, rfl⟩) fun r16 hr16 => ?_
-    refine execStraightLineCT_nil ⟨rfl, rfl, ?_, ?_, ?_, ?_⟩
-    · rw [hr16, RegFile.get_set_of_ne _ (by decide), hr15, RegFile.get_set_same _ (by decide)]
-    · rw [hr16, RegFile.get_set_same _ (by decide)]
-    · intro r h2 h3 h4 h5 ht2
-      rw [hr16, RegFile.get_set_of_ne _ ht2.symm, hr15, RegFile.get_set_of_ne _ h2.symm,
-        hr14, RegFile.get_set_of_ne _ h2.symm, hr13, RegFile.get_set_of_ne _ h5.symm,
-        hr12, RegFile.get_set_of_ne _ h5.symm, hr11, RegFile.get_set_of_ne _ h2.symm,
-        hr10, RegFile.get_set_of_ne _ h4.symm, hr9, RegFile.get_set_of_ne _ h4.symm,
-        hr8, RegFile.get_set_of_ne _ h5.symm, hr7, RegFile.get_set_of_ne _ h4.symm,
-        hr6_other r h3 h4]
-    · simp only [comb4cExtractLeak, List.take, List.append_assoc, List.cons_append,
-        List.nil_append, BitVec.add_zero]
+      rg
+      rw [pcAt_setWidth32, pcAt_add]
+      exact ⟨rfl, trivial, rfl⟩) ?_; rintro _ rfl
+    exact execStraightLineCT_nil ⟨rfl, rfl, by rg, by rg,
+      fun r h2 h3 h4 h5 ht2 => by
+        simp only [RegFile.get_set_of_ne, h2.symm, h3.symm, h4.symm, h5.symm, ht2.symm,
+          ne_eq, not_false_eq_true],
+      by simp only [comb4cExtractLeak, List.take, List.append_assoc, List.cons_append,
+        List.nil_append, BitVec.add_zero]⟩
   · rintro ⟨⟨d1, pc1⟩, tr1⟩ ⟨rfl, hdmem, ha2, ht2, hoth, htr1⟩
     exact byteStepCT_jr_done hretFd
       ((hoth .ra (by decide) (by decide) (by decide) (by decide) (by decide)).trans hra) hraEven
       ⟨rfl, hdmem, ha2, ht2, hoth, by
         dsimp only at htr1 ⊢
-        rw [htr1]; simp only [comb4cExtractLeak, List.take, List.append_assoc, List.cons_append,
+        rw [htr1]
+        simp only [comb4cExtractLeak, List.take, List.append_assoc, List.cons_append,
           List.nil_append]⟩
 
 end

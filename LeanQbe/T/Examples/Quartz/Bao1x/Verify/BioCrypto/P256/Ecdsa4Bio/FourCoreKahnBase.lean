@@ -133,7 +133,9 @@ theorem ecdsa4BioNatToWords32_length (n x : Nat) : (ecdsa4BioNatToWords32 n x).l
 theorem ecdsa4BioWordsVal_natToWords32 (n x : Nat) (hx : x < 2 ^ (32 * n)) :
     ecdsa4BioWordsVal (ecdsa4BioNatToWords32 n x) = x := by
   induction n generalizing x with
-  | zero => simp [ecdsa4BioNatToWords32, ecdsa4BioWordsVal]; omega
+  | zero =>
+    simp [ecdsa4BioNatToWords32, ecdsa4BioWordsVal]
+    omega
   | succ k ih =>
     simp only [ecdsa4BioNatToWords32, ecdsa4BioWordsVal, BitVec.toNat_ofNat]
     have hpow : 2 ^ (32 * (k + 1)) = 2 ^ 32 * 2 ^ (32 * k) := by
@@ -385,11 +387,14 @@ private theorem feedEcdsa4BioInputs_spec {inp : Ecdsa4BioInput} {bio0 : BioSyste
     (hf2.2.2.2.1.trans (hf1.2.2.2.1.trans hf0.2.2.2.1)).trans hR.2.2.2.2.1,
     (hf2.2.2.2.2.trans (hf1.2.2.2.2.trans hf0.2.2.2.2)).trans hR.2.2.2.2.2.1⟩
   · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 0).entries = inp.1
-    rw [h2.2.1 0 (by decide), h1.2.1 0 (by decide), h0.1, hE 0]; rfl
+    rw [h2.2.1 0 (by decide), h1.2.1 0 (by decide), h0.1, hE 0]
+    rfl
   · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 1).entries = inp.2.1
-    rw [h2.2.1 1 (by decide), h1.1, h0.2.1 1 (by decide), hE 1]; rfl
+    rw [h2.2.1 1 (by decide), h1.1, h0.2.1 1 (by decide), hE 1]
+    rfl
   · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 2).entries = inp.2.2
-    rw [h2.1, h1.2.1 2 (by decide), h0.2.1 2 (by decide), hE 2]; rfl
+    rw [h2.1, h1.2.1 2 (by decide), h0.2.1 2 (by decide), hE 2]
+    rfl
   · change ((hostPushFifoWords b2 2 inp.2.2).shared.fifos.get 3).entries = []
     rw [h2.2.1 3 (by decide), h1.2.1 3 (by decide), h0.2.1 3 (by decide), hE 3]
 

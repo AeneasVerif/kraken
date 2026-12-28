@@ -33,6 +33,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 
 @[expose] public section
 
+local macro "rg" : tactic =>
+  `(tactic| simp only [↓RegFile.get_set_same, ↓RegFile.get_set_of_ne, ↓RegFile.get_x0,
+    ne_eq, reduceCtorEq, not_false_eq_true, BitVec.zero_add])
+
 /-- Entry offset of `COMB_RUN_4C` on Core 0 (`0x089c`) and Core 1 (`0x08da`). -/
 def combRunBase (cid : CoreId) : Nat :=
   if cid.val = 0 then 0x89c else 0x8da
@@ -321,18 +325,11 @@ private theorem sep_foc_bc2 (S5 W3 Sl H1 H2 Lo Hi R : Mem 32 → Prop) :
   rw [Std.ExtHashMap.sep_comm_l H1 H2, Std.ExtHashMap.sep_comm_l W3 Sl,
     Std.ExtHashMap.sep_comm_l W3 H2]
 
-private noncomputable def combStep0HiPcs (cid : CoreId) : List (BitVec 32) :=
-  let b := combRunBase cid
+private noncomputable def combStep0HalfPcs (isHi : Bool) (cid : CoreId) : List (BitVec 32) :=
+  let b := combRunBase cid + cond isHi 0 0x16
   ([0x00, 0x04, 0x08, 0x0a]).map (fun d => BitVec.ofNat 32 (b + d)) ++
   fetchPcsOfLeak (comb4cExtractLeak (combExtBase cid) 0#32) ++
   ([0x0c, 0x0e, 0x10, 0x14]).map (fun d => BitVec.ofNat 32 (b + d)) ++
-  fetchPcsOfLeak (lut8CnegLeak (cnegLutBase cid) 0#32 0#32 0 0#32)
-
-private noncomputable def combStep0LoPcs (cid : CoreId) : List (BitVec 32) :=
-  let b := combRunBase cid
-  ([0x16, 0x1a, 0x1e, 0x20]).map (fun d => BitVec.ofNat 32 (b + d)) ++
-  fetchPcsOfLeak (comb4cExtractLeak (combExtBase cid) 0#32) ++
-  ([0x22, 0x24, 0x26, 0x2a]).map (fun d => BitVec.ofNat 32 (b + d)) ++
   fetchPcsOfLeak (lut8CnegLeak (cnegLutBase cid) 0#32 0#32 0 0#32)
 
 private noncomputable def combStep0MmPcs (cid : CoreId) : List (BitVec 32) :=
@@ -341,28 +338,35 @@ private noncomputable def combStep0MmPcs (cid : CoreId) : List (BitVec 32) :=
   runBcPcs cid bcMmaddOps ++
   ([0x32, 0x34]).map (fun d => BitVec.ofNat 32 (b + d))
 
-private theorem comb_step0_hi {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
+private theorem comb_step0_half (isHi : Bool) {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
     {c₀ : BioCoreState} {sh₀ : BioSharedState} {ks₀ : MachineState 32}
     {sp w0 w1 jOld st0 st1 st2 st3 st4 : BitVec 32}
     {s : Fin 8 → List (BitVec 32)}
     {tblLo tblHi : Fin 8 → List (BitVec 32) × List (BitVec 32)} {R : Mem 32 → Prop}
     (hrel₀ : BioKrakenRelScratch cid (c01TextBytes cid) 0#32 c₀ sh₀ ks₀)
     (hlocal₀ : BioLocalSramDom ks₀.data.dmem)
-    (hpc₀ : ks₀.pc = pcAt 0#32 (combRunBase cid))
-    (hsWf : Slots8Wf s) (hHiWf : CombTblWf tblHi)
+    (hpc₀ : ks₀.pc = pcAt 0#32 (combRunBase cid + cond isHi 0 0x16))
+    (hsWf : Slots8Wf s) (hTblWf : CombTblWf (cond isHi tblHi tblLo))
     (hsp : ks₀.data.regs.get .sp = sp) (halSp : isAligned .W32 sp = true)
     (hmem : CombRunMem cid sp st0 st1 st2 st3 st4 w0 w1 jOld s tblLo tblHi R ks₀.data.dmem) :
+    let e := comb4cExtractSpec w0 w1 (cond isHi 15#32 7#32)
+    let p := cond isHi tblHi tblLo ⟨e.1.toNat, comb4cExtractSpec_idx_lt w0 w1 _⟩
+    let sNext := slotsSet2 s (cond isHi 0 4) (cond isHi 1 5)
+      p.1 (feCnegPWords p.2 (e.2.getLsbD 0))
     ∃ (c' : BioCoreState) (sh' : BioSharedState) (ks' : MachineState 32),
-      (∀ clks : List (BitVec 30), clks.length = (combStep0HiPcs cid).length →
-        CoreIoExec cid c₀ sh₀ clks c' sh' [] (combStep0HiPcs cid)) ∧
+      (∀ clks : List (BitVec 30), clks.length = (combStep0HalfPcs isHi cid).length →
+        CoreIoExec cid c₀ sh₀ clks c' sh' [] (combStep0HalfPcs isHi cid)) ∧
       BioKrakenRelScratch cid (c01TextBytes cid) 0#32 c' sh' ks' ∧
-      ks'.pc = pcAt 0#32 (combRunBase cid + 0x16) ∧
-      CombRunMem cid sp st0 st1 st2 st3 st4 w0 w1 jOld (comb4cStep0Hi tblHi w0 w1 s)
-        tblLo tblHi R ks'.data.dmem ∧
+      ks'.pc = pcAt 0#32 (combRunBase cid + cond isHi 0x16 0x2c) ∧
+      CombRunMem cid sp st0 st1 st2 st3 st4 w0 w1 jOld sNext tblLo tblHi R ks'.data.dmem ∧
       ks'.data.regs.get .sp = sp ∧ sh'.fifos = sh₀.fifos ∧
       (∀ addr : BitVec 32, addr ∈ ks'.data.dmem ↔ addr ∈ ks₀.data.dmem) ∧
       bioOffDmemPreserved cid ks₀.data.dmem sh₀ sh' := by
-  let b := combRunBase cid
+  let b := combRunBase cid + cond isHi 0 0x16
+  let jVal : BitVec 32 := cond isHi 15#32 7#32
+  let dst : BitVec 32 := cond isHi sp (sp + 128#32)
+  let tblAddr : BitVec 32 := cond isHi (tblHiAddr cid) (tblLoAddr cid)
+  let tbl := cond isHi tblHi tblLo
   let w0A := sp + BitVec.ofNat 32 (combW0Off cid)
   let w1A := sp + BitVec.ofNat 32 (combW0Off cid + 4)
   let jA := sp + BitVec.ofNat 32 (combJOff cid)
@@ -374,7 +378,7 @@ private theorem comb_step0_hi {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
       BitVec.ofNat 32 (combW0Off cid) := by rcases hcid with rfl | rfl <;> decide +kernel
   have hw1Imm : (Int64.ofNat (combW0Off cid + 4)).toBitVec.setWidth 32 =
       BitVec.ofNat 32 (combW0Off cid + 4) := by rcases hcid with rfl | rfl <;> decide +kernel
-  obtain ⟨hc1, hfd1, hc2, hfd2, _⟩ := c01_combRun_checks hcid
+  obtain ⟨hc1, hfd1, hc2, hfd2, hc3, hfd3, hc4, hfd4, _⟩ := c01_combRun_checks hcid
   let L1 : LeakTrace 32 :=
     [.fetch (BitVec.ofNat 32 b) 4, .load w0A .W32, .fetch (BitVec.ofNat 32 (b + 4)) 4,
      .load w1A .W32, .fetch (BitVec.ofNat 32 (b + 8)) 2,
@@ -383,10 +387,14 @@ private theorem comb_step0_hi {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
     step_pure_ev (L := L1) (pcs := ([0x00, 0x04, 0x08, 0x0a]).map fun d => BitVec.ofNat 32 (b + d))
       (P := fun ks => ks.pc = pcAt (combExtBase cid) 0 ∧ ks.data.dmem = ks₀.data.dmem ∧
         ks.data.regs.get .a0 = w0 ∧ ks.data.regs.get .a1 = w1 ∧
-        ks.data.regs.get .a2 = 15#32 ∧ ks.data.regs.get .sp = sp ∧
+        ks.data.regs.get .a2 = jVal ∧ ks.data.regs.get .sp = sp ∧
         ks.data.regs.get .ra = BitVec.ofNat 32 (b + 0x0c))
-      hrel₀ hlocal₀ (by
-        simp [L1, fetchPcsOfLeak]) (combRun_pure_sub hcid _ (by decide)) (by
+      hrel₀ hlocal₀ (by simp [L1, fetchPcsOfLeak])
+      (by
+        cases isHi
+        · simpa only [b, cond, Nat.add_assoc, List.map_cons, List.map_nil] using
+            combRun_pure_sub hcid [0x16, 0x1a, 0x1e, 0x20] (by decide)
+        · exact combRun_pure_sub hcid [0x00, 0x04, 0x08, 0x0a] (by decide)) (by
         rcases hks0 : ks₀ with ⟨⟨rf0, dm0, csrs0⟩, pc0⟩
         rw [hks0] at hpc₀ hsp hmem
         dsimp only at hpc₀ hsp hmem
@@ -394,127 +402,138 @@ private theorem comb_step0_hi {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         have hS : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c01TextBytes cid) 0#32)
             (fun st => st.ms.pc = pcAt 0#32 (b + 10) ∧ st.ms.data.dmem = dm0 ∧
               st.ms.data.regs.get .a0 = w0 ∧ st.ms.data.regs.get .a1 = w1 ∧
-              st.ms.data.regs.get .a2 = 15#32 ∧ st.ms.data.regs.get .sp = sp ∧
+              st.ms.data.regs.get .a2 = jVal ∧ st.ms.data.regs.get .sp = sp ∧
               st.leak = [.fetch (BitVec.ofNat 32 b) 4, .load w0A .W32,
                 .fetch (BitVec.ofNat 32 (b + 4)) 4, .load w1A .W32,
                 .fetch (BitVec.ofNat 32 (b + 8)) 2])
-            ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0#32 b⟩, []⟩ :=
-          straightLineBlock_sound (cfg := Config.rv32imc) hc1 (by
-            unfold CombRunMem at hmem
-            rw [sep_w01j] at hmem
-            refine sl_lw (a := w0A) (v := w0) (R := _)
-              (by rw [hsp, hw0Imm]) hmem halW0 fun r1 hr1 => ?_
-            refine sl_lw (a := w1A) (v := w1) (R := _)
-              (by rw [hr1, RegFile.get_set_of_ne _ (by decide), hsp, hw1Imm])
-              (by rwa [Std.ExtHashMap.sep_comm_l] at hmem) halW1 fun r2 hr2 => ?_
-            refine sl_addi (v := 15#32) (by rw [RegFile.get_x0]; rfl) fun r3 hr3 => ?_
-            refine ⟨by congr 1, rfl,
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide)],
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_same _ (by decide)],
-              by rw [hr3, RegFile.get_set_same _ (by decide)],
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_of_ne _ (by decide), hsp],
-              by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
+            ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0#32 b⟩, []⟩ := by
+          unfold CombRunMem at hmem
+          rw [sep_w01j] at hmem
+          cases isHi
+          · exact straightLineBlock_sound (cfg := Config.rv32imc) hc3 (by
+              refine sl_lw (a := w0A) (v := w0) (R := _) (by rw [hsp, hw0Imm]) hmem halW0 ?_
+              rintro _ rfl
+              refine sl_lw (a := w1A) (v := w1) (R := _) (by rg; rw [hsp, hw1Imm])
+                (by rwa [Std.ExtHashMap.sep_comm_l] at hmem) halW1 ?_
+              rintro _ rfl
+              refine sl_addi (v := 7#32) (by rg; rfl) ?_
+              rintro _ rfl
+              exact ⟨by congr 1, rfl, by rg, by rg, by rg; rfl, by rg; exact hsp,
+                by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
+          · exact straightLineBlock_sound (cfg := Config.rv32imc) hc1 (by
+              refine sl_lw (a := w0A) (v := w0) (R := _) (by rw [hsp, hw0Imm]) hmem halW0 ?_
+              rintro _ rfl
+              refine sl_lw (a := w1A) (v := w1) (R := _) (by rg; rw [hsp, hw1Imm])
+                (by rwa [Std.ExtHashMap.sep_comm_l] at hmem) halW1 ?_
+              rintro _ rfl
+              refine sl_addi (v := 15#32) (by rg; rfl) ?_
+              rintro _ rfl
+              exact ⟨by congr 1, rfl, by rg, by rg, by rg; rfl, by rg; exact hsp,
+                by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
         refine eventually_trans _ _ _ _ hS fun st ⟨hp, hdm, ha0, ha1, ha2, hsp', hl⟩ => ?_
         rcases st with ⟨⟨⟨rf1, dm1, csrs1⟩, pc1⟩, tr1⟩
         dsimp only at hp hdm ha0 ha1 ha2 hsp' hl
         rw [hp, hdm, hl]
-        refine byteStepCT_jal_step (tgtOff := (combExtBase cid).toNat) hfd1
-          (by rcases hcid with rfl | rfl <;> decide +kernel)
+        refine byteStepCT_jal_step (tgtOff := (combExtBase cid).toNat)
+          (imm := cond isHi (if cid.val = 0 then -438 else -304)
+            (if cid.val = 0 then -460 else -326))
+          (by cases isHi; exact hfd3; exact hfd1)
+          (by cases isHi <;> rcases hcid with rfl | rfl <;> decide +kernel)
           (by rcases hcid with rfl | rfl <;> decide +kernel) ?_
-        refine .done _ ⟨⟨by
-            dsimp only; unfold pcAt
+        exact .done _ ⟨⟨by
+            dsimp only
+            unfold pcAt
             rw [BitVec.zero_add, BitVec.add_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq], rfl,
-          by rw [RegFile.get_set_of_ne _ (by decide), ha0],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha1],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha2],
-          by rw [RegFile.get_set_of_ne _ (by decide), hsp'],
-          by rw [RegFile.get_set_same _ (by decide)]; rcases hcid with rfl |
-            rfl <;> decide +kernel⟩,
+          by rg; exact ha0, by rg; exact ha1, by rg; exact ha2, by rg; exact hsp', by rg⟩,
           by simp [L1, b, BitVec.zero_add]⟩)
   rcases hP1 with ⟨hpc1, hdm1, ha01, ha11, ha21, hsp1, hra1⟩
   have hloc1 : BioLocalSramDom ks1.data.dmem := bioLocalSramDom_of_iff hlocal₀ hdom1
   obtain ⟨c2, sh2, ks2, hE2, hrel2, hpc2, hdm2, ha22_0, ht22_0, hoth2, hoff2⟩ :=
-    c01_comb4c_extract_io hrel1 hloc1 hpc1 hra1 (by rcases hcid with rfl | rfl <;> decide)
-  have ha22 : ks2.data.regs.get .a2 = (comb4cExtractSpec w0 w1 15#32).1 := by
+    c01_comb4c_extract_io hrel1 hloc1 hpc1 hra1
+      (by cases isHi <;> rcases hcid with rfl | rfl <;> decide)
+  have ha22 : ks2.data.regs.get .a2 = (comb4cExtractSpec w0 w1 jVal).1 := by
     simpa only [comb4cExtractSpec, ha01, ha11, ha21] using ha22_0
-  have ht22 : ks2.data.regs.get .t2 = (comb4cExtractSpec w0 w1 15#32).2 := by
+  have ht22 : ks2.data.regs.get .t2 = (comb4cExtractSpec w0 w1 jVal).2 := by
     simpa only [comb4cExtractSpec, ha01, ha11, ha21] using ht22_0
   have hsp2 : ks2.data.regs.get .sp = sp :=
     (hoth2 .sp (by decide) (by decide) (by decide) (by decide) (by decide)).trans hsp1
   have hdom2 : ∀ a, a ∈ ks2.data.dmem ↔ a ∈ ks1.data.dmem := fun _ => by rw [hdm2]
   have hfif2 : sh2.fifos = sh1.fifos :=
     (hE2 (List.replicate _ 0#30) (List.length_replicate ..)).comm_eq.1
-  have hHiImmEq : 0x1000#32 + (tblHiImm cid).toBitVec.setWidth 32 = tblHiAddr cid := by
-    rcases hcid with rfl | rfl <;> decide +kernel
+  have hImmEq : 0x1000#32 + (cond isHi (tblHiImm cid) (tblLoImm cid)).toBitVec.setWidth 32 =
+      tblAddr := by cases isHi <;> rcases hcid with rfl | rfl <;> decide +kernel
   let L3 : LeakTrace 32 :=
     [.fetch (BitVec.ofNat 32 (b + 0x0c)) 2, .fetch (BitVec.ofNat 32 (b + 0x0e)) 2,
      .fetch (BitVec.ofNat 32 (b + 0x10)) 4, .fetch (BitVec.ofNat 32 (b + 0x14)) 2, .jump]
   obtain ⟨c3, sh3, ks3, hE3, hrel3, hP3, hdom3, hoff3, hfif3⟩ :=
     step_pure_ev (L := L3) (pcs := ([0x0c, 0x0e, 0x10, 0x14]).map fun d => BitVec.ofNat 32 (b + d))
       (P := fun ks => ks.pc = pcAt (cnegLutBase cid) 84 ∧ ks.data.dmem = ks2.data.dmem ∧
-        ks.data.regs.get .a0 = sp ∧ ks.data.regs.get .a1 = tblHiAddr cid ∧
-        ks.data.regs.get .a2 = (comb4cExtractSpec w0 w1 15#32).1 ∧
-        ks.data.regs.get .t2 = (comb4cExtractSpec w0 w1 15#32).2 ∧
+        ks.data.regs.get .a0 = dst ∧ ks.data.regs.get .a1 = tblAddr ∧
+        ks.data.regs.get .a2 = (comb4cExtractSpec w0 w1 jVal).1 ∧
+        ks.data.regs.get .t2 = (comb4cExtractSpec w0 w1 jVal).2 ∧
         ks.data.regs.get .sp = sp ∧ ks.data.regs.get .ra = BitVec.ofNat 32 (b + 0x16))
       hrel2 (bioLocalSramDom_of_iff hloc1 hdom2) (by simp [L3, fetchPcsOfLeak])
-      (combRun_pure_sub hcid _ (by decide)) (by
+      (by
+        cases isHi
+        · simpa only [b, cond, Nat.add_assoc, List.map_cons, List.map_nil] using
+            combRun_pure_sub hcid [0x22, 0x24, 0x26, 0x2a] (by decide)
+        · exact combRun_pure_sub hcid [0x0c, 0x0e, 0x10, 0x14] (by decide)) (by
         rcases hks2 : ks2 with ⟨⟨rf2, dm2, csrs2⟩, pc2⟩
         rw [hks2] at hpc2 ha22 ht22 hsp2
         dsimp only at hpc2 ha22 ht22 hsp2
-        have hpc2' : pc2 = pcAt 0#32 (b + 0x0c) := by rw [hpc2]; unfold pcAt; rw [BitVec.zero_add]
+        have hpc2' : pc2 = pcAt 0#32 (b + 0x0c) := by
+          rw [hpc2]
+          unfold pcAt
+          rw [BitVec.zero_add]
         rw [hpc2']
         have hS : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c01TextBytes cid) 0#32)
             (fun st => st.ms.pc = pcAt 0#32 (b + 0x14) ∧ st.ms.data.dmem = dm2 ∧
-              st.ms.data.regs.get .a0 = sp ∧ st.ms.data.regs.get .a1 = tblHiAddr cid ∧
-              st.ms.data.regs.get .a2 = (comb4cExtractSpec w0 w1 15#32).1 ∧
-              st.ms.data.regs.get .t2 = (comb4cExtractSpec w0 w1 15#32).2 ∧
+              st.ms.data.regs.get .a0 = dst ∧ st.ms.data.regs.get .a1 = tblAddr ∧
+              st.ms.data.regs.get .a2 = (comb4cExtractSpec w0 w1 jVal).1 ∧
+              st.ms.data.regs.get .t2 = (comb4cExtractSpec w0 w1 jVal).2 ∧
               st.ms.data.regs.get .sp = sp ∧
               st.leak = [.fetch (BitVec.ofNat 32 (b + 0x0c)) 2,
                 .fetch (BitVec.ofNat 32 (b + 0x0e)) 2, .fetch (BitVec.ofNat 32 (b + 0x10)) 4])
-            ⟨⟨⟨rf2, dm2, csrs2⟩, pcAt 0#32 (b + 0x0c)⟩, []⟩ :=
-          straightLineBlock_sound (cfg := Config.rv32imc) hc2 (by
-            refine sl_add (v := sp) (by rw [RegFile.get_x0, hsp2, BitVec.zero_add]) fun r1 hr1 => ?_
-            refine sl_lui (v := 0x1000#32) (by decide) fun r2 hr2 => ?_
-            refine sl_addi (v := tblHiAddr cid) (by
-              rw [hr2, RegFile.get_set_same _ (by decide)]; exact hHiImmEq) fun r3 hr3 => ?_
-            refine ⟨by congr 1, rfl,
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide)],
-              by rw [hr3, RegFile.get_set_same _ (by decide)],
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), ha22],
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), ht22],
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp2],
-              by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
+            ⟨⟨⟨rf2, dm2, csrs2⟩, pcAt 0#32 (b + 0x0c)⟩, []⟩ := by
+          cases isHi
+          · exact straightLineBlock_sound (cfg := Config.rv32imc) hc4 (by
+              refine sl_addi (v := sp + 128#32) (by rw [hsp2]; rfl) ?_
+              rintro _ rfl
+              refine sl_lui (v := 0x1000#32) (by decide) ?_
+              rintro _ rfl
+              refine sl_addi (v := tblLoAddr cid) (by rg; exact hImmEq) ?_
+              rintro _ rfl
+              exact ⟨by congr 1, rfl, by rg; rfl, by rg; rfl, by rg; exact ha22, by rg; exact ht22,
+                by rg; exact hsp2, by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
+          · exact straightLineBlock_sound (cfg := Config.rv32imc) hc2 (by
+              refine sl_add (v := sp) (by rg; exact hsp2) ?_
+              rintro _ rfl
+              refine sl_lui (v := 0x1000#32) (by decide) ?_
+              rintro _ rfl
+              refine sl_addi (v := tblHiAddr cid) (by rg; exact hImmEq) ?_
+              rintro _ rfl
+              exact ⟨by congr 1, rfl, by rg; rfl, by rg; rfl, by rg; exact ha22, by rg; exact ht22,
+                by rg; exact hsp2, by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
         refine eventually_trans _ _ _ _ hS fun st ⟨hp, hdm, ha0, ha1, ha2, ht2, hsp', hl⟩ => ?_
         rcases st with ⟨⟨⟨rf3, dm3, csrs3⟩, pc3⟩, tr3⟩
         dsimp only at hp hdm ha0 ha1 ha2 ht2 hsp' hl
         rw [hp, hdm, hl]
-        refine byteStepCT_jal_step (tgtOff := (cnegLutBase cid).toNat + 84) hfd2
-          (by rcases hcid with rfl | rfl <;> decide +kernel)
+        refine byteStepCT_jal_step (tgtOff := (cnegLutBase cid).toNat + 84)
+          (imm := cond isHi (if cid.val = 0 then -568 else -670)
+            (if cid.val = 0 then -590 else -692))
+          (by cases isHi; exact hfd4; exact hfd2)
+          (by cases isHi <;> rcases hcid with rfl | rfl <;> decide +kernel)
           (by rcases hcid with rfl | rfl <;> decide +kernel) ?_
-        refine .done _ ⟨⟨by dsimp only; unfold pcAt; rw [BitVec.zero_add]; congr 2, rfl,
-          by rw [RegFile.get_set_of_ne _ (by decide), ha0],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha1],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha2],
-          by rw [RegFile.get_set_of_ne _ (by decide), ht2],
-          by rw [RegFile.get_set_of_ne _ (by decide), hsp'],
-          by rw [RegFile.get_set_same _ (by decide)]; rcases hcid with rfl |
-            rfl <;> decide +kernel⟩,
+        exact .done _ ⟨⟨by dsimp only; unfold pcAt; rw [BitVec.zero_add]; congr 2, rfl,
+          by rg; exact ha0, by rg; exact ha1, by rg; exact ha2, by rg; exact ht2,
+          by rg; exact hsp', by rg⟩,
           by simp [L3, b, BitVec.zero_add]⟩)
   rcases hP3 with ⟨hpc3, hdm3, ha03, ha13, ha23, ht23, hsp3, hra3⟩
-  let eH := comb4cExtractSpec w0 w1 15#32
-  let iH : Fin 8 := ⟨eH.1.toNat, comb4cExtractSpec_idx_lt w0 w1 15#32⟩
-  let s1 := comb4cStep0Hi tblHi w0 w1 s
-  obtain ⟨TRestH, hTFocH⟩ := combTblAt_focus (tblHiAddr cid) tblHi iH
+  let e := comb4cExtractSpec w0 w1 jVal
+  let i : Fin 8 := ⟨e.1.toNat, comb4cExtractSpec_idx_lt w0 w1 jVal⟩
+  let s1 := slotsSet2 s (cond isHi 0 4) (cond isHi 1 5)
+    (tbl i).1 (feCnegPWords (tbl i).2 (e.2.getLsbD 0))
+  obtain ⟨TRest, hTFoc⟩ := combTblAt_focus tblAddr tbl i
   let StkAll : Mem 32 → Prop :=
     (Eq ((UInt32.ofBitVec st0).At (sp + (-20#32))) ⋆
      Eq ((UInt32.ofBitVec st1).At (sp + (-16#32))) ⋆
@@ -523,48 +542,75 @@ private theorem comb_step0_hi {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
      Eq ((UInt32.ofBitVec st4).At (sp + (-4#32)))) ⋆
     (Eq ((UInt32.ofBitVec w0).At w0A) ⋆ Eq ((UInt32.ofBitVec w1).At w1A) ⋆
      Eq ((UInt32.ofBitVec jOld).At jA))
-  let SRest01 : Mem 32 → Prop :=
-    WordsAt (slotAddr sp 2) (s 2) ⋆ WordsAt (slotAddr sp 3) (s 3) ⋆
-    WordsAt (slotAddr sp 4) (s 4) ⋆ WordsAt (slotAddr sp 5) (s 5) ⋆
-    WordsAt (slotAddr sp 6) (s 6) ⋆ WordsAt (slotAddr sp 7) (s 7)
+  let SRest : Mem 32 → Prop := cond isHi
+    (WordsAt (slotAddr sp 2) (s 2) ⋆ WordsAt (slotAddr sp 3) (s 3) ⋆
+     WordsAt (slotAddr sp 4) (s 4) ⋆ WordsAt (slotAddr sp 5) (s 5) ⋆
+     WordsAt (slotAddr sp 6) (s 6) ⋆ WordsAt (slotAddr sp 7) (s 7))
+    (WordsAt (slotAddr sp 0) (s 0) ⋆ WordsAt (slotAddr sp 1) (s 1) ⋆
+     WordsAt (slotAddr sp 2) (s 2) ⋆ WordsAt (slotAddr sp 3) (s 3) ⋆
+     WordsAt (slotAddr sp 6) (s 6) ⋆ WordsAt (slotAddr sp 7) (s 7))
+  let RFrame : Mem 32 → Prop :=
+    StkAll ⋆ SRest ⋆ HalfsAt (bcDblAddr cid) (bcDblOps ++ [0xFFFF#16]) ⋆
+    HalfsAt (bcMmaddAddr cid) (bcMmaddOps ++ [0xFFFF#16]) ⋆
+    cond isHi (CombTblAt (tblLoAddr cid) tblLo ⋆ TRest ⋆ R)
+      (TRest ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R)
   have hmem3F : ks3.data.dmem =⋆
-      WordsAt sp (s 0) ⋆ WordsAt (sp + 32#32) (s 1) ⋆
-      WordsAt (tblHiAddr cid + BitVec.ofNat 32 (64 * eH.1.toNat)) (tblHi iH).1 ⋆
-      WordsAt (tblHiAddr cid + BitVec.ofNat 32 (64 * eH.1.toNat) + 32#32) (tblHi iH).2 ⋆
-      (StkAll ⋆ SRest01 ⋆ HalfsAt (bcDblAddr cid) (bcDblOps ++ [0xFFFF#16]) ⋆
-       HalfsAt (bcMmaddAddr cid) (bcMmaddOps ++ [0xFFFF#16]) ⋆
-       CombTblAt (tblLoAddr cid) tblLo ⋆ TRestH ⋆ R) := by
+      WordsAt dst (s (cond isHi 0 4)) ⋆
+      WordsAt (dst + 32#32) (s (cond isHi 1 5)) ⋆
+      WordsAt (tblAddr + BitVec.ofNat 32 (64 * e.1.toNat)) (tbl i).1 ⋆
+      WordsAt (tblAddr + BitVec.ofNat 32 (64 * e.1.toNat) + 32#32) (tbl i).2 ⋆ RFrame := by
     rw [hdm3, hdm2, hdm1]
-    have h01 : Slots8At sp s = (WordsAt sp (s 0) ⋆ WordsAt (sp + 32#32) (s 1) ⋆ SRest01) := by
-      rw [slots8At_focus01 sp s]; simp only [SRest01, Std.ExtHashMap.sep_assoc]
     unfold CombRunMem at hmem
     change (StkAll ⋆ Slots8At sp s ⋆ HalfsAt (bcDblAddr cid) (bcDblOps ++ [0xFFFF#16]) ⋆
       HalfsAt (bcMmaddAddr cid) (bcMmaddOps ++ [0xFFFF#16]) ⋆
       CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) ks₀.data.dmem at hmem
-    rw [h01, hTFocH, sep_foc_lut_hi] at hmem
-    exact hmem
+    cases isHi
+    · dsimp only [dst, tblAddr, tbl, RFrame, cond] at hTFoc ⊢
+      have h45 : Slots8At sp s =
+          (WordsAt (sp + 128#32) (s 4) ⋆ WordsAt (sp + 128#32 + 32#32) (s 5) ⋆ SRest) := by
+        rw [slots8At_focus45 sp s]
+        simp only [SRest, cond, Std.ExtHashMap.sep_assoc]
+      rw [h45, hTFoc, sep_foc_lut_lo] at hmem
+      simpa only [Std.ExtHashMap.sep_assoc] using hmem
+    · dsimp only [dst, tblAddr, tbl, RFrame, cond] at hTFoc ⊢
+      have h01 : Slots8At sp s = (WordsAt sp (s 0) ⋆ WordsAt (sp + 32#32) (s 1) ⋆ SRest) := by
+        rw [slots8At_focus01 sp s]
+        simp only [SRest, cond, Std.ExtHashMap.sep_assoc]
+      rw [h01, hTFoc, sep_foc_lut_hi] at hmem
+      simpa only [Std.ExtHashMap.sep_assoc] using hmem
   have hloc3 : BioLocalSramDom ks3.data.dmem :=
     bioLocalSramDom_of_iff (bioLocalSramDom_of_iff hloc1 hdom2) hdom3
   obtain ⟨c4, sh4, ks4, hE4, hrel4, hpc4, hmem4, _, hoth4, hdom4, hoff4⟩ :=
-    c01_lut8_cneg_io hrel3 hloc3 hpc3 (comb4cExtractSpec_idx_lt w0 w1 15#32) (hsWf 0) (hsWf 1)
-      (hHiWf iH).1 (hHiWf iH).2 ha03 ha13
-      (by rw [ha23, BitVec.ofNat_toNat, BitVec.setWidth_eq]) ht23 hra3 halSp
-      (by rcases hcid with rfl | rfl <;> decide)
-      (by rcases hcid with rfl | rfl <;> decide) hmem3F
-  have hmem4' : CombRunMem cid sp st0 st1 st2 st3 st4 w0 w1 jOld s1 tblLo tblHi R ks4.data.dmem :=
-    by
+    c01_lut8_cneg_io hrel3 hloc3 hpc3 (comb4cExtractSpec_idx_lt w0 w1 jVal)
+      (hsWf (cond isHi 0 4)) (hsWf (cond isHi 1 5))
+      (hTblWf i).1 (hTblWf i).2 ha03 ha13
+      (by rw [ha23, BitVec.ofNat_toNat, BitVec.setWidth_eq]) ht23 hra3
+      (by cases isHi; exact isAligned_w32_add halSp 128 (by decide); exact halSp)
+      (by cases isHi <;> rcases hcid with rfl | rfl <;> decide)
+      (by cases isHi <;> rcases hcid with rfl | rfl <;> decide) hmem3F
+  have hmem4' :
+    CombRunMem cid sp st0 st1 st2 st3 st4 w0 w1 jOld s1 tblLo tblHi R ks4.data.dmem := by
     unfold CombRunMem
     change (StkAll ⋆ Slots8At sp s1 ⋆ HalfsAt (bcDblAddr cid) (bcDblOps ++ [0xFFFF#16]) ⋆
       HalfsAt (bcMmaddAddr cid) (bcMmaddOps ++ [0xFFFF#16]) ⋆
       CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) ks4.data.dmem
-    have h01' : Slots8At sp s1 =
-        (WordsAt sp (tblHi iH).1 ⋆
-         WordsAt (sp + 32#32) (feCnegPWords (tblHi iH).2 (eH.2.getLsbD 0)) ⋆ SRest01) := by
-      rw [slots8At_focus01 sp s1]
-      dsimp only [s1, comb4cStep0Hi, slotsSet2, slotsSet, SRest01, eH, iH]
-      simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-    rw [h01', hTFocH, sep_foc_lut_hi]
-    exact hmem4
+    cases isHi
+    · dsimp only [dst, tblAddr, tbl, RFrame, cond] at hTFoc hmem4 ⊢
+      have h45' : Slots8At sp s1 = (WordsAt (sp + 128#32) (tblLo i).1 ⋆
+          WordsAt (sp + 128#32 + 32#32) (feCnegPWords (tblLo i).2 (e.2.getLsbD 0)) ⋆ SRest) := by
+        rw [slots8At_focus45 sp s1]
+        dsimp only [s1, tbl, slotsSet2, slotsSet, SRest]
+        simp only [cond, Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
+      rw [h45', hTFoc, sep_foc_lut_lo]
+      simpa only [Std.ExtHashMap.sep_assoc] using hmem4
+    · dsimp only [dst, tblAddr, tbl, RFrame, cond] at hTFoc hmem4 ⊢
+      have h01' : Slots8At sp s1 = (WordsAt sp (tblHi i).1 ⋆
+          WordsAt (sp + 32#32) (feCnegPWords (tblHi i).2 (e.2.getLsbD 0)) ⋆ SRest) := by
+        rw [slots8At_focus01 sp s1]
+        dsimp only [s1, tbl, slotsSet2, slotsSet, SRest]
+        simp only [cond, Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
+      rw [h01', hTFoc, sep_foc_lut_hi]
+      simpa only [Std.ExtHashMap.sep_assoc] using hmem4
   have hsp4 : ks4.data.regs.get .sp = sp :=
     (hoth4 .sp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       (by decide)).trans hsp3
@@ -576,270 +622,19 @@ private theorem comb_step0_hi {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
       (fetchPcsOfLeak (comb4cExtractLeak (combExtBase cid) 0#32) ++
         ((([0x0c, 0x0e, 0x10, 0x14]).map fun d => BitVec.ofNat 32 (b + d)) ++
           fetchPcsOfLeak (lut8CnegLeak (cnegLutBase cid) 0#32 0#32 0 0#32))) =
-      combStep0HiPcs cid := by
-    unfold combStep0HiPcs; simp only [b, List.append_assoc]
+      combStep0HalfPcs isHi cid := by
+    unfold combStep0HalfPcs
+    simp only [b, List.append_assoc]
   have hd12 : ∀ a, a ∈ ks2.data.dmem ↔ a ∈ ks₀.data.dmem := fun a => (hdom2 a).trans (hdom1 a)
   have hd13 : ∀ a, a ∈ ks3.data.dmem ↔ a ∈ ks₀.data.dmem := fun a => (hdom3 a).trans (hd12 a)
   have hf12 : sh2.filter = sh₀.filter := (c01_flt hE2).trans (c01_flt hE1)
   have hf13 : sh3.filter = sh₀.filter := (c01_flt hE3).trans hf12
   exact ⟨c4, sh4, ks4, fun clks hl => hPcs ▸ hEall clks (hPcs.symm ▸ hl), hrel4,
-    by rw [hpc4]; unfold pcAt; rw [BitVec.zero_add], hmem4', hsp4,
+    by rw [hpc4]; unfold pcAt; rw [BitVec.zero_add]; cases isHi <;> rfl, hmem4', hsp4,
     by rw [hfif4, hfif3, hfif2, hfif1], fun a => (hdom4 a).trans (hd13 a),
     bioOffDmemPreserved_trans hd13 hf13
       (bioOffDmemPreserved_trans hd12 hf12
         (bioOffDmemPreserved_trans hdom1 (c01_flt hE1) hoff1 hoff2) hoff3) hoff4⟩
-
-private theorem comb_step0_lo {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
-    {c₀ : BioCoreState} {sh₀ : BioSharedState} {ks₀ : MachineState 32}
-    {sp w0 w1 jOld st0 st1 st2 st3 st4 : BitVec 32}
-    {s : Fin 8 → List (BitVec 32)}
-    {tblLo tblHi : Fin 8 → List (BitVec 32) × List (BitVec 32)} {R : Mem 32 → Prop}
-    (hrel₀ : BioKrakenRelScratch cid (c01TextBytes cid) 0#32 c₀ sh₀ ks₀)
-    (hlocal₀ : BioLocalSramDom ks₀.data.dmem)
-    (hpc₀ : ks₀.pc = pcAt 0#32 (combRunBase cid + 0x16))
-    (hsWf : Slots8Wf s) (hLoWf : CombTblWf tblLo)
-    (hsp : ks₀.data.regs.get .sp = sp) (halSp : isAligned .W32 sp = true)
-    (hmem : CombRunMem cid sp st0 st1 st2 st3 st4 w0 w1 jOld s tblLo tblHi R ks₀.data.dmem) :
-    let eL := comb4cExtractSpec w0 w1 7#32
-    let pL := tblLo ⟨eL.1.toNat, comb4cExtractSpec_idx_lt w0 w1 7#32⟩
-    let sNext := slotsSet2 s 4 5 pL.1 (feCnegPWords pL.2 (eL.2.getLsbD 0))
-    ∃ (c' : BioCoreState) (sh' : BioSharedState) (ks' : MachineState 32),
-      (∀ clks : List (BitVec 30), clks.length = (combStep0LoPcs cid).length →
-        CoreIoExec cid c₀ sh₀ clks c' sh' [] (combStep0LoPcs cid)) ∧
-      BioKrakenRelScratch cid (c01TextBytes cid) 0#32 c' sh' ks' ∧
-      ks'.pc = pcAt 0#32 (combRunBase cid + 0x2c) ∧
-      CombRunMem cid sp st0 st1 st2 st3 st4 w0 w1 jOld sNext tblLo tblHi R ks'.data.dmem ∧
-      ks'.data.regs.get .sp = sp ∧ sh'.fifos = sh₀.fifos ∧
-      (∀ addr : BitVec 32, addr ∈ ks'.data.dmem ↔ addr ∈ ks₀.data.dmem) ∧
-      bioOffDmemPreserved cid ks₀.data.dmem sh₀ sh' := by
-  let b := combRunBase cid
-  let w0A := sp + BitVec.ofNat 32 (combW0Off cid)
-  let w1A := sp + BitVec.ofNat 32 (combW0Off cid + 4)
-  let jA := sp + BitVec.ofNat 32 (combJOff cid)
-  have halW0 : isAligned .W32 w0A = true :=
-    isAligned_w32_add halSp (combW0Off cid) (by rcases hcid with rfl | rfl <;> decide)
-  have halW1 : isAligned .W32 w1A = true :=
-    isAligned_w32_add halSp (combW0Off cid + 4) (by rcases hcid with rfl | rfl <;> decide)
-  have hw0Imm : (Int64.ofNat (combW0Off cid)).toBitVec.setWidth 32 =
-      BitVec.ofNat 32 (combW0Off cid) := by rcases hcid with rfl | rfl <;> decide +kernel
-  have hw1Imm : (Int64.ofNat (combW0Off cid + 4)).toBitVec.setWidth 32 =
-      BitVec.ofNat 32 (combW0Off cid + 4) := by rcases hcid with rfl | rfl <;> decide +kernel
-  obtain ⟨_, _, _, _, hc3, hfd3, hc4, hfd4, _⟩ := c01_combRun_checks hcid
-  let L5 : LeakTrace 32 :=
-    [.fetch (BitVec.ofNat 32 (b + 0x16)) 4, .load w0A .W32,
-     .fetch (BitVec.ofNat 32 (b + 0x1a)) 4, .load w1A .W32,
-     .fetch (BitVec.ofNat 32 (b + 0x1e)) 2, .fetch (BitVec.ofNat 32 (b + 0x20)) 2, .jump]
-  obtain ⟨c5, sh5, ks5, hE5, hrel5, hP5, hdom5, hoff5, hfif5⟩ :=
-    step_pure_ev (L := L5) (pcs := ([0x16, 0x1a, 0x1e, 0x20]).map fun d => BitVec.ofNat 32 (b + d))
-      (P := fun ks => ks.pc = pcAt (combExtBase cid) 0 ∧ ks.data.dmem = ks₀.data.dmem ∧
-        ks.data.regs.get .a0 = w0 ∧ ks.data.regs.get .a1 = w1 ∧
-        ks.data.regs.get .a2 = 7#32 ∧ ks.data.regs.get .sp = sp ∧
-        ks.data.regs.get .ra = BitVec.ofNat 32 (b + 0x22))
-      hrel₀ hlocal₀ (by
-        simp [L5, fetchPcsOfLeak]) (combRun_pure_sub hcid _ (by decide)) (by
-        rcases hks0 : ks₀ with ⟨⟨rf0, dm0, csrs0⟩, pc0⟩
-        rw [hks0] at hpc₀ hsp hmem
-        dsimp only at hpc₀ hsp hmem
-        subst hpc₀
-        have hS : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c01TextBytes cid) 0#32)
-            (fun st => st.ms.pc = pcAt 0#32 (b + 0x20) ∧ st.ms.data.dmem = dm0 ∧
-              st.ms.data.regs.get .a0 = w0 ∧ st.ms.data.regs.get .a1 = w1 ∧
-              st.ms.data.regs.get .a2 = 7#32 ∧ st.ms.data.regs.get .sp = sp ∧
-              st.leak = [.fetch (BitVec.ofNat 32 (b + 0x16)) 4, .load w0A .W32,
-                .fetch (BitVec.ofNat 32 (b + 0x1a)) 4, .load w1A .W32,
-                .fetch (BitVec.ofNat 32 (b + 0x1e)) 2])
-            ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0#32 (b + 0x16)⟩, []⟩ :=
-          straightLineBlock_sound (cfg := Config.rv32imc) hc3 (by
-            unfold CombRunMem at hmem
-            rw [sep_w01j] at hmem
-            refine sl_lw (a := w0A) (v := w0) (R := _)
-              (by rw [hsp, hw0Imm]) hmem halW0 fun r1 hr1 => ?_
-            refine sl_lw (a := w1A) (v := w1) (R := _)
-              (by rw [hr1, RegFile.get_set_of_ne _ (by decide), hsp, hw1Imm])
-              (by rwa [Std.ExtHashMap.sep_comm_l] at hmem) halW1 fun r2 hr2 => ?_
-            refine sl_addi (v := 7#32) (by rw [RegFile.get_x0]; rfl) fun r3 hr3 => ?_
-            refine ⟨by congr 1, rfl,
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide)],
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_same _ (by decide)],
-              by rw [hr3, RegFile.get_set_same _ (by decide)],
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_of_ne _ (by decide), hsp],
-              by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
-        refine eventually_trans _ _ _ _ hS fun st ⟨hp, hdm, ha0, ha1, ha2, hsp', hl⟩ => ?_
-        rcases st with ⟨⟨⟨rf5, dm5, csrs5⟩, pc5⟩, tr5⟩
-        dsimp only at hp hdm ha0 ha1 ha2 hsp' hl
-        rw [hp, hdm, hl]
-        refine byteStepCT_jal_step (tgtOff := (combExtBase cid).toNat) hfd3
-          (by rcases hcid with rfl | rfl <;> decide +kernel)
-          (by rcases hcid with rfl | rfl <;> decide +kernel) ?_
-        refine .done _ ⟨⟨by
-            dsimp only; unfold pcAt
-            rw [BitVec.zero_add, BitVec.add_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq], rfl,
-          by rw [RegFile.get_set_of_ne _ (by decide), ha0],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha1],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha2],
-          by rw [RegFile.get_set_of_ne _ (by decide), hsp'],
-          by rw [RegFile.get_set_same _ (by decide)]; rcases hcid with rfl |
-            rfl <;> decide +kernel⟩,
-          by simp [L5, b, BitVec.zero_add]⟩)
-  rcases hP5 with ⟨hpc5, hdm5, ha05, ha15, ha25, hsp5, hra5⟩
-  have hloc5 : BioLocalSramDom ks5.data.dmem := bioLocalSramDom_of_iff hlocal₀ hdom5
-  obtain ⟨c6, sh6, ks6, hE6, hrel6, hpc6, hdm6, ha26_0, ht26_0, hoth6, hoff6⟩ :=
-    c01_comb4c_extract_io hrel5 hloc5 hpc5 hra5 (by rcases hcid with rfl | rfl <;> decide)
-  have ha26 : ks6.data.regs.get .a2 = (comb4cExtractSpec w0 w1 7#32).1 := by
-    simpa only [comb4cExtractSpec, ha05, ha15, ha25] using ha26_0
-  have ht26 : ks6.data.regs.get .t2 = (comb4cExtractSpec w0 w1 7#32).2 := by
-    simpa only [comb4cExtractSpec, ha05, ha15, ha25] using ht26_0
-  have hsp6 : ks6.data.regs.get .sp = sp :=
-    (hoth6 .sp (by decide) (by decide) (by decide) (by decide) (by decide)).trans hsp5
-  have hdom6 : ∀ a, a ∈ ks6.data.dmem ↔ a ∈ ks5.data.dmem := fun _ => by rw [hdm6]
-  have hfif6 : sh6.fifos = sh5.fifos :=
-    (hE6 (List.replicate _ 0#30) (List.length_replicate ..)).comm_eq.1
-  have hLoImmEq : 0x1000#32 + (tblLoImm cid).toBitVec.setWidth 32 = tblLoAddr cid := by
-    rcases hcid with rfl | rfl <;> decide +kernel
-  let L7 : LeakTrace 32 :=
-    [.fetch (BitVec.ofNat 32 (b + 0x22)) 2, .fetch (BitVec.ofNat 32 (b + 0x24)) 2,
-     .fetch (BitVec.ofNat 32 (b + 0x26)) 4, .fetch (BitVec.ofNat 32 (b + 0x2a)) 2, .jump]
-  obtain ⟨c7, sh7, ks7, hE7, hrel7, hP7, hdom7, hoff7, hfif7⟩ :=
-    step_pure_ev (L := L7) (pcs := ([0x22, 0x24, 0x26, 0x2a]).map fun d => BitVec.ofNat 32 (b + d))
-      (P := fun ks => ks.pc = pcAt (cnegLutBase cid) 84 ∧ ks.data.dmem = ks6.data.dmem ∧
-        ks.data.regs.get .a0 = sp + 128#32 ∧ ks.data.regs.get .a1 = tblLoAddr cid ∧
-        ks.data.regs.get .a2 = (comb4cExtractSpec w0 w1 7#32).1 ∧
-        ks.data.regs.get .t2 = (comb4cExtractSpec w0 w1 7#32).2 ∧
-        ks.data.regs.get .sp = sp ∧ ks.data.regs.get .ra = BitVec.ofNat 32 (b + 0x2c))
-      hrel6 (bioLocalSramDom_of_iff hloc5 hdom6) (by simp [L7, fetchPcsOfLeak])
-      (combRun_pure_sub hcid _ (by decide)) (by
-        rcases hks6 : ks6 with ⟨⟨rf6, dm6, csrs6⟩, pc6⟩
-        rw [hks6] at hpc6 ha26 ht26 hsp6
-        dsimp only at hpc6 ha26 ht26 hsp6
-        have hpc6' : pc6 = pcAt 0#32 (b + 0x22) := by rw [hpc6]; unfold pcAt; rw [BitVec.zero_add]
-        rw [hpc6']
-        have hS : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c01TextBytes cid) 0#32)
-            (fun st => st.ms.pc = pcAt 0#32 (b + 0x2a) ∧ st.ms.data.dmem = dm6 ∧
-              st.ms.data.regs.get .a0 = sp + 128#32 ∧ st.ms.data.regs.get .a1 = tblLoAddr cid ∧
-              st.ms.data.regs.get .a2 = (comb4cExtractSpec w0 w1 7#32).1 ∧
-              st.ms.data.regs.get .t2 = (comb4cExtractSpec w0 w1 7#32).2 ∧
-              st.ms.data.regs.get .sp = sp ∧
-              st.leak = [.fetch (BitVec.ofNat 32 (b + 0x22)) 2,
-                .fetch (BitVec.ofNat 32 (b + 0x24)) 2, .fetch (BitVec.ofNat 32 (b + 0x26)) 4])
-            ⟨⟨⟨rf6, dm6, csrs6⟩, pcAt 0#32 (b + 0x22)⟩, []⟩ :=
-          straightLineBlock_sound (cfg := Config.rv32imc) hc4 (by
-            refine sl_addi (v := sp + 128#32) (by rw [hsp6]; rfl) fun r1 hr1 => ?_
-            refine sl_lui (v := 0x1000#32) (by decide) fun r2 hr2 => ?_
-            refine sl_addi (v := tblLoAddr cid) (by
-              rw [hr2, RegFile.get_set_same _ (by decide)]; exact hLoImmEq) fun r3 hr3 => ?_
-            refine ⟨by congr 1, rfl,
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide)],
-              by rw [hr3, RegFile.get_set_same _ (by decide)],
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), ha26],
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), ht26],
-              by rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2,
-                RegFile.get_set_of_ne _ (by decide), hr1,
-                RegFile.get_set_of_ne _ (by decide), hsp6],
-              by simp [b, Nat.add_assoc, BitVec.zero_add]⟩)
-        refine eventually_trans _ _ _ _ hS fun st ⟨hp, hdm, ha0, ha1, ha2, ht2, hsp', hl⟩ => ?_
-        rcases st with ⟨⟨⟨rf7, dm7, csrs7⟩, pc7⟩, tr7⟩
-        dsimp only at hp hdm ha0 ha1 ha2 ht2 hsp' hl
-        rw [hp, hdm, hl]
-        refine byteStepCT_jal_step (tgtOff := (cnegLutBase cid).toNat + 84) hfd4
-          (by rcases hcid with rfl | rfl <;> decide +kernel)
-          (by rcases hcid with rfl | rfl <;> decide +kernel) ?_
-        refine .done _ ⟨⟨by dsimp only; unfold pcAt; rw [BitVec.zero_add]; congr 2, rfl,
-          by rw [RegFile.get_set_of_ne _ (by decide), ha0],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha1],
-          by rw [RegFile.get_set_of_ne _ (by decide), ha2],
-          by rw [RegFile.get_set_of_ne _ (by decide), ht2],
-          by rw [RegFile.get_set_of_ne _ (by decide), hsp'],
-          by rw [RegFile.get_set_same _ (by decide)]; rcases hcid with rfl |
-            rfl <;> decide +kernel⟩,
-          by simp [L7, b, BitVec.zero_add]⟩)
-  rcases hP7 with ⟨hpc7, hdm7, ha07, ha17, ha27, ht27, hsp7, hra7⟩
-  let eL := comb4cExtractSpec w0 w1 7#32
-  let iL : Fin 8 := ⟨eL.1.toNat, comb4cExtractSpec_idx_lt w0 w1 7#32⟩
-  let s2 := slotsSet2 s 4 5 (tblLo iL).1 (feCnegPWords (tblLo iL).2 (eL.2.getLsbD 0))
-  obtain ⟨TRestL, hTFocL⟩ := combTblAt_focus (tblLoAddr cid) tblLo iL
-  let StkAll : Mem 32 → Prop :=
-    (Eq ((UInt32.ofBitVec st0).At (sp + (-20#32))) ⋆
-     Eq ((UInt32.ofBitVec st1).At (sp + (-16#32))) ⋆
-     Eq ((UInt32.ofBitVec st2).At (sp + (-12#32))) ⋆
-     Eq ((UInt32.ofBitVec st3).At (sp + (-8#32))) ⋆
-     Eq ((UInt32.ofBitVec st4).At (sp + (-4#32)))) ⋆
-    (Eq ((UInt32.ofBitVec w0).At w0A) ⋆ Eq ((UInt32.ofBitVec w1).At w1A) ⋆
-     Eq ((UInt32.ofBitVec jOld).At jA))
-  let SRest45 : Mem 32 → Prop :=
-    WordsAt (slotAddr sp 0) (s 0) ⋆ WordsAt (slotAddr sp 1) (s 1) ⋆
-    WordsAt (slotAddr sp 2) (s 2) ⋆ WordsAt (slotAddr sp 3) (s 3) ⋆
-    WordsAt (slotAddr sp 6) (s 6) ⋆ WordsAt (slotAddr sp 7) (s 7)
-  have hmem7F : ks7.data.dmem =⋆
-      WordsAt (sp + 128#32) (s 4) ⋆ WordsAt (sp + 128#32 + 32#32) (s 5) ⋆
-      WordsAt (tblLoAddr cid + BitVec.ofNat 32 (64 * eL.1.toNat)) (tblLo iL).1 ⋆
-      WordsAt (tblLoAddr cid + BitVec.ofNat 32 (64 * eL.1.toNat) + 32#32) (tblLo iL).2 ⋆
-      (StkAll ⋆ SRest45 ⋆ HalfsAt (bcDblAddr cid) (bcDblOps ++ [0xFFFF#16]) ⋆
-       HalfsAt (bcMmaddAddr cid) (bcMmaddOps ++ [0xFFFF#16]) ⋆
-       TRestL ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) := by
-    rw [hdm7, hdm6, hdm5]
-    have h45 : Slots8At sp s =
-        (WordsAt (sp + 128#32) (s 4) ⋆ WordsAt (sp + 128#32 + 32#32) (s 5) ⋆ SRest45) := by
-      rw [slots8At_focus45 sp s]; simp only [SRest45, Std.ExtHashMap.sep_assoc]
-    unfold CombRunMem at hmem
-    change (StkAll ⋆ Slots8At sp s ⋆ HalfsAt (bcDblAddr cid) (bcDblOps ++ [0xFFFF#16]) ⋆
-      HalfsAt (bcMmaddAddr cid) (bcMmaddOps ++ [0xFFFF#16]) ⋆
-      CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) ks₀.data.dmem at hmem
-    rw [h45, hTFocL, sep_foc_lut_lo] at hmem
-    exact hmem
-  have hloc7 : BioLocalSramDom ks7.data.dmem :=
-    bioLocalSramDom_of_iff (bioLocalSramDom_of_iff hloc5 hdom6) hdom7
-  obtain ⟨c8, sh8, ks8, hE8, hrel8, hpc8, hmem8, _, hoth8, hdom8, hoff8⟩ :=
-    c01_lut8_cneg_io hrel7 hloc7 hpc7 (comb4cExtractSpec_idx_lt w0 w1 7#32) (hsWf 4) (hsWf 5)
-      (hLoWf iL).1 (hLoWf iL).2 ha07 ha17
-      (by rw [ha27, BitVec.ofNat_toNat, BitVec.setWidth_eq]) ht27 hra7
-      (isAligned_w32_add halSp 128 (by decide))
-      (by rcases hcid with rfl | rfl <;> decide)
-      (by rcases hcid with rfl | rfl <;> decide) hmem7F
-  have hmem8' : CombRunMem cid sp st0 st1 st2 st3 st4 w0 w1 jOld s2 tblLo tblHi R ks8.data.dmem :=
-    by
-    unfold CombRunMem
-    change (StkAll ⋆ Slots8At sp s2 ⋆ HalfsAt (bcDblAddr cid) (bcDblOps ++ [0xFFFF#16]) ⋆
-      HalfsAt (bcMmaddAddr cid) (bcMmaddOps ++ [0xFFFF#16]) ⋆
-      CombTblAt (tblLoAddr cid) tblLo ⋆ CombTblAt (tblHiAddr cid) tblHi ⋆ R) ks8.data.dmem
-    have h45' : Slots8At sp s2 =
-        (WordsAt (sp + 128#32) (tblLo iL).1 ⋆
-         WordsAt (sp + 128#32 + 32#32) (feCnegPWords (tblLo iL).2 (eL.2.getLsbD 0)) ⋆ SRest45) := by
-      rw [slots8At_focus45 sp s2]
-      dsimp only [s2, slotsSet2, slotsSet, SRest45]
-      simp only [Fin.reduceEq, ↓reduceIte, Std.ExtHashMap.sep_assoc]
-    rw [h45', hTFocL, sep_foc_lut_lo]
-    exact hmem8
-  have hsp8 : ks8.data.regs.get .sp = sp :=
-    (hoth8 .sp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide)).trans hsp7
-  have hfif8 : sh8.fifos = sh7.fifos :=
-    (hE8 (List.replicate _ 0#30) (List.length_replicate ..)).comm_eq.1
-  have hEall := coreIoExec_forall_nil_left hE5
-    (coreIoExec_forall_nil_left hE6 (coreIoExec_forall_nil_left hE7 hE8))
-  have hPcs : (([0x16, 0x1a, 0x1e, 0x20]).map fun d => BitVec.ofNat 32 (b + d)) ++
-      (fetchPcsOfLeak (comb4cExtractLeak (combExtBase cid) 0#32) ++
-        ((([0x22, 0x24, 0x26, 0x2a]).map fun d => BitVec.ofNat 32 (b + d)) ++
-          fetchPcsOfLeak (lut8CnegLeak (cnegLutBase cid) 0#32 0#32 0 0#32))) =
-      combStep0LoPcs cid := by
-    unfold combStep0LoPcs; simp only [b, List.append_assoc]
-  have hd56 : ∀ a, a ∈ ks6.data.dmem ↔ a ∈ ks₀.data.dmem := fun a => (hdom6 a).trans (hdom5 a)
-  have hd57 : ∀ a, a ∈ ks7.data.dmem ↔ a ∈ ks₀.data.dmem := fun a => (hdom7 a).trans (hd56 a)
-  have hf56 : sh6.filter = sh₀.filter := (c01_flt hE6).trans (c01_flt hE5)
-  have hf57 : sh7.filter = sh₀.filter := (c01_flt hE7).trans hf56
-  exact ⟨c8, sh8, ks8, fun clks hl => hPcs ▸ hEall clks (hPcs.symm ▸ hl), hrel8,
-    by rw [hpc8]; unfold pcAt; rw [BitVec.zero_add], hmem8', hsp8,
-    by rw [hfif8, hfif7, hfif6, hfif5], fun a => (hdom8 a).trans (hd57 a),
-    bioOffDmemPreserved_trans hd57 hf57
-      (bioOffDmemPreserved_trans hd56 hf56
-        (bioOffDmemPreserved_trans hdom5 (c01_flt hE5) hoff5 hoff6) hoff7) hoff8⟩
 
 private theorem comb_step0_mmadd {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
     {c₀ : BioCoreState} {sh₀ : BioSharedState} {ks₀ : MachineState 32}
@@ -897,12 +692,9 @@ private theorem comb_step0_mmadd {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
               st.leak = [.fetch (BitVec.ofNat 32 (b + 0x2c)) 4])
             ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0#32 (b + 0x2c)⟩, []⟩ :=
           straightLineBlock_sound (cfg := Config.rv32imc) hc5 (by
-            refine sl_addi (v := (bcMmaddImm cid).toBitVec.setWidth 32)
-              (by rw [RegFile.get_x0, BitVec.zero_add]) fun r1 hr1 => ?_
-            refine ⟨by congr 1, rfl,
-              by rw [hr1, RegFile.get_set_same _ (by decide)],
-              by rw [hr1, RegFile.get_set_of_ne _ (by decide), hsp],
-              by simp [b, BitVec.zero_add]⟩)
+            refine sl_addi (v := (bcMmaddImm cid).toBitVec.setWidth 32) (by rg) ?_
+            rintro _ rfl
+            exact ⟨by congr 1, rfl, by rg, by rg; exact hsp, by simp [b, BitVec.zero_add]⟩)
         refine eventually_trans _ _ _ _ hS fun st ⟨hp, hdm, ha0, hsp', hl⟩ => ?_
         rcases st with ⟨⟨⟨rf9, dm9, csrs9⟩, pc9⟩, tr9⟩
         dsimp only at hp hdm ha0 hsp' hl
@@ -910,11 +702,7 @@ private theorem comb_step0_mmadd {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         refine byteStepCT_jal_step (tgtOff := runBcBase cid) hfd5
           (by rcases hcid with rfl | rfl <;> decide +kernel)
           (by rcases hcid with rfl | rfl <;> decide +kernel) ?_
-        refine .done _ ⟨⟨rfl, rfl,
-          by rw [RegFile.get_set_of_ne _ (by decide), ha0],
-          by rw [RegFile.get_set_of_ne _ (by decide), hsp'],
-          by rw [RegFile.get_set_same _ (by decide)]; rcases hcid with rfl |
-            rfl <;> decide +kernel⟩,
+        exact .done _ ⟨⟨rfl, rfl, by rg; exact ha0, by rg; exact hsp', by rg⟩,
           by simp [L9, b, BitVec.zero_add]⟩)
   rcases hP9 with ⟨hpc9, hdm9, ha09, hsp9, hra9⟩
   have hMmAddr : (bcMmaddImm cid).toBitVec.setWidth 32 + 0x1000#32 = bcMmaddAddr cid := by
@@ -941,7 +729,10 @@ private theorem comb_step0_mmadd {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
     c01_run_bc_io hcid hrel9 hloc9 hpc9 hsWf bcOps_all_valid.2.1 ha09 hsp9 hra9 hslotNe0
       (by rw [hMmAddr]; rcases hcid with rfl | rfl <;> decide) halSp
       (by rcases hcid with rfl | rfl <;> decide) hmem9F (by rw [hfif9]; exact hfifEmpty)
-  have hpc10' : ks10.pc = pcAt 0#32 (b + 0x32) := by rw [hpc10]; unfold pcAt; rw [BitVec.zero_add]
+  have hpc10' : ks10.pc = pcAt 0#32 (b + 0x32) := by
+    rw [hpc10]
+    unfold pcAt
+    rw [BitVec.zero_add]
   let L11 : LeakTrace 32 :=
     [.fetch (BitVec.ofNat 32 (b + 0x32)) 2, .fetch (BitVec.ofNat 32 (b + 0x34)) 4, .store jA .W32]
   obtain ⟨c11, sh11, ks11, hE11, hrel11, hP11, hdom11, hoff11, hfif11⟩ :=
@@ -957,7 +748,8 @@ private theorem comb_step0_mmadd {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
         rw [hks10] at hpc10' hsp10 hmem10
         dsimp only at hpc10' hsp10 hmem10
         rw [hpc10']
-        refine sl_addi (v := 6#32) (by rw [RegFile.get_x0]; rfl) fun r1 hr1 => ?_
+        refine sl_addi (v := 6#32) (by rg; rfl) ?_
+        rintro _ rfl
         have hM10 : (Eq ((UInt32.ofBitVec jOld).At jA) ⋆
             (Eq ((UInt32.ofBitVec w0).At w0A) ⋆ (Eq ((UInt32.ofBitVec w1).At w1A) ⋆
              ((Eq ((UInt32.ofBitVec st0').At (sp + (-20#32))) ⋆
@@ -972,17 +764,16 @@ private theorem comb_step0_mmadd {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
           rw [hMmAddr] at hmem10
           have h10 : CombRunMem cid sp st0' st1' st2' (BitVec.ofNat 32 (b + 0x32)) st4' w0 w1 jOld
               (evalBcSlots bcMmaddOps s) tblLo tblHi R dm10 := by
-            unfold CombRunMem; rw [sep_foc_bc2]
+            unfold CombRunMem
+            rw [sep_foc_bc2]
             simpa only [Std.ExtHashMap.sep_assoc] using hmem10
           unfold CombRunMem at h10
           rw [sep_w01j, Std.ExtHashMap.sep_comm_l (Eq ((UInt32.ofBitVec w1).At w1A)),
             Std.ExtHashMap.sep_comm_l (Eq ((UInt32.ofBitVec w0).At w0A))] at h10
           exact h10
         refine sl_sw (a := jA) (val := 6#32) (old := jOld) (R := _)
-          (by rw [hr1, RegFile.get_set_of_ne _ (by decide), hsp10, hjImm])
-          (by rw [hr1, RegFile.get_set_same _ (by decide)]) hM10 halJ fun dm11 hdm11 => ?_
-        refine ⟨⟨by congr 1, ?_,
-          by rw [hr1, RegFile.get_set_of_ne _ (by decide), hsp10]⟩,
+          (by rg; rw [hsp10, hjImm]) (by rg) hM10 halJ fun _ hdm11 => ?_
+        refine ⟨⟨by congr 1, ?_, by rg; exact hsp10⟩,
           by simp [L11, b, Nat.add_assoc, BitVec.zero_add]⟩
         unfold CombRunMem
         rw [sep_w01j, Std.ExtHashMap.sep_comm_l (Eq ((UInt32.ofBitVec w1).At w1A)),
@@ -993,7 +784,8 @@ private theorem comb_step0_mmadd {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
   have hPcs : (([0x2c, 0x30]).map fun d => BitVec.ofNat 32 (b + d)) ++
       (runBcPcs cid bcMmaddOps ++ (([0x32, 0x34]).map fun d => BitVec.ofNat 32 (b + d))) =
       combStep0MmPcs cid := by
-    unfold combStep0MmPcs; simp only [b, List.append_assoc]
+    unfold combStep0MmPcs
+    simp only [b, List.append_assoc]
   have hd910 : ∀ a, a ∈ ks10.data.dmem ↔ a ∈ ks₀.data.dmem := fun a => (hdom10 a).trans (hdom9 a)
   have hf910 : sh10.filter = sh₀.filter := (c01_flt hE10).trans (c01_flt hE9)
   exact ⟨c11, sh11, ks11, st0', st1', st2', BitVec.ofNat 32 (b + 0x32), st4',
@@ -1033,12 +825,12 @@ theorem comb_step0_exec {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
       (∀ addr : BitVec 32, addr ∈ ks'.data.dmem ↔ addr ∈ ks₀.data.dmem) ∧
       bioOffDmemPreserved cid ks₀.data.dmem sh₀ sh' := by
   obtain ⟨c1, sh1, ks1, hE1, hrel1, hpc1, hmem1, hsp1, hfif1, hdom1, hoff1⟩ :=
-    comb_step0_hi hcid hrel₀ hlocal₀ hpc₀ hsWf hHiWf hsp halSp hmem
+    comb_step0_half true hcid hrel₀ hlocal₀ hpc₀ hsWf hHiWf hsp halSp hmem
   have hs1Wf : Slots8Wf (comb4cStep0Hi tblHi w0 w1 s) :=
     slots8Wf_set2 hsWf (hHiWf _).1 (by unfold feCnegPWords; rfl)
   have hloc1 : BioLocalSramDom ks1.data.dmem := bioLocalSramDom_of_iff hlocal₀ hdom1
   obtain ⟨c2, sh2, ks2, hE2, hrel2, hpc2, hmem2, hsp2, hfif2, hdom2, hoff2⟩ :=
-    comb_step0_lo hcid hrel1 hloc1 hpc1 hs1Wf hLoWf hsp1 halSp hmem1
+    comb_step0_half false hcid hrel1 hloc1 hpc1 hs1Wf hLoWf hsp1 halSp hmem1
   have hs2Wf : Slots8Wf (comb4cStep0Mid tblLo tblHi w0 w1 s) :=
     slots8Wf_set2 hs1Wf (hLoWf _).1 (by unfold feCnegPWords; rfl)
   have hloc2 : BioLocalSramDom ks2.data.dmem := bioLocalSramDom_of_iff hloc1 hdom2
@@ -1047,10 +839,10 @@ theorem comb_step0_exec {cid : CoreId} (hcid : cid = 0 ∨ cid = 1)
     comb_step0_mmadd hcid hrel2 hloc2 hpc2 hs2Wf hsp2 hslotNe0 halSp hmem2
       (by rw [hfif2, hfif1]; exact hfifEmpty)
   have hEall := coreIoExec_forall_nil_left hE1 (coreIoExec_forall_nil_left hE2 hE3)
-  have hPcs : combStep0HiPcs cid ++ (combStep0LoPcs cid ++ combStep0MmPcs cid) =
+  have hPcs : combStep0HalfPcs true cid ++ (combStep0HalfPcs false cid ++ combStep0MmPcs cid) =
       comb4cStep0Pcs cid := by
-    unfold combStep0HiPcs combStep0LoPcs combStep0MmPcs comb4cStep0Pcs
-    simp only [List.append_assoc]
+    unfold combStep0HalfPcs combStep0MmPcs comb4cStep0Pcs
+    simp only [cond, Nat.add_zero, Nat.add_assoc, List.append_assoc, List.map_cons, List.map_nil]
   have hd12 : ∀ a, a ∈ ks2.data.dmem ↔ a ∈ ks₀.data.dmem := fun a => (hdom2 a).trans (hdom1 a)
   have hf12 : sh2.filter = sh₀.filter := (c01_flt hE2).trans (c01_flt hE1)
   exact ⟨c3, sh3, ks3, st0', st1', st2', st3', st4',

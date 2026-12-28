@@ -117,7 +117,9 @@ private theorem c23_q3_chunk_step (sys : BioSystem) (clk : BitVec 30)
       ImemMatchesImage (sys'.shared.imems.get 2) p256_4core_c2 ∧
       ImemMatchesImage (sys'.shared.imems.get 3) p256_4core_c3 := by
   intro chunk
-  have hchL : chunk.length = 8 := by simp [chunk, hq3L]; omega
+  have hchL : chunk.length = 8 := by
+    simp [chunk, hq3L]
+    omega
   obtain ⟨c3', sh1, hE3, hC3', hF2_1, _, hEv1, hIm3_1⟩ :=
     c3_wave6_pushQ3Chunk hC3 (by decide) hle hF2 (by decide)
   have hEx3 := hE3 (List.replicate (c3Wave6Trace 8).length clk) (List.length_replicate ..)
@@ -236,7 +238,9 @@ theorem ecdsa4bio_c23_q3_handoff_xyzzAdd (sys : BioSystem) (clk : BitVec 30)
   have hEx1 := hE2_1 (List.replicate _ clk) (List.length_replicate ..)
   let s1 : BioSystem := { sys with cores := sys.cores.set 2 c2_1, shared := sh1 }
   have hS1 := lift_step_k hen2 hEx1
-  have hEv1Val : sh1.eventBits = 6#24 := by rw [hEv1, hEv]; decide
+  have hEv1Val : sh1.eventBits = 6#24 := by
+    rw [hEv1, hEv]
+    decide
   have hC3_1 : C3AtEv2 (s1.cores.get 3) sh1 w0_3 w1_3 rawK q3 := by
     simpa [s1, Vec4.get_set_of_ne] using c3AtEv2_frame hC3 (hEx1.other_imem_eq 3 (by decide))
   -- Wave B: C3 waits/clears ev2
@@ -245,11 +249,15 @@ theorem ecdsa4bio_c23_q3_handoff_xyzzAdd (sys : BioSystem) (clk : BitVec 30)
   have hEx2 := hE3_1 (List.replicate _ clk) (List.length_replicate ..)
   let s2 : BioSystem := { s1 with cores := s1.cores.set 3 c3_1, shared := sh2 }
   have hS2 := lift_step_k (sys := s1) hen3 hEx2
-  have hEv2Val : sh2.eventBits = 2#24 := by rw [hEv2, hEv1Val]; decide
+  have hEv2Val : sh2.eventBits = 2#24 := by
+    rw [hEv2, hEv1Val]
+    decide
   have hC2_2 : C2AtPopQ3 (s2.cores.get 2) sh2 z Q2 [] := by
     simpa [s2, s1, Vec4.get_set_of_ne, Vec4.get_set_same] using
       c2AtPopQ3_frame hC2_1 (hEx2.other_imem_eq 2 (by decide))
-  have hF2_2 : (s2.shared.fifos.get 2).entries = [] := by dsimp only [s2]; rw [hF_2, hF_1, hF2]
+  have hF2_2 : (s2.shared.fifos.get 2).entries = [] := by
+    dsimp only [s2]
+    rw [hF_2, hF_1, hF2]
   -- 4×8w depth-8-safe SPSC FIFO2 streaming chunks
   let p0 : List (BitVec 32) := []
   let c0 := (q3.drop 0).take 8
@@ -532,16 +540,15 @@ private theorem c3_park_step_exact {c : BioCoreState} {sh : BioSharedState} (env
 private theorem termInv_noQuantum {rWs sWs : List (BitVec 32)} {bio : BioSystem}
     (hInv : Ecdsa4BioTermInv rWs sWs bio) (cid : CoreId) :
     NoQuantumAccess cid (bio.cores.get cid) bio.shared := by
+  rcases hInv with ⟨_, hIm, h0p, h0w, h1p, h1t, h1w, h2p, h2t, h2w, h3p, h3t, h3w, _, _, _⟩
   unfold NoQuantumAccess isWaitingQuantum
   rcases ecdsa4Bio_coreId_cases cid with rfl | rfl | rfl | rfl
   · cases htr : (bio.cores.get 0).trapped
-    · rw [core0_halt_trap_exact _ _ {} (hInv.2.1 0) htr hInv.2.2.2.1 hInv.2.2.1]
+    · rw [core0_halt_trap_exact _ _ {} (hIm 0) htr h0w h0p]
     · rw [stepCore_trapped_idempotent 0 _ _ {} htr]
-  · rw [core1_park_exact _ _ {} (hInv.2.1 1) hInv.2.2.2.2.2.1 hInv.2.2.2.2.2.2.1 hInv.2.2.2.2.1]
-  · rw [c2_park_step_exact {} (hInv.2.1 2) hInv.2.2.2.2.2.2.2.2.1
-      hInv.2.2.2.2.2.2.2.2.2.1 hInv.2.2.2.2.2.2.2.1]
-  · rw [c3_park_step_exact {} (hInv.2.1 3) hInv.2.2.2.2.2.2.2.2.2.2.2.1
-      hInv.2.2.2.2.2.2.2.2.2.2.2.2.1 hInv.2.2.2.2.2.2.2.2.2.2.1]
+  · rw [core1_park_exact _ _ {} (hIm 1) h1t h1w h1p]
+  · rw [c2_park_step_exact {} (hIm 2) h2t h2w h2p]
+  · rw [c3_park_step_exact {} (hIm 3) h3t h3w h3p]
 
 private theorem termInv_step_pres {rWs sWs : List (BitVec 32)} {bio : BioSystem} {ev : BioEvent}
     (hInv : Ecdsa4BioTermInv rWs sWs bio) (hEv : IsCryptoEnvBioEvent ev) :
@@ -609,16 +616,13 @@ theorem ecdsa4bio_term_safely_and_coreFair {rWs sWs : List (BitVec 32)} {bio : B
       LeadsTo (fun _ => True) (fun i => Post (tr i))) := by
   intro Post
   have hPostOfZero : ∀ b, Ecdsa4BioTermInv rWs sWs b → ecdsa4BioTermRank b = 0 → Post b := by
-    intro b hb hz
+    intro b ⟨_, hIm, h0p, _, h1p, h1t, _, h2p, h2t, _, h3p, h3t, _, hF0, hF2, hF3⟩ hz
     have htr : (b.cores.get 0).trapped = true := by
       unfold ecdsa4BioTermRank at hz
       cases h : (b.cores.get 0).trapped
       · simp [h] at hz
       · rfl
-    exact ⟨⟨htr, hb.2.2.1, hb.2.2.2.2.2.1, hb.2.2.2.2.1, hb.2.2.2.2.2.2.2.2.1,
-        hb.2.2.2.2.2.2.2.1, hb.2.2.2.2.2.2.2.2.2.2.2.1, hb.2.2.2.2.2.2.2.2.2.2.1⟩,
-      hb.2.1, hb.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hb.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      hb.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+    exact ⟨⟨htr, h0p, h1t, h1p, h2t, h2p, h3t, h3p⟩, hIm, hF0, hF2, hF3⟩
   refine ⟨⟨Ecdsa4BioTermInv rWs sWs, hInv0, fun y hy => ?_⟩, fun tr evs h0 hEv hStep hFair => ?_⟩
   · by_cases hd : ecdsa4BioTermRank y = 0
     · exact .inl (hPostOfZero y hy hd)

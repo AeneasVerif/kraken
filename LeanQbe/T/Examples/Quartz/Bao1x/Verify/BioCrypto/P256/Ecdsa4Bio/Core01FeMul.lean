@@ -35,6 +35,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 
 @[expose] public section
 
+local macro "rg" : tactic =>
+  `(tactic| simp only [↓RegFile.get_set_same, ↓RegFile.get_set_of_ne, ↓RegFile.get_x0,
+    ne_eq, reduceCtorEq, not_false_eq_true, BitVec.zero_add])
+
 /-! ## 1. Core 0 / Core 1 Private FIFO, `CoreIoExec` Chaining, & Straight-Line Lifter -/
 
 /-- Private FIFO owned by Core 0 (`x16` = FIFO 0) or Core 1 (`x17` = FIFO 1) during `fe_mul`. -/
@@ -149,40 +153,6 @@ theorem bv32_ofNat_add (a b : Nat) :
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_add, BitVec.toNat_ofNat]
 
-/-- Pure straight-line block lifter directly onto `c01TextBytes cid` (`CoreIoExec` +
-`BioKrakenRelScratch`). -/
-theorem step_pure_block {cid : CoreId}
-    {c₀ : BioCoreState} {sh₀ : BioSharedState} {ks₀ : MachineState 32}
-    {block : List (Nat × Instr)} {L : LeakTrace 32} {pcs : List (BitVec 32)}
-    {P : MachineState 32 → Prop}
-    (hrel₀ : BioKrakenRelScratch cid (c01TextBytes cid) 0#32 c₀ sh₀ ks₀)
-    (hlocal₀ : BioLocalSramDom ks₀.data.dmem)
-    (hpcs : fetchPcsOfLeak L = pcs)
-    (hpure : pcs.all (checkPurePcAt (c01TextWords cid) 0#32) = true)
-    (hchk : checkStraightLineBlock Config.rv32imc (c01TextBytes cid) 0#32 ks₀.pc block = true)
-    (hexec : execStraightLineCT Config.rv32imc CtProfile.bao1x ⟨ks₀, []⟩ block
-      (fun st => P st.ms ∧ st.leak = [] ++ L)) :
-    ∃ (c' : BioCoreState) (sh' : BioSharedState) (ks' : MachineState 32),
-      (∀ clks : List (BitVec 30), clks.length = pcs.length →
-        CoreIoExec cid c₀ sh₀ clks c' sh' [] pcs) ∧
-      BioKrakenRelScratch cid (c01TextBytes cid) 0#32 c' sh' ks' ∧
-      P ks' ∧
-      (∀ a : BitVec 32, a ∈ ks'.data.dmem ↔ a ∈ ks₀.data.dmem) ∧
-      bioOffDmemPreserved cid ks₀.data.dmem sh₀ sh' ∧
-      sh'.fifos = sh₀.fifos := by
-  have hpureSet : PurePcSet (c01TextBytes cid) 0#32 (fun pc => pc ∈ fetchPcsOfLeak L) := by
-    rw [hpcs]
-    exact purePcSet_of_checkPurePcs (by
-      have := c01TextWords_fit cid
-      simpa using this) hpure
-  have hev := straightLineBlock_sound (cfg := Config.rv32imc) hchk hexec
-  obtain ⟨c', sh', ks', hExec, hrel', hP, hdom, hoff⟩ :=
-    coreIoExec_of_kraken_ct_fetchPure (P := P) hrel₀ hlocal₀ hpureSet hev
-  rw [hpcs] at hExec
-  have hfif : sh'.fifos = sh₀.fifos :=
-    (hExec (List.replicate pcs.length 0#30) (List.length_replicate ..)).comm_eq.1
-  exact ⟨c', sh', ks', hExec, hrel', hP, hdom, hoff, hfif⟩
-
 /-- Pure `Eventually` lifter (handles branches/jumps inside pure segments) onto `c01TextBytes cid`.
 -/
 theorem step_pure_ev {cid : CoreId}
@@ -204,15 +174,36 @@ theorem step_pure_ev {cid : CoreId}
       sh'.fifos = sh₀.fifos := by
   have hpureSet : PurePcSet (c01TextBytes cid) 0#32 (fun pc => pc ∈ fetchPcsOfLeak L) := by
     rw [hpcs]
-    exact purePcSet_of_checkPurePcs (by
-      have := c01TextWords_fit cid
-      simpa using this) hpure
+    exact purePcSet_of_checkPurePcs (by have := c01TextWords_fit cid; simpa using this)
+      hpure
   obtain ⟨c', sh', ks', hExec, hrel', hP, hdom, hoff⟩ :=
     coreIoExec_of_kraken_ct_fetchPure (P := P) hrel₀ hlocal₀ hpureSet hev
   rw [hpcs] at hExec
-  have hfif : sh'.fifos = sh₀.fifos :=
-    (hExec (List.replicate pcs.length 0#30) (List.length_replicate ..)).comm_eq.1
-  exact ⟨c', sh', ks', hExec, hrel', hP, hdom, hoff, hfif⟩
+  exact ⟨c', sh', ks', hExec, hrel', hP, hdom, hoff,
+    (hExec (List.replicate pcs.length 0#30) (List.length_replicate ..)).comm_eq.1⟩
+
+/-- Pure straight-line block lifter directly onto `c01TextBytes cid` (`CoreIoExec` +
+`BioKrakenRelScratch`). -/
+theorem step_pure_block {cid : CoreId}
+    {c₀ : BioCoreState} {sh₀ : BioSharedState} {ks₀ : MachineState 32}
+    {block : List (Nat × Instr)} {L : LeakTrace 32} {pcs : List (BitVec 32)}
+    {P : MachineState 32 → Prop}
+    (hrel₀ : BioKrakenRelScratch cid (c01TextBytes cid) 0#32 c₀ sh₀ ks₀)
+    (hlocal₀ : BioLocalSramDom ks₀.data.dmem)
+    (hpcs : fetchPcsOfLeak L = pcs)
+    (hpure : pcs.all (checkPurePcAt (c01TextWords cid) 0#32) = true)
+    (hchk : checkStraightLineBlock Config.rv32imc (c01TextBytes cid) 0#32 ks₀.pc block = true)
+    (hexec : execStraightLineCT Config.rv32imc CtProfile.bao1x ⟨ks₀, []⟩ block
+      (fun st => P st.ms ∧ st.leak = [] ++ L)) :
+    ∃ (c' : BioCoreState) (sh' : BioSharedState) (ks' : MachineState 32),
+      (∀ clks : List (BitVec 30), clks.length = pcs.length →
+        CoreIoExec cid c₀ sh₀ clks c' sh' [] pcs) ∧
+      BioKrakenRelScratch cid (c01TextBytes cid) 0#32 c' sh' ks' ∧
+      P ks' ∧
+      (∀ a : BitVec 32, a ∈ ks'.data.dmem ↔ a ∈ ks₀.data.dmem) ∧
+      bioOffDmemPreserved cid ks₀.data.dmem sh₀ sh' ∧
+      sh'.fifos = sh₀.fifos :=
+  step_pure_ev hrel₀ hlocal₀ hpcs hpure (straightLineBlock_sound (cfg := Config.rv32imc) hchk hexec)
 
 /-- Helper: `BioFifo.push` appends `v` to `entries` when `f.writable = true`. -/
 theorem bioFifo_push_entries (f : BioFifo) (v : BitVec 32) (hw : f.writable = true) :
@@ -275,53 +266,39 @@ theorem sl_c1m2Wmac {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
   rcases hd with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩
   unfold c1m2WmacInsns
   dsimp only [List.cons_append, List.nil_append]
-  refine sl_mul (v := aiV * bjV) (by rw [hai, hbj]) fun r1 hr1 => ?_
+  refine sl_mul (v := aiV * bjV) (by rw [hai, hbj]) ?_
+  rintro _ rfl
   refine sl_mulhu (v := rvMulhu32 aiV bjV) (by
-    rw [hr1, RegFile.get_set_of_ne _ h1.symm, RegFile.get_set_of_ne _ (by decide),
-      hai, hbj, rvMulhu_eq_rvMulhu32]) fun r2 hr2 => ?_
+    simp only [RegFile.get_set_of_ne, h1.symm, ne_eq, reduceCtorEq, not_false_eq_true]
+    rw [hai, hbj, rvMulhu_eq_rvMulhu32]) ?_; rintro _ rfl
   refine sl_add (v := aiV * bjV + cV) (by
-    rw [hr2, RegFile.get_set_of_ne _ h13, hr1, RegFile.get_set_same _ (by decide),
-      RegFile.get_set_of_ne _ h12.symm, RegFile.get_set_of_ne _ h10.symm, hc]) fun r3 hr3 => ?_
+    simp only [RegFile.get_set_same, RegFile.get_set_of_ne, h13, h12.symm, h10.symm,
+      ne_eq, reduceCtorEq, not_false_eq_true]; rw [hc]) ?_; rintro _ rfl
   refine sl_add (v := wV + (aiV * bjV + cV)) (by
-    rw [hr3, RegFile.get_set_of_ne _ h5.symm, hr2, RegFile.get_set_of_ne _ h8.symm,
-      hr1, RegFile.get_set_of_ne _ h5.symm, hw, RegFile.get_set_same _ (by decide)])
-    fun r4 hr4 => ?_
+    simp only [RegFile.get_set_same, RegFile.get_set_of_ne, h5.symm, h8.symm,
+      ne_eq, reduceCtorEq, not_false_eq_true]; rw [hw]) ?_; rintro _ rfl
   refine sl_sltu (v := if (aiV * bjV + cV).ult cV then 1#32 else 0#32) (by
-    rw [hr4, RegFile.get_set_of_ne _ h5, RegFile.get_set_of_ne _ h7,
-      hr3, RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ h10.symm,
-      hr2, RegFile.get_set_of_ne _ h12.symm, hr1, RegFile.get_set_of_ne _ h10.symm, hc])
-    fun r5 hr5 => ?_
-  refine sl_sltu
-    (v := if (wV + (aiV * bjV + cV)).ult (aiV * bjV + cV) then 1#32 else 0#32) (by
-    rw [hr5, RegFile.get_set_of_ne _ h6.symm, hr4, RegFile.get_set_same _ h16,
-      RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ h5,
-      hr3, RegFile.get_set_same _ (by decide)]) fun r6 hr6 => ?_
+    simp only [RegFile.get_set_same, RegFile.get_set_of_ne, h5, h7, h10.symm, h12.symm,
+      ne_eq, reduceCtorEq, not_false_eq_true]; rw [hc]) ?_; rintro _ rfl
+  refine sl_sltu (v := if (wV + (aiV * bjV + cV)).ult (aiV * bjV + cV) then 1#32 else 0#32) (by
+    simp only [RegFile.get_set_same, RegFile.get_set_of_ne, h6.symm, h5, h16,
+      ne_eq, reduceCtorEq, not_false_eq_true]) ?_; rintro _ rfl
   refine sl_add (v := rvMulhu32 aiV bjV + if (aiV * bjV + cV).ult cV then 1#32 else 0#32) (by
-    rw [hr6, RegFile.get_set_of_ne _ h13.symm, hr5, RegFile.get_set_of_ne _ h14.symm,
-      hr4, RegFile.get_set_of_ne _ h8, hr3, RegFile.get_set_of_ne _ h13.symm,
-      hr2, RegFile.get_set_same _ h17, RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_same _ (by decide)]) fun r7 hr7 => ?_
+    simp only [RegFile.get_set_same, RegFile.get_set_of_ne, h13.symm, h14.symm, h8, h17,
+      ne_eq, reduceCtorEq, not_false_eq_true]) ?_; rintro _ rfl
   refine sl_add
     (v := (rvMulhu32 aiV bjV + if (aiV * bjV + cV).ult cV then 1#32 else 0#32) +
       if (wV + (aiV * bjV + cV)).ult (aiV * bjV + cV) then 1#32 else 0#32) (by
-    rw [hr7, RegFile.get_set_same _ h17, RegFile.get_set_of_ne _ h13,
-      hr6, RegFile.get_set_same _ (by decide)]) fun r8 hr8 => ?_
-  have hw' : r8.get wDst = (c1m2Wmac aiV bjV wV cV).1 := by
-    rw [hr8, RegFile.get_set_of_ne _ h8.symm, hr7, RegFile.get_set_of_ne _ h8.symm,
-      hr6, RegFile.get_set_of_ne _ h5.symm, hr5, RegFile.get_set_of_ne _ h6.symm,
-      hr4, RegFile.get_set_same _ h16]
-    rfl
-  have hc' : r8.get cOut = (c1m2Wmac aiV bjV wV cV).2 := by
-    rw [hr8, RegFile.get_set_same _ h17]
-    rfl
-  have hoth : ∀ r : Reg, r ≠ .a3 → r ≠ .a5 → r ≠ wDst → r ≠ cOut → r8.get r = rf.get r := by
-    intro r ha3 ha5 hwd hco
-    rw [hr8, RegFile.get_set_of_ne _ hco.symm, hr7, RegFile.get_set_of_ne _ hco.symm,
-      hr6, RegFile.get_set_of_ne _ ha3.symm, hr5, RegFile.get_set_of_ne _ ha5.symm,
-      hr4, RegFile.get_set_of_ne _ hwd.symm, hr3, RegFile.get_set_of_ne _ ha3.symm,
-      hr2, RegFile.get_set_of_ne _ hco.symm, hr1, RegFile.get_set_of_ne _ ha3.symm]
+    simp only [RegFile.get_set_same, RegFile.get_set_of_ne, h17, h13,
+      ne_eq, reduceCtorEq, not_false_eq_true]) ?_; rintro _ rfl
   simpa only [List.append_assoc, List.cons_append, List.nil_append, Nat.add_assoc] using
-    hk r8 hw' hc' hoth
+    hk _
+      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, h8.symm, h5.symm, h6.symm, h16,
+            ne_eq, not_false_eq_true]; rfl)
+      (by simp only [RegFile.get_set_same, h17, ne_eq, not_false_eq_true]; rfl)
+      (fun r ha3 ha5 hwd hco => by
+        simp only [RegFile.get_set_of_ne, hco.symm, ha3.symm, ha5.symm, hwd.symm,
+          ne_eq, not_false_eq_true])
 
 /-- Exact `C1M2_STEP` pure prefix (`off0 .. off0 + 12`, 3 insns). -/
 def c1m2StepPreInsns (bOff : Int64) : List (Nat × Instr) :=
@@ -407,19 +384,14 @@ theorem c01_fe_mul_c1m2Step {cid : CoreId}
   rcases ks₀ with ⟨⟨rf0, dm0, csrs0⟩, pc0⟩
   dsimp only at hpc₀ hs0 hs1 hgp htp ha2 hw0 hw1 hw2 hw3 hmemB hlocal₀
   subst hpc₀
-  have hdW : (w0 ≠ .a3 ∧ w0 ≠ .a4 ∧ w0 ≠ .a5 ∧ w0 ≠ .ra ∧ w0 ≠ .s0 ∧ w0 ≠ .s1 ∧ w0 ≠ .gp ∧
-      w0 ≠ .tp ∧ w0 ≠ .x27 ∧ w0 ≠ .x0 ∧ w0 ≠ .a0 ∧ w0 ≠ .a1 ∧ w0 ≠ .a2 ∧ w0 ≠ .sp) ∧
-      (w1 ≠ .a3 ∧ w1 ≠ .a4 ∧ w1 ≠ .a5 ∧ w1 ≠ .ra ∧ w1 ≠ .s0 ∧ w1 ≠ .s1 ∧ w1 ≠ .gp ∧
-      w1 ≠ .tp ∧ w1 ≠ .x27 ∧ w1 ≠ .x0 ∧ w1 ≠ .a0 ∧ w1 ≠ .a1 ∧ w1 ≠ .a2 ∧ w1 ≠ .sp) ∧
-      (w2 ≠ .a3 ∧ w2 ≠ .a4 ∧ w2 ≠ .a5 ∧ w2 ≠ .ra ∧ w2 ≠ .s0 ∧ w2 ≠ .s1 ∧ w2 ≠ .gp ∧
-      w2 ≠ .tp ∧ w2 ≠ .x27 ∧ w2 ≠ .x0 ∧ w2 ≠ .a0 ∧ w2 ≠ .a1 ∧ w2 ≠ .a2 ∧ w2 ≠ .sp) ∧
-      (w3 ≠ .a3 ∧ w3 ≠ .a4 ∧ w3 ≠ .a5 ∧ w3 ≠ .ra ∧ w3 ≠ .s0 ∧ w3 ≠ .s1 ∧ w3 ≠ .gp ∧
-      w3 ≠ .tp ∧ w3 ≠ .x27 ∧ w3 ≠ .x0 ∧ w3 ≠ .a0 ∧ w3 ≠ .a1 ∧ w3 ≠ .a2 ∧ w3 ≠ .sp) ∧
+  let isW (r : Reg) : Bool := r == .t0 || r == .t1 || r == .t2 || r == .x26
+  have hwin : (isW w0 = true ∧ isW w1 = true ∧ isW w2 = true ∧ isW w3 = true) ∧
       (w0 ≠ w1 ∧ w0 ≠ w2 ∧ w0 ≠ w3 ∧ w1 ≠ w2 ∧ w1 ≠ w3 ∧ w2 ≠ w3) := by
     rcases hwReg with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ |
-      ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;>
-      repeat (first | apply And.intro | decide)
-  rcases hdW with ⟨hw0d, hw1d, hw2d, hw3d, hwpair⟩
+      ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;> decide
+  rcases hwin with ⟨⟨hw0m, hw1m, hw2m, hw3m⟩, ⟨h01, h02, h03, h12, h13, h23⟩⟩
+  have hneW : ∀ {w r : Reg}, isW w = true → isW r = false → w ≠ r :=
+    fun hw hr h => by rw [h, hr] at hw; cases hw
   -- 1. Pure prefix: `off0 .. off0 + 12`
   let L1 : LeakTrace 32 :=
     [ .fetch (0#32 + BitVec.ofNat 32 off0) 4, .load (bPtr + bOff.toBitVec.setWidth 32) .W32,
@@ -437,37 +409,34 @@ theorem c01_fe_mul_c1m2Step {cid : CoreId}
       hrel₀ hlocal₀ hpcs1 hpurePre hpreChk (by
         unfold c1m2StepPreInsns
         refine sl_lw (a := bPtr + bOff.toBitVec.setWidth 32) (v := bjV) (R := Rb)
-          (by rw [ha2]) hmemB halB fun r1 hr1 => ?_
-        refine sl_mul (v := a0V * bjV) (by
-          rw [hr1, RegFile.get_set_of_ne _ (by decide), hs0, RegFile.get_set_same _ (by decide)])
-          fun r2 hr2 => ?_
-        refine sl_mulhu (v := rvMulhu32 a0V bjV) (by
-          rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_of_ne _ (by decide),
-            hs0, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide),
-            rvMulhu_eq_rvMulhu32]) fun r3 hr3 => ?_
-        refine ⟨⟨rfl, rfl, ?_, ?_, ?_, ?_⟩, ?_⟩
-        · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2, RegFile.get_set_of_ne _ (by decide),
-            hr1, RegFile.get_set_same _ (by decide)]
-        · rw [hr3, RegFile.get_set_of_ne _ (by decide), hr2, RegFile.get_set_same _ (by decide)]
-        · rw [hr3, RegFile.get_set_same _ (by decide)]
-        · intro r h27 ha3 hra
-          rw [hr3, RegFile.get_set_of_ne _ hra.symm, hr2, RegFile.get_set_of_ne _ ha3.symm,
-            hr1, RegFile.get_set_of_ne _ h27.symm]
-        · simp [L1, Nat.add_assoc])
+          (by rw [ha2]) hmemB halB ?_
+        rintro _ rfl
+        refine sl_mul (v := a0V * bjV) (by rg; rw [hs0]) ?_
+        rintro _ rfl
+        refine sl_mulhu (v := rvMulhu32 a0V bjV) (by rg; rw [hs0, rvMulhu_eq_rvMulhu32]) ?_
+        rintro _ rfl
+        exact ⟨⟨rfl, rfl, by rg, by rg, by rg,
+          fun r h27 ha3 hra => by
+            simp only [RegFile.get_set_of_ne, hra.symm, ha3.symm, h27.symm,
+              ne_eq, not_false_eq_true]⟩, by simp [L1, Nat.add_assoc]⟩)
   rcases hP1 with ⟨hpc1, hdm1, hx27_1, ha3_1, hra_1, hoth1⟩
   -- 2. IO pop: `off0 + 12`: `ADD a4 a3 FIFO`
   have hc1pc : c1.pc = BitVec.ofNat 32 (2 * ((off0 + 12) / 2)) := by
-    rw [core_pc_of_pcAt hrel1 hpc1]; congr 1; omega
-  have hfif1_eq : (sh1.fifos.get fid).entries = fIn :: fRest := by rw [hfif1]; exact hfif
+    rw [core_pc_of_pcAt hrel1 hpc1]
+    congr 1
+    omega
+  have hfif1_eq : (sh1.fifos.get fid).entries = fIn :: fRest := by
+    rw [hfif1]
+    exact hfif
   have ⟨hE2_1, hrel2⟩ := step_popFifo_add hrel1 hc1pc (by decide) hpopChk
     (by decide) (by decide) (by decide) hfif1_eq
-  let c2 := setScratchRegPc c1 (c1.pc + BitVec.ofNat 32 4) .a4 (ks1.data.regs.get .a3 + fIn)
   let sh2 := { sh1 with fifos := sh1.fifos.set fid (sh1.fifos.get fid).pop.2 }
   let ks2 : MachineState 32 :=
     { data := { ks1.data with regs := ks1.data.regs.set .a4 (ks1.data.regs.get .a3 + fIn) }
       pc := Int64.ofBitVec ((c1.pc + BitVec.ofNat 32 4).zeroExtend 64) }
   have hpc2 : ks2.pc = pcAt 0#32 (off0 + 16) := by
-    dsimp only [ks2, pcAt]; rw [core_pc_of_pcAt hrel1 hpc1, bv32_ofNat_add, BitVec.zero_add]
+    dsimp only [ks2, pcAt]
+    rw [core_pc_of_pcAt hrel1 hpc1, bv32_ofNat_add, BitVec.zero_add]
   -- 3. Pure mid: `off0 + 16 .. off0 + 22`
   let a4a := a0V * bjV + fIn
   let a5V : BitVec 32 := if a4a.ult (a0V * bjV) then 1#32 else 0#32
@@ -491,28 +460,29 @@ theorem c01_fe_mul_c1m2Step {cid : CoreId}
         ks.pc = pcAt 0#32 (off0 + 22) ∧ ks.data.dmem = dm0 ∧
         ks.data.regs.get .a5 = a5V ∧ ks.data.regs.get .a4 = sOut ∧
         ∀ r : Reg, r ≠ .a4 → r ≠ .a5 → ks.data.regs.get r = ks1.data.regs.get r)
-      hrel2 (by
-        rw [hks2_dm]; exact hlocal₀) hpcs3 hpureMid (by rw [hpc2]; exact hmidChk) (by
+      hrel2 (by rw [hks2_dm]; exact hlocal₀) hpcs3 hpureMid (by rw [hpc2]; exact hmidChk) (by
         rw [hks2_eq]
         unfold c1m2StepMidInsns
-        refine sl_sltu (v := a5V) (by
-          rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-            ha3_1]) fun r1 hr1 => ?_
+        refine sl_sltu (v := a5V) (by rg; rw [ha3_1]) ?_
+        rintro _ rfl
         refine sl_add (v := sOut) (by
-          rw [hr1, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (hw0d.2.2.1.symm),
-            RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (hw0d.2.1.symm),
-            hoth1 w0 hw0d.2.2.2.2.2.2.2.2.1 hw0d.1 hw0d.2.2.2.1, hw0]) fun r2 hr2 => ?_
-        refine ⟨⟨rfl, rfl, ?_, ?_, ?_⟩, ?_⟩
-        · rw [hr2, RegFile.get_set_of_ne _ (by decide), hr1, RegFile.get_set_same _ (by decide)]
-        · rw [hr2, RegFile.get_set_same _ (by decide)]
-        · intro r ha4 ha5
-          rw [hr2, RegFile.get_set_of_ne _ ha4.symm, hr1, RegFile.get_set_of_ne _ ha5.symm,
-            RegFile.get_set_of_ne _ ha4.symm]
-        · simp [L3, Nat.add_assoc])
+          simp only [RegFile.get_set_same, RegFile.get_set_of_ne,
+            (hneW hw0m (r := .a5) (by decide)).symm, (hneW hw0m (r := .a4) (by decide)).symm,
+            ne_eq, reduceCtorEq, not_false_eq_true]
+          rw [hoth1 w0 (hneW hw0m (by decide)) (hneW hw0m (by decide)) (hneW hw0m
+            (by decide)), hw0])
+          ?_
+        rintro _ rfl
+        exact ⟨⟨rfl, rfl, by rg, by rg,
+          fun r ha4 ha5 => by
+            simp only [RegFile.get_set_of_ne, ha4.symm, ha5.symm, ne_eq, not_false_eq_true]⟩,
+          by simp [L3, Nat.add_assoc]⟩)
   rcases hP3 with ⟨hpc3, hdm3, ha5_3, ha4_3, hoth3⟩
   -- 4. IO push: `off0 + 22`: `ADD FIFO x0 a4`
   have hc3pc : c3.pc = BitVec.ofNat 32 (2 * ((off0 + 22) / 2)) := by
-    rw [core_pc_of_pcAt hrel3 hpc3]; congr 1; omega
+    rw [core_pc_of_pcAt hrel3 hpc3]
+    congr 1
+    omega
   have hsh3_ent : (sh3.fifos.get fid).entries = fRest := by
     rw [hfif3]
     dsimp only [sh2]
@@ -523,13 +493,13 @@ theorem c01_fe_mul_c1m2Step {cid : CoreId}
     rw [hsh3_ent]
     exact decide_eq_true hflen
   have ⟨hE4_1, hrel4⟩ := step_pushFifo hrel3 hc3pc (by decide) hpushChk (by decide) hsh3_w
-  let c4 := { c3 with pc := c3.pc + BitVec.ofNat 32 2 }
   let sh4 :=
     { sh3 with fifos := sh3.fifos.set fid ((sh3.fifos.get fid).push (ks3.data.regs.get .a4)) }
   let ks4 : MachineState 32 :=
     { ks3 with pc := Int64.ofBitVec ((c3.pc + BitVec.ofNat 32 2).zeroExtend 64) }
   have hpc4 : ks4.pc = pcAt 0#32 (off0 + 24) := by
-    dsimp only [ks4, pcAt]; rw [core_pc_of_pcAt hrel3 hpc3, bv32_ofNat_add, BitVec.zero_add]
+    dsimp only [ks4, pcAt]
+    rw [core_pc_of_pcAt hrel3 hpc3, bv32_ofNat_add, BitVec.zero_add]
   -- 5. Pure suffix: `off0 + 24 .. off0 + 104`
   let a3c : BitVec 32 := if sOut.ult w0V then 1#32 else 0#32
   let c0V := (rvMulhu32 a0V bjV + a5V) + a3c
@@ -559,11 +529,8 @@ theorem c01_fe_mul_c1m2Step {cid : CoreId}
         ks.data.regs.get w3 = p3.1 ∧ ks.data.regs.get w0 = p3.2 ∧
         ∀ r : Reg, r = .s0 ∨ r = .s1 ∨ r = .gp ∨ r = .tp ∨ r = .a0 ∨ r = .a1 ∨ r = .a2 ∨ r = .sp →
           ks.data.regs.get r = rf0.get r)
-      hrel4 (by
-        rw [hks4_dm]; exact hlocal₀) hpcs5 hpurePost (by rw [hpc4]; exact hpostChk) (by
+      hrel4 (by rw [hks4_dm]; exact hlocal₀) hpcs5 hpurePost (by rw [hpc4]; exact hpostChk) (by
         rw [hks4_eq]
-        have ha4_4 : ks3.data.regs.get .a4 = sOut := ha4_3
-        have ha5_4 : ks3.data.regs.get .a5 = a5V := ha5_3
         have hra_4 : ks3.data.regs.get .ra = rvMulhu32 a0V bjV := by
           rw [hoth3 .ra (by decide) (by decide), hra_1]
         have hx27_4 : ks3.data.regs.get .x27 = bjV := by
@@ -571,134 +538,85 @@ theorem c01_fe_mul_c1m2Step {cid : CoreId}
         unfold c1m2StepPostInsns
         dsimp only [List.cons_append, List.nil_append]
         refine sl_sltu (v := a3c) (by
-          rw [ha4_4, hrf4_oth w0 hw0d.1 hw0d.2.1 hw0d.2.2.1 hw0d.2.2.2.1 hw0d.2.2.2.2.2.2.2.2.1,
-            hw0]) fun r1 hr1 => ?_
-        refine sl_add (v := rvMulhu32 a0V bjV + a5V) (by
-          rw [hr1, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-            hra_4, ha5_4]) fun r2 hr2 => ?_
-        refine sl_add (v := c0V) (by
-          rw [hr2, RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-            hr1, RegFile.get_set_same _ (by decide)]) fun r3 hr3 => ?_
-        have hr3o : ∀ r : Reg,
-          r ≠ .a3 → r ≠ .ra → r3.get r = ks3.data.regs.get r := fun r ha3 hra => by
-          rw [hr3, RegFile.get_set_of_ne _ hra.symm, hr2, RegFile.get_set_of_ne _ hra.symm,
-            hr1, RegFile.get_set_of_ne _ ha3.symm]
-        have hr3ra : r3.get .ra = c0V := by rw [hr3, RegFile.get_set_same _ (by decide)]
+          rw [ha4_3, hrf4_oth w0 (hneW hw0m (by decide)) (hneW hw0m (by decide))
+            (hneW hw0m (by decide)) (hneW hw0m (by decide)) (hneW hw0m (by decide)), hw0]) ?_
+        rintro _ rfl
+        refine sl_add (v := rvMulhu32 a0V bjV + a5V) (by rg; rw [hra_4, ha5_3]) ?_
+        rintro _ rfl
+        refine sl_add (v := c0V) (by rg; rfl) ?_
+        rintro _ rfl
+        have hr3o : ∀ r : Reg, r ≠ .a3 → r ≠ .ra →
+            (((ks3.data.regs.set .a3 a3c).set .ra (rvMulhu32 a0V bjV + a5V)).set .ra c0V).get r =
+              ks3.data.regs.get r := fun r ha3 hra => by
+          simp only [RegFile.get_set_of_ne, hra.symm, ha3.symm, ne_eq, not_false_eq_true]
         refine sl_c1m2Wmac (ai := .s1) (wDst := w1) (cIn := .ra) (cOut := .a4)
           (aiV := a1V) (bjV := bjV) (wV := w1V) (cV := c0V)
-          ⟨by decide, by decide, hw1d.2.2.2.2.2.1.symm, by decide,
-           hw1d.1, hw1d.2.2.1, hw1d.2.2.2.1, hw1d.2.1, hw1d.2.2.2.2.2.2.2.2.1,
+          ⟨by decide, by decide, (hneW hw1m (by decide)).symm, by decide,
+           hneW hw1m (by decide), hneW hw1m (by decide), hneW hw1m (by decide),
+           hneW hw1m (by decide), hneW hw1m (by decide),
            by decide, by decide, by decide, by decide, by decide, by decide,
-           hw1d.2.2.2.2.2.2.2.2.2.1, by decide⟩
+           hneW hw1m (by decide), by decide⟩
           (by rw [hr3o .s1 (by decide) (by decide),
             hrf4_oth .s1 (by decide) (by decide) (by decide) (by decide) (by decide), hs1])
           (by rw [hr3o .x27 (by decide) (by decide), hx27_4])
-          (by rw [hr3o w1 hw1d.1 hw1d.2.2.2.1,
-            hrf4_oth w1 hw1d.1 hw1d.2.1 hw1d.2.2.1 hw1d.2.2.2.1 hw1d.2.2.2.2.2.2.2.2.1, hw1])
-          hr3ra fun r4 hr4w1 hr4a4 hr4o => ?_
+          (by rw [hr3o w1 (hneW hw1m (by decide)) (hneW hw1m (by decide)),
+            hrf4_oth w1 (hneW hw1m (by decide)) (hneW hw1m (by decide)) (hneW hw1m (by decide))
+              (hneW hw1m (by decide)) (hneW hw1m (by decide)), hw1])
+          (by rg) fun r4 hr4w1 hr4a4 hr4o => ?_
         refine sl_c1m2Wmac (ai := .gp) (wDst := w2) (cIn := .a4) (cOut := .ra)
           (aiV := a2V) (bjV := bjV) (wV := w2V) (cV := p1.2)
-          ⟨by decide, by decide, hw2d.2.2.2.2.2.2.1.symm, by decide,
-           hw2d.1, hw2d.2.2.1, hw2d.2.1, hw2d.2.2.2.1, hw2d.2.2.2.2.2.2.2.2.1,
+          ⟨by decide, by decide, (hneW hw2m (by decide)).symm, by decide,
+           hneW hw2m (by decide), hneW hw2m (by decide), hneW hw2m (by decide),
+           hneW hw2m (by decide), hneW hw2m (by decide),
            by decide, by decide, by decide, by decide, by decide, by decide,
-           hw2d.2.2.2.2.2.2.2.2.2.1, by decide⟩
-          (by rw [hr4o .gp (by decide) (by decide) hw1d.2.2.2.2.2.2.1.symm (by decide),
+           hneW hw2m (by decide), by decide⟩
+          (by rw [hr4o .gp (by decide) (by decide) (hneW hw1m (by decide)).symm (by decide),
             hr3o .gp (by decide) (by decide),
             hrf4_oth .gp (by decide) (by decide) (by decide) (by decide) (by decide), hgp])
-          (by rw [hr4o .x27 (by decide) (by decide) hw1d.2.2.2.2.2.2.2.2.1.symm (by decide),
+          (by rw [hr4o .x27 (by decide) (by decide) (hneW hw1m (by decide)).symm (by decide),
             hr3o .x27 (by decide) (by decide), hx27_4])
-          (by rw [hr4o w2 hw2d.1 hw2d.2.2.1 hwpair.2.2.2.1.symm hw2d.2.1,
-            hr3o w2 hw2d.1 hw2d.2.2.2.1,
-            hrf4_oth w2 hw2d.1 hw2d.2.1 hw2d.2.2.1 hw2d.2.2.2.1 hw2d.2.2.2.2.2.2.2.2.1, hw2])
+          (by rw [hr4o w2 (hneW hw2m (by decide)) (hneW hw2m (by decide)) h12.symm
+              (hneW hw2m (by decide)), hr3o w2 (hneW hw2m (by decide)) (hneW hw2m (by decide)),
+            hrf4_oth w2 (hneW hw2m (by decide)) (hneW hw2m (by decide)) (hneW hw2m (by decide))
+              (hneW hw2m (by decide)) (hneW hw2m (by decide)), hw2])
           hr4a4 fun r5 hr5w2 hr5ra hr5o => ?_
         refine sl_c1m2Wmac (ai := .tp) (wDst := w3) (cIn := .ra) (cOut := w0)
           (aiV := a3V) (bjV := bjV) (wV := w3V) (cV := p2.2)
-          ⟨by decide, by decide, hw3d.2.2.2.2.2.2.2.1.symm, hw0d.2.2.2.2.2.2.2.1.symm,
-           hw3d.1, hw3d.2.2.1, hw3d.2.2.2.1, hwpair.2.2.1.symm, hw3d.2.2.2.2.2.2.2.2.1,
-           by decide, by decide, hw0d.2.2.2.1.symm, hw0d.1, hw0d.2.2.1, hw0d.2.2.2.2.2.2.2.2.1,
-           hw3d.2.2.2.2.2.2.2.2.2.1, hw0d.2.2.2.2.2.2.2.2.2.1⟩
-          (by rw [hr5o .tp (by decide) (by decide) hw2d.2.2.2.2.2.2.2.1.symm (by decide),
-            hr4o .tp (by decide) (by decide) hw1d.2.2.2.2.2.2.2.1.symm (by decide),
+          ⟨by decide, by decide, (hneW hw3m (by decide)).symm, (hneW hw0m (by decide)).symm,
+           hneW hw3m (by decide), hneW hw3m (by decide), hneW hw3m (by decide), h03.symm,
+           hneW hw3m (by decide), by decide, by decide, (hneW hw0m (by decide)).symm,
+           hneW hw0m (by decide), hneW hw0m (by decide), hneW hw0m (by decide),
+           hneW hw3m (by decide), hneW hw0m (by decide)⟩
+          (by rw [hr5o .tp (by decide) (by decide) (hneW hw2m (by decide)).symm (by decide),
+            hr4o .tp (by decide) (by decide) (hneW hw1m (by decide)).symm (by decide),
             hr3o .tp (by decide) (by decide),
             hrf4_oth .tp (by decide) (by decide) (by decide) (by decide) (by decide), htp])
-          (by rw [hr5o .x27 (by decide) (by decide) hw2d.2.2.2.2.2.2.2.2.1.symm (by decide),
-            hr4o .x27 (by decide) (by decide) hw1d.2.2.2.2.2.2.2.2.1.symm (by decide),
+          (by rw [hr5o .x27 (by decide) (by decide) (hneW hw2m (by decide)).symm (by decide),
+            hr4o .x27 (by decide) (by decide) (hneW hw1m (by decide)).symm (by decide),
             hr3o .x27 (by decide) (by decide), hx27_4])
-          (by rw [hr5o w3 hw3d.1 hw3d.2.2.1 hwpair.2.2.2.2.2.symm hw3d.2.2.2.1,
-            hr4o w3 hw3d.1 hw3d.2.2.1 hwpair.2.2.2.2.1.symm hw3d.2.1,
-            hr3o w3 hw3d.1 hw3d.2.2.2.1,
-            hrf4_oth w3 hw3d.1 hw3d.2.1 hw3d.2.2.1 hw3d.2.2.2.1 hw3d.2.2.2.2.2.2.2.2.1, hw3])
+          (by rw [hr5o w3 (hneW hw3m (by decide)) (hneW hw3m (by decide)) h23.symm
+              (hneW hw3m (by decide)),
+            hr4o w3 (hneW hw3m (by decide)) (hneW hw3m (by decide)) h13.symm (hneW hw3m
+              (by decide)),
+            hr3o w3 (hneW hw3m (by decide)) (hneW hw3m (by decide)),
+            hrf4_oth w3 (hneW hw3m (by decide)) (hneW hw3m (by decide)) (hneW hw3m (by decide))
+              (hneW hw3m (by decide)) (hneW hw3m (by decide)), hw3])
           hr5ra fun r6 hr6w3 hr6w0 hr6o => ?_
         refine ⟨⟨rfl, rfl, ?_, ?_, hr6w3, hr6w0, ?_⟩, ?_⟩
-        · rw [hr6o w1 hw1d.1 hw1d.2.2.1 hwpair.2.2.2.2.1 hwpair.1.symm,
-            hr5o w1 hw1d.1 hw1d.2.2.1 hwpair.2.2.2.1 hw1d.2.2.2.1, hr4w1]
-        · rw [hr6o w2 hw2d.1 hw2d.2.2.1 hwpair.2.2.2.2.2 hwpair.2.1.symm, hr5w2]
+        · rw [hr6o w1 (hneW hw1m (by decide)) (hneW hw1m (by decide)) h13 h01.symm,
+            hr5o w1 (hneW hw1m (by decide)) (hneW hw1m (by decide)) h12 (hneW hw1m (by decide)),
+            hr4w1]
+        · rw [hr6o w2 (hneW hw2m (by decide)) (hneW hw2m (by decide)) h23 h02.symm, hr5w2]
         · intro r hr
-          rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-          · exact (hr6o .s0 (by decide) (by decide) hw3d.2.2.2.2.1.symm hw0d.2.2.2.2.1.symm).trans
-              ((hr5o .s0 (by decide) (by decide) hw2d.2.2.2.2.1.symm (by decide)).trans
-                ((hr4o .s0 (by decide) (by decide) hw1d.2.2.2.2.1.symm (by decide)).trans
-                  ((hr3o .s0 (by decide) (by decide)).trans
-                    (hrf4_oth .s0 (by decide) (by decide) (by decide) (by decide) (by decide)))))
-          · exact (hr6o .s1 (by
-            decide) (by
-              decide) hw3d.2.2.2.2.2.1.symm hw0d.2.2.2.2.2.1.symm).trans
-              ((hr5o .s1 (by decide) (by decide) hw2d.2.2.2.2.2.1.symm (by decide)).trans
-                ((hr4o .s1 (by decide) (by decide) hw1d.2.2.2.2.2.1.symm (by decide)).trans
-                  ((hr3o .s1 (by decide) (by decide)).trans
-                    (hrf4_oth .s1 (by decide) (by decide) (by decide) (by decide) (by decide)))))
-          · exact (hr6o .gp (by
-            decide) (by
-              decide) hw3d.2.2.2.2.2.2.1.symm hw0d.2.2.2.2.2.2.1.symm).trans
-              ((hr5o .gp (by decide) (by decide) hw2d.2.2.2.2.2.2.1.symm (by decide)).trans
-                ((hr4o .gp (by decide) (by decide) hw1d.2.2.2.2.2.2.1.symm (by decide)).trans
-                  ((hr3o .gp (by decide) (by decide)).trans
-                    (hrf4_oth .gp (by decide) (by decide) (by decide) (by decide) (by decide)))))
-          · exact (hr6o .tp (by
-            decide) (by
-              decide) hw3d.2.2.2.2.2.2.2.1.symm hw0d.2.2.2.2.2.2.2.1.symm).trans
-              ((hr5o .tp (by decide) (by decide) hw2d.2.2.2.2.2.2.2.1.symm (by decide)).trans
-                ((hr4o .tp (by decide) (by decide) hw1d.2.2.2.2.2.2.2.1.symm (by decide)).trans
-                  ((hr3o .tp (by decide) (by decide)).trans
-                    (hrf4_oth .tp (by decide) (by decide) (by decide) (by decide) (by decide)))))
-          · exact (hr6o .a0 (by decide) (by decide) hw3d.2.2.2.2.2.2.2.2.2.2.1.symm
-              hw0d.2.2.2.2.2.2.2.2.2.2.1.symm).trans
-              ((hr5o .a0 (by decide) (by decide) hw2d.2.2.2.2.2.2.2.2.2.2.1.symm (by decide)).trans
-                ((hr4o .a0 (by
-                  decide) (by decide) hw1d.2.2.2.2.2.2.2.2.2.2.1.symm (by
-                  decide)).trans
-                  ((hr3o .a0 (by decide) (by decide)).trans
-                    (hrf4_oth .a0 (by decide) (by decide) (by decide) (by decide) (by decide)))))
-          · exact (hr6o .a1 (by decide) (by decide) hw3d.2.2.2.2.2.2.2.2.2.2.2.1.symm
-              hw0d.2.2.2.2.2.2.2.2.2.2.2.1.symm).trans
-              ((hr5o .a1 (by
-                decide) (by decide) hw2d.2.2.2.2.2.2.2.2.2.2.2.1.symm (by
-                decide)).trans
-                ((hr4o .a1 (by
-                  decide) (by decide) hw1d.2.2.2.2.2.2.2.2.2.2.2.1.symm (by
-                  decide)).trans
-                  ((hr3o .a1 (by decide) (by decide)).trans
-                    (hrf4_oth .a1 (by decide) (by decide) (by decide) (by decide) (by decide)))))
-          · exact (hr6o .a2 (by decide) (by decide) hw3d.2.2.2.2.2.2.2.2.2.2.2.2.1.symm
-              hw0d.2.2.2.2.2.2.2.2.2.2.2.2.1.symm).trans
-              ((hr5o .a2 (by
-                decide) (by decide) hw2d.2.2.2.2.2.2.2.2.2.2.2.2.1.symm (by
-                decide)).trans
-                ((hr4o .a2 (by
-                  decide) (by decide) hw1d.2.2.2.2.2.2.2.2.2.2.2.2.1.symm (by
-                  decide)).trans
-                  ((hr3o .a2 (by decide) (by decide)).trans
-                    (hrf4_oth .a2 (by decide) (by decide) (by decide) (by decide) (by decide)))))
-          · exact (hr6o .sp (by decide) (by decide) hw3d.2.2.2.2.2.2.2.2.2.2.2.2.2.symm
-              hw0d.2.2.2.2.2.2.2.2.2.2.2.2.2.symm).trans
-              ((hr5o .sp (by
-                decide) (by decide) hw2d.2.2.2.2.2.2.2.2.2.2.2.2.2.symm (by
-                decide)).trans
-                ((hr4o .sp (by
-                  decide) (by decide) hw1d.2.2.2.2.2.2.2.2.2.2.2.2.2.symm (by
-                  decide)).trans
-                  ((hr3o .sp (by decide) (by decide)).trans
-                    (hrf4_oth .sp (by decide) (by decide) (by decide) (by decide) (by decide)))))
+          have hrN : isW r = false := by
+            rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+          have hrS : r ≠ .a3 ∧ r ≠ .a4 ∧ r ≠ .a5 ∧ r ≠ .ra ∧ r ≠ .x27 := by
+            rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+          exact (hr6o r hrS.1 hrS.2.2.1 (hneW hw3m hrN).symm (hneW hw0m hrN).symm).trans
+            ((hr5o r hrS.1 hrS.2.2.1 (hneW hw2m hrN).symm hrS.2.2.2.1).trans
+              ((hr4o r hrS.1 hrS.2.2.1 (hneW hw1m hrN).symm hrS.2.1).trans
+                ((hr3o r hrS.1 hrS.2.2.2.1).trans
+                  (hrf4_oth r hrS.1 hrS.2.1 hrS.2.2.1 hrS.2.2.2.1 hrS.2.2.2.2))))
         · simp [L5, c1m2StepPcs, Nat.add_assoc, BitVec.zero_add])
   rcases hP5 with ⟨hpc5, hdm5, hw1_5, hw2_5, hw3_5, hw0_5, hoth5⟩
   -- Chain all 5 pieces
@@ -714,7 +632,8 @@ theorem c01_fe_mul_c1m2Step {cid : CoreId}
   have hopsAll : ([] : List BioIoOp) ++ [.fifoPop fid fIn] ++ [] ++
       [.fifoPush fid (ks3.data.regs.get .a4)] ++ [] =
       [.fifoPop fid fIn, .fifoPush fid sOut] := by
-    rw [ha4_3]; rfl
+    rw [ha4_3]
+    rfl
   rw [hpcAll, hopsAll] at hEall
   have hfif5_self : (sh5.fifos.get fid).entries = fRest ++ [sOut] := by
     rw [hfif5]
