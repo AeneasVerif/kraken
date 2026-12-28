@@ -2,10 +2,10 @@
  * Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
  * Released under Apache 2.0 license as described in the file LICENSE.
  *
- * LP64 ABI-locked C11/C++ extern declarations for the 17 exported kernel-verified
- * SysV x86-64 Stage V5a Pure-GPR Exact 2D Analytical HLR, Silhouette, & Occlusion
- * Producer functions emitted by `scripts/EmitVKernelHlrAsm.lean` (from
- * `NativeBRepVKernelHlr.brepVKernelHlrReal`, 17 verified pure-GPR fns, <= std3,
+ * LP64 ABI-locked C11/C++ extern declarations for the 19 exported kernel-verified
+ * SysV x86-64 Stage V5a + V5b/Track D Pure-GPR Exact 2D/Curved Analytic HLR,
+ * Silhouette, & Occlusion Producer functions emitted by `scripts/EmitVKernelHlrAsm.lean`
+ * (from `NativeBRepVKernelHlr.brepVKernelHlrReal`, 23 verified pure-GPR fns, <= std3,
  * 0 sorry, 0 relocations):
  *   1. leanqbe_brep_vkhlr_cmp_mul_u64
  *   2. leanqbe_brep_vkhlr_sign_lin2
@@ -24,6 +24,8 @@
  *  15. leanqbe_brep_vkhlr_ray_hits_tri_front
  *  16. leanqbe_brep_vkhlr_classify_segment_vis
  *  17. leanqbe_brep_vkhlr_run_hlr
+ *  18. leanqbe_brep_vkhlr_curved_silhouette
+ *  19. leanqbe_brep_vkhlr_ray_quadric_occlude
  *
  * Linkage policy (mirrors brep_xform_prod_proto.h):
  *   - `-DBREP_LINK_VERIFIED_X64_VKERNEL_HLR`: strong externs (hard-requires
@@ -396,6 +398,114 @@ BREP_VKHLR_STATIC_ASSERT(sizeof(BrepVkHlrOutBuf) == 32, "BrepVkHlrOutBuf must be
 BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrOutBuf, n_segs) == 16, "BrepVkHlrOutBuf.n_segs");
 BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrOutBuf, n_visible) == 24, "BrepVkHlrOutBuf.n_visible");
 
+/* Stage V5b / Track D Curved Analytic HLR v2 types (100% additive; V1 ABI untouched). */
+#define BREP_VKHLR_SURF_PLANE         0u
+#define BREP_VKHLR_SURF_CYLINDER      1u
+#define BREP_VKHLR_SURF_CONE          2u
+#define BREP_VKHLR_SURF_SPHERE        3u
+#define BREP_VKHLR_SURF_TORUS         4u
+
+#define BREP_VKHLR_V2_COORD_BOUND     1024LL
+#define BREP_VKHLR_V2_DIR_BOUND       64LL
+#define BREP_VKHLR_V2_SCALE_MAX       64ULL
+#define BREP_VKHLR_V2_RAD_MAX         256LL
+#define BREP_VKHLR_V2_TNUM_MAX        4096ULL
+#define BREP_VKHLR_V2_TDEN_MAX        64ULL
+#define BREP_VKHLR_V2_SLAB_BOUND      524288LL
+
+#define BREP_VKHLR_SILH_END_ON        0ULL
+#define BREP_VKHLR_SILH_CYL_LINES     1ULL
+#define BREP_VKHLR_SILH_CONE_LINES    2ULL
+#define BREP_VKHLR_SILH_SPHERE_CIRCLE 3ULL
+#define BREP_VKHLR_SILH_TORUS_AXIAL   4ULL
+#define BREP_VKHLR_SILH_TORUS_GENERAL 5ULL
+
+/* 128-byte analytic surface (BYTE-FOR-BYTE ABI-identical to BrepVkabSurf). */
+typedef struct {
+    uint32_t surf_id;
+    uint32_t kind;
+    uint64_t frame_scale;
+    int64_t  cx;
+    int64_t  cy;
+    int64_t  cz;
+    int64_t  ux;
+    int64_t  uy;
+    int64_t  uz;
+    int64_t  vx;
+    int64_t  vy;
+    int64_t  vz;
+    int64_t  wx;
+    int64_t  wy;
+    int64_t  wz;
+    int64_t  r1;
+    int64_t  r2;
+} BrepVkHlrSurf;
+
+BREP_VKHLR_STATIC_ASSERT(sizeof(BrepVkHlrSurf) == 128, "BrepVkHlrSurf must be 128 bytes");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrSurf, kind) == 4, "BrepVkHlrSurf.kind");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrSurf, frame_scale) == 8, "BrepVkHlrSurf.frame_scale");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrSurf, cx) == 16, "BrepVkHlrSurf.cx");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrSurf, wx) == 88, "BrepVkHlrSurf.wx");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrSurf, r2) == 120, "BrepVkHlrSurf.r2");
+
+typedef struct {
+    uint64_t silh_kind;
+    uint64_t n_gen;
+    int64_t  gx;
+    int64_t  gy;
+    int64_t  gz;
+    int64_t  du;
+    int64_t  dv;
+    int64_t  dw;
+    uint64_t rho_d_sq;
+    int64_t  r_outer;
+    int64_t  r_inner;
+    int64_t  plane_nx;
+    int64_t  plane_ny;
+    int64_t  plane_nz;
+    uint64_t frame_scale;
+    uint64_t pad;
+} BrepVkHlrCurvedSilhOut;
+
+BREP_VKHLR_STATIC_ASSERT(sizeof(BrepVkHlrCurvedSilhOut) == 128, "CurvedSilhOut must be 128 B");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrCurvedSilhOut, gx) == 16, "CurvedSilhOut.gx");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrCurvedSilhOut, rho_d_sq) == 64, "CurvedSilhOut.rho");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrCurvedSilhOut, plane_nx) == 88, "CurvedSilhOut.pnx");
+
+typedef struct {
+    int64_t  ox;
+    int64_t  oy;
+    int64_t  oz;
+    int64_t  dx;
+    int64_t  dy;
+    int64_t  dz;
+    uint64_t t_num;
+    uint64_t t_den;
+    uint64_t has_slab;
+    int64_t  z_lo;
+    int64_t  z_hi;
+    uint64_t pad;
+} BrepVkHlrRayOccIn;
+
+BREP_VKHLR_STATIC_ASSERT(sizeof(BrepVkHlrRayOccIn) == 96, "BrepVkHlrRayOccIn must be 96 bytes");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrRayOccIn, t_num) == 48, "BrepVkHlrRayOccIn.t_num");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrRayOccIn, has_slab) == 64, "RayOccIn.has_slab");
+
+typedef struct {
+    uint64_t occluded;
+    uint64_t surf_kind;
+    int64_t  coef_a;
+    int64_t  coef_b;
+    int64_t  coef_c;
+    uint64_t disc_neg;
+    uint64_t n_roots;
+    uint64_t pad;
+} BrepVkHlrRayOccOut;
+
+BREP_VKHLR_STATIC_ASSERT(sizeof(BrepVkHlrRayOccOut) == 64, "BrepVkHlrRayOccOut must be 64 B");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrRayOccOut, coef_a) == 16, "RayOccOut.coef_a");
+BREP_VKHLR_STATIC_ASSERT(offsetof(BrepVkHlrRayOccOut, disc_neg) == 40, "RayOccOut.disc_neg");
+
 #if defined(BREP_LINK_VERIFIED_X64_VKERNEL_HLR)
 #define BREP_VKHLR_WEAK_ATTR
 #elif defined(BREP_LINK_VERIFIED_X64) && (defined(__GNUC__) || defined(__clang__))
@@ -453,6 +563,44 @@ extern uint64_t leanqbe_brep_vkhlr_classify_segment_vis(
 extern uint64_t leanqbe_brep_vkhlr_run_hlr(
     const BrepVkHlrCamera *cam, const BrepVkHlrSceneIn *scene,
     BrepVkHlrWorkspace *ws, BrepVkHlrOutBuf *out_buf) BREP_VKHLR_WEAK_ATTR;
+/*
+ * V2 Export 18: Curved analytic surface silhouette generator & orthogonality certifier.
+ * Preconditions:
+ *   - `d_view` points to a readable 32-byte `BrepVkHlrPt3` (nonzero, `|x|,|y|,|z| <= 64`).
+ *   - `surf` points to a readable 128-byte `BrepVkHlrSurf` (ABI-identical to `BrepVkabSurf`,
+ *     `kind in {CYLINDER=1, CONE=2, SPHERE=3, TORUS=4}`, valid orthonormal frame & radii).
+ *   - `out` points to a writable 128-byte `BrepVkHlrCurvedSilhOut` disjoint from inputs.
+ * Postconditions / Return codes:
+ *   - `BREP_VKHLR_OK (1)`: writes exact silhouette classification (`silh_kind`, `n_gen`,
+ *     orthogonal generator `g = W x d_view` with `dot(g, d_view) = dot(g, W) = 0`, view
+ *     projections `(du, dv, dw)`, `rho_d_sq`, outer/inner radii, and silhouette plane normal).
+ *   - `BREP_VKHLR_ERR_CERT_FAIL (6)`: invalid/zero view direction, plane kind, or invalid surface.
+ */
+extern uint64_t leanqbe_brep_vkhlr_curved_silhouette(
+    const BrepVkHlrPt3 *d_view, const BrepVkHlrSurf *surf,
+    BrepVkHlrCurvedSilhOut *out) BREP_VKHLR_WEAK_ATTR;
+
+/*
+ * V2 Export 19: Exact rational 3D view-ray vs analytic surface occlusion classifier.
+ * Preconditions:
+ *   - `ray` points to a readable 96-byte `BrepVkHlrRayOccIn` (nonzero direction `|dx..dz| <= 64`,
+ *     `|ox..oz| <= 1024`, `1 <= t_num <= 4096`, `1 <= t_den <= 64`, optional axial slab
+ *     `has_slab in {0, 1}` with `z_lo <= z_hi`, `|z_lo|, |z_hi| <= 524288`).
+ *   - `surf` points to a readable 128-byte `BrepVkHlrSurf` (`kind in {PLANE=0..TORUS=4}`).
+ *   - `out` points to a writable 64-byte `BrepVkHlrRayOccOut` disjoint from inputs.
+ * Postconditions / Return codes:
+ *   - `BREP_VKHLR_OK (1)`: writes occlusion flag (`occluded in {0, 1}`), `surf_kind`, exact
+ *     integer quadratic coefficients `(coef_a, coef_b, coef_c)`, `disc_neg`, and `n_roots`:
+ *       * `PLANE..SPHERE (0..3)`: exact IFF soundness & completeness (`occluded == 1` iff
+ *         there exists `0 < t_hit < t_num / t_den` inside the axial slab with `F(R(t_hit)) = 0`).
+ *       * `TORUS (4)`: exact outer bounding-cylinder `rho^2 = (R+r)^2` miss rejection (`disc_neg`
+ *         / no roots outside `[0, t_target]`) plus exact equatorial `lz = 0` annulus `[R-r, R+r]`
+ *         crossing check (sound sufficient/bounding occlusion certificate, not general quartic IFF).
+ *   - `BREP_VKHLR_ERR_CERT_FAIL (6)`: invalid ray, slab bounds, or surface descriptor.
+ */
+extern uint64_t leanqbe_brep_vkhlr_ray_quadric_occlude(
+    const BrepVkHlrRayOccIn *ray, const BrepVkHlrSurf *surf,
+    BrepVkHlrRayOccOut *out) BREP_VKHLR_WEAK_ATTR;
 #endif
 
 #ifdef __cplusplus

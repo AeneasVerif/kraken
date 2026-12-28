@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.BRep.Build.ExactRat.Flat
+public import LeanQbe.T.Examples.BRep.Build.FreeformProd.Flat
 public import LeanQbe.T.Examples.BRep.Build.NurbsSsi.Flat
 public import LeanQbe.T.Examples.BRep.Build.PureGprFull.Flat
 public import LeanQbe.T.Examples.BRep.Build.RurNfp.Flat
@@ -16,6 +17,7 @@ public import LeanQbe.T.Examples.BRep.Build.VKernelCurvedBool.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelCurvedEval.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelCurvedSsi.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelFillet.Flat
+public import LeanQbe.T.Examples.BRep.Build.VKernelHlr.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelPoly.Flat
 public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath
@@ -50,6 +52,12 @@ public import LeanQbe.T.Examples.BRep.Proofs.Dcel2DCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.Dcel2DMath
 public import LeanQbe.T.Examples.BRep.Proofs.Dcel2DWp
 public import LeanQbe.T.Examples.BRep.Proofs.ExactRatUnit
+public import LeanQbe.T.Examples.BRep.Proofs.FreeformProdCallSpecs
+public import LeanQbe.T.Examples.BRep.Proofs.FreeformProdColWp
+public import LeanQbe.T.Examples.BRep.Proofs.FreeformProdCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.FreeformProdMath
+public import LeanQbe.T.Examples.BRep.Proofs.FreeformProdSurfWp
+public import LeanQbe.T.Examples.BRep.Proofs.FreeformProdWp
 public import LeanQbe.T.Examples.BRep.Proofs.FullUnit
 public import LeanQbe.T.Examples.BRep.Proofs.GroebnerSet3Bridge
 public import LeanQbe.T.Examples.BRep.Proofs.LiveUvBvhBridge
@@ -342,6 +350,14 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelGrandV2CallSpecs
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrMath
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrProdWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2CallSpecs
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2Math
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2OccHelpers
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2OccSubWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2OccTorusWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2OccWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2SilhWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2Wp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrVisWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelHlrWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyBspBuildWp
@@ -419,6 +435,7 @@ public import LeanQbe.T.Examples.BRep.Ref.BezierCert
 public import LeanQbe.T.Examples.BRep.Ref.BivPoly
 public import LeanQbe.T.Examples.BRep.Ref.Bsp3D
 public import LeanQbe.T.Examples.BRep.Ref.Dcel2D
+public import LeanQbe.T.Examples.BRep.Ref.FreeformProd
 public import LeanQbe.T.Examples.BRep.Ref.Geom
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Ref.MinkowskiProd
@@ -455,6 +472,7 @@ public import LeanQbe.T.Examples.BRep.Spec.Bsp3D
 public import LeanQbe.T.Examples.BRep.Spec.CertCheck
 public import LeanQbe.T.Examples.BRep.Spec.CertCheckV2
 public import LeanQbe.T.Examples.BRep.Spec.Dcel2DCert
+public import LeanQbe.T.Examples.BRep.Spec.FreeformProd
 public import LeanQbe.T.Examples.BRep.Spec.MinkowskiCert
 public import LeanQbe.T.Examples.BRep.Spec.MinkowskiProd
 public import LeanQbe.T.Examples.BRep.Spec.NumField
@@ -496,6 +514,8 @@ public import LeanQbe.T.Examples.BRep.Src.CertCheckV2
 public import LeanQbe.T.Examples.BRep.Src.CertStage1
 public import LeanQbe.T.Examples.BRep.Src.Dcel2DCert
 public import LeanQbe.T.Examples.BRep.Src.ExactRat
+public import LeanQbe.T.Examples.BRep.Src.FreeformProd
+public import LeanQbe.T.Examples.BRep.Src.FreeformProdHeader
 public import LeanQbe.T.Examples.BRep.Src.FullModule
 public import LeanQbe.T.Examples.BRep.Src.Header
 public import LeanQbe.T.Examples.BRep.Src.HeaderElab
