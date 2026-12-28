@@ -137,6 +137,14 @@ private theorem c0CombEpiB_ok :
     checkPureBlockHws (c0TextHws.drop (0x70c / 2)) (c0CombEpiB.map fun p => (p.1, ⟨p.2⟩)) = true :=
   c0_checkPureSubblock c0CombExtractBlock_ok 19 2 (0x70c / 2) rfl rfl
 
+private theorem comb_fd (k pc : Nat)
+    (hk : k < c0CombExtractBlock.length := by decide)
+    (hpc : 2 * (0x6dc / 2) + blockOff c0CombExtractBlock k = pc := by decide)
+    (hfit : pc < 2 ^ 32 := by decide) :
+    fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) =
+      some (c0CombExtractBlock[k]'hk) :=
+  c0_fetch_nth (by rw [c0TextHws_length]; decide) c0CombExtractBlock_ok hk hpc hfit
+
 private theorem bv32_ushr5_shl2 (pos : Nat) (hpos : pos < 96) :
     ((BitVec.ofNat 32 pos).ushiftRight 5) <<< 2 = BitVec.ofNat 32 (4 * (pos / 32)) := by
   apply BitVec.eq_of_toNat_eq
@@ -148,11 +156,29 @@ private theorem bv32_ushr5_shl2 (pos : Nat) (hpos : pos < 96) :
   rw [BitVec.toNat_shiftLeft, h1, Nat.shiftLeft_eq, BitVec.toNat_ofNat]
   omega
 
-private theorem c0EvalAluList_cons {sz : Nat} {op : Operation} {rest : List (Nat × Operation)}
-    {r r1 r2 : RegFile 32} (h1 : c0EvalAluOp op r = some r1)
-    (h2 : c0EvalAluList rest r1 = some r2) :
-    c0EvalAluList ((sz, op) :: rest) r = some r2 := by
-  simp only [c0EvalAluList, h1, h2]
+private theorem comb_alu {d : MachineData 32} {regs' : RegFile 32} (i pcEnd : Nat)
+    (ops : List (Nat × Operation))
+    (hchk : checkPureBlockHws (c0TextHws.drop i) (ops.map fun p => (p.1, ⟨p.2⟩)) = true)
+    (hev : c0EvalAluList ops d.regs = some regs')
+    (hend : c0AluListEndPc (Int64.ofNat (2 * i)) ops = Int64.ofNat pcEnd)
+    (hi : i ≤ c0TextHws.length := by rw [c0TextHws_length]; decide) :
+    C0Reach ⟨d, Int64.ofNat (2 * i)⟩ ⟨{ d with regs := regs' }, Int64.ofNat pcEnd⟩
+      (c0AluListLeak (Int64.ofNat (2 * i)) ops) :=
+  (C0Reach.step_aluList hi hchk hev).cast (by rw [hend]) rfl
+
+local macro "comb_endPc" : tactic =>
+  `(tactic| (
+    try simp only [c0CombPreOps, c0CombPostA, c0CombPostB, c0CombProA, c0CombProB,
+      c0CombEpiA, c0CombEpiB]
+    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
+    rfl))
+
+local macro "comb_leak" : tactic =>
+  `(tactic| (
+    try simp only [c0CombPreOps, c0CombPostA, c0CombPostB, c0CombProA, c0CombProB,
+      c0CombEpiA, c0CombEpiB]
+    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
+    rfl))
 
 private theorem c0CombExtract_step {d : MachineData 32} {slPtr : BitVec 32}
     {sl : List (BitVec 32)} {pos stride k : Nat} {acc : BitVec 32}
@@ -183,59 +209,20 @@ private theorem c0CombExtract_step {d : MachineData 32} {slPtr : BitVec 32}
   have halA : (slPtr + BitVec.ofNat 32 (4 * (pos / 32))).toNat % 4 = 0 := by
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
-  have hpre : ∃ rPre, c0EvalAluList c0CombPreOps d.regs = some rPre ∧
-      rPre.get .x13 = slPtr + BitVec.ofNat 32 (4 * (pos / 32)) ∧
-      (∀ r, r ≠ .x13 → rPre.get r = d.regs.get r) := by
-    generalize hr1 : d.regs.set .x13 ((BitVec.ofNat 32 pos).ushiftRight 5) = r1
-    generalize hr2 : r1.set .x13 (BitVec.ofNat 32 (4 * (pos / 32))) = r2
-    generalize hr3 : r2.set .x13 (slPtr + BitVec.ofNat 32 (4 * (pos / 32))) = r3
-    have h1_13 : r1.get .x13 = (BitVec.ofNat 32 pos).ushiftRight 5 := by
-      rw [← hr1]
-      exact RegFile.get_set_same _ (by decide) _
-    have h2_13 : r2.get .x13 = BitVec.ofNat 32 (4 * (pos / 32)) := by
-      rw [← hr2]
-      exact RegFile.get_set_same _ (by decide) _
-    have h2_10 : r2.get .x10 = slPtr := by
-      rw [← hr2, RegFile.get_set_of_ne _ (by decide), ← hr1, RegFile.get_set_of_ne _ (by decide),
-        ha0]
-    refine ⟨r3, ?_, by
-      rw [← hr3]
-      exact RegFile.get_set_same _ (by decide) _,
-      fun r hr => by
-        rw [← hr3, RegFile.get_set_of_ne _ hr.symm, ← hr2, RegFile.get_set_of_ne _ hr.symm,
-          ← hr1, RegFile.get_set_of_ne _ hr.symm]⟩
-    have h5lt : 5 < 32 := by decide
-    have h2lt : 2 < 32 := by decide
-    refine c0EvalAluList_cons (r1 := r1)
-      (by simp only [c0EvalAluOp, ha1, h5lt, ↓reduceIte, hr1])
-      (c0EvalAluList_cons (r1 := r2)
-        (by simp only [c0EvalAluOp, h1_13, hsh, h2lt, ↓reduceIte, hr2])
-        (c0EvalAluList_cons (r1 := r3)
-          (by simp only [c0EvalAluOp, h2_13, h2_10, haddr, hr3]) rfl))
-  obtain ⟨rPre, hevPre, hrPre13, hrPreKeep⟩ := hpre
-  have sPre := C0Reach.step_aluList (d := d) (i := 0x6e8 / 2)
-    (by
-        rw [c0TextHws_length]
-        decide) c0CombPreOps_ok hevPre
-  have h0add : slPtr + BitVec.ofNat 32 (4 * (pos / 32)) + (0 : Int64).toBitVec.setWidth 32 =
-      slPtr + BitVec.ofNat 32 (4 * (pos / 32)) := by
-    change slPtr + BitVec.ofNat 32 (4 * (pos / 32)) + 0#32 = _
-    exact BitVec.add_zero _
-  have sLw := C0Reach.step_lw (d := { d with regs := rPre })
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0CombExtractBlock_ok (k := 8) (pc := 0x6f0)
-      (by decide) (by decide) (by decide))
-    (by
-      rw [hrPre13]
-      exact h0add) hword halA
+  let rPre := ((d.regs.set .x13 ((BitVec.ofNat 32 pos).ushiftRight 5)).set
+    .x13 (BitVec.ofNat 32 (4 * (pos / 32)))).set .x13 (slPtr + BitVec.ofNat 32 (4 * (pos / 32)))
+  have sPre := comb_alu (d := d) (regs' := rPre) (0x6e8 / 2) 0x6f0 c0CombPreOps c0CombPreOps_ok
+    (by dsimp only [c0CombPreOps, c0EvalAluList, c0EvalAluOp, rPre]
+        simp only [ha1, show (5 : Nat) < 32 by decide, show (2 : Nat) < 32 by decide, ↓reduceIte,
+          RegFile.get_set_same _ (by decide : Reg.x13 ≠ .x0),
+          RegFile.get_set_of_ne _ (by decide : Reg.x13 ≠ .x10), ha0, hsh, haddr])
+    (by comb_endPc)
+  have sLw := C0Reach.step_lw (d := { d with regs := rPre }) (comb_fd 8 0x6f0)
+    (by simp [rPre]) hword halA
   let w := sl[pos / 32]'(by omega)
-  generalize hrLw : rPre.set .x14 w = rLw
+  let rLw := rPre.set .x14 w
   have hsrl : w.ushiftRight ((BitVec.ofNat 32 pos).toNat % 32) = w.ushiftRight (pos % 32) := by
-    have : (BitVec.ofNat 32 pos).toNat % 32 = pos % 32 := by
-      simp only [BitVec.toNat_ofNat]
-      omega
-    rw [this]
+    rw [show (BitVec.ofNat 32 pos).toNat % 32 = pos % 32 by simp only [BitVec.toNat_ofNat]; omega]
   let bit := (w.ushiftRight (pos % 32)) &&& 1#32
   have hbit : bit = c0CombSliceBit sl pos := by simp only [c0CombSliceBit, bit, w, hgetD]
   have hksub : BitVec.ofNat 32 (k + 1) + (-1 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 k := by
@@ -243,184 +230,63 @@ private theorem c0CombExtract_step {d : MachineData 32} {slPtr : BitVec 32}
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
     omega
-  have hrLwKeep : ∀ r, r ≠ .x14 → rLw.get r = rPre.get r := fun r hr => by
-    rw [← hrLw, RegFile.get_set_of_ne _ hr.symm]
-  have hrLw11 : rLw.get .x11 = BitVec.ofNat 32 pos := by
-    rw [hrLwKeep .x11 (by decide), hrPreKeep .x11 (by decide), ha1]
-  have hrLw12 : rLw.get .x12 = BitVec.ofNat 32 stride := by
-    rw [hrLwKeep .x12 (by decide), hrPreKeep .x12 (by decide), ha2]
-  have hrLw8 : rLw.get .x8 = acc := by
-    rw [hrLwKeep .x8 (by decide), hrPreKeep .x8 (by decide), hs0]
-  have hrLw9 : rLw.get .x9 = BitVec.ofNat 32 (k + 1) := by
-    rw [hrLwKeep .x9 (by decide), hrPreKeep .x9 (by decide), hs1]
-  have hrLw14 : rLw.get .x14 = w := by
-    rw [← hrLw]
-    exact RegFile.get_set_same _ (by decide) _
-  have hpostA : ∃ rPA, c0EvalAluList c0CombPostA rLw = some rPA ∧
-      rPA.get .x14 = bit ∧ rPA.get .x8 = acc <<< 1 ∧
-      (∀ r, r ≠ .x14 → r ≠ .x8 → rPA.get r = rLw.get r) := by
-    generalize hr1 : rLw.set .x14 (w.ushiftRight (pos % 32)) = r1
-    generalize hr2 : r1.set .x14 bit = r2
-    generalize hr3 : r2.set .x8 (acc <<< 1) = r3
-    have h1_14 : r1.get .x14 = w.ushiftRight (pos % 32) := by
-      rw [← hr1]
-      exact RegFile.get_set_same _ (by decide) _
-    have h2_8 : r2.get .x8 = acc := by
-      rw [← hr2, RegFile.get_set_of_ne _ (by decide), ← hr1, RegFile.get_set_of_ne _ (by decide),
-        hrLw8]
-    refine ⟨r3, ?_,
-      by
-        rw [← hr3, RegFile.get_set_of_ne _ (by decide), ← hr2]
-        exact RegFile.get_set_same _ (by decide) _,
-      by
-        rw [← hr3]
-        exact RegFile.get_set_same _ (by decide) _,
-      fun r h14 h8 => by
-        rw [← hr3, RegFile.get_set_of_ne _ h8.symm, ← hr2, RegFile.get_set_of_ne _ h14.symm,
-          ← hr1, RegFile.get_set_of_ne _ h14.symm]⟩
-    have h1lt : 1 < 32 := by decide
-    have h1b : (1 : Int64).toBitVec.setWidth 32 = 1#32 := by decide
-    refine c0EvalAluList_cons (r1 := r1)
-      (by simp only [c0EvalAluOp, hrLw14, hrLw11, hsrl, hr1])
-      (c0EvalAluList_cons (r1 := r2)
-        (by simp only [c0EvalAluOp, h1_14, h1b, bit, hr2])
-        (c0EvalAluList_cons (r1 := r3)
-          (by simp only [c0EvalAluOp, h2_8, h1lt, ↓reduceIte, hr3]) rfl))
-  obtain ⟨rPA, hevPA, hrPA14, hrPA8, hrPAKeep⟩ := hpostA
-  have sPostA := C0Reach.step_aluList (d := { d with regs := rLw }) (i := 0x6f2 / 2)
-    (by
-        rw [c0TextHws_length]
-        decide) c0CombPostA_ok hevPA
-  have hrPA11 : rPA.get .x11 = BitVec.ofNat 32 pos := by
-    rw [hrPAKeep .x11 (by decide) (by decide), hrLw11]
-  have hrPA12 : rPA.get .x12 = BitVec.ofNat 32 stride := by
-    rw [hrPAKeep .x12 (by decide) (by decide), hrLw12]
-  have hrPA9 : rPA.get .x9 = BitVec.ofNat 32 (k + 1) := by
-    rw [hrPAKeep .x9 (by decide) (by decide), hrLw9]
-  have hpostB : ∃ rPost, c0EvalAluList c0CombPostB rPA = some rPost ∧
-      rPost.get .x8 = (acc <<< 1) ||| bit ∧
-      rPost.get .x9 = BitVec.ofNat 32 k ∧
-      rPost.get .x11 = BitVec.ofNat 32 pos - BitVec.ofNat 32 stride ∧
-      (∀ r, r ≠ .x8 → r ≠ .x11 → r ≠ .x9 → rPost.get r = rPA.get r) := by
-    generalize hr1 : rPA.set .x8 ((acc <<< 1) ||| bit) = r1
-    generalize hr2 : r1.set .x11 (BitVec.ofNat 32 pos - BitVec.ofNat 32 stride) = r2
-    generalize hr3 : r2.set .x9 (BitVec.ofNat 32 k) = r3
-    have h1_11 : r1.get .x11 = BitVec.ofNat 32 pos := by
-      rw [← hr1, RegFile.get_set_of_ne _ (by decide), hrPA11]
-    have h1_12 : r1.get .x12 = BitVec.ofNat 32 stride := by
-      rw [← hr1, RegFile.get_set_of_ne _ (by decide), hrPA12]
-    have h2_9 : r2.get .x9 = BitVec.ofNat 32 (k + 1) := by
-      rw [← hr2, RegFile.get_set_of_ne _ (by decide), ← hr1, RegFile.get_set_of_ne _ (by decide),
-        hrPA9]
-    refine ⟨r3, ?_,
-      by
-        rw [← hr3, RegFile.get_set_of_ne _ (by decide), ← hr2, RegFile.get_set_of_ne _ (by decide),
-          ← hr1]
-        exact RegFile.get_set_same _ (by decide) _,
-      by
-        rw [← hr3]
-        exact RegFile.get_set_same _ (by decide) _,
-      by
-        rw [← hr3, RegFile.get_set_of_ne _ (by decide), ← hr2]
-        exact RegFile.get_set_same _ (by decide) _,
-      fun r h8 h11 h9 => by
-        rw [← hr3, RegFile.get_set_of_ne _ h9.symm, ← hr2, RegFile.get_set_of_ne _ h11.symm,
-          ← hr1, RegFile.get_set_of_ne _ h8.symm]⟩
-    refine c0EvalAluList_cons (r1 := r1)
-      (by simp only [c0EvalAluOp, hrPA8, hrPA14, hr1])
-      (c0EvalAluList_cons (r1 := r2)
-        (by simp only [c0EvalAluOp, h1_11, h1_12, hr2])
-        (c0EvalAluList_cons (r1 := r3)
-          (by simp only [c0EvalAluOp, h2_9, hksub, hr3]) rfl))
-  obtain ⟨rPost, hevPB, hrP8, hrP9, hrP11, hrPKeep⟩ := hpostB
-  have sPostB := C0Reach.step_aluList (d := { d with regs := rPA }) (i := 0x6fa / 2)
-    (by
-        rw [c0TextHws_length]
-        decide) c0CombPostB_ok hevPB
-  have sBne := C0Reach.step_bne (d := { d with regs := rPost })
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0CombExtractBlock_ok (k := 15) (pc := 0x700)
-      (by decide) (by decide) (by decide)) (by decide)
-  have hrP0 : rPost.get .x0 = 0#32 := by
-    rw [hrPKeep .x0 (by decide) (by decide) (by decide), hrPAKeep .x0 (by decide) (by decide),
-      hrLwKeep .x0 (by decide), hrPreKeep .x0 (by decide), RegFile.get_x0]
+  let rPA := ((rLw.set .x14 (w.ushiftRight (pos % 32))).set .x14 bit).set .x8 (acc <<< 1)
+  have sPostA := comb_alu (d := { d with regs := rLw }) (regs' := rPA) (0x6f2 / 2) 0x6fa c0CombPostA
+    c0CombPostA_ok
+    (by dsimp only [c0CombPostA, c0EvalAluList, c0EvalAluOp, rPA]
+        have h14 : rLw.get .x14 = w := by simp [rLw]
+        have h11 : rLw.get .x11 = BitVec.ofNat 32 pos := by simp [rLw, rPre, ha1]
+        have h8 : rLw.get .x8 = acc := by simp [rLw, rPre, hs0]
+        simp only [h14, h11, hsrl,
+          RegFile.get_set_same _ (by decide : Reg.x14 ≠ .x0),
+          RegFile.get_set_of_ne _ (by decide : Reg.x14 ≠ .x8),
+          show (1 : Int64).toBitVec.setWidth 32 = 1#32 by decide,
+          show (1 : Nat) < 32 by decide, ↓reduceIte, h8, bit])
+    (by comb_endPc)
+  let rPost := ((rPA.set .x8 ((acc <<< 1) ||| bit)).set
+    .x11 (BitVec.ofNat 32 pos - BitVec.ofNat 32 stride)).set .x9 (BitVec.ofNat 32 k)
+  have sPostB := comb_alu (d := { d with regs := rPA }) (regs' := rPost) (0x6fa / 2) 0x700
+    c0CombPostB c0CombPostB_ok
+    (by dsimp only [c0CombPostB, c0EvalAluList, c0EvalAluOp, rPost]
+        have h8 : rPA.get .x8 = acc <<< 1 := by simp [rPA]
+        have h14 : rPA.get .x14 = bit := by simp [rPA]
+        have h11 : rPA.get .x11 = BitVec.ofNat 32 pos := by simp [rPA, rLw, rPre, ha1]
+        have h12 : rPA.get .x12 = BitVec.ofNat 32 stride := by simp [rPA, rLw, rPre, ha2]
+        have h9 : rPA.get .x9 = BitVec.ofNat 32 (k + 1) := by simp [rPA, rLw, rPre, hs1]
+        simp only [h8, h14, h11, h12, h9, hksub,
+          RegFile.get_set_of_ne _ (by decide : Reg.x8 ≠ .x11),
+          RegFile.get_set_of_ne _ (by decide : Reg.x8 ≠ .x12),
+          RegFile.get_set_of_ne _ (by decide : Reg.x8 ≠ .x9),
+          RegFile.get_set_of_ne _ (by decide : Reg.x11 ≠ .x9)])
+    (by comb_endPc)
+  have sBne := C0Reach.step_bne (d := { d with regs := rPost }) (comb_fd 15 0x700) (by decide)
+  have hrP9 : rPost.get .x9 = BitVec.ofNat 32 k := by simp [rPost]
   have htaken : (rPost.get .x9 != rPost.get .x0) = decide (k ≠ 0) := by
-    rw [hrP9, hrP0]
-    cases k with
-    | zero => decide
-    | succ k' =>
-      simp only [Nat.succ_ne_zero, not_false_eq_true, decide_true, bne_iff_ne, ne_eq]
-      intro h
-      have hn := congrArg BitVec.toNat h
-      rw [BitVec.toNat_ofNat, show (0#32 : BitVec 32).toNat = 0 from rfl] at hn
-      omega
+    rw [hrP9, RegFile.get_x0]
+    rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3) with rfl | rfl | rfl | rfl <;> decide
   have hnpc : (if (rPost.get .x9 != rPost.get .x0) = true then
       Int64.ofBitVec (((Int64.ofNat 0x700 + -24).toBitVec.setWidth 32).zeroExtend 64)
       else Int64.ofBitVec (((Int64.ofNat 0x700).toBitVec.setWidth 32 +
         BitVec.ofNat 32 2).zeroExtend 64)) = Int64.ofNat (if k = 0 then 0x702 else 0x6e8) := by
     rw [htaken]
-    by_cases hk0 : k = 0
-    · subst hk0
-      decide
-    · have hdt : decide (k ≠ 0) = true := decide_eq_true hk0
-      simp only [hdt, hk0, ↓reduceIte]
-      decide
-  have hkeep : ∀ r, r ≠ .x13 → r ≠ .x14 → r ≠ .x8 → r ≠ .x11 → r ≠ .x9 →
-      rPost.get r = d.regs.get r := fun r h13 h14 h8 h11 h9 => by
-    rw [hrPKeep r h8 h11 h9, hrPAKeep r h14 h8, hrLwKeep r h14, hrPreKeep r h13]
-  refine ⟨rPost, hkeep .x1 (by decide) (by decide) (by decide) (by decide) (by decide),
-    hkeep .x2 (by decide) (by decide) (by decide) (by decide) (by decide),
-    hkeep .x5 (by decide) (by decide) (by decide) (by decide) (by decide),
-    by rw [hkeep .x10 (by decide) (by decide) (by decide) (by decide) (by decide), ha0],
-    hrP11, by rw [hkeep .x12 (by decide) (by decide) (by decide) (by decide) (by decide), ha2],
-    by rw [hrP8, hbit], hrP9, ?_⟩
-  have hpPre : c0AluListEndPc (Int64.ofNat (2 * (0x6e8 / 2))) c0CombPreOps =
-      Int64.ofNat 0x6f0 := by
-    unfold c0CombPreOps
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hpPA : c0AluListEndPc (Int64.ofNat (2 * (0x6f2 / 2))) c0CombPostA =
-      Int64.ofNat (2 * (0x6fa / 2)) := by
-    unfold c0CombPostA
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hpPB : c0AluListEndPc (Int64.ofNat (2 * (0x6fa / 2))) c0CombPostB =
-      Int64.ofNat 0x700 := by
-    unfold c0CombPostB
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
+    rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3) with rfl | rfl | rfl | rfl <;> decide
+  refine ⟨rPost, by simp [rPost, rPA, rLw, rPre], by simp [rPost, rPA, rLw, rPre],
+    by simp [rPost, rPA, rLw, rPre], by simp [rPost, rPA, rLw, rPre, ha0],
+    by simp [rPost], by simp [rPost, rPA, rLw, rPre, ha2],
+    by simp [rPost, hbit], hrP9, ?_⟩
   have hLPre : c0AluListLeak (Int64.ofNat (2 * (0x6e8 / 2))) c0CombPreOps =
-      [.fetch 0x6e8#32 4, .fetch 0x6ec#32 2, .fetch 0x6ee#32 2] := by
-    unfold c0CombPreOps
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
+      [.fetch 0x6e8#32 4, .fetch 0x6ec#32 2, .fetch 0x6ee#32 2] := by comb_leak
   have hLPA : c0AluListLeak (Int64.ofNat (2 * (0x6f2 / 2))) c0CombPostA =
-      [.fetch 0x6f2#32 4, .fetch 0x6f6#32 2, .fetch 0x6f8#32 2] := by
-    unfold c0CombPostA
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
+      [.fetch 0x6f2#32 4, .fetch 0x6f6#32 2, .fetch 0x6f8#32 2] := by comb_leak
   have hLPB : c0AluListLeak (Int64.ofNat (2 * (0x6fa / 2))) c0CombPostB =
-      [.fetch 0x6fa#32 2, .fetch 0x6fc#32 2, .fetch 0x6fe#32 2] := by
-    unfold c0CombPostB
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hchain :=
-    sPre.trans_eq (congrArg (fun p => ({ data := { d with regs := rPre }, pc := p } :
-        MachineState 32)) hpPre)
-    (sLw.trans_eq (by
-      rw [hrLw]
-      exact c0_nextPc_eq_state (by decide))
-    (sPostA.trans_eq (congrArg (fun p => ({ data := { d with regs := rPA }, pc := p } :
-        MachineState 32)) hpPA)
-    (sPostB.trans_eq (congrArg (fun p => ({ data := { d with regs := rPost }, pc := p } :
-        MachineState 32)) hpPB) sBne)))
-  exact hchain.cast (congrArg (fun p => ({ data := { d with regs := rPost }, pc := p } :
-      MachineState 32)) hnpc) (by
-    rw [hLPre, hLPA, hLPB]
-    simp only [c0CombExtractIterLeak, htaken, List.cons_append, List.nil_append,
-      show (Int64.ofNat 0x6f0).toBitVec.setWidth 32 = 0x6f0#32 from rfl,
-      show (Int64.ofNat 0x700).toBitVec.setWidth 32 = 0x700#32 from rfl])
+      [.fetch 0x6fa#32 2, .fetch 0x6fc#32 2, .fetch 0x6fe#32 2] := by comb_leak
+  have hchain := sPre.trans (sLw.trans_eq (c0_nextPc_eq_state (by decide))
+    (sPostA.trans (sPostB.trans sBne)))
+  refine hchain.cast (by simp only [hnpc]) ?_
+  rw [hLPre, hLPA, hLPB]
+  simp only [c0CombExtractIterLeak, htaken, List.cons_append, List.nil_append,
+    show (Int64.ofNat 0x6f0).toBitVec.setWidth 32 = 0x6f0#32 from rfl,
+    show (Int64.ofNat 0x700).toBitVec.setWidth 32 = 0x700#32 from rfl]
 
 /-- **Verified `comb3c_extract` (`0x6dc..0x714`):** 55-cycle pure constant-time signed 4-bit
 comb extractor. Computes `idx ∈ [0, 7]` in `a2 (x12)` and `neg_mask ∈ {0, -1}` in `t2 (x7)`
@@ -452,80 +318,43 @@ theorem c0Comb3cExtract_reach {d : MachineData 32} {slPtr retPc : BitVec 32}
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
-  have hproA : ∃ rProA, c0EvalAluList c0CombProA d.regs = some rProA ∧
-      rProA.get .x8 = 0#32 ∧ rProA.get .x9 = 4#32 ∧
-      (∀ r, r ≠ .x8 → r ≠ .x9 → rProA.get r = d.regs.get r) := by
-    generalize hr1 : d.regs.set .x8 0#32 = r1
-    generalize hr2 : r1.set .x9 4#32 = r2
-    refine ⟨r2, ?_,
-      by
-        rw [← hr2, RegFile.get_set_of_ne _ (by decide), ← hr1]
-        exact RegFile.get_set_same _ (by decide) _,
-      by
-        rw [← hr2]
-        exact RegFile.get_set_same _ (by decide) _,
-      fun r h8 h9 => by
-        rw [← hr2, RegFile.get_set_of_ne _ h9.symm, ← hr1, RegFile.get_set_of_ne _ h8.symm]⟩
-    have h0b : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-    have h4b : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
-    refine c0EvalAluList_cons (r1 := r1)
-      (by simp only [c0EvalAluOp, RegFile.get_x0, h0b, BitVec.zero_add, hr1])
-      (c0EvalAluList_cons (r1 := r2)
-        (by simp only [c0EvalAluOp, RegFile.get_x0, h4b, BitVec.zero_add, hr2]) rfl)
-  obtain ⟨rProA, hevProA, hrPA8, hrPA9, hrPAKeep⟩ := hproA
-  have sProA := C0Reach.step_aluList (d := d) (i := 0x6dc / 2)
-    (by
-        rw [c0TextHws_length]
-        decide) c0CombProA_ok hevProA
-  have hrPA11 : rProA.get .x11 = BitVec.ofNat 32 bitPos := by
-    rw [hrPAKeep .x11 (by decide) (by decide), ha1]
-  have hrPA12 : rProA.get .x12 = BitVec.ofNat 32 stride := by
-    rw [hrPAKeep .x12 (by decide) (by decide), ha2]
-  have hproB : ∃ rPro, c0EvalAluList c0CombProB rProA = some rPro ∧
-      rPro.get .x11 = BitVec.ofNat 32 (bitPos + 3 * stride) ∧
-      (∀ r, r ≠ .x13 → r ≠ .x11 → rPro.get r = rProA.get r) := by
-    generalize hr1 : rProA.set .x13 (BitVec.ofNat 32 stride + BitVec.ofNat 32 stride) = r1
-    generalize hr2 : r1.set .x13
-      (BitVec.ofNat 32 stride + BitVec.ofNat 32 stride + BitVec.ofNat 32 stride) = r2
-    generalize hr3 : r2.set .x11 (BitVec.ofNat 32 (bitPos + 3 * stride)) = r3
-    have h1_13 : r1.get .x13 = BitVec.ofNat 32 stride + BitVec.ofNat 32 stride := by
-      rw [← hr1]
-      exact RegFile.get_set_same _ (by decide) _
-    have h1_12 : r1.get .x12 = BitVec.ofNat 32 stride := by
-      rw [← hr1, RegFile.get_set_of_ne _ (by decide), hrPA12]
-    have h2_11 : r2.get .x11 = BitVec.ofNat 32 bitPos := by
-      rw [← hr2, RegFile.get_set_of_ne _ (by decide), ← hr1, RegFile.get_set_of_ne _ (by decide),
-        hrPA11]
-    have h2_13 : r2.get .x13 =
-        BitVec.ofNat 32 stride + BitVec.ofNat 32 stride + BitVec.ofNat 32 stride := by
-      rw [← hr2]
-      exact RegFile.get_set_same _ (by decide) _
-    refine ⟨r3, ?_, by
-      rw [← hr3]
-      exact RegFile.get_set_same _ (by decide) _,
-      fun r h13 h11 => by
-        rw [← hr3, RegFile.get_set_of_ne _ h11.symm, ← hr2, RegFile.get_set_of_ne _ h13.symm,
-          ← hr1, RegFile.get_set_of_ne _ h13.symm]⟩
-    refine c0EvalAluList_cons (r1 := r1)
-      (by simp only [c0EvalAluOp, hrPA12, hr1])
-      (c0EvalAluList_cons (r1 := r2)
-        (by simp only [c0EvalAluOp, h1_13, h1_12, hr2])
-        (c0EvalAluList_cons (r1 := r3)
-          (by simp only [c0EvalAluOp, h2_11, h2_13, h3s, hr3]) rfl))
-  obtain ⟨rPro, hevProB, hrPro11, hrPBKeep⟩ := hproB
-  have sProB := C0Reach.step_aluList (d := { d with regs := rProA }) (i := 0x6e0 / 2)
-    (by
-        rw [c0TextHws_length]
-        decide) c0CombProB_ok hevProB
-  have hrProKeep : ∀ r, r ≠ .x8 → r ≠ .x9 → r ≠ .x13 → r ≠ .x11 →
-      rPro.get r = d.regs.get r := fun r h8 h9 h13 h11 => by
-    rw [hrPBKeep r h13 h11, hrPAKeep r h8 h9]
-  have hrPro8 : rPro.get .x8 = 0#32 := by rw [hrPBKeep .x8 (by decide) (by decide), hrPA8]
-  have hrPro9 : rPro.get .x9 = 4#32 := by rw [hrPBKeep .x9 (by decide) (by decide), hrPA9]
+  obtain ⟨rProA, hrProA⟩ : ∃ r, (d.regs.set .x8 0#32).set .x9 4#32 = r := ⟨_, rfl⟩
+  have sProA := comb_alu (d := d) (regs' := rProA) (0x6dc / 2) 0x6e0 c0CombProA c0CombProA_ok
+    (by dsimp only [c0CombProA, c0EvalAluList, c0EvalAluOp]
+        simp only [RegFile.get_x0, BitVec.zero_add,
+          show (0 : Int64).toBitVec.setWidth 32 = 0#32 by decide,
+          show (4 : Int64).toBitVec.setWidth 32 = 4#32 by decide, hrProA])
+    (by comb_endPc)
+  have hrPAKeep (r : Reg) (h8 : r ≠ .x8 := by decide) (h9 : r ≠ .x9 := by decide) :
+      rProA.get r = d.regs.get r := by
+    rw [← hrProA, RegFile.get_set_of_ne _ h9.symm, RegFile.get_set_of_ne _ h8.symm]
+  obtain ⟨rPro, hrPro⟩ : ∃ r,
+    ((rProA.set .x13 (BitVec.ofNat 32 stride + BitVec.ofNat 32 stride)).set
+      .x13 (BitVec.ofNat 32 stride + BitVec.ofNat 32 stride + BitVec.ofNat 32 stride)).set
+      .x11 (BitVec.ofNat 32 (bitPos + 3 * stride)) = r := ⟨_, rfl⟩
+  have sProB := comb_alu (d := { d with regs := rProA }) (regs' := rPro) (0x6e0 / 2) 0x6e8
+    c0CombProB c0CombProB_ok
+    (by dsimp only [c0CombProB, c0EvalAluList, c0EvalAluOp]
+        have h11 : rProA.get .x11 = BitVec.ofNat 32 bitPos := by rw [hrPAKeep .x11, ha1]
+        have h12 : rProA.get .x12 = BitVec.ofNat 32 stride := by rw [hrPAKeep .x12, ha2]
+        simp only [h11, h12, h3s,
+          RegFile.get_set_same _ (by decide : Reg.x13 ≠ .x0),
+          RegFile.get_set_of_ne _ (by decide : Reg.x13 ≠ .x12),
+          RegFile.get_set_of_ne _ (by decide : Reg.x13 ≠ .x11), hrPro])
+    (by comb_endPc)
+  have hrProKeep (r : Reg) (h11 : r ≠ .x11 := by decide) (h13 : r ≠ .x13 := by decide) :
+      rPro.get r = rProA.get r := by
+    rw [← hrPro, RegFile.get_set_of_ne _ h11.symm, RegFile.get_set_of_ne _ h13.symm,
+      RegFile.get_set_of_ne _ h13.symm]
   obtain ⟨ri1, hr1_1, hr1_2, hr1_5, hr1_10, hr1_11, hr1_12, hr1_8, hr1_9, l1⟩ :=
-    c0CombExtract_step (d := { d with regs := rPro }) hlen hal hS
-      (by rw [hrProKeep .x10 (by decide) (by decide) (by decide) (by decide), ha0]) hrPro11
-      (by rw [hrProKeep .x12 (by decide) (by decide) (by decide) (by decide), ha2]) hrPro8 hrPro9
+    c0CombExtract_step (d := { d with regs := rPro }) (pos := bitPos + 3 * stride)
+      (stride := stride) (k := 3) (acc := 0#32) hlen hal hS
+      (by rw [hrProKeep .x10, hrPAKeep .x10, ha0])
+      (by rw [← hrPro]; exact RegFile.get_set_same _ (by decide : Reg.x11 ≠ .x0) _)
+      (by rw [hrProKeep .x12, hrPAKeep .x12, ha2])
+      (by rw [hrProKeep .x8, ← hrProA, RegFile.get_set_of_ne _ (by decide : Reg.x9 ≠ .x8)]
+          exact RegFile.get_set_same _ (by decide : Reg.x8 ≠ .x0) _)
+      (by rw [hrProKeep .x9, ← hrProA]; exact RegFile.get_set_same _ (by decide : Reg.x9 ≠ .x0) _)
       hbound (by decide)
   rw [hsubNat (bitPos + 3 * stride) stride (by omega) (by omega),
     show bitPos + 3 * stride - stride = bitPos + 2 * stride by omega] at hr1_11
@@ -550,164 +379,62 @@ theorem c0Comb3cExtract_reach {d : MachineData 32} {slPtr retPc : BitVec 32}
   let s0 := c0CombExtractAcc sl stride 4 (bitPos + 3 * stride) 0#32
   let mask := s0.ushiftRight 3 + 0xffffffff#32
   let idx := (s0 ^^^ mask) &&& 7#32
-  have hepiA : ∃ rEA, c0EvalAluList c0CombEpiA ri4 = some rEA ∧
-      rEA.get .x15 = mask ∧ rEA.get .x12 = s0 ^^^ mask ∧
-      (∀ r, r ≠ .x15 → r ≠ .x12 → rEA.get r = ri4.get r) := by
-    generalize hr1 : ri4.set .x15 (s0.ushiftRight 3) = r1
-    generalize hr2 : r1.set .x15 mask = r2
-    generalize hr3 : r2.set .x12 (s0 ^^^ mask) = r3
-    have h1_15 : r1.get .x15 = s0.ushiftRight 3 := by
-      rw [← hr1]
-      exact RegFile.get_set_same _ (by decide) _
-    have h2_8 : r2.get .x8 = s0 := by
-      rw [← hr2, RegFile.get_set_of_ne _ (by decide), ← hr1, RegFile.get_set_of_ne _ (by decide),
-        hs0_eq]
-    have h2_15 : r2.get .x15 = mask := by
-      rw [← hr2]
-      exact RegFile.get_set_same _ (by decide) _
-    refine ⟨r3, ?_,
-      by
-        rw [← hr3, RegFile.get_set_of_ne _ (by decide), ← hr2]
-        exact RegFile.get_set_same _ (by decide) _,
-      by
-        rw [← hr3]
-        exact RegFile.get_set_same _ (by decide) _,
-      fun r h15 h12 => by
-        rw [← hr3, RegFile.get_set_of_ne _ h12.symm, ← hr2, RegFile.get_set_of_ne _ h15.symm,
-          ← hr1, RegFile.get_set_of_ne _ h15.symm]⟩
-    have h3lt : 3 < 32 := by decide
-    have hneg1 : (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 := by decide
-    refine c0EvalAluList_cons (r1 := r1)
-      (by simp only [c0EvalAluOp, hs0_eq, s0, h3lt, ↓reduceIte, hr1])
-      (c0EvalAluList_cons (r1 := r2)
-        (by simp only [c0EvalAluOp, h1_15, hneg1, mask, hr2])
-        (c0EvalAluList_cons (r1 := r3)
-          (by simp only [c0EvalAluOp, h2_8, h2_15, hr3]) rfl))
-  obtain ⟨rEA, hevEA, hrEA15, hrEA12, hrEAKeep⟩ := hepiA
-  have sEpiA := C0Reach.step_aluList (d := { d with regs := ri4 }) (i := 0x702 / 2)
-    (by
-        rw [c0TextHws_length]
-        decide) c0CombEpiA_ok hevEA
-  have hepiB : ∃ rEpi, c0EvalAluList c0CombEpiB rEA = some rEpi ∧
-      rEpi.get .x12 = idx ∧ rEpi.get .x7 = mask ∧
-      (∀ r, r ≠ .x12 → r ≠ .x7 → rEpi.get r = rEA.get r) := by
-    generalize hr1 : rEA.set .x12 idx = r1
-    generalize hr2 : r1.set .x7 mask = r2
-    have h1_15 : r1.get .x15 = mask := by
-      rw [← hr1, RegFile.get_set_of_ne _ (by decide), hrEA15]
-    refine ⟨r2, ?_,
-      by
-        rw [← hr2, RegFile.get_set_of_ne _ (by decide), ← hr1]
-        exact RegFile.get_set_same _ (by decide) _,
-      by
-        rw [← hr2]
-        exact RegFile.get_set_same _ (by decide) _,
-      fun r h12 h7 => by
-        rw [← hr2, RegFile.get_set_of_ne _ h7.symm, ← hr1, RegFile.get_set_of_ne _ h12.symm]⟩
-    have h7b : (7 : Int64).toBitVec.setWidth 32 = 7#32 := by decide
-    refine c0EvalAluList_cons (r1 := r1)
-      (by simp only [c0EvalAluOp, hrEA12, h7b, idx, hr1])
-      (c0EvalAluList_cons (r1 := r2)
-        (by simp only [c0EvalAluOp, RegFile.get_x0, h1_15, BitVec.zero_add, hr2]) rfl)
-  obtain ⟨rEpi, hevEB, hrE12, hrE7, hrEBKeep⟩ := hepiB
-  have sEpiB := C0Reach.step_aluList (d := { d with regs := rEA }) (i := 0x70c / 2)
-    (by
-        rw [c0TextHws_length]
-        decide) c0CombEpiB_ok hevEB
-  have hrEKeep : ∀ r, r ≠ .x15 → r ≠ .x12 → r ≠ .x7 → rEpi.get r = ri4.get r :=
-    fun r h15 h12 h7 => by rw [hrEBKeep r h12 h7, hrEAKeep r h15 h12]
+  obtain ⟨rEA, hrEA⟩ : ∃ r,
+    ((ri4.set .x15 (s0.ushiftRight 3)).set .x15 mask).set .x12 (s0 ^^^ mask) = r :=
+    ⟨_, rfl⟩
+  have sEpiA := comb_alu (d := { d with regs := ri4 }) (regs' := rEA) (0x702 / 2) 0x70c c0CombEpiA
+    c0CombEpiA_ok
+    (by dsimp only [c0CombEpiA, c0EvalAluList, c0EvalAluOp]
+        simp only [hs0_eq, s0, show (3 : Nat) < 32 by decide, ↓reduceIte,
+          RegFile.get_set_same _ (by decide : Reg.x15 ≠ .x0),
+          RegFile.get_set_of_ne _ (by decide : Reg.x15 ≠ .x8),
+          show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 by decide, mask, hrEA])
+    (by comb_endPc)
+  obtain ⟨rEpi, hrEpi⟩ : ∃ r, (rEA.set .x12 idx).set .x7 mask = r := ⟨_, rfl⟩
+  have sEpiB := comb_alu (d := { d with regs := rEA }) (regs' := rEpi) (0x70c / 2) 0x710 c0CombEpiB
+    c0CombEpiB_ok
+    (by dsimp only [c0CombEpiB, c0EvalAluList, c0EvalAluOp]
+        have h12 : rEA.get .x12 = s0 ^^^ mask := by
+          rw [← hrEA]; exact RegFile.get_set_same _ (by decide : Reg.x12 ≠ .x0) _
+        have h15 : rEA.get .x15 = mask := by
+          rw [← hrEA, RegFile.get_set_of_ne _ (by decide : Reg.x12 ≠ .x15),
+            RegFile.get_set_same _ (by decide : Reg.x15 ≠ .x0)]
+        simp only [h12, h15, show (7 : Int64).toBitVec.setWidth 32 = 7#32 by decide,
+          RegFile.get_set_of_ne _ (by decide : Reg.x12 ≠ .x15), RegFile.get_x0, BitVec.zero_add,
+          idx, hrEpi])
+    (by comb_endPc)
+  have hrEKeep (r : Reg) (h7 : r ≠ .x7 := by decide) (h12 : r ≠ .x12 := by decide)
+      (h15 : r ≠ .x15 := by decide) : rEpi.get r = ri4.get r := by
+    rw [← hrEpi, RegFile.get_set_of_ne _ h7.symm, RegFile.get_set_of_ne _ h12.symm,
+      ← hrEA, RegFile.get_set_of_ne _ h12.symm, RegFile.get_set_of_ne _ h15.symm,
+      RegFile.get_set_of_ne _ h15.symm]
   have hra_rEpi : rEpi.get .x1 = retPc := by
-    rw [hrEKeep .x1 (by decide) (by decide) (by decide), hr4_1, hr3_1, hr2_1, hr1_1,
-      hrProKeep .x1 (by decide) (by decide) (by decide) (by decide), hra]
-  have sRet := C0Reach.step_jalr (d := { d with regs := rEpi })
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0CombExtractBlock_ok (k := 21) (pc := 0x710)
-      (by decide) (by decide) (by decide))
+    rw [hrEKeep .x1, hr4_1, hr3_1, hr2_1, hr1_1, hrProKeep .x1, hrPAKeep .x1, hra]
+  have sRet := C0Reach.step_jalr (d := { d with regs := rEpi }) (comb_fd 21 0x710)
+  have hretEq := bv32_jalr_even_self retPc hret
   refine ⟨rEpi, hra_rEpi,
-    by rw [hrEKeep .x2 (by decide) (by decide) (by decide), hr4_2, hr3_2, hr2_2, hr1_2,
-        hrProKeep .x2 (by decide) (by decide) (by decide) (by decide)],
-    by rw [hrEKeep .x5 (by decide) (by decide) (by decide), hr4_5, hr3_5, hr2_5, hr1_5,
-        hrProKeep .x5 (by decide) (by decide) (by decide) (by decide)],
-    by rw [hrEKeep .x10 (by decide) (by decide) (by decide), hr4_10],
-    hrE12, hrE7, ?_⟩
-  have hpProA : c0AluListEndPc (Int64.ofNat (2 * (0x6dc / 2))) c0CombProA =
-      Int64.ofNat (2 * (0x6e0 / 2)) := by
-    unfold c0CombProA
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hpProB : c0AluListEndPc (Int64.ofNat (2 * (0x6e0 / 2))) c0CombProB =
-      Int64.ofNat 0x6e8 := by
-    unfold c0CombProB
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hpEpiA : c0AluListEndPc (Int64.ofNat (2 * (0x702 / 2))) c0CombEpiA =
-      Int64.ofNat (2 * (0x70c / 2)) := by
-    unfold c0CombEpiA
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hpEpiB : c0AluListEndPc (Int64.ofNat (2 * (0x70c / 2))) c0CombEpiB =
-      Int64.ofNat 0x710 := by
-    unfold c0CombEpiB
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
+    by rw [hrEKeep .x2, hr4_2, hr3_2, hr2_2, hr1_2, hrProKeep .x2, hrPAKeep .x2],
+    by rw [hrEKeep .x5, hr4_5, hr3_5, hr2_5, hr1_5, hrProKeep .x5, hrPAKeep .x5],
+    by rw [hrEKeep .x10, hr4_10],
+    by rw [← hrEpi, RegFile.get_set_of_ne _ (by decide : Reg.x7 ≠ .x12),
+      RegFile.get_set_same _ (by decide : Reg.x12 ≠ .x0)],
+    by rw [← hrEpi]; exact RegFile.get_set_same _ (by decide : Reg.x7 ≠ .x0) _, ?_⟩
   have hLProA : c0AluListLeak (Int64.ofNat (2 * (0x6dc / 2))) c0CombProA =
-      [.fetch 0x6dc#32 2, .fetch 0x6de#32 2] := by
-    unfold c0CombProA
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
+      [.fetch 0x6dc#32 2, .fetch 0x6de#32 2] := by comb_leak
   have hLProB : c0AluListLeak (Int64.ofNat (2 * (0x6e0 / 2))) c0CombProB =
-      [.fetch 0x6e0#32 4, .fetch 0x6e4#32 2, .fetch 0x6e6#32 2] := by
-    unfold c0CombProB
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
+      [.fetch 0x6e0#32 4, .fetch 0x6e4#32 2, .fetch 0x6e6#32 2] := by comb_leak
   have hLEpiA : c0AluListLeak (Int64.ofNat (2 * (0x702 / 2))) c0CombEpiA =
-      [.fetch 0x702#32 4, .fetch 0x706#32 2, .fetch 0x708#32 4] := by
-    unfold c0CombEpiA
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
+      [.fetch 0x702#32 4, .fetch 0x706#32 2, .fetch 0x708#32 4] := by comb_leak
   have hLEpiB : c0AluListLeak (Int64.ofNat (2 * (0x70c / 2))) c0CombEpiB =
-      [.fetch 0x70c#32 2, .fetch 0x70e#32 2] := by
-    unfold c0CombEpiB
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hall :=
-    sProA.trans_eq (congrArg (fun p => ({ data := { d with regs := rProA }, pc := p } :
-        MachineState 32)) hpProA)
-    (sProB.trans_eq (congrArg (fun p => ({ data := { d with regs := rPro }, pc := p } :
-        MachineState 32)) hpProB)
-    (l1.trans_eq rfl
-    (l2.trans_eq rfl
-    (l3.trans_eq rfl
-    (l4.trans_eq rfl
-    (sEpiA.trans_eq (congrArg (fun p => ({ data := { d with regs := rEA }, pc := p } :
-        MachineState 32)) hpEpiA)
-    (sEpiB.trans_eq (congrArg (fun p => ({ data := { d with regs := rEpi }, pc := p } :
-        MachineState 32)) hpEpiB) sRet)))))))
-  have hretEven : retPc &&& ~~~1#32 = retPc := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, show (~~~1#32 : BitVec 32).toNat = 2 ^ 32 - 2 by decide]
-    have hlt := retPc.isLt
-    have hev : retPc.toNat = 2 * (retPc.toNat / 2) := by omega
-    have hand : ∀ n : Nat, n < 2 ^ 31 → (2 * n) &&& (2 ^ 32 - 2) = 2 * n := fun n hn => by
-      have h1 : 2 * n = n <<< 1 := by
-        rw [Nat.shiftLeft_eq]
-        omega
-      have h2 : (2 ^ 32 - 2 : Nat) = (2 ^ 31 - 1) <<< 1 := by decide
-      rw [h1, h2, ← Nat.shiftLeft_and_distrib, Nat.and_two_pow_sub_one_eq_mod,
-        Nat.mod_eq_of_lt hn]
-    rw [hev]
-    exact hand (retPc.toNat / 2) (by omega)
-  refine hall.cast ?_ ?_
-  · dsimp only
-    simp only [RegFile.set_x0, hra_rEpi, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
-      BitVec.add_zero, hretEven]
-  · rw [hLProA, hLProB, hLEpiA, hLEpiB]
-    simp only [c0CombExtractLeak, hra_rEpi, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
-      BitVec.add_zero, hretEven, List.append_assoc, List.cons_append,
-      List.nil_append, show decide (3 ≠ 0) = true from rfl, show decide (2 ≠ 0) = true from rfl,
-      show decide (1 ≠ 0) = true from rfl, show decide (0 ≠ 0) = false from rfl,
-      show (Int64.ofNat 0x710).toBitVec.setWidth 32 = 0x710#32 from rfl]
+      [.fetch 0x70c#32 2, .fetch 0x70e#32 2] := by comb_leak
+  have hall := sProA.trans (sProB.trans (l1.trans (l2.trans (l3.trans (l4.trans
+    (sEpiA.trans (sEpiB.trans sRet)))))))
+  refine hall.cast (by simp only [RegFile.set_x0, hra_rEpi, hretEq]) ?_
+  rw [hLProA, hLProB, hLEpiA, hLEpiB]
+  simp only [c0CombExtractLeak, hra_rEpi, hretEq, List.append_assoc, List.cons_append,
+    List.nil_append, show decide (3 ≠ 0) = true from rfl, show decide (2 ≠ 0) = true from rfl,
+    show decide (1 ≠ 0) = true from rfl, show decide (0 ≠ 0) = false from rfl,
+    show (Int64.ofNat 0x710).toBitVec.setWidth 32 = 0x710#32 from rfl]
 
 end
 

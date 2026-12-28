@@ -515,6 +515,16 @@ theorem C0Reach.step_jalr {d : MachineData 32} {pc : Int64} {sz : Nat} {rd rs1 :
     Kraken.Effects.All]
   exact ⟨trivial, trivial⟩
 
+local macro "c0_branch_proof" hfd:ident "," hal:term : tactic =>
+  `(tactic| (
+    refine C0Reach.step_fetch $hfd fun k₀ => ?_
+    dsimp only [execDecodedCT, execDecoded, Instr.interp, Directive.interp, Operation.interp,
+      Operation.leakEvents, Operation.ctClass, Operation.isTaken, ConstExpr.evalBranchTarget,
+      ConstExpr.interp!, Config.rv32imc, Config.bits, Config.ialign, Xlen.bits, CtProfile.bao1x,
+      Kraken.Effects.All]
+    split <;> simp only [Bool.false_eq_true, ↓reduceIte, $hal:term, Kraken.Effects.All] <;>
+      exact ⟨trivial, trivial⟩))
+
 /-- 1-step `BNE`. -/
 theorem C0Reach.step_bne {d : MachineData 32} {pc : Int64} {sz : Nat} {rs1 rs2 : Reg} {imm : Int64}
     (hfd : fetchDecode Config.rv32imc c0TextBytes 0#32 pc =
@@ -525,16 +535,7 @@ theorem C0Reach.step_bne {d : MachineData 32} {pc : Int64} {sz : Nat} {rs1 rs2 :
       if taken then Int64.ofBitVec (((pc + imm).toBitVec.setWidth 32).zeroExtend 64)
       else Int64.ofBitVec (((pc.toBitVec.setWidth 32) + BitVec.ofNat 32 sz).zeroExtend 64)
     C0Reach ⟨d, pc⟩ ⟨d, nextPc⟩ [.fetch (pc.toBitVec.setWidth 32) sz, .branch taken] := by
-  refine C0Reach.step_fetch hfd fun k₀ => ?_
-  dsimp only [execDecodedCT, execDecoded, Instr.interp, Directive.interp, Operation.interp,
-    Operation.leakEvents, Operation.ctClass, Operation.isTaken, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, Config.rv32imc, Config.bits, Config.ialign, Xlen.bits, CtProfile.bao1x,
-    Kraken.Effects.All]
-  cases h : (d.regs.get rs1 != d.regs.get rs2)
-  · simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-    exact ⟨trivial, trivial⟩
-  · simp only [↓reduceIte, hal, Kraken.Effects.All]
-    exact ⟨trivial, trivial⟩
+  c0_branch_proof hfd, hal
 
 /-- 1-step `BEQ`. -/
 theorem C0Reach.step_beq {d : MachineData 32} {pc : Int64} {sz : Nat} {rs1 rs2 : Reg} {imm : Int64}
@@ -546,16 +547,7 @@ theorem C0Reach.step_beq {d : MachineData 32} {pc : Int64} {sz : Nat} {rs1 rs2 :
       if taken then Int64.ofBitVec (((pc + imm).toBitVec.setWidth 32).zeroExtend 64)
       else Int64.ofBitVec (((pc.toBitVec.setWidth 32) + BitVec.ofNat 32 sz).zeroExtend 64)
     C0Reach ⟨d, pc⟩ ⟨d, nextPc⟩ [.fetch (pc.toBitVec.setWidth 32) sz, .branch taken] := by
-  refine C0Reach.step_fetch hfd fun k₀ => ?_
-  dsimp only [execDecodedCT, execDecoded, Instr.interp, Directive.interp, Operation.interp,
-    Operation.leakEvents, Operation.ctClass, Operation.isTaken, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, Config.rv32imc, Config.bits, Config.ialign, Xlen.bits, CtProfile.bao1x,
-    Kraken.Effects.All]
-  cases h : (d.regs.get rs1 == d.regs.get rs2)
-  · simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-    exact ⟨trivial, trivial⟩
-  · simp only [↓reduceIte, hal, Kraken.Effects.All]
-    exact ⟨trivial, trivial⟩
+  c0_branch_proof hfd, hal
 
 /-- 1-step `BLT`. -/
 theorem C0Reach.step_blt {d : MachineData 32} {pc : Int64} {sz : Nat} {rs1 rs2 : Reg} {imm : Int64}
@@ -567,16 +559,7 @@ theorem C0Reach.step_blt {d : MachineData 32} {pc : Int64} {sz : Nat} {rs1 rs2 :
       if taken then Int64.ofBitVec (((pc + imm).toBitVec.setWidth 32).zeroExtend 64)
       else Int64.ofBitVec (((pc.toBitVec.setWidth 32) + BitVec.ofNat 32 sz).zeroExtend 64)
     C0Reach ⟨d, pc⟩ ⟨d, nextPc⟩ [.fetch (pc.toBitVec.setWidth 32) sz, .branch taken] := by
-  refine C0Reach.step_fetch hfd fun k₀ => ?_
-  dsimp only [execDecodedCT, execDecoded, Instr.interp, Directive.interp, Operation.interp,
-    Operation.leakEvents, Operation.ctClass, Operation.isTaken, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, Config.rv32imc, Config.bits, Config.ialign, Xlen.bits, CtProfile.bao1x,
-    Kraken.Effects.All]
-  cases h : (d.regs.get rs1).slt (d.regs.get rs2)
-  · simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-    exact ⟨trivial, trivial⟩
-  · simp only [↓reduceIte, hal, Kraken.Effects.All]
-    exact ⟨trivial, trivial⟩
+  c0_branch_proof hfd, hal
 
 /-- 1-step `BGE`. -/
 theorem C0Reach.step_bge {d : MachineData 32} {pc : Int64} {sz : Nat} {rs1 rs2 : Reg} {imm : Int64}
@@ -588,16 +571,7 @@ theorem C0Reach.step_bge {d : MachineData 32} {pc : Int64} {sz : Nat} {rs1 rs2 :
       if taken then Int64.ofBitVec (((pc + imm).toBitVec.setWidth 32).zeroExtend 64)
       else Int64.ofBitVec (((pc.toBitVec.setWidth 32) + BitVec.ofNat 32 sz).zeroExtend 64)
     C0Reach ⟨d, pc⟩ ⟨d, nextPc⟩ [.fetch (pc.toBitVec.setWidth 32) sz, .branch taken] := by
-  refine C0Reach.step_fetch hfd fun k₀ => ?_
-  dsimp only [execDecodedCT, execDecoded, Instr.interp, Directive.interp, Operation.interp,
-    Operation.leakEvents, Operation.ctClass, Operation.isTaken, ConstExpr.evalBranchTarget,
-    ConstExpr.interp!, Config.rv32imc, Config.bits, Config.ialign, Xlen.bits, CtProfile.bao1x,
-    Kraken.Effects.All]
-  cases h : !((d.regs.get rs1).slt (d.regs.get rs2))
-  · simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-    exact ⟨trivial, trivial⟩
-  · simp only [↓reduceIte, hal, Kraken.Effects.All]
-    exact ⟨trivial, trivial⟩
+  c0_branch_proof hfd, hal
 
 /-- Batch checker for `∀ pc ∈ pcs, C0PurePc pc` via a single `by decide +kernel`. -/
 theorem all_c0PurePc_of_check {pcs : List (BitVec 32)}

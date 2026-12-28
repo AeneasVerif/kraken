@@ -81,30 +81,31 @@ private theorem c0_bioReadHalf_of_even {sh : BioSharedState} (a : BitVec 32)
   · simp only [↓reduceIte]
     wnf_omega
 
+private theorem c0_bioReadByte_at {sh : BioSharedState}
+    (hload : C0ImemLoaded (sh.imems.get 0)) {k j : Nat} (hj : 2 * k + j < 0xa40) :
+    bioReadByte 0 sh (BitVec.ofNat 32 (2 * k) + BitVec.ofNat 32 j) =
+      (byteAt c0TextBytes (2 * k + j)).toBitVec := by
+  have hsz : c0TextBytes.size = 0xa40 := c0TextBytes_size
+  have ha : BitVec.ofNat 32 (2 * k) + BitVec.ofNat 32 j = 0#32 + BitVec.ofNat 32 (2 * k + j) := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
+  rw [ha]
+  exact (c0ImemLoaded_codeMatches hload).2.2 (2 * k + j) (by omega)
+
 private theorem c0_bioFetchHalf_eq {sh : BioSharedState}
     (hload : C0ImemLoaded (sh.imems.get 0)) {k : Nat} (hk : k < c0TextHws.length) :
     bioFetchHalf 0 sh (BitVec.ofNat 32 (2 * k) &&& ~~~1#32) = c0TextHws[k] := by
   have hhl : c0TextHws.length = 1312 := c0TextHws_length
-  have hsz : c0TextBytes.size = 0xa40 := c0TextBytes_size
-  have hcm := c0ImemLoaded_codeMatches hload
   have hpcEq : BitVec.ofNat 32 (2 * k) &&& ~~~1#32 = BitVec.ofNat 32 (2 * k) := by wnf_omega
   have hev : (BitVec.ofNat 32 (2 * k)).getLsbD 0 = false := by wnf_omega
-  have hrb : ∀ j, 2 * k + j < 0xa40 →
-      bioReadByte 0 sh (BitVec.ofNat 32 (2 * k) + BitVec.ofNat 32 j) =
-        (byteAt c0TextBytes (2 * k + j)).toBitVec := fun j hj => by
-    have ha : BitVec.ofNat 32 (2 * k) + BitVec.ofNat 32 j =
-        0#32 + BitVec.ofNat 32 (2 * k + j) := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-      omega
-    rw [ha]
-    exact hcm.2.2 (2 * k + j) (by omega)
   rw [hpcEq]
   unfold bioFetchHalf
   rw [c0_bioReadHalf_of_even _ hev,
     show BitVec.ofNat 32 (2 * k) + 1#32 = BitVec.ofNat 32 (2 * k) + BitVec.ofNat 32 1 from rfl,
-    hrb 1 (by omega), show bioReadByte 0 sh (BitVec.ofNat 32 (2 * k)) =
-      (byteAt c0TextBytes (2 * k)).toBitVec by simpa using hrb 0 (by omega)]
+    c0_bioReadByte_at hload (by omega), show bioReadByte 0 sh (BitVec.ofNat 32 (2 * k)) =
+      (byteAt c0TextBytes (2 * k)).toBitVec by
+        simpa using c0_bioReadByte_at hload (k := k) (j := 0) (by omega)]
   exact readU16LE_c0TextBytes hk
 
 private theorem c0_bioFetchWord32_eq {sh : BioSharedState}
@@ -112,21 +113,9 @@ private theorem c0_bioFetchWord32_eq {sh : BioSharedState}
     bioFetchWord32 0 sh (BitVec.ofNat 32 (2 * k) &&& ~~~1#32) =
       c0TextHws[k + 1] ++ c0TextHws[k] := by
   have hhl : c0TextHws.length = 1312 := c0TextHws_length
-  have hsz : c0TextBytes.size = 0xa40 := c0TextBytes_size
-  have hcm := c0ImemLoaded_codeMatches hload
   have hpcEq : BitVec.ofNat 32 (2 * k) &&& ~~~1#32 = BitVec.ofNat 32 (2 * k) := by wnf_omega
   have hev0 : (BitVec.ofNat 32 (2 * k)).getLsbD 0 = false := by wnf_omega
   have hev2 : (BitVec.ofNat 32 (2 * k) + 2#32).getLsbD 0 = false := by wnf_omega
-  have hrb : ∀ j, 2 * k + j < 0xa40 →
-      bioReadByte 0 sh (BitVec.ofNat 32 (2 * k) + BitVec.ofNat 32 j) =
-        (byteAt c0TextBytes (2 * k + j)).toBitVec := fun j hj => by
-    have ha : BitVec.ofNat 32 (2 * k) + BitVec.ofNat 32 j =
-        0#32 + BitVec.ofNat 32 (2 * k + j) := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-      omega
-    rw [ha]
-    exact hcm.2.2 (2 * k + j) (by omega)
   rw [hpcEq]
   unfold bioFetchWord32
   rw [c0_bioReadHalf_of_even _ hev0, c0_bioReadHalf_of_even _ hev2,
@@ -134,9 +123,11 @@ private theorem c0_bioFetchWord32_eq {sh : BioSharedState}
       BitVec.ofNat 32 (2 * k) + BitVec.ofNat 32 3 by wnf_omega,
     show BitVec.ofNat 32 (2 * k) + 2#32 = BitVec.ofNat 32 (2 * k) + BitVec.ofNat 32 2 from rfl,
     show BitVec.ofNat 32 (2 * k) + 1#32 = BitVec.ofNat 32 (2 * k) + BitVec.ofNat 32 1 from rfl,
-    hrb 3 (by omega), hrb 2 (by omega), hrb 1 (by omega),
+    c0_bioReadByte_at hload (by omega), c0_bioReadByte_at hload (by omega),
+    c0_bioReadByte_at hload (by omega),
     show bioReadByte 0 sh (BitVec.ofNat 32 (2 * k)) =
-      (byteAt c0TextBytes (2 * k)).toBitVec by simpa using hrb 0 (by omega)]
+      (byteAt c0TextBytes (2 * k)).toBitVec by
+        simpa using c0_bioReadByte_at hload (k := k) (j := 0) (by omega)]
   have hcat : ∀ a b c d : BitVec 8, (a ++ b) ++ (c ++ d) = a ++ (b ++ (c ++ d)) :=
     fun _ _ _ _ => by wnf_bv
   rw [hcat]
@@ -263,22 +254,35 @@ private theorem c0_coreIoExec_of_step {cid : CoreId} {c c' : BioCoreState}
     (hcomm : SharedCommStateEq sh' sh) (hgp : sh'.gpio = sh.gpio)
     (him : ∀ o, o ≠ cid → sh'.imems.get o = sh.imems.get o) :
     CoreIoExec cid c sh [clk] c' sh' [] [c.pc] :=
-  CoreIoExec.single
-    (by
-      rw [hstep]
-      exact ⟨rfl, rfl⟩)
-    hnt
+  CoreIoExec.single (by rw [hstep]; exact ⟨rfl, rfl⟩) hnt
     (noQuantumAccess_of_stepCore_nonQuantum cid c sh clk
-      (by
-        rw [hstep]
-        intro h
-        cases h)
-      (by
-        rw [hstep]
-        intro h
-        cases h))
+      (by rw [hstep]; intro h; cases h) (by rw [hstep]; intro h; cases h))
     (bioCoreGpioIrrel_of_noGpioAccess (noGpioAccess_of_bioInstr hnt hnp hdec hng))
     hcomm hgp him
+
+private theorem c0_lt16_fifo_ev {r : Reg} (hr : r.toNat < 16) :
+    fifoMaskOfReg r = 0#4 ∧ (some r == some .x30) = false := by
+  cases r <;> first | exact ⟨rfl, rfl⟩ | exact absurd hr (by decide)
+
+private theorem c0_finish_pure_rd {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
+    {e : BioCoreEnv} {op : Operation} {sz : Nat} {rd : Reg} {nextPc v : BitVec 32}
+    (hrd0 : rd ≠ .x0) (hrd16 : rd.toNat < 16)
+    (ham : archFifoRdMask op = 0#4) (hev : archEventRd op = false) (hrd : opArchRd op = some rd)
+    (hdp : execBioDatapathOp cid sh (archEvalRegs cid c sh e op) (c.pc &&& ~~~1#32)
+      op sz (some rd) = some (nextPc, some v, sh)) :
+    stepCoreCleanOp cid c sh e op sz =
+      ({ c with pc := nextPc, regs := c.regs.set rd v }, sh, .stepped) := by
+  unfold stepCoreCleanOp
+  dsimp only
+  rw [show checkArchReadBlock c sh op = none by
+        unfold checkArchReadBlock
+        rw [ham, show firstEmptyFifo sh 0#4 = none from rfl, hev]
+        rfl,
+      ham, show popMaskedFifos sh 0#4 = sh from rfl, hrd, hdp]
+  dsimp only
+  rw [c0_checkWriteBlock_lt16 sh e hrd16]
+  dsimp only
+  rw [c0_applyDeviceWrite_lt16 c sh hrd0 hrd16]
 
 theorem c0_coreIoExec_lui_step {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {d : DecodedBioInstr} {rd : Reg} {imm : Int64} (clk : BitVec 30)
@@ -290,42 +294,16 @@ theorem c0_coreIoExec_lui_step {cid : CoreId} {c : BioCoreState} {sh : BioShared
     let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32
     let v := (imm.toBitVec.setWidth 32) <<< 12
     CoreIoExec cid c sh [clk] { c with pc := nextPc, regs := c.regs.set rd v } sh [] [c.pc] := by
-  have hstep : ∀ e : BioCoreEnv,
-      stepCore cid c sh e =
-        ({ c with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-                  regs := c.regs.set rd ((imm.toBitVec.setWidth 32) <<< 12) }, sh, .stepped) := by
-    intro e
-    rw [stepCore_eq_clean_of_wellFormed cid c sh e hnt hnp hdec hwf, hop]
-    have hrb : checkArchReadBlock c sh (.LUI rd (.int64 imm)) = none := by
-      unfold checkArchReadBlock
-      rw [show archFifoRdMask (.LUI rd (.int64 imm)) = 0#4 from rfl,
-        show firstEmptyFifo sh 0#4 = none from rfl,
-        show archEventRd (.LUI rd (.int64 imm)) = false from rfl]
-      rfl
-    have hrd : opArchRd (.LUI rd (.int64 imm)) = some rd := by
-      unfold opArchRd bioDestReg
-      dsimp only
-      cases rd with | x0 => exact absurd rfl hrd0 | _ => rfl
-    have hdp : execBioDatapathOp cid sh (archEvalRegs cid c sh e (.LUI rd (.int64 imm)))
-        (c.pc &&& ~~~1#32) (.LUI rd (.int64 imm)) d.size (some rd) =
-        some (((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-          some ((imm.toBitVec.setWidth 32) <<< 12), sh) := by
-      unfold execBioDatapathOp
-      dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg, evalBioEffects,
-        Option.map, isFenceOp, Config.rv32imc, Config.bits, Xlen.bits, Bool.false_eq_true,
-        ↓reduceIte]
-      rw [RegFile.get_set_same _ hrd0, c0_nextPc_roundtrip]
-      simp only [Bool.false_eq_true, ↓reduceIte, BitVec.signExtend_eq]
-    unfold stepCoreCleanOp
-    dsimp only
-    rw [hrb, show archFifoRdMask (.LUI rd (.int64 imm)) = 0#4 from rfl,
-      show popMaskedFifos sh 0#4 = sh from rfl, hrd, hdp]
-    dsimp only
-    rw [c0_checkWriteBlock_lt16 sh e hrd16]
-    dsimp only
-    rw [c0_applyDeviceWrite_lt16 c sh hrd0 hrd16]
-  exact c0_coreIoExec_of_step clk hnt hnp hdec hng hstep (sharedCommStateEq_refl _) rfl
+  refine c0_coreIoExec_of_step clk hnt hnp hdec hng (fun e => ?_) (sharedCommStateEq_refl _) rfl
     (fun _ _ => rfl)
+  rw [stepCore_eq_clean_of_wellFormed cid c sh e hnt hnp hdec hwf, hop]
+  refine c0_finish_pure_rd hrd0 hrd16 rfl rfl (by
+    unfold opArchRd bioDestReg; cases rd with | x0 => exact absurd rfl hrd0 | _ => rfl) ?_
+  unfold execBioDatapathOp
+  dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg, evalBioEffects,
+    Option.map, isFenceOp, Config.rv32imc, Config.bits, Xlen.bits, Bool.false_eq_true, ↓reduceIte]
+  rw [RegFile.get_set_same _ hrd0, c0_nextPc_roundtrip]
+  simp only [Bool.false_eq_true, ↓reduceIte, BitVec.signExtend_eq]
 
 theorem c0_coreIoExec_addi_step {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {d : DecodedBioInstr} {rd rs1 : Reg} {imm : Int64} (clk : BitVec 30)
@@ -338,53 +316,23 @@ theorem c0_coreIoExec_addi_step {cid : CoreId} {c : BioCoreState} {sh : BioShare
     let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32
     let v := c.regs.get rs1 + imm.toBitVec.setWidth 32
     CoreIoExec cid c sh [clk] { c with pc := nextPc, regs := c.regs.set rd v } sh [] [c.pc] := by
-  have hstep : ∀ e : BioCoreEnv,
-      stepCore cid c sh e =
-        ({ c with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-                  regs := c.regs.set rd (c.regs.get rs1 + imm.toBitVec.setWidth 32) },
-         sh, .stepped) := by
-    intro e
-    rw [stepCore_eq_clean_of_wellFormed cid c sh e hnt hnp hdec hwf, hop]
-    have ham : archFifoRdMask (.ADDI rd rs1 (.int64 imm)) = 0#4 := by
-      unfold archFifoRdMask
-      dsimp only [opSrcRegs]
-      cases rs1 <;> first | rfl | exact absurd hrs16 (by decide)
-    have hev : archEventRd (.ADDI rd rs1 (.int64 imm)) = false := by
-      unfold archEventRd
-      dsimp only [opSrcRegs]
-      cases rs1 <;> first | rfl | exact absurd hrs16 (by decide)
-    have hrb : checkArchReadBlock c sh (.ADDI rd rs1 (.int64 imm)) = none := by
-      unfold checkArchReadBlock
-      rw [ham, show firstEmptyFifo sh 0#4 = none from rfl, hev]
-      rfl
-    have hrd : opArchRd (.ADDI rd rs1 (.int64 imm)) = some rd := by
-      unfold opArchRd bioDestReg
-      dsimp only
-      cases rd with | x0 => exact absurd rfl hrd0 | _ => rfl
-    have hget : (archEvalRegs cid c sh e (.ADDI rd rs1 (.int64 imm))).get rs1 = c.regs.get rs1 := by
-      unfold archEvalRegs
-      dsimp only [opSrcRegs]
-      rw [ite_eq_right (show ¬ rs1.toNat ≥ 16 by omega)]
-      exact BioRegs.toRegFile_get_lt16 _ hrs16
-    have hdp : execBioDatapathOp cid sh (archEvalRegs cid c sh e (.ADDI rd rs1 (.int64 imm)))
-        (c.pc &&& ~~~1#32) (.ADDI rd rs1 (.int64 imm)) d.size (some rd) =
-        some (((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-          some (c.regs.get rs1 + imm.toBitVec.setWidth 32), sh) := by
-      unfold execBioDatapathOp
-      dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg, evalBioEffects,
-        Option.map, isFenceOp, Config.rv32imc, Config.bits, Xlen.bits, Bool.false_eq_true,
-        ↓reduceIte]
-      rw [hget, RegFile.get_set_same _ hrd0, c0_nextPc_roundtrip]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-    unfold stepCoreCleanOp
-    dsimp only
-    rw [hrb, ham, show popMaskedFifos sh 0#4 = sh from rfl, hrd, hdp]
-    dsimp only
-    rw [c0_checkWriteBlock_lt16 sh e hrd16]
-    dsimp only
-    rw [c0_applyDeviceWrite_lt16 c sh hrd0 hrd16]
-  exact c0_coreIoExec_of_step clk hnt hnp hdec hng hstep (sharedCommStateEq_refl _) rfl
+  refine c0_coreIoExec_of_step clk hnt hnp hdec hng (fun e => ?_) (sharedCommStateEq_refl _) rfl
     (fun _ _ => rfl)
+  rw [stepCore_eq_clean_of_wellFormed cid c sh e hnt hnp hdec hwf, hop]
+  have ⟨hm, hev⟩ := c0_lt16_fifo_ev hrs16
+  refine c0_finish_pure_rd hrd0 hrd16
+    (by unfold archFifoRdMask; dsimp only [opSrcRegs]; rw [hm]; rfl)
+    (by unfold archEventRd; dsimp only [opSrcRegs]; rw [hev]; rfl)
+    (by unfold opArchRd bioDestReg; cases rd with | x0 => exact absurd rfl hrd0 | _ => rfl) ?_
+  have hget : (archEvalRegs cid c sh e (.ADDI rd rs1 (.int64 imm))).get rs1 = c.regs.get rs1 := by
+    unfold archEvalRegs
+    dsimp only [opSrcRegs]
+    rw [ite_eq_right (show ¬ rs1.toNat ≥ 16 by omega)]; exact BioRegs.toRegFile_get_lt16 _ hrs16
+  unfold execBioDatapathOp
+  dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg, evalBioEffects,
+    Option.map, isFenceOp, Config.rv32imc, Config.bits, Xlen.bits, Bool.false_eq_true, ↓reduceIte]
+  rw [hget, RegFile.get_set_same _ hrd0, c0_nextPc_roundtrip]
+  simp only [Bool.false_eq_true, ↓reduceIte]
 
 theorem c0_coreIoExec_add_pure_step {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {d : DecodedBioInstr} {rd rs1 rs2 : Reg} (clk : BitVec 30)
@@ -397,62 +345,27 @@ theorem c0_coreIoExec_add_pure_step {cid : CoreId} {c : BioCoreState} {sh : BioS
     let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32
     let v := c.regs.get rs1 + c.regs.get rs2
     CoreIoExec cid c sh [clk] { c with pc := nextPc, regs := c.regs.set rd v } sh [] [c.pc] := by
-  have hstep : ∀ e : BioCoreEnv,
-      stepCore cid c sh e =
-        ({ c with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-                  regs := c.regs.set rd (c.regs.get rs1 + c.regs.get rs2) }, sh, .stepped) := by
-    intro e
-    rw [stepCore_eq_clean_of_wellFormed cid c sh e hnt hnp hdec hwf, hop]
-    have hm1 : fifoMaskOfReg rs1 = 0#4 := by
-      cases rs1 <;> first | rfl | exact absurd hrs1 (by decide)
-    have hm2 : fifoMaskOfReg rs2 = 0#4 := by
-      cases rs2 <;> first | rfl | exact absurd hrs2 (by decide)
-    have ham : archFifoRdMask (.ADD rd rs1 rs2) = 0#4 := by
-      unfold archFifoRdMask
-      dsimp only [opSrcRegs]
-      rw [hm1, hm2]
-      rfl
-    have hev : archEventRd (.ADD rd rs1 rs2) = false := by
-      unfold archEventRd
-      dsimp only [opSrcRegs]
-      have h1 : (some rs1 == some .x30) = false := by
-        cases rs1 <;> first | rfl | exact absurd hrs1 (by decide)
-      have h2 : (some rs2 == some .x30) = false := by
-        cases rs2 <;> first | rfl | exact absurd hrs2 (by decide)
-      rw [h1, h2]
-      rfl
-    have hrb : checkArchReadBlock c sh (.ADD rd rs1 rs2) = none := by
-      unfold checkArchReadBlock
-      rw [ham, show firstEmptyFifo sh 0#4 = none from rfl, hev]
-      rfl
-    have hrd : opArchRd (.ADD rd rs1 rs2) = some rd := by
-      unfold opArchRd bioDestReg
-      dsimp only
-      cases rd with | x0 => exact absurd rfl hrd0 | _ => rfl
-    have hEval : archEvalRegs cid c sh e (.ADD rd rs1 rs2) = c.regs.toRegFile := by
-      unfold archEvalRegs
-      dsimp only [opSrcRegs]
-      rw [ite_eq_right (show ¬ rs1.toNat ≥ 16 by omega),
-        ite_eq_right (show ¬ rs2.toNat ≥ 16 by omega)]
-    have hdp : execBioDatapathOp cid sh c.regs.toRegFile (c.pc &&& ~~~1#32)
-        (.ADD rd rs1 rs2) d.size (some rd) =
-        some (((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-          some (c.regs.get rs1 + c.regs.get rs2), sh) := by
-      unfold execBioDatapathOp
-      dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, Option.map, isFenceOp,
-        Config.rv32imc, Config.bits, Xlen.bits, Bool.false_eq_true, ↓reduceIte]
-      rw [BioRegs.toRegFile_get_lt16 _ hrs1, BioRegs.toRegFile_get_lt16 _ hrs2,
-        RegFile.get_set_same _ hrd0, c0_nextPc_roundtrip]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-    unfold stepCoreCleanOp
-    dsimp only
-    rw [hrb, ham, show popMaskedFifos sh 0#4 = sh from rfl, hrd, hEval, hdp]
-    dsimp only
-    rw [c0_checkWriteBlock_lt16 sh e hrd16]
-    dsimp only
-    rw [c0_applyDeviceWrite_lt16 c sh hrd0 hrd16]
-  exact c0_coreIoExec_of_step clk hnt hnp hdec hng hstep (sharedCommStateEq_refl _) rfl
+  refine c0_coreIoExec_of_step clk hnt hnp hdec hng (fun e => ?_) (sharedCommStateEq_refl _) rfl
     (fun _ _ => rfl)
+  rw [stepCore_eq_clean_of_wellFormed cid c sh e hnt hnp hdec hwf, hop]
+  have ⟨hm1, he1⟩ := c0_lt16_fifo_ev hrs1
+  have ⟨hm2, he2⟩ := c0_lt16_fifo_ev hrs2
+  refine c0_finish_pure_rd hrd0 hrd16
+    (by unfold archFifoRdMask; dsimp only [opSrcRegs]; rw [hm1, hm2]; rfl)
+    (by unfold archEventRd; dsimp only [opSrcRegs]; rw [he1, he2]; rfl)
+    (by unfold opArchRd bioDestReg; cases rd with | x0 => exact absurd rfl hrd0 | _ => rfl) ?_
+  have hEval : archEvalRegs cid c sh e (.ADD rd rs1 rs2) = c.regs.toRegFile := by
+    unfold archEvalRegs
+    dsimp only [opSrcRegs]
+    rw [ite_eq_right (show ¬ rs1.toNat ≥ 16 by omega),
+      ite_eq_right (show ¬ rs2.toNat ≥ 16 by omega)]
+  rw [hEval]
+  unfold execBioDatapathOp
+  dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, Option.map, isFenceOp,
+    Config.rv32imc, Config.bits, Xlen.bits, Bool.false_eq_true, ↓reduceIte]
+  rw [BioRegs.toRegFile_get_lt16 _ hrs1, BioRegs.toRegFile_get_lt16 _ hrs2,
+    RegFile.get_set_same _ hrd0, c0_nextPc_roundtrip]
+  simp only [Bool.false_eq_true, ↓reduceIte]
 
 theorem c0_coreIoExec_jal_step {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {d : DecodedBioInstr} {rd : Reg} {imm : Int64} (clk : BitVec 30)

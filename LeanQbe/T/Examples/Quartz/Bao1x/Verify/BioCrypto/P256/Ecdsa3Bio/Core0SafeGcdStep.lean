@@ -232,6 +232,32 @@ theorem sgFoldTail2_ok :
         (p.1, ⟨p.2⟩)) = true :=
   c0_checkPureSubblock sgAllBlocks_ok.1 41 2 (0x5bc / 2) (by decide) (by decide)
 
+local macro:65 a:term:66 " ▸₀ " b:term:65 : term =>
+  `(($a).trans_eq (c0_nextPc_eq_state (by decide)) ($b))
+
+private theorem sgh_fd (k pc : Nat)
+    (hk : k < sgHelpersBlock.length := by decide)
+    (hpc : 2 * (0x5c8 / 2) + blockOff sgHelpersBlock k = pc := by decide)
+    (hfit : pc < 2 ^ 32 := by decide) :
+    fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) = some (sgHelpersBlock[k]'hk) :=
+  c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 hk hpc hfit
+
+private theorem sgm_fd (k pc : Nat)
+    (hk : k < sgMacFoldBlock.length := by decide)
+    (hpc : 2 * (0x540 / 2) + blockOff sgMacFoldBlock k = pc := by decide)
+    (hfit : pc < 2 ^ 32 := by decide) :
+    fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) = some (sgMacFoldBlock[k]'hk) :=
+  c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 hk hpc hfit
+
+private theorem bv32_add_step (out : BitVec 32) (k d : Nat) (_hk : 4 * (k + d) < 2 ^ 32) :
+    out + BitVec.ofNat 32 (4 * k) + BitVec.ofNat 32 (4 * d) =
+      out + BitVec.ofNat 32 (4 * (k + d)) := by
+  rw [BitVec.add_assoc]
+  congr 1
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+  omega
+
 /-! ## 2. `.Lsg_add_term` (`0x5c8..0x5e6`) & `.Lsg_prop2` (`0x5e8..0x60e`) -/
 
 /-- Exact `CtProfile.bao1x` leakage of `.Lsg_add_term` (`0x5c8..0x5e6`). -/
@@ -279,129 +305,43 @@ theorem sgAddTerm_reach {d : MachineData 32} {out c term termSgn retPc : BitVec 
   have halK : (out + BitVec.ofNat 32 (4 * k)).toNat % 4 = 0 := by
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
-  have hadd4 : out + BitVec.ofNat 32 (4 * k) + 4#32 = out + BitVec.ofNat 32 (4 * (k + 1)) := by
-    rw [BitVec.add_assoc]
-    congr 1
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, show (4#32 : BitVec 32).toNat = 4 from rfl,
-      BitVec.toNat_ofNat]
-    omega
-  obtain ⟨r0, hr0⟩ : ∃ r, d.regs.set .x7 (c.sshiftRight 31) = r := ⟨_, rfl⟩
-  have s0 := C0Reach.step_alu (d := d) (regs' := r0)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 0) (pc := 0x5c8)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, ← hr0, ht1])
-  have s1s := C0Reach.step_lw (d := { d with regs := r0 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 1) (pc := 0x5cc)
-      (by decide) (by decide) (by decide)) (by rw [← hr0]; simp [ha1]) hw halK
-  obtain ⟨r1, hr1⟩ : ∃ r, r0.set .x13 wk = r := ⟨_, rfl⟩
-  have hr1_keep : ∀ r, r ≠ .x7 → r ≠ .x13 → r1.get r = d.regs.get r := fun r h7 h13 => by
-    rw [← hr1, ← hr0]
-    simp [RegFile.get_set_of_ne, h7.symm, h13.symm]
-  obtain ⟨r2, hr2⟩ : ∃ r, ((r1.set .x13 s1).set .x14 k1).set .x6 c1 = r := ⟨_, rfl⟩
+  have hadd4 : out + BitVec.ofNat 32 (4 * k) + 4#32 = out + BitVec.ofNat 32 (4 * (k + 1)) :=
+    bv32_add_step out k 1 (by omega)
+  let r0 := d.regs.set .x7 (c.sshiftRight 31)
+  have s0 := C0Reach.step_alu (d := d) (regs' := r0) (sgh_fd 0 0x5c8)
+    (by simp [c0EvalAluOp, r0, ht1])
+  have s1s := C0Reach.step_lw (d := { d with regs := r0 }) (sgh_fd 1 0x5cc)
+    (by simp [r0, ha1]) hw halK
+  let r1 := r0.set .x13 wk
+  let r2 := ((r1.set .x13 s1).set .x14 k1).set .x6 c1
   have s2s := C0Reach.step_aluList (d := { d with regs := r1 }) (i := 0x5ce / 2) (regs' := r2)
     (ops := sgPropAluOps) (by rw [c0TextHws_length]; decide) sgAddTermAlu1_ok
-    (by
-      have h7 : r1.get .x7 = c.sshiftRight 31 := by
-        rw [← hr1, ← hr0]
-        simp
-      have h6 : r1.get .x6 = c := by rw [hr1_keep .x6 (by decide) (by decide), ht1]
-      have h13 : r1.get .x13 = wk := by
-        rw [← hr1]
-        simp
-      simp [sgPropAluOps, c0EvalAluList, c0EvalAluOp, ← hr2, h7, h6, h13, s1, k1, c1])
-  have hr2_keep : ∀ r, r ≠ .x6 → r ≠ .x7 → r ≠ .x13 → r ≠ .x14 → r2.get r = d.regs.get r :=
-    fun r h6 h7 h13 h14 => by
-      rw [← hr2]
-      simp [RegFile.get_set_of_ne, h6.symm, h13.symm, h14.symm, hr1_keep r h7 h13]
-  obtain ⟨r3, hr3⟩ : ∃ r,
-      (((r2.set .x13 s2).set .x14 k2).set .x6 (c1 + termSgn)).set .x6 c2 = r := ⟨_, rfl⟩
+    (by simp [sgPropAluOps, c0EvalAluList, c0EvalAluOp, r2, r1, r0, ht1, s1, k1, c1])
+  let r3 := (((r2.set .x13 s2).set .x14 k2).set .x6 (c1 + termSgn)).set .x6 c2
   have s3s := C0Reach.step_aluList (d := { d with regs := r2 }) (i := 0x5d8 / 2) (regs' := r3)
     (ops := sgAddTermAlu2Ops) (by rw [c0TextHws_length]; decide) sgAddTermAlu2_ok
-    (by
-      have h13 : r2.get .x13 = s1 := by
-        rw [← hr2]
-        simp
-      have h6 : r2.get .x6 = c1 := by
-        rw [← hr2]
-        simp
-      have h15 : r2.get .x15 = term := by
-        rw [hr2_keep .x15 (by decide) (by decide) (by decide) (by decide), ha5]
-      have h4 : r2.get .x4 = termSgn := by
-        rw [hr2_keep .x4 (by decide) (by decide) (by decide) (by decide), htp]
-      simp [sgAddTermAlu2Ops, c0EvalAluList, c0EvalAluOp, ← hr3, h13, h6, h15, h4, s2, k2, c2])
-  have hr3_keep : ∀ r, r ≠ .x6 → r ≠ .x7 → r ≠ .x13 → r ≠ .x14 → r3.get r = d.regs.get r :=
-    fun r h6 h7 h13 h14 => by
-      rw [← hr3]
-      simp [RegFile.get_set_of_ne, h6.symm, h13.symm, h14.symm, hr2_keep r h6 h7 h13 h14]
-  have hr3_13 : r3.get .x13 = s2 := by
-    rw [← hr3]
-    simp
-  have hr3_6 : r3.get .x6 = c2 := by
-    rw [← hr3]
-    simp
+    (by simp [sgAddTermAlu2Ops, c0EvalAluList, c0EvalAluOp, r3, r2, r1, r0, ha5, htp, s2, k2, c2])
+  have hr3_13 : r3.get .x13 = s2 := by simp [r3]
   have ⟨hm', s4s⟩ := C0Reach.step_sw_words (d := { d with regs := r3 }) (ws := ws) (R := R)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 9) (pc := 0x5e2)
-      (by decide) (by decide) (by decide)) hmem (k := k) hk (by omega) hal
-    (by
-      rw [hr3_keep .x11 (by decide) (by decide) (by decide) (by decide), ha1]
-      simp)
+    (sgh_fd 9 0x5e2) hmem (k := k) hk (by omega) hal (by simp [r3, r2, r1, r0, ha1])
   let dm' := Mem.storeInt d.dmem (out + BitVec.ofNat 32 (4 * k)) 4 s2.toInt
-  obtain ⟨r4, hr4⟩ : ∃ r, r3.set .x11 (out + BitVec.ofNat 32 (4 * (k + 1))) = r := ⟨_, rfl⟩
+  let r4 := r3.set .x11 (out + BitVec.ofNat 32 (4 * (k + 1)))
   have s5s := C0Reach.step_alu (d := { d with regs := r3, dmem := dm' }) (regs' := r4)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 10) (pc := 0x5e4)
-      (by decide) (by decide) (by decide))
-    (by
-      rw [← hr4]
-      simp [c0EvalAluOp, hr3_keep .x11 (by decide) (by decide) (by decide) (by decide),
-        ha1, hadd4])
-  have s6s := C0Reach.step_jalr (d := { d with regs := r4, dmem := dm' })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 11) (pc := 0x5e6)
-      (by decide) (by decide) (by decide))
-  have hx26' : r4.get .x26 = retPc := by
-    rw [← hr4, RegFile.get_set_of_ne _ (by decide),
-      hr3_keep .x26 (by decide) (by decide) (by decide) (by decide), hx26]
+    (sgh_fd 10 0x5e4) (by simp [c0EvalAluOp, r4, r3, r2, r1, r0, ha1, hadd4])
+  have s6s := C0Reach.step_jalr (d := { d with regs := r4, dmem := dm' }) (sgh_fd 11 0x5e6)
+  have hx26' : r4.get .x26 = retPc := by simp [r4, r3, r2, r1, r0, hx26]
   have hretEq := bv32_jalr_even_self retPc hret
-  refine ⟨dm', r4, ?_,
+  refine ⟨dm', r4,
+    by change dm' =⋆ Eq ((words32ToBytes (ws.set k s2)).At out) ⋆ R; simpa only [hr3_13] using hm',
     fun r h6 h7 h11 h13 h14 => by
-      rw [← hr4, RegFile.get_set_of_ne _ h11.symm, hr3_keep r h6 h7 h13 h14],
-    by rw [← hr4]; simp, by rw [← hr4, RegFile.get_set_of_ne _ (by decide), hr3_6]; rfl, ?_⟩
-  · change Mem.storeInt d.dmem (out + BitVec.ofNat 32 (4 * k)) 4 s2.toInt =⋆
-        Eq ((words32ToBytes (ws.set k s2)).At out) ⋆ R
-    simpa only [hr3_13] using hm'
+      simp [r4, r3, r2, r1, r0, RegFile.get_set_of_ne, h6.symm, h7.symm, h11.symm, h13.symm,
+        h14.symm],
+    by simp [r4], by simp [r4, r3]; rfl, ?_⟩
   rw [hr3_13] at s4s
-  have hp2 : c0AluListEndPc (Int64.ofNat (2 * (0x5ce / 2))) sgPropAluOps =
-      Int64.ofNat (2 * (0x5d8 / 2)) := by
-    simp only [sgPropAluOps]
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hp3 : c0AluListEndPc (Int64.ofNat (2 * (0x5d8 / 2))) sgAddTermAlu2Ops =
-      Int64.ofNat 0x5e2 := by
-    simp only [sgAddTermAlu2Ops]
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hL2 : c0AluListLeak (Int64.ofNat (2 * (0x5ce / 2))) sgPropAluOps =
-      [.fetch 0x5ce#32 2, .fetch 0x5d0#32 4, .fetch 0x5d4#32 4] := by
-    simp only [sgPropAluOps]
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hL3 : c0AluListLeak (Int64.ofNat (2 * (0x5d8 / 2))) sgAddTermAlu2Ops =
-      [.fetch 0x5d8#32 2, .fetch 0x5da#32 4, .fetch 0x5de#32 2, .fetch 0x5e0#32 2] := by
-    simp only [sgAddTermAlu2Ops]
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hst1 : (⟨{ d with regs := r0.set .x13 wk }, Int64.ofNat 0x5ce⟩ : MachineState 32) =
-      ⟨{ d with regs := r1 }, Int64.ofNat (2 * (0x5ce / 2))⟩ := by
-    rw [hr1]
-  have hall :=
-    s0.trans_eq (c0_nextPc_eq_state (by decide))
-    (s1s.trans_eq ((c0_nextPc_eq_state (by decide)).trans hst1)
-    (s2s.trans_eq (by rw [hp2])
-    (s3s.trans_eq (by rw [hp3])
-    (s4s.trans_eq (c0_nextPc_eq_state (by decide))
-    (s5s.trans_eq (c0_nextPc_eq_state (by decide)) s6s)))))
+  have hall := s0 ▸₀ (s1s ▸₀ (s2s.trans (s3s.trans (s4s ▸₀ s5s ▸₀ s6s))))
   refine hall.cast (by simp only [hx26', hretEq, RegFile.set_x0]) ?_
-  rw [hL2, hL3]
-  simp only [sgAddTermLeak, hx26', hretEq, List.cons_append, List.nil_append]
+  simp only [sgAddTermLeak, sgPropAluOps, sgAddTermAlu2Ops, c0AluListLeak, hx26', hretEq,
+    List.cons_append, List.nil_append]
   rfl
 
 theorem sgProp2_reach {d : MachineData 32} {out c retPc : BitVec 32}
@@ -432,171 +372,63 @@ theorem sgProp2_reach {d : MachineData 32} {out c retPc : BitVec 32}
   have hal1 : (out + BitVec.ofNat 32 (4 * (k + 1))).toNat % 4 = 0 := by
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
-  have hadd4 : out + BitVec.ofNat 32 (4 * k) + 4#32 = out + BitVec.ofNat 32 (4 * (k + 1)) := by
-    rw [BitVec.add_assoc]
-    congr 1
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, show (4#32 : BitVec 32).toNat = 4 from rfl,
-      BitVec.toNat_ofNat]
-    omega
-  have hadd8 : out + BitVec.ofNat 32 (4 * k) + 8#32 = out + BitVec.ofNat 32 (4 * (k + 2)) := by
-    rw [BitVec.add_assoc]
-    congr 1
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, show (8#32 : BitVec 32).toNat = 8 from rfl,
-      BitVec.toNat_ofNat]
-    omega
-  obtain ⟨r0, hr0⟩ : ∃ r, d.regs.set .x7 (c.sshiftRight 31) = r := ⟨_, rfl⟩
-  have s0 := C0Reach.step_alu (d := d) (regs' := r0)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 12) (pc := 0x5e8)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, ← hr0, ht1])
-  have s1 := C0Reach.step_lw (d := { d with regs := r0 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 13) (pc := 0x5ec)
-      (by decide) (by decide) (by decide)) (by rw [← hr0]; simp [ha1]) hw0 hal0
-  obtain ⟨r1, hr1⟩ : ∃ r, r0.set .x13 w0 = r := ⟨_, rfl⟩
+  have hadd4 : out + BitVec.ofNat 32 (4 * k) + 4#32 = out + BitVec.ofNat 32 (4 * (k + 1)) :=
+    bv32_add_step out k 1 (by omega)
+  have hadd8 : out + BitVec.ofNat 32 (4 * k) + 8#32 = out + BitVec.ofNat 32 (4 * (k + 2)) :=
+    bv32_add_step out k 2 (by omega)
+  let r0 := d.regs.set .x7 (c.sshiftRight 31)
+  have s0 := C0Reach.step_alu (d := d) (regs' := r0) (sgh_fd 12 0x5e8)
+    (by simp [c0EvalAluOp, r0, ht1])
+  have s1 := C0Reach.step_lw (d := { d with regs := r0 }) (sgh_fd 13 0x5ec)
+    (by simp [r0, ha1]) hw0 hal0
+  let r1 := r0.set .x13 w0
   let k0 : BitVec 32 := if p0.1.ult c then 1#32 else 0#32
-  obtain ⟨r2, hr2⟩ : ∃ r, ((r1.set .x13 p0.1).set .x14 k0).set .x6 p0.2 = r := ⟨_, rfl⟩
+  let r2 := ((r1.set .x13 p0.1).set .x14 k0).set .x6 p0.2
   have s2 := C0Reach.step_aluList (d := { d with regs := r1 }) (i := 0x5ee / 2) (regs' := r2)
     (ops := sgPropAluOps) (by rw [c0TextHws_length]; decide) sgProp2Alu1_ok
-    (by
-      have h7 : r1.get .x7 = c.sshiftRight 31 := by
-        rw [← hr1, ← hr0]
-        simp
-      have h6 : r1.get .x6 = c := by
-        rw [← hr1, ← hr0]
-        simp [ht1]
-      have h13 : r1.get .x13 = w0 := by
-        rw [← hr1]
-        simp
-      simp [sgPropAluOps, c0EvalAluList, c0EvalAluOp, ← hr2, h7, h6, h13, p0, sgPropStep, k0])
-  have hr2_keep : ∀ r, r ≠ .x6 → r ≠ .x7 → r ≠ .x13 → r ≠ .x14 → r2.get r = d.regs.get r :=
-    fun r h6 h7 h13 h14 => by
-      rw [← hr2, ← hr1, ← hr0]
-      simp [RegFile.get_set_of_ne, h6.symm, h7.symm, h13.symm, h14.symm]
-  have hr2_13 : r2.get .x13 = p0.1 := by
-    rw [← hr2]
-    simp
-  have hr2_6 : r2.get .x6 = p0.2 := by
-    rw [← hr2]
-    simp
+    (by simp [sgPropAluOps, c0EvalAluList, c0EvalAluOp, r2, r1, r0, ht1, p0, sgPropStep, k0])
+  have hr2_13 : r2.get .x13 = p0.1 := by simp [r2]
   have ⟨hm1, s3⟩ := C0Reach.step_sw_words (d := { d with regs := r2 }) (ws := ws) (R := R)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 17) (pc := 0x5f8)
-      (by decide) (by decide) (by decide)) hmem (k := k) (by omega) (by omega) hal
-    (by
-      rw [hr2_keep .x11 (by decide) (by decide) (by decide) (by decide), ha1]
-      simp)
+    (sgh_fd 17 0x5f8) hmem (k := k) (by omega) (by omega) hal (by simp [r2, r1, r0, ha1])
   let dm1 := Mem.storeInt d.dmem (out + BitVec.ofNat 32 (4 * k)) 4 p0.1.toInt
   have hm1' : dm1 =⋆ Eq ((words32ToBytes (ws.set k p0.1)).At out) ⋆ R := by
     simpa only [hr2_13] using hm1
   have hw1 : HasWord32 dm1 (out + BitVec.ofNat 32 (4 * (k + 1))) w1 := by
     have h := hasWords32_of_sep hm1' (by simp [hlen]) (k + 1) (by simp; omega)
     simpa [w1, List.getElem_set_ne (by omega : k ≠ k + 1)] using h
-  obtain ⟨r3, hr3⟩ : ∃ r, r2.set .x7 (p0.2.sshiftRight 31) = r := ⟨_, rfl⟩
+  let r3 := r2.set .x7 (p0.2.sshiftRight 31)
   have s4 := C0Reach.step_alu (d := { d with regs := r2, dmem := dm1 }) (regs' := r3)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 18) (pc := 0x5fa)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, ← hr3, hr2_6])
-  have s5 := C0Reach.step_lw (d := { d with regs := r3, dmem := dm1 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 19) (pc := 0x5fe)
-      (by decide) (by decide) (by decide))
-    (by
-      rw [← hr3, RegFile.get_set_of_ne _ (by decide),
-        hr2_keep .x11 (by decide) (by decide) (by decide) (by decide)]
-      simpa [ha1] using hadd4) hw1 hal1
-  obtain ⟨r4, hr4⟩ : ∃ r, r3.set .x13 w1 = r := ⟨_, rfl⟩
+    (sgh_fd 18 0x5fa) (by simp [c0EvalAluOp, r3, r2])
+  have s5 := C0Reach.step_lw (d := { d with regs := r3, dmem := dm1 }) (sgh_fd 19 0x5fe)
+    (by simp [r3, r2, r1, r0, ha1, hadd4]) hw1 hal1
+  let r4 := r3.set .x13 w1
   let k1 : BitVec 32 := if p1.1.ult p0.2 then 1#32 else 0#32
-  obtain ⟨r5, hr5⟩ : ∃ r, ((r4.set .x13 p1.1).set .x14 k1).set .x6 p1.2 = r := ⟨_, rfl⟩
+  let r5 := ((r4.set .x13 p1.1).set .x14 k1).set .x6 p1.2
   have s6 := C0Reach.step_aluList (d := { d with regs := r4, dmem := dm1 }) (i := 0x600 / 2)
     (regs' := r5) (ops := sgPropAluOps) (by rw [c0TextHws_length]; decide) sgProp2Alu2_ok
-    (by
-      have h7 : r4.get .x7 = p0.2.sshiftRight 31 := by
-        rw [← hr4, ← hr3]
-        simp
-      have h6 : r4.get .x6 = p0.2 := by
-        rw [← hr4, ← hr3]
-        simp [hr2_6]
-      have h13 : r4.get .x13 = w1 := by
-        rw [← hr4]
-        simp
-      simp [sgPropAluOps, c0EvalAluList, c0EvalAluOp, ← hr5, h7, h6, h13, p1, sgPropStep, k1])
-  have hr5_keep : ∀ r, r ≠ .x6 → r ≠ .x7 → r ≠ .x13 → r ≠ .x14 → r5.get r = d.regs.get r :=
-    fun r h6 h7 h13 h14 => by
-      rw [← hr5, ← hr4, ← hr3]
-      simp [RegFile.get_set_of_ne, h6.symm, h7.symm, h13.symm, h14.symm,
-        hr2_keep r h6 h7 h13 h14]
-  have hr5_13 : r5.get .x13 = p1.1 := by
-    rw [← hr5]
-    simp
-  have hr5_6 : r5.get .x6 = p1.2 := by
-    rw [← hr5]
-    simp
+    (by simp [sgPropAluOps, c0EvalAluList, c0EvalAluOp, r5, r4, r3, r2, p1, sgPropStep, k1])
+  have hr5_13 : r5.get .x13 = p1.1 := by simp [r5]
   have ⟨hm2, s7⟩ := C0Reach.step_sw_words (d := { d with regs := r5, dmem := dm1 })
-    (ws := ws.set k p0.1) (R := R)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 23) (pc := 0x60a)
-      (by decide) (by decide) (by decide)) hm1' (k := k + 1) (by simp; omega) (by simp [hlen]) hal
-    (by
-      rw [hr5_keep .x11 (by decide) (by decide) (by decide) (by decide)]
-      simpa [ha1] using hadd4)
+    (ws := ws.set k p0.1) (R := R) (sgh_fd 23 0x60a) hm1' (k := k + 1) (by simp; omega)
+    (by simp [hlen]) hal (by simp [r5, r4, r3, r2, r1, r0, ha1, hadd4])
   let dm2 := Mem.storeInt dm1 (out + BitVec.ofNat 32 (4 * (k + 1))) 4 p1.1.toInt
-  obtain ⟨r6, hr6⟩ : ∃ r, r5.set .x11 (out + BitVec.ofNat 32 (4 * (k + 2))) = r := ⟨_, rfl⟩
+  let r6 := r5.set .x11 (out + BitVec.ofNat 32 (4 * (k + 2)))
   have s8 := C0Reach.step_alu (d := { d with regs := r5, dmem := dm2 }) (regs' := r6)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 24) (pc := 0x60c)
-      (by decide) (by decide) (by decide))
-    (by
-      rw [← hr6]
-      simp [c0EvalAluOp, hr5_keep .x11 (by decide) (by decide) (by decide) (by decide),
-        ha1, hadd8])
-  have s9 := C0Reach.step_jalr (d := { d with regs := r6, dmem := dm2 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.2.1 (k := 25) (pc := 0x60e)
-      (by decide) (by decide) (by decide))
-  have hx26' : r6.get .x26 = retPc := by
-    rw [← hr6, RegFile.get_set_of_ne _ (by decide),
-      hr5_keep .x26 (by decide) (by decide) (by decide) (by decide), hx26]
+    (sgh_fd 24 0x60c) (by simp [c0EvalAluOp, r6, r5, r4, r3, r2, r1, r0, ha1, hadd8])
+  have s9 := C0Reach.step_jalr (d := { d with regs := r6, dmem := dm2 }) (sgh_fd 25 0x60e)
+  have hx26' : r6.get .x26 = retPc := by simp [r6, r5, r4, r3, r2, r1, r0, hx26]
   have hretEq := bv32_jalr_even_self retPc hret
   refine ⟨dm2, r6, by simpa only [hr5_13] using hm2,
     fun r h6 h7 h11 h13 h14 => by
-      rw [← hr6, RegFile.get_set_of_ne _ h11.symm, hr5_keep r h6 h7 h13 h14],
-    by rw [← hr6]; simp, by rw [← hr6, RegFile.get_set_of_ne _ (by decide), hr5_6], ?_⟩
+      simp [r6, r5, r4, r3, r2, r1, r0, RegFile.get_set_of_ne, h6.symm, h7.symm, h11.symm, h13.symm,
+        h14.symm],
+    by simp [r6], by simp [r6, r5]; rfl, ?_⟩
   rw [hr2_13] at s3
   rw [hr5_13] at s7
-  have hp2 : c0AluListEndPc (Int64.ofNat (2 * (0x5ee / 2))) sgPropAluOps =
-      Int64.ofNat 0x5f8 := by
-    simp only [sgPropAluOps]
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hp6 : c0AluListEndPc (Int64.ofNat (2 * (0x600 / 2))) sgPropAluOps =
-      Int64.ofNat 0x60a := by
-    simp only [sgPropAluOps]
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hL2 : c0AluListLeak (Int64.ofNat (2 * (0x5ee / 2))) sgPropAluOps =
-      [.fetch 0x5ee#32 2, .fetch 0x5f0#32 4, .fetch 0x5f4#32 4] := by
-    simp only [sgPropAluOps]
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hL6 : c0AluListLeak (Int64.ofNat (2 * (0x600 / 2))) sgPropAluOps =
-      [.fetch 0x600#32 2, .fetch 0x602#32 4, .fetch 0x606#32 4] := by
-    simp only [sgPropAluOps]
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hst1 : (⟨{ d with regs := r0.set .x13 w0 }, Int64.ofNat 0x5ee⟩ : MachineState 32) =
-      ⟨{ d with regs := r1 }, Int64.ofNat (2 * (0x5ee / 2))⟩ := by
-    rw [hr1]
-  have hst5 : (⟨{ d with regs := r3.set .x13 w1, dmem := dm1 }, Int64.ofNat 0x600⟩ :
-      MachineState 32) = ⟨{ d with regs := r4, dmem := dm1 }, Int64.ofNat (2 * (0x600 / 2))⟩ := by
-    rw [hr4]
-  have hall :=
-    s0.trans_eq (c0_nextPc_eq_state (by decide))
-    (s1.trans_eq ((c0_nextPc_eq_state (by decide)).trans hst1)
-    (s2.trans_eq (by rw [hp2])
-    (s3.trans_eq (c0_nextPc_eq_state (by decide))
-    (s4.trans_eq (c0_nextPc_eq_state (by decide))
-    (s5.trans_eq ((c0_nextPc_eq_state (by decide)).trans hst5)
-    (s6.trans_eq (by rw [hp6])
-    (s7.trans_eq (c0_nextPc_eq_state (by decide))
-    (s8.trans_eq (c0_nextPc_eq_state (by decide)) s9))))))))
+  have hall := s0 ▸₀ s1 ▸₀ (s2.trans (s3 ▸₀ s4 ▸₀ s5 ▸₀ (s6.trans (s7 ▸₀ s8 ▸₀ s9))))
   refine hall.cast (by simp only [hx26', hretEq, RegFile.set_x0]) ?_
-  rw [hL2, hL6]
-  simp only [sgProp2Leak, hx26', hretEq, hadd4, List.cons_append, List.nil_append]
+  simp only [sgProp2Leak, sgPropAluOps, c0AluListLeak, hx26', hretEq, hadd4,
+    List.cons_append, List.nil_append]
   rfl
 
 /-! ## 3. One Signed Solinas Fold Pass (`0x586..0x5c0`) -/
@@ -649,9 +481,7 @@ theorem sgFoldPass_prelude {d : MachineData 32} {out c w0 w1 w2 w3 w4 w5 w6 w7 :
       simp [RegFile.get_set_of_ne, h3.symm, h4.symm, h15.symm]
   have hw0 : HasWord32 d.dmem out w0 := by
     simpa using hasWords32_of_sep hmem (by simp) 0 (by simp)
-  have s1 := C0Reach.step_lw (d := { d with regs := r0 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 28) (pc := 0x592)
-      (by decide) (by decide) (by decide))
+  have s1 := C0Reach.step_lw (d := { d with regs := r0 }) (sgm_fd 28 0x592)
     (by rw [hr0_keep .x10 (by decide) (by decide) (by decide), ha0]; simp) hw0 hal
   obtain ⟨r1, hr1⟩ : ∃ r, r0.set .x13 w0 = r := ⟨_, rfl⟩
   obtain ⟨r2, hr2⟩ : ∃ r, ((r1.set .x13 p0.1).set .x14 k0).set .x6 p0.2 = r := ⟨_, rfl⟩
@@ -677,22 +507,18 @@ theorem sgFoldPass_prelude {d : MachineData 32} {out c w0 w1 w2 w3 w4 w5 w6 w7 :
     rw [← hr2]
     simp
   have ⟨hm0, s3⟩ := C0Reach.step_sw_words (d := { d with regs := r2 })
-    (ws := [w0, w1, w2, w3, w4, w5, w6, w7]) (R := R)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 32) (pc := 0x59e)
-      (by decide) (by decide) (by decide)) hmem (k := 0) (by simp) (by simp) hal
-    (by
-      rw [hr2_keep .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-        ha0]
-      simp)
+    (ws := [w0, w1, w2, w3, w4, w5, w6, w7]) (R := R) (sgm_fd 32 0x59e) hmem (k := 0) (by simp)
+    (by simp) hal
+    (by rw [hr2_keep .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
+          ha0]
+        simp)
   let dm0 := Mem.storeInt d.dmem (out + BitVec.ofNat 32 (4 * 0)) 4 p0.1.toInt
   obtain ⟨r3, hr3⟩ : ∃ r, r2.set .x11 (out + 4#32) = r := ⟨_, rfl⟩
   have s4 := C0Reach.step_alu (d := { d with regs := r2, dmem := dm0 }) (regs' := r3)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 33) (pc := 0x5a0)
-      (by decide) (by decide) (by decide))
-    (by
-      rw [← hr3]
-      simp [c0EvalAluOp, hr2_keep .x10 (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide), ha0])
+    (sgm_fd 33 0x5a0)
+    (by rw [← hr3]
+        simp [c0EvalAluOp, hr2_keep .x10 (by decide) (by decide) (by decide) (by decide)
+          (by decide) (by decide), ha0])
   refine ⟨r3, by simpa only [hr2_13, List.set_cons_zero] using hm0,
     fun r h3 h4 h6 h11 h13 h14 h15 => by
       rw [← hr3, RegFile.get_set_of_ne _ h11.symm, hr2_keep r h3 h4 h6 h13 h14 h15],

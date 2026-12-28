@@ -109,6 +109,16 @@ private theorem c0SgStepJal_ok :
       [(2, ⟨.JAL .x0 (.int64 (-668))⟩)] = true :=
   c0_checkPureSubblock sgAllBlocks_ok.2.2 6 1 (0x7dc / 2) (by decide) (by decide)
 
+local macro:65 a:term:66 " ▸₀ " b:term:65 : term =>
+  `(($a).trans_eq (c0_nextPc_eq_state (by decide)) ($b))
+
+private theorem sgm_fd (k pc : Nat)
+    (hk : k < sgMacFoldBlock.length := by decide)
+    (hpc : 2 * (0x540 / 2) + blockOff sgMacFoldBlock k = pc := by decide)
+    (hfit : pc < 2 ^ 32 := by decide) :
+    fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) = some (sgMacFoldBlock[k]'hk) :=
+  c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 hk hpc hfit
+
 /-! ## 2. MAC Iteration & 8-Limb Loop `C0Reach` Proofs -/
 
 private theorem sgMac_alu_body {d : MachineData 32} {dPtr ePtr u v di ei c : BitVec 32} {i : Nat}
@@ -139,156 +149,40 @@ private theorem sgMac_alu_body {d : MachineData 32} {dPtr ePtr u v di ei c : Bit
   let s2 := s1 + c
   let k2 : BitVec 32 := if s2.ult c then 1#32 else 0#32
   let c' := c.sshiftRight 31 + (hi1 + hi2) + k1 + k2
-  obtain ⟨r2, hr2⟩ :
-      ∃ r, (((d.regs.set .x15 lo1).set .x3 hi1).set .x13 lo2).set .x4 hi2 = r := ⟨_, rfl⟩
+  let r2 := (((d.regs.set .x15 lo1).set .x3 hi1).set .x13 lo2).set .x4 hi2
   have st2 := C0Reach.step_aluList (d := d) (i := 0x54c / 2) (regs' := r2)
     (ops := [(4, .MUL .x15 .x8 .x13), (4, .MULHSU .x3 .x8 .x13),
              (4, .MUL .x13 .x9 .x14), (4, .MULHSU .x4 .x9 .x14)])
     (by rw [c0TextHws_length]; decide) sgMacAlu1_ok
-    (by simp [c0EvalAluList, c0EvalAluOp, ← hr2, hs0, hs1, ha3, ha4, lo1, hi1, lo2, hi2])
-  have hr2_keep : ∀ r, r ≠ .x3 → r ≠ .x4 → r ≠ .x13 → r ≠ .x15 →
-      r2.get r = d.regs.get r := fun r h3 h4 h13 h15 => by
-    rw [← hr2]
-    simp [RegFile.get_set_of_ne, h3.symm, h4.symm, h13.symm, h15.symm]
-  have hr2_15 : r2.get .x15 = lo1 := by
-    rw [← hr2]
-    simp
-  have hr2_13 : r2.get .x13 = lo2 := by
-    rw [← hr2]
-    simp
-  have hr2_3 : r2.get .x3 = hi1 := by
-    rw [← hr2]
-    simp
-  have hr2_4 : r2.get .x4 = hi2 := by
-    rw [← hr2]
-    simp
-  obtain ⟨r3a, hr3a⟩ :
-      ∃ r, ((r2.set .x15 s1).set .x11 (dPtr + BitVec.ofNat 32 (4 * (i + 1)))).set .x13 k1 = r :=
-    ⟨_, rfl⟩
+    (by simp [c0EvalAluList, c0EvalAluOp, r2, hs0, hs1, ha3, ha4, lo1, hi1, lo2, hi2])
+  let r3a := ((r2.set .x15 s1).set .x11 (dPtr + BitVec.ofNat 32 (4 * (i + 1)))).set .x13 k1
   have st3a := C0Reach.step_aluList (d := { d with regs := r2 }) (i := 0x55c / 2) (regs' := r3a)
     (ops := [(2, .ADD .x15 .x15 .x13), (2, .ADDI .x11 .x11 (.int64 4)),
              (4, .SLTU .x13 .x15 .x13)])
     (by rw [c0TextHws_length]; decide) sgMacAlu2a_ok
-    (by
-      have h11 : r2.get .x11 = dPtr + BitVec.ofNat 32 (4 * i) := by
-        rw [hr2_keep .x11 (by decide) (by decide) (by decide) (by decide), ha1]
-      simp [c0EvalAluList, c0EvalAluOp, ← hr3a, hr2_15, hr2_13, h11, hadd4, s1, k1])
-  have hr3a_keep : ∀ r, r ≠ .x3 → r ≠ .x4 → r ≠ .x11 → r ≠ .x13 → r ≠ .x15 →
-      r3a.get r = d.regs.get r := fun r h3 h4 h11 h13 h15 => by
-    rw [← hr3a]
-    simp [RegFile.get_set_of_ne, h11.symm, h13.symm, h15.symm, hr2_keep r h3 h4 h13 h15]
-  obtain ⟨r3, hr3⟩ :
-      ∃ r, ((r3a.set .x15 s2).set .x12 (ePtr + BitVec.ofNat 32 (4 * (i + 1)))).set .x14 k2 = r :=
-    ⟨_, rfl⟩
+    (by simp [c0EvalAluList, c0EvalAluOp, r3a, r2, ha1, hadd4, s1, k1])
+  let r3 := ((r3a.set .x15 s2).set .x12 (ePtr + BitVec.ofNat 32 (4 * (i + 1)))).set .x14 k2
   have st3b := C0Reach.step_aluList (d := { d with regs := r3a }) (i := 0x564 / 2) (regs' := r3)
     (ops := [(2, .ADD .x15 .x15 .x5), (2, .ADDI .x12 .x12 (.int64 4)),
              (4, .SLTU .x14 .x15 .x5)])
     (by rw [c0TextHws_length]; decide) sgMacAlu2b_ok
-    (by
-      have h15 : r3a.get .x15 = s1 := by
-        rw [← hr3a]
-        simp
-      have h5 : r3a.get .x5 = c := by
-        rw [hr3a_keep .x5 (by decide) (by decide) (by decide) (by decide) (by decide), ht0]
-      have h12 : r3a.get .x12 = ePtr + BitVec.ofNat 32 (4 * i) := by
-        rw [hr3a_keep .x12 (by decide) (by decide) (by decide) (by decide) (by decide), ha2]
-      simp [c0EvalAluList, c0EvalAluOp, ← hr3, h15, h5, h12, hadd4, s2, k2])
-  have hr3_keep : ∀ r, r ≠ .x3 → r ≠ .x4 → r ≠ .x11 → r ≠ .x12 → r ≠ .x13 → r ≠ .x14 → r ≠ .x15 →
-      r3.get r = d.regs.get r := fun r h3 h4 h11 h12 h13 h14 h15 => by
-    rw [← hr3]
-    simp [RegFile.get_set_of_ne, h12.symm, h14.symm, h15.symm, hr3a_keep r h3 h4 h11 h13 h15]
-  have hr3_3 : r3.get .x3 = hi1 := by
-    rw [← hr3, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_of_ne _ (by decide), ← hr3a]
-    simp [hr2_3]
-  have hr3_4 : r3.get .x4 = hi2 := by
-    rw [← hr3, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_of_ne _ (by decide), ← hr3a]
-    simp [hr2_4]
-  have hr3_13 : r3.get .x13 = k1 := by
-    rw [← hr3, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_of_ne _ (by decide), ← hr3a]
-    simp
-  have hr3_14 : r3.get .x14 = k2 := by
-    rw [← hr3]
-    simp
-  have hr3_15 : r3.get .x15 = s2 := by
-    rw [← hr3]
-    simp
-  have hr3_11 : r3.get .x11 = dPtr + BitVec.ofNat 32 (4 * (i + 1)) := by
-    rw [← hr3, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_of_ne _ (by decide), ← hr3a]
-    simp
-  have hr3_12 : r3.get .x12 = ePtr + BitVec.ofNat 32 (4 * (i + 1)) := by
-    rw [← hr3]
-    simp
-  obtain ⟨r4, hr4⟩ : ∃ r,
-      ((((r3.set .x5 (c.sshiftRight 31)).set .x3 (hi1 + hi2)).set
-        .x5 (c.sshiftRight 31 + (hi1 + hi2))).set .x5 (c.sshiftRight 31 + (hi1 + hi2) + k1)).set
-        .x5 c' = r := ⟨_, rfl⟩
+    (by simp [c0EvalAluList, c0EvalAluOp, r3, r3a, r2, ht0, ha2, hadd4, s2, k2])
+  let r4 := ((((r3.set .x5 (c.sshiftRight 31)).set .x3 (hi1 + hi2)).set
+    .x5 (c.sshiftRight 31 + (hi1 + hi2))).set .x5 (c.sshiftRight 31 + (hi1 + hi2) + k1)).set
+    .x5 c'
   have st4 := C0Reach.step_aluList (d := { d with regs := r3 }) (i := 0x56c / 2) (regs' := r4)
     (ops := [(4, .SRAI .x5 .x5 31), (2, .ADD .x3 .x3 .x4), (2, .ADD .x5 .x5 .x3),
              (2, .ADD .x5 .x5 .x13), (2, .ADD .x5 .x5 .x14)])
     (by rw [c0TextHws_length]; decide) sgMacAlu3_ok
-    (by
-      have h5 : r3.get .x5 = c := by
-        rw [hr3_keep .x5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-          (by decide), ht0]
-      simp [c0EvalAluList, c0EvalAluOp, ← hr4, hr3_3, hr3_4, hr3_13, hr3_14, h5, c'])
-  have hp2 : c0AluListEndPc (Int64.ofNat (2 * (0x54c / 2)))
-      [(4, .MUL .x15 .x8 .x13), (4, .MULHSU .x3 .x8 .x13),
-       (4, .MUL .x13 .x9 .x14), (4, .MULHSU .x4 .x9 .x14)] = Int64.ofNat (2 * (0x55c / 2)) := by
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hp3a : c0AluListEndPc (Int64.ofNat (2 * (0x55c / 2)))
-      [(2, .ADD .x15 .x15 .x13), (2, .ADDI .x11 .x11 (.int64 4)),
-       (4, .SLTU .x13 .x15 .x13)] = Int64.ofNat (2 * (0x564 / 2)) := by
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hp3b : c0AluListEndPc (Int64.ofNat (2 * (0x564 / 2)))
-      [(2, .ADD .x15 .x15 .x5), (2, .ADDI .x12 .x12 (.int64 4)),
-       (4, .SLTU .x14 .x15 .x5)] = Int64.ofNat (2 * (0x56c / 2)) := by
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hp4 : c0AluListEndPc (Int64.ofNat (2 * (0x56c / 2)))
-      [(4, .SRAI .x5 .x5 31), (2, .ADD .x3 .x3 .x4), (2, .ADD .x5 .x5 .x3),
-       (2, .ADD .x5 .x5 .x13), (2, .ADD .x5 .x5 .x14)] = Int64.ofNat 0x578 := by
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hL2 : c0AluListLeak (Int64.ofNat (2 * (0x54c / 2)))
-      [(4, .MUL .x15 .x8 .x13), (4, .MULHSU .x3 .x8 .x13),
-       (4, .MUL .x13 .x9 .x14), (4, .MULHSU .x4 .x9 .x14)] =
-      [.fetch 0x54c#32 4, .fetch 0x550#32 4, .fetch 0x554#32 4, .fetch 0x558#32 4] := by
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hL3a : c0AluListLeak (Int64.ofNat (2 * (0x55c / 2)))
-      [(2, .ADD .x15 .x15 .x13), (2, .ADDI .x11 .x11 (.int64 4)),
-       (4, .SLTU .x13 .x15 .x13)] =
-      [.fetch 0x55c#32 2, .fetch 0x55e#32 2, .fetch 0x560#32 4] := by
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hL3b : c0AluListLeak (Int64.ofNat (2 * (0x564 / 2)))
-      [(2, .ADD .x15 .x15 .x5), (2, .ADDI .x12 .x12 (.int64 4)),
-       (4, .SLTU .x14 .x15 .x5)] =
-      [.fetch 0x564#32 2, .fetch 0x566#32 2, .fetch 0x568#32 4] := by
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hL4 : c0AluListLeak (Int64.ofNat (2 * (0x56c / 2)))
-      [(4, .SRAI .x5 .x5 31), (2, .ADD .x3 .x3 .x4), (2, .ADD .x5 .x5 .x3),
-       (2, .ADD .x5 .x5 .x13), (2, .ADD .x5 .x5 .x14)] =
-      [.fetch 0x56c#32 4, .fetch 0x570#32 2, .fetch 0x572#32 2, .fetch 0x574#32 2,
-       .fetch 0x576#32 2] := by
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
+    (by simp [c0EvalAluList, c0EvalAluOp, r4, r3, r3a, r2, ht0, c'])
   refine ⟨r4, fun r h3 h4 h5 h11 h12 h13 h14 h15 => by
-      rw [← hr4]
-      simp [RegFile.get_set_of_ne, h3.symm, h5.symm, hr3_keep r h3 h4 h11 h12 h13 h14 h15],
-    by rw [← hr4]; simp [hr3_15]; rfl, by rw [← hr4]; simp; rfl,
-    by rw [← hr4]; simp [hr3_11], by rw [← hr4]; simp [hr3_12], ?_⟩
-  have hall := st2.trans_eq (by rw [hp2]) (st3a.trans_eq (by rw [hp3a])
-    (st3b.trans_eq (by rw [hp3b]) st4))
-  refine hall.cast (by rw [hp4]) ?_
-  rw [hL2, hL3a, hL3b, hL4]
+      simp [r4, r3, r3a, r2, RegFile.get_set_of_ne, h3.symm, h4.symm, h5.symm,
+        h11.symm, h12.symm, h13.symm, h14.symm, h15.symm],
+    by simp [r4, r3]; rfl, by simp [r4]; rfl,
+    by simp [r4, r3, r3a], by simp [r4, r3], ?_⟩
+  have hall := st2.trans (st3a.trans (st3b.trans st4))
+  refine hall.cast rfl ?_
+  simp only [c0AluListLeak, List.cons_append, List.nil_append]
   rfl
 
 private theorem sgMac_iter_step {d : MachineData 32} {out dPtr ePtr u v c : BitVec 32}
@@ -338,68 +232,46 @@ private theorem sgMac_iter_step {d : MachineData 32} {out dPtr ePtr u v c : BitV
     rw [BitVec.toNat_add, BitVec.toNat_ofNat,
       show (4294967295#32 : BitVec 32).toNat = 2 ^ 32 - 1 from rfl, BitVec.toNat_ofNat]
     omega
-  have st0 := C0Reach.step_lw (d := d)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 3) (pc := 0x548)
-      (by decide) (by decide) (by decide)) (by simp [ha1]) hD halDi
+  have st0 := C0Reach.step_lw (d := d) (sgm_fd 3 0x548) (by simp [ha1]) hD halDi
   obtain ⟨r0, hr0⟩ : ∃ r, d.regs.set .x13 di = r := ⟨_, rfl⟩
-  have st1 := C0Reach.step_lw (d := { d with regs := r0 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 4) (pc := 0x54a)
-      (by decide) (by decide) (by decide)) (by rw [← hr0]; simp [ha2]) hE halEi
+  have st1 := C0Reach.step_lw (d := { d with regs := r0 }) (sgm_fd 4 0x54a)
+    (by rw [← hr0]; simp [ha2]) hE halEi
   obtain ⟨r1, hr1⟩ : ∃ r, r0.set .x14 ei = r := ⟨_, rfl⟩
-  have hr1_keep : ∀ r, r ≠ .x13 → r ≠ .x14 → r1.get r = d.regs.get r := fun r h13 h14 => by
+  have hr1_keep (r : Reg) (h13 : r ≠ .x13 := by decide) (h14 : r ≠ .x14 := by decide) :
+      r1.get r = d.regs.get r := by
     rw [← hr1, ← hr0]
     simp [RegFile.get_set_of_ne, h13.symm, h14.symm]
   obtain ⟨r4, hr4_keep, hr4_15, hr4_5, hr4_11, hr4_12, stAlu⟩ := sgMac_alu_body
     (d := { d with regs := r1 }) (dPtr := dPtr) (ePtr := ePtr) (u := u) (v := v)
     (di := di) (ei := ei) (c := c) (i := i)
-    (by rw [hr1_keep .x11 (by decide) (by decide), ha1])
-    (by rw [hr1_keep .x12 (by decide) (by decide), ha2])
-    (by rw [hr1_keep .x5 (by decide) (by decide), ht0])
-    (by rw [hr1_keep .x8 (by decide) (by decide), hs0])
-    (by rw [hr1_keep .x9 (by decide) (by decide), hs1])
+    (by rw [hr1_keep .x11, ha1]) (by rw [hr1_keep .x12, ha2]) (by rw [hr1_keep .x5, ht0])
+    (by rw [hr1_keep .x8, hs0]) (by rw [hr1_keep .x9, hs1])
     (by rw [← hr1, ← hr0]; simp) (by rw [← hr1]; simp) hadd4
   rw [hp] at hr4_15 hr4_5
-  have hr4_keep0 : ∀ r, r ≠ .x3 → r ≠ .x4 → r ≠ .x5 → r ≠ .x11 → r ≠ .x12 → r ≠ .x13 → r ≠ .x14 →
-      r ≠ .x15 → r4.get r = d.regs.get r := fun r h3 h4 h5 h11 h12 h13 h14 h15 => by
+  have hr4_keep0 (r : Reg) (h3 : r ≠ .x3 := by decide) (h4 : r ≠ .x4 := by decide)
+      (h5 : r ≠ .x5 := by decide) (h11 : r ≠ .x11 := by decide) (h12 : r ≠ .x12 := by decide)
+      (h13 : r ≠ .x13 := by decide) (h14 : r ≠ .x14 := by decide) (h15 : r ≠ .x15 := by decide) :
+      r4.get r = d.regs.get r := by
     rw [hr4_keep r h3 h4 h5 h11 h12 h13 h14 h15, hr1_keep r h13 h14]
   have ⟨hm', st5⟩ := C0Reach.step_sw_words (d := { d with regs := r4 }) (ws := cur) (R := R)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 20) (pc := 0x578)
-      (by decide) (by decide) (by decide)) hmem (k := i) (by omega) (by omega) halO
-    (by
-      rw [hr4_keep0 .x7 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide) (by decide), ht2]
-      simp)
+    (sgm_fd 20 0x578) hmem (k := i) (by omega) (by omega) halO (by rw [hr4_keep0 .x7, ht2]; simp)
   let dm' := Mem.storeInt d.dmem (out + BitVec.ofNat 32 (4 * i)) 4 p.1.toInt
   obtain ⟨r5a, hr5a⟩ : ∃ r, r4.set .x7 (out + BitVec.ofNat 32 (4 * (i + 1))) = r := ⟨_, rfl⟩
-  have hfd6a : fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat 0x57c) =
-      some (2, ⟨.ADDI .x7 .x7 (.int64 4)⟩) :=
-    c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 21) (pc := 0x57c)
-      (by decide) (by decide) (by decide)
-  have st6a := C0Reach.step_alu (d := { d with regs := r4, dmem := dm' }) (regs' := r5a) hfd6a
-    (by
-      have h7 : r4.get .x7 = out + BitVec.ofNat 32 (4 * i) := by
-        rw [hr4_keep0 .x7 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-          (by decide) (by decide), ht2]
-      simp [c0EvalAluOp, ← hr5a, h7, hadd4])
+  have st6a := C0Reach.step_alu (d := { d with regs := r4, dmem := dm' }) (regs' := r5a)
+    (sgm_fd 21 0x57c)
+    (by have h7 : r4.get .x7 = out + BitVec.ofNat 32 (4 * i) := by rw [hr4_keep0 .x7, ht2]
+        simp [c0EvalAluOp, ← hr5a, h7, hadd4])
   obtain ⟨r5, hr5⟩ : ∃ r, r5a.set .x6 (BitVec.ofNat 32 (8 - (i + 1))) = r := ⟨_, rfl⟩
-  have hfd6b : fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat 0x57e) =
-      some (2, ⟨.ADDI .x6 .x6 (.int64 (-1))⟩) :=
-    c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 22) (pc := 0x57e)
-      (by decide) (by decide) (by decide)
-  have st6b := C0Reach.step_alu (d := { d with regs := r5a, dmem := dm' }) (regs' := r5) hfd6b
-    (by
-      have h6 : r5a.get .x6 = BitVec.ofNat 32 (8 - i) := by
-        rw [← hr5a, RegFile.get_set_of_ne _ (by decide),
-          hr4_keep0 .x6 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-            (by decide) (by decide), ht1]
-      simp only [c0EvalAluOp, h6, c0_int64_neg1_setWidth32, hsub1, hr5])
-  have st7 := C0Reach.step_bne (d := { d with regs := r5, dmem := dm' })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 23) (pc := 0x580)
-      (by decide) (by decide) (by decide)) (by decide)
-  have hr5_6 : r5.get .x6 = BitVec.ofNat 32 (8 - (i + 1)) := by
-    rw [← hr5]
-    simp
-  have hr5_keep : ∀ r, r ≠ .x6 → r ≠ .x7 → r5.get r = r4.get r := fun r h6 h7 => by
+  have st6b := C0Reach.step_alu (d := { d with regs := r5a, dmem := dm' }) (regs' := r5)
+    (sgm_fd 22 0x57e)
+    (by have h6 : r5a.get .x6 = BitVec.ofNat 32 (8 - i) := by
+          rw [← hr5a, RegFile.get_set_of_ne _ (by decide), hr4_keep0 .x6, ht1]
+        simp only [c0EvalAluOp, h6, c0_int64_neg1_setWidth32, hsub1, hr5])
+  have st7 := C0Reach.step_bne (d := { d with regs := r5, dmem := dm' }) (sgm_fd 23 0x580)
+    (by decide)
+  have hr5_6 : r5.get .x6 = BitVec.ofNat 32 (8 - (i + 1)) := by rw [← hr5]; simp
+  have hr5_keep (r : Reg) (h6 : r ≠ .x6 := by decide) (h7 : r ≠ .x7 := by decide) :
+      r5.get r = r4.get r := by
     rw [← hr5, RegFile.get_set_of_ne _ h6.symm, ← hr5a, RegFile.get_set_of_ne _ h7.symm]
   have htaken : (r5.get .x6 != r5.get .x0) = decide (i < 7) := by
     rw [hr5_6, RegFile.get_x0]
@@ -427,38 +299,18 @@ private theorem sgMac_iter_step {d : MachineData 32} {out dPtr ePtr u v c : BitV
   rw [show sgMacStepLimb u v (ds[i]'(by omega)) (es[i]'(by omega)) c = p from hp]
   refine ⟨r5, by simpa only [hr4_15] using hm',
     by rw [← hr5, RegFile.get_set_of_ne _ (by decide), ← hr5a]; simp,
-    by rw [hr5_keep .x11 (by decide) (by decide), hr4_11],
-    by rw [hr5_keep .x12 (by decide) (by decide), hr4_12], hr5_6,
-    by rw [hr5_keep .x5 (by decide) (by decide), hr4_5],
-    by rw [hr5_keep .x10 (by decide) (by decide),
-      hr4_keep0 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide) (by decide)],
-    by rw [hr5_keep .x1 (by decide) (by decide),
-      hr4_keep0 .x1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide) (by decide)],
-    by rw [hr5_keep .x2 (by decide) (by decide),
-      hr4_keep0 .x2 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide) (by decide)],
-    by rw [hr5_keep .x8 (by decide) (by decide),
-      hr4_keep0 .x8 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide) (by decide), hs0],
-    by rw [hr5_keep .x9 (by decide) (by decide),
-      hr4_keep0 .x9 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide) (by decide), hs1], ?_⟩
+    by rw [hr5_keep .x11, hr4_11], by rw [hr5_keep .x12, hr4_12], hr5_6,
+    by rw [hr5_keep .x5, hr4_5], by rw [hr5_keep .x10, hr4_keep0 .x10],
+    by rw [hr5_keep .x1, hr4_keep0 .x1], by rw [hr5_keep .x2, hr4_keep0 .x2],
+    by rw [hr5_keep .x8, hr4_keep0 .x8, hs0], by rw [hr5_keep .x9, hr4_keep0 .x9, hs1], ?_⟩
   rw [hr4_15] at st5
   have hst0 : (⟨{ d with regs := d.regs.set .x13 di }, Int64.ofNat 0x54a⟩ : MachineState 32) =
-      ⟨{ d with regs := r0 }, Int64.ofNat 0x54a⟩ := by
-    rw [hr0]
+      ⟨{ d with regs := r0 }, Int64.ofNat 0x54a⟩ := by rw [hr0]
   have hst1 : (⟨{ d with regs := r0.set .x14 ei }, Int64.ofNat 0x54c⟩ : MachineState 32) =
-      ⟨{ d with regs := r1 }, Int64.ofNat 0x54c⟩ := by
-    rw [hr1]
-  have hall :=
-    st0.trans_eq ((c0_nextPc_eq_state (by decide)).trans hst0)
+      ⟨{ d with regs := r1 }, Int64.ofNat 0x54c⟩ := by rw [hr1]
+  have hall := st0.trans_eq ((c0_nextPc_eq_state (by decide)).trans hst0)
     (st1.trans_eq ((c0_nextPc_eq_state (by decide)).trans hst1)
-    (stAlu.trans_eq rfl
-    (st5.trans_eq (c0_nextPc_eq_state (by decide))
-    (st6a.trans_eq (c0_nextPc_eq_state (by decide))
-    (st6b.trans_eq (c0_nextPc_eq_state (by decide)) st7)))))
+    (stAlu.trans_eq rfl (st5 ▸₀ st6a ▸₀ st6b ▸₀ st7)))
   refine hall.cast (by rw [hbrPc]) ?_
   simp only [sgMacIterLeak, htaken, List.cons_append, List.nil_append,
     show (Int64.ofNat 0x548).toBitVec.setWidth 32 = 0x548#32 from rfl,
@@ -606,24 +458,20 @@ theorem sgUpdateDeP_reach {d : MachineData 32} {out dPtr ePtr u v retPc : BitVec
              (4, .ADDI .x7 .x10 (.int64 0))])
     (by rw [c0TextHws_length]; decide) sgMacPrologue_ok
     (by simp [c0EvalAluList, c0EvalAluOp, ← hr2, ha0])
-  have hr2_keep : ∀ r, r ≠ .x5 → r ≠ .x6 → r ≠ .x7 → r2.get r = d.regs.get r :=
-    fun r h5 h6 h7 => by
-      rw [← hr2]
-      simp [RegFile.get_set_of_ne, h5.symm, h6.symm, h7.symm]
+  have hr2_keep (r : Reg) (h5 : r ≠ .x5 := by decide) (h6 : r ≠ .x6 := by decide)
+      (h7 : r ≠ .x7 := by decide) : r2.get r = d.regs.get r := by
+    rw [← hr2]
+    simp [RegFile.get_set_of_ne, h5.symm, h6.symm, h7.symm]
   obtain ⟨dm1, r3, hm1, h3t0, h3a0, h3ra, h3sp, h3s0, h3s1, sloop⟩ := sgMac_loop_aux 8
     (Nat.le_refl 8) (d := { d with regs := r2 }) (u := u) (v := v) (c := 0#32)
     hds hes hold halO halD halE hcD hcE
-    (by rw [← hr2]; simp)
-    (by rw [hr2_keep .x11 (by decide) (by decide) (by decide), ha1]; simp)
-    (by rw [hr2_keep .x12 (by decide) (by decide) (by decide), ha2]; simp)
-    (by rw [← hr2]; simp) (by rw [← hr2]; simp)
-    (by rw [hr2_keep .x8 (by decide) (by decide) (by decide), hs0])
-    (by rw [hr2_keep .x9 (by decide) (by decide) (by decide), hs1])
+    (by rw [← hr2]; simp) (by rw [hr2_keep .x11, ha1]; simp) (by rw [hr2_keep .x12, ha2]; simp)
+    (by rw [← hr2]; simp) (by rw [← hr2]; simp) (by rw [hr2_keep .x8, hs0])
+    (by rw [hr2_keep .x9, hs1])
     hmem (fun j hj _ => hD j (by omega)) (fun j hj _ => hE j (by omega))
   obtain ⟨r4, hr4⟩ : ∃ r, r3.set .x27 2#32 = r := ⟨_, rfl⟩
   have s4 := C0Reach.step_alu (d := { d with regs := r3, dmem := dm1 }) (regs' := r4)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 24) (pc := 0x584)
-      (by decide) (by decide) (by decide)) (by simp [c0EvalAluOp, ← hr4])
+    (sgm_fd 24 0x584) (by simp [c0EvalAluOp, ← hr4])
   have ⟨hl0, hc0, hev0⟩ := sgMacLoopLimbs_spec u v huv ds es 0#32 (by omega) (by decide)
   rw [hds] at hl0 hev0
   let w0s := (sgMacLoopLimbs u v ds es 0#32).1
@@ -632,8 +480,7 @@ theorem sgUpdateDeP_reach {d : MachineData 32} {out dPtr ePtr u v retPc : BitVec
   obtain ⟨dm2, r5, hm2, h5a0, h5t0, h5x27, h5ra, h5sp, h5s0, h5s1, sf1⟩ := sgFoldPass_reach
     (d := { d with regs := r4, dmem := dm1 }) (ws := w0s) (c := q0b) (rem := 2)
     hl0 halO (Or.inr rfl)
-    (by rw [← hr4, RegFile.get_set_of_ne _ (by decide), h3a0,
-      hr2_keep .x10 (by decide) (by decide) (by decide), ha0])
+    (by rw [← hr4, RegFile.get_set_of_ne _ (by decide), h3a0, hr2_keep .x10, ha0])
     (by rw [← hr4, RegFile.get_set_of_ne _ (by decide), h3t0]; rfl)
     (by rw [← hr4]; simp) hm1'
   have ⟨hl1, hev1, hq1_bd⟩ := sgFoldPass_spec (ws := w0s) (c := q0b) hl0 hc0
@@ -646,9 +493,7 @@ theorem sgUpdateDeP_reach {d : MachineData 32} {out dPtr ePtr u v retPc : BitVec
     (d := { d with regs := r5, dmem := dm2 }) (ws := w1s) (c := q1b) (rem := 1)
     hl1 halO (Or.inl rfl) h5a0 h5t0 h5x27 hm2
   have ⟨hl2, hev2, _⟩ := sgFoldPass_spec (ws := w1s) (c := q1b) hl1 hq1_bd'
-  have sret := C0Reach.step_jalr (d := { d with regs := r6, dmem := dm3 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgMacRet_ok (k := 0) (pc := 0x5c4)
-      (by decide) (by decide) (by decide))
+  have sret := C0Reach.step_jalr (d := { d with regs := r6, dmem := dm3 }) (sgm_fd 44 0x5c4)
   -- Exact algebraic identification with `sgUpdateDe2Fold p256Delta`
   have hpow : ((2 ^ 32 : Int) ^ 8) = 2 ^ 256 := by decide
   have h0int : (0#32 : BitVec 32).toInt = 0 := rfl
@@ -693,12 +538,10 @@ theorem sgUpdateDeP_reach {d : MachineData 32} {out dPtr ePtr u v retPc : BitVec
     have hrng := hspec.2.2.1
     omega
   have hra6 : r6.get .x1 = retPc := by
-    rw [h6ra, h5ra, ← hr4, RegFile.get_set_of_ne _ (by decide), h3ra,
-      hr2_keep .x1 (by decide) (by decide) (by decide), hra]
+    rw [h6ra, h5ra, ← hr4, RegFile.get_set_of_ne _ (by decide), h3ra, hr2_keep .x1, hra]
   have hretEq := bv32_jalr_even_self retPc hret
   refine ⟨(sgFoldPassLimbs w1s q1b).1, dm3, r6, hl2, hfinal_eq, hm3, h6a0, hra6,
-    by rw [h6sp, h5sp, ← hr4, RegFile.get_set_of_ne _ (by decide), h3sp,
-      hr2_keep .x2 (by decide) (by decide) (by decide)],
+    by rw [h6sp, h5sp, ← hr4, RegFile.get_set_of_ne _ (by decide), h3sp, hr2_keep .x2],
     by rw [h6s0, h5s0, ← hr4, RegFile.get_set_of_ne _ (by decide), h3s0],
     by rw [h6s1, h5s1, ← hr4, RegFile.get_set_of_ne _ (by decide), h3s1], ?_⟩
   have hpPre : c0AluListEndPc (Int64.ofNat (2 * (0x540 / 2)))

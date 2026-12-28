@@ -29,6 +29,54 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
+private theorem evalBioBlockSafe_cons_rw {cid : CoreId} {minStore pc sz : Nat} {op : Operation}
+    {rest : List (Nat × Operation × Nat)} {c₀ c₁ c₂ : BioCoreState}
+    {sh₀ sh₁ sh₂ : BioSharedState}
+    (hpc : c₀.pc = BitVec.ofNat 32 pc)
+    (h1 : evalBioOpSafe cid minStore op sz { c₀ with pc := BitVec.ofNat 32 pc } sh₀ =
+      some (c₁, sh₁))
+    (h2 : evalBioBlockSafe cid minStore rest c₁ sh₁ = some (c₂, sh₂)) :
+    evalBioBlockSafe cid minStore ((pc, op, sz) :: rest) c₀ sh₀ = some (c₂, sh₂) := by
+  have heq : { c₀ with pc := BitVec.ofNat 32 pc } = c₀ := by cases c₀; simp_all
+  rw [heq] at h1
+  exact evalBioBlockSafe_cons hpc h1 h2
+
+private theorem bv32_shift_add {off : Nat} (hoff : off % 2 = 0) (hlt : off < 0x100)
+    (a sz : Nat) (ha : a < 0x450 ∧ a % 2 = 0 ∧ sz < 64 ∧ sz % 2 = 0) :
+    (BitVec.ofNat 32 (a + off) + BitVec.ofNat 32 sz) &&& ~~~1#32 =
+      BitVec.ofNat 32 ((a + sz) + off) :=
+  bv32_shift_pc_add a off sz ha.2.1 hoff ha.2.2.2 (by omega)
+
+private theorem roBase_add {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
+    (a b : Nat) (_hab : a + b < 400) :
+    cfg.roBase + BitVec.ofNat 32 a + BitVec.ofNat 32 b =
+      cfg.roBase + BitVec.ofNat 32 (a + b) := by
+  apply BitVec.eq_of_toNat_eq
+  have h1 := hok.roBaseEq; have h2 := hok.maxBytesEq; have h3 := hok.imemLenLt
+  unfold imemWordsOfImage at h3
+  rw [List.length_append, packHalfwordsToWords32_length] at h3
+  simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+  omega
+
+local macro "bio_step" "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| (
+    apply evalBioBlockSafe_cons_rw
+    · first | rfl | assumption
+    · conv =>
+        lhs
+        dsimp only [evalBioOpSafe, evalBioOp]
+        try simp (disch := decide) only [
+          bioGetReg, bioSetReg, Reg.toNat, BioRegs.get, BioRegs.set, reduceCtorEq,
+          ↓reduceIte, BitVec.add_zero, BitVec.zero_add,
+          $ts,*, Int64.toBitVec_ofNat, BitVec.reduceSetWidth,
+          Nat.reduceAdd, Nat.reduceLT, Nat.reduceMod]
+      try rfl))
+
+local macro "bio_run" "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| (
+    repeat bio_step [$ts,*]
+    try exact evalBioBlockSafe_nil _ _ _ _))
+
 @[expose] public section
 
 /-! ## 1. Static Check Bundle for `.L_ntt_poly_a` -/
@@ -310,22 +358,8 @@ private theorem ntt_pass2_loop_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
   rcases hStatic with ⟨hChkSwar, hChkRPro, hChkRZ, hChkRL0, hChkRL1, hChkRL2, hChkREpi,
     _, _, _, _, _, hChkP2H, hChkP2B, hChkP2T, _, _, _, _, _⟩
   have hse := hok.subrOffEven
-  have hShift : ∀ a sz, a < 0x450 → sz < 32 → a % 2 = 0 → sz % 2 = 0 →
-      (BitVec.ofNat 32 (a + cfg.subrOff) + BitVec.ofNat 32 sz) &&& ~~~1#32 =
-        BitVec.ofNat 32 ((a + sz) + cfg.subrOff) :=
-    fun a sz ha hsz h2 hs2 => bv32_shift_pc_add a cfg.subrOff sz h2 hse hs2 (by omega)
-  have hRoAdd : ∀ a b : Nat, a + b < 400 →
-      cfg.roBase + BitVec.ofNat 32 a + BitVec.ofNat 32 b =
-        cfg.roBase + BitVec.ofNat 32 (a + b) := by
-    intro a b hab
-    apply BitVec.eq_of_toNat_eq
-    have h1 := hok.roBaseEq
-    have h2 := hok.maxBytesEq
-    have h3 := hok.imemLenLt
-    unfold imemWordsOfImage at h3
-    rw [List.length_append, packHalfwordsToWords32_length] at h3
-    simp [BitVec.toNat_add, BitVec.toNat_ofNat]
-    omega
+  have hShift := bv32_shift_add hse hoffLt
+  have hRoAdd := roBase_add hok
   intro b hb
   induction hrem : 8 - b generalizing b with
   | zero =>
@@ -345,27 +379,16 @@ private theorem ntt_pass2_loop_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
     let limBv := polyABase + BitVec.ofNat 32 (4 * (16 * b + 2))
     let shH := bioWriteWord32 cfg.cid shB (spInit + BitVec.ofNat 32 44) limBv
     have hFH := stack_writeWord_frame (sh := shB) 44 limBv (by omega) (by decide) hpaB hvbB
-    let cH1 : BioCoreState :=
-      { cB with pc := BitVec.ofNat 32 (0x384 + cfg.subrOff),
+    let cH2 : BioCoreState :=
+      { cB with pc := BitVec.ofNat 32 (0x388 + cfg.subrOff),
                 regs := { cB.regs with X8 := limBv } }
-    let cH2 : BioCoreState := { cH1 with pc := BitVec.ofNat 32 (0x388 + cfg.subrOff) }
     have hHEv : evalBioBlockSafe cfg.cid spInit.toNat (nttP2HeadOps cfg.subrOff) cB shB =
-        some (cH2, shH) :=
-      evalBioBlockSafe_cons (c₁ := cH1) hpcB (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [hpcB, bioGetReg_x10, hx10B, show (8 : Int64).toBitVec.setWidth 32 = 8#32 from rfl,
-          hAdd8, bioSetReg_x8, hShift 0x380 4 (by omega) (by omega) (by decide) (by decide)]
-        dsimp only [cH1, limBv, BioRegs.set]) <|
-      evalBioBlockSafe_cons (c₁ := cH2) (sh₁ := shH) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x2, bioGetReg_x8, show cH1.regs.X2 = spInit from hx2B,
-          show cH1.regs.X8 = limBv from rfl,
-          show (44 : Int64).toBitVec.setWidth 32 = 44#32 from rfl,
-          ite_eq_left (by decide : spInit.toNat ≤ (spInit + 44#32).toNat),
-          ite_eq_left (by decide : (spInit + 44#32).toNat < 0x1000),
-          show cH1.pc = BitVec.ofNat 32 (0x384 + cfg.subrOff) from rfl,
-          hShift 0x384 4 (by omega) (by omega) (by decide) (by decide)])
-      (evalBioBlockSafe_nil _ _ _ _)
+        some (cH2, shH) := by
+      dsimp only [nttP2HeadOps]
+      bio_run [hShift, hpcB, hx2B, hx10B, hAdd8,
+        show spInit.toNat ≤ (spInit + 44#32).toNat by decide,
+        show (spInit + 44#32).toNat < 0x1000 by decide]
+      simp only [evalBioBlockSafe, cH2, limBv, shH, hx2B, hx10B]
     have ⟨hH, _, _, himH⟩ :=
       coreIoExec_bioBlock hok _ (c₀ := cB) (sh₀ := shB) hntB hnpB himB hChkP2H hHEv
     obtain ⟨cI1, shI1, _, _, hI0, hpcI1, hntI1, hnpI1, hx2I1, hx3I1, hx10I1, hx11I1,
@@ -376,7 +399,7 @@ private theorem ntt_pass2_loop_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
         (by omega) (by omega) (by decide) (.inl rfl) (.inl rfl) (.inl rfl) (.inl rfl)
         (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) hoffLt
         (c₀ := cH2) (sh₀ := shH) rfl hntB hnpB hx2B hx3B
-        (by simpa [cH2, cH1, show 4 * (16 * b) = 64 * b by omega] using hx10B) hx11B
+        (by simpa [cH2, show 4 * (16 * b) = 64 * b by omega] using hx10B) hx11B
         ((hFH.2.1 32 (by omega) (by decide) (by omega)).trans h32)
         ((hFH.2.1 36 (by omega) (by decide) (by omega)).trans h36)
         ((hFH.2.1 40 (by omega) (by decide) (by omega)).trans h40) hFH.1
@@ -435,132 +458,48 @@ private theorem ntt_pass2_loop_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
     have hT1 := stack_writeWord_frame (sh := shI2) 32 z0N (by omega) (by decide) hpaI2 hvbI2
     have hT2 := stack_writeWord_frame (sh := shT1) 36 z1N (by omega) (by decide) hT1.2.2.1 hT1.2.2.2
     have hT3 := stack_writeWord_frame (sh := shT2) 40 z2N (by omega) (by decide) hT2.2.2.1 hT2.2.2.2
+    have hBackT : (BitVec.ofNat 32 (0x3dc + cfg.subrOff) + (-92 : Int64).toBitVec.setWidth 32) &&&
+        ~~~1#32 = BitVec.ofNat 32 (0x380 + cfg.subrOff) :=
+      bv32_shift_pc_sub 0x3dc cfg.subrOff 92 (by omega) (by decide) hse (by decide) (by omega)
     let nextPc := BitVec.ofNat 32 (if b + 1 < 8 then 0x380 + cfg.subrOff else 0x3e0 + cfg.subrOff)
     let x10N := polyABase + BitVec.ofNat 32 (64 * (b + 1))
-    let mkT (pcO : Nat) (r8 : BitVec 32) : BioCoreState :=
-      { cI2 with pc := BitVec.ofNat 32 (pcO + cfg.subrOff),
-                 regs := { cI2.regs with X8 := r8, X10 := x10N } }
-    let cT1 := mkT 0x3c8 cI2.regs.X8
-    let cT2 := mkT 0x3ca (cfg.roBase + BitVec.ofNat 32 (48 + 2 * (8 + b)))
-    let cT3 := mkT 0x3cc z0N
-    let cT4 := mkT 0x3ce z0N
-    let cT5 := mkT 0x3d0 (cfg.roBase + BitVec.ofNat 32 (48 + 2 * (16 + 2 * b)))
-    let cT6 := mkT 0x3d2 z1N
-    let cT7 := mkT 0x3d4 z1N
-    let cT8 := mkT 0x3d6 (cfg.roBase + BitVec.ofNat 32 (48 + 2 * (32 + 4 * b)))
-    let cT9 := mkT 0x3d8 z2N
-    let cT10 := mkT 0x3da z2N
-    let cT11 := mkT 0x3dc vecBufBase
-    let cT12 : BioCoreState := { cT11 with pc := nextPc }
+    let cT12 : BioCoreState :=
+      { cI2 with pc := nextPc, regs := { cI2.regs with X8 := vecBufBase, X10 := x10N } }
     have hTEv : evalBioBlockSafe cfg.cid spInit.toNat (nttP2TailOps cfg.subrOff) cI2 shI2 =
-        some (cT12, shT3) :=
-      evalBioBlockSafe_cons (c₁ := cT1) hpc3c4 (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [hpc3c4, bioGetReg_x10, hx10I2, show (56 : Int64).toBitVec.setWidth 32 = 56#32 from rfl,
-          hAdd56, bioSetReg_x10, hShift 0x3c4 4 (by omega) (by omega) (by decide) (by decide)]
-        dsimp only [cT1, mkT, x10N, BioRegs.set]) <|
-      evalBioBlockSafe_cons (c₁ := cT2) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x2, show cT1.regs.X2 = spInit from hx2I2,
-          show (32 : Int64).toBitVec.setWidth 32 = 32#32 from rfl,
-          (hSpI2_all 32 (by omega) (by decide) (by omega) (by omega)).trans h32, bioSetReg_x8,
-          show cT1.pc = BitVec.ofNat 32 (0x3c8 + cfg.subrOff) from rfl,
-          hShift 0x3c8 2 (by omega) (by omega) (by decide) (by decide)]
-        dsimp only [cT1, cT2, mkT, BioRegs.set]) <|
-      evalBioBlockSafe_cons (c₁ := cT3) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x8,
-          show cT2.regs.X8 = cfg.roBase + BitVec.ofNat 32 (48 + 2 * (8 + b)) from rfl,
-          show (2 : Int64).toBitVec.setWidth 32 = 2#32 from rfl, hRoAdd _ 2 (by omega),
-          show 48 + 2 * (8 + b) + 2 = 48 + 2 * (8 + (b + 1)) by omega, bioSetReg_x8,
-          show cT2.pc = BitVec.ofNat 32 (0x3ca + cfg.subrOff) from rfl,
-          hShift 0x3ca 2 (by omega) (by omega) (by decide) (by decide)]
-        dsimp only [cT2, cT3, mkT, z0N, BioRegs.set]) <|
-      evalBioBlockSafe_cons (c₁ := cT4) (sh₁ := shT1) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x2, bioGetReg_x8, show cT3.regs.X2 = spInit from hx2I2,
-          show cT3.regs.X8 = z0N from rfl,
-          show (32 : Int64).toBitVec.setWidth 32 = 32#32 from rfl,
-          ite_eq_left (by decide : spInit.toNat ≤ (spInit + 32#32).toNat),
-          ite_eq_left (by decide : (spInit + 32#32).toNat < 0x1000),
-          show cT3.pc = BitVec.ofNat 32 (0x3cc + cfg.subrOff) from rfl,
-          hShift 0x3cc 2 (by omega) (by omega) (by decide) (by decide)]) <|
-      evalBioBlockSafe_cons (c₁ := cT5) (sh₁ := shT1) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x2, show cT4.regs.X2 = spInit from hx2I2,
-          show (36 : Int64).toBitVec.setWidth 32 = 36#32 from rfl,
+        some (cT12, shT3) := by
+      dsimp only [nttP2TailOps]
+      bio_run [hShift, hpc3c4, hx2I2, hx10I2, hAdd56, hBneB, hBackT,
+        show bioReadWord32 cfg.cid shI2 (spInit + 32#32) =
+            cfg.roBase + BitVec.ofNat 32 (48 + 2 * (8 + b)) from
+          (hSpI2_all 32 (by omega) (by decide) (by omega) (by omega)).trans h32,
+        show bioWriteWord32 cfg.cid shI2 (spInit + 32#32) z0N = shT1 from rfl,
+        show bioReadWord32 cfg.cid shT1 (spInit + 36#32) =
+            cfg.roBase + BitVec.ofNat 32 (48 + 2 * (16 + 2 * b)) from
           (hT1.2.1 36 (by omega) (by decide) (by omega)).trans
-            ((hSpI2_all 36 (by omega) (by decide) (by omega) (by omega)).trans h36), bioSetReg_x8,
-          show cT4.pc = BitVec.ofNat 32 (0x3ce + cfg.subrOff) from rfl,
-          hShift 0x3ce 2 (by omega) (by omega) (by decide) (by decide)]
-        dsimp only [cT4, cT5, mkT, BioRegs.set]) <|
-      evalBioBlockSafe_cons (c₁ := cT6) (sh₁ := shT1) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x8,
-          show cT5.regs.X8 = cfg.roBase + BitVec.ofNat 32 (48 + 2 * (16 + 2 * b)) from rfl,
-          show (4 : Int64).toBitVec.setWidth 32 = 4#32 from rfl, hRoAdd _ 4 (by omega),
-          show 48 + 2 * (16 + 2 * b) + 4 = 48 + 2 * (16 + 2 * (b + 1)) by omega, bioSetReg_x8,
-          show cT5.pc = BitVec.ofNat 32 (0x3d0 + cfg.subrOff) from rfl,
-          hShift 0x3d0 2 (by omega) (by omega) (by decide) (by decide)]
-        dsimp only [cT5, cT6, mkT, z1N, BioRegs.set]) <|
-      evalBioBlockSafe_cons (c₁ := cT7) (sh₁ := shT2) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x2, bioGetReg_x8, show cT6.regs.X2 = spInit from hx2I2,
-          show cT6.regs.X8 = z1N from rfl,
-          show (36 : Int64).toBitVec.setWidth 32 = 36#32 from rfl,
-          ite_eq_left (by decide : spInit.toNat ≤ (spInit + 36#32).toNat),
-          ite_eq_left (by decide : (spInit + 36#32).toNat < 0x1000),
-          show cT6.pc = BitVec.ofNat 32 (0x3d2 + cfg.subrOff) from rfl,
-          hShift 0x3d2 2 (by omega) (by omega) (by decide) (by decide)]) <|
-      evalBioBlockSafe_cons (c₁ := cT8) (sh₁ := shT2) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x2, show cT7.regs.X2 = spInit from hx2I2,
-          show (40 : Int64).toBitVec.setWidth 32 = 40#32 from rfl,
+            ((hSpI2_all 36 (by omega) (by decide) (by omega) (by omega)).trans h36),
+        show bioWriteWord32 cfg.cid shT1 (spInit + 36#32) z1N = shT2 from rfl,
+        show bioReadWord32 cfg.cid shT2 (spInit + 40#32) =
+            cfg.roBase + BitVec.ofNat 32 (48 + 2 * (32 + 4 * b)) from
           (hT2.2.1 40 (by omega) (by decide) (by omega)).trans
             ((hT1.2.1 40 (by omega) (by decide) (by omega)).trans
               ((hSpI2_all 40 (by omega) (by decide) (by omega) (by omega)).trans h40)),
-          bioSetReg_x8, show cT7.pc = BitVec.ofNat 32 (0x3d4 + cfg.subrOff) from rfl,
-          hShift 0x3d4 2 (by omega) (by omega) (by decide) (by decide)]
-        dsimp only [cT7, cT8, mkT, BioRegs.set]) <|
-      evalBioBlockSafe_cons (c₁ := cT9) (sh₁ := shT2) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x8,
-          show cT8.regs.X8 = cfg.roBase + BitVec.ofNat 32 (48 + 2 * (32 + 4 * b)) from rfl,
-          show (8 : Int64).toBitVec.setWidth 32 = 8#32 from rfl, hRoAdd _ 8 (by omega),
-          show 48 + 2 * (32 + 4 * b) + 8 = 48 + 2 * (32 + 4 * (b + 1)) by omega, bioSetReg_x8,
-          show cT8.pc = BitVec.ofNat 32 (0x3d6 + cfg.subrOff) from rfl,
-          hShift 0x3d6 2 (by omega) (by omega) (by decide) (by decide)]
-        dsimp only [cT8, cT9, mkT, z2N, BioRegs.set]) <|
-      evalBioBlockSafe_cons (c₁ := cT10) (sh₁ := shT3) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x2, bioGetReg_x8, show cT9.regs.X2 = spInit from hx2I2,
-          show cT9.regs.X8 = z2N from rfl,
-          show (40 : Int64).toBitVec.setWidth 32 = 40#32 from rfl,
-          ite_eq_left (by decide : spInit.toNat ≤ (spInit + 40#32).toNat),
-          ite_eq_left (by decide : (spInit + 40#32).toNat < 0x1000),
-          show cT9.pc = BitVec.ofNat 32 (0x3d8 + cfg.subrOff) from rfl,
-          hShift 0x3d8 2 (by omega) (by omega) (by decide) (by decide)]) <|
-      evalBioBlockSafe_cons (c₁ := cT11) (sh₁ := shT3) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x2, show cT10.regs.X2 = spInit from hx2I2,
-          show spInit + (576 : Int64).toBitVec.setWidth 32 = vecBufBase by decide, bioSetReg_x8,
-          show cT10.pc = BitVec.ofNat 32 (0x3da + cfg.subrOff) from rfl,
-          hShift 0x3da 2 (by omega) (by omega) (by decide) (by decide)]
-        dsimp only [cT10, cT11, mkT, BioRegs.set]) <|
-      evalBioBlockSafe_cons (c₁ := cT12) (sh₁ := shT3) rfl (by
-        dsimp only [evalBioOpSafe, evalBioOp]
-        rw [bioGetReg_x10, bioGetReg_x8, show cT11.regs.X10 = x10N from rfl,
-          show cT11.regs.X8 = vecBufBase from rfl, hBneB,
-          show cT11.pc = BitVec.ofNat 32 (0x3dc + cfg.subrOff) from rfl]
-        by_cases hlt : b + 1 < 8
-        · have hBack :
-              (BitVec.ofNat 32 (0x3dc + cfg.subrOff) + (-92 : Int64).toBitVec.setWidth 32) &&&
-                ~~~1#32 = BitVec.ofNat 32 (0x380 + cfg.subrOff) :=
-            bv32_shift_pc_sub 0x3dc cfg.subrOff 92 (by omega) (by decide) hse (by decide) (by omega)
-          simp only [cT12, nextPc, hlt, decide_true, ↓reduceIte, hBack]
-        · simp only [cT12, nextPc, hlt, decide_false, Bool.false_eq_true, ↓reduceIte,
-            hShift 0x3dc 4 (by omega) (by omega) (by decide) (by decide)])
-      (evalBioBlockSafe_nil _ _ _ _)
+        show cfg.roBase + BitVec.ofNat 32 (48 + 2 * (8 + b)) + 2#32 = z0N by
+          rw [hRoAdd _ 2 (by omega), show 48 + 2 * (8 + b) + 2 = 48 + 2 * (8 + (b + 1)) by omega],
+        show cfg.roBase + BitVec.ofNat 32 (48 + 2 * (16 + 2 * b)) + 4#32 = z1N by
+          rw [hRoAdd _ 4 (by omega), show 48 + 2 * (16 + 2 * b) + 4 =
+            48 + 2 * (16 + 2 * (b + 1)) by omega],
+        show cfg.roBase + BitVec.ofNat 32 (48 + 2 * (32 + 4 * b)) + 8#32 = z2N by
+          rw [hRoAdd _ 8 (by omega), show 48 + 2 * (32 + 4 * b) + 8 =
+            48 + 2 * (32 + 4 * (b + 1)) by omega],
+        show spInit.toNat ≤ (spInit + 32#32).toNat by decide,
+        show (spInit + 32#32).toNat < 0x1000 by decide,
+        show spInit.toNat ≤ (spInit + 36#32).toNat by decide,
+        show (spInit + 36#32).toNat < 0x1000 by decide,
+        show spInit.toNat ≤ (spInit + 40#32).toNat by decide,
+        show (spInit + 40#32).toNat < 0x1000 by decide,
+        show spInit + 576#32 = vecBufBase by decide]
+      dsimp only [evalBioBlockSafe, cT12, nextPc, x10N, shT3, shT2, shT1]
+      by_cases hlt : b + 1 < 8 <;> simp [hlt, hx2I2]
     have ⟨hT, _, _, himT⟩ :=
       coreIoExec_bioBlock hok _ (c₀ := cI2) (sh₀ := shI2) hntI2 hnpI2 himI2 hChkP2T hTEv
     have hSpT : ∀ so, so ∈ ([0, 8, 24, 48, 56] : List Nat) →
@@ -658,20 +597,8 @@ private theorem ntt_pass1_setup_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
       readBioWords cfg.cid shP1 polyABase 128 = curPA ∧
       readBioWords cfg.cid shP1 vecBufBase 128 = vecBuf := by
   have hse := hok.subrOffEven
-  have hShift : ∀ a sz, a < 0x450 → sz < 32 → a % 2 = 0 → sz % 2 = 0 →
-      (BitVec.ofNat 32 (a + cfg.subrOff) + BitVec.ofNat 32 sz) &&& ~~~1#32 =
-        BitVec.ofNat 32 ((a + sz) + cfg.subrOff) :=
-    fun a sz ha hsz h2 hs2 => bv32_shift_pc_add a cfg.subrOff sz h2 hse hs2 (by omega)
-  have hRoAdd : ∀ a b : Nat, a + b < 400 →
-      cfg.roBase + BitVec.ofNat 32 a + BitVec.ofNat 32 b =
-        cfg.roBase + BitVec.ofNat 32 (a + b) := by
-    intro a b hab
-    apply BitVec.eq_of_toNat_eq
-    have h1 := hok.roBaseEq; have h2 := hok.maxBytesEq; have h3 := hok.imemLenLt
-    unfold imemWordsOfImage at h3
-    rw [List.length_append, packHalfwordsToWords32_length] at h3
-    simp [BitVec.toNat_add, BitVec.toNat_ofNat]
-    omega
+  have hShift := bv32_shift_add hse hoffLt
+  have hRoAdd := roBase_add hok
   let shP1a := bioWriteWord32 cfg.cid shPb (spInit + BitVec.ofNat 32 32) (cfg.roBase + 50#32)
   let shP1b := bioWriteWord32 cfg.cid shP1a (spInit + BitVec.ofNat 32 36) (cfg.roBase + 52#32)
   let shP1c := bioWriteWord32 cfg.cid shP1b (spInit + BitVec.ofNat 32 40) (cfg.roBase + 56#32)
@@ -684,98 +611,24 @@ private theorem ntt_pass1_setup_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
     hP1b.2.2.1 hP1b.2.2.2
   have hP1d := stack_writeWord_frame (sh := shP1c) 44 (polyABase + 64#32) (by omega) (by decide)
     hP1c.2.2.1 hP1c.2.2.2
-  let mkS1 (pcO : Nat) (r10 r11 r12 : BitVec 32) : BioCoreState :=
-    { cPb with pc := BitVec.ofNat 32 (pcO + cfg.subrOff),
-               regs := { cPb.regs with X10 := r10, X11 := r11, X12 := r12 } }
-  let cS1_1 := mkS1 0x308 cPb.regs.X10 cPb.regs.X11 (cfg.roBase + 50#32)
-  let cS1_2 := mkS1 0x30c cPb.regs.X10 mlkemMask16Bv (cfg.roBase + 50#32)
-  let cS1_3 := mkS1 0x30e cPb.regs.X10 mlkemMask16Bv (cfg.roBase + 50#32)
-  let cS1_4 := mkS1 0x310 cPb.regs.X10 mlkemMask16Bv (cfg.roBase + 52#32)
-  let cS1_5 := mkS1 0x312 cPb.regs.X10 mlkemMask16Bv (cfg.roBase + 52#32)
-  let cS1_6 := mkS1 0x314 cPb.regs.X10 mlkemMask16Bv (cfg.roBase + 56#32)
-  let cS1_7 := mkS1 0x316 cPb.regs.X10 mlkemMask16Bv (cfg.roBase + 56#32)
-  let cS1_8 := mkS1 0x318 polyABase mlkemMask16Bv (cfg.roBase + 56#32)
-  let cS1_9 := mkS1 0x31c polyABase mlkemMask16Bv (polyABase + 64#32)
-  let cP1_0 := mkS1 0x320 polyABase mlkemMask16Bv (polyABase + 64#32)
+  let cP1_0 : BioCoreState :=
+    { cPb with pc := BitVec.ofNat 32 (0x320 + cfg.subrOff),
+               regs := { cPb.regs with X10 := polyABase, X11 := mlkemMask16Bv,
+                                       X12 := polyABase + 64#32 } }
   have hP1SEv : evalBioBlockSafe cfg.cid spInit.toNat (nttP1SetupOps cfg.subrOff) cPb shPb =
-      some (cP1_0, shP1) :=
-    evalBioBlockSafe_cons (c₁ := cS1_1) hpc (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [hpc, bioGetReg_x8, hx8, show (50 : Int64).toBitVec.setWidth 32 = 50#32 from rfl,
-        bioSetReg_x12, hShift 0x304 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS1_1, mkS1, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cS1_2) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x9, show cS1_1.regs.X9 = mlkemMask16Bv from hx9,
-        show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero, bioSetReg_x11,
-        show cS1_1.pc = BitVec.ofNat 32 (0x308 + cfg.subrOff) from rfl,
-        hShift 0x308 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS1_1, cS1_2, mkS1, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cS1_3) (sh₁ := shP1a) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, bioGetReg_x12, show cS1_2.regs.X2 = spInit from hx2,
-        show cS1_2.regs.X12 = cfg.roBase + 50#32 from rfl,
-        show (32 : Int64).toBitVec.setWidth 32 = 32#32 from rfl,
-        ite_eq_left (by decide : spInit.toNat ≤ (spInit + 32#32).toNat),
-        ite_eq_left (by decide : (spInit + 32#32).toNat < 0x1000),
-        show cS1_2.pc = BitVec.ofNat 32 (0x30c + cfg.subrOff) from rfl,
-        hShift 0x30c 2 (by omega) (by omega) (by decide) (by decide)]) <|
-    evalBioBlockSafe_cons (c₁ := cS1_4) (sh₁ := shP1a) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x12, show cS1_3.regs.X12 = cfg.roBase + 50#32 from rfl,
-        show (2 : Int64).toBitVec.setWidth 32 = 2#32 from rfl, hRoAdd 50 2 (by omega),
-        bioSetReg_x12, show cS1_3.pc = BitVec.ofNat 32 (0x30e + cfg.subrOff) from rfl,
-        hShift 0x30e 2 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS1_3, cS1_4, mkS1, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cS1_5) (sh₁ := shP1b) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, bioGetReg_x12, show cS1_4.regs.X2 = spInit from hx2,
-        show cS1_4.regs.X12 = cfg.roBase + 52#32 from rfl,
-        show (36 : Int64).toBitVec.setWidth 32 = 36#32 from rfl,
-        ite_eq_left (by decide : spInit.toNat ≤ (spInit + 36#32).toNat),
-        ite_eq_left (by decide : (spInit + 36#32).toNat < 0x1000),
-        show cS1_4.pc = BitVec.ofNat 32 (0x310 + cfg.subrOff) from rfl,
-        hShift 0x310 2 (by omega) (by omega) (by decide) (by decide)]) <|
-    evalBioBlockSafe_cons (c₁ := cS1_6) (sh₁ := shP1b) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x12, show cS1_5.regs.X12 = cfg.roBase + 52#32 from rfl,
-        show (4 : Int64).toBitVec.setWidth 32 = 4#32 from rfl, hRoAdd 52 4 (by omega),
-        bioSetReg_x12, show cS1_5.pc = BitVec.ofNat 32 (0x312 + cfg.subrOff) from rfl,
-        hShift 0x312 2 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS1_5, cS1_6, mkS1, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cS1_7) (sh₁ := shP1c) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, bioGetReg_x12, show cS1_6.regs.X2 = spInit from hx2,
-        show cS1_6.regs.X12 = cfg.roBase + 56#32 from rfl,
-        show (40 : Int64).toBitVec.setWidth 32 = 40#32 from rfl,
-        ite_eq_left (by decide : spInit.toNat ≤ (spInit + 40#32).toNat),
-        ite_eq_left (by decide : (spInit + 40#32).toNat < 0x1000),
-        show cS1_6.pc = BitVec.ofNat 32 (0x314 + cfg.subrOff) from rfl,
-        hShift 0x314 2 (by omega) (by omega) (by decide) (by decide)]) <|
-    evalBioBlockSafe_cons (c₁ := cS1_8) (sh₁ := shP1c) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, show cS1_7.regs.X2 = spInit from hx2,
-        show spInit + (64 : Int64).toBitVec.setWidth 32 = polyABase by decide, bioSetReg_x10,
-        show cS1_7.pc = BitVec.ofNat 32 (0x316 + cfg.subrOff) from rfl,
-        hShift 0x316 2 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS1_7, cS1_8, mkS1, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cS1_9) (sh₁ := shP1c) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x10, show cS1_8.regs.X10 = polyABase from rfl,
-        show (64 : Int64).toBitVec.setWidth 32 = 64#32 from rfl, bioSetReg_x12,
-        show cS1_8.pc = BitVec.ofNat 32 (0x318 + cfg.subrOff) from rfl,
-        hShift 0x318 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS1_8, cS1_9, mkS1, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cP1_0) (sh₁ := shP1) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, bioGetReg_x12, show cS1_9.regs.X2 = spInit from hx2,
-        show cS1_9.regs.X12 = polyABase + 64#32 from rfl,
-        show (44 : Int64).toBitVec.setWidth 32 = 44#32 from rfl,
-        ite_eq_left (by decide : spInit.toNat ≤ (spInit + 44#32).toNat),
-        ite_eq_left (by decide : (spInit + 44#32).toNat < 0x1000),
-        show cS1_9.pc = BitVec.ofNat 32 (0x31c + cfg.subrOff) from rfl,
-        hShift 0x31c 4 (by omega) (by omega) (by decide) (by decide)])
-    (evalBioBlockSafe_nil _ _ _ _)
+      some (cP1_0, shP1) := by
+    dsimp only [nttP1SetupOps]
+    bio_run [hShift, hx2, hx8, hx9, hRoAdd 50 2 (by omega), hRoAdd 52 4 (by omega),
+      show spInit.toNat ≤ (spInit + 32#32).toNat by decide,
+      show (spInit + 32#32).toNat < 0x1000 by decide,
+      show spInit.toNat ≤ (spInit + 36#32).toNat by decide,
+      show (spInit + 36#32).toNat < 0x1000 by decide,
+      show spInit.toNat ≤ (spInit + 40#32).toNat by decide,
+      show (spInit + 40#32).toNat < 0x1000 by decide,
+      show spInit.toNat ≤ (spInit + 44#32).toNat by decide,
+      show (spInit + 44#32).toNat < 0x1000 by decide,
+      show spInit + 64#32 = polyABase by decide]
+    simp only [evalBioBlockSafe, cP1_0, shP1, shP1c, shP1b, shP1a, hx2, hx8, hx9]
   have ⟨hP1S, _, _, himP1⟩ :=
     coreIoExec_bioBlock hok _ (c₀ := cPb) (sh₀ := shPb) hnt hnp him hChkP1S hP1SEv
   refine ⟨cP1_0, shP1, _, hP1S, rfl, hnt, hnp, hx2, rfl, rfl, rfl, himP1,
@@ -823,10 +676,7 @@ private theorem ntt_pass2_setup_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
       readBioWords cfg.cid shP2 polyABase 128 = curPA ∧
       readBioWords cfg.cid shP2 vecBufBase 128 = vecBuf := by
   have hse := hok.subrOffEven
-  have hShift : ∀ a sz, a < 0x450 → sz < 32 → a % 2 = 0 → sz % 2 = 0 →
-      (BitVec.ofNat 32 (a + cfg.subrOff) + BitVec.ofNat 32 sz) &&& ~~~1#32 =
-        BitVec.ofNat 32 ((a + sz) + cfg.subrOff) :=
-    fun a sz ha hsz h2 hs2 => bv32_shift_pc_add a cfg.subrOff sz h2 hse hs2 (by omega)
+  have hShift := bv32_shift_add hse hoffLt
   let shP2a := bioWriteWord32 cfg.cid shP1E (spInit + BitVec.ofNat 32 32) (cfg.roBase + 64#32)
   let shP2b := bioWriteWord32 cfg.cid shP2a (spInit + BitVec.ofNat 32 36) (cfg.roBase + 80#32)
   let shP2  := bioWriteWord32 cfg.cid shP2b (spInit + BitVec.ofNat 32 40) (cfg.roBase + 112#32)
@@ -836,80 +686,22 @@ private theorem ntt_pass2_setup_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
     hP2a.2.2.1 hP2a.2.2.2
   have hP2c := stack_writeWord_frame (sh := shP2b) 40 (cfg.roBase + 112#32) (by omega) (by decide)
     hP2b.2.2.1 hP2b.2.2.2
-  let mkS2 (pcO : Nat) (r8 r10 r12 : BitVec 32) : BioCoreState :=
-    { cP1E with pc := BitVec.ofNat 32 (pcO + cfg.subrOff),
-                regs := { cP1E.regs with X8 := r8, X10 := r10, X12 := r12 } }
-  let cS2_1 := mkS2 0x368 cfg.roBase cP1E.regs.X10 cP1E.regs.X12
-  let cS2_2 := mkS2 0x36c cfg.roBase cP1E.regs.X10 (cfg.roBase + 64#32)
-  let cS2_3 := mkS2 0x36e cfg.roBase polyABase (cfg.roBase + 64#32)
-  let cS2_4 := mkS2 0x370 cfg.roBase polyABase (cfg.roBase + 64#32)
-  let cS2_5 := mkS2 0x374 cfg.roBase polyABase (cfg.roBase + 80#32)
-  let cS2_6 := mkS2 0x378 cfg.roBase polyABase (cfg.roBase + 80#32)
-  let cS2_7 := mkS2 0x37c cfg.roBase polyABase (cfg.roBase + 112#32)
-  let cP2_0 := mkS2 0x380 cfg.roBase polyABase (cfg.roBase + 112#32)
+  let cP2_0 : BioCoreState :=
+    { cP1E with pc := BitVec.ofNat 32 (0x380 + cfg.subrOff),
+                regs := { cP1E.regs with X8 := cfg.roBase, X10 := polyABase,
+                                         X12 := cfg.roBase + 112#32 } }
   have hP2SEv : evalBioBlockSafe cfg.cid spInit.toNat (nttP2SetupOps cfg.subrOff) cP1E shP1E =
-      some (cP2_0, shP2) :=
-    evalBioBlockSafe_cons (c₁ := cS2_1) hpc (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [hpc, bioGetReg_x2, hx2, show (56 : Int64).toBitVec.setWidth 32 = 56#32 from rfl,
-        hsp56, bioSetReg_x8, hShift 0x364 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS2_1, mkS2, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cS2_2) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x8, show cS2_1.regs.X8 = cfg.roBase from rfl,
-        show (64 : Int64).toBitVec.setWidth 32 = 64#32 from rfl, bioSetReg_x12,
-        show cS2_1.pc = BitVec.ofNat 32 (0x368 + cfg.subrOff) from rfl,
-        hShift 0x368 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS2_1, cS2_2, mkS2, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cS2_3) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, show cS2_2.regs.X2 = spInit from hx2,
-        show spInit + (64 : Int64).toBitVec.setWidth 32 = polyABase by decide, bioSetReg_x10,
-        show cS2_2.pc = BitVec.ofNat 32 (0x36c + cfg.subrOff) from rfl,
-        hShift 0x36c 2 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS2_2, cS2_3, mkS2, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cS2_4) (sh₁ := shP2a) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, bioGetReg_x12, show cS2_3.regs.X2 = spInit from hx2,
-        show cS2_3.regs.X12 = cfg.roBase + 64#32 from rfl,
-        show (32 : Int64).toBitVec.setWidth 32 = 32#32 from rfl,
-        ite_eq_left (by decide : spInit.toNat ≤ (spInit + 32#32).toNat),
-        ite_eq_left (by decide : (spInit + 32#32).toNat < 0x1000),
-        show cS2_3.pc = BitVec.ofNat 32 (0x36e + cfg.subrOff) from rfl,
-        hShift 0x36e 2 (by omega) (by omega) (by decide) (by decide)]) <|
-    evalBioBlockSafe_cons (c₁ := cS2_5) (sh₁ := shP2a) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x8, show cS2_4.regs.X8 = cfg.roBase from rfl,
-        show (80 : Int64).toBitVec.setWidth 32 = 80#32 from rfl, bioSetReg_x12,
-        show cS2_4.pc = BitVec.ofNat 32 (0x370 + cfg.subrOff) from rfl,
-        hShift 0x370 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS2_4, cS2_5, mkS2, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cS2_6) (sh₁ := shP2b) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, bioGetReg_x12, show cS2_5.regs.X2 = spInit from hx2,
-        show cS2_5.regs.X12 = cfg.roBase + 80#32 from rfl,
-        show (36 : Int64).toBitVec.setWidth 32 = 36#32 from rfl,
-        ite_eq_left (by decide : spInit.toNat ≤ (spInit + 36#32).toNat),
-        ite_eq_left (by decide : (spInit + 36#32).toNat < 0x1000),
-        show cS2_5.pc = BitVec.ofNat 32 (0x374 + cfg.subrOff) from rfl,
-        hShift 0x374 4 (by omega) (by omega) (by decide) (by decide)]) <|
-    evalBioBlockSafe_cons (c₁ := cS2_7) (sh₁ := shP2b) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x8, show cS2_6.regs.X8 = cfg.roBase from rfl,
-        show (112 : Int64).toBitVec.setWidth 32 = 112#32 from rfl, bioSetReg_x12,
-        show cS2_6.pc = BitVec.ofNat 32 (0x378 + cfg.subrOff) from rfl,
-        hShift 0x378 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cS2_6, cS2_7, mkS2, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cP2_0) (sh₁ := shP2) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, bioGetReg_x12, show cS2_7.regs.X2 = spInit from hx2,
-        show cS2_7.regs.X12 = cfg.roBase + 112#32 from rfl,
-        show (40 : Int64).toBitVec.setWidth 32 = 40#32 from rfl,
-        ite_eq_left (by decide : spInit.toNat ≤ (spInit + 40#32).toNat),
-        ite_eq_left (by decide : (spInit + 40#32).toNat < 0x1000),
-        show cS2_7.pc = BitVec.ofNat 32 (0x37c + cfg.subrOff) from rfl,
-        hShift 0x37c 4 (by omega) (by omega) (by decide) (by decide)])
-    (evalBioBlockSafe_nil _ _ _ _)
+      some (cP2_0, shP2) := by
+    dsimp only [nttP2SetupOps]
+    bio_run [hShift, hx2, hsp56,
+      show spInit.toNat ≤ (spInit + 32#32).toNat by decide,
+      show (spInit + 32#32).toNat < 0x1000 by decide,
+      show spInit.toNat ≤ (spInit + 36#32).toNat by decide,
+      show (spInit + 36#32).toNat < 0x1000 by decide,
+      show spInit.toNat ≤ (spInit + 40#32).toNat by decide,
+      show (spInit + 40#32).toNat < 0x1000 by decide,
+      show spInit + 64#32 = polyABase by decide]
+    simp only [evalBioBlockSafe, cP2_0, shP2, shP2b, shP2a, hx2]
   have ⟨hP2S, _, _, himP2⟩ :=
     coreIoExec_bioBlock hok _ (c₀ := cP1E) (sh₀ := shP1E) hnt hnp him hChkP2S hP2SEv
   refine ⟨cP2_0, shP2, _, hP2S, rfl, hnt, hnp, hx2, rfl, rfl, rfl, himP2,
@@ -954,24 +746,15 @@ theorem ntt_poly_a_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
   have ⟨_, _, _, _, _, _, _, hChkPro, hChkPre, hChkP1S, _, hChkP2S, _, _, _,
     hChkP3S, hChkP3H, hChkP3Z, hChkP3B, hChkEpi⟩ := hStatic
   have hse := hok.subrOffEven
-  have hShift : ∀ a sz, a < 0x450 → sz < 32 → a % 2 = 0 → sz % 2 = 0 →
-      (BitVec.ofNat 32 (a + cfg.subrOff) + BitVec.ofNat 32 sz) &&& ~~~1#32 =
-        BitVec.ofNat 32 ((a + sz) + cfg.subrOff) :=
-    fun a sz ha hsz h2 hs2 => bv32_shift_pc_add a cfg.subrOff sz h2 hse hs2 (by omega)
-  have hRoAdd : ∀ a b : Nat, a + b < 400 →
-      cfg.roBase + BitVec.ofNat 32 a + BitVec.ofNat 32 b = cfg.roBase +
-        BitVec.ofNat 32 (a + b) := by
-    intro a b hab; apply BitVec.eq_of_toNat_eq
-    have h1 := hok.roBaseEq; have h2 := hok.maxBytesEq; have h3 := hok.imemLenLt
-    unfold imemWordsOfImage at h3; rw [List.length_append, packHalfwordsToWords32_length] at h3
-    simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  have hShift := bv32_shift_add hse hoffLt
   -- Prologue: save ra -> sp[24], roBase -> sp[56], qinv -> sp[48], load QQ7
   have hQQ7_0 : bioReadWord32 cfg.cid sh₀ (cfg.roBase + 28#32) = 0x5b075b07#32 :=
     (rodata_word_eq hok him 7 (by omega)).trans (show mlkemConstsWords[7] = 0x5b075b07#32 by decide)
   have hRoBound : cfg.roBase.toNat + 48 ≤ spInit.toNat := by
     have h1 := hok.roBaseEq; have h2 := hok.maxBytesEq; have h3 := hok.imemLenLt
     have h4 := hok.roLen
-    unfold imemWordsOfImage at h3; rw [List.length_append, packHalfwordsToWords32_length] at h3
+    unfold imemWordsOfImage at h3
+    rw [List.length_append, packHalfwordsToWords32_length] at h3
     omega
   obtain ⟨qinv, hqinv⟩ : ∃ x : BitVec 32, mlkemQInv32Bv = x := ⟨_, rfl⟩
   obtain ⟨qq7, hqq7⟩ : ∃ x : BitVec 32, (0x5b075b07#32 : BitVec 32) = x := ⟨_, rfl⟩
@@ -986,15 +769,14 @@ theorem ntt_poly_a_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
     (cfg.roBase + 28#32).toNat / 4 := by
     intro off hoff
     have hsp : (spInit + BitVec.ofNat 32 off).toNat = spInit.toNat + off := by
-      simp [spInit, BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      simp [spInit, BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
     have hro : (cfg.roBase + 28#32).toNat = cfg.roBase.toNat + 28 := by
       have : spInit.toNat = 0xbc0 := by decide
       simp only [BitVec.toNat_add, show (28#32 : BitVec 32).toNat = 28 from rfl]
       omega
     omega
-  have hQQ7_3 : bioReadWord32 cfg.cid shA3 (cfg.roBase + (28 : Int64).toBitVec.setWidth 32) =
-    qq7 := by
-    rw [show (28 : Int64).toBitVec.setWidth 32 = 28#32 from rfl]
+  have hQQ7_3 : bioReadWord32 cfg.cid shA3 (cfg.roBase + 28#32) = qq7 := by
     have hroLt : (cfg.roBase + 28#32).toNat < 0x1000 := by
       have : spInit.toNat = 0xbc0 := by decide
       simp only [BitVec.toNat_add, show (28#32 : BitVec 32).toNat = 28 from rfl]
@@ -1004,74 +786,37 @@ theorem ntt_poly_a_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
       bioReadWord32_bioWriteWord32_ne cfg.cid shA1 _ _ _ (by decide) hroLt (hRoNeSp 56 (by omega)),
       bioReadWord32_bioWriteWord32_ne cfg.cid sh₀ _ _ _ (by decide) hroLt (hRoNeSp 24 (by omega)),
       hQQ7_0, hqq7]
-  let cA1 : BioCoreState := { c₀ with pc := BitVec.ofNat 32 (0x2ea + cfg.subrOff) }
-  let cA2 : BioCoreState := { c₀ with pc := BitVec.ofNat 32 (0x2ec + cfg.subrOff) }
-  let cA3 : BioCoreState := { c₀ with pc := BitVec.ofNat 32 (0x2ee + cfg.subrOff) }
-  let cA4 : BioCoreState := { c₀ with pc := BitVec.ofNat 32 (0x2f0 + cfg.subrOff),
-                                      regs := { c₀.regs with X10 := polyABase } }
-  let cA5 : BioCoreState :=
-    { c₀ with pc := BitVec.ofNat 32 (0x2f4 + cfg.subrOff),
-                                      regs :=
-                { c₀.regs with X10 := polyABase, X11 := polyABase +
-                                        256#32 } }
   let cA6 : BioCoreState :=
-    { cA5 with pc := BitVec.ofNat 32 (0x2f8 + cfg.subrOff), eventMask := qq7 }
+    { c₀ with pc := BitVec.ofNat 32 (0x2f8 + cfg.subrOff),
+              regs := { c₀.regs with X10 := polyABase, X11 := polyABase + 256#32 },
+              eventMask := qq7 }
   have hProEv : evalBioBlockSafe cfg.cid spInit.toNat (nttProOps cfg.subrOff) c₀ sh₀ =
-    some (cA6, shA3) :=
-    evalBioBlockSafe_cons (c₁ := cA1) (sh₁ := shA1) hpc (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [hpc, bioGetReg_x2, bioGetReg_x1, hx2, show (24 : Int64).toBitVec.setWidth 32 =
-        24#32 from rfl,
-        ite_eq_left (by decide : spInit.toNat ≤ (spInit + 24#32).toNat),
-        ite_eq_left (by decide : (spInit + 24#32).toNat < 0x1000),
-        hShift 0x2e8 2 (by omega) (by omega) (by decide) (by decide)]) <|
-    evalBioBlockSafe_cons (c₁ := cA2) (sh₁ := shA2) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, bioGetReg_x8, show cA1.regs.X2 = spInit from hx2, show cA1.regs.X8 =
-        cfg.roBase from hx8,
-        show (56 : Int64).toBitVec.setWidth 32 = 56#32 from rfl,
-        ite_eq_left (by decide : spInit.toNat ≤ (spInit + 56#32).toNat),
-        ite_eq_left (by decide : (spInit + 56#32).toNat < 0x1000),
-        show cA1.pc = BitVec.ofNat 32 (0x2ea + cfg.subrOff) from rfl,
-        hShift 0x2ea 2 (by omega) (by omega) (by decide) (by decide)]) <|
-    evalBioBlockSafe_cons (c₁ := cA3) (sh₁ := shA3) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, bioGetReg_x4, show cA2.regs.X2 = spInit from hx2, show cA2.regs.X4 =
-        qinv from hx4.trans hqinv,
-        show (48 : Int64).toBitVec.setWidth 32 = 48#32 from rfl,
-        ite_eq_left (by decide : spInit.toNat ≤ (spInit + 48#32).toNat),
-        ite_eq_left (by decide : (spInit + 48#32).toNat < 0x1000),
-        show cA2.pc = BitVec.ofNat 32 (0x2ec + cfg.subrOff) from rfl,
-        hShift 0x2ec 2 (by omega) (by omega) (by decide) (by decide)]) <|
-    evalBioBlockSafe_cons (c₁ := cA4) (sh₁ := shA3) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, show cA3.regs.X2 = spInit from hx2,
-        show spInit + (64 : Int64).toBitVec.setWidth 32 = polyABase by decide, bioSetReg_x10,
-        show cA3.pc = BitVec.ofNat 32 (0x2ee + cfg.subrOff) from rfl,
-        hShift 0x2ee 2 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cA3, cA4, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cA5) (sh₁ := shA3) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x10, show cA4.regs.X10 = polyABase from rfl,
-        show (256 : Int64).toBitVec.setWidth 32 = 256#32 from rfl, bioSetReg_x11,
-        show cA4.pc = BitVec.ofNat 32 (0x2f0 + cfg.subrOff) from rfl,
-        hShift 0x2f0 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cA4, cA5, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cA6) (sh₁ := shA3) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x8, show cA5.regs.X8 = cfg.roBase from hx8, hQQ7_3, bioSetReg_x27,
-        show cA5.pc = BitVec.ofNat 32 (0x2f4 + cfg.subrOff) from rfl,
-        hShift 0x2f4 4 (by omega) (by omega) (by decide) (by decide)])
-    (evalBioBlockSafe_nil _ _ _ _)
+    some (cA6, shA3) := by
+    dsimp only [nttProOps]
+    bio_run [hShift, hx2, hx4.trans hqinv, hx8,
+      show bioWriteWord32 cfg.cid sh₀ (spInit + 24#32) c₀.regs.X1 = shA1 from rfl,
+      show bioWriteWord32 cfg.cid shA1 (spInit + 56#32) cfg.roBase = shA2 from rfl,
+      show bioWriteWord32 cfg.cid shA2 (spInit + 48#32) qinv = shA3 from rfl,
+      hQQ7_3,
+      show spInit.toNat ≤ (spInit + 24#32).toNat by decide,
+      show (spInit + 24#32).toNat < 0x1000 by decide,
+      show spInit.toNat ≤ (spInit + 56#32).toNat by decide,
+      show (spInit + 56#32).toNat < 0x1000 by decide,
+      show spInit.toNat ≤ (spInit + 48#32).toNat by decide,
+      show (spInit + 48#32).toNat < 0x1000 by decide,
+      show spInit + 64#32 = polyABase by decide]
+    simp only [evalBioBlockSafe, cA6, shA3, shA2, shA1, hx2, hx4, hqinv, hx8]
   have ⟨hPro, _, _, himA3⟩ := coreIoExec_bioBlock hok _ hnt hnp him hChkPro hProEv
   -- Pre-bias loop
   obtain ⟨cPb, shPb, _, _, hPb, hpcPb, hntPb, hnpPb, hx2Pb, hx3Pb, hx8Pb, hx9Pb,
     himPb, hSpPb, hpaPb, hvbPb⟩ :=
     ntt_prebias_loop_exec hok 0 (by omega) (c₀ := cA6) (sh₀ := shA3) hoffLt rfl hnt hnp hx2 hx3
-      hx8 hx9 (by simp [cA6, cA5]) rfl (by simpa [cA6] using hqq7.symm)
+      hx8 hx9 (by simp [cA6]) rfl (by simpa [cA6] using hqq7.symm)
       himA3 hpaL hA3.2.2.1 hA3.2.2.2 hChkPre
   have hpaPb' : readBioWords cfg.cid shPb polyABase 128 = nttPrebiasSpec polyA := by
-    rw [hpaPb]; unfold nttPrebiasSpec; rw [Nat.sub_zero, ← List.range_eq_range']
+    rw [hpaPb]
+    unfold nttPrebiasSpec
+    rw [Nat.sub_zero, ← List.range_eq_range']
   have hSpA3_0 : bioReadWord32 cfg.cid shA3 spInit = bioReadWord32 cfg.cid sh₀ spInit :=
     (hA3.2.1 0 (by omega) (by decide) (by omega)).trans
       ((hA2.2.1 0 (by omega) (by decide) (by omega)).trans
@@ -1162,56 +907,17 @@ theorem ntt_poly_a_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
         bioReadWord32 cfg.cid shA3 (spInit + BitVec.ofNat 32 so) :=
     fun so hso => (hSpP2E so hso).trans ((hSpP2S so hso).trans (hSpKeep1 so hso))
   -- Pass 3 setup (`0x3e0..0x3e8`), loop (`0x3ec..0x428`), and epilogue (`0x42c..0x436`)
-  let cP3_1 : BioCoreState := { cP2E with pc := BitVec.ofNat 32 (0x3e2 + cfg.subrOff),
-                                          regs := { cP2E.regs with X8 := cfg.roBase } }
-  let cP3_2 : BioCoreState :=
-    { cP2E with pc := BitVec.ofNat 32 (0x3e4 + cfg.subrOff),
-                                          regs :=
-                { cP2E.regs with X8 := cfg.roBase,
-                                            X10 := polyABase } }
-  let cP3_3 : BioCoreState :=
-    { cP2E with pc := BitVec.ofNat 32 (0x3e8 + cfg.subrOff),
-                                          regs :=
-                { cP2E.regs with X4 := cfg.roBase + 176#32,
-                                            X8 := cfg.roBase, X10 := polyABase } }
   let cP3_0 : BioCoreState :=
     { cP2E with pc := BitVec.ofNat 32 (0x3ec + cfg.subrOff),
-                                          regs :=
-                { cP2E.regs with X4 := cfg.roBase + 176#32,
-                                            X5 := vecBufBase,
-                                                                   X8 := cfg.roBase, X10 :=
-                                                                     polyABase } }
+                regs := { cP2E.regs with X4 := cfg.roBase + 176#32, X5 := vecBufBase,
+                                         X8 := cfg.roBase, X10 := polyABase } }
   have hP3SEv : evalBioBlockSafe cfg.cid spInit.toNat (nttP3SetupOps cfg.subrOff) cP2E shP2E =
-    some (cP3_0, shP2E) :=
-    evalBioBlockSafe_cons (c₁ := cP3_1) (hpcP2E (by omega)) (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [hpcP2E (by omega), bioGetReg_x2, hx2P2E, show (56 : Int64).toBitVec.setWidth 32 =
-        56#32 from rfl,
-        (hSpKeep2 56 (by simp)).trans hSpA3_56, bioSetReg_x8,
-        hShift 0x3e0 2 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cP3_1, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cP3_2) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, show cP3_1.regs.X2 = spInit from hx2P2E,
-        show spInit + (64 : Int64).toBitVec.setWidth 32 = polyABase by decide, bioSetReg_x10,
-        show cP3_1.pc = BitVec.ofNat 32 (0x3e2 + cfg.subrOff) from rfl,
-        hShift 0x3e2 2 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cP3_1, cP3_2, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cP3_3) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x8, show cP3_2.regs.X8 = cfg.roBase from rfl,
-        show (176 : Int64).toBitVec.setWidth 32 = 176#32 from rfl, bioSetReg_x4,
-        show cP3_2.pc = BitVec.ofNat 32 (0x3e4 + cfg.subrOff) from rfl,
-        hShift 0x3e4 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cP3_2, cP3_3, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cP3_0) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, show cP3_3.regs.X2 = spInit from hx2P2E,
-        show spInit + (576 : Int64).toBitVec.setWidth 32 = vecBufBase by decide, bioSetReg_x5,
-        show cP3_3.pc = BitVec.ofNat 32 (0x3e8 + cfg.subrOff) from rfl,
-        hShift 0x3e8 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cP3_3, cP3_0, BioRegs.set])
-    (evalBioBlockSafe_nil _ _ _ _)
+    some (cP3_0, shP2E) := by
+    dsimp only [nttP3SetupOps]
+    have hpcP2 := hpcP2E (by omega)
+    bio_run [hShift, hpcP2, hx2P2E, (hSpKeep2 56 (by simp)).trans hSpA3_56,
+      show spInit + 64#32 = polyABase by decide, show spInit + 576#32 = vecBufBase by decide]
+    simp only [evalBioBlockSafe, cP3_0, hx2P2E]
   have ⟨hP3S, _, _, _⟩ :=
     coreIoExec_bioBlock hok _ (c₀ := cP2E) (sh₀ := shP2E) hntP2E hnpP2E himP2E hChkP3S hP3SEv
   have hP2Len : paP2.length = 128 := by
@@ -1224,70 +930,36 @@ theorem ntt_poly_a_exec {cfg : MlKemCoreCfg} (hok : MlKemCfgOk cfg)
           let z2c := nttZu (34 + 4 * b); let z2d := nttZu (35 + 4 * b)
           applyRadix8At (applyRadix8At pa (16 * b) 2 z0 z1a z1b z2a z2b z2c z2d)
             (16 * b + 1) 2 z0 z1a z1b z2a z2b z2c z2d) init).length = init.length := by
-      intro l; induction l with
+      intro l
+      induction l with
       | nil => intro _; rfl
       | cons _ _ ih => intro init; simp only [List.foldl_cons, ih, applyRadix8At_length]
-    unfold nttPass2Spec; rw [hf, hP1Len]
+    unfold nttPass2Spec
+    rw [hf, hP1Len]
   obtain ⟨cP3E, sh₁, _, _, hP3Exec, hpcP3E, hntP3E, hnpP3E, hx2P3E, hx3P3E, hx11P3E,
     him₁, hSpP3E, hpa₁, hvb₁⟩ :=
     ntt_pass3_loop_exec hok 0 (by omega) (c₀ := cP3_0) (sh₀ := shP2E) hoffLt rfl hntP2E hnpP2E
       hx2P2E hx3P2E rfl rfl (by simp [cP3_0]) hx11P2E ((hSpKeep2 48 (by simp)).trans hSpA3_48)
       himP2E hP2Len hpaP2E' hvbP2E hChkP3H hChkP3Z hChkP3B
   have hpaFin : readBioWords cfg.cid sh₁ polyABase 128 = fwNttPolyA polyA := by
-    rw [hpa₁]; unfold fwNttPolyA nttPass3Spec
+    rw [hpa₁]
+    unfold fwNttPolyA nttPass3Spec
     rw [hpaPbDef, hpaP1Def, hpaP2Def, Nat.sub_zero, ← List.range_eq_range']
   -- Epilogue (`0x42c..0x436`): restore x8, x4, x9, x1; jr x1
-  let cE1 : BioCoreState := { cP3E with pc := BitVec.ofNat 32 (0x430 + cfg.subrOff),
-                                        regs := { cP3E.regs with X8 := cfg.roBase } }
-  let cE2 : BioCoreState := { cP3E with pc := BitVec.ofNat 32 (0x432 + cfg.subrOff),
-                                        regs := { cP3E.regs with X4 := qinv, X8 := cfg.roBase } }
-  let cE3 : BioCoreState :=
-    { cP3E with pc := BitVec.ofNat 32 (0x434 + cfg.subrOff),
-                                        regs :=
-                { cP3E.regs with X4 := qinv, X8 := cfg.roBase,
-                                          X9 := mlkemMask16Bv } }
-  let cE4 : BioCoreState :=
-    { cP3E with pc := BitVec.ofNat 32 (0x436 + cfg.subrOff),
-                                        regs :=
-                { cP3E.regs with X1 := c₀.regs.X1, X4 := qinv,
-                                          X8 := cfg.roBase, X9 := mlkemMask16Bv } }
-  let c₁ : BioCoreState := { cE4 with pc := c₀.regs.X1 &&& ~~~1#32 }
+  let c₁ : BioCoreState :=
+    { cP3E with pc := c₀.regs.X1 &&& ~~~1#32,
+                regs := { cP3E.regs with X1 := c₀.regs.X1, X4 := qinv,
+                                         X8 := cfg.roBase, X9 := mlkemMask16Bv } }
   have hEpiEv : evalBioBlockSafe cfg.cid spInit.toNat (nttEpiOps cfg.subrOff) cP3E sh₁ =
-    some (c₁, sh₁) :=
-    evalBioBlockSafe_cons (c₁ := cE1) (hpcP3E (by omega)) (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [hpcP3E (by omega), bioGetReg_x2, hx2P3E, show (56 : Int64).toBitVec.setWidth 32 =
-        56#32 from rfl,
-        (hSpP3E 56 (by omega) (by decide)).trans ((hSpKeep2 56 (by simp)).trans hSpA3_56),
-        bioSetReg_x8, hShift 0x42c 4 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cE1, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cE2) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, show cE1.regs.X2 = spInit from hx2P3E,
-        show (48 : Int64).toBitVec.setWidth 32 = 48#32 from rfl,
-        (hSpP3E 48 (by omega) (by decide)).trans ((hSpKeep2 48 (by simp)).trans hSpA3_48), hqinv,
-        bioSetReg_x4, show cE1.pc = BitVec.ofNat 32 (0x430 + cfg.subrOff) from rfl,
-        hShift 0x430 2 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cE1, cE2, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cE3) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x0, bioGetReg_x11, show cE2.regs.X11 = mlkemMask16Bv from hx11P3E,
-        BitVec.zero_add, bioSetReg_x9, show cE2.pc = BitVec.ofNat 32 (0x432 + cfg.subrOff) from rfl,
-        hShift 0x432 2 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cE2, cE3, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := cE4) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x2, show cE3.regs.X2 = spInit from hx2P3E,
-        show (24 : Int64).toBitVec.setWidth 32 = 24#32 from rfl,
-        (hSpP3E 24 (by omega) (by decide)).trans ((hSpKeep2 24 (by simp)).trans hSpA3_24),
-        bioSetReg_x1, show cE3.pc = BitVec.ofNat 32 (0x434 + cfg.subrOff) from rfl,
-        hShift 0x434 2 (by omega) (by omega) (by decide) (by decide)]
-      dsimp only [cE3, cE4, BioRegs.set]) <|
-    evalBioBlockSafe_cons (c₁ := c₁) rfl (by
-      dsimp only [evalBioOpSafe, evalBioOp]
-      rw [bioGetReg_x1, show cE4.regs.X1 = c₀.regs.X1 from rfl,
-        show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero, bioSetReg_x0])
-    (evalBioBlockSafe_nil _ _ _ _)
+    some (c₁, sh₁) := by
+    dsimp only [nttEpiOps]
+    have hpcP3 := hpcP3E (by omega)
+    bio_run [hShift, hpcP3, hx2P3E, hx11P3E,
+      (hSpP3E 56 (by omega) (by decide)).trans ((hSpKeep2 56 (by simp)).trans hSpA3_56),
+      ((hSpP3E 48 (by omega) (by decide)).trans ((hSpKeep2 48
+        (by simp)).trans hSpA3_48)).trans hqinv,
+      (hSpP3E 24 (by omega) (by decide)).trans ((hSpKeep2 24 (by simp)).trans hSpA3_24)]
+    simp only [evalBioBlockSafe, c₁, hx2P3E, hx11P3E]
   have ⟨hEpi, _, _, _⟩ :=
     coreIoExec_bioBlock hok _ (c₀ := cP3E) (sh₀ := sh₁) hntP3E hnpP3E him₁ hChkEpi hEpiEv
   have hAll := coreIoExec_seq (coreIoExec_seq (coreIoExec_seq (coreIoExec_seq (coreIoExec_seq
