@@ -544,6 +544,38 @@ Every reachable non-terminal state of the two-bank barrier protocol (`bank0` and
 an enabled active core `cid ∈ {0, 1, 2, 3}` whose step strictly decreases `barrierRank`. -/
 theorem barrier_kahn_progress_decidable : checkBarrierKahnProgress = true := by decide
 
+private theorem barrier_bits_congr {s₁ s₂ : BarrierProtoState}
+    (hc : s₁.c0 = s₂.c0 ∧ s₁.c1 = s₂.c1 ∧ s₁.c2 = s₂.c2 ∧ s₁.c3 = s₂.c3 ∧ s₁.bank4 = s₂.bank4)
+    (hb : ∀ k : Fin 4, s₁.evBits.getLsbD (k.val + s₁.shift) = s₂.evBits.getLsbD (k.val + s₂.shift))
+    (cid : CoreId) :
+    barrierCoreEnabled s₁ cid = barrierCoreEnabled s₂ cid ∧
+    barrierRank (barrierStep s₁ cid) = barrierRank (barrierStep s₂ cid) := by
+  rcases s₁ with ⟨c0, c1, c2, c3, b4, e1⟩
+  rcases s₂ with ⟨_, _, _, _, _, e2⟩
+  rcases hc with ⟨rfl, rfl, rfl, rfl, rfl⟩
+  have h0 := hb ⟨0, by decide⟩
+  have h1 := hb ⟨1, by decide⟩
+  have h2 := hb ⟨2, by decide⟩
+  have h3 := hb ⟨3, by decide⟩
+  simp only [BarrierProtoState.shift, Nat.zero_add] at h0 h1 h2 h3
+  rcases coreId_four_cases cid with rfl | rfl | rfl | rfl
+  · cases c0 <;>
+      simp [barrierCoreEnabled, barrierStep, barrierRank, barrierBit,
+        BarrierProtoState.shift, h2] <;>
+      grind
+  · cases c1 <;>
+      simp [barrierCoreEnabled, barrierStep, barrierRank, barrierBit,
+        BarrierProtoState.shift, h3] <;>
+      grind
+  · cases c2 <;>
+      simp [barrierCoreEnabled, barrierStep, barrierRank, barrierBit, BarrierProtoState.shift,
+        h0, h3] <;>
+      grind
+  · cases c3 <;>
+      simp [barrierCoreEnabled, barrierStep, barrierRank, barrierBit, BarrierProtoState.shift,
+        h1, h3] <;>
+      grind
+
 /-- Constructive `kahn_progress` extraction for any concrete `BarrierProtoState` satisfying
 `barrierProtoInv s = true` and `barrierAllDone s = false`. -/
 theorem barrier_kahn_progress (s : BarrierProtoState)
@@ -552,67 +584,51 @@ theorem barrier_kahn_progress (s : BarrierProtoState)
       barrierCoreEnabled s cid = true ∧
       barrierRank (barrierStep s cid) < barrierRank s := by
   rcases s with ⟨c0, c1, c2, c3, b4, ev⟩
-  unfold barrierProtoInv at hInv
-  unfold barrierAllDone at hNotDone
-  dsimp only [BarrierProtoState.shift] at hInv
-  by_cases h10 : c1 = .s0
-  · subst h10
-    exact ⟨1, rfl, by cases b4 <;> simp [barrierStep, barrierRank, barrierC1Rem]⟩
-  · have hb0 : ev.getLsbD (if b4 then 4 else 0) = true := by
-      cases b4 <;> cases c1 <;> simp_all
-    by_cases h20 : c2 = .s0
-    · subst h20
-      refine ⟨2, ?_, ?_⟩
-      · simp [barrierCoreEnabled, barrierBit, BarrierProtoState.shift, hb0]
-      · simp [barrierStep, barrierRank, barrierStageRem, BarrierProtoState.shift, hb0]
-    · by_cases h21 : c2 = .s1
-      · subst h21
-        exact ⟨2, rfl, by simp [barrierStep, barrierRank, barrierStageRem]⟩
-      · have hb1 : ev.getLsbD (1 + if b4 then 4 else 0) = true := by
-          cases b4 <;> cases c2 <;> simp_all
-        by_cases h30 : c3 = .s0
-        · subst h30
-          refine ⟨3, ?_, ?_⟩
-          · simp [barrierCoreEnabled, barrierBit, BarrierProtoState.shift, hb1]
-          · simp [barrierStep, barrierRank, barrierStageRem, BarrierProtoState.shift, hb1]
-        · by_cases h31 : c3 = .s1
-          · subst h31
-            exact ⟨3, rfl, by simp [barrierStep, barrierRank, barrierStageRem]⟩
-          · have hb2 : ev.getLsbD (2 + if b4 then 4 else 0) = true := by
-              cases b4 <;> cases c3 <;> simp_all
-            by_cases h00 : c0 = .s0
-            · subst h00
-              refine ⟨0, ?_, ?_⟩
-              · simp [barrierCoreEnabled, barrierBit, BarrierProtoState.shift, hb2]
-              · simp [barrierStep, barrierRank, barrierStageRem, BarrierProtoState.shift, hb2]
-            · by_cases h01 : c0 = .s1
-              · subst h01
-                exact ⟨0, rfl, by simp [barrierStep, barrierRank, barrierStageRem]⟩
-              · by_cases h02 : c0 = .s2
-                · subst h02
-                  exact ⟨0, rfl, by simp [barrierStep, barrierRank, barrierStageRem]⟩
-                · have hc0d : c0 = .done := by cases c0 <;> simp_all
-                  subst hc0d
-                  have hb3 : ev.getLsbD (3 + if b4 then 4 else 0) = true := by
-                    cases b4 <;> simp_all
-                  by_cases h11 : c1 = .s1
-                  · subst h11
-                    refine ⟨1, ?_, ?_⟩
-                    · simp [barrierCoreEnabled, barrierBit, BarrierProtoState.shift, hb3]
-                    · simp [barrierStep, barrierRank, barrierC1Rem, BarrierProtoState.shift, hb3]
-                  · by_cases h22 : c2 = .s2
-                    · subst h22
-                      refine ⟨2, ?_, ?_⟩
-                      · simp [barrierCoreEnabled, barrierBit, BarrierProtoState.shift, hb3]
-                      · simp [barrierStep, barrierRank, barrierStageRem,
-                          BarrierProtoState.shift, hb3]
-                    · by_cases h32 : c3 = .s2
-                      · subst h32
-                        refine ⟨3, ?_, ?_⟩
-                        · simp [barrierCoreEnabled, barrierBit, BarrierProtoState.shift, hb3]
-                        · simp [barrierStep, barrierRank, barrierStageRem,
-                            BarrierProtoState.shift, hb3]
-                      · cases c1 <;> cases c2 <;> cases c3 <;> simp_all
+  let sh := if b4 then 4 else 0
+  let ev' : BitVec 8 :=
+    (if c1 != .s0 then (1#8 <<< sh) else 0#8) |||
+    (if c2 == .s2 || c2 == .done then (2#8 <<< sh) else 0#8) |||
+    (if c3 == .s2 || c3 == .done then (4#8 <<< sh) else 0#8) |||
+    (if c0 == .done then (8#8 <<< sh) else 0#8)
+  let s' : BarrierProtoState := ⟨c0, c1, c2, c3, b4, ev'⟩
+  have hbits : ∀ k : Fin 4, ev.getLsbD (k.val + sh) = ev'.getLsbD (k.val + sh) := by
+    have hdec : ∀ (b : Bool) (x0 x1 x2 x3 : Bool) (k : Fin 4),
+        let sh := if b then 4 else 0
+        (((if x0 then (1#8 <<< sh) else 0#8) ||| (if x1 then (2#8 <<< sh) else 0#8) |||
+          (if x2 then (4#8 <<< sh) else 0#8) ||| (if x3 then (8#8 <<< sh) else 0#8)).getLsbD
+          (k.val + sh)) = match k.val with | 0 => x0 | 1 => x1 | 2 => x2 | _ => x3 := by decide
+    simp only [barrierProtoInv, BarrierProtoState.shift, Bool.and_eq_true, beq_iff_eq] at hInv
+    intro k
+    rw [hdec b4]
+    match k with
+    | ⟨0, _⟩ => exact hInv.1.1.1.2
+    | ⟨1, _⟩ => exact hInv.1.1.2
+    | ⟨2, _⟩ => exact hInv.1.2
+    | ⟨3, _⟩ => exact hInv.2
+  have hmemS : ∀ x : BarrierCoreStage, x ∈ ([.s0, .s1, .s2, .done] : List BarrierCoreStage) := by
+    intro x
+    cases x <;> decide
+  have hmemB : b4 ∈ ([false, true] : List Bool) := by cases b4 <;> decide
+  have hdec := barrier_kahn_progress_decidable
+  unfold checkBarrierKahnProgress at hdec
+  have h1 := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp
+    (List.all_eq_true.mp (List.all_eq_true.mp hdec b4 hmemB) c0 (hmemS c0))
+    c1 (hmemS c1)) c2 (hmemS c2)) c3 (hmemS c3)
+  have hInv' : barrierProtoInv s' = true := by
+    simp only [barrierProtoInv, BarrierProtoState.shift] at hInv ⊢
+    rw [← hbits ⟨0, by decide⟩, ← hbits ⟨1, by decide⟩,
+      ← hbits ⟨2, by decide⟩, ← hbits ⟨3, by decide⟩]
+    exact hInv
+  change (if barrierProtoInv s' && !barrierAllDone s' then
+    ([0, 1, 2, 3] : List CoreId).any fun cid =>
+      barrierCoreEnabled s' cid && decide (barrierRank (barrierStep s' cid) < barrierRank s')
+    else true) = true at h1
+  simp only [hInv', show barrierAllDone s' = false from hNotDone, Bool.not_false,
+    Bool.and_self, ↓reduceIte, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h1
+  obtain ⟨cid, _, hen, hlt⟩ := h1
+  have hcg := barrier_bits_congr (s₁ := ⟨c0, c1, c2, c3, b4, ev⟩) (s₂ := s')
+    ⟨rfl, rfl, rfl, rfl, rfl⟩ hbits cid
+  exact ⟨cid, hcg.1.trans hen, hcg.2.symm ▸ hlt⟩
 
 /-- Constructive IMEM loading soundness: `loadBioImgImem img im` satisfies `ImemMatchesBioImg img`
 for every image fitting in 4 KiB (`img.imageBytes ≤ 4096`). -/
@@ -634,16 +650,14 @@ theorem imemMatchesBioImg_loadBioImgImem (img : BioCryptoImage)
       by_cases heq : w = k
       · subst heq
         exact WordMem.readWord_writeWord_same _ _ _
-      · have hne : BitVec.ofNat 10 k ≠ BitVec.ofNat 10 w := by
-          intro hbv
+      · have hne : BitVec.ofNat 10 k ≠ BitVec.ofNat 10 w := fun hbv => by
           have hn := congrArg BitVec.toNat hbv
           simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 1024),
             Nat.mod_eq_of_lt (by omega : w < 1024)] at hn
           omega
         rw [WordMem.readWord_writeWord_ne _ hne]
         exact ih (by omega) m w (by omega)
-  intro w hw
-  exact hGo (img.imageBytes / 4) (by omega) im w hw
+  exact fun w hw => hGo (img.imageBytes / 4) (by omega) im w hw
 
 /-- Constructive 4-core IMEM vector loaded with all 4 SHA-256-pinned images of `(fam, lvl)`. -/
 def loadMlKem4BioImems (fam : MlKem4BioFamily) (lvl : MlKemSecLevel) : Vec4 Imem :=

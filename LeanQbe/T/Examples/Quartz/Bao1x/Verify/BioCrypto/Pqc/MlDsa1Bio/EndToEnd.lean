@@ -83,38 +83,10 @@ theorem mldsa1Bio_all12_static_and_protocol_cert :
 
 /-! ## 2. Private Boot-Sp & Text-Bound Helpers for All 12 Binaries -/
 
-private theorem w6Dz_txtLe (c : Fin 4) :
-    4 * (bioImageTextWords (w6Dz1BioImg c)).length ≤ 0x0360 := by
-  have h1 := bioImageTextWords_length_le (w6Dz1BioImg c)
-  have h2 : regionsHwCount (w6Dz1BioImg c).textRegions ≤ 430 := by
-    rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl <;> decide
-  omega
-
-private theorem resident_txtLe (c : Fin 4) :
-    4 * (bioImageTextWords (resident1BioV6Img c)).length ≤ 0x0bc8 := by
-  have h1 := bioImageTextWords_length_le (resident1BioV6Img c)
-  have h2 : regionsHwCount (resident1BioV6Img c).textRegions ≤ 1500 := by
-    rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl <;> decide
-  omega
-
-private theorem w7K0_txtLe : 4 * (bioImageTextWords w7_k0).length ≤ 0x0b30 := by
-  have h1 := bioImageTextWords_length_le w7_k0
-  have h2 : regionsHwCount w7_k0.textRegions ≤ 1430 := by decide
-  omega
-
-private theorem w7K1_txtLe : 4 * (bioImageTextWords w7_k1).length ≤ 0x0b30 := by
-  have h1 := bioImageTextWords_length_le w7_k1
-  have h2 : regionsHwCount w7_k1.textRegions ≤ 1430 := by decide
-  omega
-
-private theorem w6P0_txtLe : 4 * (bioImageTextWords w6_p0).length ≤ 0x0bd0 := by
-  have h1 := bioImageTextWords_length_le w6_p0
-  have h2 : regionsHwCount w6_p0.textRegions ≤ 1510 := by decide
-  omega
-
-private theorem w6P1_txtLe : 4 * (bioImageTextWords w6_p1).length ≤ 0x0bd0 := by
-  have h1 := bioImageTextWords_length_le w6_p1
-  have h2 : regionsHwCount w6_p1.textRegions ≤ 1510 := by decide
+private theorem txtLe_of_hwCount {img : BioCryptoImage} {lim k : Nat}
+    (h : regionsHwCount img.textRegions ≤ k) (hk : 4 * ((k + 1) / 2) ≤ lim) :
+    4 * (bioImageTextWords img).length ≤ lim := by
+  have := bioImageTextWords_length_le img
   omega
 
 private theorem resident_boot2_sp (c : Fin 4) {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -128,33 +100,75 @@ private theorem resident_boot2_sp (c : Fin 4) {c₀ : BioCoreState} {sh₀ : Bio
   exact stepCore_boot2_sets_sp (w1 := 0xbc810113#32) hcl hReady hIm hw0 hw1
     ⟨Int64.ofInt (-1080), .x8, by decide, rfl, by decide⟩
 
-private theorem w7K0_boot2_sp {c₀ : BioCoreState} {sh₀ : BioSharedState}
-    {clks : List (BitVec 30)} (hcl : 2 ≤ clks.length) (hReady : CoreResetReady c₀)
-    (hIm : BioImemLoaded w7_k0 (sh₀.imems.get 0)) :
-    (bioCoreSteps 0 c₀ sh₀ (nonQuantumEnvs (clks.take 2))).1.regs.X2 = 0x0b30#32 :=
-  stepCore_boot2_sets_sp (w1 := 0xb3010113#32) hcl hReady hIm (by decide +kernel)
-    (by decide +kernel) ⟨Int64.ofInt (-1232), .x16, by decide, rfl, by decide⟩
-
-private theorem w7K1_boot2_sp {c₀ : BioCoreState} {sh₀ : BioSharedState}
-    {clks : List (BitVec 30)} (hcl : 2 ≤ clks.length) (hReady : CoreResetReady c₀)
-    (hIm : BioImemLoaded w7_k1 (sh₀.imems.get 1)) :
-    (bioCoreSteps 1 c₀ sh₀ (nonQuantumEnvs (clks.take 2))).1.regs.X2 = 0x0b30#32 :=
-  stepCore_boot2_sets_sp (w1 := 0xb3010113#32) hcl hReady hIm (by decide +kernel)
-    (by decide +kernel) ⟨Int64.ofInt (-1232), .x16, by decide, rfl, by decide⟩
-
-private theorem w6P0_boot2_sp {c₀ : BioCoreState} {sh₀ : BioSharedState}
-    {clks : List (BitVec 30)} (hcl : 2 ≤ clks.length) (hReady : CoreResetReady c₀)
-    (hIm : BioImemLoaded w6_p0 (sh₀.imems.get 2)) :
-    (bioCoreSteps 2 c₀ sh₀ (nonQuantumEnvs (clks.take 2))).1.regs.X2 = 0x0bd0#32 :=
-  stepCore_boot2_sets_sp (w1 := 0xbd010113#32) hcl hReady hIm (by decide +kernel)
-    (by decide +kernel) ⟨Int64.ofInt (-1072), .x16, by decide, rfl, by decide⟩
-
-private theorem w6P1_boot2_sp {c₀ : BioCoreState} {sh₀ : BioSharedState}
-    {clks : List (BitVec 30)} (hcl : 2 ≤ clks.length) (hReady : CoreResetReady c₀)
-    (hIm : BioImemLoaded w6_p1 (sh₀.imems.get 3)) :
-    (bioCoreSteps 3 c₀ sh₀ (nonQuantumEnvs (clks.take 2))).1.regs.X2 = 0x0bd0#32 :=
-  stepCore_boot2_sets_sp (w1 := 0xbd010113#32) hcl hReady hIm (by decide +kernel)
-    (by decide +kernel) ⟨Int64.ofInt (-1072), .x16, by decide, rfl, by decide⟩
+private theorem mldsa_trapped_endToEnd_bundle {cid : CoreId} {img : BioCryptoImage}
+    {initSp : BitVec 32} {minStack spStartIdx n : Nat}
+    {pcs : List (BitVec 32)} {expObs : List MlDsaObsStep}
+    {FullPost LivePost : BioCoreState → BioSharedState → Prop}
+    {c₀ : BioCoreState} {sh₀ : BioSharedState}
+    (hIm : BioImemLoaded img (sh₀.imems.get cid)) (hNp : c₀.pendingWb = none)
+    (hCert : checkMlDsaObsTrace img initSp spStartIdx pcs true = some expObs)
+    (hPico : pcs.all (checkMlDsaPicoPc img minStack) = true)
+    (hNoSt : (pcs.take spStartIdx).all (checkMlDsaNoStorePc img) = true)
+    (hTxtLe : 4 * (bioImageTextWords img).length ≤ minStack)
+    (hSpBnd : minStack ≤ initSp.toNat ∧ initSp.toNat + 256 ≤ 0x1000)
+    (hSpAt : ∀ clks : List (BitVec 30), clks.length = n → spStartIdx < n →
+      (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take spStartIdx))).1.regs.X2 = initSp)
+    (hLiveGpio : ∀ c sh g, LivePost c sh → LivePost c { sh with gpio := g })
+    (hFullLive : ∀ c sh, FullPost c sh → LivePost c sh)
+    (hExec : ∀ clks : List (BitVec 30), clks.length = n →
+      ∃ c₁ sh₁ ops, CoreIoExec cid c₀ sh₀ clks c₁ sh₁ ops pcs ∧ c₁.trapped = true ∧
+        FullPost c₁ sh₁) :
+    (∀ clks : List (BitVec 30), clks.length = n →
+      let (c₁, sh₁) := bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs clks)
+      c₁.trapped = true ∧ FullPost c₁ sh₁ ∧
+      mldsaCoreObsTrace cid c₀ sh₀ (nonQuantumEnvs clks) = expObs) ∧
+    (∀ (sys₀ : BioSystem) (tr : Nat → BioSystem) (evs : Nat → BioEvent),
+      sys₀.cores.get cid = c₀ → sys₀.shared = sh₀ →
+      sys₀.coreEnabled.get cid = true →
+      (∀ c' : CoreId, c' ≠ cid → sys₀.coreEnabled.get c' = false) →
+      tr 0 = sys₀ → (∀ i, IsCryptoEnvBioEvent (evs i)) →
+      (∀ i, tr (i + 1) = (stepSystem (tr i) (evs i)).1) → CoreFair evs cid →
+      ∀ m, ∃ j ≥ m,
+        ((tr j).cores.get cid).trapped = true ∧ LivePost ((tr j).cores.get cid) (tr j).shared) ∧
+    (∀ (q₀ : PicoRv32State) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t₀ : Nat),
+      BusLive readys → CoreBoundaryRel cid q₀ c₀ sh₀ →
+      (∀ t, (envs t).quantum = false) →
+      ∃ (K : Nat) (stepEnvs : List BioCoreEnv) (q' : PicoRv32State),
+        K ≥ n ∧ stepEnvs.length = n ∧ StreamSampleAligned envs t₀ K stepEnvs ∧
+        let (c', sh') := bioCoreSteps cid c₀ sh₀ stepEnvs
+        runPicoCoreStream cid q₀ sh₀ envs readys t₀ K = (q', sh') ∧
+        CoreBoundaryRel cid q' c' sh' ∧ c'.trapped = true ∧ LivePost c' sh') := by
+  have hOP : ∀ clks : List (BitVec 30), clks.length = n →
+      ∃ c₁ sh₁ ops, CoreIoExec cid c₀ sh₀ clks c₁ sh₁ ops pcs ∧ c₁.trapped = true ∧
+        FullPost c₁ sh₁ ∧ mldsaCoreObsTrace cid c₀ sh₀ (nonQuantumEnvs clks) = expObs ∧
+        (∀ k, k < n → ∀ env : BioCoreEnv,
+          let (ck, shk) := bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take k))
+          StepPrecondStream cid ck shk env) := by
+    intro clks hcl
+    obtain ⟨c₁, sh₁, ops, hIo, ht, hfp⟩ := hExec clks hcl
+    have h := coreIoExec_obs_and_pico_of_cert hIo hIm hNp hCert hPico hNoSt hTxtLe hSpBnd
+      (fun hlt => hSpAt clks hcl (by omega)) ht
+    exact ⟨c₁, sh₁, ops, hIo, ht, hfp, h.1, fun k hk => h.2 k (by omega)⟩
+  refine ⟨fun clks hcl => ?_, fun sys₀ tr evs hc0 hsh0 hEn hDis h0 hEv hSt hFair => ?_,
+    fun q₀ envs readys t₀ hLive hRel hNoQ => ?_⟩
+  · obtain ⟨c₁, sh₁, _, hIo, ht, hfp, hobs, _⟩ := hOP clks hcl
+    rw [hIo.run_eq]
+    exact ⟨ht, hfp, hobs⟩
+  · exact coreIoExec_singleCore_fair_terminates (cid := cid) (n := n) (Post := LivePost)
+      hEn hDis hLiveGpio
+      (fun clks hcl => by
+        rw [hc0, hsh0]
+        obtain ⟨c₁, sh₁, _, hIo, ht, hfp, _, _⟩ := hOP clks hcl
+        exact ⟨c₁, sh₁, _, _, hIo, ht, hFullLive _ _ hfp⟩)
+      h0 hEv hSt hFair
+  · exact coreIoExec_to_qPicoRv32_of_trapped (cid := cid) (n := n) (Post := LivePost)
+      q₀ c₀ sh₀ envs readys t₀ hLive hRel hNoQ
+      (fun clks hcl => by
+        obtain ⟨c₁, sh₁, _, hIo, ht, hfp, _, _⟩ := hOP clks hcl
+        exact ⟨c₁, sh₁, _, _, hIo, ht, hFullLive _ _ hfp⟩)
+      (fun clks k t hcl hk => by
+        obtain ⟨_, _, _, _, _, _, _, hPre⟩ := hOP clks hcl
+        exact hPre k hk (envs t))
 
 /-! ## 3. Family 1 — `w6_dz_1bio_c{0..3}` End-to-End (`bioCoreSteps` + CT + `CoreFair` +
 `qPicoRv32`) -/
@@ -197,44 +211,24 @@ theorem w6_dz_1bio_end_to_end (c : Fin 4) (arg : BitVec 24)
         CoreBoundaryRel c q' c' sh' ∧ c'.trapped = true ∧ c'.pc = 0x002c#32 ∧
         (sh'.fifos.get c).entries = rest) := by
   have hCerts := w6Dz_obs_pico_certs c
-  have hCore : ∀ clks : List (BitVec 30), clks.length = 9 →
-      ∃ c₁ sh₁,
-        CoreIoExec c c₀ sh₀ clks c₁ sh₁ [.fifoPop c (encodeDz1BioCmd (.halt arg)), .halt]
-          w6DzBootHaltPcs ∧
-        c₁.trapped = true ∧ c₁.pc = 0x002c#32 ∧ c₁.regs.X2 = 0x0360#32 ∧
-        (sh₁.fifos.get c).entries = rest ∧ BioImemLoaded (w6Dz1BioImg c) (sh₁.imems.get c) ∧
-        mldsaCoreObsTrace c c₀ sh₀ (nonQuantumEnvs clks) = w6DzBootHaltObs ∧
-        (∀ k, k < 9 → ∀ env : BioCoreEnv,
-          let (ck, shk) := bioCoreSteps c c₀ sh₀ (nonQuantumEnvs (clks.take k))
-          StepPrecondStream c ck shk env) := by
-    intro clks hcl
-    obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, hf, him⟩ :=
-      w6_dz_1bio_boot_halt_coreIoExec c arg c₀ sh₀ rest clks hcl hReady hIm hFifo
-    have hOP := coreIoExec_obs_and_pico_of_cert hIo hIm hReady.2.2.1 hCerts.1 hCerts.2.1
-      hCerts.2.2 (w6Dz_txtLe c) (by decide) (fun h => by omega) ht
-    exact ⟨c₁, sh₁, hIo, ht, hpc, hsp, hf, him, hOP.1, fun k hk => hOP.2 k (by omega)⟩
-  refine ⟨fun clks hcl => ?_, fun sys₀ tr evs hc0 hsh0 hEn hDis h0 hEv hSt hFair => ?_,
-    fun q₀ envs readys t₀ hLive hRel hNoQ => ?_⟩
-  · obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, hf, him, hobs, _⟩ := hCore clks hcl
-    rw [hIo.run_eq]
-    exact ⟨ht, hpc, hsp, hf, him, hobs⟩
-  · exact coreIoExec_singleCore_fair_terminates (cid := c) (n := 9)
-      (Post := fun c' sh' => c'.pc = 0x002c#32 ∧ (sh'.fifos.get c).entries = rest)
-      hEn hDis (fun _ _ _ h => h)
-      (fun clks hcl => by
-        rw [hc0, hsh0]
-        obtain ⟨c₁, sh₁, hIo, ht, hpc, _, hf, _, _, _⟩ := hCore clks hcl
-        exact ⟨c₁, sh₁, _, _, hIo, ht, hpc, hf⟩)
-      h0 hEv hSt hFair
-  · exact coreIoExec_to_qPicoRv32_of_trapped (cid := c) (n := 9)
-      (Post := fun c' sh' => c'.pc = 0x002c#32 ∧ (sh'.fifos.get c).entries = rest)
-      q₀ c₀ sh₀ envs readys t₀ hLive hRel hNoQ
-      (fun clks hcl => by
-        obtain ⟨c₁, sh₁, hIo, ht, hpc, _, hf, _, _, _⟩ := hCore clks hcl
-        exact ⟨c₁, sh₁, _, _, hIo, ht, hpc, hf⟩)
-      (fun clks k t hcl hk => by
-        obtain ⟨_, _, _, _, _, _, _, _, _, hPre⟩ := hCore clks hcl
-        exact hPre k hk (envs t))
+  have hB := mldsa_trapped_endToEnd_bundle (cid := c) (img := w6Dz1BioImg c) (initSp := 0x0360#32)
+    (minStack := 0x0360) (spStartIdx := 9) (n := 9) (pcs := w6DzBootHaltPcs)
+    (expObs := w6DzBootHaltObs)
+    (FullPost := fun c₁ sh₁ => c₁.pc = 0x002c#32 ∧ c₁.regs.X2 = 0x0360#32 ∧
+      (sh₁.fifos.get c).entries = rest ∧ BioImemLoaded (w6Dz1BioImg c) (sh₁.imems.get c))
+    (LivePost := fun c' sh' => c'.pc = 0x002c#32 ∧ (sh'.fifos.get c).entries = rest)
+    hIm hReady.2.2.1 hCerts.1 hCerts.2.1 hCerts.2.2
+    (txtLe_of_hwCount (k := 430)
+      (by rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl <;> decide) (by decide))
+    (by decide) (fun _ _ h => by omega) (fun _ _ _ h => h) (fun _ _ h => ⟨h.1, h.2.2.1⟩)
+    (fun clks hcl => by
+      obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, hf, him⟩ :=
+        w6_dz_1bio_boot_halt_coreIoExec c arg c₀ sh₀ rest clks hcl hReady hIm hFifo
+      exact ⟨c₁, sh₁, _, hIo, ht, hpc, hsp, hf, him⟩)
+  exact ⟨fun clks hcl => by
+      obtain ⟨ht, ⟨hpc, hsp, hf, him⟩, hobs⟩ := hB.1 clks hcl
+      exact ⟨ht, hpc, hsp, hf, him, hobs⟩,
+    hB.2.1, hB.2.2⟩
 
 /-! ## 4. Family 2 — `resident_1bio_v6_c{0..3}` End-to-End -/
 
@@ -281,55 +275,92 @@ theorem resident_1bio_v6_end_to_end (c : Fin 4) (arg : BitVec 24)
         (sh'.imems.get c).readWord (BitVec.ofNat 10 0x2f3) = arg.zeroExtend 32 ∧
         (sh'.fifos.get c).entries = rest) := by
   have hCerts := resident_obs_pico_certs c
-  have hCore : ∀ clks : List (BitVec 30), clks.length = 14 →
-      ∃ c₁ sh₁,
-        CoreIoExec c c₀ sh₀ clks c₁ sh₁ [.fifoPop c (encodeResident1BioCmd (.halt arg)), .halt]
-          residentBootHaltPcs ∧
-        c₁.trapped = true ∧ c₁.pc = 0x0228#32 ∧ c₁.regs.X2 = 0x0bc8#32 ∧
-        c₁.gpioMask = mldsaQ32 ∧ c₁.eventMask = mldsaQInv32 ∧
-        (sh₁.imems.get c).readWord (BitVec.ofNat 10 0x2f3) = arg.zeroExtend 32 ∧
-        (sh₁.fifos.get c).entries = rest ∧
-        BioFullImemLoaded (resident1BioV6Img c) (sh₁.imems.get c) ∧
-        mldsaCoreObsTrace c c₀ sh₀ (nonQuantumEnvs clks) = residentBootHaltObs ∧
-        (∀ k, k < 14 → ∀ env : BioCoreEnv,
-          let (ck, shk) := bioCoreSteps c c₀ sh₀ (nonQuantumEnvs (clks.take k))
-          StepPrecondStream c ck shk env) := by
-    intro clks hcl
-    obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, h26, h27, hst, hf, him⟩ :=
-      resident_1bio_v6_boot_halt_coreIoExec c arg c₀ sh₀ rest clks hcl hReady hIm hFifo
-    have hOP := coreIoExec_obs_and_pico_of_cert hIo hIm.1 hReady.2.2.1 hCerts.1 hCerts.2.1
-      hCerts.2.2 (resident_txtLe c) (by decide)
-      (fun _ => resident_boot2_sp c (by omega) hReady hIm.1) ht
-    exact ⟨c₁, sh₁, hIo, ht, hpc, hsp, h26, h27, hst, hf, him, hOP.1,
-      fun k hk => hOP.2 k (by omega)⟩
-  refine ⟨fun clks hcl => ?_, fun sys₀ tr evs hc0 hsh0 hEn hDis h0 hEv hSt hFair => ?_,
-    fun q₀ envs readys t₀ hLive hRel hNoQ => ?_⟩
-  · obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, h26, h27, hst, hf, him, hobs, _⟩ := hCore clks hcl
-    rw [hIo.run_eq]
-    exact ⟨ht, hpc, hsp, h26, h27, hst, hf, him, hobs⟩
-  · exact coreIoExec_singleCore_fair_terminates (cid := c) (n := 14)
-      (Post := fun c' sh' => c'.pc = 0x0228#32 ∧
-        (sh'.imems.get c).readWord (BitVec.ofNat 10 0x2f3) = arg.zeroExtend 32 ∧
-        (sh'.fifos.get c).entries = rest)
-      hEn hDis (fun _ _ _ h => h)
-      (fun clks hcl => by
-        rw [hc0, hsh0]
-        obtain ⟨c₁, sh₁, hIo, ht, hpc, _, _, _, hst, hf, _, _, _⟩ := hCore clks hcl
-        exact ⟨c₁, sh₁, _, _, hIo, ht, hpc, hst, hf⟩)
-      h0 hEv hSt hFair
-  · exact coreIoExec_to_qPicoRv32_of_trapped (cid := c) (n := 14)
-      (Post := fun c' sh' => c'.pc = 0x0228#32 ∧
-        (sh'.imems.get c).readWord (BitVec.ofNat 10 0x2f3) = arg.zeroExtend 32 ∧
-        (sh'.fifos.get c).entries = rest)
-      q₀ c₀ sh₀ envs readys t₀ hLive hRel hNoQ
-      (fun clks hcl => by
-        obtain ⟨c₁, sh₁, hIo, ht, hpc, _, _, _, hst, hf, _, _, _⟩ := hCore clks hcl
-        exact ⟨c₁, sh₁, _, _, hIo, ht, hpc, hst, hf⟩)
-      (fun clks k t hcl hk => by
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hPre⟩ := hCore clks hcl
-        exact hPre k hk (envs t))
+  have hB := mldsa_trapped_endToEnd_bundle (cid := c) (img := resident1BioV6Img c)
+    (initSp := 0x0bc8#32) (minStack := 0x0bc8) (spStartIdx := 2) (n := 14)
+    (pcs := residentBootHaltPcs) (expObs := residentBootHaltObs)
+    (FullPost := fun c₁ sh₁ => c₁.pc = 0x0228#32 ∧ c₁.regs.X2 = 0x0bc8#32 ∧
+      c₁.gpioMask = mldsaQ32 ∧ c₁.eventMask = mldsaQInv32 ∧
+      (sh₁.imems.get c).readWord (BitVec.ofNat 10 0x2f3) = arg.zeroExtend 32 ∧
+      (sh₁.fifos.get c).entries = rest ∧ BioFullImemLoaded (resident1BioV6Img c) (sh₁.imems.get c))
+    (LivePost := fun c' sh' => c'.pc = 0x0228#32 ∧
+      (sh'.imems.get c).readWord (BitVec.ofNat 10 0x2f3) = arg.zeroExtend 32 ∧
+      (sh'.fifos.get c).entries = rest)
+    hIm.1 hReady.2.2.1 hCerts.1 hCerts.2.1 hCerts.2.2
+    (txtLe_of_hwCount (k := 1500)
+      (by rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl <;> decide) (by decide))
+    (by decide) (fun clks hcl _ => resident_boot2_sp c (clks := clks) (by omega) hReady hIm.1)
+    (fun _ _ _ h => h) (fun _ _ h => ⟨h.1, h.2.2.2.2.1, h.2.2.2.2.2.1⟩)
+    (fun clks hcl => by
+      obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, h26, h27, hst, hf, him⟩ :=
+        resident_1bio_v6_boot_halt_coreIoExec c arg c₀ sh₀ rest clks hcl hReady hIm hFifo
+      exact ⟨c₁, sh₁, _, hIo, ht, hpc, hsp, h26, h27, hst, hf, him⟩)
+  exact ⟨fun clks hcl => by
+      obtain ⟨ht, ⟨hpc, hsp, h26, h27, hst, hf, him⟩, hobs⟩ := hB.1 clks hcl
+      exact ⟨ht, hpc, hsp, h26, h27, hst, hf, him, hobs⟩,
+    hB.2.1, hB.2.2⟩
 
 /-! ## 5. Family 3 — Mode B (`w7_k0`, `w7_k1`, `w6_p0` Phase 1/2, `w6_p1`) End-to-End -/
+
+private theorem bio_only_keccak_end_to_end_aux (cid : CoreId) (img : BioCryptoImage)
+    (haltPc : BitVec 32) (pcs : List (BitVec 32)) (expObs : List MlDsaObsStep)
+    (c₀ : BioCoreState) (sh₀ : BioSharedState) (rest : List (BitVec 32))
+    (hReady : CoreResetReady c₀) (hIm : BioFullImemLoaded img (sh₀.imems.get cid))
+    (hCert : checkMlDsaObsTrace img 0x0b30#32 2 pcs true = some expObs ∧
+      pcs.all (checkMlDsaPicoPc img 0x0b30) = true ∧
+      (pcs.take 2).all (checkMlDsaNoStorePc img) = true)
+    (hTxtLe : 4 * (bioImageTextWords img).length ≤ 0x0b30)
+    (hSp2 : ∀ clks : List (BitVec 30), 2 ≤ clks.length →
+      (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take 2))).1.regs.X2 = 0x0b30#32)
+    (hBoot : ∀ clks : List (BitVec 30), clks.length = 8 →
+      ∃ c₁ sh₁,
+        CoreIoExec cid c₀ sh₀ clks c₁ sh₁ [.fifoPop cid (encodeBioOnlyKeccakCmd .halt), .halt] pcs ∧
+        c₁.trapped = true ∧ c₁.pc = haltPc ∧ c₁.regs.X2 = 0x0b30#32 ∧
+        (sh₁.imems.get cid).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
+        (sh₁.fifos.get cid).entries = rest ∧ BioFullImemLoaded img (sh₁.imems.get cid)) :
+    (∀ clks : List (BitVec 30), clks.length = 8 →
+      let (c₁, sh₁) := bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs clks)
+      c₁.trapped = true ∧ c₁.pc = haltPc ∧ c₁.regs.X2 = 0x0b30#32 ∧
+      (sh₁.imems.get cid).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
+      (sh₁.fifos.get cid).entries = rest ∧ BioFullImemLoaded img (sh₁.imems.get cid) ∧
+      mldsaCoreObsTrace cid c₀ sh₀ (nonQuantumEnvs clks) = expObs) ∧
+    (∀ (sys₀ : BioSystem) (tr : Nat → BioSystem) (evs : Nat → BioEvent),
+      sys₀.cores.get cid = c₀ → sys₀.shared = sh₀ →
+      sys₀.coreEnabled.get cid = true →
+      (∀ c' : CoreId, c' ≠ cid → sys₀.coreEnabled.get c' = false) →
+      tr 0 = sys₀ → (∀ i, IsCryptoEnvBioEvent (evs i)) →
+      (∀ i, tr (i + 1) = (stepSystem (tr i) (evs i)).1) → CoreFair evs cid →
+      ∀ m, ∃ j ≥ m,
+        ((tr j).cores.get cid).trapped = true ∧ ((tr j).cores.get cid).pc = haltPc ∧
+        ((tr j).shared.imems.get cid).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
+        ((tr j).shared.fifos.get cid).entries = rest) ∧
+    (∀ (q₀ : PicoRv32State) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t₀ : Nat),
+      BusLive readys → CoreBoundaryRel cid q₀ c₀ sh₀ →
+      (∀ t, (envs t).quantum = false) →
+      ∃ (K : Nat) (stepEnvs : List BioCoreEnv) (q' : PicoRv32State),
+        K ≥ 8 ∧ stepEnvs.length = 8 ∧ StreamSampleAligned envs t₀ K stepEnvs ∧
+        let (c', sh') := bioCoreSteps cid c₀ sh₀ stepEnvs
+        runPicoCoreStream cid q₀ sh₀ envs readys t₀ K = (q', sh') ∧
+        CoreBoundaryRel cid q' c' sh' ∧ c'.trapped = true ∧ c'.pc = haltPc ∧
+        (sh'.imems.get cid).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
+        (sh'.fifos.get cid).entries = rest) := by
+  have hB := mldsa_trapped_endToEnd_bundle (cid := cid) (img := img) (initSp := 0x0b30#32)
+    (minStack := 0x0b30) (spStartIdx := 2) (n := 8) (pcs := pcs) (expObs := expObs)
+    (FullPost := fun c₁ sh₁ => c₁.pc = haltPc ∧ c₁.regs.X2 = 0x0b30#32 ∧
+      (sh₁.imems.get cid).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
+      (sh₁.fifos.get cid).entries = rest ∧ BioFullImemLoaded img (sh₁.imems.get cid))
+    (LivePost := fun c' sh' => c'.pc = haltPc ∧
+      (sh'.imems.get cid).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
+      (sh'.fifos.get cid).entries = rest)
+    hIm.1 hReady.2.2.1 hCert.1 hCert.2.1 hCert.2.2 hTxtLe (by decide)
+    (fun clks hcl _ => hSp2 clks (by omega)) (fun _ _ _ h => h)
+    (fun _ _ h => ⟨h.1, h.2.2.1, h.2.2.2.1⟩)
+    (fun clks hcl => by
+      obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, hst, hf, him⟩ := hBoot clks hcl
+      exact ⟨c₁, sh₁, _, hIo, ht, hpc, hsp, hst, hf, him⟩)
+  exact ⟨fun clks hcl => by
+      obtain ⟨ht, ⟨hpc, hsp, hst, hf, him⟩, hobs⟩ := hB.1 clks hcl
+      exact ⟨ht, hpc, hsp, hst, hf, him, hobs⟩,
+    hB.2.1, hB.2.2⟩
 
 /-- **End-to-End Verification of `w7_k0` (Core 0, FIFO `x16`) & `w7_k1` (Core 1, FIFO `x17`):**
 8-step `bioCoreSteps`, exact full `(pc, memAccess, status)` CT, `CoreFair` liveness, and
@@ -372,96 +403,20 @@ theorem bio_only_keccak_end_to_end (isK1 : Bool)
         (sh'.imems.get cid).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
         (sh'.fifos.get cid).entries = rest) := by
   cases isK1
-  · simp only [Bool.false_eq_true, ↓reduceIte] at hIm hFifo ⊢
-    have hC := w7K0_obs_pico_certs
-    have hCore : ∀ clks : List (BitVec 30), clks.length = 8 →
-        ∃ c₁ sh₁,
-          CoreIoExec 0 c₀ sh₀ clks c₁ sh₁ [.fifoPop 0 (encodeBioOnlyKeccakCmd .halt), .halt]
-            w7K0BootHaltPcs ∧
-          c₁.trapped = true ∧ c₁.pc = 0x0358#32 ∧ c₁.regs.X2 = 0x0b30#32 ∧
-          (sh₁.imems.get 0).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
-          (sh₁.fifos.get 0).entries = rest ∧ BioFullImemLoaded w7_k0 (sh₁.imems.get 0) ∧
-          mldsaCoreObsTrace 0 c₀ sh₀ (nonQuantumEnvs clks) = w7K0BootHaltObs ∧
-          (∀ k, k < 8 → ∀ env : BioCoreEnv,
-            let (ck, shk) := bioCoreSteps 0 c₀ sh₀ (nonQuantumEnvs (clks.take k))
-            StepPrecondStream 0 ck shk env) := by
-      intro clks hcl
-      obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, hst, hf, him⟩ :=
-        w7_k0_boot_halt_coreIoExec c₀ sh₀ rest clks hcl hReady hIm hFifo
-      have hOP := coreIoExec_obs_and_pico_of_cert hIo hIm.1 hReady.2.2.1 hC.1 hC.2.1 hC.2.2
-        w7K0_txtLe (by decide) (fun _ => w7K0_boot2_sp (by omega) hReady hIm.1) ht
-      exact ⟨c₁, sh₁, hIo, ht, hpc, hsp, hst, hf, him, hOP.1, fun k hk => hOP.2 k (by omega)⟩
-    refine ⟨fun clks hcl => ?_, fun sys₀ tr evs hc0 hsh0 hEn hDis h0 hEv hSt hFair => ?_,
-      fun q₀ envs readys t₀ hLive hRel hNoQ => ?_⟩
-    · obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, hst, hf, him, hobs, _⟩ := hCore clks hcl
-      rw [hIo.run_eq]
-      exact ⟨ht, hpc, hsp, hst, hf, him, hobs⟩
-    · exact coreIoExec_singleCore_fair_terminates (cid := 0) (n := 8)
-        (Post := fun c' sh' => c'.pc = 0x0358#32 ∧
-          (sh'.imems.get 0).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
-          (sh'.fifos.get 0).entries = rest)
-        hEn hDis (fun _ _ _ h => h)
-        (fun clks hcl => by
-          rw [hc0, hsh0]
-          obtain ⟨c₁, sh₁, hIo, ht, hpc, _, hst, hf, _, _, _⟩ := hCore clks hcl
-          exact ⟨c₁, sh₁, _, _, hIo, ht, hpc, hst, hf⟩)
-        h0 hEv hSt hFair
-    · exact coreIoExec_to_qPicoRv32_of_trapped (cid := 0) (n := 8)
-        (Post := fun c' sh' => c'.pc = 0x0358#32 ∧
-          (sh'.imems.get 0).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
-          (sh'.fifos.get 0).entries = rest)
-        q₀ c₀ sh₀ envs readys t₀ hLive hRel hNoQ
-        (fun clks hcl => by
-          obtain ⟨c₁, sh₁, hIo, ht, hpc, _, hst, hf, _, _, _⟩ := hCore clks hcl
-          exact ⟨c₁, sh₁, _, _, hIo, ht, hpc, hst, hf⟩)
-        (fun clks k t hcl hk => by
-          obtain ⟨_, _, _, _, _, _, _, _, _, _, hPre⟩ := hCore clks hcl
-          exact hPre k hk (envs t))
-  · simp only [↓reduceIte] at hIm hFifo ⊢
-    have hC := w7K1_obs_pico_certs
-    have hCore : ∀ clks : List (BitVec 30), clks.length = 8 →
-        ∃ c₁ sh₁,
-          CoreIoExec 1 c₀ sh₀ clks c₁ sh₁ [.fifoPop 1 (encodeBioOnlyKeccakCmd .halt), .halt]
-            w7K1BootHaltPcs ∧
-          c₁.trapped = true ∧ c₁.pc = 0x02c4#32 ∧ c₁.regs.X2 = 0x0b30#32 ∧
-          (sh₁.imems.get 1).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
-          (sh₁.fifos.get 1).entries = rest ∧ BioFullImemLoaded w7_k1 (sh₁.imems.get 1) ∧
-          mldsaCoreObsTrace 1 c₀ sh₀ (nonQuantumEnvs clks) = w7K1BootHaltObs ∧
-          (∀ k, k < 8 → ∀ env : BioCoreEnv,
-            let (ck, shk) := bioCoreSteps 1 c₀ sh₀ (nonQuantumEnvs (clks.take k))
-            StepPrecondStream 1 ck shk env) := by
-      intro clks hcl
-      obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, hst, hf, him⟩ :=
-        w7_k1_boot_halt_coreIoExec c₀ sh₀ rest clks hcl hReady hIm hFifo
-      have hOP := coreIoExec_obs_and_pico_of_cert hIo hIm.1 hReady.2.2.1 hC.1 hC.2.1 hC.2.2
-        w7K1_txtLe (by decide) (fun _ => w7K1_boot2_sp (by omega) hReady hIm.1) ht
-      exact ⟨c₁, sh₁, hIo, ht, hpc, hsp, hst, hf, him, hOP.1, fun k hk => hOP.2 k (by omega)⟩
-    refine ⟨fun clks hcl => ?_, fun sys₀ tr evs hc0 hsh0 hEn hDis h0 hEv hSt hFair => ?_,
-      fun q₀ envs readys t₀ hLive hRel hNoQ => ?_⟩
-    · obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, hst, hf, him, hobs, _⟩ := hCore clks hcl
-      rw [hIo.run_eq]
-      exact ⟨ht, hpc, hsp, hst, hf, him, hobs⟩
-    · exact coreIoExec_singleCore_fair_terminates (cid := 1) (n := 8)
-        (Post := fun c' sh' => c'.pc = 0x02c4#32 ∧
-          (sh'.imems.get 1).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
-          (sh'.fifos.get 1).entries = rest)
-        hEn hDis (fun _ _ _ h => h)
-        (fun clks hcl => by
-          rw [hc0, hsh0]
-          obtain ⟨c₁, sh₁, hIo, ht, hpc, _, hst, hf, _, _, _⟩ := hCore clks hcl
-          exact ⟨c₁, sh₁, _, _, hIo, ht, hpc, hst, hf⟩)
-        h0 hEv hSt hFair
-    · exact coreIoExec_to_qPicoRv32_of_trapped (cid := 1) (n := 8)
-        (Post := fun c' sh' => c'.pc = 0x02c4#32 ∧
-          (sh'.imems.get 1).readWord (BitVec.ofNat 10 0x2d3) = 0#32 ∧
-          (sh'.fifos.get 1).entries = rest)
-        q₀ c₀ sh₀ envs readys t₀ hLive hRel hNoQ
-        (fun clks hcl => by
-          obtain ⟨c₁, sh₁, hIo, ht, hpc, _, hst, hf, _, _, _⟩ := hCore clks hcl
-          exact ⟨c₁, sh₁, _, _, hIo, ht, hpc, hst, hf⟩)
-        (fun clks k t hcl hk => by
-          obtain ⟨_, _, _, _, _, _, _, _, _, _, hPre⟩ := hCore clks hcl
-          exact hPre k hk (envs t))
+  · exact bio_only_keccak_end_to_end_aux 0 w7_k0 0x0358#32 w7K0BootHaltPcs w7K0BootHaltObs
+      c₀ sh₀ rest hReady hIm w7K0_obs_pico_certs
+      (txtLe_of_hwCount (k := 1430) (by decide) (by decide))
+      (fun _ hcl => stepCore_boot2_sets_sp (w1 := 0xb3010113#32) hcl hReady hIm.1
+        (by decide +kernel) (by decide +kernel)
+        ⟨Int64.ofInt (-1232), .x16, by decide, rfl, by decide⟩)
+      (fun clks hcl => w7_k0_boot_halt_coreIoExec c₀ sh₀ rest clks hcl hReady hIm hFifo)
+  · exact bio_only_keccak_end_to_end_aux 1 w7_k1 0x02c4#32 w7K1BootHaltPcs w7K1BootHaltObs
+      c₀ sh₀ rest hReady hIm w7K1_obs_pico_certs
+      (txtLe_of_hwCount (k := 1430) (by decide) (by decide))
+      (fun _ hcl => stepCore_boot2_sets_sp (w1 := 0xb3010113#32) hcl hReady hIm.1
+        (by decide +kernel) (by decide +kernel)
+        ⟨Int64.ofInt (-1232), .x16, by decide, rfl, by decide⟩)
+      (fun clks hcl => w7_k1_boot_halt_coreIoExec c₀ sh₀ rest clks hcl hReady hIm hFifo)
 
 /-- **End-to-End Verification of `w6_p0` (Core 2, FIFO `x18` + `ev2` + `ev28`) Phase 1 & Phase 2:**
 1. Phase 1 (`17` steps): pops `cmd`, echoes `cmd` on FIFO 2, sets `ev2`, arms `ev28 = 0x10000000`
@@ -520,57 +475,36 @@ theorem bio_only_poly_p0_end_to_end (op : BitVec 4) (arg : BitVec 28) (hOp : 9 �
   · obtain ⟨c₁, sh₁, hIo, hnt1, hnp1, hpc1, hsp1, _, _, h26_1, h27_1, hf1, hev1, _, _⟩ :=
       w6_p0_boot_phase1_coreIoExec op arg c₀ sh₀ rest clks hcl hReady hIm hFifo hLen
     have hOP := coreIoExec_obs_and_pico_of_cert hIo hIm.1 hReady.2.2.1 hC1.1 hC1.2.1 hC1.2.2.1
-      w6P0_txtLe (by decide) (fun _ => w6P0_boot2_sp (by omega) hReady hIm.1)
+      (txtLe_of_hwCount (k := 1510) (by decide) (by decide)) (by decide)
+      (fun _ => stepCore_boot2_sets_sp (w1 := 0xbd010113#32) (by omega) hReady hIm.1
+        (by decide +kernel) (by decide +kernel)
+        ⟨Int64.ofInt (-1072), .x16, by decide, rfl, by decide⟩)
       (fun hne => by
         rw [hpc1, show w6P0Phase1Pcs.getLast hne = 0x00a8#32 by rfl]
         decide)
     rw [hIo.run_eq]
     exact ⟨hnt1, hnp1, hpc1, hsp1, h26_1, h27_1, hf1, hev1, hOP.1⟩
-  · have hCore2 : ∀ clks : List (BitVec 30), clks.length = 28 →
-        ∃ c₁ sh₁ clkId,
-          CoreIoExec 2 c₀ sh₀ clks c₁ sh₁
-            [.evWait 0x10000000#32 sh₀.aggregatedEvents, .clkRead clkId, .halt] w6P0Phase2Pcs ∧
-          c₁.trapped = true ∧ c₁.pc = 0x00c4#32 ∧ c₁.regs.X2 = 0x0bd0#32 ∧
-          c₁.gpioMask = mldsaQ32 ∧ c₁.eventMask = mldsaQInv32 ∧
-          (sh₁.imems.get 2).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32 ∧
-          BioFullImemLoaded w6_p0 (sh₁.imems.get 2) ∧
-          mldsaCoreObsTrace 2 c₀ sh₀ (nonQuantumEnvs clks) = w6P0Phase2Obs ∧
-          (∀ k, k < 28 → ∀ env : BioCoreEnv,
-            let (ck, shk) := bioCoreSteps 2 c₀ sh₀ (nonQuantumEnvs (clks.take k))
-            StepPrecondStream 2 ck shk env) := by
-      intro clks hcl
-      obtain ⟨c₁, sh₁, clkId, hIo, ht, hpc1, hsp1, h26_1, h27_1, hst1, him1⟩ :=
-        w6_p0_resume_halt_coreIoExec op arg hOp c₀ sh₀ clks hcl hnt hnp hpc hsp hra hs0 h26 h27
-          hEvR hIm
-      have hOP := coreIoExec_obs_and_pico_of_cert hIo hIm.1 hnp hC2.1 hC2.2 (by rfl)
-        w6P0_txtLe (by decide) (fun _ => hsp) ht
-      exact ⟨c₁, sh₁, clkId, hIo, ht, hpc1, hsp1, h26_1, h27_1, hst1, him1, hOP.1,
-        fun k hk => hOP.2 k (by omega)⟩
-    refine ⟨fun clks hcl => ?_, fun sys₀ tr evs hc0 hsh0 hEn hDis h0 hEv hSt hFair => ?_,
-      fun q₀ envs readys t₀ hLive hRel hNoQ => ?_⟩
-    · obtain ⟨c₁, sh₁, _, hIo, ht, hpc1, hsp1, h26_1, h27_1, hst1, him1, hobs, _⟩ :=
-        hCore2 clks hcl
-      rw [hIo.run_eq]
-      exact ⟨ht, hpc1, hsp1, h26_1, h27_1, hst1, him1, hobs⟩
-    · exact coreIoExec_singleCore_fair_terminates (cid := 2) (n := 28)
-        (Post := fun c' sh' => c'.pc = 0x00c4#32 ∧
-          (sh'.imems.get 2).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32)
-        hEn hDis (fun _ _ _ h => h)
-        (fun clks hcl => by
-          rw [hc0, hsh0]
-          obtain ⟨c₁, sh₁, _, hIo, ht, hpc1, _, _, _, hst1, _, _, _⟩ := hCore2 clks hcl
-          exact ⟨c₁, sh₁, _, _, hIo, ht, hpc1, hst1⟩)
-        h0 hEv hSt hFair
-    · exact coreIoExec_to_qPicoRv32_of_trapped (cid := 2) (n := 28)
-        (Post := fun c' sh' => c'.pc = 0x00c4#32 ∧
-          (sh'.imems.get 2).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32)
-        q₀ c₀ sh₀ envs readys t₀ hLive hRel hNoQ
-        (fun clks hcl => by
-          obtain ⟨c₁, sh₁, _, hIo, ht, hpc1, _, _, _, hst1, _, _, _⟩ := hCore2 clks hcl
-          exact ⟨c₁, sh₁, _, _, hIo, ht, hpc1, hst1⟩)
-        (fun clks k t hcl hk => by
-          obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hPre⟩ := hCore2 clks hcl
-          exact hPre k hk (envs t))
+  · have hB := mldsa_trapped_endToEnd_bundle (cid := 2) (img := w6_p0) (initSp := 0x0bd0#32)
+      (minStack := 0x0bd0) (spStartIdx := 0) (n := 28) (pcs := w6P0Phase2Pcs)
+      (expObs := w6P0Phase2Obs)
+      (FullPost := fun c₁ sh₁ => c₁.pc = 0x00c4#32 ∧ c₁.regs.X2 = 0x0bd0#32 ∧
+        c₁.gpioMask = mldsaQ32 ∧ c₁.eventMask = mldsaQInv32 ∧
+        (sh₁.imems.get 2).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32 ∧
+        BioFullImemLoaded w6_p0 (sh₁.imems.get 2))
+      (LivePost := fun c' sh' => c'.pc = 0x00c4#32 ∧
+        (sh'.imems.get 2).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32)
+      hIm.1 hnp hC2.1 hC2.2 (by rfl)
+      (txtLe_of_hwCount (k := 1510) (by decide) (by decide)) (by decide)
+      (fun _ _ _ => hsp) (fun _ _ _ h => h) (fun _ _ h => ⟨h.1, h.2.2.2.2.1⟩)
+      (fun clks hcl => by
+        obtain ⟨c₁, sh₁, clkId, hIo, ht, hpc1, hsp1, h26_1, h27_1, hst1, him1⟩ :=
+          w6_p0_resume_halt_coreIoExec op arg hOp c₀ sh₀ clks hcl hnt hnp hpc hsp hra hs0 h26 h27
+            hEvR hIm
+        exact ⟨c₁, sh₁, _, hIo, ht, hpc1, hsp1, h26_1, h27_1, hst1, him1⟩)
+    exact ⟨fun clks hcl => by
+        obtain ⟨ht, ⟨hpc1, hsp1, h26_1, h27_1, hst1, him1⟩, hobs⟩ := hB.1 clks hcl
+        exact ⟨ht, hpc1, hsp1, h26_1, h27_1, hst1, him1, hobs⟩,
+      hB.2.1, hB.2.2⟩
 
 /-- **End-to-End Verification of `w6_p1` (Core 3, `ev2` + FIFO `x18` Drain):**
 38-step `bioCoreSteps`, exact full `(pc, memAccess, status)` CT (`w6P1BootHaltObs`), `CoreFair`
@@ -609,52 +543,31 @@ theorem bio_only_poly_p1_end_to_end (op : BitVec 4) (arg : BitVec 28) (hOp : 9 �
         (sh'.imems.get 3).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32 ∧
         (sh'.fifos.get 2).entries = rest) := by
   have hC := w6P1_obs_pico_certs
-  have hCore : ∀ clks : List (BitVec 30), clks.length = 38 →
-      ∃ c₁ sh₁,
-        CoreIoExec 3 c₀ sh₀ clks c₁ sh₁
-          [.evWait 4#32 sh₀.aggregatedEvents, .evClr 4#24,
-           .fifoPop 2 (encodeBioOnlyPolyCmd (.halt op arg)), .halt] w6P1BootHaltPcs ∧
-        c₁.trapped = true ∧ c₁.pc = 0x0090#32 ∧ c₁.regs.X2 = 0x0bd0#32 ∧
-        c₁.gpioMask = mldsaQ32 ∧ c₁.eventMask = mldsaQInv32 ∧
-        (sh₁.imems.get 3).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32 ∧
-        (sh₁.fifos.get 2).entries = rest ∧ BioFullImemLoaded w6_p1 (sh₁.imems.get 3) ∧
-        mldsaCoreObsTrace 3 c₀ sh₀ (nonQuantumEnvs clks) = w6P1BootHaltObs ∧
-        (∀ k, k < 38 → ∀ env : BioCoreEnv,
-          let (ck, shk) := bioCoreSteps 3 c₀ sh₀ (nonQuantumEnvs (clks.take k))
-          StepPrecondStream 3 ck shk env) := by
-    intro clks hcl
-    obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, h26, h27, hst, hf, _, _, him⟩ :=
-      w6_p1_boot_halt_coreIoExec op arg hOp c₀ sh₀ rest clks hcl hReady hIm hEv2 hFifo
-    have hOP := coreIoExec_obs_and_pico_of_cert hIo hIm.1 hReady.2.2.1 hC.1 hC.2.1 hC.2.2
-      w6P1_txtLe (by decide) (fun _ => w6P1_boot2_sp (by omega) hReady hIm.1) ht
-    exact ⟨c₁, sh₁, hIo, ht, hpc, hsp, h26, h27, hst, hf, him, hOP.1,
-      fun k hk => hOP.2 k (by omega)⟩
-  refine ⟨fun clks hcl => ?_, fun sys₀ tr evs hc0 hsh0 hEn hDis h0 hEv hSt hFair => ?_,
-    fun q₀ envs readys t₀ hLive hRel hNoQ => ?_⟩
-  · obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, h26, h27, hst, hf, him, hobs, _⟩ := hCore clks hcl
-    rw [hIo.run_eq]
-    exact ⟨ht, hpc, hsp, h26, h27, hst, hf, him, hobs⟩
-  · exact coreIoExec_singleCore_fair_terminates (cid := 3) (n := 38)
-      (Post := fun c' sh' => c'.pc = 0x0090#32 ∧
-        (sh'.imems.get 3).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32 ∧
-        (sh'.fifos.get 2).entries = rest)
-      hEn hDis (fun _ _ _ h => h)
-      (fun clks hcl => by
-        rw [hc0, hsh0]
-        obtain ⟨c₁, sh₁, hIo, ht, hpc, _, _, _, hst, hf, _, _, _⟩ := hCore clks hcl
-        exact ⟨c₁, sh₁, _, _, hIo, ht, hpc, hst, hf⟩)
-      h0 hEv hSt hFair
-  · exact coreIoExec_to_qPicoRv32_of_trapped (cid := 3) (n := 38)
-      (Post := fun c' sh' => c'.pc = 0x0090#32 ∧
-        (sh'.imems.get 3).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32 ∧
-        (sh'.fifos.get 2).entries = rest)
-      q₀ c₀ sh₀ envs readys t₀ hLive hRel hNoQ
-      (fun clks hcl => by
-        obtain ⟨c₁, sh₁, hIo, ht, hpc, _, _, _, hst, hf, _, _, _⟩ := hCore clks hcl
-        exact ⟨c₁, sh₁, _, _, hIo, ht, hpc, hst, hf⟩)
-      (fun clks k t hcl hk => by
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hPre⟩ := hCore clks hcl
-        exact hPre k hk (envs t))
+  have hB := mldsa_trapped_endToEnd_bundle (cid := 3) (img := w6_p1) (initSp := 0x0bd0#32)
+    (minStack := 0x0bd0) (spStartIdx := 2) (n := 38) (pcs := w6P1BootHaltPcs)
+    (expObs := w6P1BootHaltObs)
+    (FullPost := fun c₁ sh₁ => c₁.pc = 0x0090#32 ∧ c₁.regs.X2 = 0x0bd0#32 ∧
+      c₁.gpioMask = mldsaQ32 ∧ c₁.eventMask = mldsaQInv32 ∧
+      (sh₁.imems.get 3).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32 ∧
+      (sh₁.fifos.get 2).entries = rest ∧ BioFullImemLoaded w6_p1 (sh₁.imems.get 3))
+    (LivePost := fun c' sh' => c'.pc = 0x0090#32 ∧
+      (sh'.imems.get 3).readWord (BitVec.ofNat 10 0x2f5) = arg.zeroExtend 32 ∧
+      (sh'.fifos.get 2).entries = rest)
+    hIm.1 hReady.2.2.1 hC.1 hC.2.1 hC.2.2
+    (txtLe_of_hwCount (k := 1510) (by decide) (by decide)) (by decide)
+    (fun clks hcl _ => stepCore_boot2_sets_sp (clks := clks) (w1 := 0xbd010113#32)
+      (by omega) hReady hIm.1
+      (by decide +kernel) (by decide +kernel)
+      ⟨Int64.ofInt (-1072), .x16, by decide, rfl, by decide⟩)
+    (fun _ _ _ h => h) (fun _ _ h => ⟨h.1, h.2.2.2.2.1, h.2.2.2.2.2.1⟩)
+    (fun clks hcl => by
+      obtain ⟨c₁, sh₁, hIo, ht, hpc, hsp, h26, h27, hst, hf, _, _, him⟩ :=
+        w6_p1_boot_halt_coreIoExec op arg hOp c₀ sh₀ rest clks hcl hReady hIm hEv2 hFifo
+      exact ⟨c₁, sh₁, _, hIo, ht, hpc, hsp, h26, h27, hst, hf, him⟩)
+  exact ⟨fun clks hcl => by
+      obtain ⟨ht, ⟨hpc, hsp, h26, h27, hst, hf, him⟩, hobs⟩ := hB.1 clks hcl
+      exact ⟨ht, hpc, hsp, h26, h27, hst, hf, him, hobs⟩,
+    hB.2.1, hB.2.2⟩
 
 /-! ## 6. Constructive Non-Vacuity Witnesses (All 12 Binaries + `qPicoRv32` + Batch-4 + Mode B) -/
 

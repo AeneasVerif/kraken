@@ -10,6 +10,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.StaticCertsMl
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math.MlKemParamMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math.MlKemNttMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math.MlKemPlantardMath
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Baochip-1x 1-BIO ML-KEM (`k4_1bio`) FIFO Protocol & FIPS 203 Spec (`MlKem1Bio.CommandSpec`)
@@ -256,38 +258,12 @@ def K41BioCmd.targetPc (p : MlKem1BioParam) (cmd : K41BioCmd) : BitVec 32 :=
 theorem k41BioCmd_word_low8 (cmd : K41BioCmd) :
     cmd.word &&& 255#32 = cmd.opcode.zeroExtend 32 := by
   unfold K41BioCmd.word
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_append, BitVec.getLsbD_setWidth]
-  by_cases h8 : i < 8
-  · have hm : (255#32 : BitVec 32).getLsbD i = true := by
-      have : (List.range 8).all (fun k => (255#32 : BitVec 32).getLsbD k) = true := by decide
-      exact List.all_eq_true.mp this i (List.mem_range.mpr h8)
-    simp [h8, hi, hm]
-  · have hm : (255#32 : BitVec 32).getLsbD i = false := by
-      rw [BitVec.getLsbD_ofNat, Nat.testBit_eq_decide_div_mod_eq]
-      have hdiv : 255 / 2 ^ i = 0 :=
-        Nat.div_eq_of_lt (Nat.lt_of_lt_of_le (by decide : 255 < 2 ^ 8)
-          (Nat.pow_le_pow_right (by decide) (by omega)))
-      simp [hdiv]
-    have hge : 8 ≤ i := by omega
-    simp [h8, hm, BitVec.getLsbD_of_ge cmd.opcode i hge]
+  wnf_bv
 
 theorem k41BioCmd_word_srli8 (cmd : K41BioCmd) :
     cmd.word >>> 8 = cmd.flags.zeroExtend 32 := by
   unfold K41BioCmd.word
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append, BitVec.getLsbD_setWidth]
-  by_cases h24 : i < 24
-  · have h8 : ¬(8 + i < 8) := by omega
-    have hsub : 8 + i - 8 = i := by omega
-    simp [hi, h8, hsub]
-  · have hge : 24 ≤ i := by omega
-    have hge32 : 32 ≤ 8 + i := by omega
-    have h8 : ¬(8 + i < 8) := by omega
-    have hsub : 8 + i - 8 = i := by omega
-    simp [hi, h8, hsub, BitVec.getLsbD_of_ge cmd.flags i hge]
+  wnf_bv
 
 /-! ## 4. Branchless FO Implicit-Rejection CMOV (`CMD 5`) & `dec12_chk` (`CMD 4`) Specs -/
 
@@ -323,18 +299,9 @@ theorem foCmovWord_eq_ite (foDiff r b : BitVec 32) :
   by_cases h : foDiff = 0#32
   · subst h
     simp only [foCmovMask_zero, ↓reduceIte]
-    apply BitVec.eq_of_getLsbD_eq
-    intro i _
-    simp
+    wnf_bv
   · simp only [foCmovMask_nonzero h, h, ↓reduceIte]
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    have h1 : (0xFFFFFFFF#32 : BitVec 32).getLsbD i = true := by
-      rw [show (0xFFFFFFFF#32 : BitVec 32) = BitVec.allOnes 32 by decide,
-        BitVec.getLsbD_allOnes]
-      exact decide_eq_true hi
-    simp only [BitVec.getLsbD_xor, BitVec.getLsbD_and, h1, Bool.and_true]
-    cases r.getLsbD i <;> cases b.getLsbD i <;> rfl
+    wnf_bv
 
 theorem foCmovWords_eq_ite (foDiff : BitVec 32) (kRej kBar : List (BitVec 32))
     (hlen : kRej.length = kBar.length) :
@@ -388,87 +355,52 @@ theorem wordsToBytesLE_length (ws : List (BitVec 32)) :
 
 theorem unpack_packU32LE (b0 b1 b2 b3 : UInt8) :
     unpackU32LE (packU32LE b0 b1 b2 b3) = [b0, b1, b2, b3] := by
-  have hbyte : ∀ (x : UInt8) (sh k : Nat), sh + 8 ≤ 32 →
-      (BitVec.ofNat 32 x.toNat <<< sh).getLsbD k =
-        if sh ≤ k ∧ k < sh + 8 then x.toBitVec.getLsbD (k - sh) else false := by
-    intro x sh k hsh
-    simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat]
-    by_cases hle : sh ≤ k
-    · by_cases hlt : k < sh + 8
-      · simp only [hle, hlt, and_self, ↓reduceIte, UInt8.toNat]
-        have hk32 : k < 32 := by omega
-        have h32 : k - sh < 32 := by omega
-        rw [BitVec.getLsbD]
-        simp [hle, hk32, h32]
-      · have hge : 8 ≤ k - sh := by omega
-        have hdiv : x.toNat / 2 ^ (k - sh) = 0 :=
-          Nat.div_eq_of_lt (Nat.lt_of_lt_of_le x.toBitVec.isLt
-            (Nat.pow_le_pow_right (by decide) hge))
-        simp [hle, hlt, Nat.testBit_eq_decide_div_mod_eq, hdiv]
-    · simp [hle]
-  have hget : ∀ (k : Nat) (hk : k < 8),
-      (packU32LE b0 b1 b2 b3).getLsbD k = b0.toBitVec.getLsbD k ∧
-      (packU32LE b0 b1 b2 b3).getLsbD (k + 8) = b1.toBitVec.getLsbD k ∧
-      (packU32LE b0 b1 b2 b3).getLsbD (k + 16) = b2.toBitVec.getLsbD k ∧
-      (packU32LE b0 b1 b2 b3).getLsbD (k + 24) = b3.toBitVec.getLsbD k := by
-    intro k hk
-    unfold packU32LE
-    simp only [BitVec.getLsbD_or, hbyte _ 8 _ (by decide), hbyte _ 16 _ (by decide),
-      hbyte _ 24 _ (by decide)]
-    have h0 : (BitVec.ofNat 32 b0.toNat).getLsbD k = b0.toBitVec.getLsbD k := by
-      simpa [hk] using hbyte b0 0 k (by decide)
-    have h0' : ∀ m, 8 ≤ m → (BitVec.ofNat 32 b0.toNat).getLsbD m = false := fun m hm => by
-      have := hbyte b0 0 m (by decide)
-      simp only [BitVec.shiftLeft_zero, Nat.zero_le, Nat.zero_add, true_and] at this
-      rw [this, ite_eq_right_iff]
-      intro hlt
-      omega
-    rw [h0, h0' (k + 8) (by omega), h0' (k + 16) (by omega), h0' (k + 24) (by omega)]
-    have h8 : ¬(8 ≤ k) := by omega
-    have h16 : ¬(16 ≤ k) := by omega
-    have h24 : ¬(24 ≤ k) := by omega
-    simp [h8, h16, h24, show k < 16 by omega, show k < 24 by omega, show k < 32 by omega,
-      show 8 ≤ k + 8 by omega, show k + 8 < 16 by omega,
-      show 16 ≤ k + 16 by omega, show k + 16 < 24 by omega,
-      show 24 ≤ k + 24 by omega, show k + 24 < 32 by omega]
-  have hlane : ∀ (w : BitVec 32) (sh : Nat) (b : UInt8),
-      (∀ k < 8, w.getLsbD (k + sh) = b.toBitVec.getLsbD k) →
-      UInt8.ofNat ((w.toNat / 2 ^ sh) % 256) = b := fun w sh b hb => by
+  unfold unpackU32LE packU32LE
+  have h0 : UInt8.ofNat
+      (((BitVec.ofNat 32 b0.toNat ||| BitVec.ofNat 32 b1.toNat <<< 8 |||
+        BitVec.ofNat 32 b2.toNat <<< 16 |||
+        BitVec.ofNat 32 b3.toNat <<< 24).toNat) % 256) = b0 := by
     apply UInt8.eq_of_toBitVec_eq
-    apply BitVec.eq_of_getLsbD_eq
-    intro k hk
-    change (BitVec.ofNat 8 ((w.toNat / 2 ^ sh) % 256)).getLsbD k = b.toBitVec.getLsbD k
-    rw [BitVec.getLsbD_ofNat]
-    have hpow : 2 ^ sh * 2 ^ k = 2 ^ (k + sh) := by rw [Nat.add_comm, Nat.pow_add]
-    have hdiv : ((w.toNat / 2 ^ sh) % 256) / 2 ^ k % 2 = (w.toNat / 2 ^ (k + sh)) % 2 := by
-      have h256 : 256 = 2 ^ k * (2 * 2 ^ (7 - k)) := by
-        rw [← Nat.pow_succ', ← Nat.pow_add, show k + (7 - k + 1) = 8 by omega]
-      have hq : ∀ n : Nat, (n / 2 ^ k) = (n % 256) / 2 ^ k + 2 * (2 ^ (7 - k) * (n / 256)) := by
-        intro n
-        have hd : n = n % 256 + 256 * (n / 256) := (Nat.mod_add_div n 256).symm
-        have hpos : 0 < 2 ^ k := Nat.two_pow_pos k
-        have hmul : 256 * (n / 256) = 2 ^ k * (2 * (2 ^ (7 - k) * (n / 256))) := by
-          rw [h256]
-          grind
-        calc
-          n / 2 ^ k = (n % 256 + 256 * (n / 256)) / 2 ^ k := by rw [← hd]
-          _ = (n % 256 + 2 ^ k * (2 * (2 ^ (7 - k) * (n / 256)))) / 2 ^ k := by rw [hmul]
-          _ = (n % 256) / 2 ^ k + 2 * (2 ^ (7 - k) * (n / 256)) := Nat.add_mul_div_left _ _ hpos
-      have hmod2 : (w.toNat / 2 ^ sh / 2 ^ k) % 2 = ((w.toNat / 2 ^ sh % 256) / 2 ^ k) % 2 := by
-        rw [hq (w.toNat / 2 ^ sh), Nat.add_mul_mod_self_left]
-      rw [← hmod2, Nat.div_div_eq_div_mul, hpow]
-    simp only [hk, decide_true, Bool.true_and, Nat.testBit_eq_decide_div_mod_eq, hdiv]
-    have hg := hb k hk
-    rw [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq] at hg
-    exact hg
-  unfold unpackU32LE
-  have e0 : UInt8.ofNat ((packU32LE b0 b1 b2 b3).toNat % 256) = b0 := by
-    simpa using hlane (packU32LE b0 b1 b2 b3) 0 b0 (fun k hk => by simpa using (hget k hk).1)
-  have e1 := hlane (packU32LE b0 b1 b2 b3) 8 b1 (fun k hk => (hget k hk).2.1)
-  have e2 := hlane (packU32LE b0 b1 b2 b3) 16 b2 (fun k hk => (hget k hk).2.2.1)
-  have e3 := hlane (packU32LE b0 b1 b2 b3) 24 b3 (fun k hk => (hget k hk).2.2.2)
-  rw [e0, show (256 : Nat) = 2 ^ 8 from rfl, e1, show (65536 : Nat) = 2 ^ 16 from rfl, e2,
-    show (16777216 : Nat) = 2 ^ 24 from rfl, e3]
+    change BitVec.ofNat 8 _ = b0.toBitVec
+    have := b0.toBitVec.isLt
+    have := b1.toBitVec.isLt
+    have := b2.toBitVec.isLt
+    have := b3.toBitVec.isLt
+    wnf_omega
+  have h1 : UInt8.ofNat
+      (((BitVec.ofNat 32 b0.toNat ||| BitVec.ofNat 32 b1.toNat <<< 8 |||
+        BitVec.ofNat 32 b2.toNat <<< 16 ||| BitVec.ofNat 32 b3.toNat <<< 24).toNat / 256) % 256) =
+      b1 := by
+    apply UInt8.eq_of_toBitVec_eq
+    change BitVec.ofNat 8 _ = b1.toBitVec
+    have := b0.toBitVec.isLt
+    have := b1.toBitVec.isLt
+    have := b2.toBitVec.isLt
+    have := b3.toBitVec.isLt
+    wnf_omega
+  have h2 : UInt8.ofNat
+      (((BitVec.ofNat 32 b0.toNat ||| BitVec.ofNat 32 b1.toNat <<< 8 |||
+        BitVec.ofNat 32 b2.toNat <<< 16 ||| BitVec.ofNat 32 b3.toNat <<< 24).toNat / 65536) % 256) =
+      b2 := by
+    apply UInt8.eq_of_toBitVec_eq
+    change BitVec.ofNat 8 _ = b2.toBitVec
+    have := b0.toBitVec.isLt
+    have := b1.toBitVec.isLt
+    have := b2.toBitVec.isLt
+    have := b3.toBitVec.isLt
+    wnf_omega
+  have h3 : UInt8.ofNat
+      (((BitVec.ofNat 32 b0.toNat ||| BitVec.ofNat 32 b1.toNat <<< 8 |||
+        BitVec.ofNat 32 b2.toNat <<< 16 ||| BitVec.ofNat 32 b3.toNat <<< 24).toNat / 16777216) %
+        256) = b3 := by
+    apply UInt8.eq_of_toBitVec_eq
+    change BitVec.ofNat 8 _ = b3.toBitVec
+    have := b0.toBitVec.isLt
+    have := b1.toBitVec.isLt
+    have := b2.toBitVec.isLt
+    have := b3.toBitVec.isLt
+    wnf_omega
+  rw [h0, h1, h2, h3]
 
 /-- Unpack one 3-word (96-bit) block of `dec12_chk` into 4 packed `(c0, c1)` 32-bit `poly0` words,
 exactly mirroring `.Ld12_loop` in `k4_1bio_{512,768,1024}_c{0..3}`! -/
@@ -564,23 +496,19 @@ theorem dec12ChkSpec_valid_iff (ws : List (BitVec 32)) :
     (dec12ChkSpec ws).1 = 0#32 ↔ ∀ c ∈ dec12CoeffsOfWords ws, c < mlkemQ := by
   unfold dec12ChkSpec
   have hfin : ∀ acc : BitVec 32, ((acc >>> 31) ^^^ 1#32 = 0#32) ↔ acc.msb = true := fun acc => by
+    rw [BitVec.msb_eq_getLsbD_last]
     constructor <;> intro h
-    · have hb := congrArg (fun v => v.getLsbD 0) h
-      rw [BitVec.msb_eq_getLsbD_last]
-      simpa [BitVec.getLsbD_xor, BitVec.getLsbD_ushiftRight] using hb
-    · rw [BitVec.msb_eq_getLsbD_last] at h
-      apply BitVec.eq_of_getLsbD_eq
+    · simpa [BitVec.getLsbD_xor, BitVec.getLsbD_ushiftRight] using
+        congrArg (fun v : BitVec 32 => v.getLsbD 0) h
+    · apply BitVec.eq_of_getLsbD_eq
       intro i hi
       by_cases hi0 : i = 0
       · subst hi0
         simp [h]
-      · simp only [BitVec.getLsbD_xor, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_one,
-          BitVec.getLsbD_zero, hi0, decide_false]
-        have hge : 32 ≤ 31 + i := by omega
-        simp [BitVec.getLsbD_of_ge acc _ hge]
+      · simp [BitVec.getLsbD_xor, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_one, hi0,
+          BitVec.getLsbD_of_ge acc _ (by omega : 32 ≤ 31 + i)]
   rw [hfin, dec12ChkLoop_msb]
-  have hm : (0xFFFFFFFF#32 : BitVec 32).msb = true := by decide
-  simp [hm]
+  simp [show (0xFFFFFFFF#32 : BitVec 32).msb = true by decide]
 
 /-! ## 5. FIPS 203 / BoringSSL `MlKem768` Top-Level Protocol Equivalence -/
 

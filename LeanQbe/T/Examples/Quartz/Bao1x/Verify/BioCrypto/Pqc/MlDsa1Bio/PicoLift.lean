@@ -114,45 +114,27 @@ private theorem bioReadWord32_imem_even {cid : CoreId} {img : BioCryptoImage}
     (hw0 : (bioImageTextWords img)[a.toNat / 4]? = some w0) :
     bioReadWord32 cid sh a = w0 := by
   obtain ⟨hwi0, hval0⟩ := List.getElem?_eq_some_iff.mp hw0
-  by_cases h4 : a.toNat % 4 = 0
-  · have haEq : a = BitVec.ofNat 32 (4 * (a.toNat / 4)) := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_ofNat]
-      have := a.isLt
-      omega
-    rw [haEq, bioReadWord32_of_imemLoaded hIm hwi0 h1024, hval0]
-  · have hmod2 : a.toNat % 4 = 2 := by omega
-    have haEq : a = BitVec.ofNat 32 (4 * (a.toNat / 4) + 2) := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_ofNat]
-      have := a.isLt
-      omega
-    let k0 := a.toNat / 4
-    have h1 : BitVec.ofNat 32 (4 * k0 + 2) = (BitVec.ofNat 10 k0).zeroExtend 32 <<< 2 + 2#32 := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.zeroExtend,
-        BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-      rw [Nat.mod_eq_of_lt (by omega : k0 < 2 ^ 10), Nat.mod_eq_of_lt (by omega : k0 < 2 ^ 32),
-        Nat.mod_eq_of_lt (by omega : k0 * 2 ^ 2 < 2 ^ 32), Nat.mod_eq_of_lt (by omega : 2 < 2 ^ 32),
-        Nat.mod_eq_of_lt (by omega : 4 * k0 + 2 < 2 ^ 32),
-        Nat.mod_eq_of_lt (by omega : k0 * 2 ^ 2 + 2 < 2 ^ 32)]; omega
-    have h2 : BitVec.ofNat 32 (4 * k0) = (BitVec.ofNat 10 k0).zeroExtend 32 <<< 2 := by
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_shiftLeft, BitVec.zeroExtend, BitVec.toNat_setWidth,
-        BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-      rw [Nat.mod_eq_of_lt (by omega : k0 < 2 ^ 10), Nat.mod_eq_of_lt (by omega : k0 < 2 ^ 32),
-        Nat.mod_eq_of_lt (by omega : k0 * 2 ^ 2 < 2 ^ 32),
-        Nat.mod_eq_of_lt (by omega : 4 * k0 < 2 ^ 32)]; omega
-    have hsame : BitVec.ofNat 32 (4 * k0 + 2) &&& ~~~3#32 =
-        BitVec.ofNat 32 (4 * k0) &&& ~~~3#32 := by
-      rw [h1, h2]
-      generalize BitVec.ofNat 10 k0 = w
-      wnf_omega
-    have h0 := bioReadWord32_of_imemLoaded hIm hwi0 h1024
-    rw [haEq]
-    unfold bioReadWord32 routeAddr at h0 ⊢
-    rw [hsame]
-    exact h0.trans hval0
+  have h0 := bioReadWord32_of_imemLoaded hIm hwi0 h1024
+  have hsame : a &&& ~~~3#32 = BitVec.ofNat 32 (4 * (a.toNat / 4)) &&& ~~~3#32 := by wnf_omega
+  unfold bioReadWord32 routeAddr at h0 ⊢
+  rw [hsame]
+  exact h0.trans hval0
+
+/-- `buildKrakenEvalRegs` always preserves architectural register `Reg.sp` (`x2 < 16`). -/
+theorem evalSp_of_buildKraken (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)
+    (e : BioCoreEnv) (d : DecodedBioInstr) :
+    (buildKrakenEvalRegs cid c sh e d).get Reg.sp = c.regs.get Reg.sp := by
+  simp only [buildKrakenEvalRegs]
+  have h16 : ¬ (Reg.sp).toNat ≥ 16 := by decide
+  have hbase : c.regs.toRegFile.get Reg.sp = c.regs.get Reg.sp :=
+    BioRegs.toRegFile_get_lt16 c.regs (by decide)
+  have hneOf : ∀ r : Reg, r.toNat ≥ 16 → r ≠ Reg.sp := fun r hr he => h16 (he ▸ hr)
+  by_cases h1 : d.raddr1.toNat ≥ 16 <;> by_cases h2 : d.raddr2.toNat ≥ 16 <;>
+    simp only [h1, h2, ↓reduceIte]
+  · rw [RegFile.get_set_of_ne _ (hneOf _ h2), RegFile.get_set_of_ne _ (hneOf _ h1), hbase]
+  · rw [RegFile.get_set_of_ne _ (hneOf _ h1), hbase]
+  · rw [RegFile.get_set_of_ne _ (hneOf _ h2), hbase]
+  · exact hbase
 
 /-- Bridge `checkMlDsaNoQuantaAt` to `NoQuantaRdAt`. -/
 theorem noQuantaRdAt_of_check {cid : CoreId} {img : BioCryptoImage}
@@ -180,7 +162,9 @@ theorem noQuantaRdAt_of_check {cid : CoreId} {img : BioCryptoImage}
     cases hb1 : a.getLsbD 1 with
     | false =>
       rw [hb1] at hBody
-      have hfu : bioFetchWord32 cid sh a = w0 := by rw [← haAl]; exact hF.2.1 hb1
+      have hfu : bioFetchWord32 cid sh a = w0 := by
+        rw [← haAl]
+        exact hF.2.1 hb1
       simp only [hfu, picoDecodeAll_eq_direct]
       unfold checkMlDsaNoQuantaWord at hBody
       simpa [Bool.and_eq_true, bne_iff_ne] using hBody
@@ -192,25 +176,17 @@ theorem noQuantaRdAt_of_check {cid : CoreId} {img : BioCryptoImage}
         cases hBody
       | some w1 =>
         rw [hw1] at hBody
-        have hlo : bioFetchHalf cid sh a = w0.extractLsb' 16 16 := by rw [← haAl, hF.1, hb1]; rfl
+        have hlo : bioFetchHalf cid sh a = w0.extractLsb' 16 16 := by
+          rw [← haAl, hF.1, hb1]
+          rfl
         have hfu : bioFetchWord32 cid sh a = w1.extractLsb' 0 16 ++ w0.extractLsb' 16 16 := by
           rw [← haAl]
           exact hF.2.2 w1 hb1 h1024 hw1
-        cases h32 : ((w0.extractLsb' 16 16).extractLsb' 0 2 == 3#2) with
-        | true =>
-          have hne : ((w0.extractLsb' 16 16).extractLsb' 0 2 != 3#2) = false := by
-            simp [bne, h32]
-          simp only [h32, ↓reduceIte] at hBody
-          simp only [hlo, hne, hfu, picoDecodeAll_eq_direct]
-          unfold checkMlDsaNoQuantaWord at hBody
-          simpa [Bool.and_eq_true, bne_iff_ne] using hBody
-        | false =>
-          have hne : ((w0.extractLsb' 16 16).extractLsb' 0 2 != 3#2) = true := by
-            simp [bne, h32]
+        cases h32 : ((w0.extractLsb' 16 16).extractLsb' 0 2 == 3#2) <;> (
           simp only [h32, Bool.false_eq_true, ↓reduceIte] at hBody
-          simp only [hlo, hne, picoDecodeAll_eq_direct]
+          simp only [hlo, bne, h32, hfu, picoDecodeAll_eq_direct]
           unfold checkMlDsaNoQuantaWord at hBody
-          simpa [Bool.and_eq_true, bne_iff_ne] using hBody
+          simpa [Bool.and_eq_true, bne_iff_ne] using hBody)
 
 private theorem picoDecodeDirect_zero_noIo :
     let d := picoDecodeDirect (decodeStage1Eval 0#32) (picoExpandRvc 0#32)
@@ -304,20 +280,7 @@ theorem stepPrecondStream_of_check {cid : CoreId} {img : BioCryptoImage} {minSta
           obtain ⟨hrs1, hIm0, hIm256, hNextLt⟩ := of_decide_eq_true hstOk
           subst hrs1
           have hSp := hSp d rs2 ⟨Reg.sp, .int64 imm64⟩ (by rw [hlo, hfu]; exact hdec) hop
-          have hEvalSp : (buildKrakenEvalRegs cid c sh env d).get Reg.sp = c.regs.get Reg.sp := by
-            simp only [buildKrakenEvalRegs]
-            have h16 : ¬ (Reg.sp).toNat ≥ 16 := by decide
-            have hbase : c.regs.toRegFile.get Reg.sp = c.regs.get Reg.sp :=
-              BioRegs.toRegFile_get_lt16 c.regs (by decide)
-            have hneOf : ∀ r : Reg, r.toNat ≥ 16 → r ≠ Reg.sp := fun r hr he => by
-              rw [he] at hr
-              exact h16 hr
-            by_cases h1 : d.raddr1.toNat ≥ 16 <;> by_cases h2 : d.raddr2.toNat ≥ 16 <;>
-              simp only [h1, h2, ↓reduceIte]
-            · rw [RegFile.get_set_of_ne _ (hneOf _ h2), RegFile.get_set_of_ne _ (hneOf _ h1), hbase]
-            · rw [RegFile.get_set_of_ne _ (hneOf _ h1), hbase]
-            · rw [RegFile.get_set_of_ne _ (hneOf _ h2), hbase]
-            · exact hbase
+          have hEvalSp := evalSp_of_buildKraken cid c sh env d
           have hImmNat : (imm64.toBitVec.setWidth 32).toNat = imm64.toInt.toNat := by
             have h1 : imm64.toBitVec.toInt = imm64.toInt := rfl
             have h2 : imm64.toBitVec.toNat < 2 ^ 64 := imm64.toBitVec.isLt

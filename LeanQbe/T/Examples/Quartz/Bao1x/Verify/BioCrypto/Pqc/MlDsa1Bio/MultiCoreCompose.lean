@@ -47,6 +47,101 @@ private theorem bioSystemSteps_append {evs₁ evs₂ : List BioEvent} {s₀ s₁
   | nil _ => exact h₂
   | cons hs _ ih => exact BioSystemSteps.cons hs (ih h₂)
 
+private theorem fifoPop_halt_other_fifo {cid other : CoreId} {c₀ c₁ : BioCoreState}
+    {sh₀ sh₁ : BioSharedState} {ks : List (BitVec 30)} {cmd : BitVec 32} {pcs : List (BitVec 32)}
+    (hne : cid ≠ other) (hIo : CoreIoExec cid c₀ sh₀ ks c₁ sh₁ [.fifoPop cid cmd, .halt] pcs) :
+    (sh₁.fifos.get other).entries = (sh₀.fifos.get other).entries := by
+  have h1 := congrArg (fun f : Vec4 BioFifo => (f.get other).entries) hIo.comm_eq.1
+  rw [h1]
+  dsimp only [applyBioIoOps, List.foldl, applyBioIoOp]
+  rw [Vec4.get_set_of_ne _ hne]
+
+private theorem batch4_compose_4core
+    (ImPred : CoreId → Imem → Prop) (Post : CoreId → BioCoreState → Imem → List (BitVec 32) → Prop)
+    (cmds : Vec4 (BitVec 32)) (rests : Vec4 (List (BitVec 32))) (clks : Vec4 (List (BitVec 30)))
+    (sys₀ : BioSystem)
+    (hEn : ∀ c : CoreId, sys₀.coreEnabled.get c = true)
+    (hIm : ∀ c : CoreId, ImPred c (sys₀.shared.imems.get c))
+    (hFifo : ∀ c : CoreId, (sys₀.shared.fifos.get c).entries = cmds.get c :: rests.get c)
+    (hRun : ∀ (c : CoreId) (sh : BioSharedState),
+      ImPred c (sh.imems.get c) →
+      (sh.fifos.get c).entries = cmds.get c :: rests.get c →
+      ∃ c' sh' pcs,
+        CoreIoExec c (sys₀.cores.get c) sh (clks.get c) c' sh'
+          [.fifoPop c (cmds.get c), .halt] pcs ∧
+        Post c c' (sh'.imems.get c) (sh'.fifos.get c).entries) :
+    ∃ sys₁,
+      BioSystemSteps
+        ((clks.get 0).map (fun clk => BioEvent.coreStep 0 clk) ++
+         (clks.get 1).map (fun clk => BioEvent.coreStep 1 clk) ++
+         (clks.get 2).map (fun clk => BioEvent.coreStep 2 clk) ++
+         (clks.get 3).map (fun clk => BioEvent.coreStep 3 clk))
+        sys₀ sys₁ ∧
+      (∀ c : CoreId,
+        Post c (sys₁.cores.get c) (sys₁.shared.imems.get c) (sys₁.shared.fifos.get c).entries) := by
+  obtain ⟨c0', sh1, _, hIo0, hP0⟩ := hRun 0 sys₀.shared (hIm 0) (hFifo 0)
+  have hS0 := coreIoExec_to_bioSystemSteps hIo0 (hEn 0) rfl rfl
+  let sys1 : BioSystem := { sys₀ with cores := sys₀.cores.set 0 c0', shared := sh1 }
+  have him1 : ∀ c : CoreId, c ≠ 0 → ImPred c (sh1.imems.get c) := fun c hc => by
+    rw [hIo0.other_imem_eq c hc]
+    exact hIm c
+  obtain ⟨c1', sh2, _, hIo1, hP1⟩ := hRun 1 sh1 (him1 1 (by decide))
+    (by
+      rw [fifoPop_halt_other_fifo (by decide) hIo0]
+      exact hFifo 1)
+  have hS1 := coreIoExec_to_bioSystemSteps (sys₀ := sys1) hIo1 (hEn 1)
+    (Vec4.get_set_of_ne sys₀.cores (show (0 : CoreId) ≠ 1 by decide) _) rfl
+  let sys2 : BioSystem := { sys1 with cores := sys1.cores.set 1 c1', shared := sh2 }
+  obtain ⟨c2', sh3, _, hIo2, hP2⟩ := hRun 2 sh2
+    (by
+      rw [hIo1.other_imem_eq 2 (by decide)]
+      exact him1 2 (by decide))
+    (by
+      rw [fifoPop_halt_other_fifo (by decide) hIo1, fifoPop_halt_other_fifo (by decide) hIo0]
+      exact hFifo 2)
+  have hS2 := coreIoExec_to_bioSystemSteps (sys₀ := sys2) hIo2 (hEn 2)
+    (by simp [sys2, sys1, Vec4.get_set_of_ne]) rfl
+  let sys3 : BioSystem := { sys2 with cores := sys2.cores.set 2 c2', shared := sh3 }
+  obtain ⟨c3', sh4, _, hIo3, hP3⟩ := hRun 3 sh3
+    (by
+      rw [hIo2.other_imem_eq 3 (by decide), hIo1.other_imem_eq 3 (by decide)]
+      exact him1 3 (by decide))
+    (by
+      rw [fifoPop_halt_other_fifo (by decide) hIo2, fifoPop_halt_other_fifo (by decide) hIo1,
+        fifoPop_halt_other_fifo (by decide) hIo0]
+      exact hFifo 3)
+  have hS3 := coreIoExec_to_bioSystemSteps (sys₀ := sys3) hIo3 (hEn 3)
+    (by simp [sys3, sys2, sys1, Vec4.get_set_of_ne]) rfl
+  let sys4 : BioSystem := { sys3 with cores := sys3.cores.set 3 c3', shared := sh4 }
+  refine ⟨sys4,
+    bioSystemSteps_append (bioSystemSteps_append (bioSystemSteps_append hS0 hS1) hS2) hS3,
+    fun c => ?_⟩
+  rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl
+  · rw [show sys4.cores.get 0 = c0' by simp [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne,
+        Vec4.get_set_same],
+      show sys4.shared.imems.get 0 = sh1.imems.get 0 by
+        rw [hIo3.other_imem_eq 0 (by decide), hIo2.other_imem_eq 0 (by decide),
+          hIo1.other_imem_eq 0 (by decide)],
+      show (sys4.shared.fifos.get 0).entries = (sh1.fifos.get 0).entries by
+        rw [fifoPop_halt_other_fifo (by decide) hIo3, fifoPop_halt_other_fifo (by decide) hIo2,
+          fifoPop_halt_other_fifo (by decide) hIo1]]
+    exact hP0
+  · rw [show sys4.cores.get 1 = c1' by simp [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne,
+        Vec4.get_set_same],
+      show sys4.shared.imems.get 1 = sh2.imems.get 1 by
+        rw [hIo3.other_imem_eq 1 (by decide), hIo2.other_imem_eq 1 (by decide)],
+      show (sys4.shared.fifos.get 1).entries = (sh2.fifos.get 1).entries by
+        rw [fifoPop_halt_other_fifo (by decide) hIo3, fifoPop_halt_other_fifo (by decide) hIo2]]
+    exact hP1
+  · rw [show sys4.cores.get 2 = c2' by simp [sys4, sys3, sys2, Vec4.get_set_of_ne,
+        Vec4.get_set_same],
+      show sys4.shared.imems.get 2 = sh3.imems.get 2 by rw [hIo3.other_imem_eq 2 (by decide)],
+      show (sys4.shared.fifos.get 2).entries = (sh3.fifos.get 2).entries by
+        rw [fifoPop_halt_other_fifo (by decide) hIo3]]
+    exact hP2
+  · rw [show sys4.cores.get 3 = c3' by simp [sys4, Vec4.get_set_same]]
+    exact hP3
+
 /-! ## 3. 4-Core Parallel Batch-4 & Live 4-Core Mode B `BioSystemSteps` -/
 
 /-- **4-Core Parallel Batch-4 `w6_dz_1bio` (`BioSystemSteps`):**
@@ -70,76 +165,25 @@ theorem w6_dz_1bio_batch4_bioSystemSteps (args : Vec4 (BitVec 24))
         sys₀ sys₁ ∧
       (∀ c : CoreId, (sys₁.cores.get c).trapped = true ∧ (sys₁.cores.get c).pc = 0x002c#32 ∧
         (sys₁.cores.get c).regs.X2 = 0x0360#32 ∧ (sys₁.shared.fifos.get c).entries = rests.get c ∧
-        BioImemLoaded (w6Dz1BioImg c) (sys₁.shared.imems.get c)) := by
-  have hFifoFrame : ∀ {cid other : CoreId} {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
-      {ks : List (BitVec 30)} {cmd : BitVec 32} {pcs : List (BitVec 32)},
-      cid ≠ other →
-      CoreIoExec cid c₀ sh₀ ks c₁ sh₁ [.fifoPop cid cmd, .halt] pcs →
-      (sh₁.fifos.get other).entries = (sh₀.fifos.get other).entries := by
-    intro cid other c₀ c₁ sh₀ sh₁ ks cmd pcs hne hIo
-    have h1 := congrArg (fun f : Vec4 BioFifo => (f.get other).entries) hIo.comm_eq.1
-    rw [h1]
-    dsimp only [applyBioIoOps, List.foldl, applyBioIoOp]
-    rw [Vec4.get_set_of_ne _ hne]
-  obtain ⟨c0', sh1, hIo0, ht0, hpc0, hsp0, hf0, him0⟩ :=
-    w6_dz_1bio_boot_halt_coreIoExec 0 (args.get 0) (sys₀.cores.get 0) sys₀.shared (rests.get 0)
-      (clks.get 0) (hclks 0) (hReady 0) (hIm 0) (hFifo 0)
-  have hS0 := coreIoExec_to_bioSystemSteps hIo0 (hEn 0) rfl rfl
-  let sys1 : BioSystem := { sys₀ with cores := sys₀.cores.set 0 c0', shared := sh1 }
-  have him1 : ∀ c : CoreId, c ≠ 0 → BioImemLoaded (w6Dz1BioImg c) (sh1.imems.get c) :=
-    fun c hc => by rw [hIo0.other_imem_eq c hc]; exact hIm c
-  obtain ⟨c1', sh2, hIo1, ht1, hpc1, hsp1, hf1, him1'⟩ :=
-    w6_dz_1bio_boot_halt_coreIoExec 1 (args.get 1) (sys₀.cores.get 1) sh1 (rests.get 1)
-      (clks.get 1) (hclks 1) (hReady 1) (him1 1 (by decide))
-      (by rw [hFifoFrame (by decide) hIo0]; exact hFifo 1)
-  have hS1 := coreIoExec_to_bioSystemSteps (sys₀ := sys1) hIo1 (hEn 1)
-    (Vec4.get_set_of_ne sys₀.cores (show (0 : CoreId) ≠ 1 by decide) _) rfl
-  let sys2 : BioSystem := { sys1 with cores := sys1.cores.set 1 c1', shared := sh2 }
-  obtain ⟨c2', sh3, hIo2, ht2, hpc2, hsp2, hf2, him2'⟩ :=
-    w6_dz_1bio_boot_halt_coreIoExec 2 (args.get 2) (sys₀.cores.get 2) sh2 (rests.get 2)
-      (clks.get 2) (hclks 2) (hReady 2)
-      (by rw [hIo1.other_imem_eq 2 (by decide)]; exact him1 2 (by decide))
-      (by rw [hFifoFrame (by decide) hIo1, hFifoFrame (by decide) hIo0]; exact hFifo 2)
-  have hS2 := coreIoExec_to_bioSystemSteps (sys₀ := sys2) hIo2 (hEn 2)
-    (by simp [sys2, sys1, Vec4.get_set_of_ne]) rfl
-  let sys3 : BioSystem := { sys2 with cores := sys2.cores.set 2 c2', shared := sh3 }
-  obtain ⟨c3', sh4, hIo3, ht3, hpc3, hsp3, hf3, him3'⟩ :=
-    w6_dz_1bio_boot_halt_coreIoExec 3 (args.get 3) (sys₀.cores.get 3) sh3 (rests.get 3)
-      (clks.get 3) (hclks 3) (hReady 3)
-      (by rw [hIo2.other_imem_eq 3 (by decide),
-      hIo1.other_imem_eq 3 (by decide)]; exact him1 3 (by decide))
-      (by rw [hFifoFrame (by decide) hIo2, hFifoFrame (by decide) hIo1,
-              hFifoFrame (by decide) hIo0]; exact hFifo 3)
-  have hS3 := coreIoExec_to_bioSystemSteps (sys₀ := sys3) hIo3 (hEn 3)
-    (by simp [sys3, sys2, sys1, Vec4.get_set_of_ne]) rfl
-  let sys4 : BioSystem := { sys3 with cores := sys3.cores.set 3 c3', shared := sh4 }
-  refine ⟨sys4,
-  bioSystemSteps_append (bioSystemSteps_append (bioSystemSteps_append hS0 hS1) hS2) hS3, fun c =>
-    ?_⟩
-  rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl
-  · refine ⟨by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using ht0,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using hpc0,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same,
-      BioRegs.get] using hsp0,
-      by rw [hFifoFrame (by decide) hIo3, hFifoFrame (by decide) hIo2,
-             hFifoFrame (by decide) hIo1]; exact hf0,
-      by rw [hIo3.other_imem_eq 0 (by decide), hIo2.other_imem_eq 0 (by decide),
-             hIo1.other_imem_eq 0 (by decide)]; exact him0⟩
-  · refine ⟨by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using ht1,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using hpc1,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same,
-      BioRegs.get] using hsp1,
-      by rw [hFifoFrame (by decide) hIo3, hFifoFrame (by decide) hIo2]; exact hf1,
-      by rw [hIo3.other_imem_eq 1 (by decide), hIo2.other_imem_eq 1 (by decide)]; exact him1'⟩
-  · refine ⟨by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using ht2,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using hpc2,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same,
-      BioRegs.get] using hsp2,
-      by rw [hFifoFrame (by decide) hIo3]; exact hf2,
-      by rw [hIo3.other_imem_eq 2 (by decide)]; exact him2'⟩
-  · refine ⟨by simpa [sys4, Vec4.get_set_same] using ht3,
-      by simpa [sys4, Vec4.get_set_same] using hpc3,
-      by simpa [sys4, Vec4.get_set_same, BioRegs.get] using hsp3, hf3, him3'⟩
+        BioImemLoaded (w6Dz1BioImg c) (sys₁.shared.imems.get c)) :=
+  batch4_compose_4core
+    (fun c im => BioImemLoaded (w6Dz1BioImg c) im)
+    (fun c core im entries => core.trapped = true ∧ core.pc = 0x002c#32 ∧
+      core.regs.X2 = 0x0360#32 ∧ entries = rests.get c ∧ BioImemLoaded (w6Dz1BioImg c) im)
+    ⟨encodeDz1BioCmd (.halt (args.get 0)), encodeDz1BioCmd (.halt (args.get 1)),
+     encodeDz1BioCmd (.halt (args.get 2)), encodeDz1BioCmd (.halt (args.get 3))⟩
+    rests clks sys₀ hEn hIm
+    (fun c => by
+      rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl <;> exact hFifo _)
+    (fun c sh hImC hFC => by
+      have hFC' : (sh.fifos.get c).entries = encodeDz1BioCmd (.halt (args.get c)) :: rests.get c :=
+        by rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl <;> exact hFC
+      obtain ⟨c', sh', hIo, ht, hpc, hsp, hf, him⟩ :=
+        w6_dz_1bio_boot_halt_coreIoExec c (args.get c) (sys₀.cores.get c) sh (rests.get c)
+          (clks.get c) (hclks c) (hReady c) hImC hFC'
+      exact ⟨c', sh', w6DzBootHaltPcs,
+        by rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl <;> exact hIo,
+        ht, hpc, hsp, hf, him⟩)
 
 /-- **4-Core Parallel Batch-4 `resident_1bio_v6` (`BioSystemSteps`):**
 All 4 enabled cores (`c = 0, 1, 2, 3`) independently boot, pin `x26 = mldsaQ32` &
@@ -166,89 +210,28 @@ theorem resident_1bio_v6_batch4_bioSystemSteps (args : Vec4 (BitVec 24))
         (sys₁.cores.get c).gpioMask = mldsaQ32 ∧ (sys₁.cores.get c).eventMask = mldsaQInv32 ∧
         (sys₁.shared.imems.get c).readWord (BitVec.ofNat 10 0x2f3) = (args.get c).zeroExtend 32 ∧
         (sys₁.shared.fifos.get c).entries = rests.get c ∧
-        BioFullImemLoaded (resident1BioV6Img c) (sys₁.shared.imems.get c)) := by
-  have hFifoFrame : ∀ {cid other : CoreId} {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
-      {ks : List (BitVec 30)} {cmd : BitVec 32} {pcs : List (BitVec 32)},
-      cid ≠ other →
-      CoreIoExec cid c₀ sh₀ ks c₁ sh₁ [.fifoPop cid cmd, .halt] pcs →
-      (sh₁.fifos.get other).entries = (sh₀.fifos.get other).entries := by
-    intro cid other c₀ c₁ sh₀ sh₁ ks cmd pcs hne hIo
-    have h1 := congrArg (fun f : Vec4 BioFifo => (f.get other).entries) hIo.comm_eq.1
-    rw [h1]
-    dsimp only [applyBioIoOps, List.foldl, applyBioIoOp]
-    rw [Vec4.get_set_of_ne _ hne]
-  obtain ⟨c0', sh1, hIo0, ht0, hpc0, hsp0, h26_0, h27_0, hst0, hf0, him0⟩ :=
-    resident_1bio_v6_boot_halt_coreIoExec 0 (args.get 0) (sys₀.cores.get 0) sys₀.shared (rests.get
-      0)
-      (clks.get 0) (hclks 0) (hReady 0) (hIm 0) (hFifo 0)
-  have hS0 := coreIoExec_to_bioSystemSteps hIo0 (hEn 0) rfl rfl
-  let sys1 : BioSystem := { sys₀ with cores := sys₀.cores.set 0 c0', shared := sh1 }
-  have him1 : ∀ c : CoreId, c ≠ 0 → BioFullImemLoaded (resident1BioV6Img c) (sh1.imems.get c) :=
-    fun c hc => by rw [hIo0.other_imem_eq c hc]; exact hIm c
-  obtain ⟨c1', sh2, hIo1, ht1, hpc1, hsp1, h26_1, h27_1, hst1, hf1, him1'⟩ :=
-    resident_1bio_v6_boot_halt_coreIoExec 1 (args.get 1) (sys₀.cores.get 1) sh1 (rests.get 1)
-      (clks.get 1) (hclks 1) (hReady 1) (him1 1 (by decide))
-      (by rw [hFifoFrame (by decide) hIo0]; exact hFifo 1)
-  have hS1 := coreIoExec_to_bioSystemSteps (sys₀ := sys1) hIo1 (hEn 1)
-    (Vec4.get_set_of_ne sys₀.cores (show (0 : CoreId) ≠ 1 by decide) _) rfl
-  let sys2 : BioSystem := { sys1 with cores := sys1.cores.set 1 c1', shared := sh2 }
-  obtain ⟨c2', sh3, hIo2, ht2, hpc2, hsp2, h26_2, h27_2, hst2, hf2, him2'⟩ :=
-    resident_1bio_v6_boot_halt_coreIoExec 2 (args.get 2) (sys₀.cores.get 2) sh2 (rests.get 2)
-      (clks.get 2) (hclks 2) (hReady 2)
-      (by rw [hIo1.other_imem_eq 2 (by decide)]; exact him1 2 (by decide))
-      (by rw [hFifoFrame (by decide) hIo1, hFifoFrame (by decide) hIo0]; exact hFifo 2)
-  have hS2 := coreIoExec_to_bioSystemSteps (sys₀ := sys2) hIo2 (hEn 2)
-    (by simp [sys2, sys1, Vec4.get_set_of_ne]) rfl
-  let sys3 : BioSystem := { sys2 with cores := sys2.cores.set 2 c2', shared := sh3 }
-  obtain ⟨c3', sh4, hIo3, ht3, hpc3, hsp3, h26_3, h27_3, hst3, hf3, him3'⟩ :=
-    resident_1bio_v6_boot_halt_coreIoExec 3 (args.get 3) (sys₀.cores.get 3) sh3 (rests.get 3)
-      (clks.get 3) (hclks 3) (hReady 3)
-      (by rw [hIo2.other_imem_eq 3 (by decide),
-      hIo1.other_imem_eq 3 (by decide)]; exact him1 3 (by decide))
-      (by rw [hFifoFrame (by decide) hIo2, hFifoFrame (by decide) hIo1,
-              hFifoFrame (by decide) hIo0]; exact hFifo 3)
-  have hS3 := coreIoExec_to_bioSystemSteps (sys₀ := sys3) hIo3 (hEn 3)
-    (by simp [sys3, sys2, sys1, Vec4.get_set_of_ne]) rfl
-  let sys4 : BioSystem := { sys3 with cores := sys3.cores.set 3 c3', shared := sh4 }
-  refine ⟨sys4,
-  bioSystemSteps_append (bioSystemSteps_append (bioSystemSteps_append hS0 hS1) hS2) hS3, fun c =>
-    ?_⟩
-  rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl
-  · refine ⟨by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using ht0,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using hpc0,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same,
-      BioRegs.get] using hsp0,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using h26_0,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using h27_0,
-      by rw [hIo3.other_imem_eq 0 (by decide), hIo2.other_imem_eq 0 (by decide),
-             hIo1.other_imem_eq 0 (by decide)]; exact hst0,
-      by rw [hFifoFrame (by decide) hIo3, hFifoFrame (by decide) hIo2,
-             hFifoFrame (by decide) hIo1]; exact hf0,
-      by rw [hIo3.other_imem_eq 0 (by decide), hIo2.other_imem_eq 0 (by decide),
-             hIo1.other_imem_eq 0 (by decide)]; exact him0⟩
-  · refine ⟨by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using ht1,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using hpc1,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same,
-      BioRegs.get] using hsp1,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using h26_1,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using h27_1,
-      by rw [hIo3.other_imem_eq 1 (by decide), hIo2.other_imem_eq 1 (by decide)]; exact hst1,
-      by rw [hFifoFrame (by decide) hIo3, hFifoFrame (by decide) hIo2]; exact hf1,
-      by rw [hIo3.other_imem_eq 1 (by decide), hIo2.other_imem_eq 1 (by decide)]; exact him1'⟩
-  · refine ⟨by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using ht2,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using hpc2,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same,
-      BioRegs.get] using hsp2,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using h26_2,
-      by simpa [sys4, sys3, sys2, sys1, Vec4.get_set_of_ne, Vec4.get_set_same] using h27_2,
-      by rw [hIo3.other_imem_eq 2 (by decide)]; exact hst2,
-      by rw [hFifoFrame (by decide) hIo3]; exact hf2,
-      by rw [hIo3.other_imem_eq 2 (by decide)]; exact him2'⟩
-  · refine ⟨by simpa [sys4, Vec4.get_set_same] using ht3,
-      by simpa [sys4, Vec4.get_set_same] using hpc3,
-      by simpa [sys4, Vec4.get_set_same, BioRegs.get] using hsp3,
-      by simpa [sys4, Vec4.get_set_same] using h26_3,
-      by simpa [sys4, Vec4.get_set_same] using h27_3, hst3, hf3, him3'⟩
+        BioFullImemLoaded (resident1BioV6Img c) (sys₁.shared.imems.get c)) :=
+  batch4_compose_4core
+    (fun c im => BioFullImemLoaded (resident1BioV6Img c) im)
+    (fun c core im entries => core.trapped = true ∧ core.pc = 0x0228#32 ∧
+      core.regs.X2 = 0x0bc8#32 ∧ core.gpioMask = mldsaQ32 ∧ core.eventMask = mldsaQInv32 ∧
+      im.readWord (BitVec.ofNat 10 0x2f3) = (args.get c).zeroExtend 32 ∧
+      entries = rests.get c ∧ BioFullImemLoaded (resident1BioV6Img c) im)
+    ⟨encodeResident1BioCmd (.halt (args.get 0)), encodeResident1BioCmd (.halt (args.get 1)),
+     encodeResident1BioCmd (.halt (args.get 2)), encodeResident1BioCmd (.halt (args.get 3))⟩
+    rests clks sys₀ hEn hIm
+    (fun c => by
+      rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl <;> exact hFifo _)
+    (fun c sh hImC hFC => by
+      have hFC' : (sh.fifos.get c).entries =
+          encodeResident1BioCmd (.halt (args.get c)) :: rests.get c := by
+        rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl <;> exact hFC
+      obtain ⟨c', sh', hIo, ht, hpc, hsp, h26, h27, hst, hf, him⟩ :=
+        resident_1bio_v6_boot_halt_coreIoExec c (args.get c) (sys₀.cores.get c) sh (rests.get c)
+          (clks.get c) (hclks c) (hReady c) hImC hFC'
+      exact ⟨c', sh', residentBootHaltPcs,
+        by rcases fin4_cases_mldsa c with rfl | rfl | rfl | rfl <;> exact hIo,
+        ht, hpc, hsp, h26, h27, hst, hf, him⟩)
 
 private theorem ev2_ready_of_eventBits_eq4 (sh : BioSharedState) (he : sh.eventBits = 4#24) :
     (4#32 &&& sh.aggregatedEvents) ≠ 0#32 := by
@@ -457,6 +440,24 @@ theorem resident_1bio_v6_montRedOne_bioCoreSteps (c : Fin 4) (hi lo ra : BitVec 
       c₀ sh₀ hrel0 (fun _ ha => by simp at ha)
   exact ⟨c₁, sh₁, fun clks hcl => (hIo clks hcl).run_eq, hpc₁, ha5₁⟩
 
+private theorem r4_regFile_eq {c₀ : BioCoreState} {a0 a1 a2 a3 z0 z1 z2 ra : BitVec 32}
+    (hx26 : c₀.gpioMask = mldsaQ32)
+    (ht0 : c₀.regs.X5 = z0) (ht1 : c₀.regs.X6 = z1) (ht2 : c₀.regs.X7 = z2)
+    (hgp : c₀.regs.X3 = z0 * mldsaQInv32) (htp : c₀.regs.X4 = z1 * mldsaQInv32)
+    (hs1 : c₀.regs.X9 = z2 * mldsaQInv32)
+    (ha0 : c₀.regs.X10 = a0) (ha1 : c₀.regs.X11 = a1)
+    (ha2 : c₀.regs.X12 = a2) (ha3 : c₀.regs.X13 = a3) (hra : c₀.regs.X1 = ra) :
+    c₀.toScratchRegFile =
+      ((((((((((c₀.toScratchRegFile.set .x26 8380417#32).set .t0 z0).set .t1 z1).set .t2 z2).set
+        .gp (z0 * 58728449#32)).set .tp (z1 * 58728449#32)).set .s1 (z2 * 58728449#32)).set
+        .a0 a0).set .a1 a1).set .a2 a2 |>.set .a3 a3 |>.set .ra ra) := by
+  apply RegFile.ext
+  intro r
+  cases r
+  all_goals simp [BioCoreState.toScratchRegFile, BioRegs.toRegFile, hx26,
+    mldsaQ32, mldsaQInv32, ht0, ht1, ht2, hgp, htp, hs1, ha0, ha1, ha2, ha3, hra]
+  all_goals rfl
+
 /-- Pure `BioIsa` lift of `resident_1bio_v6_c{0..3}` Radix-4 Cooley-Tukey butterfly (`0x034c`,
 25 steps) with ZERO Kraken TCB types in signature. -/
 theorem resident_1bio_v6_r4_ct3_bioCoreSteps (c : Fin 4)
@@ -476,20 +477,10 @@ theorem resident_1bio_v6_r4_ct3_bioCoreSteps (c : Fin 4)
         bioCoreSteps c c₀ sh₀ (nonQuantumEnvs clks) = (c₁, sh₁)) ∧
       c₁.pc = ra &&& ~~~1#32 ∧
       c₁.regs.X10 = y0 ∧ c₁.regs.X11 = y1 ∧ c₁.regs.X12 = y2 ∧ c₁.regs.X13 = y3 := by
-  have hcode := mldsa1Bio_codeMatches_of_imemLoaded c sh₀ (.resident c) hIm
-  have hrel0 := mkRelEmpty hnt hnp (by rw [hpc]; decide) hcode
-  have hRegEq : c₀.toScratchRegFile =
-      ((((((((((c₀.toScratchRegFile.set .x26 8380417#32).set .t0 z0).set .t1 z1).set .t2 z2).set
-        .gp (z0 * 58728449#32)).set .tp (z1 * 58728449#32)).set .s1 (z2 * 58728449#32)).set
-        .a0 a0).set .a1 a1).set .a2 a2 |>.set .a3 a3 |>.set .ra ra) := by
-    apply RegFile.ext
-    intro r
-    cases r
-    all_goals simp [BioCoreState.toScratchRegFile, BioRegs.toRegFile, hx26,
-      mldsaQ32, mldsaQInv32, ht0, ht1, ht2, hgp, htp, hs1, ha0, ha1, ha2, ha3, hra]
-    all_goals rfl
+  have hrel0 := mkRelEmpty hnt hnp (by rw [hpc]; decide)
+    (mldsa1Bio_codeMatches_of_imemLoaded c sh₀ (.resident c) hIm)
   rw [hpc, show Int64.ofBitVec ((0x034c#32 : BitVec 32).zeroExtend 64) = Int64.ofNat 0x034c by
-    decide, hRegEq] at hrel0
+    decide, r4_regFile_eq hx26 ht0 ht1 ht2 hgp htp hs1 ha0 ha1 ha2 ha3 hra] at hrel0
   obtain ⟨c₁, sh₁, _, hIo, hpc₁, hy0, hy1, hy2, hy3, _⟩ :=
     resident_1bio_v6_r4_ct3_coreIoExec c a0 a1 a2 a3 z0 z1 z2 ra
       { regs := c₀.toScratchRegFile, dmem := ∅ } c₀ sh₀ hrel0 (fun _ ha => by simp at ha)
@@ -514,20 +505,10 @@ theorem resident_1bio_v6_r4_gs3_bioCoreSteps (c : Fin 4)
         bioCoreSteps c c₀ sh₀ (nonQuantumEnvs clks) = (c₁, sh₁)) ∧
       c₁.pc = ra &&& ~~~1#32 ∧
       c₁.regs.X10 = y0 ∧ c₁.regs.X11 = y1 ∧ c₁.regs.X12 = y2 ∧ c₁.regs.X13 = y3 := by
-  have hcode := mldsa1Bio_codeMatches_of_imemLoaded c sh₀ (.resident c) hIm
-  have hrel0 := mkRelEmpty hnt hnp (by rw [hpc]; decide) hcode
-  have hRegEq : c₀.toScratchRegFile =
-      ((((((((((c₀.toScratchRegFile.set .x26 8380417#32).set .t0 z0).set .t1 z1).set .t2 z2).set
-        .gp (z0 * 58728449#32)).set .tp (z1 * 58728449#32)).set .s1 (z2 * 58728449#32)).set
-        .a0 a0).set .a1 a1).set .a2 a2 |>.set .a3 a3 |>.set .ra ra) := by
-    apply RegFile.ext
-    intro r
-    cases r
-    all_goals simp [BioCoreState.toScratchRegFile, BioRegs.toRegFile, hx26,
-      mldsaQ32, mldsaQInv32, ht0, ht1, ht2, hgp, htp, hs1, ha0, ha1, ha2, ha3, hra]
-    all_goals rfl
+  have hrel0 := mkRelEmpty hnt hnp (by rw [hpc]; decide)
+    (mldsa1Bio_codeMatches_of_imemLoaded c sh₀ (.resident c) hIm)
   rw [hpc, show Int64.ofBitVec ((0x03d4#32 : BitVec 32).zeroExtend 64) = Int64.ofNat 0x03d4 by
-    decide, hRegEq] at hrel0
+    decide, r4_regFile_eq hx26 ht0 ht1 ht2 hgp htp hs1 ha0 ha1 ha2 ha3 hra] at hrel0
   obtain ⟨c₁, sh₁, _, hIo, hpc₁, hy0, hy1, hy2, hy3, _⟩ :=
     resident_1bio_v6_r4_gs3_coreIoExec c a0 a1 a2 a3 z0 z1 z2 ra
       { regs := c₀.toScratchRegFile, dmem := ∅ } c₀ sh₀ hrel0 (fun _ ha => by simp at ha)

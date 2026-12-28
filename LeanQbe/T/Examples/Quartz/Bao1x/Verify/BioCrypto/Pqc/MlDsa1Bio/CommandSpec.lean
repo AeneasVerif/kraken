@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.StaticCertsMlDsaOther
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Subr.MlDsa.All
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.CoreFairLiveness
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Parameterized Single-BIO ML-DSA Command Protocol & Dispatch Specification
@@ -283,131 +285,47 @@ def dz1BioDispatchPc : Dz1BioCmd → BitVec 32
   | .evalDz _ _ _ => 0x0000006e#32
   | .halt _ => 0x0000002c#32
 
-private theorem getLsbD_zext32 {n : Nat} (a : BitVec n) (k : Nat) (hk : k < 32) :
-    (a.zeroExtend 32).getLsbD k = a.getLsbD k := by
-  simp [BitVec.zeroExtend, hk]
-
-private theorem getLsbD_or_zext_shift {n m : Nat} (a : BitVec n) (b : BitVec m)
-    (sh : Nat) (hsh : n ≤ sh) (k : Nat) (hk : k < 32) :
-    ((a.zeroExtend 32 ||| ((b.zeroExtend 32) <<< sh)).getLsbD k) =
-      if k < sh then a.getLsbD k else b.getLsbD (k - sh) := by
-  rw [BitVec.getLsbD_or, getLsbD_zext32 _ _ hk, BitVec.getLsbD_shiftLeft]
-  by_cases hlt : k < sh
-  · simp [hlt]
-  · have ha : a.getLsbD k = false := BitVec.getLsbD_of_ge a k (by omega)
-    have hlt32 : k - sh < 32 := by omega
-    simp [hlt, hk, ha, getLsbD_zext32 _ _ hlt32]
-
 /-- Exact round-trip soundness of the `w6_dz_1bio_c{0..3}` FIFO command codec. -/
 theorem decode_encode_dz1BioCmd (cmd : Dz1BioCmd)
     (hOp : ∀ op b n, cmd = .evalDz op b n → op ≠ 0#8 ∧ op ≠ 1#8 ∧ op ≠ 255#8) :
     decodeDz1BioCmd (encodeDz1BioCmd cmd) = cmd := by
   cases cmd with
   | loadU n =>
-    have h0 : ((n.zeroExtend 32) <<< 8).extractLsb' 0 8 = 0#8 := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      simp [hi]
-    have h1 : ((n.zeroExtend 32) <<< 8).extractLsb' 8 24 = n := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_shiftLeft]
-      simp [hi, show 8 + i < 32 by omega, show ¬(8 + i < 8) by omega,
-        getLsbD_zext32 n i (by omega)]
+    have h0 : ((n.zeroExtend 32) <<< 8).extractLsb' 0 8 = 0#8 := by wnf_bv
+    have h1 : ((n.zeroExtend 32) <<< 8).extractLsb' 8 24 = n := by wnf_bv
     simp [decodeDz1BioCmd, encodeDz1BioCmd, h0, h1]
   | loadC pos neg =>
-    have hbit : ∀ k, k < 32 →
-        (1#32 ||| ((pos.zeroExtend 32) <<< 8) ||| ((neg.zeroExtend 32) <<< 16)).getLsbD k =
-          if k < 8 then (1#8).getLsbD k
-          else if k < 16 then pos.getLsbD (k - 8)
-          else neg.getLsbD (k - 16) := by
-      intro k hk
-      rw [BitVec.getLsbD_or, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-        BitVec.getLsbD_shiftLeft, BitVec.getLsbD_one]
-      by_cases h8 : k < 8
-      · simp [h8, show k < 16 by omega]
-      · by_cases h16 : k < 16
-        · simp [h8, h16, hk, show k ≠ 0 by omega, getLsbD_zext32 pos (k - 8) (by omega)]
-        · have hge : pos.getLsbD (k - 8) = false := BitVec.getLsbD_of_ge pos (k - 8) (by omega)
-          simp [h8, h16, hk, show k ≠ 0 by omega, getLsbD_zext32 pos (k - 8) (by omega),
-            getLsbD_zext32 neg (k - 16) (by omega), hge]
     have h0 : (encodeDz1BioCmd (.loadC pos neg)).extractLsb' 0 8 = 1#8 := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      rw [BitVec.getLsbD_extractLsb', encodeDz1BioCmd]
-      simp [hi, hbit i (by omega)]
+      unfold encodeDz1BioCmd
+      wnf_bv
     have h1 : ((encodeDz1BioCmd (.loadC pos neg)).extractLsb' 8 24).extractLsb' 0 8 = pos := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb', encodeDz1BioCmd]
-      simp [hi, show i < 24 by omega, hbit (8 + i) (by omega), show ¬(8 + i < 8) by omega,
-        show 8 + i < 16 by omega]
+      unfold encodeDz1BioCmd
+      wnf_bv
     have h2 : ((encodeDz1BioCmd (.loadC pos neg)).extractLsb' 8 24).extractLsb' 8 16 = neg := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb', encodeDz1BioCmd]
-      simp [hi, show 8 + i < 24 by omega, show 8 + (8 + i) = 16 + i by omega,
-        hbit (16 + i) (by omega), show ¬(16 + i < 8) by omega, show ¬(16 + i < 16) by omega]
+      unfold encodeDz1BioCmd
+      wnf_bv
     unfold decodeDz1BioCmd
     dsimp only
     rw [h0, h1, h2]
     rfl
   | evalDz op b n =>
     obtain ⟨hn0, hn1, hn255⟩ := hOp op b n rfl
-    have hbit : ∀ k, k < 32 →
-        ((op.zeroExtend 32) ||| ((b.zeroExtend 32) <<< 8) |||
-          ((n.zeroExtend 32) <<< 27)).getLsbD k =
-          if k < 8 then op.getLsbD k
-          else if k < 27 then b.getLsbD (k - 8)
-          else n.getLsbD (k - 27) := by
-      intro k hk
-      rw [BitVec.getLsbD_or, BitVec.getLsbD_or, getLsbD_zext32 op k hk,
-        BitVec.getLsbD_shiftLeft, BitVec.getLsbD_shiftLeft]
-      by_cases h8 : k < 8
-      · simp [h8, show k < 27 by omega]
-      · have hop : op.getLsbD k = false := BitVec.getLsbD_of_ge op k (by omega)
-        by_cases h27 : k < 27
-        · simp [h8, h27, hk, hop, getLsbD_zext32 b (k - 8) (by omega)]
-        · have hb : b.getLsbD (k - 8) = false := BitVec.getLsbD_of_ge b (k - 8) (by omega)
-          simp [h8, h27, hk, hop, hb, getLsbD_zext32 b (k - 8) (by omega),
-            getLsbD_zext32 n (k - 27) (by omega)]
     have h0 : (encodeDz1BioCmd (.evalDz op b n)).extractLsb' 0 8 = op := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      rw [BitVec.getLsbD_extractLsb', encodeDz1BioCmd]
-      simp [hi, hbit i (by omega)]
+      unfold encodeDz1BioCmd
+      wnf_bv
     have h1 : ((encodeDz1BioCmd (.evalDz op b n)).extractLsb' 8 24).extractLsb' 0 19 = b := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb', encodeDz1BioCmd]
-      simp [hi, show i < 24 by omega, hbit (8 + i) (by omega), show ¬(8 + i < 8) by omega,
-        show 8 + i < 27 by omega]
+      unfold encodeDz1BioCmd
+      wnf_bv
     have h2 : ((encodeDz1BioCmd (.evalDz op b n)).extractLsb' 8 24).extractLsb' 19 5 = n := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb', encodeDz1BioCmd]
-      simp [hi, show 19 + i < 24 by omega, show 8 + (19 + i) = 27 + i by omega,
-        hbit (27 + i) (by omega), show ¬(27 + i < 8) by omega, show ¬(27 + i < 27) by omega]
+      unfold encodeDz1BioCmd
+      wnf_bv
     unfold decodeDz1BioCmd
     dsimp only
     rw [h0, h1, h2]
     simp [hn0, hn1, hn255]
   | halt arg =>
-    have h0 : (255#32 ||| ((arg.zeroExtend 32) <<< 8)).extractLsb' 0 8 = 255#8 := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      have h255 : (255#32).getLsbD i = (255#8).getLsbD i :=
-        (by decide : ∀ k : Fin 8, (255#32).getLsbD k.val = (255#8).getLsbD k.val) ⟨i, hi⟩
-      rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-      simp [hi, h255]
-    have h1 : (255#32 ||| ((arg.zeroExtend 32) <<< 8)).extractLsb' 8 24 = arg := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      have h255 : (255#32).getLsbD (8 + i) = false :=
-        (by decide : ∀ k : Fin 24, (255#32).getLsbD (8 + k.val) = false) ⟨i, hi⟩
-      rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, h255]
-      simp [hi, show 8 + i < 32 by omega, show ¬(8 + i < 8) by omega,
-        getLsbD_zext32 arg i (by omega)]
+    have h0 : (255#32 ||| ((arg.zeroExtend 32) <<< 8)).extractLsb' 0 8 = 255#8 := by wnf_bv
+    have h1 : (255#32 ||| ((arg.zeroExtend 32) <<< 8)).extractLsb' 8 24 = arg := by wnf_bv
     simp [decodeDz1BioCmd, encodeDz1BioCmd, h0, h1]
 
 /-- FIFO command vocabulary for `resident_1bio_v6_c{0..3}` (32-bit command word on `x16+c`). -/
@@ -476,18 +394,11 @@ theorem decode_encode_resident1BioCmd (cmd : Resident1BioCmd)
       op ≠ 0#8 ∧ op ≠ 2#8 ∧ op ≠ 3#8 ∧ op ≠ 4#8 ∧ op ≠ 5#8 ∧ op ≠ 6#8 ∧ op ≠ 7#8 ∧ op ≠ 255#8) :
     decodeResident1BioCmd (encodeResident1BioCmd cmd) = cmd := by
   have hOp : (encodeResident1BioCmd cmd).extractLsb' 0 8 = cmd.opcode := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, Nat.zero_add,
-      encodeResident1BioCmd]
-    rw [getLsbD_or_zext_shift _ _ 8 (by decide) i (by omega)]
-    simp [hi]
+    unfold encodeResident1BioCmd
+    wnf_bv
   have hArg : (encodeResident1BioCmd cmd).extractLsb' 8 24 = cmd.arg := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, encodeResident1BioCmd]
-    rw [getLsbD_or_zext_shift _ _ 8 (by decide) (8 + i) (by omega)]
-    simp [show ¬(8 + i < 8) by omega, show 8 + i - 8 = i by omega]
+    unfold encodeResident1BioCmd
+    wnf_bv
   unfold decodeResident1BioCmd
   rw [hOp, hArg]
   cases cmd with
@@ -528,53 +439,14 @@ theorem decode_encode_bioOnlyKeccakCmd (cmd : BioOnlyKeccakCmd)
   | halt => decide
   | sponge op i o f =>
     obtain ⟨h5, h7⟩ := hSp op i o f rfl
-    have hbit : ∀ k, k < 32 →
-        (encodeBioOnlyKeccakCmd (.sponge op i o f)).getLsbD k =
-          if k < 3 then op.getLsbD k
-          else if k < 17 then i.getLsbD (k - 3)
-          else if k < 31 then o.getLsbD (k - 17)
-          else f := by
-      intro k hk
-      have hhi : (if f then 0x80000000#32 else 0#32).getLsbD k = (f && decide (k = 31)) := by
-        cases f
-        · simp
-        · simp only [↓reduceIte, Bool.true_and]
-          exact (by decide : ∀ j : Fin 32, (0x80000000#32).getLsbD j.val = decide (j.val = 31))
-            ⟨k, hk⟩
-      rw [encodeBioOnlyKeccakCmd, BitVec.getLsbD_or, BitVec.getLsbD_or, BitVec.getLsbD_or,
-        getLsbD_zext32 op k hk, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_shiftLeft, hhi]
-      by_cases h3 : k < 3
-      · simp [h3, show k < 17 by omega, show k ≠ 31 by omega]
-      · have hop : op.getLsbD k = false := BitVec.getLsbD_of_ge op k (by omega)
-        by_cases h17 : k < 17
-        · simp [h3, h17, hk, hop, getLsbD_zext32 i (k - 3) (by omega), show k ≠ 31 by omega]
-        · have hi' : i.getLsbD (k - 3) = false := BitVec.getLsbD_of_ge i (k - 3) (by omega)
-          by_cases h31 : k < 31
-          · simp [h3, h17, h31, hk, hop, hi', getLsbD_zext32 i (k - 3) (by omega),
-              getLsbD_zext32 o (k - 17) (by omega), show k ≠ 31 by omega]
-          · have ho' : o.getLsbD (k - 17) = false := BitVec.getLsbD_of_ge o (k - 17) (by omega)
-            have hk31 : k = 31 := by omega
-            simp [hk31]
     have hop : (encodeBioOnlyKeccakCmd (.sponge op i o f)).extractLsb' 0 3 = op := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro k hk
-      rw [BitVec.getLsbD_extractLsb']
-      simp [hk, hbit k (by omega)]
+      cases f <;> simp only [encodeBioOnlyKeccakCmd, Bool.false_eq_true, ↓reduceIte] <;> wnf_bv
     have hi : (encodeBioOnlyKeccakCmd (.sponge op i o f)).extractLsb' 3 14 = i := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro k hk
-      rw [BitVec.getLsbD_extractLsb']
-      simp [hk, hbit (3 + k) (by omega), show ¬(3 + k < 3) by omega,
-        show 3 + k < 17 by omega]
+      cases f <;> simp only [encodeBioOnlyKeccakCmd, Bool.false_eq_true, ↓reduceIte] <;> wnf_bv
     have ho : (encodeBioOnlyKeccakCmd (.sponge op i o f)).extractLsb' 17 14 = o := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro k hk
-      rw [BitVec.getLsbD_extractLsb']
-      simp [hk, hbit (17 + k) (by omega), show ¬(17 + k < 3) by omega,
-        show ¬(17 + k < 17) by omega, show 17 + k < 31 by omega]
+      cases f <;> simp only [encodeBioOnlyKeccakCmd, Bool.false_eq_true, ↓reduceIte] <;> wnf_bv
     have hf : (encodeBioOnlyKeccakCmd (.sponge op i o f)).getLsbD 31 = f := by
-      rw [hbit 31 (by decide)]
-      rfl
+      cases f <;> simp only [encodeBioOnlyKeccakCmd, Bool.false_eq_true, ↓reduceIte] <;> wnf_bv
     unfold decodeBioOnlyKeccakCmd
     rw [hop, hi, ho, hf]
     simp [h5, h7]
@@ -637,18 +509,11 @@ theorem decode_encode_bioOnlyPolyCmd (cmd : BioOnlyPolyCmd)
     (hHalt : ∀ op a, cmd = .halt op a → 9 ≤ op.toNat) :
     decodeBioOnlyPolyCmd (encodeBioOnlyPolyCmd cmd) = cmd := by
   have hOp : (encodeBioOnlyPolyCmd cmd).extractLsb' 0 4 = cmd.opcode := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, Nat.zero_add,
-      encodeBioOnlyPolyCmd]
-    rw [getLsbD_or_zext_shift _ _ 4 (by decide) i (by omega)]
-    simp [hi]
+    unfold encodeBioOnlyPolyCmd
+    wnf_bv
   have hArg : (encodeBioOnlyPolyCmd cmd).extractLsb' 4 28 = cmd.arg := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, encodeBioOnlyPolyCmd]
-    rw [getLsbD_or_zext_shift _ _ 4 (by decide) (4 + i) (by omega)]
-    simp [show ¬(4 + i < 4) by omega, show 4 + i - 4 = i by omega]
+    unfold encodeBioOnlyPolyCmd
+    wnf_bv
   unfold decodeBioOnlyPolyCmd
   rw [hOp, hArg]
   cases cmd with

@@ -56,9 +56,6 @@ private def srcOptOk : Option Reg → Bool
   | none => true
   | some r => decide (r.toNat < 16) || decide (r = .x31)
 
-private def startImm6b : MlKem1BioParam → Int64
-  | .k512 => -1384 | .k768 => -1396 | .k1024 => -1404
-
 /-- Pure (non-memory) `execBioDatapathOp` depends only on `evalRegs`, `pc32`, `op`, `sz`, `rd?`
 and never inspects `sh`, always returning `sh` unchanged in the result tuple. -/
 private theorem execBioDatapathOp_pure_indep {cid : CoreId} {sh₁ sh₂ : BioSharedState}
@@ -108,21 +105,13 @@ private theorem stepCore_pure_local_eq {cid : CoreId} {c : BioCoreState}
   rw [stepCore_eq_clean_of_wellFormed cid c sh₁ e hnt hnp hdec1 hwf,
     stepCore_eq_clean_of_wellFormed cid c sh₂ e hnt hnp hdec2 hwf]
   unfold stepCoreCleanOp
-  have hrb1 : checkArchReadBlock c sh₁ d.instr.op = none := by
+  have hrb : ∀ s : BioSharedState, checkArchReadBlock c s d.instr.op = none := fun _ => by
     unfold checkArchReadBlock
     rw [hfm, hev]
     rfl
-  have hrb2 : checkArchReadBlock c sh₂ d.instr.op = none := by
-    unfold checkArchReadBlock
-    rw [hfm, hev]
-    rfl
-  have hpf1 : popMaskedFifos sh₁ (archFifoRdMask d.instr.op) = sh₁ := by
+  have hpf : ∀ s : BioSharedState, popMaskedFifos s (archFifoRdMask d.instr.op) = s := fun s => by
     rw [hfm]
-    cases sh₁
-    rfl
-  have hpf2 : popMaskedFifos sh₂ (archFifoRdMask d.instr.op) = sh₂ := by
-    rw [hfm]
-    cases sh₂
+    cases s
     rfl
   have hevalEq : archEvalRegs cid c sh₁ e d.instr.op = archEvalRegs cid c sh₂ e d.instr.op := by
     have hstepOpt : ∀ (rf : RegFile 32) (ro : Option Reg), srcOptOk ro = true →
@@ -135,11 +124,9 @@ private theorem stepCore_pure_local_eq {cid : CoreId} {c : BioCoreState}
       cases ro with
       | none => rfl
       | some r =>
-        unfold srcOptOk at hro
-        simp only [Bool.or_eq_true, decide_eq_true_eq] at hro
+        simp only [srcOptOk, Bool.or_eq_true, decide_eq_true_eq] at hro
         rcases hro with hlt | rfl
-        · have hge : ¬ r.toNat ≥ 16 := by omega
-          simp [hge]
+        · simp [show ¬ r.toNat ≥ 16 by omega]
         · rfl
     unfold archEvalRegs
     rcases hsp : opSrcRegs d.instr.op with ⟨s1, s2⟩
@@ -153,14 +140,13 @@ private theorem stepCore_pure_local_eq {cid : CoreId} {c : BioCoreState}
       by_cases hge : r2.toNat ≥ 16
       · simp only [hge, ↓reduceIte]
         have h2 := hsrc.2
-        unfold srcOptOk at h2
-        simp only [Bool.or_eq_true, decide_eq_true_eq] at h2
+        simp only [srcOptOk, Bool.or_eq_true, decide_eq_true_eq] at h2
         rcases h2 with hlt | rfl
         · omega
         · exact congrArg (fun rf => rf.set .x31 (readBioReg cid c sh₁ e .x31)) h1
       · simp only [hge, ↓reduceIte]
         exact h1
-  rw [hrb1, hrb2, hpf1, hpf2, hevalEq]
+  rw [hrb sh₁, hrb sh₂, hpf sh₁, hpf sh₂, hevalEq]
   dsimp only
   rw [execBioDatapathOp_pure_indep (sh₁ := sh₁) (sh₂ := sh₂) hns]
   cases hex2 : execBioDatapathOp cid sh₂ (archEvalRegs cid c sh₂ e d.instr.op)
@@ -177,24 +163,19 @@ private theorem stepCore_pure_local_eq {cid : CoreId} {c : BioCoreState}
       cases t.2.1 with
       | none => exact ⟨rfl, hsh2Eq.symm ▸ himEq, hsh2Eq.symm ▸ hfEq, rfl⟩
       | some wdata =>
-        have hcw1 : checkWriteBlock sh₁ e rd = none := by
+        have hcw : ∀ s, checkWriteBlock s e rd = none := fun _ => by
           cases rd with
           | x0 | x1 | x2 | x3 | x4 | x5 | x6 | x7
           | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 => rfl
           | _ => exact absurd hrd (by decide)
-        have hcw2 : checkWriteBlock t.2.2 e rd = none := by
+        have hdw : ∀ s, applyDeviceWrite c s rd wdata =
+            (if rd = .x0 then c else { c with regs := c.regs.set rd wdata }, s) := fun s => by
           cases rd with
           | x0 | x1 | x2 | x3 | x4 | x5 | x6 | x7
           | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 => rfl
           | _ => exact absurd hrd (by decide)
         dsimp only
-        rw [hcw1, hcw2]
-        have hdw : ∀ s, applyDeviceWrite c s rd wdata =
-            (if rd = .x0 then c else { c with regs := c.regs.set rd wdata }, s) := fun s => by
-          cases rd with
-          | x0 => rfl
-          | x1 | x2 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 => rfl
-          | _ => exact absurd hrd (by decide)
+        rw [hcw sh₁, hcw t.2.2]
         dsimp only
         rw [hdw sh₁, hdw t.2.2, hsh2Eq]
         exact ⟨rfl, himEq, hfEq, rfl⟩
@@ -300,9 +281,12 @@ private theorem stepCore_k41Bio_halt_local_eq (p : MlKem1BioParam) (cid : CoreId
       cases hr2
       exact ⟨rfl, him', hf', fun _ => hnoq1⟩
     have hPureCheckAll :
-        ([0, 4, 8, 12, 16, 28, 32, 36, 40] : List Nat).all (checkPureLocal (subrStart44 p)) = true ∧
+        ([0, 4, 8, 12, 16, 28, 32, 36, 40] : List Nat).all
+          (fun off => decide (off % 2 = 0 ∧ off + 4 ≤ 44) && checkPureLocal (subrStart44 p) off) =
+          true ∧
         ([2, 4, 10, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56] : List Nat).all
-          (checkPureLocal (subrCmdLoop64 p cid)) = true :=
+          (fun off => decide (off % 2 = 0 ∧ off + 4 ≤ 64) &&
+            checkPureLocal (subrCmdLoop64 p cid) off) = true :=
       ⟨by cases p <;> decide,
        by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide⟩
     have hPureDispatch : ∀ {subr : ByteArray} {subrBase : BitVec 32} {off : Nat},
@@ -338,8 +322,7 @@ private theorem stepCore_k41Bio_halt_local_eq (p : MlKem1BioParam) (cid : CoreId
         (hpcEq.symm ▸ hdec) hdec2 himEq hfEq hchk.1.1.1.1.1.1 hchk.1.1.1.1.1.2
         hchk.1.1.1.1.2 hns hrd ⟨hchk.1.2, hchk.2⟩
       exact ⟨hMain.1, hMain.2.1, hMain.2.2.1, fun hq => by
-        unfold NoQuantumAccess isWaitingQuantum at hq ⊢
-        rwa [hZero.2.2.2]⟩
+        unfold NoQuantumAccess isWaitingQuantum at hq ⊢; rwa [hZero.2.2.2]⟩
     have hSwAgree : ∀ {subr : ByteArray} {subrBase : BitVec 32} {off : Nat} {rs2 : Reg}
         {imm : Int64} {sz : Nat},
         SubImageAt (bioCryptoImageBytes (k41BioImg p cid)) subr 0#32 subrBase →
@@ -365,8 +348,6 @@ private theorem stepCore_k41Bio_halt_local_eq (p : MlKem1BioParam) (cid : CoreId
       have hio2 := coreIoExec_sw_local (c := c) (sh := sh₂) clk hnt hnp
         hd2 hw' hg' ho' (by decide) hrs2 (hspEq.symm ▸ ⟨hal, hlt⟩)
       exact hRunOne hio1 hio2 (by simp [Vec4.get_set_same, himEq]) hfEq
-    simp only [k41BioHaltFullPcs, k41BioProloguePcs, k41BioDispatchHaltPcs, k41BioDispatchFoPcs,
-      List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hpc
     have hszS : (subrStart44 p).size = 44 := by cases p <;> rfl
     have hszC : (subrCmdLoop64 p cid).size = 64 := by cases p <;> rfl
     have hbEv : (k41BioLayout p).cmdLoopPc.toNat % 2 = 0 := by cases p <;> decide
@@ -374,139 +355,101 @@ private theorem stepCore_k41Bio_halt_local_eq (p : MlKem1BioParam) (cid : CoreId
       rw [hszS]
       decide
     have hFitC : (k41BioLayout p).cmdLoopPc.toNat + (subrCmdLoop64 p cid).size ≤ 0x1000 := by
-      rw [hszC]
-      cases p <;> decide
-    have hPureS : ∀ (off : Nat), off % 2 = 0 → off + 4 ≤ 44 → c.pc = BitVec.ofNat 32 off →
-        off ∈ ([0, 4, 8, 12, 16, 28, 32, 36, 40] : List Nat) →
-        (stepCore cid c sh₁ e).1 = (stepCore cid c sh₂ e).1 ∧
-        (stepCore cid c sh₁ e).2.1.imems.get cid = (stepCore cid c sh₂ e).2.1.imems.get cid ∧
-        (stepCore cid c sh₁ e).2.1.fifos.get cid = (stepCore cid c sh₂ e).2.1.fifos.get cid ∧
-        (NoQuantumAccess cid c sh₂ → NoQuantumAccess cid c sh₁) := fun off hev hle hpcEq hm =>
-      hPureDispatch hSubS (off := off) (by simpa using hev) (by omega) hFitS
-        (by simpa using hpcEq) (List.all_eq_true.mp hPureCheckAll.1 off hm)
-    have hPureC : ∀ (off : Nat), off % 2 = 0 → off + 4 ≤ 64 →
-        c.pc = (k41BioLayout p).cmdLoopPc + BitVec.ofNat 32 off →
-        off ∈ ([2, 4, 10, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56] : List Nat) →
-        (stepCore cid c sh₁ e).1 = (stepCore cid c sh₂ e).1 ∧
-        (stepCore cid c sh₁ e).2.1.imems.get cid = (stepCore cid c sh₂ e).2.1.imems.get cid ∧
-        (stepCore cid c sh₁ e).2.1.fifos.get cid = (stepCore cid c sh₂ e).2.1.fifos.get cid ∧
-        (NoQuantumAccess cid c sh₂ → NoQuantumAccess cid c sh₁) := fun off hev hle hpcEq hm =>
-      hPureDispatch hSubC (off := off) (by omega) (by omega) hFitC hpcEq
-        (List.all_eq_true.mp hPureCheckAll.2 off hm)
-    rcases hpc with h | h | h | h | h | h | h | h | h | h | h | h |
-      h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
-    · exact hPureS 0 (by decide) (by decide) h (by decide)
-    · exact hPureS 4 (by decide) (by decide) h (by decide)
-    · exact hPureS 8 (by decide) (by decide) h (by decide)
-    · exact hPureS 12 (by decide) (by decide) h (by decide)
-    · exact hPureS 16 (by decide) (by decide) h (by decide)
-    · exact hPureS 32 (by decide) (by decide) h (by decide)
-    · exact hPureS 36 (by decide) (by decide) h (by decide)
-    · exact hPureS 40 (by decide) (by decide) h (by decide)
-    · obtain ⟨d', hd1, ho', _, hw', hg'⟩ := decode_of_checkSubInstr him₁ hSubS (off := 20)
-        (by decide) (by omega) hFitS
-        (by cases p <;> decide :
-          checkSubInstr (subrStart44 p) 20 (.LW .x11 ⟨.x14, .int64 (-24)⟩) 4 = true)
-      have hd2 : bioDecode (bioFetchHalf cid sh₂ (c.pc &&& ~~~1#32))
-          (bioFetchWord32 cid sh₂ (c.pc &&& ~~~1#32)) = some d' := by
-        rw [← hfh, ← hfw, h]
-        simpa using hd1
-      have haOk : (c.regs.get .x14 + (-24 : Int64).toBitVec.setWidth 32).toNat % 4 = 0 ∧
-          (c.regs.get .x14 + (-24 : Int64).toBitVec.setWidth 32).toNat < 0x1000 := by
-        rw [hx14 h]
-        cases p <;> decide
-      have hd1' : bioDecode (bioFetchHalf cid sh₁ (c.pc &&& ~~~1#32))
-          (bioFetchWord32 cid sh₁ (c.pc &&& ~~~1#32)) = some d' := by
-        rw [h]
-        simpa using hd1
-      have hio1 := coreIoExec_lw_local (c := c) (sh := sh₁) clk hnt hnp
-        hd1' hw' hg' ho' (by decide) (by decide) (by decide) haOk
-      have hio2 := coreIoExec_lw_local (c := c) (sh := sh₂) clk hnt hnp
-        hd2 hw' hg' ho' (by decide) (by decide) (by decide) haOk
-      rw [himEq] at hio1
-      exact hRunOne hio1 hio2 himEq hfEq
-    · exact hSwAgree hSubS (off := 24) (rs2 := .x11) (imm := 32) (sz := 2)
-        (by decide) (by omega) hFitS (by simpa using h)
-        (hsp (.inl h)) (by cases p <;> decide) (by decide) (by decide) (by decide)
-    · exact hSwAgree hSubS (off := 26) (rs2 := .x0) (imm := 8) (sz := 2)
-        (by decide) (by omega) hFitS (by simpa using h)
-        (hsp (.inr (.inl h))) (by cases p <;> decide) (by decide) (by decide) (by decide)
-    · exact hPureS 28 (by decide) (by decide) h (by decide)
-    · obtain ⟨d', hd1, ho', _, hw', hg'⟩ := decode_of_checkSubInstr him₁ hSubC (off := 0)
-        (by omega) (by omega) hFitC
-        (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide :
-          checkSubInstr (subrCmdLoop64 p cid) 0 (.ADD .x10 .x0 (fifoReg cid)) 2 = true)
-      have hd2 : bioDecode (bioFetchHalf cid sh₂ (c.pc &&& ~~~1#32))
-          (bioFetchWord32 cid sh₂ (c.pc &&& ~~~1#32)) = some d' := by
-        rw [← hfh, ← hfw, h]
-        simpa using hd1
-      have hd1' : bioDecode (bioFetchHalf cid sh₁ (c.pc &&& ~~~1#32))
-          (bioFetchWord32 cid sh₁ (c.pc &&& ~~~1#32)) = some d' := by
-        rw [h]
-        simpa using hd1
-      cases hfe : (sh₁.fifos.get cid).entries with
-      | nil =>
-        have hfe2 : (sh₂.fifos.get cid).entries = [] := hfEq ▸ hfe
-        have hfm : archFifoRdMask (.ADD .x10 .x0 (fifoReg cid)) = 1#4 <<< cid.val := by
-          rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> rfl
-        have hst1 : ∀ e', stepCore cid c sh₁ e' = (c, sh₁, .blocked (.fifoEmpty cid)) :=
-          fun e' => by
-            rw [stepCore_eq_clean_of_wellFormed cid c sh₁ e' hnt hnp hd1' hw', ho']
-            unfold stepCoreCleanOp checkArchReadBlock
-            rw [hfm]
-            have hr : (sh₁.fifos.get cid).readable = false := by simp [BioFifo.readable, hfe]
-            rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;>
-              simp [firstEmptyFifo, hr, show (3 : Fin 4).val = 3 from rfl]
-        have hst2 : stepCore cid c sh₂ e = (c, sh₂, .blocked (.fifoEmpty cid)) := by
-          rw [stepCore_eq_clean_of_wellFormed cid c sh₂ e hnt hnp hd2 hw', ho']
-          unfold stepCoreCleanOp checkArchReadBlock
-          rw [hfm]
-          have hr : (sh₂.fifos.get cid).readable = false := by simp [BioFifo.readable, hfe2]
-          rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;>
-            simp [firstEmptyFifo, hr, show (3 : Fin 4).val = 3 from rfl]
-        rw [hst1 e, hst2]
-        exact ⟨rfl, himEq, hfEq, fun _ => by
-          unfold NoQuantumAccess isWaitingQuantum
-          rw [hst1]⟩
-      | cons v rest =>
-        have hfe2 : (sh₂.fifos.get cid).entries = v :: rest := hfEq ▸ hfe
-        have hio1 := coreIoExec_cmv_fifoPop (c := c) (sh := sh₁) (fid := cid) (rd := .x10)
-          clk hnt hnp hd1' hw' hg' ho' (by decide) (by decide) hfe
-        have hio2 := coreIoExec_cmv_fifoPop (c := c) (sh := sh₂) (fid := cid) (rd := .x10)
-          clk hnt hnp hd2 hw' hg' ho' (by decide) (by decide) hfe2
-        exact hRunOne hio1 hio2 himEq (by simp [Vec4.get_set_same, hfEq])
-    · exact hPureC 2 (by decide) (by decide) h (by decide)
-    · exact hPureC 4 (by decide) (by decide) h (by decide)
-    · exact hSwAgree hSubC (off := 8) (rs2 := .x11) (imm := 0) (sz := 2)
-        (by omega) (by omega) hFitC h (hsp (.inr (.inr (.inl h))))
-        (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-        (by decide) (by decide) (by decide)
-    · exact hPureC 10 (by decide) (by decide) h (by decide)
-    · exact hSwAgree hSubC (off := 12) (rs2 := .x10) (imm := 4) (sz := 2)
-        (by omega) (by omega) hFitC h (hsp (.inr (.inr (.inr h))))
-        (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
-        (by decide) (by decide) (by decide)
-    · exact hPureC 14 (by decide) (by decide) h (by decide)
-    · exact hPureC 16 (by decide) (by decide) h (by decide)
-    · exact hPureC 18 (by decide) (by decide) h (by decide)
-    · exact hPureC 20 (by decide) (by decide) h (by decide)
-    · exact hPureC 24 (by decide) (by decide) h (by decide)
-    · exact hPureC 28 (by decide) (by decide) h (by decide)
-    · exact hPureC 32 (by decide) (by decide) h (by decide)
-    · exact hPureC 36 (by decide) (by decide) h (by decide)
-    · exact hPureC 40 (by decide) (by decide) h (by decide)
-    · exact hPureC 44 (by decide) (by decide) h (by decide)
-    · exact hPureC 48 (by decide) (by decide) h (by decide)
-    · exact hPureC 52 (by decide) (by decide) h (by decide)
-    · exact hPureC 56 (by decide) (by decide) h (by decide)
-    · -- cmdLoopPc + 60: impossible since `bioDecode = none` contradicted `hdec : ... = some d`!
-      have hNoneSub : bioDecode (readU16LE (subrCmdLoop64 p cid) 60)
+      rw [hszC]; cases p <;> decide
+    rcases k41BioHaltFullPcs_cases hpc with ⟨off, hoff, h⟩ | ⟨off, hoff, h⟩ | h
+    · by_cases h20 : off = 20
+      · subst h20
+        obtain ⟨d', hd1, ho', _, hw', hg'⟩ := decode_of_checkSubInstr him₁ hSubS (off := 20)
+          (by decide) (by omega) hFitS
+          (by cases p <;> decide :
+            checkSubInstr (subrStart44 p) 20 (.LW .x11 ⟨.x14, .int64 (-24)⟩) 4 = true)
+        have hd2 : bioDecode (bioFetchHalf cid sh₂ (c.pc &&& ~~~1#32))
+            (bioFetchWord32 cid sh₂ (c.pc &&& ~~~1#32)) = some d' := by
+          rw [← hfh, ← hfw, h]
+          simpa using hd1
+        have haOk : (c.regs.get .x14 + (-24 : Int64).toBitVec.setWidth 32).toNat % 4 = 0 ∧
+            (c.regs.get .x14 + (-24 : Int64).toBitVec.setWidth 32).toNat < 0x1000 := by
+          rw [hx14 h]; cases p <;> decide
+        have hd1' : bioDecode (bioFetchHalf cid sh₁ (c.pc &&& ~~~1#32))
+            (bioFetchWord32 cid sh₁ (c.pc &&& ~~~1#32)) = some d' := by
+              rw [h]
+              simpa using hd1
+        have hio1 := coreIoExec_lw_local (c := c) (sh := sh₁) clk hnt hnp
+          hd1' hw' hg' ho' (by decide) (by decide) (by decide) haOk
+        have hio2 := coreIoExec_lw_local (c := c) (sh := sh₂) clk hnt hnp
+          hd2 hw' hg' ho' (by decide) (by decide) (by decide) haOk
+        rw [himEq] at hio1
+        exact hRunOne hio1 hio2 himEq hfEq
+      · by_cases h24 : off = 24
+        · subst h24
+          exact hSwAgree hSubS (off := 24) (rs2 := .x11) (imm := 32) (sz := 2)
+            (by decide) (by omega) hFitS (by simpa using h)
+            (hsp (.inl h)) (by cases p <;> decide) (by decide) (by decide) (by decide)
+        · by_cases h26 : off = 26
+          · subst h26
+            exact hSwAgree hSubS (off := 26) (rs2 := .x0) (imm := 8) (sz := 2)
+              (by decide) (by omega) hFitS (by simpa using h)
+              (hsp (.inr (.inl h))) (by cases p <;> decide) (by decide) (by decide) (by decide)
+          · have hm : off ∈ ([0, 4, 8, 12, 16, 28, 32, 36, 40] : List Nat) := by
+              simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff ⊢
+              omega
+            have hc := List.all_eq_true.mp hPureCheckAll.1 off hm
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+            exact hPureDispatch hSubS (by simpa using hc.1.1) (by omega) hFitS
+              (by simpa using h) hc.2
+    · by_cases h0 : off = 0
+      · subst h0
+        obtain ⟨d', hd1, ho', _, hw', hg'⟩ := decode_of_checkSubInstr him₁ hSubC (off := 0)
+          (by omega) (by omega) hFitC
+          (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide :
+            checkSubInstr (subrCmdLoop64 p cid) 0 (.ADD .x10 .x0 (fifoReg cid)) 2 = true)
+        have hd2 : bioDecode (bioFetchHalf cid sh₂ (c.pc &&& ~~~1#32))
+            (bioFetchWord32 cid sh₂ (c.pc &&& ~~~1#32)) = some d' := by
+          rw [← hfh, ← hfw, h]
+          exact hd1
+        have hd1' : bioDecode (bioFetchHalf cid sh₁ (c.pc &&& ~~~1#32))
+            (bioFetchWord32 cid sh₁ (c.pc &&& ~~~1#32)) = some d' := by
+              rw [h]
+              exact hd1
+        cases hfe : (sh₁.fifos.get cid).entries with
+        | nil =>
+          have hst1 : ∀ e', stepCore cid c sh₁ e' = (c, sh₁, .blocked (.fifoEmpty cid)) :=
+            fun e' => stepCore_cmv_fifoPop_blocked e' hnt hnp hd1' hw' ho' hfe
+          have hst2 := stepCore_cmv_fifoPop_blocked e hnt hnp hd2 hw' ho' (hfEq ▸ hfe)
+          rw [hst1 e, hst2]
+          exact ⟨rfl, himEq, hfEq, fun _ => by unfold NoQuantumAccess isWaitingQuantum; rw [hst1]⟩
+        | cons v rest =>
+          have hfe2 : (sh₂.fifos.get cid).entries = v :: rest := hfEq ▸ hfe
+          have hio1 := coreIoExec_cmv_fifoPop (c := c) (sh := sh₁) (fid := cid) (rd := .x10)
+            clk hnt hnp hd1' hw' hg' ho' (by decide) (by decide) hfe
+          have hio2 := coreIoExec_cmv_fifoPop (c := c) (sh := sh₂) (fid := cid) (rd := .x10)
+            clk hnt hnp hd2 hw' hg' ho' (by decide) (by decide) hfe2
+          exact hRunOne hio1 hio2 himEq (by simp [Vec4.get_set_same, hfEq])
+      · by_cases h8 : off = 8
+        · subst h8
+          exact hSwAgree hSubC (off := 8) (rs2 := .x11) (imm := 0) (sz := 2)
+            (by omega) (by omega) hFitC h (hsp (.inr (.inr (.inl h))))
+            (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
+            (by decide) (by decide) (by decide)
+        · by_cases h12 : off = 12
+          · subst h12
+            exact hSwAgree hSubC (off := 12) (rs2 := .x10) (imm := 4) (sz := 2)
+              (by omega) (by omega) hFitC h (hsp (.inr (.inr (.inr h))))
+              (by cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide)
+              (by decide) (by decide) (by decide)
+          · have hm : off ∈ ([2, 4, 10, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56] :
+                List Nat) := by
+              simp only [List.mem_cons, List.not_mem_nil, or_false] at hoff ⊢
+              omega
+            have hc := List.all_eq_true.mp hPureCheckAll.2 off hm
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+            exact hPureDispatch hSubC (by omega) (by omega) hFitC h hc.2
+    · have hNoneSub : bioDecode (readU16LE (subrCmdLoop64 p cid) 60)
           (readU16LE (subrCmdLoop64 p cid) (60 + 2) ++
             readU16LE (subrCmdLoop64 p cid) 60) = none := by
         cases p <;> rcases coreId_four_cases cid with rfl | rfl | rfl | rfl <;> decide
       have hNone := (bioDecode_of_sub him₁ hSubC 60 (by omega) (by omega) hFitC).trans hNoneSub
-      rw [h] at hdec
-      rw [hNone] at hdec
+      rw [h, hNone] at hdec
       cases hdec
 
 /-- Helper: at step `k = 8` (`pc = 0x0014`) of `k41Bio_halt_full_exec`, `x14 = twTablePc`. -/
@@ -516,129 +459,10 @@ private theorem k41Bio_halt_step8_x14 (p : MlKem1BioParam) (cid : CoreId) (_flag
     (him : ImemMatchesImage (sh₀.imems.get cid) (k41BioImg p cid)) :
     (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs (clks.take 8))).1.regs.get .x14 =
       (k41BioLayout p).twTablePc := by
-  match clks, hclks with
-  | k0 :: k1 :: k2 :: k3 :: k4 :: k5 :: k6 :: k7 :: _, _ =>
-    have hSubS := (k41Bio_driver_subimages p cid).1
-    have hszS : (subrStart44 p).size = 44 := by cases p <;> rfl
-    have hFitS : (0#32 : BitVec 32).toNat + (subrStart44 p).size ≤ 0x1000 := by
-      rw [hszS]
-      decide
-    have ha0 : (0#32 : BitVec 32) + BitVec.ofNat 32 0 = 0x0000#32 := by decide
-    have ha4 : (0#32 : BitVec 32) + BitVec.ofNat 32 4 = 0x0004#32 := by decide
-    have ha8 : (0#32 : BitVec 32) + BitVec.ofNat 32 8 = 0x0008#32 := by decide
-    have ha12 : (0#32 : BitVec 32) + BitVec.ofNat 32 12 = 0x000c#32 := by decide
-    have ha16 : (0#32 : BitVec 32) + BitVec.ofNat 32 16 = 0x0010#32 := by decide
-    have ha32 : (0#32 : BitVec 32) + BitVec.ofNat 32 32 = 0x0020#32 := by decide
-    have ha36 : (0#32 : BitVec 32) + BitVec.ofNat 32 36 = 0x0024#32 := by decide
-    have ha40 : (0#32 : BitVec 32) + BitVec.ofNat 32 40 = 0x0028#32 := by decide
-    obtain ⟨d0, hd0, ho0, hs0, hw0, hg0⟩ := decode_of_checkSubInstr him hSubS (off := 0)
-      (by decide) (by omega) hFitS
-      (by cases p <;> decide : checkSubInstr (subrStart44 p) 0 (.LUI .x2 (.int64 1)) 4 = true)
-    rw [ha0] at hd0
-    have h0 := step_lui (c := c₀) (sh := sh₀) k0 hnt hnp (hpc.symm ▸ hd0)
-      hw0 hg0 ho0 (by decide) (by decide)
-    let c1 : BioCoreState := { c₀ with pc := 0x0004#32, regs := c₀.regs.set .x2 0x1000#32 }
-    have h0' : CoreIoExec cid c₀ sh₀ [k0] c1 sh₀ [] [0x0000#32] := by
-      rw [hpc, hs0, show ((0#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x0004#32 by decide,
-        show ((1 : Int64).toBitVec.setWidth 32 <<< 12) = 0x1000#32 by decide] at h0
-      exact h0
-    obtain ⟨d1, hd1, ho1, hs1, hw1, hg1⟩ := decode_of_checkSubInstr him hSubS (off := 4)
-      (by decide) (by omega) hFitS
-      (by cases p <;> decide :
-        checkSubInstr (subrStart44 p) 4 (.ADDI .x2 .x2 (.int64 (-1072))) 4 = true)
-    rw [ha4] at hd1
-    have h1 := step_alu1 (c := c1) (sh := sh₀) (rd := .x2) (rs := .x2)
-      (f := fun x => x + (-1072 : Int64).toBitVec.setWidth 32) k1 hnt hnp hd1 hw1 hg1
-      (by decide) (by decide) (by decide) (.inl ⟨-1072, ho1, rfl⟩)
-    let c2 : BioCoreState := { c1 with pc := 0x0008#32, regs := c1.regs.set .x2 k41BioSpBase }
-    have h1' : CoreIoExec cid c1 sh₀ [k1] c2 sh₀ [] [0x0004#32] := by
-      rw [hs1, show c1.pc = 0x0004#32 from rfl,
-        show ((0x0004#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x0008#32 by decide,
-        show c1.regs.get .x2 = 0x1000#32 from rfl,
-        show (0x1000#32 : BitVec 32) + (-1072 : Int64).toBitVec.setWidth 32 = k41BioSpBase
-          by decide] at h1
-      exact h1
-    obtain ⟨d2, hd2, ho2, hs2, hw2, hg2⟩ := decode_of_checkSubInstr him hSubS (off := 8)
-      (by decide) (by omega) hFitS
-      (by cases p <;> decide : checkSubInstr (subrStart44 p) 8 (.LUI .x3 (.int64 1)) 4 = true)
-    rw [ha8] at hd2
-    have h2 := step_lui (c := c2) (sh := sh₀) k2 hnt hnp hd2 hw2 hg2 ho2 (by decide) (by decide)
-    let c3 : BioCoreState := { c2 with pc := 0x000c#32, regs := c2.regs.set .x3 0x1000#32 }
-    have h2' : CoreIoExec cid c2 sh₀ [k2] c3 sh₀ [] [0x0008#32] := by
-      rw [hs2, show c2.pc = 0x0008#32 from rfl,
-        show ((0x0008#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x000c#32 by decide,
-        show ((1 : Int64).toBitVec.setWidth 32 <<< 12) = 0x1000#32 by decide] at h2
-      exact h2
-    obtain ⟨d3, hd3, ho3, hs3, hw3, hg3⟩ := decode_of_checkSubInstr him hSubS (off := 12)
-      (by decide) (by omega) hFitS
-      (by cases p <;> decide :
-        checkSubInstr (subrStart44 p) 12 (.ADDI .x3 .x3 (.int64 (-767))) 4 = true)
-    rw [ha12] at hd3
-    have h3 := step_alu1 (c := c3) (sh := sh₀) (rd := .x3) (rs := .x3)
-      (f := fun x => x + (-767 : Int64).toBitVec.setWidth 32) k3 hnt hnp hd3 hw3 hg3
-      (by decide) (by decide) (by decide) (.inl ⟨-767, ho3, rfl⟩)
-    let c4 : BioCoreState := { c3 with pc := 0x0010#32, regs := c3.regs.set .x3 k41BioQ32 }
-    have h3' : CoreIoExec cid c3 sh₀ [k3] c4 sh₀ [] [0x000c#32] := by
-      rw [hs3, show c3.pc = 0x000c#32 from rfl,
-        show ((0x000c#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x0010#32 by decide,
-        show c3.regs.get .x3 = 0x1000#32 from rfl,
-        show (0x1000#32 : BitVec 32) + (-767 : Int64).toBitVec.setWidth 32 = k41BioQ32
-          by decide] at h3
-      exact h3
-    obtain ⟨d4, hd4, ho4, hs4, hw4, hg4⟩ := decode_of_checkSubInstr him hSubS (off := 16)
-      (by decide) (by omega) hFitS
-      (by cases p <;> decide : checkSubInstr (subrStart44 p) 16 (.JAL .x1 (.int64 16)) 4 = true)
-    rw [ha16] at hd4
-    have h4 := step_jal (c := c4) (sh := sh₀) k4 hnt hnp hd4 hw4 hg4 ho4 (by decide)
-    let c5 : BioCoreState := { c4 with pc := 0x0020#32, regs := c4.regs.set .x1 0x0014#32 }
-    have h4' : CoreIoExec cid c4 sh₀ [k4] c5 sh₀ [] [0x0010#32] := by
-      rw [hs4, show c4.pc = 0x0010#32 from rfl,
-        show ((0x0010#32 &&& ~~~1#32) + (16 : Int64).toBitVec.setWidth 32) &&& ~~~1#32 = 0x0020#32
-          by decide,
-        show (0x0010#32 &&& ~~~1#32) + BitVec.ofNat 32 4 = 0x0014#32 by decide] at h4
-      exact h4
-    obtain ⟨d5, hd5, ho5, hs5, hw5, hg5⟩ := decode_of_checkSubInstr him hSubS (off := 32)
-      (by decide) (by omega) hFitS
-      (by cases p <;> decide : checkSubInstr (subrStart44 p) 32 (.AUIPC .x14 (.int64 1)) 4 = true)
-    rw [ha32] at hd5
-    have h5 := step_auipc (c := c5) (sh := sh₀) k5 hnt hnp hd5 hw5 hg5 ho5 (by decide) (by decide)
-    let c6 : BioCoreState := { c5 with pc := 0x0024#32, regs := c5.regs.set .x14 0x1020#32 }
-    have h5' : CoreIoExec cid c5 sh₀ [k5] c6 sh₀ [] [0x0020#32] := by
-      rw [hs5, show c5.pc = 0x0020#32 from rfl,
-        show ((0x0020#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x0024#32 by decide,
-        show (0x0020#32 &&& ~~~1#32) + ((1 : Int64).toBitVec.setWidth 32 <<< 12) = 0x1020#32
-          by decide] at h5
-      exact h5
-    obtain ⟨d6, hd6, ho6, hs6, hw6, hg6⟩ := decode_of_checkSubInstr him hSubS (off := 36)
-      (by decide) (by omega) hFitS
-      (by cases p <;> decide :
-        checkSubInstr (subrStart44 p) 36 (.ADDI .x14 .x14 (.int64 (startImm6b p))) 4 = true)
-    rw [ha36] at hd6
-    have htwEq : (0x1020#32 : BitVec 32) + (startImm6b p).toBitVec.setWidth 32 =
-        (k41BioLayout p).twTablePc := by cases p <;> decide
-    have h6 := step_alu1 (c := c6) (sh := sh₀) (rd := .x14) (rs := .x14)
-      (f := fun x => x + (startImm6b p).toBitVec.setWidth 32) k6 hnt hnp hd6 hw6 hg6
-      (by decide) (by decide) (by decide) (.inl ⟨startImm6b p, ho6, rfl⟩)
-    let c7 : BioCoreState :=
-      { c6 with pc := 0x0028#32, regs := c6.regs.set .x14 (k41BioLayout p).twTablePc }
-    have h6' : CoreIoExec cid c6 sh₀ [k6] c7 sh₀ [] [0x0024#32] := by
-      rw [hs6, show c6.pc = 0x0024#32 from rfl,
-        show ((0x0024#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x0028#32 by decide,
-        show c6.regs.get .x14 = 0x1020#32 from rfl, htwEq] at h6
-      exact h6
-    obtain ⟨d7, hd7, ho7, _, hw7, hg7⟩ := decode_of_checkSubInstr him hSubS (off := 40)
-      (by decide) (by omega) hFitS
-      (by cases p <;> decide : checkSubInstr (subrStart44 p) 40 (.JALR .x0 .x1 (.int64 0)) 4 = true)
-    rw [ha40] at hd7
-    have h7 := step_jalr_ra (c := c7) (sh := sh₀) k7 hnt hnp hd7 hw7 hg7 ho7
-    have hAll :=
-      h0'.trans (h1'.trans (h2'.trans (h3'.trans (h4'.trans (h5'.trans (h6'.trans h7))))))
-    have hrun := hAll.run_eq
-    simp only [List.cons_append, List.nil_append] at hrun
-    change (bioCoreSteps cid c₀ sh₀ (nonQuantumEnvs [k0, k1, k2, k3, k4, k5, k6, k7])).1.regs.get
-        .x14 = _
-    rw [hrun]
-    rfl
+  obtain ⟨c8, hPre, _, _, _, _, _, _, hx14⟩ :=
+    k41Bio_prologue_prefix8 p cid c₀ sh₀ (clks.take 8) (by simp [hclks]) hnt hnp hpc him
+  rw [hPre.run_eq]
+  exact hx14
 
 /-- Single-lane prefix invariant for the 32-step `k4_1bio` halt execution. -/
 def K41BioHaltLaneInv (p : MlKem1BioParam) (cid : CoreId) (flags : BitVec 24)
@@ -704,16 +528,9 @@ theorem k41Bio_halt_lane_step (p : MlKem1BioParam) (cid : CoreId) (flags : BitVe
     have himSh : ImemMatchesImage (sh.imems.get cid) (k41BioImg p cid) := by
       rw [himEq]
       exact hPrefK.2.1
-    have hIdxOf : ∀ (pc0 : BitVec 32) (j : Nat),
-        (List.range 32).all (fun i =>
-          decide ((k41BioHaltFullPcs p).getD i 0#32 = pc0) == decide (i = j)) = true →
-        c.pc = pc0 → k = j := fun pc0 j hall heq => by
-      rw [hpcK] at heq
-      have h := beq_iff_eq.mp (List.all_eq_true.mp hall k (List.mem_range.mpr hlt))
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hkLtP] at h
-      simpa [heq] using congrArg (· = true) h
     have hsp1 : c.pc = 0x0004#32 → c.regs.get .sp = 0x1000#32 := fun h4 => by
-      have hk1 := hIdxOf 0x0004#32 1 (by cases p <;> decide) h4
+      have hk1 := (k41BioHaltFullPcs_idx_iff p 0x0004#32 1 k hlt (by cases p <;> decide)).mp
+        (hpcK.symm.trans h4)
       rw [hcEq]
       exact hPrefK.2.2.2.1 hk1
     have hsp2 : c.pc ≠ 0x0000#32 → c.pc ≠ 0x0004#32 → c.regs.get .sp = k41BioSpBase :=
@@ -728,7 +545,8 @@ theorem k41Bio_halt_lane_step (p : MlKem1BioParam) (cid : CoreId) (flags : BitVe
             · exact h0 hpcK
             · exact h4 hpcK)
     have hx14 : c.pc = 0x0014#32 → c.regs.get .x14 = (k41BioLayout p).twTablePc := fun h14 => by
-      have hk8 := hIdxOf 0x0014#32 8 (by cases p <;> decide) h14
+      have hk8 := (k41BioHaltFullPcs_idx_iff p 0x0014#32 8 k hlt (by cases p <;> decide)).mp
+        (hpcK.symm.trans h14)
       subst hk8
       have h8 := k41Bio_halt_step8_x14 p cid flags c₀ sh₀ full hfullL hR0.2.1 hR0.2.2.1 hR0.1 him₀
       rwa [htkK, ← hcEq] at h8
