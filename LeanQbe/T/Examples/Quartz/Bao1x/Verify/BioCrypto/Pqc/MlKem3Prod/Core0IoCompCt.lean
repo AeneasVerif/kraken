@@ -9,9 +9,6 @@ import Kraken.RISCV.Regs
 
 /-!
 # Core 0 `.L_comp_pack` Pure Math & CT Slice Proofs (`MlKem3Prod.Core0IoCompCt`)
-
-Pure FIPS 203 `Compress_d` arithmetic, bit-stream specification, pure-slice certificates, and
-`CtProfile.bao1x` `byteStepCT` proofs for `.L_comp_pack` (`0x614..0x6b0`).
 -/
 
 set_option autoImplicit false
@@ -30,6 +27,26 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
 @[expose] public section
 
+local macro "rf_simp" : tactic =>
+  `(tactic| simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
+    not_false_eq_true])
+
+local macro "rf_pres_nat" : tactic =>
+  `(tactic| (
+    intro r hr
+    cases r <;> first
+      | exact absurd (by decide) hr
+      | (simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]; try rfl)))
+
+local macro "rf_pres_chain " hpr:ident : tactic =>
+  `(tactic| (
+    intro r hr
+    cases r <;> first
+      | exact absurd (by decide) hr
+      | (rw [$hpr _ (by decide)]
+         simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]
+         try rfl)))
+
 /-! ## 1. Pure Arithmetic & Bit-Stream Specs for `.L_comp_pack` -/
 
 /-- Pure 1-coefficient compression matching `0x630..0x65c` of `.L_comp_pack`. -/
@@ -37,17 +54,15 @@ def compLaneStep (d : Nat) (c : BitVec 16) : BitVec 32 :=
   let v := rvMulhu ((c.zeroExtend 32 <<< d) + 1664#32) c0ZOne
   if d = 10 then v &&& 1023#32 else v &&& 15#32
 
-/-- Exact FIPS 203 `Compress_d` soundness of `compLaneStep` for `d ∈ {4, 10}` and canonical
-`c < Q`. -/
+/-- Exact FIPS 203 `Compress_d` soundness of `compLaneStep` for `d ∈ {4, 10}` and `c < Q`. -/
 theorem compLaneStep_sound (d : Nat) (c : BitVec 16) (hd : d = 4 ∨ d = 10) (hc : c.toNat < mlkemQ) :
     (compLaneStep d c).toNat = compress d c.toNat := by
   have hdMem : d ∈ [1, 4, 5, 10, 11] := by rcases hd with rfl | rfl <;> simp
   rw [← compressShiftMul_eq d c.toNat hdMem hc]
   unfold compLaneStep compressShiftMul mlkemMComp mlkemHalfQ
   have hze : (c.zeroExtend 32).toNat = c.toNat := by
-    have h16 := c.isLt
-    simp only [BitVec.zeroExtend, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (by omega : c.toNat < 2 ^ 32)]
+    have := c.isLt
+    simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : c.toNat < 2 ^ 32)]
   have hmul : (rvMulhu ((c.zeroExtend 32 <<< d) + 1664#32) c0ZOne).toNat =
       ((c.toNat * 2 ^ d + 1664) * 1290168) / 2 ^ 32 := by
     unfold rvMulhu
@@ -55,37 +70,32 @@ theorem compLaneStep_sound (d : Nat) (c : BitVec 16) (hd : d = 4 ∨ d = 10) (hc
     have hsh : ((c.zeroExtend 32 <<< d) + 1664#32).toNat = c.toNat * 2 ^ d + 1664 := by
       rw [BitVec.toNat_add, BitVec.toNat_shiftLeft, hze, Nat.shiftLeft_eq,
         show (1664#32 : BitVec 32).toNat = 1664 from rfl]
-      rcases hd with rfl | rfl
-      · rw [Nat.mod_eq_of_lt (by omega : c.toNat * 2 ^ 4 < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : c.toNat * 2 ^ 4 + 1664 < 2 ^ 32)]
-      · rw [Nat.mod_eq_of_lt (by omega : c.toNat * 2 ^ 10 < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : c.toNat * 2 ^ 10 + 1664 < 2 ^ 32)]
+      rcases hd with rfl | rfl <;>
+        rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     have hz : c0ZOne.toNat = 1290168 := by decide
-    have ha32 : c.toNat * 2 ^ d + 1664 < 2 ^ 32 := by rcases hd with rfl | rfl <;> omega
-    have hb32 : 1290168 < 2 ^ 32 := by decide
+    have h2d : 2 ^ d ≤ 1024 := by rcases hd with rfl | rfl <;> decide
+    have hmulLe : c.toNat * 2 ^ d ≤ 3328 * 1024 := Nat.mul_le_mul (by omega) h2d
+    have ha32 : c.toNat * 2 ^ d + 1664 < 2 ^ 32 := by omega
     have h264 : (2 : Nat) ^ 32 * 2 ^ 32 = 2 ^ 64 := by rw [← Nat.pow_add]
-    have hfit : (c.toNat * 2 ^ d + 1664) * 1290168 < 2 ^ 64 := by
-      rw [← h264]
-      exact Nat.mul_lt_mul_of_lt_of_lt ha32 hb32
-    have hlt64a : c.toNat * 2 ^ d + 1664 < 2 ^ 64 :=
-      Nat.lt_of_lt_of_le ha32 (Nat.pow_le_pow_right (by decide) (by decide))
-    have hlt64b : 1290168 < 2 ^ 64 :=
-      Nat.lt_of_lt_of_le hb32 (Nat.pow_le_pow_right (by decide) (by decide))
-    have hlt32 : ((c.toNat * 2 ^ d + 1664) * 1290168) / 2 ^ 32 < 2 ^ 32 := by
+    have hfit : (c.toNat * 2 ^ d + 1664) * 1290168 < 2 ^ 64 :=
+      h264 ▸ Nat.mul_lt_mul_of_lt_of_lt ha32 (by decide)
+    have hres : ((c.toNat * 2 ^ d + 1664) * 1290168) / 2 ^ 32 < 2 ^ 32 := by
       rw [Nat.div_lt_iff_lt_mul (by decide : 0 < 2 ^ 32), h264]
       exact hfit
+    have hlt64 : ∀ n, n < 2 ^ 32 → n < 2 ^ 64 := fun _ h =>
+      Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by decide))
     rw [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, BitVec.toNat_mul,
       BitVec.toNat_setWidth, BitVec.toNat_setWidth, hsh, hz,
-      show (32 + 32 : Nat) = 64 from rfl, Nat.mod_eq_of_lt hlt64a, Nat.mod_eq_of_lt hlt64b,
-      Nat.mod_eq_of_lt hfit, Nat.mod_eq_of_lt hlt32]
+      show (32 + 32 : Nat) = 64 from rfl,
+      Nat.mod_eq_of_lt (hlt64 _ ha32), Nat.mod_eq_of_lt (by decide : 1290168 < 2 ^ 64),
+      Nat.mod_eq_of_lt hfit, Nat.mod_eq_of_lt hres]
   rcases hd with rfl | rfl
   · simp only [show (4 : Nat) ≠ 10 by decide, ↓reduceIte, BitVec.toNat_and, hmul,
       show (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
   · simp only [↓reduceIte, BitVec.toNat_and, hmul,
       show (1023#32 : BitVec 32).toNat = 2 ^ 10 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
 
-/-- Exact state-transition recurrence of `.L_comp_pack` over `n` remaining coefficients, returning
-`(ops, finalDiff)`. -/
+/-- Exact state-transition recurrence of `.L_comp_pack` over `n` remaining coefficients. -/
 def compPackLoop (d : Nat) (fo : Bool) (polyA : List (BitVec 32)) :
     Nat → Nat → BitVec 32 → Nat → BitVec 32 → List (BitVec 32) → List BioIoOp × BitVec 32
   | 0, _, _, _, diff, _ => ([], diff)
@@ -110,35 +120,15 @@ def compPackLoop (d : Nat) (fo : Bool) (polyA : List (BitVec 32)) :
           let (ops', diff') := compPackLoop d fo polyA n (idx + 1) bb2 nb2 diff1 ws'
           (.fifoPop ⟨0, by decide⟩ w :: ops', diff')
 
-/-- Number of 32-bit packed words emitted/compared by `n` iterations of `.L_comp_pack` from `nb`. -/
+/-- Number of 32-bit packed words emitted/compared by `n` iterations of `.L_comp_pack`. -/
 def compPackWordCount (d : Nat) : Nat → Nat → Nat
   | 0, _ => 0
   | n + 1, nb =>
     if nb + d < 32 then compPackWordCount d n (nb + d) else 1 + compPackWordCount d n (nb + d - 32)
 
-theorem compPackWordCount_4 : compPackWordCount 4 256 0 = 32 := by
-  have hstep : ∀ k, compPackWordCount 4 (8 * (k + 1)) 0 = 1 + compPackWordCount 4 (8 * k) 0 :=
-    fun k => by simp [show 8 * (k + 1) = 8 * k + 8 by omega, compPackWordCount]
-  have hgen : ∀ k, compPackWordCount 4 (8 * k) 0 = k := fun k => by
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [hstep k, ih]
-      omega
-  exact hgen 32
+theorem compPackWordCount_4 : compPackWordCount 4 256 0 = 32 := by decide +kernel
 
-theorem compPackWordCount_10 : compPackWordCount 10 256 0 = 80 := by
-  have hstep : ∀ k, compPackWordCount 10 (16 * (k + 1)) 0 = 5 + compPackWordCount 10 (16 * k) 0 :=
-    fun k => by
-      simp [show 16 * (k + 1) = 16 * k + 16 by omega, compPackWordCount]
-      omega
-  have hgen : ∀ k, compPackWordCount 10 (16 * k) 0 = 5 * k := fun k => by
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [hstep k, ih]
-      omega
-  exact hgen 16
+theorem compPackWordCount_10 : compPackWordCount 10 256 0 = 80 := by decide +kernel
 
 /-! ## 2. Pure-Slice Certificates & PC Traces for `.L_comp_pack` -/
 
@@ -250,76 +240,24 @@ theorem c0_comp_proA_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32)
   bct_step ⟨.ADDI .x13 .x0 (.int64 0)⟩
   bct_step ⟨.ADDI .x27 .x0 (.int64 0)⟩
   bct_step ⟨.LW .x14 ⟨.x8, .int64 36⟩⟩
-  rw [hx8, show BitVec.setWidth 32 (Int64.toBitVec 36) = 36#32 by decide]
-  rw [words32_load32_sep (ws := c0RodataWords) (base := c0RodataBase) (i := 9)
-    (by rw [c0RodataWords_length]; decide) (by rw [c0RodataWords_length]; decide) (by decide)
-    (by decide) (by ecancel), c0Rodata_consts.2.2.2.2.2.2.2.2.1]
+  rw [hx8, show BitVec.setWidth 32 (Int64.toBitVec 36) = 36#32 by decide,
+    words32_load32_sep (ws := c0RodataWords) (base := c0RodataBase) (i := 9)
+      (by rw [c0RodataWords_length]; decide) (by rw [c0RodataWords_length]; decide) (by decide)
+      (by decide) (by ecancel), c0Rodata_consts.2.2.2.2.2.2.2.2.1]
   bct_step ⟨.ADDI .x10 .x0 (.int64 10)⟩
   bct_step ⟨.BNE .x6 .x10 (.int64 8)⟩
-  rcases hbits with rfl | rfl
-  · simp only [show (BitVec.ofNat 32 4 != (0#32 : BitVec 32) +
-      BitVec.setWidth 32 (Int64.toBitVec 10))
-      = true by decide, ↓reduceIte]
-    bct_jmp 0x628 0x62c 8 0x630
-    refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x630 (by decide)).symm,
+  rcases hbits with rfl | rfl <;>
+    simp only [show (BitVec.ofNat 32 4 != (0#32 : BitVec 32) +
+        BitVec.setWidth 32 (Int64.toBitVec 10)) = true by decide,
+      show (BitVec.ofNat 32 10 != (0#32 : BitVec 32) +
+        BitVec.setWidth 32 (Int64.toBitVec 10)) = false by decide,
+      Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] <;>
+    (try bct_jmp 0x628 0x62c 8 0x630) <;>
+    exact .done _ ⟨by first | exact (int64_ofNat_eq_zeroExtend 0x630 (by decide)).symm
+                            | exact (int64_ofNat_eq_zeroExtend 0x62c (by decide)).symm,
       ⟨_, polyA, vecBuf, by simp [hst], hp, hv, by ecancel, rfl, rfl, rfl,
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        fun r hr => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-          dsimp only
-          rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2.2.2)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1))]⟩,
-      by simp⟩
-  · simp only [show (BitVec.ofNat 32 10 != (0#32 : BitVec 32) +
-      BitVec.setWidth 32 (Int64.toBitVec 10))
-      = false by decide, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-    refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x62c (by decide)).symm,
-      ⟨_, polyA, vecBuf, by simp [hst], hp, hv, by ecancel, rfl, rfl, rfl,
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        fun r hr => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-          dsimp only
-          rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2.2.2)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1))]⟩,
-      by simp⟩
+        by rf_simp, by rf_simp, by rf_simp, by rf_simp, by rf_simp, by rf_simp, by rf_simp,
+        by rf_pres_nat⟩, by simp⟩
 
 theorem c0_comp_proB_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     (R : Mem 32 → Prop) (hst : st.length = 16) (hp : polyA.length = 128) (hv : vecBuf.length = 128)
@@ -347,15 +285,12 @@ theorem c0_comp_proB_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32)
   rcases d with ⟨dr, dm, dc⟩
   dsimp only at hx8 hmem
   bct_step ⟨.LW .x14 ⟨.x8, .int64 32⟩⟩
-  rw [hx8, show BitVec.setWidth 32 (Int64.toBitVec 32) = 32#32 by decide]
-  rw [words32_load32_sep (ws := c0RodataWords) (base := c0RodataBase) (i := 8)
-    (by rw [c0RodataWords_length]; decide) (by rw [c0RodataWords_length]; decide) (by decide)
-    (by decide) (by ecancel), c0Rodata_consts.2.2.2.2.2.2.2.1]
-  refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x630 (by decide)).symm,
-    ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-      by dsimp only; rw [RegFile.get_set_same _ (by decide)],
-      fun r hr => by dsimp only; rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr))]⟩,
-        rfl⟩
+  rw [hx8, show BitVec.setWidth 32 (Int64.toBitVec 32) = 32#32 by decide,
+    words32_load32_sep (ws := c0RodataWords) (base := c0RodataBase) (i := 8)
+      (by rw [c0RodataWords_length]; decide) (by rw [c0RodataWords_length]; decide) (by decide)
+      (by decide) (by ecancel), c0Rodata_consts.2.2.2.2.2.2.2.1]
+  exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x630 (by decide)).symm,
+    ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_pres_nat⟩, rfl⟩
 
 theorem c0_comp_ld_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     (R : Mem 32 → Prop) (bits idx : Nat)
@@ -389,38 +324,21 @@ theorem c0_comp_ld_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
   rcases d with ⟨dr, dm, dc⟩
   dsimp only at hx6 hx15 hmem ⊢
   bct_step ⟨.LHU .x10 ⟨.x15, .int64 0⟩⟩
-  rw [hx15]
-  rw [words32_load16_sep (ws := polyA) (base := c0PolyABase) (j := idx)
+  rw [hx15, words32_load16_sep (ws := polyA) (base := c0PolyABase) (j := idx)
     (by omega) (by omega) rfl (c0PolyA_half_al idx hidx) (by ecancel)]
   bct_step ⟨.ADDI .x7 .x0 (.int64 10)⟩
   bct_step ⟨.BEQ .x6 .x7 (.int64 20)⟩
   rw [hx6]
-  rcases hbits with rfl | rfl
-  · simp only [show (BitVec.ofNat 32 4 == (0#32 : BitVec 32) +
-      BitVec.setWidth 32 (Int64.toBitVec 10))
-      = false by decide, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-    refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x63c (by decide)).symm,
-      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        fun r hr => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-          dsimp only
-          rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2))]⟩, rfl⟩
-  · simp only [show (BitVec.ofNat 32 10 == (0#32 : BitVec 32) +
-      BitVec.setWidth 32 (Int64.toBitVec 10))
-      = true by decide, ↓reduceIte]
-    bct_jmp 0x638 0x63c 20 0x64c
-    refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x64c (by decide)).symm,
-      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        fun r hr => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-          dsimp only
-          rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2))]⟩, rfl⟩
+  rcases hbits with rfl | rfl <;>
+    simp only [show (BitVec.ofNat 32 4 == (0#32 : BitVec 32) +
+        BitVec.setWidth 32 (Int64.toBitVec 10)) = false by decide,
+      show (BitVec.ofNat 32 10 == (0#32 : BitVec 32) +
+        BitVec.setWidth 32 (Int64.toBitVec 10)) = true by decide,
+      Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] <;>
+    (try bct_jmp 0x638 0x63c 20 0x64c) <;>
+    exact .done _ ⟨by first | exact (int64_ofNat_eq_zeroExtend 0x63c (by decide)).symm
+                            | exact (int64_ofNat_eq_zeroExtend 0x64c (by decide)).symm,
+      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_pres_nat⟩, rfl⟩
 
 theorem c0_comp_ins_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     (R : Mem 32 → Prop) (bits nb : Nat) (fo : Bool) (q bb : BitVec 32)
@@ -462,8 +380,6 @@ theorem c0_comp_ins_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
   dsimp only at hx2 hx6 hx10 hx12 hx13 hmem ⊢
   have hshNb : (BitVec.ofNat 32 nb).toNat % 32 = nb := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : nb < 2 ^ 32), Nat.mod_eq_of_lt hnb]
-  have hadd : BitVec.ofNat 32 nb + BitVec.ofNat 32 bits = BitVec.ofNat 32 (nb + bits) :=
-    (BitVec.ofNat_add nb bits).symm
   have hslt : (BitVec.ofNat 32 (nb + bits)).slt
       ((0#32 : BitVec 32) + BitVec.setWidth 32 (Int64.toBitVec 32)) = decide (nb + bits < 32) := by
     rw [show (0#32 : BitVec 32) + BitVec.setWidth 32 (Int64.toBitVec 32) = 32#32 by decide]
@@ -473,81 +389,40 @@ theorem c0_comp_ins_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     have h1 : Int.bmod ((nb + bits : Nat) : Int) (2 ^ 32) = ((nb + bits : Nat) : Int) := by
       rw [Int.bmod_def]
       rcases hbits with rfl | rfl <;> (split <;> omega)
-    have h2 : Int.bmod ((32 : Nat) : Int) (2 ^ 32) = 32 := by decide
-    rw [h1, h2]
-    by_cases h : nb + bits < 32 <;> (simp [h]; omega)
+    rw [h1, show Int.bmod ((32 : Nat) : Int) (2 ^ 32) = ((32 : Nat) : Int) by decide]
+    simp only [Int.ofNat_lt]
   bct_step ⟨.SLL .x7 .x10 .x13⟩
   rw [hx10, hx13, hshNb]
   bct_step ⟨.OR .x12 .x12 .x7⟩
   rw [hx12]
   bct_step ⟨.ADD .x13 .x13 .x6⟩
-  rw [hx13, hx6, hadd]
+  rw [hx13, hx6, (BitVec.ofNat_add nb bits).symm]
   bct_step ⟨.ADDI .x7 .x0 (.int64 32)⟩
   bct_step ⟨.BLT .x13 .x7 (.int64 44)⟩
   rw [hslt]
   by_cases hlt : nb + bits < 32
   · simp only [decide_eq_true hlt, ↓reduceIte]
     bct_jmp 0x66c 0x670 44 0x698
-    refine .done _ ⟨by
-      rw [ite_eq_left hlt]; exact (int64_ofNat_eq_zeroExtend 0x698
-        (by decide)).symm,
-      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-        fun r hr => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-          dsimp only
-          rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1))]⟩,
+    exact .done _
+      ⟨by rw [ite_eq_left hlt]; exact (int64_ofNat_eq_zeroExtend 0x698 (by decide)).symm,
+      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_simp, by rf_pres_nat⟩,
       by simp [hlt]⟩
   · simp only [decide_eq_false hlt, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
     bct_step ⟨.LW .x26 ⟨.x2, .int64 12⟩⟩
-    rw [hx2, show BitVec.setWidth 32 (Int64.toBitVec 12) = 12#32 by decide]
-    rw [words32_load32_sep (ws := st) (base := c0StackBase) (i := 3)
-      (by omega) (by omega) (by decide) (by decide) (by ecancel), hst3]
+    rw [hx2, show BitVec.setWidth 32 (Int64.toBitVec 12) = 12#32 by decide,
+      words32_load32_sep (ws := st) (base := c0StackBase) (i := 3)
+        (by omega) (by omega) (by decide) (by decide) (by ecancel), hst3]
     bct_step ⟨.BNE .x26 .x0 (.int64 8)⟩
-    cases fo
-    · simp only [Bool.false_eq_true, ↓reduceIte, show (0#32 != 0#32) = false from rfl,
-        Kraken.Effects.All]
-      refine .done _ ⟨by
-        rw [ite_eq_right hlt]; exact (int64_ofNat_eq_zeroExtend 0x678
-          (by decide)).symm,
-        ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-          by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-            not_false_eq_true],
-          by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-            not_false_eq_true],
-          fun r hr => by
-            simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-            dsimp only
-            rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2)),
-              RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-              RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-              RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-              RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1))]⟩,
-        by simp [hlt]⟩
-    · simp only [↓reduceIte, show (1#32 != 0#32) = true from rfl]
-      bct_jmp 0x674 0x678 8 0x67c
-      refine .done _ ⟨by
-        rw [ite_eq_right hlt]; exact (int64_ofNat_eq_zeroExtend 0x67c
-          (by decide)).symm,
-        ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-          by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-            not_false_eq_true],
-          by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-            not_false_eq_true],
-          fun r hr => by
-            simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-            dsimp only
-            rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2)),
-              RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-              RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-              RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-              RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1))]⟩,
+    cases fo <;>
+      simp only [Bool.false_eq_true, ↓reduceIte, show (0#32 != 0#32) = false from rfl,
+        show (1#32 != 0#32) = true from rfl, Kraken.Effects.All] <;>
+      (try bct_jmp 0x674 0x678 8 0x67c) <;>
+      exact .done _ ⟨by
+        rw [ite_eq_right hlt]
+        first | exact (int64_ofNat_eq_zeroExtend 0x678 (by decide)).symm
+              | exact (int64_ofNat_eq_zeroExtend 0x67c (by decide)).symm,
+        ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_simp,
+          by rf_pres_nat⟩,
         by simp [hlt]⟩
 
 theorem c0_comp_nx_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
@@ -586,16 +461,15 @@ theorem c0_comp_nx_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
   have hbne : (c0PolyABase + BitVec.ofNat 32 (2 * (idx + 1)) != c0PolyABase + 512#32) =
       (idx + 1 != 256) := by
     by_cases h : idx + 1 = 256
-    · rw [h]; decide
-    · have h1 : (c0PolyABase + BitVec.ofNat 32 (2 * (idx + 1)) != c0PolyABase + 512#32) = true := by
-        rw [bne_iff_ne]
-        intro heq
-        have hnat := congrArg BitVec.toNat heq
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-          show c0PolyABase.toNat = 0xc00 by decide,
-          show (512#32 : BitVec 32).toNat = 512 by decide] at hnat
-        omega
-      rw [h1, bne_iff_ne.mpr h]
+    · rw [h]
+      decide
+    · rw [bne_iff_ne.mpr h, bne_iff_ne.mpr]
+      intro heq
+      have hnat := congrArg BitVec.toNat heq
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
+        show c0PolyABase.toNat = 0xc00 by decide,
+        show (512#32 : BitVec 32).toNat = 512 by decide] at hnat
+      omega
   bct_step ⟨.ADDI .x15 .x15 (.int64 2)⟩
   rw [hx15, c0PolyA_half_add2 idx]
   bct_step ⟨.BNE .x15 .x5 (.int64 (-108))⟩
@@ -603,46 +477,25 @@ theorem c0_comp_nx_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
   by_cases hc : (idx + 1 != 256) = true
   · simp only [hc, ↓reduceIte]
     bct_jmp 0x69c 0x6a0 (-108) 0x630
-    refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x630 (by decide)).symm,
-      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-        by dsimp only; rw [RegFile.get_set_same _ (by decide)],
-        fun r hr => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-          dsimp only
-          rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1))]⟩,
+    exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x630 (by decide)).symm,
+      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_pres_nat⟩,
       by simp only [List.append_assoc, List.cons_append, List.nil_append]⟩
   · have hcf : (idx + 1 != 256) = false := Bool.eq_false_iff.mpr hc
     simp only [hcf, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
     bct_step ⟨.LW .x26 ⟨.x2, .int64 12⟩⟩
-    rw [hx2, show BitVec.setWidth 32 (Int64.toBitVec 12) = 12#32 by decide]
-    rw [words32_load32_sep (ws := st) (base := c0StackBase) (i := 3)
-      (by omega) (by omega) (by decide) (by decide) (by ecancel), hst3]
+    rw [hx2, show BitVec.setWidth 32 (Int64.toBitVec 12) = 12#32 by decide,
+      words32_load32_sep (ws := st) (base := c0StackBase) (i := 3)
+        (by omega) (by omega) (by decide) (by decide) (by ecancel), hst3]
     bct_step ⟨.BEQ .x26 .x0 (.int64 (-1624))⟩
-    cases fo
-    · simp only [Bool.false_eq_true, ↓reduceIte, show (0#32 == 0#32) = true from rfl]
-      bct_jmp 0x6a4 0x6a8 (-1624) 0x04c
-      refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x04c (by decide)).symm,
-        ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-          by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-            not_false_eq_true],
-          fun r hr => by
-            simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-            dsimp only
-            rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)),
-              RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1))]⟩,
-        by simp only [Bool.not_false, List.append_assoc, List.cons_append, List.nil_append]⟩
-    · simp only [↓reduceIte, show (1#32 == 0#32) = false from rfl, Bool.false_eq_true,
-        Kraken.Effects.All]
-      refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x6a8 (by decide)).symm,
-        ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-          by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-            not_false_eq_true],
-          fun r hr => by
-            simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-            dsimp only
-            rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)),
-              RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1))]⟩,
-        by simp only [Bool.not_true, List.append_assoc, List.cons_append, List.nil_append]⟩
+    cases fo <;>
+      simp only [Bool.false_eq_true, ↓reduceIte, show (0#32 == 0#32) = true from rfl,
+        show (1#32 == 0#32) = false from rfl, Kraken.Effects.All] <;>
+      (try bct_jmp 0x6a4 0x6a8 (-1624) 0x04c) <;>
+      exact .done _ ⟨by first | exact (int64_ofNat_eq_zeroExtend 0x04c (by decide)).symm
+                              | exact (int64_ofNat_eq_zeroExtend 0x6a8 (by decide)).symm,
+        ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_pres_nat⟩,
+        by simp only [Bool.not_false, Bool.not_true, List.append_assoc, List.cons_append,
+          List.nil_append]⟩
 
 theorem c0_comp_sh_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     (R : Mem 32 → Prop) (k₀ : LeakTrace 32) (bits idx nb : Nat) (fo : Bool) (q : BitVec 32)
@@ -693,11 +546,11 @@ theorem c0_comp_sh_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     rcases hbits with rfl | rfl <;> omega
   have hbeq0 : (BitVec.ofNat 32 (nb + bits - 32) == 0#32) = decide (nb + bits - 32 = 0) := by
     by_cases h : nb + bits - 32 = 0
-    · rw [h]; decide
-    · rw [decide_eq_false h]
-      apply Bool.eq_false_iff.mpr
+    · rw [h]
+      decide
+    · rw [decide_eq_false h, beq_eq_false_iff_ne]
       intro heq
-      have := congrArg BitVec.toNat (beq_iff_eq.mp heq)
+      have := congrArg BitVec.toNat heq
       simp only [BitVec.toNat_ofNat] at this
       rcases hbits with rfl | rfl <;> omega
   bct_step ⟨.ADDI .x13 .x13 (.int64 (-32))⟩
@@ -710,23 +563,12 @@ theorem c0_comp_sh_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     bct_jmp 0x68e 0x690 10 0x698
     refine eventually_trans _ _ _ _
       (c0_comp_nx_ct _ st polyA vecBuf R _ idx fo hst hp hv hidx hst3
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx2])
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx5])
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx15])
-        hmem) fun s h => .done s ?_
+        (by rf_simp; exact hx2) (by rf_simp; exact hx5) (by rf_simp; exact hx15) hmem)
+      fun s h => .done s ?_
     rcases h with ⟨hpc', ⟨st₁, p₁, vb₁, h1, h2, h3, hdm', h4, h5, h6, hx15', hpr'⟩, hlk'⟩
     refine ⟨hpc', ⟨st₁, p₁, vb₁, h1, h2, h3, hdm', h4, h5, h6,
-      by simp only [hz,
-        ↓reduceIte]; rw [hpr' .x12 (by decide)]; dsimp only; rw [RegFile.get_set_same _
-          (by decide)],
-      by rw [hpr' .x13 (by decide)]; simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq,
-        reduceCtorEq, not_false_eq_true],
-      hx15',
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        rw [hpr' r (by simp [hr.2.2.2.1, hr.2.2.2.2]),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1))]⟩,
+      by simp only [hz, ↓reduceIte]; rw [hpr' .x12 (by decide)]; rf_simp,
+      by rw [hpr' .x13 (by decide)]; rf_simp, hx15', by rf_pres_chain hpr'⟩,
       by rw [hlk']; simp only [hz, ↓reduceIte, List.append_assoc, List.cons_append,
         List.nil_append]⟩
   · simp only [decide_eq_false hz, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
@@ -745,25 +587,12 @@ theorem c0_comp_sh_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     rw [hx10, hshB]
     refine eventually_trans _ _ _ _
       (c0_comp_nx_ct _ st polyA vecBuf R _ idx fo hst hp hv hidx hst3
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx2])
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx5])
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx15])
-        hmem) fun s h => .done s ?_
+        (by rf_simp; exact hx2) (by rf_simp; exact hx5) (by rf_simp; exact hx15) hmem)
+      fun s h => .done s ?_
     rcases h with ⟨hpc', ⟨st₁, p₁, vb₁, h1, h2, h3, hdm', h4, h5, h6, hx15', hpr'⟩, hlk'⟩
     refine ⟨hpc', ⟨st₁, p₁, vb₁, h1, h2, h3, hdm', h4, h5, h6,
-      by simp only [hz,
-        ↓reduceIte]; rw [hpr' .x12 (by decide)]; dsimp only; rw [RegFile.get_set_same _
-          (by decide)],
-      by rw [hpr' .x13 (by decide)]; simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq,
-        reduceCtorEq, not_false_eq_true],
-      hx15',
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        rw [hpr' r (by simp [hr.2.2.2.1, hr.2.2.2.2]),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1))]⟩,
+      by simp only [hz, ↓reduceIte]; rw [hpr' .x12 (by decide)]; rf_simp,
+      by rw [hpr' .x13 (by decide)]; rf_simp, hx15', by rf_pres_chain hpr'⟩,
       by rw [hlk']; simp only [hz, ↓reduceIte, List.append_assoc, List.cons_append,
         List.nil_append]⟩
 

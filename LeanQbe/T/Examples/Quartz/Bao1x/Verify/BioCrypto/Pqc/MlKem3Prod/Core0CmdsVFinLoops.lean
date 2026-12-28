@@ -9,9 +9,6 @@ import Kraken.RISCV.Regs
 
 /-!
 # Core 0 Command 12 Helpers: `Decompress_1` & `Compress_1` Loops (`MlKem3Prod.Core0CmdsVFinLoops`)
-
-Pure FIPS 203 `Decompress_1` add and `Compress_1` specifications, soundness theorems, and
-`Core0HostExec` loop lemmas for CMD 12 `.L_cmd_v_finalize` (`0x8d8..0x974`).
 -/
 
 set_option autoImplicit false
@@ -28,6 +25,25 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
 @[expose] public section
+
+local macro "purePcs " pcs:term:max : term =>
+  `(fun pc hpc' => List.all_eq_true.mp (by decide : List.all $pcs c0PcPure = true) pc
+    (by simpa [fetchPcsOfLeak] using hpc'))
+
+local macro "rf_simp" : tactic =>
+  `(tactic| simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
+    not_false_eq_true])
+
+local macro "rf_pres " hregs:term:max : tactic =>
+  `(tactic| (
+    intro r hr
+    rw [$hregs:term]
+    cases r <;> first
+      | exact absurd (by decide) hr
+      | (simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]; try rfl)))
+
+local macro "regInv5 " hr:ident hrc:ident : term =>
+  `(core0RegInv_of_pres $hr $hrc (by decide) (by decide) (by decide) (by decide) (by decide))
 
 /-! ## 1. Pure `Decompress_1` Add & `Compress_1` Specs + FIPS 203 Soundness -/
 
@@ -51,66 +67,40 @@ theorem decomp1BitStep_sound (c : BitVec 16) (bit : BitVec 32) (hc : c.toNat < m
       Nat.and_two_pow_sub_one_eq_mod]
     by_cases h : bit.toNat % 2 = 1 <;> simp [h]
     omega
-  rw [hbit]
-  have hm : ((0#32 - if bit.toNat % 2 = 1 then 1#32 else 0#32) &&& 1665#32) =
-      if bit.toNat % 2 = 1 then 1665#32 else 0#32 := by
-    by_cases h : bit.toNat % 2 = 1 <;> simp [h] <;> decide
-  rw [hm]
-  have hsum : (c.zeroExtend 32 + if bit.toNat % 2 = 1 then 1665#32 else 0#32).toNat =
-      c.toNat + if bit.toNat % 2 = 1 then 1665 else 0 := by
-    rw [BitVec.toNat_add, hze]
-    by_cases h : bit.toNat % 2 = 1
-    · simp [h]
-      unfold mlkemQ at hc
-      omega
-    · simp [h]
-      unfold mlkemQ at hc
-      omega
+  rw [hbit, show ((0#32 - if bit.toNat % 2 = 1 then 1#32 else 0#32) &&& 1665#32) =
+      if bit.toNat % 2 = 1 then 1665#32 else 0#32 by
+    by_cases h : bit.toNat % 2 = 1 <;> simp [h] <;> decide]
   let s := c.zeroExtend 32 + if bit.toNat % 2 = 1 then 1665#32 else 0#32
-  have hsLt : s.toNat < 4994 := by
+  have hsum : s.toNat = c.toNat + if bit.toNat % 2 = 1 then 1665 else 0 := by
     dsimp only [s]
+    rw [BitVec.toNat_add, hze]
+    unfold mlkemQ at hc
+    by_cases h : bit.toNat % 2 = 1 <;> (simp [h]; omega)
+  have hsLt : s.toNat < 4994 := by
     rw [hsum]
     unfold mlkemQ at hc
     split <;> omega
-  have hsub := bv32_sshiftRight31_and (s - c0Q) c0Q
-  have hsubLt : (s - c0Q).toNat < 2 ^ 31 ↔ ¬ (s.toNat < 3329) := by
-    have hq : c0Q.toNat = 3329 := by decide
-    have hsubN : (s - c0Q).toNat = (2 ^ 32 - 3329 + s.toNat) % 2 ^ 32 := by
-      rw [BitVec.toNat_sub, hq]
-    rw [hsubN]
-    by_cases hlt : s.toNat < 3329
-    · rw [Nat.mod_eq_of_lt (by omega)]
-      constructor <;> intro <;> omega
-    · rw [show 2 ^ 32 - 3329 + s.toNat = 2 ^ 32 + (s.toNat - 3329) by omega,
-        Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-      constructor <;> intro <;> omega
-  dsimp only
+  have hsubN : (s - c0Q).toNat = (2 ^ 32 - 3329 + s.toNat) % 2 ^ 32 := by
+    rw [BitVec.toNat_sub, show c0Q.toNat = 3329 by decide]
   change ((s - c0Q + ((s - c0Q).sshiftRight 31 &&& c0Q)).setWidth 16).toNat = _
-  rw [hsub]
+  rw [bv32_sshiftRight31_and]
   by_cases hlt : s.toNat < 3329
-  · have hn : ¬ ((s - c0Q).toNat < 2 ^ 31) := fun h => hsubLt.mp h hlt
-    simp only [hn, ↓reduceIte, BitVec.sub_add_cancel, BitVec.toNat_setWidth]
-    rw [Nat.mod_eq_of_lt (by omega : s.toNat < 2 ^ 16)]
-    dsimp only [s] at hlt ⊢
+  · have hn : ¬ ((s - c0Q).toNat < 2 ^ 31) := by
+      rw [hsubN, Nat.mod_eq_of_lt (by omega)]
+      omega
+    simp only [hn, ↓reduceIte, BitVec.sub_add_cancel, BitVec.toNat_setWidth,
+      Nat.mod_eq_of_lt (by omega : s.toNat < 2 ^ 16)]
     rw [hsum] at hlt ⊢
     unfold mlkemQ
     rw [Nat.mod_eq_of_lt hlt]
-  · have hy : (s - c0Q).toNat < 2 ^ 31 := hsubLt.mpr hlt
-    simp only [hy, ↓reduceIte, BitVec.add_zero, BitVec.toNat_setWidth]
-    have hsubE : (s - c0Q).toNat = s.toNat - 3329 := by
-      have := hsLt
-      rw [BitVec.toNat_sub, show c0Q.toNat = 3329 by decide,
-        show 2 ^ 32 - 3329 + s.toNat = 2 ^ 32 + (s.toNat - 3329) by omega,
+  · have hsubE : (s - c0Q).toNat = s.toNat - 3329 := by
+      rw [hsubN, show 2 ^ 32 - 3329 + s.toNat = 2 ^ 32 + (s.toNat - 3329) by omega,
         Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-    rw [hsubE, Nat.mod_eq_of_lt (by have := hsLt; omega : s.toNat - 3329 < 2 ^ 16)]
-    dsimp only [s] at hlt hsLt ⊢
+    rw [ite_eq_left (by omega), BitVec.add_zero, BitVec.toNat_setWidth, hsubE,
+      Nat.mod_eq_of_lt (by omega : s.toNat - 3329 < 2 ^ 16)]
     rw [hsum] at hlt hsLt ⊢
-    unfold mlkemQ
-    by_cases hb : bit.toNat % 2 = 1 <;> simp only [hb, ↓reduceIte] at hlt hsLt ⊢
-    · rw [show c.toNat + 1665 = (c.toNat + 1665 - 3329) + 3329 by omega,
-        Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-      omega
-    · omega
+    unfold mlkemQ at hc ⊢
+    omega
 
 /-- Apply `n` bits of `w` to `polyA` starting at halfword `idx`. -/
 def decomp1WordLoop : Nat → Nat → BitVec 32 → List (BitVec 32) → List (BitVec 32)
@@ -151,15 +141,13 @@ theorem comp1BitStep_sound (c : BitVec 16) (hc : c.toNat < mlkemQ) :
     have h16 := c.isLt
     simp [BitVec.zeroExtend, BitVec.toNat_setWidth,
       Nat.mod_eq_of_lt (by omega : c.toNat < 2 ^ 32)]
-  have h833bv : BitVec.setWidth 32 (Int64.toBitVec (-833)) = 0xfffffcbf#32 := by decide
-  rw [h833bv]
+  rw [show BitVec.setWidth 32 (Int64.toBitVec (-833)) = 0xfffffcbf#32 by decide]
   have hult : ((c.zeroExtend 32 + 0xfffffcbf#32).ult 1664#32) =
       decide (833 ≤ c.toNat ∧ c.toNat < 2497) := by
     rw [BitVec.ult, BitVec.toNat_add, hze]
     change decide ((c.toNat + 4294966463) % 4294967296 < 1664) = _
     by_cases hlo : c.toNat < 833
-    · rw [Nat.mod_eq_of_lt (by omega)]
-      rw [decide_eq_false (by omega), decide_eq_false (by omega)]
+    · rw [Nat.mod_eq_of_lt (by omega), decide_eq_false (by omega), decide_eq_false (by omega)]
     · rw [show c.toNat + 4294966463 = 4294967296 + (c.toNat - 833) by omega,
         Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
       by_cases hhi : c.toNat < 2497
@@ -257,8 +245,7 @@ private theorem c0_vfin_d1_bit_exec {c : BioCoreState} {sh : BioSharedState}
   have hstL := hs.2.2.2.1
   have hpL := hs.2.2.2.2.1
   have hvL := hs.2.2.2.2.2.1
-  let old := words32GetHalf pA idx (by omega)
-  let nv := decomp1BitStep old w
+  let nv := decomp1BitStep (words32GetHalf pA idx (by omega)) w
   let aH := c0PolyABase + BitVec.ofNat 32 (2 * idx)
   let outPc : BitVec 32 := if rem - 1 != 0 then 0x900#32 else 0x930#32
   let L : LeakTrace 32 :=
@@ -305,12 +292,6 @@ private theorem c0_vfin_d1_bit_exec {c : BioCoreState} {sh : BioSharedState}
         have hx11' : dr.get .x11 = aH := by
           rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
           exact hx11
-        have hx13' : dr.get .x13 = BitVec.ofNat 32 rem := by
-          rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
-          exact hx13
-        have hx14' : dr.get .x14 = 1665#32 := by
-          rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
-          exact hx14
         bct_step ⟨.LHU .x15 ⟨.x11, .int64 0⟩⟩
         rw [hx11', words32_load16_sep (ws := pA) (base := c0PolyABase) (j := idx)
           (by omega) (by omega) rfl (c0PolyA_half_al idx hidx) (by ecancel)]
@@ -318,7 +299,9 @@ private theorem c0_vfin_d1_bit_exec {c : BioCoreState} {sh : BioSharedState}
         rw [hx10', show BitVec.setWidth 32 (Int64.toBitVec 1) = 1#32 by decide]
         bct_step ⟨.SUB .x5 .x0 .x5⟩
         bct_step ⟨.AND .x5 .x5 .x14⟩
-        rw [hx14']
+        rw [show dr.get .x14 = 1665#32 by
+              rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
+              exact hx14]
         bct_step ⟨.ADD .x15 .x15 .x5⟩
         bct_step ⟨.SUB .x5 .x15 .x3⟩
         rw [hx3']
@@ -328,71 +311,29 @@ private theorem c0_vfin_d1_bit_exec {c : BioCoreState} {sh : BioSharedState}
         bct_step ⟨.ADD .x15 .x5 .x6⟩
         bct_step ⟨.SH .x15 ⟨.x11, .int64 0⟩⟩
         rw [hx11']
-        refine words32_store16_sep_cont (ws := pA) (base := c0PolyABase) (j := idx)
+        refine words32_store16_sep_cont (ws := pA) (base := c0PolyABase) (v := nv) (j := idx)
           (by omega) (by omega) rfl (c0PolyA_half_al idx hidx) (by ecancel) fun dm1 hdm1 => ?_
-        have hdm1' : dm1 =⋆ Eq ((words32ToBytes (words32SetHalf pA idx nv)).At c0PolyABase) ⋆
-            (Eq ((words32ToBytes c0RodataWords).At c0RodataBase) ⋆
-              (Eq ((words32ToBytes st).At c0StackBase) ⋆
-                (Eq ((words32ToBytes vecBuf).At c0VecBufBase) ⋆ (R ⋆ Std.ExtHashMap.emp)))) := hdm1
         bct_step ⟨.SRLI .x10 .x10 1⟩
         rw [hx10']
         bct_step ⟨.ADDI .x11 .x11 (.int64 2)⟩
         rw [hx11', c0PolyA_half_add2 idx]
         bct_step ⟨.ADDI .x13 .x13 (.int64 (-1))⟩
-        rw [hx13', hremSub]
+        rw [show dr.get .x13 = BitVec.ofNat 32 rem by
+              rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
+              exact hx13,
+          hremSub]
         bct_step ⟨.BNE .x13 .x0 (.int64 (-46))⟩
         rw [hbne]
-        by_cases hc : (rem - 1 != 0) = true
-        · simp only [hc, ↓reduceIte]
-          bct_jmp 0x92e 0x930 (-46) 0x900
-          refine .done _ ⟨by
-              simp only [outPc, hc, ↓reduceIte]
-              exact (int64_ofNat_eq_zeroExtend 0x900 (by decide)).symm,
+        cases hc : (rem - 1 != 0) <;>
+          simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] <;>
+          (try bct_jmp 0x92e 0x930 (-46) 0x900) <;>
+          exact .done _ ⟨by
+              simp only [outPc, hc, Bool.false_eq_true, ↓reduceIte]
+              first | exact (int64_ofNat_eq_zeroExtend 0x900 (by decide)).symm
+                    | exact (int64_ofNat_eq_zeroExtend 0x930 (by decide)).symm,
             ⟨st, words32SetHalf pA idx nv, vecBuf, hstL, by simp [words32SetHalf_length, hpL],
               hvL, by ecancel, rfl, rfl, rfl,
-              by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-                not_false_eq_true],
-              by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-                not_false_eq_true],
-              by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true],
-              fun r hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2)), hregs]⟩,
-            by simp [L, aH, hc]⟩
-        · have hcf : (rem - 1 != 0) = false := Bool.eq_false_iff.mpr hc
-          simp only [hcf, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-          refine .done _ ⟨by
-              simp only [outPc, hcf, Bool.false_eq_true, ↓reduceIte]
-              exact (int64_ofNat_eq_zeroExtend 0x930 (by decide)).symm,
-            ⟨st, words32SetHalf pA idx nv, vecBuf, hstL, by simp [words32SetHalf_length, hpL],
-              hvL, by ecancel, rfl, rfl, rfl,
-              by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-                not_false_eq_true],
-              by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-                not_false_eq_true],
-              by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true],
-              fun r hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2)), hregs]⟩,
-            by simp [L, aH, hcf]⟩)
+              by rf_simp, by rf_simp, by rf_simp, by rf_pres hregs⟩, by simp [L, aH, hc]⟩)
   rw [hstE, hpE, hvbE] at hs₁
   have hrc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [5, 6, 10, 11, 13, 15] →
       c₁.regs.get r = c.regs.get r := fun r hr hnm => by
@@ -400,10 +341,10 @@ private theorem c0_vfin_d1_bit_exec {c : BioCoreState} {sh : BioSharedState}
   exact ⟨c₁, sh₁, fun clks hcl => by
       simpa [L, fetchPcsOfLeak, vfinD1BitPcs] using hExec clks (by
         simpa [L, fetchPcsOfLeak, vfinD1BitPcs] using hcl),
-    hs₁, core0RegInv_of_pres hreg hrc (by decide) (by decide) (by decide) (by decide) (by decide),
-    hpc₁, (hreg₁ .x10 (by decide)).trans h1x10, (hreg₁ .x11 (by decide)).trans h1x11,
-    (hrc .x12 (by decide) (by decide)).trans hx12, (hreg₁ .x13 (by decide)).trans h1x13,
-    (hrc .x14 (by decide) (by decide)).trans hx14, hf₁, he₁, hfe₁⟩
+    hs₁, regInv5 hreg hrc, hpc₁, (hreg₁ .x10 (by decide)).trans h1x10,
+    (hreg₁ .x11 (by decide)).trans h1x11, (hrc .x12 (by decide) (by decide)).trans hx12,
+    (hreg₁ .x13 (by decide)).trans h1x13, (hrc .x14 (by decide) (by decide)).trans hx14,
+    hf₁, he₁, hfe₁⟩
 
 private theorem c0_vfin_d1_bits_exec {st vecBuf : List (BitVec 32)} :
     ∀ (n idx : Nat) (w : BitVec 32) (pA : List (BitVec 32))
@@ -435,37 +376,21 @@ private theorem c0_vfin_d1_bits_exec {st vecBuf : List (BitVec 32)} :
       omega
     cases m with
     | zero =>
-      have hp1 : (List.replicate 1 vfinD1BitPcs).flatten = vfinD1BitPcs := by
-        simp only [List.replicate_one, List.flatten_cons, List.flatten_nil, List.append_nil]
-      have hlp : decomp1WordLoop 1 idx w pA =
-          words32SetHalf pA idx (decomp1BitStep (words32GetHalf pA idx hidxLt) w) := by
-        unfold decomp1WordLoop
-        simp only [dite_eq_left hidxLt]
-        rfl
-      refine ⟨c1, sh1, by rw [hp1]; exact Core0HostExec.of_coreIoExec hStep,
-        by rw [hlp]; exact hs1,
+      exact ⟨c1, sh1, by simpa using Core0HostExec.of_coreIoExec hStep,
+        by simpa [decomp1WordLoop, dite_eq_left hidxLt] using hs1,
         hreg1, by simpa using hpc1, h1x11, h1x12, h1x14, hf1', he1', hfe1'⟩
     | succ m' =>
-      have hCont : (m' + 1 != 0) = true := rfl
       obtain ⟨cE, shE, hRest, hsE, hregE, hpcE, hEx11, hEx12, hEx14, hfE, heE, hfeE⟩ :=
         ih (idx + 1) (w >>> 1) _ c1 sh1 (by omega) (by omega) (by omega) hs1 hreg1
-          (by simpa [hCont] using hpc1) h1x10 h1x11 h1x12 (by simpa using h1x13) h1x14
-      have hpS : (List.replicate (m' + 2) vfinD1BitPcs).flatten =
-          vfinD1BitPcs ++ (List.replicate (m' + 1) vfinD1BitPcs).flatten := by
-        rw [List.replicate_succ, List.flatten_cons]
-      have hlp : decomp1WordLoop (m' + 2) idx w pA =
-          decomp1WordLoop (m' + 1) (idx + 1) (w >>> 1)
-            (words32SetHalf pA idx (decomp1BitStep (words32GetHalf pA idx hidxLt) w)) := by
-        conv => lhs; unfold decomp1WordLoop
-        simp only [dite_eq_left hidxLt]
+          (by simpa [show (m' + 1 != 0) = true from rfl] using hpc1) h1x10 h1x11 h1x12
+          (by simpa using h1x13) h1x14
       refine ⟨cE, shE,
-        by
-          rw [hpS]
-          have hT := (Core0HostExec.of_coreIoExec hStep).trans hRest
-          rwa [List.nil_append] at hT,
-        by rw [hlp]; exact hsE,
-        hregE, hpcE, by rw [hEx11, show idx + 1 + (m' + 1) = idx + (m' + 2) by omega],
+        by simpa [List.replicate_succ, List.flatten_cons] using
+            (Core0HostExec.of_coreIoExec hStep).trans hRest,
+        ?_, hregE, hpcE, by rw [hEx11, show idx + 1 + (m' + 1) = idx + (m' + 2) by omega],
         hEx12, hEx14, hfE.trans hf1', heE.trans he1', hfeE.trans hfe1'⟩
+      rw [decomp1WordLoop]
+      simpa [dite_eq_left hidxLt] using hsE
 
 /-- Full 8-word `Decompress_1` add loop (`0x8f8..0x934`). -/
 theorem c0_vfin_d1_words_exec {st vecBuf expTail : List (BitVec 32)} :
@@ -500,13 +425,12 @@ theorem c0_vfin_d1_words_exec {st vecBuf expTail : List (BitVec 32)} :
       let shPM : BioSharedState :=
         { sh with fifos := sh.fifos.set ⟨0, by decide⟩ (sh.fifos.get ⟨0, by decide⟩).pop.2 }
       have hPopM : ∀ clk,
-          CoreIoExec 0 c sh [clk] cPM shPM [.fifoPop ⟨0, by decide⟩ mw] [0x8f8#32] :=
-        fun clk => by
-          have h := c0_step_fifoPop (fid := ⟨0, by decide⟩) (rd := .x10) (isAdd := false) clk
-            hs.1 hs.2.1 hdecM hwfM (by simpa [fifoReg] using hopM) (by decide) (by decide) hf0C
-          rw [hpc', hszM,
-            show ((0x8f8#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x8fc#32 by decide] at h
-          exact h
+          CoreIoExec 0 c sh [clk] cPM shPM [.fifoPop ⟨0, by decide⟩ mw] [0x8f8#32] := fun clk => by
+        have h := c0_step_fifoPop (fid := ⟨0, by decide⟩) (rd := .x10) (isAdd := false) clk
+          hs.1 hs.2.1 hdecM hwfM (by simpa [fifoReg] using hopM) (by decide) (by decide) hf0C
+        rw [hpc', hszM,
+          show ((0x8f8#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x8fc#32 by decide] at h
+        exact h
       have hsPM : Core0SramState cPM shPM st pA vecBuf :=
         ⟨hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.1, hs.2.2.2.2.2.1,
          hs.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2⟩
@@ -516,41 +440,28 @@ theorem c0_vfin_d1_words_exec {st vecBuf expTail : List (BitVec 32)} :
           (L := [.fetch 0x8fc#32 4])
           (fun rf st' p' vb' => st' = st ∧ p' = pA ∧ vb' = vecBuf ∧ rf.get .x13 = 32#32 ∧
             ∀ r : Reg, r ≠ .x13 → rf.get r = cPM.toScratchRegFile.get r)
-          (by decide) (by decide) (by decide) (by decide)
-          (fun pc hpc'' => by
-            simp only [fetchPcsOfLeak, List.mem_singleton] at hpc''
-            rw [hpc'']
-            decide)
-          hsPM rfl
+          (by decide) (by decide) (by decide) (by decide) (purePcs [0x8fc#32]) hsPM rfl
           (fun d R hregs hmem => by
             rcases d with ⟨dr, dm, dc⟩
             dsimp only at hregs hmem ⊢
             bct_step ⟨.ADDI .x13 .x0 (.int64 32)⟩
-            refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x900 (by decide)).symm,
+            exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x900 (by decide)).symm,
               ⟨st, pA, vecBuf, hs.2.2.2.1, hs.2.2.2.2.1, hs.2.2.2.2.2.1, hmem, rfl, rfl, rfl,
                 by simp [RegFile.get_set_same],
-                fun r hr => by
-                  dsimp only
-                  rw [RegFile.get_set_of_ne _ (Ne.symm hr), hregs]⟩, rfl⟩)
+                fun r hr => by dsimp only; rw [RegFile.get_set_of_ne _ (Ne.symm hr), hregs]⟩, rfl⟩)
       rw [hstS, hpS, hvbS] at hsS
       have hSrc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [13] → cS.regs.get r = cPM.regs.get r :=
         fun r hr hnm => by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hnm
           rw [hregS r hr, hSpres r (reg_ne_of_toNat_ne hnm), cPM.toScratchRegFile_get_lt16 hr]
       have hregPM : Core0RegInv cPM.regs := hreg
-      have hregS' := core0RegInv_of_pres hregPM hSrc
-        (by decide) (by decide) (by decide) (by decide) (by decide)
       obtain ⟨cB, shB, hBits, hsB, hregB, hpcB, hBx11, hBx12, hBx14, hfB, heB, hfeB⟩ :=
         c0_vfin_d1_bits_exec 32 (32 * wIdx) mw pA cS shS (by decide) (by decide) (by omega)
-          hsS hregS' hpcS
-          (by
-            change cS.regs.get .x10 = _
-            rw [hSrc .x10 (by decide) (by decide)]
-            rfl)
+          hsS (regInv5 hregPM hSrc) hpcS
+          (by change cS.regs.get .x10 = _; rw [hSrc .x10 (by decide) (by decide)]; rfl)
           ((hSrc .x11 (by decide) (by decide)).trans hx11')
           ((hSrc .x12 (by decide) (by decide)).trans hx12')
-          ((hregS .x13 (by decide)).trans hSx13)
-          ((hSrc .x14 (by decide) (by decide)).trans hx14')
+          ((hregS .x13 (by decide)).trans hSx13) ((hSrc .x14 (by decide) (by decide)).trans hx14')
       let nxtPc : BitVec 32 := if wIdx + 1 != 8 then 0x8f8#32 else 0x934#32
       have hbneW : (c0PolyABase + BitVec.ofNat 32 (2 * (32 * wIdx + 32)) != c0PolyABase + 512#32) =
           (wIdx + 1 != 8) := by
@@ -568,37 +479,22 @@ theorem c0_vfin_d1_words_exec {st vecBuf expTail : List (BitVec 32)} :
           (L := [.fetch 0x930#32 4, .branch (wIdx + 1 != 8)])
           (fun rf st' p' vb' => st' = st ∧ p' = decomp1WordLoop 32 (32 * wIdx) mw pA ∧
             vb' = vecBuf ∧ rf = cB.toScratchRegFile)
-          (by decide) (by decide) (by decide) (by decide)
-          (fun pc hpc'' => by
-            simp only [fetchPcsOfLeak, List.mem_singleton] at hpc''
-            rw [hpc'']
-            decide)
-          hsB hpcB
+          (by decide) (by decide) (by decide) (by decide) (purePcs [0x930#32]) hsB hpcB
           (fun d R hregs hmem => by
             rcases d with ⟨dr, dm, dc⟩
             dsimp only at hregs hmem ⊢
-            have hx11'' : dr.get .x11 = c0PolyABase + BitVec.ofNat 32 (2 * (32 * wIdx + 32)) := by
-              rw [hregs, cB.toScratchRegFile_get_lt16 (by decide)]
-              exact hBx11
-            have hx12'' : dr.get .x12 = c0PolyABase + 512#32 := by
-              rw [hregs, cB.toScratchRegFile_get_lt16 (by decide)]
-              exact hBx12
             bct_step ⟨.BNE .x11 .x12 (.int64 (-56))⟩
-            rw [hx11'', hx12'', hbneW]
-            by_cases hc : (wIdx + 1 != 8) = true
-            · simp only [hc, ↓reduceIte]
-              bct_jmp 0x930 0x934 (-56) 0x8f8
-              refine .done _ ⟨by
-                  simp only [nxtPc, hc, ↓reduceIte]
-                  exact (int64_ofNat_eq_zeroExtend 0x8f8 (by decide)).symm,
-                ⟨st, decomp1WordLoop 32 (32 * wIdx) mw pA, vecBuf, hs.2.2.2.1,
-                  by rw [decomp1WordLoop_length]; exact hs.2.2.2.2.1,
-                  hs.2.2.2.2.2.1, hmem, rfl, rfl, rfl, hregs⟩, by simp⟩
-            · have hcf : (wIdx + 1 != 8) = false := Bool.eq_false_iff.mpr hc
-              simp only [hcf, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-              refine .done _ ⟨by
-                  simp only [nxtPc, hcf, Bool.false_eq_true, ↓reduceIte]
-                  exact (int64_ofNat_eq_zeroExtend 0x934 (by decide)).symm,
+            rw [show dr.get .x11 = c0PolyABase + BitVec.ofNat 32 (2 * (32 * wIdx + 32)) by
+                rw [hregs, cB.toScratchRegFile_get_lt16 (by decide)]; exact hBx11,
+              show dr.get .x12 = c0PolyABase + 512#32 by
+                rw [hregs, cB.toScratchRegFile_get_lt16 (by decide)]; exact hBx12, hbneW]
+            cases hc : (wIdx + 1 != 8) <;>
+              simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] <;>
+              (try bct_jmp 0x930 0x934 (-56) 0x8f8) <;>
+              exact .done _ ⟨by
+                  simp only [nxtPc, hc, Bool.false_eq_true, ↓reduceIte]
+                  first | exact (int64_ofNat_eq_zeroExtend 0x8f8 (by decide)).symm
+                        | exact (int64_ofNat_eq_zeroExtend 0x934 (by decide)).symm,
                 ⟨st, decomp1WordLoop 32 (32 * wIdx) mw pA, vecBuf, hs.2.2.2.1,
                   by rw [decomp1WordLoop_length]; exact hs.2.2.2.2.1,
                   hs.2.2.2.2.2.1, hmem, rfl, rfl, rfl, hregs⟩, by simp⟩)
@@ -621,53 +517,34 @@ theorem c0_vfin_d1_words_exec {st vecBuf expTail : List (BitVec 32)} :
           dsimp only [shPM]
           exact Vec4.get_set_of_ne _ (Ne.symm h0) _
       have hOne : Core0HostExec c sh cBr shBr [.fifoPop ⟨0, by decide⟩ mw] vfinD1WordPcs := by
-        have h := (((Core0HostExec.of_single hPopM).trans (Core0HostExec.of_coreIoExec hLi)).trans
-          hBits).trans (Core0HostExec.of_coreIoExec hBr)
-        have hpcs : [0x8f8#32] ++ fetchPcsOfLeak [.fetch 0x8fc#32 4] ++
-            (List.replicate 32 vfinD1BitPcs).flatten ++
-            fetchPcsOfLeak [.fetch 0x930#32 4, .branch (wIdx + 1 != 8)] = vfinD1WordPcs := by
-          unfold vfinD1WordPcs
-          simp only [fetchPcsOfLeak, List.cons_append, List.nil_append]
-        have hops : [BioIoOp.fifoPop ⟨0, by decide⟩ mw] ++ [] ++ [] ++ [] =
-            [BioIoOp.fifoPop ⟨0, by decide⟩ mw] := rfl
-        rwa [hpcs, hops] at h
+        simpa [vfinD1WordPcs, fetchPcsOfLeak] using
+          (((Core0HostExec.of_single hPopM).trans (Core0HostExec.of_coreIoExec hLi)).trans
+            hBits).trans (Core0HostExec.of_coreIoExec hBr)
       cases m with
       | zero =>
         have hNil : mwRest = [] := List.eq_nil_of_length_eq_zero (by
           simp only [List.length_cons] at hlen
           omega)
         subst hNil
-        have hEnd : (wIdx + 1 != 8) = false := by
-          rw [show wIdx + 1 = 8 by omega]
-          rfl
-        refine ⟨cBr, shBr, ?_, by simpa [decomp1ApplyWords] using hsBr, hregBr',
-          by simpa [nxtPc, hEnd] using hpcBr, by simpa using hfBr0, hfBrOth,
-          heBr.trans (heB.trans heS), hfeBr.trans (hfeB.trans hfeS)⟩
-        have hp1 : (List.replicate 1 vfinD1WordPcs).flatten = vfinD1WordPcs := by
-          simp only [List.replicate_one, List.flatten_cons, List.flatten_nil, List.append_nil]
-        rw [hp1]
-        exact hOne
+        exact ⟨cBr, shBr, by simpa using hOne, by simpa [decomp1ApplyWords] using hsBr, hregBr',
+          by simpa [nxtPc,
+            show (wIdx + 1 != 8) = false by rw [show wIdx + 1 = 8 by omega]; rfl] using hpcBr,
+          by simpa using hfBr0, hfBrOth, heBr.trans (heB.trans heS), hfeBr.trans (hfeB.trans hfeS)⟩
       | succ m' =>
-        have hCont : (wIdx + 1 != 8) = true := by
-          simp only [bne_iff_ne, ne_eq]
-          omega
         obtain ⟨cE, shE, hRest, hsE, hregE, hpcE, hfE0, hfEOth, heE, hfeE⟩ :=
-          ih (wIdx + 1) _ mwRest cBr shBr (by omega) (by omega) (by simp at hlen; omega)
-            hsBr hregBr' (by simpa [nxtPc, hCont] using hpcBr)
+          ih (wIdx + 1) _ mwRest cBr shBr (by omega) (by omega)
+            (by simp only [List.length_cons] at hlen; omega)
+            hsBr hregBr'
+            (by simpa [nxtPc,
+              show (wIdx + 1 != 8) = true by simp only [bne_iff_ne, ne_eq]; omega] using hpcBr)
             ((hBrrc .x11 (by decide)).trans (by
-              change cB.regs.X11 = _
-              rw [hBx11, show 32 * wIdx + 32 = 32 * (wIdx + 1) by omega]))
-            ((hBrrc .x12 (by decide)).trans hBx12)
-            ((hBrrc .x14 (by decide)).trans hBx14) hfBr0
-        refine ⟨cE, shE, ?_, by simpa [decomp1ApplyWords] using hsE, hregE, hpcE, hfE0,
+              change cB.regs.X11 = _; rw [hBx11, show 32 * wIdx + 32 = 32 * (wIdx + 1) by omega]))
+            ((hBrrc .x12 (by decide)).trans hBx12) ((hBrrc .x14 (by decide)).trans hBx14) hfBr0
+        exact ⟨cE, shE,
+          by simpa [List.replicate_succ, List.flatten_cons] using hOne.trans hRest,
+          by simpa [decomp1ApplyWords] using hsE, hregE, hpcE, hfE0,
           fun fid h0 => (hfEOth fid h0).trans (hfBrOth fid h0),
           heE.trans (heBr.trans (heB.trans heS)), hfeE.trans (hfeBr.trans (hfeB.trans hfeS))⟩
-        have hAll := hOne.trans hRest
-        have hpS : (List.replicate (m' + 2) vfinD1WordPcs).flatten =
-            vfinD1WordPcs ++ (List.replicate (m' + 1) vfinD1WordPcs).flatten := by
-          rw [List.replicate_succ, List.flatten_cons]
-        rw [hpS, List.map_cons, ← List.singleton_append]
-        exact hAll
 
 /-! ## 4. `Compress_1` Bit & Word Loops (`0x94c..0x970`) -/
 
@@ -694,8 +571,7 @@ private theorem c0_vfin_c1_bit_exec {c : BioCoreState} {sh : BioSharedState}
   have hstL := hs.2.2.2.1
   have hpL := hs.2.2.2.2.1
   have hvL := hs.2.2.2.2.2.1
-  let hval := words32GetHalf pA idx (by omega)
-  let acc' := acc ||| (comp1BitStep hval <<< b)
+  let acc' := acc ||| (comp1BitStep (words32GetHalf pA idx (by omega)) <<< b)
   let aH := c0PolyABase + BitVec.ofNat 32 (2 * idx)
   let outPc : BitVec 32 := if b + 1 != 32 then 0x950#32 else 0x968#32
   let L : LeakTrace 32 :=
@@ -737,12 +613,6 @@ private theorem c0_vfin_c1_bit_exec {c : BioCoreState} {sh : BioSharedState}
         have hx11' : dr.get .x11 = aH := by
           rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
           exact hx11
-        have hx12' : dr.get .x12 = acc := by
-          rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
-          exact hx12
-        have hx14' : dr.get .x14 = 1664#32 := by
-          rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
-          exact hx14
         have hx15' : dr.get .x15 = 0xffffffe0#32 + BitVec.ofNat 32 b := by
           rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
           exact hx15
@@ -751,58 +621,30 @@ private theorem c0_vfin_c1_bit_exec {c : BioCoreState} {sh : BioSharedState}
           (by omega) (by omega) rfl (c0PolyA_half_al idx hidx) (by ecancel)]
         bct_step ⟨.ADDI .x10 .x10 (.int64 (-833))⟩
         bct_step ⟨.SLTU .x10 .x10 .x14⟩
-        rw [hx14']
+        rw [show dr.get .x14 = 1664#32 by
+              rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
+              exact hx14]
         bct_step ⟨.SLL .x10 .x10 .x15⟩
         rw [hx15', hsh]
         bct_step ⟨.OR .x12 .x12 .x10⟩
-        rw [hx12']
+        rw [show dr.get .x12 = acc by
+              rw [hregs, c.toScratchRegFile_get_lt16 (by decide)]
+              exact hx12]
         bct_step ⟨.ADDI .x11 .x11 (.int64 2)⟩
         rw [hx11', c0PolyA_half_add2 idx]
         bct_step ⟨.ADDI .x15 .x15 (.int64 1)⟩
         rw [hx15', hinc]
         bct_step ⟨.BNE .x15 .x0 (.int64 (-22))⟩
         rw [hbne]
-        by_cases hc : (b + 1 != 32) = true
-        · simp only [hc, ↓reduceIte]
-          bct_jmp 0x966 0x968 (-22) 0x950
-          refine .done _ ⟨by
-              simp only [outPc, hc, ↓reduceIte]
-              exact (int64_ofNat_eq_zeroExtend 0x950 (by decide)).symm,
+        cases hc : (b + 1 != 32) <;>
+          simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] <;>
+          (try bct_jmp 0x966 0x968 (-22) 0x950) <;>
+          exact .done _ ⟨by
+              simp only [outPc, hc, Bool.false_eq_true, ↓reduceIte]
+              first | exact (int64_ofNat_eq_zeroExtend 0x950 (by decide)).symm
+                    | exact (int64_ofNat_eq_zeroExtend 0x968 (by decide)).symm,
             ⟨st, pA, vecBuf, hstL, hpL, hvL, hmem, rfl, rfl, rfl,
-              by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-              by
-                simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-                  not_false_eq_true]
-                rfl,
-              by simp [RegFile.get_set_same],
-              fun r hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)), hregs]⟩,
-            by simp [L, aH, hc]⟩
-        · have hcf : (b + 1 != 32) = false := Bool.eq_false_iff.mpr hc
-          simp only [hcf, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-          refine .done _ ⟨by
-              simp only [outPc, hcf, Bool.false_eq_true, ↓reduceIte]
-              exact (int64_ofNat_eq_zeroExtend 0x968 (by decide)).symm,
-            ⟨st, pA, vecBuf, hstL, hpL, hvL, hmem, rfl, rfl, rfl,
-              by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-              by
-                simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-                  not_false_eq_true]
-                rfl,
-              by simp [RegFile.get_set_same],
-              fun r hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)), hregs]⟩,
-            by simp [L, aH, hcf]⟩)
+              by rf_simp, by rf_simp; rfl, by rf_simp, by rf_pres hregs⟩, by simp [L, aH, hc]⟩)
   rw [hstE, hpE, hvbE] at hs₁
   have hrc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [10, 11, 12, 15] →
       c₁.regs.get r = c.regs.get r := fun r hr hnm => by
@@ -810,10 +652,10 @@ private theorem c0_vfin_c1_bit_exec {c : BioCoreState} {sh : BioSharedState}
   exact ⟨c₁, sh₁, fun clks hcl => by
       simpa [L, fetchPcsOfLeak, vfinC1BitPcs] using hExec clks (by
         simpa [L, fetchPcsOfLeak, vfinC1BitPcs] using hcl),
-    hs₁, core0RegInv_of_pres hreg hrc (by decide) (by decide) (by decide) (by decide) (by decide),
-    hpc₁, (hreg₁ .x11 (by decide)).trans h1x11, (hreg₁ .x12 (by decide)).trans h1x12,
-    hrc .x13 (by decide) (by decide), (hrc .x14 (by decide) (by decide)).trans hx14,
-    (hreg₁ .x15 (by decide)).trans h1x15, hf₁, he₁, hfe₁⟩
+    hs₁, regInv5 hreg hrc, hpc₁, (hreg₁ .x11 (by decide)).trans h1x11,
+    (hreg₁ .x12 (by decide)).trans h1x12, hrc .x13 (by decide) (by decide),
+    (hrc .x14 (by decide) (by decide)).trans hx14, (hreg₁ .x15 (by decide)).trans h1x15,
+    hf₁, he₁, hfe₁⟩
 
 private theorem c0_vfin_c1_bits_exec {st pDec vecBuf : List (BitVec 32)} :
     ∀ (n idx b : Nat) (acc : BitVec 32) (c : BioCoreState) (sh : BioSharedState),
@@ -844,40 +686,25 @@ private theorem c0_vfin_c1_bits_exec {st pDec vecBuf : List (BitVec 32)} :
       omega
     cases m with
     | zero =>
-      have hEnd : (b + 1 != 32) = false := by
-        rw [show b + 1 = 32 by omega]
-        rfl
-      have hp1 : (List.replicate 1 vfinC1BitPcs).flatten = vfinC1BitPcs := by
-        simp only [List.replicate_one, List.flatten_cons, List.flatten_nil, List.append_nil]
-      refine ⟨c1, sh1, by rw [hp1]; exact Core0HostExec.of_coreIoExec hStep, hs1, hreg1,
-        by simpa [hEnd] using hpc1, h1x11,
-        by
-          rw [h1x12]
-          unfold comp1WordLoop
-          simp only [dite_eq_left hidxLt]
-          rfl,
+      exact ⟨c1, sh1, by simpa using Core0HostExec.of_coreIoExec hStep, hs1, hreg1,
+        by simpa [show (b + 1 != 32) = false by rw [show b + 1 = 32 by omega]; rfl] using hpc1,
+        h1x11, by rw [h1x12]; unfold comp1WordLoop; simp only [dite_eq_left hidxLt]; rfl,
         h1x13, h1x14, hf1', he1', hfe1'⟩
     | succ m' =>
-      have hCont : (b + 1 != 32) = true := by
-        simp only [bne_iff_ne, ne_eq]
-        omega
       obtain ⟨cE, shE, hRest, hsE, hregE, hpcE, hEx11, hEx12, hEx13, hEx14, hfE, heE, hfeE⟩ :=
         ih (idx + 1) (b + 1) _ c1 sh1 (by omega) (by omega) (by omega) hs1 hreg1
-          (by simpa [hCont] using hpc1) h1x11 h1x12 h1x14 h1x15
-      have hpS : (List.replicate (m' + 2) vfinC1BitPcs).flatten =
-          vfinC1BitPcs ++ (List.replicate (m' + 1) vfinC1BitPcs).flatten := by
-        rw [List.replicate_succ, List.flatten_cons]
+          (by simpa [show (b + 1 != 32) = true by simp only [bne_iff_ne, ne_eq]; omega] using hpc1)
+          h1x11 h1x12 h1x14 h1x15
       refine ⟨cE, shE,
-        by
-          rw [hpS]
-          have hT := (Core0HostExec.of_coreIoExec hStep).trans hRest
-          rwa [List.nil_append] at hT,
-        hsE, hregE, hpcE, by rw [hEx11, show idx + 1 + (m' + 1) = idx + (m' + 2) by omega],
-        by
-          rw [hEx12]
-          conv => rhs; unfold comp1WordLoop
-          simp only [dite_eq_left hidxLt],
+        by simpa [List.replicate_succ, List.flatten_cons] using
+            (Core0HostExec.of_coreIoExec hStep).trans hRest,
+        hsE, hregE, hpcE, by rw [hEx11, show idx + 1 + (m' + 1) = idx + (m' + 2) by omega], ?_,
         hEx13.trans h1x13, hEx14, hfE.trans hf1', heE.trans he1', hfeE.trans hfe1'⟩
+      rw [hEx12]
+      conv =>
+        rhs
+        unfold comp1WordLoop
+      simp only [dite_eq_left hidxLt]
 
 /-- Full 8-word `Compress_1` extract + push loop (`0x94c..0x970`). -/
 theorem c0_vfin_c1_words_exec {st pDec vecBuf : List (BitVec 32)} :
@@ -910,35 +737,23 @@ theorem c0_vfin_c1_words_exec {st pDec vecBuf : List (BitVec 32)} :
         (fun rf st' p' vb' => st' = st ∧ p' = pDec ∧ vb' = vecBuf ∧
           rf.get .x12 = 0#32 ∧ rf.get .x15 = 0xffffffe0#32 + BitVec.ofNat 32 0 ∧
           ∀ r : Reg, r.toNat ∉ [12, 15] → rf.get r = c.toScratchRegFile.get r)
-        (by decide) (by decide) (by decide) (by decide)
-        (fun pc hpc'' => List.all_eq_true.mp (by decide :
-          ([0x94c#32, 0x94e#32].all c0PcPure) = true) pc (by simpa [fetchPcsOfLeak] using hpc''))
-        hs hpc'
+        (by decide) (by decide) (by decide) (by decide) (purePcs [0x94c#32, 0x94e#32]) hs hpc'
         (fun d R hregs hmem => by
           rcases d with ⟨dr, dm, dc⟩
           dsimp only at hregs hmem ⊢
           bct_step ⟨.ADDI .x12 .x0 (.int64 0)⟩
           bct_step ⟨.ADDI .x15 .x0 (.int64 (-32))⟩
-          refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x950 (by decide)).symm,
+          exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x950 (by decide)).symm,
             ⟨st, pDec, vecBuf, hs.2.2.2.1, hs.2.2.2.2.1, hs.2.2.2.2.2.1, hmem, rfl, rfl, rfl,
-              by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-              by
-                simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]
-                decide,
-              fun r hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)), hregs]⟩, rfl⟩)
+              by rf_simp, by rf_simp; decide, by rf_pres hregs⟩, rfl⟩)
     rw [hstI, hpI, hvbI] at hsI
     have hIrc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [12, 15] → cI.regs.get r = c.regs.get r :=
       fun r hr hnm => by rw [hregI r hr, hIpres r hnm, c.toScratchRegFile_get_lt16 hr]
-    have hregI' := core0RegInv_of_pres hreg hIrc
-      (by decide) (by decide) (by decide) (by decide) (by decide)
     obtain ⟨cB, shB, hBits, hsB, hregB, hpcB, hBx11, hBx12, hBx13, hBx14, hfB, heB, hfeB⟩ :=
-      c0_vfin_c1_bits_exec 32 (32 * wIdx) 0 0#32 cI shI rfl (by decide) (by omega) hsI hregI' hpcI
-        ((hIrc .x11 (by decide) (by decide)).trans hx11') ((hregI .x12 (by decide)).trans hIx12)
-        ((hIrc .x14 (by decide) (by decide)).trans hx14') ((hregI .x15 (by decide)).trans hIx15)
+      c0_vfin_c1_bits_exec 32 (32 * wIdx) 0 0#32 cI shI rfl (by decide) (by omega) hsI
+        (regInv5 hreg hIrc) hpcI ((hIrc .x11 (by decide) (by decide)).trans hx11')
+        ((hregI .x12 (by decide)).trans hIx12) ((hIrc .x14 (by decide) (by decide)).trans hx14')
+        ((hregI .x15 (by decide)).trans hIx15)
     let msgW := comp1WordLoop pDec 32 (32 * wIdx) 0 0#32
     obtain ⟨dPu, hdecPu, hszPu, hopPu, hwfPu⟩ := c0_bioDecode_spec hsB.2.2.1 0x968 4
       (.ADDI .x16 .x12 (.int64 0)) (Or.inr rfl) (by decide) (by decide) (by decide)
@@ -948,14 +763,13 @@ theorem c0_vfin_c1_words_exec {st pDec vecBuf : List (BitVec 32)} :
       { shB with fifos := shB.fifos.set ⟨0, by decide⟩ ((shB.fifos.get ⟨0, by decide⟩).push msgW) }
     have hPu : ∀ clk,
         CoreIoExec 0 cB shB [clk] cPu shPu [.fifoPush ⟨0, by decide⟩ msgW] [0x968#32] :=
-      fun clk => by
-        have h := c0_step_fifoPush (fid := ⟨0, by decide⟩) (rs := .x12) (isAdd := false) clk
-          hsB.1 hsB.2.1 hdecPu hwfPu (by simpa [fifoReg] using hopPu) (by decide)
-          (by unfold BioFifo.writable; rw [hfB, hfI, hf0C]; decide)
-        have hv12 : getBioScratch cB .x12 = msgW := hBx12
-        rw [hpcB, hszPu, hv12,
-          show ((0x968#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x96c#32 by decide] at h
-        exact h
+          fun clk => by
+      have h := c0_step_fifoPush (fid := ⟨0, by decide⟩) (rs := .x12) (isAdd := false) clk
+        hsB.1 hsB.2.1 hdecPu hwfPu (by simpa [fifoReg] using hopPu) (by decide)
+        (by unfold BioFifo.writable; rw [hfB, hfI, hf0C]; decide)
+      rw [hpcB, hszPu, show getBioScratch cB .x12 = msgW from hBx12,
+        show ((0x968#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x96c#32 by decide] at h
+      exact h
     have hfPu0 : (shPu.fifos.get ⟨0, by decide⟩).entries = [msgW] := by
       dsimp only [shPu]
       rw [Vec4.get_set_same, hfB, hfI]
@@ -997,64 +811,38 @@ theorem c0_vfin_c1_words_exec {st pDec vecBuf : List (BitVec 32)} :
         (fun rf st' p' vb' => st' = st ∧ p' = pDec ∧ vb' = vecBuf ∧
           rf.get .x13 = BitVec.ofNat 32 m ∧
           ∀ r : Reg, r ≠ .x13 → rf.get r = cPu.toScratchRegFile.get r)
-        (by decide) (by decide) (by decide) (by decide)
-        (fun pc hpc'' => List.all_eq_true.mp (by decide :
-          ([0x96c#32, 0x96e#32].all c0PcPure) = true) pc (by simpa [fetchPcsOfLeak] using hpc''))
-        hsDr rfl
+        (by decide) (by decide) (by decide) (by decide) (purePcs [0x96c#32, 0x96e#32]) hsDr rfl
         (fun d R hregs hmem => by
           rcases d with ⟨dr, dm, dc⟩
           dsimp only at hregs hmem ⊢
-          have hx13'' : dr.get .x13 = BitVec.ofNat 32 (m + 1) := by
-            rw [hregs, cPu.toScratchRegFile_get_lt16 (by decide)]
-            exact hBx13.trans ((hIrc .x13 (by decide) (by decide)).trans hx13')
           bct_step ⟨.ADDI .x13 .x13 (.int64 (-1))⟩
-          rw [hx13'', hSub1]
+          rw [show dr.get .x13 = BitVec.ofNat 32 (m + 1) by
+              rw [hregs, cPu.toScratchRegFile_get_lt16 (by decide)]
+              exact hBx13.trans ((hIrc .x13 (by decide) (by decide)).trans hx13'), hSub1]
           bct_step ⟨.BNE .x13 .x0 (.int64 (-34))⟩
           rw [hbneM]
-          by_cases hc : (m != 0) = true
-          · simp only [hc, ↓reduceIte]
-            bct_jmp 0x96e 0x970 (-34) 0x94c
-            refine .done _ ⟨by
-                simp only [nxtPc, hc, ↓reduceIte]
-                exact (int64_ofNat_eq_zeroExtend 0x94c (by decide)).symm,
+          cases hc : (m != 0) <;>
+            simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] <;>
+            (try bct_jmp 0x96e 0x970 (-34) 0x94c) <;>
+            exact .done _ ⟨by
+                simp only [nxtPc, hc, Bool.false_eq_true, ↓reduceIte]
+                first | exact (int64_ofNat_eq_zeroExtend 0x94c (by decide)).symm
+                      | exact (int64_ofNat_eq_zeroExtend 0x970 (by decide)).symm,
               ⟨st, pDec, vecBuf, hs.2.2.2.1, hs.2.2.2.2.1, hs.2.2.2.2.2.1, hmem, rfl, rfl, rfl,
                 by simp [RegFile.get_set_same],
-                fun r hr => by
-                  dsimp only
-                  rw [RegFile.get_set_of_ne _ (Ne.symm hr), hregs]⟩, by simp⟩
-          · have hcf : (m != 0) = false := Bool.eq_false_iff.mpr hc
-            simp only [hcf, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-            refine .done _ ⟨by
-                simp only [nxtPc, hcf, Bool.false_eq_true, ↓reduceIte]
-                exact (int64_ofNat_eq_zeroExtend 0x970 (by decide)).symm,
-              ⟨st, pDec, vecBuf, hs.2.2.2.1, hs.2.2.2.2.1, hs.2.2.2.2.2.1, hmem, rfl, rfl, rfl,
-                by simp [RegFile.get_set_same],
-                fun r hr => by
-                  dsimp only
-                  rw [RegFile.get_set_of_ne _ (Ne.symm hr), hregs]⟩, by simp⟩)
+                fun r hr => by dsimp only; rw [RegFile.get_set_of_ne _ (Ne.symm hr), hregs]⟩,
+              by simp⟩)
     rw [hstN, hpN, hvbN] at hsN
     have hNrc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [13] → cN.regs.get r = cB.regs.get r :=
       fun r hr hnm => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hnm
         rw [hregN r hr, hNpres r (reg_ne_of_toNat_ne hnm), cPu.toScratchRegFile_get_lt16 hr]
-    have hregN' := core0RegInv_of_pres hregB hNrc
-      (by decide) (by decide) (by decide) (by decide) (by decide)
     have hPuH := (Core0HostExec.of_single hPu).trans
       (Core0HostExec.hostDrain0 hfPu0 (Core0HostExec.refl cPu shDr))
     have hOne : Core0HostExec c sh cN shN [.fifoPush ⟨0, by decide⟩ msgW] vfinC1WordPcs := by
-      have h := (((Core0HostExec.of_coreIoExec hInit).trans hBits).trans hPuH).trans
-        (Core0HostExec.of_coreIoExec hDecr)
-      have hpcs : fetchPcsOfLeak [.fetch 0x94c#32 2, .fetch 0x94e#32 2] ++
-          (List.replicate 32 vfinC1BitPcs).flatten ++ ([0x968#32] ++ []) ++
-          fetchPcsOfLeak [.fetch 0x96c#32 2, .fetch 0x96e#32 2, .branch (m != 0)] =
-          vfinC1WordPcs := by
-        unfold vfinC1WordPcs
-        simp only [fetchPcsOfLeak, List.append_nil, List.cons_append, List.nil_append,
-          List.append_assoc]
-      have hops : ([] : List BioIoOp) ++ [] ++ ([BioIoOp.fifoPush ⟨0, by decide⟩ msgW] ++ []) ++
-        [] =
-          [BioIoOp.fifoPush ⟨0, by decide⟩ msgW] := rfl
-      rwa [hpcs, hops] at h
+      simpa [vfinC1WordPcs, fetchPcsOfLeak, List.append_assoc] using
+        (((Core0HostExec.of_coreIoExec hInit).trans hBits).trans hPuH).trans
+          (Core0HostExec.of_coreIoExec hDecr)
     have hfNOth : ∀ fid : FifoId, fid ≠ ⟨0, by decide⟩ → shN.fifos.get fid = sh.fifos.get fid :=
       fun fid h0 => by
         rw [hfN]
@@ -1062,30 +850,25 @@ theorem c0_vfin_c1_words_exec {st pDec vecBuf : List (BitVec 32)} :
         rw [Vec4.get_set_of_ne _ (Ne.symm h0), Vec4.get_set_of_ne _ (Ne.symm h0), hfB, hfI]
     cases m with
     | zero =>
-      refine ⟨cN, shN, ?_, hsN, hregN', by simpa [nxtPc] using hpcN,
+      refine ⟨cN, shN, ?_, hsN, regInv5 hregB hNrc, by simpa [nxtPc] using hpcN,
         by rw [hfN]; exact hfDr0, hfNOth, heN.trans (heB.trans heI), hfeN.trans (hfeB.trans hfeI)⟩
-      have hp1 : (List.replicate 1 vfinC1WordPcs).flatten = vfinC1WordPcs := by
-        simp only [List.replicate_one, List.flatten_cons, List.flatten_nil, List.append_nil]
-      rw [hp1, map_range_push_one (fun k => comp1WordLoop pDec 32 (32 * k) 0 0#32) wIdx]
+      rw [show (List.replicate 1 vfinC1WordPcs).flatten = vfinC1WordPcs by simp,
+        map_range_push_one (fun k => comp1WordLoop pDec 32 (32 * k) 0 0#32) wIdx]
       exact hOne
     | succ m' =>
-      have hCont : (m' + 1 != 0) = true := rfl
       obtain ⟨cE, shE, hRest, hsE, hregE, hpcE, hfE0, hfEOth, heE, hfeE⟩ :=
-        ih (wIdx + 1) cN shN (by omega) (by omega) hsN hregN' (by simpa [nxtPc, hCont] using hpcN)
+        ih (wIdx + 1) cN shN (by omega) (by omega) hsN (regInv5 hregB hNrc)
+          (by simpa [nxtPc, show (m' + 1 != 0) = true from rfl] using hpcN)
           ((hNrc .x11 (by decide) (by decide)).trans (by
-            change cB.regs.X11 = _
-            rw [hBx11, show 32 * wIdx + 32 = 32 * (wIdx + 1) by omega]))
+            change cB.regs.X11 = _; rw [hBx11, show 32 * wIdx + 32 = 32 * (wIdx + 1) by omega]))
           ((hregN .x13 (by decide)).trans hNx13) ((hNrc .x14 (by decide) (by decide)).trans hBx14)
           (by rw [hfN]; exact hfDr0)
       refine ⟨cE, shE, ?_, hsE, hregE, hpcE, hfE0,
         fun fid h0 => (hfEOth fid h0).trans (hfNOth fid h0),
         heE.trans (heN.trans (heB.trans heI)), hfeE.trans (hfeN.trans (hfeB.trans hfeI))⟩
-      have hAll := hOne.trans hRest
-      have hpS : (List.replicate (m' + 2) vfinC1WordPcs).flatten =
-          vfinC1WordPcs ++ (List.replicate (m' + 1) vfinC1WordPcs).flatten := by
-        rw [List.replicate_succ, List.flatten_cons]
-      rw [hpS, map_range_push_succ (fun k => comp1WordLoop pDec 32 (32 * k) 0 0#32) (m' + 1) wIdx]
-      exact hAll
+      rw [List.replicate_succ, List.flatten_cons,
+        map_range_push_succ (fun k => comp1WordLoop pDec 32 (32 * k) 0 0#32) (m' + 1) wIdx]
+      exact hOne.trans hRest
 
 end
 

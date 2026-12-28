@@ -12,21 +12,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.CoreFai
 (`Pqc.MlDsa3Bio.ThreePlusOneLiveness`)
 
 Proves universal-schedule `3+1` composition, pure `CoreFair` liveness, and full
-`(pc, memAddr?, status)` constant-time noninterference (`bioObsTrace`) for the Baochip-1x 3-BIO
-ML-DSA suite:
-1. **`Ovl3ProbeCoreInv` & `Ovl3ProbeClusterInv012`:** exact 5-state invariant for Cores `0..2`
-   executing the dynamically self-loaded `w5_ovl3_probe` image, connected seamlessly from
-   `ovl3_kahn_load_exec` (`ovl3ProbeClusterInv012_of_load`), discharging `Core012ConfinedAt`,
-   `NoQuantumAccess`, strict rank drop, and exact secret-independent `bioCoreObs`.
-2. **Pure 3-Core `CoreFair` Liveness (`ovl3_probe_coreFair_terminates`):** derives `LeadsTo`
-   termination to `Ovl3ProbeDone` directly from `ActiveCoresFair evs 7#4` via
-   `CoreFairLiveness.fair_terminates_of_coreFair_done`.
-3. **`StaticThreePlusOne` `3+1` Composition (`ovl3_probe_3plus1_compose`):** composes Cluster
-   `012` (`Ovl3ProbeClusterInv012`) with ANY confined persistent Core `3` (`Inv3`, `live3`),
-   proving exact `StateEq012`/`StateEq3` trace projection, universal-schedule `(pc, memAddr?,
-   status)` `bioObsTrace` + `corePcTrace` CT across ALL 4 cores, `AllCoresFair` joint termination
-   to `Ovl3ProbeDone ∧ live3.Done`, `Concurrency.Safely`, BDMA `threePlusOne_filter_isolation`,
-   and `hostReload012Evs_preserves_core3_and_loads_012` for ALL 3-BIO ML-DSA firmware clusters!
+`(pc, memAddr?, status)` constant-time noninterference (`bioObsTrace`) for the 3-BIO ML-DSA suite.
 -/
 
 set_option autoImplicit false
@@ -105,15 +91,7 @@ private theorem ovl3_probe_code {cid : CoreId} {sh : BioSharedState}
     (mldsa3Bio_codeMatchesImage (by decide : w5_ovl3_probe ∈ allMlDsa3BioImages) him)
     w5_ovl3_templates.2.2.2
 
-/-- **Single-Step `w5_ovl3_probe` Master Lemma (`ovl3ProbeCore_step`):**
-From ANY `Ovl3ProbeCoreInv cid c sh` state, proves simultaneously:
-1. `Core012ConfinedAt cid c sh ∧ NoQuantumAccess cid c sh`,
-2. Exact preservation of `Ovl3ProbeCoreInv cid c' sh'` under ANY `clk : BitVec 30`,
-3. Strict rank drop when `c.trapped = false` (and fixed point when `c.trapped = true`),
-4. Exact secret-independent `(c'.trapped, c'.pc) = ovl3ProbeNextState c.trapped c.pc` and
-   `bioCoreObs` = `ovl3ProbeExpectedObs c.trapped c.pc`,
-5. Exact shared-state framing: `fifos`, `eventBits`, `fifoEvents`, `extMem`, `filter`, and
-   `imems.get other` (`other ≠ cid`) are 100% unchanged! -/
+/-- **Single-Step `w5_ovl3_probe` Master Lemma (`ovl3ProbeCore_step`):** -/
 theorem ovl3ProbeCore_step {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     (clk : BitVec 30) (hInv : Ovl3ProbeCoreInv cid c sh) :
     let env : BioCoreEnv := { quantum := false, clkCount := clk }
@@ -131,354 +109,183 @@ theorem ovl3ProbeCore_step {cid : CoreId} {c : BioCoreState} {sh : BioSharedStat
     (∀ o : CoreId, o ≠ cid → r.2.1.imems.get o = sh.imems.get o) := by
   intro env r
   rcases hInv with ⟨him, hnp, ⟨htr, hpc⟩ | ⟨hnt, hcases⟩⟩
-  · have hstep : stepCore cid c sh env = (c, sh, .blocked .trapped) := by
-      simp [stepCore, htr]
-    have hconf : Core012ConfinedAt cid c sh := by simp [Core012ConfinedAt, htr]
-    have hnq : NoQuantumAccess cid c sh := by
-      simp [NoQuantumAccess, isWaitingQuantum, stepCore, htr]
+  · have hstep : r = (c, sh, .blocked .trapped) := by simp [r, stepCore, htr]
     have hmem : bioStepMemAddr? cid c sh env = none := by simp [bioStepMemAddr?, htr]
-    refine ⟨hconf, hnq, ?_, fun h => absurd (h.symm.trans htr) (by decide), ?_, ?_, ?_,
-      ?_, ?_, ?_, ?_, ?_, fun _ _ => ?_⟩
-    · dsimp only [r]
-      rw [hstep]
-      exact ⟨him, hnp, .inl ⟨htr, hpc⟩⟩
-    · intro _
-      dsimp only [r]
-      rw [hstep]
-      exact ⟨rfl, rfl, rfl⟩
-    · dsimp only [r]
-      rw [hstep]
-      simp [ovl3ProbeNextState, htr]
-    · dsimp only [r]
-      rw [hstep, hmem]
-      simp [ovl3ProbeExpectedObs, htr]
-    · dsimp only [r]
-      rw [hstep]
-    · dsimp only [r]
-      rw [hstep]
-    · dsimp only [r]
-      rw [hstep]
-    · dsimp only [r]
-      rw [hstep]
-    · dsimp only [r]
-      rw [hstep]
-    · dsimp only [r]
-      rw [hstep]
+    rw [hstep]
+    exact ⟨by simp [Core012ConfinedAt, htr],
+      by simp [NoQuantumAccess, isWaitingQuantum, stepCore, htr],
+      ⟨him, hnp, .inl ⟨htr, hpc⟩⟩, fun h => absurd (h.symm.trans htr) (by decide),
+      fun _ => ⟨rfl, rfl, rfl⟩, by simp [ovl3ProbeNextState, htr],
+      by simp [hmem, ovl3ProbeExpectedObs, htr], rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
   · have hcm := ovl3_probe_code him
-    have hConfOfDec : ∀ (d : DecodedBioInstr),
+    have hConfOfDec : ∀ (d : DecodedBioInstr) (off : Nat) (hS : (bioDecode
+        (readU16LE w5Ovl3ProbeSubr off)
+        (readU16LE w5Ovl3ProbeSubr (off + 2) ++ readU16LE w5Ovl3ProbeSubr off)).isSome = true),
         isLocalRamAddr (c.pc &&& ~~~1#32) = true →
         isLocalRamAddr ((c.pc &&& ~~~1#32) + 2#32) = true →
         bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
           (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) = some d →
-        (bioFifoRdMask d).getLsbD 3 = false →
-        d.raddr1 ≠ .x19 → d.raddr2 ≠ .x19 → d.raddr1 ≠ .x21 → d.raddr2 ≠ .x21 →
-        (∀ rd, d.rd = some rd →
+        d = probeDecInstr off hS →
+        (bioFifoRdMask (probeDecInstr off hS)).getLsbD 3 = false →
+        (probeDecInstr off hS).raddr1 ≠ .x19 → (probeDecInstr off hS).raddr2 ≠ .x19 →
+        (probeDecInstr off hS).raddr1 ≠ .x21 → (probeDecInstr off hS).raddr2 ≠ .x21 →
+        (∀ rd, (probeDecInstr off hS).rd = some rd →
           rd ≠ .x19 ∧ rd ≠ .x21 ∧ rd ≠ .x22 ∧ rd ≠ .x23 ∧ rd ≠ .x24 ∧ rd ≠ .x25) →
         (∀ k a, bioStepMemAddr? cid c sh { quantum := false, clkCount := k } = some a →
           isLocalRamAddr a = true) →
         Core012ConfinedAt cid c sh := by
-      intro d hl0 hl2 hd hfm hr19 hr29 hr121 hr221 hrd hloc
+      intro d off hS hl0 hl2 hd heq hfm h1 h2 h3 h4 hrd hloc
       unfold Core012ConfinedAt
       simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp, hd]
-      exact ⟨hl0, hl2, hfm, hr19, hr29, hr121, hr221, hrd, hloc⟩
+      subst heq
+      exact ⟨hl0, hl2, hfm, h1, h2, h3, h4, hrd, hloc⟩
+    have hRun : ∀ {c₁ sh₁ ops pcs}, CoreIoExec cid c sh [clk] c₁ sh₁ ops pcs →
+        r.1 = c₁ ∧ r.2.1 = sh₁ := fun hs => by
+      have hr := hs.run_eq
+      simp only [nonQuantumEnvs, List.map_cons, List.map_nil, bioCoreSteps] at hr
+      exact Prod.mk.inj hr
     rcases hcases with hpc | ⟨hpc, hx11⟩ | ⟨hpc, hx11⟩ | hpc
-    · -- PC = 0x0000: LUI x11, 1
-      obtain ⟨d0, hd0, hop0, hsz0, hwf0, hng0⟩ := decode_of_checkSubInstr3 hcm (off := 0)
+    · obtain ⟨d0, hd0, hop0, hsz0, hwf0, hng0⟩ := decode_of_checkSubInstr3 hcm (off := 0)
         (op := .LUI .x11 (.int64 1)) (sz := 4) (by decide) (by decide) (by decide) (by decide)
-      have hpc0 : c.pc = 0#32 + BitVec.ofNat 32 0 := hpc
-      have hs0 := coreIoExec_lui (cid := cid) (c := c) (sh := sh) clk hnt hnp (hpc0 ▸ hd0) hwf0
+      have hs0 := coreIoExec_lui (cid := cid) (c := c) (sh := sh) clk hnt hnp (hpc ▸ hd0) hwf0
         hng0 hop0 (by decide) (by decide)
       rw [hpc, hsz0] at hs0
-      have hrun := hs0.run_eq
-      simp only [nonQuantumEnvs, List.map_cons, List.map_nil, bioCoreSteps] at hrun
-      rcases hst : stepCore cid c sh env with ⟨c', sh', st'⟩
-      rw [hst] at hrun
-      rcases Prod.mk.inj hrun with ⟨hc', hsh'⟩
-      dsimp only at hc' hsh'
-      have hpc' : c'.pc = 0x0004#32 := by
+      obtain ⟨hc', hsh'⟩ := hRun hs0
+      have hpc' : r.1.pc = 0x0004#32 := by
         rw [hc']
         dsimp only
         decide
-      have hnt' : c'.trapped = false := by
-        rw [hc']
-        exact hnt
-      have hstEq : st' = .stepped := by
-        have ht := (stepCore_status_of_transition (cid := cid) (c := c) (sh := sh) (env := env)
-          hnt hnp).1
-        rw [hst] at ht
-        exact (ht hnt' (by
-          rw [hpc', hpc]
-          decide)).1
+      have hnt' : r.1.trapped = false := hc'.symm ▸ hnt
+      have hstEq : r.2.2 = .stepped :=
+        ((stepCore_status_of_transition hnt hnp).1 hnt' (by rw [hpc', hpc]; decide)).1
       have hmemNone : ∀ k, bioStepMemAddr? cid c sh { quantum := false, clkCount := k } = none :=
-        fun k => bioStepMemAddr_none_of_not_mem hnt hnp (hpc0 ▸ hd0) (by
-          rw [hop0]
-          rfl)
-      have hd0Eq : d0 = probeDecInstr 0 (by decide) := by
+        fun _ => bioStepMemAddr_none_of_not_mem hnt hnp (by rw [hpc]; exact hd0) (by rw [hop0]; rfl)
+      have hdEq : d0 = probeDecInstr 0 (by decide) := by
         rw [bioDecode_of_code hcm 0 (by decide) (by decide) (by decide)] at hd0
-        exact Option.some.inj (hd0.symm.trans (Option.some_get (by decide)).symm)
-      have hconf : Core012ConfinedAt cid c sh :=
-        hConfOfDec d0 (hpc.symm ▸ by decide) (hpc.symm ▸ by decide) (hpc0 ▸ hd0)
-          (hd0Eq.symm ▸ by decide) (hd0Eq.symm ▸ by decide) (hd0Eq.symm ▸ by decide)
-          (hd0Eq.symm ▸ by decide) (hd0Eq.symm ▸ by decide)
-          (fun rd hrd => by
-            rw [hd0Eq] at hrd
-            have hrd' : rd = .x11 := Option.some.inj (hrd.symm.trans (by decide))
-            subst hrd'
-            decide)
-          (fun k a ha => by
-            rw [hmemNone k] at ha
-            cases ha)
-      have hnq : NoQuantumAccess cid c sh := (hs0.prefix_safe 0 (by simp)).2.1
-      refine ⟨hconf, hnq, ?_, fun _ => ?_, fun h => absurd (hnt.symm.trans h) (by decide), ?_,
-        ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ => ?_⟩
-      · dsimp only [r]
-        rw [hst, hsh']
-        refine ⟨him, hc'.symm ▸ hnp, .inr ⟨hnt', .inr (.inl ⟨hpc', ?_⟩)⟩⟩
-        rw [hc']
-        cases c.regs
-        dsimp only [BioRegs.set, BioRegs.get]
-        decide
-      · dsimp only [r]
-        rw [hst]
-        simp [ovl3ProbeCoreRank, hnt, hpc, hnt', hpc']
-      · dsimp only [r]
-        rw [hst]
-        simp [ovl3ProbeNextState, hnt, hpc, hnt', hpc']
-      · dsimp only [r]
-        rw [hst, hmemNone clk, hstEq]
-        simp [ovl3ProbeExpectedObs, hnt, hpc]
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-    · -- PC = 0x0004: ADDI x11, x11, -2048
-      obtain ⟨d1, hd1, hop1, hsz1, hwf1, hng1⟩ := decode_of_checkSubInstr3 hcm (off := 4)
+        exact Option.some.inj (hd0.symm.trans (Option.some_get (by decide : (bioDecode
+          (readU16LE w5Ovl3ProbeSubr 0)
+          (readU16LE w5Ovl3ProbeSubr (0 + 2) ++ readU16LE w5Ovl3ProbeSubr 0)).isSome = true)).symm)
+      have hconf := hConfOfDec d0 0 (by decide) (by rw [hpc]; decide) (by rw [hpc]; decide)
+        (by rw [hpc]; exact hd0) hdEq (by decide) (by decide) (by decide) (by decide) (by decide)
+        (fun rd hrd => by
+          have h : rd = .x11 := Option.some.inj (hrd.symm.trans (by decide))
+          subst h; decide)
+        (fun k _ ha => by rw [hmemNone k] at ha; cases ha)
+      refine ⟨hconf, (hs0.prefix_safe 0 (by simp)).2.1,
+        ⟨hsh'.symm ▸ him, hc'.symm ▸ hnp, .inr ⟨hnt', .inr (.inl ⟨hpc', by
+          rw [hc']
+          cases c.regs
+          rfl⟩)⟩⟩,
+        fun _ => by simp [ovl3ProbeCoreRank, hnt, hpc, hnt', hpc'],
+        fun h => absurd (hnt.symm.trans h) (by decide),
+        by simp [ovl3ProbeNextState, hnt, hpc, hnt', hpc'],
+        by dsimp only [env]; simp [hmemNone clk, hstEq, ovl3ProbeExpectedObs, hnt, hpc],
+        hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl,
+        fun _ _ => hsh'.symm ▸ rfl⟩
+    · obtain ⟨d1, hd1, hop1, hsz1, hwf1, hng1⟩ := decode_of_checkSubInstr3 hcm (off := 4)
         (op := .ADDI .x11 .x11 (.int64 (-2048))) (sz := 4) (by decide) (by decide) (by decide)
         (by decide)
-      have hpc4 : c.pc = 0#32 + BitVec.ofNat 32 4 := hpc
-      have hs1 := coreIoExec_addi (cid := cid) (c := c) (sh := sh) clk hnt hnp (hpc4 ▸ hd1) hwf1
+      have hs1 := coreIoExec_addi (cid := cid) (c := c) (sh := sh) clk hnt hnp (hpc ▸ hd1) hwf1
         hng1 hop1 (by decide) (by decide)
       rw [hpc, hsz1] at hs1
-      have hrun := hs1.run_eq
-      simp only [nonQuantumEnvs, List.map_cons, List.map_nil, bioCoreSteps] at hrun
-      rcases hst : stepCore cid c sh env with ⟨c', sh', st'⟩
-      rw [hst] at hrun
-      rcases Prod.mk.inj hrun with ⟨hc', hsh'⟩
-      dsimp only at hc' hsh'
-      have hpc' : c'.pc = 0x0008#32 := by
+      obtain ⟨hc', hsh'⟩ := hRun hs1
+      have hpc' : r.1.pc = 0x0008#32 := by
         rw [hc']
         dsimp only
         decide
-      have hnt' : c'.trapped = false := by
-        rw [hc']
-        exact hnt
-      have hstEq : st' = .stepped := by
-        have ht := (stepCore_status_of_transition (cid := cid) (c := c) (sh := sh) (env := env)
-          hnt hnp).1
-        rw [hst] at ht
-        exact (ht hnt' (by
-          rw [hpc', hpc]
-          decide)).1
+      have hnt' : r.1.trapped = false := hc'.symm ▸ hnt
+      have hstEq : r.2.2 = .stepped :=
+        ((stepCore_status_of_transition hnt hnp).1 hnt' (by rw [hpc', hpc]; decide)).1
       have hmemNone : ∀ k, bioStepMemAddr? cid c sh { quantum := false, clkCount := k } = none :=
-        fun k => bioStepMemAddr_none_of_not_mem hnt hnp (hpc4 ▸ hd1) (by
-          rw [hop1]
-          rfl)
-      have hd1Eq : d1 = probeDecInstr 4 (by decide) := by
+        fun _ => bioStepMemAddr_none_of_not_mem hnt hnp (by rw [hpc]; exact hd1) (by rw [hop1]; rfl)
+      have hdEq : d1 = probeDecInstr 4 (by decide) := by
         rw [bioDecode_of_code hcm 4 (by decide) (by decide) (by decide)] at hd1
-        exact Option.some.inj (hd1.symm.trans (Option.some_get (by decide)).symm)
-      have hconf : Core012ConfinedAt cid c sh :=
-        hConfOfDec d1 (hpc.symm ▸ by decide) (hpc.symm ▸ by decide) (hpc4 ▸ hd1)
-          (hd1Eq.symm ▸ by decide) (hd1Eq.symm ▸ by decide) (hd1Eq.symm ▸ by decide)
-          (hd1Eq.symm ▸ by decide) (hd1Eq.symm ▸ by decide)
-          (fun rd hrd => by
-            rw [hd1Eq] at hrd
-            have hrd' : rd = .x11 := Option.some.inj (hrd.symm.trans (by decide))
-            subst hrd'
-            decide)
-          (fun k a ha => by
-            rw [hmemNone k] at ha
-            cases ha)
-      have hnq : NoQuantumAccess cid c sh := (hs1.prefix_safe 0 (by simp)).2.1
-      refine ⟨hconf, hnq, ?_, fun _ => ?_, fun h => absurd (hnt.symm.trans h) (by decide), ?_,
-        ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ => ?_⟩
-      · dsimp only [r]
-        rw [hst, hsh']
-        refine ⟨him, hc'.symm ▸ hnp, .inr ⟨hnt', .inr (.inr (.inl ⟨hpc', ?_⟩))⟩⟩
-        rw [hc']
-        simp only [show ¬(Reg.x11 = Reg.x0) by decide, ↓reduceIte, hx11]
-        cases c.regs
-        dsimp only [BioRegs.set, BioRegs.get]
-        decide
-      · dsimp only [r]
-        rw [hst]
-        simp [ovl3ProbeCoreRank, hnt, hpc, hnt', hpc']
-      · dsimp only [r]
-        rw [hst]
-        simp [ovl3ProbeNextState, hnt, hpc, hnt', hpc']
-      · dsimp only [r]
-        rw [hst, hmemNone clk, hstEq]
-        simp [ovl3ProbeExpectedObs, hnt, hpc]
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-    · -- PC = 0x0008: SW x10, 0(x11) with x11 = 0x0800
-      obtain ⟨d2, hd2, hop2, hsz2, hwf2, hng2⟩ := decode_of_checkSubInstr3 hcm (off := 8)
+        exact Option.some.inj (hd1.symm.trans (Option.some_get (by decide : (bioDecode
+          (readU16LE w5Ovl3ProbeSubr 4)
+          (readU16LE w5Ovl3ProbeSubr (4 + 2) ++ readU16LE w5Ovl3ProbeSubr 4)).isSome = true)).symm)
+      have hconf := hConfOfDec d1 4 (by decide) (by rw [hpc]; decide) (by rw [hpc]; decide)
+        (by rw [hpc]; exact hd1) hdEq (by decide) (by decide) (by decide) (by decide) (by decide)
+        (fun rd hrd => by
+          have h : rd = .x11 := Option.some.inj (hrd.symm.trans (by decide))
+          subst h; decide)
+        (fun k _ ha => by rw [hmemNone k] at ha; cases ha)
+      refine ⟨hconf, (hs1.prefix_safe 0 (by simp)).2.1,
+        ⟨hsh'.symm ▸ him, hc'.symm ▸ hnp, .inr ⟨hnt', .inr (.inr (.inl ⟨hpc', by
+          rw [hc']; simp only [show ¬(Reg.x11 = Reg.x0) by decide, ↓reduceIte, hx11]
+          cases c.regs
+          rfl⟩))⟩⟩,
+        fun _ => by simp [ovl3ProbeCoreRank, hnt, hpc, hnt', hpc'],
+        fun h => absurd (hnt.symm.trans h) (by decide),
+        by simp [ovl3ProbeNextState, hnt, hpc, hnt', hpc'],
+        by dsimp only [env]; simp [hmemNone clk, hstEq, ovl3ProbeExpectedObs, hnt, hpc],
+        hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl,
+        fun _ _ => hsh'.symm ▸ rfl⟩
+    · obtain ⟨d2, hd2, hop2, hsz2, hwf2, hng2⟩ := decode_of_checkSubInstr3 hcm (off := 8)
         (op := .SW .x10 ⟨.x11, 0⟩) (sz := 4) (by decide) (by decide) (by decide) (by decide)
-      have hpc8 : c.pc = 0#32 + BitVec.ofNat 32 8 := hpc
-      have hs2 := coreIoExec_sw_local (cid := cid) (c := c) (sh := sh) clk hnt hnp (hpc8 ▸ hd2)
-        hwf2 hng2 hop2 (by decide) (by decide) (hx11.symm ▸ by decide)
+      have hs2 := coreIoExec_sw_local (cid := cid) (c := c) (sh := sh) clk hnt hnp (hpc ▸ hd2)
+        hwf2 hng2 hop2 (by decide) (by decide) (by rw [hx11]; decide)
       rw [hpc, hsz2] at hs2
-      have hrun := hs2.run_eq
-      simp only [nonQuantumEnvs, List.map_cons, List.map_nil, bioCoreSteps] at hrun
-      rcases hst : stepCore cid c sh env with ⟨c', sh', st'⟩
-      rw [hst] at hrun
-      rcases Prod.mk.inj hrun with ⟨hc', hsh'⟩
-      dsimp only at hc' hsh'
-      have hpc' : c'.pc = 0x000c#32 := by
+      obtain ⟨hc', hsh'⟩ := hRun hs2
+      have hpc' : r.1.pc = 0x000c#32 := by
         rw [hc']
         dsimp only
         decide
-      have hnt' : c'.trapped = false := by
-        rw [hc']
-        exact hnt
-      have hstEq : st' = .stepped := by
-        have ht := (stepCore_status_of_transition (cid := cid) (c := c) (sh := sh) (env := env)
-          hnt hnp).1
-        rw [hst] at ht
-        exact (ht hnt' (by
-          rw [hpc', hpc]
-          decide)).1
-      have hd2Eq : d2 = probeDecInstr 8 (by decide) := by
+      have hnt' : r.1.trapped = false := hc'.symm ▸ hnt
+      have hstEq : r.2.2 = .stepped :=
+        ((stepCore_status_of_transition hnt hnp).1 hnt' (by rw [hpc', hpc]; decide)).1
+      have hdEq : d2 = probeDecInstr 8 (by decide) := by
         rw [bioDecode_of_code hcm 8 (by decide) (by decide) (by decide)] at hd2
-        exact Option.some.inj (hd2.symm.trans (Option.some_get (by decide)).symm)
-      have hrbNone : ∀ k, checkReadBlock c sh { quantum := false, clkCount := k } d2 = none :=
-        fun k => by
-          unfold checkReadBlock
-          rw [show bioQuantaRd d2 = false from hd2Eq.symm ▸ by decide,
-              show bioFifoRdMask d2 = 0#4 from hd2Eq.symm ▸ by decide,
-              show bioEventRd d2 = false from hd2Eq.symm ▸ by decide]
-          rfl
+        exact Option.some.inj (hd2.symm.trans (Option.some_get (by decide : (bioDecode
+          (readU16LE w5Ovl3ProbeSubr 8)
+          (readU16LE w5Ovl3ProbeSubr (8 + 2) ++ readU16LE w5Ovl3ProbeSubr 8)).isSome = true)).symm)
       have hmemEq : ∀ k, bioStepMemAddr? cid c sh { quantum := false, clkCount := k } =
-          some 0x0800#32 := fun k => by
-        rw [bioStepMemAddr_eq_of_mem hnt hnp (hpc8 ▸ hd2) (hrbNone k) (.inr hop2) (by decide), hx11]
+          some 0x0800#32 := fun _ => by
+        rw [bioStepMemAddr_eq_of_mem hnt hnp (hpc ▸ hd2) (by
+            unfold checkReadBlock
+            rw [show bioQuantaRd d2 = false from hdEq.symm ▸ by decide,
+              show bioFifoRdMask d2 = 0#4 from hdEq.symm ▸ by decide,
+              show bioEventRd d2 = false from hdEq.symm ▸ by decide]; rfl)
+          (.inr hop2) (by decide), hx11]
         decide
-      have hconf : Core012ConfinedAt cid c sh :=
-        hConfOfDec d2 (hpc.symm ▸ by decide) (hpc.symm ▸ by decide) (hpc8 ▸ hd2)
-          (hd2Eq.symm ▸ by decide) (hd2Eq.symm ▸ by decide) (hd2Eq.symm ▸ by decide)
-          (hd2Eq.symm ▸ by decide) (hd2Eq.symm ▸ by decide)
-          (fun rd hrd => by
-            rw [hd2Eq] at hrd
-            have hnone : (probeDecInstr 8 (by decide)).rd = none := by decide
-            rw [hnone] at hrd
-            cases hrd)
-          (fun k a ha => by
-            rw [hmemEq k] at ha
-            cases ha
-            decide)
-      have hnq : NoQuantumAccess cid c sh := (hs2.prefix_safe 0 (by simp)).2.1
-      refine ⟨hconf, hnq, ?_, fun _ => ?_, fun h => absurd (hnt.symm.trans h) (by decide), ?_,
-        ?_, ?_, ?_, ?_, ?_, ?_, fun o ho => ?_⟩
-      · dsimp only [r]
-        rw [hst, hsh']
-        refine ⟨?_, hc'.symm ▸ hnp, .inr ⟨hnt', .inr (.inr (.inr hpc'))⟩⟩
-        simp only [vec4_get_set_eq, hx11]
-        exact imemMatchesImage_writeWord_ge him (by decide) (by decide) _
-      · dsimp only [r]
-        rw [hst]
-        simp [ovl3ProbeCoreRank, hnt, hpc, hnt', hpc']
-      · dsimp only [r]
-        rw [hst]
-        simp [ovl3ProbeNextState, hnt, hpc, hnt', hpc']
-      · dsimp only [r]
-        rw [hst, hmemEq clk, hstEq]
-        simp [ovl3ProbeExpectedObs, hnt, hpc]
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-        exact Vec4.get_set_of_ne _ ho.symm _
-    · -- PC = 0x000c: .word 0 trap
-      have hd3 : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
+      have hconf := hConfOfDec d2 8 (by decide) (by rw [hpc]; decide) (by rw [hpc]; decide)
+        (hpc ▸ hd2) hdEq (by decide) (by decide) (by decide) (by decide) (by decide)
+        (fun _ hrd => by rw [show (probeDecInstr 8 (by decide)).rd =
+          none by decide] at hrd; cases hrd)
+        (fun k _ ha => by rw [hmemEq k] at ha; cases ha; decide)
+      refine ⟨hconf, (hs2.prefix_safe 0 (by simp)).2.1,
+        ⟨by rw [hsh']; simp only [vec4_get_set_eq, hx11]
+            exact imemMatchesImage_writeWord_ge him (by decide) (by decide) _,
+         hc'.symm ▸ hnp, .inr ⟨hnt', .inr (.inr (.inr hpc'))⟩⟩,
+        fun _ => by simp [ovl3ProbeCoreRank, hnt, hpc, hnt', hpc'],
+        fun h => absurd (hnt.symm.trans h) (by decide),
+        by simp [ovl3ProbeNextState, hnt, hpc, hnt', hpc'],
+        by dsimp only [env]; simp [hmemEq clk, hstEq, ovl3ProbeExpectedObs, hnt, hpc],
+        hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl,
+        fun _ ho => by rw [hsh']; exact Vec4.get_set_of_ne _ ho.symm _⟩
+    · have hd3 : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
           (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) = none := by
         rw [hpc, show (0x000c#32 : BitVec 32) = 0#32 + BitVec.ofNat 32 12 by decide,
           bioDecode_of_code hcm 12 (by decide) (by decide) (by decide)]
         decide
       have hs3 := coreIoExec_trap (cid := cid) (c := c) (sh := sh) clk hnt hnp hd3
-      have hrun := hs3.run_eq
-      simp only [nonQuantumEnvs, List.map_cons, List.map_nil, bioCoreSteps] at hrun
-      rcases hst : stepCore cid c sh env with ⟨c', sh', st'⟩
-      rw [hst] at hrun
-      rcases Prod.mk.inj hrun with ⟨hc', hsh'⟩
-      dsimp only at hc' hsh'
-      have htr' : c'.trapped = true := by
-        rw [hc']
-      have hpc' : c'.pc = 0x000c#32 := by
-        rw [hc']
-        exact hpc
-      have hstEq : st' = .trapped := by
-        have ht := (stepCore_status_of_transition (cid := cid) (c := c) (sh := sh) (env := env)
-          hnt hnp).2
-        rw [hst] at ht
-        exact ht htr'
+      obtain ⟨hc', hsh'⟩ := hRun hs3
+      have htr' : r.1.trapped = true := hc'.symm ▸ rfl
+      have hpc' : r.1.pc = 0x000c#32 := hc'.symm ▸ hpc
+      have hstEq : r.2.2 = .trapped := (stepCore_status_of_transition hnt hnp).2 htr'
       have hconf : Core012ConfinedAt cid c sh := by
         unfold Core012ConfinedAt
         simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp, hd3]
         rw [hpc]
         exact ⟨by decide, by decide, trivial⟩
-      have hnq : NoQuantumAccess cid c sh := (hs3.prefix_safe 0 (by simp)).2.1
-      have hmemNone : bioStepMemAddr? cid c sh env = none :=
-        bioStepMemAddr_none_of_decode_none hnt hnp hd3
-      refine ⟨hconf, hnq, ?_, fun _ => ?_, fun h => absurd (hnt.symm.trans h) (by decide), ?_,
-        ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ => ?_⟩
-      · dsimp only [r]
-        rw [hst, hsh']
-        exact ⟨him, hc'.symm ▸ hnp, .inl ⟨htr', hpc'⟩⟩
-      · dsimp only [r]
-        rw [hst]
-        simp [ovl3ProbeCoreRank, hnt, hpc, htr']
-      · dsimp only [r]
-        rw [hst]
-        simp [ovl3ProbeNextState, hnt, hpc, htr', hpc']
-      · dsimp only [r]
-        rw [hst, hmemNone, hstEq]
-        simp [ovl3ProbeExpectedObs, hnt, hpc]
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
-      · dsimp only [r]
-        rw [hst, hsh']
+      refine ⟨hconf, (hs3.prefix_safe 0 (by simp)).2.1,
+        ⟨hsh'.symm ▸ him, hc'.symm ▸ hnp, .inl ⟨htr', hpc'⟩⟩,
+        fun _ => by simp [ovl3ProbeCoreRank, hnt, hpc, htr'],
+        fun h => absurd (hnt.symm.trans h) (by decide),
+        by simp [ovl3ProbeNextState, hnt, hpc, htr', hpc'],
+        by rw [bioStepMemAddr_none_of_decode_none hnt hnp hd3]
+           simp [hstEq, ovl3ProbeExpectedObs, hnt, hpc],
+        hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl, hsh'.symm ▸ rfl,
+        fun _ _ => hsh'.symm ▸ rfl⟩
 
 /-! ## 2. 3-Core Cluster Invariant, Pure `CoreFair` Liveness & Universal-Schedule CT -/
 
@@ -496,8 +303,7 @@ def ovl3ProbeClusterRank (s : BioSystem) : Nat :=
 theorem ovl3ProbeClusterInv012_eq012 {s₁ s₂ : BioSystem} (hEq : StateEq012 s₁ s₂)
     (hI : Ovl3ProbeClusterInv012 s₁) : Ovl3ProbeClusterInv012 s₂ := by
   refine ⟨fun c => (hEq.2.1 (laneCoreId c) (laneCoreId_ne_three c)).symm.trans (hI.1 c),
-    fun c => (hEq.2.2.2.1 (laneCoreId c) (laneCoreId_ne_three c)) ▸ hI.2.1 c,
-    fun c => ?_⟩
+    fun c => (hEq.2.2.2.1 (laneCoreId c) (laneCoreId_ne_three c)) ▸ hI.2.1 c, fun c => ?_⟩
   rcases hI.2.2 c with ⟨him, hnp, hst⟩
   exact ⟨(hEq.2.2.1 (laneCoreId c) (laneCoreId_ne_three c)) ▸ him,
     (hEq.1 (laneCoreId c) (laneCoreId_ne_three c)) ▸ hnp,
@@ -510,16 +316,8 @@ theorem ovl3ProbeClusterRank_eq012 {s₁ s₂ : BioSystem} (hEq : StateEq012 s�
 
 theorem ovl3ProbeDone_of_rank_zero {s : BioSystem} (hI : Ovl3ProbeClusterInv012 s)
     (hz : ovl3ProbeClusterRank s = 0) : Ovl3ProbeDone s := by
-  have h0 : ovl3ProbeCoreRank (s.cores.get 0) = 0 := by
-    unfold ovl3ProbeClusterRank at hz
-    omega
-  have h1 : ovl3ProbeCoreRank (s.cores.get 1) = 0 := by
-    unfold ovl3ProbeClusterRank at hz
-    omega
-  have h2 : ovl3ProbeCoreRank (s.cores.get 2) = 0 := by
-    unfold ovl3ProbeClusterRank at hz
-    omega
-  have hOfZ : ∀ (c : Lane3), ovl3ProbeCoreRank (s.cores.get (laneCoreId c)) = 0 →
+  unfold ovl3ProbeClusterRank at hz
+  have hOfZ : ∀ c : Lane3, ovl3ProbeCoreRank (s.cores.get (laneCoreId c)) = 0 →
       (s.cores.get (laneCoreId c)).trapped = true ∧ (s.cores.get (laneCoreId c)).pc = 0x000c#32 ∧
       (s.shared.fifos.get (laneCoreId c)).entries = [] ∧
       ImemMatchesImage (s.shared.imems.get (laneCoreId c)) w5_ovl3_probe := fun c hr0 => by
@@ -532,12 +330,11 @@ theorem ovl3ProbeDone_of_rank_zero {s : BioSystem} (hI : Ovl3ProbeClusterInv012 
       split at hr0 <;> omega
   intro c
   rcases lane3_three_cases c with rfl | rfl | rfl
-  · exact hOfZ 0 h0
-  · exact hOfZ 1 h1
-  · exact hOfZ 2 h2
+  · exact hOfZ 0 (by change ovl3ProbeCoreRank (s.cores.get 0) = 0; omega)
+  · exact hOfZ 1 (by change ovl3ProbeCoreRank (s.cores.get 1) = 0; omega)
+  · exact hOfZ 2 (by change ovl3ProbeCoreRank (s.cores.get 2) = 0; omega)
 
-/-- Phase-1 → Phase-2 bridge: the post-load state `sL` produced by `ovl3_kahn_load_exec`
-(59-step 3-core self-DMA Kahn broadcast of `w5_ovl3_probe`) satisfies `Ovl3ProbeClusterInv012`! -/
+/-- Phase-1 → Phase-2 bridge: post-load state `sL` satisfies `Ovl3ProbeClusterInv012`. -/
 theorem ovl3ProbeClusterInv012_of_load (bio0 : BioSystem) (hR : Cluster012ResetReady ovl3Img bio0) :
     ∃ sL : BioSystem,
       BioSystemSteps ovl3LoadEvs (feedFifo0 ovl3ProbePacket bio0) sL ∧
@@ -545,9 +342,9 @@ theorem ovl3ProbeClusterInv012_of_load (bio0 : BioSystem) (hR : Cluster012ResetR
       Ovl3ProbeClusterInv012 sL := by
   obtain ⟨sL, hSteps, hSt3, hEnEq, hLane, _⟩ := ovl3_kahn_load_exec
     0x000015b7#32 0x80058593#32 0x00a5a023#32 0x00000000#32 bio0 hR
-  refine ⟨sL, hSteps, hSt3, fun c => hEnEq ▸ hR.1 c, fun c => (hLane c).2.2.2.1, fun c => ?_⟩
-  exact ⟨(hLane c).2.2.2.2 ▸ imemMatchesImage_write4Words_probe _, (hLane c).2.2.1,
-    .inr ⟨(hLane c).2.1, .inl (hLane c).1⟩⟩
+  exact ⟨sL, hSteps, hSt3, fun c => hEnEq ▸ hR.1 c, fun c => (hLane c).2.2.2.1,
+    fun c => ⟨(hLane c).2.2.2.2 ▸ imemMatchesImage_write4Words_probe _, (hLane c).2.2.1,
+      .inr ⟨(hLane c).2.1, .inl (hLane c).1⟩⟩⟩
 
 private theorem ovl3ProbeCluster_step_core012 {s : BioSystem} {cid : CoreId} (hc3 : cid ≠ 3)
     (clk : BitVec 30) (hI : Ovl3ProbeClusterInv012 s) :
@@ -569,8 +366,8 @@ private theorem ovl3ProbeCluster_step_core012 {s : BioSystem} {cid : CoreId} (hc
     · exact absurd rfl hc3
   rcases hLane with ⟨c, rfl⟩
   have hEnC := hI.1 c
-  have hStep := ovl3ProbeCore_step clk (hI.2.2 c)
-  obtain ⟨_, _, hInv', hDec, hTrStay, hNxt, hObs, hFif, _, _, hExt, hFlt, hOtherIm⟩ := hStep
+  obtain ⟨_, _, hInv', hDec, hTrStay, hNxt, hObs, hFif, _, _, hExt, hFlt, hOtherIm⟩ :=
+    ovl3ProbeCore_step clk (hI.2.2 c)
   have hSysEq : (stepSystem s (.coreStep (laneCoreId c) clk)).1 =
       { s with
         cores := s.cores.set (laneCoreId c)
@@ -579,12 +376,15 @@ private theorem ovl3ProbeCluster_step_core012 {s : BioSystem} {cid : CoreId} (hc
         shared := (stepCore (laneCoreId c) (s.cores.get (laneCoreId c)) s.shared
             { quantum := false, clkCount := clk }).2.1 } := by
     simp [stepSystem, hEnC]
-  have hObsEq : bioCoreObs (laneCoreId c) s clk =
-      ovl3ProbeExpectedObs (s.cores.get (laneCoreId c)).trapped
-        (s.cores.get (laneCoreId c)).pc := by
-    unfold bioCoreObs
-    simp only [hEnC, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    exact hObs
+  have hRankSum : ∀ cNew shNew,
+      ovl3ProbeClusterRank { s with cores := s.cores.set (laneCoreId c) cNew, shared := shNew } +
+        ovl3ProbeCoreRank (s.cores.get (laneCoreId c)) =
+      ovl3ProbeClusterRank s + ovl3ProbeCoreRank cNew := fun cNew shNew => by
+    cases s with
+    | mk cs ce qe sh =>
+      cases cs
+      rcases lane3_three_cases c with rfl | rfl | rfl <;>
+        simp [ovl3ProbeClusterRank, laneCoreId, Vec4.get, Vec4.set] <;> omega
   have hLeSelf : ovl3ProbeCoreRank
       (stepCore (laneCoreId c) (s.cores.get (laneCoreId c)) s.shared
         { quantum := false, clkCount := clk }).1 ≤
@@ -594,66 +394,42 @@ private theorem ovl3ProbeCluster_step_core012 {s : BioSystem} {cid : CoreId} (hc
     | true =>
       rw [(hTrStay ht).1]
       exact Nat.le_refl _
-  refine ⟨?_, ?_, ?_, ?_, hObsEq, ?_, fun o ho => ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun o ho => ?_⟩
   · rw [hSysEq]
     refine ⟨hI.1, fun c' => hFif.symm ▸ hI.2.1 c', fun c' => ?_⟩
     by_cases hcc : c' = c
     · subst hcc
       simpa [Vec4.get_set_same] using hInv'
-    · have hne : laneCoreId c' ≠ laneCoreId c := laneCoreId_ne hcc
-      rw [Vec4.get_set_of_ne _ hne.symm]
+    · rw [Vec4.get_set_of_ne _ (laneCoreId_ne hcc).symm]
       rcases hI.2.2 c' with ⟨him', hnp', hst'⟩
-      exact ⟨(hOtherIm (laneCoreId c') hne).symm ▸ him', hnp', hst'⟩
+      exact ⟨(hOtherIm (laneCoreId c') (laneCoreId_ne hcc)).symm ▸ him', hnp', hst'⟩
   · rw [hSysEq]
     exact ⟨(Vec4.get_set_of_ne _ hc3 _).symm, rfl, (hOtherIm 3 hc3.symm).symm,
       by rw [hFif], hExt.symm, hFlt.symm⟩
   · rw [hSysEq]
-    unfold ovl3ProbeClusterRank
-    rcases lane3_three_cases c with rfl | rfl | rfl
-    · have hl : laneCoreId 0 = 0 := rfl
-      rw [hl, Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 1),
-        Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 2)]
-      rw [hl] at hLeSelf
-      omega
-    · have hl : laneCoreId 1 = 1 := rfl
-      rw [hl, Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (1 : CoreId) ≠ 0),
-        Vec4.get_set_of_ne _ (by decide : (1 : CoreId) ≠ 2)]
-      rw [hl] at hLeSelf
-      omega
-    · have hl : laneCoreId 2 = 2 := rfl
-      rw [hl, Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (2 : CoreId) ≠ 0),
-        Vec4.get_set_of_ne _ (by decide : (2 : CoreId) ≠ 1)]
-      rw [hl] at hLeSelf
-      omega
+    have := hRankSum
+      (stepCore (laneCoreId c) (s.cores.get (laneCoreId c)) s.shared
+        { quantum := false, clkCount := clk }).1
+      (stepCore (laneCoreId c) (s.cores.get (laneCoreId c)) s.shared
+        { quantum := false, clkCount := clk }).2.1
+    omega
   · intro hnt
     rw [hSysEq]
     have hlt := hDec hnt
-    unfold ovl3ProbeClusterRank
-    rcases lane3_three_cases c with rfl | rfl | rfl
-    · have hl : laneCoreId 0 = 0 := rfl
-      rw [hl, Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 1),
-        Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 2)]
-      rw [hl] at hlt
-      omega
-    · have hl : laneCoreId 1 = 1 := rfl
-      rw [hl, Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (1 : CoreId) ≠ 0),
-        Vec4.get_set_of_ne _ (by decide : (1 : CoreId) ≠ 2)]
-      rw [hl] at hlt
-      omega
-    · have hl : laneCoreId 2 = 2 := rfl
-      rw [hl, Vec4.get_set_same, Vec4.get_set_of_ne _ (by decide : (2 : CoreId) ≠ 0),
-        Vec4.get_set_of_ne _ (by decide : (2 : CoreId) ≠ 1)]
-      rw [hl] at hlt
-      omega
+    have := hRankSum
+      (stepCore (laneCoreId c) (s.cores.get (laneCoreId c)) s.shared
+        { quantum := false, clkCount := clk }).1
+      (stepCore (laneCoreId c) (s.cores.get (laneCoreId c)) s.shared
+        { quantum := false, clkCount := clk }).2.1
+    omega
+  · unfold bioCoreObs
+    simp only [hEnC, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    exact hObs
   · rw [hSysEq, Vec4.get_set_same]
     exact hNxt
   · rw [hSysEq, Vec4.get_set_of_ne _ ho.symm]
 
-/-- **Pure 3-Core `CoreFair` Liveness (`ovl3_probe_coreFair_terminates`):**
-Under ANY infinite `IsCryptoEnvBioEvent` schedule `evs` where Core `3` is disabled (or arbitrary
-neutral events occur) and Cores `0, 1, 2` are scheduled fairly (`ActiveCoresFair evs 7#4`),
-`Ovl3ProbeClusterInv012` guarantees `Kraken.LeadsTo` termination to `Ovl3ProbeDone` via
-`CoreFairLiveness.fair_terminates_of_coreFair_done`! -/
+/-- **Pure 3-Core `CoreFair` Liveness (`ovl3_probe_coreFair_terminates`):** -/
 theorem ovl3_probe_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSystem)
     (evs : Nat → BioEvent)
     (hI0 : Ovl3ProbeClusterInv012 s0) (hDis3 : s0.coreEnabled.get 3 = false)
@@ -672,47 +448,32 @@ theorem ovl3_probe_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSystem)
     | coreStep cid clk =>
       by_cases hc3 : cid = 3
       · subst hc3
-        have hnoop : (stepSystem s (.coreStep 3 clk)).1 = s :=
-          stepSystem_coreStep_disabled_eq s 3 clk hd3
-        rw [hnoop]
+        rw [stepSystem_coreStep_disabled_eq s 3 clk hd3]
         exact ⟨⟨hI, hd3⟩, Nat.le_refl _, fun _ h _ => h⟩
       · obtain ⟨hI', hSt3, hLe, hDec, _, _, hOth⟩ := ovl3ProbeCluster_step_core012 hc3 clk hI
         refine ⟨⟨hI', hSt3.2.1.symm.trans hd3⟩, hLe, fun c hnt hEq => ?_⟩
         by_cases hcc : laneCoreId c = cid
-        · rw [hcc] at hnt
-          have hlt := hDec hnt
+        · have hlt := hDec (hcc ▸ hnt)
           omega
         · rw [hOth (laneCoreId c) hcc]
           exact hnt
     | pinChange p =>
-      have hEq : StateEq012 s (stepSystem s (.pinChange p)).1 := by
-        simp [stepSystem, StateEq012]
+      have hEq : StateEq012 s (stepSystem s (.pinChange p)).1 := by simp [stepSystem, StateEq012]
       exact ⟨⟨ovl3ProbeClusterInv012_eq012 hEq hI, hd3⟩,
-        by
-          rw [ovl3ProbeClusterRank_eq012 hEq]
-          exact Nat.le_refl _,
+        ovl3ProbeClusterRank_eq012 hEq ▸ Nat.le_refl _,
         fun c hnt _ => (hEq.1 (laneCoreId c) (laneCoreId_ne_three c)) ▸ hnt⟩
     | quantumTick mask clks =>
       have hNoQ : ∀ c : CoreId, s.coreEnabled.get c = true →
           NoQuantumAccess c (s.cores.get c) s.shared := fun c hen => by
-        by_cases hc3 : c = 3
-        · subst hc3
-          exact absurd (hd3.symm.trans hen) (by decide)
-        · rcases coreId_four_cases c with rfl | rfl | rfl | rfl
-          · exact (ovl3ProbeCore_step 0#30 (hI.2.2 0)).2.1
-          · exact (ovl3ProbeCore_step 0#30 (hI.2.2 1)).2.1
-          · exact (ovl3ProbeCore_step 0#30 (hI.2.2 2)).2.1
-          · exact absurd rfl hc3
-      have hEq : StateEq012 s (stepSystem s (.quantumTick mask clks)).1 :=
-        stateEq012_of_viewEq (stepSystem_quantumTick_viewEq s mask clks hNoQ)
-      have hEn3 : (stepSystem s (.quantumTick mask clks)).1.coreEnabled.get 3 = false := by
-        have hv := stepSystem_quantumTick_viewEq s mask clks hNoQ
-        rw [← hv.2.1]
-        exact hd3
-      exact ⟨⟨ovl3ProbeClusterInv012_eq012 hEq hI, hEn3⟩,
-        by
-          rw [ovl3ProbeClusterRank_eq012 hEq]
-          exact Nat.le_refl _,
+        rcases coreId_four_cases c with rfl | rfl | rfl | rfl
+        · exact (ovl3ProbeCore_step 0#30 (hI.2.2 0)).2.1
+        · exact (ovl3ProbeCore_step 0#30 (hI.2.2 1)).2.1
+        · exact (ovl3ProbeCore_step 0#30 (hI.2.2 2)).2.1
+        · exact absurd (hd3.symm.trans hen) (by decide)
+      have hv := stepSystem_quantumTick_viewEq s mask clks hNoQ
+      have hEq := stateEq012_of_viewEq hv
+      exact ⟨⟨ovl3ProbeClusterInv012_eq012 hEq hI, hv.2.1 ▸ hd3⟩,
+        ovl3ProbeClusterRank_eq012 hEq ▸ Nat.le_refl _,
         fun c hnt _ => (hEq.1 (laneCoreId c) (laneCoreId_ne_three c)) ▸ hnt⟩
     | host _ | dmaReqSet _ => exact False.elim hev
   refine fair_terminates_of_coreFair_done (Inv := Inv) (rank := ovl3ProbeClusterRank)
@@ -731,16 +492,13 @@ theorem ovl3_probe_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSystem)
       · by_cases h2t : (s.cores.get 2).trapped = false
         · exact ⟨2, by decide, fun clk =>
             (ovl3ProbeCluster_step_core012 (by decide) clk hI).2.2.2.1 h2t⟩
-        · have ht0 : (s.cores.get 0).trapped = true := Bool.eq_true_of_ne_false h0t
-          have ht1 : (s.cores.get 1).trapped = true := Bool.eq_true_of_ne_false h1t
-          have ht2 : (s.cores.get 2).trapped = true := Bool.eq_true_of_ne_false h2t
-          simp [ovl3ProbeCoreRank, ht0, ht1, ht2] at hpos
+        · simp [ovl3ProbeCoreRank, Bool.eq_true_of_ne_false h0t, Bool.eq_true_of_ne_false h1t,
+            Bool.eq_true_of_ne_false h2t] at hpos
   · intro s ev cid ⟨hI, hd3⟩ hev hDec hEq clk
     by_cases hc3 : cid = 3
     · subst hc3
-      have hnoop := stepSystem_coreStep_disabled_eq s 3 clk hd3
       have hlt := hDec clk
-      rw [hnoop] at hlt
+      rw [stepSystem_coreStep_disabled_eq s 3 clk hd3] at hlt
       omega
     · have hnt : (s.cores.get cid).trapped = false := by
         cases ht : (s.cores.get cid).trapped with
@@ -753,20 +511,19 @@ theorem ovl3_probe_coreFair_terminates (s0 : BioSystem) (tr : Nat → BioSystem)
             · exact hI.2.2 1
             · exact hI.2.2 2
             · exact absurd rfl hc3
+          have hen : s.coreEnabled.get cid = true := by
+            rcases coreId_four_cases cid with rfl | rfl | rfl | rfl
+            · exact hI.1 0
+            · exact hI.1 1
+            · exact hI.1 2
+            · exact absurd rfl hc3
           have hStay := (ovl3ProbeCore_step clk hInvC).2.2.2.2.1 ht
           have hno : (stepSystem s (.coreStep cid clk)).1 = s := by
-            have hen : s.coreEnabled.get cid = true := by
-              rcases coreId_four_cases cid with rfl | rfl | rfl | rfl
-              · exact hI.1 0
-              · exact hI.1 1
-              · exact hI.1 2
-              · exact absurd rfl hc3
             unfold stepSystem
             simp only [hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            cases s with
-            | mk cs en qe sh =>
-              dsimp only at hStay ⊢
-              rw [hStay.1, hStay.2.1, vec4_set_get_self]
+            cases s
+            dsimp only at hStay ⊢
+            rw [hStay.1, hStay.2.1, vec4_set_get_self]
           rw [hno] at hlt
           omega
       have hnt' : ((stepSystem s ev).1.cores.get cid).trapped = false := by
@@ -785,11 +542,7 @@ def Cluster012CtrlEq (s₁ s₂ : BioSystem) : Prop :=
     (s₁.cores.get (laneCoreId c)).trapped = (s₂.cores.get (laneCoreId c)).trapped ∧
     (s₁.cores.get (laneCoreId c)).pc = (s₂.cores.get (laneCoreId c)).pc
 
-/-- **Universal-Schedule Full `(pc, memAddr?, status)` CT for 3-Core `w5_ovl3_probe`:**
-For ANY two states `sA, sB` in `Ovl3ProbeClusterInv012` with matching initial `(trapped, pc)`
-(arbitrary different secret `x10` or other registers!) and ANY arbitrary schedule `evs` of
-Cluster-`012` `.coreStep` / neutral events, BOTH `bioObsTrace c` (`(pc, memAddr?, status)`) AND
-`corePcTrace c` are **100% IDENTICAL** across ALL 4 cores! -/
+/-- **Universal-Schedule Full `(pc, memAddr?, status)` CT for 3-Core `w5_ovl3_probe`:** -/
 theorem ovl3_probe_universal_obs_ct (sA sB : BioSystem) (evs : List BioEvent)
     (hIA : Ovl3ProbeClusterInv012 sA) (hIB : Ovl3ProbeClusterInv012 sB)
     (hCtrl : Cluster012CtrlEq sA sB)
@@ -801,19 +554,12 @@ theorem ovl3_probe_universal_obs_ct (sA sB : BioSystem) (evs : List BioEvent)
   | nil =>
     refine ⟨fun _ => rfl, fun c => ?_⟩
     rcases coreId_four_cases c with rfl | rfl | rfl | rfl
-    · simp only [corePcTrace]
-      congr 1
-      exact (hCtrl 0).2
-    · simp only [corePcTrace]
-      congr 1
-      exact (hCtrl 1).2
-    · simp only [corePcTrace]
-      congr 1
-      exact (hCtrl 2).2
+    · simpa [corePcTrace, laneCoreId] using (hCtrl 0).2
+    · simpa [corePcTrace, laneCoreId] using (hCtrl 1).2
+    · simpa [corePcTrace, laneCoreId] using (hCtrl 2).2
     · simp [corePcTrace, hPc3]
   | cons ev rest ih =>
     obtain ⟨cid, clk, rfl⟩ := hevs ev (List.mem_cons_self ..)
-    have hRest := fun e h => hevs e (List.mem_cons_of_mem _ h)
     obtain ⟨hIA', hStA, _, _, hObsA, hNxtA, hOthA⟩ :=
       ovl3ProbeCluster_step_core012 (laneCoreId_ne_three cid) clk hIA
     obtain ⟨hIB', hStB, _, _, hObsB, hNxtB, hOthB⟩ :=
@@ -822,23 +568,18 @@ theorem ovl3_probe_universal_obs_ct (sA sB : BioSystem) (evs : List BioEvent)
         (stepSystem sB (.coreStep (laneCoreId cid) clk)).1 := fun c => by
       by_cases hcc : c = cid
       · subst hcc
-        have hMid : ovl3ProbeNextState (sA.cores.get (laneCoreId c)).trapped
-            (sA.cores.get (laneCoreId c)).pc =
-            ovl3ProbeNextState (sB.cores.get (laneCoreId c)).trapped
-            (sB.cores.get (laneCoreId c)).pc := by
-          rw [(hCtrl c).1, (hCtrl c).2]
-        exact Prod.mk.inj (hNxtA.trans (hMid.trans hNxtB.symm))
-      · have hne : laneCoreId c ≠ laneCoreId cid := laneCoreId_ne hcc
-        rw [hOthA _ hne, hOthB _ hne]
+        exact Prod.mk.inj (hNxtA.trans
+          ((show ovl3ProbeNextState _ _ =
+            ovl3ProbeNextState _ _ by rw [(hCtrl c).1, (hCtrl c).2]).trans
+            hNxtB.symm))
+      · rw [hOthA _ (laneCoreId_ne hcc), hOthB _ (laneCoreId_ne hcc)]
         exact hCtrl c
-    have hPc3' : ((stepSystem sA (.coreStep (laneCoreId cid) clk)).1.cores.get 3).pc =
-        ((stepSystem sB (.coreStep (laneCoreId cid) clk)).1.cores.get 3).pc := by
-      rw [← hStA.1, ← hStB.1, hPc3]
-    obtain ⟨hObsR, hPcR⟩ := ih _ _ hIA' hIB' hCtrl' hPc3' hRest
+    obtain ⟨hObsR, hPcR⟩ := ih _ _ hIA' hIB' hCtrl'
+      (by rw [← hStA.1, ← hStB.1, hPc3]) (fun e h => hevs e (List.mem_cons_of_mem _ h))
     refine ⟨fun c => ?_, fun c => ?_⟩
     · simp only [bioObsTrace]
       by_cases hc : (laneCoreId cid == c) = true
-      · have hceq : laneCoreId cid = c := beq_iff_eq.mp hc
+      · have hceq := beq_iff_eq.mp hc
         subst hceq
         simp only [hc, ↓reduceIte]
         rw [hObsA, hObsB, (hCtrl cid).1, (hCtrl cid).2, hObsR]
@@ -853,14 +594,7 @@ theorem ovl3_probe_universal_obs_ct (sA sB : BioSystem) (evs : List BioEvent)
       · exact (hCtrl 2).2
       · exact hPc3
 
-/-- **Host Overlay Reload + BDMA Filter Isolation Across ALL 3-BIO ML-DSA Clusters:**
-Using `StaticThreePlusOne.hostReload012Evs_preserves_core3_and_loads_012` and
-`threePlusOne_filter_isolation`:
-1. Host reloading ANY 3-BIO ML-DSA cluster (`lane3_v5_c{0,1,2}`, `w5_dz3_{4487,65}_c{0,1,2}`, or
-   `w5_ovl3_c{0,1,2}`) onto Cores `0..2` leaves Core `3`, `FIFO 3`, `extMem`, and `filter` 100%
-   untouched (`StateEq3`),
-2. Under ANY `FilterProtectsWord sys0.shared.filter widx`, running `ovl3ProbeEvs`, `lane3HaltEvs`,
-   or `dz3HaltEvs` leaves `extMem.readWord widx` and `shared.filter` 100% unchanged! -/
+/-- **Host Overlay Reload + BDMA Filter Isolation Across ALL 3-BIO ML-DSA Clusters:** -/
 theorem mldsa3Bio_hostReload_and_filter_isolation (en3 : Bool) (sys : BioSystem)
     (img012 : Lane3 → BioCryptoImage) (widx : BitVec 30)
     (hen3 : sys.coreEnabled.get 3 = en3)
@@ -870,11 +604,11 @@ theorem mldsa3Bio_hostReload_and_filter_isolation (en3 : Bool) (sys : BioSystem)
     StateEq3 sys (runTrace sys evsRel) ∧
     (∀ evs, (∀ ev ∈ evs, IsCryptoEnvBioEvent ev) →
       (runTrace sys evs).shared.extMem.readWord widx = sys.shared.extMem.readWord widx ∧
-      (runTrace sys evs).shared.filter = sys.shared.filter) := by
-  refine ⟨(hostReload012Evs_preserves_core3_and_loads_012 sys _ _ _ hen3).1, fun evs hevs => ?_⟩
-  exact threePlusOne_filter_isolation sys evs widx hprot fun ev hm => by
-    have hc := hevs ev hm
-    cases ev <;> simp_all [IsCryptoEnvBioEvent, EventPreservesProtectedExtWord]
+      (runTrace sys evs).shared.filter = sys.shared.filter) :=
+  ⟨(hostReload012Evs_preserves_core3_and_loads_012 sys _ _ _ hen3).1, fun evs hevs =>
+    threePlusOne_filter_isolation sys evs widx hprot fun ev hm => by
+      have hc := hevs ev hm
+      cases ev <;> simp_all [IsCryptoEnvBioEvent, EventPreservesProtectedExtWord]⟩
 
 end
 

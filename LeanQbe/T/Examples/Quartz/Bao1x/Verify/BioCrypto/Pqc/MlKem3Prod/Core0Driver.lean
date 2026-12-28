@@ -14,23 +14,6 @@ import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesExec
 
 /-!
 # BaoWeb ML-KEM-768 3-BIO Prod Core 0 End-to-End Driver (`MlKem3Prod.Core0Driver`)
-
-Zero-Kraken-TCB top-level verification of `k4_mlkem3_768_prod_c0` (`2,564` B `.text`,
-`336` B `.rodata`, `16` command-table entries `0..15`):
-1. **Boot & Fail-Closed Halt**: `_start` (`0x000 → 0x020`) and fail-closed halt on opcodes
-   `{0, 6, 15}` (`0x020 → 0x044 → 0x048` trap).
-2. **All 13 Active Command Dispatch-to-Loop Theorems**: `c0_dispatch_*_exec` composing
-   `.L_cmd_loop` dispatch (`0x020`) with every command handler (`CMD 1..5, 7..14`) back to
-   `.L_cmd_loop` (`0x020`) with exact `Core0HostExec` IO & PC traces and `Core0SramState` /
-   `Core0RegInv` preservation.
-3. **Static + Dynamic `FIFO3` (`x19`) Isolation (`MLKEM-17-H01`)**: `c0_hostExec_noFifo3_ops`
-   and `k4_mlkem3_768_prod_c0_no_x19_cert`.
-4. **Fabricated `1,202`-FF `qPicoRv32` RTL Refinement**: lifts `CoreIoExec 0` and
-   `Core0HostExec` (and from-reset boot) directly onto `runPicoCoreStream` (`qPicoRv32`) under
-   arbitrary `BusLive` wait states with **zero Kraken types** in top-level statements.
-5. **FIPS 203 ML-KEM-768 Soundness Bundle**: connects every Core 0 arithmetic/codec kernel
-   (`NTT`, `INTT`, `CBD_2`, `Compress_{1,4,10}`, `Decompress_{1,4,10}`, `ByteEncode_12`,
-   `ByteDecode_12` + `< Q` range check, `unscale`) directly to `BoringSsl.Ref.MlKem768`.
 -/
 
 set_option autoImplicit false
@@ -57,11 +40,52 @@ private theorem fifo0_pop_entries {sh : BioSharedState} {w : BitVec 32} {rest : 
       rest := by
   rw [Vec4.get_set_same]
   cases hf : sh.fifos.get ⟨0, by decide⟩ with
-  | mk es lr => simp only [hf] at h; simp [BioFifo.pop, h]
+  | mk es lr =>
+    simp only [hf] at h
+    simp [BioFifo.pop, h]
 
-/-- **Fail-Closed Halt Dispatch (`cmd % 16 ∈ {0, 6, 15}`):**
-pops `cmd` from `FIFO0`, dispatches via `.L_cmd_jtbl` to `.L_cmd_halt` (`0x044`), zeroes `x13`,
-and traps cleanly at `0x048`. -/
+private theorem aggEvents_empty0_eq {shD sh₀ : BioSharedState} {f : BioFifo}
+    (hfD : shD.fifos = sh₀.fifos.set ⟨0, by decide⟩ f)
+    (heD : shD.eventBits = sh₀.eventBits) (hfeD : shD.fifoEvents = sh₀.fifoEvents) :
+    ({ shD with fifos := shD.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents =
+      ({ sh₀ with fifos := sh₀.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents := by
+  unfold BioSharedState.aggregatedEvents
+  rw [heD, hfeD]
+  congr 1
+  apply evalFifoEventBits_eq_of_len
+  intro fid
+  by_cases h0 : fid = ⟨0, by decide⟩
+  · subst h0
+    simp [Vec4.get_set_same]
+  · rw [Vec4.get_set_of_ne _ (Ne.symm h0), Vec4.get_set_of_ne _ (Ne.symm h0), hfD,
+      Vec4.get_set_of_ne _ (Ne.symm h0)]
+
+private theorem aggEvents_pop0_eq {shD sh₀ : BioSharedState}
+    (hfD : shD.fifos = sh₀.fifos.set ⟨0, by decide⟩ (sh₀.fifos.get ⟨0, by decide⟩).pop.2)
+    (heD : shD.eventBits = sh₀.eventBits) (hfeD : shD.fifoEvents = sh₀.fifoEvents) :
+    shD.aggregatedEvents =
+      ({ sh₀ with
+          fifos := sh₀.fifos.set ⟨0, by decide⟩ (sh₀.fifos.get ⟨0, by decide⟩).pop.2
+        }).aggregatedEvents := by
+  unfold BioSharedState.aggregatedEvents
+  rw [hfD, heD, hfeD]
+
+private theorem fifo_oth_pop0 {sh₁ shD sh₀ : BioSharedState} {f : BioFifo}
+    (hfD : shD.fifos = sh₀.fifos.set ⟨0, by decide⟩ f)
+    (h : ∀ fid : FifoId, fid ≠ ⟨0, by decide⟩ → sh₁.fifos.get fid = shD.fifos.get fid) :
+    ∀ fid : FifoId, fid ≠ ⟨0, by decide⟩ → sh₁.fifos.get fid = sh₀.fifos.get fid :=
+  fun fid hne => (h fid hne).trans (by rw [hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _)
+
+private theorem disp_trans {c₀ cD c₁ : BioCoreState} {sh₀ shD sh₁ : BioSharedState}
+    {cmd : BitVec 32} {ops : List BioIoOp} {pcs : List (BitVec 32)}
+    (hDisp : ∀ clks : List (BitVec 30), clks.length = c0DispatchPcs.length →
+      CoreIoExec 0 c₀ sh₀ clks cD shD [.fifoPop ⟨0, by decide⟩ cmd] c0DispatchPcs)
+    (hCmd : Core0HostExec cD shD c₁ sh₁ ops pcs) :
+    Core0HostExec c₀ sh₀ c₁ sh₁ (.fifoPop ⟨0, by decide⟩ cmd :: ops) (c0DispatchPcs ++ pcs) := by
+  simpa only [List.cons_append, List.nil_append] using
+    (Core0HostExec.of_coreIoExec hDisp).trans hCmd
+
+/-- **Fail-Closed Halt Dispatch (`cmd % 16 ∈ {0, 6, 15}`).** -/
 theorem c0_dispatch_halt_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     {st polyA vecBuf rest : List (BitVec 32)} {cmd : BitVec 32}
     (hs₀ : Core0SramState c₀ sh₀ st polyA vecBuf) (hreg₀ : Core0RegInv c₀.regs)
@@ -76,15 +100,11 @@ theorem c0_dispatch_halt_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (∀ fid : FifoId, fid ≠ ⟨0, by decide⟩ → sh₁.fifos.get fid = sh₀.fifos.get fid) ∧
       sh₁.eventBits = sh₀.eventBits ∧ sh₁.fifoEvents = sh₀.fifoEvents := by
   obtain ⟨cD, shD, hDisp, hsD, _, hpcD, hfD, heD, hfeD⟩ := c0_dispatch_exec hs₀ hreg₀ hpc hf0
-  have hpc044 : cD.pc = 0x044#32 := by
-    rw [hpcD]; rcases hcmd with h | h | h <;> rw [h] <;> decide
-  obtain ⟨cH, shH, hHalt, htr, hx13, hpcH, hfH, heH, hfeH⟩ := c0_halt_exec hsD hpc044
-  refine ⟨cH, shH, ?_, htr, hx13, hpcH,
+  obtain ⟨cH, shH, hHalt, htr, hx13, hpcH, hfH, heH, hfeH⟩ :=
+    c0_halt_exec hsD (by rw [hpcD]; rcases hcmd with h | h | h <;> rw [h] <;> decide)
+  exact ⟨cH, shH, disp_trans hDisp (Core0HostExec.of_coreIoExec hHalt), htr, hx13, hpcH,
     by rw [hfH, hfD]; exact fifo0_pop_entries hf0,
-    fun fid hne => by rw [hfH, hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _,
-    heH.trans heD, hfeH.trans hfeD⟩
-  exact (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans
-    (Core0HostExec.of_coreIoExec (fun clks hcl => hHalt clks hcl))
+    fifo_oth_pop0 hfD fun fid _ => by rw [hfH], heH.trans heD, hfeH.trans hfeD⟩
 
 /-- **CMD 1 Dispatch + `.L_cmd_barrier` (`0x020 → 0x6b0 → 0x020`).** -/
 theorem c0_dispatch_barrier_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -115,22 +135,15 @@ theorem c0_dispatch_barrier_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       sh₁.eventBits = (sh₀.eventBits &&& ~~~mClr) ||| mSet ∧ sh₁.fifoEvents = sh₀.fifoEvents := by
   dsimp only
   obtain ⟨cD, shD, hDisp, hsD, hregD, hpcD, hfD, heD, hfeD⟩ := c0_dispatch_exec hs₀ hreg₀ hpc hf0
-  have haggD : shD.aggregatedEvents =
-      ({ sh₀ with
-          fifos := sh₀.fifos.set ⟨0, by decide⟩ (sh₀.fifos.get ⟨0, by decide⟩).pop.2
-        }).aggregatedEvents := by
-    unfold BioSharedState.aggregatedEvents; rw [hfD, heD, hfeD]
+  have haggD := aggEvents_pop0_eq hfD heD hfeD
   obtain ⟨c1, sh1, hCmd, hs1, hreg1, hpc1, hf1, he1, hfe1⟩ :=
-    c0_cmd_barrier_exec hsD hregD (by
-      rw [hpcD,
-        hcmd]; decide) hph hst0 (by rw [haggD]; exact hready)
-  refine ⟨c1, sh1, ?_, hs1, hreg1, hpc1, by rw [hf1, hfD]; exact fifo0_pop_entries hf0,
-    fun fid hne => by rw [hf1, hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _,
-    by rw [he1, heD], by rw [hfe1, hfeD]⟩
-  have hAll := (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans
-    (Core0HostExec.of_coreIoExec hCmd)
-  rw [haggD] at hAll
-  simpa [List.append_assoc] using hAll
+    c0_cmd_barrier_exec hsD hregD (by rw [hpcD, hcmd]; decide) hph hst0
+      (by rw [haggD]; exact hready)
+  exact ⟨c1, sh1,
+    by rw [← haggD, List.append_assoc,
+      List.append_assoc]; exact disp_trans hDisp (.of_coreIoExec hCmd),
+    hs1, hreg1, hpc1, by rw [hf1, hfD]; exact fifo0_pop_entries hf0,
+    fifo_oth_pop0 hfD fun _ _ => by rw [hf1], by rw [he1, heD], hfe1.trans hfeD⟩
 
 /-- **CMD 2 / CMD 3 Dispatch + Timer No-Op (`0x020 → 0x6b8/0x6bc → 0x020`).** -/
 theorem c0_dispatch_timer_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -149,22 +162,14 @@ theorem c0_dispatch_timer_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   rcases hcmd with h2 | h3
   · obtain ⟨c1, sh1, hCmd, hs1, hreg1, hpc1, hf1, he1, hfe1⟩ :=
       c0_cmd_timer_start_exec hsD hregD (by rw [hpcD, h2]; decide)
-    exact ⟨c1, sh1,
-      by
-        simpa [h2] using (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans
-          (Core0HostExec.of_single hCmd),
-      hs1, hreg1, hpc1, by rw [hf1, hfD]; exact fifo0_pop_entries hf0,
-      fun fid hne => by rw [hf1, hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _,
-      he1.trans heD, hfe1.trans hfeD⟩
+    exact ⟨c1, sh1, by simpa [h2] using disp_trans hDisp (.of_single hCmd), hs1, hreg1, hpc1,
+      by rw [hf1, hfD]; exact fifo0_pop_entries hf0,
+      fifo_oth_pop0 hfD fun _ _ => by rw [hf1], he1.trans heD, hfe1.trans hfeD⟩
   · obtain ⟨c1, sh1, hCmd, hs1, hreg1, hpc1, hf1, he1, hfe1⟩ :=
       c0_cmd_timer_stop_exec hsD hregD (by rw [hpcD, h3]; decide)
-    exact ⟨c1, sh1,
-      by
-        simpa [h3] using (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans
-          (Core0HostExec.of_single hCmd),
-      hs1, hreg1, hpc1, by rw [hf1, hfD]; exact fifo0_pop_entries hf0,
-      fun fid hne => by rw [hf1, hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _,
-      he1.trans heD, hfe1.trans hfeD⟩
+    exact ⟨c1, sh1, by simpa [h3] using disp_trans hDisp (.of_single hCmd), hs1, hreg1, hpc1,
+      by rw [hf1, hfD]; exact fifo0_pop_entries hf0,
+      fifo_oth_pop0 hfD fun _ _ => by rw [hf1], he1.trans heD, hfe1.trans hfeD⟩
 
 /-- **CMD 9 Dispatch + `.L_cmd_unscale_to_vec` (`0x020 → 0x858 → 0x020`).** -/
 theorem c0_dispatch_unscale_to_vec_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -183,13 +188,9 @@ theorem c0_dispatch_unscale_to_vec_exec {c₀ : BioCoreState} {sh₀ : BioShared
   obtain ⟨cD, shD, hDisp, hsD, hregD, hpcD, hfD, heD, hfeD⟩ := c0_dispatch_exec hs₀ hreg₀ hpc hf0
   obtain ⟨c1, sh1, hCmd, hs1, hreg1, hpc1, hf1, he1, hfe1⟩ :=
     c0_cmd_unscale_to_vec_exec hsD hregD (by rw [hpcD, hcmd]; decide)
-  exact ⟨c1, sh1,
-    by
-      simpa using (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans
-        (Core0HostExec.of_coreIoExec hCmd),
-    hs1, hreg1, hpc1, by rw [hf1, hfD]; exact fifo0_pop_entries hf0,
-    fun fid hne => by rw [hf1, hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _,
-    he1.trans heD, hfe1.trans hfeD⟩
+  exact ⟨c1, sh1, disp_trans hDisp (.of_coreIoExec hCmd), hs1, hreg1, hpc1,
+    by rw [hf1, hfD]; exact fifo0_pop_entries hf0,
+    fifo_oth_pop0 hfD fun _ _ => by rw [hf1], he1.trans heD, hfe1.trans hfeD⟩
 
 /-- **CMD 4 Dispatch + `.L_cmd_cbd_ntt` (`0x020 → 0x6c0 → 0x020`).** -/
 theorem c0_dispatch_cbd_ntt_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -220,25 +221,13 @@ theorem c0_dispatch_cbd_ntt_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       sh₁.eventBits = sh₀.eventBits ∧ sh₁.fifoEvents = sh₀.fifoEvents := by
   dsimp only
   obtain ⟨cD, shD, hDisp, hsD, hregD, hpcD, hfD, heD, hfeD⟩ := c0_dispatch_exec hs₀ hreg₀ hpc hf0
-  have haggEq : ({ shD with fifos := shD.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents =
-      ({ sh₀ with fifos := sh₀.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents := by
-    unfold BioSharedState.aggregatedEvents; rw [heD, hfeD]
-    congr 1; apply evalFifoEventBits_eq_of_len; intro fid
-    by_cases h0 : fid = ⟨0, by decide⟩
-    · subst h0; simp [Vec4.get_set_same]
-    · rw [Vec4.get_set_of_ne _ (Ne.symm h0), Vec4.get_set_of_ne _ (Ne.symm h0), hfD,
-        Vec4.get_set_of_ne _ (Ne.symm h0)]
+  have haggEq := aggEvents_empty0_eq hfD heD hfeD
   obtain ⟨c1, sh1, stF, hCmd, hs1, hStP, hreg1, hpc1, hf10, hf1Oth, he1, hfe1⟩ :=
     c0_cmd_cbd_ntt_exec hsD hregD (by rw [hpcD, hcmd]; decide) hws
-      (by rw [hfD]; exact fifo0_pop_entries hf0) (fun h => ⟨(henc h).1,
-        by rw [haggEq]; exact (henc h).2⟩)
-  refine ⟨c1, sh1, stF, ?_, hs1, hStP, hreg1, hpc1, hf10,
-    fun fid hne => (hf1Oth fid hne).trans (by rw [hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _),
-    he1.trans heD, hfe1.trans hfeD⟩
-  have hAll := (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans hCmd
-  rw [haggEq] at hAll
-  simp only [List.cons_append, List.nil_append] at hAll ⊢
-  exact hAll
+      (by rw [hfD]; exact fifo0_pop_entries hf0)
+      (fun h => ⟨(henc h).1, by rw [haggEq]; exact (henc h).2⟩)
+  exact ⟨c1, sh1, stF, by rw [← haggEq]; exact disp_trans hDisp hCmd,
+    hs1, hStP, hreg1, hpc1, hf10, fifo_oth_pop0 hfD hf1Oth, he1.trans heD, hfe1.trans hfeD⟩
 
 /-- **CMD 7 Dispatch + `.L_cmd_samplentt_mac` (`0x020 → 0x73c → 0x020`).** -/
 theorem c0_dispatch_samplentt_mac_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -268,12 +257,8 @@ theorem c0_dispatch_samplentt_mac_exec {c₀ : BioCoreState} {sh₀ : BioSharedS
   obtain ⟨c1, sh1, hCmd, hs1, hreg1, hpc1, hf10, hf1Oth, he1, hfe1⟩ :=
     c0_cmd_samplentt_mac_exec hsD hregD (by rw [hpcD, hcmd]; decide) hws
       (by rw [hfD]; exact fifo0_pop_entries hf0) hvalid
-  refine ⟨c1, sh1, ?_, hs1, hreg1, hpc1, hf10,
-    fun fid hne => (hf1Oth fid hne).trans (by rw [hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _),
-    he1.trans heD, hfe1.trans hfeD⟩
-  have hAll := (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans hCmd
-  simp only [List.cons_append, List.nil_append] at hAll ⊢
-  exact hAll
+  exact ⟨c1, sh1, disp_trans hDisp hCmd, hs1, hreg1, hpc1, hf10,
+    fifo_oth_pop0 hfD hf1Oth, he1.trans heD, hfe1.trans hfeD⟩
 
 /-- **CMD 8 Dispatch + `.L_cmd_basemul_mac` (`0x020 → 0x7c0 → 0x020`).** -/
 theorem c0_dispatch_basemul_mac_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -300,12 +285,8 @@ theorem c0_dispatch_basemul_mac_exec {c₀ : BioCoreState} {sh₀ : BioSharedSta
   obtain ⟨c1, sh1, hCmd, hs1, hreg1, hpc1, hf10, hf1Oth, he1, hfe1⟩ :=
     c0_cmd_basemul_mac_exec hsD hregD (by rw [hpcD, hcmd]; decide) hws
       (by rw [hfD]; exact fifo0_pop_entries hf0) hbndU16
-  refine ⟨c1, sh1, ?_, hs1, hreg1, hpc1, hf10,
-    fun fid hne => (hf1Oth fid hne).trans (by rw [hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _),
-    he1.trans heD, hfe1.trans hfeD⟩
-  have hAll := (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans hCmd
-  simp only [List.cons_append, List.nil_append] at hAll ⊢
-  exact hAll
+  exact ⟨c1, sh1, disp_trans hDisp hCmd, hs1, hreg1, hpc1, hf10,
+    fifo_oth_pop0 hfD hf1Oth, he1.trans heD, hfe1.trans hfeD⟩
 
 /-- **CMD 13 Dispatch + `.L_cmd_dec12_check` (`0x020 → 0x974 → 0x020`).** -/
 theorem c0_dispatch_dec12_check_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -328,24 +309,12 @@ theorem c0_dispatch_dec12_check_exec {c₀ : BioCoreState} {sh₀ : BioSharedSta
       sh₁.eventBits = sh₀.eventBits ∧ sh₁.fifoEvents = sh₀.fifoEvents := by
   dsimp only
   obtain ⟨cD, shD, hDisp, hsD, hregD, hpcD, hfD, heD, hfeD⟩ := c0_dispatch_exec hs₀ hreg₀ hpc hf0
-  have haggEq : ({ shD with fifos := shD.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents =
-      ({ sh₀ with fifos := sh₀.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents := by
-    unfold BioSharedState.aggregatedEvents; rw [heD, hfeD]
-    congr 1; apply evalFifoEventBits_eq_of_len; intro fid
-    by_cases h0 : fid = ⟨0, by decide⟩
-    · subst h0; simp [Vec4.get_set_same]
-    · rw [Vec4.get_set_of_ne _ (Ne.symm h0), Vec4.get_set_of_ne _ (Ne.symm h0), hfD,
-        Vec4.get_set_of_ne _ (Ne.symm h0)]
+  have haggEq := aggEvents_empty0_eq hfD heD hfeD
   obtain ⟨c1, sh1, hCmd, hs1, hreg1, hpc1, hf10, hf1Oth, he1, hfe1⟩ :=
     c0_cmd_dec12_check_exec hsD hregD (by rw [hpcD, hcmd]; decide) hws
       (by rw [hfD]; exact fifo0_pop_entries hf0) (by rw [haggEq]; exact hready)
-  refine ⟨c1, sh1, ?_, hs1, hreg1, hpc1, hf10,
-    fun fid hne => (hf1Oth fid hne).trans (by rw [hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _),
-    he1.trans heD, hfe1.trans hfeD⟩
-  have hAll := (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans hCmd
-  rw [haggEq] at hAll
-  simp only [List.cons_append, List.nil_append] at hAll ⊢
-  exact hAll
+  exact ⟨c1, sh1, by rw [← haggEq]; exact disp_trans hDisp hCmd, hs1, hreg1, hpc1, hf10,
+    fifo_oth_pop0 hfD hf1Oth, he1.trans heD, hfe1.trans hfeD⟩
 
 /-- **CMD 14 Dispatch + `.L_cmd_decomp_du_ntt_pin` (`0x020 → 0x9f4 → 0x020`).** -/
 theorem c0_dispatch_decomp_du_ntt_pin_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -368,12 +337,8 @@ theorem c0_dispatch_decomp_du_ntt_pin_exec {c₀ : BioCoreState} {sh₀ : BioSha
   obtain ⟨c1, sh1, stF, hCmd, hs1, hStP, hreg1, hpc1, hf10, hf1Oth, he1, hfe1⟩ :=
     c0_cmd_decomp_du_ntt_pin_exec hsD hregD (by rw [hpcD, hcmd]; decide) hws
       (by rw [hfD]; exact fifo0_pop_entries hf0)
-  refine ⟨c1, sh1, stF, ?_, hs1, hStP, hreg1, hpc1, hf10,
-    fun fid hne => (hf1Oth fid hne).trans (by rw [hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _),
-    he1.trans heD, hfe1.trans hfeD⟩
-  have hAll := (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans hCmd
-  simp only [List.cons_append, List.nil_append] at hAll ⊢
-  exact hAll
+  exact ⟨c1, sh1, stF, disp_trans hDisp hCmd, hs1, hStP, hreg1, hpc1, hf10,
+    fifo_oth_pop0 hfD hf1Oth, he1.trans heD, hfe1.trans hfeD⟩
 
 /-- **CMD 5 Dispatch + `.L_cmd_rotate_vec` (`0x020 → 0x718 → 0x020`).** -/
 theorem c0_dispatch_rotate_vec_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -423,28 +388,18 @@ theorem c0_dispatch_rotate_vec_exec {c₀ : BioCoreState} {sh₀ : BioSharedStat
       sh₁.eventBits = evFin ∧ sh₁.fifoEvents = sh₀.fifoEvents := by
   dsimp only
   obtain ⟨cD, shD, hDisp, hsD, hregD, hpcD, hfD, heD, hfeD⟩ := c0_dispatch_exec hs₀ hreg₀ hpc hf0
-  have haggD : shD.aggregatedEvents =
-      ({ sh₀ with
-          fifos := sh₀.fifos.set ⟨0, by decide⟩ (sh₀.fifos.get ⟨0, by decide⟩).pop.2
-        }).aggregatedEvents := by
-    unfold BioSharedState.aggregatedEvents; rw [hfD, heD, hfeD]
+  have haggD := aggEvents_pop0_eq hfD heD hfeD
   obtain ⟨c1, sh1, agg2, hCmd, hs1, hreg1, hpc1, hf10, hf12, hf1Oth, he1, hfe1⟩ :=
     c0_cmd_rotate_vec_exec hsD hregD (by rw [hpcD, hcmd]; decide) hph hst0 hinL
       (by rw [hfD]; exact fifo0_pop_entries hf0)
       (by rw [hfD, Vec4.get_set_of_ne _ (by decide)]; exact hf2)
       (by rw [haggD]; exact hready1)
       (fun ev hev shM hMev hMfe hM0 hM2 hMOth =>
-        hready2 ev (by rw [heD] at hev; exact hev) shM hMev (by rw [hfeD] at hMfe; exact hMfe)
-          hM0 hM2 (fun fid h0 h2 => by
-            rw [hMOth fid h0 h2, hfD,
-              Vec4.get_set_of_ne _ (Ne.symm h0)]))
-  refine ⟨c1, sh1, agg2, ?_, hs1, hreg1, hpc1, hf10, hf12,
+        hready2 ev (by rwa [heD] at hev) shM hMev (by rwa [hfeD] at hMfe) hM0 hM2
+          fun fid h0 h2 => by rw [hMOth fid h0 h2, hfD, Vec4.get_set_of_ne _ (Ne.symm h0)])
+  exact ⟨c1, sh1, agg2, by rw [← haggD]; exact disp_trans hDisp hCmd, hs1, hreg1, hpc1, hf10, hf12,
     fun fid h0 h2 => by rw [hf1Oth fid h0 h2, hfD, Vec4.get_set_of_ne _ (Ne.symm h0)],
-    by rw [he1, heD], by rw [hfe1, hfeD]⟩
-  have hAll := (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans hCmd
-  rw [haggD] at hAll
-  simp only [List.cons_append, List.nil_append] at hAll ⊢
-  exact hAll
+    by rw [he1, heD], hfe1.trans hfeD⟩
 
 /-- **CMD 10 Dispatch + `.L_cmd_intt_cbd_comp` (`0x020 → 0x894 → 0x020`).** -/
 theorem c0_dispatch_intt_cbd_comp_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -476,24 +431,12 @@ theorem c0_dispatch_intt_cbd_comp_exec {c₀ : BioCoreState} {sh₀ : BioSharedS
       sh₁.eventBits = sh₀.eventBits ∧ sh₁.fifoEvents = sh₀.fifoEvents := by
   dsimp only
   obtain ⟨cD, shD, hDisp, hsD, hregD, hpcD, hfD, heD, hfeD⟩ := c0_dispatch_exec hs₀ hreg₀ hpc hf0
-  have haggEq : ({ shD with fifos := shD.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents =
-      ({ sh₀ with fifos := sh₀.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents := by
-    unfold BioSharedState.aggregatedEvents; rw [heD, hfeD]
-    congr 1; apply evalFifoEventBits_eq_of_len; intro fid
-    by_cases h0 : fid = ⟨0, by decide⟩
-    · subst h0; simp [Vec4.get_set_same]
-    · rw [Vec4.get_set_of_ne _ (Ne.symm h0), Vec4.get_set_of_ne _ (Ne.symm h0), hfD,
-        Vec4.get_set_of_ne _ (Ne.symm h0)]
+  have haggEq := aggEvents_empty0_eq hfD heD hfeD
   obtain ⟨c1, sh1, stF, hCmd, hs1, hStP, hreg1, hpc1, hf10, hf1Oth, he1, hfe1⟩ :=
     c0_cmd_intt_cbd_comp_exec hsD hregD (by rw [hpcD, hcmd]; decide) hbits hcbd hexp
       (by rw [hfD]; exact fifo0_pop_entries hf0) (by rw [haggEq]; exact hready)
-  refine ⟨c1, sh1, stF, ?_, hs1, hStP, hreg1, hpc1, hf10,
-    fun fid hne => (hf1Oth fid hne).trans (by rw [hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _),
-    he1.trans heD, hfe1.trans hfeD⟩
-  have hAll := (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans hCmd
-  rw [haggEq] at hAll
-  simp only [List.cons_append, List.nil_append] at hAll ⊢
-  exact hAll
+  exact ⟨c1, sh1, stF, by rw [← haggEq]; exact disp_trans hDisp hCmd,
+    hs1, hStP, hreg1, hpc1, hf10, fifo_oth_pop0 hfD hf1Oth, he1.trans heD, hfe1.trans hfeD⟩
 
 /-- **CMD 11 Dispatch + `.L_cmd_ring_sum_intt3` (`0x020 → 0x8ac → 0x020`).** -/
 theorem c0_dispatch_ring_sum_intt3_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -546,17 +489,13 @@ theorem c0_dispatch_ring_sum_intt3_exec {c₀ : BioCoreState} {sh₀ : BioShared
       (by rw [hfD]; exact fifo0_pop_entries hf0)
       (by rw [hfD, Vec4.get_set_of_ne _ (by decide)]; exact hf2)
       (fun shM h1 h2 h3 h4 =>
-        hready1 shM (by rw [heD] at h1; exact h1) (by rw [hfeD] at h2; exact h2)
-        h3 (fun fid h0 => by rw [h4 fid h0, hfD, Vec4.get_set_of_ne _ (Ne.symm h0)]))
+        hready1 shM (by rwa [heD] at h1) (by rwa [hfeD] at h2) h3 (fifo_oth_pop0 hfD h4))
       (fun shM h1 h2 h3 h4 h5 =>
-        hready2 shM (by rw [heD] at h1; exact h1) (by rw [hfeD] at h2; exact h2)
-        h3 h4 (fun fid h0 h2' => by rw [h5 fid h0 h2', hfD, Vec4.get_set_of_ne _ (Ne.symm h0)]))
-  refine ⟨c1, sh1, stF, agg1, agg2, ?_, hs1, hstF0, hreg1, hpc1, hf10, hf12,
+        hready2 shM (by rwa [heD] at h1) (by rwa [hfeD] at h2) h3 h4
+          fun fid h0 h2' => by rw [h5 fid h0 h2', hfD, Vec4.get_set_of_ne _ (Ne.symm h0)])
+  exact ⟨c1, sh1, stF, agg1, agg2, disp_trans hDisp hCmd, hs1, hstF0, hreg1, hpc1, hf10, hf12,
     fun fid h0 h2 => by rw [hf1Oth fid h0 h2, hfD, Vec4.get_set_of_ne _ (Ne.symm h0)],
-    by rw [he1, heD], by rw [hfe1, hfeD]⟩
-  have hAll := (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans hCmd
-  simp only [List.cons_append, List.nil_append] at hAll ⊢
-  exact hAll
+    by rw [he1, heD], hfe1.trans hfeD⟩
 
 /-- **CMD 12 Dispatch + `.L_cmd_v_finalize` (`0x020 → 0x8d8 → 0x020`).** -/
 theorem c0_dispatch_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
@@ -597,30 +536,16 @@ theorem c0_dispatch_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedStat
       sh₁.eventBits = sh₀.eventBits ∧ sh₁.fifoEvents = sh₀.fifoEvents := by
   dsimp only
   obtain ⟨cD, shD, hDisp, hsD, hregD, hpcD, hfD, heD, hfeD⟩ := c0_dispatch_exec hs₀ hreg₀ hpc hf0
-  have haggEq : ({ shD with fifos := shD.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents =
-      ({ sh₀ with fifos := sh₀.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents := by
-    unfold BioSharedState.aggregatedEvents; rw [heD, hfeD]
-    congr 1; apply evalFifoEventBits_eq_of_len; intro fid
-    by_cases h0 : fid = ⟨0, by decide⟩
-    · subst h0; simp [Vec4.get_set_same]
-    · rw [Vec4.get_set_of_ne _ (Ne.symm h0), Vec4.get_set_of_ne _ (Ne.symm h0), hfD,
-        Vec4.get_set_of_ne _ (Ne.symm h0)]
+  have haggEq := aggEvents_empty0_eq hfD heD hfeD
   obtain ⟨c1, sh1, stF, hCmd, hs1, hStP, hreg1, hpc1, hf10, hf1Oth, he1, hfe1⟩ :=
     c0_cmd_v_finalize_exec hsD hregD (by rw [hpcD, hcmd]; decide) hmode hinL hmsgL hexpL
       (by rw [hfD]; exact fifo0_pop_entries hf0) (by rw [haggEq]; exact hready)
-  refine ⟨c1, sh1, stF, ?_, hs1, hStP, hreg1, hpc1, hf10,
-    fun fid hne => (hf1Oth fid hne).trans (by rw [hfD]; exact Vec4.get_set_of_ne _ (Ne.symm hne) _),
-    he1.trans heD, hfe1.trans hfeD⟩
-  have hAll := (Core0HostExec.of_coreIoExec (fun clks hcl => hDisp clks hcl)).trans hCmd
-  rw [haggEq] at hAll
-  simp only [List.cons_append, List.nil_append] at hAll ⊢
-  exact hAll
+  exact ⟨c1, sh1, stF, by rw [← haggEq]; exact disp_trans hDisp hCmd,
+    hs1, hStP, hreg1, hpc1, hf10, fifo_oth_pop0 hfD hf1Oth, he1.trans heD, hfe1.trans hfeD⟩
 
 /-! ## 2. Fabricated `1,202`-FF `qPicoRv32` RTL Refinement & Dynamic `FIFO3` Isolation -/
 
-/-- **Per-Core `CoreIoExec 0` → Fabricated `1,202`-FF `qPicoRv32` Refinement (Zero Kraken TCB):**
-lifts ANY clock-polymorphic `CoreIoExec 0` theorem of `k4_mlkem3_768_prod_c0` onto fabricated
-Quartz `qPicoRv32` under arbitrary `BusLive` wait states and non-quantum per-cycle environments. -/
+/-- **Per-Core `CoreIoExec 0` → Fabricated `1,202`-FF `qPicoRv32` Refinement (Zero Kraken TCB).** -/
 theorem c0_coreIoExec_qPicoRv32_refines (q : PicoRv32State)
     (core : BioCoreState) (shared : BioSharedState)
     (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 n : Nat)
@@ -642,10 +567,7 @@ theorem c0_coreIoExec_qPicoRv32_refines (q : PicoRv32State)
   coreIoExec_to_qPicoRv32 0 q core shared envs readys t0 n hlive hrel hNoQEnv
     Inv Post hInv0 hInvPre hInvNext hExec
 
-/-- **From-Reset Boot `qPicoRv32` RTL Refinement Headline (`_start` `0x000 → 0x020`):**
-from active-low hardware reset on fabricated `1,202`-FF `qPicoRv32`, boots `k4_mlkem3_768_prod_c0`
-to `.L_cmd_loop` (`0x020`), establishing `Core0RegInv` and `st[0..1] = 0` under arbitrary
-`BusLive` wait states. -/
+/-- **From-Reset Boot `qPicoRv32` RTL Refinement Headline (`_start` `0x000 → 0x020`).** -/
 theorem c0_boot_from_reset_qPicoRv32_refines (q0 : PicoRv32State) (core0 : BioCoreState)
     (sh₀ : BioSharedState) (rstInp : PicoRv32In)
     (st₀ polyA₀ vecBuf₀ : List (BitVec 32))
@@ -676,42 +598,26 @@ theorem c0_boot_from_reset_qPicoRv32_refines (q0 : PicoRv32State) (core0 : BioCo
     (fun c sh => Core0SramState c sh ((st₀.set 0 0#32).set 1 0#32) polyA₀ vecBuf₀ ∧
       Core0RegInv c.regs ∧ c.pc = 0x020#32)
     hInv0 hInvPre hInvNext
-    (fun clks hcl => ⟨c1, sh1, [], fetchPcsOfLeak c0BootLeak, hBoot clks hcl, hs1, hreg1, hpc1⟩)
+    fun clks hcl => ⟨c1, sh1, [], fetchPcsOfLeak c0BootLeak, hBoot clks hcl, hs1, hreg1, hpc1⟩
 
-/-- **Dynamic `FIFO3` (`x19`) Isolation Headline (`MLKEM-17-H01`):**
-for ANY `Core0HostExec` trace whose `BioIoOp` stream contains no `FIFO3` ops (`NoFifo3Ops ops`),
-`sh₁.fifos.get 3 = sh₀.fifos.get 3` is unconditionally preserved (combining with static
-machine-code certificate `k4_mlkem3_768_prod_c0_no_x19_cert`). -/
+/-- **Dynamic `FIFO3` (`x19`) Isolation Headline (`MLKEM-17-H01`).** -/
 theorem c0_hostExec_fifo3_preserved {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
     {ops : List BioIoOp} {pcs : List (BitVec 32)}
     (h : Core0HostExec c₀ sh₀ c₁ sh₁ ops pcs) (hno : NoFifo3Ops ops) :
     sh₁.fifos.get ⟨3, by decide⟩ = sh₀.fifos.get ⟨3, by decide⟩ := by
   induction h with
   | refl => rfl
-  | @core cA cB cC shA shB shC ops1 ops2 pcs1 pcs2 h1 _ ih =>
-    have hno1 : NoFifo3Ops ops1 := fun o ho => hno o (List.mem_append_left ops2 ho)
-    have hno2 : NoFifo3Ops ops2 := fun o ho => hno o (List.mem_append_right ops1 ho)
-    have hStep := CoreIoExec.fifo3_preserved
-      (h1 (List.replicate pcs1.length 0#30) List.length_replicate) hno1
-    exact (ih hno2).trans hStep
+  | @core _ _ _ _ _ _ ops1 ops2 pcs1 _ h1 _ ih =>
+    exact (ih fun o ho => hno o (List.mem_append_right ops1 ho)).trans <|
+      CoreIoExec.fifo3_preserved (h1 (List.replicate pcs1.length 0#30) List.length_replicate)
+        fun o ho => hno o (List.mem_append_left ops2 ho)
   | hostDrain0 _ _ ih =>
-    exact (ih hno).trans
-      (Vec4.get_set_of_ne (i := ⟨0, by decide⟩) (j := ⟨3, by decide⟩) _ (by decide) _)
+    exact (ih hno).trans (Vec4.get_set_of_ne (i := ⟨0, by decide⟩) (j :=
+      ⟨3, by decide⟩) _ (by decide) _)
 
 /-! ## 3. Complete FIPS 203 ML-KEM-768 Core 0 Cryptographic Soundness Bundle -/
 
-/-- **End-to-End FIPS 203 ML-KEM-768 Core 0 Kernel Soundness Bundle:**
-aggregates the zero-sorry mathematical equivalence of every Core 0 polynomial & codec kernel
-to `BoringSsl.Ref.MlKem768`:
-1. Forward NTT (`fwNttWords_eq_ntt`),
-2. Inverse NTT cancelling `1400` basemul scale (`fwInttWords_of_basemul_scaled`),
-3. `CBD_2` (`cbd2LaneStep_sound`),
-4. `Decompress_{4,10}` (`decompDLaneStep_sound`),
-5. `Compress_{4,10}` (`compLaneStep_sound`),
-6. `ByteEncode_12` (`enc12Pair24_sound`),
-7. `ByteDecode_12` `< Q` range check (`dec12_subQ_msb`, `dec12_errFlag_eq_zero_iff`),
-8. `Decompress_1` add & `Compress_1` (`decomp1BitStep_sound`, `comp1BitStep_sound`),
-9. `unscale_to_vec` (`unscalePolyWords_coeff_exact`). -/
+/-- **End-to-End FIPS 203 ML-KEM-768 Core 0 Kernel Soundness Bundle.** -/
 theorem c0_fips203_kernels_sound :
     (∀ (f : List Nat), f.length = 256 → (∀ x ∈ f, x ≤ 3332) →
       let out := wordsToU16Poly (fwNttWords (u16PolyToWords f))
@@ -729,12 +635,8 @@ theorem c0_fips203_kernels_sound :
     (∀ (c : BitVec 32), c.toNat < 4096 → (c - c0Q).getLsbD 31 = decide (c.toNat < 3329)) ∧
     (∀ (acc : BitVec 32), ((acc >>> 31) ^^^ 1#32 = 0#32) ↔ acc.getLsbD 31 = true) :=
   ⟨fun f hl hb => let ⟨_, hb', hn⟩ := fwNttWords_eq_ntt f hl hb; ⟨hn, hb'⟩,
-   fun ws fHat hwl hfl hs => fwInttWords_of_basemul_scaled ws fHat hwl hfl hs,
-   fun d c hd hc => compLaneStep_sound d c hd hc,
-   fun c bit hc => decomp1BitStep_sound c bit hc,
-   fun c hc => comp1BitStep_sound c hc,
-   fun c hc => dec12_subQ_msb c hc,
-   fun acc => dec12_errFlag_eq_zero_iff acc⟩
+   fwInttWords_of_basemul_scaled, compLaneStep_sound, decomp1BitStep_sound,
+   comp1BitStep_sound, dec12_subQ_msb, dec12_errFlag_eq_zero_iff⟩
 
 end
 

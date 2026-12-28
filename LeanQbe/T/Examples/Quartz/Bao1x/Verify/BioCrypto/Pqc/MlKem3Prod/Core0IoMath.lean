@@ -8,14 +8,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.MlKem3Prod.Co
 
 /-!
 # Shared IO Helpers & Pure Arithmetic/Bit-Stream Specs (`MlKem3Prod.Core0IoMath`)
-
-Pure math and reusable register/memory helpers for Core 0's mixed-IO subroutines:
-1. Shared helpers: `bv32_sshiftRight31_and`, `reg_ne_of_toNat_ne`, `core0RegInv_of_pres`,
-   `words32SetHalf_length`, `c0PolyA_half_al`, `c0PolyA_half_add2`.
-2. `.L_cbd2_poly_a` specs & FIPS 203 soundness: `cbd2WordPop`, `cbd2LaneStep`,
-   `cbd2LaneStep_sound`, `cbd2ApplyWord`, `cbd2ApplyWords`.
-3. `.L_decomp_d` specs & FIPS 203 soundness: `decompDLaneStep`, `decompDLaneStep_sound`,
-   `decompDLoop`, `decompDWordCount`, `decompDWordCount_4`, `decompDWordCount_10`.
 -/
 
 set_option autoImplicit false
@@ -37,33 +29,18 @@ theorem bv32_sshiftRight31_and (x mask : BitVec 32) :
     (x.sshiftRight 31 &&& mask) = if x.toNat < 2 ^ 31 then 0#32 else mask := by
   have hmsb : x.msb = !decide (x.toNat < 2 ^ 31) := by
     rw [BitVec.msb_eq_decide]
-    by_cases h : x.toNat < 2 ^ 31
-    · simp [h, show ¬ (2 ^ (32 - 1) ≤ x.toNat) by omega]
-    · simp [h, show 2 ^ (32 - 1) ≤ x.toNat by omega]
+    by_cases h : x.toNat < 2 ^ 31 <;> simp [h] <;> omega
   have h31 : x.getLsbD 31 = x.msb := (BitVec.msb_eq_getLsbD_last (x := x)).symm
-  by_cases h : x.toNat < 2 ^ 31
-  · rw [ite_eq_left h]
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_sshiftRight, BitVec.getLsbD_zero]
-    by_cases hi0 : i = 0
-    · subst hi0
-      rw [ite_eq_left (by decide : 31 + 0 < 32), show 31 + 0 = 31 from rfl, h31, hmsb,
-        decide_eq_true h]
-      simp
-    · rw [ite_eq_right (by omega : ¬ (31 + i < 32)), hmsb, decide_eq_true h]
-      simp
-  · rw [ite_eq_right h]
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_sshiftRight]
-    by_cases hi0 : i = 0
-    · subst hi0
-      rw [ite_eq_left (by decide : 31 + 0 < 32), show 31 + 0 = 31 from rfl, h31, hmsb,
-        decide_eq_false h]
-      simp
-    · rw [ite_eq_right (by omega : ¬ (31 + i < 32)), hmsb, decide_eq_false h]
-      simp [hi]
+  by_cases h : x.toNat < 2 ^ 31 <;>
+    · simp only [h, ↓reduceIte]
+      apply BitVec.eq_of_getLsbD_eq
+      intro i hi
+      rw [BitVec.getLsbD_and, BitVec.getLsbD_sshiftRight]
+      by_cases hi0 : i = 0
+      · subst hi0
+        rw [ite_eq_left (by decide : 31 + 0 < 32), show 31 + 0 = 31 from rfl, h31, hmsb]
+        simp [h]
+      · simp [show ¬(31 + i < 32) by omega, hmsb, h, hi]
 
 theorem reg_ne_of_toNat_ne {r r' : Reg} (h : r.toNat ≠ r'.toNat) : r ≠ r' :=
   fun heq => h (congrArg Reg.toNat heq)
@@ -80,8 +57,7 @@ theorem core0RegInv_of_pres {r r' : BioRegs} {clob : List Nat} (hinv : Core0RegI
 
 theorem words32SetHalf_length (ws : List (BitVec 32)) (j : Nat) (v : BitVec 16) :
     (words32SetHalf ws j v).length = ws.length := by
-  unfold words32SetHalf
-  simp
+  simp [words32SetHalf]
 
 theorem c0PolyA_half_al (idx : Nat) (h : idx < 256) :
     isAligned .W16 (c0PolyABase + BitVec.ofNat 32 (2 * idx)) = true := by
@@ -118,10 +94,8 @@ def cbd2LaneStep (mode : Bool) (old : BitVec 16) (t : BitVec 32) : BitVec 16 :=
 
 private theorem cbd2_mask_bit (x : BitVec 32) (m : Nat) (hm : m < 16) :
     ((x &&& c0CbdMask).toNat / 2 ^ (2 * m)) % 4 = (x.toNat / 2 ^ (2 * m)) % 2 := by
-  have hm0 : (c0CbdMask.toNat / 2 ^ (2 * m)) % 4 = 1 := by
-    have hf : ∀ t : Fin 16, ((0x55555555#32).toNat / 2 ^ (2 * t.val)) % 4 = 1 := by
-      decide +kernel
-    exact hf ⟨m, hm⟩
+  have hm0 : (c0CbdMask.toNat / 2 ^ (2 * m)) % 4 = 1 :=
+    (by decide +kernel : ∀ t : Fin 16, ((0x55555555#32).toNat / 2 ^ (2 * t.val)) % 4 = 1) ⟨m, hm⟩
   rw [BitVec.toNat_and, ← Nat.shiftRight_eq_div_pow, Nat.shiftRight_and_distrib,
     show (4 : Nat) = 2 ^ 2 from rfl, ← Nat.and_two_pow_sub_one_eq_mod,
     show ∀ a b c : Nat, (a &&& b) &&& c = (a &&& c) &&& (b &&& c) from fun a b c =>
@@ -167,21 +141,19 @@ private theorem cbd2WordPop_nibble (w : BitVec 32) (j : Nat) (hj : j < 8) :
       rw [Nat.mod_eq_of_lt (w &&& c0CbdMask).isLt,
         Nat.mod_eq_of_lt ((w >>> 1) &&& c0CbdMask).isLt] at htot
       exact Nat.mod_eq_of_lt htot
-    have hpos := Nat.two_pow_pos (2 * k)
     have hdm1 := Nat.div_add_mod (w &&& c0CbdMask).toNat (2 ^ (2 * k))
     have hdm2 := Nat.div_add_mod ((w >>> 1) &&& c0CbdMask).toNat (2 ^ (2 * k))
     have hdiv : (cbd2WordPop w).toNat / 2 ^ (2 * k) =
         (w &&& c0CbdMask).toNat / 2 ^ (2 * k) +
         ((w >>> 1) &&& c0CbdMask).toNat / 2 ^ (2 * k) := by
-      rw [hadd]
-      have hre : (w &&& c0CbdMask).toNat + ((w >>> 1) &&& c0CbdMask).toNat =
+      rw [hadd, show (w &&& c0CbdMask).toNat + ((w >>> 1) &&& c0CbdMask).toNat =
           ((w &&& c0CbdMask).toNat % 2 ^ (2 * k) +
             ((w >>> 1) &&& c0CbdMask).toNat % 2 ^ (2 * k)) +
           ((w &&& c0CbdMask).toNat / 2 ^ (2 * k) +
-            ((w >>> 1) &&& c0CbdMask).toNat / 2 ^ (2 * k)) * 2 ^ (2 * k) := by
+            ((w >>> 1) &&& c0CbdMask).toNat / 2 ^ (2 * k)) * 2 ^ (2 * k) by
         rw [Nat.add_mul, Nat.mul_comm (_ / _), Nat.mul_comm (_ / _)]
-        omega
-      rw [hre, Nat.add_mul_div_right _ _ hpos, Nat.div_eq_of_lt hnoc, Nat.zero_add]
+        omega,
+        Nat.add_mul_div_right _ _ (Nat.two_pow_pos (2 * k)), Nat.div_eq_of_lt hnoc, Nat.zero_add]
     rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
       show (3#32 : BitVec 32).toNat = 2 ^ 2 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
       hdiv, Nat.add_mod, cbd2_mask_bit w k hk, cbd2_mask_bit (w >>> 1) k hk,
@@ -191,9 +163,7 @@ private theorem cbd2WordPop_nibble (w : BitVec 32) (j : Nat) (hj : j < 8) :
   exact ⟨by simpa [show 2 * (2 * j) = 4 * j by omega] using hbit (2 * j) (by omega),
          by simpa [show 2 * (2 * j + 1) = 4 * j + 2 by omega] using hbit (2 * j + 1) (by omega)⟩
 
-/-- Exact functional soundness of `cbd2LaneStep`:
-- `mode = false`: output is in `[Q - 2, Q + 2]` and matches `cbd2RefNibble` mod `Q`.
-- `mode = true`: for canonical `old < Q`, output is `< Q` and equals `(old + cbd2RefNibble) % Q`. -/
+/-- Exact functional soundness of `cbd2LaneStep`. -/
 theorem cbd2LaneStep_sound (mode : Bool) (old : BitVec 16) (w : BitVec 32) (j : Nat) (hj : j < 8)
     (hold : mode = true → old.toNat < mlkemQ) :
     let nib := BitVec.ofNat 4 ((w.toNat / 2 ^ (4 * j)) % 16)
@@ -226,11 +196,9 @@ theorem cbd2LaneStep_sound (mode : Bool) (old : BitVec 16) (w : BitVec 32) (j : 
       show w.toNat / 2 ^ (4 * j + 3) = (w.toNat / 2 ^ (4 * j)) / 8 by
         rw [show 2 ^ (4 * j + 3) = 2 ^ (4 * j) * 8 by rw [Nat.pow_add], ← Nat.div_div_eq_div_mul],
       show mlkemQ = 3329 from rfl]
-    congr 1
-    have hfin : ∀ y : Nat,
-        (y % 16 % 2 + y % 16 / 2 % 2) + 3329 - (y % 16 / 4 % 2 + y % 16 / 8 % 2) =
-        (y % 2 + y / 2 % 2) + 3329 - (y / 4 % 2 + y / 8 % 2) := fun y => by omega
-    exact congrArg (· % 3329) (hfin (w.toNat / 2 ^ (4 * j)))
+    exact congrArg (· % 3329) ((fun y : Nat => by omega : ∀ y : Nat,
+      (y % 16 % 2 + y % 16 / 2 % 2) + 3329 - (y % 16 / 4 % 2 + y % 16 / 8 % 2) =
+      (y % 2 + y / 2 % 2) + 3329 - (y / 4 % 2 + y / 8 % 2)) (w.toNat / 2 ^ (4 * j)))
   generalize ha_bv : ((cbd2WordPop w >>> (4 * j)) &&& 3#32) = av at haVal hnib ⊢
   generalize hb_bv : (((cbd2WordPop w >>> (4 * j)) >>> 2) &&& 3#32) = bv at hbVal hnib ⊢
   cases mode
@@ -255,35 +223,26 @@ theorem cbd2LaneStep_sound (mode : Bool) (old : BitVec 16) (w : BitVec 32) (j : 
       unfold c0Q mlkemQ
       have hze : (old.zeroExtend 32).toNat = old.toNat := by
         simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : old.toNat < 2 ^ 32)]
-      have hsBv : (av - bv + old.zeroExtend 32).toNat =
+      let s := av - bv + old.zeroExtend 32
+      have hsBv : s.toNat =
           if bv.toNat ≤ av.toNat + old.toNat then av.toNat + old.toNat - bv.toNat
           else 2 ^ 32 + av.toNat + old.toNat - bv.toNat := by
+        dsimp only [s]
         rw [BitVec.toNat_add, BitVec.toNat_sub, hze]
         split <;> omega
-      let s := av - bv + old.zeroExtend 32
-      have hs1 : (s + (s.sshiftRight 31 &&& 3329#32)).toNat =
+      let s1 := s + (s.sshiftRight 31 &&& 3329#32)
+      have hs1 : s1.toNat =
           if bv.toNat ≤ av.toNat + old.toNat then av.toNat + old.toNat - bv.toNat
           else av.toNat + old.toNat + 3329 - bv.toNat := by
-        rw [bv32_sshiftRight31_and s 3329#32]
-        by_cases h : bv.toNat ≤ av.toNat + old.toNat
-        · have hsLt : s.toNat < 2 ^ 31 := by
-            dsimp only [s]
-            rw [hsBv, ite_eq_left h]
-            omega
-          rw [ite_eq_left hsLt, ite_eq_left h, BitVec.add_zero]
-          dsimp only [s]
-          rw [hsBv, ite_eq_left h]
-        · have hsGe : ¬ s.toNat < 2 ^ 31 := by
-            dsimp only [s]
-            rw [hsBv, ite_eq_right h]
-            omega
-          rw [ite_eq_right hsGe, ite_eq_right h, BitVec.toNat_add]
-          dsimp only [s]
-          rw [hsBv, ite_eq_right h, show (3329#32 : BitVec 32).toNat = 3329 from rfl]
-          omega
-      let s1 := s + (s.sshiftRight 31 &&& 3329#32)
-      have hs1Bnd : s1.toNat ≤ 3330 := by
         dsimp only [s1]
+        rw [bv32_sshiftRight31_and]
+        by_cases h : bv.toNat ≤ av.toNat + old.toNat
+        · rw [ite_eq_left (by rw [hsBv, ite_eq_left h]; omega), ite_eq_left h, BitVec.add_zero,
+            hsBv, ite_eq_left h]
+        · rw [ite_eq_right (by rw [hsBv, ite_eq_right h]; omega), ite_eq_right h, BitVec.toNat_add,
+            hsBv, ite_eq_right h, show (3329#32 : BitVec 32).toNat = 3329 from rfl]
+          omega
+      have hs1Bnd : s1.toNat ≤ 3330 := by
         rw [hs1]
         split <;> omega
       have hs2 : (s1 - 3329#32).toNat =
@@ -292,24 +251,17 @@ theorem cbd2LaneStep_sound (mode : Bool) (old : BitVec 16) (w : BitVec 32) (j : 
         split <;> omega
       have hs3 : ((s1 - 3329#32) + ((s1 - 3329#32).sshiftRight 31 &&& 3329#32)).toNat =
           s1.toNat % 3329 := by
-        rw [bv32_sshiftRight31_and (s1 - 3329#32) 3329#32]
+        rw [bv32_sshiftRight31_and]
         by_cases h : 3329 ≤ s1.toNat
-        · have hlt : (s1 - 3329#32).toNat < 2 ^ 31 := by
-            rw [hs2, ite_eq_left h]
-            omega
-          rw [ite_eq_left hlt, BitVec.add_zero, hs2, ite_eq_left h]
+        · rw [ite_eq_left (by rw [hs2, ite_eq_left h]; omega), BitVec.add_zero, hs2, ite_eq_left h]
           omega
-        · have hge : ¬ (s1 - 3329#32).toNat < 2 ^ 31 := by
-            rw [hs2, ite_eq_right h]
-            omega
-          rw [ite_eq_right hge, BitVec.toNat_add, hs2, ite_eq_right h,
-            show (3329#32 : BitVec 32).toNat = 3329 from rfl]
+        · rw [ite_eq_right (by rw [hs2, ite_eq_right h]; omega), BitVec.toNat_add, hs2,
+            ite_eq_right h, show (3329#32 : BitVec 32).toNat = 3329 from rfl]
           omega
       change (((s1 - 3329#32) +
         ((s1 - 3329#32).sshiftRight 31 &&& 3329#32)).setWidth 16).toNat = _
       simp only [BitVec.toNat_setWidth, hs3,
         Nat.mod_eq_of_lt (by omega : s1.toNat % 3329 < 2 ^ 16)]
-      dsimp only [s1]
       rw [hs1]
       split <;> omega
     rw [htoNat, hnib]
@@ -340,14 +292,13 @@ theorem cbd2ApplyWord_length (mode : Bool) (polyA : List (BitVec 32)) (base : Na
       (l.foldl (fun a j =>
         let old := if h : base + j < 2 * a.length then words32GetHalf a (base + j) h else 0#16
         words32SetHalf a (base + j) (cbd2LaneStep mode old (cbd2WordPop w >>> (4 * j))))
-        acc).length = acc.length := by
-    intro l
+        acc).length = acc.length := fun l => by
     induction l with
     | nil =>
-      intro acc
+      intro _
       rfl
-    | cons j rest ih =>
-      intro acc
+    | cons _ _ ih =>
+      intro _
       simp only [List.foldl_cons, ih, words32SetHalf_length]
   exact haux _ _
 
@@ -356,14 +307,13 @@ theorem cbd2ApplyWords_length (mode : Bool) (polyA ws : List (BitVec 32)) :
   unfold cbd2ApplyWords
   have haux : ∀ (l : List Nat) (acc : List (BitVec 32)),
       (l.foldl (fun a k => cbd2ApplyWord mode a (8 * k) (ws.getD k 0#32)) acc).length =
-        acc.length := by
-    intro l
+        acc.length := fun l => by
     induction l with
     | nil =>
-      intro acc
+      intro _
       rfl
-    | cons k rest ih =>
-      intro acc
+    | cons _ _ ih =>
+      intro _
       simp only [List.foldl_cons, ih, cbd2ApplyWord_length]
   exact haux _ _
 
@@ -380,10 +330,7 @@ def decompDLaneStep (d : Nat) (mode : Bool) (old : BitVec 16) (raw : BitVec 32) 
     let res := diff + (diff.sshiftRight 31 &&& c0Q)
     res.setWidth 16
 
-/-- Exact FIPS 203 `Decompress_d` soundness of `decompDLaneStep` for `d ∈ {4, 10}`:
-- `mode = false`: output `< Q` and equals `decompress d (raw.toNat % 2^d)`.
-- `mode = true`: for canonical `old < Q`, output `< Q` and equals `(decompress d y + Q - old) % Q`.
--/
+/-- Exact FIPS 203 `Decompress_d` soundness of `decompDLaneStep` for `d ∈ {4, 10}`. -/
 theorem decompDLaneStep_sound (d : Nat) (mode : Bool) (old : BitVec 16) (raw : BitVec 32)
     (hd : d = 4 ∨ d = 10) (hold : mode = true → old.toNat < mlkemQ) :
     let y := raw.toNat % 2 ^ d
@@ -402,77 +349,58 @@ theorem decompDLaneStep_sound (d : Nat) (mode : Bool) (old : BitVec 16) (raw : B
     have hhalf : ((1#32 <<< d) >>> 1).toNat = 2 ^ (d - 1) := by rcases hd with rfl | rfl <;> decide
     have hand : (raw &&& ((1#32 <<< d) - 1#32)).toNat = raw.toNat % 2 ^ d := by
       rw [BitVec.toNat_and, hmask, Nat.and_two_pow_sub_one_eq_mod]
-    have hq : c0Q.toNat = mlkemQ := rfl
-    have hq3 : mlkemQ = 3329 := rfl
     have hmulLt : (raw.toNat % 2 ^ d) * mlkemQ < 2 ^ 32 := by
-      rw [hq3]
+      unfold mlkemQ
       rcases hd with rfl | rfl <;> omega
     have haddLt : (raw.toNat % 2 ^ d) * mlkemQ + 2 ^ (d - 1) < 2 ^ 32 := by
-      rw [hq3]
+      unfold mlkemQ
       rcases hd with rfl | rfl <;> omega
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, BitVec.toNat_add, BitVec.toNat_mul,
-      hand, hq, hhalf, Nat.mod_eq_of_lt hmulLt, Nat.mod_eq_of_lt haddLt]
+      hand, show c0Q.toNat = mlkemQ from rfl, hhalf, Nat.mod_eq_of_lt hmulLt,
+      Nat.mod_eq_of_lt haddLt]
   cases mode
-  · simp only [Bool.not_false, ↓reduceIte, decompDLaneStep]
-    have h16 : decompress d (raw.toNat % 2 ^ d) < 2 ^ 16 := by
+  · have h16 : decompress d (raw.toNat % 2 ^ d) < 2 ^ 16 := by
       unfold mlkemQ at hdecLt
       omega
-    have hex :
-        ((((raw &&& ((1#32 <<< d) - 1#32)) * c0Q + ((1#32 <<< d) >>> 1)) >>> d).setWidth 16).toNat
-          = decompress d (raw.toNat % 2 ^ d) := by
-      rw [BitVec.toNat_setWidth, hvEq, Nat.mod_eq_of_lt h16]
-    rw [hex]
-    exact ⟨hdecLt, rfl⟩
+    unfold decompDLaneStep
+    simp only [Bool.not_false, ↓reduceIte, BitVec.toNat_setWidth, hvEq, Nat.mod_eq_of_lt h16]
+    exact ⟨hdecLt, trivial⟩
   · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, decompDLaneStep]
     have holdLt : old.toNat < mlkemQ := hold rfl
     let v := ((raw &&& ((1#32 <<< d) - 1#32)) * c0Q + ((1#32 <<< d) >>> 1)) >>> d
     have hze : (old.zeroExtend 32).toNat = old.toNat := by
-      have h16 := old.isLt
-      simp only [BitVec.zeroExtend, BitVec.toNat_setWidth,
-        Nat.mod_eq_of_lt (by omega : old.toNat < 2 ^ 32)]
+      have ho16 := old.isLt
+      simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : old.toNat < 2 ^ 32)]
     have hdiff : (v - old.zeroExtend 32).toNat =
         if old.toNat ≤ v.toNat then v.toNat - old.toNat else 2 ^ 32 + v.toNat - old.toNat := by
-      have hvLt := v.isLt
-      have hoLt := old.isLt
+      have hv16 := v.isLt
+      have ho16 := old.isLt
       rw [BitVec.toNat_sub, hze]
       split <;> omega
     have hres :
         ((v - old.zeroExtend 32) + ((v - old.zeroExtend 32).sshiftRight 31 &&& c0Q)).toNat =
           (decompress d (raw.toNat % 2 ^ d) + mlkemQ - old.toNat) % mlkemQ := by
-      rw [bv32_sshiftRight31_and (v - old.zeroExtend 32) c0Q]
-      have hdec3 : decompress d (raw.toNat % 2 ^ d) < 3329 := hdecLt
-      have hold3 : old.toNat < 3329 := holdLt
+      rw [bv32_sshiftRight31_and]
       have hv3 : v.toNat = decompress d (raw.toNat % 2 ^ d) := hvEq
+      unfold mlkemQ at hdecLt holdLt ⊢
       by_cases h : old.toNat ≤ v.toNat
-      · have hlt : (v - old.zeroExtend 32).toNat < 2 ^ 31 := by
-          rw [hdiff, ite_eq_left h]
-          omega
-        rw [ite_eq_left hlt, BitVec.add_zero, hdiff, ite_eq_left h, hv3]
-        unfold mlkemQ
+      · rw [ite_eq_left (by rw [hdiff, ite_eq_left h]; omega), BitVec.add_zero, hdiff,
+          ite_eq_left h, hv3]
         omega
-      · have hge : ¬ (v - old.zeroExtend 32).toNat < 2 ^ 31 := by
-          rw [hdiff, ite_eq_right h]
-          omega
-        rw [ite_eq_right hge, BitVec.toNat_add, hdiff, ite_eq_right h, hv3,
-          show c0Q.toNat = 3329 from rfl]
-        unfold mlkemQ
+      · rw [ite_eq_right (by rw [hdiff, ite_eq_right h]; omega), BitVec.toNat_add, hdiff,
+          ite_eq_right h, hv3, show c0Q.toNat = 3329 from rfl]
         omega
-    have hex : (((v - old.zeroExtend 32) +
-        ((v - old.zeroExtend 32).sshiftRight 31 &&& c0Q)).setWidth 16).toNat =
-        (decompress d (raw.toNat % 2 ^ d) + mlkemQ - old.toNat) % mlkemQ := by
-      have hmodLt : (decompress d (raw.toNat % 2 ^ d) + mlkemQ - old.toNat) % mlkemQ < 2 ^ 16 := by
-        have hlt := Nat.mod_lt (decompress d (raw.toNat % 2 ^ d) + mlkemQ - old.toNat)
-          (by decide : 0 < mlkemQ)
-        rw [show mlkemQ = 3329 from rfl] at hlt ⊢
-        omega
-      rw [BitVec.toNat_setWidth, hres, Nat.mod_eq_of_lt hmodLt]
     change (((v - old.zeroExtend 32) +
         ((v - old.zeroExtend 32).sshiftRight 31 &&& c0Q)).setWidth 16).toNat < mlkemQ ∧ _
-    rw [hex]
+    have hmodLt : (decompress d (raw.toNat % 2 ^ d) + mlkemQ - old.toNat) % mlkemQ < 2 ^ 16 := by
+      have := Nat.mod_lt (decompress d (raw.toNat % 2 ^ d) + mlkemQ - old.toNat)
+        (by decide : 0 < mlkemQ)
+      unfold mlkemQ at this ⊢
+      omega
+    rw [BitVec.toNat_setWidth, hres, Nat.mod_eq_of_lt hmodLt]
     exact ⟨Nat.mod_lt _ (by decide), rfl⟩
 
-/-- Exact state-transition recurrence of `.L_decomp_d` over `n` remaining coefficients,
-returning `(polyA', bitbuf', nbits', wsRest, poppedWords)`. -/
+/-- Exact state-transition recurrence of `.L_decomp_d` over `n` remaining coefficients. -/
 def decompDLoop (d : Nat) (mode : Bool) :
     Nat → Nat → List (BitVec 32) → BitVec 32 → Nat → List (BitVec 32) →
     List (BitVec 32) × BitVec 32 × Nat × List (BitVec 32) × List (BitVec 32)
@@ -502,29 +430,9 @@ def decompDWordCount (d : Nat) : Nat → Nat → Nat
   | n + 1, nb =>
     if nb < d then 1 + decompDWordCount d n (32 - (d - nb)) else decompDWordCount d n (nb - d)
 
-theorem decompDWordCount_4 : decompDWordCount 4 256 0 = 32 := by
-  have hstep : ∀ k, decompDWordCount 4 (8 * (k + 1)) 0 = 1 + decompDWordCount 4 (8 * k) 0 :=
-    fun k => by simp [show 8 * (k + 1) = 8 * k + 8 by omega, decompDWordCount]
-  have hgen : ∀ k, decompDWordCount 4 (8 * k) 0 = k := fun k => by
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [hstep k, ih]
-      omega
-  exact hgen 32
+theorem decompDWordCount_4 : decompDWordCount 4 256 0 = 32 := by decide +kernel
 
-theorem decompDWordCount_10 : decompDWordCount 10 256 0 = 80 := by
-  have hstep : ∀ k, decompDWordCount 10 (16 * (k + 1)) 0 = 5 + decompDWordCount 10 (16 * k) 0 :=
-    fun k => by
-      simp [show 16 * (k + 1) = 16 * k + 16 by omega, decompDWordCount]
-      omega
-  have hgen : ∀ k, decompDWordCount 10 (16 * k) 0 = 5 * k := fun k => by
-    induction k with
-    | zero => rfl
-    | succ k ih =>
-      rw [hstep k, ih]
-      omega
-  exact hgen 16
+theorem decompDWordCount_10 : decompDWordCount 10 256 0 = 80 := by decide +kernel
 
 theorem decompDLoop_length (d : Nat) (mode : Bool) :
     ∀ n idx polyA bb nb ws, (decompDLoop d mode n idx polyA bb nb ws).1.length = polyA.length
@@ -535,7 +443,7 @@ theorem decompDLoop_length (d : Nat) (mode : Bool) :
     split
     · cases ws with
       | nil => rfl
-      | cons w ws' =>
+      | cons _ _ =>
         dsimp only
         rw [decompDLoop_length d mode n, words32SetHalf_length]
     · rw [decompDLoop_length d mode n, words32SetHalf_length]

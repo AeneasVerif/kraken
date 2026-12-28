@@ -8,16 +8,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.MlKem3Prod.Co
 
 /-!
 # Exact Algebraic Equivalence of Core 0 SWAR Radix-8 NTT & Mid-Reduce GS INTT (`Core0NttMath`)
-
-Pure BitVec/Nat algebra (`<= std3`, zero Kraken code stepping) bridging the exact 128-word SWAR
-transformations executed by `k4_mlkem3_768_prod_c0` to `BoringSsl.Ref.MlKem768.{ntt, invNtt}`:
-1. **`swarCtBfly` & `swarRadix8`**: exact 2-lane SWAR Cooley-Tukey butterfly & 8-point Radix-8
-   fusion, proving Pass 1 (L0..L2), Pass 2 (L3..L5), and Pass 3 (L6) match `nttLayerQ` × 7 =
-   `BoringSsl.Ref.MlKem768.ntt` with every output lane strictly in `[7, 49931]`.
-2. **`swarGsBfly` & `fwInttWords`**: exact 2-lane SWAR Gentleman-Sande butterfly (`Z_ONE`
-   pre-reduce, L0..L5 with `1/8`-poly mid-reduce after L3, fused L6 with `Z_SCALE1888` &
-   `Z_Z0_SCALE1888`), proving exact equality with `BoringSsl.Ref.MlKem768.invNtt` scaled by
-   `1976 = 1400⁻¹ mod 3329` (hence exact `invNtt fHat` on `1400 · fHat` from basemul!).
 -/
 
 set_option autoImplicit false
@@ -73,13 +63,13 @@ theorem swarLane_eq_wordsToU16Poly_getD (ws : List (BitVec 32)) (j : Nat)
   | nil => simp at hj
   | cons w rest ih =>
     match j with
-    | 0 => simp [wordsToU16Poly, swarLane]
-    | 1 => simp [wordsToU16Poly, swarLane]
+    | 0 | 1 => simp [wordsToU16Poly, swarLane]
     | j' + 2 =>
-      have hj' : j' < 2 * rest.length := by simp at hj; omega
-      have hdiv : (j' + 2) / 2 = j' / 2 + 1 := by omega
-      have hmod : (j' + 2) % 2 = j' % 2 := by omega
-      simpa [wordsToU16Poly, swarLane, hdiv, hmod] using ih j' hj'
+      have hj' : j' < 2 * rest.length := by
+        simp at hj
+        omega
+      simpa [wordsToU16Poly, swarLane, show (j' + 2) / 2 = j' / 2 + 1 by omega,
+        show (j' + 2) % 2 = j' % 2 by omega] using ih j' hj'
 
 theorem swar16_bv_add (x y : BitVec 32)
     (hlo : swarLo16 x.toNat + swarLo16 y.toNat < 65536)
@@ -90,10 +80,9 @@ theorem swar16_bv_add (x y : BitVec 32)
   have hy := y.isLt
   have hsum : x.toNat + y.toNat =
       packSwar16 (swarLo16 x.toNat + swarLo16 y.toNat) (swarHi16 x.toNat + swarHi16 y.toNat) := by
-    unfold packSwar16 swarLo16 swarHi16; omega
-  have hlt : x.toNat + y.toNat < 2 ^ 32 := by
-    rw [hsum]; unfold packSwar16; omega
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt hlt, hsum]
+    unfold packSwar16 swarLo16 swarHi16
+    omega
+  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by rw [hsum]; unfold packSwar16; omega), hsum]
   exact swar16_unpack_pack _ _ hlo
 
 theorem swar16_bv_sub (x y : BitVec 32)
@@ -103,13 +92,15 @@ theorem swar16_bv_sub (x y : BitVec 32)
     swarHi16 (x - y).toNat = swarHi16 x.toNat - swarHi16 y.toNat := by
   have hx := x.isLt
   have hy := y.isLt
-  have hle : y.toNat ≤ x.toNat := by unfold swarLo16 swarHi16 at *; omega
+  have hle : y.toNat ≤ x.toNat := by
+    unfold swarLo16 swarHi16 at *
+    omega
   have hdiff : x.toNat - y.toNat =
       packSwar16 (swarLo16 x.toNat - swarLo16 y.toNat) (swarHi16 x.toNat - swarHi16 y.toNat) := by
-    unfold packSwar16 swarLo16 swarHi16 at *; omega
-  have hlt : swarLo16 x.toNat - swarLo16 y.toNat < 65536 := by unfold swarLo16; omega
+    unfold packSwar16 swarLo16 swarHi16 at *
+    omega
   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle), hdiff]
-  exact swar16_unpack_pack _ _ hlt
+  exact swar16_unpack_pack _ _ (by unfold swarLo16; omega)
 
 theorem swarPlantard32_lanes (w : BitVec 32) (z : Nat) :
     let zu := BitVec.ofNat 32 (makePlantardZu mlkemQ mlkemQInv32 z)
@@ -120,20 +111,17 @@ theorem swarPlantard32_lanes (w : BitVec 32) (z : Nat) :
   dsimp only
   have hzu : (BitVec.ofNat 32 (makePlantardZu mlkemQ mlkemQInv32 z)).toNat =
       makePlantardZu mlkemQ mlkemQInv32 z := by
-    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide))
-  have hloLt : swarLo16 w.toNat < 65536 := Nat.mod_lt _ (by decide)
-  have hhiLt : swarHi16 w.toNat < 65536 := by have := w.isLt; unfold swarHi16; omega
-  have hlo := mlkem_plantardU_exact (swarLo16 w.toNat) z (by omega)
-  have hhi := mlkem_plantardU_exact (swarHi16 w.toNat) z (by omega)
-  have hpack : packSwar16 ((swarLo16 w.toNat * z) % mlkemQ) ((swarHi16 w.toNat * z) % mlkemQ) <
-      2 ^ 32 := by
-    unfold packSwar16 mlkemQ at *; omega
+    rw [BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide))
+  have hlo := mlkem_plantardU_exact (swarLo16 w.toNat) z (by unfold swarLo16; omega)
+  have hhi := mlkem_plantardU_exact (swarHi16 w.toNat) z (by have := w.isLt; unfold swarHi16; omega)
   have hunp := swar16_unpack_pack ((swarLo16 w.toNat * z) % mlkemQ)
-    ((swarHi16 w.toNat * z) % mlkemQ) (by unfold mlkemQ at *; omega)
+    ((swarHi16 w.toNat * z) % mlkemQ) (by unfold mlkemQ; omega)
   have hto : (swarPlantard32 w (BitVec.ofNat 32 (makePlantardZu mlkemQ mlkemQInv32 z))).toNat =
       packSwar16 ((swarLo16 w.toNat * z) % mlkemQ) ((swarHi16 w.toNat * z) % mlkemQ) := by
     unfold swarPlantard32
-    rw [BitVec.toNat_ofNat, hzu, hlo.1, hhi.1, Nat.mod_eq_of_lt hpack]
+    rw [BitVec.toNat_ofNat, hzu, hlo.1, hhi.1,
+      Nat.mod_eq_of_lt (by unfold packSwar16 mlkemQ; omega)]
   rw [hto, hunp.1, hunp.2]
   exact ⟨rfl, rfl, Nat.mod_lt _ (by decide), Nat.mod_lt _ (by decide)⟩
 
@@ -154,46 +142,39 @@ theorem swarCtBfly_lanes (a b : BitVec 32) (z lo hi : Nat)
     swarLo16 p.2.toNat % mlkemQ =
       (swarLo16 a.toNat % mlkemQ + mlkemQ - (z * (swarLo16 b.toNat % mlkemQ)) % mlkemQ) % mlkemQ ∧
     swarHi16 p.2.toNat % mlkemQ =
-      (swarHi16 a.toNat % mlkemQ + mlkemQ - (z * (swarHi16 b.toNat % mlkemQ)) % mlkemQ) % mlkemQ :=
-        by
+      (swarHi16 a.toNat % mlkemQ + mlkemQ -
+        (z * (swarHi16 b.toNat % mlkemQ)) % mlkemQ) % mlkemQ := by
   dsimp only [swarCtBfly]
   obtain ⟨htLo, htHi, htLoLt, htHiLt⟩ := swarPlantard32_lanes b z
   have hadd :=
     swar16_bv_add a (swarPlantard32 b (BitVec.ofNat 32 (makePlantardZu mlkemQ mlkemQInv32 z)))
-    (by omega) (by omega)
+      (by omega) (by omega)
   have hsub :=
     swar16_bv_sub a (swarPlantard32 b (BitVec.ofNat 32 (makePlantardZu mlkemQ mlkemQInv32 z)))
-    (by omega) (by omega)
+      (by omega) (by omega)
   rw [hadd.1, hadd.2, hsub.1, hsub.2, htLo, htHi]
+  have hmul : ∀ y : Nat, (y * z) % mlkemQ = (z * (y % mlkemQ)) % mlkemQ := fun y => by
+    rw [Nat.mul_comm y z, Nat.mul_mod z y]
+    conv =>
+      rhs
+      rw [Nat.mul_mod, Nat.mod_mod]
   have hmodAdd : ∀ x y : Nat, (x + (y * z) % mlkemQ) % mlkemQ =
       (x % mlkemQ + z * (y % mlkemQ)) % mlkemQ := fun x y => by
-    rw [Nat.add_mod, Nat.mod_mod, Nat.mul_comm y z, Nat.mul_mod z y]
-    conv => rhs; rw [Nat.add_mod, Nat.mod_mod, Nat.mul_mod z (y % mlkemQ), Nat.mod_mod]
+    rw [hmul, Nat.add_mod, Nat.mod_mod, ← Nat.add_mod]
+    conv =>
+      rhs
+      rw [Nat.add_mod, Nat.mod_mod, ← Nat.add_mod]
   have hmodSub : ∀ x y : Nat, (y * z) % mlkemQ ≤ x →
       (x - (y * z) % mlkemQ) % mlkemQ =
         (x % mlkemQ + mlkemQ - (z * (y % mlkemQ)) % mlkemQ) % mlkemQ := fun x y hle => by
-    have hmul : (y * z) % mlkemQ = (z * (y % mlkemQ)) % mlkemQ := by
-      rw [Nat.mul_comm y z, Nat.mul_mod z y]
-      conv => rhs; rw [Nat.mul_mod, Nat.mod_mod]
     rw [hmul] at hle ⊢
     have hrl : (z * (y % mlkemQ)) % mlkemQ < mlkemQ := Nat.mod_lt _ (by decide)
-    generalize (z * (y % mlkemQ)) % mlkemQ = r at hle hrl ⊢
-    have hdm := Nat.div_add_mod x mlkemQ
-    have hxm : x % mlkemQ < mlkemQ := Nat.mod_lt x (by decide)
-    by_cases hxr : r ≤ x % mlkemQ
-    · have hre : x - r = (x % mlkemQ - r) + (x / mlkemQ) * mlkemQ := by
-        rw [Nat.mul_comm (x / mlkemQ)]; omega
-      have hre2 : x % mlkemQ + mlkemQ - r = (x % mlkemQ - r) + 1 * mlkemQ := by omega
-      rw [hre, Nat.add_mul_mod_self_right, hre2, Nat.add_mul_mod_self_right]
-    · have hqpos : 0 < x / mlkemQ := by
-        cases hq : x / mlkemQ with
-        | zero => rw [hq, Nat.mul_zero, Nat.zero_add] at hdm; omega
-        | succ _ => omega
-      have hre : x - r = (x % mlkemQ + mlkemQ - r) + (x / mlkemQ - 1) * mlkemQ := by
-        have : (x / mlkemQ - 1) * mlkemQ + mlkemQ = mlkemQ * (x / mlkemQ) := by
-          rw [← Nat.succ_mul, Nat.succ_eq_add_one, Nat.sub_add_cancel hqpos, Nat.mul_comm]
-        omega
-      rw [hre, Nat.add_mul_mod_self_right]
+    apply Int.ofNat.inj
+    simp only [Int.ofNat_eq_natCast]
+    rw [Int.natCast_emod, Int.natCast_emod, Int.ofNat_sub hle, Int.ofNat_sub (by omega),
+      Int.natCast_add, Int.natCast_emod]
+    unfold mlkemQ
+    omega
   exact ⟨⟨by omega, by omega⟩, ⟨by omega, by omega⟩, ⟨by omega, by omega⟩, ⟨by omega, by omega⟩,
     hmodAdd _ _, hmodAdd _ _, hmodSub _ _ (by omega), hmodSub _ _ (by omega)⟩
 
@@ -255,8 +236,7 @@ theorem swarCtLayer_getD (ws : List (BitVec 32)) (step offW idx : Nat) (hidx : i
           idx / (2 * offW)))).2 := by
   simp [swarCtLayer, List.getD_eq_getElem?_getD, hidx]
 
-/-- Exact equivalence of 1 group `j < 16` of `.L_ntt_p1` (`swarRadix8` at stride 16) with
-`nttPass1` on indices `{j + 16 * k | k < 8}`. -/
+/-- Exact equivalence of 1 group `j < 16` of `.L_ntt_p1` with `nttPass1`. -/
 theorem nttPass1_eq_radix8 (ws : List (BitVec 32)) (j : Nat) (hj : j < 16) (k : Fin 8) :
     (nttPass1 ws)[j + 16 * k.val]'(by rw [nttPass1, swarCtLayer_length]; omega) =
       swarRadix8
@@ -265,10 +245,10 @@ theorem nttPass1_eq_radix8 (ws : List (BitVec 32)) (j : Nat) (hj : j < 16) (k : 
         (ws.getD (j + 112) 0#32)
         (zZu 1) (zZu 2) (zZu 3) (zZu 4) (zZu 5) (zZu 6) (zZu 7) k := by
   have h1 : ∀ c < 8, (swarCtLayer ws 1 64).getD (j + 16 * c) 0#32 =
-      if c < 4 then (swarCtBfly (ws.getD (j + 16 * c) 0#32) (ws.getD (j + 16 * (c +
-        4)) 0#32) (zZu 1)).1
-      else (swarCtBfly (ws.getD (j + 16 * (c - 4)) 0#32) (ws.getD (j + 16 * c) 0#32) (zZu 1)).2 :=
-        by
+      if c < 4 then
+        (swarCtBfly (ws.getD (j + 16 * c) 0#32) (ws.getD (j + 16 * (c + 4)) 0#32) (zZu 1)).1
+      else (swarCtBfly (ws.getD (j + 16 * (c - 4)) 0#32) (ws.getD (j + 16 * c) 0#32)
+        (zZu 1)).2 := by
     intro c hc
     rw [swarCtLayer_getD _ 1 64 _ (by omega),
       show (j + 16 * c) / (2 * 64) = 0 by omega, show (j + 16 * c) % (2 * 64) = j + 16 * c by omega]
@@ -312,25 +292,24 @@ theorem nttPass1_eq_radix8 (ws : List (BitVec 32)) (j : Nat) (hj : j < 16) (k : 
     · simp only [h0, show ¬(j + 16 * (c % 2) < 16) by omega, ↓reduceIte,
         show j + 16 * c - 16 = j + 16 * (c - 1) by omega]
   rw [← list_getD_eq (nttPass1 ws) (j + 16 * k.val) 0#32 (by
-    rw [nttPass1,
-      swarCtLayer_length]; omega)]
+    rw [nttPass1, swarCtLayer_length]
+    omega)]
   unfold nttPass1 swarRadix8
   rcases k with ⟨kv, hkv⟩
   have h8 : kv = 0 ∨ kv = 1 ∨ kv = 2 ∨ kv = 3 ∨ kv = 4 ∨ kv = 5 ∨ kv = 6 ∨ kv = 7 := by omega
   rcases h8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    (dsimp only
-     rw [h3 _ _ (by decide)]
-     simp only [Nat.reduceMod, Nat.reduceDiv, Nat.reduceAdd, Nat.reduceSub, Nat.reduceEqDiff,
-       ↓reduceIte]
-     rw [h2 _ _ (by decide), h2 _ _ (by decide)]
-     simp only [Nat.reduceMod, Nat.reduceDiv, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT,
-       ↓reduceIte]
-     rw [h1 _ (by decide), h1 _ (by decide), h1 _ (by decide), h1 _ (by decide)]
-     simp only [Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, Nat.reduceMul, Nat.mul_zero,
-       Nat.add_zero, ↓reduceIte])
+    · dsimp only
+      rw [h3 _ _ (by decide)]
+      simp only [Nat.reduceMod, Nat.reduceDiv, Nat.reduceAdd, Nat.reduceSub, Nat.reduceEqDiff,
+        ↓reduceIte]
+      rw [h2 _ _ (by decide), h2 _ _ (by decide)]
+      simp only [Nat.reduceMod, Nat.reduceDiv, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT,
+        ↓reduceIte]
+      rw [h1 _ (by decide), h1 _ (by decide), h1 _ (by decide), h1 _ (by decide)]
+      simp only [Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, Nat.reduceMul, Nat.mul_zero,
+        Nat.add_zero, ↓reduceIte]
 
-/-- Exact equivalence of 1 group `(b, j)` (`b < 8, j < 2`) of `.L_ntt_p2j` (`swarRadix8` at
-stride 2) with `nttPass2` on indices `{16 * b + j + 2 * k | k < 8}`. -/
+/-- Exact equivalence of 1 group `(b, j)` of `.L_ntt_p2j` with `nttPass2`. -/
 theorem nttPass2_eq_radix8 (ws : List (BitVec 32)) (b j : Nat) (hb : b < 8) (hj : j < 2)
     (k : Fin 8) :
     (nttPass2 ws)[16 * b + j + 2 * k.val]'(by rw [nttPass2, swarCtLayer_length]; omega) =
@@ -400,16 +379,16 @@ theorem nttPass2_eq_radix8 (ws : List (BitVec 32)) (b j : Nat) (hb : b < 8) (hj 
   rcases k with ⟨kv, hkv⟩
   have h8 : kv = 0 ∨ kv = 1 ∨ kv = 2 ∨ kv = 3 ∨ kv = 4 ∨ kv = 5 ∨ kv = 6 ∨ kv = 7 := by omega
   rcases h8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    (dsimp only
-     rw [h3 _ _ (by decide)]
-     simp only [Nat.reduceMod, Nat.reduceDiv, Nat.reduceAdd, Nat.reduceSub, Nat.reduceEqDiff,
-       ↓reduceIte]
-     rw [h2 _ _ (by decide), h2 _ _ (by decide)]
-     simp only [Nat.reduceMod, Nat.reduceDiv, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT,
-       ↓reduceIte]
-     rw [h1 _ (by decide), h1 _ (by decide), h1 _ (by decide), h1 _ (by decide)]
-     simp only [Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, Nat.reduceMul, Nat.mul_zero,
-       Nat.add_zero, ↓reduceIte])
+    · dsimp only
+      rw [h3 _ _ (by decide)]
+      simp only [Nat.reduceMod, Nat.reduceDiv, Nat.reduceAdd, Nat.reduceSub, Nat.reduceEqDiff,
+        ↓reduceIte]
+      rw [h2 _ _ (by decide), h2 _ _ (by decide)]
+      simp only [Nat.reduceMod, Nat.reduceDiv, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT,
+        ↓reduceIte]
+      rw [h1 _ (by decide), h1 _ (by decide), h1 _ (by decide), h1 _ (by decide)]
+      simp only [Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, Nat.reduceMul, Nat.mul_zero,
+        Nat.add_zero, ↓reduceIte]
 
 /-- One word-level SWAR CT layer preserves lane bounds `[lo - (q-1), hi + (q-1)]` and matches
 `nttLayerQ mlkemQ mlkemZeta` modulo `q = 3329` on all 256 coefficients! -/
@@ -428,16 +407,17 @@ theorem swarCtLayer_spec (ws : List (BitVec 32)) (step offW lo hi : Nat)
     (wordsToU16Poly ws').map (· % mlkemQ) =
       nttLayerQ mlkemQ mlkemZeta ((wordsToU16Poly ws).map (· % mlkemQ)) step (2 * offW) := by
   intro ws'
+  have hsubPos : ∀ idx, ¬(idx % (2 * offW) < offW) → (idx - offW) % (2 * offW) < offW := by
+    intro idx hnp
+    have hdm := Nat.div_add_mod idx (2 * offW)
+    have hmlt := Nat.mod_lt idx (by omega : 0 < 2 * offW)
+    have hre : idx - offW = (idx % (2 * offW) - offW) + (idx / (2 * offW)) * (2 * offW) := by
+      rw [Nat.mul_comm (idx / (2 * offW))]
+      omega
+    rw [hre, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt (by omega)]
+    omega
   refine ⟨fun idx hidx => ?_, ?_⟩
-  · have hget : ws'.getD idx 0#32 =
-        let blk := idx / (2 * offW)
-        let pos := idx % (2 * offW)
-        let zu := zZu (step + blk)
-        if pos < offW then (swarCtBfly (ws.getD idx 0#32) (ws.getD (idx + offW) 0#32) zu).1
-        else (swarCtBfly (ws.getD (idx - offW) 0#32) (ws.getD idx 0#32) zu).2 := by
-      simp [ws', swarCtLayer, List.getD_eq_getElem?_getD, hidx]
-    rw [hget]
-    dsimp only
+  · rw [swarCtLayer_getD _ _ _ _ hidx]
     by_cases hpos : idx % (2 * offW) < offW
     · rw [ite_eq_left hpos]
       have hb := hbnd idx hidx hpos
@@ -446,15 +426,7 @@ theorem swarCtLayer_spec (ws : List (BitVec 32)) (step offW lo hi : Nat)
         hb.1 hb.2.1 hb.2.2.1 hb.2.2.2
       exact ⟨hc.1.1, hc.1.2, hc.2.1.1, hc.2.1.2⟩
     · rw [ite_eq_right hpos]
-      have hsubIdx : idx - offW < 128 := by omega
-      have hsubPos : (idx - offW) % (2 * offW) < offW := by
-        have hdm := Nat.div_add_mod idx (2 * offW)
-        have hmlt : idx % (2 * offW) < 2 * offW := Nat.mod_lt idx (by omega)
-        have hre : idx - offW = (idx % (2 * offW) - offW) + (idx / (2 * offW)) * (2 * offW) := by
-          rw [Nat.mul_comm (idx / (2 * offW))]; omega
-        rw [hre, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt (by omega)]
-        omega
-      have hb := hbnd (idx - offW) hsubIdx hsubPos
+      have hb := hbnd (idx - offW) (by omega) (hsubPos idx hpos)
       have hc := swarCtBfly_lanes (ws.getD (idx - offW) 0#32) (ws.getD idx 0#32)
         (nttRootQ mlkemQ mlkemZeta (step + idx / (2 * offW))) lo hi hlo hhi
         hb.1 hb.2.1 hb.2.2.1 hb.2.2.2
@@ -464,118 +436,83 @@ theorem swarCtLayer_spec (ws : List (BitVec 32)) (step offW lo hi : Nat)
     intro j hj _
     have hj256 : j < 256 := by
       simpa [ws', swarCtLayer_length, wordsToU16Poly_length] using hj
-    have hL : ((wordsToU16Poly ws').map (· % mlkemQ))[j]'hj =
-        swarLane ws' j % mlkemQ := by
-      rw [List.getElem_map, ← list_getD_eq _ j 0 (by simpa [List.length_map] using hj),
-        swarLane_eq_wordsToU16Poly_getD ws' j (by rw [swarCtLayer_length]; omega)]
-    have hR : (nttLayerQ mlkemQ mlkemZeta ((wordsToU16Poly ws).map (· % mlkemQ)) step
-      (2 * offW))[j]'(by
-        rw [nttLayerQ_length]; exact hj256) =
-        let blk := j / (4 * offW)
-        let pos := j % (4 * offW)
-        let r := nttRootQ mlkemQ mlkemZeta (step + blk)
-        if pos < 2 * offW then
-          (swarLane ws j % mlkemQ + r * (swarLane ws (j + 2 * offW) % mlkemQ)) % mlkemQ
-        else
-          (swarLane ws (j - 2 * offW) % mlkemQ + mlkemQ -
-            (r * (swarLane ws j % mlkemQ)) % mlkemQ) % mlkemQ := by
-      unfold nttLayerQ ctLayerGen
-      simp only [List.getElem_map, List.getElem_range, show 2 * (2 * offW) = 4 * offW by omega]
-      have hgd : ∀ k < 256,
-          ((wordsToU16Poly ws).map (· % mlkemQ)).getD k 0 = swarLane ws k % mlkemQ := fun k hk => by
-        rw [List.getD_eq_getElem?_getD, List.getElem?_map,
-          List.getElem?_eq_getElem (by rw [wordsToU16Poly_length, hlen]; omega)]
-        simp only [Option.map_some, Option.getD_some]
-        rw [← list_getD_eq _ k 0 (by rw [wordsToU16Poly_length, hlen]; omega),
-          swarLane_eq_wordsToU16Poly_getD ws k (by rw [hlen]; omega)]
-      split
-      · rename_i hlt
-        have hlt2 : j + 2 * offW < 256 := by
-          have hblk : j / (4 * offW) < step := by
-            apply Nat.div_lt_of_lt_mul; rw [show 4 * offW * step = 256 by lia]; exact hj256
-          have hdm := Nat.div_add_mod j (4 * offW)
-          have hmul : (j / (4 * offW) + 1) * (4 * offW) ≤ step * (4 * offW) :=
-            Nat.mul_le_mul_right _ hblk
-          lia
-        rw [hgd j hj256, hgd (j + 2 * offW) hlt2]
-      · rename_i hge
-        rw [hgd (j - 2 * offW) (by omega), hgd j hj256]
-    rw [hL, hR]
+    have hgd : ∀ k < 256,
+        ((wordsToU16Poly ws).map (· % mlkemQ)).getD k 0 = swarLane ws k % mlkemQ := fun k hk => by
+      rw [list_getD_eq _ k 0 (by rw [List.length_map, wordsToU16Poly_length, hlen]; exact hk),
+        List.getElem_map,
+        ← list_getD_eq _ k 0 (by rw [wordsToU16Poly_length, hlen]; exact hk),
+        swarLane_eq_wordsToU16Poly_getD ws k (by rw [hlen]; omega)]
+    rw [List.getElem_map, ← list_getD_eq _ j 0 (by simpa [List.length_map] using hj),
+      swarLane_eq_wordsToU16Poly_getD ws' j (by rw [swarCtLayer_length]; omega)]
+    unfold nttLayerQ ctLayerGen
+    simp only [List.getElem_map, List.getElem_range, show 2 * (2 * offW) = 4 * offW by omega]
     let wIdx := j / 2
     have hwIdx : wIdx < 128 := by omega
     have hblkEq : wIdx / (2 * offW) = j / (4 * offW) := by
-      dsimp only [wIdx]; rw [Nat.div_div_eq_div_mul]; congr 1; omega
+      dsimp only [wIdx]
+      rw [Nat.div_div_eq_div_mul]
+      congr 1
+      omega
     have hposIff : wIdx % (2 * offW) < offW ↔ j % (4 * offW) < 2 * offW := by
       have h1 := Nat.div_add_mod j 2
       have h2 := Nat.div_add_mod wIdx (2 * offW)
       have h3 := Nat.div_add_mod j (4 * offW)
       have h4 : 4 * offW * (j / (4 * offW)) = 2 * (2 * offW * (wIdx / (2 * offW))) := by
-        rw [hblkEq]; lia
+        rw [hblkEq]
+        lia
       omega
-    have hget : ws'.getD wIdx 0#32 =
-        let zu := zZu (step + j / (4 * offW))
-        if j % (4 * offW) < 2 * offW then
-          (swarCtBfly (ws.getD wIdx 0#32) (ws.getD (wIdx + offW) 0#32) zu).1
-        else
-          (swarCtBfly (ws.getD (wIdx - offW) 0#32) (ws.getD wIdx 0#32) zu).2 := by
-      simp only [ws', swarCtLayer, List.getD_eq_getElem?_getD, List.getElem?_map,
-        List.getElem?_range, hwIdx, Option.map_some, Option.getD_some, hblkEq]
-      by_cases hp : j % (4 * offW) < 2 * offW
-      · rw [ite_eq_left (hposIff.mpr hp), ite_eq_left hp]
-      · rw [ite_eq_right (fun h => hp (hposIff.mp h)), ite_eq_right hp]
     unfold swarLane
-    dsimp only
-    rw [show j / 2 = wIdx from rfl, hget]
+    rw [show j / 2 = wIdx from rfl, swarCtLayer_getD _ _ _ _ hwIdx, hblkEq]
     by_cases hp : j % (4 * offW) < 2 * offW
-    · rw [ite_eq_left hp, ite_eq_left hp]
+    · have hlt2 : j + 2 * offW < 256 := by
+        have hblk : j / (4 * offW) < step := by
+          apply Nat.div_lt_of_lt_mul
+          rw [show 4 * offW * step = 256 by lia]
+          exact hj256
+        have hdm := Nat.div_add_mod j (4 * offW)
+        have hmul : (j / (4 * offW) + 1) * (4 * offW) ≤ step * (4 * offW) :=
+          Nat.mul_le_mul_right _ hblk
+        lia
+      rw [ite_eq_left (hposIff.mpr hp), ite_eq_left hp, hgd j hj256, hgd (j + 2 * offW) hlt2]
       have hb := hbnd wIdx hwIdx (hposIff.mpr hp)
       have hc := swarCtBfly_lanes (ws.getD wIdx 0#32) (ws.getD (wIdx + offW) 0#32)
         (nttRootQ mlkemQ mlkemZeta (step + j / (4 * offW))) lo hi hlo hhi
         hb.1 hb.2.1 hb.2.2.1 hb.2.2.2
-      have haddDiv : (j + 2 * offW) / 2 = wIdx + offW := by omega
-      have haddMod : (j + 2 * offW) % 2 = j % 2 := by omega
-      by_cases hev : j % 2 = 0
-      · simp only [hev, haddDiv, haddMod, ↓reduceIte]; exact hc.2.2.2.2.1
-      · simp only [hev, haddDiv, haddMod, ↓reduceIte]; exact hc.2.2.2.2.2.1
-    · rw [ite_eq_right hp, ite_eq_right hp]
-      have hsubIdx : wIdx - offW < 128 := by omega
-      have hsubPos : (wIdx - offW) % (2 * offW) < offW := by
-        have h2 := Nat.div_add_mod wIdx (2 * offW)
-        have hmlt : wIdx % (2 * offW) < 2 * offW := Nat.mod_lt wIdx (by omega)
-        have hnp : ¬(wIdx % (2 * offW) < offW) := fun h => hp (hposIff.mp h)
-        have hre : wIdx - offW = (wIdx % (2 * offW) - offW) + (wIdx / (2 * offW)) * (2 * offW) := by
-          rw [Nat.mul_comm (wIdx / (2 * offW))]; omega
-        rw [hre, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt (by omega)]; omega
-      have hb := hbnd (wIdx - offW) hsubIdx hsubPos
+      unfold swarLane
+      rw [show (j + 2 * offW) / 2 = wIdx + offW by omega,
+        show (j + 2 * offW) % 2 = j % 2 by omega]
+      by_cases hev : j % 2 = 0 <;> simp only [hev, ↓reduceIte]
+      · exact hc.2.2.2.2.1
+      · exact hc.2.2.2.2.2.1
+    · have hge : 2 * offW ≤ j := by
+        have := Nat.div_add_mod j (4 * offW)
+        lia
+      have hnp : ¬(wIdx % (2 * offW) < offW) := fun h => hp (hposIff.mp h)
+      rw [ite_eq_right hnp, ite_eq_right hp, hgd (j - 2 * offW) (by omega), hgd j hj256]
+      have hb := hbnd (wIdx - offW) (by omega) (hsubPos wIdx hnp)
       have hc := swarCtBfly_lanes (ws.getD (wIdx - offW) 0#32) (ws.getD wIdx 0#32)
         (nttRootQ mlkemQ mlkemZeta (step + j / (4 * offW))) lo hi hlo hhi
         hb.1 hb.2.1 hb.2.2.1 hb.2.2.2
-      have hsubDiv : (j - 2 * offW) / 2 = wIdx - offW := by
-        have hge : 2 * offW ≤ j := by
-          have := Nat.div_add_mod j (4 * offW); lia
-        omega
-      have hsubMod : (j - 2 * offW) % 2 = j % 2 := by
-        have hge : 2 * offW ≤ j := by
-          have := Nat.div_add_mod j (4 * offW); lia
-        omega
-      by_cases hev : j % 2 = 0
-      · simp only [hev, hsubDiv, hsubMod, ↓reduceIte]; exact hc.2.2.2.2.2.2.1
-      · simp only [hev, hsubDiv, hsubMod, ↓reduceIte]; exact hc.2.2.2.2.2.2.2
+      unfold swarLane
+      rw [show (j - 2 * offW) / 2 = wIdx - offW by omega,
+        show (j - 2 * offW) % 2 = j % 2 by omega]
+      by_cases hev : j % 2 = 0 <;> simp only [hev, ↓reduceIte]
+      · exact hc.2.2.2.2.2.2.1
+      · exact hc.2.2.2.2.2.2.2
 
-/-- **Master Pure CT NTT Theorem (`fwNttWords_eq_ntt`):**
-For ANY 256-coeff polynomial `f` with `∀ c ∈ f, c ≤ 3332` (covering both `cbd2_poly_a` mode 0
-`[3327..3331]` and `decomp_d` mode 0 `[0..3328]`), `fwNttWords (u16PolyToWords f)` keeps every
-output lane strictly in `[7, 49931]` (`< 65536`) AND matches `BoringSsl.Ref.MlKem768.ntt f`
-modulo `q = 3329`! -/
+/-- **Master Pure CT NTT Theorem (`fwNttWords_eq_ntt`):** -/
 theorem fwNttWords_eq_ntt (f : List Nat) (hlen : f.length = 256) (hbnd : ∀ x ∈ f, x ≤ 3332) :
     let out := wordsToU16Poly (fwNttWords (u16PolyToWords f))
     out.length = 256 ∧
     (∀ x ∈ out, 7 ≤ x ∧ x ≤ 49931) ∧
     out.map (· % mlkemQ) = BoringSsl.Ref.MlKem768.ntt f := by
-  have hlt64 : ∀ x ∈ f, x < 65536 := fun x hx => by have := hbnd x hx; omega
   have hwsLen : (u16PolyToWords f).length = 128 := by rw [u16PolyToWords_length, hlen]
   have hround : wordsToU16Poly (u16PolyToWords f) = f :=
-    wordsToU16Poly_u16PolyToWords f (by omega) hlt64
+    wordsToU16Poly_u16PolyToWords f (by omega) (fun x hx => by have := hbnd x hx; omega)
+  have hLaneEq : ∀ k (hk : k < 256), swarLane (u16PolyToWords f) k = f[k]'(by omega) :=
+    fun k hk => by
+    rw [← swarLane_eq_wordsToU16Poly_getD _ k (by rw [hwsLen]; omega), hround,
+      list_getD_eq f k 0 (by omega)]
   have hpb_lanes : ∀ idx < 128,
       let w := (nttPreBias (u16PolyToWords f)).getD idx 0#32
       (idx < 64 →
@@ -592,24 +529,17 @@ theorem fwNttWords_eq_ntt (f : List Nat) (hlen : f.length = 256) (hbnd : ∀ x �
     by_cases h64 : idx < 64
     · rw [ite_eq_left h64]
       have hloF : swarLo16 ((u16PolyToWords f).getD idx 0#32).toNat ≤ 3332 := by
-        have h1 := swarLane_eq_wordsToU16Poly_getD (u16PolyToWords f) (2 * idx) (by omega)
-        rw [hround, list_getD_eq f (2 * idx) 0 (by omega)] at h1
-        have h3 := hbnd _ (List.getElem_mem (by omega : 2 * idx < f.length))
-        have hdiv : (2 * idx) / 2 = idx := by omega
-        have hmod : (2 * idx) % 2 = 0 := by omega
-        have h4 : swarLo16 ((u16PolyToWords f).getD idx 0#32).toNat = f[2 * idx]'(by omega) := by
-          simpa [swarLane, hdiv, hmod] using h1.symm
-        omega
+        have h1 := hLaneEq (2 * idx) (by omega)
+        simp only [swarLane, show (2 * idx) / 2 = idx by omega,
+          show (2 * idx) % 2 = 0 by omega, ↓reduceIte] at h1
+        rw [h1]
+        exact hbnd _ (List.getElem_mem _)
       have hhiF : swarHi16 ((u16PolyToWords f).getD idx 0#32).toNat ≤ 3332 := by
-        have h1 := swarLane_eq_wordsToU16Poly_getD (u16PolyToWords f) (2 * idx + 1) (by omega)
-        rw [hround, list_getD_eq f (2 * idx + 1) 0 (by omega)] at h1
-        have h3 := hbnd _ (List.getElem_mem (by omega : 2 * idx + 1 < f.length))
-        have hdiv : (2 * idx + 1) / 2 = idx := by omega
-        have hmod : (2 * idx + 1) % 2 ≠ 0 := by omega
-        have h4 : swarHi16 ((u16PolyToWords f).getD idx 0#32).toNat = f[2 * idx + 1]'(by omega) :=
-          by
-          simpa [swarLane, hdiv, hmod] using h1.symm
-        omega
+        have h1 := hLaneEq (2 * idx + 1) (by omega)
+        simp only [swarLane, show (2 * idx + 1) / 2 = idx by omega,
+          show ¬((2 * idx + 1) % 2 = 0) by omega, ↓reduceIte] at h1
+        rw [h1]
+        exact hbnd _ (List.getElem_mem _)
       have hqqLo : swarLo16 c0QQ7.toNat = 7 * mlkemQ := by decide
       have hqqHi : swarHi16 c0QQ7.toNat = 7 * mlkemQ := by decide
       have hadd := swar16_bv_add ((u16PolyToWords f).getD idx 0#32) c0QQ7
@@ -627,16 +557,12 @@ theorem fwNttWords_eq_ntt (f : List Nat) (hlen : f.length = 256) (hbnd : ∀ x �
     have hj256 : j < 256 := by simpa [wordsToU16Poly_length, nttPreBias_length] using hj
     rw [List.getElem_map, List.getElem_map,
       ← list_getD_eq _ j 0 (by rw [wordsToU16Poly_length, nttPreBias_length]; omega),
-      swarLane_eq_wordsToU16Poly_getD _ j (by rw [nttPreBias_length]; omega)]
+      swarLane_eq_wordsToU16Poly_getD _ j (by rw [nttPreBias_length]; omega), ← hLaneEq j hj256]
     have hp := hpb_lanes (j / 2) (by omega)
-    have hfEq : swarLane (u16PolyToWords f) j = f[j]'(by omega) := by
-      rw [← swarLane_eq_wordsToU16Poly_getD _ j (by rw [hwsLen]; omega), hround,
-        list_getD_eq f j 0 (by omega)]
-    rw [← hfEq]
     unfold swarLane
-    by_cases hev : j % 2 = 0
-    · simp only [hev, ↓reduceIte]; exact hp.2.1
-    · simp only [hev, ↓reduceIte]; exact hp.2.2
+    by_cases hev : j % 2 = 0 <;> simp only [hev, ↓reduceIte]
+    · exact hp.2.1
+    · exact hp.2.2
   let w0 := nttPreBias (u16PolyToWords f)
   have ⟨hb1, hm1⟩ := swarCtLayer_spec w0 1 64 (7 * mlkemQ) (7 * mlkemQ + 3332)
     (nttPreBias_length _) (by decide) (by decide) (by decide) (by decide)
@@ -669,13 +595,12 @@ theorem fwNttWords_eq_ntt (f : List Nat) (hlen : f.length = 256) (hbnd : ∀ x �
   · obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hx
     have hj256 : j < 256 := by rwa [wordsToU16Poly_length, fwNttWords_length] at hj
     rw [← list_getD_eq _ j 0 hj, swarLane_eq_wordsToU16Poly_getD _ j (by
-      rw [fwNttWords_length]; exact hj256)]
+      rw [fwNttWords_length]
+      exact hj256)]
     have hb := hb7 (j / 2) (by omega)
     change 7 ≤ swarLane (swarCtLayer w6 64 1) j ∧ swarLane (swarCtLayer w6 64 1) j ≤ 49931
     unfold swarLane
-    by_cases hev : j % 2 = 0
-    · simp only [hev, ↓reduceIte]; unfold mlkemQ at hb; omega
-    · simp only [hev, ↓reduceIte]; unfold mlkemQ at hb; omega
+    by_cases hev : j % 2 = 0 <;> (simp only [hev, ↓reduceIte]; unfold mlkemQ at hb; omega)
   · rw [← ntt7Q_mlkem_eq]
     change (wordsToU16Poly (swarCtLayer w6 64 1)).map (· % mlkemQ) =
       nttLayerQ mlkemQ mlkemZeta (nttLayerQ mlkemQ mlkemZeta (nttLayerQ mlkemQ mlkemZeta
