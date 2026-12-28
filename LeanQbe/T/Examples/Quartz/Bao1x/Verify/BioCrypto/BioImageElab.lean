@@ -259,37 +259,53 @@ private def mkListExpr (elemTy : Expr) (elems : Array Expr) : Expr :=
   let nilE := mkApp (mkConst ``List.nil [.zero]) elemTy
   elems.foldr (fun e acc => mkApp2 consC e acc) nilE
 
+private def packHalfwordsNat (hws : Array UInt16) : Nat :=
+  hws.foldr (fun hw acc => acc * 65536 + hw.toNat) 0
+
+private def packHalfwordChunksNat (chunks : Array (Array UInt16)) : Nat × Nat :=
+  chunks.foldr (fun ch (lensAcc, dataAcc) =>
+    (lensAcc * 256 + ch.size, dataAcc * (65536 ^ ch.size) + packHalfwordsNat ch)) (0, 0)
+
+private def packWords32Nat (ws : Array UInt32) : Nat :=
+  ws.foldr (fun w acc => acc * 4294967296 + w.toNat) 0
+
+private def packWord32ChunksNat (chunks : Array (Array UInt32)) : Nat × Nat :=
+  chunks.foldr (fun ch (lensAcc, dataAcc) =>
+    (lensAcc * 256 + ch.size, dataAcc * (4294967296 ^ ch.size) + packWords32Nat ch)) (0, 0)
+
 private def mkBioImageExpr (imgName : String) (regions : Array ParsedRegion)
     (roChunks : Array (Array UInt32)) (textBytes padBytes rodataBytes rodataBase
     imageBytes peakStackBytes : Nat) (binSha256 : String)
     (symbols : Array (String × Nat)) : Expr :=
-  let bv16Ty := mkApp (mkConst ``BitVec) (mkNatLit 16)
   let bv32Ty := mkApp (mkConst ``BitVec) (mkNatLit 32)
-  let listBv16Ty := mkApp (mkConst ``List [.zero]) bv16Ty
   let listBv32Ty := mkApp (mkConst ``List [.zero]) bv32Ty
   let regTy := mkConst ``BioTextRegion
   let strTy := mkConst ``String
   let natTy := mkConst ``Nat
   let symTy := mkApp2 (mkConst ``Prod [.zero, .zero]) strTy natTy
-  let mkBv16 (hw : UInt16) : Expr :=
-    mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 16) (mkNatLit hw.toNat)
-  let mkBv32 (w : UInt32) : Expr :=
-    mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit w.toNat)
   let regExprs := regions.map fun
     | .exec chunks =>
-      let chunkExprs := chunks.map fun ch => mkListExpr bv16Ty (ch.map mkBv16)
-      mkApp (mkConst ``BioTextRegion.exec) (mkListExpr listBv16Ty chunkExprs)
+      let (lens, data) := packHalfwordChunksNat chunks
+      mkApp (mkConst ``BioTextRegion.exec)
+        (mkApp3 (mkConst ``unpackHalfwordChunks)
+          (mkNatLit chunks.size) (mkNatLit lens) (mkNatLit data))
     | .haltTrap cnt =>
       mkApp (mkConst ``BioTextRegion.haltTrap) (mkNatLit cnt)
     | .inlinePoolE0 =>
       mkApp (mkConst ``BioTextRegion.inlinePool) (mkConst ``safeGcdE0Words)
-  let roExprs := roChunks.map fun ch => mkListExpr bv32Ty (ch.map mkBv32)
+  let roExpr :=
+    if roChunks.isEmpty then
+      mkListExpr listBv32Ty #[]
+    else
+      let (lens, data) := packWord32ChunksNat roChunks
+      mkApp3 (mkConst ``unpackWord32Chunks)
+        (mkNatLit roChunks.size) (mkNatLit lens) (mkNatLit data)
   let symExprs := symbols.map fun (nm, addr) =>
     mkApp4 (mkConst ``Prod.mk [.zero, .zero]) strTy natTy (mkStrLit nm) (mkNatLit addr)
   mkAppN (mkConst ``BioCryptoImage.mk) #[
     mkStrLit imgName,
     mkListExpr regTy regExprs,
-    mkListExpr listBv32Ty roExprs,
+    roExpr,
     mkNatLit textBytes,
     mkNatLit padBytes,
     mkNatLit rodataBytes,
