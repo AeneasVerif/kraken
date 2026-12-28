@@ -1458,7 +1458,7 @@ theorem v2ObsWire_stage2_check_flags_and_elim {InBound : Nat → Prop} {budSub :
         LiveLctxChainMemSafe H2 lctxN2 lh2 →
         (ed2.mem (H2, ext2) envRaw' ⋆ R_e) m2 →
         (td2.mem (H2, ext2) stRaw' rt pool envRaw' ⋆ R_t) m2 →
-        v2ObsEnvSlotsMatch H2 ed2 lkenv ∧ v2ObsLctxAllCdecl H2 lctxN2 ∧
+        v2ObsEnvSlotsMatch H2 ed2 lkenv ∧ v2ObsLctxAllCdeclNoLet H2 lctxN2 ∧
         td2.envVer = lkTcEnvVerTag envRaw' ed2.ver) (fun _ _ _ _ => False) := by
     apply hCal2.2.2.1
     refine ⟨rt, pool, lparams, nparams, indType, indName, ctors, nctors, rl', isNz, isImp0, isK0,
@@ -1494,7 +1494,7 @@ theorem v2ObsWire_stage2_check_flags_and_elim {InBound : Nat → Prop} {budSub :
           (hLhR1 (by intro h1; rw [h1] at hc; exact absurd hc.2.1 (by decide)))
           (.cons hnin hc hent htl)
     have hSlot' := v2Obs_envSlotsMatch_mono (R := Rkeep) hPre1.2.2.2.1 hInv2.1.1 hLeE hSlot1
-    have hCd' := v2Obs_lctxAllCdecl_mono hLeE hPre1.2.2.2.2.2.2.2.1 hLhR1 hCd1
+    have hCd' := v2Obs_lctxAllCdeclNoLet_mono hLeE hPre1.2.2.2.2.2.2.2.1 hLhR1 hCd1
     have hmEd' : (ed1.mem (H', ext1) envRaw ⋆ _) m2 :=
       sep_mono (fun _ => v2_pos_env_mem_mono (HA := H1) (HB := H'))
         (by unfold v2CfSliceMem Frest at hm2; fperm hm2 : (ed1.mem (H1, ext1) envRaw ⋆ _) m2)
@@ -1516,7 +1516,7 @@ theorem v2ObsWire_stage2_check_flags_and_elim {InBound : Nat → Prop} {budSub :
     have hEdEq := v2ObsWire_mem_envData_eq hEnv' hEnv2 hmEd' hEd2
     have hTdEq := v2ObsWire_mem_tdEnvVer_eq hmTd' hTd2
     exact ⟨v2ObsWire_mem_envSlotsMatch_transfer hLh' hLh2 hEnv' hEnv2 hmEd' hEd2 hSlot',
-      (v2ObsWire_mem_lctxAllCdecl_transfer hLh' hLh2 hLctx' hLc2 hCd').2,
+      (v2ObsWire_mem_lctxAllCdeclNoLet_transfer hLh' hLh2 hLctx' hLc2 hCd').2,
       by rw [← hTdEq, ← hEdEq.2.2.1]; exact hVer1⟩
   exact hCal2.1 _ _ _ _ _ _ _ _
     (fun r m2 ⟨⟨hq, hSt2⟩, hTr⟩ => ⟨hq, fun h0 => by

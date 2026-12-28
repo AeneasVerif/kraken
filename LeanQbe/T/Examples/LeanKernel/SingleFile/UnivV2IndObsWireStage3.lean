@@ -71,7 +71,9 @@ open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
 open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
 open UnivTcBudgetStepSoundBase (sfTcSoundBudgetC)
-open UnivTcFullCicBase (TcInferPreCastB lkExprLC lkExprLC_of_live_data_zero LkExprLevelsBound)
+open UnivTcFullCicBase (TcInferPreCastB TrExprCohSub lkExprLC lkExprLC_of_live_data_zero
+  LkExprLevelsBound)
+open UnivTcDefEqStructWpBase (vLCtxFreshFVar)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundChecks
 open UnivV2SimpleIndSoundCtors UnivV2SimpleIndSoundTop UnivV2SimpleIndExtractTop
 open UnivV2SimpleIndSafeBase UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs
@@ -116,6 +118,7 @@ private theorem ws3_lift_ctorOnFresh
     {onNext1 onNext2 : BitVec 64 → BitVec 32 → Mem 64 → Prop}
     (hS3CacheOk : v2ObsWireS3WhnfCacheOk L1Mod L2PlainMod semL2Plain ro rt pool
       (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)))
+    (hEnvNl : v2ObsEnvNoLet (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)))
     (hIndAbs : lkenv.find? lkIt.name = none)
     (hst192 : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
     (hparL : par.length = 16) (htaL : ta.length = 32) (hseenL : seen.length = 64)
@@ -150,8 +153,8 @@ private theorem ws3_lift_ctorOnFresh
       (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)))
     (hSlot : v2ObsEnvSlotsMatch H ed
       (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)))
-    (hCd : v2ObsLctxAllCdecl H lctxN) (hFr : v2ObsLctxFreshAt pfxNm ngIdx H lctxN)
-    (hNd : v2ObsLctxNoDup H lctxN) (hRdy : v2ObsTcWhnfReady H envRaw ed td)
+    (hCd : v2ObsLctxAllCdeclNoLet H lctxN) (hFr : v2ObsLctxFreshAt pfxNm ngIdx H lctxN)
+    (hNd : v2ObsLctxNoDup H lctxN) (hRdy : v2ObsTcWhnfNoLetReady H envRaw ed td)
     (hPre : v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN
       (bagAdd (v2BagOfOptPtr ngPfx) Rrest)
       (v2IndPosExtraMem st pool nparams indName ic ngPfx ngIdx nindices par ta
@@ -169,10 +172,10 @@ private theorem ws3_lift_ctorOnFresh
       V2IndObsEnvTableAligned m' ed
         (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) →
       v2ObsEnvSlotsMatch H' ed (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) →
-      v2ObsLctxAllCdecl H' lctxN → v2ObsLctxFreshAt pfxNm ng' H' lctxN →
+      v2ObsLctxAllCdeclNoLet H' lctxN → v2ObsLctxFreshAt pfxNm ng' H' lctxN →
       v2ObsLctxNoDup H' lctxN →
       (rc2 = 0#32 → td'.envVer = lkTcEnvVerTag envRaw ed.ver ∧
-        v2ObsTcWhnfReady H' envRaw ed td') →
+        v2ObsTcWhnfNoLetReady H' envRaw ed td') →
       v2IndTcPre st rt pool envRaw stRaw lh ln te' H' ext' ed td' lctxN
         (bagAdd (v2BagOfOptPtr ngPfx) Rrest)
         (v2IndPosExtraMem st pool nparams indName ic ngPfx ng' nindices par ta'
@@ -262,7 +265,8 @@ private theorem ws3_lift_ctorOnFresh
         hAl1)
       (v2Obs_envSlotsMatch_mono (R := bagAdd (v2BagOfOptPtr lh) Rown) hPre.2.2.2.1
         hPreX.2.2.2.2.2.2.2.2.1.1.1 hLeX hSlot)
-      (v2Obs_lctxAllCdecl_mono hLeX hPre.2.2.2.2.2.2.2.1 hLhR0 hCd)
+      (v2Obs_lctxAllCdeclNoLet_to_allCdecl (v2Obs_lctxAllCdeclNoLet_mono hLeX
+        hPre.2.2.2.2.2.2.2.1 hLhR0 hCd))
       (fun h => absurd h hrcE) hPreX hWE
   have hT0R1 : HeapReach H (rcSupp (bagAdd td.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh)
       Rown)))) t0 := heapReach_mono_roots (fun q hq => by simp only [Rown, rcSupp, bagAdd] at hq ⊢
@@ -329,9 +333,10 @@ private theorem ws3_lift_ctorOnFresh
               v2IndTcPost st rt pool envRaw stRaw lh ln chk te2 H H2 ext ext2 ed td2 lctxN Rown
                 (v2IndPosExtraMem st pool nparams indName ic ngPfx ngIdx nindices par ta
                   (v2CcExtraMem st lparams origTy ctors rl rn isImp hasPrj hasLE seen1 F)) m2 →
-              v2ObsTcWhnfReady H2 envRaw ed td2) m1a :=
-          ⟨_, hS3CacheOk.1 hPre1a hSlot hCd hRdy hT0L
-            (v2ObsWire_ctorTypeClean_to_exprClean hT0Clean) hT0Re hLpsL hLpsRe, fun _ _ h => h⟩
+              v2ObsTcWhnfNoLetReady H2 envRaw ed td2) m1a :=
+          ⟨_, (hS3CacheOk hEnvNl).1 hPre1a hSlot hCd hRdy hT0L
+            (v2ObsWire_exprClean_to_noLet (v2ObsWire_ctorTypeClean_to_exprClean hT0Clean)) hT0Re
+            hLpsL hLpsRe, fun _ _ h => h⟩
         refine ws3_c1_conj hConj (by decide) (by decide) (by decide) hW5
           (v2Obs_call1_conj hConj hChk1 hChk2)
           fun chk m2 hW6 ⟨⟨te2, H2, ext2, td2, hPost2, hchk0, hchkNe⟩, hRdy2Of⟩ => ?_
@@ -419,7 +424,7 @@ private theorem ws3_lift_ctorOnFresh
           have hWf5 := hPre5.2.2.2.2.2.2.2.2.1.1.1
           have hSl5 := v2Obs_envSlotsMatch_mono (R := bagAdd (v2BagOfOptPtr lh) Rown) hPre.2.2.2.1
             hWf5 hLe05 hSlot
-          have hCd5 := v2Obs_lctxAllCdecl_mono hLe05 hPre.2.2.2.2.2.2.2.1 hLhR0 hCd
+          have hCd5 := v2Obs_lctxAllCdeclNoLet_mono hLe05 hPre.2.2.2.2.2.2.2.1 hLhR0 hCd
           have hFr5 := v2ObsLctxFreshAt_mono hLe05 hWf5 hPre.2.2.2.2.2.2.2.1 hLhR0 (Nat.le_refl _)
             hFr
           have hNd5 := v2ObsLctxNoDup_mono hLe05 hWf5 hPre.2.2.2.2.2.2.2.1 hLhR0 hNd
@@ -443,15 +448,16 @@ private theorem ws3_lift_ctorOnFresh
                 exact ⟨{ hdr := lkIncRcN o.hdr 1, cap := o.cap, pay := o.pay },
                   by simp [LkHeapMap.insert], rfl, hf.1, hf.2.1, hf.2.2⟩
               · exact ⟨o, by unfold LkHeapMap.insert; simp [hqp, hq], rfl, rfl, rfl, rfl⟩
-          have hRdy3 := v2Obs_tcWhnfReady_mono (R := bagEmpty) hPre2.2.2.2.2.1
+          have hRdy3 := v2Obs_tcWhnfNoLetReady_mono (R := bagEmpty) hPre2.2.2.2.2.1
             hPre3.2.2.2.2.2.2.2.2.1.1.1
             (hLe23.anti fun _ => heapReach_mono_roots fun q hq => by
               simp only [bagEmpty, rcSupp, bagAdd] at hq ⊢; omega) hRdy2
-          have hRdy5 := v2Obs_tcWhnfReady_mono (R := bagEmpty) hPre3.2.2.2.2.1 hWf5
+          have hRdy5 := v2Obs_tcWhnfNoLetReady_mono (R := bagEmpty) hPre3.2.2.2.2.1 hWf5
             ((LkHeapLe.trans (hIncLe H3 lh) (hIncLe H4 t0)).to_on.anti fun _ _ => trivial) hRdy3
           obtain ⟨kt, hTeleW⟩ := hW11
           refine ⟨kt, ws3_lift_teleLoop deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA hS3CacheOk
-            hst192 hnpLe hniLe hparL hFidsL kt t0 0#64 lh ln ngIdx te2 ta lctxN H5 ext2 td2 t0E m5
+            hEnvNl hst192 hnpLe hniLe hparL hFidsL kt t0 0#64 lh ln ngIdx te2 ta lctxN H5 ext2 td2
+            t0E m5
             onNext1 onNext2 htaL (by simp) (by
               have hMax : max (0#64 : BitVec 64).toNat nparams.toNat = nparams.toNat := by simp
               rw [hMax]; omega)
@@ -523,6 +529,7 @@ private theorem ws3_lift_checkCtorsLoop
     {pfxNm : LkName} {uRes : LkLevel} {parFids : List LkName} {F : Mem 64 → Prop} {P : Post [i32]}
     (hS3CacheOk : v2ObsWireS3WhnfCacheOk L1Mod L2PlainMod semL2Plain ro rt pool
       (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)))
+    (hEnvNl : v2ObsEnvNoLet (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)))
     (hIndAbs : lkenv.find? lkIt.name = none)
     (hst192 : st + 192#64 ≠ 0#64) (hnpLe : nparams.toNat ≤ 16) (hniLe : nindices.toNat ≤ 16)
     (hparL : par.length = 16) (hFidsL : parFids.length = nparams.toNat) :
@@ -555,9 +562,9 @@ private theorem ws3_lift_checkCtorsLoop
         v2FvarInLctx H lctxN (parFids[j]'hjf) ∧
         HeapReach H (rcSupp (bagAdd (v2BagOfOptPtr lh) Rown)) (par[j]'hjl)) →
       V2IndObsEnvTableAligned m ed lkenvTmp → v2ObsEnvSlotsMatch H ed lkenvTmp →
-      v2ObsLctxAllCdecl H lctxN → v2ObsLctxFreshAt pfxNm ngIdx H lctxN →
+      v2ObsLctxAllCdeclNoLet H lctxN → v2ObsLctxFreshAt pfxNm ngIdx H lctxN →
       v2ObsLctxNoDup H lctxN →
-      (rc = 0#32 → v2ObsTcWhnfReady H envRaw ed td) →
+      (rc = 0#32 → v2ObsTcWhnfNoLetReady H envRaw ed td) →
       (rc = 0#32 → ∃ (v_td : BitVec 64) (d : Nat), d ≤ 2 ∧
         ed.ver = v_td + BitVec.ofNat 64 d ∧ td.envVer = lkTcEnvVerTag envRaw v_td) →
       v2IndTcPre st rt pool envRaw stRaw lh ln te H ext ed td lctxN Rown
@@ -588,7 +595,7 @@ private theorem ws3_lift_checkCtorsLoop
       v2Obs_call1_of_has hIsSc (by dsimp only [lkIsScalarSpec])
     refine ws3_ro1 hConj (by decide) (by decide) (by decide) hW hIsScRo fun sc ⟨hDone, hEnd⟩ =>
       ⟨hDone, ws3_lift_checkCtorsEnd deps api hL2Sub ro hL1Le hB128 hConj hIndAbs hIndNm hIndNmR
-        hAl hSlot hCd hVer hPre hEnd⟩
+        hAl hSlot (v2Obs_lctxAllCdeclNoLet_to_allCdecl hCd) hVer hPre hEnd⟩
   | succ k ih =>
     intro rem cs seen_n ngIdx rc te ta seen H ext td m hSum htaL hseenL hngB hCsL hCsR hRemCl
       hSeenLive hLpsL hLpsR hPfx hIndNm hIndNmR hIc hIcR hRl hRlR hRn hRnR hParF hAl hSlot hCd hFr
@@ -604,7 +611,7 @@ private theorem ws3_lift_checkCtorsLoop
       cases hsc; cases hmx
       rw [ite_eq_right (fun h => absurd h.1 (by decide))] at hW1 ⊢
       exact ws3_lift_checkCtorsEnd deps api hL2Sub ro hL1Le hB128 hConj hIndAbs hIndNm hIndNmR hAl
-        hSlot hCd hVer hPre hW1
+        hSlot (v2Obs_lctxAllCdeclNoLet_to_allCdecl hCd) hVer hPre hW1
     | cons c0 remTl =>
       rcases hCsL with ⟨c0P, tlP, hcCons, ⟨cnmP, t0P, hcCtor, hCnmL, hT0L⟩, hTlL⟩
       refine ws3_c1_conj hConj (by decide) (by decide) (by decide) hW
@@ -671,7 +678,7 @@ private theorem ws3_lift_checkCtorsLoop
         by_cases hdrc : drc ≠ 0#32
         · rw [ite_eq_left hdrc] at hAD ⊢
           exact ws3_lift_checkCtorsEnd deps api hL2Sub ro hL1Le hB128 hConj hIndAbs hIndNm hIndNmR
-            hAl hSlot hCd (fun h => absurd h hdrc) hPre hAD
+            hAl hSlot (v2Obs_lctxAllCdeclNoLet_to_allCdecl hCd) (fun h => absurd h hdrc) hPre hAD
         · rw [ite_eq_right hdrc] at hAD ⊢
           refine ws3_rd64_eq (by
               unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm0; fperm hm0) hAD
@@ -701,7 +708,8 @@ private theorem ws3_lift_checkCtorsLoop
           by_cases hec : ec ≠ 0#32
           · rw [ite_eq_left hec] at hAD3 ⊢
             exact ws3_lift_checkCtorsEnd deps api hL2Sub ro hL1Le hB128 hConj hIndAbs hIndNm hIndNmR
-              hAl hSlot hCd (fun h => absurd h (by decide)) hPre hAD3
+              hAl hSlot (v2Obs_lctxAllCdeclNoLet_to_allCdecl hCd) (fun h => absurd h (by decide))
+              hPre hAD3
           · rw [ite_eq_right hec] at hAD3 ⊢
             refine ws3_rd64_eq (by
                 unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm0; fperm hm0) hAD3
@@ -720,11 +728,13 @@ private theorem ws3_lift_checkCtorsLoop
             by_cases heqr : eqr ≠ 0#32
             · rw [ite_eq_left heqr] at hAD6 ⊢
               exact ws3_lift_checkCtorsEnd deps api hL2Sub ro hL1Le hB128 hConj hIndAbs hIndNm
-                hIndNmR hAl hSlot hCd (fun h => absurd h (by decide)) hPre hAD6
+                hIndNmR hAl hSlot (v2Obs_lctxAllCdeclNoLet_to_allCdecl hCd)
+                (fun h => absurd h (by decide)) hPre hAD6
             · rw [ite_eq_right heqr] at hAD6 ⊢
               have hsnLt : seen_n.toNat < 64 := by simp at hSum; omega
               exact ws3_lift_ctorOnFresh deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA hS3CacheOk
-                hIndAbs hst192 hnpLe hniLe hparL htaL hseenL hsnLt hFidsL (by simp at hngB; omega)
+                hEnvNl hIndAbs hst192 hnpLe hniLe hparL htaL hseenL hsnLt hFidsL
+                (by simp at hngB; omega)
                 hLpsL hLpsR hPfx hIndNm hIndNmR hIc hIcR hRl hRlR hcCons hCsR hT0L hT0R
                 (hRemCl c0 List.mem_cons_self) hParF hAl hSlot hCd hFr hNd (hRdy rfl) hPre hAD6
                 fun rc2 ng' te' ta' H' ext' td' m' hta' hng' hngLe' hLe' hAl' hSl' hCd' hFr' hNd'
@@ -785,7 +795,7 @@ private theorem ws3_lift_checkCtorsLoop
                     (fun hrc2 => ⟨ed.ver, 0, by omega, by simp, (hV' hrc2).1⟩) hPre' hLoopW
       · rw [ite_eq_right (fun h => hrc0 h.2)] at hW1 ⊢
         exact ws3_lift_checkCtorsEnd deps api hL2Sub ro hL1Le hB128 hConj hIndAbs hIndNm hIndNmR hAl
-          hSlot hCd (fun h => absurd h hrc0) hPre hW1
+          hSlot (v2Obs_lctxAllCdeclNoLet_to_allCdecl hCd) (fun h => absurd h hrc0) hPre hW1
 
 /-! ## 2. Full Stage-3 `v2IndCheckCtorsSpec` Lift & Public Extraction Theorems (`0` `hNonEasy`) -/
 
@@ -906,7 +916,7 @@ private theorem ws3_lift_checkCtorsSpec
   have hCval := hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hAxVal := hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   have hCiAx := hDC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  obtain ⟨hFull2, hClean2, hData2⟩ := hSt2
+  obtain ⟨hFull2, ⟨hClean2, hEnvNl2, hItTyNl2⟩, hData2⟩ := hSt2
   rcases hFull2 with ⟨_, hIndAbs, _, _, envRaw, stRaw, lparams, nparams, indType, indName, origTy,
     ctors, nctors, h⟩
   rcases h with ⟨ngPfx, ngIdx', lh', ln', ic', nindices, lv', rl', rn', elimLvl', h⟩
@@ -1228,8 +1238,8 @@ private theorem ws3_lift_checkCtorsSpec
             rcases hVer7 with h1 | h2
             · exact ⟨envData.ver, 1, by omega, h1, hVer2⟩
             · exact ⟨envData.ver, 2, by omega, h2, hVer2⟩
-          have hRdy8 : v2ObsTcWhnfReady H8 envRaw ed7 td1 := by
-            apply v2ObsWire_tcWhnfReady_of_verNe
+          have hRdy8 : v2ObsTcWhnfNoLetReady H8 envRaw ed7 td1 := by
+            apply v2ObsWire_tcWhnfNoLetReady_of_verNe
             rw [hVer2]
             rcases hVer7 with h1 | h2
             · rw [h1]
@@ -1257,8 +1267,11 @@ private theorem ws3_lift_checkCtorsSpec
           obtain ⟨k, hLoopW⟩ := hLoopEx
           have hCleanTmp := v2ObsWire_ctorFieldsClean_setConst_ax
             (av := ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩) hClean2
+          have hEnvNlTmp := v2ObsWire_envNoLet_setConst_ax
+            (av := ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩) hEnvNl2 hItTyNl2
           refine ⟨k, ws3_lift_checkCtorsLoop deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
-            hS3CacheOk hIndAbs hst192 hnpLe hniLe hparL hFidsL k lkIt.ctors ctors 0#64 ngIdx' 0#32
+            hS3CacheOk hEnvNlTmp hIndAbs hst192 hnpLe hniLe hparL hFidsL k lkIt.ctors ctors 0#64
+            ngIdx' 0#32
             tmpErr' ta seen0 H8 ext7 td1 m8 (by simp; omega) htaL hseen0L (by omega)
             (v2Obs_listRealizes_monoOn_s1
               (P := fun Hx => LkConstructor.Realizes Hx LkPersistMap.empty)
@@ -1281,7 +1294,7 @@ private theorem ws3_lift_checkCtorsSpec
                 (hParFv2 j hj hjl hjf).1,
                v2FvarInLctx_mono hLe28 hPreCc.2.2.2.2.2.2.2.1 hLhR2 (hParFv2 j hj hjl hjf).2,
                hLift8 _ (hParRk j hj hjl)⟩)
-            hAl8 hSlot8 (v2Obs_lctxAllCdecl_mono hLe28 hPreCc.2.2.2.2.2.2.2.1 hLhR2 hCd2)
+            hAl8 hSlot8 (v2Obs_lctxAllCdeclNoLet_mono hLe28 hPreCc.2.2.2.2.2.2.2.1 hLhR2 hCd2)
             (v2ObsLctxFreshAt_mono hLe28 hInv8.1.1 hPreCc.2.2.2.2.2.2.2.1 hLhR2 (Nat.le_refl _)
               hFrL2)
             (v2ObsLctxNoDup_mono hLe28 hInv8.1.1 hPreCc.2.2.2.2.2.2.2.1 hLhR2 hNdL2)
@@ -1316,15 +1329,73 @@ theorem v2ObsWire_stage3_check_ctors_castB
     {lctxOkInd : LkHeapMap → List (BitVec 64) → BitVec 64 → VLCtx → Prop}
     {m2 : Mem 64} {Q2 : Post [i32]}
     (hFresh : EnvFreshAligned lkenv env)
-    (hS1Cal :
+    (hTcFam :
       let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
       let vd0 : VInductDecl :=
         { uvars := lps.length, params := params, types := [vIt0], level := resLvl
         , largeElim := hasLEB, isK := isKB }
-      V2IndObsStage1Callees InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env)
+      V2IndObsTcFamily InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env)
         (fun _ _ _ _ _ _ => False) (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩))
-        rt pool lps okInd okV invHInd lctxOkInd
-        (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro))
+        lps okInd okV invHInd (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro))
+    (hCoh :
+      let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+      let vd0 : VInductDecl :=
+        { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+        , largeElim := hasLEB, isK := isKB }
+      ∀ us, us.length = lps.length → okInd us →
+        ∀ Δ e, TrExprCohSub InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env)
+          (fun _ _ _ _ _ _ => False)
+          (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps
+          (fun i => us.getD i 0) Δ e)
+    (hLctxE : ∀ H, lctxOkInd H [] 1#64 .empty)
+    (hLctxM : ∀ {S H H' lctxN lh Δ}, LkHeapLeOn S H H' → HeapClosed H S → S lh →
+      lctxOkInd H lctxN lh Δ → lctxOkInd H' lctxN lh Δ)
+    (hMkLoc : ∀ {st' piExpr lh ln ngPfx ngIdx H ext R lctxN pfxNm un domE bdE bi Δ A F m},
+      st' + 168#64 ≠ 0#64 → st' + 192#64 ≠ 0#64 → ngIdx.toNat < 0xFFFFFFFF →
+      LiveLctxChainMemSafe H lctxN lh → lctxOkInd H lctxN lh Δ →
+      v2ObsLctxFreshAt pfxNm ngIdx H lctxN → v2ObsLctxNoDup H lctxN →
+      LiveNameIn H ngPfx pfxNm → LiveExprIn H piExpr (.forallE un domE bdE bi) →
+      HeapReach H (rcSupp R) piExpr →
+      v2HeapInv H (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) R)) →
+      LkExtFramed ext (cell64 st' rt ⋆ sfLocalCtxMem (st' + 168#64) lh ln pool ⋆
+        sfNameGenMem (st' + 192#64) ngPfx ngIdx ⋆ F) →
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ cell64 st' rt ⋆
+       sfLocalCtxMem (st' + 168#64) lh ln pool ⋆ sfNameGenMem (st' + 192#64) ngPfx ngIdx ⋆ F) m →
+      v2Call1 (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
+        "lk_v2_ind_mk_local_for" [i64, i64] i64 (st', piExpr, ())
+        (fun fv m' => fv ≠ 0#64 →
+          ∀ H' lh' lctxN' fid, LiveExprIn H' fv (.fvar fid) →
+            LiveLctxChainMemSafe H' lctxN' lh' →
+            (∃ R', (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆
+              cell64 (st' + 168#64) lh' ⋆ R') m') →
+            vLCtxFreshFVar Δ fid ∧ lctxOkInd H' lctxN' lh' (Δ.pushLam (some fid) A)) m)
+    (hAllocBr : ∀ {st' envRaw stRaw lh ln H ext envData td lctxN rest Δ F m0},
+      v2IndTcPre st' rt pool envRaw stRaw lh ln 0#32 H ext envData td lctxN rest F m0 →
+      lctxOkInd H lctxN lh Δ →
+      v2Call1 (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
+        "lk_sf_v2_alloc_tc" [i64, i64, i64, i32] i64
+        (st' + 4912#64, envRaw, st' + 168#64, 1#32, ())
+        (fun tc m1 =>
+          (tc = 0#64 → ∃ v1 R1, (cell (t := i32) (st' + 164#64) v1 ⋆ R1) m1) ∧
+          (tc ≠ 0#64 →
+            (∀ us, us.length = lps.length → okInd us →
+              ∃ Fr, invHInd (fun i => us.getD i 0) tc H Fr Δ lps 128 m1) ∧
+            ∀ (r : BitVec 64) (m2 : Mem 64) (errFallback : BitVec 32),
+              (∃ us H_tc Fr, us.length = lps.length ∧ okInd us ∧
+                invHInd (fun i => us.getD i 0) tc H_tc Fr Δ lps 128 m2) →
+              ∃ te R2, (cell (t := i32) (tc + 72#64) te ⋆ R2) m2 ∧
+              v2Call0 (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
+                "lk_sf_v2_free_tc" [i64] (tc, ()) (fun m3 =>
+                ((r = 0#64 ∨ te ≠ 0#32) →
+                  v2IndTcExprTail (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
+                    st' r te errFallback (fun r' _ => r'.1 = 0#64) m3) ∧
+                (¬ (r = 0#64 ∨ te ≠ 0#32) →
+                  ∀ (us : List Nat) (H_tc : LkHeapMap) (Fr : Frame),
+                    us.length = lps.length → okInd us →
+                    invHInd (fun i => us.getD i 0) tc H_tc Fr Δ lps 128 m2 →
+                    ∀ (rE : LkExpr), LiveExprIn H_tc r rE →
+                      ∀ (H' : LkHeapMap) (rE' : LkExpr),
+                        LkLiveHeapInv rt H' m3 → LiveExprIn H' r rE' → rE' = rE)) m2)) m0)
     (hLctxOkFvar : ∀ H lctxN lh Δ, lctxOkInd H lctxN lh Δ →
       ∀ entry ∈ Δ.entries, ∀ f, entry.1 = some f → v2FvarInLctx H lctxN f)
     (hNonLit :
@@ -1403,16 +1474,17 @@ theorem v2ObsWire_stage3_check_ctors_castB
   have hCcSpec := hSoundAll.2.2.2.2.2.2.1
   have hIndAbs : lkenv.find? lkIt.name = none := hSt2.1.2.1
   have hCalP := v2ObsWire_posEnv_stage3Callees (st0 := st) deps api hL2Sub ro hL1Le hB128 hL1Wf
-    hSemM hSemA hIndAbs hS1Cal hLctxOkFvar hNonLit hProjNoOcc hLctxPar hCtorLvls hCanonHooks
+    hSemM hSemA hIndAbs hTcFam hCoh hLctxE hLctxM hMkLoc hAllocBr hLctxOkFvar hNonLit hProjNoOcc
+    hLctxPar hCtorLvls hCanonHooks
   have hWalkP := v2Obs_checkCtors_walk hFresh hCalP hParamAl hLctxEmpty hSt2.1
   have hWalkC := ws3_lift_checkCtorsSpec deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
     hS3CacheOk hSt2 hWalkP
   have hCallC := hCcSpec (st, ()) m2 _ _ hWalkC
-  have ⟨us0, hus0L, hus0Ok⟩ := hS1Cal.2.2.1.1
+  have ⟨us0, hus0L, hus0Ok⟩ := hTcFam.1
   refine hMono _ _ _ _ _ _ _ _ (fun r m3 ⟨hq, hTgt, hDat⟩ => ⟨hq, fun hrc0 => ?_⟩)
     (hConj hQ2 hCallC)
   obtain ⟨vCtors, hChk, hSt3⟩ := hTgt hrc0
-  refine ⟨vCtors, hChk, hSt3, hSt2.2.1, hNonLit.1, hNonLit.2.1, hNonLit.2.2.2.2.2.2,
+  refine ⟨vCtors, hChk, hSt3, hSt2.2.1.1, hNonLit.1, hNonLit.2.1, hNonLit.2.2.2.2.2.2,
     fun vC hvC k hk => ?_, hDat hrc0⟩
   have hWfb := (hChk.2.2.2.2.2.2.2.2.2.1 us0 hus0L hus0Ok vC hvC).1
   simpa only [UnivV2IndObsDischargeL1.v2Obs_singleVd, Nat.zero_add] using
@@ -1445,15 +1517,73 @@ theorem v2ObsWire_stage3_check_ctors
     {lctxOkInd : LkHeapMap → List (BitVec 64) → BitVec 64 → VLCtx → Prop}
     {m2 : Mem 64} {Q2 : Post [i32]}
     (hFresh : EnvFreshAligned lkenv env)
-    (hS1Cal :
+    (hTcFam :
       let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
       let vd0 : VInductDecl :=
         { uvars := lps.length, params := params, types := [vIt0], level := resLvl
         , largeElim := hasLEB, isK := isKB }
-      V2IndObsStage1Callees InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env)
+      V2IndObsTcFamily InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env)
         (fun _ _ _ _ _ _ => False) (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩))
-        rt pool lps okInd okV invHInd lctxOkInd
-        (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro))
+        lps okInd okV invHInd (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro))
+    (hCoh :
+      let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+      let vd0 : VInductDecl :=
+        { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+        , largeElim := hasLEB, isK := isKB }
+      ∀ us, us.length = lps.length → okInd us →
+        ∀ Δ e, TrExprCohSub InBound (addIndTypesBudget budSub vd0 okInd) (vd0.addIndTypes env)
+          (fun _ _ _ _ _ _ => False)
+          (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps
+          (fun i => us.getD i 0) Δ e)
+    (hLctxE : ∀ H, lctxOkInd H [] 1#64 .empty)
+    (hLctxM : ∀ {S H H' lctxN lh Δ}, LkHeapLeOn S H H' → HeapClosed H S → S lh →
+      lctxOkInd H lctxN lh Δ → lctxOkInd H' lctxN lh Δ)
+    (hMkLoc : ∀ {st' piExpr lh ln ngPfx ngIdx H ext R lctxN pfxNm un domE bdE bi Δ A F m},
+      st' + 168#64 ≠ 0#64 → st' + 192#64 ≠ 0#64 → ngIdx.toNat < 0xFFFFFFFF →
+      LiveLctxChainMemSafe H lctxN lh → lctxOkInd H lctxN lh Δ →
+      v2ObsLctxFreshAt pfxNm ngIdx H lctxN → v2ObsLctxNoDup H lctxN →
+      LiveNameIn H ngPfx pfxNm → LiveExprIn H piExpr (.forallE un domE bdE bi) →
+      HeapReach H (rcSupp R) piExpr →
+      v2HeapInv H (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) R)) →
+      LkExtFramed ext (cell64 st' rt ⋆ sfLocalCtxMem (st' + 168#64) lh ln pool ⋆
+        sfNameGenMem (st' + 192#64) ngPfx ngIdx ⋆ F) →
+      (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ cell64 st' rt ⋆
+       sfLocalCtxMem (st' + 168#64) lh ln pool ⋆ sfNameGenMem (st' + 192#64) ngPfx ngIdx ⋆ F) m →
+      v2Call1 (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
+        "lk_v2_ind_mk_local_for" [i64, i64] i64 (st', piExpr, ())
+        (fun fv m' => fv ≠ 0#64 →
+          ∀ H' lh' lctxN' fid, LiveExprIn H' fv (.fvar fid) →
+            LiveLctxChainMemSafe H' lctxN' lh' →
+            (∃ R', (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆
+              cell64 (st' + 168#64) lh' ⋆ R') m') →
+            vLCtxFreshFVar Δ fid ∧ lctxOkInd H' lctxN' lh' (Δ.pushLam (some fid) A)) m)
+    (hAllocBr : ∀ {st' envRaw stRaw lh ln H ext envData td lctxN rest Δ F m0},
+      v2IndTcPre st' rt pool envRaw stRaw lh ln 0#32 H ext envData td lctxN rest F m0 →
+      lctxOkInd H lctxN lh Δ →
+      v2Call1 (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
+        "lk_sf_v2_alloc_tc" [i64, i64, i64, i32] i64
+        (st' + 4912#64, envRaw, st' + 168#64, 1#32, ())
+        (fun tc m1 =>
+          (tc = 0#64 → ∃ v1 R1, (cell (t := i32) (st' + 164#64) v1 ⋆ R1) m1) ∧
+          (tc ≠ 0#64 →
+            (∀ us, us.length = lps.length → okInd us →
+              ∃ Fr, invHInd (fun i => us.getD i 0) tc H Fr Δ lps 128 m1) ∧
+            ∀ (r : BitVec 64) (m2 : Mem 64) (errFallback : BitVec 32),
+              (∃ us H_tc Fr, us.length = lps.length ∧ okInd us ∧
+                invHInd (fun i => us.getD i 0) tc H_tc Fr Δ lps 128 m2) →
+              ∃ te R2, (cell (t := i32) (tc + 72#64) te ⋆ R2) m2 ∧
+              v2Call0 (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
+                "lk_sf_v2_free_tc" [i64] (tc, ()) (fun m3 =>
+                ((r = 0#64 ∨ te ≠ 0#32) →
+                  v2IndTcExprTail (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
+                    st' r te errFallback (fun r' _ => r'.1 = 0#64) m3) ∧
+                (¬ (r = 0#64 ∨ te ≠ 0#32) →
+                  ∀ (us : List Nat) (H_tc : LkHeapMap) (Fr : Frame),
+                    us.length = lps.length → okInd us →
+                    invHInd (fun i => us.getD i 0) tc H_tc Fr Δ lps 128 m2 →
+                    ∀ (rE : LkExpr), LiveExprIn H_tc r rE →
+                      ∀ (H' : LkHeapMap) (rE' : LkExpr),
+                        LkLiveHeapInv rt H' m3 → LiveExprIn H' r rE' → rE' = rE)) m2)) m0)
     (hLctxOkFvar : ∀ H lctxN lh Δ, lctxOkInd H lctxN lh Δ →
       ∀ entry ∈ Δ.entries, ∀ f, entry.1 = some f → v2FvarInLctx H lctxN f)
     (hNonLit :
@@ -1573,8 +1703,8 @@ theorem v2ObsWire_stage3_check_ctors
       ⟨vCtors, v2Stage3CheckOkCastB_to_checkOk (hCastInd vCtors) (hIdxArgs vCtors)
         (hNonRecStr vCtors) hcb, hst3⟩⟩)
     (v2ObsWire_stage3_check_ctors_castB deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
-      hFresh hS1Cal hLctxOkFvar hNonLit hProjNoOcc hLctxPar hCtorLvls hCanonHooks hParamAl
-      hLctxEmpty hS3CacheOk hSt2 hQ2)
+      hFresh hTcFam hCoh hLctxE hLctxM hMkLoc hAllocBr hLctxOkFvar hNonLit hProjNoOcc hLctxPar
+      hCtorLvls hCanonHooks hParamAl hLctxEmpty hS3CacheOk hSt2 hQ2)
 
 end
 
