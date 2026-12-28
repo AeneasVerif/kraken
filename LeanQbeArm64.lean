@@ -272,6 +272,16 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepFreeformProd.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepFreeformProd.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepFreeformProd.SBatch02
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepFreeformProdSoundness
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweep
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweep.Bounds
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweep.Cert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweep.Chk0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweep.Enc0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweep.Lit
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweep.Meta
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweep.SBatch00
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweep.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweepSoundness
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiCert
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiProd
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepNurbsSsi
