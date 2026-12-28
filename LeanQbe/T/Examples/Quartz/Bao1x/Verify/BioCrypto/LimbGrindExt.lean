@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Logic.LimbGrind
 public import LeanQbe.T.Logic.LimbGrindSyntax
 public import Kraken.RISCV.Semantics
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.FeMulWin4Math
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256FieldMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P384.P384Math
@@ -16,18 +17,19 @@ public import LeanQbe.T.Examples.Crypto.Ed25519.Spec
 # Shared 32-Bit RV32IM Hardware Arithmetic & `@[fc_limb]` Bridge (`BioCrypto.LimbGrindExt`)
 
 Centralizes the canonical 32-bit unsigned RV32IM carry/borrow/widening-multiply/MAC arithmetic
-lemmas and wires `BioCrypto`'s 32-bit limb evaluators (`evalWords32`, `P384.fe12Val`,
-`P384.limbsVal`) and cryptographic moduli (`p256`, `n256`, `p256Delta`, `kN`, `p384`, `n384`,
-`R384`, `p25519`, `edL`) into `LeanQbe.T.LimbGrind`'s `@[fc_limb]` + `c0_limb` automation:
+lemmas and wires `BioCrypto`'s 32-bit limb evaluators (`evalWords32`, `evalLimbs32`,
+`P384.fe12Val`, `P384.limbsVal`) and cryptographic moduli (`p256`, `n256`, `p256Delta`, `kN`,
+`p384`, `n384`, `R384`, `p25519`, `edL`) into `LeanQbe.T.LimbGrind`'s `@[fc_limb]` + `c0_limb`
+automation:
 
 1. **32-Bit Widening Multiply & Carry/Borrow Primitives:** `bv32_mulhu_exact`, `bv32_mul_exact`,
    `bv32_mulhu_le`, `bv32_add_toNat_of_lt`, `bv32_sub_toNat_of_le`, `bv32_add_carry_nat`,
    `bv32_add_carry_nat_left`, `bv32_adc_carry_nat`, `bv32_sub_borrow_nat`, `bv32_sbb_borrow_nat`.
 2. **32-Bit MAC & 3-Limb Comba Accumulator Primitives:** `bv32_wmac0_exact`, `bv32_wmac_exact`,
    `bv32_wmac_lo_first_exact`, `bv32_mac3_exact`.
-3. **`@[fc_limb]` Evaluator & Modulus Registrations:** `evalWords32_nil`, `evalWords32_cons`,
-   `evalWords32_singleton`, `evalWords32_append`, `evalWords32_snoc`, `evalWords32_eq_evalRadix`,
-   `fe12Val_eq_evalRadix`, `fe12Val_eq_evalWords32`, plus `scoped fc_limb base` moduli.
+3. **`@[fc_limb]` Evaluator & Modulus Registrations:** `evalWords32_*`, `bio_evalLimbs32_*`,
+   `p384_limbsVal_*`, `fe12Val_eq_evalRadix`, `fe12Val_eq_evalWords32`, plus `scoped fc_limb base`
+   moduli.
 4. **Compact `c0_limb` Self-Tests:** 1-line proofs closing multi-limb 32-bit carry, schoolbook
    WMAC, Comba 3-limb MAC, P-256 lazy-fold, and P-384 `fe12Val` obligations.
 -/
@@ -273,6 +275,29 @@ theorem bv32_mac3_exact (c0 c1 c2 a b : BitVec 32) (hc2 : c2.toNat + 1 < 2 ^ 32)
 theorem evalWords32_eq_evalRadix (ws : List (BitVec 32)) :
     evalWords32 ws = evalRadix (2 ^ 32) (ws.map BitVec.toNat) := rfl
 
+@[fc_limb rw] theorem bio_evalLimbs32_nil : evalLimbs32 [] = 0 := rfl
+
+@[fc_limb rw] theorem bio_evalLimbs32_cons (x : Nat) (xs : List Nat) :
+    evalLimbs32 (x :: xs) = x + 2 ^ 32 * evalLimbs32 xs := rfl
+
+@[fc_limb rw] theorem bio_evalLimbs32_singleton (x : Nat) :
+    evalLimbs32 [x] = x := by
+  simp [bio_evalLimbs32_cons, bio_evalLimbs32_nil]
+
+@[fc_limb rw] theorem bio_evalLimbs32_append (xs ys : List Nat) :
+    evalLimbs32 (xs ++ ys) = evalLimbs32 xs + 2 ^ (32 * xs.length) * evalLimbs32 ys :=
+  BioCrypto.evalLimbs32_append xs ys
+
+@[fc_limb rw] theorem bio_evalLimbs32_snoc (xs : List Nat) (x : Nat) :
+    evalLimbs32 (xs ++ [x]) = evalLimbs32 xs + 2 ^ (32 * xs.length) * x := by
+  rw [bio_evalLimbs32_append, bio_evalLimbs32_singleton]
+
+@[fc_limb rw] theorem bio_evalLimbs32_eq_evalRadix : ∀ xs : List Nat,
+    evalLimbs32 xs = evalRadix (2 ^ 32) xs
+  | [] => rfl
+  | x :: xs => by
+    simp only [evalLimbs32, evalRadix, bio_evalLimbs32_eq_evalRadix xs]
+
 @[fc_limb rw] theorem p384_limbsVal_zero (f : Nat → BitVec 32) :
     P384.limbsVal f 0 = 0 := rfl
 
@@ -357,6 +382,18 @@ theorem selftest_p384_fe12Val_split (a : P384.Fe12) :
     P384.fe12Val a =
       evalWords32 [a 0, a 1, a 2, a 3, a 4, a 5] +
         2 ^ 192 * evalWords32 [a 6, a 7, a 8, a 9, a 10, a 11] := by
+  c0_limb
+
+/-- 4-limb `win4Step` multiply-accumulate row over `BioCrypto.evalLimbs32` closed in 1 line by
+`c0_limb`. -/
+theorem selftest_win4Step_evalLimbs32
+    {a0 a1 a2 a3 w0 w1 w2 w3 u0 u1 u2 u3 out c0 c1 c2 bj prev : Nat}
+    (h0 : out + 2 ^ 32 * c0 = a0 * bj + prev + w0)
+    (h1 : u0 + 2 ^ 32 * c1 = a1 * bj + w1 + c0)
+    (h2 : u1 + 2 ^ 32 * c2 = a2 * bj + w2 + c1)
+    (h3 : u2 + 2 ^ 32 * u3 = a3 * bj + w3 + c2) :
+    out + 2 ^ 32 * evalLimbs32 [u0, u1, u2, u3] =
+      evalLimbs32 [a0, a1, a2, a3] * bj + prev + evalLimbs32 [w0, w1, w2, w3] := by
   c0_limb
 
 end

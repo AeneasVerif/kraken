@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.ByteCtStep
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.ImageDataP256
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.P256Math
+public import LeanQbe.T.Logic.LimbGrindSyntax
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm
 
 /-!
@@ -560,7 +561,7 @@ structure Fe8 where
   deriving DecidableEq, Repr
 
 /-- Convert `Fe8` to its 8-word little-endian list. -/
-noncomputable def Fe8.toList (x : Fe8) : List (BitVec 32) :=
+@[fc_limb unfold] noncomputable def Fe8.toList (x : Fe8) : List (BitVec 32) :=
   [x.l0, x.l1, x.l2, x.l3, x.l4, x.l5, x.l6, x.l7]
 
 /-- Positional integer value `∑_{i=0}^7 l_i · 2^(32·i) ∈ [0, 2^256)`. -/
@@ -574,7 +575,7 @@ noncomputable def Fe8.val (x : Fe8) : Nat :=
   2 ^ 192 * x.l6.toNat +
   2 ^ 224 * x.l7.toNat
 
-theorem Fe8.val_eq_evalWords32 (x : Fe8) : x.val = evalWords32 x.toList := by
+@[fc_limb rw] theorem Fe8.val_eq_evalWords32 (x : Fe8) : x.val = evalWords32 x.toList := by
   unfold Fe8.val Fe8.toList evalWords32
   simp only [evalRadix, List.map_cons, List.map_nil]
   omega
