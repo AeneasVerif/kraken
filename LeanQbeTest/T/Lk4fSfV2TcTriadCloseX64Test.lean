@@ -35,17 +35,19 @@ branch (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`)**:
 
 1. **`lkSfV2KissatX64_v2Std3_all4NonInd_fullCic_tc4Entry_byteSemRoRel8M`**:
    Over `lkSfV2SingleFileStd3NoMDataNoIndBound8Dom slabLen maxNativeArenaBytes` (100% of malformed
-   streams, empty `LKSF` `[]`, and ALL `4` non-inductive declaration kinds `.quotDecl` BOTH
-   `quotInit = false/true`, `.axDecl`, `.defnDecl`, `.thmDecl`, plus rejected `.opaqueDecl` /
-   `.mutualDefnDecl`), proves simultaneous total memory safety (`XPost := False`, `0` leaks,
-   `8`-byte `hits`) + **`lkSfV2SingleFileStd3FullCicPost`** (REAL `SfBudAll3Ok` `HasTypeCastB` at
-   `tcOkVal3` — NEVER `okVal := False`! + `EnvModel boundedHierarchy8` + `HasAllStdHooks` +
-   `DefEqSemHasType` + `OneCtorProjSem` + `¬ ∃ t, HasTypeCastB ... False` +
-   `SfBytesSoundDeclContainsCastB8`) with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO
-   `TcLowerCicInvH`**, **ZERO `hEnterInv`**, **ZERO `hExitInv`**, **ZERO `hDeclSoundNonInd`**,
-   **ZERO `v2NonIndTcBridge`**, **ZERO memory-safety hooks**, and **ZERO Kissat/JIT/callback/pin
-   hooks** (parameterized ONLY by `hSlabFit` and the single minimal genuinely inhabitable 4-entry
-   TC leaf `v2ModeVTc4EntrySound`)!
+   streams, empty `LKSF` `[]`, and ALL `4` non-inductive declaration kinds: `.quotDecl`, canonical
+   `std3` `.axDecl`, kernel-hook-non-shadowing bound-8 `.lit`/`.mdata`/`.proj`-free `.defnDecl` /
+   `.thmDecl`, plus rejected `.opaqueDecl` / `.mutualDefnDecl`), proves simultaneous total memory
+   safety (`XPost := False`, `0` leaks, `8`-byte `hits`) + **`lkSfV2SingleFileStd3FullCicPost`**
+   (REAL `SfBudAll3Ok` `HasTypeCastB` at `tcOkVal3` — NEVER `okVal := False`! +
+   `EnvModel boundedHierarchy8` + `HasAllStdHooks` + `DefEqSemHasType` + `OneCtorProjSem` +
+   `¬ ∃ t, HasTypeCastB ... False` + `SfBytesSoundDeclContainsCastB8`) with **ZERO `hTcTriad`**,
+   **ZERO `hChkTr`**, **ZERO `TcLowerCicInvH`**, **ZERO `hEnterInv`**, **ZERO `hExitInv`**,
+   **ZERO `hDeclSoundNonInd`**, **ZERO `v2NonIndTcBridge`**, **ZERO memory-safety hooks**, and
+   **ZERO Kissat/JIT/callback/pin hooks** (parameterized ONLY by `hSlabFit` and the hardened
+   4-entry TC leaf `v2ModeVTc4EntrySound` requiring `v2AlignTcInv`, synced `td`/`mvTc` cache
+   soundness, pinned `mv_kissat`, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`,
+   `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`, and `tcBound8Expr`)!
 2. **`lkSfV2KissatX64_v2Std3_all4NonInd_declContains_tc4Entry_byteSemRoRel8M`**:
    Direct projection onto `lkSfV2SingleFileStd3DeclContainsPost` on `lkSfV2KissatX64Img` under
    `Amd64.Native.byteSemRoRel8M`!

@@ -33,12 +33,12 @@ meta import LeanQbe.T.Native.Std3Guard
 `class`/`abbrev .*Hyp`**):
 
 Exports **`v2TcTriad_checkFileModeVWithJit_fullCic_sound`**, upgrading
-`v2AlignCheckDeclsHooksMvSafe` with `SfBudAll3ArityOk ∧ SfQuotUvarsOk` and
-`SfStreamSoundFullCicCastB8`,
-`v2AlignCheckFileFromEmptyMvSafe`, and `v2AlignCheckFileModeVWithJitSafe` onto
-`sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0` by conjoining MR 201's 100% ZERO-MEMORY-SAFETY-HOOK
-`v2AlignMvDeclStepSafe` with a per-declaration soundness step via `v2ObsEnvConj`
-(`UnivV2GrandFusionAll`) + `lkEnvDataReflectsLkEnv_of_sfEnvLiveCore`!
+`v2AlignCheckDeclsHooksMvSafe` with `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`, `SfQuotUvarsOk`,
+`v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`, `ed.ver` monotonic version tracking,
+`td`/`mvTc` cache staleness (`v2TdClearedOrStale` / `v2MvBlkCacheClearedOrStale`), and
+`SfStreamSoundFullCicCastB8` onto `sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0` by conjoining MR 201's
+100% ZERO-MEMORY-SAFETY-HOOK `v2AlignMvDeclStepSafe` with a per-declaration soundness step via
+`v2ObsEnvConj` (`UnivV2GrandFusionAll`) + `lkEnvDataReflectsLkEnv_of_sfEnvLiveCore`!
 -/
 
 set_option autoImplicit false
@@ -66,7 +66,7 @@ open UnivDecodeSpec UnivDecodeBridgeWpBase UnivDecodeHelpersWp UnivDecodeHelpers
 open UnivArenaDriverWpBase UnivArenaDriverWpExt UnivArenaDriverWpModeV
 open UnivArenaTotalSafetyWpBase UnivArenaTotalSafetyWpLoop
 open UnivAddDeclOwned (SfEnvLiveCore)
-open UnivDeclStepTotalSafeBase (sfSafeEnvInv_empty)
+open UnivDeclStepTotalSafeBase (sfSafeEnvInv_empty sfSafeTcInv)
 open UnivDeclStepTotalSafeDec (heapReach_mono_roots lkHeapLeOn_reach_trans)
 open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf)
 open UnivTcWhnfDeepWpBase (rcSupp)
@@ -98,6 +98,7 @@ open UnivV2LoopAlignDriverRoDisj (v2Drv_foldFnEnv_roDisj_lift)
 open UnivV2QuotAndNonIndSoundDeclContains
 open UnivV2GrandFusionAll UnivV2GrandFusionStd3Gate UnivV2GrandFusionLoop
 open UnivV2GrandFusionAlignBase
+open UnivV2TcTriadCloseInv
 open UnivV2TcTriadCloseWalk
 open scoped LeanQbe.T.FC
 
@@ -200,7 +201,11 @@ private theorem gfa_decl_loop_run
       m_i.inter ro.mem = ∅ →
       LkEnvDataReflectsLkEnv H_s ed_i lkenv →
       SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H_s m_i →
-      SfBudAll3ArityOk bud env → SfQuotUvarsOk env →
+      SfBudAll3ArityOk bud env → SfBudAll3DefEqOk bud env → SfQuotUvarsOk env →
+      v2TcEnvNoKernelHookShadow lkenv env → v2TcLkEnvNonIndBound8 lkenv →
+      (lkenv.find? (lkStrName1 "Eq") = none ∧ lkenv.quotInit = false) →
+      v2TdClearedOrStale envRaw ed_i td_i →
+      v2MvBlkCacheClearedOrStale envRaw blk rt ed_i H_i ext_i mH_i →
       (LkTwoZoneExtInv rt H_i LkPersistMap.empty ext_i ⋆
         ed_i.mem (H_i, ext_i) envRaw ⋆ td_i.mem (H_i, ext_i) stRaw rt 0#64 envRaw ⋆ Eq mH_i) m_i →
       sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0
@@ -209,13 +214,25 @@ private theorem gfa_decl_loop_run
           ∃ (budSub' bud' : VBudget) (oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop)
             (lkenv' : LkEnv) (env' : Spec.VEnv) (H_s' : LkHeapMap) (F_s' : Mem 64 → Prop),
             WFStd3CastB (fun k => k ≤ 8) budSub' bud' env' oc' ∧
-            SfBudAll3ArityOk bud' env' ∧ SfQuotUvarsOk env' ∧
+            SfBudAll3ArityOk bud' env' ∧ SfBudAll3DefEqOk bud' env' ∧ SfQuotUvarsOk env' ∧
+            v2TcEnvNoKernelHookShadow lkenv' env' ∧ v2TcLkEnvNonIndBound8 lkenv' ∧
             TrEnvCastB (fun k => k ≤ 8) budSub' bud' env' oc' lkenv' ∧
             EnvFreshAligned lkenv' env' ∧ env.LE env' ∧
             LkEnvContainsDecl lkenv' d ∧ VEnvContainsDecl env' d ∧
-            (SfEnvLiveCore rt H_s' envRaw lkenv' ⋆ F_s') m_j)
+            (SfEnvLiveCore rt H_s' envRaw lkenv' ⋆ F_s') m_j ∧
+            (lkenv'.find? (lkStrName1 "Eq") = none ∧ lkenv'.quotInit = false) ∧
+            (∃ ver' Rv, (cell64 (envRaw + 40#64) ver' ⋆ Rv) m_j ∧
+              (ver' = ed_i.ver + 1#64 ∨ ver' = ed_i.ver + 2#64)) ∧
+            (∃ Rtd, (cell64 (stRaw + 208#64) (lkTcEnvVerTag envRaw ed_i.ver) ⋆ Rtd) m_j) ∧
+            (∃ (H_m : LkHeapMap) (ext_m : AllocMap) (mvEnv_m : BitVec 64)
+              (mvTc_m : LkDecodeTcStateData) (Rmv : Mem 64 → Prop),
+              LkLiveHeapInv rt H_m m_j ∧ sfSafeTcInv (H_m, ext_m) blk mvEnv_m mvTc_m ∧
+              (mvTc_m.mem (H_m, ext_m) blk rt 0#64 mvEnv_m ⋆ Rmv) m_j ∧
+              (mvEnv_m ≠ envRaw ∨ v2TdClearedOrStale envRaw ed_i mvTc_m ∨
+                mvTc_m.envVer = lkTcEnvVerTag envRaw ed_i.ver)))
         (fun _ _ _ _ => False))
     (hrtNe : rt ≠ 0#64) (hLenP : dPtrs.length = nDecls.toNat) (hLenD : ds.length = dPtrs.length)
+    (hFitD : nDecls.toNat * 8 < 2 ^ 64)
     (hdOSl : mOut.inter mSlSt = ∅)
     (hArrOut : nDecls ≠ 0#64 → declsPtr ≠ 0#64 ∧ ∃ Ra, (array64 declsPtr dPtrs ⋆ Ra) mOut)
     (hDecls : ∀ (i : Nat) (hi : i < dPtrs.length),
@@ -255,7 +272,12 @@ private theorem gfa_decl_loop_run
         m_i.inter ro.mem = ∅ →
         LkEnvDataReflectsLkEnv H_s ed_i lkenv →
         SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H_s m_i →
-        SfBudAll3ArityOk bud env → SfQuotUvarsOk env →
+        SfBudAll3ArityOk bud env → SfBudAll3DefEqOk bud env → SfQuotUvarsOk env →
+        v2TcEnvNoKernelHookShadow lkenv env → v2TcLkEnvNonIndBound8 lkenv →
+        (lkenv.find? (lkStrName1 "Eq") = none ∧ lkenv.quotInit = false) →
+        ed_i.ver.toNat ≤ 2 * idx →
+        v2TdClearedOrStale envRaw ed_i td_i →
+        v2MvBlkCacheClearedOrStale envRaw blk rt ed_i H_i ext_i mH_i →
         (∀ d ∈ ds.take idx, LkEnvContainsDecl lkenv d ∧ VEnvContainsDecl env d) →
         (LkTwoZoneExtInv rt H_i LkPersistMap.empty ext_i ⋆
           ed_i.mem (H_i, ext_i) envRaw ⋆ td_i.mem (H_i, ext_i) stRaw rt 0#64 envRaw ⋆
@@ -267,8 +289,8 @@ private theorem gfa_decl_loop_run
   intro idx rem; induction rem generalizing idx with
   | nil =>
     intro hDrop hIdxLe H_i H_s ext_i ex_i hBag_i ed_i td_i mH_i m_i budSub bud oc lkenv env
-      hle_i hEnv_i hTc_i hInv_i hCl_i hBlk_i hSp_i hStE_i hEnvK_i _ _ hLoopInv_i hBud_i hQUv_i
-      hCont_i hm_i
+      hle_i hEnv_i hTc_i hInv_i hCl_i hBlk_i hSp_i hStE_i hEnvK_i _ _ hLoopInv_i hBud_i _ hQUv_i
+      _ _ _ _ _ _ hCont_i hm_i
     have hGe : dPtrs.length ≤ idx := by
       have h := congrArg List.length hDrop; simp at h; omega
     have hEqAll : ds.take idx = ds := List.take_of_length_le (by omega)
@@ -284,7 +306,8 @@ private theorem gfa_decl_loop_run
   | cons dP tl ih =>
     intro hDrop hIdxLe H_i H_s ext_i ex_i hBag_i ed_i td_i mH_i m_i budSub bud oc lkenv env
       hle_i hEnv_i hTc_i hInv_i hCl_i hBlk_i hSp_i hStE_i hEnvK_i hdisj_i hRef_i hLoopInv_i
-      hBud_i hQUv_i hCont_i hm_i
+      hBud_i hBudDe_i hQUv_i hNoSh_i hLkNi_i hNoEq_i hVerBound_i hTdStale_i hMvStale_i
+      hCont_i hm_i
     have hIdxLt : idx < dPtrs.length :=
       Classical.byContradiction fun hGe =>
         by rw [List.drop_eq_nil_of_le (by omega)] at hDrop; cases hDrop
@@ -348,7 +371,8 @@ private theorem gfa_decl_loop_run
               ⟨H_j, ext_j, ex_j, hBag_j, ed_j, td_j, mH_j, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩))
     have hSoundStep := hDeclSound dP (ds[idx]'hDsLt) budSub bud oc lkenv env H_i H_s ext_i
       ex_i hBag_i ed_i td_i mH_i m_i (List.getElem_mem hDsLt) hDNe hDLive hRootD hEnv_i hTc_i
-      hInv_i hCl_i hBlk_i hSp_i hdisj_i hRef_i hLoopInv_i hBud_i hQUv_i hm_i
+      hInv_i hCl_i hBlk_i hSp_i hdisj_i hRef_i hLoopInv_i hBud_i hBudDe_i hQUv_i hNoSh_i hLkNi_i
+      hNoEq_i hTdStale_i hMvStale_i hm_i
     refine hDeclsPM "lk_sf_v2_check_decl_hooks" [i64, i64, i64, i64, i32, i64] [i32]
       (rt, 0#64, stRaw, dP, 1#32, blk + 400#64, ()) m_i _ _ (fun _ _ _ _ => False) ?_
       (hDeclsConj hSafeStep hSoundStep)
@@ -366,14 +390,65 @@ private theorem gfa_decl_loop_run
         hle_0j hEnv_j hTc_j hInv_j hCl_j hBlk_j hSp_j hStE_j hEnvK_j hm_j
     · rw [ite_eq_right hrc]
       have hrc0 : rc = 0#32 := Classical.not_not.mp hrc
-      obtain ⟨budSub', bud', oc', lkenv', env', H_s', F_s', hwf', hBud', hQUv',
-        htr', hal', hleE', hCL', hCV', hCore'⟩ := hSnd_j hrc0
+      obtain ⟨budSub', bud', oc', lkenv', env', H_s', F_s', hwf', hBud', hBudDe', hQUv', hNoSh',
+        hLkNi', htr', hal', hleE', hCL', hCV', hCore', hNoEq', ⟨ver', Rv, hRv, hBump⟩,
+        ⟨Rtd, hRtd⟩, ⟨H_m, ext_m, mvEnv_m, mvTc_m, Rmv, hInvM, hTcM, hmMvM, hSm⟩⟩ := hSnd_j hrc0
       have hLeEmpty' : Spec.VEnv.empty.LE env' := Spec.VEnv.le_trans hLoopInv_i.2.2.2.1 hleE'
       have hRef_j : LkEnvDataReflectsLkEnv H_s' ed_j lkenv' :=
         lkEnvDataReflectsLkEnv_of_sfEnvLiveCore
           (by fperm hm_j : (ed_j.mem (H_j, ext_j) envRaw ⋆ _) m_j) hCore'
       have hLoopInv_j : SfDeclLoopInvCastB rt envRaw budSub' bud' oc' lkenv' env' H_s' m_j :=
         gfa_sfEnvLiveCore_to_loopInv hwf' htr' hal' hLeEmpty' hCore'
+      have hVerEq_j : ed_j.ver = ver' := by
+        have hEd_j : ∃ Red, (ed_j.mem (H_j, ext_j) envRaw ⋆ Red) m_j := ⟨_, by fperm hm_j⟩
+        obtain ⟨Red, hEd_j⟩ := hEd_j; obtain ⟨mE, mR, hu, hd, hE, _⟩ := sep_iff.mp hEd_j
+        have hV' : ∃ Rv2, (cell64 (envRaw + 40#64) ed_j.ver ⋆ Rv2) m_j := by
+          unfold LkDecodeEnvData.mem at hE; by_cases hes : ed_j.es = 0#64
+          · rw [ite_eq_left hes] at hE; unfold lkEnvFullMem lkEnvStructMem at hE
+            have t := sep_iff.mpr ⟨mE, mR, hu, hd, hE.2.2, rfl⟩; exact ⟨_, by fperm t⟩
+          · rw [ite_eq_right hes] at hE; cases htk : ed_j.tokEs with
+            | none => rw [htk] at hE; exact False.elim hE
+            | some _ => rw [htk] at hE; unfold lkEnvFullMem lkEnvStructMem at hE
+                        have t := sep_iff.mpr ⟨mE, mR, hu, hd, hE.2.2, rfl⟩; exact ⟨_, by fperm t⟩
+        obtain ⟨Rv2, hRv2⟩ := hV'
+        exact Option.some.inj ((loadVal_cell64 hRv2).symm.trans (loadVal_cell64 hRv))
+      have hVerStep : ed_i.ver.toNat < ed_j.ver.toNat ∧ ed_j.ver.toNat ≤ 2 * (idx + 1) := by
+        have hLt64 : ed_i.ver.toNat + 2 < 2 ^ 64 := by omega
+        rcases hVerEq_j ▸ hBump with h1 | h2
+        · rw [h1, BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+            Nat.mod_eq_of_lt (by omega)]; omega
+        · rw [h2, BitVec.toNat_add, show (2#64 : BitVec 64).toNat = 2 from rfl,
+            Nat.mod_eq_of_lt (by omega)]; omega
+      have hTdVer_j : td_j.envVer = lkTcEnvVerTag envRaw ed_i.ver := by
+        have hTd1 : ∃ R1, (cell64 (stRaw + 208#64) td_j.envVer ⋆ R1) m_j := by
+          have h0 : (td_j.mem (H_j, ext_j) stRaw rt 0#64 envRaw ⋆
+              (LkTwoZoneExtInv rt H_j LkPersistMap.empty ext_j ⋆
+                ed_j.mem (H_j, ext_j) envRaw ⋆ Eq mH_j)) m_j := by fperm hm_j
+          unfold LkDecodeTcStateData.mem at h0; exact ⟨_, by fperm h0⟩
+        obtain ⟨R1, hR1⟩ := hTd1
+        exact Option.some.inj ((loadVal_cell64 hR1).symm.trans (loadVal_cell64 hRtd))
+      have hTdStale_j : v2TdClearedOrStale envRaw ed_j td_j :=
+        Or.inr ⟨ed_i.ver.toNat, hVerStep.1, by
+          rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]; exact hTdVer_j⟩
+      have hMvStale_j : v2MvBlkCacheClearedOrStale envRaw blk rt ed_j H_j ext_j mH_j := by
+        have hInvJ := UnivTcCicEnvWpZoneEx.lkTwoZoneExt_to_liveHeapInv (by fperm hm_j)
+          hInv_j.1.2.2.2.2.2.1
+        rcases hBlk_j with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+          mvEnv_j, mvTc_j, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+          _, _, hMvTc_j, hmH_j⟩
+        have hmH_mj : (Eq mH_j ⋆ (LkTwoZoneExtInv rt H_j LkPersistMap.empty ext_j ⋆
+            ed_j.mem (H_j, ext_j) envRaw ⋆ td_j.mem (H_j, ext_j) stRaw rt 0#64 envRaw)) m_j := by
+          fperm hm_j
+        have hLiftJ := sep_mono (P := Eq mH_j) (fun _ he => he ▸ hmH_j) hmH_mj
+        obtain ⟨hMvEnvEq, hMvVerEq, hMvEmpTr, _⟩ :=
+          tc_sameMem_tcState_transfer hInvM hInvJ hTcM hMvTc_j.1 hmMvM (by fperm hLiftJ)
+        refine ⟨mvEnv_j, mvTc_j, _, hMvTc_j.1, by fperm hmH_j, ?_⟩
+        rcases hSm with hNe | (hE0 | ⟨v0, hv0, hEq⟩) | hVeq
+        · exact Or.inl (hMvEnvEq ▸ hNe)
+        · exact Or.inr (Or.inl (hMvEmpTr hE0))
+        · exact Or.inr (Or.inr ⟨v0, Nat.lt_trans hv0 hVerStep.1, hMvVerEq ▸ hEq⟩)
+        · exact Or.inr (Or.inr ⟨ed_i.ver.toNat, hVerStep.1, by
+            rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]; exact hMvVerEq ▸ hVeq⟩)
       have hCont_j : ∀ d ∈ ds.take (idx + 1),
           LkEnvContainsDecl lkenv' d ∧ VEnvContainsDecl env' d := by
         intro d hd
@@ -385,7 +460,8 @@ private theorem gfa_decl_loop_run
         · exact ⟨hCL', hCV'⟩
       exact ih (idx + 1) hTlEq (by omega) H_j H_s' ext_j ex_j hBag_j ed_j td_j mH_j m_j
         budSub' bud' oc' lkenv' env' hle_0j hEnv_j hTc_j hInv_j hCl_j hBlk_j hSp_j hStE_j
-        hEnvK_j hdisj_j hRef_j hLoopInv_j hBud' hQUv' hCont_j hm_j
+        hEnvK_j hdisj_j hRef_j hLoopInv_j hBud' hBudDe' hQUv' hNoSh' hLkNi' hNoEq' hVerStep.2
+        hTdStale_j hMvStale_j hCont_j hm_j
 
 private theorem gfAlign_checkDeclsHooks_sound
     {semL2 semL2Plain : Env → Env} {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat}
@@ -480,7 +556,11 @@ private theorem gfAlign_checkDeclsHooks_sound
       m_i.inter ro.mem = ∅ →
       LkEnvDataReflectsLkEnv H_s ed_i lkenv →
       SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H_s m_i →
-      SfBudAll3ArityOk bud env → SfQuotUvarsOk env →
+      SfBudAll3ArityOk bud env → SfBudAll3DefEqOk bud env → SfQuotUvarsOk env →
+      v2TcEnvNoKernelHookShadow lkenv env → v2TcLkEnvNonIndBound8 lkenv →
+      (lkenv.find? (lkStrName1 "Eq") = none ∧ lkenv.quotInit = false) →
+      v2TdClearedOrStale envRaw ed_i td_i →
+      v2MvBlkCacheClearedOrStale envRaw blk rt ed_i H_i ext_i mH_i →
       (LkTwoZoneExtInv rt H_i LkPersistMap.empty ext_i ⋆
         ed_i.mem (H_i, ext_i) envRaw ⋆ td_i.mem (H_i, ext_i) stRaw rt 0#64 envRaw ⋆ Eq mH_i) m_i →
       sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0
@@ -489,11 +569,22 @@ private theorem gfAlign_checkDeclsHooks_sound
           ∃ (budSub' bud' : VBudget) (oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop)
             (lkenv' : LkEnv) (env' : Spec.VEnv) (H_s' : LkHeapMap) (F_s' : Mem 64 → Prop),
             WFStd3CastB (fun k => k ≤ 8) budSub' bud' env' oc' ∧
-            SfBudAll3ArityOk bud' env' ∧ SfQuotUvarsOk env' ∧
+            SfBudAll3ArityOk bud' env' ∧ SfBudAll3DefEqOk bud' env' ∧ SfQuotUvarsOk env' ∧
+            v2TcEnvNoKernelHookShadow lkenv' env' ∧ v2TcLkEnvNonIndBound8 lkenv' ∧
             TrEnvCastB (fun k => k ≤ 8) budSub' bud' env' oc' lkenv' ∧
             EnvFreshAligned lkenv' env' ∧ env.LE env' ∧
             LkEnvContainsDecl lkenv' d ∧ VEnvContainsDecl env' d ∧
-            (SfEnvLiveCore rt H_s' envRaw lkenv' ⋆ F_s') m_j)
+            (SfEnvLiveCore rt H_s' envRaw lkenv' ⋆ F_s') m_j ∧
+            (lkenv'.find? (lkStrName1 "Eq") = none ∧ lkenv'.quotInit = false) ∧
+            (∃ ver' Rv, (cell64 (envRaw + 40#64) ver' ⋆ Rv) m_j ∧
+              (ver' = ed_i.ver + 1#64 ∨ ver' = ed_i.ver + 2#64)) ∧
+            (∃ Rtd, (cell64 (stRaw + 208#64) (lkTcEnvVerTag envRaw ed_i.ver) ⋆ Rtd) m_j) ∧
+            (∃ (H_m : LkHeapMap) (ext_m : AllocMap) (mvEnv_m : BitVec 64)
+              (mvTc_m : LkDecodeTcStateData) (Rmv : Mem 64 → Prop),
+              LkLiveHeapInv rt H_m m_j ∧ sfSafeTcInv (H_m, ext_m) blk mvEnv_m mvTc_m ∧
+              (mvTc_m.mem (H_m, ext_m) blk rt 0#64 mvEnv_m ⋆ Rmv) m_j ∧
+              (mvEnv_m ≠ envRaw ∨ v2TdClearedOrStale envRaw ed_i mvTc_m ∨
+                mvTc_m.envVer = lkTcEnvVerTag envRaw ed_i.ver)))
         (fun _ _ _ _ => False))
     (hrtNe : rt ≠ 0#64) (hEnvNe : envRaw ≠ 0#64) (hdisj : m.inter ro.mem = ∅)
     (hLenP : dPtrs.length = nDecls.toNat) (hLenD : ds.length = dPtrs.length)
@@ -507,6 +598,8 @@ private theorem gfAlign_checkDeclsHooks_sound
       (bagAdd LkDecodeEnvData.empty.bag (bagAdd hBag rest)))))
     (hBlk : v2MvBlkMem rt blk pCb pExec nbTbl pins np rsl ev csH blkCap pinCap pes mvM ext0 mOut
       (H, ext) hBag mH)
+    (hMvZero : ∃ mvTc Rmv, (∀ q, 0 < mvTc.bag q → 0 < hBag q) ∧
+      v2AlignTcInv (H, ext) blk 0#64 mvTc ∧ (mvTc.mem (H, ext) blk rt 0#64 0#64 ⋆ Rmv) mH)
     (hSp : ∀ q c, ext q = some c → q = envRaw ∨ q ∈ mH)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆
       LkDecodeEnvData.empty.mem (H, ext) envRaw ⋆ Eq mH) m)
@@ -756,6 +849,18 @@ private theorem gfAlign_checkDeclsHooks_sound
       (fun _ _ _ _ _ _ => False) {} Spec.VEnv.empty H2 m2 :=
     gfa_twoZoneExt_emptyEnv_to_loopInv hEnvNe hInv2'.1.2.2.2.2.2.1 (by fperm hm2Pack)
   have hEmptyRef : LkEnvDataReflectsLkEnv H2 ed {} := fun _ _ ⟨_, hs, _⟩ => nomatch hs
+  have hMvStale0 : v2MvBlkCacheClearedOrStale envRaw blk rt ed H2 ext1 mH2 := by
+    obtain ⟨mvTc0, Rmv0, hSub0, hMvTc0, hmMv0⟩ := hMvZero
+    have hleMv0 : LkHeapLeOn (HeapReach H (rcSupp mvTc0.bag)) H H2 :=
+      hleH2.anti fun _ => heapReach_mono_roots fun q hq => hSub0 q hq
+    have hMvTc2' : sfSafeTcInv (H2, ext1) blk 0#64 mvTc0 := (dl_alignTc_heap_mono hleMv0 hMvTc0).1
+    have hmMv2 : (mvTc0.mem (H2, ext1) blk rt 0#64 0#64 ⋆ (Rmv0 ⋆ Eq mSlSt)) mH2 := by
+      have h0 := sep_mono (P := mvTc0.mem (H, ext) blk rt 0#64 0#64)
+        (fun _ hx => UnivAddIndTotalSafeBase.lkDecodeTcStateData_preserve_on
+          (stA := (H, ext)) (stB := (H2, ext1)) hx
+          fun q _ tk _ hl => ⟨hKeep1 q tk hl.1, hl.2⟩) hmMv0
+      have h1 := sep_iff.mpr ⟨mH, mSlSt, rfl, hdHSl, h0, rfl⟩; fperm h1
+    exact ⟨0#64, mvTc0, _, hMvTc2', hmMv2, Or.inl hEnvNe.symm⟩
   refine ⟨dPtrs, hLenP, hFitD, ?_⟩
   exact gfa_decl_loop_run api apiPlain ro Ψ_inner Ψ_tc Ψ_ind Ψ1b Ψ_ad hnd hSafeAt hDeclsPM
     hDeclsConj hPresΓ0 hPresΨad hPreDeclsWf hΨM hΨM1 hΨLe hΨNb hCkM hDqM hTbl hB hBP hPresPlain
@@ -764,12 +869,14 @@ private theorem gfAlign_checkDeclsHooks_sound
       hDeclSound stRaw dP d budSub bud oc lkenv env H_i H_s ext_i
         (fun q => if q ∈ mOut then ext0 q else none) ex_i hBag_i ed_i td_i (mOut.union mSlSt)
         mH_i m_i)
-    hrtNe hLenP hLenD hdOSl hArrOut hDecls hDeclsInRest
+    hrtNe hLenP hLenD hFitD hdOSl hArrOut hDecls hDeclsInRest
     hAfterLoop 0 dPtrs (by simp) (Nat.zero_le _) H2 H2 ext1 ex hBag ed td0 mH2 m2
     VBudget.empty VBudget.empty (fun _ _ _ _ _ _ => False) {} Spec.VEnv.empty
     hleR2 hEnv2 hTc2 hInv2' (lkMpzAllocClosedOn_mono hleR2 hClR) hBlk2' hSp2
     (AllocMap.insert_self _ _ _) (fun c hc => hKeep1 envRaw c hc) hdisj2 hEmptyRef hEmptyLoopInv
-    sfBudAll3ArityOk_empty sfQuotUvarsOk_empty (fun _ h => by simp at h) hm2Pack
+    sfBudAll3ArityOk_empty sfBudAll3DefEqOk_empty sfQuotUvarsOk_empty
+    v2TcEnvNoKernelHookShadow_empty v2TcLkEnvNonIndBound8_empty ⟨rfl, rfl⟩ (Nat.zero_le _)
+    (Or.inl (v2ModeVTcCacheEmpty_init nm _)) hMvStale0 (fun _ h => by simp at h) hm2Pack
 
 /-! ## 2. Aligned Mode-V Empty-File Wrapper (`gfAlign_checkFileFromEmptyMv_sound`) -/
 
@@ -865,7 +972,11 @@ private theorem gfAlign_checkFileFromEmptyMv_sound
       m_i.inter ro.mem = ∅ →
       LkEnvDataReflectsLkEnv H_s ed_i lkenv →
       SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H_s m_i →
-      SfBudAll3ArityOk bud env → SfQuotUvarsOk env →
+      SfBudAll3ArityOk bud env → SfBudAll3DefEqOk bud env → SfQuotUvarsOk env →
+      v2TcEnvNoKernelHookShadow lkenv env → v2TcLkEnvNonIndBound8 lkenv →
+      (lkenv.find? (lkStrName1 "Eq") = none ∧ lkenv.quotInit = false) →
+      v2TdClearedOrStale envRaw ed_i td_i →
+      v2MvBlkCacheClearedOrStale envRaw blk rt ed_i H_i ext_i mH_i →
       (LkTwoZoneExtInv rt H_i LkPersistMap.empty ext_i ⋆
         ed_i.mem (H_i, ext_i) envRaw ⋆ td_i.mem (H_i, ext_i) stRaw rt 0#64 envRaw ⋆ Eq mH_i) m_i →
       sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0
@@ -874,11 +985,22 @@ private theorem gfAlign_checkFileFromEmptyMv_sound
           ∃ (budSub' bud' : VBudget) (oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop)
             (lkenv' : LkEnv) (env' : Spec.VEnv) (H_s' : LkHeapMap) (F_s' : Mem 64 → Prop),
             WFStd3CastB (fun k => k ≤ 8) budSub' bud' env' oc' ∧
-            SfBudAll3ArityOk bud' env' ∧ SfQuotUvarsOk env' ∧
+            SfBudAll3ArityOk bud' env' ∧ SfBudAll3DefEqOk bud' env' ∧ SfQuotUvarsOk env' ∧
+            v2TcEnvNoKernelHookShadow lkenv' env' ∧ v2TcLkEnvNonIndBound8 lkenv' ∧
             TrEnvCastB (fun k => k ≤ 8) budSub' bud' env' oc' lkenv' ∧
             EnvFreshAligned lkenv' env' ∧ env.LE env' ∧
             LkEnvContainsDecl lkenv' d ∧ VEnvContainsDecl env' d ∧
-            (SfEnvLiveCore rt H_s' envRaw lkenv' ⋆ F_s') m_j)
+            (SfEnvLiveCore rt H_s' envRaw lkenv' ⋆ F_s') m_j ∧
+            (lkenv'.find? (lkStrName1 "Eq") = none ∧ lkenv'.quotInit = false) ∧
+            (∃ ver' Rv, (cell64 (envRaw + 40#64) ver' ⋆ Rv) m_j ∧
+              (ver' = ed_i.ver + 1#64 ∨ ver' = ed_i.ver + 2#64)) ∧
+            (∃ Rtd, (cell64 (stRaw + 208#64) (lkTcEnvVerTag envRaw ed_i.ver) ⋆ Rtd) m_j) ∧
+            (∃ (H_m : LkHeapMap) (ext_m : AllocMap) (mvEnv_m : BitVec 64)
+              (mvTc_m : LkDecodeTcStateData) (Rmv : Mem 64 → Prop),
+              LkLiveHeapInv rt H_m m_j ∧ sfSafeTcInv (H_m, ext_m) blk mvEnv_m mvTc_m ∧
+              (mvTc_m.mem (H_m, ext_m) blk rt 0#64 mvEnv_m ⋆ Rmv) m_j ∧
+              (mvEnv_m ≠ envRaw ∨ v2TdClearedOrStale envRaw ed_i mvTc_m ∨
+                mvTc_m.envVer = lkTcEnvVerTag envRaw ed_i.ver)))
         (fun _ _ _ _ => False))
     (hrtNe : rt ≠ 0#64) (hdisj : m.inter ro.mem = ∅)
     (hLenP : dPtrs.length = nDecls.toNat) (hLenD : ds.length = dPtrs.length)
@@ -891,6 +1013,8 @@ private theorem gfAlign_checkFileFromEmptyMv_sound
     (hClAll : LkMpzAllocClosedOn H (rcSupp (bagAdd hBag rest)))
     (hBlk : v2MvBlkMem rt blk pCb pExec nbTbl pins np rsl ev csH blkCap pinCap pes mvM ext0 mOut
       (H, ext) hBag mH)
+    (hMvZero : ∃ mvTc Rmv, (∀ q, 0 < mvTc.bag q → 0 < hBag q) ∧
+      v2AlignTcInv (H, ext) blk 0#64 mvTc ∧ (mvTc.mem (H, ext) blk rt 0#64 0#64 ⋆ Rmv) mH)
     (hSp : ∀ q c, ext q = some c → q ∈ mH)
     (hm : (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ Eq mH) m)
     (hQ : ∀ (rc : BitVec 32) (H' : LkHeapMap) (ext' : AllocMap) (ex' hBag' : Bag)
@@ -1001,10 +1125,19 @@ private theorem gfAlign_checkFileFromEmptyMv_sound
     dsimp only [ext1] at hq; rw [AllocMap.insert_ne _ hqe] at hq
     exact Or.inr (by dsimp only [mH2]; rw [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
                      exact Or.inl (hSp q c hq))
+  have hMvZero2 : ∃ mvTc Rmv, (∀ q, 0 < mvTc.bag q → 0 < hBag q) ∧
+      v2AlignTcInv (H, ext1) blk 0#64 mvTc ∧ (mvTc.mem (H, ext1) blk rt 0#64 0#64 ⋆ Rmv) mH2 := by
+    obtain ⟨mvTc0, Rmv0, hSub0, hMvTc0, hmMv0⟩ := hMvZero
+    have h0 := sep_mono (P := mvTc0.mem (H, ext) blk rt 0#64 0#64)
+      (fun _ hx => UnivAddIndTotalSafeBase.lkDecodeTcStateData_preserve_on
+        (stA := (H, ext)) (stB := (H, ext1)) hx
+        fun q _ tk _ hl => ⟨hKeep1 q tk hl.1, hl.2⟩) hmMv0
+    have h1 := sep_iff.mpr ⟨mH, mSlE, rfl, hdHSl, h0, rfl⟩
+    exact ⟨mvTc0, Rmv0 ⋆ Eq mSlE, hSub0, hMvTc0, by fperm h1⟩
   refine gfAlign_checkDeclsHooks_sound api apiPlain ro Ψ_inner Ψ_tc Ψ_ind Ψ1b Ψ_ad hnd hxb hL1
     hL1Ro hShortNm hGd hΨAdM hΨAdA hM0 hA0 hPresΓ0 hPresΨad hΨM hΨM1 hΨLe hΨNb hCkM hDqM hTbl
     hB hBP hPresPlain hMonoPlain hPresΨ hCb0 hCb hAdRo hAdOps (hDeclSound envRaw) hrtNe hEnvNe
-    hdisj2 hLenP hLenD hFitD hArrOut2 hDecls hDeclsInRest hInv2 hCl2 hBlk2 hSp2 hm2Pack
+    hdisj2 hLenP hLenD hFitD hArrOut2 hDecls hDeclsInRest hInv2 hCl2 hBlk2 hMvZero2 hSp2 hm2Pack
     fun rc H3 ext3 ex3 hBag3 ed3 mH3 m3 hSnd3 hle3 _ hInv3 hCl3 hBlk3 hSp3 hEnvK3 hm3 => ?_
   let ext3d : AllocMap := if ed3.es = 0#64 then ext3 else ext3.erase ed3.es
   have hFrED : LkExtFramed ext3d (region envRaw 64 ⋆ Eq mH3) := by
@@ -1444,7 +1577,11 @@ theorem v2TcTriad_checkFileModeVWithJit_fullCic_sound
       m_i.inter ro.mem = ∅ →
       LkEnvDataReflectsLkEnv H_s ed_i lkenv →
       SfDeclLoopInvCastB rt envRaw budSub bud oc lkenv env H_s m_i →
-      SfBudAll3ArityOk bud env → SfQuotUvarsOk env →
+      SfBudAll3ArityOk bud env → SfBudAll3DefEqOk bud env → SfQuotUvarsOk env →
+      v2TcEnvNoKernelHookShadow lkenv env → v2TcLkEnvNonIndBound8 lkenv →
+      (lkenv.find? (lkStrName1 "Eq") = none ∧ lkenv.quotInit = false) →
+      v2TdClearedOrStale envRaw ed_i td_i →
+      v2MvBlkCacheClearedOrStale envRaw blk rt ed_i H_i ext_i mH_i →
       (LkTwoZoneExtInv rt H_i LkPersistMap.empty ext_i ⋆
         ed_i.mem (H_i, ext_i) envRaw ⋆ td_i.mem (H_i, ext_i) stRaw rt 0#64 envRaw ⋆ Eq mH_i) m_i →
       sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0
@@ -1453,11 +1590,22 @@ theorem v2TcTriad_checkFileModeVWithJit_fullCic_sound
           ∃ (budSub' bud' : VBudget) (oc' : VName → Nat → Nat → Nat → Nat → Nat → Prop)
             (lkenv' : LkEnv) (env' : Spec.VEnv) (H_s' : LkHeapMap) (F_s' : Mem 64 → Prop),
             WFStd3CastB (fun k => k ≤ 8) budSub' bud' env' oc' ∧
-            SfBudAll3ArityOk bud' env' ∧ SfQuotUvarsOk env' ∧
+            SfBudAll3ArityOk bud' env' ∧ SfBudAll3DefEqOk bud' env' ∧ SfQuotUvarsOk env' ∧
+            v2TcEnvNoKernelHookShadow lkenv' env' ∧ v2TcLkEnvNonIndBound8 lkenv' ∧
             TrEnvCastB (fun k => k ≤ 8) budSub' bud' env' oc' lkenv' ∧
             EnvFreshAligned lkenv' env' ∧ env.LE env' ∧
             LkEnvContainsDecl lkenv' d ∧ VEnvContainsDecl env' d ∧
-            (SfEnvLiveCore rt H_s' envRaw lkenv' ⋆ F_s') m_j)
+            (SfEnvLiveCore rt H_s' envRaw lkenv' ⋆ F_s') m_j ∧
+            (lkenv'.find? (lkStrName1 "Eq") = none ∧ lkenv'.quotInit = false) ∧
+            (∃ ver' Rv, (cell64 (envRaw + 40#64) ver' ⋆ Rv) m_j ∧
+              (ver' = ed_i.ver + 1#64 ∨ ver' = ed_i.ver + 2#64)) ∧
+            (∃ Rtd, (cell64 (stRaw + 208#64) (lkTcEnvVerTag envRaw ed_i.ver) ⋆ Rtd) m_j) ∧
+            (∃ (H_m : LkHeapMap) (ext_m : AllocMap) (mvEnv_m : BitVec 64)
+              (mvTc_m : LkDecodeTcStateData) (Rmv : Mem 64 → Prop),
+              LkLiveHeapInv rt H_m m_j ∧ sfSafeTcInv (H_m, ext_m) blk mvEnv_m mvTc_m ∧
+              (mvTc_m.mem (H_m, ext_m) blk rt 0#64 mvEnv_m ⋆ Rmv) m_j ∧
+              (mvEnv_m ≠ envRaw ∨ v2TdClearedOrStale envRaw ed_i mvTc_m ∨
+                mvTc_m.envVer = lkTcEnvVerTag envRaw ed_i.ver)))
         (fun _ _ _ _ => False))
     (hrtNe : rt ≠ 0#64) (hMvNe : mvPtr ≠ 0#64) (hdisj : m.inter ro.mem = ∅)
     (hPinsNe : pins ≠ 0#64) (hNp1 : 1 ≤ np.toNat) (hNpLe : np.toNat ≤ 256)
@@ -1624,8 +1772,8 @@ theorem v2TcTriad_checkFileModeVWithJit_fullCic_sound
        lkAccelHooksMem (blk + 400#64) pCb (blk + 608#64) 0#32 1#32 0#64 0#64 0#64 ⋆
        lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
        lkSfWpTriggerMem (blk + 248#64) 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆
-       lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
-         0#64 0#64 0#64 csH jitExecFn 0#64 0#64 64#64 128#64 0#64 ⋆
+       lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64) 0#64 0#64 0#64 csH
+         jitExecFn 0#64 0#64 64#64 128#64 0#64 ⋆
        lkSfNativeBinTrigMem (blk + 448#64) 0#64 0#64 0#64 0#64 0#64 0#64 0#64 ⋆
        lkSfNativeBinCtxMem (blk + 504#64) blk pins np nbTbl 1#64 (blk + 448#64) (blk + 624#64)
          0#64 0#64 0#64 64#64 128#64 0#64 ⋆
@@ -1635,20 +1783,7 @@ theorem v2TcTriad_checkFileModeVWithJit_fullCic_sound
        region (pins + BitVec.ofNat 64 (np.toNat * 32)) (pinCap - np.toNat * 32) ⋆ Eq mOut)) m4 := by
     have h0 := sep_iff.mpr ⟨mOut, mRemO, huO, hdO, rfl, hmRemO⟩
     fperm [UnivV2AccelTcSafeBase.lkSfV2AccelCtxMem, UnivV2DriverWpLoop.lkSfV2AccelCtxMem] h0
-  obtain ⟨mH4, mRemH4, huH4, hdH4, hmH4, hmRemH4⟩ := sep_iff.mp (by fperm hm4Out :
-    ((mvTc0.mem (H2, ext1) blk rt 0#64 0#64 ⋆
-      lkAccelHooksMem (blk + 400#64) pCb (blk + 608#64) 0#32 1#32 0#64 0#64 0#64 ⋆
-      lkSfHookCfgMem (blk + 216#64) rsl ev pins np ⋆
-      lkSfWpTriggerMem (blk + 248#64) 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆
-      lkSfModeVCtxMem (blk + 296#64) blk (blk + 216#64) (blk + 248#64)
-        0#64 0#64 0#64 csH jitExecFn 0#64 0#64 64#64 128#64 0#64 ⋆
-      lkSfNativeBinTrigMem (blk + 448#64) 0#64 0#64 0#64 0#64 0#64 0#64 0#64 ⋆
-      lkSfNativeBinCtxMem (blk + 504#64) blk pins np nbTbl 1#64 (blk + 448#64) (blk + 624#64)
-        0#64 0#64 0#64 64#64 128#64 0#64 ⋆
-      lkSfV2AccelCtxMem (blk + 608#64) (blk + 296#64) (blk + 504#64) ⋆
-      array64 (blk + 624#64) [csH] ⋆ region (blk + 632#64) (blkCap - 632) ⋆
-      univPinArrayMem pins pes ⋆
-      region (pins + BitVec.ofNat 64 (np.toNat * 32)) (pinCap - np.toNat * 32) ⋆ Eq mOut) ⋆ _) m4)
+  obtain ⟨mRemH4, mH4, huH4, hdH4, hmRemH4, hmH4⟩ := sep_iff.mp hm4Out
   have hleMv2 : LkHeapLeOn (HeapReach H (rcSupp mvRoots)) H H2 :=
     hle2.anti fun _ => heapReach_mono_roots fun q hq => by
       dsimp only [mvRoots, rcSupp, bagAdd] at hq ⊢; omega
@@ -1659,20 +1794,18 @@ theorem v2TcTriad_checkFileModeVWithJit_fullCic_sound
       lkDecodeModel.den (H2, AllocMap.empty) q v := fun q v hq hd =>
     lkDecodeDenNz_mono_on hleMv2 (heapClosed_reach H _) (TwoZoneReach.root hq) hd
   let extOut : AllocMap := fun q => if q ∈ mOutBase then ext q else none
+  have hOff : ∀ k : Nat, 0 < k → k ≤ 632 → blk + BitVec.ofNat 64 k ≠ 0#64 := fun k hk hle =>
+    gfa_blk_add_ne0 k hk (by omega) hFitB
   have hBlk4 : v2MvBlkMem rt blk pCb jitExecFn nbTbl pins np rsl ev csH blkCap pinCap pes mvM
       extOut mOut (H2, ext1) (bagAdd mvTc0.bag mvRoots) mH4 :=
-    ⟨hBlkNe, gfa_blk_add_ne0 216 (by decide) (by omega) hFitB,
-     gfa_blk_add_ne0 248 (by decide) (by omega) hFitB,
-     gfa_blk_add_ne0 296 (by decide) (by omega) hFitB,
-     gfa_blk_add_ne0 448 (by decide) (by omega) hFitB,
-     gfa_blk_add_ne0 504 (by decide) (by omega) hFitB,
-     gfa_blk_add_ne0 608 (by decide) (by omega) hFitB,
-     gfa_blk_add_ne0 624 (by decide) (by omega) hFitB,
-     h632, hFitB, AllocMap.insert_self _ _ _,
-     hPinsNe, hNp1, hNpLe, hPesL, hPin32, hFitP, hKeep1 pins pinCap hPinE, hTblNe,
+    ⟨hBlkNe, hOff 216 (by decide) (by decide), hOff 248 (by decide) (by decide),
+     hOff 296 (by decide) (by decide), hOff 448 (by decide) (by decide),
+     hOff 504 (by decide) (by decide), hOff 608 (by decide) (by decide),
+     hOff 624 (by decide) (by decide),
+     h632, hFitB, AllocMap.insert_self _ _ _, hPinsNe, hNp1, hNpLe, hPesL, hPin32, hFitP,
+     hKeep1 pins pinCap hPinE, hTblNe,
      (fun q c _ h0 => by
-       dsimp only [extOut] at h0
-       by_cases hmB : q ∈ mOutBase
+       dsimp only [extOut] at h0; by_cases hmB : q ∈ mOutBase
        · rw [ite_eq_left hmB] at h0; exact hKeep1 q c h0
        · rw [ite_eq_right hmB] at h0; cases h0),
      gfa_mpzClosed_anti (fun q hq => by dsimp only [mvRoots, rcSupp, bagAdd] at hq ⊢; omega) hCl2,
@@ -1681,9 +1814,9 @@ theorem v2TcTriad_checkFileModeVWithJit_fullCic_sound
        ⟨shE, hDenMono2 csH (.expr shE) (by
          unfold mvRoots sfModeVRootsBag bagOfOpt bagAdd bagSingle
          simp only [hne, ↓reduceIte]; omega) hsh⟩),
-     0#64, mvTc0, 0#64, 0#64, 0#64, 0#32, 0#32, 0#64, 0#64, 0#64, 0#64, 0#64,
-     0#64, 0#64, 64#64, 128#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
-     64#64, 128#64, 0#64, rfl, hMvTc2, hmH4⟩
+     0#64, mvTc0, 0#64, 0#64, 0#64, 0#32, 0#32, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 64#64,
+     128#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 64#64, 128#64, 0#64, rfl, hMvTc2,
+     hmH4⟩
   have hArrOut4 : nDecls ≠ 0#64 → declsPtr ≠ 0#64 ∧ ∃ Ra, (array64 declsPtr dPtrs ⋆ Ra) mOut := by
     intro hne; obtain ⟨hd, Ra, hRa⟩ := hArrOut hne
     exact ⟨hd, _, by
@@ -1712,6 +1845,9 @@ theorem v2TcTriad_checkFileModeVWithJit_fullCic_sound
   have hCl4 : LkMpzAllocClosedOn H2 (rcSupp (bagAdd (bagAdd mvTc0.bag mvRoots) rest)) :=
     gfa_mpzClosed_anti (fun q hq => by
       dsimp only [mvTc0, mvRoots, rcSupp, bagAdd] at hq ⊢; omega) hCl2
+  have hMvZero4 : ∃ mvTc Rmv, (∀ q, 0 < mvTc.bag q → 0 < bagAdd mvTc0.bag mvRoots q) ∧
+      v2AlignTcInv (H2, ext1) blk 0#64 mvTc ∧ (mvTc.mem (H2, ext1) blk rt 0#64 0#64 ⋆ Rmv) mH4 :=
+    ⟨mvTc0, _, fun q hq => by dsimp only [bagAdd]; omega, hMvTc2, by fperm hmH4⟩
   refine gfAlign_checkFileFromEmptyMv_sound api apiPlain ro Ψ_inner Ψ_tc Ψ_ind Ψ1b Ψ_ad hnd hxb
     hL1 hL1Ro hShortNm hGd hΨAdM hΨAdA hM0 hA0 hPresΓ0 hPresΨad hΨM hΨM1 hΨLe hΨNb hCkM hDqM
     hTbl hB hBP hPresPlain hMonoPlain hPresΨ hCb0 hCb hAdRo hAdOps
@@ -1719,8 +1855,8 @@ theorem v2TcTriad_checkFileModeVWithJit_fullCic_sound
         mOut_i mH_i m_i =>
       hDeclSound blk envRaw stRaw dP d budSub bud oc lkenv env H_i H_s ext_i ext_out ex_i hBag_i
         ed_i td_i blkCap mOut_i mH_i m_i)
-    hrtNe hdisj4 hLenP hLenD hFitD hArrOut4 hDecls2 hDeclsInRest hInv4 hCl4 hBlk4 hSp4
-    (by have h := sep_iff.mpr ⟨mH4, mRemH4, huH4, hdH4, rfl, hmRemH4⟩; fperm h)
+    hrtNe hdisj4 hLenP hLenD hFitD hArrOut4 hDecls2 hDeclsInRest hInv4 hCl4 hBlk4 hMvZero4 hSp4
+    (by have h := sep_iff.mpr ⟨mRemH4, mH4, huH4, hdH4, hmRemH4, rfl⟩; fperm h)
     fun rc H5 ext5 ex5 hBag5 mH5 m5 hSnd5 hle25 hInv5 _ hBlk5 hSp5 hm5 => ?_
   rcases hBlk5 with ⟨_, _, _, _, _, _, _, _, _, _, hBlkE5, _, _, _, _, _, _, hPinE5, _, hOutE5,
     _, _, _, mvEnv5, mvTc5, hits5, misses5, rej5, t0', t1', t2', t3', t4', t5', t6',
@@ -1755,8 +1891,7 @@ theorem v2TcTriad_checkFileModeVWithJit_fullCic_sound
       oldHits m5 hSnd5 hm5Unp
   · rw [ite_eq_right hoh]; rw [ite_eq_right hoh] at hm5Unp
     refine ⟨hits5, oldHits,
-      LkTwoZoneExtInv rt H5 LkPersistMap.empty ext5 ⋆
-      mvTc5.mem (H5, ext5) blk rt 0#64 mvEnv5 ⋆
+      LkTwoZoneExtInv rt H5 LkPersistMap.empty ext5 ⋆ mvTc5.mem (H5, ext5) blk rt 0#64 mvEnv5 ⋆
       cell64 (blk + 400#64) pCb ⋆ cell64 (blk + 400#64 + 8#64) (blk + 608#64) ⋆
       cell (t := i32) (blk + 400#64 + 16#64) 0#32 ⋆ cell (t := i32) (blk + 400#64 + 20#64) 1#32 ⋆
       cell64 (blk + 400#64 + 32#64) misses5 ⋆ cell64 (blk + 400#64 + 40#64) rej5 ⋆

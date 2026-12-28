@@ -37,16 +37,19 @@ meta import LeanQbe.T.Native.Std3Guard
 `class`/`abbrev .*Hyp`**):
 
 Exports the end-to-end arch-free Full-CIC (`tcOkVal3`, NEVER `okVal := False`!) Grand Fusion
-closure across ALL `4` non-inductive declaration kinds (`.quotDecl` BOTH `quotInit = false/true`,
-`.axDecl`, `.defnDecl`, `.thmDecl`, plus rejection of `.opaqueDecl` / `.mutualDefnDecl` and 100%
-of malformed streams) under REAL LIVE Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`):
+closure across ALL `4` non-inductive declaration kinds (`.quotDecl`, canonical `std3` `.axDecl`,
+kernel-hook-non-shadowing bound-8 `.lit`/`.mdata`/`.proj`-free `.defnDecl` / `.thmDecl`, plus
+rejection of `.opaqueDecl` / `.mutualDefnDecl` and 100% of malformed streams) under REAL LIVE
+Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`):
 1. **`v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed`**: proves
    `ArenaSpecLiftNoWrap ro.mem (lkSfV2SingleFileStd3Abi slabLen)
    (lkSfV2SingleFileStd3NoMDataNoIndBound8Dom slabLen maxArena) lkSfV2SingleFileStd3FullCicPost`
    with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO `TcLowerCicInvH`**, **ZERO `hEnterInv`**,
    **ZERO `hExitInv`**, **ZERO `hDeclSoundNonInd`**, **ZERO memory-safety hooks**, and **ZERO
-   Kissat/JIT/callback/pin hooks** — parameterized ONLY by the single minimal genuinely inhabitable
-   4-entry TC leaf `v2ModeVTc4EntrySound ro Ψ_tc`!
+   Kissat/JIT/callback/pin hooks** — parameterized ONLY by the hardened 4-entry TC leaf
+   `v2ModeVTc4EntrySound ro Ψ_tc` (requiring `v2AlignTcInv`, synced `td`/`mvTc` cache soundness,
+   pinned `mv_kissat`, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`, `SfBudAll3ArityOk`,
+   `SfBudAll3DefEqOk`, and `tcBound8Expr`)!
 2. **`v2TcTriad_checkSingleFileStd3_bound8_declContains_closed`**: direct projection onto
    `lkSfV2SingleFileStd3DeclContainsPost`.
 -/
@@ -819,11 +822,9 @@ theorem v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed
     exact hStdShort _ _ _ _ (tc_top_null_file_ptr hSlabFit hMvAddr hMvLenAddr hMvLenLd hdisj0 hReg)
   · apply hStdFull
     dsimp only [lkSfV2CheckSingleFileStd3Spec, lkCps, TypeChecker.EngineWpState.lkCps,
-      lkSfV2BuiltinMvLenRoSpec]
+      lkSfV2BuiltinMvLenRoSpec, lkSfV2BuiltinMvPtrRoSpec]
     refine ⟨mvLenPtr, 2018#64, hMvLenAddr, hMvLenLd, ?_⟩
-    rw [ite_eq_left (by decide : (2018#64 : BitVec 64) ≠ 0#64)]
-    dsimp only [lkCps, TypeChecker.EngineWpState.lkCps, lkSfV2BuiltinMvPtrRoSpec]
-    refine ⟨mvPtr, hMvAddr, ?_⟩
+    rw [ite_eq_left (by decide : (2018#64 : BitVec 64) ≠ 0#64)]; refine ⟨mvPtr, hMvAddr, ?_⟩
     let F_init : Mem 64 → Prop := if hitsPtr = 0#64 then cell64 hitsPtr 0#64 else emp
     have hmFull : (bytes filePtr ins[0]! ⋆ region slabPtr (BitVec.ofNat 64 slabLen).toNat ⋆
         (if hitsPtr = 0#64 then emp else fun m => ∃ old : BitVec 64, cell64 hitsPtr old m) ⋆
@@ -1061,24 +1062,24 @@ theorem v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed
               (let ⟨_, hmRo⟩ := hCntMem; loadVal_roLoadMem_of_ro hdisj6 (loadVal_cell64 hmRo))
               hCbAddr hB hBP hPresPlain hMonoPlain hPresΨ hCb0 hTblNe hCb hAdRo hAdOps
               (fun blk envRaw stRaw dP d budSub bud oc lkenv env H_i H_s ext_i ext_out ex_i hBag_i
-                  ed_i td_i blkCap mOut_i mH_i m_i hdMem hne hld hrtD hE hT hI hCl hBlk hSp
-                  hdisj_i _ hL hBud_i hQUv_i hm =>
+                  ed_i td_i blkCap mOut_i mH_i m_i hdMem hne hld hrtD hE hT hI hCl hBlk hSp hdisj_i
+                  _ hL hBud_i hBudDe_i hQUv_i hNoSh_i hLkNi_i hNoEq_i hTdStale_i hMvStale_i hm =>
                 v2TcTriad_checkDeclHooks_bound8_fullCic_closed deps api apiPlain hL2Sub ro Ψ_inner
                   Ψ_tc Ψ1b Ψ_ad hnd hxb hL1 hL1Ro hShortNm hGd hΨAdM hΨAdA hM0 hA0 hPresΓ0 hPresΨad
                   hΨM hΨM1 hΨLe hPresL2 hMonoL2 hΨNb hCkM hDqM hTbl hTblAddr hCbAddr hExAddr hB hBP
                   hPresPlain hMonoPlain hPresΨ hCb0 hCb (fun hRo => (hAdRo hRo).2.1) hAdOps hTc4
-                  (hPureAll d hdMem) hBud_i hQUv_i
-                  (fun _ _ _ _ heq => by have hb := hPureAll d hdMem; rw [heq] at hb; cases hb)
+                  hdec0 (hPureAll d hdMem) hBud_i hBudDe_i hQUv_i hNoSh_i hLkNi_i hNoEq_i
+                  hTdStale_i hMvStale_i (fun _ _ _ _ heq => by
+                    have hb := hPureAll d hdMem; rw [heq] at hb; cases hb)
                   hslabNe hne hld hrtD hE hT hI hCl hBlk hSp hdisj_i hL hm)
               hslabNe habOff16 hdisj6 hPinsNe hnp1 hnpLe hPesL hPinLive6.2.2.1 hPinLive6.2.2.2.2
               hPinLive6.1 hLenP6 hdLen.symm (by omega) hArrOut6 hDecls6 hDeclsInRest6 hMvDen6 hCsD6
               hInv6' hCl6' hSpOut6
               (by have h0 := sep_iff.mpr ⟨mOutBase, mRem6, hu6, hd6, rfl, hmRem6⟩; fperm h0)
               fun rc H7 ext7 ex7 hitsOut m7 hSound7 _ hInv7 hKeep7 hFr7 hm7 =>
-                gf_top_post_jit_teardown (rc := rc)
-                  (Q := fun (rc', ()) m' => ∃ outs : NativeOutputs, ArenaReadsOuts m'
-                    [(slabPtr, List.replicate slabLen 0), (hitsPtr, List.replicate 8 0)]
-                    (lkSfV2SingleFileStd3Abi slabLen).outs outs ∧
+                gf_top_post_jit_teardown (rc := rc) (Q := fun (rc', ()) m' =>
+                  ∃ outs : NativeOutputs, ArenaReadsOuts m' [(slabPtr, List.replicate slabLen 0),
+                    (hitsPtr, List.replicate 8 0)] (lkSfV2SingleFileStd3Abi slabLen).outs outs ∧
                     lkSfV2SingleFileStd3FullCicPost ins ⟨rc', outs⟩)
                   hslabNe habNe habOff16 hPinsNe hge88' hnwAb hnp1 hPesL hdLen hmax hab6 hPinLive6
                   (fun p sz cap h => hpr6.2 p sz cap h) hKeep7 hmOut6 hInv7 hFr7 hm7
