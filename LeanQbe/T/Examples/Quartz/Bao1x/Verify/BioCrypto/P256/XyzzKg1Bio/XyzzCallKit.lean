@@ -41,20 +41,16 @@ theorem xyzz_seq_exec {c₀ c₁ c₂ : BioCoreState} {sh₀ sh₁ sh₂ : BioSh
     (h₁ : ∀ clks : List (BitVec 30), clks.length = n₁ → XyzzExec c₀ sh₀ clks c₁ sh₁ ops₁ pcs₁)
     (h₂ : ∀ clks : List (BitVec 30), clks.length = n₂ → XyzzExec c₁ sh₁ clks c₂ sh₂ ops₂ pcs₂) :
     ∀ clks : List (BitVec 30), clks.length = n₁ + n₂ →
-      XyzzExec c₀ sh₀ clks c₂ sh₂ (ops₁ ++ ops₂) (pcs₁ ++ pcs₂) := by
-  intro clks hcl
-  have hsp : clks = clks.take n₁ ++ clks.drop n₁ := (List.take_append_drop n₁ clks).symm
-  rw [hsp]
-  exact (h₁ (clks.take n₁) (by simp [hcl])).trans (h₂ (clks.drop n₁) (by simp [hcl]))
+      XyzzExec c₀ sh₀ clks c₂ sh₂ (ops₁ ++ ops₂) (pcs₁ ++ pcs₂) := fun clks hcl => by
+  rw [← List.take_append_drop n₁ clks]
+  exact (h₁ _ (by simp [hcl])).trans (h₂ _ (by simp [hcl]))
 
 /-- Lift a single-clock `XyzzExec` step to the `clks.length = 1` form. -/
 theorem xyzz_one_exec {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
     {ops : List BioIoOp} {pcs : List (BitVec 32)}
     (h : ∀ clk : BitVec 30, XyzzExec c₀ sh₀ [clk] c₁ sh₁ ops pcs) :
-    ∀ clks : List (BitVec 30), clks.length = 1 → XyzzExec c₀ sh₀ clks c₁ sh₁ ops pcs := by
-  intro clks hcl
-  match clks, hcl with
-  | [k], _ => exact h k
+    ∀ clks : List (BitVec 30), clks.length = 1 → XyzzExec c₀ sh₀ clks c₁ sh₁ ops pcs
+  | [k], _ => h k
 
 /-- Mod-`p256` value of an 8-word stack slot `slot` (`4 * slot` bytes from `sp = 0xEFC`). -/
 noncomputable def slotMod (st : Fin 65 → BitVec 32) (slot : Nat) (h : slot + 8 ≤ 65) : Nat :=
@@ -103,7 +99,8 @@ theorem feLazySub_mod_eq_fpSub {a b : Nat} (ha : a < 2 ^ 256) (hb : b < 2 ^ 256)
   have h1 : (feLazySub a b + b) % p256 = a % p256 := by
     rw [heq, Nat.add_mul_mod_self_right]
   have hbLt : b % p256 < p256 := Nat.mod_lt _ p256_pos'
-  unfold fpSub; simp only [Nat.mod_mod]
+  unfold fpSub
+  simp only [Nat.mod_mod]
   rw [← h1, Nat.add_mod (feLazySub a b), Nat.add_mod, Nat.mod_mod, ← Nat.add_mod,
     Nat.add_assoc, Nat.add_sub_of_le (Nat.le_of_lt hbLt), Nat.add_mod_right, Nat.mod_mod]
 
@@ -119,10 +116,7 @@ theorem feLazyMul_mod_eq_montSqr {a : Nat} (ha : a < 2 ^ 256) :
 
 theorem feCnegP_mod_eq {a : Nat} (ha : a < p256) (neg : Bool) :
     feCnegP a neg % p256 = if neg then fpOpp a else a := by
-  cases neg
-  · simp [feCnegP, Nat.mod_eq_of_lt ha]
-  · simp only [feCnegP, ↓reduceIte, fpOpp]
-    rw [Nat.mod_eq_of_lt ha]
+  cases neg <;> simp [feCnegP, fpOpp, Nat.mod_eq_of_lt ha]
 
 /-! ## 2. Ring Bridge `toFpD : Nat → Fin p256` for XYZZ Algebraic Identities -/
 
@@ -139,7 +133,8 @@ theorem eq_of_toFpD_eq {a b : Nat} (ha : a < p256) (hb : b < p256) (h : toFpD a 
   rwa [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at hm
 
 theorem toFpD_add (a b : Nat) : toFpD (fpAdd a b) = toFpD a + toFpD b := by
-  apply Fin.ext; simp [toFpD, fpAdd, Fin.val_add, Nat.add_mod]
+  apply Fin.ext
+  simp [toFpD, fpAdd, Fin.val_add, Nat.add_mod]
 
 theorem toFpD_sub (a b : Nat) : toFpD (fpSub a b) = toFpD a - toFpD b := by
   apply Fin.ext

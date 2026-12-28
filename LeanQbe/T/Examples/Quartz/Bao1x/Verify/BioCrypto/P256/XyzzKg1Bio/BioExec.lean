@@ -80,14 +80,20 @@ theorem XyzzExec.trans {c₀ c₁ c₂ : BioCoreState} {sh₀ sh₁ sh₂ : BioS
     simp [nonQuantumEnvs]
   refine ⟨h₁.io.trans h₂.io, fun k hk => ?_, fun k hk e => ?_⟩
   · by_cases hle : k ≤ clks₁.length
-    · rw [List.take_append_of_le_length hle]; exact h₁.imem_at k hle
-    · have hk2 : k - clks₁.length ≤ clks₂.length := by simp at hk; omega
+    · rw [List.take_append_of_le_length hle]
+      exact h₁.imem_at k hle
+    · have hk2 : k - clks₁.length ≤ clks₂.length := by
+        simp at hk
+        omega
       rw [List.take_append, List.take_of_length_le (by omega), hEnvApp, bioCoreSteps_append,
         h₁.io.run_eq]
       exact h₂.imem_at (k - clks₁.length) hk2
   · by_cases hlt : k < clks₁.length
-    · rw [List.take_append_of_le_length (Nat.le_of_lt hlt)]; exact h₁.pre_at k hlt e
-    · have hk2 : k - clks₁.length < clks₂.length := by simp at hk; omega
+    · rw [List.take_append_of_le_length (Nat.le_of_lt hlt)]
+      exact h₁.pre_at k hlt e
+    · have hk2 : k - clks₁.length < clks₂.length := by
+        simp at hk
+        omega
       rw [List.take_append, List.take_of_length_le (by omega), hEnvApp, bioCoreSteps_append,
         h₁.io.run_eq]
       exact h₂.pre_at (k - clks₁.length) hk2 e
@@ -128,8 +134,10 @@ theorem XyzzRel.toKraken {c : BioCoreState} {sh : BioSharedState}
   refine ⟨⟨hnt, hnp, ?_, ?_, fun r hr => (hregs r hr).symm, bioMemAgrees_mkXyzzKgMem him st hst,
     bioLocalSramDom_implies_noAliasDom (bioLocalSramDom_mkXyzzKgMem st),
     xyzzKgText_codeMatches him, codeDisj_mkXyzzKgMem st⟩, hx26.symm, hx27.symm⟩
-  · rw [hpc]; simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit_zero]
-    rw [Nat.mod_eq_of_lt (by omega : pc < 2 ^ 32)]; simp [hev]
+  · rw [hpc]
+    simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit_zero]
+    rw [Nat.mod_eq_of_lt (by omega : pc < 2 ^ 32)]
+    simp [hev]
   · rw [hpc]
     apply Int64.toBitVec_inj.mp
     have h1 : (Int64.ofNat pc).toBitVec = BitVec.ofNat 64 pc := rfl
@@ -141,7 +149,10 @@ theorem XyzzRel.toKraken {c : BioCoreState} {sh : BioSharedState}
 theorem routeAddr_local_lt (cfg : FilterConfig) {a : BitVec 32} (h : a.toNat < 0x1000) :
     routeAddr cfg a = .localRam ((a &&& ~~~3#32).extractLsb' 2 10) := by
   have htop : ((a &&& ~~~3#32).extractLsb' 28 4) = 0#4 := by wnf_omega
-  unfold routeAddr; dsimp only; rw [htop]; rfl
+  unfold routeAddr
+  dsimp only
+  rw [htop]
+  rfl
 
 theorem bioWriteMasked_preserves_imem_and_ext (sh : BioSharedState)
     (addr wdata : BitVec 32) (strb : BitVec 4)
@@ -157,9 +168,12 @@ theorem bioWriteMasked_preserves_imem_and_ext (sh : BioSharedState)
   have hEqW : ∀ w : BitVec 10, w.toNat < 959 →
       ((bioWriteMasked 0 sh addr wdata strb).imems.get 0).readWord w =
         (sh.imems.get 0).readWord w := fun w hw => by
-    unfold bioWriteMasked; rw [hrt]
-    dsimp only; rw [Vec4.get_set_same]
-    unfold WordMem.writeMasked; split
+    unfold bioWriteMasked
+    rw [hrt]
+    dsimp only
+    rw [Vec4.get_set_same]
+    unfold WordMem.writeMasked
+    split
     · rfl
     · exact WordMem.readWord_writeWord_ne _
         (fun heq => by have := congrArg BitVec.toNat heq; omega) _
@@ -178,19 +192,24 @@ private theorem bioReadHalf_eq_bytes_even0 (shared : BioSharedState) (a : BitVec
     unfold bioReadWord32 routeAddr
     rw [show (a + 1#32) &&& ~~~3#32 = a &&& ~~~3#32 by wnf_omega]
   have hmod0 : a.toNat % 2 = 0 := by
-    simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at heven; omega
+    simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at heven
+    omega
   have hbit1 : a.getLsbD 1 = decide ((a.toNat / 2) % 2 = 1) := by
     simp [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq]
   have hl0 : (a.extractLsb' 0 2).toNat = if a.getLsbD 1 then 2 else 0 := by
-    rw [hbit1]; simp only [BitVec.extractLsb', Nat.shiftRight_zero, BitVec.toNat_ofNat]
+    rw [hbit1]
+    simp only [BitVec.extractLsb', Nat.shiftRight_zero, BitVec.toNat_ofNat]
     by_cases h1 : (a.toNat / 2) % 2 = 1 <;> simp [h1] <;> omega
   have hl1 : ((a + 1#32).extractLsb' 0 2).toNat = if a.getLsbD 1 then 3 else 1 := by
-    rw [hbit1]; have := a.isLt
+    rw [hbit1]
+    have := a.isLt
     have hex : ((a + 1#32).extractLsb' 0 2).toNat = (a.toNat + 1) % 4 := by
       simp only [BitVec.extractLsb', BitVec.toNat_ofNat, BitVec.toNat_add, Nat.shiftRight_zero]
       omega
-    rw [hex]; by_cases h1 : (a.toNat / 2) % 2 = 1 <;> simp [h1] <;> omega
-  unfold bioReadHalf bioReadByte; rw [hw, hl0, hl1]
+    rw [hex]
+    by_cases h1 : (a.toNat / 2) % 2 = 1 <;> simp [h1] <;> omega
+  unfold bioReadHalf bioReadByte
+  rw [hw, hl0, hl1]
   cases a.getLsbD 1 <;> (simp only [Bool.false_eq_true, ↓reduceIte]; wnf_omega)
 
 theorem bioFetch_eq_readU_of_imem {sh : BioSharedState} (him : XyzzKgImemLoaded sh.imems)
@@ -205,8 +224,11 @@ theorem bioFetch_eq_readU_of_imem {sh : BioSharedState} (him : XyzzKgImemLoaded 
     fun k hk => by
       have hsz := xyzzKgTextImg_size
       have ha : pc + BitVec.ofNat 32 k = 0#32 + BitVec.ofNat 32 (pc.toNat + k) := by
-        apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-      rw [ha]; exact hcode.2.2 (pc.toNat + k) hk
+        apply BitVec.eq_of_toNat_eq
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+        omega
+      rw [ha]
+      exact hcode.2.2 (pc.toNat + k) hk
   refine ⟨fun h2 => ?_, fun h4 => ?_⟩
   · have h0 : bioReadByte 0 sh pc = (byteAt xyzzKgTextImg pc.toNat).toBitVec := by
       simpa using hRB 0 (by omega)
@@ -248,7 +270,9 @@ private theorem packHalfwords_getElem : ∀ (hs : List (BitVec 16)) (w : Nat)
   | _ :: _ :: _, 0, _ => rfl
   | _ :: _ :: tail, w' + 1, hw => by
     simp only [packHalfwordsToWords32, List.getElem_cons_succ]
-    have hlt : 2 * w' + 1 < tail.length := by simp at hw; omega
+    have hlt : 2 * w' + 1 < tail.length := by
+      simp at hw
+      omega
     simpa [show 2 * (w' + 1) = 2 * w' + 2 by omega,
       show 2 * (w' + 1) + 1 = (2 * w' + 1) + 2 by omega] using packHalfwords_getElem tail w' hlt
 
@@ -257,7 +281,8 @@ private theorem byteAt_xyzzKgTextImg {off : Nat} (hoff : off < 2780) :
       UInt8.ofBitVec ((textHalfAt (off / 2)).extractLsb' (8 * (off % 2)) 8) := by
   have hsz := xyzzKgTextImg_size
   have hlen : (xyzzKgImemWords.take 695).length = 695 := by
-    rw [List.length_take, xyzzKgImemWords_length]; decide
+    rw [List.length_take, xyzzKgImemWords_length]
+    decide
   have htake : xyzzKgImemWords.take 695 =
       packHalfwordsToWords32 p256_1core_xyzz_kg.textHalfwords := by
     simp only [xyzzKgImemWords, imemWordsOfImage]
@@ -276,14 +301,18 @@ private theorem byteAt_xyzzKgTextImg {off : Nat} (hoff : off < 2780) :
         ((words32ToBytes ws)[k]'(by rw [words32ToBytes_length]; exact hk)).toBitVec =
           (ws[k / 4]'(by omega)).extractLsb' (8 * (k % 4)) 8 := fun ws => by
       induction ws with
-      | nil => intro k hk; simp at hk
+      | nil =>
+        intro k hk
+        simp at hk
       | cons w rest ih =>
         intro k hk
         simp only [words32ToBytes, u32ToLEBytes, List.cons_append, List.nil_append]
         match k with
         | 0 | 1 | 2 | 3 => rfl
         | k' + 4 =>
-          have ho' : k' < 4 * rest.length := by simp at hk; omega
+          have ho' : k' < 4 * rest.length := by
+            simp at hk
+            omega
           simpa [Nat.add_div_right _ (by decide : 0 < 4), Nat.add_mod_right] using ih k' ho'
     exact haux _ off (by rw [hlen]; omega)
   rw [hget]
@@ -303,16 +332,20 @@ private theorem byteAt_xyzzKgTextImg {off : Nat} (hoff : off < 2780) :
   rcases h4 with h | h | h | h
   · have hd : off / 2 = 2 * (off / 4) := by omega
     have hm : off % 2 = 0 := by omega
-    rw [h, hd, hm]; wnf_omega
+    rw [h, hd, hm]
+    wnf_omega
   · have hd : off / 2 = 2 * (off / 4) := by omega
     have hm : off % 2 = 1 := by omega
-    rw [h, hd, hm]; wnf_omega
+    rw [h, hd, hm]
+    wnf_omega
   · have hd : off / 2 = 2 * (off / 4) + 1 := by omega
     have hm : off % 2 = 0 := by omega
-    rw [h, hd, hm]; wnf_omega
+    rw [h, hd, hm]
+    wnf_omega
   · have hd : off / 2 = 2 * (off / 4) + 1 := by omega
     have hm : off % 2 = 1 := by omega
-    rw [h, hd, hm]; wnf_omega
+    rw [h, hd, hm]
+    wnf_omega
 
 theorem textHalfAt_eq_readU16 {i : Nat} (hi : i < 1390) :
     readU16LE xyzzKgTextImg (2 * i) = textHalfAt i := by
@@ -346,23 +379,30 @@ theorem bioDecode_at_of_imem {sh : BioSharedState} (him : XyzzKgImemLoaded sh.im
   have hmask : BitVec.ofNat 32 pc &&& ~~~1#32 = BitVec.ofNat 32 pc := by wnf_omega
   have hev0 : (BitVec.ofNat 32 pc).getLsbD 0 = false := by
     simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit_zero]
-    rw [Nat.mod_eq_of_lt (by omega : pc < 2 ^ 32)]; simp [hev]
-  have hpcNat : (BitVec.ofNat 32 pc).toNat = pc := by simp only [BitVec.toNat_ofNat]; omega
+    rw [Nat.mod_eq_of_lt (by omega : pc < 2 ^ 32)]
+    simp [hev]
+  have hpcNat : (BitVec.ofNat 32 pc).toNat = pc := by
+    simp only [BitVec.toNat_ofNat]
+    omega
   rw [hmask]
   obtain ⟨hh, hw4⟩ := bioFetch_eq_readU_of_imem him hev0
   rw [hh (by omega), hpcNat]
   by_cases h4 : pc + 4 ≤ xyzzKgTextImg.size
   · simp only [h4, ↓reduceIte] at hdec
-    rw [hw4 (by omega), hpcNat]; exact hdec
+    rw [hw4 (by omega), hpcNat]
+    exact hdec
   · simp only [h4, ↓reduceIte] at hdec
     unfold bioDecode at hdec ⊢
     cases h32 : ((readU16LE xyzzKgTextImg pc).extractLsb' 0 2 == 3#2)
-    · simp only [h32, Bool.false_eq_true, ↓reduceIte] at hdec ⊢; exact hdec
-    · exfalso; have hpcEq : pc = 2778 := by omega
+    · simp only [h32, Bool.false_eq_true, ↓reduceIte] at hdec ⊢
+      exact hdec
+    · exfalso
+      have hpcEq : pc = 2778 := by omega
       subst hpcEq
       have hlo : readU16LE xyzzKgTextImg 2778 = textHalfAt 1389 := by
         simpa using textHalfAt_eq_readU16 (i := 1389) (by decide)
-      rw [hlo, textHalf1389_not32] at h32; cases h32
+      rw [hlo, textHalf1389_not32] at h32
+      cases h32
 
 /-! ## 2. Instruction-Boundary `NoQuantaRdAt` & Branch-Safety Certificates -/
 
@@ -443,46 +483,60 @@ private theorem isValidHalfAux_le : ∀ {base t : Nat} {hs : List (BitVec 16)},
   | _, _, [], hv => by simp [isValidHalfAux] at hv
   | base, t, [_], hv => by
     simp only [isValidHalfAux, beq_iff_eq] at hv
-    simp only [List.length_singleton]; omega
+    simp only [List.length_singleton]
+    omega
   | base, t, lo :: hi :: tail, hv => by
     unfold isValidHalfAux at hv
     by_cases heq : (base == t) = true
-    · simp only [beq_iff_eq] at heq; simp; omega
+    · simp only [beq_iff_eq] at heq
+      simp
+      omega
     · simp only [heq, Bool.false_eq_true, ↓reduceIte] at hv
       by_cases h32 : (lo.extractLsb' 0 2 == 3#2) = true
       · simp only [h32, ↓reduceIte] at hv
         have ⟨h1, h2⟩ := isValidHalfAux_le hv
-        simp only [List.length_cons]; omega
+        simp only [List.length_cons]
+        omega
       · simp only [h32, Bool.false_eq_true, ↓reduceIte] at hv
         have ⟨h1, h2⟩ := isValidHalfAux_le hv
-        simp only [List.length_cons] at h2 ⊢; omega
+        simp only [List.length_cons] at h2 ⊢
+        omega
 
 private theorem isValidHalfAux_step : ∀ (base : Nat) (hs : List (BitVec 16)) (t : Nat)
     (hv : isValidHalfAux base hs t = true),
     (∀ x, hs.getLast? = some x → (x.extractLsb' 0 2 == 3#2) = false) →
     let j := t - base
-    have hj : j < hs.length := by have := isValidHalfAux_le hv; omega
+    have hj : j < hs.length := by
+      have := isValidHalfAux_le hv
+      omega
     let step := if (hs[j]'hj).extractLsb' 0 2 == 3#2 then 2 else 1
     t + step = base + hs.length ∨ isValidHalfAux base hs (t + step) = true
   | _, [], _, hv, _ => by simp [isValidHalfAux] at hv
   | base, [lo], t, hv, hlast => by
-    simp only [isValidHalfAux, beq_iff_eq] at hv; subst hv
+    simp only [isValidHalfAux, beq_iff_eq] at hv
+    subst hv
     have hnc := hlast lo rfl
-    left; simp [hnc]
+    left
+    simp [hnc]
   | base, lo :: hi :: tail, t, hv, hlast => by
     unfold isValidHalfAux at hv
     by_cases heq : (base == t) = true
-    · simp only [beq_iff_eq] at heq; subst heq
+    · simp only [beq_iff_eq] at heq
+      subst heq
       simp only [Nat.sub_self, List.getElem_cons_zero]
       by_cases h32 : (lo.extractLsb' 0 2 == 3#2) = true
       · simp only [h32, ↓reduceIte]
         cases tail with
-        | nil => left; simp
+        | nil =>
+          left
+          simp
         | cons a rest' =>
-          right; unfold isValidHalfAux
+          right
+          unfold isValidHalfAux
           simp only [show (base == base + 2) = false by simp, h32, ↓reduceIte, Bool.false_eq_true]
           cases rest' <;> simp [isValidHalfAux]
-      · right; simp only [h32, Bool.false_eq_true, ↓reduceIte]
+      · right
+        simp only [h32, Bool.false_eq_true, ↓reduceIte]
         unfold isValidHalfAux
         simp only [show (base == base + 1) = false by simp, h32, Bool.false_eq_true, ↓reduceIte]
         cases tail <;> simp [isValidHalfAux]
@@ -502,11 +556,17 @@ private theorem isValidHalfAux_step : ∀ (base : Nat) (hs : List (BitVec 16)) (
         dsimp only at hstep ⊢
         rw [hget]
         rcases hstep with hEnd | hNext
-        · left; simp at hEnd ⊢; omega
-        · right; unfold isValidHalfAux
+        · left
+          simp at hEnd ⊢
+          omega
+        · right
+          unfold isValidHalfAux
           have hne : (base == t + if (tail[t - (base + 2)]'(by omega)).extractLsb' 0 2 == 3#2
-              then 2 else 1) = false := by simp; omega
-          simp only [hne, Bool.false_eq_true, ↓reduceIte, h32]; exact hNext
+              then 2 else 1) = false := by
+            simp
+            omega
+          simp only [hne, Bool.false_eq_true, ↓reduceIte, h32]
+          exact hNext
       · simp only [h32, Bool.false_eq_true, ↓reduceIte] at hv
         have hle := isValidHalfAux_le hv
         have hlastT : ∀ x, (hi :: tail).getLast? = some x → (x.extractLsb' 0 2 == 3#2) = false :=
@@ -519,18 +579,26 @@ private theorem isValidHalfAux_step : ∀ (base : Nat) (hs : List (BitVec 16)) (
         dsimp only at hstep ⊢
         rw [hget]
         rcases hstep with hEnd | hNext
-        · left; simp at hEnd ⊢; omega
-        · right; unfold isValidHalfAux
+        · left
+          simp at hEnd ⊢
+          omega
+        · right
+          unfold isValidHalfAux
           have hne : (base == t + if ((hi :: tail)[t - (base + 1)]'(by
-              simp at hle ⊢; omega)).extractLsb' 0 2 == 3#2 then 2 else 1) = false := by simp; omega
-          simp only [hne, Bool.false_eq_true, ↓reduceIte, h32]; exact hNext
+              simp at hle ⊢; omega)).extractLsb' 0 2 == 3#2 then 2 else 1) = false := by
+            simp
+            omega
+          simp only [hne, Bool.false_eq_true, ↓reduceIte, h32]
+          exact hNext
 
 private theorem checkBoundsNoQuanta_at (tailHi : BitVec 16) :
     ∀ (base : Nat) (hs : List (BitVec 16)) (t : Nat)
       (hv : isValidHalfAux base hs t = true),
       checkBoundsNoQuanta base tailHi hs = true →
       let j := t - base
-      have hj : j < hs.length := by have := isValidHalfAux_le hv; omega
+      have hj : j < hs.length := by
+        have := isValidHalfAux_le hv
+        omega
       let lo := hs[j]'hj
       let hi := if hj1 : j + 1 < hs.length then hs[j + 1]'hj1 else tailHi
       let latched :=
@@ -539,13 +607,15 @@ private theorem checkBoundsNoQuanta_at (tailHi : BitVec 16) :
       checkNoQuantaWord latched = true
   | _, [], _, hv, _ => by simp [isValidHalfAux] at hv
   | base, [lo], t, hv, hchk => by
-    simp only [isValidHalfAux, beq_iff_eq] at hv; subst hv
+    simp only [isValidHalfAux, beq_iff_eq] at hv
+    subst hv
     simpa [checkBoundsNoQuanta] using hchk
   | base, lo :: hi :: tail, t, hv, hchk => by
     unfold isValidHalfAux at hv
     unfold checkBoundsNoQuanta at hchk
     by_cases heq : (base == t) = true
-    · simp only [beq_iff_eq] at heq; subst heq
+    · simp only [beq_iff_eq] at heq
+      subst heq
       simp only [Nat.sub_self, List.getElem_cons_zero]
       have hj1 : 0 + 1 < (lo :: hi :: tail).length := by simp
       simp only [hj1, ↓reduceDIte, List.getElem_cons_succ, List.getElem_cons_zero]
@@ -573,7 +643,8 @@ private theorem checkBoundsNoQuanta_at (tailHi : BitVec 16) :
           have hidx : t - (base + 2) + 2 + 1 = (t - (base + 2) + 1) + 2 := by omega
           simpa [hidx] using ih
         · have h1' : ¬ t - (base + 2) + 2 + 1 < (lo :: hi :: tail).length := by omega
-          simp only [h1, h1', ↓reduceDIte] at ih ⊢; exact ih
+          simp only [h1, h1', ↓reduceDIte] at ih ⊢
+          exact ih
       · simp only [h32, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hv hchk
         have hle := isValidHalfAux_le hv
         have ih := checkBoundsNoQuanta_at tailHi (base + 1) (hi :: tail) t hv hchk.2
@@ -581,11 +652,16 @@ private theorem checkBoundsNoQuanta_at (tailHi : BitVec 16) :
         dsimp only at ih ⊢
         simp only [hsub, List.getElem_cons_succ]
         by_cases h1 : t - (base + 1) + 1 < (hi :: tail).length
-        · have h1' : t - (base + 1) + 1 + 1 < (lo :: hi :: tail).length := by simp at h1 ⊢; omega
+        · have h1' : t - (base + 1) + 1 + 1 < (lo :: hi :: tail).length := by
+            simp at h1 ⊢
+            omega
           simp only [h1, h1', ↓reduceDIte] at ih ⊢
           simpa [List.getElem_cons_succ] using ih
-        · have h1' : ¬ t - (base + 1) + 1 + 1 < (lo :: hi :: tail).length := by simp at h1 ⊢; omega
-          simp only [h1, h1', ↓reduceDIte] at ih ⊢; exact ih
+        · have h1' : ¬ t - (base + 1) + 1 + 1 < (lo :: hi :: tail).length := by
+            simp at h1 ⊢
+            omega
+          simp only [h1, h1', ↓reduceDIte] at ih ⊢
+          exact ih
 
 theorem checkBoundsBranchSafe_at :
     ∀ (base : Nat) (hs : List (BitVec 16)) (t : Nat)
@@ -593,7 +669,9 @@ theorem checkBoundsBranchSafe_at :
       checkBoundsBranchSafe base hs = true →
       ∀ (hj1 : t - base + 1 < hs.length),
       let j := t - base
-      have hj : j < hs.length := by have := isValidHalfAux_le hv; omega
+      have hj : j < hs.length := by
+        have := isValidHalfAux_le hv
+        omega
       let lo := hs[j]'hj
       let hi := hs[j + 1]'hj1
       let w32 : BitVec 32 := (hi ++ lo).cast (by decide)
@@ -611,13 +689,16 @@ theorem checkBoundsBranchSafe_at :
         | _ => True
   | _, [], _, hv, _ => by simp [isValidHalfAux] at hv
   | base, [lo], t, hv, _ => by
-    simp only [isValidHalfAux, beq_iff_eq] at hv; subst hv
-    intro h1; simp at h1
+    simp only [isValidHalfAux, beq_iff_eq] at hv
+    subst hv
+    intro h1
+    simp at h1
   | base, lo :: hi :: tail, t, hv, hchk => by
     unfold isValidHalfAux at hv
     unfold checkBoundsBranchSafe at hchk
     by_cases heq : (base == t) = true
-    · simp only [beq_iff_eq] at heq; subst heq
+    · simp only [beq_iff_eq] at heq
+      subst heq
       simp only [Nat.sub_self, List.getElem_cons_zero, List.getElem_cons_succ,
         Bool.and_eq_true] at hchk ⊢
       intro _
@@ -645,7 +726,9 @@ theorem checkBoundsBranchSafe_at :
         have ih := checkBoundsBranchSafe_at (base + 2) tail t hv hchk.2
         intro hlt
         have hsub : t - base = (t - (base + 2)) + 2 := by omega
-        have hlt' : t - (base + 2) + 1 < tail.length := by simp at hlt; omega
+        have hlt' : t - (base + 2) + 1 < tail.length := by
+          simp at hlt
+          omega
         have ih' := ih hlt'
         have hget0 : (lo :: hi :: tail)[t - base]'(by simp; omega) =
             tail[t - (base + 2)]'(by omega) := by simp [hsub]
@@ -654,13 +737,16 @@ theorem checkBoundsBranchSafe_at :
           have : t - base + 1 = (t - (base + 2) + 1) + 2 := by omega
           simp [this]
         dsimp only at ih' ⊢
-        rw [hget0, hget1]; exact ih'
+        rw [hget0, hget1]
+        exact ih'
       · simp only [h32, Bool.false_eq_true, ↓reduceIte] at hv hchk
         have hle := isValidHalfAux_le hv
         have ih := checkBoundsBranchSafe_at (base + 1) (hi :: tail) t hv hchk.2
         intro hlt
         have hsub : t - base = (t - (base + 1)) + 1 := by omega
-        have hlt' : t - (base + 1) + 1 < (hi :: tail).length := by simp at hlt ⊢; omega
+        have hlt' : t - (base + 1) + 1 < (hi :: tail).length := by
+          simp at hlt ⊢
+          omega
         have ih' := ih hlt'
         have hget0 :
           (lo :: hi :: tail)[t - base]'(by simp only [List.length_cons] at hle ⊢; omega) =
@@ -671,7 +757,8 @@ theorem checkBoundsBranchSafe_at :
           have : t - base + 1 = (t - (base + 1) + 1) + 1 := by omega
           simp [this]
         dsimp only at ih' ⊢
-        rw [hget0, hget1]; exact ih'
+        rw [hget0, hget1]
+        exact ih'
 
 theorem noQuantaRdWord_of_check {m : BitVec 32} (h : checkNoQuantaWord m = true) :
     NoQuantaRdWord m := by
@@ -689,7 +776,8 @@ theorem bioReadWord32_imem_word {sh : BioSharedState} (him : XyzzKgImemLoaded sh
   unfold bioReadWord32
   rw [routeAddr_local_lt sh.filter hlt]
   have hidx : ((a &&& ~~~3#32).extractLsb' 2 10) = BitVec.ofNat 10 (a.toNat / 4) := by
-    apply BitVec.eq_of_toNat_eq; wnf_omega
+    apply BitVec.eq_of_toNat_eq
+    wnf_omega
   rw [hidx]
   exact him (a.toNat / 4)
     (by change a.toNat / 4 < xyzzKgImemWords.length; rw [xyzzKgImemWords_length]; exact ha)
@@ -703,7 +791,8 @@ theorem noQuantaRdAt_of_valid {sh : BioSharedState} (him : XyzzKgImemLoaded sh.i
     hv xyzzKg_boundsNoQuanta_ok
   have hpcEq : 2 * (pc.toNat / 2) = pc.toNat := by omega
   have hev0 : pc.getLsbD 0 = false := by
-    simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not]; omega
+    simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not]
+    omega
   have hb1 : pc.getLsbD 1 = decide ((pc.toNat / 2) % 2 = 1) := by
     simp [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq]
   obtain ⟨hh, hw4⟩ := bioFetch_eq_readU_of_imem him hev0
@@ -734,7 +823,8 @@ theorem noQuantaRdAt_of_valid {sh : BioSharedState} (him : XyzzKgImemLoaded sh.i
     by_cases h4 : pc.toNat + 4 ≤ xyzzKgTextImg.size
     · have hlt1 : pc.toNat / 2 + 1 < 1390 := by omega
       have hltLen : pc.toNat / 2 + 1 < p256_1core_xyzz_kg.textHalfwords.length := by
-        rw [textHalfs_length]; exact hlt1
+        rw [textHalfs_length]
+        exact hlt1
       simp only [hltLen, ↓reduceDIte] at hchk
       have hhiAt : p256_1core_xyzz_kg.textHalfwords[pc.toNat / 2 + 1]'hltLen =
           textHalfAt (pc.toNat / 2 + 1) := by simp [textHalfAt, hltLen]
@@ -745,7 +835,8 @@ theorem noQuantaRdAt_of_valid {sh : BioSharedState} (him : XyzzKgImemLoaded sh.i
       exact noQuantaRdWord_of_check hchk
     · have hpc2778 : pc = 2778#32 := BitVec.eq_of_toNat_eq (by simp; omega)
       have hnotLt : ¬ pc.toNat / 2 + 1 < p256_1core_xyzz_kg.textHalfwords.length := by
-        rw [textHalfs_length]; omega
+        rw [textHalfs_length]
+        omega
       simp only [hnotLt, ↓reduceDIte] at hchk
       have hw : bioFetchWord32 0 sh pc = (0x2551#16 ++
         textHalfAt (pc.toNat / 2)).cast (by decide) := by
@@ -756,7 +847,8 @@ theorem noQuantaRdAt_of_valid {sh : BioSharedState} (him : XyzzKgImemLoaded sh.i
           unfold bioReadHalf
           rw [bioReadWord32_imem_word him (a := 2780#32) (by decide)]
           simpa using xyzzKg_constN0_lo16
-        rw [hlo2, hhi2]; rfl
+        rw [hlo2, hhi2]
+        rfl
       rw [hw]
       exact noQuantaRdWord_of_check hchk
 
@@ -790,7 +882,10 @@ private theorem textHalfs_getLast_not32 :
       (x.extractLsb' 0 2 == 3#2) = false := by
   have hlast : p256_1core_xyzz_kg.textHalfwords.getLast? = some 0x8382#16 := by
     decide +kernel
-  intro x hx; rw [hlast] at hx; cases hx; decide
+  intro x hx
+  rw [hlast] at hx
+  cases hx
+  decide
 
 theorem noQuantaRdAt_next_of_valid {sh : BioSharedState} (him : XyzzKgImemLoaded sh.imems)
     {pc : BitVec 32} {d : DecodedBioInstr}
@@ -808,7 +903,8 @@ theorem noQuantaRdAt_next_of_valid {sh : BioSharedState} (him : XyzzKgImemLoaded
   have hszEq : d.size = 2 * (if (textHalfAt (pc.toNat / 2)).extractLsb' 0 2 == 3#2 then 2 else 1) :=
     by
     have hev0 : pc.getLsbD 0 = false := by
-      simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not]; omega
+      simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not]
+      omega
     have hmask : pc &&& ~~~1#32 = pc := by wnf_omega
     rw [hmask] at hdec
     obtain ⟨hh, _⟩ := bioFetch_eq_readU_of_imem him hev0
@@ -820,29 +916,48 @@ theorem noQuantaRdAt_next_of_valid {sh : BioSharedState} (him : XyzzKgImemLoaded
     by_cases h32 : ((textHalfAt (pc.toNat / 2)).extractLsb' 0 2 == 3#2) = true
     · simp only [h32, ↓reduceIte] at hdec ⊢
       cases hd32 : decode32 .RV32 (bioFetchWord32 0 sh pc) with
-      | none => rw [hd32] at hdec; cases hdec
-      | some ins => rw [hd32] at hdec; dsimp only at hdec; split at hdec <;> cases hdec; rfl
+      | none =>
+        rw [hd32] at hdec
+        cases hdec
+      | some ins =>
+        rw [hd32] at hdec
+        dsimp only at hdec
+        split at hdec <;> cases hdec
+        rfl
     · simp only [h32, Bool.false_eq_true, ↓reduceIte] at hdec ⊢
       cases hd16 : decode16 .RV32 (textHalfAt (pc.toNat / 2)) with
-      | none => rw [hd16] at hdec; cases hdec
-      | some ins => rw [hd16] at hdec; dsimp only at hdec; split at hdec <;> cases hdec; rfl
+      | none =>
+        rw [hd16] at hdec
+        cases hdec
+      | some ins =>
+        rw [hd16] at hdec
+        dsimp only at hdec
+        split at hdec <;> cases hdec
+        rfl
   dsimp only [Nat.sub_zero, Nat.zero_add] at hstep
   rw [hloAt, textHalfs_length] at hstep
   rcases hstep with hEnd | hValidNext
   · have hEq2780 : pc + BitVec.ofNat 32 d.size = 2780#32 := by
-      apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-    rw [hEq2780]; exact noQuantaRdAt_2780 him
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
+    rw [hEq2780]
+    exact noQuantaRdAt_2780 him
   · have hle := isValidHalfAux_le hValidNext
     rw [textHalfs_length] at hle
     have hnextLt : (pc + BitVec.ofNat 32 d.size).toNat < 2780 := by
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
     have hnextEv : (pc + BitVec.ofNat 32 d.size).toNat % 2 = 0 := by
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
     have hnextDiv : (pc + BitVec.ofNat 32 d.size).toNat / 2 =
         pc.toNat / 2 + if (textHalfAt (pc.toNat / 2)).extractLsb' 0 2 == 3#2 then 2 else 1 := by
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
     have hvNext : isValidHalf ((pc + BitVec.ofNat 32 d.size).toNat / 2) = true := by
-      rw [hnextDiv]; exact hValidNext
+      rw [hnextDiv]
+      exact hValidNext
     exact noQuantaRdAt_of_valid him hnextLt hnextEv hvNext
 
 end

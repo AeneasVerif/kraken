@@ -57,7 +57,8 @@ private theorem bioCoreGpioIrrel_pure {c : BioCoreState} {sh : BioSharedState} {
     BioCoreGpioIrrel 0 c sh := by
   have hwf := isPureRv32eScratchBioInstr_implies_wellFormed hpure
   have hop : opUsesOnlyRv32eScratchRegs d.instr.op = true := ((Bool.and_eq_true _ _).mp hpure).2
-  unfold opUsesOnlyRv32eScratchRegs at hop; simp only [Bool.and_eq_true] at hop
+  unfold opUsesOnlyRv32eScratchRegs at hop
+  simp only [Bool.and_eq_true] at hop
   intro env g
   dsimp only
   rw [stepCore_eq_clean_of_wellFormed 0 c sh env hnt hnp hdec hwf,
@@ -119,7 +120,9 @@ private theorem bioCoreGpioIrrel_pure {c : BioCoreState} {sh : BioSharedState} {
       | none =>
         have hng := isRv32eScratch_not_gpio hop.1.1
         cases rd <;> first | rfl | grind
-      | some _ => dsimp only; split <;> rfl
+      | some _ =>
+        dsimp only
+        split <;> rfl
 
 private theorem checkPcPure_sound {sh : BioSharedState} (him : XyzzKgImemLoaded sh.imems)
     {pc : BitVec 32} (hpcLt : pc.toNat < 2780) (hpcEv : pc.toNat % 2 = 0)
@@ -137,7 +140,9 @@ private theorem checkPcPure_sound {sh : BioSharedState} (him : XyzzKgImemLoaded 
   cases hdec : bioDecode (readU16LE xyzzKgTextImg pc.toNat)
       (if pc.toNat + 4 ≤ xyzzKgTextImg.size then readU32LE xyzzKgTextImg pc.toNat
        else 0#16 ++ readU16LE xyzzKgTextImg pc.toNat) with
-  | none => rw [hdec] at hp; cases hp
+  | none =>
+    rw [hdec] at hp
+    cases hp
   | some d =>
     rw [hdec] at hp
     have hpcEq : BitVec.ofNat 32 pc.toNat = pc := BitVec.eq_of_toNat_eq (by simp)
@@ -159,12 +164,16 @@ private theorem checkPcPure_sound {sh : BioSharedState} (him : XyzzKgImemLoaded 
           rw [hlo, textHalf1389_not32] at hdec
           simp only [Bool.false_eq_true, ↓reduceIte] at hdec
           cases hd16 : decode16 .RV32 (textHalfAt 1389) with
-          | none => rw [hd16] at hdec; cases hdec
+          | none =>
+            rw [hd16] at hdec
+            cases hdec
           | some ins =>
-            rw [hd16] at hdec; dsimp only at hdec
+            rw [hd16] at hdec
+            dsimp only at hdec
             split at hdec
             · cases hdec
-            · cases hdec; cases h4
+            · cases hdec
+              cases h4
     exact ⟨d, hdec', hp, hszOk⟩
 
 private noncomputable def effectsStackStores : Kraken.RISCV.Effects 32 → Prop
@@ -182,7 +191,9 @@ private theorem evalBioEffects_stackStores (s : BioSharedState) (eff : Kraken.RI
     (he : evalBioEffects 0 s eff = some (st', sh')) :
     sh'.extMem = s.extMem ∧ XyzzKgImemLoaded sh'.imems := by
   induction eff generalizing s with
-  | done _ => cases he; exact ⟨rfl, him⟩
+  | done _ =>
+    cases he
+    exact ⟨rfl, him⟩
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact ih () s hloc him he
   | nonmem_load _ _ _ _ ih => exact ih _ _ s (hloc _ _) him he
@@ -207,7 +218,8 @@ private theorem checkLeakValidPure_store {L : LeakTrace 32}
   | nil => cases hm
   | cons e rest ih =>
     rcases List.mem_cons.mp hm with rfl | hrest
-    · simp only [checkLeakValidPure, Bool.and_eq_true, decide_eq_true_eq] at h; exact h.1
+    · simp only [checkLeakValidPure, Bool.and_eq_true, decide_eq_true_eq] at h
+      exact h.1
     · cases e <;> simp only [checkLeakValidPure, Bool.and_eq_true] at h
       all_goals exact ih (by first | exact h.2 | exact h) hrest
 
@@ -240,7 +252,8 @@ private theorem storeAddr_of_checkLeak_step
     by_cases h16 : r.toNat < 16
     · have : readBioReg 0 core sh env r = core.regs.get r := by
         cases r <;> first | rfl | exact absurd h16 (by decide)
-      rw [this]; exact (hrel.regsEq r h16).symm
+      rw [this]
+      exact (hrel.regsEq r h16).symm
     · cases r with
       | x26 => exact hrel.x26Eq.symm
       | x27 => exact hrel.x27Eq.symm
@@ -250,52 +263,72 @@ private theorem storeAddr_of_checkLeak_step
       (if dst.base.toNat ≥ 16 then rf.set dst.base (readBioReg 0 core sh env dst.base) else rf).get
         dst.base = ks.data.regs.get dst.base := by
     by_cases h16' : dst.base.toNat ≥ 16
-    · have hne0 : dst.base ≠ .x0 := fun h => by rw [h] at h16'; exact absurd h16' (by decide)
+    · have hne0 : dst.base ≠ .x0 := fun h => by
+        rw [h] at h16'
+        exact absurd h16' (by decide)
       rw [ite_eq_left h16', RegFile.get_set_same _ hne0, hRead dst.base hbaseSc]
-    · rw [ite_eq_right h16']; exact hlt (by omega)
+    · rw [ite_eq_right h16']
+      exact hlt (by omega)
   have hBaseEq : (archEvalRegs 0 core sh env d.instr.op).get dst.base =
       ks.data.regs.get dst.base := by
     have hsrc : opSrcRegs d.instr.op = (some dst.base, some rs2) := by
       rcases hstore with h | h | h <;> simp [h, opSrcRegs]
-    unfold archEvalRegs; rw [hsrc]; dsimp only
+    unfold archEvalRegs
+    rw [hsrc]
+    dsimp only
     have hlt0 : dst.base.toNat < 16 →
         core.regs.toRegFile.get dst.base = ks.data.regs.get dst.base :=
       fun h => by rw [BioRegs.toRegFile_get_lt16 _ h, (hrel.regsEq dst.base h).symm]
     by_cases heq : rs2 = dst.base
     · subst heq
       by_cases h16 : dst.base.toNat ≥ 16
-      · have hne0 : dst.base ≠ .x0 := fun h => by rw [h] at h16; exact absurd h16 (by decide)
+      · have hne0 : dst.base ≠ .x0 := fun h => by
+          rw [h] at h16
+          exact absurd h16 (by decide)
         rw [ite_eq_left h16, RegFile.get_set_same _ hne0, hRead dst.base hbaseSc]
-      · rw [ite_eq_right h16, ite_eq_right h16]; exact hlt0 (by omega)
+      · rw [ite_eq_right h16, ite_eq_right h16]
+        exact hlt0 (by omega)
     · by_cases h2 : rs2.toNat ≥ 16
-      · rw [ite_eq_left h2, RegFile.get_set_of_ne _ heq]; exact hSetBase _ hlt0
-      · rw [ite_eq_right h2]; exact hSetBase _ hlt0
-  have hpcAl : core.pc &&& ~~~1#32 = core.pc := by have := hrel.pcEven; wnf_omega
+      · rw [ite_eq_left h2, RegFile.get_set_of_ne _ heq]
+        exact hSetBase _ hlt0
+      · rw [ite_eq_right h2]
+        exact hSetBase _ hlt0
+  have hpcAl : core.pc &&& ~~~1#32 = core.pc := by
+    have := hrel.pcEven
+    wnf_omega
   have hpcSW : ks.pc.toBitVec.setWidth 32 = core.pc := by
-    rw [hrel.pcEq, Int64.toBitVec_ofBitVec]; wnf_omega
+    rw [hrel.pcEq, Int64.toBitVec_ofBitVec]
+    wnf_omega
   have hNextEq : (((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32) =
       (ks.pc.toBitVec.setWidth 32) + BitVec.ofNat 32 d.size := by
     rw [hpcAl, hpcSW]
     have hev : (core.pc + BitVec.ofNat 32 d.size).getLsbD 0 = false := by
       have := hrel.pcEven
       rcases hszEven with h2 | h4
-      · rw [h2]; wnf_bv
-      · rw [h4]; wnf_bv
+      · rw [h2]
+        wnf_bv
+      · rw [h4]
+        wnf_bv
     wnf_omega
   let rngK : Std.Rco Int64 :=
     ⟨ks.pc, Int64.ofBitVec (((ks.pc.toBitVec.setWidth 32) + BitVec.ofNat 32 d.size).zeroExtend 64)⟩
   have hRangeEq : (⟨Int64.ofBitVec ((core.pc &&& ~~~1#32).zeroExtend 64),
       Int64.ofBitVec ((((core.pc &&& ~~~1#32) +
         BitVec.ofNat 32 d.size) &&& ~~~1#32).zeroExtend 64)⟩ : Std.Rco Int64) = rngK := by
-    dsimp only [rngK]; rw [hNextEq, hpcAl, ← hrel.pcEq]
-  unfold byteStepDelta at hstk; rw [hfd] at hstk; dsimp only at hstk
+    dsimp only [rngK]
+    rw [hNextEq, hpcAl, ← hrel.pcEq]
+  unfold byteStepDelta at hstk
+  rw [hfd] at hstk
+  dsimp only at hstk
   have hEvalEq : dst.eval (archEvalRegs 0 core sh env d.instr.op)
       ⟨Int64.ofBitVec ((core.pc &&& ~~~1#32).zeroExtend 64),
        Int64.ofBitVec ((((core.pc &&& ~~~1#32) +
          BitVec.ofNat 32 d.size) &&& ~~~1#32).zeroExtend 64)⟩ =
       dst.eval ks.data.regs rngK := by
-    unfold MemExpr.eval; rw [hBaseEq, hRangeEq]
-  dsimp only; rw [hEvalEq]
+    unfold MemExpr.eval
+    rw [hBaseEq, hRangeEq]
+  dsimp only
+  rw [hEvalEq]
   rcases hstore with hop | hop | hop
   · exact checkLeakValidPure_store (mw := .W8) hstk
       (by rw [hop]; simp [Operation.leakEvents, Operation.ctClass, rngK])
@@ -313,7 +346,8 @@ private theorem bioCoreEnvIrrel_pure {c : BioCoreState} {sh : BioSharedState} {d
     stepCore 0 c sh e₁ = stepCore 0 c sh e₂ := by
   have hwf := isPureRv32eScratchBioInstr_implies_wellFormed hpure
   have hop : opUsesOnlyRv32eScratchRegs d.instr.op = true := ((Bool.and_eq_true _ _).mp hpure).2
-  unfold opUsesOnlyRv32eScratchRegs at hop; simp only [Bool.and_eq_true] at hop
+  unfold opUsesOnlyRv32eScratchRegs at hop
+  simp only [Bool.and_eq_true] at hop
   rw [stepCore_eq_clean_of_wellFormed 0 c sh e₁ hnt hnp hdec hwf,
       stepCore_eq_clean_of_wellFormed 0 c sh e₂ hnt hnp hdec hwf]
   have hRd : ∀ r : Reg, isRv32eScratchReg r = true →
@@ -330,7 +364,8 @@ private theorem bioCoreEnvIrrel_pure {c : BioCoreState} {sh : BioSharedState} {d
   cases checkArchReadBlock c sh d.instr.op with
   | some _ => rfl
   | none =>
-    dsimp only; rw [hEval]
+    dsimp only
+    rw [hEval]
     cases execBioDatapathOp 0 (popMaskedFifos sh (archFifoRdMask d.instr.op))
         (archEvalRegs 0 c sh e₂ d.instr.op) (c.pc &&& ~~~1#32) d.instr.op d.size
         (opArchRd d.instr.op) with
@@ -370,10 +405,13 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
       XyzzKgImemLoaded (stepCore 0 core sh env).2.1.imems ∧
       StepPrecondStream 0 core sh env := by
   letI : Kraken.Labels := ⟨fun _ => none⟩
-  have hpcAl : core.pc &&& ~~~1#32 = core.pc := by have := hrel.pcEven; wnf_omega
+  have hpcAl : core.pc &&& ~~~1#32 = core.pc := by
+    have := hrel.pcEven
+    wnf_omega
   have hpcEvNat : core.pc.toNat % 2 = 0 := by
     have := hrel.pcEven
-    simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at this; omega
+    simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at this
+    omega
   have hwf := isPureRv32eScratchBioInstr_implies_wellFormed hpure
   have href := bioWellFormedInstr_implies_refinable hwf
   have hsup := (bioDecode_spec hdec).1
@@ -381,17 +419,21 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
   obtain ⟨sz, ins, hfd, _, _⟩ := fetchDecode_some_of_byteStepRel_inImage hin hr0
   have hfd' : fetchDecode Config.rv32imc img 0#32 ks.pc = some (d.size, d.instr) := by
     have hMatch : sz = d.size ∧ ins = d.instr := by
-      have hpcNat : ks.pc.toUInt64.toNat = core.pc.toNat := by rw [hrel.pcEq]; wnf_omega
+      have hpcNat : ks.pc.toUInt64.toNat = core.pc.toNat := by
+        rw [hrel.pcEq]
+        wnf_omega
       have hdec0 : bioDecode (bioFetchHalf 0 sh core.pc) (bioFetchWord32 0 sh core.pc) = some d :=
         by
         rwa [hpcAl] at hdec
       unfold fetchDecode at hfd
       rw [ite_eq_left hin] at hfd
       have halMod : ks.pc.toUInt64.toNat % Config.rv32imc.ialign = 0 := by
-        rw [hpcNat]; exact hpcEvNat
+        rw [hpcNat]
+        exact hpcEvNat
       rw [ite_eq_left halMod] at hfd
       have hsub0 : ks.pc.toUInt64.toNat - (0#32 : BitVec 32).toNat = core.pc.toNat := by
-        rw [hpcNat]; simp
+        rw [hpcNat]
+        simp
       rw [hsub0] at hfd
       dsimp only at hfd
       subst himg
@@ -407,32 +449,48 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
             unfold bioDecode at hdec0
             simp only [h32, ↓reduceIte] at hdec0
             cases hd32 : decode32 .RV32 (readU32LE xyzzKgTextImg core.pc.toNat) with
-            | none => rw [hd32] at hfd; cases hfd
+            | none =>
+              rw [hd32] at hfd
+              cases hfd
             | some ins0 =>
-              rw [hd32] at hfd hdec0; dsimp only at hfd hdec0; cases hfd
+              rw [hd32] at hfd hdec0
+              dsimp only at hfd hdec0
+              cases hfd
               cases hs0 : isBioSupportedOp ins.op with
-              | false => rw [hs0] at hdec0; simp at hdec0
+              | false =>
+                rw [hs0] at hdec0
+                simp at hdec0
               | true =>
                 rw [hs0] at hdec0
                 simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
                   Option.some.injEq] at hdec0
-                subst hdec0; exact ⟨rfl, rfl⟩
-          · rw [ite_eq_right h4] at hfd; cases hfd
+                subst hdec0
+                exact ⟨rfl, rfl⟩
+          · rw [ite_eq_right h4] at hfd
+            cases hfd
         · rw [ite_eq_right h32] at hfd
           rw [hloFn h2] at hdec0
           unfold bioDecode at hdec0
           simp only [h32, Bool.false_eq_true, ↓reduceIte] at hdec0
           cases hd16 : decode16 .RV32 (readU16LE xyzzKgTextImg core.pc.toNat) with
-          | none => rw [hd16] at hfd; cases hfd
+          | none =>
+            rw [hd16] at hfd
+            cases hfd
           | some ins0 =>
-            rw [hd16] at hfd hdec0; dsimp only at hfd hdec0; cases hfd
+            rw [hd16] at hfd hdec0
+            dsimp only at hfd hdec0
+            cases hfd
             cases hs0 : isBioSupportedOp ins.op with
-            | false => rw [hs0] at hdec0; simp at hdec0
+            | false =>
+              rw [hs0] at hdec0
+              simp at hdec0
             | true =>
               rw [hs0] at hdec0
               simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hdec0
-              subst hdec0; exact ⟨rfl, rfl⟩
-      · rw [ite_eq_right h2] at hfd; cases hfd
+              subst hdec0
+              exact ⟨rfl, rfl⟩
+      · rw [ite_eq_right h2] at hfd
+        cases hfd
     rcases hMatch with ⟨h1, h2⟩
     exact h1 ▸ h2 ▸ hfd
   subst himg
@@ -471,28 +529,37 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
             effectsStackStores
               (MachineData.store { regs := rf, dmem := ∅, csrs := {} } addr v ret) := by
           intro rf mw addr v ret hlo hhi hret
-          unfold MachineData.store; split
+          unfold MachineData.store
+          split
           · exact trivial
-          · unfold Kraken.require_access; dsimp only; split
+          · unfold Kraken.require_access
+            dsimp only
+            split
             all_goals cases Mem.loadInt (∅ : Mem 32) _ _ with
               | some _ => exact hret _
               | none => exact ⟨hlo, hhi, fun _ => hret _⟩
-        unfold execBioDatapathOp at hdp; dsimp only at hdp
+        unfold execBioDatapathOp at hdp
+        dsimp only at hdp
         cases heff : evalBioEffects 0 (popMaskedFifos sh (archFifoRdMask d.instr.op)) _ with
         | some res =>
-          rcases res with ⟨st', sh'⟩; rw [heff] at hdp; cases hdp
+          rcases res with ⟨st', sh'⟩
+          rw [heff] at hdp
+          cases hdp
           refine evalBioEffects_stackStores _ _ ?_ hPop.2 heff
           cases hop : d.instr.op with
           | SB rs2 dst | SH rs2 dst | SW rs2 dst =>
             have ⟨hlo, hhi⟩ := hStoreBnd rs2 dst env (by simp [hop])
-            rw [hop] at hlo hhi; dsimp only [Operation.interp, Config.bits, Xlen.bits]
+            rw [hop] at hlo hhi
+            dsimp only [Operation.interp, Config.bits, Xlen.bits]
             exact hStoreEff hlo hhi (fun _ => trivial)
           | LB _ _ | LBU _ _ | LH _ _ | LHU _ _ | LW _ _ =>
             unfold Operation.interp MachineData.load
             dsimp only [MemWidth.bytes, MemWidth.bits, Config.bits, Xlen.bits]
             split
             · exact trivial
-            · unfold Kraken.require_access; dsimp only; split
+            · unfold Kraken.require_access
+              dsimp only
+              split
               all_goals cases Mem.loadInt (∅ : Mem 32) _ _ <;>
                 first | exact trivial | (intro _ _; exact trivial)
           | LUI _ _ | AUIPC _ _ | JAL _ _ | JALR _ _ _ | BEQ _ _ _ | BNE _ _ _ | BLT _ _ _
@@ -501,10 +568,13 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
           | ADD _ _ _ | SUB _ _ _ | SLL _ _ _ | SLT _ _ _ | SLTU _ _ _ | XOR _ _ _ | SRL _ _ _
           | SRA _ _ _ | OR _ _ _ | AND _ _ _ | MUL _ _ _ | MULH _ _ _ | MULHSU _ _ _
           | MULHU _ _ _ | FENCE _ _ =>
-            unfold Operation.interp; dsimp only [Config.bits, Xlen.bits]
+            unfold Operation.interp
+            dsimp only [Config.bits, Xlen.bits]
             repeat split
             all_goals exact trivial
-          | _ => rw [hop] at hsup; cases hsup
+          | _ =>
+            rw [hop] at hsup
+            cases hsup
         | none =>
           rw [heff] at hdp
           cases hop : d.instr.op with
@@ -517,7 +587,8 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
             try unfold bioWriteWord32
             exact hWrOk _ _ _ _ hlo hhi hPop.1 hPop.2
           | _ =>
-            rw [hop] at hdp; simp only [execMisalignedFallback] at hdp
+            rw [hop] at hdp
+            simp only [execMisalignedFallback] at hdp
             cases hdp <;> exact hPop
       cases hdp : execBioDatapathOp 0 (popMaskedFifos sh (archFifoRdMask d.instr.op))
           (archEvalRegs 0 core sh env d.instr.op) (core.pc &&& ~~~1#32) d.instr.op d.size
@@ -528,17 +599,24 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
         have ⟨hE, hI⟩ := hM np wb shM hdp
         cases opArchRd d.instr.op <;> cases wb <;> try exact ⟨hE, hI⟩
         rename_i rd wdata
-        dsimp only; cases checkWriteBlock shM env rd with
+        dsimp only
+        cases checkWriteBlock shM env rd with
         | none =>
           dsimp only
           have ⟨hdE, hdI⟩ := hDev core shM rd wdata
           exact ⟨hdE.trans hE, hdI ▸ hI⟩
-        | some _ => dsimp only; split <;> first | exact ⟨hE, hI⟩ | exact ⟨rfl, him⟩
+        | some _ =>
+          dsimp only
+          split <;> first | exact ⟨hE, hI⟩ | exact ⟨rfl, him⟩
   refine ⟨hImAndExt.1, hImAndExt.2, ?_⟩
   have hpcLt : core.pc.toNat < 2780 := by
-    have := hin.2.2; rw [xyzzKgTextImg_size] at this
-    have hpcNat : ks.pc.toUInt64.toNat = core.pc.toNat := by rw [hrel.pcEq]; wnf_omega
-    simp only [BitVec.toNat_ofNat] at this; omega
+    have := hin.2.2
+    rw [xyzzKgTextImg_size] at this
+    have hpcNat : ks.pc.toUInt64.toNat = core.pc.toNat := by
+      rw [hrel.pcEq]
+      wnf_omega
+    simp only [BitVec.toNat_ofNat] at this
+    omega
   have hNqrNext := noQuantaRdAt_next_of_valid him hpcLt hpcEvNat hv hdec
   have hdec0 : bioDecode (bioFetchHalf 0 sh core.pc) (bioFetchWord32 0 sh core.pc) = some d := by
     rwa [hpcAl] at hdec
@@ -551,7 +629,8 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
       have hsrc : opSrcRegs d.instr.op = (some rs1, some rs2) := by
         cases k <;> rw [hop] <;> rfl
       have hpm := hsp.2.1
-      unfold portsMatchArchSrc at hpm; rw [hsrc] at hpm
+      unfold portsMatchArchSrc at hpm
+      rw [hsrc] at hpm
       unfold buildKrakenEvalRegs archEvalRegs
       rw [hsrc, (hpm.1 rs1 rfl).1, (hpm.2.1 rs2 rfl).1]
     have ⟨hlo, hhi⟩ : 0x0efc ≤ ((buildKrakenEvalRegs 0 core sh env d).get rs1 +
@@ -563,11 +642,14 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
         (by cases k <;> simp [PicoStoreKind.toOp, hop])
       simpa [MemExpr.eval, ConstExpr.interp!] using hB
     have hN0 : (core.pc + BitVec.ofNat 32 d.size).toNat < 0x0efc := by
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
     have hN2 : (core.pc + BitVec.ofNat 32 d.size + 2#32).toNat < 0x0efc := by
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
     have hN4 : (core.pc + BitVec.ofNat 32 d.size + 4#32).toNat < 0x0efc := by
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
     cases k <;> dsimp only [bioWriteByte, bioWriteHalf, bioWriteWord32]
     all_goals
       exact ⟨(bioWriteMasked_preserves_imem_and_ext _ _ _ _ hlo hhi).2.2 _ hN0,
@@ -590,16 +672,20 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
         rw [show 2 * 1389 = core.pc.toNat by omega] at h1
         rw [hh (by omega), h1] at hdec0
         have hd1389 : d.instr.op = .JALR .x0 .x7 (.int64 0) := by
-          unfold bioDecode at hdec0; rw [textHalf1389_not32] at hdec0
+          unfold bioDecode at hdec0
+          rw [textHalf1389_not32] at hdec0
           simp only [Bool.false_eq_true, ↓reduceIte] at hdec0
           have h16 : decode16 .RV32 (textHalfAt 1389) = some ⟨.JALR .x0 .x7 (.int64 0)⟩ := by
             decide +kernel
-          rw [h16] at hdec0; dsimp only at hdec0
+          rw [h16] at hdec0
+          dsimp only at hdec0
           have hsup1 : (!isBioSupportedOp (.JALR .x0 .x7 (.int64 0))) = false := rfl
-          rw [hsup1] at hdec0; simp only [Bool.false_eq_true, ↓reduceIte,
+          rw [hsup1] at hdec0
+          simp only [Bool.false_eq_true, ↓reduceIte,
             Option.some.injEq] at hdec0
           rw [← hdec0]
-        rw [hd1389] at hop; cases k <;> cases hop
+        rw [hd1389] at hop
+        cases k <;> cases hop
     have hbr := checkBoundsBranchSafe_at 0 p256_1core_xyzz_kg.textHalfwords (core.pc.toNat / 2)
       hv xyzzKg_boundsBranchSafe_ok hnotLast
     have hloAt : p256_1core_xyzz_kg.textHalfwords[core.pc.toNat / 2]'(by
@@ -615,7 +701,9 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
         some d := by
       obtain ⟨hh, hw4⟩ := bioFetch_eq_readU_of_imem him hrel.pcEven
       have hsz := xyzzKgTextImg_size
-      have h4 : core.pc.toNat / 2 + 1 < 1390 := by rw [textHalfs_length] at hnotLast; exact hnotLast
+      have h4 : core.pc.toNat / 2 + 1 < 1390 := by
+        rw [textHalfs_length] at hnotLast
+        exact hnotLast
       have hdec0 : bioDecode (bioFetchHalf 0 sh core.pc) (bioFetchWord32 0 sh core.pc) = some d :=
         by
         rwa [hpcAl] at hdec
@@ -639,7 +727,8 @@ private theorem stepCore_pure_imem_pre {img : ByteArray}
       omega
     have hnextDiv : (core.pc + BitVec.ofNat 32 d.size).toNat / 4 = (core.pc.toNat + d.size) / 4 :=
       by
-      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+      omega
     have hnextLt959 : (core.pc + BitVec.ofNat 32 d.size).toNat / 4 < 959 := by omega
     rw [bioReadWord32_imem_word him hnextLt959]
     have hget : xyzzKgImemWords[(core.pc.toNat + d.size) / 4]?.getD 0#32 =
@@ -725,30 +814,42 @@ private theorem pure_ct_to_xyzzExec_aux {img : ByteArray}
       rw [hlk, List.append_assoc] at hLkSf
       have hLsplit : L = Δ ++ Ls := List.append_cancel_left (hLkEq.symm.trans hLkSf)
       have hpsSplit : checkLeakValidPure Δ = true ∧ checkLeakValidPure Ls = true := by
-        rw [hLsplit, checkLeakValidPure_append, Bool.and_eq_true] at hps; exact hps
+        rw [hLsplit, checkLeakValidPure_append, Bool.and_eq_true] at hps
+        exact hps
       have hΔpc : fetchPcsOfLeak Δ = [c₀.pc] := by
         have h1 := fetchPcsOfLeak_byteStepDelta_inImage (prof := CtProfile.bao1x) hin hr0
         have hpcw : s.ms.pc.toBitVec.setWidth 32 = c₀.pc := by
-          rw [hrel.pcEq, Int64.toBitVec_ofBitVec]; wnf_omega
+          rw [hrel.pcEq, Int64.toBitVec_ofBitVec]
+          wnf_omega
         rw [h1, hpcw]
-      have hpcNat : s.ms.pc.toUInt64.toNat = c₀.pc.toNat := by rw [hrel.pcEq]; wnf_omega
+      have hpcNat : s.ms.pc.toUInt64.toNat = c₀.pc.toNat := by
+        rw [hrel.pcEq]
+        wnf_omega
       have hpcLt : c₀.pc.toNat < 2780 := by
-        have := hin.2.2; rw [himg, xyzzKgTextImg_size] at this
-        simp only [BitVec.toNat_ofNat] at this; omega
+        have := hin.2.2
+        rw [himg, xyzzKgTextImg_size] at this
+        simp only [BitVec.toNat_ofNat] at this
+        omega
       have hpcEvNat : c₀.pc.toNat % 2 = 0 := by
         have := hrel.pcEven
-        simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at this; omega
+        simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at this
+        omega
       have hpcBoth : checkPcPure c₀.pc.toNat = true ∧ isValidHalf (c₀.pc.toNat / 2) = true := by
         obtain ⟨sz, ins, hfd, _, _⟩ := fetchDecode_some_of_byteStepRel_inImage hin hr0
         have hΔp := hpsSplit.1
-        dsimp only [Δ] at hΔp; unfold byteStepDelta at hΔp; rw [hfd] at hΔp
+        dsimp only [Δ] at hΔp
+        unfold byteStepDelta at hΔp
+        rw [hfd] at hΔp
         simp only [checkLeakValidPure, Bool.and_eq_true] at hΔp
         have hpcw : s.ms.pc.toBitVec.setWidth 32 = c₀.pc := by
-          rw [hrel.pcEq, Int64.toBitVec_ofBitVec]; wnf_omega
+          rw [hrel.pcEq, Int64.toBitVec_ofBitVec]
+          wnf_omega
         rw [hpcw] at hΔp
         exact hΔp.1
       obtain ⟨d, hdec, hpure, hszOk⟩ := checkPcPure_sound him₀ hpcLt hpcEvNat hpcBoth.1
-      have hpcMask : c₀.pc &&& ~~~1#32 = c₀.pc := by have := hrel.pcEven; wnf_omega
+      have hpcMask : c₀.pc &&& ~~~1#32 = c₀.pc := by
+        have := hrel.pcEven
+        wnf_omega
       have hdec' : bioDecode (bioFetchHalf 0 sh₀ c₀.pc) (bioFetchWord32 0 sh₀ c₀.pc) = some d := by
         rwa [hpcMask] at hdec
       have hsim := stepCore_simulates_byteStep1_scratch (env := {}) hrel hin hs1
@@ -764,7 +865,8 @@ private theorem pure_ct_to_xyzzExec_aux {img : ByteArray}
         | mk cx p =>
           rcases p with ⟨shx, stx⟩
           have : stx = .stepped := by simpa [hr] using hstepped
-          subst this; simp [c1, sh1, hr]
+          subst this
+          simp [c1, sh1, hr]
       have hImPre :=
         stepCore_pure_imem_pre himg him₀ hrel hin hs1 hpsSplit.1 hpcBoth.2 hdec hpure hszOk
       have hext1 : sh1.extMem = sh₀.extMem := (hImPre {}).1

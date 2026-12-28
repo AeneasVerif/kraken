@@ -243,41 +243,23 @@ theorem feCnegP_mem_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs : C
   let st5 := stackSet st4 ⟨dst + 5, by omega⟩ o5
   let st6 := stackSet st5 ⟨dst + 6, by omega⟩ o6
   let st7 := stackSet st6 ⟨dst + 7, by omega⟩ o7
-  have hw1 : s.word st0 ⟨1, by decide⟩ = x1 :=
-    (MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o0).trans hx1w
+  have hw1 : s.word st0 ⟨1, by decide⟩ = x1 := by
+    simp (discharger := omega) only [st0, MemSrc.word_stackSet_of_lt halias, hx1w]
   have hw2 : s.word st1 ⟨2, by decide⟩ = x2 := by
-    rw [MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o1,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o0, hx2w]
+    simp (discharger := omega) only [st1, st0, MemSrc.word_stackSet_of_lt halias, hx2w]
   have hw3 : s.word st2 ⟨3, by decide⟩ = x3 := by
-    rw [MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o2,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o1,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o0, hx3w]
+    simp (discharger := omega) only [st2, st1, st0, MemSrc.word_stackSet_of_lt halias, hx3w]
   have hw4 : s.word st3 ⟨4, by decide⟩ = x4 := by
-    rw [MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o3,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o2,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o1,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o0, hx4w]
+    simp (discharger := omega) only [st3, st2, st1, st0, MemSrc.word_stackSet_of_lt halias, hx4w]
   have hw5 : s.word st4 ⟨5, by decide⟩ = x5 := by
-    rw [MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o4,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o3,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o2,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o1,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o0, hx5w]
+    simp (discharger := omega) only
+      [st4, st3, st2, st1, st0, MemSrc.word_stackSet_of_lt halias, hx5w]
   have hw6 : s.word st5 ⟨6, by decide⟩ = x6 := by
-    rw [MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o5,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o4,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o3,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o2,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o1,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o0, hx6w]
+    simp (discharger := omega) only [st5, st4, st3, st2, st1, st0,
+      MemSrc.word_stackSet_of_lt halias, hx6w]
   have hw7 : s.word st6 ⟨7, by decide⟩ = x7 := by
-    rw [MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o6,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o5,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o4,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o3,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o2,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o1,
-        MemSrc.word_stackSet_of_lt halias (by omega) (by decide) (by decide) o0, hx7w]
+    simp (discharger := omega) only [st6, st5, st4, st3, st2, st1, st0,
+      MemSrc.word_stackSet_of_lt halias, hx7w]
   let bSub : List (Nat × Instr) := [(4, ⟨.SUB .x8 .x0 .x12⟩)]
   let b3 : List (Nat × Instr) :=
     [ (2, ⟨.LW .x13 { base := .x11, offset := .int64 12 }⟩)
@@ -355,18 +337,19 @@ theorem feCnegP_mem_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs : C
     rw [RegFile.get_set_of_ne _ (Ne.symm h13), RegFile.get_set_of_ne _ (Ne.symm h13),
       RegFile.get_set_of_ne _ (Ne.symm h13)]
   obtain ⟨r3, L3, hx3, hr3_13, hp3⟩ := hrun3
+  have hp3all : ∀ r : Reg, r ≠ .x8 → r ≠ .x13 → r3.get r = regs.get r := fun r h8 h13 => by
+    rw [hp3 r h13, hp2all r h8 h13]
+  have hm_3 : r3.get .x8 = m := by rw [hp3 .x8 (by decide), hr2_8]
   have hrun4 : ∃ r4 L4,
       execPureBlock r3 st3 0x69a b4 = some (r4, st4, L4) ∧
       r4.get .x15 = o4 ∧ r4.get .x14 = c3 ∧
       (∀ r : Reg, r ≠ .x14 → r ≠ .x15 → r4.get r = r3.get r) := by
     have hl := execPureOp_lw_memSrc r3 st3 0x69a 2 .x15 .x11 s ⟨4, by decide⟩ 16
-      (by rw [hp3 .x11 (by decide), hp2all .x11 (by decide) (by decide), ha1]) rfl
+      (by rw [hp3all .x11 (by decide) (by decide), ha1]) rfl
     rw [hw4] at hl
-    have ha2_3 : r3.get .x12 = a2v := by
-      rw [hp3 .x12 (by decide), hp2all .x12 (by decide) (by decide), ha2_eq]
-    have hm_3 : r3.get .x8 = m := by rw [hp3 .x8 (by decide), hr2_8]
+    have ha2_3 : r3.get .x12 = a2v := by rw [hp3all .x12 (by decide) (by decide), ha2_eq]
     have ha0_3 : r3.get .x10 = 0x0efc#32 + BitVec.ofNat 32 (4 * dst) := by
-      rw [hp3 .x10 (by decide), hp2all .x10 (by decide) (by decide), ha0]
+      rw [hp3all .x10 (by decide) (by decide), ha0]
     simp only [b4, execPureBlock]
     rw [hl]
     dsimp only
@@ -374,25 +357,23 @@ theorem feCnegP_mem_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs : C
       hc3, ho4, ne_eq, reduceCtorEq, not_false_eq_true,
       stackAddr_bounds dst 4 16 rfl (by omega), and_self, ↓reduceDIte,
       stackAddr_idx dst 4 16 rfl (by omega)]
-    refine ⟨_, _, rfl, RegFile.get_set_same _ (by decide) _, ?_, fun r h14 h15 => ?_⟩
-    · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)]
-    · rw [RegFile.get_set_of_ne _ (Ne.symm h15), RegFile.get_set_of_ne _ (Ne.symm h15),
-        RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h15)]
+    exact ⟨_, _, rfl, RegFile.get_set_same _ (by decide) _,
+      by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+      fun r h14 h15 => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h15)]⟩
   obtain ⟨r4, L4, hx4, hr4_15, hr4_14, hp4⟩ := hrun4
+  have hp4all : ∀ r : Reg, r ≠ .x8 → r ≠ .x13 → r ≠ .x14 → r ≠ .x15 → r4.get r = regs.get r :=
+    fun r h8 h13 h14 h15 => by rw [hp4 r h14 h15, hp3all r h8 h13]
+  have hm_4 : r4.get .x8 = m := by rw [hp4 .x8 (by decide) (by decide), hm_3]
   have hrun5 : ∃ r5 L5,
       execPureBlock r4 st4 0x6a6 b5 = some (r5, st5, L5) ∧
       r5.get .x13 = o5 ∧ r5.get .x14 = c4 ∧
       (∀ r : Reg, r ≠ .x13 → r ≠ .x14 → r5.get r = r4.get r) := by
     have hl := execPureOp_lw_memSrc r4 st4 0x6a6 2 .x13 .x11 s ⟨5, by decide⟩ 20
-      (by rw [hp4 .x11 (by decide) (by decide), hp3 .x11 (by decide),
-          hp2all .x11 (by decide) (by decide), ha1]) rfl
+      (by rw [hp4all .x11 (by decide) (by decide) (by decide) (by decide), ha1]) rfl
     rw [hw5] at hl
-    have hm_4 : r4.get .x8 = m := by
-      rw [hp4 .x8 (by decide) (by decide), hp3 .x8 (by decide), hr2_8]
     have ha0_4 : r4.get .x10 = 0x0efc#32 + BitVec.ofNat 32 (4 * dst) := by
-      rw [hp4 .x10 (by decide) (by decide), hp3 .x10 (by decide),
-          hp2all .x10 (by decide) (by decide), ha0]
+      rw [hp4all .x10 (by decide) (by decide) (by decide) (by decide), ha0]
     simp only [b5, execPureBlock]
     rw [hl]
     dsimp only
@@ -400,29 +381,25 @@ theorem feCnegP_mem_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs : C
       hc4, ho5, ne_eq, reduceCtorEq, not_false_eq_true,
       stackAddr_bounds dst 5 20 rfl (by omega), and_self, ↓reduceDIte,
       stackAddr_idx dst 5 20 rfl (by omega)]
-    refine ⟨_, _, rfl, RegFile.get_set_same _ (by decide) _, ?_, fun r h13 h14 => ?_⟩
-    · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)]
-    · rw [RegFile.get_set_of_ne _ (Ne.symm h13), RegFile.get_set_of_ne _ (Ne.symm h13),
-        RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h13)]
+    exact ⟨_, _, rfl, RegFile.get_set_same _ (by decide) _,
+      by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+      fun r h13 h14 => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h13), RegFile.get_set_of_ne _ (Ne.symm h14)]⟩
   obtain ⟨r5, L5, hx5, hr5_13, hr5_14, hp5⟩ := hrun5
+  have hp5all : ∀ r : Reg, r ≠ .x8 → r ≠ .x13 → r ≠ .x14 → r ≠ .x15 → r5.get r = regs.get r :=
+    fun r h8 h13 h14 h15 => by rw [hp5 r h13 h14, hp4all r h8 h13 h14 h15]
+  have hm_5 : r5.get .x8 = m := by rw [hp5 .x8 (by decide) (by decide), hm_4]
   have hrun6 : ∃ r6 L6,
       execPureBlock r5 st5 0x6b2 b6 = some (r6, st6, L6) ∧
       r6.get .x15 = o6 ∧ r6.get .x14 = d6 ∧
       (∀ r : Reg, r ≠ .x14 → r ≠ .x15 → r6.get r = r5.get r) := by
     have hl := execPureOp_lw_memSrc r5 st5 0x6b2 2 .x15 .x11 s ⟨6, by decide⟩ 24
-      (by rw [hp5 .x11 (by decide) (by decide), hp4 .x11 (by decide) (by decide),
-          hp3 .x11 (by decide), hp2all .x11 (by decide) (by decide), ha1]) rfl
+      (by rw [hp5all .x11 (by decide) (by decide) (by decide) (by decide), ha1]) rfl
     rw [hw6] at hl
     have ha2_5 : r5.get .x12 = a2v := by
-      rw [hp5 .x12 (by decide) (by decide), hp4 .x12 (by decide) (by decide),
-          hp3 .x12 (by decide), hp2all .x12 (by decide) (by decide), ha2_eq]
-    have hm_5 : r5.get .x8 = m := by
-      rw [hp5 .x8 (by decide) (by decide), hp4 .x8 (by decide) (by decide),
-          hp3 .x8 (by decide), hr2_8]
+      rw [hp5all .x12 (by decide) (by decide) (by decide) (by decide), ha2_eq]
     have ha0_5 : r5.get .x10 = 0x0efc#32 + BitVec.ofNat 32 (4 * dst) := by
-      rw [hp5 .x10 (by decide) (by decide), hp4 .x10 (by decide) (by decide),
-          hp3 .x10 (by decide), hp2all .x10 (by decide) (by decide), ha0]
+      rw [hp5all .x10 (by decide) (by decide) (by decide) (by decide), ha0]
     simp only [b6, execPureBlock]
     rw [hl]
     dsimp only
@@ -430,31 +407,23 @@ theorem feCnegP_mem_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs : C
       hm_5, ha0_5, hc5, hd6, ho6, ne_eq, reduceCtorEq, not_false_eq_true,
       stackAddr_bounds dst 6 24 rfl (by omega), and_self, ↓reduceDIte,
       stackAddr_idx dst 6 24 rfl (by omega)]
-    refine ⟨_, _, rfl, RegFile.get_set_same _ (by decide) _, ?_, fun r h14 h15 => ?_⟩
-    · rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)]
-    · rw [RegFile.get_set_of_ne _ (Ne.symm h15), RegFile.get_set_of_ne _ (Ne.symm h15),
-        RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h14),
-        RegFile.get_set_of_ne _ (Ne.symm h15)]
+    exact ⟨_, _, rfl, RegFile.get_set_same _ (by decide) _,
+      by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+      fun r h14 h15 => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h15)]⟩
   obtain ⟨r6, L6, hx6, hr6_15, hr6_14, hp6⟩ := hrun6
+  have hp6all : ∀ r : Reg, r ≠ .x8 → r ≠ .x13 → r ≠ .x14 → r ≠ .x15 → r6.get r = regs.get r :=
+    fun r h8 h13 h14 h15 => by rw [hp6 r h14 h15, hp5all r h8 h13 h14 h15]
+  have hm_6 : r6.get .x8 = m := by rw [hp6 .x8 (by decide) (by decide), hm_5]
   have hrun7 : ∃ regs₁ L7,
       execPureBlock r6 st6 0x6c0 b7 = some (regs₁, st7, L7) ∧
       (∀ r : Reg, r ≠ .x12 → r ≠ .x13 → r ≠ .x14 → regs₁.get r = r6.get r) := by
     have ha1_6 : r6.get .x11 = s.baseAddr := by
-      rw [hp6 .x11 (by decide) (by decide), hp5 .x11 (by decide) (by decide),
-          hp4 .x11 (by decide) (by decide), hp3 .x11 (by decide),
-          hp2all .x11 (by decide) (by decide), ha1]
+      rw [hp6all .x11 (by decide) (by decide) (by decide) (by decide), ha1]
     have ha2_6 : r6.get .x12 = a2v := by
-      rw [hp6 .x12 (by decide) (by decide), hp5 .x12 (by decide) (by decide),
-          hp4 .x12 (by decide) (by decide), hp3 .x12 (by decide),
-          hp2all .x12 (by decide) (by decide), ha2_eq]
-    have hm_6 : r6.get .x8 = m := by
-      rw [hp6 .x8 (by decide) (by decide), hp5 .x8 (by decide) (by decide),
-          hp4 .x8 (by decide) (by decide), hp3 .x8 (by decide), hr2_8]
+      rw [hp6all .x12 (by decide) (by decide) (by decide) (by decide), ha2_eq]
     have ha0_6 : r6.get .x10 = 0x0efc#32 + BitVec.ofNat 32 (4 * dst) := by
-      rw [hp6 .x10 (by decide) (by decide), hp5 .x10 (by decide) (by decide),
-          hp4 .x10 (by decide) (by decide), hp3 .x10 (by decide),
-          hp2all .x10 (by decide) (by decide), ha0]
+      rw [hp6all .x10 (by decide) (by decide) (by decide) (by decide), ha0]
     have hl := execPureOp_lw_memSrc (r6.set .x14 c6) st6 0x6c4 2 .x13 .x11 s ⟨7, by decide⟩ 28
       (by rw [RegFile.get_set_of_ne _ (by decide), ha1_6]) rfl
     rw [hw7] at hl
@@ -470,35 +439,23 @@ theorem feCnegP_mem_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs : C
       hd7, ho7, ne_eq, reduceCtorEq, not_false_eq_true,
       stackAddr_bounds dst 7 28 rfl (by omega), and_self, ↓reduceDIte,
       stackAddr_idx dst 7 28 rfl (by omega)]
-    refine ⟨_, _, rfl, fun r h12 h13 h14 => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h13), RegFile.get_set_of_ne _ (Ne.symm h13),
-      RegFile.get_set_of_ne _ (Ne.symm h12), RegFile.get_set_of_ne _ (Ne.symm h13),
-      RegFile.get_set_of_ne _ (Ne.symm h14)]
+    exact ⟨_, _, rfl, fun r h12 h13 h14 => by
+      simp only [RegFile.get_set_of_ne _ (Ne.symm h12), RegFile.get_set_of_ne _ (Ne.symm h13),
+        RegFile.get_set_of_ne _ (Ne.symm h14)]⟩
   obtain ⟨regs₁, L7, hx7, hp7⟩ := hrun7
-  have ha01 := execPureBlock_append_at (by decide) hxSub hx0
-  have ha02 := execPureBlock_append_at (by decide) ha01 hx1
-  have ha03 := execPureBlock_append_at (by decide) ha02 hx2
-  have ha04 := execPureBlock_append_at (by decide) ha03 hx3
-  have ha05 := execPureBlock_append_at (by decide) ha04 hx4
-  have ha06 := execPureBlock_append_at (by decide) ha05 hx5
-  have ha07 := execPureBlock_append_at (by decide) ha06 hx6
-  have ha08 := execPureBlock_append_at (by decide) ha07 hx7
-  have hspecEq : feCnegPBodySpecs =
-      (((((((bSub ++ feCnegPLoSpec 0) ++ feCnegPLoSpec 4) ++ feCnegPLoSpec 8) ++ b3) ++ b4) ++
-        b5) ++ b6) ++ b7 := rfl
   have hexBody : execPureBlock regs st 0x67c feCnegPBodySpecs =
       some (regs₁, stackWriteSlice st dst [o0, o1, o2, o3, o4, o5, o6, o7],
         ((((((([.fetch 0x67c#32 4] ++ L0) ++ L1) ++ L2) ++ L3) ++ L4) ++ L5) ++ L6) ++ L7) := by
-    have hstEq : st7 = stackWriteSlice st dst [o0, o1, o2, o3, o4, o5, o6, o7] :=
-      stackSet8_eq_writeSlice st dst hdst o0 o1 o2 o3 o4 o5 o6 o7
-    rw [hspecEq, ← hstEq]
-    exact ha08
-  have hpres : ∀ r : Reg, r = .x2 ∨ r = .x1 ∨ r = .x10 → regs₁.get r = regs.get r := by
-    intro r hr
+    rw [← stackSet8_eq_writeSlice st dst hdst o0 o1 o2 o3 o4 o5 o6 o7]
+    exact execPureBlock_append_at (by decide) (execPureBlock_append_at (by decide)
+      (execPureBlock_append_at (by decide) (execPureBlock_append_at (by decide)
+      (execPureBlock_append_at (by decide) (execPureBlock_append_at (by decide)
+      (execPureBlock_append_at (by decide) (execPureBlock_append_at (by decide)
+        hxSub hx0) hx1) hx2) hx3) hx4) hx5) hx6) hx7
+  have hpres : ∀ r : Reg, r = .x2 ∨ r = .x1 ∨ r = .x10 → regs₁.get r = regs.get r := fun r hr => by
     rcases hr with rfl | rfl | rfl <;>
-      rw [hp7 _ (by decide) (by decide) (by decide), hp6 _ (by decide) (by decide),
-          hp5 _ (by decide) (by decide), hp4 _ (by decide) (by decide),
-          hp3 _ (by decide), hp2all _ (by decide) (by decide)]
+      rw [hp7 _ (by decide) (by decide) (by decide),
+          hp6all _ (by decide) (by decide) (by decide) (by decide)]
   let Lbody := ((((((([.fetch 0x67c#32 4] ++ L0) ++ L1) ++ L2) ++ L3) ++ L4) ++ L5) ++ L6) ++ L7
   have hleak := execPureBlock_leak_spec (by rw [hbytes]; decide) feCnegP_body_pcs_pure hexBody
   have hctBody := ctReach_cast

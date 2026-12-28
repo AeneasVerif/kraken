@@ -146,6 +146,21 @@ theorem xyzz_exec_pureBlock {c : BioCoreState} {sh : BioSharedState}
   rw [hleak.2.1] at h
   exact h
 
+private theorem seq_exec {c₀ c₁ c₂ : BioCoreState} {sh₀ sh₁ sh₂ : BioSharedState}
+    {ops₁ ops₂ : List BioIoOp} {pcs₁ pcs₂ : List (BitVec 32)} {n₁ n₂ : Nat}
+    (h1 : ∀ clks : List (BitVec 30), clks.length = n₁ → XyzzExec c₀ sh₀ clks c₁ sh₁ ops₁ pcs₁)
+    (h2 : ∀ clks : List (BitVec 30), clks.length = n₂ → XyzzExec c₁ sh₁ clks c₂ sh₂ ops₂ pcs₂) :
+    ∀ clks : List (BitVec 30), clks.length = n₁ + n₂ →
+      XyzzExec c₀ sh₀ clks c₂ sh₂ (ops₁ ++ ops₂) (pcs₁ ++ pcs₂) := fun clks hlen => by
+  rw [← List.take_append_drop n₁ clks]
+  exact (h1 (clks.take n₁) (by simp [hlen])).trans (h2 (clks.drop n₁) (by simp [hlen]))
+
+private theorem one_exec {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
+    {ops : List BioIoOp} {pcs : List (BitVec 32)}
+    (h : ∀ clk : BitVec 30, XyzzExec c₀ sh₀ [clk] c₁ sh₁ ops pcs) :
+    ∀ clks : List (BitVec 30), clks.length = 1 → XyzzExec c₀ sh₀ clks c₁ sh₁ ops pcs
+  | [k], _ => h k
+
 /-- Unsigned 32×32 → 64-bit multiply identity for RV32M `MUL` + `MULHU`. -/
 theorem mul32_spec (a b : BitVec 32) :
     (a * b).toNat + 2 ^ 32 *
@@ -154,23 +169,17 @@ theorem mul32_spec (a b : BitVec 32) :
   have ha := a.isLt
   have hb := b.isLt
   have hprodLt : a.toNat * b.toNat < 2 ^ 64 := by
-    calc a.toNat * b.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) := Nat.mul_le_mul (by omega) (by omega)
-      _ < 2 ^ 64 := by omega
-  have hlo : (a * b).toNat = (a.toNat * b.toNat) % 2 ^ 32 := BitVec.toNat_mul a b
+    have := Nat.mul_le_mul (by omega : a.toNat ≤ 2 ^ 32 - 1) (by omega : b.toNat ≤ 2 ^ 32 - 1)
+    omega
   have hhi : (BitVec.extractLsb' 32 32 (a.zeroExtend 64 * b.zeroExtend 64)).toNat =
       (a.toNat * b.toNat) / 2 ^ 32 := by
-    have hza : (a.zeroExtend 64).toNat = a.toNat := by
-      simp [BitVec.zeroExtend, BitVec.toNat_setWidth,
-        Nat.mod_eq_of_lt (Nat.lt_trans ha (by omega : 2 ^ 32 < 2 ^ 64))]
-    have hzb : (b.zeroExtend 64).toNat = b.toNat := by
-      simp [BitVec.zeroExtend, BitVec.toNat_setWidth,
-        Nat.mod_eq_of_lt (Nat.lt_trans hb (by omega : 2 ^ 32 < 2 ^ 64))]
-    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, BitVec.toNat_mul,
-      hza, hzb, Nat.mod_eq_of_lt hprodLt, Nat.shiftRight_eq_div_pow]
+    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, BitVec.toNat_mul, BitVec.zeroExtend,
+      BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64), Nat.mod_eq_of_lt hprodLt,
+      Nat.shiftRight_eq_div_pow]
     exact Nat.mod_eq_of_lt (by omega)
-  rw [hlo, hhi]
-  have := Nat.mod_add_div (a.toNat * b.toNat) (2 ^ 32)
-  omega
+  rw [BitVec.toNat_mul, hhi]
+  exact Nat.mod_add_div ..
 
 /-- Single `E14_WMAC_A0` pure arithmetic spec: `wdst' + 2^32 * cout' = wdst + ai * b + cin`. -/
 noncomputable def wmacStep (ai b wdst cin : BitVec 32) : BitVec 32 × BitVec 32 :=
@@ -194,17 +203,8 @@ theorem wmacStep_spec {ai b wdst cin w' cout : BitVec 32}
   have hb := b.isLt
   have hw := wdst.isLt
   have hc := cin.isLt
-  have htotLt : ai.toNat * b.toNat + wdst.toNat + cin.toNat < 2 ^ 64 := by
-    have hprod : ai.toNat * b.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-      Nat.mul_le_mul (by omega) (by omega)
-    omega
-  have hc1le := h1.1
-  have hc2le := h2.1
-  have hsumLt : (BitVec.extractLsb' 32 32 (ai.zeroExtend 64 * b.zeroExtend 64)).toNat +
-      (if BitVec.ult (ai * b + cin) cin then 1#32 else 0#32).toNat +
-      (if BitVec.ult (wdst + (ai * b + cin)) (ai * b + cin) then 1#32 else 0#32).toNat < 2 ^ 32 :=
-        by
-    omega
+  have hprod : ai.toNat * b.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
+    Nat.mul_le_mul (by omega) (by omega)
   have hcout : ((BitVec.extractLsb' 32 32 (ai.zeroExtend 64 * b.zeroExtend 64) +
       (if BitVec.ult (ai * b + cin) cin then 1#32 else 0#32)) +
       (if BitVec.ult (wdst + (ai * b + cin)) (ai * b + cin) then 1#32 else 0#32)).toNat =
@@ -254,34 +254,19 @@ theorem execPureBlock_e14Wmac (regs : RegFile 32) (st : Fin 65 → BitVec 32)
       (∀ r : Reg, r ≠ .x13 → r ≠ .x15 → r ≠ wdst → r ≠ cout → r'.get r = regs.get r) := by
   unfold wmacStep at hstep
   rcases Prod.mk.inj hstep with ⟨rfl, rfl⟩
-  have h1 : cout ≠ .x13 := hdist.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have h2 : cout ≠ ai := hdist.2.2.2.1.symm
-  have h3 : cout ≠ .x10 := hdist.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have h4 : cout ≠ cin := hdist.2.2.2.2.2.2.2.2.2.2.2.2.1.symm
-  have h5 : cout ≠ wdst := hdist.2.2.2.2.2.2.2.2.2.1.symm
-  have h6 : cout ≠ .x15 := hdist.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  have h7 : wdst ≠ .x13 := hdist.2.2.2.2.2.2.1
-  have h8 : wdst ≠ .x15 := hdist.2.2.2.2.2.2.2.1
-  have h9 : wdst ≠ cin := hdist.2.2.2.2.2.2.2.2.1
-  have h10 : cin ≠ .x13 := hdist.2.2.2.2.2.2.2.2.2.2.1
-  have h11 : cin ≠ .x15 := hdist.2.2.2.2.2.2.2.2.2.2.2.1
-  have h12 : ai ≠ .x13 := hdist.1
-  have h13 : cout ≠ .x0 := hdist.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have h14 : wdst ≠ .x0 := hdist.2.2.2.2.1
+  obtain ⟨h12, _, _, h2s, h14, _, h7, h8, h9, h5s, h10, _, h4s, h13, _, h1, h6⟩ := hdist
+  have h5 := h5s.symm
   simp only [e14WmacSpecs, execPureBlock, execPureOp,
     RegFile.get_set_same, RegFile.get_set_of_ne, hai, hb, hw, hcin,
-    h1, h1.symm, h4, h5, h5.symm, h6.symm,
-    h7, h7.symm, h8.symm, h9, h10.symm, h12.symm,
+    h1, h1.symm, h4s.symm, h5, h5s, h6.symm, h7, h7.symm, h8.symm, h9, h10.symm, h12.symm,
     h13, h14, ne_eq, reduceCtorEq, not_false_eq_true]
   refine ⟨_, _, rfl, ?_, ?_, fun r hr13 hr15 hrw hrc => ?_⟩
   · rw [RegFile.get_set_of_ne _ h5, RegFile.get_set_of_ne _ h5,
       RegFile.get_set_of_ne _ h7.symm, RegFile.get_set_of_ne _ h8.symm,
       RegFile.get_set_same _ h14]
   · rw [RegFile.get_set_same _ h13]
-  · rw [RegFile.get_set_of_ne _ (Ne.symm hrc), RegFile.get_set_of_ne _ (Ne.symm hrc),
-      RegFile.get_set_of_ne _ (Ne.symm hr13), RegFile.get_set_of_ne _ (Ne.symm hr15),
-      RegFile.get_set_of_ne _ (Ne.symm hrw), RegFile.get_set_of_ne _ (Ne.symm hr13),
-      RegFile.get_set_of_ne _ (Ne.symm hrc), RegFile.get_set_of_ne _ (Ne.symm hr13)]
+  · simp only [RegFile.get_set_of_ne _ (Ne.symm hr13), RegFile.get_set_of_ne _ (Ne.symm hr15),
+      RegFile.get_set_of_ne _ (Ne.symm hrw), RegFile.get_set_of_ne _ (Ne.symm hrc)]
 
 /-! ## 2. Generic `E14_P2_STEP` (`e14P2Step_exec`, 33 Steps + Optional Trailing `LW`) -/
 
@@ -426,14 +411,13 @@ theorem e14P2Step_exec {c : BioCoreState} {sh : BioSharedState}
       (sh'.fifos.get 0).entries = f0Rest ++ [sOut] ∧
       (∀ fid : FifoId, fid ≠ 0 → sh'.fifos.get fid = sh.fifos.get fid) := by
   obtain ⟨h01, h02, h03, h12, h13, h23, hw0c, hw1c, hw2c, hw3c⟩ := hwPerm
-  have hne : ∀ u : Reg, (u = .x5 ∨ u = .x6 ∨ u = .x7 ∨ u = .x26) →
-      u ≠ .x0 ∧ u ≠ .x1 ∧ u ≠ .x2 ∧ u ≠ .x3 ∧ u ≠ .x4 ∧ u ≠ .x8 ∧ u ≠ .x9 ∧
-      u ≠ .x10 ∧ u ≠ .x11 ∧ u ≠ .x12 ∧ u ≠ .x13 ∧ u ≠ .x14 ∧ u ≠ .x15 ∧ u ≠ .x27 := fun u hu => by
-    rcases hu with rfl | rfl | rfl | rfl <;> decide
-  have h0ne := hne w0 hw0c
-  have h1ne := hne w1 hw1c
-  have h2ne := hne w2 hw2c
-  have h3ne := hne w3 hw3c
+  have hne : ∀ {u r : Reg}, (u = .x5 ∨ u = .x6 ∨ u = .x7 ∨ u = .x26) →
+      (r = .x0 ∨ r = .x1 ∨ r = .x2 ∨ r = .x3 ∨ r = .x4 ∨ r = .x8 ∨ r = .x9 ∨
+       r = .x10 ∨ r = .x11 ∨ r = .x12 ∨ r = .x13 ∨ r = .x14 ∨ r = .x15 ∨ r = .x27) → u ≠ r :=
+    fun hu hr => by
+      rcases hu with rfl | rfl | rfl | rfl <;>
+        (rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+          rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
   obtain ⟨a0, ha0⟩ : ∃ v, regs.get .x8 = v := ⟨_, rfl⟩
   obtain ⟨a1, ha1⟩ : ∃ v, regs.get .x9 = v := ⟨_, rfl⟩
   obtain ⟨a2, ha2⟩ : ∃ v, regs.get .x3 = v := ⟨_, rfl⟩
@@ -457,132 +441,111 @@ theorem e14P2Step_exec {c : BioCoreState} {sh : BioSharedState}
   have hcios : cios4Step a0 a1 a2 a3 bv wj v0 v1 v2 v3 = (sOut, w1', w2', w3', w0') := by
     unfold cios4Step
     simp only [hlo0, hhi0, ht0, hc0a, hsOut, hc0b, hc0, hwm1, hwm2, hwm3]
-  -- 1. Pure pre (2 instrs, pc0..pc0+8)
   let bPre : List (Nat × Instr) := [(4, ⟨.MUL .x13 .x8 .x10⟩), (4, ⟨.MULHU .x1 .x8 .x10⟩)]
   have hexPre : ∃ r1 L1, execPureBlock regs st pc0 bPre = some (r1, st, L1) ∧
       r1.get .x13 = lo0 ∧ r1.get .x1 = hi0 ∧
       (∀ r : Reg, r ≠ .x1 → r ≠ .x13 → r1.get r = regs.get r) := by
     simp only [bPre, execPureBlock, execPureOp, RegFile.get_set_of_ne, ha0, hbv, hlo0, hhi0,
       ne_eq, reduceCtorEq, not_false_eq_true]
-    refine ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-      by simp [RegFile.get_set_same], fun r h1 h13 => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h1), RegFile.get_set_of_ne _ (Ne.symm h13)]
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+      by simp [RegFile.get_set_same], fun _ h1 h13 => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h1), RegFile.get_set_of_ne _ (Ne.symm h13)]⟩
   obtain ⟨r1, L1, hxPre, hr1_13, hr1_1, hp1⟩ := hexPre
   obtain ⟨c1s, sh1, hEx1, hrel1, hfif1⟩ := xyzz_exec_pureBlock (pcEnd := pc0 + 8) hrel hpcEv
     (by simp [instrsBytes]) (by omega) (by omega) hpre hpPre hxPre
-  -- 2. FIFO0 pop `add a4, a3, x16` (pc0+8..pc0+12)
   obtain ⟨hPop, hrel2, hf0_2, hoth2⟩ := xyzz_step_add_fifoPop_chk (fid := 0) hio1
     (by decide) (by decide) (by decide) (by omega) hrel1 (by rw [hfif1]; exact hf0)
-  rw [hr1_13, ht0] at hPop hrel2
-  have hpc12 : pc0 + 8 + 4 = pc0 + 12 := by omega
-  rw [hpc12] at hPop hrel2
+  rw [hr1_13, ht0, show pc0 + 8 + 4 = pc0 + 12 by omega] at hPop hrel2
   let r2 := r1.set .x14 t0
-  -- 3. Pure mid (2 instrs, pc0+12..pc0+18)
   let bMid : List (Nat × Instr) := [(4, ⟨.SLTU .x15 .x14 .x13⟩), (2, ⟨.ADD .x14 .x14 w0⟩)]
-  have hr2_w0 : r2.get w0 = v0 := by
-    rw [RegFile.get_set_of_ne _ h0ne.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-      hp1 w0 h0ne.2.1 h0ne.2.2.2.2.2.2.2.2.2.2.1, hv0]
   have hexMid : ∃ r3 L3, execPureBlock r2 st (pc0 + 12) bMid = some (r3, st, L3) ∧
       r3.get .x14 = sOut ∧ r3.get .x15 = c0a ∧
       (∀ r : Reg, r ≠ .x14 → r ≠ .x15 → r3.get r = r2.get r) := by
-    simp only [bMid, execPureBlock, execPureOp, r2, RegFile.get_set_same, RegFile.get_set_of_ne,
-      hr1_13, hc0a, h0ne.2.2.2.2.2.2.2.2.2.2.2.1.symm, h0ne.2.2.2.2.2.2.2.2.2.2.2.2.1.symm,
-      ne_eq, reduceCtorEq, not_false_eq_true]
     have hw0_1 : r1.get w0 = v0 := by
-      rw [hp1 w0 h0ne.2.1 h0ne.2.2.2.2.2.2.2.2.2.2.1, hv0]
-    rw [hw0_1, hsOut]
-    refine ⟨_, _, rfl, by simp [RegFile.get_set_same],
-      by simp [RegFile.get_set_of_ne, RegFile.get_set_same], fun r h14 h15 => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h15)]
+      rw [hp1 w0 (hne hw0c (by simp)) (hne hw0c (by simp)), hv0]
+    simp only [bMid, execPureBlock, execPureOp, r2, RegFile.get_set_same, RegFile.get_set_of_ne,
+      hr1_13, hc0a, (hne hw0c (by simp : (.x14 : Reg) = _ ∨ _)).symm,
+      (hne hw0c (by simp : (.x15 : Reg) = _ ∨ _)).symm, hw0_1, hsOut,
+      ne_eq, reduceCtorEq, not_false_eq_true]
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_same],
+      by simp [RegFile.get_set_of_ne, RegFile.get_set_same], fun _ h14 h15 => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h15)]⟩
   obtain ⟨r3, L3, hxMid, hr3_14, hr3_15, hp3⟩ := hexMid
   obtain ⟨c3s, sh3, hEx3, hrel3, hfif3⟩ := xyzz_exec_pureBlock (pcEnd := pc0 + 18) hrel2 (by omega)
     (by simp [instrsBytes]) (by omega) (by omega) hmid hpMid hxMid
-  -- 4. FIFO0 push `mv x16, a4` (pc0+18..pc0+20)
   have hw0f : (sh3.fifos.get 0).writable = true := by
     simp only [BioFifo.writable, hfif3, hf0_2, decide_eq_true_eq]
     exact hf0Len
   obtain ⟨hPush, hrel4, hf0_4, hoth4⟩ := xyzz_step_mv_fifoPush (fid := 0) hio2
     (by decide) (by omega) hrel3 hw0f
   rw [hr3_14] at hPush hrel4 hf0_4 hoth4
-  have hpc20 : pc0 + 18 + 2 = pc0 + 20 := by omega
-  rw [hpc20] at hPush hrel4
-  -- 5. Pure tail (27 instrs = carry3 + wmac1 + wmac2 + wmac3, pc0+20..pc0+98+szAdd5)
+  rw [show pc0 + 18 + 2 = pc0 + 20 by omega] at hPush hrel4
   let bC0 : List (Nat × Instr) :=
     [(4, ⟨.SLTU .x13 .x14 w0⟩), (2, ⟨.ADD .x1 .x1 .x15⟩), (2, ⟨.ADD .x1 .x1 .x13⟩)]
   have hp3all : ∀ r : Reg, r ≠ .x1 → r ≠ .x13 → r ≠ .x14 → r ≠ .x15 → r3.get r = regs.get r :=
     fun r h1 h13 h14 h15 => by
-      rw [hp3 r h14 h15, RegFile.get_set_of_ne _ (Ne.symm h14), hp1 r h1 h13]
+      rw [hp3 r h14 h15, RegFile.get_set_of_ne _ h14.symm, hp1 r h1 h13]
   have hr3_1 : r3.get .x1 = hi0 := by
     rw [hp3 .x1 (by decide) (by decide), RegFile.get_set_of_ne _ (by decide), hr1_1]
   have hexC0 : ∃ r4 L4, execPureBlock r3 st (pc0 + 20) bC0 = some (r4, st, L4) ∧
       r4.get .x1 = c0 ∧ (∀ r : Reg, r ≠ .x1 → r ≠ .x13 → r4.get r = r3.get r) := by
     have hr3_w0 : r3.get w0 = v0 := by
-      rw [hp3all w0 h0ne.2.1 h0ne.2.2.2.2.2.2.2.2.2.2.1 h0ne.2.2.2.2.2.2.2.2.2.2.2.1
-        h0ne.2.2.2.2.2.2.2.2.2.2.2.2.1, hv0]
+      rw [hp3all w0 (hne hw0c (by simp)) (hne hw0c (by simp))
+        (hne hw0c (by simp)) (hne hw0c (by simp)), hv0]
     simp only [bC0, execPureBlock, execPureOp, RegFile.get_set_same, RegFile.get_set_of_ne,
       hr3_14, hr3_w0, hr3_1, hr3_15, hc0b, hc0, ne_eq, reduceCtorEq, not_false_eq_true]
-    refine ⟨_, _, rfl, by simp [RegFile.get_set_same], fun r h1 h13 => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h1), RegFile.get_set_of_ne _ (Ne.symm h1),
-      RegFile.get_set_of_ne _ (Ne.symm h13)]
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_same], fun _ h1 h13 => by
+      simp only [RegFile.get_set_of_ne _ (Ne.symm h1), RegFile.get_set_of_ne _ (Ne.symm h13)]⟩
   obtain ⟨r4, L4, hxC0, hr4_1, hp4⟩ := hexC0
   have hp4all : ∀ r : Reg, r ≠ .x1 → r ≠ .x13 → r ≠ .x14 → r ≠ .x15 → r4.get r = regs.get r :=
     fun r h1 h13 h14 h15 => by rw [hp4 r h1 h13, hp3all r h1 h13 h14 h15]
   obtain ⟨r5, L5, hxW1, hr5_w1, hr5_14, hp5⟩ := execPureBlock_e14Wmac r4 st (pc0 + 28) 2
     .x9 w1 .x1 .x14 a1 bv v1 c0 w1' c1
-    (by
-      refine ⟨by decide, by decide, h1ne.2.2.2.2.2.2.1.symm, by decide,
-        h1ne.1, h1ne.2.2.2.2.2.2.2.1, h1ne.2.2.2.2.2.2.2.2.2.2.1,
-        h1ne.2.2.2.2.2.2.2.2.2.2.2.2.1, h1ne.2.1, h1ne.2.2.2.2.2.2.2.2.2.2.2.1,
-        by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩)
+    ⟨by decide, by decide, (hne hw1c (by simp)).symm, by decide, hne hw1c (by simp),
+      hne hw1c (by simp), hne hw1c (by simp), hne hw1c (by simp), hne hw1c (by simp),
+      hne hw1c (by simp), by decide, by decide, by decide, by decide, by decide, by decide,
+      by decide⟩
     (by rw [hp4all .x9 (by decide) (by decide) (by decide) (by decide), ha1])
     (by rw [hp4all .x10 (by decide) (by decide) (by decide) (by decide), hbv])
-    (by rw [hp4all w1 h1ne.2.1 h1ne.2.2.2.2.2.2.2.2.2.2.1 h1ne.2.2.2.2.2.2.2.2.2.2.2.1
-      h1ne.2.2.2.2.2.2.2.2.2.2.2.2.1, hv1])
+    (by rw [hp4all w1 (hne hw1c (by simp)) (hne hw1c (by simp))
+      (hne hw1c (by simp)) (hne hw1c (by simp)), hv1])
     hr4_1 hwm1
   obtain ⟨r6, L6, hxW2, hr6_w2, hr6_1, hp6⟩ := execPureBlock_e14Wmac r5 st (pc0 + 52) 2
     .x3 w2 .x14 .x1 a2 bv v2 c1 w2' c2
-    (by
-      refine ⟨by decide, by decide, h2ne.2.2.2.1.symm, by decide,
-        h2ne.1, h2ne.2.2.2.2.2.2.2.1, h2ne.2.2.2.2.2.2.2.2.2.2.1,
-        h2ne.2.2.2.2.2.2.2.2.2.2.2.2.1, h2ne.2.2.2.2.2.2.2.2.2.2.2.1, h2ne.2.1,
-        by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩)
-    (by rw [hp5 .x3 (by decide) (by decide) h1ne.2.2.2.1.symm (by decide),
+    ⟨by decide, by decide, (hne hw2c (by simp)).symm, by decide, hne hw2c (by simp),
+      hne hw2c (by simp), hne hw2c (by simp), hne hw2c (by simp), hne hw2c (by simp),
+      hne hw2c (by simp), by decide, by decide, by decide, by decide, by decide, by decide,
+      by decide⟩
+    (by rw [hp5 .x3 (by decide) (by decide) (hne hw1c (by simp)).symm (by decide),
       hp4all .x3 (by decide) (by decide) (by decide) (by decide), ha2])
-    (by rw [hp5 .x10 (by decide) (by decide) h1ne.2.2.2.2.2.2.2.1.symm (by decide),
+    (by rw [hp5 .x10 (by decide) (by decide) (hne hw1c (by simp)).symm (by decide),
       hp4all .x10 (by decide) (by decide) (by decide) (by decide), hbv])
-    (by rw [hp5 w2 h2ne.2.2.2.2.2.2.2.2.2.2.1 h2ne.2.2.2.2.2.2.2.2.2.2.2.2.1 h12.symm
-      h2ne.2.2.2.2.2.2.2.2.2.2.2.1,
-      hp4all w2 h2ne.2.1 h2ne.2.2.2.2.2.2.2.2.2.2.1 h2ne.2.2.2.2.2.2.2.2.2.2.2.1
-      h2ne.2.2.2.2.2.2.2.2.2.2.2.2.1, hv2])
+    (by rw [hp5 w2 (hne hw2c (by simp)) (hne hw2c (by simp)) h12.symm (hne hw2c (by simp)),
+      hp4all w2 (hne hw2c (by simp)) (hne hw2c (by simp))
+        (hne hw2c (by simp)) (hne hw2c (by simp)), hv2])
     hr5_14 hwm2
   obtain ⟨r7, L7, hxW3, hr7_w3, hr7_w0, hp7⟩ := execPureBlock_e14Wmac r6 st (pc0 + 76) szAdd5
     .x4 w3 .x1 w0 a3 bv v3 c2 w3' w0'
-    (by
-      refine ⟨by decide, by decide, h3ne.2.2.2.2.1.symm, h0ne.2.2.2.2.1.symm,
-        h3ne.1, h3ne.2.2.2.2.2.2.2.1, h3ne.2.2.2.2.2.2.2.2.2.2.1,
-        h3ne.2.2.2.2.2.2.2.2.2.2.2.2.1, h3ne.2.1, h03.symm,
-        by decide, by decide, h0ne.2.1.symm,
-        h0ne.1, h0ne.2.2.2.2.2.2.2.1, h0ne.2.2.2.2.2.2.2.2.2.2.1,
-        h0ne.2.2.2.2.2.2.2.2.2.2.2.2.1⟩)
-    (by rw [hp6 .x4 (by decide) (by decide) h2ne.2.2.2.2.1.symm (by decide),
-      hp5 .x4 (by decide) (by decide) h1ne.2.2.2.2.1.symm (by decide),
+    ⟨by decide, by decide, (hne hw3c (by simp)).symm, (hne hw0c (by simp)).symm,
+      hne hw3c (by simp), hne hw3c (by simp), hne hw3c (by simp), hne hw3c (by simp),
+      hne hw3c (by simp), h03.symm, by decide, by decide, (hne hw0c (by simp)).symm,
+      hne hw0c (by simp), hne hw0c (by simp), hne hw0c (by simp), hne hw0c (by simp)⟩
+    (by rw [hp6 .x4 (by decide) (by decide) (hne hw2c (by simp)).symm (by decide),
+      hp5 .x4 (by decide) (by decide) (hne hw1c (by simp)).symm (by decide),
       hp4all .x4 (by decide) (by decide) (by decide) (by decide), ha3])
-    (by rw [hp6 .x10 (by decide) (by decide) h2ne.2.2.2.2.2.2.2.1.symm (by decide),
-      hp5 .x10 (by decide) (by decide) h1ne.2.2.2.2.2.2.2.1.symm (by decide),
+    (by rw [hp6 .x10 (by decide) (by decide) (hne hw2c (by simp)).symm (by decide),
+      hp5 .x10 (by decide) (by decide) (hne hw1c (by simp)).symm (by decide),
       hp4all .x10 (by decide) (by decide) (by decide) (by decide), hbv])
-    (by rw [hp6 w3 h3ne.2.2.2.2.2.2.2.2.2.2.1 h3ne.2.2.2.2.2.2.2.2.2.2.2.2.1 h23.symm h3ne.2.1,
-      hp5 w3 h3ne.2.2.2.2.2.2.2.2.2.2.1 h3ne.2.2.2.2.2.2.2.2.2.2.2.2.1 h13.symm
-        h3ne.2.2.2.2.2.2.2.2.2.2.2.1,
-      hp4all w3 h3ne.2.1 h3ne.2.2.2.2.2.2.2.2.2.2.1 h3ne.2.2.2.2.2.2.2.2.2.2.2.1
-        h3ne.2.2.2.2.2.2.2.2.2.2.2.2.1, hv3])
+    (by rw [hp6 w3 (hne hw3c (by simp)) (hne hw3c (by simp)) h23.symm (hne hw3c (by simp)),
+      hp5 w3 (hne hw3c (by simp)) (hne hw3c (by simp)) h13.symm (hne hw3c (by simp)),
+      hp4all w3 (hne hw3c (by simp)) (hne hw3c (by simp))
+        (hne hw3c (by simp)) (hne hw3c (by simp)), hv3])
     hr6_1 hwm3
   have hbC0 : instrsBytes bC0 = 8 := rfl
-  have happ1 := execPureBlock_append_at (by rw [hbC0]) hxC0 hxW1
-  have happ2 := execPureBlock_append_at
-    (by rw [instrsBytes_append, hbC0, e14WmacSpecs_bytes]) happ1 hxW2
   have happ3 := execPureBlock_append_at
     (by rw [instrsBytes_append, instrsBytes_append, hbC0, e14WmacSpecs_bytes, e14WmacSpecs_bytes])
-    happ2 hxW3
+    (execPureBlock_append_at (by rw [instrsBytes_append, hbC0, e14WmacSpecs_bytes])
+      (execPureBlock_append_at (by rw [hbC0]) hxC0 hxW1) hxW2) hxW3
   have htailSpec : e14P2TailSpecs w0 w1 w2 w3 szAdd5 =
       ((bC0 ++ e14WmacSpecs .x9 w1 .x1 .x14 2) ++ e14WmacSpecs .x3 w2 .x14 .x1 2) ++
         e14WmacSpecs .x4 w3 .x1 w0 szAdd5 := by
@@ -595,69 +558,28 @@ theorem e14P2Step_exec {c : BioCoreState} {sh : BioSharedState}
     omega
   obtain ⟨cF, shF, hExF, hrelF, hfifF⟩ := xyzz_exec_pureBlock hrel4 (by omega)
     htailBytes hfit (by rcases hsz with rfl | rfl <;> omega) htail hpTail happ3
-  have hnotW : ∀ r : Reg, r = .x2 ∨ r = .x8 ∨ r = .x9 ∨ r = .x3 ∨ r = .x4 ∨
-      r = .x10 ∨ r = .x11 ∨ r = .x12 ∨ r = .x27 →
-      ∀ u : Reg, u = .x5 ∨ u = .x6 ∨ u = .x7 ∨ u = .x26 → r ≠ u := fun r hr u hu => by
-    rcases hu with rfl | rfl | rfl | rfl <;>
-      (rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
   have hpresF : ∀ r : Reg, r = .x2 ∨ r = .x8 ∨ r = .x9 ∨ r = .x3 ∨ r = .x4 ∨
       r = .x10 ∨ r = .x11 ∨ r = .x12 ∨ r = .x27 → r7.get r = regs.get r := by
     intro r hr
-    have h1 : r ≠ .x1 := by
+    have hnot : ∀ u, (u = .x5 ∨ u = .x6 ∨ u = .x7 ∨ u = .x26) → r ≠ u := fun _ hu =>
+      (hne hu (by rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp)).symm
+    have ⟨h1, h13, h14, h15⟩ : r ≠ .x1 ∧ r ≠ .x13 ∧ r ≠ .x14 ∧ r ≠ .x15 := by
       rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-    have h13 : r ≠ .x13 := by
-      rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-    have h14 : r ≠ .x14 := by
-      rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-    have h15 : r ≠ .x15 := by
-      rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-    rw [hp7 r h13 h15 (hnotW r hr w3 hw3c) (hnotW r hr w0 hw0c),
-        hp6 r h13 h15 (hnotW r hr w2 hw2c) h1,
-        hp5 r h13 h15 (hnotW r hr w1 hw1c) h14,
-        hp4all r h1 h13 h14 h15]
+    rw [hp7 r h13 h15 (hnot w3 hw3c) (hnot w0 hw0c), hp6 r h13 h15 (hnot w2 hw2c) h1,
+      hp5 r h13 h15 (hnot w1 hw1c) h14, hp4all r h1 h13 h14 h15]
   rw [ha0, ha1, ha2, ha3, hbv, hv0, hv1, hv2, hv3, hcios]
-  refine ⟨cF, shF, r7, fun clks hcl => ?_, hrelF, ?_, ?_, hr7_w3, hr7_w0, hpresF,
+  refine ⟨cF, shF, r7, fun clks hcl => ?_, hrelF,
+    by rw [hp7 w1 (hne hw1c (by simp)) (hne hw1c (by simp)) h13 h01.symm,
+      hp6 w1 (hne hw1c (by simp)) (hne hw1c (by simp)) h12 (hne hw1c (by simp)), hr5_w1],
+    by rw [hp7 w2 (hne hw2c (by simp)) (hne hw2c (by simp)) h23 h02.symm, hr6_w2],
+    hr7_w3, hr7_w0, hpresF,
     by rw [hfifF, hf0_4, hfif3, hf0_2],
-    fun fid hne => by rw [hfifF, hoth4 fid hne, hfif3, hoth2 fid hne, hfif1]⟩
-  · have hsp : clks = clks.take 2 ++ [clks[2]'(by omega)] ++ (clks.drop 3).take 2 ++
-        [clks[5]'(by omega)] ++ clks.drop 6 := by
-      have h1' := (List.take_append_drop 2 clks).symm
-      have hd1 : clks.drop 2 = clks[2]'(by omega) :: clks.drop 3 :=
-        List.drop_eq_getElem_cons (by omega)
-      have h2' := (List.take_append_drop 2 (clks.drop 3)).symm
-      have hd2 : clks.drop 5 = clks[5]'(by omega) :: clks.drop 6 :=
-        List.drop_eq_getElem_cons (by omega)
-      simp only [List.drop_drop, show (3 : Nat) + 2 = 5 from rfl] at h2'
-      rw [hd2] at h2'
-      rw [h2'] at hd1
-      rw [hd1] at h1'
-      simpa only [List.append_assoc, List.singleton_append, List.cons_append,
-        List.nil_append] using h1'
-    rw [hsp]
-    have e1 := hEx1 (clks.take 2) (by simp [hcl])
-    have e2 := hPop (clks[2]'(by omega))
-    have e3 := hEx3 ((clks.drop 3).take 2) (by simp [hcl])
-    have e4 := hPush (clks[5]'(by omega))
-    have e5 := hExF (clks.drop 6) (by simp [hcl, e14P2TailSpecs, e14WmacSpecs])
-    have hcomp := (((e1.trans e2).trans e3).trans e4).trans e5
-    have hPrePcs : (blockPcs pc0 bPre).map (BitVec.ofNat 32) =
-        [BitVec.ofNat 32 pc0, BitVec.ofNat 32 (pc0 + 4)] := rfl
-    have hMidPcs : (blockPcs (pc0 + 12) bMid).map (BitVec.ofNat 32) =
-        [BitVec.ofNat 32 (pc0 + 12), BitVec.ofNat 32 (pc0 + 16)] := by
-      simp [bMid, blockPcs, show pc0 + 12 + 4 = pc0 + 16 by omega]
-    rw [hPrePcs, hMidPcs] at hcomp
-    simp only [List.nil_append, List.append_nil, List.append_assoc] at hcomp
-    have hPcsEq : [BitVec.ofNat 32 pc0, BitVec.ofNat 32 (pc0 + 4)] ++
-        ([BitVec.ofNat 32 (pc0 + 8)] ++ ([BitVec.ofNat 32 (pc0 + 12), BitVec.ofNat 32 (pc0 + 16)] ++
-          ([BitVec.ofNat 32 (pc0 + 18)] ++
-            (blockPcs (pc0 + 20) (e14P2TailSpecs w0 w1 w2 w3 szAdd5)).map (BitVec.ofNat 32)))) =
-        e14P2StepPcs pc0 w0 w1 w2 w3 szAdd5 := by
-      simp only [e14P2StepPcs, List.cons_append, List.nil_append]
-    rw [hPcsEq] at hcomp
-    simpa only [List.append_assoc, List.cons_append, List.nil_append] using hcomp
-  · rw [hp7 w1 h1ne.2.2.2.2.2.2.2.2.2.2.1 h1ne.2.2.2.2.2.2.2.2.2.2.2.2.1 h13 h01.symm,
-        hp6 w1 h1ne.2.2.2.2.2.2.2.2.2.2.1 h1ne.2.2.2.2.2.2.2.2.2.2.2.2.1 h12 h1ne.2.1, hr5_w1]
-  · rw [hp7 w2 h2ne.2.2.2.2.2.2.2.2.2.2.1 h2ne.2.2.2.2.2.2.2.2.2.2.2.2.1 h23 h02.symm, hr6_w2]
+    fun fid hne' => by rw [hfifF, hoth4 fid hne', hfif3, hoth2 fid hne', hfif1]⟩
+  have hcomp := seq_exec (seq_exec (seq_exec (seq_exec hEx1 (one_exec hPop)) hEx3)
+    (one_exec hPush)) hExF clks (by simp [e14P2TailSpecs, e14WmacSpecs, hcl])
+  simp only [blockPcs, List.map, show pc0 + 12 + 4 = pc0 + 16 by omega,
+    e14P2StepPcs, List.nil_append, List.append_nil, List.cons_append] at hcomp ⊢
+  exact hcomp
 
 /-! ## 3. 4-Limb P-256 Montgomery Reduction `.Le14_mont_red4` (`0x460..0x55c`, 66 Steps) -/
 
@@ -693,17 +615,7 @@ private theorem montRed4_poly_int
         (s10 + 2 ^ 32 * s11))))))))))) + 2 ^ 256 * w8p +
       (s0 + 2 ^ 32 * (s1 + 2 ^ 32 * (s2 + 2 ^ 32 * q3))) *
         (2 ^ 256 - 2 ^ 224 + 2 ^ 192 + 2 ^ 96 - 1) + 2 ^ 128 * (2 ^ 256 * b11) := by
-  have h0 : s0 + s3 - q3 = 2 ^ 32 * c3 := by omega
-  have hw0 : w0 = s4 + s1 + c3 - 2 ^ 32 * c4 := by omega
-  have hw1 : w1 = s5 + s2 + c4 - 2 ^ 32 * c5 := by omega
-  have hw2 : w2 = s6 + q3 + s0 + c5 - 2 ^ 32 * c6 := by omega
-  have hw3 : w3 = s7 + 2 ^ 32 + s1 + c6 + 2 ^ 32 * w8p - s0 - 2 ^ 32 * c7 := by omega
-  have hw4 : w4 = s8 + c7 + 2 ^ 32 + s2 + s0 - s1 - 1 - 2 ^ 32 * c8 := by omega
-  have hw5 : w5 = s9 + c8 + 2 ^ 32 + q3 + s1 - s2 - 1 - 2 ^ 32 * c9 := by omega
-  have hw6 : w6 = s10 + c9 + 2 ^ 32 + s2 - q3 - 1 - 2 ^ 32 * c10 := by omega
-  have hw7 : w7 = s11 + c10 + q3 + 2 ^ 32 * b11 - 1 - 2 ^ 32 * c11 := by omega
-  rw [hw0, hw1, hw2, hw3, hw4, hw5, hw6, hw7]
-  grind
+  grobner
 
 /-- Pure 12-limb arithmetic specification of `.Le14_mont_red4`:
 `2^128 * (evalWords32 [w0..w7] + 2^256 * w8.toNat) =

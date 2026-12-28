@@ -68,9 +68,12 @@ private theorem iabs_mul_nn {c : Int} (hc : 0 ≤ c) (x : Int) : iabs (c * x) = 
   unfold iabs
   by_cases hx : x < 0
   · by_cases hc0 : c = 0
-    · subst hc0; simp
-    · have := Int.mul_neg_of_pos_of_neg (by omega : 0 < c) hx; grind
-  · have := Int.mul_nonneg hc (by omega : 0 ≤ x); grind
+    · subst hc0
+      simp
+    · have := Int.mul_neg_of_pos_of_neg (by omega : 0 < c) hx
+      grind
+  · have := Int.mul_nonneg hc (by omega : 0 ≤ x)
+    grind
 
 private noncomputable def phi1Aux : List (Int × Int) → Int → Int → Int
   | [], _, _ => 0
@@ -97,9 +100,12 @@ private theorem mem_le_phi1Aux {fs : List (Int × Int)} {ab : Int × Int}
 
 private theorem phi1_add (x1 y1 x2 y2 : Int) :
     phi1 (x1 + x2) (y1 + y2) ≤ phi1 x1 y1 + phi1 x2 y2 := by
-  unfold phi1; rw [phi1Aux_le_iff]
+  unfold phi1
+  rw [phi1Aux_le_iff]
   refine ⟨Int.add_nonneg (phi1Aux_nn _ _ _) (phi1Aux_nn _ _ _), fun ab hab => ?_⟩
-  have := mem_le_phi1Aux hab x1 y1; have := mem_le_phi1Aux hab x2 y2; grind [iabs]
+  have := mem_le_phi1Aux hab x1 y1
+  have := mem_le_phi1Aux hab x2 y2
+  grind [iabs]
 
 private theorem phi1Aux_scale {c : Int} (hc : 0 ≤ c) :
     ∀ (fs : List (Int × Int)) (x y : Int), phi1Aux fs (c * x) (c * y) = c * phi1Aux fs x y
@@ -122,8 +128,11 @@ private theorem phi1_convex_max {u v : Int} (hu : 0 ≤ u) (hv : 0 ≤ v) (hpos 
     (h1 : phi1 x1 y1 ≤ B) (h2 : phi1 x2 y2 ≤ B) : phi1 x y ≤ B := by
   refine Int.le_of_mul_le_mul_left ?_ hpos
   have := phi1_add (u * x1) (u * y1) (v * x2) (v * y2)
-  have := mulL h1 hu; have := mulL h2 hv
-  rw [← phi1_scale (by omega), hx, hy]; rw [phi1_scale hu, phi1_scale hv] at *; grind
+  have := mulL h1 hu
+  have := mulL h2 hv
+  rw [← phi1_scale (by omega), hx, hy]
+  rw [phi1_scale hu, phi1_scale hv] at *
+  grind
 
 private noncomputable def getSF (i : Nat) : Int × Int :=
   let p := facets.getD (i % 15) (0, 0)
@@ -136,7 +145,9 @@ private theorem getSF_le (i : Nat) (x y : Int) :
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some]
     exact List.getElem_mem hlt
   have hm := mem_le_phi1Aux hmem x y
-  unfold getSF phi1; dsimp only; split
+  unfold getSF phi1
+  dsimp only
+  split
   · exact hm
   · grind [iabs]
 
@@ -158,20 +169,28 @@ private noncomputable def checkMatAux (D S m00 m01 m10 m11 : Int) :
 
 private theorem checkVecAt_sound {idx : Nat} {u v S : Int} (h : checkVecAt idx u v S = true)
     (x y : Int) : iabs (u * x + v * y) ≤ S * phi1 x y := by
-  unfold checkVecAt at h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  unfold checkVecAt at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   rcases h with ⟨⟨⟨hdet, hw1⟩, hw2⟩, hsum⟩
-  let a1 := (getSF idx).1; let b1 := (getSF idx).2
-  let a2 := (getSF ((idx + 1) % 30)).1; let b2 := (getSF ((idx + 1) % 30)).2
-  let det := a1 * b2 - a2 * b1; let w1 := u * b2 - a2 * v; let w2 := a1 * v - u * b1
+  let a1 := (getSF idx).1
+  let b1 := (getSF idx).2
+  let a2 := (getSF ((idx + 1) % 30)).1
+  let b2 := (getSF ((idx + 1) % 30)).2
+  let det := a1 * b2 - a2 * b1
+  let w1 := u * b2 - a2 * v
+  let w2 := a1 * v - u * b1
   refine Int.le_of_mul_le_mul_left ?_ hdet
   have hcomb : det * iabs (u * x + v * y) =
       iabs (w1 * (a1 * x + b1 * y) + w2 * (a2 * x + b2 * y)) := by
-    rw [← iabs_mul_nn (Int.le_of_lt hdet)]; congr 1; grind
+    rw [← iabs_mul_nn (Int.le_of_lt hdet)]
+    congr 1
+    grind
   have h1 := iabs_mul_nn hw1 (a1 * x + b1 * y)
   have h2 := iabs_mul_nn hw2 (a2 * x + b2 * y)
   have := mulL (getSF_le idx x y) hw1
   have := mulL (getSF_le ((idx + 1) % 30) x y) hw2
-  have := mulR hsum (phi1_nn x y); grind [iabs]
+  have := mulR hsum (phi1_nn x y)
+  grind [iabs]
 
 private theorem checkMatAux_sound {D S m00 m01 m10 m11 : Int} :
     ∀ {fs : List (Int × Int)} {idxs : List Nat},
@@ -195,7 +214,8 @@ private theorem matBound (idxs : List Nat) {D S : Int} (m00 m01 m10 m11 : Int)
     D * phi1 x' y' ≤ S * phi1 x y := by
   rw [hx, hy, ← phi1_scale hD]
   have hall := checkMatAux_sound h
-  unfold phi1; rw [phi1Aux_le_iff]
+  unfold phi1
+  rw [phi1Aux_le_iff]
   refine ⟨Int.le_trans (by grind [iabs]) (hall (106, -923) (by simp [facets]) x y),
     fun ⟨a, b⟩ hab => ?_⟩
   rw [show a * (D * (m00 * x + m01 * y)) + b * (D * (m10 * x + m11 * y)) =
@@ -262,7 +282,8 @@ private theorem swap_contract (m : Nat) (hm : 1 ≤ m) (c : Int)
     have := mulR (pow_le (a := rQ ^ 2) (b := 2 * rP ^ 2) (by decide) (by decide) k)
       (Int.mul_nonneg (two_nn (k + 4)) (Int.mul_nonneg (by decide : (0 : Int) ≤ 2 ^ 5 * rP ^ 9)
         (phi1_nn X Y)))
-    rw [hQsplit, hPsplit]; grind
+    rw [hQsplit, hPsplit]
+    grind
 
 /-- Strengthened `DivstepBound` carrying the swap-entry `I2` bound `857 * 2^n * rQ^(k-1-n) ≤ ...`,
 which cancels `n` completely for intermediate `|g_k|` bounds! -/
@@ -289,7 +310,9 @@ private theorem swap_succ_branch {k m : Nat} {B0 f g y' c : Int}
   have h2 := mulL hphi (Int.mul_nonneg (two_nn (2 * m + 1)) (rP_nn (2 * m + 1)))
   have hpow : (2 : Int) ^ (2 * m + 1) = (2 : Int) ^ (m + 1) * (2 : Int) ^ m := by
     rw [show 2 * m + 1 = (m + 1) + m by omega, Int.pow_add]
-  rw [hsc, hpow] at h1; rw [hpow] at h2; grind
+  rw [hsc, hpow] at h1
+  rw [hpow] at h2
+  grind
 
 private theorem neg_convex_branch {A B X X' g f y v N : Int}
     (hA : 0 ≤ A) (hN : 2 ≤ N) (hv0 : 0 ≤ v) (hv1 : v ≤ N - 1)
@@ -300,7 +323,10 @@ private theorem neg_convex_branch {A B X X' g f y v N : Int}
     phi1_convex_max (u := N - 1 - v) (v := v) (by omega) hv0 (by omega)
       (by grind) (by grind) (Int.le_max_left _ _) (Int.le_max_right _ _)
   have hsc := phi1_scale (c := 2) (by omega) X' y
-  rw [hX, hy] at hsc; have hA1 := mulL hle hA; rw [hsc] at hA1; grind
+  rw [hX, hy] at hsc
+  have hA1 := mulL hle hA
+  rw [hsc] at hA1
+  grind
 
 private theorem divstep2_step_bound2 {k : Nat} {B0 d f g : Int} (hf : f % 2 = 1)
     (hb : DivstepBound2 k B0 d f g) :
@@ -314,33 +340,42 @@ private theorem divstep2_step_bound2 {k : Nat} {B0 d f g : Int} (hf : f % 2 = 1)
       have h2g : 2 * ((g - f) / 2) = g - f := by omega
       cases m with
       | zero =>
-        left; refine ⟨0, Nat.zero_le _, by omega, ?_⟩
+        left
+        refine ⟨0, Nat.zero_le _, by omega, ?_⟩
         simp only [Nat.sub_zero, Int.pow_zero, Int.one_mul] at hphi ⊢
         have hlin : rQ * phi1 (2 * g) (g - f) ≤ 2 * rP * phi1 f g :=
           matBound [6, 7, 8, 8, 8, 10, 11, 12, 14, 14, 15, 16, 17, 19, 19] 0 2 (-1) 1
         refine Int.le_of_mul_le_mul_left ?_ (by omega : (0 : Int) < 2)
-        have hsc := phi1_scale (c := 2) (by omega) g ((g - f) / 2); rw [h2g] at hsc
-        have h1 := mulL hlin (rQ_nn k); rw [hsc] at h1
+        have hsc := phi1_scale (c := 2) (by omega) g ((g - f) / 2)
+        rw [h2g] at hsc
+        have h1 := mulL hlin (rQ_nn k)
+        rw [hsc] at h1
         have := mulL hphi (by decide : (0 : Int) ≤ 2 * rP)
-        rw [Int.pow_succ, Int.pow_succ]; grind
+        rw [Int.pow_succ, Int.pow_succ]
+        grind
       | succ m' =>
         right
         have hlb : 857 * (2 : Int) ^ (m' + 1) ≤ phi1 f ((2 : Int) ^ (m' + 1) * g) := by
           have hy := lb_y f ((2 : Int) ^ (m' + 1) * g)
           rw [iabs_mul_nn (two_nn (m' + 1))] at hy
-          have hg1 : 1 ≤ iabs g := by unfold iabs; omega
+          have hg1 : 1 ≤ iabs g := by
+            unfold iabs
+            omega
           have h1 := mulL (mulL hg1 (two_nn (m' + 1))) (by decide : (0 : Int) ≤ 857)
-          rw [Int.mul_one] at h1; omega
+          rw [Int.mul_one] at h1
+          omega
         have hi2' : 857 * (2 : Int) ^ (m' + 1) * rQ ^ (k + 1 - 1 - (m' + 1)) ≤
             rP ^ (k + 1 - 1 - (m' + 1)) * B0 := by
           rw [show k + 1 - 1 - (m' + 1) = k - (m' + 1) by omega]
-          have := mulR hlb (rQ_nn (k - (m' + 1))); grind
+          have := mulR hlb (rQ_nn (k - (m' + 1)))
+          grind
         exact ⟨m' + 1, by omega, by omega, by omega, hi2',
           swap_succ_branch (by omega) hm (Or.inl rfl) (by grind [Int.pow_succ]) hphi,
           swap_succ_branch (by omega) hm (Or.inr rfl) (by grind [Int.pow_succ]) hphi⟩
     · simp only [hg, and_false, ↓reduceIte]
       rw [show g % 2 = 0 by omega, Int.zero_mul, Int.add_zero]
-      left; refine ⟨m + 1, by omega, by omega, ?_⟩
+      left
+      refine ⟨m + 1, by omega, by omega, ?_⟩
       rw [show k + 1 - (m + 1) = k - m by omega,
         show (2 : Int) ^ (m + 1) * (g / 2) = (2 : Int) ^ m * g from by
           have hg2 : 2 * (g / 2) = g := by omega
@@ -352,16 +387,20 @@ private theorem divstep2_step_bound2 {k : Nat} {B0 d f g : Int} (hf : f % 2 = 1)
     match n with
     | 0 => omega
     | 1 =>
-      left; refine ⟨0, Nat.zero_le _, by omega, ?_⟩
+      left
+      refine ⟨0, Nat.zero_le _, by omega, ?_⟩
       simp only [Nat.sub_zero, Int.pow_zero, Int.one_mul]
       refine Int.le_of_mul_le_mul_left ?_ (by omega : (0 : Int) < 2)
       have hstep := neg_convex_branch (N := 2) (v := g % 2)
         (rQ_nn (k + 1)) (by omega) (by omega) (by omega) rfl h2g hphi0 hphi1
-      rw [Int.pow_one] at hstep; grind
+      rw [Int.pow_one] at hstep
+      grind
     | n1 + 2 =>
       let N : Int := (2 : Int) ^ (n1 + 2)
       have hpow2 : N = 2 * (2 : Int) ^ (n1 + 1) := by grind [Int.pow_succ]
-      have hN : (2 : Int) ≤ N := by have := two_pos (n1 + 1); omega
+      have hN : (2 : Int) ≤ N := by
+        have := two_pos (n1 + 1)
+        omega
       have hstep (y v : Int) (hv0 : 0 ≤ v) (hv1 : v ≤ N - 1) (hy : 2 * y = g + v * f) :
           rQ ^ (k + 1 + (n1 + 1)) * phi1 ((2 : Int) ^ (n1 + 1) * f) y ≤
             (2 : Int) ^ (n1 + 1) * rP ^ (k + 1 + (n1 + 1)) * B0 := by
@@ -398,12 +437,18 @@ private theorem divstep2_iter_bound2 (k : Nat) (B0 d0 f0 g0 : Int)
     simp only [divstep2Iter, hiter]
     exact divstep2_step_bound2 hinv.1 ih
 
-private theorem pow60_step : rP ^ 60 * (2 : Int) ^ 25 ≤ rQ ^ 60 := by unfold rP rQ; decide
-private theorem pow60_step16 : rP ^ 60 * (2 : Int) ^ 16 ≤ rQ ^ 60 := by unfold rP rQ; decide
+private theorem pow60_step : rP ^ 60 * (2 : Int) ^ 25 ≤ rQ ^ 60 := by
+  unfold rP rQ
+  decide
+private theorem pow60_step16 : rP ^ 60 * (2 : Int) ^ 16 ≤ rQ ^ 60 := by
+  unfold rP rQ
+  decide
 
 private theorem pow600_bound :
     (4 : Int) ^ 8 * (rP ^ 600 * (2 : Int) ^ 256) ≤ 3 ^ 8 * rQ ^ 600 := by
-  have h75 : (4 : Int) * (rP ^ 75 * (2 : Int) ^ 32) ≤ 3 * rQ ^ 75 := by unfold rP rQ; decide
+  have h75 : (4 : Int) * (rP ^ 75 * (2 : Int) ^ 32) ≤ 3 * rQ ^ 75 := by
+    unfold rP rQ
+    decide
   have h := pow_le (Int.mul_nonneg (by omega) (Int.mul_nonneg (rP_nn 75) (two_nn 32))) h75 8
   rwa [Int.mul_pow, Int.mul_pow, Int.mul_pow, ← Int.pow_mul, ← Int.pow_mul, ← Int.pow_mul] at h
 
@@ -434,7 +479,8 @@ private theorem single_bound_step (s : Nat) (hs : s ≤ 4) :
     Int.mul_pos (pow_pos (by decide) _) (two_pos 256)
   have hlt1 : rP ^ (300 + 60 * s) * (946 * (2 : Int) ^ 256) <
       634 * (rP ^ (300 + 60 * s) * (2 : Int) ^ 257) := by
-    rw [h257]; grind
+    rw [h257]
+    grind
   refine Int.lt_of_lt_of_le hlt1 ?_
   refine Int.le_of_mul_le_mul_left ?_ hpos
   have h1 : (2 : Int) ^ (25 * (5 + s)) * (634 * (rP ^ (300 + 60 * s) * (2 : Int) ^ 257)) ≤
@@ -444,7 +490,8 @@ private theorem single_bound_step (s : Nat) (hs : s ≤ 4) :
   have h2 : (2 : Int) ^ (25 * (5 + s)) *
         (634 * (rP ^ (300 + 60 * s) * ((2 : Int) ^ (25 * (5 + s)) * (2 : Int) ^ (255 - 32 * s)))) ≤
       (2 : Int) ^ (25 * (5 + s)) * (634 * (2 : Int) ^ (255 - 32 * s) * rQ ^ (300 + 60 * s)) := by
-    have := mulL hB (two_nn (25 * (5 + s))); grind
+    have := mulL hB (two_nn (25 * (5 + s)))
+    grind
   exact Int.le_trans h1 h2
 
 private theorem double_bound_step (s : Nat) (hs : s ≤ 4) :
@@ -459,11 +506,16 @@ private theorem double_bound_step (s : Nat) (hs : s ≤ 4) :
     refine Int.lt_of_mul_lt_mul_left ?_ (by decide : (0 : Int) ≤ (4 : Int) ^ 8 * rP)
     have hpow := mulR pow600_bound (Int.mul_nonneg (by decide : (0 : Int) ≤ 946 ^ 2) (two_nn 256))
     have hcoef : (3 : Int) ^ 8 * (946 ^ 2 * 2 * rQ) < (4 : Int) ^ 8 * (634 * 857 * rP) := by
-      unfold rP rQ; decide
+      unfold rP rQ
+      decide
     have hlt := Int.mul_lt_mul_of_pos_right hcoef
       (Int.mul_pos (two_pos 255) (pow_pos (by decide : (0 : Int) < rQ) 599))
-    have h600 : rP ^ 600 = rP * rP ^ 599 := by rw [Int.pow_succ]; grind
-    have hq600 : rQ ^ 600 = rQ * rQ ^ 599 := by rw [Int.pow_succ]; grind
+    have h600 : rP ^ 600 = rP * rP ^ 599 := by
+      rw [Int.pow_succ]
+      grind
+    have hq600 : rQ ^ 600 = rQ * rQ ^ 599 := by
+      rw [Int.pow_succ]
+      grind
     have h256 : (2 : Int) ^ 256 = 2 * (2 : Int) ^ 255 := by grind [Int.pow_succ]
     rw [Int.mul_pow, show ((2 : Int) ^ 256) ^ 2 = (2 : Int) ^ 256 * (2 : Int) ^ 256 by grind]
     rw [h600, hq600] at hpow
@@ -493,10 +545,12 @@ noncomputable def sgLimbs (b : Nat) : Nat :=
 
 theorem sgLimbs_eq_formula {b : Nat} (hb : b < 20) :
     sgLimbs b = min 8 ((19 - b) / 2 + 3) := by
-  unfold sgLimbs; repeat (split <;> try omega)
+  unfold sgLimbs
+  repeat (split <;> try omega)
 
 theorem sgLimbs_anti {b1 b2 : Nat} (h : b1 ≤ b2) : sgLimbs b2 ≤ sgLimbs b1 := by
-  unfold sgLimbs; repeat (split <;> try omega)
+  unfold sgLimbs
+  repeat (split <;> try omega)
 
 /-- Elementary `divstep2Iter` invariants (`d` odd, `|d| ≤ |d0| + 2k`, `f` odd,
 `|f|, |g| ≤ max |f0| |g0|`, and matrix row L1 norms `≤ 2^k`). -/
@@ -506,7 +560,8 @@ theorem divstep2Iter_basic_props (k : Nat) (d f g : Int) (hd : d % 2 = 1) (hf : 
       fk.natAbs ≤ max f.natAbs g.natAbs ∧ gk.natAbs ≤ max f.natAbs g.natAbs ∧
       mk.u.natAbs + mk.v.natAbs ≤ 2 ^ k ∧ mk.q.natAbs + mk.r.natAbs ≤ 2 ^ k := by
   have hi2 : ∀ x : Int, (2 * x).natAbs = 2 * x.natAbs := fun x => by
-    rw [Int.natAbs_mul]; rfl
+    rw [Int.natAbs_mul]
+    rfl
   have hisub : ∀ x y : Int, (-x + y).natAbs ≤ x.natAbs + y.natAbs := fun x y =>
     Nat.le_trans (Int.natAbs_add_le (-x) y) (by rw [Int.natAbs_neg]; exact Nat.le_refl _)
   have havg : ∀ (a b : Int) (M : Nat), a.natAbs ≤ M → b.natAbs ≤ M →
@@ -584,7 +639,8 @@ theorem divstep2Iter_add (k1 k2 : Nat) (d f g : Int) :
     simp only [hsp, Prod.mk.injEq] at h2'
     rcases h2' with ⟨rfl, rfl, rfl, rfl⟩
     simp only [DivstepMat.mul]
-    congr 1; grind
+    congr 1
+    grind
 
 /-- Exact equivalence between `SwarDivstepMath.mDivstep2N` (firmware `m`) and
 `Concurrency.divstep2Iter` (Bernstein-Yang `d = -(2*m + 1)`). -/
@@ -615,9 +671,14 @@ theorem mDivstep2N_eq_divstep2Iter (k : Nat) (m f g : Int) :
           byDivstep2Step (byDivstep2N n ⟨d, f, g, SwarMat.id⟩) := by
         have h1 : ∀ (t : Nat) (s : DivstepState),
             byDivstep2N (t + 1) s = byDivstep2Step (byDivstep2N t s) := by
-          intro t; induction t with
-          | zero => intro s; rfl
-          | succ t ih' => intro s; exact ih' (byDivstep2Step s)
+          intro t
+          induction t with
+          | zero =>
+            intro s
+            rfl
+          | succ t ih' =>
+            intro s
+            exact ih' (byDivstep2Step s)
         exact h1 n _
       rw [hcomp]
       rcases h0' : divstep2Iter n d f g with ⟨dn, fn, gn, mn⟩
@@ -631,22 +692,26 @@ theorem mDivstep2N_eq_divstep2Iter (k : Nat) (m f g : Int) :
       · have h1' : bm > 0 ∧ bg % 2 ≠ 0 := by omega
         rw [ite_eq_left h1, ite_eq_left h1.2, ite_eq_left h1.1] at hsucc
         rw [ite_eq_left h1']
-        simp only [Prod.mk.injEq] at hsucc; rcases hsucc with ⟨rfl, rfl, rfl, rfl⟩
+        simp only [Prod.mk.injEq] at hsucc
+        rcases hsucc with ⟨rfl, rfl, rfl, rfl⟩
         refine ⟨rfl, rfl, rfl, by grind, by grind, by grind, by grind⟩
       · have h1' : ¬ (bm > 0 ∧ bg % 2 ≠ 0) := by omega
-        rw [ite_eq_right h1] at hsucc; rw [ite_eq_right h1']
+        rw [ite_eq_right h1] at hsucc
+        rw [ite_eq_right h1']
         by_cases hg : bg % 2 = 1
         · have hg' : bg % 2 ≠ 0 := by omega
           have hnd : ¬ 0 < bm := by omega
           rw [ite_eq_left hg, ite_eq_right hnd, hg, Int.one_mul] at hsucc
           rw [ite_eq_left hg']
-          simp only [Prod.mk.injEq] at hsucc; rcases hsucc with ⟨rfl, rfl, rfl, rfl⟩
+          simp only [Prod.mk.injEq] at hsucc
+          rcases hsucc with ⟨rfl, rfl, rfl, rfl⟩
           refine ⟨rfl, rfl, rfl, by grind, by grind, by grind, by grind⟩
         · have hg0 : bg % 2 = 0 := by omega
           have hg' : ¬ bg % 2 ≠ 0 := by omega
           rw [ite_eq_right hg, hg0, Int.zero_mul, Int.add_zero] at hsucc
           rw [ite_eq_right hg']
-          simp only [Prod.mk.injEq] at hsucc; rcases hsucc with ⟨rfl, rfl, rfl, rfl⟩
+          simp only [Prod.mk.injEq] at hsucc
+          rcases hsucc with ⟨rfl, rfl, rfl, rfl⟩
           refine ⟨rfl, rfl, rfl, by grind, by grind, by grind, by grind⟩
   have h1 := hiter k (-(2 * m + 1)) f g dk fk gk mk h0
   simp only [DivstepState.toBY] at hby
@@ -658,7 +723,8 @@ private theorem int_gcd_eq_one_of_isPrime {p g : Nat} (hp : ∀ d, d ∣ p → d
   simp only [Int.gcd, Int.natAbs_natCast]
   rcases hp _ (Nat.gcd_dvd_left p g) with h1 | hpeq
   · exact h1
-  · have hdvd := Nat.gcd_dvd_right p g; rw [hpeq] at hdvd
+  · have hdvd := Nat.gcd_dvd_right p g
+    rw [hpeq] at hdvd
     exact absurd (Nat.le_of_dvd hg0 hdvd) (Nat.not_le_of_lt hglt)
 
 private theorem divstep2_iter_gcd_of_prime {p g k : Nat} {dk fk gk : Int} {mk : DivstepMat}
@@ -667,7 +733,8 @@ private theorem divstep2_iter_gcd_of_prime {p g k : Nat} {dk fk gk : Int} {mk : 
     Int.gcd fk gk = 1 := by
   have hcop := int_gcd_eq_one_of_isPrime hp hg0 hglt
   have hgcd := divstep2_iter_gcd k 1 (p : Int) (g : Int) hpOdd
-  rw [hiter, hcop] at hgcd; exact hgcd
+  rw [hiter, hcop] at hgcd
+  exact hgcd
 
 /-- **Unconditional P-256 SafeGCD Round Limb Bound:**
 For ANY `0 < g0 < p256` and ANY batch `b ≤ 20`, after `30 * b` steps of `divstep2Iter` from
@@ -687,14 +754,20 @@ theorem divstep2_round_limb_bound_p256 {g0 : Nat} (hg0 : 0 < g0) (hgLt : g0 < p2
   have hpOdd : (p256 : Int) % 2 = 1 := by decide
   have hbasic := divstep2Iter_basic_props (30 * b) 1 (p256 : Int) (g0 : Int) rfl hpOdd
     dk fk gk mk hiter
-  have hdkB : dk.natAbs ≤ 1 + 60 * b := by have := hbasic.2.1; omega
+  have hdkB : dk.natAbs ≤ 1 + 60 * b := by
+    have := hbasic.2.1
+    omega
   suffices hfit : iabs fk < (2 : Int) ^ (32 * (sgLimbs b + 1) - 1) ∧
       iabs gk < (2 : Int) ^ (32 * (sgLimbs b + 1) - 1) by
     unfold iabs at hfit
     exact ⟨by omega, by omega, by omega, by omega, hbasic.2.2.1, hbasic.1, hdkB⟩
-  have hiabs_nn : ∀ x : Int, 0 ≤ iabs x := fun x => by unfold iabs; omega
+  have hiabs_nn : ∀ x : Int, 0 ≤ iabs x := fun x => by
+    unfold iabs
+    omega
   by_cases hb10 : b < 10
-  · have hsg : sgLimbs b = 8 := by unfold sgLimbs; simp [hb10]
+  · have hsg : sgLimbs b = 8 := by
+      unfold sgLimbs
+      simp [hb10]
     rw [hsg]
     have hpLt : (p256 : Int) < (2 : Int) ^ 287 := by
       have h1 : (p256 : Int) < (2 : Int) ^ 256 := by decide
@@ -705,18 +778,25 @@ theorem divstep2_round_limb_bound_p256 {g0 : Nat} (hg0 : 0 < g0) (hgLt : g0 < p2
         rwa [Int.mul_one, ← Int.pow_add] at hm
       omega
     have hmax : max (p256 : Int).natAbs (g0 : Int).natAbs ≤ p256 := by
-      simp only [Int.natAbs_natCast]; omega
+      simp only [Int.natAbs_natCast]
+      omega
     have hfI : iabs fk ≤ (p256 : Int) := by
-      have := hbasic.2.2.2.1; unfold iabs; omega
+      have := hbasic.2.2.2.1
+      unfold iabs
+      omega
     have hgI : iabs gk ≤ (p256 : Int) := by
-      have := hbasic.2.2.2.2.1; unfold iabs; omega
+      have := hbasic.2.2.2.2.1
+      unfold iabs
+      omega
     exact ⟨by omega, by omega⟩
   · -- `10 ≤ b ≤ 20`: use strengthened `DivstepBound2`!
     have hinit : phi1 (p256 : Int) (g0 : Int) ≤ 946 * (p256 : Int) := by
       have hp_nn : (0 : Int) ≤ (p256 : Int) := by decide
       have hscale (y : Int) (hy : phi1 1 y ≤ 946) :
           phi1 (p256 : Int) ((p256 : Int) * y) ≤ 946 * (p256 : Int) := by
-        have h := phi1_scale hp_nn 1 y; rw [Int.mul_one] at h; rw [h, Int.mul_comm 946]
+        have h := phi1_scale hp_nn 1 y
+        rw [Int.mul_one] at h
+        rw [h, Int.mul_comm 946]
         exact mulL hy hp_nn
       have hpPos : (0 : Int) < (p256 : Int) := by decide
       refine phi1_convex_max (u := (p256 : Int) - (g0 : Int)) (v := (g0 : Int))
@@ -728,18 +808,24 @@ theorem divstep2_round_limb_bound_p256 {g0 : Nat} (hg0 : 0 < g0) (hgLt : g0 < p2
       Or.inl ⟨0, Nat.le_refl 0, rfl, by simpa using hinit⟩
     have hB2 := divstep2_iter_bound2 (30 * b) (946 * (p256 : Int)) 1 (p256 : Int) (g0 : Int)
       hpOdd hb0
-    rw [hiter] at hB2; dsimp only at hB2
+    rw [hiter] at hB2
+    dsimp only at hB2
     have hgcd : Int.gcd fk gk = 1 :=
       divstep2_iter_gcd_of_prime p256_isPrime.2 hpOdd hg0 hgLt hiter
     -- Reduce to `s = min 4 ((b - 10) / 2)` so `300 + 60*s ≤ 30*b` and `32*(sgLimbs b + 1) - 1 = 255
     -- - 32*s`
     let s : Nat := min 4 ((b - 10) / 2)
     have hs4 : s ≤ 4 := Nat.min_le_left ..
-    have hkge : 300 + 60 * s ≤ 30 * b := by dsimp only [s]; omega
+    have hkge : 300 + 60 * s ≤ 30 * b := by
+      dsimp only [s]
+      omega
     have hlimEq : 32 * (sgLimbs b + 1) - 1 = 255 - 32 * s := by
       by_cases hb20 : b = 20
-      · subst hb20; decide
-      · rw [sgLimbs_eq_formula (by omega)]; dsimp only [s]; omega
+      · subst hb20
+        decide
+      · rw [sgLimbs_eq_formula (by omega)]
+        dsimp only [s]
+        omega
     rw [hlimEq]
     have hpLt256 : (p256 : Int) < (2 : Int) ^ 256 := by decide
     have hB0Lt : 946 * (p256 : Int) < 946 * (2 : Int) ^ 256 := by omega
@@ -754,7 +840,8 @@ theorem divstep2_round_limb_bound_p256 {g0 : Nat} (hg0 : 0 < g0) (hgLt : g0 < p2
       have hpsp : rP ^ c = rP ^ (c - a) * rP ^ a := by
         rw [← Int.pow_add, Nat.sub_add_cancel hac]
       have h3 : rP ^ (c - a) * (X * rQ ^ a) ≤ rP ^ (c - a) * (rP ^ a * Y) := by
-        rw [hqsp, hpsp] at hle; grind
+        rw [hqsp, hpsp] at hle
+        grind
       exact Int.le_of_mul_le_mul_left h3 (pow_pos (by decide) (c - a))
     have hfrom1 : ∀ (x : Int), 0 ≤ x →
         634 * x * rQ ^ (30 * b) ≤ rP ^ (30 * b) * (946 * (p256 : Int)) →
@@ -798,7 +885,9 @@ theorem divstep2_round_limb_bound_p256 {g0 : Nat} (hg0 : 0 < g0) (hgLt : g0 < p2
       refine ⟨by unfold iabs; omega, by rw [hgk0]; unfold iabs; omega⟩
     · rcases hB2 with ⟨m, hm, _, hphi⟩ | ⟨n, hn, hnk, _, hi2, hphi0, _⟩
       · -- Branch 1 (`m ≤ 30*b`, `gk ≠ 0`)
-        have hg1 : 1 ≤ iabs gk := by unfold iabs; omega
+        have hg1 : 1 ≤ iabs gk := by
+          unfold iabs
+          omega
         have h2m : 857 * (2 : Int) ^ m * rQ ^ (30 * b - m) ≤
           rP ^ (30 * b - m) * (946 * (p256 : Int)) := by
           have hy := lb_y fk ((2 : Int) ^ m * gk)
@@ -817,7 +906,8 @@ theorem divstep2_round_limb_bound_p256 {g0 : Nat} (hg0 : 0 < g0) (hgLt : g0 < p2
           grind
         have hfB : 634 * iabs fk * rQ ^ (30 * b - m) ≤ rP ^ (30 * b - m) * (946 * (p256 : Int)) :=
           by
-          have h1 := mulL (lb_x fk ((2 : Int) ^ m * gk)) (rQ_nn (30 * b - m)); grind
+          have h1 := mulL (lb_x fk ((2 : Int) ^ m * gk)) (rQ_nn (30 * b - m))
+          grind
         have hf2 : 634 * 857 * iabs fk * rQ ^ (2 * (30 * b) - 1) ≤
             rP ^ (2 * (30 * b) - 1) * (946 * (p256 : Int)) ^ 2 := by
           have hprod := Int.mul_le_mul hfB hqm1
@@ -864,9 +954,13 @@ theorem divstep2_round_limb_bound_p256 {g0 : Nat} (hg0 : 0 < g0) (hgLt : g0 < p2
             rw [← Int.pow_add, Nat.add_sub_of_le hm]
           have hpsp : rP ^ (30 * b) = rP ^ (30 * b - m) * rP ^ m := by
             rw [← Int.pow_add, Nat.sub_add_cancel hm]
-          have h634 : 634 * iabs gk ≤ 857 * iabs gk := by have := hiabs_nn gk; omega
+          have h634 : 634 * iabs gk ≤ 857 * iabs gk := by
+            have := hiabs_nn gk
+            omega
           have h4 := mulR h634 (rQ_nn (30 * b))
-          rw [hqsp] at h4 ⊢; rw [hpsp]; grind
+          rw [hqsp] at h4 ⊢
+          rw [hpsp]
+          grind
         exact ⟨hfrom2 _ (hiabs_nn fk) hf2, hfrom1 _ (hiabs_nn gk) hgB⟩
       · -- Branch 2 (`1 ≤ n ≤ 30*b - 1`)
         have hfB : 634 * iabs fk * rQ ^ (30 * b) ≤ rP ^ (30 * b) * (946 * (p256 : Int)) := by
@@ -883,7 +977,8 @@ theorem divstep2_round_limb_bound_p256 {g0 : Nat} (hg0 : 0 < g0) (hgLt : g0 < p2
           have hy := lb_y ((2 : Int) ^ n * fk) gk
           have h1 : 857 * iabs gk * rQ ^ (30 * b + n) ≤
               (2 : Int) ^ n * rP ^ (30 * b + n) * (946 * (p256 : Int)) := by
-            have := mulL hy (rQ_nn (30 * b + n)); grind
+            have := mulL hy (rQ_nn (30 * b + n))
+            grind
           have hprod := Int.mul_le_mul h1 hi2
             (Int.mul_nonneg (Int.mul_nonneg (by decide) (two_nn n)) (rQ_nn (30 * b - 1 - n)))
             (Int.mul_nonneg (Int.mul_nonneg (two_nn n) (rP_nn (30 * b + n))) hB0nn)
@@ -894,8 +989,11 @@ theorem divstep2_round_limb_bound_p256 {g0 : Nat} (hg0 : 0 < g0) (hgLt : g0 < p2
           have h857 : 857 * 857 * iabs gk * rQ ^ (2 * (30 * b) - 1) ≤
               rP ^ (2 * (30 * b) - 1) * (946 * (p256 : Int)) ^ 2 := by
             refine Int.le_of_mul_le_mul_left (a := (2 : Int) ^ n) ?_ (two_pos n)
-            rw [← hqsp, ← hpsp]; grind
-          have h634 : 634 * 857 * iabs gk ≤ 857 * 857 * iabs gk := by have := hiabs_nn gk; omega
+            rw [← hqsp, ← hpsp]
+            grind
+          have h634 : 634 * 857 * iabs gk ≤ 857 * 857 * iabs gk := by
+            have := hiabs_nn gk
+            omega
           have h4 := mulR h634 (rQ_nn (2 * (30 * b) - 1))
           exact Int.le_trans h4 h857
         exact ⟨hfrom1 _ (hiabs_nn fk) hfB, hfrom2 _ (hiabs_nn gk) hg2⟩

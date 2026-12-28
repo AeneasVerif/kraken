@@ -320,12 +320,7 @@ theorem feSub_body_arith {a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7
   have hXY : br7.toNat =
       if evalWords32 [a0, a1, a2, a3, a4, a5, a6, a7] <
          evalWords32 [b0, b1, b2, b3, b4, b5, b6, b7] then 1 else 0 := by
-    by_cases hlt : evalWords32 [a0, a1, a2, a3, a4, a5, a6, a7] <
-        evalWords32 [b0, b1, b2, b3, b4, b5, b6, b7]
-    · rw [ite_eq_left hlt]
-      omega
-    · rw [ite_eq_right hlt]
-      omega
+    split <;> omega
   have hDeq : evalWords32 [d0, d1, d2, d3, d4, d5, d6, d7] =
       (if evalWords32 [a0, a1, a2, a3, a4, a5, a6, a7] <
           evalWords32 [b0, b1, b2, b3, b4, b5, b6, b7]
@@ -334,18 +329,11 @@ theorem feSub_body_arith {a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7
        else evalWords32 [a0, a1, a2, a3, a4, a5, a6, a7] -
          evalWords32 [b0, b1, b2, b3, b4, b5, b6, b7]) := by
     by_cases hlt : evalWords32 [a0, a1, a2, a3, a4, a5, a6, a7] <
-        evalWords32 [b0, b1, b2, b3, b4, b5, b6, b7]
-    · rw [ite_eq_left hlt]
-      rw [ite_eq_left hlt] at hXY
-      omega
-    · rw [ite_eq_right hlt]
-      rw [ite_eq_right hlt] at hXY
-      omega
+        evalWords32 [b0, b1, b2, b3, b4, b5, b6, b7] <;>
+          simp only [hlt, ↓reduceIte] at hXY ⊢ <;> omega
   have hz : (if BitVec.ult d7 br7 then 1#32 else 0#32).toNat =
       if d7.toNat < br7.toNat then 1 else 0 := by
-    by_cases hlt : d7.toNat < br7.toNat
-    · simp [BitVec.ult, hlt]
-    · simp [BitVec.ult, hlt]
+    by_cases hlt : d7.toNat < br7.toNat <;> simp [BitVec.ult, hlt]
   refine ⟨?_, ?_, hDeq⟩
   · rw [← hDeq, hdiv, ← hXY, BitVec.toNat_add, hz]
     by_cases hlt : d7.toNat < br7.toNat <;> simp only [hlt, ↓reduceIte] <;> omega
@@ -382,12 +370,11 @@ private theorem execPureBlock_feSubR (regs : RegFile 32) (st : Fin 65 → BitVec
   dsimp only
   simp only [execPureOp, RegFile.get_set_same, RegFile.get_set_of_ne, hbr,
     hdst.2.1, hdst.2.2.2.2.2.2, ne_eq, reduceCtorEq, not_false_eq_true]
-  refine ⟨_, _, rfl, ?_, rfl, fun r h5 h13 h14 h15 hd => ?_⟩
-  · rw [RegFile.get_set_of_ne _ (Ne.symm hdst.2.1), RegFile.get_set_same _ hdst.1]
-  · rw [RegFile.get_set_of_ne _ (Ne.symm h5), RegFile.get_set_of_ne _ (Ne.symm hd),
-      RegFile.get_set_of_ne _ (Ne.symm h5), RegFile.get_set_of_ne _ (Ne.symm h13),
-      RegFile.get_set_of_ne _ (Ne.symm h15), RegFile.get_set_of_ne _ (Ne.symm h14),
-      RegFile.get_set_of_ne _ (Ne.symm h13)]
+  refine ⟨_, _, rfl, ?_, rfl, fun r h5 h13 h14 h15 hd => by
+    simp only [RegFile.get_set_of_ne _ (Ne.symm h5), RegFile.get_set_of_ne _ (Ne.symm h13),
+      RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h15),
+      RegFile.get_set_of_ne _ (Ne.symm hd)]⟩
+  rw [RegFile.get_set_of_ne _ (Ne.symm hdst.2.1), RegFile.get_set_same _ hdst.1]
 
 /-- Full pure `CtReach` spec for `fe_sub(a0=dst, a1=s1, a2=s2)` (`0x5bc` → `raPc`, 85 steps)
 supporting ANY stack or `.rodata` sources `s1, s2 : MemSrc`: writes
@@ -476,69 +463,49 @@ theorem feSub_mem_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs : Csr
     dsimp only
     simp only [execPureOp, RegFile.get_set_same, RegFile.get_set_of_ne,
       ne_eq, reduceCtorEq, not_false_eq_true, hbr0, hd0]
-    refine ⟨_, _, rfl, rfl, rfl, fun r h5 h8 h13 h14 => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h8), RegFile.get_set_of_ne _ (Ne.symm h5),
-      RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h13)]
+    refine ⟨_, _, rfl, rfl, rfl, fun r h5 h8 h13 h14 => by
+      simp only [RegFile.get_set_of_ne _ (Ne.symm h5), RegFile.get_set_of_ne _ (Ne.symm h8),
+        RegFile.get_set_of_ne _ (Ne.symm h13), RegFile.get_set_of_ne _ (Ne.symm h14)]⟩
   obtain ⟨r0, L0, hx0, h8_0, h5_0, hp0⟩ := hrun0
+  have ha1_0 : r0.get .x11 = s1.baseAddr := by
+    rw [hp0 .x11 (by decide) (by decide) (by decide) (by decide), ha1]
+  have ha2_0 : r0.get .x12 = s2.baseAddr := by
+    rw [hp0 .x12 (by decide) (by decide) (by decide) (by decide), ha2]
   obtain ⟨r1, L1, hx1, h9_1, h5_1, hp1⟩ := execPureBlock_feSubR r0 st 0x5c8
-    s1 s2 ⟨1, by decide⟩ 4 .x9 br0 d1 br1 rfl (by decide)
-    (by rw [hp0 .x11 (by decide) (by decide) (by decide) (by decide), ha1])
-    (by rw [hp0 .x12 (by decide) (by decide) (by decide) (by decide), ha2]) h5_0
+    s1 s2 ⟨1, by decide⟩ 4 .x9 br0 d1 br1 rfl (by decide) ha1_0 ha2_0 h5_0
     (by rw [ha1w, hb1w]; exact hs1)
+  have ha1_1 : r1.get .x11 = s1.baseAddr := by
+    rw [hp1 .x11 (by decide) (by decide) (by decide) (by decide) (by decide), ha1_0]
+  have ha2_1 : r1.get .x12 = s2.baseAddr := by
+    rw [hp1 .x12 (by decide) (by decide) (by decide) (by decide) (by decide), ha2_0]
   obtain ⟨r2, L2, hx2, h3_2, h5_2, hp2⟩ := execPureBlock_feSubR r1 st 0x5e0
-    s1 s2 ⟨2, by decide⟩ 8 .x3 br1 d2 br2 rfl (by decide)
-    (by rw [hp1 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp0 .x11 (by decide) (by decide) (by decide) (by decide), ha1])
-    (by rw [hp1 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp0 .x12 (by decide) (by decide) (by decide) (by decide), ha2]) h5_1
+    s1 s2 ⟨2, by decide⟩ 8 .x3 br1 d2 br2 rfl (by decide) ha1_1 ha2_1 h5_1
     (by rw [ha2w, hb2w]; exact hs2)
+  have ha1_2 : r2.get .x11 = s1.baseAddr := by
+    rw [hp2 .x11 (by decide) (by decide) (by decide) (by decide) (by decide), ha1_1]
+  have ha2_2 : r2.get .x12 = s2.baseAddr := by
+    rw [hp2 .x12 (by decide) (by decide) (by decide) (by decide) (by decide), ha2_1]
   obtain ⟨r3, L3, hx3, h4_3, h5_3, hp3⟩ := execPureBlock_feSubR r2 st 0x5f8
-    s1 s2 ⟨3, by decide⟩ 12 .x4 br2 d3 br3 rfl (by decide)
-    (by rw [hp2 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp1 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp0 .x11 (by decide) (by decide) (by decide) (by decide), ha1])
-    (by rw [hp2 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp1 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp0 .x12 (by decide) (by decide) (by decide) (by decide), ha2]) h5_2
+    s1 s2 ⟨3, by decide⟩ 12 .x4 br2 d3 br3 rfl (by decide) ha1_2 ha2_2 h5_2
     (by rw [ha3w, hb3w]; exact hs3)
+  have ha1_3 : r3.get .x11 = s1.baseAddr := by
+    rw [hp3 .x11 (by decide) (by decide) (by decide) (by decide) (by decide), ha1_2]
+  have ha2_3 : r3.get .x12 = s2.baseAddr := by
+    rw [hp3 .x12 (by decide) (by decide) (by decide) (by decide) (by decide), ha2_2]
   obtain ⟨r4, L4, hx4, h26_4, h5_4, hp4⟩ := execPureBlock_feSubR r3 st 0x610
-    s1 s2 ⟨4, by decide⟩ 16 .x26 br3 d4 br4 rfl (by decide)
-    (by rw [hp3 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp2 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp1 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp0 .x11 (by decide) (by decide) (by decide) (by decide), ha1])
-    (by rw [hp3 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp2 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp1 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp0 .x12 (by decide) (by decide) (by decide) (by decide), ha2]) h5_3
+    s1 s2 ⟨4, by decide⟩ 16 .x26 br3 d4 br4 rfl (by decide) ha1_3 ha2_3 h5_3
     (by rw [ha4w, hb4w]; exact hs4)
+  have ha1_4 : r4.get .x11 = s1.baseAddr := by
+    rw [hp4 .x11 (by decide) (by decide) (by decide) (by decide) (by decide), ha1_3]
+  have ha2_4 : r4.get .x12 = s2.baseAddr := by
+    rw [hp4 .x12 (by decide) (by decide) (by decide) (by decide) (by decide), ha2_3]
   obtain ⟨r5, L5, hx5, h27_5, h5_5, hp5⟩ := execPureBlock_feSubR r4 st 0x628
-    s1 s2 ⟨5, by decide⟩ 20 .x27 br4 d5 br5 rfl (by decide)
-    (by rw [hp4 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp3 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp2 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp1 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp0 .x11 (by decide) (by decide) (by decide) (by decide), ha1])
-    (by rw [hp4 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp3 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp2 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp1 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-            hp0 .x12 (by decide) (by decide) (by decide) (by decide), ha2]) h5_4
+    s1 s2 ⟨5, by decide⟩ 20 .x27 br4 d5 br5 rfl (by decide) ha1_4 ha2_4 h5_4
     (by rw [ha5w, hb5w]; exact hs5)
   have ha1_5 : r5.get .x11 = s1.baseAddr := by
-    rw [hp5 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp4 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp3 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp2 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp1 .x11 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp0 .x11 (by decide) (by decide) (by decide) (by decide), ha1]
+    rw [hp5 .x11 (by decide) (by decide) (by decide) (by decide) (by decide), ha1_4]
   have ha2_5 : r5.get .x12 = s2.baseAddr := by
-    rw [hp5 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp4 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp3 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp2 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp1 .x12 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp0 .x12 (by decide) (by decide) (by decide) (by decide), ha2]
+    rw [hp5 .x12 (by decide) (by decide) (by decide) (by decide) (by decide), ha2_4]
   have hrun6 : ∃ r6 L6,
       execPureBlock r5 st 0x640 bL6 = some (r6, st, L6) ∧
       r6.get .x15 = d6 ∧ r6.get .x5 = br6 ∧
@@ -557,11 +524,10 @@ theorem feSub_mem_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs : Csr
     dsimp only
     simp only [execPureOp, RegFile.get_set_same, RegFile.get_set_of_ne, h5_5,
       ne_eq, reduceCtorEq, not_false_eq_true, h6eq.1, h6eq.2]
-    refine ⟨_, _, rfl, rfl, rfl, fun r h5 h6 h13 h14 h15 => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h5), RegFile.get_set_of_ne _ (Ne.symm h15),
-      RegFile.get_set_of_ne _ (Ne.symm h5), RegFile.get_set_of_ne _ (Ne.symm h13),
-      RegFile.get_set_of_ne _ (Ne.symm h6), RegFile.get_set_of_ne _ (Ne.symm h14),
-      RegFile.get_set_of_ne _ (Ne.symm h13)]
+    exact ⟨_, _, rfl, rfl, rfl, fun r h5 h6 h13 h14 h15 => by
+      simp only [RegFile.get_set_of_ne _ (Ne.symm h5), RegFile.get_set_of_ne _ (Ne.symm h6),
+        RegFile.get_set_of_ne _ (Ne.symm h13), RegFile.get_set_of_ne _ (Ne.symm h14),
+        RegFile.get_set_of_ne _ (Ne.symm h15)]⟩
   obtain ⟨r6, L6, hx6, h15_6, h5_6, hp6r⟩ := hrun6
   have hrun7 : ∃ rMid L7,
       execPureBlock r6 st 0x658 bL7 = some (rMid, st, L7) ∧
@@ -586,67 +552,52 @@ theorem feSub_mem_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs : Csr
     simp only [execPureOp, k, RegFile.get_set_same, RegFile.get_set_of_ne,
       RegFile.get_x0, BitVec.zero_add, h5_6, h15_6, ne_eq, reduceCtorEq, not_false_eq_true,
       h7eq.1, h7eq.2]
-    refine ⟨_, _, rfl, rfl, rfl, rfl, fun r h5 h11 h12 h14 h15 => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h15), RegFile.get_set_of_ne _ (Ne.symm h5),
-      RegFile.get_set_of_ne _ (Ne.symm h11), RegFile.get_set_of_ne _ (Ne.symm h14),
-      RegFile.get_set_of_ne _ (Ne.symm h5), RegFile.get_set_of_ne _ (Ne.symm h12),
-      RegFile.get_set_of_ne _ (Ne.symm h5), RegFile.get_set_of_ne _ (Ne.symm h11),
-      RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h12),
-      RegFile.get_set_of_ne _ (Ne.symm h11)]
+    exact ⟨_, _, rfl, rfl, rfl, rfl, fun r h5 h11 h12 h14 h15 => by
+      simp only [RegFile.get_set_of_ne _ (Ne.symm h5), RegFile.get_set_of_ne _ (Ne.symm h11),
+        RegFile.get_set_of_ne _ (Ne.symm h12), RegFile.get_set_of_ne _ (Ne.symm h14),
+        RegFile.get_set_of_ne _ (Ne.symm h15)]⟩
   obtain ⟨rMid, L7, hx7, h11, h12, h15, hp7r⟩ := hrun7
-  have h01 := execPureBlock_append_at (by decide) hx0 hx1
-  have h02 := execPureBlock_append_at (by decide) h01 hx2
-  have h03 := execPureBlock_append_at (by decide) h02 hx3
-  have h04 := execPureBlock_append_at (by decide) h03 hx4
-  have h05 := execPureBlock_append_at (by decide) h04 hx5
-  have h06 := execPureBlock_append_at (by decide) h05 hx6
-  have h07 := execPureBlock_append_at (by decide) h06 hx7
   have hspecEq : feSubBodySpecs =
       ((((((bPre ++ feSubRSpecs 4 .x9) ++ feSubRSpecs 8 .x3) ++ feSubRSpecs 12 .x4) ++
         feSubRSpecs 16 .x26) ++ feSubRSpecs 20 .x27) ++ bL6) ++ bL7 := rfl
   have hexMid : execPureBlock regs st 0x5bc feSubBodySpecs =
       some (rMid, st, ((((((L0 ++ L1) ++ L2) ++ L3) ++ L4) ++ L5) ++ L6) ++ L7) := by
     rw [hspecEq]
-    exact h07
-  have h8 : rMid.get .x8 = d0 := by
-    rw [hp7r .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp6r .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp5 .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp4 .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp3 .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp2 .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp1 .x8 (by decide) (by decide) (by decide) (by decide) (by decide), h8_0]
-  have h9 : rMid.get .x9 = d1 := by
-    rw [hp7r .x9 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp6r .x9 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp5 .x9 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp4 .x9 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp3 .x9 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp2 .x9 (by decide) (by decide) (by decide) (by decide) (by decide), h9_1]
-  have h3 : rMid.get .x3 = d2 := by
-    rw [hp7r .x3 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp6r .x3 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp5 .x3 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp4 .x3 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp3 .x3 (by decide) (by decide) (by decide) (by decide) (by decide), h3_2]
-  have h4 : rMid.get .x4 = d3 := by
-    rw [hp7r .x4 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp6r .x4 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp5 .x4 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp4 .x4 (by decide) (by decide) (by decide) (by decide) (by decide), h4_3]
-  have h26 : rMid.get .x26 = d4 := by
-    rw [hp7r .x26 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp6r .x26 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp5 .x26 (by decide) (by decide) (by decide) (by decide) (by decide), h26_4]
-  have h27 : rMid.get .x27 = d5 := by
-    rw [hp7r .x27 (by decide) (by decide) (by decide) (by decide) (by decide),
-        hp6r .x27 (by decide) (by decide) (by decide) (by decide) (by decide), h27_5]
-  have hpresM : ∀ r : Reg, r = .x2 ∨ r = .x1 ∨ r = .x10 → rMid.get r = regs.get r := by
-    intro r hr
-    rcases hr with rfl | rfl | rfl <;>
+    exact execPureBlock_append_at (by decide) (execPureBlock_append_at (by decide)
+      (execPureBlock_append_at (by decide) (execPureBlock_append_at (by decide)
+      (execPureBlock_append_at (by decide) (execPureBlock_append_at (by decide)
+      (execPureBlock_append_at (by decide) hx0 hx1) hx2) hx3) hx4) hx5) hx6) hx7
+  have hkeep67 : ∀ r : Reg, r = .x2 ∨ r = .x1 ∨ r = .x10 ∨ r = .x8 ∨ r = .x9 ∨ r = .x3 ∨
+      r = .x4 ∨ r = .x26 ∨ r = .x27 → rMid.get r = r5.get r := fun r hr => by
+    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       rw [hp7r _ (by decide) (by decide) (by decide) (by decide) (by decide),
-          hp6r _ (by decide) (by decide) (by decide) (by decide) (by decide),
-          hp5 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+          hp6r _ (by decide) (by decide) (by decide) (by decide) (by decide)]
+  have h8 : rMid.get .x8 = d0 := by
+    rw [hkeep67 .x8 (by simp), hp5 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        hp4 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        hp3 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        hp2 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        hp1 _ (by decide) (by decide) (by decide) (by decide) (by decide), h8_0]
+  have h9 : rMid.get .x9 = d1 := by
+    rw [hkeep67 .x9 (by simp), hp5 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        hp4 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        hp3 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        hp2 _ (by decide) (by decide) (by decide) (by decide) (by decide), h9_1]
+  have h3 : rMid.get .x3 = d2 := by
+    rw [hkeep67 .x3 (by simp), hp5 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        hp4 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        hp3 _ (by decide) (by decide) (by decide) (by decide) (by decide), h3_2]
+  have h4 : rMid.get .x4 = d3 := by
+    rw [hkeep67 .x4 (by simp), hp5 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        hp4 _ (by decide) (by decide) (by decide) (by decide) (by decide), h4_3]
+  have h26 : rMid.get .x26 = d4 := by
+    rw [hkeep67 .x26 (by simp), hp5 _ (by decide) (by decide) (by decide) (by decide) (by decide),
+        h26_4]
+  have h27 : rMid.get .x27 = d5 := by rw [hkeep67 .x27 (by simp), h27_5]
+  have hpresM : ∀ r : Reg, r = .x2 ∨ r = .x1 ∨ r = .x10 → rMid.get r = regs.get r := fun r hr => by
+    rw [hkeep67 r (by rcases hr with rfl | rfl | rfl <;> simp)]
+    rcases hr with rfl | rfl | rfl <;>
+      rw [hp5 _ (by decide) (by decide) (by decide) (by decide) (by decide),
           hp4 _ (by decide) (by decide) (by decide) (by decide) (by decide),
           hp3 _ (by decide) (by decide) (by decide) (by decide) (by decide),
           hp2 _ (by decide) (by decide) (by decide) (by decide) (by decide),

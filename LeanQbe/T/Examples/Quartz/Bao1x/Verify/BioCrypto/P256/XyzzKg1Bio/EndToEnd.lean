@@ -102,20 +102,24 @@ theorem xyzzKgExpectedOut_length (kWords : List (BitVec 32)) :
 theorem xyzzKgWordsVal_natToWords32 (n x : Nat) (hx : x < 2 ^ (32 * n)) :
     xyzzKgWordsVal (natToWords32 n x) = x := by
   induction n generalizing x with
-  | zero => simp [natToWords32, xyzzKgWordsVal]; omega
+  | zero =>
+    simp [natToWords32, xyzzKgWordsVal]
+    omega
   | succ k ih =>
     simp only [natToWords32, xyzzKgWordsVal, BitVec.toNat_ofNat]
     have hpow : 2 ^ (32 * (k + 1)) = 2 ^ 32 * 2 ^ (32 * k) := by
       rw [show 32 * (k + 1) = 32 + 32 * k by omega, Nat.pow_add]
     have hdiv : x / 2 ^ 32 < 2 ^ (32 * k) := by omega
-    rw [ih (x / 2 ^ 32) hdiv]; omega
+    rw [ih (x / 2 ^ 32) hdiv]
+    omega
 
 theorem xyzzKgWordsVal_inj : ∀ {xs ys : List (BitVec 32)},
     xs.length = ys.length → xyzzKgWordsVal xs = xyzzKgWordsVal ys → xs = ys
   | [], [], _, _ => rfl
   | x :: xs, y :: ys, hlen, heq => by
     simp only [xyzzKgWordsVal] at heq
-    have hx := x.isLt; have hy := y.isLt
+    have hx := x.isLt
+    have hy := y.isLt
     have hxy : x = y := BitVec.eq_of_toNat_eq (by omega)
     have htl : xyzzKgWordsVal xs = xyzzKgWordsVal ys := by omega
     rw [hxy, xyzzKgWordsVal_inj (Nat.succ.inj hlen) htl]
@@ -173,6 +177,23 @@ private theorem feedXyzzKgInput_spec {kWords : List (BitVec 32)} {bio0 : BioSyst
     by rw [h0.2.1 2 (by decide), hE 2], by rw [h0.2.1 3 (by decide), hE 3],
     h0.2.2.1, h0.2.2.2.1, h0.2.2.2.2⟩
 
+private theorem bit4_one_getLsbD_false {c : CoreId} (hne : c ≠ 0) :
+    (1#4 : BitVec 4).getLsbD c.val = false := by
+  rcases c with ⟨n, hn⟩
+  match n, hn with
+  | 0, _ => exact absurd rfl hne
+  | 1, _ | 2, _ | 3, _ =>
+    dsimp only
+    decide
+
+private theorem coreId_eq_zero_of_mask1 {c : CoreId} (h : (1#4 : BitVec 4).getLsbD c.val = true) :
+    c = 0 := by
+  rcases c with ⟨n, hn⟩
+  match n, hn with
+  | 0, _ => rfl
+  | 1, _ | 2, _ | 3, _ =>
+    dsimp only at h
+    exact absurd h (by decide)
 private theorem stepSystem_core0_trapped_eq (sys : BioSystem) (clk : BitVec 30)
     (htr : (sys.cores.get 0).trapped = true) :
     (stepSystem sys (.coreStep 0 clk)).1 = sys := by
@@ -181,7 +202,8 @@ private theorem stepSystem_core0_trapped_eq (sys : BioSystem) (clk : BitVec 30)
   · simp [hen]
   · simp only [hen, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [stepCore_trapped_idempotent 0 (sys.cores.get 0) sys.shared _ htr]
-    cases sys; simp [vec4_set_get_same]
+    cases sys
+    simp [vec4_set_get_same]
 
 private theorem runTrace_core0_trapped_eq (sys : BioSystem) (clks : List (BitVec 30))
     (htr : (sys.cores.get 0).trapped = true) :
@@ -190,7 +212,8 @@ private theorem runTrace_core0_trapped_eq (sys : BioSystem) (clks : List (BitVec
   | nil => rfl
   | cons clk rest ih =>
     simp only [List.map_cons, runTrace, List.foldl_cons]
-    rw [stepSystem_core0_trapped_eq sys clk htr]; exact ih
+    rw [stepSystem_core0_trapped_eq sys clk htr]
+    exact ih
 
 private theorem runTrace_core0_eq_bioCoreSteps (sys : BioSystem) (clks : List (BitVec 30))
     (hen : sys.coreEnabled.get 0 = true) :
@@ -215,7 +238,9 @@ private theorem xyzzKg_core0_prefix_props {kWords : List (BitVec 32)} {bio0 : Bi
       (s.shared.fifos.get 3).entries.length = 1) := by
   have hF := feedXyzzKgInput_spec hI hR
   let b := feedXyzzKgInput kWords bio0
-  have hEn0 : b.coreEnabled.get 0 = true := by rw [hF.2.2.2.2.2.1, hR.1 0]; decide
+  have hEn0 : b.coreEnabled.get 0 = true := by
+    rw [hF.2.2.2.2.2.1, hR.1 0]
+    decide
   have hC0 := hR.2.1 0 (by decide)
   have hRun (cs : List (BitVec 30)) :
       runTrace b (cs.map fun clk => BioEvent.coreStep 0 clk) =
@@ -244,29 +269,34 @@ private theorem xyzzKg_core0_prefix_props {kWords : List (BitVec 32)} {bio0 : Bi
   · let full := clks ++ List.replicate (xyzzKgFullStepCount - clks.length) 0#30
     have hFL : full.length = xyzzKgFullPcs.length := by
       rw [List.length_append, List.length_replicate, xyzzKgFullPcs_length]
-      dsimp only [xyzzKgFullStepCount] at hlt ⊢; omega
+      dsimp only [xyzzKgFullStepCount] at hlt ⊢
+      omega
     obtain ⟨_, _, _, hEx, _, _, _, _⟩ := hFull full hFL
     have htk : full.take clks.length = clks := by simp [full]
     have hImK := hEx.imem_at clks.length
       (by rw [hFL, xyzzKgFullPcs_length]; dsimp only [xyzzKgFullStepCount] at hlt; omega)
     have hSafeK := hEx.io.prefix_safe clks.length
       (by rw [hFL, xyzzKgFullPcs_length]; dsimp only [xyzzKgFullStepCount] at hlt; exact hlt)
-    rw [htk] at hImK hSafeK; dsimp only at hSafeK; rw [hRun clks]
+    rw [htk] at hImK hSafeK
+    dsimp only at hSafeK
+    rw [hRun clks]
     refine ⟨hImK, fun c => by rw [hF.2.2.2.2.2.1, hR.1 c], fun c hne => ?_, ?_, ?_, fun _ => ?_,
       fun hge => absurd hlt (Nat.not_lt.mpr hge)⟩
     · rw [Vec4.get_set_of_ne _ hne.symm, hF.2.2.2.2.1]
-      exact hR.2.2.1 c (by
-        rcases c with ⟨n, hn⟩; have : n = 1 ∨ n = 2 ∨ n = 3 := by
-          have : n ≠ 0 := fun h => hne (Fin.ext h); omega
-        rcases this with rfl | rfl | rfl <;> (dsimp only; decide))
-    · rw [Vec4.get_set_same]; exact hSafeK.2.1
-    · rw [Vec4.get_set_same]; exact hSafeK.2.2
-    · rw [Vec4.get_set_same]; exact hSafeK.1
+      exact hR.2.2.1 c (bit4_one_getLsbD_false hne)
+    · rw [Vec4.get_set_same]
+      exact hSafeK.2.1
+    · rw [Vec4.get_set_same]
+      exact hSafeK.2.2
+    · rw [Vec4.get_set_same]
+      exact hSafeK.1
   · have hge : xyzzKgFullStepCount ≤ clks.length := Nat.le_of_not_lt hlt
     let pre := clks.take xyzzKgFullStepCount
     let suf := clks.drop xyzzKgFullStepCount
     have hPreL : pre.length = xyzzKgFullPcs.length := by
-      rw [List.length_take, xyzzKgFullPcs_length]; dsimp only [xyzzKgFullStepCount] at hge ⊢; omega
+      rw [List.length_take, xyzzKgFullPcs_length]
+      dsimp only [xyzzKgFullStepCount] at hge ⊢
+      omega
     obtain ⟨c', sh', _, hEx, hTr, hIm', hF2', hF3'⟩ := hFull pre hPreL
     have hEqPre : runTrace b (pre.map fun clk => BioEvent.coreStep 0 clk) =
         { b with cores := b.cores.set 0 c', shared := sh' } := by
@@ -274,7 +304,9 @@ private theorem xyzzKg_core0_prefix_props {kWords : List (BitVec 32)} {bio0 : Bi
     have hEqAll : runTrace b (clks.map fun clk => BioEvent.coreStep 0 clk) =
         { b with cores := b.cores.set 0 c', shared := sh' } := by
       have hSp : clks = pre ++ suf := (List.take_append_drop xyzzKgFullStepCount clks).symm
-      rw [hSp, List.map_append]; unfold runTrace; rw [List.foldl_append]
+      rw [hSp, List.map_append]
+      unfold runTrace
+      rw [List.foldl_append]
       change runTrace (runTrace b (pre.map fun clk => BioEvent.coreStep 0 clk))
         (suf.map fun clk => BioEvent.coreStep 0 clk) = _
       rw [hEqPre]
@@ -290,13 +322,13 @@ private theorem xyzzKg_core0_prefix_props {kWords : List (BitVec 32)} {bio0 : Bi
     refine ⟨hIm', fun c => by rw [hF.2.2.2.2.2.1, hR.1 c], fun c hne => ?_, ?_, ?_,
       fun hlt' => absurd hlt' hlt, fun _ => ⟨?_, hF2', hF3'⟩⟩
     · rw [Vec4.get_set_of_ne _ hne.symm, hF.2.2.2.2.1]
-      exact hR.2.2.1 c (by
-        rcases c with ⟨n, hn⟩; have : n = 1 ∨ n = 2 ∨ n = 3 := by
-          have : n ≠ 0 := fun h => hne (Fin.ext h); omega
-        rcases this with rfl | rfl | rfl <;> (dsimp only; decide))
-    · rw [Vec4.get_set_same]; exact hNoQTr
-    · rw [Vec4.get_set_same]; exact hGpioTr
-    · rw [Vec4.get_set_same]; exact hTr
+      exact hR.2.2.1 c (bit4_one_getLsbD_false hne)
+    · rw [Vec4.get_set_same]
+      exact hNoQTr
+    · rw [Vec4.get_set_same]
+      exact hGpioTr
+    · rw [Vec4.get_set_same]
+      exact hTr
 
 private noncomputable def xyzzKgKahnSpec :
     KrakenKit.KahnMultiCoreSpec (List (BitVec 32)) 1#4 XyzzKgImemOk XyzzKgValidInput
@@ -312,15 +344,7 @@ private noncomputable def xyzzKgKahnSpec :
   done_viewEq := fun _ _ hv hd => hv.1 ▸ hd
   no_quantum := fun kWords bio ⟨hI, bio0, hR, clks, hv⟩ cid hen => by
     have hP := xyzzKg_core0_prefix_props hI hR clks
-    have hCid0 : cid = 0 := by
-      have h1 : (runTrace (feedXyzzKgInput kWords bio0)
-          (clks.map fun clk => BioEvent.coreStep 0 clk)).coreEnabled.get cid = true :=
-        hv.2.1 ▸ hen
-      rw [hP.2.1 cid] at h1
-      rcases cid with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => rfl
-      | 1, _ | 2, _ | 3, _ => dsimp only at h1; exact absurd h1 (by decide)
+    have hCid0 : cid = 0 := coreId_eq_zero_of_mask1 (hP.2.1 cid ▸ (hv.2.1 ▸ hen))
     subst hCid0
     have hnq := hP.2.2.2.1
     unfold NoQuantumAccess isWaitingQuantum at hnq ⊢
@@ -333,12 +357,7 @@ private noncomputable def xyzzKgKahnSpec :
   init_ok := fun kWords bio0 hI hR => ⟨hI, bio0, hR, [], BioCryptoViewEq.refl _⟩
   coreStep_preserves := fun kWords bio cid clk ⟨hI, bio0, hR, clks, hv⟩ hen => by
     have hP := xyzzKg_core0_prefix_props hI hR clks
-    have hCid0 : cid = 0 := by
-      have h1 := hv.2.1 ▸ hen; rw [hP.2.1 cid] at h1
-      rcases cid with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => rfl
-      | 1, _ | 2, _ | 3, _ => dsimp only at h1; exact absurd h1 (by decide)
+    have hCid0 : cid = 0 := coreId_eq_zero_of_mask1 (hP.2.1 cid ▸ (hv.2.1 ▸ hen))
     subst hCid0
     have hStepV := KrakenKit.stepSystem_coreStep_viewEq_of_gpioIrrel 0 clk hv.symm
       (fun _ => hP.2.2.2.2.1)
@@ -350,7 +369,8 @@ private noncomputable def xyzzKgKahnSpec :
       simp [runTrace, List.map_append]
     exact ⟨hI, bio0, hR, clks ++ [clk], hApp ▸ hStepV.symm⟩
   imem_preserved := fun kWords bio ⟨hI, bio0, hR, clks, hv⟩ => by
-    rw [hv.2.2.1]; exact (xyzzKg_core0_prefix_props hI hR clks).1
+    rw [hv.2.2.1]
+    exact (xyzzKg_core0_prefix_props hI hR clks).1
   no_pre_done_traps := fun kWords bio ⟨hI, bio0, hR, clks, hv⟩ hnd cid => by
     have hP := xyzzKg_core0_prefix_props hI hR clks
     rw [hv.1]
@@ -362,20 +382,18 @@ private noncomputable def xyzzKgKahnSpec :
     · exact hP.2.2.1 cid h0
   done_coreStep_mono := fun kWords bio cid clk ⟨hI, bio0, hR, clks, hv⟩ hdone hen => by
     have hP := xyzzKg_core0_prefix_props hI hR clks
-    have hCid0 : cid = 0 := by
-      have h1 := hv.2.1 ▸ hen; rw [hP.2.1 cid] at h1
-      rcases cid with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => rfl
-      | 1, _ | 2, _ | 3, _ => dsimp only at h1; exact absurd h1 (by decide)
+    have hCid0 : cid = 0 := coreId_eq_zero_of_mask1 (hP.2.1 cid ▸ (hv.2.1 ▸ hen))
     subst hCid0
-    rw [stepSystem_core0_trapped_eq bio clk hdone]; exact hdone
+    rw [stepSystem_core0_trapped_eq bio clk hdone]
+    exact hdone
   done_exact_output := fun kWords bio ⟨hI, bio0, hR, clks, hv⟩ hdone => by
     have hP := xyzzKg_core0_prefix_props hI hR clks
     have hge : xyzzKgFullStepCount ≤ clks.length := by
       by_cases hlt : clks.length < xyzzKgFullStepCount
       · have hF := hP.2.2.2.2.2.1 hlt
-        rw [← hv.1] at hF; rw [hdone] at hF; cases hF
+        rw [← hv.1] at hF
+        rw [hdone] at hF
+        cases hF
       · omega
     obtain ⟨_, hF2, hF3⟩ := hP.2.2.2.2.2.2 hge
     exact ⟨hv.2.2.2.1 ▸ hF2, xyzzKgExpectedOut_length kWords, hv.2.2.2.1 ▸ hF3⟩
@@ -384,7 +402,9 @@ private noncomputable def xyzzKgKahnSpec :
   plan_exec := fun kWords bio0 hI hR => by
     have hF := feedXyzzKgInput_spec hI hR
     let b := feedXyzzKgInput kWords bio0
-    have hEn0 : b.coreEnabled.get 0 = true := by rw [hF.2.2.2.2.2.1, hR.1 0]; decide
+    have hEn0 : b.coreEnabled.get 0 = true := by
+      rw [hF.2.2.2.2.2.1, hR.1 0]
+      decide
     have hC0 := hR.2.1 0 (by decide)
     obtain ⟨c', sh', _, _, hEx, hTr, hPc', _, _, _, _, _, _, _, _⟩ :=
       xyzzKg_core0_full_exec (c₀ := b.cores.get 0) (sh₀ := b.shared)
@@ -396,7 +416,9 @@ private noncomputable def xyzzKgKahnSpec :
         (hF.2.2.2.2.2.2 ▸ hR.2.2.2.2.2.2) hF.1 hF.2.1 hF.2.2.1 hF.2.2.2.1
     let bioDone : BioSystem := { b with cores := b.cores.set 0 c', shared := sh' }
     refine ⟨bioDone, .cons hEn0 hEx.io hPc' (.nil bioDone), ?_⟩
-    dsimp only [bioDone]; rw [Vec4.get_set_same]; exact hTr
+    dsimp only [bioDone]
+    rw [Vec4.get_set_same]
+    exact hTr
 
 /-! ## 4. Exported Zero-Kraken-TCB Top-Level Verification Headlines -/
 
@@ -441,7 +463,8 @@ theorem p256_1core_xyzz_kg_bioCore_exec
       (hLen.trans xyzzKgFullPcs_length.symm) hNotTrapped hNoPending hPc hLoad hF0 hF1 hF2 hF3
   have hRun := hEx.io.run_eq
   dsimp only [nonQuantumEnvs] at hRun
-  rw [hRun]; dsimp only
+  rw [hRun]
+  dsimp only
   have hValEq : xyzzKgWordsVal xOut = (p256ScalarMul (xyzzKgWordsVal kWords) Gx Gy).1 := by
     rw [xyzzKgWordsVal_eq_evalWords32, hXV, xyzzKgWordsVal_eq_evalWords32]
   have hXOut : xOut = xyzzKgExpectedOut kWords :=
@@ -577,11 +600,15 @@ theorem p256_1core_xyzz_kg_qPicoRv32
       obtain ⟨_, _, _, hEx, _⟩ := hExecClks full (by simp [full, hpreL]; omega)
       have htk : full.take k = pre := by simp [full, ← hpreL]
       have hsp := hEx.pre_at k (by simp [full, hpreL]; omega) (envs t)
-      rw [htk, hrun] at hsp; exact hsp
+      rw [htk, hrun] at hsp
+      exact hsp
     · have hkEq : pre.length = xyzzKgFullStepCount := by omega
       obtain ⟨c', sh', _, hEx, hPost⟩ := hExecClks pre hkEq
-      have hEq := hEx.io.run_eq; rw [hrun] at hEq; cases hEq
-      unfold StepPrecondStream StepPrecond; simp [hPost.1]
+      have hEq := hEx.io.run_eq
+      rw [hrun] at hEq
+      cases hEq
+      unfold StepPrecondStream StepPrecond
+      simp [hPost.1]
   have hInvNext : ∀ c sh tRd tWb, Inv c sh →
       let e : BioCoreEnv := { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
       let (c', sh', _) := stepCore 0 c sh e
@@ -593,11 +620,16 @@ theorem p256_1core_xyzz_kg_qPicoRv32
     · refine ⟨k + 1, pre ++ [e.clkCount], by omega, by simp [hpreL], ?_⟩
       have hEnv1 : nonQuantumEnvs (pre ++ [e.clkCount]) = nonQuantumEnvs pre ++ [e] := by
         simp only [nonQuantumEnvs, List.map_append, List.map_cons, List.map_nil]
-        congr 2; dsimp only [e]; rw [hNoQEnv tWb]
-      rw [hEnv1, bioCoreSteps_append, hrun]; rfl
+        congr 2
+        dsimp only [e]
+        rw [hNoQEnv tWb]
+      rw [hEnv1, bioCoreSteps_append, hrun]
+      rfl
     · have hkEq : pre.length = xyzzKgFullStepCount := by omega
       obtain ⟨c', sh', _, hEx, hPost⟩ := hExecClks pre hkEq
-      have hEq := hEx.io.run_eq; rw [hrun] at hEq; cases hEq
+      have hEq := hEx.io.run_eq
+      rw [hrun] at hEq
+      cases hEq
       rw [stepCore_trapped_idempotent 0 c sh e hPost.1]
       exact ⟨xyzzKgFullStepCount, pre, Nat.le_refl _, hkEq, hrun⟩
   obtain ⟨K, stepEnvs, q', hK, hLen, hAlign, hRun, hRel', hPost⟩ :=

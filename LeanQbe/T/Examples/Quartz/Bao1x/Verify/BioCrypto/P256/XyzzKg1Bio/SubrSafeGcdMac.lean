@@ -275,31 +275,27 @@ theorem sgMacAcc_exact {p0Lo p0Hi p1Lo p1Hi c : BitVec 32} {S : Int}
       ((a + b).toNat : Int) +
         (2 ^ 32 : Int) * ((if BitVec.ult (a + b) b then (1#32 : BitVec 32) else 0#32).toNat : Int) =
       (a.toNat : Int) + (b.toNat : Int) := fun a b => by
-    have ha := a.isLt
-    have hb := b.isLt
-    have hadd : (a + b).toNat = (a.toNat + b.toNat) % 2 ^ 32 := BitVec.toNat_add a b
+    have := a.isLt
+    have := b.isLt
     by_cases hov : a.toNat + b.toNat < 2 ^ 32
-    · have hult : BitVec.ult (a + b) b = false := by
-        simp only [BitVec.ult, decide_eq_false_iff_not, hadd, Nat.mod_eq_of_lt hov]
+    · have : BitVec.ult (a + b) b = false := by
+        simp [BitVec.ult, BitVec.toNat_add, Nat.mod_eq_of_lt hov]
+      simp [this, BitVec.toNat_add, Nat.mod_eq_of_lt hov]
+    · have : BitVec.ult (a + b) b = true := by
+        simp [BitVec.ult, BitVec.toNat_add]
         omega
-      simp only [hult, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat]
-      rw [hadd, Nat.mod_eq_of_lt hov]
-      omega
-    · have hult : BitVec.ult (a + b) b = true := by
-        simp only [BitVec.ult, decide_eq_true_eq, hadd]
-        omega
-      simp only [hult, ↓reduceIte, BitVec.toNat_ofNat]
-      rw [hadd]
+      simp [this, BitVec.toNat_add]
       omega
   have h1 := hcarry p0Lo p1Lo
   have h2 := hcarry lo0 c
   have hc_hi : (c.toNat : Int) + (2 ^ 32 : Int) * (c.sshiftRight 31).toInt = c.toInt := by
-    have hci := c.toInt_eq_toNat_cond
-    have hclt := c.isLt
+    have := c.toInt_eq_toNat_cond
+    have := c.isLt
+    have := c.le_toInt
+    have := c.toInt_lt
     have hsh : (c.sshiftRight 31).toInt = c.toInt / 2 ^ 31 := by
       rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]
       rfl
-    have hcr : -(2 ^ 31 : Int) ≤ c.toInt ∧ c.toInt < (2 ^ 31 : Int) := ⟨c.le_toInt, c.toInt_lt⟩
     rw [hsh]
     omega
   let q : Int := (c.sshiftRight 31).toInt + p0Hi.toInt + p1Hi.toInt +
@@ -307,8 +303,7 @@ theorem sgMacAcc_exact {p0Lo p0Hi p1Lo p1Hi c : BitVec 32} {S : Int}
   have hqS : (lo.toNat : Int) + (2 ^ 32 : Int) * q = S := by
     dsimp only [q, lo, k1, k2, lo0] at h1 h2 ⊢
     omega
-  have hloLt : (0 : Int) ≤ (lo.toNat : Int) ∧ (lo.toNat : Int) < (2 ^ 32 : Int) :=
-    ⟨Int.natCast_nonneg _, by exact_mod_cast lo.isLt⟩
+  have := lo.isLt
   have hqB : -(2 ^ 30 : Int) ≤ q ∧ q < (2 ^ 30 : Int) := by omega
   have hqEq : (c.sshiftRight 31 + (p0Hi + p1Hi) + k1 + k2).toInt = q := by
     have h32 : ∀ x : BitVec 32, (x.toInt : Int) % (2 ^ 32 : Int) = (x.toNat : Int) := fun x => by
@@ -323,15 +318,15 @@ theorem sgMacAcc_exact {p0Lo p0Hi p1Lo p1Hi c : BitVec 32} {S : Int}
         q % (2 ^ 32 : Int) := by
       rw [h32]
       simp only [BitVec.toNat_add]
-      have h1' := h32 (c.sshiftRight 31)
-      have h2' := h32 p0Hi
-      have h3' := h32 p1Hi
-      have h4' := h32 k1
-      have h5' := h32 k2
+      have := h32 (c.sshiftRight 31)
+      have := h32 p0Hi
+      have := h32 p1Hi
+      have := h32 k1
+      have := h32 k2
       dsimp only [q]
       omega
-    have hlt1 := (c.sshiftRight 31 + (p0Hi + p1Hi) + k1 + k2).le_toInt
-    have hlt2 := (c.sshiftRight 31 + (p0Hi + p1Hi) + k1 + k2).toInt_lt
+    have := (c.sshiftRight 31 + (p0Hi + p1Hi) + k1 + k2).le_toInt
+    have := (c.sshiftRight 31 + (p0Hi + p1Hi) + k1 + k2).toInt_lt
     omega
   rw [hqEq]
   exact ⟨hqS, hqB.1, hqB.2⟩
@@ -359,9 +354,13 @@ theorem sgMac_signed_range {u v fw gw c : BitVec 32}
     -(2 ^ 62 : Int) ≤ u.toInt * fw.toInt + v.toInt * gw.toInt + c.toInt ∧
     u.toInt * fw.toInt + v.toInt * gw.toInt + c.toInt < (2 ^ 62 : Int) := by
   have hfw : fw.toInt.natAbs ≤ 2 ^ 31 := by
-    have := fw.le_toInt; have := fw.toInt_lt; omega
+    have := fw.le_toInt
+    have := fw.toInt_lt
+    omega
   have hgw : gw.toInt.natAbs ≤ 2 ^ 31 := by
-    have := gw.le_toInt; have := gw.toInt_lt; omega
+    have := gw.le_toInt
+    have := gw.toInt_lt
+    omega
   have h1 := Nat.mul_le_mul_left u.toInt.natAbs hfw
   have h2 := Nat.mul_le_mul_left v.toInt.natAbs hgw
   have h3 := Nat.mul_le_mul_right (2 ^ 31) huv
@@ -545,9 +544,11 @@ theorem sgMacStep_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32} {sF sG retP
   obtain ⟨fw, hfw⟩ : ∃ w, st ⟨sF, hsF⟩ = w := ⟨_, rfl⟩
   obtain ⟨gw, hgw⟩ : ∃ w, st ⟨sG, hsG⟩ = w := ⟨_, rfl⟩
   have hstF : ∀ h, st ⟨((sgSlotAddr sF).toNat - 0x0efc) / 4, h⟩ = fw := fun h => by
-    rw [sgSlotAddr_fin hsF h]; exact hfw
+    rw [sgSlotAddr_fin hsF h]
+    exact hfw
   have hstG : ∀ h, st ⟨((sgSlotAddr sG).toNat - 0x0efc) / 4, h⟩ = gw := fun h => by
-    rw [sgSlotAddr_fin hsG h]; exact hgw
+    rw [sgSlotAddr_fin hsG h]
+    exact hgw
   obtain ⟨p0Lo, hp0Lo⟩ : ∃ v, regs.get .x8 * fw = v := ⟨_, rfl⟩
   obtain ⟨p0Hi, hp0Hi⟩ : ∃ v, BitVec.extractLsb' 32 32
       ((regs.get .x8).signExtend 64 * fw.zeroExtend 64) = v := ⟨_, rfl⟩

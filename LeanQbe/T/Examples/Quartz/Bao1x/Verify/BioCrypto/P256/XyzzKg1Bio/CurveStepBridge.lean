@@ -62,24 +62,16 @@ private theorem fpSub_int_emod (u v : Nat) :
     ((fpSub u v : Nat) : Int) % (p256 : Int) = ((u : Int) - (v : Int)) % (p256 : Int) := by
   unfold fpSub
   have hvlt := Nat.mod_lt v p256_pos
-  have huDiv : (u : Int) = (u / p256 : Nat) * (p256 : Int) + (u % p256 : Nat) := by
-    exact_mod_cast (Nat.div_add_mod u p256).symm.trans (by rw [Nat.mul_comm])
-  have hvDiv : (v : Int) = (v / p256 : Nat) * (p256 : Int) + (v % p256 : Nat) := by
-    exact_mod_cast (Nat.div_add_mod v p256).symm.trans (by rw [Nat.mul_comm])
-  have h1 : (((u % p256 + (p256 - v % p256)) % p256 : Nat) : Int) % (p256 : Int) =
-      ((u % p256 + (p256 - v % p256) : Nat) : Int) % (p256 : Int) := by
-    exact_mod_cast Nat.mod_mod _ p256
-  rw [h1]
-  have hcast : ((u % p256 + (p256 - v % p256) : Nat) : Int) =
-      ((u : Int) - (v : Int)) + (1 +
-        ((v / p256 : Nat) : Int) - ((u / p256 : Nat) : Int)) * (p256 : Int) := by
-    rw [Int.natCast_add, Int.ofNat_sub (Nat.le_of_lt hvlt), huDiv, hvDiv]
-    grind
-  rw [hcast, Int.add_mul_emod_self_right]
+  rw [Int.natCast_emod, Int.emod_emod, Int.natCast_add,
+    Int.ofNat_sub (Nat.le_of_lt hvlt), Int.natCast_emod, Int.natCast_emod,
+    show (u : Int) % p256 + ((p256 : Int) - (v : Int) % p256) =
+      ((u : Int) % p256 - (v : Int) % p256) + p256 by omega,
+    Int.add_emod_right, ← Int.sub_emod]
 
 private theorem fpMul_int_emod (u v : Nat) :
     ((fpMul u v : Nat) : Int) % (p256 : Int) = ((u : Int) * (v : Int)) % (p256 : Int) := by
-  unfold fpMul; exact_mod_cast Nat.mod_mod (u * v) p256
+  unfold fpMul
+  exact_mod_cast Nat.mod_mod (u * v) p256
 
 private theorem fpSqr_int_emod (u : Nat) :
     ((fpSqr u : Nat) : Int) % (p256 : Int) = ((u : Int) ^ 2) % (p256 : Int) := by
@@ -104,16 +96,17 @@ theorem xyzzDbl_aff_step {P : XyzzPt} {a : Int} {x1 y1 : Nat}
     apply hneInf
     rw [h2Eq]
     unfold p256AffAdd
-    have h2y0 : (y1 + y1) % p256 = 0 := by rw [Nat.add_mod, hy0]; decide
+    have h2y0 : (y1 + y1) % p256 = 0 := by
+      rw [Nat.add_mod, hy0]
+      decide
     simp [h2y0]
   have hy2Nz : (y1 + y1) % p256 ≠ 0 := by
     intro h0
     have hmul : ((2 * y1) * ((p256 + 1) / 2)) % p256 = 0 := by
       rw [Nat.mul_mod, Nat.two_mul, h0, Nat.zero_mul, Nat.zero_mod]
-    have h2inv : (2 * ((p256 + 1) / 2)) % p256 = 1 := by decide
-    have hrew : (2 * y1) * ((p256 + 1) / 2) = y1 * (2 * ((p256 + 1) / 2)) := by
-      rw [Nat.mul_comm 2 y1, Nat.mul_assoc]
-    rw [hrew, Nat.mul_mod, h2inv, Nat.mul_one, Nat.mod_mod] at hmul
+    rw [show (2 * y1) * ((p256 + 1) / 2) = y1 * (2 * ((p256 + 1) / 2)) by ac_rfl,
+      Nat.mul_mod, show (2 * ((p256 + 1) / 2)) % p256 = 1 by decide, Nat.mul_one,
+      Nat.mod_mod] at hmul
     exact hy1Nz hmul
   have h2Eq' : p256AffZMul (2 * a) G_aff =
       let lam := fpMul (fpSub (fpMul 3 (fpSqr x1)) 3) (fpInv (fpAdd y1 y1))
@@ -121,8 +114,7 @@ theorem xyzzDbl_aff_step {P : XyzzPt} {a : Int} {x1 y1 : Nat}
       let y3 := fpSub (fpMul lam (fpSub x1 x3)) y1
       .pt x3 y3 := by
     rw [h2Eq]
-    unfold p256AffAdd
-    simp only [↓reduceIte, hy2Nz]
+    simp [p256AffAdd, hy2Nz]
   let lam := fpMul (fpSub (fpMul 3 (fpSqr x1)) 3) (fpInv (fpAdd y1 y1))
   let x3 := fpSub (fpSqr lam) (fpAdd x1 x1)
   let y3 := fpSub (fpMul lam (fpSub x1 x3)) y1
@@ -131,7 +123,9 @@ theorem xyzzDbl_aff_step {P : XyzzPt} {a : Int} {x1 y1 : Nat}
   have hlam : (2 * y1 * lam) % p256 = (3 * (x1 * x1) + p256 - 3 % p256) % p256 := by
     rw [← toFpC_eq_iff]
     have h2y : toFpC (fpAdd y1 y1) = toFpC (2 * y1) := by
-      rw [toFpC_eq_iff]; unfold fpAdd; rw [Nat.mod_mod, Nat.two_mul]
+      rw [toFpC_eq_iff]
+      unfold fpAdd
+      rw [Nat.mod_mod, Nat.two_mul]
     have hinv := toFpC_inv_mul (a := fpAdd y1 y1) (by unfold fpAdd; rw [Nat.mod_mod]; exact hy2Nz)
     have hL : toFpC (2 * y1 * lam) = toFpC (2 * y1) * toFpC lam :=
       Fin.ext (by simp [toFpC, Fin.val_mul])
@@ -141,15 +135,14 @@ theorem xyzzDbl_aff_step {P : XyzzPt} {a : Int} {x1 y1 : Nat}
       rw [toFpC_mul, toFpC_sub, toFpC_mul, toFpC_sqr]
     have hR : toFpC (3 * (x1 * x1) + p256 - 3 % p256) =
         toFpC 3 * (toFpC x1 * toFpC x1) - toFpC 3 := by
-      have h3m : 3 % p256 = 3 := by decide
       have h3le : 3 ≤ p256 := by decide
-      rw [h3m, show 3 * (x1 * x1) + p256 - 3 = 3 * (x1 * x1) + (p256 - 3) by omega]
-      have h1 : toFpC (3 * (x1 * x1) + (p256 - 3)) = toFpC (3 * (x1 * x1)) + toFpC (p256 - 3) :=
-        Fin.ext (by simp [toFpC, Fin.val_add])
-      have h2 : toFpC (3 * (x1 * x1)) = toFpC 3 * (toFpC x1 * toFpC x1) :=
-        Fin.ext (by simp [toFpC, Fin.val_mul])
-      have h3 : toFpC (p256 - 3) = -toFpC 3 := by decide
-      rw [h1, h2, h3]
+      rw [show 3 % p256 = 3 by decide,
+        show 3 * (x1 * x1) + p256 - 3 = 3 * (x1 * x1) + (p256 - 3) by omega,
+        show toFpC (3 * (x1 * x1) + (p256 - 3)) = toFpC (3 * (x1 * x1)) + toFpC (p256 - 3) from
+          Fin.ext (by simp [toFpC, Fin.val_add]),
+        show toFpC (3 * (x1 * x1)) = toFpC 3 * (toFpC x1 * toFpC x1) from
+          Fin.ext (by simp [toFpC, Fin.val_mul]),
+        show toFpC (p256 - 3) = -toFpC 3 by decide]
       grobner
     rw [hL, hlamFp, hR, ← h2y]
     grobner

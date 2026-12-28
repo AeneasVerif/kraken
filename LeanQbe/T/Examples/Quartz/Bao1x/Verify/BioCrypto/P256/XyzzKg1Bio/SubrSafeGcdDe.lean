@@ -212,14 +212,14 @@ private theorem de_mac_loop_ct (cnt : Nat) {regs : RegFile 32} {st0 st : Fin 65 
   induction cnt generalizing regs st idx with
   | zero => omega
   | succ k ih =>
-    have hc := de_checks_1
-    have hp := de_pcs_pure_1
+    obtain ⟨_, k6a, k6e, k76, _⟩ := de_checks_1
+    obtain ⟨_, p6a, p6e, p76, _⟩ := de_pcs_pure_1
     have h0i : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
     have h4i : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
-    have hfd6a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc.2.1).1
+    have hfd6a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) k6a).1
     have hctJ := ct_step_jal (d := ⟨regs, mkXyzzKgMem st, {}⟩) (tgt := 0x9d6)
       (by decide) (by decide) (by decide) hfd6a (by decide)
-    have hJP := pure_ctrl_ok hp.2.1 4 (ev := .jump) trivial
+    have hJP := pure_ctrl_ok p6a 4 (ev := .jump) trivial
     obtain ⟨r1, LM, hM_eq, hM_clo, hM_chi, hM_11, hM_12, hM_pres, hLMp, hLMpcs, hctM⟩ :=
       sgMacStep_ct (regs := regs.set .x26 (BitVec.ofNat 32 0xa6e)) (st := st)
         (sF := 40 + idx) (sG := 48 + idx) (retPc := 0xa6e)
@@ -248,29 +248,33 @@ private theorem de_mac_loop_ct (cnt : Nat) {regs : RegFile 32} {st0 st : Fin 65 
       bv32_sub1_nat k
     let st' := stackSet st ⟨dst + idx, hdstSlot⟩ (r1.get .x15)
     have hupd : ∀ h, stackSet st ⟨((sgSlotAddr (dst + idx)).toNat - 0x0efc) / 4, h⟩ (r1.get .x15) =
-        st' := fun h => by dsimp only [st']; rw [sgSlotAddr_fin hdstSlot h]
+        st' := fun h => by
+          dsimp only [st']
+          rw [sgSlotAddr_fin hdstSlot h]
     have hrunP : ∃ r2 L2, execPureBlock r1 st 0xa6e sgDeMacPostSpecs = some (r2, st', L2) ∧
         r2.get .x27 = sgSlotAddr (dst + idx + 1) ∧ r2.get .x6 = BitVec.ofNat 32 k ∧
         (∀ r : Reg, r ≠ .x27 → r ≠ .x6 → r2.get r = r1.get r) := by
       simp only [sgDeMacPostSpecs, execPureBlock, execPureOp, RegFile.get_set_of_ne, h1_27, h1_6,
         h0i, h4i, ha0, ha4, hbd.1, hbd.2.1, hbd.2.2, and_self, ↓reduceDIte, hupd, hsub, ne_eq,
         reduceCtorEq, not_false_eq_true]
-      refine ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-        by simp [RegFile.get_set_same], fun r h27n h6n => ?_⟩
-      rw [RegFile.get_set_of_ne _ (Ne.symm h6n), RegFile.get_set_of_ne _ (Ne.symm h27n)]
+      exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+        by simp [RegFile.get_set_same], fun _ h27n h6n => by
+          simp only [RegFile.get_set_of_ne _ (Ne.symm h6n), RegFile.get_set_of_ne _ (Ne.symm h27n)]⟩
     obtain ⟨r2, L2, hex2, h2_27, h2_6, hp2⟩ := hrunP
     have hct2 := ctReach_cast
-      (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc.2.2.1 hex2)
+      (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) k6e hex2)
       rfl (by rw [show 0xa6e + instrsBytes sgDeMacPostSpecs = 0xa76 by decide]) rfl
-    have hlk2 := execPureBlock_leak_spec (by decide) hp.2.2.1 hex2
-    have hfd76 := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc.2.2.2.1).1
+    have hlk2 := execPureBlock_leak_spec (by decide) p6e hex2
+    have hfd76 := (fetchDecode_of_halfSpecs_head (by decide) (by decide) k76).1
     have hpres2 : ∀ r : Reg, r = .x1 ∨ r = .x2 ∨ r = .x7 ∨ r = .x8 ∨ r = .x9 ∨ r = .x10 →
         r2.get r = regs.get r := fun r hr => by
       rcases hr with rfl | rfl | rfl | rfl | rfl | rfl <;>
         rw [hp2 _ (by decide) (by decide), hM_pres _ (by simp), RegFile.get_set_of_ne _ (by decide)]
     cases k with
     | zero =>
-      have hneF : (r2.get .x6 != r2.get .x0) = false := by rw [h2_6, RegFile.get_x0]; decide
+      have hneF : (r2.get .x6 != r2.get .x0) = false := by
+        rw [h2_6, RegFile.get_x0]
+        decide
       have hctBr : CtReach ⟨⟨r2, mkXyzzKgMem st', {}⟩, Int64.ofNat 0xa76⟩
           ⟨⟨r2, mkXyzzKgMem st', {}⟩, Int64.ofNat 0xa7a⟩ [.fetch 0xa76#32 4, .branch false] :=
         ctReach_cast
@@ -278,7 +282,7 @@ private theorem de_mac_loop_ct (cnt : Nat) {regs : RegFile 32} {st0 st : Fin 65 
             (by decide) (by decide) (by decide) hfd76
             (Or.inr (Or.inl ⟨.x6, .x0, -12, rfl, hneF, by decide⟩)))
           rfl rfl rfl
-      have hBrP := pure_ctrl_ok hp.2.2.2.1 4 (ev := .branch false) trivial
+      have hBrP := pure_ctrl_ok p76 4 (ev := .branch false) trivial
       have h2_5 : r2.get .x5 = r1.get .x5 := hp2 .x5 (by decide) (by decide)
       refine ⟨r2, st', (([.fetch 0xa6a#32 4, .jump] ++ LM) ++ L2) ++ [.fetch 0xa76#32 4,
         .branch false],
@@ -286,15 +290,20 @@ private theorem de_mac_loop_ct (cnt : Nat) {regs : RegFile 32} {st0 st : Fin 65 
         fun s hs => stackSet_ne st (fun heq => hs (by rw [heq]; dsimp only; omega)) (r1.get .x15),
         ?_, hpres2, ?_, ?_, ((hctJ.trans hctM).trans hct2).trans hctBr⟩
       · have hss1 : stackSlice st' (dst + idx) 1 (by omega) = [r1.get .x15] := by
-          rw [stackSlice_succ_de]; simp [st', stackSet_same]; rfl
+          rw [stackSlice_succ_de]
+          simp [st', stackSet_same]
+          rfl
         have hssF : stackSlice st0 (40 + idx) 1 (by omega) = [st0 ⟨40 + idx, by omega⟩] := by
-          rw [stackSlice_succ_de]; rfl
+          rw [stackSlice_succ_de]
+          rfl
         have hssG : stackSlice st0 (48 + idx) 1 (by omega) = [st0 ⟨48 + idx, by omega⟩] := by
-          rw [stackSlice_succ_de]; rfl
+          rw [stackSlice_succ_de]
+          rfl
         rw [hss1, hssF, hssG, h2_5]
         simp only [evalWords32_cons, evalWords32_nil, Nat.mul_zero, Nat.add_zero]
         exact hM_eq
-      · simp only [checkLeakValidPure_append, hJP, hLMp, hlk2.1, hBrP]; rfl
+      · simp only [checkLeakValidPure_append, hJP, hLMp, hlk2.1, hBrP]
+        rfl
       · simp only [fetchPcsOfLeak_append, hLMpcs, hlk2.2.1, fetchPcsOfLeak, repeatPcs,
           sgDeMacIterPcs, List.append_assoc, List.append_nil]
     | succ k' =>
@@ -309,16 +318,19 @@ private theorem de_mac_loop_ct (cnt : Nat) {regs : RegFile 32} {st0 st : Fin 65 
           (by decide) (by decide) (by decide) hfd76
           (Or.inr (Or.inl ⟨.x6, .x0, -12, rfl, hneT, by decide⟩)))
         rfl rfl rfl
-      have hBrP := pure_ctrl_ok hp.2.2.2.1 4 (ev := .branch true) trivial
+      have hBrP := pure_ctrl_ok p76 4 (ev := .branch true) trivial
       have h2_5 : r2.get .x5 = r1.get .x5 := hp2 .x5 (by decide) (by decide)
       have hst'Ne : ∀ s : Fin 65, s.val ≠ dst + idx → st' s = st s := fun s hs =>
         stackSet_ne st (fun heq => hs (congrArg Fin.val heq)) (r1.get .x15)
       have h2_11 : r2.get .x11 = sgSlotAddr (40 + (idx + 1)) := by
-        rw [hp2 .x11 (by decide) (by decide), hM_11]; exact congrArg sgSlotAddr (by omega)
+        rw [hp2 .x11 (by decide) (by decide), hM_11]
+        exact congrArg sgSlotAddr (by omega)
       have h2_12 : r2.get .x12 = sgSlotAddr (48 + (idx + 1)) := by
-        rw [hp2 .x12 (by decide) (by decide), hM_12]; exact congrArg sgSlotAddr (by omega)
+        rw [hp2 .x12 (by decide) (by decide), hM_12]
+        exact congrArg sgSlotAddr (by omega)
       have h2_27' : r2.get .x27 = sgSlotAddr (dst + (idx + 1)) := by
-        rw [h2_27]; exact congrArg sgSlotAddr (by omega)
+        rw [h2_27]
+        exact congrArg sgSlotAddr (by omega)
       obtain ⟨r3, st1, LR, h3_clo, h3_chi, hst1_pres, hmath, h3_pres, hLRp, hLRpcs, hctR⟩ :=
         ih (regs := r2) (st := st') (idx := idx + 1) (by omega) (by omega)
           (fun j hj1 hj2 => by
@@ -360,7 +372,8 @@ private theorem de_mac_loop_ct (cnt : Nat) {regs : RegFile 32} {st0 st : Fin 65 
         have hsc := congrArg ((2 ^ 32 : Int) * ·) hmath
         rw [hpow]
         grind
-      · simp only [checkLeakValidPure_append, hJP, hLMp, hlk2.1, hBrP, hLRp]; rfl
+      · simp only [checkLeakValidPure_append, hJP, hLMp, hlk2.1, hBrP, hLRp]
+        rfl
       · simp only [fetchPcsOfLeak_append, hLMpcs, hlk2.2.1, hLRpcs, fetchPcsOfLeak, repeatPcs,
           sgDeMacIterPcs, List.append_assoc, List.cons_append, List.nil_append]
 
@@ -384,8 +397,8 @@ private theorem sgDeMac_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
       fetchPcsOfLeak L = sgDeMacPcs ∧
       CtReach ⟨⟨regs, mkXyzzKgMem st, {}⟩, Int64.ofNat 0xa60⟩
         ⟨⟨regs₁, mkXyzzKgMem st₁, {}⟩, Int64.ofNat retPc⟩ L := by
-  have hc := de_checks_1
-  have hp := de_pcs_pure_1
+  obtain ⟨k60, _, _, _, k7a⟩ := de_checks_1
+  obtain ⟨p60, _, _, _, p7a⟩ := de_pcs_pure_1
   have h108 : (108 : Int64).toBitVec.setWidth 32 = 108#32 := by decide
   have h140 : (140 : Int64).toBitVec.setWidth 32 = 140#32 := by decide
   have h0i : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
@@ -399,19 +412,19 @@ private theorem sgDeMac_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
     simp only [sgDeMacPreSpecs, execPureBlock, execPureOp, RegFile.get_set_of_ne, RegFile.get_x0,
       BitVec.zero_add, hsp, h10, h108, h140, h0i, h8i, ha40, ha48, ne_eq, reduceCtorEq,
       not_false_eq_true]
-    refine ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
       by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
       by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
       by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-      by simp [RegFile.get_set_same], fun r h11n h12n h5n h6n h27n => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h27n), RegFile.get_set_of_ne _ (Ne.symm h6n),
-      RegFile.get_set_of_ne _ (Ne.symm h5n), RegFile.get_set_of_ne _ (Ne.symm h12n),
-      RegFile.get_set_of_ne _ (Ne.symm h11n)]
+      by simp [RegFile.get_set_same], fun _ h11n h12n h5n h6n h27n => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h27n), RegFile.get_set_of_ne _ (Ne.symm h6n),
+          RegFile.get_set_of_ne _ (Ne.symm h5n), RegFile.get_set_of_ne _ (Ne.symm h12n),
+          RegFile.get_set_of_ne _ (Ne.symm h11n)]⟩
   obtain ⟨r0, L0, hex0, h0_11, h0_12, h0_5, h0_6, h0_27, hp0⟩ := hrunPre
   have hct0 := ctReach_cast
-    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc.1 hex0)
+    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) k60 hex0)
     rfl (by rw [show 0xa60 + instrsBytes sgDeMacPreSpecs = 0xa6a by decide]) rfl
-  have hlk0 := execPureBlock_leak_spec (by decide) hp.1 hex0
+  have hlk0 := execPureBlock_leak_spec (by decide) p60 hex0
   obtain ⟨r1, st1, LL, h1_clo, h1_chi, hst1_pres, hmath, h1_pres, hLLp, hLLpcs, hctL⟩ :=
     de_mac_loop_ct 8 (regs := r0) (st0 := st) (st := st) (dst := dst) (idx := 0) (u := u) (v := v)
       (by decide) (by decide) hdst (fun _ _ _ => rfl) (fun _ _ _ => rfl)
@@ -419,7 +432,7 @@ private theorem sgDeMac_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
       (by rw [hp0 .x8 (by decide) (by decide) (by decide) (by decide) (by decide), h8])
       (by rw [hp0 .x9 (by decide) (by decide) (by decide) (by decide) (by decide), h9])
       huv (by rw [h0_5]; decide) (by rw [h0_5]; decide)
-  have hfd7a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc.2.2.2.2).1
+  have hfd7a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) k7a).1
   have h1_7 : r1.get .x7 = BitVec.ofNat 32 retPc := by
     rw [h1_pres .x7 (by simp), hp0 .x7 (by decide) (by decide) (by decide) (by decide) (by decide),
       h7]
@@ -429,7 +442,7 @@ private theorem sgDeMac_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
         Nat.mod_eq_of_lt (by omega : retPc < 2 ^ 32)]; exact hretEv)
       hfd7a h1_7)
     rfl (by rw [int64_ofBitVec_zeroExtend_ofNat (by omega)]) rfl
-  have hRetP := pure_ctrl_ok hp.2.2.2.2 2 (ev := .jalr (BitVec.ofNat 32 retPc)) trivial
+  have hRetP := pure_ctrl_ok p7a 2 (ev := .jalr (BitVec.ofNat 32 retPc)) trivial
   rw [h0_5, show (0#32 : BitVec 32).toInt = 0 by decide, Int.add_zero] at hmath
   have hss1 : stackSlice st1 (dst + 0) 8 (by omega) = stackSlice st1 dst 8 (by omega) :=
     stackSlice_congr_base (by omega) (by omega) (Nat.add_zero dst)
@@ -440,7 +453,8 @@ private theorem sgDeMac_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
       rcases hr with rfl | rfl | rfl | rfl | rfl <;>
         rw [h1_pres _ (by simp), hp0 _ (by decide) (by decide) (by decide) (by decide) (by decide)],
     ?_, ?_, (hct0.trans hctL).trans hctRet⟩
-  · simp only [checkLeakValidPure_append, hlk0.1, hLLp, hRetP]; rfl
+  · simp only [checkLeakValidPure_append, hlk0.1, hLLp, hRetP]
+    rfl
   · simp only [fetchPcsOfLeak_append, hlk0.2.1, hLLpcs, fetchPcsOfLeak, sgDeMacPcs,
       List.append_assoc]
 
@@ -467,37 +481,32 @@ private theorem fold_term_exact (Q : BitVec 32) (m11 m12 : Nat)
   dsimp only
   have hbit : ∀ n : Nat, (BitVec.ofNat 32 n &&& 1#32) = if n % 2 = 1 then 1#32 else 0#32 :=
     fun n => by
-    apply BitVec.eq_of_toNat_eq
-    have h1 : (BitVec.ofNat 32 n &&& 1#32).toNat = (n % 2 ^ 32) &&& 1 := by
-      simp [BitVec.toNat_and]
-    rw [h1, Nat.and_one_is_mod, Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 2 ^ 32)]
-    by_cases hodd : n % 2 = 1 <;> simp [hodd]
-    omega
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_and, BitVec.toNat_ofNat, show (1#32 : BitVec 32).toNat = 1 by decide,
+        Nat.and_one_is_mod, Nat.mod_mod_of_dvd _ (by decide : 2 ∣ 2 ^ 32)]
+      by_cases hodd : n % 2 = 1 <;> simp [hodd] <;> omega
   rw [hbit m12, hbit m11]
   unfold foldCoeff
   by_cases h11 : m11 % 2 = 0
   · simp [h11]
   · have h11' : m11 % 2 = 1 := by omega
-    rw [ite_eq_left h11', ite_eq_right h11]
-    simp only [show (0#32 : BitVec 32) - 1#32 = BitVec.allOnes 32 by decide, BitVec.and_allOnes]
+    simp only [h11', ↓reduceIte, show (1 : Nat) ≠ 0 by decide,
+      show (0#32 : BitVec 32) - 1#32 = BitVec.allOnes 32 by decide, BitVec.and_allOnes]
     by_cases h12 : m12 % 2 = 1
-    · rw [ite_eq_left h12, ite_eq_left h12]
-      simp only [show (0#32 : BitVec 32) - 1#32 = BitVec.allOnes 32 by decide]
+    · simp only [h12, ↓reduceIte, show (0#32 : BitVec 32) - 1#32 = BitVec.allOnes 32 by decide]
       have hneg : (Q ^^^ BitVec.allOnes 32) - BitVec.allOnes 32 = -Q := by
         apply BitVec.eq_of_toNat_eq
-        have hq := Q.isLt
-        have hx : (Q ^^^ BitVec.allOnes 32).toNat = 2 ^ 32 - 1 - Q.toNat := by
-          rw [BitVec.xor_allOnes, BitVec.toNat_not]
-        simp only [BitVec.toNat_sub, BitVec.toNat_neg, BitVec.toNat_allOnes, hx]
+        have := Q.isLt
+        simp only [BitVec.toNat_sub, BitVec.toNat_neg, BitVec.xor_allOnes, BitVec.toNat_not,
+          BitVec.toNat_allOnes]
         omega
       rw [hneg]
-      have hqi := Q.toInt_eq_toNat_cond
-      have hni := (-Q).toInt_eq_toNat_cond
-      have hnn : (-Q).toNat = (2 ^ 32 - Q.toNat) % 2 ^ 32 := BitVec.toNat_neg Q
-      have hql := Q.isLt
+      have := Q.toInt_eq_toNat_cond
+      have := (-Q).toInt_eq_toNat_cond
+      have := BitVec.toNat_neg Q
+      have := Q.isLt
       omega
-    · rw [ite_eq_right h12, ite_eq_right h12]
-      simp only [BitVec.sub_zero, BitVec.xor_zero, Int.one_mul]
+    · simp [h12]
 
 private theorem fold_step_arith (w carry term : BitVec 32)
     (hc_lo : -2 ≤ carry.toInt) (hc_hi : carry.toInt ≤ 2)
@@ -514,30 +523,26 @@ private theorem fold_step_arith (w carry term : BitVec 32)
       ((a + b).toNat : Int) +
         (2 ^ 32 : Int) * ((if BitVec.ult (a + b) b then (1#32 : BitVec 32) else 0#32).toNat : Int) =
       (a.toNat : Int) + (b.toNat : Int) := fun a b => by
-    have ha := a.isLt
-    have hb := b.isLt
-    have hadd : (a + b).toNat = (a.toNat + b.toNat) % 2 ^ 32 := BitVec.toNat_add a b
+    have := a.isLt
+    have := b.isLt
     by_cases hov : a.toNat + b.toNat < 2 ^ 32
-    · have hult : BitVec.ult (a + b) b = false := by
-        simp only [BitVec.ult, decide_eq_false_iff_not, hadd, Nat.mod_eq_of_lt hov]
+    · have : BitVec.ult (a + b) b = false := by
+        simp [BitVec.ult, BitVec.toNat_add, Nat.mod_eq_of_lt hov]
+      simp [this, BitVec.toNat_add, Nat.mod_eq_of_lt hov]
+    · have : BitVec.ult (a + b) b = true := by
+        simp [BitVec.ult, BitVec.toNat_add]
         omega
-      simp only [hult, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat]
-      rw [hadd, Nat.mod_eq_of_lt hov]
-      omega
-    · have hult : BitVec.ult (a + b) b = true := by
-        simp only [BitVec.ult, decide_eq_true_eq, hadd]
-        omega
-      simp only [hult, ↓reduceIte, BitVec.toNat_ofNat]
-      rw [hadd]
+      simp [this, BitVec.toNat_add]
       omega
   have hsgn : ∀ x : BitVec 32,
       (x.toNat : Int) + (2 ^ 32 : Int) * (x.sshiftRight 31).toInt = x.toInt := fun x => by
-    have hxi := x.toInt_eq_toNat_cond
-    have hxl := x.isLt
+    have := x.toInt_eq_toNat_cond
+    have := x.isLt
+    have := x.le_toInt
+    have := x.toInt_lt
     have hsh : (x.sshiftRight 31).toInt = x.toInt / 2 ^ 31 := by
       rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]
       rfl
-    have hxr : -(2 ^ 31 : Int) ≤ x.toInt ∧ x.toInt < (2 ^ 31 : Int) := ⟨x.le_toInt, x.toInt_lt⟩
     rw [hsh]
     omega
   have h1 := hcarry w carry
@@ -550,13 +555,16 @@ private theorem fold_step_arith (w carry term : BitVec 32)
     (k2.toNat : Int)
   have hqS : ((w + carry + term).toNat : Int) + (2 ^ 32 : Int) * q =
       (w.toNat : Int) + carry.toInt + term.toInt := by
-    dsimp only [q, k1, k2]; omega
-  have hwLt := w.isLt
-  have hw2Lt := (w + carry + term).isLt
+        dsimp only [q, k1, k2]
+        omega
+  have := w.isLt
+  have := (w + carry + term).isLt
   have hqB : -1 ≤ q ∧ q ≤ 1 := by omega
   have hqEq : ((carry.sshiftRight 31 + k1) + term.sshiftRight 31 + k2).toInt = q := by
     have h32 : ∀ x : BitVec 32, (x.toInt : Int) % (2 ^ 32 : Int) = (x.toNat : Int) := fun x => by
-      have := x.toInt_eq_toNat_cond; have := x.isLt; omega
+      have := x.toInt_eq_toNat_cond
+      have := x.isLt
+      omega
     have hk1 : k1.toInt = (k1.toNat : Int) := by
       by_cases hb : BitVec.ult (w + carry) carry <;> simp [k1, hb]
     have hk2 : k2.toInt = (k2.toNat : Int) := by
@@ -565,13 +573,14 @@ private theorem fold_step_arith (w carry term : BitVec 32)
         q % (2 ^ 32 : Int) := by
       rw [h32]
       simp only [BitVec.toNat_add]
-      have h1' := h32 (carry.sshiftRight 31)
-      have h2' := h32 k1
-      have h3' := h32 (term.sshiftRight 31)
-      have h4' := h32 k2
-      dsimp only [q]; omega
-    have hlt1 := ((carry.sshiftRight 31 + k1) + term.sshiftRight 31 + k2).le_toInt
-    have hlt2 := ((carry.sshiftRight 31 + k1) + term.sshiftRight 31 + k2).toInt_lt
+      have := h32 (carry.sshiftRight 31)
+      have := h32 k1
+      have := h32 (term.sshiftRight 31)
+      have := h32 k2
+      dsimp only [q]
+      omega
+    have := ((carry.sshiftRight 31 + k1) + term.sshiftRight 31 + k2).le_toInt
+    have := ((carry.sshiftRight 31 + k1) + term.sshiftRight 31 + k2).toInt_lt
     omega
   rw [hqEq]
   exact ⟨hqS, hqB.1, hqB.2⟩
@@ -599,8 +608,8 @@ private theorem fold_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
       CtReach ⟨⟨regs, mkXyzzKgMem st, {}⟩, Int64.ofNat 0xa96⟩
         ⟨⟨regs₁, mkXyzzKgMem (stackSet st ⟨dst, hdst⟩ w'), {}⟩, Int64.ofNat tgt⟩ L := by
   dsimp only
-  have hc := de_checks_3
-  have hp := de_pcs_pure_3
+  obtain ⟨kA, kB, kC, kD, kBr, _⟩ := de_checks_3
+  obtain ⟨pA, pB, pC, pD, pBr, _⟩ := de_pcs_pure_3
   have h0i : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
   have h1i : (1 : Int64).toBitVec.setWidth 32 = 1#32 := by decide
   have h4i : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
@@ -609,7 +618,8 @@ private theorem fold_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
   have hbd := sgSlotAddr_bounds hdst
   obtain ⟨w, hw⟩ : ∃ v, st ⟨dst, hdst⟩ = v := ⟨_, rfl⟩
   have hstW : ∀ h, st ⟨((sgSlotAddr dst).toNat - 0x0efc) / 4, h⟩ = w := fun h => by
-    rw [sgSlotAddr_fin hdst h]; exact hw
+    rw [sgSlotAddr_fin hdst h]
+    exact hw
   obtain ⟨mNeg, hmNeg⟩ : ∃ v, 0#32 - (BitVec.ofNat 32 m12 &&& 1#32) = v := ⟨_, rfl⟩
   obtain ⟨tNeg, htNeg⟩ : ∃ v, (Q ^^^ mNeg) - mNeg = v := ⟨_, rfl⟩
   obtain ⟨mNz, hmNz⟩ : ∃ v, 0#32 - (BitVec.ofNat 32 m11 &&& 1#32) = v := ⟨_, rfl⟩
@@ -627,11 +637,9 @@ private theorem fold_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
     simp only [sgDeFoldBodyA, execPureBlock, execPureOp, RegFile.get_set_same,
       RegFile.get_set_of_ne,
       RegFile.get_x0, h11, h12, h5, h1i, hmNeg, htNeg, hmNz, ne_eq, reduceCtorEq, not_false_eq_true]
-    refine ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-      by simp [RegFile.get_set_same], fun r h13 h14 => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h13), RegFile.get_set_of_ne _ (Ne.symm h13),
-      RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h14),
-      RegFile.get_set_of_ne _ (Ne.symm h13), RegFile.get_set_of_ne _ (Ne.symm h13)]
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+      by simp [RegFile.get_set_same], fun _ h13 h14 => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h13), RegFile.get_set_of_ne _ (Ne.symm h14)]⟩
   obtain ⟨rA, LA, hexA, hA14, hA13, hpA⟩ := hrunA
   have hA10 : rA.get .x10 = sgSlotAddr dst := by rw [hpA .x10 (by decide) (by decide), h10]
   have hA9 : rA.get .x9 = carry := by rw [hpA .x9 (by decide) (by decide), h9]
@@ -643,14 +651,14 @@ private theorem fold_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
       RegFile.get_set_of_ne,
       hA14, hA13, hA10, hA9, h0i, ha0, hbd.1, hbd.2.1, hbd.2.2, and_self, ↓reduceDIte, hstW,
       hterm, htHi, hcHi, hw1, hk1, ne_eq, reduceCtorEq, not_false_eq_true, Nat.reduceLT, ↓reduceIte]
-    refine ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
       by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
       by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
       by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-      by simp [RegFile.get_set_same], fun r h14 h3 h13 h4 h27 => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h27), RegFile.get_set_of_ne _ (Ne.symm h13),
-      RegFile.get_set_of_ne _ (Ne.symm h4), RegFile.get_set_of_ne _ (Ne.symm h13),
-      RegFile.get_set_of_ne _ (Ne.symm h3), RegFile.get_set_of_ne _ (Ne.symm h14)]
+      by simp [RegFile.get_set_same], fun _ h14 h3 h13 h4 h27 => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h27), RegFile.get_set_of_ne _ (Ne.symm h13),
+          RegFile.get_set_of_ne _ (Ne.symm h4), RegFile.get_set_of_ne _ (Ne.symm h3),
+          RegFile.get_set_of_ne _ (Ne.symm h14)]⟩
   obtain ⟨rB, LB, hexB, hB14, hB3, hB4, hB13, hB27, hpB⟩ := hrunB
   have hB10 : rB.get .x10 = sgSlotAddr dst := by
     rw [hpB .x10 (by decide) (by decide) (by decide) (by decide) (by decide), hA10]
@@ -664,10 +672,9 @@ private theorem fold_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
       RegFile.get_set_of_ne,
       hB4, hB27, hB13, hB14, hB3, hB10, h0i, ha0, hbd.1, hbd.2.1, hbd.2.2, and_self, ↓reduceDIte,
       hw2, hk2, hc', hupd, ne_eq, reduceCtorEq, not_false_eq_true]
-    refine ⟨_, _, rfl, by simp [RegFile.get_set_same], fun r h9n h13 h14 => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h9n), RegFile.get_set_of_ne _ (Ne.symm h9n),
-      RegFile.get_set_of_ne _ (Ne.symm h14), RegFile.get_set_of_ne _ (Ne.symm h13),
-      RegFile.get_set_of_ne _ (Ne.symm h9n)]
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_same], fun _ h9n h13 h14 => by
+      simp only [RegFile.get_set_of_ne _ (Ne.symm h9n), RegFile.get_set_of_ne _ (Ne.symm h13),
+        RegFile.get_set_of_ne _ (Ne.symm h14)]⟩
   obtain ⟨rC, LC, hexC, hC9, hpC⟩ := hrunC
   have hC10 : rC.get .x10 = sgSlotAddr dst := by
     rw [hpC .x10 (by decide) (by decide) (by decide), hB10]
@@ -694,29 +701,29 @@ private theorem fold_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
       (∀ r : Reg, r ≠ .x12 → r ≠ .x10 → r ≠ .x11 → rD.get r = rC.get r) := by
     simp only [sgDeFoldBodyD, execPureBlock, execPureOp, RegFile.get_set_of_ne, hC12, hC10, hC11,
       h4i, ha4, hshr11, hshr12, ne_eq, reduceCtorEq, not_false_eq_true, Nat.reduceLT, ↓reduceIte]
-    refine ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
       by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-      by simp [RegFile.get_set_same], fun r h12n h10n h11n => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h11n), RegFile.get_set_of_ne _ (Ne.symm h10n),
-      RegFile.get_set_of_ne _ (Ne.symm h12n)]
+      by simp [RegFile.get_set_same], fun _ h12n h10n h11n => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h11n), RegFile.get_set_of_ne _ (Ne.symm h10n),
+          RegFile.get_set_of_ne _ (Ne.symm h12n)]⟩
   obtain ⟨rD, LD, hexD, hD12, hD10, hD11, hpD⟩ := hrunD
   have hctA := ctReach_cast
-    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc.1 hexA)
+    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) kA hexA)
     rfl (by rw [show 0xa96 + instrsBytes sgDeFoldBodyA = 0xaac by decide]) rfl
   have hctB := ctReach_cast
-    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc.2.1 hexB)
+    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) kB hexB)
     rfl (by rw [show 0xaac + instrsBytes sgDeFoldBodyB = 0xabe by decide]) rfl
   have hctC := ctReach_cast
-    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc.2.2.1 hexC)
+    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) kC hexC)
     rfl (by rw [show 0xabe + instrsBytes sgDeFoldBodyC = 0xace by decide]) rfl
   have hctD := ctReach_cast
-    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc.2.2.2.1 hexD)
+    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) kD hexD)
     rfl (by rw [show 0xace + instrsBytes sgDeFoldBodyD = 0xad4 by decide]) rfl
-  have hlkA := execPureBlock_leak_spec (by decide) hp.1 hexA
-  have hlkB := execPureBlock_leak_spec (by decide) hp.2.1 hexB
-  have hlkC := execPureBlock_leak_spec (by decide) hp.2.2.1 hexC
-  have hlkD := execPureBlock_leak_spec (by decide) hp.2.2.2.1 hexD
-  have hfdd4 := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc.2.2.2.2.1).1
+  have hlkA := execPureBlock_leak_spec (by decide) pA hexA
+  have hlkB := execPureBlock_leak_spec (by decide) pB hexB
+  have hlkC := execPureBlock_leak_spec (by decide) pC hexC
+  have hlkD := execPureBlock_leak_spec (by decide) pD hexD
+  have hfdd4 := (fetchDecode_of_halfSpecs_head (by decide) (by decide) kBr).1
   have hne : (rD.get .x11 != rD.get .x0) = decide (m11 / 2 ≠ 0) := by
     rw [hD11, RegFile.get_x0]
     by_cases hz : m11 / 2 = 0
@@ -734,7 +741,7 @@ private theorem fold_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
         Int64.ofNat (if decide (m11 / 2 ≠ 0) then 0xa96 else 0xad6)⟩
       [.fetch 0xad4#32 2, .branch (decide (m11 / 2 ≠ 0))] :=
     ctReach_cast hbr rfl (by cases decide (m11 / 2 ≠ 0) <;> rfl) rfl
-  have hbrP := pure_ctrl_ok hp.2.2.2.2.1 2 (ev := .branch (decide (m11 / 2 ≠ 0))) trivial
+  have hbrP := pure_ctrl_ok pBr 2 (ev := .branch (decide (m11 / 2 ≠ 0))) trivial
   have htermEq : term.toInt = foldCoeff m11 m12 * Q.toInt := by
     rw [← hterm, ← htNeg, ← hmNeg, ← hmNz]
     exact fold_term_exact Q m11 m12 hQ_lo hQ_hi
@@ -742,7 +749,8 @@ private theorem fold_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
     rw [htermEq]
     unfold foldCoeff
     by_cases h11z : m11 % 2 = 0
-    · simp only [h11z, ↓reduceIte]; omega
+    · simp only [h11z, ↓reduceIte]
+      omega
     · simp only [h11z, ↓reduceIte]
       by_cases h12o : m12 % 2 = 1 <;> simp only [h12o, ↓reduceIte] <;> omega
   have harith := fold_step_arith w carry term (by omega) (by omega) htermRng.1 htermRng.2
@@ -763,7 +771,8 @@ private theorem fold_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
           hpB _ (by decide) (by decide) (by decide) (by decide) (by decide),
           hpA _ (by decide) (by decide)],
     ?_, ?_, (((hctA.trans hctB).trans hctC).trans hctD).trans hbr'⟩
-  · simp only [checkLeakValidPure_append, hlkA.1, hlkB.1, hlkC.1, hlkD.1, hbrP]; rfl
+  · simp only [checkLeakValidPure_append, hlkA.1, hlkB.1, hlkC.1, hlkD.1, hbrP]
+    rfl
   · simp only [fetchPcsOfLeak_append, hlkA.2.1, hlkB.2.1, hlkC.2.1, hlkD.2.1, fetchPcsOfLeak,
       sgDeFoldIterPcs, List.append_assoc]
 
@@ -816,16 +825,23 @@ private theorem fold_loop_ct (cnt : Nat) {regs : RegFile 32} {st : Fin 65 → Bi
         fun s hs => stackSet_ne st (fun heq => hs (by rw [heq]; dsimp only; omega)) w',
         ?_, h1_pres, hL1p, by simp [repeatPcs, hL1pcs], hct1'⟩
       have hss1 : stackSlice st' dst 1 hdst = [w'] := by
-        dsimp only [st']; rw [stackSlice_succ_de, stackSet_same]; rfl
+        dsimp only [st']
+        rw [stackSlice_succ_de, stackSet_same]
+        rfl
       have hss0 : stackSlice st dst 1 hdst = [st ⟨dst, by omega⟩] := by
-        rw [stackSlice_succ_de]; rfl
+        rw [stackSlice_succ_de]
+        rfl
       rw [hss1, hss0]
       simp only [evalWords32_cons, evalWords32_nil, Nat.mul_zero, Nat.add_zero, foldPoly,
         Int.mul_zero, Int.add_zero]
       exact harith
     | succ k' =>
-      have hpowK : 2 ^ (k' + 1) = 2 * 2 ^ k' := by rw [Nat.pow_succ]; omega
-      have hpowK2 : 2 ^ (k' + 2) = 2 * 2 ^ (k' + 1) := by rw [Nat.pow_succ]; omega
+      have hpowK : 2 ^ (k' + 1) = 2 * 2 ^ k' := by
+        rw [Nat.pow_succ]
+        omega
+      have hpowK2 : 2 ^ (k' + 2) = 2 * 2 ^ (k' + 1) := by
+        rw [Nat.pow_succ]
+        omega
       have hm11Ne : m11 / 2 ≠ 0 := by
         have : 1 ≤ 2 ^ k' := Nat.one_le_pow k' 2 (by decide)
         omega
@@ -890,10 +906,10 @@ private theorem sgDePFold_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
       fetchPcsOfLeak L = sgDeFoldPcs ∧
       CtReach ⟨⟨regs, mkXyzzKgMem st, {}⟩, Int64.ofNat 0xa8a⟩
         ⟨⟨regs₁, mkXyzzKgMem st₁, {}⟩, Int64.ofNat retPc⟩ L := by
-  have hc2 := de_checks_2
-  have hc3 := de_checks_3
-  have hp2 := de_pcs_pure_2
-  have hp3 := de_pcs_pure_3
+  obtain ⟨_, _, _, _, kPre⟩ := de_checks_2
+  obtain ⟨_, _, _, _, _, kEp, kRet⟩ := de_checks_3
+  obtain ⟨_, _, _, _, pPre⟩ := de_pcs_pure_2
+  obtain ⟨_, _, _, _, _, pEp, pRet⟩ := de_pcs_pure_3
   have hc9 : (0xc9 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 0xc9 := by decide
   have h48 : (0x48 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 0x48 := by decide
   have h0i : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
@@ -903,17 +919,17 @@ private theorem sgDePFold_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
       (∀ r : Reg, r ≠ .x11 → r ≠ .x12 → r ≠ .x9 → r ≠ .x26 → r0.get r = regs.get r) := by
     simp only [sgDeFoldPreSpecs, execPureBlock, execPureOp, RegFile.get_set_of_ne, RegFile.get_x0,
       BitVec.zero_add, h10, hc9, h48, h0i, ne_eq, reduceCtorEq, not_false_eq_true]
-    refine ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
       by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
       by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-      by simp [RegFile.get_set_same], fun r h11n h12n h9n h26n => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h26n), RegFile.get_set_of_ne _ (Ne.symm h9n),
-      RegFile.get_set_of_ne _ (Ne.symm h12n), RegFile.get_set_of_ne _ (Ne.symm h11n)]
+      by simp [RegFile.get_set_same], fun _ h11n h12n h9n h26n => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h26n), RegFile.get_set_of_ne _ (Ne.symm h9n),
+          RegFile.get_set_of_ne _ (Ne.symm h12n), RegFile.get_set_of_ne _ (Ne.symm h11n)]⟩
   obtain ⟨r0, L0, hex0, h0_11, h0_12, h0_9, h0_26, hp0⟩ := hrunPre
   have hct0 := ctReach_cast
-    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc2.2.2.2.2 hex0)
+    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) kPre hex0)
     rfl (by rw [show 0xa8a + instrsBytes sgDeFoldPreSpecs = 0xa96 by decide]) rfl
-  have hlk0 := execPureBlock_leak_spec (by decide) hp2.2.2.2.2 hex0
+  have hlk0 := execPureBlock_leak_spec (by decide) pPre hex0
   obtain ⟨r1, st1, LL, h1_clo, h1_chi, hst1_pres, hmath, h1_pres, hLLp, hLLpcs, hctL⟩ :=
     fold_loop_ct 8 (regs := r0) (st := st) (dst := dst) (m11 := 0xc9) (m12 := 0x48)
       (Q := Q) (carry := 0#32) (by decide) hdst (by decide) (by decide) (by decide) (by decide)
@@ -926,15 +942,15 @@ private theorem sgDePFold_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
       (∀ r : Reg, r ≠ .x10 → r ≠ .x5 → r2.get r = r1.get r) := by
     simp only [sgDeFoldEpilSpecs, execPureBlock, execPureOp, RegFile.get_set_of_ne, RegFile.get_x0,
       BitVec.zero_add, h1_26, ne_eq, reduceCtorEq, not_false_eq_true]
-    refine ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-      by simp [RegFile.get_set_same], fun r h10n h5n => ?_⟩
-    rw [RegFile.get_set_of_ne _ (Ne.symm h5n), RegFile.get_set_of_ne _ (Ne.symm h10n)]
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+      by simp [RegFile.get_set_same], fun _ h10n h5n => by
+        simp only [RegFile.get_set_of_ne _ (Ne.symm h5n), RegFile.get_set_of_ne _ (Ne.symm h10n)]⟩
   obtain ⟨r2, L2, hex2, h2_10, h2_5, hp2_r⟩ := hrunEp
   have hct2 := ctReach_cast
-    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc3.2.2.2.2.2.1 hex2)
+    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) kEp hex2)
     rfl (by rw [show 0xad6 + instrsBytes sgDeFoldEpilSpecs = 0xada by decide]) rfl
-  have hlk2 := execPureBlock_leak_spec (by decide) hp3.2.2.2.2.2.1 hex2
-  have hfd := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc3.2.2.2.2.2.2).1
+  have hlk2 := execPureBlock_leak_spec (by decide) pEp hex2
+  have hfd := (fetchDecode_of_halfSpecs_head (by decide) (by decide) kRet).1
   have h2_7 : r2.get .x7 = BitVec.ofNat 32 retPc := by
     rw [hp2_r .x7 (by decide) (by decide), h1_pres .x7 (by simp),
       hp0 .x7 (by decide) (by decide) (by decide) (by decide), h7]
@@ -944,7 +960,7 @@ private theorem sgDePFold_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
         Nat.mod_eq_of_lt (by omega : retPc < 2 ^ 32)]; exact hretEv)
       hfd h2_7)
     rfl (by rw [int64_ofBitVec_zeroExtend_ofNat (by omega)]) rfl
-  have hRetP := pure_ctrl_ok hp3.2.2.2.2.2.2 2 (ev := .jalr (BitVec.ofNat 32 retPc)) trivial
+  have hRetP := pure_ctrl_ok pRet 2 (ev := .jalr (BitVec.ofNat 32 retPc)) trivial
   rw [show (0#32 : BitVec 32).toInt = 0 by decide, Int.add_zero, foldPoly_p256Delta,
     Int.mul_comm (p256Delta : Int) Q.toInt] at hmath
   refine ⟨r2, st1, ((L0 ++ LL) ++ L2) ++ [.fetch 0xada#32 2, .jalr (BitVec.ofNat 32 retPc)],
@@ -954,7 +970,8 @@ private theorem sgDePFold_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
         rw [hp2_r _ (by decide) (by decide), h1_pres _ (by simp),
           hp0 _ (by decide) (by decide) (by decide) (by decide)],
     ?_, ?_, ((hct0.trans hctL).trans hct2).trans hctRet⟩
-  · simp only [checkLeakValidPure_append, hlk0.1, hLLp, hlk2.1, hRetP]; rfl
+  · simp only [checkLeakValidPure_append, hlk0.1, hLLp, hlk2.1, hRetP]
+    rfl
   · simp only [fetchPcsOfLeak_append, hlk0.2.1, hLLpcs, hlk2.2.1, fetchPcsOfLeak, sgDeFoldPcs,
       List.append_assoc]
 
@@ -1041,7 +1058,8 @@ theorem sgUpdateDeP_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   have hLp : checkLeakValidPure (((((([.fetch 0xa7c#32 4, .jump] ++ L1) ++
       [.fetch 0xa80#32 4, .jump]) ++ L2) ++ [.fetch 0xa84#32 4, .jump]) ++ L3) ++
       [.fetch 0xa88#32 2, .jalr (BitVec.ofNat 32 raPc)]) = true := by
-    simp only [checkLeakValidPure_append, hJ0P, hL1p, hJ1P, hL2p, hJ2P, hL3p, hRetP]; rfl
+    simp only [checkLeakValidPure_append, hJ0P, hL1p, hJ1P, hL2p, hJ2P, hL3p, hRetP]
+    rfl
   have hPcs : fetchPcsOfLeak (((((([.fetch 0xa7c#32 4, .jump] ++ L1) ++
       [.fetch 0xa80#32 4, .jump]) ++ L2) ++ [.fetch 0xa84#32 4, .jump]) ++ L3) ++
       [.fetch 0xa88#32 2, .jalr (BitVec.ofNat 32 raPc)]) = sgUpdateDePPcs := by

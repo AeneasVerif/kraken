@@ -93,7 +93,8 @@ theorem fetchDecode_of_halfSpecs_head {pc sz : Nat} {ins : Instr} {rest : List (
   have hin : pcInImage 0#32 xyzzKgTextImg.size (Int64.ofNat pc) := by
     refine ⟨by rw [hszImg]; decide, by rw [h64]; simp, by rw [hszImg, h64]; simp; omega⟩
   have hru16 : readU16LE xyzzKgTextImg pc = textHalfAt (pc / 2) := by
-    have h1 := textHalfAt_eq_readU16 hi; rwa [hpcEq] at h1
+    have h1 := textHalfAt_eq_readU16 hi
+    rwa [hpcEq] at h1
   rcases hsz24 with rfl | rfl
   · simp only [checkHalfStream, Bool.and_eq_true, Bool.not_eq_true',
       decide_eq_true_eq] at h
@@ -103,14 +104,17 @@ theorem fetchDecode_of_halfSpecs_head {pc sz : Nat} {ins : Instr} {rest : List (
     unfold fetchDecode
     rw [ite_eq_left hin]
     have hal : (Int64.ofNat pc).toUInt64.toNat % Config.rv32imc.ialign = 0 := by
-      rw [h64]; exact hev
+      rw [h64]
+      exact hev
     rw [ite_eq_left hal]
     have hsub : (Int64.ofNat pc).toUInt64.toNat - (0#32 : BitVec 32).toNat = pc := by
-      rw [h64]; simp
+      rw [h64]
+      simp
     rw [hsub, ite_eq_left (by omega : pc + 2 ≤ xyzzKgTextImg.size), hru16,
       ite_eq_right (by simp [h.1.1])]
     dsimp only [Config.rv32imc]
-    rw [h.1.2]; rfl
+    rw [h.1.2]
+    rfl
   · have hi1 : pc / 2 + 1 < 1390 := by omega
     have hdrop1 : p256_1core_xyzz_kg.textHalfwords.drop (pc / 2 + 1) =
         textHalfAt (pc / 2 + 1) :: p256_1core_xyzz_kg.textHalfwords.drop (pc / 2 + 2) := by
@@ -123,18 +127,22 @@ theorem fetchDecode_of_halfSpecs_head {pc sz : Nat} {ins : Instr} {rest : List (
     refine ⟨?_, h.2⟩
     have hru32 : readU32LE xyzzKgTextImg pc =
         (textHalfAt (pc / 2 + 1) ++ textHalfAt (pc / 2)).cast (by decide) := by
-      have h1 := textWordAt_eq_readU32 hi1; rwa [hpcEq] at h1
+      have h1 := textWordAt_eq_readU32 hi1
+      rwa [hpcEq] at h1
     unfold fetchDecode
     rw [ite_eq_left hin]
     have hal : (Int64.ofNat pc).toUInt64.toNat % Config.rv32imc.ialign = 0 := by
-      rw [h64]; exact hev
+      rw [h64]
+      exact hev
     rw [ite_eq_left hal]
     have hsub : (Int64.ofNat pc).toUInt64.toNat - (0#32 : BitVec 32).toNat = pc := by
-      rw [h64]; simp
+      rw [h64]
+      simp
     rw [hsub, ite_eq_left (by omega : pc + 2 ≤ xyzzKgTextImg.size), hru16,
       ite_eq_left h.1.1, ite_eq_left (by omega : pc + 4 ≤ xyzzKgTextImg.size), hru32]
     dsimp only [Config.rv32imc, Config.hasExt32]
-    rw [h.1.2]; rfl
+    rw [h.1.2]
+    rfl
 
 /-- Fast 1-step `bioDecode` certificate via `textHalfAt` (zero ByteArray reduction!). -/
 theorem bioDecode_of_textHalf {pc : Nat} {d : DecodedBioInstr}
@@ -149,10 +157,12 @@ theorem bioDecode_of_textHalf {pc : Nat} {d : DecodedBioInstr}
   have hi1 : pc / 2 + 1 < 1390 := by omega
   have hpcEq : 2 * (pc / 2) = pc := by omega
   have h16 : readU16LE xyzzKgTextImg pc = textHalfAt (pc / 2) := by
-    have h := textHalfAt_eq_readU16 hi; rwa [hpcEq] at h
+    have h := textHalfAt_eq_readU16 hi
+    rwa [hpcEq] at h
   have h32 : readU32LE xyzzKgTextImg pc =
       (textHalfAt (pc / 2 + 1) ++ textHalfAt (pc / 2)).cast (by decide) := by
-    have h := textWordAt_eq_readU32 hi1; rwa [hpcEq] at h
+    have h := textWordAt_eq_readU32 hi1
+    rwa [hpcEq] at h
   rw [ite_eq_left (by omega : pc + 4 ≤ xyzzKgTextImg.size), h16, h32]
   exact hdec
 
@@ -168,10 +178,12 @@ theorem checkPcPure_of_textHalf {pc : Nat} (hlt : pc + 4 ≤ 2780) (hev : pc % 2
   have hi1 : pc / 2 + 1 < 1390 := by omega
   have hpcEq : 2 * (pc / 2) = pc := by omega
   have h16 : readU16LE xyzzKgTextImg pc = textHalfAt (pc / 2) := by
-    have h := textHalfAt_eq_readU16 hi; rwa [hpcEq] at h
+    have h := textHalfAt_eq_readU16 hi
+    rwa [hpcEq] at h
   have h32 : readU32LE xyzzKgTextImg pc =
       (textHalfAt (pc / 2 + 1) ++ textHalfAt (pc / 2)).cast (by decide) := by
-    have h := textWordAt_eq_readU32 hi1; rwa [hpcEq] at h
+    have h := textWordAt_eq_readU32 hi1
+    rwa [hpcEq] at h
   have hcond : (pc % 2 != 0 || pc + 2 > 2780) = false := by
     simp [hev, show ¬ (pc + 2 > 2780) by omega]
   unfold checkPcPure
@@ -264,23 +276,30 @@ private theorem checkAllBoundsPure_sound (i : Nat) (hs : List (BitVec 16)) (inv 
   induction hn : hs.length using Nat.strongRecOn generalizing hs i inv bad with
   | ind n ih =>
     cases hs with
-    | nil => intro t _ hlt; simp only [List.length_nil] at hn; omega
+    | nil =>
+      intro t _ hlt
+      simp only [List.length_nil] at hn
+      omega
     | cons lo tl =>
       cases tl with
       | nil =>
         intro t hle hlt _
-        have ht : t = i := by simp only [List.length_cons, List.length_nil] at hn; omega
+        have ht : t = i := by
+          simp only [List.length_cons, List.length_nil] at hn
+          omega
         subst ht
         refine ⟨by simp [isValidHalfAux], fun hnb => ?_⟩
         simp only [Nat.sub_self, List.drop_zero]
-        unfold checkAllBoundsPure at h; dsimp only at h
+        unfold checkAllBoundsPure at h
+        dsimp only at h
         cases bad with
         | nil => exact h
         | cons b bs =>
           dsimp only at h
           have hne : (t == b) = false :=
             beq_false_of_ne (fun heq => hnb (heq ▸ List.mem_cons_self ..))
-          simp only [hne, Bool.false_eq_true, ↓reduceIte] at h; exact h
+          simp only [hne, Bool.false_eq_true, ↓reduceIte] at h
+          exact h
       | cons hi rest =>
         intro t hle hlt hni
         unfold checkAllBoundsPure at h
@@ -330,7 +349,8 @@ private theorem checkAllBoundsPure_sound (i : Nat) (hs : List (BitVec 16)) (inv 
               · have hti1 : t ≠ i + 1 := fun heq => hni0 (heq ▸ hu ▸ List.mem_cons_self ..)
                 have hni' : t ∉ inv' := fun hmem => hni0 (List.mem_cons_of_mem _ hmem)
                 have hlt' : t < i + 2 + rest.length := by
-                  simp only [List.length_cons] at hn; omega
+                  simp only [List.length_cons] at hn
+                  omega
                 have hsub := ih rest.length (by simp only [List.length_cons] at hn; omega)
                   (i + 2) rest inv' bad' hrest rfl t (by omega) hlt' hni'
                 refine ⟨?_, fun hnb => ?_⟩
@@ -339,8 +359,10 @@ private theorem checkAllBoundsPure_sound (i : Nat) (hs : List (BitVec 16)) (inv 
                   exact hsub.1
                 · have hdrop : (lo :: hi :: rest).drop (t - i) = rest.drop (t - (i + 2)) := by
                     have hk : t - i = (t - (i + 2)) + 2 := by omega
-                    rw [hk]; rfl
-                  rw [hdrop]; exact hsub.2 (hnb' t hti hnb)
+                    rw [hk]
+                    rfl
+                  rw [hdrop]
+                  exact hsub.2 (hnb' t hti hnb)
           · rw [ite_eq_right h32] at h'
             simp only [Bool.and_eq_true] at h'
             rcases h' with ⟨hok, hrest⟩
@@ -352,7 +374,8 @@ private theorem checkAllBoundsPure_sound (i : Nat) (hs : List (BitVec 16)) (inv 
               · exact hok
               · exact absurd (hsk rfl) hnb
             · have hlt' : t < i + 1 + (hi :: rest).length := by
-                simp only [List.length_cons] at hn ⊢; omega
+                simp only [List.length_cons] at hn ⊢
+                omega
               have hsub := ih (hi :: rest).length (by simp only [List.length_cons] at hn ⊢; omega)
                 (i + 1) (hi :: rest) inv0 bad' hrest rfl t (by omega) hlt' hni0
               refine ⟨?_, fun hnb => ?_⟩
@@ -361,14 +384,17 @@ private theorem checkAllBoundsPure_sound (i : Nat) (hs : List (BitVec 16)) (inv 
                 exact hsub.1
               · have hdrop : (lo :: hi :: rest).drop (t - i) = (hi :: rest).drop (t - (i + 1)) := by
                   have hk : t - i = (t - (i + 1)) + 1 := by omega
-                  rw [hk]; rfl
-                rw [hdrop]; exact hsub.2 (hnb' t hti hnb)
+                  rw [hk]
+                  rfl
+                rw [hdrop]
+                exact hsub.2 (hnb' t hti hnb)
         cases bad with
         | nil => exact hstep inv false [] (by intro h0; cases h0) (fun _ _ hx => hx) h hni
         | cons b bs =>
           dsimp only at h
           by_cases hib : i = b
-          · subst hib; simp only [beq_self_eq_true, ↓reduceIte] at h
+          · subst hib
+            simp only [beq_self_eq_true, ↓reduceIte] at h
             exact hstep inv true bs (fun _ => List.mem_cons_self ..)
               (fun x _ hx hm => hx (List.mem_cons_of_mem _ hm)) h hni
           · simp only [beq_false_of_ne hib, Bool.false_eq_true, ↓reduceIte] at h
@@ -378,7 +404,10 @@ private theorem checkAllBoundsPure_sound (i : Nat) (hs : List (BitVec 16)) (inv 
 theorem isValidHalf_of_not_invalid {t : Nat} (hlt : t < 1390)
     (hni : xyzzKgInvalidHalfs.contains t = false) : isValidHalf t = true := by
   have hmem : t ∉ xyzzKgInvalidHalfs := by
-    intro hm; have := List.contains_iff_mem.mpr hm; rw [hni] at this; cases this
+    intro hm
+    have := List.contains_iff_mem.mpr hm
+    rw [hni] at this
+    cases this
   exact (checkAllBoundsPure_sound 0 p256_1core_xyzz_kg.textHalfwords
     xyzzKgInvalidHalfs xyzzKgNonPureHalfs xyzzKg_allBoundsPure_ok t (Nat.zero_le _)
     (by rw [textHalfs_length]; omega) hmem).1
@@ -390,9 +419,15 @@ theorem checkPcPure_and_valid_of_fast {pc : Nat} (hlt : pc < 2780) (hev : pc % 2
     (hnp : xyzzKgNonPureHalfs.contains (pc / 2) = false) :
     checkPcPure pc = true ∧ isValidHalf (pc / 2) = true := by
   have hmemI : pc / 2 ∉ xyzzKgInvalidHalfs := by
-    intro hm; have := List.contains_iff_mem.mpr hm; rw [hni] at this; cases this
+    intro hm
+    have := List.contains_iff_mem.mpr hm
+    rw [hni] at this
+    cases this
   have hmemB : pc / 2 ∉ xyzzKgNonPureHalfs := by
-    intro hm; have := List.contains_iff_mem.mpr hm; rw [hnp] at this; cases this
+    intro hm
+    have := List.contains_iff_mem.mpr hm
+    rw [hnp] at this
+    cases this
   have hlen := textHalfs_length
   have hres := checkAllBoundsPure_sound 0 p256_1core_xyzz_kg.textHalfwords
     xyzzKgInvalidHalfs xyzzKgNonPureHalfs xyzzKg_allBoundsPure_ok (pc / 2) (Nat.zero_le _)
@@ -411,10 +446,13 @@ theorem checkPcPure_and_valid_of_fast {pc : Nat} (hlt : pc < 2780) (hev : pc % 2
         textHalfAt (pc / 2 + 1) :: p256_1core_xyzz_kg.textHalfwords.drop (pc / 2 + 2) := by
       rw [List.drop_eq_getElem_cons (by rw [hlen]; exact hi1)]
       simp [textHalfAt, hlen, hi1]
-    rw [hdrop, hdrop1] at hp; dsimp only at hp
+    rw [hdrop, hdrop1] at hp
+    dsimp only at hp
     cases hd : bioDecode (textHalfAt (pc / 2))
         ((textHalfAt (pc / 2 + 1) ++ textHalfAt (pc / 2)).cast (by decide)) with
-    | none => rw [hd] at hp; cases hp
+    | none =>
+      rw [hd] at hp
+      cases hp
     | some d =>
       rw [hd] at hp
       exact checkPcPure_of_textHalf h4 hev (by rw [hd]; exact hp)
@@ -422,10 +460,12 @@ theorem checkPcPure_and_valid_of_fast {pc : Nat} (hlt : pc < 2780) (hev : pc % 2
     subst hpcEnd
     have hdropNil : p256_1core_xyzz_kg.textHalfwords.drop (2778 / 2 + 1) = [] :=
       List.drop_eq_nil_of_le (by rw [hlen]; decide)
-    rw [hdrop, hdropNil] at hp; dsimp only at hp
+    rw [hdrop, hdropNil] at hp
+    dsimp only at hp
     have hsz := xyzzKgTextImg_size
     have h16 : readU16LE xyzzKgTextImg 2778 = textHalfAt 1389 := by
-      have h := textHalfAt_eq_readU16 (i := 1389) (by decide); exact h
+      have h := textHalfAt_eq_readU16 (i := 1389) (by decide)
+      exact h
     unfold checkPcPure
     rw [hsz, show (2778 % 2 != 0 || 2778 + 2 > 2780) = false by decide,
       ite_eq_right Bool.false_ne_true]
@@ -498,10 +538,13 @@ theorem bioIoOp_of_check {pc sz : Nat} {op : Operation} (h : checkBioIoOp pc sz 
     rw [List.drop_eq_getElem_cons (by rw [hlen]; exact hi),
       List.drop_eq_getElem_cons (by rw [hlen]; exact hi1)]
     simp [textHalfAt, hlen, hi, hi1]
-  rw [hdrop] at hdec; dsimp only at hdec
+  rw [hdrop] at hdec
+  dsimp only at hdec
   cases hd : bioDecode (textHalfAt (pc / 2))
       ((textHalfAt (pc / 2 + 1) ++ textHalfAt (pc / 2)).cast (by decide)) with
-  | none => rw [hd] at hdec; simp at hdec
+  | none =>
+    rw [hd] at hdec
+    simp at hdec
   | some d =>
     rw [hd] at hdec
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hdec
@@ -590,6 +633,13 @@ noncomputable def execPureBlock (regs : RegFile 32) (st : Fin 65 → BitVec 32)
       | none => none
       | some (regs₂, st₂, L₂) => some (regs₂, st₂, L₁ ++ L₂)
 
+private theorem aligned_addr_eq {a : BitVec 32} {base : Nat}
+    (h1 : base ≤ a.toNat) (h3 : a.toNat % 4 = 0) (h4 : base % 4 = 0) :
+    a = BitVec.ofNat 32 base + BitVec.ofNat 32 (4 * ((a.toNat - base) / 4)) := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+  omega
+
 theorem ctReach_of_execPureOp {regs regs' : RegFile 32} {st st' : Fin 65 → BitVec 32}
     {csrs : CsrFile 32} {pc sz : Nat} {op : Operation} {L : LeakTrace 32}
     (hfit : pc + sz < 2 ^ 32)
@@ -599,13 +649,17 @@ theorem ctReach_of_execPureOp {regs regs' : RegFile 32} {st st' : Fin 65 → Bit
       ⟨⟨regs', mkXyzzKgMem st', csrs⟩, Int64.ofNat (pc + sz)⟩ L := by
   cases op with
   | ADD rd r1 r2 =>
-    cases hex; exact ct_step_alu hfit hfd (Or.inl ⟨r1, r2, rfl, rfl⟩)
+    cases hex
+    exact ct_step_alu hfit hfd (Or.inl ⟨r1, r2, rfl, rfl⟩)
   | SUB rd r1 r2 =>
-    cases hex; exact ct_step_alu hfit hfd (Or.inr (Or.inl ⟨r1, r2, rfl, rfl⟩))
+    cases hex
+    exact ct_step_alu hfit hfd (Or.inr (Or.inl ⟨r1, r2, rfl, rfl⟩))
   | XOR rd r1 r2 =>
-    cases hex; exact ct_step_alu hfit hfd (Or.inr (Or.inr (Or.inl ⟨r1, r2, rfl, rfl⟩)))
+    cases hex
+    exact ct_step_alu hfit hfd (Or.inr (Or.inr (Or.inl ⟨r1, r2, rfl, rfl⟩)))
   | OR rd r1 r2 =>
-    cases hex; exact ct_step_alu hfit hfd (Or.inr (Or.inr (Or.inr (Or.inl ⟨r1, r2, rfl, rfl⟩))))
+    cases hex
+    exact ct_step_alu hfit hfd (Or.inr (Or.inr (Or.inr (Or.inl ⟨r1, r2, rfl, rfl⟩))))
   | AND rd r1 r2 =>
     cases hex
     exact ct_step_alu hfit hfd (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨r1, r2, rfl, rfl⟩)))))
@@ -648,21 +702,28 @@ theorem ctReach_of_execPureOp {regs regs' : RegFile 32} {st st' : Fin 65 → Bit
         (Or.inr ⟨r1, r2, rfl, rfl⟩))))))))))))
   | ADDI rd r1 c =>
     cases c with
-    | int64 imm => cases hex; exact ct_step_imm hfit hfd (Or.inl ⟨r1, imm, rfl, rfl⟩)
+    | int64 imm =>
+      cases hex
+      exact ct_step_imm hfit hfd (Or.inl ⟨r1, imm, rfl, rfl⟩)
     | _ => simp [execPureOp] at hex
   | LUI rd c =>
     cases c with
-    | int64 imm => cases hex; exact ct_step_imm hfit hfd (Or.inr (Or.inl ⟨imm, rfl, rfl⟩))
+    | int64 imm =>
+      cases hex
+      exact ct_step_imm hfit hfd (Or.inr (Or.inl ⟨imm, rfl, rfl⟩))
     | _ => simp [execPureOp] at hex
   | ANDI rd r1 c =>
     cases c with
-    | int64 imm => cases hex; exact ct_step_imm hfit hfd (Or.inr (Or.inr (Or.inl ⟨r1, imm, rfl,
+    | int64 imm =>
+      cases hex
+      exact ct_step_imm hfit hfd (Or.inr (Or.inr (Or.inl ⟨r1, imm, rfl,
       rfl⟩)))
     | _ => simp [execPureOp] at hex
   | ORI rd r1 c =>
     cases c with
     | int64 imm =>
-      cases hex; exact ct_step_imm hfit hfd (Or.inr (Or.inr (Or.inr (Or.inl ⟨r1, imm, rfl, rfl⟩))))
+      cases hex
+      exact ct_step_imm hfit hfd (Or.inr (Or.inr (Or.inr (Or.inl ⟨r1, imm, rfl, rfl⟩))))
     | _ => simp [execPureOp] at hex
   | XORI rd r1 c =>
     cases c with
@@ -678,24 +739,30 @@ theorem ctReach_of_execPureOp {regs regs' : RegFile 32} {st st' : Fin 65 → Bit
         (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨r1, imm, rfl, rfl⟩))))))
     | _ => simp [execPureOp] at hex
   | SLLI rd r1 sh =>
-    unfold execPureOp at hex; dsimp only at hex
+    unfold execPureOp at hex
+    dsimp only at hex
     split at hex
-    · rename_i hsh; cases hex
+    · rename_i hsh
+      cases hex
       exact ct_step_imm hfit hfd
         (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨r1, sh, rfl, hsh, rfl⟩)))))))
     · cases hex
   | SRLI rd r1 sh =>
-    unfold execPureOp at hex; dsimp only at hex
+    unfold execPureOp at hex
+    dsimp only at hex
     split at hex
-    · rename_i hsh; cases hex
+    · rename_i hsh
+      cases hex
       exact ct_step_imm hfit hfd
         (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨r1, sh, rfl, hsh,
           rfl⟩))))))))
     · cases hex
   | SRAI rd r1 sh =>
-    unfold execPureOp at hex; dsimp only at hex
+    unfold execPureOp at hex
+    dsimp only at hex
     split at hex
-    · rename_i hsh; cases hex
+    · rename_i hsh
+      cases hex
       exact ct_step_imm hfit hfd
         (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨r1, sh, rfl, hsh,
           rfl⟩))))))))
@@ -704,36 +771,29 @@ theorem ctReach_of_execPureOp {regs regs' : RegFile 32} {st st' : Fin 65 → Bit
     rcases src with ⟨base, c⟩
     cases c with
     | int64 off =>
-      unfold execPureOp at hex; dsimp only at hex
+      unfold execPureOp at hex
+      dsimp only at hex
       split at hex
       · rename_i hst
         cases hex
         let idx : Fin 65 := ⟨((regs.get base + off.toBitVec.setWidth 32).toNat - 0x0efc) / 4,
-          by have h1 := hst.1; have h2 := hst.2.1; omega⟩
+          by omega⟩
         have haddr : regs.get base + off.toBitVec.setWidth 32 =
-            0x0efc#32 + BitVec.ofNat 32 (4 * idx.val) := by
-          apply BitVec.eq_of_toNat_eq
-          have h1 := hst.1; have h2 := hst.2.1; have h3 := hst.2.2
-          have hR : (0x0efc#32 + BitVec.ofNat 32 (4 * idx.val)).toNat = 0x0efc + 4 * idx.val := by
-            simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; have := idx.isLt; omega
-          rw [hR]; dsimp only [idx]; omega
-        have h := ct_step_lw_stack (regs := regs) (st := st) (csrs := csrs) (idx :=
-          idx) hfit hfd haddr
+            0x0efc#32 + BitVec.ofNat 32 (4 * idx.val) :=
+          aligned_addr_eq (base := 0x0efc) hst.1 hst.2.2 (by decide)
+        have h := ct_step_lw_stack (regs := regs) (st := st) (csrs := csrs) (idx := idx) hfit hfd
+          haddr
         rwa [← haddr] at h
       · split at hex
         · rename_i hro
           cases hex
           let idx : Fin 264 := ⟨((regs.get base + off.toBitVec.setWidth 32).toNat - 0x0adc) / 4,
-            by have h1 := hro.1; have h2 := hro.2.1; omega⟩
+            by omega⟩
           have haddr : regs.get base + off.toBitVec.setWidth 32 =
-              0x0adc#32 + BitVec.ofNat 32 (4 * idx.val) := by
-            apply BitVec.eq_of_toNat_eq
-            have h1 := hro.1; have h2 := hro.2.1; have h3 := hro.2.2
-            have hR : (0x0adc#32 + BitVec.ofNat 32 (4 * idx.val)).toNat = 0x0adc + 4 * idx.val := by
-              simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; have := idx.isLt; omega
-            rw [hR]; dsimp only [idx]; omega
-          have h := ct_step_lw_rodata (regs := regs) (st := st) (csrs := csrs) (idx :=
-            idx) hfit hfd haddr
+              0x0adc#32 + BitVec.ofNat 32 (4 * idx.val) :=
+            aligned_addr_eq (base := 0x0adc) hro.1 hro.2.2 (by decide)
+          have h := ct_step_lw_rodata (regs := regs) (st := st) (csrs := csrs) (idx := idx) hfit
+            hfd haddr
           rwa [← haddr] at h
         · cases hex
     | _ => simp [execPureOp] at hex
@@ -741,21 +801,18 @@ theorem ctReach_of_execPureOp {regs regs' : RegFile 32} {st st' : Fin 65 → Bit
     rcases dst with ⟨base, c⟩
     cases c with
     | int64 off =>
-      unfold execPureOp at hex; dsimp only at hex
+      unfold execPureOp at hex
+      dsimp only at hex
       split at hex
       · rename_i hst
         cases hex
         let idx : Fin 65 := ⟨((regs.get base + off.toBitVec.setWidth 32).toNat - 0x0efc) / 4,
-          by have h1 := hst.1; have h2 := hst.2.1; omega⟩
+          by omega⟩
         have haddr : regs.get base + off.toBitVec.setWidth 32 =
-            0x0efc#32 + BitVec.ofNat 32 (4 * idx.val) := by
-          apply BitVec.eq_of_toNat_eq
-          have h1 := hst.1; have h2 := hst.2.1; have h3 := hst.2.2
-          have hR : (0x0efc#32 + BitVec.ofNat 32 (4 * idx.val)).toNat = 0x0efc + 4 * idx.val := by
-            simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; have := idx.isLt; omega
-          rw [hR]; dsimp only [idx]; omega
-        have h := ct_step_sw_stack (regs := regs) (st := st) (csrs := csrs) (idx :=
-          idx) hfit hfd haddr
+            0x0efc#32 + BitVec.ofNat 32 (4 * idx.val) :=
+          aligned_addr_eq (base := 0x0efc) hst.1 hst.2.2 (by decide)
+        have h := ct_step_sw_stack (regs := regs) (st := st) (csrs := csrs) (idx := idx) hfit hfd
+          haddr
         rwa [← haddr] at h
       · cases hex
     | _ => simp [execPureOp] at hex
@@ -773,7 +830,8 @@ theorem ctReach_of_execPureBlock {regs regs' : RegFile 32} {st st' : Fin 65 → 
       ⟨⟨regs', mkXyzzKgMem st', csrs⟩, Int64.ofNat (pc + instrsBytes block)⟩ L := by
   induction block generalizing regs st pc L with
   | nil =>
-    cases hex; exact CtReach.refl _
+    cases hex
+    exact CtReach.refl _
   | cons hd rest ih =>
     rcases hd with ⟨sz, ins⟩
     have hszEv : sz = 2 ∨ sz = 4 := (checkHalfStream_cons_sz hchk).2
@@ -781,18 +839,25 @@ theorem ctReach_of_execPureBlock {regs regs' : RegFile 32} {st st' : Fin 65 → 
     obtain ⟨hfd, hrestChk⟩ := fetchDecode_of_halfSpecs_head hev (by omega) hchk
     unfold execPureBlock at hex
     cases h1 : execPureOp regs st pc sz ins.op with
-    | none => rw [h1] at hex; cases hex
+    | none =>
+      rw [h1] at hex
+      cases hex
     | some p1 =>
       rcases p1 with ⟨r1, st1, L1⟩
-      rw [h1] at hex; dsimp only at hex
+      rw [h1] at hex
+      dsimp only at hex
       cases h2 : execPureBlock r1 st1 (pc + sz) rest with
-      | none => rw [h2] at hex; cases hex
+      | none =>
+        rw [h2] at hex
+        cases hex
       | some p2 =>
         rcases p2 with ⟨r2, st2, L2⟩
-        rw [h2] at hex; cases hex
+        rw [h2] at hex
+        cases hex
         have hstep1 := ctReach_of_execPureOp (csrs := csrs) (by omega) hfd h1
         have hstep2 := ih (by rcases hszEv with rfl | rfl <;> omega) (by omega) hrestChk h2
-        rw [← Nat.add_assoc]; exact hstep1.trans hstep2
+        rw [← Nat.add_assoc]
+        exact hstep1.trans hstep2
 
 end
 
