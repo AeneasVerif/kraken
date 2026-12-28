@@ -238,6 +238,8 @@ STRICT_VERIFIED_X64_STEMS: tuple[str, ...] = (
     "verified_brep_step_import_x64",
     "verified_brep_nurbs_ssi_x64",
     "verified_brep_freeform_prod_x64",
+    "verified_brep_helix_sweep_x64",
+    "verified_brep_shell_offset_x64",
     "verified_slvs2_krawczyk_x64",
 )
 
@@ -266,6 +268,8 @@ STRICT_REQUIRED_BREP_FAMILIES: tuple[str, ...] = (
     "leanqbe_brep_stepimp_",
     "leanqbe_brep_nurbs_",
     "leanqbe_brep_ffp_",
+    "leanqbe_brep_hxs_",
+    "leanqbe_brep_shoff_",
 )
 
 _STRICT_ALLOWED_IMG_BASE_RE = re.compile(
@@ -273,7 +277,7 @@ _STRICT_ALLOWED_IMG_BASE_RE = re.compile(
     r"vkernel_poly|vkernel_alg|vkernel_curved_ssi|quadric_csg_prod|analytic_total|"
     r"vkernel_analytic_bool|vkernel_analytic_xform|vkernel_curved_bool|vkernel_curved_eval|"
     r"vkernel_cad3d|vkernel_fillet|vkernel_hlr|step_export|step_export_v3|"
-    r"step_verify|step_import|nurbs_ssi|freeform_prod)_img_base$"
+    r"step_verify|step_import|nurbs_ssi|freeform_prod|helix_sweep|shell_offset)_img_base$"
 )
 _STRICT_FORBIDDEN_BREP_RE = re.compile(
     r"^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|brep_minkowski_|"
@@ -1334,7 +1338,7 @@ def audit_strict_library(
     )
     verified_slvs2_syms = sum(1 for s in def_text_syms if s.startswith("leanqbe_slvs2_"))
     verified_total = verified_brep_syms + verified_slvs2_syms
-    min_expected = 318 if require_slvs2 else 312
+    min_expected = 329 if require_slvs2 else 323
 
     report = {
         "target": str(path),
@@ -1364,7 +1368,7 @@ def audit_strict_library(
 def resolve_strict_x64_inputs(
     obj_dir: Path | str | None = None,
 ) -> tuple[Path | None, list[Path], str]:
-    """Locate pre-emitted verified x86-64 `libvbrep_full.a` or all 18 `.o` objects.
+    """Locate pre-emitted verified x86-64 `libvbrep_full.a` or all 27 `.o` objects.
 
     Checks (in priority order):
       1. Explicit `obj_dir` argument
@@ -1386,11 +1390,11 @@ def resolve_strict_x64_inputs(
             h_inputs = objs if all(p.is_file() for p in objs) else [full_a]
             return full_a, objs if all(p.is_file() for p in objs) else [], _hash_files("strict_full_a", h_inputs)
         if all(p.is_file() for p in objs):
-            return None, objs, _hash_files("strict_19_objs", objs)
+            return None, objs, _hash_files("strict_27_objs", objs)
 
     raise FileNotFoundError(
         "Strict verified x86-64 objects not found. Set VERIFIED_X64_OBJ_DIR to a directory "
-        "containing libvbrep_full.a or all 19 verified_*_x64.o objects."
+        "containing libvbrep_full.a or all 27 verified_*_x64.o objects."
     )
 
 
@@ -1526,7 +1530,7 @@ def _main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--obj-dir",
         default=None,
-        help="Directory containing libvbrep_full.a or all 18 verified_*_x64.o objects (overrides VERIFIED_X64_OBJ_DIR).",
+        help="Directory containing libvbrep_full.a or all 27 verified_*_x64.o objects (overrides VERIFIED_X64_OBJ_DIR).",
     )
     ap.add_argument("--out", default=None, help="Optional output path for libpybrep_strict.so (outside repo).")
     ap.add_argument("--force", action="store_true", help="Force rebuild bypassing cache.")
