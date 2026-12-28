@@ -760,7 +760,10 @@ theorem tc_bound8Expr_noMData : ∀ {e : LkExpr}, tcBound8Expr e = true → lkEx
           ∃ r', lkExprNoFVar vE = true ∧ lkExprLC vE ∧
             TrExprCohSub (fun k => k ≤ 8) bud env oc lkenv lps v .empty vE ∧
             TrExprS env lkenv lps .empty vE r' ∧
-            HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' r') ∧
+            (HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' r' ∨
+              ∃ l1 l2, r' = .sort l1 ∧ l1.WF lps.length ∧ l2.WF lps.length ∧
+                l1.Equiv l2 ∧ l1.eval v ≤ 8 ∧
+                HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' (.sort l2))) ∧
         ((∃ k' T u, TrExprS env lkenv lps .empty kE k' ∧
             HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] k' T ∧ u.eval v ≤ 8 ∧
             HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] T (.sort u)) →
@@ -790,9 +793,9 @@ theorem tc_bound8Expr_noMData : ∀ {e : LkExpr}, tcBound8Expr e = true → lkEx
             HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] a' A →
             HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] b' A →
             IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v [] a' b' A)) ∧
-        (∀ a' b' T, TrExprS env lkenv lps .empty aE a' → TrExprS env lkenv lps .empty bE b' →
-          env.HasType lps.length [] a' T → env.HasType lps.length [] b' T →
-          env.IsDefEq lps.length [] a' b' T))) ∧
+        (∀ a' b' T1 T2, TrExprS env lkenv lps .empty aE a' → TrExprS env lkenv lps .empty bE b' →
+          env.HasType lps.length [] a' T1 → env.HasType lps.length [] b' T2 →
+          env.IsDefEq lps.length [] a' b' T1))) ∧
   -- `s1` (`defeq_failure`):
   (∀ s ∈ td.s1.slots, s.st = 1#64 →
     ∀ aE bE, LiveExprIn H s.a aE → LiveExprIn H s.b bE →
