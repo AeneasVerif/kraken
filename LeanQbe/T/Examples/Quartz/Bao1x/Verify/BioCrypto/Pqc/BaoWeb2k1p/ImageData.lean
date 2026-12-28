@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.StaticCertsCore
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.BaoWeb2k1p.ImageData2k1p
 
 /-!
 # BaoWeb ML-KEM-768 2K+1P Keccak Firmware Images (`Pqc.BaoWeb2k1p.ImageData`)
@@ -226,77 +227,6 @@ def c1TextWords : List (BitVec 32) :=
 
 def c0ImageWords : List (BitVec 32) := c0TextWords ++ sharedRodataWords
 def c1ImageWords : List (BitVec 32) := c1TextWords ++ sharedRodataWords
-
-/-- Canonical `BioCryptoImage` for `baoweb_2k1p_768_c0` (`2,776 + 212 = 2,988 B`, stack `976 B`). -/
-def baoweb_2k1p_768_c0 : BioCryptoImage where
-  name := "baoweb_2k1p_768_c0"
-  textRegions := [
-    .exec (
-      wordsToExecChunks c0HeadWords ++
-      wordsToExecChunks sharedAuxWords ++
-      wordsToExecChunks c0FlushCycWords ++
-      wordsToExecChunks sharedHaltWords),
-    .haltTrap 2,
-    .exec (wordsToExecChunks sharedCoreWords)
-  ]
-  rodataChunks := [sharedRodataWords]
-  textBytes := 2776
-  padBytes := 0
-  rodataBytes := 212
-  rodataBase := 2776
-  imageBytes := 2988
-  peakStackBytes := 976
-  binSha256 := "23bcabc55590aff536d2eeda66e5b4d477440a832319937c0492938293790433"
-  symbols := [
-    ("_start", 0x0000), (".Lcmd_loop", 0x000c), (".Lk_init_state", 0x005c),
-    (".Lprf_abs", 0x0080), (".Labs_blk_init", 0x00b4), (".Labs_full", 0x00c0),
-    (".Labs_tail", 0x00dc), (".Labs_lt4", 0x011c), (".Labs_pad_xor", 0x0128),
-    (".Lsqz_gen_start", 0x014c), (".Lsqz_gen_blk", 0x0154), (".Lsqz_gen_done", 0x0180),
-    (".Lh_then_g_sqz", 0x018c), (".Lhg_abs", 0x01ac), (".Lread_outbuf", 0x01f4),
-    (".Lsamp_ntt_start", 0x0208), (".Lsamp_ntt_blk", 0x0218), (".Lsamp_ntt_3l", 0x021c),
-    (".Lsamp_ntt_scan", 0x0238), (".Lsamp_chk", 0x02d0), (".Lreset_state", 0x02e4),
-    (".Lsave_seed_r", 0x0310), (".Lperm_init", 0x0328), (".Lunpack_lanes", 0x033c),
-    (".Lfinish_flush", 0x0370), (".Lflush_seg", 0x0390), (".Lwait_fifo_empty", 0x039c),
-    (".Lop_get_cyc", 0x03b0), (".L_cmd_halt", 0x03c4), (".Lload_bi_masks", 0x03f0),
-    (".Lbi_swap16", 0x0404), (".Lbi_shuf_a0", 0x041c), ("from_bi_fast", 0x045c),
-    (".Lbi_unshuf_a0", 0x0474), ("to_bi_xor_tp", 0x04b4), ("keccak_f1600", 0x04e4),
-    (".Lk_round", 0x0500), (".Lrc_table", 0x0ad8), (".Lbi_masks", 0x0b9c)
-  ]
-
-/-- Canonical `BioCryptoImage` for `baoweb_2k1p_768_c1` (`2,636 + 212 = 2,848 B`, stack `976 B`). -/
-def baoweb_2k1p_768_c1 : BioCryptoImage where
-  name := "baoweb_2k1p_768_c1"
-  textRegions := [
-    .exec (
-      wordsToExecChunks c1HeadWords ++
-      wordsToExecChunks sharedAuxWords ++
-      wordsToExecChunks c1FlushCycWords ++
-      wordsToExecChunks sharedHaltWords),
-    .haltTrap 2,
-    .exec (wordsToExecChunks sharedCoreWords)
-  ]
-  rodataChunks := [sharedRodataWords]
-  textBytes := 2636
-  padBytes := 0
-  rodataBytes := 212
-  rodataBase := 2636
-  imageBytes := 2848
-  peakStackBytes := 976
-  binSha256 := "10a2516da08632bd06d9f005d4c88fcda52550609cb7bf833f17eda67de1250f"
-  symbols := [
-    ("_start", 0x0000), (".Lcmd_loop", 0x000c), (".Lk_init_state", 0x0058),
-    (".Lprf_abs", 0x0080), (".Labs_blk_init", 0x00b4), (".Labs_full", 0x00c0),
-    (".Labs_tail", 0x00dc), (".Labs_lt4", 0x0114), (".Labs_pad_xor", 0x0120),
-    (".Lsqz_gen_start", 0x013c), (".Lsqz_gen_blk", 0x0144), (".Lsqz_gen_done", 0x0170),
-    (".Lsamp_ntt_start", 0x017c), (".Lsamp_ntt_blk", 0x018c), (".Lsamp_ntt_3l", 0x0190),
-    (".Lsamp_ntt_scan", 0x01ac), (".Lsamp_chk", 0x0244), (".Lreset_state", 0x0258),
-    (".Lsave_seed_r", 0x0284), (".Lperm_init", 0x029c), (".Lunpack_lanes", 0x02b0),
-    (".Lfinish_flush", 0x02e4), (".Lflush_seg", 0x0304), (".Lwait_fifo_empty", 0x0310),
-    (".Lop_get_cyc", 0x0324), (".L_cmd_halt", 0x0338), (".Lload_bi_masks", 0x0364),
-    (".Lbi_swap16", 0x0378), (".Lbi_shuf_a0", 0x0390), ("from_bi_fast", 0x03d0),
-    (".Lbi_unshuf_a0", 0x03e8), ("to_bi_xor_tp", 0x0428), ("keccak_f1600", 0x0458),
-    (".Lk_round", 0x0474), (".Lrc_table", 0x0a4c), (".Lbi_masks", 0x0b10)
-  ]
 
 /-! ## 2. Strict `0 x28`/`x29` Event-Strobe & Full Static Security Certificates -/
 
