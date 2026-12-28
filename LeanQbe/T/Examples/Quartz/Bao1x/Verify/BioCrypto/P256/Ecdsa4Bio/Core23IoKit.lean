@@ -158,7 +158,9 @@ theorem step_pureSL {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioShar
   have hpure := bioFetchPureAt_of_halfStream (h0 := h0) hfit (by decide) hchk
   have hev0 := straightLineBlock_sound (cfg := Config.rv32imc) hblk hSL
   have hks : (⟨⟨ks₀.data, pcAt 0#32 (2 * h0)⟩, []⟩ : MachineStateCT 32) = ⟨ks₀, []⟩ := by
-    cases ks₀; dsimp only at hpc₀; rw [hpc₀]
+    cases ks₀
+    dsimp only at hpc₀
+    rw [hpc₀]
   rw [hks] at hev0
   let Q : MachineState 32 → LeakTrace 32 → Prop := fun ms L =>
     P ms ∧ fetchPcsOfLeak L = blockPcs 0#32 (2 * h0) blk
@@ -172,6 +174,35 @@ theorem step_pureSL {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioShar
     coreIoExec_of_eventually_fetchPure (P := Q) hrel₀ hlocal₀ hev
   rw [hPcs] at hExec
   exact ⟨core', shared', ks', hExec, hrel', hP, hdom, hoff⟩
+
+private theorem step_pureSingle {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioSharedState}
+    {ks₀ : MachineState 32} {h0 sz : Nat} {ins : Instr} {P : MachineState 32 → Prop}
+    (hrel₀ : BioKrakenRelScratch cid (c23TextBytes cid) 0#32 core₀ shared₀ ks₀)
+    (hlocal₀ : BioLocalSramDom ks₀.data.dmem) (hpc₀ : ks₀.pc = pcAt 0#32 (2 * h0))
+    (hchk : checkHalfInsnStream ((wordsToHalfwords (c23TextWords cid)).drop h0) [(sz, ins)] = true)
+    (hev : fetchDecode Config.rv32imc (c23TextBytes cid) 0#32 (pcAt 0#32 (2 * h0)) =
+        some (sz, ins) →
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c23TextBytes cid) 0#32)
+        (fun st => P st.ms ∧ fetchPcsOfLeak st.leak = [BitVec.ofNat 32 (2 * h0)])
+        ⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩) :
+    ∃ (core' : BioCoreState) (shared' : BioSharedState) (ks' : MachineState 32),
+      (∀ clks : List (BitVec 30), clks.length = [BitVec.ofNat 32 (2 * h0)].length →
+        CoreIoExec cid core₀ shared₀ clks core' shared' [] [BitVec.ofNat 32 (2 * h0)]) ∧
+      BioKrakenRelScratch cid (c23TextBytes cid) 0#32 core' shared' ks' ∧ P ks' ∧
+      (∀ a, a ∈ ks'.data.dmem ↔ a ∈ ks₀.data.dmem) ∧
+      bioOffDmemPreserved cid ks₀.data.dmem shared₀ shared' := by
+  have hfit := c23TextWords_fit cid
+  have hfd := fetchDecode_of_halfStream_single (h0 := h0) hfit (by decide) hchk
+  have hpure := bioFetchPureAt_of_halfStream (h0 := h0) hfit (by decide) hchk
+  have hks : (⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ :
+      MachineStateCT 32) = ⟨ks₀, []⟩ := by
+    cases ks₀ with | mk d _ => cases d; dsimp only at hpc₀; rw [hpc₀]
+  obtain ⟨L, core', shared', ks', hExec, hrel', ⟨hP, hPcs⟩, hdom, hoff⟩ :=
+    coreIoExec_of_eventually_fetchPure
+      (P := fun ks' L => P ks' ∧ fetchPcsOfLeak L = [BitVec.ofNat 32 (2 * h0)]) hrel₀ hlocal₀
+      (eventually_trans _ _ _ _ (hks ▸ hev hfd) fun st ⟨hP, hPcs⟩ =>
+        .done _ ⟨st.leak, rfl, fun pc hm => hpure pc (by simp [blockPcs, hPcs ▸ hm]), hP, hPcs⟩)
+  exact ⟨core', shared', ks', hPcs ▸ hExec, hrel', hP, hdom, hoff⟩
 
 /-- Lift a single pure `JAL` instruction in `c23TextWords cid` directly to `CoreIoExec`. -/
 theorem step_pureJal {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioSharedState}
@@ -193,35 +224,14 @@ theorem step_pureJal {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioSha
       ks'.data.dmem = ks₀.data.dmem ∧
       (∀ a, a ∈ ks'.data.dmem ↔ a ∈ ks₀.data.dmem) ∧
       bioOffDmemPreserved cid ks₀.data.dmem shared₀ shared' := by
-  have hfit := c23TextWords_fit cid
-  have hfd : fetchDecode Config.rv32imc (c23TextBytes cid) 0#32 (pcAt 0#32 (2 * h0)) =
-      some (sz, ⟨.JAL rd imm⟩) :=
-    fetchDecode_of_halfStream_single (h0 := h0) hfit (by decide) hchk
-  have hpure := bioFetchPureAt_of_halfStream (h0 := h0) hfit (by decide) hchk
-  let Q : MachineState 32 → LeakTrace 32 → Prop := fun ms L =>
-    ms.pc = pcAt 0#32 tgtOff ∧
-    ms.data.regs = ks₀.data.regs.set rd (BitVec.ofNat 32 (2 * h0) + BitVec.ofNat 32 sz) ∧
-    ms.data.dmem = ks₀.data.dmem ∧
-    fetchPcsOfLeak L = [BitVec.ofNat 32 (2 * h0)]
-  have hev0 : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c23TextBytes cid) 0#32)
-      (fun st => ∃ L, st.leak = [] ++ L ∧
-        (∀ pc ∈ fetchPcsOfLeak L, BioFetchPureAt (c23TextBytes cid) 0#32 pc) ∧ Q st.ms L)
-      ⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ := by
-    refine byteStepCT_jal_step hfd htgt heven (.done _ ?_)
-    refine ⟨[.fetch (0#32 + BitVec.ofNat 32 (2 * h0)) sz, .jump], rfl, ?_,
-      rfl, by simp [BitVec.zero_add, BitVec.ofNat_add], rfl,
-      by simp [fetchPcsOfLeak, BitVec.zero_add]⟩
-    intro pc hm
-    simp only [fetchPcsOfLeak, List.mem_singleton] at hm
-    exact hpure pc (by simp [blockPcs, hm])
-  have hks : (⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ :
-      MachineStateCT 32) = ⟨ks₀, []⟩ := by
-    cases ks₀ with | mk d pc => cases d; dsimp only at hpc₀; rw [hpc₀]
-  rw [hks] at hev0
-  obtain ⟨L, core', shared', ks', hExec, hrel', ⟨hpc', hregs', hdm', hPcs⟩, hdom, hoff⟩ :=
-    coreIoExec_of_eventually_fetchPure (P := Q) hrel₀ hlocal₀ hev0
-  rw [hPcs] at hExec
-  exact ⟨core', shared', ks', hExec, hrel', hpc', hregs', hdm', hdom, hoff⟩
+  obtain ⟨c', sh', ks', hE, hR, ⟨hp, hr, hd⟩, hdom, hoff⟩ :=
+    step_pureSingle (P := fun ms => ms.pc = pcAt 0#32 tgtOff ∧
+      ms.data.regs = ks₀.data.regs.set rd (BitVec.ofNat 32 (2 * h0) + BitVec.ofNat 32 sz) ∧
+      ms.data.dmem = ks₀.data.dmem) hrel₀ hlocal₀ hpc₀ hchk fun hfd =>
+      byteStepCT_jal_step hfd htgt heven (.done _ ⟨⟨rfl,
+        by simp [BitVec.zero_add, BitVec.ofNat_add], rfl⟩,
+        by simp [fetchPcsOfLeak, BitVec.zero_add]⟩)
+  exact ⟨c', sh', ks', hE, hR, hp, hr, hd, hdom, hoff⟩
 
 /-- Lift a single pure `BEQ` instruction in `c23TextWords cid` directly to `CoreIoExec`. -/
 theorem step_pureBeq {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioSharedState}
@@ -243,35 +253,14 @@ theorem step_pureBeq {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioSha
       ks'.data = ks₀.data ∧
       (∀ a, a ∈ ks'.data.dmem ↔ a ∈ ks₀.data.dmem) ∧
       bioOffDmemPreserved cid ks₀.data.dmem shared₀ shared' := by
-  have hfit := c23TextWords_fit cid
-  have hfd : fetchDecode Config.rv32imc (c23TextBytes cid) 0#32 (pcAt 0#32 (2 * h0)) =
-      some (sz, ⟨.BEQ rs1 rs2 imm⟩) :=
-    fetchDecode_of_halfStream_single (h0 := h0) hfit (by decide) hchk
-  have hpure := bioFetchPureAt_of_halfStream (h0 := h0) hfit (by decide) hchk
-  let Q : MachineState 32 → LeakTrace 32 → Prop := fun ms L =>
-    ms.pc = (if (ks₀.data.regs.get rs1 == ks₀.data.regs.get rs2) then pcAt 0#32 tgtOff
-             else pcAt 0#32 (2 * h0 + sz)) ∧
-    ms.data = ks₀.data ∧
-    fetchPcsOfLeak L = [BitVec.ofNat 32 (2 * h0)]
-  have hev0 : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c23TextBytes cid) 0#32)
-      (fun st => ∃ L, st.leak = [] ++ L ∧
-        (∀ pc ∈ fetchPcsOfLeak L, BioFetchPureAt (c23TextBytes cid) 0#32 pc) ∧ Q st.ms L)
-      ⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ := by
-    refine byteStepCT_beq_step hfd htgt heven (.done _ ?_)
-    refine ⟨[.fetch (0#32 + BitVec.ofNat 32 (2 * h0)) sz,
-             .branch (ks₀.data.regs.get rs1 == ks₀.data.regs.get rs2)], rfl, ?_,
-      rfl, rfl, by simp [fetchPcsOfLeak, BitVec.zero_add]⟩
-    intro pc hm
-    simp only [fetchPcsOfLeak, List.mem_singleton] at hm
-    exact hpure pc (by simp [blockPcs, hm])
-  have hks : (⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ :
-      MachineStateCT 32) = ⟨ks₀, []⟩ := by
-    cases ks₀ with | mk d pc => cases d; dsimp only at hpc₀; rw [hpc₀]
-  rw [hks] at hev0
-  obtain ⟨L, core', shared', ks', hExec, hrel', ⟨hpc', hd', hPcs⟩, hdom, hoff⟩ :=
-    coreIoExec_of_eventually_fetchPure (P := Q) hrel₀ hlocal₀ hev0
-  rw [hPcs] at hExec
-  exact ⟨core', shared', ks', hExec, hrel', hpc', hd', hdom, hoff⟩
+  obtain ⟨c', sh', ks', hE, hR, ⟨hp, hd⟩, hdom, hoff⟩ :=
+    step_pureSingle (P := fun ms =>
+      ms.pc = (if (ks₀.data.regs.get rs1 == ks₀.data.regs.get rs2) then pcAt 0#32 tgtOff
+               else pcAt 0#32 (2 * h0 + sz)) ∧ ms.data = ks₀.data)
+      hrel₀ hlocal₀ hpc₀ hchk fun hfd =>
+      byteStepCT_beq_step hfd htgt heven
+        (.done _ ⟨⟨rfl, rfl⟩, by simp [fetchPcsOfLeak, BitVec.zero_add]⟩)
+  exact ⟨c', sh', ks', hE, hR, hp, hd, hdom, hoff⟩
 
 /-- Lift a single pure `BNE` instruction in `c23TextWords cid` directly to `CoreIoExec`. -/
 theorem step_pureBne {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioSharedState}
@@ -293,35 +282,14 @@ theorem step_pureBne {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioSha
       ks'.data = ks₀.data ∧
       (∀ a, a ∈ ks'.data.dmem ↔ a ∈ ks₀.data.dmem) ∧
       bioOffDmemPreserved cid ks₀.data.dmem shared₀ shared' := by
-  have hfit := c23TextWords_fit cid
-  have hfd : fetchDecode Config.rv32imc (c23TextBytes cid) 0#32 (pcAt 0#32 (2 * h0)) =
-      some (sz, ⟨.BNE rs1 rs2 imm⟩) :=
-    fetchDecode_of_halfStream_single (h0 := h0) hfit (by decide) hchk
-  have hpure := bioFetchPureAt_of_halfStream (h0 := h0) hfit (by decide) hchk
-  let Q : MachineState 32 → LeakTrace 32 → Prop := fun ms L =>
-    ms.pc = (if (ks₀.data.regs.get rs1 != ks₀.data.regs.get rs2) then pcAt 0#32 tgtOff
-             else pcAt 0#32 (2 * h0 + sz)) ∧
-    ms.data = ks₀.data ∧
-    fetchPcsOfLeak L = [BitVec.ofNat 32 (2 * h0)]
-  have hev0 : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c23TextBytes cid) 0#32)
-      (fun st => ∃ L, st.leak = [] ++ L ∧
-        (∀ pc ∈ fetchPcsOfLeak L, BioFetchPureAt (c23TextBytes cid) 0#32 pc) ∧ Q st.ms L)
-      ⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ := by
-    refine byteStepCT_bne_step hfd htgt heven (.done _ ?_)
-    refine ⟨[.fetch (0#32 + BitVec.ofNat 32 (2 * h0)) sz,
-             .branch (ks₀.data.regs.get rs1 != ks₀.data.regs.get rs2)], rfl, ?_,
-      rfl, rfl, by simp [fetchPcsOfLeak, BitVec.zero_add]⟩
-    intro pc hm
-    simp only [fetchPcsOfLeak, List.mem_singleton] at hm
-    exact hpure pc (by simp [blockPcs, hm])
-  have hks : (⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ :
-      MachineStateCT 32) = ⟨ks₀, []⟩ := by
-    cases ks₀ with | mk d pc => cases d; dsimp only at hpc₀; rw [hpc₀]
-  rw [hks] at hev0
-  obtain ⟨L, core', shared', ks', hExec, hrel', ⟨hpc', hd', hPcs⟩, hdom, hoff⟩ :=
-    coreIoExec_of_eventually_fetchPure (P := Q) hrel₀ hlocal₀ hev0
-  rw [hPcs] at hExec
-  exact ⟨core', shared', ks', hExec, hrel', hpc', hd', hdom, hoff⟩
+  obtain ⟨c', sh', ks', hE, hR, ⟨hp, hd⟩, hdom, hoff⟩ :=
+    step_pureSingle (P := fun ms =>
+      ms.pc = (if (ks₀.data.regs.get rs1 != ks₀.data.regs.get rs2) then pcAt 0#32 tgtOff
+               else pcAt 0#32 (2 * h0 + sz)) ∧ ms.data = ks₀.data)
+      hrel₀ hlocal₀ hpc₀ hchk fun hfd =>
+      byteStepCT_bne_step hfd htgt heven
+        (.done _ ⟨⟨rfl, rfl⟩, by simp [fetchPcsOfLeak, BitVec.zero_add]⟩)
+  exact ⟨c', sh', ks', hE, hR, hp, hd, hdom, hoff⟩
 
 /-- Lift a single pure `BGE` instruction in `c23TextWords cid` directly to `CoreIoExec`. -/
 theorem step_pureBge {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioSharedState}
@@ -343,35 +311,14 @@ theorem step_pureBge {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioSha
       ks'.data = ks₀.data ∧
       (∀ a, a ∈ ks'.data.dmem ↔ a ∈ ks₀.data.dmem) ∧
       bioOffDmemPreserved cid ks₀.data.dmem shared₀ shared' := by
-  have hfit := c23TextWords_fit cid
-  have hfd : fetchDecode Config.rv32imc (c23TextBytes cid) 0#32 (pcAt 0#32 (2 * h0)) =
-      some (sz, ⟨.BGE rs1 rs2 imm⟩) :=
-    fetchDecode_of_halfStream_single (h0 := h0) hfit (by decide) hchk
-  have hpure := bioFetchPureAt_of_halfStream (h0 := h0) hfit (by decide) hchk
-  let Q : MachineState 32 → LeakTrace 32 → Prop := fun ms L =>
-    ms.pc = (if !(ks₀.data.regs.get rs1).slt (ks₀.data.regs.get rs2) then pcAt 0#32 tgtOff
-             else pcAt 0#32 (2 * h0 + sz)) ∧
-    ms.data = ks₀.data ∧
-    fetchPcsOfLeak L = [BitVec.ofNat 32 (2 * h0)]
-  have hev0 : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c23TextBytes cid) 0#32)
-      (fun st => ∃ L, st.leak = [] ++ L ∧
-        (∀ pc ∈ fetchPcsOfLeak L, BioFetchPureAt (c23TextBytes cid) 0#32 pc) ∧ Q st.ms L)
-      ⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ := by
-    refine byteStepCT_bge_step hfd htgt heven (.done _ ?_)
-    refine ⟨[.fetch (0#32 + BitVec.ofNat 32 (2 * h0)) sz,
-             .branch !(ks₀.data.regs.get rs1).slt (ks₀.data.regs.get rs2)], rfl, ?_,
-      rfl, rfl, by simp [fetchPcsOfLeak, BitVec.zero_add]⟩
-    intro pc hm
-    simp only [fetchPcsOfLeak, List.mem_singleton] at hm
-    exact hpure pc (by simp [blockPcs, hm])
-  have hks : (⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ :
-      MachineStateCT 32) = ⟨ks₀, []⟩ := by
-    cases ks₀ with | mk d pc => cases d; dsimp only at hpc₀; rw [hpc₀]
-  rw [hks] at hev0
-  obtain ⟨L, core', shared', ks', hExec, hrel', ⟨hpc', hd', hPcs⟩, hdom, hoff⟩ :=
-    coreIoExec_of_eventually_fetchPure (P := Q) hrel₀ hlocal₀ hev0
-  rw [hPcs] at hExec
-  exact ⟨core', shared', ks', hExec, hrel', hpc', hd', hdom, hoff⟩
+  obtain ⟨c', sh', ks', hE, hR, ⟨hp, hd⟩, hdom, hoff⟩ :=
+    step_pureSingle (P := fun ms =>
+      ms.pc = (if !(ks₀.data.regs.get rs1).slt (ks₀.data.regs.get rs2) then pcAt 0#32 tgtOff
+               else pcAt 0#32 (2 * h0 + sz)) ∧ ms.data = ks₀.data)
+      hrel₀ hlocal₀ hpc₀ hchk fun hfd =>
+      byteStepCT_bge_step hfd htgt heven
+        (.done _ ⟨⟨rfl, rfl⟩, by simp [fetchPcsOfLeak, BitVec.zero_add]⟩)
+  exact ⟨c', sh', ks', hE, hR, hp, hd, hdom, hoff⟩
 
 /-- Lift a single pure `JR` (`JALR x0, rs1, 0`) instruction directly to `CoreIoExec`. -/
 theorem step_pureJr {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioSharedState}
@@ -390,33 +337,13 @@ theorem step_pureJr {cid : CoreId} {core₀ : BioCoreState} {shared₀ : BioShar
       ks'.data = ks₀.data ∧
       (∀ a, a ∈ ks'.data.dmem ↔ a ∈ ks₀.data.dmem) ∧
       bioOffDmemPreserved cid ks₀.data.dmem shared₀ shared' := by
-  have hfit := c23TextWords_fit cid
-  have hfd : fetchDecode Config.rv32imc (c23TextBytes cid) 0#32 (pcAt 0#32 (2 * h0)) =
-      some (sz, ⟨.JALR .x0 rs1 (.int64 0)⟩) :=
-    fetchDecode_of_halfStream_single (h0 := h0) hfit (by decide) hchk
-  have hpure := bioFetchPureAt_of_halfStream (h0 := h0) hfit (by decide) hchk
-  let Q : MachineState 32 → LeakTrace 32 → Prop := fun ms L =>
-    ms.pc = Int64.ofBitVec (linkVal.zeroExtend 64) ∧
-    ms.data = ks₀.data ∧
-    fetchPcsOfLeak L = [BitVec.ofNat 32 (2 * h0)]
-  have hev0 : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x (c23TextBytes cid) 0#32)
-      (fun st => ∃ L, st.leak = [] ++ L ∧
-        (∀ pc ∈ fetchPcsOfLeak L, BioFetchPureAt (c23TextBytes cid) 0#32 pc) ∧ Q st.ms L)
-      ⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ := by
-    refine byteStepCT_jr_done hfd hrs1 heven ?_
-    refine ⟨[.fetch (0#32 + BitVec.ofNat 32 (2 * h0)) sz, .jalr linkVal], rfl, ?_,
-      rfl, rfl, by simp [fetchPcsOfLeak, BitVec.zero_add]⟩
-    intro pc hm
-    simp only [fetchPcsOfLeak, List.mem_singleton] at hm
-    exact hpure pc (by simp [blockPcs, hm])
-  have hks : (⟨⟨⟨ks₀.data.regs, ks₀.data.dmem, ks₀.data.csrs⟩, pcAt 0#32 (2 * h0)⟩, []⟩ :
-      MachineStateCT 32) = ⟨ks₀, []⟩ := by
-    cases ks₀ with | mk d pc => cases d; dsimp only at hpc₀; rw [hpc₀]
-  rw [hks] at hev0
-  obtain ⟨L, core', shared', ks', hExec, hrel', ⟨hpc', hd', hPcs⟩, hdom, hoff⟩ :=
-    coreIoExec_of_eventually_fetchPure (P := Q) hrel₀ hlocal₀ hev0
-  rw [hPcs] at hExec
-  exact ⟨core', shared', ks', hExec, hrel', hpc', hd', hdom, hoff⟩
+  obtain ⟨c', sh', ks', hE, hR, ⟨hp, hd⟩, hdom, hoff⟩ :=
+    step_pureSingle (P := fun ms =>
+      ms.pc = Int64.ofBitVec (linkVal.zeroExtend 64) ∧ ms.data = ks₀.data)
+      hrel₀ hlocal₀ hpc₀ hchk fun hfd =>
+      byteStepCT_jr_done hfd hrs1 heven
+        ⟨⟨rfl, rfl⟩, by simp [fetchPcsOfLeak, BitVec.zero_add]⟩
+  exact ⟨c', sh', ks', hE, hR, hp, hd, hdom, hoff⟩
 
 /-! ## 3. `BioFifo` & PC Helpers -/
 
