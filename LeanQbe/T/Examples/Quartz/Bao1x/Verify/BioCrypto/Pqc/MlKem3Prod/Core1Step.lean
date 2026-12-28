@@ -279,7 +279,9 @@ private theorem pure_readCheck_pop (c : BioCoreState) (s : BioSharedState) (op :
   rw [hsrc] at hop
   dsimp only at hop
   have hmsk : archFifoRdMask op = 0#4 := by
-    unfold archFifoRdMask; rw [hsrc]; dsimp only
+    unfold archFifoRdMask
+    rw [hsrc]
+    dsimp only
     cases s1 with
     | none =>
       cases s2 with
@@ -290,7 +292,9 @@ private theorem pure_readCheck_pop (c : BioCoreState) (s : BioSharedState) (op :
       | none => simp [(isScratch_noBlock r1 hop.1.2).1]
       | some r2 => simp [(isScratch_noBlock r1 hop.1.2).1, (isScratch_noBlock r2 hop.2).1]
   have hev : archEventRd op = false := by
-    unfold archEventRd; rw [hsrc]; dsimp only
+    unfold archEventRd
+    rw [hsrc]
+    dsimp only
     cases s1 with
     | none =>
       cases s2 with
@@ -323,7 +327,9 @@ private theorem finish_regWrite (cid : CoreId) (c : BioCoreState) (s : BioShared
   · have hbf : (rd == .x0) = false := reg_beq_x0_false h0
     simp only [hbf, Bool.false_eq_true, ↓reduceIte, hwb h0]
     have ⟨_, _, hcw, hdw, _⟩ := isScratch_noBlock rd hrd
-    rw [hcw]; dsimp only; rw [hdw]
+    rw [hcw]
+    dsimp only
+    rw [hdw]
 
 private theorem sw32_of_ze64_even (x : BitVec 32) :
     (Int64.ofBitVec ((x &&& ~~~1#32).zeroExtend 64)).toBitVec.setWidth 32 &&& ~~~1#32 =
@@ -437,25 +443,15 @@ private theorem evalBioOp_gpio (cid : CoreId) (op : Operation) (sz : Nat)
       simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev ⊢
       exact ⟨hev.1, congrArg (fun x => { x with gpio := g }) hev.2⟩
     | _ => simp [evalBioOp] at hev
-  | SW rs dst =>
+  | SW rs dst | SH rs dst =>
     rcases dst with ⟨b, off⟩
     cases off with
     | int64 _ =>
       simp only [evalBioOp] at hev ⊢
       split at hev
       · rename_i hloc
-        rw [ite_eq_left hloc]; simp only [Option.some.injEq, Prod.mk.injEq] at hev ⊢
-        exact ⟨hev.1, by rw [← hev.2]; exact bioWriteMasked_local_gpio _ _ _ _ _ _ hloc⟩
-      · cases hev
-    | _ => simp [evalBioOp] at hev
-  | SH rs dst =>
-    rcases dst with ⟨b, off⟩
-    cases off with
-    | int64 _ =>
-      simp only [evalBioOp] at hev ⊢
-      split at hev
-      · rename_i hloc
-        rw [ite_eq_left hloc]; simp only [Option.some.injEq, Prod.mk.injEq] at hev ⊢
+        rw [ite_eq_left hloc]
+        simp only [Option.some.injEq, Prod.mk.injEq] at hev ⊢
         exact ⟨hev.1, by rw [← hev.2]; exact bioWriteMasked_local_gpio _ _ _ _ _ _ hloc⟩
       · cases hev
     | _ => simp [evalBioOp] at hev
@@ -629,182 +625,51 @@ private theorem stepClean_evalBioOp (cid : CoreId) (c c' : BioCoreState) (s sh' 
       dsimp only [Config.bits, Xlen.bits, Config.rv32imc, ConstExpr.interp!, evalBioEffects,
         isFenceOp]
       simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [heven, sw32_of_ze64_even, BitVec.signExtend_eq]; exact hdpReg rd _ rfl
+      rw [heven, sw32_of_ze64_even, BitVec.signExtend_eq]
+      exact hdpReg rd _ rfl
     | _ => simp [evalBioOp] at hev
-  | ADDI rd rs imm =>
+  | ADDI rd rs imm | ANDI rd rs imm | XORI rd rs imm =>
     cases imm with
     | int64 k =>
       simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
       rcases hev with ⟨rfl, rfl⟩
-      have hrs := evalReg_scratch_get cid c s e (.ADDI rd rs (.int64 k)) rs hop (Or.inl rfl)
+      have hrs := evalReg_scratch_get cid c s e _ rs hop (Or.inl rfl)
       refine finishStd rd _ _ rfl ?_
       unfold execBioDatapathOp Operation.interp MachineData.setReg
       dsimp only [Config.bits, Xlen.bits, Config.rv32imc, ConstExpr.interp!, evalBioEffects,
         isFenceOp]
       simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [heven, sw32_of_ze64_even, hrs]; exact hdpReg rd _ rfl
+      rw [heven, sw32_of_ze64_even, hrs]
+      exact hdpReg rd _ rfl
     | _ => simp [evalBioOp] at hev
-  | ANDI rd rs imm =>
-    cases imm with
-    | int64 k =>
-      simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-      rcases hev with ⟨rfl, rfl⟩
-      have hrs := evalReg_scratch_get cid c s e (.ANDI rd rs (.int64 k)) rs hop (Or.inl rfl)
-      refine finishStd rd _ _ rfl ?_
-      unfold execBioDatapathOp Operation.interp MachineData.setReg
-      dsimp only [Config.bits, Xlen.bits, Config.rv32imc, ConstExpr.interp!, evalBioEffects,
-        isFenceOp]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [heven, sw32_of_ze64_even, hrs]; exact hdpReg rd _ rfl
-    | _ => simp [evalBioOp] at hev
-  | XORI rd rs imm =>
-    cases imm with
-    | int64 k =>
-      simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-      rcases hev with ⟨rfl, rfl⟩
-      have hrs := evalReg_scratch_get cid c s e (.XORI rd rs (.int64 k)) rs hop (Or.inl rfl)
-      refine finishStd rd _ _ rfl ?_
-      unfold execBioDatapathOp Operation.interp MachineData.setReg
-      dsimp only [Config.bits, Xlen.bits, Config.rv32imc, ConstExpr.interp!, evalBioEffects,
-        isFenceOp]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [heven, sw32_of_ze64_even, hrs]; exact hdpReg rd _ rfl
-    | _ => simp [evalBioOp] at hev
-  | SLLI rd rs shamt =>
+  | SLLI rd rs shamt | SRLI rd rs shamt | SRAI rd rs shamt =>
     simp only [evalBioOp] at hev
     split at hev
     · rename_i hs
       simp only [Option.some.injEq, Prod.mk.injEq] at hev
       rcases hev with ⟨rfl, rfl⟩
-      have hrs := evalReg_scratch_get cid c s e (.SLLI rd rs shamt) rs hop (Or.inl rfl)
+      have hrs := evalReg_scratch_get cid c s e _ rs hop (Or.inl rfl)
       refine finishStd rd _ _ rfl ?_
       unfold execBioDatapathOp Operation.interp MachineData.setReg
       dsimp only [Config.bits, Xlen.bits, Config.rv32imc, isFenceOp]
       rw [heven, decide_eq_true hs]
       dsimp only [evalBioEffects]
       simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [sw32_of_ze64_even, hrs]; exact hdpReg rd _ rfl
+      rw [sw32_of_ze64_even, hrs]
+      exact hdpReg rd _ rfl
     · cases hev
-  | SRLI rd rs shamt =>
-    simp only [evalBioOp] at hev
-    split at hev
-    · rename_i hs
-      simp only [Option.some.injEq, Prod.mk.injEq] at hev
-      rcases hev with ⟨rfl, rfl⟩
-      have hrs := evalReg_scratch_get cid c s e (.SRLI rd rs shamt) rs hop (Or.inl rfl)
-      refine finishStd rd _ _ rfl ?_
-      unfold execBioDatapathOp Operation.interp MachineData.setReg
-      dsimp only [Config.bits, Xlen.bits, Config.rv32imc, isFenceOp]
-      rw [heven, decide_eq_true hs]
-      dsimp only [evalBioEffects]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [sw32_of_ze64_even, hrs]; exact hdpReg rd _ rfl
-    · cases hev
-  | SRAI rd rs shamt =>
-    simp only [evalBioOp] at hev
-    split at hev
-    · rename_i hs
-      simp only [Option.some.injEq, Prod.mk.injEq] at hev
-      rcases hev with ⟨rfl, rfl⟩
-      have hrs := evalReg_scratch_get cid c s e (.SRAI rd rs shamt) rs hop (Or.inl rfl)
-      refine finishStd rd _ _ rfl ?_
-      unfold execBioDatapathOp Operation.interp MachineData.setReg
-      dsimp only [Config.bits, Xlen.bits, Config.rv32imc, isFenceOp]
-      rw [heven, decide_eq_true hs]
-      dsimp only [evalBioEffects]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [sw32_of_ze64_even, hrs]; exact hdpReg rd _ rfl
-    · cases hev
-  | ADD rd r1 r2 =>
+  | ADD rd r1 r2 | SUB rd r1 r2 | AND rd r1 r2 | OR rd r1 r2
+  | XOR rd r1 r2 | SLL rd r1 r2 | SRL rd r1 r2 | MUL rd r1 r2 | MULHU rd r1 r2 =>
     simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
     rcases hev with ⟨rfl, rfl⟩
-    have h1 := evalReg_scratch_get cid c s e (.ADD rd r1 r2) r1 hop (Or.inl rfl)
-    have h2 := evalReg_scratch_get cid c s e (.ADD rd r1 r2) r2 hop (Or.inr rfl)
+    have h1 := evalReg_scratch_get cid c s e _ r1 hop (Or.inl rfl)
+    have h2 := evalReg_scratch_get cid c s e _ r2 hop (Or.inr rfl)
     refine finishStd rd _ _ rfl ?_
     unfold execBioDatapathOp Operation.interp MachineData.setReg
     dsimp only [Config.bits, Xlen.bits, Config.rv32imc, evalBioEffects, isFenceOp]
     simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [heven, sw32_of_ze64_even, h1, h2]; exact hdpReg rd _ rfl
-  | SUB rd r1 r2 =>
-    simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-    rcases hev with ⟨rfl, rfl⟩
-    have h1 := evalReg_scratch_get cid c s e (.SUB rd r1 r2) r1 hop (Or.inl rfl)
-    have h2 := evalReg_scratch_get cid c s e (.SUB rd r1 r2) r2 hop (Or.inr rfl)
-    refine finishStd rd _ _ rfl ?_
-    unfold execBioDatapathOp Operation.interp MachineData.setReg
-    dsimp only [Config.bits, Xlen.bits, Config.rv32imc, evalBioEffects, isFenceOp]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [heven, sw32_of_ze64_even, h1, h2]; exact hdpReg rd _ rfl
-  | AND rd r1 r2 =>
-    simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-    rcases hev with ⟨rfl, rfl⟩
-    have h1 := evalReg_scratch_get cid c s e (.AND rd r1 r2) r1 hop (Or.inl rfl)
-    have h2 := evalReg_scratch_get cid c s e (.AND rd r1 r2) r2 hop (Or.inr rfl)
-    refine finishStd rd _ _ rfl ?_
-    unfold execBioDatapathOp Operation.interp MachineData.setReg
-    dsimp only [Config.bits, Xlen.bits, Config.rv32imc, evalBioEffects, isFenceOp]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [heven, sw32_of_ze64_even, h1, h2]; exact hdpReg rd _ rfl
-  | OR rd r1 r2 =>
-    simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-    rcases hev with ⟨rfl, rfl⟩
-    have h1 := evalReg_scratch_get cid c s e (.OR rd r1 r2) r1 hop (Or.inl rfl)
-    have h2 := evalReg_scratch_get cid c s e (.OR rd r1 r2) r2 hop (Or.inr rfl)
-    refine finishStd rd _ _ rfl ?_
-    unfold execBioDatapathOp Operation.interp MachineData.setReg
-    dsimp only [Config.bits, Xlen.bits, Config.rv32imc, evalBioEffects, isFenceOp]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [heven, sw32_of_ze64_even, h1, h2]; exact hdpReg rd _ rfl
-  | XOR rd r1 r2 =>
-    simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-    rcases hev with ⟨rfl, rfl⟩
-    have h1 := evalReg_scratch_get cid c s e (.XOR rd r1 r2) r1 hop (Or.inl rfl)
-    have h2 := evalReg_scratch_get cid c s e (.XOR rd r1 r2) r2 hop (Or.inr rfl)
-    refine finishStd rd _ _ rfl ?_
-    unfold execBioDatapathOp Operation.interp MachineData.setReg
-    dsimp only [Config.bits, Xlen.bits, Config.rv32imc, evalBioEffects, isFenceOp]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [heven, sw32_of_ze64_even, h1, h2]; exact hdpReg rd _ rfl
-  | SLL rd r1 r2 =>
-    simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-    rcases hev with ⟨rfl, rfl⟩
-    have h1 := evalReg_scratch_get cid c s e (.SLL rd r1 r2) r1 hop (Or.inl rfl)
-    have h2 := evalReg_scratch_get cid c s e (.SLL rd r1 r2) r2 hop (Or.inr rfl)
-    refine finishStd rd _ _ rfl ?_
-    unfold execBioDatapathOp Operation.interp MachineData.setReg
-    dsimp only [Config.bits, Xlen.bits, Config.rv32imc, evalBioEffects, isFenceOp]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [heven, sw32_of_ze64_even, h1, h2]; exact hdpReg rd _ rfl
-  | SRL rd r1 r2 =>
-    simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-    rcases hev with ⟨rfl, rfl⟩
-    have h1 := evalReg_scratch_get cid c s e (.SRL rd r1 r2) r1 hop (Or.inl rfl)
-    have h2 := evalReg_scratch_get cid c s e (.SRL rd r1 r2) r2 hop (Or.inr rfl)
-    refine finishStd rd _ _ rfl ?_
-    unfold execBioDatapathOp Operation.interp MachineData.setReg
-    dsimp only [Config.bits, Xlen.bits, Config.rv32imc, evalBioEffects, isFenceOp]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [heven, sw32_of_ze64_even, h1, h2]; exact hdpReg rd _ rfl
-  | MUL rd r1 r2 =>
-    simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-    rcases hev with ⟨rfl, rfl⟩
-    have h1 := evalReg_scratch_get cid c s e (.MUL rd r1 r2) r1 hop (Or.inl rfl)
-    have h2 := evalReg_scratch_get cid c s e (.MUL rd r1 r2) r2 hop (Or.inr rfl)
-    refine finishStd rd _ _ rfl ?_
-    unfold execBioDatapathOp Operation.interp MachineData.setReg
-    dsimp only [Config.bits, Xlen.bits, Config.rv32imc, evalBioEffects, isFenceOp]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [heven, sw32_of_ze64_even, h1, h2]; exact hdpReg rd _ rfl
-  | MULHU rd r1 r2 =>
-    simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-    rcases hev with ⟨rfl, rfl⟩
-    have h1 := evalReg_scratch_get cid c s e (.MULHU rd r1 r2) r1 hop (Or.inl rfl)
-    have h2 := evalReg_scratch_get cid c s e (.MULHU rd r1 r2) r2 hop (Or.inr rfl)
-    refine finishStd rd _ _ rfl ?_
-    unfold execBioDatapathOp Operation.interp MachineData.setReg
-    dsimp only [Config.bits, Xlen.bits, Config.rv32imc, evalBioEffects, isFenceOp]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [heven, sw32_of_ze64_even, h1, h2]; exact hdpReg rd _ rfl
+    rw [heven, sw32_of_ze64_even, h1, h2]
+    exact hdpReg rd _ rfl
   | JAL rd imm =>
     cases imm with
     | int64 k =>
@@ -831,115 +696,47 @@ private theorem stepClean_evalBioOp (cid : CoreId) (c c' : BioCoreState) (s sh' 
       simp only [Bool.false_eq_true, ↓reduceIte, heven, hrs, sw32_of_ze64, hevIdem]
       exact hdpRegPC _ rd _ rfl
     | _ => simp [evalBioOp] at hev
-  | BEQ r1 r2 imm =>
+  | BEQ r1 r2 imm | BNE r1 r2 imm | BLT r1 r2 imm | BGE r1 r2 imm | BGEU r1 r2 imm =>
     cases imm with
     | int64 k =>
       simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
       rcases hev with ⟨rfl, rfl⟩
-      have h1 := evalReg_scratch_get cid c s e (.BEQ r1 r2 (.int64 k)) r1 hop (Or.inl rfl)
-      have h2 := evalReg_scratch_get cid c s e (.BEQ r1 r2 (.int64 k)) r2 hop (Or.inr rfl)
+      have h1 := evalReg_scratch_get cid c s e _ r1 hop (Or.inl rfl)
+      have h2 := evalReg_scratch_get cid c s e _ r2 hop (Or.inr rfl)
       unfold stepCoreCleanOp
       dsimp only
-      rw [hrb, hpop, show opArchRd (.BEQ r1 r2 (.int64 k)) = none from rfl]
+      rw [hrb, hpop, show opArchRd _ = none from rfl]
       unfold execBioDatapathOp Operation.interp
       dsimp only [Config.bits, Xlen.bits, Config.rv32imc, ConstExpr.evalBranchTarget,
         ConstExpr.interp!, isFenceOp]
       rw [heven, h1, h2]
-      cases bioGetReg c r1 == bioGetReg c r2
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [evalBioEffects, Option.map]
-        rw [sw32_of_ze64_even]
-      · simp only [↓reduceIte]
-        dsimp only [evalBioEffects, Option.map]
-        rw [hbrPC, sw32_of_ze64_even]
-    | _ => simp [evalBioOp] at hev
-  | BNE r1 r2 imm =>
-    cases imm with
-    | int64 k =>
-      simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-      rcases hev with ⟨rfl, rfl⟩
-      have h1 := evalReg_scratch_get cid c s e (.BNE r1 r2 (.int64 k)) r1 hop (Or.inl rfl)
-      have h2 := evalReg_scratch_get cid c s e (.BNE r1 r2 (.int64 k)) r2 hop (Or.inr rfl)
-      unfold stepCoreCleanOp
-      dsimp only
-      rw [hrb, hpop, show opArchRd (.BNE r1 r2 (.int64 k)) = none from rfl]
-      unfold execBioDatapathOp Operation.interp
-      dsimp only [Config.bits, Xlen.bits, Config.rv32imc, ConstExpr.evalBranchTarget,
-        ConstExpr.interp!, isFenceOp]
-      rw [heven, h1, h2]
-      cases bioGetReg c r1 != bioGetReg c r2
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [evalBioEffects, Option.map]
-        rw [sw32_of_ze64_even]
-      · simp only [↓reduceIte]
-        dsimp only [evalBioEffects, Option.map]
-        rw [hbrPC, sw32_of_ze64_even]
-    | _ => simp [evalBioOp] at hev
-  | BLT r1 r2 imm =>
-    cases imm with
-    | int64 k =>
-      simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-      rcases hev with ⟨rfl, rfl⟩
-      have h1 := evalReg_scratch_get cid c s e (.BLT r1 r2 (.int64 k)) r1 hop (Or.inl rfl)
-      have h2 := evalReg_scratch_get cid c s e (.BLT r1 r2 (.int64 k)) r2 hop (Or.inr rfl)
-      unfold stepCoreCleanOp
-      dsimp only
-      rw [hrb, hpop, show opArchRd (.BLT r1 r2 (.int64 k)) = none from rfl]
-      unfold execBioDatapathOp Operation.interp
-      dsimp only [Config.bits, Xlen.bits, Config.rv32imc, ConstExpr.evalBranchTarget,
-        ConstExpr.interp!, isFenceOp]
-      rw [heven, h1, h2]
-      cases (bioGetReg c r1).slt (bioGetReg c r2)
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [evalBioEffects, Option.map]
-        rw [sw32_of_ze64_even]
-      · simp only [↓reduceIte]
-        dsimp only [evalBioEffects, Option.map]
-        rw [hbrPC, sw32_of_ze64_even]
-    | _ => simp [evalBioOp] at hev
-  | BGE r1 r2 imm =>
-    cases imm with
-    | int64 k =>
-      simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-      rcases hev with ⟨rfl, rfl⟩
-      have h1 := evalReg_scratch_get cid c s e (.BGE r1 r2 (.int64 k)) r1 hop (Or.inl rfl)
-      have h2 := evalReg_scratch_get cid c s e (.BGE r1 r2 (.int64 k)) r2 hop (Or.inr rfl)
-      unfold stepCoreCleanOp
-      dsimp only
-      rw [hrb, hpop, show opArchRd (.BGE r1 r2 (.int64 k)) = none from rfl]
-      unfold execBioDatapathOp Operation.interp
-      dsimp only [Config.bits, Xlen.bits, Config.rv32imc, ConstExpr.evalBranchTarget,
-        ConstExpr.interp!, isFenceOp]
-      rw [heven, h1, h2]
-      cases (bioGetReg c r1).slt (bioGetReg c r2)
-      · simp only [Bool.not_false, ↓reduceIte]
-        dsimp only [evalBioEffects, Option.map]
-        rw [hbrPC, sw32_of_ze64_even]
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        dsimp only [evalBioEffects, Option.map]
-        rw [sw32_of_ze64_even]
-    | _ => simp [evalBioOp] at hev
-  | BGEU r1 r2 imm =>
-    cases imm with
-    | int64 k =>
-      simp only [evalBioOp, Option.some.injEq, Prod.mk.injEq] at hev
-      rcases hev with ⟨rfl, rfl⟩
-      have h1 := evalReg_scratch_get cid c s e (.BGEU r1 r2 (.int64 k)) r1 hop (Or.inl rfl)
-      have h2 := evalReg_scratch_get cid c s e (.BGEU r1 r2 (.int64 k)) r2 hop (Or.inr rfl)
-      unfold stepCoreCleanOp
-      dsimp only
-      rw [hrb, hpop, show opArchRd (.BGEU r1 r2 (.int64 k)) = none from rfl]
-      unfold execBioDatapathOp Operation.interp
-      dsimp only [Config.bits, Xlen.bits, Config.rv32imc, ConstExpr.evalBranchTarget,
-        ConstExpr.interp!, isFenceOp]
-      rw [heven, h1, h2]
-      cases (bioGetReg c r1).ult (bioGetReg c r2)
-      · simp only [Bool.not_false, ↓reduceIte]
-        dsimp only [evalBioEffects, Option.map]
-        rw [hbrPC, sw32_of_ze64_even]
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        dsimp only [evalBioEffects, Option.map]
-        rw [sw32_of_ze64_even]
+      dsimp only [Option.map]
+      have hBr : ∀ (b : Bool) (ef : Option (BitVec 32 × Option (BitVec 32) × BioSharedState))
+          (rf : RegFile 32),
+          (match (match evalBioEffects cid s
+            (if b = true then
+              Kraken.Effects.done
+                { data := { regs := rf },
+                  pc := Int64.ofBitVec (BitVec.zeroExtend 64
+                    (BitVec.setWidth 32 (Int64.ofBitVec (BitVec.zeroExtend 64 c.pc) +
+                      k).toBitVec &&&
+                      ~~~1#32)) }
+            else
+              Kraken.Effects.done
+                { data := { regs := rf },
+                  pc := Int64.ofBitVec (BitVec.zeroExtend 64 (c.pc + BitVec.ofNat 32 sz &&&
+                    ~~~1#32)) }) with
+            | some (st', sh') => some (st'.pc.toBitVec.setWidth 32 &&& ~~~1#32, none, sh')
+            | none => ef) with
+            | none => ({ c with trapped := true }, s, StepStatus.trapped)
+            | some (nextPc, _, sh') => ({ c with pc := nextPc }, sh', StepStatus.stepped)) =
+          ({ c with pc := if b = true then c.pc + k.toBitVec.setWidth 32 &&& ~~~1#32
+              else c.pc + BitVec.ofNat 32 sz &&& ~~~1#32 }, s, .stepped) := by
+        intro b _ _
+        cases b
+        · simp only [Bool.false_eq_true, ↓reduceIte, evalBioEffects, sw32_of_ze64_even]
+        · simp only [↓reduceIte, evalBioEffects, hbrPC, sw32_of_ze64_even]
+      exact hBr _ _ _
     | _ => simp [evalBioOp] at hev
   | LW rd src =>
     rcases src with ⟨base, off⟩
@@ -996,7 +793,8 @@ private theorem stepClean_evalBioOp (cid : CoreId) (c c' : BioCoreState) (s sh' 
           Bool.false_eq_true, ↓reduceIte]
         rw [sw32_of_ze64_even,
           show ∀ h : BitVec 16, ((h.zeroExtend 32).setWidth 16).zeroExtend 32 = h.zeroExtend 32 by
-            intro h; wnf_omega]
+            intro h
+            wnf_omega]
         exact hdpReg rd _ rfl
     | _ => simp [evalBioOp] at hev
   | SW rs dst =>
@@ -1052,7 +850,8 @@ private theorem routeAddr_local_lt (f : FilterConfig) (a : BitVec 32) (ha : a.to
 theorem bioReadWord32_local_lt (cid : CoreId) (sh : BioSharedState) (a : BitVec 32)
     (ha : a.toNat < 0x1000) :
     bioReadWord32 cid sh a = (sh.imems.get cid).readWord (a.extractLsb' 2 10) := by
-  unfold bioReadWord32; rw [routeAddr_local_lt sh.filter a ha]
+  unfold bioReadWord32
+  rw [routeAddr_local_lt sh.filter a ha]
 
 theorem bioWriteWord32_local_comm (cid : CoreId) (sh : BioSharedState) (a v : BitVec 32)
     (ha : a.toNat < 0x1000) :
@@ -1160,7 +959,8 @@ theorem readBioWords_bioWriteWord32_disjoint (cid : CoreId) (sh : BioSharedState
   rw [readBioWords_length] at hi
   rw [readBioWords_getElem cid _ base hi, readBioWords_getElem cid sh base hi]
   have hbi : (base + BitVec.ofNat 32 (4 * i)).toNat = base.toNat + 4 * i := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   exact bioReadWord32_bioWriteWord32_ne cid sh a _ v ha (by omega) (by omega)
 
 theorem readBioWords_bioWriteHalf_disjoint (cid : CoreId) (sh : BioSharedState)
@@ -1173,7 +973,8 @@ theorem readBioWords_bioWriteHalf_disjoint (cid : CoreId) (sh : BioSharedState)
   rw [readBioWords_length] at hi
   rw [readBioWords_getElem cid _ base hi, readBioWords_getElem cid sh base hi]
   have hbi : (base + BitVec.ofNat 32 (4 * i)).toNat = base.toNat + 4 * i := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   exact bioReadWord32_bioWriteHalf_ne cid sh a _ v ha (by omega) (by omega)
 
 theorem readBioWords_bioWriteWord32_set (cid : CoreId) (sh : BioSharedState)
@@ -1186,9 +987,11 @@ theorem readBioWords_bioWriteWord32_set (cid : CoreId) (sh : BioSharedState)
   rw [readBioWords_length] at hi
   rw [readBioWords_getElem cid _ base hi, List.getElem_set]
   have haNat : (base + BitVec.ofNat 32 (4 * k)).toNat = base.toNat + 4 * k := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   have hbNat : (base + BitVec.ofNat 32 (4 * i)).toNat = base.toNat + 4 * i := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   by_cases hik : k = i
   · subst hik
     rw [ite_eq_left rfl]
@@ -1209,9 +1012,11 @@ theorem readBioWords_bioWriteHalf_set (cid : CoreId) (sh : BioSharedState)
   rw [readBioWords_length] at hi
   rw [readBioWords_getElem cid _ base hi, List.getElem_set]
   have haNat : (base + BitVec.ofNat 32 (2 * idx)).toNat = base.toNat + 2 * idx := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   have hbNat : (base + BitVec.ofNat 32 (4 * i)).toNat = base.toNat + 4 * i := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   by_cases hik : idx / 2 = i
   · subst hik
     rw [ite_eq_left rfl]

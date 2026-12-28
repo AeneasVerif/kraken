@@ -56,11 +56,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
 @[expose] public section
 
-private theorem c2_fin16_eq {rawCmd : BitVec 32} {k : Nat} (hk : k < 16)
-    (h : rawCmd.toNat % 16 = k) :
-    (⟨rawCmd.toNat % 16, Nat.mod_lt _ (by decide)⟩ : Fin 16) = ⟨k, hk⟩ :=
-  Fin.ext h
-
 /-! ## 1. Static Security & Memory-Fit Certificate -/
 
 /-- **Core 2 Static Firmware Certificate:** zero BLEP-001 hazards, zero RV32M `DIV/REM`
@@ -182,14 +177,13 @@ theorem core2_dispatch_blocked_empty {c₀ : BioCoreState} {sh₀ : BioSharedSta
     stepCore ⟨2, by decide⟩ c₀ sh₀ env = (c₀, sh₀, .blocked (.fifoEmpty ⟨2, by decide⟩)) :=
   c2_dispatch_blocked_empty env hinv hempty
 
-private theorem c2_dispatch_stream {c₀ : BioCoreState} {sh₀ : BioSharedState} {phase : Nat}
-    {polyA vecBuf : List (BitVec 32)} (rawCmd : BitVec 32)
-    (hinv : MlKemCoreInv ⟨2, by decide⟩ k4_mlkem3_768_prod_c2 c2RodataBase c₀ sh₀ phase
-      polyA vecBuf) :
-    let slot : Fin 16 := ⟨rawCmd.toNat % 16, Nat.mod_lt _ (by decide)⟩
+private theorem c2_dispatch_slot {c₀ : BioCoreState} {sh₀ : BioSharedState} {phase : Nat}
+    {polyA vecBuf : List (BitVec 32)} {rawCmd : BitVec 32} {k : Nat}
+    (hinv : MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₀ sh₀ phase polyA vecBuf)
+    (hslot : rawCmd.toNat % 16 = k) (hk : k < 16 := by decide) :
     ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState),
       CoreStreamExec c2Cfg.cid c₀ sh₀ [.fifoPop c2Cfg.fifoId rawCmd] c₁ sh₁ ∧
-      c₁.pc = c2CmdTarget slot ∧ c₁.trapped = false ∧ c₁.pendingWb = none ∧
+      c₁.pc = c2CmdTarget ⟨k, hk⟩ ∧ c₁.trapped = false ∧ c₁.pendingWb = none ∧
       c₁.regs.X2 = spInit ∧ c₁.regs.X3 = BitVec.ofNat 32 mlkemQ ∧
       c₁.regs.X4 = mlkemQInv32Bv ∧ c₁.regs.X8 = c2RodataBase ∧ c₁.regs.X9 = mlkemMask16Bv ∧
       ImemMatchesImage (sh₁.imems.get c2Cfg.cid) c2Cfg.img ∧
@@ -209,7 +203,29 @@ private theorem c2_dispatch_stream {c₀ : BioCoreState} {sh₀ : BioSharedState
     c2_dispatch_exec hinvIn (fifoWithWord_entries c2Cfg.fifoId rawCmd)
   exact ⟨c₁, sh₁,
     CoreStreamExec.env (sh₀ := sh₀) (sh₀' := shIn) rfl rfl (CoreStreamExec.of_coreIoExec hD),
-    hpc₁, hnt₁, hnp₁, hx2₁, hx3₁, hx4₁, hx8₁, hx9₁, him₁, hsp₁, hpa₁, hvb₁⟩
+    by rw [hpc₁, show (⟨rawCmd.toNat % 16, Nat.mod_lt _ (by decide)⟩ : Fin 16) = ⟨k, hk⟩ from
+      Fin.ext hslot], hnt₁, hnp₁, hx2₁, hx3₁, hx4₁, hx8₁, hx9₁, him₁, hsp₁, hpa₁, hvb₁⟩
+
+private theorem c2_noop_slot_ok {c₀ : BioCoreState} {sh₀ : BioSharedState} {phase : Nat}
+    {polyA vecBuf : List (BitVec 32)} {rawCmd : BitVec 32} (k pc : Nat) (imm : Int64)
+    (hinv : MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₀ sh₀ phase polyA vecBuf)
+    (hslot : rawCmd.toNat % 16 = k) (hk : k < 16 := by decide)
+    (htgt : c2CmdTarget ⟨k, hk⟩ = BitVec.ofNat 32 pc := by decide)
+    (hchk : checkBioOpAt (imgHwChunks c2Cfg.img) c2Cfg.maxBytes pc (.JAL .x0 (.int64 imm)) 4 =
+      true :=
+      by decide)
+    (hret : (BitVec.ofNat 32 pc + imm.toBitVec.setWidth 32) &&& ~~~1#32 = 0x20#32 := by decide) :
+    ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState),
+      CoreStreamExec c2Cfg.cid c₀ sh₀ [.fifoPop c2Cfg.fifoId rawCmd] c₁ sh₁ ∧
+      MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase polyA vecBuf := by
+  have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
+  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
+    c2_dispatch_slot hinv hslot hk
+  obtain ⟨hJ, hInv₁⟩ := cmd_noop_jmp_exec c2Cfg_ok pc imm (hpcD.trans htgt) hntD hnpD hx2D hx3D hx4D
+    hx8D hx9D himD hph hspD hpaL hvbL hpaD hvbD hchk hret
+  have sAll := sD.trans (CoreStreamExec.of_coreIoExec hJ)
+  rw [List.append_nil] at sAll
+  exact ⟨_, shD, sAll, hInv₁⟩
 
 /-! ## 4. Complete 16-Slot Dispatched Command Theorems (`0..15`, `0x20 → 0x20` or Halt) -/
 
@@ -246,10 +262,8 @@ theorem core2_slot1_barrier_ok {c₀ : BioCoreState} {sh₀ : BioSharedState} {p
          .evSet m2, .evWait m4 (0#8 ++ evSet)] c₁ sh₁ ∧
       MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ (phase ^^^ 3) polyA vecBuf := by
   have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc1 : cD.pc = c2CmdTarget ⟨1, by decide⟩ := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
+  obtain ⟨cD, shD, sD, hpc1, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
+    c2_dispatch_slot hinv hslot
   let shB : BioSharedState :=
     { shD with fifos := emptyFifos, eventBits := 5#24 <<< phase, fifoEvents := {} }
   have hAgg0 : shB.aggregatedEvents = 0#8 ++ (5#24 <<< phase) := by
@@ -260,12 +274,10 @@ theorem core2_slot1_barrier_ok {c₀ : BioCoreState} {sh₀ : BioSharedState} {p
     change evalFifoEventBits emptyFifos {} ++ ((5#24 <<< phase) ||| (2#24 <<< phase)) = _
     rw [show evalFifoEventBits emptyFifos {} = 0#8 by decide]
   have hWait1 : ((1#32 <<< phase) &&& shB.aggregatedEvents) ≠ 0#32 := by
-    rw [hAgg0]
-    rcases hph with rfl | rfl <;> decide
+    rw [hAgg0]; rcases hph with rfl | rfl <;> decide
   have hWait4 : ((4#32 <<< phase) &&&
       ({ shB with eventBits := shB.eventBits ||| (2#24 <<< phase) }).aggregatedEvents) ≠ 0#32 := by
-    rw [hAgg1]
-    rcases hph with rfl | rfl <;> decide
+    rw [hAgg1]; rcases hph with rfl | rfl <;> decide
   obtain ⟨c₁, hBar, hInv₁⟩ :=
     c2_cmd_barrier_exec (c₀ := cD) (sh₀ := shB) hpc1 hntD hnpD hx2D hx3D hx4D hx8D hx9D himD hph
       ((bioReadWord32_of_imem_eq c2Cfg.cid rfl spInit (by decide)).trans hspD)
@@ -283,18 +295,8 @@ theorem core2_slot2_ok {c₀ : BioCoreState} {sh₀ : BioSharedState} {phase : N
     (hslot : rawCmd.toNat % 16 = 2) :
     ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState),
       CoreStreamExec c2Cfg.cid c₀ sh₀ [.fifoPop c2Cfg.fifoId rawCmd] c₁ sh₁ ∧
-      MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase polyA vecBuf := by
-  have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc2 : cD.pc = 0x6bc#32 := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
-    rfl
-  obtain ⟨hJ, hInv₁⟩ := cmd_noop_jmp_exec c2Cfg_ok 0x6bc (-1692) hpc2 hntD hnpD hx2D hx3D hx4D
-    hx8D hx9D himD hph hspD hpaL hvbL hpaD hvbD (by decide) (by decide)
-  have sAll := sD.trans (CoreStreamExec.of_coreIoExec hJ)
-  rw [List.append_nil] at sAll
-  exact ⟨_, shD, sAll, hInv₁⟩
+      MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase polyA vecBuf :=
+  c2_noop_slot_ok 2 0x6bc (-1692) hinv hslot
 
 /-- **Core 2 Slot 3 (`timer_stop`, `0x20 → 0x20`):** no-op preserving `MlKemCoreInv`. -/
 theorem core2_slot3_ok {c₀ : BioCoreState} {sh₀ : BioSharedState} {phase : Nat}
@@ -303,18 +305,8 @@ theorem core2_slot3_ok {c₀ : BioCoreState} {sh₀ : BioSharedState} {phase : N
     (hslot : rawCmd.toNat % 16 = 3) :
     ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState),
       CoreStreamExec c2Cfg.cid c₀ sh₀ [.fifoPop c2Cfg.fifoId rawCmd] c₁ sh₁ ∧
-      MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase polyA vecBuf := by
-  have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc3 : cD.pc = 0x6c0#32 := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
-    rfl
-  obtain ⟨hJ, hInv₁⟩ := cmd_noop_jmp_exec c2Cfg_ok 0x6c0 (-1696) hpc3 hntD hnpD hx2D hx3D hx4D
-    hx8D hx9D himD hph hspD hpaL hvbL hpaD hvbD (by decide) (by decide)
-  have sAll := sD.trans (CoreStreamExec.of_coreIoExec hJ)
-  rw [List.append_nil] at sAll
-  exact ⟨_, shD, sAll, hInv₁⟩
+      MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase polyA vecBuf :=
+  c2_noop_slot_ok 3 0x6c0 (-1696) hinv hslot
 
 /-- **Core 2 Slot 4 (`.L_cmd_cbd_ntt`, `0x20 → 0x20`):** pops `flag` + 32 CBD words, runs
 `.L_cbd2_poly_a (mode=0)` + `.L_ntt_poly_a` + optional pin/add/enc12 for ANY `flag : BitVec 32`. -/
@@ -331,10 +323,8 @@ theorem core2_slot4_cbd_ntt_ok {c₀ : BioCoreState} {sh₀ : BioSharedState} {p
       MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase
         (cbdDonePolyA flag pCbd vecBuf) (cbdDoneVecBuf flag pCbd vecBuf) := by
   have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc4 : cD.pc = c2CmdTarget ⟨4, by decide⟩ := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
+  obtain ⟨cD, shD, sD, hpc4, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
+    c2_dispatch_slot hinv hslot
   obtain ⟨c₁, sh₁, s4, hInv₁⟩ :=
     c2_cmd_cbd_ntt_exec hwL hpc4 hntD hnpD hx2D hx3D hx4D hx8D hx9D himD hph hspD hpaL hvbL
       hpaD hvbD
@@ -342,33 +332,24 @@ theorem core2_slot4_cbd_ntt_ok {c₀ : BioCoreState} {sh₀ : BioSharedState} {p
   rw [List.singleton_append] at sAll
   exact ⟨c₁, sh₁, sAll, hInv₁⟩
 
-private theorem c2_rot_chk_call1 :
-    checkBioOpAt (imgHwChunks c2Cfg.img) c2Cfg.maxBytes
-      0x71c (.JAL .x1 (.int64 (-1720))) 4 = true := by decide
-private theorem c2_rot_chk_prep :
+private theorem c2_rot_chks :
+    checkBioOpAt (imgHwChunks c2Cfg.img) c2Cfg.maxBytes 0x71c (.JAL .x1 (.int64 (-1720))) 4 = true ∧
     checkBioBlock (imgHwChunks c2Cfg.img) c2Cfg.maxBytes
-      [(0x720, .ADDI .x11 .x2 (.int64 576), 4),
-       (0x724, .ADDI .x12 .x11 (.int64 512), 4)] = true := by decide
-private theorem c2_rot_chk_lw :
+      [(0x720, .ADDI .x11 .x2 (.int64 576), 4), (0x724, .ADDI .x12 .x11 (.int64 512), 4)] = true ∧
     checkBioOpAt (imgHwChunks c2Cfg.img) c2Cfg.maxBytes
-      (0x710 + c2Cfg.subrOff) (.LW .x10 ⟨.x11, .int64 0⟩) 4 = true := by decide
-private theorem c2_rot_chk_push :
+      (0x710 + c2Cfg.subrOff) (.LW .x10 ⟨.x11, .int64 0⟩) 4 = true ∧
     checkBioIoAt (imgHwChunks c2Cfg.img) c2Cfg.maxBytes
-      (0x714 + c2Cfg.subrOff) (.ADD (fifoReg c2Cfg.fifoId) .x0 .x10) 2 = true := by decide
-private theorem c2_rot_chk_pop :
+      (0x714 + c2Cfg.subrOff) (.ADD (fifoReg c2Cfg.fifoId) .x0 .x10) 2 = true ∧
     checkBioIoAt (imgHwChunks c2Cfg.img) c2Cfg.maxBytes
-      (0x716 + c2Cfg.subrOff) (.ADD .x10 .x0 (fifoReg c2Cfg.ringInId)) 2 = true := by decide
-private theorem c2_rot_chk_loop :
+      (0x716 + c2Cfg.subrOff) (.ADD .x10 .x0 (fifoReg c2Cfg.ringInId)) 2 = true ∧
     checkBioBlock (imgHwChunks c2Cfg.img) c2Cfg.maxBytes
       [(0x718 + c2Cfg.subrOff, .SW .x10 ⟨.x11, .int64 0⟩, 2),
        (0x71a + c2Cfg.subrOff, .ADDI .x11 .x11 (.int64 4), 2),
-       (0x71c + c2Cfg.subrOff, .BNE .x11 .x12 (.int64 (-12)), 4)] = true := by decide
-private theorem c2_rot_chk_call2 :
-    checkBioOpAt (imgHwChunks c2Cfg.img) c2Cfg.maxBytes
-      0x738 (.JAL .x1 (.int64 (-1748))) 4 = true := by decide
-private theorem c2_rot_chk_jmp :
-    checkBioOpAt (imgHwChunks c2Cfg.img) c2Cfg.maxBytes
-      0x73c (.JAL .x0 (.int64 (-1820))) 4 = true := by decide
+       (0x71c + c2Cfg.subrOff, .BNE .x11 .x12 (.int64 (-12)), 4)] = true ∧
+    checkBioOpAt (imgHwChunks c2Cfg.img) c2Cfg.maxBytes 0x738 (.JAL .x1 (.int64 (-1748))) 4 = true ∧
+    checkBioOpAt (imgHwChunks c2Cfg.img) c2Cfg.maxBytes 0x73c (.JAL .x0 (.int64 (-1820))) 4 =
+      true := by
+  decide
 
 /-- **Core 2 Slot 5 (`.L_cmd_rotate_vec`, `0x20 → 0x20`):** executes 2-phase entry barrier,
 128-word systolic depth-1 ring rotation (`VEC_BUF ↦ inWords`, pushing prior `vecBuf` to `FIFO2`
@@ -392,24 +373,19 @@ theorem core2_slot5_rotate_vec_ok {c₀ : BioCoreState} {sh₀ : BioSharedState}
         ([.fifoPop c2Cfg.fifoId rawCmd, .evWait m1a agg1a, .evSet m2a, .evWait m4a agg4a] ++
           ringOps ++ [.evWait m1b agg1b, .evSet m2b, .evWait m4b agg4b]) c₁ sh₁ ∧
       MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase polyA inWords := by
+  have ⟨hChCall1, hChPrep, hChLw, hChPush, hChPop, hChLoop, hChCall2, hChJmp⟩ := c2_rot_chks
   have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
   have hph' : phase ^^^ 3 = 0 ∨ phase ^^^ 3 = 3 := by rcases hph with rfl | rfl <;> decide
   have hphBack : (phase ^^^ 3) ^^^ 3 = phase := by rcases hph with rfl | rfl <;> decide
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc5 : cD.pc = 0x71c#32 := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
-    rfl
+  obtain ⟨cD, shD, sD, hpc5, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
+    c2_dispatch_slot hinv hslot
   let shB1 : BioSharedState :=
     { shD with fifos := emptyFifos, eventBits := 5#24 <<< phase, fifoEvents := {} }
   let cCall1 : BioCoreState := { cD with pc := 0x64#32, regs := cD.regs.set .x1 0x720#32 }
   have hCall1 :
       ∀ clks, clks.length = 1 → CoreIoExec c2Cfg.cid cD shB1 clks cCall1 shB1 [] [0x71c#32] :=
     coreIoExec_pureStep_at c2Cfg_ok 0x71c (.JAL .x1 (.int64 (-1720))) 4 hpc5 hntD hnpD himD
-      c2_rot_chk_call1 (by
-        dsimp only [evalBioOp]
-        rw [hpc5, bioSetReg_x1]
-        rfl)
+      hChCall1 (by dsimp only [evalBioOp]; rw [hpc5, bioSetReg_x1]; rfl)
   have hWait1a : ((1#32 <<< phase) &&& shB1.aggregatedEvents) ≠ 0#32 := by
     change ((1#32 <<< phase) &&& (evalFifoEventBits emptyFifos {} ++ (5#24 <<< phase))) ≠ 0#32
     rcases hph with rfl | rfl <;> decide
@@ -423,10 +399,7 @@ theorem core2_slot5_rotate_vec_ok {c₀ : BioCoreState} {sh₀ : BioSharedState}
     hspB1, hpaB1, hvbB1⟩ :=
     c2_do_barrier_exec (c₀ := cCall1) (sh₀ := shB1) rfl hntD hnpD hx2D himD hph
       ((bioReadWord32_of_imem_eq c2Cfg.cid rfl spInit (by decide)).trans hspD) hWait1a hWait4a
-  have hpc720 : cB1.pc = 0x720#32 := by
-    rw [hpcB1]
-    dsimp only [cCall1, BioRegs.set]
-    decide
+  have hpc720 : cB1.pc = 0x720#32 := by rw [hpcB1]; dsimp only [cCall1, BioRegs.set]; decide
   let shAfterB1 :=
     bioWriteWord32 c2Cfg.cid { shB1 with eventBits := shB1.eventBits ||| (2#24 <<< phase) }
       spInit (BitVec.ofNat 32 (phase ^^^ 3))
@@ -449,8 +422,7 @@ theorem core2_slot5_rotate_vec_ok {c₀ : BioCoreState} {sh₀ : BioSharedState}
         show cP1.pc = 0x724#32 from rfl, bioSetReg_x12, h512, hpcP1]
       rfl)
     (evalBioBlockSafe_nil _ _ _ _)
-  have ⟨hPrep, _, _, _⟩ :=
-    coreIoExec_bioBlock c2Cfg_ok _ hntB1 hnpB1 himB1 c2_rot_chk_prep hPrepEv
+  have ⟨hPrep, _, _, _⟩ := coreIoExec_bioBlock c2Cfg_ok _ hntB1 hnpB1 himB1 hChPrep hPrepEv
   have hpaB1' : readBioWords c2Cfg.cid shAfterB1 polyABase 128 = polyA :=
     hpaB1.trans ((readBioWords_of_imem_eq c2Cfg.cid rfl polyABase 128 (by decide)).trans hpaD)
   have hvbB1' : readBioWords c2Cfg.cid shAfterB1 vecBufBase 128 = vecBuf :=
@@ -459,7 +431,7 @@ theorem core2_slot5_rotate_vec_ok {c₀ : BioCoreState} {sh₀ : BioSharedState}
     hspR, hpaR, hvbR⟩ :=
     rotate_vec_loop_stream c2Cfg_ok 0 (by omega) (c₀ := cP2) (sh₀ := shAfterB1) rfl hntB1 hnpB1
       hx2B1 (by change vecBufBase = _; decide) rfl himB1 hvbL hinL hpaB1' hvbB1'
-      c2_rot_chk_lw c2_rot_chk_push c2_rot_chk_pop c2_rot_chk_loop
+      hChLw hChPush hChPop hChLoop
   have hpc738 : cR.pc = 0x738#32 := hpcR (by omega)
   let shB2 : BioSharedState :=
     { shR with fifos := emptyFifos, eventBits := 5#24 <<< (phase ^^^ 3), fifoEvents := {} }
@@ -467,10 +439,7 @@ theorem core2_slot5_rotate_vec_ok {c₀ : BioCoreState} {sh₀ : BioSharedState}
   have hCall2 :
       ∀ clks, clks.length = 1 → CoreIoExec c2Cfg.cid cR shB2 clks cCall2 shB2 [] [0x738#32] :=
     coreIoExec_pureStep_at c2Cfg_ok 0x738 (.JAL .x1 (.int64 (-1748))) 4 hpc738 hntR hnpR himR
-      c2_rot_chk_call2 (by
-        dsimp only [evalBioOp]
-        rw [hpc738, bioSetReg_x1]
-        rfl)
+      hChCall2 (by dsimp only [evalBioOp]; rw [hpc738, bioSetReg_x1]; rfl)
   have hWait1b : ((1#32 <<< (phase ^^^ 3)) &&& shB2.aggregatedEvents) ≠ 0#32 := by
     change ((1#32 <<< (phase ^^^ 3)) &&&
       (evalFifoEventBits emptyFifos {} ++ (5#24 <<< (phase ^^^ 3)))) ≠ 0#32
@@ -487,10 +456,7 @@ theorem core2_slot5_rotate_vec_ok {c₀ : BioCoreState} {sh₀ : BioSharedState}
     c2_do_barrier_exec (c₀ := cCall2) (sh₀ := shB2) rfl hntR hnpR hx2R himR hph'
       ((bioReadWord32_of_imem_eq c2Cfg.cid rfl spInit (by decide)).trans (hspR.trans hspB1))
       hWait1b hWait4b
-  have hpc73c : cB2.pc = 0x73c#32 := by
-    rw [hpcB2]
-    dsimp only [cCall2, BioRegs.set]
-    decide
+  have hpc73c : cB2.pc = 0x73c#32 := by rw [hpcB2]; dsimp only [cCall2, BioRegs.set]; decide
   let shFin :=
     bioWriteWord32 c2Cfg.cid
       { shB2 with eventBits := shB2.eventBits ||| (2#24 <<< (phase ^^^ 3)) }
@@ -499,10 +465,7 @@ theorem core2_slot5_rotate_vec_ok {c₀ : BioCoreState} {sh₀ : BioSharedState}
   have hJmp :
       ∀ clks, clks.length = 1 → CoreIoExec c2Cfg.cid cB2 shFin clks cFin shFin [] [0x73c#32] :=
     coreIoExec_pureStep_at c2Cfg_ok 0x73c (.JAL .x0 (.int64 (-1820))) 4 hpc73c hntB2 hnpB2 himB2
-      c2_rot_chk_jmp (by
-        dsimp only [evalBioOp]
-        rw [hpc73c, bioSetReg_x0]
-        rfl)
+      hChJmp (by dsimp only [evalBioOp]; rw [hpc73c, bioSetReg_x0]; rfl)
   have sAll := sD.trans
     (CoreStreamExec.env (sh₀ := shD) (sh₀' := shB1) rfl rfl
       ((CoreStreamExec.of_coreIoExec hCall1).trans
@@ -572,10 +535,8 @@ theorem core2_slot8_basemul_raw_ok {c₀ : BioCoreState} {sh₀ : BioSharedState
           words.map (.fifoPop c2Cfg.fifoId)) c₁ sh₁ ∧
       MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase polyOut vecBuf := by
   have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc8 : cD.pc = c2CmdTarget ⟨8, by decide⟩ := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
+  obtain ⟨cD, shD, sD, hpc8, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
+    c2_dispatch_slot hinv hslot
   obtain ⟨c₁, sh₁, s8, hInv₁⟩ :=
     c2_cmd_basemul_raw_exec hRaw hpc8 hntD hnpD hx2D hx3D hx4D hx8D hx9D himD hph hspD
       hwL hpaL hvbL hpaD hvbD
@@ -594,10 +555,8 @@ theorem core2_slot9_unscale_to_vec_ok {c₀ : BioCoreState} {sh₀ : BioSharedSt
       MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase polyA
         (polyA.map (fun w => bvSwarPl w 0x97f44fac#32)) := by
   have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc9 : cD.pc = c2CmdTarget ⟨9, by decide⟩ := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
+  obtain ⟨cD, shD, sD, hpc9, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
+    c2_dispatch_slot hinv hslot
   obtain ⟨c₁, sh₁, _, h9, hInv₁⟩ :=
     c2_cmd_unscale_to_vec_exec hpc9 hntD hnpD hx2D hx3D hx4D hx8D hx9D himD hph hspD hpaL hvbL
       hpaD hvbD
@@ -620,10 +579,8 @@ theorem core2_slot10_intt_cbd_comp_ok {c₀ : BioCoreState} {sh₀ : BioSharedSt
           [.evWait c2Cfg.waitMask 0xff000000#32]) c₁ sh₁ ∧
       MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase pOut vecBuf := by
   have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc10 : cD.pc = c2CmdTarget ⟨10, by decide⟩ := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
+  obtain ⟨cD, shD, sD, hpc10, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
+    c2_dispatch_slot hinv hslot
   obtain ⟨c₁, sh₁, s10, hInv₁⟩ :=
     c2_cmd_intt_cbd_comp_exec hd hwL hpc10 hntD hnpD hx2D hx3D hx4D hx8D hx9D himD hph hspD
       hpaL hvbL hpaD hvbD
@@ -707,18 +664,8 @@ theorem core2_slot12_ok {c₀ : BioCoreState} {sh₀ : BioSharedState} {phase : 
     (hslot : rawCmd.toNat % 16 = 12) :
     ∃ (c₁ : BioCoreState) (sh₁ : BioSharedState),
       CoreStreamExec c2Cfg.cid c₀ sh₀ [.fifoPop c2Cfg.fifoId rawCmd] c₁ sh₁ ∧
-      MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase polyA vecBuf := by
-  have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc12 : cD.pc = 0x8f4#32 := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
-    rfl
-  obtain ⟨hJ, hInv₁⟩ := cmd_noop_jmp_exec c2Cfg_ok 0x8f4 (-2260) hpc12 hntD hnpD hx2D hx3D hx4D
-    hx8D hx9D himD hph hspD hpaL hvbL hpaD hvbD (by decide) (by decide)
-  have sAll := sD.trans (CoreStreamExec.of_coreIoExec hJ)
-  rw [List.append_nil] at sAll
-  exact ⟨_, shD, sAll, hInv₁⟩
+      MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase polyA vecBuf :=
+  c2_noop_slot_ok 12 0x8f4 (-2260) hinv hslot
 
 /-- **Core 2 Slot 13 (`.L_cmd_dec12_check`, `0x20 → 0x20`):** exact FIPS 203 canonical range
 check (`errFlag = 0#32 ↔ ∀ c ∈ dec12All256 words, c.toNat < 3329`), preserving `MlKemCoreInv`. -/
@@ -735,10 +682,8 @@ theorem core2_slot13_dec12_check_ok {c₀ : BioCoreState} {sh₀ : BioSharedStat
       (errFlag = 0#32 ↔ ∀ c ∈ dec12All256 words, c.toNat < mlkemQ) ∧
       MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase (dec12AllSwar words) vecBuf := by
   have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc13 : cD.pc = c2CmdTarget ⟨13, by decide⟩ := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
+  obtain ⟨cD, shD, sD, hpc13, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
+    c2_dispatch_slot hinv hslot
   obtain ⟨c₁, sh₁, s13, hIff, hInv₁⟩ :=
     c2_cmd_dec12_check_exec hpc13 hntD hnpD hx2D hx3D hx4D hx8D hx9D himD hph hspD hwL hpaL hvbL
       hpaD hvbD
@@ -760,10 +705,8 @@ theorem core2_slot14_decomp_du_ntt_pin_ok {c₀ : BioCoreState} {sh₀ : BioShar
       MlKemCoreInv c2Cfg.cid c2Cfg.img c2RodataBase c₁ sh₁ phase
         (fwNttPolyA res.1) (fwNttPolyA res.1) := by
   have ⟨_, _, _, _, _, _, _, _, _, hph, _, hpaL, hvbL, _, _⟩ := hinv
-  obtain ⟨cD, shD, sD, hpcD, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
-    c2_dispatch_stream rawCmd hinv
-  have hpc14 : cD.pc = c2CmdTarget ⟨14, by decide⟩ := by
-    rw [hpcD, c2_fin16_eq (by decide) hslot]
+  obtain ⟨cD, shD, sD, hpc14, hntD, hnpD, hx2D, hx3D, hx4D, hx8D, hx9D, himD, hspD, hpaD, hvbD⟩ :=
+    c2_dispatch_slot hinv hslot
   obtain ⟨c₁, sh₁, s14, hInv₁⟩ :=
     c2_cmd_decomp_du_ntt_pin_exec hwsLen hpc14 hntD hnpD hx2D hx3D hx4D hx8D hx9D himD hph hspD
       hpaL hvbL hpaD hvbD

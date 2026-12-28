@@ -193,6 +193,54 @@ theorem c0AluListLeak_ofNat_cons (n sz : Nat) (op : Operation) (rest : List (Nat
         (((Int64.ofNat n).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).zeroExtend 64)) rest = _
   rw [int64_nextPc_eq n sz h, hb]
 
+local macro:65 a:term:66 " ▸₁ " b:term:65 : term => `(($a).trans ($b))
+
+private theorem fd_at (pc sz : Nat) (ins : Instr)
+    (hev : pc % 2 = 0 := by decide)
+    (hi : pc / 2 ≤ c0TextHws.length := by rw [c0TextHws_length]; decide)
+    (hchk : checkPureBlockHws (c0TextHws.drop (pc / 2)) [(sz, ins)] = true := by decide +kernel) :
+    fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) = some (sz, ins) :=
+  c0_fetch_at hev hi hchk
+
+private theorem sw_limb {d : MachineData 32} {ws : List (BitVec 32)} {out : BitVec 32}
+    {R : Mem 32 → Prop} (pc sz k : Nat) (rs : Reg) (r : BitVec 32)
+    (hmem : d.dmem =⋆ Eq ((words32ToBytes ws).At out) ⋆ R)
+    (hlen : ws.length = 8) (hal : out.toNat % 4 = 0)
+    (hval : d.regs.get rs = r) (ha0 : d.regs.get .x10 = out)
+    (hk : k < 8 := by decide)
+    (hev : pc % 2 = 0 := by decide)
+    (hi : pc / 2 ≤ c0TextHws.length := by rw [c0TextHws_length]; decide)
+    (hchk : checkPureBlockHws (c0TextHws.drop (pc / 2))
+      [(sz, ⟨.SW rs ⟨.x10, .int64 (Int64.ofNat (4 * k))⟩⟩)] = true := by decide +kernel) :
+    let dm' := Mem.storeInt d.dmem (out + BitVec.ofNat 32 (4 * k)) 4 r.toInt
+    (dm' =⋆ Eq ((words32ToBytes (ws.set k r)).At out) ⋆ R) ∧
+    C0Reach ⟨d, Int64.ofNat pc⟩
+      ⟨{ d with dmem := dm' },
+        Int64.ofBitVec
+          (((Int64.ofNat pc).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).zeroExtend 64)⟩
+      [.fetch ((Int64.ofNat pc).toBitVec.setWidth 32) sz,
+       .store (out + BitVec.ofNat 32 (4 * k)) .W32] := by
+  have h := C0Reach.step_sw_words (d := d) (ws := ws) (R := R) (k := k)
+    (c0_fetch_at hev hi hchk) hmem (by omega) (by omega) hal
+    (by
+      rw [ha0]
+      congr 1
+      apply BitVec.eq_of_toNat_eq
+      change (BitVec.ofNat 64 (4 * k)).toNat % 2 ^ 32 = (4 * k) % 2 ^ 32
+      simp only [BitVec.toNat_ofNat]
+      omega)
+  simpa only [hval] using h
+
+private theorem alu_at {d : MachineData 32} {regs' : RegFile 32} (i : Nat)
+    (ops : List (Nat × Operation))
+    (hi : i ≤ c0TextHws.length := by rw [c0TextHws_length]; decide)
+    (hchk : checkPureBlockHws (c0TextHws.drop i) (ops.map fun p => (p.1, ⟨p.2⟩)) = true := by
+      decide +kernel)
+    (hev : c0EvalAluList ops d.regs = some regs') :
+    C0Reach ⟨d, Int64.ofNat (2 * i)⟩ ⟨{ d with regs := regs' },
+      c0AluListEndPc (Int64.ofNat (2 * i)) ops⟩ (c0AluListLeak (Int64.ofNat (2 * i)) ops) :=
+  C0Reach.step_aluList hi hchk hev
+
 /-! ## 2. `.Llazy_load8` (`0x05a..0x074`) -/
 
 /-- Exact `CtProfile.bao1x` leakage trace of `.Llazy_load8` (`0x05a..0x074`). -/
@@ -230,62 +278,45 @@ theorem lazyLoad8_reach {d : MachineData 32} {a w0 w1 w2 w3 w4 w5 w6 w7 retPc : 
   have halK : ∀ k, k % 4 = 0 → (a + BitVec.ofNat 32 k).toNat % 4 = 0 := fun k hk => by
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
-  have s0 := C0Reach.step_lw (d := d) (rd := .x8) (rs1 := .x10) (imm := 0) (sz := 2)
-    (c0_fetch_at (pc := 0x5a) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+  have s0 := C0Reach.step_lw (d := d) (fd_at 0x5a 2 ⟨.LW .x8 ⟨.x10, .int64 0⟩⟩)
     (by simp [ha0]) hw0 hal
   let r0 := d.regs.set .x8 w0
-  have s1 := C0Reach.step_lw (d := { d with regs := r0 }) (rd := .x9) (rs1 := .x10)
-    (imm := 4) (sz := 2)
-    (c0_fetch_at (pc := 0x5c) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+  have s1 := C0Reach.step_lw (d := { d with regs := r0 }) (fd_at 0x5c 2 ⟨.LW .x9 ⟨.x10, .int64 4⟩⟩)
     (by simp [r0, ha0]) hw1 (halK 4 rfl)
   let r1 := r0.set .x9 w1
-  have s2 := C0Reach.step_lw (d := { d with regs := r1 }) (rd := .x3) (rs1 := .x10)
-    (imm := 8) (sz := 4)
-    (c0_fetch_at (pc := 0x5e) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+  have s2 := C0Reach.step_lw (d := { d with regs := r1 }) (fd_at 0x5e 4 ⟨.LW .x3 ⟨.x10, .int64 8⟩⟩)
     (by simp [r1, r0, ha0]) hw2 (halK 8 rfl)
   let r2 := r1.set .x3 w2
-  have s3 := C0Reach.step_lw (d := { d with regs := r2 }) (rd := .x4) (rs1 := .x10)
-    (imm := 12) (sz := 4)
-    (c0_fetch_at (pc := 0x62) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+  have s3 := C0Reach.step_lw (d := { d with regs := r2 }) (fd_at 0x62 4 ⟨.LW .x4 ⟨.x10, .int64 12⟩⟩)
     (by simp [r2, r1, r0, ha0]) hw3 (halK 12 rfl)
   let r3 := r2.set .x4 w3
-  have s4 := C0Reach.step_lw (d := { d with regs := r3 }) (rd := .x13) (rs1 := .x10)
-    (imm := 20) (sz := 2)
-    (c0_fetch_at (pc := 0x66) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+  have s4 := C0Reach.step_lw (d := { d with regs :=
+    r3 }) (fd_at 0x66 2 ⟨.LW .x13 ⟨.x10, .int64 20⟩⟩)
     (by simp [r3, r2, r1, r0, ha0]) hw5 (halK 20 rfl)
   let r4 := r3.set .x13 w5
   let r5 := r4.set .x27 w5
-  have s5 := C0Reach.step_alu (d := { d with regs := r4 }) (op := .ADD .x27 .x0 .x13)
-    (sz := 2) (regs' := r5)
-    (c0_fetch_at (pc := 0x68) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simp [c0EvalAluOp, r5, r4])
-  have s6 := C0Reach.step_lw (d := { d with regs := r5 }) (rd := .x26) (rs1 := .x10)
-    (imm := 16) (sz := 4)
-    (c0_fetch_at (pc := 0x6a) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+  have s5 := C0Reach.step_alu (d := { d with regs := r4 }) (regs' := r5)
+    (fd_at 0x68 2 ⟨.ADD .x27 .x0 .x13⟩) (by simp [c0EvalAluOp, r5, r4])
+  have s6 := C0Reach.step_lw (d := { d with regs :=
+    r5 }) (fd_at 0x6a 4 ⟨.LW .x26 ⟨.x10, .int64 16⟩⟩)
     (by simp [r5, r4, r3, r2, r1, r0, ha0]) hw4 (halK 16 rfl)
   let r6 := r5.set .x26 w4
-  have s7 := C0Reach.step_lw (d := { d with regs := r6 }) (rd := .x11) (rs1 := .x10)
-    (imm := 24) (sz := 2)
-    (c0_fetch_at (pc := 0x6e) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+  have s7 := C0Reach.step_lw (d := { d with regs :=
+    r6 }) (fd_at 0x6e 2 ⟨.LW .x11 ⟨.x10, .int64 24⟩⟩)
     (by simp [r6, r5, r4, r3, r2, r1, r0, ha0]) hw6 (halK 24 rfl)
   let r7 := r6.set .x11 w6
-  have s8 := C0Reach.step_lw (d := { d with regs := r7 }) (rd := .x12) (rs1 := .x10)
-    (imm := 28) (sz := 2)
-    (c0_fetch_at (pc := 0x70) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+  have s8 := C0Reach.step_lw (d := { d with regs :=
+    r7 }) (fd_at 0x70 2 ⟨.LW .x12 ⟨.x10, .int64 28⟩⟩)
     (by simp [r7, r6, r5, r4, r3, r2, r1, r0, ha0]) hw7 (halK 28 rfl)
   let r8 := r7.set .x12 w7
-  have s9 := C0Reach.step_jalr (d := { d with regs := r8 }) (rd := .x0) (rs1 := .x7)
-    (imm := 0) (sz := 2)
-    (c0_fetch_at (pc := 0x72) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+  have s9 := C0Reach.step_jalr (d := { d with regs :=
+    r8 }) (fd_at 0x72 2 ⟨.JALR .x0 .x7 (.int64 0)⟩)
   have ht2' : r8.get .x7 = retPc := by simp [r8, r7, r6, r5, r4, r3, r2, r1, r0, ht2]
   have hretEq := bv32_jalr_even_self retPc hret
-  have hall := s0.trans (s1.trans (s2.trans (s3.trans (s4.trans
-    (s5.trans (s6.trans (s7.trans (s8.trans s9))))))))
-  refine hall.cast ?_ ?_
-  · simp only [ht2', hretEq, RegFile.set_x0]
-    rfl
-  · simp only [lazyLoad8Leak, ht2', hretEq, List.cons_append, List.nil_append]
-    rfl
+  have hall := s0 ▸₁ s1 ▸₁ s2 ▸₁ s3 ▸₁ s4 ▸₁ s5 ▸₁ s6 ▸₁ s7 ▸₁ s8 ▸₁ s9
+  refine hall.cast (by simp only [ht2', hretEq, RegFile.set_x0]; rfl) ?_
+  simp only [lazyLoad8Leak, ht2', hretEq, List.cons_append, List.nil_append]
+  rfl
 
 /-! ## 3. `.Llazy_fold_add_reg` (`0x150..0x1ac`) & `.Llazy_fold_sub_reg` (`0x008..0x05a`) -/
 
@@ -375,21 +406,29 @@ theorem foldAddLimbs_eval8 (u0 u1 u2 u3 u4 u5 u6 u7 k : BitVec 32) (hk : k.toNat
   generalize hc7 : k - b6 = c7
   generalize hr7 : u7 + c7 = r7
   have e0 : r0.toNat + c0.toNat * 2 ^ 32 = u0.toNat + k.toNat := by
-    rw [← hc0, bv32_ult_toNat, ← hr0]; exact bv32_add_carry u0 k
+    rw [← hc0, bv32_ult_toNat, ← hr0]
+    exact bv32_add_carry u0 k
   have e1 : r1.toNat + c1.toNat * 2 ^ 32 = u1.toNat + c0.toNat := by
-    rw [← hc1, bv32_ult_toNat, ← hr1]; exact bv32_add_carry u1 c0
+    rw [← hc1, bv32_ult_toNat, ← hr1]
+    exact bv32_add_carry u1 c0
   have e2 : r2.toNat + c2.toNat * 2 ^ 32 = u2.toNat + c1.toNat := by
-    rw [← hc2, bv32_ult_toNat, ← hr2]; exact bv32_add_carry u2 c1
+    rw [← hc2, bv32_ult_toNat, ← hr2]
+    exact bv32_add_carry u2 c1
   have e3 : r3.toNat + b2.toNat = u3.toNat + b3.toNat * 2 ^ 32 := by
-    rw [← hb3, bv32_ult_toNat, ← hr3]; exact bv32_sub_borrow u3 b2
+    rw [← hb3, bv32_ult_toNat, ← hr3]
+    exact bv32_sub_borrow u3 b2
   have e4 : r4.toNat + b3.toNat = u4.toNat + b4.toNat * 2 ^ 32 := by
-    rw [← hb4, bv32_ult_toNat, ← hr4]; exact bv32_sub_borrow u4 b3
+    rw [← hb4, bv32_ult_toNat, ← hr4]
+    exact bv32_sub_borrow u4 b3
   have e5 : r5.toNat + b4.toNat = u5.toNat + b5.toNat * 2 ^ 32 := by
-    rw [← hb5, bv32_ult_toNat, ← hr5]; exact bv32_sub_borrow u5 b4
+    rw [← hb5, bv32_ult_toNat, ← hr5]
+    exact bv32_sub_borrow u5 b4
   have e6 : r6.toNat + b5k.toNat = u6.toNat + b6.toNat * 2 ^ 32 := by
-    rw [← hb6, bv32_ult_toNat, ← hr6]; exact bv32_sub_borrow u6 b5k
+    rw [← hb6, bv32_ult_toNat, ← hr6]
+    exact bv32_sub_borrow u6 b5k
   have e7 : r7.toNat + (if r7.ult c7 then 1 else 0) * 2 ^ 32 = u7.toNat + c7.toNat := by
-    rw [← hr7]; exact bv32_add_carry u7 c7
+    rw [← hr7]
+    exact bv32_add_carry u7 c7
   have hc0' : c0.toNat ≤ 1 := by rw [← hc0, bv32_ult_toNat]; split <;> omega
   have hc1' : c1.toNat ≤ 1 := by rw [← hc1, bv32_ult_toNat]; split <;> omega
   have hc2' : c2.toNat ≤ 1 := by rw [← hc2, bv32_ult_toNat]; split <;> omega
@@ -398,19 +437,22 @@ theorem foldAddLimbs_eval8 (u0 u1 u2 u3 u4 u5 u6 u7 k : BitVec 32) (hk : k.toNat
   have hb5' : b5.toNat ≤ 1 := by rw [← hb5, bv32_ult_toNat]; split <;> omega
   have hb6' : b6.toNat ≤ 1 := by rw [← hb6, bv32_ult_toNat]; split <;> omega
   have hb5k' : b5k.toNat = b5.toNat + k.toNat := by
-    rw [← hb5k, BitVec.toNat_add]; omega
+    rw [← hb5k, BitVec.toNat_add]
+    omega
   have hc2_le : c2.toNat ≤ k.toNat := by
     by_cases hk0 : k.toNat = 0
     · have := u0.isLt; have := u1.isLt; have := u2.isLt; omega
     · omega
   have hb2' : b2.toNat + c2.toNat = k.toNat := by
-    rw [← hb2, BitVec.toNat_sub]; omega
+    rw [← hb2, BitVec.toNat_sub]
+    omega
   have hb6_le : b6.toNat ≤ k.toNat := by
     by_cases hk0 : k.toNat = 0
     · have := u3.isLt; have := u4.isLt; have := u5.isLt; have := u6.isLt; omega
     · omega
   have hc7' : c7.toNat + b6.toNat = k.toNat := by
-    rw [← hc7, BitVec.toNat_sub]; omega
+    rw [← hc7, BitVec.toNat_sub]
+    omega
   exact foldAdd_nat_arith r0.isLt r1.isLt r2.isLt r3.isLt r4.isLt r5.isLt r6.isLt r7.isLt
     e0 e1 e2 e3 e4 e5 e6 e7 hb5k' hb2' hc7'
 
@@ -467,123 +509,78 @@ theorem foldAdd_reach {d : MachineData 32} {out retPc u0 u1 u2 u3 u4 u5 u6 u7 k 
   generalize hb6 : (if u6.ult b5k then 1#32 else 0#32) = b6
   generalize hc7 : k - b6 = c7
   generalize hr7 : u7 + c7 = r7
-  have hfit : ∀ ws : List (BitVec 32), ws.length = 8 → 4 * ws.length ≤ 2 ^ 32 := fun _ h => by omega
   let reg0 := d.regs.set .x8 r0
-  have a0 := C0Reach.step_aluList (d := d) (i := 0x150 / 2) (regs' := reg0)
-    (ops := [(2, .ADD .x8 .x8 .x15)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg0, hs0, ha5, hr0])
-  have ⟨hm0, sw0⟩ := C0Reach.step_sw_words
-    (d := { d with regs := reg0 }) (rs2 := .x8) (rs1 := .x10) (imm := 0) (sz := 2)
-    (c0_fetch_at (pc := 0x152) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    hmem (k := 0) (by omega) (hfit _ hold) hal (by simp [reg0, ha0])
+  have a0 := alu_at (d := d) (regs' := reg0) (0x150 / 2) [(2, .ADD .x8 .x8 .x15)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg0, hs0, ha5, hr0])
+  have ⟨hm0, sw0⟩ := sw_limb (d := { d with regs := reg0 }) 0x152 2 0 .x8 r0 hmem hold hal
+    (by simp [reg0]) (by simp [reg0, ha0])
   let dm0 := Mem.storeInt d.dmem (out + BitVec.ofNat 32 (4 * 0)) 4 r0.toInt
   let w0s := old.set 0 r0
-  have hreg0_x8 : reg0.get .x8 = r0 := by simp [reg0]
   let reg1 := (reg0.set .x14 c0).set .x9 r1
-  have a1 := C0Reach.step_aluList (d := { d with regs := reg0, dmem := dm0 }) (i := 0x154 / 2)
-    (regs' := reg1) (ops := [(4, .SLTU .x14 .x8 .x15), (2, .ADD .x9 .x9 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg1, reg0, hs1, ha5, hc0, hr1])
-  have ⟨hm1, sw1⟩ := C0Reach.step_sw_words (d := { d with regs := reg1, dmem := dm0 })
-    (rs2 := .x9) (rs1 := .x10) (imm := 4) (sz := 2) (ws := w0s) (R := R)
-    (c0_fetch_at (pc := 0x15a) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg0_x8] using hm0) (k := 1) (by simp [w0s, hold])
-    (hfit _ (by simp [w0s, hold])) hal (by simp [reg1, reg0, ha0])
+  have a1 := alu_at (d := { d with regs := reg0, dmem := dm0 }) (regs' := reg1) (0x154 / 2)
+    [(4, .SLTU .x14 .x8 .x15), (2, .ADD .x9 .x9 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg1, reg0, hs1, ha5, hc0, hr1])
+  have ⟨hm1, sw1⟩ := sw_limb (d := { d with regs := reg1, dmem := dm0 }) 0x15a 2 1 .x9 r1 hm0
+    (by simp [hold]) hal (by simp [reg1]) (by simp [reg1, reg0, ha0])
   let dm1 := Mem.storeInt dm0 (out + BitVec.ofNat 32 (4 * 1)) 4 r1.toInt
   let w1s := w0s.set 1 r1
-  have hreg1_x9 : reg1.get .x9 = r1 := by simp [reg1]
   let reg2 := (((reg1.set .x14 c1).set .x3 r2).set .x14 c2).set .x14 b2
-  have a2 := C0Reach.step_aluList (d := { d with regs := reg1, dmem := dm1 }) (i := 0x15c / 2)
-    (regs' := reg2)
-    (ops := [(4, .SLTU .x14 .x9 .x14), (4, .ADD .x3 .x3 .x14),
-             (4, .SLTU .x14 .x3 .x14), (4, .SUB .x14 .x15 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg2, reg1, reg0, hgp, ha5, hc1, hr2, hc2, hb2])
-  have ⟨hm2, sw2⟩ := C0Reach.step_sw_words (d := { d with regs := reg2, dmem := dm1 })
-    (rs2 := .x3) (rs1 := .x10) (imm := 8) (sz := 4) (ws := w1s) (R := R)
-    (c0_fetch_at (pc := 0x16c) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg1_x9] using hm1) (k := 2) (by simp [w1s, w0s, hold])
-    (hfit _ (by simp [w1s, w0s, hold])) hal (by simp [reg2, reg1, reg0, ha0])
+  have a2 := alu_at (d := { d with regs := reg1, dmem := dm1 }) (regs' := reg2) (0x15c / 2)
+    [(4, .SLTU .x14 .x9 .x14), (4, .ADD .x3 .x3 .x14),
+     (4, .SLTU .x14 .x3 .x14), (4, .SUB .x14 .x15 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg2, reg1, reg0, hgp, ha5, hc1, hr2, hc2, hb2])
+  have ⟨hm2, sw2⟩ := sw_limb (d := { d with regs := reg2, dmem := dm1 }) 0x16c 4 2 .x3 r2 hm1
+    (by simp [hold]) hal (by simp [reg2]) (by simp [reg2, reg1, reg0, ha0])
   let dm2 := Mem.storeInt dm1 (out + BitVec.ofNat 32 (4 * 2)) 4 r2.toInt
   let w2s := w1s.set 2 r2
-  have hreg2_x3 : reg2.get .x3 = r2 := by simp [reg2]
   let reg3 := (reg2.set .x13 r3).set .x14 b3
-  have a3 := C0Reach.step_aluList (d := { d with regs := reg2, dmem := dm2 }) (i := 0x170 / 2)
-    (regs' := reg3) (ops := [(4, .SUB .x13 .x4 .x14), (4, .SLTU .x14 .x4 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg3, reg2, reg1, reg0, htp, hr3, hb3])
-  have ⟨hm3, sw3⟩ := C0Reach.step_sw_words (d := { d with regs := reg3, dmem := dm2 })
-    (rs2 := .x13) (rs1 := .x10) (imm := 12) (sz := 4) (ws := w2s) (R := R)
-    (c0_fetch_at (pc := 0x178) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg2_x3] using hm2) (k := 3) (by simp [w2s, w1s, w0s, hold])
-    (hfit _ (by simp [w2s, w1s, w0s, hold])) hal (by simp [reg3, reg2, reg1, reg0, ha0])
+  have a3 := alu_at (d := { d with regs := reg2, dmem := dm2 }) (regs' := reg3) (0x170 / 2)
+    [(4, .SUB .x13 .x4 .x14), (4, .SLTU .x14 .x4 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg3, reg2, reg1, reg0, htp, hr3, hb3])
+  have ⟨hm3, sw3⟩ := sw_limb (d := { d with regs := reg3, dmem := dm2 }) 0x178 4 3 .x13 r3 hm2
+    (by simp [hold]) hal (by simp [reg3]) (by simp [reg3, reg2, reg1, reg0, ha0])
   let dm3 := Mem.storeInt dm2 (out + BitVec.ofNat 32 (4 * 3)) 4 r3.toInt
   let w3s := w2s.set 3 r3
-  have hreg3_x13 : reg3.get .x13 = r3 := by simp [reg3]
   let reg4 := (reg3.set .x13 r4).set .x14 b4
-  have a4 := C0Reach.step_aluList (d := { d with regs := reg3, dmem := dm3 }) (i := 0x17c / 2)
-    (regs' := reg4) (ops := [(4, .SUB .x13 .x26 .x14), (4, .SLTU .x14 .x26 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg4, reg3, reg2, reg1, reg0, hx26, hr4, hb4])
-  have ⟨hm4, sw4⟩ := C0Reach.step_sw_words (d := { d with regs := reg4, dmem := dm3 })
-    (rs2 := .x13) (rs1 := .x10) (imm := 16) (sz := 4) (ws := w3s) (R := R)
-    (c0_fetch_at (pc := 0x184) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg3_x13] using hm3) (k := 4) (by simp [w3s, w2s, w1s, w0s, hold])
-    (hfit _ (by simp [w3s, w2s, w1s, w0s, hold])) hal
+  have a4 := alu_at (d := { d with regs := reg3, dmem := dm3 }) (regs' := reg4) (0x17c / 2)
+    [(4, .SUB .x13 .x26 .x14), (4, .SLTU .x14 .x26 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg4, reg3, reg2, reg1, reg0, hx26, hr4, hb4])
+  have ⟨hm4, sw4⟩ := sw_limb (d := { d with regs := reg4, dmem := dm3 }) 0x184 4 4 .x13 r4 hm3
+    (by simp [hold]) hal (by simp [reg4])
     (by simp [reg4, reg3, reg2, reg1, reg0, ha0])
   let dm4 := Mem.storeInt dm3 (out + BitVec.ofNat 32 (4 * 4)) 4 r4.toInt
   let w4s := w3s.set 4 r4
-  have hreg4_x13 : reg4.get .x13 = r4 := by simp [reg4]
   let reg5 := (reg4.set .x13 r5).set .x14 b5
-  have a5 := C0Reach.step_aluList (d := { d with regs := reg4, dmem := dm4 }) (i := 0x188 / 2)
-    (regs' := reg5) (ops := [(4, .SUB .x13 .x27 .x14), (4, .SLTU .x14 .x27 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg5, reg4, reg3, reg2, reg1, reg0, hx27, hr5, hb5])
-  have ⟨hm5, sw5⟩ := C0Reach.step_sw_words (d := { d with regs := reg5, dmem := dm4 })
-    (rs2 := .x13) (rs1 := .x10) (imm := 20) (sz := 2) (ws := w4s) (R := R)
-    (c0_fetch_at (pc := 0x190) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg4_x13] using hm4) (k := 5) (by simp [w4s, w3s, w2s, w1s, w0s, hold])
-    (hfit _ (by simp [w4s, w3s, w2s, w1s, w0s, hold])) hal
+  have a5 := alu_at (d := { d with regs := reg4, dmem := dm4 }) (regs' := reg5) (0x188 / 2)
+    [(4, .SUB .x13 .x27 .x14), (4, .SLTU .x14 .x27 .x14)]
+    (hev := by
+      simp [c0EvalAluList, c0EvalAluOp, reg5, reg4, reg3, reg2, reg1, reg0, hx27, hr5, hb5])
+  have ⟨hm5, sw5⟩ := sw_limb (d := { d with regs := reg5, dmem := dm4 }) 0x190 2 5 .x13 r5 hm4
+    (by simp [hold]) hal (by simp [reg5])
     (by simp [reg5, reg4, reg3, reg2, reg1, reg0, ha0])
   let dm5 := Mem.storeInt dm4 (out + BitVec.ofNat 32 (4 * 5)) 4 r5.toInt
   let w5s := w4s.set 5 r5
-  have hreg5_x13 : reg5.get .x13 = r5 := by simp [reg5]
   let reg6 := ((reg5.set .x14 b5k).set .x13 r6).set .x14 b6
-  have a6 := C0Reach.step_aluList (d := { d with regs := reg5, dmem := dm5 }) (i := 0x192 / 2)
-    (regs' := reg6)
-    (ops := [(2, .ADD .x14 .x14 .x15), (4, .SUB .x13 .x11 .x14), (4, .SLTU .x14 .x11 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg6, reg5, reg4, reg3, reg2, reg1, reg0,
+  have a6 := alu_at (d := { d with regs := reg5, dmem := dm5 }) (regs' := reg6) (0x192 / 2)
+    [(2, .ADD .x14 .x14 .x15), (4, .SUB .x13 .x11 .x14), (4, .SLTU .x14 .x11 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg6, reg5, reg4, reg3, reg2, reg1, reg0,
       ha1, ha5, hb5k, hr6, hb6])
-  have ⟨hm6, sw6⟩ := C0Reach.step_sw_words (d := { d with regs := reg6, dmem := dm5 })
-    (rs2 := .x13) (rs1 := .x10) (imm := 24) (sz := 4) (ws := w5s) (R := R)
-    (c0_fetch_at (pc := 0x19c) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg5_x13] using hm5) (k := 6)
-    (by simp [w5s, w4s, w3s, w2s, w1s, w0s, hold])
-    (hfit _ (by simp [w5s, w4s, w3s, w2s, w1s, w0s, hold])) hal
+  have ⟨hm6, sw6⟩ := sw_limb (d := { d with regs := reg6, dmem := dm5 }) 0x19c 4 6 .x13 r6 hm5
+    (by simp [hold]) hal (by simp [reg6])
     (by simp [reg6, reg5, reg4, reg3, reg2, reg1, reg0, ha0])
   let dm6 := Mem.storeInt dm5 (out + BitVec.ofNat 32 (4 * 6)) 4 r6.toInt
   let w6s := w5s.set 6 r6
-  have hreg6_x13 : reg6.get .x13 = r6 := by simp [reg6]
   let reg7 := (reg6.set .x15 c7).set .x12 r7
-  have a7 := C0Reach.step_aluList (d := { d with regs := reg6, dmem := dm6 }) (i := 0x1a0 / 2)
-    (regs' := reg7) (ops := [(4, .SUB .x15 .x15 .x14), (2, .ADD .x12 .x12 .x15)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0,
+  have a7 := alu_at (d := { d with regs := reg6, dmem := dm6 }) (regs' := reg7) (0x1a0 / 2)
+    [(4, .SUB .x15 .x15 .x14), (2, .ADD .x12 .x12 .x15)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0,
       ha2, ha5, hc7, hr7])
-  have ⟨hm7, sw7⟩ := C0Reach.step_sw_words (d := { d with regs := reg7, dmem := dm6 })
-    (rs2 := .x12) (rs1 := .x10) (imm := 28) (sz := 2) (ws := w6s) (R := R)
-    (c0_fetch_at (pc := 0x1a6) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg6_x13] using hm6) (k := 7)
-    (by simp [w6s, w5s, w4s, w3s, w2s, w1s, w0s, hold])
-    (hfit _ (by simp [w6s, w5s, w4s, w3s, w2s, w1s, w0s, hold])) hal
+  have ⟨hm7, sw7⟩ := sw_limb (d := { d with regs := reg7, dmem := dm6 }) 0x1a6 2 7 .x12 r7 hm6
+    (by simp [hold]) hal (by simp [reg7])
     (by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0, ha0])
   let dm7 := Mem.storeInt dm6 (out + BitVec.ofNat 32 (4 * 7)) 4 r7.toInt
-  have hreg7_x12 : reg7.get .x12 = r7 := by simp [reg7]
   have sret := C0Reach.step_jalr (d := { d with regs := reg7, dmem := dm7 })
-    (rd := .x0) (rs1 := .x1) (imm := 0) (sz := 4)
-    (c0_fetch_at (pc := 0x1a8) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+    (fd_at 0x1a8 4 ⟨.JALR .x0 .x1 (.int64 0)⟩)
   have hlist : w6s.set 7 r7 = [r0, r1, r2, r3, r4, r5, r6, r7] := by
     rcases old with _ | ⟨o0, _ | ⟨o1, _ | ⟨o2, _ | ⟨o3,
       _ | ⟨o4, _ | ⟨o5, _ | ⟨o6, _ | ⟨o7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩
@@ -592,28 +589,18 @@ theorem foldAdd_reach {d : MachineData 32} {out retPc u0 u1 u2 u3 u4 u5 u6 u7 k 
   have hra7 : reg7.get .x1 = retPc := by
     simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0, hra]
   have hretEq := bv32_jalr_even_self retPc hret
-  refine ⟨dm7, reg7, ?_, by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0, ha0], hra7,
+  refine ⟨dm7, reg7, hlist ▸ hm7,
+    by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0, ha0], hra7,
     by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0],
     by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0],
     by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0],
     by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0], ?_⟩
-  · simpa only [hreg7_x12, hlist] using hm7
-  · rw [hreg0_x8] at sw0
-    rw [hreg1_x9] at sw1
-    rw [hreg2_x3] at sw2
-    rw [hreg3_x13] at sw3
-    rw [hreg4_x13] at sw4
-    rw [hreg5_x13] at sw5
-    rw [hreg6_x13] at sw6
-    rw [hreg7_x12] at sw7
-    have hall := a0.trans (sw0.trans (a1.trans (sw1.trans (a2.trans (sw2.trans (a3.trans
-      (sw3.trans (a4.trans (sw4.trans (a5.trans (sw5.trans (a6.trans (sw6.trans
-      (a7.trans (sw7.trans sret)))))))))))))))
-    refine hall.cast ?_ ?_
-    · simp only [hra7, hretEq, RegFile.set_x0]
-    · simp only [foldAddLeak, c0AluListLeak, hra7, hretEq, List.cons_append, List.nil_append,
-        show out + BitVec.ofNat 32 (4 * 0) = out by simp]
-      rfl
+  have hall := a0 ▸₁ sw0 ▸₁ a1 ▸₁ sw1 ▸₁ a2 ▸₁ sw2 ▸₁ a3 ▸₁ sw3 ▸₁ a4 ▸₁ sw4 ▸₁ a5 ▸₁ sw5 ▸₁
+    a6 ▸₁ sw6 ▸₁ a7 ▸₁ sw7 ▸₁ sret
+  refine hall.cast (by simp only [hra7, hretEq, RegFile.set_x0]) ?_
+  simp only [foldAddLeak, c0AluListLeak, hra7, hretEq, List.cons_append, List.nil_append,
+    show out + BitVec.ofNat 32 (4 * 0) = out by simp]
+  rfl
 
 /-- Pure 8-limb output of `.Llazy_fold_sub_reg` (`u - k * p256Delta mod 2^256`). -/
 def foldSubLimbs (u0 u1 u2 u3 u4 u5 u6 u7 k : BitVec 32) : List (BitVec 32) :=
@@ -655,7 +642,8 @@ private theorem foldSub_nat_arith
   have hdelta : (p256Delta : Int) = 2 ^ 224 - 2 ^ 192 - 2 ^ 96 + 1 := by decide
   have hq : ∃ q : Nat, r7 + q * 2 ^ 32 = u7 + a6 + 2 ^ 32 - k :=
     ⟨(u7 + a6 + 2 ^ 32 - k) / 2 ^ 32, by
-      rw [e7, Nat.add_comm, Nat.mul_comm]; exact Nat.div_add_mod _ _⟩
+      rw [e7, Nat.add_comm, Nat.mul_comm]
+      exact Nat.div_add_mod _ _⟩
   rcases hq with ⟨q, hq⟩
   have hsumI : (r0 : Int) + 2 ^ 32 * r1 + 2 ^ 64 * r2 + 2 ^ 96 * r3 +
       2 ^ 128 * r4 + 2 ^ 160 * r5 + 2 ^ 192 * r6 + 2 ^ 224 * r7 + (q + 3) * 2 ^ 256 =
@@ -717,19 +705,26 @@ theorem foldSubLimbs_eval8 (u0 u1 u2 u3 u4 u5 u6 u7 k : BitVec 32) (hk : k.toNat
   generalize hd7 : a6 - k = d7
   generalize hr7 : u7 + d7 = r7
   have e0 : r0.toNat + k.toNat = u0.toNat + b0.toNat * 2 ^ 32 := by
-    rw [← hb0, bv32_ult_toNat, ← hr0]; exact bv32_sub_borrow u0 k
+    rw [← hb0, bv32_ult_toNat, ← hr0]
+    exact bv32_sub_borrow u0 k
   have e1 : r1.toNat + b0.toNat = u1.toNat + b1.toNat * 2 ^ 32 := by
-    rw [← hb1, bv32_ult_toNat, ← hr1]; exact bv32_sub_borrow u1 b0
+    rw [← hb1, bv32_ult_toNat, ← hr1]
+    exact bv32_sub_borrow u1 b0
   have e2 : r2.toNat + b1.toNat = u2.toNat + b2.toNat * 2 ^ 32 := by
-    rw [← hb2, bv32_ult_toNat, ← hr2]; exact bv32_sub_borrow u2 b1
+    rw [← hb2, bv32_ult_toNat, ← hr2]
+    exact bv32_sub_borrow u2 b1
   have e3 : r3.toNat + a3.toNat * 2 ^ 32 = u3.toNat + a2.toNat := by
-    rw [← ha3, bv32_ult_toNat, ← hr3]; exact bv32_add_carry u3 a2
+    rw [← ha3, bv32_ult_toNat, ← hr3]
+    exact bv32_add_carry u3 a2
   have e4 : r4.toNat + a4.toNat * 2 ^ 32 = u4.toNat + a3.toNat := by
-    rw [← ha4, bv32_ult_toNat, ← hr4]; exact bv32_add_carry u4 a3
+    rw [← ha4, bv32_ult_toNat, ← hr4]
+    exact bv32_add_carry u4 a3
   have e5 : r5.toNat + a5.toNat * 2 ^ 32 = u5.toNat + a4.toNat := by
-    rw [← ha5, bv32_ult_toNat, ← hr5]; exact bv32_add_carry u5 a4
+    rw [← ha5, bv32_ult_toNat, ← hr5]
+    exact bv32_add_carry u5 a4
   have e6 : r6.toNat + a6.toNat * 2 ^ 32 = u6.toNat + a5k.toNat := by
-    rw [← ha6, bv32_ult_toNat, ← hr6]; exact bv32_add_carry u6 a5k
+    rw [← ha6, bv32_ult_toNat, ← hr6]
+    exact bv32_add_carry u6 a5k
   have hb0' : b0.toNat ≤ 1 := by rw [← hb0, bv32_ult_toNat]; split <;> omega
   have hb1' : b1.toNat ≤ 1 := by rw [← hb1, bv32_ult_toNat]; split <;> omega
   have hb2' : b2.toNat ≤ 1 := by rw [← hb2, bv32_ult_toNat]; split <;> omega
@@ -805,122 +800,78 @@ theorem foldSub_reach {d : MachineData 32} {out retPc u0 u1 u2 u3 u4 u5 u6 u7 k 
   generalize ha6v : (if r6.ult a5k then 1#32 else 0#32) = a6v
   generalize hd7 : a6v - k = d7
   generalize hr7 : u7 + d7 = r7
-  have hfit : ∀ ws : List (BitVec 32), ws.length = 8 → 4 * ws.length ≤ 2 ^ 32 := fun _ h => by omega
   let reg0 := (d.regs.set .x14 b0).set .x8 r0
-  have a0 := C0Reach.step_aluList (d := d) (i := 0x08 / 2) (regs' := reg0)
-    (ops := [(4, .SLTU .x14 .x8 .x15), (2, .SUB .x8 .x8 .x15)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg0, hs0, ha5, hb0, hr0])
-  have ⟨hm0, sw0⟩ := C0Reach.step_sw_words (d := { d with regs := reg0 })
-    (rs2 := .x8) (rs1 := .x10) (imm := 0) (sz := 2)
-    (c0_fetch_at (pc := 0x0e) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    hmem (k := 0) (by omega) (hfit _ hold) hal (by simp [reg0, ha0])
+  have a0 := alu_at (d := d) (regs' := reg0) (0x08 / 2)
+    [(4, .SLTU .x14 .x8 .x15), (2, .SUB .x8 .x8 .x15)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg0, hs0, ha5, hb0, hr0])
+  have ⟨hm0, sw0⟩ := sw_limb (d := { d with regs := reg0 }) 0x0e 2 0 .x8 r0 hmem hold hal
+    (by simp [reg0]) (by simp [reg0, ha0])
   let dm0 := Mem.storeInt d.dmem (out + BitVec.ofNat 32 (4 * 0)) 4 r0.toInt
   let w0s := old.set 0 r0
-  have hreg0_x8 : reg0.get .x8 = r0 := by simp [reg0]
   let reg1 := (reg0.set .x13 b1).set .x9 r1
-  have a1 := C0Reach.step_aluList (d := { d with regs := reg0, dmem := dm0 }) (i := 0x10 / 2)
-    (regs' := reg1) (ops := [(4, .SLTU .x13 .x9 .x14), (2, .SUB .x9 .x9 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg1, reg0, hs1, hb1, hr1])
-  have ⟨hm1, sw1⟩ := C0Reach.step_sw_words (d := { d with regs := reg1, dmem := dm0 })
-    (rs2 := .x9) (rs1 := .x10) (imm := 4) (sz := 2) (ws := w0s) (R := R)
-    (c0_fetch_at (pc := 0x16) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg0_x8] using hm0) (k := 1) (by simp [w0s, hold])
-    (hfit _ (by simp [w0s, hold])) hal (by simp [reg1, reg0, ha0])
+  have a1 := alu_at (d := { d with regs := reg0, dmem := dm0 }) (regs' := reg1) (0x10 / 2)
+    [(4, .SLTU .x13 .x9 .x14), (2, .SUB .x9 .x9 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg1, reg0, hs1, hb1, hr1])
+  have ⟨hm1, sw1⟩ := sw_limb (d := { d with regs := reg1, dmem := dm0 }) 0x16 2 1 .x9 r1 hm0
+    (by simp [hold]) hal (by simp [reg1]) (by simp [reg1, reg0, ha0])
   let dm1 := Mem.storeInt dm0 (out + BitVec.ofNat 32 (4 * 1)) 4 r1.toInt
   let w1s := w0s.set 1 r1
-  have hreg1_x9 : reg1.get .x9 = r1 := by simp [reg1]
   let reg2 := ((reg1.set .x14 b2).set .x3 r2).set .x14 a2v
-  have a2 := C0Reach.step_aluList (d := { d with regs := reg1, dmem := dm1 }) (i := 0x18 / 2)
-    (regs' := reg2)
-    (ops := [(4, .SLTU .x14 .x3 .x13), (4, .SUB .x3 .x3 .x13), (4, .SUB .x14 .x15 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg2, reg1, reg0, hgp, ha5, hb2, hr2, ha2v])
-  have ⟨hm2, sw2⟩ := C0Reach.step_sw_words (d := { d with regs := reg2, dmem := dm1 })
-    (rs2 := .x3) (rs1 := .x10) (imm := 8) (sz := 4) (ws := w1s) (R := R)
-    (c0_fetch_at (pc := 0x24) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg1_x9] using hm1) (k := 2) (by simp [w1s, w0s, hold])
-    (hfit _ (by simp [w1s, w0s, hold])) hal (by simp [reg2, reg1, reg0, ha0])
+  have a2 := alu_at (d := { d with regs := reg1, dmem := dm1 }) (regs' := reg2) (0x18 / 2)
+    [(4, .SLTU .x14 .x3 .x13), (4, .SUB .x3 .x3 .x13), (4, .SUB .x14 .x15 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg2, reg1, reg0, hgp, ha5, hb2, hr2, ha2v])
+  have ⟨hm2, sw2⟩ := sw_limb (d := { d with regs := reg2, dmem := dm1 }) 0x24 4 2 .x3 r2 hm1
+    (by simp [hold]) hal (by simp [reg2]) (by simp [reg2, reg1, reg0, ha0])
   let dm2 := Mem.storeInt dm1 (out + BitVec.ofNat 32 (4 * 2)) 4 r2.toInt
   let w2s := w1s.set 2 r2
-  have hreg2_x3 : reg2.get .x3 = r2 := by simp [reg2]
   let reg3 := (reg2.set .x13 r3).set .x14 a3v
-  have a3 := C0Reach.step_aluList (d := { d with regs := reg2, dmem := dm2 }) (i := 0x28 / 2)
-    (regs' := reg3) (ops := [(4, .ADD .x13 .x4 .x14), (4, .SLTU .x14 .x13 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg3, reg2, reg1, reg0, htp, hr3, ha3v])
-  have ⟨hm3, sw3⟩ := C0Reach.step_sw_words (d := { d with regs := reg3, dmem := dm2 })
-    (rs2 := .x13) (rs1 := .x10) (imm := 12) (sz := 2) (ws := w2s) (R := R)
-    (c0_fetch_at (pc := 0x30) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg2_x3] using hm2) (k := 3) (by simp [w2s, w1s, w0s, hold])
-    (hfit _ (by simp [w2s, w1s, w0s, hold])) hal (by simp [reg3, reg2, reg1, reg0, ha0])
+  have a3 := alu_at (d := { d with regs := reg2, dmem := dm2 }) (regs' := reg3) (0x28 / 2)
+    [(4, .ADD .x13 .x4 .x14), (4, .SLTU .x14 .x13 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg3, reg2, reg1, reg0, htp, hr3, ha3v])
+  have ⟨hm3, sw3⟩ := sw_limb (d := { d with regs := reg3, dmem := dm2 }) 0x30 2 3 .x13 r3 hm2
+    (by simp [hold]) hal (by simp [reg3]) (by simp [reg3, reg2, reg1, reg0, ha0])
   let dm3 := Mem.storeInt dm2 (out + BitVec.ofNat 32 (4 * 3)) 4 r3.toInt
   let w3s := w2s.set 3 r3
-  have hreg3_x13 : reg3.get .x13 = r3 := by simp [reg3]
   let reg4 := (reg3.set .x13 r4).set .x14 a4v
-  have a4 := C0Reach.step_aluList (d := { d with regs := reg3, dmem := dm3 }) (i := 0x32 / 2)
-    (regs' := reg4) (ops := [(4, .ADD .x13 .x26 .x14), (4, .SLTU .x14 .x13 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg4, reg3, reg2, reg1, reg0, hx26, hr4, ha4v])
-  have ⟨hm4, sw4⟩ := C0Reach.step_sw_words (d := { d with regs := reg4, dmem := dm3 })
-    (rs2 := .x13) (rs1 := .x10) (imm := 16) (sz := 2) (ws := w3s) (R := R)
-    (c0_fetch_at (pc := 0x3a) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg3_x13] using hm3) (k := 4) (by simp [w3s, w2s, w1s, w0s, hold])
-    (hfit _ (by simp [w3s, w2s, w1s, w0s, hold])) hal
+  have a4 := alu_at (d := { d with regs := reg3, dmem := dm3 }) (regs' := reg4) (0x32 / 2)
+    [(4, .ADD .x13 .x26 .x14), (4, .SLTU .x14 .x13 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg4, reg3, reg2, reg1, reg0, hx26, hr4, ha4v])
+  have ⟨hm4, sw4⟩ := sw_limb (d := { d with regs := reg4, dmem := dm3 }) 0x3a 2 4 .x13 r4 hm3
+    (by simp [hold]) hal (by simp [reg4])
     (by simp [reg4, reg3, reg2, reg1, reg0, ha0])
   let dm4 := Mem.storeInt dm3 (out + BitVec.ofNat 32 (4 * 4)) 4 r4.toInt
   let w4s := w3s.set 4 r4
-  have hreg4_x13 : reg4.get .x13 = r4 := by simp [reg4]
   let reg5 := (reg4.set .x13 r5).set .x14 a5v
-  have a5 := C0Reach.step_aluList (d := { d with regs := reg4, dmem := dm4 }) (i := 0x3c / 2)
-    (regs' := reg5) (ops := [(4, .ADD .x13 .x27 .x14), (4, .SLTU .x14 .x13 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg5, reg4, reg3, reg2, reg1, reg0, hx27, hr5, ha5v])
-  have ⟨hm5, sw5⟩ := C0Reach.step_sw_words (d := { d with regs := reg5, dmem := dm4 })
-    (rs2 := .x13) (rs1 := .x10) (imm := 20) (sz := 2) (ws := w4s) (R := R)
-    (c0_fetch_at (pc := 0x44) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg4_x13] using hm4) (k := 5) (by simp [w4s, w3s, w2s, w1s, w0s, hold])
-    (hfit _ (by simp [w4s, w3s, w2s, w1s, w0s, hold])) hal
+  have a5 := alu_at (d := { d with regs := reg4, dmem := dm4 }) (regs' := reg5) (0x3c / 2)
+    [(4, .ADD .x13 .x27 .x14), (4, .SLTU .x14 .x13 .x14)]
+    (hev := by
+      simp [c0EvalAluList, c0EvalAluOp, reg5, reg4, reg3, reg2, reg1, reg0, hx27, hr5, ha5v])
+  have ⟨hm5, sw5⟩ := sw_limb (d := { d with regs := reg5, dmem := dm4 }) 0x44 2 5 .x13 r5 hm4
+    (by simp [hold]) hal (by simp [reg5])
     (by simp [reg5, reg4, reg3, reg2, reg1, reg0, ha0])
   let dm5 := Mem.storeInt dm4 (out + BitVec.ofNat 32 (4 * 5)) 4 r5.toInt
   let w5s := w4s.set 5 r5
-  have hreg5_x13 : reg5.get .x13 = r5 := by simp [reg5]
   let reg6 := ((reg5.set .x14 a5k).set .x13 r6).set .x14 a6v
-  have a6 := C0Reach.step_aluList (d := { d with regs := reg5, dmem := dm5 }) (i := 0x46 / 2)
-    (regs' := reg6)
-    (ops := [(2, .ADD .x14 .x14 .x15), (4, .ADD .x13 .x11 .x14), (4, .SLTU .x14 .x13 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg6, reg5, reg4, reg3, reg2, reg1, reg0,
+  have a6 := alu_at (d := { d with regs := reg5, dmem := dm5 }) (regs' := reg6) (0x46 / 2)
+    [(2, .ADD .x14 .x14 .x15), (4, .ADD .x13 .x11 .x14), (4, .SLTU .x14 .x13 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg6, reg5, reg4, reg3, reg2, reg1, reg0,
       ha1, ha5, ha5k, hr6, ha6v])
-  have ⟨hm6, sw6⟩ := C0Reach.step_sw_words (d := { d with regs := reg6, dmem := dm5 })
-    (rs2 := .x13) (rs1 := .x10) (imm := 24) (sz := 2) (ws := w5s) (R := R)
-    (c0_fetch_at (pc := 0x50) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg5_x13] using hm5) (k := 6)
-    (by simp [w5s, w4s, w3s, w2s, w1s, w0s, hold])
-    (hfit _ (by simp [w5s, w4s, w3s, w2s, w1s, w0s, hold])) hal
+  have ⟨hm6, sw6⟩ := sw_limb (d := { d with regs := reg6, dmem := dm5 }) 0x50 2 6 .x13 r6 hm5
+    (by simp [hold]) hal (by simp [reg6])
     (by simp [reg6, reg5, reg4, reg3, reg2, reg1, reg0, ha0])
   let dm6 := Mem.storeInt dm5 (out + BitVec.ofNat 32 (4 * 6)) 4 r6.toInt
   let w6s := w5s.set 6 r6
-  have hreg6_x13 : reg6.get .x13 = r6 := by simp [reg6]
   let reg7 := (reg6.set .x14 d7).set .x12 r7
-  have a7 := C0Reach.step_aluList (d := { d with regs := reg6, dmem := dm6 }) (i := 0x52 / 2)
-    (regs' := reg7) (ops := [(2, .SUB .x14 .x14 .x15), (2, .ADD .x12 .x12 .x14)])
-    (by rw [c0TextHws_length]; decide) (by decide +kernel)
-    (by simp [c0EvalAluList, c0EvalAluOp, reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0,
+  have a7 := alu_at (d := { d with regs := reg6, dmem := dm6 }) (regs' := reg7) (0x52 / 2)
+    [(2, .SUB .x14 .x14 .x15), (2, .ADD .x12 .x12 .x14)]
+    (hev := by simp [c0EvalAluList, c0EvalAluOp, reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0,
       ha2, ha5, hd7, hr7])
-  have ⟨hm7, sw7⟩ := C0Reach.step_sw_words (d := { d with regs := reg7, dmem := dm6 })
-    (rs2 := .x12) (rs1 := .x10) (imm := 28) (sz := 2) (ws := w6s) (R := R)
-    (c0_fetch_at (pc := 0x56) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by simpa only [hreg6_x13] using hm6) (k := 7)
-    (by simp [w6s, w5s, w4s, w3s, w2s, w1s, w0s, hold])
-    (hfit _ (by simp [w6s, w5s, w4s, w3s, w2s, w1s, w0s, hold])) hal
+  have ⟨hm7, sw7⟩ := sw_limb (d := { d with regs := reg7, dmem := dm6 }) 0x56 2 7 .x12 r7 hm6
+    (by simp [hold]) hal (by simp [reg7])
     (by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0, ha0])
   let dm7 := Mem.storeInt dm6 (out + BitVec.ofNat 32 (4 * 7)) 4 r7.toInt
-  have hreg7_x12 : reg7.get .x12 = r7 := by simp [reg7]
   have sret := C0Reach.step_jalr (d := { d with regs := reg7, dmem := dm7 })
-    (rd := .x0) (rs1 := .x1) (imm := 0) (sz := 2)
-    (c0_fetch_at (pc := 0x58) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
+    (fd_at 0x58 2 ⟨.JALR .x0 .x1 (.int64 0)⟩)
   have hlist : w6s.set 7 r7 = [r0, r1, r2, r3, r4, r5, r6, r7] := by
     rcases old with _ | ⟨o0, _ | ⟨o1, _ | ⟨o2, _ | ⟨o3,
       _ | ⟨o4, _ | ⟨o5, _ | ⟨o6, _ | ⟨o7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩
@@ -929,28 +880,18 @@ theorem foldSub_reach {d : MachineData 32} {out retPc u0 u1 u2 u3 u4 u5 u6 u7 k 
   have hra7 : reg7.get .x1 = retPc := by
     simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0, hra]
   have hretEq := bv32_jalr_even_self retPc hret
-  refine ⟨dm7, reg7, ?_, by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0, ha0], hra7,
+  refine ⟨dm7, reg7, hlist ▸ hm7,
+    by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0, ha0], hra7,
     by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0],
     by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0],
     by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0],
     by simp [reg7, reg6, reg5, reg4, reg3, reg2, reg1, reg0], ?_⟩
-  · simpa only [hreg7_x12, hlist] using hm7
-  · rw [hreg0_x8] at sw0
-    rw [hreg1_x9] at sw1
-    rw [hreg2_x3] at sw2
-    rw [hreg3_x13] at sw3
-    rw [hreg4_x13] at sw4
-    rw [hreg5_x13] at sw5
-    rw [hreg6_x13] at sw6
-    rw [hreg7_x12] at sw7
-    have hall := a0.trans (sw0.trans (a1.trans (sw1.trans (a2.trans (sw2.trans (a3.trans
-      (sw3.trans (a4.trans (sw4.trans (a5.trans (sw5.trans (a6.trans (sw6.trans
-      (a7.trans (sw7.trans sret)))))))))))))))
-    refine hall.cast ?_ ?_
-    · simp only [hra7, hretEq, RegFile.set_x0]
-    · simp only [foldSubLeak, c0AluListLeak, hra7, hretEq, List.cons_append, List.nil_append,
-        show out + BitVec.ofNat 32 (4 * 0) = out by simp]
-      rfl
+  have hall := a0 ▸₁ sw0 ▸₁ a1 ▸₁ sw1 ▸₁ a2 ▸₁ sw2 ▸₁ a3 ▸₁ sw3 ▸₁ a4 ▸₁ sw4 ▸₁ a5 ▸₁ sw5 ▸₁
+    a6 ▸₁ sw6 ▸₁ a7 ▸₁ sw7 ▸₁ sret
+  refine hall.cast (by simp only [hra7, hretEq, RegFile.set_x0]) ?_
+  simp only [foldSubLeak, c0AluListLeak, hra7, hretEq, List.cons_append, List.nil_append,
+    show out + BitVec.ofNat 32 (4 * 0) = out by simp]
+  rfl
 
 /-! ## 4. `fe_freeze` (`0x504..0x540` → `.Llazy_load8` + `.Llazy_fold_add_reg`) -/
 
@@ -1326,9 +1267,7 @@ theorem feFreeze_reach {d : MachineData 32} {out retPc : BitVec 32}
   rcases xs with _ | ⟨u0, _ | ⟨u1, _ | ⟨u2, _ | ⟨u3,
     _ | ⟨u4, _ | ⟨u5, _ | ⟨u6, _ | ⟨u7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩
   all_goals try simp at hxs
-  have s0 := C0Reach.step_jal (d := d) (rd := .x7) (imm := -1194) (sz := 4)
-    (c0_fetch_at (pc := 0x504) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by decide)
+  have s0 := C0Reach.step_jal (d := d) (fd_at 0x504 4 ⟨.JAL .x7 (.int64 (-1194))⟩) (by decide)
   have hm : HasWords32 d.dmem out [u0, u1, u2, u3, u4, u5, u6, u7] :=
     hasWords32_of_sep hmem (by simp)
   have s1 := lazyLoad8_reach (d := { d with regs := d.regs.set .x7 0x508#32 }) (retPc := 0x508#32)
@@ -1336,39 +1275,24 @@ theorem feFreeze_reach {d : MachineData 32} {out retPc : BitVec 32}
   obtain ⟨r1, hr1⟩ : ∃ r,
       (((((((((d.regs.set .x7 0x508#32).set .x8 u0).set .x9 u1).set .x3 u2).set
         .x4 u3).set .x13 u5).set .x27 u5).set .x26 u4).set .x11 u6).set .x12 u7 = r := ⟨_, rfl⟩
-  have hr1_a0 : r1.get .x10 = out := by rw [← hr1]; simp [ha0]
-  have hr1_ra : r1.get .x1 = retPc := by rw [← hr1]; simp [hra]
-  have hr1_sp : r1.get .x2 = d.regs.get .x2 := by rw [← hr1]; simp
-  have hr1_t0 : r1.get .x5 = d.regs.get .x5 := by rw [← hr1]; simp
-  have hr1_t1 : r1.get .x6 = d.regs.get .x6 := by rw [← hr1]; simp
-  have hr1_s0 : r1.get .x8 = u0 := by rw [← hr1]; simp
-  have hr1_s1 : r1.get .x9 = u1 := by rw [← hr1]; simp
-  have hr1_gp : r1.get .x3 = u2 := by rw [← hr1]; simp
-  have hr1_tp : r1.get .x4 = u3 := by rw [← hr1]; simp
-  have hr1_26 : r1.get .x26 = u4 := by rw [← hr1]; simp
-  have hr1_27 : r1.get .x27 = u5 := by rw [← hr1]; simp
-  have hr1_a1 : r1.get .x11 = u6 := by rw [← hr1]; simp
-  have hr1_a2 : r1.get .x12 = u7 := by rw [← hr1]; simp
-  obtain ⟨r2, hr2_eq, hr2_15, s2⟩ := feFreeze_alu_aux (d := d)
-    hr1_s0 hr1_s1 hr1_gp hr1_tp hr1_26 hr1_27 hr1_a1 hr1_a2
-  have s3 := C0Reach.step_jal (d := { d with regs := r2 }) (rd := .x0) (imm := -1006) (sz := 2)
-    (c0_fetch_at (pc := 0x53e) rfl (by rw [c0TextHws_length]; decide) (by decide +kernel))
-    (by decide)
+  obtain ⟨r2, hr2_eq, hr2_15, s2⟩ := feFreeze_alu_aux (d := d) (r1 := r1)
+    (u0 := u0) (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) (u5 := u5) (u6 := u6) (u7 := u7)
+    (by rw [← hr1]; simp) (by rw [← hr1]; simp) (by rw [← hr1]; simp) (by rw [← hr1]; simp)
+    (by rw [← hr1]; simp) (by rw [← hr1]; simp) (by rw [← hr1]; simp) (by rw [← hr1]; simp)
+  have hr2_k (r : Reg) (h13 : r ≠ .x13 := by decide) (h14 : r ≠ .x14 := by decide)
+      (h15 : r ≠ .x15 := by decide) : r2.get r = r1.get r := hr2_eq r h13 h14 h15
+  have s3 := C0Reach.step_jal (d := { d with regs := r2 })
+    (fd_at 0x53e 2 ⟨.JAL .x0 (.int64 (-1006))⟩) (by decide)
   obtain ⟨dm', r', hdm', hra0, hrra, hrsp, hrt0, hrt1, _, s4⟩ := foldAdd_reach
     (d := { d with regs := r2 }) (out := out) (retPc := retPc)
     (u0 := u0) (u1 := u1) (u2 := u2) (u3 := u3) (u4 := u4) (u5 := u5) (u6 := u6) (u7 := u7)
     (k := feFreezeBit u0 u1 u2 u3 u4 u5 u6 u7)
     (old := [u0, u1, u2, u3, u4, u5, u6, u7]) (R := R)
-    (by rw [hr2_eq .x10 (by decide) (by decide) (by decide), hr1_a0])
-    (by rw [hr2_eq .x1 (by decide) (by decide) (by decide), hr1_ra])
-    (by rw [hr2_eq .x8 (by decide) (by decide) (by decide), hr1_s0])
-    (by rw [hr2_eq .x9 (by decide) (by decide) (by decide), hr1_s1])
-    (by rw [hr2_eq .x3 (by decide) (by decide) (by decide), hr1_gp])
-    (by rw [hr2_eq .x4 (by decide) (by decide) (by decide), hr1_tp])
-    (by rw [hr2_eq .x26 (by decide) (by decide) (by decide), hr1_26])
-    (by rw [hr2_eq .x27 (by decide) (by decide) (by decide), hr1_27])
-    (by rw [hr2_eq .x11 (by decide) (by decide) (by decide), hr1_a1])
-    (by rw [hr2_eq .x12 (by decide) (by decide) (by decide), hr1_a2])
+    (by rw [hr2_k .x10, ← hr1]; simp [ha0]) (by rw [hr2_k .x1, ← hr1]; simp [hra])
+    (by rw [hr2_k .x8, ← hr1]; simp) (by rw [hr2_k .x9, ← hr1]; simp)
+    (by rw [hr2_k .x3, ← hr1]; simp) (by rw [hr2_k .x4, ← hr1]; simp)
+    (by rw [hr2_k .x26, ← hr1]; simp) (by rw [hr2_k .x27, ← hr1]; simp)
+    (by rw [hr2_k .x11, ← hr1]; simp) (by rw [hr2_k .x12, ← hr1]; simp)
     hr2_15 hal hret rfl hmem
   have hk_bit := feFreezeBit_spec u0 u1 u2 u3 u4 u5 u6 u7
   have heval : eval8 (foldAddLimbs u0 u1 u2 u3 u4 u5 u6 u7 (feFreezeBit u0 u1 u2 u3 u4 u5 u6 u7)) =
@@ -1377,9 +1301,8 @@ theorem feFreeze_reach {d : MachineData 32} {out retPc : BitVec 32}
     rfl
   refine ⟨foldAddLimbs u0 u1 u2 u3 u4 u5 u6 u7 (feFreezeBit u0 u1 u2 u3 u4 u5 u6 u7),
     dm', r', rfl, heval, hdm', hra0, hrra,
-    by rw [hrsp, hr2_eq .x2 (by decide) (by decide) (by decide), hr1_sp],
-    by rw [hrt0, hr2_eq .x5 (by decide) (by decide) (by decide), hr1_t0],
-    by rw [hrt1, hr2_eq .x6 (by decide) (by decide) (by decide), hr1_t1], ?_⟩
+    by rw [hrsp, hr2_k .x2, ← hr1]; simp, by rw [hrt0, hr2_k .x5, ← hr1]; simp,
+    by rw [hrt1, hr2_k .x6, ← hr1]; simp, ?_⟩
   have hpc0 : Int64.ofBitVec (((Int64.ofNat 0x504 + -1194).toBitVec.setWidth 32).zeroExtend 64) =
       Int64.ofNat 0x5a := by decide
   have hpc1 : Int64.ofBitVec ((0x508#32 : BitVec 32).zeroExtend 64) = Int64.ofNat 0x508 := by decide

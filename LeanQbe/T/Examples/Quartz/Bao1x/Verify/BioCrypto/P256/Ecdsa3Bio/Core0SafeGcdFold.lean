@@ -31,6 +31,13 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 
 @[expose] public section
 
+private theorem sgm_fd (k pc : Nat)
+    (hk : k < sgMacFoldBlock.length := by decide)
+    (hpc : 2 * (0x540 / 2) + blockOff sgMacFoldBlock k = pc := by decide)
+    (hfit : pc < 2 ^ 32 := by decide) :
+    fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) = some (sgMacFoldBlock[k]'hk) :=
+  c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 hk hpc hfit
+
 private theorem sgFoldPass_calls123 {d : MachineData 32}
     {out w0 w1 w2 w3 w4 w5 w6 w7 c0 negC negCSgn : BitVec 32} {R : Mem 32 → Prop}
     (hal : out.toNat % 4 = 0)
@@ -56,21 +63,17 @@ private theorem sgFoldPass_calls123 {d : MachineData 32}
   obtain ⟨p3, hp3⟩ : ∃ p, sgAddTermStep w3 p2.2 negC negCSgn = p := ⟨_, rfl⟩
   obtain ⟨p4, hp4⟩ : ∃ p, sgPropStep w4 p3.2 = p := ⟨_, rfl⟩
   obtain ⟨p5, hp5⟩ : ∃ p, sgPropStep w5 p4.2 = p := ⟨_, rfl⟩
-  have sj1 := C0Reach.step_jal (d := d)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 34) (pc := 0x5a4)
-      (by decide) (by decide) (by decide)) (by decide)
+  have sj1 := C0Reach.step_jal (d := d) (sgm_fd 34 0x5a4) (by decide)
   obtain ⟨dm1, rc1, hmc1, hrc1_eq, hrc1_a1, hrc1_t1, sc1⟩ := sgProp2_reach
     (d := { d with regs := d.regs.set .x26 0x5a8#32 }) (k := 1) (retPc := 0x5a8#32)
     (ws := [w0, w1, w2, w3, w4, w5, w6, w7]) (c := c0) (R := R)
     (by simp) rfl hal (by decide) (by simp [ha1]) (by simp [ht1]) (by simp) hmem
   dsimp only [List.getElem_cons_succ, List.getElem_cons_zero] at hmc1 hrc1_t1
-  rw [hp1] at hmc1 hrc1_t1
-  rw [hp2] at hmc1 hrc1_t1
+  rw [hp1, hp2] at hmc1 hrc1_t1
   have hmc1' : dm1 =⋆ Eq ((words32ToBytes [w0, p1.1, p2.1, w3, w4, w5, w6, w7]).At out) ⋆ R :=
     hmc1
-  have sj2 := C0Reach.step_jal (d := { d with regs := rc1, dmem := dm1 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 35) (pc := 0x5a8)
-      (by decide) (by decide) (by decide)) (by decide)
+  have sj2 := C0Reach.step_jal (d := { d with regs := rc1, dmem := dm1 }) (sgm_fd 35 0x5a8)
+    (by decide)
   obtain ⟨dm2, rc2, hmc2, hrc2_eq, hrc2_a1, hrc2_t1, sc2⟩ := sgAddTerm_reach
     (d := { d with regs := rc1.set .x26 0x5ac#32, dmem := dm1 }) (k := 3) (retPc := 0x5ac#32)
     (ws := [w0, p1.1, p2.1, w3, w4, w5, w6, w7]) (c := p2.2) (term := negC) (termSgn := negCSgn)
@@ -82,9 +85,8 @@ private theorem sgFoldPass_calls123 {d : MachineData 32}
   rw [hp3] at hmc2 hrc2_t1
   have hmc2' : dm2 =⋆ Eq ((words32ToBytes [w0, p1.1, p2.1, p3.1, w4, w5, w6, w7]).At out) ⋆ R :=
     hmc2
-  have sj3 := C0Reach.step_jal (d := { d with regs := rc2, dmem := dm2 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 36) (pc := 0x5ac)
-      (by decide) (by decide) (by decide)) (by decide)
+  have sj3 := C0Reach.step_jal (d := { d with regs := rc2, dmem := dm2 }) (sgm_fd 36 0x5ac)
+    (by decide)
   obtain ⟨dm3, rc3, hmc3, hrc3_eq, hrc3_a1, hrc3_t1, sc3⟩ := sgProp2_reach
     (d := { d with regs := rc2.set .x26 0x5b0#32, dmem := dm2 }) (k := 4) (retPc := 0x5b0#32)
     (ws := [w0, p1.1, p2.1, p3.1, w4, w5, w6, w7]) (c := p3.2) (R := R)
@@ -135,18 +137,10 @@ private theorem sgFoldPass_tail_alu {d : MachineData 32} {c7 : BitVec 32} {rem :
       show (4294967295#32 : BitVec 32).toNat = 2 ^ 32 - 1 from rfl, BitVec.toNat_ofNat]
     rcases hrem with rfl | rfl <;> omega
   obtain ⟨rT1, hrT1⟩ : ∃ r, d.regs.set .x5 c7 = r := ⟨_, rfl⟩
-  have hfd1 : fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat 0x5bc) =
-      some (2, ⟨.ADD .x5 .x0 .x6⟩) :=
-    c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 41) (pc := 0x5bc)
-      (by decide) (by decide) (by decide)
-  have s1 := C0Reach.step_alu (d := d) (regs' := rT1) hfd1
+  have s1 := C0Reach.step_alu (d := d) (regs' := rT1) (sgm_fd 41 0x5bc)
     (by simp [c0EvalAluOp, ← hrT1, ht1])
   obtain ⟨rT2, hrT2⟩ : ∃ r, rT1.set .x27 (BitVec.ofNat 32 (rem - 1)) = r := ⟨_, rfl⟩
-  have hfd2 : fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat 0x5be) =
-      some (2, ⟨.ADDI .x27 .x27 (.int64 (-1))⟩) :=
-    c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 42) (pc := 0x5be)
-      (by decide) (by decide) (by decide)
-  have s2 := C0Reach.step_alu (d := { d with regs := rT1 }) (regs' := rT2) hfd2
+  have s2 := C0Reach.step_alu (d := { d with regs := rT1 }) (regs' := rT2) (sgm_fd 42 0x5be)
     (by
       have h27 : rT1.get .x27 = BitVec.ofNat 32 rem := by
         rw [← hrT1, RegFile.get_set_of_ne _ (by decide), hx27]
@@ -170,9 +164,8 @@ private theorem sgFoldPass_tail {d : MachineData 32} {c7 : BitVec 32} {rem : Nat
         ⟨{ d with regs := rT2 }, Int64.ofNat (if rem = 2 then 0x586 else 0x5c4)⟩
         [.fetch 0x5bc#32 2, .fetch 0x5be#32 2, .fetch 0x5c0#32 4, .branch (rem == 2)] := by
   obtain ⟨rT2, hrT2_keep, hrT2_5, hrT2_27, sT2⟩ := sgFoldPass_tail_alu hrem ht1 hx27
-  have sBne := C0Reach.step_bne (d := { d with regs := rT2 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 43) (pc := 0x5c0)
-      (by decide) (by decide) (by decide)) sgFoldPass_tail_bne_hal
+  have sBne := C0Reach.step_bne (d := { d with regs := rT2 }) (sgm_fd 43 0x5c0)
+    sgFoldPass_tail_bne_hal
   have htaken : (rT2.get .x27 != rT2.get .x0) = (rem == 2) := by
     rw [hrT2_27, RegFile.get_x0]
     rcases hrem with rfl | rfl <;> decide
@@ -211,9 +204,7 @@ private theorem sgFoldPass_calls45 {d : MachineData 32}
          [.fetch 0x5bc#32 2, .fetch 0x5be#32 2, .fetch 0x5c0#32 4, .branch (rem == 2)]) := by
   obtain ⟨p6, hp6⟩ : ∃ p, sgAddTermStep w6 c5 negC negCSgn = p := ⟨_, rfl⟩
   obtain ⟨p7, hp7⟩ : ∃ p, sgAddTermStep w7 p6.2 c cSgn = p := ⟨_, rfl⟩
-  have sj4 := C0Reach.step_jal (d := d)
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 37) (pc := 0x5b0)
-      (by decide) (by decide) (by decide)) (by decide)
+  have sj4 := C0Reach.step_jal (d := d) (sgm_fd 37 0x5b0) (by decide)
   obtain ⟨dm4, rc4, hmc4, hrc4_eq, hrc4_a1, hrc4_t1, sc4⟩ := sgAddTerm_reach
     (d := { d with regs := d.regs.set .x26 0x5b4#32 }) (k := 6) (retPc := 0x5b4#32)
     (ws := [w0, w1, w2, w3, w4, w5, w6, w7]) (c := c5) (term := negC) (termSgn := negCSgn)
@@ -234,9 +225,8 @@ private theorem sgFoldPass_calls45 {d : MachineData 32}
         rw [hrc4_eq .x3 (by decide) (by decide) (by decide) (by decide) (by decide)]
         simp [hgp]
       simp [c0EvalAluList, c0EvalAluOp, ← hrT1, h5, h3])
-  have sj5 := C0Reach.step_jal (d := { d with regs := rT1, dmem := dm4 })
-    (c0_fetch_nth (by rw [c0TextHws_length]; decide) sgAllBlocks_ok.1 (k := 40) (pc := 0x5b8)
-      (by decide) (by decide) (by decide)) (by decide)
+  have sj5 := C0Reach.step_jal (d := { d with regs := rT1, dmem := dm4 }) (sgm_fd 40 0x5b8)
+    (by decide)
   obtain ⟨dm5, rc5, hmc5, hrc5_eq, _, hrc5_t1, sc5⟩ := sgAddTerm_reach
     (d := { d with regs := rT1.set .x26 0x5bc#32, dmem := dm4 }) (k := 7) (retPc := 0x5bc#32)
     (ws := [w0, w1, w2, w3, w4, w5, p6.1, w7]) (c := p6.2) (term := c) (termSgn := cSgn)
@@ -328,40 +318,29 @@ theorem sgFoldPass_reach {d : MachineData 32} {out c : BitVec 32}
     (d := { d with regs := rP, dmem := dm0 }) (c0 := p0.2) (negC := negC) (negCSgn := negCSgn)
     hal hrP_11 hrP_6 hrP_15 hrP_4 hm0
   rw [hp1, hp2, hp3, hp4, hp5] at hm3 hrc3_6
+  have hrc3_k (r : Reg) (h6 : r ≠ .x6 := by decide) (h7 : r ≠ .x7 := by decide)
+      (h11 : r ≠ .x11 := by decide) (h13 : r ≠ .x13 := by decide) (h14 : r ≠ .x14 := by decide)
+      (h26 : r ≠ .x26 := by decide) : rc3.get r = rP.get r := hrc3_keep r h6 h7 h11 h13 h14 h26
+  have hrP_k (r : Reg) (h3 : r ≠ .x3 := by decide) (h4 : r ≠ .x4 := by decide)
+      (h6 : r ≠ .x6 := by decide) (h11 : r ≠ .x11 := by decide) (h13 : r ≠ .x13 := by decide)
+      (h14 : r ≠ .x14 := by decide) (h15 : r ≠ .x15 := by decide) : rP.get r = d.regs.get r :=
+    hrP_keep r h3 h4 h6 h11 h13 h14 h15
   obtain ⟨dm5, rT2, hm5, hrT2_keep, hrT2_5, hrT2_27, s45⟩ := sgFoldPass_calls45
     (d := { d with regs := rc3, dmem := dm3 }) (c5 := p5.2) (c := c) (cSgn := cSgn)
     (negC := negC) (negCSgn := negCSgn) (rem := rem) hal hrem hrc3_11 hrc3_6
-    (by rw [hrc3_keep .x5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-      hrP_keep .x5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide), ht0])
-    (by rw [hrc3_keep .x3 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-      hrP_3])
-    (by rw [hrc3_keep .x15 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-      hrP_15])
-    (by rw [hrc3_keep .x4 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-      hrP_4])
-    (by rw [hrc3_keep .x27 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-      hrP_keep .x27 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide), hx27])
-    hm3
+    (by rw [hrc3_k .x5, hrP_k .x5, ht0]) (by rw [hrc3_k .x3, hrP_3])
+    (by rw [hrc3_k .x15, hrP_15]) (by rw [hrc3_k .x4, hrP_4])
+    (by rw [hrc3_k .x27, hrP_k .x27, hx27]) hm3
   rw [hp6, hp7] at hm5 hrT2_5
-  have hkeep : ∀ r, r ≠ .x3 → r ≠ .x4 → r ≠ .x5 → r ≠ .x6 → r ≠ .x7 → r ≠ .x11 →
-      r ≠ .x13 → r ≠ .x14 → r ≠ .x15 → r ≠ .x26 → r ≠ .x27 → rT2.get r = d.regs.get r :=
-    fun r h3 h4 h5 h6 h7 h11 h13 h14 h15 h26 h27 => by
-      rw [hrT2_keep r h4 h5 h6 h7 h11 h13 h14 h15 h26 h27,
-        hrc3_keep r h6 h7 h11 h13 h14 h26, hrP_keep r h3 h4 h6 h11 h13 h14 h15]
-  refine ⟨dm5, rT2, by rw [hres_eq]; exact hm5,
-    by rw [hkeep .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide), ha0],
-    by rw [hres_eq]; exact hrT2_5, hrT2_27,
-    by rw [hkeep .x1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide)],
-    by rw [hkeep .x2 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide)],
-    by rw [hkeep .x8 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide)],
-    by rw [hkeep .x9 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (by decide) (by decide) (by decide)], ?_⟩
+  have hkeep (r : Reg) (h3 : r ≠ .x3 := by decide) (h4 : r ≠ .x4 := by decide)
+      (h5 : r ≠ .x5 := by decide) (h6 : r ≠ .x6 := by decide) (h7 : r ≠ .x7 := by decide)
+      (h11 : r ≠ .x11 := by decide) (h13 : r ≠ .x13 := by decide) (h14 : r ≠ .x14 := by decide)
+      (h15 : r ≠ .x15 := by decide) (h26 : r ≠ .x26 := by decide) (h27 : r ≠ .x27 := by decide) :
+      rT2.get r = d.regs.get r := by
+    rw [hrT2_keep r h4 h5 h6 h7 h11 h13 h14 h15 h26 h27,
+      hrc3_keep r h6 h7 h11 h13 h14 h26, hrP_keep r h3 h4 h6 h11 h13 h14 h15]
+  refine ⟨dm5, rT2, by rw [hres_eq]; exact hm5, by rw [hkeep .x10, ha0],
+    by rw [hres_eq]; exact hrT2_5, hrT2_27, hkeep .x1, hkeep .x2, hkeep .x8, hkeep .x9, ?_⟩
   refine (sPre.trans (s123.trans s45)).cast rfl ?_
   simp only [sgFoldPassLeak, List.append_assoc, List.cons_append, List.nil_append]
 

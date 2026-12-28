@@ -90,11 +90,71 @@ private theorem c0Lut8TailOps_ok :
       (c0Lut8TailOps.map fun p => (p.1, ⟨p.2⟩)) = true :=
   c0_checkPureSubblock c0Lut8CnegBlock_ok 11 3 (0x67a / 2) rfl rfl
 
-private theorem c0LutEvalAluList_cons {sz : Nat} {op : Operation} {rest : List (Nat × Operation)}
-    {r r1 r2 : RegFile 32} (h1 : c0EvalAluOp op r = some r1)
-    (h2 : c0EvalAluList rest r1 = some r2) :
-    c0EvalAluList ((sz, op) :: rest) r = some r2 := by
-  simp only [c0EvalAluList, h1, h2]
+local macro:65 a:term:66 " ▸₀ " b:term:65 : term =>
+  `(($a).trans_eq (c0_nextPc_eq_state (by decide)) ($b))
+
+private theorem lut_fd (k pc : Nat)
+    (hk : k < c0Lut8CnegBlock.length := by decide)
+    (hpc : 2 * (0x664 / 2) + blockOff c0Lut8CnegBlock k = pc := by decide)
+    (hfit : pc < 2 ^ 32 := by decide) :
+    fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) = some (c0Lut8CnegBlock[k]'hk) :=
+  c0_fetch_nth (by rw [c0TextHws_length]; decide) c0Lut8CnegBlock_ok hk hpc hfit
+
+private theorem c0Lut_copy1 {d : MachineData 32} {dst src : BitVec 32} (w : BitVec 32)
+    {ws : List (BitVec 32)} {k i pc : Nat} {R : Mem 32 → Prop}
+    (halD : dst.toNat % 4 = 0) (halS : src.toNat % 4 = 0)
+    (ha0 : d.regs.get .x10 = dst) (ha1 : d.regs.get .x11 = src)
+    (hmem : d.dmem =⋆ Eq ((words32ToBytes ws).At dst) ⋆ R)
+    (hS : HasWord32 d.dmem (src + BitVec.ofNat 32 (4 * i)) w)
+    (hws : ws.length = 4) (hi : i < 4 := by decide)
+    (hk1 : k < c0Lut8CnegBlock.length := by decide)
+    (hk2 : k + 1 < c0Lut8CnegBlock.length := by decide)
+    (hpc1 : 2 * (0x664 / 2) + blockOff c0Lut8CnegBlock k = pc := by decide)
+    (hpc2 : 2 * (0x664 / 2) + blockOff c0Lut8CnegBlock (k + 1) = pc + 2 := by decide)
+    (hfit1 : pc < 2 ^ 32 := by decide) (hfit2 : pc + 4 < 2 ^ 32 := by decide)
+    (hop1 : c0Lut8CnegBlock[k]'hk1 = (2, ⟨.LW .x13 ⟨.x11, .int64 (Int64.ofNat (4 * i))⟩⟩) :=
+      by decide)
+    (hop2 : c0Lut8CnegBlock[k + 1]'hk2 = (2, ⟨.SW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩) :=
+      by decide) :
+    let dm' := Mem.storeInt d.dmem (dst + BitVec.ofNat 32 (4 * i)) 4 w.toInt
+    (dm' =⋆ Eq ((words32ToBytes (ws.set i w)).At dst) ⋆ R) ∧
+    C0Reach ⟨d, Int64.ofNat pc⟩ ⟨{ d with regs := d.regs.set .x13 w, dmem :=
+      dm' }, Int64.ofNat (pc + 4)⟩
+      [.fetch (BitVec.ofNat 32 pc) 2, .load (src + BitVec.ofNat 32 (4 * i)) .W32,
+       .fetch (BitVec.ofNat 32 (pc + 2)) 2, .store (dst + BitVec.ofNat 32 (4 * i)) .W32] := by
+  have hio : (Int64.ofNat (4 * i)).toBitVec.setWidth 32 = BitVec.ofNat 32 (4 * i) := by
+    apply BitVec.eq_of_toNat_eq
+    change (BitVec.ofNat 64 (4 * i)).toNat % 2 ^ 32 = (4 * i) % 2 ^ 32
+    simp only [BitVec.toNat_ofNat]
+    omega
+  have hfd1 : fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat pc) =
+      some (2, ⟨.LW .x13 ⟨.x11, .int64 (Int64.ofNat (4 * i))⟩⟩) :=
+    hop1 ▸ lut_fd k pc hk1 hpc1 hfit1
+  have hfd2 : fetchDecode Config.rv32imc c0TextBytes 0#32 (Int64.ofNat (pc + 2)) =
+      some (2, ⟨.SW .x13 ⟨.x10, .int64 (Int64.ofNat (4 * i))⟩⟩) :=
+    hop2 ▸ lut_fd (k + 1) (pc + 2) hk2 hpc2 (by omega)
+  have sLw := C0Reach.step_lw (d := d) hfd1 (by rw [ha1, hio]) hS
+    (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
+  have ⟨hmem', sSw⟩ := C0Reach.step_sw_words (d := { d with regs := d.regs.set .x13 w })
+    (ws := ws) (R := R) (k := i) hfd2 hmem (by omega) (by omega) halD
+    (by rw [RegFile.get_set_of_ne _ (by decide), ha0, hio])
+  have hw13 : (d.regs.set .x13 w).get .x13 = w := RegFile.get_set_same _ (by decide) _
+  refine ⟨by simpa only [hw13] using hmem', ?_⟩
+  rw [hw13] at sSw
+  have hp1 : (Int64.ofNat pc).toBitVec.setWidth 32 = BitVec.ofNat 32 pc := by
+    apply BitVec.eq_of_toNat_eq
+    change (BitVec.ofNat 64 pc).toNat % 2 ^ 32 = pc % 2 ^ 32
+    simp only [BitVec.toNat_ofNat]
+    omega
+  have hp2 : (Int64.ofNat (pc + 2)).toBitVec.setWidth 32 = BitVec.ofNat 32 (pc + 2) := by
+    apply BitVec.eq_of_toNat_eq
+    change (BitVec.ofNat 64 (pc + 2)).toNat % 2 ^ 32 = (pc + 2) % 2 ^ 32
+    simp only [BitVec.toNat_ofNat]
+    omega
+  have hch := sLw.trans_eq (by rw [int64_nextPc_eq pc 2 (by omega)]) sSw
+  refine hch.cast (by rw [int64_nextPc_eq (pc + 2) 2 (by omega), show pc + 2 + 2 =
+    pc + 4 by omega]) ?_
+  simp only [hp1, hp2, List.cons_append, List.nil_append]
 
 private theorem c0Lut8Copy4_step {d : MachineData 32} {dst src : BitVec 32}
     {w0 w1 w2 w3 o0 o1 o2 o3 : BitVec 32} {k : Nat} {R : Mem 32 → Prop}
@@ -123,287 +183,86 @@ private theorem c0Lut8Copy4_step {d : MachineData 32} {dst src : BitVec 32}
       (a + BitVec.ofNat 32 n).toNat % 4 = 0 := fun a n ha hn => by
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
-  have hneDS : ∀ (i j : Nat), i < 4 → j < 4 →
-      dst + BitVec.ofNat 32 (4 * i) ≠ src + BitVec.ofNat 32 (4 * j) := fun i j hi hj h => by
-    have ht := congrArg BitVec.toNat h
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at ht
-    omega
   have hpres : ∀ (dm : Mem 32) (i : Nat) (v a w : BitVec 32), i < 4 → a.toNat % 4 = 0 →
       (dst.toNat + 16 ≤ a.toNat ∨ a.toNat + 4 ≤ dst.toNat) →
       HasWord32 dm a w →
       HasWord32 (Mem.storeInt dm (dst + BitVec.ofNat 32 (4 * i)) 4 v.toInt) a w :=
     fun dm i v a w hi ha hsep hw =>
       hasWord32_storeInt_of_ne_aligned hw ha (halK dst (4 * i) halD (by omega)) (fun h => by
-        have ht := congrArg BitVec.toNat h
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at ht
-        omega)
-  have h0b : (0 : Int64).toBitVec.setWidth 32 = 0#32 := by decide
-  have h4b : (4 : Int64).toBitVec.setWidth 32 = 4#32 := by decide
-  have h8b : (8 : Int64).toBitVec.setWidth 32 = 8#32 := by decide
-  have h12b : (12 : Int64).toBitVec.setWidth 32 = 12#32 := by decide
-  have s0 := C0Reach.step_lw (d := d)
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 3) (pc := 0x66a)
-      (by decide) (by decide) (by decide)) (by rw [ha1, h0b, BitVec.add_zero]) hS0 halS
-  generalize hr0 : d.regs.set .x13 w0 = r0
-  have hr0_13 : r0.get .x13 = w0 := by
-    rw [← hr0]
-    exact RegFile.get_set_same _ (by decide) _
-  have hr0_keep : ∀ r, r ≠ .x13 → r0.get r = d.regs.get r := fun r hr => by
-    rw [← hr0, RegFile.get_set_of_ne _ hr.symm]
-  have ⟨hmem1, s1⟩ := C0Reach.step_sw_words (d := { d with regs := r0 }) (k := 0)
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 4) (pc := 0x66c)
-      (by decide) (by decide) (by decide))
-    hmem (by simp) (by simp) halD
-    (by rw [hr0_keep .x10 (by decide), ha0, h0b])
-  have hmem1' : Mem.storeInt d.dmem (dst + BitVec.ofNat 32 0) 4 w0.toInt =⋆
-      Eq ((words32ToBytes [w0, o1, o2, o3]).At dst) ⋆ R := by
-    simpa only [hr0_13, List.set_cons_zero] using hmem1
-  generalize hdm1 : Mem.storeInt d.dmem (dst + BitVec.ofNat 32 0) 4 w0.toInt = dm1
-  rw [hdm1] at hmem1'
-  have hS1_1 : HasWord32 dm1 (src + 4#32) w1 := by
-    rw [← hdm1]
-    exact hasWord32_storeInt_of_ne_aligned hS1 (halK src 4 halS (by decide))
-      (halK dst 0 halD (by decide)) (hneDS 0 1 (by decide) (by decide)).symm
-  have s2 := C0Reach.step_lw (d := { d with regs := r0, dmem := dm1 })
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 5) (pc := 0x66e)
-      (by decide) (by decide) (by decide))
-    (by rw [hr0_keep .x11 (by decide), ha1, h4b])
-    hS1_1 (halK src 4 halS (by decide))
-  generalize hr1 : r0.set .x13 w1 = r1
-  have hr1_13 : r1.get .x13 = w1 := by
-    rw [← hr1]
-    exact RegFile.get_set_same _ (by decide) _
-  have hr1_keep : ∀ r, r ≠ .x13 → r1.get r = d.regs.get r := fun r hr => by
-    rw [← hr1, RegFile.get_set_of_ne _ hr.symm, hr0_keep r hr]
-  have ⟨hmem2, s3⟩ := C0Reach.step_sw_words (d := { d with regs := r1, dmem := dm1 }) (k := 1)
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 6) (pc := 0x670)
-      (by decide) (by decide) (by decide))
-    hmem1' (by simp) (by simp) halD
-    (by rw [hr1_keep .x10 (by decide), ha0, h4b])
-  have hmem2' : Mem.storeInt dm1 (dst + BitVec.ofNat 32 4) 4 w1.toInt =⋆
-      Eq ((words32ToBytes [w0, w1, o2, o3]).At dst) ⋆ R := by
-    simpa only [hr1_13, List.set_cons_succ, List.set_cons_zero] using hmem2
-  generalize hdm2 : Mem.storeInt dm1 (dst + BitVec.ofNat 32 4) 4 w1.toInt = dm2
-  rw [hdm2] at hmem2'
-  have hS2_2 : HasWord32 dm2 (src + 8#32) w2 := by
-    rw [← hdm2, ← hdm1]
-    exact hasWord32_storeInt_of_ne_aligned
-      (hasWord32_storeInt_of_ne_aligned hS2 (halK src 8 halS (by decide))
-        (halK dst 0 halD (by decide)) (hneDS 0 2 (by decide) (by decide)).symm)
-      (halK src 8 halS (by decide)) (halK dst 4 halD (by decide))
-      (hneDS 1 2 (by decide) (by decide)).symm
-  have s4 := C0Reach.step_lw (d := { d with regs := r1, dmem := dm2 })
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 7) (pc := 0x672)
-      (by decide) (by decide) (by decide))
-    (by rw [hr1_keep .x11 (by decide), ha1, h8b])
-    hS2_2 (halK src 8 halS (by decide))
-  generalize hr2 : r1.set .x13 w2 = r2
-  have hr2_13 : r2.get .x13 = w2 := by
-    rw [← hr2]
-    exact RegFile.get_set_same _ (by decide) _
-  have hr2_keep : ∀ r, r ≠ .x13 → r2.get r = d.regs.get r := fun r hr => by
-    rw [← hr2, RegFile.get_set_of_ne _ hr.symm, hr1_keep r hr]
-  have ⟨hmem3, s5⟩ := C0Reach.step_sw_words (d := { d with regs := r2, dmem := dm2 }) (k := 2)
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 8) (pc := 0x674)
-      (by decide) (by decide) (by decide))
-    hmem2' (by simp) (by simp) halD
-    (by rw [hr2_keep .x10 (by decide), ha0, h8b])
-  have hmem3' : Mem.storeInt dm2 (dst + BitVec.ofNat 32 8) 4 w2.toInt =⋆
-      Eq ((words32ToBytes [w0, w1, w2, o3]).At dst) ⋆ R := by
-    simpa only [hr2_13, List.set_cons_succ, List.set_cons_zero] using hmem3
-  generalize hdm3 : Mem.storeInt dm2 (dst + BitVec.ofNat 32 8) 4 w2.toInt = dm3
-  rw [hdm3] at hmem3'
-  have hS3_3 : HasWord32 dm3 (src + 12#32) w3 := by
-    rw [← hdm3, ← hdm2, ← hdm1]
-    exact hasWord32_storeInt_of_ne_aligned
-      (hasWord32_storeInt_of_ne_aligned
-        (hasWord32_storeInt_of_ne_aligned hS3 (halK src 12 halS (by decide))
-          (halK dst 0 halD (by decide)) (hneDS 0 3 (by decide) (by decide)).symm)
-        (halK src 12 halS (by decide)) (halK dst 4 halD (by decide))
-        (hneDS 1 3 (by decide) (by decide)).symm)
-      (halK src 12 halS (by decide)) (halK dst 8 halD (by decide))
-      (hneDS 2 3 (by decide) (by decide)).symm
-  have s6 := C0Reach.step_lw (d := { d with regs := r2, dmem := dm3 })
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 9) (pc := 0x676)
-      (by decide) (by decide) (by decide))
-    (by rw [hr2_keep .x11 (by decide), ha1, h12b])
-    hS3_3 (halK src 12 halS (by decide))
-  generalize hr3 : r2.set .x13 w3 = r3
-  have hr3_13 : r3.get .x13 = w3 := by
-    rw [← hr3]
-    exact RegFile.get_set_same _ (by decide) _
-  have hr3_keep : ∀ r, r ≠ .x13 → r3.get r = d.regs.get r := fun r hr => by
-    rw [← hr3, RegFile.get_set_of_ne _ hr.symm, hr2_keep r hr]
-  have ⟨hmem4, s7⟩ := C0Reach.step_sw_words (d := { d with regs := r3, dmem := dm3 }) (k := 3)
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 10) (pc := 0x678)
-      (by decide) (by decide) (by decide))
-    hmem3' (by simp) (by simp) halD
-    (by rw [hr3_keep .x10 (by decide), ha0, h12b])
-  have hmem4' : Mem.storeInt dm3 (dst + BitVec.ofNat 32 12) 4 w3.toInt =⋆
-      Eq ((words32ToBytes [w0, w1, w2, w3]).At dst) ⋆ R := by
-    simpa only [hr3_13, List.set_cons_succ, List.set_cons_zero] using hmem4
-  generalize hdm4 : Mem.storeInt dm3 (dst + BitVec.ofNat 32 12) 4 w3.toInt = dm4
-  rw [hdm4] at hmem4'
+        have ht := congrArg BitVec.toNat h; simp only [BitVec.toNat_add,
+          BitVec.toNat_ofNat] at ht; omega)
+  have hpresS : ∀ (dm : Mem 32) (i j : Nat) (v w : BitVec 32), i < 4 → j < 4 →
+      HasWord32 dm (src + BitVec.ofNat 32 (4 * j)) w →
+      HasWord32 (Mem.storeInt dm (dst + BitVec.ofNat 32 (4 * i)) 4 v.toInt)
+        (src + BitVec.ofNat 32 (4 * j)) w := fun dm i j v w hi hj hw =>
+    hpres dm i v _ w hi (halK src (4 * j) halS (by omega))
+      (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega) hw
+  have ⟨hm1, c0⟩ := c0Lut_copy1 (d := d) w0 (k := 3) (i := 0) (pc := 0x66a) halD halS ha0 ha1 hmem
+    (by simpa using hS0) rfl
+  let r0 := d.regs.set .x13 w0
+  let dm1 := Mem.storeInt d.dmem (dst + BitVec.ofNat 32 (4 * 0)) 4 w0.toInt
+  have ⟨hm2, c1⟩ := c0Lut_copy1 (d := { d with regs := r0, dmem := dm1 }) w1 (k := 5) (i := 1)
+    (pc := 0x66e) halD halS (by simp [r0, ha0]) (by simp [r0, ha1]) hm1
+    (hpresS d.dmem 0 1 w0 w1 (by decide) (by decide) hS1) rfl
+  let r1 := r0.set .x13 w1
+  let dm2 := Mem.storeInt dm1 (dst + BitVec.ofNat 32 (4 * 1)) 4 w1.toInt
+  have ⟨hm3, c2⟩ := c0Lut_copy1 (d := { d with regs := r1, dmem := dm2 }) w2 (k := 7) (i := 2)
+    (pc := 0x672) halD halS (by simp [r1, r0, ha0]) (by simp [r1, r0, ha1]) hm2
+    (hpresS dm1 1 2 w1 w2 (by decide) (by decide) (hpresS d.dmem 0 2 w0 w2 (by decide)
+      (by decide) hS2))
+    rfl
+  let r2 := r1.set .x13 w2
+  let dm3 := Mem.storeInt dm2 (dst + BitVec.ofNat 32 (4 * 2)) 4 w2.toInt
+  have ⟨hm4, c3⟩ := c0Lut_copy1 (d := { d with regs := r2, dmem := dm3 }) w3 (k := 9) (i := 3)
+    (pc := 0x676) halD halS (by simp [r2, r1, r0, ha0]) (by simp [r2, r1, r0, ha1]) hm3
+    (hpresS dm2 2 3 w2 w3 (by decide) (by decide) (hpresS dm1 1 3 w1 w3 (by decide) (by decide)
+      (hpresS d.dmem 0 3 w0 w3 (by decide) (by decide) hS3))) rfl
+  let r3 := r2.set .x13 w3
+  let dm4 := Mem.storeInt dm3 (dst + BitVec.ofNat 32 (4 * 3)) 4 w3.toInt
   have hksub : BitVec.ofNat 32 (k + 1) + (-1 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 k := by
     rw [show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 by decide]
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
     omega
-  have htail : ∃ rT, c0EvalAluList c0Lut8TailOps r3 = some rT ∧
-      rT.get .x10 = dst + 16#32 ∧ rT.get .x11 = src + 16#32 ∧ rT.get .x14 = BitVec.ofNat 32 k ∧
-      (∀ r, r ≠ .x10 → r ≠ .x11 → r ≠ .x14 → rT.get r = r3.get r) := by
-    have hr3_10 : r3.get .x10 = dst := by rw [hr3_keep .x10 (by decide), ha0]
-    have hr3_11 : r3.get .x11 = src := by rw [hr3_keep .x11 (by decide), ha1]
-    have hr3_14 : r3.get .x14 = BitVec.ofNat 32 (k + 1) := by rw [hr3_keep .x14 (by decide), ha4]
-    generalize ht1 : r3.set .x10 (dst + 16#32) = t1
-    generalize ht2 : t1.set .x11 (src + 16#32) = t2
-    generalize ht3 : t2.set .x14 (BitVec.ofNat 32 k) = t3
-    have ht1_11 : t1.get .x11 = src := by rw [← ht1, RegFile.get_set_of_ne _ (by decide), hr3_11]
-    have ht2_14 : t2.get .x14 = BitVec.ofNat 32 (k + 1) := by
-      rw [← ht2, RegFile.get_set_of_ne _ (by decide), ← ht1, RegFile.get_set_of_ne _ (by decide),
-        hr3_14]
-    refine ⟨t3, ?_,
-      by
-        rw [← ht3, RegFile.get_set_of_ne _ (by decide), ← ht2, RegFile.get_set_of_ne _ (by decide),
-          ← ht1]
-        exact RegFile.get_set_same _ (by decide) _,
-      by
-        rw [← ht3, RegFile.get_set_of_ne _ (by decide), ← ht2]
-        exact RegFile.get_set_same _ (by decide) _,
-      by
-        rw [← ht3]
-        exact RegFile.get_set_same _ (by decide) _,
-      fun r h10 h11 h14 => by
-        rw [← ht3, RegFile.get_set_of_ne _ h14.symm, ← ht2, RegFile.get_set_of_ne _ h11.symm,
-          ← ht1, RegFile.get_set_of_ne _ h10.symm]⟩
-    have h16b : (16 : Int64).toBitVec.setWidth 32 = 16#32 := by decide
-    refine c0LutEvalAluList_cons (r1 := t1)
-      (by simp only [c0EvalAluOp, hr3_10, h16b, ht1])
-      (c0LutEvalAluList_cons (r1 := t2)
-        (by simp only [c0EvalAluOp, ht1_11, h16b, ht2])
-        (c0LutEvalAluList_cons (r1 := t3)
-          (by simp only [c0EvalAluOp, ht2_14, hksub, ht3]) rfl))
-  obtain ⟨rT, hevT, hrT10, hrT11, hrT14, hrTKeep⟩ := htail
-  have sTail := C0Reach.step_aluList (d := { d with regs := r3, dmem := dm4 }) (i := 0x67a / 2)
-    (by
-        rw [c0TextHws_length]
-        decide) c0Lut8TailOps_ok hevT
-  have sBne := C0Reach.step_bne (d := { d with regs := rT, dmem := dm4 })
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 14) (pc := 0x680)
-      (by decide) (by decide) (by decide)) (by decide)
-  have hrT0 : rT.get .x0 = 0#32 := by
-    rw [hrTKeep .x0 (by decide) (by decide) (by decide), hr3_keep .x0 (by decide), RegFile.get_x0]
+  let rT := ((r3.set .x10 (dst + 16#32)).set .x11 (src + 16#32)).set .x14 (BitVec.ofNat 32 k)
+  have hpTail : c0AluListEndPc (Int64.ofNat (2 * (0x67a / 2))) c0Lut8TailOps =
+      Int64.ofNat 0x680 := by
+    unfold c0Lut8TailOps; repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]; rfl
+  have sTail := (C0Reach.step_aluList (d := { d with regs := r3, dmem := dm4 }) (i := 0x67a / 2)
+    (regs' := rT) (by rw [c0TextHws_length]; decide) c0Lut8TailOps_ok
+    (by dsimp only [c0Lut8TailOps, c0EvalAluList, c0EvalAluOp, rT]
+        have h10 : r3.get .x10 = dst := by simp [r3, r2, r1, r0, ha0]
+        have h11 : r3.get .x11 = src := by simp [r3, r2, r1, r0, ha1]
+        have h14 : r3.get .x14 = BitVec.ofNat 32 (k + 1) := by simp [r3, r2, r1, r0, ha4]
+        simp only [h10, h11, h14, hksub, show (16 : Int64).toBitVec.setWidth 32 = 16#32 by decide,
+          RegFile.get_set_of_ne _ (by decide : Reg.x10 ≠ .x11),
+          RegFile.get_set_of_ne _ (by decide : Reg.x10 ≠ .x14),
+          RegFile.get_set_of_ne _ (by decide : Reg.x11 ≠ .x14)])).cast (by rw [hpTail]) rfl
+  have sBne := C0Reach.step_bne (d := { d with regs := rT, dmem := dm4 }) (lut_fd 14 0x680)
+    (by decide)
+  have hrT14 : rT.get .x14 = BitVec.ofNat 32 k := by simp [rT]
   have htaken : (rT.get .x14 != rT.get .x0) = decide (k ≠ 0) := by
-    rw [hrT14, hrT0]
-    cases k with
-    | zero => decide
-    | succ k' =>
-      simp only [Nat.succ_ne_zero, not_false_eq_true, decide_true, bne_iff_ne, ne_eq]
-      intro h
-      have hn := congrArg BitVec.toNat h
-      rw [BitVec.toNat_ofNat, show (0#32 : BitVec 32).toNat = 0 from rfl] at hn
-      omega
+    rw [hrT14, RegFile.get_x0]; rcases (by omega : k = 0 ∨ k = 1) with rfl | rfl <;> decide
   have hnpc : (if (rT.get .x14 != rT.get .x0) = true then
       Int64.ofBitVec (((Int64.ofNat 0x680 + -22).toBitVec.setWidth 32).zeroExtend 64)
       else Int64.ofBitVec (((Int64.ofNat 0x680).toBitVec.setWidth 32 +
         BitVec.ofNat 32 2).zeroExtend 64)) = Int64.ofNat (if k = 0 then 0x682 else 0x66a) := by
-    rw [htaken]
-    by_cases hk0 : k = 0
-    · subst hk0
-      decide
-    · have hdt : decide (k ≠ 0) = true := decide_eq_true hk0
-      simp only [hdt, hk0, ↓reduceIte]
-      decide
-  have hkeep : ∀ r, r ≠ .x13 → r ≠ .x10 → r ≠ .x11 → r ≠ .x14 →
-      rT.get r = d.regs.get r := fun r h13 h10 h11 h14 => by
-    rw [hrTKeep r h10 h11 h14, hr3_keep r h13]
-  refine ⟨dm4, rT, hmem4', fun a w ha hsep hw => ?_,
-    hkeep .x1 (by decide) (by decide) (by decide) (by decide),
-    hkeep .x2 (by decide) (by decide) (by decide) (by decide),
-    hkeep .x5 (by decide) (by decide) (by decide) (by decide),
-    hkeep .x6 (by decide) (by decide) (by decide) (by decide),
-    hkeep .x7 (by decide) (by decide) (by decide) (by decide),
-    hrT10, hrT11, hrT14, ?_⟩
-  · rw [← hdm4, ← hdm3, ← hdm2, ← hdm1]
-    exact hpres _ 3 w3 a w (by decide) ha hsep
-      (hpres _ 2 w2 a w (by decide) ha hsep
-        (hpres _ 1 w1 a w (by decide) ha hsep
-          (hpres d.dmem 0 w0 a w (by decide) ha hsep hw)))
-  · have hpTail : c0AluListEndPc (Int64.ofNat (2 * (0x67a / 2))) c0Lut8TailOps =
-        Int64.ofNat 0x680 := by
-      unfold c0Lut8TailOps
-      repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-      rfl
-    have hLTail : c0AluListLeak (Int64.ofNat (2 * (0x67a / 2))) c0Lut8TailOps =
-        [.fetch 0x67a#32 2, .fetch 0x67c#32 2, .fetch 0x67e#32 2] := by
-      unfold c0Lut8TailOps
-      repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-      rfl
-    rw [hr0_13] at s1
-    rw [hr1_13] at s3
-    rw [hr2_13] at s5
-    rw [hr3_13] at s7
-    have hchain :=
-      s0.trans_eq (by
-        rw [hr0]
-        exact c0_nextPc_eq_state (by decide))
-      (s1.trans_eq (by
-        rw [hdm1]
-        exact c0_nextPc_eq_state (by decide))
-      (s2.trans_eq (by
-        rw [hr1]
-        exact c0_nextPc_eq_state (by decide))
-      (s3.trans_eq (by
-        rw [hdm2]
-        exact c0_nextPc_eq_state (by decide))
-      (s4.trans_eq (by
-        rw [hr2]
-        exact c0_nextPc_eq_state (by decide))
-      (s5.trans_eq (by
-        rw [hdm3]
-        exact c0_nextPc_eq_state (by decide))
-      (s6.trans_eq (by
-        rw [hr3]
-        exact c0_nextPc_eq_state (by decide))
-      (s7.trans_eq (by
-        rw [hdm4]
-        exact c0_nextPc_eq_state (by decide))
-      (sTail.trans_eq (congrArg (fun p => ({ data := { d with regs := rT, dmem := dm4 }, pc := p } :
-          MachineState 32)) hpTail) sBne))))))))
-    exact hchain.cast (congrArg (fun p => ({ data := { d with regs := rT, dmem := dm4 }, pc := p } :
-        MachineState 32)) hnpc) (by
-      rw [hLTail]
-      simp only [c0Lut8CopyLeak, htaken, List.cons_append, List.nil_append,
-        show (Int64.ofNat 0x66a).toBitVec.setWidth 32 = 0x66a#32 from rfl,
-        show (Int64.ofNat 0x66c).toBitVec.setWidth 32 = 0x66c#32 from rfl,
-        show (Int64.ofNat 0x66e).toBitVec.setWidth 32 = 0x66e#32 from rfl,
-        show (Int64.ofNat 0x670).toBitVec.setWidth 32 = 0x670#32 from rfl,
-        show (Int64.ofNat 0x672).toBitVec.setWidth 32 = 0x672#32 from rfl,
-        show (Int64.ofNat 0x674).toBitVec.setWidth 32 = 0x674#32 from rfl,
-        show (Int64.ofNat 0x676).toBitVec.setWidth 32 = 0x676#32 from rfl,
-        show (Int64.ofNat 0x678).toBitVec.setWidth 32 = 0x678#32 from rfl,
-        show (Int64.ofNat 0x680).toBitVec.setWidth 32 = 0x680#32 from rfl,
-        show BitVec.ofNat 32 0 = 0#32 from rfl,
-        show BitVec.ofNat 32 4 = 4#32 from rfl,
-        BitVec.add_zero])
+    rw [htaken]; rcases (by omega : k = 0 ∨ k = 1) with rfl | rfl <;> decide
+  refine ⟨dm4, rT, hm4, fun a w ha hsep hw =>
+      hpres _ 3 w3 a w (by decide) ha hsep (hpres _ 2 w2 a w (by decide) ha hsep
+        (hpres _ 1 w1 a w (by decide) ha hsep (hpres d.dmem 0 w0 a w (by decide) ha hsep hw))),
+    by simp [rT, r3, r2, r1, r0], by simp [rT, r3, r2, r1, r0],
+    by simp [rT, r3, r2, r1, r0], by simp [rT, r3, r2, r1, r0],
+    by simp [rT, r3, r2, r1, r0], by simp [rT], by simp [rT], hrT14, ?_⟩
+  have hLTail : c0AluListLeak (Int64.ofNat (2 * (0x67a / 2))) c0Lut8TailOps =
+      [.fetch 0x67a#32 2, .fetch 0x67c#32 2, .fetch 0x67e#32 2] := by
+    unfold c0Lut8TailOps; repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]; rfl
+  have hchain := (((c0.trans c1).trans c2).trans c3).trans (sTail.trans sBne)
+  refine hchain.cast (by simp only [hnpc]) ?_
+  rw [hLTail]
+  simp only [c0Lut8CopyLeak, htaken, List.cons_append, List.nil_append,
+    show BitVec.ofNat 32 (4 * 0) = 0#32 from rfl, BitVec.add_zero,
+    show (Int64.ofNat 0x680).toBitVec.setWidth 32 = 0x680#32 from rfl]
 
 /-- **Verified `lut8_cneg` (`0x664..0x688` → `fe_cneg_p`):** copies 8-word `X` from
 `tbl + 64 * idx` to `dst` and branchlessly computes `neg ? (p256 - Y) : Y` into `dst + 32`. -/
@@ -444,9 +303,7 @@ theorem c0Lut8Cneg_reach {d : MachineData 32} {dst tbl negMask retPc : BitVec 32
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
     omega
-  have halS : src.toNat % 4 = 0 := by
-    simp only [src, BitVec.toNat_add, BitVec.toNat_ofNat]
-    omega
+  have halS : src.toNat % 4 = 0 := by simp only [src, BitVec.toNat_add, BitVec.toNat_ofNat]; omega
   have hsrcToNat : src.toNat = tbl.toNat + 64 * idx := by
     simp only [src, BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
@@ -454,73 +311,30 @@ theorem c0Lut8Cneg_reach {d : MachineData 32} {dst tbl negMask retPc : BitVec 32
       (Eq ((words32ToBytes [o4, o5, o6, o7]).At (dst + 16#32)) ⋆
        Eq ((words32ToBytes oldY).At (dst + 32#32)) ⋆ R) := by
     have ha := words32At_append [o0, o1, o2, o3] [o4, o5, o6, o7] dst (by simp)
-    have h16 : BitVec.ofNat 32 (4 * [o0, o1, o2, o3].length) = 16#32 := by simp
-    rw [h16] at ha
     change d.dmem =⋆ Eq ((words32ToBytes ([o0, o1, o2, o3] ++ [o4, o5, o6, o7])).At dst) ⋆
       Eq ((words32ToBytes oldY).At (dst + 32#32)) ⋆ R at hmem
-    rw [ha, Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_assoc] at hmem
-    rw [← Std.ExtHashMap.sep_assoc
-      (Eq ((words32ToBytes [o4, o5, o6, o7]).At (dst + 16#32)))] at hmem
-    exact hmem
-  have hpro : ∃ rPro, c0EvalAluList c0Lut8ProOps d.regs = some rPro ∧
-      rPro.get .x11 = src ∧ rPro.get .x14 = 2#32 ∧
-      (∀ r, r ≠ .x12 → r ≠ .x11 → r ≠ .x14 → rPro.get r = d.regs.get r) := by
-    generalize hp1 : d.regs.set .x12 (BitVec.ofNat 32 (64 * idx)) = p1
-    generalize hp2 : p1.set .x11 src = p2
-    generalize hp3 : p2.set .x14 2#32 = p3
-    have hp1_11 : p1.get .x11 = tbl := by rw [← hp1, RegFile.get_set_of_ne _ (by decide), ha1]
-    have hp1_12 : p1.get .x12 = BitVec.ofNat 32 (64 * idx) := by
-      rw [← hp1]
-      exact RegFile.get_set_same _ (by decide) _
-    refine ⟨p3, ?_,
-      by
-        rw [← hp3, RegFile.get_set_of_ne _ (by decide), ← hp2]
-        exact RegFile.get_set_same _ (by decide) _,
-      by
-        rw [← hp3]
-        exact RegFile.get_set_same _ (by decide) _,
-      fun r h12 h11 h14 => by
-        rw [← hp3, RegFile.get_set_of_ne _ h14.symm, ← hp2, RegFile.get_set_of_ne _ h11.symm,
-          ← hp1, RegFile.get_set_of_ne _ h12.symm]⟩
-    have h6lt : 6 < 32 := by decide
-    have h2b : (2 : Int64).toBitVec.setWidth 32 = 2#32 := by decide
-    refine c0LutEvalAluList_cons (r1 := p1)
-      (by simp only [c0EvalAluOp, ha2, hsh6, h6lt, ↓reduceIte, hp1])
-      (c0LutEvalAluList_cons (r1 := p2)
-        (by simp only [c0EvalAluOp, hp1_11, hp1_12, src, hp2])
-        (c0LutEvalAluList_cons (r1 := p3)
-          (by simp only [c0EvalAluOp, RegFile.get_x0, h2b, BitVec.zero_add, hp3]) rfl))
-  obtain ⟨rPro, hevPro, hrPro11, hrPro14, hrProKeep⟩ := hpro
-  have sPro := C0Reach.step_aluList (d := d) (i := 0x664 / 2)
-    (by
-        rw [c0TextHws_length]
-        decide) c0Lut8ProOps_ok hevPro
+    rw [ha] at hmem; simpa only [List.length_cons, List.length_nil] using (by ecancel :
+      d.dmem =⋆ Eq ((words32ToBytes [o0, o1, o2, o3]).At dst) ⋆
+        (Eq ((words32ToBytes [o4, o5, o6, o7]).At (dst + BitVec.ofNat 32 (4 * [o0, o1, o2,
+          o3].length))) ⋆
+         Eq ((words32ToBytes oldY).At (dst + 32#32)) ⋆ R))
+  let rPro := ((d.regs.set .x12 (BitVec.ofNat 32 (64 * idx))).set .x11 src).set .x14 2#32
+  have sPro := C0Reach.step_aluList (d := d) (i := 0x664 / 2) (regs' := rPro)
+    (by rw [c0TextHws_length]; decide) c0Lut8ProOps_ok
+    (by simp [c0Lut8ProOps, c0EvalAluList, c0EvalAluOp, rPro, ha1, ha2, hsh6, src])
   obtain ⟨dm1, r3, hm1, hpr1, hr3_1, hr3_2, hr3_5, hr3_6, hr3_7, hr3_10, hr3_11, hr3_14, c1⟩ :=
     c0Lut8Copy4_step (d := { d with regs := rPro }) (dst := dst) (src := src) (k := 1)
-      halD halS (by omega) (by omega) (by omega)
-      (by rw [hrProKeep .x10 (by decide) (by decide) (by decide), ha0]) hrPro11 hrPro14 (by decide)
-      hmemSplit
+      halD halS (by omega) (by omega) (by omega) (by simp [rPro, ha0]) (by simp [rPro])
+      (by simp [rPro]) (by decide) hmemSplit
       (by simpa only [src, show BitVec.ofNat 32 (4 * 0) = 0#32 from rfl, BitVec.add_zero] using
         hX.at_idx (by decide : 0 < 8))
-      (hX.at_idx (by decide : 1 < 8))
-      (hX.at_idx (by decide : 2 < 8))
+      (hX.at_idx (by decide : 1 < 8)) (hX.at_idx (by decide : 2 < 8))
       (hX.at_idx (by decide : 3 < 8))
   have hm1' : dm1 =⋆ Eq ((words32ToBytes [o4, o5, o6, o7]).At (dst + 16#32)) ⋆
       (Eq ((words32ToBytes [x0, x1, x2, x3]).At dst) ⋆
        Eq ((words32ToBytes oldY).At (dst + 32#32)) ⋆ R) := by
     simp only [List.getElem_cons_zero, List.getElem_cons_succ] at hm1
-    rw [Std.ExtHashMap.sep_assoc,
-      ← Std.ExtHashMap.sep_assoc (Eq ((words32ToBytes [x0, x1, x2, x3]).At dst)),
-      Std.ExtHashMap.sep_comm (Eq ((words32ToBytes [x0, x1, x2, x3]).At dst)),
-      Std.ExtHashMap.sep_assoc,
-      ← Std.ExtHashMap.sep_assoc (Eq ((words32ToBytes [x0, x1, x2, x3]).At dst))] at hm1
-    exact hm1
-  have halD16 : (dst + 16#32).toNat % 4 = 0 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    omega
-  have halS16 : (src + 16#32).toNat % 4 = 0 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    omega
+    ecancel
   have hdst16 : (dst + 16#32).toNat = dst.toNat + 16 := by
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
@@ -529,87 +343,55 @@ theorem c0Lut8Cneg_reach {d : MachineData 32} {dst tbl negMask retPc : BitVec 32
     omega
   have hS_i : ∀ (i : Nat), 4 ≤ i → (hi : i < 8) →
       HasWord32 dm1 (src + 16#32 + BitVec.ofNat 32 (4 * (i - 4)))
-        (([x0, x1, x2, x3, x4, x5, x6, x7])[i]'(by
-          simp only [List.length_cons, List.length_nil]
-          omega)) := fun i h4 hi => by
-    have heq : src + 16#32 + BitVec.ofNat 32 (4 * (i - 4)) = src + BitVec.ofNat 32 (4 * i) := by
+        (([x0, x1, x2, x3, x4, x5, x6, x7])[i]'(by simp; omega)) := fun i h4 hi => by
+    rw [show src + 16#32 + BitVec.ofNat 32 (4 * (i - 4)) = src + BitVec.ofNat 32 (4 * i) by
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]
-      omega
-    rw [heq]
-    exact hpr1 _ _ (by
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-        omega)
-      (by
-          simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]
-          omega)
-      (hX.at_idx hi)
+      omega]
+    exact hpr1 _ _ (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
+      (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]; omega) (hX.at_idx hi)
   obtain ⟨dm2, r4, hm2, hpr2, hr4_1, hr4_2, hr4_5, hr4_6, hr4_7, hr4_10, hr4_11, _, c2⟩ :=
     c0Lut8Copy4_step (d := { d with regs := r3, dmem := dm1 }) (dst := dst + 16#32)
-      (src := src + 16#32) (k := 0)
-      halD16 halS16 (by omega) (by omega) (by omega)
+      (src := src + 16#32) (k := 0) (by omega) (by omega) (by omega) (by omega) (by omega)
       hr3_10 hr3_11 hr3_14 (by decide) hm1'
       (by simpa only [show BitVec.ofNat 32 (4 * (4 - 4)) = 0#32 from rfl, BitVec.add_zero] using
         hS_i 4 (by decide) (by decide))
-      (hS_i 5 (by decide) (by decide))
-      (hS_i 6 (by decide) (by decide))
+      (hS_i 5 (by decide) (by decide)) (hS_i 6 (by decide) (by decide))
       (hS_i 7 (by decide) (by decide))
   have hm2_join : dm2 =⋆ Eq ((words32ToBytes oldY).At (dst + 32#32)) ⋆
       (Eq ((words32ToBytes [x0, x1, x2, x3, x4, x5, x6, x7]).At dst) ⋆ R) := by
     have ha := words32At_append [x0, x1, x2, x3] [x4, x5, x6, x7] dst (by simp)
-    have h16 : BitVec.ofNat 32 (4 * [x0, x1, x2, x3].length) = 16#32 := by simp
-    rw [h16] at ha
+    rw [show BitVec.ofNat 32 (4 * [x0, x1, x2, x3].length) = 16#32 by simp] at ha
     change dm2 =⋆ Eq ((words32ToBytes oldY).At (dst + 32#32)) ⋆
       (Eq ((words32ToBytes ([x0, x1, x2, x3] ++ [x4, x5, x6, x7])).At dst) ⋆ R)
     rw [ha]
     simp only [List.getElem_cons_zero, List.getElem_cons_succ] at hm2
-    rw [Std.ExtHashMap.sep_assoc,
-      ← Std.ExtHashMap.sep_assoc (Eq ((words32ToBytes [x4, x5, x6, x7]).At (dst + 16#32))),
-      Std.ExtHashMap.sep_comm (Eq ((words32ToBytes [x4, x5, x6, x7]).At (dst + 16#32))),
-      ← Std.ExtHashMap.sep_assoc,
-      Std.ExtHashMap.sep_comm _ (Eq ((words32ToBytes oldY).At (dst + 32#32))),
-      Std.ExtHashMap.sep_assoc] at hm2
-    exact hm2
+    ecancel
   have hY2 : HasWords32 dm2 (src + 32#32) py := fun i hi => by
     have hha : (src + 32#32 + BitVec.ofNat 32 (4 * i)).toNat % 4 = 0 := by
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]
       omega
-    have hat : (src + 32#32 + BitVec.ofNat 32 (4 * i)).toNat =
-        tbl.toNat + 64 * idx + 32 + 4 * i := by
+    have hat : (src + 32#32 + BitVec.ofNat 32 (4 * i)).toNat = tbl.toNat + 64 * idx + 32 + 4 * i :=
+      by
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]
       omega
-    exact hpr2 _ _ hha (by omega)
-      (hpr1 _ _ hha (by omega) (hY i hi))
-  have ht2_r4 : r4.get .x7 = negMask := by
-    rw [hr4_7, hr3_7, hrProKeep .x7 (by decide) (by decide) (by decide), ht2]
+    exact hpr2 _ _ hha (by omega) (hpr1 _ _ hha (by omega) (hY i hi))
+  have ht2_r4 : r4.get .x7 = negMask := by rw [hr4_7, hr3_7]; simp [rPro, ht2]
   let neg := negMask &&& 1#32
   have hneg : neg = 0#32 ∨ neg = 1#32 := by
     have hlt : neg.toNat < 2 := by
       change (negMask &&& 1#32).toNat < 2
       rw [BitVec.toNat_and]
       have := Nat.and_le_right (n := negMask.toNat) (m := (1#32 : BitVec 32).toNat)
-      have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-      omega
-    have h01 : neg.toNat = 0 ∨ neg.toNat = 1 := by omega
-    rcases h01 with h0 | h1
-    · left
-      exact BitVec.eq_of_toNat_eq h0
-    · right
-      exact BitVec.eq_of_toNat_eq h1
-  generalize hr5 : r4.set .x12 neg = r5
+      have : (1#32 : BitVec 32).toNat = 1 := rfl; omega
+    rcases (by omega : neg.toNat = 0 ∨ neg.toNat = 1) with h0 | h1
+    · exact Or.inl (BitVec.eq_of_toNat_eq h0)
+    · exact Or.inr (BitVec.eq_of_toNat_eq h1)
+  let r5 := r4.set .x12 neg
   have p3 := C0Reach.step_alu (d := { d with regs := r4, dmem := dm2 }) (regs' := r5)
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 15) (pc := 0x682)
-      (by decide) (by decide) (by decide))
-    (by
-      simp only [c0EvalAluOp, ht2_r4, neg, hr5,
-        show (1 : Int64).toBitVec.setWidth 32 = 1#32 by decide])
-  have p4 := C0Reach.step_jal (d := { d with regs := r5, dmem := dm2 })
-    (c0_fetch_nth (by
-        rw [c0TextHws_length]
-        decide) c0Lut8CnegBlock_ok (k := 16) (pc := 0x686)
-      (by decide) (by decide) (by decide)) (by decide)
+    (lut_fd 15 0x682) (by simp [c0EvalAluOp, r5, ht2_r4, neg])
+  have p4 := C0Reach.step_jal (d := { d with regs := r5, dmem :=
+    dm2 }) (lut_fd 16 0x686) (by decide)
   have hd32 : dst + 16#32 + 16#32 = dst + 32#32 := by
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
@@ -619,70 +401,31 @@ theorem c0Lut8Cneg_reach {d : MachineData 32} {dst tbl negMask retPc : BitVec 32
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
   have hcompat : SlotCompat (dst + 32#32) (src + 32#32) :=
-    slotCompat_of_disjoint (by
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-        omega)
-      (by
-          simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]
-          omega)
-      (by
-          simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]
-          omega)
+    slotCompat_of_disjoint (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
+      (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]; omega)
+      (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]; omega)
   obtain ⟨zsY, dm3, r6, hzsY, hevY, hm3, _, hr6_1, hr6_2, hr6_5, hr6_6, hr6_7, fc⟩ :=
     feCnegP_reach (d := { d with regs := r5, dmem := dm2 }) (out := dst + 32#32)
       (src := src + 32#32) (neg := neg) (retPc := retPc)
-      (by rw [← hr5, RegFile.get_set_of_ne _ (by decide), hr4_10, hd32])
-      (by rw [← hr5, RegFile.get_set_of_ne _ (by decide), hr4_11, hs32])
-      (by
-        dsimp only
-        rw [← hr5]
-        exact RegFile.get_set_same r4 (by decide) neg)
-      (by
-        rw [← hr5, RegFile.get_set_of_ne _ (by decide), hr4_1, hr3_1,
-          hrProKeep .x1 (by decide) (by decide) (by decide), hra])
-      (by
-          simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-          omega)
-      (by
-          simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]
-          omega)
+      (by simp [r5, hr4_10, hd32]) (by simp [r5, hr4_11, hs32]) (by simp [r5])
+      (by simp [r5, hr4_1, hr3_1, rPro, hra])
+      (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
+      (by simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hsrcToNat]; omega)
       hret hcompat hneg hpy hoY hltY hm2_join hY2
-  have hpc610 : Int64.ofBitVec (((Int64.ofNat 0x686 + -118).toBitVec.setWidth 32).zeroExtend 64) =
-      Int64.ofNat 0x610 := by decide
-  have hpPro : c0AluListEndPc (Int64.ofNat (2 * (0x664 / 2))) c0Lut8ProOps =
-      Int64.ofNat 0x66a := by
-    unfold c0Lut8ProOps
-    repeat rw [c0AluListEndPc_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  have hLPro : c0AluListLeak (Int64.ofNat (2 * (0x664 / 2))) c0Lut8ProOps =
-      [.fetch 0x664#32 2, .fetch 0x666#32 2, .fetch 0x668#32 2] := by
-    unfold c0Lut8ProOps
-    repeat rw [c0AluListLeak_ofNat_cons _ _ _ _ (by decide)]
-    rfl
-  refine ⟨zsY, dm3, r6, hzsY, hevY, ?_, hr6_1, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [← Std.ExtHashMap.sep_assoc,
+  have hm3' : dm3 =⋆ Eq ((words32ToBytes [x0, x1, x2, x3, x4, x5, x6, x7]).At dst) ⋆
+      Eq ((words32ToBytes zsY).At (dst + 32#32)) ⋆ R := by
+    rw [← Std.ExtHashMap.sep_assoc,
       Std.ExtHashMap.sep_comm (Eq ((words32ToBytes zsY).At (dst + 32#32)))] at hm3
     exact hm3
-  · rw [hr6_2, ← hr5, RegFile.get_set_of_ne _ (by decide), hr4_2, hr3_2,
-      hrProKeep .x2 (by decide) (by decide) (by decide)]
-  · rw [hr6_5, ← hr5, RegFile.get_set_of_ne _ (by decide), hr4_5, hr3_5,
-      hrProKeep .x5 (by decide) (by decide) (by decide)]
-  · rw [hr6_6, ← hr5, RegFile.get_set_of_ne _ (by decide), hr4_6, hr3_6,
-      hrProKeep .x6 (by decide) (by decide) (by decide)]
-  · rw [hr6_7, ← hr5, RegFile.get_set_of_ne _ (by decide), ht2_r4]
-  · have hall :=
-      sPro.trans_eq (congrArg (fun p => ({ data := { d with regs := rPro }, pc := p } :
-          MachineState 32)) hpPro)
-      (c1.trans_eq rfl
-      (c2.trans_eq rfl
-      (p3.trans_eq (c0_nextPc_eq_state (by decide))
-      (p4.trans_eq (by simp only [RegFile.set_x0, hpc610]) fc))))
-    exact hall.cast rfl (by
-      rw [hLPro]
-      simp only [c0Lut8CnegLeak, src, List.append_assoc, List.cons_append, List.nil_append,
-        show decide (1 ≠ 0) = true from rfl, show decide (0 ≠ 0) = false from rfl,
-        show (Int64.ofNat 0x682).toBitVec.setWidth 32 = 0x682#32 from rfl,
-        show (Int64.ofNat 0x686).toBitVec.setWidth 32 = 0x686#32 from rfl])
+  refine ⟨zsY, dm3, r6, hzsY, hevY, hm3', hr6_1,
+    by simp [hr6_2, r5, hr4_2, hr3_2, rPro], by simp [hr6_5, r5, hr4_5, hr3_5, rPro],
+    by simp [hr6_6, r5, hr4_6, hr3_6, rPro], by simp [hr6_7, r5, ht2_r4], ?_⟩
+  have hall := sPro.trans (c1.trans (c2.trans (p3 ▸₀ (p4.trans_eq
+    (by simp only [RegFile.set_x0]; rfl) fc))))
+  refine hall.cast rfl ?_
+  simp only [c0Lut8CnegLeak, c0Lut8ProOps, c0AluListLeak, src, List.append_assoc,
+    List.cons_append, List.nil_append]
+  rfl
 
 end
 
