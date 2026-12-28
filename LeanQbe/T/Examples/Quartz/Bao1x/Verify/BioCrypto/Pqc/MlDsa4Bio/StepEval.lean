@@ -488,27 +488,26 @@ def DsaStepResult (img : BioCryptoImage) (minWrW maxWrW : Nat) (cid : CoreId)
 theorem dsaSymMatches_init {img : BioCryptoImage} {minWrW maxWrW : Nat}
     {c : BioCoreState} {im : Imem}
     (hReady : CoreResetReady c) (hIm : ImemMatchesDsaImg img im) :
-    DsaSymMatches img minWrW maxWrW {} c im := by
-  refine ⟨fun w hw _ => hIm w hw, fun _ _ h => (by cases h), hReady.1, by decide,
-    hReady.2.1, hReady.2.2.1, fun r hr v hv => ?_, fun _ h => (by cases h),
-    fun _ h => (by cases h)⟩
-  cases r with
-  | x0 =>
-    cases hv
-    rfl
-  | x1 | x2 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 => cases hv
-  | _ => exact absurd hr (by decide)
+    DsaSymMatches img minWrW maxWrW {} c im :=
+  ⟨fun w hw _ => hIm w hw, (fun _ _ h => nomatch h), hReady.1, by decide, hReady.2.1,
+    hReady.2.2.1, fun r hr v hv => by
+      cases r with
+      | x0 =>
+        cases hv
+        rfl
+      | x1 | x2 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 => cases hv
+      | _ => exact absurd hr (by decide),
+    (fun _ h => nomatch h), (fun _ h => nomatch h)⟩
 
 /-- When `img.imageBytes / 4 ≤ minWrW`, `DsaSymMatches` implies full `ImemMatchesDsaImg img im`. -/
 theorem dsaSymMatches_imem {img : BioCryptoImage} {minWrW maxWrW : Nat}
     {s : DsaSymState} {c : BioCoreState} {im : Imem}
     (hm : DsaSymMatches img minWrW maxWrW s c im) (hle : img.imageBytes / 4 ≤ minWrW) :
-    ImemMatchesDsaImg img im := by
-  intro w hw
+    ImemMatchesDsaImg img im := fun w hw => by
   cases hlu : memLookup s.mem w with
   | none => exact hm.1 w hw hlu
   | some ov =>
-    have hbd := (hm.2.1 w ov hlu).1
+    have := (hm.2.1 w ov hlu).1
     omega
 
 theorem dsaSymMatches_readPure {img minWrW maxWrW s c im r v}
@@ -531,22 +530,19 @@ theorem dsaSymMatches_setPureOpt {img minWrW maxWrW s c im r v pc'}
   cases r with
   | x0 => exact absurd rfl hr0
   | x26 =>
-    refine ⟨hm.1, hm.2.1, rfl, hpc', hm.2.2.2.2.1, hm.2.2.2.2.2.1, fun r' hr' w hw => ?_,
-      fun w hw => hov w hw, hm.2.2.2.2.2.2.2.2⟩
-    cases r' <;> first | exact absurd hr' (by decide) | exact hm.2.2.2.2.2.2.1 _ hr' w hw
+    exact ⟨hm.1, hm.2.1, rfl, hpc', hm.2.2.2.2.1, hm.2.2.2.2.2.1, fun r' hr' w hw => by
+      cases r' <;> first | exact absurd hr' (by decide) | exact hm.2.2.2.2.2.2.1 _ hr' w hw,
+      hov, hm.2.2.2.2.2.2.2.2⟩
   | x27 =>
-    refine ⟨hm.1, hm.2.1, rfl, hpc', hm.2.2.2.2.1, hm.2.2.2.2.2.1, fun r' hr' w hw => ?_,
-      hm.2.2.2.2.2.2.2.1, fun w hw => hov w hw⟩
-    cases r' <;> first | exact absurd hr' (by decide) | exact hm.2.2.2.2.2.2.1 _ hr' w hw
+    exact ⟨hm.1, hm.2.1, rfl, hpc', hm.2.2.2.2.1, hm.2.2.2.2.2.1, fun r' hr' w hw => by
+      cases r' <;> first | exact absurd hr' (by decide) | exact hm.2.2.2.2.2.2.1 _ hr' w hw,
+      hm.2.2.2.2.2.2.2.1, hov⟩
   | x1 | x2 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 =>
-    refine ⟨hm.1, hm.2.1, rfl, hpc', hm.2.2.2.2.1, hm.2.2.2.2.2.1, fun r' hr' w hw => ?_,
-      hm.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2⟩
-    cases r' with
-    | x0 | x1 | x2 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 =>
-      first
-        | exact hov w hw
-        | exact hm.2.2.2.2.2.2.1 _ hr' w hw
-    | _ => exact absurd hr' (by decide)
+    exact ⟨hm.1, hm.2.1, rfl, hpc', hm.2.2.2.2.1, hm.2.2.2.2.2.1, fun r' hr' w hw => by
+      cases r' with
+      | x0 | x1 | x2 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 =>
+        first | exact hov w hw | exact hm.2.2.2.2.2.2.1 _ hr' w hw
+      | _ => exact absurd hr' (by decide), hm.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2⟩
   | _ => exact absurd hr (by decide)
 
 theorem dsaSymMatches_setRegOpt {img minWrW maxWrW s c im r v pc'}
@@ -555,11 +551,9 @@ theorem dsaSymMatches_setRegOpt {img minWrW maxWrW s c im r v pc'}
     (hr0 : r ≠ .x0) (hr16 : r.toNat < 16) (hpc' : pc' < 2 ^ 32) :
     DsaSymMatches img minWrW maxWrW { s.setReg r ov with pc := pc' }
       { c with pc := BitVec.ofNat 32 pc', regs := c.regs.set r v } im := by
-  have hr : isPureReg r = true := by simp [isPureReg, hr16]
-  have h := dsaSymMatches_setPureOpt ov hov hm hr0 hr hpc'
   have heq : writePureReg c r v = { c with regs := c.regs.set r v } := by
     cases r <;> first | exact absurd hr16 (by decide) | rfl
-  simpa [heq] using h
+  simpa [heq] using dsaSymMatches_setPureOpt ov hov hm hr0 (by simp [isPureReg, hr16]) hpc'
 
 theorem dsaSymMatches_pcOnly {img minWrW maxWrW s c im pc'}
     (hm : DsaSymMatches img minWrW maxWrW s c im) (hpc' : pc' < 2 ^ 32) :
@@ -576,7 +570,7 @@ theorem memLookup_setMemWord (mem : List (Nat × Option (BitVec 32))) (w k : Nat
   by_cases hEq : k = w
   · subst hEq
     simp
-  · have hbf : (k == w) = false := beq_false_of_ne hEq
+  · have hbf := beq_false_of_ne hEq
     simp only [hbf]
     induction mem with
     | nil => rfl
@@ -586,9 +580,8 @@ theorem memLookup_setMemWord (mem : List (Nat × Option (BitVec 32))) (w k : Nat
       by_cases haw : a = w
       · subst haw
         simp only [bne_self_eq_false, List.lookup, hbf, ih]
-      · have hne : (a != w) = true := bne_iff_ne.mpr haw
-        simp only [hne, List.lookup]
-        cases hka : (k == a) <;> simp [ih]
+      · simp only [bne_iff_ne.mpr haw, List.lookup]
+        cases k == a <;> simp [ih]
 
 theorem dsaSymMatches_writeMem {img minWrW maxWrW s c im idx v pc'}
     (ov : Option (BitVec 32)) (hov : ∀ w, ov = some w → v = w)
@@ -608,8 +601,7 @@ theorem dsaSymMatches_writeMem {img minWrW maxWrW s c im idx v pc'}
     by_cases heq : w = idx
     · subst heq
       simp at hlu
-    · have hbf : (w == idx) = false := beq_false_of_ne heq
-      simp only [hbf, Bool.false_eq_true, ↓reduceIte] at hlu
+    · simp only [beq_false_of_ne heq, Bool.false_eq_true, ↓reduceIte] at hlu
       rw [WordMem.readWord_writeWord_ne _ (hne10 w (by omega) heq)]
       exact hm.1 w hw hlu
   · rw [memLookup_setMemWord] at hlu
@@ -617,14 +609,12 @@ theorem dsaSymMatches_writeMem {img minWrW maxWrW s c im idx v pc'}
     · subst heq
       simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hlu
       subst hlu
-      refine ⟨hmin, hmax, fun x hx => ?_⟩
-      rw [WordMem.readWord_writeWord_same, hov x hx]
-    · have hbf : (w == idx) = false := beq_false_of_ne heq
-      simp only [hbf, Bool.false_eq_true, ↓reduceIte] at hlu
+      exact ⟨hmin, hmax, fun x hx => by rw [WordMem.readWord_writeWord_same, hov x hx]⟩
+    · simp only [beq_false_of_ne heq, Bool.false_eq_true, ↓reduceIte] at hlu
       obtain ⟨h1, h2, h3⟩ := hm.2.1 w ov' hlu
-      refine ⟨h1, h2, fun x hx => ?_⟩
-      rw [WordMem.readWord_writeWord_ne _ (hne10 w (by omega) heq)]
-      exact h3 x hx
+      exact ⟨h1, h2, fun x hx => by
+        rw [WordMem.readWord_writeWord_ne _ (hne10 w (by omega) heq)]
+        exact h3 x hx⟩
 
 /-! ## 4. Compact Status, `c.mv` IO, & `CoreObsExec` Helpers -/
 
@@ -634,13 +624,12 @@ theorem coreObsExec_of_io_single {cid : CoreId} {c₀ c₁ : BioCoreState}
     (hst : (stepCore cid c₀ sh₀ { quantum := false, clkCount := clk }).2.2 = .stepped)
     (hma : bioCoreMemAccess cid c₀ sh₀ = none) (hpc : c₀.pc = BitVec.ofNat 32 pc) :
     CoreObsExec cid c₀ sh₀ [clk] c₁ sh₁ ops [c₀.pc]
-      [{ pc := BitVec.ofNat 32 pc, memAccess := none, status := some .stepped }] := by
-  refine ⟨hio, ?_⟩
+      [{ pc := BitVec.ofNat 32 pc, memAccess := none, status := some .stepped }] := ⟨hio, by
   simp only [nonQuantumEnvs, List.map_cons, List.map_nil, bioCoreObsTrace, hma, hpc]
   rcases hs : stepCore cid c₀ sh₀ { quantum := false, clkCount := clk } with ⟨c', sh', st⟩
   rw [hs] at hst
   subst hst
-  rfl
+  rfl⟩
 
 theorem coreObsExec_rw_obs {cid : CoreId} {c₀ c₁ : BioCoreState}
     {sh₀ sh₁ : BioSharedState} {ops : List BioIoOp} {clk : BitVec 30} {pc : Nat}
@@ -678,22 +667,19 @@ theorem execBioDatapathOp_cmv' (cid : CoreId) (sh : BioSharedState)
   dsimp only [Operation.interp, evalBioEffects, Config.bits, Xlen.bits, MachineData.setReg,
     RegFile.get_x0, isFenceOp]
   simp only [Bool.false_eq_true, ↓reduceIte, Option.map]
-  rw [RegFile.get_set_same _ hrd0, BitVec.zero_add]
-  have hpc : (Int64.ofBitVec ((pc32 + BitVec.ofNat 32 sz &&& ~~~1#32).zeroExtend
-      64)).toBitVec.setWidth 32 &&& ~~~1#32 = (pc32 + BitVec.ofNat 32 sz) &&& ~~~1#32 := by
-    wnf_omega
-  rw [hpc]
+  rw [RegFile.get_set_same _ hrd0, BitVec.zero_add,
+    show (Int64.ofBitVec ((pc32 + BitVec.ofNat 32 sz &&& ~~~1#32).zeroExtend
+      64)).toBitVec.setWidth 32 &&& ~~~1#32 = (pc32 + BitVec.ofNat 32 sz) &&& ~~~1#32 by wnf_omega]
 
 theorem stepCoreCleanOp_cmv_status {cid : CoreId} {c : BioCoreState}
     {sh : BioSharedState} {e : BioCoreEnv} {rd rs : Reg} {sz : Nat}
     (hrd0 : rd ≠ .x0) (hrb : checkArchReadBlock c sh (.ADD rd .x0 rs) = none)
     (hcw : checkWriteBlock (popMaskedFifos sh (archFifoRdMask (.ADD rd .x0 rs))) e rd = none) :
     (stepCoreCleanOp cid c sh e (.ADD rd .x0 rs) sz).2.2 = .stepped := by
-  have hb0 := reg_beq_x0_false' hrd0
   unfold stepCoreCleanOp
   rw [hrb]
   dsimp only [opArchRd, bioDestReg]
-  rw [hb0]
+  rw [reg_beq_x0_false' hrd0]
   simp only [Bool.false_eq_true, ↓reduceIte]
   rw [execBioDatapathOp_cmv' _ _ _ _ _ _ _ hrd0]
   dsimp only [Option.map]
@@ -714,8 +700,7 @@ theorem stepCore_cmv_fifoPop_ok {cid : CoreId} {c : BioCoreState} {sh : BioShare
        { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 }, .stepped) := by
   have hr : (sh.fifos.get fid).readable = true := by simp [BioFifo.readable, hent]
   have hp : (sh.fifos.get fid).peek = v := by
-    cases hf : sh.fifos.get fid with
-    | mk es lr => simp_all [BioFifo.peek]
+    cases hf : sh.fifos.get fid with | mk _ _ => simp_all [BioFifo.peek]
   have ⟨hb0, hcw, hdw⟩ := pure_rd_lt16_ne0 hrd0 hrd16
   rw [stepCore_eq_clean_of_wellFormed cid c sh e hnt hnp hdec hwf, hop]
   have hpop :
@@ -728,20 +713,16 @@ theorem stepCore_cmv_fifoPop_ok {cid : CoreId} {c : BioCoreState} {sh : BioShare
           unfold checkArchReadBlock archFifoRdMask archEventRd opSrcRegs fifoReg fifoMaskOfReg
           dsimp only
           simp [firstEmptyFifo, hr]
-          intro h
-          rcases h with h | h <;> exact absurd h (by decide),
-        by
-          cases sh with
-          | mk fs _ _ _ _ _ _ _ =>
+          rintro (h | h) <;> exact absurd h (by decide),
+        by cases sh with | mk fs _ _ _ _ _ _ _ =>
             cases fs
             simp [popMaskedFifos, archFifoRdMask, opSrcRegs, fifoReg, fifoMaskOfReg,
               Vec4.get, Vec4.set],
-        by
-          unfold archEvalRegs opSrcRegs fifoReg
-          dsimp only
-          rw [ite_eq_right (by decide : ¬ (Reg.x0).toNat ≥ 16), ite_eq_left (by decide),
-            RegFile.get_set_same _ (by decide)]
-          exact hp⟩
+        by unfold archEvalRegs opSrcRegs fifoReg
+           dsimp only
+           rw [ite_eq_right (by decide : ¬ (Reg.x0).toNat ≥ 16), ite_eq_left (by decide),
+             RegFile.get_set_same _ (by decide)]
+           exact hp⟩
   unfold stepCoreCleanOp
   rw [hpop.1, hpop.2.1]
   dsimp only [opArchRd, bioDestReg]
@@ -818,13 +799,13 @@ theorem stepCore_cmv_clkRead_ok {cid : CoreId} {c : BioCoreState} {sh : BioShare
   rw [stepCore_eq_clean_of_wellFormed cid c sh e hnt hnp hdec hwf, hop]
   unfold stepCoreCleanOp
   have ham : archFifoRdMask (.ADD rd .x0 .x31) = 0#4 := rfl
-  have hrb : checkArchReadBlock c sh (.ADD rd .x0 .x31) = none := by
-    unfold checkArchReadBlock
-    rw [ham]
-    rfl
-  rw [hrb, ham, show popMaskedFifos sh 0#4 = sh by
-    cases sh
-    rfl]
+  rw [show checkArchReadBlock c sh (.ADD rd .x0 .x31) = none by
+      unfold checkArchReadBlock
+      rw [ham]
+      rfl,
+    ham, show popMaskedFifos sh 0#4 = sh by
+      cases sh
+      rfl]
   dsimp only [opArchRd, bioDestReg]
   rw [hb0]
   simp only [Bool.false_eq_true, ↓reduceIte]

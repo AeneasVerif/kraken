@@ -363,64 +363,51 @@ theorem mldsa4Bio_init_exists :
           (initSys4 (streaming4Img sf))) := by
   let core0 : BioCoreState := { regs := { X2 := 0#32 } }
   have hregs0 : absBioRegs witnessQ0.cpuregs.regs = core0.regs := by
-    have hZero : ∀ n i : Nat, (zeroQVec32 n).getD 0#32 i = 0#32 := by
-      intro n
+    have hZero : ∀ n i : Nat, (zeroQVec32 n).getD 0#32 i = 0#32 := fun n => by
       induction n with
-      | zero =>
+      | zero => exact fun _ => rfl
+      | succ _ ih =>
         intro i
-        rfl
-      | succ k ih =>
-        intro i
-        cases i with
-        | zero => rfl
-        | succ j => exact ih j
+        cases i with | zero => rfl | succ j => exact ih j
     dsimp only [witnessQ0, core0, absBioRegs,
       LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio.readReg]
     simp only [hZero]
-  have hmkReady : ∀ (f : CoreId → BioCryptoImage),
-      (∀ c, (f c).imageBytes ≤ 4096) →
+  have hmkReady : ∀ (f : CoreId → BioCryptoImage), (∀ c, (f c).imageBytes ≤ 4096) →
       CryptoBioReadyState 15#4 (ImemsMatch4 f) (initSys4 f) := fun f hfit =>
     ⟨fun c => by rcases coreId_cases4 c with rfl | rfl | rfl | rfl <;> rfl,
-     fun c _ => by
-       rcases coreId_cases4 c with rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩,
+     fun c _ => by rcases coreId_cases4 c with rfl | rfl | rfl | rfl <;>
+       exact ⟨rfl, rfl, rfl, rfl, rfl⟩,
      fun c h => absurd h (by rcases coreId_cases4 c with rfl | rfl | rfl | rfl <;> decide),
      fun fid => by rcases coreId_cases4 fid with rfl | rfl | rfl | rfl <;> rfl,
      rfl, rfl, fun c => by
        rcases coreId_cases4 c with rfl | rfl | rfl | rfl <;>
          exact imemMatchesDsaImg_loadDsaImgImem (f _) (hfit _) {}⟩
   refine ⟨witnessQ0, core0, witnessRstInp, hregs0, rfl, rfl, ⟨by decide, by decide⟩, rfl,
-    fun b => ?_,
+    fun b =>
+      let hfit : b.image.imageBytes ≤ 4096 := by
+        have := (mldsa4Bio_layout_cert b).1
+        omega
+      let him : ImemMatchesDsaImg b.image ((loadImems4 (fun _ => b.image)).get b.coreId) := by
+        rcases coreId_cases4 b.coreId with h | h | h | h <;>
+          (rw [h]
+           exact imemMatchesDsaImg_loadDsaImgImem b.image hfit {})
+      ⟨him, all76_noQuantaRdAt_pc0 b him⟩,
     fun fam => hmkReady _ (fun c => by
-      have h := (mldsa4Bio_layout_cert (.broadcast fam c)).1
-      dsimp only [MlDsa4BioBinary.image] at h
+      have := (mldsa4Bio_layout_cert (.broadcast fam c)).1
+      dsimp only [MlDsa4BioBinary.image] at this
       omega),
     hmkReady _ (fun c => by
-      have h := (mldsa4Bio_layout_cert (.overlay c)).1
-      dsimp only [MlDsa4BioBinary.image] at h
+      have := (mldsa4Bio_layout_cert (.overlay c)).1
+      dsimp only [MlDsa4BioBinary.image] at this
       omega),
     fun fam => hmkReady _ (fun c => by
-      have h := (mldsa4Bio_layout_cert (.sign fam c)).1
-      dsimp only [MlDsa4BioBinary.image] at h
+      have := (mldsa4Bio_layout_cert (.sign fam c)).1
+      dsimp only [MlDsa4BioBinary.image] at this
       omega),
     fun sf => hmkReady _ (fun c => by
       have h := (mldsa4Bio_layout_cert (streaming4Bin sf c)).1
-      have heq : (streaming4Bin sf c).image = streaming4Img sf c := by cases sf <;> rfl
-      rw [heq] at h
+      rw [show (streaming4Bin sf c).image = streaming4Img sf c by cases sf <;> rfl] at h
       omega)⟩
-  have hfit : b.image.imageBytes ≤ 4096 := by
-    have h := (mldsa4Bio_layout_cert b).1
-    omega
-  have him : ImemMatchesDsaImg b.image ((loadImems4 (fun _ => b.image)).get b.coreId) := by
-    rcases coreId_cases4 b.coreId with h | h | h | h
-    · rw [h]
-      exact imemMatchesDsaImg_loadDsaImgImem b.image hfit {}
-    · rw [h]
-      exact imemMatchesDsaImg_loadDsaImgImem b.image hfit {}
-    · rw [h]
-      exact imemMatchesDsaImg_loadDsaImgImem b.image hfit {}
-    · rw [h]
-      exact imemMatchesDsaImg_loadDsaImgImem b.image hfit {}
-  exact ⟨him, all76_noQuantaRdAt_pc0 b him⟩
 
 end
 

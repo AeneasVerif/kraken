@@ -11,10 +11,6 @@ import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # BDMA-Freedom Theorem for `X25519_3Bio` (`BaoWeb3Plus1.X25519Cluster012Base`)
-
-Private-helper module (imported strictly privately by `X25519Cluster012`) discharging
-`stepMatchesComm_bdmaBusAddr_none`: zero external BDMA bus traffic (`bdmaBusAddr? = none`) at
-every reachable `X25519_3Bio` instruction!
 -/
 
 set_option autoImplicit false
@@ -34,79 +30,48 @@ private theorem mergeWordMask_ne_all (w : BitVec 32) (strb : BitVec 4) (hstrb : 
   intro ⟨h0, h1⟩
   have hex : ∃ i : Fin 4, strb.getLsbD i.val = true :=
     Classical.byContradiction fun hall => hstrb <| BitVec.eq_of_getLsbD_eq fun i hi => by
-      have hf : strb.getLsbD i = false := Bool.eq_false_iff.mpr fun ht => hall ⟨⟨i, hi⟩, ht⟩
-      simpa using hf
+      simpa using Bool.eq_false_iff.mpr fun ht => hall ⟨⟨i, hi⟩, ht⟩
   rcases hex with ⟨⟨i, hi⟩, hbit⟩
   have hByte : ∀ (old : BitVec 32),
       (mergeWordMask old w strb).extractLsb' (8 * i) 8 = w.extractLsb' (8 * i) 8 := fun old => by
     unfold mergeWordMask
     match i, hi with
     | 0, _ | 1, _ | 2, _ | 3, _ =>
-      have hb : strb.getLsbD _ = true := hbit
-      simp only [hb, ↓reduceIte]
+      simp only [hbit, ↓reduceIte]
       grind
-  have hEq0 := congrArg (fun x : BitVec 32 => x.extractLsb' (8 * i) 8) h0
-  have hEq1 := congrArg (fun x : BitVec 32 => x.extractLsb' (8 * i) 8) h1
-  rw [hByte 0#32] at hEq0
-  rw [hByte 0xFFFFFFFF#32] at hEq1
-  have hDiff := hEq0.symm.trans hEq1
-  match i, hi with
-  | 0, _ | 1, _ | 2, _ | 3, _ => cases hDiff
-
-private theorem readBioReg_localBase_indep (cid : CoreId) (c : BioCoreState)
-    (sh₁ sh₂ : BioSharedState) (env₁ env₂ : BioCoreEnv)
-    {r : Kraken.RISCV.Reg} (hr : isLocalBaseReg r = true) :
-    readBioReg cid c sh₁ env₁ r = readBioReg cid c sh₂ env₂ r := by
-  cases r with
-  | x0 | x1 | x2 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15
-  | x26 | x27 => rfl
-  | _ => cases hr
+  have hDiff := (hByte 0#32 ▸ congrArg (fun x : BitVec 32 => x.extractLsb' (8 * i) 8) h0).symm.trans
+    (hByte 0xFFFFFFFF#32 ▸ congrArg (fun x : BitVec 32 => x.extractLsb' (8 * i) 8) h1)
+  match i, hi with | 0, _ | 1, _ | 2, _ | 3, _ => cases hDiff
 
 private theorem buildKrakenEvalRegs_get_localBase (cid : CoreId) (c : BioCoreState)
     (sh₁ sh₂ : BioSharedState) (env₁ env₂ : BioCoreEnv) (d : DecodedBioInstr)
     {r : Kraken.RISCV.Reg} (hr : isLocalBaseReg r = true) :
     (buildKrakenEvalRegs cid c sh₁ env₁ d).get r =
       (buildKrakenEvalRegs cid c sh₂ env₂ d).get r := by
-  have hRd := readBioReg_localBase_indep cid c sh₁ sh₂ env₁ env₂ hr
-  have hNe0 : ∀ a : Kraken.RISCV.Reg, a.toNat ≥ 16 → a = r → r ≠ .x0 := fun a ha heq hx => by
-    subst heq
+  have hRd : readBioReg cid c sh₁ env₁ r = readBioReg cid c sh₂ env₂ r := by
+    cases r with
+    | x0 | x1 | x2 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15
+    | x26 | x27 => rfl
+    | _ => cases hr
+  have hNe0 : ∀ a : Kraken.RISCV.Reg, a.toNat ≥ 16 → a = r → r ≠ .x0 := fun a ha h hx => by
+    subst h
     subst hx
     exact absurd ha (by decide)
+  have hSet : ∀ (rf₁ rf₂ : Kraken.RISCV.RegFile 32) (a : Kraken.RISCV.Reg),
+      rf₁.get r = rf₂.get r →
+      (if a.toNat ≥ 16 then rf₁.set a (readBioReg cid c sh₁ env₁ a) else rf₁).get r =
+      (if a.toNat ≥ 16 then rf₂.set a (readBioReg cid c sh₂ env₂ a) else rf₂).get r :=
+    fun rf₁ rf₂ a heq => by
+      split
+      · rename_i hge
+        by_cases he : a = r
+        · rw [he, Kraken.RISCV.RegFile.get_set_same _ (hNe0 a hge he),
+            Kraken.RISCV.RegFile.get_set_same _ (hNe0 a hge he), hRd]
+        · rw [Kraken.RISCV.RegFile.get_set_of_ne _ he, Kraken.RISCV.RegFile.get_set_of_ne _ he, heq]
+      · exact heq
   unfold buildKrakenEvalRegs
   dsimp only
-  split
-  · rename_i h2
-    by_cases he2 : d.raddr2 = r
-    · have hr0 := hNe0 d.raddr2 h2 he2
-      rw [he2, Kraken.RISCV.RegFile.get_set_same _ hr0,
-        Kraken.RISCV.RegFile.get_set_same _ hr0, hRd]
-    · rw [Kraken.RISCV.RegFile.get_set_of_ne _ he2, Kraken.RISCV.RegFile.get_set_of_ne _ he2]
-      split
-      · rename_i h1
-        by_cases he1 : d.raddr1 = r
-        · have hr0 := hNe0 d.raddr1 h1 he1
-          rw [he1, Kraken.RISCV.RegFile.get_set_same _ hr0,
-            Kraken.RISCV.RegFile.get_set_same _ hr0, hRd]
-        · rw [Kraken.RISCV.RegFile.get_set_of_ne _ he1, Kraken.RISCV.RegFile.get_set_of_ne _ he1]
-      · rfl
-  · split
-    · rename_i h1
-      by_cases he1 : d.raddr1 = r
-      · have hr0 := hNe0 d.raddr1 h1 he1
-        rw [he1, Kraken.RISCV.RegFile.get_set_same _ hr0,
-          Kraken.RISCV.RegFile.get_set_same _ hr0, hRd]
-      · rw [Kraken.RISCV.RegFile.get_set_of_ne _ he1, Kraken.RISCV.RegFile.get_set_of_ne _ he1]
-    · rfl
-
-private theorem memExpr_eval_indep (cid : CoreId) (c : BioCoreState)
-    (sh₁ sh₂ : BioSharedState) (env₁ env₂ : BioCoreEnv) (d : DecodedBioInstr)
-    (me : Kraken.RISCV.MemExpr) (p : Std.Rco Int64) (hb : isLocalBaseReg me.base = true) :
-    letI : Kraken.Labels := ⟨fun _ => none⟩
-    me.eval (buildKrakenEvalRegs cid c sh₁ env₁ d) p =
-      me.eval (buildKrakenEvalRegs cid c sh₂ env₂ d) p := by
-  letI : Kraken.Labels := ⟨fun _ => none⟩
-  unfold Kraken.RISCV.MemExpr.eval
-  rw [buildKrakenEvalRegs_get_localBase cid c sh₁ sh₂ env₁ env₂ d hb]
+  exact hSet _ _ d.raddr2 (hSet _ _ d.raddr1 rfl)
 
 private theorem mem_loadInt_empty_none (addr : BitVec 32) (mw : Kraken.RISCV.MemWidth) :
     _root_.Mem.loadInt (∅ : _root_.Mem 32) addr mw.bytes = none := by
@@ -118,29 +83,23 @@ private theorem evalBioEffects_req_read (cid : CoreId) (sh : BioSharedState)
     evalBioEffects cid sh
       (Kraken.require_access .require_read_access addr (BitVec.ofNat 32 mw.bytes) k) =
       evalBioEffects cid sh (k ()) := by
-  unfold Kraken.require_access
-  dsimp only
-  split <;> rfl
+        unfold Kraken.require_access
+        dsimp only
+        split <;> rfl
 
 private theorem evalBioEffects_req_write (cid : CoreId) (sh : BioSharedState)
     (addr : BitVec 32) (mw : Kraken.RISCV.MemWidth) (k : Unit → Kraken.RISCV.Effects 32) :
     evalBioEffects cid sh
       (Kraken.require_access .require_write_access addr (BitVec.ofNat 32 mw.bytes) k) =
       evalBioEffects cid sh (k ()) := by
-  unfold Kraken.require_access
-  dsimp only
-  split <;> rfl
-
-private theorem checkWriteBlock_ne_event (sh : BioSharedState) (env : BioCoreEnv)
-    (rd : Kraken.RISCV.Reg) : checkWriteBlock sh env rd ≠ some .event := by
-  cases rd <;> simp [checkWriteBlock]
-  all_goals
-    try (split <;> intro h <;> cases h)
+        unfold Kraken.require_access
+        dsimp only
+        split <;> rfl
 
 private theorem checkWriteBlock_congr_fifos {sh₁ sh₂ : BioSharedState} (env : BioCoreEnv)
     (rd : Kraken.RISCV.Reg) (hf : sh₁.fifos = sh₂.fifos) :
-    checkWriteBlock sh₁ env rd = checkWriteBlock sh₂ env rd := by
-  cases rd <;> simp [checkWriteBlock, hf]
+    checkWriteBlock sh₁ env rd = checkWriteBlock sh₂ env rd := by cases rd <;>
+      simp [checkWriteBlock, hf]
 
 private theorem execBioDatapath_memOp_some {cid : CoreId} {sh : BioSharedState}
     {er : Kraken.RISCV.RegFile 32} {pc32 : BitVec 32} {d : DecodedBioInstr}
@@ -154,64 +113,49 @@ private theorem execBioDatapath_memOp_some {cid : CoreId} {sh : BioSharedState}
   dsimp only
   letI : Kraken.Labels := ⟨fun _ => none⟩
   rcases hMem with ⟨rd, src, hld, hrd⟩ | ⟨rs2, dst, hst, hrd⟩
-  · cases hop : d.instr.op with
-    | LB rd' src' | LBU rd' src' =>
-      simp only [hop, isMemLoadOp, Option.some.injEq, Prod.mk.injEq] at hld
-      rcases hld with ⟨rfl, rfl⟩
-      dsimp only [Kraken.RISCV.Operation.interp]
-      simp only [Kraken.RISCV.MachineData.load, Kraken.RISCV.MachineData.setReg,
-        Kraken.RISCV.isAligned, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-      simp [evalBioEffects, hrd]
-    | LH rd' src' | LHU rd' src' =>
-      simp only [hop, isMemLoadOp, Option.some.injEq, Prod.mk.injEq] at hld
-      rcases hld with ⟨rfl, rfl⟩
-      dsimp only [Kraken.RISCV.Operation.interp]
-      simp only [Kraken.RISCV.MachineData.load, Kraken.RISCV.MachineData.setReg]
-      cases Kraken.RISCV.isAligned .W16 (src'.eval er _)
-      · simp [evalBioEffects, execMisalignedFallback, hrd]
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-        simp [evalBioEffects, hrd]
-    | LW rd' src' =>
-      simp only [hop, isMemLoadOp, Option.some.injEq, Prod.mk.injEq] at hld
-      rcases hld with ⟨rfl, rfl⟩
-      dsimp only [Kraken.RISCV.Operation.interp]
-      simp only [Kraken.RISCV.MachineData.load, Kraken.RISCV.MachineData.setReg]
-      cases Kraken.RISCV.isAligned .W32 (src'.eval er _)
-      · simp [evalBioEffects, execMisalignedFallback, hrd]
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-        simp [evalBioEffects, hrd]
-    | _ => simp [hop, isMemLoadOp] at hld
+  · cases hop : d.instr.op <;>
+      simp only [hop, isMemLoadOp, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hld
+    all_goals rcases hld with ⟨rfl, rfl⟩
+    all_goals dsimp only [Kraken.RISCV.Operation.interp]
+    all_goals simp only [Kraken.RISCV.MachineData.load, Kraken.RISCV.MachineData.setReg]
+    all_goals
+      first
+      | (simp only [Kraken.RISCV.isAligned, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+         rw [evalBioEffects_req_read, mem_loadInt_empty_none]
+         simp [evalBioEffects, hrd])
+      | (cases Kraken.RISCV.isAligned .W16 _
+         · simp [evalBioEffects, execMisalignedFallback, hrd]
+         · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+           rw [evalBioEffects_req_read, mem_loadInt_empty_none]
+           simp [evalBioEffects, hrd])
+      | (cases Kraken.RISCV.isAligned .W32 _
+         · simp [evalBioEffects, execMisalignedFallback, hrd]
+         · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+           rw [evalBioEffects_req_read, mem_loadInt_empty_none]
+           simp [evalBioEffects, hrd])
   · have hWrF : ∀ a w s, (bioWriteMasked cid sh a w s).fifos = sh.fifos := fun a w s => by
       unfold bioWriteMasked
       cases routeAddr sh.filter a <;> rfl
-    cases hop : d.instr.op <;> simp [hop, isMemStoreOp] at hst
-    · rcases hst with ⟨rfl, rfl⟩
-      dsimp only [Kraken.RISCV.Operation.interp]
-      simp only [Kraken.RISCV.MachineData.store, Kraken.RISCV.isAligned, Bool.not_true,
-        Bool.false_eq_true, ↓reduceIte]
-      rw [evalBioEffects_req_write, mem_loadInt_empty_none]
-      simp [evalBioEffects, bioWriteByte, hWrF, hrd]
-    · rename_i rs2' dst'
-      rcases hst with ⟨rfl, rfl⟩
-      dsimp only [Kraken.RISCV.Operation.interp]
-      simp only [Kraken.RISCV.MachineData.store]
-      cases Kraken.RISCV.isAligned .W16 (dst'.eval er _)
-      · simp [evalBioEffects, execMisalignedFallback, bioWriteHalf, hWrF, hrd]
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        rw [evalBioEffects_req_write, mem_loadInt_empty_none]
-        simp [evalBioEffects, bioWriteHalf, hWrF, hrd]
-    · rename_i rs2' dst'
-      rcases hst with ⟨rfl, rfl⟩
-      dsimp only [Kraken.RISCV.Operation.interp]
-      simp only [Kraken.RISCV.MachineData.store]
-      cases Kraken.RISCV.isAligned .W32 (dst'.eval er _)
-      · simp [evalBioEffects, execMisalignedFallback, bioWriteWord32, hWrF, hrd]
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        rw [evalBioEffects_req_write, mem_loadInt_empty_none]
-        simp [evalBioEffects, bioWriteWord32, hWrF, hrd]
+    cases hop : d.instr.op <;>
+      simp only [hop, isMemStoreOp, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hst
+    all_goals rcases hst with ⟨rfl, rfl⟩
+    all_goals dsimp only [Kraken.RISCV.Operation.interp]
+    all_goals simp only [Kraken.RISCV.MachineData.store]
+    all_goals
+      first
+      | (simp only [Kraken.RISCV.isAligned, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+         rw [evalBioEffects_req_write, mem_loadInt_empty_none]
+         simp [evalBioEffects, bioWriteByte, hWrF, hrd])
+      | (cases Kraken.RISCV.isAligned .W16 _
+         · simp [evalBioEffects, execMisalignedFallback, bioWriteHalf, hWrF, hrd]
+         · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+           rw [evalBioEffects_req_write, mem_loadInt_empty_none]
+           simp [evalBioEffects, bioWriteHalf, hWrF, hrd])
+      | (cases Kraken.RISCV.isAligned .W32 _
+         · simp [evalBioEffects, execMisalignedFallback, bioWriteWord32, hWrF, hrd]
+         · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+           rw [evalBioEffects_req_write, mem_loadInt_empty_none]
+           simp [evalBioEffects, bioWriteWord32, hWrF, hrd])
 
 private theorem stepCore_memOp_status {cid : CoreId} {c : BioCoreState}
     {sh : BioSharedState} {env : BioCoreEnv} {d : DecodedBioInstr}
@@ -238,12 +182,12 @@ private theorem stepCore_memOp_status {cid : CoreId} {c : BioCoreState}
     rcases p with ⟨npc, wb?, shM⟩
     rw [hdp] at hDp
     refine ⟨?_, ?_, ?_⟩
-    · cases hrd : d.rd with
+    · cases d.rd with
       | none => exact fun h => nomatch h
       | some rd =>
         cases wb? with
         | none => exact fun h => nomatch h
-        | some wdata =>
+        | some _ =>
           dsimp only
           cases checkWriteBlock shM env rd with
           | none => exact fun h => nomatch h
@@ -253,22 +197,21 @@ private theorem stepCore_memOp_status {cid : CoreId} {c : BioCoreState}
       | some rd =>
         cases wb? with
         | none => exact fun h => nomatch h
-        | some wdata =>
+        | some _ =>
           dsimp only
           cases hcw : checkWriteBlock shM env rd with
           | none => exact fun h => nomatch h
-          | some r =>
+          | some _ =>
             cases hasSideEffectOrVolatileRead d with
             | true => exact fun h => nomatch h
             | false =>
-              intro h
-              cases h
-              exact checkWriteBlock_ne_event shM env rd hcw
+              rintro ⟨⟩
+              cases rd <;> simp [checkWriteBlock] at hcw <;> split at hcw <;> cases hcw
     · intro hst rd hrd
       have hwb := hDp.2 rd hrd
       cases wb? with
       | none => simp at hwb
-      | some wdata =>
+      | some _ =>
         simp only [hrd] at hst
         cases hcw : checkWriteBlock shM env rd with
         | none => exact (checkWriteBlock_congr_fifos env rd hDp.1).symm.trans hcw
@@ -289,18 +232,17 @@ private theorem extMem_step_helpers {cid : CoreId} {c : BioCoreState} {sh : BioS
       buildKrakenEvalRegs cid c sh env d ∧
     popMaskedFifos { sh with extMem := em } (bioFifoRdMask d) =
       { popMaskedFifos sh (bioFifoRdMask d) with extMem := em } ∧
-    checkReadBlock c { sh with extMem := em } env d = none := by
-  refine ⟨by
-      unfold bioFetchHalf bioReadHalf
-      rw [bioReadWord32_of_local_cid cid hpcLt, bioReadWord32_of_local_cid cid hpcLt],
-    by
-      unfold bioFetchWord32 bioReadHalf
-      rw [bioReadWord32_of_local_cid cid hpcLt, bioReadWord32_of_local_cid cid hpcLt,
-        bioReadWord32_of_local_cid cid hpc2Lt, bioReadWord32_of_local_cid cid hpc2Lt],
-    ?_, by simp [popMaskedFifos], hrb⟩
-  have hR : ∀ r, readBioReg cid c { sh with extMem := em } env r = readBioReg cid c sh env r :=
-    fun r => by cases r <;> rfl
-  simp [buildKrakenEvalRegs, hR]
+    checkReadBlock c { sh with extMem := em } env d = none :=
+  ⟨by
+    unfold bioFetchHalf bioReadHalf
+    rw [bioReadWord32_of_local_cid cid hpcLt, bioReadWord32_of_local_cid cid hpcLt],
+   by
+    unfold bioFetchWord32 bioReadHalf
+    rw [bioReadWord32_of_local_cid cid hpcLt, bioReadWord32_of_local_cid cid hpcLt,
+      bioReadWord32_of_local_cid cid hpc2Lt, bioReadWord32_of_local_cid cid hpc2Lt],
+   by simp [buildKrakenEvalRegs, show ∀ r, readBioReg cid c { sh with extMem := em } env r =
+     readBioReg cid c sh env r from fun r => by cases r <;> rfl],
+   by simp [popMaskedFifos], hrb⟩
 
 private theorem stepCore_load_extMem_diff {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {env : BioCoreEnv} {d : DecodedBioInstr} {rd : Kraken.RISCV.Reg} {src : Kraken.RISCV.MemExpr}
@@ -325,20 +267,18 @@ private theorem stepCore_load_extMem_diff {cid : CoreId} {c : BioCoreState} {sh 
   have hH := fun em => extMem_step_helpers (cid := cid) hpcLt hpc2Lt hrb em
   have hCw : ∀ em : ExtMem,
       checkWriteBlock { popMaskedFifos sh (bioFifoRdMask d) with extMem := em } env rd = none :=
-    fun em => (checkWriteBlock_congr_fifos env rd rfl).trans hCwNone
+    fun _ => (checkWriteBlock_congr_fifos env rd rfl).trans hCwNone
   have hRdVal : ∀ v : BitVec 32,
       bioReadWord32 cid { popMaskedFifos sh (bioFifoRdMask d) with
-        extMem := WordMem.writeWord sh.extMem widx v } a = v := by
-    intro v
+        extMem := WordMem.writeWord sh.extMem widx v } a = v := fun v => by
     unfold bioReadWord32
     unfold bdmaBusAddr? at hbus
     cases hrt : routeAddr sh.filter a with
     | localRam _ | bdmaUnmapped => simp [hrt] at hbus
-    | bdmaPeri ba _ | bdmaMem ba _ =>
+    | bdmaPeri _ _ | bdmaMem _ _ =>
       simp only [hrt, Option.some.injEq] at hbus
       subst hbus
-      have hfEq : (popMaskedFifos sh (bioFifoRdMask d)).filter = sh.filter := rfl
-      rw [hfEq, hrt]
+      rw [show (popMaskedFifos sh (bioFifoRdMask d)).filter = sh.filter from rfl, hrt]
       exact WordMem.readWord_writeWord_same sh.extMem widx v
   have hStepW : ∀ v : BitVec 32,
       let shV : BioSharedState := { sh with extMem := WordMem.writeWord sh.extMem widx v }
@@ -358,25 +298,10 @@ private theorem stepCore_load_extMem_diff {cid : CoreId} {c : BioCoreState} {sh 
       (stepCore cid c shV env).2.1.fifos = (applyDeviceWrite c shM rd loaded).2.fifos := by
     intro v shV shM loaded
     let pc32 := c.pc &&& ~~~1#32
-    let nextPc32 := (pc32 + BitVec.ofNat 32 d.size) &&& ~~~1#32
-    let p : Std.Rco Int64 :=
-      ⟨Int64.ofBitVec (pc32.zeroExtend 64), Int64.ofBitVec (nextPc32.zeroExtend 64)⟩
-    have hSetup : ∀ {rd' : Kraken.RISCV.Reg} {src' : Kraken.RISCV.MemExpr},
-        (d.instr.op = .LB rd' src' ∨ d.instr.op = .LH rd' src' ∨ d.instr.op = .LW rd' src' ∨
-         d.instr.op = .LBU rd' src' ∨ d.instr.op = .LHU rd' src') →
-        letI : Kraken.Labels := ⟨fun _ => none⟩
-        src'.eval (buildKrakenEvalRegs cid c sh env d) p = a := by
-      intro rd' src' hdisj
-      have ha0 := ha
-      unfold bioStepMemAddr? at ha0
-      rw [hnt] at ha0
-      simp only [Bool.false_eq_true, ↓reduceIte] at ha0
-      rw [hnp] at ha0
-      simp only [hdec, hrb] at ha0
-      rcases hdisj with hop | hop | hop | hop | hop <;>
-        (rw [hop] at ha0
-         exact Option.some.inj ha0)
-    dsimp only [p, nextPc32] at hSetup
+    have hCwM : checkWriteBlock shM env rd = none := hCw _
+    have hRdNe0 : rd ≠ .x0 := fun h => by
+      subst h
+      cases hRdOk
     have hPrep : stepCore cid c shV env =
         match execBioDatapath cid shM (buildKrakenEvalRegs cid c sh env d) pc32 d with
         | none => ({ c with trapped := true }, shV, .trapped)
@@ -394,79 +319,60 @@ private theorem stepCore_load_extMem_diff {cid : CoreId} {c : BioCoreState} {sh 
               else (c, shV, .blocked reason)
           | _, _ => ({ c with pc := nextPc }, sharedAfterMem, .stepped) := by
       unfold stepCore
-      rw [hnt]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [hnp]
+      dsimp only [shV, shM]
+      simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp]
+      rw [(hH (WordMem.writeWord sh.extMem widx v)).1,
+        (hH (WordMem.writeWord sh.extMem widx v)).2.1, hdec]
       dsimp only
-      rw [(hH _).1, (hH _).2.1, hdec]
+      rw [(hH (WordMem.writeWord sh.extMem widx v)).2.2.2.2]
       dsimp only
-      rw [(hH _).2.2.2.2]
-      dsimp only
-      rw [(hH _).2.2.1, (hH _).2.2.2.1]
+      rw [(hH (WordMem.writeWord sh.extMem widx v)).2.2.1,
+        (hH (WordMem.writeWord sh.extMem widx v)).2.2.2.1]
       rfl
-    have hCwM : checkWriteBlock shM env rd = none := hCw _
-    have hRdNe0 : rd ≠ .x0 := fun h => by
-      subst h
-      cases hRdOk
     rw [hPrep]
     unfold execBioDatapath execBioDatapathOp
     dsimp only
+    dsimp only [pc32]
     letI : Kraken.Labels := ⟨fun _ => none⟩
-    cases hop : d.instr.op <;> simp [hop, isMemLoadOp] at hld
-    · rename_i rd' src'
+    have ha0 := ha
+    unfold bioStepMemAddr? at ha0
+    simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp, hdec, hrb] at ha0
+    cases hop : d.instr.op <;>
+      simp only [hop, isMemLoadOp, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hld
+    all_goals
+      rename_i rd' src'
       rcases hld with ⟨rfl, rfl⟩
-      have haEval := hSetup (Or.inl hop)
-      dsimp only [Kraken.RISCV.Operation.interp]
-      simp only [Kraken.RISCV.MachineData.load, Kraken.RISCV.MachineData.setReg, haEval,
-        Kraken.RISCV.isAligned, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-      simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0,
-        hrd, hCwM, loaded, hop]
-    · rename_i rd' src'
-      rcases hld with ⟨rfl, rfl⟩
-      have haEval := hSetup (Or.inr (Or.inl hop))
-      dsimp only [Kraken.RISCV.Operation.interp]
-      simp only [Kraken.RISCV.MachineData.load, Kraken.RISCV.MachineData.setReg, haEval]
-      cases hal : Kraken.RISCV.isAligned .W16 a
-      · simp only [Bool.not_false, ↓reduceIte, evalBioEffects, execMisalignedFallback, haEval]
-        simp [hrd, hCwM, loaded, hop]
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-        simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0,
-          hrd, hCwM, loaded, hop]
-    · rename_i rd' src'
-      rcases hld with ⟨rfl, rfl⟩
-      have haEval := hSetup (Or.inr (Or.inr (Or.inl hop)))
+      rw [hop] at ha0
+      have haEval : src'.eval (buildKrakenEvalRegs cid c sh env d)
+          ⟨Int64.ofBitVec ((c.pc &&& ~~~1#32).zeroExtend 64),
+           Int64.ofBitVec
+             ((((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32).zeroExtend 64)⟩ = a :=
+        Option.some.inj ha0
       dsimp only [Kraken.RISCV.Operation.interp]
       simp only [Kraken.RISCV.MachineData.load, Kraken.RISCV.MachineData.setReg, haEval]
-      cases hal : Kraken.RISCV.isAligned .W32 a
-      · simp only [Bool.not_false, ↓reduceIte, evalBioEffects, execMisalignedFallback, haEval]
-        simp [hrd, hCwM, loaded, hop]
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-        simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0,
-          hrd, hCwM, loaded, hop]
-    · rename_i rd' src'
-      rcases hld with ⟨rfl, rfl⟩
-      have haEval := hSetup (Or.inr (Or.inr (Or.inr (Or.inl hop))))
-      dsimp only [Kraken.RISCV.Operation.interp]
-      simp only [Kraken.RISCV.MachineData.load, Kraken.RISCV.MachineData.setReg, haEval,
-        Kraken.RISCV.isAligned, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-      simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0,
-        hrd, hCwM, loaded, hop]
-    · rename_i rd' src'
-      rcases hld with ⟨rfl, rfl⟩
-      have haEval := hSetup (Or.inr (Or.inr (Or.inr (Or.inr hop))))
-      dsimp only [Kraken.RISCV.Operation.interp]
-      simp only [Kraken.RISCV.MachineData.load, Kraken.RISCV.MachineData.setReg, haEval]
-      cases hal : Kraken.RISCV.isAligned .W16 a
-      · simp only [Bool.not_false, ↓reduceIte, evalBioEffects, execMisalignedFallback, haEval]
-        simp [hrd, hCwM, loaded, hop]
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        rw [evalBioEffects_req_read, mem_loadInt_empty_none]
-        simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0,
-          hrd, hCwM, loaded, hop]
+      first
+      | (simp only [Kraken.RISCV.isAligned, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+         rw [evalBioEffects_req_read, mem_loadInt_empty_none]
+         simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0, hrd, hCwM,
+           loaded, hop])
+      | (cases Kraken.RISCV.isAligned .W16 a with
+         | false =>
+           simp only [Bool.not_false, ↓reduceIte, evalBioEffects, execMisalignedFallback, haEval]
+           simp [hrd, hCwM, loaded, hop]
+         | true =>
+           simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+           rw [evalBioEffects_req_read, mem_loadInt_empty_none]
+           simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0, hrd, hCwM,
+             loaded, hop])
+      | (cases Kraken.RISCV.isAligned .W32 a with
+         | false =>
+           simp only [Bool.not_false, ↓reduceIte, evalBioEffects, execMisalignedFallback, haEval]
+           simp [hrd, hCwM, loaded, hop]
+         | true =>
+           simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+           rw [evalBioEffects_req_read, mem_loadInt_empty_none]
+           simp [evalBioEffects, isFenceOp, Kraken.RISCV.RegFile.get_set_same _ hRdNe0, hrd, hCwM,
+             loaded, hop])
   have hNeLoaded :
       let shM0 : BioSharedState :=
         { popMaskedFifos sh (bioFifoRdMask d) with extMem := WordMem.writeWord sh.extMem widx 0#32 }
@@ -474,69 +380,60 @@ private theorem stepCore_load_extMem_diff {cid : CoreId} {c : BioCoreState} {sh 
         { popMaskedFifos sh (bioFifoRdMask d) with
           extMem := WordMem.writeWord sh.extMem widx 0xFFFFFFFF#32 }
       (match d.instr.op with
-       | .LB _ _ => (bioReadByte cid shM0 a).signExtend 32
-       | .LBU _ _ => (bioReadByte cid shM0 a).zeroExtend 32
-       | .LH _ _ => (bioReadHalf cid shM0 a).signExtend 32
-       | .LHU _ _ => (bioReadHalf cid shM0 a).zeroExtend 32
-       | .LW _ _ => bioReadWord32 cid shM0 a
-       | _ => 0#32) ≠
+       | .LB _ _ => (bioReadByte cid shM0 a).signExtend 32 | .LBU _ _ =>
+           (bioReadByte cid shM0 a).zeroExtend 32
+       | .LH _ _ => (bioReadHalf cid shM0 a).signExtend 32 | .LHU _ _ =>
+           (bioReadHalf cid shM0 a).zeroExtend 32
+       | .LW _ _ => bioReadWord32 cid shM0 a | _ => 0#32) ≠
       (match d.instr.op with
-       | .LB _ _ => (bioReadByte cid shM1 a).signExtend 32
-       | .LBU _ _ => (bioReadByte cid shM1 a).zeroExtend 32
-       | .LH _ _ => (bioReadHalf cid shM1 a).signExtend 32
-       | .LHU _ _ => (bioReadHalf cid shM1 a).zeroExtend 32
-       | .LW _ _ => bioReadWord32 cid shM1 a
-       | _ => 0#32) := by
+       | .LB _ _ => (bioReadByte cid shM1 a).signExtend 32 | .LBU _ _ =>
+           (bioReadByte cid shM1 a).zeroExtend 32
+       | .LH _ _ => (bioReadHalf cid shM1 a).signExtend 32 | .LHU _ _ =>
+           (bioReadHalf cid shM1 a).zeroExtend 32
+       | .LW _ _ => bioReadWord32 cid shM1 a | _ => 0#32) := by
     have h4 : (a.extractLsb' 0 2).toNat < 4 := BitVec.isLt _
     cases hop : d.instr.op <;> simp [hop, isMemLoadOp] at hld
     · simp only [bioReadByte, hRdVal]
-      match h : (a.extractLsb' 0 2).toNat, h4 with
-      | 0, _ | 1, _ | 2, _ | 3, _ => decide
+      match h : (a.extractLsb' 0 2).toNat, h4 with | 0, _ | 1, _ | 2, _ | 3, _ => decide
     · simp only [bioReadHalf, hRdVal]
       cases a.getLsbD 1 <;> decide
     · simp [hRdVal]
     · simp only [bioReadByte, hRdVal]
-      match h : (a.extractLsb' 0 2).toNat, h4 with
-      | 0, _ | 1, _ | 2, _ | 3, _ => decide
+      match h : (a.extractLsb' 0 2).toNat, h4 with | 0, _ | 1, _ | 2, _ | 3, _ => decide
     · simp only [bioReadHalf, hRdVal]
       cases a.getLsbD 1 <;> decide
   have hs0 := hStepW 0#32
   have hs1 := hStepW 0xFFFFFFFF#32
   have hPush : ∀ (f : FifoId) (sA sB : BioSharedState) (w0 w1 : BitVec 32),
       sA.fifos = sB.fifos → (sA.fifos.get f).writable = true →
-      (sA.fifos.set f ((sA.fifos.get f).push w0) =
-       sB.fifos.set f ((sB.fifos.get f).push w1)) → w0 = w1 := fun f sA sB w0 w1 hf hw heq => by
-    have hg := congrArg (fun v : Vec4 BioFifo => (v.get f).entries) heq
-    rw [hf] at hw
-    simp only [Vec4.get_set_same, BioFifo.push, hf, hw, ↓reduceIte] at hg
-    exact List.singleton_inj.mp (List.append_cancel_left hg)
-  have hRegAll := congrArg (fun x : BioCoreState => x.regs.get rd) hCEq
-  rw [hs0.1, hs1.1] at hRegAll
+      (sA.fifos.set f ((sA.fifos.get f).push w0) = sB.fifos.set f ((sB.fifos.get f).push w1)) → w0 =
+        w1 :=
+    fun f sA sB w0 w1 hf hw heq => by
+      have hg := congrArg (fun v : Vec4 BioFifo => (v.get f).entries) heq
+      rw [hf] at hw
+      simp only [Vec4.get_set_same, BioFifo.push, hf, hw, ↓reduceIte] at hg
+      exact List.singleton_inj.mp (List.append_cancel_left hg)
   have hFifoCase : ∀ (f : FifoId)
-      (hRd : rd = match f.val with | 0 => .x16 | 1 => .x17 | 2 => .x18 | _ => .x19), False := by
-    intro f hRd
+      (hRd : rd = match f.val with | 0 => .x16 | 1 => .x17 | 2 => .x18 | _ => .x19), False :=
+        fun f hRd => by
     subst hRd
     rw [hs0.2.2.2, hs1.2.2.2] at hFEq
-    have hW : ∀ (f' : FifoId),
-        (if ((popMaskedFifos sh (bioFifoRdMask d)).fifos.get f').writable then
-        none else some (BlockReason.fifoFull f')) = none →
+    have hW : ∀ f' : FifoId,
+        (if ((popMaskedFifos sh (bioFifoRdMask d)).fifos.get f').writable then none else some
+          (BlockReason.fifoFull f')) = none →
         ((popMaskedFifos sh (bioFifoRdMask d)).fifos.get f').writable = true := fun f' h => by
-      cases hw : ((popMaskedFifos sh (bioFifoRdMask d)).fifos.get f').writable
-      · simp [hw] at h
-      · rfl
-    rcases f with ⟨_ | _ | _ | _ | _, hfn⟩
-    · exact hNeLoaded (hPush 0 _ _ _ _ rfl (hW 0 hCwNone) hFEq)
-    · exact hNeLoaded (hPush 1 _ _ _ _ rfl (hW 1 hCwNone) hFEq)
-    · exact hNeLoaded (hPush 2 _ _ _ _ rfl (hW 2 hCwNone) hFEq)
-    · exact hNeLoaded (hPush 3 _ _ _ _ rfl (hW 3 hCwNone) hFEq)
-    · omega
+      cases hw : ((popMaskedFifos sh (bioFifoRdMask d)).fifos.get f').writable with
+      | false => simp [hw] at h
+      | true => rfl
+    rcases f with ⟨_ | _ | _ | _ | _, _⟩ <;> first | omega |
+      exact hNeLoaded (hPush _ _ _ _ _ rfl (hW _ hCwNone) hFEq)
   cases rd with
   | x1 | x2 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 =>
-    exact hNeLoaded hRegAll
-  | x16 => exact hFifoCase 0 rfl
-  | x17 => exact hFifoCase 1 rfl
-  | x18 => exact hFifoCase 2 rfl
-  | x19 => exact hFifoCase 3 rfl
+    have hRegAll := congrArg (fun x : BioCoreState => x.regs) hCEq
+    rw [hs0.1, hs1.1] at hRegAll
+    exact hNeLoaded (by simpa [applyDeviceWrite, BioRegs.set] using hRegAll)
+  | x16 => exact hFifoCase 0 rfl | x17 => exact hFifoCase 1 rfl
+  | x18 => exact hFifoCase 2 rfl | x19 => exact hFifoCase 3 rfl
   | x26 =>
     have hG := congrArg BioCoreState.gpioMask hCEq
     rw [hs0.2.1, hs1.2.1] at hG
@@ -569,37 +466,21 @@ private theorem stepCore_store_extMem_diff {cid : CoreId} {c : BioCoreState} {sh
   have hWr : ∀ (v w : BitVec 32) (strb : BitVec 4), strb ≠ 0#4 →
       (bioWriteMasked cid { popMaskedFifos sh (bioFifoRdMask d) with
           extMem := WordMem.writeWord sh.extMem widx v } a w strb).extMem.readWord widx =
-        mergeWordMask v w strb := by
-    intro v w strb hnz
+        mergeWordMask v w strb := fun v w strb hnz => by
     unfold bioWriteMasked
     unfold bdmaBusAddr? at hbus
     cases hrt : routeAddr sh.filter a with
     | localRam _ | bdmaUnmapped => simp [hrt] at hbus
-    | bdmaPeri ba _ | bdmaMem ba _ =>
+    | bdmaPeri _ _ | bdmaMem _ _ =>
       simp only [hrt, Option.some.injEq] at hbus
       subst hbus
-      have hfEq : (popMaskedFifos sh (bioFifoRdMask d)).filter = sh.filter := rfl
-      rw [hfEq, hrt]
-      dsimp only
+      rw [show (popMaskedFifos sh (bioFifoRdMask d)).filter = sh.filter from rfl, hrt]
+      dsimp only [widx]
       unfold WordMem.writeMasked
-      have hbf : (strb == 0#4) = false := beq_eq_false_iff_ne.mpr hnz
-      simp only [hbf, Bool.false_eq_true, ↓reduceIte]
-      rw [WordMem.readWord_writeWord_same, WordMem.readWord_writeWord_same]
+      simp only [beq_eq_false_iff_ne.mpr hnz, Bool.false_eq_true, ↓reduceIte,
+        WordMem.readWord_writeWord_same]
   let er := buildKrakenEvalRegs cid c sh env d
   let pc32 := c.pc &&& ~~~1#32
-  let nextPc32 := (pc32 + BitVec.ofNat 32 d.size) &&& ~~~1#32
-  let p : Std.Rco Int64 :=
-    ⟨Int64.ofBitVec (pc32.zeroExtend 64), Int64.ofBitVec (nextPc32.zeroExtend 64)⟩
-  have hSetup : ∀ {rs2' : Kraken.RISCV.Reg} {dst' : Kraken.RISCV.MemExpr},
-      (d.instr.op = .SB rs2' dst' ∨ d.instr.op = .SH rs2' dst' ∨ d.instr.op = .SW rs2' dst') →
-      letI : Kraken.Labels := ⟨fun _ => none⟩
-      dst'.eval er p = a := by
-    intro rs2' dst' hdisj
-    have ha0 := ha
-    unfold bioStepMemAddr? at ha0
-    simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp, hdec, hrb] at ha0
-    rcases hdisj with hop | hop | hop <;> (rw [hop] at ha0; exact Option.some.inj ha0)
-  dsimp only [p, nextPc32] at hSetup
   have hPrep : ∀ v : BitVec 32,
       let shV : BioSharedState := { sh with extMem := WordMem.writeWord sh.extMem widx v }
       let shM : BioSharedState :=
@@ -608,100 +489,106 @@ private theorem stepCore_store_extMem_diff {cid : CoreId} {c : BioCoreState} {sh
         match execBioDatapath cid shM er pc32 d with
         | none => ({ c with trapped := true }, shV, .trapped)
         | some (nextPc, _, sharedAfterMem) =>
-          ({ c with pc := nextPc }, sharedAfterMem, .stepped) := by
+            ({ c with pc := nextPc }, sharedAfterMem, .stepped) := by
     intro v shV shM
     unfold stepCore
+    dsimp only [shV, shM]
     simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp]
-    rw [(hH _).1, (hH _).2.1, hdec]
+    rw [(hH (WordMem.writeWord sh.extMem widx v)).1, (hH (WordMem.writeWord sh.extMem widx v)).2.1,
+      hdec]
     dsimp only
-    rw [(hH _).2.2.2.2]
+    rw [(hH (WordMem.writeWord sh.extMem widx v)).2.2.2.2]
     dsimp only
-    rw [(hH _).2.2.1, (hH _).2.2.2.1]
-    cases execBioDatapath cid shM er pc32 d with
+    rw [(hH (WordMem.writeWord sh.extMem widx v)).2.2.1,
+      (hH (WordMem.writeWord sh.extMem widx v)).2.2.2.1]
+    cases execBioDatapath cid _ er pc32 d with
     | none => rfl
-    | some q =>
-      rcases q with ⟨_, _, _⟩
+    | some p =>
+      rcases p with ⟨_, _, _⟩
       simp [hrd]
+  have ha0 := ha
+  unfold bioStepMemAddr? at ha0
+  simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp, hdec, hrb] at ha0
   have hRun : ∃ w strb, strb ≠ 0#4 ∧
       ∀ v : BitVec 32,
-        let shV : BioSharedState := { sh with extMem := WordMem.writeWord sh.extMem widx v }
-        (stepCore cid c shV env).2.1.extMem.readWord widx = mergeWordMask v w strb := by
-    cases hop : d.instr.op <;> simp [hop, isMemStoreOp] at hst
-    · rename_i rs2' dst'
+        (stepCore cid c { sh with
+          extMem := WordMem.writeWord sh.extMem widx v } env).2.1.extMem.readWord widx =
+        mergeWordMask v w strb := by
+    letI : Kraken.Labels := ⟨fun _ => none⟩
+    cases hop : d.instr.op <;>
+      simp only [hop, isMemStoreOp, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hst
+    all_goals
+      rename_i rs2' dst'
       rcases hst with ⟨rfl, rfl⟩
-      have haEval := hSetup (Or.inl hop)
-      have hnzB : (1#4 <<< (a.extractLsb' 0 2).toNat) ≠ 0#4 := by
+      rw [hop] at ha0
+      have haEval : dst'.eval (buildKrakenEvalRegs cid c sh env d)
+          ⟨Int64.ofBitVec ((c.pc &&& ~~~1#32).zeroExtend 64),
+           Int64.ofBitVec
+             ((((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32).zeroExtend 64)⟩ = a :=
+        Option.some.inj ha0
+    · have hnzB : (1#4 <<< (a.extractLsb' 0 2).toNat) ≠ 0#4 := by
         have h4 : (a.extractLsb' 0 2).toNat < 4 := BitVec.isLt _
-        match h : (a.extractLsb' 0 2).toNat, h4 with
-        | 0, _ | 1, _ | 2, _ | 3, _ => decide
+        match h : (a.extractLsb' 0 2).toNat, h4 with | 0, _ | 1, _ | 2, _ | 3, _ => decide
       let b8 := (er.get rs2').setWidth 8
       refine ⟨b8 ++ (b8 ++ (b8 ++ b8)), 1#4 <<< (a.extractLsb' 0 2).toNat, hnzB, fun v => ?_⟩
-      intro shV
       rw [hPrep v]
       unfold execBioDatapath execBioDatapathOp
-      dsimp only
+      dsimp only [pc32, er]
       rw [hop]
       dsimp only [Kraken.RISCV.Operation.interp]
       simp only [Kraken.RISCV.MachineData.store, haEval, Kraken.RISCV.isAligned, Bool.not_true,
         Bool.false_eq_true, ↓reduceIte]
       rw [evalBioEffects_req_write, mem_loadInt_empty_none]
       simp only [evalBioEffects, bioWriteByte, BitVec.truncate_eq_setWidth, BitVec.setWidth_eq]
-      exact hWr v (b8 ++ (b8 ++ (b8 ++ b8))) (1#4 <<< (a.extractLsb' 0 2).toNat) hnzB
-    · rename_i rs2' dst'
-      rcases hst with ⟨rfl, rfl⟩
-      have haEval := hSetup (Or.inr (Or.inl hop))
-      have hnzH : (if a.getLsbD 1 then 0b1100#4 else 0b0011#4) ≠ 0#4 := by
+      exact hWr v _ _ hnzB
+    · have hnzH : (if a.getLsbD 1 then 0b1100#4 else 0b0011#4) ≠ 0#4 := by
         cases a.getLsbD 1 <;> decide
-      cases hal : Kraken.RISCV.isAligned .W16 a
-      · let b16 := (er.get rs2').extractLsb' 0 16
-        refine ⟨b16 ++ b16, if a.getLsbD 1 then 0b1100#4 else 0b0011#4, hnzH, fun v => ?_⟩
-        intro shV
+      cases hal : Kraken.RISCV.isAligned .W16 a with
+      | false =>
+        let b16 := (er.get rs2').extractLsb' 0 16
+        refine ⟨b16 ++ b16, _, hnzH, fun v => ?_⟩
         rw [hPrep v]
         unfold execBioDatapath execBioDatapathOp
-        dsimp only
+        dsimp only [pc32, er]
         rw [hop]
         dsimp only [Kraken.RISCV.Operation.interp]
         simp only [Kraken.RISCV.MachineData.store, haEval, hal, Bool.not_false, ↓reduceIte,
           evalBioEffects, execMisalignedFallback, bioWriteHalf]
-        exact hWr v (b16 ++ b16) _ hnzH
-      · let b16 := (er.get rs2').setWidth 16
-        refine ⟨b16 ++ b16, if a.getLsbD 1 then 0b1100#4 else 0b0011#4, hnzH, fun v => ?_⟩
-        intro shV
+        exact hWr v _ _ hnzH
+      | true =>
+        let b16 := (er.get rs2').setWidth 16
+        refine ⟨b16 ++ b16, _, hnzH, fun v => ?_⟩
         rw [hPrep v]
         unfold execBioDatapath execBioDatapathOp
-        dsimp only
+        dsimp only [pc32, er]
         rw [hop]
         dsimp only [Kraken.RISCV.Operation.interp]
         simp only [Kraken.RISCV.MachineData.store, haEval, hal, Bool.not_true, Bool.false_eq_true,
           ↓reduceIte]
         rw [evalBioEffects_req_write, mem_loadInt_empty_none]
         simp only [evalBioEffects, bioWriteHalf, BitVec.truncate_eq_setWidth, BitVec.setWidth_eq]
-        exact hWr v (b16 ++ b16) _ hnzH
-    · rename_i rs2' dst'
-      rcases hst with ⟨rfl, rfl⟩
-      have haEval := hSetup (Or.inr (Or.inr hop))
-      refine ⟨er.get rs2', 0b1111#4, by decide, fun v => ?_⟩
-      intro shV
+        exact hWr v _ _ hnzH
+    · refine ⟨er.get rs2', 0b1111#4, by decide, fun v => ?_⟩
       rw [hPrep v]
       unfold execBioDatapath execBioDatapathOp
-      dsimp only
+      dsimp only [pc32, er]
       rw [hop]
       dsimp only [Kraken.RISCV.Operation.interp]
       simp only [Kraken.RISCV.MachineData.store, haEval]
-      cases hal : Kraken.RISCV.isAligned .W32 a
-      · simp only [Bool.not_false, ↓reduceIte, evalBioEffects, execMisalignedFallback,
-          haEval, bioWriteWord32]
-        exact hWr v (er.get rs2') 0b1111#4 (by decide)
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      cases hal : Kraken.RISCV.isAligned .W32 a with
+      | false =>
+        simp only [Bool.not_false, ↓reduceIte, evalBioEffects, execMisalignedFallback, haEval,
+          bioWriteWord32]
+        exact hWr v _ _ (by decide)
+      | true =>
+        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         rw [evalBioEffects_req_write, mem_loadInt_empty_none]
         simp only [evalBioEffects, bioWriteWord32, BitVec.setWidth_eq]
-        exact hWr v (er.get rs2') 0b1111#4 (by decide)
+        exact hWr v _ _ (by decide)
   obtain ⟨w, strb, hnz, hAll⟩ := hRun
-  have hm0 : mergeWordMask 0#32 w strb = 0#32 := by
-    rw [← hAll 0#32, he0, WordMem.readWord_writeWord_same]
-  have hm1 : mergeWordMask 0xFFFFFFFF#32 w strb = 0xFFFFFFFF#32 := by
-    rw [← hAll 0xFFFFFFFF#32, he1, WordMem.readWord_writeWord_same]
-  exact mergeWordMask_ne_all w strb hnz ⟨hm0, hm1⟩
+  exact mergeWordMask_ne_all w strb hnz
+    ⟨by rw [← hAll 0#32, he0, WordMem.readWord_writeWord_same],
+     by rw [← hAll 0xFFFFFFFF#32, he1, WordMem.readWord_writeWord_same]⟩
 
 private theorem checkReadBlock_setFifo_singleton {c : BioCoreState} {sh : BioSharedState}
     {env : BioCoreEnv} {d : DecodedBioInstr} (fid : FifoId) (v : BitVec 32)
@@ -715,64 +602,18 @@ private theorem checkReadBlock_setFifo_singleton {c : BioCoreState} {sh : BioSha
     · rfl
     · rw [h1] at hrb
       split at hrb <;> cases hrb
-  have hfe1 : firstEmptyFifo { sh with fifos := sh.fifos.set fid { entries := [v] } }
-      (bioFifoRdMask d) = none := by
-    have hGet : ∀ i : FifoId,
-        ((sh.fifos.set fid { entries := [v] }).get i).readable = false →
-          (sh.fifos.get i).readable = false := by
-      intro i hi
-      by_cases hif : i = fid
-      · subst hif
-        simp [Vec4.get_set_same, BioFifo.readable] at hi
-      · rwa [Vec4.get_set_of_ne _ (Ne.symm hif)] at hi
-    unfold firstEmptyFifo at hfe0 ⊢
-    have hNone : ∀ i : FifoId,
-        ((bioFifoRdMask d).getLsbD i.val && !(sh.fifos.get i).readable) = false := by
-      have hc : ∀ (b0 b1 b2 b3 : Bool),
-          (if b0 then some (0 : FifoId) else if b1 then some 1
-           else if b2 then some 2 else if b3 then some 3 else none) = none →
-          b0 = false ∧ b1 = false ∧ b2 = false ∧ b3 = false := by
-        intro b0 b1 b2 b3 h
-        cases b0 <;> cases b1 <;> cases b2 <;> cases b3 <;> simp at h ⊢
-      have ⟨c0, c1, c2, c3⟩ := hc _ _ _ _ hfe0
-      intro i
-      rcases i with ⟨n, hn⟩
-      match n, hn with
-      | 0, _ => exact c0
-      | 1, _ => exact c1
-      | 2, _ => exact c2
-      | 3, _ => exact c3
-    have hNew : ∀ i : FifoId,
-        ((bioFifoRdMask d).getLsbD i.val &&
-          !((sh.fifos.set fid { entries := [v] }).get i).readable) = false := fun i => by
-      cases hb : (bioFifoRdMask d).getLsbD i.val
-      · rfl
-      · cases hr : ((sh.fifos.set fid { entries := [v] }).get i).readable
-        · have h0 := hNone i
-          rw [hb, hGet i hr] at h0
-          cases h0
-        · rfl
-    have h0 := hNew ⟨0, by decide⟩
-    have h1 := hNew ⟨1, by decide⟩
-    have h2 := hNew ⟨2, by decide⟩
-    have h3 := hNew ⟨3, by decide⟩
-    dsimp only at h0 h1 h2 h3
-    change (if ((bioFifoRdMask d).getLsbD 0 &&
-        !((sh.fifos.set fid { entries := [v] }).get ⟨0, by decide⟩).readable) then
-        some (⟨0, by decide⟩ : FifoId)
-      else if ((bioFifoRdMask d).getLsbD 1 &&
-        !((sh.fifos.set fid { entries := [v] }).get ⟨1, by decide⟩).readable) then
-        some ⟨1, by decide⟩
-      else if ((bioFifoRdMask d).getLsbD 2 &&
-        !((sh.fifos.set fid { entries := [v] }).get ⟨2, by decide⟩).readable) then
-        some ⟨2, by decide⟩
-      else if ((bioFifoRdMask d).getLsbD 3 &&
-        !((sh.fifos.set fid { entries := [v] }).get ⟨3, by decide⟩).readable) then
-        some ⟨3, by decide⟩
-      else none) = none
-    rw [h0, h1, h2, h3]
-    rfl
   rw [hfe0] at hrb
+  have hfe1 : firstEmptyFifo { sh with
+      fifos := sh.fifos.set fid { entries := [v] } } (bioFifoRdMask d) = none := by
+    unfold firstEmptyFifo at hfe0 ⊢
+    rcases hfs : sh.fifos with ⟨f0, f1, f2, f3⟩
+    rw [hfs] at hfe0
+    have hrd : ({ entries := [v] } : BioFifo).readable = true := rfl
+    rcases fid with ⟨_ | _ | _ | _ | _, _⟩ <;> try omega
+    all_goals
+      simp only [Vec4.set, Vec4.get, hrd, Bool.not_true, Bool.and_false, Bool.false_eq_true,
+        ↓reduceIte] at hfe0 ⊢
+      grind
   rw [hfe1]
   exact hrb
 
@@ -797,16 +638,14 @@ theorem stepMatchesComm_bdmaBusAddr_none {ci : CoreImg} {cid : CoreId}
       have hnp := hst.2.2.2.1
       unfold checkPcMemAndEv at hPcOk
       simp only [Bool.and_eq_true] at hPcOk
-      have hin := hPcOk.1
-      have hMeta := hPcOk.2
+      have ⟨hin, hMeta⟩ := hPcOk
       have hDecEq := decode_of_pcInText (him ▸ hst.1) hin
       have hInB := hin
       simp only [pcInText, Bool.and_eq_true, decide_eq_true_eq] at hInB
-      have hpcEven : c.pc &&& ~~~1#32 = c.pc := by
-        apply BitVec.eq_of_toNat_eq
+      have hpcEven : c.pc &&& ~~~1#32 = c.pc := BitVec.eq_of_toNat_eq (by
         have h1 : (~~~(1#32 : BitVec 32)).toNat = 2 ^ 32 - 2 := by decide
         have h2 : c.pc.toNat % 2 = 0 := hInB.1.2
-        grind
+        grind)
       have hpcLt : (c.pc &&& ~~~1#32).toNat < 0x1000 := by
         rw [hpcEven]
         omega
@@ -818,7 +657,7 @@ theorem stepMatchesComm_bdmaBusAddr_none {ci : CoreImg} {cid : CoreId}
       unfold bioStepMemAddr? at ha'
       simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp] at ha'
       cases hdec : bioDecode (bioFetchHalf cid sh (c.pc &&& ~~~1#32))
-          (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) with
+        (bioFetchWord32 cid sh (c.pc &&& ~~~1#32)) with
       | none =>
         rw [hdec] at ha'
         cases ha'
@@ -834,8 +673,7 @@ theorem stepMatchesComm_bdmaBusAddr_none {ci : CoreImg} {cid : CoreId}
           dsimp only at ha'
           rw [← hDecEq, hdec] at hMeta
           simp only [Bool.and_eq_true] at hMeta
-          have hMemInfo :
-              bioEventRd d = false ∧
+          have hMemInfo : bioEventRd d = false ∧
               ((∃ rd src, isMemLoadOp d.instr.op = some (rd, src) ∧ d.rd = some rd ∧
                 isLocalBaseReg src.base = true ∧ isWritableLoadRd rd = true) ∨
               (∃ rs2 dst, isMemStoreOp d.instr.op = some (rs2, dst) ∧ d.rd = none ∧
@@ -845,57 +683,62 @@ theorem stepMatchesComm_bdmaBusAddr_none {ci : CoreImg} {cid : CoreId}
               rcases p with ⟨rd, src⟩
               have hm := hMeta.1.1.1
               simp only [hld, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hm
-              exact ⟨hm.2.1.1, Or.inl ⟨rd, src, rfl, hm.1.1.1, hm.1.1.2, hm.1.2⟩⟩
+              exact ⟨hm.2.1.1, .inl ⟨rd, src, rfl, hm.1.1.1, hm.1.1.2, hm.1.2⟩⟩
             | none =>
               cases hstOp : isMemStoreOp d.instr.op with
               | some p =>
                 rcases p with ⟨rs2, dst⟩
                 have hm := hMeta.1.1.2
                 simp only [hstOp, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hm
-                exact ⟨hm.2.1.1, Or.inr ⟨rs2, dst, rfl, hm.1.1, hm.1.2⟩⟩
-              | none =>
-                cases hop : d.instr.op <;> simp [hop, isMemLoadOp, isMemStoreOp] at hld hstOp ha'
+                exact ⟨hm.2.1.1, .inr ⟨rs2, dst, rfl, hm.1.1, hm.1.2⟩⟩
+              | none => cases hop : d.instr.op <;>
+                  simp [hop, isMemLoadOp, isMemStoreOp] at hld hstOp ha'
           rcases hMemInfo with ⟨hNoEv, hMem⟩
           have hMemSimple : (∃ rd src, isMemLoadOp d.instr.op = some (rd, src) ∧ d.rd = some rd) ∨
               (∃ rs2 dst, isMemStoreOp d.instr.op = some (rs2, dst) ∧ d.rd = none) :=
-            hMem.elim (fun ⟨rd, src, h1, h2, _, _⟩ => Or.inl ⟨rd, src, h1, h2⟩)
-              (fun ⟨rs2, dst, h1, h2, _⟩ => Or.inr ⟨rs2, dst, h1, h2⟩)
+            hMem.elim (fun ⟨rd, src, h1, h2, _, _⟩ => .inl ⟨rd, src, h1, h2⟩)
+              (fun ⟨rs2, dst, h1, h2, _⟩ => .inr ⟨rs2, dst, h1, h2⟩)
           have hDecSh : ∀ shP : BioSharedState, shP.imems = sh.imems →
               bioDecode (bioFetchHalf cid shP (c.pc &&& ~~~1#32))
-                (bioFetchWord32 cid shP (c.pc &&& ~~~1#32)) = some d := fun shP himP => by
-            have h1 : bioFetchHalf cid shP (c.pc &&& ~~~1#32) =
+                (bioFetchWord32 cid shP (c.pc &&& ~~~1#32)) = some d :=
+            fun shP himP => by
+              have h1 : bioFetchHalf cid shP (c.pc &&& ~~~1#32) =
                 bioFetchHalf cid sh (c.pc &&& ~~~1#32) := by
-              unfold bioFetchHalf bioReadHalf
-              rw [bioReadWord32_of_local_cid cid hpcLt, bioReadWord32_of_local_cid cid hpcLt, himP]
-            have h2 : bioFetchWord32 cid shP (c.pc &&& ~~~1#32) =
+                unfold bioFetchHalf bioReadHalf
+                rw [bioReadWord32_of_local_cid cid hpcLt, bioReadWord32_of_local_cid cid hpcLt,
+                  himP]
+              have h2 : bioFetchWord32 cid shP (c.pc &&& ~~~1#32) =
                 bioFetchWord32 cid sh (c.pc &&& ~~~1#32) := by
-              unfold bioFetchWord32 bioReadHalf
-              rw [bioReadWord32_of_local_cid cid hpcLt, bioReadWord32_of_local_cid cid hpcLt,
-                bioReadWord32_of_local_cid cid hpc2Lt, bioReadWord32_of_local_cid cid hpc2Lt, himP]
-            rw [h1, h2]
-            exact hdec
-          have hAddrSh : ∀ (shP : BioSharedState) (clk' : BitVec 30),
-              shP.imems = sh.imems →
+                unfold bioFetchWord32 bioReadHalf
+                rw [bioReadWord32_of_local_cid cid hpcLt, bioReadWord32_of_local_cid cid hpcLt,
+                  bioReadWord32_of_local_cid cid hpc2Lt, bioReadWord32_of_local_cid cid hpc2Lt,
+                    himP]
+              rw [h1, h2, hdec]
+          have hAddrSh : ∀ (shP : BioSharedState) (clk' : BitVec 30), shP.imems = sh.imems →
               checkReadBlock c shP { quantum := false, clkCount := clk' } d = none →
-              bioStepMemAddr? cid c shP { quantum := false, clkCount := clk' } = some a := by
-            intro shP clk' himP hrbP
+              bioStepMemAddr? cid c shP { quantum := false, clkCount := clk' } = some a :=
+                fun shP clk' himP hrbP => by
             unfold bioStepMemAddr? at ha ⊢
             simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp, hDecSh shP himP, hrbP]
             simp only [hnt, Bool.false_eq_true, ↓reduceIte, hnp, hdec, hrb] at ha
-            rcases hMem with ⟨rd, src, hld, _, hb, _⟩ | ⟨rs2, dst, hstOp, _, hb⟩
-            · cases hop : d.instr.op <;> simp [hop, isMemLoadOp] at hld
+            letI : Kraken.Labels := ⟨fun _ => none⟩
+            rcases hMem with ⟨_, _, hld, _, hb, _⟩ | ⟨_, _, hstOp, _, hb⟩
+            · cases hop : d.instr.op <;>
+                simp only [hop, isMemLoadOp, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hld
               all_goals
-                rename_i _ src'
                 rcases hld with ⟨rfl, rfl⟩
                 simp only [hop] at ha ⊢
-                rw [memExpr_eval_indep cid c shP sh _ _ d src' _ hb]
+                unfold Kraken.RISCV.MemExpr.eval at ha ⊢
+                rw [buildKrakenEvalRegs_get_localBase cid c shP sh _ _ d hb]
                 exact ha
-            · cases hop : d.instr.op <;> simp [hop, isMemStoreOp] at hstOp
+            · cases hop : d.instr.op <;>
+                simp only [hop, isMemStoreOp, Option.some.injEq, Prod.mk.injEq,
+                  reduceCtorEq] at hstOp
               all_goals
-                rename_i _ dst'
                 rcases hstOp with ⟨rfl, rfl⟩
                 simp only [hop] at ha ⊢
-                rw [memExpr_eval_indep cid c shP sh _ _ d dst' _ hb]
+                unfold Kraken.RISCV.MemExpr.eval at ha ⊢
+                rw [buildKrakenEvalRegs_get_localBase cid c shP sh _ _ d hb]
                 exact ha
           have hBuildOk : ∃ (shP : BioSharedState) (clk' : BitVec 30),
               shP.imems = sh.imems ∧ shP.filter = sh.filter ∧
@@ -913,51 +756,58 @@ theorem stepMatchesComm_bdmaBusAddr_none {ci : CoreImg} {cid : CoreId}
               (stepCore cid c sh0 { quantum := false, clkCount := clk' }).2.1.extMem = sh0.extMem ∧
               (stepCore cid c sh1 { quantum := false, clkCount := clk' }).2.1.extMem =
                 sh1.extMem := by
+            let widx := busAddr.extractLsb' 2 30
             cases ev with
             | «local» =>
               have hS := hst.2.2.2.2.2.2.2
               refine ⟨sh, clk, rfl, rfl, hrb, by rw [hS sh clk him], ?_⟩
-              intro widx sh0 sh1
-              rw [hS sh0 clk him, hS sh1 clk him]
+              dsimp only
+              rw [hS { sh with extMem := WordMem.writeWord sh.extMem widx 0#32 } clk him,
+                  hS { sh with extMem := WordMem.writeWord sh.extMem widx 0xFFFFFFFF#32 } clk him]
               exact ⟨rfl, rfl, rfl, rfl⟩
             | push fid _ =>
               have hS := hst.2.2.2.2.2.2.2.2
               let shW : BioSharedState :=
                 { sh with fifos := sh.fifos.set fid { entries := [0#32] } }
-              have hWr : (shW.fifos.get fid).writable = true := by
-                simp [shW, Vec4.get_set_same, BioFifo.writable, bioFifoDepth]
+              have hWr : (shW.fifos.get fid).writable =
+                true := by simp [shW, Vec4.get_set_same, BioFifo.writable, bioFifoDepth]
               refine ⟨shW, clk, rfl, rfl, checkReadBlock_setFifo_singleton fid 0#32 hNoEv hrb,
                 by rw [(hS shW clk him).2 hWr], ?_⟩
-              intro widx sh0 sh1
-              rw [(hS sh0 clk him).2 hWr, (hS sh1 clk him).2 hWr]
+              dsimp only
+              rw [(hS { shW with extMem := WordMem.writeWord shW.extMem widx 0#32 } clk him).2 hWr,
+                  (hS { shW with extMem :=
+                    WordMem.writeWord shW.extMem widx 0xFFFFFFFF#32 } clk him).2 hWr]
               exact ⟨rfl, rfl, rfl, rfl⟩
             | pop fid val =>
               have hS := hst.2.2.2.2.2.2.2.2
               let shP : BioSharedState := { sh with fifos := sh.fifos.set fid { entries := [val] } }
-              have hEnt : (shP.fifos.get fid).entries = val :: [] := by
-                simp [shP, Vec4.get_set_same]
+              have hEnt : (shP.fifos.get fid).entries = [val] := by simp [shP, Vec4.get_set_same]
               refine ⟨shP, clk, rfl, rfl, checkReadBlock_setFifo_singleton fid val hNoEv hrb,
                 by rw [(hS shP clk him).2 [] hEnt], ?_⟩
-              intro widx sh0 sh1
-              rw [(hS sh0 clk him).2 [] hEnt, (hS sh1 clk him).2 [] hEnt]
+              dsimp only
+              rw [(hS { shP with extMem :=
+                WordMem.writeWord shP.extMem widx 0#32 } clk him).2 [] hEnt,
+                  (hS { shP with extMem :=
+                    WordMem.writeWord shP.extMem widx 0xFFFFFFFF#32 } clk him).2 [] hEnt]
               exact ⟨rfl, rfl, rfl, rfl⟩
             | setEv _ | clrEv _ =>
               have hS := hst.2.2.2.2.2.2.2.2
               refine ⟨sh, clk, rfl, rfl, hrb, by rw [hS sh clk him], ?_⟩
-              intro widx sh0 sh1
-              rw [hS sh0 clk him, hS sh1 clk him]
+              dsimp only
+              rw [hS { sh with extMem := WordMem.writeWord sh.extMem widx 0#32 } clk him,
+                  hS { sh with extMem := WordMem.writeWord sh.extMem widx 0xFFFFFFFF#32 } clk him]
               exact ⟨rfl, rfl, rfl, rfl⟩
-            | waitEv m _ =>
+            | waitEv _ _ =>
               exfalso
               let shZ : BioSharedState := { sh with eventBits := 0#24, fifoEvents := {} }
-              have hEvZ : evalFifoEventBits shZ.fifos {} = 0#8 := by simp [evalFifoEventBits]
               have hagg : shZ.aggregatedEvents = 0#32 := by
                 unfold BioSharedState.aggregatedEvents
                 change evalFifoEventBits shZ.fifos {} ++ 0#24 = 0#32
-                rw [hEvZ]
+                rw [show evalFifoEventBits shZ.fifos {} = 0#8 by simp [evalFifoEventBits]]
                 rfl
-              have hBlk := congrArg (fun x => x.2.2)
-                ((hst.2.2.2.2.2.2.2.2.2 shZ clk him).1 (by rw [hagg, BitVec.and_zero]))
+              have hBlk :=
+                congrArg (fun x =>
+                  x.2.2) ((hst.2.2.2.2.2.2.2.2.2 shZ clk him).1 (by rw [hagg, BitVec.and_zero]))
               have hrbZ : checkReadBlock c shZ { quantum := false, clkCount := clk } d = none := by
                 have hrb0 := hrb
                 unfold checkReadBlock at hrb0 ⊢
@@ -967,28 +817,23 @@ theorem stepMatchesComm_bdmaBusAddr_none {ci : CoreImg} {cid : CoreId}
               exact (stepCore_memOp_status hnt hnp (hDecSh shZ rfl) hrbZ hMemSimple).2.1 hBlk
             | readClk obs =>
               have hS := hst.2.2.2.2.2.2.2.2
-              have hrbO : checkReadBlock c sh { quantum := false, clkCount := obs } d = none := by
-                unfold checkReadBlock at hrb ⊢
-                exact hrb
-              refine ⟨sh, obs, rfl, rfl, hrbO, by rw [hS sh him], ?_⟩
-              intro widx sh0 sh1
-              have h0 := hS sh0 him
-              have h1 := hS sh1 him
-              rw [h0, h1]
+              refine ⟨sh, obs, rfl, rfl, hrb, by rw [hS sh him], ?_⟩
+              dsimp only
+              rw [hS { sh with extMem := WordMem.writeWord sh.extMem widx 0#32 } him,
+                  hS { sh with extMem := WordMem.writeWord sh.extMem widx 0xFFFFFFFF#32 } him]
               exact ⟨rfl, rfl, rfl, rfl⟩
             | halt =>
               exfalso
-              have hTr := congrArg (fun x => x.2.2) (hst.2.2.2.2.2.2.2 sh clk him)
-              exact (stepCore_memOp_status hnt hnp hdec hrb hMemSimple).1 hTr
+              exact (stepCore_memOp_status hnt hnp hdec hrb hMemSimple).1 (congrArg (fun x =>
+                x.2.2) (hst.2.2.2.2.2.2.2 sh clk him))
           obtain ⟨shP, clk', himP, hfltP, hrbP, hStP, hCEq, hFEq, hE0, hE1⟩ := hBuildOk
           have hdecP := hDecSh shP himP
           have haP := hAddrSh shP clk' himP hrbP
           have hbusP : bdmaBusAddr? shP.filter a = some busAddr := hfltP.symm ▸ hbus
           rcases hMem with ⟨rd, src, hld, hrd, _, hRdOk⟩ | ⟨rs2, dst, hstOp, hrd, _⟩
-          · have hCwNone :=
-              (stepCore_memOp_status hnt hnp hdecP hrbP hMemSimple).2.2 hStP rd hrd
-            exact stepCore_load_extMem_diff hnt hnp hpcLt hpc2Lt hdecP hrbP hld hrd hRdOk hCwNone
-              haP hbusP ⟨hCEq, hFEq⟩
+          · exact stepCore_load_extMem_diff hnt hnp hpcLt hpc2Lt hdecP hrbP hld hrd hRdOk
+              ((stepCore_memOp_status hnt hnp hdecP hrbP hMemSimple).2.2 hStP rd hrd) haP hbusP
+                ⟨hCEq, hFEq⟩
           · exact stepCore_store_extMem_diff hnt hnp hpcLt hpc2Lt hdecP hrbP hstOp hrd haP hbusP
               ⟨hE0, hE1⟩
 

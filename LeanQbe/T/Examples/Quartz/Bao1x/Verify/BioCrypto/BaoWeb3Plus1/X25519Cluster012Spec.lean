@@ -13,10 +13,6 @@ import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
 
 /-!
 # Kahn Step Specifications for `X25519_3Bio` (`BaoWeb3Plus1.X25519Cluster012Spec`)
-
-Private-helper module providing per-core step extraction (`core0At_stepSpec`, `workerAt_stepSpec`),
-secret-independent observation/progress evaluators (`x25519SpecObs`, `x25519NextProg`), and the
-shared `KahnMatches` successor constructor (`kahnMatches_mkNext`).
 -/
 
 set_option autoImplicit false
@@ -31,8 +27,11 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_3Bio
 
 @[expose] public section
 
-private theorem coreExec_nil_eq' {ci : CoreImg} {cid : CoreId} {c₀ c₁ : BioCoreState}
-    {im₀ im₁ : Imem} (h : CoreExec ci cid [] c₀ im₀ c₁ im₁) : c₀ = c₁ ∧ im₀ = im₁ := by
+private theorem coreExec_drop_end {ci : CoreImg} {cid : CoreId}
+    {evs : List (W32 × CommEvent)} {p : Nat} {c cEnd : BioCoreState} {im imEnd : Imem}
+    (h : CoreExec ci cid (evs.drop p) c im cEnd imEnd) (hp : evs.length ≤ p) :
+    c = cEnd ∧ im = imEnd := by
+  rw [List.drop_eq_nil_iff.mpr hp] at h
   cases h
   exact ⟨rfl, rfl⟩
 
@@ -49,15 +48,16 @@ private theorem coreExec_drop_step' {ci : CoreImg} {cid : CoreId}
   rw [hP] at hPost
   cases hPost with
   | cons hStep hRest =>
-    refine ⟨rfl, _, _, hStep, ?_, hRest⟩
-    rw [List.take_succ_eq_append_getElem hp, hP]
-    exact hPre.trans (.single hStep)
+    exact ⟨rfl, _, _, hStep,
+      by
+        rw [List.take_succ_eq_append_getElem hp, hP]
+        exact hPre.trans (.single hStep), hRest⟩
 
 theorem core0At_stepSpec {kr : KahnRun3}
     (hLastPc : kr.sk.pcs0[kr.sk.tags0.length - 1]'(by
-      rw [kr.sk.hLen0]
-      have := kr.sk.hPos0
-      omega) = 0x0ef8#32)
+        rw [kr.sk.hLen0]
+        have := kr.sk.hPos0
+        omega) = 0x0ef8#32)
     {inp : List W32 × List W32} {bio0 : BioSystem}
     {clk0 clk1 : BitVec 30} {p0 : Nat} {c0 : BioCoreState} {im0 : Imem}
     (hc0 : Core0At kr inp bio0 clk0 clk1 p0 c0 im0) (hle : p0 ≤ kr.sk.tags0.length) :
@@ -77,75 +77,54 @@ theorem core0At_stepSpec {kr : KahnRun3}
   have hClkLt0 := kr.sk.hClkLt0
   have hClkLt1 := kr.sk.hClkLt1
   have hTotLen : evsPre.length + evsMid.length + evsPost.length = kr.sk.tags0.length := by
-    have h := hTm0.1
-    simp only [List.length_append] at h
-    omega
+    simpa [List.length_append, Nat.add_assoc] using hTm0.1
   constructor
   · intro heq
-    obtain ⟨_, hDrop⟩ := hPost0 (by omega)
-    rw [List.drop_eq_nil_iff.mpr (by omega)] at hDrop
-    rcases coreExec_nil_eq' hDrop with ⟨rfl, _⟩
-    have hPc : c0.pc = 0x0ef8#32 := by
-      have hPlen : 0 < evsPost.length := by omega
-      obtain ⟨cPrev, imPrev, hPreP, hDropP⟩ := hPostEx.atStep (evsPost.length - 1) (by omega)
-      obtain ⟨hpc, cLast, _, hSt, _, hRest⟩ := coreExec_drop_step' hPreP hDropP (by omega)
-      rw [List.drop_eq_nil_iff.mpr (by omega)] at hRest
-      rcases coreExec_nil_eq' hRest with ⟨rfl, _⟩
-      have hPos0 := kr.sk.hPos0
-      have hEvEq : (evsPre ++ evsMid ++ evsPost)[kr.sk.tags0.length - 1]'(by
-          rw [hTm0.1]
-          omega) = evsPost[evsPost.length - 1]'(by omega) := by
-        rw [List.getElem_append_right (by grind)]
-        simp [List.length_append, show kr.sk.tags0.length - 1 - (evsPre.length + evsMid.length) =
-          evsPost.length - 1 by omega]
-      have hm := hEvEq ▸ hTm0.2 (kr.sk.tags0.length - 1) (by omega)
-        (by
-          rw [kr.sk.hLen0]
-          omega)
-        (by
-          rw [hTm0.1]
-          omega)
-      have hHalt : kr.sk.tags0[kr.sk.tags0.length - 1]'(by omega) = .halt :=
-        (kr.sk.hHalt0 _ _).mpr (by omega)
-      rw [hHalt] at hm
-      rcases hm with ⟨hPcM, hEvM⟩
-      cases hev : (evsPost[evsPost.length - 1]'(by omega)).2 <;> rw [hev] at hEvM hSt
-      · exact hEvM.elim
-      · exact hEvM.elim
-      · exact hEvM.elim
-      · exact hEvM.elim
-      · exact hEvM.elim
-      · exact hEvM.elim
-      · exact hEvM.elim
-      · have hStep := hSt.2.2.2.2.2.2.2 { ({} : BioSharedState) with
-            imems := (Vec4.replicate {}).set 0 imPrev } 0#30 (Vec4.get_set_same _ 0 imPrev)
-        have hPcStep : cLast.pc = cPrev.pc := by
-          unfold stepCore at hStep
-          simp only [hSt.2.2.1, Bool.false_eq_true, ↓reduceIte, hSt.2.2.2.1] at hStep
-          split at hStep
-          · cases hStep
-            rfl
-          · split at hStep
-            · cases hStep
-            · split at hStep
-              · cases hStep
-                rfl
-              · split at hStep
-                · split at hStep
-                  · have h2 := congrArg (fun x => x.2.2) hStep
-                    cases h2
-                  · split at hStep <;> (have h2 := congrArg (fun x => x.2.2) hStep; cases h2)
-                · have h2 := congrArg (fun x => x.2.2) hStep
-                  cases h2
-        rw [hPcStep, hpc, hPcM, hLastPc]
-    exact ⟨hEndTr, hPc⟩
+    rcases coreExec_drop_end (hPost0 (by omega)).2 (by omega) with ⟨rfl, _⟩
+    refine ⟨hEndTr, ?_⟩
+    obtain ⟨cPrev, imPrev, hPreP, hDropP⟩ := hPostEx.atStep (evsPost.length - 1) (by omega)
+    obtain ⟨hpc, cLast, _, hSt, _, hRest⟩ := coreExec_drop_step' hPreP hDropP (by omega)
+    rcases coreExec_drop_end hRest (by omega) with ⟨rfl, _⟩
+    have hPos0 := kr.sk.hPos0
+    have hEvEq : (evsPre ++ evsMid ++ evsPost)[kr.sk.tags0.length - 1]'(by
+        rw [hTm0.1]
+        omega) =
+        evsPost[evsPost.length - 1]'(by omega) := by
+      rw [List.getElem_append_right (by grind)]
+      simp [List.length_append,
+        show kr.sk.tags0.length - 1 - (evsPre.length + evsMid.length) = evsPost.length - 1 by omega]
+    have hm := hEvEq ▸ hTm0.2 (kr.sk.tags0.length - 1) (by omega)
+      (by
+        rw [kr.sk.hLen0]
+        omega)
+      (by
+        rw [hTm0.1]
+        omega)
+    rw [(kr.sk.hHalt0 _ _).mpr (by omega)] at hm
+    rcases hm with ⟨hPcM, hEvM⟩
+    cases hev : (evsPost[evsPost.length - 1]'(by omega)).2 <;>
+      (rw [hev] at hEvM hSt
+       try exact hEvM.elim)
+    have hStep :=
+      hSt.2.2.2.2.2.2.2 { ({} : BioSharedState) with imems := (Vec4.replicate {}).set 0 imPrev }
+        0#30 (Vec4.get_set_same _ 0 imPrev)
+    have hPcStep : cLast.pc = cPrev.pc := by
+      unfold stepCore at hStep
+      simp only [hSt.2.2.1, Bool.false_eq_true, ↓reduceIte, hSt.2.2.2.1] at hStep
+      repeat' (first
+        | (cases hStep
+           rfl)
+        | (have h2 := congrArg (fun x => x.2.2) hStep
+           cases h2)
+        | split at hStep)
+    rw [hPcStep, hpc, hPcM, hLastPc]
   · intro hp clk
     by_cases hlt0 : p0 < kr.sk.idxClk0
     · obtain ⟨hPre, hDrop, hMidAll⟩ := hLe0 (by omega)
       obtain ⟨hpc, c0', im0', hSt, hPre', hDrop'⟩ := coreExec_drop_step' hPre hDrop (by omega)
-      have hEvEq : (evsPre ++ evsMid ++ evsPost)[p0]'(hTm0.1 ▸ hp) = evsPre[p0]'(by omega) := by
-        rw [List.getElem_append_left (by grind), List.getElem_append_left (by omega)]
-      have hm := hEvEq ▸ hTm0.2 p0 hp (kr.sk.hLen0 ▸ hp) (hTm0.1 ▸ hp)
+      have hm := (show (evsPre ++ evsMid ++ evsPost)[p0]'(hTm0.1 ▸ hp) = evsPre[p0]'(by omega) by
+        rw [List.getElem_append_left (by grind), List.getElem_append_left (by omega)]) ▸
+        hTm0.2 p0 hp (kr.sk.hLen0 ▸ hp) (hTm0.1 ▸ hp)
       simp only [show p0 ≠ kr.sk.idxClk0 by omega, show p0 ≠ kr.sk.idxClk1 by omega, ↓reduceIte]
       exact ⟨hpc.trans hm.1, _, c0', im0', by rwa [hpc], hSt,
         ⟨evsPre, cA, imA, evsMid, cB, imB, evsPost, cEnd, imEnd,
@@ -155,8 +134,7 @@ theorem core0At_stepSpec {kr : KahnRun3}
     · by_cases heq0 : p0 = kr.sk.idxClk0
       · subst heq0
         obtain ⟨_, hDropPre, hMidAll⟩ := hLe0 (Nat.le_refl _)
-        rw [List.drop_eq_nil_iff.mpr (by omega)] at hDropPre
-        rcases coreExec_nil_eq' hDropPre with ⟨rfl, rfl⟩
+        rcases coreExec_drop_end hDropPre (by omega) with ⟨rfl, rfl⟩
         obtain ⟨evsMid', cB', imB', hMidLen', hMidEx', hPostAll'⟩ := hMidAll clk
         obtain ⟨evsPost', cEnd', imEnd', hPostEx', hEndLd', hEndTr', hTm0'⟩ := hPostAll' 0#30
         obtain ⟨hpc, c0', im0', hSt, hPre', hDrop'⟩ :=
@@ -167,12 +145,13 @@ theorem core0At_stepSpec {kr : KahnRun3}
           simp [hPreLen]
         have hm := hEvEq ▸ hTm0'.2 kr.sk.idxClk0 hp (kr.sk.hLen0 ▸ hp) (hTm0'.1 ▸ hp)
         simp only [↓reduceIte]
-        refine ⟨hpc.trans hm.1, _, c0', im0', by rwa [hpc], hSt,
+        exact ⟨hpc.trans hm.1, _, c0', im0', by rwa [hpc], hSt,
           ⟨evsPre, c0, im0, evsMid', cB', imB', evsPost', cEnd', imEnd',
             hPreLen, hPreEx, hMidLen', hMidEx', hPostEx', hEndLd', hEndTr', hTm0',
-            fun h => absurd h (by omega), fun _ _ => ?_, fun h => absurd h (by omega)⟩⟩
-        rw [show kr.sk.idxClk0 + 1 - kr.sk.idxClk0 = 1 by omega]
-        exact ⟨hPre', hDrop', hPostAll'⟩
+            fun h => absurd h (by omega), fun _ _ => by
+              rw [show kr.sk.idxClk0 + 1 - kr.sk.idxClk0 = 1 by omega]
+              exact ⟨hPre', hDrop', hPostAll'⟩,
+            fun h => absurd h (by omega)⟩⟩
       · by_cases hlt1 : p0 < kr.sk.idxClk1
         · obtain ⟨hPre, hDrop, hPostAll⟩ := hMid0 (by omega) (by omega)
           obtain ⟨hpc, c0', im0', hSt, hPre', hDrop'⟩ := coreExec_drop_step' hPre hDrop (by omega)
@@ -182,23 +161,21 @@ theorem core0At_stepSpec {kr : KahnRun3}
             simp [hPreLen]
           have hm := hEvEq ▸ hTm0.2 p0 hp (kr.sk.hLen0 ▸ hp) (hTm0.1 ▸ hp)
           simp only [show p0 ≠ kr.sk.idxClk0 by omega, show p0 ≠ kr.sk.idxClk1 by omega, ↓reduceIte]
-          refine ⟨hpc.trans hm.1, _, c0', im0', by rwa [hpc], hSt,
+          exact ⟨hpc.trans hm.1, _, c0', im0', by rwa [hpc], hSt,
             ⟨evsPre, cA, imA, evsMid, cB, imB, evsPost, cEnd, imEnd,
               hPreLen, hPreEx, hMidLen, hMidEx, hPostEx, hEndLd, hEndTr, hTm0,
-              fun h => absurd h (by omega), fun _ _ => ?_, fun h => absurd h (by omega)⟩⟩
-          rw [show p0 + 1 - kr.sk.idxClk0 = p0 - kr.sk.idxClk0 + 1 by omega]
-          exact ⟨hPre', hDrop', hPostAll⟩
+              fun h => absurd h (by omega), fun _ _ => by
+                rw [show p0 + 1 - kr.sk.idxClk0 = p0 - kr.sk.idxClk0 + 1 by omega]
+                exact ⟨hPre', hDrop', hPostAll⟩,
+              fun h => absurd h (by omega)⟩⟩
         · by_cases heq1 : p0 = kr.sk.idxClk1
           · subst heq1
             obtain ⟨_, hDropMid, hPostAll⟩ := hMid0 (by omega) (Nat.le_refl _)
-            rw [List.drop_eq_nil_iff.mpr (by omega)] at hDropMid
-            rcases coreExec_nil_eq' hDropMid with ⟨rfl, rfl⟩
+            rcases coreExec_drop_end hDropMid (by omega) with ⟨rfl, rfl⟩
             obtain ⟨evsPost', cEnd', imEnd', hPostEx', hEndLd', hEndTr', hTm0'⟩ := hPostAll clk
-            have hPostLen' :
-                evsPre.length + evsMid.length + evsPost'.length = kr.sk.tags0.length := by
-              have h := hTm0'.1
-              simp only [List.length_append] at h
-              omega
+            have hPostLen' : evsPre.length + evsMid.length + evsPost'.length =
+                kr.sk.tags0.length := by
+              simpa [List.length_append, Nat.add_assoc] using hTm0'.1
             obtain ⟨hpc, c0', im0', hSt, hPre', hDrop'⟩ :=
               coreExec_drop_step' (.nil c0 im0) hPostEx' (p := 0) (by omega)
             have hEvEq : (evsPre ++ evsMid ++ evsPost')[kr.sk.idxClk1]'(hTm0'.1 ▸ hp) =
@@ -208,12 +185,13 @@ theorem core0At_stepSpec {kr : KahnRun3}
                 show kr.sk.idxClk0 + (kr.sk.idxClk1 - kr.sk.idxClk0) = kr.sk.idxClk1 by omega]
             have hm := hEvEq ▸ hTm0'.2 kr.sk.idxClk1 hp (kr.sk.hLen0 ▸ hp) (hTm0'.1 ▸ hp)
             simp only [show kr.sk.idxClk1 ≠ kr.sk.idxClk0 by omega, ↓reduceIte]
-            refine ⟨hpc.trans hm.1, _, c0', im0', by rwa [hpc], hSt,
+            exact ⟨hpc.trans hm.1, _, c0', im0', by rwa [hpc], hSt,
               ⟨evsPre, cA, imA, evsMid, c0, im0, evsPost', cEnd', imEnd',
                 hPreLen, hPreEx, hMidLen, hMidEx, hPostEx', hEndLd', hEndTr', hTm0',
-                fun h => absurd h (by omega), fun _ h => absurd h (by omega), fun _ => ?_⟩⟩
-            rw [show kr.sk.idxClk1 + 1 - kr.sk.idxClk1 = 1 by omega]
-            exact ⟨hPre', hDrop'⟩
+                fun h => absurd h (by omega), fun _ h => absurd h (by omega),
+                fun _ => by
+                  rw [show kr.sk.idxClk1 + 1 - kr.sk.idxClk1 = 1 by omega]
+                  exact ⟨hPre', hDrop'⟩⟩⟩
           · obtain ⟨hPre, hDrop⟩ := hPost0 (by omega)
             obtain ⟨hpc, c0', im0', hSt, hPre', hDrop'⟩ := coreExec_drop_step' hPre hDrop (by omega)
             have hEvEq : (evsPre ++ evsMid ++ evsPost)[p0]'(hTm0.1 ▸ hp) =
@@ -222,14 +200,15 @@ theorem core0At_stepSpec {kr : KahnRun3}
               simp [List.length_append, hPreLen, hMidLen,
                 show kr.sk.idxClk0 + (kr.sk.idxClk1 - kr.sk.idxClk0) = kr.sk.idxClk1 by omega]
             have hm := hEvEq ▸ hTm0.2 p0 hp (kr.sk.hLen0 ▸ hp) (hTm0.1 ▸ hp)
-            simp only [show p0 ≠ kr.sk.idxClk0 by omega,
-              show p0 ≠ kr.sk.idxClk1 by omega, ↓reduceIte]
-            refine ⟨hpc.trans hm.1, _, c0', im0', by rwa [hpc], hSt,
+            simp only [show p0 ≠ kr.sk.idxClk0 by omega, show p0 ≠ kr.sk.idxClk1 by omega,
+              ↓reduceIte]
+            exact ⟨hpc.trans hm.1, _, c0', im0', by rwa [hpc], hSt,
               ⟨evsPre, cA, imA, evsMid, cB, imB, evsPost, cEnd, imEnd,
                 hPreLen, hPreEx, hMidLen, hMidEx, hPostEx, hEndLd, hEndTr, hTm0,
-                fun h => absurd h (by omega), fun _ h => absurd h (by omega), fun _ => ?_⟩⟩
-            rw [show p0 + 1 - kr.sk.idxClk1 = p0 - kr.sk.idxClk1 + 1 by omega]
-            exact ⟨hPre', hDrop'⟩
+                fun h => absurd h (by omega), fun _ h => absurd h (by omega),
+                fun _ => by
+                  rw [show p0 + 1 - kr.sk.idxClk1 = p0 - kr.sk.idxClk1 + 1 by omega]
+                  exact ⟨hPre', hDrop'⟩⟩⟩
 
 theorem workerAt_stepSpec {kr : KahnRun3} {ci : CoreImg} {cid : CoreId} {cid3 : Fin 3}
     {pcs : List W32} {tags : List CommTag} {preLen : Nat} {parkPc : W32}
@@ -247,62 +226,49 @@ theorem workerAt_stepSpec {kr : KahnRun3} {ci : CoreImg} {cid : CoreId} {cid3 : 
   rcases hc with ⟨evsPre, cA, imA, evsPost, cEnd, imEnd,
     hPreL, hPreE, hPostE, hLd, hPk, hPc, hTm, hLe, hGt⟩
   have hTotLen : evsPre.length + evsPost.length = tags.length := by
-    have h := (hTm 0#30).1
-    simp only [List.length_append] at h
-    omega
+    simpa [List.length_append] using (hTm 0#30).1
   constructor
   · intro heq
     by_cases hle : pw ≤ preLen
-    · obtain ⟨_, hD, _⟩ := hLe hle
-      rw [List.drop_eq_nil_iff.mpr (by omega)] at hD
-      rcases coreExec_nil_eq' hD with ⟨rfl, rfl⟩
-      have hNil2 : evsPost = [] := List.eq_nil_of_length_eq_zero (by omega)
-      rw [hNil2] at hPostE
-      rcases coreExec_nil_eq' hPostE with ⟨rfl, rfl⟩
+    · rcases coreExec_drop_end (hLe hle).2.1 (by omega) with ⟨rfl, rfl⟩
+      rcases coreExec_drop_end (p := 0) hPostE (by omega) with ⟨rfl, rfl⟩
       exact ⟨hPk, hPc⟩
-    · obtain ⟨_, hD⟩ := hGt (by omega)
-      rw [List.drop_eq_nil_iff.mpr (by omega)] at hD
-      rcases coreExec_nil_eq' hD with ⟨rfl, rfl⟩
+    · rcases coreExec_drop_end (hGt (by omega)).2 (by omega) with ⟨rfl, rfl⟩
       exact ⟨hPk, hPc⟩
   · intro hp clk1
     by_cases hlt : pw < preLen
     · obtain ⟨hP, hD, hAll⟩ := hLe (by omega)
       obtain ⟨hpc, cw', imw', hSt, hP', hD'⟩ := coreExec_drop_step' hP hD (by omega)
-      have hEvEq : (evsPre ++ evsPost)[pw]'(by grind) =
-          evsPre[pw]'(by omega) := List.getElem_append_left (by omega)
-      have hm := hEvEq ▸ (hTm clk1).2 pw hp (hLen ▸ hp) ((hTm clk1).1 ▸ hp)
+      have hm := (List.getElem_append_left (by omega) : (evsPre ++ evsPost)[pw]'(by grind) =
+        evsPre[pw]'(by omega)) ▸ (hTm clk1).2 pw hp (hLen ▸ hp) ((hTm clk1).1 ▸ hp)
       exact ⟨hpc.trans hm.1, _, cw', imw', by rwa [hpc], hSt,
         ⟨evsPre, cA, imA, evsPost, cEnd, imEnd, hPreL, hPreE, hPostE, hLd, hPk, hPc, hTm,
           fun _ => ⟨hP', hD', hAll⟩, fun h => absurd h (by omega)⟩⟩
     · by_cases heq : pw = preLen
       · subst heq
-        obtain ⟨_, hD, _⟩ := hLe (Nat.le_refl _)
-        rw [List.drop_eq_nil_iff.mpr (by omega)] at hD
-        rcases coreExec_nil_eq' hD with ⟨rfl, rfl⟩
+        rcases coreExec_drop_end (hLe (Nat.le_refl _)).2.1 (by omega) with ⟨rfl, rfl⟩
         obtain ⟨hpc, cw', imw', hSt, hP', hD'⟩ :=
           coreExec_drop_step' (.nil cw imw) hPostE (p := 0) (by omega)
-        have hEvEq : (evsPre ++ evsPost)[pw]'(by grind) =
-            evsPost[0]'(by omega) := by
+        have hEvEq : (evsPre ++ evsPost)[pw]'(by grind) = evsPost[0]'(by omega) := by
           rw [List.getElem_append_right (by omega)]
           simp [hPreL]
         have hm := hEvEq ▸ (hTm clk1).2 pw hp (hLen ▸ hp) ((hTm clk1).1 ▸ hp)
-        refine ⟨hpc.trans hm.1, _, cw', imw', by rwa [hpc], hSt,
+        exact ⟨hpc.trans hm.1, _, cw', imw', by rwa [hpc], hSt,
           ⟨evsPre, cw, imw, evsPost, cEnd, imEnd, hPreL, hPreE, hPostE, hLd, hPk, hPc, hTm,
-            fun h => absurd h (by omega), fun _ => ?_⟩⟩
-        rw [show pw + 1 - pw = 1 by omega]
-        exact ⟨hP', hD'⟩
+            fun h => absurd h (by omega), fun _ => by
+              rw [show pw + 1 - pw = 1 by omega]
+              exact ⟨hP', hD'⟩⟩⟩
       · obtain ⟨hP, hD⟩ := hGt (by omega)
         obtain ⟨hpc, cw', imw', hSt, hP', hD'⟩ := coreExec_drop_step' hP hD (by omega)
-        have hEvEq : (evsPre ++ evsPost)[pw]'(by grind) =
-            evsPost[pw - preLen]'(by omega) := by
+        have hEvEq : (evsPre ++ evsPost)[pw]'(by grind) = evsPost[pw - preLen]'(by omega) := by
           rw [List.getElem_append_right (by omega)]
           simp [hPreL]
         have hm := hEvEq ▸ (hTm clk1).2 pw hp (hLen ▸ hp) ((hTm clk1).1 ▸ hp)
-        refine ⟨hpc.trans hm.1, _, cw', imw', by rwa [hpc], hSt,
+        exact ⟨hpc.trans hm.1, _, cw', imw', by rwa [hpc], hSt,
           ⟨evsPre, cA, imA, evsPost, cEnd, imEnd, hPreL, hPreE, hPostE, hLd, hPk, hPc, hTm,
-            fun h => absurd h (by omega), fun _ => ?_⟩⟩
-        rw [show pw + 1 - preLen = pw - preLen + 1 by omega]
-        exact ⟨hP', hD'⟩
+            fun h => absurd h (by omega), fun _ => by
+              rw [show pw + 1 - preLen = pw - preLen + 1 by omega]
+              exact ⟨hP', hD'⟩⟩⟩
 
 theorem workerAt_reclock' {kr : KahnRun3} {ci : CoreImg} {cid : CoreId} {cid3 : Fin 3}
     {pcs : List W32} {tags : List CommTag} {preLen : Nat} {parkPc : W32}
@@ -325,39 +291,29 @@ theorem aggregatedEvents_empty_fe (s : BioSharedState) (hfe : s.fifoEvents = {})
   intro i hi
   simp only [BitVec.getLsbD_append, BitVec.zeroExtend, BitVec.getLsbD_setWidth, hi, decide_true,
     Bool.true_and, BitVec.getLsbD_zero]
-  by_cases h24 : i < 24
-  · simp [h24]
-  · simp [h24, BitVec.getLsbD_of_ge s.eventBits i (by omega)]
+  by_cases h24 : i < 24 <;> simp [h24, show ¬i < 24 → s.eventBits.getLsbD i = false from
+    fun h => BitVec.getLsbD_of_ge s.eventBits i (by omega)]
+
+private theorem pcs_elem_ok {ci : CoreImg} {aS aC : Bool} {evPc : Nat}
+    {pcs : List W32} {ref : List (W32 × CommEvent)}
+    (hEq : pcs = ref.map Prod.fst)
+    (hOk : ∀ e ∈ ref, checkPcMemAndEv ci aS aC evPc e.1 = true)
+    {p : Nat} (hp : p < pcs.length) : checkPcMemAndEv ci aS aC evPc (pcs[p]'hp) = true := by
+  have hmem : pcs[p]'hp ∈ ref.map Prod.fst := hEq ▸ List.getElem_mem hp
+  rcases List.mem_map.mp hmem with ⟨e, he, h⟩
+  exact h ▸ hOk e he
 
 theorem c0Pcs_elem_ok {p : Nat} (hp : p < x25519KahnRun3.sk.pcs0.length) :
-    checkPcMemAndEv c0Img true true 0x0b70 (x25519KahnRun3.sk.pcs0[p]'hp) = true := by
-  have hmem : x25519KahnRun3.sk.pcs0[p]'hp ∈ c0Pcs :=
-    (congrArg (fun xs => x25519KahnRun3.sk.pcs0[p]'hp ∈ xs)
-      (congrArg StaticKahn3.pcs0 x25519KahnRun3_sk_eq)).mp (List.getElem_mem hp)
-  unfold c0Pcs at hmem
-  rcases List.mem_map.mp hmem with ⟨e, he, hEq⟩
-  rw [← hEq]
-  exact c0RefAll_pcs_ok e he
+    checkPcMemAndEv c0Img true true 0x0b70 (x25519KahnRun3.sk.pcs0[p]'hp) = true :=
+  pcs_elem_ok (congrArg StaticKahn3.pcs0 x25519KahnRun3_sk_eq) c0RefAll_pcs_ok hp
 
 theorem c1Pcs_elem_ok {p : Nat} (hp : p < x25519KahnRun3.sk.pcs1.length) :
-    checkPcMemAndEv c1Img false false 0 (x25519KahnRun3.sk.pcs1[p]'hp) = true := by
-  have hmem : x25519KahnRun3.sk.pcs1[p]'hp ∈ c1Pcs :=
-    (congrArg (fun xs => x25519KahnRun3.sk.pcs1[p]'hp ∈ xs)
-      (congrArg StaticKahn3.pcs1 x25519KahnRun3_sk_eq)).mp (List.getElem_mem hp)
-  unfold c1Pcs at hmem
-  rcases List.mem_map.mp hmem with ⟨e, he, hEq⟩
-  rw [← hEq]
-  exact c1RefAll_pcs_ok e he
+    checkPcMemAndEv c1Img false false 0 (x25519KahnRun3.sk.pcs1[p]'hp) = true :=
+  pcs_elem_ok (congrArg StaticKahn3.pcs1 x25519KahnRun3_sk_eq) c1RefAll_pcs_ok hp
 
 theorem c2Pcs_elem_ok {p : Nat} (hp : p < x25519KahnRun3.sk.pcs2.length) :
-    checkPcMemAndEv c2Img true false 0x0c12 (x25519KahnRun3.sk.pcs2[p]'hp) = true := by
-  have hmem : x25519KahnRun3.sk.pcs2[p]'hp ∈ c2Pcs :=
-    (congrArg (fun xs => x25519KahnRun3.sk.pcs2[p]'hp ∈ xs)
-      (congrArg StaticKahn3.pcs2 x25519KahnRun3_sk_eq)).mp (List.getElem_mem hp)
-  unfold c2Pcs at hmem
-  rcases List.mem_map.mp hmem with ⟨e, he, hEq⟩
-  rw [← hEq]
-  exact c2RefAll_pcs_ok e he
+    checkPcMemAndEv c2Img true false 0x0c12 (x25519KahnRun3.sk.pcs2[p]'hp) = true :=
+  pcs_elem_ok (congrArg StaticKahn3.pcs2 x25519KahnRun3_sk_eq) c2RefAll_pcs_ok hp
 
 /-- Exact secret-independent `(pc, bdmaBusAddr?, status)` observation for X25519 Cores `0..2`. -/
 noncomputable def x25519SpecObs (cid : CoreId) (p0 p1 p2 : Nat) : BioObsEvent :=
@@ -463,107 +419,62 @@ theorem kahnMatches_mkNext {inp : List W32 × List W32} {bio0 : BioSystem}
   have hS := hm.2.2.2.1
   have hCid3 : cid3 = 0 ∨ cid3 = 1 ∨ cid3 = 2 := by
     rcases cid3 with ⟨_ | _ | _ | _, hn⟩ <;> first | omega | simp
-  let clk0' := if cid3 = 0 ∧ p = x25519KahnRun3.sk.idxClk0 then clk else clk0
-  let clk1' := if cid3 = 0 ∧ p = x25519KahnRun3.sk.idxClk0 then 0#30
-    else if cid3 = 0 ∧ p = x25519KahnRun3.sk.idxClk1 then clk else clk1
-  let q0 := if cid3 = 0 then p0 + 1 else p0
-  let q1 := if cid3 = 1 then p1 + 1 else p1
-  let q2 := if cid3 = 2 then p2 + 1 else p2
-  have hS' : x25519KahnRun3.sk.SInv q0 q1 q2 := by
-    rcases hCid3 with rfl | rfl | rfl
-    · simp only [Fin.val_zero] at hpEq hTags
-      subst hpEq
-      subst hTags
-      exact x25519KahnRun3.sk.hStep0 p p1 p2 hS hp hEnTag
-    · simp only [Fin.val_one] at hpEq hTags
-      subst hpEq
-      subst hTags
-      exact x25519KahnRun3.sk.hStep1 p0 p p2 hS hp hEnTag
-    · simp only [Fin.val_two] at hpEq hTags
-      subst hpEq
-      subst hTags
-      exact x25519KahnRun3.sk.hStep2 p0 p1 p hS hp hEnTag
-  have hImNextLd : TargetImemsLoaded .x25519_3bio
-      (isolate012 { s with cores := s.cores.set cid c', shared := shNext }).shared.imems := by
-    rw [targetImemsLoaded_x25519_3bio_iff]
-    have ⟨l0, l1, l2⟩ := (targetImemsLoaded_x25519_3bio_iff _).mp hImLd
-    rcases hCid3 with rfl | rfl | rfl
-    · have h0 : cid = 0 := Fin.ext hCidVal
-      subst h0
-      have hci : ci = c0Img := hCi.1 rfl
-      subst hci
-      exact ⟨by simp [isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same, hIm'Ld],
-        by simp [isolate012, hImN, Vec4.get_set_of_ne, l1],
-        by simp [isolate012, hImN, Vec4.get_set_of_ne, l2]⟩
-    · have h1 : cid = 1 := Fin.ext hCidVal
-      subst h1
-      have hci : ci = c1Img := hCi.2.1 rfl
-      subst hci
-      exact ⟨by simp [isolate012, hImN, Vec4.get_set_of_ne, l0],
+  have ⟨l0, l1, l2⟩ := (targetImemsLoaded_x25519_3bio_iff _).mp hImLd
+  rcases hCid3 with rfl | rfl | rfl
+  all_goals
+    simp only [Fin.val_zero, Fin.val_one, Fin.val_two] at hpEq hTags
+    subst hpEq
+    subst hTags
+  · obtain rfl : cid = 0 := Fin.ext hCidVal
+    obtain rfl := hCi.1 rfl
+    have hRe : ∀ {ci' cid' cid3' pcs' tags' preL' pk' pw' cw' imw'},
+        WorkerAt x25519KahnRun3 ci' cid' cid3' pcs' tags' preL' pk' inp bio0 clk0 pw' cw' imw' →
+        (p = x25519KahnRun3.sk.idxClk0 → pw' ≤ preL') →
+        WorkerAt x25519KahnRun3 ci' cid' cid3' pcs' tags' preL' pk' inp bio0
+          (if (0 : Fin 3) = 0 ∧ p = x25519KahnRun3.sk.idxClk0 then clk else clk0) pw' cw' imw' :=
+      fun hw hle => by
+        by_cases hc : p = x25519KahnRun3.sk.idxClk0
+        · simpa [hc] using workerAt_reclock' hw (hle hc)
+        · simpa [hc] using hw
+    refine ⟨hm.1, hm.2.1, hm.2.2.1, x25519KahnRun3.sk.hStep0 p p1 p2 hS hp hEnTag,
+      by simpa [isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same] using hNextAt.1 rfl,
+      by simpa [Core1At, isolate012, hImN, Vec4.get_set_of_ne] using
+        hRe hm.2.2.2.2.2.1 (fun hc => (x25519KahnRun3.hAtClk0 p1 p2 (hc ▸ hS)).2.1),
+      by simpa [Core2At, isolate012, hImN, Vec4.get_set_of_ne] using
+        hRe hm.2.2.2.2.2.2.1 (fun hc => (x25519KahnRun3.hAtClk0 p1 p2 (hc ▸ hS)).2.2),
+      hm.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2.1,
+      (targetImemsLoaded_x25519_3bio_iff _).mpr ⟨
         by simp [isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same, hIm'Ld],
-        by simp [isolate012, hImN, Vec4.get_set_of_ne, l2]⟩
-    · have h2 : cid = 2 := Fin.ext hCidVal
-      subst h2
-      have hci : ci = c2Img := hCi.2.2 rfl
-      subst hci
-      exact ⟨by simp [isolate012, hImN, Vec4.get_set_of_ne, l0],
         by simp [isolate012, hImN, Vec4.get_set_of_ne, l1],
-        by simp [isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same, hIm'Ld]⟩
-  have hClk0Reclock : ∀ (h0 : cid3 = 0 ∧ p = x25519KahnRun3.sk.idxClk0),
-      p1 ≤ x25519KahnRun3.c1PreClk0Len ∧ p2 ≤ x25519KahnRun3.c2PreClk0Len := fun h0 => by
-    rcases h0 with ⟨rfl, hp0⟩
-    simp only [Fin.val_zero] at hpEq
-    have hp0Eq : p0 = x25519KahnRun3.sk.idxClk0 := hpEq.symm.trans hp0
-    subst hp0Eq
-    exact (x25519KahnRun3.hAtClk0 p1 p2 hS).2
-  refine ⟨hm.1, hm.2.1, hm.2.2.1, hS', ?_, ?_, ?_, hm.2.2.2.2.2.2.2.1,
-    hm.2.2.2.2.2.2.2.2.1, hImNextLd, hFifN, hEvN, hFeN,
-    hm.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    hm.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
-  · rcases hCid3 with rfl | rfl | rfl
-    · have h0 : cid = 0 := Fin.ext hCidVal
-      subst h0
-      simpa [q0, isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same] using hNextAt.1 rfl
-    · have h1 : cid = 1 := Fin.ext hCidVal
-      subst h1
-      simpa [q0, clk0', clk1', isolate012, hImN, Vec4.get_set_of_ne] using hm.2.2.2.2.1
-    · have h2 : cid = 2 := Fin.ext hCidVal
-      subst h2
-      simpa [q0, clk0', clk1', isolate012, hImN, Vec4.get_set_of_ne] using hm.2.2.2.2.1
-  · rcases hCid3 with rfl | rfl | rfl
-    · have h0 : cid = 0 := Fin.ext hCidVal
-      subst h0
-      have hOrig := hm.2.2.2.2.2.1
-      have hSame : Core1At x25519KahnRun3 inp bio0 clk0' p1
-          ((isolate012 s).cores.get 1) ((isolate012 s).shared.imems.get 1) := by
-        by_cases hc : p = x25519KahnRun3.sk.idxClk0
-        · exact workerAt_reclock' hOrig (hClk0Reclock ⟨rfl, hc⟩).1
-        · simpa [clk0', hc] using hOrig
-      simpa [q1, clk0', isolate012, hImN, Vec4.get_set_of_ne] using hSame
-    · have h1 : cid = 1 := Fin.ext hCidVal
-      subst h1
-      simpa [q1, clk0', isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same] using
-        hNextAt.2.1 rfl
-    · have h2 : cid = 2 := Fin.ext hCidVal
-      subst h2
-      simpa [q1, clk0', isolate012, hImN, Vec4.get_set_of_ne] using hm.2.2.2.2.2.1
-  · rcases hCid3 with rfl | rfl | rfl
-    · have h0 : cid = 0 := Fin.ext hCidVal
-      subst h0
-      have hOrig := hm.2.2.2.2.2.2.1
-      have hSame : Core2At x25519KahnRun3 inp bio0 clk0' p2
-          ((isolate012 s).cores.get 2) ((isolate012 s).shared.imems.get 2) := by
-        by_cases hc : p = x25519KahnRun3.sk.idxClk0
-        · exact workerAt_reclock' hOrig (hClk0Reclock ⟨rfl, hc⟩).2
-        · simpa [clk0', hc] using hOrig
-      simpa [q2, clk0', isolate012, hImN, Vec4.get_set_of_ne] using hSame
-    · have h1 : cid = 1 := Fin.ext hCidVal
-      subst h1
-      simpa [q2, clk0', isolate012, hImN, Vec4.get_set_of_ne] using hm.2.2.2.2.2.2.1
-    · have h2 : cid = 2 := Fin.ext hCidVal
-      subst h2
-      simpa [q2, clk0', isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same] using
-        hNextAt.2.2 rfl
+        by simp [isolate012, hImN, Vec4.get_set_of_ne, l2]⟩,
+      hFifN, hEvN, hFeN, hm.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hm.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+  · obtain rfl : cid = 1 := Fin.ext hCidVal
+    obtain rfl := hCi.2.1 rfl
+    refine ⟨hm.1, hm.2.1, hm.2.2.1, x25519KahnRun3.sk.hStep1 p0 p p2 hS hp hEnTag,
+      by simpa [isolate012, hImN, Vec4.get_set_of_ne] using hm.2.2.2.2.1,
+      by simpa [isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same] using hNextAt.2.1 rfl,
+      by simpa [isolate012, hImN, Vec4.get_set_of_ne] using hm.2.2.2.2.2.2.1,
+      hm.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2.1,
+      (targetImemsLoaded_x25519_3bio_iff _).mpr ⟨
+        by simp [isolate012, hImN, Vec4.get_set_of_ne, l0],
+        by simp [isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same, hIm'Ld],
+        by simp [isolate012, hImN, Vec4.get_set_of_ne, l2]⟩,
+      hFifN, hEvN, hFeN, hm.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hm.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+  · obtain rfl : cid = 2 := Fin.ext hCidVal
+    obtain rfl := hCi.2.2 rfl
+    refine ⟨hm.1, hm.2.1, hm.2.2.1, x25519KahnRun3.sk.hStep2 p0 p1 p hS hp hEnTag,
+      by simpa [isolate012, hImN, Vec4.get_set_of_ne] using hm.2.2.2.2.1,
+      by simpa [isolate012, hImN, Vec4.get_set_of_ne] using hm.2.2.2.2.2.1,
+      by simpa [isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same] using hNextAt.2.2 rfl,
+      hm.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2.1,
+      (targetImemsLoaded_x25519_3bio_iff _).mpr ⟨
+        by simp [isolate012, hImN, Vec4.get_set_of_ne, l0],
+        by simp [isolate012, hImN, Vec4.get_set_of_ne, l1],
+        by simp [isolate012, hImN, Vec4.get_set_of_ne, Vec4.get_set_same, hIm'Ld]⟩,
+      hFifN, hEvN, hFeN, hm.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hm.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
 
 end
 
