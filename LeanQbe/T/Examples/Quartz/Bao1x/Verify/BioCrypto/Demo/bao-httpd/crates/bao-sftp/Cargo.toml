@@ -1,0 +1,16 @@
+[package]
+name = "bao-sftp"
+version = "0.1.0"
+edition = "2024"
+description = "Power-loss-safe Baochip-1x in-RRAM filesystem, bounded SRAM /tmp filesystem, unified HTTP/SFTP VFS, and streaming SFTP v3 server"
+
+[dependencies]
+acme-min = { path = "../acme-min" }
+
+[dev-dependencies]
+bao1x-rram-vault = { path = "../bao1x-rram-vault" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

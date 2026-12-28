@@ -136,6 +136,21 @@ LEAN_LIMIT = 256 * 1024      # 262,144 B
 LARGE_FILE_ALLOWLIST = {
     "LeanQbe/T/Examples/BRep/runtime/brep_exact_core.c",
     "LeanQbe/T/Examples/BRep/test/srf_ab_benchmark.cpp",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/bins/bao1x-httpd/src/crypto.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/bins/bao1x-httpd/src/main.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/bins/bao1x-httpd/src/ssh_server.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao-server/src/lib.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao-tcp-fast/src/pool.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao-tcp-fast/tests/protocol_suite.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-acme-net/src/lib.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-boot-rt/tools/mkuf2.py",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-mlkem-bio/src/bio3_driver.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-p256-bio/src/lib.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-usb-ncm/src/ncm.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/bao1x-zkne-sym/src/bio_core3_ghash.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/ssh-slim/src/session.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/tls-slim/src/handshake.rs",
+    "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto/Demo/bao-httpd/crates/tls-slim/tests/openssl_interop.rs",
 }
 
 
