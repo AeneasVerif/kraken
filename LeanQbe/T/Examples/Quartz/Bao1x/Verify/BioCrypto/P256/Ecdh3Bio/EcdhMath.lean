@@ -71,30 +71,40 @@ theorem dbl2Y_represents {pt : Pt2Y F} {E : EcPt F} (h : pt.represents E) :
   | inf =>
     rcases h with ⟨hz, _⟩
     dsimp only [dbl2Y, Pt2Y.represents, ecAdd]
-    have hz' : pt.Yp * pt.Z = 0 := by rw [hz]; grobner
-    exact ⟨hz', by rw [hz']; grobner⟩
+    exact ⟨by
+        rw [hz]
+        grobner, by
+          rw [hz]
+          grobner⟩
   | pt x y =>
     rcases h with ⟨hz, hzsq, hX, hYp⟩
     by_cases hy0 : y = 0
-    · have hYp0 : pt.Yp = 0 := by rw [hYp, hy0]; grobner
-      have hZ0 : pt.Yp * pt.Z = 0 := by rw [hYp0]; grobner
-      have hySum : y + y = 0 := by rw [hy0]; grobner
-      dsimp only [dbl2Y, ecAdd, Pt2Y.represents]
-      simp only [↓reduceIte, hySum]
-      exact ⟨hZ0, by rw [hZ0]; grobner⟩
+    · dsimp only [dbl2Y, ecAdd, Pt2Y.represents]
+      rw [show y + y = 0 by
+          rw [hy0]
+          grobner]
+      simp only [↓reduceIte]
+      exact ⟨by
+          rw [hYp, hy0]
+          grobner, by
+            rw [hYp, hy0]
+            grobner⟩
     · have h2y : (2 : F) * y ≠ 0 := sw_mul_ne_zero SwField.two_ne_zero hy0
       have hySum : y + y ≠ 0 := fun h0 => h2y (sw_two_mul_of_add_self h0)
       have hZne : pt.Yp * pt.Z ≠ 0 := by
-        have hEq : pt.Yp * pt.Z = (2 * y) * (pt.Z ^ 2 * pt.Z ^ 2) := by rw [hYp]; grobner
-        rw [hEq]
+        rw [show pt.Yp * pt.Z = (2 * y) * (pt.Z ^ 2 * pt.Z ^ 2) by
+            rw [hYp]
+            grobner]
         exact sw_mul_ne_zero h2y (sw_mul_ne_zero (sw_pow2_ne_zero hz) (sw_pow2_ne_zero hz))
+      have hli := SwField.mul_inv h2y
       dsimp only [dbl2Y, ecAdd]
       simp only [↓reduceIte, hySum]
       dsimp only [Pt2Y.represents]
-      have hli := SwField.mul_inv h2y
-      refine ⟨hZne, rfl, ?_, ?_⟩
-      · rw [hzsq, hX, hYp]; grobner
-      · rw [hzsq, hX, hYp]; grobner
+      exact ⟨hZne, rfl, by
+          rw [hzsq, hX, hYp]
+          grobner, by
+            rw [hzsq, hX, hYp]
+            grobner⟩
 
 /-- `n` iterated `2Y`-scaled Jacobian doublings (`do_dbl_n_c{0,1,2}`). -/
 def dbl2YN : Nat → Pt2Y F → Pt2Y F
@@ -138,7 +148,8 @@ theorem madd2YRaw_represents {pt : Pt2Y F} {x1 y1 x2 y2 : F}
   have hdx : x2 - x1 ≠ 0 := sw_sub_ne_zero (Ne.symm hne)
   have hZne : 2 * (x2 * pt.Zsq - pt.X) * pt.Z ≠ 0 := by
     have hEq : 2 * (x2 * pt.Zsq - pt.X) * pt.Z = 2 * (x2 - x1) * pt.Z ^ 3 := by
-      rw [hzsq, hX]; grobner
+      rw [hzsq, hX]
+      grobner
     rw [hEq]
     exact sw_mul_ne_zero (sw_mul_ne_zero SwField.two_ne_zero hdx) (sw_pow3_ne_zero hz)
   have hli := SwField.mul_inv hdx
@@ -146,8 +157,10 @@ theorem madd2YRaw_represents {pt : Pt2Y F} {x1 y1 x2 y2 : F}
   simp only [hne, ↓reduceIte]
   dsimp only [Pt2Y.represents]
   refine ⟨⟨hZne, rfl, ?_, ?_⟩, hZne⟩
-  · rw [hzsq, hX, hYp]; grobner
-  · rw [hzsq, hX, hYp]; grobner
+  · rw [hzsq, hX, hYp]
+    grobner
+  · rw [hzsq, hX, hYp]
+    grobner
 
 theorem madd2YRaw_eq_disc {pt : Pt2Y F} {x1 y1 x2 y2 : F}
     (h : pt.represents (.pt x1 y1)) :
@@ -156,19 +169,20 @@ theorem madd2YRaw_eq_disc {pt : Pt2Y F} {x1 y1 x2 y2 : F}
   rcases h with ⟨hz, hzsq, hX, hYp⟩
   dsimp only [madd2YRaw]
   have hZeq : 2 * (x2 * pt.Zsq - pt.X) * pt.Z = 2 * (x2 - x1) * pt.Z ^ 3 := by
-    rw [hzsq, hX]; grobner
+    rw [hzsq, hX]
+    grobner
   have hReq : 2 * y2 * (pt.Z * pt.Zsq) - pt.Yp = 2 * (y2 - y1) * pt.Z ^ 3 := by
-    rw [hzsq, hYp]; grobner
-  refine ⟨⟨fun h0 => ?_, fun hx => by rw [hZeq, hx]; grobner⟩,
-    ⟨fun h0 => ?_, fun hy => by rw [hReq, hy]; grobner⟩⟩
-  · rw [hZeq] at h0
-    have h1 := (SwField.mul_eq_zero h0).resolve_right (sw_pow3_ne_zero hz)
-    have h2 := (SwField.mul_eq_zero h1).resolve_left SwField.two_ne_zero
-    exact (sw_eq_of_sub_zero h2).symm
-  · rw [hReq] at h0
-    have h1 := (SwField.mul_eq_zero h0).resolve_right (sw_pow3_ne_zero hz)
-    have h2 := (SwField.mul_eq_zero h1).resolve_left SwField.two_ne_zero
-    exact (sw_eq_of_sub_zero h2).symm
+    rw [hzsq, hYp]
+    grobner
+  have hCanc : ∀ {a b : F}, 2 * (b - a) * pt.Z ^ 3 = 0 → a = b := fun h0 =>
+    (sw_eq_of_sub_zero ((SwField.mul_eq_zero ((SwField.mul_eq_zero h0).resolve_right
+      (sw_pow3_ne_zero hz))).resolve_left SwField.two_ne_zero)).symm
+  exact ⟨⟨fun h0 => hCanc (hZeq ▸ h0), fun hx => by
+      rw [hZeq, hx]
+      grobner⟩,
+    ⟨fun h0 => hCanc (hReq ▸ h0), fun hy => by
+        rw [hReq, hy]
+        grobner⟩⟩
 
 /-- Complete `2Y`-scaled mixed addition with `zeroQ`/`zeroP` merges and optional `last_eq`
 doubling guard (exact model of C0+C1+C2 window step). -/
@@ -235,7 +249,8 @@ theorem madd2YMerge_represents {pt : Pt2Y F} {E Q : EcPt F} {qx qyp : F} {zeroQ 
             simp only [↓reduceIte, hyNeg]
             exact ⟨hZ0, by
               dsimp only [madd2YRaw] at hZ0 ⊢
-              rw [hZ0]; grobner⟩
+              rw [hZ0]
+              grobner⟩
       · have hZne : (madd2YRaw pt qx (2 * qy)).1.Z ≠ 0 := fun h0 => hx (hZd.mp h0)
         simp only [hZne, decide_false, Bool.and_false, Bool.false_and, Bool.false_eq_true,
           ↓reduceIte]
@@ -297,7 +312,9 @@ theorem zaddu2Y_represents {Pcx Pcy Qx Qy Z x1 y1 x2 y2 : F}
   have hdx : x1 - x2 ≠ 0 := sw_sub_ne_zero hne
   have hdx' : x2 - x1 ≠ 0 := sw_sub_ne_zero (Ne.symm hne)
   have hh2 : 2 * (Pcx - Qx) ≠ 0 := by
-    have hEq : 2 * (Pcx - Qx) = 2 * (x1 - x2) * Z ^ 2 := by rw [hPcx, hQx]; grobner
+    have hEq : 2 * (Pcx - Qx) = 2 * (x1 - x2) * Z ^ 2 := by
+      rw [hPcx, hQx]
+      grobner
     rw [hEq]
     exact sw_mul_ne_zero (sw_mul_ne_zero SwField.two_ne_zero hdx) (sw_pow2_ne_zero hz)
   have hZne : Z * (2 * (Pcx - Qx)) ≠ 0 := sw_mul_ne_zero hz hh2
@@ -306,10 +323,14 @@ theorem zaddu2Y_represents {Pcx Pcy Qx Qy Z x1 y1 x2 y2 : F}
   simp only [hne, ↓reduceIte]
   dsimp only [Pt2Y.represents]
   refine ⟨hh2, ⟨hZne, rfl, ?_, ?_⟩, ⟨hZne, rfl, ?_, ?_⟩⟩
-  · rw [hPcx, hQx]; grobner
-  · rw [hPcx, hQx, hQy]; grobner
-  · rw [hPcx, hPcy, hQx, hQy]; grobner
-  · rw [hPcx, hPcy, hQx, hQy]; grobner
+  · rw [hPcx, hQx]
+    grobner
+  · rw [hPcx, hQx, hQy]
+    grobner
+  · rw [hPcx, hPcy, hQx, hQy]
+    grobner
+  · rw [hPcx, hPcy, hQx, hQy]
+    grobner
 
 /-- Backward affine recovery step: given `(X, Y')` representing `(x, y)` with `Z` and `inv = Z⁻¹`,
 `(X * inv^2, Y' * inv^3) = (x, 2*y)`. -/
@@ -347,7 +368,8 @@ def boothPrefix (k w : Nat) : Nat :=
   k / 2 ^ (4 * w) + if w = 0 then 0 else (k / 2 ^ (4 * w - 1)) % 2
 
 theorem boothW4Mag_le_8 (w : Nat) (hw : w < 32) : boothW4Mag w ≤ 8 := by
-  unfold boothW4Mag; split <;> omega
+  unfold boothW4Mag
+  split <;> omega
 
 theorem boothPrefix_64 {k : Nat} (hk : k < 2 ^ 256) :
     boothPrefix k 64 = (k / 2 ^ 255) % 2 := by
@@ -369,38 +391,20 @@ theorem boothPrefix_step (k w : Nat) :
     simp only [Nat.mul_zero, Nat.pow_zero, Nat.div_one, ↓reduceIte, Nat.add_zero,
       Nat.zero_add, Nat.mul_one, show 4 - 1 = 3 by decide, show 2 ^ 4 = 16 by decide,
       show 2 ^ 3 = 8 by decide]
-    have hlo : k = 16 * (k / 16) + k % 16 := (Nat.div_add_mod k 16).symm
-    have hbit : k / 8 % 2 = (k % 16) / 8 := by omega
-    have hraw : k * 2 % 32 = (k % 16) * 2 := by omega
-    rw [hbit, hraw]
-    have hm : k % 16 < 16 := Nat.mod_lt k (by decide)
+    rw [show k / 8 % 2 = (k % 16) / 8 by omega, show k * 2 % 32 = (k % 16) * 2 by omega]
     by_cases h1 : (k % 16) * 2 / 16 = 1 <;> simp [h1] <;> omega
   | succ m =>
-    have hne1 : m + 1 ≠ 0 := Nat.succ_ne_zero m
-    have hne2 : m + 1 + 1 ≠ 0 := Nat.succ_ne_zero (m + 1)
-    simp only [hne1, hne2, ↓reduceIte]
+    simp only [Nat.succ_ne_zero, ↓reduceIte]
     let p := 2 ^ (4 * m + 3)
-    have h1 : 4 * (m + 1) - 1 = 4 * m + 3 := by omega
-    have h2 : 4 * (m + 1) = (4 * m + 3) + 1 := by omega
-    have h3 : 4 * (m + 1 + 1) - 1 = (4 * m + 3) + 4 := by omega
-    have h4 : 4 * (m + 1 + 1) = (4 * m + 3) + 5 := by omega
-    have hp2 : 2 ^ ((4 * m + 3) + 1) = p * 2 := by dsimp only [p]; rw [Nat.pow_add]
-    have hp16 : 2 ^ ((4 * m + 3) + 4) = p * 16 := by dsimp only [p]; rw [Nat.pow_add]
-    have hp32 : 2 ^ ((4 * m + 3) + 5) = p * 32 := by dsimp only [p]; rw [Nat.pow_add]
-    rw [h1, h2, h3, h4, hp2, hp16, hp32]
-    let q := k / p
-    have hq2 : k / (p * 2) = q / 2 := (Nat.div_div_eq_div_mul k p 2).symm
-    have hq16 : k / (p * 16) = q / 16 := (Nat.div_div_eq_div_mul k p 16).symm
-    have hq32 : k / (p * 32) = q / 32 := (Nat.div_div_eq_div_mul k p 32).symm
-    change ((k / (p * 2) + k / p % 2 : Nat) : Int) =
-      16 * ((k / (p * 32) + k / (p * 16) % 2 : Nat) : Int) + _
-    rw [hq2, hq16, hq32]
-    change ((q / 2 + q % 2 : Nat) : Int) =
-      16 * ((q / 32 + q / 16 % 2 : Nat) : Int) +
-      if (q % 32 / 16 == 1) = true then -((((if q % 32 / 16 =
-        1 then 31 - q % 32 else q % 32) + 1) / 2 : Nat) : Int)
-      else ((((if q % 32 / 16 = 1 then 31 - q % 32 else q % 32) + 1) / 2 : Nat) : Int)
-    have hqm : q % 32 < 32 := Nat.mod_lt q (by decide)
+    rw [show 4 * (m + 1) - 1 = 4 * m + 3 by omega, show 4 * (m + 1) = (4 * m + 3) + 1 by omega,
+      show 4 * (m + 1 + 1) - 1 = (4 * m + 3) + 4 by omega,
+      show 4 * (m + 1 + 1) = (4 * m + 3) + 5 by omega,
+      show 2 ^ ((4 * m + 3) + 1) = p * 2 by rw [Nat.pow_add],
+      show 2 ^ ((4 * m + 3) + 4) = p * 16 by rw [Nat.pow_add],
+      show 2 ^ ((4 * m + 3) + 5) = p * 32 by rw [Nat.pow_add],
+      ← Nat.div_div_eq_div_mul k p 2, ← Nat.div_div_eq_div_mul k p 16,
+      ← Nat.div_div_eq_div_mul k p 32]
+    generalize k / p = q
     by_cases hb : q % 32 / 16 = 1 <;> simp [hb] <;> omega
 
 /-- Upper bound on `16 * boothPrefix k (w + 1)` for `w ≥ 1` and `k < 2^256`:
@@ -492,14 +496,12 @@ theorem fp_R_mul_RInv : natToFp p256R * natToFp p256RInv = 1 := by decide
 theorem fromMontFp_toMontFp (a : Fp) : fromMontFp (toMontFp a) = a := by
   unfold fromMontFp toMontFp
   have h := fp_R_mul_RInv
-  exact (fun {R : Type} [Lean.Grind.CommRing R] {x r ri : R} (he : r * ri = 1) => by grobner)
-    (x := a) h
+  grobner
 
 theorem toMontFp_fromMontFp (a : Fp) : toMontFp (fromMontFp a) = a := by
   unfold fromMontFp toMontFp
   have h := fp_R_mul_RInv
-  exact (fun {R : Type} [Lean.Grind.CommRing R] {x r ri : R} (he : r * ri = 1) => by grobner)
-    (x := a) h
+  grobner
 
 theorem natToFp_montMul (a b : Nat) :
     natToFp (montMul a b) = natToFp a * natToFp b * natToFp p256RInv := by
@@ -514,13 +516,12 @@ theorem fromMontFp_montMul (a b : Nat) :
     fromMontFp (natToFp (montMul a b)) = fromMontFp (natToFp a) * fromMontFp (natToFp b) := by
   rw [natToFp_montMul]
   unfold fromMontFp
-  exact (fun {R : Type} [Lean.Grind.CommRing R] (x y ri : R) => by grobner)
-    (natToFp a) (natToFp b) (natToFp p256RInv)
+  grobner
 
 theorem fromMontFp_montSqr (a : Nat) :
     fromMontFp (natToFp (montSqr a)) = fromMontFp (natToFp a) ^ 2 := by
   rw [show montSqr a = montMul a a from rfl, fromMontFp_montMul]
-  exact (fun {R : Type} [Lean.Grind.CommRing R] (x : R) => by grobner) (fromMontFp (natToFp a))
+  grobner
 
 /-- **Precomp SafeGCD Bridge (`safegcd_precomp_inv`):**
 Any `d_out` satisfying `(z8 * d_out) % p256 = (2 ^ 600 * constE0Mont) % p256` with `z8 % p256 ≠ 0`
@@ -533,23 +534,15 @@ theorem safegcd_precomp_inv {z8 d_out : Nat} (hz : z8 % p256 ≠ 0)
     have hEq := congrArg natToFp hmod
     change natToFp (fpMul z8 d_out) = natToFp p256R2 at hEq
     rw [natToFp_fpMul] at hEq
-    have hR2 : natToFp p256R2 = natToFp p256R ^ 2 := by decide
-    exact hEq.trans hR2
-  have hzn : fromMontFp (natToFp z8) ≠ 0 := by
-    intro h0
-    have hzf : natToFp z8 = 0 := by
-      have h := congrArg toMontFp h0
-      rw [toMontFp_fromMontFp] at h
-      have hz0 : toMontFp 0 = 0 := by decide
-      exact h.trans hz0
-    exact hz (congrArg Fin.val hzf)
+    exact hEq.trans (by decide : natToFp p256R2 = natToFp p256R ^ 2)
+  have hzn : fromMontFp (natToFp z8) ≠ 0 := fun h0 =>
+    hz (congrArg Fin.val ((toMontFp_fromMontFp _).symm.trans
+      ((congrArg toMontFp h0).trans (by decide : toMontFp 0 = 0))))
   have hprod : fromMontFp (natToFp z8) * fromMontFp (natToFp d_out) = 1 := by
     unfold fromMontFp
     have hri := fp_R_mul_RInv
-    exact (fun {R : Type} [Lean.Grind.CommRing R] {a b r ri : R}
-      (hab : a * b = r ^ 2) (hrr : r * ri = 1) => by grobner) h1 hri
-  have hinv := SwField.mul_inv hzn
-  exact sw_mul_cancel_left hzn (hprod.trans hinv.symm)
+    grobner
+  exact sw_mul_cancel_left hzn (hprod.trans (SwField.mul_inv hzn).symm)
 
 /-- **Final SafeGCD Affine `x`-Recovery Bridge (`safegcd_final_x`):**
 Given `X_fin, Z_fin` representing affine `(x, y)` in Montgomery domain (`Z_fin % p256 ≠ 0`) and
@@ -570,18 +563,13 @@ theorem safegcd_final_x {X_fin Z_fin d_fin : Nat} {x : Fp}
   have hri := fp_R_mul_RInv
   have hRes : natToFp (montMul X_fin (montSqr d_fin)) = x := by
     rw [natToFp_montMul, show montSqr d_fin = montMul d_fin d_fin from rfl, natToFp_montMul]
-    have hX' : natToFp X_fin = x * natToFp Z_fin ^ 2 * natToFp p256RInv := by
-      unfold fromMontFp at hX
-      exact (fun {R : Type} [Lean.Grind.CommRing R] {a b c r ri : R}
-        (h : a * ri = c * (b * ri) ^ 2) (hrr : r * ri = 1) => by grobner) hX hri
-    have hzn : natToFp Z_fin ≠ 0 := fun h0 => hz (congrArg Fin.val h0)
-    apply sw_mul_cancel_left (sw_pow2_ne_zero hzn)
+    unfold fromMontFp at hX
+    have hX' : natToFp X_fin = x * natToFp Z_fin ^ 2 * natToFp p256RInv := by grobner
+    apply sw_mul_cancel_left (sw_pow2_ne_zero (a := natToFp Z_fin) (fun h0 =>
+      hz (congrArg Fin.val h0)))
     rw [hX']
-    exact (fun {R : Type} [Lean.Grind.CommRing R] {z d c p384 r ri : R}
-      (hzd : z * d = p384) (hsq : p384 ^ 2 = r ^ 3) (hrr : r * ri = 1) => by grobner)
-      (c := x) h1 h384sq hri
-  have hv := congrArg Fin.val hRes
-  simpa [natToFp, Nat.mod_eq_of_lt (montMul_lt X_fin (montSqr d_fin))] using hv
+    grobner
+  simpa [natToFp, Nat.mod_eq_of_lt (montMul_lt X_fin (montSqr d_fin))] using congrArg Fin.val hRes
 
 /-! ## 5. Full Pure Model of the 64-Window Booth Loop & End-to-End Equivalence -/
 
@@ -614,8 +602,11 @@ private theorem ecPt_x_eq_imp_eq_or_neg {P Q : EcPt Fp} {x y1 y2 : Fp}
   subst h1 h2
   dsimp only [EcPt.onCurve] at hP hQ
   rcases sw_sq_eq_sq (a := y1) (b := y2) (by rw [hP, ← hQ]) with hEq | hNeg
-  · left; rw [hEq]
-  · right; dsimp only [ecNeg]; rw [hNeg]
+  · left
+    rw [hEq]
+  · right
+    dsimp only [ecNeg]
+    rw [hNeg]
 
 private theorem boothLoop2Y_represents {tbl : Nat → Fp × Fp} {px py : Nat} {k : Nat}
     (hPrime : P256PrimeOrderPoint px py) (hk : k < 2 ^ 256)
@@ -634,13 +625,15 @@ private theorem boothLoop2Y_represents {tbl : Nat → Fp × Fp} {px py : Nat} {k
       exact hd
     let w := boothW4Raw k n
     have hwLt : w < 32 := by
-      unfold w boothW4Raw; split <;> exact Nat.mod_lt _ (by decide)
+      unfold w boothW4Raw
+      split <;> exact Nat.mod_lt _ (by decide)
     let sign := boothW4Sign w
     let mag := boothW4Mag w
     have hmagLe : mag ≤ 8 := boothW4Mag_le_8 w hwLt
     let Q := if sign then ecNeg (ecMul mag P) else ecMul mag P
     have hQon : Q.onCurve := by
-      dsimp only [Q]; split
+      dsimp only [Q]
+      split
       · exact ecNeg_onCurve (ecMul_onCurve hPon mag)
       · exact ecMul_onCurve hPon mag
     let qx := (if mag = 0 then ((0 : Fp), (0 : Fp)) else tbl mag).1
@@ -656,13 +649,16 @@ private theorem boothLoop2Y_represents {tbl : Nat → Fp × Fp} {px py : Nat} {k
         cases hs : sign with
         | false =>
           refine ⟨yi, ?_, ?_⟩
-          · dsimp only [Q, P]; simp [hs, hMul, hqx]
+          · dsimp only [Q, P]
+            simp [hs, hMul, hqx]
           · simp [qyp, hs, hqy0]
         | true =>
-          refine ⟨-yi, ?_, ?_⟩
-          · dsimp only [Q, P]; simp [hs, hMul, ecNeg, hqx]
-          · simp only [qyp, hs, ↓reduceIte, hqy0]
-            exact (fun {R : Type} [Lean.Grind.CommRing R] (a : R) => by grobner) yi
+          refine ⟨-yi, by
+              dsimp only [Q, P]
+              simp [hs, hMul, ecNeg, hqx],
+            by
+              simp only [qyp, hs, ↓reduceIte, hqy0]
+              grobner⟩
     have hNoEq : decide (n = 0) = false → ∀ x1 y1 y2,
         ecMul (16 * boothPrefix k (n + 1)) P = .pt x1 y1 → Q = .pt x1 y2 → False := by
       intro hn0 x1 y1 y2 hE1 hQ1
@@ -670,23 +666,24 @@ private theorem boothLoop2Y_represents {tbl : Nat → Fp × Fp} {px py : Nat} {k
         have : n ≠ 0 := by simpa using hn0
         omega
       have hne0 : mag ≠ 0 := by
-        intro hm0; simp [Q, hm0, ecMul, ecNeg] at hQ1
+        intro hm0
+        simp [Q, hm0, ecMul, ecNeg] at hQ1
       have hbp0 : boothPrefix k (n + 1) ≠ 0 := by
-        intro hb0; simp [hb0, ecMul] at hE1
+        intro hb0
+        simp [hb0, ecMul] at hE1
       have hltN := boothPrefix_inner_lt_n256 hk hn1
       have hEqNeg := ecPt_x_eq_imp_eq_or_neg (ecMul_onCurve hPon _) hQon hE1 hQ1
       have hcheck : ∀ d : Nat, 1 ≤ d → d ≤ 8 →
-          ecMul (16 * boothPrefix k (n + 1)) P = ecMul d P → False := fun d hd1 hd8 heq => by
-        have hsub : ecMul (16 * boothPrefix k (n + 1) - d) P = .inf := by
-          rw [ecMul_sub hPon (by omega), heq, ecAdd_neg_self]
-        exact hPrime.no_small_mult (by omega) (by omega) hsub
+          ecMul (16 * boothPrefix k (n + 1)) P = ecMul d P → False := fun d hd1 hd8 heq =>
+        hPrime.no_small_mult (by omega) (by omega)
+          (show ecMul (16 * boothPrefix k (n + 1) - d) P = .inf by
+            rw [ecMul_sub hPon (by omega), heq, ecAdd_neg_self])
       have hcheckN : ∀ d : Nat, 1 ≤ d → d ≤ 8 →
-          ecMul (16 * boothPrefix k (n + 1)) P = ecNeg (ecMul d P) → False :=
-            fun d hd1 hd8 heq => by
-        have hadd : ecMul (16 * boothPrefix k (n + 1) + d) P = .inf := by
-          rw [ecMul_add hPon, heq, ecAdd_comm (ecNeg_onCurve (ecMul_onCurve hPon d))
-            (ecMul_onCurve hPon d), ecAdd_neg_self]
-        exact hPrime.no_small_mult (by omega) (by omega) hadd
+          ecMul (16 * boothPrefix k (n + 1)) P = ecNeg (ecMul d P) → False := fun d hd1 hd8 heq =>
+        hPrime.no_small_mult (by omega) (by omega)
+          (show ecMul (16 * boothPrefix k (n + 1) + d) P = .inf by
+            rw [ecMul_add hPon, heq, ecAdd_comm (ecNeg_onCurve (ecMul_onCurve hPon d))
+              (ecMul_onCurve hPon d), ecAdd_neg_self])
       dsimp only [Q] at hEqNeg
       cases hs : sign <;> simp only [hs, Bool.false_eq_true, ↓reduceIte, ecNeg_neg] at hEqNeg
       · exact hEqNeg.elim (hcheck mag (by omega) hmagLe) (hcheckN mag (by omega) hmagLe)
@@ -718,32 +715,24 @@ theorem booth_ecdh_eq_p256ScalarMul {tbl : Nat → Fp × Fp} {px py k : Nat}
       obtain ⟨x1, y1, hMul, hT1⟩ := hTbl 1 (by decide) (by decide)
       rw [hT1, hMul]
       dsimp only [Pt2Y.represents]
-      have h1 : (1 : Fp) ≠ 0 := by decide
-      exact ⟨h1, by decide,
-        (fun {R : Type} [Lean.Grind.CommRing R] (a : R) => by grobner) x1,
-        (fun {R : Type} [Lean.Grind.CommRing R] (a : R) => by grobner) y1⟩
-    · have h0 : (k / 2 ^ 255) % 2 = 0 := by omega
-      simp [h0, ecMul, Pt2Y.represents]
+      exact ⟨by decide, by decide, by grobner, by grobner⟩
+    · simp [show (k / 2 ^ 255) % 2 = 0 by omega, ecMul, Pt2Y.represents]
   have hRep := boothLoop2Y_represents hPrime hk256 hTbl 64 _ hInit
-  have hNeInf : ecMul k (affToEc (.pt px py)) ≠ .inf := hPrime.no_small_mult hk1 hkn
   cases hMul : ecMul k (affToEc (.pt px py)) with
-  | inf => exact absurd hMul hNeInf
+  | inf => exact absurd hMul (hPrime.no_small_mult hk1 hkn)
   | pt rx ry =>
     rw [hMul] at hRep
     rcases hRep with ⟨hz, _, hX, _⟩
     have hhi := SwField.mul_inv hz
-    have hxEq : (boothLoop2Y tbl k 64 (boothInit2Y tbl k)).X *
-        SwField.inv (boothLoop2Y tbl k 64 (boothInit2Y tbl k)).Z ^ 2 = rx := by
-      rw [hX]
-      exact (fun {R : Type} [Lean.Grind.CommRing R] {a b c : R} (h : b * c = 1) => by grobner)
-        (a := rx) hhi
-    have hSpec : (p256ScalarMul k px py).1 = rx.val := by
-      rw [p256ScalarMul_eq_ecMul hk256 hPrime.1, hMul]
-      exact Nat.mod_eq_of_lt rx.isLt
     have h1 : ((boothLoop2Y tbl k 64 (boothInit2Y tbl k)).X *
         SwField.inv (boothLoop2Y tbl k 64 (boothInit2Y tbl k)).Z ^ 2).val =
         (p256ScalarMul k px py).1 := by
-      rw [hxEq, hSpec]
+      rw [show (boothLoop2Y tbl k 64 (boothInit2Y tbl k)).X *
+            SwField.inv (boothLoop2Y tbl k 64 (boothInit2Y tbl k)).Z ^ 2 = rx by
+              rw [hX]
+              grobner,
+        p256ScalarMul_eq_ecMul hk256 hPrime.1, hMul]
+      exact (Nat.mod_eq_of_lt rx.isLt).symm
     exact ⟨hz, h1, h1.trans (congrArg Prod.fst (p256ScalarMulMont_eq_p256ScalarMul k px py)).symm⟩
 
 end

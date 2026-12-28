@@ -588,10 +588,18 @@ private theorem deMul_iter_step {subrBase outPtr oP dP eP u v dLimb eLimb oldO :
     rw [RegFile.get_set_of_ne _ (by decide), ha2]
   refine reloc_lw_step (off := 0x06) (sz := 2) (rd := .a3) (rs1 := .a1) (imm := 0)
     (v := dLimb) (R := Fd) hal hfit (by omega) de_dec_lw6
-    (by rw [ha1]; simpa using hFd) (by rw [ha1]; simpa using hdAl) ?_
+    (by
+        rw [ha1]
+        simpa using hFd) (by
+            rw [ha1]
+            simpa using hdAl) ?_
   refine reloc_lw_step (off := 0x08) (sz := 2) (rd := .a4) (rs1 := .a2) (imm := 0)
     (v := eLimb) (R := Fe) hal hfit (by omega) de_dec_lw8
-    (by rw [ha2_1]; simpa using hFe) (by rw [ha2_1]; simpa using heAl) ?_
+    (by
+        rw [ha2_1]
+        simpa using hFe) (by
+            rw [ha2_1]
+            simpa using heAl) ?_
   refine reloc_deMul_cont hal hfit fun rf1 hrf1E => ?_
   dsimp only at hrf1E
   have hSet : ∀ r, r ≠ .a3 → r ≠ .a4 →
@@ -609,8 +617,12 @@ private theorem deMul_iter_step {subrBase outPtr oP dP eP u v dLimb eLimb oldO :
     ha0, ha1, ha2, hs0, hs1, ht1, ht2] at hrf1E
   refine reloc_sw_step (off := 0x36) (sz := 4) (rs1 := .t2) (rs2 := .a5) (imm := 0)
     (old := oldO) (R := R) hal hfit (by omega) de_dec_sw36
-    (by rw [hrf1E.2.2.2.2.2.2.2.2.1]; simpa using hmem)
-    (by rw [hrf1E.2.2.2.2.2.2.2.2.1]; simpa using hoAl) fun dm1 hdm1 => ?_
+    (by
+        rw [hrf1E.2.2.2.2.2.2.2.2.1]
+        simpa using hmem)
+    (by
+        rw [hrf1E.2.2.2.2.2.2.2.2.1]
+        simpa using hoAl) fun dm1 hdm1 => ?_
   have hdm1' : dm1 =⋆ Eq ((UInt32.ofBitVec (rf1.get .a5)).At oP) ⋆ R := by
     rw [hrf1E.2.2.2.2.2.2.2.2.1] at hdm1
     simpa using hdm1
@@ -627,12 +639,19 @@ private theorem deMul_iter_step {subrBase outPtr oP dP eP u v dLimb eLimb oldO :
   have h56 : (-56 : Int64).toInt = -56 := rfl
   refine reloc_bne_step (off := 0x3e) (sz := 4) (rs1 := .t1) (rs2 := .x0) (delta := -56)
     hal hfit (by omega) de_dec_bne3e
-    (fun _ => by rw [h56]; omega) (fun _ => by rw [h56]; omega)
-    (fun _ => by rw [h56]; omega) ?_
+    (fun _ => by
+        rw [h56]
+        omega) (fun _ => by
+            rw [h56]
+            omega)
+    (fun _ => by
+        rw [h56]
+        omega) ?_
   have hbne : (rf2.get .t1 != rf2.get .x0) = decide (rem ≠ 1) := by
     rw [hrf2E.2.1, hsub1, show rf2.get .x0 = 0#32 from rfl]
     by_cases hr1 : rem = 1
-    · subst hr1; rfl
+    · subst hr1
+      rfl
     · simp only [hr1, ne_eq, not_false_eq_true, decide_true, bne_iff_ne]
       intro h
       have := congrArg BitVec.toNat h
@@ -643,14 +662,19 @@ private theorem deMul_iter_step {subrBase outPtr oP dP eP u v dLimb eLimb oldO :
         pcAt subrBase (((0x3e : Nat) : Int) + (-56 : Int64).toInt).toNat
       else pcAt subrBase (0x3e + 4)) =
       pcAt subrBase (if decide (rem ≠ 1) then 0x06 else 0x42) := by
-    rw [h56]; cases decide (rem ≠ 1) <;> rfl
+    rw [h56]
+    cases decide (rem ≠ 1) <;> rfl
   have hstep := s32_signed_carry_step u v (d.regs.get .t0) dLimb eLimb huv hcB
   dsimp only at hstep
   refine .done _ ⟨hpcDone, hrf2E.2.2.2.1, hrf2E.2.2.2.2.1, hrf2E.2.2.2.2.2.1,
     hrf2E.1, hrf2E.2.1.trans hsub1, hrf2E.2.2.2.2.2.2.1, hrf2E.2.2.2.2.2.2.2.1,
     hrf2E.2.2.2.2.2.2.2.2.1, hrf2E.2.2.2.2.2.2.2.2.2,
-    ⟨rf1.get .a5, hdm1', by rw [hrf1E.1, hrf2E.2.2.1]; exact hstep.1,
-      by rw [hrf2E.2.2.1]; exact hstep.2⟩, ?_⟩
+    ⟨rf1.get .a5, hdm1', by
+        rw [hrf1E.1, hrf2E.2.2.1]
+        exact hstep.1,
+      by
+        rw [hrf2E.2.2.1]
+        exact hstep.2⟩, ?_⟩
   rw [ha1, ha2_1, hrf1E.2.2.2.2.2.2.2.2.1]
   have hz0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := rfl
   simp only [deMulIterLeak, hz0, BitVec.add_zero, List.append_assoc, List.cons_append,
@@ -684,6 +708,23 @@ private theorem deFold_limb_step {subrBase outPtr ptr q cIn wIn : BitVec 32} {id
           (-2 ≤ (st.ms.data.regs.get .t1).toInt ∧ (st.ms.data.regs.get .t1).toInt ≤ 2)) ∧
         st.leak = tr ++ deFoldLimbLeak subrBase ptr idx)
       ⟨⟨d, pcAt subrBase 0x56⟩, tr⟩ := by
+  let Post : MachineStateCT 32 → Prop := fun st =>
+    st.ms.pc = pcAt subrBase (if idx + 1 ≠ 8 then 0x56 else 0x9e) ∧
+    st.ms.data.regs.get .a0 = outPtr ∧ st.ms.data.regs.get .a1 = ptr + 4#32 ∧
+    st.ms.data.regs.get .t0 = q ∧ st.ms.data.regs.get .gp = q.sshiftRight 31 ∧
+    st.ms.data.regs.get .a5 = 0#32 - q ∧
+    st.ms.data.regs.get .tp = (0#32 - q).sshiftRight 31 ∧
+    st.ms.data.regs.get .t2 = BitVec.ofNat 32 (idx + 1) ∧
+    st.ms.data.regs.get .x27 = d.regs.get .x27 ∧
+    st.ms.data.regs.get .sp = d.regs.get .sp ∧ st.ms.data.regs.get .ra = d.regs.get .ra ∧
+    (∃ wOut : BitVec 32,
+      (st.ms.data.dmem =⋆ Eq ((UInt32.ofBitVec wOut).At ptr) ⋆ R) ∧
+      (wOut.toNat : Int) + 2 ^ 32 * (st.ms.data.regs.get .t1).toInt =
+        (wIn.toNat : Int) + cIn.toInt + deFoldCoeff idx * q.toInt ∧
+      (-2 ≤ (st.ms.data.regs.get .t1).toInt ∧ (st.ms.data.regs.get .t1).toInt ≤ 2)) ∧
+    st.leak = tr ++ deFoldLimbLeak subrBase ptr idx
+  change Eventually (byteStepCT Config.rv32imc CtProfile.bao1x sgUpdateDePC2Subr subrBase) Post
+    ⟨⟨d, pcAt subrBase 0x56⟩, tr⟩
   have hsz := sgUpdateDePC2Subr_size
   -- 0x56: srai a2, t1, 31
   refine reloc_aluBlock_step [(4, .SRAI .a2 .t1 31)] hal hfit de_dec_srai56 ?_
@@ -695,11 +736,16 @@ private theorem deFold_limb_step {subrBase outPtr ptr q cIn wIn : BitVec 32} {id
   dsimp only at hstepC
   -- 0x5a: lw a3, 0(a1)
   have hsrEq : evalAluOps d.regs [(4, .SRAI .a2 .t1 31)] = d.regs.set .a2 (cIn.sshiftRight 31) := by
-    dsimp only [evalAluOps, evalAluOp32]; rw [ht1]
+    dsimp only [evalAluOps, evalAluOp32]
+    rw [ht1]
   rw [hsrEq]
   refine reloc_lw_step (off := 0x5a) (sz := 2) (rd := .a3) (rs1 := .a1) (imm := 0)
     (v := wIn) (R := R) hal hfit (by omega) de_dec_lw5a
-    (by rw [h1a1]; simpa using hmem) (by rw [h1a1]; simpa using hpAl) ?_
+    (by
+        rw [h1a1]
+        simpa using hmem) (by
+            rw [h1a1]
+            simpa using hpAl) ?_
   -- 0x5c..0x66: deFoldCarryOps
   refine reloc_aluBlock_step deFoldCarryOps hal hfit de_dec_foldCarry ?_
   have h66 : 0x5a + 2 + blockByteSize deFoldCarryOps = 0x66 := rfl
@@ -747,29 +793,19 @@ private theorem deFold_limb_step {subrBase outPtr ptr q cIn wIn : BitVec 32} {id
       trS = tr ++ [LeakEvent.fetch (subrBase + 0x56#32) 4,
         .fetch (subrBase + 0x5a#32) 2, .load ptr .W32] ++
         aluBlockLeak subrBase 0x5c deFoldCarryOps ++ deFoldBranchLeak subrBase idx →
-      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x sgUpdateDePC2Subr subrBase)
-        (fun st =>
-          st.ms.pc = pcAt subrBase (if idx + 1 ≠ 8 then 0x56 else 0x9e) ∧
-          st.ms.data.regs.get .a0 = outPtr ∧ st.ms.data.regs.get .a1 = ptr + 4#32 ∧
-          st.ms.data.regs.get .t0 = q ∧ st.ms.data.regs.get .gp = q.sshiftRight 31 ∧
-          st.ms.data.regs.get .a5 = 0#32 - q ∧
-          st.ms.data.regs.get .tp = (0#32 - q).sshiftRight 31 ∧
-          st.ms.data.regs.get .t2 = BitVec.ofNat 32 (idx + 1) ∧
-          st.ms.data.regs.get .x27 = d.regs.get .x27 ∧
-          st.ms.data.regs.get .sp = d.regs.get .sp ∧ st.ms.data.regs.get .ra = d.regs.get .ra ∧
-          (∃ wOut : BitVec 32,
-            (st.ms.data.dmem =⋆ Eq ((UInt32.ofBitVec wOut).At ptr) ⋆ R) ∧
-            (wOut.toNat : Int) + 2 ^ 32 * (st.ms.data.regs.get .t1).toInt =
-              (wIn.toNat : Int) + cIn.toInt + deFoldCoeff idx * q.toInt ∧
-            (-2 ≤ (st.ms.data.regs.get .t1).toInt ∧ (st.ms.data.regs.get .t1).toInt ≤ 2)) ∧
-          st.leak = tr ++ deFoldLimbLeak subrBase ptr idx)
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x sgUpdateDePC2Subr subrBase) Post
         ⟨⟨{ regs := rfS, dmem := d.dmem, csrs := d.csrs }, pcAt subrBase 0x92⟩, trS⟩ := by
     intro rfS trS sa0 sa1 st0 sgp sa5 stp st2 sx27 ssp sra sEq sB strS
     refine reloc_sw_step (off := 0x92) (sz := 2) (rs1 := .a1) (rs2 := .a3) (imm := 0)
       (old := wIn) (R := R) hal hfit (by omega) de_dec_sw92
-      (by rw [sa1]; simpa using hmem) (by rw [sa1]; simpa using hpAl) fun dm1 hdm1 => ?_
+      (by
+          rw [sa1]
+          simpa using hmem) (by
+              rw [sa1]
+              simpa using hpAl) fun dm1 hdm1 => ?_
     have hdm1' : dm1 =⋆ Eq ((UInt32.ofBitVec (rfS.get .a3)).At ptr) ⋆ R := by
-      rw [sa1] at hdm1; simpa using hdm1
+      rw [sa1] at hdm1
+      simpa using hdm1
     refine reloc_aluBlock_step deFoldNextOps hal hfit de_dec_foldNext ?_
     have h9a : 0x92 + 2 + blockByteSize deFoldNextOps = 0x9a := rfl
     rw [h9a]
@@ -783,24 +819,39 @@ private theorem deFold_limb_step {subrBase outPtr ptr q cIn wIn : BitVec 32} {id
     have h68 : (-68 : Int64).toInt = -68 := rfl
     refine reloc_bne_step (off := 0x9a) (sz := 4) (rs1 := .t2) (rs2 := .a2) (delta := -68)
       hal hfit (by omega) de_dec_bne9a
-      (fun _ => by rw [h68]; omega) (fun _ => by rw [h68]; omega)
-      (fun _ => by rw [h68]; omega) ?_
+      (fun _ => by
+          rw [h68]
+          omega) (fun _ => by
+              rw [h68]
+              omega)
+      (fun _ => by
+          rw [h68]
+          omega) ?_
     have hbne : (rfN.get .t2 != rfN.get .a2) = decide (idx + 1 ≠ 8) := by
       rw [hN.2.1, hidx1, hN.2.2.1]
       by_cases h8 : idx + 1 = 8
-      · rw [h8]; rfl
+      · rw [h8]
+        rfl
       · simp only [h8, ne_eq, not_false_eq_true, decide_true, bne_iff_ne]
-        intro h; have := congrArg BitVec.toNat h; simp [BitVec.toNat_ofNat] at this; omega
+        intro h
+        have := congrArg BitVec.toNat h
+        simp [BitVec.toNat_ofNat] at this
+        omega
     rw [hbne]
     have hpcDone : (if decide (idx + 1 ≠ 8) = true then
           pcAt subrBase (((0x9a : Nat) : Int) + (-68 : Int64).toInt).toNat
         else pcAt subrBase (0x9a + 4)) =
         pcAt subrBase (if idx + 1 ≠ 8 then 0x56 else 0x9e) := by
-      rw [h68]; by_cases h8 : idx + 1 = 8 <;> simp [h8]
+      rw [h68]
+      by_cases h8 : idx + 1 = 8 <;> simp [h8]
     refine .done _ ⟨hpcDone, hN.2.2.2.2.2.2.2.2.1, hN.1, hN.2.2.2.2.1, hN.2.2.2.2.2.1,
       hN.2.2.2.2.2.2.1, hN.2.2.2.2.2.2.2.1, hN.2.1.trans hidx1, hN.2.2.2.2.2.2.2.2.2.1,
       hN.2.2.2.2.2.2.2.2.2.2.1, hN.2.2.2.2.2.2.2.2.2.2.2,
-      ⟨rfS.get .a3, hdm1', by rw [hN.2.2.2.1]; exact sEq, by rw [hN.2.2.2.1]; exact sB⟩, ?_⟩
+      ⟨rfS.get .a3, hdm1', by
+          rw [hN.2.2.2.1]
+          exact sEq, by
+            rw [hN.2.2.2.1]
+            exact sB⟩, ?_⟩
     rw [strS, sa1]
     have hz0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := rfl
     simp only [deFoldLimbLeak, hz0, BitVec.add_zero, List.append_assoc, List.cons_append,
@@ -824,9 +875,96 @@ private theorem deFold_limb_step {subrBase outPtr ptr q cIn wIn : BitVec 32} {id
         aluBlockLeak subrBase 0x5c deFoldCarryOps := by
     simp only [aluBlockLeak, hz0, BitVec.add_zero, List.append_assoc, List.cons_append,
       List.nil_append]
+  have hAddQ : ∀ (rf0 : RegFile 32) (tr0 : LeakTrace 32),
+      idx = 0 ∨ idx = 7 →
+      (∀ r, r ≠ .a2 → rf0.get r = rfC.get r) →
+      tr0 ++ aluBlockLeak subrBase 0x88 deFoldAddqOps =
+        tr ++ [LeakEvent.fetch (subrBase + 0x56#32) 4, .fetch (subrBase + 0x5a#32) 2,
+          .load ptr .W32] ++ aluBlockLeak subrBase 0x5c deFoldCarryOps ++
+          deFoldBranchLeak subrBase idx →
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x sgUpdateDePC2Subr subrBase) Post
+        ⟨⟨{ regs := rf0, dmem := d.dmem, csrs := d.csrs }, pcAt subrBase 0x88⟩, tr0⟩ := by
+    intro rf0 tr0 h07 hG htr
+    refine reloc_aluBlock_step deFoldAddqOps hal hfit de_dec_addq ?_
+    rw [show 0x88 + blockByteSize deFoldAddqOps = 0x92 from rfl]
+    have hA := eval_deFoldAddq rf0
+    generalize evalAluOps rf0 deFoldAddqOps = rfA at hA ⊢
+    dsimp only at hA
+    simp only [hG .a3 (by decide), hG .t0 (by decide), hG .t1 (by decide), hG .gp (by decide),
+      hG .a5 (by decide), hG .tp (by decide), hG .t2 (by decide), hG .a1 (by decide),
+      hG .a0 (by decide), hG .x27 (by decide), hG .sp (by decide), hG .ra (by decide),
+      hC.1, hC.2.1, hC.2.2.1, hC.2.2.2.1, hC.2.2.2.2.1, hC.2.2.2.2.2.1,
+      hC.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.1,
+      hC.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.2] at hA
+    have hQ :=
+      s32_fold_add_q (wIn + cIn) (cIn.sshiftRight 31 + cond ((wIn + cIn).ult cIn) 1#32 0#32) q
+      hstepC.2 hqB
+    dsimp only at hQ
+    exact hTail rfA _ hA.2.2.2.2.2.2.2.2.1 hA.2.2.2.2.2.2.2.1 hA.2.2.1 hA.2.2.2.1
+      hA.2.2.2.2.1 hA.2.2.2.2.2.1 hA.2.2.2.2.2.2.1 hA.2.2.2.2.2.2.2.2.2.1
+      hA.2.2.2.2.2.2.2.2.2.2.1 hA.2.2.2.2.2.2.2.2.2.2.2
+      (by
+          rw [hA.1, hA.2.1]
+          simp only [deFoldCoeff, h07, ↓reduceIte]
+          omega)
+      (by
+          rw [hA.2.1]
+          exact hQ.2) htr
+  have hSubQ : ∀ (rf0 : RegFile 32) (tr0 : LeakTrace 32),
+      idx = 3 ∨ idx = 6 →
+      (∀ r, r ≠ .a2 → rf0.get r = rfC.get r) →
+      tr0 ++ aluBlockLeak subrBase 0x7c deFoldSubqOps ++ [LeakEvent.fetch (subrBase + 0x86#32) 2,
+        .jump] =
+        tr ++ [LeakEvent.fetch (subrBase + 0x56#32) 4, .fetch (subrBase + 0x5a#32) 2,
+          .load ptr .W32] ++ aluBlockLeak subrBase 0x5c deFoldCarryOps ++
+          deFoldBranchLeak subrBase idx →
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x sgUpdateDePC2Subr subrBase) Post
+        ⟨⟨{ regs := rf0, dmem := d.dmem, csrs := d.csrs }, pcAt subrBase 0x7c⟩, tr0⟩ := by
+    intro rf0 tr0 h36 hG htr
+    refine reloc_aluBlock_step deFoldSubqOps hal hfit de_dec_subq ?_
+    rw [show 0x7c + blockByteSize deFoldSubqOps = 0x86 from rfl]
+    have hS := eval_deFoldSubq rf0
+    generalize evalAluOps rf0 deFoldSubqOps = rfS at hS ⊢
+    dsimp only at hS
+    simp only [hG .a3 (by decide), hG .t0 (by decide), hG .t1 (by decide), hG .gp (by decide),
+      hG .a5 (by decide), hG .tp (by decide), hG .t2 (by decide), hG .a1 (by decide),
+      hG .a0 (by decide), hG .x27 (by decide), hG .sp (by decide), hG .ra (by decide),
+      hC.1, hC.2.1, hC.2.2.1, hC.2.2.2.1, hC.2.2.2.2.1, hC.2.2.2.2.2.1,
+      hC.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.1,
+      hC.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.2] at hS
+    refine reloc_jal_step (off := 0x86) (sz := 2) (rd := .x0) (delta := 12)
+      hal hfit (by omega) de_dec_j86 (by
+          rw [h12]
+          omega) (by
+              rw [h12]
+              omega) (by
+                  rw [h12]
+                  omega) ?_
+    rw [show (((0x86 : Nat) : Int) + (12 : Int64).toInt).toNat = 0x92 from rfl,
+      show ∀ v, rfS.set .x0 v = rfS from fun _ => by simp [RegFile.set]]
+    have hQ :=
+      s32_fold_add_q (wIn + cIn) (cIn.sshiftRight 31 + cond ((wIn + cIn).ult cIn) 1#32 0#32) (0#32 -
+      q) hstepC.2 hNegQB
+    dsimp only at hQ
+    exact hTail rfS _ hS.2.2.2.2.2.2.2.2.1 hS.2.2.2.2.2.2.2.1 hS.2.2.1 hS.2.2.2.1
+      hS.2.2.2.2.1 hS.2.2.2.2.2.1 hS.2.2.2.2.2.2.1 hS.2.2.2.2.2.2.2.2.2.1
+      hS.2.2.2.2.2.2.2.2.2.2.1 hS.2.2.2.2.2.2.2.2.2.2.2
+      (by
+        have hd : deFoldCoeff idx = -1 := by rcases h36 with rfl | rfl <;> rfl
+        rw [hS.1, hS.2.1, hd]
+        omega)
+      (by
+          rw [hS.2.1]
+          exact hQ.2) htr
   refine reloc_beq_step (off := 0x66) (sz := 4) (rs1 := .t2) (rs2 := .x0) (delta := 34)
     hal hfit (by omega) de_dec_beq66
-    (fun _ => by rw [h34]; omega) (fun _ => by rw [h34]; omega) (fun _ => by rw [h34]; omega) ?_
+    (fun _ => by
+        rw [h34]
+        omega) (fun _ => by
+            rw [h34]
+            omega) (fun _ => by
+                rw [h34]
+                omega) ?_
   have hbe0 : (rfC.get .t2 == rfC.get .x0) = decide (idx = 0) := by
     rw [hC.2.2.2.2.2.2.1, show rfC.get .x0 = 0#32 from rfl]
     match idx, hidx with
@@ -835,37 +973,25 @@ private theorem deFold_limb_step {subrBase outPtr ptr q cIn wIn : BitVec 32} {id
   by_cases h0 : idx = 0
   · subst h0
     simp only [decide_true, ↓reduceIte]
-    have h88 : (((0x66 : Nat) : Int) + (34 : Int64).toInt).toNat = 0x88 := rfl
-    rw [h88]
-    refine reloc_aluBlock_step deFoldAddqOps hal hfit de_dec_addq ?_
-    have h92 : 0x88 + blockByteSize deFoldAddqOps = 0x92 := rfl
-    rw [h92]
-    have hA := eval_deFoldAddq rfC
-    generalize evalAluOps rfC deFoldAddqOps = rfA at hA ⊢
-    dsimp only at hA
-    rw [hC.1, hC.2.1, hC.2.2.1, hC.2.2.2.1, hC.2.2.2.2.1, hC.2.2.2.2.2.1,
-      hC.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.1,
-      hC.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.2] at hA
-    have hQ :=
-      s32_fold_add_q (wIn + cIn) (cIn.sshiftRight 31 + cond ((wIn + cIn).ult cIn) 1#32 0#32) q
-      hstepC.2 hqB
-    dsimp only at hQ
-    refine hTail rfA _ hA.2.2.2.2.2.2.2.2.1 hA.2.2.2.2.2.2.2.1 hA.2.2.1 hA.2.2.2.1
-      hA.2.2.2.2.1 hA.2.2.2.2.2.1 hA.2.2.2.2.2.2.1 hA.2.2.2.2.2.2.2.2.2.1
-      hA.2.2.2.2.2.2.2.2.2.2.1 hA.2.2.2.2.2.2.2.2.2.2.2
-      (by rw [hA.1, hA.2.1]; simp only [deFoldCoeff, true_or, ↓reduceIte]; omega)
-      (by rw [hA.2.1]; exact hQ.2) ?_
-    rw [h1a1, hBaseLk]
-    simp only [deFoldBranchLeak, ↓reduceIte, List.append_assoc, List.cons_append, List.nil_append]
+    rw [show (((0x66 : Nat) : Int) + (34 : Int64).toInt).toNat = 0x88 from rfl]
+    exact hAddQ rfC _ (Or.inl rfl) (fun _ _ => rfl)
+      (by
+          rw [h1a1, hBaseLk]
+          simp only [deFoldBranchLeak, ↓reduceIte, List.append_assoc, List.cons_append,
+            List.nil_append])
   · simp only [decide_eq_false h0, Bool.false_eq_true, ↓reduceIte]
     refine reloc_aluBlock_step [(2, .ADDI .a2 .x0 (.int64 7))] hal hfit de_dec_li7 ?_
-    have h6c : 0x66 + 4 + blockByteSize [(2, .ADDI .a2 .x0 (.int64 7))] = 0x6c := rfl
-    rw [h6c]
-    have hL7 : evalAluOps rfC [(2, .ADDI .a2 .x0 (.int64 7))] = rfC.set .a2 7#32 := rfl
-    rw [hL7]
+    rw [show 0x66 + 4 + blockByteSize [(2, .ADDI .a2 .x0 (.int64 7))] = 0x6c from rfl,
+      show evalAluOps rfC [(2, .ADDI .a2 .x0 (.int64 7))] = rfC.set .a2 7#32 from rfl]
     refine reloc_beq_step (off := 0x6c) (sz := 4) (rs1 := .t2) (rs2 := .a2) (delta := 28)
       hal hfit (by omega) de_dec_beq6c
-      (fun _ => by rw [h28]; omega) (fun _ => by rw [h28]; omega) (fun _ => by rw [h28]; omega) ?_
+      (fun _ => by
+          rw [h28]
+          omega) (fun _ => by
+              rw [h28]
+              omega) (fun _ => by
+                  rw [h28]
+                  omega) ?_
     have hbe7 : ((rfC.set .a2 7#32).get .t2 == (rfC.set .a2 7#32).get .a2) = decide (idx = 7) := by
       rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide), hC.2.2.2.2.2.2.1]
       match idx, hidx with
@@ -874,44 +1000,26 @@ private theorem deFold_limb_step {subrBase outPtr ptr q cIn wIn : BitVec 32} {id
     by_cases h7 : idx = 7
     · subst h7
       simp only [decide_true, ↓reduceIte]
-      have h88 : (((0x6c : Nat) : Int) + (28 : Int64).toInt).toNat = 0x88 := rfl
-      rw [h88]
-      refine reloc_aluBlock_step deFoldAddqOps hal hfit de_dec_addq ?_
-      have h92 : 0x88 + blockByteSize deFoldAddqOps = 0x92 := rfl
-      rw [h92]
-      have hA := eval_deFoldAddq (rfC.set .a2 7#32)
-      generalize evalAluOps (rfC.set .a2 7#32) deFoldAddqOps = rfA at hA ⊢
-      dsimp only at hA
-      have hG7 : ∀ r, r ≠ .a2 → (rfC.set .a2 7#32).get r = rfC.get r :=
-        fun r hr => RegFile.get_set_of_ne _ hr.symm _
-      simp only [hG7 .a3 (by decide), hG7 .t0 (by decide), hG7 .t1 (by decide), hG7 .gp (by decide),
-        hG7 .a5 (by decide), hG7 .tp (by decide), hG7 .t2 (by decide), hG7 .a1 (by decide),
-        hG7 .a0 (by decide), hG7 .x27 (by decide), hG7 .sp (by decide), hG7 .ra (by decide),
-        hC.1, hC.2.1, hC.2.2.1, hC.2.2.2.1, hC.2.2.2.2.1, hC.2.2.2.2.2.1,
-        hC.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.1,
-        hC.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.2] at hA
-      have hQ :=
-        s32_fold_add_q (wIn + cIn) (cIn.sshiftRight 31 + cond ((wIn + cIn).ult cIn) 1#32 0#32) q
-        hstepC.2 hqB
-      dsimp only at hQ
-      refine hTail rfA _ hA.2.2.2.2.2.2.2.2.1 hA.2.2.2.2.2.2.2.1 hA.2.2.1 hA.2.2.2.1
-        hA.2.2.2.2.1 hA.2.2.2.2.2.1 hA.2.2.2.2.2.2.1 hA.2.2.2.2.2.2.2.2.2.1
-        hA.2.2.2.2.2.2.2.2.2.2.1 hA.2.2.2.2.2.2.2.2.2.2.2
-        (by rw [hA.1, hA.2.1]; simp only [deFoldCoeff, or_true, ↓reduceIte]; omega)
-        (by rw [hA.2.1]; exact hQ.2) ?_
-      rw [h1a1, hBaseLk]
-      simp only [deFoldBranchLeak, aluBlockLeak, show (7 : Nat) ≠ 0 by decide, ↓reduceIte,
-        List.append_assoc, List.cons_append, List.nil_append]
+      rw [show (((0x6c : Nat) : Int) + (28 : Int64).toInt).toNat = 0x88 from rfl]
+      exact hAddQ (rfC.set .a2 7#32) _ (Or.inr rfl) (fun _ hr => RegFile.get_set_of_ne _ hr.symm _)
+        (by
+            rw [h1a1, hBaseLk]
+            simp only [deFoldBranchLeak, aluBlockLeak, show (7 : Nat) ≠ 0 by decide, ↓reduceIte,
+              List.append_assoc, List.cons_append, List.nil_append])
     · simp only [decide_eq_false h7, Bool.false_eq_true, ↓reduceIte]
       refine reloc_aluBlock_step [(2, .ADDI .a2 .x0 (.int64 3))] hal hfit de_dec_li3 ?_
-      have h72 : 0x6c + 4 + blockByteSize [(2, .ADDI .a2 .x0 (.int64 3))] = 0x72 := rfl
-      rw [h72]
-      have hL3 : evalAluOps (rfC.set .a2 7#32) [(2, .ADDI .a2 .x0 (.int64 3))] =
-          (rfC.set .a2 7#32).set .a2 3#32 := rfl
-      rw [hL3]
+      rw [show 0x6c + 4 + blockByteSize [(2, .ADDI .a2 .x0 (.int64 3))] = 0x72 from rfl,
+        show evalAluOps (rfC.set .a2 7#32) [(2, .ADDI .a2 .x0 (.int64 3))] =
+          (rfC.set .a2 7#32).set .a2 3#32 from rfl]
       refine reloc_beq_step (off := 0x72) (sz := 4) (rs1 := .t2) (rs2 := .a2) (delta := 10)
         hal hfit (by omega) de_dec_beq72
-        (fun _ => by rw [h10]; omega) (fun _ => by rw [h10]; omega) (fun _ => by rw [h10]; omega) ?_
+        (fun _ => by
+            rw [h10]
+            omega) (fun _ => by
+                rw [h10]
+                omega) (fun _ => by
+                    rw [h10]
+                    omega) ?_
       have hG3 : ∀ r, r ≠ .a2 → ((rfC.set .a2 7#32).set .a2 3#32).get r = rfC.get r :=
         fun r hr => (RegFile.get_set_of_ne _ hr.symm _).trans (RegFile.get_set_of_ne _ hr.symm _)
       have hbe3 : (((rfC.set .a2 7#32).set .a2 3#32).get .t2 ==
@@ -923,53 +1031,29 @@ private theorem deFold_limb_step {subrBase outPtr ptr q cIn wIn : BitVec 32} {id
       by_cases h3 : idx = 3
       · subst h3
         simp only [decide_true, ↓reduceIte]
-        have h7c : (((0x72 : Nat) : Int) + (10 : Int64).toInt).toNat = 0x7c := rfl
-        rw [h7c]
-        refine reloc_aluBlock_step deFoldSubqOps hal hfit de_dec_subq ?_
-        have h86 : 0x7c + blockByteSize deFoldSubqOps = 0x86 := rfl
-        rw [h86]
-        have hS := eval_deFoldSubq ((rfC.set .a2 7#32).set .a2 3#32)
-        generalize evalAluOps ((rfC.set .a2 7#32).set .a2 3#32) deFoldSubqOps = rfS at hS ⊢
-        dsimp only at hS
-        simp only [hG3 .a3 (by decide), hG3 .t0 (by decide), hG3 .t1 (by decide),
-          hG3 .gp (by decide),
-          hG3 .a5 (by decide), hG3 .tp (by decide), hG3 .t2 (by decide), hG3 .a1 (by decide),
-          hG3 .a0 (by decide), hG3 .x27 (by decide), hG3 .sp (by decide), hG3 .ra (by decide),
-          hC.1, hC.2.1, hC.2.2.1, hC.2.2.2.1, hC.2.2.2.2.1, hC.2.2.2.2.2.1,
-          hC.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.1,
-          hC.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.2] at hS
-        refine reloc_jal_step (off := 0x86) (sz := 2) (rd := .x0) (delta := 12)
-          hal hfit (by omega) de_dec_j86
-          (by rw [h12]; omega) (by rw [h12]; omega) (by rw [h12]; omega) ?_
-        have h92 : (((0x86 : Nat) : Int) + (12 : Int64).toInt).toNat = 0x92 := rfl
-        have hx0 : ∀ v, rfS.set .x0 v = rfS := fun v => by simp [RegFile.set]
-        rw [h92, hx0]
-        have hQ := s32_fold_add_q (wIn + cIn)
-          (cIn.sshiftRight 31 + cond ((wIn + cIn).ult cIn) 1#32 0#32) (0#32 - q) hstepC.2 hNegQB
-        dsimp only at hQ
-        refine hTail rfS _ hS.2.2.2.2.2.2.2.2.1 hS.2.2.2.2.2.2.2.1 hS.2.2.1 hS.2.2.2.1
-          hS.2.2.2.2.1 hS.2.2.2.2.2.1 hS.2.2.2.2.2.2.1 hS.2.2.2.2.2.2.2.2.2.1
-          hS.2.2.2.2.2.2.2.2.2.2.1 hS.2.2.2.2.2.2.2.2.2.2.2
-          (by rw [hS.1, hS.2.1]; simp only [deFoldCoeff, show (3 : Nat) ≠ 0 by decide,
-            show (3 : Nat) ≠ 7 by decide, or_self, ↓reduceIte, true_or]; omega)
-          (by rw [hS.2.1]; exact hQ.2) ?_
-        rw [h1a1, hBaseLk]
-        simp only [deFoldBranchLeak, aluBlockLeak, show (3 : Nat) ≠ 0 by decide,
-          show (3 : Nat) ≠ 7 by decide, ↓reduceIte, List.append_assoc, List.cons_append,
-            List.nil_append]
+        rw [show (((0x72 : Nat) : Int) + (10 : Int64).toInt).toNat = 0x7c from rfl]
+        exact hSubQ ((rfC.set .a2 7#32).set .a2 3#32) _ (Or.inl rfl) hG3
+          (by
+              rw [h1a1, hBaseLk]
+              simp only [deFoldBranchLeak, aluBlockLeak, show (3 : Nat) ≠ 0 by decide,
+                show (3 : Nat) ≠ 7 by decide, ↓reduceIte, List.append_assoc, List.cons_append,
+                List.nil_append])
       · simp only [decide_eq_false h3, Bool.false_eq_true, ↓reduceIte]
         refine reloc_aluBlock_step [(2, .ADDI .a2 .x0 (.int64 6))] hal hfit de_dec_li6 ?_
-        have h78 : 0x72 + 4 + blockByteSize [(2, .ADDI .a2 .x0 (.int64 6))] = 0x78 := rfl
-        rw [h78]
-        have hL6 : evalAluOps ((rfC.set .a2 7#32).set .a2 3#32) [(2, .ADDI .a2 .x0 (.int64 6))] =
-            ((rfC.set .a2 7#32).set .a2 3#32).set .a2 6#32 := rfl
-        rw [hL6]
+        rw [show 0x72 + 4 + blockByteSize [(2, .ADDI .a2 .x0 (.int64 6))] = 0x78 from rfl,
+          show evalAluOps ((rfC.set .a2 7#32).set .a2 3#32) [(2, .ADDI .a2 .x0 (.int64 6))] =
+            ((rfC.set .a2 7#32).set .a2 3#32).set .a2 6#32 from rfl]
         refine reloc_bne_step (off := 0x78) (sz := 4) (rs1 := .t2) (rs2 := .a2) (delta := 26)
           hal hfit (by omega) de_dec_bne78
-          (fun _ => by rw [h26]; omega) (fun _ => by rw [h26]; omega) (fun _ =>
-            by rw [h26]; omega) ?_
-        have hG6 : ∀ r, r ≠ .a2 →
-            (((rfC.set .a2 7#32).set .a2 3#32).set .a2 6#32).get r = rfC.get r :=
+          (fun _ => by
+              rw [h26]
+              omega) (fun _ => by
+                  rw [h26]
+                  omega) (fun _ => by
+                      rw [h26]
+                      omega) ?_
+        have hG6 : ∀ r, r ≠ .a2 → (((rfC.set .a2 7#32).set .a2 3#32).set .a2 6#32).get r =
+          rfC.get r :=
           fun r hr => (RegFile.get_set_of_ne _ hr.symm _).trans (hG3 r hr)
         have hbn6 : ((((rfC.set .a2 7#32).set .a2 3#32).set .a2 6#32).get .t2 !=
             (((rfC.set .a2 7#32).set .a2 3#32).set .a2 6#32).get .a2) = decide (idx ≠ 6) := by
@@ -980,42 +1064,14 @@ private theorem deFold_limb_step {subrBase outPtr ptr q cIn wIn : BitVec 32} {id
         by_cases h6 : idx = 6
         · subst h6
           simp only [ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
-          refine reloc_aluBlock_step deFoldSubqOps hal hfit de_dec_subq ?_
-          have h86 : 0x78 + 4 + blockByteSize deFoldSubqOps = 0x86 := rfl
-          rw [h86]
-          have hS := eval_deFoldSubq (((rfC.set .a2 7#32).set .a2 3#32).set .a2 6#32)
-          generalize evalAluOps (((rfC.set .a2 7#32).set .a2 3#32).set .a2 6#32) deFoldSubqOps =
-            rfS at hS ⊢
-          dsimp only at hS
-          simp only [hG6 .a3 (by decide), hG6 .t0 (by decide), hG6 .t1 (by decide),
-            hG6 .gp (by decide),
-            hG6 .a5 (by decide), hG6 .tp (by decide), hG6 .t2 (by decide), hG6 .a1 (by decide),
-            hG6 .a0 (by decide), hG6 .x27 (by decide), hG6 .sp (by decide), hG6 .ra (by decide),
-            hC.1, hC.2.1, hC.2.2.1, hC.2.2.2.1, hC.2.2.2.2.1, hC.2.2.2.2.2.1,
-            hC.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.1,
-            hC.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.1, hC.2.2.2.2.2.2.2.2.2.2.2] at hS
-          refine reloc_jal_step (off := 0x86) (sz := 2) (rd := .x0) (delta := 12)
-            hal hfit (by omega) de_dec_j86
-            (by rw [h12]; omega) (by rw [h12]; omega) (by rw [h12]; omega) ?_
-          have h92 : (((0x86 : Nat) : Int) + (12 : Int64).toInt).toNat = 0x92 := rfl
-          have hx0 : ∀ v, rfS.set .x0 v = rfS := fun v => by simp [RegFile.set]
-          rw [h92, hx0]
-          have hQ := s32_fold_add_q (wIn + cIn)
-            (cIn.sshiftRight 31 + cond ((wIn + cIn).ult cIn) 1#32 0#32) (0#32 - q) hstepC.2 hNegQB
-          dsimp only at hQ
-          refine hTail rfS _ hS.2.2.2.2.2.2.2.2.1 hS.2.2.2.2.2.2.2.1 hS.2.2.1 hS.2.2.2.1
-            hS.2.2.2.2.1 hS.2.2.2.2.2.1 hS.2.2.2.2.2.2.1 hS.2.2.2.2.2.2.2.2.2.1
-            hS.2.2.2.2.2.2.2.2.2.2.1 hS.2.2.2.2.2.2.2.2.2.2.2
-            (by rw [hS.1, hS.2.1]; simp only [deFoldCoeff, show (6 : Nat) ≠ 0 by decide,
-              show (6 : Nat) ≠ 7 by decide, or_self, ↓reduceIte, or_true]; omega)
-            (by rw [hS.2.1]; exact hQ.2) ?_
-          rw [h1a1, hBaseLk]
-          simp only [deFoldBranchLeak, aluBlockLeak, show (6 : Nat) ≠ 0 by decide,
-            show (6 : Nat) ≠ 7 by decide, show (6 : Nat) ≠ 3 by decide, ↓reduceIte,
-            List.append_assoc, List.cons_append, List.nil_append]
+          exact hSubQ (((rfC.set .a2 7#32).set .a2 3#32).set .a2 6#32) _ (Or.inr rfl) hG6
+            (by
+                rw [h1a1, hBaseLk]
+                simp only [deFoldBranchLeak, aluBlockLeak, show (6 : Nat) ≠ 0 by decide,
+                  show (6 : Nat) ≠ 7 by decide, show (6 : Nat) ≠ 3 by decide, ↓reduceIte,
+                  List.append_assoc, List.cons_append, List.nil_append])
         · simp only [ne_eq, h6, not_false_eq_true, decide_true, ↓reduceIte]
-          have h92 : (((0x78 : Nat) : Int) + (26 : Int64).toInt).toNat = 0x92 := rfl
-          rw [h92]
+          rw [show (((0x78 : Nat) : Int) + (26 : Int64).toInt).toNat = 0x92 from rfl]
           refine hTail (((rfC.set .a2 7#32).set .a2 3#32).set .a2 6#32) _
             ((hG6 .a0 (by decide)).trans hC.2.2.2.2.2.2.2.2.1)
             ((hG6 .a1 (by decide)).trans hC.2.2.2.2.2.2.2.1)
@@ -1027,12 +1083,17 @@ private theorem deFold_limb_step {subrBase outPtr ptr q cIn wIn : BitVec 32} {id
             ((hG6 .x27 (by decide)).trans hC.2.2.2.2.2.2.2.2.2.1)
             ((hG6 .sp (by decide)).trans hC.2.2.2.2.2.2.2.2.2.2.1)
             ((hG6 .ra (by decide)).trans hC.2.2.2.2.2.2.2.2.2.2.2)
-            (by rw [hG6 .a3 (by decide), hG6 .t1 (by decide), hC.1, hC.2.1]
-                simp only [deFoldCoeff, h0, h7, h3, h6, or_self, ↓reduceIte]; omega)
-            (by rw [hG6 .t1 (by decide), hC.2.1]; omega) ?_
-          rw [h1a1, hBaseLk]
-          simp only [deFoldBranchLeak, aluBlockLeak, h0, h7, h3, h6, ↓reduceIte,
-            List.append_assoc, List.cons_append, List.nil_append]
+            (by
+              rw [hG6 .a3 (by decide), hG6 .t1 (by decide), hC.1, hC.2.1]
+              simp only [deFoldCoeff, h0, h7, h3, h6, or_self, ↓reduceIte]
+              omega)
+            (by
+                rw [hG6 .t1 (by decide), hC.2.1]
+                omega)
+            (by
+                rw [h1a1, hBaseLk]
+                simp only [deFoldBranchLeak, aluBlockLeak, h0, h7, h3, h6, ↓reduceIte,
+                  List.append_assoc, List.cons_append, List.nil_append])
 
 /-- Single complete fold pass (`0x44 -> 0x44` if `passRem = 2`, else `0xa6` if `passRem = 1`). -/
 private theorem deFold_pass_step {subrBase outPtr q : BitVec 32} {buf : List (BitVec 32)}
@@ -1126,8 +1187,11 @@ private theorem deFold_pass_step {subrBase outPtr q : BitVec 32} {buf : List (Bi
       subst hpcM hlk1
       have ha1N : outPtr + BitVec.ofNat 32 (4 * (8 - (m + 1))) + 4#32 =
           outPtr + BitVec.ofNat 32 (4 * (8 - m)) := by
-        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-        simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+        rw [BitVec.add_assoc]
+        congr 1
+        apply BitVec.eq_of_toNat_eq
+        simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+        omega
       have hidxN : 8 - (m + 1) + 1 = 8 - m := by omega
       refine eventually_trans _ _ _ _
         (ih (by omega) d1 (cur.set (8 - (m + 1)) wOut) _ (by simp [hcur])
@@ -1139,22 +1203,30 @@ private theorem deFold_pass_step {subrBase outPtr q : BitVec 32} {buf : List (Bi
       · have hcurDrop : cur.drop (8 - (m + 1)) =
             cur[8 - (m + 1)]'hidx :: (cur.set (8 - (m + 1)) wOut).drop (8 - m) := by
           apply List.ext_getElem
-          · simp [hcur]; omega
-          · intro j hj _; cases j with
+          · simp [hcur]
+            omega
+          · intro j hj _
+            cases j with
             | zero => simp [List.getElem_drop]
             | succ j' =>
               simp only [List.getElem_drop, List.getElem_cons_succ]
-              rw [List.getElem_set_ne (by omega)]; congr 1; omega
+              rw [List.getElem_set_ne (by omega)]
+              congr 1
+              omega
         have hcur'Drop : cur'.drop (8 - (m + 1)) = wOut :: cur'.drop (8 - m) := by
           apply List.ext_getElem
-          · simp [hcur']; omega
-          · intro j hj _; cases j with
+          · simp [hcur']
+            omega
+          · intro j hj _
+            cases j with
             | zero =>
               simp only [List.getElem_drop, Nat.add_zero, List.getElem_cons_zero]
-              rw [hpres (8 - (m + 1)) (by omega)]; simp
+              rw [hpres (8 - (m + 1)) (by omega)]
+              simp
             | succ j' =>
               simp only [List.getElem_drop, List.getElem_cons_succ]
-              congr 1; omega
+              congr 1
+              omega
         have hevC : ∀ (w : BitVec 32) (tl : List (BitVec 32)),
             (evalWords32 (w :: tl) : Int) = (w.toNat : Int) + 2 ^ 32 * (evalWords32 tl : Int) := by
           intro w tl
@@ -1176,7 +1248,9 @@ private theorem deFold_pass_step {subrBase outPtr q : BitVec 32} {buf : List (Bi
     (hLoop 8 (Nat.le_refl 8) { regs := rfS, dmem := d.dmem, csrs := d.csrs } buf _ hbufLen
       hS.2.2.2.2.2.2.2.1 (by simp [hS.2.2.2.2.2.2.1]) hS.1 hS.2.1 hS.2.2.1 hS.2.2.2.1
       (by simp [hS.2.2.2.2.2.1]) hS.2.2.2.2.2.2.2.2.1 hS.2.2.2.2.2.2.2.2.2.1
-      hS.2.2.2.2.2.2.2.2.2.2 (by rw [hS.2.2.2.2.1]; decide) hmem) ?_
+      hS.2.2.2.2.2.2.2.2.2.2 (by
+          rw [hS.2.2.2.2.1]
+          decide) hmem) ?_
   rintro ⟨⟨d1, pc1⟩, tr1⟩ ⟨hpc1, ha01, hx271, hsp1, hra1, hc1B, ⟨buf', hbuf'Len, _, hdm1, hEq1⟩,
     hlk1⟩
   dsimp only at hpc1 ha01 hx271 hsp1 hra1 hc1B hbuf'Len hdm1 hEq1 hlk1
@@ -1197,7 +1271,13 @@ private theorem deFold_pass_step {subrBase outPtr q : BitVec 32} {buf : List (Bi
   have h94 : (-94 : Int64).toInt = -94 := rfl
   refine reloc_bne_step (off := 0xa2) (sz := 4) (rs1 := .x27) (rs2 := .x0) (delta := -94)
     hal hfit (by omega) de_dec_bnea2
-    (fun _ => by rw [h94]; omega) (fun _ => by rw [h94]; omega) (fun _ => by rw [h94]; omega) ?_
+    (fun _ => by
+        rw [h94]
+        omega) (fun _ => by
+            rw [h94]
+            omega) (fun _ => by
+                rw [h94]
+                omega) ?_
   have hbne : (rfE.get .x27 != rfE.get .x0) = decide (passRem = 2) := by
     rw [hE.2.1, hsub1, show rfE.get .x0 = 0#32 from rfl]
     rcases hp1 with rfl | rfl <;> rfl
@@ -1206,12 +1286,17 @@ private theorem deFold_pass_step {subrBase outPtr q : BitVec 32} {buf : List (Bi
         pcAt subrBase (((0xa2 : Nat) : Int) + (-94 : Int64).toInt).toNat
       else pcAt subrBase (0xa2 + 4)) =
       pcAt subrBase (if decide (passRem = 2) then 0x44 else 0xa6) := by
-    rw [h94]; cases decide (passRem = 2) <;> rfl
+    rw [h94]
+    cases decide (passRem = 2) <;> rfl
   simp only [Nat.sub_self, List.drop_zero, deFoldSuffixWeight_8, hS.2.2.2.2.1] at hEq1
   have h0int : (0#32 : BitVec 32).toInt = 0 := rfl
   rw [h0int, Int.add_zero] at hEq1
   refine .done _ ⟨hpcDone, hE.2.2.1, hE.2.1.trans hsub1, hE.2.2.2.1, hE.2.2.2.2,
-    by rw [hE.1]; exact hc1B, ⟨buf', hbuf'Len, hdm1, by rw [hE.1]; exact hEq1⟩, ?_⟩
+    by
+      rw [hE.1]
+      exact hc1B, ⟨buf', hbuf'Len, hdm1, by
+          rw [hE.1]
+          exact hEq1⟩, ?_⟩
   simp only [deFoldPassLeak, List.append_assoc]
 
 /-! ## 6. Full Core-2 `sg_update_de_p` Theorem (`c2@0x98c..0xa34`, 168 B) -/
@@ -1293,7 +1378,9 @@ theorem sgUpdateDePC2_spec {subrBase outPtr dPtr ePtr u v : BitVec 32}
         ⟨⟨dx, pcAt subrBase 0x06⟩, trx⟩ := by
     intro k
     induction k with
-    | zero => intro hk1; omega
+    | zero =>
+      intro hk1
+      omega
     | succ m ih =>
       intro _ hm8 dx cur trx hcur ha0x ha1x ha2x ht2x ht1x hs0x hs1x hspx hrax hcBx hdmx
       have hidx : 8 - (m + 1) < cur.length := by omega
@@ -1316,14 +1403,20 @@ theorem sgUpdateDePC2_spec {subrBase outPtr dPtr ePtr u v : BitVec 32}
           ↓reduceIte] at hpc1 hlk1
         refine .done _ ⟨hpc1, ha01, hsp1.trans hspx, hra1.trans hrax, hc1B,
           ⟨cur.set 7 w1, by simp [hcur], fun i hi => List.getElem_set_ne (by omega) _, hdm1W, ?_⟩,
-          by rw [hlk1]; simp only [deMulLoopLeak]⟩
+          by
+            rw [hlk1]
+            simp only [deMulLoopLeak]⟩
         have hdrop7 : ∀ (xs : List (BitVec 32)) (h : xs.length = 8),
           xs.drop 7 = [xs[7]'(by omega)] := by
           intro xs h
           apply List.ext_getElem
           · simp [h]
-          · intro j hj _; have hj0 : j = 0 := by simp [h] at hj; omega
-            subst hj0; simp [List.getElem_drop]
+          · intro j hj _
+            have hj0 : j = 0 := by
+              simp [h] at hj
+              omega
+            subst hj0
+            simp [List.getElem_drop]
         rw [hdrop7 (cur.set 7 w1) (by simp [hcur]), hdrop7 dWords hdLen, hdrop7 eWords heLen]
         simp only [List.getElem_set_self, evalWords32, LimbGrind.evalRadix, List.map,
           Nat.mul_zero, Nat.add_zero]
@@ -1334,16 +1427,25 @@ theorem sgUpdateDePC2_spec {subrBase outPtr dPtr ePtr u v : BitVec 32}
         subst hpc1 hlk1
         have ha1N : dPtr + BitVec.ofNat 32 (4 * (8 - (m' + 2))) + 4#32 =
             dPtr + BitVec.ofNat 32 (4 * (8 - (m' + 1))) := by
-          rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-          simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+          rw [BitVec.add_assoc]
+          congr 1
+          apply BitVec.eq_of_toNat_eq
+          simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+          omega
         have ha2N : ePtr + BitVec.ofNat 32 (4 * (8 - (m' + 2))) + 4#32 =
             ePtr + BitVec.ofNat 32 (4 * (8 - (m' + 1))) := by
-          rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-          simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+          rw [BitVec.add_assoc]
+          congr 1
+          apply BitVec.eq_of_toNat_eq
+          simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+          omega
         have ht2N : outPtr + BitVec.ofNat 32 (4 * (8 - (m' + 2))) + 4#32 =
             outPtr + BitVec.ofNat 32 (4 * (8 - (m' + 1))) := by
-          rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-          simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+          rw [BitVec.add_assoc]
+          congr 1
+          apply BitVec.eq_of_toNat_eq
+          simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+          omega
         refine eventually_trans _ _ _ _
           (ih (by omega) (by omega) d1 (cur.set (8 - (m' + 2)) w1) _ (by simp [hcur])
             ha01 (ha11.trans ha1N) (ha21.trans ha2N) (ht21.trans ht2N)
@@ -1355,10 +1457,15 @@ theorem sgUpdateDePC2_spec {subrBase outPtr dPtr ePtr u v : BitVec 32}
               xs.drop (8 - (m' + 2)) = xs[8 - (m' + 2)]'(by omega) :: xs.drop (8 - (m' + 1)) := by
             intro xs h
             apply List.ext_getElem
-            · simp [h]; omega
-            · intro j hj _; cases j with
+            · simp [h]
+              omega
+            · intro j hj _
+              cases j with
               | zero => simp [List.getElem_drop]
-              | succ j' => simp only [List.getElem_drop, List.getElem_cons_succ]; congr 1; omega
+              | succ j' =>
+                simp only [List.getElem_drop, List.getElem_cons_succ]
+                congr 1
+                omega
           have hevC : ∀ (w : BitVec 32) (tl : List (BitVec 32)),
               (evalWords32 (w :: tl) : Int) = (w.toNat : Int) + 2 ^ 32 * (evalWords32 tl : Int) :=
                 by
@@ -1378,7 +1485,9 @@ theorem sgUpdateDePC2_spec {subrBase outPtr dPtr ePtr u v : BitVec 32}
     (hMulLoop 8 (by decide) (Nat.le_refl 8) { regs := rf0, dmem := d.dmem, csrs := d.csrs }
       oldOut _ hoLen hI.2.2.2.1 (by simp [hI.2.2.2.2.1]) (by simp [hI.2.2.2.2.2.1])
       (by simp [hI.2.2.1]) hI.2.1 hI.2.2.2.2.2.2.1 hI.2.2.2.2.2.2.2.1
-      hI.2.2.2.2.2.2.2.2.1 hI.2.2.2.2.2.2.2.2.2 (by rw [hI.1]; decide) hmem) ?_
+      hI.2.2.2.2.2.2.2.2.1 hI.2.2.2.2.2.2.2.2.2 (by
+          rw [hI.1]
+          decide) hmem) ?_
   rintro ⟨⟨dM, pcM⟩, trM⟩ ⟨hpcM, ha0M, hspM, hraM, hq0B, ⟨buf0, hbuf0Len, _, hdmM, hEqM⟩, hlkM⟩
   dsimp only at hpcM ha0M hspM hraM hq0B hbuf0Len hdmM hEqM hlkM
   subst hpcM hlkM
@@ -1443,7 +1552,9 @@ theorem sgUpdateDePC2_spec {subrBase outPtr dPtr ePtr u v : BitVec 32}
     rw [← hq0Eq, ← hl0Eq, ← hq1Eq, ← hl1Eq] at hSpec' ⊢
     omega
   refine .done _ ⟨by rw [hraF], ha0F2, hspF, hraF,
-    ⟨buf2, hbuf2Len, hb2Lt, by rw [hBuf2Eq]; exact hSpec.2.2, hdmF2⟩, ?_⟩
+    ⟨buf2, hbuf2Len, hb2Lt, by
+        rw [hBuf2Eq]
+        exact hSpec.2.2, hdmF2⟩, ?_⟩
   rw [hraF]
   have hLi2Lk : aluBlockLeak subrBase 0x42 [(2, .ADDI .x27 .x0 (.int64 2))] =
       [LeakEvent.fetch (subrBase + 0x42#32) 2] := rfl

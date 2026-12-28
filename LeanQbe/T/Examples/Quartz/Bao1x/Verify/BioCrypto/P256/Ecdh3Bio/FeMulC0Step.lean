@@ -49,7 +49,8 @@ noncomputable def feMulC0Subr : ByteArray :=
   bioHalfwordsToBytes feMulC0Hws
 
 theorem feMulC0Subr_size : feMulC0Subr.size = 364 := by
-  rw [feMulC0Subr, size_bioHalfwordsToBytes]; decide
+  rw [feMulC0Subr, size_bioHalfwordsToBytes]
+  decide
 
 theorem feMulC0_subimage_c0 :
     SubImageAt (bioImageBytes p256_ecdh_3core_c0) feMulC0Subr 0#32 0x818#32 :=
@@ -106,6 +107,78 @@ noncomputable def checkC0Step (off bOff spOff : Nat) (w0 w1 w2 w3 : Reg) : Bool 
 private theorem checkC0Step_0 : checkC0Step 0x2c 0 0 .t0 .t1 .t2 .x26 = true := by decide
 private theorem checkC0Step_1 : checkC0Step 0xac 4 4 .t1 .t2 .x26 .t0 = true := by decide
 
+private theorem eval_c0_wmac3 (rf : RegFile 32) {w0 w1 w2 w3 : Reg}
+    (hwPerm : (w0 = .t0 ∧ w1 = .t1 ∧ w2 = .t2 ∧ w3 = .x26) ∨
+              (w0 = .t1 ∧ w1 = .t2 ∧ w2 = .x26 ∧ w3 = .t0)) :
+    let rf' := evalAluOps rf
+      (wmacOps .s1 w1 .ra .a4 ++ wmacOps .gp w2 .a4 .ra ++ wmacOps .tp w3 .ra w0)
+    (∀ r, r ≠ .a3 → r ≠ .a4 → r ≠ .a5 → r ≠ .ra →
+        r ≠ .t0 → r ≠ .t1 → r ≠ .t2 → r ≠ .x26 → rf'.get r = rf.get r) ∧
+    (rf'.get w1).toNat + 2 ^ 32 * (rf'.get w2).toNat + 2 ^ 64 * (rf'.get w3).toNat +
+      2 ^ 96 * (rf'.get w0).toNat =
+    (rf.get .ra).toNat + (rf.get w1).toNat + 2 ^ 32 * (rf.get w2).toNat +
+      2 ^ 64 * (rf.get w3).toNat + (rf.get .s1).toNat * (rf.get .x27).toNat +
+      2 ^ 32 * ((rf.get .gp).toNat * (rf.get .x27).toNat) +
+      2 ^ 64 * ((rf.get .tp).toNat * (rf.get .x27).toNat) := by
+  have hD :
+      (Reg.s1 ≠ .a3 ∧ Reg.s1 ≠ .a5 ∧ Reg.s1 ≠ w1 ∧ Reg.s1 ≠ .a4) ∧
+      (Reg.x27 ≠ .a3 ∧ Reg.x27 ≠ .a5 ∧ Reg.x27 ≠ w1 ∧ Reg.x27 ≠ .a4) ∧
+      (w1 ≠ .x0 ∧ w1 ≠ .a3 ∧ w1 ≠ .a5 ∧ w1 ≠ .a4) ∧
+      (Reg.ra ≠ .a3 ∧ Reg.ra ≠ .a5 ∧ Reg.ra ≠ w1 ∧ Reg.ra ≠ .a4) ∧
+      (Reg.gp ≠ .a3 ∧ Reg.gp ≠ .a5 ∧ Reg.gp ≠ w2 ∧ Reg.gp ≠ .ra) ∧
+      (Reg.x27 ≠ .a3 ∧ Reg.x27 ≠ .a5 ∧ Reg.x27 ≠ w2 ∧ Reg.x27 ≠ .ra) ∧
+      (w2 ≠ .x0 ∧ w2 ≠ .a3 ∧ w2 ≠ .a5 ∧ w2 ≠ .ra) ∧
+      (Reg.a4 ≠ .a3 ∧ Reg.a4 ≠ .a5 ∧ Reg.a4 ≠ w2 ∧ Reg.a4 ≠ .ra) ∧
+      (Reg.tp ≠ .a3 ∧ Reg.tp ≠ .a5 ∧ Reg.tp ≠ w3 ∧ Reg.tp ≠ w0) ∧
+      (Reg.x27 ≠ .a3 ∧ Reg.x27 ≠ .a5 ∧ Reg.x27 ≠ w3 ∧ Reg.x27 ≠ w0) ∧
+      (w3 ≠ .x0 ∧ w3 ≠ .a3 ∧ w3 ≠ .a5 ∧ w3 ≠ w0) ∧
+      (Reg.ra ≠ .a3 ∧ Reg.ra ≠ .a5 ∧ Reg.ra ≠ w3 ∧ Reg.ra ≠ w0) ∧
+      (w0 ≠ .x0 ∧ w0 ≠ .a3 ∧ w0 ≠ .a5) ∧
+      (Reg.gp ≠ w1 ∧ Reg.tp ≠ w1 ∧ Reg.tp ≠ w2 ∧ w2 ≠ w1 ∧ w2 ≠ .a4 ∧
+       w3 ≠ w1 ∧ w3 ≠ w2 ∧ w3 ≠ .a4 ∧ w3 ≠ .ra ∧ w1 ≠ w2 ∧ w1 ≠ w3 ∧ w1 ≠ w0 ∧ w1 ≠ .ra ∧
+         w2 ≠ w0) := by
+    rcases hwPerm with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;>
+      repeat (first | constructor | decide)
+  rcases hD with ⟨d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13,
+    g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14⟩
+  dsimp only
+  rw [evalAluOps_append, evalAluOps_append]
+  generalize hr1 : evalAluOps rf (wmacOps .s1 w1 .ra .a4) = rf1
+  generalize hr2 : evalAluOps rf1 (wmacOps .gp w2 .a4 .ra) = rf2
+  generalize hr3 : evalAluOps rf2 (wmacOps .tp w3 .ra w0) = rf3
+  have hM1 := evalAluOps_wmac (rf := rf) (ai := .s1) (wdst := w1) (cin := .ra) (cout :=
+    .a4) d1 d2 d3 d4 (by decide)
+  have hM2 := evalAluOps_wmac (rf := rf1) (ai := .gp) (wdst := w2) (cin := .a4) (cout :=
+    .ra) d5 d6 d7 d8 (by decide)
+  have hM3 := evalAluOps_wmac (rf := rf2) (ai := .tp) (wdst := w3) (cin := .ra) (cout :=
+    w0) d9 d10 d11 d12 d13
+  rw [hr1] at hM1
+  rw [hr2] at hM2
+  rw [hr3] at hM3
+  refine ⟨fun r h1 h2 h3 h4 ht0 ht1 ht2 h26 => ?_, ?_⟩
+  · have hW : r ≠ w0 ∧ r ≠ w1 ∧ r ≠ w2 ∧ r ≠ w3 := by
+      rcases hwPerm with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;> exact ⟨‹_›, ‹_›, ‹_›, ‹_›⟩
+    exact (hM3.2.2 r h1 h3 hW.2.2.2 hW.1).trans
+      ((hM2.2.2 r h1 h3 hW.2.2.1 h4).trans (hM1.2.2 r h1 h3 hW.2.1 h2))
+  · have ha1 := wmac_pp_arith (rf.get .s1) (rf.get .x27) (rf.get w1) (rf.get .ra)
+    have ha2 := wmac_pp_arith (rf1.get .gp) (rf1.get .x27) (rf1.get w2) (rf1.get .a4)
+    have ha3 := wmac_pp_arith (rf2.get .tp) (rf2.get .x27) (rf2.get w3) (rf2.get .ra)
+    dsimp only at ha1 ha2 ha3 hM1 hM2 hM3
+    rw [← hM1.2.1, ← hM1.1] at ha1
+    rw [← hM2.2.1, ← hM2.1, hM1.2.2 .gp (by decide) (by decide) g1 (by decide),
+      hM1.2.2 .x27 (by decide) (by decide) d2.2.2.1 (by decide),
+      hM1.2.2 w2 d7.2.1 d7.2.2.1 g4 g5] at ha2
+    rw [← hM3.2.1, ← hM3.1,
+      (hM2.2.2 .tp (by decide) (by decide) g3 (by decide)).trans
+        (hM1.2.2 .tp (by decide) (by decide) g2 (by decide)),
+      (hM2.2.2 .x27 (by decide) (by decide) d6.2.2.1 (by decide)).trans
+        (hM1.2.2 .x27 (by decide) (by decide) d2.2.2.1 (by decide)),
+      (hM2.2.2 w3 d11.2.1 d11.2.2.1 g7 g9).trans
+        (hM1.2.2 w3 d11.2.1 d11.2.2.1 g6 g8)] at ha3
+    rw [(hM3.2.2 w1 d3.2.1 d3.2.2.1 g11 g12).trans (hM2.2.2 w1 d3.2.1 d3.2.2.1 g10 g13),
+        hM3.2.2 w2 d7.2.1 d7.2.2.1 g7.symm g14]
+    omega
+
 /-- Factored join tail of `c0Step_spec`: from `off + 56`, executes 3 × `wmacOps` to `off + 128`. -/
 private theorem c0Step_join {subrBase sp a1Ptr a2Ptr : BitVec 32}
     {x4 : Fe4} {bVal : BitVec 32} {frame : List (BitVec 32)}
@@ -122,7 +195,7 @@ private theorem c0Step_join {subrBase sp a1Ptr a2Ptr : BitVec 32}
     (ha0J : rfJ.get .a0 = d.regs.get .a0) (ha1J : rfJ.get .a1 = a1Ptr)
     (ha2J : rfJ.get .a2 = a2Ptr) (hs0J : rfJ.get .s0 = x4.l0) (hs1J : rfJ.get .s1 = x4.l1)
     (hgpJ : rfJ.get .gp = x4.l2) (htpJ : rfJ.get .tp = x4.l3)
-    (hw0J : rfJ.get w0 = d.regs.get w0) (hw1J : rfJ.get w1 = d.regs.get w1)
+    (hw1J : rfJ.get w1 = d.regs.get w1)
     (hw2J : rfJ.get w2 = d.regs.get w2) (hw3J : rfJ.get w3 = d.regs.get w3)
     (hdmJ : dmJ =⋆ wordsAt sp (frame.set idx wNew) ⋆ R)
     (hheadJ : wNew.toNat + 2 ^ 32 * (rfJ.get .ra).toNat =
@@ -170,91 +243,10 @@ private theorem c0Step_join {subrBase sp a1Ptr a2Ptr : BitVec 32}
             x4.val * bVal.toNat) ∧
         st.leak = tr ++ c0StepLeak subrBase a2Ptr a1Ptr off bOff spOff pass1 w0 w1 w2 w3)
       ⟨⟨{ regs := rfJ, dmem := dmJ, csrs := d.csrs }, pcAt subrBase (off + 56)⟩, trJ⟩ := by
-  have hW : ∀ r : Reg, r ≠ .t0 → r ≠ .t1 → r ≠ .t2 → r ≠ .x26 →
-      w0 ≠ r ∧ w1 ≠ r ∧ w2 ≠ r ∧ w3 ≠ r := by
-    intro r h0 h1 h2 h26
-    rcases hwPerm with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;>
-      exact ⟨by grind, by grind, by grind, by grind⟩
-  have hPair : w0 ≠ w1 ∧ w0 ≠ w2 ∧ w0 ≠ w3 ∧ w1 ≠ w2 ∧ w1 ≠ w3 ∧ w2 ≠ w3 := by
-    rcases hwPerm with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;> decide
-  have hneW : ∀ r : Reg, r ≠ .t0 → r ≠ .t1 → r ≠ .t2 → r ≠ .x26 →
-      r ≠ w0 ∧ r ≠ w1 ∧ r ≠ w2 ∧ r ≠ w3 := fun r h0 h1 h2 h26 =>
-    let ⟨a, b, c, d⟩ := hW r h0 h1 h2 h26; ⟨a.symm, b.symm, c.symm, d.symm⟩
   let wOps := wmacOps .s1 w1 .ra .a4 ++ wmacOps .gp w2 .a4 .ra ++ wmacOps .tp w3 .ra w0
   refine reloc_aluBlock_step wOps hal hfit (decodeAluBlock_of_hws (by omega) hwmacs) ?_
-  have h128 : off + 56 + blockByteSize wOps = off + 128 := by simp [wOps, wmacOps, blockByteSize]
-  rw [h128]
-  have ha4W := hW .a4 (by decide) (by decide) (by decide) (by decide)
-  have hraW := hW .ra (by decide) (by decide) (by decide) (by decide)
-  have ha3W := hW .a3 (by decide) (by decide) (by decide) (by decide)
-  have ha5W := hW .a5 (by decide) (by decide) (by decide) (by decide)
-  have hx0W := hW .x0 (by decide) (by decide) (by decide) (by decide)
-  obtain ⟨rfM1, hrfM1⟩ : ∃ r, evalAluOps rfJ (wmacOps .s1 w1 .ra .a4) = r := ⟨_, rfl⟩
-  obtain ⟨rfM2, hrfM2⟩ : ∃ r, evalAluOps rfM1 (wmacOps .gp w2 .a4 .ra) = r := ⟨_, rfl⟩
-  obtain ⟨rfM3, hrfM3⟩ : ∃ r, evalAluOps rfM2 (wmacOps .tp w3 .ra w0) = r := ⟨_, rfl⟩
-  have hM1 := evalAluOps_wmac (rf := rfJ) (ai := .s1) (wdst := w1) (cin := .ra) (cout := .a4)
-    ⟨by decide, by decide, (hneW .s1 (by decide) (by decide) (by decide) (by decide)).2.1,
-      by decide⟩
-    ⟨by decide, by decide, (hneW .x27 (by decide) (by decide) (by decide) (by decide)).2.1,
-      by decide⟩
-    ⟨hx0W.2.1, ha3W.2.1, ha5W.2.1, ha4W.2.1⟩
-    ⟨by decide, by decide, (hneW .ra (by decide) (by decide) (by decide) (by decide)).2.1,
-      by decide⟩
-    (by decide)
-  have hM2 := evalAluOps_wmac (rf := rfM1) (ai := .gp) (wdst := w2) (cin := .a4) (cout := .ra)
-    ⟨by decide, by decide, (hneW .gp (by decide) (by decide) (by decide) (by decide)).2.2.1,
-      by decide⟩
-    ⟨by decide, by decide, (hneW .x27 (by decide) (by decide) (by decide) (by decide)).2.2.1,
-      by decide⟩
-    ⟨hx0W.2.2.1, ha3W.2.2.1, ha5W.2.2.1, hraW.2.2.1⟩
-    ⟨by decide, by decide, (hneW .a4 (by decide) (by decide) (by decide) (by decide)).2.2.1,
-      by decide⟩
-    (by decide)
-  have hM3 := evalAluOps_wmac (rf := rfM2) (ai := .tp) (wdst := w3) (cin := .ra) (cout := w0)
-    ⟨by decide, by decide, (hneW .tp (by decide) (by decide) (by decide) (by decide)).2.2.2,
-      (hneW .tp (by decide) (by decide) (by decide) (by decide)).1⟩
-    ⟨by decide, by decide, (hneW .x27 (by decide) (by decide) (by decide) (by decide)).2.2.2,
-      (hneW .x27 (by decide) (by decide) (by decide) (by decide)).1⟩
-    ⟨hx0W.2.2.2, ha3W.2.2.2, ha5W.2.2.2, hPair.2.2.1.symm⟩
-    ⟨by decide, by decide, (hneW .ra (by decide) (by decide) (by decide) (by decide)).2.2.2,
-      (hneW .ra (by decide) (by decide) (by decide) (by decide)).1⟩
-    ⟨hx0W.1, ha3W.1, ha5W.1⟩
-  rw [hrfM1] at hM1; rw [hrfM2] at hM2; rw [hrfM3] at hM3
-  have hAll : evalAluOps rfJ wOps = rfM3 := by
-    dsimp only [wOps]; rw [evalAluOps_append, evalAluOps_append, hrfM1, hrfM2, hrfM3]
-  rw [hAll]
-  have hPres : ∀ r, r ≠ .a3 → r ≠ .a4 → r ≠ .a5 → r ≠ .ra →
-      r ≠ .t0 → r ≠ .t1 → r ≠ .t2 → r ≠ .x26 → rfM3.get r = rfJ.get r :=
-        fun r h1 h2 h3 h4 ht0 ht1 ht2 h26 =>
-    let ⟨hw0, hw1, hw2, hw3⟩ := hneW r ht0 ht1 ht2 h26
-    (hM3.2.2 r h1 h3 hw3 hw0).trans ((hM2.2.2 r h1 h3 hw2 h4).trans (hM1.2.2 r h1 h3 hw1 h2))
-  have hm1_w1 : rfM3.get w1 = rfM1.get w1 :=
-    (hM3.2.2 w1 ha3W.2.1 ha5W.2.1 hPair.2.2.2.2.1 hPair.1.symm).trans
-      (hM2.2.2 w1 ha3W.2.1 ha5W.2.1 hPair.2.2.2.1 hraW.2.1)
-  have hm2_w2 : rfM3.get w2 = rfM2.get w2 :=
-    hM3.2.2 w2 ha3W.2.2.1 ha5W.2.2.1 hPair.2.2.2.2.2 hPair.2.1.symm
-  have ha1w := wmac_pp_arith (rfJ.get .s1) (rfJ.get .x27) (rfJ.get w1) (rfJ.get .ra)
-  have ha2w := wmac_pp_arith (rfM1.get .gp) (rfM1.get .x27) (rfM1.get w2) (rfM1.get .a4)
-  have ha3w := wmac_pp_arith (rfM2.get .tp) (rfM2.get .x27) (rfM2.get w3) (rfM2.get .ra)
-  have hgp1 : rfM1.get .gp = x4.l2 :=
-    (hM1.2.2 .gp (by decide) (by decide) (hneW .gp (by decide) (by decide) (by decide)
-      (by decide)).2.1 (by decide)).trans hgpJ
-  have hx27_1 : rfM1.get .x27 = bVal :=
-    (hM1.2.2 .x27 (by decide) (by decide) (hneW .x27 (by decide) (by decide) (by decide)
-      (by decide)).2.1 (by decide)).trans hx27J
-  have hw2_1 : rfM1.get w2 = d.regs.get w2 :=
-    (hM1.2.2 w2 ha3W.2.2.1 ha5W.2.2.1 hPair.2.2.2.1.symm ha4W.2.2.1).trans hw2J
-  have htp2 : rfM2.get .tp = x4.l3 :=
-    (hM2.2.2 .tp (by decide) (by decide) (hneW .tp (by decide) (by decide) (by decide)
-      (by decide)).2.2.1 (by decide)).trans
-      ((hM1.2.2 .tp (by decide) (by decide) (hneW .tp (by decide) (by decide) (by decide)
-        (by decide)).2.1 (by decide)).trans htpJ)
-  have hx27_2 : rfM2.get .x27 = bVal :=
-    (hM2.2.2 .x27 (by decide) (by decide) (hneW .x27 (by decide) (by decide) (by decide)
-      (by decide)).2.2.1 (by decide)).trans hx27_1
-  have hw3_2 : rfM2.get w3 = d.regs.get w3 :=
-    (hM2.2.2 w3 ha3W.2.2.2 ha5W.2.2.2 hPair.2.2.2.2.2.symm hraW.2.2.2).trans
-      ((hM1.2.2 w3 ha3W.2.2.2 ha5W.2.2.2 hPair.2.2.2.2.1.symm ha4W.2.2.2).trans hw3J)
+  rw [show off + 56 + blockByteSize wOps = off + 128 by simp [wOps, wmacOps, blockByteSize]]
+  obtain ⟨hPres, hArith⟩ := eval_c0_wmac3 rfJ hwPerm
   refine .done _ ⟨rfl,
     (hPres .sp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       (by decide)).trans hspJ,
@@ -272,22 +264,17 @@ private theorem c0Step_join {subrBase sp a1Ptr a2Ptr : BitVec 32}
       (by decide)).trans hgpJ,
     (hPres .tp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       (by decide)).trans htpJ,
-    ⟨wNew, hdmJ, ?_⟩, ?_⟩
-  · dsimp only
-    rw [hm1_w1, hm2_w2]
-    dsimp only at ha1w ha2w ha3w hM1 hM2 hM3
-    rw [← hM1.2.1, ← hM1.1] at ha1w
-    rw [← hM2.2.1, ← hM2.1] at ha2w
-    rw [← hM3.2.1, ← hM3.1] at ha3w
-    rw [hs1J, hx27J, hw1J] at ha1w
-    rw [hgp1, hx27_1, hw2_1] at ha2w
-    rw [htp2, hx27_2, hw3_2] at ha3w
-    have hx4 : x4.val * bVal.toNat =
-        x4.l0.toNat * bVal.toNat + 2 ^ 32 * (x4.l1.toNat * bVal.toNat) +
-        2 ^ 64 * (x4.l2.toNat * bVal.toNat) + 2 ^ 96 * (x4.l3.toNat * bVal.toNat) := by
-      simp only [Fe4.val, Nat.add_mul, Nat.mul_assoc]
-    omega
-  · rw [htrJ]; simp only [c0StepLeak, wOps, List.append_assoc]
+    ⟨wNew, hdmJ, by
+      dsimp only [wOps]
+      rw [hs1J, hgpJ, htpJ, hx27J, hw1J, hw2J, hw3J] at hArith
+      have hx4 : x4.val * bVal.toNat =
+          x4.l0.toNat * bVal.toNat + 2 ^ 32 * (x4.l1.toNat * bVal.toNat) +
+          2 ^ 64 * (x4.l2.toNat * bVal.toNat) + 2 ^ 96 * (x4.l3.toNat * bVal.toNat) := by
+        simp only [Fe4.val, Nat.add_mul, Nat.mul_assoc]
+      omega⟩,
+    by
+      rw [htrJ]
+      simp only [c0StepLeak, wOps, List.append_assoc]⟩
 
 /-- Generic `C0_STEP` spec for both Pass 1 (`pass1 = true`, skips `lw`, effective old word = 0)
 and Pass 2 (`pass1 = false`, reads old word from `frame[idx]`). -/
@@ -338,14 +325,18 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
     rcases hwPerm with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;>
       exact ⟨by grind, by grind, by grind, by grind⟩
   have hPair : w0 ≠ w1 ∧ w0 ≠ w2 ∧ w0 ≠ w3 ∧ w1 ≠ w2 ∧ w1 ≠ w3 ∧ w2 ≠ w3 := by
-    rcases hwPerm with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;> decide
+    rcases hwPerm with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;>
+      repeat (first | constructor | decide)
   have hneW : ∀ r : Reg, r ≠ .t0 → r ≠ .t1 → r ≠ .t2 → r ≠ .x26 →
       r ≠ w0 ∧ r ≠ w1 ∧ r ≠ w2 ∧ r ≠ w3 := fun r h0 h1 h2 h26 =>
-    let ⟨a, b, c, d⟩ := hW r h0 h1 h2 h26; ⟨a.symm, b.symm, c.symm, d.symm⟩
+    let ⟨a, b, c, d⟩ := hW r h0 h1 h2 h26
+    ⟨a.symm, b.symm, c.symm, d.symm⟩
   have hbAl : isAligned .W32 (a2Ptr + BitVec.ofNat 32 bOff) = true := by
-    rw [show bOff = 4 * (bOff / 4) by omega]; exact isAligned_add_mul4 ha2Al (bOff / 4)
+    rw [show bOff = 4 * (bOff / 4) by omega]
+    exact isAligned_add_mul4 ha2Al (bOff / 4)
   have hspAl : isAligned .W32 (a1Ptr + BitVec.ofNat 32 spOff) = true := by
-    rw [show spOff = 4 * (spOff / 4) by omega]; exact isAligned_add_mul4 ha1Al (spOff / 4)
+    rw [show spOff = 4 * (spOff / 4) by omega]
+    exact isAligned_add_mul4 ha1Al (spOff / 4)
   have hi64 : ∀ n : Nat, (Int64.ofNat n).toBitVec.setWidth 32 = BitVec.ofNat 32 n := fun n => by
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
@@ -356,7 +347,11 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
   -- 1. lw x27, bOff(a2); mul a3, s0, x27; mulhu ra, s0, x27
   refine reloc_lw_step (off := off) (sz := 4) (rd := .x27) (rs1 := .a2) (imm := Int64.ofNat bOff)
     (v := bVal) (R := Fb) hal hfit (by omega) (decodeAt_of_hws hoffEv hlwB)
-    (by rw [ha2, hi64]; exact hFb) (by rw [ha2, hi64]; exact hbAl) ?_
+    (by
+        rw [ha2, hi64]
+        exact hFb) (by
+            rw [ha2, hi64]
+            exact hbAl) ?_
   let ops1 : List (Nat × Operation) := [(4, .MUL .a3 .s0 .x27), (4, .MULHU .ra .s0 .x27)]
   refine reloc_aluBlock_step ops1 hal hfit (decodeAluBlock_of_hws (by omega) hmul0) ?_
   have h12 : off + 4 + blockByteSize ops1 = off + 12 := by simp [ops1, blockByteSize]
@@ -369,7 +364,8 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
       rf1.get .s0 = x4.l0 ∧ rf1.get .s1 = x4.l1 ∧ rf1.get .gp = x4.l2 ∧ rf1.get .tp = x4.l3 ∧
       rf1.get w0 = d.regs.get w0 ∧ rf1.get w1 = d.regs.get w1 ∧
       rf1.get w2 = d.regs.get w2 ∧ rf1.get w3 = d.regs.get w3 := by
-    rw [← hrf1]; dsimp only [ops1, evalAluOps, evalAluOp32]
+    rw [← hrf1]
+    dsimp only [ops1, evalAluOps, evalAluOp32]
     have g0 : ∀ r v1 v2, r ≠ .a3 → r ≠ .ra → r ≠ .x27 →
         (((d.regs.set .x27 bVal).set .a3 v1).set .ra v2).get r = d.regs.get r :=
       fun r v1 v2 h1 h2 h3 => by
@@ -413,17 +409,25 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
   -- 3. bltz a0, +32
   refine reloc_blt_step (off := off + 12) (sz := 4) (rs1 := .a0) (rs2 := .x0) (delta := 32)
     hal hfit (by omega) (decodeAt_of_hws (by omega) hblt)
-    (fun _ => by rw [show (32 : Int64).toInt = 32 from rfl]; omega)
-    (fun _ => by rw [show (32 : Int64).toInt = 32 from rfl]; omega)
-    (fun _ => by rw [show (32 : Int64).toInt = 32 from rfl]; omega) ?_
+    (fun _ => by
+        rw [show (32 : Int64).toInt = 32 from rfl]
+        omega)
+    (fun _ => by
+        rw [show (32 : Int64).toInt = 32 from rfl]
+        omega)
+    (fun _ => by
+        rw [show (32 : Int64).toInt = 32 from rfl]
+        omega) ?_
   have hbltE : (rf1.get .a0).slt (rf1.get .x0) = pass1 := by
-    rw [hrf1E.2.2.2.2.2.2.1, show rf1.get .x0 = 0#32 from rfl]; exact hpass
+    rw [hrf1E.2.2.2.2.2.2.1, show rf1.get .x0 = 0#32 from rfl]
+    exact hpass
   rw [hbltE]
   cases pass1 with
   | true =>
     simp only [↓reduceIte]
     have h44 : (((off + 12 : Nat) : Int) + (32 : Int64).toInt).toNat = off + 44 := by
-      have : (32 : Int64).toInt = 32 := rfl; omega
+      have : (32 : Int64).toInt = 32 := rfl
+      omega
     rw [h44]
     refine reloc_aluBlock_step [(2, .ADD .a3 .a3 w0)] hal hfit
       (decodeAluBlock_of_hws (by omega) hadd1) ?_
@@ -433,17 +437,23 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
     obtain ⟨rfP1, hrfP1⟩ : ∃ r, evalAluOps rf1 [(2, .ADD .a3 .a3 w0)] = r := ⟨_, rfl⟩
     let wNew := x4.l0 * bVal + d.regs.get w0
     have hrfP1E : rfP1.get .a3 = wNew ∧ ∀ r, r ≠ .a3 → rfP1.get r = rf1.get r := by
-      rw [← hrfP1]; dsimp only [evalAluOps, evalAluOp32, wNew]
+      rw [← hrfP1]
+      dsimp only [evalAluOps, evalAluOp32, wNew]
       exact ⟨by rw [RegFile.get_set_same _ (by decide), hrf1E.1, hrf1E.2.2.2.2.2.2.2.2.2.2.2.1],
         fun r hr => RegFile.get_set_of_ne _ hr.symm _⟩
     rw [hrfP1]
     refine reloc_sw_step (off := off + 46) (sz := 2) (rs1 := .a1) (rs2 := .a3)
       (imm := Int64.ofNat spOff) (old := frame[idx]'hidx) (R := Fm) hal hfit (by omega)
       (decodeAt_of_hws (by omega) hsw1)
-      (by rw [(hrfP1E.2 .a1 (by decide)).trans hrf1E.2.2.2.1, hi64]; exact hFm)
-      (by rw [(hrfP1E.2 .a1 (by decide)).trans hrf1E.2.2.2.1, hi64]; exact hspAl) fun dm' hdm' => ?_
+      (by
+          rw [(hrfP1E.2 .a1 (by decide)).trans hrf1E.2.2.2.1, hi64]
+          exact hFm)
+      (by
+          rw [(hrfP1E.2 .a1 (by decide)).trans hrf1E.2.2.2.1, hi64]
+          exact hspAl) fun dm' hdm' => ?_
     have hdmSet : dm' =⋆ wordsAt sp (frame.set idx wNew) ⋆ R := by
-      apply hFmSet; rw [(hrfP1E.2 .a1 (by decide)).trans hrf1E.2.2.2.1, hrfP1E.1, hi64] at hdm'
+      apply hFmSet
+      rw [(hrfP1E.2 .a1 (by decide)).trans hrf1E.2.2.2.1, hrfP1E.1, hi64] at hdm'
       exact hdm'
     let opsC1 : List (Nat × Operation) := [(4, .SLTU .a4 .a3 w0), (4, .ADD .ra .ra .a4)]
     refine reloc_aluBlock_step opsC1 hal hfit (decodeAluBlock_of_hws (by omega) hc1) ?_
@@ -452,7 +462,8 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
     obtain ⟨rfJ, hrfJ⟩ : ∃ r, evalAluOps rfP1 opsC1 = r := ⟨_, rfl⟩
     have hrfJE : rfJ.get .ra = rvMulhu x4.l0 bVal + cond (wNew.ult (d.regs.get w0)) 1#32 0#32 ∧
         ∀ r, r ≠ .a4 → r ≠ .ra → rfJ.get r = rfP1.get r := by
-      rw [← hrfJ]; dsimp only [opsC1, evalAluOps, evalAluOp32]
+      rw [← hrfJ]
+      dsimp only [opsC1, evalAluOps, evalAluOp32]
       have ha3W := (hW .a3 (by decide) (by decide) (by decide) (by decide)).1
       refine ⟨by rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
           RegFile.get_set_same _ (by decide), hrfP1E.1, (hrfP1E.2 .ra (by decide)).trans hrf1E.2.1,
@@ -465,37 +476,31 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
     have hhead : wNew.toNat + 2 ^ 32 * (rfJ.get .ra).toNat =
         x4.l0.toNat * bVal.toNat + 0 + (d.regs.get w0).toNat := by
       rw [hrfJE.1]
-      have hm := u32_mul_exact x4.l0 bVal; have hhi := u32_mul_hi_le x4.l0 bVal
+      have hm := u32_mul_exact x4.l0 bVal
+      have hhi := u32_mul_hi_le x4.l0 bVal
       obtain ⟨ha, hc⟩ := u32_add_cond_spec (x4.l0 * bVal) (d.regs.get w0)
       have hadd : (rvMulhu x4.l0 bVal + cond (wNew.ult (d.regs.get w0)) 1#32 0#32).toNat =
           (rvMulhu x4.l0 bVal).toNat + (cond (wNew.ult (d.regs.get w0)) 1#32 0#32).toNat := by
         dsimp only [wNew] at *
-        rw [BitVec.toNat_add]; omega
-      dsimp only [wNew] at hadd ⊢; omega
+        rw [BitVec.toNat_add]
+        omega
+      dsimp only [wNew] at hadd ⊢
+      omega
+    have hP : ∀ r, r ≠ .a3 → r ≠ .a4 → r ≠ .ra → rfJ.get r = rf1.get r := fun r h1 h2 h3 =>
+      (hrfJE.2 r h2 h3).trans (hrfP1E.2 r h1)
     refine hJoin rfJ dm' _ wNew
-      ((hrfJE.2 .x27 (by decide) (by decide)).trans ((hrfP1E.2 .x27 (by decide)).trans hrf1E.2.2.1))
-      ((hrfJE.2 .sp (by decide) (by decide)).trans ((hrfP1E.2 .sp (by decide)).trans
-        hrf1E.2.2.2.2.2.1))
-      ((hrfJE.2 .a0 (by decide) (by decide)).trans ((hrfP1E.2 .a0 (by decide)).trans
-        hrf1E.2.2.2.2.2.2.1))
-      ((hrfJE.2 .a1 (by decide) (by decide)).trans ((hrfP1E.2 .a1 (by decide)).trans hrf1E.2.2.2.1))
-      ((hrfJE.2 .a2 (by decide) (by decide)).trans ((hrfP1E.2 .a2 (by decide)).trans
-        hrf1E.2.2.2.2.1))
-      ((hrfJE.2 .s0 (by decide) (by decide)).trans ((hrfP1E.2 .s0 (by decide)).trans
-        hrf1E.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 .s1 (by decide) (by decide)).trans ((hrfP1E.2 .s1 (by decide)).trans
-        hrf1E.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 .gp (by decide) (by decide)).trans ((hrfP1E.2 .gp (by decide)).trans
-        hrf1E.2.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 .tp (by decide) (by decide)).trans ((hrfP1E.2 .tp (by decide)).trans
-        hrf1E.2.2.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 w0 ha4W.1 hraW.1).trans ((hrfP1E.2 w0 ha3W.1).trans hrf1E.2.2.2.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 w1 ha4W.2.1 hraW.2.1).trans ((hrfP1E.2 w1 ha3W.2.1).trans
-        hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 w2 ha4W.2.2.1 hraW.2.2.1).trans ((hrfP1E.2 w2 ha3W.2.2.1).trans
-        hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 w3 ha4W.2.2.2 hraW.2.2.2).trans ((hrfP1E.2 w3 ha3W.2.2.2).trans
-        hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.2.2))
+      ((hP .x27 (by decide) (by decide) (by decide)).trans hrf1E.2.2.1)
+      ((hP .sp (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.1)
+      ((hP .a0 (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.2.1)
+      ((hP .a1 (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.1)
+      ((hP .a2 (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.1)
+      ((hP .s0 (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.2.2.1)
+      ((hP .s1 (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.2.2.2.1)
+      ((hP .gp (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.2.2.2.2.1)
+      ((hP .tp (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.2.2.2.2.2.1)
+      ((hP w1 ha3W.2.1 ha4W.2.1 hraW.2.1).trans hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.1)
+      ((hP w2 ha3W.2.2.1 ha4W.2.2.1 hraW.2.2.1).trans hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
+      ((hP w3 ha3W.2.2.2 ha4W.2.2.2 hraW.2.2.2).trans hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.2.2)
       hdmSet hhead ?_
     rw [ha2, (hrfP1E.2 .a1 (by decide)).trans hrf1E.2.2.2.1]
     have h48 : off + 46 + 2 = off + 48 := by omega
@@ -509,7 +514,11 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
     refine reloc_lw_step (off := off + 16) (sz := 4) (rd := .a4) (rs1 := .a1) (imm :=
       Int64.ofNat spOff)
       (v := frame[idx]'hidx) (R := Fm) hal hfit (by omega) (decodeAt_of_hws (by omega) hlwM)
-      (by rw [hrf1E.2.2.2.1, hi64]; exact hFm) (by rw [hrf1E.2.2.2.1, hi64]; exact hspAl) ?_
+      (by
+          rw [hrf1E.2.2.2.1, hi64]
+          exact hFm) (by
+              rw [hrf1E.2.2.2.1, hi64]
+              exact hspAl) ?_
     let ops2 : List (Nat × Operation) :=
       [(4, .ADD .a3 .a3 .a4), (4, .SLTU .a5 .a3 .a4), (2, .ADD .a3 .a3 w0)]
     refine reloc_aluBlock_step ops2 hal hfit (decodeAluBlock_of_hws (by omega) hadd2) ?_
@@ -522,7 +531,8 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
     let wNew := s1 + d.regs.get w0
     have hrf2E : rf2.get .a3 = wNew ∧ rf2.get .a5 = c1 ∧
         ∀ r, r ≠ .a3 → r ≠ .a4 → r ≠ .a5 → rf2.get r = rf1.get r := by
-      rw [← hrf2]; dsimp only [ops2, evalAluOps, evalAluOp32, mOld, s1, c1, wNew]
+      rw [← hrf2]
+      dsimp only [ops2, evalAluOps, evalAluOp32, mOld, s1, c1, wNew]
       have ha4 : (rf1.set .a4 (frame[idx]'hidx)).get .a4 = frame[idx]'hidx :=
         RegFile.get_set_same _ (by decide) _
       have ha3 : (rf1.set .a4 (frame[idx]'hidx)).get .a3 = x4.l0 * bVal := by
@@ -548,10 +558,12 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
     refine reloc_sw_step (off := off + 30) (sz := 2) (rs1 := .a1) (rs2 := .a3)
       (imm := Int64.ofNat spOff) (old := frame[idx]'hidx) (R := Fm) hal hfit (by omega)
       (decodeAt_of_hws (by omega) hsw2)
-      (by rw [(hrf2E.2.2 .a1 (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.1,
-        hi64]; exact hFm)
-      (by rw [(hrf2E.2.2 .a1 (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.1,
-        hi64]; exact hspAl)
+      (by
+        rw [(hrf2E.2.2 .a1 (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.1, hi64]
+        exact hFm)
+      (by
+        rw [(hrf2E.2.2 .a1 (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.1, hi64]
+        exact hspAl)
       fun dm' hdm' => ?_
     have hdmSet : dm' =⋆ wordsAt sp (frame.set idx wNew) ⋆ R := by
       apply hFmSet
@@ -570,7 +582,8 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
     have hraW := hW .ra (by decide) (by decide) (by decide) (by decide)
     have hrfJE : rfJ.get .ra = rvMulhu x4.l0 bVal + c1 + cond (wNew.ult (d.regs.get w0)) 1#32 0#32 ∧
         ∀ r, r ≠ .a4 → r ≠ .ra → rfJ.get r = rf2.get r := by
-      rw [← hrfJ]; dsimp only [opsC2, evalAluOps, evalAluOp32]
+      rw [← hrfJ]
+      dsimp only [opsC2, evalAluOps, evalAluOp32]
       refine ⟨by rw [RegFile.get_set_same _ (by decide), RegFile.get_set_same _ (by decide),
           RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
           RegFile.get_set_of_ne _ (by decide),
@@ -582,43 +595,39 @@ private theorem c0Step_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
     rw [hrfJ]
     refine reloc_jal_step (off := off + 40) (sz := 2) (rd := .x0) (delta := 16)
       hal hfit (by omega) (decodeAt_of_hws (by omega) hj2)
-      (by rw [show (16 : Int64).toInt = 16 from rfl]; omega)
-      (by rw [show (16 : Int64).toInt = 16 from rfl]; omega)
-      (by rw [show (16 : Int64).toInt = 16 from rfl]; omega) ?_
+      (by
+          rw [show (16 : Int64).toInt = 16 from rfl]
+          omega)
+      (by
+          rw [show (16 : Int64).toInt = 16 from rfl]
+          omega)
+      (by
+          rw [show (16 : Int64).toInt = 16 from rfl]
+          omega) ?_
     have h56 : (((off + 40 : Nat) : Int) + (16 : Int64).toInt).toNat = off + 56 := by
-      have : (16 : Int64).toInt = 16 := rfl; omega
+      have : (16 : Int64).toInt = 16 := rfl
+      omega
     have hx0_j : ∀ v, rfJ.set .x0 v = rfJ := fun v => by simp [RegFile.set]
     rw [h56, hx0_j]
     have hhead : wNew.toNat + 2 ^ 32 * (rfJ.get .ra).toNat =
         x4.l0.toNat * bVal.toNat + (frame[idx]'hidx).toNat + (d.regs.get w0).toNat := by
-      rw [hrfJE.1]; exact p2_head_arith x4.l0 bVal (frame[idx]'hidx) (d.regs.get w0)
+      rw [hrfJE.1]
+      exact p2_head_arith x4.l0 bVal (frame[idx]'hidx) (d.regs.get w0)
+    have hP : ∀ r, r ≠ .a3 → r ≠ .a4 → r ≠ .a5 → r ≠ .ra → rfJ.get r = rf1.get r :=
+      fun r h1 h2 h3 h4 => (hrfJE.2 r h2 h4).trans (hrf2E.2.2 r h1 h2 h3)
     refine hJoin rfJ dm' _ wNew
-      ((hrfJE.2 .x27 (by decide) (by decide)).trans ((hrf2E.2.2 .x27 (by decide) (by decide)
-        (by decide)).trans hrf1E.2.2.1))
-      ((hrfJE.2 .sp (by decide) (by decide)).trans ((hrf2E.2.2 .sp (by decide) (by decide)
-        (by decide)).trans hrf1E.2.2.2.2.2.1))
-      ((hrfJE.2 .a0 (by decide) (by decide)).trans ((hrf2E.2.2 .a0 (by decide) (by decide)
-        (by decide)).trans hrf1E.2.2.2.2.2.2.1))
-      ((hrfJE.2 .a1 (by decide) (by decide)).trans ((hrf2E.2.2 .a1 (by decide) (by decide)
-        (by decide)).trans hrf1E.2.2.2.1))
-      ((hrfJE.2 .a2 (by decide) (by decide)).trans ((hrf2E.2.2 .a2 (by decide) (by decide)
-        (by decide)).trans hrf1E.2.2.2.2.1))
-      ((hrfJE.2 .s0 (by decide) (by decide)).trans ((hrf2E.2.2 .s0 (by decide) (by decide)
-        (by decide)).trans hrf1E.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 .s1 (by decide) (by decide)).trans ((hrf2E.2.2 .s1 (by decide) (by decide)
-        (by decide)).trans hrf1E.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 .gp (by decide) (by decide)).trans ((hrf2E.2.2 .gp (by decide) (by decide)
-        (by decide)).trans hrf1E.2.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 .tp (by decide) (by decide)).trans ((hrf2E.2.2 .tp (by decide) (by decide)
-        (by decide)).trans hrf1E.2.2.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 w0 ha4W.1 hraW.1).trans ((hrf2E.2.2 w0 ha3W.1 ha4W.1 ha5W.1).trans
-        hrf1E.2.2.2.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 w1 ha4W.2.1 hraW.2.1).trans ((hrf2E.2.2 w1 ha3W.2.1 ha4W.2.1 ha5W.2.1).trans
-        hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 w2 ha4W.2.2.1 hraW.2.2.1).trans ((hrf2E.2.2 w2 ha3W.2.2.1 ha4W.2.2.1
-        ha5W.2.2.1).trans hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.2.1))
-      ((hrfJE.2 w3 ha4W.2.2.2 hraW.2.2.2).trans ((hrf2E.2.2 w3 ha3W.2.2.2 ha4W.2.2.2
-        ha5W.2.2.2).trans hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.2.2))
+      ((hP .x27 (by decide) (by decide) (by decide) (by decide)).trans hrf1E.2.2.1)
+      ((hP .sp (by decide) (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.1)
+      ((hP .a0 (by decide) (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.2.1)
+      ((hP .a1 (by decide) (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.1)
+      ((hP .a2 (by decide) (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.1)
+      ((hP .s0 (by decide) (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.2.2.1)
+      ((hP .s1 (by decide) (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.2.2.2.1)
+      ((hP .gp (by decide) (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.2.2.2.2.1)
+      ((hP .tp (by decide) (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.2.2.2.2.2.2.2.1)
+      ((hP w1 ha3W.2.1 ha4W.2.1 ha5W.2.1 hraW.2.1).trans hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.1)
+      ((hP w2 ha3W.2.2.1 ha4W.2.2.1 ha5W.2.2.1 hraW.2.2.1).trans hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
+      ((hP w3 ha3W.2.2.2 ha4W.2.2.2 ha5W.2.2.2 hraW.2.2.2).trans hrf1E.2.2.2.2.2.2.2.2.2.2.2.2.2.2)
       hdmSet hhead ?_
     rw [ha2, hrf1E.2.2.2.1, (hrf2E.2.2 .a1 (by decide) (by decide) (by decide)).trans hrf1E.2.2.2.1]
     have h20 : off + 16 + 4 = off + 20 := by omega
@@ -701,12 +710,17 @@ theorem c0Loop2x_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
   have hslt : cnt.slt 0#32 = pass1 := by
     rcases hcnt with ⟨rfl, rfl | rfl | rfl | rfl⟩ | ⟨rfl, rfl | rfl | rfl | rfl⟩ <;> decide
   have haddr1 : sp + BitVec.ofNat 32 (4 * (idx + 1)) = a1Ptr + BitVec.ofNat 32 4 := by
-    rw [← haddr, BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [← haddr, BitVec.add_assoc]
+    congr 1
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   refine eventually_trans _ _ _ _
     (c0Step_spec (idx := idx) (bOff := 0) (spOff := 0) (pass1 := pass1)
       hal hfit ha1Al ha2Al (by decide) (by decide) (by omega) (by simpa using haddr)
-      (Or.inl ⟨rfl, rfl, rfl, rfl⟩) (by rw [ha0]; exact hslt) checkC0Step_0
+      (Or.inl ⟨rfl, rfl, rfl, rfl⟩) (by
+          rw [ha0]
+          exact hslt) checkC0Step_0
       hsp ha1 ha2 hs0 hs1 hgp htp (by simpa using (hyDisj frame hlen d.dmem hmem).1) hmem) ?_
   rintro ⟨⟨d1, pc1⟩, tr1⟩ ⟨hpc1, hsp1, ha01, ha11, ha21, hs01, hs11, hgp1, htp1, ⟨wA, hdm1, hvA⟩,
     hlk1⟩
@@ -716,7 +730,9 @@ theorem c0Loop2x_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
   refine eventually_trans _ _ _ _
     (c0Step_spec (idx := idx + 1) (bOff := 4) (spOff := 4) (pass1 := pass1)
       hal hfit ha1Al ha2Al (by decide) (by decide) (by omega) haddr1
-      (Or.inr ⟨rfl, rfl, rfl, rfl⟩) (by rw [ha01, ha0]; exact hslt) checkC0Step_1
+      (Or.inr ⟨rfl, rfl, rfl, rfl⟩) (by
+          rw [ha01, ha0]
+          exact hslt) checkC0Step_1
       hsp1 ha11 ha21 hs01 hs11 hgp1 htp1 (hyDisj _ hlen1 d1.dmem hdm1).2 hdm1) ?_
   rintro ⟨⟨d2, pc2⟩, tr2⟩ ⟨hpc2, hsp2, ha02, ha12, ha22, hs02, hs12, hgp2, htp2, ⟨wB, hdm2, hvB⟩,
     hlk2⟩
@@ -736,7 +752,9 @@ theorem c0Loop2x_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
       rfS.get .a2 = a2Ptr + 8#32 ∧ rfS.get .a1 = a1Ptr + 8#32 ∧
       rfS.get .sp = sp ∧ rfS.get .a0 = cnt ∧
       rfS.get .s0 = x4.l0 ∧ rfS.get .s1 = x4.l1 ∧ rfS.get .gp = x4.l2 ∧ rfS.get .tp = x4.l3 := by
-    rw [← hrfS]; rcases d2 with ⟨rf, _, _⟩; cases rf
+    rw [← hrfS]
+    rcases d2 with ⟨rf, _, _⟩
+    cases rf
     dsimp only [swpOps, evalAluOps, evalAluOp32, RegFile.get, RegFile.set]
       at hsp2 ha02 ha01 ha0 ha12 ha22 hs02 hs12 hgp2 htp2 ⊢
     rw [hsp2, ha02, ha01, ha0, ha12, ha22, hs02, hs12, hgp2, htp2]
@@ -748,94 +766,111 @@ theorem c0Loop2x_spec {subrBase sp a1Ptr a2Ptr : BitVec 32}
   -- bgez a0, +34
   refine reloc_bge_step (off := 0x13c) (sz := 4) (rs1 := .a0) (rs2 := .x0) (delta := 34)
     hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (fun _ => by rw [show (34 : Int64).toInt =
-      34 from rfl]; decide) (fun _ => by rw [show (34 : Int64).toInt = 34 from rfl]; omega)
-    (fun _ => by rw [show (34 : Int64).toInt = 34 from rfl]; decide) ?_
+    (fun _ => by
+        rw [show (34 : Int64).toInt = 34 from rfl]
+        decide) (fun _ => by
+        rw [show (34 : Int64).toInt = 34 from rfl]
+        omega)
+    (fun _ => by
+        rw [show (34 : Int64).toInt = 34 from rfl]
+        decide) ?_
   have hbge : (!(rfS.get .a0).slt (rfS.get .x0)) = !pass1 := by
     rw [hrfSE.2.2.2.2.2.2.2.1, show rfS.get .x0 = 0#32 from rfl, hslt]
   rw [hbge]
+  have hTail : ∀ (offA offB : Nat) (imm : Int64) (delta : Int64) (nextCnt : BitVec 32),
+      offB = offA + 2 →
+      (((offB : Nat) : Int) + delta.toInt).toNat = 0x2c →
+      0 ≤ (offB : Int) + delta.toInt →
+      ((offB : Int) + delta.toInt).toNat % 2 = 0 →
+      offB + 4 ≤ feMulC0Subr.size →
+      decodeHwsAluBlock feMulC0Hws (offA / 2) 1 = some [(2, .ADDI .a0 .a0 (.int64 imm))] →
+      decodeHwsAt feMulC0Hws (offB / 2) = some (4, ⟨.BNE .a0 .x0 (.int64 delta)⟩) →
+      offA % 2 = 0 → offB % 2 = 0 →
+      cnt + imm.toBitVec.setWidth 32 = nextCnt →
+      nextCnt = (if pass1 then cnt + 1#32 else cnt - 1#32) →
+      ((if !(nextCnt == 0#32) then pcAt subrBase 0x2c else pcAt subrBase (offB + 4)) =
+        pcAt subrBase (if (nextCnt == 0#32) then (if pass1 then 0x146 else 0x164) else 0x2c)) →
+      ∀ trT, trT ++ [LeakEvent.fetch (subrBase + BitVec.ofNat 32 offA) 2,
+          .fetch (subrBase + BitVec.ofNat 32 offB) 4, .branch (!(nextCnt == 0#32))] =
+        tr ++ c0Loop2xLeak subrBase a2Ptr a1Ptr pass1 (nextCnt == 0#32) →
+      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x feMulC0Subr subrBase)
+        (fun st =>
+          st.ms.pc =
+            pcAt subrBase (if (nextCnt == 0#32) then (if pass1 then 0x146 else 0x164) else 0x2c) ∧
+          st.ms.data.regs.get .sp = sp ∧ st.ms.data.regs.get .a0 = nextCnt ∧
+          st.ms.data.regs.get .a1 = a1Ptr + 8#32 ∧ st.ms.data.regs.get .a2 = a2Ptr + 8#32 ∧
+          st.ms.data.regs.get .s0 = x4.l0 ∧ st.ms.data.regs.get .s1 = x4.l1 ∧
+          st.ms.data.regs.get .gp = x4.l2 ∧ st.ms.data.regs.get .tp = x4.l3 ∧
+          (∃ wA wB : BitVec 32,
+            (st.ms.data.dmem =⋆ wordsAt sp ((frame.set idx wA).set (idx + 1) wB) ⋆ R) ∧
+            wA.toNat + 2 ^ 32 * wB.toNat +
+              2 ^ 64 * ((st.ms.data.regs.get .t0).toNat + 2 ^ 32 * (st.ms.data.regs.get .t1).toNat +
+                2 ^ 64 * (st.ms.data.regs.get .t2).toNat +
+                  2 ^ 96 * (st.ms.data.regs.get .x26).toNat) =
+              (if pass1 then 0 else (frame[idx]'(by omega)).toNat + 2 ^ 32 * (frame[idx +
+                1]'(by omega)).toNat) +
+              ((d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
+                2 ^ 64 * (d.regs.get .t2).toNat + 2 ^ 96 * (d.regs.get .x26).toNat) +
+              x4.val * yA.toNat + 2 ^ 32 * (x4.val * yB.toNat)) ∧
+          st.leak = tr ++ c0Loop2xLeak subrBase a2Ptr a1Ptr pass1 (nextCnt == 0#32))
+        ⟨⟨{ regs := rfS, dmem := d2.dmem, csrs := d2.csrs }, pcAt subrBase offA⟩, trT⟩ := by
+    intro offA offB imm delta nextCnt hB h2c hlo hpar hfitB hdA hdB hEvA hEvB hAdd hNxt hPcEq trT
+      hLkEq
+    refine reloc_aluBlock_step [(2, .ADDI .a0 .a0 (.int64 imm))] hal hfit
+      (decodeAluBlock_of_hws hEvA hdA) ?_
+    rw [show offA + blockByteSize [(2, .ADDI .a0 .a0 (.int64 imm))] = offB by simp [blockByteSize,
+      hB]]
+    obtain ⟨rfN, hrfN⟩ : ∃ r, evalAluOps rfS [(2, .ADDI .a0 .a0 (.int64 imm))] = r := ⟨_, rfl⟩
+    have hrfNE : rfN.get .a0 = nextCnt ∧ ∀ r, r ≠ .a0 → rfN.get r = rfS.get r := by
+      rw [← hrfN]
+      dsimp only [evalAluOps, evalAluOp32]
+      exact ⟨by rw [RegFile.get_set_same _ (by decide), hrfSE.2.2.2.2.2.2.2.1, hAdd],
+        fun r hr => RegFile.get_set_of_ne _ hr.symm _⟩
+    rw [hrfN]
+    refine reloc_bne_step (off := offB) (sz := 4) (rs1 := .a0) (rs2 := .x0) (delta := delta)
+      hal hfit (by omega) (decodeAt_of_hws hEvB hdB) (fun _ => hlo) (fun _ => by
+          rw [h2c]
+          omega)
+      (fun _ => hpar) ?_
+    rw [show (rfN.get .a0 != rfN.get .x0) = !(nextCnt == 0#32) by
+      rw [hrfNE.1, show rfN.get .x0 = 0#32 from rfl]
+      rfl, h2c]
+    refine .done _ ⟨hPcEq,
+      (hrfNE.2 .sp (by decide)).trans hrfSE.2.2.2.2.2.2.1, hrfNE.1,
+      (hrfNE.2 .a1 (by decide)).trans hrfSE.2.2.2.2.2.1,
+      (hrfNE.2 .a2 (by decide)).trans hrfSE.2.2.2.2.1,
+      (hrfNE.2 .s0 (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.1,
+      (hrfNE.2 .s1 (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.2.1,
+      (hrfNE.2 .gp (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.2.2.1,
+      (hrfNE.2 .tp (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.2.2.2,
+      ⟨wA, wB, hdm2, by
+        dsimp only
+        rw [(hrfNE.2 .t0 (by decide)).trans hrfSE.1, (hrfNE.2 .t1 (by decide)).trans hrfSE.2.1,
+          (hrfNE.2 .t2 (by decide)).trans hrfSE.2.2.1,
+            (hrfNE.2 .x26 (by decide)).trans hrfSE.2.2.2.1]
+        cases pass1 <;> (
+            simp only [Bool.false_eq_true, ↓reduceIte] at hvA hvB ⊢
+            omega)⟩,
+      by simpa only [aluBlockLeak, List.append_assoc, List.cons_append,
+        List.nil_append] using hLkEq⟩
   cases pass1 with
   | true =>
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    refine reloc_aluBlock_step [(2, .ADDI .a0 .a0 (.int64 1))] hal hfit
-      (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-    have h142 : 0x13c + 4 + blockByteSize [(2, .ADDI .a0 .a0 (.int64 1))] = 0x142 := rfl
-    rw [h142]
-    obtain ⟨rfN, hrfN⟩ : ∃ r, evalAluOps rfS [(2, .ADDI .a0 .a0 (.int64 1))] = r := ⟨_, rfl⟩
-    have hrfNE : rfN.get .a0 = cnt + 1#32 ∧ ∀ r, r ≠ .a0 → rfN.get r = rfS.get r := by
-      rw [← hrfN]; dsimp only [evalAluOps, evalAluOp32]
-      exact ⟨by rw [RegFile.get_set_same _ (by decide), hrfSE.2.2.2.2.2.2.2.1]; rfl,
-        fun r hr => RegFile.get_set_of_ne _ hr.symm _⟩
-    rw [hrfN]
-    refine reloc_bne_step (off := 0x142) (sz := 4) (rs1 := .a0) (rs2 := .x0) (delta := -278)
-      hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-      (fun _ => by rw [show (-278 : Int64).toInt = -278 from rfl]; decide)
-      (fun _ => by rw [show (-278 : Int64).toInt = -278 from rfl]; omega)
-      (fun _ => by rw [show (-278 : Int64).toInt = -278 from rfl]; decide) ?_
-    have hbne : (rfN.get .a0 != rfN.get .x0) = !((cnt + 1#32) == 0#32) := by
-      rw [hrfNE.1, show rfN.get .x0 = 0#32 from rfl]; rfl
-    have h278pc : (((0x142 : Nat) : Int) + (-278 : Int64).toInt).toNat = 0x2c := by
-      rw [show (-278 : Int64).toInt = -278 from rfl]; decide
-    rw [hbne, h278pc]
-    refine .done _ ⟨by cases (cnt + 1#32 == 0#32) <;> rfl,
-      (hrfNE.2 .sp (by decide)).trans hrfSE.2.2.2.2.2.2.1, hrfNE.1,
-      (hrfNE.2 .a1 (by decide)).trans hrfSE.2.2.2.2.2.1,
-      (hrfNE.2 .a2 (by decide)).trans hrfSE.2.2.2.2.1,
-      (hrfNE.2 .s0 (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.1,
-      (hrfNE.2 .s1 (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.2.1,
-      (hrfNE.2 .gp (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.2.2.1,
-      (hrfNE.2 .tp (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.2.2.2,
-      ⟨wA, wB, hdm2, by
-        dsimp only
-        rw [(hrfNE.2 .t0 (by decide)).trans hrfSE.1, (hrfNE.2 .t1 (by decide)).trans hrfSE.2.1,
-          (hrfNE.2 .t2 (by decide)).trans hrfSE.2.2.1,
-            (hrfNE.2 .x26 (by decide)).trans hrfSE.2.2.2.1]
-        simp only [↓reduceIte] at hvA hvB ⊢; omega⟩, ?_⟩
-    simp only [c0Loop2xLeak, swpOps, aluBlockLeak, Bool.not_true, ↓reduceIte,
-      List.append_assoc, List.cons_append, List.nil_append]
+    exact hTail 0x140 0x142 1 (-278) (cnt + 1#32) rfl (by decide) (by decide) (by decide) (by omega)
+      (by decide) (by decide) (by decide) (by decide) rfl rfl (by cases (cnt + 1#32 == 0#32) <;>
+        rfl)
+      _ (by simp only [c0Loop2xLeak, swpOps, aluBlockLeak, Bool.not_true, ↓reduceIte,
+        List.append_assoc, List.cons_append, List.nil_append])
   | false =>
     simp only [Bool.not_false, ↓reduceIte]
-    have h15e : (((0x13c : Nat) : Int) + (34 : Int64).toInt).toNat = 0x15e := by
-      rw [show (34 : Int64).toInt = 34 from rfl]; decide
-    rw [h15e]
-    refine reloc_aluBlock_step [(2, .ADDI .a0 .a0 (.int64 (-1)))] hal hfit
-      (decodeAluBlock_of_hws (by decide) (by decide)) ?_
-    have h160 : 0x15e + blockByteSize [(2, .ADDI .a0 .a0 (.int64 (-1)))] = 0x160 := rfl
-    rw [h160]
-    obtain ⟨rfN, hrfN⟩ : ∃ r, evalAluOps rfS [(2, .ADDI .a0 .a0 (.int64 (-1)))] = r := ⟨_, rfl⟩
-    have hrfNE : rfN.get .a0 = cnt - 1#32 ∧ ∀ r, r ≠ .a0 → rfN.get r = rfS.get r := by
-      rw [← hrfN]; dsimp only [evalAluOps, evalAluOp32]
-      refine ⟨by rw [RegFile.get_set_same _ (by decide), hrfSE.2.2.2.2.2.2.2.1]
-                 have hm1 : (-1 : Int64).toBitVec.setWidth 32 = -1#32 := rfl
-                 rw [hm1, ← BitVec.sub_eq_add_neg],
-        fun r hr => RegFile.get_set_of_ne _ hr.symm _⟩
-    rw [hrfN]
-    refine reloc_bne_step (off := 0x160) (sz := 4) (rs1 := .a0) (rs2 := .x0) (delta := -308)
-      hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-      (fun _ => by rw [show (-308 : Int64).toInt = -308 from rfl]; decide)
-      (fun _ => by rw [show (-308 : Int64).toInt = -308 from rfl]; omega)
-      (fun _ => by rw [show (-308 : Int64).toInt = -308 from rfl]; decide) ?_
-    have hbne : (rfN.get .a0 != rfN.get .x0) = !((cnt - 1#32) == 0#32) := by
-      rw [hrfNE.1, show rfN.get .x0 = 0#32 from rfl]; rfl
-    have h308pc : (((0x160 : Nat) : Int) + (-308 : Int64).toInt).toNat = 0x2c := by
-      rw [show (-308 : Int64).toInt = -308 from rfl]; decide
-    rw [hbne, h308pc]
-    refine .done _ ⟨by cases hc : (cnt - 1#32 == 0#32) <;> simp [hc],
-      (hrfNE.2 .sp (by decide)).trans hrfSE.2.2.2.2.2.2.1, hrfNE.1,
-      (hrfNE.2 .a1 (by decide)).trans hrfSE.2.2.2.2.2.1,
-      (hrfNE.2 .a2 (by decide)).trans hrfSE.2.2.2.2.1,
-      (hrfNE.2 .s0 (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.1,
-      (hrfNE.2 .s1 (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.2.1,
-      (hrfNE.2 .gp (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.2.2.1,
-      (hrfNE.2 .tp (by decide)).trans hrfSE.2.2.2.2.2.2.2.2.2.2.2,
-      ⟨wA, wB, hdm2, by
-        dsimp only
-        rw [(hrfNE.2 .t0 (by decide)).trans hrfSE.1, (hrfNE.2 .t1 (by decide)).trans hrfSE.2.1,
-          (hrfNE.2 .t2 (by decide)).trans hrfSE.2.2.1,
-            (hrfNE.2 .x26 (by decide)).trans hrfSE.2.2.2.1]
-        simp only [Bool.false_eq_true, ↓reduceIte] at hvA hvB ⊢; omega⟩, ?_⟩
-    simp only [c0Loop2xLeak, swpOps, aluBlockLeak, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
-      List.append_assoc, List.cons_append, List.nil_append]
+    rw [show (((0x13c : Nat) : Int) + (34 : Int64).toInt).toNat = 0x15e by decide]
+    exact hTail 0x15e 0x160 (-1) (-308) (cnt - 1#32) rfl (by decide) (by decide) (by decide) (by
+      omega)
+      (by decide) (by decide) (by decide) (by decide)
+      (by rw [show (-1 : Int64).toBitVec.setWidth 32 = -1#32 from rfl, ← BitVec.sub_eq_add_neg])
+      rfl (by cases (cnt - 1#32 == 0#32) <;> rfl)
+      _ (by simp only [c0Loop2xLeak, swpOps, aluBlockLeak, Bool.not_false, Bool.false_eq_true,
+        ↓reduceIte, List.append_assoc, List.cons_append, List.nil_append])
 
 end
 

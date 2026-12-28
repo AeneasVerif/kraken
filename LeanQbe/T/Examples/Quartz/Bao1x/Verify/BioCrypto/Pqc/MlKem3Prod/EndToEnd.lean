@@ -22,40 +22,8 @@ import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.MlKem3Prod.ThreePlus
 /-!
 # End-to-End BaoWeb 3-BIO ML-KEM-768 Production & `3+1` Co-Existence (`MlKem3Prod.EndToEnd`)
 
-Top-level **ZERO-Kraken-TCB** formal verification headlines for BaoWeb's live-deployed 3-BIO
-ML-KEM-768 production firmware cluster (`k4_mlkem3_768_prod_c{0,1,2}`) and its `3+1` co-existence
-with persistent Core `3` Shoup-22 DMA GHASH (`ghash_shoup22_dma_c3`):
-
-1. **`mlkem3prod_static_and_fips203_math_cert`**: 3/3 SHA-256-pinned static certification
-   (`BLEP-001 == 0`, KyberSlash `0 DIV/REM`, `0 FENCE`, `≤ 4096 B` SRAM, `0 x19` FIFO3 accesses,
-   bit-identical 76-word `.rodata` FIPS 203 tables across all 3 cores) + exact FIPS 203 Plantard
-   arithmetic and 3-core ring-sum `invNtt (vecInnerProdNTT u v)` / unscale soundness.
-2. **`mlkem3prod_kahn_boot_barrier_halt_exec`**: Complete 3-core coupled `BioSystemSteps`
-   lifecycle from `MlKem3ProdResetReady`: 30-step boot (`0x00 → 0x20`), two consecutive coupled
-   5-wave synchronized 2-phase barriers (`CMD 1`, starting from `eventBits = 0#24`, flipping
-   `phase : 0 → 3 → 0`), and 39-step fail-closed halt (`cmd % 16 ∈ {0, 6, 15}`) with
-   `MlKem3ProdCore3Untouched` and secret-independent 4-core `corePcTrace` CT.
-3. **`mlkem3prod_timing_ct_and_coreFair_liveness`**: Private SRAM `qImemRam_obs_irrelevant`,
-   universal-schedule 4-core `corePcTrace` CT across arbitrary interleavings of Cores `0..2`, and
-   pure 3-core `ActiveCoresFair evs 7#4` boot-to-loop liveness.
-4. **`mlkem3prod_qPicoRv32_from_reset_and_rtl_cycles`**: Direct fabricated `1,202`-FF Quartz
-   `qPicoRv32` (`runPicoCoreStream` + `CoreBoundaryRel`) lift from active-low reset under arbitrary
-   `BusLive readys` across all 3 binaries, paired with exact `qPicoRv32.stepFn` hardware cycle
-   counts (`38` boot / `38` dispatch / `41` halt cycles).
-5. **`mlkem3prod_ghash_3plus1_commute_and_interleaved_exec`**: Host overlay reload preservation of
-   Core `3`, plus arbitrary-interleaving `MlKem3Prod ⊗ Ghash` trace projection & NIST SP 800-38D
-   `ghashBlocksAcc` execution.
-6. **`mlkem3prod_ghash_3plus1_persistent_multijob_and_filter`**: Persistent Core `3` multi-job
-   re-entrancy (`setKey` / `update` / `oneShot`) across `MlKem3Prod` overlay reloads + BDMA
-   `MlKem3ProdProtectedExtWord` filter isolation.
-7. **`mlkem3prod_ghash_3plus1_joint_coreFair_liveness`**: Joint `ActiveCoresFair sched 0b1111#4`
-   `3+1` boot-to-ready liveness (including a joint ready point for all 4 cores) and active GHASH
-   job `ActiveCoresFair` liveness under `MlKem3Prod ⊗ Ghash`.
-8. **`mlkem3prod_ghash_3plus1_init_exists`**: Concrete constructive non-vacuity witness jointly
-   satisfying every precondition of Headlines 1–7.
-
-Zero `Kraken.RISCV.*`, `Kraken.Effects`, `Kraken.SeparationMem`, `BioKrakenRel*`, `KahnPlanExec`,
-`CoreIoExec`, `BioCoreExec3`, or `LeakTrace` types appear in any exported signature.
+Top-level zero-Kraken-TCB verification headlines for `k4_mlkem3_768_prod_c{0,1,2}` and `3+1`
+co-existence with Core `3` Shoup-22 DMA GHASH (`ghash_shoup22_dma_c3`).
 -/
 
 set_option autoImplicit false
@@ -310,11 +278,10 @@ private theorem mlkem3ProdAtCmdLoop_of_atLoop {s : BioSystem} {phase : Nat}
   rcases h with ⟨hen, hph, hs0, hreg0, hpc0, hst0, hinv1, hinv2⟩
   refine ⟨hph, fun c => ?_⟩
   rcases mlKemLane_three_cases c with rfl | rfl | rfl
-  · have hRd0 : bioReadWord32 0 s.shared 0xbc0#32 = BitVec.ofNat 32 phase := by
-      have hW0 := congrArg (fun l => l.getD 0 0#32) hs0.2.2.2.2.2.2.1
-      simpa [readBioWords, c0StackBase] using hW0.trans hst0
-    exact ⟨hen 0, hs0.1, hs0.2.1, hpc0, hreg0.1, hreg0.2.1, hreg0.2.2.1, hreg0.2.2.2.1,
-      hreg0.2.2.2.2, hRd0, hs0.2.2.1⟩
+  · refine ⟨hen 0, hs0.1, hs0.2.1, hpc0, hreg0.1, hreg0.2.1, hreg0.2.2.1, hreg0.2.2.2.1,
+      hreg0.2.2.2.2, ?_, hs0.2.2.1⟩
+    simpa [readBioWords, c0StackBase, mlkem3ProdCoreId] using
+      (congrArg (fun l => l.getD 0 0#32) hs0.2.2.2.2.2.2.1).trans hst0
   · exact ⟨hen 1, hinv1.2.1, hinv1.2.2.1, hinv1.1, hinv1.2.2.2.1,
       hinv1.2.2.2.2.1, hinv1.2.2.2.2.2.1, hinv1.2.2.2.2.2.2.1,
       hinv1.2.2.2.2.2.2.2.1, hinv1.2.2.2.2.2.2.2.2.2.2.1, hinv1.2.2.2.2.2.2.2.2.1⟩
@@ -326,52 +293,28 @@ private theorem mlkem3ProdResetReady_iff {s : BioSystem} :
     MlKem3ProdResetReady s ↔ MlKem3ClusterResetReady s := by
   have hImg : ∀ c : Fin 3, mlkem3ProdImg c = mlKem3Img c := fun c => by
     rcases mlKemLane_three_cases c with rfl | rfl | rfl <;> rfl
-  constructor
-  · intro ⟨h1, h2, h3, h4, h5, h6⟩
-    exact ⟨h1, h2, fun c => hImg c ▸ h3 c, h4, h5, h6⟩
-  · intro ⟨h1, h2, h3, h4, h5, h6⟩
-    exact ⟨h1, h2, fun c => (hImg c).symm ▸ h3 c, h4, h5, h6⟩
+  exact ⟨fun ⟨h1, h2, h3, h4, h5, h6⟩ => ⟨h1, h2, fun c => hImg c ▸ h3 c, h4, h5, h6⟩,
+    fun ⟨h1, h2, h3, h4, h5, h6⟩ => ⟨h1, h2, fun c => (hImg c).symm ▸ h3 c, h4, h5, h6⟩⟩
 
 private theorem mlkem3ProdBootInv_iff {s : BioSystem} :
-    MlKem3ProdBootInv s ↔ MlKem3BootClusterInv s := by
-  have hCore : ∀ c core sh, MlKem3ProdBootCoreInv c core sh ↔ MlKem3BootCoreInv c core sh := by
-    intro c core sh
-    rcases mlKemLane_three_cases c with rfl | rfl | rfl <;> exact Iff.rfl
-  constructor
-  · intro ⟨h1, h2, h3, h4⟩
-    exact ⟨h1, h2, h3, fun c => (hCore c _ _).mp (h4 c)⟩
-  · intro ⟨h1, h2, h3, h4⟩
-    exact ⟨h1, h2, h3, fun c => (hCore c _ _).mpr (h4 c)⟩
+    MlKem3ProdBootInv s ↔ MlKem3BootClusterInv s :=
+  ⟨fun ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3, fun c => by
+      rcases mlKemLane_three_cases c with rfl | rfl | rfl <;> exact h4 _⟩,
+   fun ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, h3, fun c => by
+      rcases mlKemLane_three_cases c with rfl | rfl | rfl <;> exact h4 _⟩⟩
 
-private theorem mlkem3ProdProject012_eq {evs : List BioEvent}
+private theorem mlkem3ProdProject_eq {evs : List BioEvent}
     (hevs : ∀ ev ∈ evs, IsMlKem3ProdGhashEvent ev) :
-    mlkem3ProdProject012 evs = project012 true evs := by
-  unfold mlkem3ProdProject012 project012
-  refine List.filter_congr fun ev hev => ?_
-  have hk := hevs ev hev
-  cases ev with
-  | coreStep _ _ => rfl
-  | pinChange _ => rfl
-  | _ => cases hk
-
-private theorem mlkem3ProdProject3_eq {evs : List BioEvent}
-    (hevs : ∀ ev ∈ evs, IsMlKem3ProdGhashEvent ev) :
-    mlkem3ProdProject3 evs = project3 evs := by
-  unfold mlkem3ProdProject3 project3
-  refine List.filter_congr fun ev hev => ?_
-  have hk := hevs ev hev
-  cases ev with
-  | coreStep _ _ => rfl
-  | pinChange _ => rfl
-  | _ => cases hk
+    mlkem3ProdProject012 evs = project012 true evs ∧ mlkem3ProdProject3 evs = project3 evs :=
+  ⟨List.filter_congr (fun ev hev => by cases ev <;> first | rfl | cases hevs _ hev),
+   List.filter_congr (fun ev hev => by cases ev <;> first | rfl | cases hevs _ hev)⟩
 
 private theorem mlkem3ProdSchedTrace_eq (sys0 : BioSystem) (sched : Nat → BioEvent) :
     mlkem3ProdSchedTrace sys0 sched = schedTrace sys0 sched := by
   funext i
   induction i with
   | zero => rfl
-  | succ k ih =>
-    simp only [mlkem3ProdSchedTrace, schedTrace, ih]
+  | succ _ ih => simp only [mlkem3ProdSchedTrace, schedTrace, ih]
 
 private theorem isMlKem3ProdGhashEvent_iff {ev : BioEvent} :
     IsMlKem3ProdGhashEvent ev ↔ IsMlKem3GhashEvent ev := by
@@ -415,32 +358,25 @@ theorem mlkem3prod_static_and_fips203_math_cert (c : Fin 3) :
   obtain ⟨hAll, hStat, hNoX19, hLen, hRo, _⟩ := mlkem3_static_cert c
   have hUnpack : ∀ ws : List (BitVec 32),
       ws.flatMap (fun w => [(w.extractLsb' 0 16).toNat, (w.extractLsb' 16 16).toNat]) =
-        wordsToU16Poly ws := by
-    intro ws
+        wordsToU16Poly ws := fun ws => by
     induction ws with
     | nil => rfl
-    | cons w rest ih =>
+    | cons w _ ih =>
       simp only [List.flatMap_cons, List.cons_append, List.nil_append, wordsToU16Poly, ih]
-      have hlo : (w.extractLsb' 0 16).toNat = swarLo16 w.toNat := by
-        simp [BitVec.extractLsb', swarLo16]
-      have hhi : (w.extractLsb' 16 16).toNat = swarHi16 w.toNat := by
-        simp [BitVec.extractLsb', swarHi16]
-        omega
-      rw [hlo, hhi]
+      simp [BitVec.extractLsb', swarLo16, swarHi16]
+      omega
   refine ⟨hAll, hStat, hNoX19, hLen, hRo.trans c0_rodata_consts_eq.symm,
     mlkem_plantardU_exact, fun u v hu hv => ?_⟩
-  let p0 := swarBmPolyWords (u.getD 0 polyZero) (v.getD 0 polyZero)
-  let p1 := swarBmPolyWords (u.getD 1 polyZero) (v.getD 1 polyZero)
-  let p2 := swarBmPolyWords (u.getD 2 polyZero) (v.getD 2 polyZero)
-  let ringSum := words32Add (words32Add p0 p1) p2
-  obtain ⟨hIntt, hUnsc⟩ := mlkem3_vecInnerProd_intt_sound u v hu hv
+  let ringSum := words32Add (words32Add (swarBmPolyWords (u.getD 0 polyZero) (v.getD 0 polyZero))
+    (swarBmPolyWords (u.getD 1 polyZero) (v.getD 1 polyZero)))
+    (swarBmPolyWords (u.getD 2 polyZero) (v.getD 2 polyZero))
   refine ⟨fwInttWords, fun ws => ws.map fun w => bvSwarPl w 0x97f44fac#32, ringSum,
     words32Add_length _ _ (words32Add_length _ _ (swarBmPolyWords_length _ _)
       (swarBmPolyWords_length _ _)) (swarBmPolyWords_length _ _),
     fun ws hws => ⟨by simp [fwInttWords, inttL6Words], by simp [hws]⟩, ?_⟩
   dsimp only
   rw [hUnpack, hUnpack]
-  exact ⟨hIntt, hUnsc⟩
+  exact mlkem3_vecInnerProd_intt_sound u v hu hv
 
 /-! ## 4. Headline 2 — Coupled 3-Core Kahn Boot → Barrier×2 → Halt Execution & CT -/
 
@@ -653,8 +589,7 @@ theorem mlkem3prod_ghash_3plus1_commute_and_interleaved_exec :
   · obtain ⟨hEq3, hBootFn, _, _, hRstFn⟩ := mlkem3prod_hostReload_preserves_ghash sys hen3
     exact ⟨hEq3, fun hd => mlkem3ProdBootInv_iff.mpr (hBootFn hd),
       fun h0 h1 => mlkem3ProdResetReady_iff.mpr (hRstFn h0 h1)⟩
-  · have hP0 := mlkem3ProdProject012_eq hevs
-    have hP3 := mlkem3ProdProject3_eq hevs
+  · obtain ⟨hP0, hP3⟩ := mlkem3ProdProject_eq hevs
     have hRes := mlkem3prod_ghash_interleaved_exec evs hRel (mlkem3ProdBootInv_iff.mp hBoot)
       hen3 hdisj hPoll hNew hOp hPtr hNum hF0 hF1 hBuf hDma hKey
       (fun ev hm => isMlKem3ProdGhashEvent_iff.mp (hevs ev hm)) (hP3 ▸ hLen3)

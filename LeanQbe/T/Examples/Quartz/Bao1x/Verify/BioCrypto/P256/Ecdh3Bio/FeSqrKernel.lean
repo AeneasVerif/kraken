@@ -47,57 +47,52 @@ theorem u32_mul_exact (a b : BitVec 32) :
   have hlo : (a * b).toNat = (a.toNat * b.toNat) % 2 ^ 32 := by simp [BitVec.toNat_mul]
   have hhi : (rvMulhu a b).toNat = (a.toNat * b.toNat) / 2 ^ 32 := by
     unfold rvMulhu
-    have ha := a.isLt; have hb := b.isLt
-    have hza : (a.zeroExtend 64).toNat = a.toNat := by
-      rw [BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth]
-      exact Nat.mod_eq_of_lt (Nat.lt_trans ha (by decide))
-    have hzb : (b.zeroExtend 64).toNat = b.toNat := by
-      rw [BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth]
-      exact Nat.mod_eq_of_lt (Nat.lt_trans hb (by decide))
-    have hlt64 : a.toNat * b.toNat < 2 ^ 64 := by
-      have : a.toNat * b.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-        Nat.mul_le_mul (by omega) (by omega)
-      omega
-    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, BitVec.toNat_mul, hza, hzb,
+    have ha := a.isLt
+    have hb := b.isLt
+    have hlt64 : a.toNat * b.toNat < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.mul_le_mul (by omega : a.toNat ≤ 2 ^ 32 - 1)
+        (by omega : b.toNat ≤ 2 ^ 32 - 1)) (by decide)
+    simp only [BitVec.extractLsb', BitVec.zeroExtend_eq_setWidth, BitVec.toNat_ofNat,
+      BitVec.toNat_mul, BitVec.toNat_setWidth,
+      Nat.mod_eq_of_lt (Nat.lt_trans ha (by decide : 2 ^ 32 < 2 ^ 64)),
+      Nat.mod_eq_of_lt (Nat.lt_trans hb (by decide : 2 ^ 32 < 2 ^ 64)),
       Nat.mod_eq_of_lt hlt64, Nat.shiftRight_eq_div_pow]
-    have hdiv : a.toNat * b.toNat / 2 ^ 32 < 2 ^ 32 := by omega
-    exact Nat.mod_eq_of_lt hdiv
+    exact Nat.mod_eq_of_lt (by omega)
   rw [hlo, hhi]
   omega
 
 theorem u32_sq_lo_le (a : BitVec 32) : (a * a).toNat ≤ 2 ^ 32 - 7 := by
-  have hlo : (a * a).toNat = (a.toNat * a.toNat) % 2 ^ 32 := by simp [BitVec.toNat_mul]
-  have hm : ((a * a).toNat) % 16 = ((a.toNat % 16) * (a.toNat % 16)) % 16 := by
-    rw [hlo, show (2 ^ 32 : Nat) = 16 * 2 ^ 28 by decide, Nat.mod_mul_right_mod, Nat.mul_mod]
-  have h16 : a.toNat % 16 < 16 := Nat.mod_lt _ (by decide)
-  have hle9 : ((a.toNat % 16) * (a.toNat % 16)) % 16 ≤ 9 := by
-    have : ∀ r : Nat, r < 16 → (r * r) % 16 ≤ 9 := by decide
-    exact this _ h16
+  have hm : (a * a).toNat % 16 = ((a.toNat % 16) * (a.toNat % 16)) % 16 := by
+    rw [BitVec.toNat_mul, show (2 ^ 32 : Nat) = 16 * 2 ^ 28 by decide, Nat.mod_mul_right_mod,
+      Nat.mul_mod]
+  have hle9 : ((a.toNat % 16) * (a.toNat % 16)) % 16 ≤ 9 :=
+    (by decide : ∀ r < 16, (r * r) % 16 ≤ 9) _ (Nat.mod_lt _ (by decide))
   have hlt := (a * a).isLt
   omega
 
 theorem u32_mul_le (a b : BitVec 32) : a.toNat * b.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-  Nat.mul_le_mul (by have := a.isLt; omega) (by have := b.isLt; omega)
+  Nat.mul_le_mul (by
+      have := a.isLt
+      omega) (by
+          have := b.isLt
+          omega)
 
 theorem u32_mul_hi_le (a b : BitVec 32) : (rvMulhu a b).toNat ≤ 2 ^ 32 - 2 := by
-  have heq := u32_mul_exact a b
-  have hle := u32_mul_le a b
+  have := u32_mul_exact a b
+  have := u32_mul_le a b
   omega
 
 theorem u32_add_cond_spec (a b : BitVec 32) :
     (a + b).toNat + 2 ^ 32 * (cond ((a + b).ult b) 1#32 0#32).toNat = a.toNat + b.toNat ∧
     (cond ((a + b).ult b) 1#32 0#32).toNat ≤ 1 := by
-  have ha := a.isLt; have hb := b.isLt
+  have ha := a.isLt
+  have hb := b.isLt
   have hadd : (a + b).toNat = (a.toNat + b.toNat) % 2 ^ 32 := BitVec.toNat_add a b
-  cases hc : (a + b).ult b
-  · have hge : b.toNat ≤ (a + b).toNat := by
-      rw [BitVec.ult, decide_eq_false_iff_not] at hc; omega
-    simp only [Bool.cond_false, BitVec.toNat_ofNat]
-    omega
-  · have hlt : (a + b).toNat < b.toNat := by
-      rw [BitVec.ult, decide_eq_true_eq] at hc; exact hc
-    simp only [Bool.cond_true, BitVec.toNat_ofNat]
-    omega
+  cases hc : (a + b).ult b <;>
+    (
+        simp only [BitVec.ult, decide_eq_false_iff_not, decide_eq_true_eq] at hc
+        simp
+        omega)
 
 theorem wordsAt_split (base : BitVec 32) (ws : List (BitVec 32)) (i : Nat) (hi : i < ws.length) :
     ∀ (dm : Mem 32) (R : Mem 32 → Prop), (dm =⋆ wordsAt base ws ⋆ R) →
@@ -121,12 +116,16 @@ theorem wordsAt_split (base : BitVec 32) (ws : List (BitVec 32)) (i : Nat) (hi :
     | succ k =>
       have hk : k < tl.length := Nat.lt_of_succ_lt_succ hi
       have hmem' : dm =⋆ wordsAt (base + 4#32) tl ⋆ (Eq ((UInt32.ofBitVec hd).At base) ⋆ R) := by
-        simp only [wordsAt] at hmem; ecancel
+        simp only [wordsAt] at hmem
+        ecancel
       obtain ⟨F, hF, hRest⟩ := ih (base + 4#32) k hk dm _ hmem'
       have haddr : base + 4#32 + BitVec.ofNat 32 (4 * k) = base + BitVec.ofNat 32 (4 * (k + 1)) :=
         by
         rw [BitVec.add_assoc, show 4#32 + BitVec.ofNat 32 (4 * k) = BitVec.ofNat 32 (4 * (k + 1))
-          by apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega]
+          by
+            apply BitVec.eq_of_toNat_eq
+            simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+            omega]
       rw [haddr] at hF
       refine ⟨F, ?_, fun w' dm' h' => ?_⟩
       · simpa only [List.getElem_cons_succ] using hF
@@ -177,7 +176,9 @@ theorem fe16_val_of_take15 {frame : List (BitVec 32)} {t15 : BitVec 32} (hlen : 
         (a0 + B * (a1 + B * (a2 + B * (a3 + B * (a4 + B * (a5 + B * (a6 + B * (a7 +
           B * (a8 + B * (a9 + B * (a10 + B * (a11 + B * (a12 + B * (a13 + B * (a14 +
             B * 0))))))))))))))) +
-        B^15 * a15 := by intros; grobner
+        B^15 * a15 := by
+          intros
+          grobner
     have hinst :=
       hZ (2 ^ 32) w0.toNat w1.toNat w2.toNat w3.toNat w4.toNat w5.toNat w6.toNat w7.toNat
       w8.toNat w9.toNat w10.toNat w11.toNat w12.toNat w13.toNat w14.toNat t15.toNat
@@ -223,8 +224,10 @@ theorem sw_wordsAt_step {img : ByteArray} {baseAddr sp : BitVec 32} {off sz idx 
   refine reloc_sw_step (off := off) (sz := sz) (rs1 := .sp) (rs2 := rs2)
     (imm := Int64.ofNat (4 * idx)) (old := ws[idx]'hidx) (R := F)
     hal hfit hoff hdec ?_ ?_ (fun dm' hdm' => ?_)
-  · rw [hsp, h1]; exact hF
-  · rw [hsp, h1]; exact isAligned_add_mul4 hspAl idx
+  · rw [hsp, h1]
+    exact hF
+  · rw [hsp, h1]
+    exact isAligned_add_mul4 hspAl idx
   · rw [hsp, h1] at hdm' ⊢
     exact hcont dm' (hRest (d.regs.get rs2) dm' hdm')
 
@@ -232,14 +235,16 @@ theorem pcAt_and_not1 {base : BitVec 32} {off : Nat}
     (hal : base.toNat % 2 = 0) (hoff : off % 2 = 0) :
     (base + BitVec.ofNat 32 off) &&& ~~~1#32 = base + BitVec.ofNat 32 off := by
   have h2 : (base + BitVec.ofNat 32 off).toNat % 2 = 0 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   ext i hi
   simp only [BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_one]
   cases i with
   | zero =>
     simp only [decide_true, Bool.not_true, Bool.and_false]
     have htb : (base + BitVec.ofNat 32 off).toNat.testBit 0 = false := by
-      rw [Nat.testBit_zero, h2]; decide
+      rw [Nat.testBit_zero, h2]
+      decide
     rw [BitVec.getElem_eq_testBit_toNat, htb]
   | succ j =>
     simp
@@ -248,7 +253,8 @@ theorem pcAt_of_ret {base : BitVec 32} {off : Nat}
     (hal : base.toNat % 2 = 0) (hoff : off % 2 = 0) :
     Int64.ofBitVec (((base + BitVec.ofNat 32 off) &&& ~~~1#32).zeroExtend 64) =
       pcAt base off := by
-  rw [pcAt_and_not1 hal hoff]; rfl
+  rw [pcAt_and_not1 hal hoff]
+  rfl
 
 theorem jal_i64_delta (a b : Nat) (ha : a < 2 ^ 30) (hb : b < 2 ^ 30) :
     (Int64.ofNat b - Int64.ofNat a).toInt = (b : Int) - (a : Int) := by
@@ -268,7 +274,8 @@ noncomputable def feSqrCompactSubr : ByteArray :=
   bioHalfwordsToBytes feSqrCompactHws
 
 theorem feSqrCompactSubr_size : feSqrCompactSubr.size = 712 := by
-  rw [feSqrCompactSubr, size_bioHalfwordsToBytes]; decide
+  rw [feSqrCompactSubr, size_bioHalfwordsToBytes]
+  decide
 
 theorem feSqrCompact_subimage_ecdh_3core_c0 :
     SubImageAt (bioImageBytes p256_ecdh_3core_c0) feSqrCompactSubr 0#32 0x474#32 :=
@@ -322,11 +329,14 @@ private theorem cmac_arith (t0 t1 t2 lo hi : BitVec 32)
   obtain ⟨h1, hc0⟩ := u32_add_cond_spec t0 lo
   let hi' := hi + cond ((t0 + lo).ult lo) 1#32 0#32
   have hhi' : hi'.toNat = hi.toNat + (cond ((t0 + lo).ult lo) 1#32 0#32).toNat := by
-    dsimp only [hi']; rw [BitVec.toNat_add]; omega
+    dsimp only [hi']
+    rw [BitVec.toNat_add]
+    omega
   obtain ⟨h2, hc1⟩ := u32_add_cond_spec t1 hi'
   have ht2' : (t2 + cond ((t1 + hi').ult hi') 1#32 0#32).toNat =
       t2.toNat + (cond ((t1 + hi').ult hi') 1#32 0#32).toNat := by
-    rw [BitVec.toNat_add]; omega
+    rw [BitVec.toNat_add]
+    omega
   change (t0 + lo).toNat + 2 ^ 32 * (t1 + hi').toNat +
       2 ^ 64 * (t2 + cond ((t1 + hi').ult hi') 1#32 0#32).toNat = _
   rw [ht2']
@@ -351,11 +361,14 @@ private theorem finOdd_arith (t0 a0 a5 : BitVec 32) (ha5 : a5.toNat ≤ 1) :
     rw [hlo, hhi]
     omega
   have hd : ((t0 <<< 1) + a5).toNat = (t0 <<< 1).toNat + a5.toNat := by
-    have hlt := (t0 <<< 1).isLt; rw [BitVec.toNat_add]; omega
+    have hlt := (t0 <<< 1).isLt
+    rw [BitVec.toNat_add]
+    omega
   obtain ⟨hadd, hc⟩ := u32_add_cond_spec ((t0 <<< 1) + a5) a0
   have ha0' : (cond (((t0 <<< 1) + a5 + a0).ult a0) 1#32 0#32 + t0.ushiftRight 31).toNat =
       (cond (((t0 <<< 1) + a5 + a0).ult a0) 1#32 0#32).toNat + (t0.ushiftRight 31).toNat := by
-    rw [BitVec.toNat_add]; omega
+    rw [BitVec.toNat_add]
+    omega
   rw [ha0']
   constructor <;> omega
 
@@ -379,11 +392,14 @@ private theorem finEven_arith (t0 a0 sqLo sqHi : BitVec 32)
       simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
     rw [hlo, hhi]
     omega
-  have hsa : (sqLo + a0).toNat = sqLo.toNat + a0.toNat := by rw [BitVec.toNat_add]; omega
+  have hsa : (sqLo + a0).toNat = sqLo.toNat + a0.toNat := by
+    rw [BitVec.toNat_add]
+    omega
   obtain ⟨hadd, hc⟩ := u32_add_cond_spec (sqLo + a0) (t0 <<< 1)
   have ha0' : (sqHi + cond ((sqLo + a0 + (t0 <<< 1)).ult (t0 <<< 1)) 1#32 0#32).toNat =
       sqHi.toNat + (cond ((sqLo + a0 + (t0 <<< 1)).ult (t0 <<< 1)) 1#32 0#32).toNat := by
-    rw [BitVec.toNat_add]; omega
+    rw [BitVec.toNat_add]
+    omega
   rw [ha0']
   exact ⟨by omega, hsh.2⟩
 
@@ -485,7 +501,8 @@ private theorem sqc_cmac_helper_spec {subrBase retPc : BitVec 32} {d : MachineDa
   rw [h18]
   refine reloc_ret_step (off := 18) (sz := 2) hal hfit (by omega)
     (decodeAt_of_hws (hws := feSqrCompactHws) (off := 18) (by decide) (by decide)) ?_
-  have he := evalAluOps_sqcCmac d.regs; dsimp only at he
+  have he := evalAluOps_sqcCmac d.regs
+  dsimp only at he
   refine .done _ ⟨by rw [he.2.2.2.2.2.2.1, hra], rfl, he.1, he.2.1, he.2.2.1,
     he.2.2.2.1, he.2.2.2.2.1, he.2.2.2.2.2.1, he.2.2.2.2.2.2.2, ?_⟩
   rw [he.2.2.2.2.2.2.1, hra]
@@ -517,7 +534,8 @@ private theorem sqc_finOdd_helper_spec {subrBase retPc : BitVec 32} {d : Machine
   rw [h62]
   refine reloc_ret_step (off := 62) (sz := 2) hal hfit (by omega)
     (decodeAt_of_hws (hws := feSqrCompactHws) (off := 62) (by decide) (by decide)) ?_
-  have he := evalAluOps_sqcFinOdd d.regs; dsimp only at he
+  have he := evalAluOps_sqcFinOdd d.regs
+  dsimp only at he
   refine .done _ ⟨by rw [he.2.2.2.2.2.2.2.1, hra], rfl, he.1, he.2.1, he.2.2.1, he.2.2.2.1,
     he.2.2.2.2.1, he.2.2.2.2.2.1, he.2.2.2.2.2.2.1, he.2.2.2.2.2.2.2.2, ?_⟩
   rw [he.2.2.2.2.2.2.2.1, hra]
@@ -550,7 +568,8 @@ private theorem sqc_finEven_helper_spec {subrBase retPc : BitVec 32} {d : Machin
   rw [h86]
   refine reloc_ret_step (off := 86) (sz := 2) hal hfit (by omega)
     (decodeAt_of_hws (hws := feSqrCompactHws) (off := 86) (by decide) (by decide)) ?_
-  have he := evalAluOps_sqcFinEven d.regs; dsimp only at he
+  have he := evalAluOps_sqcFinEven d.regs
+  dsimp only at he
   refine .done _ ⟨by rw [he.2.2.2.2.2.2.2.1, hra], rfl, he.1, he.2.1, he.2.2.1, he.2.2.2.1,
     he.2.2.2.2.1, he.2.2.2.2.2.1, he.2.2.2.2.2.2.1, he.2.2.2.2.2.2.2.2, ?_⟩
   rw [he.2.2.2.2.2.2.2.1, hra]
@@ -721,7 +740,8 @@ private theorem evalWords32_set_take (frame : List (BitVec 32)) (k : Nat) (w : B
       evalWords32 (frame.take k) + 2 ^ (32 * k) * w.toNat := by
   have h1 : (frame.set k w).take (k + 1) = frame.take k ++ [w] := by
     apply List.ext_getElem
-    · simp; omega
+    · simp
+      omega
     · intro i hi1 _
       rw [List.getElem_take, List.getElem_set]
       by_cases hik : i = k
@@ -733,10 +753,13 @@ private theorem evalWords32_set_take (frame : List (BitVec 32)) (k : Nat) (w : B
         simp [hlen]
       · simp only [Ne.symm hik, ↓reduceIte]
         have hi2 : i < (frame.take k).length := by
-          simp only [List.length_take, List.length_set] at hi1 ⊢; omega
+          simp only [List.length_take, List.length_set] at hi1 ⊢
+          omega
         rw [List.getElem_append_left hi2, List.getElem_take]
   rw [h1, evalWords32_append]
-  have hlen : (frame.take k).length = k := by simp; omega
+  have hlen : (frame.take k).length = k := by
+    simp
+    omega
   rw [hlen]
   simp only [evalWords32, LimbGrind.evalRadix, List.map_cons, List.map_nil, Nat.mul_zero,
     Nat.add_zero]
@@ -757,7 +780,9 @@ private theorem sqrAccVal_shift (rf rf' : RegFile 32) (nLimbs : Nat)
   match nLimbs, h1, h3 with
   | 1, _, _ => simp [sqrAccVal]
   | 2, _, _ => simp [sqrAccVal, ht0]
-  | 3, _, _ => simp [sqrAccVal, ht0, ht1]; omega
+  | 3, _, _ =>
+    simp [sqrAccVal, ht0, ht1]
+    omega
 
 private theorem evalAluOps_append (rf : RegFile 32) (a b : List (Nat × Operation)) :
     evalAluOps rf (a ++ b) = evalAluOps (evalAluOps rf a) b := by
@@ -824,6 +849,85 @@ private theorem set_ra_operands {rf : RegFile 32} {x : Fe8} {v : BitVec 32}
    (RegFile.get_set_of_ne rf (by decide) v).trans h.2.2.2.2.2.2.1,
    (RegFile.get_set_of_ne rf (by decide) v).trans h.2.2.2.2.2.2.2⟩
 
+private theorem sqrInv_add_cross {x : Fe8} {sp : BitVec 32} {col n0 n1 maxS acc : Nat}
+    {rx ry : Reg} {rf0 rf1 : RegFile 32} {frame : List (BitVec 32)}
+    (hinv : SqrInv x sp col n0 maxS acc rf0 frame)
+    (hmaxNext : maxS + maxProd32 < 5 * 2 ^ 64)
+    (hops : SqrOperandsOk rf1 x) (hsp : rf1.get .sp = sp)
+    (ha0 : rf1.get .a0 = rf0.get .a0) (ha5 : rf1.get .a5 = rf0.get .a5)
+    (hacc : sqrAccVal rf1 n1 = sqrAccVal rf0 n0 + (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) :
+    SqrInv x sp col n1 (maxS + maxProd32)
+      (acc + 2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) * 2 ^ (32 * col)) rf1 frame := by
+  refine ⟨hops, hsp, hinv.hlen, hinv.hcol, by
+      rw [ha5]
+      exact hinv.ha5, by
+        rw [ha0]
+        exact hinv.ha0,
+    by
+      have := hinv.hmax
+      have := u32_mul_le (fe8RegVal x rx) (fe8RegVal x ry)
+      simp only [maxProd32]
+      omega, hmaxNext, ?_⟩
+  rw [hacc, ha0, ha5]
+  have hsum := hinv.hsum
+  have hreg : (rf0.get .a0).toNat + (if col % 2 = 1 then (rf0.get .a5).toNat else 0) +
+      2 * (sqrAccVal rf0 n0 + (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) =
+      ((rf0.get .a0).toNat + (if col % 2 = 1 then (rf0.get .a5).toNat else 0) +
+        2 * sqrAccVal rf0 n0) + 2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) := by omega
+  rw [hreg, Nat.mul_add, ← Nat.add_assoc, hsum, Nat.mul_comm (2 ^ (32 * col))]
+
+private theorem sqrInv_fin_odd {x : Fe8} {sp : BitVec 32} {col n0 n1 maxS acc extra : Nat}
+    {rf0 rf1 : RegFile 32} {frame : List (BitVec 32)} {outWord : BitVec 32}
+    (hinv : SqrInv x sp col n0 maxS acc rf0 frame)
+    (hodd : col % 2 = 1) (hcol15 : col < 15) (hmaxNext : (maxS + extra) / 2 ^ 32 < 5 * 2 ^ 64)
+    (hops : SqrOperandsOk rf1 x) (hsp : rf1.get .sp = sp)
+    (ha0Le : (rf1.get .a0).toNat ≤ 2)
+    (hstepMax : 2 ^ 32 * sqrAccVal rf1 n1 ≤ maxS + extra)
+    (hstepSum : outWord.toNat + 2 ^ 32 * ((rf1.get .a0).toNat + 2 * sqrAccVal rf1 n1) =
+      (rf0.get .a0).toNat + (rf0.get .a5).toNat + 2 * sqrAccVal rf0 n0 + 2 * extra) :
+    SqrInv x sp (col + 1) n1 ((maxS + extra) / 2 ^ 32) (acc + 2 * extra * 2 ^ (32 * col))
+      rf1 (frame.set col outWord) := by
+  have heven : (col + 1) % 2 = 0 := by omega
+  have hne1 : (col + 1) % 2 ≠ 1 := by omega
+  refine ⟨hops, hsp, by simp [hinv.hlen], by omega, by simp [hne1],
+    by
+      simp only [heven, ↓reduceIte]
+      exact ha0Le, by omega, hmaxNext, ?_⟩
+  rw [evalWords32_set_take frame col outWord (by
+      rw [hinv.hlen]
+      omega)]
+  simp only [hne1, ↓reduceIte, Nat.add_zero]
+  have hsum := hinv.hsum
+  simp only [hodd, ↓reduceIte] at hsum
+  rw [show 32 * (col + 1) = 32 * col + 32 by omega, Nat.pow_add, Nat.mul_assoc, Nat.add_assoc,
+    ← Nat.mul_add, hstepSum, Nat.mul_add, ← Nat.add_assoc, hsum, Nat.mul_comm (2 ^ (32 * col))]
+
+private theorem sqrInv_fin_even {x : Fe8} {sp : BitVec 32} {col n0 n1 maxS acc diag : Nat}
+    {rf0 rf1 : RegFile 32} {frame : List (BitVec 32)} {outWord : BitVec 32}
+    (hinv : SqrInv x sp col n0 maxS acc rf0 frame)
+    (heven : col % 2 = 0) (hcol15 : col < 15) (hmaxNext : maxS / 2 ^ 32 < 5 * 2 ^ 64)
+    (hops : SqrOperandsOk rf1 x) (hsp : rf1.get .sp = sp)
+    (ha5Le : (rf1.get .a5).toNat ≤ 1)
+    (hstepMax : 2 ^ 32 * sqrAccVal rf1 n1 ≤ maxS)
+    (hstepSum : outWord.toNat +
+        2 ^ 32 * ((rf1.get .a0).toNat + (rf1.get .a5).toNat + 2 * sqrAccVal rf1 n1) =
+      (rf0.get .a0).toNat + 2 * sqrAccVal rf0 n0 + diag) :
+    SqrInv x sp (col + 1) n1 (maxS / 2 ^ 32) (acc + diag * 2 ^ (32 * col))
+      rf1 (frame.set col outWord) := by
+  have hodd : (col + 1) % 2 = 1 := by omega
+  have hne0 : (col + 1) % 2 ≠ 0 := by omega
+  have hne1 : col % 2 ≠ 1 := by omega
+  refine ⟨hops, hsp, by simp [hinv.hlen], by omega, by simp [hodd, ha5Le], by simp [hne0],
+    by omega, hmaxNext, ?_⟩
+  rw [evalWords32_set_take frame col outWord (by
+      rw [hinv.hlen]
+      omega)]
+  simp only [hodd, ↓reduceIte]
+  have hsum := hinv.hsum
+  simp only [hne1, ↓reduceIte, Nat.add_zero] at hsum
+  rw [show 32 * (col + 1) = 32 * col + 32 by omega, Nat.pow_add, Nat.mul_assoc, Nat.add_assoc,
+    ← Nat.mul_add, hstepSum, Nat.mul_add, ← Nat.add_assoc, hsum, Nat.mul_comm (2 ^ (32 * col))]
+
 private theorem sqrCmd_cm1 {subrBase sp : BitVec 32} {x : Fe8} {col off maxS acc : Nat}
     {rx ry : Reg} {d : MachineData 32} {frame : List (BitVec 32)}
     {R : Mem 32 → Prop} {tr : LeakTrace 32}
@@ -850,23 +954,12 @@ private theorem sqrCmd_cm1 {subrBase sp : BitVec 32} {x : Fe8} {col off maxS acc
      (4, .SLTU .a3 .t0 .a3), (2, .ADD .a4 .a4 .a3), (2, .ADD .t1 .t1 .a4),
      (4, .SLTU .t2 .t1 .a4)]
   refine reloc_aluBlock_step ops hal hfit (decodeAluBlock_of_hws hoffEv halu) ?_
-  have h24 : off + blockByteSize ops = off + 24 := rfl
-  rw [h24]
+  rw [show off + blockByteSize ops = off + 24 from rfl]
   have hmul := u32_mul_exact (fe8RegVal x rx) (fe8RegVal x ry)
-  have hhiLe := u32_mul_hi_le (fe8RegVal x rx) (fe8RegVal x ry)
-  have hleP := u32_mul_le (fe8RegVal x rx) (fe8RegVal x ry)
   have hcm := cmac_arith (d.regs.get .t0) (d.regs.get .t1) 0#32
-    (fe8RegVal x rx * fe8RegVal x ry) (rvMulhu (fe8RegVal x rx) (fe8RegVal x ry)) hhiLe (by decide)
-  let lo := fe8RegVal x rx * fe8RegVal x ry
-  let hi := rvMulhu (fe8RegVal x rx) (fe8RegVal x ry)
-  let t0' := d.regs.get .t0 + lo
-  let hi' := hi + cond (t0'.ult lo) 1#32 0#32
-  let t1' := d.regs.get .t1 + hi'
-  let t2' := cond (t1'.ult hi') 1#32 0#32
+    (fe8RegVal x rx * fe8RegVal x ry) (rvMulhu (fe8RegVal x rx) (fe8RegVal x ry))
+    (u32_mul_hi_le _ _) (by decide)
   have hmp := eval_mulPair hinv.ops hrx hry
-  have hsplit : ops = [(4, .MUL .a3 rx ry), (4, .MULHU .a4 rx ry)] ++
-      [(4, .ADD .t0 .t0 .a3), (4, .SLTU .a3 .t0 .a3), (2, .ADD .a4 .a4 .a3),
-       (2, .ADD .t1 .t1 .a4), (4, .SLTU .t2 .t1 .a4)] := rfl
   have htail : ∀ rf1 : RegFile 32,
       let rf2 := evalAluOps rf1
         [(4, .ADD .t0 .t0 .a3), (4, .SLTU .a3 .t0 .a3), (2, .ADD .a4 .a4 .a3),
@@ -877,43 +970,25 @@ private theorem sqrCmd_cm1 {subrBase sp : BitVec 32} {x : Fe8} {col off maxS acc
       rf2.get .t0 = s0 ∧ rf2.get .t1 = s1 ∧ rf2.get .t2 = cond (s1.ult sh) 1#32 0#32 ∧
       rf2.get .a0 = rf1.get .a0 ∧ rf2.get .a5 = rf1.get .a5 ∧
       rf2.get .sp = rf1.get .sp ∧ (∀ y, SqrOperandsOk rf1 y → SqrOperandsOk rf2 y) := by
-    intro rf1; cases rf1
+    intro rf1
+    cases rf1
     dsimp only [evalAluOps, evalAluOp32, RegFile.get, RegFile.set, SqrOperandsOk]
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => h⟩
   have hrf := htail (evalAluOps d.regs [(4, .MUL .a3 rx ry), (4, .MULHU .a4 rx ry)])
-  rw [← evalAluOps_append, ← hsplit] at hrf
+  rw [← evalAluOps_append, show [(4, .MUL .a3 rx ry), (4, .MULHU .a4 rx ry)] ++
+    [(4, .ADD .t0 .t0 .a3), (4, .SLTU .a3 .t0 .a3), (2, .ADD .a4 .a4 .a3),
+     (2, .ADD .t1 .t1 .a4), (4, .SLTU .t2 .t1 .a4)] = ops from rfl] at hrf
   rw [hmp.1, hmp.2.1, hmp.2.2.1, hmp.2.2.2.1, hmp.2.2.2.2.2.1, hmp.2.2.2.2.2.2.1,
     hmp.2.2.2.2.2.2.2.1] at hrf
+  dsimp only at hcm
+  rw [BitVec.zero_add] at hcm
+  refine .done _ ⟨rfl, ⟨frame, hinv.hlen, rfl, hmem,
+    sqrInv_add_cross hinv hmaxNext (hrf.2.2.2.2.2.2 x hmp.2.2.2.2.2.2.2.2)
+      (hrf.2.2.2.2.2.1.trans hinv.hsp) hrf.2.2.2.1 hrf.2.2.2.2.1 ?_⟩, rfl⟩
+  simp only [sqrAccVal]
+  rw [hrf.1, hrf.2.1, hrf.2.2.1]
   have h0 : (0#32 : BitVec 32).toNat = 0 := rfl
-  change t0'.toNat + 2 ^ 32 * t1'.toNat + 2 ^ 64 * (0#32 + t2').toNat = _ at hcm
-  rw [BitVec.zero_add, h0, Nat.mul_zero, Nat.add_zero] at hcm
-  have hm : (d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat ≤ maxS := hinv.hmax
-  have hcmP : t0'.toNat + 2 ^ 32 * t1'.toNat + 2 ^ 64 * t2'.toNat =
-      (d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-        (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat := by
-    omega
-  refine .done _ ⟨rfl, ⟨frame, hinv.hlen, rfl, hmem, ?_⟩, rfl⟩
-  refine ⟨hrf.2.2.2.2.2.2 x hmp.2.2.2.2.2.2.2.2, hrf.2.2.2.2.2.1.trans hinv.hsp, hinv.hlen,
-    hinv.hcol, by rw [hrf.2.2.2.2.1]; exact hinv.ha5, by rw [hrf.2.2.2.1]; exact hinv.ha0,
-    ?_, hmaxNext, ?_⟩
-  · simp only [sqrAccVal, maxProd32]
-    rw [hrf.1, hrf.2.1, hrf.2.2.1, hcmP]; omega
-  · simp only [sqrAccVal, sqrCmdTerm]
-    rw [hrf.1, hrf.2.1, hrf.2.2.1, hrf.2.2.2.1, hrf.2.2.2.2.1, hcmP]
-    have hsum : evalWords32 (frame.take col) +
-        2 ^ (32 * col) * ((d.regs.get .a0).toNat +
-          (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-          2 * ((d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat)) = acc := hinv.hsum
-    have hreg : (d.regs.get .a0).toNat + (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-        2 * ((d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-          (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) =
-        ((d.regs.get .a0).toNat + (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-          2 * ((d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat)) +
-        2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) := by omega
-    have hpow : 2 ^ (32 * col) * (2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat)) =
-        2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) * 2 ^ (32 * col) :=
-      Nat.mul_comm _ _
-    rw [hreg, Nat.mul_add, ← Nat.add_assoc, hsum, hpow]
+  omega
 
 private theorem sqrCmd_noc2 {subrBase sp : BitVec 32} {x : Fe8} {col off maxS acc : Nat}
     {rx ry : Reg} {d : MachineData 32} {frame : List (BitVec 32)}
@@ -940,22 +1015,13 @@ private theorem sqrCmd_noc2 {subrBase sp : BitVec 32} {x : Fe8} {col off maxS ac
     [(4, .MUL .a3 rx ry), (4, .MULHU .a4 rx ry), (4, .ADD .t0 .t0 .a3),
      (4, .SLTU .a3 .t0 .a3), (2, .ADD .a4 .a4 .a3), (2, .ADD .t1 .t1 .a4)]
   refine reloc_aluBlock_step ops hal hfit (decodeAluBlock_of_hws hoffEv halu) ?_
-  have h20 : off + blockByteSize ops = off + 20 := rfl
-  rw [h20]
+  rw [show off + blockByteSize ops = off + 20 from rfl]
   have hmul := u32_mul_exact (fe8RegVal x rx) (fe8RegVal x ry)
-  have hhiLe := u32_mul_hi_le (fe8RegVal x rx) (fe8RegVal x ry)
   have hleP := u32_mul_le (fe8RegVal x rx) (fe8RegVal x ry)
-  let lo := fe8RegVal x rx * fe8RegVal x ry
-  let hi := rvMulhu (fe8RegVal x rx) (fe8RegVal x ry)
-  let t0' := d.regs.get .t0 + lo
-  let hi' := hi + cond (t0'.ult lo) 1#32 0#32
-  let t1' := d.regs.get .t1 + hi'
-  let t2' := cond (t1'.ult hi') 1#32 0#32
-  have hcm := cmac_arith (d.regs.get .t0) (d.regs.get .t1) 0#32 lo hi hhiLe (by decide)
+  have hcm := cmac_arith (d.regs.get .t0) (d.regs.get .t1) 0#32
+    (fe8RegVal x rx * fe8RegVal x ry) (rvMulhu (fe8RegVal x rx) (fe8RegVal x ry))
+    (u32_mul_hi_le _ _) (by decide)
   have hmp := eval_mulPair hinv.ops hrx hry
-  have hsplit : ops = [(4, .MUL .a3 rx ry), (4, .MULHU .a4 rx ry)] ++
-      [(4, .ADD .t0 .t0 .a3), (4, .SLTU .a3 .t0 .a3), (2, .ADD .a4 .a4 .a3),
-       (2, .ADD .t1 .t1 .a4)] := rfl
   have htail : ∀ rf1 : RegFile 32,
       let rf2 := evalAluOps rf1
         [(4, .ADD .t0 .t0 .a3), (4, .SLTU .a3 .t0 .a3), (2, .ADD .a4 .a4 .a3),
@@ -965,47 +1031,27 @@ private theorem sqrCmd_noc2 {subrBase sp : BitVec 32} {x : Fe8} {col off maxS ac
       rf2.get .t0 = s0 ∧ rf2.get .t1 = rf1.get .t1 + sh ∧
       rf2.get .a0 = rf1.get .a0 ∧ rf2.get .a5 = rf1.get .a5 ∧
       rf2.get .sp = rf1.get .sp ∧ (∀ y, SqrOperandsOk rf1 y → SqrOperandsOk rf2 y) := by
-    intro rf1; cases rf1
+    intro rf1
+    cases rf1
     dsimp only [evalAluOps, evalAluOp32, RegFile.get, RegFile.set, SqrOperandsOk]
     exact ⟨rfl, rfl, rfl, rfl, rfl, fun _ h => h⟩
   have hrf := htail (evalAluOps d.regs [(4, .MUL .a3 rx ry), (4, .MULHU .a4 rx ry)])
-  rw [← evalAluOps_append, ← hsplit] at hrf
+  rw [← evalAluOps_append, show [(4, .MUL .a3 rx ry), (4, .MULHU .a4 rx ry)] ++
+    [(4, .ADD .t0 .t0 .a3), (4, .SLTU .a3 .t0 .a3), (2, .ADD .a4 .a4 .a3),
+     (2, .ADD .t1 .t1 .a4)] = ops from rfl] at hrf
   rw [hmp.1, hmp.2.1, hmp.2.2.1, hmp.2.2.2.1, hmp.2.2.2.2.2.1, hmp.2.2.2.2.2.2.1,
     hmp.2.2.2.2.2.2.2.1] at hrf
+  dsimp only at hcm
+  rw [BitVec.zero_add] at hcm
+  refine .done _ ⟨rfl, ⟨frame, hinv.hlen, rfl, hmem,
+    sqrInv_add_cross hinv hmaxNext (hrf.2.2.2.2.2 x hmp.2.2.2.2.2.2.2.2)
+      (hrf.2.2.2.2.1.trans hinv.hsp) hrf.2.2.1 hrf.2.2.2.1 ?_⟩, rfl⟩
+  simp only [sqrAccVal]
+  rw [hrf.1, hrf.2.1]
+  have hm := hinv.hmax
+  simp only [sqrAccVal, maxProd32] at hm hlt64
   have h0 : (0#32 : BitVec 32).toNat = 0 := rfl
-  change t0'.toNat + 2 ^ 32 * t1'.toNat + 2 ^ 64 * (0#32 + t2').toNat = _ at hcm
-  rw [BitVec.zero_add, h0, Nat.mul_zero, Nat.add_zero] at hcm
-  have hm : (d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat ≤ maxS := hinv.hmax
-  have hcmP : t0'.toNat + 2 ^ 32 * t1'.toNat + 2 ^ 64 * t2'.toNat =
-      (d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-        (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat := by
-    dsimp only [lo, hi] at hcm; omega
-  have hcm' : t0'.toNat + 2 ^ 32 * t1'.toNat =
-      (d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-        (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat := by
-    have ht2z : t2'.toNat = 0 := by dsimp only [maxProd32] at hlt64; omega
-    omega
-  refine .done _ ⟨rfl, ⟨frame, hinv.hlen, rfl, hmem, ?_⟩, rfl⟩
-  refine ⟨hrf.2.2.2.2.2 x hmp.2.2.2.2.2.2.2.2, hrf.2.2.2.2.1.trans hinv.hsp, hinv.hlen, hinv.hcol,
-    by rw [hrf.2.2.2.1]; exact hinv.ha5, by rw [hrf.2.2.1]; exact hinv.ha0, ?_, hmaxNext, ?_⟩
-  · simp only [sqrAccVal, maxProd32]
-    rw [hrf.1, hrf.2.1, hcm']; omega
-  · simp only [sqrAccVal, sqrCmdTerm]
-    rw [hrf.1, hrf.2.1, hrf.2.2.1, hrf.2.2.2.1, hcm']
-    have hsum : evalWords32 (frame.take col) +
-        2 ^ (32 * col) * ((d.regs.get .a0).toNat +
-          (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-          2 * ((d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat)) = acc := hinv.hsum
-    have hreg : (d.regs.get .a0).toNat + (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-        2 * ((d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-          (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) =
-        ((d.regs.get .a0).toNat + (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-          2 * ((d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat)) +
-        2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) := by omega
-    have hpow : 2 ^ (32 * col) * (2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat)) =
-        2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) * 2 ^ (32 * col) :=
-      Nat.mul_comm _ _
-    rw [hreg, Nat.mul_add, ← Nat.add_assoc, hsum, hpow]
+  omega
 
 private theorem sqrCmd_c1z {subrBase sp : BitVec 32} {x : Fe8} {col off maxS acc : Nat}
     {rx ry : Reg} {d : MachineData 32} {frame : List (BitVec 32)}
@@ -1031,81 +1077,56 @@ private theorem sqrCmd_c1z {subrBase sp : BitVec 32} {x : Fe8} {col off maxS acc
     [(4, .MUL .a3 rx ry), (4, .MULHU .t1 rx ry), (4, .ADD .t0 .t0 .a3),
      (4, .SLTU .a3 .t0 .a3), (4, .ADD .t1 .t1 .a3)]
   refine reloc_aluBlock_step ops hal hfit (decodeAluBlock_of_hws hoffEv halu) ?_
-  have h20 : off + blockByteSize ops = off + 20 := rfl
-  rw [h20]
+  rw [show off + blockByteSize ops = off + 20 from rfl]
   have hmul := u32_mul_exact (fe8RegVal x rx) (fe8RegVal x ry)
   have hhiLe := u32_mul_hi_le (fe8RegVal x rx) (fe8RegVal x ry)
-  have hleP := u32_mul_le (fe8RegVal x rx) (fe8RegVal x ry)
-  let lo := fe8RegVal x rx * fe8RegVal x ry
-  let hi := rvMulhu (fe8RegVal x rx) (fe8RegVal x ry)
-  let t0' := d.regs.get .t0 + lo
-  let t1' := hi + cond (t0'.ult lo) 1#32 0#32
   have hrxE := fe8RegVal_eq hinv.ops hrx
   have hryE := fe8RegVal_eq hinv.ops hry
   have hrxA3 : Reg.a3 ≠ rx := (isFe8OpReg_ne_scratch hrx (Or.inl rfl)).symm
   have hryA3 : Reg.a3 ≠ ry := (isFe8OpReg_ne_scratch hry (Or.inl rfl)).symm
   have hmp1 :
       let rf1 := evalAluOps d.regs [(4, .MUL .a3 rx ry), (4, .MULHU .t1 rx ry)]
-      rf1.get .a3 = lo ∧ rf1.get .t1 = hi ∧ rf1.get .t0 = d.regs.get .t0 ∧
-      rf1.get .a0 = d.regs.get .a0 ∧ rf1.get .a5 = d.regs.get .a5 ∧
-      rf1.get .sp = d.regs.get .sp ∧ SqrOperandsOk rf1 x := by
-    have h1 := sqrOperands_set_scratch hinv.ops (rd := .a3) (v := d.regs.get rx * d.regs.get ry)
-      (Or.inl rfl)
-    dsimp only [evalAluOps, evalAluOp32, lo, hi]
+      rf1.get .a3 = fe8RegVal x rx * fe8RegVal x ry ∧
+      rf1.get .t1 = rvMulhu (fe8RegVal x rx) (fe8RegVal x ry) ∧
+      rf1.get .t0 = d.regs.get .t0 ∧ rf1.get .a0 = d.regs.get .a0 ∧
+      rf1.get .a5 = d.regs.get .a5 ∧ rf1.get .sp = d.regs.get .sp ∧ SqrOperandsOk rf1 x := by
+    have h1 := sqrOperands_set_scratch hinv.ops (rd := .a3) (v :=
+      d.regs.get rx * d.regs.get ry) (Or.inl rfl)
+    dsimp only [evalAluOps, evalAluOp32]
     exact ⟨by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide), hrxE,
       hryE],
       by rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ hrxA3,
-          RegFile.get_set_of_ne _ hryA3, hrxE, hryE],
+        RegFile.get_set_of_ne _ hryA3, hrxE, hryE],
       by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)],
       by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)],
       by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)],
       by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide)],
       sqrOperands_set_scratch h1 (Or.inr (Or.inr (Or.inr (Or.inl rfl))))⟩
-  have hsplit : ops = [(4, .MUL .a3 rx ry), (4, .MULHU .t1 rx ry)] ++
-      [(4, .ADD .t0 .t0 .a3), (4, .SLTU .a3 .t0 .a3), (4, .ADD .t1 .t1 .a3)] := rfl
   have htail : ∀ rf1 : RegFile 32,
-      let rf2 := evalAluOps rf1
-        [(4, .ADD .t0 .t0 .a3), (4, .SLTU .a3 .t0 .a3), (4, .ADD .t1 .t1 .a3)]
+      let rf2 := evalAluOps rf1 [(4, .ADD .t0 .t0 .a3), (4, .SLTU .a3 .t0 .a3), (4,
+        .ADD .t1 .t1 .a3)]
       let s0 := rf1.get .t0 + rf1.get .a3
       rf2.get .t0 = s0 ∧ rf2.get .t1 = rf1.get .t1 + cond (s0.ult (rf1.get .a3)) 1#32 0#32 ∧
       rf2.get .a0 = rf1.get .a0 ∧ rf2.get .a5 = rf1.get .a5 ∧
       rf2.get .sp = rf1.get .sp ∧ (∀ y, SqrOperandsOk rf1 y → SqrOperandsOk rf2 y) := by
-    intro rf1; cases rf1
+    intro rf1
+    cases rf1
     dsimp only [evalAluOps, evalAluOp32, RegFile.get, RegFile.set, SqrOperandsOk]
     exact ⟨rfl, rfl, rfl, rfl, rfl, fun _ h => h⟩
   have hrf := htail (evalAluOps d.regs [(4, .MUL .a3 rx ry), (4, .MULHU .t1 rx ry)])
-  rw [← evalAluOps_append, ← hsplit] at hrf
+  rw [← evalAluOps_append, show [(4, .MUL .a3 rx ry), (4, .MULHU .t1 rx ry)] ++
+    [(4, .ADD .t0 .t0 .a3), (4, .SLTU .a3 .t0 .a3), (4, .ADD .t1 .t1 .a3)] = ops from rfl] at hrf
   rw [hmp1.1, hmp1.2.1, hmp1.2.2.1, hmp1.2.2.2.1, hmp1.2.2.2.2.1, hmp1.2.2.2.2.2.1] at hrf
-  obtain ⟨hadd, hc0⟩ := u32_add_cond_spec (d.regs.get .t0) lo
-  have ht1' : t1'.toNat = hi.toNat + (cond ((d.regs.get .t0 + lo).ult lo) 1#32 0#32).toNat := by
-    dsimp only [t1', t0', hi]; rw [BitVec.toNat_add]; omega
-  have hcm' : t0'.toNat + 2 ^ 32 * t1'.toNat =
-      (d.regs.get .t0).toNat + (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat := by
-    have hlo : (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat = lo.toNat + 2 ^ 32 * hi.toNat :=
-      hmul
-    change (d.regs.get .t0 + lo).toNat + 2 ^ 32 * t1'.toNat = _
-    omega
-  refine .done _ ⟨rfl, ⟨frame, hinv.hlen, rfl, hmem, ?_⟩, rfl⟩
-  refine ⟨hrf.2.2.2.2.2 x hmp1.2.2.2.2.2.2, hrf.2.2.2.2.1.trans hinv.hsp, hinv.hlen, hinv.hcol,
-    by rw [hrf.2.2.2.1]; exact hinv.ha5, by rw [hrf.2.2.1]; exact hinv.ha0, ?_, hmaxNext, ?_⟩
-  · simp only [sqrAccVal, maxProd32]
-    rw [hrf.1, hrf.2.1, hcm']
-    have hm : (d.regs.get .t0).toNat ≤ maxS := hinv.hmax; omega
-  · simp only [sqrAccVal, sqrCmdTerm]
-    rw [hrf.1, hrf.2.1, hrf.2.2.1, hrf.2.2.2.1, hcm']
-    have hsum : evalWords32 (frame.take col) +
-        2 ^ (32 * col) * ((d.regs.get .a0).toNat +
-          (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-          2 * (d.regs.get .t0).toNat) = acc := hinv.hsum
-    have hreg : (d.regs.get .a0).toNat + (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-        2 * ((d.regs.get .t0).toNat + (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) =
-        ((d.regs.get .a0).toNat + (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-          2 * (d.regs.get .t0).toNat) +
-        2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) := by omega
-    have hpow : 2 ^ (32 * col) * (2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat)) =
-        2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) * 2 ^ (32 * col) :=
-      Nat.mul_comm _ _
-    rw [hreg, Nat.mul_add, ← Nat.add_assoc, hsum, hpow]
+  obtain ⟨hadd, hc0⟩ := u32_add_cond_spec (d.regs.get .t0) (fe8RegVal x rx * fe8RegVal x ry)
+  refine .done _ ⟨rfl, ⟨frame, hinv.hlen, rfl, hmem,
+    sqrInv_add_cross hinv hmaxNext (hrf.2.2.2.2.2 x hmp1.2.2.2.2.2.2)
+      (hrf.2.2.2.2.1.trans hinv.hsp) hrf.2.2.1 hrf.2.2.2.1 ?_⟩, rfl⟩
+  have ht1 := BitVec.toNat_add (rvMulhu (fe8RegVal x rx) (fe8RegVal x ry))
+    (cond ((d.regs.get .t0 + fe8RegVal x rx * fe8RegVal x ry).ult
+      (fe8RegVal x rx * fe8RegVal x ry)) 1#32 0#32)
+  simp only [sqrAccVal]
+  rw [hrf.1, hrf.2.1]
+  omega
 
 private theorem sqrCmd_oc {subrBase sp : BitVec 32} {x : Fe8} {col off maxS acc : Nat}
     {rx ry : Reg} {d : MachineData 32} {frame : List (BitVec 32)}
@@ -1131,33 +1152,37 @@ private theorem sqrCmd_oc {subrBase sp : BitVec 32} {x : Fe8} {col off maxS acc 
   have hsz := feSqrCompactSubr_size
   let ops : List (Nat × Operation) := [(4, .MUL .a3 rx ry), (4, .MULHU .a4 rx ry)]
   refine reloc_aluBlock_step ops hal hfit (decodeAluBlock_of_hws hoffEv halu) ?_
-  have h8 : off + blockByteSize ops = off + 8 := rfl
-  rw [h8]
+  rw [show off + blockByteSize ops = off + 8 from rfl]
   have hmp := eval_mulPair hinv.ops hrx hry
   have hd : (-(Int64.ofNat (off + 8))).toInt = -((off + 8 : Nat) : Int) := by
-    have := jal_i64_delta (off + 8) 0 (by omega) (by decide)
-    simpa using this
+    simpa using jal_i64_delta (off + 8) 0 (by omega) (by decide)
   refine reloc_jal_step (off := off + 8) (sz := 4) (rd := .ra) (delta := -(Int64.ofNat (off + 8)))
-    hal hfit (by omega) (decodeAt_of_hws (by omega) hjal) (by rw [hd]; omega)
-    (by rw [hd]; omega) (by rw [hd]; omega) ?_
-  have h0pc : (((off + 8 : Nat) : Int) + (-(Int64.ofNat (off + 8))).toInt).toNat = 0 := by
-    rw [hd]; omega
-  rw [h0pc, show off + 8 + 4 = off + 12 by omega]
+    hal hfit (by omega) (decodeAt_of_hws (by omega) hjal) (by
+        rw [hd]
+        omega)
+    (by
+        rw [hd]
+        omega) (by
+            rw [hd]
+            omega) ?_
+  rw [show (((off + 8 : Nat) : Int) + (-(Int64.ofNat (off + 8))).toInt).toNat = 0 by
+      rw [hd]
+      omega,
+    show off + 8 + 4 = off + 12 by omega]
   have hra : ((evalAluOps d.regs ops).set .ra (subrBase + BitVec.ofNat 32 (off + 12))).get .ra =
       subrBase + BitVec.ofNat 32 (off + 12) := RegFile.get_set_same _ (by decide) _
   refine eventually_trans _ _ _ _ (sqc_cmac_helper_spec hal hfit hra) ?_
   rintro ⟨⟨d1, pc1⟩, tr1⟩ ⟨hpc1, hdm1, ht01, ht11, ht21, ha01, ha51, hsp1, hops1, hlk1⟩
   dsimp only at hpc1 hdm1 ht01 ht11 ht21 ha01 ha51 hsp1 hops1 hlk1
-  have hpc1' : pc1 = pcAt subrBase (off + 12) := hpc1.trans (pcAt_of_ret hal (by omega))
   have hmul := u32_mul_exact (fe8RegVal x rx) (fe8RegVal x ry)
-  have hhiLe := u32_mul_hi_le (fe8RegVal x rx) (fe8RegVal x ry)
-  have hleP := u32_mul_le (fe8RegVal x rx) (fe8RegVal x ry)
   have ht2Le : (d.regs.get .t2).toNat ≤ 4 := by
-    have hm : (d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-        2 ^ 64 * (d.regs.get .t2).toNat ≤ maxS := hinv.hmax
-    have hb := hinv.hmaxB; omega
+    have hm := hinv.hmax
+    have hb := hinv.hmaxB
+    simp only [sqrAccVal] at hm
+    omega
   have hcm := cmac_arith (d.regs.get .t0) (d.regs.get .t1) (d.regs.get .t2)
-    (fe8RegVal x rx * fe8RegVal x ry) (rvMulhu (fe8RegVal x rx) (fe8RegVal x ry)) hhiLe ht2Le
+    (fe8RegVal x rx * fe8RegVal x ry) (rvMulhu (fe8RegVal x rx) (fe8RegVal x ry))
+    (u32_mul_hi_le _ _) ht2Le
   have hget : ∀ r, r ≠ .ra →
       ((evalAluOps d.regs ops).set .ra (subrBase + BitVec.ofNat 32 (off + 12))).get r =
         (evalAluOps d.regs ops).get r := fun r hr => RegFile.get_set_of_ne _ hr.symm _
@@ -1165,38 +1190,16 @@ private theorem sqrCmd_oc {subrBase sp : BitVec 32} {x : Fe8} {col off maxS acc 
     hget .t1 (by decide), hget .t2 (by decide), hget .a0 (by decide), hget .a5 (by decide),
     hget .sp (by decide), ops, hmp.1, hmp.2.1, hmp.2.2.1, hmp.2.2.2.1, hmp.2.2.2.2.1,
     hmp.2.2.2.2.2.1, hmp.2.2.2.2.2.2.1, hmp.2.2.2.2.2.2.2.1] at ht01 ht11 ht21 ha01 ha51 hsp1
-  have hcmEq : (d1.regs.get .t0).toNat + 2 ^ 32 * (d1.regs.get .t1).toNat +
-      2 ^ 64 * (d1.regs.get .t2).toNat =
-      (d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-        2 ^ 64 * (d.regs.get .t2).toNat + (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat := by
-    rw [ht01, ht11, ht21]; dsimp only at hcm; omega
-  refine .done _ ⟨hpc1', ⟨frame, hinv.hlen, rfl, hdm1 ▸ hmem, ?_⟩, ?_⟩
-  · refine ⟨hops1 x (set_ra_operands hmp.2.2.2.2.2.2.2.2), hsp1.trans hinv.hsp, hinv.hlen,
-      hinv.hcol, by rw [ha51]; exact hinv.ha5, by rw [ha01]; exact hinv.ha0, ?_, hmaxNext, ?_⟩
-    · simp only [sqrAccVal, maxProd32]
-      have hm : (d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-          2 ^ 64 * (d.regs.get .t2).toNat ≤ maxS := hinv.hmax
-      omega
-    · simp only [sqrAccVal, sqrCmdTerm]
-      rw [hcmEq, ha01, ha51]
-      have hsum : evalWords32 (frame.take col) +
-          2 ^ (32 * col) * ((d.regs.get .a0).toNat +
-            (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-            2 * ((d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-              2 ^ 64 * (d.regs.get .t2).toNat)) = acc := hinv.hsum
-      have hreg : (d.regs.get .a0).toNat + (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-          2 * ((d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-            2 ^ 64 * (d.regs.get .t2).toNat + (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) =
-          ((d.regs.get .a0).toNat + (if col % 2 = 1 then (d.regs.get .a5).toNat else 0) +
-            2 * ((d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-              2 ^ 64 * (d.regs.get .t2).toNat)) +
-          2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) := by omega
-      have hpow : 2 ^ (32 * col) * (2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat)) =
-          2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) * 2 ^ (32 * col) :=
-        Nat.mul_comm _ _
-      rw [hreg, Nat.mul_add, ← Nat.add_assoc, hsum, hpow]
-  · rw [hlk1, pcAt_and_not1 hal (by omega)]
-    simp only [sqrCmdLeak, ops, List.append_assoc, List.cons_append, List.nil_append]
+  refine .done _ ⟨hpc1.trans (pcAt_of_ret hal (by omega)),
+    ⟨frame, hinv.hlen, rfl, hdm1 ▸ hmem,
+      sqrInv_add_cross hinv hmaxNext (hops1 x (set_ra_operands hmp.2.2.2.2.2.2.2.2))
+        (hsp1.trans hinv.hsp) ha01 ha51 (by
+            simp only [sqrAccVal]
+            rw [ht01, ht11, ht21]
+            dsimp only at hcm
+            omega)⟩,
+    by rw [hlk1, pcAt_and_not1 hal (by omega)]
+       simp only [sqrCmdLeak, ops, List.append_assoc, List.cons_append, List.nil_append]⟩
 
 private theorem sqrCmd_ofo {subrBase sp : BitVec 32} {x : Fe8} {col off nLimbs maxS acc : Nat}
     {d : MachineData 32} {frame : List (BitVec 32)} {R : Mem 32 → Prop} {tr : LeakTrace 32}
@@ -1223,11 +1226,17 @@ private theorem sqrCmd_ofo {subrBase sp : BitVec 32} {x : Fe8} {col off nLimbs m
   have hd := jal_i64_delta off 40 (by omega) (by decide)
   refine reloc_jal_step (off := off) (sz := 2) (rd := .ra)
     (delta := Int64.ofNat 40 - Int64.ofNat off)
-    hal hfit (by omega) (decodeAt_of_hws hoffEv hjal) (by rw [hd]; omega)
-    (by rw [hd]; omega) (by rw [hd]; omega) ?_
-  have h40 : ((off : Int) + (Int64.ofNat 40 - Int64.ofNat off).toInt).toNat = 40 := by
-    rw [hd]; omega
-  rw [h40]
+    hal hfit (by omega) (decodeAt_of_hws hoffEv hjal) (by
+        rw [hd]
+        omega)
+    (by
+        rw [hd]
+        omega) (by
+            rw [hd]
+            omega) ?_
+  rw [show ((off : Int) + (Int64.ofNat 40 - Int64.ofNat off).toInt).toNat = 40 by
+      rw [hd]
+      omega]
   have hra : (d.regs.set .ra (subrBase + BitVec.ofNat 32 (off + 2))).get .ra =
       subrBase + BitVec.ofNat 32 (off + 2) := RegFile.get_set_same _ (by decide) _
   refine eventually_trans _ _ _ _ (sqc_finOdd_helper_spec hal hfit hra) ?_
@@ -1242,43 +1251,31 @@ private theorem sqrCmd_ofo {subrBase sp : BitVec 32} {x : Fe8} {col off nLimbs m
     hget .a0 (by decide), hget .a5 (by decide),
       hget .sp (by decide)] at ha31 ha01 ht01 ht11 ht21 ha51 hsp1
   refine sw_wordsAt_step (off := off + 2) (sz := 2) (idx := col) (rs2 := .a3)
-    hal hfit (by omega) (by rw [hinv.hlen]; omega) hspAl (hsp1.trans hinv.hsp)
+    hal hfit (by omega) (by
+        rw [hinv.hlen]
+        omega) hspAl (hsp1.trans hinv.hsp)
     (decodeAt_of_hws (by omega) hsw) (hdm1 ▸ hmem) fun dm' hdm' => ?_
-  have h4 : off + 2 + 2 = off + 4 := by omega
-  rw [h4]
-  have ha5Le : (d.regs.get .a5).toNat ≤ 1 := by have := hinv.ha5; simp [hodd] at this; exact this
-  obtain ⟨hfo, ha0Le⟩ := finOdd_arith (d.regs.get .t0) (d.regs.get .a0) (d.regs.get .a5) ha5Le
+  rw [show off + 2 + 2 = off + 4 by omega]
+  obtain ⟨hfo, ha0Le⟩ := finOdd_arith (d.regs.get .t0) (d.regs.get .a0) (d.regs.get .a5)
+    (by
+        have := hinv.ha5
+        simp [hodd] at this
+        exact this)
   have hsh := sqrAccVal_shift d.regs d1.regs nLimbs hn1 hn3 ht01 ht11
+  have hSqr : SqrInv x sp (col + 1) (nLimbs - 1) (maxS / 2 ^ 32) (acc + 0)
+      d1.regs (frame.set col (d1.regs.get .a3)) := by
+    simpa using sqrInv_fin_odd (extra := 0) (rf1 := d1.regs) (outWord := d1.regs.get .a3)
+      hinv hodd hcol15 (by simpa using hmaxNext)
+      (hops1 x (set_ra_operands hinv.ops)) (hsp1.trans hinv.hsp) (ha01 ▸ ha0Le)
+      (by
+          have := hinv.hmax
+          omega) (by
+              rw [ha31, ha01]
+              omega)
   refine .done _ ⟨rfl, ⟨frame.set col (d1.regs.get .a3), by simp [hinv.hlen],
-    drop15_set_lt frame col _ hcol15, hdm', ?_⟩, ?_⟩
-  · have heven : (col + 1) % 2 = 0 := by omega
-    have hne1 : (col + 1) % 2 ≠ 1 := by omega
-    refine ⟨hops1 x (set_ra_operands hinv.ops), hsp1.trans hinv.hsp, by simp [hinv.hlen],
-      by omega, by simp [hne1], by simp only [heven, ↓reduceIte, ha01]; exact ha0Le,
-      ?_, hmaxNext, ?_⟩
-    · dsimp only; have hm := hinv.hmax; omega
-    · rw [evalWords32_set_take frame col (d1.regs.get .a3) (by rw [hinv.hlen]; omega)]
-      simp only [hne1, ↓reduceIte, Nat.add_zero]
-      have hsum := hinv.hsum; simp only [hodd, ↓reduceIte] at hsum
-      rw [ha31, ha01, show 32 * (col + 1) = 32 * col + 32 by omega, Nat.pow_add]
-      rw [hsh] at hsum
-      have h1 : 2 ^ (32 * col) * 2 ^ 32 * (cond (((d.regs.get .t0 <<< 1) + d.regs.get .a5 +
-          d.regs.get .a0).ult (d.regs.get .a0)) 1#32 0#32 +
-          (d.regs.get .t0).ushiftRight 31).toNat =
-          2 ^ (32 * col) * (2 ^ 32 * (cond (((d.regs.get .t0 <<< 1) + d.regs.get .a5 +
-          d.regs.get .a0).ult (d.regs.get .a0)) 1#32 0#32 +
-          (d.regs.get .t0).ushiftRight 31).toNat) := Nat.mul_assoc _ _ _
-      have h2 : 2 ^ (32 * col) * 2 ^ 32 * (2 * sqrAccVal d1.regs (nLimbs - 1)) =
-          2 ^ (32 * col) * (2 * (2 ^ 32 * sqrAccVal d1.regs (nLimbs - 1))) := by
-        rw [Nat.mul_assoc]; congr 1; omega
-      rw [Nat.mul_add, h1, h2, Nat.add_assoc, ← Nat.mul_add, ← Nat.mul_add, ← Nat.add_assoc, hfo]
-      have h3 : 2 * (d.regs.get .t0).toNat + (d.regs.get .a5).toNat + (d.regs.get .a0).toNat +
-          2 * (2 ^ 32 * sqrAccVal d1.regs (nLimbs - 1)) =
-          (d.regs.get .a0).toNat + (d.regs.get .a5).toNat +
-            2 * ((d.regs.get .t0).toNat + 2 ^ 32 * sqrAccVal d1.regs (nLimbs - 1)) := by omega
-      rw [h3]; exact hsum
-  · rw [hlk1, pcAt_and_not1 hal (by omega)]
-    simp only [sqrCmdLeak, List.append_assoc, List.cons_append, List.nil_append]
+    drop15_set_lt frame col _ hcol15, hdm', hSqr⟩,
+    by rw [hlk1, pcAt_and_not1 hal (by omega)]
+       simp only [sqrCmdLeak, List.append_assoc, List.cons_append, List.nil_append]⟩
 
 private theorem sqrCmd_ocOdd {subrBase sp : BitVec 32} {x : Fe8} {col off maxS acc : Nat}
     {rx ry : Reg} {d : MachineData 32} {frame : List (BitVec 32)}
@@ -1308,27 +1305,32 @@ private theorem sqrCmd_ocOdd {subrBase sp : BitVec 32} {x : Fe8} {col off maxS a
   have hsz := feSqrCompactSubr_size
   let ops : List (Nat × Operation) := [(4, .MUL .a3 rx ry), (4, .MULHU .a4 rx ry)]
   refine reloc_aluBlock_step ops hal hfit (decodeAluBlock_of_hws hoffEv halu) ?_
-  have h8 : off + blockByteSize ops = off + 8 := rfl
-  rw [h8]
+  rw [show off + blockByteSize ops = off + 8 from rfl]
   have hmp := eval_mulPair hinv.ops hrx hry
   have hd := jal_i64_delta (off + 8) 20 (by omega) (by decide)
   refine reloc_jal_step (off := off + 8) (sz := 2) (rd := .ra)
     (delta := Int64.ofNat 20 - Int64.ofNat (off + 8))
-    hal hfit (by omega) (decodeAt_of_hws (by omega) hjal) (by rw [hd]; omega)
-    (by rw [hd]; omega) (by rw [hd]; omega) ?_
-  have h20 : (((off + 8 : Nat) : Int) + (Int64.ofNat 20 - Int64.ofNat (off + 8)).toInt).toNat =
-      20 := by rw [hd]; omega
-  rw [h20, show off + 8 + 2 = off + 10 by omega]
+    hal hfit (by omega) (decodeAt_of_hws (by omega) hjal) (by
+        rw [hd]
+        omega)
+    (by
+        rw [hd]
+        omega) (by
+            rw [hd]
+            omega) ?_
+  rw [show (((off + 8 : Nat) : Int) + (Int64.ofNat 20 - Int64.ofNat (off + 8)).toInt).toNat = 20 by
+      rw [hd]
+      omega,
+    show off + 8 + 2 = off + 10 by omega]
   refine reloc_aluBlock_step sqcCmacOddOps hal hfit
     (decodeAluBlock_of_hws (hws := feSqrCompactHws) (off := 20) (ops := sqcCmacOddOps)
       (by decide) (by decide)) ?_
-  have h40 : 20 + blockByteSize sqcCmacOddOps = 40 := rfl
-  rw [h40]
+  rw [show 20 + blockByteSize sqcCmacOddOps = 40 from rfl]
   obtain ⟨rfMid, hrfMid⟩ : ∃ r,
       evalAluOps ((evalAluOps d.regs ops).set .ra (subrBase + BitVec.ofNat 32 (off + 10)))
         sqcCmacOddOps = r := ⟨_, rfl⟩
-  have hcmE := evalAluOps_sqcCmac
-    ((evalAluOps d.regs ops).set .ra (subrBase + BitVec.ofNat 32 (off + 10)))
+  have hcmE :=
+    evalAluOps_sqcCmac ((evalAluOps d.regs ops).set .ra (subrBase + BitVec.ofNat 32 (off + 10)))
   rw [← evalAluOps_sqcCmacOdd, hrfMid] at hcmE
   rw [hrfMid]
   have hget : ∀ r, r ≠ .ra →
@@ -1344,73 +1346,62 @@ private theorem sqrCmd_ocOdd {subrBase sp : BitVec 32} {x : Fe8} {col off maxS a
   have hspM : rfMid.get .sp = sp :=
     hcmE.2.2.2.2.2.1.trans ((hget .sp (by decide)).trans (hmp.2.2.2.2.2.2.2.1.trans hinv.hsp))
   refine sw_wordsAt_step (off := off + 10) (sz := 2) (idx := col) (rs2 := .a3)
-    hal hfit (by omega) (by rw [hinv.hlen]; omega) hspAl (hsp1.trans hspM)
+    hal hfit (by omega) (by
+        rw [hinv.hlen]
+        omega) hspAl (hsp1.trans hspM)
     (decodeAt_of_hws (by omega) hsw) (hdm1 ▸ hmem) fun dm' hdm' => ?_
-  have h12 : off + 10 + 2 = off + 12 := by omega
-  rw [h12]
+  rw [show off + 10 + 2 = off + 12 by omega]
   have ha0M : rfMid.get .a0 = d.regs.get .a0 :=
     hcmE.2.2.2.1.trans ((hget .a0 (by decide)).trans hmp.2.2.2.2.2.1)
   have ha5M : rfMid.get .a5 = d.regs.get .a5 :=
     hcmE.2.2.2.2.1.trans ((hget .a5 (by decide)).trans hmp.2.2.2.2.2.2.1)
-  have ha5Le : (rfMid.get .a5).toNat ≤ 1 := by
-    rw [ha5M]; have := hinv.ha5; simp [hodd] at this; exact this
-  obtain ⟨hfo, ha0Le⟩ := finOdd_arith (rfMid.get .t0) (rfMid.get .a0) (rfMid.get .a5) ha5Le
+  obtain ⟨hfo, ha0Le⟩ := finOdd_arith (rfMid.get .t0) (rfMid.get .a0) (rfMid.get .a5)
+    (by
+        rw [ha5M]
+        have := hinv.ha5
+        simp [hodd] at this
+        exact this)
   have hmul := u32_mul_exact (fe8RegVal x rx) (fe8RegVal x ry)
-  have hhiLe := u32_mul_hi_le (fe8RegVal x rx) (fe8RegVal x ry)
   have hleP := u32_mul_le (fe8RegVal x rx) (fe8RegVal x ry)
   have ht2Le : (d.regs.get .t2).toNat ≤ 4 := by
-    have hm : (d.regs.get .t0).toNat + 2 ^ 32 * (d.regs.get .t1).toNat +
-        2 ^ 64 * (d.regs.get .t2).toNat ≤ maxS := hinv.hmax
-    have hb := hinv.hmaxB; omega
+    have hm := hinv.hmax
+    have hb := hinv.hmaxB
+    simp only [sqrAccVal] at hm
+    omega
   have hcm := cmac_arith (d.regs.get .t0) (d.regs.get .t1) (d.regs.get .t2)
-    (fe8RegVal x rx * fe8RegVal x ry) (rvMulhu (fe8RegVal x rx) (fe8RegVal x ry)) hhiLe ht2Le
-  have hMidVal : (rfMid.get .t0).toNat + 2 ^ 32 * ((rfMid.get .t1).toNat +
-      2 ^ 32 * (rfMid.get .t2).toNat) =
+    (fe8RegVal x rx * fe8RegVal x ry) (rvMulhu (fe8RegVal x rx) (fe8RegVal x ry))
+    (u32_mul_hi_le _ _) ht2Le
+  have hMidVal : (rfMid.get .t0).toNat + 2 ^ 32 * sqrAccVal d1.regs 2 =
       sqrAccVal d.regs 3 + (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat := by
-    have ht0M := hcmE.1; have ht1M := hcmE.2.1; have ht2M := hcmE.2.2.1
+    have ht0M := hcmE.1
+    have ht1M := hcmE.2.1
+    have ht2M := hcmE.2.2.1
     simp only [hget .t0 (by decide), hget .a3 (by decide), hget .a4 (by decide),
       hget .t1 (by decide), hget .t2 (by decide), ops, hmp.1, hmp.2.1, hmp.2.2.1, hmp.2.2.2.1,
       hmp.2.2.2.2.1] at ht0M ht1M ht2M
     simp only [sqrAccVal]
-    dsimp only at hcm
-    rw [ht0M, ht1M, ht2M]; omega
+    rw [ht01, ht11, ht0M, ht1M, ht2M]
+    omega
+  have hSqr := sqrInv_fin_odd (extra := (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat)
+    (n1 := 2) (rf1 := d1.regs) (outWord := d1.regs.get .a3)
+    hinv hodd hcol15 (by
+        have : (fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat ≤ maxProd32 := hleP
+        omega)
+    (hops1 x (hcmE.2.2.2.2.2.2.2 x (set_ra_operands hmp.2.2.2.2.2.2.2.2)))
+    (hsp1.trans hspM) (ha01 ▸ ha0Le) (by
+        have := hinv.hmax
+        omega)
+    (by
+        rw [ha31, ha01, ha0M, ha5M]
+        rw [ha0M, ha5M] at hfo
+        omega)
   refine .done _ ⟨rfl, ⟨frame.set col (d1.regs.get .a3), by simp [hinv.hlen],
-    drop15_set_lt frame col _ hcol15, hdm', ?_⟩, ?_⟩
-  · have heven : (col + 1) % 2 = 0 := by omega
-    have hne1 : (col + 1) % 2 ≠ 1 := by omega
-    refine ⟨hops1 x (hcmE.2.2.2.2.2.2.2 x (set_ra_operands hmp.2.2.2.2.2.2.2.2)),
-      hsp1.trans hspM, by simp [hinv.hlen], by omega, by simp [hne1],
-      by simp only [heven, ↓reduceIte, ha01]; exact ha0Le, ?_, hmaxNext, ?_⟩
-    · simp only [sqrAccVal, maxProd32]
-      rw [ht01, ht11]; have hm := hinv.hmax; omega
-    · simp only [sqrAccVal, sqrCmdTerm]
-      rw [evalWords32_set_take frame col (d1.regs.get .a3) (by rw [hinv.hlen]; omega)]
-      simp only [hne1, ↓reduceIte, Nat.add_zero]
-      have hsum := hinv.hsum; simp only [hodd, ↓reduceIte] at hsum
-      rw [ha31, ha01, ht01, ht11, show 32 * (col + 1) = 32 * col + 32 by omega, Nat.pow_add]
-      have h1 : 2 ^ (32 * col) * 2 ^ 32 * (cond (((rfMid.get .t0 <<< 1) + rfMid.get .a5 +
-          rfMid.get .a0).ult (rfMid.get .a0)) 1#32 0#32 +
-          (rfMid.get .t0).ushiftRight 31).toNat =
-          2 ^ (32 * col) * (2 ^ 32 * (cond (((rfMid.get .t0 <<< 1) + rfMid.get .a5 +
-          rfMid.get .a0).ult (rfMid.get .a0)) 1#32 0#32 +
-          (rfMid.get .t0).ushiftRight 31).toNat) := Nat.mul_assoc _ _ _
-      have h2 : 2 ^ (32 * col) * 2 ^ 32 * (2 * ((rfMid.get .t1).toNat +
-          2 ^ 32 * (rfMid.get .t2).toNat)) =
-          2 ^ (32 * col) * (2 * (2 ^ 32 * ((rfMid.get .t1).toNat +
-            2 ^ 32 * (rfMid.get .t2).toNat))) := by
-        rw [Nat.mul_assoc]; congr 1; omega
-      rw [Nat.mul_add, h1, h2, Nat.add_assoc, ← Nat.mul_add, ← Nat.mul_add,
-        ← Nat.add_assoc, hfo, ha0M, ha5M]
-      have h3 : 2 * (rfMid.get .t0).toNat + (d.regs.get .a5).toNat + (d.regs.get .a0).toNat +
-          2 * (2 ^ 32 * ((rfMid.get .t1).toNat + 2 ^ 32 * (rfMid.get .t2).toNat)) =
-          ((d.regs.get .a0).toNat + (d.regs.get .a5).toNat + 2 * sqrAccVal d.regs 3) +
-            2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) := by omega
-      have hpow : 2 ^ (32 * col) * (2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat)) =
-          2 * ((fe8RegVal x rx).toNat * (fe8RegVal x ry).toNat) * 2 ^ (32 * col) :=
-        Nat.mul_comm _ _
-      rw [h3, Nat.mul_add, ← Nat.add_assoc, hsum, hpow]
-  · rw [hlk1, pcAt_and_not1 hal (by omega)]
-    simp only [sqrCmdLeak, ops, List.append_assoc, List.cons_append, List.nil_append]
+    drop15_set_lt frame col _ hcol15, hdm',
+    ⟨hSqr.ops, hSqr.hsp, hSqr.hlen, hSqr.hcol, hSqr.ha5, hSqr.ha0,
+      Nat.le_trans hSqr.hmax (Nat.div_le_div_right (Nat.add_le_add_left hleP maxS)),
+      hmaxNext, hSqr.hsum⟩⟩,
+    by rw [hlk1, pcAt_and_not1 hal (by omega)]
+       simp only [sqrCmdLeak, ops, List.append_assoc, List.cons_append, List.nil_append]⟩
 
 private theorem sqrCmd_ofe {subrBase sp : BitVec 32} {x : Fe8} {col off nLimbs maxS acc : Nat}
     {r : Reg} {d : MachineData 32} {frame : List (BitVec 32)}
@@ -1440,17 +1431,23 @@ private theorem sqrCmd_ofe {subrBase sp : BitVec 32} {x : Fe8} {col off nLimbs m
   have hsz := feSqrCompactSubr_size
   let ops : List (Nat × Operation) := [(4, .MUL .a3 r r), (4, .MULHU .a4 r r)]
   refine reloc_aluBlock_step ops hal hfit (decodeAluBlock_of_hws hoffEv halu) ?_
-  have h8 : off + blockByteSize ops = off + 8 := rfl
-  rw [h8]
+  rw [show off + blockByteSize ops = off + 8 from rfl]
   have hmp := eval_mulPair hinv.ops hr hr
   have hd := jal_i64_delta (off + 8) 64 (by omega) (by decide)
   refine reloc_jal_step (off := off + 8) (sz := 2) (rd := .ra)
     (delta := Int64.ofNat 64 - Int64.ofNat (off + 8))
-    hal hfit (by omega) (decodeAt_of_hws (by omega) hjal) (by rw [hd]; omega)
-    (by rw [hd]; omega) (by rw [hd]; omega) ?_
-  have h64 : (((off + 8 : Nat) : Int) + (Int64.ofNat 64 - Int64.ofNat (off + 8)).toInt).toNat =
-      64 := by rw [hd]; omega
-  rw [h64, show off + 8 + 2 = off + 10 by omega]
+    hal hfit (by omega) (decodeAt_of_hws (by omega) hjal) (by
+        rw [hd]
+        omega)
+    (by
+        rw [hd]
+        omega) (by
+            rw [hd]
+            omega) ?_
+  rw [show (((off + 8 : Nat) : Int) + (Int64.ofNat 64 - Int64.ofNat (off + 8)).toInt).toNat = 64 by
+      rw [hd]
+      omega,
+    show off + 8 + 2 = off + 10 by omega]
   have hra : ((evalAluOps d.regs ops).set .ra (subrBase + BitVec.ofNat 32 (off + 10))).get .ra =
       subrBase + BitVec.ofNat 32 (off + 10) := RegFile.get_set_same _ (by decide) _
   refine eventually_trans _ _ _ _ (sqc_finEven_helper_spec hal hfit hra) ?_
@@ -1466,55 +1463,32 @@ private theorem sqrCmd_ofe {subrBase sp : BitVec 32} {x : Fe8} {col off nLimbs m
     ops, hmp.1, hmp.2.1, hmp.2.2.1, hmp.2.2.2.1, hmp.2.2.2.2.1, hmp.2.2.2.2.2.1,
     hmp.2.2.2.2.2.2.2.1] at ha31 ha01 ha51 ht01 ht11 ht21 hsp1
   refine sw_wordsAt_step (off := off + 10) (sz := 2) (idx := col) (rs2 := .a3)
-    hal hfit (by omega) (by rw [hinv.hlen]; omega) hspAl (hsp1.trans hinv.hsp)
+    hal hfit (by omega) (by
+        rw [hinv.hlen]
+        omega) hspAl (hsp1.trans hinv.hsp)
     (decodeAt_of_hws (by omega) hsw) (hdm1 ▸ hmem) fun dm' hdm' => ?_
-  have h12 : off + 10 + 2 = off + 12 := by omega
-  rw [h12]
-  have ha0Le : (d.regs.get .a0).toNat ≤ 2 := by have := hinv.ha0; simp [heven] at this; exact this
+  rw [show off + 10 + 2 = off + 12 by omega]
   have hmul := u32_mul_exact (fe8RegVal x r) (fe8RegVal x r)
   obtain ⟨hfe, ha5Le⟩ := finEven_arith (d.regs.get .t0) (d.regs.get .a0)
     (fe8RegVal x r * fe8RegVal x r) (rvMulhu (fe8RegVal x r) (fe8RegVal x r))
-    ha0Le (u32_sq_lo_le _) (u32_mul_hi_le _ _)
+    (by
+        have := hinv.ha0
+        simp [heven] at this
+        exact this) (u32_sq_lo_le _) (u32_mul_hi_le _ _)
   have hsh := sqrAccVal_shift d.regs d1.regs nLimbs hn1 hn3 ht01 ht11
+  have hSqr := sqrInv_fin_even (diag := (fe8RegVal x r).toNat * (fe8RegVal x r).toNat)
+    (n1 := nLimbs - 1) (rf1 := d1.regs) (outWord := d1.regs.get .a3)
+    hinv heven hcol15 hmaxNext (hops1 x (set_ra_operands hmp.2.2.2.2.2.2.2.2))
+    (hsp1.trans hinv.hsp) (ha51 ▸ ha5Le) (by
+        have := hinv.hmax
+        omega)
+    (by
+        rw [ha31, ha01, ha51]
+        omega)
   refine .done _ ⟨rfl, ⟨frame.set col (d1.regs.get .a3), by simp [hinv.hlen],
-    drop15_set_lt frame col _ hcol15, hdm', ?_⟩, ?_⟩
-  · have hodd : (col + 1) % 2 = 1 := by omega
-    have hne0 : (col + 1) % 2 ≠ 0 := by omega
-    refine ⟨hops1 x (set_ra_operands hmp.2.2.2.2.2.2.2.2), hsp1.trans hinv.hsp,
-      by simp [hinv.hlen], by omega, by simp [hodd, ha51]; exact ha5Le, by simp [hne0],
-      ?_, hmaxNext, ?_⟩
-    · dsimp only; have hm := hinv.hmax; omega
-    · simp only [sqrCmdTerm]
-      rw [evalWords32_set_take frame col (d1.regs.get .a3) (by rw [hinv.hlen]; omega)]
-      simp only [hodd, ↓reduceIte]
-      have hsum := hinv.hsum
-      have hne1 : col % 2 ≠ 1 := by omega
-      simp only [hne1, ↓reduceIte, Nat.add_zero] at hsum
-      rw [ha31, ha01, ha51, show 32 * (col + 1) = 32 * col + 32 by omega, Nat.pow_add]
-      rw [hsh] at hsum
-      have h1 : 2 ^ (32 * col) * 2 ^ 32 * ((rvMulhu (fe8RegVal x r) (fe8RegVal x r) +
-          cond ((fe8RegVal x r * fe8RegVal x r + d.regs.get .a0 + (d.regs.get .t0 <<< 1)).ult
-            (d.regs.get .t0 <<< 1)) 1#32 0#32).toNat + ((d.regs.get .t0).ushiftRight 31).toNat) =
-          2 ^ (32 * col) * (2 ^ 32 * ((rvMulhu (fe8RegVal x r) (fe8RegVal x r) +
-          cond ((fe8RegVal x r * fe8RegVal x r + d.regs.get .a0 + (d.regs.get .t0 <<< 1)).ult
-            (d.regs.get .t0 <<< 1)) 1#32 0#32).toNat + ((d.regs.get .t0).ushiftRight 31).toNat)) :=
-        Nat.mul_assoc _ _ _
-      have h2 : 2 ^ (32 * col) * 2 ^ 32 * (2 * sqrAccVal d1.regs (nLimbs - 1)) =
-          2 ^ (32 * col) * (2 * (2 ^ 32 * sqrAccVal d1.regs (nLimbs - 1))) := by
-        rw [Nat.mul_assoc]; congr 1; omega
-      rw [Nat.mul_add, h1, h2, Nat.add_assoc, ← Nat.mul_add, ← Nat.mul_add, ← Nat.add_assoc, hfe]
-      have h3 : 2 * (d.regs.get .t0).toNat + (fe8RegVal x r * fe8RegVal x r).toNat +
-          2 ^ 32 * (rvMulhu (fe8RegVal x r) (fe8RegVal x r)).toNat + (d.regs.get .a0).toNat +
-          2 * (2 ^ 32 * sqrAccVal d1.regs (nLimbs - 1)) =
-          ((d.regs.get .a0).toNat +
-            2 * ((d.regs.get .t0).toNat + 2 ^ 32 * sqrAccVal d1.regs (nLimbs - 1))) +
-            (fe8RegVal x r).toNat * (fe8RegVal x r).toNat := by omega
-      have hpow : 2 ^ (32 * col) * ((fe8RegVal x r).toNat * (fe8RegVal x r).toNat) =
-          (fe8RegVal x r).toNat * (fe8RegVal x r).toNat * 2 ^ (32 * col) :=
-        Nat.mul_comm _ _
-      rw [h3, Nat.mul_add, ← Nat.add_assoc, hsum, hpow]
-  · rw [hlk1, pcAt_and_not1 hal (by omega)]
-    simp only [sqrCmdLeak, ops, List.append_assoc, List.cons_append, List.nil_append]
+    drop15_set_lt frame col _ hcol15, hdm', hSqr⟩,
+    by rw [hlk1, pcAt_and_not1 hal (by omega)]
+       simp only [sqrCmdLeak, ops, List.append_assoc, List.cons_append, List.nil_append]⟩
 
 private theorem sqrCmd_step {subrBase sp : BitVec 32} {x : Fe8} {col off nLimbs maxS acc : Nat}
     {c : SqrCmd} {d : MachineData 32} {frame : List (BitVec 32)}
@@ -1538,34 +1512,42 @@ private theorem sqrCmd_step {subrBase sp : BitVec 32} {x : Fe8} {col off nLimbs 
   cases c with
   | cm1 rx ry o =>
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hbody
-    rcases hbody with ⟨⟨⟨⟨ho, hrx⟩, hry⟩, rfl⟩, halu⟩; subst o
+    rcases hbody with ⟨⟨⟨⟨ho, hrx⟩, hry⟩, rfl⟩, halu⟩
+    subst o
     exact sqrCmd_cm1 hal hfit hoffEv hmaxNext hrx hry halu hinv hmem
   | noc2 rx ry o =>
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hbody
-    rcases hbody with ⟨⟨⟨⟨⟨ho, hrx⟩, hry⟩, rfl⟩, hlt64⟩, halu⟩; subst o
+    rcases hbody with ⟨⟨⟨⟨⟨ho, hrx⟩, hry⟩, rfl⟩, hlt64⟩, halu⟩
+    subst o
     exact sqrCmd_noc2 hal hfit hoffEv hmaxNext hlt64 hrx hry halu hinv hmem
   | c1z rx ry o =>
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hbody
-    rcases hbody with ⟨⟨⟨⟨ho, hrx⟩, hry⟩, rfl⟩, halu⟩; subst o
+    rcases hbody with ⟨⟨⟨⟨ho, hrx⟩, hry⟩, rfl⟩, halu⟩
+    subst o
     exact sqrCmd_c1z hal hfit hoffEv hmaxNext hrx hry halu hinv hmem
   | oc rx ry o =>
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hbody
-    rcases hbody with ⟨⟨⟨⟨⟨ho, hrx⟩, hry⟩, rfl⟩, halu⟩, hjal⟩; subst o
+    rcases hbody with ⟨⟨⟨⟨⟨ho, hrx⟩, hry⟩, rfl⟩, halu⟩, hjal⟩
+    subst o
     exact sqrCmd_oc hal hfit hoffEv hbound hmaxNext hrx hry halu hjal hinv hmem
   | ofo k o =>
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hbody
-    rcases hbody with ⟨⟨⟨⟨⟨⟨⟨ho, hk⟩, hodd⟩, hcol15⟩, hn1⟩, hn3⟩, hjal⟩, hsw⟩; subst o; subst k
+    rcases hbody with ⟨⟨⟨⟨⟨⟨⟨ho, hk⟩, hodd⟩, hcol15⟩, hn1⟩, hn3⟩, hjal⟩, hsw⟩
+    subst o
+    subst k
     exact sqrCmd_ofo hal hfit hspAl hoffEv hbound hmaxNext hodd hcol15 hn1 hn3 hjal hsw hinv hmem
   | ocOdd k rx ry o =>
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hbody
     rcases hbody with ⟨⟨⟨⟨⟨⟨⟨⟨⟨ho, hk⟩, hodd⟩, hcol15⟩, rfl⟩, hrx⟩, hry⟩, halu⟩, hjal⟩, hsw⟩
-    subst o; subst k
+    subst o
+    subst k
     exact sqrCmd_ocOdd hal hfit hspAl hoffEv hbound hmaxNext hodd hcol15 hrx hry halu hjal hsw
       hinv hmem
   | ofe k r o =>
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hbody
     rcases hbody with ⟨⟨⟨⟨⟨⟨⟨⟨⟨ho, hk⟩, heven⟩, hcol15⟩, hr⟩, hn1⟩, hn3⟩, halu⟩, hjal⟩, hsw⟩
-    subst o; subst k
+    subst o
+    subst k
     exact sqrCmd_ofe hal hfit hspAl hoffEv hbound hmaxNext heven hcol15 hr hn1 hn3 halu hjal hsw
       hinv hmem
 
@@ -1616,7 +1598,8 @@ private theorem sqrCmds_run {subrBase sp : BitVec 32} {x : Fe8}
       (sqrCmds_run hal hfit hspAl rest _ _ _ _ _ d1 frame1 R _ hchk.2 hinv1 hmem1) ?_
     rintro st ⟨hpc2, ⟨frame2, hlen2, hdrop2, hmem2, hinv2⟩, hlk2⟩
     refine .done _ ⟨hpc2, ⟨frame2, hlen2, hdrop2.trans hdrop1, hmem2, hinv2⟩, ?_⟩
-    rw [hlk2]; simp only [sqrCmdsLeak, List.append_assoc]
+    rw [hlk2]
+    simp only [sqrCmdsLeak, List.append_assoc]
 
 /-- O(1)-depth tail-walking command checker on `hws` starting at halfword `off / 2`. -/
 noncomputable def checkSqrCmdRel (hws : List (BitVec 16)) (col off nLimbs maxS : Nat)
@@ -1702,7 +1685,8 @@ private theorem checkSqrCmdRel_eq (col off nLimbs maxS : Nat) (c : SqrCmd) (hev 
   cases c with
   | cm1 rx ry o | noc2 rx ry o | c1z rx ry o =>
     by_cases h : o = off
-    · subst h; simp only [decodeHwsAluBlock_drop, Nat.add_zero]
+    · subst h
+      simp only [decodeHwsAluBlock_drop, Nat.add_zero]
     · simp only [beq_eq_false_iff_ne.mpr h, Bool.false_and]
   | oc rx ry o =>
     by_cases h : o = off
@@ -1754,7 +1738,9 @@ private theorem checkSqrCmds_append (a b : List SqrCmd) :
         (sqrCmdsFinal col off nLimbs maxS a).2.2.2 b = true →
       checkSqrCmds col off nLimbs maxS (a ++ b) = true := by
   induction a with
-  | nil => intro _ _ _ _ _ hb; exact hb
+  | nil =>
+    intro _ _ _ _ _ hb
+    exact hb
   | cons c rest ih =>
     intro col off nLimbs maxS ha hb
     simp only [List.cons_append, checkSqrCmds, sqrCmdsFinal, Bool.and_eq_true] at ha hb ⊢
@@ -1826,8 +1812,12 @@ private theorem sqrCmdsFinal_append (a b : List SqrCmd) :
         let fin := sqrCmdsFinal col off nLimbs maxS a
         sqrCmdsFinal fin.1 fin.2.1 fin.2.2.1 fin.2.2.2 b := by
   induction a with
-  | nil => intro _ _ _ _; rfl
-  | cons c rest ih => intro col off nLimbs maxS; exact ih _ _ _ _
+  | nil =>
+    intro _ _ _ _
+    rfl
+  | cons c rest ih =>
+    intro col off nLimbs maxS
+    exact ih _ _ _ _
 
 theorem feSqrScript_check :
     checkSqrCmds 1 0x090 3 maxProd32 feSqrScript = true := by
@@ -1838,28 +1828,42 @@ theorem feSqrScript_check :
   have h5 := checkSqrCmds_of_walk feSqrS5 9 0x1f8 2 0x2fffffffd feSqrS5_ok
   have h6 := checkSqrCmds_of_walk feSqrS6 11 0x258 2 0x1fffffffe feSqrS6_ok
   have h12 :=
-    checkSqrCmds_append feSqrS1 feSqrS2 1 0x090 3 maxProd32 h1 (by rw [feSqrS1_fin]; exact h2)
+    checkSqrCmds_append feSqrS1 feSqrS2 1 0x090 3 maxProd32 h1 (by
+        rw [feSqrS1_fin]
+        exact h2)
   have hf12 : sqrCmdsFinal 1 0x090 3 maxProd32 (feSqrS1 ++ feSqrS2) = (6, 0x144, 2, 0x2fffffffc) :=
     by
-    rw [sqrCmdsFinal_append, feSqrS1_fin]; exact feSqrS2_fin
+    rw [sqrCmdsFinal_append, feSqrS1_fin]
+    exact feSqrS2_fin
   have h123 := checkSqrCmds_append (feSqrS1 ++ feSqrS2) feSqrS3 1 0x090 3 maxProd32 h12
-    (by rw [hf12]; exact h3)
+    (by
+        rw [hf12]
+        exact h3)
   have hf123 : sqrCmdsFinal 1 0x090 3 maxProd32 (feSqrS1 ++ feSqrS2 ++ feSqrS3) =
       (7, 0x1a4, 3, 0x1fffffffefffffffe) := by
-    rw [sqrCmdsFinal_append, hf12]; exact feSqrS3_fin
+    rw [sqrCmdsFinal_append, hf12]
+    exact feSqrS3_fin
   have h1234 := checkSqrCmds_append (feSqrS1 ++ feSqrS2 ++ feSqrS3) feSqrS4 1 0x090 3 maxProd32 h123
-    (by rw [hf123]; exact h4)
+    (by
+        rw [hf123]
+        exact h4)
   have hf1234 : sqrCmdsFinal 1 0x090 3 maxProd32 (feSqrS1 ++ feSqrS2 ++ feSqrS3 ++ feSqrS4) =
       (9, 0x1f8, 2, 0x2fffffffd) := by
-    rw [sqrCmdsFinal_append, hf123]; exact feSqrS4_fin
+    rw [sqrCmdsFinal_append, hf123]
+    exact feSqrS4_fin
   have h12345 := checkSqrCmds_append (feSqrS1 ++ feSqrS2 ++ feSqrS3 ++ feSqrS4) feSqrS5
-    1 0x090 3 maxProd32 h1234 (by rw [hf1234]; exact h5)
+    1 0x090 3 maxProd32 h1234 (by
+        rw [hf1234]
+        exact h5)
   have hf12345 :
       sqrCmdsFinal 1 0x090 3 maxProd32 (feSqrS1 ++ feSqrS2 ++ feSqrS3 ++ feSqrS4 ++ feSqrS5) =
       (11, 0x258, 2, 0x1fffffffe) := by
-    rw [sqrCmdsFinal_append, hf1234]; exact feSqrS5_fin
+    rw [sqrCmdsFinal_append, hf1234]
+    exact feSqrS5_fin
   exact checkSqrCmds_append (feSqrS1 ++ feSqrS2 ++ feSqrS3 ++ feSqrS4 ++ feSqrS5) feSqrS6
-    1 0x090 3 maxProd32 h12345 (by rw [hf12345]; exact h6)
+    1 0x090 3 maxProd32 h12345 (by
+        rw [hf12345]
+        exact h6)
 
 theorem feSqrScript_final :
     sqrCmdsFinal 1 0x090 3 maxProd32 feSqrScript = (15, 0x2c0, 0, 0) := by
@@ -1877,7 +1881,9 @@ private theorem sqr4_expand (a b c d : Nat) :
       (x + 2 ^ 32 * y + 2 ^ 64 * z + 2 ^ 96 * w) * (x + 2 ^ 32 * y + 2 ^ 64 * z + 2 ^ 96 * w) =
       x * x + 2 * (x * y) * 2 ^ 32 + (2 * (x * z) + y * y) * 2 ^ 64 +
       (2 * (x * w) + 2 * (y * z)) * 2 ^ 96 + (2 * (y * w) + z * z) * 2 ^ 128 +
-      2 * (z * w) * 2 ^ 160 + w * w * 2 ^ 192 := by intros; grobner
+      2 * (z * w) * 2 ^ 160 + w * w * 2 ^ 192 := by
+        intros
+        grobner
   exact Int.ofNat.inj (by simpa [Int.natCast_add, Int.natCast_mul] using h a b c d)
 
 private theorem cross4_expand (a b c d e f g h : Nat) :
@@ -1895,7 +1901,9 @@ private theorem cross4_expand (a b c d e f g h : Nat) :
       (2 * (a * g) + 2 * (b * f) + 2 * (c * e)) * 2 ^ 64 +
       (2 * (a * h) + 2 * (b * g) + 2 * (c * f) + 2 * (d * e)) * 2 ^ 96 +
       (2 * (b * h) + 2 * (c * g) + 2 * (d * f)) * 2 ^ 128 +
-      (2 * (c * h) + 2 * (d * g)) * 2 ^ 160 + 2 * (d * h) * 2 ^ 192 := by intros; grobner
+      (2 * (c * h) + 2 * (d * g)) * 2 ^ 160 + 2 * (d * h) * 2 ^ 192 := by
+        intros
+        grobner
   exact Int.ofNat.inj (by simpa [Int.natCast_add, Int.natCast_mul] using hz a b c d e f g h)
 
 theorem feSqrScript_acc_eq (x : Fe8) :
@@ -1909,11 +1917,15 @@ theorem feSqrScript_acc_eq (x : Fe8) :
   let C := x.l4.toNat + 2 ^ 32 * x.l5.toNat + 2 ^ 64 * x.l6.toNat + 2 ^ 96 * x.l7.toNat
   have hsplit : x.l0.toNat + 2 ^ 32 * x.l1.toNat + 2 ^ 64 * x.l2.toNat + 2 ^ 96 * x.l3.toNat +
       2 ^ 128 * x.l4.toNat + 2 ^ 160 * x.l5.toNat + 2 ^ 192 * x.l6.toNat +
-      2 ^ 224 * x.l7.toNat = A + 2 ^ 128 * C := by dsimp only [A, C]; omega
+      2 ^ 224 * x.l7.toNat = A + 2 ^ 128 * C := by
+        dsimp only [A, C]
+        omega
   have hsq : (A + 2 ^ 128 * C) * (A + 2 ^ 128 * C) =
       A * A + 2 ^ 128 * (2 * (A * C)) + 2 ^ 256 * (C * C) := by
     have hz : ∀ (u v : Int), (u + 2 ^ 128 * v) * (u + 2 ^ 128 * v) =
-        u * u + 2 ^ 128 * (2 * (u * v)) + 2 ^ 256 * (v * v) := by intros; grobner
+        u * u + 2 ^ 128 * (2 * (u * v)) + 2 ^ 256 * (v * v) := by
+          intros
+          grobner
     exact Int.ofNat.inj (by simpa [Int.natCast_add, Int.natCast_mul] using hz A C)
   have hAA := sqr4_expand x.l0.toNat x.l1.toNat x.l2.toNat x.l3.toNat
   have hCC := sqr4_expand x.l4.toNat x.l5.toNat x.l6.toNat x.l7.toNat
@@ -1988,16 +2000,32 @@ private theorem feSqrLoad_spec {subrBase sp0 outPtr xPtr : BitVec 32} {x : Fe8}
       rw [RegFile.get_set_of_ne _ (by decide), ha1_2]
     refine reloc_lw_step (off := 0x58) (sz := 2) (rd := .a2) (rs1 := .a1) (imm := 4)
       (v := x.l1) (R := F1) hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-      (by rw [ha1]; exact hr1) (by rw [ha1]; exact isAligned_add_mul4 hxAl 1) ?_
+      (by
+          rw [ha1]
+          exact hr1) (by
+              rw [ha1]
+              exact isAligned_add_mul4 hxAl 1) ?_
     refine reloc_lw_step (off := 0x5a) (sz := 2) (rd := .s0) (rs1 := .a1) (imm := 8)
       (v := x.l2) (R := F2) hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-      (by rw [ha1_1]; exact hr2) (by rw [ha1_1]; exact isAligned_add_mul4 hxAl 2) ?_
+      (by
+          rw [ha1_1]
+          exact hr2) (by
+              rw [ha1_1]
+              exact isAligned_add_mul4 hxAl 2) ?_
     refine reloc_lw_step (off := 0x5c) (sz := 2) (rd := .s1) (rs1 := .a1) (imm := 12)
       (v := x.l3) (R := F3) hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-      (by rw [ha1_2]; exact hr3) (by rw [ha1_2]; exact isAligned_add_mul4 hxAl 3) ?_
+      (by
+          rw [ha1_2]
+          exact hr3) (by
+              rw [ha1_2]
+              exact isAligned_add_mul4 hxAl 3) ?_
     refine reloc_lw_step (off := 0x5e) (sz := 2) (rd := .a3) (rs1 := .a1) (imm := 20)
       (v := x.l5) (R := F5) hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-      (by rw [ha1_3]; exact hr5) (by rw [ha1_3]; exact isAligned_add_mul4 hxAl 5) ?_
+      (by
+          rw [ha1_3]
+          exact hr5) (by
+              rw [ha1_3]
+              exact isAligned_add_mul4 hxAl 5) ?_
     refine .done _ ⟨rfl, rfl,
       by rw [RegFile.get_set_of_ne _ (by decide), ha1_3],
       by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
@@ -2006,11 +2034,17 @@ private theorem feSqrLoad_spec {subrBase sp0 outPtr xPtr : BitVec 32} {x : Fe8}
           RegFile.get_set_same _ (by decide)],
       by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)],
       by rw [RegFile.get_set_same _ (by decide)],
-      by repeat (rw [RegFile.get_set_of_ne _ (by decide)]); exact hsp,
-      by repeat (rw [RegFile.get_set_of_ne _ (by decide)]); exact ha0,
+      by
+        repeat (rw [RegFile.get_set_of_ne _ (by decide)])
+        exact hsp,
+      by
+        repeat (rw [RegFile.get_set_of_ne _ (by decide)])
+        exact ha0,
       by repeat (rw [RegFile.get_set_of_ne _ (by decide)]),
-      by rw [ha1, ha1_1, ha1_2, ha1_3]
-         simp only [List.append_assoc, List.cons_append, List.nil_append]; rfl⟩
+      by
+        rw [ha1, ha1_1, ha1_2, ha1_3]
+        simp only [List.append_assoc, List.cons_append, List.nil_append]
+        rfl⟩
   refine eventually_trans _ _ _ _ hlo ?_
   rintro ⟨⟨d1, pc1⟩, tr1⟩ ⟨hpc1, hdm1, ha11, ha21, hs01, hs11, ha31, hsp1, ha01, hra1, hlk1⟩
   dsimp only at hpc1 hdm1 ha11 ha21 hs01 hs11 ha31 hsp1 ha01 hra1 hlk1
@@ -2021,13 +2055,25 @@ private theorem feSqrLoad_spec {subrBase sp0 outPtr xPtr : BitVec 32} {x : Fe8}
     rw [RegFile.get_set_of_ne _ (by decide), h1]
   refine reloc_lw_step (off := 0x60) (sz := 4) (rd := .gp) (rs1 := .a1) (imm := 16)
     (v := x.l4) (R := F4) hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by rw [ha11, hdm1]; exact hr4) (by rw [ha11]; exact isAligned_add_mul4 hxAl 4) ?_
+    (by
+        rw [ha11, hdm1]
+        exact hr4) (by
+            rw [ha11]
+            exact isAligned_add_mul4 hxAl 4) ?_
   refine reloc_lw_step (off := 0x64) (sz := 4) (rd := .x26) (rs1 := .a1) (imm := 24)
     (v := x.l6) (R := F6) hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by rw [h1, hdm1]; exact hr6) (by rw [h1]; exact isAligned_add_mul4 hxAl 6) ?_
+    (by
+        rw [h1, hdm1]
+        exact hr6) (by
+            rw [h1]
+            exact isAligned_add_mul4 hxAl 6) ?_
   refine reloc_lw_step (off := 0x68) (sz := 4) (rd := .x27) (rs1 := .a1) (imm := 28)
     (v := x.l7) (R := F7) hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by rw [h2, hdm1]; exact hr7) (by rw [h2]; exact isAligned_add_mul4 hxAl 7) ?_
+    (by
+        rw [h2, hdm1]
+        exact hr7) (by
+            rw [h2]
+            exact isAligned_add_mul4 hxAl 7) ?_
   refine reloc_aluBlock_step [(2, .ADD .tp .x0 .a3)] hal hfit
     (decodeAluBlock_of_hws (by decide) (by decide)) ?_
   have h6e : 0x6c + blockByteSize [(2, .ADD .tp .x0 .a3)] = 0x6e := rfl
@@ -2044,33 +2090,29 @@ private theorem feSqrLoad_spec {subrBase sp0 outPtr xPtr : BitVec 32} {x : Fe8}
       RegFile.get_set_of_ne _ (by decide), ha31]
   refine reloc_lw_step (off := 0x6e) (sz := 2) (rd := .a1) (rs1 := .a1) (imm := 0)
     (v := x.l0) (R := F0) hal hfit (by omega) (decodeAt_of_hws (by decide) (by decide))
-    (by rw [h3, hdm1]; simpa using hr0) (by rw [h3]; simpa using hxAl) ?_
-  refine .done _ ⟨rfl, hdm1, ⟨by rw [RegFile.get_set_same _ (by decide)],
-      by rw [RegFile.get_set_of_ne _ (by decide)]; dsimp only [evalAluOps, evalAluOp32]
-         repeat (rw [RegFile.get_set_of_ne _ (by decide)]); exact ha21,
-      by rw [RegFile.get_set_of_ne _ (by decide)]; dsimp only [evalAluOps, evalAluOp32]
-         repeat (rw [RegFile.get_set_of_ne _ (by decide)]); exact hs01,
-      by rw [RegFile.get_set_of_ne _ (by decide)]; dsimp only [evalAluOps, evalAluOp32]
-         repeat (rw [RegFile.get_set_of_ne _ (by decide)]); exact hs11,
-      by rw [RegFile.get_set_of_ne _ (by decide)]; dsimp only [evalAluOps, evalAluOp32]
-         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-           RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)],
-      by rw [RegFile.get_set_of_ne _ (by decide)]; exact htp3,
-      by rw [RegFile.get_set_of_ne _ (by decide)]; dsimp only [evalAluOps, evalAluOp32]
-         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-           RegFile.get_set_same _ (by decide)],
-      by rw [RegFile.get_set_of_ne _ (by decide)]; dsimp only [evalAluOps, evalAluOp32]
-         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]⟩,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; dsimp only [evalAluOps, evalAluOp32]
-       repeat (rw [RegFile.get_set_of_ne _ (by decide)]); exact hsp1,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; dsimp only [evalAluOps, evalAluOp32]
-       repeat (rw [RegFile.get_set_of_ne _ (by decide)]); exact ha01,
-    by rw [RegFile.get_set_of_ne _ (by decide)]; dsimp only [evalAluOps, evalAluOp32]
-       repeat (rw [RegFile.get_set_of_ne _ (by decide)]); exact hra1,
-    by rw [ha11, h1, h2, h3]
-       have hz0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := rfl
-       simp only [feSqrLoadLeak, aluBlockLeak, hz0, List.append_assoc, List.cons_append,
-         List.nil_append, BitVec.add_zero]; rfl⟩
+    (by
+        rw [h3, hdm1]
+        simpa using hr0) (by
+            rw [h3]
+            simpa using hxAl) ?_
+  have hregsFinal :
+      let rf := (evalAluOps (((d1.regs.set .gp x.l4).set .x26 x.l6).set .x27 x.l7)
+        [(2, .ADD .tp .x0 .a3)]).set .a1 x.l0
+      SqrOperandsOk rf x ∧ rf.get .sp = sp0 ∧ rf.get .a0 = outPtr ∧ rf.get .ra = d.regs.get .ra :=
+        by
+    rcases d1 with ⟨rf1, _, _⟩
+    cases rf1
+    dsimp only [evalAluOps, evalAluOp32, RegFile.get, RegFile.set,
+      SqrOperandsOk] at ha21 hs01 hs11 ha31 hsp1 ha01 hra1 ⊢
+    rw [BitVec.zero_add, ha21, hs01, hs11, ha31, hsp1, ha01, hra1]
+    exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
+  refine .done _ ⟨rfl, hdm1, hregsFinal.1, hregsFinal.2.1, hregsFinal.2.2.1, hregsFinal.2.2.2,
+    by
+      rw [ha11, h1, h2, h3]
+      have hz0 : (0 : Int64).toBitVec.setWidth 32 = 0#32 := rfl
+      simp only [feSqrLoadLeak, aluBlockLeak, hz0, List.append_assoc, List.cons_append,
+        List.nil_append, BitVec.add_zero]
+      rfl⟩
 
 theorem feSqrBody_spec {subrBase sp0 outPtr xPtr : BitVec 32} {x : Fe8}
     {scratch : List (BitVec 32)} {d : MachineData 32} {R : Mem 32 → Prop} {tr : LeakTrace 32}
@@ -2111,7 +2153,8 @@ theorem feSqrBody_spec {subrBase sp0 outPtr xPtr : BitVec 32} {x : Fe8}
   rw [h72]
   let rfSp := evalAluOps d1.regs [(2, .ADDI .sp .sp (.int64 (-80)))]
   have hsp2 : rfSp.get .sp = sp := by
-    dsimp only [rfSp, evalAluOps, evalAluOp32]; rw [RegFile.get_set_same _ (by decide), hsp1, hspEq]
+    dsimp only [rfSp, evalAluOps, evalAluOp32]
+    rw [RegFile.get_set_same _ (by decide), hsp1, hspEq]
   refine sw_wordsAt_step (off := 0x72) (sz := 2) (idx := 16) (rs2 := .ra)
     hal hfit (by omega) (by omega) hspAl' hsp2 (decodeAt_of_hws (by decide) (by decide))
     (hdm1 ▸ hmem) fun dm1 hdm1' => ?_
@@ -2163,7 +2206,8 @@ theorem feSqrBody_spec {subrBase sp0 outPtr xPtr : BitVec 32} {x : Fe8}
       by simp [hrf0.2.2.2.1], by simp, ?_, by decide, ?_⟩
     · simp only [sqrAccVal, maxProd32]
       rw [hrf0.2.2.2.2.1, hrf0.2.2.2.2.2.1, hrf0.2.2.2.2.2.2]
-      have hm := u32_mul_exact x.l0 x.l1; have hle := u32_mul_le x.l0 x.l1
+      have hm := u32_mul_exact x.l0 x.l1
+      have hle := u32_mul_le x.l0 x.l1
       have h0 : (0#32 : BitVec 32).toNat = 0 := rfl
       omega
     · simp only [sqrAccVal]
@@ -2172,8 +2216,12 @@ theorem feSqrBody_spec {subrBase sp0 outPtr xPtr : BitVec 32} {x : Fe8}
         apply List.ext_getElem
         · simp [hlen0]
         · intro i hi1 _
-          have hi0 : i = 0 := by simp [hlen0] at hi1; omega
-          subst hi0; simp only [List.getElem_take]; exact hws0.1
+          have hi0 : i = 0 := by
+            simp [hlen0] at hi1
+            omega
+          subst hi0
+          simp only [List.getElem_take]
+          exact hws0.1
       rw [htk]
       simp only [evalWords32, LimbGrind.evalRadix, List.map, show 32 * 1 = 32 by decide, ↓reduceIte]
       have hm0 := u32_mul_exact x.l0 x.l0
@@ -2195,11 +2243,16 @@ theorem feSqrBody_spec {subrBase sp0 outPtr xPtr : BitVec 32} {x : Fe8}
   simp only [sqrAccVal, Nat.mul_zero, Nat.add_zero, show 15 % 2 = 1 by decide, ↓reduceIte,
     show 32 * 15 = 480 by decide] at hsumF
   have hxLt : x.val * x.val ≤ (2 ^ 256 - 1) * (2 ^ 256 - 1) :=
-    Nat.mul_le_mul (by have := x.val_lt; omega) (by have := x.val_lt; omega)
+    Nat.mul_le_mul (by
+        have := x.val_lt
+        omega) (by
+            have := x.val_lt
+            omega)
   have ht15NoOv : (dF.regs.get .a0).toNat + (dF.regs.get .a5).toNat < 2 ^ 32 := by omega
   have ht15Eq : (dF.regs.get .a0 + dF.regs.get .a5).toNat =
       (dF.regs.get .a0).toNat + (dF.regs.get .a5).toNat := by
-    rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt ht15NoOv
+    rw [BitVec.toNat_add]
+    exact Nat.mod_eq_of_lt ht15NoOv
   let t15 := dF.regs.get .a0 + dF.regs.get .a5
   let T : Fe16 :=
     ⟨⟨frameF[0]'(by omega), frameF[1]'(by omega), frameF[2]'(by omega), frameF[3]'(by omega),
@@ -2207,7 +2260,10 @@ theorem feSqrBody_spec {subrBase sp0 outPtr xPtr : BitVec 32} {x : Fe8}
      ⟨frameF[8]'(by omega), frameF[9]'(by omega), frameF[10]'(by omega), frameF[11]'(by omega),
       frameF[12]'(by omega), frameF[13]'(by omega), frameF[14]'(by omega), t15⟩⟩
   have hTval : T.val = x.val * x.val := by
-    rw [fe16_val_of_take15 hlenF]; dsimp only [t15]; rw [ht15Eq]; exact hsumF
+    rw [fe16_val_of_take15 hlenF]
+    dsimp only [t15]
+    rw [ht15Eq]
+    exact hsumF
   have hfr16 : frameF[16]'(by omega) = d.regs.get .ra := by
     have h := congrArg (fun l => l[1]?) hdropF
     rw [List.getElem?_drop, List.getElem?_drop,
@@ -2277,38 +2333,60 @@ theorem feSqrCompact_spec {img : ByteArray}
           lazyFoldAddLeak foldBase outPtr (d.regs.get .ra))
       ⟨⟨d, pcAt sqrBase 0x58⟩, tr⟩ := by
   have hfitS : sqrBase.toNat + feSqrCompactSubr.size ≤ 2 ^ 32 := by
-    have := hsubSqr.1; have := hsubSqr.2.2.1; omega
+    have := hsubSqr.1
+    have := hsubSqr.2.2.1
+    omega
   have hev1 := eventually_byteStepCT_subimage hsubSqr
     (feSqrBody_spec (tr := tr) halSqr hfitS hspAl hxAl hlen hsp ha0 ha1 hread hmem)
   refine eventually_trans _ _ _ _ hev1 ?_
   rintro ⟨⟨d1, pc1⟩, tr1⟩ ⟨hpc1, hsp1, ⟨T, frame', hTval, hTle, ht21, hlen', hmem1, hMfr⟩, hlk1⟩
   dsimp only at hpc1 hsp1 hTval hTle ht21 hlen' hmem1 hMfr hlk1
   have hpc1Eq : pc1 = pcAt baseAddr (sqrBase.toNat - baseAddr.toNat + 0x2c4) := by
-    rw [hpc1]; unfold pcAt; congr 2; apply BitVec.eq_of_toNat_eq
-    have := hsubSqr.2.1; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [hpc1]
+    unfold pcAt
+    congr 2
+    apply BitVec.eq_of_toNat_eq
+    have := hsubSqr.2.1
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   subst hpc1Eq hlk1
   have hjOff : sqrBase.toNat - baseAddr.toNat + 0x2c4 < img.size := by
-    have := hsubSqr.2.1; have := hsubSqr.2.2.1; have := feSqrCompactSubr_size; omega
+    have := hsubSqr.2.1
+    have := hsubSqr.2.2.1
+    have := feSqrCompactSubr_size
+    omega
   have hloJ : 0 ≤ ((sqrBase.toNat - baseAddr.toNat + 0x2c4 : Nat) : Int) + deltaRed.toInt := by
     omega
   have htoNatJ : (((sqrBase.toNat - baseAddr.toNat + 0x2c4 : Nat) : Int) + deltaRed.toInt).toNat =
       redBase.toNat - baseAddr.toNat := by omega
   refine reloc_jal_step (sz := 4) (rd := .x0) (delta := deltaRed) halImg hfitImg hjOff hjSqrDec
-    hloJ (by have := hsubRed.2.2.1; have := hsubRed.1; omega) (by rw [htoNatJ]; omega) ?_
+    hloJ (by
+        have := hsubRed.2.2.1
+        have := hsubRed.1
+        omega) (by
+            rw [htoNatJ]
+            omega) ?_
   have hx0 : d1.regs.set .x0
       (baseAddr + BitVec.ofNat 32 (sqrBase.toNat - baseAddr.toNat + 0x2c4 + 4)) = d1.regs := by
     simp [RegFile.set]
   have hpcRed : pcAt baseAddr
       (((sqrBase.toNat - baseAddr.toNat + 0x2c4 : Nat) : Int) + deltaRed.toInt).toNat =
       pcAt redBase 0 := by
-    rw [htoNatJ]; unfold pcAt; congr 2; apply BitVec.eq_of_toNat_eq
-    have := hsubRed.2.1; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    rw [htoNatJ]
+    unfold pcAt
+    congr 2
+    apply BitVec.eq_of_toNat_eq
+    have := hsubRed.2.1
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   rw [hx0, hpcRed]
   have hspAl' : isAligned .W32 (sp0 - 80#32) = true := by
     have h80 : sp0 + (-80 : Int64).toBitVec.setWidth 32 = sp0 - 80#32 := by
       apply BitVec.eq_of_toNat_eq
       have h : ((-80 : Int64).toBitVec.setWidth 32).toNat = 2 ^ 32 - 80 := by decide
-      rw [BitVec.toNat_add, BitVec.toNat_sub, h]; simp; omega
+      rw [BitVec.toNat_add, BitVec.toNat_sub, h]
+      simp
+      omega
     exact h80 ▸ isAligned_sub80 hspAl
   have hmem1' : d1.dmem =⋆ fe8At outPtr old ⋆ (wordsAt (sp0 - 80#32) frame' ⋆ R) := by ecancel
   refine eventually_trans _ _ _ _
@@ -2318,8 +2396,10 @@ theorem feSqrCompact_spec {img : ByteArray}
   have hspRest : sp0 - 80#32 + 80#32 = sp0 := BitVec.sub_add_cancel sp0 80#32
   have hpcSqrEq : baseAddr + BitVec.ofNat 32 (sqrBase.toNat - baseAddr.toNat + 0x2c4) =
       sqrBase + 0x2c4#32 := by
-    apply BitVec.eq_of_toNat_eq; have := hsubSqr.2.1
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    apply BitVec.eq_of_toNat_eq
+    have := hsubSqr.2.1
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
   refine .done _ ⟨hpc2, ha02, hra2, hsp2.trans hspRest,
     ⟨out, frame', houtLt, houtMul x.val x.val hTval, hlen', by ecancel⟩, ?_⟩
   rw [hlk2, hpcSqrEq]

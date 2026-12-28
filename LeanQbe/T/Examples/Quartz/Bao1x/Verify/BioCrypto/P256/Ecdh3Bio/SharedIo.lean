@@ -444,10 +444,47 @@ private theorem coreIoExec_of_clean_step {cid : CoreId} {c₀ c₁ : BioCoreStat
     CoreIoExec cid c₀ sh₀ [clk] c₁ sh₁ ops [c₀.pc] := by
   have hStep : ∀ env, stepCore cid c₀ sh₀ env = (c₁, sh₁, .stepped) := fun env => by
     rw [stepCore_eq_clean_of_wellFormed cid c₀ sh₀ env hnt hnp hdec hwf, hClean env]
-  exact CoreIoExec.single (by rw [hStep]; exact ⟨rfl, rfl⟩) hnt
+  exact CoreIoExec.single (by
+      rw [hStep]
+      exact ⟨rfl, rfl⟩) hnt
     (noQuantumAccess_of_stepCore_nonQuantum cid c₀ sh₀ clk
-      (by rw [hStep]; intro h; cases h) (by rw [hStep]; intro h; cases h))
+      (by
+          rw [hStep]
+          intro h
+          cases h) (by
+              rw [hStep]
+              intro h
+              cases h))
     hGpio hComm hGpioEq (fun _ _ => by rw [hIm])
+
+private theorem coreIoExec_of_clean_gpio {cid : CoreId} {c₀ c₁ : BioCoreState}
+    {sh₀ sh₁ : BioSharedState} {d : DecodedBioInstr} {clk : BitVec 30} {ops : List BioIoOp}
+    (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
+    (hdec : bioDecode (bioFetchHalf cid sh₀ (c₀.pc &&& ~~~1#32))
+      (bioFetchWord32 cid sh₀ (c₀.pc &&& ~~~1#32)) = some d)
+    (hwf : bioWellFormedInstr d = true)
+    (hClean : ∀ (s : BioSharedState) (env : BioCoreEnv),
+      s.imems = sh₀.imems → s.fifos = sh₀.fifos → s.eventBits = sh₀.eventBits →
+      s.fifoEvents = sh₀.fifoEvents → s.extMem = sh₀.extMem → s.filter = sh₀.filter →
+      s.irqCfg = sh₀.irqCfg →
+      stepCoreCleanOp cid c₀ s env d.instr.op d.size =
+        (c₁, { sh₁ with gpio := s.gpio }, .stepped))
+    (hComm : SharedCommStateEq sh₁ (applyBioIoOps sh₀ ops))
+    (hGpioEq : sh₁.gpio = sh₀.gpio) (hIm : sh₁.imems = sh₀.imems) :
+    CoreIoExec cid c₀ sh₀ [clk] c₁ sh₁ ops [c₀.pc] :=
+  coreIoExec_of_clean_step hnt hnp hdec hwf
+    (fun env => by
+      have h := hClean sh₀ env rfl rfl rfl rfl rfl rfl rfl
+      rwa [show { sh₁ with gpio := sh₀.gpio } = sh₁ by
+          cases sh₁
+          simpa using hGpioEq.symm] at h)
+    (fun env g => by
+      dsimp only
+      rw [stepCore_eq_clean_of_wellFormed cid c₀ sh₀ env hnt hnp hdec hwf,
+        stepCore_eq_clean_of_wellFormed cid c₀ { sh₀ with gpio := g } env hnt hnp hdec hwf,
+        hClean sh₀ env rfl rfl rfl rfl rfl rfl rfl,
+        hClean { sh₀ with gpio := g } env rfl rfl rfl rfl rfl rfl rfl])
+    hComm hGpioEq hIm
 
 theorem ecdhCoreIo_lui {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {d : DecodedBioInstr} {rd : Reg} {imm : Int64} (clk : BitVec 30)
@@ -458,12 +495,9 @@ theorem ecdhCoreIo_lui {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     (hop : d.instr.op = .LUI rd (.int64 imm)) (hrd0 : rd ≠ .x0) (hrd16 : rd.toNat < 16) :
     let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32
     let v := (imm.toBitVec.setWidth 32) <<< 12
-    CoreIoExec cid c sh [clk] { c with pc := nextPc, regs := c.regs.set rd v } sh [] [c.pc] := by
-  have hClean : ∀ (s : BioSharedState) (env : BioCoreEnv),
-      stepCoreCleanOp cid c s env (.LUI rd (.int64 imm)) d.size =
-        ({ c with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-                  regs := c.regs.set rd ((imm.toBitVec.setWidth 32) <<< 12) }, s, .stepped) := by
-    intro s env
+    CoreIoExec cid c sh [clk] { c with pc := nextPc, regs := c.regs.set rd v } sh [] [c.pc] :=
+  coreIoExec_of_clean_gpio hnt hnp hdec hwf (fun s env h1 h2 h3 h4 h5 h6 h7 => by
+    rw [hop]
     have hrd : opArchRd (.LUI rd (.int64 imm)) = some rd := by
       unfold opArchRd bioDestReg
       dsimp only
@@ -475,29 +509,26 @@ theorem ecdhCoreIo_lui {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
       unfold execBioDatapathOp
       dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg, evalBioEffects,
         Option.map, isFenceOp, Config.rv32imc, Config.bits, Xlen.bits, Bool.false_eq_true,
-        ↓reduceIte]
+          ↓reduceIte]
       rw [RegFile.get_set_same _ hrd0, bv32_even_mask (bv32_mask_idem _)]
       simp only [Bool.false_eq_true, ↓reduceIte, BitVec.signExtend_eq]
-    have hrb : checkArchReadBlock c s (.LUI rd (.int64 imm)) = none := by
-      unfold checkArchReadBlock
-      rw [show archFifoRdMask (.LUI rd (.int64 imm)) = 0#4 from rfl,
-        show firstEmptyFifo s 0#4 = none from rfl,
-        show archEventRd (.LUI rd (.int64 imm)) = false from rfl]
-      rfl
+    have hsEq : ({ sh with gpio := s.gpio } : BioSharedState) = s := by
+      cases s
+      cases sh
+      simp_all
     unfold stepCoreCleanOp
     dsimp only
-    rw [hrb, show archFifoRdMask (.LUI rd (.int64 imm)) = 0#4 from rfl,
+    rw [show checkArchReadBlock c s (.LUI rd (.int64 imm)) = none by
+          unfold checkArchReadBlock
+          rw [show archFifoRdMask (.LUI rd (.int64 imm)) = 0#4 from rfl,
+              show archEventRd (.LUI rd (.int64 imm)) = false from rfl]
+          rfl,
+      show archFifoRdMask (.LUI rd (.int64 imm)) = 0#4 from rfl,
       show popMaskedFifos s 0#4 = s from rfl, hrd, hdp]
     dsimp only
     rw [checkWriteBlock_lt16 s env hrd16]
     dsimp only
-    rw [applyDeviceWrite_lt16 c s hrd0 hrd16]
-  exact coreIoExec_of_clean_step hnt hnp hdec hwf (fun env => hop ▸ hClean sh env)
-    (fun env g => by
-      dsimp only
-      rw [stepCore_eq_clean_of_wellFormed cid c sh env hnt hnp hdec hwf,
-        stepCore_eq_clean_of_wellFormed cid c { sh with gpio := g } env hnt hnp hdec hwf,
-        hop, hClean sh env, hClean { sh with gpio := g } env])
+    rw [applyDeviceWrite_lt16 c s hrd0 hrd16, hsEq])
     (sharedCommStateEq_refl _) rfl rfl
 
 theorem ecdhCoreIo_addi {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
@@ -510,13 +541,9 @@ theorem ecdhCoreIo_addi {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     (hrd0 : rd ≠ .x0) (hrd16 : rd.toNat < 16) (hrs16 : rs1.toNat < 16) :
     let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32
     let v := c.regs.get rs1 + imm.toBitVec.setWidth 32
-    CoreIoExec cid c sh [clk] { c with pc := nextPc, regs := c.regs.set rd v } sh [] [c.pc] := by
-  have hClean : ∀ (s : BioSharedState) (env : BioCoreEnv),
-      stepCoreCleanOp cid c s env (.ADDI rd rs1 (.int64 imm)) d.size =
-        ({ c with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-                  regs := c.regs.set rd (c.regs.get rs1 + imm.toBitVec.setWidth 32) },
-         s, .stepped) := by
-    intro s env
+    CoreIoExec cid c sh [clk] { c with pc := nextPc, regs := c.regs.set rd v } sh [] [c.pc] :=
+  coreIoExec_of_clean_gpio hnt hnp hdec hwf (fun s env h1 h2 h3 h4 h5 h6 h7 => by
+    rw [hop]
     have ham : archFifoRdMask (.ADDI rd rs1 (.int64 imm)) = 0#4 := by
       unfold archFifoRdMask
       dsimp only [opSrcRegs]
@@ -534,8 +561,8 @@ theorem ecdhCoreIo_addi {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
       unfold opArchRd bioDestReg
       dsimp only
       cases rd with | x0 => exact absurd rfl hrd0 | _ => rfl
-    have hval : (archEvalRegs cid c s env (.ADDI rd rs1 (.int64 imm))).get rs1 =
-        c.regs.get rs1 := by
+    have hval : (archEvalRegs cid c s env (.ADDI rd rs1 (.int64 imm))).get rs1 = c.regs.get rs1 :=
+      by
       unfold archEvalRegs
       dsimp only [opSrcRegs]
       rw [ite_eq_right (Nat.not_le.mpr hrs16)]
@@ -547,22 +574,20 @@ theorem ecdhCoreIo_addi {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
       unfold execBioDatapathOp
       dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg, evalBioEffects,
         Option.map, isFenceOp, Config.rv32imc, Config.bits, Xlen.bits, Bool.false_eq_true,
-        ↓reduceIte]
+          ↓reduceIte]
       rw [hval, RegFile.get_set_same _ hrd0, bv32_even_mask (bv32_mask_idem _)]
       simp only [Bool.false_eq_true, ↓reduceIte]
+    have hsEq : ({ sh with gpio := s.gpio } : BioSharedState) = s := by
+      cases s
+      cases sh
+      simp_all
     unfold stepCoreCleanOp
     dsimp only
     rw [hrb, ham, show popMaskedFifos s 0#4 = s from rfl, hrd, hdp]
     dsimp only
     rw [checkWriteBlock_lt16 s env hrd16]
     dsimp only
-    rw [applyDeviceWrite_lt16 c s hrd0 hrd16]
-  exact coreIoExec_of_clean_step hnt hnp hdec hwf (fun env => hop ▸ hClean sh env)
-    (fun env g => by
-      dsimp only
-      rw [stepCore_eq_clean_of_wellFormed cid c sh env hnt hnp hdec hwf,
-        stepCore_eq_clean_of_wellFormed cid c { sh with gpio := g } env hnt hnp hdec hwf,
-        hop, hClean sh env, hClean { sh with gpio := g } env])
+    rw [applyDeviceWrite_lt16 c s hrd0 hrd16, hsEq])
     (sharedCommStateEq_refl _) rfl rfl
 
 theorem ecdhCoreIo_jal {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
@@ -577,23 +602,17 @@ theorem ecdhCoreIo_jal {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
       ((Int64.ofBitVec ((c.pc &&& ~~~1#32).zeroExtend 64) + imm).toBitVec.setWidth 32) &&& ~~~1#32
     CoreIoExec cid c sh [clk]
       { c with pc := tgt, regs := if rd = .x0 then c.regs else c.regs.set rd link }
-      sh [] [c.pc] := by
-  have hClean : ∀ (s : BioSharedState) (env : BioCoreEnv),
-      let link := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32
-      let tgt :=
-        ((Int64.ofBitVec ((c.pc &&& ~~~1#32).zeroExtend 64) + imm).toBitVec.setWidth 32) &&& ~~~1#32
-      stepCoreCleanOp cid c s env (.JAL rd (.int64 imm)) d.size =
-        ({ c with pc := tgt, regs := if rd = .x0 then c.regs else c.regs.set rd link },
-         s, .stepped) := by
-    intro s env
+      sh [] [c.pc] :=
+  coreIoExec_of_clean_gpio hnt hnp hdec hwf (fun s env h1 h2 h3 h4 h5 h6 h7 => by
+    rw [hop]
     let pc0 := c.pc &&& ~~~1#32
     let link := (pc0 + BitVec.ofNat 32 d.size) &&& ~~~1#32
     let tgt := ((Int64.ofBitVec (pc0.zeroExtend 64) + imm).toBitVec.setWidth 32) &&& ~~~1#32
     have hdp0 : ∀ (ord : Option Reg),
         (match ord with | none => rd = .x0 | some r => r = rd ∧ rd ≠ .x0) →
         execBioDatapathOp cid s (archEvalRegs cid c s env (.JAL rd (.int64 imm)))
-          pc0 (.JAL rd (.int64 imm)) d.size ord = some (tgt, ord.map fun _ => link, s) := by
-      intro ord hord
+          pc0 (.JAL rd (.int64 imm)) d.size ord = some (tgt, ord.map fun _ => link, s) :=
+            fun ord hord => by
       unfold execBioDatapathOp
       dsimp only [Operation.interp, ConstExpr.evalBranchTarget, ConstExpr.interp!,
         MachineData.setReg, evalBioEffects, Option.map, isFenceOp, Config.rv32imc, Config.bits,
@@ -605,16 +624,19 @@ theorem ecdhCoreIo_jal {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
         rcases hord with ⟨rfl, hne⟩
         simp only [Bool.false_eq_true, ↓reduceIte, RegFile.get_set_same _ hne]
         rfl
-    have hrb : checkArchReadBlock c s (.JAL rd (.int64 imm)) = none := by
-      unfold checkArchReadBlock
-      rw [show archFifoRdMask (.JAL rd (.int64 imm)) = 0#4 from rfl,
-        show firstEmptyFifo s 0#4 = none from rfl,
-        show archEventRd (.JAL rd (.int64 imm)) = false from rfl]
-      rfl
+    have hsEq : ({ sh with gpio := s.gpio } : BioSharedState) = s := by
+      cases s
+      cases sh
+      simp_all
     unfold stepCoreCleanOp
     dsimp only
-    rw [hrb, show archFifoRdMask (.JAL rd (.int64 imm)) = 0#4 from rfl,
-      show popMaskedFifos s 0#4 = s from rfl]
+    rw [show checkArchReadBlock c s (.JAL rd (.int64 imm)) = none by
+          unfold checkArchReadBlock
+          rw [show archFifoRdMask (.JAL rd (.int64 imm)) = 0#4 from rfl,
+              show archEventRd (.JAL rd (.int64 imm)) = false from rfl]
+          rfl,
+      show archFifoRdMask (.JAL rd (.int64 imm)) = 0#4 from rfl,
+      show popMaskedFifos s 0#4 = s from rfl, hsEq]
     by_cases hrd0 : rd = .x0
     · subst hrd0
       rw [show opArchRd (.JAL .x0 (.int64 imm)) = none from rfl, hdp0 none rfl]
@@ -627,13 +649,7 @@ theorem ecdhCoreIo_jal {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
       dsimp only [Option.map]
       rw [checkWriteBlock_lt16 s env hrd16]
       dsimp only
-      rw [applyDeviceWrite_lt16 c s hrd0 hrd16, ite_eq_right hrd0]
-  exact coreIoExec_of_clean_step hnt hnp hdec hwf (fun env => hop ▸ hClean sh env)
-    (fun env g => by
-      dsimp only
-      rw [stepCore_eq_clean_of_wellFormed cid c sh env hnt hnp hdec hwf,
-        stepCore_eq_clean_of_wellFormed cid c { sh with gpio := g } env hnt hnp hdec hwf,
-        hop, hClean sh env, hClean { sh with gpio := g } env])
+      rw [applyDeviceWrite_lt16 c s hrd0 hrd16, ite_eq_right hrd0])
     (sharedCommStateEq_refl _) rfl rfl
 
 private theorem stepCoreCleanOp_cmv_dev (cid : CoreId) (c : BioCoreState) (s : BioSharedState)
@@ -691,15 +707,16 @@ theorem ecdhCoreIo_cmv_evSet {cid : CoreId} {c : BioCoreState} {sh : BioSharedSt
     let m24 := (c.regs.get rs).extractLsb' 0 24
     CoreIoExec cid c sh [clk] { c with pc := nextPc }
       { sh with eventBits := sh.eventBits ||| m24 } [.evSet m24] [c.pc] :=
-  coreIoExec_of_clean_step hnt hnp hdec hwf
-    (fun env => hop ▸ stepCoreCleanOp_cmv_dev cid c sh env .x28 rs d.size (by decide) rfl hrs)
-    (fun env g => by
-      dsimp only
-      rw [stepCore_eq_clean_of_wellFormed cid c sh env hnt hnp hdec hwf,
-        stepCore_eq_clean_of_wellFormed cid c { sh with gpio := g } env hnt hnp hdec hwf, hop,
-        stepCoreCleanOp_cmv_dev cid c sh env .x28 rs d.size (by decide) rfl hrs,
-        stepCoreCleanOp_cmv_dev cid c { sh with gpio := g } env .x28 rs d.size
-          (by decide) rfl hrs])
+  coreIoExec_of_clean_gpio hnt hnp hdec hwf
+    (fun s env h1 h2 h3 h4 h5 h6 h7 => by
+      have hsEq : ({ sh with
+            eventBits := sh.eventBits ||| (c.regs.get rs).extractLsb' 0 24,
+            gpio := s.gpio } : BioSharedState) =
+          { s with eventBits := s.eventBits ||| (c.regs.get rs).extractLsb' 0 24 } := by
+        cases s
+        cases sh
+        simp_all
+      rw [hop, stepCoreCleanOp_cmv_dev cid c s env .x28 rs d.size (by decide) rfl hrs, hsEq])
     (sharedCommStateEq_refl _) rfl rfl
 
 /-- 1-step `CoreIoExec`: compressed `c.mv x27, rs` (`setEvMask`, `rs < 16`). -/
@@ -713,15 +730,13 @@ theorem ecdhCoreIo_cmv_setEvMask {cid : CoreId} {c : BioCoreState} {sh : BioShar
     let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32
     CoreIoExec cid c sh [clk] { c with pc := nextPc, eventMask := c.regs.get rs }
       sh [] [c.pc] :=
-  coreIoExec_of_clean_step hnt hnp hdec hwf
-    (fun env => hop ▸ stepCoreCleanOp_cmv_dev cid c sh env .x27 rs d.size (by decide) rfl hrs)
-    (fun env g => by
-      dsimp only
-      rw [stepCore_eq_clean_of_wellFormed cid c sh env hnt hnp hdec hwf,
-        stepCore_eq_clean_of_wellFormed cid c { sh with gpio := g } env hnt hnp hdec hwf, hop,
-        stepCoreCleanOp_cmv_dev cid c sh env .x27 rs d.size (by decide) rfl hrs,
-        stepCoreCleanOp_cmv_dev cid c { sh with gpio := g } env .x27 rs d.size
-          (by decide) rfl hrs])
+  coreIoExec_of_clean_gpio hnt hnp hdec hwf
+    (fun s env h1 h2 h3 h4 h5 h6 h7 => by
+      have hsEq : ({ sh with gpio := s.gpio } : BioSharedState) = s := by
+        cases s
+        cases sh
+        simp_all
+      rw [hop, stepCoreCleanOp_cmv_dev cid c s env .x27 rs d.size (by decide) rfl hrs, hsEq])
     (sharedCommStateEq_refl _) rfl rfl
 
 /-- 1-step `CoreIoExec`: compressed `c.mv rd, x30` (`evWait`, `rd ∈ x1..x15`) when ready. -/
@@ -736,13 +751,12 @@ theorem ecdhCoreIo_cmv_evWait {cid : CoreId} {c : BioCoreState} {sh : BioSharedS
     let nextPc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32
     CoreIoExec cid c sh [clk]
       { c with pc := nextPc, regs := c.regs.set rd sh.aggregatedEvents } sh
-      [.evWait c.eventMask sh.aggregatedEvents] [c.pc] := by
-  have hClean : ∀ (s : BioSharedState) (env : BioCoreEnv),
-      s.aggregatedEvents = sh.aggregatedEvents →
-      stepCoreCleanOp cid c s env (.ADD rd .x0 .x30) d.size =
-        ({ c with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-                  regs := c.regs.set rd s.aggregatedEvents }, s, .stepped) := by
-    intro s env hagg
+      [.evWait c.eventMask sh.aggregatedEvents] [c.pc] :=
+  coreIoExec_of_clean_gpio hnt hnp hdec hwf (fun s env h1 h2 h3 h4 h5 h6 h7 => by
+    rw [hop]
+    have hagg : s.aggregatedEvents = sh.aggregatedEvents := by
+      unfold BioSharedState.aggregatedEvents
+      rw [h2, h3, h4]
     have hrb : checkArchReadBlock c s (.ADD rd .x0 .x30) = none := by
       unfold checkArchReadBlock
       rw [show archFifoRdMask (.ADD rd .x0 .x30) = 0#4 from rfl,
@@ -766,14 +780,18 @@ theorem ecdhCoreIo_cmv_evWait {cid : CoreId} {c : BioCoreState} {sh : BioSharedS
       rfl
     have hdp : execBioDatapathOp cid s (archEvalRegs cid c s env (.ADD rd .x0 .x30))
         (c.pc &&& ~~~1#32) (.ADD rd .x0 .x30) d.size (some rd) =
-        some (((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32,
-          some s.aggregatedEvents, s) := by
+        some (((c.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32, some s.aggregatedEvents,
+          s) := by
       unfold execBioDatapathOp
       dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, Option.map, isFenceOp,
         Config.rv32imc, Config.bits, Xlen.bits]
       rw [show (archEvalRegs cid c s env (.ADD rd .x0 .x30)).get .x0 = 0#32 from rfl, hval,
         BitVec.zero_add, RegFile.get_set_same _ hrd0, bv32_even_mask (bv32_mask_idem _)]
       simp only [Bool.false_eq_true, ↓reduceIte]
+    have hsEq : ({ sh with gpio := s.gpio } : BioSharedState) = s := by
+      cases s
+      cases sh
+      simp_all
     unfold stepCoreCleanOp
     dsimp only
     rw [hrb, show archFifoRdMask (.ADD rd .x0 .x30) = 0#4 from rfl,
@@ -781,14 +799,7 @@ theorem ecdhCoreIo_cmv_evWait {cid : CoreId} {c : BioCoreState} {sh : BioSharedS
     dsimp only
     rw [checkWriteBlock_lt16 s env hrd16]
     dsimp only
-    rw [applyDeviceWrite_lt16 c s hrd0 hrd16]
-  exact coreIoExec_of_clean_step hnt hnp hdec hwf (fun env => hop ▸ hClean sh env rfl)
-    (fun env g => by
-      dsimp only
-      rw [stepCore_eq_clean_of_wellFormed cid c sh env hnt hnp hdec hwf,
-        stepCore_eq_clean_of_wellFormed cid c { sh with gpio := g } env hnt hnp hdec hwf,
-        hop, hClean sh env rfl, hClean { sh with gpio := g } env rfl]
-      rfl)
+    rw [applyDeviceWrite_lt16 c s hrd0 hrd16, hagg, hsEq])
     (sharedCommStateEq_refl _) rfl rfl
 
 /-- Blocking stutter rule for compressed `c.mv rd, x30` when `(eventMask &&& agg) = 0`. -/

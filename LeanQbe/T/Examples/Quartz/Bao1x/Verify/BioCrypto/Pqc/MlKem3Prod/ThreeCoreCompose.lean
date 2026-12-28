@@ -35,6 +35,43 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
 @[expose] public section
 
+private theorem core0Sram_of_imem_eq {c : BioCoreState} {sh₁ sh₂ : BioSharedState}
+    {st pa vb : List (BitVec 32)} (him : sh₂.imems.get 0 = sh₁.imems.get 0)
+    (h : Core0SramState c sh₁ st pa vb) : Core0SramState c sh₂ st pa vb := by
+  rcases h with ⟨a, b, ic, d, e, f, g, h1, h2⟩
+  exact ⟨a, b, by
+      unfold C0ImemOk
+      rwa [him], d, e, f,
+    (readBioWords_of_imem_eq 0 him c0StackBase 16 (by decide)).trans g,
+    (readBioWords_of_imem_eq 0 him c0PolyABase 128 (by decide)).trans h1,
+    (readBioWords_of_imem_eq 0 him c0VecBufBase 128 (by decide)).trans h2⟩
+
+private theorem mlKemCoreInv_of_imem_eq {cid : CoreId} {img : BioCryptoImage} {roBase : BitVec 32}
+    {c : BioCoreState} {sh₁ sh₂ : BioSharedState} {phase : Nat} {pa vb : List (BitVec 32)}
+    (him : sh₂.imems.get cid = sh₁.imems.get cid)
+    (h : MlKemCoreInv cid img roBase c sh₁ phase pa vb) :
+    MlKemCoreInv cid img roBase c sh₂ phase pa vb := by
+  rcases h with ⟨a, b, c', d, e, f, g, h1, h2, h3, h4, h5, h6, h7, h8⟩
+  exact ⟨a, b, c', d, e, f, g, h1, him.symm ▸ h2, h3,
+    (bioReadWord32_of_imem_eq cid him spInit (by decide)).trans h4, h5, h6,
+    (readBioWords_of_imem_eq cid him polyABase 128 (by decide)).trans h7,
+    (readBioWords_of_imem_eq cid him vecBufBase 128 (by decide)).trans h8⟩
+
+private theorem evOr_and_nz (hi : BitVec 8) (ev m : BitVec 24) (hm : m ≠ 0#24) :
+    (m.zeroExtend 32 &&& (hi ++ (ev ||| m))) ≠ 0#32 := by
+  intro h
+  apply hm
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi24
+  have := congrArg (fun x => x.getLsbD i) h
+  simp only [BitVec.getLsbD_and, BitVec.zeroExtend, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_append, BitVec.getLsbD_or, BitVec.getLsbD_zero, hi24, ↓reduceIte] at this
+  cases hm' : m.getLsbD i <;> simp [hm'] at this ⊢ <;> omega
+
+private theorem noFifo3_of_forall {ops : List BioIoOp}
+    (h : ∀ o ∈ ops, (∀ v, o ≠ .fifoPush 3 v) ∧ (∀ v, o ≠ .fifoPop 3 v)) : NoFifo3Ops ops :=
+  fun o ho v => ⟨(h o ho).1 v, (h o ho).2 v⟩
+
 noncomputable def mlkem3BarrierPlan : List KahnSegDesc :=
   let z (n : Nat) : List (BitVec 30) := List.replicate n 0#30
   [ ⟨0, z 11, c0DispatchPcs, 0x6b0#32⟩,
@@ -65,78 +102,65 @@ theorem mlkem3_kahn_barrier_exec (s0 : BioSystem) (phase : Nat)
         polyAs vecBufs ∧
       StateEq3 s0 s1 := by
   intro sIn
-  have hLoopIn := mlKem3FeedFifos_atLoop (fun c => [cmds c]) hLoop
-  rcases hLoopIn with ⟨hen, hph, hs0, hreg0, hpc0, hst0, hinv1, hinv2⟩
-  have hst0Idx : st0[0]'(by
-      have := hs0.2.2.2.1
-      omega) = BitVec.ofNat 32 phase := by
-    have hL : 0 < st0.length := by
-      have := hs0.2.2.2.1
-      omega
-    simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hL] using hst0
+  rcases mlKem3FeedFifos_atLoop (fun c => [cmds c]) hLoop with
+    ⟨hen, hph, hs0, hreg0, hpc0, hst0, hinv1, hinv2⟩
+  have hst0L : 0 < st0.length := by
+    have := hs0.2.2.2.1
+    omega
+  have hst0Idx : st0[0]'hst0L = BitVec.ofNat 32 phase := by
+    simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hst0L] using hst0
   have hf0 : (sIn.shared.fifos.get 0).entries = [cmds 0] := by
     simp [sIn, mlKem3FeedFifos, Vec4.get_set_of_ne, Vec4.get_set_same]
   have hf1 : (sIn.shared.fifos.get 1).entries = [cmds 1] := by
     simp [sIn, mlKem3FeedFifos, Vec4.get_set_of_ne, Vec4.get_set_same]
   have hf2 : (sIn.shared.fifos.get 2).entries = [cmds 2] := by
     simp [sIn, mlKem3FeedFifos, Vec4.get_set_same]
-  -- Wave 1a: Core 0 dispatch
-  obtain ⟨c0D, shA, hD0, hs0A, hreg0A, hpc0A, hfA, heA, hfeA⟩ :=
+  obtain ⟨c0D, shA, hD0, hs0A, hreg0A, hpc0A, hfA, _, _⟩ :=
     c0_dispatch_exec hs0 hreg0 hpc0 hf0
-  have hIo0D := hD0 (List.replicate 11 0#30) (List.length_replicate)
+  have hIo0D := hD0 (List.replicate 11 0#30) List.length_replicate
   have hpc0A' : c0D.pc = 0x6b0#32 := by
     rw [hpc0A, hCmds 0]
     decide
   let sA : BioSystem := { sIn with cores := sIn.cores.set 0 c0D, shared := shA }
-  -- Wave 1b: Core 1 dispatch
   have hIm1A : shA.imems.get 1 = sIn.shared.imems.get 1 := hIo0D.other_imem_eq 1 (by decide)
   have hInv1A : MlKemCoreInv 1 c1Cfg.img c1RodataBase (sA.cores.get 1) shA phase
       (polyAs 1) (vecBufs 1) := by
     rw [show sA.cores.get 1 = sIn.cores.get 1 from
       Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 1) _]
-    rcases hinv1 with ⟨a, b, c, d, e, f, g, h1, h2, h3, h4, h5, h6, h7, h8⟩
-    exact ⟨a, b, c, d, e, f, g, h1, hIm1A.symm ▸ h2, h3,
-      (bioReadWord32_of_imem_eq 1 hIm1A spInit (by decide)).trans h4, h5, h6,
-      (readBioWords_of_imem_eq 1 hIm1A polyABase 128 (by decide)).trans h7,
-      (readBioWords_of_imem_eq 1 hIm1A vecBufBase 128 (by decide)).trans h8⟩
-  have hf1A : (shA.fifos.get 1).entries = [cmds 1] := by
-    rw [hfA, Vec4.get_set_of_ne _ (by decide)]
-    exact hf1
+    exact mlKemCoreInv_of_imem_eq hIm1A hinv1
   obtain ⟨c1D, shB, hD1, hpc1B, hnt1B, hnp1B, hx21B, hx31B, hx41B, hx81B, hx91B, him1B, hsp1B,
-      hpa1B, hvb1B, hcomm1B⟩ := core1_dispatch_ok hInv1A hf1A
-  have hIo1D := hD1 (List.replicate 11 0#30) (List.length_replicate)
+      hpa1B, hvb1B, hcomm1B⟩ :=
+    core1_dispatch_ok hInv1A (by
+        rw [hfA, Vec4.get_set_of_ne _ (by decide)]
+        exact hf1)
+  have hIo1D := hD1 (List.replicate 11 0#30) List.length_replicate
   have hpc1B' : c1D.pc = c1CmdTarget ⟨1, by decide⟩ := by
     rw [hpc1B]
     congr 1
     exact Fin.ext (hCmds 1)
   let sB : BioSystem := { sA with cores := sA.cores.set 1 c1D, shared := shB }
-  -- Wave 1c: Core 2 dispatch
   have hIm2B : shB.imems.get 2 = sIn.shared.imems.get 2 :=
     (hIo1D.other_imem_eq 2 (by decide)).trans (hIo0D.other_imem_eq 2 (by decide))
   have hInv2B : MlKemCoreInv 2 c2Cfg.img c2RodataBase (sB.cores.get 2) shB phase
       (polyAs 2) (vecBufs 2) := by
     rw [show sB.cores.get 2 = sIn.cores.get 2 by simp [sB, sA, Vec4.get_set_of_ne]]
-    rcases hinv2 with ⟨a, b, c, d, e, f, g, h1, h2, h3, h4, h5, h6, h7, h8⟩
-    exact ⟨a, b, c, d, e, f, g, h1, hIm2B.symm ▸ h2, h3,
-      (bioReadWord32_of_imem_eq 2 hIm2B spInit (by decide)).trans h4, h5, h6,
-      (readBioWords_of_imem_eq 2 hIm2B polyABase 128 (by decide)).trans h7,
-      (readBioWords_of_imem_eq 2 hIm2B vecBufBase 128 (by decide)).trans h8⟩
-  have hf2B : (shB.fifos.get 2).entries = [cmds 2] := by
-    rw [hcomm1B.1, Vec4.get_set_of_ne _ (by decide), hfA, Vec4.get_set_of_ne _ (by decide)]
-    exact hf2
+    exact mlKemCoreInv_of_imem_eq hIm2B hinv2
   obtain ⟨c2D, shC, hD2, hpc2C, hnt2C, hnp2C, hx22C, hx32C, hx42C, hx82C, hx92C, him2C, hsp2C,
-      hpa2C, hvb2C, _⟩ := core2_dispatch_ok hInv2B hf2B
-  have hIo2D := hD2 (List.replicate 11 0#30) (List.length_replicate)
+      hpa2C, hvb2C, _⟩ :=
+    core2_dispatch_ok hInv2B
+      (by
+          rw [hcomm1B.1, Vec4.get_set_of_ne _ (by decide), hfA, Vec4.get_set_of_ne _ (by decide)]
+          exact hf2)
+  have hIo2D := hD2 (List.replicate 11 0#30) List.length_replicate
   have hpc2C' : c2D.pc = c2CmdTarget ⟨1, by decide⟩ := by
     rw [hpc2C]
     congr 1
     exact Fin.ext (hCmds 2)
   let sC : BioSystem := { sB with cores := sB.cores.set 2 c2D, shared := shC }
-  -- Wave 2: Core 1 barrier part 1 (sets ev[0/3])
   have hIm1C : shC.imems.get 1 = shB.imems.get 1 := hIo2D.other_imem_eq 1 (by decide)
   have hIo1P1 := mlkem3_c1_barrier_part1 (c₀ := c1D) (sh₀ := shC) hpc1B' hnt1B hnp1B hx21B
     (hIm1C.symm ▸ him1B) hph ((bioReadWord32_of_imem_eq 1 hIm1C spInit (by decide)).trans hsp1B)
-    (List.replicate 8 0#30) (List.length_replicate)
+    (List.replicate 8 0#30) List.length_replicate
   let shD := { shC with eventBits := shC.eventBits ||| (1#24 <<< phase) }
   let c1Mid : BioCoreState :=
     { c1D with
@@ -144,27 +168,15 @@ theorem mlkem3_kahn_barrier_exec (s0 : BioSystem) (phase : Nat)
       regs := { c1D.regs with X1 := 0x6a0#32, X10 := BitVec.ofNat 32 phase, X11 := 4#32 <<< phase }
       eventMask := 4#32 <<< phase }
   let sD : BioSystem := { sC with cores := sC.cores.set 1 c1Mid, shared := shD }
-  -- Wave 3: Core 2 barrier part 1 (sees ev[0/3], sets ev[1/4])
-  have hEvOrNz : ∀ (hi : BitVec 8) (ev m : BitVec 24), m ≠ 0#24 →
-      ((m.zeroExtend 32) &&& (hi ++ (ev ||| m))) ≠ 0#32 := by
-    intro hi ev m hm h
-    apply hm
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi24
-    have := congrArg (fun x => x.getLsbD i) h
-    simp only [BitVec.getLsbD_and, BitVec.zeroExtend, BitVec.getLsbD_setWidth,
-      BitVec.getLsbD_append, BitVec.getLsbD_or, BitVec.getLsbD_zero, hi24, ↓reduceIte] at this
-    cases hm' : m.getLsbD i <;> simp [hm'] at this ⊢ <;> omega
   have hWait1D : ((1#32 <<< phase) &&& shD.aggregatedEvents) ≠ 0#32 := by
     unfold BioSharedState.aggregatedEvents
     dsimp only [shD]
-    have hZ : (1#32 <<< phase) = (1#24 <<< phase).zeroExtend 32 := by
-      rcases hph with rfl | rfl <;> decide
-    rw [hZ]
-    exact hEvOrNz _ _ _ (by rcases hph with rfl | rfl <;> decide)
+    rw [show (1#32 <<< phase) = (1#24 <<< phase).zeroExtend 32 by rcases hph with rfl | rfl <;>
+      decide]
+    exact evOr_and_nz _ _ _ (by rcases hph with rfl | rfl <;> decide)
   have hIo2P1 := mlkem3_c2_barrier_part1 (c₀ := c2D) (sh₀ := shD) hpc2C' hnt2C hnp2C hx22C him2C hph
     ((bioReadWord32_of_imem_eq 2 rfl spInit (by decide)).trans hsp2C) hWait1D
-    (List.replicate 12 0#30) (List.length_replicate)
+    (List.replicate 12 0#30) List.length_replicate
   let shE := { shD with eventBits := shD.eventBits ||| (2#24 <<< phase) }
   let c2Mid : BioCoreState :=
     { c2D with
@@ -173,162 +185,93 @@ theorem mlkem3_kahn_barrier_exec (s0 : BioSystem) (phase : Nat)
                               X11 := 4#32 <<< phase, X12 := shD.aggregatedEvents }
       eventMask := 4#32 <<< phase }
   let sE : BioSystem := { sD with cores := sD.cores.set 2 c2Mid, shared := shE }
-  -- Wave 4: Core 0 full barrier (sees ev[1/4], clears opposite, sets ev[2/5], returns to 0x20)
   have hIm0E : shE.imems.get 0 = shA.imems.get 0 :=
     (hIo2D.other_imem_eq 0 (by decide)).trans (hIo1D.other_imem_eq 0 (by decide))
-  have hs0E : Core0SramState c0D shE st0 (polyAs 0) (vecBufs 0) := by
-    rcases hs0A with ⟨a, b, c, d, e, f, g, h1, h2⟩
-    exact ⟨a, b, (by
-      unfold C0ImemOk
-      rw [hIm0E]
-      exact c), d, e, f,
-      (readBioWords_of_imem_eq 0 hIm0E c0StackBase 16 (by decide)).trans g,
-      (readBioWords_of_imem_eq 0 hIm0E c0PolyABase 128 (by decide)).trans h1,
-      (readBioWords_of_imem_eq 0 hIm0E c0VecBufBase 128 (by decide)).trans h2⟩
   have hWait2E : (BitVec.ofNat 32 (2 <<< phase) &&& shE.aggregatedEvents) ≠ 0#32 := by
     unfold BioSharedState.aggregatedEvents
     dsimp only [shE]
-    have hZ : BitVec.ofNat 32 (2 <<< phase) = (2#24 <<< phase).zeroExtend 32 := by
-      rcases hph with rfl | rfl <;> decide
-    rw [hZ]
-    exact hEvOrNz _ _ _ (by rcases hph with rfl | rfl <;> decide)
+    rw [show BitVec.ofNat 32 (2 <<< phase) = (2#24 <<< phase).zeroExtend 32 by
+      rcases hph with rfl | rfl <;> decide]
+    exact evOr_and_nz _ _ _ (by rcases hph with rfl | rfl <;> decide)
   obtain ⟨c0F, shF, hBar0, hs0F, hreg0F, hpc0F, _, heF, _⟩ :=
-    c0_cmd_barrier_exec hs0E hreg0A hpc0A' hph hst0Idx hWait2E
+    c0_cmd_barrier_exec (core0Sram_of_imem_eq hIm0E hs0A) hreg0A hpc0A' hph hst0Idx hWait2E
   have hIo0Bar := hBar0 (List.replicate 16 0#30) (by decide)
   let sF : BioSystem := { sE with cores := sE.cores.set 0 c0F, shared := shF }
-  -- Wave 5a: Core 1 barrier part 2 (sees ev[2/5], returns to 0x20)
   have hWait4F : ((4#32 <<< phase) &&& shF.aggregatedEvents) ≠ 0#32 := by
     unfold BioSharedState.aggregatedEvents
     rw [heF]
-    have hZ : (4#32 <<< phase) = (BitVec.ofNat 24 (4 <<< phase)).zeroExtend 32 := by
-      rcases hph with rfl | rfl <;> decide
-    rw [hZ]
-    exact hEvOrNz _ _ _ (by rcases hph with rfl | rfl <;> decide)
+    rw [show (4#32 <<< phase) = (BitVec.ofNat 24 (4 <<< phase)).zeroExtend 32 by
+      rcases hph with rfl | rfl <;> decide]
+    exact evOr_and_nz _ _ _ (by rcases hph with rfl | rfl <;> decide)
   have hIm1F : shF.imems.get 1 = shB.imems.get 1 :=
     (hIo0Bar.other_imem_eq 1 (by decide)).trans hIm1C
   obtain ⟨c1F, hBar1P2, hpc1F, hnt1F, hnp1F, hx21F, hx31F, hx41F, hx81F, hx91F, him1F, hsp1F,
       hpa1F, hvb1F⟩ :=
     mlkem3_c1_barrier_part2 (c₀ := c1Mid) (sh₀ := shF) rfl hnt1B hnp1B rfl hx21B rfl rfl
       (hIm1F.symm ▸ him1B) hph hWait4F
-  have hIo1P2 := hBar1P2 (List.replicate 5 0#30) (List.length_replicate)
+  have hIo1P2 := hBar1P2 (List.replicate 5 0#30) List.length_replicate
   let shG := bioWriteWord32 1 shF spInit (BitVec.ofNat 32 (phase ^^^ 3))
   let sG : BioSystem := { sF with cores := sF.cores.set 1 c1F, shared := shG }
-  -- Wave 5b: Core 2 barrier part 2 (sees ev[2/5], returns to 0x20)
-  have hWait4G : ((4#32 <<< phase) &&& shG.aggregatedEvents) ≠ 0#32 := by
-    have hAggG : shG.aggregatedEvents = shF.aggregatedEvents := by
-      unfold BioSharedState.aggregatedEvents
-      rfl
-    rw [hAggG]
-    exact hWait4F
   have hIm2G : shG.imems.get 2 = shC.imems.get 2 :=
     (hIo1P2.other_imem_eq 2 (by decide)).trans (hIo0Bar.other_imem_eq 2 (by decide))
   obtain ⟨c2F, hBar2P2, hpc2F, hnt2F, hnp2F, hx22F, hx32F, hx42F, hx82F, hx92F, him2F, hsp2F,
       hpa2F, hvb2F⟩ :=
     mlkem3_c2_barrier_part2 (c₀ := c2Mid) (sh₀ := shG) rfl hnt2C hnp2C rfl hx22C rfl rfl
-      (hIm2G.symm ▸ him2C) hph hWait4G
-  have hIo2P2 := hBar2P2 (List.replicate 5 0#30) (List.length_replicate)
+      (hIm2G.symm ▸ him2C) hph hWait4F
+  have hIo2P2 := hBar2P2 (List.replicate 5 0#30) List.length_replicate
   let shH := bioWriteWord32 2 shG spInit (BitVec.ofNat 32 (phase ^^^ 3))
   let s1 : BioSystem := { sG with cores := sG.cores.set 2 c2F, shared := shH }
-  have hC1P1 : sC.cores.get 1 = c1D := by simp [sC, sB, Vec4.get_set_of_ne, Vec4.get_set_same]
-  have hC2P1 : sD.cores.get 2 = c2D := by simp [sD, sC, Vec4.get_set_of_ne, Vec4.get_set_same]
-  have hC0Bar : sE.cores.get 0 = c0D := by
-    simp [sE, sD, sC, sB, sA, Vec4.get_set_of_ne, Vec4.get_set_same]
-  have hC1P2 : sF.cores.get 1 = c1Mid := by simp [sF, sE, sD, Vec4.get_set_of_ne, Vec4.get_set_same]
-  have hC2P2 : sG.cores.get 2 = c2Mid := by simp [sG, sF, sE, Vec4.get_set_of_ne, Vec4.get_set_same]
   have hIo1P1' : CoreIoExec 1 (sC.cores.get 1) shC (List.replicate 8 0#30) c1Mid shD _ _ :=
-    hC1P1.symm ▸ hIo1P1
+    (show sC.cores.get 1 = c1D by simp [sC, sB, Vec4.get_set_of_ne,
+      Vec4.get_set_same]).symm ▸ hIo1P1
   have hIo2P1' : CoreIoExec 2 (sD.cores.get 2) shD (List.replicate 12 0#30) c2Mid shE _ _ :=
-    hC2P1.symm ▸ hIo2P1
+    (show sD.cores.get 2 = c2D by simp [sD, sC, Vec4.get_set_of_ne,
+      Vec4.get_set_same]).symm ▸ hIo2P1
   have hIo0Bar' : CoreIoExec 0 (sE.cores.get 0) shE (List.replicate 16 0#30) c0F shF _ _ :=
-    hC0Bar.symm ▸ hIo0Bar
+    (show sE.cores.get 0 = c0D by simp [sE, sD, sC, sB, sA, Vec4.get_set_of_ne,
+      Vec4.get_set_same]).symm ▸ hIo0Bar
   have hIo1P2' : CoreIoExec 1 (sF.cores.get 1) shF (List.replicate 5 0#30) c1F shG _ _ :=
-    hC1P2.symm ▸ hIo1P2
+    (show sF.cores.get 1 = c1Mid by simp [sF, sE, sD, Vec4.get_set_of_ne,
+      Vec4.get_set_same]).symm ▸ hIo1P2
   have hIo2P2' : CoreIoExec 2 (sG.cores.get 2) shG (List.replicate 5 0#30) c2F shH _ _ :=
-    hC2P2.symm ▸ hIo2P2
-  have hPlan : KahnPlanExec mlkem3BarrierPlan sIn s1 :=
-    .cons (hen 0) hIo0D hpc0A'
-      (.cons (hen 1) hIo1D hpc1B'
-        (.cons (hen 2) hIo2D hpc2C'
-          (.cons (hen 1) hIo1P1' rfl
-            (.cons (hen 2) hIo2P1' rfl
-              (.cons (hen 0) hIo0Bar' hpc0F
-                (.cons (hen 1) hIo1P2' hpc1F
-                  (.cons (hen 2) hIo2P2' hpc2F (.nil s1))))))))
-  have hno3_pop : ∀ {fid : FifoId} (w : BitVec 32), fid ≠ 3 → NoFifo3Ops [.fifoPop fid w] :=
-    fun _ hf o ho v => by
-      simp at ho
-      subst ho
-      exact ⟨by simp, by simp [hf]⟩
-  have hno3_ev : ∀ {ops : List BioIoOp},
-      (∀ o ∈ ops, (∃ m a, o = .evWait m a) ∨ (∃ m, o = .evSet m) ∨ (∃ m, o = .evClr m)) →
-      NoFifo3Ops ops := fun h o ho v => by
-    rcases h o ho with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact ⟨by simp, by simp⟩
-  have hSt3 : StateEq3 s0 s1 :=
-    (mlKem3FeedFifos_stateEq3 _ s0).trans <|
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo0D (hno3_pop _ (by decide))).trans <|
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo1D (hno3_pop _ (by decide))).trans <|
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo2D (hno3_pop _ (by decide))).trans <|
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo1P1' (hno3_ev fun o ho => by
-      simp at ho
-      subst ho
-      exact .inr (.inl ⟨_, rfl⟩))).trans <|
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo2P1' (hno3_ev fun o ho => by
-      simp at ho
-      rcases ho with rfl | rfl
-      · exact .inl ⟨_, _, rfl⟩
-      · exact .inr (.inl ⟨_, rfl⟩))).trans <|
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo0Bar' (hno3_ev fun o ho => by
-      simp at ho
-      rcases ho with rfl | rfl | rfl
-      · exact .inl ⟨_, _, rfl⟩
-      · exact .inr (.inr ⟨_, rfl⟩)
-      · exact .inr (.inl ⟨_, rfl⟩))).trans <|
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo1P2' (hno3_ev fun o ho => by
-      simp at ho
-      subst ho
-      exact .inl ⟨_, _, rfl⟩)).trans
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo2P2' (hno3_ev fun o ho => by
-      simp at ho
-      subst ho
-      exact .inl ⟨_, _, rfl⟩))
-  refine ⟨s1, hPlan, ?_, hSt3⟩
+    (show sG.cores.get 2 = c2Mid by simp [sG, sF, sE, Vec4.get_set_of_ne,
+      Vec4.get_set_same]).symm ▸ hIo2P2
   have hIm0H : shH.imems.get 0 = shF.imems.get 0 :=
     (hIo2P2.other_imem_eq 0 (by decide)).trans (hIo1P2.other_imem_eq 0 (by decide))
   have hIm1H : shH.imems.get 1 = shG.imems.get 1 := hIo2P2.other_imem_eq 1 (by decide)
   have hC0F : s1.cores.get 0 = c0F := by simp [s1, sG, sF, Vec4.get_set_of_ne, Vec4.get_set_same]
   have hC1F : s1.cores.get 1 = c1F := by simp [s1, sG, Vec4.get_set_of_ne, Vec4.get_set_same]
   have hC2F : s1.cores.get 2 = c2F := by simp [s1, Vec4.get_set_same]
-  refine ⟨hen, by rcases hph with rfl | rfl <;> decide, ?_, hC0F.symm ▸ hreg0F,
-    hC0F.symm ▸ hpc0F, ?_, ?_, ?_⟩
-  · rw [hC0F]
-    rcases hs0F with ⟨a, b, c, d, e, f, g, h1, h2⟩
-    exact ⟨a, b, (by
-      unfold C0ImemOk
-      rw [hIm0H]
-      exact c), d, e, f,
-      (readBioWords_of_imem_eq 0 hIm0H c0StackBase 16 (by decide)).trans g,
-      (readBioWords_of_imem_eq 0 hIm0H c0PolyABase 128 (by decide)).trans h1,
-      (readBioWords_of_imem_eq 0 hIm0H c0VecBufBase 128 (by decide)).trans h2⟩
-  · have hL : 0 < st0.length := by
-      have := hs0.2.2.2.1
-      omega
-    simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hL]
-  · rw [hC1F]
-    exact ⟨hpc1F, hnt1F, hnp1F, hx21F, hx31F.trans hx31B, hx41F.trans hx41B,
-      hx81F.trans hx81B, hx91F.trans hx91B, hIm1H.symm ▸ him1F,
-      by rcases hph with rfl | rfl <;> decide,
-      (bioReadWord32_of_imem_eq 1 hIm1H spInit (by decide)).trans hsp1F,
-      hinv1.2.2.2.2.2.2.2.2.2.2.2.1, hinv1.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      ((readBioWords_of_imem_eq 1 hIm1H polyABase 128 (by decide)).trans hpa1F).trans
-        ((readBioWords_of_imem_eq 1 hIm1F polyABase 128 (by decide)).trans hpa1B),
-      ((readBioWords_of_imem_eq 1 hIm1H vecBufBase 128 (by decide)).trans hvb1F).trans
-        ((readBioWords_of_imem_eq 1 hIm1F vecBufBase 128 (by decide)).trans hvb1B)⟩
-  · rw [hC2F]
-    exact ⟨hpc2F, hnt2F, hnp2F, hx22F, hx32F.trans hx32C, hx42F.trans hx42C,
-      hx82F.trans hx82C, hx92F.trans hx92C, him2F, by rcases hph with rfl | rfl <;> decide,
-      hsp2F, hinv2.2.2.2.2.2.2.2.2.2.2.2.1, hinv2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-      hpa2F.trans ((readBioWords_of_imem_eq 2 hIm2G polyABase 128 (by decide)).trans hpa2C),
-      hvb2F.trans ((readBioWords_of_imem_eq 2 hIm2G vecBufBase 128 (by decide)).trans hvb2C)⟩
+  refine ⟨s1,
+    .cons (hen 0) hIo0D hpc0A' (.cons (hen 1) hIo1D hpc1B' (.cons (hen 2) hIo2D hpc2C'
+      (.cons (hen 1) hIo1P1' rfl (.cons (hen 2) hIo2P1' rfl (.cons (hen 0) hIo0Bar' hpc0F
+        (.cons (hen 1) hIo1P2' hpc1F (.cons (hen 2) hIo2P2' hpc2F (.nil s1)))))))),
+    ⟨hen, by rcases hph with rfl | rfl <;> decide,
+      hC0F.symm ▸ core0Sram_of_imem_eq hIm0H hs0F, hC0F.symm ▸ hreg0F, hC0F.symm ▸ hpc0F,
+      by simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hst0L],
+      hC1F.symm ▸ ⟨hpc1F, hnt1F, hnp1F, hx21F, hx31F.trans hx31B, hx41F.trans hx41B,
+        hx81F.trans hx81B, hx91F.trans hx91B, hIm1H.symm ▸ him1F,
+        by rcases hph with rfl | rfl <;> decide,
+        (bioReadWord32_of_imem_eq 1 hIm1H spInit (by decide)).trans hsp1F,
+        hinv1.2.2.2.2.2.2.2.2.2.2.2.1, hinv1.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        ((readBioWords_of_imem_eq 1 hIm1H polyABase 128 (by decide)).trans hpa1F).trans
+          ((readBioWords_of_imem_eq 1 hIm1F polyABase 128 (by decide)).trans hpa1B),
+        ((readBioWords_of_imem_eq 1 hIm1H vecBufBase 128 (by decide)).trans hvb1F).trans
+          ((readBioWords_of_imem_eq 1 hIm1F vecBufBase 128 (by decide)).trans hvb1B)⟩,
+      hC2F.symm ▸ ⟨hpc2F, hnt2F, hnp2F, hx22F, hx32F.trans hx32C, hx42F.trans hx42C,
+        hx82F.trans hx82C, hx92F.trans hx92C, him2F, by rcases hph with rfl | rfl <;> decide,
+        hsp2F, hinv2.2.2.2.2.2.2.2.2.2.2.2.1, hinv2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        hpa2F.trans ((readBioWords_of_imem_eq 2 hIm2G polyABase 128 (by decide)).trans hpa2C),
+        hvb2F.trans ((readBioWords_of_imem_eq 2 hIm2G vecBufBase 128 (by decide)).trans hvb2C)⟩⟩,
+    (mlKem3FeedFifos_stateEq3 _ s0).trans <|
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo0D (noFifo3_of_forall (by simp))).trans <|
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo1D (noFifo3_of_forall (by simp))).trans <|
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo2D (noFifo3_of_forall (by simp))).trans <|
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo1P1' (noFifo3_of_forall (by simp))).trans <|
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo2P1' (noFifo3_of_forall (by simp))).trans <|
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo0Bar' (noFifo3_of_forall (by simp))).trans <|
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo1P2' (noFifo3_of_forall (by simp))).trans
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo2P2' (noFifo3_of_forall (by simp)))⟩
 
 /-- Fixed 39-step 3-core fail-closed halt `KahnSegDesc` plan (`13` steps × 3 cores). -/
 noncomputable def mlkem3HaltPlan (clks0 clks1 clks2 : List (BitVec 30)) : List KahnSegDesc :=
@@ -354,8 +297,8 @@ theorem mlkem3_kahn_halt_exec (s0 : BioSystem) (phase : Nat)
       MlKem3ClusterHalted s1 ∧
       StateEq3 s0 s1 := by
   intro sIn
-  have hLoopIn := mlKem3FeedFifos_atLoop (fun c => [cmds c]) hLoop
-  rcases hLoopIn with ⟨hen, _, hs0, hreg0, hpc0, _, hinv1, hinv2⟩
+  rcases mlKem3FeedFifos_atLoop (fun c => [cmds c]) hLoop with
+    ⟨hen, _, hs0, hreg0, hpc0, _, hinv1, hinv2⟩
   have hf0 : (sIn.shared.fifos.get 0).entries = [cmds 0] := by
     simp [sIn, mlKem3FeedFifos, Vec4.get_set_of_ne, Vec4.get_set_same]
   have hf1 : (sIn.shared.fifos.get 1).entries = [cmds 1] := by
@@ -375,22 +318,20 @@ theorem mlkem3_kahn_halt_exec (s0 : BioSystem) (phase : Nat)
       obtain ⟨d0, hdec0, hsz0, hop0, hwf0⟩ := c0_bioDecode_spec hs0D.2.2.1 0x044 4
         (.ADDI .x13 .x0 (.int64 0)) (Or.inr rfl) (by decide) (by decide) (by decide)
       rw [← hpc044] at hdec0
-      have hs0 := coreIoExec_addi_x13_zero (cid := 0) clk0 hs0D.1 hs0D.2.1
-        (by
-            rw [hpc044]
-            decide) hdec0 hwf0 hop0
       have hs0' : CoreIoExec 0 c0D sh0D [clk0]
           { c0D with pc := 0x048#32, regs := c0D.regs.set .x13 0#32 } sh0D [] [0x044#32] := by
-        simpa [hpc044, hsz0] using hs0
+        simpa [hpc044, hsz0] using
+          coreIoExec_addi_x13_zero (cid := 0) clk0 hs0D.1 hs0D.2.1 (by
+              rw [hpc044]
+              decide) hdec0 hwf0 hop0
       have hdec1 : bioDecode (bioFetchHalf 0 sh0D (0x048#32 &&& ~~~1#32))
           (bioFetchWord32 0 sh0D (0x048#32 &&& ~~~1#32)) = none := by
         rw [c0_bioFetchHalf_eq hs0D.2.2.1 0x048 (by decide) (by decide),
             c0_bioFetchWord32_eq hs0D.2.2.1 0x048 (by decide) (by decide)]
         decide
-      have hs1 := coreIoExec_halt_trap (cid := 0)
+      simpa using hs0'.trans (coreIoExec_halt_trap (cid := 0)
         (c := { c0D with pc := 0x048#32, regs := c0D.regs.set .x13 0#32 })
-        clk1 hs0D.1 hs0D.2.1 hdec1
-      simpa using hs0'.trans hs1
+        clk1 hs0D.1 hs0D.2.1 hdec1)
   let c0H : BioCoreState :=
     { c0D with pc := 0x048#32, regs := c0D.regs.set .x13 0#32, trapped := true }
   have hIo0 := coreIoExec_seq hD0 hH0 clks0 hl0
@@ -398,30 +339,23 @@ theorem mlkem3_kahn_halt_exec (s0 : BioSystem) (phase : Nat)
   have hIm1A : sh0D.imems.get 1 = sIn.shared.imems.get 1 := hIo0.other_imem_eq 1 (by decide)
   have hInv1A : MlKemCoreInv 1 c1Cfg.img c1RodataBase (sA.cores.get 1) sh0D phase
       (polyAs 1) (vecBufs 1) := by
-    rw [show sA.cores.get 1 = sIn.cores.get 1 from
-      Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 1) _]
-    rcases hinv1 with ⟨a, b, c, d, e, f, g, h1, h2, h3, h4, h5, h6, h7, h8⟩
-    exact ⟨a, b, c, d, e, f, g, h1, hIm1A.symm ▸ h2, h3,
-      (bioReadWord32_of_imem_eq 1 hIm1A spInit (by decide)).trans h4, h5, h6,
-      (readBioWords_of_imem_eq 1 hIm1A polyABase 128 (by decide)).trans h7,
-      (readBioWords_of_imem_eq 1 hIm1A vecBufBase 128 (by decide)).trans h8⟩
-  have hf1A : (sh0D.fifos.get 1).entries = [cmds 1] := by
-    rw [hf0D, Vec4.get_set_of_ne _ (by decide)]
-    exact hf1
+    rw [show sA.cores.get 1 =
+      sIn.cores.get 1 from Vec4.get_set_of_ne _ (by decide : (0 : CoreId) ≠ 1) _]
+    exact mlKemCoreInv_of_imem_eq hIm1A hinv1
   obtain ⟨c1D, shB, hD1, hpc1D, hnt1D, hnp1D, _, _, _, _, _, him1B, _, _, _, hcomm1B⟩ :=
-    core1_dispatch_ok hInv1A hf1A
+    core1_dispatch_ok hInv1A (by
+        rw [hf0D, Vec4.get_set_of_ne _ (by decide)]
+        exact hf1)
   have hpc144 : c1D.pc = 0x44#32 := by
     rw [hpc1D]
-    rcases hHalt 1 with h | h | h
-    · rw [show (⟨(cmds 1).toNat % 16, Nat.mod_lt _ (by decide)⟩ : Fin 16) = ⟨0, by decide⟩ from
-        Fin.ext h]
-      decide
-    · rw [show (⟨(cmds 1).toNat % 16, Nat.mod_lt _ (by decide)⟩ : Fin 16) = ⟨6, by decide⟩ from
-        Fin.ext h]
-      decide
-    · rw [show (⟨(cmds 1).toNat % 16, Nat.mod_lt _ (by decide)⟩ : Fin 16) = ⟨15, by decide⟩ from
-        Fin.ext h]
-      decide
+    rcases hHalt 1 with h | h | h <;>
+      first
+      | (rw [show (⟨(cmds 1).toNat % 16, _⟩ : Fin 16) = ⟨0, by decide⟩ from Fin.ext h]
+         decide)
+      | (rw [show (⟨(cmds 1).toNat % 16, _⟩ : Fin 16) = ⟨6, by decide⟩ from Fin.ext h]
+         decide)
+      | (rw [show (⟨(cmds 1).toNat % 16, _⟩ : Fin 16) = ⟨15, by decide⟩ from Fin.ext h]
+         decide)
   let c1H : BioCoreState :=
     { c1D with pc := 0x48#32, regs := c1D.regs.set .x13 0#32, trapped := true }
   have hIo1 : CoreIoExec 1 (sA.cores.get 1) sh0D clks1 c1H shB
@@ -433,49 +367,35 @@ theorem mlkem3_kahn_halt_exec (s0 : BioSystem) (phase : Nat)
   have hInv2B : MlKemCoreInv 2 c2Cfg.img c2RodataBase (sB.cores.get 2) shB phase
       (polyAs 2) (vecBufs 2) := by
     rw [show sB.cores.get 2 = sIn.cores.get 2 by simp [sB, sA, Vec4.get_set_of_ne]]
-    rcases hinv2 with ⟨a, b, c, d, e, f, g, h1, h2, h3, h4, h5, h6, h7, h8⟩
-    exact ⟨a, b, c, d, e, f, g, h1, hIm2B.symm ▸ h2, h3,
-      (bioReadWord32_of_imem_eq 2 hIm2B spInit (by decide)).trans h4, h5, h6,
-      (readBioWords_of_imem_eq 2 hIm2B polyABase 128 (by decide)).trans h7,
-      (readBioWords_of_imem_eq 2 hIm2B vecBufBase 128 (by decide)).trans h8⟩
-  have hf2B : (shB.fifos.get 2).entries = [cmds 2] := by
-    rw [hcomm1B.1, Vec4.get_set_of_ne _ (by decide), hf0D, Vec4.get_set_of_ne _ (by decide)]
-    exact hf2
+    exact mlKemCoreInv_of_imem_eq hIm2B hinv2
   obtain ⟨c2D, shC, hD2, hpc2D, hnt2D, hnp2D, _, _, _, _, _, him2C, _, _, _, _⟩ :=
-    core2_dispatch_ok hInv2B hf2B
+    core2_dispatch_ok hInv2B
+      (by
+          rw [hcomm1B.1, Vec4.get_set_of_ne _ (by decide), hf0D, Vec4.get_set_of_ne _ (by decide)]
+          exact hf2)
   have hpc244 : c2D.pc = 0x44#32 := by
     rw [hpc2D]
-    rcases hHalt 2 with h | h | h
-    · rw [show (⟨(cmds 2).toNat % 16, Nat.mod_lt _ (by decide)⟩ : Fin 16) = ⟨0, by decide⟩ from
-        Fin.ext h]
-      decide
-    · rw [show (⟨(cmds 2).toNat % 16, Nat.mod_lt _ (by decide)⟩ : Fin 16) = ⟨6, by decide⟩ from
-        Fin.ext h]
-      decide
-    · rw [show (⟨(cmds 2).toNat % 16, Nat.mod_lt _ (by decide)⟩ : Fin 16) = ⟨15, by decide⟩ from
-        Fin.ext h]
-      decide
+    rcases hHalt 2 with h | h | h <;>
+      first
+      | (rw [show (⟨(cmds 2).toNat % 16, _⟩ : Fin 16) = ⟨0, by decide⟩ from Fin.ext h]
+         decide)
+      | (rw [show (⟨(cmds 2).toNat % 16, _⟩ : Fin 16) = ⟨6, by decide⟩ from Fin.ext h]
+         decide)
+      | (rw [show (⟨(cmds 2).toNat % 16, _⟩ : Fin 16) = ⟨15, by decide⟩ from Fin.ext h]
+         decide)
   let c2H : BioCoreState :=
     { c2D with pc := 0x48#32, regs := c2D.regs.set .x13 0#32, trapped := true }
   have hIo2 : CoreIoExec 2 (sB.cores.get 2) shB clks2 c2H shC
       [.fifoPop 2 (cmds 2), .halt] (dispPcs ++ [0x44#32, 0x48#32]) :=
     coreIoExec_seq hD2 (fun clks hcl => c2_halt_exec hpc244 hnt2D hnp2D him2C clks hcl) clks2 hl2
   let s1 : BioSystem := { sB with cores := sB.cores.set 2 c2H, shared := shC }
-  have hPlan : KahnPlanExec (mlkem3HaltPlan clks0 clks1 clks2) sIn s1 :=
-    .cons (hen 0) hIo0 rfl
-      (.cons (hen 1) hIo1 rfl (.cons (hen 2) hIo2 rfl (.nil s1)))
-  have hNo3 : ∀ {fid : FifoId} (w : BitVec 32), fid ≠ 3 → NoFifo3Ops [.fifoPop fid w, .halt] :=
-    fun _ hf o ho v => by
-      simp at ho
-      rcases ho with rfl | rfl
-      · exact ⟨by simp, by simp [hf]⟩
-      · exact ⟨by simp, by simp⟩
-  have hSt3 : StateEq3 s0 s1 :=
+  refine ⟨s1,
+    .cons (hen 0) hIo0 rfl (.cons (hen 1) hIo1 rfl (.cons (hen 2) hIo2 rfl (.nil s1))),
+    fun c => ?_,
     (mlKem3FeedFifos_stateEq3 _ s0).trans <|
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo0 (hNo3 _ (by decide))).trans <|
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo1 (hNo3 _ (by decide))).trans
-    (mlkem3_coreIoExec_stateEq3 (by decide) hIo2 (hNo3 _ (by decide)))
-  refine ⟨s1, hPlan, fun c => ?_, hSt3⟩
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo0 (noFifo3_of_forall (by simp))).trans <|
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo1 (noFifo3_of_forall (by simp))).trans
+    (mlkem3_coreIoExec_stateEq3 (by decide) hIo2 (noFifo3_of_forall (by simp)))⟩
   rcases mlKemLane_three_cases c with rfl | rfl | rfl
   · have hget0 : s1.cores.get (mlKemLaneCoreId 0) = c0H := by
       simp [s1, sB, sA, mlKemLaneCoreId, Vec4.get_set_of_ne, Vec4.get_set_same]
@@ -574,24 +494,10 @@ theorem mlkem3BootClusterInv_eq012 {s₁ s₂ : BioSystem} (hEq : StateEq012 s�
   have himEq := hEq.2.2.1 (mlKemLaneCoreId c) (mlKemLaneCoreId_ne_three c)
   rcases hI.2.2.2 c with ⟨him, hnt, hnp, hst⟩
   refine ⟨himEq ▸ him, hcEq ▸ hnt, hcEq ▸ hnp, ?_⟩
-  rw [← hcEq]
-  have hr0 := bioReadWord32_of_imem_eq (mlKemLaneCoreId c) himEq.symm spInit (by decide)
-  have hr4 := bioReadWord32_of_imem_eq (mlKemLaneCoreId c) himEq.symm (spInit + 4#32) (by decide)
-  rcases hst with h | h | h | h | h | h | h | h | h | ⟨a, b, d, e, f, g, h0⟩ |
-    ⟨a, b, d, e, f, g, h0, h4⟩
-  · exact .inl h
-  · exact .inr (.inl h)
-  · exact .inr (.inr (.inl h))
-  · exact .inr (.inr (.inr (.inl h)))
-  · exact .inr (.inr (.inr (.inr (.inl h))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inl h)))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h))))))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl
-      ⟨a, b, d, e, f, g, hr0.trans h0⟩)))))))))
-  · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr
-      ⟨a, b, d, e, f, g, hr0.trans h0, hr4.trans h4⟩)))))))))
+  rw [← hcEq,
+    bioReadWord32_of_imem_eq (mlKemLaneCoreId c) himEq.symm spInit (by decide),
+    bioReadWord32_of_imem_eq (mlKemLaneCoreId c) himEq.symm (spInit + 4#32) (by decide)]
+  exact hst
 
 theorem mlkem3BootClusterRank_eq012 {s₁ s₂ : BioSystem} (hEq : StateEq012 s₁ s₂) :
     mlkem3BootClusterRank s₁ = mlkem3BootClusterRank s₂ := by
@@ -617,18 +523,11 @@ theorem mlkem3AtLoop_of_boot_rank_zero {s : BioSystem} (hI : MlKem3BootClusterIn
         omega
       · change mlkem3BootPcRank (s.cores.get 2).pc = 0
         omega
-    rcases (hI.2.2.2 c).2.2.2 with h | h | h | h | h | h | h | h | h | h | h
-    · simp [mlkem3BootPcRank, h] at hr0
-    · simp [mlkem3BootPcRank, h.1] at hr0
-    · simp [mlkem3BootPcRank, h.1] at hr0
-    · simp [mlkem3BootPcRank, h.1] at hr0
-    · simp [mlkem3BootPcRank, h.1] at hr0
-    · simp [mlkem3BootPcRank, h.1] at hr0
-    · simp [mlkem3BootPcRank, h.1] at hr0
-    · simp [mlkem3BootPcRank, h.1] at hr0
-    · simp [mlkem3BootPcRank, h.1] at hr0
-    · simp [mlkem3BootPcRank, h.1] at hr0
-    · exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1⟩
+    rcases (hI.2.2.2 c).2.2.2 with h | h | h | h | h | h | h | h | h | h | h <;>
+      first
+      | exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1⟩
+      | simp [mlkem3BootPcRank, h] at hr0
+      | simp [mlkem3BootPcRank, h.1] at hr0
   obtain ⟨p0, x20, x80, x30, x40, x90, sp0⟩ := hAt20 0
   obtain ⟨p1, x21, x81, x31, x41, x91, sp1⟩ := hAt20 1
   obtain ⟨p2, x22, x82, x32, x42, x92, sp2⟩ := hAt20 2
@@ -637,13 +536,13 @@ theorem mlkem3AtLoop_of_boot_rank_zero {s : BioSystem} (hI : MlKem3BootClusterIn
     fun c => readBioWords (mlKemLaneCoreId c) s.shared vecBufBase 128,
     hI.1, .inl rfl,
     mlkem3_core0SramState_of_imem (hI.2.2.2 0).2.1 (hI.2.2.2 0).2.2.1 (hI.2.2.2 0).1,
-    ⟨x20, x30, x40, x80, x90⟩, p0, ?_,
+    ⟨x20, x30, x40, x80, x90⟩, p0, by
+      simp [readBioWords]
+      exact sp0,
     ⟨p1, (hI.2.2.2 1).2.1, (hI.2.2.2 1).2.2.1, x21, x31, x41, x81, x91, (hI.2.2.2 1).1,
       .inl rfl, sp1, mlkem3_readBioWords_length .., mlkem3_readBioWords_length .., rfl, rfl⟩,
     ⟨p2, (hI.2.2.2 2).2.1, (hI.2.2.2 2).2.2.1, x22, x32, x42, x82, x92, (hI.2.2.2 2).1,
       .inl rfl, sp2, mlkem3_readBioWords_length .., mlkem3_readBioWords_length .., rfl, rfl⟩⟩
-  simp [readBioWords]
-  exact sp0
 
 /-- **Exact `RtlCycleSoundness` Hardware Clock-Cycle Counts Across All 3 Production Binaries:**
 kernel-checked cycle counts of `_start` boot (`0x00 → 0x20`, `38` cycles), hardened 16-slot

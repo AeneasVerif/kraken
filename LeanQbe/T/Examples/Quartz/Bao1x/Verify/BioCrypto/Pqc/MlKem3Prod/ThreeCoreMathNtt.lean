@@ -64,12 +64,10 @@ noncomputable def mlKem3RodataBase : MlKemLane → BitVec 32
   | ⟨1, _⟩ => c1RodataBase
   | ⟨2, _⟩ => c2RodataBase
 
-theorem mlKemLane_three_cases (c : MlKemLane) : c = 0 ∨ c = 1 ∨ c = 2 := by
-  rcases c with ⟨v, hv⟩
-  match v, hv with
-  | 0, _ => exact .inl rfl
-  | 1, _ => exact .inr (.inl rfl)
-  | 2, _ => exact .inr (.inr rfl)
+theorem mlKemLane_three_cases : ∀ c : MlKemLane, c = 0 ∨ c = 1 ∨ c = 2
+  | ⟨0, _⟩ => .inl rfl
+  | ⟨1, _⟩ => .inr (.inl rfl)
+  | ⟨2, _⟩ => .inr (.inr rfl)
 
 theorem mlKemLaneCoreId_ne_three (c : MlKemLane) : mlKemLaneCoreId c ≠ 3 := by
   rcases mlKemLane_three_cases c with rfl | rfl | rfl <;> decide
@@ -83,16 +81,8 @@ theorem c0_rodata_consts_eq :
 
 theorem mlKem3Img_imemWords_le_1024 (c : MlKemLane) :
     (imemWordsOfImage (mlKem3Img c)).length ≤ 1024 := by
-  rcases mlKemLane_three_cases c with rfl | rfl | rfl
-  · change (imemWordsOfImage k4_mlkem3_768_prod_c0).length ≤ 1024
-    rw [c0ImemWords_length]
-    omega
-  · change (imemWordsOfImage k4_mlkem3_768_prod_c1).length ≤ 1024
-    rw [c1_imemWords_len]
-    omega
-  · change (imemWordsOfImage k4_mlkem3_768_prod_c2).length ≤ 1024
-    rw [c2_imemWords_len]
-    omega
+  rcases mlKemLane_three_cases c with rfl | rfl | rfl <;>
+    simp [mlKem3Img, c0ImemWords_length, c1_imemWords_len, c2_imemWords_len]
 
 /-- **Unified 3-Core Static Certificate (`mlkem3_static_cert`):**
 Every lane `c ∈ {0, 1, 2}` of `allMlKemBaoWebProd768Images` satisfies `PqcImageStaticOk`
@@ -106,19 +96,14 @@ theorem mlkem3_static_cert (c : MlKemLane) :
     (imemWordsOfImage (mlKem3Img c)).length ≤ 1024 ∧
     (mlKem3Img c).rodataWords.take 76 = mlkemConstsWords ∧
     mlkemConstsWords.drop 12 = expectedZetaWords := by
-  refine ⟨rfl, ?_, ?_, mlKem3Img_imemWords_le_1024 c, ?_, mlkemConstsWords_zetas_eq⟩
-  · rcases mlKemLane_three_cases c with rfl | rfl | rfl
-    · exact checkPqcCryptoImage_sound _ k4_mlkem3_768_prod_c0_cert
-    · exact core1_static_ok.1
-    · exact core2_static_ok.1
-  · rcases mlKemLane_three_cases c with rfl | rfl | rfl
-    · exact checkPqcNoX19Image_sound _ k4_mlkem3_768_prod_c0_no_x19_cert
-    · exact core1_static_ok.2
-    · exact core2_static_ok.2
-  · rcases mlKemLane_three_cases c with rfl | rfl | rfl
-    · exact c0_rodata_consts_eq
-    · exact c1_rodata_consts_eq
-    · exact c2_rodata_consts_eq
+  rcases mlKemLane_three_cases c with rfl | rfl | rfl
+  · exact ⟨rfl, checkPqcCryptoImage_sound _ k4_mlkem3_768_prod_c0_cert,
+      checkPqcNoX19Image_sound _ k4_mlkem3_768_prod_c0_no_x19_cert,
+      mlKem3Img_imemWords_le_1024 0, c0_rodata_consts_eq, mlkemConstsWords_zetas_eq⟩
+  · exact ⟨rfl, core1_static_ok.1, core1_static_ok.2,
+      mlKem3Img_imemWords_le_1024 1, c1_rodata_consts_eq, mlkemConstsWords_zetas_eq⟩
+  · exact ⟨rfl, core2_static_ok.1, core2_static_ok.2,
+      mlKem3Img_imemWords_le_1024 2, c2_rodata_consts_eq, mlkemConstsWords_zetas_eq⟩
 
 /-! ## 2. Bit-Exact Equivalence of Core 1/2 `fwNttPolyA` / `fwInttPolyA` with Core 0 -/
 
@@ -126,14 +111,12 @@ theorem bvSwarPl_eq_swarPlantard32 (w zu : BitVec 32) :
     bvSwarPl w zu = swarPlantard32 w zu := by
   unfold bvSwarPl swarPlantard32 packSwar16 swarLo16 swarHi16
   dsimp only
-  have hloN : (w &&& 0x0000ffff#32).toNat = w.toNat % 65536 := by wnf_omega
-  have hhiN : (w >>> 16).toNat = w.toNat / 65536 := by wnf_omega
   have hPLo := bvPlantardU_toNat (w &&& 0x0000ffff#32) zu
   have hPHi := bvPlantardU_toNat (w >>> 16) zu
   have hltLo : (bvPlantardU (w &&& 0x0000ffff#32) zu).toNat < 3329 := bvPlantardU_lt_q _ _
   have hltHi : (bvPlantardU (w >>> 16) zu).toNat < 3329 := bvPlantardU_lt_q _ _
-  rw [hloN] at hPLo
-  rw [hhiN] at hPHi
+  rw [show (w &&& 0x0000ffff#32).toNat = w.toNat % 65536 by wnf_omega] at hPLo
+  rw [show (w >>> 16).toNat = w.toNat / 65536 by wnf_omega] at hPHi
   apply BitVec.eq_of_toNat_eq
   rw [← hPLo, ← hPHi]
   generalize bvPlantardU (w >>> 16) zu = a at hltHi ⊢
@@ -149,10 +132,9 @@ theorem nttZu_eq_zZu (k : Nat) (hk : k < 128) : nttZu k = zZu k := by
   apply BitVec.eq_of_toNat_eq
   have h1 := roZetaUp_mul_qinv_eq_makePlantardZu k hk
   rw [nttRoot_eq_nttRootQ_fin ⟨k, hk⟩] at h1
-  have hlt : makePlantardZu mlkemQ mlkemQInv32 (nttRootQ mlkemQ mlkemZeta k) < 2 ^ 32 := by
-    unfold makePlantardZu
-    exact Nat.mod_lt _ (by decide)
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
+      unfold makePlantardZu
+      exact Nat.mod_lt _ (by decide))]
   exact h1
 
 theorem swarCt_eq_swarCtBfly (a b zu : BitVec 32) :
@@ -166,14 +148,10 @@ theorem swarGs_eq_swarGsBfly (a b bias zu : BitVec 32) :
 theorem mlkem3_list_getD_set {α : Type} (l : List α) (i j : Nat) (v d : α)
     (hi : i < l.length) :
     (l.set i v).getD j d = if j = i then v else l.getD j d := by
-  by_cases hji : j = i
-  · subst hji
+  by_cases h : j = i
+  · subst h
     simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hi]
-  · simp [hji, List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hji)]
-
-private theorem list_getD_set_self {α : Type} (l : List α) (i : Nat) (v d : α)
-    (hi : i < l.length) : (l.set i v).getD i d = v := by
-  rw [mlkem3_list_getD_set l i i v d hi, ite_eq_left rfl]
+  · simp [h, List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm h)]
 
 theorem mlkem3_list_getD_set_ne {α : Type} (l : List α) {i j : Nat} (v d : α)
     (hi : i < l.length) (hne : j ≠ i) : (l.set i v).getD j d = l.getD j d := by
@@ -188,9 +166,8 @@ theorem mlkem3_list_eq_of_len_getD {α : Type} {a b : List α} (d : α)
     (hlen : a.length = b.length) (hget : ∀ i < a.length, a.getD i d = b.getD i d) : a = b := by
   apply List.ext_getElem hlen
   intro i ha hb
-  have h := hget i ha
   simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem ha,
-    List.getElem?_eq_getElem hb] using h
+    List.getElem?_eq_getElem hb] using hget i ha
 
 theorem mlkem3_foldl_congr_fn {α β : Type} {f g : α → β → α} (h : ∀ a b, f a b = g a b)
     (l : List β) (init : α) : l.foldl f init = l.foldl g init := by
@@ -198,40 +175,31 @@ theorem mlkem3_foldl_congr_fn {α β : Type} {f g : α → β → α} (h : ∀ a
   | nil => rfl
   | cons x xs ih => simp only [List.foldl_cons, h, ih]
 
+private theorem foldl_range_inv {α : Type} (n : Nat) (f : α → Nat → α) (P : Nat → α → Prop)
+    (init : α) (h0 : P 0 init) (hstep : ∀ m < n, ∀ s, P m s → P (m + 1) (f s m)) :
+    P n ((List.range n).foldl f init) := by
+  suffices ∀ k ≤ n, P k ((List.range k).foldl f init) from this n (Nat.le_refl _)
+  intro k hk
+  induction k with
+  | zero => exact h0
+  | succ m ih =>
+    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    exact hstep m (by omega) _ (ih (by omega))
+
 private theorem nttPrebiasSpec_eq (ws : List (BitVec 32)) (hlen : ws.length = 128) :
     nttPrebiasSpec ws = nttPreBias ws := by
-  let f : List (BitVec 32) → Nat → List (BitVec 32) :=
-    fun pa j => pa.set j (pa.getD j 0#32 + 0x5b075b07#32)
-  have hDef : nttPrebiasSpec ws = (List.range 64).foldl f ws :=
-    mlkem3_foldl_congr_fn (fun _ _ => rfl) _ _
-  have hgo : ∀ (k : Nat), k ≤ 64 →
-      ((List.range k).foldl f ws).length = 128 ∧
-      ∀ i < 128, ((List.range k).foldl f ws).getD i 0#32 =
-        if i < k then ws.getD i 0#32 + c0QQ7 else ws.getD i 0#32 := by
-    intro k hk
-    induction k with
-    | zero => exact ⟨hlen, fun _ _ => by simp⟩
-    | succ m ih =>
-      obtain ⟨hL, hG⟩ := ih (by omega)
-      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-      refine ⟨by change (((List.range m).foldl f ws).set m _).length = 128
-                 rw [List.length_set, hL], fun i hi => ?_⟩
-      change (((List.range m).foldl f ws).set m _).getD i 0#32 = _
-      rw [mlkem3_list_getD_set _ m i _ 0#32 (by omega)]
-      by_cases him : i = m
-      · subst him
-        rw [ite_eq_left rfl, ite_eq_left (by omega), hG i hi, ite_eq_right (by omega)]
-        rfl
-      · rw [ite_eq_right him, hG i hi]
-        have hiff : (i < m + 1) ↔ (i < m) := by omega
-        simp only [hiff]
-  obtain ⟨hL, hG⟩ := hgo 64 (Nat.le_refl _)
-  rw [hDef]
-  refine mlkem3_list_eq_of_len_getD 0#32 (by rw [hL, nttPreBias_length]) fun i hi => ?_
-  have hi128 : i < 128 := by
-    rw [hL] at hi
-    exact hi
-  rw [hG i hi128]
+  obtain ⟨hL, hG⟩ := foldl_range_inv 64
+    (fun pa j => pa.set j (pa.getD j 0#32 + 0x5b075b07#32))
+    (fun k s => s.length = 128 ∧
+      ∀ i < 128, s.getD i 0#32 = if i < k then ws.getD i 0#32 + c0QQ7 else ws.getD i 0#32)
+    ws ⟨hlen, fun _ _ => by simp⟩ fun m hm s ⟨hL, hG⟩ => by
+      refine ⟨by simp [hL], fun i hi => ?_⟩
+      rw [mlkem3_list_getD_set _ m i _ 0#32 (by omega), hG m (by omega), hG i hi]
+      grind [c0QQ7]
+  refine mlkem3_list_eq_of_len_getD 0#32 (by rw [nttPrebiasSpec, hL, nttPreBias_length]) fun i hi =>
+    ?_
+  have hi128 : i < 128 := by rwa [nttPrebiasSpec, hL] at hi
+  rw [nttPrebiasSpec, hG i hi128]
   simp only [nttPreBias, List.getD_eq_getElem?_getD, List.getElem?_map,
     List.getElem?_range hi128, Option.map_some, Option.getD_some]
 
@@ -247,9 +215,8 @@ private theorem radix8CtSpec_eq_swarRadix8
     swarRadix8 x0 x1 x2 x3 x4 x5 x6 x7 z0 z1a z1b z2a z2b z2c z2d t := by
   unfold radix8CtSpec swarRadix8
   rw [swarCt_fn_eq]
-  rcases t with ⟨tv, htv⟩
-  match tv, htv with
-  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl
+  match t with
+  | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ | ⟨4, _⟩ | ⟨5, _⟩ | ⟨6, _⟩ | ⟨7, _⟩ => rfl
 
 private theorem set8_getD_hit (pa : List (BitVec 32)) (base stride : Nat)
     (v0 v1 v2 v3 v4 v5 v6 v7 : BitVec 32) (hL : pa.length = 128)
@@ -260,67 +227,11 @@ private theorem set8_getD_hit (pa : List (BitVec 32)) (base stride : Nat)
     match t with
     | ⟨0, _⟩ => v0 | ⟨1, _⟩ => v1 | ⟨2, _⟩ => v2 | ⟨3, _⟩ => v3
     | ⟨4, _⟩ => v4 | ⟨5, _⟩ => v5 | ⟨6, _⟩ => v6 | ⟨7, _⟩ => v7 := by
-  rcases t with ⟨tv, htv⟩
-  match tv, htv with
-  | 0, _ =>
-    rw [show base + stride * 0 = base by omega]
-    repeat rw [mlkem3_list_getD_set_ne _ _ _ (by
-        simp [hL]
-        omega) (by omega)]
-    rw [list_getD_set_self _ _ _ _ (by omega)]
-  | 1, _ =>
-    rw [show base + stride * 1 = base + stride by omega]
-    repeat rw [mlkem3_list_getD_set_ne _ _ _ (by
-        simp [hL]
-        omega) (by omega)]
-    rw [list_getD_set_self _ _ _ _ (by
-        simp [hL]
-        omega)]
-  | 2, _ =>
-    rw [show base + stride * 2 = base + 2 * stride by omega]
-    repeat rw [mlkem3_list_getD_set_ne _ _ _ (by
-        simp [hL]
-        omega) (by omega)]
-    rw [list_getD_set_self _ _ _ _ (by
-        simp [hL]
-        omega)]
-  | 3, _ =>
-    rw [show base + stride * 3 = base + 3 * stride by omega]
-    repeat rw [mlkem3_list_getD_set_ne _ _ _ (by
-        simp [hL]
-        omega) (by omega)]
-    rw [list_getD_set_self _ _ _ _ (by
-        simp [hL]
-        omega)]
-  | 4, _ =>
-    rw [show base + stride * 4 = base + 4 * stride by omega]
-    repeat rw [mlkem3_list_getD_set_ne _ _ _ (by
-        simp [hL]
-        omega) (by omega)]
-    rw [list_getD_set_self _ _ _ _ (by
-        simp [hL]
-        omega)]
-  | 5, _ =>
-    rw [show base + stride * 5 = base + 5 * stride by omega]
-    repeat rw [mlkem3_list_getD_set_ne _ _ _ (by
-        simp [hL]
-        omega) (by omega)]
-    rw [list_getD_set_self _ _ _ _ (by
-        simp [hL]
-        omega)]
-  | 6, _ =>
-    rw [show base + stride * 6 = base + 6 * stride by omega,
-        mlkem3_list_getD_set_ne _ _ _ (by
-            simp [hL]
-            omega) (by omega),
-        list_getD_set_self _ _ _ _ (by
-            simp [hL]
-            omega)]
-  | 7, _ =>
-    rw [show base + stride * 7 = base + 7 * stride by omega,
-        list_getD_set_self _ _ _ _ (by
-            simp [hL]
-            omega)]
+  repeat rw [mlkem3_list_getD_set _ _ _ _ _ (by
+      simp [hL]
+      omega)]
+  match t with
+  | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨3, _⟩ | ⟨4, _⟩ | ⟨5, _⟩ | ⟨6, _⟩ | ⟨7, _⟩ => grind
 
 private theorem applyRadix8At_getD_hit (pa : List (BitVec 32)) (base stride : Nat)
     (z0 z1a z1b z2a z2b z2c z2d : BitVec 32) (hL : pa.length = 128)
@@ -339,262 +250,186 @@ private theorem applyRadix8At_getD_miss (pa : List (BitVec 32)) (base stride : N
     (hmiss : ∀ t < 8, i ≠ base + stride * t) :
     (applyRadix8At pa base stride z0 z1a z1b z2a z2b z2c z2d).getD i 0#32 = pa.getD i 0#32 := by
   dsimp only [applyRadix8At]
-  have hm : ∀ t < 8, i ≠ base + t * stride := fun t ht h =>
-    hmiss t ht (by
-        rw [Nat.mul_comm]
-        exact h)
-  rw [mlkem3_list_getD_set_ne _ _ _ (by
+  repeat rw [mlkem3_list_getD_set _ _ _ _ _ (by
       simp [hL]
-      omega) (hm 7 (by omega)),
-      mlkem3_list_getD_set_ne _ _ _ (by
-          simp [hL]
-          omega) (hm 6 (by omega)),
-      mlkem3_list_getD_set_ne _ _ _ (by
-          simp [hL]
-          omega) (hm 5 (by omega)),
-      mlkem3_list_getD_set_ne _ _ _ (by
-          simp [hL]
-          omega) (hm 4 (by omega)),
-      mlkem3_list_getD_set_ne _ _ _ (by
-          simp [hL]
-          omega) (hm 3 (by omega)),
-      mlkem3_list_getD_set_ne _ _ _ (by
-          simp [hL]
-          omega) (hm 2 (by omega)),
-      mlkem3_list_getD_set_ne _ _ _ (by
-          simp [hL]
-          omega) (by simpa using hm 1 (by omega)),
-      mlkem3_list_getD_set_ne _ _ _ (by omega) (by simpa using hm 0 (by omega))]
+      omega)]
+  have := hmiss 0 (by omega)
+  have := hmiss 1 (by omega)
+  have := hmiss 2 (by omega)
+  have := hmiss 3 (by omega)
+  have := hmiss 4 (by omega)
+  have := hmiss 5 (by omega)
+  have := hmiss 6 (by omega)
+  have := hmiss 7 (by omega)
+  grind
 
 private theorem nttPass1Spec_eq (ws : List (BitVec 32)) (hlen : ws.length = 128) :
     nttPass1Spec ws = nttPass1 ws := by
-  let f : List (BitVec 32) → Nat → List (BitVec 32) := fun pa j =>
-    applyRadix8At pa j 16 (nttZu 1) (nttZu 2) (nttZu 3) (nttZu 4) (nttZu 5) (nttZu 6) (nttZu 7)
-  have hDef : nttPass1Spec ws = (List.range 16).foldl f ws :=
-    mlkem3_foldl_congr_fn (fun _ _ => rfl) _ _
-  have hgo : ∀ (k : Nat), k ≤ 16 →
-      ((List.range k).foldl f ws).length = 128 ∧
-      ∀ i < 128, ((List.range k).foldl f ws).getD i 0#32 =
-        if i % 16 < k then (nttPass1 ws).getD i 0#32 else ws.getD i 0#32 := by
-    intro k hk
-    induction k with
-    | zero => exact ⟨hlen, fun _ _ => by simp⟩
-    | succ m ih =>
-      obtain ⟨hL, hG⟩ := ih (by omega)
-      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-      refine ⟨by change (applyRadix8At _ _ _ _ _ _ _ _ _ _).length = 128
-                 rw [applyRadix8At_length, hL], fun i hi => ?_⟩
-      change (applyRadix8At _ m 16 _ _ _ _ _ _ _).getD i 0#32 = _
-      by_cases hm : i % 16 = m
+  obtain ⟨hL, hG⟩ := foldl_range_inv 16
+    (fun pa j => applyRadix8At pa j 16
+      (nttZu 1) (nttZu 2) (nttZu 3) (nttZu 4) (nttZu 5) (nttZu 6) (nttZu 7))
+    (fun k s => s.length = 128 ∧
+      ∀ i < 128, s.getD i 0#32 =
+        if i % 16 < k then (nttPass1 ws).getD i 0#32 else ws.getD i 0#32)
+    ws ⟨hlen, fun _ _ => by simp⟩ fun m hm s ⟨hL, hG⟩ => by
+      refine ⟨by rw [applyRadix8At_length, hL], fun i hi => ?_⟩
+      by_cases hmod : i % 16 = m
       · have hq : i / 16 < 8 := by omega
         have hIdx : m + 16 * (i / 16) = i := by omega
-        have hEq := nttPass1_eq_radix8 ws m (by omega) ⟨i / 16, hq⟩
         have hP1L : (nttPass1 ws).length = 128 := by simp [nttPass1, swarCtLayer_length]
-        have hGetEq := list_getD_eq_getElem_of_eq (nttPass1 ws) 0#32
-          (by
+        rw [ite_eq_left (by omega),
+          list_getD_eq_getElem_of_eq (nttPass1 ws) 0#32 (by
               rw [hP1L]
-              omega : m + 16 * (i / 16) < (nttPass1 ws).length) hIdx.symm
-        rw [ite_eq_left (by omega), hGetEq, hEq]
-        have hHit := applyRadix8At_getD_hit ((List.range m).foldl f ws) m 16
+              omega) hIdx.symm,
+          nttPass1_eq_radix8 ws m hm ⟨i / 16, hq⟩]
+        have hHit := applyRadix8At_getD_hit s m 16
           (nttZu 1) (nttZu 2) (nttZu 3) (nttZu 4) (nttZu 5) (nttZu 6) (nttZu 7)
           hL (by omega) (by omega) ⟨i / 16, hq⟩
         rw [hIdx] at hHit
         rw [hHit]
-        have hg : ∀ t < 8,
-            ((List.range m).foldl f ws).getD (m + 16 * t) 0#32 =
-              ws.getD (m + 16 * t) 0#32 := fun t ht => by
+        have hg : ∀ t < 8, s.getD (m + 16 * t) 0#32 = ws.getD (m + 16 * t) 0#32 := fun t ht => by
           rw [hG (m + 16 * t) (by omega), ite_eq_right (by omega)]
         dsimp only
-        rw [hg 0 (by omega), hg 1 (by omega), hg 2 (by omega), hg 3 (by omega),
-            hg 4 (by omega), hg 5 (by omega), hg 6 (by omega), hg 7 (by omega),
-            nttZu_eq_zZu 1 (by decide), nttZu_eq_zZu 2 (by decide), nttZu_eq_zZu 3 (by decide),
-            nttZu_eq_zZu 4 (by decide), nttZu_eq_zZu 5 (by decide), nttZu_eq_zZu 6 (by decide),
-            nttZu_eq_zZu 7 (by decide), Nat.mul_zero, Nat.add_zero]
-      · rw [applyRadix8At_getD_miss _ m 16 _ _ _ _ _ _ _ hL (by omega)
-              (fun t _ he => hm (by omega)),
-            hG i hi]
-        have hiff : (i % 16 < m + 1) ↔ (i % 16 < m) := by omega
-        simp only [hiff]
-  obtain ⟨hL, hG⟩ := hgo 16 (Nat.le_refl _)
-  rw [hDef]
-  refine mlkem3_list_eq_of_len_getD 0#32 (by rw [hL, nttPass1, swarCtLayer_length]) fun i hi => ?_
-  have hi128 : i < 128 := by
-    rw [hL] at hi
-    exact hi
-  rw [hG i hi128, ite_eq_left (Nat.mod_lt i (by decide))]
+        simp only [Nat.mul_zero, Nat.add_zero]
+        congr 1 <;> first
+          | exact hg 0 (by omega) | exact hg 1 (by omega) | exact hg 2 (by omega)
+          | exact hg 3 (by omega) | exact hg 4 (by omega) | exact hg 5 (by omega)
+          | exact hg 6 (by omega) | exact hg 7 (by omega) | exact nttZu_eq_zZu _ (by decide)
+      · rw [applyRadix8At_getD_miss _ m 16 _ _ _ _ _ _ _ hL (by omega) (fun t _ _ =>
+        hmod (by omega)),
+          hG i hi]
+        grind
+  refine mlkem3_list_eq_of_len_getD 0#32
+    (by rw [nttPass1Spec, hL, nttPass1, swarCtLayer_length]) fun i hi => ?_
+  have hi128 : i < 128 := by rwa [nttPass1Spec, hL] at hi
+  rw [nttPass1Spec, hG i hi128, ite_eq_left (Nat.mod_lt i (by decide))]
 
 private theorem nttPass2Spec_eq (ws : List (BitVec 32)) (hlen : ws.length = 128) :
     nttPass2Spec ws = nttPass2 ws := by
   let f : List (BitVec 32) → Nat → List (BitVec 32) := fun pa b =>
-    let z0 := nttZu (8 + b)
-    let z1a := nttZu (16 + 2 * b)
-    let z1b := nttZu (17 + 2 * b)
-    let z2a := nttZu (32 + 4 * b)
-    let z2b := nttZu (33 + 4 * b)
-    let z2c := nttZu (34 + 4 * b)
-    let z2d := nttZu (35 + 4 * b)
-    let pa1 := applyRadix8At pa (16 * b) 2 z0 z1a z1b z2a z2b z2c z2d
-    applyRadix8At pa1 (16 * b + 1) 2 z0 z1a z1b z2a z2b z2c z2d
-  have hDef : nttPass2Spec ws = (List.range 8).foldl f ws :=
-    mlkem3_foldl_congr_fn (fun _ _ => rfl) _ _
-  have hStep : ∀ (pa : List (BitVec 32)) (b : Nat) (_hb : b < 8),
-      pa.length = 128 →
-      (∀ i < 128, pa.getD i 0#32 =
-        if i / 16 < b then (nttPass2 ws).getD i 0#32 else ws.getD i 0#32) →
-      (f pa b).length = 128 ∧ ∀ i < 128, (f pa b).getD i 0#32 =
-        if i / 16 < b + 1 then (nttPass2 ws).getD i 0#32 else ws.getD i 0#32 := by
-    intro pa b hb hL hG
-    dsimp only [f]
     let pa1 := applyRadix8At pa (16 * b) 2 (nttZu (8 + b)) (nttZu (16 + 2 * b))
       (nttZu (17 + 2 * b)) (nttZu (32 + 4 * b)) (nttZu (33 + 4 * b))
       (nttZu (34 + 4 * b)) (nttZu (35 + 4 * b))
-    have hL1 : pa1.length = 128 := by rw [applyRadix8At_length, hL]
-    refine ⟨by rw [applyRadix8At_length, hL1], fun i hi => ?_⟩
-    by_cases hblk : i / 16 = b
-    · have hj : i % 2 < 2 := Nat.mod_lt i (by decide)
-      have hk : (i % 16) / 2 < 8 := by omega
-      have hEq := nttPass2_eq_radix8 ws b (i % 2) hb hj ⟨(i % 16) / 2, hk⟩
-      have hIdx : 16 * b + i % 2 + 2 * ((i % 16) / 2) = i := by omega
-      have hP2L : (nttPass2 ws).length = 128 := by simp [nttPass2, swarCtLayer_length]
-      have hGetEq := list_getD_eq_getElem_of_eq (nttPass2 ws) 0#32
-        (by
-            rw [hP2L]
-            omega : 16 * b + i % 2 + 2 * ((i % 16) / 2) < (nttPass2 ws).length)
-        hIdx.symm
-      rw [ite_eq_left (by omega), hGetEq, hEq]
-      have hpa_orig : ∀ m < 16, pa.getD (16 * b + m) 0#32 = ws.getD (16 * b + m) 0#32 := by
-        intro m hm
-        rw [hG (16 * b + m) (by omega), ite_eq_right (by omega)]
-      have hz0 := nttZu_eq_zZu (8 + b) (by omega)
-      have hz1a := nttZu_eq_zZu (16 + 2 * b) (by omega)
-      have hz1b := nttZu_eq_zZu (17 + 2 * b) (by omega)
-      have hz2a := nttZu_eq_zZu (32 + 4 * b) (by omega)
-      have hz2b := nttZu_eq_zZu (33 + 4 * b) (by omega)
-      have hz2c := nttZu_eq_zZu (34 + 4 * b) (by omega)
-      have hz2d := nttZu_eq_zZu (35 + 4 * b) (by omega)
-      by_cases hpar : i % 2 = 0
-      · have hIdx0 : 16 * b + 2 * ((i % 16) / 2) = i := by omega
-        rw [applyRadix8At_getD_miss pa1 (16 * b + 1) 2 _ _ _ _ _ _ _ hL1 (by omega)
-            (fun t _ he => by omega)]
-        have hHit := applyRadix8At_getD_hit pa (16 * b) 2 (nttZu (8 + b)) (nttZu (16 + 2 * b))
-          (nttZu (17 + 2 * b)) (nttZu (32 + 4 * b)) (nttZu (33 + 4 * b))
-          (nttZu (34 + 4 * b)) (nttZu (35 + 4 * b)) hL (by omega) (by omega) ⟨(i % 16) / 2, hk⟩
-        rw [hIdx0] at hHit
-        rw [hHit]
-        dsimp only
-        have hev : ∀ t < 8, pa.getD (16 * b + 2 * t) 0#32 = ws.getD (16 * b + 0 + 2 * t) 0#32 :=
-          fun t ht => by simpa using hpa_orig (2 * t) (by omega)
-        rw [hev 0 (by omega), hev 1 (by omega), hev 2 (by omega), hev 3 (by omega),
-            hev 4 (by omega), hev 5 (by omega), hev 6 (by omega), hev 7 (by omega),
-            hz0, hz1a, hz1b, hz2a, hz2b, hz2c, hz2d, hpar,
-            show 17 + 2 * b = 16 + 2 * b + 1 by omega,
-            show 33 + 4 * b = 32 + 4 * b + 1 by omega,
-            show 34 + 4 * b = 32 + 4 * b + 2 by omega,
+    applyRadix8At pa1 (16 * b + 1) 2 (nttZu (8 + b)) (nttZu (16 + 2 * b))
+      (nttZu (17 + 2 * b)) (nttZu (32 + 4 * b)) (nttZu (33 + 4 * b))
+      (nttZu (34 + 4 * b)) (nttZu (35 + 4 * b))
+  obtain ⟨hL, hG⟩ := foldl_range_inv 8 f
+    (fun k s => s.length = 128 ∧
+      ∀ i < 128, s.getD i 0#32 =
+        if i / 16 < k then (nttPass2 ws).getD i 0#32 else ws.getD i 0#32)
+    ws ⟨hlen, fun _ _ => by simp⟩ fun b hb pa ⟨hL, hG⟩ => by
+      dsimp only [f]
+      let pa1 := applyRadix8At pa (16 * b) 2 (nttZu (8 + b)) (nttZu (16 + 2 * b))
+        (nttZu (17 + 2 * b)) (nttZu (32 + 4 * b)) (nttZu (33 + 4 * b))
+        (nttZu (34 + 4 * b)) (nttZu (35 + 4 * b))
+      have hL1 : pa1.length = 128 := by rw [applyRadix8At_length, hL]
+      refine ⟨by rw [applyRadix8At_length, hL1], fun i hi => ?_⟩
+      by_cases hblk : i / 16 = b
+      · have hj : i % 2 < 2 := Nat.mod_lt i (by decide)
+        have hk : (i % 16) / 2 < 8 := by omega
+        have hIdx : 16 * b + i % 2 + 2 * ((i % 16) / 2) = i := by omega
+        have hP2L : (nttPass2 ws).length = 128 := by simp [nttPass2, swarCtLayer_length]
+        rw [ite_eq_left (by omega),
+          list_getD_eq_getElem_of_eq (nttPass2 ws) 0#32 (by
+              rw [hP2L]
+              omega) hIdx.symm,
+          nttPass2_eq_radix8 ws b (i % 2) hb hj ⟨(i % 16) / 2, hk⟩]
+        have hpa : ∀ m < 16, pa.getD (16 * b + m) 0#32 = ws.getD (16 * b + m) 0#32 := fun m hm => by
+          rw [hG (16 * b + m) (by omega), ite_eq_right (by omega)]
+        have hHitStep : ∀ (p : List (BitVec 32)) (off : Nat), p.length = 128 → i % 2 = off →
+            (∀ t < 8, p.getD (16 * b + off + 2 * t) 0#32 = ws.getD (16 * b + off + 2 * t) 0#32) →
+            (applyRadix8At p (16 * b + off) 2 (nttZu (8 + b)) (nttZu (16 + 2 * b))
+              (nttZu (17 + 2 * b)) (nttZu (32 + 4 * b)) (nttZu (33 + 4 * b))
+              (nttZu (34 + 4 * b)) (nttZu (35 + 4 * b))).getD i 0#32 =
+            swarRadix8 (ws.getD (16 * b + i % 2) 0#32)
+              (ws.getD (16 * b + i % 2 + 2) 0#32) (ws.getD (16 * b + i % 2 + 4) 0#32)
+              (ws.getD (16 * b + i % 2 + 6) 0#32) (ws.getD (16 * b + i % 2 + 8) 0#32)
+              (ws.getD (16 * b + i % 2 + 10) 0#32) (ws.getD (16 * b + i % 2 + 12) 0#32)
+              (ws.getD (16 * b + i % 2 + 14) 0#32)
+              (zZu (8 + b)) (zZu (16 + 2 * b)) (zZu (16 + 2 * b + 1))
+              (zZu (32 + 4 * b)) (zZu (32 + 4 * b + 1)) (zZu (32 + 4 * b + 2))
+              (zZu (32 + 4 * b + 3)) ⟨(i % 16) / 2, hk⟩ := fun p off hpL hoff hget => by
+          have hHit := applyRadix8At_getD_hit p (16 * b + off) 2 (nttZu (8 + b))
+            (nttZu (16 + 2 * b)) (nttZu (17 + 2 * b)) (nttZu (32 + 4 * b))
+            (nttZu (33 + 4 * b)) (nttZu (34 + 4 * b)) (nttZu (35 + 4 * b))
+            hpL (by omega) (by omega) ⟨(i % 16) / 2, hk⟩
+          rw [show 16 * b + off + 2 * ((i % 16) / 2) = i by omega] at hHit
+          rw [hHit]
+          dsimp only
+          simp only [hoff, show 17 + 2 * b = 16 + 2 * b + 1 by omega,
+            show 33 + 4 * b = 32 + 4 * b + 1 by omega, show 34 + 4 * b = 32 + 4 * b + 2 by omega,
             show 35 + 4 * b = 32 + 4 * b + 3 by omega, Nat.mul_zero, Nat.add_zero]
-      · have hpar1 : i % 2 = 1 := by omega
-        have hIdx1 : 16 * b + 1 + 2 * ((i % 16) / 2) = i := by omega
-        have hHit := applyRadix8At_getD_hit pa1 (16 * b + 1) 2 (nttZu (8 + b))
-          (nttZu (16 + 2 * b)) (nttZu (17 + 2 * b)) (nttZu (32 + 4 * b)) (nttZu (33 + 4 * b))
-          (nttZu (34 + 4 * b)) (nttZu (35 + 4 * b)) hL1 (by omega) (by omega) ⟨(i % 16) / 2, hk⟩
-        rw [hIdx1] at hHit
-        rw [hHit]
-        dsimp only
-        have hodd : ∀ t < 8, pa1.getD (16 * b + 1 + 2 * t) 0#32 =
-            ws.getD (16 * b + 1 + 2 * t) 0#32 := fun t ht => by
-          rw [applyRadix8At_getD_miss pa (16 * b) 2 _ _ _ _ _ _ _ hL (by omega)
-              (fun s _ he => by omega)]
-          simpa [Nat.add_assoc] using hpa_orig (1 + 2 * t) (by omega)
-        rw [hodd 0 (by omega), hodd 1 (by omega), hodd 2 (by omega), hodd 3 (by omega),
-            hodd 4 (by omega), hodd 5 (by omega), hodd 6 (by omega), hodd 7 (by omega),
-            hz0, hz1a, hz1b, hz2a, hz2b, hz2c, hz2d, hpar1,
-            show 17 + 2 * b = 16 + 2 * b + 1 by omega,
-            show 33 + 4 * b = 32 + 4 * b + 1 by omega,
-            show 34 + 4 * b = 32 + 4 * b + 2 by omega,
-            show 35 + 4 * b = 32 + 4 * b + 3 by omega, Nat.mul_zero, Nat.add_zero]
-    · rw [applyRadix8At_getD_miss pa1 (16 * b + 1) 2 _ _ _ _ _ _ _ hL1 (by omega)
-            (fun t ht he => hblk (by omega)),
+          congr 1 <;> first
+            | exact hget 0 (by omega) | exact hget 1 (by omega) | exact hget 2 (by omega)
+            | exact hget 3 (by omega) | exact hget 4 (by omega) | exact hget 5 (by omega)
+            | exact hget 6 (by omega) | exact hget 7 (by omega) | exact nttZu_eq_zZu _ (by omega)
+        by_cases hpar : i % 2 = 0
+        · rw [applyRadix8At_getD_miss pa1 (16 * b + 1) 2 _ _ _ _ _ _ _ hL1 (by omega)
+            (fun t _ _ => by omega)]
+          simpa using hHitStep pa 0 hL hpar (fun t ht => by simpa using hpa (2 * t) (by omega))
+        · exact hHitStep pa1 1 hL1 (by omega) fun t ht => by
+            rw [applyRadix8At_getD_miss pa (16 * b) 2 _ _ _ _ _ _ _ hL (by omega)
+              (fun s _ _ => by omega)]
+            simpa [Nat.add_assoc] using hpa (1 + 2 * t) (by omega)
+      · rw [applyRadix8At_getD_miss pa1 (16 * b + 1) 2 _ _ _ _ _ _ _ hL1 (by omega)
+            (fun t _ _ => hblk (by omega)),
           applyRadix8At_getD_miss pa (16 * b) 2 _ _ _ _ _ _ _ hL (by omega)
-            (fun t ht he => hblk (by omega)),
+            (fun t _ _ => hblk (by omega)),
           hG i hi]
-      have hiff : (i / 16 < b + 1) ↔ (i / 16 < b) := by omega
-      simp only [hiff]
-  have hgo : ∀ (k : Nat), k ≤ 8 →
-      ((List.range k).foldl f ws).length = 128 ∧
-      ∀ i < 128, ((List.range k).foldl f ws).getD i 0#32 =
-        if i / 16 < k then (nttPass2 ws).getD i 0#32 else ws.getD i 0#32 := by
-    intro k hk
-    induction k with
-    | zero => exact ⟨hlen, fun _ _ => by simp⟩
-    | succ m ih =>
-      obtain ⟨hL, hG⟩ := ih (by omega)
-      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-      exact hStep _ m (by omega) hL hG
-  obtain ⟨hL, hG⟩ := hgo 8 (Nat.le_refl _)
+        grind
+  have hDef : nttPass2Spec ws = (List.range 8).foldl f ws :=
+    mlkem3_foldl_congr_fn (fun _ _ => rfl) _ _
   rw [hDef]
   refine mlkem3_list_eq_of_len_getD 0#32 (by rw [hL, nttPass2, swarCtLayer_length]) fun i hi => ?_
-  have hi128 : i < 128 := by
-    rw [hL] at hi
-    exact hi
+  have hi128 : i < 128 := by rwa [hL] at hi
   rw [hG i hi128, ite_eq_left (by omega)]
 
 private theorem nttPass3Spec_eq (ws : List (BitVec 32)) (hlen : ws.length = 128) :
     nttPass3Spec ws = nttPass3 ws := by
   let f : List (BitVec 32) → Nat → List (BitVec 32) := fun pa j =>
-    let a := pa.getD (2 * j) 0#32
-    let b := pa.getD (2 * j + 1) 0#32
-    let (a', b') := swarCt a b (nttZu (64 + j))
+    let (a', b') := swarCt (pa.getD (2 * j) 0#32) (pa.getD (2 * j + 1) 0#32) (nttZu (64 + j))
     (pa.set (2 * j) a').set (2 * j + 1) b'
-  have hDef : nttPass3Spec ws = (List.range 64).foldl f ws :=
-    mlkem3_foldl_congr_fn (fun _ _ => rfl) _ _
-  have hgo : ∀ (k : Nat), k ≤ 64 →
-      ((List.range k).foldl f ws).length = 128 ∧
-      ∀ i < 128, ((List.range k).foldl f ws).getD i 0#32 =
-        if i / 2 < k then (nttPass3 ws).getD i 0#32 else ws.getD i 0#32 := by
-    intro k hk
-    induction k with
-    | zero => exact ⟨hlen, fun _ _ => by simp⟩
-    | succ m ih =>
-      obtain ⟨hL, hG⟩ := ih (by omega)
-      rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
-      refine ⟨by change ((((List.range m).foldl f ws).set _ _).set _ _).length = 128
-                 rw [List.length_set, List.length_set, hL], fun i hi => ?_⟩
-      change ((((List.range m).foldl f ws).set (2 * m) _).set (2 * m + 1) _).getD i 0#32 = _
+  obtain ⟨hL, hG⟩ := foldl_range_inv 64 f
+    (fun k s => s.length = 128 ∧
+      ∀ i < 128, s.getD i 0#32 =
+        if i / 2 < k then (nttPass3 ws).getD i 0#32 else ws.getD i 0#32)
+    ws ⟨hlen, fun _ _ => by simp⟩ fun m hm s ⟨hL, hG⟩ => by
+      dsimp only [f]
+      refine ⟨by simp [hL], fun i hi => ?_⟩
       rw [mlkem3_list_getD_set _ (2 * m + 1) i _ 0#32 (by
-          rw [List.length_set, hL]
+          simp [hL]
           omega),
-          mlkem3_list_getD_set _ (2 * m) i _ 0#32 (by omega)]
-      by_cases hm : i / 2 = m
-      · rw [ite_eq_left (by omega : i / 2 < m + 1)]
-        have hA : ((List.range m).foldl f ws).getD (2 * m) 0#32 = ws.getD (2 * m) 0#32 := by
+        mlkem3_list_getD_set _ (2 * m) i _ 0#32 (by omega)]
+      by_cases hdiv : i / 2 = m
+      · have hA : s.getD (2 * m) 0#32 = ws.getD (2 * m) 0#32 := by
           rw [hG (2 * m) (by omega), ite_eq_right (by omega)]
-        have hB : ((List.range m).foldl f ws).getD (2 * m + 1) 0#32 = ws.getD (2 * m + 1) 0#32 := by
+        have hB : s.getD (2 * m + 1) 0#32 = ws.getD (2 * m + 1) 0#32 := by
           rw [hG (2 * m + 1) (by omega), ite_eq_right (by omega)]
+        rw [ite_eq_left (by omega : i / 2 < m + 1), hA, hB, nttZu_eq_zZu (64 + m) (by omega)]
         by_cases hp : i % 2 = 0
         · have hi0 : i = 2 * m := by omega
           subst hi0
-          rw [ite_eq_right (by omega : 2 * m ≠ 2 * m + 1), ite_eq_left rfl, hA, hB,
-              nttZu_eq_zZu (64 + m) (by omega)]
-          simp only [nttPass3, swarCtLayer, List.getD_eq_getElem?_getD, List.getElem?_map,
-            List.getElem?_range hi, Option.map_some, Option.getD_some,
-            ite_eq_left (by omega : 2 * m % (2 * 1) < 1), swarCtBfly,
-            bvSwarPl_eq_swarPlantard32, show 2 * m / (2 * 1) = m by omega]
+          rw [ite_eq_right (by omega : 2 * m ≠ 2 * m + 1), ite_eq_left rfl]
+          simp only [nttPass3, swarCtLayer, swarCt, swarCtBfly, bvSwarPl_eq_swarPlantard32,
+            List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hi,
+            Option.map_some, Option.getD_some,
+            ite_eq_left (by omega : 2 * m % (2 * 1) < 1),
+            show 2 * m / (2 * 1) = m by omega]
         · have hi1 : i = 2 * m + 1 := by omega
           subst hi1
-          rw [ite_eq_left rfl, hA, hB, nttZu_eq_zZu (64 + m) (by omega)]
-          simp only [nttPass3, swarCtLayer, List.getD_eq_getElem?_getD, List.getElem?_map,
-            List.getElem?_range hi, Option.map_some, Option.getD_some,
-            ite_eq_right (by omega : ¬ (2 * m + 1) % (2 * 1) < 1), swarCtBfly,
-            bvSwarPl_eq_swarPlantard32, show (2 * m + 1) / (2 * 1) = m by omega,
-            show 2 * m + 1 - 1 = 2 * m by omega]
+          rw [ite_eq_left rfl]
+          simp only [nttPass3, swarCtLayer, swarCt, swarCtBfly, bvSwarPl_eq_swarPlantard32,
+            List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hi,
+            Option.map_some, Option.getD_some,
+            ite_eq_right (by omega : ¬(2 * m + 1) % (2 * 1) < 1),
+            show (2 * m + 1) / (2 * 1) = m by omega, show 2 * m + 1 - 1 = 2 * m by omega]
       · rw [ite_eq_right (by omega), ite_eq_right (by omega), hG i hi]
-        have hiff : (i / 2 < m + 1) ↔ (i / 2 < m) := by omega
-        simp only [hiff]
-  obtain ⟨hL, hG⟩ := hgo 64 (Nat.le_refl _)
+        grind
+  have hDef : nttPass3Spec ws = (List.range 64).foldl f ws :=
+    mlkem3_foldl_congr_fn (fun _ _ => rfl) _ _
   rw [hDef]
   refine mlkem3_list_eq_of_len_getD 0#32 (by rw [hL, nttPass3, swarCtLayer_length]) fun i hi => ?_
-  have hi128 : i < 128 := by
-    rw [hL] at hi
-    exact hi
+  have hi128 : i < 128 := by rwa [hL] at hi
   rw [hG i hi128, ite_eq_left (by omega)]
 
 /-- **Core 1/2 Forward NTT = Core 0 Forward NTT (`fwNttPolyA_eq_fwNttWords`):**
