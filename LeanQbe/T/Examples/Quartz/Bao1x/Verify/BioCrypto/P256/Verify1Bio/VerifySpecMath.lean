@@ -331,23 +331,16 @@ private theorem jacAddCore_alg_fin (X1 Y1 Z1 z1i X2 Y2 Z2 z2i lam : Fin p256)
   dsimp only
   refine ⟨by grobner, by grobner, by grobner, by grobner, by grobner⟩
 
-private theorem fp_cube_inv_prod (a b c d : Fin p256) (h1 : a * b = 1) (h2 : c * d = 1) :
-    (a ^ 3 * c ^ 3) * (b ^ 3 * d ^ 3) = 1 := by grobner
-private theorem fp_cancel_inv_eq (dx M Mi : Fin p256) (h1 : dx * M = 0) (h2 : Mi * M = 1) :
-    dx = 0 := by grobner
-private theorem fp_cancel_inv_eq2 (dx A B Mi : Fin p256) (h1 : dx * A * B = 0)
-    (h2 : Mi * (A * B) = 1) : dx = 0 := by grobner
-private theorem fp_eq_of_sub0 (a b : Fin p256) (h : b - a = 0) : a = b := by grobner
 private theorem fp_lin_sub_s (y1 y2 d l : Fin p256) (h : y2 = y1 + d * l) :
     d * l = y2 - y1 := by grobner
+private theorem fp_cancel_cube (a b Z1 z1i Z2 z2i : Fin p256)
+    (h : (b - a) * Z1 ^ 3 * Z2 ^ 3 = 0) (h1 : z1i * Z1 = 1) (h2 : z2i * Z2 = 1) : a = b := by
+  grobner
 private theorem fp_x_unscale (X Z zi l a b : Fin p256) (h1 : zi * Z = 1)
     (h2 : X = (l ^ 2 - a - b) * Z ^ 2) : X * zi ^ 2 = l ^ 2 - (a + b) := by grobner
 private theorem fp_y_unscale (Y Z zi l a b y : Fin p256) (h1 : zi * Z = 1)
     (h2 : Y = (l * (a - (l ^ 2 - a - b)) - y) * Z ^ 3) :
     Y * (zi ^ 2 * zi) = l * (a - (l ^ 2 - (a + b))) - y := by grobner
-private theorem fp_mul_zero_eq (a b : Fin p256) (h : a = 0) : b * a = 0 := by rw [h]; grobner
-private theorem fp_mul_assoc_zero (a b c : Fin p256) (h : a * b * c = 0) :
-    a * (b * c) = 0 := by grobner
 
 theorem jacAdd_toAff {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
     jacToAff (jacAdd P Q) = affAdd (jacToAff P) (jacToAff Q) := by
@@ -409,62 +402,28 @@ theorem jacAdd_toAff {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
         refine ⟨by grobner, by grobner, by grobner, by grobner, by grobner⟩
       have hH0_iff : (jacAddCore P Q).2.1 = 0 ↔ x1 = x2 := by
         have hF : toFp (jacAddCore P Q).2.1 = (toFp x2 - toFp x1) * toFp P.Z ^ 2 * toFp Q.Z ^ 2 :=
-          by
-          rw [hCoreF.1, hx1F, hx2F]
-          have hs : ∀ X1 Z1 z1i X2 Z2 z2i : Fin p256, z1i * Z1 = 1 → z2i * Z2 = 1 →
-              X2 * Z1 ^ 2 - X1 * Z2 ^ 2 = (X2 * z2i ^ 2 - X1 * z1i ^ 2) * Z1 ^ 2 * Z2 ^ 2 :=
-            fun _ _ _ _ _ _ h1 h2 => by grobner
-          exact hs _ _ _ _ _ _ hz1F hz2F
+          by rw [hCoreF.1, hx1F, hx2F]; grobner
         have hHlt : (jacAddCore P Q).2.1 < p256 := fpSub_lt _ _
         constructor
         · intro hH0
-          have h0 : (toFp x2 - toFp x1) * (toFp P.Z ^ 2 * toFp Q.Z ^ 2) = 0 := by
-            have h1 : toFp (jacAddCore P Q).2.1 = 0 := by rw [hH0]; rfl
-            rw [hF] at h1
-            have hs : ∀ a b c : Fin p256, a * b * c = 0 → a * (b * c) = 0 := fun _ _ _ hh =>
-              by grobner
-            exact hs _ _ _ h1
-          have hinv : (toFp z1i ^ 2 * toFp z2i ^ 2) * (toFp P.Z ^ 2 * toFp Q.Z ^ 2) = 1 := by
-            have hs : ∀ a b c d : Fin p256, a * b = 1 → c * d = 1 →
-                (a ^ 2 * c ^ 2) * (b ^ 2 * d ^ 2) = 1 := fun _ _ _ _ h1 h2 => by grobner
-            exact hs _ _ _ _ hz1F hz2F
-          have hdx : toFp x2 - toFp x1 = 0 := by
-            have hs : ∀ dx M Mi : Fin p256, dx * M = 0 → Mi * M = 1 → dx = 0 :=
-              fun _ _ _ h1 h2 => by grobner
-            exact hs _ _ _ h0 hinv
-          have hv := congrArg Fin.val (by
-            have hs : ∀ a b : Fin p256, b - a = 0 → a = b := fun _ _ hh => by grobner
-            exact hs _ _ hdx)
+          have h1 : toFp (jacAddCore P Q).2.1 = 0 := by rw [hH0]; rfl
+          have hv := congrArg Fin.val (by grobner : toFp x1 = toFp x2)
           rwa [toFp_val_of_lt (fpMul_lt _ _), toFp_val_of_lt (fpMul_lt _ _)] at hv
         · intro hxEq
-          have h0 : toFp (jacAddCore P Q).2.1 = 0 := by
-            rw [hF, hxEq]; grobner
+          have h0 : toFp (jacAddCore P Q).2.1 = 0 := by rw [hF, hxEq]; grobner
           have hv := congrArg Fin.val h0
           rwa [toFp_val_of_lt hHlt] at hv
       have hR0_iff : (jacAddCore P Q).2.2 = 0 ↔ y1 = y2 := by
         have hF : toFp (jacAddCore P Q).2.2 = (toFp y2 - toFp y1) * toFp P.Z ^ 3 * toFp Q.Z ^ 3 :=
-          by
-          rw [hCoreF.2.1, hy1F, hy2F]
-          have hs : ∀ Y1 Z1 z1i Y2 Z2 z2i : Fin p256, z1i * Z1 = 1 → z2i * Z2 = 1 →
-              Y2 * Z1 ^ 3 - Y1 * Z2 ^ 3 = (Y2 * z2i ^ 3 - Y1 * z1i ^ 3) * Z1 ^ 3 * Z2 ^ 3 :=
-            fun _ _ _ _ _ _ h1 h2 => by grobner
-          exact hs _ _ _ _ _ _ hz1F hz2F
+          by rw [hCoreF.2.1, hy1F, hy2F]; grobner
         have hRlt : (jacAddCore P Q).2.2 < p256 := fpSub_lt _ _
         constructor
         · intro hR0
-          have h0 : (toFp y2 - toFp y1) * (toFp P.Z ^ 3 * toFp Q.Z ^ 3) = 0 := by
-            have h1 : toFp (jacAddCore P Q).2.2 = 0 := by rw [hR0]; rfl
-            rw [hF] at h1
-            exact fp_mul_assoc_zero _ _ _ h1
-          have hinv := fp_cube_inv_prod (toFp z1i) (toFp P.Z) (toFp z2i) (toFp Q.Z) hz1F hz2F
-          have hdy := fp_cancel_inv_eq _ _ _ h0 hinv
-          have hv := congrArg Fin.val (fp_eq_of_sub0 _ _ hdy)
+          have h1 : toFp (jacAddCore P Q).2.2 = 0 := by rw [hR0]; rfl
+          have hv := congrArg Fin.val (fp_cancel_cube _ _ _ _ _ _ (hF ▸ h1) hz1F hz2F)
           rwa [toFp_val_of_lt (fpMul_lt _ _), toFp_val_of_lt (fpMul_lt _ _)] at hv
         · intro hyEq
-          have h0 : toFp (jacAddCore P Q).2.2 = 0 := by
-            rw [hF, hyEq]
-            have hz : ∀ a b c : Fin p256, (a - a) * b * c = 0 := fun _ _ _ => by grobner
-            exact hz _ _ _
+          have h0 : toFp (jacAddCore P Q).2.2 = 0 := by rw [hF, hyEq]; grobner
           have hv := congrArg Fin.val h0
           rwa [toFp_val_of_lt hRlt] at hv
       have hAddDef : jacAdd P Q =
@@ -484,8 +443,9 @@ theorem jacAdd_toAff {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
           simp only [hRne, and_false, ↓reduceIte]
           have hZ0 : (jacAddCore P Q).1.Z % p256 = 0 := by
             have h1 : toFp (jacAddCore P Q).1.Z = 0 := by
-              rw [hCoreF.2.2.1]
-              exact fp_mul_zero_eq _ _ (by rw [← hCoreF.1, hH0]; rfl)
+              have hH0F : toFp (jacAddCore P Q).2.1 = 0 := by rw [hH0]; rfl
+              rw [hCoreF.2.2.1, ← hCoreF.1, hH0F]
+              grobner
             exact toFp_eq_zero_iff.mp h1
           rw [jacToAff_eq_pair hPZ, jacToAff_eq_pair hQZ]
           change jacToAff (jacAddCore P Q).1 = affAdd (.pt x1 y1) (.pt x2 y2)
@@ -503,9 +463,7 @@ theorem jacAdd_toAff {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
           intro h0
           have hF0 : toFp (jacAddCore P Q).1.Z = 0 := toFp_eq_zero_iff.mpr h0
           rw [hCoreF.2.2.1, hZ3A, ← hx1F, ← hx2F] at hF0
-          have hinv := fp_cube_inv_prod (toFp z1i) (toFp P.Z) (toFp z2i) (toFp Q.Z) hz1F hz2F
-          have hdx := fp_cancel_inv_eq2 _ _ _ _ hF0 hinv
-          have hv := congrArg Fin.val (fp_eq_of_sub0 _ _ hdx)
+          have hv := congrArg Fin.val (fp_cancel_cube _ _ _ _ _ _ hF0 hz1F hz2F)
           rw [toFp_val_of_lt (fpMul_lt _ _), toFp_val_of_lt (fpMul_lt _ _)] at hv
           exact hx hv
         rw [jacToAff_eq_pair hZ3_ne, jacToAff_eq_pair hPZ, jacToAff_eq_pair hQZ]

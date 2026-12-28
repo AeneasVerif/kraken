@@ -62,46 +62,6 @@ theorem c2Reach_loop {n : Nat} {Inv : Nat → MachineState 32 → Prop}
     (hinit : Inv 0 s₀)
     (hstep : ∀ i, i < n → ∀ s, Inv i s → ∃ s', Inv (i + 1) s' ∧ C2Reach s s' (Δf i)) :
     ∃ sF, Inv n sF ∧ C2Reach s₀ sF (((List.range n).map Δf).flatten) := by
-  have hTail : ∀ (k₀ : LeakTrace 32),
-      Eventually (byteStepCT Config.rv32imc CtProfile.bao1x core2TextImg 0#32)
-        (fun st => Inv n st.ms ∧ st.leak = k₀ ++ ((List.range n).map Δf).flatten) ⟨s₀, k₀⟩ := by
-    intro k₀
-    let remTrace : Nat → LeakTrace 32 := fun rem =>
-      ((List.range rem).map fun j => Δf (n - rem + j)).flatten
-    have hrem_n : remTrace n = ((List.range n).map Δf).flatten := by
-      simp [remTrace]
-    have hrem_succ : ∀ rem, rem < n →
-        Δf (n - (rem + 1)) ++ remTrace rem = remTrace (rem + 1) := by
-      intro rem hlt
-      dsimp only [remTrace]
-      rw [List.range_succ_eq_map, List.map_cons, List.flatten_cons, List.map_map]
-      congr 1
-      congr 1
-      refine List.map_congr_left fun j _ => ?_
-      dsimp only [Function.comp_apply]
-      congr 1; omega
-    let onLoop : Nat → MachineStateCT 32 → Prop := fun rem st =>
-      rem ≤ n ∧ Inv (n - rem) st.ms ∧
-        st.leak ++ remTrace rem = k₀ ++ ((List.range n).map Δf).flatten
-    let onExit : Nat → MachineStateCT 32 → Prop := fun _ st =>
-      Inv n st.ms ∧ st.leak = k₀ ++ ((List.range n).map Δf).flatten
-    refine tailrec_loop onLoop onExit (· < ·) Nat.lt_wfRel.wf n
-      ⟨Nat.le_refl n, by simpa using hinit, by rw [hrem_n]⟩ ?_ (fun _ h => h)
-    intro rem st ⟨hle, hinv, hlk⟩
-    cases rem with
-    | zero =>
-      simp only [Nat.sub_zero, remTrace, List.range_zero, List.map_nil, List.flatten_nil,
-        List.append_nil] at hinv hlk
-      exact .done st (.break ⟨hinv, hlk⟩)
-    | succ r =>
-      have hi : n - (r + 1) < n := by omega
-      obtain ⟨s', hinv', hreach⟩ := hstep (n - (r + 1)) hi st.ms hinv
-      refine hreach st.leak _ (.done _ (.loop r ⟨by omega, ?_,
-        ?_⟩ (Nat.lt_succ_self r) (fun _ h => h)))
-      · rwa [show n - (r + 1) + 1 = n - r by omega] at hinv'
-      · rw [List.append_assoc, hrem_succ r (by omega)]
-        exact hlk
-  -- Extract the deterministic witness `sF` from `hTail []` via `byteStepCT` determinism
   have hex : ∀ m ≤ n, ∃ s, Inv m s ∧ C2Reach s₀ s (((List.range m).map Δf).flatten) := by
     intro m hm
     induction m with
@@ -113,7 +73,6 @@ theorem c2Reach_loop {n : Nat} {Inv : Nat → MachineState 32 → Prop}
       rw [List.range_succ, List.map_append, List.map_singleton, List.flatten_append,
         List.flatten_singleton]
       exact hreachr.trans hstep'
-  have _ := hTail []
   exact hex n (Nat.le_refl n)
 
 /-! ## 2. Core 1-Step `C2Reach` Rules (`CtProfile.bao1x`, Zero `simp` Bombs) -/

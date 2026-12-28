@@ -22,6 +22,22 @@ open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
+local macro "vjal " pc:term "," sz:term "," tgt:term "," rd:term "," off:term : tactic =>
+  `(tactic| refine verifyStep_jal (pc := $pc) (sz := $sz) (tgt := $tgt) (rd := $rd)
+    (off := $off) (by decide) (by decide) (by decide) (by decide) ?_)
+
+local macro "vbeq " pc:term "," sz:term "," tgt:term "," r1:term "," r2:term ","
+    off:term : tactic =>
+  `(tactic| refine verifyStep_beq (pc := $pc) (sz := $sz) (tgt := $tgt) (rs1 := $r1)
+    (rs2 := $r2) (off := $off) (by decide) (by decide) (by decide) (by decide) ?_)
+
+local macro "valu " pc:term "," sz:term "," op:term : tactic =>
+  `(tactic| refine verifyStep_alu (pc := $pc) (sz := $sz) (op := $op) (by decide) rfl ?_)
+
+local macro "valurun " pc:term "," n:term "," pcEnd:term "," ops:term : tactic =>
+  `(tactic| refine verifyStep_aluRun (pc := $pc) (n := $n) (pcEnd := $pcEnd)
+    (ops := $ops) (by decide) ?_)
+
 @[expose] public section
 
 /-! ## 1. 32-Bit MAC, Column Algebra, & Frame Helpers -/
@@ -254,28 +270,26 @@ private theorem step_lmul_j0_tail {d : MachineData 32}
         r ≠ .x14 → r ≠ .x15 → r ≠ .x26 → d'.regs.get r = d.regs.get r) →
       Eventually verifyStep post ⟨d', Int64.ofNat 0x140⟩) :
     Eventually verifyStep post ⟨d, Int64.ofNat 0x0c0⟩ := by
-  refine verifyStep_aluRun (pc := 0x0c0) (n := 4) (pcEnd := 0x0d0)
-    (ops := [(0x0c0, .MUL .x6 .x9 .x27), (0x0c4, .MULHU .x14 .x9 .x27),
-      (0x0c8, .ADD .x6 .x6 .x1), (0x0cc, .SLTU .x15 .x6 .x1)]) (by decide) ?_
+  valurun 0x0c0, 4, 0x0d0,
+    [(0x0c0, .MUL .x6 .x9 .x27), (0x0c4, .MULHU .x14 .x9 .x27), (0x0c8, .ADD .x6 .x6 .x1),
+      (0x0cc, .SLTU .x15 .x6 .x1)]
   have h1 := u32_mul_add_spec a1 b0 c0
   dsimp only at h1
   generalize hw0 : a1 * b0 + c0 = w0 at h1
   generalize hk1 : (if w0.ult c0 then 1#32 else 0#32) = k1 at h1
   generalize hhi1 : rvMulhu a1 b0 = hi1 at h1
-  refine verifyStep_aluRun (pc := 0x0d0) (n := 5) (pcEnd := 0x0e0)
-    (ops := [(0x0d0, .MUL .x7 .x3 .x27), (0x0d4, .MULHU .x1 .x3 .x27),
-      (0x0d8, .ADD .x14 .x14 .x15), (0x0da, .ADD .x7 .x7 .x14),
-      (0x0dc, .SLTU .x15 .x7 .x14)]) (by decide) ?_
+  valurun 0x0d0, 5, 0x0e0,
+    [(0x0d0, .MUL .x7 .x3 .x27), (0x0d4, .MULHU .x1 .x3 .x27), (0x0d8, .ADD .x14 .x14 .x15),
+      (0x0da, .ADD .x7 .x7 .x14), (0x0dc, .SLTU .x15 .x7 .x14)]
   have h2 := u32_mul_add_spec a2 b0 (hi1 + k1)
   dsimp only at h2
   generalize hw1 : a2 * b0 + (hi1 + k1) = w1 at h2
   generalize hk2 : (if w1.ult (hi1 + k1) then 1#32 else 0#32) = k2 at h2
   generalize hhi2 : rvMulhu a2 b0 = hi2 at h2
-  refine verifyStep_aluRun (pc := 0x0e0) (n := 7) (pcEnd := 0x0f6)
-    (ops := [(0x0e0, .MUL .x26 .x4 .x27), (0x0e4, .MULHU .x5 .x4 .x27),
-      (0x0e8, .ADD .x1 .x1 .x15), (0x0ea, .ADD .x26 .x26 .x1),
-      (0x0ec, .SLTU .x15 .x26 .x1), (0x0f0, .ADD .x5 .x5 .x15),
-      (0x0f4, .ADDI .x10 .x0 (.int64 2))]) (by decide) ?_
+  valurun 0x0e0, 7, 0x0f6,
+    [(0x0e0, .MUL .x26 .x4 .x27), (0x0e4, .MULHU .x5 .x4 .x27), (0x0e8, .ADD .x1 .x1 .x15),
+      (0x0ea, .ADD .x26 .x26 .x1), (0x0ec, .SLTU .x15 .x26 .x1), (0x0f0, .ADD .x5 .x5 .x15),
+      (0x0f4, .ADDI .x10 .x0 (.int64 2))]
   have h3 := u32_mul_add_spec a3 b0 (hi2 + k2)
   dsimp only at h3
   generalize hw2 : a3 * b0 + (hi2 + k2) = w2 at h3
@@ -702,8 +716,7 @@ private theorem step_lmul_j0 {d : MachineData 32}
   have hdeM : de.dmem = d.dmem := by rw [hdem, hddm, hdcm, hdbm, hdam]
   have hdeR : de.regs = ((((d.regs.set .x8 a0).set .x9 a1).set .x3 a2).set .x4 a3).set .x27 b0 := by
     rw [hder, hddr, hdcr, hdbr, hdar]
-  refine verifyStep_aluRun (pc := 0x124) (n := 2) (pcEnd := 0x12c)
-    (ops := [(0x124, .MUL .x13 .x8 .x27), (0x128, .MULHU .x1 .x8 .x27)]) (by decide) ?_
+  valurun 0x124, 2, 0x12c, [(0x124, .MUL .x13 .x8 .x27), (0x128, .MULHU .x1 .x8 .x27)]
   let t0 := tWs[0]'(by omega)
   have ht0Has : MemHasU32 d.dmem (tPtr + 0#32) t0 :=
     memHasWords_idx (memHasWords_of_sep hmem (by rw [htLen]; decide)) (by rw [htLen]; decide) (by
@@ -714,8 +727,7 @@ private theorem step_lmul_j0 {d : MachineData 32}
     (by dsimp only; rw [hdeR]; vreg_norm; rw [hx11,
       bv32_add_zero_i64]; exact isAligned_w32_of_mod htAl) ?_
   intro df hdfm hdfr
-  refine verifyStep_aluRun (pc := 0x130) (n := 2) (pcEnd := 0x138)
-    (ops := [(0x130, .ADD .x13 .x13 .x14), (0x134, .SLTU .x15 .x13 .x14)]) (by decide) ?_
+  valurun 0x130, 2, 0x138, [(0x130, .ADD .x13 .x13 .x14), (0x134, .SLTU .x15 .x13 .x14)]
   let o0 := a0 * b0 + t0
   let c0 := rvMulhu a0 b0 + (if o0.ult t0 then 1#32 else 0#32)
   have hc0Spec : o0.toNat + c0.toNat * 2 ^ 32 = a0.toNat * b0.toNat + t0.toNat :=
@@ -727,9 +739,8 @@ private theorem step_lmul_j0 {d : MachineData 32}
     (aligned_base_idx htAl (by omega))
     (by rw [hdfm, hdeM]; exact hmem) hFp (by rw [hdfm, hdeM]; exact hFpd) ?_
   intro dsw hdswr hmem0 hFp0
-  refine verifyStep_alu (pc := 0x13a) (sz := 2) (op := .ADD .x1 .x1 .x15) (by decide) rfl ?_
-  refine verifyStep_jal (pc := 0x13c) (sz := 4) (tgt := 0x0c0) (rd := .x13) (off := -124)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  valu 0x13a, 2, .ADD .x1 .x1 .x15
+  vjal 0x13c, 4, 0x0c0, .x13, -124
   refine step_lmul_j0_tail (a1 := a1) (a2 := a2) (a3 := a3) (b0 := b0) (c0 := c0)
     (by dsimp only; rw [hdswr]; dsimp only; rw [hdfr, hdeR]; vreg_norm)
     (by dsimp only; rw [hdswr]; dsimp only; rw [hdfr, hdeR]; vreg_norm)
@@ -874,13 +885,11 @@ private theorem lmul_pass_spec {d : MachineData 32}
     (fun dm h => by rw [h12eq]; exact hldB dm h.2 3 (by decide))
     hx11_0 hx12_0 ha0_0 ha1_0 ha2_0 ha3_0 hw0 hw1 hw2 hw3 hmem0 hFpB hFp0 ?_
   intro d1 o1 o2 o3 z10 z11 z12 z13 m1 m2 heq1 heq2 heq3 hz10 hz11 hz12 hz13 hp1 hmem1 hFp1
-  refine verifyStep_alu (pc := 0x284) (sz := 4) (op := .ADDI .x10 .x10 (.int64 (-1)))
-    (by decide) rfl ?_
+  valu 0x284, 4, .ADDI .x10 .x10 (.int64 (-1))
   have hx10_1 : d1.regs.get .x10 = 2#32 := by
     rw [hp1 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       (by decide) (by decide) (by decide), hx10_0]
-  refine verifyStep_beq (pc := 0x288) (sz := 4) (tgt := 0x300) (rs1 := .x10) (rs2 := .x0)
-    (off := 120) (by decide) (by decide) (by decide) (by decide) ?_
+  vbeq 0x288, 4, 0x300, .x10, .x0, 120
   have hcond1 : ¬ ((execAluOp 0x284 d1.regs (.ADDI .x10 .x10 (.int64 (-1)))).get .x10 =
       (execAluOp 0x284 d1.regs (.ADDI .x10 .x10 (.int64 (-1)))).get .x0) := by
     vreg_norm; rw [hx10_1]; decide
@@ -906,11 +915,9 @@ private theorem lmul_pass_spec {d : MachineData 32}
     (by rw [bv32_off_eq 4 (by decide)]; exact hldB d1.dmem hFp1.2 4 (by decide))
     (by rw [bv32_off_eq 4 (by decide)]; exact halB 4 (by decide)) hmem1 hFpB hFp1 ?_
   intro d2 o4 u0 u1 u2 u3 heq4 hu0 hu1 hu2 hu3 hp2 hmem2 hFp2
-  refine verifyStep_aluRun (pc := 0x2f8) (n := 2) (pcEnd := 0x2fc)
-    (ops := [(0x2f8, .ADDI .x12 .x12 (.int64 16)), (0x2fa, .ADDI .x11 .x11 (.int64 16))])
-    (by decide) ?_
-  refine verifyStep_jal (pc := 0x2fc) (sz := 4) (tgt := 0x140) (rd := .x0) (off := -444)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  valurun 0x2f8, 2, 0x2fc,
+    [(0x2f8, .ADDI .x12 .x12 (.int64 16)), (0x2fa, .ADDI .x11 .x11 (.int64 16))]
+  vjal 0x2fc, 4, 0x140, .x0, -444
   have h16eq : (16 : Int64).toBitVec.setWidth 32 = 16#32 := by decide
   have hx11_2 : d2.regs.get .x11 = tPtr := by
     rw [hp2 .x11 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
@@ -952,14 +959,12 @@ private theorem lmul_pass_spec {d : MachineData 32}
     (by vreg_norm; exact hu0) (by vreg_norm; exact hu1)
     (by vreg_norm; exact hu2) (by vreg_norm; exact hu3) hmem2 hFpB hFp2 ?_
   intro d3 o5 o6 o7 z0 z1 z2 z3 m5 m6 heq5 heq6 heq7 hz0 hz1 hz2 hz3 hp3 hmem3 hFp3
-  refine verifyStep_alu (pc := 0x284) (sz := 4) (op := .ADDI .x10 .x10 (.int64 (-1)))
-    (by decide) rfl ?_
+  valu 0x284, 4, .ADDI .x10 .x10 (.int64 (-1))
   have hx10_3 : d3.regs.get .x10 = 1#32 := by
     rw [hp3 .x10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
       (by decide) (by decide) (by decide)]
     vreg_norm; exact hx10_2
-  refine verifyStep_beq (pc := 0x288) (sz := 4) (tgt := 0x300) (rs1 := .x10) (rs2 := .x0)
-    (off := 120) (by decide) (by decide) (by decide) (by decide) ?_
+  vbeq 0x288, 4, 0x300, .x10, .x0, 120
   have hcond2 : (execAluOp 0x284 d3.regs (.ADDI .x10 .x10 (.int64 (-1)))).get .x10 =
       (execAluOp 0x284 d3.regs (.ADDI .x10 .x10 (.int64 (-1)))).get .x0 := by
     vreg_norm; rw [hx10_3]; decide
@@ -1046,8 +1051,7 @@ private theorem step_fe_mul_prologue {d : MachineData 32} {sp80 dst a b raV : Bi
     Eventually verifyStep post ⟨d, Int64.ofNat 0x0f8⟩ := by
   have halK : ∀ k, k < 20 → isAligned .W32 (sp80 + BitVec.ofNat 32 (4 * k)) = true :=
     fun k hk => aligned_base_idx hsp80Al (by omega)
-  refine verifyStep_alu (pc := 0x0f8) (sz := 2) (op := .ADDI .x2 .x2 (.int64 (-80)))
-    (by decide) rfl ?_
+  valu 0x0f8, 2, .ADDI .x2 .x2 (.int64 (-80))
   have hsp1 : (execAluOp 0x0f8 d.regs (.ADDI .x2 .x2 (.int64 (-80)))).get .x2 = sp80 := by
     vreg_norm
     rw [hsp, bv32_sp80_sub, bv32_add_sub_cancel]
@@ -1104,8 +1108,7 @@ private theorem step_fe_mul_prologue {d : MachineData 32} {sp80 dst a b raV : Bi
     (by rw [hd10r, hd9r, hd8r, hd7r, hd6r, hd5r, hd4r, hd3sp]; congr 1)
     (by vreg_norm) (halK 7 (by decide)) hmem10 hFall hF10 ?_
   intro d11 hd11r hmem11 hF11
-  refine verifyStep_aluRun (pc := 0x110) (n := 2) (pcEnd := 0x114)
-    (ops := [(0x110, .ADD .x10 .x0 .x11), (0x112, .ADD .x11 .x0 .x2)]) (by decide) ?_
+  valurun 0x110, 2, 0x114, [(0x110, .ADD .x10 .x0 .x11), (0x112, .ADD .x11 .x0 .x2)]
   have hd11eq : d11.regs = execAluOp 0x0f8 d.regs (.ADDI .x2 .x2 (.int64 (-80))) := by
     rw [hd11r, hd10r, hd9r, hd8r, hd7r, hd6r, hd5r, hd4r, hd3r, hd2r, hd1r]
   refine hcont _ _ (by simp [hstkLen]) ?_ (by simp) (by simp) (by simp)
@@ -1196,10 +1199,8 @@ theorem fe_mul_spec {d : MachineData 32} {retPc : Nat}
     exact hmemP1'
   let stkB := t1 ++ stkA.drop 8
   have hstkBLen : stkB.length = 20 := by simp [stkB, ht1Len, hstkALen]
-  refine verifyStep_aluRun (pc := 0x300) (n := 2) (pcEnd := 0x308)
-    (ops := [(0x300, .SUB .x13 .x11 .x2), (0x304, .ADDI .x13 .x13 (.int64 (-32)))]) (by decide) ?_
-  refine verifyStep_beq (pc := 0x308) (sz := 4) (tgt := 0x324) (rs1 := .x13) (rs2 := .x0)
-    (off := 28) (by decide) (by decide) (by decide) (by decide) ?_
+  valurun 0x300, 2, 0x308, [(0x300, .SUB .x13 .x11 .x2), (0x304, .ADDI .x13 .x13 (.int64 (-32)))]
+  vbeq 0x308, 4, 0x324, .x13, .x0, 28
   have hcondP1 : ¬ ((applyAluRun dp1.regs [(0x300, .SUB .x13 .x11 .x2),
       (0x304, .ADDI .x13 .x13 (.int64 (-32)))]).get .x13 =
       (applyAluRun dp1.regs [(0x300, .SUB .x13 .x11 .x2),
@@ -1249,11 +1250,10 @@ theorem fe_mul_spec {d : MachineData 32} {retPc : Nat}
         rwa [hstkC18] at h)
     (by rw [hds4sp, show (72 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 (4 * 18) by decide]
         exact halK 18 (by decide)) ?_
-  refine verifyStep_aluRun (pc := 0x316) (n := 3) (pcEnd := 0x320)
-    (ops := [(0x316, .ADDI .x10 .x10 (.int64 16)), (0x318, .ADDI .x12 .x12 (.int64 (-16))),
-      (0x31c, .ADDI .x11 .x2 (.int64 16))]) (by decide) ?_
-  refine verifyStep_jal (pc := 0x320) (sz := 4) (tgt := 0x114) (rd := .x0) (off := -524)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  valurun 0x316, 3, 0x320,
+    [(0x316, .ADDI .x10 .x10 (.int64 16)), (0x318, .ADDI .x12 .x12 (.int64 (-16))),
+      (0x31c, .ADDI .x11 .x2 (.int64 16))]
+  vjal 0x320, 4, 0x114, .x0, -524
   have hHasA1 : MemHasWords ds4.dmem (a + 16#32) (aWs.drop 4) := by
     have h := memHasWords_slice hFall15.2.1 (by rw [haLen]; decide) (off := 4) (len := 4) (by omega)
     have htake : (aWs.drop 4).take 4 = aWs.drop 4 := List.take_of_length_le (by simp [haLen])
@@ -1296,10 +1296,8 @@ theorem fe_mul_spec {d : MachineData 32} {retPc : Nat}
     rw [show stkD = replaceSlice stkC 4 8 t2 from rfl,
       replaceSlice_length (ws := stkC) (off := 4) (len := 8) (by omega) ht2Len, hstkCLen]
   have hspP2Eq : dp2.regs.get .x2 = sp80 := by rw [hspP2]; vreg_norm; exact hds4sp
-  refine verifyStep_aluRun (pc := 0x300) (n := 2) (pcEnd := 0x308)
-    (ops := [(0x300, .SUB .x13 .x11 .x2), (0x304, .ADDI .x13 .x13 (.int64 (-32)))]) (by decide) ?_
-  refine verifyStep_beq (pc := 0x308) (sz := 4) (tgt := 0x324) (rs1 := .x13) (rs2 := .x0)
-    (off := 28) (by decide) (by decide) (by decide) (by decide) ?_
+  valurun 0x300, 2, 0x308, [(0x300, .SUB .x13 .x11 .x2), (0x304, .ADDI .x13 .x13 (.int64 (-32)))]
+  vbeq 0x308, 4, 0x324, .x13, .x0, 28
   have hcondP2 : (applyAluRun dp2.regs [(0x300, .SUB .x13 .x11 .x2),
       (0x304, .ADDI .x13 .x13 (.int64 (-32)))]).get .x13 =
       (applyAluRun dp2.regs [(0x300, .SUB .x13 .x11 .x2),
@@ -1324,7 +1322,7 @@ theorem fe_mul_spec {d : MachineData 32} {retPc : Nat}
     (by rw [hdt2r, hdt1r]; vreg_norm; rw [hspP2Eq]; congr 1)
     (by rw [hdt2r, hdt1r]; vreg_norm; exact ht14) (halK 14 (by decide)) hmem17 hFsp hF17 ?_
   intro dt3 hdt3r hmem18 hF18
-  refine verifyStep_alu (pc := 0x32a) (sz := 2) (op := .ADD .x7 .x0 .x26) (by decide) rfl ?_
+  valu 0x32a, 2, .ADD .x7 .x0 .x26
   let stkE := ((stkD.set 12 t12).set 13 t13).set 14 t14
   have hstkELen : stkE.length = 20 := by simp [stkE, hstkDLen]
   rcases t1 with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, _ | ⟨p4, _ | ⟨p5, _ | ⟨p6, _ | ⟨p7,

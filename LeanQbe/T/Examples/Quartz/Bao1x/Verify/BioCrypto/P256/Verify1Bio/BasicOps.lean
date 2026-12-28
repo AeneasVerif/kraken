@@ -25,6 +25,18 @@ namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.Verify1Bio
 open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
+local macro "vbne " pc:term "," sz:term "," tgt:term "," r1:term "," r2:term ","
+    off:term : tactic =>
+  `(tactic| refine verifyStep_bne (pc := $pc) (sz := $sz) (tgt := $tgt) (rs1 := $r1)
+    (rs2 := $r2) (off := $off) (by decide) (by decide) (by decide) (by decide) ?_)
+
+local macro "valu " pc:term "," sz:term "," op:term : tactic =>
+  `(tactic| refine verifyStep_alu (pc := $pc) (sz := $sz) (op := $op) (by decide) rfl ?_)
+
+local macro "valurun " pc:term "," n:term "," pcEnd:term "," ops:term : tactic =>
+  `(tactic| refine verifyStep_aluRun (pc := $pc) (n := $n) (pcEnd := $pcEnd)
+    (ops := $ops) (by decide) ?_)
+
 @[expose] public section
 
 /-! ## 1. Generic Frame Predicate, Immediate Helpers, & `vreg_norm` -/
@@ -229,11 +241,10 @@ private theorem copy_w_loop {dst src : BitVec 32} {n retPc : Nat}
         List.getElem?_eq_getElem (by rw [List.length_set, hcurLen]; exact hk),
         List.getElem?_eq_getElem (by omega : k < srcWs.length),
         List.getElem_set_self, List.take_set_of_le (Nat.le_refl k), hpref]
-    refine verifyStep_aluRun (pc := 0x508) (n := 3) (pcEnd := 0x50e)
-      (ops := [(0x508, .ADDI .x10 .x10 (.int64 4)), (0x50a, .ADDI .x11 .x11 (.int64 4)),
-        (0x50c, .ADDI .x12 .x12 (.int64 (-1)))]) (by decide) ?_
-    refine verifyStep_bne (pc := 0x50e) (sz := 2) (tgt := 0x504) (rs1 := .x12) (rs2 := .x0)
-      (off := -10) (by decide) (by decide) (by decide) (by decide) ?_
+    valurun 0x508, 3, 0x50e,
+      [(0x508, .ADDI .x10 .x10 (.int64 4)), (0x50a, .ADDI .x11 .x11 (.int64 4)),
+        (0x50c, .ADDI .x12 .x12 (.int64 (-1)))]
+    vbne 0x50e, 2, 0x504, .x12, .x0, -10
     vreg_norm
     rw [ha2, bv32_sub_1_nat]
     cases rem with
@@ -318,11 +329,9 @@ private theorem zero_w_loop {dst : BitVec 32} {n retPc : Nat} {R F : Mem 32 → 
       rw [List.take_add_one, List.getElem?_eq_getElem (by rw [List.length_set, hcurLen]; exact hk),
         List.getElem_set_self, List.take_set_of_le (Nat.le_refl k), hpref, List.replicate_succ']
       rfl
-    refine verifyStep_aluRun (pc := 0x516) (n := 2) (pcEnd := 0x51a)
-      (ops := [(0x516, .ADDI .x10 .x10 (.int64 4)), (0x518, .ADDI .x11 .x11 (.int64 (-1)))])
-      (by decide) ?_
-    refine verifyStep_bne (pc := 0x51a) (sz := 2) (tgt := 0x512) (rs1 := .x11) (rs2 := .x0)
-      (off := -8) (by decide) (by decide) (by decide) (by decide) ?_
+    valurun 0x516, 2, 0x51a,
+      [(0x516, .ADDI .x10 .x10 (.int64 4)), (0x518, .ADDI .x11 .x11 (.int64 (-1)))]
+    vbne 0x51a, 2, 0x512, .x11, .x0, -8
     vreg_norm
     rw [ha1, bv32_sub_1_nat]
     cases rem with
@@ -387,11 +396,10 @@ private theorem is_zero8_loop {base : BitVec 32} {xs : List (BitVec 32)} {retPc 
       (v := xs[k]'(by omega)) (by decide)
       (by rw [ha0, bv32_add_zero_i64]; exact memHasWords_idx hxs (by rw [hlen]; decide) (by omega))
       (by rw [ha0, bv32_add_zero_i64]; exact aligned_base_idx hal (by omega)) ?_
-    refine verifyStep_aluRun (pc := 0x524) (n := 3) (pcEnd := 0x52a)
-      (ops := [(0x524, .OR .x13 .x13 .x14), (0x526, .ADDI .x10 .x10 (.int64 4)),
-        (0x528, .ADDI .x12 .x12 (.int64 (-1)))]) (by decide) ?_
-    refine verifyStep_bne (pc := 0x52a) (sz := 2) (tgt := 0x522) (rs1 := .x12) (rs2 := .x0)
-      (off := -8) (by decide) (by decide) (by decide) (by decide) ?_
+    valurun 0x524, 3, 0x52a,
+      [(0x524, .OR .x13 .x13 .x14), (0x526, .ADDI .x10 .x10 (.int64 4)),
+        (0x528, .ADDI .x12 .x12 (.int64 (-1)))]
+    vbne 0x52a, 2, 0x522, .x12, .x0, -8
     vreg_norm
     rw [ha2, bv32_sub_1_nat]
     have hacc' : (acc ||| xs[k]'(by omega) = 0#32) ↔
@@ -407,8 +415,7 @@ private theorem is_zero8_loop {base : BitVec 32} {xs : List (BitVec 32)} {retPc 
     cases rem with
     | zero =>
       simp only [not_true_eq_false, ↓reduceIte]
-      refine verifyStep_alu (pc := 0x52c) (sz := 4) (op := .SLTIU .x10 .x13 (.int64 1))
-        (by decide) rfl ?_
+      valu 0x52c, 4, .SLTIU .x10 .x13 (.int64 1)
       refine verifyStep_jalr0 (pc := 0x530) (sz := 2) (rd := .x0) (rs1 := .x1) (retPc := retPc)
         (by decide) (by vreg_norm; exact hra) hretEven hretLt ?_
       refine .done _ (hpost _ rfl (by vleaf) ?_)
@@ -441,9 +448,7 @@ theorem is_zero8_spec {d : MachineData 32} {base : BitVec 32} {xs : List (BitVec
       d'.regs.get .x10 = (if evalWords32 xs = 0 then 1#32 else 0#32) →
       post ⟨d', Int64.ofNat retPc⟩) :
     Eventually verifyStep post ⟨d, Int64.ofNat 0x51e⟩ := by
-  refine verifyStep_aluRun (pc := 0x51e) (n := 2) (pcEnd := 0x522)
-    (ops := [(0x51e, .ADDI .x13 .x0 (.int64 0)), (0x520, .ADDI .x12 .x0 (.int64 8))])
-    (by decide) ?_
+  valurun 0x51e, 2, 0x522, [(0x51e, .ADDI .x13 .x0 (.int64 0)), (0x520, .ADDI .x12 .x0 (.int64 8))]
   refine is_zero8_loop hlen hretEven hretLt hal hfit 8 0 _ 0#32 rfl (by decide) (by simp)
     (by vreg_norm; exact hra) (by vreg_norm; simpa using ha0)
     (by vreg_norm; exact bv32_pos8) (by vreg_norm; exact bv32_pos0) hxs ?_
@@ -473,11 +478,10 @@ private theorem is_one8_loop {base : BitVec 32} {xs : List (BitVec 32)} {retPc :
       (v := xs[k]'(by omega)) (by decide)
       (by rw [ha0, bv32_add_zero_i64]; exact memHasWords_idx hxs (by rw [hlen]; decide) (by omega))
       (by rw [ha0, bv32_add_zero_i64]; exact aligned_base_idx hal (by omega)) ?_
-    refine verifyStep_aluRun (pc := 0x53c) (n := 3) (pcEnd := 0x542)
-      (ops := [(0x53c, .OR .x13 .x13 .x14), (0x53e, .ADDI .x10 .x10 (.int64 4)),
-        (0x540, .ADDI .x12 .x12 (.int64 (-1)))]) (by decide) ?_
-    refine verifyStep_bne (pc := 0x542) (sz := 2) (tgt := 0x53a) (rs1 := .x12) (rs2 := .x0)
-      (off := -8) (by decide) (by decide) (by decide) (by decide) ?_
+    valurun 0x53c, 3, 0x542,
+      [(0x53c, .OR .x13 .x13 .x14), (0x53e, .ADDI .x10 .x10 (.int64 4)),
+        (0x540, .ADDI .x12 .x12 (.int64 (-1)))]
+    vbne 0x542, 2, 0x53a, .x12, .x0, -8
     vreg_norm
     rw [ha2, bv32_sub_1_nat]
     have hacc' : (acc ||| xs[k]'(by omega) = 0#32) ↔
@@ -495,8 +499,7 @@ private theorem is_one8_loop {base : BitVec 32} {xs : List (BitVec 32)} {retPc :
     cases rem with
     | zero =>
       simp only [not_true_eq_false, ↓reduceIte]
-      refine verifyStep_alu (pc := 0x544) (sz := 4) (op := .SLTIU .x10 .x13 (.int64 1))
-        (by decide) rfl ?_
+      valu 0x544, 4, .SLTIU .x10 .x13 (.int64 1)
       refine verifyStep_jalr0 (pc := 0x548) (sz := 2) (rd := .x0) (rs1 := .x1) (retPc := retPc)
         (by decide) (by vreg_norm; exact hra) hretEven hretLt ?_
       refine .done _ (hpost _ rfl (by vleaf) ?_)
@@ -553,9 +556,9 @@ theorem is_one8_spec {d : MachineData 32} {base : BitVec 32} {xs : List (BitVec 
     (by rw [ha0, bv32_add_zero_i64]; simpa using memHasWords_idx hxs (by rw [hlen]; decide) (i := 0)
           (by omega))
     (by rw [ha0, bv32_add_zero_i64]; exact isAligned_w32_of_mod hal) ?_
-  refine verifyStep_aluRun (pc := 0x534) (n := 3) (pcEnd := 0x53a)
-    (ops := [(0x534, .ADDI .x13 .x13 (.int64 (-1))), (0x536, .ADDI .x10 .x10 (.int64 4)),
-      (0x538, .ADDI .x12 .x0 (.int64 7))]) (by decide) ?_
+  valurun 0x534, 3, 0x53a,
+    [(0x534, .ADDI .x13 .x13 (.int64 (-1))), (0x536, .ADDI .x10 .x10 (.int64 4)),
+      (0x538, .ADDI .x12 .x0 (.int64 7))]
   have hsub1 : (xs[0]'(by omega) + (-1 : Int64).toBitVec.setWidth 32 = 0#32) ↔
       xs[0]'(by omega) = 1#32 := by
     rw [bv32_neg1]
@@ -605,12 +608,11 @@ private theorem eq8_loop {a b : BitVec 32} {xs ys : List (BitVec 32)} {retPc : N
       (by vreg_norm; rw [ha1, bv32_add_zero_i64]
           exact memHasWords_idx hys (by rw [hyLen]; decide) (by omega))
       (by vreg_norm; rw [ha1, bv32_add_zero_i64]; exact aligned_base_idx hbAl (by omega)) ?_
-    refine verifyStep_aluRun (pc := 0x552) (n := 5) (pcEnd := 0x55c)
-      (ops := [(0x552, .XOR .x14 .x14 .x15), (0x554, .OR .x13 .x13 .x14),
+    valurun 0x552, 5, 0x55c,
+      [(0x552, .XOR .x14 .x14 .x15), (0x554, .OR .x13 .x13 .x14),
         (0x556, .ADDI .x10 .x10 (.int64 4)), (0x558, .ADDI .x11 .x11 (.int64 4)),
-        (0x55a, .ADDI .x12 .x12 (.int64 (-1)))]) (by decide) ?_
-    refine verifyStep_bne (pc := 0x55c) (sz := 2) (tgt := 0x54e) (rs1 := .x12) (rs2 := .x0)
-      (off := -14) (by decide) (by decide) (by decide) (by decide) ?_
+        (0x55a, .ADDI .x12 .x12 (.int64 (-1)))]
+    vbne 0x55c, 2, 0x54e, .x12, .x0, -14
     vreg_norm
     rw [ha2, bv32_sub_1_nat]
     let acc' := acc ||| (xs[k]'(by omega) ^^^ ys[k]'(by omega))
@@ -627,8 +629,7 @@ private theorem eq8_loop {a b : BitVec 32} {xs ys : List (BitVec 32)} {retPc : N
     cases rem with
     | zero =>
       simp only [not_true_eq_false, ↓reduceIte]
-      refine verifyStep_alu (pc := 0x55e) (sz := 4) (op := .SLTIU .x10 .x13 (.int64 1))
-        (by decide) rfl ?_
+      valu 0x55e, 4, .SLTIU .x10 .x13 (.int64 1)
       refine verifyStep_jalr0 (pc := 0x562) (sz := 2) (rd := .x0) (rs1 := .x1) (retPc := retPc)
         (by decide) (by vreg_norm; exact hra) hretEven hretLt ?_
       refine .done _ (hpost _ rfl (by vleaf) ?_)
@@ -671,9 +672,7 @@ theorem eq8_spec {d : MachineData 32} {a b : BitVec 32} {xs ys : List (BitVec 32
       d'.regs.get .x10 = (if evalWords32 xs = evalWords32 ys then 1#32 else 0#32) →
       post ⟨d', Int64.ofNat retPc⟩) :
     Eventually verifyStep post ⟨d, Int64.ofNat 0x54a⟩ := by
-  refine verifyStep_aluRun (pc := 0x54a) (n := 2) (pcEnd := 0x54e)
-    (ops := [(0x54a, .ADDI .x13 .x0 (.int64 0)), (0x54c, .ADDI .x12 .x0 (.int64 8))])
-    (by decide) ?_
+  valurun 0x54a, 2, 0x54e, [(0x54a, .ADDI .x13 .x0 (.int64 0)), (0x54c, .ADDI .x12 .x0 (.int64 8))]
   refine eq8_loop hxLen hyLen hretEven hretLt haAl hbAl haFit hbFit 8 0 _ 0#32 rfl (by decide)
     (by simp) (by vreg_norm; exact hra) (by vreg_norm; simpa using ha0)
     (by vreg_norm; simpa using ha1) (by vreg_norm; exact bv32_pos8)
@@ -714,13 +713,11 @@ private theorem lt8_loop {a b : BitVec 32} {xs ys : List (BitVec 32)} {retPc : N
       (by vreg_norm; rw [ha1, bv32_add_zero_i64]
           exact memHasWords_idx hys (by rw [hyLen]; decide) (by omega))
       (by vreg_norm; rw [ha1, bv32_add_zero_i64]; exact aligned_base_idx hbAl (by omega)) ?_
-    refine verifyStep_aluRun (pc := 0x56c) (n := 7) (pcEnd := 0x580)
-      (ops := [(0x56c, .SLTU .x15 .x13 .x5), (0x570, .SUB .x13 .x13 .x5),
-        (0x574, .SLTU .x5 .x13 .x14), (0x578, .ADD .x5 .x5 .x15),
-        (0x57a, .ADDI .x10 .x10 (.int64 4)), (0x57c, .ADDI .x11 .x11 (.int64 4)),
-        (0x57e, .ADDI .x12 .x12 (.int64 (-1)))]) (by decide) ?_
-    refine verifyStep_bne (pc := 0x580) (sz := 2) (tgt := 0x568) (rs1 := .x12) (rs2 := .x0)
-      (off := -24) (by decide) (by decide) (by decide) (by decide) ?_
+    valurun 0x56c, 7, 0x580,
+      [(0x56c, .SLTU .x15 .x13 .x5), (0x570, .SUB .x13 .x13 .x5), (0x574, .SLTU .x5 .x13 .x14),
+        (0x578, .ADD .x5 .x5 .x15), (0x57a, .ADDI .x10 .x10 (.int64 4)),
+        (0x57c, .ADDI .x11 .x11 (.int64 4)), (0x57e, .ADDI .x12 .x12 (.int64 (-1)))]
+    vbne 0x580, 2, 0x568, .x12, .x0, -24
     vreg_norm
     rw [ha2, bv32_sub_1_nat]
     have hborLe : bor.toNat ≤ 1 := by rw [hbor]; split <;> decide
@@ -777,7 +774,7 @@ private theorem lt8_loop {a b : BitVec 32} {xs ys : List (BitVec 32)} {retPc : N
     cases rem with
     | zero =>
       simp only [not_true_eq_false, ↓reduceIte]
-      refine verifyStep_alu (pc := 0x582) (sz := 2) (op := .ADD .x10 .x0 .x5) (by decide) rfl ?_
+      valu 0x582, 2, .ADD .x10 .x0 .x5
       refine verifyStep_jalr0 (pc := 0x584) (sz := 2) (rd := .x0) (rs1 := .x1) (retPc := retPc)
         (by decide) (by vreg_norm; exact hra) hretEven hretLt ?_
       refine .done _ (hpost _ rfl (by vleaf) ?_)
@@ -812,9 +809,7 @@ theorem lt8_spec {d : MachineData 32} {a b : BitVec 32} {xs ys : List (BitVec 32
       d'.regs.get .x10 = (if evalWords32 xs < evalWords32 ys then 1#32 else 0#32) →
       post ⟨d', Int64.ofNat retPc⟩) :
     Eventually verifyStep post ⟨d, Int64.ofNat 0x564⟩ := by
-  refine verifyStep_aluRun (pc := 0x564) (n := 2) (pcEnd := 0x568)
-    (ops := [(0x564, .ADDI .x5 .x0 (.int64 0)), (0x566, .ADDI .x12 .x0 (.int64 8))])
-    (by decide) ?_
+  valurun 0x564, 2, 0x568, [(0x564, .ADDI .x5 .x0 (.int64 0)), (0x566, .ADDI .x12 .x0 (.int64 8))]
   refine lt8_loop hxLen hyLen hretEven hretLt haAl hbAl haFit hbFit 8 0 _ 0#32 rfl (by decide)
     (by simp [evalWords32_nil]) (by vreg_norm; exact hra) (by vreg_norm; simpa using ha0)
     (by vreg_norm; simpa using ha1) (by vreg_norm; exact bv32_pos8)
