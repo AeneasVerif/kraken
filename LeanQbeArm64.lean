@@ -441,6 +441,16 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedBool.Meta
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedBool.SBatch00
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedBool.SBatch01
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedBoolSoundness
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEval
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEval.Bounds
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEval.Cert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEval.Chk0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEval.Enc0
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEval.Lit
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEval.Meta
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEval.SBatch00
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEval.SBatch01
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEvalSoundness
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedSsi
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedSsi.Bounds
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedSsi.Cert
