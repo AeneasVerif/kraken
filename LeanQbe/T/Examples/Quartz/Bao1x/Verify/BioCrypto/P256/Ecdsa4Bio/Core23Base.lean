@@ -79,14 +79,11 @@ theorem c23ImemWords_length (cid : CoreId) :
       | 2 => 940
       | _ => 940 := by
   have hlen : ∀ (img : BioCryptoImage) (tb rb : Nat),
-      checkP256CryptoImage img = true →
-      img.textBytes = tb → img.rodataBytes = rb →
-      (imemWordsOfImage img).length = (tb / 2 + 1) / 2 + ((rb + 3) / 4) := by
-    intro img tb rb hc ht hr
+      checkP256CryptoImage img = true → img.textBytes = tb → img.rodataBytes = rb →
+      (imemWordsOfImage img).length = (tb / 2 + 1) / 2 + ((rb + 3) / 4) :=
+        fun img _ _ hc ht hr => by
     have hs := checkP256CryptoImage_sound img hc
     simp only [imemWordsOfImage, List.length_append, packHalfwordsToWords32_length]
-    have h1 : img.textHalfwords.length = tb / 2 := by omega
-    have h2 : img.rodataWords.length = (rb + 3) / 4 := by omega
     omega
   rcases cid with ⟨n, hn⟩
   match n, hn with
@@ -165,20 +162,15 @@ private theorem bv32_and_not3_ofNat (n : Nat) :
   simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_ofNat, hi, decide_true,
     Bool.true_and, Nat.testBit_eq_decide_div_mod_eq]
   by_cases h2 : i < 2
-  · have hcases : i = 0 ∨ i = 1 := by omega
-    rcases hcases with rfl | rfl
-    · have hne : 4 * (n / 4) % 2 ≠ 1 := by omega
-      simp [hne]
-    · have hne : 4 * (n / 4) / 2 % 2 ≠ 1 := by omega
-      simp [hne]
-  · have h3 : 3 / 2 ^ i = 0 := Nat.div_eq_of_lt (by
-      have h4 : 2 ^ 2 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)
-      omega)
-    rw [h3]
-    simp only [Nat.zero_mod, Nat.zero_ne_one, decide_false, Bool.not_false, Bool.and_true]
-    have hpow : 2 ^ i = 4 * 2 ^ (i - 2) := by
-      rw [show (4 : Nat) = 2 ^ 2 from rfl, ← Nat.pow_add, show 2 + (i - 2) = i by omega]
-    rw [hpow, Nat.mul_div_mul_left _ _ (by decide : 0 < 4), Nat.div_div_eq_div_mul]
+  · rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;>
+      (simp
+       omega)
+  · have h3 : 3 / 2 ^ i = 0 := Nat.div_eq_of_lt
+      (by have := Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 2 ≤ i); omega)
+    rw [h3, show 2 ^ i = 4 * 2 ^ (i - 2) by
+      rw [show (4 : Nat) = 2 ^ 2 from rfl, ← Nat.pow_add, show 2 + (i - 2) = i by omega],
+      Nat.mul_div_mul_left _ _ (by decide : 0 < 4), Nat.div_div_eq_div_mul]
+    simp
 
 theorem c23_bioCodeMatchesImage {cid : CoreId} {sh : BioSharedState}
     (him : ImemMatchesImage (sh.imems.get cid) (c23Img cid)) :
@@ -375,6 +367,25 @@ theorem checkHalfInsnStream_append_left {hs : List (BitVec 16)}
           exact ⟨h.1, ih h.2⟩
       | 0, h | 1, h | 3, h | _ + 5, h => cases h
 
+private theorem drop_cons_facts {ws : List (BitVec 32)} {h0 : Nat} {lo : BitVec 16}
+    {tl : List (BitVec 16)} (hdrop : (wordsToHalfwords ws).drop h0 = lo :: tl) :
+    ∃ (hh0 : h0 < 2 * ws.length),
+      lo = (wordsToHalfwords ws)[h0]'(by rw [wordsToHalfwords_length]; exact hh0) ∧
+      tl = (wordsToHalfwords ws).drop (h0 + 1) := by
+  have hh0 : h0 < 2 * ws.length := by
+    have := congrArg List.length hdrop
+    rw [List.length_drop, wordsToHalfwords_length] at this
+    simp at this
+    omega
+  refine ⟨hh0, ?_, ?_⟩
+  · have h1 := congrArg (fun l => l[0]?) hdrop
+    rw [List.getElem?_drop, Nat.add_zero,
+      List.getElem?_eq_getElem (by rw [wordsToHalfwords_length]; exact hh0)] at h1
+    exact (Option.some.inj h1).symm
+  · have h1 := @List.drop_drop _ 1 h0 (wordsToHalfwords ws)
+    rw [hdrop] at h1
+    exact h1
+
 theorem checkStraightLineBlock_of_halfStream {ws : List (BitVec 32)} {base : BitVec 32}
     {h0 : Nat} {block : List (Nat × Instr)}
     (hfit : base.toNat + 4 * ws.length ≤ 2 ^ 32) (hal : base.toNat % 2 = 0)
@@ -390,18 +401,7 @@ theorem checkStraightLineBlock_of_halfStream {ws : List (BitVec 32)} {base : Bit
       rw [hdrop] at hchk
       cases hchk
     | cons lo tl =>
-      have hlenDrop : ((wordsToHalfwords ws).drop h0).length = 2 * ws.length - h0 := by
-        rw [List.length_drop, wordsToHalfwords_length]
-      have hh0 : h0 < 2 * ws.length := by
-        have := congrArg List.length hdrop
-        rw [hlenDrop] at this
-        simp at this
-        omega
-      have hloEq : lo = (wordsToHalfwords ws)[h0]'(by rw [wordsToHalfwords_length]; exact hh0) := by
-        have h1 := congrArg (fun l => l[0]?) hdrop
-        rw [List.getElem?_drop, Nat.add_zero,
-          List.getElem?_eq_getElem (by rw [wordsToHalfwords_length]; exact hh0)] at h1
-        exact (Option.some.inj h1).symm
+      obtain ⟨hh0, hloEq, htl⟩ := drop_cons_facts hdrop
       have hpcB : (pcAt base (2 * h0)).toUInt64.toNat = base.toNat + 2 * h0 :=
         pcAt_toUInt64_toNat (by omega)
       have hinB : pcInImage base (wordsToByteArray ws).size (pcAt base (2 * h0)) := by
@@ -410,16 +410,13 @@ theorem checkStraightLineBlock_of_halfStream {ws : List (BitVec 32)} {base : Bit
       have halB : (pcAt base (2 * h0)).toUInt64.toNat % Config.rv32imc.ialign = 0 := by
         rw [hpcB, show Config.rv32imc.ialign = 2 from rfl]
         omega
-      have hsub : (pcAt base (2 * h0)).toUInt64.toNat - base.toNat = 2 * h0 := by
-        rw [hpcB]
-        omega
+      have hsub : (pcAt base (2 * h0)).toUInt64.toNat - base.toNat = 2 * h0 := by omega
       have h2B : (pcAt base (2 * h0)).toUInt64.toNat - base.toNat + 2 ≤
           (wordsToByteArray ws).size := by
         rw [hsub, wordsToByteArray_size]
         omega
-      have hu16 : readU16LE (wordsToByteArray ws) ((pcAt base (2 *
-        h0)).toUInt64.toNat - base.toNat) =
-          lo := by
+      have hu16 : readU16LE (wordsToByteArray ws)
+          ((pcAt base (2 * h0)).toUInt64.toNat - base.toNat) = lo := by
         rw [hsub, readU16LE_wordsToByteArray ws h0 hh0, hloEq]
       have hnextPc : ∀ k : Nat,
           Int64.ofBitVec ((((pcAt base (2 * h0)).toBitVec.setWidth 32) +
@@ -430,10 +427,6 @@ theorem checkStraightLineBlock_of_halfStream {ws : List (BitVec 32)} {base : Bit
       | 2, hchk =>
         simp only [checkHalfInsnStream, Bool.and_eq_true, Bool.not_eq_true',
           decide_eq_true_eq] at hchk
-        have htl : tl = (wordsToHalfwords ws).drop (h0 + 1) := by
-          have h1 := @List.drop_drop _ 1 h0 (wordsToHalfwords ws)
-          rw [hdrop] at h1
-          exact h1
         have hfd : fetchDecode Config.rv32imc (wordsToByteArray ws) base (pcAt base (2 * h0)) =
             some (2, ins) := by
           unfold fetchDecode
@@ -447,21 +440,7 @@ theorem checkStraightLineBlock_of_halfStream {ws : List (BitVec 32)} {base : Bit
         | nil => cases hchk
         | cons hi tl2 =>
           simp only [checkHalfInsnStream, Bool.and_eq_true, decide_eq_true_eq] at hchk
-          have hh1 : h0 + 1 < 2 * ws.length := by
-            have := congrArg List.length hdrop
-            rw [hlenDrop] at this
-            simp at this
-            omega
-          have hhiEq :
-              hi = (wordsToHalfwords ws)[h0 + 1]'(by rw [wordsToHalfwords_length]; exact hh1) := by
-            have h1 := congrArg (fun l => l[1]?) hdrop
-            rw [List.getElem?_drop,
-              List.getElem?_eq_getElem (by rw [wordsToHalfwords_length]; exact hh1)] at h1
-            exact (Option.some.inj h1).symm
-          have htl2 : tl2 = (wordsToHalfwords ws).drop (h0 + 2) := by
-            have h1 := @List.drop_drop _ 2 h0 (wordsToHalfwords ws)
-            rw [hdrop] at h1
-            exact h1
+          obtain ⟨hh1, hhiEq, htl2⟩ := drop_cons_facts htl.symm
           have h4B : (pcAt base (2 * h0)).toUInt64.toNat - base.toNat + 4 ≤
               (wordsToByteArray ws).size := by
             rw [hsub, wordsToByteArray_size]
@@ -593,25 +572,17 @@ theorem words8In_of_wordsAt {dm : Mem 32} {addr : BitVec 32} {ws : List (BitVec 
   | [w0, w1, w2, w3, w4, w5, w6, w7], _ =>
     rw [wordsAt8_unfold] at hmem
     refine ⟨rfl, fun i hi => ?_⟩
-    have hcases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
-    rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · refine ⟨?_, by
-        change dm =⋆ Eq ((UInt32.ofBitVec w0).At (addr + 0#32)) ⋆ _
-        rw [BitVec.add_zero]
+    rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7) with
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      exact ⟨_, by
+        dsimp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
+        simp only [Nat.reduceMul]
+        try rw [BitVec.add_zero]
         ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w1).At (addr + 4#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w2).At (addr + 8#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w3).At (addr + 12#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w4).At (addr + 16#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w5).At (addr + 20#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w6).At (addr + 24#32)) ⋆ _; ecancel⟩
-    · refine ⟨?_, by change dm =⋆ Eq ((UInt32.ofBitVec w7).At (addr + 28#32)) ⋆ _; ecancel⟩
-
-
 
 theorem int64_toUInt64_toNat_zeroExtend' (x : BitVec 32) :
     (Int64.ofBitVec (x.zeroExtend 64)).toUInt64.toNat = x.toNat := by
-  have hlt := x.isLt
+  have := x.isLt
   change (x.zeroExtend 64).toNat = x.toNat
   simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
   omega
@@ -619,29 +590,13 @@ theorem int64_toUInt64_toNat_zeroExtend' (x : BitVec 32) :
 theorem int64_setWidth32_zeroExtend' (x : BitVec 32) :
     (Int64.ofBitVec (x.zeroExtend 64)).toBitVec.setWidth 32 = x := by
   apply BitVec.eq_of_toNat_eq
-  have hlt := x.isLt
+  have := x.isLt
   simp only [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, BitVec.toNat_setWidth]
   omega
 
 theorem and_not_one_eq_self_of_even' {x : BitVec 32} (h : x.getLsbD 0 = false) :
     x &&& ~~~1#32 = x := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, hi, decide_true, Bool.true_and]
-  cases i with
-  | zero =>
-    rw [BitVec.getLsbD_eq_getElem hi] at h
-    simp [h]
-  | succ k =>
-    have h1 : (1#32 : BitVec 32).getLsbD (k + 1) = false := by
-      simp only [BitVec.getLsbD, BitVec.toNat_ofNat]
-      rw [Nat.testBit_eq_decide_div_mod_eq, Nat.div_eq_of_lt (by
-        have : 2 ≤ 2 ^ (k + 1) := by
-          simpa using Nat.pow_le_pow_right (by decide : 0 < 2) (Nat.succ_le_succ (Nat.zero_le k))
-        omega)]
-      rfl
-    rw [h1]
-    simp
+  wnf_bv
 
 /-! ## 1. Single-PC Pureness Predicate (`BioFetchPureAt`) -/
 
@@ -701,18 +656,7 @@ private theorem bioFetchPureAt_of_halfStream_head {ws : List (BitVec 32)} {base 
     rw [hdrop] at hchk
     cases hchk
   | cons lo tl =>
-    have hlenDrop : ((wordsToHalfwords ws).drop h0).length = 2 * ws.length - h0 := by
-      rw [List.length_drop, wordsToHalfwords_length]
-    have hh0 : h0 < 2 * ws.length := by
-      have := congrArg List.length hdrop
-      rw [hlenDrop] at this
-      simp at this
-      omega
-    have hloEq : lo = (wordsToHalfwords ws)[h0]'(by rw [wordsToHalfwords_length]; exact hh0) := by
-      have h1 := congrArg (fun l => l[0]?) hdrop
-      rw [List.getElem?_drop, Nat.add_zero,
-        List.getElem?_eq_getElem (by rw [wordsToHalfwords_length]; exact hh0)] at h1
-      exact (Option.some.inj h1).symm
+    obtain ⟨hh0, hloEq, htl⟩ := drop_cons_facts hdrop
     have hpcAdd : (base + BitVec.ofNat 32 (2 * h0)).toNat = base.toNat + 2 * h0 := by
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
       rw [Nat.mod_eq_of_lt (by omega : 2 * h0 < 2 ^ 32), Nat.mod_eq_of_lt (by omega)]
@@ -741,7 +685,7 @@ private theorem bioFetchPureAt_of_halfStream_head {ws : List (BitVec 32)} {base 
       | none =>
         rw [hbd] at hchk
         cases hchk.1.2
-      | some d =>
+      | some _ =>
         rw [hbd] at hchk
         exact hchk.1.2
     | 4, hchk =>
@@ -749,27 +693,15 @@ private theorem bioFetchPureAt_of_halfStream_head {ws : List (BitVec 32)} {base 
       | nil => cases hchk
       | cons hi tl2 =>
         simp only [checkHalfInsnStream, Bool.and_eq_true] at hchk
-        have hh1 : h0 + 1 < 2 * ws.length := by
-          have := congrArg List.length hdrop
-          rw [hlenDrop] at this
-          simp at this
-          omega
-        have hhiEq :
-            hi = (wordsToHalfwords ws)[h0 + 1]'(by rw [wordsToHalfwords_length]; exact hh1) := by
-          have h1 := congrArg (fun l => l[1]?) hdrop
-          rw [List.getElem?_drop,
-            List.getElem?_eq_getElem (by rw [wordsToHalfwords_length]; exact hh1)] at h1
-          exact (Option.some.inj h1).symm
-        have hu32 : readU32LE (wordsToByteArray ws) (2 * h0) = hi ++ lo := by
-          rw [readU32LE_wordsToByteArray ws h0 hh1, hhiEq, hloEq]
-        rw [hchk.1.1.1, hu32]
+        obtain ⟨hh1, hhiEq, _⟩ := drop_cons_facts htl.symm
+        rw [hchk.1.1.1, readU32LE_wordsToByteArray ws h0 hh1, ← hhiEq, ← hloEq]
         simp only [↓reduceIte]
         refine ⟨by rw [wordsToByteArray_size]; omega, ?_⟩
         cases hbd : bioDecode lo (hi ++ lo) with
         | none =>
           rw [hbd] at hchk
           cases hchk.1.2
-        | some d =>
+        | some _ =>
           rw [hbd] at hchk
           exact hchk.1.2
     | 0, hchk | 1, hchk | 3, hchk | _ + 5, hchk => cases hchk
@@ -786,7 +718,7 @@ theorem bioFetchPureAt_of_halfStream {ws : List (BitVec 32)} {base : BitVec 32}
     ∀ pc ∈ blockPcs base (2 * h0) block, BioFetchPureAt (wordsToByteArray ws) base pc := by
   induction block generalizing h0 with
   | nil =>
-    intro pc hm
+    intro _ hm
     cases hm
   | cons hd rest ih =>
     rcases hd with ⟨sz, ins⟩
@@ -799,29 +731,19 @@ theorem bioFetchPureAt_of_halfStream {ws : List (BitVec 32)} {base : BitVec 32}
         rw [hdrop] at hchk
         cases hchk
       | cons lo tl =>
+        obtain ⟨_, _, htl⟩ := drop_cons_facts hdrop
         rw [hdrop] at hchk
         match sz, hchk with
         | 2, hchk =>
           simp only [checkHalfInsnStream, Bool.and_eq_true] at hchk
-          have htl : tl = (wordsToHalfwords ws).drop (h0 + 1) := by
-            have h1 := @List.drop_drop _ 1 h0 (wordsToHalfwords ws)
-            rw [hdrop] at h1
-            exact h1
-          have hrest' : pc ∈ blockPcs base (2 * (h0 + 1)) rest := by
-            simpa [Nat.mul_add] using hrest
-          exact ih (htl ▸ hchk.2) pc hrest'
+          exact ih (htl ▸ hchk.2) pc (by simpa [Nat.mul_add] using hrest)
         | 4, hchk =>
           cases tl with
           | nil => cases hchk
           | cons hi tl2 =>
             simp only [checkHalfInsnStream, Bool.and_eq_true] at hchk
-            have htl2 : tl2 = (wordsToHalfwords ws).drop (h0 + 2) := by
-              have h1 := @List.drop_drop _ 2 h0 (wordsToHalfwords ws)
-              rw [hdrop] at h1
-              exact h1
-            have hrest' : pc ∈ blockPcs base (2 * (h0 + 2)) rest := by
-              simpa [Nat.mul_add] using hrest
-            exact ih (htl2 ▸ hchk.2) pc hrest'
+            obtain ⟨_, _, htl2⟩ := drop_cons_facts htl.symm
+            exact ih (htl2 ▸ hchk.2) pc (by simpa [Nat.mul_add] using hrest)
         | 0, hchk | 1, hchk | 3, hchk | _ + 5, hchk => cases hchk
 
 /-! ## 2. Reachable-PC `Eventually (byteStepCT ...)` → `CoreIoExec` Lifter -/

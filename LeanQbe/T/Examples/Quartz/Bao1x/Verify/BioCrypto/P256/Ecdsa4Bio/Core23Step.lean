@@ -72,13 +72,23 @@ theorem execStraightLineCT_regStep {prof : CtProfile}
   rcases h1 with ⟨hpc, hd, htr⟩
   dsimp only at hpc hd htr ⊢
   rw [htr]
-  have hms : ms₁ = ⟨⟨rf.set rd v, dm, csrs⟩, pcAt base (off + sz)⟩ := by
-    cases ms₁
-    cases hd
-    cases hpc
-    rfl
-  rw [hms]
+  cases ms₁
+  cases hd
+  cases hpc
   exact ⟨(pcAt_step base off sz).symm, hcont _ rfl⟩
+
+local macro "sl_reg_tac" hv:ident hk:ident : tactic =>
+  `(tactic| exact execStraightLineCT_regStep (by
+    kstep_c23
+    rw [$hv:term, pcAt_setWidth32, pcAt_add]
+    exact ⟨rfl, rfl, rfl⟩) $hk)
+
+local macro "sl_shift_tac" hsh:ident hv:ident hk:ident : tactic =>
+  `(tactic| exact execStraightLineCT_regStep (by
+    kstep_c23
+    simp only [$hsh:term, decide_true, Kraken.Effects.All]
+    rw [$hv:term, pcAt_setWidth32, pcAt_add]
+    exact ⟨rfl, rfl, rfl⟩) $hk)
 
 theorem sl_add {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 rs2 rest Q} {v : BitVec 32}
@@ -88,11 +98,8 @@ theorem sl_add {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.ADD rd rs1 rs2⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.ADD rd rs1 rs2⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_sub {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 rs2 rest Q} {v : BitVec 32}
@@ -102,11 +109,8 @@ theorem sl_sub {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.SUB rd rs1 rs2⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.SUB rd rs1 rs2⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_sltu {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 rs2 rest Q} {v : BitVec 32}
@@ -116,11 +120,8 @@ theorem sl_sltu {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.SLTU rd rs1 rs2⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.SLTU rd rs1 rs2⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_xor {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 rs2 rest Q} {v : BitVec 32}
@@ -130,11 +131,8 @@ theorem sl_xor {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.XOR rd rs1 rs2⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.XOR rd rs1 rs2⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_or {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 rs2 rest Q} {v : BitVec 32}
@@ -144,11 +142,8 @@ theorem sl_or {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.OR rd rs1 rs2⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.OR rd rs1 rs2⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_and {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 rs2 rest Q} {v : BitVec 32}
@@ -158,11 +153,8 @@ theorem sl_and {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.AND rd rs1 rs2⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.AND rd rs1 rs2⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_addi {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 imm rest Q} {v : BitVec 32}
@@ -172,11 +164,8 @@ theorem sl_addi {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.ADDI rd rs1 (.int64 imm)⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.ADDI rd rs1 (.int64 imm)⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_andi {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 imm rest Q} {v : BitVec 32}
@@ -186,11 +175,8 @@ theorem sl_andi {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.ANDI rd rs1 (.int64 imm)⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.ANDI rd rs1 (.int64 imm)⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_xori {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 imm rest Q} {v : BitVec 32}
@@ -200,11 +186,8 @@ theorem sl_xori {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.XORI rd rs1 (.int64 imm)⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.XORI rd rs1 (.int64 imm)⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_slli {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 sh rest Q} {v : BitVec 32}
@@ -214,12 +197,8 @@ theorem sl_slli {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.SLLI rd rs1 sh⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    simp only [hsh, decide_true, Kraken.Effects.All]
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.SLLI rd rs1 sh⟩) :: rest) Q := by
+  sl_shift_tac hsh hv hk
 
 theorem sl_srli {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 sh rest Q} {v : BitVec 32}
@@ -229,12 +208,8 @@ theorem sl_srli {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.SRLI rd rs1 sh⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    simp only [hsh, decide_true, Kraken.Effects.All]
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.SRLI rd rs1 sh⟩) :: rest) Q := by
+  sl_shift_tac hsh hv hk
 
 theorem sl_srl {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 rs2 rest Q} {v : BitVec 32}
@@ -259,12 +234,8 @@ theorem sl_srai {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.SRAI rd rs1 sh⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    simp only [hsh, decide_true, Kraken.Effects.All]
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.SRAI rd rs1 sh⟩) :: rest) Q := by
+  sl_shift_tac hsh hv hk
 
 theorem sl_lui {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd imm rest Q} {v : BitVec 32}
@@ -289,11 +260,8 @@ theorem sl_mul {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.MUL rd rs1 rs2⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.MUL rd rs1 rs2⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_mulhu {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 rs2 rest Q} {v : BitVec 32}
@@ -303,11 +271,8 @@ theorem sl_mulhu {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.MULHU rd rs1 rs2⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.MULHU rd rs1 rs2⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_mulh {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 rs2 rest Q} {v : BitVec 32}
@@ -317,11 +282,8 @@ theorem sl_mulh {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.MULH rd rs1 rs2⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.MULH rd rs1 rs2⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_mulhsu {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd rs1 rs2 rest Q} {v : BitVec 32}
@@ -331,11 +293,8 @@ theorem sl_mulhsu {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
         ⟨⟨⟨rf', dm, csrs⟩, pcAt base (off + sz)⟩,
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz]⟩ rest Q) :
     execStraightLineCT Config.rv32imc CtProfile.bao1x
-      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.MULHSU rd rs1 rs2⟩) :: rest) Q :=
-  execStraightLineCT_regStep (by
-    kstep_c23
-    rw [hv, pcAt_setWidth32, pcAt_add]
-    exact ⟨rfl, rfl, rfl⟩) hk
+      ⟨⟨⟨rf, dm, csrs⟩, pcAt base off⟩, tr⟩ ((sz, ⟨.MULHSU rd rs1 rs2⟩) :: rest) Q := by
+  sl_reg_tac hv hk
 
 theorem sl_lw {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {base off sz tr rd baseReg imm v} {R : Mem 32 → Prop} {rest Q}
@@ -444,16 +403,14 @@ theorem byteStepCT_jr_done {img : ByteArray} {base linkVal : BitVec 32}
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x img base) Q
       ⟨⟨d, pcAt base off⟩, tr⟩ := by
   have hmod2 : linkVal.toNat % 2 = 0 := by
-    have := heven
-    simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at this
+    simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at heven
     omega
   have hmask : linkVal &&& ~~~1#32 = linkVal := by
     apply BitVec.eq_of_getLsbD_eq
     intro i hi
     simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, hi, decide_true, Bool.true_and]
     cases i with
-    | zero =>
-      simp only [heven, Bool.false_and]
+    | zero => simp only [heven, Bool.false_and]
     | succ k =>
       have h1 : (1#32 : BitVec 32).getLsbD (k + 1) = false := by
         simp only [BitVec.getLsbD, BitVec.toNat_ofNat]
@@ -462,26 +419,40 @@ theorem byteStepCT_jr_done {img : ByteArray} {base linkVal : BitVec 32}
             simpa using Nat.pow_le_pow_right (by decide : 0 < 2) (Nat.succ_le_succ (Nat.zero_le k))
           omega)]
         rfl
-      rw [h1]
-      simp
+      simp [h1]
   have hsw : (Int64.ofBitVec (linkVal.zeroExtend 64)).toBitVec.setWidth 32 = linkVal := by
     apply BitVec.eq_of_toNat_eq
-    have hlt := linkVal.isLt
+    have := linkVal.isLt
     simp only [Int64.toBitVec_ofBitVec, BitVec.zeroExtend, BitVec.toNat_setWidth]
     omega
   refine byteStepCT_fetch_step hfd ?_
   kstep_c23
-  simp only [↓reduceIte]
-  split
-  · dsimp only [Kraken.Effects.All]
-    refine .done _ ?_
-    rw [hreg, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero,
-        hmask, hsw, pcAt_setWidth32, RegFile.set_x0]
-    exact hQ
-  · rename_i hnal
-    rw [hreg, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero,
-        hmask, hsw] at hnal
-    exact absurd hmod2 hnal
+  simp only [↓reduceIte, hreg, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
+    BitVec.add_zero, hmask, hsw, hmod2, Kraken.Effects.All, pcAt_setWidth32, RegFile.set_x0]
+  exact .done _ hQ
+
+private theorem branch_step_close {img : ByteArray} {base : BitVec 32} {off sz tgtOff : Nat}
+    {imm : Int64} {d : MachineData 32} {tr : LeakTrace 32} {Q : MachineStateCT 32 → Prop}
+    (htgt : base + BitVec.ofNat 32 off + imm.toBitVec.setWidth 32 = base + BitVec.ofNat 32 tgtOff)
+    (heven : (base + BitVec.ofNat 32 tgtOff).toNat % 2 = 0) (b : Bool)
+    (hcont : Eventually (byteStepCT Config.rv32imc CtProfile.bao1x img base) Q
+      ⟨⟨d, if b then pcAt base tgtOff else pcAt base (off + sz)⟩,
+        tr ++ [.fetch (base + BitVec.ofNat 32 off) sz, .branch b]⟩) :
+    Effects.All
+      (fun ms' => Eventually (byteStepCT Config.rv32imc CtProfile.bao1x img base) Q
+        ⟨ms', tr ++ [.fetch ((pcAt base off).toBitVec.setWidth 32) sz, .branch b]⟩)
+      (if b = true then
+        if ((pcAt base off + imm).toBitVec.setWidth 32).toNat % (if true = true then 2 else 4) = 0
+        then .done ⟨d, Int64.ofBitVec (((pcAt base off + imm).toBitVec.setWidth 32).zeroExtend 64)⟩
+        else gp_unaligned ((pcAt base off + imm).toBitVec.setWidth 32)
+          (if true = true then 2 else 4)
+      else .done ⟨d, Int64.ofBitVec
+        (((pcAt base off).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).zeroExtend 64)⟩) := by
+  have hb := (int64_pcAt_add_setWidth32 base off imm).trans htgt
+  cases b
+  · simpa only [Bool.false_eq_true, ↓reduceIte, Effects.All, pcAt_setWidth32, pcAt_add] using hcont
+  · simp only [↓reduceIte, hb, heven, Effects.All, pcAt_setWidth32]
+    exact hcont
 
 theorem byteStepCT_bne_step {img : ByteArray} {base : BitVec 32} {off sz : Nat}
     {rs1 rs2 : Reg} {imm : Int64} {tgtOff : Nat} {d : MachineData 32}
@@ -498,17 +469,9 @@ theorem byteStepCT_bne_step {img : ByteArray} {base : BitVec 32} {off sz : Nat}
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x img base) Q
       ⟨⟨d, pcAt base off⟩, tr⟩ := by
-  have hbranch : (pcAt base off + imm).toBitVec.setWidth 32 = base + BitVec.ofNat 32 tgtOff :=
-    (int64_pcAt_add_setWidth32 base off imm).trans htgt
   refine byteStepCT_fetch_step hfd ?_
   kstep_c23
-  cases hcmp : (d.regs.get rs1 != d.regs.get rs2)
-  · simp only [hcmp, Bool.false_eq_true, ↓reduceIte, pcAt_setWidth32, pcAt_add,
-      Kraken.Effects.All] at hcont ⊢
-    exact hcont
-  · simp only [hcmp, ↓reduceIte, pcAt_setWidth32, hbranch, heven,
-      Kraken.Effects.All] at hcont ⊢
-    exact hcont
+  exact branch_step_close htgt heven (d.regs.get rs1 != d.regs.get rs2) hcont
 
 theorem byteStepCT_beq_step {img : ByteArray} {base : BitVec 32} {off sz : Nat}
     {rs1 rs2 : Reg} {imm : Int64} {tgtOff : Nat} {d : MachineData 32}
@@ -525,17 +488,9 @@ theorem byteStepCT_beq_step {img : ByteArray} {base : BitVec 32} {off sz : Nat}
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x img base) Q
       ⟨⟨d, pcAt base off⟩, tr⟩ := by
-  have hbranch : (pcAt base off + imm).toBitVec.setWidth 32 = base + BitVec.ofNat 32 tgtOff :=
-    (int64_pcAt_add_setWidth32 base off imm).trans htgt
   refine byteStepCT_fetch_step hfd ?_
   kstep_c23
-  cases hcmp : (d.regs.get rs1 == d.regs.get rs2)
-  · simp only [hcmp, Bool.false_eq_true, ↓reduceIte, pcAt_setWidth32, pcAt_add,
-      Kraken.Effects.All] at hcont ⊢
-    exact hcont
-  · simp only [hcmp, ↓reduceIte, pcAt_setWidth32, hbranch, heven,
-      Kraken.Effects.All] at hcont ⊢
-    exact hcont
+  exact branch_step_close htgt heven (d.regs.get rs1 == d.regs.get rs2) hcont
 
 theorem byteStepCT_blt_step {img : ByteArray} {base : BitVec 32} {off sz : Nat}
     {rs1 rs2 : Reg} {imm : Int64} {tgtOff : Nat} {d : MachineData 32}
@@ -552,17 +507,9 @@ theorem byteStepCT_blt_step {img : ByteArray} {base : BitVec 32} {off sz : Nat}
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x img base) Q
       ⟨⟨d, pcAt base off⟩, tr⟩ := by
-  have hbranch : (pcAt base off + imm).toBitVec.setWidth 32 = base + BitVec.ofNat 32 tgtOff :=
-    (int64_pcAt_add_setWidth32 base off imm).trans htgt
   refine byteStepCT_fetch_step hfd ?_
   kstep_c23
-  cases hslt : (d.regs.get rs1).slt (d.regs.get rs2)
-  · simp only [hslt, Bool.false_eq_true, ↓reduceIte,
-      pcAt_setWidth32, pcAt_add, Kraken.Effects.All] at hcont ⊢
-    exact hcont
-  · simp only [hslt, ↓reduceIte, pcAt_setWidth32, hbranch,
-      heven, Kraken.Effects.All] at hcont ⊢
-    exact hcont
+  exact branch_step_close htgt heven ((d.regs.get rs1).slt (d.regs.get rs2)) hcont
 
 theorem byteStepCT_bge_step {img : ByteArray} {base : BitVec 32} {off sz : Nat}
     {rs1 rs2 : Reg} {imm : Int64} {tgtOff : Nat} {d : MachineData 32}
@@ -579,17 +526,9 @@ theorem byteStepCT_bge_step {img : ByteArray} {base : BitVec 32} {off sz : Nat}
           tr ++ [.fetch (base + BitVec.ofNat 32 off) sz, .branch taken]⟩) :
     Eventually (byteStepCT Config.rv32imc CtProfile.bao1x img base) Q
       ⟨⟨d, pcAt base off⟩, tr⟩ := by
-  have hbranch : (pcAt base off + imm).toBitVec.setWidth 32 = base + BitVec.ofNat 32 tgtOff :=
-    (int64_pcAt_add_setWidth32 base off imm).trans htgt
   refine byteStepCT_fetch_step hfd ?_
   kstep_c23
-  cases hslt : (d.regs.get rs1).slt (d.regs.get rs2)
-  · simp only [hslt, Bool.not_false, ↓reduceIte, pcAt_setWidth32, hbranch,
-      heven, Kraken.Effects.All] at hcont ⊢
-    exact hcont
-  · simp only [hslt, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      pcAt_setWidth32, pcAt_add, Kraken.Effects.All] at hcont ⊢
-    exact hcont
+  exact branch_step_close htgt heven (!((d.regs.get rs1).slt (d.regs.get rs2))) hcont
 
 end
 

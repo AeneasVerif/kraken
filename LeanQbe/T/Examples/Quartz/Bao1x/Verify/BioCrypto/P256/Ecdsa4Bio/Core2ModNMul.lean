@@ -35,6 +35,8 @@ local macro "rget_simp" : tactic =>
   `(tactic| simp only [RegFile.get_set_same, RegFile.get_set_of_ne, RegFile.get_x0,
     ne_eq, reduceCtorEq, not_false_eq_true, BitVec.zero_add])
 
+private abbrev u32 (v a : BitVec 32) : Mem 32 → Prop := Eq ((UInt32.ofBitVec v).At a)
+
 /-! ## 1. Pure MAC & CIOS Arithmetic Bridges to `P256FieldMath.feMulModN` -/
 
 /-- Single 32-bit MAC limb: `(lo, hi) = ti + s * bi + cIn`. -/
@@ -49,7 +51,8 @@ noncomputable def macLimb (s bi ti cIn : BitVec 32) : BitVec 32 × BitVec 32 :=
 
 private theorem rvMulhu_mul_spec (a b : BitVec 32) :
     (a * b).toNat + 2 ^ 32 * (rvMulhu a b).toNat = a.toNat * b.toNat := by
-  have ha := a.isLt; have hb := b.isLt
+  have ha := a.isLt
+  have hb := b.isLt
   have hprod : a.toNat * b.toNat < 2 ^ 64 := by
     have := Nat.mul_le_mul (Nat.le_sub_one_of_lt ha) (Nat.le_sub_one_of_lt hb)
     omega
@@ -57,8 +60,7 @@ private theorem rvMulhu_mul_spec (a b : BitVec 32) :
   simp only [BitVec.toNat_mul, BitVec.extractLsb', BitVec.zeroExtend, BitVec.toNat_setWidth,
     BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
   rw [Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt hprod,
+      Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64), Nat.mod_eq_of_lt hprod,
       Nat.mod_eq_of_lt (by omega : a.toNat * b.toNat / 2 ^ 32 < 2 ^ 32)]
   omega
 
@@ -73,15 +75,20 @@ theorem macLimb_spec (s bi ti cIn : BitVec 32) :
   rw [BitVec.add_comm] at h2 hk2
   generalize (if (ti + s * bi).ult (s * bi) then 1#32 else 0#32) = k1 at h1 hk1 ⊢
   generalize (if (ti + s * bi + cIn).ult cIn then 1#32 else 0#32) = k2 at h2 hk2 ⊢
-  have hs := s.isLt; have hb := bi.isLt; have ht := ti.isLt; have hc := cIn.isLt
-  have hprod : s.toNat * bi.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) := Nat.mul_le_mul (by omega)
-    (by omega)
-  have hhiLt : (rvMulhu s bi).toNat + k1.toNat + k2.toNat < 2 ^ 32 := by omega
+  have hs := s.isLt
+  have hb := bi.isLt
+  have ht := ti.isLt
+  have hc := cIn.isLt
+  have hprod : s.toNat * bi.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
+    Nat.mul_le_mul (by omega) (by omega)
   have hadd1 : (rvMulhu s bi + k1).toNat = (rvMulhu s bi).toNat + k1.toNat := by
-    rw [BitVec.toNat_add]; omega
+    rw [BitVec.toNat_add]
+    omega
   have hadd2 : (rvMulhu s bi + k1 + k2).toNat = (rvMulhu s bi).toNat + k1.toNat + k2.toNat := by
-    rw [BitVec.toNat_add, hadd1]; omega
-  rw [hadd2]; omega
+    rw [BitVec.toNat_add, hadd1]
+    omega
+  rw [hadd2]
+  omega
 
 /-- Multi-limb MAC `T + s * B + cIn` returning `(outLimbs, carryOut)`. -/
 noncomputable def macWords (s : BitVec 32) :
@@ -101,25 +108,28 @@ theorem macWords_spec (s : BitVec 32) (n : Nat) :
   induction n with
   | zero =>
     intro ts bs c ht hb
-    cases ts with | cons _ _ => simp at ht | nil =>
-    cases bs with | cons _ _ => simp at hb | nil =>
-    simp only [macWords, evalWords32_nil, List.length_nil, Nat.mul_zero, Nat.pow_zero,
-      Nat.one_mul, Nat.zero_add]
-    exact ⟨trivial, trivial⟩
+    cases ts with
+    | cons _ _ => simp at ht
+    | nil =>
+      cases bs with
+      | cons _ _ => simp at hb
+      | nil => simp [macWords, evalWords32_nil]
   | succ k ih =>
     intro ts bs c ht hb
-    cases ts with | nil => simp at ht | cons ti tr =>
-    cases bs with | nil => simp at hb | cons bi br =>
-    have htr : tr.length = k := by simp at ht; omega
-    have hbr : br.length = k := by simp at hb; omega
-    have h1 := macLimb_spec s bi ti c
-    have ⟨hlen, heval⟩ := ih tr br (macLimb s bi ti c).2 htr hbr
-    simp only [macWords, List.length_cons, evalWords32_cons]
-    refine ⟨by omega, ?_⟩
-    have hpow : 2 ^ (32 * (k + 1)) = 2 ^ 32 * 2 ^ (32 * k) := by
-      rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm]
-    rw [hpow, Nat.mul_assoc]
-    grind
+    cases ts with
+    | nil => simp at ht
+    | cons ti tr =>
+      cases bs with
+      | nil => simp at hb
+      | cons bi br =>
+        have h1 := macLimb_spec s bi ti c
+        have ⟨hlen, heval⟩ :=
+          ih tr br (macLimb s bi ti c).2 (by simp at ht; omega) (by simp at hb; omega)
+        simp only [macWords, List.length_cons, evalWords32_cons]
+        refine ⟨by omega, ?_⟩
+        rw [show 2 ^ (32 * (k + 1)) = 2 ^ 32 * 2 ^ (32 * k) by
+          rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm], Nat.mul_assoc]
+        grind
 
 /-! ## 2. Instruction Streams for `mn2_mac_loop` (`0x06a0`) & `fe_mul_mod_n` (`0x06fc`) -/
 
@@ -200,17 +210,57 @@ private theorem c2ModNMul_slice {h0 : Nat} {pre mid post : List (Nat × Instr)}
   rw [List.drop_drop, hh0] at hr
   exact checkHalfInsnStream_append_left hr
 
+private theorem mn2Mac_chks :
+    checkStraightLineBlock Config.rv32imc c2ModNImg 0x05e4#32
+      (pcAt 0x05e4#32 0xbc) mn2Half1Body = true ∧
+    fetchDecode Config.rv32imc c2ModNImg 0x05e4#32 (pcAt 0x05e4#32 0xe2) =
+      some (4, ⟨.BEQ .x27 .x0 (.int64 52)⟩) ∧
+    checkStraightLineBlock Config.rv32imc c2ModNImg 0x05e4#32
+      (pcAt 0x05e4#32 0xe6) mn2Half2Body = true ∧
+    fetchDecode Config.rv32imc c2ModNImg 0x05e4#32 (pcAt 0x05e4#32 0x112) =
+      some (4, ⟨.BNE .x27 .x0 (.int64 (-86))⟩) ∧
+    fetchDecode Config.rv32imc c2ModNImg 0x05e4#32 (pcAt 0x05e4#32 0x116) =
+      some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by
+  have hfit : (0x05e4#32 : BitVec 32).toNat + 4 * c2ModNWords.length ≤ 2 ^ 32 := by
+    rw [c2ModNWords_length]
+    decide
+  exact ⟨checkStraightLineBlock_of_halfStream (h0 := 94) hfit (by decide)
+      (c2ModNMul_slice (pre := []) (mid := mn2Half1Body)
+        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide)),
+    fetchDecode_of_halfStream_single (h0 := 113) hfit (by decide)
+      (c2ModNMul_slice (pre := mn2Half1Body) (mid := [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)])
+        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide)),
+    checkStraightLineBlock_of_halfStream (h0 := 115) hfit (by decide)
+      (c2ModNMul_slice (pre := mn2Half1Body ++ [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)])
+        (mid := mn2Half2Body)
+        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide)),
+    fetchDecode_of_halfStream_single (h0 := 137) hfit (by decide)
+      (c2ModNMul_slice (pre := mn2Half1Body ++ [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)] ++ mn2Half2Body)
+        (mid := [(4, ⟨.BNE .x27 .x0 (.int64 (-86))⟩)])
+        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide)),
+    fetchDecode_of_halfStream_single (h0 := 139) hfit (by decide)
+      (c2ModNMul_slice (pre := mn2Half1Body ++ [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)] ++ mn2Half2Body ++
+        [(4, ⟨.BNE .x27 .x0 (.int64 (-86))⟩)]) (mid := [(2, ⟨.JALR .x0 .ra (.int64 0)⟩)])
+        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))⟩
+
 /-! ## 3. `mn2_mac_loop` (`0x06a0`) CT Spec (Both `n = 8` In-Place & `n = 7` Shifted!) -/
 
 private theorem bv32_add_neg1_succ'' (k : Nat) :
     BitVec.ofNat 32 (k + 1) + (-1 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 k := by
   rw [BitVec.ofNat_add, show (-1 : Int64).toBitVec.setWidth 32 = -1#32 from rfl,
-      BitVec.add_assoc, show (1#32 : BitVec 32) + -1#32 = 0#32 from rfl, BitVec.add_zero]
+    BitVec.add_assoc, show (1#32 : BitVec 32) + -1#32 = 0#32 from rfl, BitVec.add_zero]
 
-private theorem bv32_ofNat_ne_zero''' {k : Nat} (hk1 : 1 ≤ k) (hk2 : k < 2 ^ 32) :
-    BitVec.ofNat 32 k ≠ 0#32 := fun h => by
-  have := congrArg BitVec.toNat h
-  simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk2] at this; omega
+private noncomputable def mn2H1Pcs : List (BitVec 32) :=
+  [ 0x06a0#32, 0x06a2#32, 0x06a6#32, 0x06aa#32, 0x06ae#32, 0x06b0#32
+  , 0x06b4#32, 0x06b6#32, 0x06ba#32, 0x06be#32, 0x06c2#32, 0x06c4#32 ]
+
+private noncomputable def mn2H2Pcs : List (BitVec 32) :=
+  [ 0x06c6#32, 0x06ca#32, 0x06cc#32, 0x06d0#32, 0x06d4#32, 0x06d8#32, 0x06da#32
+  , 0x06de#32, 0x06e0#32, 0x06e4#32, 0x06e8#32, 0x06ec#32, 0x06ee#32
+  , 0x06f0#32, 0x06f2#32, 0x06f4#32 ]
+
+private noncomputable def mn2PairPcs : List (BitVec 32) :=
+  mn2H1Pcs ++ mn2H2Pcs ++ [0x06f6#32]
 
 /-- Constant PC trace of `mn2_mac_loop` for `n` limbs (`1 ≤ n ≤ 8`). -/
 noncomputable def mn2MacPcs : Nat → List (BitVec 32)
@@ -238,15 +288,14 @@ private theorem mn2Step_sl {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
     {rest : List (Nat × Instr)} {Q : MachineStateCT 32 → Prop}
     (ha0 : rf.get .a0 = dst) (hs1 : rf.get .s1 = srcT) (ha2 : rf.get .a2 = bPtr)
     (hs0 : rf.get .s0 = s) (ht0 : rf.get .t0 = cIn)
-    (hbM : dm =⋆ Eq ((UInt32.ofBitVec bi).At (bPtr + imm.toBitVec.setWidth 32)) ⋆ Rb)
-    (htM : ∃ Rt, dm =⋆ Eq ((UInt32.ofBitVec ti).At (srcT + imm.toBitVec.setWidth 32)) ⋆ Rt)
-    (hoM : dm =⋆ Eq ((UInt32.ofBitVec oldW).At (dst + imm.toBitVec.setWidth 32)) ⋆ F)
+    (hbM : dm =⋆ u32 bi (bPtr + imm.toBitVec.setWidth 32) ⋆ Rb)
+    (htM : ∃ Rt, dm =⋆ u32 ti (srcT + imm.toBitVec.setWidth 32) ⋆ Rt)
+    (hoM : dm =⋆ u32 oldW (dst + imm.toBitVec.setWidth 32) ⋆ F)
     (hbAl : isAligned .W32 (bPtr + imm.toBitVec.setWidth 32) = true)
     (htAl : isAligned .W32 (srcT + imm.toBitVec.setWidth 32) = true)
     (hoAl : isAligned .W32 (dst + imm.toBitVec.setWidth 32) = true)
     (hk : ∀ (rf' : RegFile 32) (dm' : Mem 32),
-      (dm' =⋆ Eq ((UInt32.ofBitVec (macLimb s bi ti cIn).1).At (dst + imm.toBitVec.setWidth 32)) ⋆
-        F) →
+      (dm' =⋆ u32 (macLimb s bi ti cIn).1 (dst + imm.toBitVec.setWidth 32) ⋆ F) →
       rf'.get .t0 = (macLimb s bi ti cIn).2 →
       (∀ r, r ∈ [Reg.a0, .s1, .a2, .s0, .x27, .x26, .a1, .t2, .sp, .ra] → rf'.get r = rf.get r) →
       execStraightLineCT Config.rv32imc CtProfile.bao1x
@@ -271,60 +320,225 @@ private theorem mn2Step_sl {rf : RegFile 32} {dm : Mem 32} {csrs : CsrFile 32}
        , (2, ⟨.ADD .gp .gp .t0⟩), (4, ⟨.SLTU .a3 .gp .t0⟩), (4, ⟨.SW .gp ⟨.a0, .int64 imm⟩⟩)
        , (4, ⟨.ADD .t0 .a5 .tp⟩), (2, ⟨.ADD .t0 .t0 .a3⟩) ] ++ rest) Q := by
   obtain ⟨Rt, htMem⟩ := htM
-  let lo := s * bi; let hi := rvMulhu s bi
-  let t1 := ti + lo; let k1 : BitVec 32 := if t1.ult lo then 1#32 else 0#32
-  let t2 := t1 + cIn; let k2 : BitVec 32 := if t2.ult cIn then 1#32 else 0#32
+  let lo := s * bi
+  let hi := rvMulhu s bi
+  let t1 := ti + lo
+  let k1 : BitVec 32 := if t1.ult lo then 1#32 else 0#32
+  let t2 := t1 + cIn
+  let k2 : BitVec 32 := if t2.ult cIn then 1#32 else 0#32
   refine sl_lw (v := bi) (by rw [ha2]; exact hbM) (by rw [ha2]; exact hbAl) fun r1 hr1 => ?_
+  rw [ha2]
   refine sl_mul (v := lo) (by rw [hr1]; rget_simp; rw [hs0]) fun r2 hr2 => ?_
   refine sl_mulhu (v := hi) (by rw [hr2, hr1]; rget_simp; rw [hs0]) fun r3 hr3 => ?_
-  have hs1_3 : r3.get .s1 + imm.toBitVec.setWidth 32 = srcT + imm.toBitVec.setWidth 32 := by
-    rw [hr3, hr2, hr1]; rget_simp; rw [hs1]
+  have hs1_3 : r3.get .s1 = srcT := by
+    rw [hr3, hr2, hr1]
+    rget_simp
+    exact hs1
   refine sl_lw (v := ti) (by rw [hs1_3]; exact htMem) (by rw [hs1_3]; exact htAl) fun r4 hr4 => ?_
+  rw [hs1_3]
   refine sl_add (v := t1) (by rw [hr4, hr3, hr2]; rget_simp; rfl) fun r5 hr5 => ?_
   refine sl_sltu (v := k1) (by rw [hr5, hr4, hr3, hr2]; rget_simp; rfl) fun r6 hr6 => ?_
-  refine sl_add (v := t2) (by rw [hr6, hr5, hr4, hr3, hr2, hr1]; rget_simp; rw [ht0]) fun r7 hr7 =>
-    ?_
-  refine sl_sltu (v := k2)
-    (by rw [hr7, hr6, hr5, hr4, hr3, hr2, hr1]; rget_simp; rw [ht0]) fun r8 hr8 => ?_
-  have ha0_8 : r8.get .a0 + imm.toBitVec.setWidth 32 = dst + imm.toBitVec.setWidth 32 := by
-    rw [hr8, hr7, hr6, hr5, hr4, hr3, hr2, hr1]; rget_simp; rw [ha0]
+  refine sl_add (v :=
+    t2) (by rw [hr6, hr5, hr4, hr3, hr2, hr1]; rget_simp; rw [ht0]) fun r7 hr7 => ?_
+  refine sl_sltu (v := k2) (by rw [hr7, hr6, hr5, hr4, hr3, hr2, hr1]; rget_simp; rw [ht0])
+    fun r8 hr8 => ?_
+  have ha0_8 : r8.get .a0 = dst := by
+    rw [hr8, hr7, hr6, hr5, hr4, hr3, hr2, hr1]
+    rget_simp
+    exact ha0
   refine sl_sw (old := UInt32.ofBitVec oldW) (R := F) (by rw [ha0_8]; exact hoM)
     (by rw [ha0_8]; exact hoAl) fun d1 hd1 => ?_
   rw [ha0_8, show r8.get .gp = t2 by rw [hr8, hr7]; rget_simp] at hd1
+  rw [ha0_8]
   refine sl_add (v := hi + k1) (by rw [hr8, hr7, hr6, hr5, hr4, hr3]; rget_simp) fun r9 hr9 => ?_
   refine sl_add (v := hi + k1 + k2) (by rw [hr9, hr8]; rget_simp) fun r10 hr10 => ?_
-  have h1 : rf.get .a2 + imm.toBitVec.setWidth 32 = bPtr + imm.toBitVec.setWidth 32 := by rw [ha2]
-  have hpcEq : off + 2 + 4 + 4 + 4 + 2 + 4 + 2 + 4 + 4 + 4 + 2 = off + 36 := by omega
-  have hlk : (((((((((((tr ++ [.fetch (base + BitVec.ofNat 32 off) 2,
-        .load (rf.get .a2 + imm.toBitVec.setWidth 32) .W32]) ++
-        [.fetch (base + BitVec.ofNat 32 (off + 2)) 4]) ++
-        [.fetch (base + BitVec.ofNat 32 (off + 2 + 4)) 4]) ++
-        [.fetch (base + BitVec.ofNat 32 (off + 2 + 4 + 4)) 4,
-          .load (r3.get .s1 + imm.toBitVec.setWidth 32) .W32]) ++
-        [.fetch (base + BitVec.ofNat 32 (off + 2 + 4 + 4 + 4)) 2]) ++
-        [.fetch (base + BitVec.ofNat 32 (off + 2 + 4 + 4 + 4 + 2)) 4]) ++
-        [.fetch (base + BitVec.ofNat 32 (off + 2 + 4 + 4 + 4 + 2 + 4)) 2]) ++
-        [.fetch (base + BitVec.ofNat 32 (off + 2 + 4 + 4 + 4 + 2 + 4 + 2)) 4]) ++
-        [.fetch (base + BitVec.ofNat 32 (off + 2 + 4 + 4 + 4 + 2 + 4 + 2 + 4)) 4,
-          .store (r8.get .a0 + imm.toBitVec.setWidth 32) .W32]) ++
-        [.fetch (base + BitVec.ofNat 32 (off + 2 + 4 + 4 + 4 + 2 + 4 + 2 + 4 + 4)) 4]) ++
-        [.fetch (base + BitVec.ofNat 32 (off + 2 + 4 + 4 + 4 + 2 + 4 + 2 + 4 + 4 + 4)) 2]) =
-      tr ++
-      [ .fetch (base + BitVec.ofNat 32 off) 2, .load (bPtr + imm.toBitVec.setWidth 32) .W32
-      , .fetch (base + BitVec.ofNat 32 (off + 2)) 4, .fetch (base + BitVec.ofNat 32 (off + 6)) 4
-      , .fetch (base + BitVec.ofNat 32 (off + 10)) 4, .load (srcT + imm.toBitVec.setWidth 32) .W32
-      , .fetch (base + BitVec.ofNat 32 (off + 14)) 2, .fetch (base + BitVec.ofNat 32 (off + 16)) 4
-      , .fetch (base + BitVec.ofNat 32 (off + 20)) 2, .fetch (base + BitVec.ofNat 32 (off + 22)) 4
-      , .fetch (base + BitVec.ofNat 32 (off + 26)) 4, .store (dst + imm.toBitVec.setWidth 32) .W32
-      , .fetch (base + BitVec.ofNat 32 (off + 30)) 4,
-        .fetch (base + BitVec.ofNat 32 (off + 34)) 2 ] := by
-    rw [h1, hs1_3, ha0_8]
-    simp only [Nat.add_assoc, List.append_assoc, List.cons_append, List.nil_append]
-  rw [hpcEq, hlk]
+  simp only [Nat.add_assoc, List.append_assoc, List.cons_append, List.nil_append]
   refine hk r10 d1 hd1 (by rw [hr10]; rget_simp; rfl) fun r hr => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    (rw [hr10, hr9, hr8, hr7, hr6, hr5, hr4, hr3, hr2, hr1]; rget_simp)
+    (rw [hr10, hr9, hr8, hr7, hr6, hr5, hr4, hr3, hr2, hr1]
+     rget_simp)
+
+private theorem mn2H1_ct {k : Nat} (hk : k < 8)
+    {dst srcT bPtr s bi ti oldW cIn : BitVec 32} {F Rb : Mem 32 → Prop}
+    (hdstAl : isAligned .W32 dst = true) (hsrcAl : isAligned .W32 srcT = true)
+    (hbAl : isAligned .W32 bPtr = true)
+    (rf0 : RegFile 32) (dm0 : Mem 32) (csrs0 : CsrFile 32) (tr0 : LeakTrace 32)
+    (ha0 : rf0.get .a0 = dst) (hs1 : rf0.get .s1 = srcT) (ha2 : rf0.get .a2 = bPtr)
+    (hs0 : rf0.get .s0 = s) (ht0 : rf0.get .t0 = cIn) (hx27 : rf0.get .x27 =
+      BitVec.ofNat 32 (k + 1))
+    (hbM : dm0 =⋆ u32 bi bPtr ⋆ Rb) (htM : ∃ Rt, dm0 =⋆ u32 ti srcT ⋆ Rt)
+    (hoM : dm0 =⋆ u32 oldW dst ⋆ F) :
+    let p0 := macLimb s bi ti cIn
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x c2ModNImg 0x05e4#32)
+      (fun st =>
+        st.ms.pc = (if k = 0 then pcAt 0x05e4#32 0x116 else pcAt 0x05e4#32 0xe6) ∧
+        (st.ms.data.dmem =⋆ u32 p0.1 dst ⋆ F) ∧
+        st.ms.data.regs.get .a0 = dst ∧ st.ms.data.regs.get .s1 = srcT ∧
+        st.ms.data.regs.get .a2 = bPtr ∧ st.ms.data.regs.get .s0 = s ∧
+        st.ms.data.regs.get .t0 = p0.2 ∧ st.ms.data.regs.get .x27 = BitVec.ofNat 32 k ∧
+        st.ms.data.regs.get .t2 = rf0.get .t2 ∧ st.ms.data.regs.get .x26 = rf0.get .x26 ∧
+        st.ms.data.regs.get .a1 = rf0.get .a1 ∧ st.ms.data.regs.get .sp = rf0.get .sp ∧
+        st.ms.data.regs.get .ra = rf0.get .ra ∧
+        fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++ mn2H1Pcs ++ [0x06c6#32])
+      ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0x05e4#32 0xbc⟩, tr0⟩ := by
+  obtain ⟨h1Chk, hbeqFd, _⟩ := mn2Mac_chks
+  obtain ⟨p0, hp0⟩ : ∃ x, macLimb s bi ti cIn = x := ⟨_, rfl⟩
+  have h0Eq : ∀ q : BitVec 32, q + (0 : Int64).toBitVec.setWidth 32 = q := BitVec.add_zero
+  refine eventually_trans _ _ _ _ (straightLineBlock_sound (cfg := Config.rv32imc) h1Chk
+    (Q := fun st =>
+      st.ms.pc = pcAt 0x05e4#32 0xe2 ∧ (st.ms.data.dmem =⋆ u32 p0.1 dst ⋆ F) ∧
+      st.ms.data.regs.get .a0 = dst ∧ st.ms.data.regs.get .s1 = srcT ∧
+      st.ms.data.regs.get .a2 = bPtr ∧ st.ms.data.regs.get .s0 = s ∧
+      st.ms.data.regs.get .t0 = p0.2 ∧ st.ms.data.regs.get .x27 = BitVec.ofNat 32 k ∧
+      st.ms.data.regs.get .t2 = rf0.get .t2 ∧ st.ms.data.regs.get .x26 = rf0.get .x26 ∧
+      st.ms.data.regs.get .a1 = rf0.get .a1 ∧ st.ms.data.regs.get .sp = rf0.get .sp ∧
+      st.ms.data.regs.get .ra = rf0.get .ra ∧
+      fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++ mn2H1Pcs) ?_) ?_
+  · unfold mn2Half1Body
+    refine mn2Step_sl (imm := 0) ha0 hs1 ha2 hs0 ht0
+      (by rw [h0Eq]; exact hbM) (by rw [h0Eq]; exact htM) (by rw [h0Eq]; exact hoM)
+      (by rw [h0Eq]; exact hbAl) (by rw [h0Eq]; exact hsrcAl) (by rw [h0Eq]; exact hdstAl)
+      fun r1 d1 hd1 ht0_1 hpr1 => ?_
+    rw [h0Eq, hp0] at hd1
+    rw [hp0] at ht0_1
+    refine sl_addi (v := BitVec.ofNat 32 k)
+      (by rw [hpr1 .x27 (by simp), hx27]; exact bv32_add_neg1_succ'' k) fun r2 hr2 => ?_
+    refine execStraightLineCT_nil ⟨rfl, hd1,
+      (by rw [hr2]; rget_simp; rw [hpr1 .a0 (by simp), ha0]),
+      (by rw [hr2]; rget_simp; rw [hpr1 .s1 (by simp), hs1]),
+      (by rw [hr2]; rget_simp; rw [hpr1 .a2 (by simp), ha2]),
+      (by rw [hr2]; rget_simp; rw [hpr1 .s0 (by simp), hs0]),
+      (by rw [hr2]; rget_simp; exact ht0_1), (by rw [hr2]; rget_simp),
+      (by rw [hr2]; rget_simp; exact hpr1 .t2 (by simp)),
+      (by rw [hr2]; rget_simp; exact hpr1 .x26 (by simp)),
+      (by rw [hr2]; rget_simp; exact hpr1 .a1 (by simp)),
+      (by rw [hr2]; rget_simp; exact hpr1 .sp (by simp)),
+      (by rw [hr2]; rget_simp; exact hpr1 .ra (by simp)),
+      by
+        repeat rw [fetchPcsOfLeak_append]
+        simp only [fetchPcsOfLeak, mn2H1Pcs, List.append_assoc, List.cons_append, List.nil_append]
+        rfl⟩
+  · rintro ⟨⟨d1, _⟩, tr1⟩
+      ⟨rfl, hd1, ha0_1, hs1_1, ha2_1, hs0_1, ht0_1, hx27_1, ht2_1, hx26_1, ha1_1, hsp_1, hra_1,
+        htr1⟩
+    refine byteStepCT_beq_step hbeqFd (tgtOff := 0x116) (by decide) (by decide) ?_
+    dsimp only
+    have hbeq : (d1.regs.get .x27 == d1.regs.get .x0) = decide (k = 0) := by
+      rw [hx27_1, RegFile.get_x0]
+      match k, hk with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => decide
+    rw [hbeq]
+    refine .done _ ⟨by cases hk0 : decide (k = 0) <;> simp_all,
+      by simpa [hp0] using hd1, ha0_1, hs1_1, ha2_1, hs0_1, by simpa [hp0] using ht0_1,
+      hx27_1, ht2_1, hx26_1, ha1_1, hsp_1, hra_1,
+      by
+        rw [fetchPcsOfLeak_append, htr1]
+        simp only [fetchPcsOfLeak, List.append_assoc]
+        rfl⟩
+
+private theorem mn2H2_ct {k : Nat} (hk : k < 8)
+    {dst srcT bPtr s bi ti oldW cIn : BitVec 32} {F Rb : Mem 32 → Prop}
+    (hdstAl : isAligned .W32 dst = true) (hsrcAl : isAligned .W32 srcT = true)
+    (hbAl : isAligned .W32 bPtr = true)
+    (rf0 : RegFile 32) (dm0 : Mem 32) (csrs0 : CsrFile 32) (tr0 : LeakTrace 32)
+    (ha0 : rf0.get .a0 = dst) (hs1 : rf0.get .s1 = srcT) (ha2 : rf0.get .a2 = bPtr)
+    (hs0 : rf0.get .s0 = s) (ht0 : rf0.get .t0 = cIn) (hx27 : rf0.get .x27 =
+      BitVec.ofNat 32 (k + 1))
+    (hbM : dm0 =⋆ u32 bi (bPtr + 4#32) ⋆ Rb) (htM : ∃ Rt, dm0 =⋆ u32 ti (srcT + 4#32) ⋆ Rt)
+    (hoM : dm0 =⋆ u32 oldW (dst + 4#32) ⋆ F) :
+    let p1 := macLimb s bi ti cIn
+    Eventually (byteStepCT Config.rv32imc CtProfile.bao1x c2ModNImg 0x05e4#32)
+      (fun st =>
+        st.ms.pc = (if k = 0 then pcAt 0x05e4#32 0x116 else pcAt 0x05e4#32 0xbc) ∧
+        (st.ms.data.dmem =⋆ u32 p1.1 (dst + 4#32) ⋆ F) ∧
+        st.ms.data.regs.get .a0 = dst + 8#32 ∧ st.ms.data.regs.get .s1 = srcT + 8#32 ∧
+        st.ms.data.regs.get .a2 = bPtr + 8#32 ∧ st.ms.data.regs.get .s0 = s ∧
+        st.ms.data.regs.get .t0 = p1.2 ∧ st.ms.data.regs.get .x27 = BitVec.ofNat 32 k ∧
+        st.ms.data.regs.get .t2 = rf0.get .t2 ∧ st.ms.data.regs.get .x26 = rf0.get .x26 ∧
+        st.ms.data.regs.get .a1 = rf0.get .a1 ∧ st.ms.data.regs.get .sp = rf0.get .sp ∧
+        st.ms.data.regs.get .ra = rf0.get .ra ∧
+        fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++ mn2H2Pcs.tail ++ [0x06f6#32])
+      ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0x05e4#32 0xe6⟩, tr0⟩ := by
+  obtain ⟨_, _, h2Chk, hbneFd, _⟩ := mn2Mac_chks
+  obtain ⟨p1, hp1⟩ : ∃ x, macLimb s bi ti cIn = x := ⟨_, rfl⟩
+  have h4Eq : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
+  refine eventually_trans _ _ _ _ (straightLineBlock_sound (cfg := Config.rv32imc) h2Chk
+    (Q := fun st =>
+      st.ms.pc = pcAt 0x05e4#32 0x112 ∧ (st.ms.data.dmem =⋆ u32 p1.1 (dst + 4#32) ⋆ F) ∧
+      st.ms.data.regs.get .a0 = dst + 8#32 ∧ st.ms.data.regs.get .s1 = srcT + 8#32 ∧
+      st.ms.data.regs.get .a2 = bPtr + 8#32 ∧ st.ms.data.regs.get .s0 = s ∧
+      st.ms.data.regs.get .t0 = p1.2 ∧ st.ms.data.regs.get .x27 = BitVec.ofNat 32 k ∧
+      st.ms.data.regs.get .t2 = rf0.get .t2 ∧ st.ms.data.regs.get .x26 = rf0.get .x26 ∧
+      st.ms.data.regs.get .a1 = rf0.get .a1 ∧ st.ms.data.regs.get .sp = rf0.get .sp ∧
+      st.ms.data.regs.get .ra = rf0.get .ra ∧
+      fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++ mn2H2Pcs.tail) ?_) ?_
+  · unfold mn2Half2Body
+    refine mn2Step_sl (imm := 4) ha0 hs1 ha2 hs0 ht0
+      (by rw [h4Eq]; exact hbM) (by rw [h4Eq]; exact htM) (by rw [h4Eq]; exact hoM)
+      (by rw [h4Eq]; exact isAligned_w32_add hbAl 4 (by decide))
+      (by rw [h4Eq]; exact isAligned_w32_add hsrcAl 4 (by decide))
+      (by rw [h4Eq]; exact isAligned_w32_add hdstAl 4 (by decide))
+      fun r3 d2 hd2 ht0_2 hpr3 => ?_
+    rw [h4Eq, hp1] at hd2
+    rw [hp1] at ht0_2
+    refine sl_addi (v := dst + 8#32) (by rw [hpr3 .a0 (by simp), ha0]; rfl) fun r4 hr4 => ?_
+    refine sl_addi (v := srcT + 8#32)
+      (by rw [hr4]; rget_simp; rw [hpr3 .s1 (by simp), hs1]; rfl) fun r5 hr5 => ?_
+    refine sl_addi (v := bPtr + 8#32)
+      (by rw [hr5, hr4]; rget_simp; rw [hpr3 .a2 (by simp), ha2]; rfl) fun r6 hr6 => ?_
+    refine sl_addi (v := BitVec.ofNat 32 k)
+      (by rw [hr6, hr5, hr4]; rget_simp; rw [hpr3 .x27 (by simp), hx27]
+          exact bv32_add_neg1_succ'' k) fun r7 hr7 => ?_
+    refine execStraightLineCT_nil ⟨rfl, hd2,
+      (by rw [hr7, hr6, hr5, hr4]; rget_simp), (by rw [hr7, hr6, hr5]; rget_simp),
+      (by rw [hr7, hr6]; rget_simp),
+      (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .s0 (by simp), hs0]),
+      (by rw [hr7, hr6, hr5, hr4]; rget_simp; exact ht0_2), (by rw [hr7]; rget_simp),
+      (by rw [hr7, hr6, hr5, hr4]; rget_simp; exact hpr3 .t2 (by simp)),
+      (by rw [hr7, hr6, hr5, hr4]; rget_simp; exact hpr3 .x26 (by simp)),
+      (by rw [hr7, hr6, hr5, hr4]; rget_simp; exact hpr3 .a1 (by simp)),
+      (by rw [hr7, hr6, hr5, hr4]; rget_simp; exact hpr3 .sp (by simp)),
+      (by rw [hr7, hr6, hr5, hr4]; rget_simp; exact hpr3 .ra (by simp)),
+      by
+        repeat rw [fetchPcsOfLeak_append]
+        simp only [fetchPcsOfLeak, mn2H2Pcs, List.tail_cons, List.append_assoc,
+          List.cons_append, List.nil_append]
+        rfl⟩
+  · rintro ⟨⟨dF, _⟩, trF⟩
+      ⟨rfl, hdF, ha0F, hs1F, ha2F, hs0F, ht0F, hx27F, ht2F, hx26F, ha1F, hspF, hraF, htrF⟩
+    refine byteStepCT_bne_step hbneFd (tgtOff := 0xbc) (by decide) (by decide) ?_
+    dsimp only
+    have hbne : (dF.regs.get .x27 != dF.regs.get .x0) = !decide (k = 0) := by
+      rw [hx27F, RegFile.get_x0]
+      match k, hk with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => decide
+    rw [hbne]
+    refine .done _ ⟨by cases hk0 : decide (k = 0) <;> simp_all,
+      by simpa [hp1] using hdF, ha0F, hs1F, ha2F, hs0F, by simpa [hp1] using ht0F,
+      hx27F, ht2F, hx26F, ha1F, hspF, hraF,
+      by
+        rw [fetchPcsOfLeak_append, htrF]
+        simp only [fetchPcsOfLeak, List.append_assoc]
+        rfl⟩
+
+private theorem wordsAt_cons2 (q w0 w1 : BitVec 32) (ws : List (BitVec 32)) :
+    WordsAt q (w0 :: w1 :: ws) = u32 w0 q ⋆ u32 w1 (q + 4#32) ⋆ WordsAt (q + 8#32) ws := by
+  simp only [WordsAt, u32, BitVec.add_assoc, show (4#32 : BitVec 32) + 4#32 = 8#32 from rfl]
+  ac_rfl
+
+private theorem mn2PairPcs_eq :
+    mn2H1Pcs ++ [0x06c6#32] ++ mn2H2Pcs.tail ++ [0x06f6#32] = mn2PairPcs := rfl
+
+private theorem mn2MacPcs_step2 (m : Nat) :
+    mn2MacPcs (2 * (m + 2)) = mn2PairPcs ++ mn2MacPcs (2 * (m + 1)) := by
+  rw [show 2 * (m + 2) = (2 * m + 1) + 3 by omega, show 2 * (m + 1) = (2 * m + 1) + 1 by omega]
+  rfl
+
+private theorem mn2MacPcs_step2_odd (m : Nat) :
+    mn2MacPcs (2 * (m + 1) + 1) = mn2PairPcs ++ mn2MacPcs (2 * m + 1) := by
+  rw [show 2 * (m + 1) + 1 = (2 * m) + 3 by omega]
+  rfl
 
 /-- **`mn2_mac_loop` (`0x06a0`) In-Place Mode (`dst = srcT`, `n = 8`, for `T += a[i] * B`).** -/
 theorem mn2MacLoop_inplace8_ct {p bPtr s cIn ra : BitVec 32} {ts bs : List (BitVec 32)}
@@ -347,270 +561,112 @@ theorem mn2MacLoop_inplace8_ct {p bPtr s cIn ra : BitVec 32} {ts bs : List (BitV
         st.ms.data.regs.get .ra = ra ∧
         fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++ mn2MacPcs 8)
       ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0x05e4#32 0xbc⟩, tr0⟩ := by
-  have hfit : (0x05e4#32 : BitVec 32).toNat + 4 * c2ModNWords.length ≤ 2 ^ 32 := by
-    rw [c2ModNWords_length]; decide
-  have h1Chk : checkStraightLineBlock Config.rv32imc c2ModNImg 0x05e4#32
-      (pcAt 0x05e4#32 0xbc) mn2Half1Body = true :=
-    checkStraightLineBlock_of_halfStream (h0 := 94) hfit (by decide)
-      (c2ModNMul_slice (pre := []) (mid := mn2Half1Body)
-        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))
-  have hbeqFd : fetchDecode Config.rv32imc c2ModNImg 0x05e4#32 (pcAt 0x05e4#32 0xe2) =
-      some (4, ⟨.BEQ .x27 .x0 (.int64 52)⟩) :=
-    fetchDecode_of_halfStream_single (h0 := 113) hfit (by decide)
-      (c2ModNMul_slice (pre := mn2Half1Body) (mid := [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)])
-        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))
-  have h2Chk : checkStraightLineBlock Config.rv32imc c2ModNImg 0x05e4#32
-      (pcAt 0x05e4#32 0xe6) mn2Half2Body = true :=
-    checkStraightLineBlock_of_halfStream (h0 := 115) hfit (by decide)
-      (c2ModNMul_slice (pre := mn2Half1Body ++ [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)])
-        (mid := mn2Half2Body)
-        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))
-  have hbneFd : fetchDecode Config.rv32imc c2ModNImg 0x05e4#32 (pcAt 0x05e4#32 0x112) =
-      some (4, ⟨.BNE .x27 .x0 (.int64 (-86))⟩) :=
-    fetchDecode_of_halfStream_single (h0 := 137) hfit (by decide)
-      (c2ModNMul_slice (pre := mn2Half1Body ++ [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)] ++ mn2Half2Body)
-        (mid := [(4, ⟨.BNE .x27 .x0 (.int64 (-86))⟩)])
-        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))
-  have hretFd : fetchDecode Config.rv32imc c2ModNImg 0x05e4#32 (pcAt 0x05e4#32 0x116) =
-      some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) :=
-    fetchDecode_of_halfStream_single (h0 := 139) hfit (by decide)
-      (c2ModNMul_slice
-        (pre := mn2Half1Body ++ [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)] ++ mn2Half2Body ++
-          [(4, ⟨.BNE .x27 .x0 (.int64 (-86))⟩)])
-        (mid := [(2, ⟨.JALR .x0 .ra (.int64 0)⟩)])
-        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))
-  have hstep2 : ∀ (k : Nat), k = 0 ∨ k = 2 ∨ k = 4 ∨ k = 6 →
-      ∀ {p bPtr s cIn ra : BitVec 32} {t0 t1 b0 b1 : BitVec 32} {tr br : List (BitVec 32)}
-        {R : Mem 32 → Prop},
+  obtain ⟨_, _, _, _, hretFd⟩ := mn2Mac_chks
+  suffices hloop : ∀ (m : Nat), m < 4 →
+      ∀ {p bPtr s cIn : BitVec 32} {ts bs : List (BitVec 32)} {R : Mem 32 → Prop},
       isAligned .W32 p = true → isAligned .W32 bPtr = true →
+      ts.length = 2 * (m + 1) → bs.length = 2 * (m + 1) →
       ∀ (rf0 : RegFile 32) (dm0 : Mem 32) (csrs0 : CsrFile 32) (tr0 : LeakTrace 32),
       rf0.get .a0 = p → rf0.get .s1 = p → rf0.get .a2 = bPtr →
-      rf0.get .s0 = s → rf0.get .t0 = cIn → rf0.get .x27 = BitVec.ofNat 32 (k + 2) →
+      rf0.get .s0 = s → rf0.get .t0 = cIn → rf0.get .x27 = BitVec.ofNat 32 (2 * (m + 1)) →
       rf0.get .ra = ra →
-      (dm0 =⋆ Eq ((UInt32.ofBitVec t0).At p) ⋆ Eq ((UInt32.ofBitVec t1).At (p + 4#32)) ⋆
-        WordsAt (p + 8#32) tr ⋆
-        Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆
-        WordsAt (bPtr + 8#32) br ⋆ R) →
-      let p0 := macLimb s b0 t0 cIn
-      let p1 := macLimb s b1 t1 p0.2
+      (dm0 =⋆ WordsAt p ts ⋆ WordsAt bPtr bs ⋆ R) →
       Eventually (byteStepCT Config.rv32imc CtProfile.bao1x c2ModNImg 0x05e4#32)
         (fun st =>
-          st.ms.pc = (if k = 0 then pcAt 0x05e4#32 0x116 else pcAt 0x05e4#32 0xbc) ∧
-          (st.ms.data.dmem =⋆ Eq ((UInt32.ofBitVec p0.1).At p) ⋆
-            Eq ((UInt32.ofBitVec p1.1).At (p + 4#32)) ⋆ WordsAt (p + 8#32) tr ⋆
-            Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆
-            WordsAt (bPtr + 8#32) br ⋆ R) ∧
-          st.ms.data.regs.get .a0 = p + 8#32 ∧ st.ms.data.regs.get .s1 = p + 8#32 ∧
-          st.ms.data.regs.get .a2 = bPtr + 8#32 ∧ st.ms.data.regs.get .s0 = s ∧
-          st.ms.data.regs.get .t0 = p1.2 ∧ st.ms.data.regs.get .x27 = BitVec.ofNat 32 k ∧
-          st.ms.data.regs.get .x26 = rf0.get .x26 ∧ st.ms.data.regs.get .a1 = rf0.get .a1 ∧
-          st.ms.data.regs.get .sp = rf0.get .sp ∧ st.ms.data.regs.get .ra = ra ∧
-          fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++
-            [ 0x06a0#32, 0x06a2#32, 0x06a6#32, 0x06aa#32, 0x06ae#32, 0x06b0#32
-            , 0x06b4#32, 0x06b6#32, 0x06ba#32, 0x06be#32, 0x06c2#32, 0x06c4#32, 0x06c6#32
-            , 0x06ca#32, 0x06cc#32, 0x06d0#32, 0x06d4#32, 0x06d8#32, 0x06da#32
-            , 0x06de#32, 0x06e0#32, 0x06e4#32, 0x06e8#32, 0x06ec#32, 0x06ee#32
-            , 0x06f0#32, 0x06f2#32, 0x06f4#32, 0x06f6#32 ])
-        ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0x05e4#32 0xbc⟩, tr0⟩ := by
-    intro k hk p bPtr s cIn ra t0 t1 b0 b1 tr br R hpAl hbAl rf0 dm0 csrs0 tr0
-      ha0 hs1 ha2 hs0 ht0 hx27 hra hmem
-    obtain ⟨p0, hp0⟩ : ∃ x, macLimb s b0 t0 cIn = x := ⟨_, rfl⟩
-    obtain ⟨p1, hp1⟩ : ∃ x, macLimb s b1 t1 p0.2 = x := ⟨_, rfl⟩
-    have h0Eq : ∀ q : BitVec 32, q + (0 : Int64).toBitVec.setWidth 32 = q := fun q => by
-      rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
-    have h4Eq : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
-    -- Half 1 (`0x06a0..0x06c6`)
-    refine eventually_trans _ _ _ _ (straightLineBlock_sound (cfg := Config.rv32imc) h1Chk
-      (Q := fun st =>
-        st.ms.pc = pcAt 0x05e4#32 0xe2 ∧
-        (st.ms.data.dmem =⋆ Eq ((UInt32.ofBitVec p0.1).At p) ⋆
-          Eq ((UInt32.ofBitVec t1).At (p + 4#32)) ⋆ WordsAt (p + 8#32) tr ⋆
-          Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆
-          WordsAt (bPtr + 8#32) br ⋆ R) ∧
-        st.ms.data.regs.get .a0 = p ∧ st.ms.data.regs.get .s1 = p ∧
-        st.ms.data.regs.get .a2 = bPtr ∧ st.ms.data.regs.get .s0 = s ∧
-        st.ms.data.regs.get .t0 = p0.2 ∧ st.ms.data.regs.get .x27 = BitVec.ofNat 32 (k + 1) ∧
-        st.ms.data.regs.get .x26 = rf0.get .x26 ∧ st.ms.data.regs.get .a1 = rf0.get .a1 ∧
-        st.ms.data.regs.get .sp = rf0.get .sp ∧ st.ms.data.regs.get .ra = ra ∧
-        fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++
-          [ 0x06a0#32, 0x06a2#32, 0x06a6#32, 0x06aa#32, 0x06ae#32, 0x06b0#32
-          , 0x06b4#32, 0x06b6#32, 0x06ba#32, 0x06be#32, 0x06c2#32, 0x06c4#32 ]) ?_) ?_
-    · unfold mn2Half1Body
-      refine mn2Step_sl (imm := 0) ha0 hs1 ha2 hs0 ht0
-        (by rw [h0Eq]; ecancel) ⟨_, by rw [h0Eq]; ecancel⟩
-        (F := Eq ((UInt32.ofBitVec t1).At (p + 4#32)) ⋆ WordsAt (p + 8#32) tr ⋆
-          Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆
-          WordsAt (bPtr + 8#32) br ⋆ R) (by rw [h0Eq]; ecancel)
-        (by rw [h0Eq]; exact hbAl) (by rw [h0Eq]; exact hpAl) (by rw [h0Eq]; exact hpAl)
-        fun r1 d1 hd1 ht0_1 hpr1 => ?_
-      rw [h0Eq, hp0] at hd1; rw [hp0] at ht0_1
-      refine sl_addi (v := BitVec.ofNat 32 (k + 1))
-        (by rw [hpr1 .x27 (by simp), hx27]; exact bv32_add_neg1_succ'' (k + 1)) fun r2 hr2 => ?_
-      refine execStraightLineCT_nil ⟨rfl, (by ecancel),
-        (by rw [hr2]; rget_simp; rw [hpr1 .a0 (by simp), ha0]),
-        (by rw [hr2]; rget_simp; rw [hpr1 .s1 (by simp), hs1]),
-        (by rw [hr2]; rget_simp; rw [hpr1 .a2 (by simp), ha2]),
-        (by rw [hr2]; rget_simp; rw [hpr1 .s0 (by simp), hs0]),
-        (by rw [hr2]; rget_simp; exact ht0_1), (by rw [hr2]; rget_simp),
-        (by rw [hr2]; rget_simp; exact hpr1 .x26 (by simp)),
-        (by rw [hr2]; rget_simp; exact hpr1 .a1 (by simp)),
-        (by rw [hr2]; rget_simp; exact hpr1 .sp (by simp)),
-        (by rw [hr2]; rget_simp; rw [hpr1 .ra (by simp), hra]),
-        by repeat rw [fetchPcsOfLeak_append]
-           simp only [fetchPcsOfLeak, List.append_assoc, List.cons_append, List.nil_append]; rfl⟩
-    · rintro ⟨⟨⟨rf1, dm1, cs1⟩, pc1⟩, tr1⟩
-        ⟨rfl, hdm1, ha0_1, hs1_1, ha2_1, hs0_1, ht0_1, hx27_1, hx26_1, ha1_1, hsp_1, hra_1, htr1⟩
-      refine byteStepCT_beq_step hbeqFd (tgtOff := 0x116) (by decide) (by decide) ?_
-      have hntk : (rf1.get .x27 == rf1.get .x0) = false := by
-        rw [hx27_1, RegFile.get_x0]; rcases hk with rfl | rfl | rfl | rfl <;> decide
-      dsimp only; rw [hntk]
-      -- Half 2 (`0x06ca..0x06f6`)
-      refine eventually_trans _ _ _ _ (straightLineBlock_sound (cfg := Config.rv32imc) h2Chk
-        (Q := fun st =>
-          st.ms.pc = pcAt 0x05e4#32 0x112 ∧
-          (st.ms.data.dmem =⋆ Eq ((UInt32.ofBitVec p0.1).At p) ⋆
-            Eq ((UInt32.ofBitVec p1.1).At (p + 4#32)) ⋆ WordsAt (p + 8#32) tr ⋆
-            Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆
-            WordsAt (bPtr + 8#32) br ⋆ R) ∧
-          st.ms.data.regs.get .a0 = p + 8#32 ∧ st.ms.data.regs.get .s1 = p + 8#32 ∧
-          st.ms.data.regs.get .a2 = bPtr + 8#32 ∧ st.ms.data.regs.get .s0 = s ∧
-          st.ms.data.regs.get .t0 = p1.2 ∧ st.ms.data.regs.get .x27 = BitVec.ofNat 32 k ∧
-          st.ms.data.regs.get .x26 = rf0.get .x26 ∧ st.ms.data.regs.get .a1 = rf0.get .a1 ∧
-          st.ms.data.regs.get .sp = rf0.get .sp ∧ st.ms.data.regs.get .ra = ra ∧
-          fetchPcsOfLeak st.leak = fetchPcsOfLeak tr1 ++
-            [ 0x06c6#32, 0x06ca#32, 0x06cc#32, 0x06d0#32, 0x06d4#32, 0x06d8#32, 0x06da#32
-            , 0x06de#32, 0x06e0#32, 0x06e4#32, 0x06e8#32, 0x06ec#32, 0x06ee#32
-            , 0x06f0#32, 0x06f2#32, 0x06f4#32 ]) ?_) ?_
-      · unfold mn2Half2Body
-        refine mn2Step_sl (imm := 4) ha0_1 hs1_1 ha2_1 hs0_1 ht0_1
-          (by rw [h4Eq]; ecancel) ⟨_, by rw [h4Eq]; ecancel⟩
-          (F := Eq ((UInt32.ofBitVec p0.1).At p) ⋆ WordsAt (p + 8#32) tr ⋆
-            Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆
-            WordsAt (bPtr + 8#32) br ⋆ R) (by rw [h4Eq]; ecancel)
-          (by rw [h4Eq]; exact isAligned_w32_add hbAl 4 (by decide))
-          (by rw [h4Eq]; exact isAligned_w32_add hpAl 4 (by decide))
-          (by rw [h4Eq]; exact isAligned_w32_add hpAl 4 (by decide))
-          fun r3 d2 hd2 ht0_2 hpr3 => ?_
-        rw [h4Eq, hp1] at hd2; rw [hp1] at ht0_2
-        refine sl_addi (v := p + 8#32) (by rw [hpr3 .a0 (by simp), ha0_1]; rfl) fun r4 hr4 => ?_
-        refine sl_addi (v := p + 8#32)
-          (by rw [hr4]; rget_simp; rw [hpr3 .s1 (by simp), hs1_1]; rfl) fun r5 hr5 => ?_
-        refine sl_addi (v := bPtr + 8#32)
-          (by rw [hr5, hr4]; rget_simp; rw [hpr3 .a2 (by simp), ha2_1]; rfl) fun r6 hr6 => ?_
-        refine sl_addi (v := BitVec.ofNat 32 k)
-          (by rw [hr6, hr5, hr4]; rget_simp; rw [hpr3 .x27 (by simp), hx27_1]
-              exact bv32_add_neg1_succ'' k) fun r7 hr7 => ?_
-        refine execStraightLineCT_nil ⟨rfl, (by ecancel),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp),
-          (by rw [hr7, hr6, hr5]; rget_simp),
-          (by rw [hr7, hr6]; rget_simp),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .s0 (by simp), hs0_1]),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; exact ht0_2), (by rw [hr7]; rget_simp),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .x26 (by simp), hx26_1]),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .a1 (by simp), ha1_1]),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .sp (by simp), hsp_1]),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .ra (by simp), hra_1]),
-          by repeat rw [fetchPcsOfLeak_append]
-             simp only [fetchPcsOfLeak, List.append_assoc, List.cons_append, List.nil_append]; rfl⟩
-      · rintro ⟨⟨dF, pcF⟩, trF⟩
-          ⟨rfl, hdF, ha0F, hs1F, ha2F, hs0F, ht0F, hx27F, hx26F, ha1F, hspF, hraF, htrF⟩
-        refine byteStepCT_bne_step hbneFd (tgtOff := 0xbc) (by decide) (by decide) ?_
-        have htk : (dF.regs.get .x27 != dF.regs.get .x0) = !decide (k = 0) := by
-          rw [hx27F, RegFile.get_x0]; rcases hk with rfl | rfl | rfl | rfl <;> decide
-        dsimp only; rw [htk]
-        refine .done _ ⟨by rcases hk with rfl | rfl | rfl | rfl <;> rfl,
-          by simpa [hp0, hp1] using hdF, ha0F, hs1F, ha2F, hs0F,
-          by simpa [hp0, hp1] using ht0F, hx27F, hx26F, ha1F, hspF, hraF, ?_⟩
-        dsimp only at htrF htr1 ⊢
-        rw [fetchPcsOfLeak_append, htrF, htr1]
-        simp only [fetchPcsOfLeak, List.append_assoc, List.cons_append, List.nil_append]
-        rfl
-  -- Chain `hstep2` 4 times (`8 -> 6 -> 4 -> 2 -> 0`)
-  match ts, bs, htL, hbL with
-  | [t0, t1, t2, t3, t4, t5, t6, t7], [b0, b1, b2, b3, b4, b5, b6, b7], _, _ =>
-    obtain ⟨m0, hm0⟩ : ∃ x, macLimb s b0 t0 cIn = x := ⟨_, rfl⟩
-    obtain ⟨m1, hm1⟩ : ∃ x, macLimb s b1 t1 m0.2 = x := ⟨_, rfl⟩
-    obtain ⟨m2, hm2⟩ : ∃ x, macLimb s b2 t2 m1.2 = x := ⟨_, rfl⟩
-    obtain ⟨m3, hm3⟩ : ∃ x, macLimb s b3 t3 m2.2 = x := ⟨_, rfl⟩
-    obtain ⟨m4, hm4⟩ : ∃ x, macLimb s b4 t4 m3.2 = x := ⟨_, rfl⟩
-    obtain ⟨m5, hm5⟩ : ∃ x, macLimb s b5 t5 m4.2 = x := ⟨_, rfl⟩
-    obtain ⟨m6, hm6⟩ : ∃ x, macLimb s b6 t6 m5.2 = x := ⟨_, rfl⟩
-    obtain ⟨m7, hm7⟩ : ∃ x, macLimb s b7 t7 m6.2 = x := ⟨_, rfl⟩
-    have hU2 : ∀ (q w0 w1 : BitVec 32) (ws : List (BitVec 32)), WordsAt q (w0 :: w1 :: ws) =
-        Eq ((UInt32.ofBitVec w0).At q) ⋆ Eq ((UInt32.ofBitVec w1).At (q + 4#32)) ⋆
-          WordsAt (q + 8#32) ws := fun q w0 w1 ws => by
-      simp only [WordsAt, BitVec.add_assoc, show (4#32 : BitVec 32) + 4#32 = 8#32 from rfl]
-      ecancel
-    rw [hU2 p, hU2 bPtr] at hmem
-    refine eventually_trans _ _ _ _
-      (hstep2 6 (Or.inr (Or.inr (Or.inr rfl))) (t0 := t0) (t1 := t1) (b0 := b0) (b1 := b1)
-        (tr := [t2, t3, t4, t5, t6, t7]) (br := [b2, b3, b4, b5, b6, b7]) (R := R)
-        hpAl hbAl rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0 hx27 hra (by ecancel)) ?_
-    rintro ⟨⟨⟨rf1, dm1, cs1⟩, pc1⟩, tr1⟩
-      ⟨rfl, hd1, ha0_1, hs1_1, ha2_1, hs0_1, ht0_1, hx27_1, hx26_1, ha1_1, hsp_1, hra_1, htr1⟩
-    rw [hm0, hm1] at hd1 ht0_1
-    dsimp only at ha0_1 hs1_1 ha2_1 hs0_1 hx27_1 hx26_1 ha1_1 hsp_1 hra_1 htr1
-    rw [hU2 (p + 8#32), hU2 (bPtr + 8#32)] at hd1
-    refine eventually_trans _ _ _ _
-      (hstep2 4 (Or.inr (Or.inr (Or.inl rfl))) (t0 := t2) (t1 := t3) (b0 := b2) (b1 := b3)
-        (tr := [t4, t5, t6, t7]) (br := [b4, b5, b6, b7])
-        (R := Eq ((UInt32.ofBitVec m0.1).At p) ⋆ Eq ((UInt32.ofBitVec m1.1).At (p + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆ R)
-        (isAligned_w32_add hpAl 8 (by decide)) (isAligned_w32_add hbAl 8 (by decide))
-        rf1 dm1 cs1 tr1 ha0_1 hs1_1 ha2_1 hs0_1 ht0_1 hx27_1 hra_1 (by ecancel)) ?_
-    rintro ⟨⟨⟨rf2, dm2, cs2⟩, pc2⟩, tr2⟩
-      ⟨rfl, hd2, ha0_2, hs1_2, ha2_2, hs0_2, ht0_2, hx27_2, hx26_2, ha1_2, hsp_2, hra_2, htr2⟩
-    rw [hm2, hm3] at hd2 ht0_2
-    dsimp only at ha0_2 hs1_2 ha2_2 hs0_2 hx27_2 hx26_2 ha1_2 hsp_2 hra_2 htr2
-    rw [hU2 (p + 8#32 + 8#32), hU2 (bPtr + 8#32 + 8#32)] at hd2
-    refine eventually_trans _ _ _ _
-      (hstep2 2 (Or.inr (Or.inl rfl)) (t0 := t4) (t1 := t5) (b0 := b4) (b1 := b5)
-        (tr := [t6, t7]) (br := [b6, b7])
-        (R := Eq ((UInt32.ofBitVec m2.1).At (p + 8#32)) ⋆
-          Eq ((UInt32.ofBitVec m3.1).At (p + 8#32 + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec b2).At (bPtr + 8#32)) ⋆
-            Eq ((UInt32.ofBitVec b3).At (bPtr + 8#32 + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec m0.1).At p) ⋆ Eq ((UInt32.ofBitVec m1.1).At (p + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆ R)
-        (isAligned_w32_add (isAligned_w32_add hpAl 8 (by decide)) 8 (by decide))
-        (isAligned_w32_add (isAligned_w32_add hbAl 8 (by decide)) 8 (by decide))
-        rf2 dm2 cs2 tr2 ha0_2 hs1_2 ha2_2 hs0_2 ht0_2 hx27_2 hra_2 (by ecancel)) ?_
-    rintro ⟨⟨⟨rf3, dm3, cs3⟩, pc3⟩, tr3⟩
-      ⟨rfl, hd3, ha0_3, hs1_3, ha2_3, hs0_3, ht0_3, hx27_3, hx26_3, ha1_3, hsp_3, hra_3, htr3⟩
-    rw [hm4, hm5] at hd3 ht0_3
-    dsimp only at ha0_3 hs1_3 ha2_3 hs0_3 hx27_3 hx26_3 ha1_3 hsp_3 hra_3 htr3
-    rw [hU2 (p + 8#32 + 8#32 + 8#32), hU2 (bPtr + 8#32 + 8#32 + 8#32)] at hd3
-    refine eventually_trans _ _ _ _
-      (hstep2 0 (Or.inl rfl) (t0 := t6) (t1 := t7) (b0 := b6) (b1 := b7) (tr := []) (br := [])
-        (R := Eq ((UInt32.ofBitVec m4.1).At (p + 8#32 + 8#32)) ⋆
-          Eq ((UInt32.ofBitVec m5.1).At (p + 8#32 + 8#32 + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec b4).At (bPtr + 8#32 + 8#32)) ⋆
-          Eq ((UInt32.ofBitVec b5).At (bPtr + 8#32 + 8#32 + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec m2.1).At (p + 8#32)) ⋆
-            Eq ((UInt32.ofBitVec m3.1).At (p + 8#32 + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec b2).At (bPtr + 8#32)) ⋆
-            Eq ((UInt32.ofBitVec b3).At (bPtr + 8#32 + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec m0.1).At p) ⋆ Eq ((UInt32.ofBitVec m1.1).At (p + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆ R)
-        (isAligned_w32_add (isAligned_w32_add (isAligned_w32_add hpAl 8 (by decide)) 8
-          (by decide)) 8 (by decide))
-        (isAligned_w32_add (isAligned_w32_add (isAligned_w32_add hbAl 8 (by decide)) 8
-          (by decide)) 8 (by decide))
-        rf3 dm3 cs3 tr3 ha0_3 hs1_3 ha2_3 hs0_3 ht0_3 hx27_3 hra_3 (by ecancel)) ?_
-    rintro ⟨⟨dF, pcF⟩, trF⟩ ⟨rfl, hdF, _, _, _, _, ht0F, _, hx26F, ha1F, hspF, hraF, htrF⟩
-    rw [hm6, hm7] at hdF ht0F
-    dsimp only at hx26F ha1F hspF hraF htrF
-    have hmw : macWords s [t0, t1, t2, t3, t4, t5, t6, t7] [b0, b1, b2, b3, b4, b5, b6, b7] cIn =
-        ([m0.1, m1.1, m2.1, m3.1, m4.1, m5.1, m6.1, m7.1], m7.2) := by
-      simp only [macWords, hm0, hm1, hm2, hm3, hm4, hm5, hm6, hm7]
-    exact byteStepCT_jr_done hretFd hraF hraEv
-      ⟨rfl, by rw [hmw]; rw [hU2, hU2, hU2, hU2, hU2, hU2, hU2, hU2]; ecancel,
-        by rw [hmw]; exact ht0F,
-        hx26_1 ▸ hx26_2 ▸ hx26_3 ▸ hx26F, ha1_1 ▸ ha1_2 ▸ ha1_3 ▸ ha1F,
-        hsp_1 ▸ hsp_2 ▸ hsp_3 ▸ hspF, hraF,
-        by dsimp only; rw [fetchPcsOfLeak_append, htrF, htr3, htr2, htr1]
-           simp only [fetchPcsOfLeak, mn2MacPcs, List.append_assoc, List.cons_append,
-             List.nil_append]; rfl⟩
+          st.ms.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧
+          (st.ms.data.dmem =⋆ WordsAt p (macWords s ts bs cIn).1 ⋆ WordsAt bPtr bs ⋆ R) ∧
+          st.ms.data.regs.get .t0 = (macWords s ts bs cIn).2 ∧
+          st.ms.data.regs.get .x26 = rf0.get .x26 ∧
+          st.ms.data.regs.get .a1 = rf0.get .a1 ∧
+          st.ms.data.regs.get .sp = rf0.get .sp ∧
+          st.ms.data.regs.get .ra = ra ∧
+          fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++ mn2MacPcs (2 * (m + 1)))
+        ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0x05e4#32 0xbc⟩, tr0⟩ from
+    hloop 3 (by decide) hpAl hbAl htL hbL rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0 hx27 hra hmem
+  intro m
+  induction m with
+  | zero =>
+    intro _ p bPtr s cIn ts bs R hpAl hbAl htL hbL rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0 hx27
+      hra hmem
+    match ts, bs, htL, hbL with
+    | [t0, t1], [b0, b1], _, _ =>
+      rw [wordsAt_cons2, wordsAt_cons2] at hmem
+      refine eventually_trans _ _ _ _
+        (mn2H1_ct (k := 1) (by decide) hpAl hpAl hbAl rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0 hx27
+          (Rb := _) (by ecancel) ⟨_, by ecancel⟩
+          (F := u32 t1 (p + 4#32) ⋆ WordsAt (p + 8#32) [] ⋆ u32 b0 bPtr ⋆ u32 b1 (bPtr + 4#32) ⋆
+            WordsAt (bPtr + 8#32) [] ⋆ R) (by ecancel)) ?_
+      rintro ⟨⟨⟨rf1, dm1, cs1⟩, pc1⟩, tr1⟩
+        ⟨hpc1, hd1, ha0_1, hs1_1, ha2_1, hs0_1, ht0_1, hx27_1, _, hx26_1, ha1_1, hsp_1, hra_1,
+          htr1⟩
+      dsimp only at hpc1
+      subst hpc1
+      refine eventually_trans _ _ _ _
+        (mn2H2_ct (k := 0) (by decide) hpAl hpAl hbAl rf1 dm1 cs1 tr1 ha0_1 hs1_1 ha2_1 hs0_1 ht0_1
+          hx27_1 (Rb := _) (by ecancel) ⟨_, by ecancel⟩
+          (F := u32 (macLimb s b0 t0 cIn).1 p ⋆ WordsAt (p + 8#32) [] ⋆ u32 b0 bPtr ⋆
+            u32 b1 (bPtr + 4#32) ⋆ WordsAt (bPtr + 8#32) [] ⋆ R) (by ecancel)) ?_
+      rintro ⟨⟨d2, _⟩, tr2⟩
+        ⟨hpc2, hd2, _, _, _, _, ht0_2, _, _, hx26_2, ha1_2, hsp_2, hra_2, htr2⟩
+      dsimp only at hpc2
+      subst hpc2
+      exact byteStepCT_jr_done hretFd (hra_2.trans (hra_1.trans hra)) hraEv
+        ⟨rfl, by simp only [macWords, wordsAt_cons2]; ecancel, ht0_2,
+          hx26_2.trans hx26_1, ha1_2.trans ha1_1, hsp_2.trans hsp_1, hra_2.trans (hra_1.trans hra),
+          by
+            rw [fetchPcsOfLeak_append, htr2, htr1]
+            simp only [fetchPcsOfLeak, mn2MacPcs, mn2H1Pcs, mn2H2Pcs, List.tail_cons,
+              List.append_assoc, List.cons_append, List.nil_append]
+            rfl⟩
+  | succ m ih =>
+    intro hm p bPtr s cIn ts bs R hpAl hbAl htL hbL rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0 hx27
+      hra hmem
+    match ts, bs, htL, hbL with
+    | t0 :: t1 :: tr, b0 :: b1 :: br, htL, hbL =>
+      have htrL : tr.length = 2 * (m + 1) := by
+        simp at htL
+        omega
+      have hbrL : br.length = 2 * (m + 1) := by
+        simp at hbL
+        omega
+      rw [wordsAt_cons2, wordsAt_cons2] at hmem
+      refine eventually_trans _ _ _ _
+        (mn2H1_ct (k := 2 * m + 3) (by omega) hpAl hpAl hbAl rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0
+          (by simpa [show 2 * (m + 1 + 1) = (2 * m + 3) + 1 by omega] using hx27)
+          (Rb := _) (by ecancel) ⟨_, by ecancel⟩
+          (F := u32 t1 (p + 4#32) ⋆ WordsAt (p + 8#32) tr ⋆ u32 b0 bPtr ⋆ u32 b1 (bPtr + 4#32) ⋆
+            WordsAt (bPtr + 8#32) br ⋆ R) (by ecancel)) ?_
+      rintro ⟨⟨⟨rf1, dm1, cs1⟩, pc1⟩, tr1⟩
+        ⟨hpc1, hd1, ha0_1, hs1_1, ha2_1, hs0_1, ht0_1, hx27_1, _, hx26_1, ha1_1, hsp_1, hra_1,
+          htr1⟩
+      dsimp only at hpc1
+      subst hpc1
+      refine eventually_trans _ _ _ _
+        (mn2H2_ct (k := 2 * (m + 1)) (by omega) hpAl hpAl hbAl rf1 dm1 cs1 tr1 ha0_1 hs1_1 ha2_1
+          hs0_1 ht0_1 (by simpa [show 2 * m + 3 = 2 * (m + 1) + 1 by omega] using hx27_1)
+          (Rb := _) (by ecancel) ⟨_, by ecancel⟩
+          (F := u32 (macLimb s b0 t0 cIn).1 p ⋆ WordsAt (p + 8#32) tr ⋆ u32 b0 bPtr ⋆
+            u32 b1 (bPtr + 4#32) ⋆ WordsAt (bPtr + 8#32) br ⋆ R) (by ecancel)) ?_
+      rintro ⟨⟨⟨rf2, dm2, cs2⟩, pc2⟩, tr2⟩
+        ⟨hpc2, hd2, ha0_2, hs1_2, ha2_2, hs0_2, ht0_2, hx27_2, _, hx26_2, ha1_2, hsp_2, hra_2,
+          htr2⟩
+      rw [show (if 2 * (m + 1) = 0 then pcAt 0x05e4#32 0x116 else pcAt 0x05e4#32 0xbc) =
+        pcAt 0x05e4#32 0xbc by rw [ite_eq_right (by omega)]] at hpc2
+      subst hpc2
+      refine eventually_trans _ _ _ _
+        (ih (by omega) (isAligned_w32_add hpAl 8 (by decide))
+          (isAligned_w32_add hbAl 8 (by decide)) htrL hbrL rf2 dm2 cs2 tr2 ha0_2 hs1_2 ha2_2 hs0_2
+          ht0_2 hx27_2 (hra_2.trans (hra_1.trans hra))
+          (R := u32 (macLimb s b0 t0 cIn).1 p ⋆
+            u32 (macLimb s b1 t1 (macLimb s b0 t0 cIn).2).1 (p + 4#32) ⋆
+            u32 b0 bPtr ⋆ u32 b1 (bPtr + 4#32) ⋆ R) (by ecancel)) ?_
+      rintro ⟨⟨dF, pcF⟩, trF⟩ ⟨hpcF, hdF, ht0F, hx26F, ha1F, hspF, hraF, htrF⟩
+      refine .done _ ⟨hpcF, by simp only [macWords, wordsAt_cons2]; ecancel, ht0F,
+        hx26F.trans (hx26_2.trans hx26_1), ha1F.trans (ha1_2.trans ha1_1),
+        hspF.trans (hsp_2.trans hsp_1), hraF,
+        by
+          rw [htrF, htr2, htr1, mn2MacPcs_step2, ← mn2PairPcs_eq]
+          simp only [List.append_assoc]⟩
 
 /-- **`mn2_mac_loop` (`0x06a0`) Shifted-by-1 Mode (`srcT = dst + 4`, `n = 7`, for `T >> 32 += m *
 N`).** -/
@@ -636,353 +692,137 @@ theorem mn2MacLoop_shift7_ct {p bPtr s cIn ra old0 : BitVec 32} {ts bs : List (B
         st.ms.data.regs.get .ra = ra ∧
         fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++ mn2MacPcs 7)
       ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0x05e4#32 0xbc⟩, tr0⟩ := by
-  have hfit : (0x05e4#32 : BitVec 32).toNat + 4 * c2ModNWords.length ≤ 2 ^ 32 := by
-    rw [c2ModNWords_length]; decide
-  have h1Chk : checkStraightLineBlock Config.rv32imc c2ModNImg 0x05e4#32
-      (pcAt 0x05e4#32 0xbc) mn2Half1Body = true :=
-    checkStraightLineBlock_of_halfStream (h0 := 94) hfit (by decide)
-      (c2ModNMul_slice (pre := []) (mid := mn2Half1Body)
-        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))
-  have hbeqFd : fetchDecode Config.rv32imc c2ModNImg 0x05e4#32 (pcAt 0x05e4#32 0xe2) =
-      some (4, ⟨.BEQ .x27 .x0 (.int64 52)⟩) :=
-    fetchDecode_of_halfStream_single (h0 := 113) hfit (by decide)
-      (c2ModNMul_slice (pre := mn2Half1Body) (mid := [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)])
-        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))
-  have h2Chk : checkStraightLineBlock Config.rv32imc c2ModNImg 0x05e4#32
-      (pcAt 0x05e4#32 0xe6) mn2Half2Body = true :=
-    checkStraightLineBlock_of_halfStream (h0 := 115) hfit (by decide)
-      (c2ModNMul_slice (pre := mn2Half1Body ++ [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)])
-        (mid := mn2Half2Body)
-        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))
-  have hbneFd : fetchDecode Config.rv32imc c2ModNImg 0x05e4#32 (pcAt 0x05e4#32 0x112) =
-      some (4, ⟨.BNE .x27 .x0 (.int64 (-86))⟩) :=
-    fetchDecode_of_halfStream_single (h0 := 137) hfit (by decide)
-      (c2ModNMul_slice (pre := mn2Half1Body ++ [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)] ++ mn2Half2Body)
-        (mid := [(4, ⟨.BNE .x27 .x0 (.int64 (-86))⟩)])
-        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))
-  have hretFd : fetchDecode Config.rv32imc c2ModNImg 0x05e4#32 (pcAt 0x05e4#32 0x116) =
-      some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) :=
-    fetchDecode_of_halfStream_single (h0 := 139) hfit (by decide)
-      (c2ModNMul_slice
-        (pre := mn2Half1Body ++ [(4, ⟨.BEQ .x27 .x0 (.int64 52)⟩)] ++ mn2Half2Body ++
-          [(4, ⟨.BNE .x27 .x0 (.int64 (-86))⟩)])
-        (mid := [(2, ⟨.JALR .x0 .ra (.int64 0)⟩)])
-        (by simpa [List.append_assoc] using c2ModNMul_stream_ok) (by decide))
-  have h0Eq : ∀ q : BitVec 32, q + (0 : Int64).toBitVec.setWidth 32 = q := fun q => by
-    rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
-  have h4Eq : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
-  have hstep2S : ∀ (k : Nat), k = 1 ∨ k = 3 ∨ k = 5 →
-      ∀ {q bq s cIn w0 t0 t1 b0 b1 : BitVec 32} {F : Mem 32 → Prop},
-      isAligned .W32 q = true → isAligned .W32 bq = true →
+  obtain ⟨_, _, _, _, hretFd⟩ := mn2Mac_chks
+  have hEmp : ∀ a b : BitVec 32, ([] : List UInt8).At a = ([] : List UInt8).At b := fun a b => by
+    apply Std.ExtHashMap.ext_getElem?
+    intro k
+    rw [get?_At [] a k (by simp), get?_At [] b k (by simp)]
+    rfl
+  suffices hloop : ∀ (m : Nat), m < 4 →
+      ∀ {p bPtr s cIn old0 : BitVec 32} {ts bs : List (BitVec 32)} {R : Mem 32 → Prop},
+      isAligned .W32 p = true → isAligned .W32 bPtr = true →
+      ts.length = 2 * m + 1 → bs.length = 2 * m + 1 →
       ∀ (rf0 : RegFile 32) (dm0 : Mem 32) (csrs0 : CsrFile 32) (tr0 : LeakTrace 32),
-      rf0.get .a0 = q → rf0.get .s1 = q + 4#32 → rf0.get .a2 = bq →
-      rf0.get .s0 = s → rf0.get .t0 = cIn → rf0.get .x27 = BitVec.ofNat 32 (k + 2) →
-      (dm0 =⋆ Eq ((UInt32.ofBitVec w0).At q) ⋆ Eq ((UInt32.ofBitVec t0).At (q + 4#32)) ⋆
-        Eq ((UInt32.ofBitVec t1).At (q + 8#32)) ⋆
-        Eq ((UInt32.ofBitVec b0).At bq) ⋆ Eq ((UInt32.ofBitVec b1).At (bq + 4#32)) ⋆ F) →
-      let p0 := macLimb s b0 t0 cIn
-      let p1 := macLimb s b1 t1 p0.2
+      rf0.get .a0 = p → rf0.get .s1 = p + 4#32 → rf0.get .a2 = bPtr →
+      rf0.get .s0 = s → rf0.get .t0 = cIn → rf0.get .x27 = BitVec.ofNat 32 (2 * m + 1) →
+      rf0.get .ra = ra →
+      (dm0 =⋆ u32 old0 p ⋆ WordsAt (p + 4#32) ts ⋆ WordsAt bPtr bs ⋆ R) →
       Eventually (byteStepCT Config.rv32imc CtProfile.bao1x c2ModNImg 0x05e4#32)
         (fun st =>
-          st.ms.pc = pcAt 0x05e4#32 0xbc ∧
-          (st.ms.data.dmem =⋆ Eq ((UInt32.ofBitVec p0.1).At q) ⋆
-            Eq ((UInt32.ofBitVec p1.1).At (q + 4#32)) ⋆ Eq ((UInt32.ofBitVec t1).At (q + 8#32)) ⋆
-            Eq ((UInt32.ofBitVec b0).At bq) ⋆ Eq ((UInt32.ofBitVec b1).At (bq + 4#32)) ⋆ F) ∧
-          st.ms.data.regs.get .a0 = q + 8#32 ∧ st.ms.data.regs.get .s1 = q + 8#32 + 4#32 ∧
-          st.ms.data.regs.get .a2 = bq + 8#32 ∧ st.ms.data.regs.get .s0 = s ∧
-          st.ms.data.regs.get .t0 = p1.2 ∧ st.ms.data.regs.get .x27 = BitVec.ofNat 32 k ∧
-          st.ms.data.regs.get .t2 = rf0.get .t2 ∧ st.ms.data.regs.get .x26 = rf0.get .x26 ∧
-          st.ms.data.regs.get .a1 = rf0.get .a1 ∧ st.ms.data.regs.get .sp = rf0.get .sp ∧
-          st.ms.data.regs.get .ra = rf0.get .ra ∧
-          fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++
-            [ 0x06a0#32, 0x06a2#32, 0x06a6#32, 0x06aa#32, 0x06ae#32, 0x06b0#32
-            , 0x06b4#32, 0x06b6#32, 0x06ba#32, 0x06be#32, 0x06c2#32, 0x06c4#32, 0x06c6#32
-            , 0x06ca#32, 0x06cc#32, 0x06d0#32, 0x06d4#32, 0x06d8#32, 0x06da#32
-            , 0x06de#32, 0x06e0#32, 0x06e4#32, 0x06e8#32, 0x06ec#32, 0x06ee#32
-            , 0x06f0#32, 0x06f2#32, 0x06f4#32, 0x06f6#32 ])
-        ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0x05e4#32 0xbc⟩, tr0⟩ := by
-    intro k hk q bq s cIn w0 t0 t1 b0 b1 F hqAl hbqAl rf0 dm0 csrs0 tr0
-      ha0 hs1 ha2 hs0 ht0 hx27 hmem
-    obtain ⟨p0, hp0⟩ : ∃ x, macLimb s b0 t0 cIn = x := ⟨_, rfl⟩
-    obtain ⟨p1, hp1⟩ : ∃ x, macLimb s b1 t1 p0.2 = x := ⟨_, rfl⟩
-    have hq8 : q + 4#32 + 4#32 = q + 8#32 := by rw [BitVec.add_assoc]; rfl
-    have hq12 : q + 4#32 + 8#32 = q + 8#32 + 4#32 := by rw [BitVec.add_assoc, BitVec.add_assoc]; rfl
-    refine eventually_trans _ _ _ _ (straightLineBlock_sound (cfg := Config.rv32imc) h1Chk
-      (Q := fun st =>
-        st.ms.pc = pcAt 0x05e4#32 0xe2 ∧
-        (st.ms.data.dmem =⋆ Eq ((UInt32.ofBitVec p0.1).At q) ⋆
-          Eq ((UInt32.ofBitVec t0).At (q + 4#32)) ⋆ Eq ((UInt32.ofBitVec t1).At (q + 8#32)) ⋆
-          Eq ((UInt32.ofBitVec b0).At bq) ⋆ Eq ((UInt32.ofBitVec b1).At (bq + 4#32)) ⋆ F) ∧
-        st.ms.data.regs.get .a0 = q ∧ st.ms.data.regs.get .s1 = q + 4#32 ∧
-        st.ms.data.regs.get .a2 = bq ∧ st.ms.data.regs.get .s0 = s ∧
-        st.ms.data.regs.get .t0 = p0.2 ∧ st.ms.data.regs.get .x27 = BitVec.ofNat 32 (k + 1) ∧
-        st.ms.data.regs.get .t2 = rf0.get .t2 ∧ st.ms.data.regs.get .x26 = rf0.get .x26 ∧
-        st.ms.data.regs.get .a1 = rf0.get .a1 ∧ st.ms.data.regs.get .sp = rf0.get .sp ∧
-        st.ms.data.regs.get .ra = rf0.get .ra ∧
-        fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++
-          [ 0x06a0#32, 0x06a2#32, 0x06a6#32, 0x06aa#32, 0x06ae#32, 0x06b0#32
-          , 0x06b4#32, 0x06b6#32, 0x06ba#32, 0x06be#32, 0x06c2#32, 0x06c4#32 ]) ?_) ?_
-    · unfold mn2Half1Body
-      refine mn2Step_sl (imm := 0) ha0 hs1 ha2 hs0 ht0
-        (by rw [h0Eq]; ecancel) ⟨_, by rw [h0Eq]; ecancel⟩
-        (F := Eq ((UInt32.ofBitVec t0).At (q + 4#32)) ⋆ Eq ((UInt32.ofBitVec t1).At (q + 8#32)) ⋆
-          Eq ((UInt32.ofBitVec b0).At bq) ⋆ Eq ((UInt32.ofBitVec b1).At (bq + 4#32)) ⋆ F)
-        (by rw [h0Eq]; ecancel)
-        (by rw [h0Eq]; exact hbqAl) (by rw [h0Eq]; exact isAligned_w32_add hqAl 4 (by decide))
-        (by rw [h0Eq]; exact hqAl) fun r1 d1 hd1 ht0_1 hpr1 => ?_
-      rw [h0Eq, hp0] at hd1; rw [hp0] at ht0_1
-      refine sl_addi (v := BitVec.ofNat 32 (k + 1))
-        (by rw [hpr1 .x27 (by simp), hx27]; exact bv32_add_neg1_succ'' (k + 1)) fun r2 hr2 => ?_
-      refine execStraightLineCT_nil ⟨rfl, (by ecancel),
-        (by rw [hr2]; rget_simp; rw [hpr1 .a0 (by simp), ha0]),
-        (by rw [hr2]; rget_simp; rw [hpr1 .s1 (by simp), hs1]),
-        (by rw [hr2]; rget_simp; rw [hpr1 .a2 (by simp), ha2]),
-        (by rw [hr2]; rget_simp; rw [hpr1 .s0 (by simp), hs0]),
-        (by rw [hr2]; rget_simp; exact ht0_1), (by rw [hr2]; rget_simp),
-        (by rw [hr2]; rget_simp; exact hpr1 .t2 (by simp)),
-        (by rw [hr2]; rget_simp; exact hpr1 .x26 (by simp)),
-        (by rw [hr2]; rget_simp; exact hpr1 .a1 (by simp)),
-        (by rw [hr2]; rget_simp; exact hpr1 .sp (by simp)),
-        (by rw [hr2]; rget_simp; exact hpr1 .ra (by simp)),
-        by repeat rw [fetchPcsOfLeak_append]
-           simp only [fetchPcsOfLeak, List.append_assoc, List.cons_append, List.nil_append]; rfl⟩
-    · rintro ⟨⟨⟨rf1, dm1, cs1⟩, pc1⟩, tr1⟩
-        ⟨rfl, hdm1, ha0_1, hs1_1, ha2_1, hs0_1, ht0_1, hx27_1, ht2_1, hx26_1, ha1_1, hsp_1, hra_1,
+          st.ms.pc = Int64.ofBitVec (ra.zeroExtend 64) ∧
+          (st.ms.data.dmem =⋆ WordsAt p (macWords s ts bs cIn).1 ⋆
+            u32 (ts.getD (2 * m) 0#32) (p + BitVec.ofNat 32 (4 * (2 * m + 1))) ⋆
+            WordsAt bPtr bs ⋆ R) ∧
+          st.ms.data.regs.get .t0 = (macWords s ts bs cIn).2 ∧
+          st.ms.data.regs.get .t2 = rf0.get .t2 ∧
+          st.ms.data.regs.get .x26 = rf0.get .x26 ∧
+          st.ms.data.regs.get .a1 = rf0.get .a1 ∧
+          st.ms.data.regs.get .sp = rf0.get .sp ∧
+          st.ms.data.regs.get .ra = ra ∧
+          fetchPcsOfLeak st.leak = fetchPcsOfLeak tr0 ++ mn2MacPcs (2 * m + 1))
+        ⟨⟨⟨rf0, dm0, csrs0⟩, pcAt 0x05e4#32 0xbc⟩, tr0⟩ from
+    hloop 3 (by decide) hpAl hbAl htL hbL rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0 hx27 hra hmem
+  intro m
+  induction m with
+  | zero =>
+    intro _ p bPtr s cIn old0 ts bs R hpAl hbAl htL hbL rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0
+      hx27 hra hmem
+    match ts, bs, htL, hbL with
+    | [t0], [b0], _, _ =>
+      simp only [WordsAt, BitVec.add_assoc, show (4#32 : BitVec 32) + 4#32 = 8#32 from rfl] at hmem
+      refine eventually_trans _ _ _ _
+        (mn2H1_ct (k := 0) (by decide) hpAl (isAligned_w32_add hpAl 4 (by decide)) hbAl
+          rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0 hx27
+          (Rb := _) (by ecancel) ⟨_, by ecancel⟩
+          (F := u32 t0 (p + 4#32) ⋆ Eq (([] : List UInt8).At (p + 8#32)) ⋆ u32 b0 bPtr ⋆
+            Eq (([] : List UInt8).At (bPtr + 4#32)) ⋆ R) (by ecancel)) ?_
+      rintro ⟨⟨d1, _⟩, tr1⟩
+        ⟨hpc1, hd1, _, _, _, _, ht0_1, _, ht2_1, hx26_1, ha1_1, hsp_1, hra_1, htr1⟩
+      dsimp only at hpc1
+      subst hpc1
+      exact byteStepCT_jr_done hretFd (hra_1.trans hra) hraEv
+        ⟨rfl, by
+          simp only [macWords, WordsAt, u32, List.getD, Nat.mul_zero, Nat.zero_add, Nat.mul_one,
+            List.getElem?_cons_zero, Option.getD]
+          rw [hEmp (p + 4#32) (p + 8#32)]
+          ecancel,
+          ht0_1, ht2_1, hx26_1, ha1_1, hsp_1, hra_1.trans hra,
+          by
+            rw [fetchPcsOfLeak_append, htr1]
+            simp only [fetchPcsOfLeak, mn2MacPcs, mn2H1Pcs, List.append_assoc,
+              List.cons_append, List.nil_append]
+            rfl⟩
+  | succ m ih =>
+    intro hm p bPtr s cIn old0 ts bs R hpAl hbAl htL hbL rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0
+      hx27 hra hmem
+    match ts, bs, htL, hbL with
+    | t0 :: t1 :: tr, b0 :: b1 :: br, htL, hbL =>
+      have htrL : tr.length = 2 * m + 1 := by
+        simp at htL
+        omega
+      have hbrL : br.length = 2 * m + 1 := by
+        simp at hbL
+        omega
+      rw [wordsAt_cons2, wordsAt_cons2] at hmem
+      have hq8 : p + 4#32 + 4#32 = p + 8#32 := by
+        rw [BitVec.add_assoc]
+        rfl
+      have hq12 : p + 4#32 + 8#32 = p + 8#32 + 4#32 := by
+        rw [BitVec.add_assoc, BitVec.add_assoc]
+        rfl
+      rw [hq8, hq12] at hmem
+      refine eventually_trans _ _ _ _
+        (mn2H1_ct (k := 2 * m + 2) (by omega) hpAl (isAligned_w32_add hpAl 4 (by decide)) hbAl
+          rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0
+          (by simpa [show 2 * (m + 1) + 1 = (2 * m + 2) + 1 by omega] using hx27)
+          (Rb := _) (by ecancel) ⟨_, by ecancel⟩
+          (F := u32 t0 (p + 4#32) ⋆ u32 t1 (p + 8#32) ⋆ WordsAt (p + 8#32 + 4#32) tr ⋆
+            u32 b0 bPtr ⋆ u32 b1 (bPtr + 4#32) ⋆ WordsAt (bPtr + 8#32) br ⋆ R) (by ecancel)) ?_
+      rintro ⟨⟨⟨rf1, dm1, cs1⟩, pc1⟩, tr1⟩
+        ⟨hpc1, hd1, ha0_1, hs1_1, ha2_1, hs0_1, ht0_1, hx27_1, ht2_1, hx26_1, ha1_1, hsp_1, hra_1,
           htr1⟩
-      refine byteStepCT_beq_step hbeqFd (tgtOff := 0x116) (by decide) (by decide) ?_
-      have hntk : (rf1.get .x27 == rf1.get .x0) = false := by
-        rw [hx27_1, RegFile.get_x0]; rcases hk with rfl | rfl | rfl <;> decide
-      dsimp only; rw [hntk]
-      refine eventually_trans _ _ _ _ (straightLineBlock_sound (cfg := Config.rv32imc) h2Chk
-        (Q := fun st =>
-          st.ms.pc = pcAt 0x05e4#32 0x112 ∧
-          (st.ms.data.dmem =⋆ Eq ((UInt32.ofBitVec p0.1).At q) ⋆
-            Eq ((UInt32.ofBitVec p1.1).At (q + 4#32)) ⋆ Eq ((UInt32.ofBitVec t1).At (q + 8#32)) ⋆
-            Eq ((UInt32.ofBitVec b0).At bq) ⋆ Eq ((UInt32.ofBitVec b1).At (bq + 4#32)) ⋆ F) ∧
-          st.ms.data.regs.get .a0 = q + 8#32 ∧ st.ms.data.regs.get .s1 = q + 8#32 + 4#32 ∧
-          st.ms.data.regs.get .a2 = bq + 8#32 ∧ st.ms.data.regs.get .s0 = s ∧
-          st.ms.data.regs.get .t0 = p1.2 ∧ st.ms.data.regs.get .x27 = BitVec.ofNat 32 k ∧
-          st.ms.data.regs.get .t2 = rf0.get .t2 ∧ st.ms.data.regs.get .x26 = rf0.get .x26 ∧
-          st.ms.data.regs.get .a1 = rf0.get .a1 ∧ st.ms.data.regs.get .sp = rf0.get .sp ∧
-          st.ms.data.regs.get .ra = rf0.get .ra ∧
-          fetchPcsOfLeak st.leak = fetchPcsOfLeak tr1 ++
-            [ 0x06c6#32, 0x06ca#32, 0x06cc#32, 0x06d0#32, 0x06d4#32, 0x06d8#32, 0x06da#32
-            , 0x06de#32, 0x06e0#32, 0x06e4#32, 0x06e8#32, 0x06ec#32, 0x06ee#32
-            , 0x06f0#32, 0x06f2#32, 0x06f4#32 ]) ?_) ?_
-      · unfold mn2Half2Body
-        refine mn2Step_sl (imm := 4) ha0_1 hs1_1 ha2_1 hs0_1 ht0_1
-          (by rw [h4Eq]; ecancel) ⟨_, by rw [h4Eq, hq8]; ecancel⟩
-          (F := Eq ((UInt32.ofBitVec p0.1).At q) ⋆ Eq ((UInt32.ofBitVec t1).At (q + 8#32)) ⋆
-            Eq ((UInt32.ofBitVec b0).At bq) ⋆ Eq ((UInt32.ofBitVec b1).At (bq + 4#32)) ⋆ F)
-          (by rw [h4Eq]; ecancel)
-          (by rw [h4Eq]; exact isAligned_w32_add hbqAl 4 (by decide))
-          (by rw [h4Eq, hq8]; exact isAligned_w32_add hqAl 8 (by decide))
-          (by rw [h4Eq]; exact isAligned_w32_add hqAl 4 (by decide))
-          fun r3 d2 hd2 ht0_2 hpr3 => ?_
-        rw [h4Eq, hp1] at hd2; rw [hp1] at ht0_2
-        refine sl_addi (v := q + 8#32) (by rw [hpr3 .a0 (by simp), ha0_1]; rfl) fun r4 hr4 => ?_
-        refine sl_addi (v := q + 8#32 + 4#32)
-          (by rw [hr4]; rget_simp; rw [hpr3 .s1 (by simp), hs1_1]; exact hq12) fun r5 hr5 => ?_
-        refine sl_addi (v := bq + 8#32)
-          (by rw [hr5, hr4]; rget_simp; rw [hpr3 .a2 (by simp), ha2_1]; rfl) fun r6 hr6 => ?_
-        refine sl_addi (v := BitVec.ofNat 32 k)
-          (by rw [hr6, hr5, hr4]; rget_simp; rw [hpr3 .x27 (by simp), hx27_1]
-              exact bv32_add_neg1_succ'' k) fun r7 hr7 => ?_
-        refine execStraightLineCT_nil ⟨rfl, (by ecancel),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp),
-          (by rw [hr7, hr6, hr5]; rget_simp),
-          (by rw [hr7, hr6]; rget_simp),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .s0 (by simp), hs0_1]),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; exact ht0_2), (by rw [hr7]; rget_simp),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .t2 (by simp), ht2_1]),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .x26 (by simp), hx26_1]),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .a1 (by simp), ha1_1]),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .sp (by simp), hsp_1]),
-          (by rw [hr7, hr6, hr5, hr4]; rget_simp; rw [hpr3 .ra (by simp), hra_1]),
-          by repeat rw [fetchPcsOfLeak_append]
-             simp only [fetchPcsOfLeak, List.append_assoc, List.cons_append, List.nil_append]; rfl⟩
-      · rintro ⟨⟨dF, pcF⟩, trF⟩
-          ⟨rfl, hdF, ha0F, hs1F, ha2F, hs0F, ht0F, hx27F, ht2F, hx26F, ha1F, hspF, hraF, htrF⟩
-        refine byteStepCT_bne_step hbneFd (tgtOff := 0xbc) (by decide) (by decide) ?_
-        have htk : (dF.regs.get .x27 != dF.regs.get .x0) = true := by
-          rw [hx27F, RegFile.get_x0]; rcases hk with rfl | rfl | rfl <;> decide
-        dsimp only; rw [htk]
-        refine .done _ ⟨rfl, by simpa [hp0, hp1] using hdF, ha0F, hs1F, ha2F, hs0F,
-          by simpa [hp0, hp1] using ht0F, hx27F, ht2F, hx26F, ha1F, hspF, hraF, ?_⟩
-        dsimp only at htrF htr1 ⊢
-        rw [fetchPcsOfLeak_append, htrF, htr1]
-        simp only [fetchPcsOfLeak, List.append_assoc, List.cons_append, List.nil_append]
+      dsimp only at hpc1
+      subst hpc1
+      refine eventually_trans _ _ _ _
+        (mn2H2_ct (k := 2 * m + 1) (by omega) hpAl (isAligned_w32_add hpAl 4 (by decide)) hbAl
+          rf1 dm1 cs1 tr1 ha0_1 hs1_1 ha2_1 hs0_1 ht0_1
+          (by simpa [show 2 * m + 2 = (2 * m + 1) + 1 by omega] using hx27_1)
+          (Rb := _) (by ecancel) ⟨_, by rw [hq8]; ecancel⟩
+          (F := u32 (macLimb s b0 t0 cIn).1 p ⋆ u32 t1 (p + 8#32) ⋆ WordsAt (p + 8#32 + 4#32) tr ⋆
+            u32 b0 bPtr ⋆ u32 b1 (bPtr + 4#32) ⋆ WordsAt (bPtr + 8#32) br ⋆ R) (by ecancel)) ?_
+      rintro ⟨⟨⟨rf2, dm2, cs2⟩, pc2⟩, tr2⟩
+        ⟨hpc2, hd2, ha0_2, hs1_2, ha2_2, hs0_2, ht0_2, hx27_2, ht2_2, hx26_2, ha1_2, hsp_2, hra_2,
+          htr2⟩
+      dsimp only at hpc2
+      subst hpc2
+      refine eventually_trans _ _ _ _
+        (ih (by omega) (isAligned_w32_add hpAl 8 (by decide))
+          (isAligned_w32_add hbAl 8 (by decide)) htrL hbrL rf2 dm2 cs2 tr2 ha0_2
+          (by rw [hs1_2, hq12]) ha2_2 hs0_2 ht0_2 hx27_2 (hra_2.trans (hra_1.trans hra))
+          (old0 := t1)
+          (R := u32 (macLimb s b0 t0 cIn).1 p ⋆
+            u32 (macLimb s b1 t1 (macLimb s b0 t0 cIn).2).1 (p + 4#32) ⋆
+            u32 b0 bPtr ⋆ u32 b1 (bPtr + 4#32) ⋆ R) (by ecancel)) ?_
+      rintro ⟨⟨dF, pcF⟩, trF⟩ ⟨hpcF, hdF, ht0F, ht2F, hx26F, ha1F, hspF, hraF, htrF⟩
+      have hOff : p + 8#32 + BitVec.ofNat 32 (4 * (2 * m + 1)) =
+          p + BitVec.ofNat 32 (4 * (2 * (m + 1) + 1)) := by
+        rw [BitVec.add_assoc, show (8#32 : BitVec 32) = BitVec.ofNat 32 8 from rfl,
+          ← BitVec.ofNat_add, show 8 + 4 * (2 * m + 1) = 4 * (2 * (m + 1) + 1) by omega]
+      have hGetD : (t0 :: t1 :: tr).getD (2 * (m + 1)) 0#32 = tr.getD (2 * m) 0#32 := by
+        rw [show 2 * (m + 1) = (2 * m) + 2 by omega]
         rfl
-  -- Now chain 3 pairs (`7 -> 5 -> 3 -> 1`) + final 1-limb mid-exit!
-  match ts, bs, htL, hbL with
-  | [t0, t1, t2, t3, t4, t5, t6], [b0, b1, b2, b3, b4, b5, b6], _, _ =>
-    obtain ⟨m0, hm0⟩ : ∃ x, macLimb s b0 t0 cIn = x := ⟨_, rfl⟩
-    obtain ⟨m1, hm1⟩ : ∃ x, macLimb s b1 t1 m0.2 = x := ⟨_, rfl⟩
-    obtain ⟨m2, hm2⟩ : ∃ x, macLimb s b2 t2 m1.2 = x := ⟨_, rfl⟩
-    obtain ⟨m3, hm3⟩ : ∃ x, macLimb s b3 t3 m2.2 = x := ⟨_, rfl⟩
-    obtain ⟨m4, hm4⟩ : ∃ x, macLimb s b4 t4 m3.2 = x := ⟨_, rfl⟩
-    obtain ⟨m5, hm5⟩ : ∃ x, macLimb s b5 t5 m4.2 = x := ⟨_, rfl⟩
-    obtain ⟨m6, hm6⟩ : ∃ x, macLimb s b6 t6 m5.2 = x := ⟨_, rfl⟩
-    have hW7 : ∀ (q w0 w1 w2 w3 w4 w5 w6 : BitVec 32), WordsAt q [w0, w1, w2, w3, w4, w5, w6] =
-        Eq ((UInt32.ofBitVec w0).At q) ⋆ Eq ((UInt32.ofBitVec w1).At (q + 4#32)) ⋆
-        Eq ((UInt32.ofBitVec w2).At (q + 8#32)) ⋆ Eq ((UInt32.ofBitVec w3).At (q + 12#32)) ⋆
-        Eq ((UInt32.ofBitVec w4).At (q + 16#32)) ⋆ Eq ((UInt32.ofBitVec w5).At (q + 20#32)) ⋆
-        Eq ((UInt32.ofBitVec w6).At (q + 24#32)) ⋆ Eq (([] : List UInt8).At (q + 28#32)) := by
-      intro q w0 w1 w2 w3 w4 w5 w6
-      simp only [WordsAt]
-      rw [BitVec.add_assoc, show (4#32 : BitVec 32) + 4#32 = 8#32 from rfl,
-          BitVec.add_assoc, show (8#32 : BitVec 32) + 4#32 = 12#32 from rfl,
-          BitVec.add_assoc, show (12#32 : BitVec 32) + 4#32 = 16#32 from rfl,
-          BitVec.add_assoc, show (16#32 : BitVec 32) + 4#32 = 20#32 from rfl,
-          BitVec.add_assoc, show (20#32 : BitVec 32) + 4#32 = 24#32 from rfl,
-          BitVec.add_assoc, show (24#32 : BitVec 32) + 4#32 = 28#32 from rfl]
-      ac_rfl
-    rw [hW7, hW7] at hmem
-    have h12 : ∀ q : BitVec 32, q + 4#32 + 8#32 = q + 12#32 := fun q =>
-      by rw [BitVec.add_assoc]; rfl
-    have h16 : ∀ q : BitVec 32, q + 4#32 + 12#32 = q + 16#32 := fun q =>
-      by rw [BitVec.add_assoc]; rfl
-    have h20 : ∀ q : BitVec 32, q + 4#32 + 16#32 = q + 20#32 := fun q =>
-      by rw [BitVec.add_assoc]; rfl
-    have h24 : ∀ q : BitVec 32, q + 4#32 + 20#32 = q + 24#32 := fun q =>
-      by rw [BitVec.add_assoc]; rfl
-    have h28 : ∀ q : BitVec 32, q + 4#32 + 24#32 = q + 28#32 := fun q =>
-      by rw [BitVec.add_assoc]; rfl
-    have h32 : ∀ q : BitVec 32, q + 4#32 + 28#32 = q + 32#32 := fun q =>
-      by rw [BitVec.add_assoc]; rfl
-    rw [show p + 4#32 + 4#32 = p + 8#32 by rw [BitVec.add_assoc]; rfl,
-        h12 p, h16 p, h20 p, h24 p, h28 p, h32 p] at hmem
-    refine eventually_trans _ _ _ _
-      (hstep2S 5 (Or.inr (Or.inr rfl)) (w0 := old0) (t0 := t0) (t1 := t1) (b0 := b0) (b1 := b1)
-        (F := Eq ((UInt32.ofBitVec t2).At (p + 12#32)) ⋆ Eq ((UInt32.ofBitVec t3).At (p + 16#32)) ⋆
-          Eq ((UInt32.ofBitVec t4).At (p + 20#32)) ⋆ Eq ((UInt32.ofBitVec t5).At (p + 24#32)) ⋆
-          Eq ((UInt32.ofBitVec t6).At (p + 28#32)) ⋆ Eq (([] : List UInt8).At (p + 32#32)) ⋆
-          Eq ((UInt32.ofBitVec b2).At (bPtr + 8#32)) ⋆ Eq ((UInt32.ofBitVec b3).At (bPtr + 12#32)) ⋆
-          Eq ((UInt32.ofBitVec b4).At (bPtr + 16#32)) ⋆
-            Eq ((UInt32.ofBitVec b5).At (bPtr + 20#32)) ⋆
-          Eq ((UInt32.ofBitVec b6).At (bPtr + 24#32)) ⋆ Eq (([] : List UInt8).At (bPtr + 28#32)) ⋆
-            R)
-        hpAl hbAl rf0 dm0 csrs0 tr0 ha0 hs1 ha2 hs0 ht0 hx27
-        ((congrFun (by ac_rfl) dm0).mp hmem)) ?_
-    rintro ⟨⟨⟨rf1, dm1, cs1⟩, pc1⟩, tr1⟩
-      ⟨rfl, hd1, ha0_1, hs1_1, ha2_1, hs0_1, ht0_1, hx27_1, ht2_1, hx26_1, ha1_1, hsp_1, hra_1,
-        htr1⟩
-    rw [hm0, hm1] at hd1 ht0_1
-    dsimp only at hd1 ha0_1 hs1_1 ha2_1 hs0_1 ht0_1 hx27_1 ht2_1 hx26_1 ha1_1 hsp_1 hra_1 htr1
-    have hp8_4 : p + 8#32 + 4#32 = p + 12#32 := by rw [BitVec.add_assoc]; rfl
-    have hp8_8 : p + 8#32 + 8#32 = p + 16#32 := by rw [BitVec.add_assoc]; rfl
-    have hb8_4 : bPtr + 8#32 + 4#32 = bPtr + 12#32 := by rw [BitVec.add_assoc]; rfl
-    have hb8_8 : bPtr + 8#32 + 8#32 = bPtr + 16#32 := by rw [BitVec.add_assoc]; rfl
-    refine eventually_trans _ _ _ _
-      (hstep2S 3 (Or.inr (Or.inl rfl)) (w0 := t1) (t0 := t2) (t1 := t3) (b0 := b2) (b1 := b3)
-        (F := Eq ((UInt32.ofBitVec m0.1).At p) ⋆ Eq ((UInt32.ofBitVec m1.1).At (p + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec t4).At (p + 20#32)) ⋆ Eq ((UInt32.ofBitVec t5).At (p + 24#32)) ⋆
-          Eq ((UInt32.ofBitVec t6).At (p + 28#32)) ⋆ Eq (([] : List UInt8).At (p + 32#32)) ⋆
-          Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec b4).At (bPtr + 16#32)) ⋆
-            Eq ((UInt32.ofBitVec b5).At (bPtr + 20#32)) ⋆
-          Eq ((UInt32.ofBitVec b6).At (bPtr + 24#32)) ⋆ Eq (([] : List UInt8).At (bPtr + 28#32)) ⋆
-            R)
-        (isAligned_w32_add hpAl 8 (by decide)) (isAligned_w32_add hbAl 8 (by decide))
-        rf1 dm1 cs1 tr1 ha0_1 hs1_1 ha2_1 hs0_1 ht0_1 hx27_1
-        (by rw [hp8_4, hp8_8, hb8_4]; exact (congrFun (by ac_rfl) dm1).mp hd1)) ?_
-    rintro ⟨⟨⟨rf2, dm2, cs2⟩, pc2⟩, tr2⟩
-      ⟨rfl, hd2, ha0_2, hs1_2, ha2_2, hs0_2, ht0_2, hx27_2, ht2_2, hx26_2, ha1_2, hsp_2, hra_2,
-        htr2⟩
-    rw [hm2, hm3] at hd2 ht0_2
-    dsimp only at hd2 ha0_2 hs1_2 ha2_2 hs0_2 ht0_2 hx27_2 ht2_2 hx26_2 ha1_2 hsp_2 hra_2 htr2
-    rw [hp8_8] at ha0_2 hs1_2; rw [hb8_8] at ha2_2
-    have hp16_4 : p + 16#32 + 4#32 = p + 20#32 := by rw [BitVec.add_assoc]; rfl
-    have hp16_8 : p + 16#32 + 8#32 = p + 24#32 := by rw [BitVec.add_assoc]; rfl
-    have hb16_4 : bPtr + 16#32 + 4#32 = bPtr + 20#32 := by rw [BitVec.add_assoc]; rfl
-    have hb16_8 : bPtr + 16#32 + 8#32 = bPtr + 24#32 := by rw [BitVec.add_assoc]; rfl
-    refine eventually_trans _ _ _ _
-      (hstep2S 1 (Or.inl rfl) (w0 := t3) (t0 := t4) (t1 := t5) (b0 := b4) (b1 := b5)
-        (F := Eq ((UInt32.ofBitVec m0.1).At p) ⋆ Eq ((UInt32.ofBitVec m1.1).At (p + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec m2.1).At (p + 8#32)) ⋆ Eq ((UInt32.ofBitVec m3.1).At (p + 12#32)) ⋆
-          Eq ((UInt32.ofBitVec t6).At (p + 28#32)) ⋆ Eq (([] : List UInt8).At (p + 32#32)) ⋆
-          Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec b2).At (bPtr + 8#32)) ⋆ Eq ((UInt32.ofBitVec b3).At (bPtr + 12#32)) ⋆
-          Eq ((UInt32.ofBitVec b6).At (bPtr + 24#32)) ⋆ Eq (([] : List UInt8).At (bPtr + 28#32)) ⋆
-            R)
-        (isAligned_w32_add hpAl 16 (by decide)) (isAligned_w32_add hbAl 16 (by decide))
-        rf2 dm2 cs2 tr2 ha0_2 hs1_2 ha2_2 hs0_2 ht0_2 hx27_2
-        (by rw [hp8_4, hp8_8, hb8_4] at hd2; rw [hp16_4, hp16_8, hb16_4]
-            exact (congrFun (by ac_rfl) dm2).mp hd2)) ?_
-    rintro ⟨⟨⟨rf3, dm3, cs3⟩, pc3⟩, tr3⟩
-      ⟨rfl, hd3, ha0_3, hs1_3, ha2_3, hs0_3, ht0_3, hx27_3, ht2_3, hx26_3, ha1_3, hsp_3, hra_3,
-        htr3⟩
-    rw [hm4, hm5] at hd3 ht0_3
-    dsimp only at hd3 ha0_3 hs1_3 ha2_3 hs0_3 ht0_3 hx27_3 ht2_3 hx26_3 ha1_3 hsp_3 hra_3 htr3
-    rw [hp16_8] at ha0_3 hs1_3; rw [hb16_8] at ha2_3
-    have hp24_4 : p + 24#32 + 4#32 = p + 28#32 := by rw [BitVec.add_assoc]; rfl
-    refine eventually_trans _ _ _ _ (straightLineBlock_sound (cfg := Config.rv32imc) h1Chk
-      (Q := fun st =>
-        st.ms.pc = pcAt 0x05e4#32 0xe2 ∧
-        (st.ms.data.dmem =⋆ WordsAt p [m0.1, m1.1, m2.1, m3.1, m4.1, m5.1, m6.1] ⋆
-          Eq ((UInt32.ofBitVec t6).At (p + 28#32)) ⋆
-          WordsAt bPtr [b0, b1, b2, b3, b4, b5, b6] ⋆ R) ∧
-        st.ms.data.regs.get .t0 = m6.2 ∧ st.ms.data.regs.get .x27 = 0#32 ∧
-        st.ms.data.regs.get .t2 = rf0.get .t2 ∧ st.ms.data.regs.get .x26 = rf0.get .x26 ∧
-        st.ms.data.regs.get .a1 = rf0.get .a1 ∧ st.ms.data.regs.get .sp = rf0.get .sp ∧
-        st.ms.data.regs.get .ra = ra ∧
-        fetchPcsOfLeak st.leak = fetchPcsOfLeak tr3 ++
-          [ 0x06a0#32, 0x06a2#32, 0x06a6#32, 0x06aa#32, 0x06ae#32, 0x06b0#32
-          , 0x06b4#32, 0x06b6#32, 0x06ba#32, 0x06be#32, 0x06c2#32, 0x06c4#32 ]) ?_) ?_
-    · unfold mn2Half1Body
-      rw [hp16_4, hp16_8, hb16_4] at hd3
-      refine mn2Step_sl (imm := 0) (oldW := t5) ha0_3 hs1_3 ha2_3 hs0_3 ht0_3
-        (by rw [h0Eq]; ecancel) ⟨_, by rw [h0Eq, hp24_4]; ecancel⟩
-        (F := Eq ((UInt32.ofBitVec m0.1).At p) ⋆ Eq ((UInt32.ofBitVec m1.1).At (p + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec m2.1).At (p + 8#32)) ⋆ Eq ((UInt32.ofBitVec m3.1).At (p + 12#32)) ⋆
-          Eq ((UInt32.ofBitVec m4.1).At (p + 16#32)) ⋆ Eq ((UInt32.ofBitVec m5.1).At (p + 20#32)) ⋆
-          Eq ((UInt32.ofBitVec t6).At (p + 28#32)) ⋆ Eq (([] : List UInt8).At (p + 32#32)) ⋆
-          Eq ((UInt32.ofBitVec b0).At bPtr) ⋆ Eq ((UInt32.ofBitVec b1).At (bPtr + 4#32)) ⋆
-          Eq ((UInt32.ofBitVec b2).At (bPtr + 8#32)) ⋆ Eq ((UInt32.ofBitVec b3).At (bPtr + 12#32)) ⋆
-          Eq ((UInt32.ofBitVec b4).At (bPtr + 16#32)) ⋆
-            Eq ((UInt32.ofBitVec b5).At (bPtr + 20#32)) ⋆
-          Eq ((UInt32.ofBitVec b6).At (bPtr + 24#32)) ⋆ Eq (([] : List UInt8).At (bPtr + 28#32)) ⋆
-            R)
-        (by rw [h0Eq]; exact (congrFun (by ac_rfl) dm3).mp hd3)
-        (by rw [h0Eq]; exact isAligned_w32_add hbAl 24 (by decide))
-        (by rw [h0Eq, hp24_4]; exact isAligned_w32_add hpAl 28 (by decide))
-        (by rw [h0Eq]; exact isAligned_w32_add hpAl 24 (by decide))
-        fun r4 d4 hd4 ht0_4 hpr4 => ?_
-      rw [h0Eq, hm6] at hd4; rw [hm6] at ht0_4
-      refine sl_addi (v := 0#32)
-        (by rw [hpr4 .x27 (by simp), hx27_3]; exact bv32_add_neg1_succ'' 0) fun r5 hr5 => ?_
-      refine execStraightLineCT_nil ⟨rfl, ?_,
-        (by rw [hr5]; rget_simp; exact ht0_4), (by rw [hr5]; rget_simp),
-        (by rw [hr5]; rget_simp; rw [hpr4 .t2 (by simp), ht2_3, ht2_2, ht2_1]),
-        (by rw [hr5]; rget_simp; rw [hpr4 .x26 (by simp), hx26_3, hx26_2, hx26_1]),
-        (by rw [hr5]; rget_simp; rw [hpr4 .a1 (by simp), ha1_3, ha1_2, ha1_1]),
-        (by rw [hr5]; rget_simp; rw [hpr4 .sp (by simp), hsp_3, hsp_2, hsp_1]),
-        (by rw [hr5]; rget_simp; rw [hpr4 .ra (by simp), hra_3, hra_2, hra_1, hra]),
-        by repeat rw [fetchPcsOfLeak_append]
-           simp only [fetchPcsOfLeak, List.append_assoc, List.cons_append, List.nil_append]; rfl⟩
-      dsimp only
-      rw [hW7, hW7]
-      have hEmp : ([] : List UInt8).At (p + 28#32) = ([] : List UInt8).At (p + 32#32) := by
-        apply Std.ExtHashMap.ext_getElem?
-        intro k
-        rw [get?_At [] (p + 28#32) k (by simp), get?_At [] (p + 32#32) k (by simp)]
-        rfl
-      rw [hEmp]
-      exact (congrFun (by ac_rfl) d4).mp hd4
-    · rintro ⟨⟨dF, pcF⟩, trF⟩ ⟨rfl, hdF, ht0F, hx27F, ht2F, hx26F, ha1F, hspF, hraF, htrF⟩
-      refine byteStepCT_beq_step hbeqFd (tgtOff := 0x116) (by decide) (by decide) ?_
-      have htk : (dF.regs.get .x27 == dF.regs.get .x0) = true := by rw [hx27F, RegFile.get_x0]; rfl
-      dsimp only; rw [htk]
-      have hmw : macWords s [t0, t1, t2, t3, t4, t5, t6] [b0, b1, b2, b3, b4, b5, b6] cIn =
-          ([m0.1, m1.1, m2.1, m3.1, m4.1, m5.1, m6.1], m6.2) := by
-        simp only [macWords, hm0, hm1, hm2, hm3, hm4, hm5, hm6]
-      exact byteStepCT_jr_done hretFd hraF hraEv
-        ⟨rfl, by rw [hmw]; exact hdF, by rw [hmw]; exact ht0F,
-          ht2F, hx26F, ha1F, hspF, hraF,
-          by dsimp only at htrF htr3 htr2 htr1 ⊢
-             rw [fetchPcsOfLeak_append, fetchPcsOfLeak_append, htrF, htr3, htr2, htr1]
-             simp only [fetchPcsOfLeak, mn2MacPcs, List.append_assoc, List.cons_append,
-               List.nil_append]; rfl⟩
+      have hmw1 : (macWords s (t0 :: t1 :: tr) (b0 :: b1 :: br) cIn).1 =
+          (macLimb s b0 t0 cIn).1 :: (macLimb s b1 t1 (macLimb s b0 t0 cIn).2).1 ::
+          (macWords s tr br (macLimb s b1 t1 (macLimb s b0 t0 cIn).2).2).1 := rfl
+      refine .done _ ⟨hpcF, by
+        rw [hmw1, wordsAt_cons2, wordsAt_cons2, hGetD]
+        rw [hOff] at hdF
+        ecancel,
+        ht0F, ht2F.trans (ht2_2.trans ht2_1), hx26F.trans (hx26_2.trans hx26_1),
+        ha1F.trans (ha1_2.trans ha1_1), hspF.trans (hsp_2.trans hsp_1), hraF,
+        by
+          rw [htrF, htr2, htr1, mn2MacPcs_step2_odd, ← mn2PairPcs_eq]
+          simp only [List.append_assoc]⟩
 
 end
 
