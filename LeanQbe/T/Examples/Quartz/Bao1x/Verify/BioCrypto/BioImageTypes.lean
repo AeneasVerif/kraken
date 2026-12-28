@@ -34,6 +34,34 @@ def safeGcdE0Words : List (BitVec 32) :=
 def word32ToHalfwords (w : BitVec 32) : List (BitVec 16) :=
   [w.extractLsb' 0 16, w.extractLsb' 16 16]
 
+/-- Unpack `n` little-endian 16-bit halfwords from a packed `Nat` literal (LSB-first). -/
+def unpackHalfwords : Nat → Nat → List (BitVec 16)
+  | 0, _ => []
+  | n + 1, v => BitVec.ofNat 16 v :: unpackHalfwords n (v / 65536)
+
+/-- Unpack `k` halfword chunks whose lengths (each `< 256`) are packed 8 bits/entry LSB-first in
+`lens` and whose halfwords are concatenated LSB-first in `data`. -/
+def unpackHalfwordChunks : Nat → Nat → Nat → List (List (BitVec 16))
+  | 0, _, _ => []
+  | k + 1, lens, data =>
+    let len := lens % 256
+    let base := 65536 ^ len
+    unpackHalfwords len (data % base) :: unpackHalfwordChunks k (lens / 256) (data / base)
+
+/-- Unpack `n` little-endian 32-bit words from a packed `Nat` literal (LSB-first). -/
+def unpackWords32 : Nat → Nat → List (BitVec 32)
+  | 0, _ => []
+  | n + 1, v => BitVec.ofNat 32 v :: unpackWords32 n (v / 4294967296)
+
+/-- Unpack `k` 32-bit word chunks whose lengths (each `< 256`) are packed 8 bits/entry LSB-first in
+`lens` and whose words are concatenated LSB-first in `data`. -/
+def unpackWord32Chunks : Nat → Nat → Nat → List (List (BitVec 32))
+  | 0, _, _ => []
+  | k + 1, lens, data =>
+    let len := lens % 256
+    let base := 4294967296 ^ len
+    unpackWords32 len (data % base) :: unpackWord32Chunks k (lens / 256) (data / base)
+
 /-- Flatten a `BioTextRegion` back into its exact little-endian `.text` halfword stream. -/
 def BioTextRegion.toHalfwords : BioTextRegion → List (BitVec 16)
   | .exec chunks => chunks.flatten
