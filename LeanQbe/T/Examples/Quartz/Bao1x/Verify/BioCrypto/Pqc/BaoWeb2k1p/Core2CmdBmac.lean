@@ -24,6 +24,32 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 open LeanQbe.T.Examples.BoringSsl.Ref.MlKem768
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
+local macro "reg_norm" : tactic =>
+  `(tactic| repeat (first
+    | rw [RegFile.get_set_same _ (by decide)]
+    | rw [RegFile.get_set_of_ne _ (by decide)]
+    | rw [RegFile.get_x0]))
+
+local macro "c2_imm " d:term "," pc:term "," sz:term "," op:term "," rd:term "," v:term ","
+    p:term : term =>
+  `(c2_step_imm (d := $d) (rd := $rd) (v := $v) (by decide)
+    (c2_fd $pc $sz ⟨$op⟩ (by decide +kernel))
+    (by
+      repeat (first
+        | (refine Or.inl ⟨_, _, rfl, by decide, ?_⟩
+           exact $p)
+        | (refine ⟨_, _, rfl, by decide, ?_⟩
+           exact $p)
+        | (refine Or.inl ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | (refine Or.inl ⟨_, rfl, ?_⟩
+           exact $p)
+        | refine Or.inr ?_)))
+
+local macro "c2_jal " d:term "," pc:term "," sz:term "," tgt:term "," op:term : term =>
+  `(c2_step_jal (d := $d) (tgt := $tgt) (by decide) (by decide) (by decide)
+    (c2_fd $pc $sz ⟨$op⟩ (by decide +kernel)) (by decide))
+
 @[expose] public section
 /-- Exact PC trace of `.Lb16_rd_mac` (`0x490 → ra`). -/
 noncomputable def c2B16RdMacPcs (src : Fin 3) (accumMode : Bool) (p : Nat) (ra : BitVec 32) :
@@ -66,9 +92,8 @@ private theorem core2_b16_rd_mac_exec {c₀ : BioCoreState} {sh₀ : BioSharedSt
       sh₁.eventBits = sh₀.eventBits ∧ sh₁.fifoEvents = sh₀.fifoEvents := by
   intro b0 b1 st'
   -- 1. `0x490: jal x26, read_fifo_sel` (`0x0cc`, `x26 := 0x494`)
-  have hJal := c2_step_jal (d := ⟨c₀.toScratchRegFile, mkCore2Mem st, {}⟩) (tgt := 0x0cc)
-    (by decide) (by decide) (by decide)
-    (c2_fd 0x490 4 ⟨.JAL .x26 (.int64 (-964))⟩ (by decide +kernel)) (by decide)
+  have hJal := c2_jal ⟨c₀.toScratchRegFile, mkCore2Mem st, {}⟩, 0x490, 4, 0x0cc,
+      .JAL .x26 (.int64 (-964))
   obtain ⟨cA, shA, hExA, hntA, hnpA, hpcA, hregA, h26A, h27A, himA, hstA, hfifA, hevA, hfevA⟩ :=
     c2Reach_to_coreIoExec (by decide) (by decide) (by decide) hnt hnp hpc him hst hJal
       (c2LeakSafe_check_events _ (by decide +kernel))
@@ -97,23 +122,17 @@ private theorem core2_b16_rd_mac_exec {c₀ : BioCoreState} {sh₀ : BioSharedSt
     rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h15B]
   have hHiEq : w >>> 16 = b1 := by dsimp only [b1]; wnf_bv
   have hLoEq : (w <<< 16) >>> 16 = b0 := by dsimp only [b0]; wnf_bv
-  have u0 := c2_step_imm (d := ⟨cB.toScratchRegFile, mkCore2Mem st, {}⟩) (rd := .x14) (v := b1)
-    (by decide) (c2_fd 0x494 4 ⟨.SRLI .x14 .x15 16⟩ (by decide +kernel))
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨.x15, 16, rfl, by decide, by
-      rw [h15Eq]; exact hHiEq.symm⟩))))))
+  have u0 := c2_imm ⟨cB.toScratchRegFile, mkCore2Mem st, {}⟩, 0x494, 4, .SRLI .x14 .x15 16, .x14,
+      b1, (by
+      rw [h15Eq]; exact hHiEq.symm)
   let ru1 := cB.toScratchRegFile.set .x14 b1
-  have u1 := c2_step_imm (d := ⟨ru1, mkCore2Mem st, {}⟩) (rd := .x15) (v := w <<< 16) (by decide)
-    (c2_fd 0x498 4 ⟨.SLLI .x15 .x15 16⟩ (by decide +kernel))
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x15, 16, rfl, by decide, by
-      dsimp only [ru1]; rw [RegFile.get_set_of_ne _ (by decide), h15Eq]⟩))))))
+  have u1 := c2_imm ⟨ru1, mkCore2Mem st, {}⟩, 0x498, 4, .SLLI .x15 .x15 16, .x15, w <<< 16, (by
+      dsimp only [ru1]; rw [RegFile.get_set_of_ne _ (by decide), h15Eq])
   let ru2 := ru1.set .x15 (w <<< 16)
-  have u2 := c2_step_imm (d := ⟨ru2, mkCore2Mem st, {}⟩) (rd := .x15) (v := b0) (by decide)
-    (c2_fd 0x49c 2 ⟨.SRLI .x15 .x15 16⟩ (by decide +kernel))
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨.x15, 16, rfl, by decide, by
-      dsimp only [ru2]; rw [RegFile.get_set_same _ (by decide)]; exact hLoEq.symm⟩))))))
+  have u2 := c2_imm ⟨ru2, mkCore2Mem st, {}⟩, 0x49c, 2, .SRLI .x15 .x15 16, .x15, b0, (by
+      dsimp only [ru2]; rw [RegFile.get_set_same _ (by decide)]; exact hLoEq.symm)
   let ru3 := ru2.set .x15 b0
-  have u3 := c2_step_jal (d := ⟨ru3, mkCore2Mem st, {}⟩) (tgt := 0x4b0) (by decide) (by decide)
-    (by decide) (c2_fd 0x49e 2 ⟨.JAL .x0 (.int64 18)⟩ (by decide +kernel)) (by decide)
+  have u3 := c2_jal ⟨ru3, mkCore2Mem st, {}⟩, 0x49e, 2, 0x4b0, .JAL .x0 (.int64 18)
   rw [RegFile.set_x0] at u3
   have hru3Pres : ∀ r : Reg, r.toNat < 16 → r ≠ .x14 → r ≠ .x15 →
       ru3.get r = c₀.regs.get r := by
@@ -125,9 +144,9 @@ private theorem core2_b16_rd_mac_exec {c₀ : BioCoreState} {sh₀ : BioSharedSt
                                                                 exact absurd hlt (by decide)),
       BioCoreState.toScratchRegFile_get_lt16 _ hlt]
   have hru3_27 : ru3.get .x27 = zu := by
-    dsimp only [ru3, ru2, ru1]; rw [RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-      BioCoreState.toScratchRegFile_get_x27, h27B, h27A, RegFile.get_set_of_ne _ (by decide),
+    dsimp only [ru3, ru2, ru1]
+    reg_norm
+    rw [BioCoreState.toScratchRegFile_get_x27, h27B, h27A, RegFile.get_set_of_ne _ (by decide),
       BioCoreState.toScratchRegFile_get_x27, hx27]
   obtain ⟨ruF, hCore, hruF10, hruF11, hruFPres⟩ := c2_bmac_core_spec (regs := ru3) (st := st)
     (csrs := {}) (accumMode := accumMode) (p := p) hp (ra := BitVec.ofNat 32 ra) (zu := zu)
@@ -138,8 +157,7 @@ private theorem core2_b16_rd_mac_exec {c₀ : BioCoreState} {sh₀ : BioSharedSt
     (by rw [hru3Pres .x3 (by decide) (by decide) (by decide), hx3])
     (by rw [hru3Pres .x10 (by decide) (by decide) (by decide), hx10])
     (by rw [hru3Pres .x11 (by decide) (by decide) (by decide), hx11])
-    (by dsimp only [ru3, ru2, ru1]; rw [RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)])
+    (by dsimp only [ru3, ru2, ru1]; reg_norm)
     (RegFile.get_set_same _ (by decide) _) hru3_27 hst1
   have hRaCast : Int64.ofBitVec ((BitVec.ofNat 32 ra).zeroExtend 64) = Int64.ofNat ra := by
     apply Int64.toBitVec_inj.mp; change BitVec.zeroExtend 64 (BitVec.ofNat 32 ra) =
@@ -364,23 +382,17 @@ private theorem bmac16_loop_partA {src : Fin 3} {accumMode : Bool}
     (c2_fd 0x3b8 4 ⟨.LHU .x27 { base := .x4, offset := .int64 0 }⟩ (by decide +kernel))
     (by rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h4J]; wnf_omega)
   rw [hZ16] at a0; let ra1 := c.toScratchRegFile.set .x27 (BitVec.ofNat 32 (core2ZetaU16 (64 + j)))
-  have a1 := c2_step_imm (d := ⟨ra1, mkCore2Mem (stAt j), {}⟩) (rd := .x4)
-    (v := 0x0758#32 + BitVec.ofNat 32 (2 * (116 + (j + 1)))) (by decide)
-    (c2_fd 0x3bc 4 ⟨.ADDI .x4 .x4 (.int64 2)⟩ (by decide +kernel))
-    (Or.inl ⟨.x4, 2, rfl, by
+  have a1 := c2_imm ⟨ra1, mkCore2Mem (stAt j), {}⟩, 0x3bc, 4, .ADDI .x4 .x4 (.int64 2), .x4,
+      0x0758#32 + BitVec.ofNat 32 (2 * (116 + (j + 1))), (by
       dsimp only [ra1]; rw [RegFile.get_set_of_ne _ (by decide),
-        BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h4J]; wnf_omega⟩)
+        BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h4J]; wnf_omega)
   let ra2 := ra1.set .x4 (0x0758#32 + BitVec.ofNat 32 (2 * (116 + (j + 1))))
   have a2 := c2_step_alu3 (d := ⟨ra2, mkCore2Mem (stAt j), {}⟩) (rd := .x27) (v := zu0)
     (by decide) (c2_fd 0x3c0 4 ⟨.MUL .x27 .x27 .x5⟩ (by decide +kernel))
     (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x27, .x5, rfl, by
-      dsimp only [ra2, ra1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
-        h5J, hZu0Eq]⟩)))))))))
+      reg_norm; rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h5J, hZu0Eq]⟩)))))))))
   let ra3 := ra2.set .x27 zu0
-  have a3 := c2_step_jal (d := ⟨ra3, mkCore2Mem (stAt j), {}⟩) (tgt := 0x490) (by decide)
-    (by decide) (by decide) (c2_fd 0x3c4 4 ⟨.JAL .x1 (.int64 204)⟩ (by decide +kernel)) (by decide)
+  have a3 := c2_jal ⟨ra3, mkCore2Mem (stAt j), {}⟩, 0x3c4, 4, 0x490, .JAL .x1 (.int64 204)
   let ra4 := ra3.set .x1 0x3c8#32
   obtain ⟨c1, sh1, hEx1, hnt1, hnp1, hpc1, hreg1, _, h27_1, him1, hst1, hfif1, hev1, hfev1⟩ :=
     c2Reach_to_coreIoExec (by decide) (by decide) (by decide) hntJ hnpJ hpcJ himJ hstJ
@@ -409,8 +421,7 @@ private theorem bmac16_loop_partA {src : Fin 3} {accumMode : Bool}
       (by rw [hra4Pres .x7 (by decide) (by decide) (by decide), h7J])
       (by rw [hra4Pres .x10 (by decide) (by decide) (by decide), h10J])
       (by rw [hra4Pres .x11 (by decide) (by decide) (by decide), h11J]; congr 2; omega)
-      (by rw [h27_1]; dsimp only [ra4, ra3]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)])
+      (by rw [h27_1]; reg_norm)
       hstAt1 him1 hst1 (by rw [hfif1]; exact hEmpJ)
   exact ⟨c2, sh2,
     by simpa only [fetchPcsOfLeak_append, fetchPcsOfLeak, List.nil_append, List.append_nil,
@@ -428,9 +439,7 @@ private theorem bmac16_loop_partA {src : Fin 3} {accumMode : Bool}
     by rw [hreg2 .x4 (by decide) (by decide) (by decide) (by
                                                             decide) (by decide) (by decide)
                                                                           (by decide),
-        hreg1 .x4 (by decide)]; dsimp only [ra4, ra3, ra2]
-       rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-         RegFile.get_set_same _ (by decide)],
+        hreg1 .x4 (by decide)]; reg_norm,
     by rw [hreg2 .x5 (by decide) (by decide) (by decide) (by
                                                             decide) (by decide) (by decide)
                                                                           (by decide),
@@ -482,14 +491,12 @@ private theorem bmac16_loop_partB {src : Fin 3} {accumMode : Bool}
     (Or.inr (Or.inl ⟨.x0, .x27, rfl, by
       rw [RegFile.get_x0, BioCoreState.toScratchRegFile_get_x27, h27_2]⟩))
   let rb1 := c2.toScratchRegFile.set .x27 (0#32 - zu0)
-  have b1 := c2_step_imm (d := ⟨rb1, mkCore2Mem stMid, {}⟩) (rd := .x27) (v := zu1) (by decide)
-    (c2_fd 0x3cc 4 ⟨.ADDI .x27 .x27 (.int64 1)⟩ (by decide +kernel))
-    (Or.inl ⟨.x27, 1, rfl, by
+  have b1 := c2_imm ⟨rb1, mkCore2Mem stMid, {}⟩, 0x3cc, 4, .ADDI .x27 .x27 (.int64 1), .x27,
+      zu1, (by
       dsimp only [rb1]; rw [RegFile.get_set_same _ (by decide)]
-      rw [show BitVec.setWidth 32 (Int64.toBitVec 1) = 1#32 by decide]; exact hZu1Eq.symm⟩)
+      rw [show BitVec.setWidth 32 (Int64.toBitVec 1) = 1#32 by decide]; exact hZu1Eq.symm)
   let rb2 := rb1.set .x27 zu1
-  have b2 := c2_step_jal (d := ⟨rb2, mkCore2Mem stMid, {}⟩) (tgt := 0x490) (by decide)
-    (by decide) (by decide) (c2_fd 0x3d0 2 ⟨.JAL .x1 (.int64 192)⟩ (by decide +kernel)) (by decide)
+  have b2 := c2_jal ⟨rb2, mkCore2Mem stMid, {}⟩, 0x3d0, 2, 0x490, .JAL .x1 (.int64 192)
   let rb3 := rb2.set .x1 0x3d2#32
   obtain ⟨c3, sh3, hEx3, hnt3, hnp3, hpc3, hreg3, _, h27_3, him3, hst3, hfif3, hev3, hfev3⟩ :=
     c2Reach_to_coreIoExec (by decide) (by decide) (by decide) hnt2 hnp2 hpc2 him2 hst2
@@ -511,8 +518,7 @@ private theorem bmac16_loop_partB {src : Fin 3} {accumMode : Bool}
       (by rw [hrb3Pres .x7 (by decide) (by decide), h7_2])
       (by rw [hrb3Pres .x10 (by decide) (by decide), h10_2])
       (by rw [hrb3Pres .x11 (by decide) (by decide), h11_2])
-      (by rw [h27_3]; dsimp only [rb3, rb2]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)])
+      (by rw [h27_3]; reg_norm)
       hstMid1 him3 hst3 (by rw [hfif3]; exact hEmp2)
   exact ⟨c4, sh4,
     by simpa only [fetchPcsOfLeak_append, fetchPcsOfLeak, List.nil_append, List.append_nil,
@@ -570,8 +576,7 @@ private theorem bmac16_loop_partC {src : Fin 3} {stNext : Fin 392 → BitVec 32}
     (by rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h2_4]; decide)
   rw [hstAt6] at e0; let re1 := c4.toScratchRegFile.set .x14 (0x09e0#32 + 544#32)
   have hbne : (re1.get .x10 != re1.get .x14) = decide (j + 1 ≠ 64) := by
-    dsimp only [re1]; rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide),
-      BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h10_4]
+    reg_norm; rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h10_4]
     by_cases he : j + 1 = 64
     · have h544 : 4 * (8 + (2 * j + 1 + 1)) = 544 := by omega
       rw [h544]; simp only [he, bne_self_eq_false, ne_eq, not_true_eq_false, decide_false]
@@ -726,18 +731,19 @@ theorem core2_cmd_bmac16_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     (by decide) (c2_fd 0x3ac 4 ⟨.LW .x5 { base := .x2, offset := .int64 16 }⟩ (by decide +kernel))
     (by rw [hP2]; decide)
   rw [hst1_4] at f0; let rf1 := rP.set .x5 0x0758#32
-  have f1 := c2_step_imm (d := ⟨rf1, mkCore2Mem st1, {}⟩) (rd := .x12) (v := 0x10000#32) (by decide)
-    (c2_fd 0x3b0 2 ⟨.LUI .x12 (.int64 16)⟩ (by decide +kernel))
-    (Or.inr (Or.inl ⟨16, rfl, by decide⟩))
+  have f1 := c2_imm ⟨rf1, mkCore2Mem st1, {}⟩, 0x3b0, 2, .LUI .x12 (.int64 16), .x12,
+      0x10000#32, (by
+      decide)
   let rf2 := rf1.set .x12 0x10000#32
-  have f2 := c2_step_imm (d := ⟨rf2, mkCore2Mem st1, {}⟩) (rd := .x12) (v := 0xffff#32) (by decide)
-    (c2_fd 0x3b2 2 ⟨.ADDI .x12 .x12 (.int64 (-1))⟩ (by decide +kernel))
-    (Or.inl ⟨.x12, -1, rfl, by dsimp only [rf2]; rw [RegFile.get_set_same _ (by decide)]; decide⟩)
+  have f2 := c2_imm ⟨rf2, mkCore2Mem st1, {}⟩, 0x3b2, 2, .ADDI .x12 .x12 (.int64 (-1)), .x12,
+      0xffff#32, (by
+      dsimp only [rf2]
+      rw [RegFile.get_set_same _ (by decide)]
+      decide)
   let rf3 := rf2.set .x12 0xffff#32
   have f3 := c2_step_lw_rodata (regs := rf3) (st := st1) (csrs := {}) (idx := ⟨0, by decide⟩)
     (by decide) (c2_fd 0x3b4 4 ⟨.LW .x5 { base := .x5, offset := .int64 0 }⟩ (by decide +kernel))
-    (by dsimp only [rf3, rf2, rf1]; rw [RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]; decide)
+    (by reg_norm; decide)
   rw [core2Rodata_header_ok.1] at f3; let rf4 := rf3.set .x5 0x6ba8f301#32
   obtain ⟨cA, shA, hExA, hntA, hnpA, hpcA, hregA, _, _, himA, hstA, hfifA, hevA, hfevA⟩ :=
     c2Reach_to_coreIoExec (by decide) (by decide) (by decide) hnt hnp hpc him hst
@@ -749,25 +755,19 @@ theorem core2_cmd_bmac16_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     core2StreamExec_loop (n := 64) (Inv := bmac16Inv src accumMode bCoeffs st sh₀)
       (c₀ := cA) (sh₀ := shA)
       ⟨hntA, hnpA, hpcA,
-        by rw [hregA .x2 (by decide)]; dsimp only [rf4, rf3, rf2, rf1]
-           rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-             RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hP2],
-        by rw [hregA .x3 (by decide)]; dsimp only [rf4, rf3, rf2, rf1]
-           rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-             RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hP3],
-        by rw [hregA .x4 (by decide)]; dsimp only [rf4, rf3, rf2, rf1]
-           rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-             RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hP4],
+        by rw [hregA .x2 (by decide)]; reg_norm
+           rw [hP2],
+        by rw [hregA .x3 (by decide)]; reg_norm
+           rw [hP3],
+        by rw [hregA .x4 (by decide)]; reg_norm
+           rw [hP4],
         by rw [hregA .x5 (by decide)]; exact RegFile.get_set_same _ (by decide) _,
-        by rw [hregA .x7 (by decide)]; dsimp only [rf4, rf3, rf2, rf1]
-           rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-             RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hP7, hsrcBv],
-        by rw [hregA .x10 (by decide)]; dsimp only [rf4, rf3, rf2, rf1]
-           rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-             RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hP10],
-        by rw [hregA .x11 (by decide)]; dsimp only [rf4, rf3, rf2, rf1]
-           rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-             RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hP11],
+        by rw [hregA .x7 (by decide)]; reg_norm
+           rw [hP7, hsrcBv],
+        by rw [hregA .x10 (by decide)]; reg_norm
+           rw [hP10],
+        by rw [hregA .x11 (by decide)]; reg_norm
+           rw [hP11],
         himA,
         by rw [hstA]; congr 1; funext i; unfold bmac16StAt; rw [dite_eq_right (by omega)],
         by rw [hfifA]; exact hempty, fun f' _ => by rw [hfifA], hevA, hfevA⟩
@@ -804,9 +804,8 @@ theorem core2_cmd_bmac16_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     unfold swarBmacAccStack; dsimp only
     simp only [show (7 : Nat) ≠ 1 by decide, show (7 : Nat) ≠ 6 by decide,
       show ¬(136 ≤ 7) by decide, ↓reduceIte, ↓reduceDIte]; exact hst7
-  have jAfter := c2_step_jal (d := ⟨cL.toScratchRegFile,
-      mkCore2Mem (swarBmacAccStack accumMode bCoeffs st), {}⟩) (tgt := 0x400) (by decide)
-    (by decide) (by decide) (c2_fd 0x3d8 4 ⟨.JAL .x0 (.int64 40)⟩ (by decide +kernel)) (by decide)
+  have jAfter := c2_jal ⟨cL.toScratchRegFile,
+      mkCore2Mem (swarBmacAccStack accumMode bCoeffs st), {}⟩, 0x3d8, 4, 0x400, .JAL .x0 (.int64 40)
   rw [RegFile.set_x0] at jAfter
   obtain ⟨rEnd, hAfter, hEnd2, hEnd3⟩ := c2_bmac_after_spec (regs := cL.toScratchRegFile)
     (st := swarBmacAccStack accumMode bCoeffs st) (csrs := {}) (arg := arg)

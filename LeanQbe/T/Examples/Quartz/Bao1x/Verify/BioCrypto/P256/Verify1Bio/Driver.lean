@@ -41,7 +41,17 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective
 
+local instance : Std.Associative (α := Mem 32 → Prop) (· ⋆ ·) :=
+  ⟨Std.ExtHashMap.sep_assoc⟩
+
+local instance : Std.Commutative (α := Mem 32 → Prop) (· ⋆ ·) :=
+  ⟨Std.ExtHashMap.sep_comm⟩
+
 @[expose] public section
+
+private theorem sep_rw {dm : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : dm =⋆ P) :
+    dm =⋆ Q :=
+  h ▸ hm
 
 /-! ## 1. Pure Shared-State Framing & Two-Stage `qPicoRv32` Lift (ZERO Kraken Types) -/
 
@@ -663,7 +673,7 @@ private theorem io_dec_unpack {off : Nat} {rd rs1 rs2 : Reg} (h : io_dec_check o
     | _ => rw [hop] at hopm; cases hopm
 
 private theorem execBioDatapathOp_add_x0 (cid : CoreId) (sh : BioSharedState)
-    (rf : RegFile 32) (pc32 : BitVec 32) (rd rs2 : Reg) (sz : Nat) (hrd0 : rd ≠ .x0) :
+    (rf : RegFile 32) (pc32 : BitVec 32) {rd rs2 : Reg} (sz : Nat) (hrd0 : rd ≠ .x0) :
     execBioDatapathOp cid sh rf pc32 (.ADD rd .x0 rs2) sz (some rd) =
       some ((pc32 + BitVec.ofNat 32 sz) &&& ~~~1#32, some (rf.get rs2), sh) := by
   unfold execBioDatapathOp
@@ -764,7 +774,7 @@ private theorem bioExec1_fifoPop0_9ee {cid : CoreId} {c : BioCoreState} {sh : Bi
       simp [popMaskedFifos, BioFifo.pop, Vec4.set, Vec4.get, hf0']
     rw [hchk, hmask, hpop0, hrd]
     dsimp only
-    rw [execBioDatapathOp_add_x0 cid _ _ _ .x13 .x16 2 (by decide), hget16, hpcN]
+    rw [execBioDatapathOp_add_x0 cid _ _ _ 2 (by decide), hget16, hpcN]
     rfl
   refine ⟨fun e => .step hpre (hstep e) (.nil _ _),
     bioKrakenRelScratch_update_reg hrel (by decide) (by decide) (by decide) (by decide) rfl rfl rfl,
@@ -806,42 +816,31 @@ private theorem bioExec1_readClk_at {cid : CoreId} {c : BioCoreState} {sh : BioS
       hop, hsz]
     unfold stepCoreCleanOp
     rw [hpc32]
-    rcases hrdPair with rfl | rfl
-    · have hchk : checkArchReadBlock c sh (.ADD .x13 .x0 .x31) = none := by
+    have hchk : checkArchReadBlock c sh (.ADD rd .x0 .x31) = none := by
+      rcases hrdPair with rfl | rfl <;> (
         unfold checkArchReadBlock
-        rw [show archFifoRdMask (.ADD .x13 .x0 .x31) = 0#4 from rfl,
-          show firstEmptyFifo sh 0#4 = none from rfl]; rfl
-      have hmask : archFifoRdMask (.ADD .x13 .x0 .x31) = 0#4 := rfl
-      have hget31 : (archEvalRegs cid c sh e (.ADD .x13 .x0 .x31)).get .x31 =
-          BitVec.ofNat 2 cid.val ++ e.clkCount := by
-        unfold archEvalRegs; dsimp only [opSrcRegs]
-        rw [ite_eq_left (by decide : Reg.toNat .x31 ≥ 16),
-          RegFile.get_set_same _ (by decide : Reg.x31 ≠ .x0)]
-        rfl
-      rw [hchk, hmask, popMaskedFifos_zero, show opArchRd (.ADD .x13 .x0 .x31) = some .x13 from rfl]
-      dsimp only
-      rw [execBioDatapathOp_add_x0 cid _ _ _ .x13 .x31 2 (by decide), hget31, hpcN]
+        rw [show archFifoRdMask (.ADD _ .x0 .x31) = 0#4 from rfl,
+          show firstEmptyFifo sh 0#4 = none from rfl]; rfl)
+    have hmask : archFifoRdMask (.ADD rd .x0 .x31) = 0#4 := by
+      rcases hrdPair with rfl | rfl <;> rfl
+    have hrd : opArchRd (.ADD rd .x0 .x31) = some rd := by
+      rcases hrdPair with rfl | rfl <;> rfl
+    have hget31 : (archEvalRegs cid c sh e (.ADD rd .x0 .x31)).get .x31 =
+        BitVec.ofNat 2 cid.val ++ e.clkCount := by
+      unfold archEvalRegs; dsimp only [opSrcRegs]
+      rw [ite_eq_left (by decide : Reg.toNat .x31 ≥ 16),
+        RegFile.get_set_same _ (by decide : Reg.x31 ≠ .x0)]
       rfl
-    · have hchk : checkArchReadBlock c sh (.ADD .x11 .x0 .x31) = none := by
-        unfold checkArchReadBlock
-        rw [show archFifoRdMask (.ADD .x11 .x0 .x31) = 0#4 from rfl,
-          show firstEmptyFifo sh 0#4 = none from rfl]; rfl
-      have hmask : archFifoRdMask (.ADD .x11 .x0 .x31) = 0#4 := rfl
-      have hget31 : (archEvalRegs cid c sh e (.ADD .x11 .x0 .x31)).get .x31 =
-          BitVec.ofNat 2 cid.val ++ e.clkCount := by
-        unfold archEvalRegs; dsimp only [opSrcRegs]
-        rw [ite_eq_left (by decide : Reg.toNat .x31 ≥ 16),
-          RegFile.get_set_same _ (by decide : Reg.x31 ≠ .x0)]
-        rfl
-      rw [hchk, hmask, popMaskedFifos_zero, show opArchRd (.ADD .x11 .x0 .x31) = some .x11 from rfl]
-      dsimp only
-      rw [execBioDatapathOp_add_x0 cid _ _ _ .x11 .x31 2 (by decide), hget31, hpcN]
-      rfl
-  rcases hrdPair with rfl | rfl
-  · exact ⟨.step hpre hstep (.nil _ _),
-      bioKrakenRelScratch_update_reg hrel (by decide) (by decide) (by omega) (by omega) rfl rfl rfl⟩
-  · exact ⟨.step hpre hstep (.nil _ _),
-      bioKrakenRelScratch_update_reg hrel (by decide) (by decide) (by omega) (by omega) rfl rfl rfl⟩
+    rw [hchk, hmask, popMaskedFifos_zero, hrd]
+    dsimp only
+    rw [execBioDatapathOp_add_x0 cid _ _ _ 2 (by rcases hrdPair with rfl | rfl <;> decide),
+      hget31, hpcN]
+    rcases hrdPair with rfl | rfl <;> rfl
+  exact ⟨.step hpre hstep (.nil _ _),
+    bioKrakenRelScratch_update_reg hrel
+      (by rcases hrdPair with rfl | rfl <;> decide)
+      (by rcases hrdPair with rfl | rfl <;> decide)
+      (by omega) (by omega) rfl rfl rfl⟩
 
 private theorem bioExec1_fifoPush_at {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {ks : MachineState 32} {off : Nat} {fid : FifoId} {fReg rs : Reg}
@@ -884,43 +883,30 @@ private theorem bioExec1_fifoPush_at {cid : CoreId} {c : BioCoreState} {sh : Bio
       hop, hsz]
     unfold stepCoreCleanOp
     rw [hpc32]
-    rcases hfPair with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
-    · have hchk : checkArchReadBlock c sh (.ADD .x18 .x0 .x10) = none := by
+    have hchk : checkArchReadBlock c sh (.ADD fReg .x0 rs) = none := by
+      rcases hfPair with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> (
         unfold checkArchReadBlock
-        rw [show archFifoRdMask (.ADD .x18 .x0 .x10) = 0#4 from rfl,
-          show firstEmptyFifo sh 0#4 = none from rfl]; rfl
-      have hmask : archFifoRdMask (.ADD .x18 .x0 .x10) = 0#4 := rfl
-      have hget10 : (archEvalRegs cid c sh e (.ADD .x18 .x0 .x10)).get .x10 =
-          ks.data.regs.get .x10 := by
+        rw [show archFifoRdMask (.ADD _ .x0 _) = 0#4 from rfl,
+          show firstEmptyFifo sh 0#4 = none from rfl]; rfl)
+    have hmask : archFifoRdMask (.ADD fReg .x0 rs) = 0#4 := by
+      rcases hfPair with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> rfl
+    have hrd : opArchRd (.ADD fReg .x0 rs) = some fReg := by
+      rcases hfPair with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> rfl
+    have hget : (archEvalRegs cid c sh e (.ADD fReg .x0 rs)).get rs = ks.data.regs.get rs := by
+      rcases hfPair with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> (
         unfold archEvalRegs; dsimp only [opSrcRegs]
-        rw [ite_eq_right (by decide : ¬Reg.toNat .x10 ≥ 16),
+        rw [ite_eq_right (by decide : ¬Reg.toNat _ ≥ 16),
           ite_eq_right (by decide : ¬Reg.toNat .x0 ≥ 16),
-          BioRegs.toRegFile_get_lt16 _ (by decide), ← hrel.regsEq .x10 (by decide)]
-      rw [hchk, hmask, popMaskedFifos_zero, show opArchRd (.ADD .x18 .x0 .x10) = some .x18 from rfl]
-      dsimp only
-      rw [execBioDatapathOp_add_x0 cid _ _ _ .x18 .x10 2 (by decide), hget10, hpcN]
-      dsimp only
-      rw [show checkWriteBlock sh e .x18 = none by
+          BioRegs.toRegFile_get_lt16 _ (by decide), ← hrel.regsEq _ (by decide)])
+    rw [hchk, hmask, popMaskedFifos_zero, hrd]
+    dsimp only
+    rw [execBioDatapathOp_add_x0 cid _ _ _ 2
+      (by rcases hfPair with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> decide), hget, hpcN]
+    dsimp only
+    rcases hfPair with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;> (
+      rw [show checkWriteBlock sh e _ = none by
         unfold checkWriteBlock; dsimp only; exact ite_eq_left hwr]
-      rfl
-    · have hchk : checkArchReadBlock c sh (.ADD .x19 .x0 .x11) = none := by
-        unfold checkArchReadBlock
-        rw [show archFifoRdMask (.ADD .x19 .x0 .x11) = 0#4 from rfl,
-          show firstEmptyFifo sh 0#4 = none from rfl]; rfl
-      have hmask : archFifoRdMask (.ADD .x19 .x0 .x11) = 0#4 := rfl
-      have hget11 : (archEvalRegs cid c sh e (.ADD .x19 .x0 .x11)).get .x11 =
-          ks.data.regs.get .x11 := by
-        unfold archEvalRegs; dsimp only [opSrcRegs]
-        rw [ite_eq_right (by decide : ¬Reg.toNat .x11 ≥ 16),
-          ite_eq_right (by decide : ¬Reg.toNat .x0 ≥ 16),
-          BioRegs.toRegFile_get_lt16 _ (by decide), ← hrel.regsEq .x11 (by decide)]
-      rw [hchk, hmask, popMaskedFifos_zero, show opArchRd (.ADD .x19 .x0 .x11) = some .x19 from rfl]
-      dsimp only
-      rw [execBioDatapathOp_add_x0 cid _ _ _ .x19 .x11 2 (by decide), hget11, hpcN]
-      dsimp only
-      rw [show checkWriteBlock sh e .x19 = none by
-        unfold checkWriteBlock; dsimp only; exact ite_eq_left hwr]
-      rfl
+      rfl)
   have hrel' : BioKrakenRelScratch cid verify1TextImg 0#32
       { c with pc := BitVec.ofNat 32 (off + 2) }
       { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push (ks.data.regs.get rs)) }
@@ -1088,23 +1074,7 @@ private theorem sw_startCyc_verifyStep1 {d : MachineData 32}
         (WordsAt 0x0f90#32 x31Ws ⋆ (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆
           (WordsAt 0x0ffc#32 [flagW] ⋆ R))))))) := by
     unfold MainMem at hmem
-    have c1 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0fd4#32 x32Ws) (WordsAt 0x0ff8#32 [oldSc])
-      (WordsAt 0x0ffc#32 [flagW] ⋆ R)
-    have c2 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0fb4#32 u2Ws) (WordsAt 0x0ff8#32 [oldSc])
-      (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R))
-    have c3 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0f90#32 x31Ws) (WordsAt 0x0ff8#32 [oldSc])
-      (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R)))
-    have c4 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0f70#32 u1Ws) (WordsAt 0x0ff8#32 [oldSc])
-      (WordsAt 0x0f90#32 x31Ws ⋆ (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆
-        (WordsAt 0x0ffc#32 [flagW] ⋆ R))))
-    have c5 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0df0#32 ws) (WordsAt 0x0ff8#32 [oldSc])
-      (WordsAt 0x0f70#32 u1Ws ⋆ (WordsAt 0x0f90#32 x31Ws ⋆ (WordsAt 0x0fb4#32 u2Ws ⋆
-        (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R)))))
-    have c6 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0d80#32 calStk) (WordsAt 0x0ff8#32 [oldSc])
-      (WordsAt 0x0df0#32 ws ⋆ (WordsAt 0x0f70#32 u1Ws ⋆ (WordsAt 0x0f90#32 x31Ws ⋆
-        (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R))))))
-    rw [c1, c2, c3, c4, c5, c6] at hmem
-    exact hmem
+    exact sep_rw (by ac_rfl) hmem
   refine verifyStep1_of_fetch (pc := 0x9fa) (sz := 4) (ins := ⟨.SW .x13 ⟨.x2, .int64 520⟩⟩)
     (by decide) (by decide) (by decide) (by decide) ?_
   have haddr : d.regs.get .x2 + (520 : Int64).toBitVec.setWidth 32 =
@@ -1125,26 +1095,7 @@ private theorem sw_startCyc_verifyStep1 {d : MachineData 32}
   have hro1 : HasVerifyRodata dm' := by
     rw [hdm', show (0x0ff8#32 : BitVec 32) + BitVec.ofNat 32 (4 * 0) = 0x0ff8#32 by decide]
     exact storeInt_preserves_rodata hro (by decide) (by decide)
-  have hmemRe : dm' =⋆ MainMem calStk ws u1Ws x31Ws u2Ws x32Ws startCyc flagW R := by
-    unfold MainMem
-    have c1 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0ff8#32 [startCyc]) (WordsAt 0x0d80#32 calStk)
-      (WordsAt 0x0df0#32 ws ⋆ (WordsAt 0x0f70#32 u1Ws ⋆ (WordsAt 0x0f90#32 x31Ws ⋆
-        (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R))))))
-    have c2 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0ff8#32 [startCyc]) (WordsAt 0x0df0#32 ws)
-      (WordsAt 0x0f70#32 u1Ws ⋆ (WordsAt 0x0f90#32 x31Ws ⋆ (WordsAt 0x0fb4#32 u2Ws ⋆
-        (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R)))))
-    have c3 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0ff8#32 [startCyc]) (WordsAt 0x0f70#32 u1Ws)
-      (WordsAt 0x0f90#32 x31Ws ⋆ (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆
-        (WordsAt 0x0ffc#32 [flagW] ⋆ R))))
-    have c4 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0ff8#32 [startCyc]) (WordsAt 0x0f90#32 x31Ws)
-      (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R)))
-    have c5 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0ff8#32 [startCyc]) (WordsAt 0x0fb4#32 u2Ws)
-      (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R))
-    have c6 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0ff8#32 [startCyc]) (WordsAt 0x0fd4#32 x32Ws)
-      (WordsAt 0x0ffc#32 [flagW] ⋆ R)
-    rw [c1, c2, c3, c4, c5, c6] at hmem1
-    exact hmem1
-  exact ⟨hsp, hmemRe, hro1, rfl⟩
+  exact ⟨hsp, by unfold MainMem; exact sep_rw (by ac_rfl) hmem1, hro1, rfl⟩
 
 private theorem epi_lw_verifyStep1 {d : MachineData 32}
     {calStk ws u1Ws x31Ws u2Ws x32Ws : List (BitVec 32)} {startCyc endCyc flagW resW : BitVec 32}
@@ -1158,23 +1109,11 @@ private theorem epi_lw_verifyStep1 {d : MachineData 32}
       s'.pc = Int64.ofNat 0xb94) := by
   have hhasSc : MemHasU32 d.dmem 0x0ff8#32 startCyc := by
     unfold MainMem at hmem
-    have c1 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0fd4#32 x32Ws) (WordsAt 0x0ff8#32 [startCyc])
-      (WordsAt 0x0ffc#32 [flagW] ⋆ R)
-    have c2 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0fb4#32 u2Ws) (WordsAt 0x0ff8#32 [startCyc])
-      (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R))
-    have c3 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0f90#32 x31Ws) (WordsAt 0x0ff8#32 [startCyc])
-      (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R)))
-    have c4 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0f70#32 u1Ws) (WordsAt 0x0ff8#32 [startCyc])
-      (WordsAt 0x0f90#32 x31Ws ⋆ (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆
-        (WordsAt 0x0ffc#32 [flagW] ⋆ R))))
-    have c5 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0df0#32 ws) (WordsAt 0x0ff8#32 [startCyc])
-      (WordsAt 0x0f70#32 u1Ws ⋆ (WordsAt 0x0f90#32 x31Ws ⋆ (WordsAt 0x0fb4#32 u2Ws ⋆
-        (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R)))))
-    have c6 := Std.ExtHashMap.sep_comm_l (WordsAt 0x0d80#32 calStk) (WordsAt 0x0ff8#32 [startCyc])
-      (WordsAt 0x0df0#32 ws ⋆ (WordsAt 0x0f70#32 u1Ws ⋆ (WordsAt 0x0f90#32 x31Ws ⋆
-        (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆ (WordsAt 0x0ffc#32 [flagW] ⋆ R))))))
-    rw [c1, c2, c3, c4, c5, c6] at hmem
-    have hm := memHasWords_of_sep hmem (by simp only [List.length_singleton]; decide)
+    have hmemSc : d.dmem =⋆ WordsAt 0x0ff8#32 [startCyc] ⋆
+        (WordsAt 0x0d80#32 calStk ⋆ (WordsAt 0x0df0#32 ws ⋆ (WordsAt 0x0f70#32 u1Ws ⋆
+          (WordsAt 0x0f90#32 x31Ws ⋆ (WordsAt 0x0fb4#32 u2Ws ⋆ (WordsAt 0x0fd4#32 x32Ws ⋆
+            (WordsAt 0x0ffc#32 [flagW] ⋆ R))))))) := sep_rw (by ac_rfl) hmem
+    have hm := memHasWords_of_sep hmemSc (by simp only [List.length_singleton]; decide)
     simpa using memHasWords_idx hm (by simp only [List.length_singleton]; decide) (i := 0) (by simp)
   refine verifyStep1_of_fetch (pc := 0xb90) (sz := 4) (ins := ⟨.LW .x12 ⟨.x2, .int64 520⟩⟩)
     (by decide) (by decide) (by decide) (by decide) ?_
@@ -1295,6 +1234,36 @@ private theorem bioCodeMatchesImage_of_verifyText {cid : CoreId} {sh : BioShared
       have hp : off % 2 = 1 := by omega
       rw [hhw1, h, hk, hp]; simp only [show (1 : Nat) ≠ 0 by decide, ite_false]; wnf_bv
 
+private theorem verifyImgWords_rodata {i : Nat} (hi : i < 98) :
+    verifyImgWords.getD (743 + i) 0#32 =
+      verify1RodataWords[i]'(by rw [verify1RodataWords_len]; exact hi) := by
+  rw [verifyImgWords_getD_eq (743 + i) (by omega)]
+  obtain ⟨h1, h2, h3, h4, hne1, hne2, hne3, hne4, hm1, hm2⟩ := rodata_div_arith hi
+  unfold verifyHwAt
+  rw [h1, h2, ite_eq_right hne1, ite_eq_right hne2, hne3, hne4,
+    ite_eq_right (by decide : false ≠ true), ite_eq_right (by decide : false ≠ true),
+    h3, h4, hm1, hm2, ite_eq_left rfl, ite_eq_right (by decide : false ≠ true)]
+  have hre : ∀ v : BitVec 32, v.extractLsb' 16 16 ++ v.extractLsb' 0 16 = v := fun v => by wnf_bv
+  rw [hre, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by
+    change i < verify1RodataWords.length; rw [verify1RodataWords_len]; exact hi)]
+  rfl
+
+private theorem pc_of_kraken_eq {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
+    {ks : MachineState 32} {n : Nat}
+    (hrel : BioKrakenRelScratch cid verify1TextImg 0#32 c sh ks)
+    (hpc : ks.pc = Int64.ofNat n) (hn : n < 2 ^ 32) : c.pc = BitVec.ofNat 32 n := by
+  have h1 : ks.pc.toUInt64.toNat = c.pc.toNat := by
+    rw [hrel.pcEq]; exact int64_toUInt64_toNat_zeroExtend c.pc
+  rw [hpc] at h1
+  apply BitVec.eq_of_toNat_eq
+  rw [← h1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
+  simp only [Int64.ofNat, UInt64.toNat, BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide))
+
+private theorem list_take_drop_split {α : Type} (xs : List α) (a b : Nat) :
+    xs.drop a = (xs.drop a).take b ++ xs.drop (a + b) := by
+  rw [← List.drop_drop, List.take_append_drop]
+
 private theorem verifyImageLoaded_of_text_rodata {cid : CoreId} {sh : BioSharedState}
     {dm : Mem 32} (htxt : VerifyTextLoaded cid sh) (hro : HasVerifyRodata dm)
     (hag : bioMemAgrees cid sh dm) : VerifyImageLoaded cid sh := by
@@ -1304,61 +1273,43 @@ private theorem verifyImageLoaded_of_text_rodata {cid : CoreId} {sh : BioSharedS
   · exact htxt i hlt
   · have hroIdx : i - 743 < 98 := by omega
     have hiEq : 743 + (i - 743) = i := by omega
-    have hroWord : verifyImgWords.getD i 0#32 = verify1RodataWords[i - 743]'(by
-        rw [verify1RodataWords_len]; exact hroIdx) := by
-      rw [verifyImgWords_getD_eq i (by omega)]
-      have h4i : 4 * i = 4 * (743 + (i - 743)) := by omega
-      rw [h4i]
-      obtain ⟨h1, h2, h3, h4, hne1, hne2, hne3, hne4, hm1, hm2⟩ := rodata_div_arith hroIdx
-      unfold verifyHwAt
-      rw [h1, h2, ite_eq_right hne1, ite_eq_right hne2, hne3, hne4,
-        ite_eq_right (by decide : false ≠ true), ite_eq_right (by decide : false ≠ true),
-        h3, h4, hm1, hm2, ite_eq_left rfl, ite_eq_right (by decide : false ≠ true)]
-      have hre : ∀ v : BitVec 32, v.extractLsb' 16 16 ++ v.extractLsb' 0 16 = v := fun v => by
-        wnf_bv
-      rw [hre, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by
-        change i - 743 < verify1RodataWords.length; rw [verify1RodataWords_len]; exact hroIdx)]
-      rfl
-    rw [hroWord]
+    rw [← hiEq, verifyImgWords_rodata hroIdx]
     have hhas := memHasWords_idx hro (by rw [verify1RodataWords_len]; decide) (i := i - 743)
       (by rw [verify1RodataWords_len]; exact hroIdx)
     have haddr : (0x0b9c#32 : BitVec 32) + BitVec.ofNat 32 (4 * (i - 743)) =
-        BitVec.ofNat 32 (4 * i) := by
+        BitVec.ofNat 32 (4 * (743 + (i - 743))) := by
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
         show (0x0b9c#32 : BitVec 32).toNat = 0x0b9c from rfl]
       omega
     rw [haddr] at hhas
-    have hbytes : ∀ k (hk : k < 4),
-        bioReadByte cid sh (BitVec.ofNat 32 (4 * i) + BitVec.ofNat 32 k) =
-          (verify1RodataWords[i - 743]'(by rw [verify1RodataWords_len]; exact hroIdx)).extractLsb'
-            (8 * k) 8 := by
-      intro k hk
-      have hg := hhas k (by simp [u32ToLEBytes]; omega)
-      have hb := hag _ _ hg
-      rw [hb]
-      have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
-      rcases this with rfl | rfl | rfl | rfl <;>
-        simp [u32ToLEBytes, UInt8.toBitVec_ofBitVec]
     have hwRead : ∀ k (hk : k < 4),
-        ((sh.imems.get cid).readWord (BitVec.ofNat 10 i)).extractLsb' (8 * k) 8 =
+        ((sh.imems.get cid).readWord (BitVec.ofNat 10 (743 + (i - 743)))).extractLsb' (8 * k) 8 =
+          (verify1RodataWords[i - 743]'(by rw [verify1RodataWords_len]; exact hroIdx)).extractLsb'
+            (8 * k) 8 := fun k hk => by
+      have hb := hag _ _ (hhas k (by simp [u32ToLEBytes]; omega))
+      have hval : ((u32ToLEBytes (verify1RodataWords[i - 743]'(by
+          rw [verify1RodataWords_len]
+          exact hroIdx)))[k]'(by simp [u32ToLEBytes]; omega)).toBitVec =
           (verify1RodataWords[i - 743]'(by rw [verify1RodataWords_len]; exact hroIdx)).extractLsb'
             (8 * k) 8 := by
-      intro k hk
-      have hb := hbytes k hk
+        have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
+        rcases this with rfl | rfl | rfl | rfl <;> simp [u32ToLEBytes, UInt8.toBitVec_ofBitVec]
+      rw [hval] at hb
       unfold bioReadByte bioReadWord32 at hb
-      have hlt4k : (BitVec.ofNat 32 (4 * i) + BitVec.ofNat 32 k).toNat < 0x1000 := by
+      have hlt4k :
+          (BitVec.ofNat 32 (4 * (743 + (i - 743))) + BitVec.ofNat 32 k).toNat < 0x1000 := by
         simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
       rw [routeAddr_localRam_of_lt_0x1000 _ _ hlt4k] at hb
-      have hwi : (BitVec.ofNat 32 (4 * i) + BitVec.ofNat 32 k).extractLsb' 2 10 =
-          BitVec.ofNat 10 i := by
+      have hwi : (BitVec.ofNat 32 (4 * (743 + (i - 743))) + BitVec.ofNat 32 k).extractLsb' 2 10 =
+          BitVec.ofNat 10 (743 + (i - 743)) := by
         apply BitVec.eq_of_toNat_eq
         simp only [BitVec.extractLsb', BitVec.toNat_add, BitVec.toNat_ofNat,
           Nat.shiftRight_eq_div_pow]
         omega
-      have hln : ((BitVec.ofNat 32 (4 * i) + BitVec.ofNat 32 k).extractLsb' 0 2).toNat = k := by
-        simp only [BitVec.extractLsb', BitVec.toNat_add, BitVec.toNat_ofNat,
-          Nat.shiftRight_zero]
+      have hln : ((BitVec.ofNat 32 (4 * (743 + (i - 743))) +
+          BitVec.ofNat 32 k).extractLsb' 0 2).toNat = k := by
+        simp only [BitVec.extractLsb', BitVec.toNat_add, BitVec.toNat_ofNat, Nat.shiftRight_zero]
         omega
       rw [hwi, hln] at hb
       have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
@@ -1554,77 +1505,22 @@ private theorem init_dmem_split {cid : CoreId} {sh₀ : BioSharedState}
       omega
     rw [haddr, bioReadWord32_verify cid sh₀ hload (4 * (743 + i)) (by omega)]
     have hdiv : 4 * (743 + i) / 4 = 743 + i := by omega
-    rw [hdiv, verifyImgWords_getD_eq (743 + i) (by omega)]
-    obtain ⟨h1, h2, h3, h4, hne1, hne2, hne3, hne4, hm1, hm2⟩ := rodata_div_arith hi98
-    unfold verifyHwAt
-    rw [h1, h2, ite_eq_right hne1, ite_eq_right hne2, hne3, hne4,
-      ite_eq_right (by decide : false ≠ true), ite_eq_right (by decide : false ≠ true),
-      h3, h4, hm1, hm2, ite_eq_left rfl, ite_eq_right (by decide : false ≠ true)]
-    have hre : ∀ v : BitVec 32, v.extractLsb' 16 16 ++ v.extractLsb' 0 16 = v := fun v => by
-      wnf_bv
-    rw [hre, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem
-        (by change i < verify1RodataWords.length; rw [verify1RodataWords_len]; exact hi98)]
-    rfl
+    rw [hdiv]
+    exact verifyImgWords_rodata hi98
   have hcat : allWs = verify1RodataWords ++ gapWs ++ cal0 ++ ws0 ++ u10 ++ x310 ++ u20 ++ x320 ++
       [sc0] ++ [fl0] := by
     rw [← hroEq]
-    apply List.ext_getElem (by simp [hallL, gapWs, cal0, ws0, u10, x310, u20, x320])
-    intro i hi _
-    simp only [List.append_assoc]
-    by_cases h1 : i < 98
-    · rw [List.getElem_append_left (by simp [hallL]; omega)]; simp
-    · rw [List.getElem_append_right (by simp [hallL]; omega)]
-      simp only [List.length_take, hallL, show min 98 281 = 98 by decide]
-      by_cases h2 : i - 98 < 23
-      · rw [List.getElem_append_left (by simp [gapWs, hallL]; omega)]
-        simp [gapWs, show 98 + (i - 98) = i by omega]
-      · rw [List.getElem_append_right (by simp [gapWs, hallL]; omega)]
-        simp only [gapWs, List.length_take, List.length_drop, hallL,
-          show min 23 (281 - 98) = 23 by decide]
-        by_cases h3 : i - 98 - 23 < 28
-        · rw [List.getElem_append_left (by simp [cal0, hallL]; omega)]
-          simp [cal0, show 121 + (i - 98 - 23) = i by omega]
-        · rw [List.getElem_append_right (by simp [cal0, hallL]; omega)]
-          simp only [cal0, List.length_take, List.length_drop, hallL,
-            show min 28 (281 - 121) = 28 by decide]
-          by_cases h4 : i - 98 - 23 - 28 < 96
-          · rw [List.getElem_append_left (by simp [ws0, hallL]; omega)]
-            simp [ws0, show 149 + (i - 98 - 23 - 28) = i by omega]
-          · rw [List.getElem_append_right (by simp [ws0, hallL]; omega)]
-            simp only [ws0, List.length_take, List.length_drop, hallL,
-              show min 96 (281 - 149) = 96 by decide]
-            by_cases h5 : i - 98 - 23 - 28 - 96 < 8
-            · rw [List.getElem_append_left (by simp [u10, hallL]; omega)]
-              simp [u10, show 245 + (i - 98 - 23 - 28 - 96) = i by omega]
-            · rw [List.getElem_append_right (by simp [u10, hallL]; omega)]
-              simp only [u10, List.length_take, List.length_drop, hallL,
-                show min 8 (281 - 245) = 8 by decide]
-              by_cases h6 : i - 98 - 23 - 28 - 96 - 8 < 9
-              · rw [List.getElem_append_left (by simp [x310, hallL]; omega)]
-                simp [x310, show 253 + (i - 98 - 23 - 28 - 96 - 8) = i by omega]
-              · rw [List.getElem_append_right (by simp [x310, hallL]; omega)]
-                simp only [x310, List.length_take, List.length_drop, hallL,
-                  show min 9 (281 - 253) = 9 by decide]
-                by_cases h7 : i - 98 - 23 - 28 - 96 - 8 - 9 < 8
-                · rw [List.getElem_append_left (by simp [u20, hallL]; omega)]
-                  simp [u20, show 262 + (i - 98 - 23 - 28 - 96 - 8 - 9) = i by omega]
-                · rw [List.getElem_append_right (by simp [u20, hallL]; omega)]
-                  simp only [u20, List.length_take, List.length_drop, hallL,
-                    show min 8 (281 - 262) = 8 by decide]
-                  by_cases h8 : i - 98 - 23 - 28 - 96 - 8 - 9 - 8 < 9
-                  · rw [List.getElem_append_left (by simp [x320, hallL]; omega)]
-                    simp [x320, show 270 + (i - 98 - 23 - 28 - 96 - 8 - 9 - 8) = i by omega]
-                  · rw [List.getElem_append_right (by simp [x320, hallL]; omega)]
-                    simp only [x320, List.length_take, List.length_drop, hallL,
-                      show min 9 (281 - 270) = 9 by decide]
-                    by_cases h9 : i - 98 - 23 - 28 - 96 - 8 - 9 - 8 - 9 < 1
-                    · rw [List.getElem_append_left (by simp; omega)]
-                      have hiEq : i = 279 := by omega
-                      subst hiEq; rfl
-                    · rw [List.getElem_append_right (by simp; omega)]
-                      have hiEq : i = 280 := by omega
-                      subst hiEq; rfl
+    have h279 : allWs.drop 279 = [sc0, fl0] := by
+      apply List.ext_getElem (by simp [hallL])
+      intro i hi _
+      have : i = 0 ∨ i = 1 := by simp [hallL] at hi; omega
+      rcases this with rfl | rfl <;> simp [sc0, fl0]
+    have h0 := (List.take_append_drop 98 allWs).symm
+    rw [list_take_drop_split allWs 98 23, list_take_drop_split allWs 121 28,
+      list_take_drop_split allWs 149 96, list_take_drop_split allWs 245 8,
+      list_take_drop_split allWs 253 9, list_take_drop_split allWs 262 8,
+      list_take_drop_split allWs 270 9, h279] at h0
+    simpa only [List.append_assoc, List.cons_append, List.nil_append] using h0
   have hW : WordsAt 0x0b9c#32 allWs dmem₀ := rfl
   rw [hcat] at hW
   simp only [List.append_assoc] at hW
@@ -1673,15 +1569,7 @@ private theorem init_dmem_split {cid : CoreId} {sh₀ : BioSharedState}
       show (0x0ff8#32 : BitVec 32) + BitVec.ofNat 32 (4 * 1) = 0x0ffc#32 by decide] at hW
   have hMain : dmem₀ =⋆ MainMem cal0 ws0 u10 x310 u20 x320 sc0 fl0 R0 := by
     unfold MainMem R0
-    rw [← Std.ExtHashMap.sep_assoc (WordsAt 0x0b9c#32 verify1RodataWords)
-      (WordsAt 0x0d24#32 gapWs)] at hW
-    have hcomm := Std.ExtHashMap.sep_comm
-      (WordsAt 0x0b9c#32 verify1RodataWords ⋆ WordsAt 0x0d24#32 gapWs)
-      (WordsAt 0x0d80#32 cal0 ⋆ (WordsAt 0x0df0#32 ws0 ⋆ (WordsAt 0x0f70#32 u10 ⋆
-        (WordsAt 0x0f90#32 x310 ⋆ (WordsAt 0x0fb4#32 u20 ⋆ (WordsAt 0x0fd4#32 x320 ⋆
-          (WordsAt 0x0ff8#32 [sc0] ⋆ WordsAt 0x0ffc#32 [fl0])))))))
-    rw [hcomm] at hW
-    simpa only [Std.ExtHashMap.sep_assoc] using hW
+    exact sep_rw (by ac_rfl) hW
   exact ⟨hMain, hro0, hcalL, hwsL, hu1L, hx31L, hu2L, hx32L⟩
 
 /-- **Top-Level Two-Stage Driver Theorem (`p256_verify_1core_twoStage`, ZERO Kraken types!):**
@@ -1768,10 +1656,7 @@ theorem p256_verify_1core_twoStage
     verifyStep_to_bioExecPure hEvStart hrel0 hLoad.toText hdom0
   have hload1 : VerifyImageLoaded cid sh1 :=
     verifyImageLoaded_of_text_rodata htxt1 (hdm1.symm ▸ hro0) hrel1.memEq
-  have hpc1Bv : c1.pc = 0x9ee#32 := by
-    have h1 : ks1.pc.toUInt64.toNat = c1.pc.toNat := by
-      rw [hrel1.pcEq]; exact int64_toUInt64_toNat_zeroExtend c1.pc
-    rw [hpc1] at h1; apply BitVec.eq_of_toNat_eq; rw [← h1]; rfl
+  have hpc1Bv : c1.pc = 0x9ee#32 := pc_of_kraken_eq hrel1 hpc1 (by decide)
   -- Part B: 40-word FIFO 0 pop loop (`0x9ee → 0x9f8`)
   have hmemWs1 : ks1.data.dmem =⋆ WordsAt 0x0df0#32 ws0 ⋆
       (WordsAt 0x0d80#32 cal0 ⋆ MainTail u10 x310 u20 x320 sc0 fl0 R0) := by
@@ -1794,42 +1679,33 @@ theorem p256_verify_1core_twoStage
   -- Extract slots 6..10 of `ws2` equal `sWs, rWs, zWs, qxWs, qyWs`!
   have hslots : slotWords ws2 6 = sWs ∧ slotWords ws2 7 = rWs ∧ slotWords ws2 8 = zWs ∧
       slotWords ws2 9 = qxWs ∧ slotWords ws2 10 = qyWs := by
-    have hdrop48 : (ws2.drop 48).take 40 = inWs := hslice2
     have hslotEq : ∀ (k : Nat) (hk : k < 5),
         slotWords ws2 (6 + k) = (inWs.drop (8 * k)).take 8 := fun k hk => by
       unfold slotWords
-      rw [← hdrop48, List.drop_take, List.take_take, List.drop_drop,
+      rw [← hslice2, List.drop_take, List.take_take, List.drop_drop,
         show 8 * (6 + k) = 48 + 8 * k by omega, show min 8 (40 - 8 * k) = 8 by omega]
-    have h6 := hslotEq 0 (by decide)
-    have h7 := hslotEq 1 (by decide)
-    have h8 := hslotEq 2 (by decide)
-    have h9 := hslotEq 3 (by decide)
-    have h10 := hslotEq 4 (by decide)
+    have htk8 : ∀ (a b : List (BitVec 32)), a.length = 8 →
+        (a ++ b).take 8 = a ∧ (a ++ b).drop 8 = b := fun a b ha =>
+      ⟨by rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)],
+       by rw [List.drop_append_of_le_length (by omega), List.drop_of_length_le (by omega),
+            List.nil_append]⟩
+    have hdrop8 : ∀ (n : Nat) (a b : List (BitVec 32)), a.length = 8 →
+        (a ++ b).drop (8 * (n + 1)) = b.drop (8 * n) := fun n a b ha => by
+      rw [show 8 * (n + 1) = 8 + 8 * n by omega, ← List.drop_drop, (htk8 a b ha).2]
     refine ⟨?_, ?_, ?_, ?_, ?_⟩
-    · rw [h6]; simp only [inWs, Nat.mul_zero, List.drop_zero, List.append_assoc]
-      rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
-    · rw [h7]; simp only [inWs, List.append_assoc]
-      rw [List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-        show 8 * 1 - sWs.length = 0 by omega, List.drop_zero,
-        List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
-    · rw [h8]; simp only [inWs, List.append_assoc]
-      rw [List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-        List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-        show 8 * 2 - sWs.length - rWs.length = 0 by omega, List.drop_zero,
-        List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
-    · rw [h9]; simp only [inWs, List.append_assoc]
-      rw [List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-        List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-        List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-        show 8 * 3 - sWs.length - rWs.length - zWs.length = 0 by omega, List.drop_zero,
-        List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
-    · rw [h10]; simp only [inWs, List.append_assoc]
-      rw [List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-        List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-        List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-        List.drop_append, List.drop_of_length_le (by omega), List.nil_append,
-        show 8 * 4 - sWs.length - rWs.length - zWs.length - qxWs.length = 0 by omega,
-        List.drop_zero, List.take_of_length_le (by omega)]
+    · rw [hslotEq 0 (by decide)]; simp only [inWs, List.append_assoc, Nat.mul_zero, List.drop_zero]
+      exact (htk8 sWs _ hsL).1
+    · rw [hslotEq 1 (by decide)]; simp only [inWs, List.append_assoc]
+      rw [hdrop8 0 sWs _ hsL, Nat.mul_zero, List.drop_zero]; exact (htk8 rWs _ hrL).1
+    · rw [hslotEq 2 (by decide)]; simp only [inWs, List.append_assoc]
+      rw [hdrop8 1 sWs _ hsL, hdrop8 0 rWs _ hrL, Nat.mul_zero, List.drop_zero]
+      exact (htk8 zWs _ hzL).1
+    · rw [hslotEq 3 (by decide)]; simp only [inWs, List.append_assoc]
+      rw [hdrop8 2 sWs _ hsL, hdrop8 1 rWs _ hrL, hdrop8 0 zWs _ hzL, Nat.mul_zero, List.drop_zero]
+      exact (htk8 qxWs _ hqxL).1
+    · rw [hslotEq 4 (by decide)]; simp only [inWs, List.append_assoc]
+      rw [hdrop8 3 sWs _ hsL, hdrop8 2 rWs _ hrL, hdrop8 1 zWs _ hzL, hdrop8 0 qxWs _ hqxL,
+        Nat.mul_zero, List.drop_zero, List.take_of_length_le (by omega)]
   -- Part C: `0x9f8` (`readClk` into `x13`) + `0x9fa` (`sw x13, 520(x2)` → `0x9fe`)
   -- Notice `Nsw` for `0x9fa` is 1 step (always 1 `verifyStep_sw_wordsAt`!)
   -- So Stage 1 has `N₁ := Nstart + Npop + 2`, `idxStart := Nstart + Npop`!
@@ -1943,10 +1819,7 @@ theorem p256_verify_1core_twoStage
       verifyStep_to_bioExecPure hEvMain hrel3 htxt3 hdom3
     have hload4 : VerifyImageLoaded cid sh4 :=
       verifyImageLoaded_of_text_rodata htxt4 hro4 hrel4.memEq
-    have hpc4Bv : c4.pc = 0xb8e#32 := by
-      have h1 : ks4.pc.toUInt64.toNat = c4.pc.toNat := by
-        rw [hrel4.pcEq]; exact int64_toUInt64_toNat_zeroExtend c4.pc
-      rw [hpc4] at h1; apply BitVec.eq_of_toNat_eq; rw [← h1]; rfl
+    have hpc4Bv : c4.pc = 0xb8e#32 := pc_of_kraken_eq hrel4 hpc4 (by decide)
     -- Stage 2B: `0xb8e` (readClk) + `0xb90` (lw) + `0xb94` (sub) + `0xb96` (push2) + `0xb98`
     -- (push3) + `0x0b9a` (halt)
     let fC2 : List BioCoreEnv → BioCoreState := fun e2 => (bioCoreSteps cid c3 sh3 e2).1
@@ -1999,10 +1872,7 @@ theorem p256_verify_1core_twoStage
     have hro6 : HasVerifyRodata ks6.data.dmem := by rw [hdm6, hdm5]; exact hro4
     have hload6 : VerifyImageLoaded cid sh6 :=
       verifyImageLoaded_of_text_rodata htxt6 hro6 hrel6.memEq
-    have hpc6Bv : c6.pc = 0xb96#32 := by
-      have h1 : ks6.pc.toUInt64.toNat = c6.pc.toNat := by
-        rw [hrel6.pcEq]; exact int64_toUInt64_toNat_zeroExtend c6.pc
-      rw [hpc6] at h1; apply BitVec.eq_of_toNat_eq; rw [← h1]; rfl
+    have hpc6Bv : c6.pc = 0xb96#32 := pc_of_kraken_eq hrel6 hpc6 (by decide)
     have hf2_6 : (sh6.fifos.get 2).entries = [] := by
       rw [hfif6, hfif5, hfif4, hfo_3 2 (by decide)]; exact hF2
     have hf3_6 : (sh6.fifos.get 3).entries = [] := by

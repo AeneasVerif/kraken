@@ -44,81 +44,52 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0 (IsPrime fermat_little)
 /-- Integer congruence modulo `p256`. -/
 def FpCong (a b : Int) : Prop := (p256 : Int) ∣ a - b
 
-private theorem fpCong_refl (a : Int) : FpCong a a := ⟨0, by omega⟩
-private theorem fpCong_symm {a b : Int} (h : FpCong a b) : FpCong b a :=
-  let ⟨k, hk⟩ := h; ⟨-k, by grind⟩
-private theorem fpCong_trans {a b c : Int} (h1 : FpCong a b) (h2 : FpCong b c) : FpCong a c :=
-  let ⟨k1, hk1⟩ := h1; let ⟨k2, hk2⟩ := h2; ⟨k1 + k2, by grind⟩
-private theorem fpCong_of_eq {a b : Int} (h : a = b) : FpCong a b := h ▸ fpCong_refl a
-private theorem fpCong_add {a b c d : Int} (h1 : FpCong a b) (h2 : FpCong c d) :
-    FpCong (a + c) (b + d) :=
-  let ⟨k1, hk1⟩ := h1; let ⟨k2, hk2⟩ := h2; ⟨k1 + k2, by grind⟩
-private theorem fpCong_sub {a b c d : Int} (h1 : FpCong a b) (h2 : FpCong c d) :
-    FpCong (a - c) (b - d) :=
-  let ⟨k1, hk1⟩ := h1; let ⟨k2, hk2⟩ := h2; ⟨k1 - k2, by grind⟩
-private theorem fpCong_mul {a b c d : Int} (h1 : FpCong a b) (h2 : FpCong c d) :
-    FpCong (a * c) (b * d) :=
-  let ⟨k1, hk1⟩ := h1; let ⟨k2, hk2⟩ := h2; ⟨k1 * c + b * k2, by grind⟩
-
-private theorem fpCong_nat_iff {a b : Nat} : FpCong (a : Int) (b : Int) ↔ a % p256 = b % p256 := by
-  constructor
-  · rintro ⟨k, hk⟩
-    have h1 : (a : Int) % (p256 : Int) = (b : Int) % (p256 : Int) := by
-      have : (a : Int) = (b : Int) + (p256 : Int) * k := by omega
-      rw [this, Int.add_mul_emod_self_left]
-    exact_mod_cast h1
-  · intro h
-    apply Int.dvd_of_emod_eq_zero
-    rw [Int.sub_emod, show (a : Int) % (p256 : Int) = (b : Int) % (p256 : Int) by exact_mod_cast h,
-      Int.sub_self, Int.zero_emod]
-
-private theorem fpCong_mod_eq {x y : Int} (h : x % (p256 : Int) = y % (p256 : Int)) :
-    FpCong x y := by
-  apply Int.dvd_of_emod_eq_zero
-  rw [Int.sub_emod, h, Int.sub_self, Int.zero_emod]
-
-private theorem fpAdd_cong (a b : Nat) : FpCong (fpAdd a b : Int) ((a : Int) + b) :=
-  fpCong_mod_eq (fpAdd_int_cast a b)
-private theorem fpSub_cong (a b : Nat) : FpCong (fpSub a b : Int) ((a : Int) - b) :=
-  fpCong_mod_eq (fpSub_int_cast a b)
-private theorem fpMul_cong (a b : Nat) : FpCong (fpMul a b : Int) ((a : Int) * b) :=
-  fpCong_mod_eq (fpMul_int_cast a b)
-private theorem fpSqr_cong (a : Nat) : FpCong (fpSqr a : Int) ((a : Int) * a) :=
-  fpCong_mod_eq (fpSqr_int_cast a)
-private theorem fpOpp_cong (a : Nat) : FpCong (fpOpp a : Int) (-(a : Int)) := by
-  have h : fpOpp a = fpSub 0 a := by simp [fpOpp, fpSub]
-  rw [h]
-  exact fpCong_trans (fpSub_cong 0 a) (fpCong_of_eq (by omega))
-private theorem a256_cong : FpCong (a256 : Int) (-3 : Int) :=
-  ⟨1, by unfold a256; decide⟩
-
-private theorem fpCong_neg {a b : Int} (h : FpCong a b) : FpCong (-a) (-b) :=
-  let ⟨k, hk⟩ := h; ⟨-k, by grind⟩
-
-private theorem fpCong_cancel_zero {c a : Int} (hca : FpCong (c * a) 0)
-    (hc : ¬ (p256 : Int) ∣ c) : FpCong a 0 := by
-  have hd : (p256 : Int) ∣ c * a := by simpa [FpCong] using hca
-  have hdN : p256 ∣ c.natAbs * a.natAbs := by
-    rw [← Int.natAbs_mul]; exact Int.ofNat_dvd_left.mp hd
-  have hndN : ¬ p256 ∣ c.natAbs := fun h => hc (Int.ofNat_dvd_left.mpr h)
-  have hcop : Nat.Coprime p256 c.natAbs := by
-    rw [Nat.coprime_iff_gcd_eq_one]
-    rcases p256_isPrime.2 (Nat.gcd p256 c.natAbs) (Nat.gcd_dvd_left _ _) with h1 | h2
-    · exact h1
-    · exact absurd (h2 ▸ Nat.gcd_dvd_right _ _) hndN
-  have ha : (p256 : Int) ∣ a := Int.ofNat_dvd_left.mpr (hcop.dvd_of_dvd_mul_left hdN)
-  simpa [FpCong] using ha
-
-private theorem fpCong_cancel {c a b : Int} (h : FpCong (c * a) (c * b))
-    (hc : ¬ (p256 : Int) ∣ c) : FpCong a b := by
-  have h0 : FpCong (c * (a - b)) 0 :=
-    fpCong_trans (fpCong_of_eq (by grobner))
-      (fpCong_trans (fpCong_sub h (fpCong_refl (c * b))) (fpCong_of_eq (by omega)))
-  have hab := fpCong_cancel_zero h0 hc
-  exact fpCong_trans (fpCong_of_eq (by omega))
-    (fpCong_trans (fpCong_add hab (fpCong_refl b)) (fpCong_of_eq (by omega)))
-
 @[expose] public section
+
+instance : NeZero p256 := ⟨by decide⟩
+
+def toFp (a : Nat) : Fin p256 := ⟨a % p256, Nat.mod_lt _ (by decide)⟩
+
+theorem toFp_val_of_lt {a : Nat} (ha : a < p256) : (toFp a).val = a :=
+  Nat.mod_eq_of_lt ha
+
+theorem toFp_add (a b : Nat) : toFp (fpAdd a b) = toFp a + toFp b := by
+  apply Fin.ext; simp [toFp, fpAdd, Fin.add_def]
+
+theorem toFp_sub (a b : Nat) : toFp (fpSub a b) = toFp a - toFp b := by
+  apply Fin.ext
+  have hsub : (toFp a - toFp b).val = (p256 - b % p256 + a % p256) % p256 := by
+    simp [toFp, Fin.sub_def]
+  rw [hsub]
+  simp only [toFp, fpSub, Nat.mod_mod, Nat.add_comm]
+
+theorem toFp_mul (a b : Nat) : toFp (fpMul a b) = toFp a * toFp b := by
+  apply Fin.ext; simp [toFp, fpMul, Fin.mul_def]
+
+theorem toFp_sqr (a : Nat) : toFp (fpSqr a) = toFp a ^ 2 := by
+  rw [show fpSqr a = fpMul a a from rfl, toFp_mul]; grobner
+
+theorem toFp_opp (a : Nat) : toFp (fpOpp a) = -toFp a := by
+  apply Fin.ext
+  change fpOpp a % p256 = (p256 - a % p256) % p256
+  simp [fpOpp]
+
+private theorem toFp_eq_zero_iff' {a : Nat} : toFp a = 0 ↔ a % p256 = 0 := by
+  constructor
+  · intro h; exact congrArg Fin.val h
+  · intro h; exact Fin.ext h
+
+private theorem toFp_eq_of_lt {a b : Nat} (ha : a < p256) (hb : b < p256) (h : toFp a = toFp b) :
+    a = b := by
+  have hv := congrArg Fin.val h
+  rwa [toFp_val_of_lt ha, toFp_val_of_lt hb] at hv
+
+private theorem toFp_a256 : toFp a256 = -3 := by decide
+private theorem toFp_zero : toFp 0 = 0 := by decide
+private theorem toFp_one : toFp 1 = 1 := by decide
+private theorem toFp_two : toFp 2 = 2 := by decide
+private theorem toFp_three : toFp 3 = 3 := by decide
+private theorem fp_two_ne_zero : (2 : Fin p256) ≠ 0 := by decide
 
 theorem fpInv_mul_eq_one {a : Nat} (ha : a % p256 ≠ 0) : fpMul (fpInv a) a = 1 := by
   have hnd : ¬ p256 ∣ a := fun hd => ha (Nat.mod_eq_zero_of_dvd hd)
@@ -148,6 +119,15 @@ theorem p256_mul_eq_zero_iff {a b : Nat} :
   · rintro (ha | hb)
     · rw [Nat.mul_mod, ha, Nat.zero_mul, Nat.zero_mod]
     · rw [Nat.mul_mod, hb, Nat.mul_zero, Nat.zero_mod]
+
+theorem fp_mul_cancel {c a b : Fin p256} (hc : c ≠ 0) (h : c * a = c * b) : a = b := by
+  have h0 : (c.val * (a - b).val) % p256 = 0 := by
+    have hsub : c * (a - b) = 0 := by grobner
+    simpa [Fin.mul_def] using congrArg Fin.val hsub
+  rcases p256_mul_eq_zero_iff.mp h0 with hc0 | hab0
+  · exact absurd (Fin.ext (by rwa [Nat.mod_eq_of_lt c.isLt] at hc0)) hc
+  · have hdiff : a - b = 0 := Fin.ext (by rwa [Nat.mod_eq_of_lt (a - b).isLt] at hab0)
+    grobner
 
 /-- Field division `a / b mod p256` (`b = 0 ↦ 0`). -/
 def fpDiv (a b : Nat) : Nat := fpMul a (fpInv b)
@@ -203,18 +183,8 @@ private theorem powMod16_eq (a m : Nat) :
       rw [← Nat.mul_mod, ← Nat.pow_add]
       congr 2; omega
 
-private theorem cardano_d_sq : FpCong ((cardanoD : Int) ^ 2) ((b256 : Int) ^ 2 - 4) := by
-  have h : (cardanoD * cardanoD + 4) % p256 = (b256 * b256) % p256 := by decide
-  have hc := fpCong_nat_iff.mpr h
-  exact fpCong_trans (fpCong_of_eq (by grobner))
-    (fpCong_trans (fpCong_sub hc (fpCong_refl 4)) (fpCong_of_eq (by grobner)))
-
-private theorem cardano_alpha_def : FpCong (2 * (cardanoAlpha : Int)) ((cardanoD : Int) - b256) :=
-  by
-  have h : (2 * cardanoAlpha + b256) % p256 = cardanoD % p256 := by decide
-  have hc := fpCong_nat_iff.mpr h
-  exact fpCong_trans (fpCong_of_eq (by grobner))
-    (fpCong_trans (fpCong_sub hc (fpCong_refl b256)) (fpCong_of_eq (by grobner)))
+private theorem cardano_d_sq_fp : toFp cardanoD ^ 2 = toFp b256 ^ 2 - 4 := by decide
+private theorem cardano_alpha_fp : 2 * toFp cardanoAlpha = toFp cardanoD - toFp b256 := by decide
 
 private theorem cardano_noncube : cardanoAlpha ^ ((p256 - 1) / 3) % p256 ≠ 1 := by
   rw [← powMod16_eq cardanoAlpha p256 65 ((p256 - 1) / 3) (by decide)]
@@ -227,128 +197,58 @@ and cubic non-residuosity of `cardanoAlpha` in `𝔽_{p256}` (since `p256 ≡ 1 
 theorem p256_no_two_torsion (x : Nat) :
     fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256 ≠ 0 := by
   intro hroot
-  have hcub : FpCong ((x : Int) ^ 3 - 3 * x) (-(b256 : Int)) := by
-    have h0 : FpCong (fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256 : Int) 0 :=
-      fpCong_nat_iff.mpr (by rw [hroot])
-    have hE : FpCong (fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256 : Int)
-        ((x : Int) ^ 3 - 3 * x + b256) := by
-      have h1 : FpCong (fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256 : Int)
-          ((x : Int) * x * x + -3 * x + b256) :=
-        fpCong_trans (fpAdd_cong (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256)
-          (fpCong_add (fpCong_trans (fpAdd_cong (fpMul (fpSqr x) x) (fpMul a256 x))
-            (fpCong_add (fpCong_trans (fpMul_cong (fpSqr x) x)
-              (fpCong_mul (fpSqr_cong x) (fpCong_refl (x : Int))))
-              (fpCong_trans (fpMul_cong a256 x) (fpCong_mul a256_cong (fpCong_refl (x : Int))))))
-            (fpCong_refl (b256 : Int)))
-      exact fpCong_trans h1 (fpCong_of_eq (by grobner))
-    have hZ : FpCong ((x : Int) ^ 3 - 3 * x + b256) 0 := fpCong_trans (fpCong_symm hE) h0
-    exact fpCong_trans (fpCong_of_eq (by omega))
-      (fpCong_trans (fpCong_sub hZ (fpCong_refl b256)) (fpCong_of_eq (by omega)))
+  have hcub : toFp x ^ 3 - 3 * toFp x + toFp b256 = 0 := by
+    have h0 : toFp (fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256) = 0 := by
+      rw [hroot]; exact toFp_zero
+    simp only [toFp_add, toFp_mul, toFp_sqr, toFp_a256] at h0
+    grobner
   have hx1_ne : fpSub (fpSqr x) 1 % p256 ≠ 0 := by
     intro h0
-    have hc1 : FpCong ((x : Int) ^ 2 - 1) 0 := by
-      have h : FpCong (fpSub (fpSqr x) 1 : Int) 0 :=
-        fpCong_nat_iff.mpr (h0.trans (Nat.zero_mod p256).symm)
-      have hE : FpCong (fpSub (fpSqr x) 1 : Int) ((x : Int) ^ 2 - 1) :=
-        fpCong_trans (fpSub_cong (fpSqr x) 1)
-          (fpCong_trans (fpCong_sub (fpSqr_cong x) (fpCong_refl _)) (fpCong_of_eq (by grobner)))
-      exact fpCong_trans (fpCong_symm hE) h
-    have hbm : FpCong ((b256 : Int) ^ 2) 4 := by
-      have hSq : FpCong (((x : Int) ^ 3 - 3 * x) ^ 2) ((b256 : Int) ^ 2) :=
-        fpCong_trans (fpCong_of_eq (by grobner))
-          (fpCong_trans (fpCong_mul hcub hcub) (fpCong_of_eq (by grobner)))
-      have hZ1 : FpCong (((x : Int) ^ 2 - 4) * ((x : Int) ^ 2 - 1) ^ 2) 0 :=
-        fpCong_trans (fpCong_of_eq (by grobner))
-          (fpCong_trans (fpCong_mul (fpCong_refl ((x : Int) ^ 2 - 4)) (fpCong_mul hc1 hc1))
-            (fpCong_of_eq (by grobner)))
-      have hIdent : ((x : Int) ^ 3 - 3 * x) ^ 2 =
-          4 + ((x : Int) ^ 2 - 4) * ((x : Int) ^ 2 - 1) ^ 2 := by grobner
-      have h4 : FpCong (((x : Int) ^ 3 - 3 * x) ^ 2) 4 :=
-        fpCong_trans (fpCong_of_eq hIdent)
-          (fpCong_trans (fpCong_add (fpCong_refl 4) hZ1) (fpCong_of_eq (by omega)))
-      exact fpCong_trans (fpCong_symm hSq) h4
-    have h4 : (b256 * b256) % p256 = 4 % p256 := by
-      have hm : FpCong ((b256 * b256 : Nat) : Int) ((4 : Nat) : Int) :=
-        fpCong_trans (fpCong_of_eq (by push_cast; grobner)) hbm
-      exact fpCong_nat_iff.mp hm
-    exact absurd h4 (by decide)
+    have hc1 : toFp x ^ 2 - 1 = 0 := by
+      have h := toFp_eq_zero_iff'.mpr h0
+      simp only [toFp_sub, toFp_sqr, toFp_one] at h
+      exact h
+    have hb4 : toFp b256 ^ 2 = 4 := by grobner
+    exact absurd hb4 (by decide)
   let s1 := fpSub (fpSqr x) 1
   let w := fpDiv cardanoD s1
   let inv2 : Nat := (p256 + 1) / 2
   let u := fpMul (fpAdd x w) inv2
-  have hs1C : FpCong (s1 : Int) ((x : Int) ^ 2 - 1) :=
-    fpCong_trans (fpSub_cong (fpSqr x) 1)
-      (fpCong_trans (fpCong_sub (fpSqr_cong x) (fpCong_refl _)) (fpCong_of_eq (by grobner)))
-  have hwC : FpCong ((w : Int) * ((x : Int) ^ 2 - 1)) (cardanoD : Int) := by
-    have hcancel : fpMul w s1 % p256 = cardanoD % p256 := by
-      rw [fpDiv_mul_cancel (a := cardanoD) hx1_ne, Nat.mod_mod]
-    have h1 : FpCong (fpMul w s1 : Int) (cardanoD : Int) := fpCong_nat_iff.mpr hcancel
-    exact fpCong_trans (fpCong_symm (fpCong_mul (fpCong_refl (w : Int)) hs1C))
-      (fpCong_trans (fpCong_symm (fpMul_cong w s1)) h1)
-  have h2inv : FpCong (2 * (inv2 : Int)) 1 :=
-    fpCong_nat_iff.mpr (by dsimp only [inv2]; decide)
-  have hu2C : FpCong (2 * (u : Int)) ((x : Int) + w) := by
-    have h1 : FpCong (2 * (u : Int)) (((x : Int) + w) * (2 * (inv2 : Int))) :=
-      fpCong_trans (fpCong_mul (fpCong_refl 2) (fpMul_cong (fpAdd x w) inv2))
-        (fpCong_trans (fpCong_mul (fpCong_refl 2) (fpCong_mul (fpAdd_cong x w) (fpCong_refl _)))
-          (fpCong_of_eq (by grobner)))
-    exact fpCong_trans h1
-      (fpCong_trans (fpCong_mul (fpCong_refl ((x : Int) + w)) h2inv) (fpCong_of_eq (by grobner)))
-  have hwSq_mul : FpCong (((x : Int) ^ 2 - 1) ^ 2 * ((w : Int) ^ 2 - ((x : Int) ^ 2 - 4))) 0 := by
-    have h1 : FpCong (((w : Int) * ((x : Int) ^ 2 - 1)) ^ 2) ((b256 : Int) ^ 2 - 4) :=
-      fpCong_trans (fpCong_of_eq (by grobner))
-        (fpCong_trans (fpCong_mul hwC hwC)
-          (fpCong_trans (fpCong_of_eq (by grobner)) cardano_d_sq))
-    have h2 : FpCong (((x : Int) ^ 3 - 3 * x) ^ 2 - 4) ((b256 : Int) ^ 2 - 4) :=
-      fpCong_trans (fpCong_of_eq (by grobner))
-        (fpCong_trans (fpCong_sub (fpCong_mul hcub hcub) (fpCong_refl 4))
-          (fpCong_of_eq (by grobner)))
-    have h3 : FpCong (((w : Int) * ((x : Int) ^ 2 - 1)) ^ 2 - (((x : Int) ^ 3 - 3 * x) ^ 2 -
-      4)) 0 :=
-      fpCong_trans (fpCong_sub h1 h2) (fpCong_of_eq (by omega))
-    exact fpCong_trans (fpCong_of_eq (by grobner)) h3
-  have hwSq : FpCong ((w : Int) ^ 2) ((x : Int) ^ 2 - 4) := by
-    have hss : FpCong (((s1 : Int) * s1) * ((w : Int) ^ 2 - ((x : Int) ^ 2 - 4))) 0 :=
-      fpCong_trans (fpCong_mul (fpCong_mul hs1C hs1C) (fpCong_refl _))
-        (fpCong_trans (fpCong_of_eq (by grobner)) hwSq_mul)
-    have hnd : ¬ (p256 : Int) ∣ (s1 : Int) * s1 := by
-      intro hdiv
-      have h0 : (s1 * s1) % p256 = 0 := by
-        have := Int.emod_eq_zero_of_dvd hdiv
-        exact_mod_cast this
-      rcases p256_mul_eq_zero_iff.mp h0 with h | h <;> exact hx1_ne h
-    have h0 := fpCong_cancel_zero hss hnd
-    exact fpCong_trans (fpCong_of_eq (by omega))
-      (fpCong_trans (fpCong_add h0 (fpCong_refl ((x : Int) ^ 2 - 4))) (fpCong_of_eq (by omega)))
-  have hu3_8 : FpCong (8 * (u : Int) ^ 3) (8 * (cardanoAlpha : Int)) := by
-    have hA : FpCong (8 * (u : Int) ^ 3) (((x : Int) + w) ^ 3) :=
-      fpCong_trans (fpCong_of_eq (by grobner))
-        (fpCong_trans (fpCong_mul (fpCong_mul hu2C hu2C) hu2C) (fpCong_of_eq (by grobner)))
-    have hB : FpCong (((x : Int) + w) ^ 3) (4 * ((cardanoD : Int) - b256)) := by
-      have hid : ((x : Int) + w) ^ 3 =
-          4 * ((x : Int) ^ 3 - 3 * x) + 4 * ((w : Int) * ((x : Int) ^ 2 - 1)) +
-          (3 * (x : Int) + w) * ((w : Int) ^ 2 - ((x : Int) ^ 2 - 4)) := by grobner
-      have h1 := fpCong_mul (fpCong_refl 4) hcub
-      have h2 := fpCong_mul (fpCong_refl 4) hwC
-      have h30 : FpCong ((w : Int) ^ 2 - ((x : Int) ^ 2 - 4)) 0 :=
-        fpCong_trans (fpCong_sub hwSq (fpCong_refl _)) (fpCong_of_eq (by omega))
-      have h3 : FpCong ((3 * (x : Int) + w) * ((w : Int) ^ 2 - ((x : Int) ^ 2 - 4))) 0 :=
-        fpCong_trans (fpCong_mul (fpCong_refl (3 * (x : Int) + w)) h30) (fpCong_of_eq (by grobner))
-      exact fpCong_trans (fpCong_of_eq hid)
-        (fpCong_trans (fpCong_add (fpCong_add h1 h2) h3) (fpCong_of_eq (by grobner)))
-    have hC : FpCong (8 * (cardanoAlpha : Int)) (4 * ((cardanoD : Int) - b256)) :=
-      fpCong_trans (fpCong_of_eq (by grobner))
-        (fpCong_trans (fpCong_mul (fpCong_refl 4) cardano_alpha_def) (fpCong_of_eq (by grobner)))
-    exact fpCong_trans (fpCong_trans hA hB) (fpCong_symm hC)
+  have hs1F : toFp s1 = toFp x ^ 2 - 1 := by
+    simp only [s1, toFp_sub, toFp_sqr, toFp_one]
+  have hs1Ne : toFp s1 ≠ 0 := fun h => hx1_ne (toFp_eq_zero_iff'.mp h)
+  have hwF : toFp w * (toFp x ^ 2 - 1) = toFp cardanoD := by
+    have hc := congrArg toFp (fpDiv_mul_cancel (a := cardanoD) hx1_ne)
+    rw [toFp_mul, hs1F] at hc
+    simpa [w, toFp] using hc
+  have h2inv : (2 : Fin p256) * toFp inv2 = 1 := by decide
+  have hu2F : 2 * toFp u = toFp x + toFp w := by
+    have h1 : toFp u = (toFp x + toFp w) * toFp inv2 := by simp [u, toFp_mul, toFp_add]
+    rw [h1]; grobner
+  have hwSq_mul : (toFp x ^ 2 - 1) * ((toFp x ^ 2 - 1) * (toFp w ^ 2 - (toFp x ^ 2 - 4))) = 0 := by
+    have hd := cardano_d_sq_fp; grobner
+  have hwSq : toFp w ^ 2 = toFp x ^ 2 - 4 := by
+    have hne : toFp x ^ 2 - 1 ≠ 0 := hs1F ▸ hs1Ne
+    have h1 : (toFp x ^ 2 - 1) * (toFp w ^ 2 - (toFp x ^ 2 - 4)) = 0 :=
+      fp_mul_cancel hne (by rw [Fin.mul_zero]; exact hwSq_mul)
+    have h2 : toFp w ^ 2 - (toFp x ^ 2 - 4) = 0 :=
+      fp_mul_cancel hne (by rw [Fin.mul_zero]; exact h1)
+    grobner
+  have hu3_8 : (8 : Fin p256) * toFp u ^ 3 = (8 : Fin p256) * toFp cardanoAlpha := by
+    have ha := cardano_alpha_fp; grobner
+  have hu3F : toFp u ^ 3 = toFp cardanoAlpha := fp_mul_cancel (by decide : (8 : Fin p256) ≠ 0) hu3_8
   have hu3 : u ^ 3 % p256 = cardanoAlpha % p256 := by
-    have hnd8 : ¬ (p256 : Int) ∣ 8 := by
-      intro hd
-      have h0 : (8 : Int) % (p256 : Int) = 0 := Int.emod_eq_zero_of_dvd hd
-      exact absurd h0 (by decide)
-    have hc := fpCong_cancel hu3_8 hnd8
-    have hm : FpCong ((u ^ 3 : Nat) : Int) (cardanoAlpha : Int) := by
-      simpa using hc
-    exact fpCong_nat_iff.mp hm
+    have hpow : toFp (u ^ 3) = toFp u ^ 3 := by
+      have hmul : u ^ 3 = u * u * u := by simp [Nat.pow_succ]
+      have h1 : toFp (fpMul (fpMul u u) u) = toFp u * toFp u * toFp u := by
+        simp only [toFp_mul]
+      have h2 : toFp (u ^ 3) = toFp (fpMul (fpMul u u) u) := by
+        apply Fin.ext
+        simp only [toFp, fpMul, hmul, Nat.mod_mul_mod, Nat.mod_mod]
+      rw [h2, h1]
+      grobner
+    have hv := congrArg Fin.val (hpow.trans hu3F)
+    simpa only [toFp] using hv
   have hu_ne : u % p256 ≠ 0 := by
     intro hu0
     have hz : cardanoAlpha % p256 = 0 := by
@@ -500,29 +400,19 @@ theorem fpOpp_fpOpp {y : Nat} (hy : y < p256) : fpOpp (fpOpp y) = y := by
 
 theorem fpOpp_ne_self {y : Nat} (hne : y % p256 ≠ 0) : fpOpp y ≠ y := by
   intro heq
-  have h1 : FpCong (2 * (y : Int)) 0 := by
-    have h0 : FpCong (fpOpp y : Int) (y : Int) := fpCong_of_eq (by rw [heq])
-    exact fpCong_trans (fpCong_of_eq (by omega))
-      (fpCong_trans (fpCong_sub (fpCong_refl (y : Int)) (fpCong_trans (fpCong_symm (fpOpp_cong y))
-        h0))
-        (fpCong_of_eq (by omega)))
-  have h2 : ¬ (p256 : Int) ∣ 2 := by
-    intro hd; exact absurd (Int.emod_eq_zero_of_dvd hd) (by decide)
-  have hy0 : FpCong (y : Int) 0 := fpCong_cancel_zero h1 h2
-  exact hne (fpCong_nat_iff.mp hy0)
+  have h1 : (2 : Fin p256) * toFp y = 0 := by
+    have h := congrArg toFp heq
+    rw [toFp_opp] at h
+    grobner
+  exact hne (toFp_eq_zero_iff'.mp (fp_mul_cancel fp_two_ne_zero (by rw [Fin.mul_zero]; exact h1)))
 
 theorem affNeg_onCurve {P : AffPt} (hP : P.onCurve) : (affNeg P).onCurve := by
   cases P with
   | inf => trivial
   | pt x y =>
     refine ⟨hP.1, fpOpp_lt y, ?_⟩
-    have hsq : fpSqr (fpOpp y) = fpSqr y := by
-      have hC : FpCong (fpSqr (fpOpp y) : Int) (fpSqr y : Int) :=
-        fpCong_trans (fpSqr_cong (fpOpp y))
-          (fpCong_trans (fpCong_mul (fpOpp_cong y) (fpOpp_cong y))
-            (fpCong_trans (fpCong_of_eq (by grobner)) (fpCong_symm (fpSqr_cong y))))
-      have hm := fpCong_nat_iff.mp hC
-      rwa [Nat.mod_eq_of_lt (fpSqr_lt _), Nat.mod_eq_of_lt (fpSqr_lt _)] at hm
+    have hsq : fpSqr (fpOpp y) = fpSqr y :=
+      toFp_eq_of_lt (fpSqr_lt _) (fpSqr_lt _) (by simp only [toFp_sqr, toFp_opp]; grobner)
     rw [hsq]; exact hP.2.2
 
 theorem affNeg_affNeg {P : AffPt} (hP : P.onCurve) : affNeg (affNeg P) = P := by
@@ -534,126 +424,71 @@ theorem affPt_eq_or_neg_of_x_eq {x1 y1 x2 y2 : Nat}
     (h1 : (AffPt.pt x1 y1).onCurve) (h2 : (AffPt.pt x2 y2).onCurve) (hx : x1 = x2) :
     y1 = y2 ∨ y1 = fpOpp y2 := by
   subst hx
-  have hsq : FpCong (((y1 : Int) - y2) * ((y1 : Int) + y2)) 0 := by
-    have h := fpCong_trans (fpCong_symm (fpSqr_cong y1))
-      (fpCong_trans (fpCong_of_eq (by rw [h1.2.2, h2.2.2])) (fpSqr_cong y2))
-    exact fpCong_trans (fpCong_of_eq (by grobner))
-      (fpCong_trans (fpCong_sub h (fpCong_refl ((y2 : Int) * y2))) (fpCong_of_eq (by omega)))
-  have hdiv : (p256 : Int) ∣ ((y1 : Int) - y2) * ((y1 : Int) + y2) := by simpa [FpCong] using hsq
-  have hdivN : p256 ∣ ((y1 : Int) - y2).natAbs * ((y1 : Int) + y2).natAbs := by
-    rw [← Int.natAbs_mul]; exact Int.ofNat_dvd_left.mp hdiv
-  rcases p256_mul_eq_zero_iff.mp (Nat.mod_eq_zero_of_dvd hdivN) with hsub | hadd
-  · left
-    have hc : FpCong (y1 : Int) (y2 : Int) := Int.ofNat_dvd_left.mpr (Nat.dvd_of_mod_eq_zero hsub)
-    have hm := fpCong_nat_iff.mp hc
-    rwa [Nat.mod_eq_of_lt h1.2.1, Nat.mod_eq_of_lt h2.2.1] at hm
-  · right
-    have hc : FpCong (y1 : Int) (-(y2 : Int)) := by
-      rcases Int.ofNat_dvd_left.mpr (Nat.dvd_of_mod_eq_zero hadd) with ⟨k, hk⟩
-      exact ⟨k, by omega⟩
-    have hm := fpCong_nat_iff.mp (fpCong_trans hc (fpCong_symm (fpOpp_cong y2)))
-    rwa [Nat.mod_eq_of_lt h1.2.1, Nat.mod_eq_of_lt (fpOpp_lt y2)] at hm
+  have hsq : (toFp y1 - toFp y2) * (toFp y1 + toFp y2) = 0 := by
+    have h := congrArg toFp (h1.2.2.trans h2.2.2.symm)
+    simp only [toFp_sqr] at h
+    grobner
+  by_cases hsub : toFp y1 - toFp y2 = 0
+  · exact Or.inl (toFp_eq_of_lt h1.2.1 h2.2.1 (by grobner))
+  · have hadd : toFp y1 + toFp y2 = 0 :=
+      fp_mul_cancel hsub (by rw [Fin.mul_zero]; exact hsq)
+    exact Or.inr (toFp_eq_of_lt h1.2.1 (fpOpp_lt y2) (by rw [toFp_opp]; grobner))
 
-private theorem onCurve_int {x y : Nat} (h : (AffPt.pt x y).onCurve) :
-    FpCong ((y : Int) ^ 2) ((x : Int) ^ 3 - 3 * x + b256) := by
-  have h0 : FpCong (fpSqr y : Int) (fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256 : Int) :=
-    fpCong_of_eq (congrArg Nat.cast h.2.2)
-  have hE : FpCong (fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256 : Int)
-      ((x : Int) ^ 3 - 3 * x + b256) := by
-    have h1 : FpCong (fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256 : Int)
-        ((x : Int) * x * x + -3 * x + b256) :=
-      fpCong_trans (fpAdd_cong (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256)
-        (fpCong_add (fpCong_trans (fpAdd_cong (fpMul (fpSqr x) x) (fpMul a256 x))
-          (fpCong_add (fpCong_trans (fpMul_cong (fpSqr x) x)
-            (fpCong_mul (fpSqr_cong x) (fpCong_refl (x : Int))))
-            (fpCong_trans (fpMul_cong a256 x) (fpCong_mul a256_cong (fpCong_refl (x : Int))))))
-          (fpCong_refl (b256 : Int)))
-    exact fpCong_trans h1 (fpCong_of_eq (by grobner))
-  exact fpCong_trans (fpCong_of_eq (by grobner))
-    (fpCong_trans (fpCong_symm (fpSqr_cong y)) (fpCong_trans h0 hE))
+private theorem onCurve_fp {x y : Nat} (h : (AffPt.pt x y).onCurve) :
+    toFp y ^ 2 = toFp x ^ 3 - 3 * toFp x + toFp b256 := by
+  have h0 := congrArg toFp h.2.2
+  simp only [toFp_sqr, toFp_add, toFp_mul, toFp_a256] at h0
+  grobner
 
-private theorem affSlope_spec {x1 y1 x2 y2 : Nat}
+theorem affSlope_fin {x1 y1 x2 y2 : Nat}
     (h1 : (AffPt.pt x1 y1).onCurve) (h2 : (AffPt.pt x2 y2).onCurve)
     (hneq : x1 = x2 → y1 = y2) :
-    let s := affSlope x1 y1 x2 y2
-    FpCong (y2 : Int) ((y1 : Int) + ((x2 : Int) - x1) * s) ∧
-    FpCong ((s : Int) * (2 * y1 + ((x2 : Int) - x1) * s))
-      ((x2 : Int) ^ 2 + x1 * x2 + x1 ^ 2 - 3) := by
+    let s := toFp (affSlope x1 y1 x2 y2)
+    toFp y2 = toFp y1 + (toFp x2 - toFp x1) * s ∧
+    s * (2 * toFp y1 + (toFp x2 - toFp x1) * s) =
+      toFp x2 ^ 2 + toFp x1 * toFp x2 + toFp x1 ^ 2 - 3 := by
   dsimp only [affSlope]
   by_cases hx : x1 = x2
   · have hy : y1 = y2 := hneq hx
     subst hx hy
     simp only [↓reduceIte]
     have h2y_ne : fpAdd y1 y1 % p256 ≠ 0 := by
-      unfold fpAdd
-      rw [Nat.mod_mod, ← Nat.two_mul]
       intro h0
-      rcases p256_mul_eq_zero_iff.mp h0 with h20 | hy0
-      · exact absurd h20 (by decide)
-      · exact onCurve_y_ne_zero h1 hy0
-    have hcancel := fpDiv_mul_cancel (a := fpSub (fpMul 3 (fpSqr x1)) 3) h2y_ne
-    have hC1 : FpCong (fpMul (fpDiv (fpSub (fpMul 3 (fpSqr x1)) 3) (fpAdd y1 y1)) (fpAdd y1 y1) :
-      Int)
-        (fpSub (fpMul 3 (fpSqr x1)) 3 : Int) :=
-      fpCong_nat_iff.mpr (by rw [hcancel, Nat.mod_mod])
-    have hL : FpCong (fpMul (fpDiv (fpSub (fpMul 3 (fpSqr x1)) 3) (fpAdd y1 y1)) (fpAdd y1 y1) :
-      Int)
-        ((fpDiv (fpSub (fpMul 3 (fpSqr x1)) 3) (fpAdd y1 y1) : Int) * (2 * y1)) :=
-      fpCong_trans (fpMul_cong _ _)
-        (fpCong_trans (fpCong_mul (fpCong_refl _) (fpAdd_cong y1 y1)) (fpCong_of_eq (by grobner)))
-    have hR : FpCong (fpSub (fpMul 3 (fpSqr x1)) 3 : Int) (3 * (x1 : Int) ^ 2 - 3) :=
-      fpCong_trans (fpSub_cong _ 3)
-        (fpCong_trans (fpCong_sub (fpCong_trans (fpMul_cong 3 (fpSqr x1))
-          (fpCong_mul (fpCong_refl 3) (fpSqr_cong x1))) (fpCong_refl 3))
-          (fpCong_of_eq (by grobner)))
-    refine ⟨fpCong_of_eq (by grobner),
-      fpCong_trans (fpCong_of_eq (by grobner))
-        (fpCong_trans (fpCong_symm hL) (fpCong_trans hC1 (fpCong_trans hR (fpCong_of_eq (by
-          grobner)))))⟩
+      have h := toFp_eq_zero_iff'.mpr h0
+      rw [toFp_add] at h
+      have h2y : (2 : Fin p256) * toFp y1 = 0 := by grobner
+      exact onCurve_y_ne_zero h1
+        (toFp_eq_zero_iff'.mp (fp_mul_cancel fp_two_ne_zero (by rw [Fin.mul_zero]; exact h2y)))
+    have hc := congrArg toFp (fpDiv_mul_cancel (a := fpSub (fpMul 3 (fpSqr x1)) 3) h2y_ne)
+    simp only [toFp_mul, toFp_add] at hc
+    have hmod : toFp (fpSub (fpMul 3 (fpSqr x1)) 3 % p256) = 3 * toFp x1 ^ 2 - 3 := by
+      have : toFp (fpSub (fpMul 3 (fpSqr x1)) 3 % p256) = toFp (fpSub (fpMul 3 (fpSqr x1)) 3) :=
+        Fin.ext (Nat.mod_mod _ _)
+      rw [this]; simp only [toFp_sub, toFp_mul, toFp_sqr, toFp_three]
+    rw [hmod] at hc
+    exact ⟨by grobner, by grobner⟩
   · simp only [hx, ↓reduceIte]
     have hdx_ne : fpSub x2 x1 % p256 ≠ 0 := by
       intro h0
-      have hC : FpCong (x2 : Int) (x1 : Int) := by
-        have h1' : FpCong (fpSub x2 x1 : Int) 0 := fpCong_nat_iff.mpr (by rw [h0]; rfl)
-        have h2' := fpCong_trans (fpCong_symm (fpSub_cong x2 x1)) h1'
-        exact fpCong_trans (fpCong_of_eq (by omega))
-          (fpCong_trans (fpCong_add h2' (fpCong_refl (x1 : Int))) (fpCong_of_eq (by omega)))
-      have hm := fpCong_nat_iff.mp hC
-      rw [Nat.mod_eq_of_lt h2.1, Nat.mod_eq_of_lt h1.1] at hm
-      exact hx hm.symm
-    have hcancel := fpDiv_mul_cancel (a := fpSub y2 y1) hdx_ne
-    have hC1 : FpCong (fpMul (fpDiv (fpSub y2 y1) (fpSub x2 x1)) (fpSub x2 x1) : Int)
-        (fpSub y2 y1 : Int) :=
-      fpCong_nat_iff.mpr (by rw [hcancel, Nat.mod_mod])
-    let s := fpDiv (fpSub y2 y1) (fpSub x2 x1)
-    have hsEq : FpCong (((x2 : Int) - x1) * s) ((y2 : Int) - y1) :=
-      fpCong_trans (fpCong_of_eq (by grobner))
-        (fpCong_trans (fpCong_mul (fpCong_refl (s : Int)) (fpCong_symm (fpSub_cong x2 x1)))
-          (fpCong_trans (fpCong_symm (fpMul_cong s (fpSub x2 x1)))
-            (fpCong_trans hC1 (fpSub_cong y2 y1))))
-    have hy2Eq : FpCong (y2 : Int) ((y1 : Int) + ((x2 : Int) - x1) * s) :=
-      fpCong_trans (fpCong_of_eq (by omega))
-        (fpCong_trans (fpCong_add (fpCong_refl (y1 : Int)) (fpCong_symm hsEq)) (fpCong_of_eq (by
-          omega)))
-    have hc1 := onCurve_int h1
-    have hc2 := onCurve_int h2
-    have hdiff : FpCong (((x2 : Int) - x1) * ((s : Int) * (2 * y1 + ((x2 : Int) - x1) * s)))
-        (((x2 : Int) - x1) * ((x2 : Int) ^ 2 + x1 * x2 + x1 ^ 2 - 3)) := by
-      have hA : FpCong ((y2 : Int) ^ 2 - (y1 : Int) ^ 2)
-          (((x2 : Int) - x1) * ((x2 : Int) ^ 2 + x1 * x2 + x1 ^ 2 - 3)) :=
-        fpCong_trans (fpCong_sub hc2 hc1) (fpCong_of_eq (by grobner))
-      have hB : FpCong ((y2 : Int) ^ 2 - (y1 : Int) ^ 2)
-          (((x2 : Int) - x1) * ((s : Int) * (2 * y1 + ((x2 : Int) - x1) * s))) :=
-        fpCong_trans (fpCong_sub (fpCong_trans (fpCong_of_eq (by grobner))
-          (fpCong_mul hy2Eq hy2Eq)) (fpCong_refl ((y1 : Int) ^ 2))) (fpCong_of_eq (by grobner))
-      exact fpCong_trans (fpCong_symm hB) hA
-    have hnd : ¬ (p256 : Int) ∣ (x2 : Int) - x1 := fun hd =>
-      hdx_ne (by
-        have h0 : FpCong (fpSub x2 x1 : Int) ((0 : Nat) : Int) :=
-          fpCong_trans (fpSub_cong x2 x1) (by simpa [FpCong] using hd)
-        have hsub := fpCong_nat_iff.mp h0
-        rwa [Nat.zero_mod] at hsub)
-    exact ⟨hy2Eq, fpCong_cancel hdiff hnd⟩
+      have h := toFp_eq_zero_iff'.mpr h0
+      rw [toFp_sub] at h
+      exact hx (toFp_eq_of_lt h1.1 h2.1 (by grobner))
+    have hc := congrArg toFp (fpDiv_mul_cancel (a := fpSub y2 y1) hdx_ne)
+    rw [toFp_mul, toFp_sub, show toFp (fpSub y2 y1 % p256) = toFp y2 - toFp y1 by
+      rw [show toFp (fpSub y2 y1 % p256) = toFp (fpSub y2 y1) from Fin.ext (Nat.mod_mod _ _),
+        toFp_sub]] at hc
+    have hy2Eq :
+        toFp y2 = toFp y1 + (toFp x2 - toFp x1) * toFp (fpDiv (fpSub y2 y1) (fpSub x2 x1)) := by
+      grobner
+    have hdxF : toFp x2 - toFp x1 ≠ 0 := fun h => hx (toFp_eq_of_lt h1.1 h2.1 (by grobner))
+    have hc1 := onCurve_fp h1
+    have hc2 := onCurve_fp h2
+    have hdiff : (toFp x2 - toFp x1) *
+        (toFp (fpDiv (fpSub y2 y1) (fpSub x2 x1)) *
+          (2 * toFp y1 + (toFp x2 - toFp x1) * toFp (fpDiv (fpSub y2 y1) (fpSub x2 x1)))) =
+        (toFp x2 - toFp x1) * (toFp x2 ^ 2 + toFp x1 * toFp x2 + toFp x1 ^ 2 - 3) := by
+      grobner
+    exact ⟨hy2Eq, fp_mul_cancel hdxF hdiff⟩
 
 theorem affAdd_onCurve {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
     (affAdd P Q).onCurve := by
@@ -668,66 +503,11 @@ theorem affAdd_onCurve {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
       · simp [hneg, AffPt.onCurve]
       · simp only [hneg, ↓reduceIte]
         have hneq : x1 = x2 → y1 = y2 := fun hx => Classical.byContradiction fun hy => hneg ⟨hx, hy⟩
-        obtain ⟨_, he1⟩ := affSlope_spec hP hQ hneq
-        let s := affSlope x1 y1 x2 y2
-        let x3 := fpSub (fpSqr s) (fpAdd x1 x2)
-        let y3 := fpSub (fpMul s (fpSub x1 x3)) y1
-        have hx3C : FpCong (x3 : Int) ((s : Int) ^ 2 - x1 - x2) :=
-          fpCong_trans (fpSub_cong _ _)
-            (fpCong_trans (fpCong_sub (fpSqr_cong s) (fpAdd_cong x1 x2)) (fpCong_of_eq (by
-              grobner)))
-        have hy3C : FpCong (y3 : Int) ((s : Int) * ((x1 : Int) - ((s : Int) ^ 2 - x1 - x2)) - y1) :=
-          fpCong_trans (fpSub_cong _ _)
-            (fpCong_sub (fpCong_trans (fpMul_cong s _)
-              (fpCong_mul (fpCong_refl (s : Int))
-                (fpCong_trans (fpSub_cong x1 x3) (fpCong_sub (fpCong_refl (x1 : Int)) hx3C))))
-              (fpCong_refl (y1 : Int)))
-        have hc1 := onCurve_int hP
-        have hPoly : FpCong ((y3 : Int) ^ 2) ((x3 : Int) ^ 3 - 3 * x3 + b256) := by
-          let x3E : Int := (s : Int) ^ 2 - x1 - x2
-          let y3E : Int := (s : Int) * (x1 - x3E) - y1
-          have hIdent : y3E ^ 2 - (x3E ^ 3 - 3 * x3E + b256) =
-              ((y1 : Int) ^ 2 - (x1 ^ 3 - 3 * x1 + b256)) +
-              (x3E - x1) * ((s : Int) * (2 * y1 + ((x2 : Int) - x1) * s) -
-                ((x2 : Int) ^ 2 + x1 * x2 + x1 ^ 2 - 3)) := by
-            dsimp only [x3E, y3E]; grobner
-          have hZ1 : FpCong ((y1 : Int) ^ 2 - ((x1 : Int) ^ 3 - 3 * x1 + b256)) 0 :=
-            fpCong_trans (fpCong_sub hc1 (fpCong_refl _)) (fpCong_of_eq (by omega))
-          have hZ2 : FpCong ((s : Int) * (2 * y1 + ((x2 : Int) - x1) * s) -
-              ((x2 : Int) ^ 2 + x1 * x2 + x1 ^ 2 - 3)) 0 :=
-            fpCong_trans (fpCong_sub he1 (fpCong_refl _)) (fpCong_of_eq (by omega))
-          have hZ : FpCong (y3E ^ 2 - (x3E ^ 3 - 3 * x3E + b256)) 0 :=
-            fpCong_trans (fpCong_of_eq hIdent)
-              (fpCong_trans (fpCong_add hZ1 (fpCong_mul (fpCong_refl (x3E - x1)) hZ2))
-                (fpCong_of_eq (by grobner)))
-          have hL : FpCong ((y3 : Int) ^ 2) (y3E ^ 2) :=
-            fpCong_trans (fpCong_of_eq (by grobner))
-              (fpCong_trans (fpCong_mul hy3C hy3C) (fpCong_of_eq (by grobner)))
-          have hR : FpCong ((x3 : Int) ^ 3 - 3 * x3 + b256) (x3E ^ 3 - 3 * x3E + b256) :=
-            fpCong_trans (fpCong_of_eq (by grobner))
-              (fpCong_trans (fpCong_add (fpCong_sub (fpCong_mul (fpCong_mul hx3C hx3C) hx3C)
-                (fpCong_mul (fpCong_refl 3) hx3C)) (fpCong_refl (b256 : Int)))
-                (fpCong_of_eq (by grobner)))
-          have hDiff : FpCong (y3E ^ 2) (x3E ^ 3 - 3 * x3E + b256) :=
-            fpCong_trans (fpCong_of_eq (by omega))
-              (fpCong_trans (fpCong_add hZ (fpCong_refl (x3E ^ 3 - 3 * x3E + b256)))
-                (fpCong_of_eq (by omega)))
-          exact fpCong_trans hL (fpCong_trans hDiff (fpCong_symm hR))
-        refine ⟨fpSub_lt _ _, fpSub_lt _ _, ?_⟩
-        have hEqL : FpCong (fpSqr y3 : Int) ((y3 : Int) ^ 2) :=
-          fpCong_trans (fpSqr_cong y3) (fpCong_of_eq (by grobner))
-        have hEqR : FpCong (fpAdd (fpAdd (fpMul (fpSqr x3) x3) (fpMul a256 x3)) b256 : Int)
-            ((x3 : Int) ^ 3 - 3 * x3 + b256) :=
-          fpCong_trans (fpAdd_cong (fpAdd (fpMul (fpSqr x3) x3) (fpMul a256 x3)) b256)
-            (fpCong_trans (fpCong_add (fpCong_trans (fpAdd_cong (fpMul (fpSqr x3) x3) (fpMul a256
-              x3))
-              (fpCong_add (fpCong_trans (fpMul_cong (fpSqr x3) x3)
-                (fpCong_mul (fpSqr_cong x3) (fpCong_refl (x3 : Int))))
-                (fpCong_trans (fpMul_cong a256 x3) (fpCong_mul a256_cong (fpCong_refl (x3 :
-                  Int))))))
-              (fpCong_refl (b256 : Int))) (fpCong_of_eq (by grobner)))
-        have hm := fpCong_nat_iff.mp (fpCong_trans hEqL (fpCong_trans hPoly (fpCong_symm hEqR)))
-        rwa [Nat.mod_eq_of_lt (fpSqr_lt _), Nat.mod_eq_of_lt (fpAdd_lt _ _)] at hm
+        obtain ⟨_, he1⟩ := affSlope_fin hP hQ hneq
+        have hc1 := onCurve_fp hP
+        refine ⟨fpSub_lt _ _, fpSub_lt _ _, toFp_eq_of_lt (fpSqr_lt _) (fpAdd_lt _ _) ?_⟩
+        simp only [toFp_sqr, toFp_sub, toFp_mul, toFp_add, toFp_a256]
+        grobner
 
 theorem affAdd_comm {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
     affAdd P Q = affAdd Q P := by
@@ -742,67 +522,18 @@ theorem affAdd_comm {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
       · subst hx
         by_cases hy : y1 = y2
         · subst hy; simp
-        · have hy' : y2 ≠ y1 := Ne.symm hy
-          simp [hy, hy']
+        · simp [hy, Ne.symm hy]
       · have hx' : x2 ≠ x1 := Ne.symm hx
         simp only [hx, hx', false_and, ↓reduceIte, AffPt.pt.injEq]
-        have hne : x1 = x2 → y1 = y2 := fun h => absurd h hx
-        have hne' : x2 = x1 → y2 = y1 := fun h => absurd h hx'
-        obtain ⟨hy2, _⟩ := affSlope_spec hP hQ hne
-        obtain ⟨hy1, _⟩ := affSlope_spec hQ hP hne'
-        let s1 := affSlope x1 y1 x2 y2
-        let s2 := affSlope x2 y2 x1 y1
-        change FpCong (y2 : Int) ((y1 : Int) + ((x2 : Int) - x1) * s1) at hy2
-        change FpCong (y1 : Int) ((y2 : Int) + ((x1 : Int) - x2) * s2) at hy1
-        have hsEq : s1 = s2 := by
-          have hmul : FpCong (((x2 : Int) - x1) * (s1 : Int)) (((x2 : Int) - x1) * (s2 : Int)) := by
-            have h1 : FpCong (((x2 : Int) - x1) * s1) ((y2 : Int) - y1) :=
-              fpCong_trans (fpCong_of_eq (by omega))
-                (fpCong_trans (fpCong_sub (fpCong_symm hy2) (fpCong_refl (y1 : Int)))
-                  (fpCong_of_eq (by omega)))
-            have h2 : FpCong (((x2 : Int) - x1) * s2) ((y2 : Int) - y1) :=
-              fpCong_trans (fpCong_of_eq (by grobner))
-                (fpCong_trans (fpCong_sub (fpCong_refl (y2 : Int)) (fpCong_symm hy1))
-                  (fpCong_of_eq (by grobner)))
-            exact fpCong_trans h1 (fpCong_symm h2)
-          have hnd : ¬ (p256 : Int) ∣ (x2 : Int) - x1 := fun hd =>
-            hx (by
-              have hm := fpCong_nat_iff.mp (by exact hd : FpCong (x2 : Int) (x1 : Int))
-              rw [Nat.mod_eq_of_lt hQ.1, Nat.mod_eq_of_lt hP.1] at hm
-              exact hm.symm)
-          have hcs := fpCong_nat_iff.mp (fpCong_cancel hmul hnd)
-          have hs1Lt : s1 < p256 := by unfold s1 affSlope; simp [hx, fpDiv_lt]
-          have hs2Lt : s2 < p256 := by unfold s2 affSlope; simp [hx', fpDiv_lt]
-          rwa [Nat.mod_eq_of_lt hs1Lt, Nat.mod_eq_of_lt hs2Lt] at hcs
-        have hxEq : fpSub (fpSqr s1) (fpAdd x1 x2) = fpSub (fpSqr s2) (fpAdd x2 x1) := by
-          rw [hsEq, show fpAdd x1 x2 = fpAdd x2 x1 by unfold fpAdd; rw [Nat.add_comm]]
-        refine ⟨hxEq, ?_⟩
-        let x3 := fpSub (fpSqr s1) (fpAdd x1 x2)
-        have hY : FpCong (fpSub (fpMul s1 (fpSub x1 x3)) y1 : Int)
-            (fpSub (fpMul s2 (fpSub x2 x3)) y2 : Int) := by
-          have hL : FpCong (fpSub (fpMul s1 (fpSub x1 x3)) y1 : Int)
-              ((s1 : Int) * ((x1 : Int) - x3) - y1) :=
-            fpCong_trans (fpSub_cong _ _)
-              (fpCong_sub (fpCong_trans (fpMul_cong _ _)
-                (fpCong_mul (fpCong_refl (s1 : Int)) (fpSub_cong x1 x3))) (fpCong_refl (y1 : Int)))
-          have hR : FpCong (fpSub (fpMul s2 (fpSub x2 x3)) y2 : Int)
-              ((s1 : Int) * ((x2 : Int) - x3) - y2) := by
-            rw [← hsEq]
-            exact fpCong_trans (fpSub_cong _ _)
-              (fpCong_sub (fpCong_trans (fpMul_cong _ _)
-                (fpCong_mul (fpCong_refl (s1 : Int)) (fpSub_cong x2 x3))) (fpCong_refl (y2 : Int)))
-          have hMid : FpCong ((s1 : Int) * ((x1 : Int) - x3) - y1)
-              ((s1 : Int) * ((x2 : Int) - x3) - y2) :=
-            fpCong_trans (fpCong_of_eq (by grobner))
-              (fpCong_trans (fpCong_sub (fpCong_refl ((s1 : Int) * ((x2 : Int) - x3)))
-                (fpCong_symm hy2)) (fpCong_of_eq (by grobner)))
-          exact fpCong_trans hL (fpCong_trans hMid (fpCong_symm hR))
-        have hm := fpCong_nat_iff.mp hY
-        rw [Nat.mod_eq_of_lt (fpSub_lt _ _), Nat.mod_eq_of_lt (fpSub_lt _ _)] at hm
-        change fpSub (fpMul s1 (fpSub x1 x3)) y1 =
-          fpSub (fpMul s2 (fpSub x2 (fpSub (fpSqr s2) (fpAdd x2 x1)))) y2
-        rw [← hxEq]
-        exact hm
+        obtain ⟨hy2, _⟩ := affSlope_fin hP hQ (fun h => absurd h hx)
+        obtain ⟨hy1, _⟩ := affSlope_fin hQ hP (fun h => absurd h hx')
+        have hdx : toFp x2 - toFp x1 ≠ 0 := fun h => hx (toFp_eq_of_lt hP.1 hQ.1 (by grobner))
+        have hsF : toFp (affSlope x1 y1 x2 y2) = toFp (affSlope x2 y2 x1 y1) :=
+          fp_mul_cancel hdx (by grobner)
+        refine ⟨toFp_eq_of_lt (fpSub_lt _ _) (fpSub_lt _ _)
+          (by simp only [toFp_sub, toFp_sqr, toFp_add]; grobner),
+          toFp_eq_of_lt (fpSub_lt _ _) (fpSub_lt _ _)
+            (by simp only [toFp_sub, toFp_mul, toFp_sqr, toFp_add]; grobner)⟩
 
 theorem affAdd_neg_right {P : AffPt} (hP : P.onCurve) : affAdd P (affNeg P) = .inf := by
   cases P with
@@ -828,94 +559,23 @@ theorem affNeg_add {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
           hneg ⟨h.1, fun hy => h.2 (by rw [hy])⟩
         simp only [hneg, hneg', ↓reduceIte, AffPt.pt.injEq]
         have hneq : x1 = x2 → y1 = y2 := fun hx => Classical.byContradiction fun hy => hneg ⟨hx, hy⟩
-        have hneq' : x1 = x2 → fpOpp y1 = fpOpp y2 := fun hx => by rw [hneq hx]
-        have hPn := affNeg_onCurve hP
-        have hQn := affNeg_onCurve hQ
-        obtain ⟨hy2, he1⟩ := affSlope_spec hP hQ hneq
-        obtain ⟨hy2n, he1n⟩ := affSlope_spec hPn hQn hneq'
-        let s := affSlope x1 y1 x2 y2
-        let sn := affSlope x1 (fpOpp y1) x2 (fpOpp y2)
-        change FpCong (y2 : Int) ((y1 : Int) + ((x2 : Int) - x1) * s) at hy2
-        change FpCong (fpOpp y2 : Int) ((fpOpp y1 : Int) + ((x2 : Int) - x1) * sn) at hy2n
-        have hsn : FpCong (sn : Int) (-(s : Int)) := by
+        obtain ⟨hy2, he1⟩ := affSlope_fin hP hQ hneq
+        obtain ⟨hy2n, he1n⟩ := affSlope_fin (affNeg_onCurve hP) (affNeg_onCurve hQ)
+          (fun hx => by rw [hneq hx])
+        simp only [toFp_opp] at hy2n he1n
+        have hsn : toFp (affSlope x1 (fpOpp y1) x2 (fpOpp y2)) = -toFp (affSlope x1 y1 x2 y2) := by
           by_cases hx : x1 = x2
           · subst hx
-            have hmul : FpCong ((2 * (y1 : Int)) * (sn : Int)) ((2 * (y1 : Int)) * (-(s : Int))) :=
-              by
-              have h1 : FpCong ((2 * (y1 : Int)) * s) (3 * (x1 : Int) ^ 2 - 3) :=
-                fpCong_trans (fpCong_of_eq (by grobner)) (fpCong_trans he1 (fpCong_of_eq (by
-                  grobner)))
-              have h2 : FpCong ((2 * (fpOpp y1 : Int)) * sn) (3 * (x1 : Int) ^ 2 - 3) :=
-                fpCong_trans (fpCong_of_eq (by grobner)) (fpCong_trans he1n (fpCong_of_eq (by
-                  grobner)))
-              have h3 : FpCong (-(2 * (y1 : Int) * sn)) (3 * (x1 : Int) ^ 2 - 3) :=
-                fpCong_trans (fpCong_of_eq (by grobner))
-                  (fpCong_trans (fpCong_mul (fpCong_mul (fpCong_refl 2) (fpCong_symm (fpOpp_cong
-                    y1)))
-                    (fpCong_refl (sn : Int))) h2)
-              exact fpCong_trans (fpCong_of_eq (by grobner))
-                (fpCong_trans (fpCong_neg (fpCong_trans h3 (fpCong_symm h1)))
-                  (fpCong_of_eq (by grobner)))
-            have hnd : ¬ (p256 : Int) ∣ 2 * (y1 : Int) := fun hd => by
-              have h0 : (2 * y1) % p256 = 0 := by
-                have := Int.emod_eq_zero_of_dvd hd; exact_mod_cast this
-              rcases p256_mul_eq_zero_iff.mp h0 with h20 | hy0
-              · exact absurd h20 (by decide)
-              · exact onCurve_y_ne_zero hP hy0
-            exact fpCong_cancel hmul hnd
-          · have hmul : FpCong (((x2 : Int) - x1) * sn) (((x2 : Int) - x1) * (-(s : Int))) := by
-              have h1 : FpCong (((x2 : Int) - x1) * s) ((y2 : Int) - y1) :=
-                fpCong_trans (fpCong_of_eq (by omega))
-                  (fpCong_trans (fpCong_sub (fpCong_symm hy2) (fpCong_refl (y1 : Int)))
-                    (fpCong_of_eq (by omega)))
-              have h2 : FpCong (((x2 : Int) - x1) * sn) ((fpOpp y2 : Int) - fpOpp y1) :=
-                fpCong_trans (fpCong_of_eq (by omega))
-                  (fpCong_trans (fpCong_sub (fpCong_symm hy2n) (fpCong_refl (fpOpp y1 : Int)))
-                    (fpCong_of_eq (by omega)))
-              have h3 : FpCong ((fpOpp y2 : Int) - fpOpp y1) (-((y2 : Int) - y1)) :=
-                fpCong_trans (fpCong_sub (fpOpp_cong y2) (fpOpp_cong y1)) (fpCong_of_eq (by omega))
-              exact fpCong_trans (fpCong_trans h2 h3)
-                (fpCong_trans (fpCong_neg (fpCong_symm h1)) (fpCong_of_eq (by grobner)))
-            have hnd : ¬ (p256 : Int) ∣ (x2 : Int) - x1 := fun hd =>
-              hx (by
-                have hm := fpCong_nat_iff.mp (by exact hd : FpCong (x2 : Int) (x1 : Int))
-                rw [Nat.mod_eq_of_lt hQ.1, Nat.mod_eq_of_lt hP.1] at hm
-                exact hm.symm)
-            exact fpCong_cancel hmul hnd
-        have hxEq : fpSub (fpSqr s) (fpAdd x1 x2) = fpSub (fpSqr sn) (fpAdd x1 x2) := by
-          have hsq : FpCong (fpSqr s : Int) (fpSqr sn : Int) :=
-            fpCong_trans (fpSqr_cong s)
-              (fpCong_trans (fpCong_of_eq (by grobner))
-                (fpCong_trans (fpCong_mul (fpCong_symm hsn) (fpCong_symm hsn))
-                  (fpCong_symm (fpSqr_cong sn))))
-          have hm := fpCong_nat_iff.mp (fpCong_trans (fpSub_cong _ _)
-            (fpCong_trans (fpCong_sub hsq (fpCong_refl (fpAdd x1 x2 : Int)))
-              (fpCong_symm (fpSub_cong _ _))))
-          rwa [Nat.mod_eq_of_lt (fpSub_lt _ _), Nat.mod_eq_of_lt (fpSub_lt _ _)] at hm
-        refine ⟨hxEq, ?_⟩
-        let x3 := fpSub (fpSqr s) (fpAdd x1 x2)
-        have hY : FpCong (fpOpp (fpSub (fpMul s (fpSub x1 x3)) y1) : Int)
-            (fpSub (fpMul sn (fpSub x1 x3)) (fpOpp y1) : Int) := by
-          have hL : FpCong (fpOpp (fpSub (fpMul s (fpSub x1 x3)) y1) : Int)
-              (-((s : Int) * ((x1 : Int) - x3) - y1)) :=
-            fpCong_trans (fpOpp_cong _)
-              (fpCong_neg
-                (fpCong_trans (fpSub_cong _ _)
-                  (fpCong_sub (fpCong_trans (fpMul_cong _ _)
-                    (fpCong_mul (fpCong_refl (s : Int)) (fpSub_cong x1 x3))) (fpCong_refl (y1 :
-                      Int)))))
-          have hR : FpCong (fpSub (fpMul sn (fpSub x1 x3)) (fpOpp y1) : Int)
-              ((-(s : Int)) * ((x1 : Int) - x3) - (-(y1 : Int))) :=
-            fpCong_trans (fpSub_cong _ _)
-              (fpCong_sub (fpCong_trans (fpMul_cong _ _)
-                (fpCong_mul hsn (fpSub_cong x1 x3))) (fpOpp_cong y1))
-          exact fpCong_trans hL (fpCong_trans (fpCong_of_eq (by grobner)) (fpCong_symm hR))
-        have hm := fpCong_nat_iff.mp hY
-        rw [Nat.mod_eq_of_lt (fpOpp_lt _), Nat.mod_eq_of_lt (fpSub_lt _ _)] at hm
-        change fpOpp (fpSub (fpMul s (fpSub x1 x3)) y1) =
-          fpSub (fpMul sn (fpSub x1 (fpSub (fpSqr sn) (fpAdd x1 x2)))) (fpOpp y1)
-        rw [← hxEq]
-        exact hm
+            have h2y : (2 : Fin p256) * toFp y1 ≠ 0 := fun h =>
+              onCurve_y_ne_zero hP <| toFp_eq_zero_iff'.mp <|
+                fp_mul_cancel fp_two_ne_zero (by rw [Fin.mul_zero]; exact h)
+            exact fp_mul_cancel h2y (by grobner)
+          · have hdx : toFp x2 - toFp x1 ≠ 0 := fun h => hx (toFp_eq_of_lt hP.1 hQ.1 (by grobner))
+            exact fp_mul_cancel hdx (by grobner)
+        refine ⟨toFp_eq_of_lt (fpSub_lt _ _) (fpSub_lt _ _)
+          (by simp only [toFp_sub, toFp_sqr, toFp_add]; grobner),
+          toFp_eq_of_lt (fpOpp_lt _) (fpSub_lt _ _)
+            (by simp only [toFp_opp, toFp_sub, toFp_mul, toFp_sqr, toFp_add]; grobner)⟩
 
 theorem affAdd_cancel_right {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
     affAdd (affAdd P Q) (affNeg Q) = P := by
@@ -931,134 +591,44 @@ theorem affAdd_cancel_right {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
         · have hinf : affAdd (.pt x1 y1) (.pt x2 y2) = .inf := by simp [affAdd, hneg]
           rw [hinf]; simp [affAdd, affNeg, hneg.1, hy]
       · have hneq : x1 = x2 → y1 = y2 := fun hx => Classical.byContradiction fun hy => hneg ⟨hx, hy⟩
-        obtain ⟨hy2, he1⟩ := affSlope_spec hP hQ hneq
+        obtain ⟨hy2, he1⟩ := affSlope_fin hP hQ hneq
         let s := affSlope x1 y1 x2 y2
         let x3 := fpSub (fpSqr s) (fpAdd x1 x2)
         let y3 := fpSub (fpMul s (fpSub x1 x3)) y1
-        change FpCong (y2 : Int) ((y1 : Int) + ((x2 : Int) - x1) * s) at hy2
-        change FpCong ((s : Int) * (2 * y1 + ((x2 : Int) - x1) * s))
-          ((x2 : Int) ^ 2 + x1 * x2 + x1 ^ 2 - 3) at he1
         have hPQ : affAdd (.pt x1 y1) (.pt x2 y2) = .pt x3 y3 := by simp [affAdd, hneg, s, x3, y3]
         have h3c : (AffPt.pt x3 y3).onCurve := hPQ ▸ affAdd_onCurve hP hQ
         have hQn : (AffPt.pt x2 (fpOpp y2)).onCurve := affNeg_onCurve hQ
         rw [hPQ]
         change affAdd (.pt x3 y3) (.pt x2 (fpOpp y2)) = .pt x1 y1
-        have hx3C : FpCong (x3 : Int) ((s : Int) ^ 2 - x1 - x2) :=
-          fpCong_trans (fpSub_cong _ _)
-            (fpCong_trans (fpCong_sub (fpSqr_cong s) (fpAdd_cong x1 x2)) (fpCong_of_eq (by
-              grobner)))
-        have hy3C : FpCong (y3 : Int) ((s : Int) * ((x1 : Int) - ((s : Int) ^ 2 - x1 - x2)) - y1) :=
-          fpCong_trans (fpSub_cong _ _)
-            (fpCong_sub (fpCong_trans (fpMul_cong s _)
-              (fpCong_mul (fpCong_refl (s : Int))
-                (fpCong_trans (fpSub_cong x1 x3) (fpCong_sub (fpCong_refl (x1 : Int)) hx3C))))
-              (fpCong_refl (y1 : Int)))
-        have hy3_eq : FpCong ((y3 : Int) - fpOpp y2) ((s : Int) * ((x2 : Int) - x3)) := by
-          have h1 : FpCong ((y3 : Int) + y2) ((s : Int) * ((x2 : Int) - x3)) :=
-            fpCong_trans (fpCong_add hy3C hy2)
-              (fpCong_trans (fpCong_of_eq (by grobner))
-                (fpCong_mul (fpCong_refl (s : Int)) (fpCong_sub (fpCong_refl (x2 : Int))
-                  (fpCong_symm hx3C))))
-          exact fpCong_trans (fpCong_sub (fpCong_refl (y3 : Int)) (fpOpp_cong y2))
-            (fpCong_trans (fpCong_of_eq (by omega)) h1)
+        have hx3F : toFp x3 = toFp s ^ 2 - toFp x1 - toFp x2 := by
+          simp only [x3, toFp_sub, toFp_sqr, toFp_add]; grobner
+        have hy3F : toFp y3 = toFp s * (toFp x1 - toFp x3) - toFp y1 := by
+          simp only [y3, toFp_sub, toFp_mul]
         have hnotNeg : ¬(x3 = x2 ∧ y3 ≠ fpOpp y2) := by
           rintro ⟨hx32, hne⟩
-          have h0 : FpCong ((y3 : Int) - fpOpp y2) 0 :=
-            fpCong_trans hy3_eq (by rw [hx32]; exact fpCong_of_eq (by grobner))
-          have hEqC : FpCong (y3 : Int) (fpOpp y2 : Int) :=
-            fpCong_trans (fpCong_of_eq (by omega))
-              (fpCong_trans (fpCong_add h0 (fpCong_refl (fpOpp y2 : Int))) (fpCong_of_eq (by
-                omega)))
-          have hm := fpCong_nat_iff.mp hEqC
-          rw [Nat.mod_eq_of_lt h3c.2.1, Nat.mod_eq_of_lt (fpOpp_lt y2)] at hm
-          exact hne hm
+          have : toFp x3 = toFp x2 := congrArg toFp hx32
+          exact hne (toFp_eq_of_lt h3c.2.1 (fpOpp_lt y2) (by rw [toFp_opp]; grobner))
         unfold affAdd
         simp only [hnotNeg, ↓reduceIte, AffPt.pt.injEq]
         have hneq2 : x3 = x2 → y3 = fpOpp y2 := fun hx =>
           Classical.byContradiction fun hy => hnotNeg ⟨hx, hy⟩
-        obtain ⟨hy2', he2'⟩ := affSlope_spec h3c hQn hneq2
-        let s2 := affSlope x3 y3 x2 (fpOpp y2)
-        change FpCong (fpOpp y2 : Int) ((y3 : Int) + ((x2 : Int) - x3) * s2) at hy2'
-        change FpCong ((s2 : Int) * (2 * y3 + ((x2 : Int) - x3) * s2))
-          ((x2 : Int) ^ 2 + x3 * x2 + x3 ^ 2 - 3) at he2'
-        have hs2Eq : FpCong (s2 : Int) (-(s : Int)) := by
+        obtain ⟨hy2', he2'⟩ := affSlope_fin h3c hQn hneq2
+        simp only [toFp_opp] at hy2' he2'
+        have hs2F : toFp (affSlope x3 y3 x2 (fpOpp y2)) = -toFp s := by
           by_cases hx32 : x3 = x2
-          · have hy32 : y3 = fpOpp y2 := hneq2 hx32
-            have h1 : FpCong ((2 * (y3 : Int)) * s2) (3 * (x2 : Int) ^ 2 - 3) := by
-              rw [hx32] at he2'
-              exact fpCong_trans (fpCong_of_eq (by grobner))
-                (fpCong_trans he2' (fpCong_of_eq (by grobner)))
-            have h2 : FpCong ((2 * (y3 : Int)) * (-(s : Int))) (3 * (x2 : Int) ^ 2 - 3) := by
-              have hB : FpCong ((x2 : Int) - ((s : Int) ^ 2 - x1 - x2)) 0 := by
-                rw [hx32] at hx3C
-                exact fpCong_trans (fpCong_sub hx3C (fpCong_refl _)) (fpCong_of_eq (by omega))
-              have hC : FpCong ((s : Int) * (2 * y1 + ((x2 : Int) - x1) * s) -
-                  ((x2 : Int) ^ 2 + x1 * x2 + x1 ^ 2 - 3)) 0 :=
-                fpCong_trans (fpCong_sub he1 (fpCong_refl _)) (fpCong_of_eq (by omega))
-              have hId : 2 * ((y1 : Int) + ((x2 : Int) - x1) * s) * s - (3 * (x2 : Int) ^ 2 - 3) =
-                  ((s : Int) * (2 * y1 + ((x2 : Int) - x1) * s) -
-                    ((x2 : Int) ^ 2 + x1 * x2 + x1 ^ 2 - 3)) +
-                  ((x2 : Int) - ((s : Int) ^ 2 - x1 - x2)) * (x1 - x2) := by grobner
-              have hZ : FpCong (2 * ((y1 : Int) + ((x2 : Int) - x1) * s) * s -
-                  (3 * (x2 : Int) ^ 2 - 3)) 0 :=
-                fpCong_trans (fpCong_of_eq hId)
-                  (fpCong_trans (fpCong_add hC (fpCong_mul hB (fpCong_refl ((x1 : Int) - x2))))
-                    (fpCong_of_eq (by grobner)))
-              have hY2 : FpCong (2 * (y3 : Int) * (-(s : Int))) (2 * (y2 : Int) * s) := by
-                have hny : FpCong (-(y3 : Int)) (y2 : Int) := by
-                  rw [hy32]; exact fpCong_trans (fpCong_neg (fpOpp_cong y2)) (fpCong_of_eq (by
-                    omega))
-                exact fpCong_trans (fpCong_of_eq (by grobner))
-                  (fpCong_trans (fpCong_mul (fpCong_mul (fpCong_refl 2) hny) (fpCong_refl (s :
-                    Int)))
-                    (fpCong_of_eq (by grobner)))
-              have hY2' : FpCong (2 * (y3 : Int) * (-(s : Int)))
-                  (2 * ((y1 : Int) + ((x2 : Int) - x1) * s) * s) :=
-                fpCong_trans hY2 (fpCong_mul (fpCong_mul (fpCong_refl 2) hy2) (fpCong_refl (s :
-                  Int)))
-              exact fpCong_trans hY2' (fpCong_trans (fpCong_of_eq (by omega))
-                (fpCong_trans (fpCong_add hZ (fpCong_refl (3 * (x2 : Int) ^ 2 - 3)))
-                  (fpCong_of_eq (by omega))))
-            have hnd : ¬ (p256 : Int) ∣ 2 * (y3 : Int) := fun hd => by
-              have h0 : (2 * y3) % p256 = 0 := by
-                have := Int.emod_eq_zero_of_dvd hd; exact_mod_cast this
-              rcases p256_mul_eq_zero_iff.mp h0 with h20 | hy0
-              · exact absurd h20 (by decide)
-              · exact onCurve_y_ne_zero h3c hy0
-            exact fpCong_cancel (fpCong_trans h1 (fpCong_symm h2)) hnd
-          · have hmul : FpCong (((x2 : Int) - x3) * s2) (((x2 : Int) - x3) * (-(s : Int))) := by
-              have h1 : FpCong (((x2 : Int) - x3) * s2) ((fpOpp y2 : Int) - y3) :=
-                fpCong_trans (fpCong_of_eq (by omega))
-                  (fpCong_trans (fpCong_sub (fpCong_symm hy2') (fpCong_refl (y3 : Int)))
-                    (fpCong_of_eq (by omega)))
-              have h2 : FpCong ((fpOpp y2 : Int) - y3) (-((s : Int) * ((x2 : Int) - x3))) :=
-                fpCong_trans (fpCong_of_eq (by omega)) (fpCong_neg hy3_eq)
-              exact fpCong_trans h1 (fpCong_trans h2 (fpCong_of_eq (by grobner)))
-            have hnd : ¬ (p256 : Int) ∣ (x2 : Int) - x3 := fun hd =>
-              hx32 (by
-                have hm := fpCong_nat_iff.mp (by exact hd : FpCong (x2 : Int) (x3 : Int))
-                rw [Nat.mod_eq_of_lt hQ.1, Nat.mod_eq_of_lt h3c.1] at hm
-                exact hm.symm)
-            exact fpCong_cancel hmul hnd
-        have hxOut : fpSub (fpSqr s2) (fpAdd x3 x2) = x1 := by
-          have hC : FpCong (fpSub (fpSqr s2) (fpAdd x3 x2) : Int) (x1 : Int) :=
-            fpCong_trans (fpSub_cong _ _)
-              (fpCong_trans (fpCong_sub (fpCong_trans (fpSqr_cong s2) (fpCong_mul hs2Eq hs2Eq))
-                (fpCong_trans (fpAdd_cong x3 x2) (fpCong_add hx3C (fpCong_refl (x2 : Int)))))
-                (fpCong_of_eq (by grobner)))
-          have hm := fpCong_nat_iff.mp hC
-          rwa [Nat.mod_eq_of_lt (fpSub_lt _ _), Nat.mod_eq_of_lt hP.1] at hm
-        refine ⟨hxOut, ?_⟩
-        change fpSub (fpMul s2 (fpSub x3 (fpSub (fpSqr s2) (fpAdd x3 x2)))) y3 = y1
-        rw [hxOut]
-        have hY : FpCong (fpSub (fpMul s2 (fpSub x3 x1)) y3 : Int) (y1 : Int) :=
-          fpCong_trans (fpSub_cong _ _)
-            (fpCong_trans (fpCong_sub (fpCong_trans (fpMul_cong s2 _)
-              (fpCong_mul hs2Eq (fpCong_trans (fpSub_cong x3 x1)
-                (fpCong_sub hx3C (fpCong_refl (x1 : Int)))))) hy3C)
-              (fpCong_of_eq (by grobner)))
-        have hm := fpCong_nat_iff.mp hY
-        rwa [Nat.mod_eq_of_lt (fpSub_lt _ _), Nat.mod_eq_of_lt hP.2.1] at hm
+          · have h2y3 : (2 : Fin p256) * toFp y3 ≠ 0 := fun h =>
+              onCurve_y_ne_zero h3c <| toFp_eq_zero_iff'.mp <|
+                fp_mul_cancel fp_two_ne_zero (by rw [Fin.mul_zero]; exact h)
+            have hx3e : toFp x3 = toFp x2 := congrArg toFp hx32
+            have hy3e : toFp y3 = -toFp y2 := by rw [hneq2 hx32, toFp_opp]
+            exact fp_mul_cancel h2y3 (by grobner)
+          · have hdx : toFp x2 - toFp x3 ≠ 0 := fun h =>
+              hx32 (toFp_eq_of_lt h3c.1 hQ.1 (by grobner))
+            exact fp_mul_cancel hdx (by grobner)
+        refine ⟨toFp_eq_of_lt (fpSub_lt _ _) hP.1
+          (by simp only [toFp_sub, toFp_sqr, toFp_add]; grobner),
+          toFp_eq_of_lt (fpSub_lt _ _) hP.2.1
+            (by simp only [toFp_sub, toFp_mul, toFp_sqr, toFp_add]; grobner)⟩
 
 theorem affAdd_cancel_left {P A B : AffPt} (hP : P.onCurve) (hA : A.onCurve) (hB : B.onCurve)
     (h : affAdd P A = affAdd P B) : A = B := by
@@ -1066,113 +636,6 @@ theorem affAdd_cancel_left {P A B : AffPt} (hP : P.onCurve) (hA : A.onCurve) (hB
   rw [affAdd_comm hP hA, affAdd_comm hP hB, affAdd_cancel_right hA hP,
     affAdd_cancel_right hB hP] at h1
   exact h1
-
-instance : NeZero p256 := ⟨by decide⟩
-
-def toFp (a : Nat) : Fin p256 := ⟨a % p256, Nat.mod_lt _ (by decide)⟩
-
-private theorem toFp_eq_of_cong {a b : Nat} (h : FpCong (a : Int) (b : Int)) :
-    toFp a = toFp b := Fin.ext (fpCong_nat_iff.mp h)
-
-theorem toFp_val_of_lt {a : Nat} (ha : a < p256) : (toFp a).val = a :=
-  Nat.mod_eq_of_lt ha
-
-theorem toFp_add (a b : Nat) : toFp (fpAdd a b) = toFp a + toFp b := by
-  apply Fin.ext; simp [toFp, fpAdd, Fin.add_def]
-
-theorem toFp_sub (a b : Nat) : toFp (fpSub a b) = toFp a - toFp b := by
-  apply Fin.ext
-  have hsub : (toFp a - toFp b).val = (p256 - b % p256 + a % p256) % p256 := by
-    simp [toFp, Fin.sub_def]
-  rw [hsub]
-  simp only [toFp, fpSub, Nat.mod_mod, Nat.add_comm]
-
-theorem toFp_mul (a b : Nat) : toFp (fpMul a b) = toFp a * toFp b := by
-  apply Fin.ext; simp [toFp, fpMul, Fin.mul_def]
-
-theorem toFp_sqr (a : Nat) : toFp (fpSqr a) = toFp a ^ 2 := by
-  rw [show fpSqr a = fpMul a a from rfl, toFp_mul]; grobner
-
-theorem toFp_opp (a : Nat) : toFp (fpOpp a) = -toFp a := by
-  apply Fin.ext
-  change fpOpp a % p256 = (p256 - a % p256) % p256
-  simp [fpOpp]
-
-theorem fp_mul_cancel {c a b : Fin p256} (hc : c ≠ 0) (h : c * a = c * b) : a = b := by
-  have h0 : (c.val * (a - b).val) % p256 = 0 := by
-    have hsub : c * (a - b) = 0 := by grobner
-    have hv := congrArg Fin.val hsub
-    simpa [Fin.mul_def] using hv
-  rcases p256_mul_eq_zero_iff.mp h0 with hc0 | hab0
-  · exact absurd (Fin.ext (by rwa [Nat.mod_eq_of_lt c.isLt] at hc0)) hc
-  · have hdiff : a - b = 0 := Fin.ext (by rwa [Nat.mod_eq_of_lt (a - b).isLt] at hab0)
-    grobner
-
-theorem affSlope_fin {x1 y1 x2 y2 : Nat}
-    (h1 : (AffPt.pt x1 y1).onCurve) (h2 : (AffPt.pt x2 y2).onCurve)
-    (hneq : x1 = x2 → y1 = y2) :
-    let s := toFp (affSlope x1 y1 x2 y2)
-    toFp y2 = toFp y1 + (toFp x2 - toFp x1) * s ∧
-    s * (2 * toFp y1 + (toFp x2 - toFp x1) * s) =
-      toFp x2 ^ 2 + toFp x1 * toFp x2 + toFp x1 ^ 2 - 3 := by
-  obtain ⟨hy2, he1⟩ := affSlope_spec h1 h2 hneq
-  let s := affSlope x1 y1 x2 y2
-  have hF : ∀ (e : Int) (f : Fin p256), (p256 : Int) ∣ e - (f.val : Int) →
-      ∀ (a : Nat), FpCong (a : Int) e → toFp a = f := fun e f hf a ha =>
-    Fin.ext (by
-      have hm := fpCong_nat_iff.mp (fpCong_trans ha hf)
-      rwa [Nat.mod_eq_of_lt f.isLt] at hm)
-  have hInt : ∀ (u v : Fin p256),
-      (p256 : Int) ∣ ((u + v).val : Int) - ((u.val : Int) + v.val) ∧
-      (p256 : Int) ∣ ((u * v).val : Int) - ((u.val : Int) * v.val) ∧
-      (p256 : Int) ∣ ((u - v).val : Int) - ((u.val : Int) - v.val) := fun u v => by
-    refine ⟨?_, ?_, ?_⟩
-    · exact fpAdd_cong u.val v.val
-    · exact fpMul_cong u.val v.val
-    · have hs : (u - v).val = fpSub u.val v.val := by
-        simp [Fin.sub_def, fpSub, Nat.mod_eq_of_lt u.isLt, Nat.mod_eq_of_lt v.isLt, Nat.add_comm]
-      rw [hs]; exact fpSub_cong u.val v.val
-  have hOf : ∀ n : Nat, ((Fin.ofNat p256 n).val : Int) % (p256 : Int) = (n : Int) % (p256 : Int) :=
-    fun n => by
-      change ((n % p256 : Nat) : Int) % (p256 : Int) = (n : Int) % (p256 : Int)
-      rw [Int.natCast_emod, Int.emod_emod]
-  have hToInt : ∀ a : Nat, FpCong ((toFp a).val : Int) (a : Int) := fun a =>
-    fpCong_nat_iff.mpr (Nat.mod_mod a p256)
-  constructor
-  · have hR : FpCong ((toFp y1 + (toFp x2 - toFp x1) * toFp s).val : Int)
-        ((y1 : Int) + ((x2 : Int) - x1) * s) :=
-      fpCong_trans (hInt _ _).1
-        (fpCong_add (hToInt y1) (fpCong_trans (hInt _ _).2.1
-          (fpCong_mul (fpCong_trans (hInt _ _).2.2 (fpCong_sub (hToInt x2) (hToInt x1)))
-            (hToInt s))))
-    exact Fin.ext (by
-      have hm := fpCong_nat_iff.mp (fpCong_trans (hToInt y2) (fpCong_trans hy2 (fpCong_symm hR)))
-      rwa [Nat.mod_eq_of_lt (toFp y2).isLt, Nat.mod_eq_of_lt (Fin.isLt _)] at hm)
-  · have hL : FpCong ((toFp s * (2 * toFp y1 + (toFp x2 - toFp x1) * toFp s)).val : Int)
-        ((s : Int) * (2 * y1 + ((x2 : Int) - x1) * s)) :=
-      fpCong_trans (hInt _ _).2.1
-        (fpCong_mul (hToInt s) (fpCong_trans (hInt _ _).1
-          (fpCong_add (fpCong_trans (hInt _ _).2.1
-            (fpCong_mul (fpCong_mod_eq (hOf 2)) (hToInt y1)))
-            (fpCong_trans (hInt _ _).2.1
-              (fpCong_mul (fpCong_trans (hInt _ _).2.2 (fpCong_sub (hToInt x2) (hToInt x1)))
-                (hToInt s))))))
-    have hR : FpCong ((toFp x2 ^ 2 + toFp x1 * toFp x2 + toFp x1 ^ 2 - 3 : Fin p256).val : Int)
-        ((x2 : Int) ^ 2 + x1 * x2 + x1 ^ 2 - 3) := by
-      have hsq : ∀ a : Nat, FpCong ((toFp a ^ 2 : Fin p256).val : Int) ((a : Int) ^ 2) := fun a =>
-        by
-        rw [← toFp_sqr]
-        exact fpCong_trans (hToInt (fpSqr a)) (fpCong_trans (fpSqr_cong a) (fpCong_of_eq (by
-          grobner)))
-      exact fpCong_trans (hInt _ _).2.2
-        (fpCong_sub (fpCong_trans (hInt _ _).1
-          (fpCong_add (fpCong_trans (hInt _ _).1
-            (fpCong_add (hsq x2) (fpCong_trans (hInt _ _).2.1 (fpCong_mul (hToInt x1) (hToInt
-              x2)))))
-            (hsq x1))) (fpCong_mod_eq (hOf 3)))
-    exact Fin.ext (by
-      have hm := fpCong_nat_iff.mp (fpCong_trans hL (fpCong_trans he1 (fpCong_symm hR)))
-      rwa [Nat.mod_eq_of_lt (Fin.isLt _), Nat.mod_eq_of_lt (Fin.isLt _)] at hm)
 
 private theorem ec_assoc_secant_fin (x1 x2 x3 y1 s12 s23 : Fin p256)
     (e1 : s12 * (2 * y1 + (x2 - x1) * s12) = x2 ^ 2 + x1 * x2 + x1 ^ 2 - 3)

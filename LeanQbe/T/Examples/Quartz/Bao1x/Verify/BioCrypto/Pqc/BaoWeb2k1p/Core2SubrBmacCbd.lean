@@ -36,6 +36,19 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
+local macro "c2_br " d:term "," pc:term "," sz:term "," tgt:term "," tk:term ","
+    op:term "," p:term : term =>
+  `(c2_step_branch (d := $d) (tgt := $tgt) (taken := $tk) (by decide) (by decide)
+    (by decide) (c2_fd $pc $sz ⟨$op⟩ (by decide +kernel))
+    (by
+      repeat (first
+        | (refine Or.inl ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | (refine ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | refine Or.inr ?_))
+    (by decide))
+
 @[expose] public section
 
 /-! ## 1. `read_fifo_sel` (`0x0cc → ra`, `src ∈ {0, 1, 2}`, Strict `0 x19` Isolation) -/
@@ -198,14 +211,10 @@ theorem core2_read_fifo_sel_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (by decide) (c2_fd 0x0cc 4 ⟨.XORI .x15 .x7 (.int64 2)⟩ (by decide))
       (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x7, 2, rfl, by rw [hx7v]; decide⟩))))
     let r1 := c₀.toScratchRegFile.set .x15 2#32
-    have a1 := c2_step_branch (d := ⟨r1, mkCore2Mem st, {}⟩) (tgt := 0x0e0) (taken := false)
-      (by decide) (by decide) (by decide) (c2_fd 0x0d0 4 ⟨.BEQ .x15 .x0 (.int64 16)⟩ (by decide))
-      (Or.inl ⟨.x15, .x0, rfl, by
-        rw [RegFile.get_set_same _ (by decide), RegFile.get_x0]; decide⟩) (by decide)
-    have a2 := c2_step_branch (d := ⟨r1, mkCore2Mem st, {}⟩) (tgt := 0x0dc) (taken := true)
-      (by decide) (by decide) (by decide) (c2_fd 0x0d4 4 ⟨.BEQ .x7 .x0 (.int64 8)⟩ (by decide))
-      (Or.inl ⟨.x7, .x0, rfl, by
-        rw [RegFile.get_set_of_ne _ (by decide), hx7v, RegFile.get_x0]; decide⟩) (by decide)
+    have a1 := c2_br ⟨r1, mkCore2Mem st, {}⟩, 0x0d0, 4, 0x0e0, false, .BEQ .x15 .x0 (.int64 16), (by
+        rw [RegFile.get_set_same _ (by decide), RegFile.get_x0]; decide)
+    have a2 := c2_br ⟨r1, mkCore2Mem st, {}⟩, 0x0d4, 4, 0x0dc, true, .BEQ .x7 .x0 (.int64 8), (by
+        rw [RegFile.get_set_of_ne _ (by decide), hx7v, RegFile.get_x0]; decide)
     exact hrun 0x0dc 0x0de 2#32 _ ⟨.ADD .x15 .x0 .x16⟩ (by decide) (by decide) rfl (by decide)
       ((a0.trans a1).trans a2) (c2LeakSafe_check_events _ (by decide)) (by decide) rfl
       (by decide) (by decide) rfl
@@ -214,14 +223,10 @@ theorem core2_read_fifo_sel_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (by decide) (c2_fd 0x0cc 4 ⟨.XORI .x15 .x7 (.int64 2)⟩ (by decide))
       (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x7, 2, rfl, by rw [hx7v]; decide⟩))))
     let r1 := c₀.toScratchRegFile.set .x15 3#32
-    have a1 := c2_step_branch (d := ⟨r1, mkCore2Mem st, {}⟩) (tgt := 0x0e0) (taken := false)
-      (by decide) (by decide) (by decide) (c2_fd 0x0d0 4 ⟨.BEQ .x15 .x0 (.int64 16)⟩ (by decide))
-      (Or.inl ⟨.x15, .x0, rfl, by
-        rw [RegFile.get_set_same _ (by decide), RegFile.get_x0]; decide⟩) (by decide)
-    have a2 := c2_step_branch (d := ⟨r1, mkCore2Mem st, {}⟩) (tgt := 0x0dc) (taken := false)
-      (by decide) (by decide) (by decide) (c2_fd 0x0d4 4 ⟨.BEQ .x7 .x0 (.int64 8)⟩ (by decide))
-      (Or.inl ⟨.x7, .x0, rfl, by
-        rw [RegFile.get_set_of_ne _ (by decide), hx7v, RegFile.get_x0]; decide⟩) (by decide)
+    have a1 := c2_br ⟨r1, mkCore2Mem st, {}⟩, 0x0d0, 4, 0x0e0, false, .BEQ .x15 .x0 (.int64 16), (by
+        rw [RegFile.get_set_same _ (by decide), RegFile.get_x0]; decide)
+    have a2 := c2_br ⟨r1, mkCore2Mem st, {}⟩, 0x0d4, 4, 0x0dc, false, .BEQ .x7 .x0 (.int64 8), (by
+        rw [RegFile.get_set_of_ne _ (by decide), hx7v, RegFile.get_x0]; decide)
     exact hrun 0x0d8 0x0da 3#32 _ ⟨.ADD .x15 .x0 .x17⟩ (by decide) (by decide) rfl (by decide)
       ((a0.trans a1).trans a2) (c2LeakSafe_check_events _ (by decide)) (by decide) rfl
       (by decide) (by decide) rfl
@@ -230,10 +235,8 @@ theorem core2_read_fifo_sel_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (by decide) (c2_fd 0x0cc 4 ⟨.XORI .x15 .x7 (.int64 2)⟩ (by decide))
       (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x7, 2, rfl, by rw [hx7v]; decide⟩))))
     let r1 := c₀.toScratchRegFile.set .x15 0#32
-    have a1 := c2_step_branch (d := ⟨r1, mkCore2Mem st, {}⟩) (tgt := 0x0e0) (taken := true)
-      (by decide) (by decide) (by decide) (c2_fd 0x0d0 4 ⟨.BEQ .x15 .x0 (.int64 16)⟩ (by decide))
-      (Or.inl ⟨.x15, .x0, rfl, by
-        rw [RegFile.get_set_same _ (by decide), RegFile.get_x0]; decide⟩) (by decide)
+    have a1 := c2_br ⟨r1, mkCore2Mem st, {}⟩, 0x0d0, 4, 0x0e0, true, .BEQ .x15 .x0 (.int64 16), (by
+        rw [RegFile.get_set_same _ (by decide), RegFile.get_x0]; decide)
     exact hrun 0x0e0 0x0e2 0#32 _ ⟨.ADD .x15 .x0 .x18⟩ (by decide) (by decide) rfl (by decide)
       (a0.trans a1) (c2LeakSafe_check_events _ (by decide)) (by decide) rfl
       (by decide) (by decide) rfl

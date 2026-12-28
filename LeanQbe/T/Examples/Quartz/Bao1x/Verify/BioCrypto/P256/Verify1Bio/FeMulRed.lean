@@ -23,6 +23,10 @@ open Kraken.RISCV
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
+local macro "valurun " pc:term "," n:term "," pcEnd:term "," ops:term : tactic =>
+  `(tactic| refine verifyStep_aluRun (pc := $pc) (n := $n) (pcEnd := $pcEnd)
+    (ops := $ops) (by decide) ?_)
+
 @[expose] public section
 
 /-! ## 1. Pure-Integer 16-Column Telescoping Algebra (`grobner`) -/
@@ -397,11 +401,10 @@ private theorem step_red_l6_l7 {d : MachineData 32}
     Eventually verifyStep post ⟨d, Int64.ofNat 0x368⟩ := by
   refine verifyStep_lw (pc := 0x368) (sz := 4) (rd := .x13) (rs1 := .x2) (off := 24) (v := t6)
     (by decide) (by rw [hsp]; exact h6) (by rw [hsp]; exact hal6) ?_
-  refine verifyStep_aluRun (pc := 0x36c) (n := 8) (pcEnd := 0x388)
-    (ops := [(0x36c, .ADD .x11 .x13 .x4), (0x370, .SLTU .x14 .x11 .x4),
-      (0x374, .ADD .x11 .x11 .x8), (0x378, .SLTU .x15 .x11 .x8),
-      (0x37c, .ADD .x14 .x14 .x15), (0x37e, .ADD .x11 .x11 .x5),
-      (0x380, .SLTU .x5 .x11 .x5), (0x384, .ADD .x5 .x5 .x14)]) (by decide) ?_
+  valurun 0x36c, 8, 0x388,
+    [(0x36c, .ADD .x11 .x13 .x4), (0x370, .SLTU .x14 .x11 .x4), (0x374, .ADD .x11 .x11 .x8),
+      (0x378, .SLTU .x15 .x11 .x8), (0x37c, .ADD .x14 .x14 .x15), (0x37e, .ADD .x11 .x11 .x5),
+      (0x380, .SLTU .x5 .x11 .x5), (0x384, .ADD .x5 .x5 .x14)]
   have ⟨h6al, h6ae⟩ := u32_add_sltu_r t6 q3
   generalize hs6a : t6 + q3 = s6a at h6al h6ae
   generalize hk6a : (if s6a.ult q3 then 1#32 else 0#32) = k6a at h6al h6ae
@@ -416,14 +419,12 @@ private theorem step_red_l6_l7 {d : MachineData 32}
   generalize hc6d : (if q6.ult c5 then 1#32 else 0#32) + k6b = c6 at h6cl h6ce
   refine verifyStep_lw (pc := 0x388) (sz := 4) (rd := .x13) (rs1 := .x2) (off := 28) (v := t7)
     (by decide) (by vreg_norm; rw [hsp]; exact h7) (by vreg_norm; rw [hsp]; exact hal7) ?_
-  refine verifyStep_aluRun (pc := 0x38c) (n := 13) (pcEnd := 0x3b8)
-    (ops := [(0x38c, .SUB .x12 .x13 .x8), (0x390, .SLTU .x15 .x13 .x8),
-      (0x394, .XORI .x15 .x15 (.int64 1)), (0x398, .ADD .x12 .x12 .x26),
-      (0x39c, .SLTU .x14 .x12 .x26), (0x3a0, .ADD .x15 .x15 .x14),
-      (0x3a2, .ADD .x12 .x12 .x9), (0x3a4, .SLTU .x14 .x12 .x9),
-      (0x3a8, .ADD .x15 .x15 .x14), (0x3aa, .ADD .x12 .x12 .x5),
-      (0x3ac, .SLTU .x5 .x12 .x5), (0x3b0, .ADD .x5 .x5 .x15),
-      (0x3b4, .XORI .x15 .x9 (.int64 (-1)))]) (by decide) ?_
+  valurun 0x38c, 13, 0x3b8,
+    [(0x38c, .SUB .x12 .x13 .x8), (0x390, .SLTU .x15 .x13 .x8), (0x394, .XORI .x15 .x15 (.int64 1)),
+      (0x398, .ADD .x12 .x12 .x26), (0x39c, .SLTU .x14 .x12 .x26), (0x3a0, .ADD .x15 .x15 .x14),
+      (0x3a2, .ADD .x12 .x12 .x9), (0x3a4, .SLTU .x14 .x12 .x9), (0x3a8, .ADD .x15 .x15 .x14),
+      (0x3aa, .ADD .x12 .x12 .x5), (0x3ac, .SLTU .x5 .x12 .x5), (0x3b0, .ADD .x5 .x5 .x15),
+      (0x3b4, .XORI .x15 .x9 (.int64 (-1)))]
   have ⟨h7al, h7ae⟩ := u32_sub_not_borrow t7 t0
   generalize hs7a : t7 - t0 = s7a at h7al h7ae
   generalize hk7a : ((if t7.ult t0 then 1#32 else 0#32) ^^^ (1 : Int64).toBitVec.setWidth 32) =
@@ -489,18 +490,16 @@ private theorem step_red_lo {d : MachineData 32} {sp80 t0 t1 t2 t3 t4 t5 t6 t7 :
   refine verifyStep_lw (pc := 0x332) (sz := 2) (rd := .x13) (rs1 := .x2) (off := 12) (v := t3)
     (by decide) (by vreg_norm; rw [hsp]; exact h3) (by vreg_norm; rw [hsp]; exact hal 3 (by decide))
       ?_
-  refine verifyStep_aluRun (pc := 0x334) (n := 2) (pcEnd := 0x33c)
-    (ops := [(0x334, .ADD .x4 .x13 .x8), (0x338, .SLTU .x5 .x4 .x8)]) (by decide) ?_
+  valurun 0x334, 2, 0x33c, [(0x334, .ADD .x4 .x13 .x8), (0x338, .SLTU .x5 .x4 .x8)]
   have ⟨hc3l, hc3e⟩ := u32_add_sltu_r t3 t0
   generalize hq3d : t3 + t0 = q3 at hc3l hc3e
   generalize hc3d : (if q3.ult t0 then 1#32 else 0#32) = c3 at hc3l hc3e
   refine verifyStep_lw (pc := 0x33c) (sz := 4) (rd := .x13) (rs1 := .x2) (off := 16) (v := t4)
     (by decide) (by vreg_norm; rw [hsp]; exact h4) (by vreg_norm; rw [hsp]; exact hal 4 (by decide))
       ?_
-  refine verifyStep_aluRun (pc := 0x340) (n := 5) (pcEnd := 0x352)
-    (ops := [(0x340, .ADD .x26 .x13 .x9), (0x344, .SLTU .x14 .x26 .x9),
-      (0x348, .ADD .x26 .x26 .x5), (0x34c, .SLTU .x5 .x26 .x5),
-      (0x350, .ADD .x5 .x5 .x14)]) (by decide) ?_
+  valurun 0x340, 5, 0x352,
+    [(0x340, .ADD .x26 .x13 .x9), (0x344, .SLTU .x14 .x26 .x9), (0x348, .ADD .x26 .x26 .x5),
+      (0x34c, .SLTU .x5 .x26 .x5), (0x350, .ADD .x5 .x5 .x14)]
   have ⟨h4al, h4ae⟩ := u32_add_sltu_r t4 t1
   generalize hs4a : t4 + t1 = s4a at h4al h4ae
   generalize hk4a : (if s4a.ult t1 then 1#32 else 0#32) = k4a at h4al h4ae
@@ -513,10 +512,9 @@ private theorem step_red_lo {d : MachineData 32} {sp80 t0 t1 t2 t3 t4 t5 t6 t7 :
   refine verifyStep_lw (pc := 0x352) (sz := 2) (rd := .x13) (rs1 := .x2) (off := 20) (v := t5)
     (by decide) (by vreg_norm; rw [hsp]; exact h5) (by vreg_norm; rw [hsp]; exact hal 5 (by decide))
       ?_
-  refine verifyStep_aluRun (pc := 0x354) (n := 5) (pcEnd := 0x368)
-    (ops := [(0x354, .ADD .x27 .x13 .x3), (0x358, .SLTU .x14 .x27 .x3),
-      (0x35c, .ADD .x27 .x27 .x5), (0x360, .SLTU .x5 .x27 .x5),
-      (0x364, .ADD .x5 .x5 .x14)]) (by decide) ?_
+  valurun 0x354, 5, 0x368,
+    [(0x354, .ADD .x27 .x13 .x3), (0x358, .SLTU .x14 .x27 .x3), (0x35c, .ADD .x27 .x27 .x5),
+      (0x360, .SLTU .x5 .x27 .x5), (0x364, .ADD .x5 .x5 .x14)]
   have ⟨h5al, h5ae⟩ := u32_add_sltu_r t5 t2
   generalize hs5a : t5 + t2 = s5a at h5al h5ae
   generalize hk5a : (if s5a.ult t2 then 1#32 else 0#32) = k5a at h5al h5ae
@@ -554,11 +552,10 @@ private theorem step_red_l14 {d : MachineData 32} {sp80 t14 c13 q6 q7 : BitVec 3
     Eventually verifyStep post ⟨d, Int64.ofNat 0x4c0⟩ := by
   refine verifyStep_lw (pc := 0x4c0) (sz := 2) (rd := .x13) (rs1 := .x2) (off := 56) (v := t14)
     (by decide) (by rw [hsp]; exact h14) (by rw [hsp]; exact hal14) ?_
-  refine verifyStep_aluRun (pc := 0x4c2) (n := 8) (pcEnd := 0x4dc)
-    (ops := [(0x4c2, .ADD .x13 .x13 .x5), (0x4c4, .SLTU .x5 .x13 .x5),
-      (0x4c8, .ADD .x13 .x13 .x15), (0x4cc, .SLTU .x14 .x13 .x15),
-      (0x4d0, .ADD .x5 .x5 .x14), (0x4d2, .ADD .x11 .x11 .x13),
-      (0x4d4, .SLTU .x14 .x11 .x13), (0x4d8, .ADD .x5 .x5 .x14)]) (by decide) ?_
+  valurun 0x4c2, 8, 0x4dc,
+    [(0x4c2, .ADD .x13 .x13 .x5), (0x4c4, .SLTU .x5 .x13 .x5), (0x4c8, .ADD .x13 .x13 .x15),
+      (0x4cc, .SLTU .x14 .x13 .x15), (0x4d0, .ADD .x5 .x5 .x14), (0x4d2, .ADD .x11 .x11 .x13),
+      (0x4d4, .SLTU .x14 .x11 .x13), (0x4d8, .ADD .x5 .x5 .x14)]
   let nq7 := q7 ^^^ (-1 : Int64).toBitVec.setWidth 32
   have ⟨h14al, h14ae⟩ := u32_add_sltu_r t14 c13
   generalize hs14a : t14 + c13 = s14a at h14al h14ae
@@ -846,11 +843,11 @@ theorem mont_red8_lazy_spec {d : MachineData 32} {sp80 dst : BitVec 32}
     rw [hp14 .x26 (by decide) (by decide) (by decide) (by decide)]; exact hu4_13
   have hu5_14 : d14.regs.get .x27 = u5 := by
     rw [hp14 .x27 (by decide) (by decide) (by decide) (by decide)]; exact hu5_13
-  refine verifyStep_aluRun (pc := 0x4dc) (n := 8) (pcEnd := 0x4f8)
-    (ops := [(0x4dc, .ADD .x13 .x7 .x5), (0x4e0, .SLTU .x5 .x13 .x5),
-      (0x4e4, .ADD .x12 .x12 .x13), (0x4e8, .SLTU .x14 .x12 .x13),
-      (0x4ec, .SLTIU .x15 .x12 (.int64 1)), (0x4f0, .ADD .x5 .x5 .x14),
-      (0x4f2, .ADDI .x12 .x12 (.int64 (-1))), (0x4f4, .SUB .x15 .x5 .x15)]) (by decide) ?_
+  valurun 0x4dc, 8, 0x4f8,
+    [(0x4dc, .ADD .x13 .x7 .x5), (0x4e0, .SLTU .x5 .x13 .x5), (0x4e4, .ADD .x12 .x12 .x13),
+      (0x4e8, .SLTU .x14 .x12 .x13), (0x4ec, .SLTIU .x15 .x12 (.int64 1)),
+      (0x4f0, .ADD .x5 .x5 .x14), (0x4f2, .ADDI .x12 .x12 (.int64 (-1))),
+      (0x4f4, .SUB .x15 .x5 .x15)]
   have ⟨h15al, h15ae⟩ := u32_add_sltu_r t15 c14
   generalize hs15a : t15 + c14 = s15a at h15al h15ae
   generalize hk15a : (if s15a.ult c14 then 1#32 else 0#32) = k15a at h15al h15ae

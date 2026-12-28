@@ -35,6 +35,22 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
+local macro "reg_norm" : tactic =>
+  `(tactic| repeat (first
+    | rw [RegFile.get_set_same _ (by decide)]
+    | rw [RegFile.get_set_of_ne _ (by decide)]
+    | rw [RegFile.get_x0]))
+
+local macro "c2_safe" : tactic =>
+  `(tactic| repeat (first
+    | exact c2LeakSafe_nil
+    | refine c2LeakSafe_append ?_ ?_
+    | exact c2LeakSafe_check_events _ (by decide +kernel)
+    | refine c2LeakSafe_cons ?_ ?_
+    | exact isCore2PurePc_of_check (by decide +kernel)
+    | exact trivial
+    | assumption))
+
 @[expose] public section
 
 /-! ## 1. `.Lget_ctbl` (`0x0f0 → x26`) & Command Jump-Table Targets -/
@@ -52,16 +68,7 @@ def c2GetCtblLeak (kind : Fin 4) (ra : BitVec 32) : LeakTrace 32 :=
 
 theorem c2GetCtblLeak_safe (kind : Fin 4) (ra : BitVec 32) :
     C2LeakSafe (c2GetCtblLeak kind ra) :=
-  c2LeakSafe_cons (isCore2PurePc_of_check (by decide))
-    (c2LeakSafe_cons (isCore2PurePc_of_check (by decide))
-      (c2LeakSafe_cons (isCore2PurePc_of_check (by decide))
-        (c2LeakSafe_cons trivial
-          (c2LeakSafe_cons (isCore2PurePc_of_check (by decide))
-            (c2LeakSafe_cons (isCore2PurePc_of_check (by decide))
-              (c2LeakSafe_cons (isCore2PurePc_of_check (by decide))
-                (c2LeakSafe_cons trivial
-                  (c2LeakSafe_cons (isCore2PurePc_of_check (by decide))
-                    (c2LeakSafe_cons trivial c2LeakSafe_nil)))))))))
+  by c2_safe
 
 /-- **`.Lget_ctbl` (`0x0f0 → ra`) `C2Reach` Spec:** sets `x14 = 0x0758 + 48 + 16 * kind` and
 `x5 = core2KindD kind` (`1, 4, 10, 12`), preserving all registers outside `{x5, x13, x14}`. -/
@@ -108,8 +115,7 @@ theorem c2_get_ctbl_spec {regs : RegFile 32} {st : Fin 392 → BitVec 32} {csrs 
     (c2_fd 0x0fc 4 ⟨.ADD .x14 .x14 .x13⟩ (by decide))
     (Or.inl ⟨.x14, .x13, rfl, by
       dsimp only [r4, r3, r2, ptr]
-      rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]
+      reg_norm
       have := kind.isLt; wnf_omega⟩)
   let r5 := r4.set .x14 ptr
   have hctblDAll : ∀ k : Fin 4, core2RodataWords.getD (12 + 4 * k.val) 0#32 =
@@ -131,7 +137,7 @@ theorem c2_get_ctbl_spec {regs : RegFile 32} {st : Fin 392 → BitVec 32} {csrs 
           show r2.get .x26 = r1.get .x26 from RegFile.get_set_of_ne r1 (by decide) _,
           show r1.get .x26 = regs.get .x26 from RegFile.get_set_of_ne regs (by decide) _, hx26])
   refine ⟨r6, ?_, RegFile.get_set_same _ (by decide) _,
-    by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)],
+    by reg_norm,
     fun r h5 h13 h14 => ?_⟩
   · have hAll := (((((s0.trans s1).trans s2).trans s3).trans s4).trans s5).trans s6
     have hLkEq :
@@ -143,9 +149,8 @@ theorem c2_get_ctbl_spec {regs : RegFile 32} {st : Fin 392 → BitVec 32} {csrs 
           [.fetch 0x104#32 4, .jalr ra]) = c2GetCtblLeak kind ra := rfl
     rwa [hLkEq] at hAll
   · dsimp only [r6, r5, r4, r3, r2, r1]
-    rw [RegFile.get_set_of_ne _ h5.symm, RegFile.get_set_of_ne _ h14.symm,
-      RegFile.get_set_of_ne _ h14.symm, RegFile.get_set_of_ne _ h14.symm,
-      RegFile.get_set_of_ne _ h13.symm, RegFile.get_set_of_ne _ h13.symm]
+    simp only [RegFile.get_set_of_ne _ h5.symm, RegFile.get_set_of_ne _ h14.symm,
+      RegFile.get_set_of_ne _ h13.symm]
 
 /-- Exact handler entry PC for every 4-bit opcode `op : Fin 16` in `.Lcmd_loop`. -/
 def core2CmdTargetPc (op : Fin 16) : Nat :=
