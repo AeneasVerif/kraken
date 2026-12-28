@@ -2343,8 +2343,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.fail_on_simp_bombs
         or args.check_split_bombs
         or args.fail_on_split_bombs
-        or args.check_biocrypto_budget
-        or args.fail_on_biocrypto_budget
+        or _bb.wants_biocrypto_check(args)
     )
     want_pub_reg = args.fail_on_pub_regression is not None
     want_priv_reg = args.fail_on_priv_regression is not None
@@ -2377,12 +2376,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         or implicit_static
     )
     check_split_bombs = args.check_split_bombs or args.fail_on_split_bombs
-    check_bio_budget = args.check_biocrypto_budget or args.fail_on_biocrypto_budget
+    check_bio_budget = _bb.wants_biocrypto_check(args)
     fail_opwp = args.fail_on_opwp or args.fail_on_simp_bombs
     fail_interp_simp = args.fail_on_interp_simp or args.fail_on_simp_bombs
     fail_arrset_simp = args.fail_on_arrset_simp or args.fail_on_simp_bombs
     fail_split_bombs = args.fail_on_split_bombs
-    fail_bio_budget = args.fail_on_biocrypto_budget
 
     run_census = (args.top > 0) if args.census is None else bool(args.census)
     reg_base_ref = args.base if args.base is not None else "HEAD~1"
@@ -2641,7 +2639,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if pub_eq_def_report is not None:
             _print_pub_eq_def_report(pub_eq_def_report)
         if bio_budget_report is not None:
-            _bb.print_biocrypto_budget_report(bio_budget_report)
+            _bb.print_biocrypto_budget_report(
+                bio_budget_report, fail_on_unbuilt=args.fail_on_biocrypto_unbuilt
+            )
         scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
         for flag, title, hits in (
             (check_opwp, "opwp simp check", opwp_hits),
@@ -2672,7 +2672,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         or (pub_reg_report is not None and pub_reg_report.exceeded)
         or (priv_reg_report is not None and priv_reg_report.exceeded)
         or (pub_eq_def_report is not None and pub_eq_def_report.exceeded)
-        or (fail_bio_budget and bio_budget_report is not None and bio_budget_report.exceeded)
+        or _bb.should_fail_biocrypto(args, bio_budget_report)
     ):
         return 1
     return 0
