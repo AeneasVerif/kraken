@@ -82,7 +82,8 @@ theorem xyzzKgRodata_in_imem (i : Nat) (hi : i < 264) :
     xyzzKgImemWords[695 + i]'(by rw [xyzzKgImemWords_length]; omega) =
       xyzzKgRodataWords[i]'(by rw [xyzzKgRodataWords_length]; exact hi) := by
   have hge : (packHalfwordsToWords32 p256_1core_xyzz_kg.textHalfwords).length ≤ 695 + i := by
-    rw [xyzzKgTextWords_length]; omega
+    rw [xyzzKgTextWords_length]
+    omega
   simp only [xyzzKgImemWords, imemWordsOfImage]
   rw [List.getElem_append_right hge]
   simp only [xyzzKgTextWords_length, Nat.add_sub_cancel_left, xyzzKgRodataWords]
@@ -93,7 +94,8 @@ noncomputable def xyzzKgTextImg : ByteArray :=
 
 theorem xyzzKgTextImg_size : xyzzKgTextImg.size = 2780 := by
   have hlen : (xyzzKgImemWords.take 695).length = 695 := by
-    rw [List.length_take, xyzzKgImemWords_length]; decide
+    rw [List.length_take, xyzzKgImemWords_length]
+    decide
   simp only [xyzzKgTextImg, ByteArray.size, List.size_toArray, words32ToBytes_length, hlen]
 
 private theorem localWord_eq_imem (cid : CoreId) (sh : BioSharedState) (idx : Nat)
@@ -137,14 +139,17 @@ private theorem words32ToBytes_getElem (ws : List (BitVec 32)) (off : Nat)
     match off with
     | 0 | 1 | 2 | 3 => rfl
     | off' + 4 =>
-      have ho' : off' < 4 * rest.length := by simp at hoff; omega
+      have ho' : off' < 4 * rest.length := by
+        simp at hoff
+        omega
       simpa [Nat.add_div_right _ (by decide : 0 < 4), Nat.add_mod_right] using ih off' ho'
 
 theorem xyzzKgText_codeMatches {sh : BioSharedState} (him : XyzzKgImemLoaded sh.imems) :
     bioCodeMatchesImage 0 sh xyzzKgTextImg 0#32 := by
   have hsz := xyzzKgTextImg_size
   have hlen : (xyzzKgImemWords.take 695).length = 695 := by
-    rw [List.length_take, xyzzKgImemWords_length]; decide
+    rw [List.length_take, xyzzKgImemWords_length]
+    decide
   refine ⟨by rw [hsz]; decide, fun off hoff => ?_, fun off hoff => ?_⟩
   · rw [hsz] at hoff
     left
@@ -158,7 +163,8 @@ theorem xyzzKgText_codeMatches {sh : BioSharedState} (him : XyzzKgImemLoaded sh.
     rw [haddr, bioReadByte_local 0 sh (off / 4) (off % 4) (by omega) (by omega)]
     have hidx : off / 4 < (imemWordsOfImage p256_1core_xyzz_kg).length := by
       change off / 4 < xyzzKgImemWords.length
-      rw [xyzzKgImemWords_length]; omega
+      rw [xyzzKgImemWords_length]
+      omega
     rw [him (off / 4) hidx]
     unfold byteAt
     rw [dite_eq_left hoff]
@@ -239,8 +245,10 @@ theorem codeDisj_mkXyzzKgMem (st : Fin 65 → BitVec 32) :
       _root_.mem_At_iff, _root_.mem_At_iff, words32ToBytes_length, words32ToBytes_length,
       xyzzKgRodataWords_length, List.length_ofFn] at ha
   rcases ha with ⟨i, hi, rfl⟩ | ⟨i, hi, rfl⟩
-  · simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hlt; omega
-  · simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hlt; omega
+  · simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hlt
+    omega
+  · simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at hlt
+    omega
 
 theorem bioMemAgrees_mkXyzzKgMem {sh : BioSharedState} (him : XyzzKgImemLoaded sh.imems)
     (st : Fin 65 → BitVec 32)
@@ -254,7 +262,8 @@ theorem bioMemAgrees_mkXyzzKgMem {sh : BioSharedState} (him : XyzzKgImemLoaded s
     rw [readImemWords_getElem _ _ hi]
     have hidx : 695 + i < (imemWordsOfImage p256_1core_xyzz_kg).length := by
       change 695 + i < xyzzKgImemWords.length
-      rw [xyzzKgImemWords_length]; omega
+      rw [xyzzKgImemWords_length]
+      omega
     exact (him (695 + i) hidx).trans (xyzzKgRodata_in_imem i hi)
   have hagRo : bioMemAgrees 0 sh ((words32ToBytes xyzzKgRodataWords).At 0x0adc#32) := by
     rw [← hroWords]
@@ -412,8 +421,10 @@ theorem storeInt_mkXyzzKgMem_stack (st : Fin 65 → BitVec 32) (i : Fin 65) (v :
     have hlane : lane < 4 := hhit
     have hoff : (a - 0x0efc#32).toNat = 4 * i.val + lane := by
       have ha : a = 0x0efc#32 + BitVec.ofNat 32 (4 * i.val) + BitVec.ofNat 32 lane := by
-        dsimp only [lane]; wnf_omega
-      conv => lhs; rw [ha]
+        dsimp only [lane]
+        wnf_omega
+      conv => lhs
+      rw [ha]
       wnf_omega
     rw [List.getElem?_eq_getElem (by rw [hlenV]; exact hhit), Option.some_or]
     rw [List.getElem?_eq_getElem (by rw [hlenUp]; omega), Option.some_or]
@@ -434,7 +445,8 @@ theorem storeInt_mkXyzzKgMem_stack (st : Fin 65 → BitVec 32) (i : Fin 65) (v :
         have hi := i.isLt
         have hlt : (a - (0x0efc#32 + BitVec.ofNat 32 (4 * i.val))).toNat < 4 := by
           have ha : a = 0x0efc#32 + BitVec.ofNat 32 (a - 0x0efc#32).toNat := by wnf_omega
-          conv => lhs; rw [ha]
+          conv => lhs
+          rw [ha]
           wnf_omega
         exact hhit hlt
       have hbEq :
@@ -620,7 +632,9 @@ theorem ct_step_lw_stack {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs :
       [.fetch (BitVec.ofNat 32 pc) sz, .load (0x0efc#32 + BitVec.ofNat 32 (4 * idx.val)) .W32] := by
   refine ctReach_step hfd fun k Q hQ => ?_
   have hal : isAligned .W32 (0x0efc#32 + BitVec.ofNat 32 (4 * idx.val)) = true := by
-    have := idx.isLt; unfold isAligned; wnf_omega
+    have := idx.isLt
+    unfold isAligned
+    wnf_omega
   have hsw := int64_ofNat_setWidth32 pc (by omega)
   have hnx := int64_ofNat_nextPc pc sz hfit
   unfold execDecodedCT execDecoded
@@ -648,7 +662,9 @@ theorem ct_step_lw_rodata {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs 
       [.fetch (BitVec.ofNat 32 pc) sz, .load (0x0adc#32 + BitVec.ofNat 32 (4 * idx.val)) .W32] := by
   refine ctReach_step hfd fun k Q hQ => ?_
   have hal : isAligned .W32 (0x0adc#32 + BitVec.ofNat 32 (4 * idx.val)) = true := by
-    have := idx.isLt; unfold isAligned; wnf_omega
+    have := idx.isLt
+    unfold isAligned
+    wnf_omega
   have hsw := int64_ofNat_setWidth32 pc (by omega)
   have hnx := int64_ofNat_nextPc pc sz hfit
   unfold execDecodedCT execDecoded
@@ -676,7 +692,9 @@ theorem ct_step_sw_stack {regs : RegFile 32} {st : Fin 65 → BitVec 32} {csrs :
       , .store (0x0efc#32 + BitVec.ofNat 32 (4 * idx.val)) .W32 ] := by
   refine ctReach_step hfd fun k Q hQ => ?_
   have hal : isAligned .W32 (0x0efc#32 + BitVec.ofNat 32 (4 * idx.val)) = true := by
-    have := idx.isLt; unfold isAligned; wnf_omega
+    have := idx.isLt
+    unfold isAligned
+    wnf_omega
   have hsw := int64_ofNat_setWidth32 pc (by omega)
   have hnx := int64_ofNat_nextPc pc sz hfit
   unfold execDecodedCT execDecoded
@@ -724,7 +742,9 @@ theorem ct_step_jr {d : MachineData 32} {pc sz : Nat} {rs1 : Reg} {ra : BitVec 3
   refine ctReach_step hfd fun k Q hQ => ?_
   have hraMask : (ra + 0#32) &&& ~~~1#32 = ra := by wnf_omega
   have hraSet : (Int64.ofBitVec (ra.zeroExtend 64)).toBitVec.setWidth 32 = ra := by wnf_omega
-  have hset0 : d.regs.set .x0 (BitVec.ofNat 32 (pc + sz)) = d.regs := by cases d; rfl
+  have hset0 : d.regs.set .x0 (BitVec.ofNat 32 (pc + sz)) = d.regs := by
+    cases d
+    rfl
   have hsw := int64_ofNat_setWidth32 pc (by omega)
   have hnx := int64_ofNat_nextPc pc sz hfit
   unfold execDecodedCT execDecoded

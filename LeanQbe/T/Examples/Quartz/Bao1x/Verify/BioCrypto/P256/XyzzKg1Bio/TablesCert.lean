@@ -77,7 +77,8 @@ theorem tbl2x4XWords_length (isHi : Bool) (idx : Fin 8) :
     (tbl2x4XWords isHi idx).length = 8 := by
   have hi := idx.isLt
   have hle : tbl2x4WordOff isHi idx + 8 ≤ 264 := by
-    unfold tbl2x4WordOff; cases isHi <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+    unfold tbl2x4WordOff
+    cases isHi <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
   simp only [tbl2x4XWords, List.length_take, List.length_drop, xyzzKgRodataWords_length]
   omega
 
@@ -85,7 +86,8 @@ theorem tbl2x4YWords_length (isHi : Bool) (idx : Fin 8) :
     (tbl2x4YWords isHi idx).length = 8 := by
   have hi := idx.isLt
   have hle : tbl2x4WordOff isHi idx + 8 + 8 ≤ 264 := by
-    unfold tbl2x4WordOff; cases isHi <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+    unfold tbl2x4WordOff
+    cases isHi <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
   simp only [tbl2x4YWords, List.length_take, List.length_drop, xyzzKgRodataWords_length]
   omega
 
@@ -97,12 +99,14 @@ private theorem toFpT_eq_iff {a b : Nat} : toFpT a = toFpT b ↔ a % p256 = b % 
   simp [toFpT, Fin.ext_iff]
 
 private theorem toFpT_mul (a b : Nat) : toFpT (fpMul a b) = toFpT a * toFpT b := by
-  apply Fin.ext; simp [toFpT, fpMul, Fin.val_mul, Nat.mul_mod]
+  apply Fin.ext
+  simp [toFpT, fpMul, Fin.val_mul, Nat.mul_mod]
 
 private theorem toFpT_sqr (a : Nat) : toFpT (fpSqr a) = toFpT a * toFpT a := toFpT_mul a a
 
 private theorem toFpT_opp (a : Nat) : toFpT (fpOpp a) = -toFpT a := by
-  apply Fin.ext; unfold toFpT fpOpp
+  apply Fin.ext
+  unfold toFpT fpOpp
   have hmod : a % p256 < p256 := Nat.mod_lt _ p256_pos
   simp only [Nat.mod_mod, Fin.val_neg]
   by_cases h0 : a % p256 = 0
@@ -174,23 +178,18 @@ private theorem jacDoubleN_onCurve (n : Nat) {P : JacPt} (hP : P.onCurve) :
 private theorem jacToAff_jacDoubleN (n : Nat) {P : JacPt} (hP : P.onCurve) :
     jacToAff (jacDoubleN n P) = p256AffNMul (2 ^ n) (jacToAff P) := by
   induction n generalizing P with
-  | zero =>
-    simp [jacDoubleN, p256AffNMul, p256AffAdd_inf_left]
+  | zero => simp [jacDoubleN, p256AffNMul, p256AffAdd_inf_left]
   | succ k ih =>
-    have hD := jacDouble_onCurve hP
-    have h2P : p256AffAdd (jacToAff P) (jacToAff P) = p256AffNMul 2 (jacToAff P) := by
-      simp [p256AffNMul, p256AffAdd_inf_left]
-    rw [jacDoubleN, ih hD, jacToAff_double hP, h2P]
+    rw [jacDoubleN, ih (jacDouble_onCurve hP), jacToAff_double hP,
+      show p256AffAdd (jacToAff P) (jacToAff P) = p256AffNMul 2 (jacToAff P) by
+        simp [p256AffNMul, p256AffAdd_inf_left]]
     have h1 := p256AffZMul_mul (jacToAff_onCurve hP) ((2 ^ k : Nat) : Int) (2 : Int)
-    have hpos1 : (0 : Int) ≤ ((2 ^ k : Nat) : Int) := Int.natCast_nonneg _
-    have hpos2 : (0 : Int) ≤ (2 : Int) := by decide
-    have hpos12 : (0 : Int) ≤ ((2 ^ k : Nat) : Int) * 2 := Int.mul_nonneg hpos1 hpos2
-    simp only [p256AffZMul, hpos1, hpos2, hpos12, ↓reduceIte] at h1
-    have hcast : (((2 ^ k : Nat) : Int) * 2).toNat = 2 ^ (k + 1) := by
-      have hmul : ((2 ^ k : Nat) : Int) * 2 = ((2 ^ k * 2 : Nat) : Int) := by
-        rw [Int.natCast_mul]; rfl
-      rw [hmul, Int.toNat_natCast, Nat.pow_succ]
-    rw [Int.toNat_natCast, hcast] at h1
+    have hcast : ((2 ^ k : Nat) : Int) * 2 = ((2 ^ (k + 1) : Nat) : Int) := by
+      rw [Nat.pow_succ]
+      push_cast
+      rfl
+    rw [hcast] at h1
+    simp only [p256AffZMul, Int.natCast_nonneg, ↓reduceIte, Int.toNat_natCast] at h1
     exact h1.symm
 
 /-- Inversion-free Jacobian projection equality: if `Z % p ≠ 0`, `X ≡ x·Z²`, `Y ≡ y·Z³ (mod p)`,
@@ -460,10 +459,18 @@ theorem combCol_scalar_eq (B : Nat) (isHi : Bool) (j : Nat) :
   let m : Fin 16 := ⟨8 * b3 + 4 * b2 + 2 * b1 + b0, hmLt⟩
   have h1 := List.all_eq_true.mp combCol_scalar_bits_all isHi (by cases isHi <;> simp)
   have h2 := of_decide_eq_true (List.all_eq_true.mp h1 m (List.mem_finRange m))
-  have hb3 : (m.val >>> 3) % 2 = b3 := by dsimp only [m]; omega
-  have hb2 : (m.val >>> 2) % 2 = b2 := by dsimp only [m]; omega
-  have hb1 : (m.val >>> 1) % 2 = b1 := by dsimp only [m]; omega
-  have hb0 : m.val % 2 = b0 := by dsimp only [m]; omega
+  have hb3 : (m.val >>> 3) % 2 = b3 := by
+    dsimp only [m]
+    omega
+  have hb2 : (m.val >>> 2) % 2 = b2 := by
+    dsimp only [m]
+    omega
+  have hb1 : (m.val >>> 1) % 2 = b1 := by
+    dsimp only [m]
+    omega
+  have hb0 : m.val % 2 = b0 := by
+    dsimp only [m]
+    omega
   simp only [hb3, hb2, hb1, hb0] at h2
   dsimp only [combColBits]
   rw [h2]
@@ -529,7 +536,8 @@ theorem tbl2x4_lookup_spec (B : Nat) (isHi : Bool) (j : Nat) :
   · simp only [↓reduceIte]
     have hNegPt : p256AffZMul (-(tbl2x4ScalarNat isHi idx : Int)) G_aff =
         .pt x (fpOpp y) := by
-      rw [p256AffZMul_neg G_onCurve, hPt]; simp [p256AffNeg, Nat.mod_eq_of_lt hxlt]
+      rw [p256AffZMul_neg G_onCurve, hPt]
+      simp [p256AffNeg, Nat.mod_eq_of_lt hxlt]
     have hy'lt : fpOpp y < p256 := fpOpp_lt y
     have hCneg := feCnegP_spec hyMlt true
     have hltP : feCnegP (evalWords32 (tbl2x4YWords isHi idx)) true < p256 := (hCneg.2.1 hyMpos).2
@@ -540,26 +548,24 @@ theorem tbl2x4_lookup_spec (B : Nat) (isHi : Bool) (j : Nat) :
       have h1 : toFpT (feCnegP (evalWords32 (tbl2x4YWords isHi idx)) true) =
           -toFpT (evalWords32 (tbl2x4YWords isHi idx)) := by
         apply Fin.ext
-        have hlt1 := hltP
-        have hlt2 := hyMlt
         have hnegI : (-(evalWords32 (tbl2x4YWords isHi idx) : Int)) % (p256 : Int) =
             ((p256 - evalWords32 (tbl2x4YWords isHi idx) : Nat) : Int) := by
-          have : (-(evalWords32 (tbl2x4YWords isHi idx) : Int) + (p256 : Int)) % (p256 : Int) =
-              (-(evalWords32 (tbl2x4YWords isHi idx) : Int)) % (p256 : Int) :=
-            Int.add_emod_right _ _
-          rw [← this, Int.emod_eq_of_lt (by omega) (by omega)]; omega
+          rw [← Int.add_emod_right _ (p256 : Int), Int.emod_eq_of_lt (by omega) (by omega)]
+          omega
         rw [hnegI, Int.emod_eq_of_lt (by omega) (by omega)] at hmodZ
         have hNat : feCnegP (evalWords32 (tbl2x4YWords isHi idx)) true =
             p256 - evalWords32 (tbl2x4YWords isHi idx) := by omega
-        simp only [toFpT, Fin.val_neg, hNat, Nat.mod_eq_of_lt hlt2,
+        have hne0 : (⟨evalWords32 (tbl2x4YWords isHi idx), hyMlt⟩ : Fp') ≠ 0 := by
+          intro h0
+          have := congrArg Fin.val h0
+          simp at this
+          omega
+        simp [toFpT, Fin.val_neg, hNat, Nat.mod_eq_of_lt hyMlt, hne0,
           Nat.mod_eq_of_lt (by omega : p256 - evalWords32 (tbl2x4YWords isHi idx) < p256)]
-        have hne0 : (⟨evalWords32 (tbl2x4YWords isHi idx), hlt2⟩ : Fp') ≠ 0 := by
-          intro h0; have := congrArg Fin.val h0; simp at this; omega
-        simp [hne0]
       have h2 : toFpT (toMont (fpOpp y)) = -toFpT (toMont y) := by
-        have hR : ∀ a : Nat, toFpT (toMont a) = toFpT a * toFpT p256R := fun a => by
-          unfold toMont; exact toFpT_mul a p256R
-        rw [hR, hR, toFpT_opp]; grobner
+        change toFpT (fpMul (fpOpp y) p256R) = -toFpT (fpMul y p256R)
+        rw [toFpT_mul, toFpT_mul, toFpT_opp]
+        grobner
       rw [h1, hyEq, h2]
     have hyMEq : feCnegP (evalWords32 (tbl2x4YWords isHi idx)) true = toMont (fpOpp y) := by
       have hm := toFpT_eq_iff.mp hfpEq

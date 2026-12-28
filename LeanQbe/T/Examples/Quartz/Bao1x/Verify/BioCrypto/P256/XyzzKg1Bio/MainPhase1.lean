@@ -66,19 +66,33 @@ noncomputable def phase1Pcs : List (BitVec 32) :=
 
 theorem combIterPcs_length (skipYz : Bool) :
     (combIterPcs skipYz).length = if skipYz then 22388 else 24884 := by
-  cases skipYz <;>
-    simp only [combIterPcs, List.length_append, List.length_cons, List.length_nil,
-      xyzzDblPcs_length, xyzzMaddPcs_length, Bool.false_eq_true, ↓reduceIte]
+  unfold combIterPcs
+  repeat rw [List.length_append]
+  rw [xyzzDblPcs_length, xyzzMaddPcs_length, xyzzMaddPcs_length]
+  cases skipYz <;> decide
 
 theorem p1CombLoopPcs_length : p1CombLoopPcs.length = 768910 := by
-  simp only [p1CombLoopPcs, List.length_append, repeatPcs_length, combIterPcs_length,
-    List.length_cons, List.length_nil, Bool.false_eq_true, ↓reduceIte]
+  unfold p1CombLoopPcs
+  repeat rw [List.length_append]
+  rw [repeatPcs_length, combIterPcs_length, combIterPcs_length]
+  decide
 
 theorem phase1Pcs_length : phase1Pcs.length = 774535 := by
-  simp only [phase1Pcs, List.length_append, p1ProloguePcs_length, p1MmaddPcs_length,
-    p1CombLoopPcs_length]
+  unfold phase1Pcs
+  repeat rw [List.length_append]
+  rw [p1ProloguePcs_length, p1MmaddPcs_length, p1CombLoopPcs_length]
 
 /-! ## 2. Single Comb Iteration & 31-Step Comb Loop (`0x808..0x81c`) -/
+
+private theorem leak_pure_two (pc : BitVec 32) {ev : LeakEvent 32}
+    (hp : checkPcsValidPureFast [pc.toNat] = true)
+    (hev : match ev with | .fetch _ _ => False | .store _ _ => False | _ => True) :
+    checkLeakValidPure [.fetch pc 2, ev] = true :=
+  checkLeakValidPure_of_fetch_mem hp fun e he => by
+    rcases List.mem_cons.mp he with rfl | he
+    · simp
+    · rcases List.mem_singleton.mp he with rfl
+      cases e <;> simp_all
 
 private theorem comb_exit_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     {regs : RegFile 32} {st : Fin 65 → BitVec 32}
@@ -90,35 +104,36 @@ private theorem comb_exit_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         XyzzExec c₀ sh₀ clks c₁ sh₁ [] [0x808#32, 0x80a#32]) ∧
       XyzzRel c₁ sh₁ (regs.set .x13 0#32) st 0x81c ∧
       sh₁.fifos = sh₀.fifos := by
-  have hc := p1_checks_comb; have hp := p1_pcs_pure_comb
+  obtain ⟨k08, k0a, _⟩ := p1_checks_comb
+  have hp := p1_pcs_pure_comb
   have he0i : (0xe0 : Int64).toBitVec.setWidth 32 = 0xe0#32 := by decide
   have ha56 : (0x0efc#32 : BitVec 32) + 0xe0#32 = sgSlotAddr 56 := by decide
   have hb56 := sgSlotAddr_bounds (i := 56) (by decide)
   have hst56 : ∀ h, st ⟨((sgSlotAddr 56).toNat - 0x0efc) / 4, h⟩ = 0#32 := fun h => by
-    rw [sgSlotAddr_fin (by decide) h]; exact hj0
+    rw [sgSlotAddr_fin (by decide) h]
+    exact hj0
   have hx08 : execPureBlock regs st 0x808 [(2, ⟨.LW .x13 ⟨.x2, .int64 0xe0⟩⟩)] =
       some (regs.set .x13 0#32, st, [.fetch 0x808#32 2, .load (sgSlotAddr 56) .W32]) := by
     simp only [execPureBlock, execPureOp, hsp, he0i, ha56, hb56.1, hb56.2.1, hb56.2.2, and_self,
       ↓reduceDIte, hst56, List.append_nil, List.cons_append, List.nil_append]
   have hct08 := ctReach_cast
-    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc.1 hx08) rfl rfl rfl
+    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) k08 hx08) rfl rfl rfl
   have hlk08 := execPureBlock_leak_spec (by decide) (pure_sublist hp (by decide)) hx08
-  have hfd0a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc.2.1).1
+  have hfd0a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) k0a).1
   have hbeqT : ((regs.set .x13 0#32).get .x13 == (regs.set .x13 0#32).get .x0) = true := by
-    rw [RegFile.get_set_same _ (by decide), RegFile.get_x0]; decide
+    rw [RegFile.get_set_same _ (by decide), RegFile.get_x0]
+    decide
   have hct0a : CtReach ⟨⟨regs.set .x13 0#32, mkXyzzKgMem st, {}⟩, Int64.ofNat 0x80a⟩
       ⟨⟨regs.set .x13 0#32, mkXyzzKgMem st, {}⟩, Int64.ofNat 0x81c⟩
       [.fetch 0x80a#32 2, .branch true] :=
     ctReach_cast (ct_step_branch (d := ⟨regs.set .x13 0#32, mkXyzzKgMem st, {}⟩)
       (tgt := 0x81c) (taken := true) (by decide) (by decide) (by decide) hfd0a
       (Or.inl ⟨.x13, .x0, 18, rfl, hbeqT, by decide⟩)) rfl rfl rfl
-  have h0aP : checkLeakValidPure [.fetch 0x80a#32 2, .branch true] = true :=
-    checkLeakValidPure_of_fetch_mem (pure_sublist (xs := [0x80a]) hp (by decide)) (by
-      intro e he; simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> first | decide | trivial)
+  have h0aP := leak_pure_two 0x80a#32 (ev := .branch true) (pure_sublist hp (by decide)) trivial
   have hLp : checkLeakValidPure ([.fetch 0x808#32 2, .load (sgSlotAddr 56) .W32] ++
       [.fetch 0x80a#32 2, .branch true]) = true := by
-    simp only [checkLeakValidPure_append, hlk08.1, h0aP]; rfl
+    simp only [checkLeakValidPure_append, hlk08.1, h0aP]
+    rfl
   obtain ⟨c1, sh1, e1, rel1, f1⟩ := xyzzExec_of_ctReach hrel₀ (hct08.trans hct0a) hLp
     (by decide) (by decide)
   exact ⟨c1, sh1,
@@ -163,28 +178,31 @@ private theorem comb_iter_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (sh₁.fifos.get 2).entries = [] ∧
       sh₁.fifos.get 3 = sh₀.fifos.get 3 := by
   dsimp only
-  have hc := p1_checks_comb; have hp := p1_pcs_pure_comb
+  obtain ⟨k08, k0a, k0c, k10, k12, k14, k16, k18, k1a⟩ := p1_checks_comb
+  have hp := p1_pcs_pure_comb
   have he0i : (0xe0 : Int64).toBitVec.setWidth 32 = 0xe0#32 := by decide
   have ha56 : (0x0efc#32 : BitVec 32) + 0xe0#32 = sgSlotAddr 56 := by decide
   have hb56 := sgSlotAddr_bounds (i := 56) (by decide)
   have hst56 : ∀ h, st ⟨((sgSlotAddr 56).toNat - 0x0efc) / 4, h⟩ = BitVec.ofNat 32 j := fun h => by
-    rw [sgSlotAddr_fin (by decide) h]; exact hjSt
+    rw [sgSlotAddr_fin (by decide) h]
+    exact hjSt
   have hsubJ : BitVec.ofNat 32 j + (-1 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 (j - 1) := by
-    have hj' : j = (j - 1) + 1 := by omega
-    rw [hj']; exact bv32_sub1_nat (j - 1)
+    rw [show j = (j - 1) + 1 by omega]
+    exact bv32_sub1_nat (j - 1)
   let st0 := stackSet st ⟨56, by decide⟩ (BitVec.ofNat 32 (j - 1))
   have hupd56 : ∀ h, stackSet st ⟨((sgSlotAddr 56).toNat - 0x0efc) / 4,
-    h⟩ (BitVec.ofNat 32 (j - 1)) =
-      st0 := fun h => by dsimp only [st0]; rw [sgSlotAddr_fin (by decide) h]
+    h⟩ (BitVec.ofNat 32 (j - 1)) = st0 := fun h => by
+    dsimp only [st0]
+    rw [sgSlotAddr_fin (by decide) h]
   have hx08 : execPureBlock regs st 0x808 [(2, ⟨.LW .x13 ⟨.x2, .int64 0xe0⟩⟩)] =
       some (regs.set .x13 (BitVec.ofNat 32 j), st,
         [.fetch 0x808#32 2, .load (sgSlotAddr 56) .W32]) := by
     simp only [execPureBlock, execPureOp, hsp, he0i, ha56, hb56.1, hb56.2.1, hb56.2.2, and_self,
       ↓reduceDIte, hst56, List.append_nil, List.cons_append, List.nil_append]
   have hct08 := ctReach_cast
-    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc.1 hx08) rfl rfl rfl
+    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) k08 hx08) rfl rfl rfl
   have hlk08 := execPureBlock_leak_spec (by decide) (pure_sublist hp (by decide)) hx08
-  have hfd0a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc.2.1).1
+  have hfd0a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) k0a).1
   have hbeqF : ((regs.set .x13 (BitVec.ofNat 32 j)).get .x13 ==
       (regs.set .x13 (BitVec.ofNat 32 j)).get .x0) = false := by
     rw [RegFile.get_set_same _ (by decide), RegFile.get_x0, beq_eq_false_iff_ne]
@@ -198,10 +216,7 @@ private theorem comb_iter_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     ctReach_cast (ct_step_branch (d := ⟨regs.set .x13 (BitVec.ofNat 32 j), mkXyzzKgMem st, {}⟩)
       (tgt := 0x81c) (taken := false) (by decide) (by decide) (by decide) hfd0a
       (Or.inl ⟨.x13, .x0, 18, rfl, hbeqF, by decide⟩)) rfl rfl rfl
-  have h0aP : checkLeakValidPure [.fetch 0x80a#32 2, .branch false] = true :=
-    checkLeakValidPure_of_fetch_mem (pure_sublist (xs := [0x80a]) hp (by decide)) (by
-      intro e he; simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> first | decide | trivial)
+  have h0aP := leak_pure_two 0x80a#32 (ev := .branch false) (pure_sublist hp (by decide)) trivial
   have hx0c : execPureBlock (regs.set .x13 (BitVec.ofNat 32 j)) st 0x80c combDecSpecs =
       some ((regs.set .x13 (BitVec.ofNat 32 j)).set .x13 (BitVec.ofNat 32 (j - 1)), st0,
         [.fetch 0x80c#32 2, .fetch 0x80e#32 2, .store (sgSlotAddr 56) .W32]) := by
@@ -209,23 +224,21 @@ private theorem comb_iter_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       hsp, he0i, ha56, hb56.1, hb56.2.1, hb56.2.2, and_self, ↓reduceDIte, hsubJ, hupd56, ne_eq,
       reduceCtorEq, not_false_eq_true, List.append_nil, List.cons_append, List.nil_append]
   have hct0c := ctReach_cast
-    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) hc.2.2.1 hx0c) rfl rfl rfl
+    (ctReach_of_execPureBlock (csrs := {}) (by decide) (by decide) k0c hx0c) rfl rfl rfl
   have hlk0c := execPureBlock_leak_spec (by decide) (pure_sublist hp (by decide)) hx0c
   let r0 := (regs.set .x13 (BitVec.ofNat 32 j)).set .x13 (BitVec.ofNat 32 (j - 1))
-  have hfd10 := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc.2.2.2.1).1
+  have hfd10 := (fetchDecode_of_halfSpecs_head (by decide) (by decide) k10).1
   have hct10 : CtReach ⟨⟨r0, mkXyzzKgMem st0, {}⟩, Int64.ofNat 0x810⟩
       ⟨⟨r0.set .x1 0x812#32, mkXyzzKgMem st0, {}⟩, Int64.ofNat 0x54⟩ [.fetch 0x810#32 2, .jump] :=
     ctReach_cast (ct_step_jal (d := ⟨r0, mkXyzzKgMem st0, {}⟩) (tgt := 0x54)
       (by decide) (by decide) (by decide) hfd10 (by decide)) rfl rfl rfl
-  have h10P : checkLeakValidPure [.fetch 0x810#32 2, .jump] = true :=
-    checkLeakValidPure_of_fetch_mem (pure_sublist (xs := [0x810]) hp (by decide)) (by
-      intro e he; simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> first | decide | trivial)
+  have h10P := leak_pure_two 0x810#32 (ev := .jump) (pure_sublist hp (by decide)) trivial
   have hL0p : checkLeakValidPure (((([.fetch 0x808#32 2, .load (sgSlotAddr 56) .W32] ++
       [.fetch 0x80a#32 2, .branch false]) ++
       [.fetch 0x80c#32 2, .fetch 0x80e#32 2, .store (sgSlotAddr 56) .W32]) ++
       [.fetch 0x810#32 2, .jump])) = true := by
-    simp only [checkLeakValidPure_append, hlk08.1, h0aP, hlk0c.1, h10P]; rfl
+    simp only [checkLeakValidPure_append, hlk08.1, h0aP, hlk0c.1, h10P]
+    rfl
   obtain ⟨cA, shA, eA0, relA, fA⟩ := xyzzExec_of_ctReach hrel₀
     (((hct08.trans hct0a).trans hct0c).trans hct10) hL0p (by decide) (by decide)
   have hL0pcs : fetchPcsOfLeak (((([.fetch 0x808#32 2, .load (sgSlotAddr 56) .W32] ++
@@ -240,22 +253,23 @@ private theorem comb_iter_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   obtain ⟨cC, shC, eC, relC, fC⟩ := xyzz_setup_and_jal (pc0 := 0x812) (pcJal := 0x814)
     (tgt := 0xd2) (imm := -1858) (r1 := rB.set .x10 1#32)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    hc.2.2.2.2.1 (pure_sublist hp (by decide)) hc.2.2.2.2.2.1 (pure_sublist hp (by decide))
+    k12 (pure_sublist hp (by decide)) k14 (pure_sublist hp (by decide))
     (by decide) relB [.fetch 0x812#32 2]
     (by simp [execPureBlock, execPureOp, RegFile.get_x0, BitVec.zero_add])
   have hstB56 : stB ⟨56, by decide⟩ = BitVec.ofNat 32 (j - 1) := by
-    rw [hBhi ⟨56, by decide⟩ (by decide)]; exact stackSet_same st _ _
+    rw [hBhi ⟨56, by decide⟩ (by decide)]
+    exact stackSet_same st _ _
   obtain ⟨cD, shD, rD, stD, _, eD, relD, hDpt, hDsp, _, hDhi, f0D, f1D, f2D, f3D⟩ :=
     xyzzMadd_exec (isHi := true) (j := j - 1) (raPc := 0x816) (by omega) (by decide) (by decide)
       relC (by simp [RegFile.get_set_of_ne, hBsp])
-      (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]; rfl)
+      (by simp [RegFile.get_set_of_ne, RegFile.get_set_same])
       (by simp [RegFile.get_set_same]) hstB56
       (by rw [fC, f0B]) (by rw [fC, f1B]) (by rw [fC, f2B])
   simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at eD hDpt
   obtain ⟨cE, shE, eE, relE, fE⟩ := xyzz_setup_and_jal (pc0 := 0x816) (pcJal := 0x818)
     (tgt := 0xd2) (imm := -1862) (r1 := rD.set .x10 0#32)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    hc.2.2.2.2.2.2.1 (pure_sublist hp (by decide)) hc.2.2.2.2.2.2.2.1 (pure_sublist hp (by decide))
+    k16 (pure_sublist hp (by decide)) k18 (pure_sublist hp (by decide))
     (by decide) relD [.fetch 0x816#32 2]
     (by simp [execPureBlock, execPureOp, RegFile.get_x0])
   have hstD56 : stD ⟨56, by decide⟩ = BitVec.ofNat 32 (j - 1) := by
@@ -263,41 +277,34 @@ private theorem comb_iter_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   obtain ⟨cF, shF, rF, stF, _, eF, relF, hFpt, hFsp, _, hFhi, f0F, f1F, f2F, f3F⟩ :=
     xyzzMadd_exec (isHi := false) (j := j - 1) (raPc := 0x81a) (by omega) (by decide) (by decide)
       relE (by simp [RegFile.get_set_of_ne, hDsp])
-      (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]; rfl)
+      (by simp [RegFile.get_set_of_ne, RegFile.get_set_same])
       (by simp [RegFile.get_set_same]) hstD56
       (by rw [fE, f0D]) (by rw [fE, f1D]) (by rw [fE, f2D])
   simp only [Bool.not_false, Bool.true_and] at eF hFpt
-  have hfd1a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc.2.2.2.2.2.2.2.2).1
+  have hfd1a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) k1a).1
   have hct1a : CtReach ⟨⟨rF, mkXyzzKgMem stF, {}⟩, Int64.ofNat 0x81a⟩
       ⟨⟨rF, mkXyzzKgMem stF, {}⟩, Int64.ofNat 0x808⟩ [.fetch 0x81a#32 2, .jump] :=
     ctReach_cast (ct_step_jal (d := ⟨rF, mkXyzzKgMem stF, {}⟩) (tgt := 0x808)
       (by decide) (by decide) (by decide) hfd1a (by decide))
       rfl (by simp [RegFile.set_x0]) rfl
-  have h1aP : checkLeakValidPure [.fetch 0x81a#32 2, .jump] = true :=
-    checkLeakValidPure_of_fetch_mem (pure_sublist (xs := [0x81a]) hp (by decide)) (by
-      intro e he; simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> first | decide | trivial)
+  have h1aP := leak_pure_two 0x81a#32 (ev := .jump) (pure_sublist hp (by decide)) trivial
   obtain ⟨cG, shG, eG0, relG, fG⟩ := xyzzExec_of_ctReach relF hct1a h1aP (by decide) (by decide)
   have hPt0 : stackXyzzPt st0 = stackXyzzPt st := by
     have hEq : ∀ s (hs : s + 8 ≤ 56), slotMod st0 s (by omega) = slotMod st s (by omega) :=
-      fun s hs => by
-        unfold slotMod evalStack8
-        rw [stackSlice_congr_eq (by omega) (fun i hi =>
-          stackSet_ne st (fun heq => by have := congrArg Fin.val heq; dsimp only at this; omega) _)]
+      fun s hs => congrArg (· % p256) <| congrArg evalWords32 <|
+        stackSlice_congr_eq (by omega) fun i hi =>
+          stackSet_ne st (fun h => by have := congrArg Fin.val h; dsimp at this; omega) _
     unfold stackXyzzPt
     rw [hEq 0 (by decide), hEq 8 (by decide), hEq 16 (by decide), hEq 24 (by decide)]
-  have hB0 : evalStack8 st0 57 (by decide) = evalStack8 st 57 (by decide) := by
-    unfold evalStack8
-    rw [stackSlice_congr_eq (by decide) (fun i hi =>
-      stackSet_ne st (fun heq => by have := congrArg Fin.val heq; dsimp only at this; omega) _)]
-  have hBB : evalStack8 stB 57 (by decide) = evalStack8 st 57 (by decide) := by
-    rw [← hB0]; unfold evalStack8
-    exact congrArg evalWords32 (stackSlice_congr_eq (by decide) (fun i _ =>
-      hBhi ⟨57 + i, by omega⟩ (by dsimp only; omega)))
-  have hBD : evalStack8 stD 57 (by decide) = evalStack8 st 57 (by decide) := by
-    rw [← hBB]; unfold evalStack8
-    exact congrArg evalWords32 (stackSlice_congr_eq (by decide) (fun i _ =>
-      hDhi ⟨57 + i, by omega⟩ (by dsimp only; omega)))
+  have hB0 : evalStack8 st0 57 (by decide) = evalStack8 st 57 (by decide) :=
+    congrArg evalWords32 <| stackSlice_congr_eq (by decide) fun i _ =>
+      stackSet_ne st (fun h => by have := congrArg Fin.val h; dsimp at this; omega) _
+  have hBB : evalStack8 stB 57 (by decide) = evalStack8 st 57 (by decide) :=
+    (congrArg evalWords32 <| stackSlice_congr_eq (by decide) fun i _ =>
+      hBhi ⟨57 + i, by omega⟩ (by dsimp; omega)).trans hB0
+  have hBD : evalStack8 stD 57 (by decide) = evalStack8 st 57 (by decide) :=
+    (congrArg evalWords32 <| stackSlice_congr_eq (by decide) fun i _ =>
+      hDhi ⟨57 + i, by omega⟩ (by dsimp; omega)).trans hBB
   rw [hPt0] at hBpt
   rw [hBpt, hBB] at hDpt
   rw [hDpt, hBD] at hFpt
@@ -314,7 +321,7 @@ private theorem comb_iter_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   exact ⟨cG, shG, rF, stF, _, hEx, relG, hFsp,
     by rw [hFhi ⟨56, by decide⟩ (by decide), hstD56],
     fun i hi => (hFhi i (by omega)).trans ((hDhi i (by omega)).trans ((hBhi i (by omega)).trans
-      (stackSet_ne st (fun heq => by have := congrArg Fin.val heq; dsimp only at this; omega) _))),
+      (stackSet_ne st (fun h => by have := congrArg Fin.val h; dsimp at this; omega) _))),
     hFpt, by rw [fG, f0F], by rw [fG, f1F], by rw [fG, f2F],
     by rw [fG, f3F, fE, f3D, fC, f3B, fA]⟩
 
@@ -390,7 +397,8 @@ private theorem comb_loop_exec (B : Nat)
           rwa [Int.natAbs_mul] at this
         exact Int.ofNat_dvd_left.mpr (hcop.symm.dvd_of_dvd_mul_left h1)
       have hinf := (p256AffZMul_G_eq_inf_iff _).mpr hdivA
-      rw [haff] at hinf; cases hinf
+      rw [haff] at hinf
+      cases hinf
     obtain ⟨x1, y1, _, _, haff1, hrep1⟩ := xyzzDbl_aff_step hrep haff haccNz
     have hLookH := tbl2x4_lookup_spec B true s
     simp only [↓reduceIte] at hLookH
@@ -428,8 +436,11 @@ private theorem comb_loop_exec (B : Nat)
         combSliceLo B 0 32 s = combSliceAccAux B 0 32 (32 - s) := by
       have hsEq : 32 - s = (32 - (s + 1)) + 1 := by omega
       have hjEq2 : 32 - 1 - (32 - (s + 1)) = s := by omega
-      conv => rhs; rw [hsEq, combSliceAccAux]
-      dsimp only; rw [hjEq2]
+      conv =>
+        rhs
+        rw [hsEq, combSliceAccAux]
+        dsimp only
+        rw [hjEq2]
     rw [haccSucc] at haff3
     cases s with
     | zero =>
@@ -447,7 +458,8 @@ private theorem comb_loop_exec (B : Nat)
       have hnz : ¬ (s' + 1 = 0) := by omega
       simp only [hnz, decide_false, Bool.false_eq_true, ↓reduceIte] at e1 hpt1
       have hB1 : evalStack8 st1 57 (by decide) = B := by
-        rw [← hB]; unfold evalStack8
+        rw [← hB]
+        unfold evalStack8
         exact congrArg evalWords32 (stackSlice_congr_eq (by decide) (fun i _ =>
           hhi1 ⟨57 + i, by omega⟩ (by dsimp only; omega)))
       obtain ⟨c2, sh2, r2, st2, ops2, Pfin, xF, yF, e2, rel2, sp2, hX2, hZZ2, hrepF, haffF,
@@ -520,7 +532,8 @@ theorem phase1_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     rw [hMhi ⟨56, by decide⟩ (by decide), hjP]
   have hBM : evalStack8 stM 57 (by decide) = B := by
     dsimp only [B, k', k]
-    rw [← hBP]; unfold evalStack8
+    rw [← hBP]
+    unfold evalStack8
     exact congrArg evalWords32 (stackSlice_congr_eq (by decide) (fun i _ =>
       hMhi ⟨57 + i, by omega⟩ (by dsimp only; omega)))
   obtain ⟨cF, shF, rF, stF, opsF, Pfin, xF, yF, eF, relF, spF, hXF, hZZF, hrepF, haffF,
@@ -542,7 +555,8 @@ theorem phase1_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   rw [hrec] at haffF
   obtain ⟨xK, yK, haffK, _, _, hxK_eq, _⟩ := p256AffZMul_oddAdjust_x hk1 hkLt
   have hxEq : xF = xK := by
-    rw [haffF] at haffK; exact (AffPt.pt.injEq ..).mp haffK |>.1
+    rw [haffF] at haffK
+    exact (AffPt.pt.injEq ..).mp haffK |>.1
   have hclk4 : (clks.take 209).getD 4 0#30 = clks.getD 4 0#30 := by
     simp [List.getD_eq_getElem?_getD, show 4 < 209 by decide, show 4 < clks.length by omega]
   refine ⟨cF, shF, rF, stF, _, Pfin.X, Pfin.ZZ, hAll, relF, spF, hrepF.1, hXF, hZZF, ?_,

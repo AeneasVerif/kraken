@@ -117,59 +117,62 @@ theorem sgUpdateFgPcs_length (n : Nat) (hn : 1 ≤ n) :
 
 /-! ## 2. Bit-Shift Word Combine & Shift-Step Helper (`0xa38..0xa50`) -/
 
+private theorem pure_ctrl_ok {pc : Nat} {ev : LeakEvent 32}
+    (hp : checkPcsValidPureFast [pc] = true) (hsz : Nat)
+    (hev : match ev with | .fetch _ _ | .store _ _ => False | _ => True) :
+    checkLeakValidPure [.fetch (BitVec.ofNat 32 pc) hsz, ev] = true :=
+  checkLeakValidPure_of_fetch_mem hp fun e he => by
+    rcases List.mem_cons.mp he with rfl | he
+    · simp only [BitVec.toNat_ofNat, List.mem_singleton]
+      have hlt : pc < 2780 := by
+        simp only [checkPcsValidPureFast, List.all_cons, List.all_nil, Bool.and_true,
+          Bool.and_eq_true, decide_eq_true_eq] at hp
+        exact hp.1.1.2
+      exact Nat.mod_eq_of_lt (by omega)
+    · rcases List.mem_singleton.mp he with rfl
+      cases e <;> simp at hev ⊢
+
 private theorem stackSlice_succ (st : Fin 65 → BitVec 32) (base n : Nat)
     (h : base + (n + 1) ≤ 65) :
     stackSlice st base (n + 1) h =
-      st ⟨base, by omega⟩ :: stackSlice st (base + 1) n (by omega) := by
-  apply List.ext_getElem (by simp [stackSlice_length])
-  intro i hi _
-  rw [stackSlice_length] at hi
-  rw [stackSlice_getElem _ _ _ _ hi]
-  cases i with
-  | zero =>
-    simp only [List.getElem_cons_zero]
-    exact congrArg st (Fin.ext (by dsimp only; omega))
-  | succ k =>
-    simp only [List.getElem_cons_succ, stackSlice_getElem _ _ _ _ (by omega : k < n)]
-    exact congrArg st (Fin.ext (by dsimp only; omega))
+      st ⟨base, by omega⟩ :: stackSlice st (base + 1) n (by omega) :=
+  List.ext_getElem (by simp [stackSlice_length]) fun i hi _ => by
+    rw [stackSlice_length] at hi
+    rw [stackSlice_getElem _ _ _ _ hi]
+    cases i with
+    | zero => rfl
+    | succ k =>
+      simp only [List.getElem_cons_succ, stackSlice_getElem _ _ _ _ (by omega : k < n)]
+      exact congrArg st (Fin.ext (by dsimp; omega))
 
 private theorem fg_combine_word (prev cur : BitVec 32) :
     (((prev.ushiftRight 16).ushiftRight 14) ||| (cur <<< 2)).toNat =
       prev.toNat / 2 ^ 30 + 4 * (cur.toNat % 2 ^ 30) := by
-  have hp := prev.isLt
-  have hc := cur.isLt
+  have := prev.isLt
+  have := cur.isLt
   have ha : ((prev.ushiftRight 16).ushiftRight 14).toNat = prev.toNat / 2 ^ 30 := by
     change (prev.toNat >>> 16) >>> 14 = prev.toNat / 2 ^ 30
     rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
     omega
   have hb : (cur <<< 2).toNat = 4 * (cur.toNat % 2 ^ 30) := by
-    simp only [BitVec.toNat_shiftLeft]
-    have hpow : 2 ^ 32 = 4 * 2 ^ 30 := by decide
-    have h4 : cur.toNat <<< 2 = 4 * cur.toNat := by
-      rw [Nat.shiftLeft_eq]
-      omega
-    rw [h4, hpow, Nat.mul_mod_mul_left]
-  have hdisj : ((prev.ushiftRight 16).ushiftRight 14).toNat &&& (cur <<< 2).toNat = 0 := by
-    rw [ha, hb]
-    have hlt4 : prev.toNat / 2 ^ 30 < 2 ^ 2 := by omega
-    have hmul4 : 4 * (cur.toNat % 2 ^ 30) = (cur.toNat % 2 ^ 30) <<< 2 := by
-      rw [Nat.shiftLeft_eq]
-      omega
-    rw [hmul4]
+    simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+    rw [show cur.toNat * 2 ^ 2 = 4 * cur.toNat by omega, show 2 ^ 32 = 4 * 2 ^ 30 by decide,
+      Nat.mul_mod_mul_left]
+  have hand : (((prev.ushiftRight 16).ushiftRight 14) &&& (cur <<< 2)) = 0#32 := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_and, ha, hb, show (0#32 : BitVec 32).toNat = 0 by decide,
+      show 4 * (cur.toNat % 2 ^ 30) = (cur.toNat % 2 ^ 30) <<< 2 by rw [Nat.shiftLeft_eq]; omega]
     apply Nat.eq_of_testBit_eq
     intro k
     simp only [Nat.testBit_and, Nat.zero_testBit, Nat.testBit_shiftLeft]
     by_cases hk : k < 2
     · simp [show ¬ (2 ≤ k) by omega]
-    · have hz : (prev.toNat / 2 ^ 30).testBit k = false :=
-        Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le hlt4 (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 2 ≤ k)))
-      simp [hz]
-  have hand : (((prev.ushiftRight 16).ushiftRight 14) &&& (cur <<< 2)) = 0#32 := by
-    apply BitVec.eq_of_toNat_eq
-    simpa [BitVec.toNat_and] using hdisj
-  have hor := BitVec.add_eq_or_of_and_eq_zero _ _ hand
-  rw [← hor, BitVec.toNat_add, ha, hb, Nat.mod_eq_of_lt (by omega)]
+    · have : (prev.toNat / 2 ^ 30).testBit k = false :=
+        Nat.testBit_lt_two_pow <| Nat.lt_of_lt_of_le (by omega : prev.toNat / 2 ^ 30 < 2 ^ 2)
+          (Nat.pow_le_pow_right (by decide) (by omega))
+      simp [this]
+  rw [← BitVec.add_eq_or_of_and_eq_zero _ _ hand, BitVec.toNat_add, ha, hb,
+    Nat.mod_eq_of_lt (by omega)]
 
 private theorem fg_shift_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
     {dst rem : Nat} {prev cur : BitVec 32}
@@ -280,11 +283,7 @@ private theorem fg_shift_step_ct {regs : RegFile 32} {st : Fin 65 → BitVec 32}
         Int64.ofNat (if decide (rem ≠ 0) then 0xa16 else 0xa50)⟩
       [.fetch 0xa4c#32 4, .branch (decide (rem ≠ 0))] :=
     ctReach_cast hbr rfl (by cases decide (rem ≠ 0) <;> rfl) rfl
-  have hbrP : checkLeakValidPure [.fetch 0xa4c#32 4, .branch (decide (rem ≠ 0))] = true :=
-    checkLeakValidPure_of_fetch_mem hp.2.2.2.2.1 (by
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> first | decide | trivial)
+  have hbrP := pure_ctrl_ok hp.2.2.2.2.1 4 (ev := .branch (decide (rem ≠ 0))) trivial
   have hwEq : w = ((prev.ushiftRight 16).ushiftRight 14) ||| (cur <<< 2) := by
     rw [← hw, ← hs0, ← hs1]
   rw [hwEq] at hctB hbr'
@@ -358,19 +357,11 @@ private theorem fg_mid_loop_ct (cnt : Nat) {regs : RegFile 32} {st0 st : Fin 65 
       (ct_step_branch (d := ⟨regs, mkXyzzKgMem st, {}⟩) (tgt := 0xa20) (taken := false)
         (by decide) (by decide) (by decide) hfd16 (Or.inl ⟨.x6, .x0, 10, rfl, hbeqF, by decide⟩))
       rfl rfl rfl
-    have hBrP : checkLeakValidPure [.fetch 0xa16#32 4, .branch false] = true :=
-      checkLeakValidPure_of_fetch_mem hp1.2.2.2.1 (by
-        intro e he
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl <;> first | decide | trivial)
+    have hBrP := pure_ctrl_ok hp1.2.2.2.1 4 (ev := .branch false) trivial
     have hfd1a := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc1.2.2.2.2.1).1
     have hctJ1 := ct_step_jal (d := ⟨regs, mkXyzzKgMem st, {}⟩) (tgt := 0x9d6)
       (by decide) (by decide) (by decide) hfd1a (by decide)
-    have hJ1P : checkLeakValidPure [.fetch 0xa1a#32 4, .jump] = true :=
-      checkLeakValidPure_of_fetch_mem hp1.2.2.2.2.1 (by
-        intro e he
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl <;> first | decide | trivial)
+    have hJ1P := pure_ctrl_ok hp1.2.2.2.2.1 4 (ev := .jump) trivial
     obtain ⟨r1, LM, hM_eq, hM_clo, hM_chi, hM_11, hM_12, hM_pres, hLMp, hLMpcs, hctM⟩ :=
       sgMacStep_ct (regs := regs.set .x26 (BitVec.ofNat 32 0xa1e)) (st := st)
         (sF := 22 + idx) (sG := 13 + idx) (retPc := 0xa1e)
@@ -392,11 +383,7 @@ private theorem fg_mid_loop_ct (cnt : Nat) {regs : RegFile 32} {st0 st : Fin 65 
         (ct_step_jal (d := ⟨r1, mkXyzzKgMem st, {}⟩) (tgt := 0xa38)
           (by decide) (by decide) (by decide) hfd1e (by decide))
         rfl (by simp [RegFile.set_x0]) rfl
-    have hJ2P : checkLeakValidPure [.fetch 0xa1e#32 2, .jump] = true :=
-      checkLeakValidPure_of_fetch_mem hp1.2.2.2.2.2 (by
-        intro e he
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl <;> first | decide | trivial)
+    have hJ2P := pure_ctrl_ok hp1.2.2.2.2.2 2 (ev := .jump) trivial
     have hdstSlot : dst + idx - 1 < 65 := by omega
     obtain ⟨r2, LS, hS_6, hS_7, hS_10, hS_pres, hLSp, hLSpcs, hctS⟩ :=
       fg_shift_step_ct (regs := r1) (st := st) (dst := dst + idx - 1) (rem := k + 1)
@@ -635,11 +622,7 @@ theorem sgUpdateFg_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   have hfd0e := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc1.2.1).1
   have hctJ0 := ct_step_jal (d := ⟨r0, mkXyzzKgMem st, {}⟩) (tgt := 0x9d6)
     (by decide) (by decide) (by decide) hfd0e (by decide)
-  have hJ0P : checkLeakValidPure [.fetch 0xa0e#32 4, .jump] = true :=
-    checkLeakValidPure_of_fetch_mem hp1.2.1 (by
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> first | decide | trivial)
+  have hJ0P := pure_ctrl_ok hp1.2.1 4 (ev := .jump) trivial
   obtain ⟨r1, LM0, hM0_eq, hM0_clo, hM0_chi, hM0_11, hM0_12, hM0_pres, hLM0p, hLM0pcs, hctM0⟩ :=
     sgMacStep_ct (regs := r0.set .x26 (BitVec.ofNat 32 0xa12)) (st := st)
       (sF := 22) (sG := 13) (retPc := 0xa12) (by decide) (by decide) (by decide) (by decide)
@@ -698,18 +681,17 @@ theorem sgUpdateFg_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     (ct_step_branch (d := ⟨r3, mkXyzzKgMem stM, {}⟩) (tgt := 0xa20) (taken := true)
       (by decide) (by decide) (by decide) hfd16 (Or.inl ⟨.x6, .x0, 10, rfl, hbeqT, by decide⟩))
     rfl rfl rfl
-  have hBrTP : checkLeakValidPure [.fetch 0xa16#32 4, .branch true] = true :=
-    checkLeakValidPure_of_fetch_mem hp1.2.2.2.1 (by
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> first | decide | trivial)
+  have hBrTP := pure_ctrl_ok hp1.2.2.2.1 4 (ev := .branch true) trivial
   -- Signed top limb load + `mul`/`mulh` (`0xa20..0xa34`)
   have h3_11' : r3.get .x11 = sgSlotAddr (22 + n) := by
-    rw [h3_11]; exact congrArg sgSlotAddr (by omega)
+    rw [h3_11]
+    exact congrArg sgSlotAddr (by omega)
   have h3_12' : r3.get .x12 = sgSlotAddr (13 + n) := by
-    rw [h3_12]; exact congrArg sgSlotAddr (by omega)
+    rw [h3_12]
+    exact congrArg sgSlotAddr (by omega)
   have h3_10' : r3.get .x10 = sgSlotAddr (dst + n - 1) := by
-    rw [h3_10]; exact congrArg sgSlotAddr (by omega)
+    rw [h3_10]
+    exact congrArg sgSlotAddr (by omega)
   have h3_8 : r3.get .x8 = u := by
     rw [h3_pres .x8 (by simp), hp2_r .x8 (by decide) (by decide), hM0_pres .x8 (by simp),
       RegFile.get_set_of_ne _ (by decide), hp0 .x8 (by decide) (by decide) (by decide), h8]
@@ -757,11 +739,7 @@ theorem sgUpdateFg_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   have hfd34 := (fetchDecode_of_halfSpecs_head (by decide) (by decide) hc2.2.1).1
   have hctJ34 := ct_step_jal (d := ⟨r4, mkXyzzKgMem stM, {}⟩) (tgt := 0x9ea)
     (by decide) (by decide) (by decide) hfd34 (by decide)
-  have hJ34P : checkLeakValidPure [.fetch 0xa34#32 4, .jump] = true :=
-    checkLeakValidPure_of_fetch_mem hp2.2.1 (by
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> first | decide | trivial)
+  have hJ34P := pure_ctrl_ok hp2.2.1 4 (ev := .jump) trivial
   obtain ⟨r5, LAcc, h5_15, h5_5, _, _, hp5, hLAccp, hLAccpcs, hctAcc⟩ :=
     sgMacAcc_ct (regs := r4.set .x26 (BitVec.ofNat 32 0xa38)) (st := stM)
       (sF := 22 + n) (sG := 13 + n) (retPc := 0xa38) (by decide) (by decide)
@@ -813,7 +791,8 @@ theorem sgUpdateFg_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   -- Epilogue (`0xa50..0xa5e`): write top word `dst + n`, then `ret` (`0xa5e`)
   have hdstN : dst + n < 65 := by omega
   have h6_10' : r6.get .x10 = sgSlotAddr (dst + n) := by
-    rw [h6_10]; exact congrArg sgSlotAddr (by omega)
+    rw [h6_10]
+    exact congrArg sgSlotAddr (by omega)
   have h6_5 : r6.get .x5 = r5.get .x5 := hp6 .x5 (by simp)
   have haN : sgSlotAddr (dst + n) + 0#32 = sgSlotAddr (dst + n) := BitVec.add_zero _
   have hbN := sgSlotAddr_bounds hdstN
@@ -822,7 +801,9 @@ theorem sgUpdateFg_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   obtain ⟨wTop, hwTop⟩ : ∃ w, e0 ||| e1 = w := ⟨_, rfl⟩
   let st1 := stackSet stA ⟨dst + n, hdstN⟩ wTop
   have hupdN : ∀ h, stackSet stA ⟨((sgSlotAddr (dst + n)).toNat - 0x0efc) / 4, h⟩ wTop = st1 :=
-    fun h => by dsimp only [st1]; rw [sgSlotAddr_fin hdstN h]
+    fun h => by
+      dsimp only [st1]
+      rw [sgSlotAddr_fin hdstN h]
   have hrunEp : ∃ r7 L7, execPureBlock r6 stA 0xa50 sgFgEpilSpecs = some (r7, st1, L7) ∧
       r7.get .x15 = wTop ∧
       (∀ r : Reg, r ≠ .x15 → r ≠ .x13 → r7.get r = r6.get r) := by
@@ -854,11 +835,7 @@ theorem sgUpdateFg_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (by simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : raPc < 2 ^ 32)]; exact hraEv)
       hfd5e hra7)
     rfl (by rw [int64_ofBitVec_zeroExtend_ofNat (by omega)]) rfl
-  have hRetP : checkLeakValidPure [.fetch 0xa5e#32 2, .jalr (BitVec.ofNat 32 raPc)] = true :=
-    checkLeakValidPure_of_fetch_mem hp2.2.2.2.2.2.2 (by
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> first | decide | trivial)
+  have hRetP := pure_ctrl_ok hp2.2.2.2.2.2.2 2 (ev := .jalr (BitVec.ofNat 32 raPc)) trivial
   have hctAll :=
     ((((((((((hct0.trans hctJ0).trans hctM0).trans hct2).trans hctMid).trans hctBrT).trans
       hct4).trans hctJ34).trans hctAcc).trans hctSh').trans hct7).trans hctRet
@@ -910,9 +887,15 @@ theorem sgUpdateFg_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         · rw [List.getElem_append_left (by rw [stackSlice_length]; exact hlt),
             stackSlice_getElem _ _ _ _ hlt]
           have hne1 : (⟨dst + i, by omega⟩ : Fin 65) ≠ ⟨dst + n, hdstN⟩ :=
-            fun h => by have := congrArg Fin.val h; dsimp only at this; omega
+            fun h => by
+              have := congrArg Fin.val h
+              dsimp only at this
+              omega
           have hne2 : (⟨dst + i, by omega⟩ : Fin 65) ≠ ⟨dst + n - 1, hdstNm1⟩ :=
-            fun h => by have := congrArg Fin.val h; dsimp only at this; omega
+            fun h => by
+              have := congrArg Fin.val h
+              dsimp only at this
+              omega
           dsimp only [st1, stA]
           rw [stackSet_ne _ hne1, stackSet_ne _ hne2]
         · have hiEq : i = n - 1 := by omega
@@ -920,7 +903,10 @@ theorem sgUpdateFg_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
           rw [List.getElem_append_right (by rw [stackSlice_length]; omega)]
           simp only [stackSlice_length, Nat.sub_self, List.getElem_cons_zero]
           have hne1 : (⟨dst + (n - 1), by omega⟩ : Fin 65) ≠ ⟨dst + n, hdstN⟩ :=
-            fun h => by have := congrArg Fin.val h; dsimp only at this; omega
+            fun h => by
+              have := congrArg Fin.val h
+              dsimp only at this
+              omega
           dsimp only [st1, stA]
           rw [stackSet_ne _ hne1]
           have hfin : (⟨dst + (n - 1), by omega⟩ : Fin 65) = ⟨dst + n - 1, hdstNm1⟩ :=

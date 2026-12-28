@@ -59,10 +59,12 @@ private theorem toFpD_R_mul_RInv : toFpD p256R * toFpD p256RInv = 1 := by
   apply Fin.ext
   have h1 : (p256R * p256RInv) % p256 = 1 := p256R_mul_RInv
   have h2 : (1 : Fin p256).val = 1 := by decide
-  rw [h2]; simpa [toFpD, Fin.val_mul, Nat.mul_mod] using h1
+  rw [h2]
+  simpa [toFpD, Fin.val_mul, Nat.mul_mod] using h1
 
 private theorem toFpD_fpMul (a b : Nat) : toFpD (fpMul a b) = toFpD a * toFpD b := by
-  apply Fin.ext; simp [toFpD, fpMul, Fin.val_mul, Nat.mul_mod]
+  apply Fin.ext
+  simp [toFpD, fpMul, Fin.val_mul, Nat.mul_mod]
 
 private theorem toFpD_fpSqr (a : Nat) : toFpD (fpSqr a) = toFpD a * toFpD a :=
   toFpD_fpMul a a
@@ -84,70 +86,15 @@ theorem mmadd_seq_eq_xyzzToMont (x1 y1 x2 y2 : Nat) :
     let y3 := fpSub t1' yTmp
     (⟨x3, y3, zz, zzz⟩ : XyzzPt) = xyzzToMont (xyzzMmadd x1 y1 x2 y2) := by
   dsimp only
-  have hRI := toFpD_R_mul_RInv
-  have hlt : ∀ u v, fpSub u v < p256 := fun u v => Nat.mod_lt _ p256_pos'
-  have hltM : ∀ u v, montMul u v < p256 := fun u v => Nat.mod_lt _ p256_pos'
-  have hltS : ∀ u, montSqr u < p256 := fun u => Nat.mod_lt _ p256_pos'
-  have hltTM : ∀ u, toMont u < p256 := fun u => Nat.mod_lt _ p256_pos'
-  have hH : toFpD (fpSub (toMont x2) (toMont x1)) = toFpD (fpSub x2 x1) * toFpD p256R := by
-    rw [toFpD_sub, toFpD_toMont, toFpD_toMont, toFpD_sub]; grobner
-  have hR : toFpD (fpSub (toMont y2) (toMont y1)) = toFpD (fpSub y2 y1) * toFpD p256R := by
-    rw [toFpD_sub, toFpD_toMont, toFpD_toMont, toFpD_sub]; grobner
-  have hZZ : toFpD (montSqr (fpSub (toMont x2) (toMont x1))) =
-      toFpD (fpSqr (fpSub x2 x1)) * toFpD p256R := by
-    rw [toFpD_montSqr, hH, toFpD_fpSqr]; grobner
-  have hZZZ : toFpD (montMul (fpSub (toMont x2) (toMont x1))
-        (montSqr (fpSub (toMont x2) (toMont x1)))) =
-      toFpD (fpMul (fpSub x2 x1) (fpSqr (fpSub x2 x1))) * toFpD p256R := by
-    rw [toFpD_montMul, hH, hZZ, toFpD_fpMul]; grobner
-  have hQ : toFpD (montMul (montSqr (fpSub (toMont x2) (toMont x1))) (toMont x1)) =
-      toFpD (fpMul x1 (fpSqr (fpSub x2 x1))) * toFpD p256R := by
-    rw [toFpD_montMul, hZZ, toFpD_toMont, toFpD_fpMul]; grobner
-  have hX3 : toFpD (fpSub (fpSub (fpSub (montSqr (fpSub (toMont y2) (toMont y1)))
-        (montMul (fpSub (toMont x2) (toMont x1)) (montSqr (fpSub (toMont x2) (toMont x1)))))
-        (montMul (montSqr (fpSub (toMont x2) (toMont x1))) (toMont x1)))
-        (montMul (montSqr (fpSub (toMont x2) (toMont x1))) (toMont x1))) =
-      toFpD (fpSub (fpSub (fpSqr (fpSub y2 y1)) (fpMul (fpSub x2 x1) (fpSqr (fpSub x2 x1))))
-        (fpAdd (fpMul x1 (fpSqr (fpSub x2 x1))) (fpMul x1 (fpSqr (fpSub x2 x1))))) *
-        toFpD p256R := by
-    simp only [toFpD_sub, toFpD_montSqr, toFpD_add, toFpD_fpSqr, hR, hZZZ, hQ]
-    grobner
-  have hY3 : toFpD (fpSub
-        (montMul (fpSub (toMont y2) (toMont y1))
-          (fpSub (montMul (montSqr (fpSub (toMont x2) (toMont x1))) (toMont x1))
-            (fpSub (fpSub (fpSub (montSqr (fpSub (toMont y2) (toMont y1)))
-              (montMul (fpSub (toMont x2) (toMont x1)) (montSqr (fpSub (toMont x2) (toMont x1)))))
-              (montMul (montSqr (fpSub (toMont x2) (toMont x1))) (toMont x1)))
-              (montMul (montSqr (fpSub (toMont x2) (toMont x1))) (toMont x1)))))
-        (montMul (montMul (fpSub (toMont x2) (toMont x1)) (montSqr (fpSub (toMont x2) (toMont x1))))
-          (toMont y1))) =
-      toFpD (fpSub
-        (fpMul (fpSub y2 y1) (fpSub (fpMul x1 (fpSqr (fpSub x2 x1)))
-          (fpSub (fpSub (fpSqr (fpSub y2 y1)) (fpMul (fpSub x2 x1) (fpSqr (fpSub x2 x1))))
-            (fpAdd (fpMul x1 (fpSqr (fpSub x2 x1))) (fpMul x1 (fpSqr (fpSub x2 x1)))))))
-        (fpMul y1 (fpMul (fpSub x2 x1) (fpSqr (fpSub x2 x1))))) * toFpD p256R := by
-    have hT2X : toFpD (fpSub (montMul (montSqr (fpSub (toMont x2) (toMont x1))) (toMont x1))
-          (fpSub (fpSub (fpSub (montSqr (fpSub (toMont y2) (toMont y1)))
-            (montMul (fpSub (toMont x2) (toMont x1)) (montSqr (fpSub (toMont x2) (toMont x1)))))
-            (montMul (montSqr (fpSub (toMont x2) (toMont x1))) (toMont x1)))
-            (montMul (montSqr (fpSub (toMont x2) (toMont x1))) (toMont x1)))) =
-        toFpD (fpSub (fpMul x1 (fpSqr (fpSub x2 x1)))
-          (fpSub (fpSub (fpSqr (fpSub y2 y1)) (fpMul (fpSub x2 x1) (fpSqr (fpSub x2 x1))))
-            (fpAdd (fpMul x1 (fpSqr (fpSub x2 x1))) (fpMul x1 (fpSqr (fpSub x2 x1)))))) *
-          toFpD p256R := by
-      rw [toFpD_sub, hQ, hX3]
-      conv => rhs; rw [toFpD_sub]
-      grobner
-    rw [toFpD_sub, toFpD_montMul, toFpD_montMul, hR, hT2X, hZZZ, toFpD_toMont]
-    conv => rhs; rw [toFpD_sub, toFpD_fpMul, toFpD_fpMul]
-    grobner
+  have _ := toFpD_R_mul_RInv
   unfold xyzzToMont xyzzMmadd
   dsimp only
-  rw [XyzzPt.mk.injEq]
-  refine ⟨eq_of_toFpD_eq (hlt _ _) (hltTM _) (by rw [hX3, toFpD_toMont]),
-    eq_of_toFpD_eq (hlt _ _) (hltTM _) (by rw [hY3, toFpD_toMont]),
-    eq_of_toFpD_eq (hltS _) (hltTM _) (by rw [hZZ, toFpD_toMont]),
-    eq_of_toFpD_eq (hltM _ _) (hltTM _) (by rw [hZZZ, toFpD_toMont])⟩
+  refine (XyzzPt.mk.injEq ..).mpr ⟨?_, ?_, ?_, ?_⟩ <;>
+    exact eq_of_toFpD_eq (Nat.mod_lt _ p256_pos') (Nat.mod_lt _ p256_pos')
+      (by
+        simp only [toFpD_add, toFpD_sub, toFpD_montMul, toFpD_montSqr, toFpD_toMont,
+          toFpD_fpMul, toFpD_fpSqr]
+        grobner)
 
 /-! ## 2. Instruction Specs, Static Checks & PC Traces (`0x78a..0x808`) -/
 
@@ -242,7 +189,8 @@ private theorem mm_pcs_pure_2 :
       0x7fc, 0x800, 0x802, 0x804, 0x806] = true := by decide +kernel
 
 theorem checkHalfSpecs_nil (pc : Nat) : checkHalfSpecs pc [] = true := by
-  unfold checkHalfSpecs; cases p256_1core_xyzz_kg.textHalfwords.drop (pc / 2) <;> rfl
+  unfold checkHalfSpecs
+  cases p256_1core_xyzz_kg.textHalfwords.drop (pc / 2) <;> rfl
 
 theorem xyzz_exec_cast {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
     {n n' : Nat} {ops : List BioIoOp} {pcs pcs' : List (BitVec 32)}
@@ -305,6 +253,67 @@ theorem p1MmaddPcs_length : p1MmaddPcs.length = 5416 := by
 
 /-! ## 3. Step-0 `xyzz_mmadd` Part 1 (`0x78a..0x7cc`) & Part 2 (`0x7cc..0x808`) -/
 
+private noncomputable def tblXSrc (isHi : Bool) (idx : Fin 8) : MemSrc :=
+  .rodata (tbl2x4WordOff isHi idx) (by
+    unfold tbl2x4WordOff; have := idx.isLt
+    cases isHi <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega)
+
+private noncomputable def tblYSrc (isHi : Bool) (idx : Fin 8) : MemSrc :=
+  .rodata (tbl2x4WordOff isHi idx + 8) (by
+    unfold tbl2x4WordOff; have := idx.isLt
+    cases isHi <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega)
+
+private theorem tblX_add32 (isHi : Bool) (idx : Fin 8) :
+    (tblXSrc isHi idx).baseAddr + 32#32 = (tblYSrc isHi idx).baseAddr := by
+  simp only [tblXSrc, tblYSrc, MemSrc.baseAddr]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+  unfold tbl2x4WordOff
+  have := idx.isLt
+  cases isHi <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
+
+private theorem evalStack8_mod_eq (st : Fin 65 → BitVec 32) (s : Nat) (h : s + 8 ≤ 65) :
+    evalStack8 st s h % p256 = slotMod st s h := rfl
+
+local macro "mm_pre" pre:ident : tactic =>
+  `(tactic| (
+    simp only [$pre:ident, execPureBlock, execPureOp, RegFile.get_set_same,
+      RegFile.get_set_of_ne, RegFile.get_x0, BitVec.zero_add, ne_eq, reduceCtorEq,
+      not_false_eq_true, *]
+    exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, RegFile.get_set_same, MemSrc.baseAddr, *]⟩))
+
+local macro "mm_sub" dst:term "," s1:term "," s2:term "," pc0:term "," jal:term "," imm:term ","
+    k:ident "," j:ident "," hp:ident "," rel:ident "," pre:ident "," f0:ident ","
+    f2:ident : term =>
+  `(xyzz_call_feSub (dst := $dst) (s1 := .stack $s1 (by decide)) (s2 := .stack $s2 (by decide))
+      (pc0 := $pc0) (pcJal := $jal) (imm := $imm) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) $k (pure_sublist $hp (by decide)) $j (pure_sublist $hp (by decide))
+      (by decide) $rel (by mm_pre $pre) $f0 $f2)
+
+local macro "mm_sqr" dst:term "," src:term "," pc0:term "," jal:term "," imm:term ","
+    k:ident "," j:ident "," hp:ident "," rel:ident "," pre:ident "," f0:ident ","
+    f2:ident : term =>
+  `(xyzz_call_feSqr (dst := $dst) (src := $src) (pc0 := $pc0) (pcJal := $jal) (imm := $imm)
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      $k (pure_sublist $hp (by decide)) $j (pure_sublist $hp (by decide))
+      (by decide) $rel (by mm_pre $pre) $f0 $f2)
+
+local macro "mm_mulip" dst:term "," s2:term "," pc0:term "," jal:term "," imm:term ","
+    k:ident "," j:ident "," hp:ident "," rel:ident "," pre:ident "," f0:ident ","
+    f2:ident : term =>
+  `(xyzz_call_feMulIp (dst := $dst) (s2 := .stack $s2 (by decide)) (pc0 := $pc0) (pcJal := $jal)
+      (imm := $imm) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+      $k (pure_sublist $hp (by decide)) $j (pure_sublist $hp (by decide))
+      (by decide) $rel (by mm_pre $pre) $f0 $f2)
+
+local macro "mm_mul" dst:term "," s1:term "," s2:term "," pc0:term "," jal:term "," imm:term ","
+    k:ident "," j:ident "," hp:ident "," rel:ident "," pre:ident "," f0:ident ","
+    f2:ident : term =>
+  `(xyzz_call_feMul (dst := $dst) (src1 := $s1) (s2 := .stack $s2 (by decide)) (pc0 := $pc0)
+      (pcJal := $jal) (imm := $imm) (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) $k (pure_sublist $hp (by decide)) $j (pure_sublist $hp (by decide))
+      (by decide) $rel (by mm_pre $pre) $f0 $f2)
+
 private theorem mmadd_part1a {c₀ : BioCoreState} {sh₀ : BioSharedState}
     {regs : RegFile 32} {st : Fin 65 → BitVec 32}
     (hrel₀ : XyzzRel c₀ sh₀ regs st 0x78a)
@@ -317,14 +326,10 @@ private theorem mmadd_part1a {c₀ : BioCoreState} {sh₀ : BioSharedState}
     let idx1 := combColIdx (combColBits B true 31)
     let idx2 := combColIdx (combColBits B false 31)
     let neg2 := combColNeg (combColBits B false 31)
-    let sX1 : MemSrc := .rodata (tbl2x4WordOff true idx1) (by
-      unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
-    let sY1 : MemSrc := .rodata (tbl2x4WordOff true idx1 + 8) (by
-      unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
-    let sX2 : MemSrc := .rodata (tbl2x4WordOff false idx2) (by
-      unfold tbl2x4WordOff; have := idx2.isLt; simp only [Bool.false_eq_true, ↓reduceIte]; omega)
-    let sY2 : MemSrc := .rodata (tbl2x4WordOff false idx2 + 8) (by
-      unfold tbl2x4WordOff; have := idx2.isLt; simp only [Bool.false_eq_true, ↓reduceIte]; omega)
+    let sX1 := tblXSrc true idx1
+    let sY1 := tblYSrc true idx1
+    let sX2 := tblXSrc false idx2
+    let sY2 := tblYSrc false idx2
     ∃ c₁ sh₁ regs₁ ops,
       (∀ clks : List (BitVec 30), clks.length = mmaddPart1aPcs.length →
         XyzzExec c₀ sh₀ clks c₁ sh₁ ops mmaddPart1aPcs) ∧
@@ -338,106 +343,77 @@ private theorem mmadd_part1a {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (sh₁.fifos.get 2).entries = [] ∧
       sh₁.fifos.get 3 = sh₀.fifos.get 3 := by
   dsimp only
-  have hc1 := mm_checks_1; have hp1 := mm_pcs_pure_1
+  obtain ⟨k8a, j8c, k8e, k90, j92, k94, k96, k9c, k9e, ka0, ka4, ka6, ka8⟩ := mm_checks_1
+  have hp1 := mm_pcs_pure_1
   let B := evalStack8 st 57 (by decide)
   let idx1 := combColIdx (combColBits B true 31)
   let idx2 := combColIdx (combColBits B false 31)
   let neg2 := combColNeg (combColBits B false 31)
-  let sX1 : MemSrc := .rodata (tbl2x4WordOff true idx1) (by
-    unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
-  let sY1 : MemSrc := .rodata (tbl2x4WordOff true idx1 + 8) (by
-    unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
-  let sX2 : MemSrc := .rodata (tbl2x4WordOff false idx2) (by
-    unfold tbl2x4WordOff; have := idx2.isLt; simp only [Bool.false_eq_true, ↓reduceIte]; omega)
-  let sY2 : MemSrc := .rodata (tbl2x4WordOff false idx2 + 8) (by
-    unfold tbl2x4WordOff; have := idx2.isLt; simp only [Bool.false_eq_true, ↓reduceIte]; omega)
+  let sX1 := tblXSrc true idx1
+  let sY1 := tblYSrc true idx1
+  let sX2 := tblXSrc false idx2
+  let sY2 := tblYSrc false idx2
   have h32i : (32 : Int64).toBitVec.setWidth 32 = 32#32 := by decide
   obtain ⟨cA, shA, eA, relA, fA⟩ := xyzz_setup_and_jal (pc0 := 0x78a) (pcJal := 0x78c)
     (tgt := 0x8) (imm := -1924) (r1 := regs.set .x10 1#32)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    hc1.1 (pure_sublist hp1 (by decide)) hc1.2.1 (pure_sublist hp1 (by decide)) (by decide) hrel₀
-    [.fetch 0x78a#32 2]
-    (by simp [execPureBlock, execPureOp, RegFile.get_x0])
+    k8a (pure_sublist hp1 (by decide)) j8c (pure_sublist hp1 (by decide)) (by decide) hrel₀
+    [.fetch 0x78a#32 2] (by simp [execPureBlock, execPureOp, RegFile.get_x0])
   obtain ⟨cB, shB, rB, eB, relB, hB14, _, _, hBpres, fB⟩ :=
     getCol_exec (isHi := true) (j := 31) (raPc := 0x78e) (by decide) (by decide) (by decide)
-      relA (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hsp])
-      (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]; rfl)
+      relA (by simp [RegFile.get_set_of_ne, hsp])
+      (by simp [RegFile.get_set_of_ne, RegFile.get_set_same])
       (by simp [RegFile.get_set_same]) hj
   have hB14' : rB.get .x14 = sX1.baseAddr := hB14
-  obtain ⟨cC, shC, eC, relC, hf1C, hoC⟩ := xyzz_fifoPush_ex (fid := 1) hc1.2.2.1 (by decide)
-    (by decide) relB (by simp [fB, fA, hf1, bioFifoDepth])
+  obtain ⟨cC, shC, eC, relC, hf1C, hoC⟩ :=
+    xyzz_fifoPush_ex (fid := 1) k8e (by decide) (by decide) relB
+      (by simp [fB, fA, hf1, bioFifoDepth])
   obtain ⟨cD, shD, eD, relD, fD⟩ := xyzz_setup_and_jal (pc0 := 0x790) (pcJal := 0x792)
     (tgt := 0x8) (imm := -1930) (r1 := rB.set .x10 0#32)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    hc1.2.2.2.1 (pure_sublist hp1 (by decide)) hc1.2.2.2.2.1 (pure_sublist hp1 (by decide))
-    (by decide) relC [.fetch 0x790#32 2]
-    (by simp [execPureBlock, execPureOp, RegFile.get_x0])
+    k90 (pure_sublist hp1 (by decide)) j92 (pure_sublist hp1 (by decide))
+    (by decide) relC [.fetch 0x790#32 2] (by simp [execPureBlock, execPureOp, RegFile.get_x0])
+  have hBsp : rB.get .x2 = 0x0efc#32 := by
+    rw [hBpres .x2 (by simp)]
+    simp [RegFile.get_set_of_ne, hsp]
   obtain ⟨cE, shE, rE, eE, relE, hE14, hE15, _, hEpres, fE⟩ :=
     getCol_exec (isHi := false) (j := 31) (raPc := 0x794) (by decide) (by decide) (by decide)
-      relD
-      (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        hBpres .x2 (by simp), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), hsp])
-      (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]; rfl)
+      relD (by simp [RegFile.get_set_of_ne, hBsp])
+      (by simp [RegFile.get_set_of_ne, RegFile.get_set_same])
       (by simp [RegFile.get_set_same]) hj
   have hE14' : rE.get .x14 = sX2.baseAddr := hE14
   have hEsp : rE.get .x2 = 0x0efc#32 := by
-    rw [hEpres .x2 (by simp), RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_of_ne _ (by decide), hBpres .x2 (by simp),
-      RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hsp]
-  have hf1E : (shE.fifos.get 1).entries = [sX1.baseAddr] := by
-    rw [fE, fD, hf1C, fB, fA, hf1, hB14']; rfl
-  obtain ⟨cF, shF, eF, relF, hf1F, hoF⟩ := xyzz_fifoPop_ex (fid := 1) hc1.2.2.2.2.2.1
-    (by decide) (by decide) (by decide) relE hf1E
-  have hadd32_2 : sX2.baseAddr + 32#32 = sY2.baseAddr := by
-    simp only [sX2, sY2, MemSrc.baseAddr]; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; unfold tbl2x4WordOff; have := idx2.isLt; omega
-  have hadd32_1 : sX1.baseAddr + 32#32 = sY1.baseAddr := by
-    simp only [sX1, sY1, MemSrc.baseAddr]; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; unfold tbl2x4WordOff; have := idx1.isLt; omega
+    rw [hEpres .x2 (by simp)]
+    simp [RegFile.get_set_of_ne, hBsp]
+  obtain ⟨cF, shF, eF, relF, hf1F, hoF⟩ := xyzz_fifoPop_ex (fid := 1) k94
+    (by decide) (by decide) (by decide) relE (by rw [fE, fD, hf1C, fB, fA, hf1, hB14']; rfl)
   let rF := rE.set .x12 sX1.baseAddr
   have hx96 : execPureBlock rF st 0x796
       [(2, ⟨.ADD .x11 .x0 .x14⟩), (4, ⟨.ADDI .x13 .x14 (.int64 32)⟩)] =
       some ((rF.set .x11 sX2.baseAddr).set .x13 sY2.baseAddr, st,
         [.fetch 0x796#32 2, .fetch 0x798#32 4]) := by
     simp only [execPureBlock, execPureOp, RegFile.get_x0, BitVec.zero_add,
-      RegFile.get_set_of_ne, rF, hE14', h32i, hadd32_2, ne_eq, reduceCtorEq, not_false_eq_true,
-      List.append_nil, List.cons_append, List.nil_append]
+      RegFile.get_set_of_ne, rF, hE14', h32i, tblX_add32, ne_eq, reduceCtorEq, not_false_eq_true,
+      List.append_nil, List.cons_append, List.nil_append, sX2, sY2]
   obtain ⟨cG, shG, eG, relG, fG⟩ := xyzz_exec_pureBlock (pcEnd := 0x79c) relF
-    (by decide) (by decide) (by decide) (by decide) hc1.2.2.2.2.2.2.1
-    (pure_sublist hp1 (by decide)) hx96
-  obtain ⟨cH, shH, eH, relH, hf1H, hoH⟩ := xyzz_fifoPush_ex (fid := 1) hc1.2.2.2.2.2.2.2.1
-    (by decide) (by decide) relG (by simp [fG, hf1F, bioFifoDepth])
-  obtain ⟨cI, shI, eI, relI, hf1I, hoI⟩ := xyzz_fifoPush_ex (fid := 1) hc1.2.2.2.2.2.2.2.2.1
+    (by decide) (by decide) (by decide) (by decide) k96 (pure_sublist hp1 (by decide)) hx96
+  obtain ⟨cH, shH, eH, relH, hf1H, hoH⟩ :=
+    xyzz_fifoPush_ex (fid := 1) k9c (by decide) (by decide) relG (by simp [fG, hf1F, bioFifoDepth])
+  obtain ⟨cI, shI, eI, relI, hf1I, hoI⟩ := xyzz_fifoPush_ex (fid := 1) k9e
     (by decide) (by decide) relH (by simp [hf1H, fG, hf1F, bioFifoDepth])
   let rG := (rF.set .x11 sX2.baseAddr).set .x13 sY2.baseAddr
   have hxA0 : execPureBlock rG st 0x7a0 [(4, ⟨.ADDI .x13 .x12 (.int64 32)⟩)] =
       some (rG.set .x13 sY1.baseAddr, st, [.fetch 0x7a0#32 4]) := by
     simp only [execPureBlock, execPureOp, rG, rF, RegFile.get_set_of_ne, RegFile.get_set_same,
-      h32i, hadd32_1, ne_eq, reduceCtorEq, not_false_eq_true, List.append_nil]
+      h32i, tblX_add32, ne_eq, reduceCtorEq, not_false_eq_true, List.append_nil, sX1, sY1]
   obtain ⟨cJ, shJ, eJ, relJ, fJ⟩ := xyzz_exec_pureBlock (pcEnd := 0x7a4) relI
-    (by decide) (by decide) (by decide) (by decide) hc1.2.2.2.2.2.2.2.2.2.1
-    (pure_sublist hp1 (by decide)) hxA0
-  obtain ⟨cK, shK, eK, relK, hf1K, hoK⟩ := xyzz_fifoPush_ex (fid := 1) hc1.2.2.2.2.2.2.2.2.2.2.1
+    (by decide) (by decide) (by decide) (by decide) ka0 (pure_sublist hp1 (by decide)) hxA0
+  obtain ⟨cK, shK, eK, relK, hf1K, hoK⟩ := xyzz_fifoPush_ex (fid := 1) ka4
     (by decide) (by decide) relJ (by simp [fJ, hf1I, hf1H, fG, hf1F, bioFifoDepth])
-  obtain ⟨cL, shL, eL, relL, hf1L, hoL⟩ := xyzz_fifoPush_ex (fid := 1) hc1.2.2.2.2.2.2.2.2.2.2.2.1
+  obtain ⟨cL, shL, eL, relL, hf1L, hoL⟩ := xyzz_fifoPush_ex (fid := 1) ka6
     (by decide) (by decide) relK (by simp [hf1K, fJ, hf1I, hf1H, fG, hf1F, bioFifoDepth])
-  obtain ⟨cM, shM, eM, relM, hf1M, hoM⟩ := xyzz_fifoPush_ex (fid := 1) hc1.2.2.2.2.2.2.2.2.2.2.2.2
+  obtain ⟨cM, shM, eM, relM, hf1M, hoM⟩ := xyzz_fifoPush_ex (fid := 1) ka8
     (by decide) (by decide) relL (by simp [hf1L, hf1K, fJ, hf1I, hf1H, fG, hf1F, bioFifoDepth])
-  have hf1M' : (shM.fifos.get 1).entries =
-      [sY2.baseAddr, (if neg2 then 1#32 else 0#32), sY1.baseAddr, sX1.baseAddr, sY1.baseAddr] := by
-    rw [hf1M, hf1L, hf1K, fJ, hf1I, hf1H, fG, hf1F]
-    simp only [rG, rF, RegFile.get_set_same, RegFile.get_set_of_ne, hE15, neg2, B, ne_eq,
-      reduceCtorEq, not_false_eq_true, List.nil_append, List.cons_append]
-  have hf0M : (shM.fifos.get 0).entries = [] := by
-    rw [hoM 0 (by decide), hoL 0 (by decide), hoK 0 (by decide), fJ, hoI 0 (by decide),
-      hoH 0 (by decide), fG, hoF 0 (by decide), fE, fD, hoC 0 (by decide), fB, fA, hf0]
-  have hf2M : (shM.fifos.get 2).entries = [] := by
-    rw [hoM 2 (by decide), hoL 2 (by decide), hoK 2 (by decide), fJ, hoI 2 (by decide),
-      hoH 2 (by decide), fG, hoF 2 (by decide), fE, fD, hoC 2 (by decide), fB, fA, hf2]
-  have hf3M : shM.fifos.get 3 = sh₀.fifos.get 3 := by
-    rw [hoM 3 (by decide), hoL 3 (by decide), hoK 3 (by decide), fJ, hoI 3 (by decide),
-      hoH 3 (by decide), fG, hoF 3 (by decide), fE, fD, hoC 3 (by decide), fB, fA]
   have eAll := xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec
     (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec
     (xyzz_seq_exec eA eB) (xyzz_one_exec eC)) eD) eE) (xyzz_one_exec eF)) eG)
@@ -446,37 +422,35 @@ private theorem mmadd_part1a {c₀ : BioCoreState} {sh₀ : BioSharedState}
   have hEx := xyzz_exec_cast eAll (n' := mmaddPart1aPcs.length) (pcs' := mmaddPart1aPcs)
     (by simp only [mmaddPart1aPcs_length, List.length_cons, List.length_nil])
     (by simp only [mmaddPart1aPcs, List.append_assoc, List.cons_append, List.nil_append,
-          blockPcs, List.map_cons, List.map_nil])
+      blockPcs, List.map_cons, List.map_nil])
   exact ⟨cM, shM, rG.set .x13 sY1.baseAddr, _, hEx, relM,
     by simp [rG, rF, RegFile.get_set_of_ne, hEsp],
     by simp only [rG, rF, RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
       not_false_eq_true]; rfl,
     by simp only [rG, rF, RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
       not_false_eq_true]; rfl,
-    hf0M, hf1M', hf2M, hf3M⟩
+    by rw [hoM 0 (by decide), hoL 0 (by decide), hoK 0 (by decide), fJ, hoI 0 (by decide),
+      hoH 0 (by decide), fG, hoF 0 (by decide), fE, fD, hoC 0 (by decide), fB, fA, hf0],
+    by
+      rw [hf1M, hf1L, hf1K, fJ, hf1I, hf1H, fG, hf1F]
+      simp only [rG, rF, RegFile.get_set_same, RegFile.get_set_of_ne, hE15, ne_eq,
+        reduceCtorEq, not_false_eq_true, List.nil_append, List.cons_append]; rfl,
+    by rw [hoM 2 (by decide), hoL 2 (by decide), hoK 2 (by decide), fJ, hoI 2 (by decide),
+      hoH 2 (by decide), fG, hoF 2 (by decide), fE, fD, hoC 2 (by decide), fB, fA, hf2],
+    by rw [hoM 3 (by decide), hoL 3 (by decide), hoK 3 (by decide), fJ, hoI 3 (by decide),
+      hoH 3 (by decide), fG, hoF 3 (by decide), fE, fD, hoC 3 (by decide), fB, fA]⟩
 
 private theorem mmadd_part1b {c₀ : BioCoreState} {sh₀ : BioSharedState}
     {regs : RegFile 32} {st : Fin 65 → BitVec 32}
     {idx1 idx2 : Fin 8} {neg2 : Bool}
     (hrel₀ : XyzzRel c₀ sh₀ regs st 0x7aa)
     (hsp : regs.get .x2 = 0x0efc#32)
-    (h11 : regs.get .x11 = (MemSrc.rodata (tbl2x4WordOff false idx2) (by
-      unfold tbl2x4WordOff; have :=
-        idx2.isLt; simp only [Bool.false_eq_true, ↓reduceIte]; omega)).baseAddr)
-    (h12 : regs.get .x12 = (MemSrc.rodata (tbl2x4WordOff true idx1) (by
-      unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)).baseAddr)
+    (h11 : regs.get .x11 = (tblXSrc false idx2).baseAddr)
+    (h12 : regs.get .x12 = (tblXSrc true idx1).baseAddr)
     (hf0 : (sh₀.fifos.get 0).entries = [])
     (hf1 : (sh₀.fifos.get 1).entries =
-      [(MemSrc.rodata (tbl2x4WordOff false idx2 + 8) (by
-          unfold tbl2x4WordOff; have :=
-            idx2.isLt; simp only [Bool.false_eq_true, ↓reduceIte]; omega)).baseAddr,
-       (if neg2 then 1#32 else 0#32),
-       (MemSrc.rodata (tbl2x4WordOff true idx1 + 8) (by
-          unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)).baseAddr,
-       (MemSrc.rodata (tbl2x4WordOff true idx1) (by
-          unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)).baseAddr,
-       (MemSrc.rodata (tbl2x4WordOff true idx1 + 8) (by
-          unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)).baseAddr])
+      [(tblYSrc false idx2).baseAddr, (if neg2 then 1#32 else 0#32),
+       (tblYSrc true idx1).baseAddr, (tblXSrc true idx1).baseAddr, (tblYSrc true idx1).baseAddr])
     (hf2 : (sh₀.fifos.get 2).entries = []) :
     let x1M := evalWords32 (tbl2x4XWords true idx1)
     let y1M := evalWords32 (tbl2x4YWords true idx1)
@@ -487,10 +461,6 @@ private theorem mmadd_part1b {c₀ : BioCoreState} {sh₀ : BioSharedState}
     let r := fpSub y2S y1M
     let hh := montSqr h
     let hhh := montMul h hh
-    let sX1 : MemSrc := .rodata (tbl2x4WordOff true idx1) (by
-      unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
-    let sY1 : MemSrc := .rodata (tbl2x4WordOff true idx1 + 8) (by
-      unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
     ∃ c₁ sh₁ regs₁ st₁ ops,
       (∀ clks : List (BitVec 30), clks.length = mmaddPart1bPcs.length →
         XyzzExec c₀ sh₀ clks c₁ sh₁ ops mmaddPart1bPcs) ∧
@@ -502,47 +472,44 @@ private theorem mmadd_part1b {c₀ : BioCoreState} {sh₀ : BioSharedState}
       slotMod st₁ 24 (by decide) = hhh ∧
       (∀ i : Fin 65, 56 ≤ i.val → st₁ i = st i) ∧
       (sh₁.fifos.get 0).entries = [] ∧
-      (sh₁.fifos.get 1).entries = [sX1.baseAddr, sY1.baseAddr] ∧
+      (sh₁.fifos.get 1).entries = [(tblXSrc true idx1).baseAddr, (tblYSrc true idx1).baseAddr] ∧
       (sh₁.fifos.get 2).entries = [] ∧
       sh₁.fifos.get 3 = sh₀.fifos.get 3 := by
   dsimp only
-  have hc2 := mm_checks_2; have hp1 := mm_pcs_pure_1
+  obtain ⟨k1, j1, kae, kb0, kb2, j2, k3, kba, j3, k4, j4, k5, j5⟩ := mm_checks_2
+  have hp1 := mm_pcs_pure_1
   have htbl1 := tbl2x4_entry_spec true idx1
   have htbl2 := tbl2x4_entry_spec false idx2
-  let sX1 : MemSrc := .rodata (tbl2x4WordOff true idx1) (by
-    unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
-  let sY1 : MemSrc := .rodata (tbl2x4WordOff true idx1 + 8) (by
-    unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
-  let sX2 : MemSrc := .rodata (tbl2x4WordOff false idx2) (by
-    unfold tbl2x4WordOff; have := idx2.isLt; simp only [Bool.false_eq_true, ↓reduceIte]; omega)
-  let sY2 : MemSrc := .rodata (tbl2x4WordOff false idx2 + 8) (by
-    unfold tbl2x4WordOff; have := idx2.isLt; simp only [Bool.false_eq_true, ↓reduceIte]; omega)
+  let sX1 := tblXSrc true idx1
+  let sY1 := tblYSrc true idx1
+  let sX2 := tblXSrc false idx2
+  let sY2 := tblYSrc false idx2
   have h80i : (0x80 : Int64).toBitVec.setWidth 32 = 0x80#32 := by decide
   obtain ⟨c1, sh1, r1, st1, e1, rel1, sp1, _, m1, d1, hi1, f0_1, f2_1, ho1⟩ :=
     xyzz_call_feSub (dst := 32) (s1 := sX2) (s2 := sX1) (pc0 := 0x7aa) (pcJal := 0x7ac)
       (imm := -496) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      hc2.1 (pure_sublist hp1 (by decide)) hc2.2.1 (pure_sublist hp1 (by decide)) (by decide) hrel₀
+      k1 (pure_sublist hp1 (by decide)) j1 (pure_sublist hp1 (by decide)) (by decide) hrel₀
       (by
         simp only [execPureBlock, execPureOp, hsp, h80i, List.append_nil]
-        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, hsp],
-          by simp [RegFile.get_set_same],
-          by simp [RegFile.get_set_of_ne, h11, sX2],
-          by simp [RegFile.get_set_of_ne, h12, sX1]⟩) hf0 hf2
+        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, hsp], by simp [RegFile.get_set_same],
+          by simp [RegFile.get_set_of_ne, h11, sX2], by simp [RegFile.get_set_of_ne, h12, sX1]⟩)
+      hf0 hf2
   have hxAE : execPureBlock r1 st1 0x7ae [(2, ⟨.ADDI .x10 .x2 (.int64 0xa0)⟩)] =
       some (r1.set .x10 (0x0efc#32 + BitVec.ofNat 32 (4 * 40)), st1, [.fetch 0x7ae#32 2]) := by
-    simp only [execPureBlock, execPureOp, sp1, List.append_nil]; rfl
+    simp only [execPureBlock, execPureOp, sp1, List.append_nil]
+    rfl
   obtain ⟨c1a, sh1a, e1a, rel1a, f1a⟩ := xyzz_exec_pureBlock (pcEnd := 0x7b0) rel1
-    (by decide) (by decide) (by decide) (by decide) hc2.2.2.1 (pure_sublist hp1 (by decide)) hxAE
-  obtain ⟨c1b, sh1b, e1b, rel1b, hf1_1b, ho1b⟩ := xyzz_fifoPop_ex (fid := 1) hc2.2.2.2.1
+    (by decide) (by decide) (by decide) (by decide) kae (pure_sublist hp1 (by decide)) hxAE
+  obtain ⟨c1b, sh1b, e1b, rel1b, hf1_1b, ho1b⟩ := xyzz_fifoPop_ex (fid := 1) kb0
     (by decide) (by decide) (by decide) rel1a (by rw [f1a, ho1 1 (by decide) (by decide), hf1])
-  obtain ⟨c1c, sh1c, e1c, rel1c, hf1_1c, ho1c⟩ := xyzz_fifoPop_ex (fid := 1) hc2.2.2.2.2.1
-    (by decide) (by decide) (by decide) rel1b hf1_1b
+  obtain ⟨c1c, sh1c, e1c, rel1c, hf1_1c, ho1c⟩ :=
+    xyzz_fifoPop_ex (fid := 1) kb2 (by decide) (by decide) (by decide) rel1b hf1_1b
   have hsY2ev : sY2.eval st1 = evalWords32 (tbl2x4YWords false idx2) :=
     memSrc_eval_tbl2x4Y st1 false idx2 _
   obtain ⟨c2, sh2, r2, st2, e2, rel2, sp2, _, m2, d2, hi2, f2⟩ :=
     xyzz_call_feCnegP_jal (dst := 40) (s := sY2) (neg := neg2) (pcJal := 0x7b4) (imm := -312)
       (by decide) (by trivial) (by rw [hsY2ev]; exact htbl2.2.2.1) (by decide) (by decide)
-      hc2.2.2.2.2.2.1 (pure_sublist hp1 (by decide)) (by decide) rel1c
+      j2 (pure_sublist hp1 (by decide)) (by decide) rel1c
       (by simp [RegFile.get_set_of_ne, sp1]) (by simp [RegFile.get_set_of_ne, RegFile.get_set_same])
       (by simp [RegFile.get_set_of_ne, RegFile.get_set_same, sY2]) (by simp [RegFile.get_set_same])
   have hxB6 : execPureBlock r2 st2 0x7b6 mmPre3 =
@@ -552,16 +519,15 @@ private theorem mmadd_part1b {c₀ : BioCoreState} {sh₀ : BioSharedState}
       sp2, List.append_nil, List.cons_append]
     rfl
   obtain ⟨c2a, sh2a, e2a, rel2a, f2a⟩ := xyzz_exec_pureBlock (pcEnd := 0x7ba) rel2
-    (by decide) (by decide) (by decide) (by decide) hc2.2.2.2.2.2.2.1
-    (pure_sublist hp1 (by decide)) hxB6
-  obtain ⟨c2b, sh2b, e2b, rel2b, hf1_2b, ho2b⟩ := xyzz_fifoPop_ex (fid := 1) hc2.2.2.2.2.2.2.2.1
-    (by decide) (by decide) (by decide) rel2a (by rw [f2a, f2, hf1_1c])
+    (by decide) (by decide) (by decide) (by decide) k3 (pure_sublist hp1 (by decide)) hxB6
+  obtain ⟨c2b, sh2b, e2b, rel2b, hf1_2b, ho2b⟩ :=
+    xyzz_fifoPop_ex (fid := 1) kba (by decide) (by decide) (by decide) rel2a
+      (by rw [f2a, f2, hf1_1c])
   obtain ⟨c3, sh3, r3, st3, e3, rel3, sp3, _, m3, d3, hi3, f0_3, f2_3, ho3⟩ :=
     xyzz_call_feSub (dst := 40) (s1 := .stack 40 (by decide)) (s2 := sY1)
       (pc0 := 0x7bc) (pcJal := 0x7bc) (setup := []) (imm := -512)
       (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (checkHalfSpecs_nil 0x7bc) rfl hc2.2.2.2.2.2.2.2.2.1 (pure_sublist hp1 (by decide))
-        (by decide) rel2b
+      (checkHalfSpecs_nil 0x7bc) rfl j3 (pure_sublist hp1 (by decide)) (by decide) rel2b
       (by
         simp only [execPureBlock]
         exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp2],
@@ -571,81 +537,33 @@ private theorem mmadd_part1b {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (by rw [ho2b 0 (by decide), f2a, f2, ho1c 0 (by decide), ho1b 0 (by decide), f1a, f0_1])
       (by rw [ho2b 2 (by decide), f2a, f2, ho1c 2 (by decide), ho1b 2 (by decide), f1a, f2_1])
   obtain ⟨c4, sh4, r4, st4, _, e4, rel4, sp4, _, m4, d4, hi4, f0_4, f2_4, ho4⟩ :=
-    xyzz_call_feSqr (dst := 16) (src := 32) (pc0 := 0x7be) (pcJal := 0x7c2) (imm := -1422)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      hc2.2.2.2.2.2.2.2.2.2.1 (pure_sublist hp1 (by decide))
-      hc2.2.2.2.2.2.2.2.2.2.2.1 (pure_sublist hp1 (by decide)) (by decide) rel3
-      (by
-        simp only [mmPre4, execPureBlock, execPureOp, RegFile.get_set_of_ne, sp3, ne_eq,
-          reduceCtorEq, not_false_eq_true]
-        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp3],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-          by simp [RegFile.get_set_same]⟩) f0_3 f2_3
+    mm_sqr 16, 32, 0x7be, 0x7c2, -1422, k4, j4, hp1, rel3, mmPre4, f0_3, f2_3
   obtain ⟨c5, sh5, r5, st5, _, e5, rel5, sp5, _, m5, d5, hi5, f0_5, f2_5, ho5⟩ :=
-    xyzz_call_feMul (dst := 24) (src1 := 32) (s2 := .stack 16 (by decide))
-      (pc0 := 0x7c4) (pcJal := 0x7ca) (imm := -1422)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      hc2.2.2.2.2.2.2.2.2.2.2.2.1 (pure_sublist hp1 (by decide))
-      hc2.2.2.2.2.2.2.2.2.2.2.2.2 (pure_sublist hp1 (by decide)) (by decide) rel4
-      (by
-        simp only [mmPre5, execPureBlock, execPureOp, RegFile.get_set_of_ne, sp4, ne_eq,
-          reduceCtorEq, not_false_eq_true]
-        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp4],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-          by simp [RegFile.get_set_same, MemSrc.baseAddr]⟩) f0_4 f2_4
+    mm_mul 24, 32, 16, 0x7c4, 0x7ca, -1422, k5, j5, hp1, rel4, mmPre5, f0_4, f2_4
+  simp only [MemSrc.eval_stack, evalStack8_mod_eq] at m3 m5
+  dsimp only [sX1, sX2, sY1, sY2, tblXSrc, tblYSrc] at m1 m2 m3
+  rw [memSrc_eval_tbl2x4X st false idx2, memSrc_eval_tbl2x4X st true idx1,
+    Nat.mod_eq_of_lt htbl2.1, Nat.mod_eq_of_lt htbl1.1] at m1
+  rw [memSrc_eval_tbl2x4Y st1 false idx2 _] at m2
+  rw [memSrc_eval_tbl2x4Y st2 true idx1 _, Nat.mod_eq_of_lt htbl1.2.2.1] at m3
   have eAll := xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec
     (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec e1 e1a) (xyzz_one_exec e1b))
     (xyzz_one_exec e1c)) e2) e2a) (xyzz_one_exec e2b)) e3) (xyzz_seq_exec e4 e5)
-  have hm1 : slotMod st1 32 (by decide) =
-      fpSub (evalWords32 (tbl2x4XWords false idx2)) (evalWords32 (tbl2x4XWords true idx1)) := by
-    rw [m1, memSrc_eval_tbl2x4X st false idx2, memSrc_eval_tbl2x4X st true idx1,
-      Nat.mod_eq_of_lt htbl2.1, Nat.mod_eq_of_lt htbl1.1]
-  have hm2 : slotMod st2 40 (by decide) =
-      if neg2 then fpOpp (evalWords32 (tbl2x4YWords false idx2))
-      else evalWords32 (tbl2x4YWords false idx2) := by
-    rw [m2, hsY2ev]
-  have hm3 : slotMod st3 40 (by decide) =
-      fpSub (if neg2 then fpOpp (evalWords32 (tbl2x4YWords false idx2))
-             else evalWords32 (tbl2x4YWords false idx2))
-            (evalWords32 (tbl2x4YWords true idx1)) := by
-    rw [m3, MemSrc.eval_stack,
-      show evalStack8 st2 40 (by decide) % p256 = slotMod st2 40 (by decide) from rfl,
-      hm2, memSrc_eval_tbl2x4Y st2 true idx1 _, Nat.mod_eq_of_lt htbl1.2.2.1]
-  have hst5_32 : slotMod st5 32 (by decide) = slotMod st1 32 (by decide) := by
-    rw [d5 32 (by decide) (Or.inl (by decide)), d4 32 (by decide) (Or.inl (by decide)),
-      d3 32 (by decide) (Or.inr (by decide)), d2 32 (by decide) (Or.inr (by decide))]
-  have hst5_40 : slotMod st5 40 (by decide) = slotMod st3 40 (by decide) := by
-    rw [d5 40 (by decide) (Or.inl (by decide)), d4 40 (by decide) (Or.inl (by decide))]
-  have hst5_16 : slotMod st5 16 (by decide) = slotMod st4 16 (by decide) :=
-    d5 16 (by decide) (Or.inr (by decide))
-  have hm4 : slotMod st4 16 (by decide) = montSqr (slotMod st1 32 (by decide)) := by
-    rw [m4, d3 32 (by decide) (Or.inr (by decide)), d2 32 (by decide) (Or.inr (by decide))]
-  have hm5 : slotMod st5 24 (by decide) =
-      montMul (slotMod st1 32 (by decide)) (montSqr (slotMod st1 32 (by decide))) := by
-    rw [m5, MemSrc.eval_stack,
-      show evalStack8 st4 16 (by decide) % p256 = slotMod st4 16 (by decide) from rfl,
-      hm4, d4 32 (by decide) (Or.inl (by decide)), d3 32 (by decide) (Or.inr (by decide)),
-      d2 32 (by decide) (Or.inr (by decide))]
   have hEx := xyzz_exec_cast eAll (n' := mmaddPart1bPcs.length) (pcs' := mmaddPart1bPcs)
     (by simp only [mmaddPart1bPcs_length, List.length_cons, List.length_nil, mmPre3, mmPre4,
       mmPre5])
     (by simp only [mmaddPart1bPcs, List.append_assoc, List.cons_append, List.nil_append, blockPcs,
-          List.map_cons, List.map_nil, mmPre3, mmPre4, mmPre5])
-  exact ⟨c5, sh5, r5, st5, _, hEx, rel5, sp5,
-    hst5_32.trans hm1, hst5_40.trans hm3, hst5_16.trans (hm4.trans (congrArg montSqr hm1)),
-    hm5.trans (by rw [hm1]),
-    fun i hi => (hi5 i hi).trans ((hi4 i hi).trans ((hi3 i hi).trans ((hi2 i hi).trans
-      (hi1 i hi)))),
+      List.map_cons, List.map_nil, mmPre3, mmPre4, mmPre5])
+  refine ⟨c5, sh5, r5, st5, _, hEx, rel5, sp5, ?_, ?_, ?_, ?_,
+    fun i hi => by rw [hi5 i hi, hi4 i hi, hi3 i hi, hi2 i hi, hi1 i hi],
     f0_5,
     by rw [ho5 1 (by decide) (by decide), ho4 1 (by decide) (by decide),
-      ho3 1 (by decide) (by decide),
-      hf1_2b],
+      ho3 1 (by decide) (by decide), hf1_2b],
     f2_5,
     by rw [ho5 3 (by decide) (by decide), ho4 3 (by decide) (by decide),
-      ho3 3 (by decide) (by decide),
-      ho2b 3 (by decide), f2a, f2, ho1c 3 (by decide), ho1b 3 (by decide), f1a,
-      ho1 3 (by decide) (by decide)]⟩
+      ho3 3 (by decide) (by decide), ho2b 3 (by decide), f2a, f2, ho1c 3 (by decide),
+      ho1b 3 (by decide), f1a, ho1 3 (by decide) (by decide)]⟩ <;>
+    simp (discharger := omega) only [d5, d4, d3, d2, m5, m4, m3, m2, m1]
 
 private theorem mmadd_part1 {c₀ : BioCoreState} {sh₀ : BioSharedState}
     {regs : RegFile 32} {st : Fin 65 → BitVec 32}
@@ -668,10 +586,6 @@ private theorem mmadd_part1 {c₀ : BioCoreState} {sh₀ : BioSharedState}
     let r := fpSub y2S y1M
     let hh := montSqr h
     let hhh := montMul h hh
-    let sX1 : MemSrc := .rodata (tbl2x4WordOff true idx1) (by
-      unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
-    let sY1 : MemSrc := .rodata (tbl2x4WordOff true idx1 + 8) (by
-      unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
     ∃ c₁ sh₁ regs₁ st₁ ops,
       (∀ clks : List (BitVec 30), clks.length = 1882 →
         XyzzExec c₀ sh₀ clks c₁ sh₁ ops mmaddPart1Pcs) ∧
@@ -683,7 +597,7 @@ private theorem mmadd_part1 {c₀ : BioCoreState} {sh₀ : BioSharedState}
       slotMod st₁ 24 (by decide) = hhh ∧
       (∀ i : Fin 65, 56 ≤ i.val → st₁ i = st i) ∧
       (sh₁.fifos.get 0).entries = [] ∧
-      (sh₁.fifos.get 1).entries = [sX1.baseAddr, sY1.baseAddr] ∧
+      (sh₁.fifos.get 1).entries = [(tblXSrc true idx1).baseAddr, (tblYSrc true idx1).baseAddr] ∧
       (sh₁.fifos.get 2).entries = [] ∧
       sh₁.fifos.get 3 = sh₀.fifos.get 3 := by
   dsimp only
@@ -708,10 +622,7 @@ private theorem mmadd_part2 {c₀ : BioCoreState} {sh₀ : BioSharedState}
     (h24 : slotMod st 24 (by decide) = montMul h (montSqr h))
     (hf0 : (sh₀.fifos.get 0).entries = [])
     (hf1 : (sh₀.fifos.get 1).entries =
-      [(MemSrc.rodata (tbl2x4WordOff true idx1) (by
-          unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)).baseAddr,
-       (MemSrc.rodata (tbl2x4WordOff true idx1 + 8) (by
-          unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)).baseAddr])
+      [(tblXSrc true idx1).baseAddr, (tblYSrc true idx1).baseAddr])
     (hf2 : (sh₀.fifos.get 2).entries = []) :
     let x1M := evalWords32 (tbl2x4XWords true idx1)
     let y1M := evalWords32 (tbl2x4YWords true idx1)
@@ -732,26 +643,26 @@ private theorem mmadd_part2 {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (sh₁.fifos.get 2).entries = [] ∧
       sh₁.fifos.get 3 = sh₀.fifos.get 3 := by
   dsimp only
-  have hc3 := mm_checks_3; have hc4 := mm_checks_4; have hp2 := mm_pcs_pure_2
+  obtain ⟨k6, kd0, j6, k7, j7, k8, j8, k9, j9, k10, j10⟩ := mm_checks_3
+  obtain ⟨k11, j11, k12, j12, k13, kfe, j13, k14, j14⟩ := mm_checks_4
+  have hp2 := mm_pcs_pure_2
   have htbl1 := tbl2x4_entry_spec true idx1
-  let sX1 : MemSrc := .rodata (tbl2x4WordOff true idx1) (by
-    unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
-  let sY1 : MemSrc := .rodata (tbl2x4WordOff true idx1 + 8) (by
-    unfold tbl2x4WordOff; have := idx1.isLt; simp only [↓reduceIte]; omega)
+  let sX1 := tblXSrc true idx1
+  let sY1 := tblYSrc true idx1
   have hxCC : execPureBlock regs st 0x7cc mmPre6 =
       some ((regs.set .x10 (0x0efc#32 + BitVec.ofNat 32 (4 * 48))).set .x11
         (0x0efc#32 + BitVec.ofNat 32 (4 * 16)), st, [.fetch 0x7cc#32 2, .fetch 0x7ce#32 2]) := by
     simp only [mmPre6, execPureBlock, execPureOp, RegFile.get_set_of_ne, hsp, ne_eq, reduceCtorEq,
-      not_false_eq_true, List.append_nil, List.cons_append, List.nil_append]; rfl
+      not_false_eq_true, List.append_nil, List.cons_append, List.nil_append]
+    rfl
   obtain ⟨c6a, sh6a, e6a, rel6a, f6a⟩ := xyzz_exec_pureBlock (pcEnd := 0x7d0) hrel₀
-    (by decide) (by decide) (by decide) (by decide) hc3.1 (pure_sublist hp2 (by decide)) hxCC
-  obtain ⟨c6b, sh6b, e6b, rel6b, hf1_6b, ho6b⟩ := xyzz_fifoPop_ex (fid := 1) hc3.2.1
-    (by decide) (by decide) (by decide) rel6a (by rw [f6a, hf1])
+    (by decide) (by decide) (by decide) (by decide) k6 (pure_sublist hp2 (by decide)) hxCC
+  obtain ⟨c6b, sh6b, e6b, rel6b, hf1_6b, ho6b⟩ :=
+    xyzz_fifoPop_ex (fid := 1) kd0 (by decide) (by decide) (by decide) rel6a (by rw [f6a, hf1])
   obtain ⟨c6, sh6, r6, st6, _, e6, rel6, sp6, _, m6, d6, hi6, f0_6, f2_6, ho6⟩ :=
     xyzz_call_feMul (dst := 48) (src1 := 16) (s2 := sX1) (pc0 := 0x7d2) (pcJal := 0x7d2)
       (setup := []) (imm := -1430) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (checkHalfSpecs_nil 0x7d2) rfl hc3.2.2.1 (pure_sublist hp2
-        (by decide))
+      (by decide) (by decide) (checkHalfSpecs_nil 0x7d2) rfl j6 (pure_sublist hp2 (by decide))
       (by decide) rel6b
       (by
         simp only [execPureBlock]
@@ -761,100 +672,37 @@ private theorem mmadd_part2 {c₀ : BioCoreState} {sh₀ : BioSharedState}
           by simp [RegFile.get_set_same, sX1]⟩)
       (by rw [ho6b 0 (by decide), f6a, hf0]) (by rw [ho6b 2 (by decide), f6a, hf2])
   obtain ⟨c7, sh7, r7, st7, _, e7, rel7, sp7, a0_7, m7, d7, hi7, f0_7, f2_7, ho7⟩ :=
-    xyzz_call_feSqr (dst := 0) (src := 40) (pc0 := 0x7d4) (pcJal := 0x7d8) (imm := -1444)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      hc3.2.2.2.1 (pure_sublist hp2 (by decide)) hc3.2.2.2.2.1 (pure_sublist hp2 (by decide))
-      (by decide) rel6
-      (by
-        simp only [mmPre7, execPureBlock, execPureOp, RegFile.get_set_of_ne, RegFile.get_x0,
-          BitVec.zero_add, sp6, ne_eq, reduceCtorEq, not_false_eq_true]
-        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp6],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-          by simp [RegFile.get_set_same]⟩) f0_6 f2_6
+    mm_sqr 0, 40, 0x7d4, 0x7d8, -1444, k7, j7, hp2, rel6, mmPre7, f0_6, f2_6
   obtain ⟨c8, sh8, r8, st8, e8, rel8, sp8, a0_8, m8, d8, hi8, f0_8, f2_8, ho8⟩ :=
-    xyzz_call_feSub (dst := 0) (s1 := .stack 0 (by decide)) (s2 := .stack 24 (by decide))
-      (pc0 := 0x7da) (pcJal := 0x7de) (imm := -546)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      hc3.2.2.2.2.2.1 (pure_sublist hp2 (by decide)) hc3.2.2.2.2.2.2.1 (pure_sublist hp2
-        (by decide))
-      (by decide) rel7
-      (by
-        simp only [mmPre8, execPureBlock, execPureOp, RegFile.get_set_of_ne, RegFile.get_x0,
-          BitVec.zero_add, sp7, a0_7, ne_eq, reduceCtorEq, not_false_eq_true]
-        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp7],
-          by simp [RegFile.get_set_of_ne, a0_7],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same, MemSrc.baseAddr],
-          by simp [RegFile.get_set_same, MemSrc.baseAddr]⟩) f0_7 f2_7
+    mm_sub 0, 0, 24, 0x7da, 0x7de, -546, k8, j8, hp2, rel7, mmPre8, f0_7, f2_7
   obtain ⟨c9, sh9, r9, st9, e9, rel9, sp9, a0_9, m9, d9, hi9, f0_9, f2_9, ho9⟩ :=
-    xyzz_call_feSub (dst := 0) (s1 := .stack 0 (by decide)) (s2 := .stack 48 (by decide))
-      (pc0 := 0x7e0) (pcJal := 0x7e4) (imm := -552)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      hc3.2.2.2.2.2.2.2.1 (pure_sublist hp2 (by decide))
-      hc3.2.2.2.2.2.2.2.2.1 (pure_sublist hp2 (by decide)) (by decide) rel8
-      (by
-        simp only [mmPre9, execPureBlock, execPureOp, RegFile.get_set_of_ne, RegFile.get_x0,
-          BitVec.zero_add, sp8, a0_8, ne_eq, reduceCtorEq, not_false_eq_true]
-        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp8],
-          by simp [RegFile.get_set_of_ne, a0_8],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same, MemSrc.baseAddr],
-          by simp [RegFile.get_set_same, MemSrc.baseAddr]⟩) f0_8 f2_8
+    mm_sub 0, 0, 48, 0x7e0, 0x7e4, -552, k9, j9, hp2, rel8, mmPre9, f0_8, f2_8
   obtain ⟨c10, sh10, r10, st10, e10, rel10, sp10, _, m10, d10, hi10, f0_10, f2_10, ho10⟩ :=
-    xyzz_call_feSub (dst := 0) (s1 := .stack 0 (by decide)) (s2 := .stack 48 (by decide))
-      (pc0 := 0x7e6) (pcJal := 0x7ea) (imm := -558)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      hc3.2.2.2.2.2.2.2.2.2.1 (pure_sublist hp2 (by decide))
-      hc3.2.2.2.2.2.2.2.2.2.2 (pure_sublist hp2 (by decide)) (by decide) rel9
-      (by
-        simp only [mmPre10, execPureBlock, execPureOp, RegFile.get_set_of_ne, RegFile.get_x0,
-          BitVec.zero_add, sp9, a0_9, ne_eq, reduceCtorEq, not_false_eq_true]
-        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp9],
-          by simp [RegFile.get_set_of_ne, a0_9],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same, MemSrc.baseAddr],
-          by simp [RegFile.get_set_same, MemSrc.baseAddr]⟩) f0_9 f2_9
+    mm_sub 0, 0, 48, 0x7e6, 0x7ea, -558, k10, j10, hp2, rel9, mmPre10, f0_9, f2_9
   obtain ⟨c11, sh11, r11, st11, e11, rel11, sp11, _, m11, d11, hi11, f0_11, f2_11, ho11⟩ :=
-    xyzz_call_feSub (dst := 48) (s1 := .stack 48 (by decide)) (s2 := .stack 0 (by decide))
-      (pc0 := 0x7ec) (pcJal := 0x7f2) (imm := -566)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      hc4.1 (pure_sublist hp2 (by decide)) hc4.2.1 (pure_sublist hp2 (by decide)) (by decide) rel10
-      (by
-        simp only [mmPre11, execPureBlock, execPureOp, RegFile.get_set_same, RegFile.get_set_of_ne,
-          RegFile.get_x0, BitVec.zero_add, sp10, ne_eq, reduceCtorEq, not_false_eq_true]
-        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp10],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same, MemSrc.baseAddr],
-          by simp [RegFile.get_set_same, MemSrc.baseAddr]⟩) f0_10 f2_10
+    mm_sub 48, 48, 0, 0x7ec, 0x7f2, -566, k11, j11, hp2, rel10, mmPre11, f0_10, f2_10
   obtain ⟨c12, sh12, r12, st12, _, e12, rel12, sp12, _, m12, d12, hi12, f0_12, f2_12, ho12⟩ :=
-    xyzz_call_feMulIp (dst := 40) (s2 := .stack 48 (by decide))
-      (pc0 := 0x7f4) (pcJal := 0x7f8) (imm := -1470)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      hc4.2.2.1 (pure_sublist hp2 (by decide)) hc4.2.2.2.1 (pure_sublist hp2 (by decide))
-      (by decide) rel11
-      (by
-        simp only [mmPre12, execPureBlock, execPureOp, RegFile.get_set_of_ne, sp11, ne_eq,
-          reduceCtorEq, not_false_eq_true]
-        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp11],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-          by simp [RegFile.get_set_same, MemSrc.baseAddr]⟩) f0_11 f2_11
+    mm_mulip 40, 48, 0x7f4, 0x7f8, -1470, k12, j12, hp2, rel11, mmPre12, f0_11, f2_11
   have hxFA : execPureBlock r12 st12 0x7fa mmPre13 =
       some ((r12.set .x10 (0x0efc#32 + BitVec.ofNat 32 (4 * 8))).set .x11
         (0x0efc#32 + BitVec.ofNat 32 (4 * 24)), st12, [.fetch 0x7fa#32 2, .fetch 0x7fc#32 2]) := by
     simp only [mmPre13, execPureBlock, execPureOp, RegFile.get_set_of_ne, sp12, ne_eq, reduceCtorEq,
-      not_false_eq_true, List.append_nil, List.cons_append, List.nil_append]; rfl
+      not_false_eq_true, List.append_nil, List.cons_append, List.nil_append]
+    rfl
   obtain ⟨c13a, sh13a, e13a, rel13a, f13a⟩ := xyzz_exec_pureBlock (pcEnd := 0x7fe) rel12
-    (by decide) (by decide) (by decide) (by decide) hc4.2.2.2.2.1 (pure_sublist hp2
-      (by decide)) hxFA
+    (by decide) (by decide) (by decide) (by decide) k13 (pure_sublist hp2 (by decide)) hxFA
   have hf1_13a : (sh13a.fifos.get 1).entries = [sY1.baseAddr] := by
     rw [f13a, ho12 1 (by decide) (by decide), ho11 1 (by decide) (by decide),
       ho10 1 (by decide) (by decide), ho9 1 (by decide) (by decide),
       ho8 1 (by decide) (by decide), ho7 1 (by decide) (by decide),
       ho6 1 (by decide) (by decide), hf1_6b]
-  obtain ⟨c13b, sh13b, e13b, rel13b, hf1_13b, ho13b⟩ := xyzz_fifoPop_ex (fid := 1) hc4.2.2.2.2.2.1
-    (by decide) (by decide) (by decide) rel13a hf1_13a
+  obtain ⟨c13b, sh13b, e13b, rel13b, hf1_13b, ho13b⟩ :=
+    xyzz_fifoPop_ex (fid := 1) kfe (by decide) (by decide) (by decide) rel13a hf1_13a
   obtain ⟨c13, sh13, r13, st13, _, e13, rel13, sp13, a0_13, m13, d13, hi13, f0_13, f2_13, ho13⟩ :=
     xyzz_call_feMul (dst := 8) (src1 := 24) (s2 := sY1) (pc0 := 0x800) (pcJal := 0x800)
       (setup := []) (imm := -1476) (by decide) (by decide) (by decide) (by decide) (by decide)
-      (by decide) (by decide) (checkHalfSpecs_nil 0x800) rfl hc4.2.2.2.2.2.2.1
-      (pure_sublist hp2 (by decide)) (by decide) rel13b
+      (by decide) (by decide) (checkHalfSpecs_nil 0x800) rfl j13 (pure_sublist hp2 (by decide))
+      (by decide) rel13b
       (by
         simp only [execPureBlock]
         exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp12],
@@ -863,100 +711,34 @@ private theorem mmadd_part2 {c₀ : BioCoreState} {sh₀ : BioSharedState}
           by simp [RegFile.get_set_same]⟩)
       (by rw [ho13b 0 (by decide), f13a, f0_12]) (by rw [ho13b 2 (by decide), f13a, f2_12])
   obtain ⟨c14, sh14, r14, st14, e14, rel14, sp14, _, m14, d14, hi14, f0_14, f2_14, ho14⟩ :=
-    xyzz_call_feSub (dst := 8) (s1 := .stack 40 (by decide)) (s2 := .stack 8 (by decide))
-      (pc0 := 0x802) (pcJal := 0x806) (imm := -586)
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-      hc4.2.2.2.2.2.2.2.1 (pure_sublist hp2 (by decide))
-      hc4.2.2.2.2.2.2.2.2 (pure_sublist hp2 (by decide)) (by decide) rel13
-      (by
-        simp only [mmPre14, execPureBlock, execPureOp, RegFile.get_set_of_ne, RegFile.get_x0,
-          BitVec.zero_add, sp13, a0_13, ne_eq, reduceCtorEq, not_false_eq_true]
-        exact ⟨_, _, rfl, by simp [RegFile.get_set_of_ne, sp13],
-          by simp [RegFile.get_set_of_ne, a0_13],
-          by simp [RegFile.get_set_of_ne, RegFile.get_set_same, MemSrc.baseAddr],
-          by simp [RegFile.get_set_same, MemSrc.baseAddr]⟩) f0_13 f2_13
+    mm_sub 8, 40, 8, 0x802, 0x806, -586, k14, j14, hp2, rel13, mmPre14, f0_13, f2_13
+  simp only [MemSrc.eval_stack, evalStack8_mod_eq] at m8 m9 m10 m11 m12 m14
+  dsimp only [sX1, sY1, tblXSrc, tblYSrc] at m6 m13
+  rw [memSrc_eval_tbl2x4X st true idx1, Nat.mod_eq_of_lt htbl1.1] at m6
+  rw [memSrc_eval_tbl2x4Y st12 true idx1 _, Nat.mod_eq_of_lt htbl1.2.2.1] at m13
   have eAll := xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec
     (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec (xyzz_seq_exec
     e6a (xyzz_one_exec e6b)) e6) e7) e8) e9) e10) e11) e12)
     (xyzz_seq_exec e13a (xyzz_one_exec e13b))) e13) e14
-  have hMod : ∀ (s : Fin 65 → BitVec 32) (slot : Nat) (hs : slot + 8 ≤ 65),
-      evalStack8 s slot hs % p256 = slotMod s slot hs := fun _ _ _ => rfl
-  simp only [MemSrc.eval_stack, hMod] at m8 m9 m10 m11 m12 m14
-  have hm6 : slotMod st6 48 (by decide) =
-    montMul (montSqr h) (evalWords32 (tbl2x4XWords true idx1)) := by
-    rw [m6, h16, memSrc_eval_tbl2x4X st true idx1, Nat.mod_eq_of_lt htbl1.1]
-  have hm7 : slotMod st7 0 (by decide) = montSqr r := by
-    rw [m7, d6 40 (by decide) (Or.inr (by decide)), h40]
-  have hm8 : slotMod st8 0 (by decide) = fpSub (montSqr r) (montMul h (montSqr h)) := by
-    rw [m8, hm7, d7 24 (by decide) (Or.inl (by decide)), d6 24 (by decide) (Or.inr (by decide)),
-      h24]
-  have hm9 : slotMod st9 0 (by decide) =
-    fpSub (slotMod st8 0 (by decide)) (slotMod st6 48 (by decide)) := by
-    rw [m9, d8 48 (by decide) (Or.inl (by decide)), d7 48 (by decide) (Or.inl (by decide))]
-  have hm10 : slotMod st10 0 (by decide) =
-    fpSub (slotMod st9 0 (by decide)) (slotMod st6 48 (by decide)) := by
-    rw [m10, d9 48 (by decide) (Or.inl (by decide)), d8 48 (by decide) (Or.inl (by decide)),
-      d7 48 (by decide) (Or.inl (by decide))]
-  have hm11 : slotMod st11 48 (by decide) =
-    fpSub (slotMod st6 48 (by decide)) (slotMod st10 0 (by decide)) := by
-    rw [m11, d10 48 (by decide) (Or.inl (by decide)), d9 48 (by decide) (Or.inl (by decide)),
-      d8 48 (by decide) (Or.inl (by decide)), d7 48 (by decide) (Or.inl (by decide))]
-  have hm12 : slotMod st12 40 (by decide) = montMul r (slotMod st11 48 (by decide)) := by
-    rw [m12, d11 40 (by decide) (Or.inr (by decide)), d10 40 (by decide) (Or.inl (by decide)),
-      d9 40 (by decide) (Or.inl (by decide)), d8 40 (by decide) (Or.inl (by decide)),
-      d7 40 (by decide) (Or.inl (by decide)), d6 40 (by decide) (Or.inr (by decide)), h40]
-  have hm13 : slotMod st13 8 (by decide) =
-      montMul (montMul h (montSqr h)) (evalWords32 (tbl2x4YWords true idx1)) := by
-    rw [m13, memSrc_eval_tbl2x4Y st12 true idx1 _, Nat.mod_eq_of_lt htbl1.2.2.1,
-      d12 24 (by decide) (Or.inr (by decide)), d11 24 (by decide) (Or.inr (by decide)),
-      d10 24 (by decide) (Or.inl (by decide)), d9 24 (by decide) (Or.inl (by decide)),
-      d8 24 (by decide) (Or.inl (by decide)), d7 24 (by decide) (Or.inl (by decide)),
-      d6 24 (by decide) (Or.inr (by decide)), h24]
-  have hm14 : slotMod st14 8 (by decide) =
-    fpSub (slotMod st12 40 (by decide)) (slotMod st13 8 (by decide)) := by
-    rw [m14, d13 40 (by decide) (Or.inl (by decide))]
-  have hpt : stackXyzzPt st14 =
-      ⟨fpSub (fpSub (fpSub (montSqr r) (montMul h (montSqr h)))
-          (montMul (montSqr h) (evalWords32 (tbl2x4XWords true idx1))))
-          (montMul (montSqr h) (evalWords32 (tbl2x4XWords true idx1))),
-       fpSub (montMul r (fpSub (montMul (montSqr h) (evalWords32 (tbl2x4XWords true idx1)))
-          (fpSub (fpSub (fpSub (montSqr r) (montMul h (montSqr h)))
-            (montMul (montSqr h) (evalWords32 (tbl2x4XWords true idx1))))
-            (montMul (montSqr h) (evalWords32 (tbl2x4XWords true idx1))))))
-          (montMul (montMul h (montSqr h)) (evalWords32 (tbl2x4YWords true idx1))),
-       montSqr h, montMul h (montSqr h)⟩ := by
-    unfold stackXyzzPt
-    rw [XyzzPt.mk.injEq]
-    refine ⟨?_, ?_, ?_, ?_⟩
-    · rw [d14 0 (by decide) (Or.inr (by decide)), d13 0 (by decide) (Or.inr (by decide)),
-        d12 0 (by decide) (Or.inr (by decide)), d11 0 (by decide) (Or.inr (by decide)),
-        hm10, hm9, hm8, hm6]
-    · rw [hm14, hm12, hm11, hm10, hm9, hm8, hm6, hm13]
-    · rw [d14 16 (by decide) (Or.inl (by decide)), d13 16 (by decide) (Or.inl (by decide)),
-        d12 16 (by decide) (Or.inr (by decide)), d11 16 (by decide) (Or.inr (by decide)),
-        d10 16 (by decide) (Or.inl (by decide)), d9 16 (by decide) (Or.inl (by decide)),
-        d8 16 (by decide) (Or.inl (by decide)), d7 16 (by decide) (Or.inl (by decide)),
-        d6 16 (by decide) (Or.inr (by decide)), h16]
-    · rw [d14 24 (by decide) (Or.inl (by decide)), d13 24 (by decide) (Or.inl (by decide)),
-        d12 24 (by decide) (Or.inr (by decide)), d11 24 (by decide) (Or.inr (by decide)),
-        d10 24 (by decide) (Or.inl (by decide)), d9 24 (by decide) (Or.inl (by decide)),
-        d8 24 (by decide) (Or.inl (by decide)), d7 24 (by decide) (Or.inl (by decide)),
-        d6 24 (by decide) (Or.inr (by decide)), h24]
   have hEx := xyzz_exec_cast eAll (n' := 3534) (pcs' := mmaddPart2Pcs)
     (by simp only [List.length_cons, List.length_nil, mmPre6, mmPre7, mmPre8,
-          mmPre9, mmPre10, mmPre11, mmPre12, mmPre13, mmPre14])
+      mmPre9, mmPre10, mmPre11, mmPre12, mmPre13, mmPre14])
     (by simp only [mmaddPart2Pcs, List.append_assoc, List.cons_append, List.nil_append, blockPcs,
-          List.map_cons, List.map_nil, mmPre6, mmPre7, mmPre8, mmPre9, mmPre10, mmPre11, mmPre12,
-          mmPre13, mmPre14])
-  exact ⟨c14, sh14, r14, st14, _, hEx, rel14, sp14, hpt,
-    fun i hi => (hi14 i hi).trans ((hi13 i hi).trans ((hi12 i hi).trans ((hi11 i hi).trans
-      ((hi10 i hi).trans ((hi9 i hi).trans ((hi8 i hi).trans ((hi7 i hi).trans (hi6 i hi)))))))),
+      List.map_cons, List.map_nil, mmPre6, mmPre7, mmPre8, mmPre9, mmPre10, mmPre11, mmPre12,
+      mmPre13, mmPre14])
+  refine ⟨c14, sh14, r14, st14, _, hEx, rel14, sp14, ?_,
+    fun i hi => by rw [hi14 i hi, hi13 i hi, hi12 i hi, hi11 i hi, hi10 i hi, hi9 i hi, hi8 i hi,
+      hi7 i hi, hi6 i hi],
     f0_14, by rw [ho14 1 (by decide) (by decide), ho13 1 (by decide) (by decide), hf1_13b], f2_14,
     by rw [ho14 3 (by decide) (by decide), ho13 3 (by decide) (by decide), ho13b 3 (by decide),
       f13a, ho12 3 (by decide) (by decide), ho11 3 (by decide) (by decide),
       ho10 3 (by decide) (by decide), ho9 3 (by decide) (by decide),
       ho8 3 (by decide) (by decide), ho7 3 (by decide) (by decide),
       ho6 3 (by decide) (by decide), ho6b 3 (by decide), f6a]⟩
+  unfold stackXyzzPt
+  refine (XyzzPt.mk.injEq ..).mpr ⟨?_, ?_, ?_, ?_⟩ <;>
+    simp (discharger := omega) only [d14, d13, d12, d11, d10, d9, d8, d7, d6,
+      m14, m13, m12, m11, m10, m9, m8, m7, m6, h16, h24, h40]
 
 theorem feCnegP_lt_of_lt {y : Nat} (hy0 : 0 < y) (hylt : y < p256) (neg : Bool) :
     feCnegP y neg < p256 := by
@@ -979,7 +761,8 @@ private theorem mmadd_part1_rew {a b c d x1M y1M x2M y2S x1 y1 x2 y2 : Nat}
     a = fpSub (toMont x2) (toMont x1) ∧ b = fpSub (toMont y2) (toMont y1) ∧
     c = montSqr (fpSub (toMont x2) (toMont x1)) ∧
     d = montMul (fpSub (toMont x2) (toMont x1)) (montSqr (fpSub (toMont x2) (toMont x1))) := by
-  subst hx1 hy1 hx2 hy2; exact ⟨ha, hb, hc, hd⟩
+  subst hx1 hy1 hx2 hy2
+  exact ⟨ha, hb, hc, hd⟩
 
 private theorem mmadd_part2_to_xyzzToMont {st : Fin 65 → BitVec 32} {x1 y1 x2 y2 x1M y1M : Nat}
     (hx1 : x1M = toMont x1) (hy1 : y1M = toMont y1)
@@ -1037,13 +820,10 @@ private theorem p1_mmadd_exec_aux {c₀ : BioCoreState} {sh₀ : BioSharedState}
   rw [hB] at h32 h40 h16 h24
   obtain ⟨h32', h40', h16', h24'⟩ := mmadd_part1_rew h32 h40 h16 h24 hx1Eq hy1M hx2Eq hy2M
   have hf1_1' : (sh1.fifos.get 1).entries =
-      [(MemSrc.rodata (tbl2x4WordOff true (combColIdx (combColBits B true 31))) (by
-          unfold tbl2x4WordOff; have := (combColIdx (combColBits B true 31)).isLt
-          simp only [↓reduceIte]; omega)).baseAddr,
-       (MemSrc.rodata (tbl2x4WordOff true (combColIdx (combColBits B true 31)) + 8) (by
-          unfold tbl2x4WordOff; have := (combColIdx (combColBits B true 31)).isLt
-          simp only [↓reduceIte]; omega)).baseAddr] := by
-    rw [f1_1]; simp only [MemSrc.baseAddr, hB]
+      [(tblXSrc true (combColIdx (combColBits B true 31))).baseAddr,
+       (tblYSrc true (combColIdx (combColBits B true 31))).baseAddr] := by
+    rw [f1_1]
+    simp only [tblXSrc, tblYSrc, MemSrc.baseAddr, hB]
   obtain ⟨c2, sh2, r2, st2, _, e2, rel2, sp2, hpt2, hi2, f0_2, f1_2, f2_2, f3_2⟩ :=
     mmadd_part2 (idx1 := combColIdx (combColBits B true 31))
       (h := fpSub (toMont x2) (toMont x1)) (r := fpSub (toMont y2) (toMont y1))

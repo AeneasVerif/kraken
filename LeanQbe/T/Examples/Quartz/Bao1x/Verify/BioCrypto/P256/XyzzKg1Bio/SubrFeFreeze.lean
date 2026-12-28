@@ -30,6 +30,31 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
 @[expose] public section
 
+private theorem seq_exec {c₀ c₁ c₂ : BioCoreState} {sh₀ sh₁ sh₂ : BioSharedState}
+    {ops₁ ops₂ : List BioIoOp} {pcs₁ pcs₂ : List (BitVec 32)} {n₁ n₂ : Nat}
+    (h1 : ∀ clks : List (BitVec 30), clks.length = n₁ → XyzzExec c₀ sh₀ clks c₁ sh₁ ops₁ pcs₁)
+    (h2 : ∀ clks : List (BitVec 30), clks.length = n₂ → XyzzExec c₁ sh₁ clks c₂ sh₂ ops₂ pcs₂) :
+    ∀ clks : List (BitVec 30), clks.length = n₁ + n₂ →
+      XyzzExec c₀ sh₀ clks c₂ sh₂ (ops₁ ++ ops₂) (pcs₁ ++ pcs₂) := fun clks hlen => by
+  rw [← List.take_append_drop n₁ clks]
+  exact (h1 (clks.take n₁) (by simp [hlen])).trans (h2 (clks.drop n₁) (by simp [hlen]))
+
+private theorem one_exec {c₀ c₁ : BioCoreState} {sh₀ sh₁ : BioSharedState}
+    {ops : List BioIoOp} {pcs : List (BitVec 32)}
+    (h : ∀ clk : BitVec 30, XyzzExec c₀ sh₀ [clk] c₁ sh₁ ops pcs) :
+    ∀ clks : List (BitVec 30), clks.length = 1 → XyzzExec c₀ sh₀ clks c₁ sh₁ ops pcs
+  | [k], _ => h k
+
+private theorem pure_ctrl_ok {pc : Nat} {ev : LeakEvent 32}
+    (hp : checkPcsValidPureFast [pc] = true) (hpc : pc < 2 ^ 32)
+    (hev : match ev with | .fetch _ _ => False | .store _ _ => False | _ => True) (sz : Nat := 2) :
+    checkLeakValidPure [.fetch (BitVec.ofNat 32 pc) sz, ev] = true :=
+  checkLeakValidPure_of_fetch_mem hp fun e he => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl
+    · simp [Nat.mod_eq_of_lt hpc]
+    · cases e <;> first | exact hev | trivial
+
 private theorem sbbStep_pair_spec (a b br : BitVec 32) (hbr : br.toNat ≤ 1) :
     (sbbStep a b br).2.toNat ≤ 1 ∧
     (sbbStep a b br).1.toNat + b.toNat + br.toNat =
@@ -269,7 +294,8 @@ private theorem feFrz_lp1_iter_exec {c : BioCoreState} {sh : BioSharedState}
     (by decide) (by decide)
   have hw0 : (sh1.fifos.get 0).writable = true := by
     simp only [BioFifo.writable, hfif1, hf0, hpreLen, decide_eq_true_eq]
-    unfold bioFifoDepth; omega
+    unfold bioFifoDepth
+    omega
   obtain ⟨hPush, hrel2, hf0_2, hoth2⟩ := xyzz_step_mv_fifoPush (fid := 0) feFrz_io6fa
     (by decide) (by decide) hrel1 hw0
   have h4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
@@ -316,11 +342,8 @@ private theorem feFrz_lp1_iter_exec {c : BioCoreState} {sh : BioSharedState}
   have hpcTgt : (if decide (k < 7) = true then 0x6dc else 0x704 + 2) =
       (if k < 7 then 0x6dc else 0x706) := by by_cases h7 : k < 7 <;> simp [h7]
   have hctPost := ctReach_cast (hct3.trans hbr) rfl (by rw [hpcTgt]) rfl
-  have hbrPure : checkLeakValidPure [.fetch 0x704#32 2, .branch (decide (k < 7))] = true :=
-    checkLeakValidPure_of_fetch_mem
-      (by decide +kernel : checkPcsValidPureFast [0x704] = true)
-      (by intro e he; simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-          rcases he with rfl | rfl <;> first | decide | trivial)
+  have hbrPure := pure_ctrl_ok (ev := .branch (decide (k < 7)))
+    (by decide +kernel : checkPcsValidPureFast [0x704] = true) (by decide) trivial
   obtain ⟨c3, sh3, hEx3, hrel3, hfif3⟩ := xyzzExec_of_ctReach hrel2 hctPost
     (by rw [checkLeakValidPure_append, hleak3.1, hbrPure]; rfl)
     (by split <;> decide) (by split <;> decide)
@@ -331,41 +354,40 @@ private theorem feFrz_lp1_iter_exec {c : BioCoreState} {sh : BioSharedState}
     by rw [hnextDef]; exact h5_3, h9_3, h8_3,
     by rw [hnextDef, hfif3, hf0_2, hfif1, hf0, h13_1],
     fun fid hne => by rw [hfif3, hoth2 fid hne, hfif1]⟩
-  have hsp1 : clks = clks.take 9 ++ [clks[9]'(by omega)] ++ clks.drop 10 := by
-    have := (List.take_append_drop 9 clks).symm
-    have hd : clks.drop 9 = clks[9]'(by omega) :: clks.drop 10 :=
-      List.drop_eq_getElem_cons (by omega)
-    rw [hd] at this
-    simpa only [List.append_assoc, List.singleton_append] using this
-  rw [hsp1]
-  have hA := hEx1 (clks.take 9) (by simp [hleak1.2.2, hcl, feFrzLp1PreSpecs])
-  have hB := hPush (clks[9]'(by omega))
-  have hC := hEx3 (clks.drop 10) (by
-    rw [fetchPcsOfLeak_append, List.length_append, hleak3.2.2]
-    simp [hcl, feFrzLp1PostSpecs, fetchPcsOfLeak])
-  have hcomp := (hA.trans hB).trans hC
-  rw [hleak1.2.1, fetchPcsOfLeak_append, hleak3.2.1] at hcomp
-  have hBrPcs : fetchPcsOfLeak [.fetch 0x704#32 2, .branch (decide (k < 7))] = [0x704#32] := rfl
-  rw [hBrPcs, h13_1] at hcomp
-  simp only [List.nil_append, List.append_nil, List.append_assoc] at hcomp
+  have hEx1' : ∀ ks : List (BitVec 30), ks.length = 9 →
+      XyzzExec c sh ks c1 sh1 [] ((blockPcs 0x6dc feFrzLp1PreSpecs).map (BitVec.ofNat 32)) :=
+    fun ks hks => by
+      rw [← hleak1.2.1]
+      exact hEx1 ks (by rw [hleak1.2.2]; exact hks)
+  have hEx3' : ∀ ks : List (BitVec 30), ks.length = 5 →
+      XyzzExec _ _ ks c3 sh3 []
+        ((blockPcs 0x6fc feFrzLp1PostSpecs).map (BitVec.ofNat 32) ++ [0x704#32]) :=
+    fun ks hks => by
+      have h := hEx3 ks (by rw [fetchPcsOfLeak_append, List.length_append, hleak3.2.2]; exact hks)
+      rwa [fetchPcsOfLeak_append, hleak3.2.1] at h
+  have hcomp := seq_exec (seq_exec hEx1' (one_exec hPush)) hEx3' clks hcl
   have hdEq : d = (sbbStep (st ⟨src + k, by omega⟩) (p256LimbBv k)
-      (feFrzSubAcc st src hsrc k).2).1 := by
-    simp only [sbbStep, hbrIn, a, pl, t, d]
-  rw [hdEq] at hcomp
-  simpa only [List.append_assoc] using hcomp
+      (feFrzSubAcc st src hsrc k).2).1 := by simp only [sbbStep, hbrIn, a, pl, t, d]
+  simp only [h13_1, hdEq, List.nil_append, List.append_nil, List.append_assoc] at hcomp ⊢
+  exact hcomp
 
 private theorem muxWord_spec (x d : BitVec 32) (br : BitVec 32) (hbr : br.toNat ≤ 1) :
     d ^^^ ((x ^^^ d) &&& (0#32 - br)) = if br = 1#32 then x else d := by
   have h01 : br = 0#32 ∨ br = 1#32 := by
     have : br.toNat = 0 ∨ br.toNat = 1 := by omega
     rcases this with h | h
-    · left; exact BitVec.eq_of_toNat_eq h
-    · right; exact BitVec.eq_of_toNat_eq h
+    · left
+      exact BitVec.eq_of_toNat_eq h
+    · right
+      exact BitVec.eq_of_toNat_eq h
   rcases h01 with rfl | rfl
   · simp
   · have hm : (0#32 - 1#32 : BitVec 32) = BitVec.allOnes 32 := by decide
     simp only [hm, ↓reduceIte, BitVec.and_allOnes]
-    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp; cases x.getLsbD i <;> cases d.getLsbD i <;> rfl
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp
+    cases x.getLsbD i <;> cases d.getLsbD i <;> rfl
 
 /-- Full `XyzzExec` spec for `fe_freeze(a0=dst, a1=src)` (`0x6d0` → `raPc`, 208 steps):
 writes canonical `evalStack8 st src % p256 < p256` at `dst` (alias-safe whenever
@@ -452,7 +474,8 @@ theorem feFreeze_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       rw [show clks = clks.take (15 * k) ++ clks.drop (15 * k) from (List.take_append_drop ..).symm]
       have hrep : (List.replicate (k + 1) lp1Pcs).flatten =
           (List.replicate k lp1Pcs).flatten ++ lp1Pcs := by
-        rw [List.replicate_succ', List.flatten_append]; simp
+        rw [List.replicate_succ', List.flatten_append]
+        simp
       rw [hrep]
       exact (hExK (clks.take (15 * k)) (by simp [hcl])).trans
         (hExN (clks.drop (15 * k)) (by simp [hcl]; omega))
@@ -495,7 +518,8 @@ theorem feFreeze_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   -- Pass 2 mux loop (8 × 10 = 80 steps)
   let outWs : List (BitVec 32) := if accBr = 1#32 then stackSlice st src 8 hsrc else accWs
   have houtLen : outWs.length = 8 := by
-    dsimp only [outWs]; split <;> simp [stackSlice_length, hAcc8.1]
+    dsimp only [outWs]
+    split <;> simp [stackSlice_length, hAcc8.1]
   let lp2Pcs := [0x70e#32, 0x710#32] ++
     (blockPcs 0x712 feFrzLp2PostSpecs).map (BitVec.ofNat 32) ++ [0x720#32]
   have hLoop2 : ∀ (m : Nat) (hm : m ≤ 8),
@@ -525,7 +549,9 @@ theorem feFreeze_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       simp only [hk8, ↓reduceIte] at hrelK
       let stK := stackWriteSlice st dst (outWs.take k)
       have hsrcPres : stK ⟨src + k, by omega⟩ = st ⟨src + k, by omega⟩ := by
-        have hlenTk : (outWs.take k).length = k := by simp [houtLen]; omega
+        have hlenTk : (outWs.take k).length = k := by
+          simp [houtLen]
+          omega
         unfold stK stackWriteSlice
         dsimp only
         have hno : ¬ (dst ≤ src + k ∧ src + k < dst + (outWs.take k).length) := by
@@ -563,53 +589,35 @@ theorem feFreeze_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       have h4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
       have hsub9 : BitVec.ofNat 32 (8 - k) + (-1 : Int64).toBitVec.setWidth 32 =
           BitVec.ofNat 32 (7 - k) := by
-        rw [show 8 - k = (7 - k) + 1 by omega]; exact bv_sub1_ofNat (7 - k) (by omega)
+        rw [show 8 - k = (7 - k) + 1 by omega]
+        exact bv_sub1_ofNat (7 - k) (by omega)
       have hstStep : stackSet stK ⟨dst + k, by omega⟩ wk =
           stackWriteSlice st dst (outWs.take (k + 1)) := by
         have htk : outWs.take (k + 1) = outWs.take k ++ [outWs[k]'(by rw [houtLen]; exact hk8)] :=
           List.take_succ_eq_append_getElem (by rw [houtLen]; exact hk8)
-        have hlenTk : (outWs.take k).length = k := by simp [houtLen]; omega
-        have hlenTk1 : (outWs.take k ++ [outWs[k]'(by rw [houtLen]; exact hk8)]).length = k + 1 :=
-          by
+        have hlenTk : (outWs.take k).length = k := by
           simp [houtLen]
           omega
         funext i
+        rw [htk]
         by_cases hi : i = ⟨dst + k, by omega⟩
         · subst hi
-          rw [stackSet_same, htk, hwk]
+          rw [stackSet_same, hwk]
           unfold stackWriteSlice
-          dsimp only
-          have hc : dst ≤ dst + k ∧
-              dst + k < dst + (outWs.take k ++ [outWs[k]'(by rw [houtLen]; exact hk8)]).length := by
-            rw [hlenTk1]
-            omega
-          rw [dite_eq_left hc]
-          have hidx : dst + k - dst = k := by omega
-          simp only [hidx]
-          rw [List.getElem_append_right (by rw [hlenTk]; exact Nat.le_refl _)]
+          simp only [List.length_append, hlenTk, List.length_singleton,
+            show dst ≤ dst + k ∧ dst + k < dst + (k + 1) by omega, and_self, ↓reduceDIte]
+          rw [List.getElem_append_right (by rw [hlenTk]; omega)]
           simp [hlenTk]
-        · rw [stackSet_ne stK hi, htk]
+        · rw [stackSet_ne stK hi]
           unfold stK stackWriteSlice
           have hne : i.val ≠ dst + k := fun h => hi (Fin.ext h)
           by_cases hrange : dst ≤ i.val ∧ i.val < dst + k
-          · have hc1 : dst ≤ i.val ∧ i.val < dst + (outWs.take k).length := by
-              rw [hlenTk]
-              omega
-            have hc2 : dst ≤ i.val ∧
-                i.val < dst + (outWs.take k ++ [outWs[k]'(by rw [houtLen]; exact hk8)]).length := by
-              rw [hlenTk1]
-              omega
-            rw [dite_eq_left hc1, dite_eq_left hc2]
+          · simp only [List.length_append, hlenTk, List.length_singleton, hrange,
+              show dst ≤ i.val ∧ i.val < dst + (k + 1) by omega, and_self, ↓reduceDIte]
             rw [List.getElem_append_left (by rw [hlenTk]; omega)]
-          · have hc1 : ¬ (dst ≤ i.val ∧ i.val < dst + (outWs.take k).length) := by
-              rw [hlenTk]
-              omega
-            have hc2 : ¬ (dst ≤ i.val ∧
-                i.val < dst + (outWs.take k ++ [outWs[k]'(by rw [houtLen]; exact hk8)]).length) :=
-                  by
-              rw [hlenTk1]
-              omega
-            rw [dite_eq_right hc1, dite_eq_right hc2]
+          · simp only [List.length_append, hlenTk, List.length_singleton,
+              show ¬ (dst ≤ i.val ∧ i.val < dst + k) by omega,
+              show ¬ (dst ≤ i.val ∧ i.val < dst + (k + 1)) by omega, ↓reduceDIte]
       have hrunPost2 : ∃ rC2 LC2,
           execPureBlock rB2 stK 0x712 feFrzLp2PostSpecs =
             some (rC2, stackWriteSlice st dst (outWs.take (k + 1)), LC2) ∧
@@ -648,9 +656,13 @@ theorem feFreeze_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         rw [h9C2, RegFile.get_x0]
         by_cases h7 : k < 7
         · simp only [h7, decide_true, bne_iff_ne]
-          intro h0; have := congrArg BitVec.toNat h0; simp at this; omega
+          intro h0
+          have := congrArg BitVec.toNat h0
+          simp at this
+          omega
         · have hk7 : k = 7 := by omega
-          subst hk7; decide
+          subst hk7
+          decide
       have hbr := ct_step_branch
         (d := ⟨rC2, mkXyzzKgMem (stackWriteSlice st dst (outWs.take (k + 1))), {}⟩)
         (tgt := 0x70e) (taken := decide (k < 7)) (by decide) (by decide) (by decide) h720
@@ -658,11 +670,8 @@ theorem feFreeze_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       have hpcTgt : (if decide (k < 7) = true then 0x70e else 0x720 + 2) =
           (if k < 7 then 0x70e else 0x722) := by by_cases h7 : k < 7 <;> simp [h7]
       have hctPost2 := ctReach_cast (hctC2.trans hbr) rfl (by rw [hpcTgt]) rfl
-      have hbrPure : checkLeakValidPure [.fetch 0x720#32 2, .branch (decide (k < 7))] = true :=
-        checkLeakValidPure_of_fetch_mem
-          (by decide +kernel : checkPcsValidPureFast [0x720] = true)
-          (by intro e he; simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-              rcases he with rfl | rfl <;> first | decide | trivial)
+      have hbrPure := pure_ctrl_ok (ev := .branch (decide (k < 7)))
+        (by decide +kernel : checkPcsValidPureFast [0x720] = true) (by decide) trivial
       obtain ⟨cN, shN, hExN, hrelN, hfifN⟩ := xyzzExec_of_ctReach hrelB2 hctPost2
         (by rw [checkLeakValidPure_append, hleakC2.1, hbrPure]; rfl)
         (by split <;> decide) (by split <;> decide)
@@ -672,42 +681,22 @@ theorem feFreeze_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       refine ⟨cN, shN, rC2, opsK ++ [.fifoPop 0 dk], fun clks hcl => ?_, hrelN, hpresC2,
         h8C2, h11C2, h12C2, by rw [h9C2, show 7 - k = 8 - (k + 1) by omega],
         by rw [hfifN, hf0B2], fun fid hne => by rw [hfifN, hothB2 fid hne, hfifA2, hothK fid hne]⟩
-      have hsp2 : clks = clks.take (10 * k) ++ [clks[10 * k]'(by omega)] ++
-          [clks[10 * k + 1]'(by omega)] ++ clks.drop (10 * k + 2) := by
-        have h1' := (List.take_append_drop (10 * k) clks).symm
-        have hd1 : clks.drop (10 * k) = clks[10 * k]'(by omega) :: clks.drop (10 * k + 1) :=
-          List.drop_eq_getElem_cons (by omega)
-        have hd2 : clks.drop (10 * k + 1) =
-            clks[10 * k + 1]'(by omega) :: clks.drop (10 * k + 2) :=
-          List.drop_eq_getElem_cons (by omega)
-        rw [hd1, hd2] at h1'
-        simpa only [List.append_assoc, List.cons_append, List.nil_append] using h1'
-      rw [hsp2]
-      have hrep : (List.replicate (k + 1) lp2Pcs).flatten =
-          (List.replicate k lp2Pcs).flatten ++ lp2Pcs := by
-        rw [List.replicate_succ', List.flatten_append]
-        simp
-      rw [hrep]
-      have eK := hExK (clks.take (10 * k)) (by simp [hcl])
-      have eA2 := hExA2 [clks[10 * k]'(by omega)] rfl
-      have eB2 := hPop (clks[10 * k + 1]'(by omega))
-      have eN := hExN (clks.drop (10 * k + 2)) (by
-        rw [fetchPcsOfLeak_append, List.length_append, hleakC2.2.2]
-        simp [hcl, feFrzLp2PostSpecs, fetchPcsOfLeak]
-        omega)
-      have hcomp := ((eK.trans eA2).trans eB2).trans eN
-      rw [fetchPcsOfLeak_append, hleakC2.2.1] at hcomp
-      have hPcs1 : fetchPcsOfLeak [.fetch 0x70e#32 2,
-        .load (0x0efc#32 + BitVec.ofNat 32 (4 * (src + k))) .W32] =
-          [0x70e#32] := rfl
-      have hPcs2 : fetchPcsOfLeak [.fetch 0x720#32 2, .branch (decide (k < 7))] = [0x720#32] := rfl
-      rw [hPcs1, hPcs2] at hcomp
-      simp only [List.append_nil, List.append_assoc] at hcomp
-      simpa only [lp2Pcs, List.cons_append, List.nil_append, List.append_assoc] using hcomp
+      have hExN' : ∀ ks : List (BitVec 30), ks.length = 8 →
+          XyzzExec _ _ ks cN shN []
+            ((blockPcs 0x712 feFrzLp2PostSpecs).map (BitVec.ofNat 32) ++ [0x720#32]) :=
+        fun ks hks => by
+          have h := hExN ks (by
+            rw [fetchPcsOfLeak_append, List.length_append, hleakC2.2.2]; exact hks)
+          rwa [fetchPcsOfLeak_append, hleakC2.2.1] at h
+      have hcomp := seq_exec (seq_exec (seq_exec hExK hExA2) (one_exec hPop)) hExN' clks
+        (by simp [fetchPcsOfLeak, hcl]; omega)
+      rw [List.replicate_succ', List.flatten_append, List.flatten_singleton]
+      simp only [lp2Pcs, fetchPcsOfLeak, List.nil_append, List.append_nil,
+        List.append_assoc, List.cons_append] at hcomp ⊢
+      exact hcomp
   obtain ⟨c2, sh2, r2, ops2, hEx2, hrel2, hpres2, _, _, _, _, hf0_2, hoth2⟩ :=
     hLoop2 8 (Nat.le_refl _)
   simp only [Nat.lt_irrefl, ↓reduceIte, List.take_of_length_le (Nat.le_of_eq houtLen)] at hrel2
-  -- Return `0x722` (`JALR .x0 .x1 0`)
   have h722 := (fetchDecode_of_halfSpecs_head (by decide) (by decide) feFrz_ret_ok).1
   have hra2 : r2.get .x1 = BitVec.ofNat 32 raPc := by
     rw [hpres2 .x1 (Or.inr (Or.inl rfl)), hra]
@@ -717,12 +706,9 @@ theorem feFreeze_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (by simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : raPc < 2 ^ 32)]; exact hraEv)
       h722 hra2)
     rfl (by rw [int64_ofBitVec_zeroExtend_ofNat (by omega)]) rfl
-  have hretPure : checkLeakValidPure [.fetch 0x722#32 2, .jalr (BitVec.ofNat 32 raPc)] = true :=
-    checkLeakValidPure_of_fetch_mem (by decide +kernel : checkPcsValidPureFast [0x722] = true)
-      (by intro e he; simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-          rcases he with rfl | rfl <;> first | decide | trivial)
+  have hretPure := pure_ctrl_ok (ev := .jalr (BitVec.ofNat 32 raPc))
+    (by decide +kernel : checkPcsValidPureFast [0x722] = true) (by decide) trivial
   obtain ⟨cF, shF, hExF, hrelF, hfifF⟩ := xyzzExec_of_ctReach hrel2 hctRet hretPure hraLt hraEv
-  -- Arithmetic: `evalWords32 outWs = evalStack8 st src % p256`
   have hArith : evalWords32 outWs = evalStack8 st src hsrc % p256 := by
     have hsub := hAcc8.2.2
     rw [evalWords32_p256LimbBv] at hsub
@@ -734,62 +720,33 @@ theorem feFreeze_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     dsimp only [outWs]
     by_cases hbr1 : accBr = 1#32
     · rw [ite_eq_left hbr1]
-      have hbrN : accBr.toNat = 1 := by rw [hbr1]; rfl
-      rw [hbrN] at hsub
-      have hltP : evalWords32 (stackSlice st src 8 hsrc) < p256 := by omega
-      exact (Nat.mod_eq_of_lt hltP).symm
+      rw [show accBr.toNat = 1 by rw [hbr1]; rfl] at hsub
+      exact (Nat.mod_eq_of_lt (by omega)).symm
     · rw [ite_eq_right hbr1]
       have hbr0 : accBr.toNat = 0 := by
-        have : accBr.toNat = 0 ∨ accBr.toNat = 1 := by omega
-        rcases this with h | h
+        rcases (by omega : accBr.toNat = 0 ∨ accBr.toNat = 1) with h | h
         · exact h
         · exact absurd (BitVec.eq_of_toNat_eq h) hbr1
       rw [hbr0] at hsub
-      have hgeP : p256 ≤ evalWords32 (stackSlice st src 8 hsrc) := by omega
-      have hlt2P : evalWords32 (stackSlice st src 8 hsrc) - p256 < p256 := by omega
-      have hmod : evalWords32 (stackSlice st src 8 hsrc) % p256 =
-          evalWords32 (stackSlice st src 8 hsrc) - p256 := by
-        have h1' : evalWords32 (stackSlice st src 8 hsrc) =
-            (evalWords32 (stackSlice st src 8 hsrc) - p256) + p256 := by omega
-        calc evalWords32 (stackSlice st src 8 hsrc) % p256
-            = ((evalWords32 (stackSlice st src 8 hsrc) - p256) + p256) % p256 :=
-              congrArg (· % p256) h1'
-          _ = (evalWords32 (stackSlice st src 8 hsrc) - p256) % p256 := Nat.add_mod_right _ _
-          _ = evalWords32 (stackSlice st src 8 hsrc) - p256 := Nat.mod_eq_of_lt hlt2P
-      omega
+      have : evalWords32 (stackSlice st src 8 hsrc) = evalWords32 accWs + p256 := by omega
+      rw [this, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
   refine ⟨cF, shF, r2, outWs, ops1 ++ ops2, houtLen, hArith, fun clks hcl => ?_, hrelF, hpres2,
     by rw [hfifF, hf0_2, List.drop_eq_nil_of_le (by rw [hAcc8.1]; exact Nat.le_refl _)],
     fun fid hne => by rw [hfifF, hoth2 fid hne]⟩
-  have hsp : clks = clks.take 4 ++ (clks.drop 4).take 120 ++ (clks.drop 124).take 3 ++
-      (clks.drop 127).take 80 ++ clks.drop 207 := by
-    have h1' := (List.take_append_drop 4 clks).symm
-    have h2' := (List.take_append_drop 120 (clks.drop 4)).symm
-    have h3' := (List.take_append_drop 3 (clks.drop 124)).symm
-    have h4' := (List.take_append_drop 80 (clks.drop 127)).symm
-    simp only [List.drop_drop] at h2' h3' h4'
-    rw [h4'] at h3'
-    rw [h3'] at h2'
-    rw [h2'] at h1'
-    simpa [List.append_assoc] using h1'
-  rw [hsp]
-  have eA := hExA (clks.take 4) (by rw [hleakA.2.2]; simp [hcl, feFrzPreSpecs])
-  have e1 := hEx1 ((clks.drop 4).take 120) (by simp [hcl])
-  have eM := hExM ((clks.drop 124).take 3) (by rw [hleakM.2.2]; simp [hcl, feFrzMidSpecs])
-  have e2 := hEx2 ((clks.drop 127).take 80) (by simp [hcl])
-  have eF := hExF (clks.drop 207) (by simp [hcl, fetchPcsOfLeak])
-  have hcomp := (((eA.trans e1).trans eM).trans e2).trans eF
-  rw [hleakA.2.1, hleakM.2.1] at hcomp
-  have hRetPcs : fetchPcsOfLeak [.fetch 0x722#32 2, .jalr (BitVec.ofNat 32 raPc)] = [0x722#32] :=
-    rfl
-  rw [hRetPcs] at hcomp
-  simp only [List.nil_append, List.append_nil, List.append_assoc] at hcomp
-  have hPcsEq : (blockPcs 0x6d0 feFrzPreSpecs).map (BitVec.ofNat 32) ++
-      ((List.replicate 8 lp1Pcs).flatten ++
-       ((blockPcs 0x706 feFrzMidSpecs).map (BitVec.ofNat 32) ++
-        ((List.replicate 8 lp2Pcs).flatten ++ [0x722#32]))) = feFreezePcs := by
-    simp only [feFreezePcs, lp1Pcs, lp2Pcs, List.append_assoc]
-  rw [hPcsEq] at hcomp
-  simpa only [List.append_assoc] using hcomp
+  have hExA' : ∀ ks : List (BitVec 30), ks.length = 4 →
+      XyzzExec c₀ sh₀ ks cA shA [] ((blockPcs 0x6d0 feFrzPreSpecs).map (BitVec.ofNat 32)) :=
+    fun ks hks => by
+      rw [← hleakA.2.1]
+      exact hExA ks (by rw [hleakA.2.2]; exact hks)
+  have hExM' : ∀ ks : List (BitVec 30), ks.length = 3 →
+      XyzzExec c1 sh1 ks cM shM [] ((blockPcs 0x706 feFrzMidSpecs).map (BitVec.ofNat 32)) :=
+    fun ks hks => by
+      rw [← hleakM.2.1]
+      exact hExM ks (by rw [hleakM.2.2]; exact hks)
+  have hcomp := seq_exec (seq_exec (seq_exec (seq_exec hExA' hEx1) hExM') hEx2) hExF clks hcl
+  simp only [feFreezePcs, lp1Pcs, lp2Pcs, fetchPcsOfLeak, List.nil_append, List.append_nil,
+    List.append_assoc] at hcomp ⊢
+  exact hcomp
 
 end
 

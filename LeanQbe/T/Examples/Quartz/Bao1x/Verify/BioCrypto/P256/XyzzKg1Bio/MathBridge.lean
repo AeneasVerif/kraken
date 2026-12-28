@@ -62,12 +62,14 @@ theorem p256AffNMul_add {P : AffPt} (hP : P.onCurve) (m n : Nat) :
 
 theorem p256AffNMul_two {P : AffPt} (hP : P.onCurve) (n : Nat) :
     p256AffNMul (2 * n) P = p256AffAdd (p256AffNMul n P) (p256AffNMul n P) := by
-  rw [Nat.two_mul]; exact p256AffNMul_add hP n n
+  rw [Nat.two_mul]
+  exact p256AffNMul_add hP n n
 
 theorem p256AffNeg_add {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
     p256AffNeg (p256AffAdd P Q) = p256AffAdd (p256AffNeg P) (p256AffNeg Q) := by
   have hPQ := p256AffAdd_onCurve hP hQ
-  have hnP := p256AffNeg_onCurve hP; have hnQ := p256AffNeg_onCurve hQ
+  have hnP := p256AffNeg_onCurve hP
+  have hnQ := p256AffNeg_onCurve hQ
   have h0 : p256AffAdd (p256AffAdd P Q) (p256AffAdd (p256AffNeg P) (p256AffNeg Q)) = .inf := by
     rw [p256AffAdd_assoc hP hQ (p256AffAdd_onCurve hnP hnQ),
       p256AffAdd_comm hnP hnQ,
@@ -83,7 +85,8 @@ theorem p256AffZMul_neg {P : AffPt} (hP : P.onCurve) (z : Int) :
     p256AffZMul (-z) P = p256AffNeg (p256AffZMul z P) := by
   unfold p256AffZMul
   by_cases hz : z = 0
-  · subst hz; rfl
+  · subst hz
+    rfl
   · by_cases hp : 0 ≤ z
     · have hnp : ¬ (0 ≤ -z) := by omega
       simp only [hp, hnp, ↓reduceIte, Int.neg_neg]
@@ -99,15 +102,19 @@ private theorem p256AffNMul_sub_add {P : AffPt} (hP : P.onCurve) (m n : Nat) :
     unfold p256AffZMul
     simp only [hpos, ↓reduceIte, htn]
     have hsplit : m = (m - n) + n := by omega
-    conv => lhs; rw [hsplit, p256AffNMul_add hP (m - n) n]
+    conv =>
+      lhs
+      rw [hsplit, p256AffNMul_add hP (m - n) n]
     exact p256AffAdd_neg_cancel (p256AffNMul_onCurve hP (m - n)) (p256AffNMul_onCurve hP n)
   · have hneg : ¬ (0 ≤ (m : Int) - (n : Int)) := by omega
     have htn : (-((m : Int) - (n : Int))).toNat = n - m := by omega
     unfold p256AffZMul
     simp only [hneg, ↓reduceIte, htn]
     have hsplit : n = (n - m) + m := by omega
-    conv => lhs; rw [hsplit, p256AffNMul_add hP (n - m) m,
-      p256AffNeg_add (p256AffNMul_onCurve hP (n - m)) (p256AffNMul_onCurve hP m)]
+    conv =>
+      lhs
+      rw [hsplit, p256AffNMul_add hP (n - m) m,
+        p256AffNeg_add (p256AffNMul_onCurve hP (n - m)) (p256AffNMul_onCurve hP m)]
     rw [p256AffAdd_comm (p256AffNeg_onCurve (p256AffNMul_onCurve hP (n - m)))
         (p256AffNeg_onCurve (p256AffNMul_onCurve hP m)),
       ← p256AffAdd_assoc (p256AffNMul_onCurve hP m)
@@ -136,23 +143,31 @@ theorem p256AffZMul_add {P : AffPt} (hP : P.onCurve) (a b : Int) :
 
 theorem p256AffZMul_two_mul {P : AffPt} (hP : P.onCurve) (a : Int) :
     p256AffZMul (2 * a) P = p256AffAdd (p256AffZMul a P) (p256AffZMul a P) := by
-  rw [show 2 * a = a + a by omega]; exact p256AffZMul_add hP a a
+  rw [show 2 * a = a + a by omega]
+  exact p256AffZMul_add hP a a
 
 theorem p256AffZMul_mul {P : AffPt} (hP : P.onCurve) (a b : Int) :
     p256AffZMul (a * b) P = p256AffZMul a (p256AffZMul b P) := by
   have hNat : ∀ m : Nat, p256AffZMul ((m : Int) * b) P = p256AffNMul m (p256AffZMul b P) := by
-    intro m; induction m with
+    intro m
+    induction m with
     | zero => simp [p256AffZMul, p256AffNMul]
     | succ k ih =>
       rw [show ((k + 1 : Nat) : Int) * b = (k : Int) * b + b by push_cast; grobner,
         p256AffZMul_add hP, ih, p256AffNMul]
   by_cases ha : 0 ≤ a
   · have ha' : a = (a.toNat : Int) := by omega
-    conv => lhs; rw [ha']
-    rw [hNat a.toNat]; simp [p256AffZMul, ha]
+    conv =>
+      lhs
+      rw [ha']
+    rw [hNat a.toNat]
+    simp [p256AffZMul, ha]
   · have ha' : a = -((-a).toNat : Int) := by omega
-    conv => lhs; rw [ha', Int.neg_mul, p256AffZMul_neg hP]
-    rw [hNat (-a).toNat]; simp [p256AffZMul, ha]
+    conv =>
+      lhs
+      rw [ha', Int.neg_mul, p256AffZMul_neg hP]
+    rw [hNat (-a).toNat]
+    simp [p256AffZMul, ha]
 
 end
 
@@ -214,7 +229,8 @@ private theorem toFp'_int_mod {a : Nat} {z : Int}
   have hz0 : 0 ≤ z.emod (p256 : Int) := Int.emod_nonneg z (by decide)
   have hzlt : z.emod (p256 : Int) < (p256 : Int) := Int.emod_lt_of_pos z (by decide)
   have ha : ((a % p256 : Nat) : Int) = z.emod (p256 : Int) := by
-    rw [Int.natCast_emod]; exact h
+    rw [Int.natCast_emod]
+    exact h
   have htn : (z.emod (p256 : Int)).toNat = a % p256 := by omega
   rw [htn, Nat.mod_mod]
 
@@ -237,7 +253,8 @@ private theorem jacToAff_eq_of_rep {P : JacPt} {x y : Nat}
   rw [hpx, hpy]
 
 private theorem jacToAff_rep {P : JacPt} (hZ : P.Z % p256 ≠ 0) :
-    let x := (jacToAffPair P).1; let y := (jacToAffPair P).2
+    let x := (jacToAffPair P).1
+    let y := (jacToAffPair P).2
     x < p256 ∧ y < p256 ∧
     toFp' P.X = toFp' x * (toFp' P.Z * toFp' P.Z) ∧
     toFp' P.Y = toFp' y * (toFp' P.Z * toFp' P.Z * toFp' P.Z) ∧
@@ -249,9 +266,11 @@ private theorem jacToAff_rep {P : JacPt} (hZ : P.Z % p256 ≠ 0) :
   have h2 : (jacToAffPair P).2 = fpMul P.Y (fpMul (fpSqr (fpInv P.Z)) (fpInv P.Z)) := by
     rw [jacToAffPair_eq_fpInv]
   have hX : toFp' P.X = toFp' (jacToAffPair P).1 * (toFp' P.Z * toFp' P.Z) := by
-    rw [h1, toFp'_mul, toFp'_sqr]; grobner
+    rw [h1, toFp'_mul, toFp'_sqr]
+    grobner
   have hY : toFp' P.Y = toFp' (jacToAffPair P).2 * (toFp' P.Z * toFp' P.Z * toFp' P.Z) := by
-    rw [h2, toFp'_mul, toFp'_mul, toFp'_sqr]; grobner
+    rw [h2, toFp'_mul, toFp'_mul, toFp'_sqr]
+    grobner
   refine ⟨h1 ▸ fpMul_lt _ _, h2 ▸ fpMul_lt _ _, hX, hY, ?_, ?_⟩
   · have hm : P.X % p256 = ((jacToAffPair P).1 * P.Z * P.Z) % p256 := by
       have := toFp'_eq_iff.mp (show toFp' P.X = toFp' ((jacToAffPair P).1 * P.Z * P.Z) by
@@ -293,7 +312,9 @@ private theorem toFp'_eq_of_int_mul2 {A x Z : Nat} {e : Int}
     exact int_mod_mul_l (int_mod_mul_l hx.symm)
   rw [← Int.natCast_emod, ← Int.natCast_emod] at h1
   have h3 := toFp'_eq_iff.mpr (Int.ofNat.inj h1)
-  rw [h3]; apply Fin.ext; simp [toFp', Fin.val_mul, Nat.mul_assoc]
+  rw [h3]
+  apply Fin.ext
+  simp [toFp', Fin.val_mul, Nat.mul_assoc]
 
 private theorem toFp'_eq_of_int_mul3 {A y Z : Nat} {e : Int}
     (hA : (A : Int) % (p256 : Int) = (e * Z * Z * Z) % (p256 : Int))
@@ -304,7 +325,9 @@ private theorem toFp'_eq_of_int_mul3 {A y Z : Nat} {e : Int}
     exact int_mod_mul_l (int_mod_mul_l (int_mod_mul_l hy.symm))
   rw [← Int.natCast_emod, ← Int.natCast_emod] at h1
   have h3 := toFp'_eq_iff.mpr (Int.ofNat.inj h1)
-  rw [h3]; apply Fin.ext; simp [toFp', Fin.val_mul, Nat.mul_assoc]
+  rw [h3]
+  apply Fin.ext
+  simp [toFp', Fin.val_mul, Nat.mul_assoc]
 
 private theorem toFp'_zero : toFp' 0 = (0 : Fp) := by decide
 
@@ -322,7 +345,8 @@ theorem jacToAff_onCurve {P : JacPt} (hP : P.onCurve) : (jacToAff P).onCurve := 
     refine ⟨hxlt, hylt, ?_⟩
     have hZne : toFp' P.Z ≠ 0 := toFp'_ne0_of_mod hZ
     have hZ6ne : toFp' P.Z * toFp' P.Z * toFp' P.Z * (toFp' P.Z * toFp' P.Z * toFp' P.Z) ≠ 0 := by
-      intro h; rcases fp_mul_zero' h with h1 | h1 <;>
+      intro h
+      rcases fp_mul_zero' h with h1 | h1 <;>
         (rcases fp_mul_zero' h1 with h2 | h2
          · rcases fp_mul_zero' h2 with h3 | h3 <;> exact hZne h3
          · exact hZne h2)
@@ -350,14 +374,18 @@ theorem jacToAff_double {P : JacPt} (_hP : P.onCurve) :
     have hPaff : jacToAff P = .pt (jacToAffPair P).1 (jacToAffPair P).2 := by
       simp [jacToAff, hZ]
     rw [hPaff]
-    let x1 := (jacToAffPair P).1; let y1 := (jacToAffPair P).2
+    let x1 := (jacToAffPair P).1
+    let y1 := (jacToAffPair P).2
     by_cases hy0 : (y1 + y1) % p256 = 0
     · have hY0 : P.Y % p256 = 0 := by
         have h2y : (2 : Fp) * toFp' y1 = 0 := by
           have : toFp' (fpAdd y1 y1) = 0 := toFp'_eq_iff.mpr (by simpa [fpAdd] using hy0)
-          rw [toFp'_add] at this; grobner
+          rw [toFp'_add] at this
+          grobner
         have hy10 : toFp' y1 = 0 := fp_cancel_l' (by decide : (2 : Fp) ≠ 0) (h2y.trans (by grobner))
-        have hP0 : toFp' P.Y = toFp' 0 := by rw [hY, hy10, toFp'_zero]; grobner
+        have hP0 : toFp' P.Y = toFp' 0 := by
+          rw [hY, hy10, toFp'_zero]
+          grobner
         exact toFp'_eq_iff.mp hP0
       simp [jacToAff, jacDouble_two_torsion hY0, p256AffAdd, hy0, y1]
     · let lam := fpMul (fpSub (fpMul 3 (fpSqr x1)) 3) (fpInv (fpAdd y1 y1))
@@ -366,11 +394,16 @@ theorem jacToAff_double {P : JacPt} (_hP : P.onCurve) :
       have h2yne : fpAdd y1 y1 % p256 ≠ 0 := by rwa [fpAdd, Nat.mod_mod]
       have hinv := toFp'_fpInv_mul h2yne
       have hlamFp : 2 * toFp' y1 * toFp' lam = 3 * toFp' x1 * toFp' x1 - 3 := by
-        have h2y : toFp' (fpAdd y1 y1) = 2 * toFp' y1 := by rw [toFp'_add]; grobner
+        have h2y : toFp' (fpAdd y1 y1) = 2 * toFp' y1 := by
+          rw [toFp'_add]
+          grobner
         have h3 : toFp' 3 = (3 : Fp) := by decide
         have hl : toFp' lam = (3 * toFp' x1 * toFp' x1 - 3) * toFp' (fpInv (fpAdd y1 y1)) := by
-          dsimp only [lam]; rw [toFp'_mul, toFp'_sub, toFp'_mul, toFp'_sqr, h3]; grobner
-        rw [h2y] at hinv; grobner
+          dsimp only [lam]
+          rw [toFp'_mul, toFp'_sub, toFp'_mul, toFp'_sqr, h3]
+          grobner
+        rw [h2y] at hinv
+        grobner
       have hlamI : (2 * (y1 : Int) * lam) % (p256 : Int) =
         (3 * (x1 : Int) * x1 - 3) % (p256 : Int) := by
         have hm :=
@@ -384,12 +417,16 @@ theorem jacToAff_double {P : JacPt} (_hP : P.onCurve) :
             (3 * (x1 : Int) * x1 - 3) % (p256 : Int) := by
           rw [fpSub_int_cast, Int.sub_emod, fpMul_int_cast, Int.mul_emod, fpSqr_int_cast,
             ← Int.mul_emod, ← Int.sub_emod]
-          congr 1; grobner
+          congr 1
+          grobner
         have hL : (2 * (y1 : Int) * lam) % (p256 : Int) = ((2 * y1 * lam % p256 : Nat) : Int) := by
-          rw [Int.natCast_emod]; push_cast; rfl
+          rw [Int.natCast_emod]
+          push_cast
+          rfl
         have hR : ((fpSub (fpMul 3 (fpSqr x1)) 3 % p256 : Nat) : Int) =
             (3 * (x1 : Int) * x1 - 3) % (p256 : Int) := by
-          rw [Int.natCast_emod]; exact hsub
+          rw [Int.natCast_emod]
+          exact hsub
         rw [hL, hm, hR]
       obtain ⟨hZd, hXd, hYd⟩ := jacDouble_affine P x1 y1 lam hXi hYi hlamI
       have hZne : toFp' P.Z ≠ 0 := toFp'_ne0_of_mod hZ
@@ -397,16 +434,22 @@ theorem jacToAff_double {P : JacPt} (_hP : P.onCurve) :
         intro h0
         have h2y0 : toFp' (2 * y1 * P.Z * P.Z * P.Z * P.Z) = 0 := by
           have hcast : ((2 * y1 * P.Z * P.Z * P.Z * P.Z : Nat) : Int) =
-              2 * (y1 : Int) * P.Z * P.Z * P.Z * P.Z := by push_cast; rfl
+              2 * (y1 : Int) * P.Z * P.Z * P.Z * P.Z := by
+                push_cast
+                rfl
           have hm : (2 * y1 * P.Z * P.Z * P.Z * P.Z) % p256 = 0 := by
             have hI : ((2 * y1 * P.Z * P.Z * P.Z * P.Z : Nat) : Int) % (p256 : Int) = 0 := by
-              rw [hcast, ← hZd, ← Int.natCast_emod, h0]; rfl
-            rw [← Int.natCast_emod] at hI; exact Int.ofNat.inj hI
+              rw [hcast, ← hZd, ← Int.natCast_emod, h0]
+              rfl
+            rw [← Int.natCast_emod] at hI
+            exact Int.ofNat.inj hI
           exact (toFp'_eq_iff.mpr hm).trans toFp'_zero
         have hf : (2 : Fp) * toFp' y1 * toFp' P.Z * toFp' P.Z * toFp' P.Z * toFp' P.Z = 0 := by
           have h2 : toFp' 2 = (2 : Fp) := by decide
           rw [← h2y0, ← h2]
-          simp only [← toFp'_mul]; apply Fin.ext; simp [toFp', fpMul]
+          simp only [← toFp'_mul]
+          apply Fin.ext
+          simp [toFp', fpMul]
         have hyne' : (2 : Fp) * toFp' y1 ≠ 0 := fun h => h2yne (by
           have : toFp' (fpAdd y1 y1) = toFp' 0 := by rw [toFp'_add, toFp'_zero]; grobner
           simpa [fpAdd] using toFp'_eq_iff.mp this)
@@ -437,20 +480,26 @@ theorem jacToAff_double {P : JacPt} (_hP : P.onCurve) :
 theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
     jacToAff (jacAdd P Q) = p256AffAdd (jacToAff P) (jacToAff Q) := by
   by_cases hPZ : P.Z % p256 = 0
-  · rw [jacAdd_left_inf hPZ hQ.1]; simp [jacToAff, hPZ, p256AffAdd_inf_left]
+  · rw [jacAdd_left_inf hPZ hQ.1]
+    simp [jacToAff, hPZ, p256AffAdd_inf_left]
   · by_cases hQZ : Q.Z % p256 = 0
-    · rw [jacAdd_right_inf hPZ hP.1 hQZ]; simp [jacToAff, hQZ, p256AffAdd_inf_right]
+    · rw [jacAdd_right_inf hPZ hP.1 hQZ]
+      simp [jacToAff, hQZ, p256AffAdd_inf_right]
     · obtain ⟨hx1, hy1, hX1, hY1, hX1i, hY1i⟩ := jacToAff_rep hPZ
       obtain ⟨hx2, hy2, hX2, hY2, hX2i, hY2i⟩ := jacToAff_rep hQZ
       have hPa : jacToAff P = .pt (jacToAffPair P).1 (jacToAffPair P).2 := by simp [jacToAff, hPZ]
       have hQa : jacToAff Q = .pt (jacToAffPair Q).1 (jacToAffPair Q).2 := by simp [jacToAff, hQZ]
       rw [hPa, hQa]
-      let x1 := (jacToAffPair P).1; let y1 := (jacToAffPair P).2
-      let x2 := (jacToAffPair Q).1; let y2 := (jacToAffPair Q).2
-      have hPzne := toFp'_ne0_of_mod hPZ; have hQzne := toFp'_ne0_of_mod hQZ
+      let x1 := (jacToAffPair P).1
+      let y1 := (jacToAffPair P).2
+      let x2 := (jacToAffPair Q).1
+      let y2 := (jacToAffPair Q).2
+      have hPzne := toFp'_ne0_of_mod hPZ
+      have hQzne := toFp'_ne0_of_mod hQZ
       have hH_fp : toFp' (jacAddCore P Q).2.1 =
           (toFp' x2 - toFp' x1) * (toFp' P.Z * toFp' P.Z * (toFp' Q.Z * toFp' Q.Z)) := by
-        dsimp only [jacAddCore]; rw [toFp'_sub, toFp'_mul, toFp'_sqr, toFp'_mul, toFp'_sqr, hX1,
+        dsimp only [jacAddCore]
+        rw [toFp'_sub, toFp'_mul, toFp'_sqr, toFp'_mul, toFp'_sqr, hX1,
           hX2]
         grobner
       have hR_fp : toFp' (jacAddCore P Q).2.2 =
@@ -460,10 +509,12 @@ theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
         rw [toFp'_sub, toFp'_mul, toFp'_mul, toFp'_sqr, toFp'_mul, toFp'_mul, toFp'_sqr, hY1, hY2]
         grobner
       have hZ2ne : toFp' P.Z * toFp' P.Z * (toFp' Q.Z * toFp' Q.Z) ≠ 0 := by
-        intro h; rcases fp_mul_zero' h with h1 | h1 <;>
+        intro h
+        rcases fp_mul_zero' h with h1 | h1 <;>
           (rcases fp_mul_zero' h1 with h2 | h2 <;> first | exact hPzne h2 | exact hQzne h2)
       have hZ3ne : toFp' P.Z * toFp' P.Z * toFp' P.Z * (toFp' Q.Z * toFp' Q.Z * toFp' Q.Z) ≠ 0 := by
-        intro h; rcases fp_mul_zero' h with h1 | h1 <;>
+        intro h
+        rcases fp_mul_zero' h with h1 | h1 <;>
           (rcases fp_mul_zero' h1 with h2 | h2
            · rcases fp_mul_zero' h2 with h3 | h3 <;> first | exact hPzne h3 | exact hQzne h3
            · first | exact hPzne h2 | exact hQzne h2)
@@ -471,7 +522,9 @@ theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
         have hlt : (jacAddCore P Q).2.1 < p256 := fpSub_lt _ _
         constructor
         · intro h0
-          have hfp : toFp' (jacAddCore P Q).2.1 = 0 := by rw [h0]; exact toFp'_zero
+          have hfp : toFp' (jacAddCore P Q).2.1 = 0 := by
+            rw [h0]
+            exact toFp'_zero
           rw [hH_fp] at hfp
           rcases fp_mul_zero' hfp with hdx | hz
           · have hm := toFp'_eq_iff.mp (show toFp' x1 = toFp' x2 by grobner)
@@ -479,14 +532,17 @@ theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
           · exact absurd hz hZ2ne
         · intro hxEq
           have hfp : toFp' (jacAddCore P Q).2.1 = toFp' 0 := by
-            rw [hH_fp, hxEq, toFp'_zero]; grobner
+            rw [hH_fp, hxEq, toFp'_zero]
+            grobner
           have hm := toFp'_eq_iff.mp hfp
           rwa [Nat.mod_eq_of_lt hlt, Nat.zero_mod] at hm
       have hR0_iff : (jacAddCore P Q).2.2 = 0 ↔ y1 = y2 := by
         have hlt : (jacAddCore P Q).2.2 < p256 := fpSub_lt _ _
         constructor
         · intro h0
-          have hfp : toFp' (jacAddCore P Q).2.2 = 0 := by rw [h0]; exact toFp'_zero
+          have hfp : toFp' (jacAddCore P Q).2.2 = 0 := by
+            rw [h0]
+            exact toFp'_zero
           rw [hR_fp] at hfp
           rcases fp_mul_zero' hfp with hdy | hz
           · have hm := toFp'_eq_iff.mp (show toFp' y1 = toFp' y2 by grobner)
@@ -494,7 +550,8 @@ theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
           · exact absurd hz hZ3ne
         · intro hyEq
           have hfp : toFp' (jacAddCore P Q).2.2 = toFp' 0 := by
-            rw [hR_fp, hyEq, toFp'_zero]; grobner
+            rw [hR_fp, hyEq, toFp'_zero]
+            grobner
           have hm := toFp'_eq_iff.mp hfp
           rwa [Nat.mod_eq_of_lt hlt, Nat.zero_mod] at hm
       unfold jacAdd
@@ -511,11 +568,15 @@ theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
           simp only [hRne, and_false, ↓reduceIte]
           have hZ0 : (jacAddCore P Q).1.Z % p256 = 0 := by
             change fpMul (fpMul P.Z Q.Z) (jacAddCore P Q).2.1 % p256 = 0
-            rw [hH0]; simp [fpMul]
-          have hPcur := jacToAff_onCurve hP; rw [hPa] at hPcur
-          have hQcur := jacToAff_onCurve hQ; rw [hQa] at hQcur
+            rw [hH0]
+            simp [fpMul]
+          have hPcur := jacToAff_onCurve hP
+          rw [hPa] at hPcur
+          have hQcur := jacToAff_onCurve hQ
+          rw [hQa] at hQcur
           have hySum0 : (y1 + y2) % p256 = 0 := by
-            have h1 := congrArg toFp' hPcur.2.2; have h2 := congrArg toFp' hQcur.2.2
+            have h1 := congrArg toFp' hPcur.2.2
+            have h2 := congrArg toFp' hQcur.2.2
             rw [toFp'_sqr] at h1 h2
             have hR12 : toFp' (fpAdd (fpAdd (fpMul (fpSqr x1) x1) (fpMul a256 x1)) b256) =
                 toFp' (fpAdd (fpAdd (fpMul (fpSqr x2) x2) (fpMul a256 x2)) b256) := by
@@ -524,10 +585,13 @@ theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
               h1.trans (hR12.trans h2.symm)
             rcases fp_mul_zero' (show (toFp' y1 - toFp' y2) * (toFp' y1 + toFp' y2) = 0 by
               grobner) with hsub | hadd
-            · exfalso; apply hyEq
+            · exfalso
+              apply hyEq
               have hm := toFp'_eq_iff.mp (show toFp' y1 = toFp' y2 by grobner)
               rwa [Nat.mod_eq_of_lt hy1, Nat.mod_eq_of_lt hy2] at hm
-            · have hfp : toFp' (fpAdd y1 y2) = toFp' 0 := by rw [toFp'_add, toFp'_zero]; exact hadd
+            · have hfp : toFp' (fpAdd y1 y2) = toFp' 0 := by
+                rw [toFp'_add, toFp'_zero]
+                exact hadd
               simpa [fpAdd] using toFp'_eq_iff.mp hfp
           simp [jacToAff, hZ0, p256AffAdd, hxEq, hySum0, x1, y1, x2, y2]
       · have hHne : (jacAddCore P Q).2.1 ≠ 0 := fun h => hxEq (hH0_iff.mp h)
@@ -537,7 +601,8 @@ theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
         have hdxNe : fpSub x2 x1 % p256 ≠ 0 := by
           intro h0
           have hfp : toFp' x2 - toFp' x1 = 0 := by
-            rw [← toFp'_sub]; exact (toFp'_eq_iff.mpr h0).trans toFp'_zero
+            rw [← toFp'_sub]
+            exact (toFp'_eq_iff.mpr h0).trans toFp'_zero
           exact hxModNe (toFp'_eq_iff.mp (by grobner))
         let lam := fpMul (fpSub y2 y1) (fpInv (fpSub x2 x1))
         let x3 := fpSub (fpSub (fpSqr lam) x1) x2
@@ -545,8 +610,10 @@ theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
         have hinv := toFp'_fpInv_mul hdxNe
         have hlamFp : (toFp' x2 - toFp' x1) * toFp' lam = toFp' y2 - toFp' y1 := by
           have hl : toFp' lam = (toFp' y2 - toFp' y1) * toFp' (fpInv (fpSub x2 x1)) := by
-            dsimp only [lam]; rw [toFp'_mul, toFp'_sub]
-          rw [toFp'_sub] at hinv; grobner
+            dsimp only [lam]
+            rw [toFp'_mul, toFp'_sub]
+          rw [toFp'_sub] at hinv
+          grobner
         have hlamI : (((x2 : Int) - x1) * lam) % (p256 : Int) = ((y2 : Int) - y1) % (p256 : Int) :=
           by
           have h1 : toFp' (fpMul (fpSub x2 x1) lam) = toFp' (fpSub y2 y1) := by
@@ -557,7 +624,8 @@ theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
             rw [Int.natCast_emod]
             exact (int_mod_mul_l (fpSub_int_cast x2 x1).symm).trans (fpMul_int_cast _ _).symm
           have hR : ((fpSub y2 y1 % p256 : Nat) : Int) = ((y2 : Int) - y1) % (p256 : Int) := by
-            rw [Int.natCast_emod]; exact fpSub_int_cast y2 y1
+            rw [Int.natCast_emod]
+            exact fpSub_int_cast y2 y1
           rw [hL, hm, hR]
         obtain ⟨hZa, hXa, hYa⟩ := jacAddCore_affine P Q x1 y1 x2 y2 lam hX1i hY1i hX2i hY2i hlamI
         have hZaNe : (jacAddCore P Q).1.Z % p256 ≠ 0 := by
@@ -565,7 +633,8 @@ theorem jacToAff_add {P Q : JacPt} (hP : P.onCurve) (hQ : Q.onCurve) :
           have hfp : toFp' (jacAddCore P Q).1.Z = 0 := (toFp'_eq_iff.mpr h0).trans toFp'_zero
           have hzdef : toFp' (jacAddCore P Q).1.Z =
               toFp' P.Z * toFp' Q.Z * toFp' (jacAddCore P Q).2.1 := by
-            dsimp only [jacAddCore]; rw [toFp'_mul, toFp'_mul]
+            dsimp only [jacAddCore]
+            rw [toFp'_mul, toFp'_mul]
           rw [hzdef] at hfp
           rcases fp_mul_zero' hfp with h1 | h2
           · rcases fp_mul_zero' h1 with h1 | h1
@@ -596,7 +665,8 @@ theorem jacScalarMulLoop_onCurve (k : Nat) {P : JacPt} (hP : P.onCurve) :
   | rem + 1, acc, ha => by
     rw [jacScalarMulLoop_succ]
     refine jacScalarMulLoop_onCurve k hP rem _ ?_
-    unfold jacScalarStep; split
+    unfold jacScalarStep
+    split
     · exact jacDouble_onCurve ha
     · exact jacAdd_onCurve (jacDouble_onCurve ha) hP
 
@@ -609,9 +679,11 @@ theorem jacToAff_scalarMulLoop (k : Nat) {P : JacPt} (hP : P.onCurve) :
     simp [jacScalarMulLoop, Nat.mod_one, p256AffNMul, p256AffAdd_inf_left, p256AffAdd_inf_right]
   | rem + 1, acc, hacc => by
     rw [jacScalarMulLoop_succ]
-    have hA := jacToAff_onCurve hacc; have hPa := jacToAff_onCurve hP
+    have hA := jacToAff_onCurve hacc
+    have hPa := jacToAff_onCurve hP
     have hstepOn : (jacScalarStep ((k / 2 ^ rem) % 2) P acc).onCurve := by
-      unfold jacScalarStep; split
+      unfold jacScalarStep
+      split
       · exact jacDouble_onCurve hacc
       · exact jacAdd_onCurve (jacDouble_onCurve hacc) hP
     rw [jacToAff_scalarMulLoop k hP rem _ hstepOn]
@@ -637,10 +709,12 @@ theorem jacToAff_scalarMulLoop (k : Nat) {P : JacPt} (hP : P.onCurve) :
         p256AffNMul_add hPa (2 ^ rem) (k % 2 ^ rem)]
       have hdist : ∀ (m : Nat) (X Y : AffPt), X.onCurve → Y.onCurve →
           p256AffNMul m (p256AffAdd X Y) = p256AffAdd (p256AffNMul m X) (p256AffNMul m Y) := by
-        intro m X Y hX hY; induction m with
+        intro m X Y hX hY
+        induction m with
         | zero => rfl
         | succ m ih =>
-          have h1 := p256AffNMul_onCurve hX m; have h2 := p256AffNMul_onCurve hY m
+          have h1 := p256AffNMul_onCurve hX m
+          have h2 := p256AffNMul_onCurve hY m
           rw [p256AffNMul, ih, p256AffNMul, p256AffNMul,
             p256AffAdd_assoc h1 h2 (p256AffAdd_onCurve hX hY),
             ← p256AffAdd_assoc h2 hX hY, p256AffAdd_comm h2 hX,
@@ -696,22 +770,29 @@ private theorem p256AffNMul_gcd_inf {P : AffPt} (hP : P.onCurve) :
         p256AffNMul (x - y) P = .inf := fun x y hle hx hy => by
       have h1 : p256AffNMul x P = p256AffAdd (p256AffNMul (x - y) P) (p256AffNMul y P) := by
         rw [← p256AffNMul_add hP, Nat.sub_add_cancel hle]
-      rw [hx, hy, p256AffAdd_inf_right] at h1; exact h1.symm
+      rw [hx, hy, p256AffAdd_inf_right] at h1
+      exact h1.symm
     cases b with
     | zero => simpa using ha
     | succ b' =>
       by_cases hle : b' + 1 ≤ a
       · have hG : Nat.gcd a (b' + 1) = Nat.gcd (a - (b' + 1)) (b' + 1) := by
-          conv => lhs; rw [show a = (a - (b' + 1)) + (b' + 1) by omega, Nat.gcd_add_self_left]
-        rw [hG]; exact ih _ (by omega) _ _ rfl (hsub _ _ hle ha hb) hb
+          conv =>
+            lhs
+            rw [show a = (a - (b' + 1)) + (b' + 1) by omega, Nat.gcd_add_self_left]
+        rw [hG]
+        exact ih _ (by omega) _ _ rfl (hsub _ _ hle ha hb) hb
       · cases a with
         | zero => simpa using hb
         | succ a' =>
           rw [Nat.gcd_comm]
           have hG : Nat.gcd (b' + 1) (a' + 1) = Nat.gcd (b' + 1 - (a' + 1)) (a' + 1) := by
-            conv => lhs; rw [show b' + 1 = (b' + 1 - (a' + 1)) + (a' + 1) by omega,
-              Nat.gcd_add_self_left]
-          rw [hG]; exact ih _ (by omega) _ _ rfl (hsub _ _ (by omega) hb ha) ha
+            conv =>
+              lhs
+              rw [show b' + 1 = (b' + 1 - (a' + 1)) + (a' + 1) by omega,
+                Nat.gcd_add_self_left]
+          rw [hG]
+          exact ih _ (by omega) _ _ rfl (hsub _ _ (by omega) hb ha) ha
 
 /-- Prime-order exact subgroup characterization: `[z]G = O ↔ n256 ∣ z`. -/
 theorem p256AffZMul_G_eq_inf_iff (z : Int) :
@@ -733,14 +814,16 @@ theorem p256AffZMul_G_eq_inf_iff (z : Int) :
         p256AffNMul p G_aff = .inf → p ∣ a := fun {p a} hp haInf hpInf => by
       have hg := p256AffNMul_gcd_inf G_onCurve (a + p) a p rfl haInf hpInf
       rcases hp (Nat.gcd a p) (Nat.gcd_dvd_right a p) with h1 | hpeq
-      · rw [h1] at hg; simp [p256AffNMul, p256AffAdd_inf_left, G_aff] at hg
+      · rw [h1] at hg
+        simp [p256AffNMul, p256AffAdd_inf_left, G_aff] at hg
       · exact hpeq ▸ Nat.gcd_dvd_left a p
     exact Int.dvd_natAbs.mp (Int.ofNat_dvd.mpr (hPrimeDvd n256_isPrime.2 hzNat hnNat))
   · rintro ⟨q, rfl⟩
     rw [Int.mul_comm, p256AffZMul_mul G_onCurve q (n256 : Int), p256AffZMul_n256_G]
     have hN : ∀ m, p256AffNMul m .inf = .inf := fun m => by
       induction m with | zero => rfl | succ k ih => simp [p256AffNMul, ih, p256AffAdd_inf_left]
-    unfold p256AffZMul; split <;> simp [hN, p256AffNeg]
+    unfold p256AffZMul
+    split <;> simp [hN, p256AffNeg]
 
 theorem p256AffZMul_G_x_ne {a b : Int} {x1 y1 x2 y2 : Nat}
     (ha : p256AffZMul a G_aff = .pt x1 y1) (hb : p256AffZMul b G_aff = .pt x2 y2)
@@ -750,8 +833,10 @@ theorem p256AffZMul_G_x_ne {a b : Int} {x1 y1 x2 y2 : Nat}
   have h1 := ha ▸ p256AffZMul_onCurve G_onCurve a
   have h2 := hb ▸ p256AffZMul_onCurve G_onCurve b
   have hxe : x1 = x2 := by rwa [Nat.mod_eq_of_lt h1.1, Nat.mod_eq_of_lt h2.1] at hxEq
-  have hc1 := congrArg toFp' h1.2.2; have hc2 := congrArg toFp' h2.2.2
-  rw [toFp'_sqr] at hc1 hc2; rw [hxe] at hc1
+  have hc1 := congrArg toFp' h1.2.2
+  have hc2 := congrArg toFp' h2.2.2
+  rw [toFp'_sqr] at hc1 hc2
+  rw [hxe] at hc1
   rcases fp_mul_zero' (show (toFp' y1 - toFp' y2) * (toFp' y1 + toFp' y2) = 0 by
     rw [← hc2] at hc1; grobner) with hysub | hyadd
   · have hye : y1 = y2 := by
@@ -763,10 +848,13 @@ theorem p256AffZMul_G_x_ne {a b : Int} {x1 y1 x2 y2 : Nat}
         p256AffAdd_neg_right (p256AffZMul_onCurve G_onCurve b)]
     exact hsub (Int.emod_eq_zero_of_dvd ((p256AffZMul_G_eq_inf_iff _).mp h0))
   · have hsum0 : (y1 + y2) % p256 = 0 := by
-      have hfp : toFp' (fpAdd y1 y2) = toFp' 0 := by rw [toFp'_add, toFp'_zero]; exact hyadd
+      have hfp : toFp' (fpAdd y1 y2) = toFp' 0 := by
+        rw [toFp'_add, toFp'_zero]
+        exact hyadd
       simpa [fpAdd] using toFp'_eq_iff.mp hfp
     have h0 : p256AffZMul (a + b) G_aff = .inf := by
-      rw [p256AffZMul_add G_onCurve, ha, hb]; simp [p256AffAdd, hxEq, hsum0]
+      rw [p256AffZMul_add G_onCurve, ha, hb]
+      simp [p256AffAdd, hxEq, hsum0]
     exact hadd (Int.emod_eq_zero_of_dvd ((p256AffZMul_G_eq_inf_iff _).mp h0))
 
 /-- For every valid scalar `1 ≤ k < n256`, `[oddAdjustN256 k]G` is a finite point `.pt x y`
@@ -787,10 +875,12 @@ theorem p256AffZMul_oddAdjust_x {k : Nat} (hk1 : 1 ≤ k) (hk_lt : k < n256) :
     hk_nz ((p256AffZMul_G_eq_inf_iff _).mp h)
   have hjac := jacToAff_scalarMul_G hk_lt256
   have hZne : (jacScalarMulLoop k ⟨Gx, Gy, 1⟩ 256 JacPt.inf).Z % p256 ≠ 0 := by
-    intro h0; apply hneInf
+    intro h0
+    apply hneInf
     have : jacToAff (jacScalarMulLoop k ⟨Gx, Gy, 1⟩ 256 JacPt.inf) = .inf := by
       simp [jacToAff, h0]
-    rw [hjac] at this; simpa [p256AffZMul] using this
+    rw [hjac] at this
+    simpa [p256AffZMul] using this
   have hPtK : p256AffZMul (k : Int) G_aff =
       .pt (jacToAffPair (jacScalarMulLoop k ⟨Gx, Gy, 1⟩ 256 JacPt.inf)).1
           (jacToAffPair (jacScalarMulLoop k ⟨Gx, Gy, 1⟩ 256 JacPt.inf)).2 := by
@@ -798,7 +888,8 @@ theorem p256AffZMul_oddAdjust_x {k : Nat} (hk1 : 1 ≤ k) (hk_lt : k < n256) :
         .pt (jacToAffPair (jacScalarMulLoop k ⟨Gx, Gy, 1⟩ 256 JacPt.inf)).1
             (jacToAffPair (jacScalarMulLoop k ⟨Gx, Gy, 1⟩ 256 JacPt.inf)).2 := by
       simp [jacToAff, hZne]
-    rw [hjac] at this; simpa [p256AffZMul] using this
+    rw [hjac] at this
+    simpa [p256AffZMul] using this
   have hOnK := hPtK ▸ p256AffZMul_onCurve G_onCurve (k : Int)
   have hEqBssl : p256ScalarMul k Gx Gy =
       jacToAffPair (ecdsaJacScalarMul k (ecdsaJacOfAff Gx Gy)) := by

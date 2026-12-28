@@ -104,9 +104,11 @@ private theorem onCurve_iff_fp {x y : Nat} (hx : x < p256) (hy : y < p256) :
       toFp y * toFp y = toFp x * toFp x * toFp x - 3 * toFp x + toFp b256 := by
   have hR : toFp (fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256) =
       toFp x * toFp x * toFp x - 3 * toFp x + toFp b256 := by
-    rw [toFp_add, toFp_add, toFp_mul, toFp_sqr, toFp_mul, toFp_a256]; grobner
+    rw [toFp_add, toFp_add, toFp_mul, toFp_sqr, toFp_mul, toFp_a256]
+    grobner
   constructor
-  · intro h; rw [← hR, ← toFp_sqr, h.2.2]
+  · intro h
+    rw [← hR, ← toFp_sqr, h.2.2]
   · intro h
     refine ⟨hx, hy, ?_⟩
     have hEq : fpSqr y % p256 = fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a256 x)) b256 % p256 :=
@@ -167,9 +169,12 @@ private theorem fp_step_alg {X1 Y1 X2 Y2 B L X3 Y3 : Fp}
     Y3 = L * (X2 - X3) - Y2 ∧
     Y3 * Y3 = X3 * X3 * X3 - 3 * X3 + B := by
   refine ⟨?_, ?_, ?_⟩
-  · clear hc1 hxM hyM; grobner
-  · clear hc1 h1b hxM; grobner
-  · subst hxM hyM; grobner
+  · clear hc1 hxM hyM
+    grobner
+  · clear hc1 h1b hxM
+    grobner
+  · subst hxM hyM
+    grobner
 
 private theorem p256AffAdd_step {x1 y1 x2 y2 : Nat}
     (h1 : AffPt.onCurve (.pt x1 y1)) (h2 : AffPt.onCurve (.pt x2 y2))
@@ -198,17 +203,25 @@ private theorem p256AffAdd_step {x1 y1 x2 y2 : Nat}
     let lam := fpMul (fpSub (fpMul 3 (fpSqr x1)) 3) (fpInv (fpAdd y1 y1))
     let x3 := fpSub (fpSqr lam) (fpAdd x1 x1)
     let y3 := fpSub (fpMul lam (fpSub x1 x3)) y1
-    have h2y_ne : toFp (fpAdd y1 y1) ≠ 0 := by rw [toFp_add]; intro h; exact hni ⟨hxe, by grobner⟩
+    have h2y_ne : toFp (fpAdd y1 y1) ≠ 0 := by
+      rw [toFp_add]
+      intro h
+      exact hni ⟨hxe, by grobner⟩
     have hinv := toFp_fpInv_mul h2y_ne
     have hl : toFp lam = (3 * toFp x1 * toFp x1 - 3) * toFp (fpInv (fpAdd y1 y1)) := by
-      rw [toFp_mul, toFp_sub, toFp_mul, toFp_sqr, toFp_3]; grobner
+      rw [toFp_mul, toFp_sub, toFp_mul, toFp_sqr, toFp_3]
+      grobner
     have h1a : (toFp x2 - toFp x1) * toFp lam = toFp y2 - toFp y1 := by grobner
     have h1b : (toFp y1 + toFp y2) * toFp lam =
         toFp x1 * toFp x1 + toFp x1 * toFp x2 + toFp x2 * toFp x2 - 3 := by
-      have h2y : toFp (fpAdd y1 y1) = toFp y1 + toFp y2 := by rw [toFp_add]; grobner
-      rw [h2y] at hinv; grobner
+      have h2y : toFp (fpAdd y1 y1) = toFp y1 + toFp y2 := by
+        rw [toFp_add]
+        grobner
+      rw [h2y] at hinv
+      grobner
     have hxM : toFp x3 = toFp lam * toFp lam - toFp x1 - toFp x2 := by
-      rw [toFp_sub, toFp_sqr, toFp_add]; grobner
+      rw [toFp_sub, toFp_sqr, toFp_add]
+      grobner
     have hyM : toFp y3 = toFp lam * (toFp x1 - toFp x3) - toFp y1 := by
       rw [toFp_sub, toFp_mul, toFp_sub]
     have ⟨h2y, hy2, hon⟩ := fp_step_alg hc1 h1a h1b hxM hyM
@@ -216,7 +229,9 @@ private theorem p256AffAdd_step {x1 y1 x2 y2 : Nat}
       fpSub_lt _ _, h1a, h1b, h2y, hxM, hyM, hy2,
         (onCurve_iff_fp (fpSub_lt _ _) (fpSub_lt _ _)).mpr hon⟩
   · have hdx_ne : toFp (fpSub x2 x1) ≠ 0 := by
-      rw [toFp_sub]; intro h; exact hx (toFp_eq_iff.mp (by grobner))
+      rw [toFp_sub]
+      intro h
+      exact hx (toFp_eq_iff.mp (by grobner))
     have hinv := toFp_fpInv_mul hdx_ne
     let lam := fpMul (fpSub y2 y1) (fpInv (fpSub x2 x1))
     let x3 := fpSub (fpSub (fpSqr lam) x1) x2
@@ -224,7 +239,8 @@ private theorem p256AffAdd_step {x1 y1 x2 y2 : Nat}
     have hl : toFp lam = (toFp y2 - toFp y1) * toFp (fpInv (fpSub x2 x1)) := by
       rw [toFp_mul, toFp_sub]
     have h1a : (toFp x2 - toFp x1) * toFp lam = toFp y2 - toFp y1 := by
-      rw [toFp_sub] at hinv; grobner
+      rw [toFp_sub] at hinv
+      grobner
     have h1b : (toFp y1 + toFp y2) * toFp lam =
         toFp x1 * toFp x1 + toFp x1 * toFp x2 + toFp x2 * toFp x2 - 3 :=
       fp_cancel_left (c :=
@@ -246,14 +262,17 @@ private theorem fp_assoc_generic (x1 x2 x3 y2 u v : Fp)
     let yS := -y2 + u * (x2 - xS)
     let xT := v * v - x2 - x3
     let yT := -y2 + v * (x2 - xT)
-    let n3 := y3 - yS; let d3 := x3 - xS
-    let n4 := yT - y1; let d4 := xT - x1
+    let n3 := y3 - yS
+    let d3 := x3 - xS
+    let n4 := yT - y1
+    let d4 := xT - x1
     let xL := n3 * n3 - (xS + x3) * d3 * d3
     let xM := n4 * n4 - (x1 + xT) * d4 * d4
     xL * d4 * d4 = xM * d3 * d3 ∧
     d3 * d3 * d4 * (n3 * xS - yS * d3) - d3 * d3 * d3 * (n4 * x1 - y1 * d4) -
       (n3 * d4 - n4 * d3) * xL = 0 := by
-  dsimp only; constructor <;> grobner
+  dsimp only
+  constructor <;> grobner
 
 private theorem fp_assoc_neg_sameQ (x1 x2 y2 u v : Fp)
     (hu : 2 * y2 * u = u * u * (x2 - x1) + (x1 * x1 + x1 * x2 + x2 * x2 - 3))
@@ -263,16 +282,21 @@ private theorem fp_assoc_neg_sameQ (x1 x2 y2 u v : Fp)
     let yT := -y2 + v * (x2 - xT)
     (2 * y2) * (2 * y2) * (xT - x1) = 0 ∧
     (2 * y2) * (2 * y2) * (2 * y2) * (yT + y1) = 0 := by
-  dsimp only; constructor <;> grobner
+  dsimp only
+  constructor <;> grobner
 
 private theorem fp_assoc_S_eq_R (x1 x2 y2 u v : Fp)
     (hu : 2 * y2 * u = u * u * (x2 - x1) + (x1 * x1 + x1 * x2 + x2 * x2 - 3))
     (hv1 : (u * u - x1 - x2 - x2) * v = (-y2 + u * (x2 - (u * u - x1 - x2))) - y2) :
     let y1 := y2 - u * (x2 - x1)
-    let x3 := u * u - x1 - x2; let y3 := -y2 + u * (x2 - x3)
-    let xT := v * v - x2 - x3; let yT := -y2 + v * (x2 - xT)
-    let n3 := 3 * x3 * x3 - 3; let d3 := 2 * y3
-    let n4 := yT - y1; let d4 := xT - x1
+    let x3 := u * u - x1 - x2
+    let y3 := -y2 + u * (x2 - x3)
+    let xT := v * v - x2 - x3
+    let yT := -y2 + v * (x2 - xT)
+    let n3 := 3 * x3 * x3 - 3
+    let d3 := 2 * y3
+    let n4 := yT - y1
+    let d4 := xT - x1
     let xL := n3 * n3 - (x3 + x3) * d3 * d3
     let xM := n4 * n4 - (x1 + xT) * d4 * d4
     xL * d4 * d4 = xM * d3 * d3 ∧
@@ -280,9 +304,13 @@ private theorem fp_assoc_S_eq_R (x1 x2 y2 u v : Fp)
       (n3 * d4 - n4 * d3) * xL = 0 := by
   dsimp only
   let w : Fp := 2 * y2
-  have hw_eq : w = -(u * u - x1 - 2 * x2) * (v + u) := by dsimp only [w]; clear hu; grobner
+  have hw_eq : w = -(u * u - x1 - 2 * x2) * (v + u) := by
+    dsimp only [w]
+    clear hu
+    grobner
   have huw : w * u = u * u * (x2 - x1) + (x1 * x1 + x1 * x2 + x2 * x2 - 3) := by
-    dsimp only [w]; exact hu
+    dsimp only [w]
+    exact hu
   have h1 : (let x3 := u * u - x1 - x2; let d3 := -w + 2 * u * (x2 - x3)
     let xT := v * v - x2 - x3; let n3 := 3 * x3 * x3 - 3
     let n4 := -w + v * (x2 - xT) + u * (x2 - x1); let d4 := xT - x1
@@ -291,10 +319,15 @@ private theorem fp_assoc_S_eq_R (x1 x2 y2 u v : Fp)
     d3 * d3 * d4 * (2 * n3 * x3 - d3 * d3) -
       d3 * d3 * d3 * (2 * n4 * x1 - (w - 2 * u * (x2 - x1)) * d4) -
       2 * (n3 * d4 - n4 * d3) * xL = 0) := by
-    dsimp only; rw [hw_eq] at huw ⊢; clear hu hv1 hw_eq w y2
+    dsimp only
+    rw [hw_eq] at huw ⊢
+    clear hu hv1 hw_eq w y2
     constructor <;> grobner
   refine ⟨?_, ?_⟩
-  · have h1a := h1.1; clear h1 hu hv1 hw_eq huw; dsimp only [w] at h1a; grobner
+  · have h1a := h1.1
+    clear h1 hu hv1 hw_eq huw
+    dsimp only [w] at h1a
+    grobner
   · have h2e : 2 * (let y1 := y2 - u * (x2 - x1)
       let x3 := u * u - x1 - x2; let y3 := -y2 + u * (x2 - x3)
       let xT := v * v - x2 - x3; let yT := -y2 + v * (x2 - xT)
@@ -303,21 +336,28 @@ private theorem fp_assoc_S_eq_R (x1 x2 y2 u v : Fp)
       let xL := n3 * n3 - (x3 + x3) * d3 * d3
       d3 * d3 * d4 * (n3 * x3 - y3 * d3) - d3 * d3 * d3 * (n4 * x1 - y1 * d4) -
         (n3 * d4 - n4 * d3) * xL) = 0 := by
-      have h1b := h1.2; clear h1 hu hv1 hw_eq huw; dsimp only [w] at h1b; grobner
+      have h1b := h1.2
+      clear h1 hu hv1 hw_eq huw
+      dsimp only [w] at h1b
+      grobner
     exact fp_cancel_left fp_two_ne_zero (h2e.trans (by grobner))
 
 private theorem fp_assoc_2torsion (x1 x2 u : Fp)
     (hu : 0 = u * u * (x2 - x1) + (x1 * x1 + x1 * x2 + x2 * x2 - 3)) :
     let y1 := -u * (x2 - x1)
-    let x3 := u * u - x1 - x2; let y3 := u * (x2 - x3)
-    let n3 := 3 * x3 * x3 - 3; let d3 := 2 * y3
-    let n4 := 3 * x1 * x1 - 3; let d4 := 2 * y1
+    let x3 := u * u - x1 - x2
+    let y3 := u * (x2 - x3)
+    let n3 := 3 * x3 * x3 - 3
+    let d3 := 2 * y3
+    let n4 := 3 * x1 * x1 - 3
+    let d4 := 2 * y1
     let xL := n3 * n3 - (x3 + x3) * d3 * d3
     let xM := n4 * n4 - (x1 + x1) * d4 * d4
     xL * d4 * d4 = xM * d3 * d3 ∧
     d3 * d3 * d4 * (n3 * x3 - y3 * d3) - d3 * d3 * d3 * (n4 * x1 - y1 * d4) -
       (n3 * d4 - n4 * d3) * xL = 0 := by
-  dsimp only; constructor <;> grobner
+  dsimp only
+  constructor <;> grobner
 
 private theorem fp_pt_eq_of_nd {xS yS x3 x1 y1 xT n3 d3 n4 d4 l3 l4 xL yL xM yM : Fp}
     (hd3 : d3 ≠ 0) (hd4 : d4 ≠ 0)
@@ -332,10 +372,13 @@ private theorem fp_pt_eq_of_nd {xS yS x3 x1 y1 xT n3 d3 n4 d4 l3 l4 xL yL xM yM 
   have hxEq : xL = xM := by
     have h1 : xL * (d3 * d3 * (d4 * d4)) = xM * (d3 * d3 * (d4 * d4)) := by
       have hL1 : d3 * d3 * xL = n3 * n3 - (xS + x3) * d3 * d3 := by
-        clear hX hY hl4 hxM hyM hyL; grobner
+        clear hX hY hl4 hxM hyM hyL
+        grobner
       have hM1 : d4 * d4 * xM = n4 * n4 - (x1 + xT) * d4 * d4 := by
-        clear hX hY hl3 hxL hyL hyM hL1; grobner
-      clear hl3 hl4 hxL hxM hyL hyM hY; grobner
+        clear hX hY hl3 hxL hyL hyM hL1
+        grobner
+      clear hl3 hl4 hxL hxM hyL hyM hY
+      grobner
     have hne : d3 * d3 * (d4 * d4) ≠ 0 := fun h => by
       rcases fp_mul_eq_zero h with h1 | h2
       · rcases fp_mul_eq_zero h1 with h | h <;> exact hd3 h
@@ -345,12 +388,16 @@ private theorem fp_pt_eq_of_nd {xS yS x3 x1 y1 xT n3 d3 n4 d4 l3 l4 xL yL xM yM 
   subst hxEq
   have h1 : (yL - yM) * (d3 * d3 * d3 * d4) = 0 := by
     have hL1 : d3 * d3 * xL = n3 * n3 - (xS + x3) * d3 * d3 := by
-      clear hX hY hl4 hxM hyM hyL; grobner
+      clear hX hY hl4 hxM hyM hyL
+      grobner
     have hL2 : d3 * yL = n3 * (xS - xL) - yS * d3 := by
-      clear hX hY hl4 hxL hxM hyM hL1; grobner
+      clear hX hY hl4 hxL hxM hyM hL1
+      grobner
     have hM2 : d4 * yM = n4 * (x1 - xL) - y1 * d4 := by
-      clear hX hY hl3 hxL hxM hyL hL1 hL2; grobner
-    clear hX hl3 hl4 hxL hxM hyL hyM; grobner
+      clear hX hY hl3 hxL hxM hyL hL1 hL2
+      grobner
+    clear hX hl3 hl4 hxL hxM hyL hyM
+    grobner
   have hne : d3 * d3 * d3 * d4 ≠ 0 := fun h => by
     rcases fp_mul_eq_zero h with h1 | h2
     · rcases fp_mul_eq_zero h1 with h1 | h2
@@ -368,7 +415,8 @@ theorem p256AffNeg_onCurve {P : AffPt} (hP : P.onCurve) : (p256AffNeg P).onCurve
   | pt x y =>
     have hc := (onCurve_iff_fp hP.1 hP.2.1).mp hP
     refine (onCurve_iff_fp (Nat.mod_lt _ p256_pos) (fpOpp_lt _)).mpr ?_
-    rw [Nat.mod_eq_of_lt hP.1, toFp_opp]; grobner
+    rw [Nat.mod_eq_of_lt hP.1, toFp_opp]
+    grobner
 
 theorem p256AffAdd_onCurve {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
     (p256AffAdd P Q).onCurve := by
@@ -406,7 +454,9 @@ theorem p256AffAdd_neg_right {P : AffPt} (hP : P.onCurve) :
     simp only [p256AffNeg, p256AffAdd, Nat.mod_mod, ↓reduceIte]
     have h0 : (y + fpOpp y) % p256 = 0 := by
       have hfp : toFp (fpAdd y (fpOpp y)) = toFp 0 := by
-        rw [toFp_add, toFp_opp]; change toFp y + -toFp y = 0; grobner
+        rw [toFp_add, toFp_opp]
+        change toFp y + -toFp y = 0
+        grobner
       simpa [fpAdd] using toFp_eq_iff.mp hfp
     simp [h0]
 
@@ -453,7 +503,8 @@ private theorem fp_mul_zero_cancel_l {c a : Fp} (hc : c ≠ 0) (h : c * a = 0) :
 private theorem fp_add_neg_zero {y1 y2 : Nat} (h : toFp y1 + toFp y2 = 0) :
     (y1 + y2) % p256 = 0 := by
   have h1 : toFp (fpAdd y1 y2) = toFp 0 := by
-    rw [toFp_add]; exact h.trans (by decide)
+    rw [toFp_add]
+    exact h.trans (by decide)
   simpa [fpAdd] using toFp_eq_iff.mp h1
 
 private theorem fp_pt_eq_neg {x1 y1 x2 y2 : Nat}
@@ -472,10 +523,13 @@ private theorem fp_nonsing_contra {X B : Fp}
     (h1 : 0 = X * X * X - 3 * X + B) (h2 : 3 * X * X - 3 = 0) : B * B = 4 := by
   have hx2 : X * X = 1 := by
     have h3 : (3 : Fp) ≠ 0 := by decide
-    have h3m : 3 * (X * X - 1) = 0 := by clear h1; grobner
+    have h3m : 3 * (X * X - 1) = 0 := by
+      clear h1
+      grobner
     have := fp_mul_zero_cancel_l h3 h3m
     grobner
-  clear h2; grobner
+  clear h2
+  grobner
 
 private theorem fp_neg_cancel_alg {x1 y1 x2 y2 xS yS u : Fp}
     (_hc1 : y1 * y1 = x1 * x1 * x1 - 3 * x1 + toFp b256)
@@ -488,9 +542,11 @@ private theorem fp_neg_cancel_alg {x1 y1 x2 y2 xS yS u : Fp}
   rintro ⟨hxE, hyE⟩
   have hy20 : y2 = 0 := fp_eq_zero_of_mul_two (by clear _hc1 hc2 hua hub hxS _hni; grobner)
   have h2 : 2 * y2 * u = u * u * (x2 - x1) + (x1 * x1 + x1 * x2 + x2 * x2 - 3) := by
-    clear _hc1 hc2 hxS hyS2 hxE hyE hy20 _hni; grobner
+    clear _hc1 hc2 hxS hyS2 hxE hyE hy20 _hni
+    grobner
   have h3x : 3 * x2 * x2 - 3 = 0 := by
-    clear _hc1 hc2 hua hub hyS2 hyE _hni; grobner
+    clear _hc1 hc2 hua hub hyS2 hyE _hni
+    grobner
   rw [hy20, show (0 : Fp) * 0 = 0 by grobner] at hc2
   exact fp_b256_sq_ne4 (fp_nonsing_contra hc2 h3x)
 
@@ -514,7 +570,8 @@ theorem p256AffAdd_neg_cancel {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
           fp_neg_cancel_alg ((onCurve_iff_fp hP.1 hP.2.1).mp hP)
             ((onCurve_iff_fp hQ.1 hQ.2.1).mp hQ) hua hub hxSe hySe2 hni
         have hni2 : ¬ (toFp xS = toFp x2 ∧ toFp yS + toFp (fpOpp y2) = 0) := by
-          rw [toFp_opp]; exact hni2_fp
+          rw [toFp_opp]
+          exact hni2_fp
         obtain ⟨xR, yR, w, hR, hxR, hyR, hwa, hwb, _, hxRe, hyRe, _, _⟩ :=
           p256AffAdd_step hSon hQn hni2
         rw [hR]
@@ -524,7 +581,8 @@ theorem p256AffAdd_neg_cancel {P Q : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) :
           · have hyn : toFp yS + -toFp y2 ≠ 0 := fun h => hni2_fp ⟨by grobner, h⟩
             have h2 : (toFp yS + -toFp y2) * (-u) =
                 toFp xS * toFp xS + toFp xS * toFp x2 + toFp x2 * toFp x2 - 3 := by
-              clear hP hQ hS hSon hQn hR hwa hwb hxRe hyRe hua hub hySe; grobner
+              clear hP hQ hS hSon hQn hR hwa hwb hxRe hyRe hua hub hySe
+              grobner
             exact fp_cancel_left hyn (hwb.trans h2.symm)
           · exact fp_cancel_left hdx (by
               clear hP hQ hS hSon hQn hR hwb hxRe hyRe hua hub hu2 hxSe hySe; grobner)
@@ -553,10 +611,13 @@ private theorem fp_assoc_S_negR_dir {a1 b1 a2 b2 a3 b3 aS bS aT bT uu vv : Fp}
   · have h2b2 : 2 * b2 ≠ 0 := by
       intro h0
       have hb20 : b2 = 0 := fp_eq_zero_of_mul_two h0
-      have hb30 : b3 = 0 := by clear eua eu2 exS eyS evb exT eyT hnqr hxa hya; grobner
+      have hb30 : b3 = 0 := by
+        clear eua eu2 exS eyS evb exT eyT hnqr hxa hya
+        grobner
       exact hnqr ⟨by grobner, by grobner⟩
     have hvv : 2 * b2 * vv = 3 * a2 * a2 - 3 := by
-      clear eua eu2 exS eyS exT eyT hnqr hxa hya; grobner
+      clear eua eu2 exS eyS exT eyT hnqr hxa hya
+      grobner
     have ⟨hx0, hy0⟩ := fp_assoc_neg_sameQ a1 a2 b2 uu vv eu2 hvv (by
       clear eua eu2 eyS eva evb exT eyT hnqr hya h2b2 hvv; grobner)
     have h2sq : (2 * b2) * (2 * b2) ≠ 0 := fun hz => by
@@ -593,9 +654,11 @@ private theorem fp_assoc_case_2tor {x1 y1 x2 y2 x3 y3 xS yS xT yT u v l3 l4 xL y
     xL = xM ∧ yL = yM := by
   have hy20 : y2 = 0 := by
     have h1 : (u + v) * (x2 - x1) = 2 * y2 := by
-      clear hu2 hxS hyS2 hva hxT hl3b hxL hyL hl4b hxM hyM hxS3 hyS3 hd3 hd4 hPR; grobner
+      clear hu2 hxS hyS2 hva hxT hl3b hxL hyL hl4b hxM hyM hxS3 hyS3 hd3 hd4 hPR
+      grobner
     have h3 : (u + v) * (x2 - x3) = 2 * y2 := by
-      clear hua hu2 hxS hxT hyT2 hl3b hxL hyL hl4b hxM hyM hxT1 hyT1 hd3 hd4 hPR h1; grobner
+      clear hua hu2 hxS hxT hyT2 hl3b hxL hyL hl4b hxM hyM hxT1 hyT1 hd3 hd4 hPR h1
+      grobner
     rcases fp_mul_eq_zero (show (u + v) * (x3 - x1) = 0 by clear hu2 hl3b hl4b; grobner) with
       huv0 | hx13
     · exact fp_eq_zero_of_mul_two (by clear hu2 hl3b hl4b h3; grobner)
@@ -611,8 +674,12 @@ private theorem fp_assoc_case_2tor {x1 y1 x2 y2 x3 y3 xS yS xT yT u v l3 l4 xL y
   have ⟨hX, hY⟩ := fp_assoc_2torsion x1 x2 u (by
     clear hua hxS hyS2 hva hxT hyT2 hl3b hxL hyL hl4b hxM hyM hxS3 hyS3 hxT1 hyT1 hd3 hd4 hPR
     rw [hy20] at hu2; grobner)
-  have hxy1 : y1 = -u * (x2 - x1) := by clear hu2 hxS hyS2 hva hxT hyT2 hl3b hl4b hX hY; grobner
-  have hys : yS = u * (x2 - xS) := by clear hua hu2 hxS hva hxT hyT2 hl3b hl4b hX hY; grobner
+  have hxy1 : y1 = -u * (x2 - x1) := by
+    clear hu2 hxS hyS2 hva hxT hyT2 hl3b hl4b hX hY
+    grobner
+  have hys : yS = u * (x2 - xS) := by
+    clear hua hu2 hxS hva hxT hyT2 hl3b hl4b hX hY
+    grobner
   have h3d : 2 * yS * l3 = 3 * xS * xS - 3 := by
     clear hua hu2 hxS hyS2 hva hxT hyT2 hxL hyL hl4b hxM hyM hxT1 hyT1 hd3 hd4 hPR hy20 hX hY hxy1
       hys
@@ -626,13 +693,15 @@ private theorem fp_assoc_case_2tor {x1 y1 x2 y2 x3 y3 xS yS xT yT u v l3 l4 xL y
       ((3 * x1 * x1 - 3) * (3 * x1 * x1 - 3) - (x1 + xT) * (2 * y1) * (2 * y1)) *
       (2 * yS) * (2 * yS) := by
     rw [← hxS, ← hys, ← hxy1] at hX
-    rw [fp_eq_of_sub0 hxS3, fp_eq_of_sub0 hxT1]; exact hX
+    rw [fp_eq_of_sub0 hxS3, fp_eq_of_sub0 hxT1]
+    exact hX
   have hY' : (2 * yS) * (2 * yS) * (2 * y1) * ((3 * xS * xS - 3) * xS - yS * (2 * yS)) -
       (2 * yS) * (2 * yS) * (2 * yS) * ((3 * x1 * x1 - 3) * x1 - y1 * (2 * y1)) -
       ((3 * xS * xS - 3) * (2 * y1) - (3 * x1 * x1 - 3) * (2 * yS)) *
       ((3 * xS * xS - 3) * (3 * xS * xS - 3) - (xS + x3) * (2 * yS) * (2 * yS)) = 0 := by
     rw [← hxS, ← hys, ← hxy1] at hY
-    rw [fp_eq_of_sub0 hxS3]; exact hY
+    rw [fp_eq_of_sub0 hxS3]
+    exact hY
   exact fp_pt_eq_of_nd hd3 hd4 h3d h4d hxL hyL hxM hyM hX' hY'
 
 private theorem fp_y1_of_slope {x1 y1 x2 y2 u : Fp} (h : (x2 - x1) * u = y2 - y1) :
@@ -662,14 +731,17 @@ private theorem fp_assoc_case_SR {x1 y1 x2 y2 x3 y3 xS yS xT yT u v l3 l4 xL yL 
     xL = xM ∧ yL = yM := by
   have hx3e : x3 = xS := fp_eq_of_sub0 hxS3
   have hv1 : (u * u - x1 - x2 - x2) * v = (-y2 + u * (x2 - (u * u - x1 - x2))) - y2 := by
-    rw [← hxS, ← fp_yS_comm hyS2, ← hx3e, ← hyS3]; exact hva
+    rw [← hxS, ← fp_yS_comm hyS2, ← hx3e, ← hyS3]
+    exact hva
   have ⟨hX, hY⟩ := fp_assoc_S_eq_R x1 x2 y2 u v hu2 hv1
   have hxy1 := fp_y1_of_slope hua
   have hys := fp_yS_comm hyS2
   have hxt : xT = v * v - x2 - xS := hx3e ▸ hxT
   have hyt := fp_yS_comm hyT2
   have h3d : 2 * yS * l3 = 3 * xS * xS - 3 := by
-    rw [hx3e, hyS3] at hl3b; clear hua hu2 hxS hyS2 hva hxT hyT2 hxL hyL hl4a hxM hyM hX hY; grobner
+    rw [hx3e, hyS3] at hl3b
+    clear hua hu2 hxS hyS2 hva hxT hyT2 hxL hyL hl4a hxM hyM hX hY
+    grobner
   rw [← hxS, ← hys, ← hxt, ← hyt, ← hxy1] at hX hY
   exact fp_pt_eq_of_nd hd3 hd4 h3d hl4a hxL hyL hxM hyM (by rw [hx3e]; exact hX)
     (by rw [hx3e]; exact hY)
@@ -721,7 +793,8 @@ theorem p256AffAdd_assoc {P Q R : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) (hR :
       | pt x3 y3 =>
         by_cases hPR : toFp x1 = toFp x3 ∧ toFp y1 = toFp y3
         · have hEq : AffPt.pt x1 y1 = .pt x3 y3 := by
-            have hx := toFp_eq_iff.mp hPR.1; have hy := toFp_eq_iff.mp hPR.2
+            have hx := toFp_eq_iff.mp hPR.1
+            have hy := toFp_eq_iff.mp hPR.2
             rw [Nat.mod_eq_of_lt hP.1, Nat.mod_eq_of_lt hR.1] at hx
             rw [Nat.mod_eq_of_lt hP.2.1, Nat.mod_eq_of_lt hR.2.1] at hy
             rw [hx, hy]
@@ -731,7 +804,8 @@ theorem p256AffAdd_assoc {P Q R : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) (hR :
               p256AffAdd_comm (p256AffNeg_onCurve hP) hR,
               p256AffAdd_comm hP (p256AffAdd_onCurve hR (p256AffNeg_onCurve hP))]
             have h := p256AffAdd_neg_cancel hR (p256AffNeg_onCurve hP)
-            rw [p256AffNeg_neg hP] at h; exact h.symm
+            rw [p256AffNeg_neg hP] at h
+            exact h.symm
           · by_cases hQR : toFp x2 = toFp x3 ∧ toFp y2 + toFp y3 = 0
             · rw [fp_pt_eq_neg hQ hR hQR.1 hQR.2, p256AffAdd_neg_right hQ, p256AffAdd_inf_right,
                 p256AffAdd_neg_cancel hP hQ]
@@ -742,7 +816,8 @@ theorem p256AffAdd_assoc {P Q R : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) (hR :
               rw [hS, hT]
               have hv2' : 2 * toFp y2 * v = v * v * (toFp x2 - toFp x3) +
                   (toFp x2 * toFp x2 + toFp x2 * toFp x3 + toFp x3 * toFp x3 - 3) := by
-                clear hua hub hu2 hxSe hySe hySe2 hxTe hyTe hyTe2; grobner
+                clear hua hub hu2 hxSe hySe hySe2 hxTe hyTe hyTe2
+                grobner
               have hS_negR_iff : (toFp xS = toFp x3 ∧ toFp yS + toFp y3 = 0) ↔
                   (toFp x1 = toFp xT ∧ toFp y1 + toFp yT = 0) :=
                 ⟨fp_assoc_S_negR_dir hua hu2 hxSe hySe2 hva hvb hxTe hyTe hQR, fun h => by
@@ -770,7 +845,8 @@ theorem p256AffAdd_assoc {P Q R : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) (hR :
                 rw [hL, hM]
                 have finish (hXY : toFp xL = toFp xM ∧ toFp yL = toFp yM) :
                     AffPt.pt xL yL = .pt xM yM := by
-                  have hx := toFp_eq_iff.mp hXY.1; have hy := toFp_eq_iff.mp hXY.2
+                  have hx := toFp_eq_iff.mp hXY.1
+                  have hy := toFp_eq_iff.mp hXY.2
                   rw [Nat.mod_eq_of_lt hxL, Nat.mod_eq_of_lt hxM] at hx
                   rw [Nat.mod_eq_of_lt hyL, Nat.mod_eq_of_lt hyM] at hy
                   rw [hx, hy]
@@ -787,10 +863,12 @@ theorem p256AffAdd_assoc {P Q R : AffPt} (hP : P.onCurve) (hQ : Q.onCurve) (hR :
                     have hl4b' : (toFp yT + toFp y1) * l4 =
                         toFp xT * toFp xT + toFp xT * toFp x1 + toFp x1 * toFp x1 - 3 := by
                       clear hua hub hu2 hxSe hySe hySe2 hva hvb hxTe hyTe hyTe2 hv2' hl3a hl3b hxLe
-                        hyLe hyLe2 hl4a hxMe hyMe hyMe2; grobner
+                        hyLe hyLe2 hl4a hxMe hyMe hyMe2
+                      grobner
                     have hd4' : toFp x1 - toFp xT = 0 := by
                       clear hua hub hu2 hxSe hySe hySe2 hva hvb hxTe hyTe hyTe2 hv2' hl3a hl3b hxLe
-                        hyLe hyLe2 hl4a hl4b hxMe hyMe hyMe2 hl4b'; grobner
+                        hyLe hyLe2 hl4a hl4b hxMe hyMe hyMe2 hl4b'
+                      grobner
                     have hSw := fp_assoc_case_SR
                       (fp_neg_slope hva) (fp_hv2_comm hv2') (fp_quad_comm hxTe) hyTe
                       (fp_neg_slope hua) (fp_quad_comm hxSe) hySe2
