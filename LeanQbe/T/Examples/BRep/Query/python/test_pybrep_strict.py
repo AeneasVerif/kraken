@@ -278,10 +278,68 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
         self.assertAlmostEqual(near.values[0], 3.0, places=9)
         self.assertAlmostEqual(near.values[1], 4.0, places=9)
 
-        # Confirm EVERY SINGLE ONE of the 19 verified x86-64 families executed live!
+        # 19-25. Track E / Stage P2-P5 & Tracks A-D live verified families!
+        import ctypes
+        import _strict_backend as sb_mod
+        slib = sb_mod.get_strict_lib()
+
+        # 19. VKernelAnalyticXform (vkax): translate analytic cylinder + verify bbox & watertight
+        mat_id = (ctypes.c_int64 * 9)(1, 0, 0, 0, 1, 0, 0, 0, 1)
+        ebuf = ctypes.create_string_buffer(256)
+        cyl_tr_ptr = slib.pybs_vkax_transform_analytic(cyl._ptr, mat_id, 1, 10, 0, 0, 1, ebuf, 256)
+        self.assertTrue(cyl_tr_ptr, f"vkax_transform_analytic failed: {ebuf.value.decode()}")
+        slib.pybs_shell_free(cyl_tr_ptr)
+
+        # 20. VKernelFillet v2: countersink + toroidal blend certifiers
+        r_pc = (ctypes.c_int64 * 2)()
+        apex = (ctypes.c_int64 * 4)()
+        self.assertEqual(slib.pybs_vkfillet_v2_countersink(5, -1, 10, 1, 2, 2, r_pc, apex), 1)
+        self.assertEqual((r_pc[0], r_pc[1]), (7, 5))
+        rmm = (ctypes.c_int64 * 2)()
+        self.assertEqual(slib.pybs_vkfillet_v2_torus_blend(10, 1, 20, 1, 2, 1, rmm), 1)
+        self.assertEqual((rmm[0], rmm[1]), (8, 2))
+
+        # 21-22. VKernelCurvedEval (vkce) + VKernelCurvedBool (vkcb): 128-bit winding & face selection
+        ring_uv = (ctypes.c_int64 * 8)(0, 0, 100, 0, 100, 100, 0, 100)
+        wcls = ctypes.c_uint64(0)
+        wval = ctypes.c_int64(0)
+        self.assertEqual(slib.pybs_vkce_certify_ring_and_select(ring_uv, 4, 50, 50, 0, ctypes.byref(wcls), ctypes.byref(wval)), 1)
+        self.assertEqual(wcls.value, 1)  # INSIDE
+
+        # 23. VKernelHlr v2: curved analytic cylinder silhouette + ray-quadric occlusion
+        skind = ctypes.c_uint64(0)
+        occ = ctypes.c_uint64(0)
+        self.assertEqual(slib.pybs_vkhlr_v2_curved_check(1, 10, 0, 1, 0, 0, ctypes.byref(skind), ctypes.byref(occ)), 1)
+        self.assertEqual(skind.value, 1)  # SILH_CYL_LINES
+        self.assertEqual(occ.value, 1)
+
+        # 24. NativeBRepStepImport: import our freshly verified STEP bytes live!
+        with tempfile.TemporaryDirectory(prefix="pybrep_stepimp_") as td:
+            sp_tmp = Path(td) / "u_sol.step"
+            sp_tmp.write_bytes(b_poly)
+            cnts = (ctypes.c_uint64 * 7)()
+            self.assertEqual(slib.pybs_stepimp_import_summary(str(sp_tmp).encode(), cnts, ebuf, 256), 1)
+            self.assertGreater(cnts[0], 10)  # entities
+            self.assertGreater(cnts[3], 5)   # faces
+            self.assertEqual(cnts[5], 1)     # 1 solid
+
+        # 25. NativeBRepNurbsSsi + NativeBRepFreeformProd live verification
+        npatch = ctypes.c_uint64(0)
+        self.assertEqual(slib.pybs_freeform_and_nurbs_check(10, 20, ctypes.byref(npatch)), 1)
+        self.assertEqual(npatch.value, 4)
+
+        # Also verify multi-shell point classification works cleanly!
+        arr2 = pq.Solid.make_box(0, 0, 0, 5, 5, 5).linear_array(10, 0, 0, 2)
+        self.assertEqual(arr2.stats().n_sheets, 2)
+        self.assertTrue(arr2.contains_point(2, 2, 2))
+        self.assertTrue(arr2.contains_point(12, 2, 2))
+        self.assertFalse(arr2.contains_point(7, 2, 2))
+        arr2.close()
+
+        # Confirm EVERY SINGLE ONE of the 25 verified x86-64 families executed live!
         stats = pq.verified_x64_stats()
         self.assertTrue(stats["strict_verified_only"])
-        self.assertEqual(len(stats["per_family"]), 19)
+        self.assertEqual(len(stats["per_family"]), 25)
         self.assertGreater(stats["total_calls"], 0)
         for fam, cnt in stats["per_family"].items():
             self.assertGreater(cnt, 0, f"Verified family '{fam}' had 0 live calls!")

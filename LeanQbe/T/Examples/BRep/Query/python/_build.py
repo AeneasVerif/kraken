@@ -228,12 +228,16 @@ STRICT_VERIFIED_X64_STEMS: tuple[str, ...] = (
     "verified_brep_vkernel_analytic_bool_x64",
     "verified_brep_vkernel_analytic_xform_x64",
     "verified_brep_vkernel_curved_bool_x64",
+    "verified_brep_vkernel_curved_eval_x64",
     "verified_brep_vkernel_cad3d_x64",
     "verified_brep_vkernel_fillet_x64",
     "verified_brep_vkernel_hlr_x64",
     "verified_brep_step_export_x64",
     "verified_brep_step_export_v3_x64",
     "verified_brep_step_verify_x64",
+    "verified_brep_step_import_x64",
+    "verified_brep_nurbs_ssi_x64",
+    "verified_brep_freeform_prod_x64",
     "verified_slvs2_krawczyk_x64",
 )
 
@@ -252,19 +256,24 @@ STRICT_REQUIRED_BREP_FAMILIES: tuple[str, ...] = (
     "leanqbe_brep_vkab_",
     "leanqbe_brep_vkax_",
     "leanqbe_brep_vkcb_",
+    "leanqbe_brep_vkce_",
     "leanqbe_brep_vkcad3d_",
     "leanqbe_brep_vkfillet_",
     "leanqbe_brep_vkhlr_",
     "leanqbe_brep_step_",
     "leanqbe_brep_stepv_",
     "leanqbe_brep_stepv3_",
+    "leanqbe_brep_stepimp_",
+    "leanqbe_brep_nurbs_",
+    "leanqbe_brep_ffp_",
 )
 
 _STRICT_ALLOWED_IMG_BASE_RE = re.compile(
     r"^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|"
     r"vkernel_poly|vkernel_alg|vkernel_curved_ssi|quadric_csg_prod|analytic_total|"
-    r"vkernel_analytic_bool|vkernel_analytic_xform|vkernel_curved_bool|vkernel_cad3d|vkernel_fillet|vkernel_hlr|step_export|step_export_v3|"
-    r"step_verify)_img_base$"
+    r"vkernel_analytic_bool|vkernel_analytic_xform|vkernel_curved_bool|vkernel_curved_eval|"
+    r"vkernel_cad3d|vkernel_fillet|vkernel_hlr|step_export|step_export_v3|"
+    r"step_verify|step_import|nurbs_ssi|freeform_prod)_img_base$"
 )
 _STRICT_FORBIDDEN_BREP_RE = re.compile(
     r"^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|brep_minkowski_|"
@@ -1325,7 +1334,7 @@ def audit_strict_library(
     )
     verified_slvs2_syms = sum(1 for s in def_text_syms if s.startswith("leanqbe_slvs2_"))
     verified_total = verified_brep_syms + verified_slvs2_syms
-    min_expected = 287 if require_slvs2 else 281
+    min_expected = 318 if require_slvs2 else 312
 
     report = {
         "target": str(path),
@@ -1417,6 +1426,7 @@ def ensure_strict_bridge_library(
     full_a, strict_objs, obj_hash = resolve_strict_x64_inputs(obj_dir=obj_dir)
     strict_sources = [
         PYTHON_DIR / "pybrep_bridge_strict.c",
+        PYTHON_DIR / "pybrep_bridge_strict_v2.inc",
         PYTHON_DIR / "pybrep_bridge_strict_analytic.inc",
         PYTHON_DIR / "pybrep_bridge_strict_step.inc",
         PYTHON_DIR / "pybrep_bridge_strict_poly.inc",
@@ -1425,11 +1435,17 @@ def ensure_strict_bridge_library(
         BREP_RUNTIME_DIR / "brep_vkernel_alg_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_curved_ssi_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_analytic_bool_proto.h",
+        BREP_RUNTIME_DIR / "brep_vkernel_analytic_xform_proto.h",
+        BREP_RUNTIME_DIR / "brep_vkernel_curved_bool_proto.h",
+        BREP_RUNTIME_DIR / "brep_vkernel_curved_eval_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_cad3d_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_fillet_proto.h",
         BREP_RUNTIME_DIR / "brep_vkernel_hlr_proto.h",
         BREP_RUNTIME_DIR / "brep_step_v2_proto.h",
         BREP_RUNTIME_DIR / "brep_step_export_v3_proto.h",
+        BREP_RUNTIME_DIR / "brep_step_import_proto.h",
+        BREP_RUNTIME_DIR / "brep_nurbs_ssi_proto.h",
+        BREP_RUNTIME_DIR / "brep_freeform_prod_proto.h",
     ]
     strict_hash = _hash_files(f"pybrep_strict_v2_{obj_hash}", strict_sources)
     hashed_so = cache_dir / f"libpybrep_strict_{strict_hash}.so"

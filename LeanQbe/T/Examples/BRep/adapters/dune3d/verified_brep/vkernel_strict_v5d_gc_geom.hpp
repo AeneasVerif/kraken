@@ -262,7 +262,7 @@ struct GcSurf {
 
 struct GcCsgNode {
     enum Kind { LEAF_BOX, LEAF_CYL, LEAF_CONE, LEAF_SPH, LEAF_TORUS, LEAF_CONVEX_PLANES,
-                OP_UNION, OP_INTER, OP_DIFF };
+                LEAF_EXTRUDE_2D, LEAF_REVOLVE_2D, OP_UNION, OP_INTER, OP_DIFF };
     Kind   kind = LEAF_SPH;
     GcBox3 bbox{};
 
@@ -274,8 +274,88 @@ struct GcCsgNode {
      * LEAF_CONE: r_bot = p0 at z=p2, r_top = p1 at z=p3, z in [p2, p3]
      * LEAF_SPH:  r = p0
      * LEAF_TORUS: Rmaj = p0, Rmin = p1
-     * LEAF_CONVEX_PLANES: intersection of planes { (p - orig_i).n_i <= 0 } */
+     * LEAF_CONVEX_PLANES: intersection of planes { (p - orig_i).n_i <= 0 }
+     * LEAF_EXTRUDE_2D: loops2d extruded along w in [p0, p1]
+     * LEAF_REVOLVE_2D: loops2d[0] in (r, z) revolved around w for sweep p0 (2*pi = full 360) */
     std::vector<std::pair<GcVec3, GcVec3>> planes; /* (point, unit_outward_normal) */
+    std::vector<AnalyticLoop2D>            loops2d;
+
+    static double eval_loop2d_sd(const AnalyticLoop2D &lp, double qx, double qy,
+                                 double &nx_out, double &ny_out) {
+        if (lp.is_circle) {
+            double dx = qx - lp.cx, dy = qy - lp.cy;
+            double d = std::hypot(dx, dy);
+            nx_out = (d > 1e-14) ? (dx / d) : 1.0;
+            ny_out = (d > 1e-14) ? (dy / d) : 0.0;
+            return d - lp.r;
+        }
+        /* Exact distance to line/arc boundary + ray-crossing parity for exact inside/outside sign! */
+        double best_d = 1e30;
+        double bnx = 1.0, bny = 0.0;
+        int crossings = 0;
+        auto ray_seg = [&](double x0, double y0, double x1, double y1) {
+            if (((y0 > qy) != (y1 > qy))) {
+                double xi = x0 + (qy - y0) * (x1 - x0) / (y1 - y0);
+                if (qx < xi) crossings ^= 1;
+            }
+        };
+        for (const auto &s : lp.segs) {
+            if (!s.is_arc) {
+                ray_seg(s.x0, s.y0, s.x1, s.y1);
+                double ex = s.x1 - s.x0, ey = s.y1 - s.y0;
+                double l2 = ex * ex + ey * ey;
+                double t = (l2 > 1e-24) ? std::clamp(((qx - s.x0)*ex + (qy - s.y0)*ey) / l2, 0.0, 1.0) : 0.0;
+                double px = s.x0 + t * ex, py = s.y0 + t * ey;
+                double d = std::hypot(qx - px, qy - py);
+                if (d < best_d) {
+                    best_d = d;
+                    double l = std::sqrt(std::max(l2, 1e-24));
+                    bnx = ey / l; bny = -ex / l;
+                }
+            } else {
+                double a0 = std::atan2(s.y0 - s.cy, s.x0 - s.cx);
+                double a1 = std::atan2(s.y1 - s.cy, s.x1 - s.cx);
+                double da = a1 - a0;
+                if (s.ccw) { while (da <= 1e-9) da += 2.0 * kPiV5d; }
+                else       { while (da >= -1e-9) da -= 2.0 * kPiV5d; }
+                /* Exact arc distance */
+                double qa = std::atan2(qy - s.cy, qx - s.cx);
+                double off = s.ccw ? (qa - a0) : (a0 - qa);
+                while (off < 0.0) off += 2.0 * kPiV5d;
+                while (off >= 2.0 * kPiV5d) off -= 2.0 * kPiV5d;
+                double d = 1e30, cnx = 1.0, cny = 0.0;
+                if (off <= std::abs(da)) {
+                    double dr = std::hypot(qx - s.cx, qy - s.cy);
+                    d = std::abs(dr - s.r);
+                    double sgn = s.ccw ? 1.0 : -1.0;
+                    cnx = (dr > 1e-14) ? (sgn * (qx - s.cx) / dr) : sgn;
+                    cny = (dr > 1e-14) ? (sgn * (qy - s.cy) / dr) : 0.0;
+                } else {
+                    double d0 = std::hypot(qx - s.x0, qy - s.y0);
+                    double d1 = std::hypot(qx - s.x1, qy - s.y1);
+                    if (d0 <= d1) { d = d0; cnx = (d0 > 1e-14) ? (qx - s.x0)/d0 : 1.0; cny = (d0 > 1e-14) ? (qy - s.y0)/d0 : 0.0; }
+                    else          { d = d1; cnx = (d1 > 1e-14) ? (qx - s.x1)/d1 : 1.0; cny = (d1 > 1e-14) ? (qy - s.y1)/d1 : 0.0; }
+                }
+                if (d < best_d) { best_d = d; bnx = cnx; bny = cny; }
+                /* Exact analytical ray-circle intersection for horizontal ray +x from (qx, qy) */
+                double dy = qy - s.cy;
+                if (std::abs(dy) < s.r) {
+                    double dx = std::sqrt(std::max(0.0, s.r * s.r - dy * dy));
+                    for (double xsgn : {-1.0, 1.0}) {
+                        double xi = s.cx + xsgn * dx;
+                        if (xi <= qx) continue;
+                        double ai = std::atan2(dy, xsgn * dx);
+                        double oi = s.ccw ? (ai - a0) : (a0 - ai);
+                        while (oi < 0.0) oi += 2.0 * kPiV5d;
+                        while (oi >= 2.0 * kPiV5d) oi -= 2.0 * kPiV5d;
+                        if (oi > 1e-12 && oi < std::abs(da) - 1e-12) crossings ^= 1;
+                    }
+                }
+            }
+        }
+        nx_out = bnx; ny_out = bny;
+        return crossings ? -best_d : best_d;
+    }
 
     std::shared_ptr<GcCsgNode> left, right;
 
@@ -348,6 +428,43 @@ struct GcCsgNode {
                 if (val > best) { best = val; n_out = pl.second; }
             }
             return best;
+        }
+        if (kind == LEAF_EXTRUDE_2D) {
+            GcVec3 d = gc_sub(p, orig);
+            double lx = gc_dot(d, u), ly = gc_dot(d, v), lz = gc_dot(d, w);
+            double sd2 = 1e30, nx = 1.0, ny = 0.0;
+            if (!loops2d.empty()) {
+                sd2 = eval_loop2d_sd(loops2d[0], lx, ly, nx, ny);
+                for (size_t i = 1; i < loops2d.size(); i++) {
+                    double hnx = 0.0, hny = 0.0;
+                    double hsd = -eval_loop2d_sd(loops2d[i], lx, ly, hnx, hny);
+                    if (hsd > sd2) { sd2 = hsd; nx = -hnx; ny = -hny; }
+                }
+            }
+            double fb = p0 - lz, ft = lz - p1;
+            if (sd2 >= fb && sd2 >= ft) { n_out = gc_add(gc_mul(u, nx), gc_mul(v, ny)); return sd2; }
+            if (fb >= ft) { n_out = gc_mul(w, -1.0); return fb; }
+            n_out = w; return ft;
+        }
+        if (kind == LEAF_REVOLVE_2D) {
+            GcVec3 d = gc_sub(p, orig);
+            double lx = gc_dot(d, u), ly = gc_dot(d, v), lz = gc_dot(d, w);
+            double rho = std::hypot(lx, ly);
+            GcVec3 er = (rho > 1e-14) ? gc_add(gc_mul(u, lx / rho), gc_mul(v, ly / rho)) : u;
+            double nr = 1.0, nz = 0.0;
+            double sdm = loops2d.empty() ? 1e30 : eval_loop2d_sd(loops2d[0], rho, lz, nr, nz);
+            GcVec3 nm = gc_add(gc_mul(er, nr), gc_mul(w, nz));
+            if (p0 >= 2.0 * kPiV5d - 1e-6) { n_out = nm; return sdm; }
+            /* Partial revolve angular wedge theta in [0, p0] */
+            double f0 = -ly; /* theta = 0 cap normal is -v */
+            double ce = std::cos(p0), se = std::sin(p0);
+            GcVec3 n_end = gc_add(gc_mul(u, -se), gc_mul(v, ce));
+            double fe = -se * lx + ce * ly;
+            double f_ang = (p0 <= kPiV5d) ? std::max(f0, fe) : std::min(f0, fe);
+            if (sdm >= f_ang) { n_out = nm; return sdm; }
+            bool pick_f0 = (p0 <= kPiV5d) ? (f0 >= fe) : (f0 <= fe);
+            n_out = pick_f0 ? gc_mul(v, -1.0) : n_end;
+            return f_ang;
         }
         /* Internal CSG ops with fast AABB pruning! */
         if (kind == OP_UNION) {
@@ -500,17 +617,33 @@ inline std::shared_ptr<GcCsgNode> gc_csg_from_solid(const StrictAnalyticSolid &s
         nd->p2 = sol.bbox_max[2] - sol.bbox_min[2];
         return nd;
     }
-    if (sol.prim_kind == AnalyticPrimKind::EXTRUDE_2D && sol.extrude_loops.size() == 1
-        && !sol.extrude_loops[0].is_circle && sol.extrude_loops[0].segs.size() == 4) {
-        /* Arbitrary rotated box extrude! */
-        double umin = 1e30, umax = -1e30, vmin = 1e30, vmax = -1e30;
-        for (const auto &s : sol.extrude_loops[0].segs) {
-            umin = std::min({umin, s.x0, s.x1}); umax = std::max({umax, s.x0, s.x1});
-            vmin = std::min({vmin, s.y0, s.y1}); vmax = std::max({vmax, s.y0, s.y1});
+    if (sol.prim_kind == AnalyticPrimKind::EXTRUDE_2D && !sol.extrude_loops.empty()) {
+        if (sol.extrude_loops.size() == 1 && !sol.extrude_loops[0].is_circle
+            && sol.extrude_loops[0].segs.size() == 4) {
+            bool all_lines = true;
+            for (const auto &s : sol.extrude_loops[0].segs) if (s.is_arc) { all_lines = false; break; }
+            if (all_lines) {
+                /* Arbitrary rotated box extrude! */
+                double umin = 1e30, umax = -1e30, vmin = 1e30, vmax = -1e30;
+                for (const auto &s : sol.extrude_loops[0].segs) {
+                    umin = std::min({umin, s.x0, s.x1}); umax = std::max({umax, s.x0, s.x1});
+                    vmin = std::min({vmin, s.y0, s.y1}); vmax = std::max({vmax, s.y0, s.y1});
+                }
+                nd->kind = GcCsgNode::LEAF_BOX;
+                nd->orig = gc_add(nd->orig, gc_add(gc_mul(nd->u, umin), gc_add(gc_mul(nd->v, vmin), gc_mul(nd->w, sol.z0))));
+                nd->p0 = umax - umin; nd->p1 = vmax - vmin; nd->p2 = sol.z1 - sol.z0;
+                return nd;
+            }
         }
-        nd->kind = GcCsgNode::LEAF_BOX;
-        nd->orig = gc_add(nd->orig, gc_add(gc_mul(nd->u, umin), gc_add(gc_mul(nd->v, vmin), gc_mul(nd->w, sol.z0))));
-        nd->p0 = umax - umin; nd->p1 = vmax - vmin; nd->p2 = sol.z1 - sol.z0;
+        nd->kind = GcCsgNode::LEAF_EXTRUDE_2D;
+        nd->p0 = sol.z0; nd->p1 = sol.z1;
+        nd->loops2d = sol.extrude_loops;
+        return nd;
+    }
+    if (sol.prim_kind == AnalyticPrimKind::REVOLVE_2D && !sol.extrude_loops.empty()) {
+        nd->kind = GcCsgNode::LEAF_REVOLVE_2D;
+        nd->p0 = (sol.r2 > 1e-6) ? sol.r2 : (2.0 * kPiV5d);
+        nd->loops2d = sol.extrude_loops;
         return nd;
     }
     if (sol.prim_kind == AnalyticPrimKind::HOLLOW_CYL) {

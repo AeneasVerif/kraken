@@ -36,8 +36,10 @@ public:
     vkstrict::StrictShell         m_shell{}, m_shell_acc{};
     vkstrict::StrictFilletShell   m_fillet_acc{};
     vkstrict::StrictAnalyticSolid m_analytic{}, m_analytic_acc{};
+    vkstrict::StrictFreeformSolid m_freeform{};
     bool                          m_has_shell = false, m_has_acc = false, m_has_fillet = false;
     bool                          m_has_analytic = false, m_has_analytic_acc = false;
+    bool                          m_has_freeform = false;
     Color                         m_color{0.75, 0.78, 0.82};
     StrictBuildStats              m_stats{};
     std::string                   m_status_string;
@@ -55,7 +57,8 @@ public:
     bool has_valid_solid() const override {
         return (m_has_acc && m_shell_acc.valid())
             || (m_has_fillet && m_fillet_acc.valid())
-            || (m_has_analytic_acc && m_analytic_acc.valid());
+            || (m_has_analytic_acc && m_analytic_acc.valid())
+            || (m_has_freeform && m_freeform.valid());
     }
     bool is_verified_brep() const override { return true; }
     std::string verified_status_string() const override { return m_status_string; }
@@ -70,6 +73,7 @@ public:
     void build_display_mesh_and_edges();
     void build_fillet_display_mesh_and_edges();
     void build_analytic_display_mesh_and_edges();
+    void build_freeform_display_mesh_and_edges();
     void finish(const Document &doc, const Group &group, uint64_t calls_before);
 };
 

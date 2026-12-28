@@ -24,20 +24,30 @@
 #define BREP_LINK_VERIFIED_X64_ANALYTIC_TOTAL     1
 #define BREP_LINK_VERIFIED_VKAB_X64               1
 #define BREP_LINK_VERIFIED_VKCB_X64               1
+#define BREP_LINK_VERIFIED_VKCE_X64               1
 #define BREP_LINK_VERIFIED_VKCAD3D_X64            1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_HLR        1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_FILLET     1
 #define BREP_LINK_VERIFIED_X64_STEP_V2            1
 #define BREP_LINK_VERIFIED_STEP_V3_X64            1
+#define BREP_LINK_VERIFIED_STEP_IMPORT_X64        1
+#define BREP_LINK_VERIFIED_X64_FREEFORM_PROD      1
 
 #include "brep_vkernel_poly_proto.h"
 #include "brep_vkernel_alg_proto.h"
 #include "brep_vkernel_hlr_proto.h"
 #include "brep_vkernel_fillet_proto.h"
 #include "brep_vkernel_analytic_bool_proto.h"
+#ifndef LEANQBE_BREP_VKAB_SURF_DEFINED
+#define LEANQBE_BREP_VKAB_SURF_DEFINED 1
+#endif
 #include "brep_vkernel_analytic_xform_proto.h"
 #include "brep_vkernel_curved_bool_proto.h"
+#include "brep_vkernel_curved_eval_proto.h"
 #include "brep_vkernel_cad3d_proto.h"
+#include "brep_step_import_proto.h"
+#include "brep_nurbs_ssi_proto.h"
+#include "brep_freeform_prod_proto.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1171,3 +1181,6 @@ inline bool export_step_file(const StrictShell &sh, const std::filesystem::path 
 
 #include "vkernel_strict_v5c_host.hpp"
 #include "vkernel_strict_v5d_analytic_host.hpp"
+#include "vkernel_strict_step_import_host.hpp"
+#include "vkernel_strict_v5d_fillet_host.hpp"
+#include "vkernel_strict_v5d_freeform_hlr_host.hpp"

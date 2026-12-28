@@ -134,12 +134,16 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
     verified_brep_vkernel_analytic_bool_x64.o
     verified_brep_vkernel_analytic_xform_x64.o
     verified_brep_vkernel_curved_bool_x64.o
+    verified_brep_vkernel_curved_eval_x64.o
     verified_brep_vkernel_cad3d_x64.o
     verified_brep_vkernel_hlr_x64.o
     verified_brep_vkernel_fillet_x64.o
     verified_brep_step_export_x64.o
     verified_brep_step_export_v3_x64.o
     verified_brep_step_verify_x64.o
+    verified_brep_step_import_x64.o
+    verified_brep_nurbs_ssi_x64.o
+    verified_brep_freeform_prod_x64.o
   )
   STRICT_SLVS2_OBJ="verified_slvs2_krawczyk_x64.o"
   PRE_OBJ_DIR="${VERIFIED_X64_OBJ_DIR:-${X64_OBJ_DIR:-}}"
@@ -283,8 +287,12 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
   cp "$BREP_ROOT/runtime/brep_vkernel_analytic_bool_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_analytic_xform_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_curved_bool_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_vkernel_curved_eval_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_cad3d_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_step_export_v3_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_step_import_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_nurbs_ssi_proto.h" "$DEST_VB/"
+  cp "$BREP_ROOT/runtime/brep_freeform_prod_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_hlr_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_vkernel_fillet_proto.h" "$DEST_VB/"
   cp "$BREP_ROOT/runtime/brep_profile_prod_proto.h" "$DEST_VB/"
@@ -301,10 +309,14 @@ if [ "$STRICT_VERIFIED_ONLY" -eq 1 ]; then
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_gc_geom.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_gc_ssi.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_gc_arrange.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_curved_eval_bridge.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_xform_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_bool_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_curved_ops.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_general_curved.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_step_import_host.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_fillet_host.hpp" "$DEST_VB/"
+  cp "$SCRIPT_DIR/verified_brep/vkernel_strict_v5d_freeform_hlr_host.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict.hpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict.cpp" "$DEST_VB/"
   cp "$SCRIPT_DIR/verified_brep/solid_model_vkernel_strict_v5d.hpp" "$DEST_VB/"

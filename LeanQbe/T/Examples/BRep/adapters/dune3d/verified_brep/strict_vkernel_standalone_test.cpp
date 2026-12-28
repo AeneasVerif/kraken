@@ -708,8 +708,9 @@ int main(int argc, char **argv)
                   && s_slv1.prim_kind == AnalyticPrimKind::REVOLVE_2D
                   && produce_analytic_revolve(slv2, o0, ux, vy, wz, 360.0, true, s_slv2, err)
                   && s_slv2.prim_kind == AnalyticPrimKind::REVOLVE_2D
-                  && !analytic_boolean_op(s_slv1, inner_c, BREP_VKAB_OP_DIFF, dummy, err),
-              "14e. [P0-2] 4-seg hollow Cyl+Cone sleeves tagged REVOLVE_2D (never CYLINDER/CONE)");
+                  && analytic_boolean_op(s_slv1, inner_c, BREP_VKAB_OP_DIFF, dummy, err)
+                  && std::abs(dummy.exact_volume - s_slv1.exact_volume) < 2.0,
+              "14e. [P0-2] 4-seg hollow Cyl+Cone sleeves tagged REVOLVE_2D + exact bore DIFF preserves volume");
         maybe_export_analytic(step_dir, s_slv1, "st_v5d_p02_hollow_sleeve", s_slv1.exact_volume, 1, 1, 1e-5);
 
         /* P0-3: Partial non-quadrantal 60-deg revolve (washer + torus) with exact Pythagorean end-cap <= 1e-6! */
@@ -827,8 +828,9 @@ int main(int argc, char **argv)
             check(produce_analytic_revolve(bead_lp, o0, ux, vy, wz, 360.0, true, bead_r, err)
                       && bead_r.bbox_min[1] <= -13.999 && bead_r.bbox_max[1] >= 13.999
                       && make_box(0, 135, -10, 20, 160, 10, 10, bb_sh, err) && promote_box_shell_to_analytic(bb_sh, bb, err)
-                      && !analytic_boolean_op(bead_r, bb, BREP_VKAB_OP_UNION, dummy, err),
-                  "14o. [R3 P0] Toroidal bead (R=10,r=4) bbox_y covers [-14,14] & UNION Box[0..2,13.5..16,-1..1] fails closed");
+                      && analytic_boolean_op(bead_r, bb, BREP_VKAB_OP_UNION, dummy, err)
+                      && dummy.solids.size() == 1u && dummy.exact_volume > bead_r.exact_volume,
+                  "14o. [R3 P0] Toroidal bead (R=10,r=4) bbox_y covers [-14,14] & UNION Box[0..2,13.5..16,-1..1] fused 1-shell");
         }
 
         /* [R3 P1] Isolated axis pinch-point vertex in 360-deg revolve MUST fail closed! */
@@ -1301,6 +1303,8 @@ int main(int argc, char **argv)
                           + ") & vkcb_lift_uv_and_classify_cells (+" + std::to_string(uv_delta)
                           + ") cross-verify + fail-closed on corrupted CSG");
             }
+
+#include "strict_vkernel_tracks_ad_tests.inc"
         }
     }
 
