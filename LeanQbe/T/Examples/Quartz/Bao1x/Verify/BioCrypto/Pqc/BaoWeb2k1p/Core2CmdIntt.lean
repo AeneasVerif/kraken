@@ -20,6 +20,40 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
+local macro "reg_norm" : tactic =>
+  `(tactic| repeat (first
+    | rw [RegFile.get_set_same _ (by decide)]
+    | rw [RegFile.get_set_of_ne _ (by decide)]
+    | rw [RegFile.get_x0]))
+
+local macro "c2_alu " d:term "," pc:term "," sz:term "," op:term "," rd:term "," v:term ","
+    p:term : term =>
+  `(c2_step_alu3 (d := $d) (rd := $rd) (v := $v) (by decide)
+    (c2_fd $pc $sz ⟨$op⟩ (by decide +kernel))
+    (by
+      repeat (first
+        | (refine Or.inl ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | (refine ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | refine Or.inr ?_)))
+
+local macro "c2_imm " d:term "," pc:term "," sz:term "," op:term "," rd:term "," v:term ","
+    p:term : term =>
+  `(c2_step_imm (d := $d) (rd := $rd) (v := $v) (by decide)
+    (c2_fd $pc $sz ⟨$op⟩ (by decide +kernel))
+    (by
+      repeat (first
+        | (refine Or.inl ⟨_, _, rfl, by decide, ?_⟩
+           exact $p)
+        | (refine ⟨_, _, rfl, by decide, ?_⟩
+           exact $p)
+        | (refine Or.inl ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | (refine Or.inl ⟨_, rfl, ?_⟩
+           exact $p)
+        | refine Or.inr ?_)))
+
 @[expose] public section
 
 /-! ## 4. Single GS Block & Single GS Layer (`0x244` & `0x23c`) -/
@@ -71,24 +105,19 @@ private theorem c2_intt_one_block {rfM : RegFile 32} {stB : Fin 392 → BitVec 3
     rw [← BitVec.ofNat_mul]; dsimp only [zu]
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_mod]
-  have b1 := c2_step_alu3 (d := ⟨rm1, mkCore2Mem stB, csrs⟩) (rd := .x27) (v := zu) (by decide)
-    (c2_fd 0x248 4 ⟨.MUL .x27 .x27 .x9⟩ (by decide))
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x27, .x9, rfl, by
-      rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide), m9,
-        hzuMul]⟩)))))))))
+  have b1 := c2_alu ⟨rm1, mkCore2Mem stB, csrs⟩, 0x248, 4, .MUL .x27 .x27 .x9, .x27, zu, (by
+      reg_norm
+      rw [m9, hzuMul])
   let rm2 := rm1.set .x27 zu
   let p11 := 0x09e0#32 + BitVec.ofNat 32 (4 * (136 + blk * (2 * lenW) + lenW))
   have hAddP11 : (0x09e0#32 + BitVec.ofNat 32 (4 * (136 + blk * (2 * lenW)))) +
       BitVec.ofNat 32 (4 * lenW) = p11 := by
     dsimp only [p11]; apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  have b2 := c2_step_alu3 (d := ⟨rm2, mkCore2Mem stB, csrs⟩) (rd := .x11) (v := p11) (by decide)
-    (c2_fd 0x24c 4 ⟨.ADD .x11 .x10 .x5⟩ (by decide))
-    (Or.inl ⟨.x10, .x5, rfl, by
-      dsimp only [rm2, rm1]
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), m10,
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), m5]
-      exact hAddP11.symm⟩)
+  have b2 := c2_alu ⟨rm2, mkCore2Mem stB, csrs⟩, 0x24c, 4, .ADD .x11 .x10 .x5, .x11, p11, (by
+      reg_norm
+      rw [m10, m5]
+      exact hAddP11.symm)
   let rm3 := rm2.set .x11 p11
   let n4 := 0x0758#32 + BitVec.ofNat 32 (2 * (52 + (2 * step - 1 - (blk + 1))))
   have hSub4 : (0x0758#32 + BitVec.ofNat 32 (2 * (52 + zk))) +
@@ -103,19 +132,14 @@ private theorem c2_intt_one_block {rfM : RegFile 32} {stB : Fin 392 → BitVec 3
       omega
     rw [hm2, h2eq, BitVec.add_assoc, BitVec.add_assoc]
     simp [n4]
-  have b3 := c2_step_imm (d := ⟨rm3, mkCore2Mem stB, csrs⟩) (rd := .x4) (v := n4) (by decide)
-    (c2_fd 0x250 2 ⟨.ADDI .x4 .x4 (.int64 (-2))⟩ (by decide))
-    (Or.inl ⟨.x4, -2, rfl, by
-      dsimp only [rm3, rm2, rm1]
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), m4]
-      exact hSub4.symm⟩)
+  have b3 := c2_imm ⟨rm3, mkCore2Mem stB, csrs⟩, 0x250, 2, .ADDI .x4 .x4 (.int64 (-2)), .x4, n4, (by
+      reg_norm
+      rw [m4]
+      exact hSub4.symm)
   let rm4 := rm3.set .x4 n4
-  have b4 := c2_step_alu3 (d := ⟨rm4, mkCore2Mem stB, csrs⟩) (rd := .x7) (v := p11) (by decide)
-    (c2_fd 0x252 2 ⟨.ADD .x7 .x0 .x11⟩ (by decide))
-    (Or.inl ⟨.x0, .x11, rfl, by
-      rw [RegFile.get_x0, RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide),
-        BitVec.zero_add]⟩)
+  have b4 := c2_alu ⟨rm4, mkCore2Mem stB, csrs⟩, 0x252, 2, .ADD .x7 .x0 .x11, .x7, p11, (by
+      reg_norm
+      rw [BitVec.zero_add])
   let rm5 := rm4.set .x7 p11
   have hBlkFit : blk * (2 * lenW) + 2 * lenW ≤ 128 := by
     have h1 : (blk + 1) * (2 * lenW) ≤ step * (2 * lenW) := Nat.mul_le_mul_right _ hblk
@@ -123,31 +147,27 @@ private theorem c2_intt_one_block {rfM : RegFile 32} {stB : Fin 392 → BitVec 3
   have hRm5P : ∀ r : Reg, r ≠ .x4 → r ≠ .x7 → r ≠ .x11 → r ≠ .x27 → rm5.get r = rfM.get r := by
     intro r h4r h7r h11r h27r
     dsimp only [rm5, rm4, rm3, rm2, rm1]
-    rw [RegFile.get_set_of_ne _ h7r.symm, RegFile.get_set_of_ne _ h4r.symm,
-      RegFile.get_set_of_ne _ h11r.symm, RegFile.get_set_of_ne _ h27r.symm,
-      RegFile.get_set_of_ne _ h27r.symm]
+    simp only [RegFile.get_set_of_ne _ h7r.symm, RegFile.get_set_of_ne _ h4r.symm,
+      RegFile.get_set_of_ne _ h11r.symm, RegFile.get_set_of_ne _ h27r.symm]
   obtain ⟨rfJ, hJReach, hJ11, hJPres⟩ := c2_intt_j_loop (regs := rm5) (st := stB) (csrs := csrs)
     (lenW := lenW) (blk := blk) (bias := bias) (zu := zu) hSL2 hBlkFit
     ((hRm5P .x3 (by decide) (by decide) (by decide) (by decide)).trans m3)
     ((hRm5P .x8 (by decide) (by decide) (by decide) (by decide)).trans m8)
     ((hRm5P .x26 (by decide) (by decide) (by decide) (by decide)).trans m26)
     (by
-      dsimp only [rm5, rm4, rm3]
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)])
+      reg_norm)
     ((hRm5P .x10 (by decide) (by decide) (by decide) (by decide)).trans m10)
     (by
-      dsimp only [rm5, rm4]
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)])
+      reg_norm)
     (RegFile.get_set_same _ (by decide) _)
   let stB' := swarInttBlockUpdate lenW blk bias zu stB
   let n10M := 0x09e0#32 + BitVec.ofNat 32 (4 * (136 + (blk + 1) * (2 * lenW)))
   have hn10Eq : 0x09e0#32 + BitVec.ofNat 32 (4 * (136 + blk * (2 * lenW) + 2 * lenW)) = n10M := by
     dsimp only [n10M]; congr 2; rw [Nat.add_mul, Nat.one_mul]; omega
-  have b5 := c2_step_imm (d := ⟨rfJ, mkCore2Mem stB', csrs⟩) (rd := .x10) (v := n10M) (by decide)
-    (c2_fd 0x28c 4 ⟨.ADDI .x10 .x11 (.int64 0)⟩ (by decide))
-    (Or.inl ⟨.x11, 0, rfl, by rw [hJ11, hn10Eq]; simp⟩)
+  have b5 := c2_imm ⟨rfJ, mkCore2Mem stB', csrs⟩, 0x28c, 4, .ADDI .x10 .x11 (.int64 0), .x10,
+      n10M, (by
+      rw [hJ11, hn10Eq]
+      simp)
   let rm6 := rfJ.set .x10 n10M
   have hRm6_6 : rm6.get .x6 = 0x09e0#32 + BitVec.ofNat 32 (4 * 264) := by
     rw [RegFile.get_set_of_ne _ (by decide),
@@ -196,8 +216,7 @@ private theorem c2_intt_one_block {rfM : RegFile 32} {stB : Fin 392 → BitVec 3
     by
       rw [RegFile.get_set_of_ne _ (by decide),
         hJPres .x4 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]
-      dsimp only [rm5]
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)],
+      reg_norm,
     RegFile.get_set_same _ (by decide) _⟩
   have hAll := ((((((b0.trans b1).trans b2).trans b3).trans b4).trans hJReach).trans b5).trans b6
   have hCast : ∀ {s1 s2 l1 l2}, C2Reach s1 s2 l1 → l1 = l2 → C2Reach s1 s2 l2 := fun h e => e ▸ h
@@ -230,15 +249,15 @@ private theorem c2_intt_one_layer {rf : RegFile 32} {stL : Fin 392 → BitVec 32
   let bias := BitVec.ofNat 32 (packSwar16 (inttBiasMult L * mlkemQ) (inttBiasMult L * mlkemQ))
   obtain ⟨hSL1, _, hstepPos, _, hBShl, hBne32, hPc32, h5Shl, hBge, hPcEnd, hBNext, h4Next⟩ :=
     intt_layer_arith L hL
-  have l0 := c2_step_imm (d := ⟨rf, mkCore2Mem stL, csrs⟩) (rd := .x10)
-    (v := 0x09e0#32 + BitVec.ofNat 32 (4 * 136)) (by decide)
-    (c2_fd 0x23c 4 ⟨.ADDI .x10 .x2 (.int64 544)⟩ (by decide))
-    (Or.inl ⟨.x2, 544, rfl, by rw [h2]; decide⟩)
+  have l0 := c2_imm ⟨rf, mkCore2Mem stL, csrs⟩, 0x23c, 4, .ADDI .x10 .x2 (.int64 544), .x10,
+      0x09e0#32 + BitVec.ofNat 32 (4 * 136), (by
+      rw [h2]
+      decide)
   let rf1 := rf.set .x10 (0x09e0#32 + BitVec.ofNat 32 (4 * 136))
-  have l1 := c2_step_imm (d := ⟨rf1, mkCore2Mem stL, csrs⟩) (rd := .x6)
-    (v := 0x09e0#32 + BitVec.ofNat 32 (4 * 264)) (by decide)
-    (c2_fd 0x240 4 ⟨.ADDI .x6 .x10 (.int64 512)⟩ (by decide))
-    (Or.inl ⟨.x10, 512, rfl, by rw [RegFile.get_set_same _ (by decide)]; decide⟩)
+  have l1 := c2_imm ⟨rf1, mkCore2Mem stL, csrs⟩, 0x240, 4, .ADDI .x6 .x10 (.int64 512), .x6,
+      0x09e0#32 + BitVec.ofNat 32 (4 * 264), (by
+      rw [RegFile.get_set_same _ (by decide)]
+      decide)
   let rf2 := rf1.set .x6 (0x09e0#32 + BitVec.ofNat 32 (4 * 264))
   let blkSt : Nat → Fin 392 → BitVec 32 := fun m =>
     (List.range m).foldl (fun acc blk =>
@@ -255,23 +274,15 @@ private theorem c2_intt_one_layer {rf : RegFile 32} {stL : Fin 392 → BitVec 32
       rfM.get .x10 = 0x09e0#32 + BitVec.ofNat 32 (4 * (136 + blk * (2 * lenW)))
   have hInitM : InvM 0 ⟨⟨rf2, mkCore2Mem (blkSt 0), csrs⟩, Int64.ofNat 0x244⟩ :=
     ⟨rf2, by simp [show (0 : Nat) ≠ step by dsimp only [step, lenW]; omega, blkSt],
-      by dsimp only [rf2, rf1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), h2],
-      by dsimp only [rf2, rf1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), h3],
-      by dsimp only [rf2, rf1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), h8],
-      by dsimp only [rf2, rf1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), h9],
-      by dsimp only [rf2, rf1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), h26],
-      by dsimp only [rf2, rf1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), h5],
+      by reg_norm; rw [h2],
+      by reg_norm; rw [h3],
+      by reg_norm; rw [h8],
+      by reg_norm; rw [h9],
+      by reg_norm; rw [h26],
+      by reg_norm; rw [h5],
       RegFile.get_set_same _ (by decide) _,
-      by dsimp only [rf2, rf1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), h4]; simp [step, lenW],
-      by dsimp only [rf2, rf1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_same _ (by decide)]; simp⟩
+      by reg_norm; rw [h4]; simp [step, lenW],
+      by reg_norm; simp⟩
   obtain ⟨sM, hInvM, hLoopM⟩ := c2Reach_loop (n := step) (Inv := InvM)
     (Δf := c2InttStartIterLeak L) hInitM fun blk hblk sM hsM => by
       rcases hsM with ⟨rfM, rfl, m2, m3, m8, m9, m26, m5, m6, m4, m10⟩
@@ -300,19 +311,17 @@ private theorem c2_intt_one_layer {rf : RegFile 32} {stL : Fin 392 → BitVec 32
     exact (hAux step (Nat.le_refl _)).trans hst4
   let bias2 := BitVec.ofNat 32
     (packSwar16 (2 * inttBiasMult L * mlkemQ) (2 * inttBiasMult L * mlkemQ))
-  have e0 := c2_step_imm (d := ⟨rfM, mkCore2Mem stRaw, csrs⟩) (rd := .x8) (v := bias2) (by decide)
-    (c2_fd 0x294 4 ⟨.SLLI .x8 .x8 1⟩ (by decide))
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x8, 1, rfl, by decide, by
-      rw [m8]; exact hBShl.symm⟩))))))
+  have e0 := c2_imm ⟨rfM, mkCore2Mem stRaw, csrs⟩, 0x294, 4, .SLLI .x8 .x8 1, .x8, bias2, (by
+      rw [m8]; exact hBShl.symm)
   let re1 := rfM.set .x8 bias2
-  have e1 := c2_step_imm (d := ⟨re1, mkCore2Mem stRaw, csrs⟩) (rd := .x12) (v := 32#32) (by decide)
-    (c2_fd 0x298 4 ⟨.ADDI .x12 .x0 (.int64 32)⟩ (by decide))
-    (Or.inl ⟨.x0, 32, rfl, by rw [RegFile.get_x0]; decide⟩)
+  have e1 := c2_imm ⟨re1, mkCore2Mem stRaw, csrs⟩, 0x298, 4, .ADDI .x12 .x0 (.int64 32), .x12,
+      32#32, (by
+      rw [RegFile.get_x0]
+      decide)
   let re2 := re1.set .x12 32#32
   have hbne32 : (re2.get .x5 != re2.get .x12) = decide (L ≠ 3) := by
-    dsimp only [re2, re1]
-    rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_same _ (by decide), m5]
+    reg_norm
+    rw [m5]
     exact hBne32
   have e2 := c2_step_branch (d := ⟨re2, mkCore2Mem stRaw, csrs⟩) (tgt := 0x2ec)
     (taken := decide (L ≠ 3)) (by decide) (by decide) (by decide)
@@ -367,27 +376,24 @@ private theorem c2_intt_one_layer {rf : RegFile 32} {stL : Fin 392 → BitVec 32
       refine ⟨re2, C2Reach.refl _,
         (hre2P .x2 (by decide) (by decide)).trans m2,
         (hre2P .x3 (by decide) (by decide)).trans m3,
-        by dsimp only [re2, re1]; rw [RegFile.get_set_of_ne _ (by decide),
-            RegFile.get_set_same _ (by decide)]; dsimp only [bias2]; rw [hBNext h3L],
+        by reg_norm; dsimp only [bias2]; rw [hBNext h3L],
         (hre2P .x9 (by decide) (by decide)).trans m9,
         (hre2P .x26 (by decide) (by decide)).trans m26,
         (hre2P .x5 (by decide) (by decide)).trans m5,
         by rw [hre2P .x4 (by decide) (by decide), m4, h4Next]⟩
   obtain ⟨rMid, hMidR, hm2, hm3, hm8, hm9, hm26, hm5, hm4⟩ := hMidBranch
-  have t0 := c2_step_imm (d := ⟨rMid, mkCore2Mem (swarInttLayerUpdate L stL), csrs⟩) (rd := .x5)
-    (v := BitVec.ofNat 32 (4 * 2 ^ (L + 1))) (by decide)
-    (c2_fd 0x2ec 4 ⟨.SLLI .x5 .x5 1⟩ (by decide))
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x5, 1, rfl, by decide, by
-      rw [hm5]; exact h5Shl.symm⟩))))))
+  have t0 := c2_imm ⟨rMid, mkCore2Mem (swarInttLayerUpdate L stL), csrs⟩, 0x2ec, 4,
+      .SLLI .x5 .x5 1, .x5, BitVec.ofNat 32 (4 * 2 ^ (L + 1)), (by
+      rw [hm5]; exact h5Shl.symm)
   let rt1 := rMid.set .x5 (BitVec.ofNat 32 (4 * 2 ^ (L + 1)))
-  have t1 := c2_step_imm (d := ⟨rt1, mkCore2Mem (swarInttLayerUpdate L stL), csrs⟩) (rd := .x12)
-    (v := 128#32) (by decide) (c2_fd 0x2f0 4 ⟨.ADDI .x12 .x0 (.int64 128)⟩ (by decide))
-    (Or.inl ⟨.x0, 128, rfl, by rw [RegFile.get_x0]; decide⟩)
+  have t1 := c2_imm ⟨rt1, mkCore2Mem (swarInttLayerUpdate L stL), csrs⟩, 0x2f0, 4,
+      .ADDI .x12 .x0 (.int64 128), .x12, 128#32, (by
+      rw [RegFile.get_x0]
+      decide)
   let rt2 := rt1.set .x12 128#32
   have hbge : (!(rt2.get .x12).slt (rt2.get .x5)) = decide (L + 1 < 6) := by
     dsimp only [rt2, rt1]
-    rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_same _ (by decide)]
+    reg_norm
     exact hBge
   have t2 := c2_step_branch (d := ⟨rt2, mkCore2Mem (swarInttLayerUpdate L stL), csrs⟩)
     (tgt := 0x23c) (taken := decide (L + 1 < 6)) (by decide) (by decide) (by decide)
@@ -395,20 +401,13 @@ private theorem c2_intt_one_layer {rf : RegFile 32} {stL : Fin 392 → BitVec 32
     (Or.inr (Or.inr (Or.inr ⟨.x12, .x5, rfl, hbge⟩))) (by decide)
   rw [hPcEnd] at t2
   refine ⟨rt2, ?_,
-    by dsimp only [rt2, rt1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), hm2],
-    by dsimp only [rt2, rt1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), hm3],
-    by dsimp only [rt2, rt1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), hm8],
-    by dsimp only [rt2, rt1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), hm9],
-    by dsimp only [rt2, rt1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), hm26],
-    by dsimp only [rt2, rt1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)],
-    by dsimp only [rt2, rt1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), hm4]⟩
+    by dsimp only [rt2, rt1]; reg_norm; rw [hm2],
+    by dsimp only [rt2, rt1]; reg_norm; rw [hm3],
+    by dsimp only [rt2, rt1]; reg_norm; rw [hm8],
+    by dsimp only [rt2, rt1]; reg_norm; rw [hm9],
+    by dsimp only [rt2, rt1]; reg_norm; rw [hm26],
+    by dsimp only [rt2, rt1]; reg_norm,
+    by dsimp only [rt2, rt1]; reg_norm; rw [hm4]⟩
   have hAll := (((((((l0.trans l1).trans hLoopM).trans e0).trans e1).trans e2).trans hMidR).trans
     t0).trans (t1.trans t2)
   have hCast : ∀ {s1 s2 l1 l2}, C2Reach s1 s2 l1 → l1 = l2 → C2Reach s1 s2 l2 := fun h e => e ▸ h
@@ -451,44 +450,37 @@ theorem c2_cmd_intt_spec {regs : RegFile 32} {st : Fin 392 → BitVec 32} {csrs 
     (by rw [RegFile.get_set_same _ (by decide)]; decide)
   rw [hro0] at p1
   let r2 := r1.set .x9 (BitVec.ofNat 32 mlkemQInv32)
-  have p2 := c2_step_imm (d := ⟨r2, mkCore2Mem st, csrs⟩) (rd := .x5) (v := 4#32) (by decide)
-    (c2_fd 0x22a 2 ⟨.ADDI .x5 .x0 (.int64 4)⟩ (by decide))
-    (Or.inl ⟨.x0, 4, rfl, by rw [RegFile.get_x0]; decide⟩)
+  have p2 := c2_imm ⟨r2, mkCore2Mem st, csrs⟩, 0x22a, 2, .ADDI .x5 .x0 (.int64 4), .x5, 4#32, (by
+      rw [RegFile.get_x0]
+      decide)
   let r3 := r2.set .x5 4#32
-  have p3 := c2_step_imm (d := ⟨r3, mkCore2Mem st, csrs⟩) (rd := .x26) (v := 0x10000#32) (by decide)
-    (c2_fd 0x22c 2 ⟨.LUI .x26 (.int64 16)⟩ (by decide)) (Or.inr (Or.inl ⟨16, rfl, by decide⟩))
+  have p3 := c2_imm ⟨r3, mkCore2Mem st, csrs⟩, 0x22c, 2, .LUI .x26 (.int64 16), .x26,
+      0x10000#32, (by
+      decide)
   let r4 := r3.set .x26 0x10000#32
-  have p4 := c2_step_imm (d := ⟨r4, mkCore2Mem st, csrs⟩) (rd := .x26) (v := 0xFFFF#32) (by decide)
-    (c2_fd 0x22e 2 ⟨.ADDI .x26 .x26 (.int64 (-1))⟩ (by decide))
-    (Or.inl ⟨.x26, -1, rfl, by rw [RegFile.get_set_same _ (by decide)]; decide⟩)
+  have p4 := c2_imm ⟨r4, mkCore2Mem st, csrs⟩, 0x22e, 2, .ADDI .x26 .x26 (.int64 (-1)), .x26,
+      0xFFFF#32, (by
+      rw [RegFile.get_set_same _ (by decide)]
+      decide)
   let r5 := r4.set .x26 0xFFFF#32
-  have p5 := c2_step_imm (d := ⟨r5, mkCore2Mem st, csrs⟩) (rd := .x4)
-    (v := 0x0758#32 + BitVec.ofNat 32 (2 * (52 + 127))) (by decide)
-    (c2_fd 0x230 4 ⟨.ADDI .x4 .x11 (.int64 358)⟩ (by decide))
-    (Or.inl ⟨.x11, 358, rfl, by
-      dsimp only [r5, r4, r3, r2]
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide)]
-      decide⟩)
+  have p5 := c2_imm ⟨r5, mkCore2Mem st, csrs⟩, 0x230, 4, .ADDI .x4 .x11 (.int64 358), .x4,
+      0x0758#32 + BitVec.ofNat 32 (2 * (52 + 127)), (by
+      reg_norm
+      decide)
   let r6 := r5.set .x4 (0x0758#32 + BitVec.ofNat 32 (2 * (52 + 127)))
   have hr6_3 : r6.get .x3 = 3329#32 := by
-    dsimp only [r6, r5, r4, r3, r2, r1]
-    repeat rw [RegFile.get_set_of_ne _ (by decide)]
+    reg_norm
     exact hx3
-  have p6 := c2_step_imm (d := ⟨r6, mkCore2Mem st, csrs⟩) (rd := .x8) (v := 3329#32 <<< 16)
-    (by decide) (c2_fd 0x234 4 ⟨.SLLI .x8 .x3 16⟩ (by decide))
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x3, 16, rfl, by decide, by rw [hr6_3]⟩))))))
+  have p6 := c2_imm ⟨r6, mkCore2Mem st, csrs⟩, 0x234, 4, .SLLI .x8 .x3 16, .x8, 3329#32 <<< 16, (by
+      rw [hr6_3])
   let r7 := r6.set .x8 (3329#32 <<< 16)
   have hBias0 : (3329#32 <<< 16) ||| 3329#32 =
       BitVec.ofNat 32 (packSwar16 (inttBiasMult 0 * mlkemQ) (inttBiasMult 0 * mlkemQ)) := by
     decide
-  have p7 := c2_step_alu3 (d := ⟨r7, mkCore2Mem st, csrs⟩) (rd := .x8)
-    (v := BitVec.ofNat 32 (packSwar16 (inttBiasMult 0 * mlkemQ) (inttBiasMult 0 * mlkemQ)))
-    (by decide) (c2_fd 0x238 4 ⟨.OR .x8 .x8 .x3⟩ (by decide))
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x8, .x3, rfl, by
-      rw [RegFile.get_set_same _ (by decide), RegFile.get_set_of_ne _ (by decide), hr6_3,
-        hBias0]⟩)))))
+  have p7 := c2_alu ⟨r7, mkCore2Mem st, csrs⟩, 0x238, 4, .OR .x8 .x8 .x3, .x8,
+      BitVec.ofNat 32 (packSwar16 (inttBiasMult 0 * mlkemQ) (inttBiasMult 0 * mlkemQ)), (by
+      reg_norm
+      rw [hx3, hBias0])
   let r8 := r7.set .x8
     (BitVec.ofNat 32 (packSwar16 (inttBiasMult 0 * mlkemQ) (inttBiasMult 0 * mlkemQ)))
   -- Outer 6-layer loop `L = 0..5`
@@ -514,20 +506,15 @@ theorem c2_cmd_intt_spec {regs : RegFile 32} {st : Fin 392 → BitVec 32} {csrs 
       rf.get .x4 = 0x0758#32 + BitVec.ofNat 32 (2 * (52 + (2 * (64 / 2 ^ L) - 1)))
   have hInitL : InvL 0 ⟨⟨r8, mkCore2Mem (layerSt 0), csrs⟩, Int64.ofNat 0x23c⟩ :=
     ⟨r8, rfl,
-      by dsimp only [r8, r7, r6, r5, r4, r3, r2, r1]
-         repeat rw [RegFile.get_set_of_ne _ (by decide)]
+      by reg_norm
          exact hx2,
-      by dsimp only [r8, r7]; repeat rw [RegFile.get_set_of_ne _ (by decide)]
+      by reg_norm
          exact hr6_3,
       RegFile.get_set_same _ (by decide) _,
-      by dsimp only [r8, r7, r6, r5, r4, r3]; repeat rw [RegFile.get_set_of_ne _ (by decide)]
-         exact RegFile.get_set_same _ (by decide) _,
-      by dsimp only [r8, r7, r6]; repeat rw [RegFile.get_set_of_ne _ (by decide)]
-         exact RegFile.get_set_same _ (by decide) _,
-      by dsimp only [r8, r7, r6, r5, r4]; repeat rw [RegFile.get_set_of_ne _ (by decide)]
-         exact RegFile.get_set_same _ (by decide) _,
-      by dsimp only [r8, r7]; repeat rw [RegFile.get_set_of_ne _ (by decide)]
-         exact RegFile.get_set_same _ (by decide) _⟩
+      by reg_norm,
+      by reg_norm,
+      by reg_norm,
+      by reg_norm⟩
   obtain ⟨sL, hInvL, hLoopL⟩ := c2Reach_loop (n := 6) (Inv := InvL) (Δf := c2InttLayerLeak)
     hInitL fun L hL s hs => by
       rcases hs with ⟨rf, rfl, l2, l3, l8, l9, l26, l5, l4⟩

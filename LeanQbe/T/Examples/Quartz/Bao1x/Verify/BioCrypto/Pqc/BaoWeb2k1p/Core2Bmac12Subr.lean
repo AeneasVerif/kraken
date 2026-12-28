@@ -21,6 +21,40 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 open LeanQbe.T.Examples.BoringSsl.Ref.MlKem768
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
+local macro "reg_norm" : tactic =>
+  `(tactic| repeat (first
+    | rw [RegFile.get_set_same _ (by decide)]
+    | rw [RegFile.get_set_of_ne _ (by decide)]
+    | rw [RegFile.get_x0]))
+
+local macro "c2_alu " d:term "," pc:term "," sz:term "," op:term "," rd:term "," v:term ","
+    p:term : term =>
+  `(c2_step_alu3 (d := $d) (rd := $rd) (v := $v) (by decide)
+    (c2_fd $pc $sz ⟨$op⟩ (by decide +kernel))
+    (by
+      repeat (first
+        | (refine Or.inl ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | (refine ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | refine Or.inr ?_)))
+
+local macro "c2_imm " d:term "," pc:term "," sz:term "," op:term "," rd:term "," v:term ","
+    p:term : term =>
+  `(c2_step_imm (d := $d) (rd := $rd) (v := $v) (by decide)
+    (c2_fd $pc $sz ⟨$op⟩ (by decide +kernel))
+    (by
+      repeat (first
+        | (refine Or.inl ⟨_, _, rfl, by decide, ?_⟩
+           exact $p)
+        | (refine ⟨_, _, rfl, by decide, ?_⟩
+           exact $p)
+        | (refine Or.inl ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | (refine Or.inl ⟨_, rfl, ?_⟩
+           exact $p)
+        | refine Or.inr ?_)))
+
 @[expose] public section
 /-- Exact secret-independent PC trace of `.Lrd12_reg` (`0x450 → ra`) for coefficient `c`. -/
 def c2Rd12RegPcs (c : Nat) : List (BitVec 32) :=
@@ -71,13 +105,13 @@ private theorem core2_rd12_reg_exec {c₀ : BioCoreState} {sh₀ : BioSharedStat
       BitVec.toNat_ofNat]
     rw [Nat.mod_eq_of_lt hraLt, Nat.mod_eq_of_lt (by omega : ra < 2 ^ 64)]
   have h12mask : (1#32 <<< 12) - 1#32 = (0xfff#32 : BitVec 32) := by decide
-  have s0 := c2_step_imm (d := ⟨c₀.toScratchRegFile, mkCore2Mem st, {}⟩) (rd := .x15) (v := 12#32)
-    (by decide) (c2_fd 0x450 4 ⟨.ADDI .x15 .x0 (.int64 12)⟩ (by decide +kernel))
-    (Or.inl ⟨.x0, 12, rfl, by rw [RegFile.get_x0]; decide⟩)
+  have s0 := c2_imm ⟨c₀.toScratchRegFile, mkCore2Mem st, {}⟩, 0x450, 4, .ADDI .x15 .x0 (.int64 12),
+      .x15, 12#32, (by
+      rw [RegFile.get_x0]
+      decide)
   let r1 := c₀.toScratchRegFile.set .x15 12#32
   have hbge : (!BitVec.slt (r1.get .x6) (r1.get .x15)) = !(bitReaderNeedsPop 12 c) := by
-    dsimp only [r1]; rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide),
-      BioCoreState.toScratchRegFile_get_lt16 _ (by decide), hx6]
+    reg_norm; rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), hx6]
     unfold bitReaderNeedsPop
     have hslt : BitVec.slt (BitVec.ofNat 32 (bitReaderNbits 12 c)) 12#32 =
         decide (bitReaderNbits 12 c < 12) := by
@@ -138,88 +172,72 @@ private theorem core2_rd12_reg_exec {c₀ : BioCoreState} {sh₀ : BioSharedStat
       apply BitVec.eq_of_toNat_eq; dsimp only [outV]
       rw [show (4095#32 : BitVec 32) = (1#32 <<< 12) - 1#32 by decide, hStep.1, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (Nat.lt_trans (rawDecodeCoeff_lt 12 ws c) (by decide))]
-    have t0 := c2_step_alu3 (d := ⟨cB.toScratchRegFile, mkCore2Mem st, {}⟩) (rd := .x14)
-      (v := w <<< nbits) (by decide) (c2_fd 0x45c 4 ⟨.SLL .x14 .x15 .x6⟩ (by decide +kernel))
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x15, .x6, rfl, by
+    have t0 := c2_alu ⟨cB.toScratchRegFile, mkCore2Mem st, {}⟩, 0x45c, 4, .SLL .x14 .x15 .x6, .x14,
+        w <<< nbits, (by
         rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
           BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
           hregB_lt .x6 (by decide) (by decide), hx6]
         dsimp only [cB]; rw [BioRegs.get_set_same _ (by decide) (by decide), BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : nbits < 2 ^ 32), Nat.mod_eq_of_lt hnb32]⟩)))))))
+          Nat.mod_eq_of_lt (by omega : nbits < 2 ^ 32), Nat.mod_eq_of_lt hnb32])
     let rt1 := cB.toScratchRegFile.set .x14 (w <<< nbits)
-    have t1 := c2_step_alu3 (d := ⟨rt1, mkCore2Mem st,
-      {}⟩) (rd := .x14) (v := rem ||| (w <<< nbits))
-      (by decide) (c2_fd 0x460 4 ⟨.OR .x14 .x5 .x14⟩ (by decide +kernel))
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x5, .x14, rfl, by
-        dsimp only [rt1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_same _ (by decide), BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
-          hregB_lt .x5 (by decide) (by decide), hx5]⟩)))))
+    have t1 := c2_alu ⟨rt1, mkCore2Mem st, {}⟩, 0x460, 4, .OR .x14 .x5 .x14, .x14,
+        rem ||| (w <<< nbits), (by
+        dsimp only [rt1]
+        reg_norm
+        rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
+          hregB_lt .x5 (by decide) (by decide), hx5])
     let rt2 := rt1.set .x14 (rem ||| (w <<< nbits))
-    have t2 := c2_step_alu3 (d := ⟨rt2, mkCore2Mem st, {}⟩) (rd := .x14) (v := outV) (by decide)
-      (c2_fd 0x464 2 ⟨.AND .x14 .x14 .x12⟩ (by decide +kernel))
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x14, .x12, rfl, by
-        dsimp only [rt2, rt1, outV]; rw [RegFile.get_set_same _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
-          hregB_lt .x12 (by decide) (by decide), hx12]⟩))))))
+    have t2 := c2_alu ⟨rt2, mkCore2Mem st, {}⟩, 0x464, 2, .AND .x14 .x14 .x12, .x14, outV, (by
+        dsimp only [rt2, rt1, outV]
+        reg_norm
+        rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
+          hregB_lt .x12 (by decide) (by decide), hx12])
     let rt3 := rt2.set .x14 outV
-    have t3 := c2_step_imm (d := ⟨rt3, mkCore2Mem st, {}⟩) (rd := .x5) (v := 12#32) (by decide)
-      (c2_fd 0x466 2 ⟨.ADDI .x5 .x0 (.int64 12)⟩ (by decide +kernel))
-      (Or.inl ⟨.x0, 12, rfl, by rw [RegFile.get_x0]; decide⟩)
+    have t3 := c2_imm ⟨rt3, mkCore2Mem st, {}⟩, 0x466, 2, .ADDI .x5 .x0 (.int64 12), .x5, 12#32, (by
+        rw [RegFile.get_x0]
+        decide)
     let rt4 := rt3.set .x5 12#32
     have hsub : 12#32 - BitVec.ofNat 32 nbits = BitVec.ofNat 32 (12 - nbits) := by
       apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
       simp only [BitVec.toNat_ofNat]; omega
-    have t4 := c2_step_alu3 (d := ⟨rt4, mkCore2Mem st, {}⟩) (rd := .x5)
-      (v := BitVec.ofNat 32 (12 - nbits)) (by decide)
-      (c2_fd 0x468 4 ⟨.SUB .x5 .x5 .x6⟩ (by decide +kernel))
-      (Or.inr (Or.inl ⟨.x5, .x6, rfl, by
-        dsimp only [rt4, rt3, rt2, rt1]; rw [RegFile.get_set_same _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
-          hregB_lt .x6 (by decide) (by decide), hx6, hsub]⟩))
+    have t4 := c2_alu ⟨rt4, mkCore2Mem st, {}⟩, 0x468, 4, .SUB .x5 .x5 .x6, .x5,
+        BitVec.ofNat 32 (12 - nbits), (by
+        dsimp only [rt4, rt3, rt2, rt1]
+        reg_norm
+        rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
+          hregB_lt .x6 (by decide) (by decide), hx6, hsub])
     let rt5 := rt4.set .x5 (BitVec.ofNat 32 (12 - nbits))
-    have t5 := c2_step_alu3 (d := ⟨rt5, mkCore2Mem st, {}⟩) (rd := .x5) (v := rem') (by decide)
-      (c2_fd 0x46c 4 ⟨.SRL .x5 .x15 .x5⟩ (by decide +kernel))
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x15, .x5, rfl, by
-        dsimp only [rt5, rt4, rt3, rt2, rt1, rem']; rw [RegFile.get_set_same _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), BioCoreState.toScratchRegFile_get_lt16 _ (by decide)]
+    have t5 := c2_alu ⟨rt5, mkCore2Mem st, {}⟩, 0x46c, 4, .SRL .x5 .x15 .x5, .x5, rem', (by
+        dsimp only [rt5, rt4, rt3, rt2, rt1, rem']
+        reg_norm
+        rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide)]
         dsimp only [cB]; rw [BioRegs.get_set_same _ (by decide) (by decide)]
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 12 - nbits < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : 12 - nbits < 32)]; rfl⟩))))))))
+          Nat.mod_eq_of_lt (by omega : 12 - nbits < 32)]; rfl)
     let rt6 := rt5.set .x5 rem'
-    have t6 := c2_step_imm (d := ⟨rt6, mkCore2Mem st, {}⟩) (rd := .x6)
-      (v := BitVec.ofNat 32 (nbits + 16)) (by decide)
-      (c2_fd 0x470 4 ⟨.ADDI .x6 .x6 (.int64 16)⟩ (by decide +kernel))
-      (Or.inl ⟨.x6, 16, rfl, by
-        dsimp only [rt6, rt5, rt4, rt3, rt2, rt1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
-          hregB_lt .x6 (by decide) (by decide), hx6]; wnf_omega⟩)
+    have t6 := c2_imm ⟨rt6, mkCore2Mem st, {}⟩, 0x470, 4, .ADDI .x6 .x6 (.int64 16), .x6,
+        BitVec.ofNat 32 (nbits + 16), (by
+        dsimp only [rt6, rt5, rt4, rt3, rt2, rt1]
+        reg_norm
+        rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
+          hregB_lt .x6 (by decide) (by decide), hx6]
+        wnf_omega)
     let rt7 := rt6.set .x6 (BitVec.ofNat 32 (nbits + 16))
     have hnbNext : bitReaderNbits 12 (c + 1) = nbits + 20 := by
       rw [bitReaderNbits_succ 12 c (by decide) (by decide), hPop]
       simp only [↓reduceIte]; dsimp only [nbits]; omega
-    have t7 := c2_step_imm (d := ⟨rt7, mkCore2Mem st, {}⟩) (rd := .x6)
-      (v := BitVec.ofNat 32 (bitReaderNbits 12 (c + 1))) (by decide)
-      (c2_fd 0x474 2 ⟨.ADDI .x6 .x6 (.int64 4)⟩ (by decide +kernel))
-      (Or.inl ⟨.x6, 4, rfl, by
+    have t7 := c2_imm ⟨rt7, mkCore2Mem st, {}⟩, 0x474, 2, .ADDI .x6 .x6 (.int64 4), .x6,
+        BitVec.ofNat 32 (bitReaderNbits 12 (c + 1)), (by
         dsimp only [rt7]; rw [RegFile.get_set_same _ (by decide), hnbNext]
-        dsimp only [nbits]; wnf_omega⟩)
+        dsimp only [nbits]; wnf_omega)
     let rt8 := rt7.set .x6 (BitVec.ofNat 32 (bitReaderNbits 12 (c + 1)))
     have t8 := c2_step_jal (d := ⟨rt8, mkCore2Mem st, {}⟩) (tgt := 0x484) (by decide) (by decide)
       (by decide) (c2_fd 0x476 2 ⟨.JAL .x0 (.int64 14)⟩ (by decide +kernel)) (by decide)
     rw [RegFile.set_x0] at t8
     have hrt8Pres : ∀ r, r ≠ .x5 → r ≠ .x6 → r ≠ .x14 → rt8.get r = cB.toScratchRegFile.get r := by
       intro r h5 h6 h14; dsimp only [rt8, rt7, rt6, rt5, rt4, rt3, rt2, rt1]
-      rw [RegFile.get_set_of_ne _ h6.symm, RegFile.get_set_of_ne _ h6.symm,
-        RegFile.get_set_of_ne _ h5.symm, RegFile.get_set_of_ne _ h5.symm,
-        RegFile.get_set_of_ne _ h5.symm, RegFile.get_set_of_ne _ h14.symm,
-        RegFile.get_set_of_ne _ h14.symm, RegFile.get_set_of_ne _ h14.symm]
+      simp only [RegFile.get_set_of_ne _ h6.symm, RegFile.get_set_of_ne _ h5.symm,
+        RegFile.get_set_of_ne _ h14.symm]
     have t9 := c2_step_jr (d := ⟨rt8, mkCore2Mem st, {}⟩) (ra := BitVec.ofNat 32 ra) (by decide)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hraLt]; exact hraEven)
       (c2_fd 0x484 4 ⟨.JALR .x0 .x26 (.int64 0)⟩ (by decide +kernel))
@@ -240,13 +258,11 @@ private theorem core2_rd12_reg_exec {c₀ : BioCoreState} {sh₀ : BioSharedStat
         (Core2StreamExec.coreBurst hExC core2SafeOps_nil))
     refine ⟨cC, shC, rem', ?_, hntC, hnpC, hpcC,
       by rw [hregC .x5 (by decide)]; dsimp only [rt8, rt7, rt6]
-         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-           RegFile.get_set_same _ (by decide)],
+         reg_norm,
       by rw [hregC .x6 (by decide)]; dsimp only [rt8]; rw [RegFile.get_set_same _ (by decide)],
       by rw [hregC .x14 (by decide)]; dsimp only [rt8, rt7, rt6, rt5, rt4, rt3]
-         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-           RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-           RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide), hOutEq],
+         reg_norm
+         rw [hOutEq],
       hStep.2,
       fun r hlt h5 h6 h14 h15 => by
         rw [hregC r hlt, hrt8Pres r h5 h6 h14, BioCoreState.toScratchRegFile_get_lt16 _ hlt,
@@ -276,48 +292,41 @@ private theorem core2_rd12_reg_exec {c₀ : BioCoreState} {sh₀ : BioSharedStat
       apply BitVec.eq_of_toNat_eq; dsimp only [outV]
       rw [show (4095#32 : BitVec 32) = (1#32 <<< 12) - 1#32 by decide, hStep.1, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (Nat.lt_trans (rawDecodeCoeff_lt 12 ws c) (by decide))]
-    have t0 := c2_step_alu3 (d := ⟨r1, mkCore2Mem st, {}⟩) (rd := .x14) (v := outV) (by decide)
-      (c2_fd 0x478 4 ⟨.AND .x14 .x5 .x12⟩ (by decide +kernel))
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x5, .x12, rfl, by
-        dsimp only [r1, outV]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
-          BioCoreState.toScratchRegFile_get_lt16 _ (by decide), hx5, hx12]⟩))))))
+    have t0 := c2_alu ⟨r1, mkCore2Mem st, {}⟩, 0x478, 4, .AND .x14 .x5 .x12, .x14, outV, (by
+        dsimp only [r1, outV]
+        reg_norm
+        rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
+          BioCoreState.toScratchRegFile_get_lt16 _ (by decide), hx5, hx12])
     let rt1 := r1.set .x14 outV
-    have t1 := c2_step_imm (d := ⟨rt1, mkCore2Mem st, {}⟩) (rd := .x5) (v := rem') (by decide)
-      (c2_fd 0x47c 4 ⟨.SRLI .x5 .x5 12⟩ (by decide +kernel))
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨.x5, 12, rfl, by decide, by
-        dsimp only [rt1, r1, rem']; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
-          hx5]; rfl⟩))))))
+    have t1 := c2_imm ⟨rt1, mkCore2Mem st, {}⟩, 0x47c, 4, .SRLI .x5 .x5 12, .x5, rem', (by
+        dsimp only [rt1, r1, rem']
+        reg_norm
+        rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), hx5]
+        rfl)
     let rt2 := rt1.set .x5 rem'
-    have t2 := c2_step_imm (d := ⟨rt2, mkCore2Mem st, {}⟩) (rd := .x6)
-      (v := BitVec.ofNat 32 (bitReaderNbits 12 c - 8)) (by decide)
-      (c2_fd 0x480 2 ⟨.ADDI .x6 .x6 (.int64 (-8))⟩ (by decide +kernel))
-      (Or.inl ⟨.x6, -8, rfl, by
-        dsimp only [rt2, rt1, r1]; rw [RegFile.get_set_of_ne _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-          BioCoreState.toScratchRegFile_get_lt16 _ (by decide), hx6]
+    have t2 := c2_imm ⟨rt2, mkCore2Mem st, {}⟩, 0x480, 2, .ADDI .x6 .x6 (.int64 (-8)), .x6,
+        BitVec.ofNat 32 (bitReaderNbits 12 c - 8), (by
+        dsimp only [rt2, rt1, r1]
+        reg_norm
+        rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), hx6]
         apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
         have h8 : (BitVec.setWidth 32 (Int64.toBitVec (-8))).toNat = 2 ^ 32 - 8 := by decide
-        rw [h8]; omega⟩)
+        rw [h8]; omega)
     let rt3 := rt2.set .x6 (BitVec.ofNat 32 (bitReaderNbits 12 c - 8))
     have hnbNext : bitReaderNbits 12 (c + 1) = bitReaderNbits 12 c - 12 := by
       rw [bitReaderNbits_succ 12 c (by decide) (by decide), hPopF]; rfl
-    have t3 := c2_step_imm (d := ⟨rt3, mkCore2Mem st, {}⟩) (rd := .x6)
-      (v := BitVec.ofNat 32 (bitReaderNbits 12 (c + 1))) (by decide)
-      (c2_fd 0x482 2 ⟨.ADDI .x6 .x6 (.int64 (-4))⟩ (by decide +kernel))
-      (Or.inl ⟨.x6, -4, rfl, by
+    have t3 := c2_imm ⟨rt3, mkCore2Mem st, {}⟩, 0x482, 2, .ADDI .x6 .x6 (.int64 (-4)), .x6,
+        BitVec.ofNat 32 (bitReaderNbits 12 (c + 1)), (by
         dsimp only [rt3]; rw [RegFile.get_set_same _ (by decide), hnbNext]
         apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
         have h4 : (BitVec.setWidth 32 (Int64.toBitVec (-4))).toNat = 2 ^ 32 - 4 := by decide
-        rw [h4]; omega⟩)
+        rw [h4]; omega)
     let rt4 := rt3.set .x6 (BitVec.ofNat 32 (bitReaderNbits 12 (c + 1)))
     have hrt4Pres : ∀ r, r ≠ .x5 → r ≠ .x6 → r ≠ .x14 → r ≠ .x15 →
         rt4.get r = c₀.toScratchRegFile.get r := by
       intro r h5 h6 h14 h15; dsimp only [rt4, rt3, rt2, rt1, r1]
-      rw [RegFile.get_set_of_ne _ h6.symm, RegFile.get_set_of_ne _ h6.symm,
-        RegFile.get_set_of_ne _ h5.symm, RegFile.get_set_of_ne _ h14.symm,
-        RegFile.get_set_of_ne _ h15.symm]
+      simp only [RegFile.get_set_of_ne _ h6.symm, RegFile.get_set_of_ne _ h5.symm,
+        RegFile.get_set_of_ne _ h14.symm, RegFile.get_set_of_ne _ h15.symm]
     have t4 := c2_step_jr (d := ⟨rt4, mkCore2Mem st, {}⟩) (ra := BitVec.ofNat 32 ra) (by decide)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hraLt]; exact hraEven)
       (c2_fd 0x484 4 ⟨.JALR .x0 .x26 (.int64 0)⟩ (by decide +kernel))
@@ -332,12 +341,11 @@ private theorem core2_rd12_reg_exec {c₀ : BioCoreState} {sh₀ : BioSharedStat
             (c2LeakSafe_cons trivial c2LeakSafe_nil)))
     refine ⟨cC, shC, rem', ?_, hntC, hnpC, hpcC,
       by rw [hregC .x5 (by decide)]; dsimp only [rt4, rt3, rt2]
-         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-           RegFile.get_set_same _ (by decide)],
+         reg_norm,
       by rw [hregC .x6 (by decide)]; exact RegFile.get_set_same _ (by decide) _,
       by rw [hregC .x14 (by decide)]; dsimp only [rt4, rt3, rt2, rt1]
-         rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-           RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide), hOutEq],
+         reg_norm
+         rw [hOutEq],
       hStep.2,
       fun r hlt h5 h6 h14 h15 => by
         rw [hregC r hlt, hrt4Pres r h5 h6 h14 h15, BioCoreState.toScratchRegFile_get_lt16 _ hlt],
@@ -399,17 +407,19 @@ theorem core2_bmac12_pair_exec {accumMode : Bool} {ws : List (BitVec 32)} (hws :
     (∀ f' : FifoId, f' ≠ ⟨2, by decide⟩ → sh'.fifos.get f' = sh.fifos.get f') ∧
     sh'.eventBits = sh.eventBits ∧ sh'.fifoEvents = sh.fifoEvents := by
   intro bCoeffs in0 in1
-  have u0 := c2_step_imm (d := ⟨c.toScratchRegFile, mkCore2Mem stP, {}⟩) (rd := .x14) (v := 5#32)
-    (by decide) (c2_fd 0x488 4 ⟨.ADDI .x14 .x0 (.int64 5)⟩ (by decide +kernel))
-    (Or.inl ⟨.x0, 5, rfl, by rw [RegFile.get_x0]; decide⟩)
+  have u0 := c2_imm ⟨c.toScratchRegFile, mkCore2Mem stP, {}⟩, 0x488, 4, .ADDI .x14 .x0 (.int64 5),
+      .x14, 5#32, (by
+      rw [RegFile.get_x0]
+      decide)
   let ru1 := c.toScratchRegFile.set .x14 5#32
   have u1 := c2_step_branch (d := ⟨ru1, mkCore2Mem stP, {}⟩) (tgt := 0x4a0) (taken := true)
     (by decide) (by decide) (by decide)
     (c2_fd 0x48c 4 ⟨.BEQ .x7 .x14 (.int64 20)⟩ (by decide +kernel))
     (Or.inl ⟨.x7, .x14, rfl, by
-      dsimp only [ru1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide), BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
-        h7P]; decide⟩) (by decide)
+      dsimp only [ru1]
+      reg_norm
+      rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h7P]
+      decide⟩) (by decide)
   have u2 := c2_step_jal (d := ⟨ru1, mkCore2Mem stP, {}⟩) (tgt := 0x450) (by decide) (by decide)
     (by decide) (c2_fd 0x4a0 4 ⟨.JAL .x26 (.int64 (-80))⟩ (by decide +kernel)) (by decide)
   let ru2 := ru1.set .x26 0x4a4#32
@@ -432,11 +442,9 @@ theorem core2_bmac12_pair_exec {accumMode : Bool} {ws : List (BitVec 32)} (hws :
       (by rw [h26_1]; exact RegFile.get_set_same _ (by decide) _)
       hbrP him1 hst1 (by rw [hfif1]; exact hEmpP)
   -- `0x4a4..0x4a8 → 0x450`
-  have v0 := c2_step_imm (d := ⟨c2.toScratchRegFile, mkCore2Mem stP, {}⟩) (rd := .x8)
-    (v := bCoeffs (2 * p)) (by decide)
-    (c2_fd 0x4a4 4 ⟨.ADDI .x8 .x14 (.int64 0)⟩ (by decide +kernel))
-    (Or.inl ⟨.x14, 0, rfl, by
-      rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h14_2]; dsimp only [bCoeffs]; simp⟩)
+  have v0 := c2_imm ⟨c2.toScratchRegFile, mkCore2Mem stP, {}⟩, 0x4a4, 4, .ADDI .x8 .x14 (.int64 0),
+      .x8, bCoeffs (2 * p), (by
+      rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h14_2]; dsimp only [bCoeffs]; simp)
   let rv1 := c2.toScratchRegFile.set .x8 (bCoeffs (2 * p))
   have v1 := c2_step_jal (d := ⟨rv1, mkCore2Mem stP, {}⟩) (tgt := 0x450) (by decide) (by decide)
     (by decide) (c2_fd 0x4a8 4 ⟨.JAL .x26 (.int64 (-88))⟩ (by decide +kernel)) (by decide)
@@ -470,18 +478,16 @@ theorem core2_bmac12_pair_exec {accumMode : Bool} {ws : List (BitVec 32)} (hws :
   have hc4_8 : c4.regs.get .x8 = bCoeffs (2 * p) := by
     rw [hreg4 .x8 (by decide) (by decide) (by decide) (by decide) (by decide),
       hreg3 .x8 (by decide)]; dsimp only [rv2, rv1]
-    rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]
+    reg_norm
   have hc4_27 : c4.eventMask = zu := by
     rw [h27_4, h27_3]; dsimp only [rv2, rv1]
-    rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-      BioCoreState.toScratchRegFile_get_x27, h27_2, h27_1]; dsimp only [ru2, ru1]
-    rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-      BioCoreState.toScratchRegFile_get_x27, h27P]
-  have w0 := c2_step_imm (d := ⟨c4.toScratchRegFile, mkCore2Mem stP, {}⟩) (rd := .x15)
-    (v := bCoeffs (2 * p)) (by decide)
-    (c2_fd 0x4ac 4 ⟨.ADDI .x15 .x8 (.int64 0)⟩ (by decide +kernel))
-    (Or.inl ⟨.x8, 0, rfl, by
-      rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), hc4_8]; simp⟩)
+    reg_norm
+    rw [BioCoreState.toScratchRegFile_get_x27, h27_2, h27_1]; dsimp only [ru2, ru1]
+    reg_norm
+    rw [BioCoreState.toScratchRegFile_get_x27, h27P]
+  have w0 := c2_imm ⟨c4.toScratchRegFile, mkCore2Mem stP, {}⟩, 0x4ac, 4, .ADDI .x15 .x8 (.int64 0),
+      .x15, bCoeffs (2 * p), (by
+      rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), hc4_8]; simp)
   let rw1 := c4.toScratchRegFile.set .x15 (bCoeffs (2 * p))
   obtain ⟨rwF, hCore, hrwF10, hrwF11, hrwFPres⟩ := c2_bmac_core_spec (regs := rw1) (st := stP)
     (csrs := {}) (accumMode := accumMode) (p := p) hp (ra := BitVec.ofNat 32 ra) (zu := zu)

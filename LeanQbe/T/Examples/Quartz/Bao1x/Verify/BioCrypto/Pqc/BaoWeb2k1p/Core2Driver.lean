@@ -237,48 +237,19 @@ noncomputable def Core2Cmd.outStream (c : Core2Cmd) (st : Fin 392 → BitVec 32)
 private theorem cmdWord_lo4 (arg : BitVec 32) (op : Fin 16) :
     (((arg <<< 4) ||| BitVec.ofNat 32 op.val) &&& 15#32).toNat = op.val := by
   have hlt := op.isLt
+  have hop : BitVec.ofNat 32 op.val = (BitVec.ofNat 4 op.val).zeroExtend 32 := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt (by omega : op.val < 2 ^ 32)]
   have hbv : ((arg <<< 4) ||| BitVec.ofNat 32 op.val) &&& 15#32 = BitVec.ofNat 32 op.val := by
-    apply BitVec.eq_of_getElem_eq
-    intro i hi
-    simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_shiftLeft]
-    by_cases h4 : i < 4
-    · have h15 : (15#32 : BitVec 32)[i] = true := by
-        rw [BitVec.getElem_eq_testBit_toNat]
-        have hcases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-        rcases hcases with rfl | rfl | rfl | rfl <;> decide
-      simp [h4, h15]
-    · have h15 : (15#32 : BitVec 32)[i] = false := by
-        rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
-        change decide (15 / 2 ^ i % 2 = 1) = false
-        have hdiv : 15 / 2 ^ i = 0 := Nat.div_eq_of_lt (by
-          have h2 : 2 ^ 4 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
-          omega)
-        simp [hdiv]
-      have hop0 : (BitVec.ofNat 32 op.val)[i] = false := by
-        rw [BitVec.getElem_eq_testBit_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.testBit_eq_decide_div_mod_eq]
-        have hdiv : op.val / 2 ^ i = 0 := Nat.div_eq_of_lt (by
-          have h2 : 2 ^ 4 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
-          omega)
-        simp [hdiv]
-      simp [h15, hop0]
+    rw [hop]; wnf_bv
   rw [hbv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 private theorem cmdWord_hi28 {arg : BitVec 32} (harg : arg.toNat < 2 ^ 28) (op : Fin 16) :
     ((arg <<< 4) ||| BitVec.ofNat 32 op.val).ushiftRight 4 = arg := by
   have hlt := op.isLt
-  apply BitVec.eq_of_toNat_eq
-  change (((arg <<< 4) ||| BitVec.ofNat 32 op.val) >>> 4).toNat = arg.toNat
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : op.val < 2 ^ 32), Nat.shiftLeft_eq,
-    Nat.mod_eq_of_lt (by omega : arg.toNat * 2 ^ 4 < 2 ^ 32)]
-  have hor : (arg.toNat * 2 ^ 4 ||| op.val) = arg.toNat * 2 ^ 4 + op.val := by
-    have := Nat.shiftLeft_add_eq_or_of_lt (a := arg.toNat) (b := op.val) (i := 4)
-      (by omega : op.val < 2 ^ 4)
-    rw [Nat.shiftLeft_eq] at this
-    exact this.symm
-  rw [hor, Nat.shiftRight_eq_div_pow]
-  omega
+  change ((arg <<< 4) ||| BitVec.ofNat 32 op.val) >>> 4 = arg
+  wnf_omega
 
 private theorem swarDoNttStack_slot4 (buf : Bool) (ra : BitVec 32) (st : Fin 392 → BitVec 32) :
     swarDoNttStack buf ra st ⟨4, by decide⟩ = st ⟨4, by decide⟩ := by
@@ -385,6 +356,84 @@ private theorem c2Fifos_empty_after_one {sh₀ sh₁ : BioSharedState} {fid : Fi
   · rw [h]; exact hempF
   · rw [hoth _ h]; exact hemp₀ f
 
+private theorem swarCmdBmacStack_slot4 (acc red sc : Bool) (bCoeffs : Nat → BitVec 32)
+    (st : Fin 392 → BitVec 32) :
+    swarCmdBmacStack acc red sc bCoeffs st ⟨4, by decide⟩ = st ⟨4, by decide⟩ := by
+  unfold swarCmdBmacStack
+  rw [swarBmacAfterStack_slot4]
+  unfold swarBmacAccStack
+  simp only [show (4 : Nat) ≠ 1 by decide, show (4 : Nat) ≠ 6 by decide,
+    show ¬(136 ≤ 4) by decide, ↓reduceIte, ↓reduceDIte]
+
+private theorem finish_cmd_stream {c₀ cD cM : BioCoreState} {sh₀ shD shM : BioSharedState}
+    {stM : Fin 392 → BitVec 32} {inD inM : List (FifoId × BitVec 32)} {outM : List (BitVec 32)}
+    {opsD opsM : List BioIoOp} {pcsD pcsM : List (BitVec 32)} {fid : FifoId}
+    (waitEv : Bool) (clk1 : BitVec 30)
+    (hExD : Core2Exec c₀ sh₀ cD shD inD [] opsD pcsD)
+    (hExM : Core2StreamExec cD shD cM shM inM outM opsM pcsM)
+    (hntM : cM.trapped = false) (hnpM : cM.pendingWb = none)
+    (hpcM : cM.pc = if waitEv then 0x06c#32 else 0x070#32)
+    (h2M : cM.regs.get .x2 = 0x09e0#32) (h3M : cM.regs.get .x3 = 3329#32)
+    (hstM4 : stM ⟨4, by decide⟩ = 0x0758#32)
+    (himM : Core2ImemLoaded shM.imems)
+    (hstM : readBioWords 2 shM 0x09e0#32 392 = List.ofFn stM)
+    (hEmpD : ∀ f : Fin 3, (shD.fifos.get ⟨f.val, by omega⟩).entries = [])
+    (hEmpM : (shM.fifos.get fid).entries = [])
+    (hOthM : ∀ f' : FifoId, f' ≠ fid → shM.fifos.get f' = shD.fifos.get f')
+    (hNe3 : ⟨3, by decide⟩ ≠ fid)
+    (hFif3D : shD.fifos.get ⟨3, by decide⟩ = sh₀.fifos.get ⟨3, by decide⟩)
+    (hevD : shD.eventBits = sh₀.eventBits) (hevM : shM.eventBits = shD.eventBits)
+    (hfevD : shD.fifoEvents = sh₀.fifoEvents) (hfevM : shM.fifoEvents = shD.fifoEvents)
+    (hcfgD : Core2Fifo2EmptyEvCfg shD.fifoEvents) :
+    ∃ c₁ sh₁ inF ops pcs,
+      Core2Exec c₀ sh₀ c₁ sh₁ inF outM ops pcs ∧
+      Core2LoopInv (c2RecCycStack stM clk1) c₁ sh₁ ∧
+      sh₁.fifos.get ⟨3, by decide⟩ = sh₀.fifos.get ⟨3, by decide⟩ ∧
+      sh₁.eventBits = sh₀.eventBits ∧ sh₁.fifoEvents = sh₀.fifoEvents := by
+  obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
+    core2_cmd_done_exec waitEv clk1 hntM hnpM hpcM h2M h3M hstM4 himM hstM
+      (c2Fifos_empty_after_one hEmpD hEmpM hOthM) (by rw [hfevM]; exact hcfgD)
+  have hTot := (hExD.trans (Core2Exec.ofStream hExM)).trans hExE
+  exact ⟨c1, sh1, _, _, _, by simpa only [List.nil_append, List.append_nil] using hTot,
+    hInv1, by rw [hfif1, hOthM ⟨3, by decide⟩ hNe3, hFif3D],
+    hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+
+private theorem finish_cmd_pure {c₀ cD : BioCoreState} {sh₀ shD : BioSharedState}
+    {stD stM : Fin 392 → BitVec 32} {inD : List (FifoId × BitVec 32)} {opsD : List BioIoOp}
+    {pcsD : List (BitVec 32)} {pc0 : Nat} {rM : RegFile 32} {L : Kraken.RISCV.CT.LeakTrace 32}
+    (clk1 : BitVec 30) (hpc0 : pc0 < 2 ^ 32) (hpc0Even : pc0 % 2 = 0)
+    (hExD : Core2Exec c₀ sh₀ cD shD inD [] opsD pcsD)
+    (hntD : cD.trapped = false) (hnpD : cD.pendingWb = none)
+    (hpcD : cD.pc = BitVec.ofNat 32 pc0)
+    (himD : Core2ImemLoaded shD.imems)
+    (hstD : readBioWords 2 shD 0x09e0#32 392 = List.ofFn stD)
+    (hRM : C2Reach ⟨⟨cD.toScratchRegFile, mkCore2Mem stD, {}⟩, Int64.ofNat pc0⟩
+      ⟨⟨rM, mkCore2Mem stM, {}⟩, Int64.ofNat 0x070⟩ L)
+    (hSafe : C2LeakSafe L)
+    (hM2 : rM.get .x2 = 0x09e0#32) (hM3 : rM.get .x3 = 3329#32)
+    (hstM4 : stM ⟨4, by decide⟩ = 0x0758#32)
+    (hEmpD : ∀ f : Fin 3, (shD.fifos.get ⟨f.val, by omega⟩).entries = [])
+    (hFif3D : shD.fifos.get ⟨3, by decide⟩ = sh₀.fifos.get ⟨3, by decide⟩)
+    (hevD : shD.eventBits = sh₀.eventBits) (hfevD : shD.fifoEvents = sh₀.fifoEvents)
+    (hcfgD : Core2Fifo2EmptyEvCfg shD.fifoEvents) :
+    ∃ c₁ sh₁ inF ops pcs,
+      Core2Exec c₀ sh₀ c₁ sh₁ inF [] ops pcs ∧
+      Core2LoopInv (c2RecCycStack stM clk1) c₁ sh₁ ∧
+      sh₁.fifos.get ⟨3, by decide⟩ = sh₀.fifos.get ⟨3, by decide⟩ ∧
+      sh₁.eventBits = sh₀.eventBits ∧ sh₁.fifoEvents = sh₀.fifoEvents := by
+  obtain ⟨cM, shM, hExM, hntM, hnpM, hpcM, hregM, _, _, himM, hstM, hfifM, hevM, hfevM⟩ :=
+    c2Reach_to_coreIoExec hpc0 hpc0Even (by decide) hntD hnpD hpcD himD hstD hRM hSafe
+  obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
+    core2_cmd_done_exec false clk1 hntM hnpM hpcM
+      (by rw [hregM .x2 (by decide), hM2]) (by rw [hregM .x3 (by decide), hM3])
+      hstM4 himM hstM (fun f => by rw [hfifM]; exact hEmpD f) (by rw [hfevM]; exact hcfgD)
+  have hTot := (hExD.trans (Core2Exec.coreBurst
+    (hExM (List.replicate (fetchPcsOfLeak L).length 0#30) List.length_replicate)
+    core2SafeOps_nil)).trans hExE
+  exact ⟨c1, sh1, _, _, _, by simpa only [List.append_nil] using hTot,
+    hInv1, by rw [hfif1, hfifM, hFif3D],
+    hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+
 /-! ## 3. Unified Per-Command Execution Theorem (`core2_cmd_step`) -/
 
 /-- **Unified Per-Command Step (`core2_cmd_step`):**
@@ -443,13 +492,8 @@ theorem core2_cmd_step {c₀ : BioCoreState} {sh₀ : BioSharedState}
       simp only [show ¬(polyBufWordOff ((arg &&& 1#32) != 0#32) ≤ 4 ∧
         4 < polyBufWordOff ((arg &&& 1#32) != 0#32) + 128) by omega]
       exact hstD4
-    obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
-      core2_cmd_done_exec false clk1 hntM hnpM hpcM h2M h3M hstM4 himM hstM
-        (c2Fifos_empty_after_one hEmpD hEmpM hOthM) (by rw [hfevM]; exact hcfgD)
-    have hTot := (hExD.trans (Core2Exec.ofStream hExM)).trans hExE
-    exact ⟨c1, sh1, _, _, _, by simpa only [Core2Cmd.outStream, List.append_nil] using hTot,
-      hInv1, by rw [hfif1, hOthM ⟨3, by decide⟩ (hsrcNe3 _), hFif3D],
-      hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+    exact finish_cmd_stream false clk1 hExD hExM hntM hnpM hpcM h2M h3M hstM4 himM hstM
+      hEmpD hEmpM hOthM (hsrcNe3 _) hFif3D hevD hevM hfevD hfevM hcfgD
   | store arg =>
     simp only [hopVal, Core2Cmd.opcode, Core2Cmd.argWord, hargEq,
       show ¬((1 : Nat) = 15 ∨ 1 = 11) by decide, ↓reduceIte, core2CmdEntryPc] at hpcD h12D hstD
@@ -457,17 +501,11 @@ theorem core2_cmd_step {c₀ : BioCoreState} {sh₀ : BioSharedState}
         hevM, hfevM⟩ :=
       core2_cmd_store_exec hntD hnpD hpcD h2D h3D (h12D (by decide)) himD hstD
         (hEmpD ⟨2, by decide⟩)
-    obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
-      core2_cmd_done_exec true clk1 hntM hnpM hpcM h2M h3M hstD4 himM hstM
-        (c2Fifos_empty_after_one hEmpD hEmpM hOthM) (by rw [hfevM]; exact hcfgD)
-    have hTot := (hExD.trans (Core2Exec.ofStream hExM)).trans hExE
-    change Core2Exec c₀ sh₀ c1 sh1 _ ([] ++ c2PolyWords stD ((arg &&& 1#32) != 0#32) ++
-      []) _ _ at hTot
-    rw [c2PolyWords_dispatchStack] at hTot
-    exact ⟨c1, sh1, _, _, _,
-      by simpa only [Core2Cmd.outStream, List.nil_append, List.append_nil] using hTot,
-      hInv1, by rw [hfif1, hOthM ⟨3, by decide⟩ (by decide), hFif3D],
-      hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+    change Core2StreamExec cD shD cM shM _ (c2PolyWords (c2DispatchStack st arg clk0)
+      ((arg &&& 1#32) != 0#32)) _ _ at hExM
+    rw [c2PolyWords_dispatchStack] at hExM
+    exact finish_cmd_stream true clk1 hExD hExM hntM hnpM hpcM h2M h3M hstD4 himM hstM
+      hEmpD hEmpM hOthM (by decide) hFif3D hevD hevM hfevD hfevM hcfgD
   | cbd arg ws =>
     simp only [hopVal, Core2Cmd.opcode, Core2Cmd.argWord, hargEq,
       show ¬((2 : Nat) = 15 ∨ 2 = 11) by decide, ↓reduceIte, core2CmdEntryPc] at hpcD h12D hstD
@@ -500,13 +538,8 @@ theorem core2_cmd_step {c₀ : BioCoreState} {sh₀ : BioSharedState}
       cases ((arg &&& 8#32) != 0#32)
       · exact h3_4
       · simp only [↓reduceIte, hbuf]; exact h3_4
-    obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
-      core2_cmd_done_exec false clk1 hntM hnpM hpcM h2M h3M hstM4 himM hstM
-        (c2Fifos_empty_after_one hEmpD hEmpM hOthM) (by rw [hfevM]; exact hcfgD)
-    have hTot := (hExD.trans (Core2Exec.ofStream hExM)).trans hExE
-    exact ⟨c1, sh1, _, _, _, by simpa only [Core2Cmd.outStream, List.append_nil] using hTot,
-      hInv1, by rw [hfif1, hOthM ⟨3, by decide⟩ (hsrcNe3 _), hFif3D],
-      hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+    exact finish_cmd_stream false clk1 hExD hExM hntM hnpM hpcM h2M h3M hstM4 himM hstM
+      hEmpD hEmpM hOthM (hsrcNe3 _) hFif3D hevD hevM hfevD hfevM hcfgD
   | ntt arg =>
     simp only [hopVal, Core2Cmd.opcode, Core2Cmd.argWord, hargEq,
       show ¬((4 : Nat) = 15 ∨ 4 = 11) by decide, ↓reduceIte, core2CmdEntryPc] at hpcD h12D hstD
@@ -531,22 +564,12 @@ theorem core2_cmd_step {c₀ : BioCoreState} {sh₀ : BioSharedState}
         (by rw [cD.toScratchRegFile_get_lt16 (by decide), h3D])
         (by rw [cD.toScratchRegFile_get_lt16 (by decide), h12D (by decide)])
         hstD4 hstD7 hInD
-    obtain ⟨cM, shM, hExM, hntM, hnpM, hpcM, hregM, _, _, himM, hstM, hfifM, hevM, hfevM⟩ :=
-      c2Reach_to_coreIoExec (by decide) (by decide) (by decide) hntD hnpD hpcD himD hstD
-        hRM (c2CmdNttLeak_safe _ _)
     have hstM4 : swarCmdNttStack ((arg &&& 1#32) != 0#32) ((arg &&& 2#32) != 0#32) stD
         ⟨4, by decide⟩ = 0x0758#32 := by
       have hbuf : ∀ b : Bool, ¬(polyBufWordOff b ≤ 4 ∧ 4 < polyBufWordOff b + 128) := by decide
       rw [hPresM ⟨4, by decide⟩ (by decide) (by decide) (hbuf _)]; exact hstD4
-    obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
-      core2_cmd_done_exec false clk1 hntM hnpM hpcM
-        (by rw [hregM .x2 (by decide), hM2]) (by rw [hregM .x3 (by decide), hM3])
-        hstM4 himM hstM (fun f => by rw [hfifM]; exact hEmpD f) (by rw [hfevM]; exact hcfgD)
-    have hTot := (hExD.trans (Core2Exec.coreBurst
-      (hExM (List.replicate _ 0#30) List.length_replicate) core2SafeOps_nil)).trans hExE
-    exact ⟨c1, sh1, _, _, _, by simpa only [Core2Cmd.outStream, List.append_nil] using hTot,
-      hInv1, by rw [hfif1, hfifM, hFif3D],
-      hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+    exact finish_cmd_pure clk1 (by decide) (by decide) hExD hntD hnpD hpcD himD hstD hRM
+      (c2CmdNttLeak_safe _ _) hM2 hM3 hstM4 hEmpD hFif3D hevD hfevD hcfgD
   | intt =>
     simp only [hopVal, Core2Cmd.opcode, Core2Cmd.argWord, hargEq,
       show ¬((5 : Nat) = 15 ∨ 5 = 11) by decide, ↓reduceIte, core2CmdEntryPc] at hpcD h12D hstD
@@ -563,20 +586,10 @@ theorem core2_cmd_step {c₀ : BioCoreState} {sh₀ : BioSharedState}
         (by rw [cD.toScratchRegFile_get_lt16 (by decide), h2D])
         (by rw [cD.toScratchRegFile_get_lt16 (by decide), h3D])
         hstD4 hInD
-    obtain ⟨cM, shM, hExM, hntM, hnpM, hpcM, hregM, _, _, himM, hstM, hfifM, hevM, hfevM⟩ :=
-      c2Reach_to_coreIoExec (by decide) (by decide) (by decide) hntD hnpD hpcD himD hstD
-        hRM c2CmdInttLeak_safe
     have hstM4 : swarCmdInttStack stD ⟨4, by decide⟩ = 0x0758#32 := by
       rw [hPresM ⟨4, by decide⟩ (by decide)]; exact hstD4
-    obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
-      core2_cmd_done_exec false clk1 hntM hnpM hpcM
-        (by rw [hregM .x2 (by decide), hM2]) (by rw [hregM .x3 (by decide), hM3])
-        hstM4 himM hstM (fun f => by rw [hfifM]; exact hEmpD f) (by rw [hfevM]; exact hcfgD)
-    have hTot := (hExD.trans (Core2Exec.coreBurst
-      (hExM (List.replicate _ 0#30) List.length_replicate) core2SafeOps_nil)).trans hExE
-    exact ⟨c1, sh1, _, _, _, by simpa only [Core2Cmd.outStream, List.append_nil] using hTot,
-      hInv1, by rw [hfif1, hfifM, hFif3D],
-      hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+    exact finish_cmd_pure clk1 (by decide) (by decide) hExD hntD hnpD hpcD himD hstD hRM
+      c2CmdInttLeak_safe hM2 hM3 hstM4 hEmpD hFif3D hevD hfevD hcfgD
   | bmac16 arg ws =>
     simp only [hopVal, Core2Cmd.opcode, Core2Cmd.argWord, hargEq,
       show ¬((6 : Nat) = 15 ∨ 6 = 11) by decide, ↓reduceIte, core2CmdEntryPc] at hpcD h12D hstD
@@ -585,24 +598,9 @@ theorem core2_cmd_step {c₀ : BioCoreState} {sh₀ : BioSharedState}
         hevM, hfevM⟩ :=
       core2_cmd_bmac16_exec hws hsrcLt hntD hnpD hpcD h2D h3D (h12D (by decide)) hstD4 hstD7
         himD hstD (hEmpD ⟨((arg >>> 2) &&& 7#32).toNat, hsrcLt⟩)
-    have hstM4 : swarCmdBmacStack ((((arg &&& 3#32) >>> 1) ^^^ (arg &&& 3#32)) &&& 1#32 != 0#32)
-        ((arg &&& 2#32) != 0#32) ((arg &&& 32#32) != 0#32)
-        (fun i => if i % 2 = 0 then ((ws.getD (i / 2) 0#32).extractLsb' 0 16).zeroExtend 32
-                  else ((ws.getD (i / 2) 0#32).extractLsb' 16 16).zeroExtend 32)
-        stD ⟨4, by decide⟩ = 0x0758#32 := by
-      unfold swarCmdBmacStack
-      rw [swarBmacAfterStack_slot4]
-      unfold swarBmacAccStack
-      simp only [show (4 : Nat) ≠ 1 by decide, show (4 : Nat) ≠ 6 by decide,
-        show ¬(136 ≤ 4) by decide, ↓reduceIte, ↓reduceDIte]
-      exact hstD4
-    obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
-      core2_cmd_done_exec false clk1 hntM hnpM hpcM h2M h3M hstM4 himM hstM
-        (c2Fifos_empty_after_one hEmpD hEmpM hOthM) (by rw [hfevM]; exact hcfgD)
-    have hTot := (hExD.trans (Core2Exec.ofStream hExM)).trans hExE
-    exact ⟨c1, sh1, _, _, _, by simpa only [Core2Cmd.outStream, List.append_nil] using hTot,
-      hInv1, by rw [hfif1, hOthM ⟨3, by decide⟩ (hsrcNe3 _), hFif3D],
-      hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+    exact finish_cmd_stream false clk1 hExD hExM hntM hnpM hpcM h2M h3M
+      ((swarCmdBmacStack_slot4 _ _ _ _ stD).trans hstD4) himM hstM
+      hEmpD hEmpM hOthM (hsrcNe3 _) hFif3D hevD hevM hfevD hfevM hcfgD
   | bmac12 arg ws =>
     simp only [hopVal, Core2Cmd.opcode, Core2Cmd.argWord, hargEq,
       show ¬((6 : Nat) = 15 ∨ 6 = 11) by decide, ↓reduceIte, core2CmdEntryPc] at hpcD h12D hstD
@@ -611,22 +609,9 @@ theorem core2_cmd_step {c₀ : BioCoreState} {sh₀ : BioSharedState}
         hevM, hfevM⟩ :=
       core2_cmd_bmac12_exec hws hsrc5 hntD hnpD hpcD h2D h3D (h12D (by decide)) hstD4 hstD7
         himD hstD (hEmpD ⟨2, by decide⟩)
-    have hstM4 : swarCmdBmacStack ((((arg &&& 3#32) >>> 1) ^^^ (arg &&& 3#32)) &&& 1#32 != 0#32)
-        ((arg &&& 2#32) != 0#32) ((arg &&& 32#32) != 0#32)
-        (fun i => BitVec.ofNat 32 (rawDecodeCoeff 12 ws i)) stD ⟨4, by decide⟩ = 0x0758#32 := by
-      unfold swarCmdBmacStack
-      rw [swarBmacAfterStack_slot4]
-      unfold swarBmacAccStack
-      simp only [show (4 : Nat) ≠ 1 by decide, show (4 : Nat) ≠ 6 by decide,
-        show ¬(136 ≤ 4) by decide, ↓reduceIte, ↓reduceDIte]
-      exact hstD4
-    obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
-      core2_cmd_done_exec false clk1 hntM hnpM hpcM h2M h3M hstM4 himM hstM
-        (c2Fifos_empty_after_one hEmpD hEmpM hOthM) (by rw [hfevM]; exact hcfgD)
-    have hTot := (hExD.trans (Core2Exec.ofStream hExM)).trans hExE
-    exact ⟨c1, sh1, _, _, _, by simpa only [Core2Cmd.outStream, List.append_nil] using hTot,
-      hInv1, by rw [hfif1, hOthM ⟨3, by decide⟩ (by decide), hFif3D],
-      hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+    exact finish_cmd_stream false clk1 hExD hExM hntM hnpM hpcM h2M h3M
+      ((swarCmdBmacStack_slot4 _ _ _ _ stD).trans hstD4) himM hstM
+      hEmpD hEmpM hOthM (by decide) hFif3D hevD hevM hfevD hfevM hcfgD
   | enc arg expWs =>
     simp only [hopVal, Core2Cmd.opcode, Core2Cmd.argWord, hargEq,
       show ¬((7 : Nat) = 15 ∨ 7 = 11) by decide, ↓reduceIte, core2CmdEntryPc] at hpcD h12D hstD
@@ -647,20 +632,11 @@ theorem core2_cmd_step {c₀ : BioCoreState} {sh₀ : BioSharedState}
     let cmpMode := (arg &&& 8#32) != 0#32
     have hpcM' : cM.pc = if !cmpMode then 0x06c#32 else 0x070#32 := by
       rw [hpcM]; dsimp only [cmpMode]
-      by_cases hc : ((arg &&& 8#32) != 0#32) = true
-      · simp [hc]
-      · simp [hc]
-    have hstM4 : ∀ v, c2StackSet stD ⟨3, by decide⟩ v ⟨4, by decide⟩ = 0x0758#32 := fun v => by
-      rw [c2StackSet_ne _ (by decide)]; exact hstD4
-    obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
-      core2_cmd_done_exec (!cmpMode) clk1 hntM hnpM hpcM' h2M h3M (hstM4 _) himM hstM
-        (c2Fifos_empty_after_one hEmpD hEmpM hOthM) (by rw [hfevM]; exact hcfgD)
-    have hTot := (hExD.trans (Core2Exec.ofStream hExM)).trans hExE
-    rw [core2EncPoly_dispatchStack] at hTot
-    exact ⟨c1, sh1, _, _, _,
-      by simpa only [Core2Cmd.outStream, List.nil_append, List.append_nil] using hTot,
-      hInv1, by rw [hfif1, hOthM ⟨3, by decide⟩ (by decide), hFif3D],
-      hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+      by_cases hc : ((arg &&& 8#32) != 0#32) = true <;> simp [hc]
+    rw [core2EncPoly_dispatchStack] at hExM
+    exact finish_cmd_stream (!cmpMode) clk1 hExD hExM hntM hnpM hpcM' h2M h3M
+      (by rw [c2StackSet_ne _ (by decide)]; exact hstD4) himM hstM
+      hEmpD hEmpM hOthM (by decide) hFif3D hevD hevM hfevD hfevM hcfgD
   | dec arg ws =>
     simp only [hopVal, Core2Cmd.opcode, Core2Cmd.argWord, hargEq,
       show ¬((8 : Nat) = 15 ∨ 8 = 11) by decide, ↓reduceIte, core2CmdEntryPc] at hpcD h12D hstD
@@ -696,13 +672,8 @@ theorem core2_cmd_step {c₀ : BioCoreState} {sh₀ : BioSharedState}
       cases ((arg &&& 32#32) != 0#32)
       · exact hlp4
       · simp only [↓reduceIte, swarDoNttStack_slot4]; exact hlp4
-    obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
-      core2_cmd_done_exec false clk1 hntM hnpM hpcM h2M h3M hstM4 himM hstM
-        (c2Fifos_empty_after_one hEmpD hEmpM hOthM) (by rw [hfevM]; exact hcfgD)
-    have hTot := (hExD.trans (Core2Exec.ofStream hExM)).trans hExE
-    exact ⟨c1, sh1, _, _, _, by simpa only [Core2Cmd.outStream, List.append_nil] using hTot,
-      hInv1, by rw [hfif1, hOthM ⟨3, by decide⟩ (by decide), hFif3D],
-      hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+    exact finish_cmd_stream false clk1 hExD hExM hntM hnpM hpcM h2M h3M hstM4 himM hstM
+      hEmpD hEmpM hOthM (by decide) hFif3D hevD hevM hfevD hfevM hcfgD
   | polyOp isSub =>
     simp only [hopVal, Core2Cmd.opcode, Core2Cmd.argWord, hargEq,
       show ¬((9 : Nat) = 15 ∨ 9 = 11) by decide, ↓reduceIte, core2CmdEntryPc] at hpcD h12D hstD
@@ -729,20 +700,10 @@ theorem core2_cmd_step {c₀ : BioCoreState} {sh₀ : BioSharedState}
         (by rw [cD.toScratchRegFile_get_lt16 (by decide), h3D])
         (by rw [cD.toScratchRegFile_get_lt16 (by decide), h12D (by decide)])
         hstD4 hB0D hB1D
-    obtain ⟨cM, shM, hExM, hntM, hnpM, hpcM, hregM, _, _, himM, hstM, hfifM, hevM, hfevM⟩ :=
-      c2Reach_to_coreIoExec (by decide) (by decide) (by decide) hntD hnpD hpcD himD hstD
-        hRM (c2CmdPolyOpLeak_safe isSub)
     have hstM4 : swarPolyOpStack isSub stD ⟨4, by decide⟩ = 0x0758#32 := by
       rw [hPresM ⟨4, by decide⟩ (by decide)]; exact hstD4
-    obtain ⟨c1, sh1, opsE, hExE, hInv1, hfif1, hev1, hfev1⟩ :=
-      core2_cmd_done_exec false clk1 hntM hnpM hpcM
-        (by rw [hregM .x2 (by decide), hM2]) (by rw [hregM .x3 (by decide), hM3])
-        hstM4 himM hstM (fun f => by rw [hfifM]; exact hEmpD f) (by rw [hfevM]; exact hcfgD)
-    have hTot := (hExD.trans (Core2Exec.coreBurst
-      (hExM (List.replicate _ 0#30) List.length_replicate) core2SafeOps_nil)).trans hExE
-    exact ⟨c1, sh1, _, _, _, by simpa only [Core2Cmd.outStream, List.append_nil] using hTot,
-      hInv1, by rw [hfif1, hfifM, hFif3D],
-      hev1.trans (hevM.trans hevD), hfev1.trans (hfevM.trans hfevD)⟩
+    exact finish_cmd_pure clk1 (by decide) (by decide) hExD hntD hnpD hpcD himD hstD hRM
+      (c2CmdPolyOpLeak_safe isSub) hM2 hM3 hstM4 hEmpD hFif3D hevD hfevD hcfgD
   | popFlag arg =>
     simp only [hopVal, Core2Cmd.opcode, Core2Cmd.argWord, hargEq,
       show ¬((9 : Nat) = 15 ∨ 9 = 11) by decide, ↓reduceIte, core2CmdEntryPc] at hpcD h12D hstD

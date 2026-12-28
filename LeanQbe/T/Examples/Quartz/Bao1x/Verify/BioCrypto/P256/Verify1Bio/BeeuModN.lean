@@ -24,9 +24,69 @@ open LeanQbe.T.Examples.BoringSsl.Ref
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
+local instance : Std.Associative (α := Mem 32 → Prop) (· ⋆ ·) :=
+  ⟨Std.ExtHashMap.sep_assoc⟩
+
+local instance : Std.Commutative (α := Mem 32 → Prop) (· ⋆ ·) :=
+  ⟨Std.ExtHashMap.sep_comm⟩
+
+local macro "vjal " pc:term "," sz:term "," tgt:term "," rd:term "," off:term : tactic =>
+  `(tactic| refine verifyStep_jal (pc := $pc) (sz := $sz) (tgt := $tgt) (rd := $rd)
+    (off := $off) (by decide) (by decide) (by decide) (by decide) ?_)
+
+local macro "vla " pc:term "," rd:term "," addr:term "," hi:term "," lo:term : tactic =>
+  `(tactic| refine verifyStep_la (pc := $pc) (rd := $rd) (addr := $addr) (hi := $hi)
+    (lo := $lo) (by decide) (by decide) (by decide) (by decide) ?_)
+
+local macro "vbne " pc:term "," sz:term "," tgt:term "," r1:term "," r2:term ","
+    off:term : tactic =>
+  `(tactic| refine verifyStep_bne (pc := $pc) (sz := $sz) (tgt := $tgt) (rs1 := $r1)
+    (rs2 := $r2) (off := $off) (by decide) (by decide) (by decide) (by decide) ?_)
+
+local macro "vbeq " pc:term "," sz:term "," tgt:term "," r1:term "," r2:term ","
+    off:term : tactic =>
+  `(tactic| refine verifyStep_beq (pc := $pc) (sz := $sz) (tgt := $tgt) (rs1 := $r1)
+    (rs2 := $r2) (off := $off) (by decide) (by decide) (by decide) (by decide) ?_)
+
+local macro "valu " pc:term "," sz:term "," op:term : tactic =>
+  `(tactic| refine verifyStep_alu (pc := $pc) (sz := $sz) (op := $op) (by decide) rfl ?_)
+
+local macro "valurun " pc:term "," n:term "," pcEnd:term "," ops:term : tactic =>
+  `(tactic| refine verifyStep_aluRun (pc := $pc) (n := $n) (pcEnd := $pcEnd)
+    (ops := $ops) (by decide) ?_)
+
+local macro "vret " pc:term "," retPc:term "," hev:term "," hlt:term : tactic =>
+  `(tactic| refine verifyStep_jalr0 (pc := $pc) (sz := 2) (rd := .x0) (rs1 := .x1)
+    (retPc := $retPc) (by decide) (by vreg_norm) $hev $hlt ?_)
+
 @[expose] public section
 
 /-! ## 1. Elementary Number-Theoretic Helpers for BEEU mod `n256` -/
+
+private theorem sep_rw {dm : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : dm =⋆ P) :
+    dm =⋆ Q :=
+  h ▸ hm
+
+private theorem sep_pull2 {dm : Mem 32} {A B R : Mem 32 → Prop}
+    (hm : dm =⋆ A ⋆ (B ⋆ R)) : dm =⋆ B ⋆ (A ⋆ R) :=
+  Std.ExtHashMap.sep_comm_l A B R ▸ hm
+
+private theorem sep_pull3 {dm : Mem 32} {A B C R : Mem 32 → Prop}
+    (hm : dm =⋆ A ⋆ (B ⋆ (C ⋆ R))) : dm =⋆ C ⋆ (A ⋆ (B ⋆ R)) :=
+  sep_rw (by ac_rfl) hm
+
+private theorem sep_pull4 {dm : Mem 32} {A B C D R : Mem 32 → Prop}
+    (hm : dm =⋆ A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) : dm =⋆ D ⋆ (A ⋆ (B ⋆ (C ⋆ R))) :=
+  sep_rw (by ac_rfl) hm
+
+private theorem sep_pull5 {dm : Mem 32} {A B C D E R : Mem 32 → Prop}
+    (hm : dm =⋆ A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ R))))) : dm =⋆ E ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) :=
+  sep_rw (by ac_rfl) hm
+
+private theorem sep_pull6 {dm : Mem 32} {A B C D E F R : Mem 32 → Prop}
+    (hm : dm =⋆ A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ R)))))) :
+    dm =⋆ F ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ R))))) :=
+  sep_rw (by ac_rfl) hm
 
 private theorem n256_odd : n256 % 2 = 1 := by decide
 private theorem n256_gt_one : 1 < n256 := by decide
@@ -38,33 +98,27 @@ private theorem gcd_s_n256 {s : Nat} (hs1 : 1 ≤ s) (hsn : s < n256) : Nat.gcd 
   have hdiv : Nat.gcd s n256 ∣ ordInv s * s := Nat.dvd_mul_left_of_dvd (Nat.gcd_dvd_left s n256) _
   have hdn : Nat.gcd s n256 ∣ n256 * (ordInv s * s / n256) :=
     Nat.dvd_mul_right_of_dvd (Nat.gcd_dvd_right s n256) _
-  have hmod : ordInv s * s = n256 * (ordInv s * s / n256) + (ordInv s * s) % n256 :=
-    (Nat.div_add_mod _ _).symm
-  rw [hinv] at hmod
-  have h1 : Nat.gcd s n256 ∣ 1 := (Nat.dvd_add_right hdn).mp (hmod ▸ hdiv)
-  exact Nat.eq_one_of_dvd_one h1
+  have hmod : ordInv s * s = n256 * (ordInv s * s / n256) + 1 := by
+    rw [← hinv]
+    exact (Nat.div_add_mod _ _).symm
+  exact Nat.eq_one_of_dvd_one ((Nat.dvd_add_right hdn).mp (hmod ▸ hdiv))
 
 private theorem mod_n256_cancel_two {a b : Nat} (h : (2 * a) % n256 = (2 * b) % n256) :
     a % n256 = b % n256 := by
-  let inv2 := (n256 + 1) / 2
-  have h2 : (inv2 * 2) % n256 = 1 := by decide
-  have hmul : (inv2 * ((2 * a) % n256)) % n256 = (inv2 * ((2 * b) % n256)) % n256 := by rw [h]
-  rw [Nat.mul_mod_mod, Nat.mul_mod_mod, ← Nat.mul_assoc, ← Nat.mul_assoc,
-    Nat.mul_mod (inv2 * 2) a, Nat.mul_mod (inv2 * 2) b, h2, Nat.one_mul, Nat.one_mul,
-    Nat.mod_mod, Nat.mod_mod] at hmul
-  exact hmul
+  have h2 : ((n256 + 1) / 2 * 2) % n256 = 1 := by decide
+  have hmul := congrArg (fun x => ((n256 + 1) / 2 * x) % n256) h
+  simpa only [Nat.mul_mod_mod, ← Nat.mul_assoc, Nat.mul_mod ((n256 + 1) / 2 * 2), h2,
+    Nat.one_mul, Nat.mod_mod] using hmul
 
 private theorem mod_n256_cancel_add {a b c : Nat} (h : (a + c) % n256 = (b + c) % n256) :
     a % n256 = b % n256 := by
   have h1 : (a % n256 + c % n256) % n256 = (b % n256 + c % n256) % n256 := by
-    rw [← Nat.add_mod, ← Nat.add_mod]
-    exact h
+    rwa [← Nat.add_mod, ← Nat.add_mod]
   have ha := Nat.mod_lt a n256_pos
   have hb := Nat.mod_lt b n256_pos
   have hc := Nat.mod_lt c n256_pos
   have hred : ∀ x y, x < n256 → y < n256 →
-      (x + y) % n256 = if x + y < n256 then x + y else x + y - n256 := by
-    intro x y hx hy
+      (x + y) % n256 = if x + y < n256 then x + y else x + y - n256 := fun x y hx hy => by
     by_cases hlt : x + y < n256
     · rw [ite_eq_left hlt, Nat.mod_eq_of_lt hlt]
     · rw [ite_eq_right hlt, Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
@@ -76,8 +130,7 @@ private theorem halve_step_math {u u' x x' s : Nat}
     (hinv : (x * s) % n256 = u % n256)
     (hxStep : 2 * x' = x ∨ 2 * x' = x + n256) :
     x' < n256 ∧ (x' * s) % n256 = u' % n256 := by
-  refine ⟨by rcases hxStep with h | h <;> omega, ?_⟩
-  apply mod_n256_cancel_two
+  refine ⟨by rcases hxStep with h | h <;> omega, mod_n256_cancel_two ?_⟩
   rw [← Nat.mul_assoc]
   rcases hxStep with h | h
   · rw [h, hinv, ← hu']
@@ -88,8 +141,7 @@ private theorem sub_step_math {hi lo xhi xlo x' s : Nat}
     (hinvH : (xhi * s) % n256 = hi % n256) (hinvL : (xlo * s) % n256 = lo % n256)
     (hxEq : (xlo ≤ xhi ∧ x' = xhi - xlo) ∨ (xhi < xlo ∧ x' = xhi + n256 - xlo)) :
     x' < n256 ∧ (x' * s) % n256 = (hi - lo) % n256 := by
-  refine ⟨by rcases hxEq with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> omega, ?_⟩
-  apply mod_n256_cancel_add (c := lo)
+  refine ⟨by rcases hxEq with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> omega, mod_n256_cancel_add (c := lo) ?_⟩
   rw [Nat.sub_add_cancel (Nat.le_of_lt hlt), ← hinvH, Nat.add_mod (x' * s) lo, ← hinvL,
     ← Nat.add_mod, ← Nat.add_mul]
   rcases hxEq with ⟨hle, rfl⟩ | ⟨hgt, rfl⟩
@@ -98,12 +150,10 @@ private theorem sub_step_math {hi lo xhi xlo x' s : Nat}
       Nat.mul_mod_right, Nat.add_zero, Nat.mod_mod]
 
 private theorem gcd_div_pow2 {u u' v k : Nat} (hg : Nat.gcd u v = 1) (h : u = 2 ^ k * u') :
-    Nat.gcd u' v = 1 := by
-  have hd : Nat.gcd u' v ∣ u :=
-    Nat.dvd_trans (Nat.gcd_dvd_left u' v) ⟨2 ^ k, by rw [Nat.mul_comm, h]⟩
-  have h1 : Nat.gcd u' v ∣ Nat.gcd u v := Nat.dvd_gcd hd (Nat.gcd_dvd_right u' v)
-  rw [hg] at h1
-  exact Nat.eq_one_of_dvd_one h1
+    Nat.gcd u' v = 1 :=
+  Nat.eq_one_of_dvd_one <| hg ▸ Nat.dvd_gcd
+    (Nat.dvd_trans (Nat.gcd_dvd_left u' v) ⟨2 ^ k, by rw [Nat.mul_comm, h]⟩)
+    (Nat.gcd_dvd_right u' v)
 
 private theorem gcd_sub_of_lt {a b : Nat} (h : b < a) : Nat.gcd (a - b) b = Nat.gcd a b := by
   apply Nat.dvd_antisymm
@@ -111,36 +161,24 @@ private theorem gcd_sub_of_lt {a b : Nat} (h : b < a) : Nat.gcd (a - b) b = Nat.
     have h1 := Nat.dvd_add (Nat.gcd_dvd_left (a - b) b) (Nat.gcd_dvd_right (a - b) b)
     rwa [Nat.sub_add_cancel (Nat.le_of_lt h)] at h1
   · refine Nat.dvd_gcd ?_ (Nat.gcd_dvd_right a b)
-    have h1 : Nat.gcd a b ∣ (a - b) + b := by
+    exact (Nat.dvd_add_left (Nat.gcd_dvd_right a b)).mp <| by
       rw [Nat.sub_add_cancel (Nat.le_of_lt h)]
       exact Nat.gcd_dvd_left a b
-    exact (Nat.dvd_add_left (Nat.gcd_dvd_right a b)).mp h1
 
 private theorem beeu_neq_after_halve {u v u' v' ku kv : Nat}
     (hg : Nat.gcd u v = 1) (hu1 : u ≠ 1) (hv1 : v ≠ 1)
     (hu : u = 2 ^ ku * u') (hv : v = 2 ^ kv * v') : u' ≠ v' := by
   intro heq
   have hg1 : Nat.gcd u' v = 1 := gcd_div_pow2 hg hu
-  have hg2 : Nat.gcd v' u' = 1 := gcd_div_pow2 (by rw [Nat.gcd_comm]; exact hg1) hv
+  have hg2 : Nat.gcd v' u' = 1 := gcd_div_pow2 (by rwa [Nat.gcd_comm]) hv
   rw [heq, Nat.gcd_self] at hg2
-  have hu'1 : u' = 1 := heq.trans hg2
-  rw [hu'1, Nat.mul_one] at hu
+  rw [heq.trans hg2, Nat.mul_one] at hu
   rw [hg2, Nat.mul_one] at hv
-  have hku : 1 ≤ ku := by
-    cases ku with
-    | zero => simp at hu; exact absurd hu hu1
-    | succ _ => omega
-  have hkv : 1 ≤ kv := by
-    cases kv with
-    | zero => simp at hv; exact absurd hv hv1
-    | succ _ => omega
-  have h2u : 2 ∣ u := by
-    rw [hu, show ku = (ku - 1) + 1 by omega, Nat.pow_succ]
-    exact Nat.dvd_mul_left 2 _
-  have h2v : 2 ∣ v := by
-    rw [hv, show kv = (kv - 1) + 1 by omega, Nat.pow_succ]
-    exact Nat.dvd_mul_left 2 _
-  have h21 : 2 ∣ 1 := hg ▸ Nat.dvd_gcd h2u h2v
+  have h2pow : ∀ {x k : Nat}, x ≠ 1 → x = 2 ^ k → 2 ∣ x := fun {x k} hx hk => by
+    cases k with
+    | zero => simp at hk; exact absurd hk hx
+    | succ k' => exact ⟨2 ^ k', by rw [hk, Nat.pow_succ, Nat.mul_comm]⟩
+  have h21 : 2 ∣ 1 := hg ▸ Nat.dvd_gcd (h2pow hu1 hu) (h2pow hv1 hv)
   omega
 
 private theorem evalWords32_mod2 {xs : List (BitVec 32)} (hlen : xs.length = 8) :
@@ -148,8 +186,6 @@ private theorem evalWords32_mod2 {xs : List (BitVec 32)} (hlen : xs.length = 8) 
   rcases xs with _ | ⟨x0, rest⟩
   · simp at hlen
   · rw [evalWords32_cons, List.getElem_cons_zero]
-    have : 2 ^ 32 = 2 * 2 ^ 31 := by decide
-    rw [this, Nat.mul_assoc]
     omega
 
 private theorem bv32_andi1_eq_zero_iff (w : BitVec 32) :
@@ -160,30 +196,18 @@ private theorem bv32_andi1_eq_zero_iff (w : BitVec 32) :
   constructor
   · intro h
     have := congrArg BitVec.toNat h
-    rw [htoNat, show (0#32 : BitVec 32).toNat = 0 by decide] at this
-    exact this
+    rwa [htoNat] at this
   · intro h
     exact BitVec.eq_of_toNat_eq (by rw [htoNat, h]; rfl)
 
 private theorem bv32_sub16 (sp : BitVec 32) :
     sp + (-16 : Int64).toBitVec.setWidth 32 = sp - 16#32 := by
-  have h : (-16 : Int64).toBitVec.setWidth 32 = -16#32 := by decide
-  rw [h, BitVec.sub_eq_add_neg]
+  rw [show (-16 : Int64).toBitVec.setWidth 32 = -16#32 by decide, BitVec.sub_eq_add_neg]
 
 private theorem bv32_sub16_add16 (sp : BitVec 32) :
-    (sp - 16#32) + (16 : Int64).toBitVec.setWidth 32 = sp := by
-  have h : (16 : Int64).toBitVec.setWidth 32 = 16#32 := by decide
-  rw [h, BitVec.sub_eq_add_neg, BitVec.add_assoc, show (-16#32 : BitVec 32) + 16#32 =
-    0#32 by decide,
-    BitVec.add_zero]
-
-private theorem bv32_add_imm (base : BitVec 32) (n : Nat) (_hn : n < 2 ^ 32) :
-    base + (Int64.ofNat n).toBitVec.setWidth 32 = base + BitVec.ofNat 32 n := by
-  congr 1
-  apply BitVec.eq_of_toNat_eq
-  change ((BitVec.ofNat 64 n).setWidth 32).toNat = (BitVec.ofNat 32 n).toNat
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-  omega
+    (sp - 16#32) + 16#32 = sp := by
+  rw [BitVec.sub_eq_add_neg, BitVec.add_assoc,
+    show (-16#32 : BitVec 32) + 16#32 = 0#32 by decide, BitVec.add_zero]
 
 private theorem framePreserved_idx' {base : BitVec 32} {n k : Nat} {F : Mem 32 → Prop}
     {dm : Mem 32} {v : Int} (hF : FramePreserved base n F) (hfit : base.toNat + 4 * n ≤ 2 ^ 32)
@@ -227,9 +251,8 @@ private theorem halve_pair_loop {uPtr xPtr sp16 : BitVec 32} {s retPc : Nat}
   refine Nat.strongRecOn uVal fun uVal ih d uWs xWs huVal huPos huLen hxLen hxLt hinv hsp hmem hro
     hFd hpost => ?_
   have hstkHas : MemHasWords d.dmem sp16 stk := memHasWords_of_sep hmem (by rw [hstkLen]; decide)
-  have huMem : d.dmem =⋆ WordsAt uPtr uWs ⋆ (WordsAt sp16 stk ⋆ (WordsAt xPtr xWs ⋆ R)) := by
-    have h := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stk) (WordsAt uPtr uWs) (WordsAt xPtr xWs ⋆ R)
-    exact h ▸ hmem
+  have huMem : d.dmem =⋆ WordsAt uPtr uWs ⋆ (WordsAt sp16 stk ⋆ (WordsAt xPtr xWs ⋆ R)) :=
+    sep_rw (by ac_rfl) hmem
   have huHas : MemHasWords d.dmem uPtr uWs := memHasWords_of_sep huMem (by rw [huLen]; decide)
   have hldStk : ∀ k (hk : k < 4),
       MemHasU32 d.dmem (sp16 + BitVec.ofNat 32 (4 * k)) (stk[k]'(by omega)) :=
@@ -240,14 +263,10 @@ private theorem halve_pair_loop {uPtr xPtr sp16 : BitVec 32} {s retPc : Nat}
   refine verifyStep_lw (pc := 0x682) (sz := 2) (rd := .x13) (rs1 := .x10) (off := 0)
     (v := uWs[0]'(by omega)) (by decide)
     (by vreg_norm; rw [bv32_add_zero_i64]
-        have h := memHasWords_idx huHas (by rw [huLen]; decide) (i := 0) (by omega)
-        simpa using h)
+        simpa using memHasWords_idx huHas (by rw [huLen]; decide) (i := 0) (by omega))
     (by vreg_norm; rw [bv32_add_zero_i64]; exact isAligned_w32_of_mod huAl) ?_
-  refine verifyStep_alu (pc := 0x684) (sz := 2) (op := .ANDI .x13 .x13 (.int64 1))
-    (by decide) rfl ?_
-  refine verifyStep_bne (pc := 0x686) (sz := 2) (tgt := 0x6aa) (rs1 := .x13) (rs2 := .x0) (off :=
-    36)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  valu 0x684, 2, .ANDI .x13 .x13 (.int64 1)
+  vbne 0x686, 2, 0x6aa, .x13, .x0, 36
   vreg_norm
   by_cases huOdd : (uWs[0]'(by omega)).toNat % 2 = 1
   · have hne : (uWs[0]'(by omega) &&& (1 : Int64).toBitVec.setWidth 32) ≠ 0#32 := by
@@ -258,10 +277,8 @@ private theorem halve_pair_loop {uPtr xPtr sp16 : BitVec 32} {s retPc : Nat}
       (by vreg_norm; rw [hsp, bv32_add_zero_i64, ← hstkRa]
           simpa using hldStk 0 (by decide))
       (by vreg_norm; rw [hsp, bv32_add_zero_i64]; exact isAligned_w32_of_mod hspAl) ?_
-    refine verifyStep_alu (pc := 0x6ac) (sz := 2) (op := .ADDI .x2 .x2 (.int64 16))
-      (by decide) rfl ?_
-    refine verifyStep_jalr0 (pc := 0x6ae) (sz := 2) (rd := .x0) (rs1 := .x1) (retPc := retPc)
-      (by decide) (by vreg_norm) hretEven hretLt ?_
+    valu 0x6ac, 2, .ADDI .x2 .x2 (.int64 16)
+    vret 0x6ae, retPc, hretEven, hretLt
     refine .done _ (hpost _ uWs xWs 0 huLen hxLen (by simp [huVal]) (by omega)
       (by rw [evalWords32_mod2 huLen]; exact huOdd) hxLt (by rw [huVal]; exact hinv)
       (by vreg_norm; rw [hsp, show (16 : Int64).toBitVec.setWidth 32 = 16#32 by decide])
@@ -271,38 +288,42 @@ private theorem halve_pair_loop {uPtr xPtr sp16 : BitVec 32} {s retPc : Nat}
     have heq0 : uWs[0]'(by omega) &&& (1 : Int64).toBitVec.setWidth 32 = 0#32 :=
       (bv32_andi1_eq_zero_iff _).mpr huEven0
     simp only [heq0, not_true_eq_false, ↓reduceIte]
-    refine verifyStep_alu (pc := 0x688) (sz := 2) (op := .ADDI .x11 .x0 (.int64 0))
-      (by decide) rfl ?_
-    refine verifyStep_jal (pc := 0x68a) (sz := 2) (tgt := 0x5d4) (rd := .x1) (off := -182)
-      (by decide) (by decide) (by decide) (by decide) ?_
+    valu 0x688, 2, .ADDI .x11 .x0 (.int64 0)
+    vjal 0x68a, 2, 0x5d4, .x1, -182
     let Fro : Mem 32 → Prop := fun dm => F dm ∧ HasVerifyRodata dm
     have hFuRo : FramePreserved uPtr 8 Fro :=
       framePreserved_and hFu (framePreserved_rodata huDisjRo.1 huDisjRo.2)
     have hFxRo : FramePreserved xPtr 8 Fro :=
       framePreserved_and hFx (framePreserved_rodata hxDisjRo.1 hxDisjRo.2)
-    refine eventually_verifyStep_join (shr1_8_spec (retPc := 0x68c) (cin0 :=
-      0#32) huLen (by decide) (by decide) (by decide)
-      huAl huFit hFuRo (by vreg_norm) (by vreg_norm) (by vreg_norm; exact bv32_pos0)
-      huMem ⟨hFd, hro⟩ fun d1 u1 cout1 hu1Len hcout1 hu1Eq hlp1 _ _ hmem1 hFro1 => ?_)
+    refine eventually_verifyStep_join (shr1_8_spec (retPc := 0x68c) (cin0 := 0#32) huLen
+      (by decide) (by decide) (by decide) huAl huFit hFuRo (by vreg_norm) (by vreg_norm)
+      (by vreg_norm; exact bv32_pos0) huMem ⟨hFd, hro⟩
+      fun d1 u1 cout1 hu1Len hcout1 hu1Eq hlp1 _ _ hmem1 hFro1 => ?_)
     have hsp1 : d1.regs.get .x2 = sp16 := by rw [hlp1.1]; vreg_norm; exact hsp
     have hu1Half : 2 * evalWords32 u1 = uVal := by
       rw [show (0#32 : BitVec 32).toNat = 0 by decide, Nat.zero_mul, Nat.add_zero, huVal] at hu1Eq
       omega
     have hu1Lt : evalWords32 u1 < uVal := by omega
     have hu1Pos : 0 < evalWords32 u1 := by omega
-    have hmem1' : d1.dmem =⋆ WordsAt sp16 stk ⋆ (WordsAt uPtr u1 ⋆ (WordsAt xPtr xWs ⋆ R)) := by
-      have h := Std.ExtHashMap.sep_comm_l (WordsAt uPtr u1) (WordsAt sp16 stk) (WordsAt xPtr xWs ⋆
-        R)
-      exact h ▸ hmem1
-    have hxMem1 : d1.dmem =⋆ WordsAt xPtr xWs ⋆ (WordsAt sp16 stk ⋆ (WordsAt uPtr u1 ⋆ R)) := by
-      have h1 := Std.ExtHashMap.sep_comm_l (WordsAt uPtr u1) (WordsAt xPtr xWs) R
-      have h2 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stk) (WordsAt xPtr xWs) (WordsAt uPtr u1 ⋆
-        R)
-      rw [h1] at hmem1'
-      exact h2 ▸ hmem1'
+    have hxMem1 : d1.dmem =⋆ WordsAt xPtr xWs ⋆ (WordsAt sp16 stk ⋆ (WordsAt uPtr u1 ⋆ R)) :=
+      sep_rw (by ac_rfl) hmem1
     have hstkHas1 : MemHasWords d1.dmem sp16 stk :=
-      memHasWords_of_sep hmem1' (by rw [hstkLen]; decide)
+      memHasWords_of_sep (sep_pull2 hmem1) (by rw [hstkLen]; decide)
     have hxHas1 : MemHasWords d1.dmem xPtr xWs := memHasWords_of_sep hxMem1 (by rw [hxLen]; decide)
+    have hRec : ∀ (dF : MachineData 32) (x1 : List (BitVec 32)), x1.length = 8 →
+        (2 * evalWords32 x1 = evalWords32 xWs ∨ 2 * evalWords32 x1 = evalWords32 xWs + n256) →
+        dF.regs.get .x2 = sp16 →
+        (dF.dmem =⋆ WordsAt xPtr x1 ⋆ (WordsAt sp16 stk ⋆ (WordsAt uPtr u1 ⋆ R))) →
+        Fro dF.dmem → Eventually verifyStep post ⟨dF, Int64.ofNat 0x6a8⟩ := by
+      intro dF x1 hx1Len hxStep hspF hmemF hFroF
+      vjal 0x6a8, 2, 0x680, .x0, -40
+      have ⟨hx1Lt, hinv1⟩ := halve_step_math huEven hu1Half hxLt hinv hxStep
+      refine ih (evalWords32 u1) hu1Lt _ u1 x1 rfl hu1Pos hu1Len hx1Len hx1Lt hinv1
+        (by vreg_norm; exact hspF) (sep_rw (by ac_rfl) hmemF) hFroF.2 hFroF.1 ?_
+      intro d' uOut xOut k huOL hxOL huEq huOP huOdd' hxOLt hinvO hspO hmemO hroO hFO
+      exact hpost d' uOut xOut (k + 1) huOL hxOL
+        (by rw [← hu1Half, huEq, Nat.pow_succ, Nat.mul_comm (2 ^ k) 2, Nat.mul_assoc])
+        huOP huOdd' hxOLt hinvO hspO hmemO hroO hFO
     refine verifyStep_lw (pc := 0x68c) (sz := 2) (rd := .x10) (rs1 := .x2) (off := 8) (v := xPtr)
       (by decide)
       (by rw [hsp1, bv32_pos8, ← hstkX]
@@ -311,99 +332,58 @@ private theorem halve_pair_loop {uPtr xPtr sp16 : BitVec 32} {s retPc : Nat}
     refine verifyStep_lw (pc := 0x68e) (sz := 2) (rd := .x13) (rs1 := .x10) (off := 0)
       (v := xWs[0]'(by omega)) (by decide)
       (by vreg_norm; rw [bv32_add_zero_i64]
-          have h := memHasWords_idx hxHas1 (by rw [hxLen]; decide) (i := 0) (by omega)
-          simpa using h)
+          simpa using memHasWords_idx hxHas1 (by rw [hxLen]; decide) (i := 0) (by omega))
       (by vreg_norm; rw [bv32_add_zero_i64]; exact isAligned_w32_of_mod hxAl) ?_
-    refine verifyStep_aluRun (pc := 0x690) (n := 2) (pcEnd := 0x694)
-      (ops := [(0x690, .ANDI .x13 .x13 (.int64 1)), (0x692, .ADDI .x11 .x0 (.int64 0))])
-      (by decide) ?_
-    refine verifyStep_beq (pc := 0x694) (sz := 2) (tgt := 0x6a6) (rs1 := .x13) (rs2 := .x0) (off :=
-      18)
-      (by decide) (by decide) (by decide) (by decide) ?_
+    valurun 0x690, 2, 0x694,
+      [(0x690, .ANDI .x13 .x13 (.int64 1)), (0x692, .ADDI .x11 .x0 (.int64 0))]
+    vbeq 0x694, 2, 0x6a6, .x13, .x0, 18
     vreg_norm
     by_cases hxEven0 : (xWs[0]'(by omega)).toNat % 2 = 0
     · have hxEv : xWs[0]'(by omega) &&& (1 : Int64).toBitVec.setWidth 32 = 0#32 :=
         (bv32_andi1_eq_zero_iff _).mpr hxEven0
       simp only [hxEv, ↓reduceIte]
-      refine verifyStep_jal (pc := 0x6a6) (sz := 2) (tgt := 0x5d4) (rd := .x1) (off := -210)
-        (by decide) (by decide) (by decide) (by decide) ?_
-      refine eventually_verifyStep_join (shr1_8_spec (retPc := 0x6a8) (cin0 :=
-        0#32) hxLen (by decide) (by decide) (by decide)
-        hxAl hxFit hFxRo (by vreg_norm) (by vreg_norm) (by vreg_norm; exact bv32_pos0)
-        hxMem1 hFro1 fun d2 x1 cout2 hx1Len hcout2 hx1Eq hlp2 _ _ hmem2 hFro2 => ?_)
-      refine verifyStep_jal (pc := 0x6a8) (sz := 2) (tgt := 0x680) (rd := .x0) (off := -40)
-        (by decide) (by decide) (by decide) (by decide) ?_
+      vjal 0x6a6, 2, 0x5d4, .x1, -210
+      refine eventually_verifyStep_join (shr1_8_spec (retPc := 0x6a8) (cin0 := 0#32) hxLen
+        (by decide) (by decide) (by decide) hxAl hxFit hFxRo (by vreg_norm) (by vreg_norm)
+        (by vreg_norm; exact bv32_pos0) hxMem1 hFro1
+        fun d2 x1 cout2 hx1Len hcout2 hx1Eq hlp2 _ _ hmem2 hFro2 => ?_)
       have hxEven : evalWords32 xWs % 2 = 0 := by rw [evalWords32_mod2 hxLen]; exact hxEven0
-      have hxHalf : 2 * evalWords32 x1 = evalWords32 xWs := by
-        rw [show (0#32 : BitVec 32).toNat = 0 by decide, Nat.zero_mul, Nat.add_zero] at hx1Eq
-        omega
-      have ⟨hx1Lt, hinv1⟩ := halve_step_math huEven hu1Half hxLt hinv (Or.inl hxHalf)
-      have hmem2' : d2.dmem =⋆ WordsAt sp16 stk ⋆ (WordsAt uPtr u1 ⋆ (WordsAt xPtr x1 ⋆ R)) := by
-        have h1 :=
-          Std.ExtHashMap.sep_comm_l (WordsAt xPtr x1) (WordsAt sp16 stk) (WordsAt uPtr u1 ⋆ R)
-        have h2 := Std.ExtHashMap.sep_comm_l (WordsAt xPtr x1) (WordsAt uPtr u1) R
-        rw [h1, h2] at hmem2
-        exact hmem2
-      refine ih (evalWords32 u1) hu1Lt _ u1 x1 rfl hu1Pos hu1Len hx1Len hx1Lt hinv1
-        (by vreg_norm; rw [hlp2.1]; vreg_norm; exact hsp1) hmem2' hFro2.2 hFro2.1 ?_
-      intro d' uOut xOut k huOL hxOL huEq huOP huOdd' hxOLt hinvO hspO hmemO hroO hFO
-      exact hpost d' uOut xOut (k + 1) huOL hxOL
-        (by rw [← hu1Half, huEq, Nat.pow_succ, Nat.mul_comm (2 ^ k) 2, Nat.mul_assoc])
-        huOP huOdd' hxOLt hinvO hspO hmemO hroO hFO
+      refine hRec d2 x1 hx1Len (Or.inl ?_) (by rw [hlp2.1]; vreg_norm; exact hsp1) hmem2 hFro2
+      rw [show (0#32 : BitVec 32).toNat = 0 by decide, Nat.zero_mul, Nat.add_zero] at hx1Eq
+      omega
     · have hxOdd0 : (xWs[0]'(by omega)).toNat % 2 = 1 := by omega
       have hne : (xWs[0]'(by omega) &&& (1 : Int64).toBitVec.setWidth 32) ≠ 0#32 := by
         intro h; have := (bv32_andi1_eq_zero_iff _).mp h; omega
       simp only [hne, ↓reduceIte]
-      refine verifyStep_alu (pc := 0x696) (sz := 2) (op := .ADD .x11 .x0 .x10) (by decide) rfl ?_
-      refine verifyStep_la (pc := 0x698) (rd := .x12) (addr := 0x0c44#32) (hi := 0) (lo := 1452)
-        (by decide) (by decide) (by decide) (by decide) ?_
-      refine verifyStep_jal (pc := 0x6a0) (sz := 2) (tgt := 0x586) (rd := .x1) (off := -282)
-        (by decide) (by decide) (by decide) (by decide) ?_
+      valu 0x696, 2, .ADD .x11 .x0 .x10
+      vla 0x698, .x12, 0x0c44#32, 0, 1452
+      vjal 0x6a0, 2, 0x586, .x1, -282
       have hNP_N : NonPartialOverlap xPtr 0x0c44#32 8 :=
         Or.inr (Or.inr (by rw [show (0x0c44#32 : BitVec 32).toNat = 0xc44 by decide]; omega))
       refine eventually_verifyStep_join (add8_spec (retPc := 0x6a2) (ys := constNWords) hxLen hxLen
-        (by decide) (by decide) (by decide)
-        hxAl hxAl (by decide) hxFit hxFit (by decide) (Or.inl rfl) hNP_N hFxRo
-        (by vreg_norm) (by vreg_norm) (by vreg_norm) (by vreg_norm)
+        (by decide) (by decide) (by decide) hxAl hxAl (by decide) hxFit hxFit (by decide)
+        (Or.inl rfl) hNP_N hFxRo (by vreg_norm) (by vreg_norm) (by vreg_norm) (by vreg_norm)
         hxMem1 hFro1 hxHas1 (hasVerifyRodata_constN hFro1.2)
         fun d2 xSum cAdd hxSumLen hcAddLe hxSumEq hlp2 ha0_2 hmem2 hFro2 => ?_)
       have hsp2 : d2.regs.get .x2 = sp16 := by rw [hlp2.1]; vreg_norm; exact hsp1
-      have hstkHas2 : MemHasWords d2.dmem sp16 stk := by
-        have h :=
-          Std.ExtHashMap.sep_comm_l (WordsAt xPtr xSum) (WordsAt sp16 stk) (WordsAt uPtr u1 ⋆ R)
-        exact memHasWords_of_sep (h ▸ hmem2) (by rw [hstkLen]; decide)
-      refine verifyStep_alu (pc := 0x6a2) (sz := 2) (op := .ADD .x11 .x0 .x10) (by decide) rfl ?_
+      have hstkHas2 : MemHasWords d2.dmem sp16 stk :=
+        memHasWords_of_sep (sep_pull2 hmem2) (by rw [hstkLen]; decide)
+      valu 0x6a2, 2, .ADD .x11 .x0 .x10
       refine verifyStep_lw (pc := 0x6a4) (sz := 2) (rd := .x10) (rs1 := .x2) (off := 8) (v := xPtr)
         (by decide)
         (by vreg_norm; rw [hsp2, bv32_pos8, ← hstkX]
             exact memHasWords_idx hstkHas2 (by rw [hstkLen]; decide) (i := 2) (by omega))
         (by vreg_norm; rw [hsp2, bv32_pos8]; exact aligned_base_idx (k := 2) hspAl (by omega)) ?_
-      refine verifyStep_jal (pc := 0x6a6) (sz := 2) (tgt := 0x5d4) (rd := .x1) (off := -210)
-        (by decide) (by decide) (by decide) (by decide) ?_
-      refine eventually_verifyStep_join (shr1_8_spec (retPc :=
-        0x6a8) hxSumLen hcAddLe (by decide) (by decide)
-        hxAl hxFit hFxRo (by vreg_norm) (by vreg_norm) (by vreg_norm; exact ha0_2)
-        hmem2 hFro2 fun d3 x1 cout3 hx1Len hcout3 hx1Eq hlp3 _ _ hmem3 hFro3 => ?_)
-      refine verifyStep_jal (pc := 0x6a8) (sz := 2) (tgt := 0x680) (rd := .x0) (off := -40)
-        (by decide) (by decide) (by decide) (by decide) ?_
+      vjal 0x6a6, 2, 0x5d4, .x1, -210
+      refine eventually_verifyStep_join (shr1_8_spec (retPc := 0x6a8) hxSumLen hcAddLe
+        (by decide) (by decide) hxAl hxFit hFxRo (by vreg_norm) (by vreg_norm)
+        (by vreg_norm; exact ha0_2) hmem2 hFro2
+        fun d3 x1 cout3 hx1Len hcout3 hx1Eq hlp3 _ _ hmem3 hFro3 => ?_)
       have hxOdd : evalWords32 xWs % 2 = 1 := by rw [evalWords32_mod2 hxLen]; exact hxOdd0
-      have hxHalf : 2 * evalWords32 x1 = evalWords32 xWs + n256 := by
-        rw [evalWords32_constN] at hxSumEq
-        have hno := n256_odd
-        omega
-      have ⟨hx1Lt, hinv1⟩ := halve_step_math huEven hu1Half hxLt hinv (Or.inr hxHalf)
-      have hmem3' : d3.dmem =⋆ WordsAt sp16 stk ⋆ (WordsAt uPtr u1 ⋆ (WordsAt xPtr x1 ⋆ R)) := by
-        have h1 :=
-          Std.ExtHashMap.sep_comm_l (WordsAt xPtr x1) (WordsAt sp16 stk) (WordsAt uPtr u1 ⋆ R)
-        have h2 := Std.ExtHashMap.sep_comm_l (WordsAt xPtr x1) (WordsAt uPtr u1) R
-        rw [h1, h2] at hmem3
-        exact hmem3
-      refine ih (evalWords32 u1) hu1Lt _ u1 x1 rfl hu1Pos hu1Len hx1Len hx1Lt hinv1
-        (by vreg_norm; rw [hlp3.1]; vreg_norm; exact hsp2) hmem3' hFro3.2 hFro3.1 ?_
-      intro d' uOut xOut k huOL hxOL huEq huOP huOdd' hxOLt hinvO hspO hmemO hroO hFO
-      exact hpost d' uOut xOut (k + 1) huOL hxOL
-        (by rw [← hu1Half, huEq, Nat.pow_succ, Nat.mul_comm (2 ^ k) 2, Nat.mul_assoc])
-        huOP huOdd' hxOLt hinvO hspO hmemO hroO hFO
+      refine hRec d3 x1 hx1Len (Or.inr ?_) (by rw [hlp3.1]; vreg_norm; exact hsp2) hmem3 hFro3
+      rw [evalWords32_constN] at hxSumEq
+      have := n256_odd
+      omega
 
 /-- Full specification of `halve_pair` (`0x678`). -/
 theorem halve_pair_spec {d : MachineData 32} {uPtr xPtr sp : BitVec 32}
@@ -441,8 +421,7 @@ theorem halve_pair_spec {d : MachineData 32} {uPtr xPtr sp : BitVec 32}
   have hsp16Fit : sp16.toNat + 16 ≤ 2 ^ 32 := by have := sp.isLt; omega
   have hFroSp : FramePreserved sp16 4 (fun dm => F dm ∧ HasVerifyRodata dm) :=
     framePreserved_and hFsp (framePreserved_rodata hspDisjRo.1 hspDisjRo.2)
-  refine verifyStep_alu (pc := 0x678) (sz := 2) (op := .ADDI .x2 .x2 (.int64 (-16)))
-    (by decide) rfl ?_
+  valu 0x678, 2, .ADDI .x2 .x2 (.int64 (-16))
   have hsp1 : (execAluOp 0x678 d.regs (.ADDI .x2 .x2 (.int64 (-16)))).get .x2 = sp16 := by
     vreg_norm; rw [hsp, bv32_sub16]
   refine verifyStep_sw_wordsAt (pc := 0x67a) (sz := 2) (rs2 := .x1) (rs1 := .x2) (off := 0)
@@ -474,11 +453,8 @@ theorem halve_pair_spec {d : MachineData 32} {uPtr xPtr sp : BitVec 32}
     hFu hFx huDisjRo hxDisjRo (evalWords32 uWs) _ uWs xWs rfl huPos huLen hxLen hxLt hinv hsp1
     hmem3 hF3.2 hF3.1 ?_
   intro d' uOut xOut k huOL hxOL huEq huOP huOdd hxOLt hinvO hspO hmemO hroO hFO
-  have hspBack : sp16 + 16#32 = sp := by
-    have := bv32_sub16_add16 sp
-    rwa [show (16 : Int64).toBitVec.setWidth 32 = 16#32 by decide] at this
   exact hpost d' stk1 uOut xOut k (by simp [stk1, hstkLen]) huOL hxOL huEq huOP huOdd hxOLt hinvO
-    (hspO.trans hspBack) hmemO hroO hFO
+    (hspO.trans (bv32_sub16_add16 sp)) hmemO hroO hFO
 
 /-! ## 3. `beeu_inv_n` (`0x6b0..0x760`) Specification -/
 
@@ -550,111 +526,61 @@ private theorem beeu_sub_tail {d : MachineData 32}
   have hFro2 : Fro dm2 := hdm2 ▸ framePreserved_idx' hFroSp hspFit (by decide) hFro1
   let stk1 := (stkHi.set 2 hiPtr).set 3 loPtr
   have hstk1Len : stk1.length = 4 := by simp [stk1, hstkLen]
-  refine verifyStep_alu (pc := 0x720) (sz := 2) (op := .ADD .x11 .x0 .x10) (by decide) rfl ?_
-  refine verifyStep_jal (pc := 0x722) (sz := 2) (tgt := 0x5ac) (rd := .x1) (off := -374)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  valu 0x720, 2, .ADD .x11 .x0 .x10
+  vjal 0x722, 2, 0x5ac, .x1, -374
   have hmemHi : dm2 =⋆ WordsAt hiPtr hiWs ⋆
       (WordsAt sp16 stk1 ⋆ (WordsAt loPtr loWs ⋆
-        (WordsAt (hiPtr + 64#32) hiXWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))) := by
-    have h := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stk1) (WordsAt hiPtr hiWs)
-      (WordsAt loPtr loWs ⋆ (WordsAt (hiPtr + 64#32) hiXWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆
-        Rest)))
-    exact h ▸ hmem2
+        (WordsAt (hiPtr + 64#32) hiXWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))) :=
+    sep_rw (by ac_rfl) hmem2
   have hhasHi : MemHasWords dm2 hiPtr hiWs := memHasWords_of_sep hmemHi (by rw [hhiLen]; decide)
-  have hhasLo : MemHasWords dm2 loPtr loWs := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stk1) (WordsAt loPtr loWs)
-      (WordsAt (hiPtr + 64#32) hiXWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest))
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt hiPtr hiWs) (WordsAt loPtr loWs)
-      (WordsAt sp16 stk1 ⋆ (WordsAt (hiPtr + 64#32) hiXWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))
-    rw [h1, h2] at hmemHi
-    exact memHasWords_of_sep hmemHi (by rw [hloLen]; decide)
-  refine eventually_verifyStep_join (sub8_spec (retPc :=
-    0x724) hhiLen hhiLen hloLen (by decide) (by decide)
-    hhiAl hhiAl hloAl (by omega) (by omega) (by omega) (Or.inl rfl) (Or.inr hdisjHL) hFroHi
-    (by vreg_norm) (by vreg_norm; exact hx10) (by vreg_norm; exact hx10)
-    (by vreg_norm; exact hx12) hmemHi hFro2 hhasHi hhasLo
+  have hhasLo : MemHasWords dm2 loPtr loWs :=
+    memHasWords_of_sep (sep_pull3 hmemHi) (by rw [hloLen]; decide)
+  refine eventually_verifyStep_join (sub8_spec (retPc := 0x724) hhiLen hhiLen hloLen
+    (by decide) (by decide) hhiAl hhiAl hloAl (by omega) (by omega) (by omega)
+    (Or.inl rfl) (Or.inr hdisjHL) hFroHi (by vreg_norm) (by vreg_norm; exact hx10)
+    (by vreg_norm; exact hx10) (by vreg_norm; exact hx12) hmemHi hFro2 hhasHi hhasLo
     fun d1 hiOut bout1 hhiOLen hbout1 hsub1 hlp1 _ hmem3 hFro3 => ?_)
   have hsp1 : d1.regs.get .x2 = sp16 := by rw [hlp1.1]; vreg_norm; exact hsp
   have hhiOutEq : evalWords32 hiOut = evalWords32 hiWs - evalWords32 loWs := by
-    have hlt1 := evalWords32_8_lt hhiOLen
-    have hlt2 := evalWords32_8_lt hhiLen
-    have hlt3 := evalWords32_8_lt hloLen
+    have := evalWords32_8_lt hhiOLen
+    have := evalWords32_8_lt hhiLen
+    have := evalWords32_8_lt hloLen
     omega
-  have hmem3Re : d1.dmem =⋆ WordsAt sp16 stk1 ⋆
-      (WordsAt hiPtr hiOut ⋆ (WordsAt loPtr loWs ⋆
-        (WordsAt (hiPtr + 64#32) hiXWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))) := by
-    have h := Std.ExtHashMap.sep_comm_l (WordsAt hiPtr hiOut) (WordsAt sp16 stk1)
-      (WordsAt loPtr loWs ⋆ (WordsAt (hiPtr + 64#32) hiXWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆
-        Rest)))
-    exact h ▸ hmem3
   have hstkHas1 : MemHasWords d1.dmem sp16 stk1 :=
-    memHasWords_of_sep hmem3Re (by rw [hstk1Len]; decide)
+    memHasWords_of_sep (sep_pull2 hmem3) (by rw [hstk1Len]; decide)
   refine verifyStep_lw (pc := 0x724) (sz := 2) (rd := .x10) (rs1 := .x2) (off := 8) (v := hiPtr)
     (by decide)
     (by rw [hsp1, bv32_pos8]
-        have h := memHasWords_idx hstkHas1 (by rw [hstk1Len]; decide) (i := 2) (by omega)
-        simpa [stk1, hstkLen] using h)
+        simpa [stk1, hstkLen] using memHasWords_idx hstkHas1 (by rw [hstk1Len]; decide) (i := 2)
+          (by omega))
     (by rw [hsp1, bv32_pos8]; exact aligned_base_idx (k := 2) hspAl (by omega)) ?_
-  refine verifyStep_aluRun (pc := 0x726) (n := 2) (pcEnd := 0x72c)
-    (ops := [(0x726, .ADDI .x10 .x10 (.int64 64)), (0x72a, .ADD .x11 .x0 .x10)]) (by decide) ?_
+  valurun 0x726, 2, 0x72c, [(0x726, .ADDI .x10 .x10 (.int64 64)), (0x72a, .ADD .x11 .x0 .x10)]
   refine verifyStep_lw (pc := 0x72c) (sz := 2) (rd := .x12) (rs1 := .x2) (off := 12) (v := loPtr)
     (by decide)
     (by vreg_norm; rw [hsp1, show (12 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 (4 *
       3) by decide]
-        have h := memHasWords_idx hstkHas1 (by rw [hstk1Len]; decide) (i := 3) (by omega)
-        simpa [stk1, hstkLen] using h)
+        simpa [stk1, hstkLen] using memHasWords_idx hstkHas1 (by rw [hstk1Len]; decide) (i := 3)
+          (by omega))
     (by vreg_norm; rw [hsp1, show (12 : Int64).toBitVec.setWidth 32 = BitVec.ofNat 32 (4 *
       3) by decide]
         exact aligned_base_idx (k := 3) hspAl (by omega)) ?_
-  refine verifyStep_alu (pc := 0x72e) (sz := 4) (op :=
-    .ADDI .x12 .x12 (.int64 64)) (by decide) rfl ?_
-  refine verifyStep_jal (pc := 0x732) (sz := 2) (tgt := 0x5ac) (rd := .x1) (off := -390)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  valu 0x72e, 4, .ADDI .x12 .x12 (.int64 64)
+  vjal 0x732, 2, 0x5ac, .x1, -390
   have hmemHiX : d1.dmem =⋆ WordsAt (hiPtr + 64#32) hiXWs ⋆
       (WordsAt sp16 stk1 ⋆ (WordsAt hiPtr hiOut ⋆
-        (WordsAt loPtr loWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))) := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt loPtr loWs) (WordsAt (hiPtr + 64#32) hiXWs)
-      (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt hiPtr hiOut) (WordsAt (hiPtr + 64#32) hiXWs)
-      (WordsAt loPtr loWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest))
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stk1) (WordsAt (hiPtr + 64#32) hiXWs)
-      (WordsAt hiPtr hiOut ⋆ (WordsAt loPtr loWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))
-    rw [h1, h2, h3] at hmem3Re
-    exact hmem3Re
+        (WordsAt loPtr loWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))) :=
+    sep_rw (by ac_rfl) hmem3
   have hhasHiX : MemHasWords d1.dmem (hiPtr + 64#32) hiXWs :=
     memHasWords_of_sep hmemHiX (by rw [hhiXLen]; decide)
-  have hhasLoX : MemHasWords d1.dmem (loPtr + 64#32) loXWs := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt loPtr loWs) (WordsAt (loPtr + 64#32) loXWs) Rest
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt hiPtr hiOut) (WordsAt (loPtr + 64#32) loXWs)
-      (WordsAt loPtr loWs ⋆ Rest)
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stk1) (WordsAt (loPtr + 64#32) loXWs)
-      (WordsAt hiPtr hiOut ⋆ (WordsAt loPtr loWs ⋆ Rest))
-    have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (hiPtr + 64#32) hiXWs) (WordsAt (loPtr +
-      64#32) loXWs)
-      (WordsAt sp16 stk1 ⋆ (WordsAt hiPtr hiOut ⋆ (WordsAt loPtr loWs ⋆ Rest)))
-    rw [h1, h2, h3, h4] at hmemHiX
-    exact memHasWords_of_sep hmemHiX (by rw [hloXLen]; decide)
-  refine eventually_verifyStep_join (sub8_spec (retPc :=
-    0x734) hhiXLen hhiXLen hloXLen (by decide) (by decide)
-    hhiXAl hhiXAl hloXAl (by omega) (by omega) (by omega) (Or.inl rfl) (Or.inr hdisjX) hFroHiX
-    (by vreg_norm) (by vreg_norm; rw [h64eq]) (by vreg_norm; rw [h64eq])
-    (by vreg_norm; rw [h64eq]) hmemHiX hFro3 hhasHiX hhasLoX
+  have hhasLoX : MemHasWords d1.dmem (loPtr + 64#32) loXWs :=
+    memHasWords_of_sep (sep_pull5 hmemHiX) (by rw [hloXLen]; decide)
+  refine eventually_verifyStep_join (sub8_spec (retPc := 0x734) hhiXLen hhiXLen hloXLen
+    (by decide) (by decide) hhiXAl hhiXAl hloXAl (by omega) (by omega) (by omega)
+    (Or.inl rfl) (Or.inr hdisjX) hFroHiX (by vreg_norm) (by vreg_norm; rw [h64eq])
+    (by vreg_norm; rw [h64eq]) (by vreg_norm; rw [h64eq]) hmemHiX hFro3 hhasHiX hhasLoX
     fun d2 xMid bout2 hxMidLen hbout2 hsub2 hlp2 ha0_2 hmem4 hFro4 => ?_)
   have hsp2 : d2.regs.get .x2 = sp16 := by rw [hlp2.1]; vreg_norm; exact hsp1
-  have hmem4Re : d2.dmem =⋆ WordsAt sp16 stk1 ⋆
-      (WordsAt hiPtr hiOut ⋆ (WordsAt loPtr loWs ⋆
-        (WordsAt (hiPtr + 64#32) xMid ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))) := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (hiPtr + 64#32) xMid) (WordsAt sp16 stk1)
-      (WordsAt hiPtr hiOut ⋆ (WordsAt loPtr loWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (hiPtr + 64#32) xMid) (WordsAt hiPtr hiOut)
-      (WordsAt loPtr loWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest))
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (hiPtr + 64#32) xMid) (WordsAt loPtr loWs)
-      (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)
-    rw [h1, h2, h3] at hmem4
-    exact hmem4
-  refine verifyStep_beq (pc := 0x734) (sz := 2) (tgt := 0x6de) (rs1 := .x10) (rs2 := .x0) (off :=
-    -86)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  vbeq 0x734, 2, 0x6de, .x10, .x0, -86
   rw [ha0_2, RegFile.get_x0]
   by_cases hbor0 : bout2 = 0#32
   · simp only [hbor0, ↓reduceIte]
@@ -665,62 +591,44 @@ private theorem beeu_sub_tail {d : MachineData 32}
     rw [← hhiOutEq] at hinv'
     exact hcont d2 stk1 hiOut xMid hstk1Len hhiOLen hxMidLen
       (by simp [stk1]) (by simp [stk1]) hhiOutEq hxLt' hinv'
-      hsp2 hmem4Re hFro4.2 hFro4.1
+      hsp2 (sep_rw (by ac_rfl) hmem4) hFro4.2 hFro4.1
   · simp only [hbor0, ↓reduceIte]
     have hbn1 : bout2.toNat = 1 := by
       have hne0 : bout2.toNat ≠ 0 := fun h => hbor0 (BitVec.eq_of_toNat_eq (by rw [h]; rfl))
       omega
     have hstkHas2 : MemHasWords d2.dmem sp16 stk1 :=
-      memHasWords_of_sep hmem4Re (by rw [hstk1Len]; decide)
+      memHasWords_of_sep (sep_pull2 hmem4) (by rw [hstk1Len]; decide)
     have hhasXMid : MemHasWords d2.dmem (hiPtr + 64#32) xMid :=
       memHasWords_of_sep hmem4 (by rw [hxMidLen]; decide)
     refine verifyStep_lw (pc := 0x736) (sz := 2) (rd := .x10) (rs1 := .x2) (off := 8) (v := hiPtr)
       (by decide)
       (by rw [hsp2, bv32_pos8]
-          have h := memHasWords_idx hstkHas2 (by rw [hstk1Len]; decide) (i := 2) (by omega)
-          simpa [stk1, hstkLen] using h)
+          simpa [stk1, hstkLen] using memHasWords_idx hstkHas2 (by rw [hstk1Len]; decide) (i := 2)
+            (by omega))
       (by rw [hsp2, bv32_pos8]; exact aligned_base_idx (k := 2) hspAl (by omega)) ?_
-    refine verifyStep_aluRun (pc := 0x738) (n := 2) (pcEnd := 0x73e)
-      (ops := [(0x738, .ADDI .x10 .x10 (.int64 64)), (0x73c, .ADD .x11 .x0 .x10)]) (by decide) ?_
-    refine verifyStep_la (pc := 0x73e) (rd := .x12) (addr := 0x0c44#32) (hi := 0) (lo := 1286)
-      (by decide) (by decide) (by decide) (by decide) ?_
-    refine verifyStep_jal (pc := 0x746) (sz := 2) (tgt := 0x586) (rd := .x1) (off := -448)
-      (by decide) (by decide) (by decide) (by decide) ?_
+    valurun 0x738, 2, 0x73e, [(0x738, .ADDI .x10 .x10 (.int64 64)), (0x73c, .ADD .x11 .x0 .x10)]
+    vla 0x73e, .x12, 0x0c44#32, 0, 1286
+    vjal 0x746, 2, 0x586, .x1, -448
     have hNP_N : NonPartialOverlap (hiPtr + 64#32) 0x0c44#32 8 :=
       Or.inr (Or.inr (by rw [show (0x0c44#32 : BitVec 32).toNat = 0xc44 by decide]; omega))
-    refine eventually_verifyStep_join (add8_spec (retPc := 0x748) (ys :=
-      constNWords) hxMidLen hxMidLen
-      (by decide) (by decide) (by decide)
+    refine eventually_verifyStep_join (add8_spec (retPc := 0x748) (ys := constNWords)
+      hxMidLen hxMidLen (by decide) (by decide) (by decide)
       hhiXAl hhiXAl (by decide) (by omega) (by omega) (by decide) (Or.inl rfl) hNP_N hFroHiX
       (by vreg_norm) (by vreg_norm; rw [h64eq]) (by vreg_norm; rw [h64eq]) (by vreg_norm)
       hmem4 hFro4 hhasXMid (hasVerifyRodata_constN hFro4.2)
       fun d3 hiXOut cAdd hhiXOLen hcAdd haddEq hlp3 _ hmem5 hFro5 => ?_)
-    refine verifyStep_jal (pc := 0x748) (sz := 2) (tgt := 0x6de) (rd := .x0) (off := -106)
-      (by decide) (by decide) (by decide) (by decide) ?_
+    vjal 0x748, 2, 0x6de, .x0, -106
     rw [evalWords32_constN] at haddEq
-    have hltOut := evalWords32_8_lt hhiXOLen
-    have hltMid := evalWords32_8_lt hxMidLen
-    have hnLt := n256_lt_pow256
-    have hc1 : cAdd.toNat = 1 := by omega
-    have hxEq : evalWords32 hiXOut = evalWords32 hiXWs + n256 - evalWords32 loXWs := by omega
-    have hhiLtLo : evalWords32 hiXWs < evalWords32 loXWs := by omega
-    have ⟨hxLt', hinv'⟩ := sub_step_math hlt hhiXLt hloXLt hinvH hinvL
-      (Or.inr ⟨hhiLtLo, hxEq⟩)
+    have := evalWords32_8_lt hhiXOLen
+    have := evalWords32_8_lt hxMidLen
+    have := n256_lt_pow256
+    have ⟨hxLt', hinv'⟩ := sub_step_math (x' := evalWords32 hiXOut) hlt hhiXLt hloXLt hinvH hinvL
+      (Or.inr ⟨by omega, by omega⟩)
     rw [← hhiOutEq] at hinv'
-    have hmem5Re : d3.dmem =⋆ WordsAt sp16 stk1 ⋆
-        (WordsAt hiPtr hiOut ⋆ (WordsAt loPtr loWs ⋆
-          (WordsAt (hiPtr + 64#32) hiXOut ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))) := by
-      have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (hiPtr + 64#32) hiXOut) (WordsAt sp16 stk1)
-        (WordsAt hiPtr hiOut ⋆ (WordsAt loPtr loWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)))
-      have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (hiPtr + 64#32) hiXOut) (WordsAt hiPtr hiOut)
-        (WordsAt loPtr loWs ⋆ (WordsAt (loPtr + 64#32) loXWs ⋆ Rest))
-      have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (hiPtr + 64#32) hiXOut) (WordsAt loPtr loWs)
-        (WordsAt (loPtr + 64#32) loXWs ⋆ Rest)
-      rw [h1, h2, h3] at hmem5
-      exact hmem5
     exact hcont _ stk1 hiOut hiXOut hstk1Len hhiOLen hhiXOLen
       (by simp [stk1]) (by simp [stk1]) hhiOutEq hxLt' hinv'
-      (by vreg_norm; rw [hlp3.1]; vreg_norm; exact hsp2) hmem5Re hFro5.2 hFro5.1
+      (by vreg_norm; rw [hlp3.1]; vreg_norm; exact hsp2) (sep_rw (by ac_rfl) hmem5)
+      hFro5.2 hFro5.1
 
 private theorem beeu_mem_has {dm : Mem 32} {sp16 ws : BitVec 32}
     {stkLo stkHi uWs vWs x1Ws x2Ws : List (BitVec 32)} {R : Mem 32 → Prop}
@@ -728,28 +636,10 @@ private theorem beeu_mem_has {dm : Mem 32} {sp16 ws : BitVec 32}
     (hmem : dm =⋆ WordsAt (sp16 - 16#32) stkLo ⋆ (WordsAt sp16 stkHi ⋆
       (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆
         (WordsAt (ws + 64#32) x1Ws ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R)))))) :
-    MemHasWords dm sp16 stkHi ∧ MemHasWords dm ws uWs ∧ MemHasWords dm (ws + 32#32) vWs := by
-  refine ⟨?_, ?_, ?_⟩
-  · have h := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo) (WordsAt sp16 stkHi)
-      (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆
-        (WordsAt (ws + 64#32) x1Ws ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))))
-    exact memHasWords_of_sep (h ▸ hmem) (by rw [hhiL]; decide)
-  · have h1 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi) (WordsAt ws uWs)
-      (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 64#32) x1Ws ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R)))
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo) (WordsAt ws uWs)
-      (WordsAt sp16 stkHi ⋆ (WordsAt (ws + 32#32) vWs ⋆
-        (WordsAt (ws + 64#32) x1Ws ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))))
-    rw [h1, h2] at hmem
-    exact memHasWords_of_sep hmem (by rw [huL]; decide)
-  · have h1 := Std.ExtHashMap.sep_comm_l (WordsAt ws uWs) (WordsAt (ws + 32#32) vWs)
-      (WordsAt (ws + 64#32) x1Ws ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi) (WordsAt (ws + 32#32) vWs)
-      (WordsAt ws uWs ⋆ (WordsAt (ws + 64#32) x1Ws ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R)))
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo) (WordsAt (ws + 32#32) vWs)
-      (WordsAt sp16 stkHi ⋆ (WordsAt ws uWs ⋆
-        (WordsAt (ws + 64#32) x1Ws ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))))
-    rw [h1, h2, h3] at hmem
-    exact memHasWords_of_sep hmem (by rw [hvL]; decide)
+    MemHasWords dm sp16 stkHi ∧ MemHasWords dm ws uWs ∧ MemHasWords dm (ws + 32#32) vWs :=
+  ⟨memHasWords_of_sep (sep_pull2 hmem) (by rw [hhiL]; decide),
+   memHasWords_of_sep (sep_pull3 hmem) (by rw [huL]; decide),
+   memHasWords_of_sep (sep_pull4 hmem) (by rw [hvL]; decide)⟩
 
 private theorem beeu_v1_ret {d2 : MachineData 32} {sp16 ws : BitVec 32} {s retPc : Nat}
     {stkLo stkHi uWs vWs x1Ws x2Ws : List (BitVec 32)}
@@ -797,38 +687,16 @@ private theorem beeu_v1_ret {d2 : MachineData 32} {sp16 ws : BitVec 32} {s retPc
     (by rw [hsp2, bv32_pos4, ← hWs]
         exact memHasWords_idx hstkHas (by rw [hhiL]; decide) (i := 1) (by omega))
     (by rw [hsp2, bv32_pos4]; exact aligned_base_idx (k := 1) hspAl (by omega)) ?_
-  refine verifyStep_aluRun (pc := 0x74c) (n := 3) (pcEnd := 0x756)
-    (ops := [(0x74c, .ADDI .x10 .x13 (.int64 64)), (0x750, .ADDI .x11 .x13 (.int64 96)),
-      (0x754, .ADDI .x12 .x0 (.int64 8))]) (by decide) ?_
-  refine verifyStep_jal (pc := 0x756) (sz := 2) (tgt := 0x504) (rd := .x1) (off := -594)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  valurun 0x74c, 3, 0x756,
+    [(0x74c, .ADDI .x10 .x13 (.int64 64)), (0x750, .ADDI .x11 .x13 (.int64 96)),
+      (0x754, .ADDI .x12 .x0 (.int64 8))]
+  vjal 0x756, 2, 0x504, .x1, -594
   have hmemX1 : d2.dmem =⋆ WordsAt (ws + 64#32) x1Ws ⋆
       (WordsAt (sp16 - 16#32) stkLo ⋆ (WordsAt sp16 stkHi ⋆
-        (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))))) := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) vWs) (WordsAt (ws + 64#32) x1Ws)
-      (WordsAt (ws + 96#32) x2Ws ⋆ R)
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt ws uWs) (WordsAt (ws + 64#32) x1Ws)
-      (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi) (WordsAt (ws + 64#32) x1Ws)
-      (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R)))
-    have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo) (WordsAt (ws + 64#32) x1Ws)
-      (WordsAt sp16 stkHi ⋆ (WordsAt ws uWs ⋆
-        (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))))
-    rw [h1, h2, h3, h4] at hmem
-    exact hmem
-  have hx2Has : MemHasWords d2.dmem (ws + 96#32) x2Ws := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) vWs) (WordsAt (ws + 96#32) x2Ws) R
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt ws uWs) (WordsAt (ws + 96#32) x2Ws)
-      (WordsAt (ws + 32#32) vWs ⋆ R)
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi) (WordsAt (ws + 96#32) x2Ws)
-      (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆ R))
-    have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo) (WordsAt (ws + 96#32) x2Ws)
-      (WordsAt sp16 stkHi ⋆ (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆ R)))
-    have h5 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1Ws) (WordsAt (ws + 96#32) x2Ws)
-      (WordsAt (sp16 - 16#32) stkLo ⋆
-        (WordsAt sp16 stkHi ⋆ (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆ R))))
-    rw [h1, h2, h3, h4, h5] at hmemX1
-    exact memHasWords_of_sep hmemX1 (by rw [hx2L]; decide)
+        (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))))) :=
+    sep_rw (by ac_rfl) hmem
+  have hx2Has : MemHasWords d2.dmem (ws + 96#32) x2Ws :=
+    memHasWords_of_sep (sep_pull6 hmemX1) (by rw [hx2L]; decide)
   let Fro : Mem 32 → Prop := fun dm => F dm ∧ HasVerifyRodata dm
   have hFroX1 : FramePreserved (ws + 64#32) 8 Fro :=
     framePreserved_and hFx1 (framePreserved_rodata (by omega) (by omega))
@@ -838,40 +706,21 @@ private theorem beeu_v1_ret {d2 : MachineData 32} {sp16 ws : BitVec 32} {s retPc
     (by vreg_norm) (by vreg_norm; rw [h64eq]) (by vreg_norm; rw [h96eq])
     (by vreg_norm; exact bv32_pos8) hmemX1 hx2Has ⟨hFd, hro⟩ fun d3 hlp3 hmem3 hFro3 => ?_)
   have hsp3 : d3.regs.get .x2 = sp16 := by rw [hlp3.1]; vreg_norm; exact hsp2
-  have hmem3Re : d3.dmem =⋆ WordsAt (sp16 - 16#32) stkLo ⋆ (WordsAt sp16 stkHi ⋆
-      (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆
-        (WordsAt (ws + 64#32) x2Ws ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))))) := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x2Ws) (WordsAt (sp16 - 16#32) stkLo)
-      (WordsAt sp16 stkHi ⋆ (WordsAt ws uWs ⋆
-        (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))))
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x2Ws) (WordsAt sp16 stkHi)
-      (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R)))
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x2Ws) (WordsAt ws uWs)
-      (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))
-    have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x2Ws) (WordsAt (ws + 32#32) vWs)
-      (WordsAt (ws + 96#32) x2Ws ⋆ R)
-    rw [h1, h2, h3, h4] at hmem3
-    exact hmem3
-  have hstkHas3 : MemHasWords d3.dmem sp16 stkHi := by
-    have h := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo) (WordsAt sp16 stkHi)
-      (WordsAt ws uWs ⋆ (WordsAt (ws + 32#32) vWs ⋆
-        (WordsAt (ws + 64#32) x2Ws ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))))
-    exact memHasWords_of_sep (h ▸ hmem3Re) (by rw [hhiL]; decide)
+  have hstkHas3 : MemHasWords d3.dmem sp16 stkHi :=
+    memHasWords_of_sep (sep_pull3 hmem3) (by rw [hhiL]; decide)
   refine verifyStep_lw (pc := 0x758) (sz := 2) (rd := .x1) (rs1 := .x2) (off := 0)
     (v := BitVec.ofNat 32 retPc) (by decide)
     (by rw [hsp3, bv32_add_zero_i64, ← hRa]
         simpa using memHasWords_idx hstkHas3 (by rw [hhiL]; decide) (i := 0) (by omega))
     (by rw [hsp3, bv32_add_zero_i64]; exact isAligned_w32_of_mod hspAl) ?_
-  refine verifyStep_alu (pc := 0x75a) (sz := 2) (op := .ADDI .x2 .x2 (.int64 16))
-    (by decide) rfl ?_
-  refine verifyStep_jalr0 (pc := 0x75c) (sz := 2) (rd := .x0) (rs1 := .x1) (retPc := retPc)
-    (by decide) (by vreg_norm) hretEven hretLt ?_
+  valu 0x75a, 2, .ADDI .x2 .x2 (.int64 16)
+  vret 0x75c, retPc, hretEven, hretLt
   have hmul1 : (evalWords32 x2Ws * s) % n256 = 1 := by
     rw [hinv2, hv1, Nat.mod_eq_of_lt n256_gt_one]
   exact .done _ (hpost _ stkLo stkHi uWs vWs x2Ws x2Ws hloL hhiL huL hvL hx2L hx2L
     (eq_ordInvChain_of_mul_one hs1 hsn hx2Lt hmul1)
     (by vreg_norm; rw [hsp3, show (16 : Int64).toBitVec.setWidth 32 = 16#32 by decide])
-    hmem3Re hFro3.2 hFro3.1)
+    (sep_rw (by ac_rfl) hmem3) hFro3.2 hFro3.1)
 
 private theorem beeu_inv_n_loop {sp16 ws : BitVec 32} {s retPc : Nat}
     {R F : Mem 32 → Prop} {post : MachineState 32 → Prop}
@@ -943,15 +792,12 @@ private theorem beeu_inv_n_loop {sp16 ws : BitVec 32} {s retPc : Nat}
     (by rw [hsp, bv32_pos4, ← hWs]
         exact memHasWords_idx hstkHas (by rw [hhiL]; decide) (i := 1) (by omega))
     (by rw [hsp, bv32_pos4]; exact aligned_base_idx (k := 1) hspAl (by omega)) ?_
-  refine verifyStep_jal (pc := 0x6e0) (sz := 2) (tgt := 0x532) (rd := .x1) (off := -430)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  vjal 0x6e0, 2, 0x532, .x1, -430
   refine eventually_verifyStep_join (is_one8_spec (retPc :=
     0x6e2) huL (by decide) (by decide) hwsAl (by omega)
     (by vreg_norm) (by vreg_norm) huHas fun d1 hd1m hlp1 ha0_1 => ?_)
   have hsp1 : d1.regs.get .x2 = sp16 := by rw [hlp1.1]; vreg_norm; exact hsp
-  refine verifyStep_bne (pc := 0x6e2) (sz := 2) (tgt := 0x758) (rs1 := .x10) (rs2 := .x0) (off :=
-    118)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  vbne 0x6e2, 2, 0x758, .x10, .x0, 118
   rw [ha0_1, RegFile.get_x0]
   by_cases hu1 : evalWords32 uWs = 1
   · simp only [hu1, ↓reduceIte]
@@ -960,10 +806,8 @@ private theorem beeu_inv_n_loop {sp16 ws : BitVec 32} {s retPc : Nat}
       (by rw [hd1m, hsp1, bv32_add_zero_i64, ← hRa]
           simpa using memHasWords_idx hstkHas (by rw [hhiL]; decide) (i := 0) (by omega))
       (by rw [hsp1, bv32_add_zero_i64]; exact isAligned_w32_of_mod hspAl) ?_
-    refine verifyStep_alu (pc := 0x75a) (sz := 2) (op :=
-      .ADDI .x2 .x2 (.int64 16)) (by decide) rfl ?_
-    refine verifyStep_jalr0 (pc := 0x75c) (sz := 2) (rd := .x0) (rs1 := .x1) (retPc := retPc)
-      (by decide) (by vreg_norm) hretEven hretLt ?_
+    valu 0x75a, 2, .ADDI .x2 .x2 (.int64 16)
+    vret 0x75c, retPc, hretEven, hretLt
     have hmul1 : (evalWords32 x1Ws * s) % n256 = 1 := by
       rw [hinv1, hu1, Nat.mod_eq_of_lt n256_gt_one]
     exact .done _ (hpost _ stkLo stkHi uWs vWs x1Ws x2Ws hloL hhiL huL hvL hx1L hx2L
@@ -976,18 +820,14 @@ private theorem beeu_inv_n_loop {sp16 ws : BitVec 32} {s retPc : Nat}
       (by rw [hd1m, hsp1, bv32_pos4, ← hWs]
           exact memHasWords_idx hstkHas (by rw [hhiL]; decide) (i := 1) (by omega))
       (by rw [hsp1, bv32_pos4]; exact aligned_base_idx (k := 1) hspAl (by omega)) ?_
-    refine verifyStep_alu (pc := 0x6e6) (sz := 4) (op := .ADDI .x10 .x10 (.int64 32))
-      (by decide) rfl ?_
-    refine verifyStep_jal (pc := 0x6ea) (sz := 2) (tgt := 0x532) (rd := .x1) (off := -440)
-      (by decide) (by decide) (by decide) (by decide) ?_
+    valu 0x6e6, 4, .ADDI .x10 .x10 (.int64 32)
+    vjal 0x6ea, 2, 0x532, .x1, -440
     refine eventually_verifyStep_join (is_one8_spec (retPc := 0x6ec) hvL (by decide) (by decide)
       (by omega) (by omega) (by vreg_norm) (by vreg_norm; rw [h32eq])
       (hd1m.symm ▸ hvHas) fun d2 hd2m hlp2 ha0_2 => ?_)
     have hsp2 : d2.regs.get .x2 = sp16 := by rw [hlp2.1]; vreg_norm; exact hsp1
     have hd2m' : d2.dmem = d.dmem := hd2m.trans hd1m
-    refine verifyStep_bne (pc := 0x6ec) (sz := 2) (tgt := 0x74a) (rs1 := .x10) (rs2 := .x0) (off :=
-      94)
-      (by decide) (by decide) (by decide) (by decide) ?_
+    vbne 0x6ec, 2, 0x74a, .x10, .x0, 94
     rw [ha0_2, RegFile.get_x0]
     by_cases hv1 : evalWords32 vWs = 1
     · simp only [hv1, ↓reduceIte]
@@ -1000,127 +840,59 @@ private theorem beeu_inv_n_loop {sp16 ws : BitVec 32} {s retPc : Nat}
         (by rw [hd2m', hsp2, bv32_pos4, ← hWs]
             exact memHasWords_idx hstkHas (by rw [hhiL]; decide) (i := 1) (by omega))
         (by rw [hsp2, bv32_pos4]; exact aligned_base_idx (k := 1) hspAl (by omega)) ?_
-      refine verifyStep_alu (pc := 0x6f0) (sz := 4) (op := .ADDI .x11 .x10 (.int64 64))
-        (by decide) rfl ?_
-      refine verifyStep_jal (pc := 0x6f4) (sz := 2) (tgt := 0x678) (rd := .x1) (off := -124)
-        (by decide) (by decide) (by decide) (by decide) ?_
+      valu 0x6f0, 4, .ADDI .x11 .x10 (.int64 64)
+      vjal 0x6f4, 2, 0x678, .x1, -124
       have hmemH1 : d.dmem =⋆ WordsAt (sp16 - 16#32) stkLo ⋆
           (WordsAt ws uWs ⋆ (WordsAt (ws + 64#32) x1Ws ⋆
             (WordsAt sp16 stkHi ⋆ (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆
-              R))))) := by
-        have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) vWs) (WordsAt (ws + 64#32) x1Ws)
-          (WordsAt (ws + 96#32) x2Ws ⋆ R)
-        have h2 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi) (WordsAt ws uWs)
-          (WordsAt (ws + 64#32) x1Ws ⋆ (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R)))
-        have h3 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi) (WordsAt (ws + 64#32) x1Ws)
-          (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))
-        rw [h1, h2, h3] at hmem
-        exact hmem
+              R))))) :=
+        sep_rw (by ac_rfl) hmem
       refine eventually_verifyStep_join (halve_pair_spec (sp := sp16) (uPtr := ws)
         (xPtr := ws + 64#32) (s := s) (retPc := 0x6f6) huL hx1L hloL (by decide) (by decide)
         huPos hx1Lt hinv1 hspGe hspAl hwsAl (by omega) ⟨hwsRo.1, by omega⟩ ⟨by omega, by omega⟩
         ⟨hspLoRo.1, by omega⟩ hFu hFx1 hFspLo (by vreg_norm) (by vreg_norm; exact hsp2)
-        (by vreg_norm) (by vreg_norm; rw [h64eq]) (hd2m'.symm ▸ hmemH1) (hd2m'.symm ▸ hro)
+        (by vreg_norm) (by vreg_norm; rw [h64eq])
+        (hd2m'.symm ▸ hmemH1) (hd2m'.symm ▸ hro)
         (hd2m'.symm ▸ hFd) fun d3 stkLo1 u1 x1_1 ku hlo1L hu1L hx1_1L huEq hu1Pos _ hx1_1Lt
           hinv1' hsp3 hmemH1' hro3 hF3 => ?_)
-      have hstkHas3 : MemHasWords d3.dmem sp16 stkHi := by
-        have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1_1) (WordsAt sp16 stkHi)
-          (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R))
-        have h2 := Std.ExtHashMap.sep_comm_l (WordsAt ws u1) (WordsAt sp16 stkHi)
-          (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆ R)))
-        have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo1) (WordsAt sp16 stkHi)
-          (WordsAt ws u1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws +
-            96#32) x2Ws ⋆ R))))
-        rw [h1, h2, h3] at hmemH1'
-        exact memHasWords_of_sep hmemH1' (by rw [hhiL]; decide)
+      have hstkHas3 : MemHasWords d3.dmem sp16 stkHi :=
+        memHasWords_of_sep (sep_pull4 hmemH1') (by rw [hhiL]; decide)
       refine verifyStep_lw (pc := 0x6f6) (sz := 2) (rd := .x10) (rs1 := .x2) (off := 4) (v := ws)
         (by decide)
         (by rw [hsp3, bv32_pos4, ← hWs]
             exact memHasWords_idx hstkHas3 (by rw [hhiL]; decide) (i := 1) (by omega))
         (by rw [hsp3, bv32_pos4]; exact aligned_base_idx (k := 1) hspAl (by omega)) ?_
-      refine verifyStep_aluRun (pc := 0x6f8) (n := 2) (pcEnd := 0x700)
-        (ops := [(0x6f8, .ADDI .x11 .x10 (.int64 96)), (0x6fc, .ADDI .x10 .x10 (.int64 32))])
-        (by decide) ?_
-      refine verifyStep_jal (pc := 0x700) (sz := 2) (tgt := 0x678) (rd := .x1) (off := -136)
-        (by decide) (by decide) (by decide) (by decide) ?_
+      valurun 0x6f8, 2, 0x700,
+        [(0x6f8, .ADDI .x11 .x10 (.int64 96)), (0x6fc, .ADDI .x10 .x10 (.int64 32))]
+      vjal 0x700, 2, 0x678, .x1, -136
       have hmemH2 : d3.dmem =⋆ WordsAt (sp16 - 16#32) stkLo1 ⋆
           (WordsAt (ws + 32#32) vWs ⋆ (WordsAt (ws + 96#32) x2Ws ⋆
-            (WordsAt sp16 stkHi ⋆ (WordsAt ws u1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ R))))) := by
-        have h1 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi) (WordsAt (ws + 32#32) vWs)
-          (WordsAt (ws + 96#32) x2Ws ⋆ R)
-        have h2 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi) (WordsAt (ws + 96#32) x2Ws) R
-        have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1_1) (WordsAt (ws + 32#32) vWs)
-          (WordsAt (ws + 96#32) x2Ws ⋆ (WordsAt sp16 stkHi ⋆ R))
-        have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1_1) (WordsAt (ws + 96#32) x2Ws)
-          (WordsAt sp16 stkHi ⋆ R)
-        have h5 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1_1) (WordsAt sp16 stkHi) R
-        have h6 := Std.ExtHashMap.sep_comm_l (WordsAt ws u1) (WordsAt (ws + 32#32) vWs)
-          (WordsAt (ws + 96#32) x2Ws ⋆ (WordsAt sp16 stkHi ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ R)))
-        have h7 := Std.ExtHashMap.sep_comm_l (WordsAt ws u1) (WordsAt (ws + 96#32) x2Ws)
-          (WordsAt sp16 stkHi ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ R))
-        have h8 := Std.ExtHashMap.sep_comm_l (WordsAt ws u1) (WordsAt sp16 stkHi)
-          (WordsAt (ws + 64#32) x1_1 ⋆ R)
-        rw [h1, h2, h3, h4, h5, h6, h7, h8] at hmemH1'
-        exact hmemH1'
+            (WordsAt sp16 stkHi ⋆ (WordsAt ws u1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ R))))) :=
+        sep_rw (by ac_rfl) hmemH1'
       refine eventually_verifyStep_join (halve_pair_spec (sp := sp16) (uPtr := ws + 32#32)
         (xPtr := ws + 96#32) (s := s) (retPc := 0x702) hvL hx2L hlo1L (by decide) (by decide)
         hvPos hx2Lt hinv2 hspGe hspAl (by omega) (by omega) ⟨by omega, by omega⟩ ⟨by omega,
           by omega⟩
         ⟨hspLoRo.1, by omega⟩ hFv hFx2 hFspLo (by vreg_norm) (by vreg_norm; exact hsp3)
-        (by vreg_norm; rw [h32eq]) (by vreg_norm; rw [h96eq]) hmemH2 hro3 hF3
+        (by vreg_norm; rw [h32eq]) (by vreg_norm; rw [h96eq])
+        hmemH2 hro3 hF3
         fun d4 stkLo2 v1 x2_1 kv hlo2L hv1L hx2_1L hvEq hv1Pos _ hx2_1Lt hinv2' hsp4 hmemH2' hro4
           hF4 => ?_)
-      have hmem4Base : d4.dmem =⋆ WordsAt (sp16 - 16#32) stkLo2 ⋆ (WordsAt sp16 stkHi ⋆
-          (WordsAt ws u1 ⋆ (WordsAt (ws + 32#32) v1 ⋆
-            (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆ R))))) := by
-        have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 96#32) x2_1) (WordsAt sp16 stkHi)
-          (WordsAt ws u1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ R))
-        have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) v1) (WordsAt sp16 stkHi)
-          (WordsAt (ws + 96#32) x2_1 ⋆ (WordsAt ws u1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ R)))
-        have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 96#32) x2_1) (WordsAt ws u1)
-          (WordsAt (ws + 64#32) x1_1 ⋆ R)
-        have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) v1) (WordsAt ws u1)
-          (WordsAt (ws + 96#32) x2_1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ R))
-        have h5 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 96#32) x2_1) (WordsAt (ws +
-          64#32) x1_1) R
-        rw [h1, h2, h3, h4, h5] at hmemH2'
-        exact hmemH2'
-      have hstkHas4 : MemHasWords d4.dmem sp16 stkHi := by
-        have h := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt sp16 stkHi)
-          (WordsAt ws u1 ⋆ (WordsAt (ws + 32#32) v1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws +
-            96#32) x2_1 ⋆ R))))
-        exact memHasWords_of_sep (h ▸ hmem4Base) (by rw [hhiL]; decide)
-      have hu1Has : MemHasWords d4.dmem ws u1 := by
-        have h1 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi) (WordsAt ws u1)
-          (WordsAt (ws + 32#32) v1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆ R)))
-        have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt ws u1)
-          (WordsAt sp16 stkHi ⋆ (WordsAt (ws + 32#32) v1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆
-            (WordsAt (ws + 96#32) x2_1 ⋆ R))))
-        rw [h1, h2] at hmem4Base
-        exact memHasWords_of_sep hmem4Base (by rw [hu1L]; decide)
-      have hv1Has : MemHasWords d4.dmem (ws + 32#32) v1 := by
-        have h1 := Std.ExtHashMap.sep_comm_l (WordsAt ws u1) (WordsAt (ws + 32#32) v1)
-          (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆ R))
-        have h2 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi) (WordsAt (ws + 32#32) v1)
-          (WordsAt ws u1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆ R)))
-        have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt (ws +
-          32#32) v1)
-          (WordsAt sp16 stkHi ⋆ (WordsAt ws u1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws +
-            96#32) x2_1 ⋆ R))))
-        rw [h1, h2, h3] at hmem4Base
-        exact memHasWords_of_sep hmem4Base (by rw [hv1L]; decide)
+      have hstkHas4 : MemHasWords d4.dmem sp16 stkHi :=
+        memHasWords_of_sep (sep_pull4 hmemH2') (by rw [hhiL]; decide)
+      have hu1Has : MemHasWords d4.dmem ws u1 :=
+        memHasWords_of_sep (sep_pull5 hmemH2') (by rw [hu1L]; decide)
+      have hv1Has : MemHasWords d4.dmem (ws + 32#32) v1 :=
+        memHasWords_of_sep (sep_pull2 hmemH2') (by rw [hv1L]; decide)
       refine verifyStep_lw (pc := 0x702) (sz := 2) (rd := .x10) (rs1 := .x2) (off := 4) (v := ws)
         (by decide)
         (by rw [hsp4, bv32_pos4, ← hWs]
             exact memHasWords_idx hstkHas4 (by rw [hhiL]; decide) (i := 1) (by omega))
         (by rw [hsp4, bv32_pos4]; exact aligned_base_idx (k := 1) hspAl (by omega)) ?_
-      refine verifyStep_alu (pc := 0x704) (sz := 4) (op := .ADDI .x11 .x10 (.int64 32))
-        (by decide) rfl ?_
-      refine verifyStep_jal (pc := 0x708) (sz := 2) (tgt := 0x564) (rd := .x1) (off := -420)
-        (by decide) (by decide) (by decide) (by decide) ?_
-      refine eventually_verifyStep_join (lt8_spec (retPc :=
-        0x70a) hu1L hv1L (by decide) (by decide) hwsAl
-        (by omega) (by omega) (by omega) (by vreg_norm) (by vreg_norm)
+      valu 0x704, 4, .ADDI .x11 .x10 (.int64 32)
+      vjal 0x708, 2, 0x564, .x1, -420
+      refine eventually_verifyStep_join (lt8_spec (retPc := 0x70a) hu1L hv1L (by decide)
+        (by decide) hwsAl (by omega) (by omega) (by omega) (by vreg_norm) (by vreg_norm)
         (by vreg_norm; rw [h32eq]) hu1Has hv1Has fun d5 hd5m hlp5 ha0_5 => ?_)
       have hsp5 : d5.regs.get .x2 = sp16 := by rw [hlp5.1]; vreg_norm; exact hsp4
       refine verifyStep_lw (pc := 0x70a) (sz := 2) (rd := .x13) (rs1 := .x2) (off := 4) (v := ws)
@@ -1128,9 +900,7 @@ private theorem beeu_inv_n_loop {sp16 ws : BitVec 32} {s retPc : Nat}
         (by rw [hd5m, hsp5, bv32_pos4, ← hWs]
             exact memHasWords_idx hstkHas4 (by rw [hhiL]; decide) (i := 1) (by omega))
         (by rw [hsp5, bv32_pos4]; exact aligned_base_idx (k := 1) hspAl (by omega)) ?_
-      refine verifyStep_beq (pc := 0x70c) (sz := 2) (tgt := 0x716) (rs1 := .x10) (rs2 :=
-        .x0) (off := 10)
-        (by decide) (by decide) (by decide) (by decide) ?_
+      vbeq 0x70c, 2, 0x716, .x10, .x0, 10
       vreg_norm
       rw [ha0_5]
       have hgcd1 : Nat.gcd (evalWords32 u1) (evalWords32 v1) = 1 := by
@@ -1138,49 +908,22 @@ private theorem beeu_inv_n_loop {sp16 ws : BitVec 32} {s retPc : Nat}
         rw [Nat.gcd_comm] at hg1 ⊢
         exact gcd_div_pow2 hg1 hvEq
       have hu1Le : evalWords32 u1 ≤ evalWords32 uWs := by
-        have h1 : 1 ≤ 2 ^ ku := Nat.one_le_two_pow
-        have := Nat.mul_le_mul_right (evalWords32 u1) h1
+        have := Nat.mul_le_mul_right (evalWords32 u1) (Nat.one_le_two_pow (n := ku))
         omega
       have hv1Le : evalWords32 v1 ≤ evalWords32 vWs := by
-        have h1 : 1 ≤ 2 ^ kv := Nat.one_le_two_pow
-        have := Nat.mul_le_mul_right (evalWords32 v1) h1
+        have := Nat.mul_le_mul_right (evalWords32 v1) (Nat.one_le_two_pow (n := kv))
         omega
       have hneq : evalWords32 u1 ≠ evalWords32 v1 :=
         beeu_neq_after_halve hgcd hu1 hv1 huEq hvEq
       by_cases hltUV : evalWords32 u1 < evalWords32 v1
       · simp only [hltUV, ↓reduceIte, show (1#32 : BitVec 32) ≠ 0#32 by decide]
-        refine verifyStep_aluRun (pc := 0x70e) (n := 2) (pcEnd := 0x714)
-          (ops := [(0x70e, .ADDI .x10 .x13 (.int64 32)), (0x712,
-            .ADD .x12 .x0 .x13)]) (by decide) ?_
-        refine verifyStep_jal (pc := 0x714) (sz := 2) (tgt := 0x71c) (rd := .x0) (off := 8)
-          (by decide) (by decide) (by decide) (by decide) ?_
+        valurun 0x70e, 2, 0x714, [(0x70e, .ADDI .x10 .x13 (.int64 32)), (0x712, .ADD .x12 .x0 .x13)]
+        vjal 0x714, 2, 0x71c, .x0, 8
         have hmemV : d4.dmem =⋆ WordsAt sp16 stkHi ⋆
             (WordsAt (ws + 32#32) v1 ⋆ (WordsAt ws u1 ⋆
               (WordsAt (ws + 32#32 + 64#32) x2_1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆
-                (WordsAt (sp16 - 16#32) stkLo2 ⋆ R))))) := by
-          rw [hws32_64]
-          have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt sp16 stkHi)
-            (WordsAt ws u1 ⋆ (WordsAt (ws + 32#32) v1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws +
-              96#32) x2_1 ⋆ R))))
-          have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt ws u1)
-            (WordsAt (ws + 32#32) v1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆
-              R)))
-          have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt (ws +
-            32#32) v1)
-            (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆ R))
-          have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt (ws +
-            64#32) x1_1)
-            (WordsAt (ws + 96#32) x2_1 ⋆ R)
-          have h5 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt (ws +
-            96#32) x2_1) R
-          have h6 := Std.ExtHashMap.sep_comm_l (WordsAt ws u1) (WordsAt (ws + 32#32) v1)
-            (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆ (WordsAt (sp16 -
-              16#32) stkLo2 ⋆ R)))
-          have h7 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1_1) (WordsAt (ws +
-            96#32) x2_1)
-            (WordsAt (sp16 - 16#32) stkLo2 ⋆ R)
-          rw [h1, h2, h3, h4, h5, h6, h7] at hmem4Base
-          exact hmem4Base
+                (WordsAt (sp16 - 16#32) stkLo2 ⋆ R))))) :=
+          sep_rw (by rw [hws32_64]; ac_rfl) hmemH2'
         refine beeu_sub_tail (sp16 := sp16) (hiPtr := ws + 32#32) (loPtr := ws) (s := s)
           hhiL hv1L hu1L hx2_1L hx1_1L hspAl (by omega) (by omega) hwsAl
           ⟨by omega, by omega⟩ ⟨hwsRo.1, by omega⟩ ⟨by rw [hws32_64]; omega,
@@ -1188,103 +931,43 @@ private theorem beeu_inv_n_loop {sp16 ws : BitVec 32} {s retPc : Nat}
           ⟨by omega, by omega⟩ ⟨by omega, by omega⟩ (Or.inr (by omega))
           (Or.inr (by rw [hws32_64]; omega)) hltUV hx2_1Lt hx1_1Lt hinv2' hinv1'
           hFspHi hFv (hws32_64.symm ▸ hFx2) (by vreg_norm; exact hsp5)
-          (by vreg_norm; rw [h32eq]) (by vreg_norm) (hd5m.symm ▸ hmemV) (hd5m.symm ▸ hro4)
+          (by vreg_norm; rw [h32eq]) (by vreg_norm)
+          (hd5m.symm ▸ hmemV) (hd5m.symm ▸ hro4)
           (hd5m.symm ▸ hF4) ?_
         intro d6 stkHi' v2 x2_2 hhi'L hv2L hx2_2L hRa' hWs' hv2Eq hx2_2Lt hinv2'' hsp6 hmem6 hro6
           hF6
-        rw [hws32_64] at hmem6
-        have hmem6Re : d6.dmem =⋆ WordsAt (sp16 - 16#32) stkLo2 ⋆ (WordsAt sp16 stkHi' ⋆
-            (WordsAt ws u1 ⋆ (WordsAt (ws + 32#32) v2 ⋆
-              (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_2 ⋆ R))))) := by
-          have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 96#32) x2_2) (WordsAt (ws +
-            64#32) x1_1)
-            (WordsAt (sp16 - 16#32) stkLo2 ⋆ R)
-          have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) v2) (WordsAt ws u1)
-            (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_2 ⋆ (WordsAt (sp16 -
-              16#32) stkLo2 ⋆ R)))
-          have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 96#32) x2_2) (WordsAt (sp16 -
-            16#32) stkLo2) R
-          have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1_1) (WordsAt (sp16 -
-            16#32) stkLo2)
-            (WordsAt (ws + 96#32) x2_2 ⋆ R)
-          have h5 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) v2) (WordsAt (sp16 -
-            16#32) stkLo2)
-            (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_2 ⋆ R))
-          have h6 := Std.ExtHashMap.sep_comm_l (WordsAt ws u1) (WordsAt (sp16 - 16#32) stkLo2)
-            (WordsAt (ws + 32#32) v2 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_2 ⋆
-              R)))
-          have h7 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi') (WordsAt (sp16 - 16#32) stkLo2)
-            (WordsAt ws u1 ⋆ (WordsAt (ws + 32#32) v2 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws +
-              96#32) x2_2 ⋆ R))))
-          rw [h1, h2, h3, h4, h5, h6, h7] at hmem6
-          exact hmem6
         have hgcd2 : Nat.gcd (evalWords32 u1) (evalWords32 v2) = 1 := by
           rw [hv2Eq, Nat.gcd_comm, gcd_sub_of_lt hltUV, Nat.gcd_comm]
           exact hgcd1
         exact ih (evalWords32 u1 + evalWords32 v2) (by omega) d6 stkLo2 stkHi' u1 v2 x1_1 x2_2
           rfl hlo2L hhi'L hu1L hv2L hx1_1L hx2_2L (hRa'.trans hRa) (hWs'.trans hWs)
-          hu1Pos (by omega) hgcd2 hx1_1Lt hx2_2Lt hinv1' hinv2'' hsp6 hmem6Re hro6 hF6 hpost
+          hu1Pos (by omega) hgcd2 hx1_1Lt hx2_2Lt hinv1' hinv2'' hsp6
+          (sep_rw (by rw [hws32_64]; ac_rfl) hmem6) hro6 hF6 hpost
       · simp only [hltUV, ↓reduceIte]
         have hltVU : evalWords32 v1 < evalWords32 u1 := by omega
-        refine verifyStep_aluRun (pc := 0x716) (n := 2) (pcEnd := 0x71c)
-          (ops := [(0x716, .ADD .x10 .x0 .x13), (0x718,
-            .ADDI .x12 .x13 (.int64 32))]) (by decide) ?_
+        valurun 0x716, 2, 0x71c, [(0x716, .ADD .x10 .x0 .x13), (0x718, .ADDI .x12 .x13 (.int64 32))]
         have hmemU : d4.dmem =⋆ WordsAt sp16 stkHi ⋆
             (WordsAt ws u1 ⋆ (WordsAt (ws + 32#32) v1 ⋆
               (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 32#32 + 64#32) x2_1 ⋆
-                (WordsAt (sp16 - 16#32) stkLo2 ⋆ R))))) := by
-          rw [hws32_64]
-          have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt sp16 stkHi)
-            (WordsAt ws u1 ⋆ (WordsAt (ws + 32#32) v1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws +
-              96#32) x2_1 ⋆ R))))
-          have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt ws u1)
-            (WordsAt (ws + 32#32) v1 ⋆ (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆
-              R)))
-          have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt (ws +
-            32#32) v1)
-            (WordsAt (ws + 64#32) x1_1 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆ R))
-          have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt (ws +
-            64#32) x1_1)
-            (WordsAt (ws + 96#32) x2_1 ⋆ R)
-          have h5 := Std.ExtHashMap.sep_comm_l (WordsAt (sp16 - 16#32) stkLo2) (WordsAt (ws +
-            96#32) x2_1) R
-          rw [h1, h2, h3, h4, h5] at hmem4Base
-          exact hmem4Base
+                (WordsAt (sp16 - 16#32) stkLo2 ⋆ R))))) :=
+          sep_rw (by rw [hws32_64]; ac_rfl) hmemH2'
         refine beeu_sub_tail (sp16 := sp16) (hiPtr := ws) (loPtr := ws + 32#32) (s := s)
           hhiL hu1L hv1L hx1_1L hx2_1L hspAl (by omega) hwsAl (by omega)
           ⟨hwsRo.1, by omega⟩ ⟨by omega, by omega⟩ ⟨by omega, by omega⟩
           ⟨by rw [hws32_64]; omega, by rw [hws32_64]; omega⟩ ⟨by omega, by omega⟩
           (Or.inl (by omega)) (Or.inl (by rw [hws32_64]; omega)) hltVU hx1_1Lt hx2_1Lt hinv1' hinv2'
           hFspHi hFu hFx1 (by vreg_norm; exact hsp5) (by vreg_norm) (by vreg_norm; rw [h32eq])
-          (hd5m.symm ▸ hmemU) (hd5m.symm ▸ hro4) (hd5m.symm ▸ hF4) ?_
+          (hd5m.symm ▸ hmemU) (hd5m.symm ▸ hro4)
+          (hd5m.symm ▸ hF4) ?_
         intro d6 stkHi' u2 x1_2 hhi'L hu2L hx1_2L hRa' hWs' hu2Eq hx1_2Lt hinv1'' hsp6 hmem6 hro6
           hF6
-        rw [hws32_64] at hmem6
-        have hmem6Re : d6.dmem =⋆ WordsAt (sp16 - 16#32) stkLo2 ⋆ (WordsAt sp16 stkHi' ⋆
-            (WordsAt ws u2 ⋆ (WordsAt (ws + 32#32) v1 ⋆
-              (WordsAt (ws + 64#32) x1_2 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆ R))))) := by
-          have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 96#32) x2_1) (WordsAt (sp16 -
-            16#32) stkLo2) R
-          have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1_2) (WordsAt (sp16 -
-            16#32) stkLo2)
-            (WordsAt (ws + 96#32) x2_1 ⋆ R)
-          have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) v1) (WordsAt (sp16 -
-            16#32) stkLo2)
-            (WordsAt (ws + 64#32) x1_2 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆ R))
-          have h4 := Std.ExtHashMap.sep_comm_l (WordsAt ws u2) (WordsAt (sp16 - 16#32) stkLo2)
-            (WordsAt (ws + 32#32) v1 ⋆ (WordsAt (ws + 64#32) x1_2 ⋆ (WordsAt (ws + 96#32) x2_1 ⋆
-              R)))
-          have h5 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi') (WordsAt (sp16 - 16#32) stkLo2)
-            (WordsAt ws u2 ⋆ (WordsAt (ws + 32#32) v1 ⋆ (WordsAt (ws + 64#32) x1_2 ⋆ (WordsAt (ws +
-              96#32) x2_1 ⋆ R))))
-          rw [h1, h2, h3, h4, h5] at hmem6
-          exact hmem6
         have hgcd2 : Nat.gcd (evalWords32 u2) (evalWords32 v1) = 1 := by
           rw [hu2Eq, gcd_sub_of_lt hltVU]
           exact hgcd1
         exact ih (evalWords32 u2 + evalWords32 v1) (by omega) d6 stkLo2 stkHi' u2 v1 x1_2 x2_1
           rfl hlo2L hhi'L hu2L hv1L hx1_2L hx2_1L (hRa'.trans hRa) (hWs'.trans hWs)
-          (by omega) hv1Pos hgcd2 hx1_2Lt hx2_1Lt hinv1'' hinv2' hsp6 hmem6Re hro6 hF6 hpost
+          (by omega) hv1Pos hgcd2 hx1_2Lt hx2_1Lt hinv1'' hinv2' hsp6
+          (sep_rw (by rw [hws32_64]; ac_rfl) hmem6) hro6 hF6 hpost
 
 /-- Full specification of `beeu_inv_n` (`0x6b0`): computes `ordInvChain (evalWords32 sWs)` into
 `ws + 64` (slot 2 of the 128-byte workspace `ws`), using 32 bytes of stack `[sp - 32, sp)`. -/
@@ -1349,13 +1032,8 @@ theorem beeu_inv_n_spec {d : MachineData 32} {ws sPtr sp : BitVec 32}
       (WordsAt (sp - 32#32) (stkOld.take 4) ⋆
         (WordsAt ws (wsOld.take 8) ⋆
           (WordsAt (ws + 32#32) ((wsOld.drop 8).take 8) ⋆
-            (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R)))) := by
-    rw [Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_assoc] at hmem
-    have h := Std.ExtHashMap.sep_comm_l (WordsAt (sp - 32#32) (stkOld.take 4))
-      (WordsAt sp16 (stkOld.drop 4))
-      (WordsAt ws (wsOld.take 8) ⋆ (WordsAt (ws + 32#32) ((wsOld.drop 8).take 8) ⋆
-        (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R)))
-    exact h ▸ hmem
+            (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R)))) :=
+    sep_rw (by ac_rfl) hmem
   let Fro : Mem 32 → Prop := fun dm => F dm ∧ HasVerifyRodata dm
   have hFroSpHi : FramePreserved sp16 4 (fun dm => Fro dm ∧ MemHasWords dm sPtr sWs) :=
     framePreserved_and
@@ -1376,9 +1054,8 @@ theorem beeu_inv_n_spec {d : MachineData 32} {ws sPtr sp : BitVec 32}
       simp only [BitVec.toNat_add, show (64#32 : BitVec 32).toNat = 64 by decide]; omega
     exact framePreserved_and (fun dm a v h h1 h2 => hFws dm a v h (by omega) (by omega))
       (framePreserved_rodata (by omega) (by omega))
-  refine verifyStep_aluRun (pc := 0x6b0) (n := 2) (pcEnd := 0x6b4)
-    (ops := [(0x6b0, .ADDI .x0 .x0 (.int64 0)), (0x6b2, .ADDI .x2 .x2 (.int64 (-16)))])
-    (by decide) ?_
+  valurun 0x6b0, 2, 0x6b4,
+    [(0x6b0, .ADDI .x0 .x0 (.int64 0)), (0x6b2, .ADDI .x2 .x2 (.int64 (-16)))]
   have hsp1 : (applyAluRun d.regs [(0x6b0, .ADDI .x0 .x0 (.int64 0)),
       (0x6b2, .ADDI .x2 .x2 (.int64 (-16)))]).get .x2 = sp16 := by
     vreg_norm; rw [hsp, bv32_sub16]
@@ -1394,147 +1071,66 @@ theorem beeu_inv_n_spec {d : MachineData 32} {ws sPtr sp : BitVec 32}
   intro dm2 hdm2 hmem2
   have hF2 := hdm2 ▸ framePreserved_idx' hFroSpHi hsp16Fit (by decide) hF1
   have hra1 : (applyAluRun d.regs [(0x6b0, .ADDI .x0 .x0 (.int64 0)),
-      (0x6b2, .ADDI .x2 .x2 (.int64 (-16)))]).get .x1 = BitVec.ofNat 32 retPc :=
-        by vreg_norm; exact hra
+      (0x6b2, .ADDI .x2 .x2 (.int64 (-16)))]).get .x1 = BitVec.ofNat 32 retPc := by
+    vreg_norm; exact hra
   have ha01 : (applyAluRun d.regs [(0x6b0, .ADDI .x0 .x0 (.int64 0)),
       (0x6b2, .ADDI .x2 .x2 (.int64 (-16)))]).get .x10 = ws := by vreg_norm; exact ha0
   rw [hra1, ha01] at hmem2
   let stkHi0 := ((stkOld.drop 4).set 0 (BitVec.ofNat 32 retPc)).set 1 ws
   have hstkHi0L : stkHi0.length = 4 := by simp [stkHi0, hstkLen]
-  refine verifyStep_alu (pc := 0x6b8) (sz := 2) (op := .ADDI .x12 .x0 (.int64 8)) (by decide) rfl ?_
-  refine verifyStep_jal (pc := 0x6ba) (sz := 2) (tgt := 0x504) (rd := .x1) (off := -438)
-    (by decide) (by decide) (by decide) (by decide) ?_
-  have hmemU0 : dm2 =⋆ WordsAt ws (wsOld.take 8) ⋆
-      (WordsAt (sp - 32#32) (stkOld.take 4) ⋆ (WordsAt sp16 stkHi0 ⋆
-        (WordsAt (ws + 32#32) ((wsOld.drop 8).take 8) ⋆
-          (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R)))) := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (sp -
-      32#32) (stkOld.take 4)) (WordsAt ws (wsOld.take 8))
-      (WordsAt (ws + 32#32) ((wsOld.drop 8).take 8) ⋆ (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R))
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi0) (WordsAt ws (wsOld.take 8))
-      (WordsAt (sp - 32#32) (stkOld.take 4) ⋆ (WordsAt (ws + 32#32) ((wsOld.drop 8).take 8) ⋆
-        (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R)))
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi0) (WordsAt (sp -
-      32#32) (stkOld.take 4))
-      (WordsAt (ws + 32#32) ((wsOld.drop 8).take 8) ⋆ (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R))
-    rw [h1, h2, h3] at hmem2
-    exact hmem2
-  refine eventually_verifyStep_join (copy_w_spec (n := 8) (retPc :=
-    0x6bc) (by decide) (by simp [hwsLen]) hsLen
-    (by decide) (by decide) hwsAl hsAl (by omega) hsFit hnpS_ws hFroWs0
+  valu 0x6b8, 2, .ADDI .x12 .x0 (.int64 8)
+  vjal 0x6ba, 2, 0x504, .x1, -438
+  refine eventually_verifyStep_join (copy_w_spec (n := 8) (retPc := 0x6bc) (by decide)
+    (by simp [hwsLen]) hsLen (by decide) (by decide) hwsAl hsAl (by omega) hsFit hnpS_ws hFroWs0
     (by vreg_norm) (by vreg_norm; exact ha0) (by vreg_norm; exact ha1)
-    (by vreg_norm; exact bv32_pos8) hmemU0 hF2.2 hF2.1 fun d1 hlp1 hmem3 hFro3 => ?_)
+    (by vreg_norm; exact bv32_pos8) (sep_pull3 hmem2) hF2.2 hF2.1
+    fun d1 hlp1 hmem3 hFro3 => ?_)
   have hsp_d1 : d1.regs.get .x2 = sp16 := by rw [hlp1.1]; vreg_norm; exact hsp1
-  have hstkHas1 : MemHasWords d1.dmem sp16 stkHi0 := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (sp -
-      32#32) (stkOld.take 4)) (WordsAt sp16 stkHi0)
-      (WordsAt (ws + 32#32) ((wsOld.drop 8).take 8) ⋆ (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R))
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt ws sWs) (WordsAt sp16 stkHi0)
-      (WordsAt (sp - 32#32) (stkOld.take 4) ⋆ (WordsAt (ws + 32#32) ((wsOld.drop 8).take 8) ⋆
-        (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R)))
-    rw [h1, h2] at hmem3
-    exact memHasWords_of_sep hmem3 (by rw [hstkHi0L]; decide)
+  have hstkHas1 : MemHasWords d1.dmem sp16 stkHi0 :=
+    memHasWords_of_sep (sep_pull2 hmem3) (by rw [hstkHi0L]; decide)
   have h32eq : (32 : Int64).toBitVec.setWidth 32 = 32#32 := by decide
   have h64eq : (64 : Int64).toBitVec.setWidth 32 = 64#32 := by decide
   refine verifyStep_lw (pc := 0x6bc) (sz := 2) (rd := .x10) (rs1 := .x2) (off := 4) (v := ws)
     (by decide)
     (by rw [hsp_d1, bv32_pos4]
-        have h := memHasWords_idx hstkHas1 (by rw [hstkHi0L]; decide) (i := 1) (by omega)
-        simpa [stkHi0, hstkLen] using h)
+        simpa [stkHi0, hstkLen] using memHasWords_idx hstkHas1 (by rw [hstkHi0L]; decide) (i := 1)
+          (by omega))
     (by rw [hsp_d1, bv32_pos4]; exact aligned_base_idx (k := 1) hsp16Al (by omega)) ?_
-  refine verifyStep_alu (pc := 0x6be) (sz := 4) (op :=
-    .ADDI .x10 .x10 (.int64 32)) (by decide) rfl ?_
-  refine verifyStep_la (pc := 0x6c2) (rd := .x11) (addr := 0x0c44#32) (hi := 0) (lo := 1410)
-    (by decide) (by decide) (by decide) (by decide) ?_
-  refine verifyStep_alu (pc := 0x6ca) (sz := 2) (op := .ADDI .x12 .x0 (.int64 8)) (by decide) rfl ?_
-  refine verifyStep_jal (pc := 0x6cc) (sz := 2) (tgt := 0x504) (rd := .x1) (off := -456)
-    (by decide) (by decide) (by decide) (by decide) ?_
+  valu 0x6be, 4, .ADDI .x10 .x10 (.int64 32)
+  vla 0x6c2, .x11, 0x0c44#32, 0, 1410
+  valu 0x6ca, 2, .ADDI .x12 .x0 (.int64 8)
+  vjal 0x6cc, 2, 0x504, .x1, -456
   have hws32Nat : (ws + 32#32).toNat = ws.toNat + 32 := by
     simp only [BitVec.toNat_add, show (32#32 : BitVec 32).toNat = 32 by decide]; omega
   have hws64Nat : (ws + 64#32).toNat = ws.toNat + 64 := by
     simp only [BitVec.toNat_add, show (64#32 : BitVec 32).toNat = 64 by decide]; omega
-  have hmemV0 : d1.dmem =⋆ WordsAt (ws + 32#32) ((wsOld.drop 8).take 8) ⋆
-      (WordsAt ws sWs ⋆ (WordsAt (sp - 32#32) (stkOld.take 4) ⋆
-        (WordsAt sp16 stkHi0 ⋆ (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R)))) := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi0) (WordsAt (ws +
-      32#32) ((wsOld.drop 8).take 8))
-      (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R)
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (sp - 32#32) (stkOld.take 4))
-      (WordsAt (ws + 32#32) ((wsOld.drop 8).take 8))
-      (WordsAt sp16 stkHi0 ⋆ (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R))
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt ws sWs) (WordsAt (ws +
-      32#32) ((wsOld.drop 8).take 8))
-      (WordsAt (sp - 32#32) (stkOld.take 4) ⋆ (WordsAt sp16 stkHi0 ⋆ (WordsAt (ws +
-        64#32) (wsOld.drop 16) ⋆ R)))
-    rw [h1, h2, h3] at hmem3
-    exact hmem3
   have hNP_N : NonPartialOverlap (ws + 32#32) 0x0c44#32 8 :=
     Or.inr (Or.inr (by rw [show (0x0c44#32 : BitVec 32).toNat = 0xc44 by decide]; omega))
   refine eventually_verifyStep_join (copy_w_spec (n := 8) (retPc := 0x6ce) (srcWs := constNWords)
     (by decide) (by simp [hwsLen]) (by decide)
     (by decide) (by decide) (by omega) (by decide) (by omega) (by decide) hNP_N hFroWs1
     (by vreg_norm) (by vreg_norm; rw [h32eq]) (by vreg_norm) (by vreg_norm; exact bv32_pos8)
-    hmemV0 (hasVerifyRodata_constN hFro3.2) hFro3 fun d2 hlp2 hmem4 hFro4 => ?_)
+    (sep_pull4 hmem3) (hasVerifyRodata_constN hFro3.2) hFro3
+    fun d2 hlp2 hmem4 hFro4 => ?_)
   have hsp_d2 : d2.regs.get .x2 = sp16 := by rw [hlp2.1]; vreg_norm; exact hsp_d1
-  have hstkHas2 : MemHasWords d2.dmem sp16 stkHi0 := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (sp -
-      32#32) (stkOld.take 4)) (WordsAt sp16 stkHi0)
-      (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R)
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt ws sWs) (WordsAt sp16 stkHi0)
-      (WordsAt (sp - 32#32) (stkOld.take 4) ⋆ (WordsAt (ws + 64#32) (wsOld.drop 16) ⋆ R))
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) constNWords) (WordsAt sp16 stkHi0)
-      (WordsAt ws sWs ⋆ (WordsAt (sp - 32#32) (stkOld.take 4) ⋆ (WordsAt (ws +
-        64#32) (wsOld.drop 16) ⋆ R)))
-    rw [h1, h2, h3] at hmem4
-    exact memHasWords_of_sep hmem4 (by rw [hstkHi0L]; decide)
+  have hstkHas2 : MemHasWords d2.dmem sp16 stkHi0 :=
+    memHasWords_of_sep (sep_pull3 hmem4) (by rw [hstkHi0L]; decide)
   refine verifyStep_lw (pc := 0x6ce) (sz := 2) (rd := .x10) (rs1 := .x2) (off := 4) (v := ws)
     (by decide)
     (by rw [hsp_d2, bv32_pos4]
-        have h := memHasWords_idx hstkHas2 (by rw [hstkHi0L]; decide) (i := 1) (by omega)
-        simpa [stkHi0, hstkLen] using h)
+        simpa [stkHi0, hstkLen] using memHasWords_idx hstkHas2 (by rw [hstkHi0L]; decide) (i := 1)
+          (by omega))
     (by rw [hsp_d2, bv32_pos4]; exact aligned_base_idx (k := 1) hsp16Al (by omega)) ?_
-  refine verifyStep_aluRun (pc := 0x6d0) (n := 2) (pcEnd := 0x6d6)
-    (ops := [(0x6d0, .ADDI .x10 .x10 (.int64 64)), (0x6d4, .ADDI .x11 .x0 (.int64 16))])
-    (by decide) ?_
-  refine verifyStep_jal (pc := 0x6d6) (sz := 2) (tgt := 0x512) (rd := .x1) (off := -452)
-    (by decide) (by decide) (by decide) (by decide) ?_
-  have hmemX0 : d2.dmem =⋆ WordsAt (ws + 64#32) (wsOld.drop 16) ⋆
-      (WordsAt (sp - 32#32) (stkOld.take 4) ⋆ (WordsAt sp16 stkHi0 ⋆
-        (WordsAt ws sWs ⋆ (WordsAt (ws + 32#32) constNWords ⋆ R)))) := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt sp16 stkHi0) (WordsAt (ws +
-      64#32) (wsOld.drop 16)) R
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (sp - 32#32) (stkOld.take 4))
-      (WordsAt (ws + 64#32) (wsOld.drop 16)) (WordsAt sp16 stkHi0 ⋆ R)
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt ws sWs) (WordsAt (ws + 64#32) (wsOld.drop 16))
-      (WordsAt (sp - 32#32) (stkOld.take 4) ⋆ (WordsAt sp16 stkHi0 ⋆ R))
-    have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) constNWords)
-      (WordsAt (ws + 64#32) (wsOld.drop 16))
-      (WordsAt ws sWs ⋆ (WordsAt (sp - 32#32) (stkOld.take 4) ⋆ (WordsAt sp16 stkHi0 ⋆ R)))
-    have h5 := Std.ExtHashMap.sep_comm_l (WordsAt ws sWs) (WordsAt (sp - 32#32) (stkOld.take 4))
-      (WordsAt sp16 stkHi0 ⋆ R)
-    have h6 := Std.ExtHashMap.sep_comm_l (WordsAt ws sWs) (WordsAt sp16 stkHi0) R
-    have h7 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) constNWords)
-      (WordsAt (sp - 32#32) (stkOld.take 4)) (WordsAt sp16 stkHi0 ⋆ (WordsAt ws sWs ⋆ R))
-    have h8 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) constNWords) (WordsAt sp16 stkHi0)
-      (WordsAt ws sWs ⋆ R)
-    have h9 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 32#32) constNWords) (WordsAt ws sWs) R
-    rw [h1, h2, h3, h4, h5, h6, h7, h8, h9] at hmem4
-    exact hmem4
-  refine eventually_verifyStep_join (zero_w_spec (n := 16) (retPc :=
-    0x6d8) (by decide) (by simp [hwsLen])
-    (by decide) (by decide) (by omega) (by omega) hFroWs23 (by vreg_norm)
-    (by vreg_norm; rw [h64eq]) (by vreg_norm; decide) hmemX0 hFro4 fun d3 hlp3 hmem5 hFro5 => ?_)
+  valurun 0x6d0, 2, 0x6d6,
+    [(0x6d0, .ADDI .x10 .x10 (.int64 64)), (0x6d4, .ADDI .x11 .x0 (.int64 16))]
+  vjal 0x6d6, 2, 0x512, .x1, -452
+  refine eventually_verifyStep_join (zero_w_spec (n := 16) (retPc := 0x6d8) (by decide)
+    (by simp [hwsLen]) (by decide) (by decide) (by omega) (by omega) hFroWs23 (by vreg_norm)
+    (by vreg_norm; rw [h64eq]) (by vreg_norm; decide) (sep_pull5 hmem4) hFro4
+    fun d3 hlp3 hmem5 hFro5 => ?_)
   have hsp_d3 : d3.regs.get .x2 = sp16 := by rw [hlp3.1]; vreg_norm; exact hsp_d2
-  have hstkHas3 : MemHasWords d3.dmem sp16 stkHi0 := by
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (sp -
-      32#32) (stkOld.take 4)) (WordsAt sp16 stkHi0)
-      (WordsAt ws sWs ⋆ (WordsAt (ws + 32#32) constNWords ⋆ R))
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) (List.replicate 16 0#32))
-      (WordsAt sp16 stkHi0)
-      (WordsAt (sp - 32#32) (stkOld.take 4) ⋆ (WordsAt ws sWs ⋆ (WordsAt (ws + 32#32) constNWords ⋆
-        R)))
-    rw [h1, h2] at hmem5
-    exact memHasWords_of_sep hmem5 (by rw [hstkHi0L]; decide)
+  have hstkHas3 : MemHasWords d3.dmem sp16 stkHi0 :=
+    memHasWords_of_sep (sep_pull4 hmem5) (by rw [hstkHi0L]; decide)
   have hrep16 : List.replicate 16 (0#32 : BitVec 32) =
       List.replicate 8 0#32 ++ List.replicate 8 0#32 := rfl
   have hmem5Sp : d3.dmem =⋆ WordsAt (ws + 64#32) (List.replicate 8 0#32) ⋆
@@ -1545,22 +1141,22 @@ theorem beeu_inv_n_spec {d : MachineData 32} {ws sPtr sp : BitVec 32}
       (List.replicate 8 0#32) (by decide)
     rw [← hrep16, List.length_replicate, BitVec.add_assoc,
       show (64#32 : BitVec 32) + BitVec.ofNat 32 (4 * 8) = 96#32 by decide] at h
-    rw [h, Std.ExtHashMap.sep_assoc] at hmem5
-    exact hmem5
+    rw [h] at hmem5
+    exact sep_rw (by ac_rfl) hmem5
   refine verifyStep_lw (pc := 0x6d8) (sz := 2) (rd := .x10) (rs1 := .x2) (off := 4) (v := ws)
     (by decide)
     (by rw [hsp_d3, bv32_pos4]
-        have h := memHasWords_idx hstkHas3 (by rw [hstkHi0L]; decide) (i := 1) (by omega)
-        simpa [stkHi0, hstkLen] using h)
+        simpa [stkHi0, hstkLen] using memHasWords_idx hstkHas3 (by rw [hstkHi0L]; decide) (i := 1)
+          (by omega))
     (by rw [hsp_d3, bv32_pos4]; exact aligned_base_idx (k := 1) hsp16Al (by omega)) ?_
-  refine verifyStep_alu (pc := 0x6da) (sz := 2) (op := .ADDI .x13 .x0 (.int64 1)) (by decide) rfl ?_
+  valu 0x6da, 2, .ADDI .x13 .x0 (.int64 1)
   refine verifyStep_sw_wordsAt (pc := 0x6dc) (sz := 2) (rs2 := .x13) (rs1 := .x10) (off := 64)
     (base := ws + 64#32) (ws := List.replicate 8 0#32) (i := 0) (by decide) hmem5Sp
     (by decide) (by decide) (by vreg_norm; rw [h64eq]; simp)
     (aligned_base_idx (by omega) (by omega)) ?_
   intro dm4 hdm4 hmem6
   have hx13_1 : (execAluOp 0x6da (d3.regs.set .x10 ws) (.ADDI .x13 .x0 (.int64 1))).get .x13 =
-    1#32 := by
+      1#32 := by
     vreg_norm; exact bv32_pos1
   rw [hx13_1] at hdm4 hmem6
   have hFro6 : Fro dm4 := hdm4 ▸ framePreserved_idx' hFroWs23 (by omega) (k := 0) (by decide) hFro5
@@ -1568,30 +1164,8 @@ theorem beeu_inv_n_spec {d : MachineData 32} {ws sPtr sp : BitVec 32}
   have hx1InitEval : evalWords32 x1Init = 1 := by decide
   have hmemLoop : dm4 =⋆ WordsAt (sp16 - 16#32) (stkOld.take 4) ⋆ (WordsAt sp16 stkHi0 ⋆
       (WordsAt ws sWs ⋆ (WordsAt (ws + 32#32) constNWords ⋆
-        (WordsAt (ws + 64#32) x1Init ⋆ (WordsAt (ws + 96#32) (List.replicate 8 0#32) ⋆ R))))) := by
-    rw [hsp32Eq]
-    have h1 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 96#32) (List.replicate 8 0#32))
-      (WordsAt (sp - 32#32) (stkOld.take 4))
-      (WordsAt sp16 stkHi0 ⋆ (WordsAt ws sWs ⋆ (WordsAt (ws + 32#32) constNWords ⋆ R)))
-    have h2 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1Init)
-      (WordsAt (sp - 32#32) (stkOld.take 4))
-      (WordsAt (ws + 96#32) (List.replicate 8 0#32) ⋆ (WordsAt sp16 stkHi0 ⋆
-        (WordsAt ws sWs ⋆ (WordsAt (ws + 32#32) constNWords ⋆ R))))
-    have h3 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 96#32) (List.replicate 8 0#32))
-      (WordsAt sp16 stkHi0) (WordsAt ws sWs ⋆ (WordsAt (ws + 32#32) constNWords ⋆ R))
-    have h4 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1Init) (WordsAt sp16 stkHi0)
-      (WordsAt (ws + 96#32) (List.replicate 8 0#32) ⋆ (WordsAt ws sWs ⋆ (WordsAt (ws +
-        32#32) constNWords ⋆ R)))
-    have h5 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 96#32) (List.replicate 8 0#32))
-      (WordsAt ws sWs) (WordsAt (ws + 32#32) constNWords ⋆ R)
-    have h6 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1Init) (WordsAt ws sWs)
-      (WordsAt (ws + 96#32) (List.replicate 8 0#32) ⋆ (WordsAt (ws + 32#32) constNWords ⋆ R))
-    have h7 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 96#32) (List.replicate 8 0#32))
-      (WordsAt (ws + 32#32) constNWords) R
-    have h8 := Std.ExtHashMap.sep_comm_l (WordsAt (ws + 64#32) x1Init)
-      (WordsAt (ws + 32#32) constNWords) (WordsAt (ws + 96#32) (List.replicate 8 0#32) ⋆ R)
-    rw [h1, h2, h3, h4, h5, h6, h7, h8] at hmem6
-    exact hmem6
+        (WordsAt (ws + 64#32) x1Init ⋆ (WordsAt (ws + 96#32) (List.replicate 8 0#32) ⋆ R))))) :=
+    sep_rw (by rw [hsp32Eq]; ac_rfl) hmem6
   refine beeu_inv_n_loop (sp16 := sp16) (ws := ws) (s := evalWords32 sWs) (retPc := retPc)
     hretEven hretLt hs1 hsn hsp16Al (by omega) hwsAl (by rw [hsp32Eq]; exact hspRo) hwsRo
     (by rw [hsp32Eq]; exact hFsp) hFws (evalWords32 sWs + evalWords32 constNWords) _
@@ -1605,9 +1179,6 @@ theorem beeu_inv_n_spec {d : MachineData 32} {ws sPtr sp : BitVec 32}
     (by rw [evalWords32_replicate_zero, Nat.zero_mul, evalWords32_constN, Nat.mod_self]; rfl)
     (by vreg_norm; exact hsp_d3) hmemLoop hFro6.2 hFro6.1 ?_
   intro d' stkLo' stkHi' u' v' res x2' hlo'L hhi'L hu'L hv'L hresL hx2'L hresEq hsp' hmem' hro' hF'
-  have hspBack : sp16 + 16#32 = sp := by
-    have := bv32_sub16_add16 sp
-    rwa [show (16 : Int64).toBitVec.setWidth 32 = 16#32 by decide] at this
   have hstkRe : WordsAt (sp - 32#32) stkLo' ⋆ WordsAt sp16 stkHi' =
       WordsAt (sp - 32#32) (stkLo' ++ stkHi') := by
     have h := WordsAt_append (sp - 32#32) stkLo' stkHi' (by omega)
@@ -1628,15 +1199,15 @@ theorem beeu_inv_n_spec {d : MachineData 32} {ws sPtr sp : BitVec 32}
   have hmemFinal : d'.dmem =⋆ WordsAt (sp - 32#32) (stkLo' ++ stkHi') ⋆
       (WordsAt ws (u' ++ v' ++ res ++ x2') ⋆ R) := by
     rw [← hwsRe]
-    simpa only [Std.ExtHashMap.sep_assoc] using hmem'
+    exact sep_rw (by ac_rfl) hmem'
   have hdrop : ((u' ++ v' ++ res ++ x2').drop 16).take 8 = res := by
     have hlen16 : (u' ++ v').length = 16 := by simp [hu'L, hv'L]
     rw [List.append_assoc (u' ++ v'), List.drop_append_of_le_length (by omega),
       List.drop_of_length_le (by omega), List.nil_append, List.take_append_of_le_length (by omega),
       List.take_of_length_le (by omega)]
   exact hpost d' (stkLo' ++ stkHi') (u' ++ v' ++ res ++ x2') (by simp [hlo'L, hhi'L])
-    (by simp [hu'L, hv'L, hresL, hx2'L]) (by rw [hdrop]; exact hresEq) (hsp'.trans hspBack)
-    hmemFinal hro' hF'
+    (by simp [hu'L, hv'L, hresL, hx2'L]) (by rw [hdrop]; exact hresEq)
+    (hsp'.trans (bv32_sub16_add16 sp)) hmemFinal hro' hF'
 
 end
 

@@ -21,6 +21,24 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 open LeanQbe.T.Examples.BoringSsl.Ref.MlKem768
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
+local macro "reg_norm" : tactic =>
+  `(tactic| repeat (first
+    | rw [RegFile.get_set_same _ (by decide)]
+    | rw [RegFile.get_set_of_ne _ (by decide)]
+    | rw [RegFile.get_x0]))
+
+local macro "c2_alu " d:term "," pc:term "," sz:term "," op:term "," rd:term "," v:term ","
+    p:term : term =>
+  `(c2_step_alu3 (d := $d) (rd := $rd) (v := $v) (by decide)
+    (c2_fd $pc $sz ⟨$op⟩ (by decide +kernel))
+    (by
+      repeat (first
+        | (refine Or.inl ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | (refine ⟨_, _, rfl, ?_⟩
+           exact $p)
+        | refine Or.inr ?_)))
+
 @[expose] public section
 
 noncomputable def encFlagAt (kind : Fin 4) (biasMode buf cmpMode : Bool)
@@ -175,25 +193,19 @@ theorem enc_sh_step {kind : Fin 4} {biasMode buf cmpMode : Bool}
       have h32 : (BitVec.setWidth 32 (Int64.toBitVec (-32))).toNat = 2 ^ 32 - 32 := by decide
       rw [h32]; dsimp only [d] at hnb32 hd12 hge32 ⊢; omega⟩)
   let rq1 := cS.toScratchRegFile.set .x9 (BitVec.ofNat 32 (bitWriterNbits d (i + 1)))
-  have q1 := c2_step_alu3 (d := ⟨rq1, mkCore2Mem stNext, {}⟩) (rd := .x15)
-    (v := BitVec.ofNat 32 (32 - bitWriterNbits d i)) (by decide)
-    (c2_fd 0x628 4 ⟨.SUB .x15 .x5 .x9⟩ (by decide +kernel))
-    (Or.inr (Or.inl ⟨.x5, .x9, rfl, by
-      dsimp only [rq1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_same _ (by decide), BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
-        h5S, hnbNext]
+  have q1 := c2_alu ⟨rq1, mkCore2Mem stNext, {}⟩, 0x628, 4, .SUB .x15 .x5 .x9, .x15,
+      BitVec.ofNat 32 (32 - bitWriterNbits d i), (by
+      reg_norm; rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h5S, hnbNext]
       apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_sub, BitVec.toNat_ofNat,
-        BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega⟩))
+        BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega)
   let rq2 := rq1.set .x15 (BitVec.ofNat 32 (32 - bitWriterNbits d i))
   have hShMod : (32 - bitWriterNbits d i) % 32 = 32 - bitWriterNbits d i := by omega
-  have q2 := c2_step_alu3 (d := ⟨rq2, mkCore2Mem stNext, {}⟩) (rd := .x8)
-    (v := v >>> (32 - bitWriterNbits d i)) (by decide)
-    (c2_fd 0x62c 4 ⟨.SRL .x8 .x13 .x15⟩ (by decide +kernel))
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x13, .x15, rfl, by
-      dsimp only [rq2, rq1]; rw [RegFile.get_set_same _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h13S, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : 32 - bitWriterNbits d i < 2 ^ 32), hShMod]; rfl⟩))))))))
+  have q2 := c2_alu ⟨rq2, mkCore2Mem stNext, {}⟩, 0x62c, 4, .SRL .x8 .x13 .x15, .x8,
+      v >>> (32 - bitWriterNbits d i), (by
+      reg_norm
+      rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide), h13S, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega : 32 - bitWriterNbits d i < 2 ^ 32), hShMod]
+      rfl)
   let rq3 := rq2.set .x8 (v >>> (32 - bitWriterNbits d i))
   obtain ⟨cM, shM, hExM, hntM, hnpM, hpcM, hregM, _, h27M, himM, hstM, hfifM, hevM, hfevM⟩ :=
     c2Reach_to_coreIoExec (by decide) (by decide) (by decide) hntS hnpS hpcS himS hstS
@@ -211,13 +223,10 @@ theorem enc_sh_step {kind : Fin 4} {biasMode buf cmpMode : Bool}
     (by rw [hrq3P .x6 (by decide) (by decide) (by decide) (by decide), h6S])
     (fun hn => by rw [hrq3P .x7 (by decide) (by decide) (by decide) (by decide), h7S hn])
     (by rw [hregM .x8 (by decide)]; exact RegFile.get_set_same _ (by decide) _)
-    (by rw [hregM .x9 (by decide)]; dsimp only [rq3, rq2]; rw [RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)])
+    (by rw [hregM .x9 (by decide)]; reg_norm)
     (by rw [hrq3P .x10 (by decide) (by decide) (by decide) (by decide), h10S])
     (by rw [hrq3P .x11 (by decide) (by decide) (by decide) (by decide), h11S])
-    (by rw [h27M]; dsimp only [rq3, rq2, rq1]; rw [RegFile.get_set_of_ne _ (by decide),
-      RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-      BioCoreState.toScratchRegFile_get_x27, h27S])
+    (by rw [h27M]; reg_norm; rw [BioCoreState.toScratchRegFile_get_x27, h27S])
     hBw2 himM hstM (by rw [hfifM]; exact hEmpS)
     (fun f' hf' => by rw [hfifM]; exact hOthS f' hf')
     (hevM.trans hevS) (hfevM.trans hfevS)
@@ -318,13 +327,12 @@ theorem enc_emit_step {kind : Fin 4} {biasMode buf cmpMode : Bool}
       dsimp only [flagAt, encFlagAt, wExp, d, g, encWs] at hwNext hEncGet ⊢
       simp only [hCmp, ↓reduceIte, hwNext, List.range_succ,
         List.foldl_append, List.foldl_cons, List.foldl_nil, hEncGet]
-    have m0 := c2_step_alu3 (d := ⟨c2.toScratchRegFile, mkCore2Mem stI, {}⟩) (rd := .x14)
-      (v := wExp ^^^ acc1) (by decide) (c2_fd 0x616 2 ⟨.XOR .x14 .x14 .x8⟩ (by decide +kernel))
-      (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x14, .x8, rfl, by
+    have m0 := c2_alu ⟨c2.toScratchRegFile, mkCore2Mem stI, {}⟩, 0x616, 2, .XOR .x14 .x14 .x8,
+        .x14, wExp ^^^ acc1, (by
         rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
           BioCoreState.toScratchRegFile_get_lt16 _ (by decide), hc2Pres .x8 (by decide) (by decide),
           h1_8]
-        dsimp only [c2]; rw [BioRegs.get_set_same _ (by decide) (by decide)]⟩))))
+        dsimp only [c2]; rw [BioRegs.get_set_same _ (by decide) (by decide)])
     let rm1 := c2.toScratchRegFile.set .x14 (wExp ^^^ acc1)
     have hstI3 : stI ⟨3, by decide⟩ = flagAt i := by dsimp only [stI]; exact c2StackSet_same _ _ _
     have m1 := c2_step_lw_stack (regs := rm1) (st := stI) (csrs := {}) (idx := ⟨3, by decide⟩)
@@ -334,19 +342,14 @@ theorem enc_emit_step {kind : Fin 4} {biasMode buf cmpMode : Bool}
         BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
         hc2Pres .x2 (by decide) (by decide), h1_2]; decide)
     rw [hstI3] at m1; let rm2 := rm1.set .x15 (flagAt i)
-    have m2 := c2_step_alu3 (d := ⟨rm2, mkCore2Mem stI, {}⟩) (rd := .x15)
-      (v := flagAt (i + 1)) (by decide) (c2_fd 0x61a 2 ⟨.OR .x15 .x15 .x14⟩ (by decide +kernel))
-      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨.x15, .x14, rfl, by
-        dsimp only [rm2, rm1]; rw [RegFile.get_set_same _ (by decide),
-          RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide),
-          hFlagNext]⟩)))))
+    have m2 := c2_alu ⟨rm2, mkCore2Mem stI, {}⟩, 0x61a, 2, .OR .x15 .x15 .x14, .x15,
+        flagAt (i + 1), (by
+        reg_norm; rw [hFlagNext])
     let rm3 := rm2.set .x15 (flagAt (i + 1))
     have m3 := c2_step_sw_stack (regs := rm3) (st := stI) (csrs := {}) (idx := ⟨3, by decide⟩)
       (by decide) (c2_fd 0x61c 2 ⟨.SW .x15
         { base := .x2, offset := .int64 12 }⟩ (by decide +kernel))
-      (by dsimp only [rm3, rm2, rm1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
+      (by reg_norm; rw [BioCoreState.toScratchRegFile_get_lt16 _ (by decide),
         hc2Pres .x2 (by decide) (by decide), h1_2]; decide)
     rw [RegFile.get_set_same _ (by decide)] at m3
     have hstSet : c2StackSet stI ⟨3, by decide⟩ (flagAt (i + 1)) =
@@ -380,9 +383,7 @@ theorem enc_emit_step {kind : Fin 4} {biasMode buf cmpMode : Bool}
       (by rw [hc3Pres .x10 (by decide) (by decide) (by decide), h1_10])
       (by rw [hc3Pres .x11 (by decide) (by decide) (by decide), h1_11])
       (by rw [hc3Pres .x13 (by decide) (by decide) (by decide), h1_13])
-      (by rw [h27_3]; dsimp only [rm3, rm2, rm1]; rw [RegFile.get_set_of_ne _ (by decide),
-        RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        BioCoreState.toScratchRegFile_get_x27, h1_27])
+      (by rw [h27_3]; reg_norm; rw [BioCoreState.toScratchRegFile_get_x27, h1_27])
       him3 hst3
       (by rw [hfif3]; dsimp only [sh2]; rw [Vec4.get_set_same, BioFifo.pop, hEntP])
       (fun f' hf' => by
