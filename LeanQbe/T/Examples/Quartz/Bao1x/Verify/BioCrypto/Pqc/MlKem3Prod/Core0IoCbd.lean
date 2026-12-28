@@ -9,14 +9,6 @@ import Kraken.RISCV.Regs
 
 /-!
 # Core 0 Mixed-IO Subroutine `.L_cbd2_poly_a` (`MlKem3Prod.Core0IoCbd`)
-
-Full `CoreIoExec` + `CtProfile.bao1x` + FIPS 203 functional specification for `.L_cbd2_poly_a`
-(`0x180..0x1f0`):
-- `mode = false`: pops 32 words from `FIFO0`, writes 256 `+Q`-biased `CBD_2` coefficients in
-  `[Q - 2, Q + 2]` into `POLY_A` (ready for `.L_ntt_poly_a`, congruent mod `Q` to `CBD_2`).
-- `mode = true`: pops 32 words from `FIFO0`, adds `CBD_2` mod `Q` branchlessly into canonical
-  `POLY_A` (`< Q`), producing canonical `< Q` output.
-- Fixed secret-independent PC trace (`cbd2FullPcs mode ra`) and `NoFifo3Ops`.
 -/
 
 set_option autoImplicit false
@@ -32,6 +24,26 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
 @[expose] public section
+
+local macro "rf_simp" : tactic =>
+  `(tactic| simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
+    not_false_eq_true])
+
+local macro "rf_pres_nat" : tactic =>
+  `(tactic| (
+    intro r hr
+    cases r <;> first
+      | exact absurd (by decide) hr
+      | (simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]; try rfl)))
+
+local macro "rf_pres_chain " hpr:ident : tactic =>
+  `(tactic| (
+    intro r hr
+    cases r <;> first
+      | exact absurd (by decide) hr
+      | (rw [$hpr _ (by decide)]
+         simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]
+         try rfl)))
 
 /-! ## 1. Pure-Slice Certificates & CT Stepping Helpers for `.L_cbd2_poly_a` -/
 
@@ -98,27 +110,15 @@ private theorem c0_cbd_pro_ct (d : MachineData 32) (st polyA vecBuf : List (BitV
   bct_step ⟨.ADDI .x12 .x2 (.int64 64)⟩
   rw [hx2, show c0StackBase + BitVec.setWidth 32 (Int64.toBitVec 64) = c0PolyABase by decide]
   bct_step ⟨.LW .x14 ⟨.x8, .int64 40⟩⟩
-  rw [hx8, show BitVec.setWidth 32 (Int64.toBitVec 40) = 40#32 by decide]
-  rw [words32_load32_sep (ws := c0RodataWords) (base := c0RodataBase) (i := 10)
-    (by rw [c0RodataWords_length]; decide) (by rw [c0RodataWords_length]; decide) (by decide)
-    (by decide) (by ecancel), c0Rodata_consts.2.2.2.2.2.2.2.2.2]
+  rw [hx8, show BitVec.setWidth 32 (Int64.toBitVec 40) = 40#32 by decide,
+    words32_load32_sep (ws := c0RodataWords) (base := c0RodataBase) (i := 10)
+      (by rw [c0RodataWords_length]; decide) (by rw [c0RodataWords_length]; decide) (by decide)
+      (by decide) (by ecancel), c0Rodata_consts.2.2.2.2.2.2.2.2.2]
   bct_step ⟨.ADDI .x7 .x12 (.int64 512)⟩
   rw [show BitVec.setWidth 32 (Int64.toBitVec 512) = 512#32 by decide]
-  refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x188 (by decide)).symm,
-    ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by
-        dsimp only
-        rw [RegFile.get_set_same _ (by decide)],
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        dsimp only
-        rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1))]⟩, rfl⟩
+  exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x188 (by decide)).symm,
+    ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_simp, by rf_simp,
+      by rf_pres_nat⟩, rfl⟩
 
 private theorem c0_cbd_b1_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     (R : Mem 32 → Prop) (w : BitVec 32)
@@ -151,18 +151,9 @@ private theorem c0_cbd_b1_ct (d : MachineData 32) (st polyA vecBuf : List (BitVe
   rw [hx10]
   bct_step ⟨.AND .x6 .x6 .x14⟩
   rw [hx14]
-  refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x198 (by decide)).symm,
-    ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by
-        dsimp only
-        rw [RegFile.get_set_same _ (by decide)],
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        dsimp only
-        rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2))]⟩, rfl⟩
+  exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x198 (by decide)).symm,
+    ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_simp, by rf_pres_nat⟩,
+    rfl⟩
 
 /-- Shared store + loop-tail (`0x1dc..0x1e8`) of `.L_cbd2_poly_a`. -/
 private theorem c0_cbd_lane_st_ct (d : MachineData 32) (polyA : List (BitVec 32))
@@ -196,13 +187,11 @@ private theorem c0_cbd_lane_st_ct (d : MachineData 32) (polyA : List (BitVec 32)
     by_cases h : rem - 1 = 0
     · rw [h]
       decide
-    · have h1 : (BitVec.ofNat 32 (rem - 1) != 0#32) = true := by
-        rw [bne_iff_ne]
-        intro heq
-        have := congrArg BitVec.toNat heq
-        simp only [BitVec.toNat_ofNat] at this
-        omega
-      rw [h1, bne_iff_ne.mpr h]
+    · rw [bne_iff_ne.mpr h, bne_iff_ne.mpr]
+      intro heq
+      have := congrArg BitVec.toNat heq
+      simp only [BitVec.toNat_ofNat] at this
+      omega
   bct_step ⟨.SH .x11 ⟨.x12, .int64 0⟩⟩
   rw [hx11, hx12]
   refine words32_store16_sep_cont (ws := polyA) (base := c0PolyABase) (j := idx)
@@ -213,34 +202,10 @@ private theorem c0_cbd_lane_st_ct (d : MachineData 32) (polyA : List (BitVec 32)
   rw [hx13, hremSub]
   bct_step ⟨.BNE .x13 .x0 (.int64 (-70))⟩
   rw [hremBne]
-  by_cases hc : (rem - 1 != 0) = true
-  · simp only [hc, ↓reduceIte]
-    bct_jmp 0x1e6 0x1e8 (-70) 0x1a0
-    refine .done _ ⟨by simp, hdm1,
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by
-        dsimp only
-        rw [RegFile.get_set_same _ (by decide)],
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        dsimp only
-        rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1))],
-      by simp only [List.append_assoc, List.cons_append, List.nil_append]⟩
-  · have hcf : (rem - 1 != 0) = false := Bool.eq_false_iff.mpr hc
-    simp only [hcf, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-    refine .done _ ⟨by simp, hdm1,
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by
-        dsimp only
-        rw [RegFile.get_set_same _ (by decide)],
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        dsimp only
-        rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1))],
+  cases hc : (rem - 1 != 0) <;>
+    simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] <;>
+    (try bct_jmp 0x1e6 0x1e8 (-70) 0x1a0) <;>
+    exact .done _ ⟨rfl, hdm1, by rf_simp, by rf_simp, by rf_pres_nat,
       by simp only [List.append_assoc, List.cons_append, List.nil_append]⟩
 
 /-- Single inner lane step (`0x1a0..0x1e8`) of `.L_cbd2_poly_a`. -/
@@ -292,37 +257,17 @@ private theorem c0_cbd_lane_ct (d : MachineData 32) (polyA : List (BitVec 32))
     bct_jmp 0x1b6 0x1b8 38 0x1dc
     refine eventually_trans _ _ _ _
       (c0_cbd_lane_st_ct _ polyA R _ idx rem ((t &&& 3#32) - ((t >>> 2) &&& 3#32) + c0Q)
-        hp hidx hrem
-        (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true])
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx12])
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx13])
-        hmem) fun st' h => .done st' ?_
+        hp hidx hrem (by rf_simp) (by rf_simp; exact hx12) (by rf_simp; exact hx13) hmem)
+      fun st' h => .done st' ?_
     rcases h with ⟨hpc', hdm', hx12', hx13', hpr', hlk'⟩
-    refine ⟨hpc', hdm',
-      by
-        rw [hpr' .x10 (by decide)]
-        simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-      hx12', hx13',
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        rw [hpr' r (by simp [hr.2.2.2.2.1, hr.2.2.2.2.2.1]),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1))],
-      by
-        rw [hlk']
-        unfold cbd2LaneLeak
-        simp only [Bool.not_false, ↓reduceIte, List.append_assoc, List.cons_append,
-          List.nil_append]⟩
+    refine ⟨hpc', hdm', by rw [hpr' .x10 (by decide)]; rf_simp, hx12', hx13',
+      by rf_pres_chain hpr',
+      by rw [hlk']; unfold cbd2LaneLeak; simp only [Bool.not_false, ↓reduceIte, List.append_assoc,
+        List.cons_append, List.nil_append]⟩
   · simp only [↓reduceIte, show (1#32 != 0#32) = true from rfl]
     bct_jmp 0x1b2 0x1b4 6 0x1b8
     bct_step ⟨.LHU .x6 ⟨.x12, .int64 0⟩⟩
-    rw [hx12]
-    rw [words32_load16_sep (ws := polyA) (base := c0PolyABase) (j := idx)
+    rw [hx12, words32_load16_sep (ws := polyA) (base := c0PolyABase) (j := idx)
       (by omega) (by omega) rfl (c0PolyA_half_al idx hidx) hmem]
     bct_step ⟨.ADD .x11 .x11 .x6⟩
     bct_step ⟨.SRAI .x5 .x11 31⟩
@@ -337,39 +282,13 @@ private theorem c0_cbd_lane_ct (d : MachineData 32) (polyA : List (BitVec 32))
     bct_step ⟨.ADD .x11 .x6 .x26⟩
     refine eventually_trans _ _ _ _
       (c0_cbd_lane_st_ct _ polyA R _ idx rem _ hp hidx hrem
-        (by
-          simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]
-          rfl)
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx12])
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx13])
-        hmem) fun st' h => .done st' ?_
+        (by rf_simp; rfl) (by rf_simp; exact hx12) (by rf_simp; exact hx13) hmem)
+      fun st' h => .done st' ?_
     rcases h with ⟨hpc', hdm', hx12', hx13', hpr', hlk'⟩
-    refine ⟨hpc', hdm',
-      by
-        rw [hpr' .x10 (by decide)]
-        simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-          not_false_eq_true],
-      hx12', hx13',
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        rw [hpr' r (by simp [hr.2.2.2.2.1, hr.2.2.2.2.2.1]),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2.2)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1))],
-      by
-        rw [hlk']
-        unfold cbd2LaneLeak
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.append_assoc,
-          List.cons_append, List.nil_append]⟩
+    refine ⟨hpc', hdm', by rw [hpr' .x10 (by decide)]; rf_simp, hx12', hx13',
+      by rf_pres_chain hpr',
+      by rw [hlk']; unfold cbd2LaneLeak; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+        List.append_assoc, List.cons_append, List.nil_append]⟩
 
 /-- Full 8-lane word body + outer loop check (`0x198..0x1f0`) of `.L_cbd2_poly_a`. -/
 private theorem c0_cbd_b2_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
@@ -459,9 +378,8 @@ private theorem c0_cbd_b2_ct (d : MachineData 32) (st polyA vecBuf : List (BitVe
         simp only [Nat.add_sub_cancel, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
           at hpc₁ htr₁
         rw [hpc₁]
-        refine .done _ ⟨rfl, ?_, h1x12, h1pres, ?_⟩
-        · simpa [hhd] using hdm₁
-        · simpa [List.range_one] using htr₁
+        exact .done _ ⟨rfl, by simpa [hhd] using hdm₁, h1x12, h1pres,
+          by simpa [List.range_one] using htr₁⟩
       | succ m' =>
         have hne : (m' + 1 != 0) = true := by simp
         simp only [Nat.add_sub_cancel, hne] at hpc₁ htr₁
@@ -472,93 +390,65 @@ private theorem c0_cbd_b2_ct (d : MachineData 32) (st polyA vecBuf : List (BitVe
           simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul,
             ← Nat.pow_add, show 4 * j + 4 = 4 * (j + 1) by omega]
         rw [hshN] at h1x10
-        have hstep := ih (j + 1) d₁ _ tr₁ (by omega) (by omega)
-          (by rw [words32SetHalf_length]; exact hp₀)
-          (by rw [h1pres .x3 (by decide), hx3']) h1x10
-          (by rw [show base + (j + 1) = base + j + 1 by omega]; exact h1x12) h1x13
-          (by rw [h1pres .x15 (by decide), hx15']) hdm₁
-        refine eventually_trans _ _ _ _ hstep fun stF hstF => .done stF ?_
+        refine eventually_trans _ _ _ _
+          (ih (j + 1) d₁ _ tr₁ (by omega) (by omega) (by rw [words32SetHalf_length]; exact hp₀)
+            (by rw [h1pres .x3 (by decide), hx3']) h1x10
+            (by rw [show base + (j + 1) = base + j + 1 by omega]; exact h1x12) h1x13
+            (by rw [h1pres .x15 (by decide), hx15']) hdm₁) fun stF hstF => .done stF ?_
         rcases stF with ⟨⟨dF, pcF⟩, trF⟩
         rcases hstF with ⟨hpcF, hdmF, hFx12, hFpres, htrF⟩
         refine ⟨hpcF, ?_, hFx12, fun r hr => (hFpres r hr).trans (h1pres r hr), ?_⟩
-        · have hrg : (List.range (m' + 2)).map (· + j) =
-              j :: (List.range (m' + 1)).map (· + (j + 1)) := by
-            rw [List.range_succ_eq_map, List.map_cons, List.map_map, Nat.zero_add]
-            refine congrArg (j :: ·) ?_
-            apply List.map_congr_left
-            intro x _
-            simp only [Function.comp_apply]
-            omega
-          rw [hrg, List.foldl_cons, hhd]
+        · rw [List.range_succ_eq_map, List.map_cons, List.map_map, Nat.zero_add,
+            show ((List.range (m' + 1)).map ((· + j) ∘ (· + 1))) =
+              (List.range (m' + 1)).map (· + (j + 1)) from
+              List.map_congr_left fun x _ => by simp only [Function.comp_apply]; omega,
+            List.foldl_cons, hhd]
           exact hdmF
         · rw [htrF, htr₁, List.append_assoc]
           congr 1
-          have hrg : (List.range (m' + 2)).map (fun off =>
-              cbd2LaneLeak mode (base + (off + j)) (off + j + 1 != 8)) =
-              cbd2LaneLeak mode (base + j) true ::
-              (List.range (m' + 1)).map (fun off =>
-                cbd2LaneLeak mode (base + (off + (j + 1))) (off + (j + 1) + 1 != 8)) := by
-            rw [List.range_succ_eq_map, List.map_cons, List.map_map]
-            have hneJ : (j + 1 != 8) = true := by
-              simp only [bne_iff_ne, ne_eq]
-              omega
-            rw [Nat.zero_add, hneJ]
-            refine congrArg (cbd2LaneLeak mode (base + j) true :: ·) ?_
-            apply List.map_congr_left
-            intro x _
-            simp only [Function.comp_apply]
-            rw [show x + 1 + j = x + (j + 1) by omega]
-          rw [hrg, List.flatten_cons]
+          conv =>
+            rhs
+            rw [List.range_succ_eq_map, List.map_cons, List.map_map, Nat.zero_add,
+            show (j + 1 != 8) = true by simp only [bne_iff_ne, ne_eq]; omega, List.flatten_cons]
+          congr 2
+          exact List.map_congr_left fun x _ => by
+            simp only [Function.comp_apply, show x + 1 + j = x + (j + 1) by omega]
   have hmemRbig : d.dmem =⋆ Eq ((words32ToBytes polyA).At c0PolyABase) ⋆ Rbig := by
     change (Eq ((words32ToBytes polyA).At c0PolyABase) ⋆
       (Eq ((words32ToBytes c0RodataWords).At c0RodataBase) ⋆
        Eq ((words32ToBytes st).At c0StackBase) ⋆
        Eq ((words32ToBytes vecBuf).At c0VecBufBase) ⋆ R)) d.dmem
     ecancel
-  have hrun := hloop 8 0
-    ⟨(d.regs.set .x10 ((w &&& c0CbdMask) + ((w >>> 1) &&& c0CbdMask))).set .x13
-      ((0#32 : BitVec 32) + BitVec.setWidth 32 (Int64.toBitVec 8)), d.dmem, d.csrs⟩
-    polyA [.fetch 0x198#32 4, .fetch 0x19c#32 4] rfl (by decide) hp
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hx3])
-    (by
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_same _ (by decide)]
-      rfl)
-    (by
-      rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide),
-        Nat.add_zero, hx12])
-    (by
-      rw [RegFile.get_set_same _ (by decide)]
-      decide)
-    (by rw [RegFile.get_set_of_ne _ (by decide), RegFile.get_set_of_ne _ (by decide), hx15])
-    hmemRbig
-  refine eventually_trans _ _ _ _ hrun ?_
+  refine eventually_trans _ _ _ _
+    (hloop 8 0
+      ⟨(d.regs.set .x10 ((w &&& c0CbdMask) + ((w >>> 1) &&& c0CbdMask))).set .x13
+        ((0#32 : BitVec 32) + BitVec.setWidth 32 (Int64.toBitVec 8)), d.dmem, d.csrs⟩
+      polyA [.fetch 0x198#32 4, .fetch 0x19c#32 4] rfl (by decide) hp
+      (by rf_simp; exact hx3) (by rf_simp; rfl) (by rf_simp; rw [Nat.add_zero]; exact hx12)
+      (by rf_simp; decide) (by rf_simp; exact hx15) hmemRbig) ?_
   rintro ⟨⟨⟨rF, mF, cF⟩, _⟩, trF⟩ ⟨rfl, hdmF, hFx12, hFpres, htrF⟩
   dsimp only at hdmF hFx12 hFpres htrF
   have hFx7 : rF.get .x7 = c0PolyABase + 512#32 := by
     rw [hFpres .x7 (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx7]
+    rf_simp
+    exact hx7
   have hFx1 : rF.get .x1 = ra := by
     rw [hFpres .x1 (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx1]
+    rf_simp
+    exact hx1
   have hBneOut : (c0PolyABase + BitVec.ofNat 32 (2 * (base + 8)) != c0PolyABase + 512#32) =
       (wIdx + 1 != 32) := by
     by_cases h : wIdx + 1 = 32
-    · have h512 : BitVec.ofNat 32 (2 * (base + 8)) = 512#32 := by
-        dsimp only [base]
-        rw [show 2 * (8 * wIdx + 8) = 512 by omega]
-      rw [h512, h]
+    · rw [show BitVec.ofNat 32 (2 * (base + 8)) = 512#32 by
+        dsimp only [base]; rw [show 2 * (8 * wIdx + 8) = 512 by omega], h]
       decide
-    · have h1 : (c0PolyABase + BitVec.ofNat 32 (2 * (base + 8)) != c0PolyABase + 512#32) = true :=
-        by
-        rw [bne_iff_ne]
-        intro heq
-        have hnat := congrArg BitVec.toNat heq
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-          show c0PolyABase.toNat = 0xc00 by decide,
-          show (512#32 : BitVec 32).toNat = 512 by decide] at hnat
-        dsimp only [base] at hnat
-        omega
-      rw [h1, bne_iff_ne.mpr h]
+    · rw [bne_iff_ne.mpr h, bne_iff_ne.mpr]
+      intro heq
+      have hnat := congrArg BitVec.toNat heq
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat, show c0PolyABase.toNat = 0xc00 by decide,
+        show (512#32 : BitVec 32).toNat = 512 by decide] at hnat
+      dsimp only [base] at hnat
+      omega
   have hFoldEq : ((List.range 8).map (· + 0)).foldl
       (fun acc q =>
         let old :=
@@ -574,54 +464,28 @@ private theorem c0_cbd_b2_ct (d : MachineData 32) (st polyA vecBuf : List (BitVe
   by_cases hc : (wIdx + 1 != 32) = true
   · simp only [hc, ↓reduceIte]
     bct_jmp 0x1e8 0x1ec (-96) 0x188
-    refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x188 (by decide)).symm,
-      ⟨st, cbd2ApplyWord mode polyA base w, vecBuf, hst,
-        by
-          rw [cbd2ApplyWord_length]
-          exact hp,
+    exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x188 (by decide)).symm,
+      ⟨st, cbd2ApplyWord mode polyA base w, vecBuf, hst, by rw [cbd2ApplyWord_length]; exact hp,
         hv, by ecancel, rfl, rfl, rfl,
-        by
-          rw [show base + 8 = 8 * (wIdx + 1) by omega] at hFx12
-          exact hFx12,
-        fun r hr => by
-          have hr' := hr
-          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr'
-          rw [hFpres r hr, RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr'.2.2.2.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr'.2.2.1))]⟩,
-      by
-        rw [htrF]
-        unfold cbd2WordTailLeak
-        simp only [hc, ↓reduceIte, List.append_nil, List.cons_append, List.nil_append,
-          base, Nat.add_zero]⟩
+        by rw [show base + 8 = 8 * (wIdx + 1) by omega] at hFx12; exact hFx12,
+        by rf_pres_chain hFpres⟩,
+      by rw [htrF]; unfold cbd2WordTailLeak; simp only [hc, ↓reduceIte, List.append_nil,
+        List.cons_append, List.nil_append, base, Nat.add_zero]⟩
   · have hcf : (wIdx + 1 != 32) = false := Bool.eq_false_iff.mpr hc
     simp only [hcf, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
     bct_step ⟨.JALR .x0 .x1 (.int64 0)⟩
     rw [hFx1]
     simp only [even_and_not1 ra heven, even_jalr_done ra heven, Kraken.Effects.All]
-    refine .done _ ⟨by simp,
-      ⟨st, cbd2ApplyWord mode polyA base w, vecBuf, hst,
-        by
-          rw [cbd2ApplyWord_length]
-          exact hp,
+    exact .done _ ⟨by simp,
+      ⟨st, cbd2ApplyWord mode polyA base w, vecBuf, hst, by rw [cbd2ApplyWord_length]; exact hp,
         hv, by ecancel, rfl, rfl, rfl,
-        by
-          rw [show base + 8 = 8 * (wIdx + 1) by omega] at hFx12
-          exact hFx12,
-        fun r hr => by
-          have hr' := hr
-          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr'
-          rw [hFpres r hr, RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr'.2.2.2.2.2.1)),
-            RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr'.2.2.1))]⟩,
-      by
-        rw [htrF]
-        unfold cbd2WordTailLeak
-        simp only [hcf, Bool.false_eq_true, ↓reduceIte, List.append_assoc, List.cons_append,
-          List.nil_append, base, Nat.add_zero]⟩
+        by rw [show base + 8 = 8 * (wIdx + 1) by omega] at hFx12; exact hFx12,
+        by rf_pres_chain hFpres⟩,
+      by rw [htrF]; unfold cbd2WordTailLeak; simp only [hcf, Bool.false_eq_true, ↓reduceIte,
+        List.append_assoc, List.cons_append, List.nil_append, base, Nat.add_zero]⟩
 
 /-! ## 2. `CoreIoExec` Word-Step & Full `.L_cbd2_poly_a` Theorem -/
 
-/-- Single word iteration (`0x188..0x1f0`) of `.L_cbd2_poly_a`: pops 1 word `w` from `FIFO0`
-and updates 8 `CBD_2` lanes in `polyA`. -/
 private theorem c0_cbd_word_exec {c : BioCoreState} {sh : BioSharedState}
     {st p vecBuf rest : List (BitVec 32)} {mode : Bool} {wIdx : Nat} {w ra : BitVec 32}
     (hwIdx : wIdx < 32) (heven : ra.getLsbD 0 = false)
@@ -685,13 +549,8 @@ private theorem c0_cbd_word_exec {c : BioCoreState} {sh : BioSharedState}
       (fun d R hregs hmem => by
         rw [← hregs]
         exact c0_cbd_b1_ct d st p vecBuf R w hstL hpL hvL
-          (by
-            rw [hregs, cPop.toScratchRegFile_get_lt16 (by decide)]
-            rfl)
-          (by
-            rw [hregs, cPop.toScratchRegFile_get_lt16 (by decide)]
-            exact hx14)
-          hmem)
+          (by rw [hregs, cPop.toScratchRegFile_get_lt16 (by decide)]; rfl)
+          (by rw [hregs, cPop.toScratchRegFile_get_lt16 (by decide)]; exact hx14) hmem)
   rw [hst1, hp1, hv1] at hs1
   have h1rc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [6, 10, 11] →
       c1.regs.get r = c.regs.get r := fun r hr hmem => by
@@ -711,23 +570,18 @@ private theorem c0_cbd_word_exec {c : BioCoreState} {sh : BioSharedState}
       (fun d R hregs hmem => by
         rw [← hregs]
         exact c0_cbd_b2_ct d st p vecBuf R mode wIdx w ra hstL hpL hvL hwIdx heven
-          (by
-            rw [hregs, c1.toScratchRegFile_get_lt16 (by decide), h1rc .x1 (by decide) (by decide)]
-            exact hx1)
-          (by
-            rw [hregs, c1.toScratchRegFile_get_lt16 (by decide), h1rc .x3 (by decide) (by decide)]
-            exact hreg.2.1)
+          (by rw [hregs, c1.toScratchRegFile_get_lt16 (by decide),
+            h1rc .x1 (by decide) (by decide)]; exact hx1)
+          (by rw [hregs, c1.toScratchRegFile_get_lt16 (by decide),
+            h1rc .x3 (by decide) (by decide)]; exact hreg.2.1)
           (by rw [hregs, c1.toScratchRegFile_get_lt16 (by decide), hreg1 .x6 (by decide), h1x6])
-          (by
-            rw [hregs, c1.toScratchRegFile_get_lt16 (by decide), h1rc .x7 (by decide) (by decide)]
-            exact hx7)
+          (by rw [hregs, c1.toScratchRegFile_get_lt16 (by decide),
+            h1rc .x7 (by decide) (by decide)]; exact hx7)
           (by rw [hregs, c1.toScratchRegFile_get_lt16 (by decide), hreg1 .x11 (by decide), h1x11])
-          (by
-            rw [hregs, c1.toScratchRegFile_get_lt16 (by decide), h1rc .x12 (by decide) (by decide)]
-            exact hx12)
-          (by
-            rw [hregs, c1.toScratchRegFile_get_lt16 (by decide), h1rc .x15 (by decide) (by decide)]
-            exact hx15)
+          (by rw [hregs, c1.toScratchRegFile_get_lt16 (by decide),
+            h1rc .x12 (by decide) (by decide)]; exact hx12)
+          (by rw [hregs, c1.toScratchRegFile_get_lt16 (by decide),
+            h1rc .x15 (by decide) (by decide)]; exact hx15)
           hmem)
   rw [hst2, hp2, hv2] at hs2
   have h2rc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [5, 6, 10, 11, 12, 13, 26] →
@@ -738,33 +592,21 @@ private theorem c0_cbd_word_exec {c : BioCoreState} {sh : BioSharedState}
     rw [hreg2 r hr, h2pres r hnm, c1.toScratchRegFile_get_lt16 hr, h1rc r hr h1nm]
   refine ⟨c2, sh2, fun clks hcl => ?_, hs2,
     core0RegInv_of_pres hreg h2rc (by decide) (by decide) (by decide) (by decide) (by decide),
-    hpc2,
-    (h2rc .x1 (by decide) (by decide)).trans hx1,
-    (h2rc .x7 (by decide) (by decide)).trans hx7,
-    (hreg2 .x12 (by decide)).trans h2x12,
-    (h2rc .x14 (by decide) (by decide)).trans hx14,
-    (h2rc .x15 (by decide) (by decide)).trans hx15,
-    by
-      rw [hf2, hf1]
-      exact hfPop0,
-    fun fid hne => by
-      rw [hf2, hf1]
-      exact hfPopOth fid hne,
+    hpc2, (h2rc .x1 (by decide) (by decide)).trans hx1,
+    (h2rc .x7 (by decide) (by decide)).trans hx7, (hreg2 .x12 (by decide)).trans h2x12,
+    (h2rc .x14 (by decide) (by decide)).trans hx14, (h2rc .x15 (by decide) (by decide)).trans hx15,
+    by rw [hf2, hf1]; exact hfPop0,
+    fun fid hne => by rw [hf2, hf1]; exact hfPopOth fid hne,
     he2.trans he1, hfe2.trans hfe1⟩
   unfold cbd2WordPcs at hcl ⊢
   match clks with
   | k0 :: k1 :: k2 :: k3 :: kRest =>
     have h1 := ((hPop k0).trans (hB1 [k1, k2, k3] rfl)).trans
-      (hB2 kRest (by
-        simp at hcl
-        omega))
+      (hB2 kRest (by simp at hcl; omega))
     simpa [fetchPcsOfLeak] using h1
   | [] | [_] | [_, _] | [_, _, _] => simp at hcl
 
-/-- **`.L_cbd2_poly_a` (`0x180..0x1f0`) Full `CoreIoExec` Theorem:**
-pops 32 words `ws` from `FIFO0`, updates `polyA ↦ cbd2ApplyWords mode polyA ws`, preserves
-`Core0RegInv`, `st`, `vecBuf`, and returns to `ra` with fixed secret-independent PC trace
-`cbd2FullPcs mode ra` and `NoFifo3Ops`. -/
+/-- **`.L_cbd2_poly_a` (`0x180..0x1f0`) Full `CoreIoExec` Theorem:** -/
 theorem c0_cbd2_poly_a_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     {st polyA vecBuf ws rest : List (BitVec 32)} {mode : Bool} {ra : BitVec 32}
     (hs₀ : Core0SramState c₀ sh₀ st polyA vecBuf) (hreg₀ : Core0RegInv c₀.regs)
@@ -798,13 +640,8 @@ theorem c0_cbd2_poly_a_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
       (fun d R hregs hmem => by
         rw [← hregs]
         exact c0_cbd_pro_ct d st polyA vecBuf R hstL hpL hvL
-          (by
-            rw [hregs, c₀.toScratchRegFile_get_lt16 (by decide)]
-            exact hreg₀.1)
-          (by
-            rw [hregs, c₀.toScratchRegFile_get_lt16 (by decide)]
-            exact hreg₀.2.2.2.1)
-          hmem)
+          (by rw [hregs, c₀.toScratchRegFile_get_lt16 (by decide)]; exact hreg₀.1)
+          (by rw [hregs, c₀.toScratchRegFile_get_lt16 (by decide)]; exact hreg₀.2.2.2.1) hmem)
   rw [hstP, hpP, hvP] at hsP
   have hPrc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [7, 12, 14] →
       cP.regs.get r = c₀.regs.get r := fun r hr hnm => by
@@ -852,18 +689,14 @@ theorem c0_cbd2_poly_a_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         | zero =>
           have hNil : wsRest = [] := List.eq_nil_of_length_eq_zero hwsRestL
           subst hNil
-          have hEnd : (wIdx + 1 != 32) = false := by
-            rw [show wIdx + 1 = 32 by omega]
-            rfl
-          rw [show (if wIdx + 1 != 32 then 0x188#32 else ra) = ra by simp [hEnd]] at hpc2
+          rw [show (if wIdx + 1 != 32 then 0x188#32 else ra) = ra by
+            rw [show wIdx + 1 = 32 by omega]; rfl] at hpc2
           refine ⟨c2, sh2, fun clks hcl => ?_, ?_, hreg2, hpc2, hf20, hf2Oth, he2, hfe2⟩
           · simpa [List.range_one] using hOne clks (by simpa [List.range_one] using hcl)
           · simpa [List.range_one] using hs2
         | succ m'' =>
-          have hCont : (wIdx + 1 != 32) = true := by
-            simp only [bne_iff_ne, ne_eq]
-            omega
-          rw [show (if wIdx + 1 != 32 then 0x188#32 else ra) = 0x188#32 by simp [hCont]] at hpc2
+          rw [show (if wIdx + 1 != 32 then 0x188#32 else ra) = 0x188#32 by
+            simp [show (wIdx + 1 != 32) = true by simp only [bne_iff_ne, ne_eq]; omega]] at hpc2
           obtain ⟨cF, shF, hRest, hsF, hregF, hpcF, hfF0, hfFOth, heF, hfeF⟩ :=
             ih (wIdx + 1) c2 sh2 (cbd2ApplyWord mode p (8 * wIdx) w) wsRest
               (by omega) (by omega) hwsRestL hs2 hreg2 hpc2 h2x1 h2x7 h2x12 h2x14 h2x15 hf20
@@ -879,14 +712,11 @@ theorem c0_cbd2_poly_a_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
                     cbd2WordPcs mode (wIdx + 1 + off) ra).flatten := by
               rw [hRg, List.map_cons, List.flatten_cons, List.map_map, Nat.add_zero]
               congr 2
-              apply List.map_congr_left
-              intro x _
-              simp only [Function.comp]
-              rw [Nat.add_assoc, Nat.add_comm 1 x]
+              exact List.map_congr_left fun x _ => by
+                simp only [Function.comp, Nat.add_assoc, Nat.add_comm 1 x]
             rw [hPcsSplit] at hcl ⊢
             let L1 := (cbd2WordPcs mode wIdx ra).length
-            have hsp : clks = clks.take L1 ++ clks.drop L1 := (List.take_append_drop L1 clks).symm
-            rw [hsp]
+            rw [(List.take_append_drop L1 clks).symm]
             have h1 := hOne (clks.take L1) (by
               rw [List.length_take]
               simp only [List.length_append] at hcl
@@ -896,44 +726,29 @@ theorem c0_cbd2_poly_a_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
               simp only [List.length_append] at hcl
               omega)
             simpa [List.map_cons] using h1.trans h2
-          · have hfold : (List.range (m'' + 2)).foldl
-                (fun acc off =>
-                  cbd2ApplyWord mode acc (8 * (wIdx + off)) ((w :: wsRest).getD off 0#32)) p =
-                (List.range (m'' + 1)).foldl
-                  (fun acc off =>
-                    cbd2ApplyWord mode acc (8 * (wIdx + 1 + off)) (wsRest.getD off 0#32))
-                  (cbd2ApplyWord mode p (8 * wIdx) w) := by
-              rw [hRg, List.foldl_cons, List.foldl_map]
-              simp only [Nat.add_zero, List.getD_cons_zero]
-              congr 1
+          · rw [hRg, List.foldl_cons, List.foldl_map]
+            simp only [Nat.add_zero, List.getD_cons_zero, List.getD_cons_succ]
+            have hfn : (fun acc off => cbd2ApplyWord mode acc (8 * (wIdx + (off + 1)))
+                (wsRest.getD off 0#32)) =
+                (fun acc off => cbd2ApplyWord mode acc (8 * (wIdx + 1 + off))
+                  (wsRest.getD off 0#32)) := by
               funext acc off
               rw [Nat.add_assoc, Nat.add_comm 1 off]
-              rfl
-            rw [hfold]
+            rw [hfn]
             exact hsF
   obtain ⟨cF, shF, hRun, hsF, hregF, hpcF, hfF0, hfFOth, heF, hfeF⟩ :=
     hLoop 32 0 cP shP polyA ws rfl (by decide) hws hsP
       (core0RegInv_of_pres hreg₀ hPrc (by decide) (by decide) (by decide) (by decide) (by decide))
-      hpcP
-      ((hPrc .x1 (by decide) (by decide)).trans hx1)
-      ((hregP .x7 (by decide)).trans hPx7)
-      (by
-        change cP.regs.get .x12 = _
-        rw [hregP .x12 (by decide), hPx12]
-        simp)
-      ((hregP .x14 (by decide)).trans hPx14)
-      ((hPrc .x15 (by decide) (by decide)).trans hx15)
-      (by
-        rw [hfP]
-        exact hf0)
+      hpcP ((hPrc .x1 (by decide) (by decide)).trans hx1) ((hregP .x7 (by decide)).trans hPx7)
+      (by change cP.regs.get .x12 = _; rw [hregP .x12 (by decide), hPx12]; simp)
+      ((hregP .x14 (by decide)).trans hPx14) ((hPrc .x15 (by decide) (by decide)).trans hx15)
+      (by rw [hfP]; exact hf0)
   refine ⟨cF, shF, fun clks hcl => ?_, ?_, hregF, hpcF, hfF0,
     fun fid hne => (hfFOth fid hne).trans (by rw [hfP]), heF.trans heP, hfeF.trans hfeP⟩
   · match clks with
     | k0 :: k1 :: k2 :: kRest =>
       have h1 := hPro [k0, k1, k2] rfl
-      have h2 := hRun kRest (by
-        unfold cbd2FullPcs at hcl
-        simpa [Nat.zero_add] using hcl)
+      have h2 := hRun kRest (by unfold cbd2FullPcs at hcl; simpa [Nat.zero_add] using hcl)
       simpa [cbd2FullPcs, fetchPcsOfLeak, Nat.zero_add] using h1.trans h2
     | [] | [_] | [_, _] =>
       unfold cbd2FullPcs at hcl

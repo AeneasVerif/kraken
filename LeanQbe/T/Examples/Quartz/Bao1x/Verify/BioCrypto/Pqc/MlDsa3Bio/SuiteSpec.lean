@@ -14,30 +14,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math.MlDsaRou
 /-!
 # Baochip-1x 3-BIO ML-DSA Converged Suite (`w5_3bio_converged`) Protocol & FIPS 204 Spec
 (`Pqc.MlDsa3Bio.SuiteSpec`)
-
-Zero-Kraken-TCB parameterized protocol, layout, static binary certification, and FIPS 204
-functional specification covering ALL **15** SHA-256-pinned Baochip-1x 3-BIO converged ML-DSA
-firmware binaries (`allMlDsaW53BioConvergedImages`):
-
-1. **Resident 3-BIO Engine (`lane3_v5_c{0,1,2}`, 3 binaries):**
-   Track 2 (strict ctgrind-clean) zero-reload ML-DSA-44/65/87 sign + verify engine on Cores `0..2`
-   (FIFOs `0..2`, event barrier `barrier_3core` on bits `0..5`, host start `ev[6]`), stack
-   `[0x0bc8, 0x1000)` strictly disjoint from `[0x0000, imgBytes)`, identical 133-word `.rodata`
-   containing 129 signed Montgomery twiddles and `.Ldc_tbl` (`Decompose` constants for `γ₂ = 95232`
-   and `γ₂ = 261888`).
-2. **Oblivious 3-Core Danger-Zone Evaluator (`w5_dz3_{4487,65}_c{0,1,2}`, 6 binaries):**
-   Track 1 (`qImemRam_obs_irrelevant`) 3-core Kahn FIFO broadcast (`FIFO 0 -> Core 0 -> FIFO 1 ->
-   Core 1 -> FIFO 2 -> Core 2`) + `barrier_3core` evaluator with branchless infinity-norm range
-   checks (`eval_batch_{6,5,4}`), stacks `[0x06e0, 0x1000)` (`4487`) and `[0x0320, 0x1000)` (`65`).
-3. **Self-DMA 3-Core FIFO-Broadcast Overlay Loader & Probe (`w5_ovl3_c{0,1,2}`, `w5_ovl3_probe`,
-   4 binaries):**
-   Zero-event, zero-FIFO3, zero-`extMem` 3-core Kahn FIFO broadcast chain (`FIFO 0 -> Core 0 ->
-   FIFO 1 -> Core 1 -> FIFO 2 -> Core 2`) self-loading executable payloads into IMEM `[0..len)` and
-   jumping to `0x0000`, plus the 16-byte `w5_ovl3_probe` payload.
-4. **Fused Kronecker PWM+INTT (`w5_fnt257_fused`, `w5_ntt769_fused`, 2 binaries):**
-   Track 2 (strict ctgrind-clean, zero secret-dependent memory accesses) 1-core-per-poly fused
-   Kronecker `FNT-257` (`sh = 18`) and `NTT-769` (`sh = 21`) early-reject engines with
-   `ZETAS_U_BASE` `.rodata` tables (124 / 128 words) and stack `[0x07e0, 0x1000)`.
 -/
 
 set_option autoImplicit false
@@ -62,22 +38,20 @@ abbrev Lane3 := Fin 3
 def laneCoreId (c : Lane3) : CoreId := ⟨c.val, by omega⟩
 
 theorem lane3_three_cases (c : Lane3) : c = 0 ∨ c = 1 ∨ c = 2 := by
-  rcases c with ⟨n, hn⟩
-  match n, hn with
-  | 0, _ => exact .inl rfl
-  | 1, _ => exact .inr (.inl rfl)
-  | 2, _ => exact .inr (.inr rfl)
+  match c with
+  | ⟨0, _⟩ => exact .inl rfl
+  | ⟨1, _⟩ => exact .inr (.inl rfl)
+  | ⟨2, _⟩ => exact .inr (.inr rfl)
 
 theorem laneCoreId_ne_three (c : Lane3) : laneCoreId c ≠ 3 := by
   rcases lane3_three_cases c with rfl | rfl | rfl <;> decide
 
 theorem coreId_four_cases (c : CoreId) : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 := by
-  rcases c with ⟨n, hn⟩
-  match n, hn with
-  | 0, _ => exact .inl rfl
-  | 1, _ => exact .inr (.inl rfl)
-  | 2, _ => exact .inr (.inr (.inl rfl))
-  | 3, _ => exact .inr (.inr (.inr rfl))
+  match c with
+  | ⟨0, _⟩ => exact .inl rfl
+  | ⟨1, _⟩ => exact .inr (.inl rfl)
+  | ⟨2, _⟩ => exact .inr (.inr (.inl rfl))
+  | ⟨3, _⟩ => exact .inr (.inr (.inr rfl))
 
 /-- Danger-zone 3-BIO firmware variant (`w5_dz3_4487` for ML-DSA-44/87, `w5_dz3_65` for 65). -/
 inductive Dz3Variant where
@@ -271,8 +245,7 @@ def w5Ovl3ProbeWords : List (BitVec 32) :=
 theorem w5Ovl3ProbeWords_eq_imem :
     imemWordsOfImage w5_ovl3_probe = w5Ovl3ProbeWords := by decide
 
-/-- Exact `.Ldc_tbl` 4-word `Decompose` table at the tail of `lane3_v5_c{0,1,2}` `.rodata`:
-`[95231, (22<<24)|0x058161, 261887, (16<<24)|0x040101]`. -/
+/-- Exact `.Ldc_tbl` 4-word `Decompose` table at the tail of `lane3_v5_c{0,1,2}` `.rodata`. -/
 def lane3DcTblExpected : List (BitVec 32) :=
   [0x000173ff#32, 0x16058161#32, 0x0003feff#32, 0x10040101#32]
 
@@ -290,38 +263,25 @@ def packCmdWord (op : BitVec 8) (flags : BitVec 24) : BitVec 32 :=
 
 theorem packCmdWord_low8 (op : BitVec 8) (flags : BitVec 24) :
     packCmdWord op flags &&& 255#32 = op.zeroExtend 32 := by
-  unfold packCmdWord
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_append, BitVec.getLsbD_setWidth]
+  have h255 : (255#32 : BitVec 32).getLsbD i = decide (i < 8) :=
+    (by decide : ∀ k : Fin 32, (255#32 : BitVec 32).getLsbD k.val = decide (k.val < 8)) ⟨i, hi⟩
+  simp only [packCmdWord, BitVec.getLsbD_and, BitVec.getLsbD_append, BitVec.getLsbD_setWidth, h255]
   by_cases h8 : i < 8
-  · have hm : (255#32 : BitVec 32).getLsbD i = true := by
-      have : (List.range 8).all (fun k => (255#32 : BitVec 32).getLsbD k) = true := by decide
-      exact List.all_eq_true.mp this i (List.mem_range.mpr h8)
-    simp [h8, hi, hm]
-  · have hm : (255#32 : BitVec 32).getLsbD i = false := by
-      rw [BitVec.getLsbD_ofNat, Nat.testBit_eq_decide_div_mod_eq]
-      have hdiv : 255 / 2 ^ i = 0 :=
-        Nat.div_eq_of_lt (Nat.lt_of_lt_of_le (by decide : 255 < 2 ^ 8)
-          (Nat.pow_le_pow_right (by decide) (by omega)))
-      simp [hdiv]
-    have hge : 8 ≤ i := by omega
-    simp [h8, hm, BitVec.getLsbD_of_ge op i hge]
+  · simp [h8, hi]
+  · simp [h8, BitVec.getLsbD_of_ge op i (by omega)]
 
 theorem packCmdWord_srli8 (op : BitVec 8) (flags : BitVec 24) :
     packCmdWord op flags >>> 8 = flags.zeroExtend 32 := by
-  unfold packCmdWord
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append, BitVec.getLsbD_setWidth]
+  simp only [packCmdWord, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+    BitVec.getLsbD_setWidth, show ¬(8 + i < 8) by omega, show 8 + i - 8 = i by omega,
+    ↓reduceIte, hi]
   by_cases h24 : i < 24
-  · have h8 : ¬(8 + i < 8) := by omega
-    have hsub : 8 + i - 8 = i := by omega
-    simp [hi, h8, hsub]
-  · have hge : 24 ≤ i := by omega
-    have h8 : ¬(8 + i < 8) := by omega
-    have hsub : 8 + i - 8 = i := by omega
-    simp [hi, h8, hsub, BitVec.getLsbD_of_ge flags i hge]
+  · simp [h24]
+  · simp [BitVec.getLsbD_of_ge flags i (by omega)]
 
 /-- `lane3_v5` halt command word (`op = 255`, arbitrary 24-bit `flags`). -/
 def lane3HaltWord (flags : BitVec 24) : BitVec 32 := packCmdWord 255#8 flags
@@ -347,26 +307,26 @@ theorem all_lane3_static_cert (c : Lane3) :
     (bioRodataWords (lane3Img c)).length = 133 ∧
     (bioRodataWords (lane3Img c)).drop 129 = lane3DcTblExpected ∧
     bioRodataWords (lane3Img c) = bioRodataWords lane3_v5_c0 := by
-  rcases lane3_three_cases c with rfl | rfl | rfl
-  · exact ⟨lane3_v5_c0_cert, by decide, by decide, by decide, by decide +kernel,
-      by decide +kernel, rfl⟩
-  · exact ⟨lane3_v5_c1_cert, by decide, by decide, by decide, by decide +kernel,
+  rcases lane3_three_cases c with rfl | rfl | rfl <;>
+    refine ⟨?_, by decide, by decide, by decide, by decide +kernel,
       by decide +kernel, by decide +kernel⟩
-  · exact ⟨lane3_v5_c2_cert, by decide, by decide, by decide, by decide +kernel,
-      by decide +kernel, by decide +kernel⟩
+  · exact lane3_v5_c0_cert
+  · exact lane3_v5_c1_cert
+  · exact lane3_v5_c2_cert
 
 theorem all_dz3_static_cert (v : Dz3Variant) (c : Lane3) :
     checkPqcCryptoImage (dz3Img v c) = true ∧
     bioImgByteLen (dz3Img v c) = (dz3Layout v c).imgBytes ∧
     (dz3Layout v c).imgBytes < (dz3Layout v c).spBase.toNat ∧
     (dz3Layout v c).imgBytes + (dz3Layout v c).stackBytes ≤ 4096 := by
-  cases v <;> rcases lane3_three_cases c with rfl | rfl | rfl
-  · exact ⟨w5_dz3_4487_c0_cert, by decide, by decide, by decide⟩
-  · exact ⟨w5_dz3_4487_c1_cert, by decide, by decide, by decide⟩
-  · exact ⟨w5_dz3_4487_c2_cert, by decide, by decide, by decide⟩
-  · exact ⟨w5_dz3_65_c0_cert, by decide, by decide, by decide⟩
-  · exact ⟨w5_dz3_65_c1_cert, by decide, by decide, by decide⟩
-  · exact ⟨w5_dz3_65_c2_cert, by decide, by decide, by decide⟩
+  cases v <;> rcases lane3_three_cases c with rfl | rfl | rfl <;>
+    refine ⟨?_, by decide, by decide, by decide⟩
+  · exact w5_dz3_4487_c0_cert
+  · exact w5_dz3_4487_c1_cert
+  · exact w5_dz3_4487_c2_cert
+  · exact w5_dz3_65_c0_cert
+  · exact w5_dz3_65_c1_cert
+  · exact w5_dz3_65_c2_cert
 
 theorem all_ovl3_static_cert (c : Lane3) :
     checkPqcCryptoImage (ovl3Img c) = true ∧
@@ -374,10 +334,11 @@ theorem all_ovl3_static_cert (c : Lane3) :
     bioImgByteLen (ovl3Img c) = (ovl3Layout c).imgBytes ∧
     (ovl3Layout c).imgBytes ≤ 4096 ∧
     bioImgByteLen w5_ovl3_probe = 16 := by
-  rcases lane3_three_cases c with rfl | rfl | rfl
-  · exact ⟨w5_ovl3_c0_cert, w5_ovl3_probe_cert, by decide, by decide, by decide⟩
-  · exact ⟨w5_ovl3_c1_cert, w5_ovl3_probe_cert, by decide, by decide, by decide⟩
-  · exact ⟨w5_ovl3_c2_cert, w5_ovl3_probe_cert, by decide, by decide, by decide⟩
+  rcases lane3_three_cases c with rfl | rfl | rfl <;>
+    refine ⟨?_, w5_ovl3_probe_cert, by decide, by decide, by decide⟩
+  · exact w5_ovl3_c0_cert
+  · exact w5_ovl3_c1_cert
+  · exact w5_ovl3_c2_cert
 
 theorem all_fusedKron_static_cert (v : FusedKronVariant) :
     checkPqcCryptoImage (fusedKronImg v) = true ∧
@@ -402,8 +363,7 @@ def MlDsa3BioCoreResetReady (c : BioCoreState) : Prop :=
   c.pc = 0#32 ∧ c.trapped = false ∧ c.pendingWb = none ∧
   c.gpioMask = bioGpioMaskReset ∧ c.eventMask = 0#32
 
-/-- 3-BIO cluster (`Cores 0..2`) post-reset readiness for arbitrary core images `img012`,
-with `FIFOs 0..2` initially empty, `eventBits = 0`, and Core `3` completely unconstrained. -/
+/-- 3-BIO cluster (`Cores 0..2`) post-reset readiness for arbitrary core images `img012`. -/
 def Cluster012ResetReady (img012 : Lane3 → BioCryptoImage) (bio : BioSystem) : Prop :=
   (∀ c : Lane3, bio.coreEnabled.get (laneCoreId c) = true) ∧
   (∀ c : Lane3, MlDsa3BioCoreResetReady (bio.cores.get (laneCoreId c))) ∧
@@ -422,8 +382,7 @@ def feedFifo0 (ws : List (BitVec 32)) (bio : BioSystem) : BioSystem :=
   let fs' : Vec4 BioFifo := ⟨pushFifoList (fs.get 0) ws, fs.get 1, fs.get 2, fs.get 3⟩
   { bio with shared := { bio.shared with fifos := fs' } }
 
-/-- Feed per-lane halt commands `flags : Lane3 → BitVec 24` into FIFOs `0..2` and assert host
-event `ev[6]` (mask `0x40`) for `lane3_v5_c{0,1,2}`. -/
+/-- Feed per-lane halt commands `flags : Lane3 → BitVec 24` into FIFOs `0..2` and assert `ev[6]`. -/
 def feedLane3Halt (flags : Lane3 → BitVec 24) (bio : BioSystem) : BioSystem :=
   let fs := bio.shared.fifos
   let fs' : Vec4 BioFifo :=
@@ -434,11 +393,7 @@ def feedLane3Halt (flags : Lane3 → BitVec 24) (bio : BioSystem) : BioSystem :=
   { bio with
     shared := { bio.shared with fifos := fs', eventBits := bio.shared.eventBits ||| 64#24 } }
 
-/-- Completion postcondition for 3-core `w5_ovl3_c{0,1,2}` self-DMA broadcast + dynamic
-`w5_ovl3_probe` execution across Cores `0..2`:
-every core `c ∈ {0,1,2}` has dynamically overwritten its own IMEM `[0..16)` with `w5_ovl3_probe`,
-jumped to `0x0000`, executed `w5_ovl3_probe`, trapped cleanly at `0x000c`, and drained
-FIFOs `0..2`. -/
+/-- Completion postcondition for 3-core `w5_ovl3_c{0,1,2}` + `w5_ovl3_probe`. -/
 def Ovl3ProbeDone (bio : BioSystem) : Prop :=
   (∀ c : Lane3,
     (bio.cores.get (laneCoreId c)).trapped = true ∧
@@ -479,35 +434,28 @@ private theorem lookup_imemOfWords_go (ws : List (BitVec 32)) (k i : Nat)
     cases i with
     | zero => simp
     | succ j =>
+      simp only [List.length_cons] at hbound hi
       have hne : (BitVec.ofNat 10 (k + (j + 1)) == BitVec.ofNat 10 k) = false := by
         rw [beq_eq_false_iff_ne]
         intro heq
         have hv := congrArg BitVec.toNat heq
         simp only [BitVec.toNat_ofNat] at hv
-        simp only [List.length_cons] at hbound hi
-        rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hv
         omega
-      rw [hne]
-      have heqIdx : k + (j + 1) = (k + 1) + j := by omega
-      rw [heqIdx]
-      simp only [List.length_cons] at hbound hi
+      rw [hne, show k + (j + 1) = (k + 1) + j by omega]
       exact ih (k + 1) j (by omega) (by omega)
 
 theorem imemMatchesImage_imemOfWords (img : BioCryptoImage)
     (hfit : (imemWordsOfImage img).length ≤ 1024) :
-    ImemMatchesImage (imemOfWords (imemWordsOfImage img)) img := by
-  intro i hi
+    ImemMatchesImage (imemOfWords (imemWordsOfImage img)) img := fun i hi => by
   have hlk := lookup_imemOfWords_go (imemWordsOfImage img) 0 i (by omega) hi
   simp only [Nat.zero_add] at hlk
   unfold WordMem.readWord imemOfWords
   rw [hlk]
 
 theorem allMlDsa3BioImages_words_le_1024 :
-    ∀ img ∈ allMlDsa3BioImages, (imemWordsOfImage img).length ≤ 1024 := by
-  intro img hmem
-  simp only [allMlDsa3BioImages, List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl <;> decide +kernel
+    ∀ img ∈ allMlDsa3BioImages, (imemWordsOfImage img).length ≤ 1024 := fun img hmem =>
+  decide_eq_true_eq.mp (List.all_eq_true.mp (by decide +kernel :
+    allMlDsa3BioImages.all (fun i => decide ((imemWordsOfImage i).length ≤ 1024)) = true) img hmem)
 
 end
 

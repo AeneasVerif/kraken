@@ -9,9 +9,6 @@ import Kraken.RISCV.Regs
 
 /-!
 # Core 0 Command 12 `.L_cmd_v_finalize` (`MlKem3Prod.Core0CmdsVFin`)
-
-Zero-Kraken-TCB `Core0HostExec` verification for CMD 12 `.L_cmd_v_finalize` (`0x8d8..0x974`) across
-all 3 modes (`mode = 0` enc, `mode = 1` fo, `mode = 2` dec_m), returning to `.L_cmd_loop` (`0x020`).
 -/
 
 set_option autoImplicit false
@@ -29,14 +26,22 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 
 @[expose] public section
 
-/-- **CMD 12 `.L_cmd_v_finalize` (`0x8d8..0x974`) Full `Core0HostExec` Theorem:**
-- `mode = 0` (`enc`): pops `0` + 32 CBD2 words + 8 message words, runs `CBD2(add)` +
-  `Decompress_1` add + `.L_comp_pack(4, false)` (pushes 32 `ct_v` words), returns to `0x020`.
-- `mode = 1` (`fo`): pops `1` + 32 CBD2 words + 8 message words + 32 expected `ct_v` words,
-  runs `CBD2(add)` + `Decompress_1` add + `.L_comp_pack(4, true)` (pushes `diff`), returns to
-  `0x020`.
-- `mode = 2` (`dec_m`): pops `2` + 32 `ct_v` words, runs `Decompress_4(sub)` + `Compress_1`
-  (pushes 8 decoded message words), waits on `FIFO0`-empty, returns to `0x020`. -/
+local macro "purePcs " pcs:term:max : term =>
+  `(fun pc hpc' => List.all_eq_true.mp (by decide : List.all $pcs c0PcPure = true) pc
+    (by simpa [fetchPcsOfLeak] using hpc'))
+
+local macro "rf_pres " hregs:term:max : tactic =>
+  `(tactic| (
+    intro r hr
+    rw [$hregs:term]
+    cases r <;> first
+      | exact absurd (by decide) hr
+      | (simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]; try rfl)))
+
+local macro "regInv5 " hr:ident hrc:ident : term =>
+  `(core0RegInv_of_pres $hr $hrc (by decide) (by decide) (by decide) (by decide) (by decide))
+
+/-- **CMD 12 `.L_cmd_v_finalize` (`0x8d8..0x974`) Full `Core0HostExec` Theorem:** -/
 theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     {st polyA vecBuf inWs msgWs expWs : List (BitVec 32)} {mode : Nat}
     (hs₀ : Core0SramState c₀ sh₀ st polyA vecBuf) (hreg₀ : Core0RegInv c₀.regs)
@@ -84,13 +89,12 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
   let shP : BioSharedState :=
     { sh₀ with fifos := sh₀.fifos.set ⟨0, by decide⟩ (sh₀.fifos.get ⟨0, by decide⟩).pop.2 }
   have hPop0 : ∀ clk, CoreIoExec 0 c₀ sh₀ [clk] cP shP
-      [.fifoPop ⟨0, by decide⟩ (BitVec.ofNat 32 mode)] [0x8d8#32] :=
-    fun clk => by
-      have h := c0_step_fifoPop (fid := ⟨0, by decide⟩) (rd := .x10) (isAdd := false) clk
-        hs₀.1 hs₀.2.1 hdec0 hwf0 (by simpa [fifoReg] using hop0) (by decide) (by decide) hf0
-      rw [hpc, hsz0,
-        show ((0x8d8#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x8dc#32 by decide] at h
-      exact h
+      [.fifoPop ⟨0, by decide⟩ (BitVec.ofNat 32 mode)] [0x8d8#32] := fun clk => by
+    have h := c0_step_fifoPop (fid := ⟨0, by decide⟩) (rd := .x10) (isAdd := false) clk
+      hs₀.1 hs₀.2.1 hdec0 hwf0 (by simpa [fifoReg] using hop0) (by decide) (by decide) hf0
+    rw [hpc, hsz0,
+      show ((0x8d8#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x8dc#32 by decide] at h
+    exact h
   have hsP : Core0SramState cP shP st polyA vecBuf :=
     ⟨hs₀.1, hs₀.2.1, hs₀.2.2.1, hstL, hpL, hvL,
      hs₀.2.2.2.2.2.2.1, hs₀.2.2.2.2.2.2.2.1, hs₀.2.2.2.2.2.2.2.2⟩
@@ -104,62 +108,46 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
              .fetch 0x8e0#32 4, .branch (decide (mode = 2))])
       (fun rf st' p' vb' => st' = st1 ∧ p' = polyA ∧ vb' = vecBuf ∧
         ∀ r : Reg, r ≠ .x11 → rf.get r = cP.toScratchRegFile.get r)
-      (by decide) (by decide) (by decide) (by decide)
-      (fun pc hpc' => List.all_eq_true.mp (by decide :
-        ([0x8dc#32, 0x8de#32, 0x8e0#32].all c0PcPure) = true) pc
-        (by simpa [fetchPcsOfLeak] using hpc'))
+      (by decide) (by decide) (by decide) (by decide) (purePcs [0x8dc#32, 0x8de#32, 0x8e0#32])
       hsP rfl
       (fun d R hregs hmem => by
         rcases d with ⟨dr, dm, dc⟩
         dsimp only at hregs hmem ⊢
-        have hx2' : dr.get .x2 = c0StackBase := by
-          rw [hregs, cP.toScratchRegFile_get_lt16 (by decide)]
-          exact hregP.1
-        have hx10' : dr.get .x10 = BitVec.ofNat 32 mode := by
-          rw [hregs, cP.toScratchRegFile_get_lt16 (by decide)]
-          rfl
         bct_step ⟨.SW .x10 ⟨.x2, .int64 8⟩⟩
-        rw [hx2', hx10', show BitVec.setWidth 32 (Int64.toBitVec 8) = 8#32 by decide]
+        rw [show dr.get .x2 = c0StackBase by
+              rw [hregs, cP.toScratchRegFile_get_lt16 (by decide)]
+              exact hregP.1,
+          show dr.get .x10 = BitVec.ofNat 32 mode by
+              rw [hregs, cP.toScratchRegFile_get_lt16 (by decide)]
+              rfl,
+          show BitVec.setWidth 32 (Int64.toBitVec 8) = 8#32 by decide]
         refine words32_store32_sep_cont (ws := st) (base := c0StackBase) (i := 2)
           (by omega) (by omega) (by decide) (by decide) (by ecancel) fun dm1 hdm1 => ?_
         bct_step ⟨.ADDI .x11 .x0 (.int64 2)⟩
         bct_step ⟨.BEQ .x10 .x11 (.int64 92)⟩
-        rw [hx10']
-        rcases hmode with rfl | rfl | rfl
-        · simp only [show (BitVec.ofNat 32 0 == 0#32 + 2#32) = false by decide,
-            Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-          refine .done _ ⟨by
+        rw [show dr.get .x10 = BitVec.ofNat 32 mode by
+              rw [hregs, cP.toScratchRegFile_get_lt16 (by decide)]
+              rfl]
+        rcases hmode with rfl | rfl | rfl <;>
+          simp only [show (BitVec.ofNat 32 0 == 0#32 + 2#32) = false by decide,
+            show (BitVec.ofNat 32 1 == 0#32 + 2#32) = false by decide,
+            show (BitVec.ofNat 32 2 == 0#32 + 2#32) = true by decide,
+            Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] <;>
+          (try bct_jmp 0x8e0 0x8e4 92 0x93c) <;>
+          exact .done _ ⟨by
               simp only [dispPc]
-              exact (int64_ofNat_eq_zeroExtend 0x8e4 (by decide)).symm,
+              first | exact (int64_ofNat_eq_zeroExtend 0x8e4 (by decide)).symm
+                    | exact (int64_ofNat_eq_zeroExtend 0x93c (by decide)).symm,
             ⟨st1, polyA, vecBuf, by simp [st1, hstL], hpL, hvL, by dsimp only [st1]; ecancel,
-              rfl, rfl, rfl, fun r hr => by
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (Ne.symm hr), hregs]⟩, by simp⟩
-        · simp only [show (BitVec.ofNat 32 1 == 0#32 + 2#32) = false by decide,
-            Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-          refine .done _ ⟨by
-              simp only [dispPc]
-              exact (int64_ofNat_eq_zeroExtend 0x8e4 (by decide)).symm,
-            ⟨st1, polyA, vecBuf, by simp [st1, hstL], hpL, hvL, by dsimp only [st1]; ecancel,
-              rfl, rfl, rfl, fun r hr => by
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (Ne.symm hr), hregs]⟩, by simp⟩
-        · simp only [show (BitVec.ofNat 32 2 == 0#32 + 2#32) = true by decide, ↓reduceIte]
-          bct_jmp 0x8e0 0x8e4 92 0x93c
-          refine .done _ ⟨by
-              simp only [dispPc]
-              exact (int64_ofNat_eq_zeroExtend 0x93c (by decide)).symm,
-            ⟨st1, polyA, vecBuf, by simp [st1, hstL], hpL, hvL, by dsimp only [st1]; ecancel,
-              rfl, rfl, rfl, fun r hr => by
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (Ne.symm hr), hregs]⟩, by simp⟩)
+              rfl, rfl, rfl,
+                fun r hr => by dsimp only; rw [RegFile.get_set_of_ne _ (Ne.symm hr), hregs]⟩,
+            by simp⟩)
   rw [hstD, hpD, hvbD] at hsD
   have hDrc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [11] → cD.regs.get r = cP.regs.get r :=
     fun r hr hnm => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hnm
       rw [hregD r hr, hDpres r (reg_ne_of_toNat_ne hnm), cP.toScratchRegFile_get_lt16 hr]
-  have hregD' := core0RegInv_of_pres hregP hDrc
-    (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hregD' := regInv5 hregP hDrc
   have hfD0 : (shD.fifos.get ⟨0, by decide⟩).entries =
       if mode = 2 then inWs else inWs ++ msgWs ++ if mode = 1 then expWs else [] := by
     rw [hfD]
@@ -180,10 +168,7 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         (fun rf st' p' vb' => st' = st1 ∧ p' = polyA ∧ vb' = vecBuf ∧
           rf.get .x1 = 0x944#32 ∧ rf.get .x10 = BitVec.ofNat 32 4 ∧ rf.get .x15 = 1#32 ∧
           ∀ r : Reg, r.toNat ∉ [1, 10, 15] → rf.get r = cD.toScratchRegFile.get r)
-        (by decide) (by decide) (by decide) (by decide)
-        (fun pc hpc' => List.all_eq_true.mp (by decide :
-          ([0x93c#32, 0x93e#32, 0x940#32].all c0PcPure) = true) pc
-          (by simpa [fetchPcsOfLeak] using hpc'))
+        (by decide) (by decide) (by decide) (by decide) (purePcs [0x93c#32, 0x93e#32, 0x940#32])
         hsD (by simpa [dispPc] using hpcD)
         (fun d R hregs hmem => by
           rcases d with ⟨dr, dm, dc⟩
@@ -192,24 +177,15 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
           bct_step ⟨.ADDI .x15 .x0 (.int64 1)⟩
           bct_step ⟨.JAL .x1 (.int64 (-2120))⟩
           bct_jmp 0x940 0x944 (-2120) 0x0f8
-          refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x0f8 (by decide)).symm,
+          exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x0f8 (by decide)).symm,
             ⟨st1, polyA, vecBuf, by simp [st1, hstL], hpL, hvL, hmem, rfl, rfl, rfl,
-              by simp [RegFile.get_set_same],
-              by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-              by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-              fun r hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)), hregs]⟩, rfl⟩)
+              by simp [RegFile.get_set_same], by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+              by simp [RegFile.get_set_of_ne, RegFile.get_set_same], by rf_pres hregs⟩, rfl⟩)
     rw [hst1', hp1, hvb1] at hs1
     have h1rc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [1, 10, 15] → c1.regs.get r = cD.regs.get r :=
       fun r hr hnm => by rw [hreg1 r hr, h1pres r hnm, cD.toScratchRegFile_get_lt16 hr]
-    have hreg1' := core0RegInv_of_pres hregD' h1rc
-      (by decide) (by decide) (by decide) (by decide) (by decide)
     obtain ⟨c2, sh2, hDec, hs2, hreg2, hpc2, hf20, hf2Oth, he2, hfe2⟩ :=
-      c0_decomp_d_exec (bits := 4) (mode := true) (rest := []) hs1 hreg1' hpc1
+      c0_decomp_d_exec (bits := 4) (mode := true) (rest := []) hs1 (regInv5 hregD' h1rc) hpc1
         ((hreg1 .x1 (by decide)).trans h1x1) (by decide) (Or.inl rfl)
         ((hreg1 .x10 (by decide)).trans h1x10) ((hreg1 .x15 (by decide)).trans h1x15)
         hinL (by rw [hf1, hfD0, List.append_nil])
@@ -224,40 +200,28 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         (fun rf st' p' vb' => st' = stDec ∧ p' = pDec ∧ vb' = vecBuf ∧
           rf.get .x11 = c0PolyABase ∧ rf.get .x13 = 8#32 ∧ rf.get .x14 = 1664#32 ∧
           ∀ r : Reg, r.toNat ∉ [11, 13, 14] → rf.get r = c2.toScratchRegFile.get r)
-        (by decide) (by decide) (by decide) (by decide)
-        (fun pc hpc' => List.all_eq_true.mp (by decide :
-          ([0x944#32, 0x946#32, 0x948#32].all c0PcPure) = true) pc
-          (by simpa [fetchPcsOfLeak] using hpc'))
+        (by decide) (by decide) (by decide) (by decide) (purePcs [0x944#32, 0x946#32, 0x948#32])
         hs2 hpc2
         (fun d R hregs hmem => by
           rcases d with ⟨dr, dm, dc⟩
           dsimp only at hregs hmem ⊢
-          have hx2' : dr.get .x2 = c0StackBase := by
-            rw [hregs, c2.toScratchRegFile_get_lt16 (by decide)]
-            exact hreg2.1
           bct_step ⟨.ADDI .x11 .x2 (.int64 64)⟩
-          rw [hx2',
+          rw [show dr.get .x2 = c0StackBase by
+                rw [hregs, c2.toScratchRegFile_get_lt16 (by decide)]
+                exact hreg2.1,
             show c0StackBase + BitVec.setWidth 32 (Int64.toBitVec 64) = c0PolyABase by decide]
           bct_step ⟨.ADDI .x13 .x0 (.int64 8)⟩
           bct_step ⟨.ADDI .x14 .x0 (.int64 1664)⟩
-          refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x94c (by decide)).symm,
+          exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x94c (by decide)).symm,
             ⟨stDec, pDec, vecBuf, hstDecL, hpDecL, hvL, hmem, rfl, rfl, rfl,
               by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
               by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-              by simp [RegFile.get_set_same],
-              fun r hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)), hregs]⟩, rfl⟩)
+              by simp [RegFile.get_set_same], by rf_pres hregs⟩, rfl⟩)
     rw [hst3, hp3, hvb3] at hs3
     have h3rc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [11, 13, 14] → c3.regs.get r = c2.regs.get r :=
       fun r hr hnm => by rw [hreg3 r hr, h3pres r hnm, c2.toScratchRegFile_get_lt16 hr]
-    have hreg3' := core0RegInv_of_pres hreg2 h3rc
-      (by decide) (by decide) (by decide) (by decide) (by decide)
     obtain ⟨c4, sh4, hC1, hs4, hreg4, hpc4, hf40, hf4Oth, he4, hfe4⟩ :=
-      c0_vfin_c1_words_exec 8 0 c3 sh3 rfl (by decide) hs3 hreg3' hpc3
+      c0_vfin_c1_words_exec 8 0 c3 sh3 rfl (by decide) hs3 (regInv5 hreg2 h3rc) hpc3
         (by change c3.regs.get .x11 = _; rw [hreg3 .x11 (by decide), h3x11]; simp)
         ((hreg3 .x13 (by decide)).trans h3x13) ((hreg3 .x14 (by decide)).trans h3x14)
         (by rw [hf3]; exact hf20)
@@ -288,15 +252,13 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         exact Vec4.get_set_of_ne _ (Ne.symm h0) _,
       by rw [heF, heJw, he4, he3, he2, he1, heD],
       by rw [hfeF, hfeJw, hfe4, hfe3, hfe2, hfe1, hfeD]⟩
-    · have hWaitH :=
-        Core0HostExec.of_coreIoExec (pcs := [0x04c#32, 0x050#32, 0x054#32, 0x056#32]) hWait
-      have hAll := (((((hPreD.trans (Core0HostExec.of_coreIoExec hSet2)).trans
+    · have hAll := (((((hPreD.trans (Core0HostExec.of_coreIoExec hSet2)).trans
         (Core0HostExec.of_coreIoExec hDec)).trans (Core0HostExec.of_coreIoExec hC1Pre)).trans
-        hC1).trans (Core0HostExec.of_single hJw)).trans hWaitH
+        hC1).trans (Core0HostExec.of_single hJw)).trans
+        (Core0HostExec.of_coreIoExec (pcs := [0x04c#32, 0x050#32, 0x054#32, 0x056#32]) hWait)
       rw [haggEq] at hAll
-      simp only [c0CmdVFinalizePcs, comp1ExtractWords, Nat.zero_add, ↓reduceIte, fetchPcsOfLeak,
-        List.append_nil, List.nil_append, List.cons_append, List.append_assoc] at hAll ⊢
-      exact hAll
+      simpa only [c0CmdVFinalizePcs, comp1ExtractWords, Nat.zero_add, ↓reduceIte, fetchPcsOfLeak,
+        List.append_nil, List.nil_append, List.cons_append, List.append_assoc] using hAll
     · intro i hi
       rw [← getElem_eq_getD_of_lt stDec i 0#32 (by omega)]
       simp [stDec, st1, List.getElem_set_ne (by omega : 3 ≠ i),
@@ -311,9 +273,7 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         (fun rf st' p' vb' => st' = st1 ∧ p' = polyA ∧ vb' = vecBuf ∧
           rf.get .x1 = 0x8ec#32 ∧ rf.get .x15 = 1#32 ∧
           ∀ r : Reg, r.toNat ∉ [1, 15] → rf.get r = cD.toScratchRegFile.get r)
-        (by decide) (by decide) (by decide) (by decide)
-        (fun pc hpc' => List.all_eq_true.mp (by decide :
-          ([0x8e4#32, 0x8e8#32].all c0PcPure) = true) pc (by simpa [fetchPcsOfLeak] using hpc'))
+        (by decide) (by decide) (by decide) (by decide) (purePcs [0x8e4#32, 0x8e8#32])
         hsD (by simpa [dispPc, hm2] using hpcD)
         (fun d R hregs hmem => by
           rcases d with ⟨dr, dm, dc⟩
@@ -321,23 +281,16 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
           bct_step ⟨.ADDI .x15 .x0 (.int64 1)⟩
           bct_step ⟨.JAL .x1 (.int64 (-1896))⟩
           bct_jmp 0x8e8 0x8ec (-1896) 0x180
-          refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x180 (by decide)).symm,
+          exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x180 (by decide)).symm,
             ⟨st1, polyA, vecBuf, by simp [st1, hstL], hpL, hvL, hmem, rfl, rfl, rfl,
-              by simp [RegFile.get_set_same],
-              by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-              fun r hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)), hregs]⟩, rfl⟩)
+              by simp [RegFile.get_set_same], by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
+              by rf_pres hregs⟩, rfl⟩)
     rw [hst1', hp1, hvb1] at hs1
     have h1rc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [1, 15] → c1.regs.get r = cD.regs.get r :=
       fun r hr hnm => by rw [hreg1 r hr, h1pres r hnm, cD.toScratchRegFile_get_lt16 hr]
-    have hreg1' := core0RegInv_of_pres hregD' h1rc
-      (by decide) (by decide) (by decide) (by decide) (by decide)
     obtain ⟨c2, sh2, hCbd, hs2, hreg2, hpc2, hf20, hf2Oth, he2, hfe2⟩ :=
       c0_cbd2_poly_a_exec (mode := true) (rest := msgWs ++ if mode = 1 then expWs else [])
-        hs1 hreg1' hpc1 ((hreg1 .x1 (by decide)).trans h1x1) (by decide)
+        hs1 (regInv5 hregD' h1rc) hpc1 ((hreg1 .x1 (by decide)).trans h1x1) (by decide)
         ((hreg1 .x15 (by decide)).trans h1x15) hinL (by rw [hf1, hfD0, List.append_assoc])
     let pCbd := cbd2ApplyWords true polyA inWs
     have hpCbdL : pCbd.length = 128 := hs2.2.2.2.2.1
@@ -349,42 +302,30 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
           rf.get .x11 = c0PolyABase ∧ rf.get .x12 = c0PolyABase + 512#32 ∧
           rf.get .x14 = 1665#32 ∧
           ∀ r : Reg, r.toNat ∉ [11, 12, 14] → rf.get r = c2.toScratchRegFile.get r)
-        (by decide) (by decide) (by decide) (by decide)
-        (fun pc hpc' => List.all_eq_true.mp (by decide :
-          ([0x8ec#32, 0x8f0#32, 0x8f4#32].all c0PcPure) = true) pc
-          (by simpa [fetchPcsOfLeak] using hpc'))
+        (by decide) (by decide) (by decide) (by decide) (purePcs [0x8ec#32, 0x8f0#32, 0x8f4#32])
         hs2 hpc2
         (fun d R hregs hmem => by
           rcases d with ⟨dr, dm, dc⟩
           dsimp only at hregs hmem ⊢
-          have hx2' : dr.get .x2 = c0StackBase := by
-            rw [hregs, c2.toScratchRegFile_get_lt16 (by decide)]
-            exact hreg2.1
           bct_step ⟨.ADDI .x11 .x2 (.int64 64)⟩
-          rw [hx2',
+          rw [show dr.get .x2 = c0StackBase by
+                rw [hregs, c2.toScratchRegFile_get_lt16 (by decide)]
+                exact hreg2.1,
             show c0StackBase + BitVec.setWidth 32 (Int64.toBitVec 64) = c0PolyABase by decide]
           bct_step ⟨.ADDI .x12 .x11 (.int64 512)⟩
           rw [show BitVec.setWidth 32 (Int64.toBitVec 512) = 512#32 by decide]
           bct_step ⟨.ADDI .x14 .x0 (.int64 1665)⟩
-          refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x8f8 (by decide)).symm,
+          exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x8f8 (by decide)).symm,
             ⟨st1, pCbd, vecBuf, by simp [st1, hstL], hpCbdL, hvL, hmem, rfl, rfl, rfl,
               by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
               by simp [RegFile.get_set_of_ne, RegFile.get_set_same],
-              by simp [RegFile.get_set_same],
-              fun r hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)), hregs]⟩, rfl⟩)
+              by simp [RegFile.get_set_same], by rf_pres hregs⟩, rfl⟩)
     rw [hst3, hp3, hvb3] at hs3
     have h3rc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [11, 12, 14] → c3.regs.get r = c2.regs.get r :=
       fun r hr hnm => by rw [hreg3 r hr, h3pres r hnm, c2.toScratchRegFile_get_lt16 hr]
-    have hreg3' := core0RegInv_of_pres hreg2 h3rc
-      (by decide) (by decide) (by decide) (by decide) (by decide)
     obtain ⟨c4, sh4, hD1, hs4, hreg4, hpc4, hf40, hf4Oth, he4, hfe4⟩ :=
       c0_vfin_d1_words_exec (expTail := if mode = 1 then expWs else []) 8 0 pCbd msgWs c3 sh3
-        rfl (by decide) (hmsgL hm2) hs3 hreg3' hpc3
+        rfl (by decide) (hmsgL hm2) hs3 (regInv5 hreg2 h3rc) hpc3
         (by change c3.regs.get .x11 = _; rw [hreg3 .x11 (by decide), h3x11]; simp)
         ((hreg3 .x12 (by decide)).trans h3x12) ((hreg3 .x14 (by decide)).trans h3x14)
         (by rw [hf3]; exact hf20)
@@ -398,42 +339,33 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
           rf.get .x10 = BitVec.ofNat 32 4 ∧
           rf.get .x11 = (if (mode == 1) then 1#32 else 0#32) ∧
           ∀ r : Reg, r.toNat ∉ [10, 11] → rf.get r = c4.toScratchRegFile.get r)
-        (by decide) (by decide) (by decide) (by decide)
-        (fun pc hpc' => List.all_eq_true.mp (by decide :
-          ([0x934#32, 0x938#32, 0x93a#32].all c0PcPure) = true) pc
-          (by simpa [fetchPcsOfLeak] using hpc'))
+        (by decide) (by decide) (by decide) (by decide) (purePcs [0x934#32, 0x938#32, 0x93a#32])
         hs4 hpc4
         (fun d R hregs hmem => by
           rcases d with ⟨dr, dm, dc⟩
           dsimp only at hregs hmem ⊢
-          have hx2' : dr.get .x2 = c0StackBase := by
-            rw [hregs, c4.toScratchRegFile_get_lt16 (by decide)]
-            exact hreg4.1
           bct_step ⟨.LW .x11 ⟨.x2, .int64 8⟩⟩
-          rw [hx2', show BitVec.setWidth 32 (Int64.toBitVec 8) = 8#32 by decide,
+          rw [show dr.get .x2 = c0StackBase by
+                rw [hregs, c4.toScratchRegFile_get_lt16 (by decide)]
+                exact hreg4.1,
+            show BitVec.setWidth 32 (Int64.toBitVec 8) = 8#32 by decide,
             words32_load32_sep (ws := st1) (base := c0StackBase) (i := 2)
               (by simp [st1, hstL]) (by simp [st1, hstL]) (by decide) (by decide) (by ecancel)]
           simp only [st1, List.getElem_set_self]
           bct_step ⟨.ADDI .x10 .x0 (.int64 4)⟩
           bct_step ⟨.JAL .x0 (.int64 (-806))⟩
           bct_jmp 0x93a 0x93c (-806) 0x614
-          refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x614 (by decide)).symm,
+          exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x614 (by decide)).symm,
             ⟨st1, pD1, vecBuf, by simp [st1, hstL], hs4.2.2.2.2.1, hvL, hmem, rfl, rfl, rfl,
               by simp [RegFile.get_set_same],
               by
                 simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
                   not_false_eq_true]
                 rcases hmode01 with rfl | rfl <;> decide,
-              fun r hr => by
-                simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-                dsimp only
-                rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-                  RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)), hregs]⟩, by simp⟩)
+              by rf_pres hregs⟩, by simp⟩)
     rw [hst5, hp5, hvb5] at hs5
     have h5rc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [10, 11] → c5.regs.get r = c4.regs.get r :=
       fun r hr hnm => by rw [hreg5 r hr, h5pres r hnm, c4.toScratchRegFile_get_lt16 hr]
-    have hreg5' := core0RegInv_of_pres hreg4 h5rc
-      (by decide) (by decide) (by decide) (by decide) (by decide)
     have hagg5 : ({ sh5 with fifos := sh5.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents =
         ({ sh₀ with fifos := sh₀.fifos.set ⟨0, by decide⟩ {} }).aggregatedEvents := by
       unfold BioSharedState.aggregatedEvents
@@ -449,8 +381,9 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         dsimp only [shP]
         rw [Vec4.get_set_of_ne _ (Ne.symm h0)]
     obtain ⟨c6, sh6, hComp, hs6, hreg6, hpc6, hf60, hf6Oth, he6, hfe6⟩ :=
-      c0_comp_pack_exec (bits := 4) (fo := mode == 1) (expWs := expWs) hs5 hreg5' hpc5 (Or.inl rfl)
-        ((hreg5 .x10 (by decide)).trans h5x10) ((hreg5 .x11 (by decide)).trans h5x11)
+      c0_comp_pack_exec (bits := 4) (fo := mode == 1) (expWs := expWs) hs5 (regInv5 hreg4 h5rc)
+        hpc5 (Or.inl rfl) ((hreg5 .x10 (by decide)).trans h5x10)
+        ((hreg5 .x11 (by decide)).trans h5x11)
         (by rw [hf5, hf40]; rcases hmode01 with rfl | rfl <;> rfl)
         (fun h => hexpL (beq_iff_eq.mp h)) (by rw [hagg5]; exact hready)
     refine ⟨c6, sh6, st1.set 3 (if (mode == 1) then 1#32 else 0#32), ?_, hs6, ?_, hreg6, hpc6,
@@ -464,9 +397,8 @@ theorem c0_cmd_v_finalize_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         (Core0HostExec.of_coreIoExec hCbd)).trans (Core0HostExec.of_coreIoExec hD1Pre)).trans
         hD1).trans (Core0HostExec.of_coreIoExec hTail)).trans hComp
       rw [hagg5] at hAll
-      simp only [c0CmdVFinalizePcs, hm2, ↓reduceIte, fetchPcsOfLeak, List.append_nil,
-        List.nil_append, List.cons_append, List.append_assoc] at hAll ⊢
-      exact hAll
+      simpa only [c0CmdVFinalizePcs, hm2, ↓reduceIte, fetchPcsOfLeak, List.append_nil,
+        List.nil_append, List.cons_append, List.append_assoc] using hAll
     · intro i hi
       rw [← getElem_eq_getD_of_lt _ i 0#32 (by simp [st1, hstL]; omega)]
       simp [st1, List.getElem_set_ne (by omega : 3 ≠ i), List.getElem_set_ne (by omega : 2 ≠ i),

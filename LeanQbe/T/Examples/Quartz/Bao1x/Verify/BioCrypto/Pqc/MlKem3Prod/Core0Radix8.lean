@@ -8,20 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.MlKem3Prod.Co
 import Kraken.RISCV.Regs
 
 /-!
-# Core 0 Radix-8 SWAR NTT Machine-Code Proof (`MlKem3Prod.Core0Ntt`)
-
-Verified directly on `Kraken.RISCV.CTByteSem` (`CtProfile.bao1x`), `KrakenKit.ByteCtStep`,
-`Kraken.SeparationMem`, and `Kraken.tailrec_loop` over the exact assembled slice
-`c0NttFullBytes := c0Subr 0x1f0 0x44c` (`.L_swar_pl` + `.L_radix8_ct` + `.L_ntt_poly_a`):
-
-1. **`radix8_ct_spec` (`0x210..0x2fc`)**: exact 8-point SWAR Radix-8 CT butterfly
-   (`swarRadix8`) with fixed `CtProfile.bao1x` trace `radix8Leak`.
-2. **`ntt_poly_a_ct_spec` (`0x2fc..0x44c`)**: full 7-layer SWAR Radix-8 NTT
-   (pre-bias `+7q` on lower half, Pass 1 L0..L2, Pass 2 L3..L5, Pass 3 L6) producing
-   `fwNttWords polyA`, preserving `Core0RegInv`, `st[0..5]`, `.rodata`, and frame `R`,
-   with fixed secret-independent `CtProfile.bao1x` trace `nttPolyALeak ra`.
-3. **`ntt_poly_a_matches_ref`**: connects `ntt_poly_a_ct_spec` via `fwNttWords_eq_ntt`
-   to `BoringSsl.Ref.MlKem768.ntt` with every output lane in `[7, 49931]`.
+# Core 0 Radix-8 SWAR NTT Machine-Code Proof (`MlKem3Prod.Core0Radix8`)
 -/
 
 set_option autoImplicit false
@@ -51,13 +38,11 @@ private theorem c0SwarPl_in_nttFull : SubImageAt c0NttFullBytes c0SwarPlBytes 0x
   have h1 : c0SwarPlBytes.size = 0x20 := c0Subr_size 0x1f0 0x210
   have h2 : c0NttFullBytes.size = 0x25c := c0Subr_size 0x1f0 0x44c
   refine ⟨by rw [h2]; decide, by decide, by rw [h1, h2]; decide, fun i hi => ?_⟩
-  have hi' : i < 0x20 := by omega
   have ha := (c0Subr_subImageAt 0x1f0 0x44c (by decide) (by decide)).2.2.2 i (by rw [h2]; omega)
   have hb := (c0Subr_subImageAt 0x1f0 0x210 (by decide) (by decide)).2.2.2 i hi
   simp only [show (0x1f0#32).toNat - (0x1f0#32).toNat = 0 by decide, Nat.zero_add]
   exact ha.symm.trans hb
 
-/-- Lift `swar_pl_ct_spec` into `c0NttFullBytes`. -/
 private theorem swar_pl_in_ntt (d : MachineData 32) (ra w zu : BitVec 32) (k₀ : LeakTrace 32)
     (heven : ra.getLsbD 0 = false)
     (hx1 : d.regs.get .x1 = ra) (hx3 : d.regs.get .x3 = c0Q)
@@ -83,14 +68,17 @@ theorem int64_ofNat_toBitVec (n : Nat) : (Int64.ofNat n).toBitVec = BitVec.ofNat
 
 theorem c0ZetaPtr_eq_rodata (k : Nat) :
     c0ZetaPtr k = c0RodataBase + BitVec.ofNat 32 (2 * (24 + k)) := by
-  unfold c0ZetaPtr; congr 2; omega
+  unfold c0ZetaPtr
+  congr 2
+  omega
 
 theorem c0ZetaPtr_off_bv (k n : Nat) :
     c0ZetaPtr k + BitVec.ofNat 32 (2 * n) =
       c0RodataBase + BitVec.ofNat 32 (2 * (24 + (k + n))) := by
   unfold c0ZetaPtr
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  congr 2; omega
+  congr 2
+  omega
 
 theorem c0ZetaPtr_off_aligned_bv (k n : Nat) (hkn : k + n < 128) :
     isAligned .W16 (c0ZetaPtr k + BitVec.ofNat 32 (2 * n)) = true := by
@@ -104,17 +92,14 @@ theorem c0ZetaPtr_off_aligned_bv (k n : Nat) (hkn : k + n < 128) :
 
 theorem c0ZetaPtr_aligned (k : Nat) (hk : k < 128) :
     isAligned .W16 (c0ZetaPtr k) = true := by
-  apply isAligned_W16_of_mod2
-  unfold c0ZetaPtr c0RodataBase
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : 48 + 2 * k < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : 0xa04 + (48 + 2 * k) < 2 ^ 32)]
-  omega
+  simpa using c0ZetaPtr_off_aligned_bv k 0 (by omega)
 
 theorem c0PolyA_step_bv (j dW : Nat) :
     (c0PolyABase + BitVec.ofNat 32 (4 * j)) + BitVec.ofNat 32 (4 * dW) =
       c0PolyABase + BitVec.ofNat 32 (4 * (j + dW)) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]; congr 2; omega
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  congr 2
+  omega
 
 theorem c0PolyA_aligned (idx : Nat) (h : idx < 128) :
     isAligned .W32 (c0PolyABase + BitVec.ofNat 32 (4 * idx)) = true := by
@@ -139,25 +124,20 @@ theorem ofBitVec_ofNat32_eq (n : Nat) (hn : n < 2 ^ 32) :
     BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
 
 theorem bne_polyA_eq (a b : Nat) (ha : a ≤ 128) (hb : b ≤ 128) :
-    (c0PolyABase + BitVec.ofNat 32 (4 * a) != c0PolyABase + BitVec.ofNat 32 (4 * b)) = (a != b) :=
-      by
-  have h : (c0PolyABase + BitVec.ofNat 32 (4 * a) = c0PolyABase + BitVec.ofNat 32 (4 * b)) ↔ a =
-    b := by
-    constructor
-    · intro heq
-      have h1 := congrArg BitVec.toNat heq
-      simp only [c0PolyABase, BitVec.toNat_add, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : 4 * a < 2 ^ 32),
-        Nat.mod_eq_of_lt (by omega : 4 * b < 2 ^ 32),
-        Nat.mod_eq_of_lt (by omega : 0xc00 + 4 * a < 2 ^ 32),
-        Nat.mod_eq_of_lt (by omega : 0xc00 + 4 * b < 2 ^ 32)] at h1
-      omega
-    · intro h; subst h; rfl
+    (c0PolyABase + BitVec.ofNat 32 (4 * a) != c0PolyABase + BitVec.ofNat 32 (4 * b)) =
+      (a != b) := by
   by_cases hab : a = b
-  · subst hab; simp
-  · have hne : c0PolyABase + BitVec.ofNat 32 (4 * a) ≠ c0PolyABase + BitVec.ofNat 32 (4 * b) :=
-      fun heq => hab (h.mp heq)
-    rw [bne_iff_ne.mpr hne, bne_iff_ne.mpr hab]
+  · subst hab
+    simp
+  · rw [bne_iff_ne.mpr hab, bne_iff_ne.mpr]
+    intro heq
+    have h1 := congrArg BitVec.toNat heq
+    simp only [c0PolyABase, BitVec.toNat_add, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : 4 * a < 2 ^ 32),
+      Nat.mod_eq_of_lt (by omega : 4 * b < 2 ^ 32),
+      Nat.mod_eq_of_lt (by omega : 0xc00 + 4 * a < 2 ^ 32),
+      Nat.mod_eq_of_lt (by omega : 0xc00 + 4 * b < 2 ^ 32)] at h1
+    omega
 
 /-! ## 2. `.L_radix8_ct` (`0x210..0x2fc`): 3-Stage SWAR Radix-8 CT Butterfly -/
 
@@ -212,6 +192,29 @@ def radix8S2Leak (ra zp2 : BitVec 32) : LeakTrace 32 :=
 def radix8Leak (ra zp0 zp1 zp2 : BitVec 32) : LeakTrace 32 :=
   radix8S0Leak zp0 ++ radix8S1Leak zp1 ++ radix8S2Leak ra zp2
 
+local macro "rf_simp" : tactic =>
+  `(tactic| simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
+    not_false_eq_true])
+
+local macro "call_pl " ret:num v:term:max z:term:max hx3:ident hx11:ident : tactic =>
+  `(tactic| (
+    refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ (BitVec.ofNat 32 $ret) $v $z _ (by decide)
+      (by rf_simp; decide) (by rf_simp; exact $hx3) (by rf_simp) (by rf_simp; exact $hx11)
+      (by rf_simp)) ?_
+    rintro ⟨⟨⟨_, _, _⟩, _⟩, _⟩ ⟨hpc, hdmEq, hr, htr⟩
+    dsimp only at hpc hdmEq hr htr
+    rw [ofBitVec_ofNat32_eq $ret (by decide)] at hpc
+    subst hpc
+    rw [hdmEq, hr, htr]))
+
+local macro "ld_zeta " st:term:max idx:term:max hx2:term:max hst12:term:max : tactic =>
+  `(tactic| (
+    bct_step ⟨.LW .x8 ⟨.x2, .int64 48⟩⟩
+    rw [($hx2), words32_load32_sep (ws := $st) (base := c0StackBase) (i := 12)
+      (by omega) (by omega) (by decide) (by decide) (by ecancel), ($hst12)]
+    bct_step ⟨.MUL .x27 .x27 .x8⟩
+    rw [c0Zeta_mul_eq $idx (by omega)]))
+
 /-- Stage 0 of `.L_radix8_ct` (`0x210..0x250`): 4 butterflies with `zZu k0`. -/
 private theorem radix8_s0_ct (d : MachineData 32) (st : List (BitVec 32))
     (k0 k1 : Nat) (ra v0 v1 v2 v3 v4 v5 v6 v7 : BitVec 32) (R : Mem 32 → Prop) (k₀ : LeakTrace 32)
@@ -257,9 +260,9 @@ private theorem radix8_s0_ct (d : MachineData 32) (st : List (BitVec 32))
   refine words32_store32_sep_cont (ws := st) (base := c0StackBase) (i := 7)
     (by omega) (by omega) (by decide) (by decide) (by ecancel) fun dm1 hdm1 => ?_
   have hdm1' : dm1 =⋆ Eq ((words32ToBytes c0RodataWords).At c0RodataBase) ⋆
-      Eq ((words32ToBytes (st.set 7 ra)).At c0StackBase) ⋆ R := by ecancel
-  change dm1 =⋆ Eq ((words32ToBytes c0RodataWords).At c0RodataBase) ⋆
-      Eq ((words32ToBytes st1).At c0StackBase) ⋆ R at hdm1'
+      Eq ((words32ToBytes st1).At c0StackBase) ⋆ R := by
+    dsimp only [st1]
+    ecancel
   bct_step ⟨.LW .x4 ⟨.x2, .int64 32⟩⟩
   rw [hx2, words32_load32_sep (ws := st1) (base := c0StackBase) (i := 8)
     (by omega) (by omega) (by decide) (by decide) (by ecancel), hst1_8]
@@ -267,109 +270,42 @@ private theorem radix8_s0_ct (d : MachineData 32) (st : List (BitVec 32))
   rw [words32_load16_sep (ws := c0RodataWords) (base := c0RodataBase) (j := 24 + k0)
     (by rw [c0RodataWords_length]; omega) (by decide) (c0ZetaPtr_eq_rodata k0)
     (c0ZetaPtr_aligned k0 hk0) (by ecancel)]
-  bct_step ⟨.LW .x8 ⟨.x2, .int64 48⟩⟩
-  rw [hx2, words32_load32_sep (ws := st1) (base := c0StackBase) (i := 12)
-    (by omega) (by omega) (by decide) (by decide) (by ecancel), hst1_12]
-  bct_step ⟨.MUL .x27 .x27 .x8⟩
-  rw [c0Zeta_mul_eq k0 hk0]
+  ld_zeta st1 k0 hx2 hst1_12
   bct_step ⟨.ADD .x9 .x0 .x5⟩
   rw [hx5, BitVec.zero_add]
   bct_step ⟨.JAL .x1 (.int64 (-50))⟩
   bct_jmp 0x222 0x224 (-50) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x224#32 v4 (zZu k0) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r1, m1, cs1⟩, _⟩, _⟩ ⟨hpc1, hdmEq1, hr1, htr1⟩
-  dsimp only at hpc1 hdmEq1 hr1 htr1
-  rw [ofBitVec_ofNat32_eq 0x224 (by decide)] at hpc1
-  subst hpc1; rw [hdmEq1, hr1, htr1]
+  call_pl 0x224 v4 (zZu k0) hx3 hx11
   bct_step ⟨.SUB .x5 .x12 .x8⟩
   bct_step ⟨.ADD .x12 .x12 .x8⟩
   bct_step ⟨.ADD .x9 .x0 .x6⟩
   rw [hx6, BitVec.zero_add]
   bct_step ⟨.JAL .x1 (.int64 (-62))⟩
   bct_jmp 0x22e 0x230 (-62) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x230#32 v5 (zZu k0) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r2, m2, cs2⟩, _⟩, _⟩ ⟨hpc2, hdmEq2, hr2, htr2⟩
-  dsimp only at hpc2 hdmEq2 hr2 htr2
-  rw [ofBitVec_ofNat32_eq 0x230 (by decide)] at hpc2
-  subst hpc2; rw [hdmEq2, hr2, htr2]
+  call_pl 0x230 v5 (zZu k0) hx3 hx11
   bct_step ⟨.SUB .x6 .x13 .x8⟩
   bct_step ⟨.ADDI .x9 .x7 (.int64 0)⟩
   rw [hx7]
   bct_step ⟨.ADD .x13 .x13 .x8⟩
   bct_step ⟨.JAL .x1 (.int64 (-74))⟩
   bct_jmp 0x23a 0x23c (-74) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x23c#32 v6 (zZu k0) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r3, m3, cs3⟩, _⟩, _⟩ ⟨hpc3, hdmEq3, hr3, htr3⟩
-  dsimp only at hpc3 hdmEq3 hr3 htr3
-  rw [ofBitVec_ofNat32_eq 0x23c (by decide)] at hpc3
-  subst hpc3; rw [hdmEq3, hr3, htr3]
+  call_pl 0x23c v6 (zZu k0) hx3 hx11
   bct_step ⟨.SUB .x7 .x14 .x8⟩
   bct_step ⟨.ADDI .x9 .x26 (.int64 0)⟩
   rw [hx26]
   bct_step ⟨.ADD .x14 .x14 .x8⟩
   bct_step ⟨.JAL .x1 (.int64 (-86))⟩
   bct_jmp 0x246 0x248 (-86) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x248#32 v7 (zZu k0) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r4, m4, cs4⟩, _⟩, _⟩ ⟨hpc4, hdmEq4, hr4, htr4⟩
-  dsimp only at hpc4 hdmEq4 hr4 htr4
-  rw [ofBitVec_ofNat32_eq 0x248 (by decide)] at hpc4
-  subst hpc4; rw [hdmEq4, hr4, htr4]
+  call_pl 0x248 v7 (zZu k0) hx3 hx11
   bct_step ⟨.SUB .x26 .x15 .x8⟩
   bct_step ⟨.LW .x4 ⟨.x2, .int64 36⟩⟩
   rw [hx2, words32_load32_sep (ws := st1) (base := c0StackBase) (i := 9)
     (by omega) (by omega) (by decide) (by decide) (by ecancel), hst1_9]
   bct_step ⟨.ADD .x15 .x15 .x8⟩
-  refine .done _ ⟨rfl, hdm1',
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx2],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx12],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx13],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx14],
-    by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true, hx15],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx12],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx13],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx14],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx15],
-    ?_⟩
+  refine .done _ ⟨rfl, hdm1', by rf_simp; exact hx2, by rf_simp; exact hx3, by rf_simp,
+    by rf_simp, by rf_simp; exact hx11, by rf_simp; rw [hx12], by rf_simp; rw [hx13],
+    by rf_simp; rw [hx14], by rf_simp; rw [hx15], by rf_simp; rw [hx12],
+    by rf_simp; rw [hx13], by rf_simp; rw [hx14], by rf_simp; rw [hx15], ?_⟩
   simp only [radix8S0Leak, List.append_assoc, List.cons_append, List.nil_append,
     show BitVec.setWidth 32 (Int64.toBitVec 28) = 28#32 by decide,
     show BitVec.setWidth 32 (Int64.toBitVec 32) = 32#32 by decide,
@@ -412,118 +348,47 @@ private theorem radix8_s1_ct (d : MachineData 32) (st : List (BitVec 32))
   rw [hx4, words32_load16_sep (ws := c0RodataWords) (base := c0RodataBase) (j := 24 + k1)
     (by rw [c0RodataWords_length]; omega) (by decide) (c0ZetaPtr_eq_rodata k1)
     (c0ZetaPtr_aligned k1 (by omega)) (by ecancel)]
-  bct_step ⟨.LW .x8 ⟨.x2, .int64 48⟩⟩
-  rw [hx2, words32_load32_sep (ws := st) (base := c0StackBase) (i := 12)
-    (by omega) (by omega) (by decide) (by decide) (by ecancel), hst12]
-  bct_step ⟨.MUL .x27 .x27 .x8⟩
-  rw [c0Zeta_mul_eq k1 (by omega)]
+  ld_zeta st k1 hx2 hst12
   bct_step ⟨.ADD .x9 .x0 .x14⟩
   rw [hx14, BitVec.zero_add]
   bct_step ⟨.JAL .x1 (.int64 (-110))⟩
   bct_jmp 0x25e 0x260 (-110) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x260#32 a2 (zZu k1) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r1, m1, cs1⟩, _⟩, _⟩ ⟨hpc1, hdmEq1, hr1, htr1⟩
-  dsimp only at hpc1 hdmEq1 hr1 htr1
-  rw [ofBitVec_ofNat32_eq 0x260 (by decide)] at hpc1
-  subst hpc1; rw [hdmEq1, hr1, htr1]
+  call_pl 0x260 a2 (zZu k1) hx3 hx11
   bct_step ⟨.SUB .x14 .x12 .x8⟩
   bct_step ⟨.ADD .x12 .x12 .x8⟩
   bct_step ⟨.ADD .x9 .x0 .x15⟩
   rw [hx15, BitVec.zero_add]
   bct_step ⟨.JAL .x1 (.int64 (-122))⟩
   bct_jmp 0x26a 0x26c (-122) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x26c#32 a3 (zZu k1) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r2, m2, cs2⟩, _⟩, _⟩ ⟨hpc2, hdmEq2, hr2, htr2⟩
-  dsimp only at hpc2 hdmEq2 hr2 htr2
-  rw [ofBitVec_ofNat32_eq 0x26c (by decide)] at hpc2
-  subst hpc2; rw [hdmEq2, hr2, htr2]
+  call_pl 0x26c a3 (zZu k1) hx3 hx11
   bct_step ⟨.SUB .x15 .x13 .x8⟩
   bct_step ⟨.ADD .x13 .x13 .x8⟩
   bct_step ⟨.LHU .x27 ⟨.x4, .int64 2⟩⟩
   rw [hx4, words32_load16_sep (ws := c0RodataWords) (base := c0RodataBase) (j := 24 + (k1 + 1))
     (by rw [c0RodataWords_length]; omega) (by decide) (c0ZetaPtr_off_bv k1 1)
     (c0ZetaPtr_off_aligned_bv k1 1 hk1) (by ecancel)]
-  bct_step ⟨.LW .x8 ⟨.x2, .int64 48⟩⟩
-  rw [hx2, words32_load32_sep (ws := st) (base := c0StackBase) (i := 12)
-    (by omega) (by omega) (by decide) (by decide) (by ecancel), hst12]
-  bct_step ⟨.MUL .x27 .x27 .x8⟩
-  rw [c0Zeta_mul_eq (k1 + 1) hk1]
+  ld_zeta st (k1 + 1) hx2 hst12
   bct_step ⟨.ADD .x9 .x0 .x7⟩
   rw [hx7, BitVec.zero_add]
   bct_step ⟨.JAL .x1 (.int64 (-146))⟩
   bct_jmp 0x282 0x284 (-146) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x284#32 a6 (zZu (k1 + 1)) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r3, m3, cs3⟩, _⟩, _⟩ ⟨hpc3, hdmEq3, hr3, htr3⟩
-  dsimp only at hpc3 hdmEq3 hr3 htr3
-  rw [ofBitVec_ofNat32_eq 0x284 (by decide)] at hpc3
-  subst hpc3; rw [hdmEq3, hr3, htr3]
+  call_pl 0x284 a6 (zZu (k1 + 1)) hx3 hx11
   bct_step ⟨.SUB .x7 .x5 .x8⟩
   bct_step ⟨.ADD .x5 .x5 .x8⟩
   bct_step ⟨.ADD .x9 .x0 .x26⟩
   rw [hx26, BitVec.zero_add]
   bct_step ⟨.JAL .x1 (.int64 (-158))⟩
   bct_jmp 0x28e 0x290 (-158) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x290#32 a7 (zZu (k1 + 1)) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r4, m4, cs4⟩, _⟩, _⟩ ⟨hpc4, hdmEq4, hr4, htr4⟩
-  dsimp only at hpc4 hdmEq4 hr4 htr4
-  rw [ofBitVec_ofNat32_eq 0x290 (by decide)] at hpc4
-  subst hpc4; rw [hdmEq4, hr4, htr4]
+  call_pl 0x290 a7 (zZu (k1 + 1)) hx3 hx11
   bct_step ⟨.SUB .x26 .x6 .x8⟩
   bct_step ⟨.LW .x4 ⟨.x2, .int64 40⟩⟩
   rw [hx2, words32_load32_sep (ws := st) (base := c0StackBase) (i := 10)
     (by omega) (by omega) (by decide) (by decide) (by ecancel), hst10]
   bct_step ⟨.ADD .x6 .x6 .x8⟩
-  refine .done _ ⟨rfl, rfl,
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx2],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx12],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx13],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx12],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx13],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx5],
-    by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true, hx6],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx5],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx6],
-    ?_⟩
+  refine .done _ ⟨rfl, rfl, by rf_simp; exact hx2, by rf_simp; exact hx3, by rf_simp,
+    by rf_simp, by rf_simp; exact hx11, by rf_simp; rw [hx12], by rf_simp; rw [hx13],
+    by rf_simp; rw [hx12], by rf_simp; rw [hx13], by rf_simp; rw [hx5],
+    by rf_simp; rw [hx6], by rf_simp; rw [hx5], by rf_simp; rw [hx6], ?_⟩
   simp only [radix8S1Leak, List.append_assoc, List.cons_append, List.nil_append,
     show BitVec.setWidth 32 (Int64.toBitVec 40) = 40#32 by decide,
     show BitVec.setWidth 32 (Int64.toBitVec 48) = 48#32 by decide]
@@ -563,81 +428,36 @@ private theorem radix8_s2_ct (d : MachineData 32) (st : List (BitVec 32))
   rw [hx4, words32_load16_sep (ws := c0RodataWords) (base := c0RodataBase) (j := 24 + k2)
     (by rw [c0RodataWords_length]; omega) (by decide) (c0ZetaPtr_eq_rodata k2)
     (c0ZetaPtr_aligned k2 (by omega)) (by ecancel)]
-  bct_step ⟨.LW .x8 ⟨.x2, .int64 48⟩⟩
-  rw [hx2, words32_load32_sep (ws := st) (base := c0StackBase) (i := 12)
-    (by omega) (by omega) (by decide) (by decide) (by ecancel), hst12]
-  bct_step ⟨.MUL .x27 .x27 .x8⟩
-  rw [c0Zeta_mul_eq k2 (by omega)]
+  ld_zeta st k2 hx2 hst12
   bct_step ⟨.ADD .x9 .x0 .x13⟩
   rw [hx13, BitVec.zero_add]
   bct_step ⟨.JAL .x1 (.int64 (-182))⟩
   bct_jmp 0x2a6 0x2a8 (-182) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x2a8#32 b1 (zZu k2) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r1, m1, cs1⟩, _⟩, _⟩ ⟨hpc1, hdmEq1, hr1, htr1⟩
-  dsimp only at hpc1 hdmEq1 hr1 htr1
-  rw [ofBitVec_ofNat32_eq 0x2a8 (by decide)] at hpc1
-  subst hpc1; rw [hdmEq1, hr1, htr1]
+  call_pl 0x2a8 b1 (zZu k2) hx3 hx11
   bct_step ⟨.SUB .x13 .x12 .x8⟩
   bct_step ⟨.ADD .x12 .x12 .x8⟩
   bct_step ⟨.LHU .x27 ⟨.x4, .int64 2⟩⟩
   rw [hx4, words32_load16_sep (ws := c0RodataWords) (base := c0RodataBase) (j := 24 + (k2 + 1))
     (by rw [c0RodataWords_length]; omega) (by decide) (c0ZetaPtr_off_bv k2 1)
     (c0ZetaPtr_off_aligned_bv k2 1 (by omega)) (by ecancel)]
-  bct_step ⟨.LW .x8 ⟨.x2, .int64 48⟩⟩
-  rw [hx2, words32_load32_sep (ws := st) (base := c0StackBase) (i := 12)
-    (by omega) (by omega) (by decide) (by decide) (by ecancel), hst12]
-  bct_step ⟨.MUL .x27 .x27 .x8⟩
-  rw [c0Zeta_mul_eq (k2 + 1) (by omega)]
+  ld_zeta st (k2 + 1) hx2 hst12
   bct_step ⟨.ADD .x9 .x0 .x15⟩
   rw [hx15, BitVec.zero_add]
   bct_step ⟨.JAL .x1 (.int64 (-206))⟩
   bct_jmp 0x2be 0x2c0 (-206) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x2c0#32 b3 (zZu (k2 + 1)) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r2, m2, cs2⟩, _⟩, _⟩ ⟨hpc2, hdmEq2, hr2, htr2⟩
-  dsimp only at hpc2 hdmEq2 hr2 htr2
-  rw [ofBitVec_ofNat32_eq 0x2c0 (by decide)] at hpc2
-  subst hpc2; rw [hdmEq2, hr2, htr2]
+  call_pl 0x2c0 b3 (zZu (k2 + 1)) hx3 hx11
   bct_step ⟨.SUB .x15 .x14 .x8⟩
   bct_step ⟨.ADD .x14 .x14 .x8⟩
   bct_step ⟨.LHU .x27 ⟨.x4, .int64 4⟩⟩
   rw [hx4, words32_load16_sep (ws := c0RodataWords) (base := c0RodataBase) (j := 24 + (k2 + 2))
     (by rw [c0RodataWords_length]; omega) (by decide) (c0ZetaPtr_off_bv k2 2)
     (c0ZetaPtr_off_aligned_bv k2 2 (by omega)) (by ecancel)]
-  bct_step ⟨.LW .x8 ⟨.x2, .int64 48⟩⟩
-  rw [hx2, words32_load32_sep (ws := st) (base := c0StackBase) (i := 12)
-    (by omega) (by omega) (by decide) (by decide) (by ecancel), hst12]
-  bct_step ⟨.MUL .x27 .x27 .x8⟩
-  rw [c0Zeta_mul_eq (k2 + 2) (by omega)]
+  ld_zeta st (k2 + 2) hx2 hst12
   bct_step ⟨.ADD .x9 .x0 .x6⟩
   rw [hx6, BitVec.zero_add]
   bct_step ⟨.JAL .x1 (.int64 (-230))⟩
   bct_jmp 0x2d6 0x2d8 (-230) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x2d8#32 b5 (zZu (k2 + 2)) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r3, m3, cs3⟩, _⟩, _⟩ ⟨hpc3, hdmEq3, hr3, htr3⟩
-  dsimp only at hpc3 hdmEq3 hr3 htr3
-  rw [ofBitVec_ofNat32_eq 0x2d8 (by decide)] at hpc3
-  subst hpc3; rw [hdmEq3, hr3, htr3]
+  call_pl 0x2d8 b5 (zZu (k2 + 2)) hx3 hx11
   bct_step ⟨.SUB .x6 .x5 .x8⟩
   bct_step ⟨.ADD .x5 .x5 .x8⟩
   bct_step ⟨.LHU .x27 ⟨.x4, .int64 6⟩⟩
@@ -645,27 +465,12 @@ private theorem radix8_s2_ct (d : MachineData 32) (st : List (BitVec 32))
     words32_load16_sep (ws := c0RodataWords) (base := c0RodataBase) (j := 24 + (k2 + 3))
     (by rw [c0RodataWords_length]; omega) (by decide) (c0ZetaPtr_off_bv k2 3)
     (c0ZetaPtr_off_aligned_bv k2 3 hk2) (by ecancel)]
-  bct_step ⟨.LW .x8 ⟨.x2, .int64 48⟩⟩
-  rw [hx2, words32_load32_sep (ws := st) (base := c0StackBase) (i := 12)
-    (by omega) (by omega) (by decide) (by decide) (by ecancel), hst12]
-  bct_step ⟨.MUL .x27 .x27 .x8⟩
-  rw [c0Zeta_mul_eq (k2 + 3) hk2]
+  ld_zeta st (k2 + 3) hx2 hst12
   bct_step ⟨.ADD .x9 .x0 .x26⟩
   rw [hx26, BitVec.zero_add]
   bct_step ⟨.JAL .x1 (.int64 (-254))⟩
   bct_jmp 0x2ee 0x2f0 (-254) 0x1f0
-  refine eventually_trans _ _ _ _ (swar_pl_in_ntt _ 0x2f0#32 b7 (zZu (k2 + 3)) _ (by decide)
-    (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true]; decide)
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])
-    (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-    (by simp only [RegFile.get_set_of_ne, RegFile.get_set_same, ne_eq, reduceCtorEq,
-      not_false_eq_true])) ?_
-  rintro ⟨⟨⟨r4, m4, cs4⟩, _⟩, _⟩ ⟨hpc4, hdmEq4, hr4, htr4⟩
-  dsimp only at hpc4 hdmEq4 hr4 htr4
-  rw [ofBitVec_ofNat32_eq 0x2f0 (by decide)] at hpc4
-  subst hpc4; rw [hdmEq4, hr4, htr4]
+  call_pl 0x2f0 b7 (zZu (k2 + 3)) hx3 hx11
   bct_step ⟨.SUB .x26 .x7 .x8⟩
   bct_step ⟨.ADD .x7 .x7 .x8⟩
   bct_step ⟨.LW .x1 ⟨.x2, .int64 28⟩⟩
@@ -673,35 +478,15 @@ private theorem radix8_s2_ct (d : MachineData 32) (st : List (BitVec 32))
     (by omega) (by omega) (by decide) (by decide) (by ecancel), hst7]
   bct_step ⟨.JALR .x0 .x1 (.int64 0)⟩
   simp only [even_and_not1 ra heven, even_jalr_done ra heven, Kraken.Effects.All]
-  refine .done _ ⟨rfl, rfl,
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx2],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx12],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx12],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx14],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx14],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx5],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx5],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx7],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true, hx7],
-    ?_⟩
+  refine .done _ ⟨rfl, rfl, by rf_simp; exact hx2, by rf_simp; exact hx3, by rf_simp,
+    by rf_simp; exact hx11, by rf_simp; rw [hx12], by rf_simp; rw [hx12],
+    by rf_simp; rw [hx14], by rf_simp; rw [hx14], by rf_simp; rw [hx5],
+    by rf_simp; rw [hx5], by rf_simp; rw [hx7], by rf_simp; rw [hx7], ?_⟩
   simp only [radix8S2Leak, List.append_assoc, List.cons_append, List.nil_append,
     show BitVec.setWidth 32 (Int64.toBitVec 28) = 28#32 by decide,
     show BitVec.setWidth 32 (Int64.toBitVec 48) = 48#32 by decide]
 
-/-- **`.L_radix8_ct` (`0x210..0x2fc`) Full CT Spec (`CtProfile.bao1x`):**
-transforms 8 SWAR words in `(x12, x13, x14, x15, x5, x6, x7, x26)` into `swarRadix8`
-with fixed secret-independent trace `radix8Leak ra (c0ZetaPtr k0) (c0ZetaPtr k1) (c0ZetaPtr k2)`. -/
+/-- **`.L_radix8_ct` (`0x210..0x2fc`) Full CT Spec (`CtProfile.bao1x`):** -/
 theorem radix8_ct_spec (d : MachineData 32) (st : List (BitVec 32))
     (k0 k1 k2 : Nat) (ra v0 v1 v2 v3 v4 v5 v6 v7 : BitVec 32) (R : Mem 32 →
       Prop) (k₀ : LeakTrace 32)
@@ -760,7 +545,9 @@ theorem radix8_ct_spec (d : MachineData 32) (st : List (BitVec 32))
   refine ⟨hpc3, by rw [hdmEq3, hdmEq2]; exact hdm1, h3x2, h3x3,
     h3x10.trans (h2x10.trans h1x10), h3x11, h3x12, h3x13, h3x14, h3x15,
     h3x5, h3x6, h3x7, h3x26, ?_⟩
-  rw [htr3, htr2, htr1]; unfold radix8Leak; simp only [List.append_assoc]
+  rw [htr3, htr2, htr1]
+  unfold radix8Leak
+  simp only [List.append_assoc]
 
 end
 

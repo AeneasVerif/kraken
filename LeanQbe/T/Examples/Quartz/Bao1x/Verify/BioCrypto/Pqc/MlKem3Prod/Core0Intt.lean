@@ -11,17 +11,6 @@ meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Core 0 `.L_intt_1c` Scalar L6 & Full INTT Composition (`MlKem3Prod.Core0Intt`)
-
-Completes the `CtProfile.bao1x` verification of `.L_intt_1c` (`0x44c..0x5a8`):
-
-1. **`intt_l6_loop_ct` (`0x56c..0x5a0`)**: 128-halfword scalar L6 loop fused with
-   `Z_SCALE1888` and `Z_Z0_SCALE1888` (`inttL6Words`).
-2. **`intt_1c_ct_spec` (`0x44c..0x5a8`)**: composes prologue, `intt_pre_loop_ct`,
-   all 6 SWAR GS layers (`intt_gs_layer_ct`), `intt_mid8_loop_ct`, `intt_l6_loop_ct`,
-   and epilogue, proving `polyA ↦ fwInttWords polyA`, preserving `Core0RegInv`,
-   `st[0..11]`, `.rodata`, and frame `R`, with fixed secret-independent trace `intt1cLeak ra`.
-3. **`intt_1c_matches_ref`**: connects `.L_intt_1c` directly to `BoringSsl.Ref.MlKem768.invNtt`
-   via `Core0InttMath.fwInttWords_of_basemul_scaled`.
 -/
 
 set_option autoImplicit false
@@ -38,6 +27,18 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
 @[expose] public section
+
+local macro "rf_simp" : tactic =>
+  `(tactic| simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
+    not_false_eq_true])
+
+local macro "r3 " hr:ident r:term:max h:ident : tactic =>
+  `(tactic| (rw [$hr $r (by decide) (by decide) (by decide)]; (try rf_simp); exact $h))
+
+local macro "r5 " hr:ident r:term:max h:ident : tactic =>
+  `(tactic|
+    (rw [$hr $r (by decide) (by decide) (by decide) (by decide) (by decide)];
+      (try rf_simp); exact $h))
 
 /-! ## 1. Halfword Address & Packing Helpers -/
 
@@ -153,10 +154,8 @@ private theorem intt_l6_iter_ct (d : MachineData 32) (poly : List (BitVec 32)) (
       ⟨⟨d, Int64.ofNat 0x56c⟩, k₀⟩ := by
   rcases d with ⟨dr, dm, dc⟩
   dsimp only at hx3 hx5 hx6 hx7 hx10 hx27 hmem
-  let u := words32GetHalf poly j (by omega)
-  let v := words32GetHalf poly (j + 128) (by omega)
-  let bf := inttL6Half u v
-  let p1 := words32SetHalf poly j bf.1
+  let p1 := words32SetHalf poly j (inttL6Half (words32GetHalf poly j (by omega))
+    (words32GetHalf poly (j + 128) (by omega))).1
   have hp1 : p1.length = 128 := by simp [p1, words32SetHalf, hp]
   bct_step ⟨.LHU .x12 ⟨.x10, .int64 0⟩⟩
   rw [hx10, words32_load16_sep (ws := poly) (base := c0PolyABase) (j := j)
@@ -193,9 +192,9 @@ private theorem intt_l6_iter_ct (d : MachineData 32) (poly : List (BitVec 32)) (
   rw [hx10, c0PolyA_half_step j]
   bct_step ⟨.BNE .x10 .x5 (.int64 (-48))⟩
   rw [hx5, bne_polyA_half_eq (j + 1) 128 (by omega) (by decide)]
-  by_cases hmore : (j + 1 != 128) = true
-  · simp only [hmore, ↓reduceIte]
-    bct_jmp 0x59c 0x5a0 (-48) 0x56c
+  cases hmore : (j + 1 != 128) <;>
+    simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] <;>
+    (try bct_jmp 0x59c 0x5a0 (-48) 0x56c) <;>
     refine .done _ ⟨rfl, hdm2, fun r h8 h9 h10 h12 h13 => by
       dsimp only
       repeat first
@@ -204,20 +203,8 @@ private theorem intt_l6_iter_ct (d : MachineData 32) (poly : List (BitVec 32)) (
         | rw [RegFile.get_set_of_ne _ (Ne.symm h10)]
         | rw [RegFile.get_set_of_ne _ (Ne.symm h12)]
         | rw [RegFile.get_set_of_ne _ (Ne.symm h13)],
-      by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true], ?_⟩
+      by rf_simp, ?_⟩ <;>
     simp only [inttL6IterLeak, hmore, List.append_assoc, List.cons_append, List.nil_append]
-  · have hf : (j + 1 != 128) = false := Bool.eq_false_iff.mpr hmore
-    simp only [hf, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-    refine .done _ ⟨rfl, hdm2, fun r h8 h9 h10 h12 h13 => by
-      dsimp only
-      repeat first
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h8)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h9)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h10)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h12)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h13)],
-      by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true], ?_⟩
-    simp only [inttL6IterLeak, hf, List.append_assoc, List.cons_append, List.nil_append]
 
 private theorem l6Partial_step (ws : List (BitVec 32)) (j : Nat) (hj : j < 128) :
     let cur := l6Partial ws j
@@ -361,13 +348,8 @@ private theorem intt_l6_loop_ct (d : MachineData 32) (ws : List (BitVec 32))
     have hcurLen : (l6Partial ws j).length = 128 := by simp [l6Partial]
     refine eventually_weaken _ _ _ _ ?_
       (intt_l6_iter_ct ds (l6Partial ws j) j R tr hcurLen hj
-        (by rw [hreg .x3 (by decide) (by decide) (by decide) (by decide) (by decide), hx3])
-        (by rw [hreg .x5 (by decide) (by decide) (by decide) (by decide) (by decide), hx5])
-        (by rw [hreg .x6 (by decide) (by decide) (by decide) (by decide) (by decide), hx6])
-        (by rw [hreg .x7 (by decide) (by decide) (by decide) (by decide) (by decide), hx7])
-        hs10
-        (by rw [hreg .x27 (by decide) (by decide) (by decide) (by decide) (by decide), hx27])
-        hdm)
+        (by r5 hreg .x3 hx3) (by r5 hreg .x5 hx5) (by r5 hreg .x6 hx6)
+        (by r5 hreg .x7 hx7) hs10 (by r5 hreg .x27 hx27) hdm)
     rintro st' ⟨hpc', hdm', hreg', hx10', htr'⟩
     have hstep := l6Partial_step ws j hj
     dsimp only at hstep
@@ -430,78 +412,19 @@ private theorem intt_gs_tail_skip_ct (d : MachineData 32) (offW biasK : Nat) (k�
       (BitVec.ofNat 32 (8 * offW))) = decide (offW ≠ 32) := by
     rcases hoff with rfl | rfl | rfl | rfl | rfl <;> decide
   rw [hbge]
-  rcases hoff with rfl | rfl | rfl | rfl | rfl
-  · simp only [show decide (1 ≠ 32) = true by decide, ↓reduceIte]
-    bct_jmp 0x550 0x554 (-184) 0x498
+  cases hc : decide (offW ≠ 32) <;>
+    simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] <;>
+    (try bct_jmp 0x550 0x554 (-184) 0x498) <;>
     refine .done _ ⟨rfl, rfl, fun r h5 h8 h12 => by
       dsimp only
       repeat first
         | rw [RegFile.get_set_of_ne _ (Ne.symm h5)]
         | rw [RegFile.get_set_of_ne _ (Ne.symm h8)]
         | rw [RegFile.get_set_of_ne _ (Ne.symm h12)],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
+      by rf_simp, by rf_simp,
       by simp only [List.append_assoc, List.cons_append, List.nil_append]⟩
-  · simp only [show decide (2 ≠ 32) = true by decide, ↓reduceIte]
-    bct_jmp 0x550 0x554 (-184) 0x498
-    refine .done _ ⟨rfl, rfl, fun r h5 h8 h12 => by
-      dsimp only
-      repeat first
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h5)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h8)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h12)],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [List.append_assoc, List.cons_append, List.nil_append]⟩
-  · simp only [show decide (4 ≠ 32) = true by decide, ↓reduceIte]
-    bct_jmp 0x550 0x554 (-184) 0x498
-    refine .done _ ⟨rfl, rfl, fun r h5 h8 h12 => by
-      dsimp only
-      repeat first
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h5)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h8)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h12)],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [List.append_assoc, List.cons_append, List.nil_append]⟩
-  · simp only [show decide (16 ≠ 32) = true by decide, ↓reduceIte]
-    bct_jmp 0x550 0x554 (-184) 0x498
-    refine .done _ ⟨rfl, rfl, fun r h5 h8 h12 => by
-      dsimp only
-      repeat first
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h5)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h8)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h12)],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [List.append_assoc, List.cons_append, List.nil_append]⟩
-  · simp only [show decide (32 ≠ 32) = false by decide, Bool.false_eq_true, ↓reduceIte,
-      Kraken.Effects.All]
-    refine .done _ ⟨rfl, rfl, fun r h5 h8 h12 => by
-      dsimp only
-      repeat first
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h5)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h8)]
-        | rw [RegFile.get_set_of_ne _ (Ne.symm h12)],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [List.append_assoc, List.cons_append, List.nil_append]; rfl⟩
 
-/-- **`.L_intt_1c` (`0x44c..0x5a8`) Full CT Spec (`CtProfile.bao1x`):**
-executes the complete 7-layer SWAR Gentleman-Sande INTT (`inttPreRed` + L0..L3 + `inttMid8` +
-L4..L5 + scalar L6) on `POLY_A`, transforming `polyA ↦ fwInttWords polyA`, preserving
-`Core0RegInv`, `st[0..11]`, `.rodata`, and frame `R`, with fixed secret-independent trace
-`intt1cLeak ra`. -/
+/-- **`.L_intt_1c` (`0x44c..0x5a8`) Full CT Spec (`CtProfile.bao1x`):** -/
 theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra : BitVec 32)
     (R : Mem 32 → Prop) (k₀ : LeakTrace 32)
     (hstLen : st.length = 16) (hpLen : polyA.length = 128) (heven : ra.getLsbD 0 = false)
@@ -567,37 +490,19 @@ theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra :
     (intt_pre_loop_ct _ polyA
       (Eq ((words32ToBytes c0RodataWords).At c0RodataBase) ⋆
         Eq ((words32ToBytes st2).At c0StackBase) ⋆ R) _ hpLen
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3])
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx9])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true])
-      (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true])
+      (by rf_simp; exact hx3) (by rf_simp; exact hx9) (by rf_simp) (by rf_simp) (by rf_simp)
       (sep3_pull_3rd hm2)) ?_
   rintro ⟨⟨d0, _⟩, tr0⟩ ⟨rfl, hdm0, h0reg, htr0⟩
   dsimp only at hdm0 h0reg htr0
   have hdm0' : d0.dmem =⋆ Eq ((words32ToBytes c0RodataWords).At c0RodataBase) ⋆
       Eq ((words32ToBytes w0).At c0PolyABase) ⋆
       (Eq ((words32ToBytes st2).At c0StackBase) ⋆ R) := sep3_pull_to_2nd hdm0
-  have h0x1 : d0.regs.get .x1 = ra := by
-    rw [h0reg .x1 (by decide) (by decide) (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx1]
-  have h0x2 : d0.regs.get .x2 = c0StackBase := by
-    rw [h0reg .x2 (by decide) (by decide) (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx2]
-  have h0x3 : d0.regs.get .x3 = c0Q := by
-    rw [h0reg .x3 (by decide) (by decide) (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx3]
-  have h0x4 : d0.regs.get .x4 = c0QInv := by
-    rw [h0reg .x4 (by decide) (by decide) (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx4]
-  have h0x8 : d0.regs.get .x8 = c0RodataBase := by
-    rw [h0reg .x8 (by decide) (by decide) (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx8]
-  have h0x9 : d0.regs.get .x9 = c0Mask16 := by
-    rw [h0reg .x9 (by decide) (by decide) (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx9]
+  have h0x1 : d0.regs.get .x1 = ra := by r3 h0reg .x1 hx1
+  have h0x2 : d0.regs.get .x2 = c0StackBase := by r3 h0reg .x2 hx2
+  have h0x3 : d0.regs.get .x3 = c0Q := by r3 h0reg .x3 hx3
+  have h0x4 : d0.regs.get .x4 = c0QInv := by r3 h0reg .x4 hx4
+  have h0x8 : d0.regs.get .x8 = c0RodataBase := by r3 h0reg .x8 hx8
+  have h0x9 : d0.regs.get .x9 = c0Mask16 := by r3 h0reg .x9 hx9
   bct_step ⟨.ADDI .x15 .x8 (.int64 302)⟩
   rw [h0x8, show c0RodataBase + BitVec.setWidth 32 (Int64.toBitVec 302) = c0ZetaPtr 127 by decide]
   bct_step ⟨.ADD .x26 .x0 .x9⟩
@@ -611,39 +516,25 @@ theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra :
   rw [h0x3]
   bct_step ⟨.OR .x8 .x8 .x3⟩
   rw [h0x3, swarBiasWord_one]
-  -- Layer 0: step=64, offW=1, biasK=1
   refine eventually_trans _ _ _ _
     (intt_gs_layer_ct _ w0 64 1 1 (Eq ((words32ToBytes st2).At c0StackBase) ⋆ R) _
       (inttPreRed_length _) (by decide) (by decide)
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h0x2])
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h0x3])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true]; decide)
-      (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true]) hdm0') ?_
+      (by rf_simp; exact h0x2) (by rf_simp; exact h0x3) (by rf_simp)
+      (by rf_simp; decide) (by rf_simp) (by rf_simp) (by rf_simp) hdm0') ?_
   rintro ⟨⟨d1, _⟩, tr1⟩ ⟨rfl, hdm1, h1x1, h1x2, h1x3, h1x4, h1x5, h1x8, h1x9, h1x26, htr1⟩
   dsimp only at hdm1 h1x1 h1x2 h1x3 h1x4 h1x5 h1x8 h1x9 h1x26 htr1
-  simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h0x1] at h1x1
+  simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true] at h1x1
+  rw [h0x1] at h1x1
   refine eventually_trans _ _ _ _
     (intt_gs_tail_skip_ct d1 1 1 tr1 (Or.inl rfl) h1x5 h1x8) ?_
   rintro ⟨⟨d1b, _⟩, tr1b⟩ ⟨rfl, hdm1b, h1breg, h1bx5, h1bx8, htr1b⟩
   dsimp only at hdm1b h1breg h1bx5 h1bx8 htr1b
   rw [swarBiasWord_shl1_1] at h1bx8
-  -- Layer 1: step=32, offW=2, biasK=2
   refine eventually_trans _ _ _ _
     (intt_gs_layer_ct d1b w1 32 2 2 (Eq ((words32ToBytes st2).At c0StackBase) ⋆ R) tr1b
       (swarGsLayer_length _ _ _ _) (by decide) (by decide)
-      (by rw [h1breg .x2 (by decide) (by decide) (by decide), h1x2])
-      (by rw [h1breg .x3 (by decide) (by decide) (by decide), h1x3])
-      (by rw [h1breg .x4 (by decide) (by decide) (by decide), h1x4])
-      h1bx5 h1bx8
-      (by rw [h1breg .x9 (by decide) (by decide) (by decide), h1x9])
-      (by rw [h1breg .x26 (by decide) (by decide) (by decide), h1x26]) (by rwa [hdm1b])) ?_
+      (by r3 h1breg .x2 h1x2) (by r3 h1breg .x3 h1x3) (by r3 h1breg .x4 h1x4)
+      h1bx5 h1bx8 (by r3 h1breg .x9 h1x9) (by r3 h1breg .x26 h1x26) (by rwa [hdm1b])) ?_
   rintro ⟨⟨d2, _⟩, tr2⟩ ⟨rfl, hdm2, h2x1, h2x2, h2x3, h2x4, h2x5, h2x8, h2x9, h2x26, htr2⟩
   dsimp only at hdm2 h2x1 h2x2 h2x3 h2x4 h2x5 h2x8 h2x9 h2x26 htr2
   rw [h1breg .x1 (by decide) (by decide) (by decide), h1x1] at h2x1
@@ -652,16 +543,11 @@ theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra :
   rintro ⟨⟨d2b, _⟩, tr2b⟩ ⟨rfl, hdm2b, h2breg, h2bx5, h2bx8, htr2b⟩
   dsimp only at hdm2b h2breg h2bx5 h2bx8 htr2b
   rw [swarBiasWord_shl1_2] at h2bx8
-  -- Layer 2: step=16, offW=4, biasK=4
   refine eventually_trans _ _ _ _
     (intt_gs_layer_ct d2b w2 16 4 4 (Eq ((words32ToBytes st2).At c0StackBase) ⋆ R) tr2b
       (swarGsLayer_length _ _ _ _) (by decide) (by decide)
-      (by rw [h2breg .x2 (by decide) (by decide) (by decide), h2x2])
-      (by rw [h2breg .x3 (by decide) (by decide) (by decide), h2x3])
-      (by rw [h2breg .x4 (by decide) (by decide) (by decide), h2x4])
-      h2bx5 h2bx8
-      (by rw [h2breg .x9 (by decide) (by decide) (by decide), h2x9])
-      (by rw [h2breg .x26 (by decide) (by decide) (by decide), h2x26]) (by rwa [hdm2b])) ?_
+      (by r3 h2breg .x2 h2x2) (by r3 h2breg .x3 h2x3) (by r3 h2breg .x4 h2x4)
+      h2bx5 h2bx8 (by r3 h2breg .x9 h2x9) (by r3 h2breg .x26 h2x26) (by rwa [hdm2b])) ?_
   rintro ⟨⟨d3, _⟩, tr3⟩ ⟨rfl, hdm3, h3x1, h3x2, h3x3, h3x4, h3x5, h3x8, h3x9, h3x26, htr3⟩
   dsimp only at hdm3 h3x1 h3x2 h3x3 h3x4 h3x5 h3x8 h3x9 h3x26 htr3
   rw [h2breg .x1 (by decide) (by decide) (by decide), h2x1] at h3x1
@@ -670,20 +556,14 @@ theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra :
   rintro ⟨⟨d3b, _⟩, tr3b⟩ ⟨rfl, hdm3b, h3breg, h3bx5, h3bx8, htr3b⟩
   dsimp only at hdm3b h3breg h3bx5 h3bx8 htr3b
   rw [swarBiasWord_shl1_4] at h3bx8
-  -- Layer 3: step=8, offW=8, biasK=8
   refine eventually_trans _ _ _ _
     (intt_gs_layer_ct d3b w3 8 8 8 (Eq ((words32ToBytes st2).At c0StackBase) ⋆ R) tr3b
       (swarGsLayer_length _ _ _ _) (by decide) (by decide)
-      (by rw [h3breg .x2 (by decide) (by decide) (by decide), h3x2])
-      (by rw [h3breg .x3 (by decide) (by decide) (by decide), h3x3])
-      (by rw [h3breg .x4 (by decide) (by decide) (by decide), h3x4])
-      h3bx5 h3bx8
-      (by rw [h3breg .x9 (by decide) (by decide) (by decide), h3x9])
-      (by rw [h3breg .x26 (by decide) (by decide) (by decide), h3x26]) (by rwa [hdm3b])) ?_
+      (by r3 h3breg .x2 h3x2) (by r3 h3breg .x3 h3x3) (by r3 h3breg .x4 h3x4)
+      h3bx5 h3bx8 (by r3 h3breg .x9 h3x9) (by r3 h3breg .x26 h3x26) (by rwa [hdm3b])) ?_
   rintro ⟨⟨d4, _⟩, tr4⟩ ⟨rfl, hdm4, h4x1, h4x2, h4x3, h4x4, h4x5, h4x8, h4x9, h4x26, htr4⟩
   dsimp only at hdm4 h4x1 h4x2 h4x3 h4x4 h4x5 h4x8 h4x9 h4x26 htr4
   rw [h3breg .x1 (by decide) (by decide) (by decide), h3x1] at h4x1
-  -- Mid-reduce branch (`x5 = 32` -> fall through to `0x4fc`)
   bct_step ⟨.SLLI .x8 .x8 1⟩
   bct_step ⟨.ADDI .x12 .x0 (.int64 32)⟩
   bct_step ⟨.BNE .x5 .x12 (.int64 80)⟩
@@ -692,15 +572,17 @@ theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra :
   simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
   refine eventually_trans _ _ _ _
     (intt_mid8_loop_ct _ st2 w4 R _ hst2L (swarGsLayer_length _ _ _ _) hst2_14
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4x2])
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4x3])
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4x26])
+      (by rf_simp; exact h4x2) (by rf_simp; exact h4x3) (by rf_simp; exact h4x26)
       (sep3_unswap23 hdm4)) ?_
   rintro ⟨⟨d4m, _⟩, tr4m⟩ ⟨rfl, hdm4m, h4mx1, h4mx2, h4mx3, h4mx4, h4mx5, h4mx8, h4mx9, h4mx26,
     htr4m⟩
   dsimp only at hdm4m h4mx1 h4mx2 h4mx3 h4mx4 h4mx5 h4mx8 h4mx9 h4mx26 htr4m
-  simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4x1, h4x4, h4x5,
-    h4x9] at h4mx1 h4mx4 h4mx5 h4mx9
+  simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]
+    at h4mx1 h4mx4 h4mx5 h4mx9
+  rw [h4x1] at h4mx1
+  rw [h4x4] at h4mx4
+  rw [h4x5] at h4mx5
+  rw [h4x9] at h4mx9
   bct_step ⟨.SLLI .x5 .x5 1⟩
   rw [h4mx5, show BitVec.ofNat 32 (4 * 8) <<< 1 = BitVec.ofNat 32 (4 * 16) by decide]
   bct_step ⟨.ADDI .x12 .x0 (.int64 128)⟩
@@ -709,37 +591,26 @@ theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra :
     (BitVec.ofNat 32 (4 * 16))) = true by decide]
   simp only [↓reduceIte]
   bct_jmp 0x550 0x554 (-184) 0x498
-  -- Layer 4: step=4, offW=16, biasK=4
   refine eventually_trans _ _ _ _
     (intt_gs_layer_ct _ w4m 4 16 4 (Eq ((words32ToBytes st2).At c0StackBase) ⋆ R) _
       (inttMid8_length _) (by decide) (by decide)
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4mx2])
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4mx3])
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4mx4])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true])
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4mx8])
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4mx9])
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4mx26])
-      (sep3_swap23 hdm4m)) ?_
+      (by rf_simp; exact h4mx2) (by rf_simp; exact h4mx3) (by rf_simp; exact h4mx4)
+      (by rf_simp) (by rf_simp; exact h4mx8) (by rf_simp; exact h4mx9)
+      (by rf_simp; exact h4mx26) (sep3_swap23 hdm4m)) ?_
   rintro ⟨⟨d5, _⟩, tr5⟩ ⟨rfl, hdm5, h5x1, h5x2, h5x3, h5x4, h5x5, h5x8, h5x9, h5x26, htr5⟩
   dsimp only at hdm5 h5x1 h5x2 h5x3 h5x4 h5x5 h5x8 h5x9 h5x26 htr5
-  simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h4mx1] at h5x1
+  simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true] at h5x1
+  rw [h4mx1] at h5x1
   refine eventually_trans _ _ _ _
     (intt_gs_tail_skip_ct d5 16 4 tr5 (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) h5x5 h5x8) ?_
   rintro ⟨⟨d5b, _⟩, tr5b⟩ ⟨rfl, hdm5b, h5breg, h5bx5, h5bx8, htr5b⟩
   dsimp only at hdm5b h5breg h5bx5 h5bx8 htr5b
   rw [swarBiasWord_shl1_4] at h5bx8
-  -- Layer 5: step=2, offW=32, biasK=8
   refine eventually_trans _ _ _ _
     (intt_gs_layer_ct d5b w5 2 32 8 (Eq ((words32ToBytes st2).At c0StackBase) ⋆ R) tr5b
       (swarGsLayer_length _ _ _ _) (by decide) (by decide)
-      (by rw [h5breg .x2 (by decide) (by decide) (by decide), h5x2])
-      (by rw [h5breg .x3 (by decide) (by decide) (by decide), h5x3])
-      (by rw [h5breg .x4 (by decide) (by decide) (by decide), h5x4])
-      h5bx5 h5bx8
-      (by rw [h5breg .x9 (by decide) (by decide) (by decide), h5x9])
-      (by rw [h5breg .x26 (by decide) (by decide) (by decide), h5x26]) (by rwa [hdm5b])) ?_
+      (by r3 h5breg .x2 h5x2) (by r3 h5breg .x3 h5x3) (by r3 h5breg .x4 h5x4)
+      h5bx5 h5bx8 (by r3 h5breg .x9 h5x9) (by r3 h5breg .x26 h5x26) (by rwa [hdm5b])) ?_
   rintro ⟨⟨d6, _⟩, tr6⟩ ⟨rfl, hdm6, h6x1, h6x2, h6x3, h6x4, h6x5, h6x8, h6x9, h6x26, htr6⟩
   dsimp only at hdm6 h6x1 h6x2 h6x3 h6x4 h6x5 h6x8 h6x9 h6x26 htr6
   rw [h5breg .x1 (by decide) (by decide) (by decide), h5x1] at h6x1
@@ -747,16 +618,14 @@ theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra :
     (intt_gs_tail_skip_ct d6 32 8 tr6 (Or.inr (Or.inr (Or.inr (Or.inr rfl)))) h6x5 h6x8) ?_
   rintro ⟨⟨⟨r6b, m6b, c6b⟩, _⟩, tr6b⟩ ⟨rfl, hdm6b, h6breg, _, _, htr6b⟩
   dsimp only at hdm6b h6breg htr6b
-  have h6bx1 : r6b.get .x1 = ra := by rw [h6breg .x1 (by decide) (by decide) (by decide), h6x1]
-  have h6bx2 : r6b.get .x2 = c0StackBase := by
-    rw [h6breg .x2 (by decide) (by decide) (by decide), h6x2]
-  have h6bx3 : r6b.get .x3 = c0Q := by rw [h6breg .x3 (by decide) (by decide) (by decide), h6x3]
-  have h6bx26 : r6b.get .x26 = c0Mask16 := by
-    rw [h6breg .x26 (by decide) (by decide) (by decide), h6x26]
+  have h6bx1 : r6b.get .x1 = ra := by r3 h6breg .x1 h6x1
+  have h6bx2 : r6b.get .x2 = c0StackBase := by r3 h6breg .x2 h6x2
+  have h6bx3 : r6b.get .x3 = c0Q := by r3 h6breg .x3 h6x3
+  have h6bx26 : r6b.get .x26 = c0Mask16 := by r3 h6breg .x26 h6x26
   have hdm6b' : m6b =⋆ Eq ((words32ToBytes c0RodataWords).At c0RodataBase) ⋆
       Eq ((words32ToBytes st2).At c0StackBase) ⋆ Eq ((words32ToBytes w6).At c0PolyABase) ⋆ R := by
-    rw [hdm6b]; exact sep3_unswap23 hdm6
-  -- Scalar L6 setup (`0x554..0x56c`)
+    rw [hdm6b]
+    exact sep3_unswap23 hdm6
   bct_step ⟨.LW .x14 ⟨.x2, .int64 56⟩⟩
   rw [h6bx2, words32_load32_2nd 14 (by omega) (by omega) (by decide) (by decide) hdm6b', hst2_14]
   bct_step ⟨.LW .x7 ⟨.x14, .int64 16⟩⟩
@@ -777,35 +646,17 @@ theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra :
     (intt_l6_loop_ct _ w6
       (Eq ((words32ToBytes c0RodataWords).At c0RodataBase) ⋆
         Eq ((words32ToBytes st2).At c0StackBase) ⋆ R) _ (swarGsLayer_length _ _ _ _)
-      (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h6bx3])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true])
-      (by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true])
-      (by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true])
+      (by rf_simp; exact h6bx3) (by rf_simp) (by rf_simp) (by rf_simp) (by rf_simp) (by rf_simp)
       (sep3_pull_3rd hdm6b')) ?_
   rintro ⟨⟨⟨r7, m7, c7⟩, _⟩, tr7⟩ ⟨rfl, hdm7, h7reg, htr7⟩
   dsimp only at hdm7 h7reg htr7
-  have h7x1 : r7.get .x1 = ra := by
-    rw [h7reg .x1 (by decide) (by decide) (by decide) (by decide) (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h6bx1]
-  have h7x2 : r7.get .x2 = c0StackBase := by
-    rw [h7reg .x2 (by decide) (by decide) (by decide) (by decide) (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h6bx2]
-  have h7x3 : r7.get .x3 = c0Q := by
-    rw [h7reg .x3 (by decide) (by decide) (by decide) (by decide) (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h6bx3]
-  have h7x26 : r7.get .x26 = c0Mask16 := by
-    rw [h7reg .x26 (by decide) (by decide) (by decide) (by decide) (by decide)]
-    simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h6bx26]
+  have h7x1 : r7.get .x1 = ra := by r5 h7reg .x1 h6bx1
+  have h7x2 : r7.get .x2 = c0StackBase := by r5 h7reg .x2 h6bx2
+  have h7x3 : r7.get .x3 = c0Q := by r5 h7reg .x3 h6bx3
+  have h7x26 : r7.get .x26 = c0Mask16 := by r5 h7reg .x26 h6bx26
   have hdm7' : m7 =⋆ Eq ((words32ToBytes c0RodataWords).At c0RodataBase) ⋆
       Eq ((words32ToBytes st2).At c0StackBase) ⋆
       Eq ((words32ToBytes (fwInttWords polyA)).At c0PolyABase) ⋆ R := sep3_unpull hdm7
-  -- Epilogue (`0x5a0..0x5a8`)
   bct_step ⟨.LW .x8 ⟨.x2, .int64 56⟩⟩
   rw [h7x2, words32_load32_2nd 14 (by omega) (by omega) (by decide) (by decide) hdm7', hst2_14]
   bct_step ⟨.LW .x4 ⟨.x2, .int64 48⟩⟩
@@ -821,14 +672,8 @@ theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra :
         ← getElem_eq_getD_of_lt st i 0#32 (by omega)]
       simp [st2, st1, List.getElem_set_ne (by omega : 12 ≠ i),
         List.getElem_set_ne (by omega : 14 ≠ i)], hdm7'⟩,
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h7x1],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h7x2],
-    by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, h7x3],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true],
-    by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-      not_false_eq_true],
-    by simp only [RegFile.get_set_same, ne_eq, reduceCtorEq, not_false_eq_true], ?_⟩
+    by rf_simp; exact h7x1, by rf_simp; exact h7x2, by rf_simp; exact h7x3,
+    by rf_simp, by rf_simp, by rf_simp, ?_⟩
   rw [htr7, htr6b, htr6, htr5b, htr5, htr4m, htr4, htr3b, htr3, htr2b, htr2, htr1b, htr1, htr0]
   unfold intt1cLeak
   simp only [show decide (1 ≠ 32) = true by decide, show decide (2 ≠ 32) = true by decide,
@@ -841,10 +686,7 @@ theorem intt_1c_ct_spec (d : MachineData 32) (st polyA : List (BitVec 32)) (ra :
     show BitVec.setWidth 32 (Int64.toBitVec 56) = 56#32 by decide,
     List.append_assoc, List.cons_append, List.nil_append]
 
-/-- **End-to-End `.L_intt_1c` Reference Equivalence:**
-on any `1400`-scaled basemul output (as produced by `.L_bm_pair` / `basemul_mac` / `samplentt_mac`),
-`.L_intt_1c` cancels the `1400` factor and produces exact canonical `BoringSsl.Ref.MlKem768.invNtt`
-in `POLY_A` with fixed secret-independent `CtProfile.bao1x` leakage trace `intt1cLeak ra`. -/
+/-- **End-to-End `.L_intt_1c` Reference Equivalence:** -/
 theorem intt_1c_matches_ref (d : MachineData 32) (st polyA : List (BitVec 32)) (fHat : Poly)
     (ra : BitVec 32) (R : Mem 32 → Prop) (k₀ : LeakTrace 32)
     (hstLen : st.length = 16) (hpLen : polyA.length = 128) (hfLen : fHat.length = mlkemN)

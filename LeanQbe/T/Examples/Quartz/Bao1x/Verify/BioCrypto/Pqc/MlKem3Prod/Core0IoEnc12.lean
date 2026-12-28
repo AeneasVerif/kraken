@@ -12,18 +12,6 @@ meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Core 0 Mixed-IO Subroutine `.L_enc12_poly_a` (`MlKem3Prod.Core0IoEnc12`)
-
-Full `CoreIoExec` + `Core0HostExec` + `CtProfile.bao1x` + FIPS 203 canonical-encode specification
-for `.L_enc12_poly_a` (`0x5a8..0x614`):
-1. **`Core0HostExec`**: zero-Kraken-TCB Core 0 execution interleaved with hardware-FIFO-depth-safe
-   host `FIFO0` drain steps (`hostDrain0`).
-2. **`enc12Pair24` & `enc12Pair24_sound`**: each packed word in `POLY_A` is canonicalized via
-   Unsigned Plantard `Z_ONE` (`< Q`) and packed into 24 bits `(c1 <<< 12) ||| c0`.
-3. **`c0_enc12_iter_exec`**: single-word `CoreIoExec 0` step (`0x5bc..0x614`), emitting 0 words
-   when `nb = 0` or pushing 1 packed 32-bit word to `FIFO0` when `nb ∈ {8, 16, 24}`.
-4. **`c0_enc12_poly_a_exec`**: full 128-word → 96-word `Core0HostExec` theorem followed by
-   `.L_wait_fifo_empty` (`0x04c`) returning to `.L_cmd_loop` (`0x020`), with fixed
-   secret-independent PC trace and `NoFifo3Ops`.
 -/
 
 set_option autoImplicit false
@@ -42,10 +30,29 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.Math
 
 @[expose] public section
 
+local macro "rf_simp" : tactic =>
+  `(tactic| simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
+    not_false_eq_true])
+
+local macro "rf_pres_nat" : tactic =>
+  `(tactic| (
+    intro r hr
+    cases r <;> first
+      | exact absurd (by decide) hr
+      | (simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]; try rfl)))
+
+local macro "rf_pres_chain " hpr:ident : tactic =>
+  `(tactic| (
+    intro r hr
+    cases r <;> first
+      | exact absurd (by decide) hr
+      | (rw [$hpr _ (by decide)]
+         simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true]
+         try rfl)))
+
 /-! ## 1. Hardware-FIFO-Safe `Core0HostExec` Judgment (Zero Kraken TCB) -/
 
-/-- Zero-Kraken-TCB Core 0 execution interleaved with host `FIFO0` drain steps (`hostDrain0`) so
-streaming output routines (`> 8` words) strictly respect `bioFifoDepth = 9`. -/
+/-- Zero-Kraken-TCB Core 0 execution interleaved with host `FIFO0` drain steps (`hostDrain0`). -/
 inductive Core0HostExec :
     BioCoreState → BioSharedState → BioCoreState → BioSharedState →
     List BioIoOp → List (BitVec 32) → Prop where
@@ -80,10 +87,8 @@ theorem Core0HostExec.trans {c₀ c₁ c₂ : BioCoreState} {sh₀ sh₁ sh₂ :
     Core0HostExec c₀ sh₀ c₂ sh₂ (ops₁ ++ ops₂) (pcs₁ ++ pcs₂) := by
   induction h1 with
   | refl => simpa using h2
-  | core ha _ ih =>
-    simpa [List.append_assoc] using Core0HostExec.core ha (ih h2)
-  | hostDrain0 hpop _ ih =>
-    exact Core0HostExec.hostDrain0 hpop (ih h2)
+  | core ha _ ih => simpa [List.append_assoc] using Core0HostExec.core ha (ih h2)
+  | hostDrain0 hpop _ ih => exact Core0HostExec.hostDrain0 hpop (ih h2)
 
 theorem evalFifoEventBits_eq_of_len {f1 f2 : Vec4 BioFifo} {cfg : FifoEventConfig}
     (h : ∀ fid : FifoId, (f1.get fid).entries.length = (f2.get fid).entries.length) :
@@ -96,8 +101,7 @@ theorem evalFifoEventBits_eq_of_len {f1 f2 : Vec4 BioFifo} {cfg : FifoEventConfi
 
 /-! ## 2. Pure `.L_enc12_poly_a` Spec & Plantard Canonicalization Bridge -/
 
-/-- Canonicalize both 16-bit lanes of word `w` via `Z_ONE` and pack into 24 bits
-`(c1 <<< 12) ||| c0`, matching `0x5bc..0x5dc` of `.L_enc12_poly_a`. -/
+/-- Canonicalize both 16-bit lanes of word `w` via `Z_ONE` and pack into 24 bits. -/
 def enc12Pair24 (w : BitVec 32) : BitVec 32 :=
   let c0 := rvMulhu ((w &&& c0Mask16) * c0ZOne) c0Q
   let c1 := rvMulhu ((w >>> 16) * c0ZOne) c0Q
@@ -111,34 +115,26 @@ theorem enc12Pair24_sound (w : BitVec 32)
   dsimp only
   have hc0 : rvMulhu ((w &&& c0Mask16) * c0ZOne) c0Q =
       BitVec.ofNat 32 (swarLo16 w.toNat % mlkemQ) := by
-    rw [rvMulhu_plantardU, c0ZOne_eq]
-    have hmask : (w &&& c0Mask16).toNat = swarLo16 w.toNat := by
-      unfold c0Mask16 swarLo16
-      rw [BitVec.toNat_and, show (0x0000ffff#32 : BitVec 32).toNat = 2 ^ 16 - 1 from rfl,
-        Nat.and_two_pow_sub_one_eq_mod]
-    rw [hmask]
+    rw [rvMulhu_plantardU, c0ZOne_eq,
+      show (w &&& c0Mask16).toNat = swarLo16 w.toNat by
+        unfold c0Mask16 swarLo16
+        rw [BitVec.toNat_and, show (0x0000ffff#32 : BitVec 32).toNat = 2 ^ 16 - 1 from rfl,
+          Nat.and_two_pow_sub_one_eq_mod]]
     exact congrArg (BitVec.ofNat 32) (mlkem_plantardU_reduce _ (by omega))
   have hc1 : rvMulhu ((w >>> 16) * c0ZOne) c0Q =
       BitVec.ofNat 32 (swarHi16 w.toNat % mlkemQ) := by
-    rw [rvMulhu_plantardU, c0ZOne_eq]
-    have hsh : (w >>> 16).toNat = swarHi16 w.toNat := by
-      simp [swarHi16, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    rw [hsh]
+    rw [rvMulhu_plantardU, c0ZOne_eq,
+      show (w >>> 16).toNat = swarHi16 w.toNat by
+        simp [swarHi16, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]]
     exact congrArg (BitVec.ofNat 32) (mlkem_plantardU_reduce _ (by omega))
   have hlt0 : swarLo16 w.toNat % mlkemQ < mlkemQ := Nat.mod_lt _ (by decide)
   have hlt1 : swarHi16 w.toNat % mlkemQ < mlkemQ := Nat.mod_lt _ (by decide)
   refine ⟨?_, hlt0, hlt1⟩
   unfold enc12Pair24
   rw [hc0, hc1]
-  have h0lt : swarLo16 w.toNat % mlkemQ < 4096 := by
-    unfold mlkemQ at hlt0 ⊢
-    omega
-  have h1lt : swarHi16 w.toNat % mlkemQ < 4096 := by
-    unfold mlkemQ at hlt1 ⊢
-    omega
   have hor : ∀ (a b : Nat), a < 4096 → b < 4096 →
-      ((BitVec.ofNat 32 b <<< 12) ||| BitVec.ofNat 32 a).toNat = a + b * 2 ^ 12 := fun a b ha hb =>
-        by
+      ((BitVec.ofNat 32 b <<< 12) ||| BitVec.ofNat 32 a).toNat = a + b * 2 ^ 12 :=
+        fun a b ha hb => by
     have ha32 : (BitVec.ofNat 32 a).toNat = a := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hb32 : (BitVec.ofNat 32 b).toNat = b := by
@@ -146,10 +142,9 @@ theorem enc12Pair24_sound (w : BitVec 32)
     generalize BitVec.ofNat 32 a = av at ha32 ⊢
     generalize BitVec.ofNat 32 b = bv at hb32 ⊢
     wnf_omega
-  exact hor _ _ h0lt h1lt
+  exact hor _ _ (by unfold mlkemQ at hlt0 ⊢; omega) (by unfold mlkemQ at hlt1 ⊢; omega)
 
-/-- Exact bit-stream recurrence of `.L_enc12_poly_a` over `ws` from `(bb, nb)`, returning the list
-of 32-bit words pushed to `FIFO0`. -/
+/-- Exact bit-stream recurrence of `.L_enc12_poly_a` over `ws` from `(bb, nb)`. -/
 def enc12Stream (bb : BitVec 32) (nb : Nat) : List (BitVec 32) → List (BitVec 32)
   | [] => []
   | w :: rest =>
@@ -165,8 +160,7 @@ def enc12Stream (bb : BitVec 32) (nb : Nat) : List (BitVec 32) → List (BitVec 
 theorem enc12Stream_length_128 (ws : List (BitVec 32)) (h : ws.length = 128) :
     (enc12Stream 0#32 0 ws).length = 96 := by
   have h4 : ∀ (k : Nat) (l : List (BitVec 32)), l.length = 4 * k →
-      (enc12Stream 0#32 0 l).length = 3 * k := by
-    intro k
+      (enc12Stream 0#32 0 l).length = 3 * k := fun k => by
     induction k with
     | zero =>
       intro l hl
@@ -177,15 +171,12 @@ theorem enc12Stream_length_128 (ws : List (BitVec 32)) (h : ws.length = 128) :
       intro l hl
       match l, hl with
       | w0 :: w1 :: w2 :: w3 :: rest, hl =>
-        have hr : rest.length = 4 * k := by
-          simp at hl
-          omega
         have hstep : (enc12Stream 0#32 0 (w0 :: w1 :: w2 :: w3 :: rest)).length =
             3 + (enc12Stream 0#32 0 rest).length := by
           simp only [enc12Stream, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT, ↓reduceIte,
             List.length_cons]
           omega
-        rw [hstep, ih rest hr]
+        rw [hstep, ih rest (by simp at hl; omega)]
         omega
       | [], hl => simp at hl
       | [_], hl | [_, _], hl | [_, _, _], hl =>
@@ -259,36 +250,17 @@ private theorem c0_enc12_pro_ct (d : MachineData 32) (st polyA vecBuf : List (Bi
   bct_step ⟨.ADDI .x11 .x10 (.int64 512)⟩
   rw [show BitVec.setWidth 32 (Int64.toBitVec 512) = 512#32 by decide]
   bct_step ⟨.LW .x27 ⟨.x8, .int64 8⟩⟩
-  rw [hx8, show BitVec.setWidth 32 (Int64.toBitVec 8) = 8#32 by decide]
-  rw [words32_load32_sep (ws := c0RodataWords) (base := c0RodataBase) (i := 2)
-    (by rw [c0RodataWords_length]; decide) (by rw [c0RodataWords_length]; decide) (by decide)
-    (by decide) (by ecancel), c0Rodata_consts.2.2.1]
+  rw [hx8, show BitVec.setWidth 32 (Int64.toBitVec 8) = 8#32 by decide,
+    words32_load32_sep (ws := c0RodataWords) (base := c0RodataBase) (i := 2)
+      (by rw [c0RodataWords_length]; decide) (by rw [c0RodataWords_length]; decide) (by decide)
+      (by decide) (by ecancel), c0Rodata_consts.2.2.1]
   bct_step ⟨.ADDI .x5 .x0 (.int64 0)⟩
   bct_step ⟨.ADDI .x6 .x0 (.int64 0)⟩
   bct_step ⟨.ADDI .x7 .x0 (.int64 32)⟩
   rw [show (0#32 : BitVec 32) + BitVec.setWidth 32 (Int64.toBitVec 32) = 32#32 by decide]
-  refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x5bc (by decide)).symm,
+  exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x5bc (by decide)).symm,
     ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by dsimp only; rw [RegFile.get_set_same _ (by decide)],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true],
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        dsimp only
-        rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.2)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.2.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2.1))]⟩, rfl⟩
+      by rf_simp, by rf_simp, by rf_simp, by rf_simp, by rf_simp, by rf_simp, by rf_pres_nat⟩, rfl⟩
 
 private theorem c0_enc12_preA_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     (R : Mem 32 → Prop) (idx nb : Nat)
@@ -334,8 +306,7 @@ private theorem c0_enc12_preA_ct (d : MachineData 32) (st polyA vecBuf : List (B
   have hshNb : (BitVec.ofNat 32 nb).toNat % 32 = nb := by
     rcases hnb with rfl | rfl | rfl | rfl <;> decide
   bct_step ⟨.LW .x12 ⟨.x10, .int64 0⟩⟩
-  rw [hx10]
-  rw [words32_load32_sep (ws := polyA) (base := c0PolyABase) (i := idx)
+  rw [hx10, words32_load32_sep (ws := polyA) (base := c0PolyABase) (i := idx)
     (by omega) (by omega) rfl hal (by ecancel)]
   bct_step ⟨.AND .x13 .x12 .x9⟩
   rw [hx9]
@@ -352,22 +323,9 @@ private theorem c0_enc12_preA_ct (d : MachineData 32) (st polyA vecBuf : List (B
   bct_step ⟨.OR .x12 .x12 .x13⟩
   bct_step ⟨.SLL .x13 .x12 .x6⟩
   rw [hx6, hshNb]
-  refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x5e0 (by decide)).symm,
+  exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x5e0 (by decide)).symm,
     ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-      by simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq, reduceCtorEq,
-        not_false_eq_true]; rfl,
-      by dsimp only; rw [RegFile.get_set_same _ (by decide)]; rfl,
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        dsimp only
-        rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1))]⟩, rfl⟩
+      by rf_simp; rfl, by rf_simp; rfl, by rf_pres_nat⟩, rfl⟩
 
 private theorem c0_enc12_preB_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     (R : Mem 32 → Prop) (nb : Nat)
@@ -405,23 +363,13 @@ private theorem c0_enc12_preB_ct (d : MachineData 32) (st polyA vecBuf : List (B
   bct_step ⟨.BLT .x6 .x7 (.int64 32)⟩
   rw [hx7, hslt]
   by_cases hlt : nb + 24 < 32
-  · simp only [decide_eq_true hlt, ↓reduceIte]
+  · simp only [hlt, ↓reduceIte]
     bct_jmp 0x5e8 0x5ec 32 0x608
-    refine .done _ ⟨by
-      rw [ite_eq_left hlt]; exact (int64_ofNat_eq_zeroExtend 0x608
-        (by decide)).symm,
-      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-        by dsimp only; rw [RegFile.get_set_same _ (by decide)],
-        fun r hr => by dsimp only; rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr))]⟩,
-      rfl⟩
-  · simp only [decide_eq_false hlt, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
-    refine .done _ ⟨by
-      rw [ite_eq_right hlt]; exact (int64_ofNat_eq_zeroExtend 0x5ec
-        (by decide)).symm,
-      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-        by dsimp only; rw [RegFile.get_set_same _ (by decide)],
-        fun r hr => by dsimp only; rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr))]⟩,
-      rfl⟩
+    exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x608 (by decide)).symm,
+      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_pres_nat⟩, rfl⟩
+  · simp only [hlt, ↓reduceIte]
+    exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x5ec (by decide)).symm,
+      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_pres_nat⟩, rfl⟩
 
 private theorem c0_enc12_nx_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
     (R : Mem 32 → Prop) (k₀ : LeakTrace 32) (idx : Nat)
@@ -460,16 +408,15 @@ private theorem c0_enc12_nx_ct (d : MachineData 32) (st polyA vecBuf : List (Bit
   have hbne : (c0PolyABase + BitVec.ofNat 32 (4 * (idx + 1)) != c0PolyABase + 512#32) =
       (idx + 1 != 128) := by
     by_cases h : idx + 1 = 128
-    · rw [h]; decide
-    · have h1 : (c0PolyABase + BitVec.ofNat 32 (4 * (idx + 1)) != c0PolyABase + 512#32) = true := by
-        rw [bne_iff_ne]
-        intro heq
-        have hnat := congrArg BitVec.toNat heq
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-          show c0PolyABase.toNat = 0xc00 by decide,
-          show (512#32 : BitVec 32).toNat = 512 by decide] at hnat
-        omega
-      rw [h1, bne_iff_ne.mpr h]
+    · rw [h]
+      decide
+    · rw [bne_iff_ne.mpr h, bne_iff_ne.mpr]
+      intro heq
+      have hnat := congrArg BitVec.toNat heq
+      simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
+        show c0PolyABase.toNat = 0xc00 by decide,
+        show (512#32 : BitVec 32).toNat = 512 by decide] at hnat
+      omega
   bct_step ⟨.ADDI .x10 .x10 (.int64 4)⟩
   rw [hx10, hadd4]
   bct_step ⟨.BNE .x10 .x11 (.int64 (-80))⟩
@@ -477,19 +424,15 @@ private theorem c0_enc12_nx_ct (d : MachineData 32) (st polyA vecBuf : List (Bit
   by_cases hc : (idx + 1 != 128) = true
   · simp only [hc, ↓reduceIte]
     bct_jmp 0x60c 0x610 (-80) 0x5bc
-    refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x5bc (by decide)).symm,
-      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-        by dsimp only; rw [RegFile.get_set_same _ (by decide)],
-        fun r hr => by dsimp only; rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr))]⟩,
+    exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x5bc (by decide)).symm,
+      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_pres_nat⟩,
       by simp only [List.append_assoc, List.cons_append, List.nil_append]⟩
   · have hcf : (idx + 1 != 128) = false := Bool.eq_false_iff.mpr hc
     simp only [hcf, Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]
     bct_step ⟨.JAL .x0 (.int64 (-1476))⟩
     bct_jmp 0x610 0x614 (-1476) 0x04c
-    refine .done _ ⟨(int64_ofNat_eq_zeroExtend 0x04c (by decide)).symm,
-      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl,
-        by dsimp only; rw [RegFile.get_set_same _ (by decide)],
-        fun r hr => by dsimp only; rw [RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr))]⟩,
+    exact .done _ ⟨(int64_ofNat_eq_zeroExtend 0x04c (by decide)).symm,
+      ⟨st, polyA, vecBuf, hst, hp, hv, hmem, rfl, rfl, rfl, by rf_simp, by rf_pres_nat⟩,
       by simp only [List.append_assoc, List.cons_append, List.nil_append]⟩
 
 private theorem c0_enc12_post_ct (d : MachineData 32) (st polyA vecBuf : List (BitVec 32))
@@ -544,23 +487,11 @@ private theorem c0_enc12_post_ct (d : MachineData 32) (st polyA vecBuf : List (B
     bct_step ⟨.ADDI .x5 .x0 (.int64 0)⟩
     refine eventually_trans _ _ _ _
       (c0_enc12_nx_ct _ st polyA vecBuf R _ idx hst hp hv hidx
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx10])
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-        hmem) fun s h => .done s ?_
+        (by rf_simp; exact hx10) (by rf_simp; exact hx11) hmem) fun s h => .done s ?_
     rcases h with ⟨hpc', ⟨st₁, p₁, vb₁, h1, h2, h3, hdm', h4, h5, h6, hx10', hpr'⟩, hlk'⟩
     refine ⟨hpc', ⟨st₁, p₁, vb₁, h1, h2, h3, hdm', h4, h5, h6,
-      by
-        rw [hpr' .x5 (by decide)]
-        dsimp only
-        rw [RegFile.get_set_same _ (by decide)],
-      by rw [hpr' .x6 (by decide)]; simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq,
-        reduceCtorEq, not_false_eq_true],
-      hx10',
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        rw [hpr' r hr.2.2.1, RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1))]⟩,
-      by rw [hlk']; simp only [List.cons_append, List.nil_append]⟩
+      by rw [hpr' .x5 (by decide)]; rf_simp, by rw [hpr' .x6 (by decide)]; rf_simp,
+      hx10', by rf_pres_chain hpr'⟩, by rw [hlk']; simp only [List.cons_append, List.nil_append]⟩
   · have hbeqF : (BitVec.ofNat 32 (nb + 24 - 32) == 0#32) = false := by
       rcases hnbNz with rfl | rfl <;> decide
     have hneq0 : ¬ (nb + 24 - 32 = 0) := by rcases hnbNz with rfl | rfl <;> decide
@@ -577,32 +508,16 @@ private theorem c0_enc12_post_ct (d : MachineData 32) (st polyA vecBuf : List (B
     bct_jmp 0x600 0x604 8 0x608
     refine eventually_trans _ _ _ _
       (c0_enc12_nx_ct _ st polyA vecBuf R _ idx hst hp hv hidx
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx10])
-        (by simp only [RegFile.get_set_of_ne, ne_eq, reduceCtorEq, not_false_eq_true, hx11])
-        hmem) fun s h => .done s ?_
+        (by rf_simp; exact hx10) (by rf_simp; exact hx11) hmem) fun s h => .done s ?_
     rcases h with ⟨hpc', ⟨st₁, p₁, vb₁, h1, h2, h3, hdm', h4, h5, h6, hx10', hpr'⟩, hlk'⟩
     refine ⟨hpc', ⟨st₁, p₁, vb₁, h1, h2, h3, hdm', h4, h5, h6,
-      by
-        simp only [hneq0, ↓reduceIte]
-        rw [hpr' .x5 (by decide)]
-        dsimp only
-        rw [RegFile.get_set_same _ (by decide)],
-      by rw [hpr' .x6 (by decide)]; simp only [RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq,
-        reduceCtorEq, not_false_eq_true],
-      hx10',
-      fun r hr => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hr
-        rw [hpr' r hr.2.2.1, RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.1)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.2.2)),
-          RegFile.get_set_of_ne _ (reg_ne_of_toNat_ne (Ne.symm hr.2.1))]⟩,
+      by simp only [hneq0, ↓reduceIte]; rw [hpr' .x5 (by decide)]; rf_simp,
+      by rw [hpr' .x6 (by decide)]; rf_simp, hx10', by rf_pres_chain hpr'⟩,
       by rw [hlk']; simp only [hneq0, ↓reduceIte, List.cons_append, List.nil_append]⟩
 
 /-! ## 4. Single-Iteration `CoreIoExec` & Full `.L_enc12_poly_a` Theorem -/
 
-/-- Single word iteration (`0x5bc..0x614`) of `.L_enc12_poly_a` as a pure `CoreIoExec 0` step.
-When `nb = 0`, emits zero IO ops (`[]`); when `nb ∈ {8, 16, 24}`, requires `(sh.fifos.get
-0).writable`
-and pushes 1 packed 32-bit word `bb ||| (enc12Pair24 polyA[idx] <<< nb)` to `FIFO0`. -/
+/-- Single word iteration (`0x5bc..0x614`) of `.L_enc12_poly_a`. -/
 theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
     {st polyA vecBuf : List (BitVec 32)} {idx nb : Nat} {bb : BitVec 32}
     (hidx : idx < 128) (hnb : nb = 0 ∨ nb = 8 ∨ nb = 16 ∨ nb = 24)
@@ -634,10 +549,8 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
   have hstL := hs.2.2.2.1
   have hpL := hs.2.2.2.2.1
   have hvL := hs.2.2.2.2.2.1
-  let w := polyA[idx]'(by omega)
-  let p24 := enc12Pair24 w
+  let p24 := enc12Pair24 (polyA[idx]'(by omega))
   let bb1 := bb ||| (p24 <<< nb)
-  -- Step 1: `0x5bc..0x5e0` (`c0Enc12PreA_pure`, 10 instructions)
   obtain ⟨cA, shA, stA, pA, vbA, rfA, hPreA, hsA, hpcA, hregA, _, hAev,
       ⟨hstA, hpA, hvA, hAx12, hAx13, hApres⟩, hfA, heA, hfeA⟩ :=
     c0_lift_subr (lo := 0x5bc) (hi := 0x5e0) (pc₀ := 0x5bc) (ra := 0x5e0#32)
@@ -656,25 +569,20 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
   rw [hstA, hpA, hvA] at hsA
   have hArc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [12, 13] → cA.regs.get r = c.regs.get r :=
     fun r hr hnm => by rw [hregA r hr, hApres r hnm, c.toScratchRegFile_get_lt16 hr]
-  -- Step 2: `0x5e0` (`OR x5, x5, x13`, 1-step `c0_step_pureAlu`)
   obtain ⟨dOr, hdecOr, hszOr, hopOr, hwfOr⟩ := c0_bioDecode_spec hsA.2.2.1 0x5e0 4
     (.OR .x5 .x5 .x13) (Or.inr rfl) (by decide) (by decide) (by decide)
   rw [← hpcA] at hdecOr
   let cO : BioCoreState := { cA with pc := 0x5e4#32, regs := cA.regs.set .x5 bb1 }
   have hOr : ∀ clk, CoreIoExec 0 cA shA [clk] cO shA [] [0x5e0#32] := fun clk => by
-    have hv5 : cA.regs.get .x5 = bb := (hArc .x5 (by decide) (by decide)).trans hx5
-    have hv13 : cA.regs.get .x13 = p24 <<< nb := (hregA .x13 (by decide)).trans hAx13
     have h := c0_step_pureAlu (rd := .x5) (rs1 := .x5) (rhs := bb1) clk hsA.1 hsA.2.1 hdecOr hwfOr
       (by decide) (by decide) (by decide) (Or.inr (Or.inr ⟨.x13, by decide, hopOr, by
-        rw [hv5,
-          hv13]⟩))
+        rw [(hArc .x5 (by decide) (by decide)).trans hx5, (hregA .x13 (by decide)).trans hAx13]⟩))
     rw [hpcA, hszOr,
       show ((0x5e0#32 &&& ~~~1#32) + BitVec.ofNat 32 4) &&& ~~~1#32 = 0x5e4#32 by decide] at h
     exact h
   have hsO : Core0SramState cO shA st polyA vecBuf :=
     ⟨hsA.1, hsA.2.1, hsA.2.2.1, hstL, hpL, hvL,
       hsA.2.2.2.2.2.2.1, hsA.2.2.2.2.2.2.2.1, hsA.2.2.2.2.2.2.2.2⟩
-  -- Step 3: `0x5e4..0x5ec` (`c0Enc12PreB_pure`, 2 instructions)
   let prePc : BitVec 32 := if nb + 24 < 32 then 0x608#32 else 0x5ec#32
   obtain ⟨c1, sh1, st1, p1, vb1, rf1, hPreB, hs1, hpc1, hreg1, _, h1ev,
       ⟨hst1, hp1, hv1, h1x6, h1pres⟩, hf1, he1, hfe1⟩ :=
@@ -687,11 +595,11 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
         rw [← hregs]
         exact c0_enc12_preB_ct d st polyA vecBuf R nb hstL hpL hvL hnb
           (by rw [hregs,
-            cO.toScratchRegFile_get_lt16 (by decide)]; exact (hArc .x6 (by decide)
-              (by decide)).trans hx6)
+            cO.toScratchRegFile_get_lt16 (by decide)]; exact
+              (hArc .x6 (by decide) (by decide)).trans hx6)
           (by rw [hregs,
-            cO.toScratchRegFile_get_lt16 (by decide)]; exact (hArc .x7 (by decide)
-              (by decide)).trans hx7)
+            cO.toScratchRegFile_get_lt16 (by decide)]; exact
+              (hArc .x7 (by decide) (by decide)).trans hx7)
           hmem)
   rw [hst1, hp1, hv1] at hs1
   have h1rc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [5, 6, 12, 13] → c1.regs.get r = c.regs.get r :=
@@ -715,20 +623,17 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
   have hPre13 : ∀ clks : List (BitVec 30), clks.length = 13 →
       CoreIoExec 0 c sh clks c1 sh1 []
         [0x5bc#32, 0x5c0#32, 0x5c4#32, 0x5c8#32, 0x5cc#32, 0x5d0#32, 0x5d4#32,
-         0x5d8#32, 0x5da#32, 0x5dc#32, 0x5e0#32, 0x5e4#32, 0x5e8#32] := by
-    intro clks hcl
+         0x5d8#32, 0x5da#32, 0x5dc#32, 0x5e0#32, 0x5e4#32, 0x5e8#32] := fun clks hcl => by
     have hsp : clks = clks.take 10 ++ (clks.drop 10).take 1 ++ clks.drop 11 := by
-      have h1 := List.take_append_drop 10 clks
       have h2 := List.take_append_drop 1 (clks.drop 10)
       rw [List.drop_drop] at h2
-      rw [List.append_assoc, h2, h1]
+      rw [List.append_assoc, h2, List.take_append_drop]
     rw [hsp]
     have hA := hPreA (clks.take 10) (by rw [List.length_take]; simp [fetchPcsOfLeak]; omega)
     match hDrop : (clks.drop 10).take 1 with
     | [kO] =>
-      have hB := hOr kO
-      have hC := hPreB (clks.drop 11) (by rw [List.length_drop]; simp [fetchPcsOfLeak]; omega)
-      simpa [fetchPcsOfLeak] using (hA.trans hB).trans hC
+      simpa [fetchPcsOfLeak] using (hA.trans (hOr kO)).trans
+        (hPreB (clks.drop 11) (by rw [List.length_drop]; simp [fetchPcsOfLeak]; omega))
     | [] | _ :: _ :: _ =>
       have hlen : ((clks.drop 10).take 1).length = 1 := by
         rw [List.length_take, List.length_drop]
@@ -737,8 +642,7 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
       simp at hlen
   let outPc : BitVec 32 := if idx + 1 != 128 then 0x5bc#32 else 0x04c#32
   rcases hnb with rfl | hnbPos
-  · -- `nb = 0`: no FIFO push, jump directly from `0x608`
-    have hpc1' : c1.pc = 0x608#32 := hpc1
+  · have hpc1' : c1.pc = 0x608#32 := hpc1
     obtain ⟨c2, sh2, st2, p2, vb2, rf2, hNx, hs2, hpc2, hreg2, _, h2ev,
         ⟨hst2, hp2, hv2, h2x10, h2pres⟩, hf2, he2, hfe2⟩ :=
       c0_lift_subr (lo := 0x5ee) (hi := 0x614) (pc₀ := 0x608) (ra := outPc)
@@ -763,24 +667,18 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
     refine ⟨c2, sh2, fun clks hcl => ?_, hs2,
       core0RegInv_of_pres hreg h2rc (by decide) (by decide) (by decide) (by decide) (by decide),
       hpc2,
-      by
-        simp only [show 0 + 24 < 32 by decide, ↓reduceIte]
-        change c2.regs.get .x5 = _
-        rw [hreg2 .x5 (by decide), h2pres .x5 (by decide), c1.toScratchRegFile_get_lt16 (by decide),
-          h1x5],
-      by
-        simp only [show 0 + 24 < 32 by decide, ↓reduceIte]
-        change c2.regs.get .x6 = _
-        rw [hreg2 .x6 (by decide), h2pres .x6 (by decide), c1.toScratchRegFile_get_lt16 (by decide),
-          hreg1 .x6 (by decide), h1x6],
-      (h2rc .x7 (by decide) (by decide)).trans hx7,
-      (hreg2 .x10 (by decide)).trans h2x10,
+      by simp only [show 0 + 24 < 32 by decide, ↓reduceIte]; change c2.regs.get .x5 = _;
+         rw [hreg2 .x5 (by decide), h2pres .x5 (by decide),
+           c1.toScratchRegFile_get_lt16 (by decide), h1x5],
+      by simp only [show 0 + 24 < 32 by decide, ↓reduceIte]; change c2.regs.get .x6 = _;
+         rw [hreg2 .x6 (by decide), h2pres .x6 (by decide),
+           c1.toScratchRegFile_get_lt16 (by decide), hreg1 .x6 (by decide), h1x6],
+      (h2rc .x7 (by decide) (by decide)).trans hx7, (hreg2 .x10 (by decide)).trans h2x10,
       (h2rc .x11 (by decide) (by decide)).trans hx11,
       by rw [h2ev, h2pres .x27 (by decide), c1.toScratchRegFile_get_x27, h1evEq],
       by simpa using hf2.trans (hf1.trans hfA), he2.trans (he1.trans heA),
-        hfe2.trans (hfe1.trans hfeA)⟩
-    have hsp : clks = clks.take 13 ++ clks.drop 13 := (List.take_append_drop 13 clks).symm
-    rw [hsp]
+      hfe2.trans (hfe1.trans hfeA)⟩
+    rw [(List.take_append_drop 13 clks).symm]
     have h1 := hPre13 (clks.take 13) (by
       rw [List.length_take]
       unfold enc12IterPcs at hcl
@@ -789,11 +687,9 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
       rw [List.length_drop]
       unfold enc12IterPcs at hcl
       cases hc : (idx + 1 != 128) <;> simp [fetchPcsOfLeak, hc] at hcl ⊢ <;> omega)
-    have ht := h1.trans h2
     unfold enc12IterPcs
-    cases hc : (idx + 1 != 128) <;> simpa [fetchPcsOfLeak, hc] using ht
-  · -- `nb ∈ {8, 16, 24}`: push 1 word at `0x5ec`, then post-slice `0x5ee..0x614`
-    have hnlt : ¬ (nb + 24 < 32) := by rcases hnbPos with rfl | rfl | rfl <;> omega
+    cases hc : (idx + 1 != 128) <;> simpa [fetchPcsOfLeak, hc] using h1.trans h2
+  · have hnlt : ¬ (nb + 24 < 32) := by rcases hnbPos with rfl | rfl | rfl <;> omega
     have hne0 : nb ≠ 0 := by rcases hnbPos with rfl | rfl | rfl <;> omega
     have hpc1' : c1.pc = 0x5ec#32 := by simpa [prePc, hnlt] using hpc1
     obtain ⟨d0, hdec0, hsz0, hop0, hwf0⟩ := c0_bioDecode_spec hs1.2.2.1 0x5ec 2
@@ -807,8 +703,7 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
       have h := c0_step_fifoPush (fid := ⟨0, by decide⟩) (rs := .x5) (isAdd := true) clk
         hs1.1 hs1.2.1 hdec0 hwf0 (by simpa [fifoReg] using hop0) (by decide)
         (by rw [hf1, hfA]; exact hw hne0)
-      have hv5 : getBioScratch c1 .x5 = bb1 := h1x5
-      rw [hpc1', hsz0, hv5,
+      rw [hpc1', hsz0, show getBioScratch c1 .x5 = bb1 from h1x5,
         show ((0x5ec#32 &&& ~~~1#32) + BitVec.ofNat 32 2) &&& ~~~1#32 = 0x5ee#32 by decide] at h
       exact h
     have hsP : Core0SramState cP shP st polyA vecBuf :=
@@ -830,11 +725,11 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
             (by rw [hregs,
               cP.toScratchRegFile_get_lt16 (by decide)]; exact (hreg1 .x6 (by decide)).trans h1x6)
             (by rw [hregs,
-              cP.toScratchRegFile_get_lt16 (by decide)]; exact (h1rc .x10 (by decide)
-                (by decide)).trans hx10)
+              cP.toScratchRegFile_get_lt16 (by decide)]; exact
+                (h1rc .x10 (by decide) (by decide)).trans hx10)
             (by rw [hregs,
-              cP.toScratchRegFile_get_lt16 (by decide)]; exact (h1rc .x11 (by decide)
-                (by decide)).trans hx11)
+              cP.toScratchRegFile_get_lt16 (by decide)]; exact
+                (h1rc .x11 (by decide) (by decide)).trans hx11)
             (by rw [hregs, cP.toScratchRegFile_get_lt16 (by decide)]; exact h1x12) hmem)
     rw [hst2, hp2, hv2] at hs2
     have h2rc : ∀ r : Reg, r.toNat < 16 → r.toNat ∉ [5, 6, 10, 12, 13] →
@@ -845,20 +740,17 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
       exact h1rc r hr (by simp [hnm.1, hnm.2.1, hnm.2.2.2.1, hnm.2.2.2.2])
     refine ⟨c2, sh2, fun clks hcl => ?_, hs2,
       core0RegInv_of_pres hreg h2rc (by decide) (by decide) (by decide) (by decide) (by decide),
-      hpc2,
-      by simp only [hnlt, ↓reduceIte]; exact (hreg2 .x5 (by decide)).trans h2x5,
+      hpc2, by simp only [hnlt, ↓reduceIte]; exact (hreg2 .x5 (by decide)).trans h2x5,
       by simp only [hnlt, ↓reduceIte]; exact (hreg2 .x6 (by decide)).trans h2x6,
-      (h2rc .x7 (by decide) (by decide)).trans hx7,
-      (hreg2 .x10 (by decide)).trans h2x10,
+      (h2rc .x7 (by decide) (by decide)).trans hx7, (hreg2 .x10 (by decide)).trans h2x10,
       (h2rc .x11 (by decide) (by decide)).trans hx11,
       by rw [h2ev, h2pres .x27 (by decide), cP.toScratchRegFile_get_x27]; exact h1evEq,
       by simp only [hnlt, ↓reduceIte]; rw [hf2]; dsimp only [shP]; rw [hf1, hfA],
       he2.trans (he1.trans heA), hfe2.trans (hfe1.trans hfeA)⟩
     have hsp : clks = clks.take 13 ++ (clks.drop 13).take 1 ++ clks.drop 14 := by
-      have h1 := List.take_append_drop 13 clks
       have h2 := List.take_append_drop 1 (clks.drop 13)
       rw [List.drop_drop] at h2
-      rw [List.append_assoc, h2, h1]
+      rw [List.append_assoc, h2, List.take_append_drop]
     have hcl14 : 14 ≤ clks.length := by
       unfold enc12IterPcs at hcl
       rcases hnbPos with rfl | rfl | rfl <;>
@@ -867,18 +759,15 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
     have hA := hPre13 (clks.take 13) (by rw [List.length_take]; omega)
     match hDrop : (clks.drop 13).take 1 with
     | [kP] =>
-      have hB := hPush kP
       have hC := hPost (clks.drop 14) (by
         rw [List.length_drop]
         unfold enc12IterPcs at hcl
         rcases hnbPos with rfl | rfl | rfl <;>
-          (cases hc : (idx + 1 != 128) <;>
-            simp [fetchPcsOfLeak, hc] at hcl ⊢ <;> omega))
-      have ht := (hA.trans hB).trans hC
+          (cases hc : (idx + 1 != 128) <;> simp [fetchPcsOfLeak, hc] at hcl ⊢ <;> omega))
       unfold enc12IterPcs
       rcases hnbPos with rfl | rfl | rfl <;>
         (cases hc : (idx + 1 != 128) <;>
-          simpa [fetchPcsOfLeak, fetchPcsOfLeak_append, hc] using ht)
+          simpa [fetchPcsOfLeak, fetchPcsOfLeak_append, hc] using (hA.trans (hPush kP)).trans hC)
     | [] | _ :: _ :: _ =>
       have hlen : ((clks.drop 13).take 1).length = 1 := by
         rw [List.length_take, List.length_drop]
@@ -886,10 +775,7 @@ theorem c0_enc12_iter_exec {c : BioCoreState} {sh : BioSharedState}
       rw [hDrop] at hlen
       simp at hlen
 
-/-- **`.L_enc12_poly_a` (`0x5a8..0x614` + `.L_wait_fifo_empty`) Full `Core0HostExec` Theorem:**
-canonicalizes & encodes all 128 words (256 coeffs) of `polyA` into 96 packed 32-bit words pushed
-to `FIFO0` (`enc12Stream 0#32 0 polyA`), waits on `FIFO0`-empty (`0x04c`), and returns to
-`.L_cmd_loop` (`0x020`) with fixed secret-independent PC trace `enc12FullPcs` and `NoFifo3Ops`. -/
+/-- **`.L_enc12_poly_a` (`0x5a8..0x614` + `.L_wait_fifo_empty`) Full `Core0HostExec` Theorem:** -/
 theorem c0_enc12_poly_a_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     {st polyA vecBuf : List (BitVec 32)}
     (hs₀ : Core0SramState c₀ sh₀ st polyA vecBuf) (hreg₀ : Core0RegInv c₀.regs)
@@ -945,21 +831,19 @@ theorem c0_enc12_poly_a_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
         shF.eventBits = sh.eventBits ∧ shF.fifoEvents = sh.fifoEvents := by
     intro n
     induction n with
-    | zero => intro _ _ _ _ _ h1; omega
+    | zero =>
+      intro _ _ _ _ _ h1
+      omega
     | succ m ih =>
       intro idx nb bb c sh hsum _ hnb hs hreg hpcC hx5C hx6C hx7C hx10C hx11C hx27C hf0C
       dsimp only
       have hdrop : polyA.drop idx = polyA[idx]'(by omega) :: polyA.drop (idx + 1) :=
         List.drop_eq_getElem_cons (by omega)
-      have hw0 : nb ≠ 0 → (sh.fifos.get ⟨0, by decide⟩).writable = true := fun _ => by
-        unfold BioFifo.writable
-        rw [hf0C]
-        decide
       obtain ⟨c1, sh1, hOne, hs1, hreg1, hpc1, h1x5, h1x6, h1x7, h1x10, h1x11, h1x27,
           hf1, he1, hfe1⟩ :=
-        c0_enc12_iter_exec (by omega) hnb hs hreg hpcC hx5C hx6C hx7C hx10C hx11C hx27C hw0
-      let w := polyA[idx]'(by omega)
-      let p24 := enc12Pair24 w
+        c0_enc12_iter_exec (by omega) hnb hs hreg hpcC hx5C hx6C hx7C hx10C hx11C hx27C
+          (fun _ => by unfold BioFifo.writable; rw [hf0C]; decide)
+      let p24 := enc12Pair24 (polyA[idx]'(by omega))
       let bb1 := bb ||| (p24 <<< nb)
       let nb' := if nb + 24 < 32 then nb + 24 else nb + 24 - 32
       let bb' := if nb + 24 < 32 then bb1 else if nb' = 0 then 0#32 else p24 >>> (24 - nb')
@@ -975,45 +859,43 @@ theorem c0_enc12_poly_a_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
           (∀ fid : FifoId, fid ≠ ⟨0, by decide⟩ → shD.fifos.get fid = sh.fifos.get fid) ∧
           shD.eventBits = sh.eventBits ∧ shD.fifoEvents = sh.fifoEvents := by
         by_cases hlt : nb + 24 < 32
-        · refine ⟨sh1, Core0HostExec.of_coreIoExec hOne, hs1, ?_, fun fid _ => ?_, he1, hfe1⟩
-          · rw [hf1, ite_eq_left hlt]; exact hf0C
-          · rw [hf1, ite_eq_left hlt]
+        · exact ⟨sh1, Core0HostExec.of_coreIoExec hOne, hs1,
+            by rw [hf1, ite_eq_left hlt]; exact hf0C,
+            fun fid _ => by rw [hf1, ite_eq_left hlt], he1, hfe1⟩
         · let shD : BioSharedState :=
             { sh1 with fifos := sh1.fifos.set ⟨0, by decide⟩ (sh1.fifos.get ⟨0, by decide⟩).pop.2 }
           have hf10 : (sh1.fifos.get ⟨0, by decide⟩).entries = [bb1] := by
             rw [hf1, ite_eq_right hlt, Vec4.get_set_same]
             unfold BioFifo.push BioFifo.writable
             rw [hf0C]
-            simp [bioFifoDepth]
-            rfl
-          have hStep := Core0HostExec.of_coreIoExec hOne
-          have hDr : Core0HostExec c1 sh1 c1 shD [] [] :=
-            Core0HostExec.hostDrain0 hf10 (Core0HostExec.refl c1 shD)
-          refine ⟨shD, by simpa using hStep.trans hDr,
+            simp [bioFifoDepth, bb1, p24]
+          have hStep := (Core0HostExec.of_coreIoExec hOne).trans
+            (Core0HostExec.hostDrain0 hf10 (Core0HostExec.refl c1 shD))
+          refine ⟨shD, by simp only [hlt, ↓reduceIte, List.append_nil] at hStep ⊢; exact hStep,
             ⟨hs1.1, hs1.2.1, hs1.2.2.1, hs1.2.2.2.1, hs1.2.2.2.2.1, hs1.2.2.2.2.2.1,
               hs1.2.2.2.2.2.2.1, hs1.2.2.2.2.2.2.2.1, hs1.2.2.2.2.2.2.2.2⟩,
-            ?_, fun fid hne => ?_, he1, hfe1⟩
-          · dsimp only [shD]
-            rw [Vec4.get_set_same]
-            cases hf : sh1.fifos.get ⟨0, by decide⟩ with
-            | mk es lr => simp only [hf] at hf10; simp [BioFifo.pop, hf10]
-          · dsimp only [shD]
-            rw [Vec4.get_set_of_ne _ (Ne.symm hne), hf1, ite_eq_right hlt,
-              Vec4.get_set_of_ne _ (Ne.symm hne)]
+            (by
+              dsimp only [shD]
+              rw [Vec4.get_set_same]
+              cases hf : sh1.fifos.get ⟨0, by decide⟩ with
+              | mk es lr => simp only [hf] at hf10; simp [BioFifo.pop, hf10]),
+            fun fid hne => by
+              dsimp only [shD]
+              rw [Vec4.get_set_of_ne _ (Ne.symm hne), hf1, ite_eq_right hlt,
+                Vec4.get_set_of_ne _ (Ne.symm hne)],
+            he1, hfe1⟩
       obtain ⟨shD, hExec1, hsD, hfD0, hfDOth, heD, hfeD⟩ := hDrain
       cases m with
       | zero =>
-        have hEnd : (idx + 1 != 128) = false := by rw [show idx + 1 = 128 by omega]; rfl
-        have hpc1' : c1.pc = 0x04c#32 := by simpa [hEnd] using hpc1
-        have hdrop1 : polyA.drop (idx + 1) = [] := List.drop_eq_nil_of_le (by omega)
+        have hpc1' : c1.pc = 0x04c#32 := by
+          simpa [show (idx + 1 != 128) = false by rw [show idx + 1 = 128 by omega]; rfl] using hpc1
         refine ⟨c1, shD, ?_, hsD, hreg1, hpc1', hfD0, hfDOth, heD, hfeD⟩
-        rw [hdrop, hdrop1]
-        by_cases hlt : nb + 24 < 32
-        · simpa [enc12Stream, enc12LoopPcs, hlt, w, p24, bb1] using hExec1
-        · simpa [enc12Stream, enc12LoopPcs, hlt, w, p24, bb1] using hExec1
+        rw [hdrop, List.drop_eq_nil_of_le (by omega : polyA.length ≤ idx + 1)]
+        by_cases hlt : nb + 24 < 32 <;>
+          simpa [enc12Stream, enc12LoopPcs, hlt, p24, bb1] using hExec1
       | succ m' =>
-        have hCont : (idx + 1 != 128) = true := by simp only [bne_iff_ne, ne_eq]; omega
-        have hpc1' : c1.pc = 0x5bc#32 := by simpa [hCont] using hpc1
+        have hpc1' : c1.pc = 0x5bc#32 := by
+          simpa [show (idx + 1 != 128) = true by simp only [bne_iff_ne, ne_eq]; omega] using hpc1
         obtain ⟨cF, shF, hRest, hsF, hregF, hpcF, hfF0, hfFOth, heF, hfeF⟩ :=
           ih (idx + 1) nb' bb' c1 shD (by omega) (by omega) hnb' hsD hreg1 hpc1'
             h1x5 h1x6 h1x7 h1x10 h1x11 h1x27 hfD0
@@ -1022,10 +904,11 @@ theorem c0_enc12_poly_a_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
           heF.trans heD, hfeF.trans hfeD⟩
         rw [hdrop]
         unfold enc12LoopPcs
-        conv => lhs; unfold enc12Stream
-        by_cases hlt : nb + 24 < 32
-        · simpa [hlt, nb', bb', w, p24, bb1] using hExec1.trans hRest
-        · simpa [hlt, nb', bb', w, p24, bb1] using hExec1.trans hRest
+        conv =>
+          lhs
+          unfold enc12Stream
+        by_cases hlt : nb + 24 < 32 <;>
+          simpa [hlt, nb', bb', p24, bb1] using hExec1.trans hRest
   obtain ⟨cL, shL, hRun, hsL, hregL, hpcL, hfL0, hfLOth, heL, hfeL⟩ :=
     hLoop 128 0 0 0#32 cP shP rfl (by decide) (Or.inl rfl) hsP
       (core0RegInv_of_pres hreg₀ hPrc (by decide) (by decide) (by decide) (by decide) (by decide))
@@ -1050,9 +933,8 @@ theorem c0_enc12_poly_a_exec {c₀ : BioCoreState} {sh₀ : BioSharedState}
     by rw [hfF]; exact hfL0,
     fun fid hne => by rw [hfF]; exact (hfLOth fid hne).trans (by rw [hfP]),
     heF.trans (heL.trans heP), hfeF.trans (hfeL.trans hfeP)⟩
-  have hProH := Core0HostExec.of_coreIoExec hPro
-  have hWaitH := Core0HostExec.of_coreIoExec (pcs := [0x04c#32, 0x050#32, 0x054#32, 0x056#32]) hWait
-  have hAll := (hProH.trans hRun).trans hWaitH
+  have hAll := ((Core0HostExec.of_coreIoExec hPro).trans hRun).trans
+    (Core0HostExec.of_coreIoExec (pcs := [0x04c#32, 0x050#32, 0x054#32, 0x056#32]) hWait)
   rw [haggEq] at hAll
   simpa [enc12FullPcs, fetchPcsOfLeak, List.append_assoc, List.drop_zero] using hAll
 

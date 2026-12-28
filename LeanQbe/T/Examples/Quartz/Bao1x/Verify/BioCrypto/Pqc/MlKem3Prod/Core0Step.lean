@@ -11,15 +11,6 @@ meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # O(1) Symbolic `byteStepCT` Stepping Helpers for Core 0 (`MlKem3Prod.Core0Step`)
-
-Thin zero-bloat stepping helpers over `KrakenKit.ByteCtStep` and `Core0Common.c0Subr` / `c0HwAt`:
-1. `fetchDecode_c0Subr_16` / `fetchDecode_c0Subr_32`: O(1) instruction fetch/decode directly from
-   `c0HwAt` without reconstructing the `ByteArray` in the kernel.
-2. `byteStepCT_fetch_nat_step`, `even_jalr_done`, `jump_nat_done`, `bct_norm`, `bct_step`:
-   collapses `pc` to `Int64.ofNat pcNext`, keeps `RegFile.set` abstract (zero 31-field record
-   expansion), and simplifies `RegFile.get_set_*` + `CtProfile.bao1x` in O(1) per instruction.
-3. `checkC0SubrPureHw` / `c0Subr_pure_of_hwCheck`: O(1)-per-halfword `BioImagePureRv32eScratch`
-   certificate directly over `c0HwAt`.
 -/
 
 set_option autoImplicit false
@@ -38,18 +29,14 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit
 private theorem pc_toBitVec32_nat (n : Nat) (h : n < 2 ^ 32) :
     (Int64.ofNat n).toBitVec.setWidth 32 = BitVec.ofNat 32 n := by
   apply BitVec.eq_of_toNat_eq
-  have h64 : n < 2 ^ 64 := by omega
-  have hbv : (Int64.ofNat n).toBitVec = BitVec.ofNat 64 n := rfl
-  rw [hbv]
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h64, Nat.mod_eq_of_lt h]
+  change ((BitVec.ofNat 64 n).setWidth 32).toNat = _
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : n < 2 ^ 64), Nat.mod_eq_of_lt h]
 
 private theorem pc_advance_nat (n sz : Nat) (h : n + sz < 2 ^ 32) :
     Int64.ofBitVec (((Int64.ofNat n).toBitVec.setWidth 32 + BitVec.ofNat 32 sz).zeroExtend 64) =
       Int64.ofNat (n + sz) := by
-  rw [pc_toBitVec32_nat n (by omega)]
-  have h32 : BitVec.ofNat 32 n + BitVec.ofNat 32 sz = BitVec.ofNat 32 (n + sz) :=
-    (BitVec.ofNat_add n sz).symm
-  rw [h32]
+  rw [pc_toBitVec32_nat n (by omega), ← BitVec.ofNat_add]
   change Int64.ofBitVec ((BitVec.ofNat 32 (n + sz)).zeroExtend 64) =
     Int64.ofBitVec (BitVec.ofNat 64 (n + sz))
   congr 1
@@ -57,53 +44,59 @@ private theorem pc_advance_nat (n sz : Nat) (h : n + sz < 2 ^ 32) :
   simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h,
     Nat.mod_eq_of_lt (by omega : n + sz < 2 ^ 64)]
 
+private theorem byteAt_c0Subr {lo hi off : Nat} (ho : off < hi - lo) :
+    byteAt (c0Subr lo hi) off = c0ByteAt (lo + off) := by
+  have hsz : off < (c0Subr lo hi).size := by
+    rw [c0Subr_size]
+    exact ho
+  unfold byteAt
+  rw [dite_eq_left hsz]
+  change ((List.range (hi - lo)).map fun k => c0ByteAt (lo + k)).toArray[off]'(by
+    simpa [c0Subr, ByteArray.size] using hsz) = _
+  simp
+
 theorem readU16LE_c0Subr (lo hi pcNat : Nat)
     (hlo : lo ≤ pcNat) (hhi : pcNat + 2 ≤ hi) (hev : pcNat % 2 = 0) :
     readU16LE (c0Subr lo hi) (pcNat - lo) = c0HwAt (pcNat / 2) := by
-  have hbyte : ∀ off, off < hi - lo → byteAt (c0Subr lo hi) off = c0ByteAt (lo + off) :=
-    fun off ho => by
-    have hsz : off < (c0Subr lo hi).size := by rw [c0Subr_size]; exact ho
-    unfold byteAt; rw [dite_eq_left hsz]
-    change ((List.range (hi - lo)).map fun k => c0ByteAt (lo + k)).toArray[off]'(by
-      simpa [c0Subr, ByteArray.size] using hsz) = _
-    simp
   unfold readU16LE
-  rw [hbyte (pcNat - lo + 1) (by omega), hbyte (pcNat - lo) (by omega),
-    show lo + (pcNat - lo + 1) = pcNat + 1 by omega,
-    show lo + (pcNat - lo) = pcNat by omega]
+  rw [byteAt_c0Subr (by omega), byteAt_c0Subr (by omega),
+    show lo + (pcNat - lo + 1) = pcNat + 1 by omega, show lo + (pcNat - lo) = pcNat by omega]
   unfold c0ByteAt
   simp only [show (pcNat + 1) / 2 = pcNat / 2 by omega,
-    show ¬((pcNat + 1) % 2 = 0) by omega, ↓reduceIte]
+    show ¬((pcNat + 1) % 2 = 0) by omega, hev, ↓reduceIte]
   generalize c0HwAt (pcNat / 2) = h
   wnf_bv
 
 theorem readU32LE_c0Subr (lo hi pcNat : Nat)
     (hlo : lo ≤ pcNat) (hhi : pcNat + 4 ≤ hi) (hev : pcNat % 2 = 0) :
     readU32LE (c0Subr lo hi) (pcNat - lo) = c0HwAt (pcNat / 2 + 1) ++ c0HwAt (pcNat / 2) := by
-  have hbyte : ∀ off, off < hi - lo → byteAt (c0Subr lo hi) off = c0ByteAt (lo + off) :=
-    fun off ho => by
-    have hsz : off < (c0Subr lo hi).size := by rw [c0Subr_size]; exact ho
-    unfold byteAt; rw [dite_eq_left hsz]
-    change ((List.range (hi - lo)).map fun k => c0ByteAt (lo + k)).toArray[off]'(by
-      simpa [c0Subr, ByteArray.size] using hsz) = _
-    simp
   unfold readU32LE
-  rw [hbyte (pcNat - lo + 3) (by omega), hbyte (pcNat - lo + 2) (by omega),
-    hbyte (pcNat - lo + 1) (by omega), hbyte (pcNat - lo) (by omega),
-    show lo + (pcNat - lo + 3) = pcNat + 3 by omega,
+  rw [byteAt_c0Subr (by omega), byteAt_c0Subr (by omega), byteAt_c0Subr (by omega),
+    byteAt_c0Subr (by omega), show lo + (pcNat - lo + 3) = pcNat + 3 by omega,
     show lo + (pcNat - lo + 2) = pcNat + 2 by omega,
-    show lo + (pcNat - lo + 1) = pcNat + 1 by omega,
+      show lo + (pcNat - lo + 1) = pcNat + 1 by omega,
     show lo + (pcNat - lo) = pcNat by omega]
   unfold c0ByteAt
-  simp only [show (pcNat + 3) / 2 = pcNat / 2 + 1 by omega,
-    show ¬((pcNat + 3) % 2 = 0) by omega,
-    show (pcNat + 2) / 2 = pcNat / 2 + 1 by omega,
-    show (pcNat + 2) % 2 = 0 by omega,
-    show (pcNat + 1) / 2 = pcNat / 2 by omega,
-    show ¬((pcNat + 1) % 2 = 0) by omega, ↓reduceIte]
+  simp only [show (pcNat + 3) / 2 = pcNat / 2 + 1 by omega, show ¬((pcNat + 3) % 2 = 0) by omega,
+    show (pcNat + 2) / 2 = pcNat / 2 + 1 by omega, show (pcNat + 2) % 2 = 0 by omega,
+    show (pcNat + 1) / 2 = pcNat / 2 by omega, show ¬((pcNat + 1) % 2 = 0) by omega, hev,
+      ↓reduceIte]
   generalize c0HwAt (pcNat / 2 + 1) = h1
   generalize c0HwAt (pcNat / 2) = h0
   wnf_bv
+
+private theorem c0Subr_fetch_ctx {lo hi pcNat : Nat} (hlo : lo ≤ pcNat) (hhi : pcNat + 2 ≤ hi)
+    (hmax : hi ≤ 2564) :
+    (Int64.ofNat pcNat).toUInt64.toNat = pcNat ∧ (BitVec.ofNat 32 lo).toNat = lo ∧
+    pcInImage (BitVec.ofNat 32 lo) (hi - lo) (Int64.ofNat pcNat) := by
+  have hpc : (Int64.ofNat pcNat).toUInt64.toNat = pcNat := by
+    change (BitVec.ofNat 64 pcNat).toNat = pcNat
+    rw [BitVec.toNat_ofNat]
+    omega
+  have hloN : (BitVec.ofNat 32 lo).toNat = lo := by
+    rw [BitVec.toNat_ofNat]
+    omega
+  exact ⟨hpc, hloN, ⟨by omega, by omega, by omega⟩⟩
 
 /-- O(1) `fetchDecode` for 16-bit RV32C instruction inside `c0Subr lo hi`. -/
 theorem fetchDecode_c0Subr_16 (lo hi pcNat : Nat) (ins : Instr)
@@ -112,15 +105,10 @@ theorem fetchDecode_c0Subr_16 (lo hi pcNat : Nat) (ins : Instr)
     (hdec : decode16 .RV32 (c0HwAt (pcNat / 2)) = some ins) :
     fetchDecode Config.rv32imc (c0Subr lo hi) (BitVec.ofNat 32 lo) (Int64.ofNat pcNat) =
       some (2, ins) := by
-  have hpcNat : (Int64.ofNat pcNat).toUInt64.toNat = pcNat := by
-    change (BitVec.ofNat 64 pcNat).toNat = pcNat; rw [BitVec.toNat_ofNat]; omega
-  have hloNat : (BitVec.ofNat 32 lo).toNat = lo := by rw [BitVec.toNat_ofNat]; omega
-  have hin : pcInImage (BitVec.ofNat 32 lo) (hi - lo) (Int64.ofNat pcNat) :=
-    ⟨by rw [hloNat]; omega, by rw [hloNat, hpcNat]; exact hlo,
-     by rw [hloNat, hpcNat]; omega⟩
+  obtain ⟨hpcNat, hloNat, hin⟩ := c0Subr_fetch_ctx hlo hhi hmax
   unfold fetchDecode
   simp only [c0Subr_size, hin, ↓reduceIte, hpcNat, hloNat, Config.rv32imc, Config.ialign,
-    show pcNat % 2 = 0 from hev, show pcNat - lo + 2 ≤ hi - lo by omega,
+    hev, show pcNat - lo + 2 ≤ hi - lo by omega,
     readU16LE_c0Subr lo hi pcNat hlo hhi hev, h16, Bool.false_eq_true, hdec]
 
 /-- O(1) `fetchDecode` for 32-bit RV32IM instruction inside `c0Subr lo hi`. -/
@@ -130,16 +118,11 @@ theorem fetchDecode_c0Subr_32 (lo hi pcNat : Nat) (ins : Instr)
     (hdec : decode32 .RV32 (c0HwAt (pcNat / 2 + 1) ++ c0HwAt (pcNat / 2)) = some ins) :
     fetchDecode Config.rv32imc (c0Subr lo hi) (BitVec.ofNat 32 lo) (Int64.ofNat pcNat) =
       some (4, ins) := by
-  have hpcNat : (Int64.ofNat pcNat).toUInt64.toNat = pcNat := by
-    change (BitVec.ofNat 64 pcNat).toNat = pcNat; rw [BitVec.toNat_ofNat]; omega
-  have hloNat : (BitVec.ofNat 32 lo).toNat = lo := by rw [BitVec.toNat_ofNat]; omega
-  have hin : pcInImage (BitVec.ofNat 32 lo) (hi - lo) (Int64.ofNat pcNat) :=
-    ⟨by rw [hloNat]; omega, by rw [hloNat, hpcNat]; exact hlo,
-     by rw [hloNat, hpcNat]; omega⟩
-  have hnoExt : Config.rv32imc.hasExt32 = false := rfl
+  obtain ⟨hpcNat, hloNat, hin⟩ := c0Subr_fetch_ctx hlo (by omega) hmax
   unfold fetchDecode
-  simp only [c0Subr_size, hin, ↓reduceIte, hpcNat, hloNat, hnoExt, Config.rv32imc, Config.ialign,
-    show pcNat % 2 = 0 from hev, show pcNat - lo + 2 ≤ hi - lo by omega,
+  simp only [c0Subr_size, hin, ↓reduceIte, hpcNat, hloNat,
+    show Config.rv32imc.hasExt32 = false from rfl,
+    Config.rv32imc, Config.ialign, hev, show pcNat - lo + 2 ≤ hi - lo by omega,
     show pcNat - lo + 4 ≤ hi - lo by omega,
     readU16LE_c0Subr lo hi pcNat hlo (by omega) hev, h32,
     readU32LE_c0Subr lo hi pcNat hlo hhi hev, hdec]
@@ -148,8 +131,7 @@ theorem fetchDecode_c0Subr_32 (lo hi pcNat : Nat) (ins : Instr)
 theorem byteStepCT_fetch_nat_step {prof : CtProfile} {img : ByteArray}
     {baseAddr : BitVec 32} {d : MachineData 32} {pcNat sz pcNext : Nat}
     {tr : LeakTrace 32} {ins : Instr} {post : MachineStateCT 32 → Prop}
-    (hpcNext : pcNat + sz = pcNext)
-    (hpc : pcNext < 2 ^ 32)
+    (hpcNext : pcNat + sz = pcNext) (hpc : pcNext < 2 ^ 32)
     (hfd : fetchDecode Config.rv32imc img baseAddr (Int64.ofNat pcNat) = some (sz, ins))
     (hcont :
       letI : Kraken.Labels := ⟨fun _ => none⟩
@@ -185,9 +167,9 @@ theorem even_and_not1 (ra : BitVec 32) (heven : ra.getLsbD 0 = false) :
 theorem int64_ofBitVec_setWidth32 (ra : BitVec 32) :
     (Int64.ofBitVec (ra.zeroExtend 64)).toBitVec.setWidth 32 = ra := by
   apply BitVec.eq_of_toNat_eq
-  have hlt := ra.isLt
+  have := ra.isLt
   simp only [Int64.toBitVec_ofBitVec, BitVec.toNat_setWidth,
-    Nat.mod_eq_of_lt (by omega : ra.toNat < 2 ^ 64), Nat.mod_eq_of_lt hlt]
+    Nat.mod_eq_of_lt (by omega : ra.toNat < 2 ^ 64), Nat.mod_eq_of_lt this]
 
 theorem even_jalr_done {d' : MachineData 32} (ra : BitVec 32) (heven : ra.getLsbD 0 = false) :
     (if ((Int64.ofBitVec (ra.zeroExtend 64)).toBitVec.setWidth 32).toNat % 2 = 0 then
@@ -209,12 +191,13 @@ theorem jump_nat_done {d' : MachineData 32} {tgt : Int64} {b : Nat}
       (Effects.done ⟨d', Int64.ofBitVec ((tgt.toBitVec.setWidth 32).zeroExtend 64)⟩)
       (.gp_unaligned (tgt.toBitVec.setWidth 32) 2) =
     Effects.done ⟨d', Int64.ofNat b⟩ := by
-  have h1 : tgt.toBitVec.setWidth 32 = BitVec.ofNat 32 b := by rw [h]; exact pc_toBitVec32_nat b hb
-  have hnat : (BitVec.ofNat 32 b).toNat = b := by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hb
-  have hcond : (tgt.toBitVec.setWidth 32).toNat % 2 = 0 := by rw [h1, hnat]; exact hev
-  have hze : Int64.ofBitVec ((BitVec.ofNat 32 b).zeroExtend 64) = Int64.ofNat b := by
-    simpa [BitVec.add_zero] using pc_advance_nat b 0 hb
-  rw [ite_eq_left hcond, h1, hze]
+  have h1 : tgt.toBitVec.setWidth 32 = BitVec.ofNat 32 b := h ▸ pc_toBitVec32_nat b hb
+  have hcond : (tgt.toBitVec.setWidth 32).toNat % 2 = 0 := by
+    rw [h1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb]
+    exact hev
+  rw [ite_eq_left hcond, h1,
+    show Int64.ofBitVec ((BitVec.ofNat 32 b).zeroExtend 64) = Int64.ofNat b by
+    simpa [BitVec.add_zero] using pc_advance_nat b 0 hb]
 
 /-- Record-free `byteStepCT` head `dsimp` helper. -/
 macro "bct_dsimp" : tactic =>
@@ -247,8 +230,7 @@ macro "bct_step " ins:term:max : tactic =>
             (by decide) (by decide)) ?_
      bct_norm))
 
-/-- O(1) collapse of a concrete taken branch / `JAL` target to `Int64.ofNat b` (never touches
-`d'`). -/
+/-- O(1) collapse of a concrete taken branch / `JAL` target to `Int64.ofNat b`. -/
 macro "bct_jmp " pc:term:max pcNext:term:max off:term:max b:term:max : tactic =>
   `(tactic|
     (simp only [
@@ -272,9 +254,7 @@ def checkC0SubrPureHw (lo hi : Nat) : Nat → Bool
           if pc + 4 ≤ hi then
             let w32 := c0HwAt (pc / 2 + 1) ++ loHw
             if (decode32 .RV32 w32).isSome then
-              match bioDecode loHw w32 with
-              | some d => isPureRv32eScratchBioInstr d
-              | none => false
+              match bioDecode loHw w32 with | some d => isPureRv32eScratchBioInstr d | none => false
             else true
           else true
         else
@@ -290,8 +270,7 @@ theorem c0Subr_pure_of_hwCheck (lo hi : Nat)
     (hlo : lo % 2 = 0) (hle : lo ≤ hi) (hhi : hi ≤ 2564)
     (hchk : checkC0SubrPureHw lo hi ((hi - lo + 1) / 2) = true) :
     BioImagePureRv32eScratch (c0Subr lo hi) (BitVec.ofNat 32 lo) := by
-  have haux : ∀ n k, k < n → checkC0SubrPureHw lo hi n = true →
-      lo + 2 * k + 2 ≤ hi →
+  have haux : ∀ n k, k < n → checkC0SubrPureHw lo hi n = true → lo + 2 * k + 2 ≤ hi →
       let loHw := c0HwAt ((lo + 2 * k) / 2)
       (if loHw.extractLsb' 0 2 == 3#2 then
         lo + 2 * k + 4 ≤ hi →
@@ -303,7 +282,9 @@ theorem c0Subr_pure_of_hwCheck (lo hi : Nat)
           | some d => isPureRv32eScratchBioInstr d = true | none => False) := by
     intro n
     induction n with
-    | zero => intro _ hk; cases hk
+    | zero =>
+      intro _ hk
+      cases hk
     | succ m ih =>
       intro k hk h h2
       unfold checkC0SubrPureHw at h
@@ -330,31 +311,35 @@ theorem c0Subr_pure_of_hwCheck (lo hi : Nat)
   intro pc hev hin
   dsimp only
   intro h2
-  have hloNat : (BitVec.ofNat 32 lo).toNat = lo := by rw [BitVec.toNat_ofNat]; omega
+  have hloNat : (BitVec.ofNat 32 lo).toNat = lo := by
+    rw [BitVec.toNat_ofNat]
+    omega
   have hpcNat : (Int64.ofBitVec (pc.zeroExtend 64)).toUInt64.toNat = pc.toNat := by
     change (pc.zeroExtend 64).toNat = pc.toNat
     have := pc.isLt
-    simp only [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (by omega)
+    simp only [BitVec.toNat_setWidth]
+    exact Nat.mod_eq_of_lt (by omega)
   have hpcEven : pc.toNat % 2 = 0 := by
-    have := hev; simp only [BitVec.getLsbD, Nat.testBit_zero,
-      decide_eq_false_iff_not] at this; omega
-  have hpcLo : lo ≤ pc.toNat := by have := hin.2.1; rwa [hloNat, hpcNat] at this
+    have := hev
+    simp only [BitVec.getLsbD, Nat.testBit_zero, decide_eq_false_iff_not] at this
+    omega
+  have hpcLo : lo ≤ pc.toNat := by
+    have := hin.2.1
+    rwa [hloNat, hpcNat] at this
   have hpcHi : pc.toNat + 2 ≤ hi := by
-    rw [c0Subr_size, hloNat] at h2; omega
-  let k := (pc.toNat - lo) / 2
-  have hkPc : lo + 2 * k = pc.toNat := by omega
-  have hkLt : k < (hi - lo + 1) / 2 := by omega
-  have hspec := haux _ k hkLt hchk (by omega)
+    rw [c0Subr_size, hloNat] at h2
+    omega
+  have hspec := haux _ ((pc.toNat - lo) / 2) (by omega) hchk (by omega)
   dsimp only at hspec
-  rw [hkPc] at hspec
-  have h16 := readU16LE_c0Subr lo hi pc.toNat hpcLo hpcHi hpcEven
-  rw [hloNat, h16]
+  rw [show lo + 2 * ((pc.toNat - lo) / 2) = pc.toNat by omega] at hspec
+  rw [hloNat, readU16LE_c0Subr lo hi pc.toNat hpcLo hpcHi hpcEven]
   split
   · rename_i h32
     intro h4 hdec
-    have h4' : pc.toNat + 4 ≤ hi := by rw [c0Subr_size] at h4; omega
-    have h32r := readU32LE_c0Subr lo hi pc.toNat hpcLo h4' hpcEven
-    rw [h32r] at hdec ⊢
+    have h4' : pc.toNat + 4 ≤ hi := by
+      rw [c0Subr_size] at h4
+      omega
+    rw [readU32LE_c0Subr lo hi pc.toNat hpcLo h4' hpcEven] at hdec ⊢
     rw [ite_eq_left h32] at hspec
     exact hspec h4' hdec
   · rename_i h32
