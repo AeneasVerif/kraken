@@ -659,6 +659,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P384.P384SymSound
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P384.P384VerifyLoop
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P384.P384VerifyProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P384.StaticCertsP384
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.PackedRomTree
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.BaoWeb2k1p.AuxLeakOk
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.BaoWeb2k1p.Core2BioBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Pqc.BaoWeb2k1p.Core2Bmac12Subr
