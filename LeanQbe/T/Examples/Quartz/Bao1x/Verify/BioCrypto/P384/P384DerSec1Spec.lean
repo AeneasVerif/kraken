@@ -80,37 +80,35 @@ private theorem fpSqr_fpOpp (u : Nat) : fpSqr (fpOpp u) = fpSqr u := by
   congr 1
   simp [Int.neg_mul_neg]
 
-private theorem fromMont_fpSub_zero (u : Nat) : fromMont (fpSub 0 u) = fpOpp (fromMont u) := by
-  rw [fromMont_fpSub, fromMont_zero]
-  simp [fpSub, fpOpp]
-
 private theorem parseSec1CompressedAux_onCurve {xM ym0 xm ym : Nat} {tag : UInt8}
     (hXmLt : xM < p384) (hYm0Lt : ym0 < p384)
     (h : parseSec1CompressedAux xM (curveRhsMont xM) ym0 tag = some (xm, ym)) :
     xm < p384 ∧ ym < p384 ∧ (AffPt.pt (fromMont xm) (fromMont ym)).onCurve := by
   unfold parseSec1CompressedAux at h
-  by_cases hSqr : montSqr ym0 = curveRhsMont xM
-  · simp only [hSqr, ne_eq, not_true_eq_false, ↓reduceIte] at h
+  split at h
+  · cases h
+  · rename_i hSqr
+    have hSqr' : montSqr ym0 = curveRhsMont xM := Decidable.of_not_not hSqr
     have hF : fpSqr (fromMont ym0) = curveRhsFp (fromMont xM) := by
-      have hf := congrArg fromMont hSqr
+      have hf := congrArg fromMont hSqr'
       rwa [fromMont_montSqr, fromMont_curveRhsMont] at hf
-    by_cases hPar : montMul ym0 1 % 2 = tag.toNat % 2
-    · simp only [hPar, not_true_eq_false, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨hxm, hym⟩
-      rw [← hxm, ← hym]
-      refine ⟨hXmLt, hYm0Lt, ?_⟩
-      exact (curveRhsFp_eq_onCurve (fromMont_lt _) (fromMont_lt _)).mp hF
-    · simp only [hPar, not_false_eq_true, ↓reduceIte] at h
-      by_cases hZ : montMul ym0 1 = 0
-      · simp only [hZ, ↓reduceIte] at h; cases h
-      · simp only [hZ, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨hxm, hym⟩
-        rw [← hxm, ← hym]
+    simp only [] at h
+    split at h
+    · split at h
+      · cases h
+      · injection h with hEq
+        injection hEq with hxm hym
+        subst hxm hym
         refine ⟨hXmLt, fpSub_lt _ _, ?_⟩
-        rw [fromMont_fpSub_zero]
+        rw [show fromMont (fpSub 0 ym0) = fpOpp (fromMont ym0) by
+          rw [fromMont_fpSub, fromMont_zero]
+          simp [fpSub, fpOpp]]
         exact (curveRhsFp_eq_onCurve (fromMont_lt _) (Nat.mod_lt _ p384_pos)).mp
           ((fpSqr_fpOpp _).trans hF)
-  · simp only [hSqr, ne_eq, not_false_eq_true, ↓reduceIte] at h; cases h
+    · injection h with hEq
+      injection hEq with hxm hym
+      subst hxm hym
+      exact ⟨hXmLt, hYm0Lt, (curveRhsFp_eq_onCurve (fromMont_lt _) (fromMont_lt _)).mp hF⟩
 
 /-- Every SEC1 public key accepted by `parseSec1PubkeySpec` decodes to a canonical on-curve NIST
 P-384 affine point `(fromMont xm, fromMont ym)` matching `AffPt.onCurve`. -/
@@ -121,41 +119,36 @@ theorem parseSec1PubkeySpec_onCurve {sec1 : List UInt8} {xm ym : Nat}
   | nil => simp [parseSec1PubkeySpec] at h
   | cons tag rest =>
     unfold parseSec1PubkeySpec at h
-    by_cases h4 : tag = 0x04
-    · simp only [h4, ↓reduceIte, parseSec1Uncomp] at h
-      by_cases hLen : rest.length = 96
-      · simp only [hLen, ↓reduceIte] at h
-        by_cases hGe : p384 ≤ beBytesVal (rest.take 48) ∨ p384 ≤ beBytesVal (rest.drop 48)
-        · simp only [hGe, ↓reduceIte] at h; cases h
-        · simp only [hGe, ↓reduceIte] at h
-          by_cases hEq : montSqr (montMul (beBytesVal (rest.drop 48)) p384R2) =
-              curveRhsMont (montMul (beBytesVal (rest.take 48)) p384R2)
-          · simp only [hEq, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl⟩
-            refine ⟨montMul_lt _ _, montMul_lt _ _, ?_⟩
+    simp only [] at h
+    split at h
+    · unfold parseSec1Uncomp at h
+      simp only [] at h
+      split at h
+      · split at h
+        · cases h
+        · split at h
+          · rename_i hEq
+            injection h with hP
+            injection hP with hxm hym
+            subst hxm hym
             have hF := congrArg fromMont hEq
             rw [fromMont_montSqr, fromMont_curveRhsMont] at hF
-            exact (curveRhsFp_eq_onCurve (fromMont_lt _) (fromMont_lt _)).mp hF
-          · simp only [hEq, ↓reduceIte] at h; cases h
-      · simp only [hLen, ↓reduceIte] at h; cases h
-    · simp only [h4, ↓reduceIte] at h
-      by_cases h23 : tag = 0x02 ∨ tag = 0x03
-      · simp only [h23, ↓reduceIte] at h
-        by_cases hLen : rest.length = 48
-        · simp only [hLen, ↓reduceIte] at h
-          by_cases hGe : p384 ≤ beBytesVal rest
-          · simp only [hGe, ↓reduceIte] at h; cases h
-          · simp only [hGe, ↓reduceIte] at h
-            have hYm0Lt : montPowSpec montMul (curveRhsMont (montMul (beBytesVal rest) p384R2))
+            exact ⟨montMul_lt _ _, montMul_lt _ _,
+              (curveRhsFp_eq_onCurve (fromMont_lt _) (fromMont_lt _)).mp hF⟩
+          · cases h
+      · cases h
+    · split at h
+      · split at h
+        · split at h
+          · cases h
+          · have hYm0Lt : montPowSpec montMul (curveRhsMont (montMul (beBytesVal rest) p384R2))
                 p384Plus1Div4 p384RMod < p384 := by
-              have h1 := (montPowSpec_fromMont (mul := montMul) p384_pos p384R_mul_RInv
-                (fun _ _ _ _ => rfl) (curveRhsMont_lt (montMul (beBytesVal rest) p384R2))
-                (by decide : p384Plus1Div4 < R384)).1
-              rw [p384R_mod_eq] at h1
-              exact h1
+              simpa [p384R_mod_eq] using (montPowSpec_fromMont (mul :=
+                montMul) p384_pos p384R_mul_RInv
+                (fun _ _ _ _ => rfl) (curveRhsMont_lt _) (by decide)).1
             exact parseSec1CompressedAux_onCurve (montMul_lt _ _) hYm0Lt h
-        · simp only [hLen, ↓reduceIte] at h; cases h
-      · simp only [h23, ↓reduceIte] at h; cases h
+        · cases h
+      · cases h
 
 /-! ## 2. Strict Canonical ASN.1 DER `(r, s)` Signature Parsing Specification -/
 
@@ -240,71 +233,54 @@ def encodeDerSig (r s : Nat) : List UInt8 :=
 theorem parseDerIntSpec_range {input : List UInt8} {v : Nat} {rest : List UInt8}
     (h : parseDerIntSpec input = some (v, rest)) :
     1 ≤ v ∧ v < n384 := by
-  cases input with
-  | nil => simp [parseDerIntSpec] at h
-  | cons tag t1 =>
-    cases t1 with
-    | nil => simp [parseDerIntSpec] at h
-    | cons lenB tail =>
-      unfold parseDerIntSpec at h
-      dsimp only at h
-      by_cases hBad : tag ≠ 0x02 ∨ lenB.toNat = 0 ∨ lenB.toNat > 49 ∨ tail.length < lenB.toNat
-      · simp only [hBad, ↓reduceIte] at h; cases h
-      · simp only [hBad, ↓reduceIte] at h
-        cases hVal : tail.take lenB.toNat with
-        | nil => simp [hVal] at h
-        | cons b0 bRest =>
-          simp only [hVal] at h
-          by_cases hNeg : (b0 &&& 0x80) = 0
-          · simp only [hNeg, ne_eq, not_true_eq_false, ↓reduceIte] at h
-            cases hOpt : stripDerSignByte b0 bRest with
-            | none => rw [hOpt] at h; cases h
-            | some val =>
-              rw [hOpt] at h
-              dsimp only at h
-              by_cases hGt : val.length > 48
-              · simp only [hGt, ↓reduceIte] at h; cases h
-              · simp only [hGt, ↓reduceIte] at h
-                by_cases hRng : beBytesVal val = 0 ∨ n384 ≤ beBytesVal val
-                · simp only [hRng, ↓reduceIte] at h; cases h
-                · simp only [hRng, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨hv, _⟩
-                  rw [← hv]
-                  omega
-          · simp only [hNeg, ne_eq, not_false_eq_true, ↓reduceIte] at h; cases h
+  unfold parseDerIntSpec at h
+  rcases input with _ | ⟨tag, _ | ⟨lenB, tail⟩⟩ <;> try cases h
+  simp only [] at h
+  split at h
+  · cases h
+  cases hVal : tail.take lenB.toNat with
+  | nil => simp [hVal] at h
+  | cons b0 bRest =>
+    simp only [hVal] at h
+    split at h
+    · cases h
+    cases hOpt : stripDerSignByte b0 bRest with
+    | none => simp [hOpt] at h
+    | some val =>
+      simp only [hOpt] at h
+      split at h
+      · cases h
+      split at h
+      · cases h
+      rename_i hRng
+      injection h with hP
+      injection hP with hv _
+      subst hv
+      omega
 
 theorem parseDerSigSpec_range {der : List UInt8} {r s : Nat}
     (h : parseDerSigSpec der = some (r, s)) :
     1 ≤ r ∧ r < n384 ∧ 1 ≤ s ∧ s < n384 := by
-  cases der with
-  | nil => simp [parseDerSigSpec] at h
-  | cons tag t1 =>
-    cases t1 with
-    | nil => simp [parseDerSigSpec] at h
-    | cons lenB body =>
-      unfold parseDerSigSpec at h
-      dsimp only at h
-      by_cases hBad : tag ≠ 0x30 ∨ lenB.toNat ≥ 0x80 ∨ body.length ≠ lenB.toNat
-      · simp only [hBad, ↓reduceIte] at h; cases h
-      · simp only [hBad, ↓reduceIte] at h
-        cases hr : parseDerIntSpec body with
-        | none => rw [hr] at h; cases h
-        | some pr =>
-          rw [hr] at h
-          dsimp only at h
-          cases hs : parseDerIntSpec pr.2 with
-          | none => rw [hs] at h; cases h
-          | some ps =>
-            rw [hs] at h
-            dsimp only at h
-            by_cases hE : ps.2.isEmpty = true
-            · simp only [hE, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-              rcases h with ⟨hrEq, hsEq⟩
-              rw [← hrEq, ← hsEq]
-              have ⟨h1, h2⟩ := parseDerIntSpec_range hr
-              have ⟨h3, h4⟩ := parseDerIntSpec_range hs
-              exact ⟨h1, h2, h3, h4⟩
-            · simp only [hE] at h; cases h
+  unfold parseDerSigSpec at h
+  rcases der with _ | ⟨tag, _ | ⟨lenB, body⟩⟩ <;> try cases h
+  dsimp only at h
+  split at h
+  · cases h
+  cases hr : parseDerIntSpec body with
+  | none => simp [hr] at h
+  | some pr =>
+    simp only [hr] at h
+    cases hs : parseDerIntSpec pr.2 with
+    | none => simp [hs] at h
+    | some ps =>
+      simp only [hs] at h
+      split at h
+      · injection h with hP
+        injection hP with hrEq hsEq
+        subst hrEq hsEq
+        exact ⟨(parseDerIntSpec_range hr).1, (parseDerIntSpec_range hr).2,
+          (parseDerIntSpec_range hs).1, (parseDerIntSpec_range hs).2⟩
+      · cases h
 
 /-! ## 3. Complete FIPS 186-4 Pre-Hashed P-384 ECDSA Verification Specification -/
 
@@ -329,45 +305,17 @@ def verifyP384PrehashDerSpec (sec1 prehash der : List UInt8) : Bool :=
     | some Q, some (r, s) => verifyP384Inner Q (reduceModNSpec (beBytesVal prehash)) r s
     | _, _ => false
 
-private theorem checkOptEq_iff (r : Nat) (opt : Option Nat) :
-    checkOptEq r opt = true ↔ opt = some r := by
-  cases opt with
-  | none => simp [checkOptEq]
-  | some v => simp [checkOptEq, decide_eq_true_eq]
-
-private theorem checkOptEq_congr {r : Nat} {a b : Option Nat} (h : a = b) :
-    checkOptEq r a = true ↔ b = some r := by
-  rw [h, checkOptEq_iff]
-
 private theorem verifyP384Inner_iff {Q : Nat × Nat} {e r s : Nat} (hs : s < n384) :
     verifyP384Inner Q e r s = true ↔
       shamirVerifyMont Q ((e * scInv s) % n384) ((r * scInv s) % n384) = some r := by
-  have hSLt : scToMont s < n384 := Nat.mod_lt _ n384_pos
-  have hStep1 : montPowSpec scMontMul (scMontMul s n384R2) (n384 - 2) n384RMod =
-      montPowSpec scMontMul (scToMont s) (n384 - 2) n384RMod :=
-    congrArg (fun x => montPowSpec scMontMul x (n384 - 2) n384RMod) (scMontMul_R2 s)
-  have hStep2 : montPowSpec scMontMul (scToMont s) (n384 - 2) n384RMod =
-      scToMont (scInv (scFromMont (scToMont s))) :=
-    montPowSpec_scInv hSLt
-  have hStep3 : scToMont (scInv (scFromMont (scToMont s))) = scToMont (scInv s) :=
-    congrArg (fun x => scToMont (scInv x)) ((scFromMont_scToMont s).trans (Nat.mod_eq_of_lt hs))
   have hW : montPowSpec scMontMul (scMontMul s n384R2) (n384 - 2) n384RMod =
-      scToMont (scInv s) :=
-    hStep1.trans (hStep2.trans hStep3)
-  have hU1 : scMontMul e (montPowSpec scMontMul (scMontMul s n384R2) (n384 - 2) n384RMod) =
-      (e * scInv s) % n384 :=
-    (congrArg (scMontMul e) hW).trans (scMontMul_normal_mont e (scInv s))
-  have hU2 : scMontMul r (montPowSpec scMontMul (scMontMul s n384R2) (n384 - 2) n384RMod) =
-      (r * scInv s) % n384 :=
-    (congrArg (scMontMul r) hW).trans (scMontMul_normal_mont r (scInv s))
-  have hSh : shamirVerifyMont Q
-      (scMontMul e (montPowSpec scMontMul (scMontMul s n384R2) (n384 - 2) n384RMod))
-      (scMontMul r (montPowSpec scMontMul (scMontMul s n384R2) (n384 - 2) n384RMod)) =
-      shamirVerifyMont Q ((e * scInv s) % n384) ((r * scInv s) % n384) :=
-    (congrArg (fun a => shamirVerifyMont Q a
-      (scMontMul r (montPowSpec scMontMul (scMontMul s n384R2) (n384 - 2) n384RMod))) hU1).trans
-      (congrArg (shamirVerifyMont Q ((e * scInv s) % n384)) hU2)
-  exact checkOptEq_congr hSh
+      scToMont (scInv s) := by
+    have hSLt : scToMont s < n384 := Nat.mod_lt _ n384_pos
+    rw [scMontMul_R2, montPowSpec_scInv hSLt, scFromMont_scToMont, Nat.mod_eq_of_lt hs]
+  unfold verifyP384Inner
+  rw [hW, scMontMul_normal_mont, scMontMul_normal_mont]
+  cases shamirVerifyMont Q ((e * scInv s) % n384) ((r * scInv s) % n384) <;>
+    simp [checkOptEq, decide_eq_true_eq]
 
 /-- Algebraic decomposition of `verifyP384PrehashDerSpec`: returns `true` **if and only if**
 `prehash` has 48 bytes, `sec1` parses to a canonical on-curve public key `Q`, `der` parses to
@@ -387,33 +335,26 @@ theorem verifyP384PrehashDerSpec_iff (sec1 prehash der : List UInt8) :
   delta verifyP384PrehashDerSpec
   by_cases hLen : prehash.length = 48
   · simp only [hLen, ne_eq, not_true_eq_false, ↓reduceIte, true_and]
-    have hPreLt : beBytesVal prehash < R384 := by
-      have h := beBytesVal_lt prehash
-      rw [hLen] at h
-      have h256 : (256 : Nat) ^ 48 = R384 := by
+    have hPreLt : beBytesVal prehash < R384 :=
+      lt_of_lt_of_eq (hLen ▸ beBytesVal_lt prehash) (by
         rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul]
-        exact congrArg (2 ^ ·) (by decide : 8 * 48 = 384)
-      exact lt_of_lt_of_eq h h256
-    have hRed : reduceModNSpec (beBytesVal prehash) = beBytesVal prehash % n384 :=
-      reduceModNSpec_eq hPreLt
+        rfl)
     cases hPk : parseSec1PubkeySpec sec1 with
-    | none =>
-      exact ⟨fun h => Bool.noConfusion h, fun ⟨_, _, _, hQ, _⟩ => by cases hQ⟩
+    | none => exact ⟨fun h => Bool.noConfusion h, fun ⟨_, _, _, hQ, _⟩ => by cases hQ⟩
     | some Q =>
       cases hSig : parseDerSigSpec der with
-      | none =>
-        exact ⟨fun h => Bool.noConfusion h, fun ⟨_, _, _, _, hS, _⟩ => by cases hS⟩
+      | none => exact ⟨fun h => Bool.noConfusion h, fun ⟨_, _, _, _, hS, _⟩ => by cases hS⟩
       | some rs =>
         rcases rs with ⟨r, s⟩
-        have hOn := (parseSec1PubkeySpec_onCurve hPk).2.2
         have ⟨hr1, hrN, hs1, hsN⟩ := parseDerSigSpec_range hSig
         dsimp only
-        rw [hRed, verifyP384Inner_iff hsN]
-        constructor
-        · intro hV
-          exact ⟨Q, r, s, rfl, rfl, hOn, hr1, hrN, hs1, hsN, hV⟩
-        · rintro ⟨Q', r', s', hQ', hRS', _, _, _, _, _, hV⟩
-          cases hQ'; cases hRS'; exact hV
+        rw [reduceModNSpec_eq hPreLt, verifyP384Inner_iff hsN]
+        exact ⟨fun hV => ⟨Q, r, s, rfl, rfl, (parseSec1PubkeySpec_onCurve hPk).2.2,
+          hr1, hrN, hs1, hsN, hV⟩,
+          fun ⟨_, _, _, hQ', hRS', _, _, _, _, _, hV⟩ => by
+            cases hQ'
+            cases hRS'
+            exact hV⟩
   · simp only [hLen, ne_eq, not_false_eq_true, ↓reduceIte, false_and, Bool.false_eq_true]
 
 /-! ## 4. Constructive Valid Signature KAT (`Q = G`, `r = x(2G)`, `e = r`, `s = r`) -/
@@ -436,93 +377,72 @@ private theorem natToBeAux_length (n x : Nat) (acc : List UInt8) :
     (natToBeAux n x acc).length = n + acc.length := by
   induction n generalizing x acc with
   | zero => simp [natToBeAux]
-  | succ n ih => simp [natToBeAux, ih]; omega
+  | succ n ih =>
+    simp [natToBeAux, ih]
+    omega
 
 theorem natToBe48_length (x : Nat) : (natToBe48 x).length = 48 := by
   simp [natToBe48, natToBeAux_length]
-
-private theorem foldl_beBytes_append (xs ys : List UInt8) (init : Nat) :
-    (xs ++ ys).foldl (fun acc b => acc * 256 + b.toNat) init =
-      ys.foldl (fun acc b => acc * 256 + b.toNat)
-        (xs.foldl (fun acc b => acc * 256 + b.toNat) init) :=
-  List.foldl_append
 
 private theorem beBytesVal_natToBeAux (n x : Nat) (acc : List UInt8) :
     beBytesVal (natToBeAux n x acc) =
       acc.foldl (fun a b => a * 256 + b.toNat) (x % 256 ^ n) := by
   induction n generalizing x acc with
-  | zero =>
-    simp [natToBeAux, beBytesVal, Nat.mod_one]
+  | zero => simp [natToBeAux, beBytesVal, Nat.mod_one]
   | succ n ih =>
     unfold natToBeAux
-    rw [ih (x / 256) (UInt8.ofNat (x % 256) :: acc), List.foldl_cons]
-    have hByte : (UInt8.ofNat (x % 256)).toNat = x % 256 := by
-      simp [Nat.mod_eq_of_lt (Nat.mod_lt x (by decide : 0 < 256))]
-    rw [hByte]
-    have hMod : (x / 256) % 256 ^ n * 256 + x % 256 = x % 256 ^ (n + 1) := by
-      rw [Nat.pow_succ, Nat.mul_comm (256 ^ n) 256, Nat.mod_mul, Nat.mul_comm 256, Nat.add_comm]
-    rw [hMod]
+    rw [ih (x / 256) (UInt8.ofNat (x % 256) :: acc), List.foldl_cons,
+      show (UInt8.ofNat (x % 256)).toNat = x % 256 by
+        simp [Nat.mod_eq_of_lt (Nat.mod_lt x (by decide : 0 < 256))],
+      show (x / 256) % 256 ^ n * 256 + x % 256 = x % 256 ^ (n + 1) by
+        rw [Nat.pow_succ, Nat.mul_comm (256 ^ n) 256, Nat.mod_mul, Nat.mul_comm 256, Nat.add_comm]]
 
 theorem beBytesVal_natToBe48 (x : Nat) : beBytesVal (natToBe48 x) = x % R384 := by
   unfold natToBe48
   rw [beBytesVal_natToBeAux]
   simp only [List.foldl_nil]
-  have h256 : (256 : Nat) ^ 48 = R384 := by
+  rw [show (256 : Nat) ^ 48 = R384 by
     rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul]
-    exact congrArg (2 ^ ·) (by decide : 8 * 48 = 384)
-  rw [h256]
+    rfl]
 
 theorem beBytesVal_natToBe48_of_lt {x : Nat} (hx : x < R384) :
     beBytesVal (natToBe48 x) = x := by
   rw [beBytesVal_natToBe48, Nat.mod_eq_of_lt hx]
-
-private theorem parseSec1PubkeySpec_04 (rest : List UInt8) :
-    parseSec1PubkeySpec (0x04 :: rest) = parseSec1Uncomp rest := by
-  delta parseSec1PubkeySpec
-  dsimp only
-  exact ite_eq_left rfl
-
-private theorem parseSec1Uncomp_of_vals {rest : List UInt8} {x y : Nat}
-    (hLen : rest.length = 96)
-    (hx : beBytesVal (rest.take 48) = x) (hy : beBytesVal (rest.drop 48) = y)
-    (hGe : ¬(p384 ≤ x ∨ p384 ≤ y))
-    (hCurve : montSqr (toMont y) = curveRhsMont (toMont x)) :
-    parseSec1Uncomp rest = some (toMont x, toMont y) := by
-  unfold parseSec1Uncomp
-  rw [ite_eq_left hLen]
-  rw [hx, hy, ite_eq_right hGe]
-  rw [montMul_R2 x, montMul_R2 y, ite_eq_left hCurve]
 
 /-- General completeness of `parseSec1PubkeySpec` for uncompressed (`0x04`) SEC1 encodings of ANY
 on-curve NIST P-384 affine point `(x, y)`! -/
 theorem parseSec1PubkeySpec_uncomp {x y : Nat} (hOn : (AffPt.pt x y).onCurve) :
     parseSec1PubkeySpec (0x04 :: (natToBe48 x ++ natToBe48 y)) = some (toMont x, toMont y) := by
   rcases hOn with ⟨hx, hy, hEq⟩
-  have hxR : x < R384 := Nat.lt_trans hx p384_lt_R384
-  have hyR : y < R384 := Nat.lt_trans hy p384_lt_R384
   have hTake : (natToBe48 x ++ natToBe48 y).take 48 = natToBe48 x := by
-    rw [List.take_append_of_le_length (by rw [natToBe48_length]; exact Nat.le_refl 48),
-      List.take_of_length_le (by rw [natToBe48_length]; exact Nat.le_refl 48)]
+    rw [List.take_append_of_le_length (by
+        rw [natToBe48_length]
+        exact Nat.le_refl 48),
+      List.take_of_length_le (by
+          rw [natToBe48_length]
+          exact Nat.le_refl 48)]
   have hDrop : (natToBe48 x ++ natToBe48 y).drop 48 = natToBe48 y := by
-    rw [List.drop_append_of_le_length (by rw [natToBe48_length]; exact Nat.le_refl 48),
-      List.drop_of_length_le (by rw [natToBe48_length]; exact Nat.le_refl 48), List.nil_append]
-  have hLen96 : (natToBe48 x ++ natToBe48 y).length = 96 := by simp [natToBe48_length]
-  have h1 : beBytesVal ((natToBe48 x ++ natToBe48 y).take 48) = x := by
-    rw [hTake]; exact beBytesVal_natToBe48_of_lt hxR
-  have h2 : beBytesVal ((natToBe48 x ++ natToBe48 y).drop 48) = y := by
-    rw [hDrop]; exact beBytesVal_natToBe48_of_lt hyR
-  have hGe : ¬(p384 ≤ x ∨ p384 ≤ y) := by omega
+    rw [List.drop_append_of_le_length (by
+        rw [natToBe48_length]
+        exact Nat.le_refl 48),
+      List.drop_of_length_le (by
+          rw [natToBe48_length]
+          exact Nat.le_refl 48), List.nil_append]
   have hCurveM : montSqr (toMont y) = curveRhsMont (toMont x) := by
-    have hF : fromMont (montSqr (toMont y)) = fromMont (curveRhsMont (toMont x)) := by
+    have hTo := congrArg toMont (by
       rw [fromMont_montSqr, fromMont_curveRhsMont, fromMont_toMont, fromMont_toMont,
         Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy, curveRhsFp_eq_affRhs]
-      exact hEq
-    have hTo := congrArg toMont hF
-    rw [toMont_fromMont, toMont_fromMont, Nat.mod_eq_of_lt (montSqr_lt _),
+      exact hEq : fromMont (montSqr (toMont y)) = fromMont (curveRhsMont (toMont x)))
+    rwa [toMont_fromMont, toMont_fromMont, Nat.mod_eq_of_lt (montSqr_lt _),
       Nat.mod_eq_of_lt (curveRhsMont_lt _)] at hTo
-    exact hTo
-  rw [parseSec1PubkeySpec_04]
-  exact parseSec1Uncomp_of_vals hLen96 h1 h2 hGe hCurveM
+  delta parseSec1PubkeySpec
+  dsimp only
+  rw [ite_eq_left rfl]
+  unfold parseSec1Uncomp
+  rw [ite_eq_left (by simp [natToBe48_length]), hTake, hDrop,
+    beBytesVal_natToBe48_of_lt (Nat.lt_trans hx p384_lt_R384),
+    beBytesVal_natToBe48_of_lt (Nat.lt_trans hy p384_lt_R384),
+    ite_eq_right (by omega), montMul_R2, montMul_R2, ite_eq_left hCurveM]
 
 theorem katPubkeyGUncomp_len : katPubkeyGUncomp.length = 97 := by
   simp [katPubkeyGUncomp, natToBe48_length]

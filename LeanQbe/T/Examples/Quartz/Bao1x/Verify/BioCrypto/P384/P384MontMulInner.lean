@@ -30,11 +30,8 @@ open LeanQbe.T.Examples.FiatCrypto.P384Ecc
 
 theorem rvMulhu_toNat (a b : BitVec 32) :
     (rvMulhu a b).toNat = (a.toNat * b.toNat) / 2 ^ 32 := by
-  have ha : a.toNat < 2 ^ 32 := a.isLt
-  have hb : b.toNat < 2 ^ 32 := b.isLt
   have hProdLt : a.toNat * b.toNat < 2 ^ 64 := by
-    have h1 : a.toNat * b.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-      Nat.mul_le_mul (by omega) (by omega)
+    have := Nat.mul_le_mul (show a.toNat ≤ 2 ^ 32 - 1 by omega) (show b.toNat ≤ 2 ^ 32 - 1 by omega)
     omega
   have hExt : ∀ x : BitVec 32, (x.zeroExtend 64).toNat = x.toNat := fun x => by
     change (x.setWidth 64).toNat = x.toNat
@@ -48,29 +45,22 @@ theorem bv32_add_carry_pair (a b : BitVec 32) :
     let c : BitVec 32 := if s.ult b then 1#32 else 0#32
     c.toNat ≤ 1 ∧ s.toNat + c.toNat * 2 ^ 32 = a.toNat + b.toNat := by
   intro s c
-  have ha := a.isLt; have hb := b.isLt
+  have ha := a.isLt
+  have hb := b.isLt
   have hS : s.toNat = (a.toNat + b.toNat) % 2 ^ 32 := BitVec.toNat_add a b
   by_cases h : a.toNat + b.toNat < 2 ^ 32
   · have hS' : s.toNat = a.toNat + b.toNat := by rw [hS, Nat.mod_eq_of_lt h]
     have hC : c = 0#32 := by
-      simp only [c, BitVec.ult, hS', show ¬(a.toNat + b.toNat < b.toNat) by omega,
-        decide_false, Bool.false_eq_true, ↓reduceIte]
-    rw [hC, hS']; simp
+      simp [c, BitVec.ult, hS', show ¬(a.toNat + b.toNat < b.toNat) by omega]
+    rw [hC, hS']
+    simp
   · have hS' : s.toNat = a.toNat + b.toNat - 2 ^ 32 := by
       rw [hS, Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
     have hC : c = 1#32 := by
-      simp only [c, BitVec.ult, hS', show a.toNat + b.toNat - 2 ^ 32 < b.toNat by omega,
-        decide_true, ↓reduceIte]
-    rw [hC, hS']; simp only [BitVec.toNat_ofNat]; omega
-
-private theorem mul_add_lin {sn c1n hin c2n lon t1n tn xyn cn : Nat}
-    (h1 : lon + hin * 2 ^ 32 = xyn) (h2 : t1n + c1n * 2 ^ 32 = tn + cn)
-    (h3 : sn + c2n * 2 ^ 32 = lon + t1n) :
-    sn + (c1n + hin + c2n) * 2 ^ 32 = tn + xyn + cn := by
-  grind
-
-private theorem mul_lt_of_add_mul_lt {sn cn sum : Nat}
-    (h1 : sn + cn * 2 ^ 32 = sum) (h2 : sum < 2 ^ 32 * 2 ^ 32) : cn < 2 ^ 32 := by omega
+      simp [c, BitVec.ult, hS', show a.toNat + b.toNat - 2 ^ 32 < b.toNat by omega]
+    rw [hC, hS']
+    simp only [BitVec.toNat_ofNat]
+    omega
 
 theorem bv32_mul_add_step1 (x y t c : BitVec 32) :
     let hi := rvMulhu x y
@@ -82,30 +72,23 @@ theorem bv32_mul_add_step1 (x y t c : BitVec 32) :
     let cout := (c1 + 0#32 + hi) + c2
     s.toNat + cout.toNat * 2 ^ 32 = t.toNat + x.toNat * y.toNat + c.toNat := by
   intro hi lo t1 c1 s c2 cout
-  have hx := x.isLt; have hy := y.isLt; have ht := t.isLt; have hc := c.isLt
-  have hHi : hi.toNat = (x.toNat * y.toNat) / 2 ^ 32 := rvMulhu_toNat x y
-  have hLo : lo.toNat = (x.toNat * y.toNat) % 2 ^ 32 := BitVec.toNat_mul x y
   have hXY : lo.toNat + hi.toNat * 2 ^ 32 = x.toNat * y.toNat := by
-    rw [hLo, hHi, Nat.mul_comm _ (2 ^ 32), Nat.mod_add_div]
-  obtain ⟨hc1Le, hTC⟩ := bv32_add_carry_pair t c
-  obtain ⟨hc2Le, hLT⟩ := bv32_add_carry_pair lo t1
-  have hTC' : t1.toNat + c1.toNat * 2 ^ 32 = t.toNat + c.toNat := hTC
-  have hLT' : s.toNat + c2.toNat * 2 ^ 32 = lo.toNat + t1.toNat := hLT
+    rw [BitVec.toNat_mul, rvMulhu_toNat, Nat.mul_comm _ (2 ^ 32), Nat.mod_add_div]
+  have hTC := (bv32_add_carry_pair t c).2
+  have hLT := (bv32_add_carry_pair lo t1).2
   have hSumLt : t.toNat + x.toNat * y.toNat + c.toNat < 2 ^ 32 * 2 ^ 32 := by
-    have h1 : x.toNat * y.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-      Nat.mul_le_mul (by omega) (by omega)
+    have := Nat.mul_le_mul (show x.toNat ≤ 2 ^ 32 - 1 by omega) (show y.toNat ≤ 2 ^ 32 - 1 by omega)
     omega
   have hTot : s.toNat + (c1.toNat + hi.toNat + c2.toNat) * 2 ^ 32 =
-      t.toNat + x.toNat * y.toNat + c.toNat :=
-    mul_add_lin hXY hTC' hLT'
-  have hCoutLt : c1.toNat + hi.toNat + c2.toNat < 2 ^ 32 :=
-    mul_lt_of_add_mul_lt hTot hSumLt
+      t.toNat + x.toNat * y.toNat + c.toNat := by grind
+  have hCoutLt : c1.toNat + hi.toNat + c2.toNat < 2 ^ 32 := by omega
   have hCoutNat : cout.toNat = c1.toNat + hi.toNat + c2.toNat := by
-    have hZ : c1 + 0#32 = c1 := BitVec.add_zero c1
-    dsimp only [cout]; rw [hZ, BitVec.toNat_add, BitVec.toNat_add,
+    dsimp only [cout]
+    rw [BitVec.add_zero, BitVec.toNat_add, BitVec.toNat_add,
       Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) hCoutLt),
       Nat.mod_eq_of_lt hCoutLt]
-  rw [hCoutNat]; exact hTot
+  rw [hCoutNat]
+  exact hTot
 
 theorem bv32_mul_add_step2 (x y t c : BitVec 32) :
     let lo := x * y
@@ -123,7 +106,8 @@ theorem bv32_mul_add_step2 (x y t c : BitVec 32) :
       ((if (t + c).ult c = true then 1#32 else 0#32) + 0#32 + rvMulhu x y) +
       (if (x * y + (t + c)).ult (t + c) = true then 1#32 else 0#32) := by
     rw [BitVec.add_zero, BitVec.add_comm (rvMulhu x y), BitVec.add_comm]
-  rw [hEq]; exact h
+  rw [hEq]
+  exact h
 
 theorem cios_limb0_zero {t0 m0 m0inv : BitVec 32}
     (hmInv : (m0.toNat * m0inv.toNat + 1) % 2 ^ 32 = 0) :
@@ -136,39 +120,33 @@ theorem cios_limb0_zero {t0 m0 m0inv : BitVec 32}
     s = 0#32 ∧ cOut.toNat * 2 ^ 32 = t0.toNat + u.toNat * m0.toNat := by
   intro u lo hi s c0 cOut
   have hUM : (u.toNat * m0.toNat) % 2 ^ 32 = (t0.toNat * (m0.toNat * m0inv.toNat)) % 2 ^ 32 := by
-    have hu : u.toNat = (t0.toNat * m0inv.toNat) % 2 ^ 32 := BitVec.toNat_mul t0 m0inv
-    rw [hu, Nat.mod_mul_mod, show t0.toNat * m0inv.toNat * m0.toNat =
-      t0.toNat * (m0.toNat * m0inv.toNat) by ac_rfl]
+    rw [BitVec.toNat_mul, Nat.mod_mul_mod,
+      show t0.toNat * m0inv.toNat * m0.toNat = t0.toNat * (m0.toNat * m0inv.toNat) by ac_rfl]
   have hS0Nat : (t0.toNat + u.toNat * m0.toNat) % 2 ^ 32 = 0 := by
-    have h1 : (t0.toNat * (m0.toNat * m0inv.toNat + 1)) % 2 ^ 32 = 0 := by
-      rw [Nat.mul_mod, hmInv, Nat.mul_zero, Nat.zero_mod]
     rw [Nat.add_mod, hUM, ← Nat.add_mod, Nat.add_comm,
       show t0.toNat * (m0.toNat * m0inv.toNat) + t0.toNat =
-        t0.toNat * (m0.toNat * m0inv.toNat + 1) by rw [Nat.mul_add, Nat.mul_one]]
-    exact h1
+        t0.toNat * (m0.toNat * m0inv.toNat + 1) by rw [Nat.mul_add, Nat.mul_one],
+      Nat.mul_mod, hmInv, Nat.mul_zero, Nat.zero_mod]
   have hLo : lo.toNat = (u.toNat * m0.toNat) % 2 ^ 32 := BitVec.toNat_mul u m0
-  have hHi : hi.toNat = (u.toNat * m0.toNat) / 2 ^ 32 := rvMulhu_toNat u m0
-  have hS0 : s = 0#32 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_add, hLo, Nat.add_mod_mod]; exact hS0Nat
-  obtain ⟨hc0Le, hPair⟩ := bv32_add_carry_pair t0 lo
-  have hSN : s.toNat = 0 := by rw [hS0]; rfl
-  have hT0Lo : t0.toNat + lo.toNat = c0.toNat * 2 ^ 32 := by
-    have hPair' : s.toNat + c0.toNat * 2 ^ 32 = t0.toNat + lo.toNat := hPair
-    rw [hSN, Nat.zero_add] at hPair'; exact hPair'.symm
+  have hS0 : s = 0#32 := BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_add, hLo, Nat.add_mod_mod]
+    exact hS0Nat)
+  have hPair : s.toNat + c0.toNat * 2 ^ 32 = t0.toNat + lo.toNat := (bv32_add_carry_pair t0 lo).2
+  rw [show s.toNat = 0 from hS0 ▸ rfl, Nat.zero_add] at hPair
   have hSumLt : t0.toNat + u.toNat * m0.toNat < 2 ^ 32 * 2 ^ 32 := by
-    have := t0.isLt; have := u.isLt; have := m0.isLt
-    have h1 : u.toNat * m0.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-      Nat.mul_le_mul (by omega) (by omega)
+    have := Nat.mul_le_mul (show u.toNat ≤ 2 ^ 32 - 1 by omega) (show m0.toNat ≤ 2 ^ 32 - 1 by
+        omega)
     omega
+  have hUMFull : lo.toNat + hi.toNat * 2 ^ 32 = u.toNat * m0.toNat := by
+    rw [hLo, rvMulhu_toNat, Nat.mul_comm _ (2 ^ 32), Nat.mod_add_div]
   have hTot : (c0.toNat + hi.toNat) * 2 ^ 32 = t0.toNat + u.toNat * m0.toNat := by
-    have hUMFull : lo.toNat + hi.toNat * 2 ^ 32 = u.toNat * m0.toNat := by
-      rw [hLo, hHi, Nat.mul_comm _ (2 ^ 32), Nat.mod_add_div]
-    rw [Nat.add_mul]; omega
+    rw [Nat.add_mul, hPair, Nat.add_assoc, hUMFull]
   have hCOutLt : c0.toNat + hi.toNat < 2 ^ 32 := by omega
-  have hCOutNat : cOut.toNat = c0.toNat + hi.toNat := by
-    dsimp only [cOut]; rw [BitVec.toNat_add, Nat.mod_eq_of_lt hCOutLt]
-  exact ⟨hS0, by rw [hCOutNat]; exact hTot⟩
+  refine ⟨hS0, ?_⟩
+  rw [show cOut.toNat = c0.toNat + hi.toNat by
+    dsimp only [cOut]
+    rw [BitVec.toNat_add, Nat.mod_eq_of_lt hCOutLt]]
+  exact hTot
 
 /-! ## 2. Snapshot of Outer-Loop Registers Preserved Across Both Inner Loops -/
 
@@ -210,10 +188,14 @@ theorem montKeepOfRf_eq_of_agree {m : P384Mem} {cr : CryptoRegsV2} {rf : RegFile
     (hA : p384RegsAgree m cr rf) :
     montKeepOfRf rf = montKeepOfSym cr := by
   unfold montKeepOfRf montKeepOfSym
-  rw [(hA .ra).1, (hA .t0).1, (hA .t1).1, (hA .a6).1, (hA .a7).1,
-      (hA .sp).1, (hA .gp).1, (hA .tp).1,
-      (hA .s2).1, (hA .s3).1, (hA .s4).1, (hA .s5).1, (hA .s6).1,
-      (hA .s7).1, (hA .s8).1, (hA .s9).1, (hA .s10).1, (hA .s11).1]
+  simp only [fun r => (hA r).1]
+
+private theorem montKeepOfSym_eq_of_set {cr1 cr2 : CryptoRegsV2}
+    (h : ∀ r : Reg, r ≠ .a0 → r ≠ .a1 → r ≠ .a2 → r ≠ .a3 → r ≠ .a4 → r ≠ .a5 →
+      r ≠ .t2 → r ≠ .s0 → r ≠ .s1 → (cr1.get r).eval = (cr2.get r).eval) :
+    montKeepOfSym cr1 = montKeepOfSym cr2 := by
+  unfold montKeepOfSym
+  congr 1 <;> apply h <;> decide
 
 /-! ## 3. Inner Loop 1 (`0x6009_0c66..0x6009_0c8e`): `t[0..11] += a[i] * b[0..11]` -/
 
@@ -270,18 +252,18 @@ theorem mont_mul_inner1_spec {st0 : MachineState 32} {pT pB : BitVec 32} {ai : B
       tW0, fun _ _ => rfl, by simp [hA2, limbsVal], hMem⟩
   have hStep : ∀ k st, I (k + 1) st → ∃ n st', P384SafeSteps n st st' ∧ I k st' := by
     intro k st ⟨hLe, hPcK, hS0K, hS1K, hA3K, hA5K, hT2K, hKeepK, tW, hHiK, hValK, hMemK⟩
-    have hPcK' : st.pc = p384Pc64 0x60090c66#32 := by simpa using hPcK
     let idx := 12 - (k + 1)
     let cIn := st.data.regs.get .a2
     let bj := fe12Words b idx
     let tj := tW idx
     let offI : BitVec 32 := BitVec.ofNat 32 (4 * idx)
-    let mK : P384Mem := { P384Mem.empty with r0 := .word pT 13 tW, r1 := .word pB 12 (fe12Words b) }
+    let mK : P384Mem :=
+      { P384Mem.empty with r0 := .word pT 13 tW, r1 := .word pB 12 (fe12Words b) }
     let crK := ((((((CryptoRegsV2.ofRegFile st.data.regs).set .a3 (.ptr 0 pT offI)).set
       .s0 (.ptr 1 pB offI)).set .s1 (.val (BitVec.ofNat 32 (k + 1)))).set .a5 (.val ai)).set
       .t2 (.val 0#32)).set .a2 (.val cIn)
     have hMK : (⟨0x60090c66#32, crK, mK⟩ : P384SymState).Matches frame st :=
-      ⟨hPcK',
+      ⟨by simpa using hPcK,
         p384RegsAgree_eq_set (p384RegsAgree_eq_set (p384RegsAgree_eq_set (p384RegsAgree_eq_set
           (p384RegsAgree_eq_set (p384RegsAgree_eq_set (p384RegsAgree_ofRegFile mK st.data.regs)
           .a3 (.ptr 0 pT offI) rfl hA3K) .s0 (.ptr 1 pB offI) rfl hS0K)
@@ -293,18 +275,17 @@ theorem mont_mul_inner1_spec {st0 : MachineState 32} {pT pB : BitVec 32} {ai : B
     have hOffBnd12 : 4 * idx + 4 ≤ 48 := by omega
     have hOffBnd13 : 4 * idx + 4 ≤ 52 := by omega
     have hOffDiv : (4 * idx) / 4 = idx := by omega
-    have hLw1 : p384SymStep ⟨0x60090c66#32, crK, mK⟩ =
-        some ⟨0x60090c68#32, crK.set .a0 (.val bj), mK⟩ := by
+    obtain ⟨stL1, hPL1, hML1⟩ := p384SymStep_sound hMK (by
       rw [p384SymStep_at 0x60090c66#32 2 (.LW .a0 ⟨.s0, .int64 0⟩)]
       simp [crK, mK, offI, bj, p384SymOp, p384SymAlu, p384SymMem, CryptoRegsV2.get_set,
         P384Mem.get, hOffMod, hOffAl, hOffBnd12, hOffDiv]
-    obtain ⟨stL1, hPL1, hML1⟩ := p384SymStep_sound hMK hLw1
-    have hLw2 : p384SymStep ⟨0x60090c68#32, crK.set .a0 (.val bj), mK⟩ =
-        some ⟨0x60090c6a#32, (crK.set .a0 (.val bj)).set .a1 (.val tj), mK⟩ := by
+      : p384SymStep ⟨0x60090c66#32, crK, mK⟩ = some ⟨0x60090c68#32, crK.set .a0 (.val bj), mK⟩)
+    obtain ⟨stL2, hPL2, hML2⟩ := p384SymStep_sound hML1 (by
       rw [p384SymStep_at 0x60090c68#32 2 (.LW .a1 ⟨.a3, .int64 0⟩)]
       simp [crK, mK, offI, tj, p384SymOp, p384SymAlu, p384SymMem, CryptoRegsV2.get_set,
         P384Mem.get, hOffMod, hOffAl, hOffBnd13, hOffDiv]
-    obtain ⟨stL2, hPL2, hML2⟩ := p384SymStep_sound hML1 hLw2
+      : p384SymStep ⟨0x60090c68#32, crK.set .a0 (.val bj), mK⟩ =
+          some ⟨0x60090c6a#32, (crK.set .a0 (.val bj)).set .a1 (.val tj), mK⟩)
     let hi := rvMulhu bj ai
     let lo := bj * ai
     let t1 := tj + cIn
@@ -335,7 +316,8 @@ theorem mont_mul_inner1_spec {st0 : MachineState 32} {pT pB : BitVec 32} {ai : B
       rcases csA with ⟨pcA, regsA, memA⟩
       have h1 : pcA = 0x60090c84#32 := congrArg Prod.fst hOutA
       have h2 : memA = mK := congrArg (fun z => z.2.1) hOutA
-      subst h1; subst h2
+      subst h1
+      subst h2
       rw [p384SymStep_at 0x60090c84#32 2 (.SW .a0 ⟨.a3, .int64 0⟩)]
       simp [hA3A, hA0A, mK, mK', offI, tW', p384SymOp, p384SymAlu, p384SymMem,
         P384Mem.get, P384Mem.set, RVal.eval, hOffMod, hOffAl, hOffBnd13, hOffDiv]
@@ -346,61 +328,40 @@ theorem mont_mul_inner1_spec {st0 : MachineState 32} {pT pB : BitVec 32} {ai : B
     let crT2 := crT1.set .a2 (.val cOut)
     let crT3 := crT2.set .s1 (.val (BitVec.ofNat 32 k))
     let crT4 := crT3.set .t2 (.val 0#32)
-    have hT1 : p384SymStep ⟨0x60090c86#32, csA.regs, mK'⟩ = some ⟨0x60090c88#32, crT1, mK'⟩ := by
+    obtain ⟨stT1, hPT1, hMT1⟩ := p384SymStep_sound hMW (by
       rw [p384SymStep_at 0x60090c86#32 2 (.ADDI .a3 .a3 (.int64 4))]
       simp [p384SymOp, p384SymAlu, hA3A, crT1]
-    obtain ⟨stT1, hPT1, hMT1⟩ := p384SymStep_sound hMW hT1
-    have hT2s : p384SymStep ⟨0x60090c88#32, crT1, mK'⟩ = some ⟨0x60090c8a#32, crT2, mK'⟩ := by
+      : p384SymStep ⟨0x60090c86#32, csA.regs, mK'⟩ = some ⟨0x60090c88#32, crT1, mK'⟩)
+    obtain ⟨stT2, hPT2, hMT2⟩ := p384SymStep_sound hMT1 (by
       rw [p384SymStep_at 0x60090c88#32 2 (.ADD .a2 .a2 .a1)]
       simp [p384SymOp, p384SymAlu, CryptoRegsV2.get_set, hA2A, hA1A, crT1, crT2, cOut]
-    obtain ⟨stT2, hPT2, hMT2⟩ := p384SymStep_sound hMT1 hT2s
-    have hT3 : p384SymStep ⟨0x60090c8a#32, crT2, mK'⟩ = some ⟨0x60090c8c#32, crT3, mK'⟩ := by
+      : p384SymStep ⟨0x60090c88#32, crT1, mK'⟩ = some ⟨0x60090c8a#32, crT2, mK'⟩)
+    obtain ⟨stT3, hPT3, hMT3⟩ := p384SymStep_sound hMT2 (by
       rw [p384SymStep_at 0x60090c8a#32 2 (.ADDI .s1 .s1 (.int64 (-1)))]
       simp [p384SymOp, p384SymAlu, CryptoRegsV2.get_set, hS1A, hSub1, crT1, crT2, crT3]
-    obtain ⟨stT3, hPT3, hMT3⟩ := p384SymStep_sound hMT2 hT3
-    have hT4 : p384SymStep ⟨0x60090c8c#32, crT3, mK'⟩ = some ⟨0x60090c8e#32, crT4, mK'⟩ := by
+      : p384SymStep ⟨0x60090c8a#32, crT2, mK'⟩ = some ⟨0x60090c8c#32, crT3, mK'⟩)
+    obtain ⟨stE, hPT4, hME⟩ := p384SymStep_sound hMT3 (by
       rw [p384SymStep_at 0x60090c8c#32 2 (.ADDI .t2 .x0 (.int64 0))]
       have hX0 : crT3.get .x0 = .val 0#32 := rfl
       simp [p384SymOp, p384SymAlu, hX0, crT4]
-    obtain ⟨stE, hPT4, hME⟩ := p384SymStep_sound hMT3 hT4
+      : p384SymStep ⟨0x60090c8c#32, crT3, mK'⟩ = some ⟨0x60090c8e#32, crT4, mK'⟩)
     have hS1E : stE.data.regs.get .s1 = BitVec.ofNat 32 k := by
       simpa [crT4, crT3, CryptoRegsV2.get_set, RVal.eval] using (hME.2.1 .s1).1
     have hBrE := p384Step_bne_at 0x60090c8e#32 2 .s1 .x0 (-40) hME.1
-    rw [hS1E, RegFile.get_x0, bv32_ofNat_ne_zero_iff (by omega)] at hBrE
-    have hNextPc : (if (k != 0) = true then 0x60090c8e#32 + (-40 : Int64).toBitVec.setWidth 32
-        else 0x60090c8e#32 + BitVec.ofNat 32 2) =
-        (if k = 0 then 0x60090c90#32 else 0x60090c66#32) := by
-      by_cases hk0 : k = 0 <;> simp [hk0]
-    rw [hNextPc] at hBrE
+    rw [hS1E, RegFile.get_x0, bv32_ofNat_ne_zero_iff (by omega),
+      show (if (k != 0) = true then 0x60090c8e#32 + (-40 : Int64).toBitVec.setWidth 32
+          else 0x60090c8e#32 + BitVec.ofNat 32 2) =
+        (if k = 0 then 0x60090c90#32 else 0x60090c66#32) by by_cases hk0 : k = 0 <;> simp [hk0]]
+      at hBrE
     have hIdx1 : 12 - k = idx + 1 := by omega
     have hAdd4 : offI + 4#32 = BitVec.ofNat 32 (4 * (idx + 1)) := bv32_ofNat_add_four
     have hA2E : stE.data.regs.get .a2 = cOut := by
       simpa [crT4, crT3, crT2, CryptoRegsV2.get_set, RVal.eval] using (hME.2.1 .a2).1
     have hKeepE : montKeepOfRf stE.data.regs = k0 := by
       rw [montKeepOfRf_eq_of_agree hME.2.1, ← hKeepK, ← hKeepA]
-      have hOth : ∀ r : Reg, r ≠ .a3 → r ≠ .a2 → r ≠ .s1 → r ≠ .t2 →
-          (crT4.get r).eval = (csA.regs.get r).eval := fun r h1 h2 h3 h4 => by
-        simp [crT4, crT3, crT2, crT1, CryptoRegsV2.get_set, Ne.symm h1, Ne.symm h2, Ne.symm h3,
-          Ne.symm h4]
-      unfold montKeepOfSym
-      rw [hOth .ra (by decide) (by decide) (by decide) (by decide),
-          hOth .t0 (by decide) (by decide) (by decide) (by decide),
-          hOth .t1 (by decide) (by decide) (by decide) (by decide),
-          hOth .a6 (by decide) (by decide) (by decide) (by decide),
-          hOth .a7 (by decide) (by decide) (by decide) (by decide),
-          hOth .sp (by decide) (by decide) (by decide) (by decide),
-          hOth .gp (by decide) (by decide) (by decide) (by decide),
-          hOth .tp (by decide) (by decide) (by decide) (by decide),
-          hOth .s2 (by decide) (by decide) (by decide) (by decide),
-          hOth .s3 (by decide) (by decide) (by decide) (by decide),
-          hOth .s4 (by decide) (by decide) (by decide) (by decide),
-          hOth .s5 (by decide) (by decide) (by decide) (by decide),
-          hOth .s6 (by decide) (by decide) (by decide) (by decide),
-          hOth .s7 (by decide) (by decide) (by decide) (by decide),
-          hOth .s8 (by decide) (by decide) (by decide) (by decide),
-          hOth .s9 (by decide) (by decide) (by decide) (by decide),
-          hOth .s10 (by decide) (by decide) (by decide) (by decide),
-          hOth .s11 (by decide) (by decide) (by decide) (by decide)]
+      exact montKeepOfSym_eq_of_set (fun r _ _ h2 h3 _ _ ht2 _ hs1 => by
+        simp [crT4, crT3, crT2, crT1, CryptoRegsV2.get_set,
+          Ne.symm h2, Ne.symm h3, Ne.symm ht2, Ne.symm hs1])
     refine ⟨_, _, (((((((hPL1.trans hPL2).trans hPA).trans hPW).trans hPT1).trans hPT2).trans
       hPT3).trans hPT4).trans hBrE, by omega, rfl, ?_, hS1E, ?_, ?_, ?_, hKeepE, tW', ?_, ?_,
       p384Mem2_unmatch hME.2.2⟩
@@ -411,16 +372,14 @@ theorem mont_mul_inner1_spec {st0 : MachineState 32} {pT pB : BitVec 32} {ai : B
     · simpa [crT4, crT3, crT2, crT1, CryptoRegsV2.get_set, hA5A, RVal.eval] using (hME.2.1 .a5).1
     · simpa [crT4, CryptoRegsV2.get_set, RVal.eval] using (hME.2.1 .t2).1
     · intro j hj
-      have hjNe : j ≠ idx := by omega
-      simp only [tW', beq_false_of_ne hjNe]
+      simp only [tW', beq_false_of_ne (show j ≠ idx by omega)]
       exact hHiK j (by omega)
     · rw [hIdx1, hA2E]
       have hStepArith := bv32_mul_add_step1 bj ai tj cIn
       have hPrevEq : limbsVal tW' idx = limbsVal tW idx :=
         limbsVal_congr (fun j hj => by simp [tW', Nat.ne_of_lt hj])
-      have hCurEq : tW' idx = s := by simp [tW']
       have hTj0 : tj = tW0 idx := hHiK idx (Nat.le_refl _)
-      simp only [limbsVal, hPrevEq, hCurEq]
+      simp only [limbsVal, hPrevEq, show tW' idx = s by simp [tW']]
       have hPow : 2 ^ (32 * (idx + 1)) = 2 ^ 32 * 2 ^ (32 * idx) := by
         rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm]
       rw [hPow, ← Nat.mul_assoc, Nat.mul_add]
@@ -493,12 +452,13 @@ theorem mont_mul_inner2_spec {st0 : MachineState 32} {pT pM : BitVec 32} {u c0 t
         limbsVal tW0 (12 - rem) + u.toNat * limbsVal (fe12Words m) (12 - rem) +
           c0.toNat * 2 ^ 32 ∧
       st.data.dmem =⋆ (P384Region.word pT 13 tW).asSep ⋆ (fe12Sep pM m ⋆ frame)
-  have hInit : I 11 st0 := by
-    refine ⟨Nat.le_refl 11, hPc, hS0, hS1, hA2, hA5, hT2, rfl, tW0, fun _ _ => rfl, ?_, hMem⟩
-    simp [hA3, limbsVal]; omega
+  have hInit : I 11 st0 :=
+    ⟨Nat.le_refl 11, hPc, hS0, hS1, hA2, hA5, hT2, rfl, tW0, fun _ _ => rfl,
+      by
+        simp [hA3, limbsVal]
+        omega, hMem⟩
   have hStep : ∀ k st, I (k + 1) st → ∃ n st', P384SafeSteps n st st' ∧ I k st' := by
     intro k st ⟨hLe, hPcK, hS0K, hS1K, hA2K, hA5K, hT2K, hKeepK, tW, hHiK, hValK, hMemK⟩
-    have hPcK' : st.pc = p384Pc64 0x60090cba#32 := by simpa using hPcK
     let idx := 11 - (k + 1)
     let j := idx + 1
     have hjEq : 12 - (k + 1) = j := by omega
@@ -506,17 +466,21 @@ theorem mont_mul_inner2_spec {st0 : MachineState 32} {pT pM : BitVec 32} {u c0 t
     let mj := fe12Words m j
     let tj := tW j
     let offJ : BitVec 32 := BitVec.ofNat 32 (4 * j)
-    let mK : P384Mem := { P384Mem.empty with r0 := .word pT 13 tW, r1 := .word pM 12 (fe12Words m) }
+    let mK : P384Mem :=
+      { P384Mem.empty with r0 := .word pT 13 tW, r1 := .word pM 12 (fe12Words m) }
     let crK := (((((CryptoRegsV2.ofRegFile st.data.regs).set .s1 (.ptr 0 pT offJ)).set
       .s0 (.ptr 1 pM offJ)).set .a2 (.val (BitVec.ofNat 32 (k + 1)))).set .a5 (.val u)).set
       .a3 (.val cIn)
-    have hS1J : st.data.regs.get .s1 = pT + offJ := by dsimp only [offJ]; rw [← hjEq]; exact hS1K
-    have hS0J : st.data.regs.get .s0 = pM + offJ := by dsimp only [offJ]; rw [← hjEq]; exact hS0K
     have hMK : (⟨0x60090cba#32, crK, mK⟩ : P384SymState).Matches frame st :=
-      ⟨hPcK',
+      ⟨by simpa using hPcK,
         p384RegsAgree_eq_set (p384RegsAgree_eq_set (p384RegsAgree_eq_set (p384RegsAgree_eq_set
           (p384RegsAgree_eq_set (p384RegsAgree_ofRegFile mK st.data.regs)
-          .s1 (.ptr 0 pT offJ) rfl hS1J) .s0 (.ptr 1 pM offJ) rfl hS0J)
+          .s1 (.ptr 0 pT offJ) rfl (by
+              dsimp only [offJ]
+              rwa [← hjEq]))
+          .s0 (.ptr 1 pM offJ) rfl (by
+              dsimp only [offJ]
+              rwa [← hjEq]))
           .a2 (.val (BitVec.ofNat 32 (k + 1))) trivial hA2K)
           .a5 (.val u) trivial hA5K) .a3 (.val cIn) trivial rfl,
         p384Mem2_matches ⟨hTAl, hTWrap⟩ ⟨hMAl, hMWrap⟩ hMemK⟩
@@ -525,24 +489,23 @@ theorem mont_mul_inner2_spec {st0 : MachineState 32} {pT pM : BitVec 32} {u c0 t
     have hOffBnd12 : 4 * j + 4 ≤ 48 := by omega
     have hOffBnd13 : 4 * j + 4 ≤ 52 := by omega
     have hOffDiv : (4 * j) / 4 = j := by omega
-    have hLw1 : p384SymStep ⟨0x60090cba#32, crK, mK⟩ =
-        some ⟨0x60090cbc#32, crK.set .a0 (.val mj), mK⟩ := by
+    obtain ⟨stL1, hPL1, hML1⟩ := p384SymStep_sound hMK (by
       rw [p384SymStep_at 0x60090cba#32 2 (.LW .a0 ⟨.s0, .int64 0⟩)]
       simp [crK, mK, offJ, mj, p384SymOp, p384SymAlu, p384SymMem, CryptoRegsV2.get_set,
         P384Mem.get, hOffMod, hOffAl, hOffBnd12, hOffDiv]
-    obtain ⟨stL1, hPL1, hML1⟩ := p384SymStep_sound hMK hLw1
-    have hMul : p384SymStep ⟨0x60090cbc#32, crK.set .a0 (.val mj), mK⟩ =
-        some ⟨0x60090cc0#32, (crK.set .a0 (.val mj)).set .a1 (.val (mj * u)), mK⟩ := by
+      : p384SymStep ⟨0x60090cba#32, crK, mK⟩ = some ⟨0x60090cbc#32, crK.set .a0 (.val mj), mK⟩)
+    obtain ⟨stL2, hPL2, hML2⟩ := p384SymStep_sound hML1 (by
       rw [p384SymStep_at 0x60090cbc#32 4 (.MUL .a1 .a0 .a5)]
       simp [crK, mK, p384SymOp, p384SymAlu, CryptoRegsV2.get_set, RVal.eval]
-    obtain ⟨stL2, hPL2, hML2⟩ := p384SymStep_sound hML1 hMul
-    have hLw2 : p384SymStep ⟨0x60090cc0#32, (crK.set .a0 (.val mj)).set .a1 (.val (mj * u)), mK⟩ =
-        some ⟨0x60090cc2#32,
-          ((crK.set .a0 (.val mj)).set .a1 (.val (mj * u))).set .a4 (.val tj), mK⟩ := by
+      : p384SymStep ⟨0x60090cbc#32, crK.set .a0 (.val mj), mK⟩ =
+          some ⟨0x60090cc0#32, (crK.set .a0 (.val mj)).set .a1 (.val (mj * u)), mK⟩)
+    obtain ⟨stL3, hPL3, hML3⟩ := p384SymStep_sound hML2 (by
       rw [p384SymStep_at 0x60090cc0#32 2 (.LW .a4 ⟨.s1, .int64 0⟩)]
       simp [crK, mK, offJ, tj, p384SymOp, p384SymAlu, p384SymMem, CryptoRegsV2.get_set,
         P384Mem.get, hOffMod, hOffAl, hOffBnd13, hOffDiv]
-    obtain ⟨stL3, hPL3, hML3⟩ := p384SymStep_sound hML2 hLw2
+      : p384SymStep ⟨0x60090cc0#32, (crK.set .a0 (.val mj)).set .a1 (.val (mj * u)), mK⟩ =
+          some ⟨0x60090cc2#32,
+            ((crK.set .a0 (.val mj)).set .a1 (.val (mj * u))).set .a4 (.val tj), mK⟩)
     let hi := rvMulhu mj u
     let lo := mj * u
     let t1 := tj + cIn
@@ -581,7 +544,8 @@ theorem mont_mul_inner2_spec {st0 : MachineState 32} {pT pM : BitVec 32} {u c0 t
       rcases csA with ⟨pcA, regsA, memA⟩
       have h1 : pcA = 0x60090cd6#32 := congrArg Prod.fst hOutA
       have h2 : memA = mK := congrArg (fun z => z.2.1) hOutA
-      subst h1; subst h2
+      subst h1
+      subst h2
       rw [p384SymStep_at 0x60090cd6#32 4 (.SW .a1 ⟨.s1, .int64 (-4)⟩)]
       simp [hS1A, hA1A, mK, mK', tW', p384SymOp, p384SymAlu, p384SymMem,
         P384Mem.get, P384Mem.set, RVal.eval, hSub4, hIdxMod, hIdxAl, hIdxBnd, hIdxDiv]
@@ -591,56 +555,35 @@ theorem mont_mul_inner2_spec {st0 : MachineState 32} {pT pM : BitVec 32} {u c0 t
     let crT1 := csA.regs.set .a3 (.val cOut)
     let crT2 := crT1.set .s1 (.ptr 0 pT (offJ + 4#32))
     let crT3 := crT2.set .a2 (.val (BitVec.ofNat 32 k))
-    have hT1 : p384SymStep ⟨0x60090cda#32, csA.regs, mK'⟩ = some ⟨0x60090cdc#32, crT1, mK'⟩ := by
+    obtain ⟨stT1, hPT1, hMT1⟩ := p384SymStep_sound hMW (by
       rw [p384SymStep_at 0x60090cda#32 2 (.ADD .a3 .a3 .a0)]
       simp [p384SymOp, p384SymAlu, hA3A, hA0A, crT1, cOut]
-    obtain ⟨stT1, hPT1, hMT1⟩ := p384SymStep_sound hMW hT1
-    have hT2s : p384SymStep ⟨0x60090cdc#32, crT1, mK'⟩ = some ⟨0x60090cde#32, crT2, mK'⟩ := by
+      : p384SymStep ⟨0x60090cda#32, csA.regs, mK'⟩ = some ⟨0x60090cdc#32, crT1, mK'⟩)
+    obtain ⟨stT2, hPT2, hMT2⟩ := p384SymStep_sound hMT1 (by
       rw [p384SymStep_at 0x60090cdc#32 2 (.ADDI .s1 .s1 (.int64 4))]
       simp [p384SymOp, p384SymAlu, CryptoRegsV2.get_set, hS1A, crT1, crT2]
-    obtain ⟨stT2, hPT2, hMT2⟩ := p384SymStep_sound hMT1 hT2s
-    have hT3 : p384SymStep ⟨0x60090cde#32, crT2, mK'⟩ = some ⟨0x60090ce0#32, crT3, mK'⟩ := by
+      : p384SymStep ⟨0x60090cdc#32, crT1, mK'⟩ = some ⟨0x60090cde#32, crT2, mK'⟩)
+    obtain ⟨stE, hPT3, hME⟩ := p384SymStep_sound hMT2 (by
       rw [p384SymStep_at 0x60090cde#32 2 (.ADDI .a2 .a2 (.int64 (-1)))]
       simp [p384SymOp, p384SymAlu, CryptoRegsV2.get_set, hA2A, hSub1, crT1, crT2, crT3]
-    obtain ⟨stE, hPT3, hME⟩ := p384SymStep_sound hMT2 hT3
+      : p384SymStep ⟨0x60090cde#32, crT2, mK'⟩ = some ⟨0x60090ce0#32, crT3, mK'⟩)
     have hA2E : stE.data.regs.get .a2 = BitVec.ofNat 32 k := by
       simpa [crT3, CryptoRegsV2.get_set, RVal.eval] using (hME.2.1 .a2).1
     have hA3E : stE.data.regs.get .a3 = cOut := by
       simpa [crT3, crT2, crT1, CryptoRegsV2.get_set, RVal.eval] using (hME.2.1 .a3).1
     have hBrE := p384Step_bne_at 0x60090ce0#32 2 .a2 .x0 (-38) hME.1
-    rw [hA2E, RegFile.get_x0, bv32_ofNat_ne_zero_iff (by omega)] at hBrE
-    have hNextPc : (if (k != 0) = true then 0x60090ce0#32 + (-38 : Int64).toBitVec.setWidth 32
-        else 0x60090ce0#32 + BitVec.ofNat 32 2) =
-        (if k = 0 then 0x60090ce2#32 else 0x60090cba#32) := by
-      by_cases hk0 : k = 0 <;> simp [hk0]
-    rw [hNextPc] at hBrE
+    rw [hA2E, RegFile.get_x0, bv32_ofNat_ne_zero_iff (by omega),
+      show (if (k != 0) = true then 0x60090ce0#32 + (-38 : Int64).toBitVec.setWidth 32
+          else 0x60090ce0#32 + BitVec.ofNat 32 2) =
+        (if k = 0 then 0x60090ce2#32 else 0x60090cba#32) by by_cases hk0 : k = 0 <;> simp [hk0]]
+      at hBrE
     have hJ1 : 12 - k = j + 1 := by omega
     have hIdx1 : 11 - k = idx + 1 := by omega
     have hAdd4 : offJ + 4#32 = BitVec.ofNat 32 (4 * (j + 1)) := bv32_ofNat_add_four
     have hKeepE : montKeepOfRf stE.data.regs = k0 := by
       rw [montKeepOfRf_eq_of_agree hME.2.1, ← hKeepK, ← hKeepA]
-      have hOth : ∀ r : Reg, r ≠ .a3 → r ≠ .s1 → r ≠ .a2 →
-          (crT3.get r).eval = (csA.regs.get r).eval := fun r h1 h2 h3 => by
-        simp [crT3, crT2, crT1, CryptoRegsV2.get_set, Ne.symm h1, Ne.symm h2, Ne.symm h3]
-      unfold montKeepOfSym
-      rw [hOth .ra (by decide) (by decide) (by decide),
-          hOth .t0 (by decide) (by decide) (by decide),
-          hOth .t1 (by decide) (by decide) (by decide),
-          hOth .a6 (by decide) (by decide) (by decide),
-          hOth .a7 (by decide) (by decide) (by decide),
-          hOth .sp (by decide) (by decide) (by decide),
-          hOth .gp (by decide) (by decide) (by decide),
-          hOth .tp (by decide) (by decide) (by decide),
-          hOth .s2 (by decide) (by decide) (by decide),
-          hOth .s3 (by decide) (by decide) (by decide),
-          hOth .s4 (by decide) (by decide) (by decide),
-          hOth .s5 (by decide) (by decide) (by decide),
-          hOth .s6 (by decide) (by decide) (by decide),
-          hOth .s7 (by decide) (by decide) (by decide),
-          hOth .s8 (by decide) (by decide) (by decide),
-          hOth .s9 (by decide) (by decide) (by decide),
-          hOth .s10 (by decide) (by decide) (by decide),
-          hOth .s11 (by decide) (by decide) (by decide)]
+      exact montKeepOfSym_eq_of_set (fun r _ _ h2 h3 _ _ _ _ hs1 => by
+        simp [crT3, crT2, crT1, CryptoRegsV2.get_set, Ne.symm h2, Ne.symm h3, Ne.symm hs1])
     refine ⟨_, _, (((((((hPL1.trans hPL2).trans hPL3).trans hPA).trans hPW).trans hPT1).trans
       hPT2).trans hPT3).trans hBrE, by omega, rfl, ?_, ?_, hA2E, ?_, ?_, hKeepE, tW', ?_, ?_,
       p384Mem2_unmatch hME.2.2⟩
@@ -650,16 +593,14 @@ theorem mont_mul_inner2_spec {st0 : MachineState 32} {pT pM : BitVec 32} {u c0 t
     · simpa [crT3, crT2, crT1, CryptoRegsV2.get_set, hA5A, RVal.eval] using (hME.2.1 .a5).1
     · simpa [crT3, crT2, crT1, CryptoRegsV2.get_set, hT2A] using (hME.2.1 .t2).1
     · intro i hi
-      have hiNe : i ≠ idx := by omega
-      simp only [tW', beq_false_of_ne hiNe]
+      simp only [tW', beq_false_of_ne (show i ≠ idx by omega)]
       exact hHiK i (by omega)
     · rw [hIdx1, hJ1, hA3E]
       have hStepArith := bv32_mul_add_step2 mj u tj cIn
       have hPrevEq : limbsVal tW' idx = limbsVal tW idx :=
         limbsVal_congr (fun i hi => by simp [tW', Nat.ne_of_lt hi])
-      have hCurEq : tW' idx = s := by simp [tW']
       have hTj0 : tj = tW0 j := hHiK j (by omega)
-      simp only [limbsVal, hPrevEq, hCurEq, Nat.add_mul]
+      simp only [limbsVal, hPrevEq, show tW' idx = s by simp [tW'], Nat.add_mul]
       have hPow1 : 2 ^ (32 * idx) * 2 ^ 32 = 2 ^ (32 * j) := by
         rw [← Nat.pow_add, show 32 * idx + 32 = 32 * j by omega]
       have hPow2 : 2 ^ (32 * (j + 1)) = 2 ^ 32 * 2 ^ (32 * j) := by
@@ -676,11 +617,7 @@ theorem mont_mul_inner2_spec {st0 : MachineState 32} {pT pM : BitVec 32} {u c0 t
         simpa [hjEq, show 11 - (k + 1) = idx by omega] using hValK
       have hAssoc : u.toNat * ((fe12Words m j).toNat * 2 ^ (32 * j)) =
           (u.toNat * (fe12Words m j).toNat) * 2 ^ (32 * j) := by rw [Nat.mul_assoc]
-      rw [hAssoc]
-      have hLin2 : ∀ (A B C D E F G H I J K : Nat),
-          B + C = F + H + I → A + I + D + E = G + J + K →
-          A + B + C + D + E = G + F + (J + H) + K := fun _ _ _ _ _ _ _ _ _ _ _ h1 h2 => by omega
-      exact hLin2 _ _ _ _ _ _ _ _ _ _ _ hM hValK'
+      grind
   obtain ⟨nLoop, st1, hLoop, ⟨_, hPc1, _, _, _, _, hT21, hKeep1, tW1, hHi1, hVal1, hMem1⟩⟩ :=
     p384Loop_ind I hStep 11 st0 hInit
   simp only [↓reduceIte, Nat.sub_zero] at hPc1 hHi1 hVal1

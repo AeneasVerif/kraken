@@ -26,6 +26,28 @@ open LeanQbe.T.Examples.FiatCrypto.P384Ecc
 
 @[expose] public section
 
+/-! ## 0. Private Stack-Borrowing Combinator -/
+
+private theorem with_borrow {st0 : MachineState 32} {ra sp : BitVec 32} {nCal nUse : Nat}
+    {wsSp : Nat → BitVec 32} {pre post : Mem 32 → Prop}
+    (hCal : nUse ≤ nCal) (hSpGe : 4 * nCal ≤ sp.toNat)
+    (hMem : st0.data.dmem =⋆ stackSep sp nCal wsSp ⋆ pre)
+    (hSpec : ∀ {wsU frame}, (st0.data.dmem =⋆ stackSep sp nUse wsU ⋆ (pre ⋆ frame)) →
+      ∃ steps st1 wsU', P384SafeSteps steps st0 st1 ∧ st1.pc = p384Pc64 ra ∧
+        st1.data.regs.get .ra = ra ∧ P384AbiPreserved st0.data.regs st1.data.regs ∧
+        st1.data.dmem =⋆ stackSep sp nUse wsU' ⋆ (post ⋆ frame)) :
+    ∃ steps st1 wsSp', P384SafeSteps steps st0 st1 ∧ st1.pc = p384Pc64 ra ∧
+      st1.data.regs.get .ra = ra ∧ P384AbiPreserved st0.data.regs st1.data.regs ∧
+      st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆ post := by
+  have hDrop : nCal = (nCal - nUse) + nUse := by omega
+  rw [hDrop, stackSep_borrow sp (nCal - nUse) nUse wsSp (by omega)] at hMem
+  obtain ⟨steps, st1, _, hSt, hPc1, hRa1, hAbi1, hMem1⟩ := hSpec (by fperm)
+  obtain ⟨wsSp', hRet⟩ := stackSep_return (spB := sp) (nDrop := nCal - nUse) (nUse :=
+      nUse) (by omega)
+    (dmem := st1.data.dmem) (frame := post) (by fperm)
+  rw [← hDrop] at hRet
+  exact ⟨steps, st1, wsSp', hSt, hPc1, hRa1, hAbi1, hRet⟩
+
 /-! ## 1. Arbitrary-Callee-Depth (`nCal`) Stack-Borrowing Wrappers -/
 
 theorem fe_sqr_cal_spec {st0 : MachineState 32} {ra sp pOut pA : BitVec 32} {nCal : Nat}
@@ -45,21 +67,11 @@ theorem fe_sqr_cal_spec {st0 : MachineState 32} {ra sp pOut pA : BitVec 32} {nCa
       P384AbiPreserved st0.data.regs st1.data.regs ∧
       st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆
         (fe12Sep pOut (fe12OfNat (montSqr (fe12Val a))) ⋆
-        (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame))) := by
-  have hDrop : nCal = (nCal - 56) + 56 := by omega
-  have hBorrow := stackSep_borrow sp (nCal - 56) 56 wsSp (by omega)
-  rw [hDrop, hBorrow] at hMem
-  obtain ⟨steps, st1, ws56, hSt, hPc1, hRa1, hAbi1, hMem1⟩ :=
-    fe_sqr_spec (wsSp := fun i => wsSp (nCal - 56 + i)) (old := old) (a := a)
-      (frame := stackSep (sp - BitVec.ofNat 32 (4 * 56)) (nCal - 56) wsSp ⋆ frame)
-      hPc hRa hRaAl hSp hSpAl (by omega) hA0 hA1 hOutWrap hAAl hAWrap hALt (by fperm)
-  obtain ⟨wsSp', hRet⟩ := stackSep_return (spB := sp) (nDrop := nCal - 56) (nUse := 56) (by omega)
-    (dmem := st1.data.dmem)
-    (frame := fe12Sep pOut (fe12OfNat (montSqr (fe12Val a))) ⋆
-      (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame)))
-    (by fperm)
-  rw [← hDrop] at hRet
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hRa1, hAbi1, hRet⟩
+        (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame))) :=
+  with_borrow hCal hSpGe hMem fun hM => by
+    obtain ⟨s, st1, w, h1, h2, h3, h4, h5⟩ := fe_sqr_spec hPc hRa hRaAl hSp hSpAl (by omega)
+      hA0 hA1 hOutWrap hAAl hAWrap hALt (by fperm)
+    exact ⟨s, st1, w, h1, h2, h3, h4, by fperm⟩
 
 theorem fe_mul_cal_spec {st0 : MachineState 32} {ra sp pOut pA pB : BitVec 32} {nCal : Nat}
     {old a b : Fe12} {wsSp : Nat → BitVec 32} {frame : Mem 32 → Prop}
@@ -80,22 +92,11 @@ theorem fe_mul_cal_spec {st0 : MachineState 32} {ra sp pOut pA pB : BitVec 32} {
       P384AbiPreserved st0.data.regs st1.data.regs ∧
       st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆
         (fe12Sep pOut (fe12OfNat (montMul (fe12Val a) (fe12Val b))) ⋆
-        (fe12Sep pA a ⋆ (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame)))) := by
-  have hDrop : nCal = (nCal - 56) + 56 := by omega
-  have hBorrow := stackSep_borrow sp (nCal - 56) 56 wsSp (by omega)
-  rw [hDrop, hBorrow] at hMem
-  obtain ⟨steps, st1, ws56, hSt, hPc1, hRa1, hAbi1, hMem1⟩ :=
-    fe_mul_spec (wsSp := fun i => wsSp (nCal - 56 + i)) (old := old) (a := a) (b := b)
-      (frame := stackSep (sp - BitVec.ofNat 32 (4 * 56)) (nCal - 56) wsSp ⋆ frame)
-      hPc hRa hRaAl hSp hSpAl (by omega) hA0 hA1 hA2 hOutWrap hAAl hAWrap hBAl hBWrap hALt hBLt
-      (by fperm)
-  obtain ⟨wsSp', hRet⟩ := stackSep_return (spB := sp) (nDrop := nCal - 56) (nUse := 56) (by omega)
-    (dmem := st1.data.dmem)
-    (frame := fe12Sep pOut (fe12OfNat (montMul (fe12Val a) (fe12Val b))) ⋆
-      (fe12Sep pA a ⋆ (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame))))
-    (by fperm)
-  rw [← hDrop] at hRet
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hRa1, hAbi1, hRet⟩
+        (fe12Sep pA a ⋆ (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame)))) :=
+  with_borrow hCal hSpGe hMem fun hM => by
+    obtain ⟨s, st1, w, h1, h2, h3, h4, h5⟩ := fe_mul_spec hPc hRa hRaAl hSp hSpAl (by omega)
+      hA0 hA1 hA2 hOutWrap hAAl hAWrap hBAl hBWrap hALt hBLt (by fperm)
+    exact ⟨s, st1, w, h1, h2, h3, h4, by fperm⟩
 
 theorem fe_dbl_cal_spec {st0 : MachineState 32} {ra sp pOut pA : BitVec 32} {nCal : Nat}
     {old a : Fe12} {wsSp : Nat → BitVec 32} {frame : Mem 32 → Prop}
@@ -114,21 +115,11 @@ theorem fe_dbl_cal_spec {st0 : MachineState 32} {ra sp pOut pA : BitVec 32} {nCa
       P384AbiPreserved st0.data.regs st1.data.regs ∧
       st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆
         (fe12Sep pOut (fe12OfNat (fpAdd (fe12Val a) (fe12Val a))) ⋆
-        (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame))) := by
-  have hDrop : nCal = (nCal - 48) + 48 := by omega
-  have hBorrow := stackSep_borrow sp (nCal - 48) 48 wsSp (by omega)
-  rw [hDrop, hBorrow] at hMem
-  obtain ⟨steps, st1, ws48, hSt, hPc1, hRa1, hAbi1, hMem1⟩ :=
-    fe_dbl_spec (wsSp := fun i => wsSp (nCal - 48 + i)) (old := old) (a := a)
-      (frame := stackSep (sp - BitVec.ofNat 32 (4 * 48)) (nCal - 48) wsSp ⋆ frame)
-      hPc hRa hRaAl hSp hSpAl (by omega) hA0 hA1 hOutWrap hAAl hAWrap hALt (by fperm)
-  obtain ⟨wsSp', hRet⟩ := stackSep_return (spB := sp) (nDrop := nCal - 48) (nUse := 48) (by omega)
-    (dmem := st1.data.dmem)
-    (frame := fe12Sep pOut (fe12OfNat (fpAdd (fe12Val a) (fe12Val a))) ⋆
-      (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame)))
-    (by fperm)
-  rw [← hDrop] at hRet
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hRa1, hAbi1, hRet⟩
+        (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame))) :=
+  with_borrow hCal hSpGe hMem fun hM => by
+    obtain ⟨s, st1, w, h1, h2, h3, h4, h5⟩ := fe_dbl_spec hPc hRa hRaAl hSp hSpAl (by omega)
+      hA0 hA1 hOutWrap hAAl hAWrap hALt (by fperm)
+    exact ⟨s, st1, w, h1, h2, h3, h4, by fperm⟩
 
 theorem fe_add_cal_spec {st0 : MachineState 32} {ra sp pOut pA pB : BitVec 32} {nCal : Nat}
     {old a b : Fe12} {wsSp : Nat → BitVec 32} {frame : Mem 32 → Prop}
@@ -149,22 +140,11 @@ theorem fe_add_cal_spec {st0 : MachineState 32} {ra sp pOut pA pB : BitVec 32} {
       P384AbiPreserved st0.data.regs st1.data.regs ∧
       st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆
         (fe12Sep pOut (fe12OfNat (fpAdd (fe12Val a) (fe12Val b))) ⋆
-        (fe12Sep pA a ⋆ (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame)))) := by
-  have hDrop : nCal = (nCal - 48) + 48 := by omega
-  have hBorrow := stackSep_borrow sp (nCal - 48) 48 wsSp (by omega)
-  rw [hDrop, hBorrow] at hMem
-  obtain ⟨steps, st1, ws48, hSt, hPc1, hRa1, hAbi1, hMem1⟩ :=
-    fe_add_spec (wsSp := fun i => wsSp (nCal - 48 + i)) (old := old) (a := a) (b := b)
-      (frame := stackSep (sp - BitVec.ofNat 32 (4 * 48)) (nCal - 48) wsSp ⋆ frame)
-      hPc hRa hRaAl hSp hSpAl (by omega) hA0 hA1 hA2 hOutWrap hAAl hAWrap hBAl hBWrap hALt hBLt
-      (by fperm)
-  obtain ⟨wsSp', hRet⟩ := stackSep_return (spB := sp) (nDrop := nCal - 48) (nUse := 48) (by omega)
-    (dmem := st1.data.dmem)
-    (frame := fe12Sep pOut (fe12OfNat (fpAdd (fe12Val a) (fe12Val b))) ⋆
-      (fe12Sep pA a ⋆ (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame))))
-    (by fperm)
-  rw [← hDrop] at hRet
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hRa1, hAbi1, hRet⟩
+        (fe12Sep pA a ⋆ (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame)))) :=
+  with_borrow hCal hSpGe hMem fun hM => by
+    obtain ⟨s, st1, w, h1, h2, h3, h4, h5⟩ := fe_add_spec hPc hRa hRaAl hSp hSpAl (by omega)
+      hA0 hA1 hA2 hOutWrap hAAl hAWrap hBAl hBWrap hALt hBLt (by fperm)
+    exact ⟨s, st1, w, h1, h2, h3, h4, by fperm⟩
 
 theorem fe_sub_cal_spec {st0 : MachineState 32} {ra sp pOut pA pB : BitVec 32} {nCal : Nat}
     {old a b : Fe12} {wsSp : Nat → BitVec 32} {frame : Mem 32 → Prop}
@@ -185,22 +165,11 @@ theorem fe_sub_cal_spec {st0 : MachineState 32} {ra sp pOut pA pB : BitVec 32} {
       P384AbiPreserved st0.data.regs st1.data.regs ∧
       st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆
         (fe12Sep pOut (fe12OfNat (fpSub (fe12Val a) (fe12Val b))) ⋆
-        (fe12Sep pA a ⋆ (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame)))) := by
-  have hDrop : nCal = (nCal - 48) + 48 := by omega
-  have hBorrow := stackSep_borrow sp (nCal - 48) 48 wsSp (by omega)
-  rw [hDrop, hBorrow] at hMem
-  obtain ⟨steps, st1, ws48, hSt, hPc1, hRa1, hAbi1, hMem1⟩ :=
-    fe_sub_spec (wsSp := fun i => wsSp (nCal - 48 + i)) (old := old) (a := a) (b := b)
-      (frame := stackSep (sp - BitVec.ofNat 32 (4 * 48)) (nCal - 48) wsSp ⋆ frame)
-      hPc hRa hRaAl hSp hSpAl (by omega) hA0 hA1 hA2 hOutWrap hAAl hAWrap hBAl hBWrap hALt hBLt
-      (by fperm)
-  obtain ⟨wsSp', hRet⟩ := stackSep_return (spB := sp) (nDrop := nCal - 48) (nUse := 48) (by omega)
-    (dmem := st1.data.dmem)
-    (frame := fe12Sep pOut (fe12OfNat (fpSub (fe12Val a) (fe12Val b))) ⋆
-      (fe12Sep pA a ⋆ (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame))))
-    (by fperm)
-  rw [← hDrop] at hRet
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hRa1, hAbi1, hRet⟩
+        (fe12Sep pA a ⋆ (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame)))) :=
+  with_borrow hCal hSpGe hMem fun hM => by
+    obtain ⟨s, st1, w, h1, h2, h3, h4, h5⟩ := fe_sub_spec hPc hRa hRaAl hSp hSpAl (by omega)
+      hA0 hA1 hA2 hOutWrap hAAl hAWrap hBAl hBWrap hALt hBLt (by fperm)
+    exact ⟨s, st1, w, h1, h2, h3, h4, by fperm⟩
 
 /-! ## 2. Direct `fe12Arr`-Slot Call Combinators (Zero Open/Close/Borrow Boilerplate) -/
 
@@ -223,11 +192,13 @@ theorem arr_fe_sqr_ext {st0 : MachineState 32} {ra sp base pA : BitVec 32}
         (fe12Arr base n (fe12Upd vals dst (fe12OfNat (montSqr (fe12Val a)))) ⋆
         (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame))) := by
   obtain ⟨r, hOp, hCl⟩ := fe12Arr_open1 (base := base) (n := n) (j := dst) (vals := vals) hDst
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_sqr_cal_spec (wsSp := wsSp) (old := vals dst) (a := a) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 (fe12Arr_slot_wrap hArrWrap hDst)
-      hAAl hAWrap hALt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨s, st1, w, h1, h2, _, h3, h4⟩ := fe_sqr_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 (fe12Arr_slot_wrap hArrWrap hDst) hAAl hAWrap hALt (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, w, h1, h2, h3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_sqr_slot {st0 : MachineState 32} {ra sp base : BitVec 32}
     {nCal n dst src : Nat} {vals : Nat → Fe12}
@@ -248,14 +219,17 @@ theorem arr_fe_sqr_slot {st0 : MachineState 32} {ra sp base : BitVec 32}
       st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆
         (fe12Arr base n (fe12Upd vals dst (fe12OfNat (montSqr (fe12Val (vals src))))) ⋆
         (P384RodataSep ⋆ frame)) := by
-  obtain ⟨r, hOp, hCl⟩ :=
-    fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals := vals) hDst hSrc hne
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_sqr_cal_spec (wsSp := wsSp) (old := vals dst) (a := vals src) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 (fe12Arr_slot_wrap hArrWrap hDst)
-      (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc) hSrcLt
-      (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals :=
+      vals) hDst hSrc hne
+  obtain ⟨s, st1, w, h1, h2, _, h3, h4⟩ := fe_sqr_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 (fe12Arr_slot_wrap hArrWrap hDst)
+      (fe12Arr_slot_align hArrAl hArrWrap hSrc)
+    (fe12Arr_slot_wrap hArrWrap hSrc) hSrcLt (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, w, h1, h2, h3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_dbl_slot {st0 : MachineState 32} {ra sp base : BitVec 32}
     {nCal n dst src : Nat} {vals : Nat → Fe12}
@@ -277,14 +251,17 @@ theorem arr_fe_dbl_slot {st0 : MachineState 32} {ra sp base : BitVec 32}
         (fe12Arr base n (fe12Upd vals dst
           (fe12OfNat (fpAdd (fe12Val (vals src)) (fe12Val (vals src))))) ⋆
         (P384RodataSep ⋆ frame)) := by
-  obtain ⟨r, hOp, hCl⟩ :=
-    fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals := vals) hDst hSrc hne
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_dbl_cal_spec (wsSp := wsSp) (old := vals dst) (a := vals src) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 (fe12Arr_slot_wrap hArrWrap hDst)
-      (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc) hSrcLt
-      (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals :=
+      vals) hDst hSrc hne
+  obtain ⟨s, st1, w, h1, h2, _, h3, h4⟩ := fe_dbl_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 (fe12Arr_slot_wrap hArrWrap hDst)
+      (fe12Arr_slot_align hArrAl hArrWrap hSrc)
+    (fe12Arr_slot_wrap hArrWrap hSrc) hSrcLt (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, w, h1, h2, h3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_mul_ext1 {st0 : MachineState 32} {ra sp base pA : BitVec 32}
     {nCal n dst src : Nat} {vals : Nat → Fe12} {a : Fe12}
@@ -307,14 +284,17 @@ theorem arr_fe_mul_ext1 {st0 : MachineState 32} {ra sp base pA : BitVec 32}
       st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆
         (fe12Arr base n (fe12Upd vals dst (fe12OfNat (montMul (fe12Val a) (fe12Val (vals src))))) ⋆
         (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame))) := by
-  obtain ⟨r, hOp, hCl⟩ :=
-    fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals := vals) hDst hSrc hne
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_mul_cal_spec (wsSp := wsSp) (old := vals dst) (a := a) (b := vals src) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
-      hAAl hAWrap (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc)
-      hALt hSrcLt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals :=
+      vals) hDst hSrc hne
+  obtain ⟨s, st1, w, h1, h2, _, h3, h4⟩ := fe_mul_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst) hAAl hAWrap
+    (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc) hALt hSrcLt
+    (by
+      rw [hOp] at hMem
+      fperm)
+  refine ⟨s, st1, w, h1, h2, h3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_mul_ext12 {st0 : MachineState 32} {ra sp base pA pB : BitVec 32}
     {nCal n dst : Nat} {vals : Nat → Fe12} {a b : Fe12}
@@ -337,11 +317,14 @@ theorem arr_fe_mul_ext12 {st0 : MachineState 32} {ra sp base pA pB : BitVec 32}
         (fe12Arr base n (fe12Upd vals dst (fe12OfNat (montMul (fe12Val a) (fe12Val b)))) ⋆
         (fe12Sep pA a ⋆ (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame)))) := by
   obtain ⟨r, hOp, hCl⟩ := fe12Arr_open1 (base := base) (n := n) (j := dst) (vals := vals) hDst
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_mul_cal_spec (wsSp := wsSp) (old := vals dst) (a := a) (b := b) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
-      hAAl hAWrap hBAl hBWrap hALt hBLt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨s, st1, w, h1, h2, _, h3, h4⟩ := fe_mul_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst) hAAl hAWrap hBAl hBWrap hALt hBLt
+    (by
+      rw [hOp] at hMem
+      fperm)
+  refine ⟨s, st1, w, h1, h2, h3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_mul_slot {st0 : MachineState 32} {ra sp base : BitVec 32}
     {nCal n dst s1 s2 : Nat} {vals : Nat → Fe12}
@@ -365,16 +348,17 @@ theorem arr_fe_mul_slot {st0 : MachineState 32} {ra sp base : BitVec 32}
         (fe12Arr base n (fe12Upd vals dst
           (fe12OfNat (montMul (fe12Val (vals s1)) (fe12Val (vals s2))))) ⋆
         (P384RodataSep ⋆ frame)) := by
-  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open3 (base := base) (n := n) (dst := dst) (s1 := s1) (s2 := s2)
-    (vals := vals) hDst h1 h2 h01 h02 h12
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_mul_cal_spec (wsSp := wsSp) (old := vals dst) (a := vals s1) (b := vals s2)
-      (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
-      (fe12Arr_slot_align hArrAl hArrWrap h1) (fe12Arr_slot_wrap hArrWrap h1)
-      (fe12Arr_slot_align hArrAl hArrWrap h2) (fe12Arr_slot_wrap hArrWrap h2)
-      h1Lt h2Lt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open3 (base := base) (n := n) (dst := dst) (s1 := s1) (s2 :=
+      s2) (vals := vals) hDst h1 h2 h01 h02 h12
+  obtain ⟨s, st1, w, k1, k2, _, k3, k4⟩ := fe_mul_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
+    (fe12Arr_slot_align hArrAl hArrWrap h1) (fe12Arr_slot_wrap hArrWrap h1)
+    (fe12Arr_slot_align hArrAl hArrWrap h2) (fe12Arr_slot_wrap hArrWrap h2) h1Lt h2Lt (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, w, k1, k2, k3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_add_ext1 {st0 : MachineState 32} {ra sp base pA : BitVec 32}
     {nCal n dst src : Nat} {vals : Nat → Fe12} {a : Fe12}
@@ -397,14 +381,17 @@ theorem arr_fe_add_ext1 {st0 : MachineState 32} {ra sp base pA : BitVec 32}
       st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆
         (fe12Arr base n (fe12Upd vals dst (fe12OfNat (fpAdd (fe12Val a) (fe12Val (vals src))))) ⋆
         (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame))) := by
-  obtain ⟨r, hOp, hCl⟩ :=
-    fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals := vals) hDst hSrc hne
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_add_cal_spec (wsSp := wsSp) (old := vals dst) (a := a) (b := vals src) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
-      hAAl hAWrap (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc)
-      hALt hSrcLt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals :=
+      vals) hDst hSrc hne
+  obtain ⟨s, st1, w, h1, h2, _, h3, h4⟩ := fe_add_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst) hAAl hAWrap
+    (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc) hALt hSrcLt
+    (by
+      rw [hOp] at hMem
+      fperm)
+  refine ⟨s, st1, w, h1, h2, h3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_add_slot {st0 : MachineState 32} {ra sp base : BitVec 32}
     {nCal n dst s1 s2 : Nat} {vals : Nat → Fe12}
@@ -428,16 +415,17 @@ theorem arr_fe_add_slot {st0 : MachineState 32} {ra sp base : BitVec 32}
         (fe12Arr base n (fe12Upd vals dst
           (fe12OfNat (fpAdd (fe12Val (vals s1)) (fe12Val (vals s2))))) ⋆
         (P384RodataSep ⋆ frame)) := by
-  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open3 (base := base) (n := n) (dst := dst) (s1 := s1) (s2 := s2)
-    (vals := vals) hDst h1 h2 h01 h02 h12
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_add_cal_spec (wsSp := wsSp) (old := vals dst) (a := vals s1) (b := vals s2)
-      (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
-      (fe12Arr_slot_align hArrAl hArrWrap h1) (fe12Arr_slot_wrap hArrWrap h1)
-      (fe12Arr_slot_align hArrAl hArrWrap h2) (fe12Arr_slot_wrap hArrWrap h2)
-      h1Lt h2Lt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open3 (base := base) (n := n) (dst := dst) (s1 := s1) (s2 :=
+      s2) (vals := vals) hDst h1 h2 h01 h02 h12
+  obtain ⟨s, st1, w, k1, k2, _, k3, k4⟩ := fe_add_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
+    (fe12Arr_slot_align hArrAl hArrWrap h1) (fe12Arr_slot_wrap hArrWrap h1)
+    (fe12Arr_slot_align hArrAl hArrWrap h2) (fe12Arr_slot_wrap hArrWrap h2) h1Lt h2Lt (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, w, k1, k2, k3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_sub_ext1 {st0 : MachineState 32} {ra sp base pA : BitVec 32}
     {nCal n dst src : Nat} {vals : Nat → Fe12} {a : Fe12}
@@ -460,14 +448,17 @@ theorem arr_fe_sub_ext1 {st0 : MachineState 32} {ra sp base pA : BitVec 32}
       st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆
         (fe12Arr base n (fe12Upd vals dst (fe12OfNat (fpSub (fe12Val a) (fe12Val (vals src))))) ⋆
         (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame))) := by
-  obtain ⟨r, hOp, hCl⟩ :=
-    fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals := vals) hDst hSrc hne
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_sub_cal_spec (wsSp := wsSp) (old := vals dst) (a := a) (b := vals src) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
-      hAAl hAWrap (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc)
-      hALt hSrcLt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals :=
+      vals) hDst hSrc hne
+  obtain ⟨s, st1, w, h1, h2, _, h3, h4⟩ := fe_sub_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst) hAAl hAWrap
+    (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc) hALt hSrcLt
+    (by
+      rw [hOp] at hMem
+      fperm)
+  refine ⟨s, st1, w, h1, h2, h3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_sub_ext2 {st0 : MachineState 32} {ra sp base pB : BitVec 32}
     {nCal n dst src : Nat} {vals : Nat → Fe12} {b : Fe12}
@@ -490,14 +481,17 @@ theorem arr_fe_sub_ext2 {st0 : MachineState 32} {ra sp base pB : BitVec 32}
       st1.data.dmem =⋆ stackSep sp nCal wsSp' ⋆
         (fe12Arr base n (fe12Upd vals dst (fe12OfNat (fpSub (fe12Val (vals src)) (fe12Val b)))) ⋆
         (fe12Sep pB b ⋆ (P384RodataSep ⋆ frame))) := by
-  obtain ⟨r, hOp, hCl⟩ :=
-    fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals := vals) hDst hSrc hne
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_sub_cal_spec (wsSp := wsSp) (old := vals dst) (a := vals src) (b := b) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
-      (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc)
-      hBAl hBWrap hSrcLt hBLt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open2 (base := base) (n := n) (dst := dst) (src := src) (vals :=
+      vals) hDst hSrc hne
+  obtain ⟨s, st1, w, h1, h2, _, h3, h4⟩ := fe_sub_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
+    (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc) hBAl hBWrap
+    hSrcLt hBLt (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, w, h1, h2, h3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_sub_slot {st0 : MachineState 32} {ra sp base : BitVec 32}
     {nCal n dst s1 s2 : Nat} {vals : Nat → Fe12}
@@ -521,16 +515,17 @@ theorem arr_fe_sub_slot {st0 : MachineState 32} {ra sp base : BitVec 32}
         (fe12Arr base n (fe12Upd vals dst
           (fe12OfNat (fpSub (fe12Val (vals s1)) (fe12Val (vals s2))))) ⋆
         (P384RodataSep ⋆ frame)) := by
-  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open3 (base := base) (n := n) (dst := dst) (s1 := s1) (s2 := s2)
-    (vals := vals) hDst h1 h2 h01 h02 h12
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_sub_cal_spec (wsSp := wsSp) (old := vals dst) (a := vals s1) (b := vals s2)
-      (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
-      (fe12Arr_slot_align hArrAl hArrWrap h1) (fe12Arr_slot_wrap hArrWrap h1)
-      (fe12Arr_slot_align hArrAl hArrWrap h2) (fe12Arr_slot_wrap hArrWrap h2)
-      h1Lt h2Lt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [← hCl _]; fperm⟩
+  obtain ⟨r, hOp, hCl⟩ := fe12Arr_open3 (base := base) (n := n) (dst := dst) (s1 := s1) (s2 :=
+      s2) (vals := vals) hDst h1 h2 h01 h02 h12
+  obtain ⟨s, st1, w, k1, k2, _, k3, k4⟩ := fe_sub_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hA2 (fe12Arr_slot_wrap hArrWrap hDst)
+    (fe12Arr_slot_align hArrAl hArrWrap h1) (fe12Arr_slot_wrap hArrWrap h1)
+    (fe12Arr_slot_align hArrAl hArrWrap h2) (fe12Arr_slot_wrap hArrWrap h2) h1Lt h2Lt (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, w, k1, k2, k3, ?_⟩
+  rw [← hCl _]
+  fperm
 
 theorem arr_fe_sub_to_out {st0 : MachineState 32} {ra sp base pOut : BitVec 32}
     {nCal n s1 s2 : Nat} {vals : Nat → Fe12} {old : Fe12}
@@ -554,15 +549,17 @@ theorem arr_fe_sub_to_out {st0 : MachineState 32} {ra sp base pOut : BitVec 32}
         (fe12Arr base n vals ⋆
         (fe12Sep pOut (fe12OfNat (fpSub (fe12Val (vals s1)) (fe12Val (vals s2)))) ⋆
         (P384RodataSep ⋆ frame))) := by
-  obtain ⟨r, hOp, _⟩ :=
-    fe12Arr_open2 (base := base) (n := n) (dst := s1) (src := s2) (vals := vals) h1 h2 h12
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_sub_cal_spec (wsSp := wsSp) (old := old) (a := vals s1) (b := vals s2) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hA2 hOutWrap
-      (fe12Arr_slot_align hArrAl hArrWrap h1) (fe12Arr_slot_wrap hArrWrap h1)
-      (fe12Arr_slot_align hArrAl hArrWrap h2) (fe12Arr_slot_wrap hArrWrap h2)
-      h1Lt h2Lt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [hOp]; fperm⟩
+  obtain ⟨r, hOp, _⟩ := fe12Arr_open2 (base := base) (n := n) (dst := s1) (src := s2) (vals :=
+      vals) h1 h2 h12
+  obtain ⟨s, st1, w, k1, k2, _, k3, k4⟩ := fe_sub_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hA2 hOutWrap (fe12Arr_slot_align hArrAl hArrWrap h1)
+    (fe12Arr_slot_wrap hArrWrap h1) (fe12Arr_slot_align hArrAl hArrWrap h2)
+    (fe12Arr_slot_wrap hArrWrap h2) h1Lt h2Lt (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, w, k1, k2, k3, ?_⟩
+  rw [hOp]
+  fperm
 
 theorem arr_fe_dbl_to_out {st0 : MachineState 32} {ra sp base pOut : BitVec 32}
     {nCal n src : Nat} {vals : Nat → Fe12} {old : Fe12}
@@ -585,12 +582,14 @@ theorem arr_fe_dbl_to_out {st0 : MachineState 32} {ra sp base pOut : BitVec 32}
         (fe12Sep pOut (fe12OfNat (fpAdd (fe12Val (vals src)) (fe12Val (vals src)))) ⋆
         (P384RodataSep ⋆ frame))) := by
   obtain ⟨r, hOp, _⟩ := fe12Arr_open1 (base := base) (n := n) (j := src) (vals := vals) hSrc
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_dbl_cal_spec (wsSp := wsSp) (old := old) (a := vals src) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hOutWrap
-      (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc) hSrcLt
-      (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [hOp]; fperm⟩
+  obtain ⟨s, st1, w, k1, k2, _, k3, k4⟩ := fe_dbl_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hOutWrap (fe12Arr_slot_align hArrAl hArrWrap hSrc)
+    (fe12Arr_slot_wrap hArrWrap hSrc) hSrcLt (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, w, k1, k2, k3, ?_⟩
+  rw [hOp]
+  fperm
 
 theorem arr_fe_mul_ext_to_out {st0 : MachineState 32} {ra sp base pOut pA : BitVec 32}
     {nCal n src : Nat} {vals : Nat → Fe12} {old a : Fe12}
@@ -614,12 +613,14 @@ theorem arr_fe_mul_ext_to_out {st0 : MachineState 32} {ra sp base pOut pA : BitV
         (fe12Sep pOut (fe12OfNat (montMul (fe12Val a) (fe12Val (vals src)))) ⋆
         (fe12Sep pA a ⋆ (P384RodataSep ⋆ frame)))) := by
   obtain ⟨r, hOp, _⟩ := fe12Arr_open1 (base := base) (n := n) (j := src) (vals := vals) hSrc
-  obtain ⟨steps, st1, wsSp', hSt, hPc1, _, hAbi1, hMem1⟩ :=
-    fe_mul_cal_spec (wsSp := wsSp) (old := old) (a := a) (b := vals src) (frame := r ⋆ frame)
-      hCal hSpGe hPc hRa hRaAl hSp hSpAl hA0 hA1 hA2 hOutWrap hAAl hAWrap
-      (fe12Arr_slot_align hArrAl hArrWrap hSrc) (fe12Arr_slot_wrap hArrWrap hSrc)
-      hALt hSrcLt (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, wsSp', hSt, hPc1, hAbi1, by rw [hOp]; fperm⟩
+  obtain ⟨s, st1, w, k1, k2, _, k3, k4⟩ := fe_mul_cal_spec (frame := r ⋆ frame) hCal hSpGe hPc hRa
+    hRaAl hSp hSpAl hA0 hA1 hA2 hOutWrap hAAl hAWrap (fe12Arr_slot_align hArrAl hArrWrap hSrc)
+    (fe12Arr_slot_wrap hArrWrap hSrc) hALt hSrcLt (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, w, k1, k2, k3, ?_⟩
+  rw [hOp]
+  fperm
 
 theorem arr_memcpy_to_out {st0 : MachineState 32} {ra base pOut : BitVec 32}
     {n src : Nat} {vals : Nat → Fe12} {old : Fe12} {frame : Mem 32 → Prop}
@@ -635,11 +636,13 @@ theorem arr_memcpy_to_out {st0 : MachineState 32} {ra base pOut : BitVec 32}
       st1.pc = p384Pc64 ra ∧ P384AbiPreserved st0.data.regs st1.data.regs ∧
       st1.data.dmem =⋆ fe12Arr base n vals ⋆ (fe12Sep pOut (vals src) ⋆ frame) := by
   obtain ⟨r, hOp, _⟩ := fe12Arr_open1 (base := base) (n := n) (j := src) (vals := vals) hSrc
-  obtain ⟨steps, st1, hSt, hPc1, _, _, hAbi1, hMem1⟩ :=
-    memcpy_fe12_spec (xDst := old) (xSrc := vals src) (frame := r ⋆ frame)
-      hPc hRa hRaAl hA0 hA1 hA2 hOutWrap (fe12Arr_slot_wrap hArrWrap hSrc)
-      (by rw [hOp] at hMem; fperm)
-  exact ⟨steps, st1, hSt, hPc1, hAbi1, by rw [hOp]; fperm⟩
+  obtain ⟨s, st1, k1, k2, _, _, k3, k4⟩ := memcpy_fe12_spec (frame := r ⋆ frame) hPc hRa hRaAl
+    hA0 hA1 hA2 hOutWrap (fe12Arr_slot_wrap hArrWrap hSrc) (by
+        rw [hOp] at hMem
+        fperm)
+  refine ⟨s, st1, k1, k2, k3, ?_⟩
+  rw [hOp]
+  fperm
 
 end
 

@@ -67,19 +67,19 @@ theorem p384Pc64_toNat_eq (a : BitVec 32) : (p384Pc64 a).toUInt64.toNat = a.toNa
 
 theorem p384Pc64_add_of_lt {a : BitVec 32} {n : Nat} (h : a.toNat + n < 2 ^ 32) :
     p384Pc64 a + Int64.ofNat n = p384Pc64 (a + BitVec.ofNat 32 n) := by
-  have hN : n < 2 ^ 32 := by omega
   unfold p384Pc64
   apply Int64.toBitVec_inj.mp
   rw [Int64.toBitVec_add, Int64.toBitVec_ofBitVec, Int64.toBitVec_ofBitVec]
   apply BitVec.eq_of_toNat_eq
   have hOf : (Int64.ofNat n).toBitVec.toNat = n := by
     have : (Int64.ofNat n).toBitVec = BitVec.ofNat 64 n := rfl
-    rw [this, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hN (by decide))]
+    rw [this, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (show n < 2 ^ 32 by
+        omega) (by decide))]
   rw [BitVec.toNat_add, hOf]
   change ((a.setWidth 64).toNat + n) % 2 ^ 64 = ((a + BitVec.ofNat 32 n).setWidth 64).toNat
-  rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_trans a.isLt (by decide)), Nat.mod_eq_of_lt hN,
-    Nat.mod_eq_of_lt h, Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
+  rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ofNat]
+  have := a.isLt
+  omega
 
 theorem p384Pc64_add_imm {cpc : BitVec 32} (imm : Int64)
     (hNoOv : 0 ≤ (cpc.toNat : Int) + imm.toInt ∧ (cpc.toNat : Int) + imm.toInt < 2 ^ 32) :
@@ -91,9 +91,10 @@ theorem p384Pc64_add_imm {cpc : BitVec 32} (imm : Int64)
     have hNat : (x.zeroExtend 64).toNat = x.toNat := by
       change (x.setWidth 64).toNat = x.toNat
       rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
-    have hlt : 2 * (x.zeroExtend 64).toNat < 2 ^ 64 := by
-      rw [hNat]; have := x.isLt; omega
-    rw [BitVec.toInt_eq_toNat_of_lt hlt, hNat]
+    rw [BitVec.toInt_eq_toNat_of_lt (by
+        rw [hNat]
+        have := x.isLt
+        omega), hNat]
   have hMod : ((cpc.toNat : Int) + imm.toInt) % ((2 ^ 32 : Nat) : Int) =
       ((cpc + imm.toBitVec.setWidth 32).toNat : Int) := by
     rw [BitVec.toNat_add, BitVec.toNat_setWidth]
@@ -104,21 +105,16 @@ theorem p384Pc64_add_imm {cpc : BitVec 32} (imm : Int64)
       rw [BitVec.toInt_eq_toNat_cond]
       split
       · rw [Int.natCast_emod]
-      · have h264 : ((2 ^ 64 : Nat) : Int) = ((2 ^ 32 : Nat) : Int) * ((2 ^ 32 : Nat) : Int) := by
-          decide
-        rw [h264, Int.sub_mul_emod_self_left, Int.natCast_emod]
+      · rw [show ((2 ^ 64 : Nat) : Int) = ((2 ^ 32 : Nat) : Int) * ((2 ^ 32 : Nat) : Int) by decide,
+          Int.sub_mul_emod_self_left, Int.natCast_emod]
     rw [Int.add_emod, ← hImmMod, Int.natCast_emod, ← Int.add_emod, ← Int.natCast_add,
       ← Int.natCast_emod]
     exact congrArg Nat.cast (by rw [Nat.add_mod_mod])
-  have hVal : (cpc.toNat : Int) + imm.toInt = ((cpc + imm.toBitVec.setWidth 32).toNat : Int) := by
-    rw [← hMod, Int.emod_eq_of_lt hNoOv.1 (by exact_mod_cast hNoOv.2)]
   apply BitVec.eq_of_toInt_eq
-  have hAddInt : (cpc.zeroExtend 64 + imm.toBitVec).toInt =
-      ((cpc.zeroExtend 64).toInt + imm.toBitVec.toInt).bmod (2 ^ 64) :=
-    BitVec.toInt_add _ _
-  rw [hAddInt, hExt cpc, hExt (cpc + imm.toBitVec.setWidth 32)]
+  rw [BitVec.toInt_add, hExt cpc, hExt (cpc + imm.toBitVec.setWidth 32)]
   change ((cpc.toNat : Int) + imm.toInt).bmod (2 ^ 64) = _
-  rw [Int.bmod_eq_of_le (by omega) (by omega), hVal]
+  rw [Int.bmod_eq_of_le (by omega) (by omega), ← hMod,
+    Int.emod_eq_of_lt hNoOv.1 (by exact_mod_cast hNoOv.2)]
 
 set_option genSizeOf false in set_option genSizeOfSpec false in
 /-- Panic-free `n`-step RV32IMAC execution directly over
@@ -176,8 +172,9 @@ theorem P384SafeStepsGen.to_eventually {img : ByteArray} {n : Nat} {s0 s1 : Mach
     Eventually (byteStep1 .rv32imacM img P384_BASE) (fun s => s = s1) s0 := by
   induction h with
   | refl s => exact .done s rfl
-  | step _ _ h1 _ ih =>
-    exact .step _ (fun s => s = _) h1 (fun s hs => by subst hs; exact ih)
+  | step _ _ h1 _ ih => exact .step _ (fun s => s = _) h1 (fun s hs => by
+      subst hs
+      exact ih)
 
 /-- Panic-freedom invariant: no intermediate step along a `P384SafeSteps` trace ever enters
 `rust_begin_unwind`, `panic_fmt`, or `slice_index_fail`. -/
@@ -189,21 +186,22 @@ theorem P384SafeStepsGen.no_panic {img : ByteArray} {n : Nat} {s0 sN : MachineSt
       p384Pc32 sj.pc ≠ PC_PANIC_FMT ∧
       p384Pc32 sj.pc ≠ PC_SLICE_INDEX_FAIL := by
   induction h with
-  | refl _ => intro j hj; omega
+  | refl _ =>
+    intro j hj
+    omega
   | @step m s0 s1 s2 pc hPc hSafe hStep _ ih =>
     intro j hj sj hSj
     cases j with
     | zero =>
       cases hSj
       rw [hPc, p384Pc32_p384Pc64]
-      refine ⟨hSafe, hSafe.2.2, ?_, ?_⟩
-      · intro hEq; rw [hEq] at hSafe; exact Nat.lt_irrefl _ hSafe.2.1
-      · intro hEq; rw [hEq] at hSafe; exact absurd hSafe.2.1 (by decide)
+      exact ⟨hSafe, hSafe.2.2, fun hEq => Nat.lt_irrefl _ (hEq ▸ hSafe.2.1),
+        fun hEq => absurd (hEq ▸ hSafe.2.1) (by decide)⟩
     | succ k =>
       cases hSj with
       | step _ _ h1' hR' =>
-        have heq := byteStep1_det_eq hStep h1'
-        subst heq
+        have := byteStep1_det_eq hStep h1'
+        subst this
         exact ih k (Nat.lt_of_succ_lt_succ hj) sj hR'
 
 /-- Lift any `P384SafeSteps` trace to `MmioByteSteps .rv32imacM` for ANY `MmioEnv 32` whose
@@ -224,23 +222,18 @@ theorem P384SafeStepsGen.to_mmioSteps {img : ByteArray} (hSz : img.size = p384Im
     have hIn : pcInImage P384_BASE img.size s0.pc := by
       unfold pcInImage
       rw [hPc, p384Pc64_toNat_eq, hSz]
-      have hNoWrap : P384_BASE.toNat + p384ImgSize ≤ 2 ^ 32 := by decide
-      have hLtImg : PC_PANIC_FMT.toNat ≤ P384_BASE.toNat + p384ImgSize := by decide
-      exact ⟨hNoWrap, hSafe.1, Nat.lt_of_lt_of_le hSafe.2.1 hLtImg⟩
-    have hMip0 : env.extMip tick = s0.data.csrs.mip :=
-      hMip 0 (Nat.zero_lt_succ m) s0 (.refl s0) tick
+      exact ⟨by decide, hSafe.1, Nat.lt_of_lt_of_le hSafe.2.1 (by decide)⟩
     have hStIn : (⟨{ s0.data with csrs := { s0.data.csrs with mip := env.extMip tick } },
         s0.pc⟩ : MachineState 32) = s0 := by
-      cases s0 with | mk d p =>
-        cases d with | mk r dm cs =>
-          cases cs
-          simp only [hMip0]
-    have hDet := CT.stepB_deterministic .rv32imacM img P384_BASE s0
-    obtain ⟨ks', hEv, hEq⟩ := evalEffectsMmio_of_all Config.rv32imacM.priv env s0 tick log
-      (unalignedCauseOfStep .rv32imacM img P384_BASE s0.pc) hStep hDet
-    subst hEq
-    have hMmio1 : MmioByteStep .rv32imacM img P384_BASE env
-        ⟨s0, log, tick⟩ ⟨ks', log, tick + 1⟩ := by
+      have h0 := hMip 0 (Nat.zero_lt_succ m) s0 (.refl s0) tick
+      cases s0 with | mk d p => cases d with | mk r dm cs =>
+        cases cs
+        simp only [h0]
+    obtain ⟨ks', hEv, rfl⟩ := evalEffectsMmio_of_all Config.rv32imacM.priv env s0 tick log
+      (unalignedCauseOfStep .rv32imacM img P384_BASE s0.pc) hStep
+      (CT.stepB_deterministic .rv32imacM img P384_BASE s0)
+    have hMmio1 : MmioByteStep .rv32imacM img P384_BASE env ⟨s0, log, tick⟩ ⟨ks', log,
+        tick + 1⟩ := by
       unfold MmioByteStep
       refine ⟨hIn, ?_⟩
       dsimp only
@@ -249,12 +242,9 @@ theorem P384SafeStepsGen.to_mmioSteps {img : ByteArray} (hSz : img.size = p384Im
           (stepB .rv32imacM img P384_BASE s0 .done)
           (unalignedCauseOfStep .rv32imacM img P384_BASE s0.pc) = some (ks', log) := hEv
       rw [hEv']
-    have hMipRest : ∀ j < m, ∀ sj, P384SafeStepsGen img j ks' sj →
-        ∀ t, env.extMip t = sj.data.csrs.mip :=
-      fun j hj sj hSj t => hMip (j + 1) (Nat.succ_lt_succ hj) sj (.step hPc hSafe hStep hSj) t
-    have hRestM := ih hMipRest log (tick + 1)
     rw [show tick + (m + 1) = (tick + 1) + m by omega]
-    exact .step hMmio1 hRestM
+    exact .step hMmio1 (ih (fun j hj sj hSj t =>
+      hMip (j + 1) (Nat.succ_lt_succ hj) sj (.step hPc hSafe hStep hSj) t) log (tick + 1))
 
 private theorem stepB_of_fetchDecode_gen (cfg : Config) (img : ByteArray)
     (baseAddr : BitVec cfg.bits) {st : MachineState cfg.bits} {sz : Nat} {ins : Instr}
@@ -264,29 +254,44 @@ private theorem stepB_of_fetchDecode_gen (cfg : Config) (img : ByteArray)
   unfold stepB
   dsimp only at hK ⊢
   split at hK
-  · rename_i hIn; simp only [hIn, ↓reduceIte]
+  · rename_i hIn
+    simp only [hIn, ↓reduceIte]
     split at hK
-    · rename_i hAl; simp only [hAl, ↓reduceIte]
+    · rename_i hAl
+      simp only [hAl, ↓reduceIte]
       split at hK
-      · rename_i h2; simp only [h2, ↓reduceIte]
+      · rename_i h2
+        simp only [h2, ↓reduceIte]
         split at hK
-        · rename_i h32; simp only [h32, ↓reduceIte]
+        · rename_i h32
+          simp only [h32, ↓reduceIte]
           split at hK
-          · rename_i h4; simp only [h4, ↓reduceIte]
+          · rename_i h4
+            simp only [h4, ↓reduceIte]
             split at hK
             · cases hK
-            · rename_i i _
-              injection hK with hp; injection hp with hsz hi; subst hsz; subst hi
+            · injection hK with hp
+              injection hp with hsz hi
+              subst hsz
+              subst hi
               rfl
           · cases hK
-        · rename_i h16; simp only [h16]
+        · rename_i h16
+          simp only [h16]
           split at hK
-          · rename_i hC; simp only [hC, ↓reduceIte]
-            cases hd : decode16 cfg.xlen
-                (readU16LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
-            | none => rw [hd] at hK; cases hK
+          · rename_i hC
+            simp only [hC, ↓reduceIte]
+            cases hd : decode16 cfg.xlen (readU16LE img (st.pc.toUInt64.toNat -
+              baseAddr.toNat)) with
+            | none =>
+              rw [hd] at hK
+              cases hK
             | some i =>
-              rw [hd] at hK; injection hK with hp; injection hp with hsz hi; subst hsz; subst hi
+              rw [hd] at hK
+              injection hK with hp
+              injection hp with hsz hi
+              subst hsz
+              subst hi
               rfl
           · cases hK
       · cases hK
@@ -393,7 +398,8 @@ def p384RegsAgree (m : P384Mem) (cr : CryptoRegsV2) (rf : RegFile 32) : Prop :=
 
 theorem p384RegsAgree_ofRegFile (m : P384Mem) (rf : RegFile 32) :
     p384RegsAgree m (CryptoRegsV2.ofRegFile rf) rf := by
-  intro r; cases r <;> exact ⟨rfl, trivial⟩
+  intro r
+  cases r <;> exact ⟨rfl, trivial⟩
 
 theorem p384RegsAgree_set {m : P384Mem} {cr : CryptoRegsV2} {rf : RegFile 32}
     (hA : p384RegsAgree m cr rf) (r : Reg) (v : RVal) (hV : p384RValValid m v) :
@@ -578,14 +584,14 @@ def p384SymRun : Nat → P384SymState → Option P384SymState
 
 theorem p384PcSafe_add_sz {pc : BitVec 32} {sz : Nat}
     (hSafe : p384PcSafe pc) (hSz : sz ≤ 4) : pc.toNat + sz < 2 ^ 32 := by
-  have hLim : PC_PANIC_FMT.toNat + 4 < 2 ^ 32 := by decide
-  have := hSafe.2.1; omega
+  have : PC_PANIC_FMT.toNat + 4 < 2 ^ 32 := by decide
+  have := hSafe.2.1
+  omega
 
 theorem bv32_align4_add {b o : BitVec 32} (hb : b.toNat % 4 = 0)
     (ho : o.toNat % 4 = 0) : (b + o).toNat % 4 = 0 := by
-  rw [BitVec.toNat_add]
-  have hd : 4 ∣ 2 ^ 32 := ⟨2 ^ 30, by decide⟩
-  rw [Nat.mod_mod_of_dvd _ hd]; omega
+  rw [BitVec.toNat_add, Nat.mod_mod_of_dvd _ ⟨2 ^ 30, by decide⟩]
+  omega
 
 theorem isAligned_W32_of_mod4 {a : BitVec 32} (h : a.toNat % 4 = 0) :
     isAligned .W32 a = true :=
@@ -595,7 +601,9 @@ private theorem flatMap_len4 (xs : List Nat) (f : Nat → List UInt8)
     (hf : ∀ x, (f x).length = 4) : (xs.flatMap f).length = 4 * xs.length := by
   induction xs with
   | nil => simp
-  | cons x xs ih => simp [List.flatMap_cons, hf, ih]; omega
+  | cons x xs ih =>
+    simp [List.flatMap_cons, hf, ih]
+    omega
 
 theorem p384Range_split_at (n idx : Nat) (h : idx < n) :
     List.range n = List.range idx ++ (idx :: (List.range (n - idx - 1)).map (· + (idx + 1))) := by
@@ -603,11 +611,11 @@ theorem p384Range_split_at (n idx : Nat) (h : idx < n) :
   | zero => omega
   | succ k ih =>
     by_cases he : idx = k
-    · subst he; simp [List.range_succ]
-    · have hk : idx < k := by omega
-      have hsub : k + 1 - idx - 1 = (k - idx - 1) + 1 := by omega
-      rw [List.range_succ, ih hk, hsub, List.range_succ, List.map_append, List.map_cons,
-        List.map_nil, show k - idx - 1 + (idx + 1) = k by omega]
+    · subst he
+      simp [List.range_succ]
+    · rw [List.range_succ, ih (by omega), show k + 1 - idx - 1 = (k - idx - 1) + 1 by omega,
+        List.range_succ, List.map_append, List.map_cons, List.map_nil,
+        show k - idx - 1 + (idx + 1) = k by omega]
       simp [List.append_assoc]
 
 private theorem flatMap_congr {α : Type} (xs : List α) (f g : α → List UInt8)
@@ -632,19 +640,18 @@ theorem word_sep_split (base : BitVec 32) (nWords idx : Nat)
   have hSfxLen : sfx.length = 4 * (nWords - idx - 1) := by
     rw [flatMap_len4 _ _ (fun _ => Int.toBytes_length 4 _), List.length_map, List.length_range]
   have hCurLen : (Int.toBytes 4 (words idx).toInt).length = 4 := Int.toBytes_length 4 _
-  have hTot : 4 * idx + (4 + 4 * (nWords - idx - 1)) = 4 * nWords := by omega
-  have hBytesEq :
-      (List.range nWords).flatMap (fun i => Int.toBytes 4 (words i).toInt) =
-      pfx ++ (Int.toBytes 4 (words idx).toInt ++ sfx) := by
-    rw [p384Range_split_at nWords idx hIdx, List.flatMap_append, List.flatMap_cons]
-  rw [hBytesEq]
-  rw [Mem.At_append_sep pfx _ base
-        (by rw [hPfxLen, List.length_append, hCurLen, hSfxLen, hTot]; exact hSz)]
-  rw [Mem.At_append_sep (Int.toBytes 4 (words idx).toInt) sfx _
-        (by rw [hCurLen, hSfxLen]; omega)]
-  rw [hPfxLen, hCurLen, BitVec.add_assoc, ← BitVec.ofNat_add]
-  rw [Std.ExtHashMap.sep_comm (Eq (pfx.At base)), Std.ExtHashMap.sep_assoc]
-  rw [Std.ExtHashMap.sep_comm (Eq (sfx.At _)) (Eq (pfx.At base))]
+  rw [show (List.range nWords).flatMap (fun i => Int.toBytes 4 (words i).toInt) =
+      pfx ++ (Int.toBytes 4 (words idx).toInt ++ sfx) by
+      rw [p384Range_split_at nWords idx hIdx, List.flatMap_append, List.flatMap_cons],
+    Mem.At_append_sep pfx _ base (by
+        rw [hPfxLen, List.length_append, hCurLen, hSfxLen]
+        omega),
+    Mem.At_append_sep _ sfx _ (by
+        rw [hCurLen, hSfxLen]
+        omega),
+    hPfxLen, hCurLen, BitVec.add_assoc, ← BitVec.ofNat_add,
+    Std.ExtHashMap.sep_comm (Eq (pfx.At base)), Std.ExtHashMap.sep_assoc,
+    Std.ExtHashMap.sep_comm (Eq (sfx.At _)) (Eq (pfx.At base))]
 
 theorem word_update_eq (base : BitVec 32) (nWords idx : Nat)
     (words : Nat → BitVec 32) (v : BitVec 32) (hIdx : idx < nWords)
@@ -659,16 +666,15 @@ theorem word_update_eq (base : BitVec 32) (nWords idx : Nat)
   intro words' pfx sfx R
   have hSp := word_sep_split base nWords idx words' hIdx hSz
   dsimp only at hSp
-  have hCur : words' idx = v := by simp [words']
-  have hPfx : (List.range idx).flatMap (fun i => Int.toBytes 4 (words' i).toInt) = pfx := by
-    apply flatMap_congr; intro i hi; rw [List.mem_range] at hi
-    simp [words', Nat.ne_of_lt hi]
+  have hPfx : (List.range idx).flatMap (fun i => Int.toBytes 4 (words' i).toInt) = pfx :=
+    flatMap_congr (List.range idx) _ _ (fun i hi => by simp [words',
+      Nat.ne_of_lt (List.mem_range.mp hi)])
   have hSfx : ((List.range (nWords - idx - 1)).map (· + (idx + 1))).flatMap
-      (fun i => Int.toBytes 4 (words' i).toInt) = sfx := by
-    apply flatMap_congr; intro i hi; rcases List.mem_map.mp hi with ⟨x, _, rfl⟩
-    simp [words', show x + (idx + 1) ≠ idx by omega]
-  rw [hCur, hPfx, hSfx] at hSp
-  exact hSp
+      (fun i => Int.toBytes 4 (words' i).toInt) = sfx :=
+    flatMap_congr _ _ _ (fun i hi => by
+      rcases List.mem_map.mp hi with ⟨x, _, rfl⟩
+      simp [words', show x + (idx + 1) ≠ idx by omega])
+  rwa [show words' idx = v by simp [words'], hPfx, hSfx] at hSp
 
 theorem byte_sep_split (base : BitVec 32) (nBytes idx : Nat)
     (bytes : Nat → UInt8) (hIdx : idx < nBytes) (hSz : nBytes ≤ 2 ^ 32) :
@@ -681,14 +687,20 @@ theorem byte_sep_split (base : BitVec 32) (nBytes idx : Nat)
   have hPfxLen : pfx.length = idx := by rw [List.length_map, List.length_range]
   have hSfxLen : sfx.length = nBytes - idx - 1 := by
     rw [List.length_map, List.length_map, List.length_range]
-  have hBytesEq : (List.range nBytes).map bytes = pfx ++ ([bytes idx] ++ sfx) := by
-    rw [p384Range_split_at nBytes idx hIdx, List.map_append, List.map_cons]; rfl
-  rw [hBytesEq]
-  rw [Mem.At_append_sep pfx _ base (by rw [hPfxLen, List.length_append, hSfxLen]; simp; omega)]
-  rw [Mem.At_append_sep [bytes idx] sfx _ (by rw [hSfxLen]; simp; omega)]
-  rw [hPfxLen, List.length_singleton, BitVec.add_assoc, ← BitVec.ofNat_add]
-  rw [Std.ExtHashMap.sep_comm (Eq (pfx.At base)), Std.ExtHashMap.sep_assoc]
-  rw [Std.ExtHashMap.sep_comm (Eq (sfx.At _)) (Eq (pfx.At base))]
+  rw [show (List.range nBytes).map bytes = pfx ++ ([bytes idx] ++ sfx) by
+      rw [p384Range_split_at nBytes idx hIdx, List.map_append, List.map_cons]
+      rfl,
+    Mem.At_append_sep pfx _ base (by
+        rw [hPfxLen, List.length_append, hSfxLen]
+        simp
+        omega),
+    Mem.At_append_sep [bytes idx] sfx _ (by
+        rw [hSfxLen]
+        simp
+        omega),
+    hPfxLen, List.length_singleton, BitVec.add_assoc, ← BitVec.ofNat_add,
+    Std.ExtHashMap.sep_comm (Eq (pfx.At base)), Std.ExtHashMap.sep_assoc,
+    Std.ExtHashMap.sep_comm (Eq (sfx.At _)) (Eq (pfx.At base))]
 
 theorem byte_update_eq (base : BitVec 32) (nBytes idx : Nat)
     (bytes : Nat → UInt8) (b : UInt8) (hIdx : idx < nBytes) (hSz : nBytes ≤ 2 ^ 32) :
@@ -701,28 +713,25 @@ theorem byte_update_eq (base : BitVec 32) (nBytes idx : Nat)
   intro bytes' pfx sfx R
   have hSp := byte_sep_split base nBytes idx bytes' hIdx hSz
   dsimp only at hSp
-  have hCur : bytes' idx = b := by simp [bytes']
-  have hPfx : (List.range idx).map bytes' = pfx := by
-    apply List.map_congr_left; intro i hi; rw [List.mem_range] at hi
-    simp [bytes', Nat.ne_of_lt hi]
-  have hSfx : ((List.range (nBytes - idx - 1)).map (· + (idx + 1))).map bytes' = sfx := by
-    apply List.map_congr_left; intro i hi; rcases List.mem_map.mp hi with ⟨x, _, rfl⟩
-    simp [bytes', show x + (idx + 1) ≠ idx by omega]
-  rw [hCur, hPfx, hSfx] at hSp
-  exact hSp
+  have hPfx : (List.range idx).map bytes' = pfx :=
+    List.map_congr_left (fun i hi => by simp [bytes', Nat.ne_of_lt (List.mem_range.mp hi)])
+  have hSfx : ((List.range (nBytes - idx - 1)).map (· + (idx + 1))).map bytes' = sfx :=
+    List.map_congr_left (fun i hi => by
+      rcases List.mem_map.mp hi with ⟨x, _, rfl⟩
+      simp [bytes', show x + (idx + 1) ≠ idx by omega])
+  rwa [show bytes' idx = b by simp [bytes'], hPfx, hSfx] at hSp
 
 private theorem nat_or_shiftLeft_eq_add (lo hi s : Nat) (hLo : lo < 2 ^ s) :
     lo ||| (hi <<< s) = lo + hi * 2 ^ s := by
-  apply Nat.eq_of_testBit_eq; intro k
+  apply Nat.eq_of_testBit_eq
+  intro k
   rw [Nat.testBit_or, Nat.testBit_shiftLeft, Nat.add_comm, Nat.mul_comm,
     Nat.testBit_two_pow_mul_add _ hLo]
   by_cases hk : k < s
-  · have hge : ¬ (s ≤ k) := by omega
-    simp [hk, hge]
-  · have hge : s ≤ k := by omega
-    have hlt : lo.testBit k = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hLo (Nat.pow_le_pow_right (by decide) hge))
-    simp [hk, hge, hlt]
+  · simp [hk, show ¬(s ≤ k) by omega]
+  · have hlt : lo.testBit k = false :=
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hLo (Nat.pow_le_pow_right (by decide) (by omega)))
+    simp [hk, show s ≤ k by omega, hlt]
 
 theorem toBytes_4_u32_of_bytes (b0 b1 b2 b3 : UInt8) :
     Int.toBytes 4 (BitVec.ofNat 32
@@ -732,33 +741,24 @@ theorem toBytes_4_u32_of_bytes (b0 b1 b2 b3 : UInt8) :
   have h1 : b1.toNat < 256 := b1.toBitVec.isLt
   have h2 : b2.toNat < 256 := b2.toBitVec.isLt
   have h3 : b3.toNat < 256 := b3.toBitVec.isLt
-  have hSum : b0.toNat ||| (b1.toNat <<< 8) ||| (b2.toNat <<< 16) ||| (b3.toNat <<< 24) =
-      b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216 := by
-    rw [nat_or_shiftLeft_eq_add b0.toNat b1.toNat 8 h0,
-        nat_or_shiftLeft_eq_add _ b2.toNat 16 (by omega),
-        nat_or_shiftLeft_eq_add _ b3.toNat 24 (by omega)]
-  rw [hSum]
   let n : Nat := b0.toNat + b1.toNat * 256 + b2.toNat * 65536 + b3.toNat * 16777216
-  have hn : n < 2 ^ 32 := by omega
+  rw [nat_or_shiftLeft_eq_add b0.toNat b1.toNat 8 h0,
+    nat_or_shiftLeft_eq_add _ b2.toNat 16 (by omega),
+    nat_or_shiftLeft_eq_add _ b3.toNat 24 (by omega)]
   have hToNat : (BitVec.ofNat 32 n).toNat = n := by
-    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hn
+    rw [BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt (by omega)
   have hToInt : (BitVec.ofNat 32 n).toInt = (n : Int) ∨
       (BitVec.ofNat 32 n).toInt = (n : Int) - 4294967296 := by
     rw [BitVec.toInt_eq_toNat_cond, hToNat]
     split
-    · left; rfl
-    · right; omega
-  have hB : ∀ x : Int,
-      x = (n : Int) ∨ x = (n : Int) - 4294967296 →
-      Int.toBytes 4 x = [b0, b1, b2, b3] := by
-    intro x hx
-    have hE0 : (x % 256).toNat = b0.toNat := by omega
-    have hE1 : (x / 256 % 256).toNat = b1.toNat := by omega
-    have hE2 : (x / 256 / 256 % 256).toNat = b2.toNat := by omega
-    have hE3 : (x / 256 / 256 / 256 % 256).toNat = b3.toNat := by omega
-    simp only [Int.toBytes, Int.take, show (2 : Int) ^ 8 = 256 by decide,
-      hE0, hE1, hE2, hE3, Nat.toUInt8, UInt8.ofNat_toNat]
-  exact hB _ hToInt
+    · exact Or.inl rfl
+    · exact Or.inr (by omega)
+  generalize (BitVec.ofNat 32 n).toInt = x at hToInt ⊢
+  simp only [Int.toBytes, Int.take, show (2 : Int) ^ 8 = 256 by decide,
+    show (x % 256).toNat = b0.toNat by omega, show (x / 256 % 256).toNat = b1.toNat by omega,
+    show (x / 256 / 256 % 256).toNat = b2.toNat by omega,
+    show (x / 256 / 256 / 256 % 256).toNat = b3.toNat by omega, Nat.toUInt8, UInt8.ofNat_toNat]
 
 theorem rodata_sep_eq_bytes :
     P384RodataSep =
@@ -790,24 +790,21 @@ theorem rodata_sep_split1 {roOff : Nat} (hBnd : roOff < p384RodataSize) :
         Eq (([p384ByteAt (p384TextSize + roOff)]).At
           (P384_RODATA_BASE + BitVec.ofNat 32 roOff)) ⋆ R := by
   rw [rodata_sep_eq_bytes]
-  have hSp := byte_sep_split P384_RODATA_BASE p384RodataSize roOff
-    (fun i => p384ByteAt (p384TextSize + i)) hBnd (by decide)
-  exact ⟨_, hSp⟩
+  exact ⟨_, byte_sep_split P384_RODATA_BASE p384RodataSize roOff
+    (fun i => p384ByteAt (p384TextSize + i)) hBnd (by decide)⟩
 
 theorem rodata_sep_split4 {roOff : Nat} (hAl : roOff % 4 = 0) (hBnd : roOff + 4 ≤ p384RodataSize) :
     ∃ R : Mem 32 → Prop,
       P384RodataSep =
         Eq ((Int.toBytes 4 (p384U32At (p384TextSize + roOff)).toInt).At
           (P384_RODATA_BASE + BitVec.ofNat 32 roOff)) ⋆ R := by
-  have hIdx : roOff / 4 < p384RodataSize / 4 := by omega
-  have hSz : 4 * (p384RodataSize / 4) ≤ 2 ^ 32 := by decide
   have hMul : 4 * (roOff / 4) = roOff := by omega
   have hSp := word_sep_split P384_RODATA_BASE (p384RodataSize / 4) (roOff / 4)
-    p384RodataWord hIdx hSz
+    p384RodataWord (by omega) (by decide)
   dsimp only at hSp
-  have hW : p384RodataWord (roOff / 4) = p384U32At (p384TextSize + roOff) := by
-    unfold p384RodataWord; rw [hMul]
-  rw [hW, hMul] at hSp
+  rw [show p384RodataWord (roOff / 4) = p384U32At (p384TextSize + roOff) by
+    unfold p384RodataWord
+    rw [hMul], hMul] at hSp
   exact ⟨_, hSp⟩
 
 private theorem sep_rot7 (A B C D E F G H : Mem 32 → Prop) :
@@ -827,64 +824,73 @@ theorem p384Mem_focus (m : P384Mem) (tag : Nat) (r : P384Region)
   rw [sep_rot7] at hsep
   match tag with
   | 0 =>
-    dsimp only [P384Mem.get] at hGet; injection hGet with hEq; subst hEq
-    refine ⟨_, hv0, hsep, fun r' dmem' hv' hsep' => ⟨hv', hv1, hv2, hv3, hv4, hv5, ?_⟩⟩
-    unfold P384Mem.asSep; rw [sep_rot7]; exact hsep'
+    dsimp only [P384Mem.get] at hGet
+    injection hGet with hEq
+    subst hEq
+    exact ⟨_, hv0, hsep, fun r' _ hv' hsep' =>
+      ⟨hv', hv1, hv2, hv3, hv4, hv5, by
+          unfold P384Mem.asSep
+          rwa [sep_rot7]⟩⟩
   | 1 =>
-    dsimp only [P384Mem.get] at hGet; injection hGet with hEq; subst hEq
+    dsimp only [P384Mem.get] at hGet
+    injection hGet with hEq
+    subst hEq
     rw [Std.ExtHashMap.sep_comm_l m.r0.asSep m.r1.asSep] at hsep
-    refine ⟨_, hv1, hsep, fun r' dmem' hv' hsep' => ⟨hv0, hv', hv2, hv3, hv4, hv5, ?_⟩⟩
-    change ((m.r0.asSep ⋆ (r'.asSep ⋆ (m.r2.asSep ⋆ (m.r3.asSep ⋆ (m.r4.asSep ⋆
-    (m.r5.asSep ⋆ m.roSep)))))) ⋆ frame) dmem'
-    rw [sep_rot7, Std.ExtHashMap.sep_comm_l m.r0.asSep r'.asSep]; exact hsep'
+    exact ⟨_, hv1, hsep, fun r' _ hv' hsep' => ⟨hv0, hv', hv2, hv3, hv4, hv5, by
+      simp only [P384Mem.set, P384Mem.asSep]
+      rwa [sep_rot7, Std.ExtHashMap.sep_comm_l m.r0.asSep r'.asSep]⟩⟩
   | 2 =>
-    dsimp only [P384Mem.get] at hGet; injection hGet with hEq; subst hEq
+    dsimp only [P384Mem.get] at hGet
+    injection hGet with hEq
+    subst hEq
     rw [Std.ExtHashMap.sep_comm_l m.r1.asSep m.r2.asSep,
-        Std.ExtHashMap.sep_comm_l m.r0.asSep m.r2.asSep] at hsep
-    refine ⟨_, hv2, hsep, fun r' dmem' hv' hsep' => ⟨hv0, hv1, hv', hv3, hv4, hv5, ?_⟩⟩
-    change ((m.r0.asSep ⋆ (m.r1.asSep ⋆ (r'.asSep ⋆ (m.r3.asSep ⋆ (m.r4.asSep ⋆
-    (m.r5.asSep ⋆ m.roSep)))))) ⋆ frame) dmem'
-    rw [sep_rot7, Std.ExtHashMap.sep_comm_l m.r1.asSep r'.asSep,
-        Std.ExtHashMap.sep_comm_l m.r0.asSep r'.asSep]; exact hsep'
+      Std.ExtHashMap.sep_comm_l m.r0.asSep m.r2.asSep] at hsep
+    exact ⟨_, hv2, hsep, fun r' _ hv' hsep' => ⟨hv0, hv1, hv', hv3, hv4, hv5, by
+      simp only [P384Mem.set, P384Mem.asSep]
+      rwa [sep_rot7, Std.ExtHashMap.sep_comm_l m.r1.asSep r'.asSep,
+        Std.ExtHashMap.sep_comm_l m.r0.asSep r'.asSep]⟩⟩
   | 3 =>
-    dsimp only [P384Mem.get] at hGet; injection hGet with hEq; subst hEq
+    dsimp only [P384Mem.get] at hGet
+    injection hGet with hEq
+    subst hEq
     rw [Std.ExtHashMap.sep_comm_l m.r2.asSep m.r3.asSep,
-        Std.ExtHashMap.sep_comm_l m.r1.asSep m.r3.asSep,
-        Std.ExtHashMap.sep_comm_l m.r0.asSep m.r3.asSep] at hsep
-    refine ⟨_, hv3, hsep, fun r' dmem' hv' hsep' => ⟨hv0, hv1, hv2, hv', hv4, hv5, ?_⟩⟩
-    change ((m.r0.asSep ⋆ (m.r1.asSep ⋆ (m.r2.asSep ⋆ (r'.asSep ⋆ (m.r4.asSep ⋆
-    (m.r5.asSep ⋆ m.roSep)))))) ⋆ frame) dmem'
-    rw [sep_rot7, Std.ExtHashMap.sep_comm_l m.r2.asSep r'.asSep,
+      Std.ExtHashMap.sep_comm_l m.r1.asSep m.r3.asSep,
+      Std.ExtHashMap.sep_comm_l m.r0.asSep m.r3.asSep] at hsep
+    exact ⟨_, hv3, hsep, fun r' _ hv' hsep' => ⟨hv0, hv1, hv2, hv', hv4, hv5, by
+      simp only [P384Mem.set, P384Mem.asSep]
+      rwa [sep_rot7, Std.ExtHashMap.sep_comm_l m.r2.asSep r'.asSep,
         Std.ExtHashMap.sep_comm_l m.r1.asSep r'.asSep,
-        Std.ExtHashMap.sep_comm_l m.r0.asSep r'.asSep]; exact hsep'
+        Std.ExtHashMap.sep_comm_l m.r0.asSep r'.asSep]⟩⟩
   | 4 =>
-    dsimp only [P384Mem.get] at hGet; injection hGet with hEq; subst hEq
+    dsimp only [P384Mem.get] at hGet
+    injection hGet with hEq
+    subst hEq
     rw [Std.ExtHashMap.sep_comm_l m.r3.asSep m.r4.asSep,
-        Std.ExtHashMap.sep_comm_l m.r2.asSep m.r4.asSep,
-        Std.ExtHashMap.sep_comm_l m.r1.asSep m.r4.asSep,
-        Std.ExtHashMap.sep_comm_l m.r0.asSep m.r4.asSep] at hsep
-    refine ⟨_, hv4, hsep, fun r' dmem' hv' hsep' => ⟨hv0, hv1, hv2, hv3, hv', hv5, ?_⟩⟩
-    change ((m.r0.asSep ⋆ (m.r1.asSep ⋆ (m.r2.asSep ⋆ (m.r3.asSep ⋆ (r'.asSep ⋆
-    (m.r5.asSep ⋆ m.roSep)))))) ⋆ frame) dmem'
-    rw [sep_rot7, Std.ExtHashMap.sep_comm_l m.r3.asSep r'.asSep,
+      Std.ExtHashMap.sep_comm_l m.r2.asSep m.r4.asSep,
+      Std.ExtHashMap.sep_comm_l m.r1.asSep m.r4.asSep,
+      Std.ExtHashMap.sep_comm_l m.r0.asSep m.r4.asSep] at hsep
+    exact ⟨_, hv4, hsep, fun r' _ hv' hsep' => ⟨hv0, hv1, hv2, hv3, hv', hv5, by
+      simp only [P384Mem.set, P384Mem.asSep]
+      rwa [sep_rot7, Std.ExtHashMap.sep_comm_l m.r3.asSep r'.asSep,
         Std.ExtHashMap.sep_comm_l m.r2.asSep r'.asSep,
         Std.ExtHashMap.sep_comm_l m.r1.asSep r'.asSep,
-        Std.ExtHashMap.sep_comm_l m.r0.asSep r'.asSep]; exact hsep'
+        Std.ExtHashMap.sep_comm_l m.r0.asSep r'.asSep]⟩⟩
   | 5 =>
-    dsimp only [P384Mem.get] at hGet; injection hGet with hEq; subst hEq
+    dsimp only [P384Mem.get] at hGet
+    injection hGet with hEq
+    subst hEq
     rw [Std.ExtHashMap.sep_comm_l m.r4.asSep m.r5.asSep,
-        Std.ExtHashMap.sep_comm_l m.r3.asSep m.r5.asSep,
-        Std.ExtHashMap.sep_comm_l m.r2.asSep m.r5.asSep,
-        Std.ExtHashMap.sep_comm_l m.r1.asSep m.r5.asSep,
-        Std.ExtHashMap.sep_comm_l m.r0.asSep m.r5.asSep] at hsep
-    refine ⟨_, hv5, hsep, fun r' dmem' hv' hsep' => ⟨hv0, hv1, hv2, hv3, hv4, hv', ?_⟩⟩
-    change ((m.r0.asSep ⋆ (m.r1.asSep ⋆ (m.r2.asSep ⋆ (m.r3.asSep ⋆ (m.r4.asSep ⋆
-    (r'.asSep ⋆ m.roSep)))))) ⋆ frame) dmem'
-    rw [sep_rot7, Std.ExtHashMap.sep_comm_l m.r4.asSep r'.asSep,
+      Std.ExtHashMap.sep_comm_l m.r3.asSep m.r5.asSep,
+      Std.ExtHashMap.sep_comm_l m.r2.asSep m.r5.asSep,
+      Std.ExtHashMap.sep_comm_l m.r1.asSep m.r5.asSep,
+      Std.ExtHashMap.sep_comm_l m.r0.asSep m.r5.asSep] at hsep
+    exact ⟨_, hv5, hsep, fun r' _ hv' hsep' => ⟨hv0, hv1, hv2, hv3, hv4, hv', by
+      simp only [P384Mem.set, P384Mem.asSep]
+      rwa [sep_rot7, Std.ExtHashMap.sep_comm_l m.r4.asSep r'.asSep,
         Std.ExtHashMap.sep_comm_l m.r3.asSep r'.asSep,
         Std.ExtHashMap.sep_comm_l m.r2.asSep r'.asSep,
         Std.ExtHashMap.sep_comm_l m.r1.asSep r'.asSep,
-        Std.ExtHashMap.sep_comm_l m.r0.asSep r'.asSep]; exact hsep'
+        Std.ExtHashMap.sep_comm_l m.r0.asSep r'.asSep]⟩⟩
   | _ + 6 => cases hGet
 
 theorem p384Mem_focus_rodata (m : P384Mem) (frame : Mem 32 → Prop) (dmem : Mem 32)
@@ -892,7 +898,8 @@ theorem p384Mem_focus_rodata (m : P384Mem) (frame : Mem 32 → Prop) (dmem : Mem
     ∃ rest : Mem 32 → Prop, dmem =⋆ P384RodataSep ⋆ rest := by
   rcases hM with ⟨_, _, _, _, _, _, hsep⟩
   unfold P384Mem.asSep P384Mem.roSep at hsep
-  rw [hRo] at hsep; simp only [↓reduceIte] at hsep
+  rw [hRo] at hsep
+  simp only [↓reduceIte] at hsep
   rw [sep_rot7,
       Std.ExtHashMap.sep_comm_l m.r5.asSep P384RodataSep,
       Std.ExtHashMap.sep_comm_l m.r4.asSep P384RodataSep,

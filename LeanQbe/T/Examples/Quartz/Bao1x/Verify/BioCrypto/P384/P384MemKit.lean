@@ -73,26 +73,21 @@ theorem byteRegion_congr {base : BitVec 32} {n : Nat} {bs1 bs2 : Nat → UInt8}
   unfold P384Region.asSep P384Region.toBytes P384Region.base
   dsimp only
   congr 2
-  apply List.map_congr_left
-  intro i hi
-  exact h i (List.mem_range.mp hi)
+  exact List.map_congr_left (fun i hi => h i (List.mem_range.mp hi))
 
 private theorem list_flatMap_congr {α β : Type} (xs : List α) (f g : α → List β)
     (h : ∀ x ∈ xs, f x = g x) : xs.flatMap f = xs.flatMap g := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>
-    rw [List.flatMap_cons, List.flatMap_cons, h x (by simp),
-      ih (fun y hy => h y (by simp [hy]))]
+    rw [List.flatMap_cons, List.flatMap_cons, h x (by simp), ih (fun y hy => h y (by simp [hy]))]
 
 theorem wordRegion_congr {base : BitVec 32} {n : Nat} {ws1 ws2 : Nat → BitVec 32}
     (h : ∀ i < n, ws1 i = ws2 i) :
-    (P384Region.word base n ws1).asSep = (P384Region.word base n ws2).asSep := by
-  have hFm : (List.range n).flatMap (fun i => Int.toBytes 4 (ws1 i).toInt) =
-      (List.range n).flatMap (fun i => Int.toBytes 4 (ws2 i).toInt) :=
-    list_flatMap_congr (List.range n) _ _ fun i hi => by
-      rw [h i (List.mem_range.mp hi)]
-  exact congrArg (fun bs => Eq (bs.At base)) hFm
+    (P384Region.word base n ws1).asSep = (P384Region.word base n ws2).asSep :=
+  congrArg (fun bs : List UInt8 => Eq (bs.At base))
+    (list_flatMap_congr (List.range n) (fun i => Int.toBytes 4 (ws1 i).toInt)
+      (fun i => Int.toBytes 4 (ws2 i).toInt) fun i hi => by rw [h i (List.mem_range.mp hi)])
 
 theorem byteRegion_split (base : BitVec 32) (n k : Nat) (bs : Nat → UInt8)
     (hk : k ≤ n) (hWrap : base.toNat + n ≤ 2 ^ 32) :
@@ -101,12 +96,12 @@ theorem byteRegion_split (base : BitVec 32) (n k : Nat) (bs : Nat → UInt8)
       (P384Region.byte (base + BitVec.ofNat 32 k) (n - k) (fun i => bs (k + i))).asSep := by
   unfold P384Region.asSep P384Region.toBytes P384Region.base
   dsimp only
-  have hRange : List.range n = List.range k ++ (List.range (n - k)).map (fun x => k + x) := by
-    rw [← List.range_add, show k + (n - k) = n by omega]
-  rw [hRange, List.map_append]
-  have hLen1 : ((List.range k).map bs).length = k := by simp
-  have hLen2 : (((List.range (n - k)).map (fun x => k + x)).map bs).length = n - k := by simp
-  rw [Mem.At_append_sep _ _ base (by rw [hLen1, hLen2]; omega), hLen1, List.map_map]
+  rw [show List.range n = List.range k ++ (List.range (n - k)).map (fun x => k + x) by
+      rw [← List.range_add, show k + (n - k) = n by omega],
+    List.map_append, Mem.At_append_sep _ _ base (by
+        simp
+        omega)]
+  simp [List.map_map]
   rfl
 
 theorem wordRegion_split (base : BitVec 32) (n k : Nat) (ws : Nat → BitVec 32)
@@ -116,20 +111,17 @@ theorem wordRegion_split (base : BitVec 32) (n k : Nat) (ws : Nat → BitVec 32)
       (P384Region.word (base + BitVec.ofNat 32 (4 * k)) (n - k) (fun i => ws (k + i))).asSep := by
   unfold P384Region.asSep P384Region.toBytes P384Region.base
   dsimp only
-  have hRange : List.range n = List.range k ++ (List.range (n - k)).map (fun x => k + x) := by
-    rw [← List.range_add, show k + (n - k) = n by omega]
-  rw [hRange, List.flatMap_append]
   have hLen1 : ((List.range k).flatMap (fun i => Int.toBytes 4 (ws i).toInt)).length = 4 * k :=
     flatMap_len4_mk k _ (fun _ => Int.toBytes_length 4 _)
-  have hMap : ((List.range (n - k)).map (fun x => k + x)).flatMap
-      (fun i => Int.toBytes 4 (ws i).toInt) =
-      (List.range (n - k)).flatMap (fun i => Int.toBytes 4 (ws (k + i)).toInt) := by
-    rw [List.flatMap_map]
-  rw [hMap]
   have hLen2 : ((List.range (n - k)).flatMap
       (fun i => Int.toBytes 4 (ws (k + i)).toInt)).length = 4 * (n - k) :=
     flatMap_len4_mk (n - k) _ (fun _ => Int.toBytes_length 4 _)
-  rw [Mem.At_append_sep _ _ base (by rw [hLen1, hLen2]; omega), hLen1]
+  rw [show List.range n = List.range k ++ (List.range (n - k)).map (fun x => k + x) by
+      rw [← List.range_add, show k + (n - k) = n by omega],
+    List.flatMap_append, List.flatMap_map,
+    Mem.At_append_sep _ _ base (by
+        rw [hLen1, hLen2]
+        omega), hLen1]
 
 /-! ## 3. Word ↔ Byte View Equivalence -/
 
@@ -151,40 +143,27 @@ private theorem bv32_eq_bytes_pack (w : BitVec 32) :
       ((UInt8.ofNat ((w.toNat >>> 8) % 256)).toNat <<< 8) |||
       ((UInt8.ofNat ((w.toNat >>> 16) % 256)).toNat <<< 16) |||
       ((UInt8.ofNat ((w.toNat >>> 24) % 256)).toNat <<< 24)) = w := by
-  have hw : w.toNat < 2 ^ 32 := w.isLt
-  have hMod : ∀ k : Nat, (UInt8.ofNat (k % 256)).toNat = k % 256 := fun k => by
-    change (k % 256) % 256 = k % 256
-    exact Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide))
+  have hMod : ∀ k : Nat, (UInt8.ofNat (k % 256)).toNat = k % 256 := fun k =>
+    Nat.mod_eq_of_lt (Nat.mod_lt k (by decide))
   rw [hMod, hMod, hMod, hMod]
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp only [BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and, Nat.testBit_or,
-    Nat.testBit_shiftLeft]
-  have h8 : (256 : Nat) = 2 ^ 8 := by decide
-  rw [h8]
-  simp only [Nat.testBit_mod_two_pow, Nat.testBit_shiftRight]
+    Nat.testBit_shiftLeft, show (256 : Nat) = 2 ^ 8 by decide, Nat.testBit_mod_two_pow,
+    Nat.testBit_shiftRight]
   by_cases h0 : i < 8
-  · have h1 : ¬ (8 ≤ i) := by omega
-    have h2 : ¬ (16 ≤ i) := by omega
-    have h3 : ¬ (24 ≤ i) := by omega
-    simp [h0, h1, h2, h3, BitVec.getLsbD]
+  · simp [h0, show ¬(8 ≤ i) by omega, show ¬(16 ≤ i) by omega, show ¬(24 ≤ i) by omega,
+      BitVec.getLsbD]
   · by_cases h1 : i < 16
-    · have hge8 : 8 ≤ i := by omega
-      have h2 : ¬ (16 ≤ i) := by omega
-      have h3 : ¬ (24 ≤ i) := by omega
-      simp [h0, hge8, show i - 8 < 8 by omega, show 8 + (i - 8) = i by omega, h2, h3,
-        BitVec.getLsbD]
+    · simp [h0, show 8 ≤ i by omega, show i - 8 < 8 by omega, show 8 + (i - 8) = i by omega,
+        show ¬(16 ≤ i) by omega, show ¬(24 ≤ i) by omega, BitVec.getLsbD]
     · by_cases h2 : i < 24
-      · have hge8 : 8 ≤ i := by omega
-        have hge16 : 16 ≤ i := by omega
-        have h3 : ¬ (24 ≤ i) := by omega
-        simp [h0, hge8, show ¬ (i - 8 < 8) by omega, hge16, show i - 16 < 8 by omega,
-          show 16 + (i - 16) = i by omega, h3, BitVec.getLsbD]
-      · have hge8 : 8 ≤ i := by omega
-        have hge16 : 16 ≤ i := by omega
-        have hge24 : 24 ≤ i := by omega
-        simp [h0, hge8, show ¬ (i - 8 < 8) by omega, hge16, show ¬ (i - 16 < 8) by omega,
-          hge24, show i - 24 < 8 by omega, show 24 + (i - 24) = i by omega, BitVec.getLsbD]
+      · simp [h0, show 8 ≤ i by omega, show ¬(i - 8 < 8) by omega, show 16 ≤ i by omega,
+          show i - 16 < 8 by omega, show 16 + (i - 16) = i by omega, show ¬(24 ≤ i) by omega,
+          BitVec.getLsbD]
+      · simp [h0, show 8 ≤ i by omega, show ¬(i - 8 < 8) by omega, show 16 ≤ i by omega,
+          show ¬(i - 16 < 8) by omega, show 24 ≤ i by omega, show i - 24 < 8 by omega,
+          show 24 + (i - 24) = i by omega, BitVec.getLsbD]
 
 theorem bytesToWords_wordsToBytes (ws : Nat → BitVec 32) (i : Nat) :
     bytesToWords (wordsToBytes ws) i = ws i := by
@@ -202,12 +181,10 @@ private theorem nat_or_shl_eq_add (lo hi s : Nat) (hLo : lo < 2 ^ s) :
   rw [Nat.testBit_or, Nat.testBit_shiftLeft, Nat.add_comm, Nat.mul_comm,
     Nat.testBit_two_pow_mul_add _ hLo]
   by_cases hk : k < s
-  · have hge : ¬ (s ≤ k) := by omega
-    simp [hk, hge]
-  · have hge : s ≤ k := by omega
-    have hlt : lo.testBit k = false :=
-      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hLo (Nat.pow_le_pow_right (by decide) hge))
-    simp [hk, hge, hlt]
+  · simp [hk, show ¬(s ≤ k) by omega]
+  · have hlt : lo.testBit k = false :=
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hLo (Nat.pow_le_pow_right (by decide) (by omega)))
+    simp [hk, show s ≤ k by omega, hlt]
 
 theorem wordsToBytes_bytesToWords (bs : Nat → UInt8) (i : Nat) :
     wordsToBytes (bytesToWords bs) i = bs i := by
@@ -218,48 +195,23 @@ theorem wordsToBytes_bytesToWords (bs : Nat → UInt8) (i : Nat) :
   have h1 : (bs (4 * q + 1)).toNat < 256 := (bs (4 * q + 1)).toBitVec.isLt
   have h2 : (bs (4 * q + 2)).toNat < 256 := (bs (4 * q + 2)).toBitVec.isLt
   have h3 : (bs (4 * q + 3)).toNat < 256 := (bs (4 * q + 3)).toBitVec.isLt
+  let s := (bs (4 * q)).toNat + (bs (4 * q + 1)).toNat * 256 +
+      (bs (4 * q + 2)).toNat * 65536 + (bs (4 * q + 3)).toNat * 16777216
   have hOr : (bs (4 * q)).toNat ||| ((bs (4 * q + 1)).toNat <<< 8) |||
-      ((bs (4 * q + 2)).toNat <<< 16) ||| ((bs (4 * q + 3)).toNat <<< 24) =
-      (bs (4 * q)).toNat + (bs (4 * q + 1)).toNat * 256 +
-      (bs (4 * q + 2)).toNat * 65536 + (bs (4 * q + 3)).toNat * 16777216 := by
-    rw [nat_or_shl_eq_add _ _ 8 h0,
-        nat_or_shl_eq_add _ _ 16 (by omega),
-        nat_or_shl_eq_add _ _ 24 (by omega)]
-  change UInt8.ofNat (((BitVec.ofNat 32 ((bs (4 * q)).toNat ||| ((bs (4 * q + 1)).toNat <<< 8) |||
-    ((bs (4 * q + 2)).toNat <<< 16) |||
-    ((bs (4 * q + 3)).toNat <<< 24))).toNat >>> (8 * r)) % 256) =
-    bs i
-  rw [hOr]
-  have hSumLt : (bs (4 * q)).toNat + (bs (4 * q + 1)).toNat * 256 +
-      (bs (4 * q + 2)).toNat * 65536 + (bs (4 * q + 3)).toNat * 16777216 < 2 ^ 32 := by omega
-  have hBvNat : (BitVec.ofNat 32 ((bs (4 * q)).toNat + (bs (4 * q + 1)).toNat * 256 +
-      (bs (4 * q + 2)).toNat * 65536 + (bs (4 * q + 3)).toNat * 16777216)).toNat =
-      (bs (4 * q)).toNat + (bs (4 * q + 1)).toNat * 256 +
-      (bs (4 * q + 2)).toNat * 65536 + (bs (4 * q + 3)).toNat * 16777216 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hSumLt]
-  rw [hBvNat, Nat.shiftRight_eq_div_pow]
-  have hr : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3 := by omega
-  rcases hr with hr | hr | hr | hr
-  · have hi : 4 * q = i := by omega
-    rw [hr, show 8 * 0 = 0 by decide, Nat.pow_zero, Nat.div_one,
-      show ((bs (4 * q)).toNat + (bs (4 * q + 1)).toNat * 256 +
-        (bs (4 * q + 2)).toNat * 65536 + (bs (4 * q + 3)).toNat * 16777216) % 256 =
-        (bs (4 * q)).toNat by omega, UInt8.ofNat_toNat, hi]
-  · have hi : 4 * q + 1 = i := by omega
-    rw [hr, show 2 ^ (8 * 1) = 256 by decide,
-      show (((bs (4 * q)).toNat + (bs (4 * q + 1)).toNat * 256 +
-        (bs (4 * q + 2)).toNat * 65536 + (bs (4 * q + 3)).toNat * 16777216) / 256) % 256 =
-        (bs (4 * q + 1)).toNat by omega, UInt8.ofNat_toNat, hi]
-  · have hi : 4 * q + 2 = i := by omega
-    rw [hr, show 2 ^ (8 * 2) = 65536 by decide,
-      show (((bs (4 * q)).toNat + (bs (4 * q + 1)).toNat * 256 +
-        (bs (4 * q + 2)).toNat * 65536 + (bs (4 * q + 3)).toNat * 16777216) / 65536) % 256 =
-        (bs (4 * q + 2)).toNat by omega, UInt8.ofNat_toNat, hi]
-  · have hi : 4 * q + 3 = i := by omega
-    rw [hr, show 2 ^ (8 * 3) = 16777216 by decide,
-      show (((bs (4 * q)).toNat + (bs (4 * q + 1)).toNat * 256 +
-        (bs (4 * q + 2)).toNat * 65536 + (bs (4 * q + 3)).toNat * 16777216) / 16777216) % 256 =
-        (bs (4 * q + 3)).toNat by omega, UInt8.ofNat_toNat, hi]
+      ((bs (4 * q + 2)).toNat <<< 16) ||| ((bs (4 * q + 3)).toNat <<< 24) = s := by
+    rw [nat_or_shl_eq_add _ _ 8 h0, nat_or_shl_eq_add _ _ 16 (by omega),
+      nat_or_shl_eq_add _ _ 24 (by omega)]
+  change UInt8.ofNat (((BitVec.ofNat 32 _).toNat >>> (8 * r)) % 256) = bs i
+  rw [hOr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : s < 2 ^ 32), Nat.shiftRight_eq_div_pow]
+  rcases (by omega : r = 0 ∨ r = 1 ∨ r = 2 ∨ r = 3) with hr | hr | hr | hr
+  · rw [hr, show (s / 2 ^ (8 * 0)) % 256 = (bs (4 * q)).toNat by omega, UInt8.ofNat_toNat]
+    exact congrArg bs (by omega)
+  · rw [hr, show (s / 2 ^ (8 * 1)) % 256 = (bs (4 * q + 1)).toNat by omega, UInt8.ofNat_toNat]
+    exact congrArg bs (by omega)
+  · rw [hr, show (s / 2 ^ (8 * 2)) % 256 = (bs (4 * q + 2)).toNat by omega, UInt8.ofNat_toNat]
+    exact congrArg bs (by omega)
+  · rw [hr, show (s / 2 ^ (8 * 3)) % 256 = (bs (4 * q + 3)).toNat by omega, UInt8.ofNat_toNat]
+    exact congrArg bs (by omega)
 
 theorem wordRegion_eq_byteRegion (base : BitVec 32) (n : Nat) (ws : Nat → BitVec 32) :
     (P384Region.word base n ws).asSep =
@@ -315,14 +267,12 @@ theorem fe12Words_inj {x y : Fe12}
     (h : ∀ i < 48, wordsToBytes (fe12Words x) i = wordsToBytes (fe12Words y) i) :
     x = y := by
   funext ⟨k, hk⟩
-  have h1 := bytesToWords_wordsToBytes (fe12Words x) k
-  have h2 := bytesToWords_wordsToBytes (fe12Words y) k
   have hEq : bytesToWords (wordsToBytes (fe12Words x)) k =
       bytesToWords (wordsToBytes (fe12Words y)) k := by
     unfold bytesToWords
     rw [h (4 * k) (by omega), h (4 * k + 1) (by omega),
         h (4 * k + 2) (by omega), h (4 * k + 3) (by omega)]
-  rw [h1, h2] at hEq
+  rw [bytesToWords_wordsToBytes, bytesToWords_wordsToBytes] at hEq
   simpa [fe12Words, hk] using hEq
 
 /-! ## 5. `P384Mem.Matches` Convenience Builders (Rodata-Free) -/
@@ -331,70 +281,58 @@ private theorem empty_asSep : P384Region.empty.asSep = Std.ExtHashMap.emp := rfl
 
 theorem p384Mem1_matches {r0 : P384Region} {frame : Mem 32 → Prop} {dmem : Mem 32}
     (hv0 : r0.Valid) (hSep : dmem =⋆ r0.asSep ⋆ frame) :
-    ({ P384Mem.empty with r0 := r0 }).Matches frame dmem := by
-  refine ⟨hv0, trivial, trivial, trivial, trivial, trivial, ?_⟩
-  simp only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
-    ↓reduceIte, Std.ExtHashMap.sep_emp]
-  exact hSep
+    ({ P384Mem.empty with r0 := r0 }).Matches frame dmem :=
+  ⟨hv0, trivial, trivial, trivial, trivial, trivial, by
+    simpa only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
+      ↓reduceIte, Std.ExtHashMap.sep_emp] using hSep⟩
 
 theorem p384Mem1_unmatch {r0 : P384Region} {frame : Mem 32 → Prop} {dmem : Mem 32}
     (hM : ({ P384Mem.empty with r0 := r0 }).Matches frame dmem) :
     dmem =⋆ r0.asSep ⋆ frame := by
-  have hSep := hM.2.2.2.2.2.2
-  simp only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
-    ↓reduceIte, Std.ExtHashMap.sep_emp] at hSep
-  exact hSep
+  simpa only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
+    ↓reduceIte, Std.ExtHashMap.sep_emp] using hM.2.2.2.2.2.2
 
 theorem p384Mem2_matches {r0 r1 : P384Region} {frame : Mem 32 → Prop} {dmem : Mem 32}
     (hv0 : r0.Valid) (hv1 : r1.Valid)
     (hSep : dmem =⋆ r0.asSep ⋆ (r1.asSep ⋆ frame)) :
-    ({ P384Mem.empty with r0 := r0, r1 := r1 }).Matches frame dmem := by
-  refine ⟨hv0, hv1, trivial, trivial, trivial, trivial, ?_⟩
-  simp only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
-    ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc]
-  exact hSep
+    ({ P384Mem.empty with r0 := r0, r1 := r1 }).Matches frame dmem :=
+  ⟨hv0, hv1, trivial, trivial, trivial, trivial, by
+    simpa only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
+      ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] using hSep⟩
 
 theorem p384Mem2_unmatch {r0 r1 : P384Region} {frame : Mem 32 → Prop} {dmem : Mem 32}
     (hM : ({ P384Mem.empty with r0 := r0, r1 := r1 }).Matches frame dmem) :
     dmem =⋆ r0.asSep ⋆ (r1.asSep ⋆ frame) := by
-  have hSep := hM.2.2.2.2.2.2
-  simp only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
-    ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] at hSep
-  exact hSep
+  simpa only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
+    ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] using hM.2.2.2.2.2.2
 
 theorem p384Mem3_matches {r0 r1 r2 : P384Region} {frame : Mem 32 → Prop} {dmem : Mem 32}
     (hv0 : r0.Valid) (hv1 : r1.Valid) (hv2 : r2.Valid)
     (hSep : dmem =⋆ r0.asSep ⋆ (r1.asSep ⋆ (r2.asSep ⋆ frame))) :
-    ({ P384Mem.empty with r0 := r0, r1 := r1, r2 := r2 }).Matches frame dmem := by
-  refine ⟨hv0, hv1, hv2, trivial, trivial, trivial, ?_⟩
-  simp only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
-    ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc]
-  exact hSep
+    ({ P384Mem.empty with r0 := r0, r1 := r1, r2 := r2 }).Matches frame dmem :=
+  ⟨hv0, hv1, hv2, trivial, trivial, trivial, by
+    simpa only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
+      ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] using hSep⟩
 
 theorem p384Mem3_unmatch {r0 r1 r2 : P384Region} {frame : Mem 32 → Prop} {dmem : Mem 32}
     (hM : ({ P384Mem.empty with r0 := r0, r1 := r1, r2 := r2 }).Matches frame dmem) :
     dmem =⋆ r0.asSep ⋆ (r1.asSep ⋆ (r2.asSep ⋆ frame)) := by
-  have hSep := hM.2.2.2.2.2.2
-  simp only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
-    ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] at hSep
-  exact hSep
+  simpa only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
+    ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] using hM.2.2.2.2.2.2
 
 theorem p384Mem4_matches {r0 r1 r2 r3 : P384Region} {frame : Mem 32 → Prop} {dmem : Mem 32}
     (hv0 : r0.Valid) (hv1 : r1.Valid) (hv2 : r2.Valid) (hv3 : r3.Valid)
     (hSep : dmem =⋆ r0.asSep ⋆ (r1.asSep ⋆ (r2.asSep ⋆ (r3.asSep ⋆ frame)))) :
-    ({ P384Mem.empty with r0 := r0, r1 := r1, r2 := r2, r3 := r3 }).Matches frame dmem := by
-  refine ⟨hv0, hv1, hv2, hv3, trivial, trivial, ?_⟩
-  simp only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
-    ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc]
-  exact hSep
+    ({ P384Mem.empty with r0 := r0, r1 := r1, r2 := r2, r3 := r3 }).Matches frame dmem :=
+  ⟨hv0, hv1, hv2, hv3, trivial, trivial, by
+    simpa only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
+      ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] using hSep⟩
 
 theorem p384Mem4_unmatch {r0 r1 r2 r3 : P384Region} {frame : Mem 32 → Prop} {dmem : Mem 32}
     (hM : ({ P384Mem.empty with r0 := r0, r1 := r1, r2 := r2, r3 := r3 }).Matches frame dmem) :
     dmem =⋆ r0.asSep ⋆ (r1.asSep ⋆ (r2.asSep ⋆ (r3.asSep ⋆ frame))) := by
-  have hSep := hM.2.2.2.2.2.2
-  simp only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
-    ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] at hSep
-  exact hSep
+  simpa only [P384Mem.asSep, P384Mem.roSep, P384Mem.empty, empty_asSep, Bool.false_eq_true,
+    ↓reduceIte, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] using hM.2.2.2.2.2.2
 
 /-! ## 6. Exact `.rodata` Factorization into Named P-384 Constants -/
 
@@ -411,8 +349,7 @@ private theorem rodata_slice_eq_fe12 (wOff : Nat) (addr : BitVec 32) (fe : Fe12)
       (fun i => p384RodataWord (wOff + i))).asSep = fe12Sep addr fe := by
   rw [hAddr]
   unfold fe12Sep
-  apply wordRegion_congr
-  intro i hi
+  refine wordRegion_congr (fun i hi => ?_)
   unfold p384RodataWord fe12Words
   simp only [hi, ↓reduceDIte]
   have hW := congrFun hFe ⟨i, hi⟩
@@ -451,54 +388,44 @@ theorem p384RodataSep_split_all :
         (P384Region.word (P384_RODATA_BASE + BitVec.ofNat 32 (4 * (off + k))) (len - k)
           (fun i => p384RodataWord ((off + k) + i))).asSep := by
     intro off len k hLen hW
-    rw [wordRegion_split _ len k _ hLen hW]
-    have hA : (P384_RODATA_BASE + BitVec.ofNat 32 (4 * off)) + BitVec.ofNat 32 (4 * k) =
-        P384_RODATA_BASE + BitVec.ofNat 32 (4 * (off + k)) := by
-      rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-      have h1 : 4 * off + 4 * k = 4 * (off + k) := by omega
-      rw [← Nat.add_mod, h1]
-    rw [hA]
-    congr 1
-    exact wordRegion_congr (fun i _ => by rw [Nat.add_assoc])
-  have h0 : P384_RODATA_BASE = P384_RODATA_BASE + BitVec.ofNat 32 (4 * 0) := by decide
-  have h187 : p384RodataSize / 4 = 187 := rfl
-  rw [h187, wordRegion_congr (ws2 := fun i => p384RodataWord (0 + i))
-    (fun i _ => congrArg p384RodataWord (Nat.zero_add i).symm)]
-  rw [h0]
-  rw [hStep 0 187 12 (by decide) (by decide)]
-  rw [hStep 12 175 19 (by decide) (by decide)]
-  rw [hStep 31 156 12 (by decide) (by decide)]
-  rw [hStep 43 144 12 (by decide) (by decide)]
-  rw [hStep 55 132 12 (by decide) (by decide)]
-  rw [hStep 67 120 12 (by decide) (by decide)]
-  rw [hStep 79 108 12 (by decide) (by decide)]
-  rw [hStep 91 96 12 (by decide) (by decide)]
-  rw [hStep 103 84 12 (by decide) (by decide)]
-  rw [hStep 115 72 12 (by decide) (by decide)]
-  rw [hStep 127 60 12 (by decide) (by decide)]
-  rw [hStep 139 48 12 (by decide) (by decide)]
-  rw [hStep 151 36 12 (by decide) (by decide)]
-  rw [hStep 163 24 12 (by decide) (by decide)]
-  have hEqs := p384_rodata_constants_exact
-  rcases hEqs with ⟨hN, hZ, hP, hR2P, hPP1, hRP, hOne, hR2N, hGx, hGy, hPM2, hNM2, hRN, hB⟩
-  rw [rodata_slice_eq_fe12 0 RO_N N_FE (by decide) (by decide) hN,
-      rodata_slice_eq_fe12 31 RO_ZERO ZERO_FE (by decide) (by decide) hZ,
-      rodata_slice_eq_fe12 43 RO_P P_FE (by decide) (by decide) hP,
-      rodata_slice_eq_fe12 55 RO_R2_MOD_P R2_MOD_P_FE (by decide) (by decide) hR2P,
-      rodata_slice_eq_fe12 67 RO_P_PLUS_1_DIV_4 P_PLUS_1_DIV_4_FE (by decide) (by decide) hPP1,
-      rodata_slice_eq_fe12 79 RO_R_MOD_P R_MOD_P_FE (by decide) (by decide) hRP,
-      rodata_slice_eq_fe12 91 RO_ONE ONE_FE (by decide) (by decide) hOne,
-      rodata_slice_eq_fe12 103 RO_R2_MOD_N R2_MOD_N_FE (by decide) (by decide) hR2N,
-      rodata_slice_eq_fe12 115 RO_GX_MONT GX_MONT_FE (by decide) (by decide) hGx,
-      rodata_slice_eq_fe12 127 RO_GY_MONT GY_MONT_FE (by decide) (by decide) hGy,
-      rodata_slice_eq_fe12 139 RO_P_MINUS_2 P_MINUS_2_FE (by decide) (by decide) hPM2,
-      rodata_slice_eq_fe12 151 RO_N_MINUS_2 N_MINUS_2_FE (by decide) (by decide) hNM2,
-      rodata_slice_eq_fe12 163 RO_R_MOD_N R_MOD_N_FE (by decide) (by decide) hRN,
-      rodata_slice_eq_fe12 175 RO_B_MONT B_MONT_FE (by decide) (by decide) hB]
+    rw [wordRegion_split _ len k _ hLen hW,
+      show (P384_RODATA_BASE + BitVec.ofNat 32 (4 * off)) + BitVec.ofNat 32 (4 * k) =
+        P384_RODATA_BASE + BitVec.ofNat 32 (4 * (off + k)) by
+        rw [BitVec.add_assoc]
+        congr 1
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+          ← Nat.add_mod, show 4 * off + 4 * k = 4 * (off + k) by omega]]
+    exact congrArg (_ ⋆ ·) (wordRegion_congr (fun _ _ => by rw [Nat.add_assoc]))
+  rcases p384_rodata_constants_exact with
+    ⟨hN, hZ, hP, hR2P, hPP1, hRP, hOne, hR2N, hGx, hGy, hPM2, hNM2, hRN, hB⟩
+  rw [show p384RodataSize / 4 = 187 from rfl,
+    wordRegion_congr (ws2 := fun i => p384RodataWord (0 + i))
+      (fun i _ => congrArg p384RodataWord (Nat.zero_add i).symm),
+    show P384_RODATA_BASE = P384_RODATA_BASE + BitVec.ofNat 32 (4 * 0) by decide,
+    hStep 0 187 12 (by decide) (by decide), hStep 12 175 19 (by decide) (by decide),
+    hStep 31 156 12 (by decide) (by decide), hStep 43 144 12 (by decide) (by decide),
+    hStep 55 132 12 (by decide) (by decide), hStep 67 120 12 (by decide) (by decide),
+    hStep 79 108 12 (by decide) (by decide), hStep 91 96 12 (by decide) (by decide),
+    hStep 103 84 12 (by decide) (by decide), hStep 115 72 12 (by decide) (by decide),
+    hStep 127 60 12 (by decide) (by decide), hStep 139 48 12 (by decide) (by decide),
+    hStep 151 36 12 (by decide) (by decide), hStep 163 24 12 (by decide) (by decide),
+    rodata_slice_eq_fe12 0 RO_N N_FE (by decide) (by decide) hN,
+    rodata_slice_eq_fe12 31 RO_ZERO ZERO_FE (by decide) (by decide) hZ,
+    rodata_slice_eq_fe12 43 RO_P P_FE (by decide) (by decide) hP,
+    rodata_slice_eq_fe12 55 RO_R2_MOD_P R2_MOD_P_FE (by decide) (by decide) hR2P,
+    rodata_slice_eq_fe12 67 RO_P_PLUS_1_DIV_4 P_PLUS_1_DIV_4_FE (by decide) (by decide) hPP1,
+    rodata_slice_eq_fe12 79 RO_R_MOD_P R_MOD_P_FE (by decide) (by decide) hRP,
+    rodata_slice_eq_fe12 91 RO_ONE ONE_FE (by decide) (by decide) hOne,
+    rodata_slice_eq_fe12 103 RO_R2_MOD_N R2_MOD_N_FE (by decide) (by decide) hR2N,
+    rodata_slice_eq_fe12 115 RO_GX_MONT GX_MONT_FE (by decide) (by decide) hGx,
+    rodata_slice_eq_fe12 127 RO_GY_MONT GY_MONT_FE (by decide) (by decide) hGy,
+    rodata_slice_eq_fe12 139 RO_P_MINUS_2 P_MINUS_2_FE (by decide) (by decide) hPM2,
+    rodata_slice_eq_fe12 151 RO_N_MINUS_2 N_MINUS_2_FE (by decide) (by decide) hNM2,
+    rodata_slice_eq_fe12 163 RO_R_MOD_N R_MOD_N_FE (by decide) (by decide) hRN,
+    rodata_slice_eq_fe12 175 RO_B_MONT B_MONT_FE (by decide) (by decide) hB]
   unfold roPanicSep
-  have h12 : BitVec.ofNat 32 (4 * 12) = 48#32 := by decide
-  rw [h12]
+  rw [show BitVec.ofNat 32 (4 * 12) = 48#32 by decide]
 
 /-! ## 7. Register, Stepper, Branch, & BitVec Arithmetic Helpers -/
 
@@ -597,14 +524,10 @@ theorem bv32_ofNat_add_one {i : Nat} :
 
 theorem bv32_ofNat_sub_one {k : Nat} (hk : k + 1 < 2 ^ 32) :
     BitVec.ofNat 32 (k + 1) + (-1#32 : BitVec 32) = BitVec.ofNat 32 k := by
+  let _ := hk
   apply BitVec.eq_of_toNat_eq
-  have hm1 : (-1#32 : BitVec 32).toNat = 2 ^ 32 - 1 := by decide
-  have hk0 : k < 2 ^ 32 := by omega
-  have h1 : (BitVec.ofNat 32 (k + 1)).toNat = k + 1 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
-  have h2 : (BitVec.ofNat 32 k).toNat = k := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk0]
-  rw [BitVec.toNat_add, h1, hm1, h2]
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    show (-1#32 : BitVec 32).toNat = 2 ^ 32 - 1 by decide]
   omega
 
 theorem bv32_ofNat_add_four {i : Nat} :
@@ -616,26 +539,22 @@ theorem bv32_ofNat_add_four {i : Nat} :
 
 theorem bv32_ofNat_sub_four {k : Nat} (hk : 4 * (k + 1) < 2 ^ 32) :
     BitVec.ofNat 32 (4 * (k + 1)) + (-4#32 : BitVec 32) = BitVec.ofNat 32 (4 * k) := by
+  let _ := hk
   apply BitVec.eq_of_toNat_eq
-  have hm4 : (-4#32 : BitVec 32).toNat = 2 ^ 32 - 4 := by decide
-  have hk0 : 4 * k < 2 ^ 32 := by omega
-  have h1 : (BitVec.ofNat 32 (4 * (k + 1))).toNat = 4 * (k + 1) := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
-  have h2 : (BitVec.ofNat 32 (4 * k)).toNat = 4 * k := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk0]
-  rw [BitVec.toNat_add, h1, hm4, h2]
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    show (-4#32 : BitVec 32).toNat = 2 ^ 32 - 4 by decide]
   omega
 
 theorem bv32_ofNat_eq_zero_iff {k : Nat} (hk : k < 2 ^ 32) :
     (BitVec.ofNat 32 k == 0#32) = (k == 0) := by
   by_cases h0 : k = 0
-  · subst h0; decide
-  · have hne : BitVec.ofNat 32 k ≠ 0#32 := by
-      intro he
+  · subst h0
+    decide
+  · rw [beq_false_of_ne (fun he => h0 (by
       have := congrArg BitVec.toNat he
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk] at this
-      exact h0 this
-    rw [beq_false_of_ne hne, beq_false_of_ne h0]
+      exact this)),
+      beq_false_of_ne h0]
 
 theorem bv32_ofNat_ne_zero_iff {k : Nat} (hk : k < 2 ^ 32) :
     (BitVec.ofNat 32 k != 0#32) = (k != 0) := by
@@ -644,25 +563,17 @@ theorem bv32_ofNat_ne_zero_iff {k : Nat} (hk : k < 2 ^ 32) :
 theorem bv32_neg_ofNat_add_one (k : Nat) (hk : k + 1 < 2 ^ 32) :
     (-BitVec.ofNat 32 (k + 1)) + 1#32 = -BitVec.ofNat 32 k := by
   apply BitVec.eq_of_toNat_eq
-  have hk0 : k < 2 ^ 32 := by omega
-  have h1 : (BitVec.ofNat 32 (k + 1)).toNat = k + 1 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
-  have h2 : (BitVec.ofNat 32 k).toNat = k := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk0]
-  rw [BitVec.toNat_add, BitVec.toNat_neg, BitVec.toNat_neg, h1, h2]
-  have hOne : (1#32 : BitVec 32).toNat = 1 := rfl
-  rw [hOne]
+  rw [BitVec.toNat_add, BitVec.toNat_neg, BitVec.toNat_neg, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+  change ((2 ^ 32 - (k + 1) % 2 ^ 32) % 2 ^ 32 + 1) % 2 ^ 32 = (2 ^ 32 - k % 2 ^ 32) % 2 ^ 32
   omega
 
 theorem bv32_neg_ofNat_ne_zero (k : Nat) (hk : k + 1 < 2 ^ 32) :
-    (-BitVec.ofNat 32 (k + 1) == 0#32) = false := by
-  have hne : -BitVec.ofNat 32 (k + 1) ≠ 0#32 := by
-    intro he
+    (-BitVec.ofNat 32 (k + 1) == 0#32) = false :=
+  beq_false_of_ne (fun he => by
     have := congrArg BitVec.toNat he
-    rw [BitVec.toNat_neg, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk] at this
-    change (2 ^ 32 - (k + 1)) % 2 ^ 32 = 0 at this
-    omega
-  exact beq_false_of_ne hne
+    rw [BitVec.toNat_neg, BitVec.toNat_ofNat] at this
+    change (2 ^ 32 - (k + 1) % 2 ^ 32) % 2 ^ 32 = 0 at this
+    omega)
 
 end
 

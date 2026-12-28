@@ -76,45 +76,38 @@ theorem fromMont_curveRhsMont (xm : Nat) :
     fromMont (curveRhsMont xm) = curveRhsFp (fromMont xm) := by
   unfold curveRhsMont curveRhsFp
   rw [fromMont_fpAdd, fromMont_fpSub, fromMont_montMul, fromMont_montSqr,
-    fromMont_fpAdd, fromMont_fpAdd, fromMont_toMont]
-  have hb : b384 % p384 = b384 := by decide
-  rw [hb]
+    fromMont_fpAdd, fromMont_fpAdd, fromMont_toMont, show b384 % p384 = b384 by decide]
 
 theorem curveRhsFp_int_cast (x : Nat) :
     ((curveRhsFp x : Nat) : Int) % (p384 : Int) =
       (((x : Int) * x * x - 3 * x + b384)) % (p384 : Int) := by
   unfold curveRhsFp
-  have h1 : ((fpMul (fpSqr x) x : Nat) : Int) % p384 = ((x : Int) * x * x) % p384 := by
-    rw [fpMul_int_cast]
-    exact mod_int_mul (fpSqr_int_cast x) rfl
-  have h2 : ((fpAdd (fpAdd x x) x : Nat) : Int) % p384 = (3 * (x : Int)) % p384 := by
-    rw [fpAdd_int_cast]
-    have h2a := mod_int_add (fpAdd_int_cast x x) (b := (x : Int)) (b' := (x : Int)) rfl
-    rw [h2a]
-    congr 1; omega
-  have h3 : ((fpSub (fpMul (fpSqr x) x) (fpAdd (fpAdd x x) x) : Nat) : Int) % p384 =
-      ((x : Int) * x * x - 3 * x) % p384 := by
-    rw [fpSub_int_cast]; exact mod_int_sub h1 h2
   rw [fpAdd_int_cast]
-  exact mod_int_add h3 rfl
+  refine mod_int_add ?_ rfl
+  rw [fpSub_int_cast]
+  refine mod_int_sub (by
+      rw [fpMul_int_cast]
+      exact mod_int_mul (fpSqr_int_cast x) rfl) ?_
+  rw [fpAdd_int_cast, mod_int_add (fpAdd_int_cast x x) (b := (x : Int)) (b' := (x : Int)) rfl]
+  congr 1
+  omega
 
 theorem curveRhsFp_eq_affRhs (x : Nat) :
     curveRhsFp x = fpAdd (fpAdd (fpMul (fpSqr x) x) (fpMul a384 x)) b384 := by
   apply fpEq_of_intMod (curveRhsFp_lt x) (fpAdd_lt _ _)
   rw [curveRhsFp_int_cast, fpAdd_int_cast]
+  refine (mod_int_add ?_ (b := (b384 : Int)) (b' := (b384 : Int)) rfl).symm
+  rw [fpAdd_int_cast]
   have h1 : ((fpMul (fpSqr x) x : Nat) : Int) % p384 = ((x : Int) * x * x) % p384 := by
-    rw [fpMul_int_cast]; exact mod_int_mul (fpSqr_int_cast x) rfl
+    rw [fpMul_int_cast]
+    exact mod_int_mul (fpSqr_int_cast x) rfl
   have h2 : ((fpMul a384 x : Nat) : Int) % p384 = (-(3 * (x : Int))) % p384 := by
     rw [fpMul_int_cast]
-    have ha : ((a384 : Nat) : Int) % p384 = (-3 : Int) % p384 := by decide
-    have hm := mod_int_mul ha (b := (x : Int)) (b' := (x : Int)) rfl
-    rw [hm]; congr 1
-  have h3 : ((fpAdd (fpMul (fpSqr x) x) (fpMul a384 x) : Nat) : Int) % p384 =
-      ((x : Int) * x * x - 3 * x) % p384 := by
-    rw [fpAdd_int_cast]
-    have ha := mod_int_add h1 h2
-    rw [ha]; congr 1
-  exact (mod_int_add h3 (b := (b384 : Int)) (b' := (b384 : Int)) rfl).symm
+    rw [mod_int_mul (show ((a384 : Nat) : Int) % p384 = (-3 : Int) % p384 by decide)
+      (b := (x : Int)) (b' := (x : Int)) rfl]
+    congr 1
+  rw [mod_int_add h1 h2]
+  congr 1
 
 theorem curveRhsFp_eq_onCurve {x y : Nat} (hx : x < p384) (hy : y < p384) :
     fpSqr y = curveRhsFp x ↔ (AffPt.pt x y).onCurve := by
@@ -215,26 +208,20 @@ private theorem montSqr_add_sub_eq_dbl_mul (y z : Nat) :
     apply fpEq_of_intMod (fpSub_lt _ _) (fpAdd_lt _ _)
     have hS1 : ((fpSqr (fpAdd a b) : Nat) : Int) % p384 =
         (((a : Int) + b) * ((a : Int) + b)) % p384 := by
-      rw [fpSqr_int_cast]; exact mod_int_mul (fpAdd_int_cast a b) (fpAdd_int_cast a b)
+      rw [fpSqr_int_cast]
+      exact mod_int_mul (fpAdd_int_cast a b) (fpAdd_int_cast a b)
     have hL1 : ((fpSub (fpSqr (fpAdd a b)) (fpSqr a) : Nat) : Int) % p384 =
         (((a : Int) + b) * ((a : Int) + b) - (a : Int) * a) % p384 := by
-      rw [fpSub_int_cast]; exact mod_int_sub hS1 (fpSqr_int_cast a)
-    have hL2 : ((fpSub (fpSub (fpSqr (fpAdd a b)) (fpSqr a)) (fpSqr b) : Nat) : Int) % p384 =
-        ((((a : Int) + b) * ((a : Int) + b) - (a : Int) * a) - (b : Int) * b) % p384 := by
-      rw [fpSub_int_cast]; exact mod_int_sub hL1 (fpSqr_int_cast b)
-    have hR1 : ((fpAdd (fpMul a b) (fpMul a b) : Nat) : Int) % p384 =
-        ((a : Int) * b + (a : Int) * b) % p384 := by
-      rw [fpAdd_int_cast]; exact mod_int_add (fpMul_int_cast a b) (fpMul_int_cast a b)
-    rw [hL2, hR1]
+      rw [fpSub_int_cast]
+      exact mod_int_sub hS1 (fpSqr_int_cast a)
+    rw [fpSub_int_cast, mod_int_sub hL1 (fpSqr_int_cast b),
+      fpAdd_int_cast, mod_int_add (fpMul_int_cast a b) (fpMul_int_cast a b)]
     congr 1
-    have : ((a : Int) + b) * ((a : Int) + b) =
-        (a : Int) * a + (b : Int) * b + ((a : Int) * b + (a : Int) * b) := by
-      rw [Int.add_mul, Int.mul_add, Int.mul_add, Int.mul_comm (b : Int) (a : Int)]; omega
+    rw [Int.add_mul, Int.mul_add, Int.mul_add, Int.mul_comm (b : Int) (a : Int)]
     omega
   have hTo := congrArg toMont hF
-  rw [toMont_fromMont, toMont_fromMont, Nat.mod_eq_of_lt (fpSub_lt _ _),
+  rwa [toMont_fromMont, toMont_fromMont, Nat.mod_eq_of_lt (fpSub_lt _ _),
     Nat.mod_eq_of_lt (fpAdd_lt _ _)] at hTo
-  exact hTo
 
 /-- `ptDoubleMont` agrees with `FiatCrypto.P384Ecc.CurveMath.jacDoubleMont` up to `∞`
 normalization (`Z = 0`). -/
@@ -244,15 +231,12 @@ theorem ptDoubleMont_equiv_jacDoubleMont (P : JacPt) :
   by_cases hInf : P.Z = 0 ∨ P.Y = 0
   · simp only [hInf, ↓reduceIte]
     left
-    refine ⟨by simp [JacPt.inf], ?_⟩
+    refine ⟨by simp [JacPt.inf], (fromMont_eq_zero_iff _).mp ?_⟩
     have hFrom : (jacDouble (jacFromMont P)).Z = 0 := by
       rcases hInf with hZ | hY
       · exact jacDouble_inf (by simp [jacFromMont, hZ, fromMont_zero])
       · exact jacDouble_two_torsion (by simp [jacFromMont, hY, fromMont_zero])
-    have hC := jacFromMont_double P
-    have hZ0 : fromMont (jacDoubleMont P).Z = 0 := by
-      simpa [jacFromMont] using (congrArg JacPt.Z hC).trans hFrom
-    exact (fromMont_eq_zero_iff _).mp hZ0
+    simpa [jacFromMont] using (congrArg JacPt.Z (jacFromMont_double P)).trans hFrom
   · simp only [hInf, ↓reduceIte]
     right
     unfold jacDoubleMont
@@ -265,59 +249,49 @@ theorem jacFromMont_ptDoubleMont (P : JacPt) :
     jacEqOrInf (jacFromMont (ptDoubleMont P)) (jacDouble (jacFromMont P)) := by
   rcases ptDoubleMont_equiv_jacDoubleMont P with ⟨hZ1, hZ2⟩ | hEq
   · left
-    have hC := jacFromMont_double P
-    refine ⟨?_, ?_⟩
-    · have : fromMont (ptDoubleMont P).Z = 0 := (fromMont_eq_zero_iff _).mpr hZ1
-      simp [jacFromMont, this]
-    · have h2 : fromMont (jacDoubleMont P).Z = 0 := (fromMont_eq_zero_iff _).mpr hZ2
-      have h3 : (jacDouble (jacFromMont P)).Z = 0 := by
-        have hz := congrArg JacPt.Z hC
-        simp only [jacFromMont, h2] at hz
-        exact hz.symm
-      simp [h3]
+    have h3 : (jacDouble (jacFromMont P)).Z = 0 := by
+      have hz := congrArg JacPt.Z (jacFromMont_double P)
+      simp only [jacFromMont, (fromMont_eq_zero_iff _).mpr hZ2] at hz
+      exact hz.symm
+    exact ⟨by simp [jacFromMont, (fromMont_eq_zero_iff _).mpr hZ1], by simp [h3]⟩
   · right
     rw [hEq, jacFromMont_double]
 
 private theorem fpSub_sub_eq_sub_add (a v : Nat) :
     fpSub (fpSub a v) v = fpSub a (fpAdd v v) := by
   apply fpEq_of_intMod (fpSub_lt _ _) (fpSub_lt _ _)
-  have hL : ((fpSub (fpSub a v) v : Nat) : Int) % p384 = (((a : Int) - v) - v) % p384 := by
-    rw [fpSub_int_cast]; exact mod_int_sub (fpSub_int_cast a v) rfl
-  have hR : ((fpSub a (fpAdd v v) : Nat) : Int) % p384 = ((a : Int) - ((v : Int) + v)) % p384 := by
-    rw [fpSub_int_cast]; exact mod_int_sub rfl (fpAdd_int_cast v v)
-  rw [hL, hR]
-  congr 1; omega
+  rw [fpSub_int_cast, mod_int_sub (fpSub_int_cast a v) rfl, fpSub_int_cast,
+    mod_int_sub rfl (fpAdd_int_cast v v)]
+  congr 1
+  omega
 
 /-- `ptAddMixedMont` commutes with `jacFromMont` into `jacAdd` (up to `∞`). -/
 theorem jacFromMont_ptAddMixedMont {P : JacPt} {Q : Nat × Nat}
     (hP : P.canonical) (hQ : Q.1 < p384 ∧ Q.2 < p384) :
     jacEqOrInf (jacFromMont (ptAddMixedMont P Q))
       (jacAdd (jacFromMont P) ⟨fromMont Q.1, fromMont Q.2, 1⟩) := by
-  have hQJac : jacFromMont ⟨Q.1, Q.2, p384RMod⟩ = ⟨fromMont Q.1, fromMont Q.2, 1⟩ := by
-    simp [jacFromMont, fromMont_RMod]
-  rw [← hQJac, ← jacFromMont_add]
+  rw [← show jacFromMont ⟨Q.1, Q.2, p384RMod⟩ = ⟨fromMont Q.1, fromMont Q.2, 1⟩ by
+      simp [jacFromMont, fromMont_RMod], ← jacFromMont_add]
   have hEqM : jacEqOrInf (ptAddMixedMont P Q) (jacAddMont P ⟨Q.1, Q.2, p384RMod⟩) := by
-    have hRModNe : p384RMod % p384 ≠ 0 := by decide
-    have hRModSqr : montSqr p384RMod = p384RMod := by decide
-    have hRModMul : montMul p384RMod p384RMod = p384RMod := by decide
     have hMulRMod : ∀ x < p384, montMul x p384RMod = x := fun x hx => by
       have h := fromMont_montMul x p384RMod
       rw [fromMont_RMod, fpMul, Nat.mul_one, Nat.mod_eq_of_lt (fromMont_lt x)] at h
       have hTo := congrArg toMont h
-      rw [toMont_fromMont, toMont_fromMont, Nat.mod_eq_of_lt (montMul_lt _ _),
+      rwa [toMont_fromMont, toMont_fromMont, Nat.mod_eq_of_lt (montMul_lt _ _),
         Nat.mod_eq_of_lt hx] at hTo
-      exact hTo
     have hCommZ : montMul P.Z (montSqr P.Z) = montMul (montSqr P.Z) P.Z := by
-      unfold montMul; rw [Nat.mul_comm P.Z (montSqr P.Z)]
+      unfold montMul
+      rw [Nat.mul_comm P.Z]
     unfold ptAddMixedMont jacAddMont jacAddCoreMont
     dsimp only
-    simp only [hRModNe, ↓reduceIte]
+    simp only [show p384RMod % p384 ≠ 0 by decide, ↓reduceIte]
     by_cases hPZ : P.Z = 0
     · simp only [hPZ, Nat.zero_mod, ↓reduceIte]
       right
       simp [Nat.mod_eq_of_lt hQ.1, Nat.mod_eq_of_lt hQ.2, Nat.mod_eq_of_lt p384RMod_lt]
-    · have hPZMod : P.Z % p384 ≠ 0 := by rw [Nat.mod_eq_of_lt hP.2.2]; exact hPZ
-      simp only [hPZ, hPZMod, ↓reduceIte, hRModSqr, hRModMul,
+    · simp only [hPZ, show P.Z % p384 ≠ 0 by rwa [Nat.mod_eq_of_lt hP.2.2], ↓reduceIte,
+        show montSqr p384RMod = p384RMod by decide,
+          show montMul p384RMod p384RMod = p384RMod by decide,
         hMulRMod P.X hP.1, hMulRMod P.Y hP.2.1, hMulRMod P.Z hP.2.2, hCommZ]
       by_cases hH : fpSub (montMul Q.1 (montSqr P.Z)) P.X = 0
       · simp only [hH, ↓reduceIte, true_and]
@@ -326,16 +300,14 @@ theorem jacFromMont_ptAddMixedMont {P : JacPt} {Q : Nat × Nat}
           exact ptDoubleMont_equiv_jacDoubleMont P
         · simp only [hR, ↓reduceIte]
           left
-          refine ⟨by simp [JacPt.inf], ?_⟩
-          simp [montMul]
+          exact ⟨by simp [JacPt.inf], by simp [montMul]⟩
       · simp only [hH, ↓reduceIte, false_and]
         right
         simp only [fpSub_sub_eq_sub_add]
   rcases hEqM with ⟨hZ1, hZ2⟩ | hEq
-  · left
-    exact ⟨by simp [jacFromMont, (fromMont_eq_zero_iff _).mpr hZ1],
+  · exact Or.inl ⟨by simp [jacFromMont, (fromMont_eq_zero_iff _).mpr hZ1],
       by simp [jacFromMont, (fromMont_eq_zero_iff _).mpr hZ2]⟩
-  · right; rw [hEq]
+  · exact Or.inr (by rw [hEq])
 
 /-- `jacToAffineMont` matches `jacToAffPair` via `toMont` when `P.Z ≠ 0`, and returns `none` iff
 `P.Z = 0`. -/
@@ -350,8 +322,7 @@ theorem jacToAffineMont_sound {P : JacPt} (hP : P.canonical) :
   · simp only [hZ, ↓reduceIte]
   · simp only [hZ, ↓reduceIte]
     refine ⟨hZ, montMul_lt _ _, montMul_lt _ _, ?_⟩
-    have hInv := montPowSpec_feInv hP.2.2
-    rw [hInv]
+    rw [montPowSpec_feInv hP.2.2]
     unfold jacToAffPair
     rw [fromMont_montMul, fromMont_montMul, fromMont_montMul, fromMont_montSqr,
       fromMont_toMont, Nat.mod_eq_of_lt (fpInv_lt _)]
@@ -396,7 +367,7 @@ theorem shamirLoopMont_canonical {G Q : Nat × Nat} {gq : Option (Nat × Nat)}
     (hG : G.1 < p384 ∧ G.2 < p384) (hQ : Q.1 < p384 ∧ Q.2 < p384)
     (hGQ : ∀ p, gq = some p → p.1 < p384 ∧ p.2 < p384)
     (u1 u2 : Nat) : ∀ k acc, acc.canonical → (shamirLoopMont G Q gq u1 u2 k acc).canonical
-  | 0, acc, hAcc => hAcc
+  | 0, _, hAcc => hAcc
   | k + 1, acc, _ => by
     apply shamirLoopMont_canonical hG hQ hGQ u1 u2 k
     split
@@ -423,7 +394,7 @@ def shamirVerifyMont (Q : Nat × Nat) (u1 u2 : Nat) : Option Nat :=
 theorem shamirLoopStd_onCurve {G Q gq : JacPt}
     (hG : G.onCurve) (hQ : Q.onCurve) (hGQ : gq.onCurve) (u1 u2 : Nat) :
     ∀ k acc, acc.onCurve → (shamirLoopStd G Q gq u1 u2 k acc).onCurve
-  | 0, acc, hAcc => hAcc
+  | 0, _, hAcc => hAcc
   | k + 1, acc, hAcc => by
     apply shamirLoopStd_onCurve hG hQ hGQ u1 u2 k
     have hD := jacDouble_onCurve hAcc
