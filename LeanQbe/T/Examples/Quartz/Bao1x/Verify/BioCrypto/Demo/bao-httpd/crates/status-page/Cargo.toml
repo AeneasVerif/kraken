@@ -1,0 +1,12 @@
+[package]
+name = "status-page"
+version = "0.1.0"
+edition = "2024"
+description = "Zero-alloc no_std minimal semantic HTML /status, /status.json, /status.txt, and 1 Hz snapshot cache for Baochip-1x"
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+bao1x-telemetry = { path = "../bao1x-telemetry" }
+
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+serde_json = "1"

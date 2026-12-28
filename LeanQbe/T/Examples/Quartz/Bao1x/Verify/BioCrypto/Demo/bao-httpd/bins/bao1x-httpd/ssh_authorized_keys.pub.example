@@ -1,0 +1,18 @@
+# Baochip-1x SSH authorized public keys template.
+#
+# Copy this file to `bins/bao1x-httpd/ssh_authorized_keys.pub` (strictly
+# excluded from `/src/` and `/src.tar.gz`), or set the environment variable
+# `BAO_SSH_AUTHORIZED_KEYS_FILE` to point at your own key file before building.
+#
+# Format: one OpenSSH public key per line:
+#   <algorithm> <base64-key-blob> [optional comment]
+#
+# Blank lines and `#` comment lines are ignored. Trailing comments, usernames,
+# and hostnames are stripped at compile time and never embedded in firmware.
+#
+# Supported algorithms:
+#   - `ssh-ed25519` (32-byte Ed25519 public key)
+#   - `ssh-mldsa44-ed25519` (reserved for Phase 2; currently counted and skipped)
+#
+# Example (generate with `ssh-keygen -t ed25519`):
+#   <ssh-ed25519> AAAAC3NzaC1lZDI1NTE5AAAAI<base64-encoded-32-byte-pubkey>
