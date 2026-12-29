@@ -68,11 +68,11 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
 open UnivAddDeclIndWpBase
-open UnivTcCicEnvWpBase (liveNameIn_to_upNameAt liveCtor_sep)
-open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkDecExtCoreSpec)
-open UnivTcDefEqDeltaWpBase (LiveLevelsIn liveLevelsIn_mono_on liveExprIn_liveObjAtH)
+open UnivTcCicEnvWpBase (liveNameIn_to_upNameAt)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv)
+open UnivTcDefEqDeltaWpBase (liveLevelsIn_mono_on liveExprIn_liveObjAtH)
 open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
-open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcAdd1 rcSupp)
+open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundChecks
 open UnivV2SimpleIndSoundCtors UnivV2SimpleIndSoundTop
@@ -578,6 +578,19 @@ private theorem v2Obs_checkCtors_loop {Frame : Type} {InBound : Nat → Prop} {b
       v2FvarInLctx H2 lctxN' (parFids[j]'hjf) ∧
       HeapReach H2 (rcSupp (bagAdd (v2BagOfOptPtr lh')
         (bagAdd (v2BagOfOptPtr ngPfx) Rrest))) (par'[j]'hjl))
+    (hParDom2 :
+      let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+      let vd0 : VInductDecl :=
+        { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+        , largeElim := hasLEB, isK := isKB }
+      ∃ parDomEs : List LkExpr, parDomEs.length = params.length ∧
+        ∀ k (hk : k < params.length) (hkf : k < parFids.length) (hkd : k < parDomEs.length),
+          v2ObsLctxFvarTy H2 lctxN' (parFids[k]'hkf) (parDomEs[k]'hkd) ∧
+          TrExprS (vd0.addIndTypes env)
+            (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps
+            ⟨((parFids.take k).zip (params.take k)).reverse.map (fun p => (some p.1, .vlam p.2))⟩
+            (parDomEs[k]'hkd) (params[k]'hk))
+    (hNdL2 : v2ObsLctxNoDup H2 lctxN')
     (hLctx2 : LiveLctxChainMemSafe H2 lctxN' lh') :
     let Rkeep := bagAdd (v2BagOfOptPtr lh') (bagAdd (v2BagOfOptPtr ngPfx) Rrest)
     let lkenvTmp := lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)
@@ -831,6 +844,31 @@ private theorem v2Obs_checkCtors_loop {Frame : Type} {InBound : Nat → Prop} {b
           have hTake' : lkIt.ctors.take (seen_n + 1#64).toNat =
               lkIt.ctors.take seen_n.toNat ++ [c0] := by
             rw [hSn1, List.take_succ_eq_append_getElem hSnLt, hc0Eq]
+          have hLhRk2 : lh' ≠ 1#64 → HeapReach H2 (rcSupp Rkeep) lh' := fun hne => by
+            cases hLctx2 with
+            | nil => exact absurd rfl hne
+            | cons _ hc _ _ =>
+              exact TwoZoneReach.root (by
+                simp only [Rkeep, rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hc.1]
+                simp only [bagSingle, ↓reduceIte]; omega)
+          have hParDomI :
+              let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+              let vd0 : VInductDecl :=
+                { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+                , largeElim := hasLEB, isK := isKB }
+              ∃ parDomEs : List LkExpr, parDomEs.length = params.length ∧
+                ∀ k (hk : k < params.length) (hkf : k < parFids.length) (hkd : k < parDomEs.length),
+                  v2ObsLctxFvarTy HI lctxN' (parFids[k]'hkf) (parDomEs[k]'hkd) ∧
+                  TrExprS (vd0.addIndTypes env)
+                    (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps
+                    ⟨((parFids.take k).zip (params.take k)).reverse.map
+                      (fun p => (some p.1, .vlam p.2))⟩
+                    (parDomEs[k]'hkd) (params[k]'hk) := by
+            obtain ⟨pds, hpdsL, hpd⟩ := hParDom2
+            exact ⟨pds, hpdsL, fun k hk hkf hkd =>
+              ⟨v2ObsLctxFvarTy_mono hLe2I hLctx2 hLhRk2 (hpd k hk hkf hkd).1, (hpd k hk hkf hkd).2⟩⟩
+          have hNdLI : v2ObsLctxNoDup HI lctxN' :=
+            v2ObsLctxNoDup_mono hLe2I hPreI.2.2.2.2.2.2.2.2.1.1.1 hLctx2 hLhRk2 hNdL2
           refine v2Obs_ctorOnFresh_walk hCal hParamAl hLctxEmpty hc0Mem hNd hst192 hnpLe hniLe
             hParLen hIdxLen hparL htaL' hseenL' (by omega) hFidsL hParNd
             (by simp only [List.length_cons] at hNgB; omega)
@@ -856,7 +894,7 @@ private theorem v2Obs_checkCtors_loop {Frame : Type} {InBound : Nat → Prop} {b
               have hne := v2_pos_liveName_ne_zero hPfx2
               simp only [rcSupp, bagAdd, v2BagOfOptPtr]; rw [ite_eq_right hne]
               simp only [bagSingle, ↓reduceIte]; omega)) hPfx2)
-            hT0L hT0R hParI hcCons hCsR hPreI hAlI
+            hT0L hT0R hParI hParDomI hNdLI hcCons hCsR hPreI hAlI
             (fun rcE teE HE extE tdE mE hrcE hLeIE hPreE =>
               v2Obs_checkCtors_end_step (rcX := rcE) hCal hIndNm2 hIndNmR2 htaL'
                 (by simp [hseenL'])
@@ -907,37 +945,26 @@ private theorem v2Obs_checkCtors_loop {Frame : Type} {InBound : Nat → Prop} {b
                 rw [List.mem_singleton.mp hy] at hxy; subst hxy
                 obtain ⟨j, hj, hjeq⟩ := List.mem_iff_getElem.mp hx
                 exact hNotDup j (Nat.zero_le _) hj hjeq
-              · intro c hc
-                rcases List.mem_append.mp hc with hc1 | hc2
+              · intro c hc; rcases List.mem_append.mp hc with hc1 | hc2
                 · exact hPrevFr c hc1
                 · rw [List.mem_singleton.mp hc2]; exact ⟨hc0Fresh, hc0NeInd, hc0NeRec⟩
-              · intro k hk hkl
-                rw [hSn1] at hk
+              · intro k hk hkl; rw [hSn1] at hk
                 by_cases hks : k = seen_n.toNat
-                · subst hks
-                  rw [List.getElem_set_self, hc0Eq]
+                · subst hks; rw [List.getElem_set_self, hc0Eq]
                   exact ⟨liveNameIn_mono_on hLeI' (heapClosed_reach HI _) hCnmR hCnmL,
                     heapReach_mono_leOn_sub (heapClosed_reach HI _) hLeI'
                       (fun _ hq => TwoZoneReach.root hq) cnmP hCnmR⟩
                 · rw [List.getElem_set_ne (Ne.symm hks)]
-                  have hkLt : k < seen_n.toNat := by omega
-                  exact ⟨liveNameIn_mono_on hLeI' (heapClosed_reach HI _)
-                      (hSeenLiveI k hkLt (by simp at hkl; omega)).2
-                      (hSeenLiveI k hkLt (by simp at hkl; omega)).1,
+                  have hSL := hSeenLiveI k (by omega) (by simp at hkl; omega)
+                  exact ⟨liveNameIn_mono_on hLeI' (heapClosed_reach HI _) hSL.2 hSL.1,
                     heapReach_mono_leOn_sub (heapClosed_reach HI _) hLeI'
-                      (fun _ hq =>
-                        TwoZoneReach.root hq) _ (hSeenLiveI k hkLt (by simp at hkl; omega)).2⟩
-              · intro ci h1 h2
-                rw [hSn1] at h1
+                      (fun _ hq => TwoZoneReach.root hq) _ hSL.2⟩
+              · intro ci h1 h2; rw [hSn1] at h1
                 by_cases hcis : ci = seen_n.toNat
                 · subst hcis
-                  have hApp : (vAcc ++ [vC])[seen_n.toNat]'h2 = vC := by
-                    rw [List.getElem_append_right (by omega)]; simp [hvAccL]
-                  rw [hApp, hc0Eq]; exact hChk
-                · have hciLt : ci < seen_n.toNat := by omega
-                  have hApp : (vAcc ++ [vC])[ci]'h2 = vAcc[ci]'(by omega) :=
-                    List.getElem_append_left (by omega)
-                  rw [hApp]; exact hPrevChk ci hciLt (by omega))
+                  rw [List.getElem_append_right (by omega)]; simpa [hvAccL, hc0Eq] using hChk
+                · rw [List.getElem_append_left (by omega)]
+                  exact hPrevChk ci (by omega) (by omega))
             hTlL' hTlR' hPre'
     · rw [ite_eq_right (fun h => hrc0 h.2)]
       exact v2Obs_checkCtors_end_step hCal hIndNm2 hIndNmR2 htaL' hseenL' hLe2I hPreI
@@ -1209,6 +1236,57 @@ private theorem v2Obs_checkCtors_mkPre8 {st rt pool envRaw stRaw lh' ln' nparams
   exact ⟨hPre6.1, hPre6.2.1, hPre6.2.2.1, hEnv8, hTc8, hAr8, hPre6.2.2.2.2.2.2.1, hLctx8, hInv8,
     hSp8, fun q c hq mx hmx => v2ExtFramed_of_split (H := H8) (rt := rt) (pool := pool)
       hSp8 q c hq mx (by unfold v2IndTcSliceMem at hmx; fperm hmx), hm8Tc⟩
+
+private theorem v2Obs_checkCtors_parDom {env : Spec.VEnv} {lkenv : LkEnv}
+    {lps : List LkName} {lkIt : LkInductiveType} {params indices : List VExpr}
+    {resLvl : VLevel} {isKB hasLEB : Bool} {nparams : BitVec 64}
+    {par' lctxN' : List (BitVec 64)} {H2 : LkHeapMap} {parFids : List LkName}
+    (hFresh : EnvFreshAligned lkenv env) (hIndAbs : lkenv.find? lkIt.name = none)
+    (hWf : LkHeapWf H2) (hParLen : nparams.toNat = params.length)
+    (hnpLe : nparams.toNat ≤ 16) (hparL : par'.length = 16)
+    (hFidsL : parFids.length = nparams.toNat)
+    (hParFv2 : ∀ j (_hj : j < nparams.toNat) (hjl : j < par'.length) (hjf : j < parFids.length),
+      LiveExprIn H2 (par'[j]'hjl) (.fvar (parFids[j]'hjf)) ∧
+      v2FvarInLctx H2 lctxN' (parFids[j]'hjf))
+    (hParOk2 : V2IndObsParLctxOk env lkenv lps params H2 lctxN' par') :
+    let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+    let vd0 : VInductDecl :=
+      { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+      , largeElim := hasLEB, isK := isKB }
+    ∃ parDomEs : List LkExpr, parDomEs.length = params.length ∧
+      ∀ k (hk : k < params.length) (hkf : k < parFids.length) (hkd : k < parDomEs.length),
+        v2ObsLctxFvarTy H2 lctxN' (parFids[k]'hkf) (parDomEs[k]'hkd) ∧
+        TrExprS (vd0.addIndTypes env)
+          (lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)) lps
+          ⟨((parFids.take k).zip (params.take k)).reverse.map (fun p => (some p.1, .vlam p.2))⟩
+          (parDomEs[k]'hkd) (params[k]'hk) := by
+  dsimp only
+  let lkenvTmp := lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)
+  obtain ⟨pf2, pds, hpf2L, hpdsL, _, hEach2⟩ := hParOk2
+  have hPfEq : pf2 = parFids := by
+    apply List.ext_getElem (by omega)
+    intro k hk1 hk2
+    have h1 := (hEach2 k (by omega) (by omega) hk1 (by omega)).1
+    have h2 := (hParFv2 k (by omega) (by omega) hk2).1
+    exact LkExpr.fvar.inj (lkExpr_realizes_det (lkHeapWf_twoZoneWf hWf) h1 h2)
+  subst hPfEq
+  let vd0' : VInductDecl :=
+    { uvars := lps.length, params := params,
+      types := [⟨lkNameToVName lkIt.name, indices, []⟩], level := resLvl,
+      largeElim := hasLEB, isK := isKB }
+  have hEnvLe : env.LE (vd0'.addIndTypes env) := by
+    refine ⟨fun nm c hc => ?_, fun _ h => h⟩
+    have hFrV : env.constants (lkNameToVName lkIt.name) = none := by
+      simpa [vNameToLkName_lkNameToVName] using hFresh lkIt.name hIndAbs
+    have hNe : nm ≠ lkNameToVName lkIt.name := fun h => by rw [h, hFrV] at hc; cases hc
+    simpa [VInductDecl.addIndTypes, VEnv.addConstRaw, vd0', hNe] using hc
+  have hLkSub : ∀ nm ci, lkenv.find? nm = some ci → lkenvTmp.find? nm = some ci := by
+    intro nm ci hfind
+    have hNe : nm ≠ lkIt.name := fun h => by rw [h, hIndAbs] at hfind; cases hfind
+    rwa [v2Obs_lkenv_setConst_ne hNe]
+  exact ⟨pds, hpdsL, fun k hk hkf hkd =>
+    let ⟨_, hTy, hTr⟩ := hEach2 k hk (by omega) hkf hkd
+    ⟨hTy, trExprS_mono_env hEnvLe hLkSub hTr⟩⟩
 
 public section
 
@@ -1547,6 +1625,9 @@ theorem v2Obs_checkCtors_walk {Frame : Type} {InBound : Nat → Prop} {budSub : 
               unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem v2CcExtraMem at hm; fperm hm,
             ⟨lkIt.ctors.length, ?_⟩⟩
           have hParNd := v2Obs_parFids_nodup hFidsL hParLu2
+          have hParDom2 := v2Obs_checkCtors_parDom (indices := indices) (resLvl := resLvl)
+            (isKB := isKB) (hasLEB := hasLEB) hFresh hIndAbs hPreCc.2.2.2.2.2.2.2.2.1.1.1
+            hParLen hnpLe hparL hFidsL hParFv2 hParOk2
           have hLoopRes := v2Obs_checkCtors_loop (ngBase := ngIdx') hFresh hCal hParamAl
             hLctxEmpty hNd hIndAbs hRecAbs hst192 hnpLe hniLe hncLe hParLen hniEq hparL hFidsL
             hParNd hImpIff hPrjIff
@@ -1554,7 +1635,7 @@ theorem v2Obs_checkCtors_walk {Frame : Type} {InBound : Nat → Prop} {budSub : 
             hIc2 hIcRk hRl2 hRlRk hRn2 hRnRk hPfx2
             (fun j hj hjl hjf => ⟨(hParFv2 j hj hjl hjf).1, (hParFv2 j hj hjl hjf).2,
               hParRk j hj hjl⟩)
-            hPreCc.2.2.2.2.2.2.2.1
+            hParDom2 hNdL2 hPreCc.2.2.2.2.2.2.2.1
             lkIt.ctors ctors 0#64 ngIdx' 0#32 tmpErr' ta seen0 H8 ext7 td1 [] m8
             (by simp) rfl rfl htaL hseen0L hLe28_k
             (fun _ => ⟨Nat.le_refl _, by omega, hAl8, List.nodup_nil, (fun _ h => nomatch h),

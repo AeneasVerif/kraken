@@ -84,19 +84,14 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
 open UnivAddDeclIndWpBase
-open UnivAlgLevelWpCanonLoop (lkLevelIsGeqTwoZoneSpec)
-open UnivTcCicRuntimeWpCore (LkHeapTcWf)
-open UnivTcCicEnvWpBase (liveNameIn_to_upNameAt liveCtor_sep)
+open UnivTcCicEnvWpBase (VLCtx.FVarsNodup)
 open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkDecExtCoreSpec)
 open UnivTcCicUnifiedWpExprEq (lkExprEqvHeapSpec)
-open UnivTcDefEqDeltaWpBase (LiveLevelsIn LiveFootprint BorrowStepH FreshOwnedH
-  liveFootprint_reach liveFootprint_mono_on liveExprIn_liveObjAtH)
-open UnivTcDefEqStructWpBase (vLCtxFreshFVar trExprS_open_fvar lc_of_open_fvar)
-open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
-open UnivTcFullCicBase (TcCastMeta TcInferPreCastB TcInferPostCastB TrExprCohSub denVOfHC
-  denVOfHC_mono_on lkExprLC LkExprLevelsBound lkExprLC_of_live_data_zero)
-open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcAdd1 rcSupp)
-open UnivTcWhnfDeepWpInstBase (LkHeapMpzBoundWf)
+open UnivTcDefEqDeltaWpBase (LiveLevelsIn)
+open UnivTcDefEqStructWpBase (vLCtxFreshFVar)
+open UnivTcTotalTermBase (LiveLctxChainMemSafe)
+open UnivTcFullCicBase (TcCastMeta TcInferPreCastB TrExprCohSub lkExprLC LkExprLevelsBound)
+open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundHelpers UnivV2SimpleIndSoundChecks
 open UnivV2SimpleIndSoundCtors UnivV2SimpleIndSoundTop
 open UnivV2SimpleIndExtractTop
@@ -321,6 +316,162 @@ constructor `TrExprS` translations! -/
     V2IndObsEnvTableAligned m3 envData3 lkenv ∧
     V2IndObsHookGuard env lkenv lps nparams.toNat lkIt
 
+/-- Stage-3 Stage-1-compatible callee bundle (`31` slots aligned with `V2IndObsStage1Callees`,
+strengthening slot `30` (`lk_v2_ind_mk_local_for`) with `TrExprS env lkenv lps Δ domE A` and
+replacing slot `31` with direct Stage-3 TC wrapper specs `tc_check`/`tc_infer`/`tc_ensure_sort`
+guarded by `V2IndObsEnvTableAligned`, eliminating `stRawInd` pinning & `lp = 0` obstructions!). -/
+@[expose] def V2IndObsStage3S1Callees (InBound : Nat → Prop) (budSub : VBudget)
+    (env : Spec.VEnv) (oc : VName → Nat → Nat → Nat → Nat → Nat → Prop) (lkenv : LkEnv)
+    (rt pool : BitVec 64) (lps : List LkName) (okInd : List Nat → Prop)
+    (okV : List LkName → Prop)
+    (lctxOk : LkHeapMap → List (BitVec 64) → BitVec 64 → VLCtx → Prop)
+    (Γc : Env) : Prop :=
+  v2ObsEnvPostMono Γc ∧ v2ObsEnvAll Γc ∧
+  ((∃ us0, us0.length = lps.length ∧ okInd us0) ∧ okV lps ∧
+    ∀ us, us.length = lps.length → okInd us → TcCastMeta InBound budSub env oc lkenv ∧ True) ∧
+  Γc.Has "lk_v2_ind_check_type" (v2IndCheckTypeSpec Γc) ∧
+  Γc.Has "lk_v2_ind_check_type" (lkV2IndCheckTypeSpec rt pool) ∧
+  Γc.Has "lk_env_contains" lkSfEnvContainsLocalSpec ∧
+  Γc.Has "lk_mk_rec_name" v2MkRecNameSpec ∧
+  (∀ (m : Mem 64) (H : LkHeapMap) (ext : AllocMap) (R : Bag) (indName : BitVec 64)
+      (indNm : LkName) (F : Mem 64 → Prop),
+    v2HeapInv H R → LkExtFramed ext F →
+    LiveNameIn H indName indNm → HeapReach H (rcSupp R) indName →
+    (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ F) m →
+    v2Call1 Γc "lk_mk_rec_name" [i64, i64] i64 (rt, indName, ())
+      (fun rnm m' => rnm ≠ 0#64 → ∃ H', H ⊆_heap H' ∧ v2HeapInv H' (rcAdd1 R rnm) ∧
+        LiveNameIn H' rnm (LkName.str indNm "rec".toUTF8.toList) ∧
+        (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆ F) m') m) ∧
+  Γc.Has "lk_expr_check_structural" v2ExprCheckStructSpec ∧
+  Γc.Has "lk_expr_has_loose_bvars" lkExprHasLooseBVarsSpec ∧
+  Γc.Has "lk_v2_ind_check_no_mvar_fvar" lkV2IndCheckNoMvarFvarSpec ∧
+  True ∧
+  True ∧
+  Γc.Has "lk_v2_ind_tc_whnf" (v2IndTcWhnfSpec Γc) ∧
+  Γc.Has "lk_v2_ind_tc_whnf" (lkV2IndTcWhnfSpec rt pool) ∧
+  True ∧
+  True ∧
+  Γc.Has "lk_level_lparams_to_levels" v2LparamsToLevelsSpec ∧
+  Γc.Has "lk_obj_tag" lkObjTagSpec ∧
+  Γc.Has "lk_ctor_get" lkCtorGetSpec ∧
+  (Γc.Has "lk_v2_ind_mk_local_for" lkV2IndMkLocalForSpec ∧
+   Γc.Has "lk_v2_ind_mk_local_for" v2ObsMkLocalForValSpec ∧
+   Γc.Has "lk_v2_ind_tc_whnf" (v2ObsWhnfEasySpec rt pool) ∧
+   True) ∧
+  Γc.Has "lk_expr_instantiate1" v2ExprInst1Spec ∧
+  Γc.Has "lk_inc" lkIncSpec ∧
+  Γc.Has "lk_dec" lkDecExtCoreSpec ∧
+  Γc.Has "lk_level_is_never_zero" lkLevelIsNeverZeroSpec ∧
+  Γc.Has "lk_expr_mk_const" v2ExprMkConstSpec ∧
+  (∀ us, us.length = lps.length → okInd us →
+    ∀ Δ e, TrExprCohSub InBound budSub env oc lkenv lps (fun i => us.getD i 0) Δ e) ∧
+  (∀ H, lctxOk H [] 1#64 .empty) ∧
+  (∀ {S H H' lctxN lh Δ}, LkHeapLeOn S H H' → HeapClosed H S → S lh →
+    lctxOk H lctxN lh Δ → lctxOk H' lctxN lh Δ) ∧
+  (∀ {st piExpr lh ln ngPfx ngIdx H ext R lctxN pfxNm un domE bdE bi Δ A F m},
+    st + 168#64 ≠ 0#64 → st + 192#64 ≠ 0#64 → ngIdx.toNat ≤ 0xFFFFFFFF →
+    LiveLctxChainMemSafe H lctxN lh → lctxOk H lctxN lh Δ →
+    LiveNameIn H ngPfx pfxNm → LiveExprIn H piExpr (.forallE un domE bdE bi) →
+    TrExprS env lkenv lps Δ domE A →
+    (∀ us, us.length = lps.length → okInd us →
+      ∃ u, InBound (u.eval (fun i => us.getD i 0)) ∧
+        HasTypeCastB InBound budSub env oc lps.length (fun i => us.getD i 0) Δ.toVCtx A (.sort u)) →
+    HeapReach H (rcSupp R) piExpr →
+    v2HeapInv H (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) R)) →
+    LkExtFramed ext (cell64 st rt ⋆ sfLocalCtxMem (st + 168#64) lh ln pool ⋆
+      sfNameGenMem (st + 192#64) ngPfx ngIdx ⋆ F) →
+    (LkTwoZoneExtInv rt H LkPersistMap.empty ext ⋆ cell64 st rt ⋆
+     sfLocalCtxMem (st + 168#64) lh ln pool ⋆ sfNameGenMem (st + 192#64) ngPfx ngIdx ⋆ F) m →
+    v2Call1 Γc "lk_v2_ind_mk_local_for" [i64, i64] i64 (st, piExpr, ())
+      (fun fv m' => fv ≠ 0#64 →
+        ∀ H' lh' lctxN' fid, LiveExprIn H' fv (.fvar fid) →
+          LiveLctxChainMemSafe H' lctxN' lh' → LkLiveHeapInv rt H' m' →
+          (∃ R', (LkTwoZoneExtInv rt H' LkPersistMap.empty ext ⋆
+            cell64 (st + 168#64) lh' ⋆ R') m') →
+          vLCtxFreshFVar Δ fid ∧ lctxOk H' lctxN' lh' (Δ.pushLam (some fid) A)) m) ∧
+  -- Direct Stage-3 compiled TC wrapper soundness (`tc_check`, `tc_infer`, `tc_ensure_sort`):
+  ((∀ {st envRaw stRaw lh ln origTy lparams : BitVec 64} {tmpErr : BitVec 32}
+      {H : LkHeapMap} {ext : AllocMap} {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
+      {lctxN : List (BitVec 64)} {rest : Bag} {origTyE : LkExpr} {F : Mem 64 → Prop} {m : Mem 64},
+    v2IndTcPre st rt pool envRaw stRaw lh ln tmpErr H ext envData td lctxN rest F m →
+    V2IndObsEnvTableAligned m envData lkenv →
+    lctxOk H lctxN lh .empty →
+    LiveExprIn H origTy origTyE → lkExprLC origTyE →
+    HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) origTy →
+    LiveLpsIn H lparams lps →
+    HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) lparams →
+    (∀ us, us.length = lps.length → okInd us →
+      LkExprLevelsBound InBound budSub env lps (fun i => us.getD i 0) origTyE) →
+    v2Call1 Γc "lk_v2_ind_tc_check" [i64, i64, i64] i64 (st, origTy, lparams, ())
+      (fun chk m' =>
+        ∃ tmpErr' H' ext' td',
+          v2IndTcPost st rt pool envRaw stRaw lh ln chk tmpErr' H H' ext ext' envData td'
+            lctxN rest F m' ∧
+          (chk = 0#64 → tmpErr' ≠ 0#32) ∧
+          (chk ≠ 0#64 → tmpErr' = 0#32 ∧ (∃ rE, LiveExprIn H' chk rE) ∧
+            ∃ origTyV : VExpr,
+              TrExprS env lkenv lps .empty origTyE origTyV ∧
+              ∀ us, us.length = lps.length → okInd us →
+                let v := fun i => us.getD i 0
+                ∃ ty0, HasTypeCastB InBound budSub env oc lps.length v [] origTyV ty0)) m) ∧
+   (∀ {st envRaw stRaw lh ln e : BitVec 64} {tmpErr : BitVec 32}
+      {H : LkHeapMap} {ext : AllocMap} {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
+      {lctxN : List (BitVec 64)} {rest : Bag} {Δ : VLCtx} {eE : LkExpr} {eV : VExpr}
+      {F : Mem 64 → Prop} {m : Mem 64},
+    v2IndTcPre st rt pool envRaw stRaw lh ln tmpErr H ext envData td lctxN rest F m →
+    V2IndObsEnvTableAligned m envData lkenv →
+    lctxOk H lctxN lh Δ →
+    LiveExprIn H e eE →
+    HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) e →
+    lkExprLC eE → TrExprS env lkenv lps Δ eE eV →
+    (∀ us, us.length = lps.length → okInd us →
+      LkExprLevelsBound InBound budSub env lps (fun i => us.getD i 0) eE) →
+    (∀ us, us.length = lps.length → okInd us →
+      TcInferPreCastB InBound budSub env oc lkenv lps (fun i => us.getD i 0) Δ true eE) →
+    v2Call1 Γc "lk_v2_ind_tc_infer" [i64, i64] i64 (st, e, ())
+      (fun r m' =>
+        ∃ tmpErr' H' ext' td',
+          v2IndTcPost st rt pool envRaw stRaw lh ln r tmpErr' H H' ext ext' envData td'
+            lctxN rest F m' ∧
+          (r = 0#64 → tmpErr' ≠ 0#32) ∧
+          (r ≠ 0#64 → tmpErr' = 0#32 ∧
+            ∃ (rE : LkExpr) (rV : VExpr),
+              LiveExprIn H' r rE ∧ lkExprLC rE ∧ TrExprS env lkenv lps Δ rE rV ∧
+              ∀ us, us.length = lps.length → okInd us →
+                let v := fun i => us.getD i 0
+                HasTypeCastB InBound budSub env oc lps.length v Δ.toVCtx eV rV ∧
+                ∃ u, InBound (u.eval v) ∧
+                  HasTypeCastB InBound budSub env oc lps.length v Δ.toVCtx rV (.sort u))) m) ∧
+   (∀ {st envRaw stRaw lh ln dty : BitVec 64} {tmpErr : BitVec 32}
+      {H : LkHeapMap} {ext : AllocMap} {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
+      {lctxN : List (BitVec 64)} {rest : Bag} {Δ : VLCtx} {dtyE : LkExpr} {xV dtyV : VExpr}
+      {F : Mem 64 → Prop} {m : Mem 64},
+    v2IndTcPre st rt pool envRaw stRaw lh ln tmpErr H ext envData td lctxN rest F m →
+    V2IndObsEnvTableAligned m envData lkenv →
+    lctxOk H lctxN lh Δ →
+    LiveExprIn H dty dtyE →
+    HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) dty →
+    lkExprLC dtyE → TrExprS env lkenv lps Δ dtyE dtyV →
+    (∀ us, us.length = lps.length → okInd us →
+      let v := fun i => us.getD i 0
+      HasTypeCastB InBound budSub env oc lps.length v Δ.toVCtx xV dtyV ∧
+      ∃ w, InBound (w.eval v) ∧
+        HasTypeCastB InBound budSub env oc lps.length v Δ.toVCtx dtyV (.sort w)) →
+    v2Call1 Γc "lk_v2_ind_tc_ensure_sort" [i64, i64] i64 (st, dty, ())
+      (fun se m' =>
+        ∃ tmpErr' H' ext' td',
+          v2IndTcPost st rt pool envRaw stRaw lh ln se tmpErr' H H' ext ext' envData td'
+            lctxN rest F m' ∧
+          (se = 0#64 → tmpErr' ≠ 0#32) ∧
+          (se ≠ 0#64 → tmpErr' = 0#32 ∧
+            ∃ (uE : LkLevel) (uF : VLevel),
+              LiveExprIn H' se (.sort uE) ∧ lkLevelToVLevel lps uE = some uF ∧
+              uF.WF lps.length ∧
+              ∀ us, us.length = lps.length → okInd us →
+                let v := fun i => us.getD i 0
+                InBound (uF.eval v) ∧
+                HasTypeCastB InBound budSub env oc lps.length v Δ.toVCtx xV (.sort uF))) m))
+
 /-- Pure-`Prop` callee & TC-bridge bundle for Stage 3 (`lk_v2_ind_check_ctors`, ZERO `hSpecTriv`!).
 -/
 @[expose] def V2IndObsStage3Callees {Frame : Type} (InBound : Nat → Prop) (budSub : VBudget)
@@ -328,7 +479,7 @@ constructor `TrExprS` translations! -/
     (rt pool : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType)
     (params indices : List VExpr) (resLvl : VLevel) (okInd : List Nat → Prop)
     (okV : List LkName → Prop) (isKB hasLEB : Bool)
-    (invHInd : (Nat → Nat) → BitVec 64 → LkHeapMap → Frame → VLCtx → List LkName → Nat →
+    (_invHInd : (Nat → Nat) → BitVec 64 → LkHeapMap → Frame → VLCtx → List LkName → Nat →
       Mem 64 → Prop)
     (lctxOkInd : LkHeapMap → List (BitVec 64) → BitVec 64 → VLCtx → Prop)
     (Γc : Env) : Prop :=
@@ -340,13 +491,40 @@ constructor `TrExprS` translations! -/
   let budInd := addIndTypesBudget budSub vd0 okInd
   let lkenvTmp := lkenv.setConst (.axInfo ⟨⟨lkIt.name, lps, lkIt.type⟩, false⟩)
   V2IndObsPosHelperCallees Γc ∧
-  V2IndObsStage1Callees InBound budInd envInd oc lkenvTmp rt pool lps okInd okV invHInd lctxOkInd
+  V2IndObsStage3S1Callees InBound budInd envInd oc lkenvTmp rt pool lps okInd okV lctxOkInd
     Γc ∧
   Γc.Has "lk_v2_ind_check_ctors" (v2IndCheckCtorsSpec Γc) ∧
   Γc.Has "lk_v2_ind_check_ctors" (lkV2IndCheckCtorsSpec rt pool) ∧
-  Γc.Has "lk_v2_ind_tc_infer" (v2IndTcInferSpec Γc) ∧
-  Γc.Has "lk_v2_ind_tc_infer" (lkV2IndTcInferSpec rt pool) ∧
-  Γc.Has "lk_v2_ind_tc_is_def_eq" (lkV2IndTcIsDefEqSpec rt pool) ∧
+  True ∧
+  True ∧
+  (∀ {st envRaw stRaw lh ln a b : BitVec 64} {tmpErr : BitVec 32}
+      {H : LkHeapMap} {ext : AllocMap} {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
+      {lctxN : List (BitVec 64)} {rest : Bag} {Δ Δsub : VLCtx}
+      {extL : List (Option LkName × VLocalDecl)} {aE bE : LkExpr} {aV bV : VExpr}
+      {F : Mem 64 → Prop} {m : Mem 64},
+    v2IndTcPre st rt pool envRaw stRaw lh ln tmpErr H ext envData td lctxN rest F m →
+    V2IndObsEnvTableAligned m envData lkenvTmp →
+    lctxOkInd H lctxN lh Δ →
+    Δ.entries = extL ++ Δsub.entries →
+    VLCtx.FVarsNodup Δ.entries →
+    (∀ entry ∈ extL, ∃ f A, entry = (some f, .vlam A)) →
+    LiveExprIn H a aE →
+    HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) a →
+    lkExprLC aE → TrExprS envInd lkenvTmp lps Δsub aE aV →
+    LiveExprIn H b bE →
+    HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) b →
+    TrExprS envInd lkenvTmp lps Δsub bE bV →
+    (∀ us, us.length = lps.length → okInd us →
+      let v := fun i => us.getD i 0
+      LkExprLevelsBound InBound budInd envInd lps v aE ∧
+      ∃ u1 u2, InBound (u1.eval v) ∧ InBound (u2.eval v) ∧
+        HasTypeCastB InBound budInd envInd oc lps.length v Δsub.toVCtx aV (.sort u1) ∧
+        HasTypeCastB InBound budInd envInd oc lps.length v Δsub.toVCtx bV (.sort u2)) →
+    v2Call1 Γc "lk_v2_ind_tc_is_def_eq" [i64, i64, i64] i32 (st, a, b, ())
+      (fun deq m' =>
+        ∃ tmpErr' H' ext' td',
+          v2IndTcPost st rt pool envRaw stRaw lh ln 0#64 tmpErr' H H' ext ext' envData td'
+            lctxN rest F m' ∧ (deq = 0#32 ∨ deq = 1#32)) m) ∧
   Γc.Has "lk_v2_ind_check_positivity" (lkV2IndCheckPositivitySpec rt pool) ∧
   Γc.Has "lk_expr_eqv" lkExprEqvHeapSpec ∧
   Γc.Has "lk_level_is_geq" v2LevelIsGeqSpec ∧
@@ -447,18 +625,15 @@ constructor `TrExprS` translations! -/
   -- Syntactic param-domain alignment + `lctxOkInd` on `Δpar` & TC-infer preconditions on fields:
   (∀ {H lctxN lh Δpar},
     LiveLctxChainMemSafe H lctxN lh → Δpar.toVCtx = params.reverse →
+    VLCtx.FVarsNodup Δpar.entries →
     (∀ entry ∈ Δpar.entries, match entry.2 with | .vlam _ => True | .vlet _ _ => False) →
+    v2ObsLctxNoDup H lctxN →
+    (∀ pfx fid A tl, Δpar.entries = pfx ++ (some fid, .vlam A) :: tl →
+      ∃ tyE, v2ObsLctxFvarTy H lctxN fid tyE ∧
+        TrExprS envInd lkenvTmp lps ⟨tl⟩ tyE A) →
     lctxOkInd H lctxN lh Δpar) ∧
-  (∀ c ∈ lkIt.ctors,
-    (∀ us, us.length = lps.length → okInd us →
-      LkExprLevelsBound InBound budInd envInd lps (fun i => us.getD i 0) c.type) ∧
-    (∀ Δ e, lkExprLC e →
-      (∀ us, us.length = lps.length → okInd us →
-        ∃ e' T, TrExprS envInd lkenvTmp lps Δ e e' ∧
-          HasTypeCastB InBound budInd envInd oc lps.length (fun i => us.getD i 0)
-            Δ.toVCtx e' T) →
-      ∀ us, us.length = lps.length → okInd us →
-        TcInferPreCastB InBound budInd envInd oc lkenvTmp lps (fun i => us.getD i 0) Δ true e)) ∧
+  (∀ c ∈ lkIt.ctors, ∀ us, us.length = lps.length → okInd us →
+    LkExprLevelsBound InBound budInd envInd lps (fun i => us.getD i 0) c.type) ∧
   -- Exact canonical-hook check on the resulting `VInductDecl`:
   (∀ (vCtors : List VInductCtor),
     vCtors.map VInductCtor.name = lkIt.ctors.map (fun c => lkNameToVName c.name) →
@@ -901,6 +1076,41 @@ theorem v2Obs_hasOcc_instantiate1_fvar {indNm fid : LkName} :
       v2Obs_lkExprHasOcc] at h ⊢
     exact v2Obs_hasOcc_instantiate1_fvar x k h
 
+/-- `LkExprLevelsBound` is preserved when instantiating any loose bvar with `.fvar fid`. -/
+theorem v2Obs_lkExprLevelsBound_instFvar {InBound bud env lps v fid} :
+    ∀ (e : LkExpr) (k : Nat),
+      LkExprLevelsBound InBound bud env lps v e →
+      LkExprLevelsBound InBound bud env lps v (e.instantiatePure k [.fvar fid] false)
+  | .bvar j, k, _ => by
+    unfold LkExpr.instantiatePure
+    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.length_singleton]
+    split
+    · trivial
+    · split
+      · rename_i hlt; have hz : j - k = 0 := by omega
+        rw [hz]; split <;> simp [LkExpr.liftLooseBVarsPure, LkExprLevelsBound]
+      · trivial
+  | .fvar _, _, _ | .mvar _, _, _ | .lit _, _, _ => trivial
+  | .sort _, _, h | .const _ _, _, h => h
+  | .app f a, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      LkExprLevelsBound]
+    exact ⟨v2Obs_lkExprLevelsBound_instFvar f k h.1, v2Obs_lkExprLevelsBound_instFvar a k h.2⟩
+  | .lam _ d b _, k, h | .forallE _ d b _, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      LkExprLevelsBound]
+    exact ⟨v2Obs_lkExprLevelsBound_instFvar d k h.1,
+      v2Obs_lkExprLevelsBound_instFvar b (k + 1) h.2⟩
+  | .letE _ t val b _, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      LkExprLevelsBound]
+    exact ⟨v2Obs_lkExprLevelsBound_instFvar t k h.1, v2Obs_lkExprLevelsBound_instFvar val k h.2.1,
+      v2Obs_lkExprLevelsBound_instFvar b (k + 1) h.2.2⟩
+  | .mdata _ x, k, h | .proj _ _ x, k, h => by
+    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+      LkExprLevelsBound]
+    exact v2Obs_lkExprLevelsBound_instFvar x k h
+
 /-- Non-occurrence on all `∀`-binder domains is preserved under `instantiatePure k [.fvar fid]`. -/
 theorem v2Obs_inForallDom_instantiate1_fvar {indNm fid : LkName} :
     ∀ (e : LkExpr) (k : Nat),
@@ -978,6 +1188,7 @@ end
 #assert_std3 v2Obs_st2_to_fullSt2
 #assert_std3 V2IndObsSt3Sem
 #assert_std3 V2IndObsSt3
+#assert_std3 V2IndObsStage3S1Callees
 #assert_std3 V2IndObsStage3Callees
 #assert_std3 v2Obs_addIndTypes_ctors_irrel
 #assert_std3 v2Obs_addIndTypesBudget_ctors_irrel
@@ -989,6 +1200,7 @@ end
 #assert_std3 v2Obs_trExprS_of_setAx
 #assert_std3 v2Obs_trExprS_mkAppN_inv
 #assert_std3 v2Obs_hasOcc_instantiate1_fvar
+#assert_std3 v2Obs_lkExprLevelsBound_instFvar
 #assert_std3 v2Obs_inForallDom_instantiate1_fvar
 #assert_std3 v2Obs_forallArity_instantiate1_fvar
 #assert_std3 v2Obs_isRec_false_of_fields_noOcc
