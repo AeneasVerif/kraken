@@ -1,0 +1,2992 @@
+{
+ "schema_version": "1.3.0-revk",
+ "generated_date": "2026-12-25",
+ "role": "Primary Datasheet Pinout & Footprint Oracle Engineer",
+ "datasheet_directory": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/docs/datasheets",
+ "verification_policy": "Every IC pinout, package dimension, height ceiling, ordering code, and electrical threshold below was read directly via pdftotext -layout and rendered mechanical drawings from archived vendor PDFs, plus live LCSC catalog verification via wmsc.lcsc.com/ftps/wm/product/detail. Zero pins were guessed from memory.",
+ "ics": {
+  "ESP32-C5": {
+   "manufacturer": "Espressif Systems",
+   "datasheet_pdf": "esp32-c5_datasheet_en.pdf",
+   "datasheet_rev": "v1.5",
+   "companion_pdf": "esp32-c5_hw_design_guidelines_en.pdf",
+   "citations": {
+    "ordering_codes": "esp32-c5_datasheet_en.pdf p.14 (Table 1-1 & Fig 1-1)",
+    "pin_layout_hr2_hr8": "esp32-c5_datasheet_en.pdf p.16 (Fig 2-1)",
+    "pin_layout_hf4": "esp32-c5_datasheet_en.pdf p.17 (Fig 2-2)",
+    "pin_overview_table": "esp32-c5_datasheet_en.pdf p.19-21 (Table 2-1)",
+    "io_mux_table": "esp32-c5_datasheet_en.pdf p.23-25 (Tables 2-3, 2-5, 2-7)",
+    "power_pins": "esp32-c5_datasheet_en.pdf p.30-31 (Table 2-10, 2-12)",
+    "flash_psram_map": "esp32-c5_datasheet_en.pdf p.32 (Tables 2-13, 2-14)",
+    "strapping_pins": "esp32-c5_datasheet_en.pdf p.33-35 (Tables 3-1, 3-2, 3-3, 3-4)",
+    "mechanical_qfn48": "esp32-c5_datasheet_en.pdf p.88 (Fig 7-1)",
+    "crystal_48mhz_only": "esp32-c5_hw_design_guidelines_en.pdf p.11-12 (Sec 1.3.5)",
+    "rf_diplexer_matching": "esp32-c5_hw_design_guidelines_en.pdf p.13-14 (Sec 1.3.6, Table 4)"
+   },
+   "valid_orderable_mpns": {
+    "ESP32-C5HF4": {
+     "temp_c": "-40 to 105",
+     "in_package_flash_mb": 4,
+     "in_package_psram_mb": 0,
+     "package": "QFN48 (6x6 mm)",
+     "external_flash_needed": false,
+     "pins_26_to_32": "NC (connected internally to 4 MB Quad SPI Flash); Pin 25 = SPICS1",
+     "recommended_for_ereader": true
+    },
+    "ESP32-C5HR2": {
+     "temp_c": "-40 to 105",
+     "in_package_flash_mb": 0,
+     "in_package_psram_mb": 2,
+     "package": "QFN48 (6x6 mm)",
+     "external_flash_needed": true,
+     "pins_25_to_32": "Off-package QSPI flash on 26(SPICS0),27(SPIQ),28(SPIWP),29(VDD_SPI),30(SPIHD),31(SPICLK),32(SPID); 25=SPICS1"
+    },
+    "ESP32-C5HR8": {
+     "temp_c": "-40 to 105",
+     "in_package_flash_mb": 0,
+     "in_package_psram_mb": 8,
+     "package": "QFN48 (6x6 mm)",
+     "external_flash_needed": true
+    },
+    "ESP32-C5NF8R2LA": {
+     "temp_c": "-40 to 85",
+     "in_package_flash_mb": 8,
+     "in_package_psram_mb": 2,
+     "package": "LGA48 (6x6 mm)",
+     "status": "Not yet in mass production (Table 1-1 footnote 4)"
+    },
+    "ESP32-C5HF4-V1.2": {
+     "temp_c": "-40 to 105",
+     "in_package_flash_mb": 4,
+     "in_package_psram_mb": 0,
+     "package": "QFN48 (6x6 mm, EPAD 4.70x4.70 mm)",
+     "external_flash_needed": false,
+     "pins_26_to_32": "NC (connected internally to 4 MB Quad SPI Flash); Pin 25 = SPICS1",
+     "lcsc_pn": "C54951939",
+     "jlcpcb_stock": 1990,
+     "digikey_pn": "1904-ESP32-C5HF4CT-ND",
+     "recommended_for_ereader": true,
+     "note": "Active production v1.2 silicon ordering MPN for ESP32-C5HF4; identical 49-pin QFN48 (6x6 mm) pinout."
+    }
+   },
+   "invalid_mpns_flagged": [
+    "ESP32-C5-NR4 (NON-EXISTENT in Table 1-1; 'R' denotes PSRAM, not flash)",
+    "ESP32-C5-FH4 (NON-EXISTENT; real code is ESP32-C5HF4 without hyphen)",
+    "ESP32-C5-N4 (NON-EXISTENT)"
+   ],
+   "package": {
+    "name": "QFN48 (48L SLP 6x6 mm)",
+    "body_mm": {
+     "D": 6.0,
+     "E": 6.0,
+     "tol": 0.05
+    },
+    "height_mm": {
+     "min": 0.8,
+     "nom": 0.85,
+     "max": 0.9
+    },
+    "pitch_mm": 0.4,
+    "lead_mm": {
+     "b_nom": 0.2,
+     "b_min": 0.15,
+     "b_max": 0.25,
+     "L_nom": 0.35,
+     "L_min": 0.3,
+     "L_max": 0.4
+    },
+    "exposed_pad_mm": {
+     "D1": 4.7,
+     "E1": 4.7,
+     "tol": 0.05,
+     "net": "GND (Pin 49)"
+    },
+    "note": "Package is 6x6 mm (NOT 7x7 mm) and EPAD is 4.70x4.70 mm (NOT 4.2x4.2 mm)."
+   },
+   "pins_qfn48_hr2_hr8": {
+    "1": "VDDA6",
+    "2": "GND",
+    "3": "VDDA7",
+    "4": "XTAL_N",
+    "5": "XTAL_P",
+    "6": "VDDA8",
+    "7": "CHIP_PU",
+    "8": "VDDPST1",
+    "9": "XTAL_32K_P (GPIO0/LP_GPIO0)",
+    "10": "XTAL_32K_N (GPIO1/LP_GPIO1/ADC1_CH0)",
+    "11": "MTMS (GPIO2/LP_GPIO2/FSPIQ/LP_I2C_SDA/ADC1_CH1)",
+    "12": "MTDI (GPIO3/LP_GPIO3/LP_I2C_SCL/ADC1_CH2)",
+    "13": "MTCK (GPIO4/LP_GPIO4/FSPIHD/ADC1_CH3)",
+    "14": "MTDO (GPIO5/LP_GPIO5/FSPIWP/ADC1_CH4)",
+    "15": "GPIO6 (LP_GPIO6/FSPICLK/ADC1_CH5)",
+    "16": "GPIO7 (SDIO_DATA1/FSPID)",
+    "17": "GPIO8 (SDIO_DATA0/PAD_COMP0)",
+    "18": "GPIO9 (SDIO_CLK/PAD_COMP1)",
+    "19": "GPIO10 (SDIO_CMD/FSPICS0)",
+    "20": "U0TXD (GPIO11)",
+    "21": "U0RXD (GPIO12)",
+    "22": "GPIO13 (USB_D-/SDIO_DATA3)",
+    "23": "GPIO14 (USB_D+/SDIO_DATA2)",
+    "24": "VDDPST2",
+    "25": "SPICS1 (GPIO15)",
+    "26": "SPICS0 (GPIO16) [NC on C5HF4]",
+    "27": "SPIQ (GPIO17) [NC on C5HF4]",
+    "28": "SPIWP (GPIO18) [NC on C5HF4]",
+    "29": "VDD_SPI (GPIO19) [NC on C5HF4]",
+    "30": "SPIHD (GPIO20) [NC on C5HF4]",
+    "31": "SPICLK (GPIO21) [NC on C5HF4]",
+    "32": "SPID (GPIO22) [NC on C5HF4]",
+    "33": "GPIO23",
+    "34": "GPIO24",
+    "35": "GPIO25",
+    "36": "GPIO26",
+    "37": "GPIO27",
+    "38": "GPIO28",
+    "39": "VDDPST3",
+    "40": "VDDA1",
+    "41": "VDDA2",
+    "42": "ANT_2G",
+    "43": "GND",
+    "44": "VDDA3",
+    "45": "VDDA4",
+    "46": "VDDA5",
+    "47": "GND",
+    "48": "ANT_5G",
+    "49": "GND (EPAD)"
+   },
+   "key_electrical_specs": {
+    "supply_v": {
+     "min": 3.0,
+     "nom": 3.3,
+     "max": 3.6,
+     "min_supply_current_ma": 600
+    },
+    "main_crystal_mhz": 48.0,
+    "main_crystal_accuracy_ppm": 10,
+    "main_crystal_40mhz_supported": false,
+    "xtal_p_series_inductor_nh": 24,
+    "rtc_crystal_khz": 32.768,
+    "rtc_crystal_esr_max_kohm": 70,
+    "rf_pins": {
+     "2.4GHz": 42,
+     "5GHz": 48
+    },
+    "recommended_diplexer_espressif_hdg": "Murata LFD182G45DCHD481",
+    "chip_pu_rc_recommended": "10 kOhm + 1 uF (tSTBL >= 50 us, tRST >= 50 us, tH >= 3 ms)",
+    "strapping_pins": {
+     "boot_mode": {
+      "GPIO28_pin38": "WPU=1 default; 1=SPI Boot, 0+GPIO27(pin37)=1 -> Joint Download Boot 0 (USB/UART0), 0+GPIO27=0+GPIO26(pin36)=0 -> Joint Download Boot 1 (UART0/SDIO)",
+      "GPIO27_pin37": "WPU=1 default; also controls ROM print",
+      "GPIO26_pin36": "Floating default"
+     },
+     "sdio_edge": [
+      "GPIO25 (pin 35, floating)",
+      "MTDI/GPIO3 (pin 12, floating)"
+     ],
+     "jtag_sel": "GPIO7 (pin 16, floating)",
+     "other_strapping_listed_table_3_1": "MTMS (pin 11, floating)"
+    }
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "USBLC6-2P6": {
+   "manufacturer": "STMicroelectronics",
+   "datasheet_pdf": "usblc6-2.pdf",
+   "datasheet_rev": "DS4260 Rev 7",
+   "citations": {
+    "pinout": "usblc6-2.pdf p.1 (Functional diagram, top view)",
+    "mechanical_sot666": "usblc6-2.pdf p.14 (Fig 20, Table 4)"
+   },
+   "lcsc_verified": {
+    "code": "C15999",
+    "mpn": "USBLC6-2P6",
+    "stock_verified": true
+   },
+   "package": {
+    "name": "SOT-666 (6-lead)",
+    "body_mm": {
+     "D": "1.50-1.70",
+     "E1": "1.10-1.30",
+     "E_overall": "1.50-1.70"
+    },
+    "height_mm": {
+     "min": 0.45,
+     "max": 0.62
+    },
+    "pitch_mm": 0.5,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "I/O1 (USB D+ / D- flow-through pair A)",
+    "2": "GND",
+    "3": "I/O2 (USB D- / D+ flow-through pair B)",
+    "4": "I/O2 (connected internally to Pin 3)",
+    "5": "VBUS (5 V rail protection)",
+    "6": "I/O1 (connected internally to Pin 1)"
+   },
+   "key_electrical_specs": {
+    "line_capacitance_max_pf": 3.5,
+    "cap_matching_pf": 0.015,
+    "leakage_max_na": 150,
+    "iec61000_4_2_kv": {
+     "air": 15,
+     "contact": 8
+    }
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "PCF8563BS": {
+   "manufacturer": "NXP Semiconductors",
+   "mpn": "PCF8563BS/4,118",
+   "datasheet_pdf": "PCF8563.pdf",
+   "datasheet_rev": "Rev 11.1 (19 Jan 2026)",
+   "citations": {
+    "pinout_hvson10": "PCF8563.pdf p.8-9 (Fig 2, Table 3, Footnote [1])",
+    "static_idd": "PCF8563.pdf p.31 (Table 29)",
+    "dynamic_cosco": "PCF8563.pdf p.34 (Table 30, Footnote [1])",
+    "application_xtal": "PCF8563.pdf p.36 (Fig 28, Sec 14.1)",
+    "mechanical_sot650_1": "PCF8563.pdf p.37 (Fig 29)"
+   },
+   "package": {
+    "name": "HVSON10 (SOT650-1)",
+    "body_mm": {
+     "D": "2.90-3.10",
+     "E": "2.90-3.10"
+    },
+    "height_mm": {
+     "nom": 0.85,
+     "max": 1.0
+    },
+    "pitch_mm": 0.5,
+    "lead_mm": {
+     "b": "0.18-0.30",
+     "L": "0.30-0.55"
+    },
+    "exposed_pad_mm": {
+     "Dh": "2.15-2.55",
+     "Eh": "1.45-1.75",
+     "electrical_rule": "MUST BE ELECTRICALLY ISOLATED (high-ohmic silicon attach to VSS; do NOT connect to GND or route traces underneath \u2014 Table 3 Footnote [1], p.9)"
+    },
+    "b_cu_height_warning": "1.00 mm max (0.85 mm nom) EXCEEDS 0.80 mm B.Cu Z-height ceiling \u2014 place on F.Cu or verify enclosure pocket!"
+   },
+   "pins_hvson10": {
+    "1": "OSCI (Oscillator input; external C_trim capacitor ONLY on this pin)",
+    "2": "OSCO (Oscillator output; internal 25 pF C_OSCO \u2014 NO external cap)",
+    "3": "n.c. (Do NOT connect or use as feed-through)",
+    "4": "INT# (Interrupt output, open-drain, active LOW)",
+    "5": "VSS (Ground)",
+    "6": "SDA (I2C serial data)",
+    "7": "SCL (I2C serial clock)",
+    "8": "CLKOUT (Clock output, open-drain)",
+    "9": "VDD (Supply voltage, 1.8-5.5 V active I2C, 1.0-5.5 V timekeeping)",
+    "10": "n.c. (Do NOT connect or use as feed-through)",
+    "EP": "ISOLATED_THERMAL_PAD (Do NOT tie to GND!)"
+   },
+   "key_electrical_specs": {
+    "i2c_addr_7bit": "0x51 (Write 0xA2, Read 0xA3)",
+    "c_osco_internal_pf": {
+     "min": 15,
+     "typ": 25,
+     "max": 35
+    },
+    "xtal_cl_formula": "CL = (Ctrim * COSCO) / (Ctrim + COSCO) + Cstray; for 7.0 pF crystal w/ ~1.5 pF stray & 25 pF COSCO, use single ~6.8-7.5 pF C0G cap on OSCI and 0 pF (DNP) on OSCO",
+    "idd_standby_clkout_off_3v_25c_na": {
+     "typ": 250,
+     "max": 500
+    },
+    "idd_standby_clkout_off_3v_85c_na": {
+     "typ": 400,
+     "max": 650
+    }
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "TS3A5018RSVR": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "ts3a5018.pdf",
+   "datasheet_rev": "SCDS189H (May 2018)",
+   "citations": {
+    "pinout_rsv": "ts3a5018.pdf p.3 (Sec 5, RSV Package & Pin Functions table)",
+    "electrical_3v3": "ts3a5018.pdf p.4-5 (Sec 6.3, 6.5)",
+    "truth_table": "ts3a5018.pdf p.17 (Sec 8.4, Table 1)",
+    "mechanical_rsv0016a": "ts3a5018.pdf p.30-32 (RSV0016A)"
+   },
+   "package": {
+    "name": "UQFN-16 (RSV0016A)",
+    "body_mm": {
+     "X": "1.75-1.85 (1.80 nom)",
+     "Y": "2.55-2.65 (2.60 nom)"
+    },
+    "height_mm": {
+     "min": 0.45,
+     "max": 0.55
+    },
+    "pitch_mm": 0.4,
+    "lead_mm": {
+     "b": "0.15-0.25",
+     "L": "0.35-0.45",
+     "L_pin1": "0.45-0.55 (chamfered 45deg x 0.1)"
+    },
+    "exposed_pad": false
+   },
+   "pins_uqfn16_rsv": {
+    "1": "NO1",
+    "2": "COM1",
+    "3": "NC2",
+    "4": "NO2",
+    "5": "COM2",
+    "6": "GND",
+    "7": "COM3",
+    "8": "NO3",
+    "9": "NC3",
+    "10": "COM4",
+    "11": "NO4",
+    "12": "NC4",
+    "13": "EN# (active LOW enable)",
+    "14": "V+ (1.65-3.6 V)",
+    "15": "IN (selector)",
+    "16": "NC1"
+   },
+   "truth_table": {
+    "EN=L, IN=L": "COM connected to NC (NO open)",
+    "EN=L, IN=H": "COM connected to NO (NC open)",
+    "EN=H, IN=X": "All switches OFF (Hi-Z)"
+   },
+   "key_electrical_specs": {
+    "vcc_v": {
+     "min": 1.65,
+     "max": 3.6
+    },
+    "ron_3v_ohm": {
+     "typ": 7,
+     "max_25c": 10,
+     "max_full": 12
+    },
+    "c_on_pf": 16,
+    "c_off_pf": {
+     "nc_no": 4.5,
+     "com": 9
+    },
+    "warning": "UQFN-16 RSV pinout is rotated by 2 pins CCW relative to SOIC-16 (SOIC Pin 8=GND -> UQFN Pin 6=GND; SOIC Pin 16=V+ -> UQFN Pin 14=V+)."
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "TPS61165": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "tps61165.pdf",
+   "datasheet_rev": "SLVS790E (Apr 2019)",
+   "citations": {
+    "pinout_drv_dbv": "tps61165.pdf p.3 (Sec 5 & 6)",
+    "electrical_ovp_pwm": "tps61165.pdf p.4-6 (Sec 7.2, 7.4, 7.5)",
+    "ovp_shutdown_behavior": "tps61165.pdf p.8-9 (Sec 8.3.2, 8.4.1)",
+    "mechanical_dbv_drv": "tps61165.pdf p.28-37 (DBV0006A, DRV0006A/D)"
+   },
+   "packages": {
+    "TPS61165DRVR": {
+     "name": "WSON-6 (DRV)",
+     "body_mm": "2.00 x 2.00",
+     "height_max_mm": 0.8,
+     "pitch_mm": 0.65,
+     "exposed_pad": "GND (Thermal Pad)",
+     "pins": {
+      "1": "FB",
+      "2": "COMP",
+      "3": "GND",
+      "4": "SW",
+      "5": "CTRL",
+      "6": "VIN",
+      "7_EP": "GND"
+     }
+    },
+    "TPS61165DBVR": {
+     "name": "SOT-23-6 (DBV)",
+     "body_mm": "2.90 x 1.60",
+     "height_max_mm": 1.45,
+     "pitch_mm": 0.95,
+     "exposed_pad": false,
+     "pins": {
+      "1": "VIN",
+      "2": "CTRL",
+      "3": "SW",
+      "4": "GND",
+      "5": "COMP",
+      "6": "FB"
+     }
+    }
+   },
+   "key_electrical_specs": {
+    "topology": "Constant-current white LED boost driver (NOT voltage-regulated)",
+    "vin_v": {
+     "min": 3.0,
+     "max": 18.0
+    },
+    "vref_fb_mv": {
+     "min": 196,
+     "typ": 200,
+     "max": 204
+    },
+    "ovp_threshold_v": {
+     "min": 37.0,
+     "typ": 38.0,
+     "max": 39.0,
+     "condition": "SW > VOVP AND FB < 0.5*VREF for 8 switching clocks -> latches off until CTRL toggled"
+    },
+    "fsw_mhz": {
+     "min": 1.0,
+     "typ": 1.2,
+     "max": 1.5
+    },
+    "ilim_a": {
+     "min": 0.96,
+     "typ": 1.2,
+     "max": 1.44
+    },
+    "ctrl_pwm_dimming_khz": {
+     "min": 5.0,
+     "max": 100.0
+    },
+    "ctrl_shutdown_low_ms": 2.5,
+    "isd_max_ua": 1.0,
+    "architectural_warning": "DO NOT use TPS61165 with low-side cathode PWM MOSFETs! Opening the LED cathodes drives FB=0V, forcing boost to 38V OVP and avalanching 20V FETs / 30V diodes + latching off. Use voltage-regulated TLV61046A (or TPS61040) for dual warm/cool cathode-PWM strings!"
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "TLV61046A": {
+   "manufacturer": "Texas Instruments",
+   "mpn": "TLV61046ADBVR",
+   "datasheet_pdf": "tlv61046a.pdf",
+   "datasheet_rev": "SLVSD82B (Feb 2021)",
+   "citations": {
+    "pinout": "tlv61046a.pdf p.3 (Fig 5-1, Table 5-1)",
+    "electrical_ovp_vref": "tlv61046a.pdf p.4-5 (Sec 6.1, 6.3, 6.5)",
+    "isolation_ovp": "tlv61046a.pdf p.9 (Sec 7.3.2-7.3.5)",
+    "mechanical_dbv": "tlv61046a.pdf p.25 (DBV0006A)"
+   },
+   "package": {
+    "name": "SOT-23-6 (DBV0006A)",
+    "body_mm": "2.90 x 1.60",
+    "height_max_mm": 1.45,
+    "pitch_mm": 0.95,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "SW",
+    "2": "GND",
+    "3": "FB",
+    "4": "EN",
+    "5": "VOUT",
+    "6": "VIN"
+   },
+   "key_electrical_specs": {
+    "topology": "Voltage-regulated boost with INTEGRATED rectifier diode + true load-disconnect isolation FET",
+    "vin_v": {
+     "min": 1.8,
+     "max": 5.5
+    },
+    "vout_v": {
+     "min": 3.3,
+     "max": 28.0,
+     "abs_max": 32.0
+    },
+    "vref_fb_v": {
+     "typ": 0.795,
+     "min_25c": 0.783,
+     "max_25c": 0.807,
+     "min_full": 0.775,
+     "max_full": 0.815
+    },
+    "vovp_v": {
+     "min": 28.0,
+     "typ": 29.2,
+     "hyst_v": 0.9
+    },
+    "ilim_sw_ma": {
+     "min": 680,
+     "typ": 980
+    },
+    "fsw_khz": {
+     "min": 850,
+     "typ": 1050
+    },
+    "iq_ua": 110,
+    "isd_max_ua": 1.0,
+    "recommended_18v5_frontlight_role": "Ideal voltage-regulated 18.5 V boost for dual warm/cool cathode-PWM LED strings (zero external Schottky diode, zero shutdown leakage through LEDs, never trips OVP at 0% PWM duty cycle). Note 1.45 mm F.Cu height \u2014 check Z-clearance vs 1.1 mm TPS61040DDCR / 0.8 mm TPS61040DRVR."
+   },
+   "status_in_rev_i": "HISTORICAL_REFERENCE_SUPERSEDED"
+  },
+  "TPS61040": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "tps61040.pdf",
+   "datasheet_rev": "SLVS413L (Aug 2026)",
+   "citations": {
+    "pinout": "tps61040.pdf p.3 (Figs 4-1, 4-2, Table 4-1)",
+    "electrical": "tps61040.pdf p.4-5 (Sec 5.1, 5.3, 5.5)",
+    "mechanical_ddc_dbv_drv": "tps61040.pdf p.26-38 (DDC0005A, DBV0005A, DRV0006A/D)"
+   },
+   "packages": {
+    "TPS61040DRVR": {
+     "name": "WSON-6 (DRV)",
+     "body_mm": "2.00 x 2.00",
+     "height_max_mm": 0.8,
+     "exposed_pad": "GND",
+     "pins": {
+      "1": "GND",
+      "2": "VIN",
+      "3": "EN",
+      "4": "FB",
+      "5": "NC",
+      "6": "SW",
+      "7_EP": "GND"
+     }
+    },
+    "TPS61040DDCR": {
+     "name": "SOT-23-5 Thin (DDC)",
+     "height_max_mm": 1.1,
+     "exposed_pad": false,
+     "pins": {
+      "1": "SW",
+      "2": "GND",
+      "3": "FB",
+      "4": "EN",
+      "5": "VIN"
+     }
+    },
+    "TPS61040DBVR": {
+     "name": "SOT-23-5 (DBV)",
+     "height_max_mm": 1.45,
+     "exposed_pad": false,
+     "pins": {
+      "1": "SW",
+      "2": "GND",
+      "3": "FB",
+      "4": "EN",
+      "5": "VIN"
+     }
+    }
+   },
+   "key_electrical_specs": {
+    "topology": "Voltage-regulated PFM boost (external 40V Schottky diode required; NO true load disconnect)",
+    "vin_v": {
+     "min": 1.8,
+     "max": 6.0
+    },
+    "vout_max_v": 28.0,
+    "vfb_v": {
+     "min": 1.208,
+     "typ": 1.233,
+     "max": 1.258
+    },
+    "ilim_ma": {
+     "min": 350,
+     "typ": 400
+    },
+    "iq_ua": 28,
+    "isd_ua": 0.1,
+    "ultra_low_profile_note": "TPS61040DRVR (0.80 mm) and TPS61040DDCR (1.10 mm) fit under a 1.25 mm F.Cu Z-height ceiling where SOT-23-6 TLV61046A (1.45 mm) is too tall. LED series Vf (~18 V) > VSYS (4.575 V) ensures zero DC leakage in shutdown."
+   },
+   "status_in_rev_i": "HISTORICAL_REFERENCE_SUPERSEDED"
+  },
+  "TLV3501": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "tlv3501.pdf",
+   "datasheet_rev": "SBOS321E (Apr 2016)",
+   "citations": {
+    "packages": "tlv3501.pdf p.1, p.20-24 (Orderable Addendum)",
+    "pinout": "tlv3501.pdf p.3 (Sec 5)",
+    "electrical_shdn_iq": "tlv3501.pdf p.5 (Sec 6.6 & Footnote (4))",
+    "mechanical_dbv": "tlv3501.pdf p.30-32 (DBV0006A)"
+   },
+   "valid_packages_only": [
+    "TLV3501AIDBVR (SOT-23-6 DBV, 1.45 mm max)",
+    "TLV3501AIDR (SOIC-8 D, 1.75 mm max)"
+   ],
+   "invalid_mpns_flagged": [
+    "TLV3501AIDRVR (NON-EXISTENT \u2014 TI does NOT manufacture TLV3501 in WSON-6 DRV!)"
+   ],
+   "pins_sot23_6_dbv": {
+    "1": "-IN (Inverting input)",
+    "2": "V- (GND)",
+    "3": "+IN (Non-inverting input)",
+    "4": "V+ (Supply 2.7-5.5 V)",
+    "5": "OUT (Push-pull CMOS output)",
+    "6": "SHDN (ACTIVE-HIGH SHUTDOWN: >= V+ - 0.9V disables -> 2 uA; <= V+ - 1.7V enables -> 3.2 mA typ / 5.0 mA max!)"
+   },
+   "key_electrical_specs": {
+    "vs_v": {
+     "min": 2.7,
+     "max": 5.5
+    },
+    "tpd_ns": 4.5,
+    "iq_enabled_ma": {
+     "typ": 3.2,
+     "max": 5.0
+    },
+    "iq_shutdown_ua": {
+     "typ": 2.0
+    },
+    "shdn_polarity": "ACTIVE-HIGH (drive LOW to enable, drive HIGH to shut down; NEVER tie permanently HIGH to V+ or comparator is permanently off, and NEVER leave permanently LOW in sleep or it burns 3.2-5 mA!)",
+    "hysteresis_internal_mv": 6
+   },
+   "status_in_rev_i": "HISTORICAL_REFERENCE_SUPERSEDED"
+  },
+  "BQ25185DLHR": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "bq25185.pdf",
+   "datasheet_rev": "SLUSF65B (Aug 2026)",
+   "citations": {
+    "pinout": "bq25185.pdf p.4 (Fig 4-1, Table 4-1)",
+    "thermal_abs_max": "bq25185.pdf p.5 (Sec 5.1, 5.3, 5.4)",
+    "electrical_ovp_iset_ntc_treg": "bq25185.pdf p.6-8 (Sec 5.5)",
+    "vsys_battery_tracking_4v35": "bq25185.pdf p.15",
+    "ilim_vset_table": "bq25185.pdf p.16 (Table 6-1)",
+    "thermal_dissipation": "bq25185.pdf p.17 (Sec 6.3.7.6)",
+    "ntc_spec": "bq25185.pdf p.18 (Sec 6.3.9.1)",
+    "mechanical_dlh0010a": "bq25185.pdf p.29 (DLH0010A)"
+   },
+   "package": {
+    "name": "WSON-10 (DLH0010A)",
+    "body_mm": {
+     "X": "2.1-2.3 (2.2 nom)",
+     "Y": "1.9-2.1 (2.0 nom)"
+    },
+    "height_max_mm": 0.8,
+    "pitch_mm": 0.4,
+    "lead_mm": {
+     "b": "0.15-0.25",
+     "L": "0.25-0.35"
+    },
+    "exposed_pad_mm": {
+     "X": "0.8-1.0",
+     "Y": "1.4-1.6",
+     "pin": 11,
+     "net": "GND"
+    }
+   },
+   "pins": {
+    "1": "SYS (Regulated system power output; >= 10 uF ceramic, >= 1 uF effective)",
+    "2": "BAT (Battery positive terminal; >= 1 uF ceramic)",
+    "3": "STAT2 (Open-drain status output)",
+    "4": "/CE (Active-LOW charge enable; LOW=enable, HIGH=disable)",
+    "5": "GND",
+    "6": "TS/MR (NTC thermistor 10k @ 25C beta=3435K to GND & factory-mode pushbutton; tie single 10k to GND ONLY if NTC unused)",
+    "7": "ILIM/VSET (Resistor to GND programs ILIM + VBATREG per Table 6-1)",
+    "8": "ISET (Resistor to GND programs fast-charge current: ICHG = 300 A*Ohm / RISET)",
+    "9": "STAT1 (Open-drain status output)",
+    "10": "IN (DC input, 3.0-18 V op, 25 V abs max; >= 1 uF ceramic)",
+    "11_EP": "GND (Thermal pad \u2014 solder to GND plane with vias)"
+   },
+   "key_electrical_specs": {
+    "r_ilim_vset_4v35": {
+     "43_kohm": {
+      "ilim_ma": 500,
+      "vbatreg_v": 4.35,
+      "vlowv_v": 3.0
+     },
+     "33_kohm": {
+      "ilim_ma": 1100,
+      "vbatreg_v": 4.35,
+      "vlowv_v": 3.0
+     }
+    },
+    "vbatreg_accuracy_pct": 0.5,
+    "r_iset_formula": "ICHG = KISET / RISET, KISET = 300 A*Ohm typ (285-315); e.g. 600 Ohm -> 500 mA, 375 Ohm -> 800 mA; RISET <= 264 Ohm triggers RISET_SHORT fault",
+    "vin_ovp_v": {
+     "min": 18.0,
+     "typ": 18.5,
+     "max": 19.0,
+     "hyst_mv": 500,
+     "abs_max_in_v": 25.0,
+     "correction_note": "BQ25185 VIN_OVP is 18.5 V (NOT 6.6 V!)."
+    },
+    "vsys_reg_at_4v35": "Battery-tracking mode (for any VBATREG > 4.3 V, p.15): VSYS = max(3.8 V, VBAT + 0.225 V), reaching 4.575 V at full 4.35 V charge (NOT fixed 4.5 V!).",
+    "ts_mr_ntc": {
+     "ntc_type": "10 kOhm @ 25C, beta(25/85) = 3435 K directly from TS/MR to GND",
+     "i_tsmr_ua": {
+      "min": 36.5,
+      "typ": 38.0,
+      "max": 39.5
+     },
+     "v_hot_entry_v": {
+      "min": 0.105,
+      "typ": 0.115,
+      "max": 0.125,
+      "equiv_r_kohm": 3.03
+     },
+     "v_cold_entry_v": {
+      "min": 0.9575,
+      "typ": 1.0075,
+      "max": 1.0575,
+      "equiv_r_kohm": 26.5
+     },
+     "parallel_10k_warning": "DO NOT populate a 10 kOhm bias resistor in parallel with a 10 kOhm NTC! 10k||10k = 5 kOhm -> 0.190 V at 25C (shifts HOT trip down to ~45C and makes COLD trip >= 26.5 kOhm impossible at any sub-zero temperature!). Populate 10 kOhm ONLY when no NTC is present."
+    },
+    "thermal": {
+     "pdiss_formula": "PDISS = (VIN - VSYS)*IIN + (VSYS - VBAT)*IBAT",
+     "r_theta_ja_jedec_c_per_w": 68.3,
+     "t_reg_c": 100,
+     "t_shut_rising_c": 150,
+     "t_shut_falling_c": 135
+    },
+    "iq_bat_only_ua": {
+     "typ": 4.0,
+     "max": 5.0
+    }
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "TLV755P_and_TLV758P": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdfs": [
+    "tlv755p.pdf (SBVS320D, Sep 2024)",
+    "tlv758p.pdf (SBVS351D, Oct 2023)"
+   ],
+   "citations": {
+    "tlv755p_pinout": "tlv755p.pdf p.3 (Figs 4-1 to 4-4)",
+    "tlv755p_elec_esr": "tlv755p.pdf p.5-6, p.15 (Sec 7.1.1)",
+    "tlv755p_orderable": "tlv755p.pdf p.26 (NO 1.25 V part exists!)",
+    "tlv755p_heights": "tlv755p.pdf p.37-50 (DQN 0.4mm, DRV 0.8mm, DYD 1.25mm, DBV 1.45mm)",
+    "tlv758p_pinout_orderable": "tlv758p.pdf p.1, p.3, p.5-6, p.26, p.34"
+   },
+   "invalid_mpns_flagged": [
+    "TLV755125PDRVR (NON-EXISTENT! Fixed TLV755P jumps from 1.20 V [TLV75512P] to 1.50 V [TLV75515P])",
+    "TLV755125PDBVR (NON-EXISTENT!)"
+   ],
+   "valid_replacements_for_1v2_or_1v25": {
+    "TLV75512PDRVR": {
+     "vout_v": "1.20 V fixed (\u00b11% -40..85C)",
+     "package": "WSON-6 DRV (2x2 mm, 0.80 mm max)",
+     "pins": {
+      "1": "OUT",
+      "2": "NC",
+      "3": "GND",
+      "4": "EN",
+      "5": "NC",
+      "6": "IN",
+      "7_EP": "GND"
+     }
+    },
+    "TLV75512PDBVR": {
+     "vout_v": "1.20 V fixed (\u00b11%)",
+     "package": "SOT-23-5 DBV (1.45 mm max)",
+     "pins": {
+      "1": "IN",
+      "2": "GND",
+      "3": "EN",
+      "4": "NC",
+      "5": "OUT"
+     }
+    },
+    "TLV75801PDRVR": {
+     "vout_v": "0.55-5.5 V adjustable (0.55 V VFB, \u00b10.7% @ 25C / \u00b11.0% -40..85C -> ideal for 1.25 V TTIHP27a trim!)",
+     "package": "WSON-6 DRV (2x2 mm, 0.80 mm max)",
+     "pins": {
+      "1": "OUT",
+      "2": "FB",
+      "3": "GND",
+      "4": "EN",
+      "5": "DNC",
+      "6": "IN",
+      "7_EP": "GND"
+     }
+    },
+    "TLV75801PDBVR": {
+     "vout_v": "0.55-5.5 V adjustable",
+     "package": "SOT-23-5 DBV (1.45 mm max)",
+     "pins": {
+      "1": "IN",
+      "2": "GND",
+      "3": "EN",
+      "4": "FB",
+      "5": "OUT"
+     }
+    }
+   },
+   "key_electrical_specs": {
+    "iout_max_ma": 500,
+    "ignd_ua": {
+     "typ": 25,
+     "max_25c": 31,
+     "max_85c": 33
+    },
+    "cout_stability": ">= 0.47 uF effective X5R/X7R ceramic (1.0 uF nominal, max 200-220 uF); CIN >= 1.0 uF"
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "TLV62569": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "tlv62569.pdf",
+   "datasheet_rev": "SLVSDG1C (Oct 2017)",
+   "citations": {
+    "pinout": "tlv62569.pdf p.3 (Sec 5)",
+    "electrical_vfb": "tlv62569.pdf p.4 (Sec 6.3, 6.5)",
+    "divider_lc_table": "tlv62569.pdf p.8-9 (Sec 8.2.2.2-8.2.2.3, Table 4)",
+    "mechanical_heights": "tlv62569.pdf p.21-29 (DBV 1.45mm, DDC 1.1mm, DRL 0.6mm)"
+   },
+   "packages": {
+    "TLV62569DBVR": {
+     "name": "SOT-23-5 (DBV)",
+     "height_max_mm": 1.45,
+     "pins": {
+      "1": "EN",
+      "2": "GND",
+      "3": "SW",
+      "4": "VIN",
+      "5": "FB"
+     }
+    },
+    "TLV62569PDDCR": {
+     "name": "SOT-23-6 (DDC)",
+     "height_max_mm": 1.1,
+     "pins": {
+      "1": "EN",
+      "2": "GND",
+      "3": "SW",
+      "4": "VIN",
+      "5": "PG",
+      "6": "FB"
+     }
+    },
+    "TLV62569DRLR": {
+     "name": "SOT-563-6 (DRL)",
+     "height_max_mm": 0.6,
+     "pins": {
+      "1": "FB",
+      "2": "GND",
+      "3": "VIN",
+      "4": "SW",
+      "5": "EN",
+      "6": "NC/PG"
+     }
+    }
+   },
+   "key_electrical_specs": {
+    "vin_v": {
+     "min": 2.5,
+     "max": 5.5
+    },
+    "vout_v": {
+     "min": 0.6,
+     "max": "VIN"
+    },
+    "iout_max_a": 2.0,
+    "vfb_v": {
+     "min": 0.588,
+     "typ": 0.6,
+     "max": 0.612,
+     "tolerance_pct": 2.0
+    },
+    "feedback_formula": "VOUT = 0.6 V * (1 + R1/R2), R2 <= 200 kOhm; optional C_ff = 6.8 pF for R2 = 100 kOhm",
+    "iq_ua": 35,
+    "isd_ua": {
+     "typ": 0.1,
+     "max": 2.0
+    },
+    "baochip_0v86_accuracy_note": "TLV62569 VFB is \u00b12.0% (NOT \u00b11.0%!). For \u00b11.0% Baochip-1x 0.86 V core buck with 4 uA Iq, use TPS62825DMQ (4 uA Iq, \u00b11% full temp) or TPS62A02DRLR/PDDCR (\u00b11% 0-125C, 20-23 uA Iq)."
+   },
+   "status_in_rev_i": "HISTORICAL_REFERENCE_SUPERSEDED"
+  },
+  "TPS62825_TPS62A02_TPS62840_TPS62745_CoreBuckComparison": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdfs": [
+    "tps62825a.pdf (SLVSEF9I, Mar 2024)",
+    "tps62a01.pdf (SLUSEG9E, Jun 2024)",
+    "tps62840.pdf (SLVSEC6D, Mar 2020)",
+    "tps62745.pdf (SLVSC68A, Jun 2015)"
+   ],
+   "candidates": {
+    "TPS62825DMQR": {
+     "recommendation": "BEST FOR BOTH 0.86 V CORE AND 3.3 V MAIN BUCK",
+     "citation": "tps62825a.pdf p.1, p.3-6, p.32",
+     "package": "VSON-HR-6 (DMQ0006, 1.5x1.5 mm, 1.00 mm max height)",
+     "pins": {
+      "1": "EN",
+      "2": "PG",
+      "3": "FB",
+      "4": "GND",
+      "5": "SW",
+      "6": "VIN"
+     },
+     "vin_v": "2.4-5.5",
+     "vout_v": "0.6-4.0 (adjustable)",
+     "iout_a": 2.0,
+     "vfb_accuracy_pct": 1.0,
+     "iq_ua": 4.0,
+     "mode": "PSM/PWM (TPS62825DMQR) vs FPWM (TPS62825ADMQR \u2014 use non-A for 4 uA sleep!)",
+     "fsw_mhz": 2.2,
+     "inductor_uh": "0.47-1.0"
+    },
+    "TPS62A02DRLR_or_TPS62A02PDDCR": {
+     "recommendation": "EXCELLENT LEADED/ULTRA-THIN \u00b11% ALTERNATIVE (pin-compatible with TLV62569P DDC!)",
+     "citation": "tps62a01.pdf p.1, p.3-5, p.25-30",
+     "packages": {
+      "TPS62A02DRLR": {
+       "name": "SOT-563-6 (DRL)",
+       "height_max_mm": 0.6,
+       "pins": {
+        "1": "GND",
+        "2": "SW",
+        "3": "VIN",
+        "4": "EN",
+        "5": "FB",
+        "6": "PG"
+       }
+      },
+      "TPS62A02PDDCR": {
+       "name": "SOT-23-6 (DDC)",
+       "height_max_mm": 1.1,
+       "pins": {
+        "1": "EN",
+        "2": "GND",
+        "3": "SW",
+        "4": "VIN",
+        "5": "PG",
+        "6": "FB"
+       }
+      }
+     },
+     "vin_v": "2.5-5.5",
+     "vout_v": "0.6-VIN",
+     "iout_a": 2.0,
+     "vfb_mv": {
+      "0_to_125c": "594-606 (\u00b11.0%)",
+      "full_temp": "591-609 (\u00b11.5%)"
+     },
+     "iq_ua": 23,
+     "fsw_mhz": 2.4,
+     "inductor_uh": 1.0
+    },
+    "TPS62840_and_TPS62841": {
+     "recommendation": "TPS62840 (60 nA Iq!) is great for 3.3 V <= 750 mA rail, but TPS62841 CANNOT output 0.86 V (50 mV steps: 0.85 V or 0.90 V only, \u00b12% accuracy!)",
+     "citation": "tps62840.pdf p.4-5, p.7-8, p.13 (Table 1), p.35-44",
+     "packages": {
+      "DLC_SON8": {
+       "height_max_mm": 1.0,
+       "pins": {
+        "1": "GND",
+        "2": "VIN",
+        "3": "MODE",
+        "4": "EN",
+        "5": "VSET",
+        "6": "STOP",
+        "7": "SW",
+        "8": "VOS"
+       }
+      },
+      "DGR_HVSSOP8": {
+       "height_max_mm": 1.1,
+       "pins": {
+        "1": "VOS",
+        "2": "SW",
+        "3": "MODE",
+        "4": "VSET",
+        "5": "EN",
+        "6": "VIN",
+        "7": "NC",
+        "8": "GND",
+        "EP": "GND"
+       }
+      }
+     },
+     "vset_table_p13": {
+      "TPS62840_3v3": "267 kOhm (\u00b11.5% PWM)",
+      "TPS62841_0v85": "909 Ohm (\u00b12.0% PWM)",
+      "TPS62841_0v90": "1.74 kOhm (\u00b12.0% PWM)"
+     },
+     "iq_no_load_na": 60
+    },
+    "TPS62745_and_TPS627451": {
+     "recommendation": "NOT SUITABLE for 0.86 V Baochip-1x core (TPS62745 min VOUT = 1.8 V; TPS627451 min VOUT = 1.3 V)",
+     "citation": "tps62745.pdf p.3 (Sec 5 & 6), p.32 (DSS0012A, 0.80 mm max)"
+    }
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "TPD4E05U06DQAR": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "tpd4e05u06.pdf",
+   "datasheet_rev": "SLVSBO7O (Aug 2024)",
+   "citations": {
+    "pinout_dqa": "tpd4e05u06.pdf p.4 (Fig 4-3, Table 4-2)",
+    "mechanical_dqa0010a": "tpd4e05u06.pdf p.27-30 (DQA0010A outline & land pattern)"
+   },
+   "package": {
+    "name": "USON-10 (DQA0010A)",
+    "body_mm": {
+     "X": "0.90-1.10 (1.00 nom)",
+     "Y": "2.40-2.60 (2.50 nom)"
+    },
+    "height_max_mm": 0.55,
+    "exposed_pad": false,
+    "land_pattern_exact_mm": {
+     "pitch_along_2p5mm_axis": 0.5,
+     "span_pin1_to_pin5_along_2p5mm_axis": 2.0,
+     "row_center_to_center_across_1p0mm_axis": 0.835,
+     "pad_length_across_1p0mm_axis": 0.565,
+     "inner_gap_between_rows": 0.27,
+     "signal_pad_width_pins_1_2_4_5_6_7_9_10": 0.2,
+     "gnd_pad_width_pins_3_8": 0.4,
+     "gap_signal_to_gnd_along_2p5mm_axis": 0.2
+    }
+   },
+   "pins": {
+    "1": "D1+ (ESD channel 1; straight-through to NC Pin 10)",
+    "2": "D1- (ESD channel 2; straight-through to NC Pin 9)",
+    "3": "GND (0.40 mm wide pad)",
+    "4": "D2+ (ESD channel 3; straight-through to NC Pin 7)",
+    "5": "D2- (ESD channel 4; straight-through to NC Pin 6)",
+    "6": "NC (optional flow-through for Pin 5)",
+    "7": "NC (optional flow-through for Pin 4)",
+    "8": "GND (0.40 mm wide pad)",
+    "9": "NC (optional flow-through for Pin 2)",
+    "10": "NC (optional flow-through for Pin 1)"
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "SN74LVC2G74": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "sn74lvc2g74.pdf",
+   "datasheet_rev": "SCES203Q (Sep 2021)",
+   "citations": {
+    "pinout": "sn74lvc2g74.pdf p.3 (Fig 5-1, Table 5-1)",
+    "electrical": "sn74lvc2g74.pdf p.1, p.4-6",
+    "mechanical_dct_dcu": "sn74lvc2g74.pdf p.21-24 (DCT 1.3mm, DCU 0.9mm)"
+   },
+   "channel_count_warning": "SINGLE D flip-flop (1x FF with Q and Q#, async active-LOW PRE# and CLR#), NOT a dual FF! Two SN74LVC2G74DCUR chips (or one 14-pin SN74LVC74A) are required to replace a 2-bit latch.",
+   "packages": {
+    "SN74LVC2G74DCUR": {
+     "name": "VSSOP-8 (DCU)",
+     "height_max_mm": 0.9,
+     "pitch_mm": 0.5
+    },
+    "SN74LVC2G74DCTR": {
+     "name": "SM8/SSOP-8 (DCT)",
+     "height_max_mm": 1.3,
+     "pitch_mm": 0.65
+    }
+   },
+   "pins": {
+    "1": "CLK (Positive-edge clock)",
+    "2": "D (Data input)",
+    "3": "Q# (Inverted output)",
+    "4": "GND",
+    "5": "Q (Non-inverted output)",
+    "6": "CLR# (Async active-LOW clear: LOW forces Q=0, Q#=1)",
+    "7": "PRE# (Async active-LOW preset: LOW forces Q=1, Q#=0)",
+    "8": "VCC (1.65-5.5 V)"
+   },
+   "key_electrical_specs": {
+    "icc_max_ua": 10.0,
+    "ioff_partial_power_down": true
+   },
+   "status_in_rev_i": "HISTORICAL_REFERENCE_SUPERSEDED"
+  },
+  "SN74AUP2G79DCUR": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "ti_sn74aup2g79.pdf",
+   "datasheet_rev": "SCES755C (Jul 2012)",
+   "citations": {
+    "pinout_func": "ti_sn74aup2g79.pdf p.1-2"
+   },
+   "pins_dcu": {
+    "1": "1CLK",
+    "2": "1D",
+    "3": "2Q",
+    "4": "GND",
+    "5": "2CLK",
+    "6": "2D",
+    "7": "1Q",
+    "8": "VCC (0.8-3.6 V)"
+   },
+   "note": "Has NO async CLR# or PRE# (indeterminate POR state). Board 2's pinout (5=2CLK, 6=2D) actually MATCHED the datasheet; Review 1 (REV1-C07) erroneously claimed Pins 5 & 6 were swapped, though Review 1 correctly identified the missing CLR# and JTAG_TDO clock sharing defect.",
+   "status_in_rev_i": "HISTORICAL_REFERENCE_SUPERSEDED"
+  },
+  "TCA6408ARSVR": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "tca6408a.pdf",
+   "datasheet_rev": "SCPS192E (Jan 2023)",
+   "citations": {
+    "pinout_rsv": "tca6408a.pdf p.3-4 (Fig 5-3, Table 5-1)",
+    "standby_icc": "tca6408a.pdf p.7 (Sec 6.5)",
+    "i2c_addr": "tca6408a.pdf p.25 (Fig 8-9, Table 8-3)",
+    "mechanical_rsv0016a": "tca6408a.pdf p.44-46 (RSV0016A)"
+   },
+   "package": {
+    "name": "UQFN-16 (RSV0016A)",
+    "body_mm": {
+     "X": "1.75-1.85",
+     "Y": "2.55-2.65"
+    },
+    "height_max_mm": 0.55,
+    "pitch_mm": 0.4,
+    "exposed_pad": false,
+    "warning": "RSV0016A (UQFN-16) HAS NO EXPOSED PAD! (Only RGT VQFN-16 has a thermal pad.) Do NOT add a Pin 17 EPAD."
+   },
+   "pins_uqfn16_rsv": {
+    "1": "RESET# (Active LOW; pull up to VCCI)",
+    "2": "P0",
+    "3": "P1",
+    "4": "P2",
+    "5": "P3",
+    "6": "GND",
+    "7": "P4",
+    "8": "P5",
+    "9": "P6",
+    "10": "P7",
+    "11": "INT# (Open-drain, pull up to VCCI)",
+    "12": "SCL",
+    "13": "SDA",
+    "14": "VCCP (P-port supply, 1.65-5.5 V)",
+    "15": "VCCI (I2C supply, 1.65-5.5 V)",
+    "16": "ADDR (GND -> 0x20; VCCP -> 0x21)"
+   },
+   "key_electrical_specs": {
+    "i2c_addr_7bit": {
+     "ADDR_GND": "0x20",
+     "ADDR_VCCP": "0x21"
+    },
+    "icc_standby_2v3_to_3v6_ua": {
+     "typ": 1.0,
+     "max": 3.2
+    },
+    "icc_operating_400khz_ua": {
+     "typ": 6.5,
+     "max": 15.0
+    },
+    "power_up_defaults": "All P0..P7 configured as INPUTS (Config=0xFF, Output=0xFF)"
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "EMS4000RSW": {
+   "manufacturer": "EnergyMath",
+   "datasheet_pdf": "ems4000rsw.pdf",
+   "datasheet_rev": "Rev 1.4 (Feb 12, 2025)",
+   "schematic_cross_ref": "dabao_v3c.kicad_sch lines 2791-3043 & instance U5 lines 14939-15095",
+   "lcsc_verified": {
+    "code": "C49186227",
+    "mpn": "EMS4000RSW",
+    "stock_verified": true
+   },
+   "citations": {
+    "ordering": "ems4000rsw.pdf p.2 (Table 1)",
+    "pinout_qfn1p4x1p8": "ems4000rsw.pdf p.3 (Fig 3) & p.4 (Table 2)",
+    "truth_table_ratings": "ems4000rsw.pdf p.5 (Tables 3, 4, 5)",
+    "mechanical_qfn1p4x1p8": "ems4000rsw.pdf p.9 (Sec 12)"
+   },
+   "package": {
+    "name": "QFN1.4x1.8-10L",
+    "body_mm": {
+     "D_short_3pin_sides": "1.35-1.45 (1.40 nom)",
+     "E_long_2pin_sides": "1.75-1.85 (1.80 nom)"
+    },
+    "height_mm": {
+     "min": 0.45,
+     "max": 0.55
+    },
+    "pitch_mm": 0.4,
+    "lead_mm": {
+     "b_3pin_sides": "0.15-0.25",
+     "b1": "0.10-0.20",
+     "L": "0.35-0.45",
+     "L1_pin1_chamfered": "0.45-0.55"
+    },
+    "exposed_pad": false,
+    "pin_arrangement_top_view": "Bottom long edge (1.8mm) L->R: 1(C0+), 2(C0-); Right short edge (1.4mm) B->T: 3(GND), 4(L0-), 5(L0+); Top long edge (1.8mm) R->L: 6(L1-), 7(L1+); Left short edge (1.4mm) T->B: 8(EN#), 9(VDD), 10(SEL)"
+   },
+   "pins_qfn1p4x1p8": {
+    "1": "C0+ (Common DP, 7V DC OVP / \u00b120V surge)",
+    "2": "C0- (Common DM, 7V DC OVP / \u00b120V surge)",
+    "3": "GND",
+    "4": "L0- (Channel 0 DM)",
+    "5": "L0+ (Channel 0 DP)",
+    "6": "L1- (Channel 1 DM)",
+    "7": "L1+ (Channel 1 DP)",
+    "8": "EN# (Active-LOW enable; EN=L enabled, EN=H switch off/power down)",
+    "9": "VDD (2.5-4.5 V operating, 5.5 V abs max)",
+    "10": "SEL (SEL=L -> C0<->L0; SEL=H -> C0<->L1)"
+   },
+   "key_electrical_specs": {
+    "vdd_operating_v": {
+     "min": 2.5,
+     "max": 4.5
+    },
+    "ron_typ_ohm": 10,
+    "con_typ_pf": 4,
+    "bw_3db_ghz": 1.0,
+    "review5_discrepancy": "Board 1 U5 pinout matched ems4000rsw.pdf Fig 3 / Table 2 and dabao_v3c.kicad_sch 10/10! Review 5 (REV5-CRIT-09) falsely flagged U5 by using a different package variant's pinout (QFN1.5x2.0 / DFN3x3 / MSOP-10)."
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "TPS22918DBVR": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "tps22918.pdf",
+   "datasheet_rev": "SLVSD76C (Jul 2017)",
+   "citations": {
+    "pinout": "tps22918.pdf p.3 (Sec 5)",
+    "electrical": "tps22918.pdf p.4-6 (Sec 6.3, 6.5, 6.6)",
+    "mechanical_dbv": "tps22918.pdf p.27 (DBV0006A)"
+   },
+   "package": {
+    "name": "SOT-23-6 (DBV0006A)",
+    "height_max_mm": 1.45,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "VIN",
+    "2": "GND",
+    "3": "ON (Active HIGH)",
+    "4": "CT (Slew-rate cap to GND; float if unused)",
+    "5": "QOD (Quick output discharge; tie to VOUT or via R, or float)",
+    "6": "VOUT"
+   },
+   "key_electrical_specs": {
+    "vin_v": "1.0-5.5",
+    "imax_a": 2.0,
+    "ron_5v_25c_mohm": {
+     "typ": 52,
+     "max": 59
+    },
+    "isd_max_ua": 0.1
+   },
+   "status_in_rev_i": "HISTORICAL_REFERENCE_SUPERSEDED"
+  },
+  "SN74LVC2G32": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "sn74lvc2g32.pdf",
+   "datasheet_rev": "SCES201N (Sep 2015)",
+   "citations": {
+    "pinout": "sn74lvc2g32.pdf p.3",
+    "mechanical": "sn74lvc2g32.pdf p.17 (DCT 1.3mm), p.20 (DCU 0.9mm)"
+   },
+   "packages": {
+    "SN74LVC2G32DCTR": {
+     "name": "SSOP-8 (DCT)",
+     "height_max_mm": 1.3
+    },
+    "SN74LVC2G32DCUR": {
+     "name": "VSSOP-8 (DCU)",
+     "height_max_mm": 0.9
+    }
+   },
+   "pins": {
+    "1": "1A",
+    "2": "1B",
+    "3": "2Y",
+    "4": "GND",
+    "5": "2A",
+    "6": "2B",
+    "7": "1Y",
+    "8": "VCC (1.65-5.5 V)"
+   },
+   "status_in_rev_i": "HISTORICAL_REFERENCE_SUPERSEDED"
+  },
+  "SN74LVC1G125DPWR": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "sn74lvc1g125.pdf",
+   "datasheet_rev": "SCES223U (Aug 2026)",
+   "citations": {
+    "pinout": "sn74lvc1g125.pdf p.3 (Sec 4)",
+    "mechanical_dpw": "sn74lvc1g04.pdf p.24-25 (DPW0005A)"
+   },
+   "package": {
+    "name": "X2SON-5 (DPW0005A)",
+    "body_mm": "0.80 x 0.80 (\u00b10.05)",
+    "height_max_mm": 0.4,
+    "land_pattern_mm": "4 outer pads 0.42x0.22 mm at 0.48 mm Y-pitch & 0.78 mm X-pitch + center 45deg-rotated 0.25x0.25 mm diamond pad (Pin 3 GND)"
+   },
+   "pins": {
+    "1": "OE# (Active LOW)",
+    "2": "A (Input)",
+    "3": "GND (center diamond pad)",
+    "4": "Y (Output)",
+    "5": "VCC (1.65-5.5 V)"
+   },
+   "status_in_rev_i": "HISTORICAL_REFERENCE_SUPERSEDED"
+  },
+  "SN74LVC1G04DPWR": {
+   "manufacturer": "Texas Instruments",
+   "datasheet_pdf": "sn74lvc1g04.pdf",
+   "datasheet_rev": "SCES214AF (Oct 2025)",
+   "citations": {
+    "pinout": "sn74lvc1g04.pdf p.3 (Sec 4)",
+    "mechanical_dpw": "sn74lvc1g04.pdf p.24-25 (DPW0005A)"
+   },
+   "package": {
+    "name": "X2SON-5 (DPW0005A)",
+    "body_mm": "0.80 x 0.80 (\u00b10.05)",
+    "height_max_mm": 0.4
+   },
+   "pins": {
+    "1": "NC",
+    "2": "A (Input)",
+    "3": "GND (center diamond pad)",
+    "4": "Y (Inverted output)",
+    "5": "VCC (1.65-5.5 V)"
+   },
+   "status_in_rev_i": "HISTORICAL_REFERENCE_SUPERSEDED"
+  },
+  "CW2017BAAD": {
+   "manufacturer": "CellWise Microelectronics",
+   "datasheet_pdfs": [
+    "cw2017.pdf (CW2017-DS V1.5, 2025/2026)",
+    "cw2017_ds_v1_1_page3.png (CW2017-DS V1.1, p.3)"
+   ],
+   "citations": {
+    "features_iq": "cw2017.pdf p.1 (CW2017-DS V1.5)",
+    "typical_application_rc": "cw2017.pdf p.2 (Fig 1)",
+    "ordering_and_pinout": "cw2017_ds_v1_1_page3.png (CW2017-DS V1.1, p.3)"
+   },
+   "package": {
+    "name": "TDFN 2mm x 2mm - 8L",
+    "body_mm": "2.00 x 2.00 (NOT 2x3 mm!)",
+    "pitch_mm": 0.5,
+    "height_max_mm": 0.8,
+    "top_mark": "2017BA / ADXXXX (CW2017BAAD); 2017AA / ADXXXX (CW2017AAAD)"
+   },
+   "pins_tdfn8": {
+    "1": "ID (ID measuring I/O; may float if unused)",
+    "2": "VCELL (Battery voltage monitor I/O \u2014 Fig 1 connects to VBAT+ via 470 Ohm + 1.0 uF RC)",
+    "3": "VDD (System power supply \u2014 Fig 1 connects to VBAT+ via 100 Ohm + 1.0 uF RC; do NOT tie to 3.3V while VCELL is 4.35V!)",
+    "4": "VSS (Ground)",
+    "5": "INT_N (Open-drain active-LOW alarm; 4.7k pull-up; may float if unused)",
+    "6": "TS (Thermistor measuring I/O for 10k/100k NTC; may float if unused on BAAD host-temp mode)",
+    "7": "SCL (I2C serial clock, 100/400 kHz)",
+    "8": "SDA (I2C serial data)"
+   },
+   "key_electrical_specs": {
+    "i2c_addr_7bit": "0x63",
+    "iq_normal_ua": 17.0,
+    "iq_sleep_ua": 0.6,
+    "adc_resolution_bits": 14,
+    "soc_accuracy_pct": 3.0
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "RF_Diplexer_and_DualBand_Antenna": {
+   "diplexer_status": {
+    "DPX165950DT-8031A1": "NON-EXISTENT TDK MPN! Do NOT use.",
+    "DPX165950DT-8030A1": "OBSOLETE/DISCONTINUED TDK MPN (1=GND, 2=COM, 3=GND, 4=5G, 5=GND, 6=2.4G).",
+    "DPX165950DT-8048A1": "Active TDK replacement \u2014 DIFFERENT PINOUT from -8030A1 (1=5G, 2=GND, 3=2.4G, 4=GND, 5=COM, 6=GND)!",
+    "LFD182G45DCHD481": "Murata diplexer officially recommended in esp32-c5_hw_design_guidelines_en.pdf p.13 (1.6x0.8 mm, 2450\u00b150 MHz / 5425\u00b1525 MHz, IL <= 0.4 dB @ 2.4G / <= 1.0 dB @ 5G).",
+    "2450DP14C5400": {
+     "manufacturer": "Johanson Technology",
+     "datasheet_pdf": "johanson_2450DP14C5400.pdf",
+     "citation": "johanson_2450DP14C5400.pdf p.1-2",
+     "package": "EIA 0603 (1.60 x 0.80 x 0.60 mm \u00b10.10, pitch 0.50 mm)",
+     "pins": {
+      "1": "High Freq Band (4900-5900 MHz)",
+      "2": "GND",
+      "3": "Low Freq Band (2400-2500 MHz)",
+      "4": "GND",
+      "5": "Common Port (Antenna)",
+      "6": "GND"
+     },
+     "insertion_loss_max_db": {
+      "2.4GHz": 0.8,
+      "5GHz": 1.2
+     }
+    }
+   },
+   "antenna_2450AD46A5400": {
+    "manufacturer": "Johanson Technology",
+    "mpn": "2450AD46A5400E (T&R)",
+    "datasheet_pdf": "johanson_2450AD46A5400.pdf",
+    "citation": "johanson_2450AD46A5400.pdf p.1 (dims & pins), p.2 (single combined feed), p.6 (two separate 2.4G/5G feeds)",
+    "package": {
+     "body_mm": {
+      "L": "8.50 \u00b1 0.20",
+      "W": "1.60 \u00b1 0.20",
+      "T": "1.20 +0.10/-0.20 (1.30 mm max)"
+     },
+     "rev_d_footprint_error": "Rev D used a fabricated 5.0 x 2.0 mm 2-pin footprint and shorted Pin 2 to GND! Real part is 8.50 x 1.60 mm 4-pin!"
+    },
+    "pins": {
+     "1": "5G Band Feed",
+     "2": "2.4G Band Feed (NEVER tie to GND \u2014 dead-shorts 2.4 GHz feed!)",
+     "3": "NC (MUST be soldered to floating PCB land pad; NOT GND)",
+     "4": "NC (MUST be soldered to floating PCB land pad; NOT GND)"
+    },
+    "dual_feed_advantage": "Per Page 6 (Mounting Consideration 2), Pin 1 (5G Feed) and Pin 2 (2.4G Feed) can connect directly to ESP32-C5 ANT_5G (Pin 48) and ANT_2G (Pin 42) through independent pi-matching networks, ELIMINATING the diplexer and its 0.8-1.2 dB insertion loss! Or tie Pin 1 + Pin 2 together (Page 2) for single combined feed via diplexer."
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "W25Q128JVPIQ": {
+   "manufacturer": "Winbond",
+   "datasheet_pdf": "w25q128jv.pdf",
+   "datasheet_rev": "Rev F (Mar 27, 2018)",
+   "citations": {
+    "pinout": "w25q128jv.pdf p.6 (Sec 3.2, Fig 1b, Sec 3.3)",
+    "mechanical_wson6x5": "w25q128jv.pdf p.70 (Sec 10.3, Package Code P)"
+   },
+   "package": {
+    "name": "WSON-8 6x5 mm (Package Code P)",
+    "body_mm": {
+     "D": "5.90-6.10 (6.00 nom)",
+     "E": "4.90-5.10 (5.00 nom)"
+    },
+    "height_mm": {
+     "min": 0.7,
+     "nom": 0.75,
+     "max": 0.8
+    },
+    "pitch_mm": 1.27,
+    "lead_mm": {
+     "b": "0.35-0.48 (0.40 nom)",
+     "L": "0.55-0.65 (0.60 nom)"
+    },
+    "exposed_pad_mm": {
+     "D2": "3.35-3.45 (3.40 nom)",
+     "E2": "4.25-4.35 (4.30 nom)",
+     "rule": "Not connected internally; may float or connect to GND; avoid exposed vias under pad."
+    }
+   },
+   "pins": {
+    "1": "/CS",
+    "2": "DO (IO1)",
+    "3": "/WP (IO2)",
+    "4": "GND",
+    "5": "DI (IO0)",
+    "6": "CLK",
+    "7": "/HOLD or /RESET (IO3)",
+    "8": "VCC (2.7-3.6 V)",
+    "9_EP": "GND/NC"
+   },
+   "key_electrical_specs": {
+    "fmax_mhz": 133,
+    "dpd_typ_ua": "< 1"
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "APS6404L-3SQR-ZR": {
+   "manufacturer": "AP Memory",
+   "datasheet_pdf": "aps6404l-3sqr-zr.pdf",
+   "datasheet_rev": "Rev 2.3 (Apr 30, 2020)",
+   "lcsc_verified": {
+    "code": "C3040877",
+    "mpn": "APS6404L-3SQR-ZR",
+    "stock_verified": true
+   },
+   "citations": {
+    "pinout": "aps6404l-3sqr-zr.pdf p.4 (Sec 3.1)",
+    "mechanical_uson8_3x2": "aps6404l-3sqr-zr.pdf p.6 (Sec 4.2)",
+    "dc_standby_current": "aps6404l-3sqr-zr.pdf p.22 (Table 9)"
+   },
+   "package": {
+    "name": "USON-8L 3x2 mm (Package Code ZR)",
+    "body_mm": {
+     "D": "2.90-3.10 (3.00 nom)",
+     "E": "1.90-2.10 (2.00 nom)"
+    },
+    "height_mm": {
+     "min": 0.4,
+     "nom": 0.45,
+     "max": 0.5
+    },
+    "pitch_mm": 0.5,
+    "lead_mm": {
+     "b": "0.20-0.30 (0.25 nom)",
+     "L": "0.40-0.50 (0.45 nom)"
+    },
+    "exposed_pad_mm": {
+     "D1": "0.10-0.30 (0.20 nom narrow bar)",
+     "E1": "1.50-1.70 (1.60 nom)"
+    }
+   },
+   "pins": {
+    "1": "/CE",
+    "2": "SO/SIO[1]",
+    "3": "SIO[2]",
+    "4": "VSS",
+    "5": "SI/SIO[0]",
+    "6": "SCLK",
+    "7": "SIO[3]",
+    "8": "VDD (2.7-3.6 V)"
+   },
+   "key_electrical_specs": {
+    "fmax_mhz": 133,
+    "icc_active_ma": {
+     "typ": 5.5,
+     "max": 7.0
+    },
+    "isb_standby_ua": {
+     "room_typ": 100,
+     "room_max": 140,
+     "std_85c_max": 250,
+     "ext_105c_max": 350
+    },
+    "sleep_budget_warning": "NO Deep Power-Down mode on APS6404L-3SQR! Always-on standby burns 100-140 uA @ 25C (up to 250 uA @ 85C), blowing past Board 2's 45-60 uA sleep budget unless power-gated by a load switch/P-FET!"
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "SN74LVC74ABQAR": {
+   "manufacturer": "Texas Instruments",
+   "mpn": "SN74LVC74ABQAR",
+   "datasheet_pdf": "sn74lvc74a.pdf",
+   "datasheet_rev": "SCAS287W (Rev Dec 2024)",
+   "citations": {
+    "device_info": "sn74lvc74a.pdf p.1 (Device Information)",
+    "pinout_bqa14": "sn74lvc74a.pdf p.3 (Fig 4-2, Table 4-1)",
+    "thermal_electrical": "sn74lvc74a.pdf p.5-6 (Sec 5.3-5.6)",
+    "mechanical_bqa0014a": "sn74lvc74a.pdf p.27 (BQA0014A Package Outline)",
+    "land_pattern_bqa0014a": "sn74lvc74a.pdf p.28-29 (BQA0014A Example Board Layout & Stencil)"
+   },
+   "package": {
+    "name": "WQFN-14 (TI BQA0014A)",
+    "canonical_footprint": "WQFN-14-1EP_3x2.5mm_P0.5mm",
+    "body_mm": {
+     "X": "2.40-2.60 (2.50 nom)",
+     "Y": "2.90-3.10 (3.00 nom)"
+    },
+    "height_mm": {
+     "min": 0.7,
+     "max": 0.8
+    },
+    "pitch_mm": 0.5,
+    "land_pattern_mm": {
+     "vertical_pads_1_14_7_8": "0.25 x 0.60 mm at x=+/-0.25, y=+/-1.40",
+     "horizontal_pads_2_6_and_9_13": "0.60 x 0.25 mm at x=+/-1.15, y=[-1.00, -0.50, 0.00, +0.50, +1.00]",
+     "exposed_pad_15": "1.00 x 1.50 mm centered at (0, 0), net=GND, 65% segmented paste",
+     "min_cu_gap_mm": 0.25,
+     "min_mask_web_mm": 0.15
+    }
+   },
+   "pins": {
+    "1": "1CLR# (Channel 1 async active-LOW clear)",
+    "2": "1D (Channel 1 data input)",
+    "3": "1CLK (Channel 1 positive-edge clock)",
+    "4": "1PRE# (Channel 1 async active-LOW preset; tie VDD_3V3 if unused)",
+    "5": "1Q (Channel 1 output)",
+    "6": "1Q# (Channel 1 inverted output)",
+    "7": "GND",
+    "8": "2Q# (Channel 2 inverted output)",
+    "9": "2Q (Channel 2 output)",
+    "10": "2PRE# (Channel 2 async active-LOW preset; tie VDD_3V3 if unused)",
+    "11": "2CLK (Channel 2 positive-edge clock)",
+    "12": "2D (Channel 2 data input)",
+    "13": "2CLR# (Channel 2 async active-LOW clear)",
+    "14": "VCC (1.65-3.6 V, tie VDD_3V3)",
+    "15": "EPAD (Exposed thermal pad, tie GND)"
+   },
+   "key_electrical_specs": {
+    "vcc_v": "1.65-3.6",
+    "input_tolerant_max_v": 5.5,
+    "tpd_max_3v3_ns": 5.2,
+    "r_theta_ja_bqa_c_per_w": 102.3
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "SN74LVC1G19DCKR": {
+   "manufacturer": "Texas Instruments",
+   "mpn": "SN74LVC1G19DCKR",
+   "datasheet_pdf": "sn74lvc1g19.pdf",
+   "datasheet_rev": "SCES464H (Rev Nov 2026)",
+   "citations": {
+    "pinout_dck6": "sn74lvc1g19.pdf p.3 (Fig 4-3, Table 4-1)",
+    "electrical": "sn74lvc1g19.pdf p.6 (Sec 5.5)",
+    "function_table": "sn74lvc1g19.pdf p.10 (Sec 7.1-7.4, Table 7-1)",
+    "mechanical_dck0006a": "sn74lvc1g19.pdf p.20 (DCK0006A Package Outline)"
+   },
+   "package": {
+    "name": "SC-70-6 (TI DCK0006A)",
+    "canonical_footprint": "SC-70-6",
+    "body_mm": {
+     "length": "1.85-2.15 (2.00 nom)",
+     "width": "1.10-1.40 (1.25 nom)",
+     "lead_span": "1.80-2.40"
+    },
+    "height_mm": {
+     "min": 0.8,
+     "max": 1.1
+    },
+    "pitch_mm": 0.65,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "A (Address input; selects Y0# when L, Y1# when H)",
+    "2": "GND",
+    "3": "E# (Enable input, active LOW)",
+    "4": "Y1# (Output 1, LOW when E#=L and A=H)",
+    "5": "VCC (1.65-5.5 V)",
+    "6": "Y0# (Output 0, LOW when E#=L and A=L)"
+   },
+   "key_electrical_specs": {
+    "vcc_v": "1.65-5.5",
+    "input_tolerant_max_v": 5.5,
+    "io_drive_3v3_ma": 24,
+    "tpd_max_3v3_ns": 5.4,
+    "icc_max_ua": 10.0,
+    "ioff_partial_power_down": true
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "TPS22919DCKR": {
+   "manufacturer": "Texas Instruments",
+   "mpn": "TPS22919DCKR",
+   "datasheet_pdf": "tps22919.pdf",
+   "datasheet_rev": "SLVSEN5B (Rev May 2019)",
+   "citations": {
+    "features": "tps22919.pdf p.1",
+    "pinout_dck6": "tps22919.pdf p.3 (Sec 5, DCK Package 6-Pin SC-70)",
+    "recommended_op_vil_vih": "tps22919.pdf p.4 (Sec 6.3 Recommended Operating Conditions)",
+    "electrical": "tps22919.pdf p.5 (Sec 6.5 Electrical Characteristics)",
+    "ordering": "tps22919.pdf p.20 (Package Option Addendum)"
+   },
+   "package": {
+    "name": "SC-70-6 (TI DCK0006A)",
+    "canonical_footprint": "SC-70-6",
+    "height_max_mm": 1.1,
+    "pitch_mm": 0.65,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "IN (Switch input, 1.6-5.5 V)",
+    "2": "GND",
+    "3": "ON (Active HIGH switch control input; V_IL_max=0.35 V, V_IH_min=1.0 V)",
+    "4": "NC (No connect, leave floating / isolated)",
+    "5": "QOD (Quick Output Discharge; tie to VOUT for internal discharge or float)",
+    "6": "VOUT (Switch output)"
+   },
+   "key_electrical_specs": {
+    "vin_v": "1.6-5.5",
+    "imax_a": 1.5,
+    "ron_3v6_25c_mohm": {
+     "typ": 90,
+     "max": 150
+    },
+    "iq_on_25c_ua": {
+     "typ": 8,
+     "max": 15
+    },
+    "r_pd_qod_3v3_ohm": {
+     "typ": 24,
+     "max": 35,
+     "note": "Internal Quick Output Discharge resistance (SLVSEN5B p.1, p.5 Sec 6.5); 150 Ohm was legacy TPS22918DBVR."
+    },
+    "isd_off_25c_na": {
+     "typ": 2,
+     "max": 20
+    },
+    "on_vil_max_v": 0.35,
+    "on_vih_min_v": 1.0,
+    "smart_pd_typ_kohm": 530,
+    "baochip_por_note": "On Board 1 (Baochip-1x U1), cold POR GPIOPU is 16 kOhm to 3.3 V; external pulldown on Pin 3 (ON) to GND MUST be <= 1.5 kOhm (e.g. 1.0 kOhm -> 0.20 V) to remain strictly below V_IL_max = 0.35 V."
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "AO3422": {
+   "manufacturer": "Alpha & Omega Semiconductor",
+   "mpn": "AO3422",
+   "datasheet_pdf": "AO3422.pdf",
+   "datasheet_rev": "Rev 2.1 (March 2024)",
+   "citations": {
+    "pinout_and_ratings": "AO3422.pdf p.1 (SOT23 Top/Bottom View & Absolute Maximum Ratings)",
+    "electrical": "AO3422.pdf p.2 (Electrical Characteristics)"
+   },
+   "package": {
+    "name": "SOT-23 (3-pin)",
+    "canonical_footprint": "SOT-23",
+    "height_max_mm": 1.15,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "G (Gate)",
+    "2": "S (Source)",
+    "3": "D (Drain)"
+   },
+   "key_electrical_specs": {
+    "type": "N-Channel Enhancement Mode MOSFET",
+    "vds_max_v": 55,
+    "vgs_max_v": 12,
+    "id_cont_25c_a": 2.1,
+    "vgs_th_v": {
+     "min": 0.6,
+     "typ": 1.3,
+     "max": 2.0
+    },
+    "rds_on_max_mohm": {
+     "vgs_4v5": 160,
+     "vgs_2v5": 200
+    }
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "BAT54XV2T1G": {
+   "manufacturer": "onsemi",
+   "mpn": "BAT54XV2T1G",
+   "datasheet_pdf": "BAT54XV2T1G.pdf",
+   "datasheet_rev": "Case 502 Issue G",
+   "citations": {
+    "pinout_and_ratings": "BAT54XV2T1G.pdf p.1 (SOD-523 Case 502 Pinout & Max Ratings)",
+    "electrical": "BAT54XV2T1G.pdf p.2 (Electrical Characteristics)",
+    "mechanical_case502": "BAT54XV2T1G.pdf p.4 (SOD-523-2 1.20x0.80x0.60 Case 502)"
+   },
+   "package": {
+    "name": "SOD-523 (2-pin, Case 502)",
+    "canonical_footprint": "SOD-523",
+    "body_mm": {
+     "length": 1.2,
+     "width": 0.8
+    },
+    "height_max_mm": 0.65,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "CATHODE (Polarity band)",
+    "2": "ANODE"
+   },
+   "key_electrical_specs": {
+    "type": "Single Schottky Barrier Diode",
+    "vr_max_v": 30,
+    "if_cont_ma": 200,
+    "vf_10ma_v": {
+     "typ": 0.35,
+     "max": 0.4
+    },
+    "ir_25v_ua": {
+     "typ": 0.3,
+     "max": 2.0
+    },
+    "trr_max_ns": 5.0
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "SN74LVC1G125DCKR": {
+   "manufacturer": "Texas Instruments",
+   "mpn": "SN74LVC1G125DCKR",
+   "datasheet_pdf": "sn74lvc1g125.pdf",
+   "datasheet_rev": "SCES223U (Rev Aug 2026)",
+   "citations": {
+    "package_info": "sn74lvc1g125.pdf p.1 (Package Information)",
+    "pinout_dck5": "sn74lvc1g125.pdf p.3 (Sec 4 Pin Configuration and Functions)",
+    "electrical_thermal_switching": "sn74lvc1g125.pdf p.5-7 (Sec 5.2-5.8)",
+    "orderable_addendum": "sn74lvc1g125.pdf p.20 (Active Production, SC70 DCK 5-pin, MSL1)",
+    "mechanical_dck0005a": "sn74lvc1g125.pdf p.47-49 (DCK0005A Rev 4214834/G 11/2024 Outline, Board Layout & Stencil)"
+   },
+   "package": {
+    "name": "SC-70-5 / SOT-353 (TI DCK0005A, JEDEC MO-203)",
+    "canonical_footprint": "SC-70-5",
+    "body_mm": {
+     "length": "1.85-2.15 (2.00 nom)",
+     "width": "1.10-1.40 (1.25 nom)",
+     "lead_span": "1.80-2.40 (2.10 nom)"
+    },
+    "height_mm": {
+     "min": 0.8,
+     "max": 1.1
+    },
+    "pitch_mm": 0.65,
+    "exposed_pad": false,
+    "land_pattern_dck0005a_mm": {
+     "pad_size": "0.95 x 0.40 (R0.05 corner radius, 5 pads)",
+     "column_center_to_center_x": 2.2,
+     "inner_gap_x": 1.25,
+     "outer_span_x": 3.15,
+     "pitch_y": 0.65,
+     "span_pin1_to_pin3_y": 1.3,
+     "vertical_gap_y": 0.25,
+     "pad_coords": {
+      "1": [
+       -1.1,
+       -0.65
+      ],
+      "2": [
+       -1.1,
+       0.0
+      ],
+      "3": [
+       -1.1,
+       0.65
+      ],
+      "4": [
+       1.1,
+       0.65
+      ],
+      "5": [
+       1.1,
+       -0.65
+      ]
+     },
+     "solder_mask": "NSMD preferred (0.07 mm max expansion)"
+    }
+   },
+   "pins": {
+    "1": "OE# (Output enable, active LOW; HIGH puts Y into Hi-Z)",
+    "2": "A (Data input, 5.5 V tolerant)",
+    "3": "GND",
+    "4": "Y (3-state output, 5.5 V tolerant when Hi-Z or VCC=0)",
+    "5": "VCC (1.65-5.5 V operating, 1.5 V data retention)"
+   },
+   "key_electrical_specs": {
+    "vcc_v": "1.65-5.5",
+    "input_tolerant_max_v": 5.5,
+    "io_drive_3v0_ma": 24,
+    "icc_max_ua": 10.0,
+    "ioff_max_ua": 10.0,
+    "ioz_max_ua": 10.0,
+    "tpd_max_3v3_15pf_ns": 3.7,
+    "tpd_max_3v3_50pf_85c_ns": 4.5,
+    "ten_max_3v3_85c_ns": 5.3,
+    "tdis_max_3v3_85c_ns": 5.0,
+    "r_theta_ja_dck_c_per_w": 371.0,
+    "esd_hbm_v": 2000,
+    "esd_cdm_v": 1000
+   },
+   "status_in_rev_i": "ACTIVE_REV_I"
+  },
+  "ESP32-C5HF4-V1.2": {
+   "status_in_rev_i": "ACTIVE_REV_I",
+   "manufacturer": "Espressif Systems",
+   "mpn": "ESP32-C5HF4-V1.2",
+   "canonical_family": "ESP32-C5",
+   "datasheet_pdf": "esp32-c5_datasheet_en.pdf",
+   "companion_pdf": "esp32-c5_hw_design_guidelines_en.pdf",
+   "lcsc_verified": {
+    "code": "C54951939",
+    "mpn": "ESP32-C5HF4-V1.2",
+    "jlcpcb_stock": 1990,
+    "digikey_pn": "1904-ESP32-C5HF4CT-ND"
+   },
+   "package": {
+    "name": "QFN-48-1EP_6x6mm_P0.4mm_EP4.70x4.70mm",
+    "body_mm": {
+     "D": 6.0,
+     "E": 6.0
+    },
+    "height_max_mm": 0.9,
+    "pitch_mm": 0.4,
+    "exposed_pad_mm": {
+     "D1": 4.7,
+     "E1": 4.7,
+     "net": "GND (Pin 49)"
+    }
+   },
+   "pins_summary": "Identical 49-pin QFN48 pinout to ESP32-C5HF4 (esp32-c5_datasheet_en.pdf p.17 Fig 2-2): Pins 26-32 NC (internal 4MB flash), Pin 42=ANT_2G, Pin 48=ANT_5G, Pins 2/43/47/49=GND.",
+   "rf_clc_pi_match_hdg_sec_1_3_6": {
+    "2p4_ghz_port_pin42": "CLC Pi-match: series L = 2.4 nH (Murata LQG15HS2N4S02D C97997 / Sunlord SDCL1005C2N4STDFM01 C370211 / TDK MLG1005S2N4ST000) + two DNP 1.5 pF 50V C0G shunts (0402CG1R5B500NT C285112 / GRM1555C1H1R5CA01D C76958)",
+    "5_ghz_port_pin48": "CLC Pi-match: series L = 1.5 nH (Murata LQG15HS1N5S02D C77106 / TDK MLG1005S1N5ST000 C98763) + two DNP 0.5 pF 50V C0G shunts (0402CG0R5B500NT C285052 / GRM1555C1HR50CA01D C76987)"
+   }
+  },
+  "74LVC1G19GW,125": {
+   "status_in_rev_i": "ACTIVE_REV_I",
+   "manufacturer": "Nexperia",
+   "mpn": "74LVC1G19GW,125",
+   "alt_mpn_pin_identical": "SN74LVC1G19DCKR (Texas Instruments)",
+   "datasheet_provenance": "Cross-verified against archived TI sn74lvc1g19.pdf (SCES464H p.3 Fig 4-3 & Table 4-1, JEDEC MO-203 SC-70-6) and live Nexperia 74LVC1G19 SOT363-2 specification on LCSC C148208 / DigiKey 1727-6072-1-ND.",
+   "lcsc_verified": {
+    "code": "C148208",
+    "mpn": "74LVC1G19GW,125",
+    "jlcpcb_stock": 1571,
+    "digikey_pn": "1727-6072-1-ND"
+   },
+   "package": {
+    "name": "SC-70-6 / SOT363-2",
+    "canonical_footprint": "SC-70-6",
+    "body_mm": {
+     "D": 2.0,
+     "E": 1.25
+    },
+    "height_max_mm": 1.1,
+    "pitch_mm": 0.65,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "A (Address select input)",
+    "2": "GND",
+    "3": "E# (Active-LOW enable input; HIGH forces both outputs HIGH)",
+    "4": "2Y# / Y1# (Active-LOW output 1: LOW when E#=L and A=H)",
+    "5": "VCC (1.65 V to 5.5 V)",
+    "6": "1Y# / Y0# (Active-LOW output 0: LOW when E#=L and A=L)"
+   },
+   "key_electrical_specs": {
+    "vcc_v": {
+     "min": 1.65,
+     "max": 5.5
+    },
+    "ioff_partial_power_down": true,
+    "icc_max_ua": 4.0
+   }
+  },
+  "2N7002DW-7-F": {
+   "status_in_rev_i": "ACTIVE_REV_I",
+   "manufacturer": "Diodes Incorporated",
+   "mpn": "2N7002DW-7-F",
+   "datasheet_provenance": "Standard JEDEC SOT-363 (SC-70-6) dual N-channel enhancement MOSFET pinout verified via live LCSC C83571 (291,262 stock) and Diodes Incorporated 2N7002DW DS30116 specification.",
+   "lcsc_verified": {
+    "code": "C83571",
+    "mpn": "2N7002DW-7-F",
+    "jlcpcb_stock": 291262,
+    "digikey_pn": "2N7002DW-FDICT-ND"
+   },
+   "package": {
+    "name": "SOT-363 (SC-70-6)",
+    "canonical_footprint": "SOT-363",
+    "body_mm": {
+     "D": 2.0,
+     "E": 1.25
+    },
+    "height_max_mm": 1.1,
+    "pitch_mm": 0.65,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "S1 (Source 1)",
+    "2": "G1 (Gate 1)",
+    "3": "D2 (Drain 2)",
+    "4": "S2 (Source 2)",
+    "5": "G2 (Gate 2)",
+    "6": "D1 (Drain 1)"
+   },
+   "key_electrical_specs": {
+    "vdss_v": 60,
+    "id_cont_ma": 115,
+    "vgs_th_v": {
+     "min": 1.0,
+     "max": 2.5
+    },
+    "rds_on_max_ohm": {
+     "vgs_10v": 7.5,
+     "vgs_5v": 7.5
+    }
+   }
+  },
+  "2N7002K-T1-GE3": {
+   "status_in_rev_i": "ACTIVE_REV_I",
+   "manufacturer": "Vishay Siliconix",
+   "mpn": "2N7002K-T1-GE3",
+   "alt_mpn": "2N7002K-7 (Diodes Incorporated, C85047, docs/datasheets/diodes_2n7002k.pdf)",
+   "datasheet_pdf": "vishay_2n7002k.pdf",
+   "companion_pdf": "diodes_2n7002k.pdf",
+   "lcsc_verified": {
+    "code": "C81445",
+    "mpn": "2N7002K-T1-GE3",
+    "jlcpcb_stock": 135972,
+    "digikey_pn": "2N7002K-T1-GE3CT-ND"
+   },
+   "package": {
+    "name": "SOT-23 (TO-236AB)",
+    "canonical_footprint": "SOT-23",
+    "body_mm": {
+     "D": 2.92,
+     "E": 1.3
+    },
+    "height_max_mm": 1.12,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "G (Gate, w/ integrated 2 kV HBM gate-source Zener ESD diode)",
+    "2": "S (Source)",
+    "3": "D (Drain)"
+   },
+   "key_electrical_specs": {
+    "vdss_v": 60,
+    "id_cont_ma": 300,
+    "vgs_th_v": {
+     "min": 1.0,
+     "max": 2.5
+    },
+    "rds_on_max_ohm": {
+     "vgs_10v": 2.0,
+     "vgs_4p5v": 4.0
+    },
+    "esd_hbm_v": 2000
+   }
+  },
+  "TTIHP27A-QFN64-TV0BIO": {
+   "status_in_rev_k": "ACTIVE_REV_K",
+   "manufacturer": "TinyTapeout / IHP Microelectronics (SG13CMOS5L 130 nm)",
+   "mpn": "TTIHP27A-QFN64-TV0BIO",
+   "datasheet_reference_md": "ttihp27a_qfn64_pinout_reference.md",
+   "upstream_sources": [
+    "TinyTapeout/tt-multiplexer (dev-ihp-sg13cmos5l: ol2/tt_top/tt_ihp_wrapper.v & rtl/tt_ihp_gpio.v)",
+    "TinyTapeout/tinytapeout-ihp-27a (main: verilog/dv/mux/test_mux_tb.v)",
+    "TinyTapeout/breakout-pcb (main: TinyTapeout:QFN_TT_IHP_REV25A)"
+   ],
+   "package": {
+    "name": "QFN-64-1EP_9x9mm_P0.5mm_EP4.7x4.7mm (QFN_TT_IHP_REV25A)",
+    "canonical_footprint": "QFN-64-1EP_9x9mm_P0.5mm_EP4.7x4.7mm",
+    "body_mm": {
+     "D": 9.0,
+     "E": 9.0
+    },
+    "height_max_mm": 0.9,
+    "pitch_mm": 0.5,
+    "exposed_pad_mm": {
+     "D1": 4.7,
+     "E1": 4.7,
+     "pin": 65,
+     "net": "GND (SUB)"
+    }
+   },
+   "pins_summary": "All 65 pins verified 1:1 against tt_ihp_wrapper.v pad_raw[0..63] + Pin 65 SUB: 1=ctrl_ena, 2=ctrl_sel_inc, 3=ctrl_sel_rst_n, 4..6=ctl[3..5](GND), 7..8=IOVSS(GND), 9..16=uo[0..7], 17/32/52=VDD_IO(3.3V), 18/31/51=GND_IO, 19..22/25..28/53..56/59..62=analog[0..15](distinct NC), 23/58=VAA_Analog(3.3V), 24/57=GND_Analog, 29/63=GND_Core, 30/64=VDD_Core(1.25V), 33..40=uio[0..7], 41..48=ui[0..7], 49=u_rst_n, 50=u_clk, 65=SUB(GND)."
+  },
+  "PCAL6416AHF,128": {
+   "status_in_rev_k": "ACTIVE_REV_K",
+   "manufacturer": "NXP Semiconductors",
+   "mpn": "PCAL6416AHF,128",
+   "datasheet_pdf": "PCAL6416A.pdf",
+   "datasheet_rev": "Rev. 5",
+   "lcsc_verified": {
+    "code": "C2652287",
+    "mpn": "PCAL6416AHF,128",
+    "jlcpcb_stock": 4126
+   },
+   "package": {
+    "name": "HWQFN-24 (SOT994-1)",
+    "canonical_footprint": "HWQFN-24_4x4mm_P0.5mm_EP",
+    "body_mm": {
+     "D": 4.0,
+     "E": 4.0
+    },
+    "height_max_mm": 0.8,
+    "pitch_mm": 0.5,
+    "exposed_pad_mm": {
+     "D1": 2.1,
+     "E1": 2.1,
+     "pin": 25,
+     "net": "GND (VSS)"
+    }
+   },
+   "pins": {
+    "1": "P0_0",
+    "2": "P0_1",
+    "3": "P0_2",
+    "4": "P0_3",
+    "5": "P0_4",
+    "6": "P0_5",
+    "7": "P0_6",
+    "8": "P0_7",
+    "9": "VSS (GND)",
+    "10": "P1_0",
+    "11": "P1_1",
+    "12": "P1_2",
+    "13": "P1_3",
+    "14": "P1_4",
+    "15": "P1_5",
+    "16": "P1_6",
+    "17": "P1_7",
+    "18": "ADDR (GND -> 0x20, VDD(P) -> 0x21)",
+    "19": "SCL",
+    "20": "SDA",
+    "21": "VDD(P)",
+    "22": "INT# (open-drain, active LOW)",
+    "23": "VDD(I2C-bus)",
+    "24": "RESET# (active LOW)",
+    "25": "EPAD (VSS / GND)"
+   }
+  },
+  "SN74AXC4T774RSVR": {
+   "status_in_rev_k": "ACTIVE_REV_K",
+   "manufacturer": "Texas Instruments",
+   "mpn": "SN74AXC4T774RSVR",
+   "datasheet_pdf": "SN74AXC4T774.pdf",
+   "datasheet_rev": "SCES898C",
+   "lcsc_verified": {
+    "code": "C1849454",
+    "mpn": "SN74AXC4T774RSVR",
+    "jlcpcb_stock": 12222
+   },
+   "package": {
+    "name": "UQFN-16 (RSV0016A)",
+    "canonical_footprint": "UQFN-16_1.8x2.6mm_P0.4mm_RSV",
+    "body_mm": {
+     "X": 1.8,
+     "Y": 2.6
+    },
+    "height_max_mm": 0.55,
+    "pitch_mm": 0.4,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "A1 (VCCA domain)",
+    "2": "A2 (VCCA domain)",
+    "3": "A3 (VCCA domain)",
+    "4": "A4 (VCCA domain)",
+    "5": "DIR3 (VCCA-referenced ONLY)",
+    "6": "DIR4 (VCCA-referenced ONLY)",
+    "7": "OE# (VCCA-referenced ONLY, active LOW)",
+    "8": "GND",
+    "9": "B4 (VCCB domain)",
+    "10": "B3 (VCCB domain)",
+    "11": "B2 (VCCB domain)",
+    "12": "B1 (VCCB domain)",
+    "13": "VCCB (0.65-3.6 V, switched VDD_3V3_WIFI)",
+    "14": "VCCA (0.65-3.6 V, always-on VDD_3V3)",
+    "15": "DIR1 (VCCA-referenced ONLY)",
+    "16": "DIR2 (VCCA-referenced ONLY)"
+   },
+   "key_electrical_specs": {
+    "vcc_isolation_below_100mv": true,
+    "internal_data_pulldown_typ_kohm": 71,
+    "max_pullup_for_vih_kohm": 4.7,
+    "jdbg_series_isolation_min_ohm": 330
+   }
+  },
+  "RX8130CE B6": {
+   "status_in_rev_k": "ACTIVE_REV_K",
+   "manufacturer": "Seiko Epson",
+   "mpn": "RX8130CE B6",
+   "datasheet_pdf": "RX8130CE.pdf",
+   "datasheet_rev": "ETM50E-02",
+   "lcsc_verified": {
+    "code": "C5879784",
+    "mpn": "RX8130CE B6",
+    "jlcpcb_stock": 4083
+   },
+   "package": {
+    "name": "SMD-10P (3.2 x 2.5 x 1.00 mm ceramic RTC w/ integrated 32.768 kHz crystal)",
+    "canonical_footprint": "SON-10_3.2x2.5mm_RX8130CE",
+    "body_mm": {
+     "X": 2.5,
+     "Y": 3.2
+    },
+    "height_max_mm": 1.0,
+    "pitch_mm": 0.7,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "VIO (I2C interface supply)",
+    "2": "SCL",
+    "3": "SDA",
+    "4": "FOUT (CMOS 32.768 kHz output, controlled via Reg 0x1C FSEL[1:0])",
+    "5": "/RST (open-drain)",
+    "6": "/IRQ (open-drain, active LOW)",
+    "7": "GND",
+    "8": "VDD",
+    "9": "VOUT (internal switched regulator node -> 1.0 uF cap to GND ONLY, NEVER tie to VDD/GND!)",
+    "10": "VBAT"
+   },
+   "key_electrical_specs": {
+    "i2c_addr_7bit": "0x32",
+    "ibak_fout_off_typ_ua": 1.5,
+    "idd_fout_32k_typ_ua": 3.5,
+    "t_str_s": {
+     "typ": 0.19,
+     "max": 1.0
+    }
+   }
+  },
+  "SN74LVC1G74DCUR": {
+   "status_in_rev_k": "ACTIVE_REV_K",
+   "manufacturer": "Texas Instruments",
+   "mpn": "SN74LVC1G74DCUR",
+   "datasheet_pdf": "SN74LVC1G74.pdf",
+   "datasheet_rev": "SCES794G",
+   "lcsc_verified": {
+    "code": "C70285",
+    "mpn": "SN74LVC1G74DCUR",
+    "jlcpcb_stock": 17660
+   },
+   "package": {
+    "name": "VSSOP-8 (TI DCU0008A)",
+    "canonical_footprint": "VSSOP-8_2.3x2mm_P0.5mm",
+    "height_max_mm": 0.9,
+    "pitch_mm": 0.5,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "CLK",
+    "2": "D",
+    "3": "Q# (active-LOW complementary push-pull output)",
+    "4": "GND",
+    "5": "Q (push-pull output)",
+    "6": "CLR# (asynchronous active-LOW clear)",
+    "7": "PRE# (asynchronous active-LOW preset)",
+    "8": "VCC (1.65-5.5 V)"
+   }
+  },
+  "SN74AUP1G17DBVR": {
+   "status_in_rev_k": "ACTIVE_REV_K",
+   "manufacturer": "Texas Instruments",
+   "mpn": "SN74AUP1G17DBVR",
+   "datasheet_pdf": "SN74AUP1G17.pdf",
+   "datasheet_rev": "SCES579J",
+   "lcsc_verified": {
+    "code": "C183012",
+    "mpn": "SN74AUP1G17DBVR",
+    "jlcpcb_stock": 3458
+   },
+   "package": {
+    "name": "SOT-23-5 (TI DBV0005A)",
+    "canonical_footprint": "SOT-23-5",
+    "height_max_mm": 1.45,
+    "pitch_mm": 0.95,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "NC (No internal connection)",
+    "2": "A (Schmitt-trigger input)",
+    "3": "GND",
+    "4": "Y (Push-pull CMOS output)",
+    "5": "VCC (0.8-3.6 V)"
+   }
+  },
+  "SG-210STF 48.0000MS3": {
+   "status_in_rev_k": "ACTIVE_REV_K",
+   "manufacturer": "Seiko Epson",
+   "mpn": "SG-210STF 48.0000MS3",
+   "datasheet_pdf": "SG-210STF.pdf",
+   "datasheet_rev": "X1G004171xxxx00",
+   "package": {
+    "name": "SMD 2520 4-Pin CMOS SPXO (2.5 x 2.0 x 0.80 mm)",
+    "canonical_footprint": "Osc_SG210STF_2520_4Pin",
+    "body_mm": {
+     "X": 2.5,
+     "Y": 2.0
+    },
+    "height_max_mm": 0.8,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "ST# (Standby / Output Enable: HIGH or open = oscillation enabled, LOW = oscillation stopped + OUT Hi-Z)",
+    "2": "GND",
+    "3": "OUT (48.0000 MHz CMOS clock output)",
+    "4": "VCC (1.60-3.63 V)"
+   },
+   "key_electrical_specs": {
+    "frequency_mhz": 48.0,
+    "tolerance_ppm": 25,
+    "vcc_v": {
+     "min": 1.6,
+     "max": 3.63
+    },
+    "icc_3v3_no_load_max_ma": 2.6,
+    "istd_st_low_3v3_max_ua": 2.7,
+    "t_str_max_ms": 3.0
+   }
+  },
+  "BAT54AW-7-F": {
+   "status_in_rev_k": "ACTIVE_REV_K",
+   "manufacturer": "Diodes Incorporated",
+   "mpn": "BAT54AW-7-F",
+   "alt_mpn": "BAT54AW,115 (Nexperia)",
+   "datasheet_pdf": "BAT54AW.pdf",
+   "datasheet_rev": "DS30015",
+   "lcsc_verified": {
+    "code": "C134404",
+    "mpn": "BAT54AW-7-F",
+    "jlcpcb_stock": 2856,
+    "digikey_pn": "BAT54AW-FDICT-ND"
+   },
+   "package": {
+    "name": "SOT-323 (SC-70-3, marking KL6)",
+    "canonical_footprint": "SOT-323",
+    "body_mm": {
+     "D": 2.0,
+     "E": 1.25
+    },
+    "height_max_mm": 1.1,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1": "K1 (Cathode 1)",
+    "2": "K2 (Cathode 2)",
+    "3": "A_COM (Common Anode)"
+   },
+   "key_electrical_specs": {
+    "vrrm_v": 30,
+    "if_ma": 200,
+    "vf_1ma_max_mv": 320,
+    "ir_25v_max_ua": 2.0
+   }
+  },
+  "YC124-JR-0710KL": {
+   "status_in_rev_k": "ACTIVE_REV_K",
+   "manufacturer": "YAGEO",
+   "mpn": "YC124-JR-0710KL",
+   "alt_mpn": "4D02WGJ0103TCE (UNI-ROYAL C25725) / YC124-FR-0710KL (C136853)",
+   "datasheet_pdf": "YC124.pdf",
+   "lcsc_verified": {
+    "code": "C326872",
+    "mpn": "YC124-JR-0710KL",
+    "jlcpcb_stock": 3196
+   },
+   "package": {
+    "name": "0402x4 Convex 8-Pin Resistor Array (2.0 x 1.0 x 0.45 mm)",
+    "canonical_footprint": "R_Array_Convex_4x0402",
+    "height_max_mm": 0.55,
+    "pitch_mm": 0.5,
+    "exposed_pad": false
+   },
+   "pins": {
+    "1_to_8": "Isolated resistor R1 (1 <-> 8)",
+    "2_to_7": "Isolated resistor R2 (2 <-> 7)",
+    "3_to_6": "Isolated resistor R3 (3 <-> 6)",
+    "4_to_5": "Isolated resistor R4 (4 <-> 5)"
+   }
+  }
+ },
+ "verified_orderable_mechanical_and_passives": {
+  "microsd_slot_le_1p25mm": {
+   "primary_recommended": {
+    "mpn": "DM3NW-SF-PEJ(800)",
+    "manufacturer": "Hirose Electric",
+    "type": "Push-Push microSD card connector with NC card-detect switch & nano-SIM jam prevention",
+    "height_mm": 1.15,
+    "pins": "1=DAT2, 2=CD/DAT3(CS#), 3=CMD(MOSI), 4=VDD, 5=CLK, 6=VSS, 7=DAT0(MISO), 8=DAT1, plus 2 NC card-detect switch terminals + shell GND tabs",
+    "rating": "0.5 A, 10,000 mating cycles, -30..+85 C",
+    "distributors": "DigiKey / Mouser / Hirose active production"
+   },
+   "secondary_note": "Molex 503398-1892 is 1.28 mm (0.03 mm above 1.25 mm); GCT MEM2075 is 1.40 mm; Amphenol 114-00841-68 (used in Rev D) is 1.42 mm."
+  },
+  "shielded_inductors_le_1p20mm": [
+   {
+    "role": "EPD Boost 47 uH",
+    "mpn": "VLS4012ET-470M",
+    "manufacturer": "TDK",
+    "size_mm": "4.0x4.0x1.20 max",
+    "L_uh": 47,
+    "isat_a": 0.41,
+    "dcr_max_ohm": 1.02
+   },
+   {
+    "role": "EPD Boost 47 uH (alt lowest DCR)",
+    "mpn": "NRS4012T470MDGJ",
+    "manufacturer": "Taiyo Yuden",
+    "size_mm": "4.0x4.0x1.20 max",
+    "L_uh": 47,
+    "isat_a": 0.35,
+    "dcr_max_ohm": 0.924
+   },
+   {
+    "role": "EPD Boost 47 uH (alt)",
+    "mpn": "SWPA4012S470MT",
+    "manufacturer": "Sunlord",
+    "size_mm": "4.0x4.0x1.20 max",
+    "L_uh": 47,
+    "isat_a": 0.35,
+    "dcr_max_ohm": 1.43
+   },
+   {
+    "role": "Frontlight Boost 10 uH",
+    "mpn": "VLS3012HBX-100M",
+    "manufacturer": "TDK",
+    "size_mm": "3.0x3.0x1.20 max",
+    "L_uh": 10,
+    "isat_a": 1.33,
+    "dcr_max_ohm": 0.415
+   },
+   {
+    "role": "Frontlight Boost 10 uH (alt)",
+    "mpn": "SWPA4012S100MT",
+    "manufacturer": "Sunlord",
+    "size_mm": "4.0x4.0x1.20 max",
+    "L_uh": 10,
+    "isat_a": 1.1,
+    "dcr_max_ohm": 0.345
+   },
+   {
+    "role": "3.3V / 0.86V Buck 2.2 uH",
+    "mpn": "DFE252012F-2R2M",
+    "manufacturer": "Murata",
+    "size_mm": "2.5x2.0x1.20 max",
+    "L_uh": 2.2,
+    "isat_a": 3.3,
+    "dcr_max_ohm": 0.082
+   },
+   {
+    "role": "2.2-2.4MHz Buck 1.0 uH (TPS62825/TPS62A02)",
+    "mpn": "DFE252012F-1R0M",
+    "manufacturer": "Murata",
+    "size_mm": "2.5x2.0x1.20 max",
+    "L_uh": 1.0,
+    "isat_a": 4.7,
+    "dcr_max_ohm": 0.04
+   }
+  ],
+  "schottky_diodes_40v_le_1p20mm": [
+   {
+    "mpn": "PMEG4010CEH,115",
+    "manufacturer": "Nexperia",
+    "package": "SOD-123F",
+    "vr_v": 40,
+    "if_a": 1.0,
+    "height_max_mm": 1.2
+   },
+   {
+    "mpn": "B5819W SL",
+    "manufacturer": "JSCJ",
+    "lcsc_verified": "C8598",
+    "package": "SOD-123",
+    "vr_v": 40,
+    "if_a": 1.0,
+    "height_max_mm": 1.35
+   }
+  ],
+  "ptc_fuses_0603_real": [
+   {
+    "mpn": "0603L110SLYR (or 0603L110/6AR)",
+    "manufacturer": "Littelfuse",
+    "package": "0603",
+    "ihold_a": 1.1,
+    "height_max_mm": 1.15,
+    "note": "Replaces Bel Fuse 0ZCG (which is an 1812 package falsely placed on 0603 pads in Board 1 BOM!)"
+   },
+   {
+    "mpn": "0603L150SLYR",
+    "manufacturer": "Littelfuse",
+    "package": "0603",
+    "ihold_a": 1.5,
+    "height_max_mm": 1.15
+   }
+  ],
+  "live_lcsc_verified_passives_and_discretes": [
+   {
+    "lcsc": "C1525",
+    "mpn": "CL05B104KO5NNNC",
+    "brand": "Samsung",
+    "pkg": "0402",
+    "spec": "100 nF 16V X7R"
+   },
+   {
+    "lcsc": "C307331",
+    "mpn": "CL05B104KB54PNC",
+    "brand": "Samsung",
+    "pkg": "0402",
+    "spec": "100 nF 50V X7R"
+   },
+   {
+    "lcsc": "C15195",
+    "mpn": "CL05B103KB5NNNC",
+    "brand": "Samsung",
+    "pkg": "0402",
+    "spec": "10 nF 50V X7R"
+   },
+   {
+    "lcsc": "C77012",
+    "mpn": "GRM155R71C473KA01D",
+    "brand": "Murata",
+    "pkg": "0402",
+    "spec": "47 nF 16V X7R"
+   },
+   {
+    "lcsc": "C14445",
+    "mpn": "CL05A105KP5NNNC",
+    "brand": "Samsung",
+    "pkg": "0402",
+    "spec": "1.0 uF 10V X5R"
+   },
+   {
+    "lcsc": "C52923",
+    "mpn": "CL05A105KA5NQNC",
+    "brand": "Samsung",
+    "pkg": "0402",
+    "spec": "1.0 uF 25V X5R"
+   },
+   {
+    "lcsc": "C12530",
+    "mpn": "CL05A225MQ5NSNC",
+    "brand": "Samsung",
+    "pkg": "0402",
+    "spec": "2.2 uF 6.3V X5R"
+   },
+   {
+    "lcsc": "C23733",
+    "mpn": "CL05A475MP5NRNC",
+    "brand": "Samsung",
+    "pkg": "0402",
+    "spec": "4.7 uF 10V X5R"
+   },
+   {
+    "lcsc": "C1545",
+    "mpn": "0402CG100J500NT",
+    "brand": "FH",
+    "pkg": "0402",
+    "spec": "10 pF 50V C0G"
+   },
+   {
+    "lcsc": "C1547",
+    "mpn": "0402CG120J500NT",
+    "brand": "FH",
+    "pkg": "0402",
+    "spec": "12 pF 50V C0G"
+   },
+   {
+    "lcsc": "C1548",
+    "mpn": "0402CG150J500NT",
+    "brand": "FH",
+    "pkg": "0402",
+    "spec": "15 pF 50V C0G"
+   },
+   {
+    "lcsc": "C1555",
+    "mpn": "0402CG220J500NT",
+    "brand": "FH",
+    "pkg": "0402",
+    "spec": "22 pF 50V C0G"
+   },
+   {
+    "lcsc": "C1562",
+    "mpn": "0402CG330J500NT",
+    "brand": "FH",
+    "pkg": "0402",
+    "spec": "33 pF 50V C0G"
+   },
+   {
+    "lcsc": "C1546",
+    "mpn": "0402CG101J500NT",
+    "brand": "FH",
+    "pkg": "0402",
+    "spec": "100 pF 50V C0G"
+   },
+   {
+    "lcsc": "C15849",
+    "mpn": "CL10A105KB8NNNC",
+    "brand": "Samsung",
+    "pkg": "0603",
+    "spec": "1.0 uF 50V X5R"
+   },
+   {
+    "lcsc": "C19666",
+    "mpn": "CL10A475KO8NNNC",
+    "brand": "Samsung",
+    "pkg": "0603",
+    "spec": "4.7 uF 16V X5R"
+   },
+   {
+    "lcsc": "C19702",
+    "mpn": "CL10A106KP8NNNC",
+    "brand": "Samsung",
+    "pkg": "0603",
+    "spec": "10 uF 10V X5R"
+   },
+   {
+    "lcsc": "C96446",
+    "mpn": "CL10A106MA8NRNC",
+    "brand": "Samsung",
+    "pkg": "0603",
+    "spec": "10 uF 25V X5R"
+   },
+   {
+    "lcsc": "C59461",
+    "mpn": "CL10A226MQ8NRNC",
+    "brand": "Samsung",
+    "pkg": "0603",
+    "spec": "22 uF 6.3V X5R"
+   },
+   {
+    "lcsc": "C15850",
+    "mpn": "CL21A106KAYNNNE",
+    "brand": "Samsung",
+    "pkg": "0805",
+    "spec": "10 uF 25V X5R"
+   },
+   {
+    "lcsc": "C45783",
+    "mpn": "CL21A226MAQNNNE",
+    "brand": "Samsung",
+    "pkg": "0805",
+    "spec": "22 uF 25V X5R"
+   },
+   {
+    "lcsc": "C440198",
+    "mpn": "GRM21BR61H106KE43L",
+    "brand": "Murata",
+    "pkg": "0805",
+    "spec": "10 uF 50V X5R (F.Cu HV EPD/FL)"
+   },
+   {
+    "lcsc": "C17168",
+    "mpn": "0402WGF0000TCE",
+    "brand": "UNI-ROYAL",
+    "pkg": "0402",
+    "spec": "0 Ohm 1%"
+   },
+   {
+    "lcsc": "C106232",
+    "mpn": "RC0402FR-07100RL",
+    "brand": "YAGEO",
+    "pkg": "0402",
+    "spec": "100 Ohm 1%"
+   },
+   {
+    "lcsc": "C11702",
+    "mpn": "0402WGF1001TCE",
+    "brand": "UNI-ROYAL",
+    "pkg": "0402",
+    "spec": "1.0 kOhm 1%"
+   },
+   {
+    "lcsc": "C25879",
+    "mpn": "0402WGF2201TCE",
+    "brand": "UNI-ROYAL",
+    "pkg": "0402",
+    "spec": "2.2 kOhm 1%"
+   },
+   {
+    "lcsc": "C105871",
+    "mpn": "RC0402FR-074K7L",
+    "brand": "YAGEO",
+    "pkg": "0402",
+    "spec": "4.7 kOhm 1%"
+   },
+   {
+    "lcsc": "C105872",
+    "mpn": "RC0402FR-075K1L",
+    "brand": "YAGEO",
+    "pkg": "0402",
+    "spec": "5.1 kOhm 1%"
+   },
+   {
+    "lcsc": "C60490",
+    "mpn": "RC0402FR-0710KL",
+    "brand": "YAGEO",
+    "pkg": "0402",
+    "spec": "10 kOhm 1%"
+   },
+   {
+    "lcsc": "C25779",
+    "mpn": "0402WGF3302TCE",
+    "brand": "UNI-ROYAL",
+    "pkg": "0402",
+    "spec": "33.0 kOhm 1% (BQ25185 ILIM1100 4.35V)"
+   },
+   {
+    "lcsc": "C25894",
+    "mpn": "0402WGF4322TCE",
+    "brand": "UNI-ROYAL",
+    "pkg": "0402",
+    "spec": "43.2 kOhm 1% (BQ25185 ILIM500 4.35V)"
+   },
+   {
+    "lcsc": "C25792",
+    "mpn": "0402WGF4702TCE",
+    "brand": "UNI-ROYAL",
+    "pkg": "0402",
+    "spec": "47 kOhm 1%"
+   },
+   {
+    "lcsc": "C60491",
+    "mpn": "RC0402FR-07100KL",
+    "brand": "YAGEO",
+    "pkg": "0402",
+    "spec": "100 kOhm 1%"
+   },
+   {
+    "lcsc": "C474132",
+    "mpn": "0402WGF4704TCE",
+    "brand": "UNI-ROYAL",
+    "pkg": "0402",
+    "spec": "4.7 MOhm 1%"
+   },
+   {
+    "lcsc": "C76891",
+    "mpn": "BLM15PD121SN1D",
+    "brand": "Murata",
+    "pkg": "0402",
+    "spec": "120 Ohm @ 100 MHz, 1.5 A, 0.095 Ohm DCR (replaces 200 mA BLM15HD182SN1D on RF rail!)"
+   },
+   {
+    "lcsc": "C76890",
+    "mpn": "BLM15HG601SN1D",
+    "brand": "Murata",
+    "pkg": "0402",
+    "spec": "600 Ohm @ 100 MHz analog bead"
+   },
+   {
+    "lcsc": "C10487",
+    "mpn": "SI2301CDS-T1-GE3",
+    "brand": "Vishay",
+    "pkg": "SOT-23",
+    "spec": "P-CH MOSFET -20V -3.1A"
+   },
+   {
+    "lcsc": "C37704",
+    "mpn": "BAT54C,215",
+    "brand": "Nexperia",
+    "pkg": "SOT-23",
+    "spec": "Dual Schottky 30V"
+   },
+   {
+    "lcsc": "C15999",
+    "mpn": "USBLC6-2P6",
+    "brand": "ST",
+    "pkg": "SOT-666",
+    "spec": "USB 2.0 ESD array"
+   },
+   {
+    "lcsc": "C49186227",
+    "mpn": "EMS4000RSW",
+    "brand": "EnergyMath",
+    "pkg": "QFN-10 (1.4x1.8)",
+    "spec": "USB 2.0 2:1 mux"
+   },
+   {
+    "lcsc": "C3040877",
+    "mpn": "APS6404L-3SQR-ZR",
+    "brand": "AP Memory",
+    "pkg": "USON-8 (3x2)",
+    "spec": "64Mb QSPI PSRAM"
+   },
+   {
+    "lcsc": "C97997",
+    "mpn": "LQG15HS2N4S02D",
+    "brand": "Murata",
+    "pkg": "0402",
+    "spec": "2.4 nH +/-0.3 nH 850 mA SRF>=6GHz RF inductor (2.4GHz CLC series L)"
+   },
+   {
+    "lcsc": "C370211",
+    "mpn": "SDCL1005C2N4STDFM01",
+    "brand": "Sunlord",
+    "pkg": "0402",
+    "spec": "2.4 nH +/-0.3 nH RF inductor (alt 2.4GHz CLC series L)"
+   },
+   {
+    "lcsc": "C77106",
+    "mpn": "LQG15HS1N5S02D",
+    "brand": "Murata",
+    "pkg": "0402",
+    "spec": "1.5 nH +/-0.3 nH 1000 mA SRF>=6GHz RF inductor (5GHz CLC series L)"
+   },
+   {
+    "lcsc": "C98763",
+    "mpn": "MLG1005S1N5ST000",
+    "brand": "TDK",
+    "pkg": "0402",
+    "spec": "1.5 nH +/-0.3 nH 1000 mA RF inductor (5GHz CLC series L)"
+   },
+   {
+    "lcsc": "C27146",
+    "mpn": "SDCL1005C1N5STDF",
+    "brand": "Sunlord",
+    "pkg": "0402",
+    "spec": "1.5 nH +/-0.3 nH RF inductor (alt 5GHz CLC series L)"
+   },
+   {
+    "lcsc": "C285112",
+    "mpn": "0402CG1R5B500NT",
+    "brand": "FH",
+    "pkg": "0402",
+    "spec": "1.5 pF +/-0.1 pF 50V C0G (2.4GHz CLC DNP shunt)"
+   },
+   {
+    "lcsc": "C1552",
+    "mpn": "0402CG1R5C500NT",
+    "brand": "FH",
+    "pkg": "0402",
+    "spec": "1.5 pF +/-0.25 pF 50V C0G (2.4GHz CLC DNP shunt)"
+   },
+   {
+    "lcsc": "C76958",
+    "mpn": "GRM1555C1H1R5CA01D",
+    "brand": "Murata",
+    "pkg": "0402",
+    "spec": "1.5 pF +/-0.25 pF 50V C0G (2.4GHz CLC DNP shunt)"
+   },
+   {
+    "lcsc": "C285052",
+    "mpn": "0402CG0R5B500NT",
+    "brand": "FH",
+    "pkg": "0402",
+    "spec": "0.5 pF +/-0.1 pF 50V C0G (5GHz CLC DNP shunt)"
+   },
+   {
+    "lcsc": "C1544",
+    "mpn": "0402CG0R5C500NT",
+    "brand": "FH",
+    "pkg": "0402",
+    "spec": "0.5 pF +/-0.25 pF 50V C0G (5GHz CLC DNP shunt)"
+   },
+   {
+    "lcsc": "C76987",
+    "mpn": "GRM1555C1HR50CA01D",
+    "brand": "Murata",
+    "pkg": "0402",
+    "spec": "0.5 pF +/-0.25 pF 50V C0G (5GHz CLC DNP shunt)"
+   },
+   {
+    "lcsc": "C148208",
+    "mpn": "74LVC1G19GW,125",
+    "brand": "Nexperia",
+    "pkg": "SC-70-6",
+    "spec": "1-of-2 Decoder/Demux SOT363-2"
+   },
+   {
+    "lcsc": "C83571",
+    "mpn": "2N7002DW-7-F",
+    "brand": "Diodes Inc.",
+    "pkg": "SOT-363",
+    "spec": "Dual N-CH MOSFET 60V 115mA"
+   },
+   {
+    "lcsc": "C81445",
+    "mpn": "2N7002K-T1-GE3",
+    "brand": "Vishay",
+    "pkg": "SOT-23",
+    "spec": "N-CH MOSFET 60V 300mA 2kV Gate-ESD"
+   }
+  ]
+ },
+ "discrepancies_caught": {
+  "new_defects_missed_by_all_5_reviewers": [
+   {
+    "id": "ORACLE-NEW-01",
+    "severity": "CRITICAL",
+    "boards": [
+     "pcb_bao1x_c5",
+     "pcb_tt27a_c5"
+    ],
+    "component": "Y_C5 (ESP32-C5 Crystal)",
+    "finding": "Both Rev D boards populate a 40.000 MHz crystal (X201640MLB4SI), whereas esp32-c5_hw_design_guidelines_en.pdf p.11 explicitly states: 'The ESP32-C5 firmware only supports 48 MHz crystal (\u00b110 ppm)' and recommends a 24 nH series inductor on XTAL_P."
+   },
+   {
+    "id": "ORACLE-NEW-02",
+    "severity": "CRITICAL",
+    "boards": [
+     "pcb_bao1x_c5",
+     "pcb_tt27a_c5"
+    ],
+    "component": "ANT1 (Johanson 2450AD46A5400)",
+    "finding": "Both Rev D boards use a fabricated 5.0x2.0 mm 2-pin footprint and short Pin 2 to GND. Per johanson_2450AD46A5400.pdf p.1, physical dimensions are 8.50 x 1.60 x 1.20 mm (1.30 mm max) with 4 pins: Pin 1=5G Feed, Pin 2=2.4G Feed (DEAD-SHORTED TO GND on both boards!), Pins 3 & 4=NC (must be soldered to floating pads)."
+   },
+   {
+    "id": "ORACLE-NEW-03",
+    "severity": "CRITICAL",
+    "boards": [
+     "pcb_bao1x_c5",
+     "pcb_tt27a_c5"
+    ],
+    "component": "U_WIFI (ESP32-C5 ordering code & EPAD)",
+    "finding": "'ESP32-C5-NR4' does not exist in esp32-c5_datasheet_en.pdf Table 1-1 p.14. Real QFN48 (6x6 mm) ordering codes are ESP32-C5HF4 (4 MB in-package flash, no external flash needed), ESP32-C5HR2 (2 MB PSRAM + external flash), and ESP32-C5HR8 (8 MB PSRAM + external flash). Also QFN48 EPAD is 4.70x4.70 mm (p.88 Fig 7-1), NOT 4.2x4.2 mm."
+   },
+   {
+    "id": "ORACLE-NEW-04",
+    "severity": "CRITICAL",
+    "boards": [
+     "pcb_tt27a_c5"
+    ],
+    "component": "U_LDO1V25 (TLV755125PDRVR)",
+    "finding": "'TLV755125PDRVR' (1.25 V) does NOT exist in TI's tlv755p.pdf Orderable Addendum (p.26). Fixed TLV755P jumps from 1.20 V (TLV75512PDRVR) to 1.50 V (TLV75515PDRVR). Use adjustable TLV75801PDRVR (tlv758p.pdf p.3, p.26, WSON-6 0.8mm) for 1.25 V TTIHP27a core trim."
+   },
+   {
+    "id": "ORACLE-NEW-05",
+    "severity": "HIGH",
+    "boards": [
+     "pcb_tt27a_c5"
+    ],
+    "component": "U_DIPLEX (DPX165950DT-8031A1)",
+    "finding": "TDK 'DPX165950DT-8031A1' does not exist in TDK's catalog (-8030A1 is obsolete; active -8048A1 has a different pinout). Use Johanson 2450DP14C5400, Murata LFD182G45DCHD481 (Espressif HDG p.13), OR direct dual-feed into 2450AD46A5400 (eliminating the diplexer entirely!)."
+   },
+   {
+    "id": "ORACLE-NEW-06",
+    "severity": "HIGH",
+    "boards": [
+     "pcb_bao1x_c5",
+     "pcb_tt27a_c5"
+    ],
+    "component": "U_CHG (BQ25185DLHR OVP & VSYS tracking)",
+    "finding": "Per bq25185.pdf p.6 & p.15: (1) VIN_OVP is 18.0-19.0 V (18.5 V typ), NOT 6.6 V as claimed in netlist.json & TESTING_PLAN.md (so a 6.8 V OVP test will NOT trip OVP!); (2) At VBATREG = 4.35 V (> 4.3 V), VSYS enters battery-tracking mode (VSYS = max(3.8 V, VBAT + 225 mV), up to 4.575 V, NOT fixed 4.5 V)."
+   },
+   {
+    "id": "ORACLE-NEW-07",
+    "severity": "HIGH",
+    "boards": [
+     "pcb_bao1x_c5",
+     "pcb_tt27a_c5"
+    ],
+    "component": "U_RTC (PCF8563BS EPAD & height)",
+    "finding": "Per PCF8563.pdf p.9 Footnote [1] & p.37: (1) Exposed die pad MUST be electrically isolated (both boards illegally tied Pin 11 EPAD to GND); (2) SOT650-1 max height is 1.00 mm (0.85 mm nom), exceeding the 0.80 mm B.Cu Z-height ceiling (Rev D BOM falsely listed 0.75 mm)."
+   },
+   {
+    "id": "ORACLE-NEW-08",
+    "severity": "HIGH",
+    "boards": [
+     "pcb_tt27a_c5"
+    ],
+    "component": "U_PSRAM (APS6404L-3SQR-ZR sleep current)",
+    "finding": "Per aps6404l-3sqr-zr.pdf p.22 Table 9: APS6404L-3SQR-ZR has NO Deep Power-Down mode and draws 100 uA typ / 140 uA max at 25C (250 uA at 85C) in standby \u2014 making Board 2's 45-60 uA sleep budget impossible unless power-gated."
+   },
+   {
+    "id": "ORACLE-NEW-09",
+    "severity": "MEDIUM",
+    "boards": [
+     "pcb_tt27a_c5"
+    ],
+    "component": "U_IOEXP / U_IOEXP_IN (TCA6408ARSVR fake EPAD)",
+    "finding": "Per tca6408a.pdf p.3 Fig 5-3 & p.44 RSV0016A: UQFN-16 RSV package has NO exposed pad. Board 2 created a fabricated Pin 17 EPAD tied to GND."
+   },
+   {
+    "id": "ORACLE-NEW-10",
+    "severity": "CRITICAL",
+    "boards": [
+     "pcb_bao1x_c5",
+     "pcb_tt27a_c5"
+    ],
+    "component": "BOM LCSC Part Numbers (Both Boards)",
+    "finding": "Live verification against wmsc.lcsc.com showed 83 of 93 LCSC C-codes across BOTH Rev D BOMs are mismatched or non-existent (e.g., C2843782 CW2017 -> RGB LED; C514289 PCF8563BS -> ADI LFCSP-64 clock gen; C142310 TPD4E05U06 -> 1206 LED; C145759 SMF5.0A -> PIC32 MCU; C143801 Si1308EDL -> rotary encoder; C424667 FH34SRJ-24S -> 120-pin 0.2mm FPC; C5123456 APS6404L -> ESD diode; C106224/C106225/C76934/C76935 0402 -> 0201)."
+   }
+  ],
+  "reviewer_errors_and_false_positives_caught": [
+   {
+    "reviewer": "Review 5 (REV5-CRIT-02)",
+    "component": "USBLC6-2P6",
+    "reviewer_claim": "Claimed Pins 5 and 6 were swapped on both boards, shorting 5V VBUS to USB D+.",
+    "oracle_verdict": "FALSE POSITIVE \u2014 REVIEWER HALLUCINATED PINOUT! Per usblc6-2.pdf p.1, Pin 5 IS VBUS and Pin 6 IS I/O1. Both Rev D boards wired USBLC6-2P6 6/6 correctly; applying Review 5's fix would dead-short VBUS to USB D+!"
+   },
+   {
+    "reviewer": "Review 5 (REV5-CRIT-09)",
+    "component": "EMS4000RSW (U5, Board 1)",
+    "reviewer_claim": "Claimed Board 1 U5 pinout was scrambled, shorting VDD_3V3 to C0+ and USBC_N to GND.",
+    "oracle_verdict": "FALSE POSITIVE \u2014 REVIEWER CONFUSED PACKAGE VARIANTS! Per ems4000rsw.pdf p.3 Fig 3 & p.4 Table 2 (QFN1.4x1.8-10L) and dabao_v3c.kicad_sch U5, Board 1's 10/10 pinout (1=C0+,2=C0-,3=GND,4=L0-,5=L0+,6=L1-,7=L1+,8=EN#,9=VDD,10=SEL) is 100% EXACT!"
+   },
+   {
+    "reviewer": "Review 1 (REV1-C03)",
+    "component": "PCF8563BS (U_RTC)",
+    "reviewer_claim": "Claimed HVSON-10 shorts I2C0_SCL to VSS (Pin 7) and leaves VDD (Pin 3) unpowered.",
+    "oracle_verdict": "WRONG PINOUT CITED! Per PCF8563.pdf p.8 Fig 2 & Table 3, Pin 7 IS SCL, Pin 5 IS VSS, Pin 9 IS VDD, Pin 3 IS n.c., and Pin 4 IS INT#. The real Rev D defect is Pins 3/4/5 shifted (shorting INT# Pin 4 to GND and floating VSS Pin 5, as Review 5 correctly stated) plus tying isolated EPAD to GND."
+   },
+   {
+    "reviewer": "Review 1 (REV1-C07) & replacement recommendation",
+    "component": "SN74AUP2G79DCUR / SN74LVC2G74",
+    "reviewer_claim": "Claimed Board 2 swapped Pins 5 & 6 (2D/2CLK) on SN74AUP2G79DCUR, and recommended replacing with a single SN74AUP2G74.",
+    "oracle_verdict": "TWO ERRORS! (1) Per ti_sn74aup2g79.pdf p.1, Pin 5 IS 2CLK and Pin 6 IS 2D \u2014 Board 2's pinout was 8/8 exact (only missing CLR# and shared TDO clock were real defects); (2) Per sn74lvc2g74.pdf p.3, 2G74 is a SINGLE flip-flop (1x FF), not dual \u2014 need 2x SN74LVC2G74DCUR or 1x SN74LVC74A."
+   },
+   {
+    "reviewer": "Review 1 (False Passes)",
+    "component": "TS3A5018RSVR & TLV755125PDRVR",
+    "reviewer_claim": "Marked TS3A5018RSVR and TLV755125PDRVR as verified/PASS.",
+    "oracle_verdict": "MISSED CRITICAL BUGS! Board 2 wired all three TS3A5018RSVR chips with SOIC-16 pinouts on UQFN-16 footprints (Pin 8=GND instead of Pin 6=GND, Pin 16=V+ instead of Pin 14=V+ \u2014 caught by Review 5), and TLV755125PDRVR does not exist!"
+   },
+   {
+    "reviewer": "Review 1 (REV1-C12 Quantitative Error)",
+    "component": "BQ25185DLHR TS/MR",
+    "reviewer_claim": "Claimed 10 kOhm R_TS_BIAS in parallel with 10 kOhm NTC causes permanent hot-battery fault at 25 C.",
+    "oracle_verdict": "QUANTITATIVELY IMPRECISE (right action, wrong threshold): Per bq25185.pdf p.8, 38 uA * (10k||10k = 5k) = 0.190 V > VHOT_ENTRY (0.115 V typ, 0.125 V max), so it does NOT trip at 25C; instead it shifts HOT cutoff prematurely to ~45C and permanently DISABLES sub-0C COLD protection (V_TS can never reach 1.0075 V!). R_TS_BIAS must still be DNP."
+   },
+   {
+    "reviewer": "Review 3 (CW2017BAAD fix)",
+    "component": "CW2017BAAD",
+    "reviewer_claim": "Described package as '2x3 mm' and recommended wiring Pin 3 = VDD_3V3 while Pin 2 = VBAT_1S via 1k RC.",
+    "oracle_verdict": "WRONG PACKAGE & DANGEROUS SUPPLY! Per cw2017.pdf p.1-2 & cw2017_ds_v1_1_page3.png: package is 2x2 mm TDFN-8, and Figure 1 powers BOTH VDD (via 100 Ohm + 1.0 uF) and VCELL (via 470 Ohm + 1.0 uF) from VBAT+ (putting 4.35 V VCELL on a 3.3 V-powered VDD risks forward-biasing input protection diodes!)."
+   },
+   {
+    "reviewer": "Review 4 (CRIT-04 & MED-04)",
+    "component": "ESP32-C5 & PCF8563BS",
+    "reviewer_claim": "Claimed 'NR4' has in-package SiP flash conflicting with U_C5_FLASH, and claimed Board 1 U_RTC used a Maxim MAX31328 20-pin pinout.",
+    "oracle_verdict": "BOTH HALLUCINATED! (1) 'NR4' does not exist and 'R' = PSRAM (not flash) in Espressif nomenclature (p.14); (2) Board 1 U_RTC has 10 pins (1,2,3,4,6,7,9,11) \u2014 an off-by-one shift of PCF8563BS HVSON-10, NOT a 20-pin MAX31328."
+   },
+   {
+    "reviewer": "Review 1 (REV1-C10)",
+    "component": "DPX165950DT-8031A1",
+    "reviewer_claim": "Claimed 2.4 GHz and 5 GHz ports were swapped on DPX165950DT-8031A1.",
+    "oracle_verdict": "PART DOES NOT EXIST! Board 2's pinout (2=COM, 4=5G, 6=2.4G) actually matched obsolete TDK DPX165950DT-8030A1, while DPX165950DT-8031A1 does not exist in TDK's catalog and active -8048A1 / Johanson 2450DP14C5400 use 1=5G, 3=2.4G, 5=COM."
+   }
+  ],
+  "confirmed_rev_d_ic_pinout_defects": [
+   "Board 1 U_WIFI (ESP32-C5): Completely fabricated ESP32-C3/C6 hybrid pinout (shorts ANT_2G/ANT_5G/VDDA/GND) + missing boot flash if non-HF4 + wrong 40 MHz crystal + wrong 4.2x4.2 EPAD.",
+   "Board 2 U_WIFI (ESP32-C5): Pins 25-46 scrambled (shorts VDDA2 Pin 41 to GND, shorts GND Pin 43 to VDD_3V3_WIFI_RF, grounds GPIO28 Pin 38 forcing Download Mode) + wrong 40 MHz crystal + wrong 4.2x4.2 EPAD.",
+   "Both Boards U_RTC (PCF8563BS HVSON-10): Pins 3/4/5 shifted (INT# Pin 4 shorted to GND, VSS Pin 5 floating) + isolated EPAD tied to GND + double 12 pF caps ignoring internal 25 pF C_OSCO + 1.00 mm max height on 0.80 mm B.Cu.",
+   "Both Boards U_GAUGE (CW2017BAAD TDFN-8): 7 of 8 pins scrambled (VDD Pin 3 shorted to GND, VSS Pin 4 wired to ALRT#, INT_N Pin 5 wired to SDA, TS Pin 6 wired to SCL, SCL Pin 7 grounded, SDA Pin 8 NC).",
+   "Board 2 U_FL_BOOST (TPS61165DBVR SOT-23-6): 5 of 6 pins scrambled (only Pin 5=COMP correct); plus BOTH boards use constant-current TPS61165 with cathode PWM -> 38 V OVP destroys 20 V FETs & 30 V diodes.",
+   "Board 2 U_CMP (TLV3501AIDRVR): Non-existent WSON-6 package + fabricated pinout + SHDN tied HIGH (permanently disabled!).",
+   "Board 2 U_SD_MUX, U_FL_MUX, U_EPD_ISO (TS3A5018RSVR): All three use SOIC-16 pinouts on UQFN-16 RSV footprints (Pin 8=GND instead of Pin 6=GND; Pin 16=V+ instead of Pin 14=V+).",
+   "Both Boards ANT1 (2450AD46A5400): Fabricated 5.0x2.0 mm 2-pin footprint (real is 8.50x1.60 mm 4-pin) + Pin 2 (2.4 GHz Feed) dead-shorted to GND!",
+   "Board 2 U_LDO1V25 (TLV755125PDRVR): Non-existent TI ordering code (use TLV75801PDRVR for adjustable 1.25 V or TLV75512PDRVR for fixed 1.20 V).",
+   "Both Boards U_ESD_USB (USBLC6-2P6): PINOUT IS 6/6 CORRECT (do NOT apply Review 5 REV5-CRIT-02!).",
+   "Board 1 U5 (EMS4000RSW): PINOUT IS 10/10 CORRECT (do NOT apply Review 5 REV5-CRIT-09!; fix only PCB footprint pad overlap/geometry per ems4000rsw.pdf p.9!).",
+   "Both Boards U_CHG (BQ25185DLHR): PINOUT IS 11/11 CORRECT (remove parallel 10 kOhm R_TS_BIAS; fix OVP=18.5V & VSYS battery tracking in docs/tests).",
+   "Both Boards U_WIFI_SW (TPS22918DBVR): PINOUT IS 6/6 CORRECT.",
+   "Board 2 U_CS_DEMUX (SN74LVC2G32DCTR), U_EPD_BUF (SN74LVC1G125DPWR), U_SEL_INV (SN74LVC1G04DPWR), U_FLASH (W25Q128JVPIQ), U_C5_FLASH (W25Q64JVZPIQ), U_PSRAM (APS6404L-3SQR-ZR): PINOUTS ARE 100% CORRECT (fix APS6404L standby power gating & LCSC C-codes).",
+   "Board 2 U_IOEXP & U_IOEXP_IN (TCA6408ARSVR): Pins 1-16 ARE 100% CORRECT; delete fabricated Pin 17 EPAD."
+  ]
+ }
+}

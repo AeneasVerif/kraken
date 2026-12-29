@@ -1,0 +1,127 @@
+{
+  "target_silicon": "TTIHP27a (tt_um_tv0bio_harvard, Pass-5D 1,264-FF = 171 AON + 1,093 Clock-Gated, ihp-sg13cmos5l)",
+  "target_device": "XTEink X4 Pro Rev C Drop-In Companion Firmware (BaoInk-X4P)",
+  "wave": "Wave-4 Milestone M3 — Compiled .text.hot Multi-Instruction Loop Symbolic Execution Proof",
+  "source_elf": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/ttihp27a/build/x4pro_companion_fw.elf",
+  "elf_hot_data_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/Ttihp27aElfHotData.lean",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/Ttihp27aHotLoopExecProof.lean",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/check_tt_m3.sh",
+  "log_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/tt_m3_check.log",
+  "lean_toolchain": "leanprover/lean4:nightly-2026-12-07",
+  "axiom_policy": "<= std3 ([propext, Classical.choice, Quot.sound]); 0 sorry, 0 admit, 0 native_decide, 0 bv_decide, 0 custom axioms; verified with #assert_std3 and #print axioms",
+  "elf_hot_metadata": {
+    "section": ".text.hot",
+    "function": "epd_raw_txn",
+    "vma_start": "0x00000180",
+    "vma_end": "0x00000266",
+    "size_bytes": 230,
+    "sha256": "2f747ef2a0845a9c60af8a1f96bb5f7563d86811df24f5165197bcbf51b1d030",
+    "cache_lines": 2,
+    "line_range": [3, 4],
+    "set_indices": [3, 0],
+    "total_instructions": 80,
+    "unique_exit_vma": "0x00000264",
+    "unique_exit_insn": "c.jr ra (0x8082 -> jalr x0, ra, 0)",
+    "line_straddling_32b_vma": "0x000001FE",
+    "zicond_vmas": ["0x000001EA", "0x00000232"],
+    "zcb_vmas": ["0x00000226", "0x00000246"],
+    "bio_light_vmas": ["0x000001CA", "0x000001E4"]
+  },
+  "exact_step_counts": {
+    "pass0_prewarm": 49,
+    "pass1_entry_cs2_hold_and_cmd": 16,
+    "word_burst_loop_formula": "if nw = 0 then 4 else 5 + 7 * nw",
+    "halfword_and_byte_tail_formula": "(if hasH = 0 then 3 else 6) + (if nbytes = 0 then 2 else 6)",
+    "rx_byte_loop_formula": "if nr = 0 then 4 else 5 + 7 * nr",
+    "epilogue_cs2_release_and_ret": 11,
+    "epd_cmd0_len0_total_steps": 89,
+    "epd_cmd0_len0_mmio_stores": 3,
+    "uc8279_49b_lut_total_steps": 178,
+    "uc8279_49b_lut_mmio_stores": 16,
+    "rmtp_48b_otp_total_steps": 433,
+    "rmtp_48b_otp_mmio_stores": 52
+  },
+  "public_theorem_count": 10,
+  "theorems": [
+    {
+      "name": "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_cfg_closed_and_unique_exit",
+      "pillar": "1_Closed_CFG_and_Unique_Exit",
+      "composed_modules": ["Ttihp27aElfHotData", "RvcZcbDecomp", "SpecHarvard", "CoreHarvard", "CoreHarvardMirror", "CoreHarvardRefinement"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Static + dynamic closed CFG containment across all 80 compiled instructions of epd_raw_txn ([0x180, 0x266)): 0 JAL, 0 SYSTEM, 0 FENCE.I, 0 RV32M/CLMUL, every non-return fall-through and branch target stays strictly inside elfHotVmaBv32s and elfHotFetchWords, and the ONLY exit is 0x0264 (c.jr ra)."
+    },
+    {
+      "name": "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_icache_zero_evict_multi_step",
+      "pillar": "2_ICacheHarvard_Multi_Step_Zero_Eviction",
+      "composed_modules": ["Ttihp27aElfHotData", "ICacheHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Inductive n-cycle proof on synthesizable ICacheHarvard.icacheHarvardStep from warmHotICacheState: any n-cycle fetch trace inside elfHotFetchWords (including BOTH halfwords 0x01FE and 0x0200 of the 128B line-straddling lw zero, 0x28(a2)) with D-TCM/MMIO-only data ops preserves warmHotICacheState identically with ifHit=1 and qspiStart=0 on every cycle."
+    },
+    {
+      "name": "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_pass0_prewarm_safe",
+      "pillar": "3_Pass0_Self_Warming_Dry_Run",
+      "composed_modules": ["Ttihp27aElfHotData", "SpecHarvard", "CoreHarvard", "CoreHarvardMirror", "KrakenHarvardRefinement"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Full 49-step symbolic execution (BB0 17 steps + Pass-0 body 32 steps, 0x180 -> 0x1B0) on elfHotByteArray via qTv0HarvardSharedSlimRun: proves 0 MMIO stores, 0 MMIO loads, 0 Flash/PSRAM ops, 0 BIO mutations, full 2-line I-Cache coverage (Line #3 and Line #4), exact stack frame and Pass-1 register initialization, and fetchedIsTv0Harvard on all 49 steps."
+    },
+    {
+      "name": "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_pass1_entry_cs2_hold_and_cmd_safe",
+      "pillar": "4_Pass1_Entry_CS2_Hold_BIO9_and_Cmd",
+      "composed_modules": ["Ttihp27aElfHotData", "SpecHarvard", "CoreHarvard", "CoreHarvardMirror", "KrakenHarvardRefinement"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Full 16-step symbolic execution of Pass-1 entry BB1+BB2 (0x1B0 -> 0x1E8): proves exact MMIO store sequence [QSPI_CACHE_CFG := QSPI_EPD_HOLD_CFG (0x1A0D), RAW_SPI8 := cmd], [R87-L2] BIO-9 (bioOut[10:8]) and bioOut[7:1] preservation across BIO_CLR(0x7FE) @ 0x01CA and BIO_SET(0x001) @ 0x01E4 while toggling EPD_DC# LOW for cmd and HIGH for data, and zero traps/Flash/PSRAM ops."
+    },
+    {
+      "name": "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_word_burst_loop_safe",
+      "pillar": "5_Word_Burst_TX_Loop_32bit",
+      "composed_modules": ["Ttihp27aElfHotData", "SpecHarvard", "CoreHarvard", "CoreHarvardMirror", "KrakenHarvardRefinement"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Inductive symbolic execution of the compiled Zicond word-count guard (0x01E8..0x01F0), pointer load (0x01F2), and arbitrary nw-iteration 32-bit word burst loop (0x01F6..0x0206, 4 or 5 + 7*nw steps, including 128B line-straddling 0x01FE): proves exact ptr + 4*nw advance, exact nw RAW_SPI32 stores matching t.wdata[i], EpdTxnMemOk/StackFrameOk/BIO-9 preservation, and fetchedIsTv0Harvard on every step."
+    },
+    {
+      "name": "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_halfword_and_byte_tail_safe",
+      "pillar": "6_Halfword_and_Zcb_Byte_Tail_TX",
+      "composed_modules": ["Ttihp27aElfHotData", "SpecHarvard", "CoreHarvard", "CoreHarvardMirror", "KrakenHarvardRefinement"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Full symbolic execution of all 4 (hasH, nbytes) in {0,1}^2 paths of BB8..BB11 (0x0208 -> 0x0230, 5/8/9/12 steps) including Zcb c.lbu a0, 0(a0) (0x8108 @ 0x0226): proves exact optional RAW_SPI16 (hval) and RAW_SPI8 (bdata) store emission, EpdTxnMemOk/StackFrameOk/BIO-9 preservation, zero Flash/PSRAM ops, and Kraken/Zcb refinement."
+    },
+    {
+      "name": "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_rx_byte_loop_safe",
+      "pillar": "7_Half_Duplex_RX_Byte_Loop_Zcb_sb",
+      "composed_modules": ["Ttihp27aElfHotData", "SpecHarvard", "CoreHarvard", "CoreHarvardMirror", "KrakenHarvardRefinement"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Inductive symbolic execution of the compiled Zicond RX-count guard (0x0230..0x0238), pointer load (0x023A), and arbitrary nr-iteration 8-bit RX loop (0x023E..0x024C, 4 or 5 + 7*nr steps, including Zcb c.sb a4, 0(a3) @ 0x0246) plus direct hardware MISO byte writeback law: proves exact ptr + nr advance, exact nr RAW_SPI8(0xFF) clock-out stores, StackFrameOk/BIO-9 preservation, and zero Flash/PSRAM ops."
+    },
+    {
+      "name": "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_epilogue_cs2_release_safe",
+      "pillar": "8_Epilogue_CS2_Release_and_ABI_Return",
+      "composed_modules": ["Ttihp27aElfHotData", "SpecHarvard", "CoreHarvard", "CoreHarvardMirror", "KrakenHarvardRefinement", "QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Full 11-step symbolic execution of BB17..BB20 (0x024E -> ret): proves unconditional QSPI_CACHE_CFG := QSPI_EPD_IDLE_CFG (0x0A01) store composed directly with QspiHarvard.qspiHarvardStep (cs0/1/2ActQ=0, t_CSH >= 1 T_clk, R7 3-way CS# mutex), exact callee-saved restore (ra0, s0_0, s1_0, sp0), clean c.jr ra return with halted=0, BIO-9 preservation, and fetchedIsTv0Harvard on all 11 steps."
+    },
+    {
+      "name": "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_len0_cmd_only_exec_safe",
+      "pillar": "9_End_to_End_Len0_Command_Only_Execution",
+      "composed_modules": ["Ttihp27aElfHotData", "SpecHarvard", "CoreHarvard", "CoreHarvardMirror", "KrakenHarvardRefinement", "ICacheHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "End-to-end 89-step (49 Pass-0 + 40 Pass-1) symbolic execution of epd_raw_txn for any len=0 command-only transaction (epd_cmd0): 0 MMIO ops in Pass 0, exact 3-store MMIO list [0x1A0D, cmd, 0x0A01], clean ABI return, BIO-9 preservation + EPD_DC# protocol, and dynamic lockstep ICacheHarvard zero-eviction across all 40 Pass-1 cycles."
+    },
+    {
+      "name": "Ttihp27aHotLoopExecProof.x4pro_epd_raw_txn_compiled_exec_safe",
+      "pillar": "10_Master_End_to_End_Compositional_Theorem",
+      "composed_modules": ["Ttihp27aElfHotData", "RvcZcbDecomp", "SpecHarvard", "CoreHarvard", "CoreHarvardMirror", "CoreHarvardRefinement", "KrakenHarvardRefinement", "ICacheHarvard", "QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Unified Wave-4 M3 master certificate for arbitrary EpdTxnSpec on the actual compiled x4pro_companion_fw.elf .text.hot binary (epd_raw_txn): composes closed CFG + Pass-0 49-step zero-MMIO 2-line pre-warm + full Pass-1 symbolic execution (entry + arbitrary word burst + halfword/Zcb byte tail + arbitrary Zcb RX loop + epilogue) + lockstep ICacheHarvard zero-eviction + QspiHarvard CS2# release + BIO-9 preservation + Kraken/BIO refinement + concrete UC8279 49B LUT (178 steps / 16 MMIO) and RMTP 48B OTP (433 steps / 52 MMIO) certificates."
+    }
+  ]
+}

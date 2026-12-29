@@ -166,7 +166,10 @@ and `175` in [`scripts/headlines.d/bao1x_boot0.txt`](../../../../../../../script
      [`../Boot0/README.md`](../Boot0/README.md#assumptions-scope-and-limitations).
 4. **Silicon certificate and caveats:**
    - The `*_of_cert` theorems are parametric over a `Baochip1xSiliconCorrectness` certificate;
-     instantiating them on real `vex-redacted-clean.v` silicon bytes requires building the opt-in
+     instantiating them on real public
+     [`vex-labeled-redacted-clean.v`](https://github.com/baochip/vex-sim/blob/5ade4340797969f90fcc6d2211759b597eab243e/lib/netlist/vex-labeled-redacted-clean.v)
+     (`9,602,800` bytes, SHA-256 `384a1f42a40e08994ca3a5c47ac3af6f61cb2f9c9204d11f68ba90de3049ba5b`)
+     silicon bytes requires building the opt-in
      Tier-1 target `Bao1xLiveWholeChip` (see [`../../Netlist/README.md`](../../Netlist/README.md))
      and inherits the `18`-SRAM behavioral model (`ChipRams18`), `SiliconFunctionalPins` ties, and
      [`../AuditCaveats.lean`](../AuditCaveats.lean).

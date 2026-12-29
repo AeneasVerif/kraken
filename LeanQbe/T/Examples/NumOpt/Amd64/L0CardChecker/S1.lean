@@ -18,7 +18,7 @@ meta import LeanQbe.T.InlinePlan
 meta import LeanQbe.T.Examples.NumOpt.Src.L0.L0CardChecker
 
 /-!
-# L0CardChecker Amd64 Cert Batch `S1` (`certL0c1_5,6,8,9`, `6` fns)
+# L0CardChecker Amd64 Cert Batch `S1` (`certL0c1_5,9,11`, `7` fns)
 -/
 
 set_option autoImplicit false
@@ -44,16 +44,12 @@ seg_cert! certL0c1_5 x64Target x64Layout x64LegalTarget x64LabelClean
   fnSlice5 (hints := liveHintsSlice l0c1InlPlan 10 11) (ext := ext5)
   (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
 
-seg_cert! certL0c1_6 x64Target x64Layout x64LegalTarget x64LabelClean
-  fnSlice6 (hints := liveHintsSlice l0c1InlPlan 11 12) (ext := ext6)
-  (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
-
-seg_cert! certL0c1_8 x64Target x64Layout x64LegalTarget x64LabelClean
-  fnSlice8 (hints := live) (ext := ext8)
-  (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
-
 seg_cert! certL0c1_9 x64Target x64Layout x64LegalTarget x64LabelClean
   fnSlice9 (hints := liveHintsSlice l0c1InlPlan 16 18) (ext := ext9)
+  (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
+
+seg_cert! certL0c1_11 x64Target x64Layout x64LegalTarget x64LabelClean
+  fnSlice11 (hints := liveHintsSlice l0c1InlPlan 21 25) (ext := ext11)
   (chunkSize := 1) (maxBound := 4096) (pruneExt := true)
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0CardChecker
