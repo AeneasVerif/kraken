@@ -528,21 +528,9 @@ private theorem xyzz_step_stage2_imem_eq {c c₁ : BioCoreState} {sh sh₁ : Bio
   | some d =>
     rw [hdec] at hOk
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hpcIn
-    rcases hpcIn with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · obtain ⟨h1, h2⟩ := hFetch 0x07a2 (by decide) (by decide) hpc
-      exact hStepNoStore h1 h2 hdec hOk
-    · obtain ⟨h1, h2⟩ := hFetch 0x07a4 (by decide) (by decide) hpc
-      exact hStepNoStore h1 h2 hdec hOk
-    · obtain ⟨h1, h2⟩ := hFetch 0x07a6 (by decide) (by decide) hpc
-      exact hStepNoStore h1 h2 hdec hOk
-    · obtain ⟨h1, h2⟩ := hFetch 0x07a8 (by decide) (by decide) hpc
-      exact hStepNoStore h1 h2 hdec hOk
-    · obtain ⟨h1, h2⟩ := hFetch 0x07aa (by decide) (by decide) hpc
-      exact hStepNoStore h1 h2 hdec hOk
-    · obtain ⟨h1, h2⟩ := hFetch 0x07ac (by decide) (by decide) hpc
-      exact hStepNoStore h1 h2 hdec hOk
-    · obtain ⟨h1, h2⟩ := hFetch 0x07ae (by decide) (by decide) hpc
-      exact hStepNoStore h1 h2 hdec hOk
+    rcases hpcIn with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      (obtain ⟨h1, h2⟩ := hFetch _ (by decide) (by decide) hpc
+       exact hStepNoStore h1 h2 hdec hOk)
 
 private theorem xyzzStepExec_stage2_prefix_imem {pcs obs ops c₀ sh₀ cs c₁ sh₁}
     (h : XyzzStepExec pcs obs ops c₀ sh₀ cs c₁ sh₁)
@@ -773,6 +761,132 @@ private theorem xyzz_stage2_step_env_viewEq {inp : XyzzEcdsaInput} {bio0 : BioSy
         | 1, _ | 2, _ | 3, _ => dsimp only; decide
       simp only [stepSystem, hDis, Bool.not_false, ↓reduceIte]
       exact hV
+
+private theorem xyzz_stage2_corePcTrace_eq {inp₁ inp₂ : XyzzEcdsaInput} {bio0 b₁ b₂ : BioSystem}
+    (hI₁ : XyzzEcdsaValidInput inp₁) (hI₂ : XyzzEcdsaValidInput inp₂)
+    (hR : CryptoBioReadyState 1#4 XyzzImemOk bio0)
+    (hb₁ : b₁ = feedXyzzThroughStage1 inp₁ bio0) (hb₂ : b₂ = feedXyzzThroughStage1 inp₂ bio0)
+    (cid : CoreId) (clks : List (BitVec 30)) :
+    corePcTrace cid b₁ (clks.map fun c => BioEvent.coreStep 0 c) =
+      corePcTrace cid b₂ (clks.map fun c => BioEvent.coreStep 0 c) := by
+  have hAt : ∀ (c : BioCoreState) (sh : BioSharedState) (es : List BioCoreEnv) (k : Nat),
+      k < es.length →
+      (bioCoreObsTrace 0 c sh es)[k]?.map BioObsStep.pc =
+        some (bioCoreSteps 0 c sh (es.take k)).1.pc := by
+    intro c sh es k; induction es generalizing c sh k with
+    | nil => intro hk; cases hk
+    | cons e rest ih =>
+      intro hk; cases k with
+      | zero => simp [bioCoreObsTrace, bioCoreSteps]
+      | succ m =>
+        simp only [bioCoreObsTrace, List.getElem?_cons_succ, List.take_succ_cons, bioCoreSteps]
+        exact ih _ _ m (Nat.lt_of_succ_lt_succ hk)
+  have hPcAt : ∀ pre : List (BitVec 30),
+      ((runTrace b₁ (pre.map fun c => BioEvent.coreStep 0 c)).cores.get cid).pc =
+      ((runTrace b₂ (pre.map fun c => BioEvent.coreStep 0 c)).cores.get cid).pc := by
+    intro pre
+    by_cases h0 : cid = 0
+    · subst h0
+      by_cases hlt : pre.length < xyzzEcdsaStage2Count
+      · have hlt43 : pre.length < 43 := hlt
+        let full := pre ++ List.replicate (43 - pre.length) 0#30
+        have hFullL : full.length = xyzzStage2TotalSteps := by
+          simp [full, xyzzStage2TotalSteps]; omega
+        have hSp₁ := xyzz_throughStage1_spec hI₁ hR
+        have hSp₂ := xyzz_throughStage1_spec hI₂ hR
+        dsimp only at hSp₁ hSp₂; rw [← hb₁] at hSp₁; rw [← hb₂] at hSp₂
+        obtain ⟨_, _, hR2₁, hEn₁, _, _⟩ := hSp₁
+        obtain ⟨_, _, hR2₂, hEn₂, _, _⟩ := hSp₂
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hObs₁, _, _, _, _, _, _, _, _, _⟩ :=
+          xyzz_core0_stage2_exec (clks := full) hFullL hR2₁
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hObs₂, _, _, _, _, _, _, _, _, _⟩ :=
+          xyzz_core0_stage2_exec (clks := full) hFullL hR2₂
+        have hGet := congrArg (fun l => l[pre.length]?) (hObs₁.trans hObs₂.symm)
+        have h1 := hAt (b₁.cores.get 0) b₁.shared (nonQuantumEnvs full) pre.length
+          (by rw [nonQuantumEnvs, List.length_map, hFullL]; unfold xyzzStage2TotalSteps; omega)
+        have h2 := hAt (b₂.cores.get 0) b₂.shared (nonQuantumEnvs full) pre.length
+          (by rw [nonQuantumEnvs, List.length_map, hFullL]; unfold xyzzStage2TotalSteps; omega)
+        have hTk : (nonQuantumEnvs full).take pre.length = nonQuantumEnvs pre := by
+          simp [nonQuantumEnvs, full]
+        rw [hTk] at h1 h2
+        have hGetPc := congrArg (Option.map XyzzObsStepClass.pc) hGet
+        simp only [List.getElem?_map, Option.map_map] at hGetPc
+        change (bioCoreObsTrace 0 _ _ (nonQuantumEnvs full))[pre.length]?.map BioObsStep.pc =
+          (bioCoreObsTrace 0 _ _ (nonQuantumEnvs full))[pre.length]?.map BioObsStep.pc at hGetPc
+        rw [h1, h2] at hGetPc
+        rw [runTrace_core0_eq_bioCoreSteps_xyzz b₁ pre (by rw [hEn₁ 0]; decide) _ _ rfl,
+            runTrace_core0_eq_bioCoreSteps_xyzz b₂ pre (by rw [hEn₂ 0]; decide) _ _ rfl]
+        simpa [Vec4.get_set_same] using Option.some.inj hGetPc
+      · have hge : xyzzEcdsaStage2Count ≤ pre.length := Nat.le_of_not_lt hlt
+        have h1 := (xyzz_stage2_prefix_props_aux hI₁ hR hb₁ pre).2.2.2.2.2.2.1 hge
+        have h2 := (xyzz_stage2_prefix_props_aux hI₂ hR hb₂ pre).2.2.2.2.2.2.1 hge
+        rw [h1.2.1, h2.2.1]
+    · have h1 := (xyzz_stage2_prefix_props_aux hI₁ hR hb₁ pre).2.2.2.2.2.2.2 cid h0
+      have h2 := (xyzz_stage2_prefix_props_aux hI₂ hR hb₂ pre).2.2.2.2.2.2.2 cid h0
+      rw [h1, h2]
+  have hGo : ∀ (cs pre : List (BitVec 30)),
+      corePcTrace cid (runTrace b₁ (pre.map fun c => BioEvent.coreStep 0 c))
+        (cs.map fun c => BioEvent.coreStep 0 c) =
+      corePcTrace cid (runTrace b₂ (pre.map fun c => BioEvent.coreStep 0 c))
+        (cs.map fun c => BioEvent.coreStep 0 c) := by
+    intro cs; induction cs with
+    | nil => intro pre; simp [corePcTrace, hPcAt pre]
+    | cons clk rest ih =>
+      intro pre; simp only [List.map_cons, corePcTrace]
+      refine congr (congrArg List.cons (hPcAt pre)) ?_
+      have hStep : ∀ b : BioSystem,
+          (stepSystem (runTrace b (pre.map fun c => BioEvent.coreStep 0 c))
+            (.coreStep 0 clk)).1 =
+          runTrace b ((pre ++ [clk]).map fun c => BioEvent.coreStep 0 c) := by
+        intro b; simp [runTrace, List.map_append]
+      rw [hStep b₁, hStep b₂]; exact ih (pre ++ [clk])
+  exact hGo clks []
+
+private theorem xyzz_core0_3stage_obs
+    {c₀ : BioCoreState} {sh₀ : BioSharedState} {inp : XyzzEcdsaInput}
+    {clks0 clks1 clks2 : List (BitVec 30)}
+    (hV : XyzzEcdsaValidInput inp)
+    (hL0 : clks0.length = xyzzEcdsaStage0Count) (hL1 : clks1.length = xyzzEcdsaStage1Count)
+    (hL2 : clks2.length = xyzzEcdsaStage2Count)
+    (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none) (hpc : c₀.pc = 0#32)
+    (hIm : XyzzImemOk sh₀.imems)
+    (hF0 : (sh₀.fifos.get 0).entries = inp.1) (hF1 : (sh₀.fifos.get 1).entries = inp.2.2)
+    (hF2 : (sh₀.fifos.get 2).entries = []) (hF3 : (sh₀.fifos.get 3).entries = []) :
+    let (ca, sha) := bioCoreSteps 0 c₀ sh₀ (nonQuantumEnvs clks0)
+    let sha' := pushWordsToShared sha 0 inp.2.1
+    let (cb, shb) := bioCoreSteps 0 ca sha' (nonQuantumEnvs clks1)
+    let shb' := clearFifoOnShared shb 2
+    (bioCoreObsTrace 0 c₀ sh₀ (nonQuantumEnvs clks0)).map BioObsStep.toXyzzClass = mainStage0Obs ∧
+    (bioCoreObsTrace 0 ca sha' (nonQuantumEnvs clks1)).map BioObsStep.toXyzzClass =
+      xyzzStage1Obs ∧
+    (bioCoreObsTrace 0 cb shb' (nonQuantumEnvs clks2)).map BioObsStep.toXyzzClass =
+      xyzzStage2FullObs := by
+  obtain ⟨ca, sha, _, hex0, hnt1, hnp1, hpc1, hx21, him1, _, hf01, hf11, hf21, hf31, hk1⟩ :=
+    xyzz_core0_stage0_exec hV hL0 hnt hnp hpc hIm hF0 hF1 hF2 hF3
+  have hR0 : bioCoreSteps 0 c₀ sh₀ (nonQuantumEnvs clks0) = (ca, sha) := hex0.toCoreIoExec.run_eq
+  let sha' := pushWordsToShared sha 0 inp.2.1
+  obtain ⟨cb, shb, _, hex1, hnt2, hnp2, hpc2, hx22, hx10, hx11, _, him2, _, hf02, hf12, _, hf32,
+    hs1⟩ :=
+    xyzz_core0_stage1_exec (c₁ := ca) (sh₁ := sha') hV (hL1.trans xyzzStage1Count_eq)
+      ⟨hnt1, hnp1, hpc1, hx21, him1,
+       by dsimp only [sha', pushWordsToShared]; rw [Vec4.get_set_same, hf01]; rfl,
+       by dsimp only [sha', pushWordsToShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf11,
+       by dsimp only [sha', pushWordsToShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf21,
+       by dsimp only [sha', pushWordsToShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf31,
+       hk1⟩
+  have hR1 : bioCoreSteps 0 ca sha' (nonQuantumEnvs clks1) = (cb, shb) := hex1.toCoreIoExec.run_eq
+  let shb' := clearFifoOnShared shb 2
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hObs2, _, _, _, _, _, _, _, _, _⟩ :=
+    xyzz_core0_stage2_exec (c₂ := cb) (sh₂ := shb') (inp := inp) (cyc := cb.regs.X13)
+      (clks := clks2) hL2
+      ⟨hnt2, hnp2, hpc2, hx22, hx10, hx11, rfl, him2,
+       by dsimp only [shb', clearFifoOnShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf02,
+       by dsimp only [shb', clearFifoOnShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf12,
+       by dsimp only [shb', clearFifoOnShared]; rw [Vec4.get_set_same],
+       by dsimp only [shb', clearFifoOnShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf32,
+       hs1⟩
+  dsimp only; rw [hR0]; dsimp only; rw [hR1]; dsimp only
+  exact ⟨hex0.toObsClassTrace, hex1.toObsClassTrace, hObs2⟩
 
 /-! ## 4. Exported Zero-Kraken-TCB Top-Level Verification Headlines -/
 
@@ -1007,86 +1121,7 @@ noncomputable def p256_xyzz_ecdsa_1bio_bioContract :
       fun ev hev => by simp only [evs, List.mem_map] at hev; rcases hev with ⟨_, _, rfl⟩; trivial,
       fun ev hev => by simp only [evs, List.mem_map] at hev; rcases hev with ⟨_, _, rfl⟩; trivial,
       bioSystemSteps_of_runTrace b₁ evs, bioSystemSteps_of_runTrace b₂ evs,
-      hTr₁, hTr₂, rfl, fun cid => ?_⟩
-    have hGo : ∀ (cs : List (BitVec 30)) (pre : List (BitVec 30)),
-        corePcTrace cid (runTrace b₁ (pre.map fun c => BioEvent.coreStep 0 c))
-          (cs.map fun c => BioEvent.coreStep 0 c) =
-        corePcTrace cid (runTrace b₂ (pre.map fun c => BioEvent.coreStep 0 c))
-          (cs.map fun c => BioEvent.coreStep 0 c) := by
-      have hPcAt : ∀ pre : List (BitVec 30),
-          ((runTrace b₁ (pre.map fun c => BioEvent.coreStep 0 c)).cores.get cid).pc =
-          ((runTrace b₂ (pre.map fun c => BioEvent.coreStep 0 c)).cores.get cid).pc := by
-        intro pre
-        by_cases h0 : cid = 0
-        · subst h0
-          by_cases hlt : pre.length < xyzzEcdsaStage2Count
-          · have hlt43 : pre.length < 43 := hlt
-            let full := pre ++ List.replicate (43 - pre.length) 0#30
-            have hFullL : full.length = xyzzStage2TotalSteps := by
-              simp [full, xyzzStage2TotalSteps]; omega
-            have hSp₁ := xyzz_throughStage1_spec hI₁ hR
-            have hSp₂ := xyzz_throughStage1_spec hI₂ hR
-            dsimp only at hSp₁ hSp₂
-            rw [← hb₁] at hSp₁; rw [← hb₂] at hSp₂
-            obtain ⟨_, _, hR2₁, hEn₁, _, _⟩ := hSp₁
-            obtain ⟨_, _, hR2₂, hEn₂, _, _⟩ := hSp₂
-            obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hObs₁, _, _, _, _, _, _, _, _, _⟩ :=
-              xyzz_core0_stage2_exec (clks := full) hFullL hR2₁
-            obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hObs₂, _, _, _, _, _, _, _, _, _⟩ :=
-              xyzz_core0_stage2_exec (clks := full) hFullL hR2₂
-            have hObsEq := hObs₁.trans hObs₂.symm
-            have hGet := congrArg (fun l => l[pre.length]?) hObsEq
-            have hAt : ∀ (c : BioCoreState) (sh : BioSharedState) (es : List BioCoreEnv) (k : Nat),
-                k < es.length →
-                (bioCoreObsTrace 0 c sh es)[k]?.map BioObsStep.pc =
-                  some (bioCoreSteps 0 c sh (es.take k)).1.pc := by
-              intro c sh es k; induction es generalizing c sh k with
-              | nil => intro hk; cases hk
-              | cons e rest ih =>
-                intro hk; cases k with
-                | zero => simp [bioCoreObsTrace, bioCoreSteps]
-                | succ m =>
-                  simp only [bioCoreObsTrace, List.getElem?_cons_succ, List.take_succ_cons,
-                    bioCoreSteps]
-                  exact ih _ _ m (Nat.lt_of_succ_lt_succ hk)
-            have h1 := hAt (b₁.cores.get 0) b₁.shared (nonQuantumEnvs full) pre.length
-              (by rw [nonQuantumEnvs, List.length_map, hFullL]; unfold xyzzStage2TotalSteps; omega)
-            have h2 := hAt (b₂.cores.get 0) b₂.shared (nonQuantumEnvs full) pre.length
-              (by rw [nonQuantumEnvs, List.length_map, hFullL]; unfold xyzzStage2TotalSteps; omega)
-            have hTk : (nonQuantumEnvs full).take pre.length = nonQuantumEnvs pre := by
-              simp [nonQuantumEnvs, full]
-            rw [hTk] at h1 h2
-            have hGetPc := congrArg (Option.map XyzzObsStepClass.pc) hGet
-            simp only [List.getElem?_map, Option.map_map] at hGetPc
-            change (bioCoreObsTrace 0 _ _ (nonQuantumEnvs full))[pre.length]?.map BioObsStep.pc =
-              (bioCoreObsTrace 0 _ _ (nonQuantumEnvs full))[pre.length]?.map BioObsStep.pc at hGetPc
-            rw [h1, h2] at hGetPc
-            have hPcEq := Option.some.inj hGetPc
-            rw [runTrace_core0_eq_bioCoreSteps_xyzz b₁ pre (by rw [hEn₁ 0]; decide) _ _ rfl,
-                runTrace_core0_eq_bioCoreSteps_xyzz b₂ pre (by rw [hEn₂ 0]; decide) _ _ rfl]
-            simpa [Vec4.get_set_same] using hPcEq
-          · have hge : xyzzEcdsaStage2Count ≤ pre.length := Nat.le_of_not_lt hlt
-            have h1 := (xyzz_stage2_prefix_props_aux hI₁ hR hb₁ pre).2.2.2.2.2.2.1 hge
-            have h2 := (xyzz_stage2_prefix_props_aux hI₂ hR hb₂ pre).2.2.2.2.2.2.1 hge
-            rw [h1.2.1, h2.2.1]
-        · have h1 := (xyzz_stage2_prefix_props_aux hI₁ hR hb₁ pre).2.2.2.2.2.2.2 cid h0
-          have h2 := (xyzz_stage2_prefix_props_aux hI₂ hR hb₂ pre).2.2.2.2.2.2.2 cid h0
-          rw [h1, h2]
-      intro cs
-      induction cs with
-      | nil => intro pre; simp [corePcTrace, hPcAt pre]
-      | cons clk rest ih =>
-        intro pre
-        simp only [List.map_cons, corePcTrace]
-        refine congr (congrArg List.cons (hPcAt pre)) ?_
-        have hStep : ∀ b : BioSystem,
-            (stepSystem (runTrace b (pre.map fun c => BioEvent.coreStep 0 c))
-              (.coreStep 0 clk)).1 =
-            runTrace b ((pre ++ [clk]).map fun c => BioEvent.coreStep 0 c) := by
-          intro b; simp [runTrace, List.map_append]
-        rw [hStep b₁, hStep b₂]
-        exact ih (pre ++ [clk])
-    exact hGo clks []
+      hTr₁, hTr₂, rfl, fun cid => xyzz_stage2_corePcTrace_eq hI₁ hI₂ hR hb₁ hb₂ cid clks⟩
 
 /-- **Headline 4 (`p256_xyzz_ecdsa_1bio_safely`, ZERO Kraken TCB):**
 `Safely cryptoEnvStepTrans` arbitrary-interleaving partial-correctness theorem for
@@ -1226,70 +1261,9 @@ theorem p256_xyzz_ecdsa_1bio_obs_ct_core
       { quantum := false, clkCount := clk })).map BioObsStep.toXyzzClass =
       (bioCoreObsTrace 0 c₂b sh₂b' (clks2₂.map fun clk =>
         { quantum := false, clkCount := clk })).map BioObsStep.toXyzzClass := by
-  obtain ⟨c₁a, sh₁a, _, hex0₁, hnt1₁, hnp1₁, hpc1₁, hx21₁, him1₁, _, hf01₁, hf11₁, hf21₁, hf31₁,
-    hk1₁⟩ :=
-    xyzz_core0_stage0_exec hV₁ hL0₁ hnt₁ hnp₁ hpc₁ hIm₁ hF0₁ hF1₁ hF2₁ hF3₁
-  obtain ⟨c₂a, sh₂a, _, hex0₂, hnt1₂, hnp1₂, hpc1₂, hx21₂, him1₂, _, hf01₂, hf11₂, hf21₂, hf31₂,
-    hk1₂⟩ :=
-    xyzz_core0_stage0_exec hV₂ hL0₂ hnt₂ hnp₂ hpc₂ hIm₂ hF0₂ hF1₂ hF2₂ hF3₂
-  have hR0₁ : bioCoreSteps 0 c₁ sh₁ (clks0₁.map fun clk => { quantum := false, clkCount := clk }) =
-      (c₁a, sh₁a) := hex0₁.toCoreIoExec.run_eq
-  have hR0₂ : bioCoreSteps 0 c₂ sh₂ (clks0₂.map fun clk => { quantum := false, clkCount := clk }) =
-      (c₂a, sh₂a) := hex0₂.toCoreIoExec.run_eq
-  let sh₁a' := pushWordsToShared sh₁a 0 inp₁.2.1
-  let sh₂a' := pushWordsToShared sh₂a 0 inp₂.2.1
-  obtain ⟨c₁b, sh₁b, _, hex1₁, hnt2₁, hnp2₁, hpc2₁, hx22₁, hx10₁, hx11₁, _, him2₁, _, hf02₁, hf12₁,
-    _, hf32₁, hs1₁⟩ :=
-    xyzz_core0_stage1_exec (c₁ := c₁a) (sh₁ := sh₁a') hV₁ (hL1₁.trans xyzzStage1Count_eq)
-      ⟨hnt1₁, hnp1₁, hpc1₁, hx21₁, him1₁,
-       by dsimp only [sh₁a', pushWordsToShared]; rw [Vec4.get_set_same, hf01₁]; rfl,
-       by dsimp only [sh₁a', pushWordsToShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf11₁,
-       by dsimp only [sh₁a', pushWordsToShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf21₁,
-       by dsimp only [sh₁a', pushWordsToShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf31₁,
-       hk1₁⟩
-  obtain ⟨c₂b, sh₂b, _, hex1₂, hnt2₂, hnp2₂, hpc2₂, hx22₂, hx10₂, hx11₂, _, him2₂, _, hf02₂, hf12₂,
-    _, hf32₂, hs1₂⟩ :=
-    xyzz_core0_stage1_exec (c₁ := c₂a) (sh₁ := sh₂a') hV₂ (hL1₂.trans xyzzStage1Count_eq)
-      ⟨hnt1₂, hnp1₂, hpc1₂, hx21₂, him1₂,
-       by dsimp only [sh₂a', pushWordsToShared]; rw [Vec4.get_set_same, hf01₂]; rfl,
-       by dsimp only [sh₂a', pushWordsToShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf11₂,
-       by dsimp only [sh₂a', pushWordsToShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf21₂,
-       by dsimp only [sh₂a', pushWordsToShared]; rw [Vec4.get_set_of_ne _ (by decide)]; exact hf31₂,
-       hk1₂⟩
-  have hR1₁ : bioCoreSteps 0 c₁a sh₁a' (clks1₁.map fun clk =>
-    { quantum := false, clkCount := clk }) =
-      (c₁b, sh₁b) := hex1₁.toCoreIoExec.run_eq
-  have hR1₂ : bioCoreSteps 0 c₂a sh₂a' (clks1₂.map fun clk =>
-    { quantum := false, clkCount := clk }) =
-      (c₂b, sh₂b) := hex1₂.toCoreIoExec.run_eq
-  let sh₁b' := clearFifoOnShared sh₁b 2
-  let sh₂b' := clearFifoOnShared sh₂b 2
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hObs2₁, _, _, _, _, _, _, _, _, _⟩ :=
-    xyzz_core0_stage2_exec (c₂ := c₁b) (sh₂ := sh₁b') (inp := inp₁) (cyc := c₁b.regs.X13)
-      (clks := clks2₁) hL2₁ ⟨hnt2₁, hnp2₁, hpc2₁, hx22₁, hx10₁, hx11₁, rfl, him2₁, by
-          dsimp only [sh₁b', clearFifoOnShared]; rw [Vec4.get_set_of_ne _ (by decide)]
-          exact hf02₁, by
-          dsimp only [sh₁b', clearFifoOnShared]; rw [Vec4.get_set_of_ne _ (by decide)]
-          exact hf12₁,
-        by dsimp only [sh₁b', clearFifoOnShared]; rw [Vec4.get_set_same], by
-          dsimp only [sh₁b', clearFifoOnShared]; rw [Vec4.get_set_of_ne _ (by decide)]
-          exact hf32₁,
-        hs1₁⟩
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hObs2₂, _, _, _, _, _, _, _, _, _⟩ :=
-    xyzz_core0_stage2_exec (c₂ := c₂b) (sh₂ := sh₂b') (inp := inp₂) (cyc := c₂b.regs.X13)
-      (clks := clks2₂) hL2₂ ⟨hnt2₂, hnp2₂, hpc2₂, hx22₂, hx10₂, hx11₂, rfl, him2₂, by
-          dsimp only [sh₂b', clearFifoOnShared]; rw [Vec4.get_set_of_ne _ (by decide)]
-          exact hf02₂, by
-          dsimp only [sh₂b', clearFifoOnShared]; rw [Vec4.get_set_of_ne _ (by decide)]
-          exact hf12₂,
-        by dsimp only [sh₂b', clearFifoOnShared]; rw [Vec4.get_set_same], by
-          dsimp only [sh₂b', clearFifoOnShared]; rw [Vec4.get_set_of_ne _ (by decide)]
-          exact hf32₂,
-        hs1₂⟩
-  dsimp only; rw [hR0₁, hR0₂]; dsimp only; rw [hR1₁, hR1₂]; dsimp only
-  exact ⟨hex0₁.toObsClassTrace.trans hex0₂.toObsClassTrace.symm,
-    hex1₁.toObsClassTrace.trans hex1₂.toObsClassTrace.symm,
-    hObs2₁.trans hObs2₂.symm⟩
+  have h1 := xyzz_core0_3stage_obs hV₁ hL0₁ hL1₁ hL2₁ hnt₁ hnp₁ hpc₁ hIm₁ hF0₁ hF1₁ hF2₁ hF3₁
+  have h2 := xyzz_core0_3stage_obs hV₂ hL0₂ hL1₂ hL2₂ hnt₂ hnp₂ hpc₂ hIm₂ hF0₂ hF1₂ hF2₂ hF3₂
+  exact ⟨h1.1.trans h2.1.symm, h1.2.1.trans h2.2.1.symm, h1.2.2.trans h2.2.2.symm⟩
 
 /-- **Headline 6b (`p256_xyzz_ecdsa_1bio_timing_ct_and_sram`, ZERO Kraken TCB):**
 Pairs `BioSystem.corePcTrace` timing-CT equality across all 4 BIO cores with
@@ -1318,86 +1292,10 @@ theorem p256_xyzz_ecdsa_1bio_timing_ct_and_sram {inp₁ inp₂ : XyzzEcdsaInput}
   have hP₂ := xyzz_stage2_prefix_props_aux hI₂ hR hb₂ clks
   obtain ⟨hTr₁, _, _, _⟩ := hP₁.2.2.2.2.2.2.1 (Nat.le_of_eq hclks.symm)
   obtain ⟨hTr₂, _, _, _⟩ := hP₂.2.2.2.2.2.2.1 (Nat.le_of_eq hclks.symm)
-  refine ⟨evs, runTrace b₁ evs, runTrace b₂ evs,
+  exact ⟨evs, runTrace b₁ evs, runTrace b₂ evs,
     fun ev hev => by simp only [evs, List.mem_map] at hev; rcases hev with ⟨_, _, rfl⟩; trivial,
-    bioSystemSteps_of_runTrace b₁ evs, bioSystemSteps_of_runTrace b₂ evs, hTr₁, hTr₂, fun cid => ?_⟩
-  have hPcAt : ∀ pre : List (BitVec 30),
-      ((runTrace b₁ (pre.map fun c => BioEvent.coreStep 0 c)).cores.get cid).pc =
-      ((runTrace b₂ (pre.map fun c => BioEvent.coreStep 0 c)).cores.get cid).pc := by
-    intro pre
-    by_cases h0 : cid = 0
-    · subst h0
-      by_cases hlt : pre.length < xyzzEcdsaStage2Count
-      · have hlt43 : pre.length < 43 := hlt
-        let full := pre ++ List.replicate (43 - pre.length) 0#30
-        have hFullL : full.length = xyzzStage2TotalSteps := by
-          simp [full, xyzzStage2TotalSteps]; omega
-        have hSp₁ := xyzz_throughStage1_spec hI₁ hR
-        have hSp₂ := xyzz_throughStage1_spec hI₂ hR
-        dsimp only at hSp₁ hSp₂
-        rw [← hb₁] at hSp₁; rw [← hb₂] at hSp₂
-        obtain ⟨_, _, hR2₁, hEn₁, _, _⟩ := hSp₁
-        obtain ⟨_, _, hR2₂, hEn₂, _, _⟩ := hSp₂
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hObs₁, _, _, _, _, _, _, _, _, _⟩ :=
-          xyzz_core0_stage2_exec (clks := full) hFullL hR2₁
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hObs₂, _, _, _, _, _, _, _, _, _⟩ :=
-          xyzz_core0_stage2_exec (clks := full) hFullL hR2₂
-        have hGet := congrArg (fun l => l[pre.length]?) (hObs₁.trans hObs₂.symm)
-        have hAt : ∀ (c : BioCoreState) (sh : BioSharedState) (es : List BioCoreEnv) (k : Nat),
-            k < es.length →
-            (bioCoreObsTrace 0 c sh es)[k]?.map BioObsStep.pc =
-              some (bioCoreSteps 0 c sh (es.take k)).1.pc := by
-          intro c sh es k; induction es generalizing c sh k with
-          | nil => intro hk; cases hk
-          | cons e rest ih =>
-            intro hk; cases k with
-            | zero => simp [bioCoreObsTrace, bioCoreSteps]
-            | succ m =>
-              simp only [bioCoreObsTrace, List.getElem?_cons_succ, List.take_succ_cons,
-                bioCoreSteps]
-              exact ih _ _ m (Nat.lt_of_succ_lt_succ hk)
-        have h1 := hAt (b₁.cores.get 0) b₁.shared (nonQuantumEnvs full) pre.length
-          (by rw [nonQuantumEnvs, List.length_map, hFullL]; unfold xyzzStage2TotalSteps; omega)
-        have h2 := hAt (b₂.cores.get 0) b₂.shared (nonQuantumEnvs full) pre.length
-          (by rw [nonQuantumEnvs, List.length_map, hFullL]; unfold xyzzStage2TotalSteps; omega)
-        have hTk : (nonQuantumEnvs full).take pre.length = nonQuantumEnvs pre := by
-          simp [nonQuantumEnvs, full]
-        rw [hTk] at h1 h2
-        have hGetPc := congrArg (Option.map XyzzObsStepClass.pc) hGet
-        simp only [List.getElem?_map, Option.map_map] at hGetPc
-        change (bioCoreObsTrace 0 _ _ (nonQuantumEnvs full))[pre.length]?.map BioObsStep.pc =
-          (bioCoreObsTrace 0 _ _ (nonQuantumEnvs full))[pre.length]?.map BioObsStep.pc at hGetPc
-        rw [h1, h2] at hGetPc
-        have hPcEq := Option.some.inj hGetPc
-        rw [runTrace_core0_eq_bioCoreSteps_xyzz b₁ pre (by rw [hEn₁ 0]; decide) _ _ rfl,
-            runTrace_core0_eq_bioCoreSteps_xyzz b₂ pre (by rw [hEn₂ 0]; decide) _ _ rfl]
-        simpa [Vec4.get_set_same] using hPcEq
-      · have hge : xyzzEcdsaStage2Count ≤ pre.length := Nat.le_of_not_lt hlt
-        have h1 := (xyzz_stage2_prefix_props_aux hI₁ hR hb₁ pre).2.2.2.2.2.2.1 hge
-        have h2 := (xyzz_stage2_prefix_props_aux hI₂ hR hb₂ pre).2.2.2.2.2.2.1 hge
-        rw [h1.2.1, h2.2.1]
-    · have h1 := (xyzz_stage2_prefix_props_aux hI₁ hR hb₁ pre).2.2.2.2.2.2.2 cid h0
-      have h2 := (xyzz_stage2_prefix_props_aux hI₂ hR hb₂ pre).2.2.2.2.2.2.2 cid h0
-      rw [h1, h2]
-  have hGo : ∀ (cs pre : List (BitVec 30)),
-      corePcTrace cid (runTrace b₁ (pre.map fun c => BioEvent.coreStep 0 c))
-        (cs.map fun c => BioEvent.coreStep 0 c) =
-      corePcTrace cid (runTrace b₂ (pre.map fun c => BioEvent.coreStep 0 c))
-        (cs.map fun c => BioEvent.coreStep 0 c) := by
-    intro cs; induction cs with
-    | nil => intro pre; simp [corePcTrace, hPcAt pre]
-    | cons clk rest ih =>
-      intro pre
-      simp only [List.map_cons, corePcTrace]
-      refine congr (congrArg List.cons (hPcAt pre)) ?_
-      have hStep : ∀ b : BioSystem,
-          (stepSystem (runTrace b (pre.map fun c => BioEvent.coreStep 0 c))
-            (.coreStep 0 clk)).1 =
-          runTrace b ((pre ++ [clk]).map fun c => BioEvent.coreStep 0 c) := by
-        intro b; simp [runTrace, List.map_append]
-      rw [hStep b₁, hStep b₂]
-      exact ih (pre ++ [clk])
-  exact hGo clks []
+    bioSystemSteps_of_runTrace b₁ evs, bioSystemSteps_of_runTrace b₂ evs, hTr₁, hTr₂,
+    fun cid => xyzz_stage2_corePcTrace_eq hI₁ hI₂ hR hb₁ hb₂ cid clks⟩
 
 /-- **Headline 7 (`p256_xyzz_ecdsa_1bio_qPicoRv32`, ZERO Kraken TCB):**
 Direct fabricated `1,202`-FF Quartz `qPicoRv32` (`runPicoCoreStream` + `CoreBoundaryRel`) RTL

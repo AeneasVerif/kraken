@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.XyzzEcdsa1Bio.FeMulPass
+import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.XyzzEcdsa1Bio.SeqCert
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
@@ -78,13 +79,44 @@ noncomputable def montRed4S7Steps : List (Nat × XyzzFastOp) :=
   , (2, .add .x1 .x1 .x14), (2, .addi .x26 .x26 0xffffffff#32), (2, .fifoPush 0 .x26)
   , (2, .lw .x11 .x2 8#32), (4, .sub .x27 .x1 .x15) ]
 
-private theorem montRed4S1_chk : checkXyzzBlock 0x02d4 montRed4S1Steps = true := by decide +kernel
-private theorem montRed4S2_chk : checkXyzzBlock 0x02f8 montRed4S2Steps = true := by decide +kernel
-private theorem montRed4S3_chk : checkXyzzBlock 0x0328 montRed4S3Steps = true := by decide +kernel
-private theorem montRed4S4_chk : checkXyzzBlock 0x0352 montRed4S4Steps = true := by decide +kernel
-private theorem montRed4S5_chk : checkXyzzBlock 0x0378 montRed4S5Steps = true := by decide +kernel
-private theorem montRed4S6_chk : checkXyzzBlock 0x039c montRed4S6Steps = true := by decide +kernel
-private theorem montRed4S7_chk : checkXyzzBlock 0x03b4 montRed4S7Steps = true := by decide +kernel
+private theorem montRed4Seq_chk :
+    checkXyzzSeq 0x02d4 (montRed4S1Steps ++ montRed4S2Steps ++ montRed4S3Steps ++
+      montRed4S4Steps ++ montRed4S5Steps ++ montRed4S6Steps ++ montRed4S7Steps) = true := by
+  decide +kernel
+
+private theorem montRed4_chks :
+    checkXyzzBlock 0x02d4 montRed4S1Steps = true ∧
+    checkXyzzBlock 0x02f8 montRed4S2Steps = true ∧
+    checkXyzzBlock 0x0328 montRed4S3Steps = true ∧
+    checkXyzzBlock 0x0352 montRed4S4Steps = true ∧
+    checkXyzzBlock 0x0378 montRed4S5Steps = true ∧
+    checkXyzzBlock 0x039c montRed4S6Steps = true ∧
+    checkXyzzBlock 0x03b4 montRed4S7Steps = true := by
+  have h0 : checkXyzzSeq 0x02d4 ((montRed4S1Steps ++ montRed4S2Steps ++ montRed4S3Steps ++
+      montRed4S4Steps ++ montRed4S5Steps ++ montRed4S6Steps ++ montRed4S7Steps).drop 0) = true :=
+    montRed4Seq_chk
+  have ⟨s1, r⟩ := checkXyzzSeq_split_drop (n := 11) (pc' := 0x02f8) h0 rfl
+  have ⟨s2, r⟩ := checkXyzzSeq_split_drop (n := 15) (pc' := 0x0328) r rfl
+  have ⟨s3, r⟩ := checkXyzzSeq_split_drop (n := 13) (pc' := 0x0352) r rfl
+  have ⟨s4, r⟩ := checkXyzzSeq_split_drop (n := 13) (pc' := 0x0378) r rfl
+  have ⟨s5, r⟩ := checkXyzzSeq_split_drop (n := 13) (pc' := 0x039c) r rfl
+  have ⟨s6, r⟩ := checkXyzzSeq_split_drop (n := 9) (pc' := 0x03b4) r rfl
+  have ⟨s7, _⟩ := checkXyzzSeq_split_drop (n := 10) (pc' := 0x03d0) r rfl
+  exact ⟨checkXyzzBlock_of_seq s1 rfl, checkXyzzBlock_of_seq s2 rfl, checkXyzzBlock_of_seq s3 rfl,
+    checkXyzzBlock_of_seq s4 rfl, checkXyzzBlock_of_seq s5 rfl, checkXyzzBlock_of_seq s6 rfl,
+    checkXyzzBlock_of_seq s7 rfl⟩
+
+private theorem montRed4S1_chk : checkXyzzBlock 0x02d4 montRed4S1Steps = true := montRed4_chks.1
+private theorem montRed4S2_chk : checkXyzzBlock 0x02f8 montRed4S2Steps = true := montRed4_chks.2.1
+private theorem montRed4S3_chk : checkXyzzBlock 0x0328 montRed4S3Steps = true := montRed4_chks.2.2.1
+private theorem montRed4S4_chk : checkXyzzBlock 0x0352 montRed4S4Steps = true :=
+  montRed4_chks.2.2.2.1
+private theorem montRed4S5_chk : checkXyzzBlock 0x0378 montRed4S5Steps = true :=
+  montRed4_chks.2.2.2.2.1
+private theorem montRed4S6_chk : checkXyzzBlock 0x039c montRed4S6Steps = true :=
+  montRed4_chks.2.2.2.2.2.1
+private theorem montRed4S7_chk : checkXyzzBlock 0x03b4 montRed4S7Steps = true :=
+  montRed4_chks.2.2.2.2.2.2
 
 noncomputable def montRed4Pcs : List (BitVec 32) :=
   blockPcs 0x02d4 montRed4S1Steps ++ blockPcs 0x02f8 montRed4S2Steps ++
@@ -111,13 +143,9 @@ private theorem bv32_xori1_sub (x y : BitVec 32) :
       x.toNat + 2 ^ 32 - y.toNat ∧
     ((if x < y then (1#32 : BitVec 32) else 0#32) ^^^ 1#32).toNat ≤ 1 := by
   have h := bv32_sub_borrow x y
-  by_cases hlt : x < y
-  · simp only [hlt, ↓reduceIte] at h ⊢
-    have h0 : ((1#32 : BitVec 32) ^^^ 1#32).toNat = 0 := by decide
-    rw [h0]; omega
-  · simp only [hlt, ↓reduceIte] at h ⊢
-    have h1 : ((0#32 : BitVec 32) ^^^ 1#32).toNat = 1 := by decide
-    rw [h1]; omega
+  by_cases hlt : x < y <;> simp only [hlt, ↓reduceIte] at h ⊢
+  · rw [show ((1#32 : BitVec 32) ^^^ 1#32).toNat = 0 by decide]; omega
+  · rw [show ((0#32 : BitVec 32) ^^^ 1#32).toNat = 1 by decide]; omega
 
 private theorem bv32_dec1_sltiu (x : BitVec 32) :
     (x + 0xffffffff#32).toNat + 1 =
@@ -131,19 +159,15 @@ private theorem bv32_dec1_sltiu (x : BitVec 32) :
   · have hlt : x < 1#32 := by rw [BitVec.lt_def, h0, h1]; omega
     have hite : (if x < 1#32 then (1#32 : BitVec 32) else 0#32) = 1#32 :=
       ite_eq_left_iff.mpr fun h => absurd hlt h
-    rw [hite, BitVec.toNat_add, h0, hff, h1]
-    omega
+    rw [hite, BitVec.toNat_add, h0, hff, h1]; omega
   · have hnlt : ¬ (x < 1#32) := by rw [BitVec.lt_def, h1]; omega
     have hite : (if x < 1#32 then (1#32 : BitVec 32) else 0#32) = 0#32 :=
       ite_eq_right_iff.mpr fun h => absurd h hnlt
-    rw [hite, BitVec.toNat_add, hff, h0n]
-    omega
+    rw [hite, BitVec.toNat_add, hff, h0n]; omega
 
 private theorem bv32_sum_small2 {a b : BitVec 32} (ha : a.toNat ≤ 8) (hb : b.toNat ≤ 8) :
     (a + b).toNat = a.toNat + b.toNat := by
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-
-/-! ## 2. Relational Algebraic Identity for `.Le14_mont_red4` -/
 
 private theorem montRed4_poly_int
     {s0 s1 s2 s3 s4 s5 s6 s7 t0 t1 t2 t3 w8 q3 rc3 w0 rc4 w1 rc5 w2 rc6 w3 rc7 w4 rc8 w5 rc9
@@ -174,23 +198,20 @@ private theorem montRed4_poly_int
   have h6 : w6 = t2 + rc9 + (2 ^ 32 - 1 - q3) + s2 - rc10 * 2 ^ 32 := by omega
   have h7 : w7 = t3 + rc10 + q3 + b11 * 2 ^ 32 - c11 * 2 ^ 32 - 1 := by omega
   have hq : s3 = q3 + rc3 * 2 ^ 32 - s0 := by omega
-  rw [h0, h1, h2, h3, h4, h5, h6, h7, hq]
-  lia
+  rw [h0, h1, h2, h3, h4, h5, h6, h7, hq]; lia
 
 private theorem bv32_l3_int (a b : BitVec 32) :
     ((a + b).toNat : Int) + ((if a + b < a then (1#32 : BitVec 32) else 0#32).toNat : Int) *
-      2 ^ 32 =
-      a.toNat + b.toNat := by
-  have h := bv32_add_toNat_carryL a b; omega
+      2 ^ 32 = a.toNat + b.toNat := by
+  have := bv32_add_toNat_carryL a b; omega
 
 private theorem bv32_l4_int (a b c : BitVec 32) :
     ((a + b + c).toNat : Int) +
       (((if a + b + c < c then (1#32 : BitVec 32) else 0#32) +
         if a + b < a then 1#32 else 0#32).toNat : Int) * 2 ^ 32 =
       a.toNat + b.toNat + c.toNat := by
-  have h1 := bv32_add_toNat_carryL a b
-  have h2 := bv32_add_toNat_carry (a + b) c
-  have hs := bv32_sum_small2 (a := if a + b + c < c then 1#32 else 0#32)
+  have := bv32_add_toNat_carryL a b; have := bv32_add_toNat_carry (a + b) c
+  have := bv32_sum_small2 (a := if a + b + c < c then 1#32 else 0#32)
     (b := if a + b < a then 1#32 else 0#32) (by split <;> decide) (by split <;> decide)
   omega
 
@@ -200,12 +221,11 @@ private theorem bv32_l6_int (a b c d : BitVec 32) :
         ((if a + b < a then 1#32 else 0#32) +
          if a + b + c < c then 1#32 else 0#32)).toNat : Int) * 2 ^ 32 =
       a.toNat + b.toNat + c.toNat + d.toNat := by
-  have h1 := bv32_add_toNat_carryL a b
-  have h2 := bv32_add_toNat_carry (a + b) c
-  have h3 := bv32_add_toNat_carry (a + b + c) d
+  have := bv32_add_toNat_carryL a b; have := bv32_add_toNat_carry (a + b) c
+  have := bv32_add_toNat_carry (a + b + c) d
   have hs1 := bv32_sum_small2 (a := if a + b < a then 1#32 else 0#32)
     (b := if a + b + c < c then 1#32 else 0#32) (by split <;> decide) (by split <;> decide)
-  have hs2 := bv32_sum_small2 (a := if a + b + c + d < d then 1#32 else 0#32)
+  have := bv32_sum_small2 (a := if a + b + c + d < d then 1#32 else 0#32)
     (b := (if a + b < a then 1#32 else 0#32) + if a + b + c < c then 1#32 else 0#32)
     (by split <;> decide) (by rw [hs1]; split <;> split <;> decide)
   omega
@@ -217,9 +237,8 @@ private theorem bv32_l7_int (s7 s0 s1 rc6 w8 : BitVec 32) (hw8 : w8.toNat ≤ 1)
     (w3.toNat : Int) + (rc7.toNat : Int) * 2 ^ 32 =
       s7.toNat + 2 ^ 32 - s0.toNat + s1.toNat + rc6.toNat + w8.toNat * 2 ^ 32 := by
   dsimp only
-  have h1 := bv32_xori1_sub s7 s0
-  have h2 := bv32_add_toNat_carry (s7 - s0) s1
-  have h3 := bv32_add_toNat_carry (s7 - s0 + s1) rc6
+  have h1 := bv32_xori1_sub s7 s0; have := bv32_add_toNat_carry (s7 - s0) s1
+  have := bv32_add_toNat_carry (s7 - s0 + s1) rc6
   have hle01 : ∀ (p : Prop) [Decidable p], (if p then (1#32 : BitVec 32) else 0#32).toNat ≤ 1 := by
     intro p _; split <;> decide
   have hs1 := bv32_sum_small2 (a := (if s7 < s0 then 1#32 else 0#32) ^^^ 1#32)
@@ -227,13 +246,12 @@ private theorem bv32_l7_int (s7 s0 s1 rc6 w8 : BitVec 32) (hw8 : w8.toNat ≤ 1)
   have hs2 := bv32_sum_small2 (a := if s7 - s0 + s1 + rc6 < rc6 then 1#32 else 0#32)
     (b := ((if s7 < s0 then 1#32 else 0#32) ^^^ 1#32) + if s7 - s0 + s1 < s1 then 1#32 else 0#32)
     (by split <;> decide) (by rw [hs1]; have := hle01 (s7 - s0 + s1 < s1); omega)
-  have hs3 := bv32_sum_small2
+  have := bv32_sum_small2
     (a := (if s7 - s0 + s1 + rc6 < rc6 then 1#32 else 0#32) +
       (((if s7 < s0 then 1#32 else 0#32) ^^^ 1#32) + if s7 - s0 + s1 < s1 then 1#32 else 0#32))
     (b := w8)
     (by rw [hs2, hs1]; have := hle01 (s7 - s0 + s1 + rc6 < rc6)
-        have := hle01 (s7 - s0 + s1 < s1); omega)
-    (by omega)
+        have := hle01 (s7 - s0 + s1 < s1); omega) (by omega)
   omega
 
 private theorem bv32_l8_int (t rc nq a b : BitVec 32) :
@@ -245,11 +263,10 @@ private theorem bv32_l8_int (t rc nq a b : BitVec 32) :
     (w.toNat : Int) + (c.toNat : Int) * 2 ^ 32 =
       t.toNat + rc.toNat + (2 ^ 32 - 1 - nq.toNat) + a.toNat + b.toNat := by
   dsimp only
-  have h1 := bv32_add_toNat_carry t rc
-  have h2 := bv32_add_toNat_carry (t + rc) (nq ^^^ 0xffffffff#32)
-  have h3 := bv32_add_toNat_carry (t + rc + (nq ^^^ 0xffffffff#32)) a
-  have h4 := bv32_add_toNat_carry (t + rc + (nq ^^^ 0xffffffff#32) + a) b
-  have hn := bv32_not_toNat nq
+  have := bv32_add_toNat_carry t rc; have := bv32_add_toNat_carry (t + rc) (nq ^^^ 0xffffffff#32)
+  have := bv32_add_toNat_carry (t + rc + (nq ^^^ 0xffffffff#32)) a
+  have := bv32_add_toNat_carry (t + rc + (nq ^^^ 0xffffffff#32) + a) b
+  have := bv32_not_toNat nq
   have hs1 := bv32_sum_small2 (a := if t + rc < rc then 1#32 else 0#32)
     (b := if t + rc + (nq ^^^ 0xffffffff#32) < nq ^^^ 0xffffffff#32 then 1#32 else 0#32)
     (by split <;> decide) (by split <;> decide)
@@ -258,7 +275,7 @@ private theorem bv32_l8_int (t rc nq a b : BitVec 32) :
       if t + rc + (nq ^^^ 0xffffffff#32) < nq ^^^ 0xffffffff#32 then 1#32 else 0#32)
     (b := if t + rc + (nq ^^^ 0xffffffff#32) + a < a then 1#32 else 0#32)
     (by rw [hs1]; split <;> split <;> decide) (by split <;> decide)
-  have hs3 := bv32_sum_small2
+  have := bv32_sum_small2
     (a := ((if t + rc < rc then 1#32 else 0#32) +
       if t + rc + (nq ^^^ 0xffffffff#32) < nq ^^^ 0xffffffff#32 then 1#32 else 0#32) +
       if t + rc + (nq ^^^ 0xffffffff#32) + a < a then 1#32 else 0#32)
@@ -274,14 +291,12 @@ private theorem bv32_l10_int (t rc nq a : BitVec 32) :
     (w.toNat : Int) + (c.toNat : Int) * 2 ^ 32 =
       t.toNat + rc.toNat + (2 ^ 32 - 1 - nq.toNat) + a.toNat := by
   dsimp only
-  have h1 := bv32_add_toNat_carry t rc
-  have h2 := bv32_add_toNat_carry (t + rc) (nq ^^^ 0xffffffff#32)
-  have h3 := bv32_add_toNat_carry (t + rc + (nq ^^^ 0xffffffff#32)) a
-  have hn := bv32_not_toNat nq
+  have := bv32_add_toNat_carry t rc; have := bv32_add_toNat_carry (t + rc) (nq ^^^ 0xffffffff#32)
+  have := bv32_add_toNat_carry (t + rc + (nq ^^^ 0xffffffff#32)) a; have := bv32_not_toNat nq
   have hs1 := bv32_sum_small2 (a := if t + rc < rc then 1#32 else 0#32)
     (b := if t + rc + (nq ^^^ 0xffffffff#32) < nq ^^^ 0xffffffff#32 then 1#32 else 0#32)
     (by split <;> decide) (by split <;> decide)
-  have hs2 := bv32_sum_small2
+  have := bv32_sum_small2
     (a := (if t + rc < rc then 1#32 else 0#32) +
       if t + rc + (nq ^^^ 0xffffffff#32) < nq ^^^ 0xffffffff#32 then 1#32 else 0#32)
     (b := if t + rc + (nq ^^^ 0xffffffff#32) + a < a then 1#32 else 0#32)
@@ -297,16 +312,15 @@ private theorem bv32_l11_int (t rc q : BitVec 32) :
     (w.toNat : Int) + (c.toNat : Int) * 2 ^ 32 + 1 =
       t.toNat + rc.toNat + q.toNat + (b.toNat : Int) * 2 ^ 32 := by
   dsimp only
-  have h1 := bv32_add_toNat_carry t rc
-  have h2 := bv32_add_toNat_carry (t + rc) q
-  have h3 := bv32_dec1_sltiu (t + rc + q)
+  have := bv32_add_toNat_carry t rc; have := bv32_add_toNat_carry (t + rc) q
+  have := bv32_dec1_sltiu (t + rc + q)
   have hs := bv32_sum_small2 (a := if t + rc < rc then 1#32 else 0#32)
     (b := if t + rc + q < q then 1#32 else 0#32) (by split <;> decide) (by split <;> decide)
   exact ⟨by rw [hs]; split <;> split <;> decide, by omega⟩
 
 private theorem bv32_sub_toNat_of_le {a b : BitVec 32} (hle : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat := by
-  rw [BitVec.toNat_sub]; have ha := a.isLt; have hb := b.isLt; omega
+  rw [BitVec.toNat_sub]; have := a.isLt; have := b.isLt; omega
 
 theorem montRed4_relational_exact
     {s0 s1 s2 s3 s4 s5 s6 s7 t0 t1 t2 t3 w8
@@ -388,17 +402,15 @@ theorem montRed4_relational_exact
         change xyzzWordsVal ([s0, s1, s2, s3] ++ [s4, s5, s6, s7]) + _ = _
         rw [h1, show ([s0, s1, s2, s3] : List (BitVec 32)).length = 4 from rfl,
           show 32 * 4 = 128 from rfl, Nat.add_assoc,
-          ← show 2 ^ 128 * 2 ^ 128 = 2 ^ 256 by rw [← Nat.pow_add],
-          Nat.mul_assoc, ← Nat.mul_add]
+          ← show 2 ^ 128 * 2 ^ 128 = 2 ^ 256 by rw [← Nat.pow_add], Nat.mul_assoc, ← Nat.mul_add]
       rw [hsplitS, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlo]
       simp [xyzzWordsVal, evalRadix]
-    have hmod : montQ4 S = montQ4 (S % 2 ^ 128) := by simp [montQ4]
     have hq3Mod : (s3.toNat + s0.toNat) % 2 ^ 32 = q3.toNat := by
       rw [← hq3, BitVec.toNat_add, Nat.add_comm]
-    rw [hmod, hSmod, montQ4_limbs s0.isLt s1.isLt s2.isLt s3.isLt, hq3Mod]
+    rw [show montQ4 S = montQ4 (S % 2 ^ 128) by simp [montQ4], hSmod,
+      montQ4_limbs s0.isLt s1.isLt s2.isLt s3.isLt, hq3Mod]
     simp [xyzzWordsVal, evalRadix]
-  have hred := montRed4_exact S
-  rw [hq4] at hred
+  have hred := montRed4_exact S; rw [hq4] at hred
   have hcomb : 2 ^ 128 * (xyzzWordsVal [w0, w1, w2, w3, w4, w5, w6, w7] +
         c11sum.toNat * 2 ^ 256) =
       S + xyzzWordsVal [s0, s1, s2, q3] * p256 + b11.toNat * (2 ^ 128 * 2 ^ 256) := by
@@ -408,23 +420,19 @@ theorem montRed4_relational_exact
     rw [← hp] at hpoly
     dsimp only [S, xyzzWordsVal]
     repeat (rw [Nat.mul_zero, Nat.add_zero])
-    push_cast
-    exact hpoly
-  have h0 : 2 ^ 128 * (xyzzWordsVal [w0, w1, w2, w3, w4, w5, w6, w7] + c11sum.toNat * 2 ^ 256) =
-      2 ^ 128 * montRed4 S + b11.toNat * (2 ^ 128 * 2 ^ 256) := by rw [hcomb, hred]
+    push_cast; exact hpoly
   have hdiv : xyzzWordsVal [w0, w1, w2, w3, w4, w5, w6, w7] + c11sum.toNat * 2 ^ 256 =
       montRed4 S + b11.toNat * 2 ^ 256 := by
     apply Nat.eq_of_mul_eq_mul_left (Nat.pow_pos (by decide : 0 < 2) (n := 128))
-    rw [h0, Nat.mul_add, Nat.mul_left_comm b11.toNat (2 ^ 128) (2 ^ 256)]
+    rw [hcomb, ← hred, Nat.mul_add, Nat.mul_left_comm b11.toNat (2 ^ 128) (2 ^ 256)]
   have hwLt : xyzzWordsVal [w0, w1, w2, w3, w4, w5, w6, w7] < 2 ^ 256 := by
     simpa using xyzzWordsVal_lt [w0, w1, w2, w3, w4, w5, w6, w7]
   have hb11le : b11.toNat ≤ c11sum.toNat := by
     by_cases h : b11.toNat ≤ c11sum.toNat
     · exact h
     · exfalso
-      have hlt : c11sum.toNat + 1 ≤ b11.toNat := Nat.lt_of_not_ge h
       have hge : (c11sum.toNat + 1) * 2 ^ 256 ≤ b11.toNat * 2 ^ 256 :=
-        Nat.mul_le_mul_right _ hlt
+        Nat.mul_le_mul_right _ (Nat.lt_of_not_ge h)
       rw [Nat.add_mul, Nat.one_mul] at hge
       have hlt2 : xyzzWordsVal [w0, w1, w2, w3, w4, w5, w6, w7] + c11sum.toNat * 2 ^ 256 <
           b11.toNat * 2 ^ 256 :=
@@ -463,29 +471,22 @@ private theorem montRed4_s1_spec {fs : XyzzFastState} {s0 s1 s2 s3 s4 s5 s6 s7 :
       fs1.getR .x7 = fs.getR .x7 ∧ fs1.getR .x12 = fs.getR .x12 ∧
       fs1.getR .x26 = fs.getR .x26 ∧ fs1.getR .x27 = fs.getR .x27 ∧
       fs1.f0.entries = [s5, s6, s7, w0] ∧ F123Eq fs1 fs ∧ fs1.mem = fs.mem := by
-  have hRun := xyzzRun_block_anyClks 0x02d4 montRed4S1Steps clks fs hpc
+  rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+    r26, r27, m0, ⟨f0e, f0l⟩, f1, f2, f3⟩
+  change pc0 = 0x02d4#32 at hpc; change f0e = [s0, s1, s2, s3, s4, s5, s6, s7] at hf0
+  subst pc0 f0e
+  let fs0 : XyzzFastState :=
+    ⟨0x02d4#32, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+      r26, r27, m0, ⟨[s0, s1, s2, s3, s4, s5, s6, s7], f0l⟩, f1, f2, f3⟩
+  have hRun := xyzzRun_block_anyClks 0x02d4 montRed4S1Steps clks fs0 rfl
     (by simp [montRed4S1Steps, hclks]) rfl montRed4S1_chk
-  have hpc1 := execXyzzBlock0_pc montRed4S1Steps 0x02d4 fs hpc (by decide) rfl
-  refine ⟨execXyzzBlock0 montRed4S1Steps fs, ?_, hpc1, ?_⟩
-  · have hObs : blockObs0 0x02d4 montRed4S1Steps fs =
-        (blockPcs 0x02d4 montRed4S1Steps).map fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped } := by
-      simp only [blockObs0, blockObs, blockPcs, montRed4S1Steps, List.length_cons, List.length_nil,
-        List.replicate, fastOpObs, List.map_cons, List.map_nil]
-    rw [← hObs]; apply hRun
-    rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [blockReady0, blockReady, montRed4S1Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.setR, fastOpReady, getFifo_0, setFifo_0,
-      BioFifo.pop, BioFifo.readable, BioFifo.writable, bioFifoDepth, List.isEmpty]
-    simp
-  · rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [execXyzzBlock0, execXyzzBlock, montRed4S1Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, getFifo_0, setFifo_0,
-      SReg.toReg, BioRegs.get, BioRegs.set, BioFifo.pop, BioFifo.push, BioFifo.writable,
-      bioFifoDepth, F123Eq]
-    repeat (first | constructor | rfl | trivial)
+    ⟨rfl, rfl, rfl, rfl, trivial, rfl, trivial, trivial, rfl, trivial, trivial, trivial⟩
+  let fs1 := execXyzzBlock0 montRed4S1Steps fs0
+  exact ⟨fs1, hRun, execXyzzBlock0_pc montRed4S1Steps 0x02d4 fs0 rfl (by decide) rfl,
+    (rfl : fs1.getR .x2 = r2), rfl, rfl, rfl, rfl, rfl,
+    (rfl : fs1.getR .x5 = r5), (rfl : fs1.getR .x6 = r6), (rfl : fs1.getR .x7 = r7),
+    (rfl : fs1.getR .x12 = r12), (rfl : fs1.getR .x26 = r26), (rfl : fs1.getR .x27 = r27),
+    rfl, ⟨(rfl : fs1.f1 = f1), (rfl : fs1.f2 = f2), (rfl : fs1.f3 = f3)⟩, (rfl : fs1.mem = m0)⟩
 
 private theorem montRed4_s2_spec {fs : XyzzFastState}
     {s0 s2 q3 rc4 s5 s6 s7 w0 : BitVec 32} {clks : List (BitVec 30)}
@@ -508,31 +509,24 @@ private theorem montRed4_s2_spec {fs : XyzzFastState}
       fs1.getR .x7 = fs.getR .x7 ∧ fs1.getR .x12 = fs.getR .x12 ∧
       fs1.getR .x26 = fs.getR .x26 ∧ fs1.getR .x27 = fs.getR .x27 ∧
       fs1.f0.entries = [s7, w0, w1, w2] ∧ F123Eq fs1 fs ∧ fs1.mem = fs.mem := by
-  have hRun := xyzzRun_block_anyClks 0x02f8 montRed4S2Steps clks fs hpc
+  rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+    r26, r27, m0, ⟨f0e, f0l⟩, f1, f2, f3⟩
+  change pc0 = 0x02f8#32 at hpc; change r8 = s0 at hr8; change r3 = s2 at hr3
+  change r4 = q3 at hr4; change r1 = rc4 at hr1; change f0e = [s5, s6, s7, w0] at hf0
+  subst pc0 r8 r3 r4 r1 f0e
+  let fs0 : XyzzFastState :=
+    ⟨0x02f8#32, ⟨rc4, r2, s2, q3, r5, r6, r7, s0, r9, r10, r11, r12, r13, r14, r15⟩,
+      r26, r27, m0, ⟨[s5, s6, s7, w0], f0l⟩, f1, f2, f3⟩
+  have hRun := xyzzRun_block_anyClks 0x02f8 montRed4S2Steps clks fs0 rfl
     (by simp [montRed4S2Steps, hclks]) rfl montRed4S2_chk
-  have hpc1 := execXyzzBlock0_pc montRed4S2Steps 0x02f8 fs hpc (by decide) rfl
-  refine ⟨execXyzzBlock0 montRed4S2Steps fs, ?_, hpc1, ?_⟩
-  · have hObs : blockObs0 0x02f8 montRed4S2Steps fs =
-        (blockPcs 0x02f8 montRed4S2Steps).map fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped } := by
-      simp only [blockObs0, blockObs, blockPcs, montRed4S2Steps, List.length_cons, List.length_nil,
-        List.replicate, fastOpObs, List.map_cons, List.map_nil]
-    rw [← hObs]; apply hRun
-    rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [blockReady0, blockReady, montRed4S2Steps, List.length_cons, List.length_nil,
-      List.cons_append, List.nil_append, List.replicate, execXyzzOp, XyzzFastState.setR,
-      fastOpReady, getFifo_0, setFifo_0, BioFifo.pop, BioFifo.push, BioFifo.readable,
-      BioFifo.writable, bioFifoDepth, List.isEmpty]
-    simp
-  · rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    simp only [XyzzFastState.getR, SReg.toReg, BioRegs.get] at hr8 hr3 hr4 hr1
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [execXyzzBlock0, execXyzzBlock, montRed4S2Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, getFifo_0, setFifo_0,
-      SReg.toReg, BioRegs.get, BioRegs.set, BioFifo.pop, BioFifo.push, BioFifo.writable,
-      bioFifoDepth, hr8, hr3, hr4, hr1, F123Eq]
-    repeat (first | constructor | rfl | trivial)
+    ⟨rfl, trivial, trivial, rfl, trivial, trivial, rfl, trivial, trivial, trivial, trivial,
+      trivial, trivial, rfl, trivial, trivial⟩
+  let fs1 := execXyzzBlock0 montRed4S2Steps fs0
+  exact ⟨fs1, hRun, execXyzzBlock0_pc montRed4S2Steps 0x02f8 fs0 rfl (by decide) rfl,
+    (rfl : fs1.getR .x2 = r2), rfl, (rfl : fs1.getR .x9 = r9), rfl, rfl, rfl,
+    (rfl : fs1.getR .x5 = r5), (rfl : fs1.getR .x6 = r6), (rfl : fs1.getR .x7 = r7),
+    (rfl : fs1.getR .x12 = r12), (rfl : fs1.getR .x26 = r26), (rfl : fs1.getR .x27 = r27),
+    rfl, ⟨(rfl : fs1.f1 = f1), (rfl : fs1.f2 = f2), (rfl : fs1.f3 = f3)⟩, (rfl : fs1.mem = m0)⟩
 
 private theorem montRed4_s3_spec {fs : XyzzFastState}
     {s0 s1 rc6 s7 w0 w1 w2 w8 : BitVec 32} {clks : List (BitVec 30)}
@@ -554,31 +548,24 @@ private theorem montRed4_s3_spec {fs : XyzzFastState}
       fs1.getR .x7 = fs.getR .x7 ∧ fs1.getR .x12 = fs.getR .x12 ∧
       fs1.getR .x26 = fs.getR .x26 ∧
       fs1.f0.entries = [w0, w1, w2, w3] ∧ F123Eq fs1 fs ∧ fs1.mem = fs.mem := by
-  have hRun := xyzzRun_block_anyClks 0x0328 montRed4S3Steps clks fs hpc
+  rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+    r26, r27, m0, ⟨f0e, f0l⟩, f1, f2, f3⟩
+  change pc0 = 0x0328#32 at hpc; change r8 = s0 at hr8; change r9 = s1 at hr9
+  change r1 = rc6 at hr1; change r27 = w8 at hr27; change f0e = [s7, w0, w1, w2] at hf0
+  subst pc0 r8 r9 r1 r27 f0e
+  let fs0 : XyzzFastState :=
+    ⟨0x0328#32, ⟨rc6, r2, r3, r4, r5, r6, r7, s0, s1, r10, r11, r12, r13, r14, r15⟩,
+      r26, w8, m0, ⟨[s7, w0, w1, w2], f0l⟩, f1, f2, f3⟩
+  have hRun := xyzzRun_block_anyClks 0x0328 montRed4S3Steps clks fs0 rfl
     (by simp [montRed4S3Steps, hclks]) rfl montRed4S3_chk
-  have hpc1 := execXyzzBlock0_pc montRed4S3Steps 0x0328 fs hpc (by decide) rfl
-  refine ⟨execXyzzBlock0 montRed4S3Steps fs, ?_, hpc1, ?_⟩
-  · have hObs : blockObs0 0x0328 montRed4S3Steps fs =
-        (blockPcs 0x0328 montRed4S3Steps).map fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped } := by
-      simp only [blockObs0, blockObs, blockPcs, montRed4S3Steps, List.length_cons, List.length_nil,
-        List.replicate, fastOpObs, List.map_cons, List.map_nil]
-    rw [← hObs]; apply hRun
-    rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [blockReady0, blockReady, montRed4S3Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.setR, fastOpReady, getFifo_0, setFifo_0,
-      BioFifo.pop, BioFifo.readable, BioFifo.writable, bioFifoDepth, List.isEmpty]
-    simp
-  · rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    simp only [XyzzFastState.getR, SReg.toReg, BioRegs.get] at hr8 hr9 hr1
-    dsimp only [XyzzFastState.getR] at hr27
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [execXyzzBlock0, execXyzzBlock, montRed4S3Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, getFifo_0, setFifo_0,
-      SReg.toReg, BioRegs.get, BioRegs.set, BioFifo.pop, BioFifo.push, BioFifo.writable,
-      bioFifoDepth, hr8, hr9, hr1, hr27, F123Eq]
-    repeat (first | constructor | rfl | trivial)
+    ⟨rfl, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
+      trivial, trivial, rfl, trivial⟩
+  let fs1 := execXyzzBlock0 montRed4S3Steps fs0
+  exact ⟨fs1, hRun, execXyzzBlock0_pc montRed4S3Steps 0x0328 fs0 rfl (by decide) rfl,
+    (rfl : fs1.getR .x2 = r2), rfl, rfl, (rfl : fs1.getR .x3 = r3), (rfl : fs1.getR .x4 = r4),
+    rfl, rfl, (rfl : fs1.getR .x5 = r5), (rfl : fs1.getR .x6 = r6), (rfl : fs1.getR .x7 = r7),
+    (rfl : fs1.getR .x12 = r12), (rfl : fs1.getR .x26 = r26), rfl,
+    ⟨(rfl : fs1.f1 = f1), (rfl : fs1.f2 = f2), (rfl : fs1.f3 = f3)⟩, (rfl : fs1.mem = m0)⟩
 
 private theorem montRed4_s4_spec {fs : XyzzFastState}
     {s0 s2 nq1 rc7 t0 t1 : BitVec 32} {clks : List (BitVec 30)}
@@ -601,24 +588,25 @@ private theorem montRed4_s4_spec {fs : XyzzFastState}
       fs1.getR .x5 = w4 ∧ fs1.getR .x6 = t1 + rc8 ∧
       fs1.getR .x7 = fs.getR .x7 ∧ fs1.getR .x12 = fs.getR .x12 ∧
       fs1.getR .x26 = fs.getR .x26 ∧ FifosEq fs1 fs ∧ fs1.mem = fs.mem := by
-  have hRun := xyzzRun_block_anyClks 0x0352 montRed4S4Steps clks fs hpc
+  rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+    r26, r27, m0, f0, f1, f2, f3⟩
+  change pc0 = 0x0352#32 at hpc; change r8 = s0 at hr8; change r3 = s2 at hr3
+  change r13 = nq1 at hr13; change r1 = rc7 at hr1; change r5 = t0 at hr5; change r6 = t1 at hr6
+  subst pc0 r8 r3 r13 r1 r5 r6
+  let fs0 : XyzzFastState :=
+    ⟨0x0352#32, ⟨rc7, r2, s2, r4, t0, t1, r7, s0, r9, r10, r11, r12, nq1, r14, r15⟩,
+      r26, r27, m0, f0, f1, f2, f3⟩
+  have hRun := xyzzRun_block_anyClks 0x0352 montRed4S4Steps clks fs0 rfl
     (by simp [montRed4S4Steps, hclks]) rfl montRed4S4_chk
-    (by simp [blockReady0, blockReady, montRed4S4Steps, fastOpReady])
-  have hpc1 := execXyzzBlock0_pc montRed4S4Steps 0x0352 fs hpc (by decide) rfl
-  refine ⟨execXyzzBlock0 montRed4S4Steps fs, ?_, hpc1, ?_⟩
-  · have hObs : blockObs0 0x0352 montRed4S4Steps fs =
-        (blockPcs 0x0352 montRed4S4Steps).map fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped } := by
-      simp only [blockObs0, blockObs, blockPcs, montRed4S4Steps, List.length_cons, List.length_nil,
-        List.replicate, fastOpObs, List.map_cons, List.map_nil]
-    rwa [← hObs]
-  · rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, _, _, _, _⟩
-    simp only [XyzzFastState.getR, SReg.toReg, BioRegs.get] at hr8 hr3 hr13 hr1 hr5 hr6
-    dsimp only at hpc; subst pc0
-    simp only [execXyzzBlock0, execXyzzBlock, montRed4S4Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, SReg.toReg, BioRegs.get,
-      BioRegs.set, hr8, hr3, hr13, hr1, hr5, hr6, FifosEq]
-    repeat (first | constructor | rfl | trivial)
+    ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
+      trivial, trivial, trivial, trivial⟩
+  let fs1 := execXyzzBlock0 montRed4S4Steps fs0
+  exact ⟨fs1, hRun, execXyzzBlock0_pc montRed4S4Steps 0x0352 fs0 rfl (by decide) rfl,
+    (rfl : fs1.getR .x2 = r2), (rfl : fs1.getR .x9 = r9), rfl, (rfl : fs1.getR .x4 = r4),
+    rfl, rfl, rfl, rfl, (rfl : fs1.getR .x7 = r7), (rfl : fs1.getR .x12 = r12),
+    (rfl : fs1.getR .x26 = r26),
+    ⟨(rfl : fs1.f0 = f0), (rfl : fs1.f1 = f1), (rfl : fs1.f2 = f2), (rfl : fs1.f3 = f3)⟩,
+    (rfl : fs1.mem = m0)⟩
 
 private theorem montRed4_s5_spec {fs : XyzzFastState}
     {s1 q3 nq2 rc8 w0 w1 w2 w3 w4 t1 t2 : BitVec 32} {clks : List (BitVec 30)}
@@ -642,30 +630,24 @@ private theorem montRed4_s5_spec {fs : XyzzFastState}
       fs1.getR .x6 = w5 ∧ fs1.getR .x7 = t2 + rc9 ∧
       fs1.getR .x12 = fs.getR .x12 ∧ fs1.getR .x26 = fs.getR .x26 ∧
       fs1.f0.entries = [w0, w1, w2, w3, w4] ∧ F123Eq fs1 fs ∧ fs1.mem = fs.mem := by
-  have hRun := xyzzRun_block_anyClks 0x0378 montRed4S5Steps clks fs hpc
+  rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+    r26, r27, m0, ⟨f0e, f0l⟩, f1, f2, f3⟩
+  change pc0 = 0x0378#32 at hpc; change r9 = s1 at hr9; change r4 = q3 at hr4
+  change r13 = nq2 at hr13; change r1 = rc8 at hr1; change r5 = w4 at hr5
+  change r6 = t1 + rc8 at hr6; change r7 = t2 at hr7; change f0e = [w0, w1, w2, w3] at hf0
+  subst pc0 r9 r4 r13 r1 r5 r6 r7 f0e
+  let fs0 : XyzzFastState :=
+    ⟨0x0378#32, ⟨rc8, r2, r3, q3, w4, t1 + rc8, t2, r8, s1, r10, r11, r12, nq2, r14, r15⟩,
+      r26, r27, m0, ⟨[w0, w1, w2, w3], f0l⟩, f1, f2, f3⟩
+  have hRun := xyzzRun_block_anyClks 0x0378 montRed4S5Steps clks fs0 rfl
     (by simp [montRed4S5Steps, hclks]) rfl montRed4S5_chk
-  have hpc1 := execXyzzBlock0_pc montRed4S5Steps 0x0378 fs hpc (by decide) rfl
-  refine ⟨execXyzzBlock0 montRed4S5Steps fs, ?_, hpc1, ?_⟩
-  · have hObs : blockObs0 0x0378 montRed4S5Steps fs =
-        (blockPcs 0x0378 montRed4S5Steps).map fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped } := by
-      simp only [blockObs0, blockObs, blockPcs, montRed4S5Steps, List.length_cons, List.length_nil,
-        List.replicate, fastOpObs, List.map_cons, List.map_nil]
-    rw [← hObs]; apply hRun
-    rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [blockReady0, blockReady, montRed4S5Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.setR, fastOpReady, getFifo_0,
-      BioFifo.writable, bioFifoDepth]
-    simp
-  · rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    simp only [XyzzFastState.getR, SReg.toReg, BioRegs.get] at hr9 hr4 hr13 hr1 hr5 hr6 hr7
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [execXyzzBlock0, execXyzzBlock, montRed4S5Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, getFifo_0, setFifo_0,
-      SReg.toReg, BioRegs.get, BioRegs.set, BioFifo.push, BioFifo.writable, bioFifoDepth,
-      hr9, hr4, hr13, hr1, hr5, hr6, hr7, F123Eq]
-    repeat (first | constructor | rfl | trivial)
+    ⟨trivial, rfl, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
+      trivial, trivial, trivial, trivial⟩
+  let fs1 := execXyzzBlock0 montRed4S5Steps fs0
+  exact ⟨fs1, hRun, execXyzzBlock0_pc montRed4S5Steps 0x0378 fs0 rfl (by decide) rfl,
+    (rfl : fs1.getR .x2 = r2), (rfl : fs1.getR .x3 = r3), rfl, rfl, rfl, rfl, rfl,
+    (rfl : fs1.getR .x12 = r12), (rfl : fs1.getR .x26 = r26), rfl,
+    ⟨(rfl : fs1.f1 = f1), (rfl : fs1.f2 = f2), (rfl : fs1.f3 = f3)⟩, (rfl : fs1.mem = m0)⟩
 
 private theorem montRed4_s6_spec {fs : XyzzFastState}
     {s2 nq3 rc9 w0 w1 w2 w3 w4 w5 t2 t3 : BitVec 32} {clks : List (BitVec 30)}
@@ -685,31 +667,23 @@ private theorem montRed4_s6_spec {fs : XyzzFastState}
       fs1.getR .x4 = fs.getR .x4 ∧ fs1.getR .x1 = rc10 ∧
       fs1.getR .x7 = w6 ∧ fs1.getR .x26 = t3 + rc10 ∧ fs1.getR .x12 = fs.getR .x12 ∧
       fs1.f0.entries = [w0, w1, w2, w3, w4, w5] ∧ F123Eq fs1 fs ∧ fs1.mem = fs.mem := by
-  have hRun := xyzzRun_block_anyClks 0x039c montRed4S6Steps clks fs hpc
+  rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+    r26, r27, m0, ⟨f0e, f0l⟩, f1, f2, f3⟩
+  change pc0 = 0x039c#32 at hpc; change r3 = s2 at hr3; change r13 = nq3 at hr13
+  change r1 = rc9 at hr1; change r6 = w5 at hr6; change r7 = t2 + rc9 at hr7
+  change r26 = t3 at hr26; change f0e = [w0, w1, w2, w3, w4] at hf0
+  subst pc0 r3 r13 r1 r6 r7 r26 f0e
+  let fs0 : XyzzFastState :=
+    ⟨0x039c#32, ⟨rc9, r2, s2, r4, r5, w5, t2 + rc9, r8, r9, r10, r11, r12, nq3, r14, r15⟩,
+      t3, r27, m0, ⟨[w0, w1, w2, w3, w4], f0l⟩, f1, f2, f3⟩
+  have hRun := xyzzRun_block_anyClks 0x039c montRed4S6Steps clks fs0 rfl
     (by simp [montRed4S6Steps, hclks]) rfl montRed4S6_chk
-  have hpc1 := execXyzzBlock0_pc montRed4S6Steps 0x039c fs hpc (by decide) rfl
-  refine ⟨execXyzzBlock0 montRed4S6Steps fs, ?_, hpc1, ?_⟩
-  · have hObs : blockObs0 0x039c montRed4S6Steps fs =
-        (blockPcs 0x039c montRed4S6Steps).map fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped } := by
-      simp only [blockObs0, blockObs, blockPcs, montRed4S6Steps, List.length_cons, List.length_nil,
-        List.replicate, fastOpObs, List.map_cons, List.map_nil]
-    rw [← hObs]; apply hRun
-    rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [blockReady0, blockReady, montRed4S6Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.setR, fastOpReady, getFifo_0,
-      BioFifo.writable, bioFifoDepth]
-    simp
-  · rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    simp only [XyzzFastState.getR, SReg.toReg, BioRegs.get] at hr3 hr13 hr1 hr6 hr7
-    dsimp only [XyzzFastState.getR] at hr26
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [execXyzzBlock0, execXyzzBlock, montRed4S6Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, getFifo_0, setFifo_0,
-      SReg.toReg, BioRegs.get, BioRegs.set, BioFifo.push, BioFifo.writable, bioFifoDepth,
-      hr3, hr13, hr1, hr6, hr7, hr26, F123Eq]
-    repeat (first | constructor | rfl | trivial)
+    ⟨trivial, rfl, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
+  let fs1 := execXyzzBlock0 montRed4S6Steps fs0
+  exact ⟨fs1, hRun, execXyzzBlock0_pc montRed4S6Steps 0x039c fs0 rfl (by decide) rfl,
+    (rfl : fs1.getR .x2 = r2), (rfl : fs1.getR .x4 = r4), rfl, rfl, rfl,
+    (rfl : fs1.getR .x12 = r12), rfl,
+    ⟨(rfl : fs1.f1 = f1), (rfl : fs1.f2 = f2), (rfl : fs1.f3 = f3)⟩, (rfl : fs1.mem = m0)⟩
 
 private theorem montRed4_s7_spec {fs : XyzzFastState}
     {sp q3 rc10 w0 w1 w2 w3 w4 w5 w6 t3 : BitVec 32} {clks : List (BitVec 30)}
@@ -736,43 +710,24 @@ private theorem montRed4_s7_spec {fs : XyzzFastState}
       fs1.getR .x12 = fs.getR .x12 ∧ fs1.getR .x27 = c8 ∧
       fs1.f0.entries = [w0, w1, w2, w3, w4, w5, w6, w7] ∧ F123Eq fs1 fs ∧ fs1.mem = fs.mem := by
   have hEx := bv32_aligned_extract hspAl (off := 8) (by decide) (by omega)
-  have hRun := xyzzRun_block_anyClks 0x03b4 montRed4S7Steps clks fs hpc
+  rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+    r26, r27, m0, ⟨f0e, f0l⟩, f1, f2, f3⟩
+  change pc0 = 0x03b4#32 at hpc; change r2 = sp at hsp; change r4 = q3 at hr4
+  change r1 = rc10 at hr1; change r7 = w6 at hr7; change r26 = t3 + rc10 at hr26
+  change f0e = [w0, w1, w2, w3, w4, w5] at hf0
+  subst pc0 r2 r4 r1 r7 r26 f0e
+  let fs0 : XyzzFastState :=
+    ⟨0x03b4#32, ⟨rc10, sp, r3, q3, r5, r6, w6, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+      t3 + rc10, r27, m0, ⟨[w0, w1, w2, w3, w4, w5], f0l⟩, f1, f2, f3⟩
+  have hRun := xyzzRun_block_anyClks 0x03b4 montRed4S7Steps clks fs0 rfl
     (by simp [montRed4S7Steps, hclks]) rfl montRed4S7_chk
-  have hpc1 := execXyzzBlock0_pc montRed4S7Steps 0x03b4 fs hpc (by decide) rfl
-  refine ⟨execXyzzBlock0 montRed4S7Steps fs, ?_, hpc1, ?_⟩
-  · have hObs : blockObs0 0x03b4 montRed4S7Steps fs =
-        ((blockPcs 0x03b4 montRed4S7Steps).take 8).map (fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped }) ++
-        [ { pc := 0x03ca#32
-            memClass := classifyXyzzMemAccess (some (false, sp + 8#32, 4))
-            status := some .stepped }
-        , { pc := 0x03cc#32, memClass := .none, status := some .stepped } ] := by
-      rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _,
-        _⟩
-      simp only [XyzzFastState.getR, SReg.toReg, BioRegs.get] at hsp
-      simp only [blockObs0, blockObs, blockPcs, montRed4S7Steps, List.length_cons, List.length_nil,
-        List.replicate, fastOpObs, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR,
-        getFifo_0, setFifo_0, SReg.toReg, BioRegs.get, BioRegs.set, hsp, List.take_succ_cons,
-        List.take_zero, List.map_cons, List.map_nil, List.cons_append, List.nil_append]
-    rw [← hObs]; apply hRun
-    rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    simp only [XyzzFastState.getR, SReg.toReg, BioRegs.get] at hsp
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [blockReady0, blockReady, montRed4S7Steps, List.length_cons, List.length_nil,
-      List.cons_append, List.nil_append, List.replicate, execXyzzOp, fastOpReady,
-      XyzzFastState.getR, XyzzFastState.setR, getFifo_0, setFifo_0, SReg.toReg, BioRegs.get,
-      BioRegs.set, BioFifo.push, BioFifo.writable, bioFifoDepth, hsp]
-    exact ⟨trivial, by simp, trivial, trivial, trivial, trivial, trivial, by simp,
+    ⟨trivial, rfl, trivial, trivial, trivial, trivial, trivial, rfl,
       ⟨hEx.1, hEx.2.1⟩, trivial, trivial⟩
-  · rcases fs with ⟨pc0, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩, _, _, _, ⟨f0e, _⟩, _, _, _⟩
-    simp only [XyzzFastState.getR, SReg.toReg, BioRegs.get] at hsp hr4 hr1 hr7
-    dsimp only [XyzzFastState.getR] at hr26
-    dsimp only at hpc hf0; subst pc0 f0e
-    simp only [execXyzzBlock0, execXyzzBlock, montRed4S7Steps, List.length_cons, List.length_nil,
-      List.replicate, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, getFifo_0, setFifo_0,
-      SReg.toReg, BioRegs.get, BioRegs.set, BioFifo.push, BioFifo.writable, bioFifoDepth,
-      hsp, hr4, hr1, hr7, hr26, hEx.2.2, F123Eq]
-    repeat (first | constructor | rfl | trivial)
+  let fs1 := execXyzzBlock0 montRed4S7Steps fs0
+  exact ⟨fs1, hRun, execXyzzBlock0_pc montRed4S7Steps 0x03b4 fs0 rfl (by decide) rfl,
+    rfl, by change m0 ((sp + 8#32).extractLsb' 2 10) = _; rw [hEx.2.2],
+    (rfl : fs1.getR .x12 = r12), rfl, rfl,
+    ⟨(rfl : fs1.f1 = f1), (rfl : fs1.f2 = f2), (rfl : fs1.f3 = f3)⟩, (rfl : fs1.mem = m0)⟩
 
 /-- **Exact `.Le14_mont_red4` (`0x02d4..0x03cc`, `84` steps) Contract:**
 Pops `S[0..7]` from `FIFO0`, pushes `W[0..7]` to `FIFO0`, loads `a1 := mem[sp+8]`, and sets
@@ -799,15 +754,13 @@ theorem xyzz_montRed4_spec {fs : XyzzFastState} {sp t0 t1 t2 t3 w8 : BitVec 32}
   rcases list_eq_8 hsLen with ⟨s0, s1, s2, s3, s4, s5, s6, s7, hsEq⟩
   let c1 := clks.take 11; let c2 := (clks.drop 11).take 15
   let c3 := (clks.drop 26).take 13; let c4 := (clks.drop 39).take 13
-  let c5 := (clks.drop 52).take 13; let c6 := (clks.drop 65).take 9
-  let c7 := clks.drop 74
+  let c5 := (clks.drop 52).take 13; let c6 := (clks.drop 65).take 9; let c7 := clks.drop 74
   have hSplit : clks = c1 ++ c2 ++ c3 ++ c4 ++ c5 ++ c6 ++ c7 := by
     calc clks = c1 ++ clks.drop 11 := (List.take_append_drop 11 clks).symm
-      _ = c1 ++ c2 ++ clks.drop 26 := by rw [xyzz_drop_cut clks 11 15]; simp [c2]
-      _ = c1 ++ c2 ++ c3 ++ clks.drop 39 := by rw [xyzz_drop_cut clks 26 13]; simp [c3]
-      _ = c1 ++ c2 ++ c3 ++ c4 ++ clks.drop 52 := by rw [xyzz_drop_cut clks 39 13]; simp [c4]
-      _ = c1 ++ c2 ++ c3 ++ c4 ++ c5 ++ clks.drop 65 := by rw [xyzz_drop_cut clks 52 13]; simp [c5]
-      _ = _ := by rw [xyzz_drop_cut clks 65 9]; simp [c6, c7]
+      _ = _ := by
+        rw [xyzz_drop_cut clks 11 15, xyzz_drop_cut clks 26 13, xyzz_drop_cut clks 39 13,
+          xyzz_drop_cut clks 52 13, xyzz_drop_cut clks 65 9]
+        simp [c2, c3, c4, c5, c6, c7]
   obtain ⟨fs1, h1, h1pc, h1sp, h1r8, h1r9, h1r3, h1r4, h1r1, h1r5, h1r6, h1r7, h1r12, h1r26, h1r27,
     h1f0, h1f, h1m⟩ := montRed4_s1_spec (clks := c1) hpc (hf0.trans hsEq) (by simp [c1, hclks])
   generalize hq3 : s0 + s3 = q3 at h1r4
@@ -818,8 +771,8 @@ theorem xyzz_montRed4_spec {fs : XyzzFastState} {sp t0 t1 t2 t3 w8 : BitVec 32}
   have h1r1' : fs1.getR .x1 = rc4 := by rw [← hrc4, ← hw0, ← hrc3, ← hq3]; exact h1r1
   have h1f0' : fs1.f0.entries = [s5, s6, s7, w0] := by rw [← hw0, ← hrc3, ← hq3]; exact h1f0
   obtain ⟨fs2, h2, h2pc, h2sp, h2r8, h2r9, h2r3, h2r4, h2r1, h2r5, h2r6, h2r7, h2r12, h2r26, h2r27,
-    h2f0, h2f, h2m⟩ := montRed4_s2_spec (clks :=
-      c2) h1pc h1r8 h1r3 h1r4 h1r1' h1f0' (by simp [c2, hclks])
+    h2f0, h2f, h2m⟩ := montRed4_s2_spec (clks := c2) h1pc h1r8 h1r3 h1r4 h1r1' h1f0'
+      (by simp [c2, hclks])
   generalize hw1 : s2 + s5 + rc4 = w1
   generalize hrc5 : ((if w1 < rc4 then (1#32 : BitVec 32) else 0#32) +
     if s2 + s5 < s2 then 1#32 else 0#32) = rc5
@@ -881,32 +834,7 @@ theorem xyzz_montRed4_spec {fs : XyzzFastState} {sp t0 t1 t2 t3 w8 : BitVec 32}
   have hfull : XyzzRun montRed4Pcs (montRed4Obs sp) fs clks fs7 := by
     have h0 := (((((h1.trans h2).trans h3).trans h4).trans h5).trans h6).trans h7
     rw [← hSplit] at h0
-    have hPcsEq : blockPcs 0x02d4 montRed4S1Steps ++ blockPcs 0x02f8 montRed4S2Steps ++
-        blockPcs 0x0328 montRed4S3Steps ++ blockPcs 0x0352 montRed4S4Steps ++
-        blockPcs 0x0378 montRed4S5Steps ++ blockPcs 0x039c montRed4S6Steps ++
-        blockPcs 0x03b4 montRed4S7Steps = montRed4Pcs := rfl
-    have hObsEq :
-        (blockPcs 0x02d4 montRed4S1Steps).map (fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped }) ++
-        (blockPcs 0x02f8 montRed4S2Steps).map (fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped }) ++
-        (blockPcs 0x0328 montRed4S3Steps).map (fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped }) ++
-        (blockPcs 0x0352 montRed4S4Steps).map (fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped }) ++
-        (blockPcs 0x0378 montRed4S5Steps).map (fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped }) ++
-        (blockPcs 0x039c montRed4S6Steps).map (fun pc =>
-          { pc := pc, memClass := .none, status := some .stepped }) ++
-        (((blockPcs 0x03b4 montRed4S7Steps).take 8).map (fun pc =>
-            { pc := pc, memClass := .none, status := some .stepped }) ++
-          [ { pc := 0x03ca#32
-              memClass := classifyXyzzMemAccess (some (false, sp + 8#32, 4))
-              status := some .stepped }
-          , { pc := 0x03cc#32, memClass := .none, status := some .stepped } ]) =
-        montRed4Obs sp := by
-      simp only [montRed4Obs, List.append_assoc]
-    rwa [hPcsEq, hObsEq] at h0
+    simpa only [montRed4Pcs, montRed4Obs, List.append_assoc] using h0
   have hmod := montRed4_relational_exact (t3 := t3) hw8 hq3 hrc3 hw0 hrc4 hw1 hrc5 hw2 hrc6 hw3 hrc7
     hw4 hrc8 hw5 hrc9 hw6 hrc10
   dsimp only at hmod; rw [← hsEq] at hmod

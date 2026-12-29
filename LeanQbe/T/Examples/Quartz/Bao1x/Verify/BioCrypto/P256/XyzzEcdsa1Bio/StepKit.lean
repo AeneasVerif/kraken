@@ -305,8 +305,15 @@ noncomputable def checkXyzzStep (pc sz : Nat) (fop : XyzzFastOp) : Bool :=
 private theorem bioGprVal_sreg {c : BioCoreState} {sh : BioSharedState} {fs : XyzzFastState}
     (hrel : XyzzFastRel c sh fs) (sr : SReg) :
     bioGprVal c (BitVec.ofNat 5 sr.toReg.toNat) = fs.getR sr := by
-  cases sr <;> simp [bioGprVal, SReg.toReg, Reg.toNat, XyzzFastState.getR, BioRegs.get,
-    hrel.regsEq, hrel.x26Eq, hrel.x27Eq]
+  cases sr with
+  | x26 => exact hrel.x26Eq
+  | x27 => exact hrel.x27Eq
+  | x0 | x1 | x2 | x3 | x4 | x5 | x6 | x7 | x8 | x9 | x10 | x11 | x12 | x13 | x14 | x15 =>
+    have hr : c.regs = fs.regs := hrel.regsEq
+    rcases c with ⟨_, regs, _, _, _, _⟩
+    dsimp only at hr
+    subst hr
+    rfl
 
 private theorem memAccess_of_check {c : BioCoreState} {sh : BioSharedState} {fs : XyzzFastState}
     {pc : Nat} {d : DecodedBioInstr} {fop : XyzzFastOp} {lo16 : BitVec 16} {full32 : BitVec 32}
@@ -321,22 +328,17 @@ private theorem memAccess_of_check {c : BioCoreState} {sh : BioSharedState} {fs 
   simp only [Bool.false_eq_true, ↓reduceIte, hlo, hfull]
   cases fop with
   | lw rd r1 off =>
-    simp only [checkMemObsMatch, decide_eq_true_eq] at hm
-    rw [hm]
-    dsimp only
+    rw [of_decide_eq_true hm]
+    change classifyXyzzMemAccess (some (false, bioGprVal c _ + off, 4)) = _
     rw [bioGprVal_sreg hrel r1]
     rfl
   | sw r2 r1 off =>
-    simp only [checkMemObsMatch, Bool.and_eq_true, decide_eq_true_eq] at hm
-    rw [hm.1]
-    dsimp only
+    rw [of_decide_eq_true (Bool.and_eq_true _ _ |>.mp hm).1]
+    change classifyXyzzMemAccess (some (true, bioGprVal c _ + off, 4)) = _
     rw [bioGprVal_sreg hrel r1]
     rfl
-  | add | sub | and_ | or_ | xor_ | sltu | srl | mul | mulh | mulhsu | mulhu
-  | addi | andi | xori | sltiu | slli | srli | srai | lui
-  | jal | jalr | beq | bne | blt | bge | fifoPop | fifoPush | addFifoPop | readClk =>
-    simp only [checkMemObsMatch, decide_eq_true_eq] at hm
-    rw [hm]
+  | _ =>
+    rw [of_decide_eq_true hm]
     rfl
 
 private theorem bv32_mask_of_even (x : BitVec 32) (h : x.getLsbD 0 = false) :
@@ -432,42 +434,32 @@ private theorem buildKrakenEvalRegs_get_raddr1 {c : BioCoreState} {sh : BioShare
     (buildKrakenEvalRegs 0 c sh env d).get sr.toReg = fs.getR sr := by
   unfold buildKrakenEvalRegs
   rw [hr1]
-  have hlt16 : ∀ (rf : RegFile 32) (r s : Reg) (v : BitVec 32),
-      16 ≤ r.toNat → s.toNat < 16 → (rf.set r v).get s = rf.get s := fun rf r s v hr hs =>
-    RegFile.get_set_of_ne rf (fun | rfl => by omega) v
-  by_cases h26 : sr = .x26
-  · subst h26
-    dsimp only [SReg.toReg, XyzzFastState.getR]
-    have hge : Reg.x26.toNat ≥ 16 := by decide
+  have hhi : ∀ (r : Reg) (v : BitVec 32), r.toNat ≥ 16 → r ≠ .x0 →
+      readBioReg 0 c sh env r = v →
+      (let rf1 := if r.toNat ≥ 16 then c.regs.toRegFile.set r (readBioReg 0 c sh env r)
+        else c.regs.toRegFile
+       (if d.raddr2.toNat ≥ 16 then rf1.set d.raddr2 (readBioReg 0 c sh env d.raddr2)
+        else rf1).get r) = v := by
+    intro r v hge hne hv
     simp only [hge, ↓reduceIte]
-    by_cases h2 : d.raddr2 = .x26
-    · rw [h2]; simp only [hge, ↓reduceIte, RegFile.get_set_same (r := .x26) _ (by decide)]
-      exact hrel.x26Eq
+    by_cases h2 : d.raddr2 = r
+    · rw [h2]; simp only [hge, ↓reduceIte, RegFile.get_set_same _ hne]; exact hv
     · split
-      · rw [RegFile.get_set_of_ne _ h2, RegFile.get_set_same (r := .x26) _ (by decide)]
-        exact hrel.x26Eq
-      · rw [RegFile.get_set_same (r := .x26) _ (by decide)]; exact hrel.x26Eq
+      · rw [RegFile.get_set_of_ne _ h2, RegFile.get_set_same _ hne]; exact hv
+      · rw [RegFile.get_set_same _ hne]; exact hv
+  by_cases h26 : sr = .x26
+  · subst h26; exact hhi .x26 fs.x26 (by decide) (by decide) hrel.x26Eq
   · by_cases h27 : sr = .x27
-    · subst h27
-      dsimp only [SReg.toReg, XyzzFastState.getR]
-      have hge : Reg.x27.toNat ≥ 16 := by decide
-      simp only [hge, ↓reduceIte]
-      by_cases h2 : d.raddr2 = .x27
-      · rw [h2]; simp only [hge, ↓reduceIte, RegFile.get_set_same (r := .x27) _ (by decide)]
-        exact hrel.x27Eq
-      · split
-        · rw [RegFile.get_set_of_ne _ h2, RegFile.get_set_same (r := .x27) _ (by decide)]
-          exact hrel.x27Eq
-        · rw [RegFile.get_set_same (r := .x27) _ (by decide)]; exact hrel.x27Eq
+    · subst h27; exact hhi .x27 fs.x27 (by decide) (by decide) hrel.x27Eq
     · have hlt : sr.toReg.toNat < 16 := sreg_lt16_toReg sr h26 h27
-      have hnot : ¬ sr.toReg.toNat ≥ 16 := by omega
       have hgetR : fs.getR sr = fs.regs.get sr.toReg := by
         cases sr <;> first | exact absurd rfl h26 | exact absurd rfl h27 | rfl
       rw [hgetR]
-      simp only [hnot, ↓reduceIte]
+      simp only [show ¬ sr.toReg.toNat ≥ 16 by omega, ↓reduceIte]
       split
       · rename_i h2ge
-        rw [hlt16 _ _ _ _ h2ge hlt, BioRegs.toRegFile_get_lt16 _ hlt, hrel.regsEq]
+        rw [RegFile.get_set_of_ne _ (fun h => by rw [h] at h2ge; omega),
+          BioRegs.toRegFile_get_lt16 _ hlt, hrel.regsEq]
       · rw [BioRegs.toRegFile_get_lt16 _ hlt, hrel.regsEq]
 
 /-- **Core Single-Step Theorem (`xyzzRun_step_core`):**
@@ -657,14 +649,8 @@ theorem xyzzRun_step_core (pc sz : Nat) (fop : XyzzFastOp) (clk : BitVec 30) (fs
       unfold BioObsStep.toXyzzClass bioCoreStepObs
       rw [hclean, hpc0]
       have hm := memAccess_of_check (pc := pc) hrel hlo hfull hmobs
-      cases hfo : fastOpObs (BitVec.ofNat 32 pc) fop fs with
-      | mk p m s =>
-        have hp : p = BitVec.ofNat 32 pc := by
-          cases fop <;> simp [fastOpObs] at hfo <;> exact hfo.1.symm
-        have hs : s = some .stepped := by
-          cases fop <;> simp [fastOpObs] at hfo <;> exact hfo.2.2.symm
-        rw [hfo] at hm
-        simp [hp, hs, hm]
+      cases fop <;>
+        exact congrArg (fun m => XyzzObsStepClass.mk (BitVec.ofNat 32 pc) m (some .stepped)) hm
     refine ⟨c₁, sh₁, fastOpIoOps clk fop fs, ?_, hsz ▸ hrel₁, him₁, hfr₁⟩
     simpa only [List.append_nil] using
       XyzzStepExec.step hpc0 (hpc0 ▸ hpc ▸ hrel.pcEven) hrel.notTrapped hpre hnq hngp hcyc himg
@@ -768,8 +754,8 @@ private theorem straight_nextPc {clk : BitVec 30} {fop : XyzzFastOp} {pc sz : Na
       BitVec.ofNat 32 (pc + sz) := by
     rw [← BitVec.ofNat_add]
     rcases hsz with rfl | rfl <;> wnf_omega
-  cases fop <;> (try exact absurd hs Bool.false_ne_true) <;> (dsimp only [execXyzzOp]; rw [hpc,
-    hmask])
+  cases fop <;> (try exact absurd hs Bool.false_ne_true) <;>
+    (change (fs.pc + BitVec.ofNat 32 sz) &&& ~~~1#32 = _; rw [hpc, hmask])
 
 private theorem straight_not_jalr {fop : XyzzFastOp} (hs : isStraightXyzzOp fop = true) :
     ∀ rd r1 off, fop ≠ .jalr rd r1 off := by

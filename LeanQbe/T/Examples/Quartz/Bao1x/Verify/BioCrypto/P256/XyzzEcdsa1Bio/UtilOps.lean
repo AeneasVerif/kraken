@@ -65,7 +65,8 @@ private theorem execXyzzBlock_clk_indep :
   | [], [], [], _, _, _, _ => rfl
   | (sz, fop) :: steps, c₁ :: cs₁, c₂ :: cs₂, fs, h1, h2, hall => by
     simp only [List.all_cons, Bool.and_eq_true] at hall
-    simp only [execXyzzBlock]
+    change execXyzzBlock cs₁ steps (execXyzzOp c₁ fop sz fs) =
+      execXyzzBlock cs₂ steps (execXyzzOp c₂ fop sz fs)
     rw [execXyzzOp_clk_indep hall.1 c₁ c₂ sz fs]
     exact execXyzzBlock_clk_indep steps cs₁ cs₂ _ (Nat.succ.inj h1) (Nat.succ.inj h2) hall.2
 
@@ -78,10 +79,11 @@ private theorem blockObs_clk_indep :
   | [], _, [], [], _, _, _, _ => rfl
   | (sz, fop) :: steps, pc, c₁ :: cs₁, c₂ :: cs₂, fs, h1, h2, hall => by
     simp only [List.all_cons, Bool.and_eq_true] at hall
-    simp only [blockObs]
+    change fastOpObs _ fop fs :: blockObs (pc + sz) cs₁ steps (execXyzzOp c₁ fop sz fs) =
+      fastOpObs _ fop fs :: blockObs (pc + sz) cs₂ steps (execXyzzOp c₂ fop sz fs)
     rw [execXyzzOp_clk_indep hall.1 c₁ c₂ sz fs]
-    congr 1
-    exact blockObs_clk_indep steps (pc + sz) cs₁ cs₂ _ (Nat.succ.inj h1) (Nat.succ.inj h2) hall.2
+    exact congrArg (_ :: ·)
+      (blockObs_clk_indep steps (pc + sz) cs₁ cs₂ _ (Nat.succ.inj h1) (Nat.succ.inj h2) hall.2)
 
 private theorem blockReady_clk_indep :
     ∀ (steps : List (Nat × XyzzFastOp)) (clks₁ clks₂ : List (BitVec 30)) (fs : XyzzFastState),
@@ -91,7 +93,8 @@ private theorem blockReady_clk_indep :
   | [], [], [], _, _, _, _ => Iff.rfl
   | (sz, fop) :: steps, c₁ :: cs₁, c₂ :: cs₂, fs, h1, h2, hall => by
     simp only [List.all_cons, Bool.and_eq_true] at hall
-    simp only [blockReady]
+    change (fastOpReady fop fs ∧ blockReady cs₁ steps (execXyzzOp c₁ fop sz fs)) ↔
+      (fastOpReady fop fs ∧ blockReady cs₂ steps (execXyzzOp c₂ fop sz fs))
     rw [execXyzzOp_clk_indep hall.1 c₁ c₂ sz fs]
     exact and_congr_right fun _ =>
       blockReady_clk_indep steps cs₁ cs₂ _ (Nat.succ.inj h1) (Nat.succ.inj h2) hall.2
@@ -118,45 +121,36 @@ private theorem list_flatMap_congr {α β : Type} {f g : α → List β} :
   | a :: rest, h => by
     simp only [List.flatMap_cons]
     rw [h a (List.mem_cons_self ..),
-      list_flatMap_congr rest (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+      list_flatMap_congr rest fun x hx => h x (List.mem_cons_of_mem _ hx)]
 
 /-- Split a clock list of length `n * m` into `n` contiguous slices of length `m`. -/
 theorem flatMap_chunks_eq {α : Type} (n m : Nat) (xs : List α) (hlen : xs.length = n * m) :
     (List.range n).flatMap (fun i => (xs.drop (i * m)).take m) = xs := by
   induction n generalizing xs with
   | zero =>
-    simp only [Nat.zero_mul] at hlen
     cases xs with
     | nil => rfl
     | cons _ _ => simp at hlen
   | succ k ih =>
     rw [List.range_succ, List.flatMap_append, List.flatMap_singleton]
     have hmul : (k + 1) * m = k * m + m := Nat.succ_mul k m
-    have hsplit : xs = xs.take (k * m) ++ xs.drop (k * m) := (List.take_append_drop (k * m) xs).symm
-    have hltLen : (xs.take (k * m)).length = k * m := by
-      rw [List.length_take, hlen, hmul]; omega
     have hpref : (List.range k).flatMap (fun i => (xs.drop (i * m)).take m) = xs.take (k * m) := by
-      have hcongr : ∀ i ∈ List.range k,
-          (xs.drop (i * m)).take m = ((xs.take (k * m)).drop (i * m)).take m := by
-        intro i hi
+      rw [list_flatMap_congr (g :=
+        fun i => ((xs.take (k * m)).drop (i * m)).take m) _ fun i hi => by
         have hik : i < k := List.mem_range.mp hi
-        have him : (i + 1) * m ≤ k * m := Nat.mul_le_mul_right m hik
-        have him' : i * m + m ≤ k * m := by rwa [Nat.add_mul, Nat.one_mul] at him
-        rw [List.drop_take, List.take_take]
-        congr 1
-        omega
-      rw [list_flatMap_congr _ hcongr]
-      exact ih (xs.take (k * m)) hltLen
-    have htail : (xs.drop (k * m)).take m = xs.drop (k * m) := by
-      rw [List.take_of_length_le]
-      rw [List.length_drop, hlen, hmul]; omega
-    rw [hpref, htail, ← hsplit]
+        have him : i * m + m ≤ k * m := by
+          simpa [Nat.add_mul, Nat.one_mul] using Nat.mul_le_mul_right m hik
+        rw [List.drop_take, List.take_take]; congr 1; omega]
+      exact ih (xs.take (k * m)) (by rw [List.length_take, hlen, hmul]; omega)
+    have htail : (xs.drop (k * m)).take m = xs.drop (k * m) :=
+      List.take_of_length_le (by rw [List.length_drop, hlen, hmul]; omega)
+    rw [hpref, htail, List.take_append_drop]
 
 theorem chunk_length {α : Type} {n m i : Nat} {xs : List α}
     (hlen : xs.length = n * m) (hi : i < n) :
     ((xs.drop (i * m)).take m).length = m := by
-  have him : (i + 1) * m ≤ n * m := Nat.mul_le_mul_right m hi
-  have him' : i * m + m ≤ n * m := by rwa [Nat.add_mul, Nat.one_mul] at him
+  have him : i * m + m ≤ n * m := by
+    simpa [Nat.add_mul, Nat.one_mul] using Nat.mul_le_mul_right m hi
   rw [List.length_take, List.length_drop, hlen]
   omega
 
@@ -175,9 +169,7 @@ theorem xyzzRun_ret_eq {pc sz : Nat} {clk : BitVec 30} {fs : XyzzFastState} {ra 
     XyzzRun [BitVec.ofNat 32 pc]
       [{ pc := BitVec.ofNat 32 pc, memClass := .none, status := some .stepped }]
       fs [clk] { fs with pc := ra } := by
-  have hmask : (fs.getR .x1 + 0#32) &&& ~~~1#32 = ra := by
-    rw [hra, BitVec.add_zero]
-    wnf_omega
+  have hmask : (fs.getR .x1 + 0#32) &&& ~~~1#32 = ra := by rw [hra, BitVec.add_zero]; wnf_omega
   have h := xyzzRun_ret pc sz clk fs hpc hchk (hmask ▸ hraLt) (hmask ▸ hraNoQ)
   rwa [hmask] at h
 
@@ -199,9 +191,8 @@ theorem memWriteWords_out {m : BitVec 10 → BitVec 32} {wIdx : Nat} {vs : List 
     simp only [List.length_cons] at hfit hout
     simp only [memWriteWords]
     rw [ih (by omega) (by omega)]
-    have hne : a ≠ BitVec.ofNat 10 wIdx := by
-      intro h; have hn := congrArg BitVec.toNat h
-      simp only [BitVec.toNat_ofNat] at hn; omega
+    have hne : a ≠ BitVec.ofNat 10 wIdx := fun h => by
+      have hn := congrArg BitVec.toNat h; simp only [BitVec.toNat_ofNat] at hn; omega
     simp [hne]
 
 theorem memWriteWords_get {m : BitVec 10 → BitVec 32} {wIdx : Nat} {vs : List (BitVec 32)}
@@ -275,14 +266,41 @@ theorem bv32_add4_ofNat (base : BitVec 32) (k : Nat) :
 
 theorem bv32_sub1_ofNat (k : Nat) :
     BitVec.ofNat 32 (k + 1) + 0xffffffff#32 = BitVec.ofNat 32 k := by
-  rw [show (k + 1 : Nat) = k + 1 from rfl, BitVec.ofNat_add, BitVec.add_assoc,
+  rw [BitVec.ofNat_add, BitVec.add_assoc,
     show (1#32 + 0xffffffff#32 : BitVec 32) = 0#32 by decide, BitVec.add_zero]
 
 theorem bv32_ofNat_ne_zero {k : Nat} (hpos : 0 < k) (hlt : k < 2 ^ 32) :
-    BitVec.ofNat 32 k ≠ 0#32 := by
-  intro h; have hn := congrArg BitVec.toNat h
+    BitVec.ofNat 32 k ≠ 0#32 := fun h => by
+  have hn := congrArg BitVec.toNat h
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at hn
   simp at hn; omega
+
+private theorem list_split_last {α : Type} {xs : List α} {n : Nat} (h : xs.length = n + 1) :
+    xs = xs.take n ++ [xs[n]'(by omega)] := by
+  have h1 := (List.take_append_drop n xs).symm
+  have hd : xs.drop n = [xs[n]'(by omega)] := by
+    apply List.ext_getElem (by simp [h])
+    intro k hk _
+    simp only [List.length_drop, h] at hk
+    have hk0 : k = 0 := by omega
+    subst hk0; simp
+  rwa [hd] at h1
+
+private theorem bne_loop_pc {tgt fall : BitVec 32} {n i : Nat} (hi : i < n)
+    (hnLt : n < 2 ^ 32) :
+    (if (BitVec.ofNat 32 (n - i) + 0xffffffff#32 != 0#32) = true then tgt else fall) =
+      if i + 1 = n then fall else tgt := by
+  rw [show n - i = (n - (i + 1)) + 1 by omega, bv32_sub1_ofNat]
+  by_cases hlast : i + 1 = n
+  · simp [hlast]
+  · rw [bne_iff_ne.mpr (bv32_ofNat_ne_zero (by omega) (by omega))]; simp [hlast]
+
+private theorem add_off_lo {dst : BitVec 32} {i : Nat}
+    (hdLo : 0x0edc ≤ dst.toNat) (hdHi : dst.toNat + 4 * i < 0x1000) :
+    0x0edc ≤ (dst + BitVec.ofNat 32 (4 * i)).toNat := by
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+    Nat.mod_eq_of_lt (by omega)]
+  omega
 
 /-! ## 3. `copy_w` (`0x0158`) & `copy_w8` (`0x0156`) -/
 
@@ -345,34 +363,28 @@ theorem xyzz_copy_w_spec {fs : XyzzFastState} {dst src ra : BitVec 32} {n : Nat}
       fs'.mem = memWriteWords fs.mem (dst.toNat / 4) ws := by
   intro ws
   have hwsLen : ws.length = n := fsReadWords_length fs _ n
+  rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+    r26, r27, m0, f0, f1, f2, f3⟩
+  change pc0 = 0x0158#32 at hpc; change r10 = dst at hdst; change r11 = src at hsrc
+  change r12 = BitVec.ofNat 32 n at hcnt; change r1 = ra at hra
+  subst pc0 r10 r11 r12 r1
+  let fs0 : XyzzFastState :=
+    ⟨0x0158#32, ⟨ra, r2, r3, r4, r5, r6, r7, r8, r9, dst, src, BitVec.ofNat 32 n, r13, r14, r15⟩,
+      r26, r27, m0, f0, f1, f2, f3⟩
   let S : Nat → XyzzFastState := fun i =>
-    let fsW : XyzzFastState :=
-      { fs with mem := memWriteWords fs.mem (dst.toNat / 4) (ws.take i) }
-    let fsR := (((fsW.setR .x10 (dst + BitVec.ofNat 32 (4 * i))).setR .x11
-      (src + BitVec.ofNat 32 (4 * i))).setR .x12 (BitVec.ofNat 32 (n - i)))
-    let fsR' := if i = 0 then fsR else fsR.setR .x13 (ws.getD (i - 1) 0#32)
-    { fsR' with pc := if i = n then 0x0164#32 else 0x0158#32 }
-  have hS0 : S 0 = fs := by
-    rcases fs with ⟨pc, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
-      x26, x27, mem, f0, f1, f2, f3⟩
-    have hne : (0 : Nat) ≠ n := by omega
-    simp only [S, hne, ↓reduceIte, List.take_zero, memWriteWords, Nat.mul_zero, BitVec.add_zero,
-      Nat.sub_zero]
-    simp only [XyzzFastState.getR, SReg.toReg, BioRegs.get] at hdst hsrc hcnt
-    subst hpc hdst hsrc hcnt
-    rfl
+    ⟨if i = n then 0x0164#32 else 0x0158#32,
+     ⟨ra, r2, r3, r4, r5, r6, r7, r8, r9, dst + BitVec.ofNat 32 (4 * i),
+      src + BitVec.ofNat 32 (4 * i), BitVec.ofNat 32 (n - i),
+      if i = 0 then r13 else ws.getD (i - 1) 0#32, r14, r15⟩,
+     r26, r27, memWriteWords m0 (dst.toNat / 4) (ws.take i), f0, f1, f2, f3⟩
+  have hS0 : S 0 = fs0 := by
+    simp only [S, fs0, show (0 : Nat) ≠ n by omega, ↓reduceIte, Nat.mul_zero, BitVec.add_zero,
+      Nat.sub_zero, List.take_zero, memWriteWords]
   let clksLp := clks.take (6 * n)
   let clkRet := clks[6 * n]'(by omega)
-  have hclksSplit : clks = clksLp ++ [clkRet] := by
-    have h := (List.take_append_drop (6 * n) clks).symm
-    have hdrop : clks.drop (6 * n) = [clkRet] := by
-      apply List.ext_getElem (by simp [hclks])
-      intro k hk _
-      simp only [List.length_drop, hclks] at hk
-      have hk0 : k = 0 := by omega
-      subst hk0; simp [clkRet]
-    rwa [hdrop] at h
   have hlpLen : clksLp.length = n * 6 := by simp [clksLp, hclks]; omega
+  have hpc5 : (((((((((0x0158#32 + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32) + 2#32)
+      &&& ~~~1#32) + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32 = 0x0162#32 := by decide
   have hloop : XyzzRun
       ((List.range n).flatMap fun _ =>
         [0x0158#32, 0x015a#32, 0x015c#32, 0x015e#32, 0x0160#32, 0x0162#32])
@@ -391,50 +403,30 @@ theorem xyzz_copy_w_spec {fs : XyzzFastState} {dst src ra : BitVec 32} {n : Nat}
     refine XyzzRun.loop_nat fun i hi => ?_
     let cSlice := (clksLp.drop (i * 6)).take 6
     have hcLen : cSlice.length = 6 := chunk_length hlpLen hi
-    let c5 := cSlice.take 5
-    let cb := cSlice[5]'(by omega)
-    have hcSplit : cSlice = c5 ++ [cb] := by
-      have h := (List.take_append_drop 5 cSlice).symm
-      have hd : cSlice.drop 5 = [cb] := by
-        apply List.ext_getElem (by simp [hcLen])
-        intro k hk _
-        simp only [List.length_drop, hcLen] at hk
-        have hk0 : k = 0 := by omega
-        subst hk0; simp [cb]
-      rwa [hd] at h
-    have hsiPc : (S i).pc = 0x0158#32 := by simp [S, Nat.ne_of_lt hi]
     have hsEx := bv32_aligned_extract hsAl (off := 4 * i) (by omega) (by omega)
     have hdEx := bv32_aligned_extract hdAl (off := 4 * i) (by omega) (by omega)
-    have hsrcR : (S i).regs.X11 = src + BitVec.ofNat 32 (4 * i) := by
-      dsimp only [S]; split <;> simp [XyzzFastState.setR, SReg.toReg, BioRegs.set]
-    have hdstR : (S i).regs.X10 = dst + BitVec.ofNat 32 (4 * i) := by
-      dsimp only [S]; split <;> simp [XyzzFastState.setR, SReg.toReg, BioRegs.set]
-    have hmemRead : (S i).mem (BitVec.ofNat 10 (src.toNat / 4 + i)) = ws[i]'(by omega) := by
-      have htakeLen : (ws.take i).length = i := by rw [List.length_take, hwsLen]; omega
-      have hmemEq : (S i).mem = memWriteWords fs.mem (dst.toNat / 4) (ws.take i) := by
-        dsimp only [S]; split <;> rfl
-      rw [hmemEq, memWriteWords_out (by omega) (by
-        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : src.toNat / 4 + i < 1024)]
-        omega)]
-      exact (fsReadWords_getElem fs (src.toNat / 4) n i hi).symm
-    have hblk := xyzzRun_block_anyClks 0x0158 copyWBodySteps c5 (S i) hsiPc
-      (by simp [c5, copyWBodySteps, hcLen]) rfl copyWBody_chk (by
-        simp only [blockReady0, blockReady, copyWBodySteps, List.length_cons, List.length_nil,
-          List.replicate, fastOpReady, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR,
-          SReg.toReg, BioRegs.get, BioRegs.set, BitVec.add_zero]
-        rw [hsrcR, hdstR]
-        refine ⟨⟨hsEx.1, hsEx.2.1⟩, ⟨?_, hdEx.1, hdEx.2.1⟩, trivial, trivial, trivial, trivial⟩
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-        omega)
+    have hloD := add_off_lo hdLo (show dst.toNat + 4 * i < 0x1000 by omega)
+    have hs0 : src + BitVec.ofNat 32 (4 * i) + 0#32 = src + BitVec.ofNat 32 (4 * i) :=
+      BitVec.add_zero _
+    have hd0 : dst + BitVec.ofNat 32 (4 * i) + 0#32 = dst + BitVec.ofNat 32 (4 * i) :=
+      BitVec.add_zero _
+    have hsiPc : (S i).pc = 0x0158#32 := by simp [S, Nat.ne_of_lt hi]
+    have hblk := xyzzRun_block_anyClks 0x0158 copyWBodySteps (cSlice.take 5) (S i) hsiPc
+      (by simp [copyWBodySteps, hcLen]) rfl copyWBody_chk (by
+        change ((src + BitVec.ofNat 32 (4 * i) + 0#32).toNat < 0x1000 ∧
+            (src + BitVec.ofNat 32 (4 * i) + 0#32).extractLsb' 0 2 = 0#2) ∧
+          (0x0edc ≤ (dst + BitVec.ofNat 32 (4 * i) + 0#32).toNat ∧
+            (dst + BitVec.ofNat 32 (4 * i) + 0#32).toNat < 0x1000 ∧
+            (dst + BitVec.ofNat 32 (4 * i) + 0#32).extractLsb' 0 2 = 0#2) ∧
+          True ∧ True ∧ True ∧ True
+        rw [hs0, hd0]
+        exact ⟨⟨hsEx.1, hsEx.2.1⟩, ⟨hloD, hdEx.1, hdEx.2.1⟩, trivial, trivial, trivial, trivial⟩)
     have hmidPc : (execXyzzBlock0 copyWBodySteps (S i)).pc = 0x0162#32 := by
-      simp [execXyzzBlock0, execXyzzBlock, copyWBodySteps, execXyzzOp, hsiPc]
-    have hbne := xyzzRun_step1 0x0162 2 (.bne .x12 .x0 0xfffffff6#32) cb
-      (execXyzzBlock0 copyWBodySteps (S i)) hmidPc copyW_bne_chk
-      (fun _ _ _ h => by cases h) trivial
-    have hstep := hblk.trans hbne
-    have hpcEq : blockPcs 0x0158 copyWBodySteps ++ [0x0162#32] =
-        [0x0158#32, 0x015a#32, 0x015c#32, 0x015e#32, 0x0160#32, 0x0162#32] := rfl
+      change ((((((((((S i).pc + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32) + 2#32)
+        &&& ~~~1#32) + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32 = 0x0162#32
+      rw [hsiPc, hpc5]
+    have hstep := hblk.trans (xyzzRun_step1 0x0162 2 (.bne .x12 .x0 0xfffffff6#32)
+      (cSlice[5]'(by omega)) _ hmidPc copyW_bne_chk (fun _ _ _ h => by cases h) trivial)
     have hobsEq : blockObs0 0x0158 copyWBodySteps (S i) ++
         [fastOpObs 0x0162#32 (.bne .x12 .x0 0xfffffff6#32) (execXyzzBlock0 copyWBodySteps (S i))] =
         [ { pc := 0x0158#32
@@ -447,82 +439,61 @@ theorem xyzz_copy_w_spec {fs : XyzzFastState} {dst src ra : BitVec 32} {n : Nat}
         , { pc := 0x015e#32, memClass := .none, status := some .stepped }
         , { pc := 0x0160#32, memClass := .none, status := some .stepped }
         , { pc := 0x0162#32, memClass := .none, status := some .stepped } ] := by
-      simp only [blockObs0, blockObs, copyWBodySteps, List.length_cons, List.length_nil,
-        List.replicate, fastOpObs, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR,
-        SReg.toReg, BioRegs.get, BioRegs.set, BitVec.add_zero, List.cons_append, List.nil_append]
-      rw [hsrcR, hdstR]
-    have hstEq : execXyzzOp cb (.bne .x12 .x0 0xfffffff6#32) 2
+      change [XyzzObsStepClass.mk 0x0158#32
+        (classifyXyzzMemAccess (some (false, src + BitVec.ofNat 32 (4 * i) + 0#32, 4))) _,
+        XyzzObsStepClass.mk 0x015a#32 (.exact true (dst + BitVec.ofNat 32 (4 * i) + 0#32) 4) _,
+        _, _, _, _] = _
+      rw [hs0, hd0]; rfl
+    have hstEq : execXyzzOp (cSlice[5]'(by omega)) (.bne .x12 .x0 0xfffffff6#32) 2
         (execXyzzBlock0 copyWBodySteps (S i)) = S (i + 1) := by
-      have htakeSucc : ws.take (i + 1) = ws.take i ++ [ws[i]'(by omega)] := by
-        rw [List.take_succ_eq_append_getElem (by omega)]
       have htakeLen : (ws.take i).length = i := by rw [List.length_take, hwsLen]; omega
+      have hmemRead : memWriteWords m0 (dst.toNat / 4) (ws.take i)
+          (BitVec.ofNat 10 (src.toNat / 4 + i)) = ws[i]'(by omega) := by
+        rw [memWriteWords_out (by omega) (by
+          simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : src.toNat / 4 + i < 1024)]
+          omega)]
+        exact (fsReadWords_getElem fs0 (src.toNat / 4) n i hi).symm
       have hmemNext : (fun a => if a == BitVec.ofNat 10 (dst.toNat / 4 + i)
-          then ws[i]'(by omega) else memWriteWords fs.mem (dst.toNat / 4) (ws.take i) a) =
-          memWriteWords fs.mem (dst.toNat / 4) (ws.take (i + 1)) := by
-        rw [htakeSucc, ← memWriteWords_append, htakeLen, memWriteWords_single]
+          then ws[i]'(by omega) else memWriteWords m0 (dst.toNat / 4) (ws.take i) a) =
+          memWriteWords m0 (dst.toNat / 4) (ws.take (i + 1)) := by
+        rw [List.take_succ_eq_append_getElem (by omega), ← memWriteWords_append, htakeLen,
+          memWriteWords_single]
       have hgetD : ws.getD i 0#32 = ws[i]'(by omega) := by
         simp [List.getD_eq_getElem?_getD, show i < ws.length by omega]
-      have hbnePc : (if (BitVec.ofNat 32 (n - (i + 1)) != 0#32) = true
-          then (0x0162#32 + 0xfffffff6#32) &&& ~~~1#32 else (0x0162#32 + 2#32) &&& ~~~1#32) =
-          if i + 1 = n then 0x0164#32 else 0x0158#32 := by
-        by_cases hlast : i + 1 = n
-        · simp [hlast]
-        · have hne : BitVec.ofNat 32 (n - (i + 1)) ≠ 0#32 :=
-            bv32_ofNat_ne_zero (by omega) (by omega)
-          simp [hlast, hne]
-      have hsub : n - i = (n - (i + 1)) + 1 := by omega
       have h4i : 4 * i / 4 = i := by omega
-      have hiNe : i ≠ n := Nat.ne_of_lt hi
-      have hpc5 : (((((((((0x0158#32 + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32) + 2#32)
-          &&& ~~~1#32) + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32 = 0x0162#32 := by decide
-      have hmRead : memWriteWords fs.mem (dst.toNat / 4) (ws.take i)
-          (BitVec.ofNat 10 (src.toNat / 4 + i)) = ws[i]'(by omega) := by
-        have hmemEq : (S i).mem = memWriteWords fs.mem (dst.toNat / 4) (ws.take i) := by
-          dsimp only [S]; split <;> rfl
-        rwa [← hmemEq]
-      rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
-        r26, r27, m0, f0, f1, f2, f3⟩
+      change XyzzFastState.mk
+        (if (BitVec.ofNat 32 (n - i) + 0xffffffff#32 != 0#32) = true
+          then ((execXyzzBlock0 copyWBodySteps (S i)).pc + 0xfffffff6#32) &&& ~~~1#32
+          else ((execXyzzBlock0 copyWBodySteps (S i)).pc + 2#32) &&& ~~~1#32)
+        ⟨ra, r2, r3, r4, r5, r6, r7, r8, r9,
+          dst + BitVec.ofNat 32 (4 * i) + 4#32, src + BitVec.ofNat 32 (4 * i) + 4#32,
+          BitVec.ofNat 32 (n - i) + 0xffffffff#32,
+          memWriteWords m0 (dst.toNat / 4) (ws.take i)
+            ((src + BitVec.ofNat 32 (4 * i) + 0#32).extractLsb' 2 10), r14, r15⟩
+        r26 r27
+        (fun a => if a == (dst + BitVec.ofNat 32 (4 * i) + 0#32).extractLsb' 2 10
+          then memWriteWords m0 (dst.toNat / 4) (ws.take i)
+            ((src + BitVec.ofNat 32 (4 * i) + 0#32).extractLsb' 2 10)
+          else memWriteWords m0 (dst.toNat / 4) (ws.take i) a)
+        f0 f1 f2 f3 = S (i + 1)
+      rw [hmidPc, show (0x0162#32 + 0xfffffff6#32) &&& ~~~1#32 = 0x0158#32 by decide,
+        show (0x0162#32 + 2#32) &&& ~~~1#32 = 0x0164#32 by decide,
+        bne_loop_pc hi (by omega), hs0, hd0, hsEx.2.2, hdEx.2.2, h4i, hmemRead, hmemNext,
+        bv32_add4_ofNat, bv32_add4_ofNat,
+        show n - i = (n - (i + 1)) + 1 by omega, bv32_sub1_ofNat]
       dsimp only [S]
-      by_cases hi0 : i = 0
-      · subst hi0
-        simp only [↓reduceIte, hiNe, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false,
-          Nat.add_sub_cancel, Nat.mul_zero, List.take_zero, memWriteWords, execXyzzBlock0,
-          execXyzzBlock, copyWBodySteps, List.length_cons, List.length_nil, List.replicate,
-          execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, XyzzFastState.writeMem,
-          SReg.toReg, BioRegs.get, BioRegs.set, BitVec.add_zero, hpc5]
-        have hsrcEx := hsEx.2.2; have hdstEx := hdEx.2.2
-        simp only [Nat.mul_zero, BitVec.add_zero, Nat.zero_div, Nat.add_zero] at hsrcEx hdstEx
-        rw [hsrcEx, hdstEx]
-        have hm0 : m0 (BitVec.ofNat 10 (src.toNat / 4)) = ws[0]'(by omega) := by
-          simpa [List.take_zero, memWriteWords] using hmRead
-        have hadd4s : src + 4#32 = src + BitVec.ofNat 32 (4 * 1) := rfl
-        have hadd4d : dst + 4#32 = dst + BitVec.ofNat 32 (4 * 1) := rfl
-        rw [hm0, hadd4s, hadd4d, show n - 0 = (n - 1) + 1 by omega, bv32_sub1_ofNat, hbnePc,
-          hgetD]
-        simp only [List.take_zero, memWriteWords, Nat.add_zero] at hmemNext
-        rw [hmemNext]
-      · simp only [hi0, hiNe, ↓reduceIte, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false,
-          Nat.add_sub_cancel, execXyzzBlock0, execXyzzBlock, copyWBodySteps, List.length_cons,
-          List.length_nil, List.replicate, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR,
-          XyzzFastState.writeMem, SReg.toReg, BioRegs.get, BioRegs.set, BitVec.add_zero, hpc5]
-        rw [hsEx.2.2, hdEx.2.2, h4i, hmRead, bv32_add4_ofNat, bv32_add4_ofNat, hsub,
-          bv32_sub1_ofNat, hbnePc, hgetD, hmemNext]
-    rw [hpcEq, hobsEq, hstEq, ← hcSplit] at hstep
+      simp only [Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false, ↓reduceIte, Nat.add_sub_cancel,
+        hgetD]
+    rw [hobsEq, hstEq, ← list_split_last hcLen] at hstep
     exact hstep
   rw [hS0, flatMap_chunks_eq n 6 clksLp hlpLen] at hloop
-  have hSnPc : (S n).pc = 0x0164#32 := by simp [S]
-  have hSnRa : (S n).getR .x1 = ra := by
-    have hne : n ≠ 0 := by omega
-    simpa [S, hne, XyzzFastState.getR, XyzzFastState.setR, SReg.toReg, BioRegs.get, BioRegs.set]
-      using hra
-  have hretStep := xyzzRun_ret_eq (clk := clkRet) hSnPc hSnRa hret.1 hret.2.1 hret.2.2 copyW_ret_chk
-  have hfull := hloop.trans hretStep
-  rw [← hclksSplit] at hfull
-  refine ⟨{ S n with pc := ra }, hfull, rfl, hSnRa, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals
-    have hne : n ≠ 0 := by omega
-    simp [S, hne, XyzzFastState.getR, XyzzFastState.setR, SReg.toReg, BioRegs.get, BioRegs.set,
-      FifosEq, List.take_of_length_le (Nat.le_of_eq hwsLen)]
+  have hfull := hloop.trans (xyzzRun_ret_eq (clk := clkRet) (by simp [S]) rfl
+    hret.1 hret.2.1 hret.2.2 copyW_ret_chk)
+  rw [← list_split_last hclks] at hfull
+  refine ⟨{ S n with pc := ra }, hfull, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    ⟨rfl, rfl, rfl, rfl⟩, ?_⟩
+  change memWriteWords m0 (dst.toNat / 4) (ws.take n) = _
+  rw [List.take_of_length_le (Nat.le_of_eq hwsLen)]
 
 /-- Exact `copy_w8` (`0x0156`) contract: `li a2, 8` followed by `copy_w` (`50` steps). -/
 noncomputable def copyW8Pcs : List (BitVec 32) := 0x0156#32 :: copyWPcs 8
@@ -550,37 +521,21 @@ theorem xyzz_copy_w8_spec {fs : XyzzFastState} {dst src ra : BitVec 32} {clks : 
   cases clks with
   | nil => simp at hclks
   | cons c0 cs =>
-    simp only [List.length_cons] at hclks
-    have h1 := xyzzRun_step1 0x0156 2 (.addi .x12 .x0 8#32) c0 fs hpc copyW8_li_chk
+    rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+      r26, r27, m0, f0, f1, f2, f3⟩
+    change pc0 = 0x0156#32 at hpc; change r10 = dst at hdst; change r11 = src at hsrc
+    change r1 = ra at hra; subst pc0 r10 r11 r1
+    let fs0 : XyzzFastState :=
+      ⟨0x0156#32, ⟨ra, r2, r3, r4, r5, r6, r7, r8, r9, dst, src, r12, r13, r14, r15⟩,
+        r26, r27, m0, f0, f1, f2, f3⟩
+    have h1 := xyzzRun_step1 0x0156 2 (.addi .x12 .x0 8#32) c0 fs0 rfl copyW8_li_chk
       (fun _ _ _ h => by cases h) trivial
-    let fs1 := execXyzzOp c0 (.addi .x12 .x0 8#32) 2 fs
-    have hpc1 : fs1.pc = 0x0158#32 := by simp [fs1, execXyzzOp, hpc]
-    have hdst1 : fs1.getR .x10 = dst := by
-      simpa [fs1, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, SReg.toReg, BioRegs.get,
-        BioRegs.set] using hdst
-    have hsrc1 : fs1.getR .x11 = src := by
-      simpa [fs1, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, SReg.toReg, BioRegs.get,
-        BioRegs.set] using hsrc
-    have hcnt1 : fs1.getR .x12 = 8#32 := by
-      simp [fs1, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, SReg.toReg, BioRegs.get,
-        BioRegs.set]
-    have hra1 : fs1.getR .x1 = ra := by
-      simpa [fs1, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR, SReg.toReg, BioRegs.get,
-        BioRegs.set] using hra
     obtain ⟨fs', h2, hp', hr1, hr2, hr8, hr9, hr14, hr15, hr26, hr27, hf, hm⟩ :=
-      xyzz_copy_w_spec (clks := cs) hpc1 hdst1 hsrc1 hcnt1 hra1 (by decide) hdAl hdLo hdHi hsAl hsHi
-        hdisj hret (by omega)
-    have hcomb := h1.trans h2
-    refine ⟨fs', hcomb, hp', hr1, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · exact hr2
-    · exact hr8
-    · exact hr9
-    · exact hr14
-    · exact hr15
-    · exact hr26
-    · exact hr27
-    · exact hf
-    · exact hm
+      xyzz_copy_w_spec (fs := execXyzzOp c0 (.addi .x12 .x0 8#32) 2 fs0) (clks := cs)
+        (by change (0x0156#32 + 2#32) &&& ~~~1#32 = 0x0158#32; decide)
+        rfl rfl (BitVec.zero_add 8#32) rfl (by decide) hdAl hdLo hdHi hsAl hsHi
+        hdisj hret (by simp only [List.length_cons] at hclks; omega)
+    exact ⟨fs', h1.trans h2, hp', hr1, hr2, hr8, hr9, hr14, hr15, hr26, hr27, hf, hm⟩
 
 /-! ## 4. `zero_w8` (`0x0166`) -/
 
@@ -633,37 +588,37 @@ theorem xyzz_zero_w8_spec {fs : XyzzFastState} {dst ra : BitVec 32} {clks : List
   let cRet := clks[34]'(by omega)
   have hclksSplit : clks = cInit ++ cLp ++ [cRet] := by
     have h1 := (List.take_append_drop 2 clks).symm
-    have h2 := (List.take_append_drop 32 (clks.drop 2)).symm
-    have h3 : (clks.drop 2).drop 32 = [cRet] := by
-      apply List.ext_getElem (by simp [hclks])
-      intro k hk _
-      simp only [List.length_drop, hclks] at hk
-      have hk0 : k = 0 := by omega
-      subst hk0; simp [cRet]
+    have h2 := list_split_last (xs := clks.drop 2) (n := 32) (by rw [List.length_drop, hclks])
+    have h3 : (clks.drop 2)[32]'(by rw [List.length_drop, hclks]; omega) = cRet := by simp [cRet]
     rw [h3] at h2
     rw [h2, ← List.append_assoc] at h1
     exact h1
-  have hinit := xyzzRun_block_anyClks 0x0166 zeroW8InitSteps cInit fs hpc
-    (by simp [cInit, zeroW8InitSteps, hclks]) rfl zeroW8Init_chk
-    (by simp [blockReady0, blockReady, zeroW8InitSteps, fastOpReady])
-  let fs1 := execXyzzBlock0 zeroW8InitSteps fs
-  let S : Nat → XyzzFastState := fun i =>
-    let fsW : XyzzFastState :=
-      { fs1 with mem := memWriteWords fs.mem (dst.toNat / 4) (List.replicate i 0#32) }
-    let fsR := (fsW.setR .x10 (dst + BitVec.ofNat 32 (4 * i))).setR .x12 (BitVec.ofNat 32 (8 - i))
-    { fsR with pc := if i = 8 then 0x0172#32 else 0x016a#32 }
-  have hS0 : S 0 = fs1 := by
-    rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+  rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
+    r26, r27, m0, f0, f1, f2, f3⟩
+  change pc0 = 0x0166#32 at hpc; change r10 = dst at hdst; change r1 = ra at hra
+  subst pc0 r10 r1
+  let fs0 : XyzzFastState :=
+    ⟨0x0166#32, ⟨ra, r2, r3, r4, r5, r6, r7, r8, r9, dst, r11, r12, r13, r14, r15⟩,
       r26, r27, m0, f0, f1, f2, f3⟩
-    simp only [XyzzFastState.getR, SReg.toReg, BioRegs.get] at hdst
-    subst hpc hdst
+  have hinit := xyzzRun_block_anyClks 0x0166 zeroW8InitSteps cInit fs0 rfl
+    (by simp [cInit, zeroW8InitSteps, hclks]) rfl zeroW8Init_chk ⟨trivial, trivial, trivial⟩
+  let S : Nat → XyzzFastState := fun i =>
+    ⟨if i = 8 then 0x0172#32 else 0x016a#32,
+     ⟨ra, r2, r3, r4, r5, r6, r7, r8, r9, dst + BitVec.ofNat 32 (4 * i), r11,
+      BitVec.ofNat 32 (8 - i), 0#32, r14, r15⟩,
+     r26, r27, memWriteWords m0 (dst.toNat / 4) (List.replicate i 0#32), f0, f1, f2, f3⟩
+  have hS0 : S 0 = execXyzzBlock0 zeroW8InitSteps fs0 := by
     have hpc2 : (((0x0166#32 + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32 = 0x016a#32 := by decide
-    simp only [S, fs1, execXyzzBlock0, execXyzzBlock, zeroW8InitSteps, List.length_cons,
-      List.length_nil, List.replicate, execXyzzOp, XyzzFastState.getR, XyzzFastState.setR,
-      SReg.toReg, BioRegs.get, BioRegs.set, memWriteWords, Nat.mul_zero, BitVec.add_zero,
-      BitVec.zero_add, Nat.sub_zero, hpc2]
-    rfl
+    change XyzzFastState.mk 0x016a#32
+      ⟨ra, r2, r3, r4, r5, r6, r7, r8, r9, dst + 0#32, r11, 8#32, 0#32, r14, r15⟩
+      r26 r27 m0 f0 f1 f2 f3 =
+      XyzzFastState.mk ((((0x0166#32 + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32)
+      ⟨ra, r2, r3, r4, r5, r6, r7, r8, r9, dst, r11, 0#32 + 8#32, 0#32 + 0#32, r14, r15⟩
+      r26 r27 m0 f0 f1 f2 f3
+    rw [hpc2, BitVec.add_zero, BitVec.zero_add, BitVec.zero_add]
   have hlpLen : cLp.length = 8 * 4 := by simp [cLp, hclks]
+  have hpc3 : (((((0x016a#32 + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32 =
+      0x0170#32 := by decide
   have hloop : XyzzRun
       ((List.range 8).flatMap fun _ => [0x016a#32, 0x016c#32, 0x016e#32, 0x0170#32])
       ((List.range 8).flatMap fun i =>
@@ -677,69 +632,24 @@ theorem xyzz_zero_w8_spec {fs : XyzzFastState} {dst ra : BitVec 32} {clks : List
     refine XyzzRun.loop_nat fun i hi => ?_
     let cSlice := (cLp.drop (i * 4)).take 4
     have hcLen : cSlice.length = 4 := chunk_length hlpLen hi
-    let c3 := cSlice.take 3
-    let cb := cSlice[3]'(by omega)
-    have hcSplit : cSlice = c3 ++ [cb] := by
-      have h := (List.take_append_drop 3 cSlice).symm
-      have hd : cSlice.drop 3 = [cb] := by
-        apply List.ext_getElem (by simp [hcLen])
-        intro k hk _
-        simp only [List.length_drop, hcLen] at hk
-        have hk0 : k = 0 := by omega
-        subst hk0; simp [cb]
-      rwa [hd] at h
-    have hsiPc : (S i).pc = 0x016a#32 := by simp [S, Nat.ne_of_lt hi]
     have hdEx := bv32_aligned_extract hdAl (off := 4 * i) (by omega) (by omega)
-    have hblk := xyzzRun_block_anyClks 0x016a zeroW8BodySteps c3 (S i) hsiPc
-      (by simp [c3, zeroW8BodySteps, hcLen]) rfl zeroW8Body_chk (by
-        simp only [blockReady0, blockReady, zeroW8BodySteps, List.length_cons, List.length_nil,
-          List.replicate, fastOpReady, XyzzFastState.getR, SReg.toReg, BioRegs.get, BitVec.add_zero]
-        have hr0 : (S i).regs.X10 = dst + BitVec.ofNat 32 (4 * i) := by
-          simp [S, XyzzFastState.setR, SReg.toReg, BioRegs.set]
-        rw [hr0]
-        refine ⟨⟨?_, hdEx.1, hdEx.2.1⟩, trivial, trivial, trivial⟩
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-          Nat.mod_eq_of_lt (by omega)]
-        omega)
+    have hloD := add_off_lo hdLo (show dst.toNat + 4 * i < 0x1000 by omega)
+    have hd0 : dst + BitVec.ofNat 32 (4 * i) + 0#32 = dst + BitVec.ofNat 32 (4 * i) :=
+      BitVec.add_zero _
+    have hsiPc : (S i).pc = 0x016a#32 := by simp [S, Nat.ne_of_lt hi]
+    have hblk := xyzzRun_block_anyClks 0x016a zeroW8BodySteps (cSlice.take 3) (S i) hsiPc
+      (by simp [zeroW8BodySteps, hcLen]) rfl zeroW8Body_chk (by
+        change (0x0edc ≤ (dst + BitVec.ofNat 32 (4 * i) + 0#32).toNat ∧
+            (dst + BitVec.ofNat 32 (4 * i) + 0#32).toNat < 0x1000 ∧
+            (dst + BitVec.ofNat 32 (4 * i) + 0#32).extractLsb' 0 2 = 0#2) ∧
+          True ∧ True ∧ True
+        rw [hd0]; exact ⟨⟨hloD, hdEx.1, hdEx.2.1⟩, trivial, trivial, trivial⟩)
     have hmidPc : (execXyzzBlock0 zeroW8BodySteps (S i)).pc = 0x0170#32 := by
-      simp [execXyzzBlock0, execXyzzBlock, zeroW8BodySteps, execXyzzOp, hsiPc]
-    have hbne := xyzzRun_step1 0x0170 2 (.bne .x12 .x0 0xfffffffa#32) cb
-      (execXyzzBlock0 zeroW8BodySteps (S i)) hmidPc zeroW8_bne_chk
-      (fun _ _ _ h => by cases h) trivial
-    have hstep := hblk.trans hbne
-    have hstEq : execXyzzOp cb (.bne .x12 .x0 0xfffffffa#32) 2
-        (execXyzzBlock0 zeroW8BodySteps (S i)) = S (i + 1) := by
-      have hrepSucc : List.replicate (i + 1) 0#32 = List.replicate i 0#32 ++ [0#32] := by
-        rw [List.replicate_succ']
-      have hmemNext : (fun a => if a == BitVec.ofNat 10 (dst.toNat / 4 + i)
-          then 0#32 else memWriteWords fs.mem (dst.toNat / 4) (List.replicate i 0#32) a) =
-          memWriteWords fs.mem (dst.toNat / 4) (List.replicate (i + 1) 0#32) := by
-        rw [hrepSucc, ← memWriteWords_append, List.length_replicate, memWriteWords_single]
-      have hpc3 : (((((0x016a#32 + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32 =
-          0x0170#32 := by decide
-      have hbnePc : (if (BitVec.ofNat 32 (8 - (i + 1)) != 0#32) = true
-          then (0x0170#32 + 0xfffffffa#32) &&& ~~~1#32 else (0x0170#32 + 2#32) &&& ~~~1#32) =
-          if i + 1 = 8 then 0x0172#32 else 0x016a#32 := by
-        rw [show (0x0170#32 + 0xfffffffa#32) &&& ~~~1#32 = 0x016a#32 by decide,
-          show (0x0170#32 + 2#32) &&& ~~~1#32 = 0x0172#32 by decide]
-        by_cases hlast : i + 1 = 8
-        · simp [hlast]
-        · have hne : BitVec.ofNat 32 (8 - (i + 1)) ≠ 0#32 :=
-            bv32_ofNat_ne_zero (by omega) (by omega)
-          have hneB : (BitVec.ofNat 32 (8 - (i + 1)) != 0#32) = true := bne_iff_ne.mpr hne
-          rw [hneB]
-          simp [hlast]
-      have hsub : 8 - i = (8 - (i + 1)) + 1 := by omega
-      have h4i : 4 * i / 4 = i := by omega
-      have hiNe : i ≠ 8 := Nat.ne_of_lt hi
-      rcases fs with ⟨pc0, ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15⟩,
-        r26, r27, m0, f0, f1, f2, f3⟩
-      simp only [S, fs1, hiNe, ↓reduceIte, execXyzzBlock0, execXyzzBlock, zeroW8InitSteps,
-        zeroW8BodySteps, List.length_cons, List.length_nil, List.replicate, execXyzzOp,
-        XyzzFastState.getR, XyzzFastState.setR, XyzzFastState.writeMem, SReg.toReg, BioRegs.get,
-        BioRegs.set, BitVec.add_zero, hpc3]
-      rw [hdEx.2.2, h4i, bv32_add4_ofNat, hsub, bv32_sub1_ofNat, hbnePc, hmemNext]
-      rfl
+      change ((((((S i).pc + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32) + 2#32) &&& ~~~1#32 =
+        0x0170#32
+      rw [hsiPc, hpc3]
+    have hstep := hblk.trans (xyzzRun_step1 0x0170 2 (.bne .x12 .x0 0xfffffffa#32)
+      (cSlice[3]'(by omega)) _ hmidPc zeroW8_bne_chk (fun _ _ _ h => by cases h) trivial)
     have hobsEq : blockObs0 0x016a zeroW8BodySteps (S i) ++
         [fastOpObs 0x0170#32 (.bne .x12 .x0 0xfffffffa#32) (execXyzzBlock0 zeroW8BodySteps (S i))] =
         [ { pc := 0x016a#32
@@ -748,24 +658,41 @@ theorem xyzz_zero_w8_spec {fs : XyzzFastState} {dst ra : BitVec 32} {clks : List
         , { pc := 0x016c#32, memClass := .none, status := some .stepped }
         , { pc := 0x016e#32, memClass := .none, status := some .stepped }
         , { pc := 0x0170#32, memClass := .none, status := some .stepped } ] := by
-      simp [blockObs0, blockObs, zeroW8BodySteps, fastOpObs, S,
-        XyzzFastState.getR, XyzzFastState.setR, SReg.toReg, BioRegs.get, BioRegs.set]
-    rw [hobsEq, hstEq, ← hcSplit] at hstep
+      change [XyzzObsStepClass.mk 0x016a#32 (.exact true (dst + BitVec.ofNat 32 (4 * i) +
+        0#32) 4) _,
+        _, _, _] = _
+      rw [hd0]; rfl
+    have hstEq : execXyzzOp (cSlice[3]'(by omega)) (.bne .x12 .x0 0xfffffffa#32) 2
+        (execXyzzBlock0 zeroW8BodySteps (S i)) = S (i + 1) := by
+      have hmemNext : (fun a => if a == BitVec.ofNat 10 (dst.toNat / 4 + i)
+          then 0#32 else memWriteWords m0 (dst.toNat / 4) (List.replicate i 0#32) a) =
+          memWriteWords m0 (dst.toNat / 4) (List.replicate (i + 1) 0#32) := by
+        rw [List.replicate_succ', ← memWriteWords_append, List.length_replicate,
+          memWriteWords_single]
+      have h4i : 4 * i / 4 = i := by omega
+      change XyzzFastState.mk
+        (if (BitVec.ofNat 32 (8 - i) + 0xffffffff#32 != 0#32) = true
+          then ((execXyzzBlock0 zeroW8BodySteps (S i)).pc + 0xfffffffa#32) &&& ~~~1#32
+          else ((execXyzzBlock0 zeroW8BodySteps (S i)).pc + 2#32) &&& ~~~1#32)
+        ⟨ra, r2, r3, r4, r5, r6, r7, r8, r9,
+          dst + BitVec.ofNat 32 (4 * i) + 4#32, r11, BitVec.ofNat 32 (8 - i) + 0xffffffff#32,
+          0#32, r14, r15⟩
+        r26 r27
+        (fun a => if a == (dst + BitVec.ofNat 32 (4 * i) + 0#32).extractLsb' 2 10
+          then 0#32 else memWriteWords m0 (dst.toNat / 4) (List.replicate i 0#32) a)
+        f0 f1 f2 f3 = S (i + 1)
+      rw [hmidPc, show (0x0170#32 + 0xfffffffa#32) &&& ~~~1#32 = 0x016a#32 by decide,
+        show (0x0170#32 + 2#32) &&& ~~~1#32 = 0x0172#32 by decide,
+        bne_loop_pc hi (by decide), hd0, hdEx.2.2, h4i, hmemNext, bv32_add4_ofNat,
+        show 8 - i = (8 - (i + 1)) + 1 by omega, bv32_sub1_ofNat]
+    rw [hobsEq, hstEq, ← list_split_last hcLen] at hstep
     exact hstep
   rw [hS0, flatMap_chunks_eq 8 4 cLp hlpLen] at hloop
-  have hS8Ra : (S 8).getR .x1 = ra := by
-    simpa [S, fs1, execXyzzBlock0, execXyzzBlock, zeroW8InitSteps, execXyzzOp,
-      XyzzFastState.getR, XyzzFastState.setR, SReg.toReg, BioRegs.get, BioRegs.set] using hra
-  have hretStep := xyzzRun_ret_eq (clk := cRet) (by simp [S]) hS8Ra hret.1 hret.2.1 hret.2.2
-    zeroW8_ret_chk
-  have hfull := (hinit.trans hloop).trans hretStep
+  have hfull := (hinit.trans hloop).trans (xyzzRun_ret_eq (clk := cRet) (by simp [S]) rfl
+    hret.1 hret.2.1 hret.2.2 zeroW8_ret_chk)
   rw [← hclksSplit] at hfull
-  refine ⟨{ S 8 with pc := ra }, ?_, rfl, hS8Ra, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · simpa [zeroW8Pcs, zeroW8Obs, blockPcs, blockObs0, blockObs, zeroW8InitSteps, fastOpObs,
-      execXyzzOp] using hfull
-  all_goals
-    simp [S, fs1, execXyzzBlock0, execXyzzBlock, zeroW8InitSteps, execXyzzOp,
-      XyzzFastState.getR, XyzzFastState.setR, SReg.toReg, BioRegs.get, BioRegs.set, FifosEq]
+  refine ⟨{ S 8 with pc := ra }, hfull, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    ⟨rfl, rfl, rfl, rfl⟩, rfl⟩
 
 end
 

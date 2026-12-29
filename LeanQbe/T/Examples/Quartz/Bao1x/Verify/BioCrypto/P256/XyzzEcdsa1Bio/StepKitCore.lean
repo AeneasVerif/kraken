@@ -66,14 +66,14 @@ private theorem tgtMask_eq (pc : BitVec 32) (ofs : Int64) :
 
 private theorem sreg_ofReg_eq {r : Reg} {sr : SReg} (h : SReg.ofReg? r = some sr) :
     sr.toReg = r := by
-  cases r <;> simp [SReg.ofReg?] at h <;> subst h <;> rfl
+  cases r <;> cases h; all_goals rfl
 
 private theorem regToFifo_eq {r : Reg} {fid : FifoId} (h : xyzzRegToFifo? r = some fid) :
     (r = .x16 ∧ fid = ⟨0, by decide⟩) ∨
     (r = .x17 ∧ fid = ⟨1, by decide⟩) ∨
     (r = .x18 ∧ fid = ⟨2, by decide⟩) ∨
     (r = .x19 ∧ fid = ⟨3, by decide⟩) := by
-  cases r <;> simp [xyzzRegToFifo?] at h <;> subst h <;> simp
+  cases r <;> cases h; all_goals simp
 
 private theorem regToFifo_ne_x0 {r : Reg} {fid : FifoId} (h : xyzzRegToFifo? r = some fid) :
     r ≠ .x0 := by
@@ -874,7 +874,7 @@ private theorem clean_branch_family (c : BioCoreState) (sh : BioSharedState) (cl
   cases op <;> try exact False.elim hbr
   all_goals
     rename_i r1 r2 imm
-    cases imm <;> try solve | simp [opToXyzzFastOp] at htr
+    cases imm <;> try cases htr
     case int64 i =>
       unfold opToXyzzFastOp at htr
       simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
@@ -917,19 +917,19 @@ theorem xyzzStepCoreClean_sound (c : BioCoreState) (sh : BioSharedState)
   have hTgtMask := tgtMask_eq fs.pc
   have hult : ∀ a b : BitVec 32, a.ult b = decide (a < b) := fun a b => by
     simp [BitVec.ult, BitVec.lt_def]
-  cases op <;> try solve | simp [opToXyzzFastOp] at htr
+  cases op <;> try cases htr
   case ADD rd r1 r2 =>
     exact clean_add_family c sh clk fs rd r1 r2 fop sz hrel him htr hrdy
   case ADDI rd r1 imm =>
     cases imm with
     | int64 i => exact clean_addi_family c sh clk fs rd r1 i fop sz hrel him htr hrdy
-    | _ => simp [opToXyzzFastOp] at htr
+    | _ => cases htr
   case SUB | AND | OR | XOR | SLTU | SRL | MUL | MULH | MULHSU | MULHU =>
     exact clean_alu_rr c sh clk fs _ fop sz hrel him trivial htr
   case BEQ | BNE | BLT | BGE =>
     exact clean_branch_family c sh clk fs _ fop sz hrel him trivial htr
   case ANDI rd r1 imm | XORI rd r1 imm | SLTIU rd r1 imm =>
-    cases imm <;> try solve | simp [opToXyzzFastOp] at htr
+    cases imm <;> try cases htr
     case int64 i =>
       unfold opToXyzzFastOp at htr
       simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
@@ -968,7 +968,7 @@ theorem xyzzStepCoreClean_sound (c : BioCoreState) (sh : BioSharedState)
       exact sreg_get_set_cases _ sd _ _ sh
     · simp [hsh] at htr
   case LUI rd imm =>
-    cases imm <;> try solve | simp [opToXyzzFastOp] at htr
+    cases imm <;> try cases htr
     case int64 i =>
       unfold opToXyzzFastOp at htr
       simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
@@ -987,7 +987,7 @@ theorem xyzzStepCoreClean_sound (c : BioCoreState) (sh : BioSharedState)
       exact sreg_get_set_cases _ sd _ _ sh
   case LW rd ma =>
     rcases ma with ⟨r1, imm⟩
-    cases imm <;> try solve | simp [opToXyzzFastOp] at htr
+    cases imm <;> try cases htr
     case int64 i =>
       unfold opToXyzzFastOp at htr
       simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
@@ -1023,7 +1023,7 @@ theorem xyzzStepCoreClean_sound (c : BioCoreState) (sh : BioSharedState)
       exact sreg_get_set_cases _ sd _ _ sh
   case SW r2 ma =>
     rcases ma with ⟨r1, imm⟩
-    cases imm <;> try solve | simp [opToXyzzFastOp] at htr
+    cases imm <;> try cases htr
     case int64 i =>
       unfold opToXyzzFastOp at htr
       simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
@@ -1073,7 +1073,7 @@ theorem xyzzStepCoreClean_sound (c : BioCoreState) (sh : BioSharedState)
         bioWriteWord32_commEq sh _ _ hhi, rfl, fun _ hr => by cases hr⟩
       rw [bioWriteWord32_readWord sh _ _ hhi a, hrel.memEq]
   case JAL rd imm =>
-    cases imm <;> try solve | simp [opToXyzzFastOp] at htr
+    cases imm <;> try cases htr
     case int64 i =>
       unfold opToXyzzFastOp at htr
       simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
@@ -1101,7 +1101,7 @@ theorem xyzzStepCoreClean_sound (c : BioCoreState) (sh : BioSharedState)
       exact ⟨h1', h2', hsh ▸ him, h3', hsh ▸ sharedCommStateEq_refl sh,
         checkArchReadBlock_zero c sh _ rfl rfl, h5'⟩
   case JALR rd r1 imm =>
-    cases imm <;> try solve | simp [opToXyzzFastOp] at htr
+    cases imm <;> try cases htr
     case int64 i =>
       unfold opToXyzzFastOp at htr
       simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
