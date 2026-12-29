@@ -31,10 +31,10 @@ meta import LeanQbe.T.Native.Std3Guard
    `sfMpzBoundLeCompiledEnv` + `UnivV2Layer1bGlue`), carrying `V2NonIndGEnvState`,
    `SfBudDownClosed`, `v2ExtFramedSplit`, and `lkenv.quotInit = false`.
 3. **Single-Witness Exact-RC + Semantic + Live Mode-V Inductive Invariant (`v2TcSemInv`):**
-   shares a single witness tuple `(mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext,
-   ngPfx, ngIdx, pfxNm, lctxNodes)` with `SfTcMemSafeInvAtMemReachEx`, adding `CtxWfCastB`,
-   `LiveVLCtxChainWfCastB`, `SfCtxCompatCastB`, `v2TcFVarStoreWf`, `v2TcSemCachesValid`, and
-   `m.inter ro.mem = ∅`.
+   parameterized by `dyn : SfTcDyn` and sharing a single witness tuple `(mF, mExt, mEnv, H_real,
+   cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm, lctxNodes)` with `SfTcMemSafeInvAtMemReachEx`,
+   adding `CtxWfCastB`, `LiveVLCtxChainWfCastB`, `SfCtxCompatCastB`, `v2TcFVarStoreWf`,
+   `v2TcSemCachesValid`, and `m.inter ro.mem = ∅`.
 4. **Live Kissat Mode-V Zero-Mutation Miss on `.lit`-Free Terms (`v2Tc4_nb5Recog_miss_of_noLit`,
    `v2Tc4_accelCb_live_miss_ok`):**
    proves that on ANY `tcNoLitProjMData eE = true` expression, real compiled `lk_sf_v2_accel_cb`
@@ -70,7 +70,7 @@ open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv)
 open UnivTcCicEnvWpInv (SfTcDyn SfTcCaches)
 open UnivTcCicUnifiedWpBase (lkEnvLiveMemVerCov LiveVLCtxChainWfCastB SfCtxCompatCastB)
 open UnivTcWhnfDeepWpBase (rcSupp rcFull LkHeapMpzWf LkRcInv)
-open UnivTcDefEqDeltaWpBase (LiveFootprint BorrowStepH LkHeapNoDanglingH LkLiveObjAtH lkExprTag)
+open UnivTcDefEqDeltaWpBase (LiveFootprint LkHeapNoDanglingH LkLiveObjAtH lkExprTag)
 open UnivTcWhnfDeepWpInstBase (allocMapUnion)
 open UnivTcTotalTermBase (SfTcMemSafeCfg SfMemSafeCachesWf LiveLctxChainMemSafe)
 open UnivTcTotalTermEnv (AllocFramedIn msLocRc)
@@ -318,10 +318,10 @@ already carries at entry and preserves at exit!) so `ext0` partitions cleanly in
       v2MvBlkMem rt blk pCb0 pExec0 nbTbl0 pins0 np0 rsl0 ev0 csH0 blkCap0 pinCap0 pes0
         mvM0 ext_out0 mOut0 (H, ext0) hBag0 mH0) ∧
     v2MvBlkCacheAt bud env oc lkenv lps v envRaw blk rt ed H ext0 mH0 ∧
-    (∀ q, ed.bag q + hBag0 q ≤ R_keep q) ∧
+    (∀ q, ed.bag q ≤ R_keep q) ∧
     m.inter ro.mem = ∅ ∧
     v2HeapInv H (bagAdd (v2BagOfTcTmp 1#64 d1 d2 dn) (bagAdd (v2BagOfOptPtr r_out)
-      (bagAdd td.bag R_keep))) ∧
+      (bagAdd td.bag (bagAdd hBag0 R_keep)))) ∧
     v2ExtFramedSplit ext0 0#64 stRaw envRaw ed td
       (Eq mH0 ⋆ lkSfCtxMem ctxRaw stRaw (blk + 400#64) 64#64 128#64 le0 0#32 ⋆
        cell (t := i32) (opsRaw + 48#64) err0 ⋆
@@ -378,7 +378,7 @@ arbitrary `.fvar`-bearing bodies and `LkHeapMpzBoundLe` holds natively!), carryi
       LkExprLevelsBound (fun k => k ≤ 8) bud env lps v eE →
       Γ2 "lk_tc_check" [i64, i64, i64] [i64] (tc, ePtr, lpPtr, ()) m1
         (fun (r, ()) m2 => ∃ H',
-          BorrowStepH (HeapReach H1 (rcSupp R_keep)) H1 H' ∧
+          LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H' ∧
           v2ModeVTcInvHLe ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc bud env oc
             lkenv lps v false R_keep F_out0 H' r m2 ∧
           (r ≠ 0#64 → v2ModeVTcInferPost bud env oc lkenv lps v H' eE r))
@@ -400,7 +400,7 @@ arbitrary `.fvar`-bearing bodies and `LkHeapMpzBoundLe` holds natively!), carryi
       HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] sortE' (.sort w) →
       Γ2 "lk_tc_ensure_sort" [i64, i64, i64] [i64] (tc, sortEPtr, tyPtr, ()) m1
         (fun (r, ()) m2 => ∃ H',
-          BorrowStepH (HeapReach H1 (rcSupp R_keep)) H1 H' ∧
+          LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H' ∧
           v2ModeVTcInvHLe ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc bud env oc
             lkenv lps v false R_keep F_out0 H' r m2 ∧
           (r ≠ 0#64 → ∃ uE u', u'.WF lps.length ∧ LiveExprIn H' r (.sort uE) ∧
@@ -420,7 +420,7 @@ arbitrary `.fvar`-bearing bodies and `LkHeapMpzBoundLe` holds natively!), carryi
       HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] ty' (.sort u) →
       Γ2 "lk_tc_is_prop" [i64, i64] [i32] (tc, tyPtr, ()) m1
         (fun (res, ()) m2 => ∃ H',
-          BorrowStepH (HeapReach H1 (rcSupp R_keep)) H1 H' ∧
+          LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H' ∧
           v2ModeVTcInvHLe ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc bud env oc
             lkenv lps v false R_keep F_out0 H' 0#64 m2 ∧
           (res = 1#32 → HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] ty' (.sort .zero)))
@@ -442,7 +442,7 @@ arbitrary `.fvar`-bearing bodies and `LkHeapMpzBoundLe` holds natively!), carryi
       HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v [] s' (.sort u) →
       Γ2 "lk_tc_is_def_eq" [i64, i64, i64] [i32] (tc, tPtr, sPtr, ()) m1
         (fun (res, ()) m2 => ∃ H',
-          BorrowStepH (HeapReach H1 (rcSupp R_keep)) H1 H' ∧
+          LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H' ∧
           v2ModeVTcInvHLe ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc bud env oc
             lkenv lps v false R_keep F_out0 H' 0#64 m2 ∧
           (res = 1#32 → IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v [] t' s' (.sort w)))
@@ -482,6 +482,7 @@ arbitrary `.fvar`-bearing bodies and `LkHeapMpzBoundLe` holds natively!), carryi
         lkExprFVarsGenFresh pfxNm0 ngIdx0 kE ∨
         (tcNoLitProjMData vE = true ∧ lkExprLC vE ∧
           ∀ (Δ : VLCtx) (k' T : VExpr),
+            CtxWfCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx →
             SfCtxCompatCastB (fun k => k ≤ 8) bud env oc lkenv lps v fvSt Δ →
             TrExprS env lkenv lps Δ kE k' →
             HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx k' T →
@@ -507,10 +508,11 @@ arbitrary `.fvar`-bearing bodies and `LkHeapMpzBoundLe` holds natively!), carryi
       (lkExprNoFVar kE = false →
         lkExprFVarsGenFresh pfxNm0 ngIdx0 kE ∨
         (tcNoLitProjMData vE = true ∧ lkExprLC vE ∧
-          ∀ (Δ : VLCtx),
+          ∀ (Δ : VLCtx) (e' : VExpr),
+            CtxWfCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx →
             SfCtxCompatCastB (fun k => k ≤ 8) bud env oc lkenv lps v fvSt Δ →
-            ∃ e' r' u, TrExprS env lkenv lps Δ kE e' ∧ TrExprS env lkenv lps Δ vE r' ∧
-              u.WF lps.length ∧ u.eval v ≤ 8 ∧
+            TrExprS env lkenv lps Δ kE e' →
+            ∃ r' u, TrExprS env lkenv lps Δ vE r' ∧ u.WF lps.length ∧ u.eval v ≤ 8 ∧
               HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' r' ∧
               HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx r' (.sort u)))) ∧
   -- `c1` (`mInferOnly` = `infer_type_inf`):
@@ -538,12 +540,17 @@ arbitrary `.fvar`-bearing bodies and `LkHeapMpzBoundLe` holds natively!), carryi
         lkExprFVarsGenFresh pfxNm0 ngIdx0 kE ∨
         (tcNoLitProjMData vE = true ∧ lkExprLC vE ∧
           ∀ (Δ : VLCtx) (k' T : VExpr),
+            CtxWfCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx →
             SfCtxCompatCastB (fun k => k ≤ 8) bud env oc lkenv lps v fvSt Δ →
             TrExprS env lkenv lps Δ kE k' →
             HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx k' T →
-            ∃ r' u, TrExprS env lkenv lps Δ vE r' ∧ u.WF lps.length ∧ u.eval v ≤ 8 ∧
-              HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx k' r' ∧
-              HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx r' (.sort u)))) ∧
+            (∃ r' r2, TrExprS env lkenv lps Δ vE r' ∧ vExprLevelEquiv r' r2 ∧
+              HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx k' r2) ∧
+            ((∃ u0, u0.eval v ≤ 8 ∧
+                HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx T (.sort u0)) →
+              ∃ r' u, TrExprS env lkenv lps Δ vE r' ∧ u.WF lps.length ∧ u.eval v ≤ 8 ∧
+                HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx k' r' ∧
+                HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx r' (.sort u))))) ∧
   -- `c2` (`mWhnf`), `c3` (`mWhnfCore`), `c4` (`mUnfold`):
   v2TcSemWhnfMapValid bud env lkenv lps v pfxNm0 pfxNm ngIdx0 ngIdx fvSt H cs.mWhnf.es ∧
   v2TcSemWhnfMapValid bud env lkenv lps v pfxNm0 pfxNm ngIdx0 ngIdx fvSt H cs.mWhnfCore.es ∧
@@ -570,12 +577,17 @@ arbitrary `.fvar`-bearing bodies and `LkHeapMpzBoundLe` holds natively!), carryi
           env.IsDefEq lps.length [] a' b' T1)) ∧
       ((lkExprNoFVar aE = false ∨ lkExprNoFVar bE = false) →
         (lkExprFVarsGenFresh pfxNm0 ngIdx0 aE ∧ lkExprFVarsGenFresh pfxNm0 ngIdx0 bE) ∨
-        (∀ (Δ : VLCtx) (a' b' A : VExpr),
+        (∀ (Δ : VLCtx) (a' b' : VExpr),
+          CtxWfCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx →
           SfCtxCompatCastB (fun k => k ≤ 8) bud env oc lkenv lps v fvSt Δ →
           TrExprS env lkenv lps Δ aE a' → TrExprS env lkenv lps Δ bE b' →
-          HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx a' A →
-          HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx b' A →
-          IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx a' b' A))) ∧
+          (∀ A, HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx a' A →
+            HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx b' A →
+            IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx a' b' A) ∧
+          (∀ w u, w.eval v ≤ 8 →
+            HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx a' (.sort w) →
+            HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx b' (.sort u) →
+            IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx a' b' (.sort w))))) ∧
   -- `s1` (`pFail`):
   (∀ e ∈ cs.pFail.es, e.state ≠ 0#64 →
     ∀ aE bE, LiveExprIn H e.a aE → LiveExprIn H e.b bE →
@@ -636,14 +648,14 @@ ngPfx, ngIdx, pfxNm, lctxNodes)` so exact-RC ops and semantic ops never duplicat
   v2TcSemCachesValid bud env cfg.lkenv lps v pfxNm0 pfxNm ngIdx0 ngIdx.toNat fvSt H cs
 
 /-- **Exact-RC + Semantic + Live Kissat Mode-V Inductive TypeChecker Invariant (`v2TcSemInv`):**
-packs `v2TcSemBody` with `H = lkHeapMaskTwoZone H_sub`! -/
+parameterized by `dyn : SfTcDyn` and packing `v2TcSemBody` with `H = lkHeapMaskTwoZone H_sub`! -/
 @[expose] def v2TcSemInv (ro : RoState) (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
     (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop)
     (bud : VBudget) (env : Spec.VEnv) (lps : List LkName) (v : Nat → Nat)
-    (pfxNm0 : LkName) (ngIdx0 : Nat) (fvSt : SfFVarStore)
+    (pfxNm0 : LkName) (ngIdx0 : Nat) (fvSt : SfFVarStore) (dyn : SfTcDyn)
     (H : LkHeapMap) (R : BitVec 64 → Nat) (A : AllocMap) (F : Mem 64 → Prop)
     (Δ : VLCtx) (k : Nat) (m : Mem 64) : Prop :=
-  ∃ (H_sub : LkHeapMap) (mF mExt mEnv : Mem 64) (H_real : LkHeapMap) (dyn : SfTcDyn)
+  ∃ (H_sub : LkHeapMap) (mF mExt mEnv : Mem 64) (H_real : LkHeapMap)
     (cs : SfTcCaches) (R_pin R_ext : BitVec 64 → Nat) (A_ext : AllocMap)
     (ngPfx ngIdx : BitVec 64) (pfxNm : LkName) (lctxNodes : List (BitVec 64)),
     H = lkHeapMaskTwoZone H_sub ∧
@@ -651,10 +663,11 @@ packs `v2TcSemBody` with `H = lkHeapMaskTwoZone H_sub`! -/
       mF mExt mEnv H_real dyn cs R_pin R_ext A_ext ngPfx ngIdx pfxNm lctxNodes
 
 /-- Zero-overhead 1-line projection `v2TcSemInv → SfTcMemSafeInvAtMemReachCleanEx`! -/
-theorem v2TcSemInv.to_memSafe {ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ k m}
-    (h : v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ k m) :
+theorem v2TcSemInv.to_memSafe {ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt dyn
+    H R A F Δ k m}
+    (h : v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt dyn H R A F Δ k m) :
     SfTcMemSafeInvAtMemReachCleanEx cfg rawBase extInv H R A F Δ.entries.length k m := by
-  rcases h with ⟨H_sub, mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext,
+  rcases h with ⟨H_sub, mF, mExt, mEnv, H_real, cs, R_pin, R_ext, A_ext,
     ngPfx, ngIdx, pfxNm, lctxNodes, hH, _, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12,
     h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30,
     hm, _⟩
@@ -664,15 +677,16 @@ theorem v2TcSemInv.to_memSafe {ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0
     hm⟩, hH⟩
 
 /-- Fuel monotonicity `k1 ≤ k2` on `v2TcSemInv`. -/
-theorem v2TcSemInv_mono {ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ k1 k2 m}
+theorem v2TcSemInv_mono {ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt dyn H R A F Δ
+    k1 k2 m}
     (hle : k1 ≤ k2)
-    (h : v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ k1 m) :
-    v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ k2 m := by
-  rcases h with ⟨H_sub, mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext,
+    (h : v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt dyn H R A F Δ k1 m) :
+    v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt dyn H R A F Δ k2 m := by
+  rcases h with ⟨H_sub, mF, mExt, mEnv, H_real, cs, R_pin, R_ext, A_ext,
     ngPfx, ngIdx, pfxNm, lctxNodes, hH, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12,
     h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30,
     hm, hsem⟩
-  exact ⟨H_sub, mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext,
+  exact ⟨H_sub, mF, mExt, mEnv, H_real, cs, R_pin, R_ext, A_ext,
     ngPfx, ngIdx, pfxNm, lctxNodes, hH, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12,
     h13, h14, h15, h16, h17, h18, h19, h20, Nat.le_trans h21 hle, h22, h23, h24, h25, h26, h27,
     h28, h29, h30, hm, hsem⟩

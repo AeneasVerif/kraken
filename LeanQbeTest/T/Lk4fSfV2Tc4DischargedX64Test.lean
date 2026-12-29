@@ -39,14 +39,15 @@ Directly instantiates MR 206 (`UnivV2Tc4DischargeMeta`..`UnivV2Tc4DischargeTop`)
    V2 TC adapters (`lk_sf_v2_ad_{check,ensure_sort,is_prop,is_def_eq}`) invoking real compiled
    `Γ2 := extendSemEnv (lkSfTcEngineSccMod.fns.map Fn.name) (fun G => lkSfV2TcX64SccCert.sem G)
    (tc4Γ1b ro)` directly — completely eliminating MR 205's obstructed `sfTcCompiledExtEnv`!
-2. **`lkSfV2Tc4LeX64_enter_and_liveKissat_accelDispatch_semAt`**:
-   **ZERO-HYPOTHESIS** instantiation of `v2Tc4Le_enter_and_liveKissat_accelDispatch_semAt` directly
-   on `lkSfV2KissatX64Img`'s real `lkSfV2TcX64BudgetApi` + `tc4Ψ1b ro`: enters `v2TcSemInv` from
-   `v2ModeVTcInvHLe ... true` via `v2TcSemInv_enter` and executes REAL compiled
-   `lk_tc_accel_dispatch` (calling real compiled `lk_sf_v2_accel_cb` on live
-   `hooks = blk + 400#64 ≠ 0#64`!) inside `semChunksTablesAt 7864320 ... lkSfV2TcX64SccCert.chunks`
-   on ANY `tcNoLitProjMData eE = true` expression, returning `0#64` and preserving `v2TcSemInv`
-   identically!
+2. **`lkSfV2Tc4LeX64_liveKissat_accelDispatch_semAt_roundtrip`**:
+   **ZERO-HYPOTHESIS** instantiation of `v2Tc4Le_liveKissat_accelDispatch_semAt_roundtrip` directly
+   on `lkSfV2KissatX64Img`'s real `lkSfV2TcX64BudgetApi` + `tc4Ψ1b ro`: sandwiches
+   `v2TcSemInv_enter` → REAL compiled `lk_tc_accel_dispatch` (calling real compiled
+   `lk_sf_v2_accel_cb` on live `hooks = blk + 400#64 ≠ 0#64`!) inside
+   `semChunksTablesAt 7864320 ... lkSfV2TcX64SccCert.chunks` → `v2TcSemInv_exit` on ANY
+   `tcNoLitProjMData eE = true` expression, returning `0#64`,
+   `LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H_real'`, and
+   `v2ModeVTcInvHLe ... false ... H_real' 0#64 m2`!
 3. **`lkSfV2Tc4DischargedX64_zero_hyp_witness`** (`raw & whnf isForall = false`):
    Compile-time `#eval`-verified **ZERO-hypothesis** witness combining:
    - Constructive `V2NonIndGEnvState boundedHierarchy8` + `SfBudDownClosed` on `[idProp, idPropThm]`
@@ -82,13 +83,11 @@ open SingleFile.NativeBinCb SingleFile.NativeBinMulti SingleFile.NativeBinWpCore
 open SingleFile.NativeBinWp
 open SingleFile.FullWpCanon SingleFile.FullWpL1Env SingleFile.FullWpL2Api SingleFile.FullWpL3Plain
 open SingleFile.UnivHeapDen hiding LkHeapDen
-open SingleFile.UnivArenaTotalSafetyWpBase (LkDecodeEnvData)
 open SingleFile.UnivArenaSnapWpBase
 open SingleFile.UnivDecodeSpec SingleFile.UnivDecodeHelpersWp
 open SingleFile.UnivTcWhnfDeepWpBase (rcSupp)
 open SingleFile.UnivTcCacheExitBase (lkTcStateClearCachesExt2Spec)
 open SingleFile.UnivTcBudgetStepSoundScc (sfBudSccCovers_b sfCheckSccOnce)
-open SingleFile.UnivMpzBoundLeReach (lkHeapMaskTwoZone)
 open SingleFile.UnivV2AccelTcSafeBase (lkSfV2AllocTcSpec)
 open SingleFile.UnivV2AccelTcSafeTop (sfV2AdTcEnv)
 open SingleFile.UnivV2AccelTcSafeTopBridgeBase (lkTcDestroyExtCoreSpec)
@@ -616,13 +615,14 @@ theorem lkSfV2Tc4LeX64_sfV2AdTcEnv_has_4adapters (ro : RoState) :
   v2Tc4Le_sfV2AdTcEnv_roDisj_has_4adapters lkSfV2TcX64BudgetApi ro (tc4Ψ1b ro) (tc4Ψ1b ro)
     (tc4_x64_l2_pres_and_mono ro).1 (tc4_x64_l2_pres_and_mono ro).2 (by decide)
 
-/-- **Headline 2 — Zero-Hypothesis Live Kissat Mode-V `lk_tc_accel_dispatch` on Real
-`lkSfV2KissatX64Img`:**
-enters `v2TcSemInv` directly from `v2ModeVTcInvHLe ... true` and executes REAL compiled
-`lk_tc_accel_dispatch` inside `lkSfV2TcX64BudgetApi`'s `semAt` (calling REAL compiled
-`lk_sf_v2_accel_cb` on live `hooks = blk + 400#64 ≠ 0#64`!) for ANY `tcNoLitProjMData eE = true`
-expression, returning `0#64` and preserving `v2TcSemInv` identically! -/
-theorem lkSfV2Tc4LeX64_enter_and_liveKissat_accelDispatch_semAt
+/-- **Headline 2 — Zero-Hypothesis End-to-End Live Kissat Mode-V `lk_tc_accel_dispatch`
+Round-Trip on Real `lkSfV2KissatX64Img`:**
+sandwiches `v2TcSemInv_enter` → REAL compiled `lk_tc_accel_dispatch` inside
+`lkSfV2TcX64BudgetApi`'s `semAt` (calling REAL compiled `lk_sf_v2_accel_cb` on live
+`hooks = blk + 400#64 ≠ 0#64`!) → `v2TcSemInv_exit` for ANY `tcNoLitProjMData eE = true`
+expression, returning `0#64`, `LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H_real'`, and
+`v2ModeVTcInvHLe ... false ... H_real' 0#64 m2`! -/
+theorem lkSfV2Tc4LeX64_liveKissat_accelDispatch_semAt_roundtrip
     (baseAddr : Int64)
     (halign : baseAddr.toUInt64.toNat % 4096 = 0)
     (hfit : baseAddr.toUInt64.toNat + lkSfV2KissatX64Img.text.size < 2 ^ 64)
@@ -638,22 +638,15 @@ theorem lkSfV2Tc4LeX64_enter_and_liveKissat_accelDispatch_semAt
     (he : LiveExprIn H1 e eE) (hRe : HeapReach H1 (rcSupp R_keep) e)
     (hNoLit : tcNoLitProjMData eE = true) :
     let ro := lkSfV2KissatX64Img.roStateAtWith baseAddr (fun _ => none)
-    ∃ (henvNe : envRaw ≠ 0#64) (tcCap : Nat) (le0 err0 : BitVec 32)
-      (ed : LkDecodeEnvData) (hBag0 : Bag) (mEnv0 mSlack0 : Mem 64)
-      (rawBase : AllocMap) (pfxNm0 : LkName) (ngIdx0 : Nat) (H_sub : LkHeapMap),
-      semChunksTablesAt 7864320 (lkSfTcEngineSccMod.externs.map Extern.sig) (tc4Γ1b ro)
-        (4194304 + 5 * 1024) lkSfV2TcX64SccCert.chunks
-        "lk_tc_accel_dispatch" [i64, i64] [i64] (tc, e, ()) m1
-        (fun (r, ()) m2 => r = 0#64 ∧
-          v2TcSemInv ro
-            (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0 htc8 hrtNe henvNe
-              hNonInd)
-            rawBase
-            (v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-              tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0)
-            bud env lps v pfxNm0 ngIdx0 (fun _ => none) (lkHeapMaskTwoZone H_sub)
-            (fun q => R_keep q - (ed.bag q + hBag0 q)) AllocMap.empty emp .empty 128 m2)
-        (fun _ _ _ _ => False) := by
+    semChunksTablesAt 7864320 (lkSfTcEngineSccMod.externs.map Extern.sig) (tc4Γ1b ro)
+      (4194304 + 5 * 1024) lkSfV2TcX64SccCert.chunks
+      "lk_tc_accel_dispatch" [i64, i64] [i64] (tc, e, ()) m1
+      (fun (r, ()) m2 => r = 0#64 ∧
+        ∃ H_real',
+          LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H_real' ∧
+          v2ModeVTcInvHLe ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
+            bud env (fun _ _ _ _ _ _ => False) lkenv lps v false R_keep F_out0 H_real' 0#64 m2)
+      (fun _ _ _ _ => False) := by
   let ro := lkSfV2KissatX64Img.roStateAtWith baseAddr (fun _ => none)
   have ⟨hAddrs, _, _⟩ := ro_v2_codeAddrs_and_rodata_of_built lkSfV2KissatX64Img_built
     baseAddr halign hfit
@@ -674,7 +667,7 @@ theorem lkSfV2Tc4LeX64_enter_and_liveKissat_accelDispatch_semAt
     linkedCertSccTables_sem_postMono lkSfV2TcX64PlainSccCert
       (foldFnEnv_postMono ro sfBotCodeSpec lkSfAccHookMod.fns (tc4_sfCanonΓL1_postMono ro))
   have hSemAtPM := tc4_x64_semAt_pres_and_mono ro (4194304 + 5 * 1024)
-  exact v2Tc4Le_enter_and_liveKissat_accelDispatch_semAt lkSfV2TcX64BudgetApi
+  exact v2Tc4Le_liveKissat_accelDispatch_semAt_roundtrip lkSfV2TcX64BudgetApi
     lkSfV2TcX64PlainBudgetApi ro
     (tc4_nativeBins_mono ro) (tc4_Ψ1b_mono ro) (fun _ _ _ _ _ _ _ h => h)
     (fun x m0 Q1 Q2 _ _ h hi => hPlainPm _ _ _ x m0 Q1 Q2 _ hi h)
@@ -744,11 +737,11 @@ theorem lkSfV2Tc4DischargedX64_zero_hyp_witness :
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
   [ ``lkSfV2Tc4LeX64_sfV2AdTcEnv_has_4adapters
-  , ``lkSfV2Tc4LeX64_enter_and_liveKissat_accelDispatch_semAt
+  , ``lkSfV2Tc4LeX64_liveKissat_accelDispatch_semAt_roundtrip
   , ``lkSfV2Tc4DischargedX64_zero_hyp_witness ]
 
 #assert_std3 lkSfV2Tc4LeX64_sfV2AdTcEnv_has_4adapters
-#assert_std3 lkSfV2Tc4LeX64_enter_and_liveKissat_accelDispatch_semAt
+#assert_std3 lkSfV2Tc4LeX64_liveKissat_accelDispatch_semAt_roundtrip
 #assert_std3 lkSfV2Tc4DischargedX64_zero_hyp_witness
 
 end LeanQbeTest.T.Lk4fSfV2Tc4DischargedX64Test

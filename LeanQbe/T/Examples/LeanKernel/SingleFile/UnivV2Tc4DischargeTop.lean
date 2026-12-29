@@ -41,16 +41,19 @@ meta import LeanQbe.T.Native.Std3Guard
    eliminates MR 205's obstructed `sfTcCompiledExtEnv` completely, proving that
    `sfV2AdTcEnv ro Ψ_tc semL2 Γ1b` has all `4` V2 TC adapters (`lk_sf_v2_ad_{check,ensure_sort,
    is_prop,is_def_eq}`) invoking real `Γ2` directly!
-2. **Closed `v2ModeVTcInvHLe` Entry, `v2ModeVTcInvHLe.to_invH`, & ALL `4` Fused 0-Obstruction
-   Mode-V Adapter Bridges (`v2Tc4Le_ad{Check,EnsureSort,IsProp,IsDefEq}_cic_sound`):**
+2. **Closed `v2ModeVTcInvHLe` Entry (`v2Tc4Le_allocTc_enterInvLe`), `v2ModeVTcInvHLe.to_invH`,
+   & ALL `4` Fused 0-Obstruction Mode-V Adapter Bridges
+   (`v2Tc4Le_ad{Check,EnsureSort,IsProp,IsDefEq}_cic_sound`):**
    directly parameterized by genuinely inhabitable `v2ModeVTc4EntrySoundLe ro Γ2` (carrying
    `V2NonIndGEnvState boundedHierarchy8 bud env`, `SfBudDownClosed bud`, `v2ExtFramedSplit`,
    and `lkenv.quotInit = false`)!
 3. **100% Zero-Hypothesis End-to-End Live Kissat Mode-V `lk_tc_accel_dispatch` Round-Trip in
-   `semAt Γ1b` (`v2Tc4Le_liveKissat_accelDispatch_semAt_roundtrip`):**
+   `semAt Γ1b` (`v2Tc4Le_liveKissat_accelDispatch_semAt_ok`,
+   `v2Tc4Le_liveKissat_accelDispatch_semAt_roundtrip`):**
    sandwiches `v2TcSemInv_enter` → real compiled `lk_tc_accel_dispatch` (calling real compiled
    `lk_sf_v2_accel_cb` on live `hooks = blk + 400#64 ≠ 0#64` inside `semAt Γ1b`) →
-   `v2TcSemInv_exit`, preserving `v2ModeVTcInvHLe` with `H' = H` and ZERO hypotheses!
+   `v2TcSemInv_exit`, returning `0#64`, `LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H_real'`,
+   and `v2ModeVTcInvHLe ... false ... H_real' 0#64 m2` with ZERO hypotheses!
 4. **Constructive Arch-Free `0`-Hyp Non-Vacuity & Obstruction Witness
    (`v2Tc4Discharge_part1_zero_hyp_witness`):**
    unconditionally inhabits `V2NonIndGEnvState boundedHierarchy8` + `SfBudDownClosed` on
@@ -88,7 +91,6 @@ open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_malloc_buf)
 open UnivTcCicEnvWpBase (SfFVarStore)
 open UnivTcDefEqDeltaWpBase (LiveFootprint)
 open UnivTcWhnfDeepWpBase (rcSupp)
-open UnivMpzBoundLeReach (lkHeapMaskTwoZone)
 open UnivTcFullCicBase UnivTcFullCicCastEnv UnivTcFullCicSound
 open UnivTcBudgetStepSoundScc (sfBudSccCovers_b sfCheckDisj5)
 open UnivTcCacheExitBase (lkTcStateClearCachesExt2Spec lkTcStateClearCachesExt2Spec_mono
@@ -534,14 +536,14 @@ theorem v2Tc4Le_sfV2AdTcEnv_roDisj_has_4adapters
       c0MheapFreeSpec_mono_d2 (hM "lk_tc_is_def_eq" t3 [i32])
       hClrRo hMalRo hInitRo hLife.2.2.1 hLife.2.2.2.2 hLife.2.1 (fun _ _ _ _ h => h)⟩
 
-/-- Zero-overhead projection `v2ModeVTcInvHLe → v2ModeVTcInvH` (allowing verbatim reuse of
-`tc_freeTc_step_pres`!). -/
+/-- Zero-overhead projection `v2ModeVTcInvHLe → ∃ hBag0, v2ModeVTcInvH ... (bagAdd hBag0 R_keep)`
+(allowing verbatim reuse of `tc_freeTc_step_pres`!). -/
 theorem v2ModeVTcInvHLe.to_invH {ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
     bud env oc lkenv lps v cleanEntry R_keep F_out0 H r_out m}
     (h : v2ModeVTcInvHLe ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
       bud env oc lkenv lps v cleanEntry R_keep F_out0 H r_out m) :
-    v2ModeVTcInvH ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-      bud env oc lkenv lps v cleanEntry R_keep F_out0 H r_out m := by
+    ∃ hBag0, v2ModeVTcInvH ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
+      bud env oc lkenv lps v cleanEntry (bagAdd hBag0 R_keep) F_out0 H r_out m := by
   rcases h with ⟨fl, d1, d2, dn, te, pad, le0, err0, tcCap, ext0, td, ed, hBag0, mH0,
     h120, hfit, hext, hfl, hCl, hTe0, hTcAl, hVer, hCVal, hEnvAl, hRef, hQi, hTl, hSnd, hCmp,
     hMv, hMvC, hBagSub, hDisj, hV2, hSplit, hm⟩
@@ -554,9 +556,9 @@ theorem v2ModeVTcInvHLe.to_invH {ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES p
        cell64 (opsRaw + 40#64) ctxRaw ⋆ cell (t := i32) (opsRaw + 52#64) 0#32 ⋆ F_out0)) := by
     have h0 := v2ExtFramed_of_split (H := H) (rt := rt) (pool := 0#64) hSplit
     intro q c hq mx hmx; exact h0 q c hq mx (by fperm hmx)
-  exact ⟨fl, d1, d2, dn, te, pad, le0, err0, tcCap, ext0, td, ed, hBag0, mH0,
+  exact ⟨hBag0, fl, d1, d2, dn, te, pad, le0, err0, tcCap, ext0, td, ed, hBag0, mH0,
     h120, hfit, hext, hfl, hCl, hTe0, hTcAl, hVer, hCVal, hEnvAl, hRef, hQi, hTl, hSnd, hCmp,
-    hMv, hMvC, fun q hq => by have := hBagSub q; omega, hDisj, hV2, hFr, hm⟩
+    hMv, hMvC, fun q hq => by dsimp only [bagAdd]; have := hBagSub q; omega, hDisj, hV2, hFr, hm⟩
 
 /-- Closed `lk_sf_v2_alloc_tc` entry step producing `v2ModeVTcInvHLe ... true` directly from
 `v2AdAlignRunMem` (preserving `v2TcCacheBufs td1 = v2TcCacheBufs td`, hence `v2ExtFramedSplit`!). -/
@@ -595,10 +597,10 @@ theorem v2Tc4Le_allocTc_enterInvLe {ro : RoState}
     (hFail : ∀ m2, Q_fail m2)
     (hOk : ∀ (tc : BitVec 64) (H1 : LkHeapMap) (m1 : Mem 64),
       tc ≠ 0#64 → tc + 8#64 ≠ 0#64 → opsRaw + 48#64 ≠ 0#64 →
-      LkHeapLeOn (HeapReach H (rcSupp (bagAdd ex (bagAdd ed.bag (bagAdd hBag rest))))) H H1 →
-      LiveFootprint H1 (HeapReach H1 (rcSupp (bagAdd ex (bagAdd ed.bag (bagAdd hBag rest))))) →
+      LkHeapLeOn (HeapReach H (rcSupp (bagAdd ex (bagAdd ed.bag rest)))) H H1 →
+      LiveFootprint H1 (HeapReach H1 (rcSupp (bagAdd ex (bagAdd ed.bag rest)))) →
       v2ModeVTcInvHLe ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc bud env oc
-        lkenv lps v true (bagAdd ex (bagAdd ed.bag (bagAdd hBag rest))) F_out H1 0#64 m1 →
+        lkenv lps v true (bagAdd ex (bagAdd ed.bag rest)) F_out H1 0#64 m1 →
       Q_ok tc m1) :
     lkSfV2AllocTcSpec
       (lkSfSyncCtxEnvSpec (lkSfV2RoDisjSpec ro.mem lkTcStateClearCachesExt2Spec))
@@ -696,7 +698,7 @@ theorem v2Tc4Le_allocTc_enterInvLe {ro : RoState}
         hRef', hQi', hTl', hSnd', hCmp', hMv', hMvC', _, hDisj', hV2', _, hm'⟩
       -- Note: `v2ModeV_enterInv` preserves `ext0' = ext`, `td' = td1`, `ed' = ed`, `hBag0' = hBag`!
       have hInvLe : v2ModeVTcInvHLe ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI
-          tcRaw bud env oc lkenv lps v true R_keep F_out H1 0#64 m3 := by
+          tcRaw bud env oc lkenv lps v true (bagAdd ex (bagAdd ed.bag rest)) F_out H1 0#64 m3 := by
         have hleEd : LkHeapLeOn (HeapReach H (rcSupp ed.bag)) H H1 :=
           hle1.anti fun _ => heapReach_mono_roots fun q hq => by
             dsimp only [rcSupp, R_keep, bagAdd] at hq ⊢; omega
@@ -754,16 +756,22 @@ theorem v2Tc4Le_allocTc_enterInvLe {ro : RoState}
           (fun _ => ⟨rfl, rfl, rfl⟩), hTc1, hVer1, hVal1, hEnvAl1, hRef1, hQi1, hTl1, hSnd1,
           hCmp1, ⟨pCb0, pExec0, nbTbl0, pins0, np0, rsl0, ev0, csH0, blkCap0, pinCap0, pes0, mvM0,
             ext_out0, mOut0, mTbl0, hKiss, hCbA, hExA, hTblA, hTblM, hRoT, hBlk1⟩,
-          hMvC1, (fun q => by dsimp only [R_keep, bagAdd]; omega), hd3,
+          hMvC1, (fun q => by dsimp only [bagAdd]; omega), hd3,
           v2HeapInv_weaken (fun q => by
-              simp only [bagAdd, UnivV2SimpleIndSafeState.v2BagOfTcTmp,
+              simp only [R_keep, bagAdd, UnivV2SimpleIndSafeState.v2BagOfTcTmp,
                 UnivV2SimpleIndSafeState.v2BagOfOptPtr, bagSingle, bagEmpty,
                 UnivTcWhnfDeepWpBase.rcAdd1, show (1#64 : BitVec 64) ≠ 0#64 by decide, ↓reduceIte]
               omega)
             (UnivV2SimpleIndSafeState.v2HeapInv_add_scalar (s := 1#64) hV21 (Or.inr (by decide))),
           hSplit1, by dsimp only [F_rest] at hm3; rw [hEdEq] at hm3
                       unfold LkDecodeTcStateData.mem; fperm hm3⟩
-      exact hOk tcRaw H1 m3 htc0 htc8 hOps48 hle1 hfp1 hInvLe
+      have hleUser : LkHeapLeOn (HeapReach H (rcSupp (bagAdd ex (bagAdd ed.bag rest)))) H H1 :=
+        hle1.anti fun _ => heapReach_mono_roots fun q hq => by
+          dsimp only [rcSupp, R_keep, bagAdd] at hq ⊢; omega
+      have hfpUser : LiveFootprint H1 (HeapReach H1 (rcSupp (bagAdd ex (bagAdd ed.bag rest)))) :=
+        ⟨heapClosed_reach _ _, fun p hp => hfp1.2 p (heapReach_mono_roots (fun q hq => by
+          dsimp only [rcSupp, R_keep, bagAdd] at hq ⊢; omega) hp)⟩
+      exact hOk tcRaw H1 m3 htc0 htc8 hOps48 hleUser hfpUser hInvLe
   obtain ⟨Rv, hRv⟩ := sep_ex_l.mp (sep_mono (P := F_rest)
     (P' := fun mx => ∃ Rv, (cell64 (envRaw + 40#64) ed.ver ⋆ Rv) mx) (fun mx hF => by
     obtain ⟨mE, mR, huE, hdE, hmE, _⟩ := sep_iff.mp (by dsimp only [F_rest] at hF; fperm hF :
@@ -941,7 +949,7 @@ theorem v2Tc4Le_adCheck_cic_sound
       (ctxRaw, envRaw, 1#32, e, lp, opsRaw + 48#64, ()) m Q (fun _ _ _ _ => False) := by
   let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
   have hAd4 := v2Tc4Le_sfV2AdTcEnv_roDisj_has_4adapters api ro Ψ_tc Ψ1b hPresL2 hMonoL2 h2step
-  let R_keep := bagAdd ex (bagAdd ed.bag (bagAdd hBag rest))
+  let R_keep := bagAdd ex (bagAdd ed.bag rest)
   have hReK : HeapReach H (rcSupp R_keep) e :=
     heapReach_mono_roots (fun q hq => by dsimp only [rcSupp, R_keep, bagAdd]; omega) hRe
   have hRlpK : HeapReach H (rcSupp R_keep) lp :=
@@ -984,7 +992,8 @@ theorem v2Tc4Le_adCheck_cic_sound
       (tc_okVal3_getD (hOk3 us hok))).1 hInv1 hfp1 hRe1 he1 hRlp1 hlp1 hNd heB8 hLcE
       (hLvlB us hus hok).2
     refine hMonoL2 "lk_tc_check" t3 t1 _ _ _ _ _ hChk fun ⟨r, ⟨⟩⟩ m2 ⟨H', _, hInv2, hPostR⟩ => ?_
-    exact tc_freeTc_step_pres htc0 hOps48 (v2ModeVTcInvHLe.to_invH hInv2)
+    obtain ⟨_, hInv2'⟩ := v2ModeVTcInvHLe.to_invH hInv2
+    exact tc_freeTc_step_pres htc0 hOps48 hInv2'
       (fun te0 => let e0 := lkSfTcErrToAdErr te0; if r = 0#64 ∧ e0 = 0#32 then 13#32 else e0)
       fun H_end ext_end td_end ed_end m4 hInvEnd hLiveEnd hTcEnd hVerEnd hValEnd hmTdEnd hmVerEnd
         hMvEnd hr0 =>
@@ -1173,7 +1182,7 @@ theorem v2Tc4Le_adEnsureSort_cic_sound
       (ctxRaw, envRaw, 1#32, sortEPtr, tyPtr, opsRaw + 48#64, ()) m Q (fun _ _ _ _ => False) := by
   let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
   have hAd4 := v2Tc4Le_sfV2AdTcEnv_roDisj_has_4adapters api ro Ψ_tc Ψ1b hPresL2 hMonoL2 h2step
-  let R_keep := bagAdd ex (bagAdd ed.bag (bagAdd hBag rest))
+  let R_keep := bagAdd ex (bagAdd ed.bag rest)
   have hRsK : HeapReach H (rcSupp R_keep) sortEPtr :=
     heapReach_mono_roots (fun q hq => by dsimp only [rcSupp, R_keep, bagAdd]; omega) hRs
   let Q_val : (us : List Nat) → Post [i64] := fun us (raw, ()) m4 => raw ≠ 0#64 →
@@ -1217,7 +1226,8 @@ theorem v2Tc4Le_adEnsureSort_cic_sound
       hxS hSw
     refine hMonoL2 "lk_tc_ensure_sort" t3 t1 _ _ _ _ _ hES
       fun ⟨r, ⟨⟩⟩ m2 ⟨H', _, hInv2, hPostR⟩ => ?_
-    exact tc_freeTc_step_pres htc0 hOps48 (v2ModeVTcInvHLe.to_invH hInv2)
+    obtain ⟨_, hInv2'⟩ := v2ModeVTcInvHLe.to_invH hInv2
+    exact tc_freeTc_step_pres htc0 hOps48 hInv2'
       (fun te0 => let e0 := lkSfTcErrToAdErr te0; if r = 0#64 ∧ e0 = 0#32 then 7#32 else e0)
       fun H_end ext_end td_end ed_end m4 hInvEnd hLiveEnd hTcEnd hVerEnd hValEnd hmTdEnd hmVerEnd
         hMvEnd hr0 =>
@@ -1383,7 +1393,7 @@ theorem v2Tc4Le_adIsProp_cic_sound
       (ctxRaw, envRaw, 1#32, tyPtr, opsRaw + 48#64, ()) m Q (fun _ _ _ _ => False) := by
   let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
   have hAd4 := v2Tc4Le_sfV2AdTcEnv_roDisj_has_4adapters api ro Ψ_tc Ψ1b hPresL2 hMonoL2 h2step
-  let R_keep := bagAdd ex (bagAdd ed.bag (bagAdd hBag rest))
+  let R_keep := bagAdd ex (bagAdd ed.bag rest)
   have hRtyK : HeapReach H (rcSupp R_keep) tyPtr :=
     heapReach_mono_roots (fun q hq => by dsimp only [rcSupp, R_keep, bagAdd]; omega) hRty
   let Q_val : (us : List Nat) → Post [i32] := fun us (r, ()) m4 => r ≠ 0#32 →
@@ -1419,15 +1429,16 @@ theorem v2Tc4Le_adIsProp_cic_sound
       htrTy htyU
     refine hMonoL2 "lk_tc_is_prop" t2 [i32] _ _ _ _ _ hIp
       fun ⟨res, ⟨⟩⟩ m2 ⟨H', _, hInv2, hPostR⟩ => ?_
+    obtain ⟨_, hInv2'⟩ := v2ModeVTcInvHLe.to_invH hInv2
     by_cases h2 : res = 2#32
     · rw [ite_eq_left h2]
-      exact tc_freeTc_step_pres htc0 hOps48 (v2ModeVTcInvHLe.to_invH hInv2)
+      exact tc_freeTc_step_pres htc0 hOps48 hInv2'
         (fun te0 => let e0 := lkSfTcErrToAdErr te0; if e0 = 0#32 then 13#32 else e0)
         fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => absurd rfl h
     · rw [ite_eq_right h2]
       obtain ⟨_, _, _, hW1⟩ := tc_freeTc_step_pres
         (Q := fun m4 => Q_val us (if res = 1#32 then 1#32 else 0#32, ()) m4)
-        htc0 hOps48 (v2ModeVTcInvHLe.to_invH hInv2) (fun _ => 0#32)
+        htc0 hOps48 hInv2' (fun _ => 0#32)
         fun H_end ext_end td_end ed_end m4 hInvEnd _ hTcEnd hVerEnd hValEnd hmTdEnd hmVerEnd
           hMvEnd hne => by
           by_cases h1 : res = 1#32
@@ -1591,7 +1602,7 @@ theorem v2Tc4Le_adIsDefEq_cic_sound
       (ctxRaw, envRaw, 1#32, tPtr, sPtr, opsRaw + 48#64, ()) m Q (fun _ _ _ _ => False) := by
   let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
   have hAd4 := v2Tc4Le_sfV2AdTcEnv_roDisj_has_4adapters api ro Ψ_tc Ψ1b hPresL2 hMonoL2 h2step
-  let R_keep := bagAdd ex (bagAdd ed.bag (bagAdd hBag rest))
+  let R_keep := bagAdd ex (bagAdd ed.bag rest)
   have hRtK : HeapReach H (rcSupp R_keep) tPtr :=
     heapReach_mono_roots (fun q hq => by dsimp only [rcSupp, R_keep, bagAdd]; omega) hRt
   have hRsK : HeapReach H (rcSupp R_keep) sPtr :=
@@ -1634,15 +1645,16 @@ theorem v2Tc4Le_adIsDefEq_cic_sound
       hNd hcohT hcohS htrT htrS hBw htW hsU
     refine hMonoL2 "lk_tc_is_def_eq" t3 [i32] _ _ _ _ _ hDeq
       fun ⟨res, ⟨⟩⟩ m2 ⟨H', _, hInv2, hPostR⟩ => ?_
+    obtain ⟨_, hInv2'⟩ := v2ModeVTcInvHLe.to_invH hInv2
     by_cases h2 : res = 2#32
     · rw [ite_eq_left h2]
-      exact tc_freeTc_step_pres htc0 hOps48 (v2ModeVTcInvHLe.to_invH hInv2)
+      exact tc_freeTc_step_pres htc0 hOps48 hInv2'
         (fun te0 => let e0 := lkSfTcErrToAdErr te0; if e0 = 0#32 then 13#32 else e0)
         fun _ _ _ _ _ _ _ _ _ _ _ _ _ h => absurd rfl h
     · rw [ite_eq_right h2]
       obtain ⟨_, _, _, hW1⟩ := tc_freeTc_step_pres
         (Q := fun m4 => Q_val us (if res = 1#32 then 1#32 else 0#32, ()) m4)
-        htc0 hOps48 (v2ModeVTcInvHLe.to_invH hInv2) (fun _ => 0#32)
+        htc0 hOps48 hInv2' (fun _ => 0#32)
         fun H_end ext_end td_end ed_end m4 hInvEnd _ hTcEnd hVerEnd hValEnd hmTdEnd hmVerEnd
           hMvEnd hne => by
           by_cases h1 : res = 1#32
@@ -1692,7 +1704,8 @@ theorem v2Tc4Le_adIsDefEq_cic_sound
 lifts `v2Tc4_accelDispatch_live_miss_ok` directly into `semAt Γ1b k` (calling REAL compiled
 `lk_sf_v2_accel_cb` on live `hooks = blk + 400#64 ≠ 0#64` via
 `sfMpzBoundLe_lift_clean_externs_Γ1b`),
-returning `0#64` with **`H' = H`** and preserving **`v2TcSemInv`** identically! -/
+returning `0#64` with **`H' = H`** and preserving **`v2TcSemInv`** and
+`dyn.{head,numIdx,er,lpP,recD,maxRecD,fl,pad}`! -/
 theorem v2Tc4Le_liveKissat_accelDispatch_semAt_ok
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
@@ -1736,8 +1749,9 @@ theorem v2Tc4Le_liveKissat_accelDispatch_semAt_ok
     {rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc e : BitVec 64}
     {tcCap : Nat} {le0 err0 : BitVec 32}
     {bud : VBudget} {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat}
-    {ed : LkDecodeEnvData} {hBag0 : Bag} {mEnv0 mSlack0 : Mem 64}
+    {ed : LkDecodeEnvData} {hBag0 R_keep : Bag} {mEnv0 mSlack0 : Mem 64}
     {rawBase : AllocMap} {pfxNm0 : LkName} {ngIdx0 : Nat} {fvSt : SfFVarStore}
+    {dyn : UnivTcCicEnvWpInv.SfTcDyn}
     {F_out0 : Mem 64 → Prop} {H1 H : LkHeapMap} {R : Bag} {A : AllocMap}
     {F : Mem 64 → Prop} {Δ : VLCtx} {kf : Nat} {eE : LkExpr} {m : Mem 64} {Q : Post [i64]}
     (htc8 : tc + 8#64 ≠ 0#64) (hrtNe : rt ≠ 0#64) (henvNe : envRaw ≠ 0#64)
@@ -1750,24 +1764,27 @@ theorem v2Tc4Le_liveKissat_accelDispatch_semAt_ok
        Ψ pCb0 [i64, i64, i64, i64] [i64] xs m0 Q0 X0))
     (hInv :
       v2TcSemInv ro
-        (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0 htc8 hrtNe henvNe hNonInd)
+        (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv R_keep H1 mEnv0 htc8 hrtNe henvNe hNonInd)
         rawBase
         (v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-          tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0)
-        bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ kf m)
+          tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack0 F_out0)
+        bud env lps v pfxNm0 ngIdx0 fvSt dyn H R A F Δ kf m)
     (he : LiveExprIn H e eE) (hNoLit : tcNoLitProjMData eE = true)
-    (hQ : ∀ m',
+    (hQ : ∀ m' dyn',
+      dyn'.head = dyn.head → dyn'.numIdx = dyn.numIdx → dyn'.er = dyn.er →
+      dyn'.lpP = dyn.lpP → dyn'.recD = dyn.recD → dyn'.maxRecD = dyn.maxRecD →
+      dyn'.fl = dyn.fl → dyn'.pad = dyn.pad →
       v2TcSemInv ro
-        (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0 htc8 hrtNe henvNe hNonInd)
+        (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv R_keep H1 mEnv0 htc8 hrtNe henvNe hNonInd)
         rawBase
         (v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-          tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0)
-        bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ kf m' →
+          tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack0 F_out0)
+        bud env lps v pfxNm0 ngIdx0 fvSt dyn' H R A F Δ kf m' →
       Q (0#64, ()) m') :
     semAt (foldFnEnv ro Ψ1b (sfCanonΓL1 lkSfRtLiveMod ro) lkSfAccHookMod.fns) k
       "lk_tc_accel_dispatch" [i64, i64] [i64] (tc, e, ()) m Q (fun _ _ _ _ => False) := by
   have hDisj1 : m.inter ro.mem = ∅ := by
-    rcases hInv with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hDisj, _⟩; exact hDisj
+    rcases hInv with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hDisj, _⟩; exact hDisj
   have hAccEx : Extern.mk "lk_tc_accel_dispatch" [i64, i64] [i64] ∈ lkTcFullRecMod.externs := by
     have hchk : (lkTcFullRecExterns.any fun ex =>
         ex.name == "lk_tc_accel_dispatch" && Ty.listBeq ex.as [i64, i64] &&
@@ -1779,23 +1796,30 @@ theorem v2Tc4Le_liveKissat_accelDispatch_semAt_ok
     hMonoPlain hPresΨ htc8 hrtNe henvNe hHkNe hNonInd hCb hInv he hNoLit
     (Q := fun (r, ()) m2 => r = 0#64 ∧
       (m2.inter ro.mem = ∅ →
-        v2TcSemInv ro (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0 htc8 hrtNe
-            henvNe hNonInd) rawBase
-          (v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-            tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0)
-          bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ kf m2))
+        ∃ dyn', dyn'.head = dyn.head ∧ dyn'.numIdx = dyn.numIdx ∧ dyn'.er = dyn.er ∧
+          dyn'.lpP = dyn.lpP ∧ dyn'.recD = dyn.recD ∧ dyn'.maxRecD = dyn.maxRecD ∧
+          dyn'.fl = dyn.fl ∧ dyn'.pad = dyn.pad ∧
+          v2TcSemInv ro (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv R_keep H1 mEnv0 htc8 hrtNe
+              henvNe hNonInd) rawBase
+            (v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
+              tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack0 F_out0)
+            bud env lps v pfxNm0 ngIdx0 fvSt dyn' H R A F Δ kf m2))
     fun m2 hm2 => ⟨rfl, hm2⟩
   have hLift := sfMpzBoundLe_lift_clean_externs_Γ1b api ro hΨM_tc hΨLe hk3 hkb
     ⟨"lk_tc_accel_dispatch", [i64, i64], [i64]⟩ hAccEx (by decide) (by decide)
     (tc, e, ()) m _ (fun _ _ _ _ => False) (fun _ _ _ _ => False) hDisp
   refine hMonoSemAt _ _ _ _ _ _ _ _ (hPresSemAt _ _ _ _ _ _ _ hDisj1 hLift)
-    fun ⟨r, ⟨⟩⟩ m2 ⟨hDisj2, hr0, hSem2⟩ => by subst hr0; exact hQ m2 (hSem2 hDisj2)
+    fun ⟨r, ⟨⟩⟩ m2 ⟨hDisj2, hr0, hSem2⟩ => by
+      subst hr0
+      obtain ⟨dyn', h1, h2, h3, h4, h5, h6, h7, h8, hInv2⟩ := hSem2 hDisj2
+      exact hQ m2 dyn' h1 h2 h3 h4 h5 h6 h7 h8 hInv2
 
-/-- **100% Closed `v2ModeVTcInvHLe` → `v2TcSemInv` → `semAt Γ1b` Live Kissat `lk_tc_accel_dispatch`
-Composition (`0` Hypotheses!):** enters `v2TcSemInv` directly from `v2ModeVTcInvHLe ... true` via
-`v2TcSemInv_enter` and executes real compiled `lk_tc_accel_dispatch` in `semAt Γ1b k` on live
-`hooks = blk + 400#64 ≠ 0#64`, returning `0#64` and preserving `v2TcSemInv` identically! -/
-theorem v2Tc4Le_enter_and_liveKissat_accelDispatch_semAt
+/-- **100% Closed End-to-End Live Kissat Mode-V `lk_tc_accel_dispatch` Round-Trip in `semAt Γ1b`
+(`0` Hypotheses!):** sandwiches `v2TcSemInv_enter` → real compiled `lk_tc_accel_dispatch` in
+`semAt Γ1b k` (calling REAL compiled `lk_sf_v2_accel_cb` on live `hooks = blk + 400#64 ≠ 0#64`!)
+→ `v2TcSemInv_exit`, returning `0#64`, `LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H_real'`,
+and `v2ModeVTcInvHLe ... false ... H_real' 0#64 m2`! -/
+theorem v2Tc4Le_liveKissat_accelDispatch_semAt_roundtrip
     {semL2 : Env → Env} {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
     (api : SfL2BudgetApi semL2 lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
       stepCost minFloor maxB semAt)
@@ -1850,28 +1874,27 @@ theorem v2Tc4Le_enter_and_liveKissat_accelDispatch_semAt
       bud env (fun _ _ _ _ _ _ => False) lkenv lps v true R_keep F_out0 H1 0#64 m1)
     (he : LiveExprIn H1 e eE) (hRe : HeapReach H1 (rcSupp R_keep) e)
     (hNoLit : tcNoLitProjMData eE = true) :
-    ∃ (henvNe : envRaw ≠ 0#64) (tcCap : Nat) (le0 err0 : BitVec 32)
-      (ed : LkDecodeEnvData) (hBag0 : Bag) (mEnv0 mSlack0 : Mem 64)
-      (rawBase : AllocMap) (pfxNm0 : LkName) (ngIdx0 : Nat) (H_sub : LkHeapMap),
-      semAt (foldFnEnv ro Ψ1b (sfCanonΓL1 lkSfRtLiveMod ro) lkSfAccHookMod.fns) k
-        "lk_tc_accel_dispatch" [i64, i64] [i64] (tc, e, ()) m1
-        (fun (r, ()) m2 => r = 0#64 ∧
-          v2TcSemInv ro
-            (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0 htc8 hrtNe henvNe
-              hNonInd)
-            rawBase
-            (v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-              tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0)
-            bud env lps v pfxNm0 ngIdx0 (fun _ => none) (lkHeapMaskTwoZone H_sub)
-            (fun q => R_keep q - (ed.bag q + hBag0 q)) AllocMap.empty emp .empty 128 m2)
-        (fun _ _ _ _ => False) := by
-  obtain ⟨henvNe, tcCap, le0, err0, ed, hBag0, mEnv0, mSlack0, rawBase, pfxNm0, ngIdx0, H_sub,
-    _, _, _, _, _, _, _, _, _, _, _, hExprSub, _, _, _, hSem1⟩ :=
+    semAt (foldFnEnv ro Ψ1b (sfCanonΓL1 lkSfRtLiveMod ro) lkSfAccHookMod.fns) k
+      "lk_tc_accel_dispatch" [i64, i64] [i64] (tc, e, ()) m1
+      (fun (r, ()) m2 => r = 0#64 ∧
+        ∃ H_real',
+          LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H_real' ∧
+          v2ModeVTcInvHLe ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
+            bud env (fun _ _ _ _ _ _ => False) lkenv lps v false R_keep F_out0 H_real' 0#64 m2)
+      (fun _ _ _ _ => False) := by
+  obtain ⟨henvNe, tcCap, le0, err0, ed, hBag0, mEnv0, mSlack0, rawBase, pfxNm0, ngIdx0,
+    dyn0, H_sub, hstNe, h120, hfitTc, hRawTc, hRawRest, hBagSub, hEnvAl, hRef, hQi, hTl, hSnd, hCmp,
+    hExprSub, _, hNum0, hEr0, hLp0, hRd0, hMrd0, hdES, hmEF, hSem1⟩ :=
     v2TcSemInv_enter hrtNe htc8 hNonInd hInv
-  exact ⟨henvNe, tcCap, le0, err0, ed, hBag0, mEnv0, mSlack0, rawBase, pfxNm0, ngIdx0, H_sub,
-    v2Tc4Le_liveKissat_accelDispatch_semAt_ok api apiP ro hΨM hΨM_tc hΨLe hCkM hDqM h2stepP hk3
-      hkb hPresPlain hMonoPlain hPresΨ hPresSemAt hMonoSemAt htc8 hrtNe henvNe hHkNe hNonInd hCb
-      hSem1 (hExprSub e eE he hRe) hNoLit fun m2 hSem2 => ⟨rfl, hSem2⟩⟩
+  refine v2Tc4Le_liveKissat_accelDispatch_semAt_ok api apiP ro hΨM hΨM_tc hΨLe hCkM hDqM h2stepP
+    hk3 hkb hPresPlain hMonoPlain hPresΨ hPresSemAt hMonoSemAt htc8 hrtNe henvNe hHkNe hNonInd hCb
+    hSem1 (hExprSub e eE he hRe) hNoLit fun m2 dyn' _ hNum' hEr' hLp' hRd' hMrd' _ _ hSem2 => ?_
+  obtain ⟨H_real', hleKeep, _, _, _, hInvOut⟩ :=
+    v2TcSemInv_exit (r_out := 0#64) hrtNe henvNe hstNe htc8 hNonInd h120 hfitTc hRawTc hRawRest
+      hBagSub hEnvAl hRef hQi hTl hSnd hCmp hdES hmEF (Nat.le_refl 128)
+      (hNum'.trans hNum0) (hEr'.trans hEr0) (hLp'.trans hLp0) (hRd'.trans hRd0)
+      (hMrd'.trans hMrd0) (by simpa only [↓reduceIte] using hSem2)
+  exact ⟨rfl, H_real', hleKeep, hInvOut⟩
 
 /-! ## 4. Constructive Arch-Free `0`-Hyp Non-Vacuity & Obstruction Witness -/
 
@@ -1975,7 +1998,7 @@ end
 #assert_std3 v2Tc4Le_adIsProp_cic_sound
 #assert_std3 v2Tc4Le_adIsDefEq_cic_sound
 #assert_std3 v2Tc4Le_liveKissat_accelDispatch_semAt_ok
-#assert_std3 v2Tc4Le_enter_and_liveKissat_accelDispatch_semAt
+#assert_std3 v2Tc4Le_liveKissat_accelDispatch_semAt_roundtrip
 #assert_std3 v2Tc4Discharge_part1_zero_hyp_witness
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Tc4DischargeTop

@@ -34,16 +34,21 @@ meta import LeanQbe.T.Native.Std3Guard
    wraps `v2MvBlkMem` + `v2MvBlkCacheAt` + `SfNativeBinTableMem` + `mRest` (`ctxRaw`, `opsRaw`,
    `F_out0`, `tc` slack, `ed` slack), with `v2TcSemExtInv_framed` and `v2TcSemExtInv_mono`.
 3. **100% Closed Exact-RC + Semantic Enter & Exit Round-Trip (`0` Hypotheses!):**
-   - `v2TcSemInv_enter`: lifts `v2ModeVTcInvHLe ... true ... H1 0#64 m1` into `v2TcSemInv` at
-     `A = AllocMap.empty`, `F = emp`, `Δ = .empty`, `k = 128`.
-   - `v2TcSemInv_exit`: projects ANY post-state `v2TcSemInv ... H' ... AllocMap.empty emp .empty k'`
-     back into `v2ModeVTcInvHLe ... false ... H_real' r_out m2` + `BorrowStepH`.
+   - `v2TcSemInv_enter`: lifts `v2ModeVTcInvHLe ... true ... H1 0#64 m1` into `v2TcSemInv` with
+     `cfg.R_env = R_keep`, `R = bagEmpty`, concrete `dyn0` (`numIdx = 0#64`, `er = 0#32`,
+     `lpP = 0#64`, `recD = 0#64`, `maxRecD = 64#64`), `A = AllocMap.empty`, `F = emp`,
+     `Δ = .empty`, `k = 128`.
+   - `v2TcSemInv_exit`: projects ANY post-state `v2TcSemInv ... dyn' H' ... AllocMap.empty emp
+     .empty k' m2` (with `dyn'.{numIdx,er,lpP,recD,maxRecD}` clean) back into
+     `v2ModeVTcInvHLe ... false ... H_real' r_out m2` + `LkHeapLeOn (HeapReach H1 (rcSupp R_keep))
+     H1 H_real'` + `LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd hBag0 R_keep))) H1 H_real'`.
 4. **100% Closed Live Kissat Mode-V `lk_tc_accel_dispatch` Zero-Mutation Miss
    (`v2Tc4_accelDispatch_live_miss_ok`):**
    executes REAL compiled `lk_tc_accel_dispatch` inside `sfMpzBoundLeCompiledEnv Ψ` (calling REAL
    compiled `lk_sf_v2_accel_cb` on live `hooks = blk + 400#64 ≠ 0#64` via
    `v2Tc4_accelCb_live_miss_ok`!) on `v2TcSemInv` for ANY `tcNoLitProjMData eE = true` expression,
-   returning `0#64` with **`H' = H`** and preserving `v2TcSemInv` identically!
+   returning `0#64` with **`H' = H`** and preserving `v2TcSemInv` and
+   `dyn.{head,numIdx,er,lpP,recD,maxRecD,fl,pad}`!
 -/
 
 set_option autoImplicit false
@@ -271,11 +276,13 @@ theorem v2TcSemCachesValid_transfer {bud : VBudget} {env : Spec.VEnv} {lkenv : L
     (rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc : BitVec 64)
     (tcCap : Nat) (le0 err0 : BitVec 32)
     (bud : VBudget) (env : Spec.VEnv) (lkenv : LkEnv) (lps : List LkName) (v : Nat → Nat)
-    (ed : LkDecodeEnvData) (hBag0 : Bag) (mSlack0 : Mem 64) (F_out0 : Mem 64 → Prop)
+    (ed : LkDecodeEnvData) (hBag0 : Bag) (H1 : LkHeapMap) (mSlack0 : Mem 64)
+    (F_out0 : Mem 64 → Prop)
     (H : LkHeapMap) (R_ext : BitVec 64 → Nat) (A_ext : AllocMap) (mExt : Mem 64) : Prop :=
   let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
   R_ext = hBag0 ∧
   LkExtFramed A_ext (Eq mExt) ∧
+  LkHeapLeOn (HeapReach H1 (rcSupp hBag0)) H1 H ∧
   ∃ (mH0 mRest0 : Mem 64)
     (pCb0 pExec0 nbTbl0 pins0 np0 rsl0 ev0 csH0 : BitVec 64)
     (blkCap0 pinCap0 : Nat) (pes0 : List PinEntryTuple) (mvM0 : UnivModeVBlob)
@@ -305,22 +312,22 @@ theorem v2TcSemCachesValid_transfer {bud : VBudget} {env : Spec.VEnv} {lkenv : L
      cell64 (opsRaw + 40#64) ctxRaw ⋆ cell (t := i32) (opsRaw + 52#64) 0#32 ⋆ F_out0) mRest0
 
 theorem v2TcSemExtInv_framed {ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-    tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0 H R_ext A_ext mExt}
+    tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack0 F_out0 H R_ext A_ext mExt}
     (h : v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-      tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0 H R_ext A_ext mExt) :
+      tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack0 F_out0 H R_ext A_ext mExt) :
     LkExtFramed A_ext (Eq mExt) := h.2.1
 
 /-- Heap monotonicity of `v2TcSemExtInv` under `LkHeapLeOn (HeapReach H0 (rcSupp R0)) H0 H1`
 (assuming `LkHeapWf H1`). -/
 theorem v2TcSemExtInv_mono {ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-    tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0 H0 H1 R_ext A_ext mExt}
+    tcCap le0 err0 bud env lkenv lps v ed hBag0 Hinit mSlack0 F_out0 H0 H1 R_ext A_ext mExt}
     (hwf1 : LkHeapWf H1)
     (hle : LkHeapLeOn (HeapReach H0 (rcSupp R_ext)) H0 H1)
     (h : v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-      tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0 H0 R_ext A_ext mExt) :
+      tcCap le0 err0 bud env lkenv lps v ed hBag0 Hinit mSlack0 F_out0 H0 R_ext A_ext mExt) :
     v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-      tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0 H1 R_ext A_ext mExt := by
-  rcases h with ⟨rfl, hFr, mH0, mRest0, pCb0, pExec0, nbTbl0, pins0, np0, rsl0, ev0, csH0,
+      tcCap le0 err0 bud env lkenv lps v ed hBag0 Hinit mSlack0 F_out0 H1 R_ext A_ext mExt := by
+  rcases h with ⟨rfl, hFr, hLeInit, mH0, mRest0, pCb0, pExec0, nbTbl0, pins0, np0, rsl0, ev0, csH0,
     blkCap0, pinCap0, pes0, mvM0, ext_out0, mOut0, mTbl0, hd1, hd2, hmEq, hAextSp, hKiss, hCb,
     hEx, hTblA, hTblM, hRo, hBlk, hMvC, hmRest0⟩
   have hBlk1 := dl_mvBlkMem_mono hle (fun _ _ _ hx => hx) hBlk
@@ -515,9 +522,9 @@ theorem v2TcSemExtInv_mono {ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pD
         unfold v2ModeVTcCachesValid v2ModeVTcWhnfMapValid at hVal ⊢
         rw [← hc0, ← hc1, ← hc2, ← hc3, ← hc4, ← hs0, ← hs1, ← hIdxEq]; exact hVal
       exact ⟨hVerEq.symm.trans hVeq, mvPfx, hPfx1, tc_cachesValid_mono_on hMvTc.1 hwf1 hleMv hVal0⟩
-  exact ⟨rfl, hFr, mH0, mRest0, pCb0, pExec0, nbTbl0, pins0, np0, rsl0, ev0, csH0,
-    blkCap0, pinCap0, pes0, mvM0, ext_out0, mOut0, mTbl0, hd1, hd2, hmEq, hAextSp, hKiss, hCb,
-    hEx, hTblA, hTblM, hRo, hBlk1, hMvC1, hmRest0⟩
+  exact ⟨rfl, hFr, lkHeapLeOn_reach_trans hLeInit hle, mH0, mRest0, pCb0, pExec0, nbTbl0, pins0,
+    np0, rsl0, ev0, csH0, blkCap0, pinCap0, pes0, mvM0, ext_out0, mOut0, mTbl0, hd1, hd2, hmEq,
+    hAextSp, hKiss, hCb, hEx, hTblA, hTblM, hRo, hBlk1, hMvC1, hmRest0⟩
 
 /-- Exact `SfTcMemSafeCfg` from a concrete `v2ModeVTcInvHLe` call state. -/
 @[expose] def v2Tc4MkCfg (rt envRaw envVer stRaw tc blk : BitVec 64)
@@ -577,8 +584,9 @@ private theorem br_ed_bag_pos {ss : List LkEnvSlot} {s : LkEnvSlot}
       · rw [ite_eq_right hx]; exact ⟨h1, h2⟩
 
 private theorem br_envData_to_cov {H : LkHeapMap} {ext : AllocMap} {envRaw : BitVec 64}
-    {ed : LkDecodeEnvData} {lkenv : LkEnv} {m : Mem 64}
+    {ed : LkDecodeEnvData} {R_env : Bag} {lkenv : LkEnv} {m : Mem 64}
     (hInv : sfSafeEnvInv (H, ext) envRaw ed)
+    (hSub : ∀ q, ed.bag q ≤ R_env q)
     (hQi : ((ed.qi &&& 1#32) != 0#32) = lkenv.quotInit) (hTl : ed.tl.toNat = lkenv.trustLevel)
     (hSnd : ∀ ent ∈ ed.slots, (ent.state &&& 3#64) = 1#64 →
       ∃ nm ci, LiveNameIn H ent.name nm ∧ ent.hash = nm.hash ∧
@@ -587,7 +595,7 @@ private theorem br_envData_to_cov {H : LkHeapMap} {ext : AllocMap} {envRaw : Bit
       ∃ ent ∈ ed.slots, (ent.state &&& 3#64) = 1#64 ∧
         LiveNameIn H ent.name nm ∧ ent.hash = nm.hash ∧ LiveCInfoIn H ent.cinfo ci)
     (hm : ed.mem (H, ext) envRaw m) :
-    (lkEnvLiveMemVerCov H ed.bag envRaw ed.ver lkenv ⋆
+    (lkEnvLiveMemVerCov H R_env envRaw ed.ver lkenv ⋆
       (if ed.es = 0#64 then emp
        else match ed.tokEs with
             | some allocSz => lkDecodeModel.rawSlack ed.es (ed.cap.toNat * 32) allocSz
@@ -622,7 +630,7 @@ private theorem br_envData_to_cov {H : LkHeapMap} {ext : AllocMap} {envRaw : Bit
         cell64 (envRaw + 56#64) ed.upGen ⋆ lkEnvEntriesMem ed.es sls) ⋆
         lkDecodeModel.rawSlack ed.es (ed.cap.toNat * 32) (allocCap (ed.cap.toNat * 32))) m := by
       unfold lkEnvFullMem at hsp; rw [← br_ed_slots_eq_entries]; fperm hsp
-    refine sep_mono (P' := lkEnvLiveMemVerCov H ed.bag envRaw ed.ver lkenv) (fun mE hmE => ?_) hsp'
+    refine sep_mono (P' := lkEnvLiveMemVerCov H R_env envRaw ed.ver lkenv) (fun mE hmE => ?_) hsp'
     refine ⟨⟨hne, ed.es, ed.cap, ed.len, ed.tombs, ed.ver, ed.upGen, ed.qi, ed.tl, sls,
       hQi, hTl, by simp [sls, hsl], fun _ => hes, ?_, ?_,
       by rw [ite_eq_right hcapNe]; exact hmE⟩,
@@ -630,7 +638,8 @@ private theorem br_envData_to_cov {H : LkHeapMap} {ext : AllocMap} {envRaw : Bit
     · intro ent hent hst
       obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hent
       obtain ⟨hnPos, hcPos⟩ := br_ed_bag_pos hs hst
-      exact ⟨TwoZoneReach.root hnPos, TwoZoneReach.root hcPos, hSnd s hs hst⟩
+      exact ⟨TwoZoneReach.root (Nat.lt_of_lt_of_le hnPos (hSub _)),
+        TwoZoneReach.root (Nat.lt_of_lt_of_le hcPos (hSub _)), hSnd s hs hst⟩
     · intro nm ci hf
       obtain ⟨s, hs, hst, hnm, hh, hci⟩ := hCmp nm ci hf
       exact ⟨⟨s.name, s.hash, s.cinfo, s.state⟩, List.mem_map_of_mem hs, hst, hnm, hh, hci⟩
@@ -908,16 +917,15 @@ theorem v2TcSemInv_enter {ro : RoState}
       bud env (fun _ _ _ _ _ _ => False) lkenv lps v true R_keep F_out0 H1 0#64 m1) :
     ∃ (henvNe : envRaw ≠ 0#64) (tcCap : Nat) (le0 err0 : BitVec 32)
       (ed : LkDecodeEnvData) (hBag0 : Bag) (mEnv0 mSlack0 : Mem 64)
-      (rawBase : AllocMap) (pfxNm0 : LkName) (ngIdx0 : Nat) (H_sub : LkHeapMap),
-      let cfg := v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0
+      (rawBase : AllocMap) (pfxNm0 : LkName) (ngIdx0 : Nat) (dyn0 : SfTcDyn) (H_sub : LkHeapMap),
+      let cfg := v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv R_keep H1 mEnv0
         htc8 hrtNe henvNe hNonInd
       let extInv := v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-        tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0
-      let R_init : Bag := fun q => R_keep q - (ed.bag q + hBag0 q)
-      120 ≤ tcCap ∧ tc.toNat + tcCap < 2 ^ 64 ∧ rawBase tc = some tcCap ∧
+        tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack0 F_out0
+      stRaw ≠ 0#64 ∧ 120 ≤ tcCap ∧ tc.toNat + tcCap < 2 ^ 64 ∧ rawBase tc = some tcCap ∧
       (∀ q c, q ≠ tc → rawBase q = some c →
         q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es)) ∧
-      (∀ q, ed.bag q + hBag0 q ≤ R_keep q) ∧
+      (∀ q, ed.bag q ≤ R_keep q) ∧
       v2AlignEnvInv (H1, rawBase) envRaw ed ∧
       LkEnvDataReflectsLkEnv H1 ed lkenv ∧
       ((ed.qi &&& 1#32) != 0#32) = lkenv.quotInit ∧ ed.tl.toNat = lkenv.trustLevel ∧
@@ -931,9 +939,11 @@ theorem v2TcSemInv_enter {ro : RoState}
         LiveExprIn (lkHeapMaskTwoZone H_sub) p e) ∧
       (∀ p lp, LiveLpsIn H1 p lp → HeapReach H1 (rcSupp R_keep) p →
         LiveLpsIn (lkHeapMaskTwoZone H_sub) p lp) ∧
+      dyn0.numIdx = 0#64 ∧ dyn0.er = 0#32 ∧ dyn0.lpP = 0#64 ∧
+      dyn0.recD = 0#64 ∧ dyn0.maxRecD = 64#64 ∧
       mEnv0.inter mSlack0 = ∅ ∧ ed.mem (H1, rawBase) envRaw (mEnv0.union mSlack0) ∧
-      v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 (fun _ => none)
-        (lkHeapMaskTwoZone H_sub) R_init AllocMap.empty emp .empty 128 m1 := by
+      v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 (fun _ => none) dyn0
+        (lkHeapMaskTwoZone H_sub) bagEmpty AllocMap.empty emp .empty 128 m1 := by
   rcases hInv with ⟨fl, d1, d2, dn, te, pad, le0, err0, tcCap, ext0, td, ed, hBag0, mH0,
     h120, hfitTc, hextTc, hflLe, hClean, hTe0, hTcAl, hTdVer, ⟨pfxNm0, hPfx0, hCaches0⟩,
     hEnvAl, hRef, hQi, hTl, hSnd, hCmp,
@@ -943,6 +953,7 @@ theorem v2TcSemInv_enter {ro : RoState}
   obtain ⟨rfl, rfl⟩ := hClean rfl
   obtain ⟨rfl, rfl, rfl⟩ := hTe0 rfl
   have henvNe : envRaw ≠ 0#64 := hEnvAl.1.1
+  have hstNe : stRaw ≠ 0#64 := hTcAl.1.1
   let Rest0 : Mem 64 → Prop :=
     region (tc + 120#64) (tcCap - 120) ⋆
     lkSfCtxMem ctxRaw stRaw (blk + 400#64) 64#64 128#64 le0 0#32 ⋆
@@ -961,7 +972,7 @@ theorem v2TcSemInv_enter {ro : RoState}
   obtain ⟨mEnvFull, m1d, huEF, hdEF, hmEF, hm1d⟩ := sep_iff.mp hm1c
   obtain ⟨mH0', mRest0, huH, hdH, hmH0Eq, hmRest0⟩ := sep_iff.mp hm1d
   subst hmH0Eq
-  have hmEnvSp := br_envData_to_cov hEnvAl.1 hQi hTl hSnd hCmp hmEF
+  have hmEnvSp := br_envData_to_cov hEnvAl.1 hBagSub hQi hTl hSnd hCmp hmEF
   obtain ⟨mEnv0, mSlack, huES, hdES, hmEnv0, hmSlack⟩ := sep_iff.mp hmEnvSp
   obtain ⟨hCsWf, hBufEq, hRcCs, hmTdCs⟩ := sfSafeTcInv_to_sfTcCaches hTcAl.1 hmTd
   let cs := lkDecodeTcToSfCaches td
@@ -1044,32 +1055,23 @@ theorem v2TcSemInv_enter {ro : RoState}
       change UnivSafeSnapTcTotalBase.lkDecodeTcCacheBufs td q = some c
       rw [← hBufEq]; exact hq)
   -- Pairwise disjointness between `mTc`, `mStFix`, `mCs`, `mEnv0`, `mExt`
-  have hNotExtOfTc : ∀ q, q ∈ mTc → q ∉ mExt := fun q hq hqe => by
-    have h1b : q ∈ m1b := by
-      rcases ExtHashMap.mem_union_iff.mp hqe with hh | hrs
-      · rw [← huTd, ← huEF, ← huH]; simp only [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
-        exact Or.inr (Or.inr (Or.inl hh))
-      · rcases ExtHashMap.mem_union_iff.mp hrs with hr | hs
-        · rw [← huTd, ← huEF, ← huH]; simp only [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
-          exact Or.inr (Or.inr (Or.inr hr))
-        · rw [← huTd, ← huEF, ← huES]; simp only [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
-          exact Or.inr (Or.inl (Or.inr hs))
-    exact br_disj_mem_not_in hdTc hq h1b
-  have hNotExtOfTd : ∀ q, q ∈ mTd → q ∉ mExt := fun q hq hqe => by
-    have h1c : q ∈ m1c := by
-      rcases ExtHashMap.mem_union_iff.mp hqe with hh | hrs
+  have hExtIn1c : ∀ q, q ∈ mExt → q ∈ m1c := fun q hqe => by
+    rcases ExtHashMap.mem_union_iff.mp hqe with hh | hrs
+    · rw [← huEF, ← huH]; simp only [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
+      exact Or.inr (Or.inl hh)
+    · rcases ExtHashMap.mem_union_iff.mp hrs with hr | hs
       · rw [← huEF, ← huH]; simp only [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
-        exact Or.inr (Or.inl hh)
-      · rcases ExtHashMap.mem_union_iff.mp hrs with hr | hs
-        · rw [← huEF, ← huH]; simp only [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
-          exact Or.inr (Or.inr hr)
-        · rw [← huEF, ← huES]; simp only [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
-          exact Or.inl (Or.inr hs)
-    exact br_disj_mem_not_in hdTd hq h1c
+        exact Or.inr (Or.inr hr)
+      · rw [← huEF, ← huES]; simp only [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
+        exact Or.inl (Or.inr hs)
+  have hNotExtOfTc : ∀ q, q ∈ mTc → q ∉ mExt := fun q hq hqe =>
+    br_disj_mem_not_in hdTc hq
+      (by rw [← huTd]; exact ExtHashMap.mem_union_iff.mpr (Or.inr (hExtIn1c q hqe)))
+  have hNotExtOfTd : ∀ q, q ∈ mTd → q ∉ mExt := fun q hq hqe =>
+    br_disj_mem_not_in hdTd hq (hExtIn1c q hqe)
   have hNotExtOfEnv0 : ∀ q, q ∈ mEnv0 → q ∉ mExt := fun q hq hqe => by
     rcases ExtHashMap.mem_union_iff.mp hqe with hh | hrs
-    · exact br_disj_mem_not_in hdEF
-        (by rw [← huES]; exact ExtHashMap.mem_union_iff.mpr (Or.inl hq))
+    · exact br_disj_mem_not_in hdEF (by rw [← huES]; exact ExtHashMap.mem_union_iff.mpr (Or.inl hq))
         (by rw [← huH]; exact ExtHashMap.mem_union_iff.mpr (Or.inl hh))
     · rcases ExtHashMap.mem_union_iff.mp hrs with hr | hs
       · exact br_disj_mem_not_in hdEF
@@ -1077,13 +1079,13 @@ theorem v2TcSemInv_enter {ro : RoState}
           (by rw [← huH]; exact ExtHashMap.mem_union_iff.mpr (Or.inr hr))
       · exact br_disj_mem_not_in hdES hq hs
   have hNotCsOfTc : ∀ q, q ∈ mTc → q ∉ mCs := fun q hq hqc =>
-    br_disj_mem_not_in hdTc hq (by
-      rw [← huTd, ← huTd2]
-      exact ExtHashMap.mem_union_iff.mpr (Or.inl (ExtHashMap.mem_union_iff.mpr (Or.inr hqc))))
+    br_disj_mem_not_in hdTc hq (by rw [← huTd, ← huTd2]
+                                   simp only [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
+                                   exact Or.inl (Or.inr hqc))
   have hNotCsOfEnv0 : ∀ q, q ∈ mEnv0 → q ∉ mCs := fun q hq hqc =>
     br_disj_mem_not_in hdTd (by rw [← huTd2]; exact ExtHashMap.mem_union_iff.mpr (Or.inr hqc))
-      (by rw [← huEF, ← huES]
-          exact ExtHashMap.mem_union_iff.mpr (Or.inl (ExtHashMap.mem_union_iff.mpr (Or.inl hq))))
+      (by rw [← huEF, ← huES]; simp only [ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
+          exact Or.inl (Or.inl hq))
   -- Prove the 4 `AllocMap` disjointness facts + exact union equality
   have hDisjRE : ∀ q, rawBase q = none ∨ A_ext q = none := fun q => by
     by_cases h1 : q = tc
@@ -1179,24 +1181,21 @@ theorem v2TcSemInv_enter {ro : RoState}
               · exact ExtHashMap.mem_union_iff.mpr (Or.inr (ExtHashMap.mem_union_iff.mpr
                   (Or.inl (by rw [← huT]; exact ExtHashMap.mem_union_iff.mpr (Or.inr hr)))))
             simp [A_ext, hInExt, h0]
-  -- Build exact `cfg`, `dyn`, `R_init`, `R_tot`, `H_sub`
-  let cfg := v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0
+  -- Build exact `cfg`, `dyn`, `R_tot`, `H_sub`
+  let cfg := v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv R_keep H1 mEnv0
     htc8 hrtNe henvNe hNonInd
   let extInv := v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-    tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack F_out0
-  let R_init : Bag := fun q => R_keep q - (ed.bag q + hBag0 q)
+    tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack F_out0
   let dyn : SfTcDyn :=
     { head := 1#64, numIdx := 0#64, er := 0#32, lpP := 0#64, recD := 0#64, maxRecD := 64#64,
       fl := 128#64, err := 0#32, pad := pad, d1 := 0#64, d2 := 0#64, dn := 0#64 }
   let R_tot : Bag := fun q => (msLocRc dyn cs R_pin td.ngPfx q + hBag0 q) +
-    rcFull ed.bag R_init q
+    rcFull R_keep bagEmpty q
   have hRtotEq : ∀ q, R_tot q = bagAdd (v2BagOfTcTmp 1#64 0#64 0#64 0#64)
-      (bagAdd (v2BagOfOptPtr 0#64) (bagAdd td.bag R_keep)) q := fun q => by
+      (bagAdd (v2BagOfOptPtr 0#64) (bagAdd td.bag (bagAdd hBag0 R_keep))) q := fun q => by
     have h1 : sfTcCachesMapRc cs q + R_pin q + rcUnit td.ngPfx q = td.bag q := hRcCs q
-    have h2 := hBagSub q
-    dsimp only [R_tot, R_init, msLocRc, UnivTcTotalTermBase.diagRc,
-      UnivTcTotalTermBase.rcUnitOpt, dyn, rcFull, bagAdd, v2BagOfTcTmp,
-      v2BagOfOptPtr, bagSingle, bagEmpty, rcUnit]
+    dsimp only [R_tot, msLocRc, UnivTcTotalTermBase.diagRc, UnivTcTotalTermBase.rcUnitOpt,
+      dyn, rcFull, bagAdd, v2BagOfTcTmp, v2BagOfOptPtr, bagSingle, bagEmpty, rcUnit]
     by_cases hq1 : q = 1#64
     · subst hq1; simp only [bagSingle, bagEmpty, rcUnit, ↓reduceIte,
         show (1#64 : BitVec 64) ≠ 0#64 by decide] at h1 ⊢; omega
@@ -1312,8 +1311,8 @@ theorem v2TcSemInv_enter {ro : RoState}
       have hneTc : ed.es ≠ tc := fun h => by subst h; rw [hextTc] at hc; cases hc
       dsimp only [rawBase]
       rw [ite_eq_right hneTc, ite_eq_left (Or.inr (Or.inr ⟨hes, rfl⟩))]; exact hc
-  refine ⟨henvNe, tcCap, le0, err0, ed, hBag0, mEnv0, mSlack, rawBase, pfxNm0, td.ngIdx.toNat,
-    H_sub, h120, hfitTc, by simp [rawBase],
+  refine ⟨henvNe, tcCap, le0, err0, ed, hBag0, mEnv0, mSlack, rawBase, pfxNm0,
+    td.ngIdx.toNat, dyn, H_sub, hstNe, h120, hfitTc, by simp [rawBase],
     (fun q c hne hq => by
       dsimp only [rawBase] at hq; rw [ite_eq_right hne] at hq
       by_cases h2 : q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es)
@@ -1326,8 +1325,8 @@ theorem v2TcSemInv_enter {ro : RoState}
     (fun p lp hlp hRp => liveLpsIn_mask_iff.mpr (liveLpsIn_mono_on hLeToSub (heapClosed_reach _ _)
       (heapReach_mono_root (fun q hq => by
         dsimp only [rcSupp] at hq ⊢; rw [hRtotEq q]; dsimp only [bagAdd]; omega) p hRp) hlp)),
-    hdES, br_ed_mem_heap_indep hEsRaw (huES ▸ hmEF),
-    ⟨H_sub, ∅, mExt, mEnv0, H1, dyn, cs, R_pin, hBag0, A_ext, td.ngPfx, td.ngIdx, pfxNm0, [],
+    rfl, rfl, rfl, rfl, rfl, hdES, br_ed_mem_heap_indep hEsRaw (huES ▸ hmEF),
+    ⟨H_sub, ∅, mExt, mEnv0, H1, cs, R_pin, hBag0, A_ext, td.ngPfx, td.ngIdx, pfxNm0, [],
       rfl, hDisjRo, (congrFun eq_empty_eq_emp ∅).mp rfl, allocFramedIn_empty ∅,
       allocFramedIn_to_extFramed (allocFramedIn_empty ∅),
       ⟨rfl, (fun q c hq mx hmx => by
@@ -1335,6 +1334,7 @@ theorem v2TcSemInv_enter {ro : RoState}
         by_cases hqm : q ∈ mExt
         · exact hqm
         · rw [ite_eq_right hqm] at hq; cases hq),
+        LkHeapLeOn.refl _ H1,
         mH0, mRest0, pCb0, pExec0, nbTbl0, pins0, np0, rsl0, ev0, csH0, blkCap0, pinCap0,
         pes0, mvM0, ext_out0, mOut0, mTbl0, hdRestSl, hdHRest, rfl, hAextFr, hKiss, hCbA, hExA,
         hTblA, hTblM, hRoT, hBlkAext, hMvCAext, hmRest0⟩,
@@ -1346,13 +1346,14 @@ theorem v2TcSemInv_enter {ro : RoState}
       (fun _ h => h), (fun _ _ h => by cases h), trivial, .nil, rfl, sfCtxCompatCastB_empty,
       Or.inl rfl, hCachesSub⟩⟩
 
-/-- 100% closed exact-RC + semantic exit bridge (`v2TcSemInv → v2ModeVTcInvHLe`, `0` hyps). -/
+/-- 100% closed exact-RC + semantic exit bridge (`v2TcSemInv → v2ModeVTcInvHLe + LkHeapLeOn`,
+`0` hyps). -/
 theorem v2TcSemInv_exit {ro : RoState}
     {rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc : BitVec 64}
     {tcCap : Nat} {le0 err0 : BitVec 32}
     {bud : VBudget} {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat}
     {ed : LkDecodeEnvData} {hBag0 R_keep : Bag} {mEnv0 mSlack0 : Mem 64}
-    {rawBase : AllocMap} {pfxNm0 : LkName} {ngIdx0 : Nat} {fvSt : SfFVarStore}
+    {rawBase : AllocMap} {pfxNm0 : LkName} {ngIdx0 : Nat} {fvSt : SfFVarStore} {dyn' : SfTcDyn}
     {F_out0 : Mem 64 → Prop} {H1 H' : LkHeapMap} {r_out : BitVec 64} {k' : Nat} {m2 : Mem 64}
     (hrtNe : rt ≠ 0#64) (henvNe : envRaw ≠ 0#64) (hstNe : stRaw ≠ 0#64) (htc8 : tc + 8#64 ≠ 0#64)
     (hNonInd : v2TcLkEnvNonIndBound8 lkenv)
@@ -1360,7 +1361,7 @@ theorem v2TcSemInv_exit {ro : RoState}
     (hRawTc : rawBase tc = some tcCap)
     (hRawRest : ∀ q c, q ≠ tc → rawBase q = some c →
       q = stRaw ∨ q = envRaw ∨ (ed.es ≠ 0#64 ∧ q = ed.es))
-    (hBagSub : ∀ q, ed.bag q + hBag0 q ≤ R_keep q)
+    (hBagSub : ∀ q, ed.bag q ≤ R_keep q)
     (hEnvAl0 : v2AlignEnvInv (H1, rawBase) envRaw ed)
     (hRef0 : LkEnvDataReflectsLkEnv H1 ed lkenv)
     (hQi0 : ((ed.qi &&& 1#32) != 0#32) = lkenv.quotInit)
@@ -1374,30 +1375,28 @@ theorem v2TcSemInv_exit {ro : RoState}
     (hdES0 : mEnv0.inter mSlack0 = ∅)
     (hmEF0 : ed.mem (H1, rawBase) envRaw (mEnv0.union mSlack0))
     (hkLe : k' ≤ 128)
-    (hDynClean : ∃ Rc,
-      (cell64 (tc + 16#64) 0#64 ⋆ cell (t := i32) (tc + 36#64) 0#32 ⋆
-       cell64 (tc + 40#64) 0#64 ⋆ cell64 (tc + 48#64) 0#64 ⋆
-       cell64 (tc + 56#64) 64#64 ⋆ Rc) m2)
+    (hNum0 : dyn'.numIdx = 0#64) (hEr0 : dyn'.er = 0#32) (hLp0 : dyn'.lpP = 0#64)
+    (hRd0 : dyn'.recD = 0#64) (hMrd0 : dyn'.maxRecD = 64#64)
     (hExit :
       v2TcSemInv ro
-        (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0 htc8 hrtNe henvNe hNonInd)
+        (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv R_keep H1 mEnv0 htc8 hrtNe henvNe hNonInd)
         rawBase
         (v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-          tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0)
-        bud env lps v pfxNm0 ngIdx0 fvSt H'
-        (if r_out = 0#64 then (fun q => R_keep q - (ed.bag q + hBag0 q))
-         else rcAdd1 (fun q => R_keep q - (ed.bag q + hBag0 q)) r_out)
+          tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack0 F_out0)
+        bud env lps v pfxNm0 ngIdx0 fvSt dyn' H'
+        (if r_out = 0#64 then bagEmpty else rcAdd1 bagEmpty r_out)
         AllocMap.empty emp .empty k' m2) :
     ∃ H_real' : LkHeapMap,
+      LkHeapLeOn (HeapReach H1 (rcSupp R_keep)) H1 H_real' ∧
+      LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd hBag0 R_keep))) H1 H_real' ∧
       (∀ p e, LiveExprIn H' p e → LiveExprIn H_real' p e) ∧
       (∀ p lp, LiveLpsIn H' p lp → LiveLpsIn H_real' p lp) ∧
       v2ModeVTcInvHLe ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
         bud env (fun _ _ _ _ _ _ => False) lkenv lps v false R_keep F_out0 H_real' r_out m2 := by
-  let cfg := v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0
+  let cfg := v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv R_keep H1 mEnv0
     htc8 hrtNe henvNe hNonInd
-  let R_init : Bag := fun q => R_keep q - (ed.bag q + hBag0 q)
-  let R_out : Bag := if r_out = 0#64 then R_init else rcAdd1 R_init r_out
-  rcases hExit with ⟨H_sub', mF', mExt', mEnv', H_real', dyn', cs', R_pin', R_ext', A_ext',
+  let R_out : Bag := if r_out = 0#64 then bagEmpty else rcAdd1 bagEmpty r_out
+  rcases hExit with ⟨H_sub', mF', mExt', mEnv', H_real', cs', R_pin', R_ext', A_ext',
     ngPfx', ngIdx', pfxNm', lctxNodes', hH', hDisjRo', hmF', _, _, hExt', hEnvPin', hRawFr',
     hSub', hDisjRE', hDisjRC', hDisjEC', _, hwf', hnd', hmd', hmpz', hmpzLe', hcsSz', hrc',
     hLive', hcsWf', hfl', herr0', _, _, _, hlen', hch', _, hng', hngIdx', hm',
@@ -1408,13 +1407,27 @@ theorem v2TcSemInv_exit {ro : RoState}
     | cons _ _ => cases hlen'
   have hmFEq : mF' = ∅ := ((congrFun eq_empty_eq_emp mF').mpr hmF').symm
   subst hmFEq
-  rcases hEnvPin' with ⟨hmEnv', hMEnvEq, hleEd⟩
+  rcases hEnvPin' with ⟨hmEnv', hMEnvEq, hleKeep⟩
   have hMEnvEq' : mEnv' = mEnv0 := by dsimp only [v2Tc4MkCfg] at hMEnvEq; exact hMEnvEq.symm
   subst mEnv'
-  rcases hExt' with ⟨hRext', _, mH0', mRest0', pCb0, pExec0, nbTbl0, pins0, np0, rsl0, ev0, csH0,
-    blkCap0, pinCap0, pes0, mvM0, ext_out0, mOut0, mTbl0, hdRS', hdHR', hmExtEq, hAextFr',
+  rcases hExt' with ⟨hRext', _, hleHb, mH0', mRest0', pCb0, pExec0, nbTbl0, pins0, np0, rsl0, ev0,
+    csH0, blkCap0, pinCap0, pes0, mvM0, ext_out0, mOut0, mTbl0, hdRS', hdHR', hmExtEq, hAextFr',
     hKiss, hCbA, hExA, hTblA, hTblM, hRoT, hBlk', hMvC', hmRest0'⟩
   subst R_ext'
+  have hleEd : LkHeapLeOn (HeapReach H1 (rcSupp ed.bag)) H1 H_real' :=
+    hleKeep.anti fun _ => heapReach_mono_root (fun q hq => Nat.lt_of_lt_of_le hq (hBagSub q)) _
+  have hleAll : LkHeapLeOn (HeapReach H1 (rcSupp (bagAdd hBag0 R_keep))) H1 H_real' := by
+    have hsplit : ∀ {p}, HeapReach H1 (rcSupp (bagAdd hBag0 R_keep)) p →
+        HeapReach H1 (rcSupp hBag0) p ∨ HeapReach H1 (rcSupp R_keep) p := by
+      intro p hr; induction hr with
+      | @root q hq =>
+        dsimp only [rcSupp, bagAdd] at hq
+        by_cases h0 : 0 < hBag0 q
+        · exact Or.inl (TwoZoneReach.root h0)
+        · exact Or.inr (TwoZoneReach.root (show 0 < R_keep q by omega))
+      | step _ hedge ih => exact ih.imp (fun h => .step h hedge) (fun h => .step h hedge)
+    intro p o hr hp
+    exact (hsplit hr).elim (fun h => hleHb p o h hp) (fun h => hleKeep p o h hp)
   -- Define `ext0' := allocMapUnion (rawBase.erase tc) (allocMapUnion A_ext' cs'.bufLive)`
   let rawBase0 : AllocMap := rawBase.erase tc
   let ext0' : AllocMap := allocMapUnion rawBase0 (allocMapUnion A_ext' cs'.bufLive)
@@ -1547,24 +1560,22 @@ theorem v2TcSemInv_exit {ro : RoState}
         exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (by rw [hBufEq']; exact hq)))))
   -- Prove `v2HeapInv H_real' ...`
   have hV2Out : v2HeapInv H_real' (bagAdd (v2BagOfTcTmp 1#64 dyn'.d1 dyn'.d2 dyn'.dn)
-      (bagAdd (v2BagOfOptPtr r_out) (bagAdd td'.bag R_keep))) := by
+      (bagAdd (v2BagOfOptPtr r_out) (bagAdd td'.bag (bagAdd hBag0 R_keep)))) := by
     have hV2Alg : v2HeapInv H_real'
-        (fun q => (msLocRc dyn' cs' R_pin' ngPfx' q + hBag0 q) + rcFull ed.bag R_out q) :=
+        (fun q => (msLocRc dyn' cs' R_pin' ngPfx' q + hBag0 q) + rcFull R_keep R_out q) :=
       ⟨⟨hwf', hnd', hmd', hmpz', hmpzLe', hcsSz', hrc', hLive'⟩,
        lkHeapStrictSub_to_mpzOnReach hSub' hmpzLe'⟩
     refine v2HeapInv_weaken (fun q => ?_) hV2Alg
     have h1 : td'.bag q ≤ sfTcCachesMapRc cs' q + R_pin' q + rcUnit ngPfx' q := hBagTd' q
-    have h2 := hBagSub q
-    dsimp only [R_out, R_init, msLocRc, UnivTcTotalTermBase.diagRc,
-      UnivTcTotalTermBase.rcUnitOpt, rcFull, bagAdd, v2BagOfTcTmp, v2BagOfOptPtr,
-      bagSingle, bagEmpty, rcUnit, rcAdd1] at h1 ⊢
+    dsimp only [R_out, msLocRc, UnivTcTotalTermBase.diagRc, UnivTcTotalTermBase.rcUnitOpt,
+      rcFull, bagAdd, v2BagOfTcTmp, v2BagOfOptPtr, bagSingle, bagEmpty, rcUnit, rcAdd1] at h1 ⊢
     rw [hHead1]
     simp only [show (1#64 : BitVec 64) ≠ 0#64 by decide, ↓reduceIte]
     by_cases hr0 : r_out = 0#64 <;> by_cases hqr : q = r_out <;> by_cases hq1 : q = 1#64 <;>
       by_cases hd1 : dyn'.d1 = 0#64 <;> by_cases hd2 : dyn'.d2 = 0#64 <;>
       by_cases hdn : dyn'.dn = 0#64 <;>
       simp only [hr0, hqr, hq1, hd1, hd2, hdn, ↓reduceIte, bagSingle, bagEmpty,
-        rcAdd1] at h1 h2 ⊢ <;> omega
+        rcAdd1] at h1 ⊢ <;> omega
   -- Repack spatial memory `m2`
   have hm2Out : (LkTwoZoneExtInv rt H_real' LkPersistMap.empty (ext0'.insert tc tcCap) ⋆
       lkTypeCheckerMem tc stRaw 1#64 0#64 0#64 1#32 0#32 0#64 0#64 64#64 dyn'.fl dyn'.err dyn'.pad
@@ -1589,7 +1600,6 @@ theorem v2TcSemInv_exit {ro : RoState}
       funext mx; apply propext; constructor
       · intro h; obtain ⟨a, b, hu, _, ha, hb⟩ := sep_iff.mp h; cases ha; cases hb; exact hu
       · intro h; cases h; exact sep_iff.mpr ⟨mEnv0, mSlack0, rfl, hdES0, rfl, rfl⟩
-    obtain ⟨Rc, hRc⟩ := hDynClean
     have hTcM2 : (lkTypeCheckerMem tc stRaw dyn'.head dyn'.numIdx 0#64 1#32 dyn'.er dyn'.lpP
         dyn'.recD dyn'.maxRecD dyn'.fl dyn'.err dyn'.pad dyn'.d1 dyn'.d2 dyn'.dn (blk + 400#64)
         134217728#64 ⋆ Eq mEnv0 ⋆ Eq mExt' ⋆ td'.mem (H_real', ext0') stRaw rt 0#64 envRaw ⋆
@@ -1597,24 +1607,6 @@ theorem v2TcSemInv_exit {ro : RoState}
       have h0 := sep_iff.mpr ⟨mZ', mR0', huZ', hdZ', hmZ',
         sep_iff.mpr ⟨mTc', mTd', huTcTd, hdTcTd, hmTc', hmTdMem'⟩⟩
       fperm h0
-    have hNum0 : dyn'.numIdx = 0#64 := Option.some.inj
-      ((loadVal_cell64 (a := tc + 16#64) (by
-        unfold lkTypeCheckerMem TypeChecker.LocalCtxProofs.lkLocalCtxMem at hTcM2
-        rw [show tc + 8#64 + 8#64 = tc + 16#64 by bv_omega] at hTcM2; fperm hTcM2)).symm.trans
-        (loadVal_cell64 (a := tc + 16#64) (by fperm hRc)))
-    have hEr0 : dyn'.er = 0#32 := Option.some.inj
-      ((loadVal_cell (t := i32) (a := tc + 36#64) (by decide)
-          (by unfold lkTypeCheckerMem at hTcM2; fperm hTcM2)).symm.trans
-        (loadVal_cell (t := i32) (a := tc + 36#64) (by decide) (by fperm hRc)))
-    have hLp0 : dyn'.lpP = 0#64 := Option.some.inj
-      ((loadVal_cell64 (by unfold lkTypeCheckerMem at hTcM2; fperm hTcM2)).symm.trans
-        (loadVal_cell64 (by fperm hRc)))
-    have hRd0 : dyn'.recD = 0#64 := Option.some.inj
-      ((loadVal_cell64 (by unfold lkTypeCheckerMem at hTcM2; fperm hTcM2)).symm.trans
-        (loadVal_cell64 (by fperm hRc)))
-    have hMrd0 : dyn'.maxRecD = 64#64 := Option.some.inj
-      ((loadVal_cell64 (by unfold lkTypeCheckerMem at hTcM2; fperm hTcM2)).symm.trans
-        (loadVal_cell64 (by fperm hRc)))
     rw [hHead1, hNum0, hEr0, hLp0, hRd0, hMrd0, hEqExt] at hTcM2
     have hTcM3 : ((Eq mEnv0 ⋆ Eq mSlack0) ⋆ Eq mRest0' ⋆
         LkTwoZoneExtInv rt H_real' LkPersistMap.empty (ext0'.insert tc tcCap) ⋆
@@ -1628,7 +1620,7 @@ theorem v2TcSemInv_exit {ro : RoState}
     have hTcM5 := sep_mono (P := Eq mRest0') (fun _ hx => hx ▸ hmRest0')
       (by fperm hTcM4 : (Eq mRest0' ⋆ _) m2)
     fperm hTcM5
-  refine ⟨H_real',
+  refine ⟨H_real', hleKeep, hleAll,
     fun p e he => liveExprIn_mono (lkHeapStrictSub_le hSub') (liveExprIn_mask_iff.mp (hH' ▸ he)),
     fun p lp hlp => liveLpsIn_mono (lkHeapStrictSub_le hSub') (liveLpsIn_mask_iff.mp (hH' ▸ hlp)),
     dyn'.fl, dyn'.d1, dyn'.d2, dyn'.dn, dyn'.err, dyn'.pad, le0, err0, tcCap, ext0', td', ed,
@@ -1988,7 +1980,7 @@ private theorem br_accel_oom_setErr {ro : RoState} {cfg : SfTcMemSafeCfg} {rawBa
         (allocMapUnion (allocMapUnion rawBase (allocMapUnion A_ext cs.bufLive)) A) ⋆
        (msTcFixedMem cfg dyn' ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF)) m' →
       m'.inter ro.mem = ∅ →
-      v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ k m')
+      v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt dyn' H R A F Δ k m')
     (herr0 : dyn.err = 0#32 → dyn.d1 = 0#64 ∧ dyn.d2 = 0#64 ∧ dyn.dn = 0#64)
     (hd1 : LkLiveObjAtH H_real dyn.d1) (hd2 : LkLiveObjAtH H_real dyn.d2)
     (hd3 : LkLiveObjAtH H_real dyn.dn)
@@ -1997,7 +1989,10 @@ private theorem br_accel_oom_setErr {ro : RoState} {cfg : SfTcMemSafeCfg} {rawBa
       (msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF)) m1)
     (hQ : ∀ m',
       (m'.inter ro.mem = ∅ →
-        v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ k m') →
+        ∃ dyn', dyn'.head = dyn.head ∧ dyn'.numIdx = dyn.numIdx ∧ dyn'.er = dyn.er ∧
+          dyn'.lpP = dyn.lpP ∧ dyn'.recD = dyn.recD ∧ dyn'.maxRecD = dyn.maxRecD ∧
+          dyn'.fl = dyn.fl ∧ dyn'.pad = dyn.pad ∧
+          v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt dyn' H R A F Δ k m') →
       Q (0#64, ()) m') :
     lkCps lkTcSetErrSpec (cfg.tc, 15#32, 0#64, 0#64, 0#64, ()) (fun () m2 => Q (0#64, ()) m2)
       m1 := by
@@ -2006,8 +2001,8 @@ private theorem br_accel_oom_setErr {ro : RoState} {cfg : SfTcMemSafeCfg} {rawBa
     by unfold msTcFixedMem lkTypeCheckerMem at hm1; fperm hm1, ?_⟩
   by_cases herrNe : dyn.err ≠ 0#32
   · rw [ite_eq_left herrNe]
-    exact hQ m1 fun hD1 =>
-      hBody m1 dyn rfl rfl rfl rfl rfl rfl rfl rfl herr0 hd1 hd2 hd3 rfl hm1 hD1
+    exact hQ m1 fun hD1 => ⟨dyn, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+      hBody m1 dyn rfl rfl rfl rfl rfl rfl rfl rfl herr0 hd1 hd2 hd3 rfl hm1 hD1⟩
   · rw [ite_eq_right herrNe]
     have herrZ : dyn.err = 0#32 := Classical.not_not.mp herrNe
     obtain ⟨hd1Z, hd2Z, hdnZ⟩ := herr0 herrZ
@@ -2019,11 +2014,11 @@ private theorem br_accel_oom_setErr {ro : RoState} {cfg : SfTcMemSafeCfg} {rawBa
     have hLocEq : msLocRc dynErr cs R_pin ngPfx = msLocRc dyn cs R_pin ngPfx := by
       funext p; dsimp only [msLocRc, UnivTcTotalTermBase.diagRc, dynErr]
       rw [hd1Z, hd2Z, hdnZ]
-    exact hQ m2 fun hD2 =>
+    exact hQ m2 fun hD2 => ⟨dynErr, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       hBody m2 dynErr rfl rfl rfl rfl rfl rfl rfl rfl
         (fun h => by dsimp only [dynErr] at h; cases h) (Or.inl rfl) (Or.inl rfl) (Or.inl rfl)
         hLocEq (by rw [hd1Z, hd2Z, hdnZ] at hm2
-                   unfold msTcFixedMem lkTypeCheckerMem; dsimp only [dynErr]; fperm hm2) hD2
+                   unfold msTcFixedMem lkTypeCheckerMem; dsimp only [dynErr]; fperm hm2) hD2⟩
 
 public section
 
@@ -2054,8 +2049,8 @@ theorem v2Tc4_accelDispatch_live_miss_ok
     {rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc : BitVec 64}
     {tcCap : Nat} {le0 err0 : BitVec 32}
     {bud : VBudget} {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} {v : Nat → Nat}
-    {ed : LkDecodeEnvData} {hBag0 : Bag} {mEnv0 mSlack0 : Mem 64} {F_out0 : Mem 64 → Prop}
-    {rawBase : AllocMap} {pfxNm0 : LkName} {ngIdx0 : Nat} {fvSt : SfFVarStore}
+    {ed : LkDecodeEnvData} {hBag0 R_keep : Bag} {mEnv0 mSlack0 : Mem 64} {F_out0 : Mem 64 → Prop}
+    {rawBase : AllocMap} {pfxNm0 : LkName} {ngIdx0 : Nat} {fvSt : SfFVarStore} {dyn : SfTcDyn}
     {H : LkHeapMap} {R : BitVec 64 → Nat} {A : AllocMap} {F : Mem 64 → Prop}
     {Δ : VLCtx} {k : Nat} {e : BitVec 64} {eE : LkExpr} {H1 : LkHeapMap} {m : Mem 64}
     {Q : Post [i64]}
@@ -2070,30 +2065,34 @@ theorem v2Tc4_accelDispatch_live_miss_ok
        Ψ pCb0 [i64, i64, i64, i64] [i64] xs m0 Q0 X0))
     (hInv :
       v2TcSemInv ro
-        (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0 htc8 hrtNe henvNe hNonInd)
+        (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv R_keep H1 mEnv0 htc8 hrtNe henvNe hNonInd)
         rawBase
         (v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-          tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0)
-        bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ k m)
+          tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack0 F_out0)
+        bud env lps v pfxNm0 ngIdx0 fvSt dyn H R A F Δ k m)
     (he : LiveExprIn H e eE) (hNoLit : tcNoLitProjMData eE = true)
     (hQ : ∀ m',
       (m'.inter ro.mem = ∅ →
-        v2TcSemInv ro
-          (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0 htc8 hrtNe henvNe hNonInd)
-          rawBase
-          (v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-            tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0)
-          bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ k m') →
+        ∃ dyn', dyn'.head = dyn.head ∧ dyn'.numIdx = dyn.numIdx ∧ dyn'.er = dyn.er ∧
+          dyn'.lpP = dyn.lpP ∧ dyn'.recD = dyn.recD ∧ dyn'.maxRecD = dyn.maxRecD ∧
+          dyn'.fl = dyn.fl ∧ dyn'.pad = dyn.pad ∧
+          v2TcSemInv ro
+            (v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv R_keep H1 mEnv0 htc8 hrtNe henvNe
+              hNonInd)
+            rawBase
+            (v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
+              tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack0 F_out0)
+            bud env lps v pfxNm0 ngIdx0 fvSt dyn' H R A F Δ k m') →
       Q (0#64, ()) m') :
     sfMpzBoundLeCompiledEnv Ψ "lk_tc_accel_dispatch" [i64, i64] [i64] (tc, e, ()) m Q
       (fun _ _ _ _ => False) := by
-  let cfg := v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv ed.bag H1 mEnv0
+  let cfg := v2Tc4MkCfg rt envRaw ed.ver stRaw tc blk lkenv R_keep H1 mEnv0
     htc8 hrtNe henvNe hNonInd
   let extInv := v2TcSemExtInv ro rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI tc
-    tcCap le0 err0 bud env lkenv lps v ed hBag0 mSlack0 F_out0
+    tcCap le0 err0 bud env lkenv lps v ed hBag0 H1 mSlack0 F_out0
   apply sfMpzBoundLe_lift_asm (sfAssemblyCore_compiledCalleeEnv Ψ).hLower.hAccel
   dsimp only [TypeChecker.LiveAccelWp.lkTcAccelDispatchSpec]
-  rcases hInv with ⟨H_sub, mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext,
+  rcases hInv with ⟨H_sub, mF, mExt, mEnv, H_real, cs, R_pin, R_ext, A_ext,
     ngPfx, ngIdx, pfxNm, lctxNodes, hH, hDisjRo, hmF, hAF, hFrA, hExt, hEnvPin, hRawFr, hSub,
     hDisjRE, hDisjRC, hDisjEC, hDisjBA, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf,
     hfl, herr0, hd1, hd2, hd3, hlen, hch, hlp, hng, hngIdx, hm, hsem1, hsem2, hsem3, hsem4,
@@ -2101,8 +2100,8 @@ theorem v2Tc4_accelDispatch_live_miss_ok
   let A_base := allocMapUnion rawBase (allocMapUnion A_ext cs.bufLive)
   let A_tot := allocMapUnion A_base A
   have hExt0 := hExt
-  rcases hExt with ⟨hRextEq, hFrAext, mH0, mRest0, pCb0, pExec0, nbTbl0, pins0, np0, rsl0, ev0,
-    csH0, blkCap0, pinCap0, pes0, mvM0, ext_out0, mOut0, mTbl0, hdRS, hdHR, hmExtEq, hAextFr,
+  rcases hExt with ⟨hRextEq, hFrAext, hLeHb, mH0, mRest0, pCb0, pExec0, nbTbl0, pins0, np0, rsl0,
+    ev0, csH0, blkCap0, pinCap0, pes0, mvM0, ext_out0, mOut0, mTbl0, hdRS, hdHR, hmExtEq, hAextFr,
     hKiss, hCbA, hExA, hTblA, hTblM, hRoT, hBlk, hMvC, hmRest0⟩
   subst R_ext
   rcases hBlk with ⟨hBlkNe, h216, h248, h296, h448, h504, h608, h624, h632, hBlkFit, hBlkExt,
@@ -2150,7 +2149,7 @@ theorem v2Tc4_accelDispatch_live_miss_ok
         hmExtEq hdHR (by fperm hm) hMvTc.1 (by fperm hmH0)
         (by dsimp only [HkTail] at hmH0'; fperm hmH0') hMvC
     refine ⟨rfl, fun q c hq mx hmx => by cases hmx; exact (hExtDom q).mpr (hFrAext q c hq mExt rfl),
-      mHk'.union mHkTail, mRest0, pCb0, pExec0, nbTbl0, pins0, np0, rsl0, ev0, csH0, blkCap0,
+      hLeHb, mHk'.union mHkTail, mRest0, pCb0, pExec0, nbTbl0, pins0, np0, rsl0, ev0, csH0, blkCap0,
       pinCap0, pes0, mvM0, ext_out0, mOut0, mTbl0, hdRS, hd2', rfl,
       (fun q c hq mx hmx => by
         obtain ⟨mA, mB, hu, hd, hA, hB⟩ := sep_iff.mp
@@ -2193,7 +2192,7 @@ theorem v2Tc4_accelDispatch_live_miss_ok
   obtain ⟨mHk0', mNoHk, huNoHk, hdNoHk, hmHk0', hmNoHk⟩ := sep_iff.mp hmSplit0
   have hRepackNoHk : ∀ (hi mi rj : BitVec 64) (m' : Mem 64),
       (lkAccelHooksMem (blk + 400#64) pCb0 (blk + 608#64) 0#32 1#32 hi mi rj ⋆ Eq mNoHk) m' →
-      v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt H R A F Δ k m' := by
+      v2TcSemInv ro cfg rawBase extInv bud env lps v pfxNm0 ngIdx0 fvSt dyn H R A F Δ k m' := by
     intro hi mi rj m' hm'
     obtain ⟨mHk', mNo', hu', hd', hmHk', hEqNo'⟩ := sep_iff.mp hm'
     cases hEqNo'
@@ -2211,17 +2210,14 @@ theorem v2Tc4_accelDispatch_live_miss_ok
           msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mF)) m' :=
         sep_iff.mpr ⟨mExt', mRestCore, hUeq, hDisjEM, rfl, hmRestCore⟩
       fperm hSep
-    exact ⟨H_sub, mF, mExt', mEnv, H_real, dyn, cs, R_pin, hBag0, A_ext, ngPfx, ngIdx, pfxNm,
+    exact ⟨H_sub, mF, mExt', mEnv, H_real, cs, R_pin, hBag0, A_ext, ngPfx, ngIdx, pfxNm,
       lctxNodes, hH, hDisjRo', hmF, hAF, hFrA, hExt', hEnvPin, hRawFr, hSub, hDisjRE, hDisjRC,
       hDisjEC, hDisjBA, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0,
       hd1, hd2, hd3, hlen, hch, hlp, hng, hngIdx, hmBack', hsem1, hsem2, hsem3, hsem4, hsem5,
       hsem6, hsem7, hsem8⟩
-  -- Step through `lkTcAccelDispatchSpec`!
-  have hHkCell : ∃ Rh0, (cell64 (tc + 104#64) (blk + 400#64) ⋆ Rh0) m := by
-    unfold msTcFixedMem lkTypeCheckerMem at hm; dsimp only [cfg, v2Tc4MkCfg] at hm
-    exact ⟨_, by fperm hm⟩
-  obtain ⟨Rh0, hRh0⟩ := hHkCell
-  refine ⟨blk + 400#64, Rh0, hRh0, ?_⟩; rw [ite_eq_right hHkNe]
+  refine ⟨blk + 400#64, _,
+    by unfold msTcFixedMem lkTypeCheckerMem at hm; dsimp only [cfg, v2Tc4MkCfg] at hm; fperm hm, ?_⟩
+  rw [ite_eq_right hHkNe]
   refine ⟨pCb0, blk + 608#64, 0#32, 1#32, hits, misses, rej, Eq mNoHk,
     sep_iff.mpr ⟨mHk0', mNoHk, huNoHk, hdNoHk, hmHk0', rfl⟩, ?_⟩
   have hCbNe : pCb0 ≠ 0#64 :=
@@ -2238,13 +2234,14 @@ theorem v2Tc4_accelDispatch_live_miss_ok
   refine ⟨eHdr, _, by fperm hmED, ?_⟩
   by_cases htag5 : eHdr.tag ≠ 5#8
   · rw [ite_eq_left htag5]
-    exact fun m' hm' => hQ m' fun _ => hRepackNoHk hits misses (rej + 1#64) m' hm'
+    exact fun m' hm' => hQ m' fun _ => ⟨dyn, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+      hRepackNoHk hits misses (rej + 1#64) m' hm'⟩
   rw [ite_eq_right htag5]; refine ⟨eE.data, ⟨Re, hmED⟩, ?_⟩
   by_cases hgnd : lkDataIsGround eE.data = false
   · rw [ite_eq_left hgnd]
-    exact fun m' hm' => hQ m' fun _ => hRepackNoHk hits misses (rej + 1#64) m' hm'
+    exact fun m' hm' => hQ m' fun _ => ⟨dyn, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+      hRepackNoHk hits misses (rej + 1#64) m' hm'⟩
   rw [ite_eq_right hgnd]
-  -- Allocate 96-byte `LkWhnfCtx` via `lkTwoZoneExt_malloc_buf`
   refine ⟨stRaw, rt, _,
     by unfold msTcFixedMem lkTypeCheckerMem at hm; dsimp only [cfg, v2Tc4MkCfg] at hm; fperm hm, ?_⟩
   refine UnivTcCicEnvWpZoneEx.lkTwoZoneExt_malloc_buf hm fun raw m1 hres => ?_
@@ -2253,14 +2250,13 @@ theorem v2Tc4_accelDispatch_live_miss_ok
   · rw [ite_eq_left rfl]
     refine br_accel_oom_setErr (fun m' dyn' h1 _ _ h4 _ _ h7 _ herr'
         hd1' hd2' hd3' hloc hm' hD' =>
-        ⟨H_sub, mF, mExt, mEnv, H_real, dyn', cs, R_pin, hBag0, A_ext, ngPfx, ngIdx, pfxNm,
+        ⟨H_sub, mF, mExt, mEnv, H_real, cs, R_pin, hBag0, A_ext, ngPfx, ngIdx, pfxNm,
          lctxNodes, hH, hD', hmF, hAF, hFrA, hExt0, hEnvPin, hRawFr, hloc.symm ▸ hSub,
          hDisjRE, hDisjRC, hDisjEC, hDisjBA, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hloc.symm ▸ hrc,
          hloc.symm ▸ hLive, hcsWf, h7 ▸ hfl, herr', hd1', hd2', hd3', hlen, h1 ▸ hch, h4 ▸ hlp,
          hng, hngIdx, hm', hsem1, hsem2, hsem3, hsem4, h1 ▸ hsem5, hsem6, h4 ▸ hsem7, hsem8⟩)
       herr0 hd1 hd2 hd3 hm1 hQ
-  · -- Success (`raw ≠ 0#64`): init `wctx`, run live Kissat callback miss, free `wctx`!
-    rw [ite_eq_right hraw0]
+  · rw [ite_eq_right hraw0]
     have h96 : (96#64 : BitVec 64).toNat = 96 := rfl; rw [h96] at h96le
     have hspRaw := TypeChecker.EngineWpState.region_split_r (p := raw) (n1 := 96)
       (n2 := capRaw - 96) (n := capRaw) (by omega) (by omega)
@@ -2274,9 +2270,8 @@ theorem v2Tc4_accelDispatch_live_miss_ok
     subst hveq
     obtain ⟨mVer, mEnvRest, huVer, hdVer, hmVer, _⟩ := sep_iff.mp
       (by fperm hmE : (cell64 (cfg.envP + 40#64) cfg.envVer ⋆ _) mEnv)
-    have hmEnvSp : (cell64 (cfg.envP + 40#64) cfg.envVer ⋆ Eq mEnvRest) mEnv :=
-      sep_iff.mpr ⟨mVer, mEnvRest, huVer, hdVer, hmVer, rfl⟩
-    have hComb := sep_mono (P := Eq mEnv) (fun _ hx => hx ▸ hmEnvSp)
+    have hComb := sep_mono (P := Eq mEnv)
+      (fun _ hx => hx ▸ sep_iff.mpr ⟨mVer, mEnvRest, huVer, hdVer, hmVer, rfl⟩)
       (by fperm hspRaw : (Eq mEnv ⋆ _) m1)
     let R1 : Mem 64 → Prop :=
       TypeChecker.LocalCtxProofs.lkLocalCtxMem (cfg.tc + 8#64) dyn.head dyn.numIdx cfg.pool ⋆
@@ -2294,17 +2289,15 @@ theorem v2Tc4_accelDispatch_live_miss_ok
     refine ⟨cfg.envVer, by
       dsimp only [R1]; unfold msTcFixedMem lkTypeCheckerMem at hComb; fperm hComb,
       fun m2 hm2 => ?_⟩
-    have hEnvRestore : ∀ mx, (cell64 (cfg.envP + 40#64) cfg.envVer ⋆ Eq mEnvRest) mx →
-        mx = mEnv := fun mx hx => by
-      obtain ⟨mv', mr', huv', _, hmv', hmr'⟩ := sep_iff.mp hx
-      subst hmr'; rw [← huv', hmv'.symm.trans hmVer, huVer]
     have hm2Acc : (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (A_tot.insert raw capRaw) ⋆
         TypeChecker.LiveAccelWp.lkWhnfCtxMem raw cfg.envP 0#64 0#64 0#64 0#64 0#64 0#64 dyn.fl
           0#32 0#32 1#32 1#32 cfg.envP cfg.envVer ⋆
         Eq mEnv ⋆ Eq mExt ⋆ region (raw + 96#64) (capRaw - 96) ⋆
         msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mF) m2 := by
       have h0 := sep_mono (P := cell64 (cfg.envP + 40#64) cfg.envVer ⋆ Eq mEnvRest)
-        (P' := Eq mEnv) (fun mx hx => (hEnvRestore mx hx).symm)
+        (P' := Eq mEnv) (fun mx hx => by
+          obtain ⟨mv', mr', huv', _, hmv', hmr'⟩ := sep_iff.mp hx
+          subst hmr'; exact (by rw [← huv', hmv'.symm.trans hmVer, huVer] : mx = mEnv).symm)
         (by dsimp only [R1] at hm2; fperm hm2)
       unfold msTcFixedMem lkTypeCheckerMem; fperm h0
     -- Helper to finish `lk_tc_accel_dispatch` after `lkCpp0TryReduceAccelGatedSpec` returns `0#64`
@@ -2391,7 +2384,8 @@ theorem v2Tc4_accelDispatch_live_miss_ok
       rw [hEraseEq] at hm5
       rw [ite_eq_right (by decide : ¬ (0#32 : BitVec 32) ≠ 0#32)]
       exact hQ m5 fun hDisj5 =>
-        ⟨H_sub, mF, mExt', mEnv, H_real, dyn, cs, R_pin, hBag0, A_ext, ngPfx, ngIdx, pfxNm,
+        ⟨dyn, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+         H_sub, mF, mExt', mEnv, H_real, cs, R_pin, hBag0, A_ext, ngPfx, ngIdx, pfxNm,
          lctxNodes, hH, hDisj5, hmF, hAF, hFrA, hExt', hEnvPin, hRawFr, hSub, hDisjRE, hDisjRC,
          hDisjEC, hDisjBA, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0,
          hd1, hd2, hd3, hlen, hch, hlp, hng, hngIdx, hm5, hsem1, hsem2, hsem3, hsem4, hsem5,
