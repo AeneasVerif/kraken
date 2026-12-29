@@ -1050,6 +1050,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFinalCloseTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFullyClosedLctx
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFullyClosedTcEasy
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsHeader
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsSemCloseTc
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsSemCloseTdOk
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsSemCloseTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage1
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsStage12Witness
