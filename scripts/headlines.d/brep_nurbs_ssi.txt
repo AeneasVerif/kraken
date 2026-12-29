@@ -1,0 +1,42 @@
+# One per line: <module to import> <fully qualified constant>.
+# Verified B-Spline & NURBS Core + Intersection & Ray Classification Engine
+# (NativeBRepNurbsSsi, 37 pure-GPR fns / 7 exports, Amd64 + Arm64, 0 externs,
+# 0 exits, 0 floats, 0 relocations, 100% Tier-1 Total Correctness).
+
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiMath LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_floorDiv_spec
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiMath LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_ceilDiv_spec
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiMath LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_ivMul_sound
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiMath LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_minSq_sound
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiMath LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_maxSq_sound
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiMath LeanQbe.T.Examples.BRep.Proofs.nurbs_knot_insert_valid
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiMath LeanQbe.T.Examples.BRep.Proofs.nurbs_knot_insert_eval_eq
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiEvalMath LeanQbe.T.Examples.BRep.Proofs.nurbs_eval_rat_curve_exact
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchMath LeanQbe.T.Examples.BRep.Proofs.nurbs_patch_aabb_sound
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchMath LeanQbe.T.Examples.BRep.Proofs.nurbs_subdivide_patch_exact_and_hull
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchMath LeanQbe.T.Examples.BRep.Proofs.nurbs_revolve_patch_exact_circle
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchPruneMath LeanQbe.T.Examples.BRep.Proofs.nurbs_analytic_hull_prune_sound
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchPruneMath LeanQbe.T.Examples.BRep.Proofs.nurbs_plane_hull_prune_sound
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchPruneMath LeanQbe.T.Examples.BRep.Proofs.nurbs_patch_pair_disjoint_sound
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchPruneMath LeanQbe.T.Examples.BRep.Proofs.nurbs_patch_pair_transverse_sound
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiKrawczykIvMath LeanQbe.T.Examples.BRep.Proofs.nurbs_ray_aabb_no_hit_sound
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiKrawczykMath LeanQbe.T.Examples.BRep.Proofs.nurbs_ray_krawczyk_unique_root
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiArithValWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_floor_div_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiArithValWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_ceil_div_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiArithValWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_iv_mul_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiArithValWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_min_sq_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiArithValWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_max_sq_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiArithValWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_find_span_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiValidatorsWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_check_curve_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiValidatorsWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_check_patch_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiValidatorsWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_check_frame_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiValidatorsWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_check_ray_inputs_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiCurveWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_eval_rat_curve_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiCurveWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_knot_insert_curve_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchRevolveWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_subdivide_patch_uv_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPatchRevolveWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_revolve_curve_patch_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPrunePairWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_analytic_hull_prune_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiPrunePairWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_patch_pair_prune_and_cone_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiKrawczykWp LeanQbe.T.Examples.BRep.Proofs.nurbsSsi_ray_patch_krawczyk_cert_wp
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiUnit LeanQbe.T.Examples.BRep.Proofs.brepNurbsSsiMod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiUnit LeanQbe.T.Examples.BRep.Proofs.brepNurbsSsi_allFns_wf
+LeanQbe.T.Examples.BRep.Proofs.NurbsSsiUnit LeanQbe.T.Examples.BRep.Proofs.brepNurbsSsiSpecs_sigs

@@ -1572,6 +1572,14 @@ private structure CseSt (I : Isa) where
   slotSas : Std.HashMap Nat (List SymArg) := {}
   /-- Non-scratch GPRs currently holding a superset of every `(SymArg, isZ)` in slot `i`. -/
   slotRegs : Std.HashMap Nat (List I.Reg) := {}
+  /-- Non-scratch GPRs holding an untracked live value (`.setcc` or untracked `.ld`). -/
+  opaqueRegs : List I.Reg := []
+
+private def abiGprBindings {I : Isa} :
+    {ts : List Ty} → Nat → Tup (AbiReg I.Reg I.VReg) ts → List (SymArg × I.Reg)
+  | [], _, () => []
+  | _ :: _, nv, (.gpr r, locs) => (.var nv, r) :: abiGprBindings (nv + 1) locs
+  | _ :: _, nv, (.vec _, locs) => abiGprBindings (nv + 1) locs
 
 private def cseKillRegs {I : Isa} (clob : List I.Reg) (st : CseSt I) : CseSt I :=
   if clob.isEmpty then st
@@ -1580,7 +1588,9 @@ private def cseKillRegs {I : Isa} (clob : List I.Reg) (st : CseSt I) : CseSt I :
     let sr' := st.slotRegs.fold (fun m s rs =>
       let rs1 := rs.lfilter fun r => !(clob.contains r)
       if rs1.isEmpty then m else m.insert s rs1) {}
-    { st with regs := regs', slotRegs := sr' }
+    let opq' := if st.opaqueRegs.isEmpty then []
+      else st.opaqueRegs.lfilter fun r => !(clob.contains r)
+    { st with regs := regs', slotRegs := sr', opaqueRegs := opq' }
 
 private def cseClearSlots {I : Isa} (s k : Nat) (st : CseSt I) : CseSt I :=
   let (ss', sr') := (List.range k).lfoldl (fun (ss, sr) off =>
@@ -1593,12 +1603,14 @@ private def cseStepMove {I : Isa} (mv : I.Move) (st : CseSt I) : CseSt I :=
     if d == s then st
     else
       let copied := st.regs.lfilterMap fun (sa, r) => if r == s then some (sa, d) else none
+      let srcOpq := st.opaqueRegs.contains s
       let st1 := cseKillRegs [d] st
       let sr' :=
         if I.frame.scratch.contains d then st1.slotRegs
         else st1.slotRegs.fold (fun m sl rs =>
           if rs.contains s then m.insert sl (d :: rs) else m.insert sl rs) {}
-      { st1 with regs := copied ++ st1.regs, slotRegs := sr' }
+      let opq' := if srcOpq then d :: st1.opaqueRegs else st1.opaqueRegs
+      { st1 with regs := copied ++ st1.regs, slotRegs := sr', opaqueRegs := opq' }
   | .movi d c =>
     let st1 := cseKillRegs (d :: I.frame.scratch) st
     { st1 with regs := (.immBits 64 c, d) :: st1.regs }
@@ -1608,14 +1620,17 @@ private def cseStepMove {I : Isa} (mv : I.Move) (st : CseSt I) : CseSt I :=
     let sr' :=
       if I.frame.scratch.contains d then st1.slotRegs
       else st1.slotRegs.insert s (d :: st1.slotRegs.getD s [])
-    { st1 with regs := copied ++ st1.regs, slotRegs := sr' }
+    let opq' := if copied.isEmpty then d :: st1.opaqueRegs else st1.opaqueRegs
+    { st1 with regs := copied ++ st1.regs, slotRegs := sr', opaqueRegs := opq' }
   | .st s r =>
     let sas := st.regs.lfilterMap fun (sa, r') => if r' == r then some sa else none
     let st1 := cseClearSlots s 1 (cseKillRegs I.frame.scratch st)
     let sr' :=
       if I.frame.scratch.contains r then st1.slotRegs else st1.slotRegs.insert s [r]
     { st1 with slotSas := st1.slotSas.insert s sas, slotRegs := sr' }
-  | .setcc d _ => cseKillRegs (d :: I.frame.scratch) st
+  | .setcc d _ =>
+    let st1 := cseKillRegs (d :: I.frame.scratch) st
+    { st1 with opaqueRegs := d :: st1.opaqueRegs }
   | .vmov _ _ _ => st
   | .vmovi _ _ _ | .vld _ _ _ => cseKillRegs I.frame.scratch st
   | .vst w s _ => cseClearSlots s w.slots (cseKillRegs I.frame.scratch st)
@@ -1681,6 +1696,7 @@ private partial def treeReadsPreReg {I : Isa} (dest : Trie I.Loc)
 /-- Check if `r` is completely dead (holds no live-in var in `lv` and no hoisted imm) in `st`. -/
 private def cseRegDeadAt {I : Isa} (st : CseSt I) (lv : List Nat) (r : I.Reg) : Bool :=
   !(I.frame.scratch.contains r) &&
+  !(st.opaqueRegs.contains r) &&
   st.regs.lall fun (sa, r') =>
     r' != r || match sa with | .var x => !natMem x lv | _ => false
 
@@ -1955,12 +1971,18 @@ private partial def cseTree {I : Isa} (saved : List I.Reg) (r0? r1? : Option I.R
   | .call lv ip nv0 _ _ bs _ k, st, (pre, varT) =>
     let (st1, pre1, var1) :=
       cseDoNode r0? r1? elide dest distinctOps st pre varT lv ip false false [] k false
-    let dsts := dstGprsOf dest nv0 bs.length
-    let regsKeep := st1.regs.lfilter fun (_, r) => saved.contains r && !(dsts.contains r)
+    let retBinds : List (SymArg × I.Reg) := match I.assignRets bs with
+      | some locs => abiGprBindings nv0 locs
+      | none => []
+    let retRegs := retBinds.lmap Prod.snd
+    let regsKeep := st1.regs.lfilter fun (_, r) => saved.contains r && !(retRegs.contains r)
     let srKeep := st1.slotRegs.fold (fun m s rs =>
-      let rs1 := rs.lfilter fun r => saved.contains r && !(dsts.contains r)
+      let rs1 := rs.lfilter fun r => saved.contains r && !(retRegs.contains r)
       if rs1.isEmpty then m else m.insert s rs1) {}
-    let st2 : CseSt I := { st1 with regs := regsKeep, slotRegs := srKeep }
+    let opqKeep := if st1.opaqueRegs.isEmpty then []
+      else st1.opaqueRegs.lfilter fun r => saved.contains r && !(retRegs.contains r)
+    let st2 : CseSt I :=
+      { st1 with regs := retBinds ++ regsKeep, slotRegs := srKeep, opaqueRegs := opqKeep }
     cseTree saved r0? r1? elide dest distinctOps k st2 (pre1, var1)
   | .jnz lv ip _ _ t1 t2, st, (pre, varT) =>
     let (st1, pre1, var1) :=
@@ -1989,11 +2011,15 @@ an unmodified non-scratch GPR) and retarget short-distance clobbered reloads to 
 def csePreReloads (I : Isa) (saved : List I.Reg) (elide : Trie Bool) (dest : Trie I.Loc)
     (distinctOps : Trie (Nat × List Nat)) (entry : Trie (Entry I.Reg I.VReg I.Cond))
     (pre0 : Trie (PreStep I.Reg I.VReg I.Cond)) (var0 : Trie VariantHint)
-    (tRoot : Tree) (tBlocks : List (Nat × List (Nat × Ty) × Tree)) :
+    (tRoot : Tree) (tBlocks : List (Nat × List (Nat × Ty) × Tree))
+    (fnAs : List Ty := []) :
     Trie (PreStep I.Reg I.VReg I.Cond) × Trie VariantHint :=
   let r0? := I.frame.allocatable.head?
   let r1? := I.frame.allocatable[1]? <|> r0?
-  let acc0 := cseTree saved r0? r1? elide dest distinctOps tRoot {} (pre0, var0)
+  let stRoot : CseSt I := match I.assignArgs fnAs with
+    | some locs => { regs := abiGprBindings 0 locs }
+    | none => {}
+  let acc0 := cseTree saved r0? r1? elide dest distinctOps tRoot stRoot (pre0, var0)
   tBlocks.lfoldl (fun acc (l, ps, body) =>
     match entry.find? l with
     | none => acc

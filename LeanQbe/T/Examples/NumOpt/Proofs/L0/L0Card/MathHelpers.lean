@@ -6,11 +6,9 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardSpecs
 public import Init.Data.Rat.Lemmas
-import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
-import Init.Grind
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # `NumOpt.Proofs.L0Card.MathHelpers`: Pure `UnifiedProb` `ℓ₀`-Card / Top-`M` / Path Lemmas
@@ -34,20 +32,80 @@ namespace LeanQbe.T.Examples.NumOpt.Proofs.L0Card.MathHelpers
 
 open LeanQbe.T LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
-open LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardSpecs
+
+/-! ## 0. Private Direct `Rat`/`Nat` Micro-Helpers -/
+
+private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· + ·) := ⟨Rat.add_comm⟩
+
+private theorem m_r_tr {a b c : Rat} (h1 : a ≤ b) (h2 : b ≤ c) : a ≤ c := Rat.le_trans h1 h2
+private theorem m_r_al {a b c : Rat} (h : a ≤ b) : c + a ≤ c + b := Rat.add_le_add_left.mpr h
+private theorem m_r_ar {a b c : Rat} (h : a ≤ b) : a + c ≤ b + c := Rat.add_le_add_right.mpr h
+private theorem m_r_add {a b c d : Rat} (h1 : a ≤ b) (h2 : c ≤ d) : a + c ≤ b + d :=
+  m_r_tr (m_r_ar h1) (m_r_al h2)
+private theorem m_r_sub {a b c d : Rat} (h1 : a ≤ b) (h2 : d ≤ c) : a - c ≤ b - d := by
+  rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; exact m_r_add h1 (Rat.neg_le_neg h2)
+private theorem m_r_sub_nn {a b : Rat} (h : b ≤ a) : 0 ≤ a - b := by
+  have h1 := m_r_sub h (Rat.le_refl (a := b)); rwa [Rat.sub_self] at h1
+private theorem m_r_le_of_sub_nn {a b : Rat} (h : 0 ≤ a - b) : b ≤ a := by
+  have h1 := m_r_ar (c := b) h; rwa [Rat.zero_add, Rat.sub_eq_add_neg, Rat.add_assoc,
+    Rat.neg_add_cancel, Rat.add_zero] at h1
+private theorem m_r_le_of_sub_le {a b c : Rat} (h : a - b ≤ c) : a ≤ b + c := by
+  have h1 := m_r_ar (c := b) h
+  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero, Rat.add_comm] at h1
+  exact h1
+private theorem m_r_sub_le_of_le_add {a b c : Rat} (h : a ≤ b + c) : a - b ≤ c := by
+  have h1 := m_r_ar (c := -b) h
+  rwa [Rat.add_comm b c, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero,
+    ← Rat.sub_eq_add_neg] at h1
+private theorem m_r_le_add_r {a b : Rat} (hb : 0 ≤ b) : a ≤ a + b := by
+  have h := m_r_al (c := a) hb; rwa [Rat.add_zero] at h
+private theorem m_r_sub_zero (a : Rat) : a - 0 = a := by
+  rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+private theorem m_r_zero_sub (a : Rat) : 0 - a = -a := by
+  rw [Rat.sub_eq_add_neg, Rat.zero_add]
+private theorem m_r_sub_mul (a b c : Rat) : (a - b) * c = a * c - b * c := by
+  rw [Rat.sub_eq_add_neg, Rat.add_mul, Rat.neg_mul, ← Rat.sub_eq_add_neg]
+private theorem m_r_mul_sub (a b c : Rat) : a * (b - c) = a * b - a * c := by
+  rw [Rat.sub_eq_add_neg, Rat.mul_add, Rat.mul_neg, ← Rat.sub_eq_add_neg]
+private theorem m_r_sub_add_cancel (a b : Rat) : a - b + b = a := by
+  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.neg_add_cancel, Rat.add_zero]
+private theorem m_r_add_sub_cancel (a b : Rat) : a + b - b = a := by
+  rw [Rat.sub_eq_add_neg, Rat.add_assoc, Rat.add_neg_cancel, Rat.add_zero]
+private theorem m_r_lt_of_le_of_lt {a b c : Rat} (h1 : a ≤ b) (h2 : b < c) : a < c :=
+  Rat.not_le.mp fun hca => Rat.not_le.mpr h2 (Rat.le_trans hca h1)
+private theorem m_r_lt_of_lt_of_le {a b c : Rat} (h1 : a < b) (h2 : b ≤ c) : a < c :=
+  Rat.not_le.mp fun hca => Rat.not_le.mpr h1 (Rat.le_trans h2 hca)
+private theorem m_r_not_lt {a b : Rat} (h : a ≤ b) : ¬(b < a) := Rat.not_lt.mpr h
+private theorem m_nat_lt_of_le_ne {a b : Nat} (hle : a ≤ b) (hne : a ≠ b) : a < b :=
+  Nat.lt_of_le_of_ne hle hne
+private theorem m_nat_le_pred_of_lt {a b : Nat} (h : a < b) : a ≤ b - 1 :=
+  Nat.le_sub_of_add_le h
+private theorem m_nat_pred_lt {b : Nat} (h : 0 < b) : b - 1 < b :=
+  Nat.sub_lt h (Nat.zero_lt_one)
+private theorem m_nat_lt_pred_of_lt_ne {a b : Nat} (h : a < b) (hne : a ≠ b - 1) : a < b - 1 :=
+  Nat.lt_of_le_of_ne (Nat.le_sub_of_add_le h) hne
+private theorem m_nat_sub_add_one {a : Nat} (h : 0 < a) : a - 1 + 1 = a :=
+  Nat.sub_add_cancel h
+private theorem m_nat_add_le_add4 {a₁ b₁ a₂ b₂ a₃ b₃ a₄ b₄ : Nat}
+    (h1 : a₁ ≤ b₁) (h2 : a₂ ≤ b₂) (h3 : a₃ ≤ b₃) (h4 : a₄ ≤ b₄) :
+    a₁ + a₂ + a₃ + a₄ ≤ b₁ + b₂ + b₃ + b₄ :=
+  Nat.add_le_add (Nat.add_le_add (Nat.add_le_add h1 h2) h3) h4
+private theorem m_nat_add_mod8 {a b : Nat} (ha : a % 8 = 0) (hb : b % 8 = 0) : (a + b) % 8 = 0 := by
+  rw [Nat.add_mod, ha, hb]
 
 /-! ## 1. Basic `UnifiedProb` `ℓ₀` Objective & `μ`-Shifted Weak Duality + Screening -/
 
 private theorem finSum_eq_one {k : Nat} (hk : k = 1) (f : Fin k → Rat) :
-    finSum f = f ⟨0, by omega⟩ := by
+    finSum f = f ⟨0, hk ▸ Nat.zero_lt_one⟩ := by
   subst hk; unfold finSum
   change (0 : Rat) + f ⟨0, by decide⟩ = f ⟨0, by decide⟩
-  grind
+  exact Rat.zero_add _
 
 public theorem unifiedL0_penCoord_zero (P : UnifiedProb) (j : Fin P.p) : P.penCoord j 0 = 0 := by
   unfold UnifiedProb.penCoord ratPosPart ratNegPart ratSq
-  simp; grind
+  simp only [Rat.le_refl, ↓reduceIte, Rat.neg_zero, Rat.mul_zero, Rat.add_zero]
 
 public theorem unifiedL0_dot_matVec (P : UnifiedProb) (β : RVec P.p) (θ : RVec P.n) :
     dot (P.matVec β) θ = finSum (fun j : Fin P.p => β j * P.xtVec θ j) := by
@@ -55,15 +113,13 @@ public theorem unifiedL0_dot_matVec (P : UnifiedProb) (β : RVec P.p) (θ : RVec
   have h1 : finSum (fun i : Fin P.n => finSum (fun j : Fin P.p => P.X i j * β j) * θ i) =
       finSum (fun i : Fin P.n => finSum (fun j : Fin P.p => P.X i j * β j * θ i)) := by
     refine finSum_congr fun i => ?_
-    have hmul : finSum (fun j : Fin P.p => P.X i j * β j) * θ i =
-        θ i * finSum (fun j : Fin P.p => P.X i j * β j) := by grind
-    rw [hmul, ← finSum_mul_left]
-    exact finSum_congr fun j => by grind
+    rw [Rat.mul_comm _ (θ i), ← finSum_mul_left]
+    exact finSum_congr fun j => by rw [Rat.mul_comm (θ i)]
   rw [h1, finSum_swap]
   refine finSum_congr fun j => ?_
   unfold dot
   rw [← finSum_mul_left]
-  exact finSum_congr fun i => by grind
+  exact finSum_congr fun i => by rw [Rat.mul_comm (P.X i j), Rat.mul_assoc]
 
 public theorem unifiedL0_obj_of_unifiedObj {P : UnifiedProb} {lam0 : RVec P.p}
     (hval : L0CardValidProb P lam0) (β : RVec P.p) (s : Fin P.effNg → Rat) :
@@ -72,16 +128,17 @@ public theorem unifiedL0_obj_of_unifiedObj {P : UnifiedProb} {lam0 : RVec P.p}
   rcases hval with ⟨hng, hkind, _, _⟩
   unfold unifiedL0Obj UnifiedProb.unifiedObj
   have heff : P.effNg = 1 := by unfold UnifiedProb.effNg; simp [hng]
+  have h0eff : 0 < P.effNg := heff ▸ Nat.zero_lt_one
   have hblk : finSum (fun g : Fin P.effNg => P.blockPen g β (s g)) =
       finSum (fun j : Fin P.p => P.penCoord j (β j)) := by
     rw [finSum_eq_one heff]
     unfold UnifiedProb.blockPen
-    rw [hkind ⟨0, by omega⟩]
-    have hg0 : P.g0 ⟨0, by omega⟩ = 0 := P.hgPtr0
-    have hg1 : P.g1 ⟨0, by omega⟩ = P.p := by
+    rw [hkind ⟨0, h0eff⟩]
+    have hg0 : P.g0 ⟨0, h0eff⟩ = 0 := P.hgPtr0
+    have hg1 : P.g1 ⟨0, h0eff⟩ = P.p := by
       unfold UnifiedProb.g1
       have hlast := P.hgPtrLast
-      have heq : (⟨0, by omega⟩ : Fin P.effNg).succ =
+      have heq : (⟨0, h0eff⟩ : Fin P.effNg).succ =
           ⟨if P.ng == 0 then 1 else P.ng, Nat.lt_succ_self _⟩ := by
         apply Fin.ext; simp [hng]
       rw [heq]; exact hlast
@@ -90,7 +147,8 @@ public theorem unifiedL0_obj_of_unifiedObj {P : UnifiedProb} {lam0 : RVec P.p}
     exact finSum_congr fun j => by
       have hj : 0 ≤ j.val ∧ j.val < P.p := ⟨Nat.zero_le _, j.isLt⟩
       simp [hj]
-  rw [hblk, finSum_add]; grind
+  rw [hblk, finSum_add, Rat.add_comm (finSum fun j => if β j = 0 then 0 else lam0 j),
+    ← Rat.add_assoc]
 
 private theorem uCardSlack_nonneg {P : UnifiedProb} {lam0 : RVec P.p}
     {assign : Fin P.p → NodeState} {β : RVec P.p} {θ : RVec P.n} {μ : Rat} {C : Fin P.p → Rat}
@@ -108,21 +166,35 @@ private theorem uCardSlack_nonneg {P : UnifiedProb} {lam0 : RVec P.p}
   cases ha : assign j with
   | fixed0 =>
     have hz : β j = 0 := (hcons j).1 ha
-    rw [hz, unifiedL0_penCoord_zero P j]; simp; grind
+    rw [hz, unifiedL0_penCoord_zero P j]
+    simp only [↓reduceIte, reduceCtorEq, false_and, Rat.add_zero, Rat.zero_mul, m_r_sub_zero]
+    exact Rat.le_refl
   | fixed1 =>
     have hnz : β j ≠ 0 := (hcons j).2 ha
     have hcj := hC j (by rw [ha]; intro h; cases h) (β j) (hβ j).1 (hβ j).2
-    simp only [hnz, ↓reduceIte]; grind
+    rw [Rat.mul_comm] at hcj
+    simp only [hnz, ↓reduceIte, reduceCtorEq, false_and, Rat.add_zero]
+    rw [Rat.add_comm (lam0 j) (P.penCoord j (β j)), m_r_add_sub_cancel]
+    exact m_r_sub_nn hcj
   | undec =>
     by_cases hz : β j = 0
     · rw [hz, unifiedL0_penCoord_zero P j]
-      simp only [↓reduceIte]
-      have hm := L0BwenProb.rat_max_ge_left 0 (C j - lam0 j - μ)
-      grind
+      simp only [↓reduceIte, reduceCtorEq, ne_eq, not_true_eq_false, and_false, Rat.add_zero,
+        Rat.zero_add, Rat.zero_mul, m_r_sub_zero]
+      exact L0BwenProb.rat_max_ge_left 0 (C j - lam0 j - μ)
     · have hcj := hC j (by rw [ha]; intro h; cases h) (β j) (hβ j).1 (hβ j).2
-      simp only [hz, ↓reduceIte]
+      rw [Rat.mul_comm] at hcj
+      simp only [hz, ↓reduceIte, reduceCtorEq, ne_eq, not_false_eq_true, true_and, m_r_sub_zero]
       have hm := L0BwenProb.rat_max_ge_right 0 (C j - lam0 j - μ)
-      grind
+      have h1 : lam0 j + P.penCoord j (β j) + (C j - lam0 j - μ) + μ =
+          P.penCoord j (β j) + C j := by
+        rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
+          show lam0 j + P.penCoord j (β j) + (C j + -lam0 j + -μ) + μ =
+            P.penCoord j (β j) + C j + (lam0 j + -lam0 j) + (-μ + μ) by ac_rfl,
+          Rat.add_neg_cancel, Rat.neg_add_cancel, Rat.add_zero, Rat.add_zero]
+      have h2 := m_r_ar (c := μ) (m_r_al (c := lam0 j + P.penCoord j (β j)) hm)
+      rw [h1] at h2
+      exact m_r_sub_nn (m_r_tr hcj h2)
 
 private theorem unifiedL0_card_gap_ge {P : UnifiedProb} {lam0 : RVec P.p}
     {assign : Fin P.p → NodeState} {K : Nat} {θ : RVec P.n} {μ D_lo : Rat} {C : Fin P.p → Rat}
@@ -144,15 +216,34 @@ private theorem unifiedL0_card_gap_ge {P : UnifiedProb} {lam0 : RVec P.p}
     have hdot : dot (P.res β) θ = dot P.y θ - dot (P.matVec β) θ := by
       unfold dot UnifiedProb.res vecSub
       rw [← finSum_sub]
-      exact finSum_congr fun i => by grind
+      exact finSum_congr fun i => m_r_sub_mul _ _ _
     have hns : normSq (vecSub (P.res β) θ) =
         normSq (P.res β) - 2 * dot (P.res β) θ + normSq θ := by
       unfold normSq dot vecSub ratSq
       have h1 : finSum (fun i => (P.res β i - θ i) * (P.res β i - θ i)) =
-          finSum (fun i => P.res β i * P.res β i + ((-2) * (P.res β i * θ i) + θ i * θ i)) :=
-        finSum_congr fun i => by grind
-      rw [h1, finSum_add, finSum_add, finSum_mul_left]; grind
-    rw [hns, hdot]; grind
+          finSum (fun i => P.res β i * P.res β i + ((-2) * (P.res β i * θ i) + θ i * θ i)) := by
+        refine finSum_congr fun i => ?_
+        have h2eq : (-2 : Rat) * (P.res β i * θ i) = -(P.res β i * θ i) + -(P.res β i * θ i) := by
+          have h2 : (2 : Rat) = 1 + 1 := by
+            change ((2 : Nat) : Rat) = ((1 : Nat) : Rat) + ((1 : Nat) : Rat)
+            rw [← Rat.natCast_add]
+          rw [show (-2 : Rat) = -(2 : Rat) from rfl, h2, Rat.neg_mul, Rat.add_mul, Rat.one_mul,
+            Rat.neg_add]
+        rw [m_r_sub_mul, m_r_mul_sub, m_r_mul_sub, h2eq, Rat.mul_comm (θ i) (P.res β i),
+          Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+        ac_rfl
+      rw [h1, finSum_add, finSum_add, finSum_mul_left]
+      rw [Rat.neg_mul, ← Rat.add_assoc, ← Rat.sub_eq_add_neg]
+    have hhalf2 : (1 / 2 : Rat) * (2 * dot (P.res β) θ) = dot (P.res β) θ := by
+      rw [← Rat.mul_assoc, Rat.div_def, Rat.one_mul, Rat.inv_mul_cancel 2 (by decide), Rat.one_mul]
+    rw [hns, Rat.mul_add, m_r_mul_sub, hhalf2, hdot,
+      Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg, Rat.sub_eq_add_neg,
+      Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg, Rat.neg_add, Rat.neg_neg]
+    rw [show (1 / 2 : Rat) * normSq (P.res β) + (-dot P.y θ + dot (P.matVec β) θ) +
+        1 / 2 * normSq θ + -dot (P.matVec β) θ =
+        1 / 2 * normSq (P.res β) + (-dot P.y θ + 1 / 2 * normSq θ) +
+        (dot (P.matVec β) θ + -dot (P.matVec β) θ) by ac_rfl,
+      Rat.add_neg_cancel, Rat.add_zero]
   rw [unifiedL0_dot_matVec P β θ] at hsq
   have hfit_nn : 0 ≤ (1 / 2) * normSq (vecSub (P.res β) θ) :=
     Rat.mul_nonneg (rat_div_nonneg (by decide) (by decide)) (normSq_nonneg _)
@@ -163,11 +254,13 @@ private theorem unifiedL0_card_gap_ge {P : UnifiedProb} {lam0 : RVec P.p}
     refine finSum_congr fun j => ?_
     cases assign j <;> by_cases h0 : β j = 0 <;> simp [h0]
   have hcnt := consistent_supportCount_decomp hcons
+  have hle_nat : undecActiveCount assign β ≤ K - nodeFixed1Count assign :=
+    Nat.le_sub_of_add_le' (hcnt ▸ hcard)
   have hle_rat : (undecActiveCount assign β : Rat) ≤ ((K - nodeFixed1Count assign : Nat) : Rat) :=
-    Rat.natCast_le_natCast.mpr (by omega)
+    Rat.natCast_le_natCast.mpr hle_nat
   have hmu_nn : 0 ≤ (((K - nodeFixed1Count assign : Nat) : Rat) -
       (undecActiveCount assign β : Rat)) * μ :=
-    Rat.mul_nonneg (by grind) hμ
+    Rat.mul_nonneg (m_r_sub_nn hle_rat) hμ
   have hslack : finSum (fun j : Fin P.p =>
       (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j) -
       (if assign j = .fixed1 then lam0 j else 0) +
@@ -190,7 +283,7 @@ private theorem unifiedL0_card_gap_ge {P : UnifiedProb} {lam0 : RVec P.p}
       finSum (fun j : Fin P.p => if assign j = .fixed1 then lam0 j else 0) -
       finSum (fun j : Fin P.p => match assign j with
         | .fixed0 => 0 | .fixed1 => C j | .undec => max 0 (C j - lam0 j - μ)) := hD
-  clear hC _hβ hcons hcard hcnt hle_rat hD hslack hmu_sum
+  clear hC _hβ hcons hcard hcnt hle_nat hle_rat hD hslack hmu_sum
   generalize finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) = s1
   generalize finSum (fun j : Fin P.p => if assign j = .fixed1 then lam0 j else 0) = s2 at hD' ⊢
   generalize finSum (fun j : Fin P.p => match assign j with
@@ -201,7 +294,26 @@ private theorem unifiedL0_card_gap_ge {P : UnifiedProb} {lam0 : RVec P.p}
   generalize (1 / 2 : Rat) * normSq (P.res β) = fitB at hsq ⊢
   generalize dot P.y θ - (1 / 2 : Rat) * normSq θ = fitT at hsq hD'
   generalize (1 / 2 : Rat) * normSq (vecSub (P.res β) θ) = fitD at hsq hfit_nn
-  grind
+  have hstep1 : fitB + s1 - (fitT - kr * μ + s2 - s3) ≤ fitB + s1 - D_lo :=
+    m_r_sub Rat.le_refl hD'
+  have hmu_le : ua * μ ≤ kr * μ := by
+    rw [m_r_sub_mul] at hmu_nn; exact m_r_le_of_sub_nn hmu_nn
+  have hsq_le : -s4 ≤ fitB - fitT := by
+    have h1 := m_r_le_add_r (a := -s4) hfit_nn
+    rw [Rat.add_comm, ← Rat.sub_eq_add_neg, ← hsq] at h1
+    exact h1
+  have hcomb : s1 - s2 + s3 + ua * μ - s4 ≤ (fitB - fitT) + kr * μ + s1 - s2 + s3 := by
+    have h1 := m_r_add hsq_le hmu_le
+    have h2 := m_r_al (c := s1 - s2 + s3) h1
+    have hL : s1 - s2 + s3 + (-s4 + ua * μ) = s1 - s2 + s3 + ua * μ - s4 := by
+      simp only [Rat.sub_eq_add_neg]; ac_rfl
+    have hR : s1 - s2 + s3 + ((fitB - fitT) + kr * μ) = (fitB - fitT) + kr * μ + s1 - s2 + s3 := by
+      simp only [Rat.sub_eq_add_neg]; ac_rfl
+    rw [hL, hR] at h2; exact h2
+  have hident : (fitB - fitT) + kr * μ + s1 - s2 + s3 = fitB + s1 - (fitT - kr * μ + s2 - s3) := by
+    simp only [Rat.sub_eq_add_neg, Rat.neg_add, Rat.neg_neg]
+    ac_rfl
+  exact m_r_tr hcomb (hident ▸ hstep1)
 
 /-- **`μ`-Shifted Cardinality Weak Duality on `UnifiedProb` (`<= std3`):**
 For any box-feasible `β` consistent with `assign` and `‖β‖₀ ≤ K`, `D_lo ≤ unifiedL0Obj P lam0 β`. -/
@@ -212,7 +324,7 @@ public theorem unifiedL0_card_weak_duality {P : UnifiedProb} {lam0 : RVec P.p}
     D_lo ≤ unifiedL0Obj P lam0 β := by
   have hge := unifiedL0_card_gap_ge hcert hβ hcons hcard
   have hnn := finSum_nonneg fun j => uCardSlack_nonneg (lam0 := lam0) (μ := μ) hcert.1 hβ hcons j
-  grind
+  exact m_r_le_of_sub_nn (m_r_tr hnn hge)
 
 /-- **Strengthened `FIXED0` Screening on `UnifiedProb` (`<= std3`, works even at `lam0 = 0`!):**
 If `assign j = .undec` and `C j + G < lam0 j + μ` with `U - D_lo ≤ G`, then `β j = 0`. -/
@@ -233,15 +345,36 @@ public theorem unifiedL0_card_screen_fix0_sound {P : UnifiedProb} {lam0 : RVec P
        | .fixed1 => C j
        | .undec => max 0 (C j - lam0 j - μ)) +
       (if assign j = .undec ∧ β j ≠ 0 then μ else 0) -
-      β j * P.xtVec θ j ≤ G := by grind
+      β j * P.xtVec θ j ≤ G :=
+    m_r_tr hterm (m_r_tr hge (m_r_tr (m_r_sub hU Rat.le_refl) hG))
   by_cases h0 : β j = 0
   · exact h0
   · exfalso
     rw [hundec] at hΔ
-    simp only [h0, ↓reduceIte] at hΔ
+    simp only [h0, ↓reduceIte, reduceCtorEq, ne_eq, not_false_eq_true, true_and, m_r_sub_zero] at hΔ
     have hcj := hcert.1 j (by rw [hundec]; intro h; cases h) (β j) (hβ j).1 (hβ j).2
+    rw [Rat.mul_comm] at hcj
     have hmax := L0BwenProb.rat_max_ge_left 0 (C j - lam0 j - μ)
-    grind
+    have h1 : lam0 j + P.penCoord j (β j) + 0 + μ - β j * P.xtVec θ j ≤ G :=
+      m_r_tr (m_r_sub (m_r_ar (m_r_al hmax)) Rat.le_refl) hΔ
+    rw [Rat.add_zero] at h1
+    have h2 : lam0 j + μ - C j ≤ lam0 j + P.penCoord j (β j) + μ - β j * P.xtVec θ j := by
+      have h3 : -(C j) ≤ P.penCoord j (β j) - β j * P.xtVec θ j := by
+        have h4 := m_r_ar (c := -(C j) + -(β j * P.xtVec θ j)) hcj
+        rw [show β j * P.xtVec θ j + (-(C j) + -(β j * P.xtVec θ j)) =
+            -(C j) + (β j * P.xtVec θ j + -(β j * P.xtVec θ j)) by ac_rfl,
+          Rat.add_neg_cancel, Rat.add_zero,
+          show P.penCoord j (β j) + C j + (-(C j) + -(β j * P.xtVec θ j)) =
+            P.penCoord j (β j) + -(β j * P.xtVec θ j) + (C j + -(C j)) by ac_rfl,
+          Rat.add_neg_cancel, Rat.add_zero, ← Rat.sub_eq_add_neg] at h4
+        exact h4
+      have h4 := m_r_al (c := lam0 j + μ) h3
+      rw [← Rat.sub_eq_add_neg] at h4
+      have h5 : lam0 j + μ + (P.penCoord j (β j) - β j * P.xtVec θ j) =
+          lam0 j + P.penCoord j (β j) + μ - β j * P.xtVec θ j := by
+        rw [Rat.sub_eq_add_neg, Rat.sub_eq_add_neg]; ac_rfl
+      exact h5 ▸ h4
+    exact m_r_not_lt (m_r_le_of_sub_le (m_r_tr h2 h1)) hscr
 
 /-- **Strengthened `FIXED1` Screening on `UnifiedProb` (`<= std3`):**
 Using the exact same `C` from `L0CardNodeDualCert`, if `assign j = .undec` and
@@ -263,48 +396,33 @@ public theorem unifiedL0_card_screen_fix1_sound {P : UnifiedProb} {lam0 : RVec P
        | .fixed1 => C j
        | .undec => max 0 (C j - lam0 j - μ)) +
       (if assign j = .undec ∧ β j ≠ 0 then μ else 0) -
-      β j * P.xtVec θ j ≤ G := by grind
+      β j * P.xtVec θ j ≤ G :=
+    m_r_tr hterm (m_r_tr hge (m_r_tr (m_r_sub hU Rat.le_refl) hG))
   intro h0
   rw [hundec, h0, unifiedL0_penCoord_zero P j] at hΔ
-  simp only [↓reduceIte] at hΔ
+  simp only [↓reduceIte, reduceCtorEq, ne_eq, not_true_eq_false, and_false, Rat.add_zero,
+    Rat.zero_add, Rat.zero_mul, m_r_sub_zero] at hΔ
   have hmax := L0BwenProb.rat_max_ge_right 0 (C j - lam0 j - μ)
-  grind
+  have hle : C j - lam0 j - μ ≤ G := m_r_tr hmax hΔ
+  have hle2 : C j ≤ lam0 j + μ + G := by
+    have h1 := m_r_le_of_sub_le (m_r_le_of_sub_le hle)
+    rwa [show lam0 j + (μ + G) = lam0 j + μ + G by ac_rfl] at h1
+  exact m_r_not_lt hle2 hscr
 
 /-! ## 2. `TopMPool` List Plumbing & `UnifiedL0TopMPoolInv` Transitions -/
 
 private theorem getD_mem_of_lt {α : Type} (l : List α) (d : α) {i : Nat} (hi : i < l.length) :
     l.getD i d ∈ l := by
-  induction l generalizing i with
-  | nil => simp at hi
-  | cons a t ih =>
-    cases i with
-    | zero => exact List.mem_cons_self
-    | succ k =>
-      simp only [List.length_cons] at hi
-      exact List.mem_cons_of_mem a (ih (by omega))
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; exact List.getElem_mem hi
 
 private theorem exists_getD_of_mem {α : Type} (l : List α) (d : α) {x : α} (hx : x ∈ l) :
     ∃ i : Nat, i < l.length ∧ l.getD i d = x := by
-  induction l with
-  | nil => cases hx
-  | cons a t ih =>
-    simp only [List.mem_cons] at hx
-    rcases hx with rfl | ht
-    · exact ⟨0, by simp, rfl⟩
-    · rcases ih ht with ⟨k, hk, heq⟩
-      exact ⟨k + 1, by simp; omega, heq⟩
+  rcases List.getElem_of_mem hx with ⟨i, hi, rfl⟩
+  exact ⟨i, hi, by rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]; rfl⟩
 
 private theorem getD_take_of_lt {α : Type} (l : List α) (d : α) {n i : Nat} (hi : i < n) :
     (l.take n).getD i d = l.getD i d := by
-  induction l generalizing n i with
-  | nil => simp
-  | cons a t ih =>
-    cases n with
-    | zero => omega
-    | succ n =>
-      cases i with
-      | zero => rfl
-      | succ k => exact ih (by omega)
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_take, hi, ↓reduceIte]
 
 public theorem pairwise_iff_getD {α : Type} (R : α → α → Prop) (l : List α) (d : α) :
     l.Pairwise R ↔ ∀ a b : Nat, a < b → b < l.length → R (l.getD a d) (l.getD b d) := by
@@ -317,20 +435,22 @@ public theorem pairwise_iff_getD {α : Type} (R : α → α → Prop) (l : List 
       cases a with
       | zero =>
         cases b with
-        | zero => omega
+        | zero => exact absurd hab (Nat.lt_irrefl 0)
         | succ b' =>
           simp only [List.length_cons] at hb
-          exact hx (xs.getD b' d) (getD_mem_of_lt xs d (by omega))
+          exact hx (xs.getD b' d) (getD_mem_of_lt xs d (Nat.lt_of_succ_lt_succ hb))
       | succ a' =>
         cases b with
-        | zero => omega
+        | zero => exact absurd hab (Nat.not_lt_zero _)
         | succ b' =>
           simp only [List.length_cons] at hb
-          exact hxs a' b' (by omega) (by omega)
+          exact hxs a' b' (Nat.lt_of_succ_lt_succ hab) (Nat.lt_of_succ_lt_succ hb)
     · intro h
-      refine ⟨fun y hy => ?_, fun a b hab hb => h (a + 1) (b + 1) (by omega) (by simp; omega)⟩
+      refine ⟨fun y hy => ?_, fun a b hab hb =>
+        h (a + 1) (b + 1) (Nat.succ_lt_succ hab)
+          (by rw [List.length_cons]; exact Nat.succ_lt_succ hb)⟩
       rcases exists_getD_of_mem xs d hy with ⟨k, hk, rfl⟩
-      exact h 0 (k + 1) (Nat.zero_lt_succ k) (by simp; omega)
+      exact h 0 (k + 1) (Nat.zero_lt_succ k) (by rw [List.length_cons]; exact Nat.succ_lt_succ hk)
 
 private theorem pairwise_take {α : Type} {R : α → α → Prop} {l : List α}
     (hp : l.Pairwise R) (n : Nat) : (l.take n).Pairwise R := by
@@ -358,7 +478,11 @@ private theorem insertSorted_mem {p : Nat} (e x : TopMEntry p) (l : List (TopMEn
   | cons y ys ih =>
     unfold insertSorted; split
     · simp [List.mem_cons]
-    · simp only [List.mem_cons, ih]; grind
+    · simp only [List.mem_cons, ih]
+      exact ⟨fun h => h.elim (fun h1 => Or.inr (Or.inl h1))
+               (fun h2 => h2.elim Or.inl (fun h3 => Or.inr (Or.inr h3))),
+             fun h => h.elim (fun h1 => Or.inr (Or.inl h1))
+               (fun h2 => h2.elim Or.inl (fun h3 => Or.inr (Or.inr h3)))⟩
 
 private theorem insertSorted_sorted {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
     (hs : l.Pairwise (fun x y => x.pHi ≤ y.pHi)) :
@@ -374,12 +498,12 @@ private theorem insertSorted_sorted {p : Nat} (e : TopMEntry p) (l : List (TopME
       simp only [List.mem_cons] at hz
       rcases hz with rfl | hys
       · exact hle
-      · have := hc.1 z hys; grind
+      · exact Rat.le_trans hle (hc.1 z hys)
     · simp only [hle, ↓reduceIte, List.pairwise_cons]
       refine ⟨fun z hz => ?_, ih hc.2⟩
       rw [insertSorted_mem] at hz
       rcases hz with rfl | hys
-      · grind
+      · exact Rat.le_of_lt (Rat.not_le.mp hle)
       · exact hc.1 z hys
 
 private theorem insertSorted_distinct {p : Nat} (e : TopMEntry p) (l : List (TopMEntry p))
@@ -437,8 +561,8 @@ private theorem removeAt_length {α : Type} (idx : Nat) (l : List α) (h : idx <
     | zero => simp [removeAt]
     | succ k =>
       simp only [List.length_cons] at h
-      have hk := ih k (by omega)
-      simp only [removeAt, List.length_cons]; omega
+      have hk := ih k (Nat.lt_of_succ_lt_succ h)
+      simp only [removeAt, List.length_cons]; rw [hk]
 
 private theorem removeAt_mem_subset {α : Type} {idx : Nat} {l : List α} {x : α}
     (hx : x ∈ removeAt idx l) : x ∈ l := by
@@ -474,13 +598,16 @@ private theorem removeAt_mem_of_ne {α : Type} (l : List α) (d : α) {idx a : N
     | zero =>
       cases a with
       | zero => exact absurd rfl hne
-      | succ a' => simp only [List.length_cons] at ha; exact getD_mem_of_lt xs d (by omega)
+      | succ a' =>
+        simp only [List.length_cons] at ha
+        exact getD_mem_of_lt xs d (Nat.lt_of_succ_lt_succ ha)
     | succ k =>
       cases a with
       | zero => exact List.mem_cons_self
       | succ a' =>
         simp only [List.length_cons] at ha
-        exact List.mem_cons_of_mem x (ih (by omega) (by omega))
+        exact List.mem_cons_of_mem x (ih (Nat.lt_of_succ_lt_succ ha)
+          fun h => hne (congrArg Nat.succ h))
 
 private theorem removeAt_not_suppEq {p : Nat} (l : List (TopMEntry p))
     (hd : l.Pairwise (fun x y => ¬ suppEq x.beta y.beta))
@@ -501,9 +628,9 @@ private theorem removeAt_not_suppEq {p : Nat} (l : List (TopMEntry p))
       simp only [List.length_cons] at hidx
       rcases hx with rfl | ht
       · intro hEq
-        have hmem := getD_mem_of_lt t (defaultTopMEntry p) (by omega : k < t.length)
+        have hmem := getD_mem_of_lt t (defaultTopMEntry p) (Nat.lt_of_succ_lt_succ hidx)
         exact hc.1 _ hmem (suppEq_trans (suppEq_symm hEq) hsame)
-      · exact ih hc.2 (by omega) hsame x ht
+      · exact ih hc.2 (Nat.lt_of_succ_lt_succ hidx) hsame x ht
 
 private theorem unifiedTopMPoolValid_iff_pairwise {P : UnifiedProb} {lam0 : RVec P.p}
     {mode : CardMode} {M : Nat} {pool : TopMPool P.p} :
@@ -520,8 +647,9 @@ private theorem unifiedTopMPoolValid_iff_pairwise {P : UnifiedProb} {lam0 : RVec
         pool.entries (defaultTopMEntry P.p)]
   constructor
   · intro ⟨hlen, hfeas, hdist, hsort⟩
-    refine ⟨hlen, fun e he => ?_, fun a b hab hb => hdist a b (by omega) hb (by omega),
-      fun a b hab hb => hsort a b (by omega) hb⟩
+    refine ⟨hlen, fun e he => ?_,
+      fun a b hab hb => hdist a b (Nat.lt_trans hab hb) hb (Nat.ne_of_lt hab),
+      fun a b hab hb => hsort a b (Nat.le_of_lt hab) hb⟩
     rcases exists_getD_of_mem pool.entries (defaultTopMEntry P.p) he with ⟨a, ha, rfl⟩
     exact hfeas a ha
   · intro ⟨hlen, hfeas, hdist, hsort⟩
@@ -529,10 +657,12 @@ private theorem unifiedTopMPoolValid_iff_pairwise {P : UnifiedProb} {lam0 : RVec
       fun a b ha hb hne => ?_, fun a b hab hb => ?_⟩
     · by_cases hlt : a < b
       · exact hdist a b hlt hb
-      · intro heq; exact hdist b a (by omega) ha (suppEq_symm heq)
+      · intro heq
+        exact hdist b a (Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt) (Ne.symm hne)) ha
+          (suppEq_symm heq)
     · by_cases heq : a = b
       · subst heq; exact Rat.le_refl
-      · exact hsort a b (by omega) hb
+      · exact hsort a b (Nat.lt_of_le_of_ne hab heq) hb
 
 public theorem unifiedL0_topm_empty_valid (P : UnifiedProb) (lam0 : RVec P.p)
     (mode : CardMode) (M : Nat) :
@@ -581,9 +711,8 @@ public theorem unifiedL0_topm_valid_of_update_same_supp {P : UnifiedProb} {lam0 
   rcases hv with ⟨hlen, hfeas_all, hpw_dist, hpw_sort⟩
   have hlen_upd : (poolUpdateSameSupp pool idx e).len = pool.len := by
     unfold poolUpdateSameSupp TopMPool.len
-    rw [insertSorted_length]
-    have hr := removeAt_length idx pool.entries hidx; omega
-  refine ⟨by omega, fun x hx => ?_,
+    rw [insertSorted_length, removeAt_length idx pool.entries hidx]
+  refine ⟨hlen_upd ▸ hlen, fun x hx => ?_,
     insertSorted_distinct e _ (removeAt_pairwise idx hpw_dist)
       (removeAt_not_suppEq pool.entries hpw_dist hidx hsame),
     insertSorted_sorted e _ (removeAt_pairwise idx hpw_sort)⟩
@@ -608,7 +737,7 @@ public theorem unifiedL0_topm_insert_distinct {P : UnifiedProb} {lam0 : RVec P.p
   rcases hfit with hlt | ⟨hfull, hMpos, hle_last⟩
   · have htake_eq : (insertSorted e pool.entries).take M = insertSorted e pool.entries := by
       apply List.take_of_length_le
-      rw [insertSorted_length]; unfold TopMPool.len at hlt; omega
+      rw [insertSorted_length]; exact hlt
     rcases hinv.2 β hβ hmode with ⟨a, ha, hsupp, hgap⟩ | hopen | ⟨hfull', _, _⟩
     · have hmem :
           pool.entries.getD a (defaultTopMEntry P.p) ∈ (poolInsertDistinct M pool e).entries := by
@@ -620,9 +749,9 @@ public theorem unifiedL0_topm_insert_distinct {P : UnifiedProb} {lam0 : RVec P.p
       · unfold TopMPool.beta; rw [heq]; exact hsupp
       · unfold TopMPool.pHi; rw [heq]; exact hgap
     · exact Or.inr (Or.inl hopen)
-    · omega
+    · exact absurd hfull' (Nat.ne_of_lt hlt)
   · have hM_eq : pool.entries.length = M := hfull
-    have hpos_len : 0 < pool.entries.length := by omega
+    have hpos_len : 0 < pool.entries.length := hM_eq.symm ▸ hMpos
     have hle_last' : e.pHi ≤ (pool.entries.getD (pool.entries.length - 1)
         (defaultTopMEntry P.p)).pHi := by rw [hM_eq]; exact hle_last
     have hexact : (insertSorted e pool.entries).take M =
@@ -630,13 +759,15 @@ public theorem unifiedL0_topm_insert_distinct {P : UnifiedProb} {lam0 : RVec P.p
       rw [← hM_eq]; exact insertSorted_take_exact e pool.entries hpos_len hle_last'
     have hnew_len : (poolInsertDistinct M pool e).len = M := by
       unfold poolInsertDistinct TopMPool.len
-      rw [hexact, insertSorted_length, List.length_take]; omega
+      rw [hexact, insertSorted_length, List.length_take, hM_eq,
+        Nat.min_eq_left (Nat.sub_le M 1), m_nat_sub_add_one hMpos]
+    have hM1lt : M - 1 < M := m_nat_pred_lt hMpos
     have hnew_last_le : (poolInsertDistinct M pool e).pHi (M - 1) ≤ pool.pHi (M - 1) := by
       let lastE := (poolInsertDistinct M pool e).entries.getD (M - 1) (defaultTopMEntry P.p)
       have hmem : lastE ∈ insertSorted e (pool.entries.take (M - 1)) := by
         have hm := getD_mem_of_lt (poolInsertDistinct M pool e).entries (defaultTopMEntry P.p)
-          (i := M - 1)
-          (by rw [show (poolInsertDistinct M pool e).entries.length = M from hnew_len]; omega)
+          (i := M - 1) (by
+            change M - 1 < (poolInsertDistinct M pool e).len; rw [hnew_len]; exact hM1lt)
         change lastE ∈ (insertSorted e pool.entries).take M at hm
         rwa [hexact] at hm
       rw [insertSorted_mem] at hmem
@@ -645,19 +776,20 @@ public theorem unifiedL0_topm_insert_distinct {P : UnifiedProb} {lam0 : RVec P.p
       · rw [heq]; exact hle_last
       · rcases exists_getD_of_mem (pool.entries.take (M - 1)) (defaultTopMEntry P.p) htake
           with ⟨k, hk, hkeq⟩
-        rw [List.length_take] at hk
-        have hklt : k < M - 1 := by omega
-        rw [getD_take_of_lt pool.entries (defaultTopMEntry P.p) hklt] at hkeq
+        rw [List.length_take, hM_eq, Nat.min_eq_left (Nat.sub_le M 1)] at hk
+        rw [getD_take_of_lt pool.entries (defaultTopMEntry P.p) hk] at hkeq
         rw [← hkeq]
-        exact hinv.1.2.2.2 k (M - 1) (by omega) (by omega)
+        exact hinv.1.2.2.2 k (M - 1) (Nat.le_of_lt hk) (hfull.symm ▸ hM1lt)
     rcases hinv.2 β hβ hmode with ⟨a, ha, hsupp, hgap⟩ | hopen | ⟨_, _, hcut⟩
     · by_cases hlast : a = M - 1
-      · subst hlast; exact Or.inr (Or.inr ⟨hnew_len, hMpos, by grind⟩)
-      · have halt : a < M - 1 := by omega
+      · subst hlast
+        exact Or.inr (Or.inr ⟨hnew_len, hMpos, m_r_tr (m_r_sub hnew_last_le Rat.le_refl) hgap⟩)
+      · have halt : a < M - 1 := m_nat_lt_pred_of_lt_ne (hfull ▸ ha) hlast
         have hmem_take :
             pool.entries.getD a (defaultTopMEntry P.p) ∈ pool.entries.take (M - 1) := by
           rw [← getD_take_of_lt pool.entries (defaultTopMEntry P.p) halt]
-          apply getD_mem_of_lt; rw [List.length_take]; omega
+          apply getD_mem_of_lt
+          rw [List.length_take, hM_eq, Nat.min_eq_left (Nat.sub_le M 1)]; exact halt
         have hmem : pool.entries.getD a (defaultTopMEntry P.p) ∈
             (poolInsertDistinct M pool e).entries := by
           unfold poolInsertDistinct; rw [hexact, insertSorted_mem]; exact Or.inr hmem_take
@@ -667,7 +799,7 @@ public theorem unifiedL0_topm_insert_distinct {P : UnifiedProb} {lam0 : RVec P.p
         · unfold TopMPool.beta; rw [heq]; exact hsupp
         · unfold TopMPool.pHi; rw [heq]; exact hgap
     · exact Or.inr (Or.inl hopen)
-    · exact Or.inr (Or.inr ⟨hnew_len, hMpos, by grind⟩)
+    · exact Or.inr (Or.inr ⟨hnew_len, hMpos, m_r_tr (m_r_sub hnew_last_le Rat.le_refl) hcut⟩)
 
 public theorem unifiedL0_topm_update_same_supp {P : UnifiedProb} {lam0 : RVec P.p}
     {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol : Rat}
@@ -683,8 +815,7 @@ public theorem unifiedL0_topm_update_same_supp {P : UnifiedProb} {lam0 : RVec P.
     unifiedL0_topm_valid_of_update_same_supp hinv.1 idx hidx e he_feas he_card he_obj hsame
   have hlen_upd : (poolUpdateSameSupp pool idx e).len = pool.len := by
     unfold poolUpdateSameSupp TopMPool.len
-    rw [insertSorted_length]
-    have hr := removeAt_length idx pool.entries hidx; omega
+    rw [insertSorted_length, removeAt_length idx pool.entries hidx]
   refine ⟨hv_new, fun β hβ hmode => ?_⟩
   rcases hinv.2 β hβ hmode with ⟨a, ha, hsupp, hgap⟩ | hopen | ⟨hfull, hMpos, hcut⟩
   · by_cases haeq : a = idx
@@ -695,7 +826,7 @@ public theorem unifiedL0_topm_update_same_supp {P : UnifiedProb} {lam0 : RVec P.
         with ⟨a', ha', hget⟩
       refine Or.inl ⟨a', ha', ?_, ?_⟩
       · unfold TopMPool.beta; rw [hget]; exact suppEq_trans hsupp (suppEq_symm hsame)
-      · unfold TopMPool.pHi; rw [hget]; grind
+      · unfold TopMPool.pHi; rw [hget]; exact m_r_tr (m_r_sub hle Rat.le_refl) hgap
     · have hmem : pool.entries.getD a (defaultTopMEntry P.p) ∈
           (poolUpdateSameSupp pool idx e).entries := by
         unfold poolUpdateSameSupp; rw [insertSorted_mem]
@@ -706,23 +837,28 @@ public theorem unifiedL0_topm_update_same_supp {P : UnifiedProb} {lam0 : RVec P.
       · unfold TopMPool.beta; rw [hget]; exact hsupp
       · unfold TopMPool.pHi; rw [hget]; exact hgap
   · exact Or.inr (Or.inl hopen)
-  · have hlast_le : (poolUpdateSameSupp pool idx e).pHi (M - 1) ≤ pool.pHi (M - 1) := by
+  · have hM1lt : M - 1 < M := m_nat_pred_lt hMpos
+    have hlast_le : (poolUpdateSameSupp pool idx e).pHi (M - 1) ≤ pool.pHi (M - 1) := by
       let lastE := (poolUpdateSameSupp pool idx e).entries.getD (M - 1) (defaultTopMEntry P.p)
       have hmem : lastE ∈ insertSorted e (removeAt idx pool.entries) :=
         getD_mem_of_lt (poolUpdateSameSupp pool idx e).entries (defaultTopMEntry P.p)
-          (i := M - 1) (by change M - 1 < (poolUpdateSameSupp pool idx e).len; omega)
+          (i := M - 1) (by
+            change M - 1 < (poolUpdateSameSupp pool idx e).len
+            rw [hlen_upd, hfull]; exact hM1lt)
       rw [insertSorted_mem] at hmem
       change lastE.pHi ≤ pool.pHi (M - 1)
       have hlenM : pool.entries.length = M := hfull
       rcases hmem with heq | hrem
       · rw [heq]
-        have hidx_le := hinv.1.2.2.2 idx (M - 1) (by omega) (by omega)
-        grind
+        have hidx_le := hinv.1.2.2.2 idx (M - 1)
+          (m_nat_le_pred_of_lt (hfull ▸ hidx)) (hfull.symm ▸ hM1lt)
+        exact m_r_tr hle hidx_le
       · rcases exists_getD_of_mem pool.entries (defaultTopMEntry P.p) (removeAt_mem_subset hrem)
           with ⟨k, hk, hkeq⟩
         rw [← hkeq]
-        exact hinv.1.2.2.2 k (M - 1) (by omega) (by omega)
-    exact Or.inr (Or.inr ⟨by omega, hMpos, by grind⟩)
+        exact hinv.1.2.2.2 k (M - 1) (m_nat_le_pred_of_lt (hlenM ▸ hk)) (hfull.symm ▸ hM1lt)
+    exact Or.inr (Or.inr ⟨hlen_upd.trans hfull, hMpos,
+      m_r_tr (m_r_sub hlast_le Rat.le_refl) hcut⟩)
 
 public theorem unifiedL0_topm_prune {P : UnifiedProb} {lam0 : RVec P.p}
     {mode : CardMode} {M : Nat} {pool : TopMPool P.p} {tol μ D_lo : Rat}
@@ -739,7 +875,7 @@ public theorem unifiedL0_topm_prune {P : UnifiedProb} {lam0 : RVec P.p}
   · simp only [List.mem_cons] at hb
     rcases hb with rfl | hrest
     · have hw := unifiedL0_card_weak_duality hcert hβ hcons (cardFeas_le_cap hmode)
-      exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+      exact Or.inr (Or.inr ⟨hfull, hMpos, m_r_tr (m_r_sub Rat.le_refl hw) hprune⟩)
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -771,7 +907,9 @@ public theorem unifiedL0_topm_screen_partial {P : UnifiedProb} {lam0 : RVec P.p}
           exact ⟨fun hf => (by cases hf),
             fun _ => unifiedL0_card_screen_fix1_sound hcert hβ hcons
               (cardFeas_le_cap hmode) hU hG j hu hscr⟩
-      · exact Or.inr (Or.inr ⟨hfull, hMpos, by grind⟩)
+      · have hle : pool.pHi (M - 1) - unifiedL0Obj P lam0 β ≤ 0 :=
+          m_r_sub_le_of_le_add (by rw [Rat.add_zero]; exact Rat.le_of_lt (Rat.not_le.mp hU))
+        exact Or.inr (Or.inr ⟨hfull, hMpos, m_r_tr hle htol⟩)
     · exact Or.inr (Or.inl ⟨b, List.mem_cons_of_mem _ hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -852,7 +990,7 @@ public theorem unifiedL0_topm_infeasible_zero_box {P : UnifiedProb} {lam0 : RVec
       have ⟨h1, h2⟩ := hβ j
       rw [hlo] at h1; rw [hhi] at h2
       unfold loSat at h1; unfold hiSat at h2
-      exact False.elim (hnz (by grind))
+      exact False.elim (hnz (Rat.le_antisymm h2 h1))
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -905,7 +1043,7 @@ public theorem unifiedL0_topm_close_leaf {P : UnifiedProb} {lam0 : RVec P.p}
     rcases hb with rfl | hrest
     · have hsupp := consistent_leaf_suppEq hleaf hcons hcons_a
       have hw := unifiedL0_card_weak_duality hcert hβ hcons (cardFeas_le_cap hmode)
-      exact Or.inl ⟨a, ha, hsupp, by grind⟩
+      exact Or.inl ⟨a, ha, hsupp, m_r_tr (m_r_sub Rat.le_refl hw) hgap⟩
     · exact Or.inr (Or.inl ⟨b, hrest, hcons⟩)
   · exact Or.inr (Or.inr hcut)
 
@@ -921,36 +1059,46 @@ private theorem fin_pigeonhole_lt {M k : Nat} (hlt : k < M) (g : Fin M → Fin k
       by_cases hex2 : ∃ j : Fin M, j ≠ i0 ∧ (g j).val = k
       · rcases hex2 with ⟨j0, hjne, hj0⟩
         exact ⟨i0, j0, fun h => hjne h.symm, Fin.ext (hi0.trans hj0.symm)⟩
-      · have hM2 : k < M - 1 := by omega
+      · have hMpos : 0 < M := Nat.lt_trans (Nat.zero_lt_succ k) hlt
+        have hM2 : k < M - 1 :=
+          Nat.lt_of_succ_lt_succ (m_nat_sub_add_one hMpos ▸ hlt)
         let skip : Fin (M - 1) → Fin M := fun t =>
-          if ht : t.val < i0.val then ⟨t.val, by omega⟩ else ⟨t.val + 1, by omega⟩
+          if ht : t.val < i0.val then
+            ⟨t.val, Nat.lt_trans ht i0.isLt⟩
+          else
+            ⟨t.val + 1, Nat.lt_of_lt_of_eq (Nat.succ_lt_succ t.isLt) (m_nat_sub_add_one hMpos)⟩
         have hskip_ne : ∀ t : Fin (M - 1), skip t ≠ i0 := by
           intro t heq; dsimp only [skip] at heq
-          split at heq <;> (have hval := congrArg Fin.val heq; dsimp only at hval; omega)
+          by_cases ht : t.val < i0.val
+          · simp only [ht, ↓reduceDIte] at heq
+            exact Nat.ne_of_lt ht (congrArg Fin.val heq)
+          · simp only [ht, ↓reduceDIte] at heq
+            have hv : t.val + 1 = i0.val := congrArg Fin.val heq
+            exact ht (hv ▸ Nat.lt_succ_self t.val)
         have hskip_inj : ∀ t₁ t₂ : Fin (M - 1), skip t₁ = skip t₂ → t₁ = t₂ := by
           intro t₁ t₂ heq; dsimp only [skip] at heq
           by_cases h1 : t₁.val < i0.val <;> by_cases h2 : t₂.val < i0.val <;>
             simp only [h1, h2, ↓reduceDIte] at heq
-          · have hval := congrArg Fin.val heq; dsimp only at hval; exact Fin.ext hval
-          · have hval := congrArg Fin.val heq; dsimp only at hval; omega
-          · have hval := congrArg Fin.val heq; dsimp only at hval; omega
-          · have hval := congrArg Fin.val heq; dsimp only at hval; exact Fin.ext (by omega)
+          · have hv := congrArg Fin.val heq; dsimp only at hv; exact Fin.ext hv
+          · have hv := congrArg Fin.val heq; dsimp only at hv
+            rw [hv] at h1; exact absurd (Nat.lt_trans (Nat.lt_succ_self t₂.val) h1) h2
+          · have hv := congrArg Fin.val heq; dsimp only at hv
+            rw [← hv] at h2; exact absurd (Nat.lt_trans (Nat.lt_succ_self t₁.val) h2) h1
+          · have hv := congrArg Fin.val heq; dsimp only at hv
+            exact Fin.ext (Nat.succ.inj hv)
         let g' : Fin (M - 1) → Fin k := fun t =>
-          ⟨(g (skip t)).val, by
-            have hlt' := (g (skip t)).isLt
-            have hne' : (g (skip t)).val ≠ k := fun h => hex2 ⟨skip t, hskip_ne t, h⟩
-            omega⟩
+          ⟨(g (skip t)).val,
+            Nat.lt_of_le_of_ne (Nat.le_of_lt_succ (g (skip t)).isLt)
+              (fun h => hex2 ⟨skip t, hskip_ne t, h⟩)⟩
         rcases ih hM2 g' with ⟨t₁, t₂, htne, hgeq⟩
-        have hval := congrArg Fin.val hgeq
-        exact ⟨skip t₁, skip t₂, fun h => htne (hskip_inj t₁ t₂ h), Fin.ext hval⟩
+        have hv := congrArg Fin.val hgeq; dsimp only [g'] at hv
+        exact ⟨skip t₁, skip t₂, fun h => htne (hskip_inj t₁ t₂ h), Fin.ext hv⟩
     · let g' : Fin M → Fin k := fun i =>
-        ⟨(g i).val, by
-          have hlt' := (g i).isLt
-          have hne' : (g i).val ≠ k := fun h => hex ⟨i, h⟩
-          omega⟩
-      rcases ih (by omega : k < M) g' with ⟨i, j, hij, hgeq⟩
-      have hval := congrArg Fin.val hgeq
-      exact ⟨i, j, hij, Fin.ext hval⟩
+        ⟨(g i).val,
+          Nat.lt_of_le_of_ne (Nat.le_of_lt_succ (g i).isLt) (fun h => hex ⟨i, h⟩)⟩
+      rcases ih (Nat.lt_of_succ_lt hlt) g' with ⟨i, j, hij, hgeq⟩
+      have hv := congrArg Fin.val hgeq; dsimp only [g'] at hv
+      exact ⟨i, j, hij, Fin.ext hv⟩
 
 /-- **Global Top-`M` Rashomon Optimality + Completeness on `UnifiedProb` (`<= std3`):**
 Direct `UnifiedProb` counterpart of `l0_topm_stack_empty_rashomon_opt`. -/
@@ -976,8 +1124,8 @@ public theorem unifiedL0_topm_stack_empty_rashomon_opt {P : UnifiedProb} {lam0 :
     rcases hinv.2 β hβ hmode with ⟨a, ha, hs, _⟩ | ⟨_, hmem, _⟩ | ⟨hfull, hMpos, hcut⟩
     · exact False.elim (hnot a ha hs)
     · simp at hmem
-    · have hobj := (hinv.1.2.1 (M - 1) (by omega)).2.2
-      exact ⟨hfull, hMpos, hcut, by grind⟩
+    · have hobj := (hinv.1.2.1 (M - 1) (hfull.symm ▸ m_nat_pred_lt hMpos)).2.2
+      exact ⟨hfull, hMpos, hcut, m_r_tr (m_r_sub hobj Rat.le_refl) hcut⟩
   · intro a ha β hβ hmode hsupp
     have hobj_a := (hinv.1.2.1 a ha).2.2
     rcases hinv.2 β hβ hmode with ⟨b, hb, hsb, hgap⟩ | ⟨_, hmem, _⟩ | ⟨hfull, hMpos, hcut⟩
@@ -986,23 +1134,25 @@ public theorem unifiedL0_topm_stack_empty_rashomon_opt {P : UnifiedProb} {lam0 :
         · exact heq
         · exfalso
           exact hinv.1.2.2.1 a b ha hb heq (suppEq_trans (suppEq_symm hsupp) hsb)
-      subst hab; exact ⟨hgap, by grind⟩
+      subst hab; exact ⟨hgap, m_r_tr (m_r_sub hobj_a Rat.le_refl) hgap⟩
     · simp at hmem
-    · have hsort := hinv.1.2.2.2 a (M - 1) (by omega) (by omega)
-      exact ⟨by grind, by grind⟩
+    · have hsort := hinv.1.2.2.2 a (M - 1)
+        (m_nat_le_pred_of_lt (hfull ▸ ha)) (hfull.symm ▸ m_nat_pred_lt hMpos)
+      have hgap := m_r_tr (m_r_sub hsort Rat.le_refl) hcut
+      exact ⟨hgap, m_r_tr (m_r_sub hobj_a Rat.le_refl) hgap⟩
   · intro f hf hdistinct
     have hle := hinv.1.1
     by_cases heq : pool.len = M
     · exact heq
     · exfalso
-      have hlt : pool.len < M := by omega
+      have hlt : pool.len < M := m_nat_lt_of_le_ne hle heq
       have hmap : ∀ i : Fin M, ∃ a : Fin pool.len, suppEq (f i) (pool.beta a.val) := by
         intro i
         rcases hinv.2 (f i) (hf i).1 (hf i).2 with
           ⟨a, ha, hs, _⟩ | ⟨_, hmem, _⟩ | ⟨hfull, _, _⟩
         · exact ⟨⟨a, ha⟩, hs⟩
         · simp at hmem
-        · omega
+        · exact absurd hfull heq
       let g : Fin M → Fin pool.len := fun i => Classical.choose (hmap i)
       have hg : ∀ i : Fin M, suppEq (f i) (pool.beta (g i).val) :=
         fun i => Classical.choose_spec (hmap i)
@@ -1017,13 +1167,14 @@ public theorem unifiedL0_topm_m1_atMost_opt {P : UnifiedProb} {lam0 : RVec P.p}
     (hinv : UnifiedL0TopMPoolInv P lam0 (.atMost q) 1 pool tol [])
     (hlen : pool.len = 1) :
     UnifiedL0CardOptAt P lam0 q tol (pool.pHi 0) (pool.beta 0) := by
-  have h0 := hinv.1.2.1 0 (by omega)
+  have h0 := hinv.1.2.1 0 (hlen.symm ▸ Nat.zero_lt_one)
   refine ⟨h0.1, h0.2.1, h0.2.2, fun γ hγ hγc => ?_⟩
   rcases hinv.2 γ hγ hγc with ⟨a, ha, _, hgap⟩ | ⟨_, hmem, _⟩ | ⟨_, _, hcut⟩
-  · have ha0 : a = 0 := by omega
-    subst ha0; exact ⟨hgap, by grind⟩
+  · have ha1 : a < 1 := hlen ▸ ha
+    have ha0 : a = 0 := Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ ha1)
+    subst ha0; exact ⟨hgap, m_r_tr (m_r_sub h0.2.2 Rat.le_refl) hgap⟩
   · simp at hmem
-  · exact ⟨hcut, by grind⟩
+  · exact ⟨hcut, m_r_tr (m_r_sub h0.2.2 Rat.le_refl) hcut⟩
 
 /-- General `M = 1` specialization (both `.atMost K` & `.exact K`): if `pool.len = 1`, `pool.beta 0`
 is globally `tol`-optimal over ALL feasible `γ` (`P.BoxFeas γ ∧ CardFeas mode γ`). -/
@@ -1036,13 +1187,14 @@ public theorem unifiedL0_topm_m1_global_opt {P : UnifiedProb} {lam0 : RVec P.p}
     ∀ γ : RVec P.p, P.BoxFeas γ → CardFeas mode γ →
       pool.pHi 0 - unifiedL0Obj P lam0 γ ≤ tol ∧
       unifiedL0Obj P lam0 (pool.beta 0) - unifiedL0Obj P lam0 γ ≤ tol := by
-  have h0 := hinv.1.2.1 0 (by omega)
+  have h0 := hinv.1.2.1 0 (hlen.symm ▸ Nat.zero_lt_one)
   refine ⟨h0.1, h0.2.1, h0.2.2, fun γ hγ hγc => ?_⟩
   rcases hinv.2 γ hγ hγc with ⟨a, ha, _, hgap⟩ | ⟨_, hmem, _⟩ | ⟨_, _, hcut⟩
-  · have ha0 : a = 0 := by omega
-    subst ha0; exact ⟨hgap, by grind⟩
+  · have ha1 : a < 1 := hlen ▸ ha
+    have ha0 : a = 0 := Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ ha1)
+    subst ha0; exact ⟨hgap, m_r_tr (m_r_sub h0.2.2 Rat.le_refl) hgap⟩
   · simp at hmem
-  · exact ⟨hcut, by grind⟩
+  · exact ⟨hcut, m_r_tr (m_r_sub h0.2.2 Rat.le_refl) hcut⟩
 
 /-- Pairwise `tol`-monotonicity of any certified cardinality path on `UnifiedProb`. -/
 public theorem unifiedL0_card_path_monotone {P : UnifiedProb} {lam0 : RVec P.p} {Q : Nat}
@@ -1053,7 +1205,7 @@ public theorem unifiedL0_card_path_monotone {P : UnifiedProb} {lam0 : RVec P.p} 
   have h1 := hcert q₁ hq1 (Nat.le_trans hq12 hq2)
   have h2 := hcert q₂ (Nat.le_trans hq1 hq12) hq2
   have hopt := (h2.2.2.2 (path q₁) h1.1 (Nat.le_trans h1.2.1 hq12)).2
-  grind
+  exact m_r_le_of_sub_le hopt
 
 /-! ## 4. `decodePool` Indexing & `bwenL0CardWorkBytes` Sizing Helpers -/
 
@@ -1120,8 +1272,8 @@ public theorem insertSorted_getD_eq {p : Nat} (e : TopMEntry p) (l : List (TopME
   induction l generalizing pos with
   | nil =>
     intro a ha
-    have hp0 : pos = 0 := by simp at hpos; omega
-    have ha0 : a = 0 := by simp at ha; omega
+    have hp0 : pos = 0 := Nat.eq_zero_of_le_zero hpos
+    have ha0 : a = 0 := Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ ha)
     subst hp0 ha0; rfl
   | cons x xs ih =>
     intro a ha
@@ -1131,8 +1283,7 @@ public theorem insertSorted_getD_eq {p : Nat} (e : TopMEntry p) (l : List (TopME
         by_cases hz : pos = 0
         · exact hz
         · exfalso
-          have hlt := hleft 0 (by omega)
-          change x.pHi < e.pHi at hlt; grind
+          exact m_r_not_lt hle (hleft 0 (Nat.pos_of_ne_zero hz))
       subst hp0
       simp only [hle, ↓reduceIte]
       cases a with
@@ -1141,9 +1292,8 @@ public theorem insertSorted_getD_eq {p : Nat} (e : TopMEntry p) (l : List (TopME
     · have hppos : 0 < pos := by
         by_cases hz : pos = 0
         · exfalso
-          have hr0 := hright 0 (by omega) (by simp)
-          change e.pHi ≤ x.pHi at hr0; grind
-        · omega
+          exact hle (hright 0 (hz ▸ Nat.le_refl 0) (Nat.zero_lt_succ _))
+        · exact Nat.pos_of_ne_zero hz
       simp only [hle, ↓reduceIte]
       cases a with
       | zero =>
@@ -1151,27 +1301,36 @@ public theorem insertSorted_getD_eq {p : Nat} (e : TopMEntry p) (l : List (TopME
       | succ k =>
         have hxs : ∀ a b, a ≤ b → b < xs.length →
             (xs.getD a (defaultTopMEntry p)).pHi ≤ (xs.getD b (defaultTopMEntry p)).pHi :=
-          fun a b hab hb => hs (a + 1) (b + 1) (by omega) (by simp; omega)
+          fun a b hab hb => hs (a + 1) (b + 1) (Nat.add_le_add_right hab 1)
+            (by rw [List.length_cons]; exact Nat.succ_lt_succ hb)
         have hl' : ∀ j, j < pos - 1 → (xs.getD j (defaultTopMEntry p)).pHi < e.pHi :=
-          fun j hj => hleft (j + 1) (by omega)
+          fun j hj => hleft (j + 1) (m_nat_sub_add_one hppos ▸ Nat.succ_lt_succ hj)
         have hr' : ∀ j, pos - 1 ≤ j → j < xs.length →
             e.pHi ≤ (xs.getD j (defaultTopMEntry p)).pHi :=
-          fun j hj1 hj2 => hright (j + 1) (by omega) (by simp; omega)
+          fun j hj1 hj2 => hright (j + 1)
+            (m_nat_sub_add_one hppos ▸ Nat.add_le_add_right hj1 1)
+            (by rw [List.length_cons]; exact Nat.succ_lt_succ hj2)
         simp only [List.length_cons] at hpos ha
-        have ihk := ih hxs (pos - 1) (by omega) hl' hr' k (by omega)
+        have ihk := ih hxs (pos - 1) (Nat.sub_le_of_le_add hpos) hl' hr' k
+          (Nat.lt_of_succ_lt_succ ha)
         change (insertSorted e xs).getD k (defaultTopMEntry p) = _
         rw [ihk]
         by_cases h1 : k < pos - 1
-        · have h1' : k + 1 < pos := by omega
+        · have h1' : k + 1 < pos := m_nat_sub_add_one hppos ▸ Nat.succ_lt_succ h1
           simp only [h1, h1', ↓reduceIte]; rfl
         · by_cases h2 : k = pos - 1
           · subst h2
-            simp [show pos - 1 + 1 = pos by omega]
-          · have h1' : ¬(k + 1 < pos) := by omega
-            have h2' : ¬(k + 1 = pos) := by omega
+            simp [m_nat_sub_add_one hppos]
+          · have h1' : ¬(k + 1 < pos) := fun h => h1 (Nat.lt_of_succ_lt_succ
+              (m_nat_sub_add_one hppos ▸ h))
+            have h2' : ¬(k + 1 = pos) := fun h => h2 (Nat.succ.inj
+              (h.trans (m_nat_sub_add_one hppos).symm))
             simp only [h1, h1', h2, h2', ↓reduceIte]
             cases k with
-            | zero => omega
+            | zero =>
+              have h0lt : 0 < pos - 1 :=
+                Nat.pos_of_ne_zero (fun h => h2 h.symm)
+              exact absurd h0lt h1
             | succ k' => rfl
 
 /-- Helper characterizing `removeAt` by index! -/
@@ -1188,12 +1347,16 @@ public theorem removeAt_getD_eq {α : Type} (l : List α) (d : α) {idx a : Nat}
       | zero => simp [removeAt]
       | succ a' =>
         simp only [List.length_cons] at hidx ha
+        have hxsPos : 0 < xs.length :=
+          Nat.lt_of_le_of_lt (Nat.zero_le k) (Nat.lt_of_succ_lt_succ hidx)
+        have ha' : a' < xs.length - 1 :=
+          Nat.lt_of_succ_lt_succ (Nat.lt_of_lt_of_eq ha (m_nat_sub_add_one hxsPos).symm)
         change (removeAt k xs).getD a' d = _
-        rw [ih (by omega) (by omega)]
+        rw [ih (Nat.lt_of_succ_lt_succ hidx) ha']
         by_cases h : a' < k
-        · have h' : a' + 1 < k + 1 := by omega
+        · have h' : a' + 1 < k + 1 := Nat.succ_lt_succ h
           simp only [h, h', ↓reduceIte]; rfl
-        · have h' : ¬(a' + 1 < k + 1) := by omega
+        · have h' : ¬(a' + 1 < k + 1) := fun hlt => h (Nat.lt_of_succ_lt_succ hlt)
           simp only [h, h', ↓reduceIte]; rfl
 
 /-- Helper characterizing `poolInsertDistinct` by index! -/
@@ -1212,27 +1375,48 @@ public theorem poolInsertDistinct_eq_of_shift {p M : Nat} (pool0 : TopMPool p)
         else if a = pos then e
         else pool0.entries.getD (a - 1) (defaultTopMEntry p)) :
     pool' = poolInsertDistinct M pool0 e := by
+  let _ := hM; let _ := hlen0
   have hRHS_len : (poolInsertDistinct M pool0 e).len = pool'.len := by
     unfold poolInsertDistinct TopMPool.len at *
     rw [List.length_take, insertSorted_length, hnewLen]
-    split <;> omega
+    by_cases hlt : pool0.entries.length < M
+    · simp only [hlt, ↓reduceIte]; exact Nat.min_eq_right hlt
+    · simp only [hlt, ↓reduceIte]
+      exact Nat.min_eq_left (Nat.le_trans (Nat.le_of_not_lt hlt) (Nat.le_succ _))
   apply topMPool_ext hRHS_len.symm
   intro a ha
   rw [hget a ha]
   unfold poolInsertDistinct
   unfold TopMPool.len at *
-  have haM : a < M := by rw [hnewLen] at ha; split at ha <;> omega
+  have haM : a < M := by
+    rw [hnewLen] at ha
+    by_cases hlt : pool0.entries.length < M
+    · simp only [hlt, ↓reduceIte] at ha; exact Nat.lt_of_lt_of_le ha hlt
+    · simp only [hlt, ↓reduceIte] at ha; exact ha
   rw [getD_take_of_lt _ _ haM]
   have hright_all : ∀ k : Nat, pos ≤ k → k < pool0.entries.length → e.pHi ≤ pool0.pHi k := by
     intro k hk1 hk2
     rcases hfit with hlt | ⟨hfull, hleM⟩
-    · exact hright k hk1 (by rw [hnewLen]; simp only [hlt, ↓reduceIte]; omega)
+    · exact hright k hk1 (by
+        rw [hnewLen]; simp only [hlt, ↓reduceIte, Nat.add_sub_cancel]; exact hk2)
     · by_cases hlast : k = M - 1
       · subst hlast; exact hleM
-      · exact hright k hk1 (by rw [hnewLen, hfull]; simp; omega)
-  have hins := insertSorted_getD_eq e pool0.entries hsort pos
-    (by rw [hnewLen] at hpos; split at hpos <;> omega) hleft hright_all a
-    (by rw [hnewLen] at ha; split at ha <;> omega)
+      · have hltM : k < M - 1 := m_nat_lt_pred_of_lt_ne (hfull ▸ hk2) hlast
+        exact hright k hk1 (by
+          rw [hnewLen, hfull]; simp only [Nat.lt_irrefl, ↓reduceIte]; exact hltM)
+  have hposLe : pos ≤ pool0.entries.length := by
+    rw [hnewLen] at hpos
+    by_cases hlt : pool0.entries.length < M
+    · simp only [hlt, ↓reduceIte] at hpos; exact Nat.le_of_lt_succ hpos
+    · simp only [hlt, ↓reduceIte] at hpos
+      exact Nat.le_trans (Nat.le_of_lt hpos) (Nat.le_of_not_lt hlt)
+  have ha1 : a < pool0.entries.length + 1 := by
+    rw [hnewLen] at ha
+    by_cases hlt : pool0.entries.length < M
+    · simp only [hlt, ↓reduceIte] at ha; exact ha
+    · simp only [hlt, ↓reduceIte] at ha
+      exact Nat.lt_of_lt_of_le ha (Nat.le_trans (Nat.le_of_not_lt hlt) (Nat.le_succ _))
+  have hins := insertSorted_getD_eq e pool0.entries hsort pos hposLe hleft hright_all a ha1
   exact hins.symm
 
 /-- Helper characterizing `poolUpdateSameSupp` by index! -/
@@ -1252,60 +1436,78 @@ public theorem poolUpdateSameSupp_eq_of_shift {p : Nat} (pool0 : TopMPool p)
         else if a ≤ idx then pool0.entries.getD (a - 1) (defaultTopMEntry p)
         else pool0.entries.getD a (defaultTopMEntry p)) :
     pool' = poolUpdateSameSupp pool0 idx e := by
-  have hremLen : (removeAt idx pool0.entries).length = pool0.len - 1 := by
-    have := removeAt_length idx pool0.entries hidx; unfold TopMPool.len; omega
+  have hlenPos : 0 < pool0.entries.length := Nat.lt_of_le_of_lt (Nat.zero_le idx) hidx
+  have hremLen : (removeAt idx pool0.entries).length = pool0.entries.length - 1 :=
+    Nat.eq_sub_of_add_eq (removeAt_length idx pool0.entries hidx)
   have hRHS_len : (poolUpdateSameSupp pool0 idx e).len = pool'.len := by
     unfold poolUpdateSameSupp TopMPool.len at *
-    rw [insertSorted_length, hremLen]; omega
+    rw [insertSorted_length, removeAt_length idx pool0.entries hidx, hnewLen]
   apply topMPool_ext hRHS_len.symm
   intro a ha
   rw [hget a ha]
   unfold poolUpdateSameSupp
   unfold TopMPool.len at *
+  have ha0 : a < pool0.entries.length := hnewLen ▸ ha
   have hremSort : ∀ a b : Nat, a ≤ b → b < (removeAt idx pool0.entries).length →
       ((removeAt idx pool0.entries).getD a (defaultTopMEntry p)).pHi ≤
         ((removeAt idx pool0.entries).getD b (defaultTopMEntry p)).pHi := by
     intro u v huv hv
-    rw [removeAt_getD_eq _ _ hidx (by omega), removeAt_getD_eq _ _ hidx (by omega)]
-    by_cases hu : u < idx <;> by_cases hv' : v < idx <;> simp only [hu, hv', ↓reduceIte]
-    · exact hsort u v huv (by omega)
-    · exact hsort u (v + 1) (by omega) (by omega)
-    · omega
-    · exact hsort (u + 1) (v + 1) (by omega) (by omega)
+    have hv' : v < pool0.entries.length - 1 := hremLen ▸ hv
+    have hu' : u < pool0.entries.length - 1 := Nat.lt_of_le_of_lt huv hv'
+    have hv1 : v + 1 < pool0.entries.length := m_nat_sub_add_one hlenPos ▸ Nat.succ_lt_succ hv'
+    rw [removeAt_getD_eq _ _ hidx hu', removeAt_getD_eq _ _ hidx hv']
+    by_cases hu : u < idx <;> by_cases hv_lt : v < idx <;> simp only [hu, hv_lt, ↓reduceIte]
+    · exact hsort u v huv (Nat.lt_trans hv_lt hidx)
+    · exact hsort u (v + 1) (Nat.le_trans huv (Nat.le_succ v)) hv1
+    · exact absurd (Nat.lt_of_le_of_lt huv hv_lt) hu
+    · exact hsort (u + 1) (v + 1) (Nat.add_le_add_right huv 1) hv1
   have hl' : ∀ k, k < pos →
       ((removeAt idx pool0.entries).getD k (defaultTopMEntry p)).pHi < e.pHi := by
     intro k hk
-    rw [removeAt_getD_eq _ _ hidx (by omega)]
-    have hki : k < idx := by omega
+    have hki : k < idx := Nat.lt_of_lt_of_le hk hpos
+    have hk' : k < pool0.entries.length - 1 := Nat.lt_of_lt_of_le hki (m_nat_le_pred_of_lt hidx)
+    rw [removeAt_getD_eq _ _ hidx hk']
     simp only [hki, ↓reduceIte]
     exact hleft k hk
   have hr' : ∀ k, pos ≤ k → k < (removeAt idx pool0.entries).length →
       e.pHi ≤ ((removeAt idx pool0.entries).getD k (defaultTopMEntry p)).pHi := by
     intro k hk1 hk2
-    rw [removeAt_getD_eq _ _ hidx (by omega)]
+    have hk2' : k < pool0.entries.length - 1 := hremLen ▸ hk2
+    rw [removeAt_getD_eq _ _ hidx hk2']
     by_cases hki : k < idx
     · simp only [hki, ↓reduceIte]; exact hright k hk1 hki
     · simp only [hki, ↓reduceIte]
-      have hge := hsort idx (k + 1) (by omega) (by omega)
+      have hge := hsort idx (k + 1)
+        (Nat.le_trans (Nat.le_of_not_lt hki) (Nat.le_succ k))
+        (m_nat_sub_add_one hlenPos ▸ Nat.succ_lt_succ hk2')
       exact Rat.le_trans hleIdx hge
-  have hins := insertSorted_getD_eq e (removeAt idx pool0.entries) hremSort pos
-    (by omega) hl' hr' a (by omega)
+  have hposLe : pos ≤ (removeAt idx pool0.entries).length := by
+    rw [hremLen]; exact Nat.le_trans hpos (m_nat_le_pred_of_lt hidx)
+  have ha1 : a < (removeAt idx pool0.entries).length + 1 := by
+    rw [removeAt_length idx pool0.entries hidx]; exact ha0
+  have hins := insertSorted_getD_eq e (removeAt idx pool0.entries) hremSort pos hposLe hl' hr' a ha1
   rw [hins]
   by_cases h1 : a < pos
   · simp only [h1, ↓reduceIte]
-    rw [removeAt_getD_eq _ _ hidx (by omega)]
-    have hai : a < idx := by omega
+    have hai : a < idx := Nat.lt_of_lt_of_le h1 hpos
+    rw [removeAt_getD_eq _ _ hidx (Nat.lt_of_lt_of_le hai (m_nat_le_pred_of_lt hidx))]
     simp only [hai, ↓reduceIte]
   · by_cases h2 : a = pos
-    · simp only [h1, ↓reduceIte]
-      simp only [h2, ↓reduceIte]
+    · simp only [h1, ↓reduceIte]; simp only [h2, ↓reduceIte]
     · simp only [h1, h2, ↓reduceIte]
-      rw [removeAt_getD_eq _ _ hidx (by omega)]
+      have hapos : 0 < a := Nat.lt_of_le_of_lt (Nat.zero_le pos)
+        (Nat.lt_of_le_of_ne (Nat.le_of_not_lt h1) (Ne.symm h2))
+      have ha1lt : a - 1 < pool0.entries.length - 1 :=
+        Nat.lt_of_succ_lt_succ (by
+          rw [← Nat.add_one, m_nat_sub_add_one hapos]
+          exact Nat.lt_of_lt_of_eq ha0 (m_nat_sub_add_one hlenPos).symm)
+      rw [removeAt_getD_eq _ _ hidx ha1lt]
       by_cases h3 : a ≤ idx
-      · have h3' : a - 1 < idx := by omega
+      · have h3' : a - 1 < idx :=
+          Nat.lt_of_lt_of_le (m_nat_pred_lt hapos) h3
         simp only [h3, h3', ↓reduceIte]
-      · have h3' : ¬(a - 1 < idx) := by omega
-        simp only [h3, h3', ↓reduceIte, show a - 1 + 1 = a by omega]
+      · have h3' : ¬(a - 1 < idx) := fun h => h3 (m_nat_sub_add_one hapos ▸ h)
+        simp only [h3, h3', ↓reduceIte, m_nat_sub_add_one hapos]
 
 /-! ## 5. `bwenL0CardWorkBytes` Sizing Helpers -/
 
@@ -1345,18 +1547,18 @@ public theorem bwenL0CardWorkBytes_eq_of_valid {n p slots flags : Nat}
   unfold bwenL0CardWorkBytes
   have h1 : (n == 0 || p == 0 || slots == 0 || n > bwenMaxDim || p > l0CardMaxP) = false := by
     simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not]
-    omega
+    exact ⟨⟨⟨⟨Nat.ne_of_gt hn1, Nat.ne_of_gt hp1⟩, Nat.ne_of_gt hs1⟩,
+      Nat.not_lt.mpr hnM⟩, Nat.not_lt.mpr hpM⟩
   rw [h1]; simp only [Bool.false_eq_true, ↓reduceIte]
   rcases hsM with ⟨hf0, hm⟩ | ⟨hf1, hq⟩
   · have h2 : (((flags &&& 8) == 0) && (slots > l0CardMaxM)) = false := by
-      simp only [hf0, beq_self_eq_true, Bool.true_and, decide_eq_false_iff_not]; omega
-    have h3 : (((flags &&& 8) != 0) && (slots > p)) = false := by
-      simp [hf0]
+      simp only [hf0, beq_self_eq_true, Bool.true_and, decide_eq_false_iff_not]
+      exact Nat.not_lt.mpr hm
+    have h3 : (((flags &&& 8) != 0) && (slots > p)) = false := by simp [hf0]
     simp [h2, h3]
-  · have h2 : (((flags &&& 8) == 0) && (slots > l0CardMaxM)) = false := by
-      simp [hf1]
+  · have h2 : (((flags &&& 8) == 0) && (slots > l0CardMaxM)) = false := by simp [hf1]
     have h3 : (((flags &&& 8) != 0) && (slots > p)) = false := by
-      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; right; omega
+      simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not]; exact Or.inr (Nat.not_lt.mpr hq)
     simp [h2, h3]
 
 public theorem bwenL0CardWorkBytes_lt {n p slots flags : Nat}
@@ -1364,16 +1566,44 @@ public theorem bwenL0CardWorkBytes_lt {n p slots flags : Nat}
     bwenL0CardWorkBytes n p slots flags < 2 ^ 32 := by
   unfold bwenL0CardWorkBytes bwenAlign8 bwenOutHdrBytes bwenMaxDim l0CardMaxP at *
   split
-  · omega
+  · decide
   · split
-    · omega
+    · decide
     · split
-      · omega
+      · decide
       · dsimp only
-        have hsp : slots * p ≤ 16384 * 16384 := Nat.mul_le_mul hs hp
-        have hst : (p + 7) / 8 * 8 ≤ 16384 := by omega
-        have hst2 : (p + 2) * ((p + 7) / 8 * 8) ≤ 16386 * 16384 := Nat.mul_le_mul (by omega) hst
-        omega
+        have hsp : slots * p * 8 ≤ 16384 * 16384 * 8 :=
+          Nat.mul_le_mul_right 8 (Nat.mul_le_mul hs hp)
+        have hst : (p + 7) / 8 * 8 ≤ 16384 := by
+          have h1 : (p + 7) / 8 ≤ 2048 :=
+            Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul
+              (Nat.lt_of_le_of_lt (Nat.add_le_add_right hp 7) (by decide : 16384 + 7 < 8 * 2049)))
+          exact Nat.mul_le_mul_right 8 h1
+        have hst2 : (p + 2) * ((p + 7) / 8 * 8) ≤ 16386 * 16384 :=
+          Nat.mul_le_mul (Nat.add_le_add_right hp 2) hst
+        have h1 : 64 + slots * 8 + slots * p * 8 + 104 ≤
+            64 + 16384 * 8 + 16384 * 16384 * 8 + 104 :=
+          m_nat_add_le_add4 (Nat.le_refl _) (Nat.mul_le_mul_right 8 hs) hsp (Nat.le_refl _)
+        have h2 : 192 + 2 * n * 8 + p * 8 + n * 8 ≤
+            192 + 2 * 1048576 * 8 + 16384 * 8 + 1048576 * 8 :=
+          m_nat_add_le_add4 (Nat.le_refl _)
+            (Nat.mul_le_mul_right 8 (Nat.mul_le_mul_left 2 hn))
+            (Nat.mul_le_mul_right 8 hp) (Nat.mul_le_mul_right 8 hn)
+        have h3 : n * 8 + p * 8 + p * 8 + ((p + 7) / 8 * 8) ≤
+            1048576 * 8 + 16384 * 8 + 16384 * 8 + 16384 :=
+          m_nat_add_le_add4 (Nat.mul_le_mul_right 8 hn)
+            (Nat.mul_le_mul_right 8 hp) (Nat.mul_le_mul_right 8 hp) hst
+        have htot :
+            64 + slots * 8 + slots * p * 8 + (104 + 7) / 8 * 8 + (192 + 7) / 8 * 8 +
+              2 * n * 8 + p * 8 + n * 8 + n * 8 + p * 8 + p * 8 +
+              (p + 7) / 8 * 8 + (p + 2) * ((p + 7) / 8 * 8) ≤
+            (64 + 16384 * 8 + 16384 * 16384 * 8 + 104) +
+              (192 + 2 * 1048576 * 8 + 16384 * 8 + 1048576 * 8) +
+              (1048576 * 8 + 16384 * 8 + 16384 * 8 + 16384) + 16386 * 16384 := by
+          simp only [show (104 + 7) / 8 * 8 = 104 by decide, show (192 + 7) / 8 * 8 = 192 by decide]
+          have ha := m_nat_add_le_add4 h1 h2 h3 hst2
+          simpa only [Nat.add_assoc] using ha
+        exact Nat.lt_of_le_of_lt htot (by decide)
 
 public theorem bwenL0CardWorkBytes_mod8 (n p slots flags : Nat) :
     bwenL0CardWorkBytes n p slots flags % 8 = 0 := by
@@ -1385,9 +1615,14 @@ public theorem bwenL0CardWorkBytes_mod8 (n p slots flags : Nat) :
     · split
       · decide
       · dsimp only
+        have hm := fun k : Nat => Nat.mul_mod_left k 8
         have hm1 : ((p + 2) * ((p + 7) / 8 * 8)) % 8 = 0 := by
-          rw [← Nat.mul_assoc]; exact Nat.mul_mod_left _ 8
-        omega
+          rw [← Nat.mul_assoc]; exact hm _
+        exact m_nat_add_mod8 (m_nat_add_mod8 (m_nat_add_mod8 (m_nat_add_mod8
+          (m_nat_add_mod8 (m_nat_add_mod8 (m_nat_add_mod8 (m_nat_add_mod8
+          (m_nat_add_mod8 (m_nat_add_mod8 (m_nat_add_mod8 (m_nat_add_mod8
+            (by decide) (hm _)) (hm _)) (hm _)) (hm _)) (hm _)) (hm _)) (hm _))
+            (hm _)) (hm _)) (hm _)) (hm _)) hm1
 
 #assert_std3 unifiedL0_card_weak_duality
 #assert_std3 unifiedL0_card_screen_fix0_sound
@@ -1405,10 +1640,8 @@ public theorem bwenL0CardWorkBytes_mod8 (n p slots flags : Nat) :
 
 namespace Kit
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext FC.Head LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.NumOpt.Proofs
-open LeanQbe.T.Examples.GrindCheckers.Common
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open Float.Model
 
 private local instance : Std.Associative (α := Rat) (· + ·) := ⟨Rat.add_assoc⟩
@@ -1424,7 +1657,20 @@ public theorem bv64_toNat_maxM : ((64 : BitVec 64)).toNat = 64 := rfl
 public theorem bv64_toNat_maxP : ((16384 : BitVec 64)).toNat = 16384 := rfl
 public theorem bv8_zext32_eq_iff (b : BitVec 8) (k : Nat) (hk : k < 256) :
     b.zeroExtend 32 = BitVec.ofNat 32 k ↔ b = BitVec.ofNat 8 k := by
-  constructor <;> intro h <;> bv_omega
+  have hk32 : k < 2 ^ 32 := Nat.lt_trans hk (by decide)
+  have hb32 : b.toNat < 2 ^ 32 := Nat.lt_trans b.isLt (by decide)
+  constructor
+  · intro h
+    apply BitVec.eq_of_toNat_eq
+    have h1 := congrArg BitVec.toNat h
+    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb32,
+      Nat.mod_eq_of_lt hk32] at h1
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
+    exact h1
+  · intro h; subst h
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt hk, Nat.mod_eq_of_lt hk32]
 public theorem bv_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) : (x - 1#64).toNat = x.toNat - 1 :=
   BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
 public theorem col_take_len {xWs : List (BitVec 64)} {n p j : Nat}
@@ -1506,14 +1752,26 @@ public theorem pu_col_split {pX : BitVec 64} {xWs : List (BitVec 64)} {n p : Nat
     exact Nat.mul_le_mul_right n hj
   have haddr : pX + BitVec.ofNat 64 (8 * (jBV.toNat * n)) = pX + jBV * nBV * 8#64 := by
     congr 1; apply BitVec.eq_of_toNat_eq; unfold bwenMaxDim at hn; unfold l0CardMaxP at hp
-    have hjn_lt : jBV.toNat * n < 2 ^ 35 := by
-      have : jBV.toNat * n ≤ 16384 * 1048576 := Nat.mul_le_mul (by omega) hn; omega
+    have hjn_leM : jBV.toNat * n ≤ 16384 * 1048576 :=
+      Nat.mul_le_mul (Nat.le_trans (Nat.le_of_lt hj) hp) hn
+    have hjn64 : jBV.toNat * n < 2 ^ 64 := Nat.lt_of_le_of_lt hjn_leM (by decide)
+    have h8jn64 : jBV.toNat * n * 8 < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.mul_le_mul_right 8 hjn_leM) (by decide)
     simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hnEq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [array64_split_at pX xWs (jBV.toNat * n) hjn_le,
-    array64_split_at (pX + BitVec.ofNat 64 (8 * (jBV.toNat * n)))
-      (xWs.drop (jBV.toNat * n)) n (by simp; omega), haddr]; sep_perm
+    rw [Nat.mod_eq_of_lt hjn64, Nat.mod_eq_of_lt (by decide : 8 < 2 ^ 64),
+      Nat.mod_eq_of_lt h8jn64, Nat.mul_comm 8, Nat.mod_eq_of_lt h8jn64]
+  have hsplit : ∀ (a : BitVec 64) (ws : List (BitVec 64)) (k : Nat), k ≤ ws.length →
+      array64 a ws =
+        (array64 a (ws.take k) ⋆ array64 (a + BitVec.ofNat 64 (8 * k)) (ws.drop k)) := by
+    intro a ws k hk
+    conv => lhs; rw [← List.take_append_drop k ws]
+    rw [array64_append, List.length_take_of_le hk]
+  have hdrop : n ≤ (xWs.drop (jBV.toNat * n)).length := by
+    rw [List.length_drop]; exact Nat.le_sub_of_add_le' hjn_n_le
+  rw [hsplit pX xWs (jBV.toNat * n) hjn_le,
+    hsplit (pX + BitVec.ofNat 64 (8 * (jBV.toNat * n)))
+      (xWs.drop (jBV.toNat * n)) n hdrop, haddr,
+    ← sep_assoc, sep_comm (array64 pX _), sep_assoc]
 public theorem r_abs_nn {x : Rat} (h : 0 ≤ x) : x.abs = x := by rw [rat_abs_eq, ite_eq_left h]
 public theorem r_abs_sub_le (a b : Rat) : (a - b).abs ≤ a.abs + b.abs := by
   rw [Rat.sub_eq_add_neg, ← rat_abs_neg b]; exact rat_abs_add_le a (-b)
@@ -1639,7 +1897,7 @@ public theorem row_take_len {ws : List (BitVec 64)} {M p a : Nat}
   simp only [List.length_take, List.length_drop, hlen]
   have h1 : a * p + p = (a + 1) * p := (Nat.succ_mul a p).symm
   have h2 : (a + 1) * p ≤ M * p := Nat.mul_le_mul_right p ha
-  omega
+  exact Nat.min_eq_left (Nat.le_sub_of_add_le' (h1.symm ▸ h2))
 public theorem list_len8_elim {α : Type} (xs : List α) (h : xs.length = 8) :
     ∃ x0 x1 x2 x3 x4 x5 x6 x7, xs = [x0, x1, x2, x3, x4, x5, x6, x7] := by
   obtain ⟨x0, t1, rfl, h1⟩ := list_cons_of_len h; obtain ⟨x1, t2, rfl, h2⟩ := list_cons_of_len h1

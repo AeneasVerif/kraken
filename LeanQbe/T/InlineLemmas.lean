@@ -1032,8 +1032,9 @@ private theorem selectCandsAux_mem (callerCalls : List (Sym × Nat)) (maxSz : Na
         exact ⟨n, List.mem_cons_of_mem _ hn⟩
 
 theorem selectCandsForCallerWithSites_mem (policy : InlinePolicy)
-    (siteCounts : List (Sym × Nat)) (cands : List Fn) (fn : Fn) :
-    ∀ g ∈ selectCandsForCallerWithSites policy siteCounts cands fn, g ∈ cands := by
+    (siteCounts : List (Sym × Nat)) (cands : List Fn) (fn : Fn)
+    (loopCounts : List (Sym × Nat) := []) :
+    ∀ g ∈ selectCandsForCallerWithSites policy siteCounts cands fn loopCounts, g ∈ cands := by
   intro g hg
   dsimp only [selectCandsForCallerWithSites] at hg
   split at hg
@@ -1063,10 +1064,11 @@ theorem inlineFnsPolicy_preserve (P : Fn → Prop) (policy : InlinePolicy)
   | _, _, [], _, _, _, hf => by dsimp only [inlineFnsPolicy] at hf; cases hf
   | seenSigs, cands, fn :: rest, hcands, hrest, f, hf => by
       dsimp only [inlineFnsPolicy] at hf
-      let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn
+      let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn loopCounts
       have hfn' : P (fn.inline candsFn) :=
         hInl candsFn fn
-          (fun c hc => hcands c (selectCandsForCallerWithSites_mem policy siteCounts cands fn c hc))
+          (fun c hc => hcands c
+            (selectCandsForCallerWithSites_mem policy siteCounts cands fn loopCounts c hc))
           (hrest fn List.mem_cons_self)
       rcases List.mem_cons.1 hf with rfl | htl
       · exact hfn'
@@ -1103,9 +1105,9 @@ private theorem inlineFnsPolicy_ok {Γ : Env} (policy : InlinePolicy)
   | seenSigs, cands, fn :: rest, hwp, hcalls, hrest, pre', fn', post', hsplit => by
       have ⟨hfn_wf, hfn_calls, hfn_spec⟩ := hrest [] fn rest rfl
       simp only [List.map_nil, List.append_nil] at hfn_calls
-      let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn
+      let candsFn := selectCandsForCallerWithSites policy siteCounts cands fn loopCounts
       have hsubFn : ∀ g ∈ candsFn, g ∈ cands :=
-        selectCandsForCallerWithSites_mem policy siteCounts cands fn
+        selectCandsForCallerWithSites_mem policy siteCounts cands fn loopCounts
       have hwpFn : CandsWpOk Γ candsFn := fun g hg => hwp g (hsubFn g hg)
       have hcallsFn : CandsCallsOk (seenSigs ++ extSigs) exits candsFn :=
         fun g hg => hcalls g (hsubFn g hg)
@@ -1164,7 +1166,8 @@ private theorem inlineFnsPolicy_ok {Γ : Env} (policy : InlinePolicy)
           simp only [List.cons_append, List.cons.injEq] at hsplit
           rcases hsplit with ⟨rfl, htl⟩
           have hsig :
-              (fn.inline (selectCandsForCallerWithSites policy siteCounts cands fn)).sig =
+              (fn.inline
+                (selectCandsForCallerWithSites policy siteCounts cands fn loopCounts)).sig =
                 fn.sig := rfl
           have ih := inlineFnsPolicy_ok policy siteCounts loopCounts extSigs exits
             (seenSigs ++ [fn.sig]) cands' rest hwp' hcalls' hrest' tl fn' post' htl

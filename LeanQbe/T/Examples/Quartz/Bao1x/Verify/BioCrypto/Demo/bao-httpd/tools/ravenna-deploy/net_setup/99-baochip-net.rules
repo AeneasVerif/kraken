@@ -1,0 +1,12 @@
+# /etc/udev/rules.d/99-baochip-net.rules (Alpine Linux with eudev)
+#
+# Rename Baochip-1x native USB CDC-ECM (1209:01b0) or CDC-NCM (1209:01b1)
+# deterministically to "bao0".
+#
+# Reload after installing:
+#   udevadm control --reload-rules && udevadm trigger --subsystem-match=net
+
+SUBSYSTEM=="net", ACTION=="add", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="01b[01]", NAME="bao0"
+
+# Uncomment if testing CDC-NCM firmware enumerated under the Dabao development VID:PID (1d50:6196):
+# SUBSYSTEM=="net", ACTION=="add", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="6196", NAME="bao0"

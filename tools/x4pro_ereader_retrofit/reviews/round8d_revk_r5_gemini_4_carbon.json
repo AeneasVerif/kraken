@@ -1,0 +1,34 @@
+{
+  "reviewer": "R5",
+  "model": "gemini-4-carbon-cyber-permissive",
+  "round": "8d_revk",
+  "board1_verdict": "PASS",
+  "board2_verdict": "PASS",
+  "drivers_and_proofs_verdict": "PASS",
+  "overall_verdict": "PASS",
+  "critical_count": 0,
+  "high_count": 0,
+  "medium_count": 0,
+  "low_count": 1,
+  "closed_round8c_findings": [
+    "R5-8C-M01 == R1R8c-H1 == R2K8c-M1 == R3-8C-M1 (Board 2 PCAL6416A P1_3 SD_CD_N floating CMOS input during sleep with microSD card inserted: CLOSED in fw/ttihp27a/ttink_x4p_reve_prod_fw.c & ttink_x4p_reve_fw.c by keeping PCAL_REG_PULL_EN1 = 0x0Fu permanently enabled, masking P1_3 in INT_MASK1 [0x88u/0x08u], switching P1_3 to internal 100 kOhm pull-DOWN via PCAL_REG_PULL_SEL1 = 0x07u during sleep [0.00 V & 0.00 uA DC current in both empty-slot and card-inserted states, 0 floating CMOS inputs], and restoring PULL_SEL1 = 0x0Fu + 768-cycle [16.0 us > 7.1 tau_max] settle + IN1 flush + INT_MASK1 = 0x00u on wake; enforced by 4-state 1'bx pcal_p13_floating detector in sim/ttihp27a/tb_ttink_x4p_reve.sv across all 4/4 Dec-24 4x2 RTL & 657-latch GLS runs with p13_float_err=0)",
+    "R2K8c-L4 (verify_c_to_lean_parity.py PAR-REVI-CW2017-AND-PROD-COSIM description synced to PULL_SEL1=0x07 / p13_float_errors=0 / 18.6M-cycle Run D: CLOSED)"
+  ],
+  "remaining_checkpoints": [
+    "LAY-22 (Both Boards): Request PCB fab controlled-impedance coupon & TDR report confirming 50 Ohm +/-10% RF CPWG (51.17 Ohm B1 / 51.08 Ohm B2 calc) and 90 Ohm +/-10% USB 2.0 differential pair (86.68 Ohm B1 / 88.34 Ohm B2 calc).",
+    "HDI-CAM (Board 1 pcb_bao1x_c5): Confirm 6-layer 2+2+2 1080_HDI copper-filled/capped VIPPO and 3-step microvia/buried drill mapping (40 L1-L2, 35 L2-L3, 13 L3-L4) with JLCPCB/NextPCB CAM prior to fabrication.",
+    "U_TT-SDF (Board 2 TTIHP27a Silicon): Execute back-annotated 3-corner (nom/slow/fast) post-detail-route SPEF/SDF gate-level timing signoff on FINAL_TAPEOUT_CANDIDATE_V1 prior to TTIHP27a shuttle submission.",
+    "PROD-KEY (Board 1 Production Security): Replace --dev-sim-keys bring-up keys with air-gapped HSM signing for x4p1, obtain Baochip OEM countersigning for Stage-A (0x6006_0000), and execute one-way ACRAM revocation of public upstream boot1 Slot 3 ('dev ') prior to mass production.",
+    "DVT-COLD-32K (Board 1 DVT Cold-Start Check): Verify ESP32-C5 LP_CLKRST 32.768 kHz cold-start settling (<= 500 ms) on Y_C5_32K (X1A0000610006 + 2x 10 pF, CL = 7.0 pF) at -10..0 C during DVT bring-up, or populate AVL second source Micro Crystal CM7V-T1A-32.768kHz-7pF-20PPM-TA-QC."
+  ],
+  "findings": [
+    {
+      "id": "R5-8D-L01",
+      "severity": "LOW",
+      "target": "Documentation Only: docs/publication/*_Schematics.pdf (pp. 1, 5), fw/baochip1x/bao_x4p_board.h:6",
+      "title": "Cosmetic Sheet-1 cover block-diagram I_CHG=500mA label (R_ISET=1.0k sets 300 mA on BQ25185DLHR), minor Sheet-5 value-label overlap, and bao_x4p_board.h:6 150 Ohm QOD comment",
+      "detail": "Unchanged non-blocking cosmetic documentation items carried over from R5-8C-L01 (docs/publication/*.pdf and fw/baochip1x/ were untouched in Round-8d): Sheet 1 Cover Block Diagram (U_CHG: BQ25185DLHR) of BaoInk_X4P_RevK_Schematics.pdf (p. 1) and TTInk_X4P_RevK_Schematics.pdf (p. 1) prints 'I_CHG=500mA (R_ISET 1.0k)' / 'I_CHG=500mA (1.0k)' whereas R_ISET = 1.0 kOhm sets I_CHG = 300 mA per TI bq25185.pdf p. 7 (K_ISET = 300 A*Ohm); Sheet 5 (p. 5) C_FL_COMP_C/W and R_FL_SET_C/W value strings slightly overlap GND/EPAD pin labels; and fw/baochip1x/bao_x4p_board.h line 6 header comment cites '150 Ohm QOD' (TPS22919DCKR is 24 Ohm typ). Zero impact on CAD, Gerbers, BOMs, firmware logic, co-sim, or proofs."
+    }
+  ],
+  "summary": "Independent adversarial Round-8d (8d_revk, Rev K Final Surgical Delta) signoff audit by R5 (gemini-4-carbon-cyber-permissive) PASSED across all four pillars (board1_verdict=PASS, board2_verdict=PASS, drivers_and_proofs_verdict=PASS, overall_verdict=PASS; 0 CRITICAL, 0 HIGH, 0 MEDIUM, 1 unchanged cosmetic doc-only LOW; 0 bytes and 0 mtimes modified across all 962 pre-audit frozen package files). Direct SHA-256 comparison against Round-8c confirmed 0 bytes changed across 100% of Board 1 & Board 2 PCBs/Gerbers/drills/IPC-D-356A/BOMs, Baochip-1x firmware (23/23 ASan+UBSan), ESP32-C5 firmware (21/21 ASan+UBSan), all 4 ANSI-B publication PDFs, and 15/17 Lean 4 proof suites. Our sole Round-8c blocking finding (R5-8C-M01 == R1R8c-H1 == R2K8c-M1 == R3-8C-M1) is cleanly closed: fw/ttihp27a/ttink_x4p_reve_prod_fw.c (20,244 B, SHA 3af49a41..., ELF 69145500..., bit-identical 310 B .text.hot 02af3923..., D-TCM 176 B) and ttink_x4p_reve_fw.c never clear PCAL_REG_PULL_EN1 (kept permanently at 0x0Fu), mask P1_3 in INT_MASK1 (0x88u/0x08u), switch P1_3 to internal 100 kOhm pull-DOWN via PCAL_REG_PULL_SEL1 = 0x07u during sleep (0.00 V and 0.00 uA DC current in both empty-slot and card-inserted states, 0 floating CMOS inputs, preserving 210.30 uA <= 250 uA sleep), and restore PULL_SEL1 = 0x0Fu with a 768-cycle (16.0 us > 7.1 tau_max) settle + IN1 flush + INT_MASK1 = 0x00u on wake. Rebuilding from scratch in /tmp/r5_r8d_sim verified 100% bit-for-bit SHA-256 parity across all ELFs/bins and all 4/4 Dec-24 4x2 RTL & 657-latch Post-PnR GLS runs (1,836,377-cycle Run A == Run B DIFF_EMPTY, Run C stress, and 18,595,155-cycle silent-C5 Run D with 4-state 1'bx pcal_p13_floating check: slp_pd_p13=1, wake_pu_p13=1, p13_float_err=0). Fresh Lean 4 kernel checks in /tmp/r5_r8d_proofs re-verified M3b (6/6 <= std3) and M6 (266/266 <= std3, 0 warnings, 0 drift), alongside 33/33 C-to-Lean parity, 8/8 contract parity, and 24/24 ATE self-tests."
+}

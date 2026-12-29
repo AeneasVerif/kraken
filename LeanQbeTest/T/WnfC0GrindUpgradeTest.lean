@@ -8,6 +8,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.SepTree
 meta import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import Lean.Elab.Command
 
 /-!
 # `WnfC0GrindUpgradeTest`: Unit Tests for PR-PA-7 (`Wnf` + `C0Grind` + `c0_bv_pack`)
@@ -211,6 +212,21 @@ theorem test_prelude_scoped_grind_common_bitvec (l : Nat) (b : BitVec 8)
     (l ^^^ 1) / 2 = l / 2 ∧ ((l ^^^ 1) ^^^ 1) = l ∧ b = 0#8 := by
   c0_grind
 
+theorem test_bv_pack_async_race_early
+    (lo hi : UInt64) (hlo : lo.toNat < 256) (hhi : hi.toNat < 65536) :
+    (lo ||| (hi <<< 8)).toNat % 256 = lo.toNat ∧
+    (lo ||| (hi <<< 8)).toNat / 256 = hi.toNat := by
+  have _d1 : (List.range 60).length = 60 := by decide
+  have _d2 : (List.range 60).length = 60 := by decide
+  try (c0_bv_pack; fail)
+  c0_bv_pack
+
+theorem test_bv_pack_async_race_late
+    (lo hi : UInt64) (hlo : lo.toNat < 256) (hhi : hi.toNat < 65536) :
+    (lo ||| (hi <<< 8)).toNat % 256 = lo.toNat ∧
+    (lo ||| (hi <<< 8)).toNat / 256 = hi.toNat := by
+  c0_bv_pack
+
 /-! ## 6. `#grind_lint` & Strict `<= std3` Axiom Verification -/
 
 #grind_lint check in LeanQbe.T.C0Grind
@@ -237,5 +253,19 @@ theorem test_prelude_scoped_grind_common_bitvec (l : Nat) (b : BitVec 8)
     ``test_wdesc_pack_neg_and_limbs,
     ``test_toNat_mod8_of_and7_and_garb_pack,
     ``test_uint64_pack_projections,
-    ``test_prelude_scoped_grind_common_bitvec
+    ``test_prelude_scoped_grind_common_bitvec,
+    ``test_bv_pack_async_race_early,
+    ``test_bv_pack_async_race_late
   ]
+
+meta section
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  let hasSub (s sub : String) : Bool := (s.splitOn sub).length > 1
+  for (declName, _) in env.constants.map₂.toList do
+    let n := declName.toString
+    if (hasSub n "test_bv_pack_async_race_early" ||
+        hasSub n "test_bv_pack_async_race_late") && hasSub n "_simp_" then
+      throwError "async cache regression: unexpected `_simp_` aux lemma minted: {n}"
+end
