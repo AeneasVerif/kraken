@@ -14,8 +14,8 @@
 # limitations under the License.
 """Strict Verified-Only (`-DBREP_STRICT_VERIFIED_ONLY`) ctypes wrapper for `libpybrep_strict.so`.
 
-Links and invokes ONLY the 18 kernel-verified SysV x86-64 objects (`libvbrep_full.a`,
-245 verified symbols, 0 unverified C11 B-Rep symbols, 0 OCCT). Any unsupported
+Links and invokes ONLY the 28 kernel-verified SysV x86-64 objects (`libvbrep_full.a`,
+335 verified symbols, 0 unverified C11 B-Rep symbols, 0 OCCT). Any unsupported
 freeform operation fails closed via `StrictUnsupportedError`.
 """
 
@@ -57,6 +57,7 @@ PYBS_FAMILY_NAMES: tuple[str, ...] = (
     "vkernel_analytic_xform",
     "vkernel_curved_bool",
     "vkernel_curved_eval",
+    "vkernel_ssi_trace",
     "vkernel_cad3d",
     "vkernel_fillet",
     "vkernel_hlr",
@@ -66,6 +67,8 @@ PYBS_FAMILY_NAMES: tuple[str, ...] = (
     "step_import",
     "nurbs_ssi",
     "freeform_prod",
+    "helix_sweep",
+    "shell_offset",
     "slvs2_krawczyk",
 )
 
@@ -84,7 +87,7 @@ PYBS_PRESET_OBLIQUE_ELLIPSE = 6
 class _PybsStats(ctypes.Structure):
     _fields_ = [
         ("total_calls", ctypes.c_uint64),
-        ("per_family", ctypes.c_uint64 * 25),
+        ("per_family", ctypes.c_uint64 * 28),
     ]
 
 
@@ -405,6 +408,48 @@ def _bind_strict_lib(lib: ctypes.CDLL) -> ctypes.CDLL:
     lib.pybs_stepimp_import_summary.restype = c_i32
     lib.pybs_freeform_and_nurbs_check.argtypes = [c_i64, c_i64, ctypes.POINTER(c_u64)]
     lib.pybs_freeform_and_nurbs_check.restype = c_i32
+
+    # Extension 3 (`NativeBRepVKernelSsiTrace`) + Extension 1 (`ShellOffset`/`HelixSweep`) + Extension 2 (`ext2`)
+    lib.pybs_vkst_ssi_check.argtypes = [
+        c_i64,
+        ctypes.POINTER(c_u64),
+        ctypes.POINTER(c_u64),
+        ctypes.POINTER(c_u64),
+        ctypes.POINTER(c_u64),
+    ]
+    lib.pybs_vkst_ssi_check.restype = c_i32
+    lib.pybs_ext1_stats.argtypes = [ctypes.POINTER(c_u64)]
+    lib.pybs_ext1_stats.restype = None
+    lib.pybs_shoff_shell_box.argtypes = [
+        c_i64, c_i64, c_i64, c_i64, c_i64, c_i64, c_i64, c_u64, c_i64, c_i64,
+        ctypes.POINTER(c_i64), ctypes.POINTER(c_i64), ctypes.POINTER(c_u64),
+        ctypes.c_char_p, c_sz,
+    ]
+    lib.pybs_shoff_shell_box.restype = c_i32
+    lib.pybs_shoff_offset_wire.argtypes = [
+        ctypes.POINTER(c_i64), c_u64, c_i64, c_u64,
+        ctypes.POINTER(c_i64), c_u64,
+        ctypes.POINTER(c_u64), ctypes.POINTER(c_u64), ctypes.POINTER(c_u64),
+        ctypes.c_char_p, c_sz,
+    ]
+    lib.pybs_shoff_offset_wire.restype = c_i32
+    lib.pybs_hxs_coil_spring.argtypes = [
+        c_i64, c_i64, c_i64, c_i64, c_i64,
+        c_vp, c_u64, ctypes.POINTER(c_u64), c_vp,
+        ctypes.c_char_p, c_sz,
+    ]
+    lib.pybs_hxs_coil_spring.restype = c_i32
+    lib.pybs_ext2_nurbs_revolve_patch.argtypes = [c_vp, c_vp, c_u64, c_vp, c_vp]
+    lib.pybs_ext2_nurbs_revolve_patch.restype = c_i32
+    lib.pybs_ext2_mixed_nurbs_bool_select.argtypes = [
+        c_u64, c_vp, c_u64, c_vp, c_u64, ctypes.POINTER(c_u64), ctypes.POINTER(c_u64)
+    ]
+    lib.pybs_ext2_mixed_nurbs_bool_select.restype = c_i32
+    lib.pybs_ext2_export_revolved_nurbs_step.argtypes = [
+        c_vp, c_vp, c_u64, ctypes.c_double, c_i32,
+        c_u8p, c_sz, ctypes.POINTER(c_sz), ctypes.POINTER(_PybsStepOut),
+    ]
+    lib.pybs_ext2_export_revolved_nurbs_step.restype = c_i32
     return lib
 
 
@@ -435,14 +480,14 @@ def strict_backend_info() -> dict[str, Any]:
         "nf_primitive_active": False,
         "max_field_deg": 32,
         "verified_x64_active": True,
-        "verified_x64_active_mask": caps & 0x7FFFF,
+        "verified_x64_active_mask": caps & 0xFFFFFFF,
         "verified_x64_images": {name: bool(caps & (1 << idx)) for idx, name in enumerate(PYBS_FAMILY_NAMES)},
         "so_path": binfo.get("so_path"),
         "cache_dir": binfo.get("cache_dir"),
         "strict_hash": binfo.get("strict_hash"),
         "cache_hit": binfo.get("cache_hit"),
         "audit": audit,
-        "verified_total_syms": audit.get("verified_total_syms", 261),
+        "verified_total_syms": audit.get("verified_total_syms", 335),
         "unverified_brep_syms": audit.get("unverified_brep_syms", 0),
         "occt_libs": audit.get("occt_libs", 0),
     }

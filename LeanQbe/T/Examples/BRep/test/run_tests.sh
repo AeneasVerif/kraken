@@ -403,11 +403,20 @@ gcc -std=c11 -O3 -Wall -Wextra -Werror -I"$BREP_ROOT/runtime" \
   -o "$BUILD_DIR/verified_shell_offset_e2e_test" -lm
 "$BUILD_DIR/verified_shell_offset_e2e_test"
 
-echo "=== 2u. Building unified libvbrep.a (26 B-Rep .o / 323 syms) & running 600-seed verified CSG fuzzer (-O3, ASan, TSan) ==="
+VKST_S="$BUILD_DIR/verified_brep_vkernel_ssi_trace_x64.S"
+VKST_O="$BUILD_DIR/verified_brep_vkernel_ssi_trace_x64.o"
+(cd "$REPO_ROOT" && lake env lean --run scripts/EmitVKernelSsiTraceAsm.lean --out "$VKST_S" --stats)
+gcc -c "$VKST_S" -o "$VKST_O"
+gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_VKST_X64 -I"$BREP_ROOT/runtime" \
+  "$SCRIPT_DIR/verified_vkernel_ssi_trace_e2e_test.c" "$VKST_O" \
+  -o "$BUILD_DIR/verified_vkernel_ssi_trace_e2e_test" -lm
+"$BUILD_DIR/verified_vkernel_ssi_trace_e2e_test"
+
+echo "=== 2u. Building unified libvbrep.a (27 B-Rep .o / 329 syms) & running Ext1/Ext2 host + 600-seed CSG fuzzer (-O3, ASan, TSan) ==="
 V5D_OBJS="$BUILD_DIR/v5d_x64_objs"
 mkdir -p "$V5D_OBJS" "$BUILD_DIR/v5d_fuzz_step"
 for f in "$PPROD_O" "$XFORM_O" "$MINKP_O" "$PBT_O" "$VKPOLY_O" "$VKALG_O" \
-         "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$VKAX_O" "$VKCB_O" "$VKCE_O" "$VKCAD3D_O" \
+         "$QCSG_O" "$ATOTAL_O" "$VKAB_O" "$VKAX_O" "$VKCB_O" "$VKCE_O" "$VKST_O" "$VKCAD3D_O" \
          "$VKHLR_O" "$VKF_O" "$STEP_EXP_O" "$STEPV3_O" "$STEP_VER_O" "$STEPIMP_O" \
          "$NURBS_O" "$FFP_O" "$HXS_O" "$SHOFF_O" "$BSP3D_O" "$DCEL_O"; do
   ln -sf "$f" "$V5D_OBJS/$(basename "$f")"
@@ -419,6 +428,22 @@ SLVS2_O="$V5D_OBJS/verified_slvs2_krawczyk_x64.o"
 gcc -c "$SLVS2_S" -o "$SLVS2_O"
 make -C "$BREP_ROOT/runtime" BUILD_DIR="$BUILD_DIR/v5d_rt" VERIFIED_X64_OBJ_DIR="$V5D_OBJS" libvbrep.a
 V5D_AUDIT="$BREP_ROOT/scripts/check_strict_verified_only.sh"
+
+g++ -std=c++20 -O3 -Wall -Wextra -Werror -DBREP_STRICT_VERIFIED_ONLY \
+  -I"$BREP_ROOT/runtime" -I"$BREP_ROOT/adapters/dune3d/verified_brep" \
+  "$SCRIPT_DIR/verified_shell_helix_host_test.cpp" \
+  -Wl,--whole-archive "$BUILD_DIR/v5d_rt/libvbrep.a" -Wl,--no-whole-archive \
+  -o "$BUILD_DIR/verified_shell_helix_host_test" -lm
+bash "$V5D_AUDIT" --expect-v5d --allow-no-slvs2 "$BUILD_DIR/verified_shell_helix_host_test"
+"$BUILD_DIR/verified_shell_helix_host_test"
+
+g++ -std=c++20 -O3 -Wall -Wextra -Werror -DBREP_STRICT_VERIFIED_ONLY \
+  -I"$BREP_ROOT/runtime" -I"$BREP_ROOT/adapters/dune3d/verified_brep" \
+  "$SCRIPT_DIR/verified_nurbs_bool_host_test.cpp" \
+  -Wl,--whole-archive "$BUILD_DIR/v5d_rt/libvbrep.a" -Wl,--no-whole-archive \
+  -o "$BUILD_DIR/verified_nurbs_bool_host_test" -lm
+bash "$V5D_AUDIT" --expect-v5d --allow-no-slvs2 "$BUILD_DIR/verified_nurbs_bool_host_test"
+"$BUILD_DIR/verified_nurbs_bool_host_test"
 gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_STRICT_VERIFIED_ONLY -I"$BREP_ROOT/runtime" \
   "$SCRIPT_DIR/verified_vkernel_csg_fuzzer.c" \
   -Wl,--whole-archive "$BUILD_DIR/v5d_rt/libvbrep.a" -Wl,--no-whole-archive \

@@ -40,6 +40,7 @@ STRICT_VERIFIED_OBJS := \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_analytic_xform_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_curved_bool_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_curved_eval_x64.o \
+	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_ssi_trace_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_cad3d_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_hlr_x64.o \
 	$(VERIFIED_X64_OBJ_DIR)/verified_brep_vkernel_fillet_x64.o \

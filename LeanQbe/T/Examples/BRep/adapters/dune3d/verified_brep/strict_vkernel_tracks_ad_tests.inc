@@ -427,4 +427,58 @@
                   && std::abs(xf_reimp.bbox_max[0] - 31.0) < 1e-4,
               "19e5. [Track A+] ISO 10303-43 ITEM_DEFINED_TRANSFORMATION CAx-IF assembly (SR<->ABSR, multi-instance, forward xform)");
     }
+
+    /* 19f. Extension 3 NativeBRepVKernelSsiTrace: live all-6-export SSI curve tracer, branch
+     *      splitter, Hermite-Bezier fitter, singularity classification, & fail-closed rejection! */
+    {
+        uint64_t vkst_before = vkst_live_calls();
+        /* (a) Oblique Plane(3y+4z=0) ∩ CylZ(R=5) closed ellipse loop + x=0,y=0 splits + Hermite-Bezier */
+        BrepVkabSurf tilt_pl{0, BREP_VKAB_SURF_PLANE, 5, 0,0,0, 5,0,0, 0,4,-3, 0,3,4, 0, 0};
+        BrepVkabSurf cyl5{1, BREP_VKAB_SURF_CYLINDER, 1, 0,0,0, 1,0,0, 0,1,0, 0,0,1, 5, 0};
+        const int64_t bmin[3] = {-10, -10, -10}, bmax[3] = {10, 10, 10};
+        std::vector<BrepVkstPlane> splanes = {{1, 0, 0, 0}, {0, 1, 0, 0}};
+        std::vector<BrepVkstRatPt3> epts;
+        std::vector<BrepVkstSplitEvt> esps;
+        std::vector<BrepVkstBezierOut> ebezs;
+        BrepVkstMarchOut emarch{};
+        bool ok_ell = vkst_trace_and_fit_ssi_segment(
+            tilt_pl, cyl5, {80, 0, 0, 16}, 1, 1, 1, bmin, bmax, 120, 4, 1, 2, 1, 2, 1,
+            splanes, epts, esps, ebezs, emarch, err);
+        bool asc = true;
+        for (size_t i = 1; i < esps.size(); i++)
+            if (esps[i - 1].sample_idx >= esps[i].sample_idx) asc = false;
+
+        /* (b) Perturbed Steinmetz CylX(R=10) ∩ CylZ(R=10) -> live Newton projection + march + Bezier */
+        BrepVkabSurf cx10{2, BREP_VKAB_SURF_CYLINDER, 1, 0,0,0, 0,1,0, 0,0,1, 1,0,0, 10, 0};
+        BrepVkabSurf cz10{3, BREP_VKAB_SURF_CYLINDER, 1, 0,0,0, 1,0,0, 0,1,0, 0,0,1, 10, 0};
+        const int64_t smin[3] = {-12, -12, -12}, smax[3] = {12, 12, 12};
+        std::vector<BrepVkstRatPt3> stpts;
+        std::vector<BrepVkstSplitEvt> stsps;
+        std::vector<BrepVkstBezierOut> stbezs;
+        BrepVkstMarchOut stmarch{};
+        bool ok_st = vkst_trace_and_fit_ssi_segment(
+            cx10, cz10, {104, 136, 102, 16}, 1, 1, 2, smin, smax, 6, 4, 1, 2, 1, 2, 1,
+            {}, stpts, stsps, stbezs, stmarch, err);
+
+        /* (c) Tangent CylZ(R=5) ∩ Plane(x=5) exact singularity classification */
+        BrepVkabSurf px5{4, BREP_VKAB_SURF_PLANE, 1, 5,0,0, 0,1,0, 0,0,1, 1,0,0, 0, 0};
+        BrepVkstTangentOut sing_t{};
+        BrepVkstRatPt3 p_tan{5, 0, 0, 1};
+        count_vkst();
+        bool ok_sing = (leanqbe_brep_vkst_ssi_tangent_q(&cyl5, &px5, &p_tan, &sing_t) == BREP_VKST_OK
+                     && sing_t.status == BREP_VKST_TAN_SINGULAR
+                     && sing_t.norm_sq.lo == 0ULL && sing_t.norm_sq.hi == 0LL);
+
+        /* (d) Fail-closed negative probe: off-surface SSI chain rejected by vkce/vkst chain gate! */
+        std::vector<GcVec3> bad_pts = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}};
+        std::string bad_err;
+        bool rej_off = !vkce_certify_ssi_chain(tilt_pl, cyl5, 1000000ULL, bad_pts, bad_err);
+        uint64_t vkst_delta = vkst_live_calls() - vkst_before;
+        check(ok_ell && emarch.stop_reason == BREP_VKST_STOP_CLOSED_LOOP && emarch.closed_flag == 1ULL
+                  && esps.size() >= 4u && asc && ebezs.size() >= 4u
+                  && ok_st && stpts.size() >= 5u && !stbezs.empty()
+                  && ok_sing && rej_off && vkst_delta > 0ULL,
+              "19f. [Ext 3] NativeBRepVKernelSsiTrace all 6 live exports (ellipse loop+splits+Bezier, Steinmetz Newton, singular, fail-closed; +"
+                  + std::to_string(vkst_delta) + " calls)");
+    }
 }

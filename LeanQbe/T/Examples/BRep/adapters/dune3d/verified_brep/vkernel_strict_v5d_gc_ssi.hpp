@@ -17,10 +17,116 @@
  */
 #pragma once
 
+#include "brep_vkernel_ssi_trace_proto.h"
+
 #include <cmath>
 #include <map>
 
 namespace dune3d::vkstrict {
+
+/* Live Extension 3 (`NativeBRepVKernelSsiTrace`) fail-closed residual & tangent verification
+ * for traced 3D SSI curves whenever both surfaces lie in the verified rational domain
+ * (`1 <= q <= 256`, `q * frame_scale <= 4096`, `|coord| <= 16384`). */
+inline VkcbCurveCertStatus gc_vkst_verify_curve_tangents(const GcSurf &host, const GcSurf &other,
+                                                         const std::vector<GcVec3> &pts) {
+    if (pts.size() < 2 || host.coord_scale != other.coord_scale || host.coord_scale == 0ULL)
+        return VkcbCurveCertStatus::OutOfDomain;
+    auto surf_compat = [](const BrepVkabSurf &s) -> bool {
+        if (s.kind == BREP_VKAB_SURF_PLANE) return true;
+        if (s.kind == BREP_VKAB_SURF_CYLINDER || s.kind == BREP_VKAB_SURF_SPHERE)
+            return s.r1 > 0 && s.r1 <= 512;
+        if (s.kind == BREP_VKAB_SURF_TORUS)
+            return s.r1 > 0 && s.r1 <= 48 && s.r2 > 0 && s.r2 < s.r1;
+        return false;
+    };
+    if (!surf_compat(host.vkab) || !surf_compat(other.vkab))
+        return VkcbCurveCertStatus::OutOfDomain;
+    count_x64(2ULL);
+    if (leanqbe_brep_vkcb_check_surf(&host.vkab) != BREP_VKCB_OK
+        || leanqbe_brep_vkcb_check_surf(&other.vkab) != BREP_VKCB_OK)
+        return VkcbCurveCertStatus::OutOfDomain;
+    const uint64_t max_fs = std::max(host.vkab.frame_scale, other.vkab.frame_scale);
+    if (max_fs == 0ULL || max_fs > 16ULL) return VkcbCurveCertStatus::OutOfDomain;
+    const uint64_t q = std::min<uint64_t>(BREP_VKST_MAX_Q, BREP_VKST_MAX_QS / max_fs);
+    if (q < 1ULL) return VkcbCurveCertStatus::OutOfDomain;
+
+    auto tight_tol = [q](const BrepVkabSurf &s, uint64_t &t_num, uint64_t &t_den) {
+        const uint64_t sc = std::max<uint64_t>(1ULL, s.frame_scale);
+        if (s.kind == BREP_VKAB_SURF_PLANE) {
+            t_num = std::min<uint64_t>(BREP_VKST_MAX_TOL, 4ULL * sc);
+            t_den = q;
+        } else if (s.kind == BREP_VKAB_SURF_CYLINDER || s.kind == BREP_VKAB_SURF_SPHERE) {
+            uint64_t r = (uint64_t)std::max<int64_t>(1, s.r1);
+            uint64_t num = (8ULL * r + 8ULL) * sc * sc;
+            if (num <= BREP_VKST_MAX_TOL) { t_num = num; t_den = q; }
+            else { t_num = std::min<uint64_t>(BREP_VKST_MAX_TOL, (num + q - 1ULL) / q); t_den = 1ULL; }
+        } else {
+            uint64_t rr = (uint64_t)std::max<int64_t>(2, s.r1 + s.r2);
+            unsigned __int128 num128 = (unsigned __int128)16ULL * rr * rr * rr * sc * sc * sc * sc;
+            unsigned __int128 q_tol = (num128 + q - 1ULL) / q + 64ULL;
+            t_num = (q_tol > BREP_VKST_MAX_TOL) ? BREP_VKST_MAX_TOL : (uint64_t)q_tol;
+            t_den = 1ULL;
+        }
+    };
+    uint64_t tan_a_num = 1, tan_a_den = 1, tan_b_num = 1, tan_b_den = 1;
+    tight_tol(host.vkab, tan_a_num, tan_a_den);
+    tight_tol(other.vkab, tan_b_num, tan_b_den);
+
+    auto i128_abs = [](BrepVkabI128 v) -> unsigned __int128 {
+        unsigned __int128 u = (((unsigned __int128)(uint64_t)v.hi) << 64) | (unsigned __int128)v.lo;
+        return (v.hi < 0LL) ? ((unsigned __int128)0 - u) : u;
+    };
+    const double grid_inv = 1000000.0 / (double)host.coord_scale;
+    const double lim_d = (double)(BREP_VKST_COORD_BOUND * q);
+    const size_t step = std::max<size_t>(1, pts.size() / 4);
+    bool checked_any = false;
+    for (size_t i = 0; i < pts.size(); i += step) {
+        if (!std::isfinite(pts[i].x) || !std::isfinite(pts[i].y) || !std::isfinite(pts[i].z))
+            return VkcbCurveCertStatus::CertFail;
+        double sx = pts[i].x * grid_inv * (double)q;
+        double sy = pts[i].y * grid_inv * (double)q;
+        double sz = pts[i].z * grid_inv * (double)q;
+        if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(sz)
+            || std::abs(sx) > lim_d || std::abs(sy) > lim_d || std::abs(sz) > lim_d)
+            return VkcbCurveCertStatus::OutOfDomain;
+        int64_t xq = (int64_t)std::llround(sx);
+        int64_t yq = (int64_t)std::llround(sy);
+        int64_t zq = (int64_t)std::llround(sz);
+        if (uabs_i64(xq) > BREP_VKST_COORD_BOUND * q || uabs_i64(yq) > BREP_VKST_COORD_BOUND * q
+            || uabs_i64(zq) > BREP_VKST_COORD_BOUND * q)
+            return VkcbCurveCertStatus::OutOfDomain;
+        BrepVkstRatPt3 rpt{xq, yq, zq, q};
+        BrepVkstSurfGradOut ga{}, gb{};
+        count_x64(2ULL);
+        if (leanqbe_brep_vkst_eval_surf_grad_q(&host.vkab, &rpt, &ga) != BREP_VKST_OK
+            || leanqbe_brep_vkst_eval_surf_grad_q(&other.vkab, &rpt, &gb) != BREP_VKST_OK)
+            return VkcbCurveCertStatus::CertFail;
+        if (i128_abs(ga.val) * (unsigned __int128)tan_a_den
+                > (unsigned __int128)tan_a_num * (unsigned __int128)ga.q_scale
+            || i128_abs(gb.val) * (unsigned __int128)tan_b_den
+                > (unsigned __int128)tan_b_num * (unsigned __int128)gb.q_scale)
+            return VkcbCurveCertStatus::CertFail;
+        bool grads_fit = (i128_abs(ga.gx) <= BREP_VKST_GRAD_BOUND
+                       && i128_abs(ga.gy) <= BREP_VKST_GRAD_BOUND
+                       && i128_abs(ga.gz) <= BREP_VKST_GRAD_BOUND
+                       && i128_abs(gb.gx) <= BREP_VKST_GRAD_BOUND
+                       && i128_abs(gb.gy) <= BREP_VKST_GRAD_BOUND
+                       && i128_abs(gb.gz) <= BREP_VKST_GRAD_BOUND);
+        if (grads_fit) {
+            BrepVkstTangentOut tout{};
+            count_x64();
+            if (leanqbe_brep_vkst_ssi_tangent_q(&host.vkab, &other.vkab, &rpt, &tout) != BREP_VKST_OK)
+                return VkcbCurveCertStatus::CertFail;
+            __int128 dota = (__int128)tout.tx * tout.gax + (__int128)tout.ty * tout.gay + (__int128)tout.tz * tout.gaz;
+            __int128 dotb = (__int128)tout.tx * tout.gbx + (__int128)tout.ty * tout.gby + (__int128)tout.tz * tout.gbz;
+            if (dota != 0 || dotb != 0) return VkcbCurveCertStatus::CertFail;
+            if (tout.status == BREP_VKST_TAN_TRANSVERSE && tout.norm_sq.lo == 0ULL && tout.norm_sq.hi == 0LL)
+                return VkcbCurveCertStatus::CertFail;
+        }
+        checked_any = true;
+    }
+    return checked_any ? VkcbCurveCertStatus::Certified : VkcbCurveCertStatus::OutOfDomain;
+}
 
 struct GcCurve {
     uint32_t            kind = BREP_VKAB_CURVE_BSPLINE; /* LINE, CIRCLE, ELLIPSE, BSPLINE */
@@ -348,7 +454,8 @@ inline void gc_march_uv_contour(const GcSurf &host, const GcSurf &other,
                 else refined.back() = refined.front();
             }
             cv.pts = std::move(refined);
-            if (gc_certify_curve_live_vkcb(host, other, cv.pts) != VkcbCurveCertStatus::CertFail)
+            if (gc_certify_curve_live_vkcb(host, other, cv.pts) != VkcbCurveCertStatus::CertFail
+                && gc_vkst_verify_curve_tangents(host, other, cv.pts) != VkcbCurveCertStatus::CertFail)
                 out_curves.push_back(std::move(cv));
         }
     };

@@ -420,4 +420,77 @@ PYBS_API int32_t pybs_freeform_and_nurbs_check(int64_t r, int64_t h, uint64_t *n
     return 1;
 }
 
+/* 8. Verified Extension 3 `NativeBRepVKernelSsiTrace` live all-6-export curved SSI check. */
+PYBS_API int32_t pybs_vkst_ssi_check(int64_t r_cyl,
+                                     uint64_t *n_pts_out,
+                                     uint64_t *stop_reason_out,
+                                     uint64_t *n_splits_out,
+                                     uint64_t *w_den_out) {
+    if (r_cyl < 2LL || r_cyl > 64LL) return 0;
+    BrepVkabSurf pl = { 0, BREP_VKAB_SURF_PLANE, 5, 0,0,0, 5,0,0, 0,4,-3, 0,3,4, 0, 0 };
+    BrepVkabSurf cy = { 1, BREP_VKAB_SURF_CYLINDER, 1, 0,0,0, 1,0,0, 0,1,0, 0,0,1, r_cyl, 0 };
+    BrepVkstRatPt3 p0 = { r_cyl * 16LL, 0, 0, 16ULL };
+    BrepVkstSurfGradOut ga, gb;
+    memset(&ga, 0, sizeof(ga)); memset(&gb, 0, sizeof(gb));
+    s_bump(PYBS_FAM_VKERNEL_SSI_TRACE);
+    if (leanqbe_brep_vkst_eval_surf_grad_q(&pl, &p0, &ga) != BREP_VKST_OK) return 0;
+    s_bump(PYBS_FAM_VKERNEL_SSI_TRACE);
+    if (leanqbe_brep_vkst_eval_surf_grad_q(&cy, &p0, &gb) != BREP_VKST_OK) return 0;
+
+    BrepVkstTangentOut t0, t1;
+    memset(&t0, 0, sizeof(t0)); memset(&t1, 0, sizeof(t1));
+    s_bump(PYBS_FAM_VKERNEL_SSI_TRACE);
+    if (leanqbe_brep_vkst_ssi_tangent_q(&pl, &cy, &p0, &t0) != BREP_VKST_OK
+        || t0.status != BREP_VKST_TAN_TRANSVERSE) return 0;
+
+    BrepVkstNewtonCfg ncfg = { 16ULL, 2ULL, 1ULL, 2ULL, 1ULL, 4ULL };
+    BrepVkstNewtonOut nout;
+    memset(&nout, 0, sizeof(nout));
+    s_bump(PYBS_FAM_VKERNEL_SSI_TRACE);
+    if (leanqbe_brep_vkst_newton_project_step(&pl, &cy, &p0, &ncfg, &nout) != BREP_VKST_OK
+        || nout.certified != 1ULL) return 0;
+
+    BrepVkstRatPt3 pts[128];
+    BrepVkstMarchOut minfo;
+    memset(&minfo, 0, sizeof(minfo));
+    int64_t bnd = r_cyl * 2LL;
+    BrepVkstMarchCfg mcfg = {
+        nout.p_out, 1LL, 1ULL, 1ULL,
+        -bnd, -bnd, -bnd, bnd, bnd, bnd,
+        120ULL, 4ULL, 1ULL, 2ULL, 1ULL, 2ULL, 1ULL, 4ULL, 128ULL
+    };
+    s_bump(PYBS_FAM_VKERNEL_SSI_TRACE);
+    if (leanqbe_brep_vkst_march_ssi_segment(&pl, &cy, &mcfg, pts, &minfo) != BREP_VKST_OK
+        || minfo.n_pts < 4ULL) return 0;
+
+    BrepVkstPlane splanes[2] = { {1, 0, 0, 0}, {0, 1, 0, 0} };
+    BrepVkstSplitEvt evts[32];
+    BrepVkstSplitOut sinfo;
+    memset(&sinfo, 0, sizeof(sinfo));
+    BrepVkstSplitIn sinp = { pts, minfo.n_pts, splanes, 2ULL, 32ULL, 0ULL };
+    s_bump(PYBS_FAM_VKERNEL_SSI_TRACE);
+    if (leanqbe_brep_vkst_detect_branch_and_split(&pl, &cy, &sinp, evts, &sinfo) != BREP_VKST_OK)
+        return 0;
+
+    s_bump(PYBS_FAM_VKERNEL_SSI_TRACE);
+    if (leanqbe_brep_vkst_ssi_tangent_q(&pl, &cy, &pts[1], &t1) != BREP_VKST_OK
+        || t1.status != BREP_VKST_TAN_TRANSVERSE) return 0;
+
+    BrepVkstHermiteIn hin = {
+        pts[0], t0.tx, t0.ty, t0.tz, 0ULL,
+        pts[1], t1.tx, t1.ty, t1.tz, 1ULL, 1000ULL, 0ULL
+    };
+    BrepVkstBezierOut bout;
+    memset(&bout, 0, sizeof(bout));
+    s_bump(PYBS_FAM_VKERNEL_SSI_TRACE);
+    if (leanqbe_brep_vkst_fit_hermite_bezier_seg(&hin, &bout) != BREP_VKST_OK
+        || bout.w_den == 0ULL) return 0;
+
+    if (n_pts_out)       *n_pts_out = minfo.n_pts;
+    if (stop_reason_out) *stop_reason_out = minfo.stop_reason;
+    if (n_splits_out)    *n_splits_out = sinfo.n_splits;
+    if (w_den_out)       *w_den_out = bout.w_den;
+    return 1;
+}
+
 #endif /* PYBREP_BRIDGE_STRICT_V2_INC */

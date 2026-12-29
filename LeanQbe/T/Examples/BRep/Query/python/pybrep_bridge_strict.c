@@ -5,9 +5,9 @@
  * Strict Verified-Only (`-DBREP_STRICT_VERIFIED_ONLY`) ctypes shared library
  * bridge (`libpybrep_strict.so`) for `pybrep_query` & CAD Studio.
  *
- * Links EXCLUSIVELY against the 18 kernel-verified SysV x86-64 objects
- * (`libvbrep_full.a`: 17 BRep verified `.o`s + `verified_slvs2_krawczyk_x64.o`,
- * 245 verified defined symbols, 0 `brep_exact_core.c`, 0 `brep_minkowski*`,
+ * Links EXCLUSIVELY against the 28 kernel-verified SysV x86-64 objects
+ * (`libvbrep_full.a`: 27 BRep verified `.o`s + `verified_slvs2_krawczyk_x64.o`,
+ * 335 verified defined symbols, 0 `brep_exact_core.c`, 0 `brep_minkowski*`,
  * 0 `brep_hlr*`, 0 `brep_freeform*`, 0 `verified_brep_bezier_cert_x64.o`, 0 OCCT).
  */
 #ifndef BREP_STRICT_VERIFIED_ONLY
@@ -27,6 +27,7 @@
 #define BREP_LINK_VERIFIED_VKAB_X64             1
 #define BREP_LINK_VERIFIED_VKCB_X64             1
 #define BREP_LINK_VERIFIED_VKCE_X64             1
+#define BREP_LINK_VERIFIED_VKST_X64             1
 #define BREP_LINK_VERIFIED_VKCAD3D_X64          1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_FILLET   1
 #define BREP_LINK_VERIFIED_X64_VKERNEL_HLR      1
@@ -45,6 +46,7 @@
 #include "brep_vkernel_analytic_xform_proto.h"
 #include "brep_vkernel_curved_bool_proto.h"
 #include "brep_vkernel_curved_eval_proto.h"
+#include "brep_vkernel_ssi_trace_proto.h"
 #include "brep_vkernel_cad3d_proto.h"
 #include "brep_vkernel_fillet_proto.h"
 #include "brep_vkernel_hlr_proto.h"
@@ -117,6 +119,7 @@ enum {
     PYBS_FAM_VKERNEL_ANALYTIC_XFORM,
     PYBS_FAM_VKERNEL_CURVED_BOOL,
     PYBS_FAM_VKERNEL_CURVED_EVAL,
+    PYBS_FAM_VKERNEL_SSI_TRACE,
     PYBS_FAM_VKERNEL_CAD3D,
     PYBS_FAM_VKERNEL_FILLET,
     PYBS_FAM_VKERNEL_HLR,
@@ -126,9 +129,13 @@ enum {
     PYBS_FAM_STEP_IMPORT,
     PYBS_FAM_NURBS_SSI,
     PYBS_FAM_FREEFORM_PROD,
+    PYBS_FAM_HELIX_SWEEP,
+    PYBS_FAM_SHELL_OFFSET,
     PYBS_FAM_SLVS2_KRAWCZYK,
     PYBS_FAM_COUNT
 };
+#define PYBS_FAM_HELIX_SWEEP  PYBS_FAM_HELIX_SWEEP
+#define PYBS_FAM_SHELL_OFFSET PYBS_FAM_SHELL_OFFSET
 
 static _Atomic uint64_t g_pybs_calls[PYBS_FAM_COUNT];
 
@@ -272,8 +279,8 @@ typedef struct {
  * ============================================================================ */
 
 PYBS_API uint32_t pybs_capabilities(void) {
-    /* Bit 0..18 correspond to all 19 verified x86-64 objects + bit 31 = STRICT_VERIFIED_ONLY */
-    return 0x8007FFFFu;
+    /* Bits 0..27 correspond to all 28 verified x86-64 objects + bit 31 = STRICT_VERIFIED_ONLY */
+    return 0x8FFFFFFFu;
 }
 
 PYBS_API int32_t pybs_is_strict_verified_only(void) {
@@ -1902,3 +1909,5 @@ PYBS_API int32_t pybs_slvs2_ball_acos(PybsFb64 *res, const PybsFb64 *a) {
 }
 
 #include "pybrep_bridge_strict_v2.inc"
+#include "pybrep_bridge_strict_ext1.inc"
+#include "pybrep_bridge_strict_ext2.inc"

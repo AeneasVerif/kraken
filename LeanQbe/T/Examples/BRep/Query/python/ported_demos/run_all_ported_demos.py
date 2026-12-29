@@ -4,8 +4,8 @@
 """Master strict verified-only runner & FreeCAD 1.1.3 oracle for all 15 ported CAD demos.
 
 Executes all 15 ported demos (5 ImplicitCAD + 5 OpenSCAD + 5 CadQuery) exclusively
-against `libpybrep_strict.so` (`BREP_STRICT_VERIFIED_ONLY=1`, 329 verified x86-64
-symbols across 26 B-Rep + SLVS2 objects, 0 unverified `^brep_`, 0 OpenCASCADE), exports AP214/AP242 STEP files,
+against `libpybrep_strict.so` (`BREP_STRICT_VERIFIED_ONLY=1`, 335 verified x86-64
+symbols across 27 B-Rep + SLVS2 objects, 0 unverified `^brep_`, 0 OpenCASCADE), exports AP214/AP242 STEP files,
 verifies every file with `StepVerify --strict`, runs FreeCAD 1.1.3 (`freecadcmd`)
 `BRepCheck` + `BOPCheck` + exact volume/topology checks, and emits `manifest.json`.
 """

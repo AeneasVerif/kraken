@@ -16,12 +16,13 @@
 """Dedicated Strict Verified-Only (`-DBREP_STRICT_VERIFIED_ONLY`) test suite for `pybrep_query`.
 
 Verifies:
-  1. `libpybrep_strict.so` builds cleanly against the 27 verified x86-64 objects (`libvbrep_full.a`)
-     and passes `nm`/ELF audit (`0` unverified `^brep_`, `0` `^c11_`, `0` OCCT, `329` verified syms).
+  1. `libpybrep_strict.so` builds cleanly against the 28 verified x86-64 objects (`libvbrep_full.a`)
+     and passes `nm`/ELF audit (`0` unverified `^brep_`, `0` `^c11_`, `0` OCCT, `335` verified syms).
   2. `BREP_STRICT_VERIFIED_ONLY=1` routes all supported operations exclusively through
      `libpybrep_strict.so` (never loading `libpybrep_bridge_*.so` / `brep_exact_core.c`) and fails
      closed with `StrictUnsupportedError` on unverified/freeform operations.
-  3. All 18 verified x86-64 families execute live on silicon (`> 0` calls in every family).
+  3. All 28 verified x86-64 families (incl. Extension 1 `shoff`/`hxs`, Extension 2 `ext2`, and
+     Extension 3 `vkst`) execute live on silicon (`> 0` calls in every family).
   4. AP214 & AP242 STEP exports pass `StepVerify --strict` AND FreeCAD 1.1.3 strict
      (`BRepCheck=OK + BOPCheck=OK` + exact volume) under BOTH `LC_ALL=C` and `LC_ALL=de_DE.utf8`.
 """
@@ -92,9 +93,9 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
         self.assertEqual(audit["occt_libs"], 0)
         self.assertEqual(audit["unverified_brep_syms"], 0)
         self.assertEqual(audit["missing_families"], [])
-        self.assertGreaterEqual(audit["verified_brep_syms"], 323)
+        self.assertGreaterEqual(audit["verified_brep_syms"], 329)
         self.assertEqual(audit["verified_slvs2_syms"], 6)
-        self.assertGreaterEqual(audit["verified_total_syms"], 329)
+        self.assertGreaterEqual(audit["verified_total_syms"], 335)
 
         info = pq.backend_info()
         self.assertTrue(info["strict_verified_only"])
@@ -328,6 +329,114 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
         self.assertEqual(slib.pybs_freeform_and_nurbs_check(10, 20, ctypes.byref(npatch)), 1)
         self.assertEqual(npatch.value, 4)
 
+        # 26. Extension 3 NativeBRepVKernelSsiTrace live verification (all 6 exports!)
+        vkst_npts = ctypes.c_uint64(0)
+        vkst_stop = ctypes.c_uint64(0)
+        vkst_nspl = ctypes.c_uint64(0)
+        vkst_wden = ctypes.c_uint64(0)
+        self.assertEqual(
+            slib.pybs_vkst_ssi_check(
+                5,
+                ctypes.byref(vkst_npts),
+                ctypes.byref(vkst_stop),
+                ctypes.byref(vkst_nspl),
+                ctypes.byref(vkst_wden),
+            ),
+            1,
+        )
+        self.assertGreaterEqual(vkst_npts.value, 4)
+        self.assertEqual(vkst_stop.value, 1)  # BREP_VKST_STOP_CLOSED_LOOP
+        self.assertGreaterEqual(vkst_nspl.value, 4)
+        self.assertGreater(vkst_wden.value, 0)
+
+        # 27-28. Extension 1 (`pybs_shoff_*`, `pybs_hxs_*`) & Extension 2 (`pybs_ext2_*`) live verification!
+        cav6 = (ctypes.c_int64 * 6)()
+        lip6 = (ctypes.c_int64 * 6)()
+        vols4 = (ctypes.c_uint64 * 4)()
+        self.assertEqual(
+            slib.pybs_shoff_shell_box(0, 40, 0, 30, 0, 20, 2, 1 << 5, 3, 1, cav6, lip6, vols4, ebuf, 256),
+            1,
+            f"pybs_shoff_shell_box failed: {ebuf.value.decode()}",
+        )
+        self.assertGreater(vols4[2], 0)
+        self.assertEqual(vols4[3], 1)  # wall_t=2 minus stepped lip_w=1 => exact min_wall_clr=1
+
+        # 2D CCW square miter offset via pybs_shoff_offset_wire
+        w_segs = (ctypes.c_int64 * 24)(
+            0, 0, 0, -1, 1, 0,
+            10, 0, 1, 0, 1, 0,
+            10, 10, 0, 1, 1, 0,
+            0, 10, -1, 0, 1, 0,
+        )
+        w_out = (ctypes.c_int64 * 16)()
+        w_npts = ctypes.c_uint64(0)
+        w_den = ctypes.c_uint64(0)
+        w_area2 = (ctypes.c_uint64 * 2)()
+        self.assertEqual(
+            slib.pybs_shoff_offset_wire(
+                w_segs, 4, 2, 1, w_out, 4, ctypes.byref(w_npts), ctypes.byref(w_den), w_area2, ebuf, 256
+            ),
+            1,
+            f"pybs_shoff_offset_wire failed: {ebuf.value.decode()}",
+        )
+        self.assertEqual(w_npts.value, 4)
+
+        # Helical coil compression spring via pybs_hxs_coil_spring (4 ribbons * 4 quarters = 16 patches)
+        hxs_patches_buf = ctypes.create_string_buffer(16 * 512)
+        hxs_acert_buf = ctypes.create_string_buffer(256)
+        hxs_np = ctypes.c_uint64(0)
+        self.assertEqual(
+            slib.pybs_hxs_coil_spring(
+                20, 3, 12, 4, 1, hxs_patches_buf, 16, ctypes.byref(hxs_np), hxs_acert_buf, ebuf, 256
+            ),
+            1,
+            f"pybs_hxs_coil_spring failed: {ebuf.value.decode()}",
+        )
+        self.assertEqual(hxs_np.value, 16)
+        ext1_cnts = (ctypes.c_uint64 * 2)()
+        slib.pybs_ext1_stats(ext1_cnts)
+        self.assertGreater(ext1_cnts[0], 0)
+        self.assertGreater(ext1_cnts[1], 0)
+
+        # Extension 2: revolved NURBS patch + mixed Boolean cell selector + StepVerify-gated STEP export!
+        # BrepVkabSurf (128 B): id=0, kind=CYLINDER(1), frame_scale=1, orig=(0,0,0), u=(1,0,0), v=(0,1,0), w=(0,0,1), r1=10, r2=0
+        ax_surf = (ctypes.c_int64 * 16)(
+            (1 << 32), 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0
+        )
+        # 3 BrepNurbsCtrlPt (32 B each): {wx, wy, wz, w} for deg_v=2 profile
+        prof_pts = (ctypes.c_int64 * 12)(8, 0, 0, 1, 12, 10, 0, 1, 6, 20, 0, 1)
+        out_quads = ctypes.create_string_buffer(4 * 576)
+        out_aabbs = ctypes.create_string_buffer(4 * 64)
+        self.assertEqual(slib.pybs_ext2_nurbs_revolve_patch(ax_surf, prof_pts, 2, out_quads, out_aabbs), 1)
+        # Mixed Boolean cell selection: UNION of cell_a=OUTSIDE(1) and cell_b=OUTSIDE(1) -> both kept!
+        ca_buf = (ctypes.c_uint64 * 2)(0, 1)
+        cb_buf = (ctypes.c_uint64 * 2)(0, 1)
+        fa_out = (ctypes.c_uint64 * 1)(0)
+        fb_out = (ctypes.c_uint64 * 1)(0)
+        self.assertEqual(slib.pybs_ext2_mixed_nurbs_bool_select(0, ca_buf, 1, cb_buf, 1, fa_out, fb_out), 1)
+        self.assertEqual((fa_out[0], fb_out[0]), (1, 1))
+        # Watertight revolved NURBS STEP export gated live by StepVerify --strict!
+        nurbs_step_buf = (ctypes.c_uint8 * 65536)()
+        nurbs_step_len = ctypes.c_size_t(0)
+        nurbs_step_rep = sb_mod._PybsStepOut()
+        self.assertEqual(
+            slib.pybs_ext2_export_revolved_nurbs_step(
+                ax_surf,
+                prof_pts,
+                2,
+                1.0,
+                1,
+                nurbs_step_buf,
+                65536,
+                ctypes.byref(nurbs_step_len),
+                ctypes.byref(nurbs_step_rep),
+            ),
+            1,
+            f"pybs_ext2_export_revolved_nurbs_step failed: {nurbs_step_rep.fail_reason.decode()}",
+        )
+        self.assertTrue(nurbs_step_rep.ok and nurbs_step_rep.x64_verified and nurbs_step_rep.x64_err_code == 0)
+        self.assertGreater(nurbs_step_len.value, 500)
+
         # Also verify multi-shell point classification works cleanly!
         arr2 = pq.Solid.make_box(0, 0, 0, 5, 5, 5).linear_array(10, 0, 0, 2)
         self.assertEqual(arr2.stats().n_sheets, 2)
@@ -336,10 +445,10 @@ class TestStrictVerifiedPyBrep(unittest.TestCase):
         self.assertFalse(arr2.contains_point(7, 2, 2))
         arr2.close()
 
-        # Confirm EVERY SINGLE ONE of the 25 verified x86-64 families executed live!
+        # Confirm EVERY SINGLE ONE of the 28 verified x86-64 families executed live!
         stats = pq.verified_x64_stats()
         self.assertTrue(stats["strict_verified_only"])
-        self.assertEqual(len(stats["per_family"]), 25)
+        self.assertEqual(len(stats["per_family"]), 28)
         self.assertGreater(stats["total_calls"], 0)
         for fam, cnt in stats["per_family"].items():
             self.assertGreater(cnt, 0, f"Verified family '{fam}' had 0 live calls!")

@@ -14,8 +14,8 @@
 #   --strict-verified-only  Stage V5d-2 / Wave G5 `-DBREP_STRICT_VERIFIED_ONLY` cutover:
 #                           unlinks ALL upstream `src/srf/*.cpp` Booleans/NURBS and
 #                           ALL `brep_exact_core.c` / `cag_bridge.cpp`; links ONLY
-#                           the 27 verified x86-64 objects (`libvbrep.a` [26 B-Rep] +
-#                           `verified_slvs2_krawczyk_x64.o`, 329 syms) and audits every binary.
+#                           the 28 verified x86-64 objects (`libvbrep.a` [27 B-Rep] +
+#                           `verified_slvs2_krawczyk_x64.o`, 335 syms) and audits every binary.
 #   --clean                 Remove $BUILD_DIR/solvespace_src before staging.
 #
 # Environment variables (all optional):
@@ -104,6 +104,7 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
         verified_brep_vkernel_analytic_xform_x64.o
         verified_brep_vkernel_curved_bool_x64.o
         verified_brep_vkernel_curved_eval_x64.o
+        verified_brep_vkernel_ssi_trace_x64.o
         verified_brep_vkernel_cad3d_x64.o
         verified_brep_vkernel_hlr_x64.o
         verified_brep_vkernel_fillet_x64.o
@@ -158,6 +159,7 @@ if [[ "$STRICT_VERIFIED_ONLY" -eq 1 ]]; then
         emit_if_missing verified_brep_vkernel_analytic_xform_x64 scripts/EmitVKernelAnalyticXformAsm.lean
         emit_if_missing verified_brep_vkernel_curved_bool_x64 scripts/EmitVKernelCurvedBoolAsm.lean
         emit_if_missing verified_brep_vkernel_curved_eval_x64 scripts/EmitVKernelCurvedEvalAsm.lean
+        emit_if_missing verified_brep_vkernel_ssi_trace_x64 scripts/EmitVKernelSsiTraceAsm.lean
         emit_if_missing verified_brep_vkernel_cad3d_x64 scripts/EmitVKernelCad3DAsm.lean
         emit_if_missing verified_brep_vkernel_hlr_x64 scripts/EmitVKernelHlrAsm.lean
         emit_if_missing verified_brep_vkernel_fillet_x64 scripts/EmitVKernelFilletAsm.lean

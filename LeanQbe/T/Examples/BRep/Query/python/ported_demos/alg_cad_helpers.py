@@ -3,8 +3,8 @@
 """Shared algebraic-constraint CAD helpers for strict verified-only ported demos.
 
 All geometry and constraint verification runs EXCLUSIVELY through
-`libpybrep_strict.so` (`BREP_STRICT_VERIFIED_ONLY=1`: 26 verified B-Rep x86-64
-objects + verified `Slvs2Krawczyk`, 329 verified symbols, 0 unverified `^brep_`,
+`libpybrep_strict.so` (`BREP_STRICT_VERIFIED_ONLY=1`: 27 verified B-Rep x86-64
+objects + verified `Slvs2Krawczyk`, 335 verified symbols, 0 unverified `^brep_`,
 0 OpenCASCADE).
 """
 

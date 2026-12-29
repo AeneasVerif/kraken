@@ -16,15 +16,29 @@
 #pragma once
 
 #include "brep_vkernel_curved_eval_proto.h"
+#include "brep_vkernel_ssi_trace_proto.h"
 #include "vkernel_strict_v5d_gc_arrange.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace dune3d::vkstrict {
+
+inline std::atomic<uint64_t> &vkst_live_call_counter() {
+    static std::atomic<uint64_t> c{0ULL};
+    return c;
+}
+inline uint64_t vkst_live_calls() {
+    return vkst_live_call_counter().load(std::memory_order_relaxed);
+}
+inline void count_vkst(uint64_t n = 1ULL) {
+    vkst_live_call_counter().fetch_add(n, std::memory_order_relaxed);
+    count_x64(n);
+}
 
 /* 1. Validate EVERY analytic `BrepVkabSurf` of an operand fail-closed via `vkce_check_surf`. */
 inline bool vkce_validate_solid_surfs(const StrictAnalyticSolid &sol, std::string &err) {
@@ -219,6 +233,157 @@ inline bool vkce_certify_ssi_chain(const BrepVkabSurf &sa, const BrepVkabSurf &s
     if (rc != BREP_VKCE_OK || out.n_checked != samples.size())
         return fail(err, "NativeBRepVKernelCurvedEval certify_ssi_monotone_chain failed (rc="
                              + std::to_string(rc) + ")");
+
+    /* Live Extension 3 (`NativeBRepVKernelSsiTrace`): cross-verify exact 128-bit surface
+     * residual + analytical gradient + SSI tangent orthogonality & singularity classification! */
+    auto i128_abs = [](BrepVkabI128 v) -> unsigned __int128 {
+        unsigned __int128 u = (((unsigned __int128)(uint64_t)v.hi) << 64) | (unsigned __int128)v.lo;
+        return (v.hi < 0LL) ? ((unsigned __int128)0 - u) : u;
+    };
+    const size_t tstep = std::max<size_t>(1, samples.size() / 4);
+    for (size_t i = 0; i < samples.size(); i += tstep) {
+        BrepVkstRatPt3 rpt{samples[i].x_q, samples[i].y_q, samples[i].z_q, samples[i].q};
+        BrepVkstSurfGradOut ga{}, gb{};
+        count_vkst(2ULL);
+        uint64_t ra = leanqbe_brep_vkst_eval_surf_grad_q(&sa, &rpt, &ga);
+        uint64_t rb = leanqbe_brep_vkst_eval_surf_grad_q(&sb, &rpt, &gb);
+        if (ra != BREP_VKST_OK || rb != BREP_VKST_OK)
+            return fail(err, "NativeBRepVKernelSsiTrace eval_surf_grad_q rejected SSI sample");
+        if (i128_abs(ga.val) * (unsigned __int128)cfg.tol_a_den
+                > (unsigned __int128)cfg.tol_a_num * (unsigned __int128)ga.q_scale
+            || i128_abs(gb.val) * (unsigned __int128)cfg.tol_b_den
+                > (unsigned __int128)cfg.tol_b_num * (unsigned __int128)gb.q_scale)
+            return fail(err, "NativeBRepVKernelSsiTrace residual exceeded certified tolerance");
+        if (i128_abs(ga.gx) <= BREP_VKST_GRAD_BOUND && i128_abs(ga.gy) <= BREP_VKST_GRAD_BOUND
+            && i128_abs(ga.gz) <= BREP_VKST_GRAD_BOUND && i128_abs(gb.gx) <= BREP_VKST_GRAD_BOUND
+            && i128_abs(gb.gy) <= BREP_VKST_GRAD_BOUND && i128_abs(gb.gz) <= BREP_VKST_GRAD_BOUND) {
+            BrepVkstTangentOut tout{};
+            count_vkst();
+            uint64_t trc = leanqbe_brep_vkst_ssi_tangent_q(&sa, &sb, &rpt, &tout);
+            if (trc != BREP_VKST_OK)
+                return fail(err, "NativeBRepVKernelSsiTrace ssi_tangent_q failed (rc="
+                                     + std::to_string(trc) + ")");
+            __int128 da = (__int128)tout.tx * tout.gax + (__int128)tout.ty * tout.gay + (__int128)tout.tz * tout.gaz;
+            __int128 db = (__int128)tout.tx * tout.gbx + (__int128)tout.ty * tout.gby + (__int128)tout.tz * tout.gbz;
+            if (da != 0 || db != 0)
+                return fail(err, "NativeBRepVKernelSsiTrace tangent failed exact orthogonality");
+        }
+    }
+    return true;
+}
+
+/* 3b. Extension 3 Full 6-Export Verified SSI Segment Tracer, Branch Splitter, & Hermite-Bezier Fitter:
+ *     Drives ALL 6 exports of `NativeBRepVKernelSsiTrace` live without any unused discards:
+ *       1. `leanqbe_brep_vkst_eval_surf_grad_q`
+ *       2. `leanqbe_brep_vkst_ssi_tangent_q`
+ *       3. `leanqbe_brep_vkst_newton_project_step`
+ *       4. `leanqbe_brep_vkst_march_ssi_segment`
+ *       5. `leanqbe_brep_vkst_detect_branch_and_split`
+ *       6. `leanqbe_brep_vkst_fit_hermite_bezier_seg` */
+inline bool vkst_trace_and_fit_ssi_segment(const BrepVkabSurf &sa, const BrepVkabSurf &sb,
+                                           const BrepVkstRatPt3 &seed_pt,
+                                           int64_t dir_sgn, uint64_t h_num, uint64_t h_den,
+                                           const int64_t bmin[3], const int64_t bmax[3],
+                                           uint64_t max_steps, uint64_t step_max_sq,
+                                           uint64_t close_tol_sq,
+                                           uint64_t tol_a_num, uint64_t tol_a_den,
+                                           uint64_t tol_b_num, uint64_t tol_b_den,
+                                           const std::vector<BrepVkstPlane> &split_planes,
+                                           std::vector<BrepVkstRatPt3> &out_pts,
+                                           std::vector<BrepVkstSplitEvt> &out_splits,
+                                           std::vector<BrepVkstBezierOut> &out_beziers,
+                                           BrepVkstMarchOut &out_info,
+                                           std::string &err) {
+    out_pts.clear();
+    out_splits.clear();
+    out_beziers.clear();
+    out_info = {};
+    if (seed_pt.q < 1ULL || seed_pt.q > BREP_VKST_MAX_Q
+        || seed_pt.q * sa.frame_scale > BREP_VKST_MAX_QS
+        || seed_pt.q * sb.frame_scale > BREP_VKST_MAX_QS)
+        return fail(err, "vkst_trace_and_fit_ssi_segment: seed point denominator out of verified domain");
+
+    /* Step 1: Verified surface value & analytical gradient at seed point */
+    BrepVkstSurfGradOut ga{}, gb{};
+    count_vkst(2ULL);
+    if (leanqbe_brep_vkst_eval_surf_grad_q(&sa, &seed_pt, &ga) != BREP_VKST_OK
+        || leanqbe_brep_vkst_eval_surf_grad_q(&sb, &seed_pt, &gb) != BREP_VKST_OK)
+        return fail(err, "vkst_trace_and_fit_ssi_segment: eval_surf_grad_q rejected seed");
+
+    /* Step 2: Verified SSI tangent & transversality classification at seed point */
+    BrepVkstTangentOut seed_tan{};
+    count_vkst();
+    if (leanqbe_brep_vkst_ssi_tangent_q(&sa, &sb, &seed_pt, &seed_tan) != BREP_VKST_OK)
+        return fail(err, "vkst_trace_and_fit_ssi_segment: ssi_tangent_q rejected seed");
+
+    /* Step 3: If transverse, refine seed onto F_A = 0 && F_B = 0 via verified normal-plane Newton */
+    BrepVkstRatPt3 start_pt = seed_pt;
+    if (seed_tan.status == BREP_VKST_TAN_TRANSVERSE) {
+        BrepVkstNewtonCfg ncfg{seed_pt.q, tol_a_num, tol_a_den, tol_b_num, tol_b_den, 4ULL};
+        BrepVkstNewtonOut nout{};
+        count_vkst();
+        uint64_t nrc = leanqbe_brep_vkst_newton_project_step(&sa, &sb, &seed_pt, &ncfg, &nout);
+        if (nrc != BREP_VKST_OK || nout.certified != 1ULL)
+            return fail(err, "vkst_trace_and_fit_ssi_segment: newton_project_step failed (rc="
+                                 + std::to_string(nrc) + ")");
+        start_pt = nout.p_out;
+    }
+
+    /* Step 4: Bounded certified predictor-corrector SSI curve march */
+    const uint64_t cap = std::min<uint64_t>(BREP_VKST_MAX_CHAIN, max_steps + 2ULL);
+    out_pts.resize((size_t)cap);
+    BrepVkstMarchCfg mcfg{
+        start_pt, dir_sgn, h_num, h_den,
+        bmin[0], bmin[1], bmin[2], bmax[0], bmax[1], bmax[2],
+        max_steps, step_max_sq, close_tol_sq,
+        tol_a_num, tol_a_den, tol_b_num, tol_b_den, 4ULL, cap
+    };
+    count_vkst();
+    uint64_t mrc = leanqbe_brep_vkst_march_ssi_segment(&sa, &sb, &mcfg, out_pts.data(), &out_info);
+    if (mrc != BREP_VKST_OK || out_info.n_pts == 0ULL || out_info.n_pts > cap)
+        return fail(err, "vkst_trace_and_fit_ssi_segment: march_ssi_segment failed (rc="
+                             + std::to_string(mrc) + ")");
+    out_pts.resize((size_t)out_info.n_pts);
+
+    /* Step 5: Verified plane-crossing & singularity branch splitting */
+    if (split_planes.size() > BREP_VKST_MAX_PLANES)
+        return fail(err, "vkst_trace_and_fit_ssi_segment: split_planes exceeds BREP_VKST_MAX_PLANES");
+    if (out_pts.size() >= 2) {
+        const uint64_t scap = std::max<uint64_t>(64ULL, out_pts.size() * 2ULL);
+        out_splits.resize((size_t)scap);
+        BrepVkstSplitIn sinp{
+            out_pts.data(), out_pts.size(),
+            split_planes.empty() ? nullptr : split_planes.data(),
+            split_planes.size(), scap, 0ULL
+        };
+        BrepVkstSplitOut sinfo{};
+        count_vkst();
+        uint64_t src = leanqbe_brep_vkst_detect_branch_and_split(&sa, &sb, &sinp, out_splits.data(), &sinfo);
+        if (src != BREP_VKST_OK || sinfo.n_splits > scap)
+            return fail(err, "vkst_trace_and_fit_ssi_segment: detect_branch_and_split failed (rc="
+                                 + std::to_string(src) + ")");
+        out_splits.resize((size_t)sinfo.n_splits);
+    }
+
+    /* Step 6: Exact rational cubic Hermite-to-Bezier fitting on transverse traced segments */
+    for (size_t k = 0; k + 1 < out_pts.size(); k++) {
+        BrepVkstTangentOut t0{}, t1{};
+        count_vkst(2ULL);
+        if (leanqbe_brep_vkst_ssi_tangent_q(&sa, &sb, &out_pts[k], &t0) != BREP_VKST_OK
+            || leanqbe_brep_vkst_ssi_tangent_q(&sa, &sb, &out_pts[k + 1], &t1) != BREP_VKST_OK)
+            return fail(err, "vkst_trace_and_fit_ssi_segment: segment endpoint tangent failed");
+        if (t0.status != BREP_VKST_TAN_TRANSVERSE || t1.status != BREP_VKST_TAN_TRANSVERSE)
+            continue;
+        BrepVkstHermiteIn hin{
+            out_pts[k], t0.tx, t0.ty, t0.tz, 0ULL,
+            out_pts[k + 1], t1.tx, t1.ty, t1.tz, 1ULL, 1000ULL, 0ULL
+        };
+        BrepVkstBezierOut bout{};
+        count_vkst();
+        if (leanqbe_brep_vkst_fit_hermite_bezier_seg(&hin, &bout) != BREP_VKST_OK || bout.w_den == 0ULL)
+            return fail(err, "vkst_trace_and_fit_ssi_segment: fit_hermite_bezier_seg failed");
+        out_beziers.push_back(bout);
+    }
     return true;
 }
 

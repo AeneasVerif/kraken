@@ -24,10 +24,10 @@
 #      is absent from defined text symbols (`T`, `t`, `W`; never weak-undef `w`):
 #        - `--v1b-only`: 9 B-Rep families (+ SLVS2: 122 syms, without: 116)
 #        - `--expect-v5c` (default): 12 B-Rep families (+ SLVS2: 175 syms, without: 169)
-#        - `--expect-v5d`: all 26 B-Rep families incl. `vkssi`, `qcsg`, `atotal`,
-#          `vkab`, `vkax`, `vkcb`, `vkce`, `vkcad3d` (22 exports), `vkfillet` v2 (17),
-#          `vkhlr` v2 (19), `stepv3`, `stepimp`, `nurbs`, `ffp`, `hxs` (5), `shoff` (6)
-#          (+ SLVS2: 329 syms, without: 323).
+#        - `--expect-v5d`: all 27 B-Rep families incl. `vkssi`, `qcsg`, `atotal`,
+#          `vkab`, `vkax`, `vkcb`, `vkce`, `vkst` (6), `vkcad3d` (22 exports),
+#          `vkfillet` v2 (17), `vkhlr` v2 (19), `stepv3`, `stepimp`, `nurbs`,
+#          `ffp`, `hxs` (5), `shoff` (6) (+ SLVS2: 335 syms, without: 329).
 set -euo pipefail
 
 usage() {
@@ -120,9 +120,9 @@ fi
 if [ -z "$MIN_VERIFIED" ]; then
   if [ "$REQUIRE_V5D" -eq 1 ]; then
     if [ "$REQUIRE_SLVS2" -eq 1 ]; then
-      MIN_VERIFIED=329
+      MIN_VERIFIED=335
     else
-      MIN_VERIFIED=323
+      MIN_VERIFIED=329
     fi
   elif [ "$REQUIRE_V5C" -eq 1 ]; then
     if [ "$REQUIRE_SLVS2" -eq 1 ]; then
@@ -218,7 +218,7 @@ FORBIDDEN_BREP_REGEX='^(brep_|c11_)|SolidModelVerified|brep_freeform_|brep_hlr_|
 FORBIDDEN_STATIC_OCCT_REGEX='(^|[^A-Za-z0-9_])(TopoDS_|BRepAlgo|BRepPrim|BRepBuilderAPI|BRepOffsetAPI|BRepFilletAPI|BRepTools|STEPControl_|STEPCAFControl_|Standard_Transient|gp_Pnt|gp_Vec|HLRBRep_)'
 FORBIDDEN_SLVS_SRF_REGEX='(^|[^A-Za-z0-9_])SShell::MakeFrom(Boolean|Union|Difference|Intersection|Extrusion|Revolution|HelicalRevolution)Of([^A-Za-z0-9_]|$)'
 
-ALLOWED_IMG_BASE_REGEX='^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|vkernel_poly|vkernel_alg|vkernel_curved_ssi|quadric_csg_prod|analytic_total|vkernel_analytic_bool|vkernel_analytic_xform|vkernel_curved_bool|vkernel_curved_eval|vkernel_cad3d|vkernel_hlr|vkernel_fillet|step_export|step_export_v3|step_verify|step_import|nurbs_ssi|freeform_prod|helix_sweep|shell_offset)_img_base$'
+ALLOWED_IMG_BASE_REGEX='^brep_(profile_prod|xform_prod|minkowski_prod|bsp3d|poly_bool_total|dcel2d_cert|vkernel_poly|vkernel_alg|vkernel_curved_ssi|quadric_csg_prod|analytic_total|vkernel_analytic_bool|vkernel_analytic_xform|vkernel_curved_bool|vkernel_curved_eval|vkernel_ssi_trace|vkernel_cad3d|vkernel_hlr|vkernel_fillet|step_export|step_export_v3|step_verify|step_import|nurbs_ssi|freeform_prod|helix_sweep|shell_offset)_img_base$'
 BAD_BREP="$(printf '%s\n' "$SYM_NAMES" | grep -Ev "$ALLOWED_IMG_BASE_REGEX" | grep -E "$FORBIDDEN_BREP_REGEX" || true)"
 BAD_OCCT="$(printf '%s\n' "$SYM_NAMES" | grep -E "$FORBIDDEN_STATIC_OCCT_REGEX" || true)"
 BAD_SLVS_SRF=""
@@ -277,6 +277,7 @@ if [ "$REQUIRE_V5D" -eq 1 ]; then
     "leanqbe_brep_vkax_"
     "leanqbe_brep_vkcb_"
     "leanqbe_brep_vkce_"
+    "leanqbe_brep_vkst_"
     "leanqbe_brep_vkcad3d_"
     "leanqbe_brep_stepv3_"
     "leanqbe_brep_stepimp_"
