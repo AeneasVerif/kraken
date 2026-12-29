@@ -750,6 +750,9 @@ step_3h_olean_bloat() {
       args+=(
         --fail-on-priv-regression "${LEANQBE_PRIV_RATCHET_MB:-0.0}"
         --fail-on-pub-eq-def-regression "${LEANQBE_PUB_EQ_DEF_RATCHET:-0}"
+        --check-biocrypto-budget
+        --fail-on-biocrypto-budget
+        --biocrypto-new-only
       )
     fi
   fi
