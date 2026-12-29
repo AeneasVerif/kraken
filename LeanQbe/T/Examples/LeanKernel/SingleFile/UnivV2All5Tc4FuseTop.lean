@@ -40,8 +40,9 @@ meta import LeanQbe.T.Native.Std3Guard
    `lkSfV2SingleFileStd3NoMDataAll5FusedDom slabLen maxArena` (covering 100% of malformed streams,
    empty `[]`, ALL bound-8 non-inductive streams, ALL inductive-only streams, `[Eq, quotDecl]`,
    and mixed all-5 streams `[idProp, idPropThm, Nat]`!), executing LIVE Kissat Mode-V
-   (`hooks = blk + 400#64 ≠ 0#64`), parameterized ONLY by `hSlabFit`, `hArenaFit`,
-   **`hTc4Le : v2ModeVTc4EntrySoundLe ro Γ2`**, and **`hIndExtract : v2IndObsAdAddIndLeaf`**!
+   (`hooks = blk + 400#64 ≠ 0#64`); beyond standard arch-free wiring hypotheses, its ONLY
+   remaining semantic/domain leaves are **`hTc4 : v2ModeVTc4EntrySoundLe ro Γ2`** and
+   **`hIndExtract : v2IndObsAdAddIndLeaf`** (plus `hSlabFit`, `hArenaFit`)!
 3. **`v2All5Tc4Fuse_archFree_zero_hyp_witness`** (compile-time MetaM-verified `raw & whnf
    isForall = false` + non-trivial conjuncts)!
 -/
@@ -1371,9 +1372,10 @@ streams, empty `[]`, ALL bound-8 non-inductive streams, ALL inductive-only strea
 Kissat Mode-V (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`), proves simultaneous
 total memory safety (`XPost := False`, `0` leaks, `8`-byte `hits`) +
 **`lkSfV2SingleFileStd3DeclContainsPost`** (`WFStd3CastB`, `TrEnvCastB`, `EnvFreshAligned`,
-`LkEnvContainsDecl ∧ VEnvContainsDecl`, `¬ ∃ t, HasTypeCastB ... False`), parameterized ONLY by
-`hSlabFit`, `hArenaFit`, **`hTc4 : v2ModeVTc4EntrySoundLe ro Γ2`**, and
-**`hIndExtract : v2IndObsAdAddIndLeaf`**! -/
+`LkEnvContainsDecl ∧ VEnvContainsDecl`, `¬ ∃ t, HasTypeCastB ... False`). Beyond the standard
+arch-free wiring hypotheses, its ONLY remaining semantic/domain leaves are
+**`hTc4 : v2ModeVTc4EntrySoundLe ro Γ2`** and **`hIndExtract : v2IndObsAdAddIndLeaf`** (plus
+`hSlabFit`, `hArenaFit`)! -/
 theorem v2All5Tc4Fuse_checkSingleFileStd3_all5_tc4Le_indLeaf_closed
     {semL2 semL2Plain : Env → Env} {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat}
     {semAt semAtP : Env → Nat → Env}
@@ -1505,8 +1507,8 @@ certifies (with ZERO binders!):
 2. Concrete inductive-only `[Nat]` (`v2IndObsNatLksfBytes`): exact decoding, membership in
    `lkSfV2SingleFileStd3NoMDataAll5FusedDom`, `LkDeclStd3GateOk`, AND constructive
    `SfBytesSoundDeclContainsCastB8`!
-3. Constructive `V2NonIndGEnvState boundedHierarchy8` + `SfBudDownClosed` on `[idProp, idPropThm]`
-   PLUS the `0`-hyp obstruction certificate `v2ModeVTc4EntrySound_mkPi_fvar_obstruction`! -/
+3. Constructive `V2NonIndGEnvState boundedHierarchy8` + `SfBudDownClosed` on `[idProp, idPropThm]`!
+-/
 theorem v2All5Tc4Fuse_archFree_zero_hyp_witness :
     sfDecodeFilePure v2All5BothNatLksfBytes =
       some [v2IndObsIdPropDecl, v2IndObsIdPropThmDecl, v2IndObsNatDecl] ∧
