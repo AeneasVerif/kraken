@@ -155,6 +155,10 @@ theorem kissatModule_opsDet : kissatModule.opsDet = true := by
 
 /-! ## 2. Real 454-fn `kissatModule` Operational Determinism (`Module.det`) -/
 
+/-- `kissatModule` has no `.stackalloc` nodes (derived from `kissatModule_opsDet`). -/
+local instance kissatModule_noStackAlloc : ModuleNoStackAlloc kissatModule :=
+  ModuleNoStackAlloc.of_opsDet kissatModule_opsDet
+
 /-- Closed `fullEnv.orRun kissatModule` inherits `ModuleOk` via `Module.det`. -/
 theorem kissat_moduleOk_orRun : ModuleOk (fullEnv.orRun kissatModule) kissatModule :=
   full_moduleOk.orRun kissatModule_opsDet

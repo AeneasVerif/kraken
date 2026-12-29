@@ -348,7 +348,8 @@ u64 lcnf_clo_under(u64 rt, u64 f, u64 k) {
 local syntax (name := lcnfC0R0RtCmd) "lcnf_c0_r0_rt!" : command
 
 private meta def elabLcnfC0R0Rt : Lean.Elab.Command.CommandElab := fun _ => do
-  let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+  let hdrPath ← LeanQbe.T.Frontend.C0.resolveRepoFilePath "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+  let hdr ← IO.FS.readFile hdrPath
   Lean.modifyEnv fun env => LeanQbe.T.Frontend.C0.c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
   LeanQbe.T.Frontend.C0.elabC0Layout lcnfC0RtSrc
   LeanQbe.T.Frontend.C0.elabC0Module (some `rtR0) lcnfC0RtSrc (exits := ["lcnf_panic"])

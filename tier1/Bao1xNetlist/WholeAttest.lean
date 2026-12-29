@@ -23,7 +23,8 @@ all zero-gap witness stitching lives in [`ZeroGapBridge.lean`](ZeroGapBridge.lea
    directly from SHA-256-pinned `Cells/tsmc_seq_wrappers.v`).
 2. **Master Certificate (`Baochip1xSiliconCert` & `Baochip1xZeroGapSiliconCert`):**
    Wires `Sha256Attest.{tsmcSeqWrappers_sha256_verified, stdCells51_sha256_verified}`,
-   `WrapperAudit.compositeWrappersRawReactive_verified`, and the live `vex-redacted-clean.v`
+   `WrapperAudit.compositeWrappersRawReactive_verified`, and the live
+   `vex-labeled-redacted-clean.v`
    SHA-256 proof directly into `SiliconArtifactRoot Baochip1xTcbRoot`, delivering full
    multi-clock `ChipRams18` bisimulation, synchronous `qBaochip1x` equivalence, whole-chip
    `1,248`-FF ATPG erasure, `412`-FF debug decoupling, `1,210`/`3`/`38` async reset, end-to-end
@@ -123,7 +124,8 @@ abbrev Baochip1xSiliconCert :=
 /-- **Zero-Gap Ground Baochip-1x Silicon Certificate (`Baochip1xZeroGapSiliconCert`):**
 Zero-hypothesis conjunction of `Baochip1xSiliconCert` on concrete `siliconStepOfElabWire`,
 direct SHA-256 pinning of `nlBs` to `sha256HexVexRedactedClean`, AND raw-Verilog
-`ByteSpanNetlistSat` directly over that same SHA-256-pinned `nlBs` (`vex-redacted-clean.v`). -/
+`ByteSpanNetlistSat` directly over that same SHA-256-pinned `nlBs`
+(`vex-labeled-redacted-clean.v`). -/
 abbrev Baochip1xZeroGapSiliconCert :=
   Baochip1xZeroGapCert Baochip1xTcbRoot
 
@@ -163,7 +165,8 @@ theorem vexNetlist_sha256_to_spec
     sha256Digest vexBytes = hexToBytes32Spec sha256HexVexRedactedClean :=
   hVexSha.trans (by rfl)
 
-/-- Build `SiliconArtifactRoot Baochip1xTcbRoot` directly from a live `vex-redacted-clean.v`
+/-- Build `SiliconArtifactRoot Baochip1xTcbRoot` directly from a live
+`vex-labeled-redacted-clean.v`
 SHA-256 verification theorem, wiring `Sha256Attest.{tsmcSeqWrappers_sha256_verified,
 stdCells51_sha256_verified}` and `WrapperAudit.compositeWrappersRawReactive_verified` directly
 into the proof term! -/

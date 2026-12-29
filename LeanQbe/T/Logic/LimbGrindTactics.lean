@@ -516,30 +516,233 @@ private structure LimbKitKey where
   mainModule : Name
   numModules : Nat
   extCount   : Nat
+  sigHash    : UInt64
 
 private def LimbKitKey.eq (a b : LimbKitKey) : Bool :=
-  a.mainModule == b.mainModule && a.numModules == b.numModules && a.extCount == b.extCount
+  a.sigHash == b.sigHash && a.extCount == b.extCount &&
+  a.numModules == b.numModules && a.mainModule == b.mainModule
 
 private structure LimbKitCache where
-  key  : LimbKitKey
-  thms : SimpTheorems
+  key        : LimbKitKey
+  thms       : SimpTheorems
+  eqnParents : Array (Name × Array Name)
 
-private initialize limbKitRef : IO.Ref (Option LimbKitCache) ← IO.mkRef none
+private initialize limbKitRef : IO.Ref (Array LimbKitCache) ← IO.mkRef #[]
 
 private structure BvCmpCache where
   mainModule : Name
   numModules : Nat
   thms       : SimpTheorems
+  eqnParents : Array (Name × Array Name)
 
 private initialize bvCmpCacheRef : IO.Ref (Option BvCmpCache) ← IO.mkRef none
 
+private def findLimbCacheGo (entries : Array LimbKitCache) (key : LimbKitKey) (i : Nat) :
+    Nat → Option LimbKitCache
+  | 0 => none
+  | rem + 1 =>
+    if h : i < entries.size then
+      if LimbKitKey.eq entries[i].key key then some entries[i]
+      else findLimbCacheGo entries key (i + 1) rem
+    else none
+
+private def hashNamesU64 (env : Environment) (ns : Array Name) (i : Nat) (h : UInt64) :
+    Nat → UInt64
+  | 0 => h
+  | rem + 1 =>
+    if hi : i < ns.size then
+      let n := ns[i]
+      let h1 := mixHash h (hash n)
+      let h2 := match env.find? n with | some ci => mixHash h1 ci.type.hash | none => h1
+      hashNamesU64 env ns (i + 1) h2 rem
+    else h
+
+private partial def isPermExpr : Lean.Expr → Lean.Expr → MetaM Bool
+  | .app f₁ a₁, .app f₂ a₂ => isPermExpr f₁ f₂ <&&> isPermExpr a₁ a₂
+  | .mdata _ s, t => isPermExpr s t
+  | s, .mdata _ t => isPermExpr s t
+  | s@(.mvar ..), t@(.mvar ..) => isDefEq s t
+  | .forallE n₁ d₁ b₁ _, .forallE _ d₂ b₂ _ =>
+    isPermExpr d₁ d₂ <&&> withLocalDeclD n₁ d₁ fun x =>
+      isPermExpr (b₁.instantiate1 x) (b₂.instantiate1 x)
+  | .lam n₁ d₁ b₁ _, .lam _ d₂ b₂ _ =>
+    isPermExpr d₁ d₂ <&&> withLocalDeclD n₁ d₁ fun x =>
+      isPermExpr (b₁.instantiate1 x) (b₂.instantiate1 x)
+  | .letE n₁ t₁ v₁ b₁ _, .letE _ t₂ v₂ b₂ _ =>
+    isPermExpr t₁ t₂ <&&> isPermExpr v₁ v₂ <&&> withLetDecl n₁ t₁ v₁ fun x =>
+      isPermExpr (b₁.instantiate1 x) (b₂.instantiate1 x)
+  | .proj _ i₁ b₁, .proj _ i₂ b₂ => pure (i₁ == i₂) <&&> isPermExpr b₁ b₂
+  | s, t => return s == t
+
+@[noinline] private def checkBadRewriteNoAux (lhs rhs : Lean.Expr) : MetaM Unit := do
+  let lhs ← withSimpGlobalConfig <| DiscrTree.reduceDT lhs (root := true)
+  if lhs == rhs && lhs.isFVar then
+    errMeta m!"Invalid simp theorem: Equation is equivalent to{indentExpr (← mkEq lhs rhs)}"
+
+@[noinline] private def mkSimpTheoremKeysNoAux (type : Lean.Expr) :
+    MetaM (Array SimpTheoremKey × Bool) :=
+  withNewMCtxDepth do
+    let (_, _, type) ← forallMetaTelescopeReducing type
+    let type ← whnfR type
+    match type.eq? with
+    | some (_, lhs, rhs) =>
+      let keys ← DiscrTree.mkPath lhs (noIndexAtArgs := false)
+      return (keys, ← isPermExpr lhs rhs)
+    | none => errMeta m!"Unexpected kind of simp theorem{indentExpr type}"
+
+private def abstractPairListMeta (xs : Array Lean.Expr) :
+    List (Lean.Expr × Lean.Expr) → MetaM (List (Lean.Expr × Lean.Expr))
+  | [] => return []
+  | (e, ty) :: rest => do
+    let e' ← mkLambdaFVars xs e
+    let ty' ← mkForallFVars xs ty
+    return (e', ty') :: (← abstractPairListMeta xs rest)
+
+private partial def preprocessNoAuxGo (e type : Lean.Expr) :
+    MetaM (List (Lean.Expr × Lean.Expr)) := do
+  let type ← whnf type
+  if type.isForall then
+    forallTelescopeReducing type fun xs body => do
+      let ps ← preprocessNoAuxGo (mkAppN e xs) body
+      abstractPairListMeta xs ps
+  else if let some (_, lhs, rhs) := type.eq? then
+    checkBadRewriteNoAux lhs rhs
+    return [(e, type)]
+  else if let some (lhs, rhs) := type.iff? then
+    checkBadRewriteNoAux lhs rhs
+    return [(← mkPropExt e, ← mkEq lhs rhs)]
+  else if let some (_, lhs, rhs) := type.ne? then
+    if rhs.isConstOf ``Bool.true then
+      return [(← mkAppM ``Bool.of_not_eq_true #[e], ← mkEq lhs (mkConst ``Bool.false))]
+    else if rhs.isConstOf ``Bool.false then
+      return [(← mkAppM ``Bool.of_not_eq_false #[e], ← mkEq lhs (mkConst ``Bool.true))]
+    return [(← mkEqFalse e, ← mkEq (← mkEq lhs rhs) (mkConst ``False))]
+  else if let some p := type.not? then
+    if let some (_, lhs, rhs) := p.eq? then
+      if rhs.isConstOf ``Bool.true then
+        return [(← mkAppM ``Bool.of_not_eq_true #[e], ← mkEq lhs (mkConst ``Bool.false))]
+      else if rhs.isConstOf ``Bool.false then
+        return [(← mkAppM ``Bool.of_not_eq_false #[e], ← mkEq lhs (mkConst ``Bool.true))]
+    return [(← mkEqFalse e, ← mkEq p (mkConst ``False))]
+  else if let some (type₁, type₂) := type.and? then
+    let ps₁ ← preprocessNoAuxGo (mkProj ``And 0 e) type₁
+    let ps₂ ← preprocessNoAuxGo (mkProj ``And 1 e) type₂
+    return ps₁ ++ ps₂
+  else
+    return [(← mkEqTrue e, ← mkEq type (mkConst ``True))]
+
+private def buildPreprocessedThmsGo (origin : Origin) (levelParams : Array Name)
+    (post : Bool) (prio : Nat) (acc : Array SimpTheorem) :
+    List (Lean.Expr × Lean.Expr) → MetaM (Array SimpTheorem)
+  | [] => return acc
+  | (pVal, pType) :: rest => do
+    let thm ← withoutExporting do
+      let pVal ← instantiateMVars pVal
+      let pType ← instantiateMVars pType
+      let (keys, perm) ← mkSimpTheoremKeysNoAux pType
+      let rfl ← isRflProof pVal
+      let backwardRfl ← if rfl then pure true else isBackwardRflProof pVal
+      return {
+        origin, keys, perm, post, levelParams, proof := pVal, priority := prio, rfl, backwardRfl
+      }
+    buildPreprocessedThmsGo origin levelParams post prio (acc.push thm) rest
+
+/-- Build `SimpTheorem` entries for global `declName` without calling `mkAuxLemma` (avoiding
+cross-branch `<currDecl>._simp_1_N` leaks under `Elab.async` or `try` rollbacks). -/
+@[noinline] private def mkSimpTheoremNoAux (declName : Name) (post := true)
+    (prio : Nat := eval_prio default) : MetaM (Array SimpTheorem) := do
+  let cinfo ← getConstVal declName
+  let us := cinfo.levelParams.map mkLevelParam
+  let origin := .decl declName post false
+  let val := mkConst declName us
+  withSimpGlobalConfig do
+    let type ← inferType val
+    unless ← isProp type do
+      errMeta m!"Invalid simp theorem: Expected a proposition, but found{indentExpr type}"
+    let directEq? ← forallTelescopeReducing type fun _ result =>
+      match result.eq? with
+      | some (_, lhs, rhs) => do checkBadRewriteNoAux lhs rhs; return some ()
+      | none => return none
+    if directEq?.isSome then
+      withoutExporting do
+        let (keys, perm) ← mkSimpTheoremKeysNoAux type
+        let proof := mkConst declName
+        let rfl ← isRflProof proof
+        let backwardRfl ← if rfl then pure true else isBackwardRflProof proof
+        return #[{
+          origin, keys, perm, post, levelParams := #[], proof, priority := prio, rfl, backwardRfl
+        }]
+    else
+      let pairs ← withoutExporting do preprocessNoAuxGo val type
+      buildPreprocessedThmsGo origin cinfo.levelParams.toArray post prio #[] pairs
+
+private def addEqnSimpEntriesGo (eqns : Array Name) (i : Nat) (acc : Array SimpEntry) :
+    Nat → MetaM (Array SimpEntry)
+  | 0 => return acc
+  | rem + 1 =>
+    if hi : i < eqns.size then do
+      let prio :=
+        if eqns.size > 100 then
+          if i + 1 == eqns.size then 0 else 1
+        else
+          100 - i
+      let thms ← mkSimpTheoremNoAux eqns[i] (prio := prio)
+      let acc := arrFold thms acc (fun a t => a.push (.thm t))
+      addEqnSimpEntriesGo eqns (i + 1) acc rem
+    else return acc
+
+@[noinline] private def mkSimpEntryOfDeclToUnfoldNoAux (declName : Name) :
+    MetaM (Array SimpEntry × Array (Name × Array Name)) := do
+  let env ← getEnv
+  if !(← getConstInfo declName).isDefinition &&
+      getOriginalConstKind? env declName == some .defn then
+    errMeta m!"Invalid simp theorem `{.ofConstName declName}`: \
+      Expected a definition with an exposed body"
+  if ← Simp.ignoreEquations declName then
+    return (#[.toUnfold declName], #[])
+  else if let some eqns ← getEqnsFor? declName then
+    let entries ← addEqnSimpEntriesGo eqns 0 #[] eqns.size
+    let entries :=
+      if ← Simp.unfoldEvenWithEqns declName then entries.push (.toUnfold declName)
+      else entries
+    let env' ← getEnv
+    let unimported := arrFold eqns #[] fun acc eq =>
+      if env'.isImportedConst eq then acc else acc.push eq
+    let parents := if unimported.isEmpty then #[] else #[(declName, unimported)]
+    return (entries, parents)
+  else
+    return (#[.toUnfold declName], #[])
+
+@[noinline] private def appendUniqueEqnParents (acc src : Array (Name × Array Name)) :
+    Array (Name × Array Name) :=
+  arrFold src acc fun a p =>
+    if arrAny a (fun x => x.1 == p.1) then a else a.push p
+
+@[noinline] private def ensureEqnParentsOnBranch
+    (eqnParents : Array (Name × Array Name)) : MetaM Unit :=
+  arrFoldMeta eqnParents () fun () (parentDecl, eqns) => do
+    let env ← getEnv
+    if arrAny eqns (fun eq => !env.containsOnBranch eq) then
+      let _ ← getEqnsFor? parentDecl
+      pure ()
+
 @[noinline] private def addConstsToSimp (thms : SimpTheorems) (nms : Array Name) :
     MetaM SimpTheorems :=
-  arrFoldMeta nms thms fun t nm => try t.addConst nm catch _ => pure t
+  arrFoldMeta nms thms fun t nm =>
+    try
+      let entries ← mkSimpTheoremNoAux nm
+      return arrFold entries t (fun acc e => acc.addSimpEntry (.thm e))
+    catch _ => pure t
 
-@[noinline] private def addUnfoldsToSimp (thms : SimpTheorems) (nms : Array Name) :
-    MetaM SimpTheorems :=
-  arrFoldMeta nms thms fun t nm => try t.addDeclToUnfold nm catch _ => pure t
+@[noinline] private def addUnfoldsToSimp (thms : SimpTheorems)
+    (parents : Array (Name × Array Name)) (nms : Array Name) :
+    MetaM (SimpTheorems × Array (Name × Array Name)) :=
+  arrFoldMeta nms (thms, parents) fun (t, ps) nm =>
+    try
+      let (entries, newParents) ← mkSimpEntryOfDeclToUnfoldNoAux nm
+      return (arrFold entries t (fun acc e => acc.addSimpEntry e),
+        appendUniqueEqnParents ps newParents)
+    catch _ => pure (t, ps)
 
 private def bvCmpCoreThms : Array Name := #[
   ``arg_val_var, ``arg_val_imm,
@@ -555,27 +758,46 @@ private def getOrBuildBvCmpSimpTheorems : MetaM SimpTheorems := do
   let numModules := env.header.moduleNames.size
   if let some c ← bvCmpCacheRef.get then
     if c.mainModule == mainModule && c.numModules == numModules then
+      ensureEqnParentsOnBranch c.eqnParents
       return c.thms
   let thms ← addConstsToSimp {} bvCmpCoreThms
-  let thms ← try thms.addDeclToUnfold ``LeanQbe.T.Val catch _ => pure thms
-  bvCmpCacheRef.set (some { mainModule, numModules, thms })
-  return thms
+  let (thms, eqnParents) ← addUnfoldsToSimp thms #[] #[``LeanQbe.T.Val]
+  let entry : BvCmpCache := { mainModule, numModules, thms, eqnParents }
+  let chosen ← bvCmpCacheRef.modifyGet fun
+    | some c =>
+      if c.mainModule == mainModule && c.numModules == numModules then (c, some c)
+      else (entry, some entry)
+    | none => (entry, some entry)
+  ensureEqnParentsOnBranch chosen.eqnParents
+  return chosen.thms
 
 private def getOrBuildLimbSimpTheorems : MetaM SimpTheorems := do
   let env ← getEnv
   let st := fcLimbExt.getState env
+  let h0 := hashNamesU64 env st.rwThms 0 14695981039346656037 st.rwThms.size
+  let sigHash := hashNamesU64 env st.unfoldDefs 0 (mixHash h0 (hash st.unfoldDefs.size))
+    st.unfoldDefs.size
   let key : LimbKitKey := {
     mainModule := env.header.mainModule
     numModules := env.header.moduleNames.size
     extCount   := st.count
+    sigHash
   }
-  if let some c ← limbKitRef.get then
-    if LimbKitKey.eq c.key key then return c.thms
+  let cache ← limbKitRef.get
+  if let some c := findLimbCacheGo cache key 0 cache.size then
+    ensureEqnParentsOnBranch c.eqnParents
+    return c.thms
   let thms ← addConstsToSimp {} limbNormCoreThms
   let thms ← addConstsToSimp thms st.rwThms
-  let thms ← addUnfoldsToSimp thms st.unfoldDefs
-  limbKitRef.set (some { key, thms })
-  return thms
+  let (thms, eqnParents) ← addUnfoldsToSimp thms #[] st.unfoldDefs
+  let entry : LimbKitCache := { key, thms, eqnParents }
+  let chosen ← limbKitRef.modifyGet fun arr =>
+    if let some cur := findLimbCacheGo arr key 0 arr.size then (cur, arr)
+    else
+      let arr' := if arr.size ≥ 32 then #[] else arr
+      (entry, arr'.push entry)
+  ensureEqnParentsOnBranch chosen.eqnParents
+  return chosen.thms
 
 private def pushWidth (out : Array Nat) (w : Nat) : Array Nat :=
   if (w == 64 || w == 56 || w == 32) && !arrAny out (· == w) then out.push w else out

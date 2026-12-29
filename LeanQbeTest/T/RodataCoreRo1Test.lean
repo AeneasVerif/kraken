@@ -519,8 +519,8 @@ private def containsSubstr (haystack needle : String) : Bool :=
   | .ok csrc =>
     containsSubstr csrc "TQBE_C_ALIGNAS(4) const uint8_t ro_k_mix32[16]" &&
     containsSubstr csrc "TQBE_C_ALIGNAS(16) const uint8_t ro_k_pad_hdr[16]" &&
-    containsSubstr csrc "(uint64_t)(uintptr_t)(ro_k_mix32)" &&
-    containsSubstr csrc "(uint64_t)(uintptr_t)(ro_k_pad_hdr)"
+    containsSubstr csrc "(uint64_t)(uintptr_t)(&(ro_k_mix32))" &&
+    containsSubstr csrc "(uint64_t)(uintptr_t)(&(ro_k_pad_hdr))"
   | .error _ => false
 
 #guard match PrintC.ppTModule zeroRoMod with

@@ -13,7 +13,10 @@ proofs, and bit-width / zero-padding accounting lemmas.
 The top-level core state `Core.VexCoreState` is proved to have zero padding
 (`VexCoreState.hasNoPadding = true`) and exactly `4,625` flip-flop bits
 (`Core.vexCoreState_exact_4625`), matching the physical flip-flop inventory of `VexRiscvAxi4`
-inside taped-out `cram_axi` (`vex-redacted-clean.v`) across three clock domains:
+inside taped-out `cram_axi`
+([`vex-labeled-redacted-clean.v`](https://github.com/baochip/vex-sim/blob/5ade4340797969f90fcc6d2211759b597eab243e/lib/netlist/vex-labeled-redacted-clean.v),
+`9,602,800` bytes, SHA-256 `384a1f42a40e08994ca3a5c47ac3af6f61cb2f9c9204d11f68ba90de3049ba5b`)
+across three clock domains:
 
 | Clock Domain | State Type | Sub-unit Breakdown | Flip-Flops |
 | :--- | :--- | :--- | ---: |
@@ -103,7 +106,7 @@ directories:
 - **Gate-level netlist equivalence ([`../../Netlist/README.md`](../../Netlist/README.md)):**
   `Netlist/QuartzWordCerts/Vex{Comb,Seq}.lean` lower all `VexRiscv` kernels into the `62`-module
   `W2AG` v1 package (`baochip1xModWordPkg_sound`, `<= std3`), which is checked against
-  `vex-redacted-clean.v` in `tier1/Bao1xNetlist/LiveWholeChip.lean` (including algebraic
+  `vex-labeled-redacted-clean.v` in `tier1/Bao1xNetlist/LiveWholeChip.lean` (including algebraic
   verification of the `132`-FF `MulStage1` multiplier lanes via `AriscaWasmX64`).
 
 ---

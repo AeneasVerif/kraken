@@ -1,0 +1,23 @@
+[package]
+name = "http-core"
+version = "0.1.0"
+edition = "2024"
+description = "Zero-alloc no_std HTTP/1.1 engine, build-time Brotli/Gzip XIP asset packer, and dynamic telemetry core for bao-httpd"
+
+[features]
+default = ["embed-index", "builtin-dynamic", "http01"]
+embed-index = []
+builtin-dynamic = []
+http01 = []
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+
+[build-dependencies]
+brotli = { version = "7", default-features = false, features = ["std"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[dev-dependencies]
+brotli = { version = "7", default-features = false, features = ["std"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+serde_json = "1"
