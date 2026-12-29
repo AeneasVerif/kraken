@@ -326,7 +326,8 @@ private theorem v2Obs_ctorAfterPos_step {Frame : Type} {InBound : Nat → Prop} 
           hlc, hInv7,
           fun hne => let ⟨fid, _, h1, _⟩ := hfv.2 hne; ⟨fid, h1⟩, hm7⟩⟩
   obtain ⟨PmkSem, hMkSemG, hMkSemImp⟩ := hMkLocOk (A := domV) hPre6.2.2.1 hst192 (by omega)
-    hPre6.2.2.2.2.2.2.2.1 hLctx6Ok hPfx6 hCurL6 hDomTr hCurR6mk hInv6Mk hFr6Mk hm6Mk
+    hPre6.2.2.2.2.2.2.2.1 hLctx6Ok hPfx6 hCurL6 hDomTr (fun us hl hok => ⟨uF, hDomAll us hl hok⟩)
+    hCurR6mk hInv6Mk hFr6Mk hm6Mk
   refine ⟨_, hConj hMkSafe hMkSemG, fun ⟨loc, ⟨⟩⟩ m7
     ⟨⟨lh7, ln7, ng7, lctxN7, H7, hSub67, hng7Ge, hng7Le, hLctxC7, hInv7, hLocFv, hm7⟩,
       hMkRaw7⟩ => ?_⟩
@@ -1469,7 +1470,8 @@ private theorem v2Obs_ctorTele_field_step {Frame : Type} {InBound : Nat → Prop
               exact ⟨domV, .sort uA, hDomTr, hDomS⟩,
            fun _ _ hst huL => lkExprLevelsBound_stripMData (hCurTy us hlen hok).1.1 hst huL⟩⟩
     refine v2Call1_mono (hS3Inf hPre hAl hLctx hDomL hDomR
-        hDomLc hDomTr hDomInfPre) fun dty m1 ⟨te1, H1, ext1, td1, hPost1, hdty0, hdtyNe⟩ => ?_
+        hDomLc hDomTr (fun us hlen hok => (hCurTy us hlen hok).1.1) hDomInfPre)
+      fun dty m1 ⟨te1, H1, ext1, td1, hPost1, hdty0, hdtyNe⟩ => ?_
     have hLe01_all : LkHeapLeOn (HeapReach H (rcSupp (bagAdd (v2BagOfOptPtr lh)
         (bagAdd (v2BagOfOptPtr cur) Rkeep)))) H H1 :=
       hPost1.1.2.anti fun p hp => heapReach_mono_roots
@@ -1609,34 +1611,6 @@ private theorem v2Obs_parDom_mono {env : Spec.VEnv} {lkenv : LkEnv} {lps : List 
   obtain ⟨pds, hpdsL, hpd⟩ := h
   exact ⟨pds, hpdsL, fun j hj hjf hjd =>
     ⟨v2ObsLctxFvarTy_mono hLe hSav hShR (hpd j hj hjf hjd).1, (hpd j hj hjf hjd).2⟩⟩
-
-private theorem v2Obs_parEntries_split {xs : List LkName} {ys : List VExpr} :
-    ∀ {n : Nat} (hnx : n ≤ xs.length) (hny : n ≤ ys.length)
-      {pfx : List (Option LkName × VLocalDecl)} {fid : LkName} {A : VExpr}
-      {tl : List (Option LkName × VLocalDecl)},
-      ((xs.take n).zip (ys.take n)).reverse.map (fun p => (some p.1, VLocalDecl.vlam p.2)) =
-        pfx ++ (some fid, .vlam A) :: tl →
-      ∃ (k : Nat) (hk : k < n),
-        fid = xs[k]'(by omega) ∧ A = ys[k]'(by omega) ∧
-        tl = ((xs.take k).zip (ys.take k)).reverse.map (fun p => (some p.1, .vlam p.2))
-  | 0, _, _, pfx, _, _, _, h => by cases pfx <;> cases h
-  | n + 1, hnx, hny, pfx, fid, A, tl, h => by
-    have hEq : ((xs.take (n + 1)).zip (ys.take (n + 1))).reverse.map
-        (fun p => (some p.1, VLocalDecl.vlam p.2)) =
-        (some (xs[n]'(by omega)), .vlam (ys[n]'(by omega))) ::
-          ((xs.take n).zip (ys.take n)).reverse.map (fun p => (some p.1, .vlam p.2)) := by
-      rw [List.take_succ_eq_append_getElem (by omega), List.take_succ_eq_append_getElem (by omega),
-        List.zip_append (by simp [List.length_take]; omega), List.reverse_append]; simp
-    rw [hEq] at h
-    cases pfx with
-    | nil =>
-      injection h with hHd hTl; injection hHd with hF hD
-      exact ⟨n, Nat.lt_succ_self n, (Option.some.inj hF).symm, (VLocalDecl.vlam.inj hD).symm,
-        hTl.symm⟩
-    | cons _ pfx' =>
-      injection h with _ hTl
-      obtain ⟨k, hk, h1, h2, h3⟩ := v2Obs_parEntries_split (by omega) (by omega) hTl
-      exact ⟨k, Nat.lt_succ_of_lt hk, h1, h2, h3⟩
 
 private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} {budSub : VBudget}
     {env : Spec.VEnv} {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
@@ -1839,8 +1813,8 @@ private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} 
           hCurTy⟩ := hLtSt hiLt
         subst lh ln lctxN
         refine v2Obs_ctorTele_param_step (k := k) (restV := restV) hCal hnpLe hParLen hparL
-          hFidsL hParNd hlt hCurNe hCurLive hCurLc hCtxEq hAllLam hParLu hParFr hSem.1 hCurTy
-          hParL hCsCons hCsR hPre hAl
+          hFidsL hParNd hlt hCurNe hCurLive hCurLc hCtxEq hEntEq hAllLam hParLu hParFr hSem.1
+          hSem.2.2.2.2 hCurTy hParL hParDom hSavNd hCsCons hCsR hPre hAl
           (fun rc2 te' H' ext' td' m' hrc2 hle' hPre' =>
             hOnErr rc2 ngCur te' ta H' ext' td' m' hrc2 htaL hle' hPre')
           fun nxt te' H' ext' td' m' hNxtNe hLe' hNxtL hNxtLc hCtx' hLam' hParLu' hParFr'
@@ -1909,7 +1883,8 @@ private theorem v2Obs_ctorTeleLoop_walk {Frame : Type} {InBound : Nat → Prop} 
             have hCtxPar : (Δ.pushLam (some (parFids[i.toNat]'(by omega)))
                 (params[i.toNat]'(by omega))).toVCtx = params.reverse := by rw [hCtx', hTakeAll]
             refine ⟨by simp; omega, by simpa using hCtxPar,
-              hLctxPar hSav' hCtxPar hLam' hSavNd' (fun pfx fid A tl hSpl => by
+              hLctxPar hSav' hCtxPar (hEnt' ▸ v2Obs_parEntries_nodup hParNd (by omega) (by omega))
+                hLam' hSavNd' (fun pfx fid A tl hSpl => by
                 rw [hEnt'] at hSpl
                 obtain ⟨j, hj, rfl, rfl, rfl⟩ := v2Obs_parEntries_split (by omega) (by omega) hSpl
                 obtain ⟨pds, hpdsL, hpd⟩ := hParDom'
@@ -2437,7 +2412,7 @@ theorem v2Obs_ctorOnFresh_walk {Frame : Type} {InBound : Nat → Prop} {budSub :
               have hP0 : params = [] := List.eq_nil_of_length_eq_zero (by simp at hnp0; omega)
               subst hP0
               refine ⟨by simp, rfl,
-                hLctxPar hSav8 rfl (fun _ h => nomatch h) hSavNd8
+                hLctxPar hSav8 rfl trivial (fun _ h => nomatch h) hSavNd8
                   (fun pfx _ _ _ h => by cases pfx <;> cases h),
                 (fun _ hj _ => by simp at hnp0; omega), by simpa [VExpr.foralls] using hT0Tr,
                 fun us hlen hok => ⟨trivial, by

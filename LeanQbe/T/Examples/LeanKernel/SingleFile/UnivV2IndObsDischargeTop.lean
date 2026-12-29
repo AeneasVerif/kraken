@@ -439,18 +439,23 @@ theorem v2Obs_stage3Callees_of_closed {Frame : Type} {InBound : Nat → Prop} {b
     exact ⟨h1, h2, ⟨hNE, hOkV, fun us hl hok => ⟨(hTcAll us hl hok).1, trivial⟩⟩,
       h4, h5, h6, h7, h8, h9, h10, h11, trivial, trivial, h14, h15, trivial, trivial, h18, h19,
       h20, ⟨h21.1, h21.2.1, h21.2.2.1, trivial⟩, h22, h23, h24, h25, h26, h27, h28, h29,
-      (fun a1 a2 a3 a4 a5 a6 a7 _ a8 a9 a10 a11 =>
+      (fun a1 a2 a3 a4 a5 a6 a7 _ _ a8 a9 a10 a11 =>
         v2Call1_mono (h30 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11) fun fv m' h hne H' lh' lctxN' fid
           hFv hLc _ hEx => h hne H' lh' lctxN' fid hFv hLc hEx),
       ⟨(fun hPre _ hLc hO _ hOR hLp hLpR hLb =>
           v2Obs_indTcCheck_step hS1Cal hPre hLc hO hOR hLp hLpR hLb),
-       (fun hPre _ hLc hE hER hELc hETr hInfP =>
+       (fun hPre _ hLc hE hER hELc hETr _ hInfP =>
           v2Obs_indTcInfer_step hS1Cal hInfSpec hInfSafe hPre hLc hE hER hELc hETr hInfP),
        (fun hPre _ hLc hD hDR hDLc hDTr hDTy =>
           v2Obs_indTcEnsureSort_hasTy_step hS1Cal hPre hLc hD hDR hDLc hDTr hDTy)⟩⟩
-  refine ⟨hPosHelp, hS1Cal3, hCcSpec, hCcSafe, trivial, trivial, hDeqSafe, hPosSafe, hEqvH,
+  refine ⟨hPosHelp, hS1Cal3, hCcSpec, hCcSafe, trivial, trivial,
+    (fun hPre _ _ _ _ _ hA hAR _ _ hB hBR _ _ =>
+      v2Obs_call1_of_has hDeqSafe ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _,
+        hPre, hA, hAR, hB, hBR, fun deq te' H' ext' td' m' hPost h01 =>
+          ⟨te', H', ext', td', hPost, h01⟩⟩),
+    hPosSafe, hEqvH,
     hGeq1, hGeq2, hNZ, hCval, hAxVal, hCiAx, hEnvAdd, hEnvEr, hLctxTy, hCtorNm, hCtorTy,
-    hNonLit, hProjNoOcc, hAddAl, hErAl, ?_, (fun h1 h2 h3 _ _ => hLctxPar h1 h2 h3),
+    hNonLit, hProjNoOcc, hAddAl, hErAl, ?_, (fun h1 h2 _ h3 _ _ => hLctxPar h1 h2 h3),
     (fun c hc => (hCtorLvls c hc).1), hCanonHooks⟩
   intro st envRaw stRaw lh ln tmpErr nparams indName indConst ngPfx ngIdx nindices par ta H ext
     envData td lctxN rest pfxNm dom domE domV Δ fi F m parFids hNd hParLen hIdxLen hFidsL hPosPre

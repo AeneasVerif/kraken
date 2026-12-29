@@ -84,6 +84,7 @@ open LeanQbe.T.Examples.LeanKernel.SingleFile.UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
 open UnivAddDeclIndWpBase
+open UnivTcCicEnvWpBase (VLCtx.FVarsNodup)
 open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkDecExtCoreSpec)
 open UnivTcCicUnifiedWpExprEq (lkExprEqvHeapSpec)
 open UnivTcDefEqDeltaWpBase (LiveLevelsIn)
@@ -372,6 +373,9 @@ guarded by `V2IndObsEnvTableAligned`, eliminating `stRawInd` pinning & `lp = 0` 
     LiveLctxChainMemSafe H lctxN lh → lctxOk H lctxN lh Δ →
     LiveNameIn H ngPfx pfxNm → LiveExprIn H piExpr (.forallE un domE bdE bi) →
     TrExprS env lkenv lps Δ domE A →
+    (∀ us, us.length = lps.length → okInd us →
+      ∃ u, InBound (u.eval (fun i => us.getD i 0)) ∧
+        HasTypeCastB InBound budSub env oc lps.length (fun i => us.getD i 0) Δ.toVCtx A (.sort u)) →
     HeapReach H (rcSupp R) piExpr →
     v2HeapInv H (bagAdd (v2BagOfOptPtr lh) (bagAdd (v2BagOfOptPtr ngPfx) R)) →
     LkExtFramed ext (cell64 st rt ⋆ sfLocalCtxMem (st + 168#64) lh ln pool ⋆
@@ -420,6 +424,8 @@ guarded by `V2IndObsEnvTableAligned`, eliminating `stRawInd` pinning & `lp = 0` 
     LiveExprIn H e eE →
     HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) e →
     lkExprLC eE → TrExprS env lkenv lps Δ eE eV →
+    (∀ us, us.length = lps.length → okInd us →
+      LkExprLevelsBound InBound budSub env lps (fun i => us.getD i 0) eE) →
     (∀ us, us.length = lps.length → okInd us →
       TcInferPreCastB InBound budSub env oc lkenv lps (fun i => us.getD i 0) Δ true eE) →
     v2Call1 Γc "lk_v2_ind_tc_infer" [i64, i64] i64 (st, e, ())
@@ -491,7 +497,34 @@ guarded by `V2IndObsEnvTableAligned`, eliminating `stRawInd` pinning & `lp = 0` 
   Γc.Has "lk_v2_ind_check_ctors" (lkV2IndCheckCtorsSpec rt pool) ∧
   True ∧
   True ∧
-  Γc.Has "lk_v2_ind_tc_is_def_eq" (lkV2IndTcIsDefEqSpec rt pool) ∧
+  (∀ {st envRaw stRaw lh ln a b : BitVec 64} {tmpErr : BitVec 32}
+      {H : LkHeapMap} {ext : AllocMap} {envData : LkDecodeEnvData} {td : LkDecodeTcStateData}
+      {lctxN : List (BitVec 64)} {rest : Bag} {Δ Δsub : VLCtx}
+      {extL : List (Option LkName × VLocalDecl)} {aE bE : LkExpr} {aV bV : VExpr}
+      {F : Mem 64 → Prop} {m : Mem 64},
+    v2IndTcPre st rt pool envRaw stRaw lh ln tmpErr H ext envData td lctxN rest F m →
+    V2IndObsEnvTableAligned m envData lkenvTmp →
+    lctxOkInd H lctxN lh Δ →
+    Δ.entries = extL ++ Δsub.entries →
+    VLCtx.FVarsNodup Δ.entries →
+    (∀ entry ∈ extL, ∃ f A, entry = (some f, .vlam A)) →
+    LiveExprIn H a aE →
+    HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) a →
+    lkExprLC aE → TrExprS envInd lkenvTmp lps Δsub aE aV →
+    LiveExprIn H b bE →
+    HeapReach H (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr lh) rest))) b →
+    TrExprS envInd lkenvTmp lps Δsub bE bV →
+    (∀ us, us.length = lps.length → okInd us →
+      let v := fun i => us.getD i 0
+      LkExprLevelsBound InBound budInd envInd lps v aE ∧
+      ∃ u1 u2, InBound (u1.eval v) ∧ InBound (u2.eval v) ∧
+        HasTypeCastB InBound budInd envInd oc lps.length v Δsub.toVCtx aV (.sort u1) ∧
+        HasTypeCastB InBound budInd envInd oc lps.length v Δsub.toVCtx bV (.sort u2)) →
+    v2Call1 Γc "lk_v2_ind_tc_is_def_eq" [i64, i64, i64] i32 (st, a, b, ())
+      (fun deq m' =>
+        ∃ tmpErr' H' ext' td',
+          v2IndTcPost st rt pool envRaw stRaw lh ln 0#64 tmpErr' H H' ext ext' envData td'
+            lctxN rest F m' ∧ (deq = 0#32 ∨ deq = 1#32)) m) ∧
   Γc.Has "lk_v2_ind_check_positivity" (lkV2IndCheckPositivitySpec rt pool) ∧
   Γc.Has "lk_expr_eqv" lkExprEqvHeapSpec ∧
   Γc.Has "lk_level_is_geq" v2LevelIsGeqSpec ∧
@@ -592,6 +625,7 @@ guarded by `V2IndObsEnvTableAligned`, eliminating `stRawInd` pinning & `lp = 0` 
   -- Syntactic param-domain alignment + `lctxOkInd` on `Δpar` & TC-infer preconditions on fields:
   (∀ {H lctxN lh Δpar},
     LiveLctxChainMemSafe H lctxN lh → Δpar.toVCtx = params.reverse →
+    VLCtx.FVarsNodup Δpar.entries →
     (∀ entry ∈ Δpar.entries, match entry.2 with | .vlam _ => True | .vlet _ _ => False) →
     v2ObsLctxNoDup H lctxN →
     (∀ pfx fid A tl, Δpar.entries = pfx ++ (some fid, .vlam A) :: tl →

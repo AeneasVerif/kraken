@@ -576,6 +576,8 @@ private theorem wt_stages_obs_wired
         (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
         env.Closed ∧
         (∀ us, us.length = lps.length → okInd us → ∀ i < lps.length, 1 ≤ us.getD i 0) ∧
+        (∀ us, us.length = lps.length → okInd us →
+          LkExprLevelsBound (fun k => k ≤ 8) budSub env lps (fun i => us.getD i 0) lkIt.type) ∧
         v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps lkIt params indices resLvl okInd ∧
         V2IndObsWireSt1 env lkenv rt pool st lps lkIt params indices resLvl okInd m1)
       (fun st lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
@@ -583,6 +585,8 @@ private theorem wt_stages_obs_wired
         (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
         env.Closed ∧
         (∀ us, us.length = lps.length → okInd us → ∀ i < lps.length, 1 ≤ us.getD i 0) ∧
+        (∀ us, us.length = lps.length → okInd us →
+          LkExprLevelsBound (fun k => k ≤ 8) budSub env lps (fun i => us.getD i 0) lkIt.type) ∧
         v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps lkIt params indices resLvl okInd ∧
         v2Stage2CheckOk lkIt indices resLvl isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
           isNotZeroB ∧
@@ -623,15 +627,16 @@ private theorem wt_stages_obs_wired
     obtain ⟨params, indices, resLvl, h1Cast, hSt1⟩ := hok h0
     have h1Ok := v2Obs_stage1_checkOk_of_model.{10} hMod1 h1Cast
     exact ⟨params, indices, resLvl, okInd, h1Ok, hDecl, hMod1.1,
-      fun us hl hok => (hMod1.2 us hl hok).1, h1Ok, hSt1⟩
-  · intro st lps lkIt params indices resLvl okInd m1 Q1 ⟨hDecl, hEnvCl, hPos, h1Ok, hSt1⟩ hQ1
+      fun us hl hok => (hMod1.2 us hl hok).1, hLvlsB, h1Ok, hSt1⟩
+  · intro st lps lkIt params indices resLvl okInd m1 Q1 ⟨hDecl, hEnvCl, hPos, hLvlsB, h1Ok, hSt1⟩
+      hQ1
     refine hMono _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hok⟩ => ⟨hq, fun h0 => ?_⟩)
       (v2ObsWire_stage2_check_flags_and_elim hCal2 h1Ok hSt1 hQ1)
     obtain ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2Ok, hSt2⟩ := hok h0
     exact ⟨isRecB, isImpredB, isKB, hasProjsB, hasEtaB, hasLEB, isNotZeroB, h2Ok,
-      hDecl, hEnvCl, hPos, h1Ok, h2Ok, hSt2⟩
+      hDecl, hEnvCl, hPos, hLvlsB, h1Ok, h2Ok, hSt2⟩
   · intro st lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
-      isNotZeroB m2 Q2 ⟨hDecl, hEnvCl, hPos, h1Ok, h2Ok, hSt2⟩ hQ2
+      isNotZeroB m2 Q2 ⟨hDecl, hEnvCl, hPos, hLvlsB, h1Ok, h2Ok, hSt2⟩ hQ2
     have hSt2Flags : isKB = lkIt.isK ∧ hasLEB = lkIt.hasLargeElim ∧
         TrExprS env lkenv lps .empty lkIt.type
           (VExpr.foralls (params ++ indices) (.sort resLvl)) := by
@@ -649,9 +654,65 @@ private theorem wt_stages_obs_wired
       (lkIt := lkIt) (params := params) (indices := indices) (resLvl := resLvl) (okInd := okInd)
       (isKB := isKB) (hasLEB := hasLEB) S hConst hFresh h1Ok
     have hMod3 := v2Obs_stage3Model_of_gEnvIndState S hFresh hResB hTyEquiv hF8 hDummy
+    have hEnvFreshInd : env.constants (lkNameToVName lkIt.name) = none := by
+      simpa [vNameToLkName_lkNameToVName] using hFresh lkIt.name h1Ok.2.2.1
+    have hParWf :
+        let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+        let vd0 : VInductDecl :=
+          { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+          , largeElim := hasLEB, isK := isKB }
+        ∀ us, us.length = lps.length → okInd us →
+          UnivMetaIndPreserveCrWf.CtxWfCastB (fun k => k ≤ 8) (addIndTypesBudget budSub vd0 okInd)
+            (vd0.addIndTypes env) (fun _ _ _ _ _ _ => False) lps.length (fun i => us.getD i 0)
+            params.reverse := by
+      intro vIt0 vd0 us hl hok
+      have hEnvLe : env.LE (vd0.addIndTypes env) := ⟨fun nm c hc => by
+        have hNe : nm ≠ lkNameToVName lkIt.name := fun h => by rw [h, hEnvFreshInd] at hc; cases hc
+        simpa [VInductDecl.addIndTypes, VEnv.addConstRaw, vd0, vIt0, hNe] using hc, fun _ h => h⟩
+      have hBudLe : ∀ nm us0, env.constants nm ≠ none → budSub.okConst nm us0 →
+          (addIndTypesBudget budSub vd0 okInd).okConst nm us0 := fun nm us0 hne hok0 => by
+        have hNe : nm ≠ lkNameToVName lkIt.name := fun h => hne (h ▸ hEnvFreshInd)
+        simp [addIndTypesBudget, vd0, vIt0, VInductDecl.indNames, hNe, hok0]
+      simpa using v2ObsWire_ctxWfCastB_of_teleWFB (vd0 := vd0) (okInd := okInd) hEnvLe hBudLe .nil
+        (h1Ok.2.2.2.2.2 us hl hok).2.1
+    have hItLvlsInd :
+        let vIt0 : VInductType := ⟨lkNameToVName lkIt.name, indices, []⟩
+        let vd0 : VInductDecl :=
+          { uvars := lps.length, params := params, types := [vIt0], level := resLvl
+          , largeElim := hasLEB, isK := isKB }
+        ∀ us, us.length = lps.length → okInd us →
+          LkExprLevelsBound (fun k => k ≤ 8) (addIndTypesBudget budSub vd0 okInd)
+            (vd0.addIndTypes env) lps (fun i => us.getD i 0) lkIt.type := by
+      intro vIt0 vd0 us hl hok
+      have hToWf : ∀ {U v Γ tele}, VTelescopeWFB (fun k => k ≤ 8) budSub env U v Γ tele →
+          VTelescopeWF env U Γ tele := by
+        intro U v Γ tele ht; induction ht with
+        | nil => exact .nil
+        | cons _ hA _ ih => exact .cons (IsDefEqB.toIsDefEq hA) ih
+      have hFullTele := vTelescopeWFB_append (h1Ok.2.2.2.2.2 us hl hok).2.1
+        (by simpa using (h1Ok.2.2.2.2.2 us hl hok).2.2)
+      have hDeclAll := vTelescopeWF_usesOnlyDeclared hMod3.2.1
+        (fun _ h => False.elim (List.not_mem_nil h)) (hToWf hFullTele)
+      have hDeclTy : (VExpr.foralls (params ++ indices) (.sort resLvl)).hasConst
+          (fun n => (env.constants n).isNone) = false := by
+        have hgo : ∀ (tele : List VExpr),
+            (∀ A ∈ tele, A.hasConst (fun n => (env.constants n).isNone) = false) →
+            (VExpr.foralls tele (.sort resLvl)).hasConst
+              (fun n => (env.constants n).isNone) = false := by
+          intro tele hT
+          induction tele with
+          | nil => rfl
+          | cons A rest ih =>
+            simp only [VExpr.foralls, List.foldr_cons, VExpr.hasConst, Bool.or_eq_false_iff]
+            exact ⟨hT A List.mem_cons_self, ih fun B hB => hT B (List.mem_cons_of_mem A hB)⟩
+        exact hgo (params ++ indices) hDeclAll
+      exact v2ObsWire_lkExprLevelsBound_addIndTypes hMod3.2.1 hEnvFreshInd
+        (fun _ h => False.elim (List.not_mem_nil h)) hSt2.2.1.2.2.1 hSt2Flags.2.2 hDeclTy
+        (hLvlsB us hl hok)
     refine hMono _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hobs⟩ => ⟨hq, fun h0 => ?_⟩)
       (v2ObsWire_stage3_check_ctors_castB deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA hFresh
-        hNE hOkV hMeta3 hS3Tc hCoh hNonLit hProjNoOcc hCtorLvls hCanonHooks hParAl hSt2 hQ2)
+        hNE hOkV hMeta3 hS3Tc hCoh hNonLit hProjNoOcc hCtorLvls hParWf hItLvlsInd hCanonHooks
+        hParAl hSt2 hQ2)
     obtain ⟨vCtors, h3Cast, hSt3⟩ := hobs h0
     exact ⟨vCtors, v2Obs_stage3_checkOk_of_model.{10} hFresh h1Ok hPos hMod3 h3Cast,
       hDecl, hEnvCl, h1Ok, hSt3⟩
@@ -856,7 +917,8 @@ private theorem wt_plain_align_to_wireEntryInv {rt envPtr stRaw ctxRaw opsRaw pC
       LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false →
       V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
       v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-      v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true))
+      v2ObsExprNoLet lkIt.type = true ∧
+      (v2ObsExprNoLit lkIt.type = true ∧ ∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true))
     (hTdNg : ∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) :
     V2IndObsWireEntryInv env lkenv ctxRaw rt 0#64 envPtr declPtr (opsRaw + 48#64)
       (.inductDecl lps np tys isU) m3 := by
@@ -912,7 +974,8 @@ private theorem wt_kissatMv_align_to_wireEntryInv {rt blk envPtr stRaw ctxRaw op
       LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false →
       V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
       v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-      v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true))
+      v2ObsExprNoLet lkIt.type = true ∧
+      (v2ObsExprNoLit lkIt.type = true ∧ ∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true))
     (hTdNg : ∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) :
     V2IndObsWireEntryInv env lkenv ctxRaw rt 0#64 envPtr declPtr (opsRaw + 48#64)
       (.inductDecl lps np tys isU) m3 := by
@@ -1050,7 +1113,8 @@ theorem sfV2Plain_hAdSound_all5_wired
         LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false →
         V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
         v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-        v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
+        v2ObsExprNoLet lkIt.type = true ∧
+      (v2ObsExprNoLit lkIt.type = true ∧ ∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
       (∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) ∧
       v2ObsIndStage1Sem L1Mod L2PlainMod semL2Plain ro rt budSub env lkenv lps np tys isU ∧
       v2ObsWireIndStage3Sem L1Mod L2PlainMod semL2Plain ro rt 0#64 budSub env lkenv
@@ -1307,7 +1371,8 @@ theorem sfV2KissatMv_hAdSound_all5_wired
         LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false →
         V2IndObsHookGuard env lkenv lps' np' lkIt ∧ v2ObsIsPiSort lkIt.type = true ∧
         v2ObsCtorFieldsClean lkenv lkIt = true ∧ v2ObsEnvNoLet lkenv ∧
-        v2ObsExprNoLet lkIt.type = true ∧ (∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
+        v2ObsExprNoLet lkIt.type = true ∧
+      (v2ObsExprNoLit lkIt.type = true ∧ ∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
       (∀ tdPfxNm, LiveNameIn H2 td.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName) ∧
       v2ObsIndStage1Sem L1Mod L2PlainMod semL2Plain ro rt budSub env lkenv lps np tys isU ∧
       v2ObsWireIndStage3Sem L1Mod L2PlainMod semL2Plain ro rt 0#64 budSub env lkenv
@@ -1654,10 +1719,11 @@ public section
 constructively proves 7 non-trivial conjuncts DIRECTLY on real **`Nat : Type` (`zero : Nat`,
 `succ : Nat → Nat`)** on real compiled
 `Γpre := sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro`:
-1. Simultaneous habitation of all 6 initial-state invariants (`v2ObsEnvSlotsMatch`,
+1. Simultaneous habitation of all 7 initial-state invariants (`v2ObsEnvSlotsMatch`,
    `v2ObsLctxAllCdecl`, `v2ObsTcCachesReadyAt`, `v2ObsCtorFieldsClean ({} : LkEnv) v2ObsNatLkIt =
-   true`, `v2ObsEnvNoLet ({} : LkEnv)`, `v2ObsExprNoLet v2ObsNatLkIt.type = true`) instantiated
-   directly via `v2ObsWire_init_state_ok`,
+   true`, `v2ObsEnvNoLet ({} : LkEnv)`, `v2ObsExprNoLet v2ObsNatLkIt.type = true`, and
+   `v2ObsExprNoLit v2ObsNatLkIt.type = true ∧ ∀ c ∈ v2ObsNatLkIt.ctors, v2ObsExprNoLit c.type =
+   true`) instantiated directly via `v2ObsWire_init_state_ok`,
 2. Exact strict positivity of every constructor field of `Nat` (`v2Obs_nat_isPosField`),
 3. Environment closedness `(vdNat.addIndTypes Spec.VEnv.empty).Closed` (`v2Obs_nat_envIndCl`),
 4. Exact version-bump cache invalidation (`v2ObsWire_envVer_add_ne` for `1 ≤ d ≤ 133`),
@@ -1677,7 +1743,8 @@ theorem lk_sf_v2_ind_obs_wire_zero_hyp_witness :
       v2ObsTcCachesReadyAt .anonymous 0#64 H 1#64 ed [] td ∧
       v2ObsCtorFieldsClean ({} : LkEnv) v2ObsNatLkIt = true ∧
       v2ObsEnvNoLet ({} : LkEnv) ∧ v2ObsExprNoLet v2ObsNatLkIt.type = true ∧
-      (∀ c ∈ v2ObsNatLkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
+      (v2ObsExprNoLit v2ObsNatLkIt.type = true ∧
+        ∀ c ∈ v2ObsNatLkIt.ctors, v2ObsExprNoLit c.type = true)) ∧
     (∀ vC ∈ v2ObsNatVCtors, ∀ k (hk : k < vC.fields.length),
       vdNat.IsPosField k (vC.fields[k]'hk)) ∧
     (vdNat.addIndTypes Spec.VEnv.empty).Closed ∧
@@ -1723,9 +1790,9 @@ theorem lk_sf_v2_ind_obs_wire_zero_hyp_witness :
   refine ⟨⟨LkHeapMap.empty, LkDecodeEnvData.empty, LkDecodeTcStateData.init 0#64 0#64,
       hInitNat.1, hInitNat.2.1, hInitNat.2.2.1, hInitNat.2.2.2,
       (fun _ _ h => by simp [LkEnv.find?] at h), rfl,
-      fun c hc => by
+      ⟨rfl, fun c hc => by
         simp only [v2ObsNatLkIt, List.mem_cons, List.not_mem_nil, or_false] at hc
-        rcases hc with rfl | rfl <;> rfl⟩,
+        rcases hc with rfl | rfl <;> rfl⟩⟩,
     v2Obs_nat_isPosField,
     v2Obs_nat_envIndCl,
     fun envRaw v_td d hEnvNe hd1 hd133 => v2ObsWire_envVer_add_ne hEnvNe (by omega) (by omega),

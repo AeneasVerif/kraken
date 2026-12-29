@@ -1769,7 +1769,8 @@ theorem v2ObsWire_stage2_check_flags_and_elim {InBound : Nat → Prop} {budSub :
   have hm1 := hPre1.2.2.2.2.2.2.2.2.2.2.2
   have hLh1 : LkLiveHeapInv rt H1 m1 :=
     lkTwoZoneExt_to_liveHeapInv (by fperm hm1) hPre1.2.2.2.2.2.2.2.2.1.1.2.2.2.2.2.1
-  have ⟨hSlot1, hCd1, hVer1, hMeta1⟩ := hSt1.2.2.1 envRaw stRaw lh' H1 ext1 ed1 td1 lctxN' _ _ _
+  have ⟨hSlot1, hCd1, hVer1, hMeta1, hFd1⟩ :=
+    hSt1.2.2.1 envRaw stRaw lh' H1 ext1 ed1 td1 lctxN' _ _ _
     (by unfold v2IndTcSliceMem v2IndTcOuterMem sfLocalCtxMem sfCtxMem at hm1; fperm hm1)
     hLh1 hPre1.2.2.2.1 hPre1.2.2.2.2.2.2.2.1
     (by unfold v2IndTcSliceMem at hm1; fperm hm1) (by unfold v2IndTcSliceMem at hm1; fperm hm1)
@@ -1810,7 +1811,8 @@ theorem v2ObsWire_stage2_check_flags_and_elim {InBound : Nat → Prop} {budSub :
           (ed2.mem (H2, ext2) envRaw' ⋆ R_e) m2 →
           (td2.mem (H2, ext2) stRaw' rt pool envRaw' ⋆ R_t) m2 →
           v2ObsEnvSlotsMatch H2 ed2 lkenv ∧ v2ObsLctxAllCdeclNoLet H2 lctxN2 ∧
-          td2.envVer = lkTcEnvVerTag envRaw' ed2.ver ∧ v2ObsEnvMetaMatch ed2 lkenv) ∧
+          td2.envVer = lkTcEnvVerTag envRaw' ed2.ver ∧ v2ObsEnvMetaMatch ed2 lkenv ∧
+          v2ObsLctxAllForallDom lkIt.type H2 lctxN2) ∧
         (∀ envRaw' stRaw' lh2 ngPfx2 H2 ext2 td2 lctxN2 R_c R_t,
           (cell64 (st + 16#64) envRaw' ⋆ cell64 (st + 168#64) lh2 ⋆
            cell64 (st + 192#64) ngPfx2 ⋆ cell64 (st + 4912#64) stRaw' ⋆ R_c) m2 →
@@ -1855,6 +1857,7 @@ theorem v2ObsWire_stage2_check_flags_and_elim {InBound : Nat → Prop} {budSub :
           (.cons hnin hc hent htl)
     have hSlot' := v2Obs_envSlotsMatch_mono (R := Rkeep) hPre1.2.2.2.1 hInv2.1.1 hLeE hSlot1
     have hCd' := v2Obs_lctxAllCdeclNoLet_mono hLeE hPre1.2.2.2.2.2.2.2.1 hLhR1 hCd1
+    have hFd' := v2Obs_lctxAllForallDom_mono hLeE hPre1.2.2.2.2.2.2.2.1 hLhR1 hFd1
     have hmEd' : (ed1.mem (H', ext1) envRaw ⋆ _) m2 :=
       sep_mono (fun _ => v2_pos_env_mem_mono (HA := H1) (HB := H'))
         (by unfold v2CfSliceMem Frest at hm2; fperm hm2 : (ed1.mem (H1, ext1) envRaw ⋆ _) m2)
@@ -1889,7 +1892,8 @@ theorem v2ObsWire_stage2_check_flags_and_elim {InBound : Nat → Prop} {budSub :
       exact ⟨v2ObsWire_mem_envSlotsMatch_transfer hLh' hLh2 hEnv' hEnv2 hmEd' hEd2 hSlot',
         (v2ObsWire_mem_lctxAllCdeclNoLet_transfer hLh' hLh2 hLctx' hLc2 hCd').2,
         by rw [← hTdEq, ← hEdEq.2.2.1]; exact hVer1,
-        by unfold v2ObsEnvMetaMatch; rw [← hQi, ← hTl]; exact hMeta1⟩
+        by unfold v2ObsEnvMetaMatch; rw [← hQi, ← hTl]; exact hMeta1,
+        (v2ObsWire_mem_lctxAllForallDom_transfer hLh' hLh2 hLctx' hLc2 hFd').2⟩
     · intro envRaw' stRaw' lh2 ngPfx2 H2 ext2 td2 lctxN2 R_c R_t hCell hLh2 hTc2 hLc2 hTd2
       have hEqEnv : envRaw' = envRaw :=
         Option.some.inj ((loadVal_cell64 (by fperm hCell)).symm.trans
