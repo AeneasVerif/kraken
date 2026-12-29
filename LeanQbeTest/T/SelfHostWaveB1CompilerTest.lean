@@ -205,9 +205,14 @@ private def runCmdChecked (cmd : String) (args : Array String)
   return out.stdout
 
 private def pickHostCC : IO String := do
-  for cc in ["clang", "gcc", "cc"] do
-    let r ← IO.Process.output { cmd := cc, args := #["--version"] }
-    if r.exitCode == 0 then return cc
+  for cc in ["/usr/bin/clang", "gcc", "cc", "clang"] do
+    try
+      let r ← IO.Process.output
+        { cmd := cc
+          args := #["-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-fsyntax-only", "/dev/null"] }
+      if r.exitCode == 0 then return cc
+    catch _ => pure ()
   throw (IO.userError "SelfHostWaveB1CompilerTest: no working host C compiler (clang/gcc/cc)")
 
 private def collectRepoImportClosure (env : Environment) (rootMods : List Name) : List Name :=

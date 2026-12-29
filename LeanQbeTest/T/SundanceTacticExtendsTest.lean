@@ -310,6 +310,31 @@ theorem qArith_checkProbPrefixExtNat_rejects_appended_assert :
     checkProbPrefixExtNat qArithGoal qArithAppended.len qArithAppended.n = false := by
   decide +kernel
 
+/-! ## 4d. Datatype goals pass the kernel prefix check (guards `DtWire` `DecidableEq` exposure) -/
+
+/-- Minimal datatype goal (`Option Int` with `none`, `some`, selector, and
+`x = some 3 ∧ x = none`). -/
+def dtGoal : Goal :=
+  { funs := [⟨[], .dt 0⟩, ⟨[.int], .dt 0⟩, ⟨[.dt 0], .int⟩]
+    nodes := [.tt, .ff, .atom (.dt 0), .intLit 3, .app 1 [3], .eq (.dt 0) 2 4, .app 0 [],
+      .eq (.dt 0) 2 6]
+    srts := .branch 4
+      (.branch 2 (.branch 1 (.leaf .bool) (.leaf .bool))
+        (.branch 3 (.leaf (.dt 0)) (.leaf .int)))
+      (.branch 6 (.branch 5 (.leaf (.dt 0)) (.leaf .bool))
+        (.branch 7 (.leaf (.dt 0)) (.leaf .bool)))
+    roots := [5, 7]
+    dts := [{ slot := 0, ctors := [{ fn := 0, args := [], sels := [] },
+      { fn := 1, args := [.int], sels := [2] }] }] }
+
+theorem dtGoal_checkProbPrefixExtNat :
+    (match encode dtGoal with
+     | some p =>
+       let sb := SizedBytes.ofByteArray p.toProb.toByteArray
+       checkProbPrefixExtNat dtGoal sb.len sb.n
+     | none => false) = true := by
+  decide +kernel
+
 /-! ## 5. Axiom audit -/
 
 /-- info: 'LeanQbe.T.Examples.Sundance.Tactic.probExtends_unsat' depends on axioms:

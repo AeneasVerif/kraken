@@ -1,0 +1,21 @@
+[package]
+name = "bao1x-mlkem-bio"
+version = "0.1.0"
+edition = "2024"
+description = "Production #![no_std] FIPS 203 ML-KEM-768 server Encaps crate for Baochip-1x (autonomous 3-core 2K+1P BIO accelerator with ZERO host Keccak preserving Core 3 GHASH + opt-in constant-time SW fallback)"
+
+[features]
+default = []
+sw-fallback = []
+
+[dependencies]
+bao1x-bio-loader = { path = "../bao1x-bio-loader" }
+zeroize = { version = "1.9", default-features = false }
+
+[dev-dependencies]
+sha2 = { version = "0.10", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

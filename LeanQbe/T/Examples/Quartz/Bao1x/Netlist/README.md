@@ -1,6 +1,6 @@
 # `LeanQbe/T/Examples/Quartz/Bao1x/Netlist`: Bao1x Main-Chip Silicon TCB & Tier-0 Netlist Bridge
 
-This directory (`14` `.lean` modules, `7,442` LOC, plus `2` Verilog wrapper files in `Cells/` and
+This directory (`14` `.lean` modules, `7,475` LOC, plus `2` Verilog wrapper files in `Cells/` and
 `fetch_netlist.sh`) holds the Tier-0 (`<= std3`) cell library, artifact digests, modular Quartz
 word-level package, alignment glue, and sequential miter bridges for the taped-out Baochip-1x main
 SoC (`cram_axi` + `VexRiscvAxi4`, `11,548` physical flip-flops, `2,319` connected functional POs).
@@ -18,8 +18,11 @@ The netlist verification stack follows the repository's two-tier separation
   and live JIT-attested theorems that invoke QBE-compiled, machine-checked x86-64 images in-process
   via `LeanQbe.Attest.runExec` / `runExecBatch` (no external solver or EDA binaries).
 
-The external taped-out netlist (`vex-redacted-clean.v`, SHA-256 pinned in `CellLibAudit.lean`) is
-required only when building the opt-in Tier-1 target `Bao1xLiveWholeChip`.
+The external public taped-out netlist
+([`vex-labeled-redacted-clean.v`](https://github.com/baochip/vex-sim/blob/5ade4340797969f90fcc6d2211759b597eab243e/lib/netlist/vex-labeled-redacted-clean.v),
+`9,602,800` bytes, SHA-256 `384a1f42a40e08994ca3a5c47ac3af6f61cb2f9c9204d11f68ba90de3049ba5b`,
+pinned in `CellLibAudit.lean`) is required only when building the opt-in Tier-1 target
+`Bao1xLiveWholeChip`.
 
 ---
 
@@ -27,10 +30,10 @@ required only when building the opt-in Tier-1 target `Bao1xLiveWholeChip`.
 
 | Module | LOC | Role |
 | :--- | ---: | :--- |
-| [`StdCells51.lean`](StdCells51.lean), [`StdCellsSeq.lean`](StdCellsSeq.lean) | `371`, `322` | Standard-cell library: `87` combinational cells (`51` equations) + `24` single-bit sequential/ICG/latch primitives (`21` DFFs, `1` `CKLNQD` ICG, `2` latches) + `3` SRAM blackboxes = `114` `tsmcLib` entries (`tsmcEntries_length`). The `12` composite wrappers live in [`Cells/`](Cells/) and are kept outside `tsmcLib`. |
-| [`CellLibAudit.lean`](CellLibAudit.lean) | `353` | TCB root: `6` pinned SHA-256 digests (`pinnedArtifactDigests`), cell-inventory accounting (`cell_inventory_accounting`), `13` kernel-checked truth-table/sanity theorems, `TopLevelAssumptions`, and the `4` confirmed silicon caveats from `Verify/AuditCaveats.lean`. |
+| [`StdCells51.lean`](StdCells51.lean), [`StdCellsSeq.lean`](StdCellsSeq.lean) | `371`, `323` | Standard-cell library: `87` combinational cells (`51` equations) + `24` single-bit sequential/ICG/latch primitives (`21` DFFs, `1` `CKLNQD` ICG, `2` latches) + `3` SRAM blackboxes = `114` `tsmcLib` entries (`tsmcEntries_length`). The `12` composite wrappers live in [`Cells/`](Cells/) and are kept outside `tsmcLib`. |
+| [`CellLibAudit.lean`](CellLibAudit.lean) | `355` | TCB root: `6` pinned SHA-256 digests (`pinnedArtifactDigests`), cell-inventory accounting (`cell_inventory_accounting`), `13` kernel-checked truth-table/sanity theorems, `TopLevelAssumptions`, and the `4` confirmed silicon caveats from `Verify/AuditCaveats.lean`. |
 | [`QuartzWordCerts.lean`](QuartzWordCerts.lean) + [`QuartzWordCerts/`](QuartzWordCerts/) (`Codec`, `Soc`, `VexComb`, `VexSeq`) | `1,853` total | Kernel-checked `62`-function modular `W2AG` v1 package for `11,548`-FF `qBaochip1xSiliconWrap` (`baochip1xModWordPkg_{wf,sound}`, `baochip1xQuartzPkgSb_{valid,parse}`), `<= std3`, zero `_native_obs`. |
-| [`WholeChipAlign.lean`](WholeChipAlign.lean) | `1,474` | Untrusted declarative alignment glue: `buildCramAxiTopHarness`, `16` PO shard groups, `11,548`-FF `buildFull11548RMap`, PI/PO alignment, `build31NonMul1FfShards`, the `132`-FF `MulStage1` cut, and `6` whole-chip negative-control mutants. |
+| [`WholeChipAlign.lean`](WholeChipAlign.lean) | `1,505` | Untrusted declarative alignment glue: `buildCramAxiTopHarness`, `16` PO shard groups, `11,548`-FF `buildFull11548RMap`, PI/PO alignment, `build31NonMul1FfShards`, the `132`-FF `MulStage1` cut, and `6` whole-chip negative-control mutants. |
 | [`CecCore.lean`](CecCore.lean) | `1,210` | `FDP1` `SizedBytes` packing, per-shard `miterEquiv_of_chunkCecFdPost`, `attestedCombShardPack_of_cecFdPost`, and `MiterEquiv` → `TraceEquiv` lifts (`quartzSeq_bvTraceEquiv_elabNetlist_of_miterEquiv`, `silicon_traceEquiv_of_attested_shards`). |
 | [`AriscaBridge.lean`](AriscaBridge.lean) | `113` | Bao1x specialization of chip-agnostic [`AigToBvp1.lean`](../../../Cec/Seq/AigToBvp1.lean): `encodeAigPairToBvp1`, `aigPair_evalComb_eq_of_ariscaWasmPost`, and `mulStage1_uncond_equiv_of_lanes_and_shell`. |
 | [`Layer4Core.lean`](Layer4Core.lean) | `261` | Native-postcondition lifters (`trimWitnessOk_of_runExecPost`, `maskCoverOk_of_runExecPost`, `mulCutPost_of_runExecPost`, `tgt_evalLit_eq_of_mulCutPosts`, `checkElabAigWire_of_runExecPost`, `miterEquiv_of_cecRunExecPost`), `SizedBytes` `sbConcat` header-splitting lemmas (`sb_toList_len_mod4_eq_zero`, `origIdx_len_eq_of_cecHdr20`, `trimWitnessPost_of_sbSplit`, `maskCoverPost_of_sbList`), and `sbTripleToShardEntry`. |
@@ -45,8 +48,10 @@ Supporting assets in this directory:
 - [`Cells/tsmc_seq_wrappers_vendor_sync.v`](Cells/tsmc_seq_wrappers_vendor_sync.v) (`4,356` B,
   SHA-256 `3d3c0293...`): negative-control wrapper file matching vendor `mbdff.v` sync-clear
   semantics for the `D-MB-CDN` separation theorem (`d_mb_cdn_async_vs_vendor_sync_bytes`).
-- [`fetch_netlist.sh`](fetch_netlist.sh): copies (`BAOCHIP_NETLIST_SRC`) or downloads
-  (`BAOCHIP_NETLIST_URL`) external `vex-redacted-clean.v` and checks its pinned SHA-256.
+- [`fetch_netlist.sh`](fetch_netlist.sh): downloads public `vex-labeled-redacted-clean.v` from
+  `baochip/vex-sim` @ `5ade4340797969f90fcc6d2211759b597eab243e` by default (or copies
+  `BAOCHIP_NETLIST_SRC` / downloads `BAOCHIP_NETLIST_URL`) and checks its pinned SHA-256
+  (`384a1f42a40e08994ca3a5c47ac3af6f61cb2f9c9204d11f68ba90de3049ba5b`).
 
 ---
 
@@ -64,7 +69,7 @@ Supporting assets in this directory:
      `qBaochip1xSiliconWrap.stepFn` to `origProb.outs[*].1` (`QuartzWordCerts` + `MWW1`),
      `w : ElabAigWire` to `origProb.outs[*].2` (`ELAG` + `EMAP`), the sharded miter
      (`ShardCoverNative` + `MulCutNative` v2 + `CecX64` + `AriscaWasmX64`), SHA-256 pinning of
-     `vex-redacted-clean.v`, and `VSP1` `ByteSpanNetlistSat`.
+     `vex-labeled-redacted-clean.v`, and `VSP1` `ByteSpanNetlistSat`.
    - **`VSP1` and netlist-elaborator TCB boundary:** `VSP1` (`VerilogSpanNative.ByteSpanNetlistSat`)
      verifies contiguous byte-span partitioning of the SHA-256-pinned netlist bytes and `ELAG`
      structural/dead-net self-consistency; it does **not** parse Verilog cell semantics or prove
@@ -76,12 +81,13 @@ Supporting assets in this directory:
      primitive definitions (`StdCells51.lean`, `StdCellsSeq.lean`), and the external behavioral SRAM
      and functional-pin assumptions below.
 2. **Cell-library audit boundary:**
-   - `CellLibAudit.lean` pins `6` SHA-256 digests (`vex-redacted-clean.v`, `tsmc_seq_wrappers.v`,
-     `tsmc_seq_wrappers_vendor_sync.v`, `StdCells51.lean`, `stdcells_rtl.v`, `mbdff.v`).
+   - `CellLibAudit.lean` pins `6` SHA-256 digests (`vex-labeled-redacted-clean.v`,
+     `tsmc_seq_wrappers.v`, `tsmc_seq_wrappers_vendor_sync.v`, `StdCells51.lean`, `stdcells_rtl.v`,
+     `mbdff.v`).
    - `Sha256Attest` and `LiveWholeChip` check `4` of those digests at build time via verified
-     x86-64 `sha256HashProc` (`vex-redacted-clean.v`, both `Cells/tsmc_seq_wrappers*.v`, and
-     `StdCells51.lean`), and `WrapperAudit` proves `RawNetlistReactiveRound` truth tables for all
-     `12` composite wrappers in-kernel.
+     x86-64 `sha256HashProc` (`vex-labeled-redacted-clean.v`, both `Cells/tsmc_seq_wrappers*.v`,
+     and `StdCells51.lean`), and `WrapperAudit` proves `RawNetlistReactiveRound` truth tables for
+     all `12` composite wrappers in-kernel.
    - The `87` combinational equations in `StdCells51.lean` and `24` sequential/ICG/latch primitives
      in `StdCellsSeq.lean` are auditable Lean definitions (spot-checked by `13` kernel theorems in
      `CellLibAudit.lean`); external vendor simulation files `stdcells_rtl.v` and `mbdff.v` are not
@@ -119,11 +125,10 @@ lake env .lake/build/bin/audit_axioms scripts/headlines.d/bao1x.txt
 # audits scripts/headlines.d/tier1/bao1x.txt (20 theorems).
 bash scripts/tier1_check.sh --suite bao1x
 
-# Tier-1 opt-in (x64): adds Bao1xSyntheticCec (scripts/headlines.d/tier1/bao1x_oracle_x64.txt,
-# 9 theorems) and, when $BAOCHIP_NETLIST_DIR/vex-redacted-clean.v exists, Bao1xLiveWholeChip.
-BAOCHIP_NETLIST_SRC=/path/to/vex-redacted-clean.v \
-  bash LeanQbe/T/Examples/Quartz/Bao1x/Netlist/fetch_netlist.sh /tmp/bao1x_netlist
-BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist bash scripts/tier1_check.sh --suite bao1x --with-oracle
+# Tier-1 opt-in (x64): download public vex-labeled-redacted-clean.v (9,602,800 bytes)
+# and build Bao1xLiveWholeChip.
+bash LeanQbe/T/Examples/Quartz/Bao1x/Netlist/fetch_netlist.sh /tmp/bao1x_netlist
+(cd tier1 && BAOCHIP_NETLIST_DIR=/tmp/bao1x_netlist lake build --wfail Bao1xLiveWholeChip)
 ```
 
 ## Related

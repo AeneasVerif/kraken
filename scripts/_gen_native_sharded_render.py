@@ -372,7 +372,14 @@ def render_flat_single(t: TargetSpec, manifest_label: str) -> str:
         "",
         "end",
         "",
-        f"/-- Whole-module equality between materialized `{t.stem}FlatMod` and `{flat_sym}`. -/",
+        *(
+            [f"/-- Whole-module equality between materialized `{t.stem}FlatMod` and `{flat_sym}`. -/"]
+            if len(f"/-- Whole-module equality between materialized `{t.stem}FlatMod` and `{flat_sym}`. -/") <= MAX_LINE_LEN
+            else [
+                f"/-- Whole-module equality between materialized `{t.stem}FlatMod`",
+                f"and `{flat_sym}`. -/",
+            ]
+        ),
         f"theorem {t.stem}FlatMod_eq : {t.stem}FlatMod = {flat_sym} :=",
         "  congrArg (fun fs => ({ fns := fs, externs := [], exits := [] } : Module))",
         f"    {t.stem}FlatMod_fns_eq",
@@ -619,7 +626,14 @@ def render_flat_hub(t: TargetSpec, n_batches: int, manifest_label: str) -> str:
         "",
         "end",
         "",
-        f"/-- Whole-module equality between materialized `{t.stem}FlatMod` and `{flat_sym}`. -/",
+        *(
+            [f"/-- Whole-module equality between materialized `{t.stem}FlatMod` and `{flat_sym}`. -/"]
+            if len(f"/-- Whole-module equality between materialized `{t.stem}FlatMod` and `{flat_sym}`. -/") <= MAX_LINE_LEN
+            else [
+                f"/-- Whole-module equality between materialized `{t.stem}FlatMod`",
+                f"and `{flat_sym}`. -/",
+            ]
+        ),
         f"theorem {t.stem}FlatMod_eq : {t.stem}FlatMod = {flat_sym} :=",
         "  congrArg (fun fs => ({ fns := fs, externs := [], exits := [] } : Module))",
         f"    {t.stem}FlatMod_fns_eq",
