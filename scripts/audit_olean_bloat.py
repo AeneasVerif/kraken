@@ -2486,7 +2486,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             list_changed_lean_files=list_changed_lean_files, iter_lean_files=iter_lean_files,
             scan_and_census_olean_dirs=_scan_and_census_olean_dirs, base_ref=args.base,
             paths=args.paths, max_kb_per_loc=float(args.biocrypto_max_kb_per_loc),
-            max_mb=float(args.biocrypto_max_mb), olean_dirs=bio_dirs, fresh_only=args.fresh_only,
+            max_mb=float(args.biocrypto_max_mb),
+            min_mb_for_ratio=float(args.biocrypto_min_mb_for_ratio),
+            new_only=bool(args.biocrypto_new_only), olean_dirs=bio_dirs,
+            fresh_only=args.fresh_only,
         )
     if want_reg:
         if precomputed_rdeps is None:
