@@ -32,7 +32,8 @@ Directly instantiates ALL arch-free inductive semantic discharges from
 `lkSfV2KissatX64Img`** (`lkSfV2TcX64BudgetApi` / `lkSfV2TcX64SccCert` &
 `lkSfV2TcX64PlainBudgetApi` / `lkSfV2TcX64PlainSccCert`, `Amd64.Native.byteSemRoRel8M`):
 
-1. **`lkSfV2KissatX64_indSemClose_adAddIndLeaf_of_reduced`**:
+1. **`lkSfV2KissatX64_indSemClose_adAddIndLeaf_of_reduced`** (monomorphic non-`Prop` scope
+   `lps' = [] ∧ ¬ resLvl.IsZero`, with `hResB` carried in `hMeta`):
    directly discharges `v2IndObsAdAddIndLeaf` at the exact canonical X64 `Ψ_ad :=
    lkSfV2AdCodeSpec lkSfV2X64CanonΓPlain lkSfV2X64CanonΓPre (lkSfCoreVmCodeSpec
    lkSfV2X64CanonΓPlain) ro` of `lkSfV2KissatX64_v2Std3_all5_tc4Le_indLeaf_byteSemRoRel8M` from
@@ -83,22 +84,16 @@ open SingleFile.UnivArenaSnapWpBase (EnvPostMono linkedCertSccTables_sem_postMon
 open SingleFile.UnivDeclStepTotalSafeWitnessBase (witRt)
 open SingleFile.UnivAddDeclOwned (SfEnvLiveCore)
 open SingleFile.UnivAddDeclIndWpBase (LkInductNoHookShadow)
-open SingleFile.UnivTcBudgetStepSoundBase (sfTcSoundBudgetC)
 open SingleFile.UnivTcBudgetStepSoundScc (sfBudSccCovers_b sfCheckSccOnce)
 open SingleFile.UnivTcWhnfDeepWpBase (rcSupp)
 open SingleFile.UnivTcWhnfDeepWpInstBase (LkHeapMpzBoundWf)
 open SingleFile.UnivTcFullCicBase SingleFile.UnivTcFullCicCastEnv
 open SingleFile.UnivGEnvIndBase (GEnvIndState gEnvIndState_empty)
-open SingleFile.UnivSingleFileDeclLoop (SfDeclLoopInvCastB)
 open SingleFile.UnivV2SimpleIndSoundBase hiding sfV2SimpleIndEnv
 open SingleFile.UnivV2SimpleIndSoundTop SingleFile.UnivV2SimpleIndExtractTop
-open SingleFile.UnivV2SimpleIndSafeState (v2HeapInv v2BagOfOptPtr)
-open SingleFile.UnivV2SimpleIndSafeSpecs (v2ExtFramedSplit)
+open SingleFile.UnivV2SimpleIndSafeState (v2BagOfOptPtr)
 open SingleFile.UnivV2SimpleIndSafeTcAdapters (v2IndTcPre v2IndTcPost)
-open SingleFile.UnivV2Std3GateWpTop (LkEnvDataReflectsLkEnv LkDeclStd3GateOk)
-open SingleFile.UnivV2DriverWpDeclStep (lkSfV2AdOpsRoMatch)
-open SingleFile.UnivV2LoopInvAlignState (v2AlignEnvInv v2AlignTcInv
-  lkSfV2SingleFileStd3NoMDataDom_implies_std3Dom)
+open SingleFile.UnivV2LoopInvAlignState (lkSfV2SingleFileStd3NoMDataDom_implies_std3Dom)
 open SingleFile.UnivV2IndObsBase (v2ObsEnvPostMono v2ObsEnvXMono v2ObsEnvAll
   v2Obs_envXFree_to_xMono V2IndObsHookGuard v2ObsIsPiSort v2ObsLctxNoDup
   sfV2IndCanonPreEnv sfCanonΓ1bPlain_postMono)
@@ -397,14 +392,16 @@ private theorem scx_indCanon_le_adCodeSpec (ro : RoState) {pAI : BitVec 64}
 /-! ## 2. Headline X64 Inductive Leaf Discharge & `byteSemRoRel8M` All-5 Coupling -/
 
 /-- **Headline 1 — Direct X64 Discharge of `v2IndObsAdAddIndLeaf` on Real `1,345`-Fn
-`lkSfV2KissatX64Img` (`lkSfV2KissatX64_indSemClose_adAddIndLeaf_of_reduced`):**
-directly discharges `v2IndObsAdAddIndLeaf` at the exact canonical X64 `Ψ_ad := lkSfV2AdCodeSpec
-lkSfV2X64CanonΓPlain lkSfV2X64CanonΓPre (lkSfCoreVmCodeSpec lkSfV2X64CanonΓPlain) ro` of
-`lkSfV2KissatX64_v2Std3_all5_tc4Le_indLeaf_byteSemRoRel8M` directly on real compiled X64
-`lkSfV2TcX64BudgetApi` / `lkSfV2TcX64SccCert` from `v2IndSemS3Reduced` (eliminating ALL `6/6`
-`v2ObsWireS3TdOkProps`, `.sort` `lk_v2_ind_tc_ensure_sort`, `hNonEasy`, `hFieldBr`, `hSync`,
-`hMkLoc`, `hLctxPar`, `hCoh`, `hProjNoOcc`, `hNonLit`, `hCanonHooks`, `hParAl`, `hTyEquiv`,
-`hF8`, and `hDummy`!). -/
+`lkSfV2KissatX64Img` (`lkSfV2KissatX64_indSemClose_adAddIndLeaf_of_reduced`, monomorphic
+non-`Prop` scope `lps' = [] ∧ ¬ resLvl.IsZero`):**
+directly discharges `v2IndObsAdAddIndLeaf` for monomorphic non-`Prop` inductives (`lps' = [] ∧
+¬ resLvl.IsZero`, with `hResB` carried in `hMeta`) at the exact canonical X64 `Ψ_ad :=
+lkSfV2AdCodeSpec lkSfV2X64CanonΓPlain lkSfV2X64CanonΓPre (lkSfCoreVmCodeSpec
+lkSfV2X64CanonΓPlain) ro` of `lkSfV2KissatX64_v2Std3_all5_tc4Le_indLeaf_byteSemRoRel8M` directly
+on real compiled X64 `lkSfV2TcX64BudgetApi` / `lkSfV2TcX64SccCert` from `v2IndSemS3Reduced`
+(eliminating ALL `6/6` `v2ObsWireS3TdOkProps`, `.sort` `lk_v2_ind_tc_ensure_sort`, `hNonEasy`,
+`hFieldBr`, `hSync`, `hMkLoc`, `hLctxPar`, `hCoh`, `hProjNoOcc`, `hNonLit`, `hCanonHooks`,
+`hParAl`, `hTyEquiv`, `hF8`, and `hDummy`!). -/
 theorem lkSfV2KissatX64_indSemClose_adAddIndLeaf_of_reduced
     (ro : RoState)
     {rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI dP : BitVec 64}
