@@ -1026,199 +1026,7 @@ theorem evalPoly_eq_of_checkExtractedCarryElim {dag : SymDag} (env : Nat → Bit
   evalPoly_eq_of_checkCarryElim (dagIntEnv dag env) (extractCarryEqs dag)
     ((extractCarryEqs dag).map weightFn) lhs rhs (extractCarryEqs_holds env hwf) hchk
 
-/-! ## 5. Master One-Shot Theorem (`bioSymExec_carryElim_sound`) -/
-
-private theorem intern_dagWf {dag dag' : SymDag} {v : SymVal} {i : Nat}
-    (hwf : dag.Wf) (h : dag.intern v = some (dag', i)) : dag'.Wf := by
-  unfold SymDag.intern at h
-  split at h
-  · cases h
-    exact hwf
-  · simp only [SymDag.push, Option.some.injEq, Prod.mk.injEq] at h
-    exact h.1 ▸ SymDag.wf_push hwf (.lit _)
-  · cases h
-
-private theorem internBinOp_dagWf {dag dag' : SymDag} {op : SymBinOp} {a b r : SymVal}
-    (hwf : dag.Wf) (h : dag.internBinOp op a b = some (dag', r)) : dag'.Wf := by
-  unfold SymDag.internBinOp at h
-  split at h
-  · cases h
-  · rename_i d1 ia h1
-    split at h
-    · cases h
-    · rename_i d2 ib h2
-      simp only [SymDag.push, Option.some.injEq, Prod.mk.injEq] at h
-      exact h.1 ▸ SymDag.wf_push (intern_dagWf (intern_dagWf hwf h1) h2) _
-
-private theorem applyBinOp_dagWf {dag dag' : SymDag} {op : SymBinOp} {a b r : SymVal}
-    (hwf : dag.Wf) (h : dag.applyBinOp op a b = some (dag', r)) : dag'.Wf := by
-  unfold SymDag.applyBinOp at h
-  split at h
-  · cases h
-    exact hwf
-  · split at h <;> cases h
-    all_goals exact hwf
-  · split at h <;> cases h
-    exact hwf
-  · exact internBinOp_dagWf hwf h
-
-private theorem readSymOne_dagWf {dag dag' : SymDag} {nv nv' : Nat} {regs : RegTree18}
-    {r : Reg} {v : SymVal} {ops : List SymIoOp}
-    (hwf : dag.Wf) (h : readSymOne dag nv regs r = some (dag', nv', v, ops)) : dag'.Wf := by
-  unfold readSymOne at h
-  split at h
-  · cases h
-    exact hwf
-  · split at h
-    · simp only [SymDag.push, Option.some.injEq, Prod.mk.injEq] at h
-      exact h.1 ▸ SymDag.wf_push hwf (.var nv)
-    · split at h
-      · simp only [SymDag.push, Option.some.injEq, Prod.mk.injEq] at h
-        exact h.1 ▸ SymDag.wf_push hwf (.var nv)
-      · cases h
-
-private theorem readSymTwo_dagWf {dag dag' : SymDag} {nv nv' : Nat} {regs : RegTree18}
-    {r1 r2 : Reg} {v1 v2 : SymVal} {ops : List SymIoOp}
-    (hwf : dag.Wf) (h : readSymTwo dag nv regs r1 r2 = some (dag', nv', v1, v2, ops)) :
-    dag'.Wf := by
-  have hOrd : ∀ {d d' : SymDag} {n n' : Nat} {x y : SymVal} {os : List SymIoOp},
-      d.Wf → readSymTwoOrd d n regs r1 r2 = some (d', n', x, y, os) → d'.Wf := by
-    intro d d' n n' x y os hd ho
-    unfold readSymTwoOrd at ho
-    split at ho
-    · split at ho
-      · cases ho
-      · rename_i d1 n1 _ _ h1
-        split at ho
-        · cases ho
-        · rename_i d2 _ _ _ h2
-          cases ho
-          exact readSymOne_dagWf (readSymOne_dagWf hd h1) h2
-    · split at ho
-      · cases ho
-      · rename_i d1 n1 _ _ h1
-        split at ho
-        · cases ho
-        · rename_i d2 _ _ _ h2
-          cases ho
-          exact readSymOne_dagWf (readSymOne_dagWf hd h1) h2
-  unfold readSymTwo at h
-  split at h
-  · split at h
-    · cases h
-    · rename_i d1 _ _ _ h1
-      cases h
-      exact readSymOne_dagWf hwf h1
-  · split at h
-    · have hw2 := SymDag.wf_push (SymDag.wf_push hwf (.var nv)) (.var (nv + 1))
-      dsimp only at h
-      split at h
-      · simp only [SymDag.push, Option.some.injEq, Prod.mk.injEq] at h
-        exact h.1 ▸ hw2
-      · simp only [SymDag.push, Option.some.injEq, Prod.mk.injEq] at h
-        exact h.1 ▸ hw2
-    · exact hOrd hwf h
-
-private theorem execClassifiedOp_dagWf {st st1 : BioSymState} {lo16 hi16 : BitVec 16}
-    {d : DecodedBioInstr} {sop : DecodedStepOp} {ops : List SymIoOp} {obs : SymObs}
-    (hwf : st.dag.Wf) (h : execClassifiedOp st lo16 hi16 d sop = some (st1, ops, obs)) :
-    st1.dag.Wf := by
-  unfold execClassifiedOp at h
-  cases sop with
-  | alu1 _ _ _ =>
-    dsimp only at h
-    split at h
-    · split at h <;> cases h
-      exact hwf
-    · cases h
-  | aluImm _ _ _ _ =>
-    dsimp only at h
-    split at h
-    · split at h
-      · cases h
-      · rename_i d1 _ _ _ hr
-        split at h
-        · cases h
-        · rename_i d2 _ ha
-          split at h <;> cases h
-          exact applyBinOp_dagWf (readSymOne_dagWf hwf hr) ha
-    · cases h
-  | aluReg _ _ _ _ =>
-    dsimp only at h
-    split at h
-    · split at h
-      · cases h
-      · rename_i d1 _ _ _ _ hr
-        split at h
-        · cases h
-        · rename_i d2 _ ha
-          split at h <;> cases h
-          exact applyBinOp_dagWf (readSymTwo_dagWf hwf hr) ha
-    · cases h
-  | lw _ _ _ =>
-    dsimp only at h
-    split at h
-    · split at h
-      · split at h
-        · split at h <;> cases h
-          exact hwf
-        · cases h
-      · cases h
-    · cases h
-  | sw _ _ _ =>
-    dsimp only at h
-    split at h
-    · split at h
-      · split at h
-        · split at h
-          · cases h
-          · rename_i d1 _ _ _ hr
-            rw [WordTree4.withSet_eq] at h
-            cases h
-            exact readSymOne_dagWf hwf hr
-        · cases h
-      · cases h
-    · cases h
-
-private theorem execBioStep_dagWf {st st1 : BioSymState} {hws restHws : List (BitVec 16)}
-    {ops : List SymIoOp} {obs : SymObs}
-    (hwf : st.dag.Wf) (h : execBioStep st hws = some (st1, restHws, ops, obs)) : st1.dag.Wf := by
-  unfold execBioStep at h
-  split at h
-  · split at h
-    · cases h
-    · dsimp only at h
-      split at h
-      · split at h
-        · cases h
-        · split at h
-          · cases h
-          · split at h
-            · cases h
-            · rename_i hex
-              cases h
-              exact execClassifiedOp_dagWf hwf hex
-      · cases h
-  · cases h
-
-/-- `execBioBlock` preserves `SymDag.Wf`. -/
-theorem execBioBlock_dagWf {st : BioSymState} {hws : List (BitVec 16)} {nSteps : Nat}
-    {res : BioBlockResult}
-    (hwf : st.dag.Wf) (h : execBioBlock st hws nSteps = some res) : res.endState.dag.Wf := by
-  induction nSteps generalizing st hws res with
-  | zero =>
-    simp only [execBioBlock, Option.some.injEq] at h
-    exact h ▸ hwf
-  | succ m ih =>
-    unfold execBioBlock at h
-    split at h
-    · cases h
-    · rename_i st1 restHws _ _ hs
-      split at h
-      · cases h
-      · rename_i res' hr
-        cases h
-        exact ih (res := res') (execBioStep_dagWf hwf hs) hr
+/-! ## 5. Master One-Shot Theorems (`bioSymExec_carryElim_sound`, `*_of_rom`, `*_of_tree`) -/
 
 /-- **Master One-Shot Soundness (`bioSymExec_carryElim_sound`):**
 Composes `BioSymExec.bioExecBundle_of_execBioBlockImg`, `extractCarryEqs_holds`, and
@@ -1259,6 +1067,76 @@ theorem bioSymExec_carryElim_sound
     evalPoly_eq_of_checkCarryElim (dagIntEnv res.endState.dag env)
       (extractCarryEqs res.endState.dag) weights lhs rhs
       (extractCarryEqs_holds env (execBioBlock_dagWf hwf.1 hrun)) hchk⟩
+
+/-- One-shot `PackedRomTree` wrapper composing `execBioBlockRom` with `bioSymExec_carryElim_sound`
+for O(log₄ N) ROM-tree execution + automatic carry-elimination certification. -/
+theorem bioSymExec_carryElim_of_rom
+    {cid : CoreId} {img : BioCryptoImage}
+    {rom : PackedRomTree} {romDepth romLen : Nat}
+    {memBase : BitVec 32} {env : Nat → BitVec 32}
+    {st₀ : BioSymState} {nSteps : Nat} {res : BioBlockResult}
+    {c₀ : BioCoreState} {sh₀ : BioSharedState} {clks : List (BitVec 30)}
+    {weights : List (Int × Nat)} {lhs rhs : SparsePoly}
+    (hRom : ∀ i < romLen, rom.getHalf romDepth i = img.textHalfwords.getD i 0#16)
+    (hLen : romLen ≤ img.textHalfwords.length)
+    (hwin : StackWindowOk img memBase st₀.depth st₀.nSlots)
+    (hwf : st₀.Wf) (heven : st₀.pc.toNat % 2 = 0)
+    (hclks : clks.length = nSteps)
+    (hpc : c₀.pc = st₀.pc) (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
+    (him0 : ImemMatchesImage (sh₀.imems.get cid) img)
+    (hregs : SymRegsMatch memBase env st₀.dag st₀.regs c₀)
+    (hmem : SymMemMatch cid memBase env st₀.dag st₀.depth st₀.nSlots st₀.mem sh₀)
+    (hrun : execBioBlockRom rom romDepth romLen st₀ nSteps = some res)
+    (hio : SymIoReady memBase env res.endState.dag sh₀ res.ioOps)
+    (hchk : checkCarryElim (extractCarryEqs res.endState.dag) weights lhs rhs = true) :
+    ∃ c₁ sh₁,
+      BioExecBundle cid img c₀ sh₀ clks c₁ sh₁
+        (res.ioOps.map (SymIoOp.eval memBase env res.endState.dag))
+        res.pcs
+        (res.obs.map (SymObs.eval memBase)) ∧
+      c₁.pc = res.endState.pc ∧ c₁.trapped = false ∧ c₁.pendingWb = none ∧
+      ImemMatchesImage (sh₁.imems.get cid) img ∧
+      SymRegsMatch memBase env res.endState.dag res.endState.regs c₁ ∧
+      SymMemMatch cid memBase env res.endState.dag st₀.depth st₀.nSlots res.endState.mem sh₁ ∧
+      LocalWindowFrame cid memBase st₀.nSlots sh₀ sh₁ ∧
+      evalPoly (dagIntEnv res.endState.dag env) lhs =
+        evalPoly (dagIntEnv res.endState.dag env) rhs :=
+  bioSymExec_carryElim_sound hwin hwf heven hclks hpc hnt hnp him0 hregs hmem
+    (execBioBlockRom_imp_execBioBlockImg hRom hLen hwin hwf heven hrun) hio hchk
+
+/-- One-shot `PackedRomTree` tree-depth wrapper composing `execBioBlockTree` (for `depth ≥ 4`)
+with `bioSymExec_carryElim_sound`. -/
+theorem bioSymExec_carryElim_of_tree
+    {cid : CoreId} {img : BioCryptoImage} {depth : Nat}
+    {memBase : BitVec 32} {env : Nat → BitVec 32}
+    {st₀ : BioSymState} {nSteps : Nat} {res : BioBlockResult}
+    {c₀ : BioCoreState} {sh₀ : BioSharedState} {clks : List (BitVec 30)}
+    {weights : List (Int × Nat)} {lhs rhs : SparsePoly}
+    (hDepth : 4 ≤ depth)
+    (hwin : StackWindowOk img memBase st₀.depth st₀.nSlots)
+    (hwf : st₀.Wf) (heven : st₀.pc.toNat % 2 = 0)
+    (hclks : clks.length = nSteps)
+    (hpc : c₀.pc = st₀.pc) (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
+    (him0 : ImemMatchesImage (sh₀.imems.get cid) img)
+    (hregs : SymRegsMatch memBase env st₀.dag st₀.regs c₀)
+    (hmem : SymMemMatch cid memBase env st₀.dag st₀.depth st₀.nSlots st₀.mem sh₀)
+    (hrun : execBioBlockTree img st₀ nSteps depth = some res)
+    (hio : SymIoReady memBase env res.endState.dag sh₀ res.ioOps)
+    (hchk : checkCarryElim (extractCarryEqs res.endState.dag) weights lhs rhs = true) :
+    ∃ c₁ sh₁,
+      BioExecBundle cid img c₀ sh₀ clks c₁ sh₁
+        (res.ioOps.map (SymIoOp.eval memBase env res.endState.dag))
+        res.pcs
+        (res.obs.map (SymObs.eval memBase)) ∧
+      c₁.pc = res.endState.pc ∧ c₁.trapped = false ∧ c₁.pendingWb = none ∧
+      ImemMatchesImage (sh₁.imems.get cid) img ∧
+      SymRegsMatch memBase env res.endState.dag res.endState.regs c₁ ∧
+      SymMemMatch cid memBase env res.endState.dag st₀.depth st₀.nSlots res.endState.mem sh₁ ∧
+      LocalWindowFrame cid memBase st₀.nSlots sh₀ sh₁ ∧
+      evalPoly (dagIntEnv res.endState.dag env) lhs =
+        evalPoly (dagIntEnv res.endState.dag env) rhs :=
+  bioSymExec_carryElim_sound hwin hwf heven hclks hpc hnt hnp him0 hregs hmem
+    (execBioBlockTree_imp_execBioBlockImg hDepth hwin hwf heven hrun) hio hchk
 
 /-! ## 6. Live End-to-End Validation Tests -/
 
