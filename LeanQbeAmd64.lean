@@ -589,6 +589,16 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.SBatch00
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.SBatch01
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelPoly.SBatch02
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSoundness
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSsiTrace
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSsiTrace.Bounds
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSsiTrace.Cert
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSsiTrace.Chk0
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSsiTrace.Enc0
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSsiTrace.Lit
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSsiTrace.Meta
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSsiTrace.SBatch00
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSsiTrace.SBatch01
+public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelSsiTraceSoundness
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepXformProd
 public import LeanQbe.T.Examples.BRep.Amd64.NativeValidMap2DCert
 public import LeanQbe.T.Examples.BRep.Query.Amd64.NativeCad2DCert

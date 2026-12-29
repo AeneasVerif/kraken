@@ -21,6 +21,7 @@ public import LeanQbe.T.Examples.BRep.Build.VKernelCurvedSsi.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelFillet.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelHlr.Flat
 public import LeanQbe.T.Examples.BRep.Build.VKernelPoly.Flat
+public import LeanQbe.T.Examples.BRep.Build.VKernelSsiTrace.Flat
 public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalMath
 public import LeanQbe.T.Examples.BRep.Proofs.AnalyticTotalWp
@@ -399,6 +400,17 @@ public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyU128Wp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWfWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyWp
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelPolyXformWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceChainMath
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceEvalWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMarchHelpersWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMarchWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceNewtonHelpersWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceNewtonWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceSplitFitWp
+public import LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceUnit
 public import LeanQbe.T.Examples.BRep.Proofs.VKernelTotalSoundness
 public import LeanQbe.T.Examples.BRep.Proofs.XformProdCoreWp
 public import LeanQbe.T.Examples.BRep.Proofs.XformProdMath
@@ -485,6 +497,7 @@ public import LeanQbe.T.Examples.BRep.Ref.VKernelFillet
 public import LeanQbe.T.Examples.BRep.Ref.VKernelFilletV2
 public import LeanQbe.T.Examples.BRep.Ref.VKernelHlr
 public import LeanQbe.T.Examples.BRep.Ref.VKernelPoly
+public import LeanQbe.T.Examples.BRep.Ref.VKernelSsiTrace
 public import LeanQbe.T.Examples.BRep.Spec.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Spec.BezierCert
 public import LeanQbe.T.Examples.BRep.Spec.BivPoly
@@ -526,6 +539,7 @@ public import LeanQbe.T.Examples.BRep.Spec.VKernelCurvedSsi
 public import LeanQbe.T.Examples.BRep.Spec.VKernelFillet
 public import LeanQbe.T.Examples.BRep.Spec.VKernelHlr
 public import LeanQbe.T.Examples.BRep.Spec.VKernelPoly
+public import LeanQbe.T.Examples.BRep.Spec.VKernelSsiTrace
 public import LeanQbe.T.Examples.BRep.Spec.XformProd
 public import LeanQbe.T.Examples.BRep.Src.AnalyticTotal
 public import LeanQbe.T.Examples.BRep.Src.BezierCert
@@ -588,6 +602,8 @@ public import LeanQbe.T.Examples.BRep.Src.VKernelCurvedSsiHeader
 public import LeanQbe.T.Examples.BRep.Src.VKernelFillet
 public import LeanQbe.T.Examples.BRep.Src.VKernelHlr
 public import LeanQbe.T.Examples.BRep.Src.VKernelPoly
+public import LeanQbe.T.Examples.BRep.Src.VKernelSsiTrace
+public import LeanQbe.T.Examples.BRep.Src.VKernelSsiTraceHeader
 public import LeanQbe.T.Examples.BRep.Src.XformProd
 
 set_option autoImplicit false
