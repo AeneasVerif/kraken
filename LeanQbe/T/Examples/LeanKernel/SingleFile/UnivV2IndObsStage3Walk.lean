@@ -1084,32 +1084,25 @@ theorem v2Obs_lkExprLevelsBound_instFvar {InBound bud env lps v fid} :
   | .bvar j, k, _ => by
     unfold LkExpr.instantiatePure
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.length_singleton]
-    split
-    · trivial
-    · split
-      · rename_i hlt; have hz : j - k = 0 := by omega
-        rw [hz]; split <;> simp [LkExpr.liftLooseBVarsPure, LkExprLevelsBound]
-      · trivial
+    by_cases h1 : j < k
+    · rw [ite_eq_left h1]; trivial
+    · rw [ite_eq_right h1]
+      by_cases h2 : j - k < 1
+      · rw [ite_eq_left h2]
+        have hz : j - k = 0 := by omega
+        rw [hz]
+        simp only [List.getD_cons_zero, LkExpr.liftLooseBVarsPure, ite_self]; trivial
+      · rw [ite_eq_right h2]; trivial
   | .fvar _, _, _ | .mvar _, _, _ | .lit _, _, _ => trivial
   | .sort _, _, h | .const _ _, _, h => h
-  | .app f a, k, h => by
-    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
-      LkExprLevelsBound]
-    exact ⟨v2Obs_lkExprLevelsBound_instFvar f k h.1, v2Obs_lkExprLevelsBound_instFvar a k h.2⟩
-  | .lam _ d b _, k, h | .forallE _ d b _, k, h => by
-    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
-      LkExprLevelsBound]
-    exact ⟨v2Obs_lkExprLevelsBound_instFvar d k h.1,
-      v2Obs_lkExprLevelsBound_instFvar b (k + 1) h.2⟩
-  | .letE _ t val b _, k, h => by
-    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
-      LkExprLevelsBound]
-    exact ⟨v2Obs_lkExprLevelsBound_instFvar t k h.1, v2Obs_lkExprLevelsBound_instFvar val k h.2.1,
-      v2Obs_lkExprLevelsBound_instFvar b (k + 1) h.2.2⟩
-  | .mdata _ x, k, h | .proj _ _ x, k, h => by
-    simp only [LkExpr.instantiatePure, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
-      LkExprLevelsBound]
-    exact v2Obs_lkExprLevelsBound_instFvar x k h
+  | .app f a, k, h =>
+    ⟨v2Obs_lkExprLevelsBound_instFvar f k h.1, v2Obs_lkExprLevelsBound_instFvar a k h.2⟩
+  | .lam _ d b _, k, h | .forallE _ d b _, k, h =>
+    ⟨v2Obs_lkExprLevelsBound_instFvar d k h.1, v2Obs_lkExprLevelsBound_instFvar b (k + 1) h.2⟩
+  | .letE _ t val b _, k, h =>
+    ⟨v2Obs_lkExprLevelsBound_instFvar t k h.1, v2Obs_lkExprLevelsBound_instFvar val k h.2.1,
+     v2Obs_lkExprLevelsBound_instFvar b (k + 1) h.2.2⟩
+  | .mdata _ x, k, h | .proj _ _ x, k, h => v2Obs_lkExprLevelsBound_instFvar x k h
 
 /-- Non-occurrence on all `∀`-binder domains is preserved under `instantiatePure k [.fvar fid]`. -/
 theorem v2Obs_inForallDom_instantiate1_fvar {indNm fid : LkName} :
