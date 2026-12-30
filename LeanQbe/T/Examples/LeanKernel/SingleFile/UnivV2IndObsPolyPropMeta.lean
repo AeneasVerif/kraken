@@ -6,7 +6,12 @@ module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsSemCloseTdOk
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneSoundStepInd
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWireBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWireStages02
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
+import Kraken.Separation
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -53,7 +58,16 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsPolyPropMeta
 
-open Core.Spec Env.Spec Env.Decl
+open _root_.Std _root_.Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Rep LeanQbe.T.Native
+open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+open Runtime.Spec Runtime.ProofsLeanObj Runtime.ProofsTwoZoneExt
+open Core.Spec Core.ProofsTwoZone
+open Core.ProofsCoreAlgLevel (lkListMemAt)
+open Env.Spec Env.Decl Env.ProofsEnv Env.AddDeclProofs Env.InductiveCicBridge
+open Env.DeclCicBridge
+open FullWpL1Env2 (sfLocalCtxMem sfLctxInitSpec sfNameGenMem)
+open FullWpL3Plain (sfCtxMem)
 open LeanQbe.T.Examples.LeanKernel.Spec
 open LeanQbe.T.Examples.LeanKernel.Spec.Model
 open LeanQbe.T.Examples.LeanKernel.Spec.ModelCastBase
@@ -61,16 +75,32 @@ open LeanQbe.T.Examples.LeanKernel.Spec.Consistency
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastCore
 open LeanQbe.T.Examples.LeanKernel.Spec.TcEnvMetaCastInv
 open LeanQbe.T.Examples.LeanKernel.Spec.CallSafeAdequacy
+open Kernel SimpleInductV2 Wp
+open UnivHeapDen hiding LkHeapDen
+open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase
+open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeEnvBase
+open UnivTcCicEnvWpBase (liveCtor_sep)
+open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkTwoZoneExt_malloc_buf)
 open UnivMetaCicDepth UnivMetaCrNormEnc UnivMetaCrNormGlue UnivMetaCrNormSoundBase
 open UnivMetaCrNormSound UnivMetaCrNormCastBase UnivMetaCrNormTop
 open UnivMetaIndPreserveCrWf (CtxWfCastB)
 open UnivGEnvIndBase UnivGEnvIndDecl
+open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundTop
 open UnivV2SimpleIndExtractTop (v2Stage1CheckOk)
+open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeBase
+open UnivV2SimpleIndSafeChecksBase (v2_ctor_obj_cell64)
+open UnivV2IndObsBase (v2ObsEnvConj V2IndObsEntryInv)
+open UnivV2IndObsHeader (V2IndObsHeaderCallees v2Obs_call1_of_has v2Obs_call0_of_has
+  v2Obs_call1_conj v2Obs_call0_conj)
 open UnivV2IndObsStage3Base (V2IndObsCtorFieldsWFCastB v2Stage3CheckOkCastB)
+open UnivV2IndObsWireBase (V2IndObsWireEntryInv V2IndObsWireSt0)
+open UnivV2IndObsWireTcVer (v2ObsWireNgenInitKfSpec)
+open UnivV2IndObsWireStages02 (v2ObsWire_header_walk_decl)
 open UnivV2IndObsDischargeL1 (v2Obs_vLevelOfNat v2Obs_castB_sort_to_hasTypeB
   v2Obs_castB_sort_to_hasTypeB_ex)
 open UnivV2IndObsStage13SemProps (v2Obs_vLevel_wf0_equiv_ofNat)
 open UnivV2IndObsSemCloseTdOk (v2IndSem_fieldSorts_le8_of_nonZero)
+open scoped LeanQbe.T.FC
 
 /-! ## 1. 13-Rule → 7-Rule Syntax-Directed Typing & Polymorphic `hTyEquiv` -/
 
@@ -807,11 +837,1153 @@ theorem v2IndSem_dummyLvl_poly {budSub : VBudget} {env : Spec.VEnv}
 
 end
 
+/-! ## 4. Exact `nparams = np` Header Walk (`v2IndSem_header_walk_np_decl`) -/
+
+private def pp_npHdrEnv (Γc : Env) (declV : LkDecl) : Env :=
+  fun f as bs xs m Q X =>
+    if h : f = "lk_v2_ind_check_type" ∧ as = [i64] ∧ bs = [i32] then
+      let st : BitVec 64 := (h.2.1 ▸ xs).1
+      (∀ lps np tys isU, declV = .inductDecl lps np tys isU →
+        np ≤ 16 ∧ loadVal m i64 (st + 48#64) = some (BitVec.ofNat 64 np)) ∧
+      Γc f as bs xs m Q X
+    else Γc f as bs xs m Q X
+
+private theorem pp_npHdrEnv_callees {Γc : Env} {declV : LkDecl}
+    (hCal : V2IndObsHeaderCallees Γc) : V2IndObsHeaderCallees (pp_npHdrEnv Γc declV) := by
+  obtain ⟨hM, hC, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := hCal
+  have hN : ∀ {f : Sym} {as bs : List Ty} {S : Spec as bs}, f ≠ "lk_v2_ind_check_type" →
+      Γc.Has f S → (pp_npHdrEnv Γc declV).Has f S := fun hne hH xs m Q X hS => by
+    dsimp only [pp_npHdrEnv]; rw [dite_eq_right (fun hc => hne hc.1)]; exact hH xs m Q X hS
+  refine ⟨?_, ?_, hN (by decide) h1, hN (by decide) h2, hN (by decide) h3, hN (by decide) h4,
+    hN (by decide) h5, hN (by decide) h6, hN (by decide) h7, hN (by decide) h8,
+    hN (by decide) h9, hN (by decide) h10, hN (by decide) h11, hN (by decide) h12,
+    hN (by decide) h13, hN (by decide) h14, hN (by decide) h15⟩
+  · intro f as bs xs m P Q X hPQ h; dsimp only [pp_npHdrEnv] at h ⊢
+    by_cases hf : f = "lk_v2_ind_check_type" ∧ as = [i64] ∧ bs = [i32]
+    · rw [dite_eq_left hf] at h ⊢; exact ⟨h.1, hM f as bs xs m P Q X hPQ h.2⟩
+    · rw [dite_eq_right hf] at h ⊢; exact hM f as bs xs m P Q X hPQ h
+  · intro f as bs xs m P Q X hP hQ; dsimp only [pp_npHdrEnv] at hP hQ ⊢
+    by_cases hf : f = "lk_v2_ind_check_type" ∧ as = [i64] ∧ bs = [i32]
+    · rw [dite_eq_left hf] at hP hQ ⊢; exact ⟨hP.1, hC hP.2 hQ.2⟩
+    · rw [dite_eq_right hf] at hP hQ ⊢; exact hC hP hQ
+
+private theorem pp_v2AdStage2_sub {G1 G2 : Env}
+    (hG : ∀ f as bs xs m0 Q0 X0, f ≠ "lk_v2_ind_check_type" →
+      G1 f as bs xs m0 Q0 X0 → G2 f as bs xs m0 Q0 X0)
+    {st rt env outErr : BitVec 64} {Q : Post [i32]} {rc0 : BitVec 32} {m0 : Mem 64}
+    (h : v2AdStage2 G1 st rt env outErr Q rc0 m0) :
+    v2AdStage2 G2 st rt env outErr Q rc0 m0 := by
+  have hC1 : ∀ {f as b xs m k}, f ≠ "lk_v2_ind_check_type" →
+      v2Call1 G1 f as b xs k m → v2Call1 G2 f as b xs k m :=
+    fun hne ⟨Q0, hQ0, hk0⟩ => ⟨Q0, hG _ _ _ _ _ _ _ hne hQ0, hk0⟩
+  have hC0 : ∀ {f as xs m k}, f ≠ "lk_v2_ind_check_type" →
+      v2Call0 G1 f as xs k m → v2Call0 G2 f as xs k m :=
+    fun hne ⟨Q0, hQ0, hk0⟩ => ⟨Q0, hG _ _ _ _ _ _ _ hne hQ0, hk0⟩
+  have hFin : ∀ rc m, v2AdFin G1 st rt env outErr Q rc m → v2AdFin G2 st rt env outErr Q rc m := by
+    intro rc m h1; unfold v2AdFin at h1 ⊢; by_cases h0 : rc = 0#32
+    · rw [ite_eq_left h0] at h1 ⊢
+      exact v2Rd64_mono h1 fun _ _ h2 => v2Rd64_mono h2 fun _ _ ⟨Q0, hQ0, hk0⟩ =>
+        ⟨Q0, hG _ _ _ _ _ _ _ (by decide) hQ0, fun r m' hq => hC0 (by decide) (hk0 r m' hq)⟩
+    · rw [ite_eq_right h0] at h1 ⊢; exact hC0 (by decide) h1
+  have hStep : ∀ {nm : Sym} {k1 k2 : BitVec 32 → Mem 64 → Prop} {rc m},
+      nm ≠ "lk_v2_ind_check_type" → (∀ r m', k1 r m' → k2 r m') →
+      (if rc = 0#32 then v2Call1 G1 nm [i64] i32 (st, ()) k1 m else k1 rc m) →
+      (if rc = 0#32 then v2Call1 G2 nm [i64] i32 (st, ()) k2 m else k2 rc m) := by
+    intro nm k1 k2 rc m hne hk h1; by_cases h0 : rc = 0#32
+    · rw [ite_eq_left h0] at h1 ⊢; exact hC1 hne (v2Call1_mono h1 hk)
+    · rw [ite_eq_right h0] at h1 ⊢; exact hk rc m h1
+  exact hStep (by decide) (fun _ _ => hStep (by decide) (fun _ _ => hStep (by decide)
+    (fun _ _ => hStep (by decide) (fun _ _ => hStep (by decide) hFin)))) h
+
+private theorem pp_v2AdAddInd_mono {G1 G2 : Env} (hSub : v2EnvSub G1 G2)
+    {xs m Q X} (h : v2AdAddInductiveSpec G1 xs m Q X) :
+    v2AdAddInductiveSpec G2 xs m Q X := by
+  have hC1 : ∀ {f as b xs' m' k1 k2}, (∀ r mx, k1 r mx → k2 r mx) →
+      v2Call1 G1 f as b xs' k1 m' → v2Call1 G2 f as b xs' k2 m' :=
+    fun hk ⟨Q0, hQ0, hk0⟩ => ⟨Q0, hSub _ _ _ _ _ _ _ hQ0, fun r mx hq => hk r.1 mx (hk0 r mx hq)⟩
+  have hC0 : ∀ {f as xs' m' k1 k2}, (∀ mx, k1 mx → k2 mx) →
+      v2Call0 G1 f as xs' k1 m' → v2Call0 G2 f as xs' k2 m' :=
+    fun hk ⟨Q0, hQ0, hk0⟩ => ⟨Q0, hSub _ _ _ _ _ _ _ hQ0, fun _ mx hq => hk mx (hk0 () mx hq)⟩
+  have hR64 : ∀ {a m' k1 k2}, (∀ v mx, k1 v mx → k2 v mx) →
+      v2Rd64 a k1 m' → v2Rd64 a k2 m' := fun hk ⟨v, F, hm, h1⟩ => ⟨v, F, hm, hk v _ h1⟩
+  have hW64 : ∀ {a v m' k1 k2}, (∀ mx, k1 mx → k2 mx) →
+      v2Wr64 a v k1 m' → v2Wr64 a v k2 m' :=
+    fun hk ⟨o, F, hm, h1⟩ => ⟨o, F, hm, fun mx h => hk mx (h1 mx h)⟩
+  have hW32 : ∀ {a v m' k1 k2}, (∀ mx, k1 mx → k2 mx) →
+      v2Wr32 a v k1 m' → v2Wr32 a v k2 m' :=
+    fun hk ⟨o, F, hm, h1⟩ => ⟨o, F, hm, fun mx h => hk mx (h1 mx h)⟩
+  have hIte : ∀ {P0 : Prop} [Decidable P0] {A B C : Prop},
+      (B → C) → (if P0 then A else B) → (if P0 then A else C) := by
+    intro P0 _ A B C hBC h0; by_cases hp : P0
+    · rw [ite_eq_left hp] at h0 ⊢; exact h0
+    · rw [ite_eq_right hp] at h0 ⊢; exact hBC h0
+  rcases xs with ⟨tcCtx, rt, pool, env, decl, outErr, ⟨⟩⟩
+  unfold v2AdAddInductiveSpec at h ⊢; dsimp only at h ⊢
+  refine hIte (fun h => ?_) h; refine hC1 (fun _ _ h => hIte (fun h => ?_) h) h
+  refine hC1 (fun _ _ h => hIte (fun h => ?_) h) h
+  refine hC1 (fun _ _ h => hIte (fun h => ?_) h) h
+  refine hC1 (fun _ _ h => hC1 (fun _ _ h => hIte (fun h => ?_) h) h) h
+  refine hC1 (fun _ _ h => hIte (fun h => ?_) h) h
+  refine hC1 (fun _ _ h => hIte (fun h => ?_) h) h
+  refine hC1 (fun _ _ h => hC1 (fun _ _ h => hIte (fun h => ?_) h) h) h
+  refine hC1 (fun _ _ h => hC1 (fun _ _ h => hIte (fun h => ?_) h) h) h
+  refine hC1 (fun _ _ h => hC1 (fun _ _ h => hC1 (fun _ _ h => hIte (fun h => ?_) h) h) h) h
+  refine hR64 (fun _ _ h => hIte (fun h => ?_) h) h
+  refine hC1 (fun _ _ h => hIte (fun h => ?_) h) h
+  unfold v2AdInitFields at h ⊢
+  refine hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h => hR64 (fun _ _ h => hW64 (fun _ h =>
+    hR64 (fun _ _ h => hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h =>
+    hC1 (fun _ _ h => hW64 (fun _ h => hC1 (fun _ _ h => hW64 (fun _ h => hW64 (fun _ h =>
+    hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h =>
+    hW64 (fun _ h => hW32 (fun _ h => hW32 (fun _ h => hW32 (fun _ h => hW32 (fun _ h =>
+    hW32 (fun _ h => hW32 (fun _ h => hW32 (fun _ h => hW32 (fun _ h => ?_) h) h) h) h) h) h)
+    h) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h
+  unfold v2AdInitTail at h ⊢
+  refine hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h =>
+    hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h => hR64 (fun _ _ h => hW64 (fun _ h =>
+    hW64 (fun _ h => hW64 (fun _ h => hW64 (fun _ h => hW32 (fun _ h => hW32 (fun _ h =>
+    hC0 (fun _ h => hC1 (fun _ _ h => ?_) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h) h
+  split
+  · rename_i hc; rw [ite_eq_left hc] at h; exact hC0 (fun _ => hC0 fun _ h => h) h
+  · rename_i hc; rw [ite_eq_right hc] at h; unfold v2AdPipeline at h ⊢
+    exact hC1 (fun _ _ => pp_v2AdStage2_sub fun _ _ _ _ _ _ _ _ => hSub _ _ _ _ _ _ _) h
+
+private theorem pp_reg_dom {a : BitVec 64} {n : Nat} {mA : Mem 64} (hn : n ≤ 8)
+    (hR : region a n mA) : ∀ p, p ∈ mA ↔ ∃ i < n, p = a + BitVec.ofNat 64 i := by
+  obtain ⟨bs, hlen, hmA⟩ := hR; intro p
+  rw [hmA, ExtHashMap.mem_iff_isSome_getElem?, get?_At _ _ _ (by rw [hlen]; omega)]
+  simp only [Option.isSome_iff_exists, List.getElem?_eq_some_iff, hlen]
+  constructor
+  · rintro ⟨_, hlt, _⟩
+    exact ⟨(p - a).toNat, hlt, BitVec.eq_of_toNat_eq (by
+      simp [BitVec.toNat_add, BitVec.toNat_sub]; omega)⟩
+  · rintro ⟨i, hi, rfl⟩
+    have hsub : (a + BitVec.ofNat 64 i - a).toNat = i := by
+      simp [BitVec.toNat_sub, BitVec.toNat_add]; omega
+    exact ⟨bs[i]'(by omega), by rw [hsub]; exact hi, by simp [hsub]⟩
+
+private theorem pp_wr_keep {t : Ty} {a : BitVec 64} {v : Val t} {m mKeep : Mem 64}
+    {k1 k2 : Mem 64 → Prop} (hSmall : t.bytes ≤ 8)
+    (hToReg : ∀ (x : Val t) (mx : Mem 64), cell (t := t) a x mx → region a t.bytes mx)
+    (hSub : ∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m[p]? = some b)
+    (hDisj : ∀ p, p ∈ mKeep → ∀ i < t.bytes, p ≠ a + BitVec.ofNat 64 i)
+    (h1 : ∃ old F, (cell (t := t) a old ⋆ F) m ∧ ∀ m', (cell (t := t) a v ⋆ F) m' → k1 m')
+    (hK : ∀ m', (∀ p, p ∈ m' ↔ p ∈ m) →
+      (∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m'[p]? = some b) →
+      (∀ mA', cell (t := t) a v mA' →
+        ∀ (p : BitVec 64) (b : UInt8), mA'[p]? = some b → m'[p]? = some b) →
+      k1 m' → k2 m') :
+    ∃ old F, (cell (t := t) a old ⋆ F) m ∧ ∀ m', (cell (t := t) a v ⋆ F) m' → k2 m' := by
+  obtain ⟨old, F, hm, hk1⟩ := h1; obtain ⟨mA, mF, hu, hd, hmA, hmF⟩ := sep_iff.mp hm
+  have hDomA := pp_reg_dom hSmall (hToReg old mA hmA)
+  refine ⟨old, Eq mF, sep_iff.mpr ⟨mA, mF, hu, hd, hmA, rfl⟩, fun m' hm' => ?_⟩
+  obtain ⟨mA', _, hu', hd', hmA', rfl⟩ := sep_iff.mp hm'
+  have hDomA' := pp_reg_dom hSmall (hToReg v mA' hmA')
+  refine hK m' (fun p => by
+    rw [← hu', ← hu, ExtHashMap.union_eq, ExtHashMap.mem_union_iff,
+      ExtHashMap.union_eq, ExtHashMap.mem_union_iff, hDomA', hDomA]) (fun p b hp => ?_)
+    (fun mA2 hmA2 p b hp => by
+      have hEq : mA' = mA2 := hmA'.symm.trans hmA2
+      have hpA : p ∈ mA' := by rw [hEq, ExtHashMap.mem_iff_isSome_getElem?, hp]; simp
+      have hnf : p ∉ mF := fun hpf => by
+        have hi : p ∈ mA'.inter mF := ExtHashMap.mem_inter_iff.mpr ⟨hpA, hpf⟩
+        rw [hd'] at hi; exact absurd hi (by simp)
+      rw [← hu', ExtHashMap.union_eq, ExtHashMap.getElem?_union,
+        ExtHashMap.getElem?_eq_none hnf, Option.none_or, hEq, hp])
+    (hk1 m' (sep_iff.mpr ⟨mA', mF, hu', hd', hmA', hmF⟩))
+  have hpm : p ∈ mKeep := ExtHashMap.mem_iff_isSome_getElem?.mpr (by simp [hp])
+  have hNotA : p ∉ mA := fun hpa => let ⟨i, hi, heq⟩ := (hDomA p).mp hpa; hDisj p hpm i hi heq
+  have hNotA' : p ∉ mA' := fun hpa => let ⟨i, hi, heq⟩ := (hDomA' p).mp hpa; hDisj p hpm i hi heq
+  have hmp := hSub p b hp
+  rw [← hu, ExtHashMap.union_eq, ExtHashMap.getElem?_union,
+    ExtHashMap.getElem?_eq_none hNotA, Option.or_none] at hmp
+  rw [← hu', ExtHashMap.union_eq, ExtHashMap.getElem?_union,
+    ExtHashMap.getElem?_eq_none hNotA', Option.or_none]; exact hmp
+
+private theorem pp_wr64_keep_np {a v : BitVec 64} {m mKeep : Mem 64} {k1 k2 : Mem 64 → Prop}
+    (hSub : ∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m[p]? = some b)
+    (hDisj : ∀ p, p ∈ mKeep → ∀ i < 8, p ≠ a + BitVec.ofNat 64 i)
+    (h1 : v2Wr64 a v k1 m)
+    (hK : ∀ m', (∀ p, p ∈ m' ↔ p ∈ m) →
+      (∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m'[p]? = some b) →
+      (∀ (p : BitVec 64) (b : UInt8), ((Int.toBytes 8 v.toInt).At a)[p]? = some b →
+        m'[p]? = some b) →
+      k1 m' → k2 m') :
+    v2Wr64 a v k2 m := by
+  obtain ⟨old, F, hm, hk1⟩ := h1; obtain ⟨mA, mF, hu, hd, hmA, hmF⟩ := sep_iff.mp hm
+  have hDomA := pp_reg_dom (by decide) (cell_to_region (b := 8) hmA)
+  refine ⟨old, Eq mF, sep_iff.mpr ⟨mA, mF, hu, hd, hmA, rfl⟩, fun m' hm' => ?_⟩
+  obtain ⟨mA', _, hu', hd', hmA', rfl⟩ := sep_iff.mp hm'
+  have hmA'Eq : mA' = (Int.toBytes 8 v.toInt).At a := hmA'.symm
+  have hDomA' := pp_reg_dom (by decide) (cell_to_region (b := 8) hmA')
+  refine hK m' (fun p => by
+    rw [← hu', ← hu, ExtHashMap.union_eq, ExtHashMap.mem_union_iff,
+      ExtHashMap.union_eq, ExtHashMap.mem_union_iff, hDomA', hDomA]) (fun p b hp => ?_)
+    (fun p b hp => by
+      have hpA : p ∈ mA' := by rw [hmA'Eq, ExtHashMap.mem_iff_isSome_getElem?, hp]; simp
+      have hnf : p ∉ mF := fun hpf => by
+        have hi : p ∈ mA'.inter mF := ExtHashMap.mem_inter_iff.mpr ⟨hpA, hpf⟩
+        rw [hd'] at hi; exact absurd hi (by simp)
+      rw [← hu', ExtHashMap.union_eq, ExtHashMap.getElem?_union,
+        ExtHashMap.getElem?_eq_none hnf, Option.none_or, hmA'Eq, hp])
+    (hk1 m' (sep_iff.mpr ⟨mA', mF, hu', hd', hmA', hmF⟩))
+  have hpm : p ∈ mKeep := ExtHashMap.mem_iff_isSome_getElem?.mpr (by simp [hp])
+  have hNotA : p ∉ mA := fun hpa => let ⟨i, hi, heq⟩ := (hDomA p).mp hpa; hDisj p hpm i hi heq
+  have hNotA' : p ∉ mA' := fun hpa => let ⟨i, hi, heq⟩ := (hDomA' p).mp hpa; hDisj p hpm i hi heq
+  have hmp := hSub p b hp
+  rw [← hu, ExtHashMap.union_eq, ExtHashMap.getElem?_union,
+    ExtHashMap.getElem?_eq_none hNotA, Option.or_none] at hmp
+  rw [← hu', ExtHashMap.union_eq, ExtHashMap.getElem?_union,
+    ExtHashMap.getElem?_eq_none hNotA', Option.or_none]; exact hmp
+
+private theorem pp_wr_k2 {t : Ty} {a : BitVec 64} {v : Val t} {m m16 mKeep mNP : Mem 64}
+    {k1 k2 : Mem 64 → Prop} (hSm : t.bytes ≤ 8)
+    (hReg : ∀ (x : Val t) (my : Mem 64), cell (t := t) a x my → region a t.bytes my)
+    (hNotK : ∀ p, p ∈ mNP → p ∉ mKeep) (hD : ∀ p, p ∈ m ↔ p ∈ m16)
+    (hS : ∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m[p]? = some b)
+    (hN : ∀ (p : BitVec 64) (b : UInt8), mNP[p]? = some b → m[p]? = some b)
+    (hDK : ∀ p, p ∈ mKeep → ∀ i < t.bytes, p ≠ a + BitVec.ofNat 64 i)
+    (hDN : ∀ p, p ∈ mNP → ∀ i < t.bytes, p ≠ a + BitVec.ofNat 64 i)
+    (h0 : ∃ old F, (cell (t := t) a old ⋆ F) m ∧ ∀ m', (cell (t := t) a v ⋆ F) m' → k1 m')
+    (hK : ∀ m', (∀ p, p ∈ m' ↔ p ∈ m16) →
+      (∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m'[p]? = some b) →
+      (∀ (p : BitVec 64) (b : UInt8), mNP[p]? = some b → m'[p]? = some b) → k1 m' → k2 m') :
+    ∃ old F, (cell (t := t) a old ⋆ F) m ∧ ∀ m', (cell (t := t) a v ⋆ F) m' → k2 m' := by
+  have hU : ∀ (p : BitVec 64) (b : UInt8), (mKeep.union mNP)[p]? = some b → m[p]? = some b := by
+    intro p b hp; rw [ExtHashMap.union_eq, ExtHashMap.getElem?_union] at hp
+    cases hb : mNP[p]? with
+    | some b0 => rw [hb, Option.some_or] at hp; cases hp; exact hN p b hb
+    | none => rw [hb, Option.none_or] at hp; exact hS p b hp
+  refine pp_wr_keep (t := t) (mKeep := mKeep.union mNP) hSm hReg hU
+    (fun p hp i hi => by
+      rw [ExtHashMap.union_eq, ExtHashMap.mem_union_iff] at hp
+      exact hp.elim (fun h => hDK p h i hi) (fun h => hDN p h i hi)) h0 fun m' hDm hU' _ hk =>
+    hK m' (fun p => (hDm p).trans (hD p)) (fun p b hp => hU' p b (by
+      have hpm : p ∈ mKeep := ExtHashMap.mem_iff_isSome_getElem?.mpr (by simp [hp])
+      have hnn : mNP[p]? = none := ExtHashMap.getElem?_eq_none fun h => hNotK p h hpm
+      rw [ExtHashMap.union_eq, ExtHashMap.getElem?_union, hnn, Option.none_or, hp]))
+      (fun p b hp => hU' p b (by
+        rw [ExtHashMap.union_eq, ExtHashMap.getElem?_union, hp, Option.some_or])) hk
+
+private theorem pp_wr64_k2 {a v : BitVec 64} {m m16 mKeep mNP : Mem 64} {k1 k2 : Mem 64 → Prop}
+    (hNotK : ∀ p, p ∈ mNP → p ∉ mKeep) (hD : ∀ p, p ∈ m ↔ p ∈ m16)
+    (hS : ∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m[p]? = some b)
+    (hN : ∀ (p : BitVec 64) (b : UInt8), mNP[p]? = some b → m[p]? = some b)
+    (hDK : ∀ p, p ∈ mKeep → ∀ i < 8, p ≠ a + BitVec.ofNat 64 i)
+    (hDN : ∀ p, p ∈ mNP → ∀ i < 8, p ≠ a + BitVec.ofNat 64 i) (h0 : v2Wr64 a v k1 m)
+    (hK : ∀ m', (∀ p, p ∈ m' ↔ p ∈ m16) →
+      (∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m'[p]? = some b) →
+      (∀ (p : BitVec 64) (b : UInt8), mNP[p]? = some b → m'[p]? = some b) → k1 m' → k2 m') :
+    v2Wr64 a v k2 m :=
+  pp_wr_k2 (t := i64) (by decide) (fun _ _ hx => cell_to_region (b := 8) hx)
+    hNotK hD hS hN hDK hDN h0 hK
+
+private theorem pp_wr32_k2 {a : BitVec 64} {v : BitVec 32} {m m16 mKeep mNP : Mem 64}
+    {k1 k2 : Mem 64 → Prop} (hNotK : ∀ p, p ∈ mNP → p ∉ mKeep) (hD : ∀ p, p ∈ m ↔ p ∈ m16)
+    (hS : ∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m[p]? = some b)
+    (hN : ∀ (p : BitVec 64) (b : UInt8), mNP[p]? = some b → m[p]? = some b)
+    (hDK : ∀ p, p ∈ mKeep → ∀ i < 4, p ≠ a + BitVec.ofNat 64 i)
+    (hDN : ∀ p, p ∈ mNP → ∀ i < 4, p ≠ a + BitVec.ofNat 64 i) (h0 : v2Wr32 a v k1 m)
+    (hK : ∀ m', (∀ p, p ∈ m' ↔ p ∈ m16) →
+      (∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m'[p]? = some b) →
+      (∀ (p : BitVec 64) (b : UInt8), mNP[p]? = some b → m'[p]? = some b) → k1 m' → k2 m') :
+    v2Wr32 a v k2 m :=
+  pp_wr_k2 (t := i32) (by decide) (fun _ _ hx => cell_to_region (b := 4) hx)
+    hNotK hD hS hN hDK hDN h0 hK
+
+private theorem pp_sep_of_subMem {P : Mem 64 → Prop} {mP m : Mem 64}
+    (hP : P mP) (hSub : ∀ (p : BitVec 64) (b : UInt8), mP[p]? = some b → m[p]? = some b) :
+    (P ⋆ (fun _ => True)) m := by
+  let mR : Mem 64 := m.filter (fun p _ => !(p ∈ mP))
+  refine sep_iff.mpr ⟨mP, mR, ?_, ?_, hP, trivial⟩
+  · apply ExtHashMap.ext_getElem?; intro p; rw [ExtHashMap.union_eq, ExtHashMap.getElem?_union]
+    cases hp : mP[p]? with
+    | some b =>
+      have hmemP : p ∈ mP := ExtHashMap.mem_iff_isSome_getElem?.mpr (by simp [hp])
+      have hmrNone : mR[p]? = none := ExtHashMap.getElem?_eq_none fun hr => by
+        dsimp only [mR] at hr; rw [ExtHashMap.mem_filter] at hr; simp [hmemP] at hr
+      rw [hmrNone, Option.none_or, hSub p b hp]
+    | none =>
+      have hnm : p ∉ mP := by rw [ExtHashMap.mem_iff_isSome_getElem?, hp]; simp
+      rw [Option.or_none]
+      by_cases hmem : p ∈ m
+      · have hmemR : p ∈ mR := by
+          dsimp only [mR]; rw [ExtHashMap.mem_filter]; exact ⟨hmem, by simp [hnm]⟩
+        rw [ExtHashMap.getElem?_eq_some_getElem hmemR, ExtHashMap.getElem?_eq_some_getElem hmem]
+        dsimp only [mR]; rw [ExtHashMap.getElem_filter]
+      · have hnmR : p ∉ mR := fun hr => hmem (ExtHashMap.mem_filter.mp hr).1
+        rw [ExtHashMap.getElem?_eq_none hnmR, ExtHashMap.getElem?_eq_none hmem]
+  · simp only [ExtHashMap.eq_empty_iff_forall_not_mem, ExtHashMap.inter_eq,
+      ExtHashMap.mem_inter_iff]
+    intro p ⟨hp1, hp2⟩; dsimp only [mR] at hp2; rw [ExtHashMap.mem_filter] at hp2; simp [hp1] at hp2
+
+private theorem pp_listRealizes_len_memAt {α : Type} {rt : BitVec 64} {H : LkHeapMap}
+    {m : Mem 64} {P : α → BitVec 64 → Prop} (hinv : LkLiveHeapInv rt H m) :
+    ∀ {xs : List α} {p : BitVec 64}, LkListRealizes H LkPersistMap.empty P xs p →
+      xs.length < 2 ^ 64 ∧ lkListMemAt (fun _ _ => True) m xs p := by
+  have hAt : ∀ {xs : List α} {p : BitVec 64}, LkListRealizes H LkPersistMap.empty P xs p →
+      lkListMemAt (fun _ _ => True) m xs p := by
+    intro xs; induction xs with
+    | nil => intro p h; exact h
+    | cons _ _ ih =>
+      intro p ⟨hp, tp, hc, _, hrest⟩
+      obtain ⟨hdr, R, htag, _, _, hm⟩ := liveCtor_sep hinv hc
+      refine ⟨hc.2.1, hdr, hp, tp, bytes (p + 24#64) [] ⋆ R,
+        BitVec.eq_of_toNat_eq (by simpa using htag), ?_, trivial, ih hrest⟩
+      simp only [array64, List.length_cons, List.length_nil] at hm
+      have h24 : BitVec.ofNat 64 (8 + (0 + 1 + 1) * 8) = 24#64 := by decide
+      rw [h24, show (8 : BitVec 64) = 8#64 from rfl] at hm
+      have hm1 : (LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 (p + 8#64) hp ⋆
+          cell64 (p + 8#64 + 8#64) tp ⋆ (bytes (p + 24#64) [] ⋆ R)) m := by fperm hm
+      rw [BitVec.add_assoc] at hm1; exact hm1
+  have hDet : ∀ {xs1 xs2 : List α} {p : BitVec 64},
+      LkListRealizes H LkPersistMap.empty P xs1 p →
+      LkListRealizes H LkPersistMap.empty P xs2 p → xs1.length = xs2.length := by
+    intro xs1; induction xs1 with
+    | nil => intro xs2 p h1 h2; subst h1; cases xs2 with
+      | nil => rfl | cons _ _ => rcases h2 with ⟨_, _, hc, _, _⟩; exact absurd hc.2.1 (by decide)
+    | cons _ _ ih => intro xs2 p h1 h2; cases xs2 with
+      | nil => subst h2; rcases h1 with ⟨_, _, hc, _, _⟩; exact absurd hc.2.1 (by decide)
+      | cons _ _ =>
+        rcases h1 with ⟨_, tp1, hc1, _, ht1⟩; rcases h2 with ⟨_, tp2, hc2, _, ht2⟩
+        rcases hc1.2.2 with ⟨o1, ho1, _, _, hp1⟩ | ⟨_, hp1, _⟩
+        · rcases hc2.2.2 with ⟨o2, ho2, _, _, hp2⟩ | ⟨_, hp2, _⟩
+          · rw [ho1] at ho2; cases ho2; rw [hp1] at hp2; cases hp2
+            simp only [List.length_cons, ih ht1 ht2]
+          · simp [LkPersistMap.empty] at hp2
+        · simp [LkPersistMap.empty] at hp1
+  have hPtrs : ∀ {xs : List α} {p : BitVec 64}, LkListRealizes H LkPersistMap.empty P xs p →
+      ∃ ps : List (BitVec 64), ps.length = xs.length ∧ ps.Nodup ∧
+        ∀ q ∈ ps, q ≠ 0#64 ∧ ∃ ys : List α, ys.length ≤ xs.length ∧
+          LkListRealizes H LkPersistMap.empty P ys q := by
+    intro xs; induction xs with
+    | nil => intro _ _; exact ⟨[], rfl, .nil, fun _ h => nomatch h⟩
+    | cons x rest ih =>
+      intro p ⟨hp, tp, hc, hx, hrest⟩
+      obtain ⟨ps, hlen, hnd, hall⟩ := ih hrest
+      have hnp : p ∉ ps := fun hm => by
+        obtain ⟨_, ys, hyl, hys⟩ := hall p hm
+        have heq := hDet (xs1 := x :: rest) (xs2 := ys) ⟨hp, tp, hc, hx, hrest⟩ hys
+        simp only [List.length_cons] at heq; omega
+      refine ⟨p :: ps, by simp [hlen], List.nodup_cons.mpr ⟨hnp, hnd⟩, fun q hq => ?_⟩
+      rcases List.mem_cons.mp hq with rfl | hq'
+      · exact ⟨hc.1, x :: rest, Nat.le_refl _, ⟨hp, tp, hc, hx, hrest⟩⟩
+      · obtain ⟨hne, ys, hyl, hys⟩ := hall q hq'; exact ⟨hne, ys, Nat.le_succ_of_le hyl, hys⟩
+  have hBnd : ∀ (n : Nat) (L : List Nat), L.Nodup → (∀ x ∈ L, x < n) → L.length ≤ n := by
+    intro n; induction n with
+    | zero => intro L _ hb; cases L with
+      | nil => exact Nat.le_refl 0
+      | cons x _ => exact absurd (hb x List.mem_cons_self) (Nat.not_lt_zero _)
+    | succ n ih =>
+      intro L hnd hb; by_cases hm : n ∈ L
+      · have hNot : n ∉ L.erase n := by
+          clear hb ih hm; induction L with
+          | nil => simp
+          | cons y ys ih' =>
+            rw [List.nodup_cons] at hnd; by_cases hy : y == n
+            · rw [eq_of_beq hy] at hnd ⊢; simp [List.erase_cons_head, hnd.1]
+            · simp only [List.erase_cons_tail hy, List.mem_cons]
+              rintro (rfl | h)
+              · exact hy (beq_self_eq_true _)
+              · exact ih' hnd.2 h
+        have h1 := ih (L.erase n) (hnd.erase n) fun x hx =>
+          by have := hb x (List.mem_of_mem_erase hx); have hne : x ≠ n := fun h => hNot (h ▸ hx)
+             omega
+        have h2 : (L.erase n).length + 1 = L.length := by
+          rw [List.length_erase_of_mem hm]; have := List.length_pos_of_mem hm; omega
+        omega
+      · exact Nat.le_succ_of_le (ih L hnd fun x hx => by
+          have := hb x hx; have hne : x ≠ n := fun h => hm (h ▸ hx); omega)
+  intro xs p h; refine ⟨?_, hAt h⟩
+  obtain ⟨ps, hlen, hnd, hall⟩ := hPtrs h
+  let L := ps.map (fun q => q.toNat - 1)
+  have hndL : L.Nodup := by
+    have hne0 : ∀ q ∈ ps, q ≠ 0#64 := fun q hq => (hall q hq).1
+    clear hall hlen h; induction ps with
+    | nil => exact .nil
+    | cons a as ih =>
+      rw [List.nodup_cons] at hnd
+      refine List.nodup_cons.mpr ⟨fun hm => ?_,
+        ih hnd.2 fun q hq => hne0 q (List.mem_cons_of_mem a hq)⟩
+      rcases List.mem_map.mp hm with ⟨b, hb, hba⟩; dsimp only at hba
+      have ha0 : a.toNat ≠ 0 := fun hz => hne0 a List.mem_cons_self (BitVec.eq_of_toNat_eq hz)
+      have hb0 : b.toNat ≠ 0 := fun hz =>
+        hne0 b (List.mem_cons_of_mem a hb) (BitVec.eq_of_toNat_eq hz)
+      exact hnd.1 ((BitVec.eq_of_toNat_eq (by omega : b.toNat = a.toNat)) ▸ hb)
+  have hL := hBnd (2 ^ 64 - 1) L hndL fun x hx => by
+    rcases List.mem_map.mp hx with ⟨q, hq, rfl⟩
+    have hq0 : q.toNat ≠ 0 := fun hz => (hall q hq).1 (BitVec.eq_of_toNat_eq hz)
+    have := q.isLt; omega
+  have hll : L.length = ps.length := List.length_map _; omega
+
+private theorem pp_header_lift_np_tail {Γc : Env} {lps : List LkName} {np : Nat}
+    {tys : List LkInductiveType} {isU : Bool}
+    {tcCtx rt pool envRaw outErr stRaw hooks mrdP fuelP npPtr st : BitVec 64}
+    {errP padP oe0 : BitVec 32} {stCap : Nat}
+    {H0 : LkHeapMap} {ext0 : AllocMap} {ed0 : LkDecodeEnvData} {td0 : LkDecodeTcStateData}
+    {R0 : Bag} {F : Mem 64 → Prop} {Q : Post [i32]}
+    {m16 m41 mKeep mRestK mRest0 : Mem 64}
+    (hConj : v2ObsEnvConj Γc)
+    (hLctx : Γc.Has "lk_lctx_init" sfLctxInitSpec)
+    (hNgen : Γc.Has "lk_ngen_init_kernel_fresh" v2NgenInitSpec)
+    (hInv0 : v2HeapInv H0 (bagAdd td0.bag (bagAdd ed0.bag R0)))
+    (hFr0 : LkExtFramed ext0 (td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+      ed0.mem (H0, ext0) envRaw ⋆ sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+      (if outErr = 0#64 then emp else cell (t := i32) outErr oe0) ⋆ F))
+    (hNpEq : npPtr >>> 1 = BitVec.ofNat 64 np) (hNpLe : np ≤ 16)
+    (huK : mKeep.union mRestK = m16) (hdK : mKeep.inter mRestK = ∅)
+    (hmKeep : (LkTwoZoneExtInv rt H0 LkPersistMap.empty (ext0.insert st stCap) ⋆
+      ed0.mem (H0, ext0) envRaw ⋆ td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+      sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+      region (st + 168#64) 24 ⋆ region (st + 192#64) 16) mKeep)
+    (hRestSub : ∀ p, p ∈ mRest0 → p ∈ mRestK) (hStRest : st ∈ mRestK)
+    (hmRest0 : ((if outErr = 0#64 then emp else cell (t := i32) outErr oe0) ⋆ F) mRest0)
+    (hD41 : ∀ p, p ∈ m41 ↔ p ∈ m16)
+    (hS : ∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m41[p]? = some b)
+    (hN : ∀ (p : BitVec 64) (b : UInt8),
+      ((Int.toBytes 8 (npPtr >>> 1).toInt).At (st + 48#64))[p]? = some b → m41[p]? = some b)
+    (hNotK_NP : ∀ p, p ∈ (Int.toBytes 8 (npPtr >>> 1).toInt).At (st + 48#64) → p ∉ mKeep)
+    (h41 : v2Call0 Γc "lk_lctx_init" [i64, i64] (st + 168#64, pool, ()) (fun m42 =>
+      v2Call1 Γc "lk_ngen_init_kernel_fresh" [i64, i64] i32 (rt, st + 192#64, ()) (fun ok m43 =>
+        if ok = 0#32 then
+          v2Call0 Γc "lk_lctx_destroy" [i64, i64] (rt, st + 168#64, ()) (fun m44 =>
+          v2Call0 Γc "c0_mheap_free" [i64, i64] (rt, st, ())
+            (v2AdRetErr outErr 15#32 Q) m44) m43
+        else v2AdPipeline Γc st rt envRaw outErr Q m43) m42) m41) :
+    let Γ' := pp_npHdrEnv Γc (.inductDecl lps np tys isU)
+    v2Call0 Γ' "lk_lctx_init" [i64, i64] (st + 168#64, pool, ()) (fun m42 =>
+      v2Call1 Γ' "lk_ngen_init_kernel_fresh" [i64, i64] i32 (rt, st + 192#64, ()) (fun ok m43 =>
+        if ok = 0#32 then
+          v2Call0 Γ' "lk_lctx_destroy" [i64, i64] (rt, st + 168#64, ()) (fun m44 =>
+          v2Call0 Γ' "c0_mheap_free" [i64, i64] (rt, st, ())
+            (v2AdRetErr outErr 15#32 Q) m44) m43
+        else v2AdPipeline Γ' st rt envRaw outErr Q m43) m42) m41 := by
+  let Γ' := pp_npHdrEnv Γc (.inductDecl lps np tys isU)
+  have hEqNe : ∀ {f : Sym} {as bs : List Ty} {xs : Tup Val as} {m0 Q0 X0},
+      f ≠ "lk_v2_ind_check_type" → Γc f as bs xs m0 Q0 X0 → Γ' f as bs xs m0 Q0 X0 :=
+    fun hne h => by dsimp only [Γ', pp_npHdrEnv]; rw [dite_eq_right (fun hc => hne hc.1)]; exact h
+  let mNP : Mem 64 := (Int.toBytes 8 (npPtr >>> 1).toInt).At (st + 48#64)
+  obtain ⟨mK', mF41, hu41, hd41, hmK', _⟩ := sep_iff.mp (pp_sep_of_subMem (P := Eq mKeep) rfl hS)
+  subst hmK'
+  have hmF41Dom : ∀ p, p ∈ mRestK → p ∈ mF41 := fun p hpR => by
+    have hnpK : p ∉ mKeep := fun hpK => by
+      have h0 := congrArg (fun mp => p ∈ mp) hdK
+      simp [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, hpK, hpR] at h0
+    have hp41 : p ∈ m41 := (hD41 p).mpr (by
+      rw [← huK, ExtHashMap.union_eq, ExtHashMap.mem_union_iff]; exact Or.inr hpR)
+    rw [← hu41, ExtHashMap.union_eq, ExtHashMap.mem_union_iff] at hp41
+    exact hp41.resolve_left hnpK
+  have hm41' : (region (st + 168#64) 24 ⋆
+      (LkTwoZoneExtInv rt H0 LkPersistMap.empty (ext0.insert st stCap) ⋆
+       ed0.mem (H0, ext0) envRaw ⋆ td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+       sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+       region (st + 192#64) 16 ⋆ Eq mF41)) m41 := by
+    have t := sep_iff.mpr ⟨mKeep, mF41, hu41, hd41, hmKeep, rfl⟩; fperm t
+  have hmLc41 : ∃ v0 v1 v2, (sfLocalCtxMem (st + 168#64) v0 v1 v2 ⋆
+      (LkTwoZoneExtInv rt H0 LkPersistMap.empty (ext0.insert st stCap) ⋆
+       ed0.mem (H0, ext0) envRaw ⋆ td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+       sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+       region (st + 192#64) 16 ⋆ Eq mF41)) m41 := by
+    obtain ⟨m1, m2, hu, hd, hr1, hR⟩ := sep_iff.mp hm41'
+    obtain ⟨xs, hlen, hxs⟩ := region_to_array64 3 (by decide) hr1
+    rcases xs with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, _ | _⟩⟩⟩ <;> simp at hlen
+    refine ⟨v0, v1, v2, sep_iff.mpr ⟨m1, m2, hu, hd, ?_, hR⟩⟩
+    unfold sfLocalCtxMem; simp only [array64, sep_emp] at hxs
+    rw [show (8 : BitVec 64) = 8#64 from rfl, BitVec.add_assoc (st + 168#64) 8#64 8#64,
+      show (8#64 : BitVec 64) + 8#64 = 16#64 by decide] at hxs; fperm hxs
+  obtain ⟨v0, v1, v2, hmLc41⟩ := hmLc41
+  have hLctxRun : v2Call0 Γc "lk_lctx_init" [i64, i64] (st + 168#64, pool, ())
+      (fun m42 => (LkTwoZoneExtInv rt H0 LkPersistMap.empty (ext0.insert st stCap) ⋆
+        region (st + 192#64) 16 ⋆
+        (ed0.mem (H0, ext0) envRaw ⋆ td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+         sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+         sfLocalCtxMem (st + 168#64) 1#64 0#64 pool ⋆ Eq mF41)) m42) m41 :=
+    v2Obs_call0_of_has hLctx ⟨v0, v1, v2, _, hmLc41,
+      fun _ hm42 => by dsimp only; fperm hm42⟩
+  obtain ⟨Q42, hQ42, hk42⟩ := v2Obs_call0_conj hConj h41 hLctxRun
+  refine ⟨Q42, hEqNe (by decide) hQ42, fun _ m42 hq42 => ?_⟩
+  obtain ⟨h42, hm42⟩ := hk42 () m42 hq42
+  have hFr42 : LkExtFramed (ext0.insert st stCap) (region (st + 192#64) 16 ⋆
+      (ed0.mem (H0, ext0) envRaw ⋆ td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+       sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+       sfLocalCtxMem (st + 168#64) 1#64 0#64 pool ⋆ Eq mF41)) := by
+    intro q c hq mx hmx; by_cases hqs : q = st
+    · rw [hqs]
+      exact sep_mem_of_left (by fperm hmx : (Eq mF41 ⋆ _) mx) (fun _ h => h ▸ hmF41Dom st hStRest)
+    · have hq0 : ext0 q = some c := by simpa [AllocMap.insert, hqs] using hq
+      obtain ⟨mT, mB, huT, hdT, hmT, hmB⟩ := sep_iff.mp (by fperm hmx :
+        ((td0.mem (H0, ext0) stRaw rt pool envRaw ⋆ ed0.mem (H0, ext0) envRaw ⋆
+          sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP) ⋆
+         (Eq mF41 ⋆ (region (st + 192#64) 16 ⋆ sfLocalCtxMem (st + 168#64) 1#64 0#64 pool))) mx)
+      obtain ⟨_, _, huB, _, rfl, _⟩ := sep_iff.mp hmB
+      have hDisjT0 : mT.inter mRest0 = ∅ := by
+        simp only [ExtHashMap.eq_empty_iff_forall_not_mem, ExtHashMap.inter_eq,
+          ExtHashMap.mem_inter_iff]
+        intro p ⟨hp1, hp2⟩
+        have hpB : p ∈ mB := by
+          rw [← huB, ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
+          exact Or.inl (hmF41Dom p (hRestSub p hp2))
+        have h0 := congrArg (fun mp => p ∈ mp) hdT
+        simp [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, hp1, hpB] at h0
+      have hIn := hFr0 q c hq0 (mT.union mRest0) (by
+        have hU := sep_iff.mpr ⟨mT, mRest0, rfl, hDisjT0, hmT, hmRest0⟩; fperm hU)
+      rw [ExtHashMap.union_eq, ExtHashMap.mem_union_iff] at hIn
+      rw [← huT, ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
+      exact hIn.imp id fun hR0 => by
+        rw [← huB, ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
+        exact Or.inl (hmF41Dom q (hRestSub q hR0))
+  have hNgenRun : v2Call1 Γc "lk_ngen_init_kernel_fresh" [i64, i64] i32 (rt, st + 192#64, ())
+      (fun ok m43 => ok = 0#32 ∨ (Eq mF41 ⋆ (fun _ => True)) m43) m42 :=
+    v2Obs_call1_of_has hNgen
+      ⟨H0, ext0.insert st stCap, bagAdd td0.bag (bagAdd ed0.bag R0),
+       ed0.mem (H0, ext0) envRaw ⋆ td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+       sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+       sfLocalCtxMem (st + 168#64) 1#64 0#64 pool ⋆ Eq mF41,
+       hInv0, hFr42, hm42, fun _ _ _ _ _ => Or.inl rfl,
+       fun pfx _ H' m43 _ _ _ hm43 => Or.inr (sep_mono_r (fun _ _ => trivial)
+         (by fperm hm43 : (Eq mF41 ⋆ (LkTwoZoneExtInv rt H' LkPersistMap.empty
+           (ext0.insert st stCap) ⋆ sfNameGenMem (st + 192#64) pfx 0#64 ⋆
+           ed0.mem (H0, ext0) envRaw ⋆ td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+           sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+           sfLocalCtxMem (st + 168#64) 1#64 0#64 pool)) m43))⟩
+  obtain ⟨Q43, hQ43, hk43⟩ := v2Obs_call1_conj hConj h42 hNgenRun
+  refine ⟨Q43, hEqNe (by decide) hQ43, fun r43 m43 hq43 => ?_⟩
+  obtain ⟨h43, hng⟩ := hk43 r43 m43 hq43
+  by_cases hok0 : r43.1 = 0#32
+  · rw [ite_eq_left hok0] at h43 ⊢
+    obtain ⟨Qa, hQa, hka⟩ := h43
+    exact ⟨Qa, hEqNe (by decide) hQa, fun _ m44 ha =>
+      let ⟨Qb, hQb, hkb⟩ := hka () m44 ha; ⟨Qb, hEqNe (by decide) hQb, hkb⟩⟩
+  · rw [ite_eq_right hok0] at h43 ⊢
+    rcases hng with h0 | hmF43
+    · exact absurd h0 hok0
+    · have hNpSubF41 : ∀ (p : BitVec 64) (b : UInt8), mNP[p]? = some b → mF41[p]? = some b := by
+        intro p b hp
+        have hpm : p ∈ mNP := ExtHashMap.mem_iff_isSome_getElem?.mpr (by simp [hp])
+        have hm41p := hN p b hp
+        rw [← hu41, ExtHashMap.union_eq, ExtHashMap.getElem?_union] at hm41p
+        cases hf : mF41[p]? with
+        | some b0 => rw [hf, Option.some_or] at hm41p; cases hm41p; rfl
+        | none =>
+          rw [hf, Option.none_or] at hm41p
+          exact absurd (ExtHashMap.mem_iff_isSome_getElem?.mpr (by simp [hm41p])) (hNotK_NP p hpm)
+      have hCellF41 : (cell64 (st + 48#64) (BitVec.ofNat 64 np) ⋆ (fun _ => True)) mF41 :=
+        pp_sep_of_subMem (P := cell64 (st + 48#64) (BitVec.ofNat 64 np)) (mP := mNP)
+          (by dsimp only [mNP]; rw [hNpEq]; rfl) hNpSubF41
+      have hCell43 : (cell64 (st + 48#64) (BitVec.ofNat 64 np) ⋆ (fun _ => True)) m43 :=
+        sep_mono_r (fun _ _ => trivial) (by
+          have h1 := sep_mono (fun mx hmx => hmx ▸ hCellF41) hmF43
+          fperm h1 : (cell64 (st + 48#64) (BitVec.ofNat 64 np) ⋆
+            ((fun _ => True) ⋆ (fun _ => True))) m43)
+      unfold v2AdPipeline at h43 ⊢
+      obtain ⟨Qp, hQp, hkp⟩ := h43
+      refine ⟨Qp, ?_, fun r m1 hp =>
+        pp_v2AdStage2_sub (fun _ _ _ _ _ _ _ hne => hEqNe hne) (hkp r m1 hp)⟩
+      dsimp only [Γ', pp_npHdrEnv]; rw [dite_eq_left ⟨rfl, rfl, rfl⟩]
+      exact ⟨fun _ _ _ _ hEq => by cases hEq; exact ⟨hNpLe, loadVal_cell64 hCell43⟩, hQp⟩
+
+private theorem pp_header_lift_np_init_mid {st oty ct nc : BitVec 64}
+    {m16 m11 mKeep mNP : Mem 64} {k1 k2 : Mem 64 → Prop}
+    (hNotK : ∀ p, p ∈ mNP → p ∉ mKeep)
+    (hLoD : ∀ (off w : Nat), off + w ≤ 168 →
+      ∀ p, p ∈ mKeep → ∀ i < w, p ≠ st + BitVec.ofNat 64 off + BitVec.ofNat 64 i)
+    (hNPDisj : ∀ (off w : Nat), 56 ≤ off → off + w ≤ 4952 →
+      ∀ p, p ∈ mNP → ∀ i < w, p ≠ st + BitVec.ofNat 64 off + BitVec.ofNat 64 i)
+    (hD : ∀ p, p ∈ m11 ↔ p ∈ m16)
+    (hS : ∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m11[p]? = some b)
+    (hN : ∀ (p : BitVec 64) (b : UInt8), mNP[p]? = some b → m11[p]? = some b)
+    (h11 : v2Wr64 (st + 72#64) oty (fun m12 => v2Wr64 (st + 80#64) ct (fun m13 =>
+      v2Wr64 (st + 88#64) nc (fun m14 => v2Wr64 (st + 96#64) 0#64 (fun m15 =>
+      v2Wr64 (st + 104#64) 0#64 (fun m16a => v2Wr64 (st + 112#64) 0#64 (fun m17 =>
+      v2Wr64 (st + 120#64) 0#64 (fun m18 => v2Wr64 (st + 128#64) 0#64 (fun m19 =>
+      v2Wr32 (st + 136#64) 0#32 (fun m20 => v2Wr32 (st + 140#64) 0#32 (fun m21 =>
+      v2Wr32 (st + 144#64) 0#32 (fun m22 => v2Wr32 (st + 148#64) 0#32 (fun m23 =>
+      v2Wr32 (st + 152#64) 0#32 (fun m24 => v2Wr32 (st + 156#64) 0#32 (fun m25 =>
+      v2Wr32 (st + 160#64) 0#32 (fun m26 => v2Wr32 (st + 164#64) 0#32 k1 m26) m25) m24) m23)
+      m22) m21) m20) m19) m18) m17) m16a) m15) m14) m13) m12) m11)
+    (hK : ∀ m27, (∀ p, p ∈ m27 ↔ p ∈ m16) →
+      (∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m27[p]? = some b) →
+      (∀ (p : BitVec 64) (b : UInt8), mNP[p]? = some b → m27[p]? = some b) → k1 m27 → k2 m27) :
+    v2Wr64 (st + 72#64) oty (fun m12 => v2Wr64 (st + 80#64) ct (fun m13 =>
+      v2Wr64 (st + 88#64) nc (fun m14 => v2Wr64 (st + 96#64) 0#64 (fun m15 =>
+      v2Wr64 (st + 104#64) 0#64 (fun m16a => v2Wr64 (st + 112#64) 0#64 (fun m17 =>
+      v2Wr64 (st + 120#64) 0#64 (fun m18 => v2Wr64 (st + 128#64) 0#64 (fun m19 =>
+      v2Wr32 (st + 136#64) 0#32 (fun m20 => v2Wr32 (st + 140#64) 0#32 (fun m21 =>
+      v2Wr32 (st + 144#64) 0#32 (fun m22 => v2Wr32 (st + 148#64) 0#32 (fun m23 =>
+      v2Wr32 (st + 152#64) 0#32 (fun m24 => v2Wr32 (st + 156#64) 0#32 (fun m25 =>
+      v2Wr32 (st + 160#64) 0#32 (fun m26 => v2Wr32 (st + 164#64) 0#32 k2 m26) m25) m24) m23)
+      m22) m21) m20) m19) m18) m17) m16a) m15) m14) m13) m12) m11 := by
+  refine pp_wr64_k2 hNotK hD hS hN (hLoD 72 8 (by omega)) (hNPDisj 72 8 (by omega) (by omega))
+    h11 fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hLoD 80 8 (by omega)) (hNPDisj 80 8 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hLoD 88 8 (by omega)) (hNPDisj 88 8 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hLoD 96 8 (by omega)) (hNPDisj 96 8 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hLoD 104 8 (by omega)) (hNPDisj 104 8 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hLoD 112 8 (by omega)) (hNPDisj 112 8 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hLoD 120 8 (by omega)) (hNPDisj 120 8 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hLoD 128 8 (by omega)) (hNPDisj 128 8 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr32_k2 hNotK hD hS hN (hLoD 136 4 (by omega)) (hNPDisj 136 4 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr32_k2 hNotK hD hS hN (hLoD 140 4 (by omega)) (hNPDisj 140 4 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr32_k2 hNotK hD hS hN (hLoD 144 4 (by omega)) (hNPDisj 144 4 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr32_k2 hNotK hD hS hN (hLoD 148 4 (by omega)) (hNPDisj 148 4 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr32_k2 hNotK hD hS hN (hLoD 152 4 (by omega)) (hNPDisj 152 4 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr32_k2 hNotK hD hS hN (hLoD 156 4 (by omega)) (hNPDisj 156 4 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  refine pp_wr32_k2 hNotK hD hS hN (hLoD 160 4 (by omega)) (hNPDisj 160 4 (by omega) (by omega))
+    h fun _ hD hS hN h => ?_
+  exact pp_wr32_k2 hNotK hD hS hN (hLoD 164 4 (by omega)) (hNPDisj 164 4 (by omega) (by omega)) h hK
+
+private theorem pp_header_lift_np_init2 {Γc : Env} {lps : List LkName} {np : Nat}
+    {tys : List LkInductiveType} {isU : Bool}
+    {tcCtx rt pool envRaw outErr stRaw hooks mrdP fuelP npPtr st : BitVec 64}
+    {errP padP oe0 : BitVec 32} {stCap : Nat}
+    {H0 : LkHeapMap} {ext0 : AllocMap} {ed0 : LkDecodeEnvData} {td0 : LkDecodeTcStateData}
+    {R0 : Bag} {F : Mem 64 → Prop} {Q : Post [i32]}
+    {m16 m27 mKeep mRestK mRest0 : Mem 64}
+    (hConj : v2ObsEnvConj Γc)
+    (hLctx : Γc.Has "lk_lctx_init" sfLctxInitSpec)
+    (hNgen : Γc.Has "lk_ngen_init_kernel_fresh" v2NgenInitSpec)
+    (hInv0 : v2HeapInv H0 (bagAdd td0.bag (bagAdd ed0.bag R0)))
+    (hFr0 : LkExtFramed ext0 (td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+      ed0.mem (H0, ext0) envRaw ⋆ sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+      (if outErr = 0#64 then emp else cell (t := i32) outErr oe0) ⋆ F))
+    (hNpEq : npPtr >>> 1 = BitVec.ofNat 64 np) (hNpLe : np ≤ 16)
+    (huK : mKeep.union mRestK = m16) (hdK : mKeep.inter mRestK = ∅)
+    (hmKeep : (LkTwoZoneExtInv rt H0 LkPersistMap.empty (ext0.insert st stCap) ⋆
+      ed0.mem (H0, ext0) envRaw ⋆ td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+      sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+      region (st + 168#64) 24 ⋆ region (st + 192#64) 16) mKeep)
+    (hRestSub : ∀ p, p ∈ mRest0 → p ∈ mRestK) (hStRest : st ∈ mRestK)
+    (hmRest0 : ((if outErr = 0#64 then emp else cell (t := i32) outErr oe0) ⋆ F) mRest0)
+    (hHiD : ∀ (off w : Nat), 208 ≤ off → off + w ≤ 4952 →
+      ∀ p, p ∈ mKeep → ∀ i < w, p ≠ st + BitVec.ofNat 64 off + BitVec.ofNat 64 i)
+    (hNPDisj : ∀ (off w : Nat), 56 ≤ off → off + w ≤ 4952 →
+      ∀ p, p ∈ (Int.toBytes 8 (npPtr >>> 1).toInt).At (st + 48#64) →
+      ∀ i < w, p ≠ st + BitVec.ofNat 64 off + BitVec.ofNat 64 i)
+    (hNotK : ∀ p, p ∈ (Int.toBytes 8 (npPtr >>> 1).toInt).At (st + 48#64) → p ∉ mKeep)
+    (hD : ∀ p, p ∈ m27 ↔ p ∈ m16)
+    (hS : ∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m27[p]? = some b)
+    (hN : ∀ (p : BitVec 64) (b : UInt8),
+      ((Int.toBytes 8 (npPtr >>> 1).toInt).At (st + 48#64))[p]? = some b → m27[p]? = some b)
+    (h27 : v2AdInitTail Γc st tcCtx rt pool envRaw outErr Q m27) :
+    v2AdInitTail (pp_npHdrEnv Γc (.inductDecl lps np tys isU)) st tcCtx rt pool envRaw
+      outErr Q m27 := by
+  have hRd : ∀ {a : BitVec 64} {mx : Mem 64} {k1 k2 : BitVec 64 → Mem 64 → Prop},
+      v2Rd64 a k1 mx → (∀ v, k1 v mx → k2 v mx) → v2Rd64 a k2 mx :=
+    fun ⟨v, Fr, hm, hk⟩ hK => ⟨v, Fr, hm, hK v hk⟩
+  unfold v2AdInitTail at h27 ⊢
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 208 8 (by omega) (by omega))
+    (hNPDisj 208 8 (by omega) (by omega)) h27 fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 216 8 (by omega) (by omega))
+    (hNPDisj 216 8 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 224 8 (by omega) (by omega))
+    (hNPDisj 224 8 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 232 8 (by omega) (by omega))
+    (hNPDisj 232 8 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 240 8 (by omega) (by omega))
+    (hNPDisj 240 8 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 248 8 (by omega) (by omega))
+    (hNPDisj 248 8 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 256 8 (by omega) (by omega))
+    (hNPDisj 256 8 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 264 8 (by omega) (by omega))
+    (hNPDisj 264 8 (by omega) (by omega)) h fun _ hD hS hN h => hRd h fun _ h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 4912 8 (by omega) (by omega))
+    (hNPDisj 4912 8 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 4920 8 (by omega) (by omega))
+    (hNPDisj 4920 8 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 4928 8 (by omega) (by omega))
+    (hNPDisj 4928 8 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr64_k2 hNotK hD hS hN (hHiD 4936 8 (by omega) (by omega))
+    (hNPDisj 4936 8 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr32_k2 hNotK hD hS hN (hHiD 4944 4 (by omega) (by omega))
+    (hNPDisj 4944 4 (by omega) (by omega)) h fun _ hD hS hN h => ?_
+  refine pp_wr32_k2 hNotK hD hS hN (hHiD 4948 4 (by omega) (by omega))
+    (hNPDisj 4948 4 (by omega) (by omega)) h fun _ hD hS hN h41 => ?_
+  exact pp_header_lift_np_tail hConj hLctx hNgen hInv0 hFr0 hNpEq hNpLe huK hdK hmKeep
+    hRestSub hStRest hmRest0 hD hS hN hNotK h41
+
+private theorem pp_header_lift_np_init {Γc : Env} {lps : List LkName} {np : Nat}
+    {tys : List LkInductiveType} {isU : Bool}
+    {tcCtx rt pool envRaw outErr stRaw hooks mrdP fuelP lpPtr npPtr itPtr ctPtr ncPtr st :
+      BitVec 64} {errP padP oe0 : BitVec 32} {stCap : Nat}
+    {H0 : LkHeapMap} {ext0 : AllocMap} {ed0 : LkDecodeEnvData} {td0 : LkDecodeTcStateData}
+    {R0 : Bag} {F : Mem 64 → Prop} {Q : Post [i32]}
+    {m16 mKeep mRestK mRest0 mLo mHi : Mem 64}
+    (hConj : v2ObsEnvConj Γc)
+    (hInm : Γc.Has "lk_indtype_name" (lkFieldGetSpec 0))
+    (hIty : Γc.Has "lk_indtype_type" (lkFieldGetSpec 1))
+    (hLctx : Γc.Has "lk_lctx_init" sfLctxInitSpec)
+    (hNgen : Γc.Has "lk_ngen_init_kernel_fresh" v2NgenInitSpec)
+    (hInv0 : v2HeapInv H0 (bagAdd td0.bag (bagAdd ed0.bag R0)))
+    (hFr0 : LkExtFramed ext0 (td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+      ed0.mem (H0, ext0) envRaw ⋆ sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+      (if outErr = 0#64 then emp else cell (t := i32) outErr oe0) ⋆ F))
+    (hInmCell : ∀ mx, LkLiveHeapInv rt H0 mx →
+      lkFieldGetSpec 0 (itPtr, ()) mx (fun _ m' => m' = mx) (fun _ _ _ _ => False))
+    (hItyCell : ∀ mx, LkLiveHeapInv rt H0 mx →
+      lkFieldGetSpec 1 (itPtr, ()) mx (fun _ m' => m' = mx) (fun _ _ _ _ => False))
+    (hNpEq : npPtr >>> 1 = BitVec.ofNat 64 np) (hNpLe : np ≤ 16)
+    (hcap4952 : 4952 ≤ stCap) (hstFit : st.toNat + stCap < 2 ^ 64)
+    (huK : mKeep.union mRestK = m16) (hdK : mKeep.inter mRestK = ∅)
+    (hmKeep : (LkTwoZoneExtInv rt H0 LkPersistMap.empty (ext0.insert st stCap) ⋆
+      ed0.mem (H0, ext0) envRaw ⋆ td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+      sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+      region (st + 168#64) 24 ⋆ region (st + 192#64) 16) mKeep)
+    (huR : (mLo.union mHi).union mRest0 = mRestK)
+    (hmLo : region st 168 mLo) (hmHi : region (st + 208#64) (stCap - 208) mHi)
+    (hmRest0 : ((if outErr = 0#64 then emp else cell (t := i32) outErr oe0) ⋆ F) mRest0)
+    (hDisjLo : mKeep.inter mLo = ∅) (hDisjHi : mKeep.inter mHi = ∅)
+    (hSub16 : ∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → m16[p]? = some b)
+    (h16 : v2AdInitFields Γc st tcCtx rt pool envRaw lpPtr (npPtr >>> 1) itPtr ctPtr ncPtr
+      outErr Q m16) :
+    v2AdInitFields (pp_npHdrEnv Γc (.inductDecl lps np tys isU)) st tcCtx rt pool envRaw
+      lpPtr (npPtr >>> 1) itPtr ctPtr ncPtr outErr Q m16 := by
+  let Γ' := pp_npHdrEnv Γc (.inductDecl lps np tys isU)
+  let mNP : Mem 64 := (Int.toBytes 8 (npPtr >>> 1).toInt).At (st + 48#64)
+  have hEqNe : ∀ {f : Sym} {as bs : List Ty} {xs : Tup Val as} {m0 Q0 X0},
+      f ≠ "lk_v2_ind_check_type" → Γc f as bs xs m0 Q0 X0 → Γ' f as bs xs m0 Q0 X0 :=
+    fun hne h => by dsimp only [Γ', pp_npHdrEnv]; rw [dite_eq_right (fun hc => hne hc.1)]; exact h
+  have hInReg : ∀ {a : BitVec 64} {n : Nat} {mR : Mem 64} (_hn : n < 2 ^ 64), region a n mR →
+      ∀ j < n, a + BitVec.ofNat 64 j ∈ mR := by
+    intro a n mR hn ⟨bs, hlen, hmR⟩ j hj
+    rw [hmR, ExtHashMap.mem_iff_isSome_getElem?, get?_At _ _ _ (by rw [hlen]; omega)]
+    have ha := a.isLt
+    have hsub : (a + BitVec.ofNat 64 j - a).toNat = j := by
+      simp [BitVec.toNat_sub, BitVec.toNat_add]; omega
+    rw [hsub]; simp [hlen, hj]
+  have hLoD : ∀ (off w : Nat), off + w ≤ 168 →
+      ∀ p, p ∈ mKeep → ∀ i < w, p ≠ st + BitVec.ofNat 64 off + BitVec.ofNat 64 i := by
+    intro off w hle p hp i hi heq
+    have hIn : p ∈ mLo := by
+      have hEq : st + BitVec.ofNat 64 off + BitVec.ofNat 64 i = st + BitVec.ofNat 64 (off + i) :=
+        BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_add]; omega)
+      rw [heq, hEq]; exact hInReg (by omega) hmLo (off + i) (by omega)
+    have h0 := congrArg (fun mp => p ∈ mp) hDisjLo
+    simp [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, hp, hIn] at h0
+  have hHiD : ∀ (off w : Nat), 208 ≤ off → off + w ≤ 4952 →
+      ∀ p, p ∈ mKeep → ∀ i < w, p ≠ st + BitVec.ofNat 64 off + BitVec.ofNat 64 i := by
+    intro off w hlo hhi p hp i hi heq
+    have hIn : p ∈ mHi := by
+      have hEq : st + BitVec.ofNat 64 off + BitVec.ofNat 64 i =
+          st + 208#64 + BitVec.ofNat 64 (off - 208 + i) :=
+        BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_add]; omega)
+      rw [heq, hEq]; exact hInReg (by omega) hmHi (off - 208 + i) (by omega)
+    have h0 := congrArg (fun mp => p ∈ mp) hDisjHi
+    simp [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, hp, hIn] at h0
+  have hNPDisj : ∀ (off w : Nat), 56 ≤ off → off + w ≤ 4952 →
+      ∀ p, p ∈ mNP → ∀ i < w, p ≠ st + BitVec.ofNat 64 off + BitVec.ofNat 64 i := by
+    intro off w hlo hhi p hp i hi heq; dsimp only [mNP] at hp
+    rw [ExtHashMap.mem_iff_isSome_getElem?,
+      get?_At _ _ _ (by rw [Int.toBytes_length]; decide)] at hp
+    simp only [Option.isSome_iff_exists, List.getElem?_eq_some_iff, Int.toBytes_length] at hp
+    obtain ⟨_, hlt, _⟩ := hp
+    have h2 : (p - (st + 48#64)).toNat = off + i - 48 := by
+      rw [heq, show st + BitVec.ofNat 64 off + BitVec.ofNat 64 i - (st + 48#64) =
+        BitVec.ofNat 64 (off + i - 48) from
+          BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_add, BitVec.toNat_sub]; omega)]
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    omega
+  have hNotK_NP : ∀ p, p ∈ mNP → p ∉ mKeep := fun p hpm hpK => by
+    dsimp only [mNP] at hpm
+    rw [ExtHashMap.mem_iff_isSome_getElem?,
+      get?_At _ _ _ (by rw [Int.toBytes_length]; decide)] at hpm
+    simp only [Option.isSome_iff_exists, List.getElem?_eq_some_iff, Int.toBytes_length] at hpm
+    obtain ⟨_, hlt, _⟩ := hpm
+    exact hLoD 48 8 (by omega) p hpK _ hlt
+      (BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_add, BitVec.toNat_sub]; omega))
+  have hS1 : ∀ {a v : BitVec 64} {mx : Mem 64} {k1 k2 : Mem 64 → Prop},
+      (∀ p, p ∈ mx ↔ p ∈ m16) → (∀ p b, mKeep[p]? = some b → mx[p]? = some b) →
+      (∀ p, p ∈ mKeep → ∀ i < 8, p ≠ a + BitVec.ofNat 64 i) → v2Wr64 a v k1 mx →
+      (∀ m', (∀ p, p ∈ m' ↔ p ∈ m16) → (∀ p b, mKeep[p]? = some b → m'[p]? = some b) →
+        k1 m' → k2 m') → v2Wr64 a v k2 mx := fun hD hS hDj h1 hK =>
+    pp_wr_keep (t := i64) (by decide) (fun _ _ h => cell_to_region (b := 8) h) hS hDj h1
+      fun m' hDm hS' _ hk => hK m' (fun p => (hDm p).trans (hD p)) hS' hk
+  have hRoGet : ∀ {nm : Sym} {k : Nat} {mx : Mem 64} {k1 k2 : BitVec 64 → Mem 64 → Prop},
+      nm ≠ "lk_v2_ind_check_type" →
+      (∀ (p : BitVec 64) (b : UInt8), mKeep[p]? = some b → mx[p]? = some b) →
+      Γc.Has nm (lkFieldGetSpec k) →
+      (∀ my, LkLiveHeapInv rt H0 my →
+        lkFieldGetSpec k (itPtr, ()) my (fun _ m' => m' = my) (fun _ _ _ _ => False)) →
+      v2Call1 Γc nm [i64] i64 (itPtr, ()) k1 mx → (∀ r, k1 r mx → k2 r mx) →
+      v2Call1 Γ' nm [i64] i64 (itPtr, ()) k2 mx := by
+    intro nm k mx k1 k2 hne hS hHas hCell h1 hK
+    have hK0 := pp_sep_of_subMem hmKeep hS
+    have hLh := lkTwoZoneExt_to_liveHeapInv (by fperm hK0) hInv0.1.2.2.2.2.2.1
+    obtain ⟨Q0, hQ0, hk0⟩ := v2Obs_call1_conj hConj h1
+      (v2Obs_call1_of_has (k := fun _ m' => m' = mx) hHas (hCell mx hLh))
+    exact ⟨Q0, hEqNe hne hQ0, fun r m' hq => by
+      obtain ⟨hr1, hmeq⟩ := hk0 r m' hq; cases hmeq; exact hK r.1 hr1⟩
+  have hRd : ∀ {a : BitVec 64} {mx : Mem 64} {k1 k2 : BitVec 64 → Mem 64 → Prop},
+      v2Rd64 a k1 mx → (∀ v, k1 v mx → k2 v mx) → v2Rd64 a k2 mx :=
+    fun ⟨v, Fr, hm, hk⟩ hK => ⟨v, Fr, hm, hK v hk⟩
+  unfold v2AdInitFields at h16 ⊢
+  refine hS1 (fun _ => Iff.rfl) hSub16
+    (fun p hp i hi h => hLoD 0 8 (by omega) p hp i hi (by simpa using h)) h16 fun _ hD hS h => ?_
+  refine hS1 hD hS (hLoD 8 8 (by omega)) h fun _ hD hS h => ?_
+  refine hS1 hD hS (hLoD 16 8 (by omega)) h fun _ hD hS h => hRd h fun _ h => ?_
+  refine hS1 hD hS (hLoD 24 8 (by omega)) h fun _ hD hS h => hRd h fun _ h => ?_
+  refine hS1 hD hS (hLoD 32 8 (by omega)) h fun _ hD hS h => ?_
+  refine hS1 hD hS (hLoD 40 8 (by omega)) h fun _ hD hS h => ?_
+  refine pp_wr64_keep_np hS (hLoD 48 8 (by omega)) h fun _ hDm hS hN h => ?_
+  have hD := fun p => (hDm p).trans (hD p)
+  refine pp_wr64_k2 hNotK_NP hD hS hN (hLoD 56 8 (by omega)) (hNPDisj 56 8 (by omega) (by omega))
+    h fun _ hD hS hN h => hRoGet (by decide) hS hInm hInmCell h fun _ h => ?_
+  refine pp_wr64_k2 hNotK_NP hD hS hN (hLoD 64 8 (by omega)) (hNPDisj 64 8 (by omega) (by omega))
+    h fun _ hD hS hN h => hRoGet (by decide) hS hIty hItyCell h fun _ h => ?_
+  refine pp_header_lift_np_init_mid hNotK_NP hLoD hNPDisj hD hS hN h fun _ hD hS hN h27 => ?_
+  exact pp_header_lift_np_init2 hConj hLctx hNgen hInv0 hFr0 hNpEq hNpLe huK hdK hmKeep
+    (fun p hp => by rw [← huR, ExtHashMap.union_eq, ExtHashMap.mem_union_iff]; exact Or.inr hp)
+    (by rw [← huR, ExtHashMap.union_eq, ExtHashMap.mem_union_iff,
+          ExtHashMap.union_eq, ExtHashMap.mem_union_iff]
+        exact Or.inl (Or.inl (by simpa using hInReg (by omega) hmLo 0 (by omega))))
+    hmRest0 hHiD hNPDisj hNotK_NP hD hS hN h27
+
+private theorem pp_header_lift_np {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
+    {tcCtx rt pool envRaw decl outErr : BitVec 64} {declV : LkDecl} {m : Mem 64} {Q : Post [i32]}
+    (hCal : V2IndObsHeaderCallees Γc)
+    (hEntry : V2IndObsEntryInv env lkenv tcCtx rt pool envRaw decl outErr declV m)
+    (hPre : v2AdAddInductiveSpec Γc (tcCtx, rt, pool, envRaw, decl, outErr, ()) m Q
+      (fun _ _ _ _ => False)) :
+    v2AdAddInductiveSpec (pp_npHdrEnv Γc declV)
+      (tcCtx, rt, pool, envRaw, decl, outErr, ()) m Q (fun _ _ _ _ => False) := by
+  let Γ' := pp_npHdrEnv Γc declV
+  have hEqNe : ∀ {f : Sym} {as bs : List Ty} {xs : Tup Val as} {m0 Q0 X0},
+      f ≠ "lk_v2_ind_check_type" → Γc f as bs xs m0 Q0 X0 → Γ' f as bs xs m0 Q0 X0 :=
+    fun hne h => by dsimp only [Γ', pp_npHdrEnv]; rw [dite_eq_right (fun hc => hne hc.1)]; exact h
+  obtain ⟨_, hConj, hScal, hDk, hUn, hNp, hTys, hLps, hGet, hDup, hCt, hLen,
+    hInm, hIty, hMal, hLctx, hNgen⟩ := hCal
+  obtain ⟨stRaw, hooks, mrdP, fuelP, errP, padP, oe0, H0, ext0, ed0, td0, R0, F,
+    hrtNe, htcNe, henvNe, _, hdeclNe, _, _, _, _, hLh0, hPair0,
+    hDecl0, _, hInv0, _, hFr0, hm0, _, _⟩ := hEntry
+  have hC1 : ∀ {nm as b xs mx k1 k2} {P : Val b → Mem 64 → Prop},
+      nm ≠ "lk_v2_ind_check_type" → v2Call1 Γc nm as b xs k1 mx →
+      v2Call1 Γc nm as b xs P mx → (∀ r m', k1 r m' → P r m' → k2 r m') →
+      v2Call1 Γ' nm as b xs k2 mx := fun hne h1 hP hK =>
+    let ⟨Q0, hQ0, hk0⟩ := v2Obs_call1_conj hConj h1 hP
+    ⟨Q0, hEqNe hne hQ0, fun r m' hq => let ⟨a, b⟩ := hk0 r m' hq; hK r.1 m' a b⟩
+  have hRo1 : ∀ {nm as b xs mx k1 k2}, nm ≠ "lk_v2_ind_check_type" →
+      v2Call1 Γc nm as b xs k1 mx → v2Call1 Γc nm as b xs (fun _ m' => m' = mx) mx →
+      (∀ r, k1 r mx → k2 r mx) → v2Call1 Γ' nm as b xs k2 mx := fun hne h1 hR hK =>
+    hC1 hne h1 hR fun r _ h1' hEq => by cases hEq; exact hK r h1'
+  have hNotNull : ¬ (tcCtx = 0#64 ∨ rt = 0#64 ∨ envRaw = 0#64 ∨ decl = 0#64) := by
+    rintro (rfl | rfl | rfl | rfl) <;> contradiction
+  unfold v2AdAddInductiveSpec at hPre ⊢; dsimp only at hPre ⊢
+  rw [ite_eq_right hNotNull] at hPre ⊢
+  have hScalD : v2Call1 Γc "lk_is_scalar" [i64] i32 (decl, ())
+      (fun scD m1 => scD = (if isTaggedScalar decl then 1#32 else 0#32) ∧ m1 = m) m :=
+    v2Obs_call1_of_has hScal ⟨rfl, rfl⟩
+  refine hC1 (by decide) hPre hScalD fun scD m1 h1 ⟨hscD, hm1⟩ => ?_
+  cases hm1; by_cases hsc : scD ≠ 0#32
+  · rw [ite_eq_left hsc] at h1 ⊢; exact h1
+  · rw [ite_eq_right hsc] at h1 ⊢
+    cases declV with
+    | quotDecl =>
+      have hsc1 : isTaggedScalar decl = true := by rw [hDecl0]; decide
+      simp only [hsc1, ↓reduceIte] at hscD; exact False.elim (hsc (hscD ▸ by decide))
+    | axDecl _ | defnDecl _ | thmDecl _ | opaqueDecl _ | mutualDefnDecl _ =>
+      rcases hDecl0 with ⟨_, hc, _⟩; obtain ⟨hdr, _, htg, _, _, hmh⟩ := liveCtor_sep hLh0 hc
+      have hDkRun : v2Call1 Γc "lk_decl_kind" [i64] i32 (decl, ())
+          (fun dk m2 => dk = BitVec.setWidth 32 hdr.tag ∧ m2 = m) m :=
+        v2Obs_call1_of_has hDk (by
+          dsimp only [lkObjTagSpec]; rw [ite_eq_right (by rw [hc.2.1]; decide)]
+          exact ⟨hdr, _, by fperm hmh, rfl, rfl⟩)
+      refine hC1 (by decide) h1 hDkRun fun dk m2 h2 ⟨hdk, hm2⟩ => ?_
+      cases hdk; cases hm2
+      have hNe6 : BitVec.setWidth 32 hdr.tag ≠ 6#32 := fun he => by
+        have := congrArg BitVec.toNat he; simp [htg] at this
+      rw [ite_eq_left hNe6] at h2 ⊢; exact h2
+    | inductDecl lps np tys isUnsafe =>
+      rcases hDecl0 with ⟨lpPtr, npPtr, tpPtr, hcD, hLps0, hNp0, hTys0⟩
+      have ⟨_, _, hLpCell, _⟩ := v2_ctor_obj_cell64 (rt := rt) hcD (k := 0) (by simp) (by simp)
+      have ⟨_, _, hNpCell, _⟩ := v2_ctor_obj_cell64 (rt := rt) hcD (k := 1) (by simp) (by simp)
+      have ⟨_, _, hTpCell, _⟩ := v2_ctor_obj_cell64 (rt := rt) hcD (k := 2) (by simp) (by simp)
+      obtain ⟨hdrD, _, htgD, _, _, hmhD⟩ := liveCtor_sep hLh0 hcD
+      have hDkRun : v2Call1 Γc "lk_decl_kind" [i64] i32 (decl, ())
+          (fun dk m2 => dk = 6#32 ∧ m2 = m) m :=
+        v2Obs_call1_of_has hDk (by
+          dsimp only [lkObjTagSpec]; rw [ite_eq_right (by rw [hcD.2.1]; decide)]
+          exact ⟨hdrD, _, by fperm hmhD, BitVec.eq_of_toNat_eq (by simp [htgD]), rfl⟩)
+      refine hC1 (by decide) h1 hDkRun fun dk m2 h2 ⟨hdk, hm2⟩ => ?_
+      cases hdk; cases hm2
+      rw [ite_eq_right (by decide : ¬ ((6#32 : BitVec 32) ≠ 6#32))] at h2 ⊢
+      have htag6 : hdrD.tag = 6#8 := BitVec.eq_of_toNat_eq (by simpa using htgD)
+      have hscU8 : ∃ Ru, (bytes (decl + 32#64) [if isUnsafe then 1 else 0] ⋆ Ru) m := by
+        have h32 : BitVec.ofNat 64 (8 + [lpPtr, npPtr, tpPtr].length * 8) = 32#64 := rfl
+        rw [h32] at hmhD; exact ⟨_, by fperm hmhD⟩
+      obtain ⟨RuU8, hRuU8⟩ := hscU8
+      have hUnRun : v2Call1 Γc "lk_decl_is_unsafe_induct" [i64] i32 (decl, ())
+          (fun iu m3 => iu = (if isUnsafe then 1#32 else 0#32) ∧ m3 = m) m :=
+        v2Obs_call1_of_has hUn (by
+          refine ⟨hcD.2.1, hdrD, _, by fperm hmhD, ?_⟩; rw [ite_eq_left htag6]
+          exact ⟨if isUnsafe then 1#8 else 0#8, RuU8, by cases isUnsafe <;> exact hRuU8,
+            by cases isUnsafe <;> decide, rfl⟩)
+      refine hC1 (by decide) h2 hUnRun fun iu m3 h3 ⟨_, hm3⟩ => ?_
+      cases hm3; by_cases hiuNe : iu ≠ 0#32
+      · rw [ite_eq_left hiuNe] at h3 ⊢; exact h3
+      · rw [ite_eq_right hiuNe] at h3 ⊢
+        have hNpRun : v2Call1 Γc "lk_decl_induct_nparams" [i64] i64 (decl, ())
+            (fun npb m4 => npb = npPtr ∧ m4 = m) m :=
+          v2Obs_call1_of_has hNp (hNpCell m hLh0 _ _ ⟨rfl, rfl⟩)
+        refine hC1 (by decide) h3 hNpRun fun npb m4 h4 ⟨hnpb, hm4⟩ => ?_
+        cases hnpb; cases hm4
+        have hScalN : v2Call1 Γc "lk_is_scalar" [i64] i32 (npPtr, ())
+            (fun scN m5 => scN = (if isTaggedScalar npPtr then 1#32 else 0#32) ∧ m5 = m) m :=
+          v2Obs_call1_of_has hScal ⟨rfl, rfl⟩
+        refine hC1 (by decide) h4 hScalN fun scN m5 h5 ⟨hscN, hm5⟩ => ?_
+        cases hm5; by_cases hscN0 : scN = 0#32
+        · rw [ite_eq_left hscN0] at h5 ⊢; exact h5
+        · rw [ite_eq_right hscN0] at h5 ⊢
+          have hNpSc : isTaggedScalar npPtr = true := by
+            cases hs : isTaggedScalar npPtr
+            · simp only [hs, Bool.false_eq_true, ↓reduceIte] at hscN; exact False.elim (hscN0 hscN)
+            · rfl
+          have hNpShift : (npPtr >>> 1).toNat = np := by
+            rcases hNp0 with (⟨hlt, rfl⟩ | ⟨_, e, _, _, _, _, _, he, _⟩) | ⟨_, _, hns, _⟩
+            · unfold lkMaxSmallNat at hlt
+              have h1 : lkBox (BitVec.ofNat 64 np) = BitVec.ofNat 64 (2 * np + 1) := by
+                unfold lkBox; apply BitVec.eq_of_getLsbD_eq; intro i hi; cases i with
+                | zero =>
+                  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat,
+                    show (0 : Nat) < 64 by omega, decide_true, Bool.true_and, Nat.testBit_zero]
+                  simp [show (2 * np + 1) % 2 = 1 by omega]
+                | succ j =>
+                  have hj1 : (1#64 : BitVec 64).getLsbD (j + 1) = false := by
+                    simp [BitVec.getLsbD_ofNat, Nat.testBit_succ]
+                  simp only [BitVec.getLsbD_or, hj1, Bool.or_false, BitVec.getLsbD_shiftLeft,
+                    BitVec.getLsbD_ofNat, hi, decide_true, Bool.true_and,
+                    show ¬ (j + 1 < 1) by omega, decide_false, Bool.not_false, Nat.add_sub_cancel,
+                    show j < 64 by omega, Nat.testBit_succ]
+                  simp [show (2 * np + 1) / 2 = np by omega]
+              rw [h1, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
+                Nat.mod_eq_of_lt (by omega : 2 * np + 1 < 2 ^ 64)]; omega
+            · have hns := (hInv0.1.1 npPtr e he).2; rw [hns] at hNpSc; cases hNpSc
+            · rw [hns] at hNpSc; cases hNpSc
+          have hTysRun : v2Call1 Γc "lk_decl_induct_types" [i64] i64 (decl, ())
+              (fun tysP m6 => tysP = tpPtr ∧ m6 = m) m :=
+            v2Obs_call1_of_has hTys (hTpCell m hLh0 _ _ ⟨rfl, rfl⟩)
+          refine hC1 (by decide) h5 hTysRun fun tysP m6 h6 ⟨htysP, hm6⟩ => ?_
+          cases htysP; cases hm6
+          by_cases hnpU : (16#64 : BitVec 64).ult (npPtr >>> 1) = true
+          · rw [ite_eq_left hnpU] at h6 ⊢; exact h6
+          · rw [ite_eq_right hnpU] at h6 ⊢
+            have hNpLe : np ≤ 16 := by
+              simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat, hNpShift] at hnpU; omega
+            have hNpEq : npPtr >>> 1 = BitVec.ofNat 64 np := BitVec.eq_of_toNat_eq
+              (by rw [hNpShift, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
+            have hScalT : v2Call1 Γc "lk_is_scalar" [i64] i32 (tpPtr, ())
+                (fun scT m7 => scT = (if isTaggedScalar tpPtr then 1#32 else 0#32) ∧ m7 = m) m :=
+              v2Obs_call1_of_has hScal ⟨rfl, rfl⟩
+            refine hC1 (by decide) h6 hScalT fun scT m7 h7 ⟨hscT, hm7⟩ => ?_
+            cases hm7; by_cases hscTne : scT ≠ 0#32
+            · rw [ite_eq_left hscTne] at h7 ⊢; exact h7
+            · rw [ite_eq_right hscTne] at h7 ⊢
+              cases tys with
+              | nil =>
+                subst hTys0
+                have h1sc : isTaggedScalar 1#64 = true := by decide
+                simp only [h1sc, ↓reduceIte] at hscT; exact False.elim (hscTne (hscT ▸ by decide))
+              | cons lkIt restTys =>
+                rcases hTys0 with ⟨itPtr, tpTail, hcTp, hIndT0, _⟩
+                have ⟨_, _, _, hTpGet0⟩ := v2_ctor_obj_cell64 (rt := rt) hcTp (k := 0)
+                  (by simp) (by simp)
+                have ⟨_, _, _, hTpGet1⟩ := v2_ctor_obj_cell64 (rt := rt) hcTp (k := 1)
+                  (by simp) (by simp)
+                have hTlRun : v2Call1 Γc "lk_ctor_get" [i64, i32] i64 (tpPtr, 1#32, ())
+                    (fun tl m8 => tl = tpTail ∧ m8 = m) m :=
+                  v2Obs_call1_of_has hGet (hTpGet1 (by decide) m hLh0 _ _ ⟨rfl, rfl⟩)
+                refine hC1 (by decide) h7 hTlRun fun tl m8 h8 ⟨htl, hm8⟩ => ?_
+                cases htl; cases hm8
+                refine hRo1 (by decide) h8 (v2Obs_call1_of_has hScal rfl) fun scTl h9 => ?_
+                by_cases hscTl : scTl = 0#32
+                · rw [ite_eq_left hscTl] at h9 ⊢; exact h9
+                · rw [ite_eq_right hscTl] at h9 ⊢
+                  have hLpRun : v2Call1 Γc "lk_decl_induct_lparams" [i64] i64 (decl, ())
+                      (fun lpsP m10 => lpsP = lpPtr ∧ m10 = m) m :=
+                    v2Obs_call1_of_has hLps (hLpCell m hLh0 _ _ ⟨rfl, rfl⟩)
+                  refine hC1 (by decide) h9 hLpRun fun lpsP m10 h10 ⟨hlpsP, hm10⟩ => ?_
+                  cases hlpsP; cases hm10
+                  refine hRo1 (by decide) h10
+                    (v2Obs_call1_of_has hDup ⟨H0, rt, lps, hLh0, hPair0, hLps0, rfl⟩)
+                    fun drc h11 => ?_
+                  by_cases hdrc : drc ≠ 0#32
+                  · rw [ite_eq_left hdrc] at h11 ⊢; exact h11
+                  · rw [ite_eq_right hdrc] at h11 ⊢
+                    have hItRun : v2Call1 Γc "lk_ctor_get" [i64, i32] i64 (tpPtr, 0#32, ())
+                        (fun it m12 => it = itPtr ∧ m12 = m) m :=
+                      v2Obs_call1_of_has hGet (hTpGet0 (by decide) m hLh0 _ _ ⟨rfl, rfl⟩)
+                    refine hC1 (by decide) h11 hItRun fun it m12 h12 ⟨hit, hm12⟩ => ?_
+                    cases hit; cases hm12
+                    rcases hIndT0 with ⟨_, _, ctPtr, hcInd, _, _, hCtors0⟩
+                    have ⟨_, _, hInmCell, _⟩ := v2_ctor_obj_cell64 (rt := rt) hcInd (k := 0)
+                      (by simp) (by simp)
+                    have ⟨_, _, hItyCell, _⟩ := v2_ctor_obj_cell64 (rt := rt) hcInd (k := 1)
+                      (by simp) (by simp)
+                    have ⟨_, _, hCtCell, _⟩ := v2_ctor_obj_cell64 (rt := rt) hcInd (k := 2)
+                      (by simp) (by simp)
+                    have hCtRun : v2Call1 Γc "lk_indtype_ctors" [i64] i64 (itPtr, ())
+                        (fun ct m13 => ct = ctPtr ∧ m13 = m) m :=
+                      v2Obs_call1_of_has hCt (hCtCell m hLh0 _ _ ⟨rfl, rfl⟩)
+                    refine hC1 (by decide) h12 hCtRun fun ct m13 h13c ⟨hct, hm13⟩ => ?_
+                    cases hct; cases hm13
+                    have hCtInfo := pp_listRealizes_len_memAt hLh0 hCtors0
+                    refine hRo1 (by decide) h13c (v2Obs_call1_of_has hLen
+                      ⟨LkConstructor, fun _ _ => True, lkIt.ctors,
+                        hCtInfo.1, hCtInfo.2, rfl⟩) fun nc h14 => ?_
+                    by_cases hncU : (64#64 : BitVec 64).ult nc = true
+                    · rw [ite_eq_left hncU] at h14 ⊢; exact h14
+                    · rw [ite_eq_right hncU] at h14 ⊢
+                      obtain ⟨pst, Fpst, hmPst, h15⟩ := h14; refine ⟨pst, Fpst, hmPst, ?_⟩
+                      by_cases hpst : pst = 0#64
+                      · rw [ite_eq_left hpst] at h15 ⊢; exact h15
+                      · rw [ite_eq_right hpst] at h15 ⊢
+                        have hMalRun : v2Call1 Γc "c0_mheap_malloc" [i64, i64] i64
+                            (rt, 4952#64, ())
+                            (fun st m16 => st = 0#64 ∨
+                              ∃ stCap, st ≠ 0#64 ∧ 4952 ≤ stCap ∧ st.toNat + stCap < 2 ^ 64 ∧
+                                (LkTwoZoneExtInv rt H0 LkPersistMap.empty (ext0.insert st stCap) ⋆
+                                 region st stCap ⋆ ed0.mem (H0, ext0) envRaw ⋆
+                                 (td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+                                  sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+                                  (if outErr = 0#64 then emp else cell (t := i32) outErr oe0) ⋆ F))
+                                  m16) m :=
+                          v2Obs_call1_of_has hMal (lkTwoZoneExt_malloc_buf (by fperm hm0)
+                            fun st mx hres => by
+                              rcases hres with ⟨rfl, _⟩ |
+                                ⟨cap, hne, _, hsz, _, _, _, hfit, _, _, hmx⟩
+                              · exact Or.inl rfl
+                              · exact Or.inr ⟨cap, hne, hsz, hfit, by fperm hmx⟩)
+                        refine hC1 (by decide) h15 hMalRun fun st m16 h16 hmal => ?_
+                        by_cases hst0 : st = 0#64
+                        · rw [ite_eq_left hst0] at h16 ⊢; exact h16
+                        · rw [ite_eq_right hst0] at h16 ⊢
+                          rcases hmal with rfl | ⟨stCap, _, hcap4952, hstFit, hm16⟩
+                          · exact absurd rfl hst0
+                          · rw [region_split_at (p := st) (a := 168) (b := stCap) (by omega)
+                              (by omega), region_split_at (p := st + 168#64) (a := 24)
+                              (b := stCap - 168) (by omega) (by omega),
+                              region_split_at (p := st + 168#64 + 24#64) (a := 16)
+                              (b := stCap - 168 - 24) (by omega) (by omega)] at hm16
+                            have h192 : st + 168#64 + 24#64 = st + 192#64 :=
+                              BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_add])
+                            have h208 : st + 192#64 + 16#64 = st + 208#64 :=
+                              BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_add])
+                            have hsub : stCap - 168 - 24 - 16 = stCap - 208 := by omega
+                            rw [h192, h208, hsub] at hm16
+                            obtain ⟨mKeep, mRestK, huK, hdK, hmKeep, hmRestK⟩ := sep_iff.mp
+                              (by fperm hm16 :
+                                ((LkTwoZoneExtInv rt H0 LkPersistMap.empty (ext0.insert st stCap) ⋆
+                                  ed0.mem (H0, ext0) envRaw ⋆
+                                  td0.mem (H0, ext0) stRaw rt pool envRaw ⋆
+                                  sfCtxMem tcCtx stRaw hooks mrdP fuelP errP padP ⋆
+                                  region (st + 168#64) 24 ⋆ region (st + 192#64) 16) ⋆
+                                 ((region st 168 ⋆ region (st + 208#64) (stCap - 208)) ⋆
+                                  ((if outErr = 0#64 then emp else cell (t := i32) outErr oe0) ⋆
+                                   F))) m16)
+                            obtain ⟨mWr, mRest0, huR, _, hmWr, hmRest0⟩ := sep_iff.mp hmRestK
+                            obtain ⟨mLo, mHi, huW, _, hmLo, hmHi⟩ := sep_iff.mp hmWr
+                            have hDj : ∀ {mSub : Mem 64}, (∀ p, p ∈ mSub → p ∈ mRestK) →
+                                mKeep.inter mSub = ∅ := fun hSub => by
+                              simp only [ExtHashMap.eq_empty_iff_forall_not_mem,
+                                ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff]
+                              intro p ⟨hp1, hp2⟩; have h0 := congrArg (fun mp => p ∈ mp) hdK
+                              simp [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, hp1,
+                                hSub p hp2] at h0
+                            have hSub16 : ∀ (p : BitVec 64) (b : UInt8),
+                                mKeep[p]? = some b → m16[p]? = some b := fun p b hp => by
+                              have hpm : p ∈ mKeep :=
+                                ExtHashMap.mem_iff_isSome_getElem?.mpr (by simp [hp])
+                              have hnr : p ∉ mRestK := fun hpr => by
+                                have hi : p ∈ mKeep.inter mRestK :=
+                                  ExtHashMap.mem_inter_iff.mpr ⟨hpm, hpr⟩
+                                rw [hdK] at hi; exact absurd hi (by simp)
+                              rw [← huK, ExtHashMap.union_eq, ExtHashMap.getElem?_union,
+                                ExtHashMap.getElem?_eq_none hnr, Option.none_or, hp]
+                            exact pp_header_lift_np_init hConj hInm hIty hLctx hNgen hInv0
+                              (fun q c hq mx hmx => hFr0 q c hq mx (by fperm hmx))
+                              (fun mx hL => hInmCell mx hL _ _ rfl)
+                              (fun mx hL => hItyCell mx hL _ _ rfl)
+                              hNpEq hNpLe hcap4952 hstFit huK hdK hmKeep (huW ▸ huR) hmLo hmHi
+                              hmRest0
+                              (hDj fun p hp => by rw [← huR, ← huW, ExtHashMap.union_eq,
+                                ExtHashMap.mem_union_iff, ExtHashMap.union_eq,
+                                ExtHashMap.mem_union_iff]; exact Or.inl (Or.inl hp))
+                              (hDj fun p hp => by rw [← huR, ← huW, ExtHashMap.union_eq,
+                                ExtHashMap.mem_union_iff, ExtHashMap.union_eq,
+                                ExtHashMap.mem_union_iff]; exact Or.inl (Or.inr hp))
+                              hSub16 h16
+
+public section
+
+/-- Strengthens `v2ObsWire_header_walk_decl` to additionally preserve exact
+`np ≤ 16 ∧ loadVal m43 i64 (st + 48#64) = some (BitVec.ofNat 64 np)` at entry to Stage 1. -/
+theorem v2IndSem_header_walk_np_decl {Γc : Env} {env : Spec.VEnv} {lkenv : LkEnv}
+    {tcCtx rt pool envRaw decl outErr : BitVec 64} {declV : LkDecl}
+    {m : Mem 64} {Q : Post [i32]} {PRes : Prop}
+    (hCal : V2IndObsHeaderCallees Γc)
+    (hNgenKf : Γc.Has "lk_ngen_init_kernel_fresh" v2ObsWireNgenInitKfSpec)
+    (hEntry : V2IndObsWireEntryInv env lkenv tcCtx rt pool envRaw decl outErr declV m)
+    (hPipeExt : ∀ (st : BitVec 64) (lps : List LkName) (lkIt : LkInductiveType) (m43 : Mem 64),
+      (∃ np, declV = .inductDecl lps np [lkIt] false ∧
+        np ≤ 16 ∧ loadVal m43 i64 (st + 48#64) = some (BitVec.ofNat 64 np)) →
+      lps.Nodup → V2IndObsWireSt0 env lkenv rt pool st lps lkIt m43 →
+      v2AdPipeline Γc st rt envRaw outErr Q m43 →
+      v2AdPipeline Γc st rt envRaw outErr (fun r m' => Q r m' ∧ (r.1 = 0#32 → PRes)) m43)
+    (hPre : v2AdAddInductiveSpec Γc (tcCtx, rt, pool, envRaw, decl, outErr, ()) m Q
+      (fun _ _ _ _ => False)) :
+    v2AdAddInductiveSpec Γc (tcCtx, rt, pool, envRaw, decl, outErr, ()) m
+      (fun r m' => Q r m' ∧ (r.1 = 0#32 → PRes)) (fun _ _ _ _ => False) := by
+  let Γ' := pp_npHdrEnv Γc declV
+  have hSub : v2EnvSub Γ' Γc := fun f as bs xs mx Qx Xx h => by
+    dsimp only [Γ', pp_npHdrEnv] at h
+    by_cases hf : f = "lk_v2_ind_check_type" ∧ as = [i64] ∧ bs = [i32]
+    · rw [dite_eq_left hf] at h; exact h.2
+    · rw [dite_eq_right hf] at h; exact h
+  have hNgenKf' : Γ'.Has "lk_ngen_init_kernel_fresh" v2ObsWireNgenInitKfSpec :=
+    fun xs mx Qx Xx h => by
+      dsimp only [Γ', pp_npHdrEnv]; rw [dite_eq_right (by intro hc; cases hc.1)]
+      exact hNgenKf xs mx Qx Xx h
+  have hRes' := v2ObsWire_header_walk_decl (pp_npHdrEnv_callees hCal) hNgenKf' hEntry
+    (fun st lps lkIt m43 ⟨np, hDecl⟩ hNd hSt0 hPipe' => by
+      unfold v2AdPipeline at hPipe' ⊢
+      obtain ⟨Qp, hQp', hkp'⟩ := hPipe'
+      dsimp only [Γ', pp_npHdrEnv] at hQp'; rw [dite_eq_left ⟨rfl, rfl, rfl⟩] at hQp'
+      obtain ⟨hNpAll, hQp⟩ := hQp'
+      obtain ⟨hNpLe, hLoad⟩ := hNpAll lps np [lkIt] false hDecl
+      have hPipeReal : v2AdPipeline Γc st rt envRaw outErr Q m43 :=
+        ⟨Qp, hQp, fun r m1 hp =>
+          pp_v2AdStage2_sub (fun f as bs xs mx Qx Xx _ h => hSub f as bs xs mx Qx Xx h)
+            (hkp' r m1 hp)⟩
+      obtain ⟨Qout, hQout, hkout⟩ := hPipeExt st lps lkIt m43 ⟨np, hDecl, hNpLe, hLoad⟩ hNd hSt0
+        hPipeReal
+      refine ⟨Qout, ?_, fun r m1 hp =>
+        pp_v2AdStage2_sub (fun f as bs xs mx Qx Xx hne h => by
+          dsimp only [Γ', pp_npHdrEnv]; rw [dite_eq_right (fun hc => hne hc.1)]; exact h)
+          (hkout r m1 hp)⟩
+      dsimp only [Γ', pp_npHdrEnv]; rw [dite_eq_left ⟨rfl, rfl, rfl⟩]; exact ⟨hNpAll, hQout⟩)
+    (pp_header_lift_np hCal hEntry.1 hPre)
+  exact pp_v2AdAddInd_mono hSub hRes'
+
+end
+
 #assert_std3 v2IndSem_hasTypeB_to_hasTypeSynB
 #assert_std3 v2IndSem_tyEquiv_poly
 #assert_std3 v2IndSem_ctorFields_castB_to_wfb_polyProp
 #assert_std3 v2IndSem_fieldSorts_le8_polyProp
 #assert_std3 v2IndSem_ctx_strengthen_isDefEqB
 #assert_std3 v2IndSem_dummyLvl_poly
+#assert_std3 v2IndSem_header_walk_np_decl
 
 end LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsPolyPropMeta

@@ -25,7 +25,7 @@ meta import LeanQbe.T.Native.Std3Guard
    - Strengthens BOTH `VCtorFieldsWFB` AND `VIndexArgsWFB` from `(budInd, vd.addIndTypes env)` back
      to `(budSub, env)` for **100% of non-recursive inductives**, including `Prop`, `Sort u`,
      `Type u`, `Type (max u v)` (`False`, `True`, `And`, `Eq.{u}`, `PUnit.{u}`, `Option.{u}`,
-     `Prod.{u, v}`, `Nat`) — ZERO `lps = []`, ZERO `¬ resLvl.IsZero`, ZERO `hDummyLvl`!
+     `Prod.{u, v}`) — ZERO `lps = []`, ZERO `¬ resLvl.IsZero`, ZERO `hDummyLvl`!
 2. **Unrestricted Poly+Prop Stage-3 Upgrade (`v2IndSem_stage3_checkOk_polyProp`):**
    - Upgrades `v2Stage3CheckOkCastB ∧ V2IndObsWireSt3` (at `okInd = v2Obs_okInd1 lps`) directly into
      `∃ vCtors', v2Stage3CheckOk ... vCtors' ∧ V2IndObsWireSt3 ... vCtors'` with **ZERO `lps = []`**
@@ -896,7 +896,7 @@ public section
 strengthens BOTH `VCtorFieldsWFB` AND `VIndexArgsWFB` from `(budInd, vd.addIndTypes env)` back to
 `(budSub, env)` for **100% of non-recursive inductives** — monomorphic or polymorphic, `Prop`,
 `Sort u`, `Type u`, `Type (max u v)`, `PUnit.{u}`, `Option.{u}`, `Prod.{u, v}`, `Eq.{u}`, `False`,
-`True`, `And`, `Nat` — with ZERO `lps = []`, ZERO `¬ resLvl.IsZero`, and ZERO `hDummyLvl`! -/
+`True`, `And` — with ZERO `lps = []`, ZERO `¬ resLvl.IsZero`, and ZERO `hDummyLvl`! -/
 theorem v2IndSem_nonRec_strengthen_polyProp {budSub : VBudget} {env : Spec.VEnv}
     {U : Nat} {v : Nat → Nat} {params indices : List VExpr} {resLvl : VLevel}
     {hasLEB isKB : Bool} {vIt : VInductType} {okInd : List Nat → Prop}

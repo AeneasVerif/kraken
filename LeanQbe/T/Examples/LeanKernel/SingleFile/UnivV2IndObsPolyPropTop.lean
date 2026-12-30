@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsPolyPropStage3
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsS1CloseTop
+import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsCalleesCloseSafe
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWireStages02
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWireStage3
 import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsWireStage4
@@ -34,10 +35,16 @@ meta import LeanQbe.T.Native.Std3Guard
    - **COMPLETELY ELIMINATES `(lps' = [] ∧ ¬ resLvl.IsZero)`** from the 6-stage direct-engine
      Inductive pipeline and LIVE Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`) `check_decl_hooks`!
    - Plugs `UnivV2IndObsPolyPropStage3.v2IndSem_stage3_checkOk_polyProp` directly into Stage 3,
-     covering ALL universe-polymorphic (`lps' ≠ []`) AND impredicative `Prop`-level
-     (`resLvl.IsZero`) inductives with **ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`, ZERO
-     `TcLower*InvH`, ZERO `sfTcCompiledExtEnv`, ZERO `v2ObsIndStage1Sem`, ZERO `hFieldBr`,
-     ZERO `hNonEasy`, ZERO `hSync`, ZERO `hTdOk`**!
+     covering ALL non-hook-shadowing universe-polymorphic (`lps' ≠ []`), impredicative `Prop`
+     (`resLvl.IsZero`), and indexed inductives (including `Nat`, `True`, `And`, `List.{u}`,
+     `Option.{u}`, `PUnit.{u}`, `MyEq.{u}`) — plus nullary canonical hook `False` — end-to-end
+     through all 6 stages with **ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`, ZERO `TcLower*InvH`,
+     ZERO `sfTcCompiledExtEnv`, ZERO `v2ObsIndStage1Sem`, ZERO `hFieldBr`, ZERO `hNonEasy`,
+     ZERO `hSync`, ZERO `hTdOk`**!
+   - Literal non-nullary canonical hooks (`Eq`/`Iff`/`Nonempty`) are covered through
+     `v2IndSem_stage3_checkOk_polyProp` (plus `v2IndSem_tyEquiv_poly` and
+     `v2IndSem_ctorParamAlign_of_eqv`), pending relaxing `V2IndObsStage3Callees.hCanonHooks` in
+     `UnivV2IndObsStage3Walk.lean`.
 2. **Concrete Multi-Regime `LkInductiveType` Fixtures:**
    - Monomorphic `Type`: `Nat : Type` (`v2ObsNatLkIt`),
    - Impredicative empty `Prop`: `False : Prop` (`v2PolyPropFalseLkIt`, 0 ctors, large elim),
@@ -46,8 +53,12 @@ meta import LeanQbe.T.Native.Std3Guard
    - Polymorphic recursive `Type u`: `List.{u} : Type u → Type u` (`v2IndSemListLkIt`),
    - Polymorphic non-recursive `Type u`: `Option.{u} : Type u → Type u` (`v2PolyPropOptionLkIt`),
    - Polymorphic `Sort u`: `PUnit.{u} : Sort u` (`v2PolyPropPUnitLkIt`, 0-TC-hyp Stage 1!),
-   - Polymorphic indexed K-like `Prop`: `Eq.{u} : ∀ (A : Sort u), A → A → Prop`
-     (`v2PolyPropEqLkIt`, 2 params + 1 index, 1 ctor `Eq.refl`, large elim + K-like).
+   - Non-hook-shadowing polymorphic indexed K-like `Prop`:
+     `MyEq.{u} : ∀ (A : Sort u), A → A → Prop` (`v2PolyPropMyEqLkIt`, 2 params + 1 index,
+     1 ctor `MyEq.refl`, large elim + K-like — full 6-stage `extract_polyProp`!),
+   - Literal canonical-hook polymorphic indexed K-like `Prop`:
+     `Eq.{u} : ∀ (A : Sort u), A → A → Prop` (`v2PolyPropEqLkIt`, 2 params + 1 index,
+     1 ctor `Eq.refl`, large elim + K-like — `tyEquiv_poly` + `ctorParamAlign` + Stage-3 upgrade!).
 3. **Compile-Time `MetaM`-Verified `0`-Hyp Master Witness
    (`v2IndObsPolyProp_archFree_zero_hyp_witness`, `raw & whnf isForall = false`, every whnf
    conjunct non-trivial):**
@@ -90,6 +101,7 @@ open UnivDecodeSpec UnivDecodeHelpersWp
 open UnivDecodeHelpersWp7 (PinEntryTuple)
 open UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeEnvBase UnivDeclStepTotalSafeWitnessBase
+open UnivDeclStepTotalSafeDec (heapReach_mono_roots)
 open UnivAddDeclIndWpBase (LkInductNoHookShadow)
 open UnivAddDeclOwned (SfEnvLiveCore)
 open UnivAddIndSnapWpBase (sfAddIndLayer3a_nodup)
@@ -107,6 +119,8 @@ open UnivV2AccelTcPlugRo (LkMpzAllocClosedOn)
 open UnivV2SimpleIndSoundBase hiding sfV2SimpleIndEnv
 open UnivV2SimpleIndSoundTop UnivV2SimpleIndExtractTop
 open UnivV2SimpleIndSafeState UnivV2SimpleIndSafeSpecs UnivV2SimpleIndSafeBase
+open UnivV2SimpleIndSafePos (v2IndPosExtraMem)
+open UnivV2SimpleIndSafeTcAdapters (v2IndTcSliceMem v2IndTcOuterMem)
 open UnivV2SimpleIndSafeTop (sfV2SimpleIndEnv)
 open UnivV2Std3GateWpTop (LkEnvDataReflectsLkEnv LkDeclStd3GateOk)
 open UnivV2DriverWpDeclStep (lkSfV2AdOpsRoMatch)
@@ -127,6 +141,7 @@ open UnivV2IndObsStage13SemProps
 open UnivV2IndObsStage13SemZone (sfV2KissatMv_align_to_indEntryInv)
 open UnivV2IndObsFieldBridgeBase UnivV2IndObsFieldBridgeWhnfCore UnivV2IndObsFieldBridgeClean
 open UnivV2IndObsWireBase UnivV2IndObsWirePos UnivV2IndObsWireStages02
+open UnivV2IndObsCalleesCloseSafe (v2Obs_canon_has_safe_preFns)
 open UnivV2IndObsWireTcVer (v2ObsWire_ngenInit_kf_of_canon)
 open UnivV2IndObsWireStage3 UnivV2IndObsWireStage4 UnivV2IndObsWirePass5
 open UnivV2IndObsDriverWit UnivV2IndObsDriverStep
@@ -344,6 +359,45 @@ private theorem ppt_v2AdPipeline_extract_declContains.{u} {InBound : Nat → Pro
     · exact ppt_v2AdStage3_nz hrc2 h3
   · exact ppt_v2AdStage2_nz hrc1 h2
 
+private theorem ppt_s1_preserves_nparams
+    {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
+    {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
+    (deps : Sf5StageCanonDeps L1Mod L2PlainMod L2PlainMod semL2Plain semL2Plain)
+    (api : SfL2BudgetApi semL2Plain lkSfTcEngineSccMod (lkSfTcEngineSccMod.externs.map Extern.sig)
+      stepCost minFloor maxB semAt)
+    (hL2Sub : ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ L2PlainMod.fns)
+    (ro : RoState) (hL1Le : Env.le (sfCanonΓL1 lkSfRtLiveMod ro) (sfCanonΓL1 L1Mod ro))
+    (hB128 : minFloor + sfTcSoundBudgetC 0 * (128 + 1) * stepCost ≤ maxB)
+    {env : Spec.VEnv} {lkenv : LkEnv} {rt pool st : BitVec 64} {lps : List LkName}
+    {lkIt : LkInductiveType} {np : Nat} {m0 : Mem 64}
+    (hLoad0 : loadVal m0 i64 (st + 48#64) = some (BitVec.ofNat 64 np))
+    (hSt0 : V2IndObsSt0 env lkenv rt pool st lps lkIt m0) :
+    sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro "lk_v2_ind_check_type" [i64] [i32] (st, ()) m0
+      (fun _ m1 => loadVal m1 i64 (st + 48#64) = some (BitVec.ofNat 64 np))
+      (fun _ _ _ _ => False) := by
+  have hChkTyS := (v2Obs_canon_has_safe_preFns deps api hL2Sub ro rt pool hL1Le
+    hB128).2.2.2.2.2.2.2.2.2.2.2.1
+  rcases hSt0.2.2 with ⟨envRaw, stRaw, lparams, nparams, indType, indName, origTy, ctors, nctors,
+    ngPfx, ngIdx0, isNz0, isImp0, isK0, hasPrj0, hasEta0, hasLE0, isRec0, tmpErr0,
+    params0, ta, seen0, added0, idx0, min0, H0, ext0, envData, td0, pfxNm, rest, F,
+    hst192, _, _, hnpLe, _, _, hparL, htaL, _, _, _, _, hngB, hLpsL, hLpsR,
+    _, _, hIndNm, hIndNmR, _, hOrigL, hOrigR, _, _, hPfxL, hTcPre, _, _⟩
+  have hNpEq : nparams = BitVec.ofNat 64 np := by
+    have hm0 := hTcPre.2.2.2.2.2.2.2.2.2.2.2
+    unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm0
+    exact Option.some.inj ((loadVal_cell64 (by fperm hm0)).symm.trans hLoad0)
+  have hSubR : ∀ p, HeapReach H0 (rcSupp (bagAdd (v2BagOfOptPtr ngPfx) rest)) p →
+      HeapReach H0 (rcSupp (bagAdd envData.bag (bagAdd (v2BagOfOptPtr ngPfx) rest))) p :=
+    fun _ => heapReach_mono_roots fun q hq => by simp only [rcSupp, bagAdd] at hq ⊢; omega
+  refine hChkTyS (st, ()) m0 _ _ ⟨envRaw, stRaw, lparams, nparams, indName, origTy, ngPfx, ngIdx0,
+    isNz0, tmpErr0, params0, ta, H0, ext0, envData, td0, lps, lkIt.name, pfxNm, lkIt.type, rest,
+    _, hst192, hnpLe, hparL, htaL, by omega, hLpsL, hSubR _ hLpsR, hIndNm, hIndNmR,
+    hOrigL, hSubR _ hOrigR, hPfxL, hTcPre, fun _ m1 hPost => ?_⟩
+  rcases hPost with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hTc1⟩
+  have hm1 := hTc1.2.2.2.2.2.2.2.2.2.2.2
+  unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm1
+  rw [← hNpEq]; exact loadVal_cell64 (by fperm hm1)
+
 private theorem ppt_stages_obs_polyProp
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -363,7 +417,7 @@ private theorem ppt_stages_obs_polyProp
     (hFresh : EnvFreshAligned lkenv env) (hNoStruct : v2Obs_noStructProj lkenv)
     (hMeta : ∀ (lps' : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
         (resLvl : VLevel),
-      (∃ np', declV = .inductDecl lps' np' [lkIt] false) →
+      declV = .inductDecl lps' params.length [lkIt] false →
       v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt params indices resLvl
         (v2Obs_okInd1 lps') →
       TrExprS env lkenv lps' .empty lkIt.type (VExpr.foralls (params ++ indices) (.sort resLvl)) →
@@ -393,10 +447,11 @@ private theorem ppt_stages_obs_polyProp
     v2IndStagesObs (fun k => k ≤ 8) budSub env lkenv
       (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro)
       (fun st lps lkIt m0 =>
-        (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
+        (∃ np, declV = .inductDecl lps np [lkIt] false ∧
+          np ≤ 16 ∧ loadVal m0 i64 (st + 48#64) = some (BitVec.ofNat 64 np)) ∧
         V2IndObsWireSt0 env lkenv rt pool st lps lkIt m0)
       (fun st lps lkIt params indices resLvl okInd m1 =>
-        (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
+        declV = .inductDecl lps params.length [lkIt] false ∧
         okInd = v2Obs_okInd1 lps ∧
         env.Closed ∧
         (∀ us, us.length = lps.length → okInd us →
@@ -405,7 +460,7 @@ private theorem ppt_stages_obs_polyProp
         V2IndObsWireSt1 env lkenv rt pool st lps lkIt params indices resLvl okInd m1)
       (fun st lps lkIt params indices resLvl okInd isRecB isImpredB isKB hasProjsB hasEtaB hasLEB
           isNotZeroB m2 =>
-        (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
+        declV = .inductDecl lps params.length [lkIt] false ∧
         okInd = v2Obs_okInd1 lps ∧
         env.Closed ∧
         (∀ us, us.length = lps.length → okInd us →
@@ -417,33 +472,48 @@ private theorem ppt_stages_obs_polyProp
           isKB hasProjsB hasEtaB hasLEB isNotZeroB m2)
       (fun st lps lkIt params indices resLvl vCtors okInd isRecB isImpredB isKB hasProjsB hasEtaB
           hasLEB isNotZeroB m3 =>
-        (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
+        declV = .inductDecl lps params.length [lkIt] false ∧
         env.Closed ∧
         v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps lkIt params indices resLvl okInd ∧
         V2IndObsWireSt3 env lkenv rt pool st lps lkIt params indices resLvl vCtors okInd isRecB
           isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m3)
       (fun st lps lkIt params indices resLvl vCtors okInd isRecB isImpredB isKB hasProjsB hasEtaB
           hasLEB isNotZeroB m4 =>
-        (∃ np, declV = .inductDecl lps np [lkIt] false) ∧
+        declV = .inductDecl lps params.length [lkIt] false ∧
         env.Closed ∧
         v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps lkIt params indices resLvl okInd ∧
         V2IndObsWireSt4 env lkenv rt pool st lps lkIt params indices resLvl vCtors okInd isRecB
           isImpredB isKB hasProjsB hasEtaB hasLEB isNotZeroB m4)
       (V2IndObsSt5 env lkenv rt pool) := by
   have hMono := sfV2IndCanonPreEnv_postMono L1Mod L2PlainMod semL2Plain ro hSemM
+  have hConj : v2ObsEnvConj (sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro) :=
+    sfV2IndCanonPreEnv_conj L1Mod L2PlainMod semL2Plain ro hL1Wf hSemM hSemA
   have hCal2 := v2Obs_stage2Callees_of_canon deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · -- Stage 1: direct engine (0 `v2ObsIndStage1Sem`, 0 `TcLower*InvH`, 0 `sfTcCompiledExtEnv`!)
-    intro st lps lkIt m0 Q0 ⟨hDecl, hSt0⟩ hQ0
+  · -- Stage 1: direct engine + exact `nparams = np` preservation!
+    intro st lps lkIt m0 Q0 ⟨⟨np, hDeclEq, hNpLe, hLoad0⟩, hSt0⟩ hQ0
+    have hDeclEx : ∃ np', declV = .inductDecl lps np' [lkIt] false := ⟨np, hDeclEq⟩
     have hMod1 := v2Obs_stage1Model_of_gEnvIndState S (v2Obs_okInd1_pos lps)
-    have hLvlsB := (hS1 lps lkIt hDecl).1
-    refine hMono _ _ _ _ _ _ _ _ (fun _ _ ⟨hq, hok⟩ => ⟨hq, fun h0 => ?_⟩)
-      (v2IndSem_stage1_check_type_direct deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
-        S hConst hDecl hS1 hSt0 hQ0)
+    have hLvlsB := (hS1 lps lkIt hDeclEx).1
+    have hDir := v2IndSem_stage1_check_type_direct deps api hL2Sub ro hL1Le hB128 hL1Wf hSemM hSemA
+      S hConst hDeclEx hS1 hSt0 hQ0
+    have hPres := ppt_s1_preserves_nparams deps api hL2Sub ro hL1Le hB128 hLoad0 hSt0.1
+    refine hMono _ _ _ _ _ _ _ _ (fun _ m1 ⟨⟨hq, hok⟩, hLoad1⟩ => ⟨hq, fun h0 => ?_⟩)
+      (hConj hDir hPres)
     obtain ⟨params, indices, resLvl, h1Cast, hSt1⟩ := hok h0
     have h1Ok := v2Obs_stage1_checkOk_of_model.{10} hMod1 h1Cast
-    exact ⟨params, indices, resLvl, v2Obs_okInd1 lps, h1Ok, hDecl, rfl, hMod1.1, hLvlsB, h1Ok,
-      hSt1⟩
+    have hParLenEq : params.length = np := by
+      rcases hSt1.1.2.2 with ⟨_, _, _, nparams1, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+        _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBody⟩
+      rcases hBody with ⟨_, _, _, hNp1Eq, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+        _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hTc1, _, _⟩
+      have hm1 := hTc1.2.2.2.2.2.2.2.2.2.2.2
+      unfold v2IndTcSliceMem v2IndTcOuterMem v2IndPosExtraMem at hm1
+      have hEqBv : nparams1 = BitVec.ofNat 64 np :=
+        Option.some.inj ((loadVal_cell64 (by fperm hm1)).symm.trans hLoad1)
+      rw [← hNp1Eq, hEqBv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    exact ⟨params, indices, resLvl, v2Obs_okInd1 lps, h1Ok, hParLenEq ▸ hDeclEq, rfl, hMod1.1,
+      hLvlsB, h1Ok, hSt1⟩
   · -- Stage 2
     intro st lps lkIt params indices resLvl okInd m1 Q1 ⟨hDecl, hOkEq, hEnvCl, hLvlsB, h1Ok, hSt1⟩
       hQ1
@@ -474,7 +544,7 @@ private theorem ppt_stages_obs_polyProp
       (lkIt := lkIt) (params := params) (indices := indices) (resLvl := resLvl)
       (okInd := v2Obs_okInd1 lps) (isKB := isKB) (hasLEB := hasLEB) S hConst hFresh h1Ok
     obtain ⟨hChk, hDefEq, hInfer, hEsNonSort⟩ :=
-      hS3 lps lkIt params indices resLvl (v2Obs_okInd1 lps) isKB hasLEB hDecl h1Ok
+      hS3 lps lkIt params indices resLvl (v2Obs_okInd1 lps) isKB hasLEB ⟨params.length, hDecl⟩ h1Ok
     have hS3Tc := v2IndSem_s3TcSound_of_nonSort deps api hL2Sub ro rt pool hL1Le hB128 hMeta3
       hChk hDefEq hInfer hEsNonSort
     have hEnvFreshInd : env.constants (lkNameToVName lkIt.name) = none := by
@@ -620,10 +690,14 @@ public section
 /-- **Unrestricted Poly+Prop 6-Stage Direct Extraction
 (`v2IndSem_ad_add_inductive_extract_polyProp`):**
 full 6-stage `v2AdPipeline_extract.{10}` on real compiled `sfV2IndCanonΓ` covering ALL
-universe-polymorphic (`lps' ≠ []`) AND impredicative `Prop`-level (`resLvl.IsZero`) inductives
-using ONLY `v2IndSemS1CheckOnly` + `v2IndSemS3Stage3Only` — **ZERO `lps' = []`, ZERO
-`¬ resLvl.IsZero`, ZERO `v2ObsIndStage1Sem`, ZERO `TcLower*InvH`, ZERO `sfTcCompiledExtEnv`,
-ZERO `hFieldBr`, ZERO `hNonEasy`, ZERO `hSync`!** -/
+non-hook-shadowing universe-polymorphic (`lps' ≠ []`), impredicative `Prop`-level
+(`resLvl.IsZero`), and indexed inductives (including `Nat`, `True`, `And`, `List.{u}`,
+`Option.{u}`, `PUnit.{u}`, `MyEq.{u}`) — plus nullary canonical hook `False` — using ONLY
+`v2IndSemS1CheckOnly` + `v2IndSemS3Stage3Only` (**ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`,
+ZERO `v2ObsIndStage1Sem`, ZERO `TcLower*InvH`, ZERO `sfTcCompiledExtEnv`, ZERO `hFieldBr`,
+ZERO `hNonEasy`, ZERO `hSync`!**). Literal non-nullary canonical hooks (`Eq`/`Iff`/`Nonempty`)
+are covered through `v2IndSem_stage3_checkOk_polyProp`, pending relaxing
+`V2IndObsStage3Callees.hCanonHooks` in `UnivV2IndObsStage3Walk.lean`. -/
 theorem v2IndSem_ad_add_inductive_extract_polyProp
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -646,7 +720,7 @@ theorem v2IndSem_ad_add_inductive_extract_polyProp
     (hFresh : EnvFreshAligned lkenv env) (hNoStruct : v2Obs_noStructProj lkenv)
     (hMeta : ∀ (lps' : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
         (resLvl : VLevel),
-      (∃ np', declV = .inductDecl lps' np' [lkIt] false) →
+      declV = .inductDecl lps' params.length [lkIt] false →
       v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt params indices resLvl
         (v2Obs_okInd1 lps') →
       TrExprS env lkenv lps' .empty lkIt.type (VExpr.foralls (params ++ indices) (.sort resLvl)) →
@@ -694,14 +768,14 @@ theorem v2IndSem_ad_add_inductive_extract_polyProp
     hFresh hNoStruct hMeta hS1 hS3
   refine sfV2IndCanonΓ_has_ad_add_inductive_canon L1Mod L2PlainMod semL2Plain ro
     (tcCtx, rt, pool, envRaw, decl, outErr, ()) m _ X ?_
-  exact v2ObsWire_header_walk_decl hHdr hNgenKf hEntry
+  exact v2IndSem_header_walk_np_decl hHdr hNgenKf hEntry
     (fun st lps lkIt m43 hDecl hLpsNd hSt0 hPipe => by
       have hExt := ppt_v2AdPipeline_extract_declContains.{10} htr hFresh hLpsNd hStages
         ⟨hDecl, hSt0⟩ hPipe
       refine ppt_v2AdPipeline_mono (fun r m' ⟨hq, hok⟩ => ⟨hq, fun hrc0 => ?_⟩) hExt
       obtain ⟨vd, okInd, lkenv', hOut, hUv, vit, hvitM, hvitNm, hCtorsM⟩ := hok hrc0
       refine ⟨vd, okInd, lkenv', hOut, fun lps' np' tys' isU' hEq => ?_⟩
-      obtain ⟨np, hD⟩ := hDecl; rw [hD] at hEq; cases hEq
+      obtain ⟨np, hD, _, _⟩ := hDecl; rw [hD] at hEq; cases hEq
       refine ⟨hUv, fun it hit => ?_⟩
       rcases List.mem_singleton.mp hit with rfl
       exact ⟨vit, hvitM, hvitNm, hCtorsM⟩) hPre
@@ -709,9 +783,13 @@ theorem v2IndSem_ad_add_inductive_extract_polyProp
 /-- **Unrestricted Poly+Prop Live-Hook Discharge of `v2IndObsAdAddIndLeaf`
 (`v2IndSem_adAddIndLeaf_polyProp`):**
 discharges `v2IndObsAdAddIndLeaf` on LIVE Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`) for ALL
-universe-polymorphic AND `Prop`-level inductives directly from `v2IndSemS1CheckOnly` +
-`v2IndSemS3Stage3Only` — **ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`, ZERO `v2ObsIndStage1Sem`,
-ZERO `TcLower*InvH`, ZERO `sfTcCompiledExtEnv`!** -/
+non-hook-shadowing universe-polymorphic, impredicative `Prop`, and indexed inductives (including
+`Nat`, `True`, `And`, `List.{u}`, `Option.{u}`, `PUnit.{u}`, `MyEq.{u}`) — plus nullary canonical
+hook `False` — directly from `v2IndSemS1CheckOnly` + `v2IndSemS3Stage3Only` (**ZERO `lps' = []`,
+ZERO `¬ resLvl.IsZero`, ZERO `v2ObsIndStage1Sem`, ZERO `TcLower*InvH`, ZERO
+`sfTcCompiledExtEnv`!**). Literal non-nullary canonical hooks (`Eq`/`Iff`/`Nonempty`) are covered
+through `v2IndSem_stage3_checkOk_polyProp`, pending relaxing `V2IndObsStage3Callees.hCanonHooks`
+in `UnivV2IndObsStage3Walk.lean`. -/
 theorem v2IndSem_adAddIndLeaf_polyProp
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -747,7 +825,7 @@ theorem v2IndSem_adAddIndLeaf_polyProp
       (v2ObsExprNoLit lkIt.type = true ∧ ∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true))
     (hMeta : ∀ (lps' : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
         (resLvl : VLevel),
-      (∃ np', LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false) →
+      LkDecl.inductDecl lps np tys isU = .inductDecl lps' params.length [lkIt] false →
       v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt params indices resLvl
         (v2Obs_okInd1 lps') →
       TrExprS env lkenv lps' .empty lkIt.type (VExpr.foralls (params ++ indices) (.sort resLvl)) →
@@ -850,9 +928,13 @@ theorem v2IndSem_adAddIndLeaf_polyProp
 /-- **Unrestricted Poly+Prop Live-Hook `lk_sf_v2_check_decl_hooks` Closure
 (`v2IndSem_checkDeclHooks_ind_polyProp`):**
 connects `v2IndSem_adAddIndLeaf_polyProp` directly into compiled `lk_sf_v2_check_decl_hooks`
-(LIVE Kissat Mode-V `hooks = blk + 400#64 ≠ 0#64`!) covering ALL universe-polymorphic AND
-`Prop`-level inductives — **ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`, ZERO `v2ObsIndStage1Sem`,
-ZERO `TcLower*InvH`, ZERO `sfTcCompiledExtEnv`!** -/
+(LIVE Kissat Mode-V `hooks = blk + 400#64 ≠ 0#64`!) covering ALL non-hook-shadowing
+universe-polymorphic, impredicative `Prop`, and indexed inductives (including `Nat`, `True`, `And`,
+`List.{u}`, `Option.{u}`, `PUnit.{u}`, `MyEq.{u}`) — plus nullary canonical hook `False` — with
+**ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`, ZERO `v2ObsIndStage1Sem`, ZERO `TcLower*InvH`, ZERO
+`sfTcCompiledExtEnv`!** Literal non-nullary canonical hooks (`Eq`/`Iff`/`Nonempty`) are covered
+through `v2IndSem_stage3_checkOk_polyProp`, pending relaxing `V2IndObsStage3Callees.hCanonHooks`
+in `UnivV2IndObsStage3Walk.lean`. -/
 theorem v2IndSem_checkDeclHooks_ind_polyProp
     {L1Mod L2PlainMod : Module} {semL2 semL2Plain : Env → Env}
     {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat} {semAt semAtP : Env → Nat → Env}
@@ -914,7 +996,7 @@ theorem v2IndSem_checkDeclHooks_ind_polyProp
       (v2ObsExprNoLit lkIt.type = true ∧ ∀ c ∈ lkIt.ctors, v2ObsExprNoLit c.type = true))
     (hMeta : ∀ (lps' : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
         (resLvl : VLevel),
-      (∃ np', LkDecl.inductDecl lps np tys isU = .inductDecl lps' np' [lkIt] false) →
+      LkDecl.inductDecl lps np tys isU = .inductDecl lps' params.length [lkIt] false →
       v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt params indices resLvl
         (v2Obs_okInd1 lps') →
       TrExprS env lkenv lps' .empty lkIt.type (VExpr.foralls (params ++ indices) (.sort resLvl)) →
@@ -1081,7 +1163,28 @@ large elim, K-like; exercises `resLvl = .param 0` AND `0`-TC-hyp Stage-1!). -/
   , isImpredicative := false, isK := true, hasProjections := false, hasEta := false
   , hasLargeElim := true }
 
-/-- Universe-polymorphic indexed K-like `Prop` inductive
+/-- Non-hook-shadowing universe-polymorphic indexed K-like `Prop` inductive
+`MyEq.{u} : ∀ (α : Sort u), α → α → Prop` (2 params + 1 index, 1 ctor `MyEq.refl`, large elim +
+K-like; exercises indexed polymorphic K-like `Prop` end-to-end through all 6 stages!). -/
+@[expose] def v2PolyPropMyEqLkIt : LkInductiveType :=
+  let u := lkStrName1 "u"
+  let lu := LkLevel.param u
+  let nm := lkStrName1 "MyEq"
+  let eqC := LkExpr.const nm [lu]
+  let eqTy :=
+    LkExpr.forallE (lkStrName1 "α") (.sort lu)
+      (LkExpr.forallE (lkStrName1 "a") (.bvar 0)
+        (LkExpr.forallE (lkStrName1 "b") (.bvar 1) (.sort .zero) .default) .default) .default
+  let reflTy :=
+    LkExpr.forallE (lkStrName1 "α") (.sort lu)
+      (LkExpr.forallE (lkStrName1 "a") (.bvar 0)
+        (LkExpr.app (LkExpr.app (LkExpr.app eqC (.bvar 1)) (.bvar 0)) (.bvar 0)) .default) .implicit
+  { name := nm, type := eqTy
+  , ctors := [{ name := .str nm "refl".toUTF8.toList, type := reflTy }]
+  , isImpredicative := true, isK := true, hasProjections := false, hasEta := false
+  , hasLargeElim := true }
+
+/-- Literal canonical-hook universe-polymorphic indexed K-like `Prop` inductive
 `Eq.{u} : ∀ (α : Sort u), α → α → Prop` (2 params + 1 index, 1 ctor `Eq.refl`, large elim +
 K-like). -/
 @[expose] def v2PolyPropEqLkIt : LkInductiveType :=
@@ -1370,6 +1473,39 @@ private theorem ppt_tr_pi2_inv {lps : List LkName} {un1 un2 : LkName} {d1 d2 : L
               rw [List.length_append] at hLen
               exact ⟨by omega, hEq.symm⟩
 
+private theorem ppt_tr_pi3_inv {lps : List LkName} {un1 un2 un3 : LkName} {d1 d2 d3 : LkExpr}
+    {uE : LkLevel} {bi1 bi2 bi3 : LkBinderInfo} {uV : VLevel}
+    {params indices : List VExpr} {resLvl : VLevel}
+    (hu : lkLevelToVLevel lps uE = some uV)
+    (hTr : TrExprS Spec.VEnv.empty ({} : LkEnv) lps .empty
+      (.forallE un1 d1 (.forallE un2 d2 (.forallE un3 d3 (.sort uE) bi3) bi2) bi1)
+      (VExpr.foralls (params ++ indices) (.sort resLvl))) :
+    resLvl = uV := by
+  cases hpi : params ++ indices with
+  | nil => rw [hpi] at hTr; simp only [VExpr.foralls] at hTr; cases hTr
+  | cons _ xs =>
+    rw [hpi] at hTr; simp only [VExpr.foralls, List.foldr_cons] at hTr
+    cases hTr with
+    | forallE _ hB1 =>
+      cases xs with
+      | nil => simp only [List.foldr_nil] at hB1; cases hB1
+      | cons _ ys =>
+        simp only [List.foldr_cons] at hB1
+        cases hB1 with
+        | forallE _ hB2 =>
+          cases ys with
+          | nil => simp only [List.foldr_nil] at hB2; cases hB2
+          | cons _ zs =>
+            simp only [List.foldr_cons] at hB2
+            cases hB2 with
+            | forallE _ hB3 =>
+              cases zs with
+              | cons _ _ => simp only [List.foldr_cons] at hB3; cases hB3
+              | nil =>
+                simp only [List.foldr_nil] at hB3
+                cases hB3 with
+                | sort h1 => rw [hu] at h1; injection h1 with hEq; exact hEq.symm
+
 private theorem ppt_noSh (lkIt : LkInductiveType)
     (h : decide (∀ nm ∈ UnivAddDeclIndWpBase.lkStdHookNames,
       nm ∉ UnivAddDeclIndWpBase.lkInductDeclaredNames [lkIt]) = true) :
@@ -1405,6 +1541,11 @@ private theorem ppt_leadEqv_option :
     v2IndSemLeadForallDomsEqv 1 v2PolyPropOptionLkIt.type
       (v2PolyPropOptionLkIt.ctors[1]'(by decide)).type = true := by
   simp [v2IndSemLeadForallDomsEqv, v2PolyPropOptionLkIt, LkExpr.eqv, LkExpr.eqWith]
+
+private theorem ppt_leadEqv_myEq :
+    v2IndSemLeadForallDomsEqv 2 v2PolyPropMyEqLkIt.type
+      (v2PolyPropMyEqLkIt.ctors[0]'(by decide)).type = true := by
+  simp [v2IndSemLeadForallDomsEqv, v2PolyPropMyEqLkIt, LkExpr.eqv, LkExpr.eqWith]
 
 private theorem ppt_leadEqv_eq :
     v2IndSemLeadForallDomsEqv 2 v2PolyPropEqLkIt.type
@@ -1454,12 +1595,14 @@ inductive regimes** (with ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`, ZERO `TcLow
 3. **Full 6-stage `v2IndSem_ad_add_inductive_extract_polyProp`** on impredicative binary small-elim
    **`And : Prop → Prop → Prop`**!
 4. **Full 6-stage `v2IndSem_ad_add_inductive_extract_polyProp`** on polymorphic recursive
-   **`List.{u} : Type u → Type u`** AND polymorphic non-recursive
-   **`Option.{u} : Type u → Type u`**!
-5. **Polymorphic indexed K-like `Prop` `Eq.{u} : ∀ (α : Sort u), α → α → Prop`
-   (`v2PolyPropEqLkIt`):**
-   `v2IndSem_tyEquiv_poly`, `v2IndSem_dummyLvl_poly`, `v2IndSem_ctorParamAlign_of_eqv`,
-   `v2IndSem_s3TdOkProps`, AND `v2IndSem_stage3_checkOk_polyProp`! -/
+   **`List.{u} : Type u → Type u`**, polymorphic non-recursive
+   **`Option.{u} : Type u → Type u`**, AND indexed polymorphic K-like `Prop`
+   **`MyEq.{u} : ∀ (α : Sort u), α → α → Prop`** (`params = 2`, `indices = 1`, `isK = true`,
+   `hasLargeElim = true`)!
+5. **Literal canonical-hook polymorphic indexed K-like `Prop`
+   `Eq.{u} : ∀ (α : Sort u), α → α → Prop` (`v2PolyPropEqLkIt`):**
+   `v2IndSem_tyEquiv_poly`, `v2IndSem_ctorParamAlign_of_eqv`, AND
+   `v2IndSem_stage3_checkOk_polyProp`! -/
 theorem v2IndObsPolyProp_archFree_zero_hyp_witness :
     let Γpre := sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro
     let Γind := sfV2IndCanonΓ lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro
@@ -1515,11 +1658,13 @@ theorem v2IndObsPolyProp_archFree_zero_hyp_witness :
       extract6ZeroS1 (.inductDecl [uNm] 0 [v2PolyPropPUnitLkIt] false)) ∧
     -- 3. Full 6-stage extraction on `And : Prop → Prop → Prop`:
     extract6WithS1 (.inductDecl [] 2 [v2PolyPropAndLkIt] false) ∧
-    -- 4. Full 6-stage extraction on polymorphic `List.{u}` (rec) & `Option.{u}` (non-rec):
+    -- 4. Full 6-stage extraction on polymorphic `List.{u}` (rec), `Option.{u}` (non-rec), &
+    --    indexed polymorphic K-like `Prop` `MyEq.{u}` (`params = 2`, `indices = 1`):
     (extract6WithS1 (.inductDecl [uNm] 1 [v2IndSemListLkIt] false) ∧
-      extract6WithS1 (.inductDecl [uNm] 1 [v2PolyPropOptionLkIt] false)) ∧
-    -- 5. Polymorphic indexed K-like `Prop` `Eq.{u}`: `tyEquiv_poly`, `dummyLvl_poly`,
-    --    `ctorParamAlign`, `s3TdOkProps`, AND `stage3_checkOk_polyProp`:
+      extract6WithS1 (.inductDecl [uNm] 1 [v2PolyPropOptionLkIt] false) ∧
+      extract6WithS1 (.inductDecl [uNm] 2 [v2PolyPropMyEqLkIt] false)) ∧
+    -- 5. Literal canonical-hook `Eq.{u}`: `tyEquiv_poly`, `ctorParamAlign`, &
+    --    `stage3_checkOk_polyProp`:
     ((∀ {ls1 ls2 : List VLevel} {U' : Nat} {v' : Nat → Nat},
         ls1.length = 1 → ls2.length = 1 →
         (∀ l ∈ ls1, l.WF U') → (∀ l ∈ ls2, l.WF U') →
@@ -1625,8 +1770,8 @@ theorem v2IndObsPolyProp_archFree_zero_hyp_witness :
      fun hS3 hEntry hPre =>
       v2IndSem_ad_add_inductive_extract_polyProp ppt_wit_deps ppt_wit_api ppt_wit_l2Sub witV2Ro
         hL1Le hB128 lkSfRtLive_fns_wf hSemM1 hSemA1 hS0 hConst0 hTr0 hFresh0 hNoSt0
-        (fun lps' lkIt params indices resLvl ⟨_, hEq⟩ _ hTr _ => by
-          cases hEq
+        (fun lps' lkIt params indices resLvl hEq _ hTr _ => by
+          injection hEq with hlps _ htys; subst hlps; cases List.cons.inj htys |>.1
           obtain ⟨rfl, rfl, rfl⟩ := ppt_tr_sort_inv (uV := .succ .zero) rfl hTr
           refine ⟨rfl, by t_kernel_rfl, fun _ _ _ hMap => v2Obs_canonHooksOk_of_noShadow rfl rfl
             hMap (ppt_noSh _ (by t_kernel_rfl)), fun _ _ => rfl,
@@ -1641,8 +1786,8 @@ theorem v2IndObsPolyProp_archFree_zero_hyp_witness :
      fun hS3 hEntry hPre =>
       v2IndSem_ad_add_inductive_extract_polyProp ppt_wit_deps ppt_wit_api ppt_wit_l2Sub witV2Ro
         hL1Le hB128 lkSfRtLive_fns_wf hSemM1 hSemA1 hS0 hConst0 hTr0 hFresh0 hNoSt0
-        (fun lps' lkIt params indices resLvl ⟨_, hEq⟩ _ hTr _ => by
-          cases hEq
+        (fun lps' lkIt params indices resLvl hEq _ hTr _ => by
+          injection hEq with hlps _ htys; subst hlps; cases List.cons.inj htys |>.1
           obtain ⟨rfl, rfl, rfl⟩ := ppt_tr_sort_inv (uV := .zero) rfl hTr
           refine ⟨rfl, by t_kernel_rfl, fun vCtors isKB hasLEB hMap => ?_,
             (fun _ h => nomatch h), fun _ _ _ => by simp [VLevel.eval],
@@ -1658,8 +1803,8 @@ theorem v2IndObsPolyProp_archFree_zero_hyp_witness :
      fun hS3 hEntry hPre =>
       v2IndSem_ad_add_inductive_extract_polyProp ppt_wit_deps ppt_wit_api ppt_wit_l2Sub witV2Ro
         hL1Le hB128 lkSfRtLive_fns_wf hSemM1 hSemA1 hS0 hConst0 hTr0 hFresh0 hNoSt0
-        (fun lps' lkIt params indices resLvl ⟨_, hEq⟩ _ hTr _ => by
-          cases hEq
+        (fun lps' lkIt params indices resLvl hEq _ hTr _ => by
+          injection hEq with hlps _ htys; subst hlps; cases List.cons.inj htys |>.1
           obtain ⟨rfl, rfl, rfl⟩ := ppt_tr_sort_inv (uV := .zero) rfl hTr
           refine ⟨rfl, by t_kernel_rfl, fun _ _ _ hMap => v2Obs_canonHooksOk_of_noShadow rfl rfl
             hMap (ppt_noSh _ (by t_kernel_rfl)), fun _ _ => rfl,
@@ -1672,8 +1817,8 @@ theorem v2IndObsPolyProp_archFree_zero_hyp_witness :
      fun hS3 hEntry hPre =>
       v2IndSem_ad_add_inductive_extract_polyProp ppt_wit_deps ppt_wit_api ppt_wit_l2Sub witV2Ro
         hL1Le hB128 lkSfRtLive_fns_wf hSemM1 hSemA1 hS0 hConst0 hTr0 hFresh0 hNoSt0
-        (fun lps' lkIt params indices resLvl ⟨_, hEq⟩ _ hTr _ => by
-          cases hEq
+        (fun lps' lkIt params indices resLvl hEq _ hTr _ => by
+          injection hEq with hlps _ htys; subst hlps; cases List.cons.inj htys |>.1
           obtain ⟨rfl, rfl, rfl⟩ := ppt_tr_sort_inv (uV := .param 0)
             (by simp [lkLevelToVLevel, lkLookupParamIdx]) hTr
           refine ⟨rfl, by t_kernel_rfl, fun _ _ _ hMap => v2Obs_canonHooksOk_of_noShadow rfl rfl
@@ -1688,40 +1833,38 @@ theorem v2IndObsPolyProp_archFree_zero_hyp_witness :
     fun hS1 hS3 hEntry hPre =>
       v2IndSem_ad_add_inductive_extract_polyProp ppt_wit_deps ppt_wit_api ppt_wit_l2Sub witV2Ro
         hL1Le hB128 lkSfRtLive_fns_wf hSemM1 hSemA1 hS0 hConst0 hTr0 hFresh0 hNoSt0
-        (fun lps' lkIt params indices resLvl ⟨_, hEq⟩ _ hTr _ => by
-          cases hEq
-          obtain ⟨hLe2, rfl⟩ := ppt_tr_pi2_inv (uV := .zero) rfl hTr
+        (fun lps' lkIt params indices resLvl hEq _ hTr _ => by
+          injection hEq with hlps hnp htys; subst hlps
+          cases List.cons.inj htys |>.1
+          obtain ⟨_, rfl⟩ := ppt_tr_pi2_inv (uV := .zero) rfl hTr
           refine ⟨rfl, by t_kernel_rfl, fun _ _ _ hMap => v2Obs_canonHooksOk_of_noShadow rfl rfl
             hMap (ppt_noSh _ (by t_kernel_rfl)), fun c hc => ?_,
             fun _ _ _ => by simp [VLevel.eval], fun isKB hasLEB c hc us hus hok => ?_⟩
           · rcases List.mem_singleton.mp hc with rfl
-            match hpl : params.length with
-            | 0 => rfl | 1 => exact ppt_leadEqv_and.1
-            | 2 => exact ppt_leadEqv_and.2 | _ + 3 => omega
+            rw [← hnp]; exact ppt_leadEqv_and.2
           · rcases List.mem_singleton.mp hc with rfl
             have h0 := hSelfConst [] v2PolyPropAndLkIt params indices .zero (v2Obs_okInd1 [])
               isKB hasLEB us hus hok .nil
             exact ⟨fun _ hu => by cases hu; simp [VLevel.eval],
               fun _ hu => by cases hu; simp [VLevel.eval], trivial, trivial,
               ⟨⟨h0, trivial⟩, trivial⟩⟩) hS1 hS3 hEntry hPre,
-    -- 4. Polymorphic `List.{u}` (rec) & `Option.{u}` (non-rec)
+    -- 4. Polymorphic `List.{u}` (rec), `Option.{u}` (non-rec), & indexed `MyEq.{u}` (K-like Prop)
     ⟨fun hS1 hS3 hEntry hPre =>
       v2IndSem_ad_add_inductive_extract_polyProp ppt_wit_deps ppt_wit_api ppt_wit_l2Sub witV2Ro
         hL1Le hB128 lkSfRtLive_fns_wf hSemM1 hSemA1 hS0 hConst0 hTr0 hFresh0 hNoSt0
-        (fun lps' lkIt params indices resLvl ⟨_, hEq⟩ _ hTr _ => by
-          cases hEq
-          obtain ⟨hLe1, rfl⟩ := ppt_tr_pi1_inv (uV := .succ (.param 0))
+        (fun lps' lkIt params indices resLvl hEq _ hTr _ => by
+          injection hEq with hlps hnp htys; subst hlps
+          cases List.cons.inj htys |>.1
+          obtain ⟨_, rfl⟩ := ppt_tr_pi1_inv (uV := .succ (.param 0))
             (by simp [lkLevelToVLevel, lkLookupParamIdx]) hTr
           refine ⟨rfl, by t_kernel_rfl, fun _ _ _ hMap => v2Obs_canonHooksOk_of_noShadow rfl rfl
             hMap (ppt_noSh _ (by t_kernel_rfl)), fun c hc => ?_,
             fun us _ hok => by have hus : us = [1] := hok; subst hus; simp [VLevel.eval],
             fun isKB hasLEB c hc us hus hok => ?_⟩
           · simp only [v2IndSemListLkIt, List.mem_cons, List.not_mem_nil, or_false] at hc
-            rcases hc with rfl | rfl
-            · match hpl : params.length with
-              | 0 => rfl | 1 => exact ppt_leadEqv_list.1 | _ + 2 => omega
-            · match hpl : params.length with
-              | 0 => rfl | 1 => exact ppt_leadEqv_list.2 | _ + 2 => omega
+            rw [← hnp]; rcases hc with rfl | rfl
+            · exact ppt_leadEqv_list.1
+            · exact ppt_leadEqv_list.2
           · have h0 := hSelfConst [uNm] v2IndSemListLkIt params indices (.succ (.param 0))
               (v2Obs_okInd1 [uNm]) isKB hasLEB us hus hok (ppt_nodup_singleton _)
             have hSortB : ∀ u', lkLevelToVLevel [uNm] (.succ (.param uNm)) = some u' →
@@ -1735,20 +1878,19 @@ theorem v2IndObsPolyProp_archFree_zero_hyp_witness :
      fun hS1 hS3 hEntry hPre =>
       v2IndSem_ad_add_inductive_extract_polyProp ppt_wit_deps ppt_wit_api ppt_wit_l2Sub witV2Ro
         hL1Le hB128 lkSfRtLive_fns_wf hSemM1 hSemA1 hS0 hConst0 hTr0 hFresh0 hNoSt0
-        (fun lps' lkIt params indices resLvl ⟨_, hEq⟩ _ hTr _ => by
-          cases hEq
-          obtain ⟨hLe1, rfl⟩ := ppt_tr_pi1_inv (uV := .succ (.param 0))
+        (fun lps' lkIt params indices resLvl hEq _ hTr _ => by
+          injection hEq with hlps hnp htys; subst hlps
+          cases List.cons.inj htys |>.1
+          obtain ⟨_, rfl⟩ := ppt_tr_pi1_inv (uV := .succ (.param 0))
             (by simp [lkLevelToVLevel, lkLookupParamIdx]) hTr
           refine ⟨rfl, by t_kernel_rfl, fun _ _ _ hMap => v2Obs_canonHooksOk_of_noShadow rfl rfl
             hMap (ppt_noSh _ (by t_kernel_rfl)), fun c hc => ?_,
             fun us _ hok => by have hus : us = [1] := hok; subst hus; simp [VLevel.eval],
             fun isKB hasLEB c hc us hus hok => ?_⟩
           · simp only [v2PolyPropOptionLkIt, List.mem_cons, List.not_mem_nil, or_false] at hc
-            rcases hc with rfl | rfl
-            · match hpl : params.length with
-              | 0 => rfl | 1 => exact ppt_leadEqv_option.1 | _ + 2 => omega
-            · match hpl : params.length with
-              | 0 => rfl | 1 => exact ppt_leadEqv_option.2 | _ + 2 => omega
+            rw [← hnp]; rcases hc with rfl | rfl
+            · exact ppt_leadEqv_option.1
+            · exact ppt_leadEqv_option.2
           · have h0 := hSelfConst [uNm] v2PolyPropOptionLkIt params indices (.succ (.param 0))
               (v2Obs_okInd1 [uNm]) isKB hasLEB us hus hok (ppt_nodup_singleton _)
             have hSortB : ∀ u', lkLevelToVLevel [uNm] (.succ (.param uNm)) = some u' →
@@ -1758,7 +1900,27 @@ theorem v2IndObsPolyProp_archFree_zero_hyp_witness :
             simp only [v2PolyPropOptionLkIt, List.mem_cons, List.not_mem_nil, or_false] at hc
             rcases hc with rfl | rfl
             · exact ⟨hSortB, h0, trivial⟩
-            · exact ⟨hSortB, trivial, h0, trivial⟩) hS1 hS3 hEntry hPre⟩,
+            · exact ⟨hSortB, trivial, h0, trivial⟩) hS1 hS3 hEntry hPre,
+     fun hS1 hS3 hEntry hPre =>
+      v2IndSem_ad_add_inductive_extract_polyProp ppt_wit_deps ppt_wit_api ppt_wit_l2Sub witV2Ro
+        hL1Le hB128 lkSfRtLive_fns_wf hSemM1 hSemA1 hS0 hConst0 hTr0 hFresh0 hNoSt0
+        (fun lps' lkIt params indices resLvl hEq _ hTr _ => by
+          injection hEq with hlps hnp htys; subst hlps
+          cases List.cons.inj htys |>.1
+          obtain rfl := ppt_tr_pi3_inv (uV := .zero) rfl hTr
+          refine ⟨rfl, by t_kernel_rfl, fun _ _ _ hMap => v2Obs_canonHooksOk_of_noShadow rfl rfl
+            hMap (ppt_noSh _ (by t_kernel_rfl)), fun c hc => ?_,
+            fun _ _ _ => by simp [VLevel.eval], fun isKB hasLEB c hc us hus hok => ?_⟩
+          · rcases List.mem_singleton.mp hc with rfl
+            rw [← hnp]; exact ppt_leadEqv_myEq
+          · rcases List.mem_singleton.mp hc with rfl
+            have h0 := hSelfConst [uNm] v2PolyPropMyEqLkIt params indices .zero
+              (v2Obs_okInd1 [uNm]) isKB hasLEB us hus hok (ppt_nodup_singleton _)
+            have hSortB : ∀ u', lkLevelToVLevel [uNm] (.param uNm) = some u' →
+                u'.eval (fun i => us.getD i 0) + 2 ≤ 8 := fun u' hu' => by
+              have hus : us = [1] := hok; subst hus
+              simp [lkLevelToVLevel, lkLookupParamIdx, uNm] at hu'; subst hu'; simp [VLevel.eval]
+            exact ⟨hSortB, trivial, ⟨⟨⟨h0, trivial⟩, trivial⟩, trivial⟩⟩) hS1 hS3 hEntry hPre⟩,
     -- 5. Polymorphic indexed K-like `Prop` `Eq.{u}`
     ⟨fun hl1 hl2 hw1 hw2 heq hok =>
       v2IndSem_tyEquiv_poly hS0 hConst0 ppt_eq_stage1CheckOk (v2Obs_okInd1_pos [uNm])
@@ -1799,6 +1961,7 @@ end
 #assert_std3 v2PolyPropAndLkIt
 #assert_std3 v2PolyPropOptionLkIt
 #assert_std3 v2PolyPropPUnitLkIt
+#assert_std3 v2PolyPropMyEqLkIt
 #assert_std3 v2PolyPropEqLkIt
 #assert_std3 v2IndObsPolyProp_archFree_zero_hyp_witness
 
