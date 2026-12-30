@@ -221,8 +221,8 @@ private def emitTailCallE (args : Array IR.Arg) : EmitIRM Unit := do
   if ov then
     emitLnE #[.lit "{"]
     for i in [:ps.size] do if !paramEq ps[i]! as[i]! then
-      let tks := pushLits #[] (irTyToks ps[i]!.ty)
-      emitLnE (tks ++ #[.lit s!"_tmp_{i}", .lit "=", useArgTok as[i]!, .lit ";"])
+      emitLnE (pushLits #[] (irTyToks ps[i]!.ty) ++ #[.lit s!"_tmp_{i}", .lit "=",
+        useArgTok as[i]!, .lit ";"])
     for i in [:ps.size] do if !paramEq ps[i]! as[i]! then
       emitLnE #[.useV ps[i]!.x.idx, .lit "=", .lit s!"_tmp_{i}", .lit ";"]
     emitLnE #[.lit "}"]
@@ -256,8 +256,8 @@ private def emitVDeclE (v : IR.VarId) (ty : IR.IRType) (e : IR.Expr) : EmitIRM U
     emitLnE #[L "}"]
     for i in [:args.size] do emitLnE #[L "lean_ctor_set", L "(", uV, L ",", L (toString i), L ",",
       useArgTok args[i]!, L ")", L ";"]
-  | .proj i x => emitLnE #[lh, L "=", L "lean_ctor_get", L "(", .useV x.idx, L ",", L (toString i),
-      L ")", L ";"]
+  | .proj i x =>
+    emitLnE #[lh, L "=", L "lean_ctor_get", L "(", .useV x.idx, L ",", L (toString i), L ")", L ";"]
   | .uproj i x => emitLnE #[lh, L "=", L "lean_ctor_get_usize", L "(", .useV x.idx, L ",",
       L (toString i), L ")", L ";"]
   | .sproj n off x =>
@@ -293,8 +293,7 @@ private def emitVDeclE (v : IR.VarId) (ty : IR.IRType) (e : IR.Expr) : EmitIRM U
         L (toString args.size), L ",", L "_aargs", L ")", L ";", L "}"])
     else emitLnE (pushCommaArgs #[lh, L "=", L s!"lean_apply_{args.size}", L "(", .useV x.idx,
       L ","] args ++ #[L ")", L ";"])
-  | .fap fn args =>
-    match getExternAttrData? ctx.env fn |>.bind (getExternEntryFor · `c) with
+  | .fap fn args => match getExternAttrData? ctx.env fn |>.bind (getExternEntryFor · `c) with
     | some (.standard _ cfn) =>
       let some ps := ctx.getParams fn | failEmitE; return
       let mut fArgs : Array IR.Arg := #[]
@@ -329,28 +328,23 @@ private partial def emitBBE (cSz : HashMap Nat Nat) (b : IR.FnBody) : EmitIRM Un
   if !(← get).ok then return
   match b with
   | .jdecl j ps _ k =>
-    modify fun s =>
-      let vt := ps.foldl (init := s.varTy) fun m p => m.insert p.x.idx p.ty
-      { s with jpParams := s.jpParams.insert j.idx ps, varTy := vt }
-    emitBBE cSz k
+    modify fun s => let vt := ps.foldl (init := s.varTy) fun m p => m.insert p.x.idx p.ty
+      { s with jpParams := s.jpParams.insert j.idx ps, varTy := vt }; emitBBE cSz k
   | .vdecl v ty e k =>
     match e, k with
     | .fap fn args, .ret (.var v') =>
       if v == v' && fn == (← read).fnNm then emitTailCallE args; return
     | _, _ => pure ()
-    modify fun s => { s with varTy := s.varTy.insert v.idx ty }
-    emitVDeclE v ty e
-    let cSz' := match e with
+    modify fun s => { s with varTy := s.varTy.insert v.idx ty }; emitVDeclE v ty e
+    emitBBE (match e with
       | .ctor ci _ | .reuse _ ci _ _ =>
-        if ci.size > 0 || ci.usize > 0 || ci.ssize > 0 then cSz.insert v.idx ci.size else cSz
-      | _ => cSz
-    emitBBE cSz' k
+        if ci.size + ci.usize + ci.ssize > 0 then cSz.insert v.idx ci.size else cSz
+      | _ => cSz) k
   | .inc x n chk pers k =>
-    if !pers then
-      if n == 1 then emitLnE #[.lit (if chk then "lean_inc" else "lean_inc_ref"), .lit "(",
-        .useV x.idx, .lit ")", .lit ";"]
-      else emitLnE #[.lit (if chk then "lean_inc_n" else "lean_inc_ref_n"), .lit "(", .useV x.idx,
-        .lit ",", .lit (toString n), .lit ")", .lit ";"]
+    if !pers then emitLnE (if n == 1 then #[.lit (if chk then "lean_inc" else "lean_inc_ref"),
+        .lit "(", .useV x.idx, .lit ")", .lit ";"]
+      else #[.lit (if chk then "lean_inc_n" else "lean_inc_ref_n"), .lit "(", .useV x.idx,
+        .lit ",", .lit (toString n), .lit ")", .lit ";"])
     emitBBE cSz k
   | .dec x n chk pers k =>
     if !pers then
@@ -361,72 +355,53 @@ private partial def emitBBE (cSz : HashMap Nat Nat) (b : IR.FnBody) : EmitIRM Un
     emitBBE cSz k
   | .del x k =>
     emitLnE #[.lit "lean_del_object", .lit "(", .useV x.idx, .lit ")", .lit ";"]; emitBBE cSz k
-  | .setTag x cidx k =>
-    emitLnE #[.lit "lean_ctor_set_tag", .lit "(", .useV x.idx, .lit ",", .lit (toString cidx),
-      .lit ")", .lit ";"]; emitBBE cSz k
-  | .set x i y k =>
-    emitLnE #[.lit "lean_ctor_set", .lit "(", .useV x.idx, .lit ",", .lit (toString i), .lit ",",
-      useArgTok y, .lit ")", .lit ";"]; emitBBE cSz k
-  | .uset x i y k =>
-    emitLnE #[.lit "lean_ctor_set_usize", .lit "(", .useV x.idx, .lit ",", .lit (toString i),
-      .lit ",", .useV y.idx, .lit ")", .lit ";"]; emitBBE cSz k
+  | .setTag x cidx k => emitLnE #[.lit "lean_ctor_set_tag", .lit "(", .useV x.idx, .lit ",",
+      .lit (toString cidx), .lit ")", .lit ";"]; emitBBE cSz k
+  | .set x i y k => emitLnE #[.lit "lean_ctor_set", .lit "(", .useV x.idx, .lit ",",
+      .lit (toString i), .lit ",", useArgTok y, .lit ")", .lit ";"]; emitBBE cSz k
+  | .uset x i y k => emitLnE #[.lit "lean_ctor_set_usize", .lit "(", .useV x.idx, .lit ",",
+      .lit (toString i), .lit ",", .useV y.idx, .lit ")", .lit ";"]; emitBBE cSz k
   | .sset x i off y ty k =>
     let op := ssetOpOf ty; if op.isEmpty then failEmitE; return
-    let tks := pushLits #[.lit op, .lit "(", .useV x.idx, .lit ","] (offExprToks i off)
-    emitLnE (tks ++ #[.lit ",", .useV y.idx, .lit ")", .lit ";"]); emitBBE cSz k
+    emitLnE (pushLits #[.lit op, .lit "(", .useV x.idx, .lit ","] (offExprToks i off) ++
+      #[.lit ",", .useV y.idx, .lit ")", .lit ";"]); emitBBE cSz k
   | .case _ x _ alts =>
-    let xTy := (← get).varTy[x.idx]?.getD .object
-    let tagTks : Array ExpTok := if xTy.isObj then
-        #[.lit "lean_obj_tag", .lit "(", .useV x.idx, .lit ")"] else #[.useV x.idx]
+    let tagTks : Array ExpTok := if ((← get).varTy[x.idx]?.getD .object).isObj then
+      #[.lit "lean_obj_tag", .lit "(", .useV x.idx, .lit ")"] else #[.useV x.idx]
     let updSz (ci : IR.CtorInfo) :=
-      if ci.size > 0 || ci.usize > 0 || ci.ssize > 0 then cSz.insert x.idx ci.size else cSz
-    if h2 : alts.size = 2 then
-      match alts[0] with
+      if ci.size + ci.usize + ci.ssize > 0 then cSz.insert x.idx ci.size else cSz
+    if h2 : alts.size = 2 then match alts[0] with
       | .ctor ci0 b0 =>
         emitLnE (#[.lit "if", .lit "("] ++ tagTks ++ #[.lit "=", .lit "=", .lit (toString ci0.cidx),
-          .lit ")"])
-        emitCodeE (updSz ci0) b0; emitLnE #[.lit "else"]
+          .lit ")"]); emitCodeE (updSz ci0) b0; emitLnE #[.lit "else"]
         match alts[1] with
         | .ctor ci1 b1 => emitCodeE (updSz ci1) b1 | .default b1 => emitCodeE cSz b1
         return
       | _ => pure ()
-    emitLnE (#[.lit "switch", .lit "("] ++ tagTks ++ #[.lit ")"]); emitLnE #[.lit "{"]
+    emitLnE (#[.lit "switch", .lit "("] ++ tagTks ++ #[.lit ")", .lit "{"])
     let convLast := !(alts.any fun | .default _ => true | _ => false) && alts.size >= 2
-    for idx in [:alts.size] do
-      let isLastDef := convLast && idx + 1 == alts.size
-      match alts[idx]! with
-      | .ctor ci ab =>
-        if isLastDef then emitLnE #[.lit "default", .lit ":"]
-        else emitLnE #[.lit "case", .lit (toString ci.cidx), .lit ":"]
-        emitCodeE (updSz ci) ab
+    for idx in [:alts.size] do match alts[idx]! with
+      | .ctor ci ab => emitLnE (if convLast && idx + 1 == alts.size then #[.lit "default", .lit ":"]
+          else #[.lit "case", .lit (toString ci.cidx), .lit ":"]); emitCodeE (updSz ci) ab
       | .default ab => emitLnE #[.lit "default", .lit ":"]; emitCodeE cSz ab
     emitLnE #[.lit "}"]
   | .jmp j args =>
     let some ps := (← get).jpParams[j.idx]? | failEmitE; return
     if ps.size != args.size then failEmitE; return
-    for i in [:ps.size] do
-      emitLnE #[.bindV ps[i]!.x.idx ps[i]!.ty, .lit "=", useArgTok args[i]!, .lit ";"]
+    for i in [:ps.size] do emitLnE #[.bindV ps[i]!.x.idx ps[i]!.ty, .lit "=", useArgTok args[i]!,
+      .lit ";"]
     emitLnE #[.lit "goto", .jpLbl j.idx, .lit ";"]
   | .ret y => emitLnE #[.lit "return", useArgTok y, .lit ";"]
   | .unreachable => emitLnE #[.lit "lean_internal_panic_unreachable", .lit "(", .lit ")", .lit ";"]
 private partial def emitJpsE (cSz : HashMap Nat Nat) (b : IR.FnBody) : EmitIRM Unit := do
-  if !(← get).ok then return
-  match b with
-  | .jdecl j _ v k =>
-    emitLnE #[.jpLbl j.idx, .lit ":"]
-    emitCodeE cSz v
-    emitJpsE cSz k
+  if !(← get).ok then return else match b with
+  | .jdecl j _ v k => emitLnE #[.jpLbl j.idx, .lit ":"]; emitCodeE cSz v; emitJpsE cSz k
   | .vdecl v _ (.ctor ci _) k | .vdecl v _ (.reuse _ ci _ _) k =>
-    let cSz' := if ci.size > 0 || ci.usize > 0 || ci.ssize > 0 then cSz.insert v.idx ci.size
-      else cSz
-    emitJpsE cSz' k
+    emitJpsE (if ci.size + ci.usize + ci.ssize > 0 then cSz.insert v.idx ci.size else cSz) k
   | .vdecl _ _ _ k | .inc _ _ _ _ k | .dec _ _ _ _ k | .del _ k | .set _ _ _ k | .uset _ _ _ k
   | .sset _ _ _ _ _ k | .setTag _ _ k => emitJpsE cSz k | _ => pure ()
 private partial def emitCodeE (cSz : HashMap Nat Nat) (b : IR.FnBody) : EmitIRM Unit := do
-  emitLnE #[.lit "{"]
-  emitBBE cSz b
-  emitJpsE cSz b
-  emitLnE #[.lit "}"]
+  emitLnE #[.lit "{"]; emitBBE cSz b; emitJpsE cSz b; emitLnE #[.lit "}"]
 end
 def parsePureDeclLineE (ts : Array String) : Option (Array (String × String)) := Id.run do
   if ts.isEmpty || ts.back! != ";" then return none
@@ -1651,25 +1626,31 @@ partial def computeCtorLayoutTyE (ce : Kernel.Environment) (cn : Name) :
     Option (Nat × Nat × Nat × Array (UInt8 × Nat × IR.IRType)) := Id.run do
   let some (.ctorInfo cv) := ce.find? cn | return none
   let rec unwrapParam (d : Nat) (e : Expr) : Expr := if d == 0 then e else
-    let (e0, fn) := (e.consumeMData, e.consumeMData.getAppFn.consumeMData)
-    if (fn.isConstOf ``optParam || fn.isConstOf ``autoParam) && e0.getAppNumArgs >= 2 ||
-       (fn.isConstOf ``outParam || fn.isConstOf ``semiOutParam) && e0.getAppNumArgs >= 1 then
-      unwrapParam (d - 1) e0.getAppArgs[0]! else e0
+    match e.consumeMData.headBeta with
+    | .letE _ _ v b _ => unwrapParam (d - 1) (b.instantiate1 v)
+    | e0 => let fn := e0.getAppFn.consumeMData
+      if (fn.isConstOf ``optParam || fn.isConstOf ``autoParam) && e0.getAppNumArgs >= 2 ||
+         (fn.isConstOf ``outParam || fn.isConstOf ``semiOutParam) && e0.getAppNumArgs >= 1 then
+        unwrapParam (d - 1) e0.getAppArgs[0]! else e0
   let rec isPropTy (d : Nat) (e : Expr) : Bool :=
     if d == 0 then false else match unwrapParam 4 e with
     | .sort l => l.isZero | .forallE _ _ b _ => isPropTy (d - 1) b
     | e1 => (e1.getAppFn.consumeMData.constName?.bind ce.find?).any fun ci =>
       isPropTy (d - 1) ci.type
+  let rec dropP : Nat → Expr → Option Expr
+    | k' + 1, .forallE _ _ b _ => dropP k' b | 0, x => some x | _, _ => none
+  let rec peel : Nat → Expr → Array Expr → Array Expr
+    | k' + 1, .forallE _ dom b _, acc => peel k' b (acc.push dom) | _, _, acc => acc
   let rec clsTy (d : Nat) (ty : Expr) : UInt8 × IR.IRType := if d == 0 then (0, .object) else
     match unwrapParam 4 ty with
     | .sort _ => (3, .erased)
     | .forallE _ _ b _ => if isPropTy 8 b then (3, .erased) else (0, .object)
-    | e => if isPropTy 8 e then (3, .erased) else match e.getAppFn.consumeMData.constName? with
-      | some ``UInt8 | some ``Bool => (2, .uint8) | some ``UInt16 => (2, .uint16)
-      | some ``UInt32 | some ``Char => (2, .uint32) | some ``Float32 => (2, .float32)
-      | some ``UInt64 => (2, .uint64) | some ``Float => (2, .float)
-      | some ``USize => (1, .usize) | some ``IO.RealWorld => (3, .erased)
-      | some nm => match ce.find? nm with
+    | e => if isPropTy 8 e then (3, .erased) else match e.getAppFn.consumeMData with
+      | .const ``UInt8 _ | .const ``Bool _ => (2, .uint8) | .const ``UInt16 _ => (2, .uint16)
+      | .const ``UInt32 _ | .const ``Char _ => (2, .uint32) | .const ``Float32 _ => (2, .float32)
+      | .const ``UInt64 _ => (2, .uint64) | .const ``Float _ => (2, .float)
+      | .const ``USize _ => (1, .usize) | .const ``IO.RealWorld _ => (3, .erased)
+      | .const nm ls => match ce.find? nm with
         | some (.inductInfo iv) =>
           if isPropTy 8 iv.type then (3, .erased)
           else if iv.numParams == 0 && iv.numIndices == 0 && iv.numCtors > 1 && iv.ctors.all (fun c
@@ -1679,19 +1660,21 @@ partial def computeCtorLayoutTyE (ce : Kernel.Environment) (cn : Name) :
           else if iv.numCtors == 1 && !iv.isRec && iv.numIndices == 0 then
             match iv.ctors[0]?.bind ce.find? with
             | some (.ctorInfo c1) =>
-              let rec peel : Nat → Expr → Array Expr → Array Expr
-                | k' + 1, .forallE _ dom b _, acc => peel k' b (acc.push dom) | _, _, acc => acc
-              let allDs := peel (c1.numParams + c1.numFields) c1.type #[]
-              let rel := (allDs.extract c1.numParams allDs.size).filter fun ft =>
-                (clsTy (d - 1) ft).1 != 3
-              if rel.size == 1 then clsTy (d - 1) rel[0]! else (0, .object)
+              let as := e.getAppArgs
+              match dropP c1.numParams (c1.type.instantiateLevelParams c1.levelParams ls) with
+              | some t =>
+                let t' := if as.size >= c1.numParams then
+                    t.instantiateRev (as.extract 0 c1.numParams) else t
+                let rel := (peel c1.numFields t' #[]).filter fun ft => (clsTy (d - 1) ft).1 != 3
+                if rel.size == 1 then clsTy (d - 1) rel[0]! else (0, .object)
+              | none => (0, .object)
             | _ => (0, .object)
           else (0, .object)
-        | some (.defnInfo dv) =>
-          if dv.safety == .safe && e.getAppNumArgs == 0 then clsTy (d - 1) dv.value
+        | some (.defnInfo dv) => if dv.safety == .safe then
+            clsTy (d - 1) ((dv.value.instantiateLevelParams dv.levelParams ls).beta e.getAppArgs)
           else (0, .object)
         | _ => (0, .object)
-      | none => (0, .object)
+      | _ => (0, .object)
   let mut cur := cv.type
   for _ in [:cv.numParams] do match cur with | .forallE _ _ b _ => cur := b | _ => return none
   let mut (raw, nextObj, h8, h4, h2, h1) :=
@@ -2282,9 +2265,7 @@ partial def verifyCtorIrE (ce : Kernel.Environment) (c : Name) (isBoxed : Bool) 
     (unbD? : Option IR.Decl := none) : Bool :=
   match ce.find? c, computeCtorLayoutTyE ce c, d with
   | some (.ctorInfo cv), some (nO, nU, ss, flds), .fdecl nm ps rty bd _ =>
-    if (ps.foldl (init := ({} : HashSet Nat)) fun s p => s.insert p.x.idx).size != ps.size then
-      false
-    else
+    (ps.foldl (init := ({} : HashSet Nat)) fun s p => s.insert p.x.idx).size == ps.size &&
     let (relIdxs, numSc) := ((Array.range flds.size).filter (flds[·]!.1 != 3),
       (flds.filter (·.1 == 2)).size)
     let isTriv := relIdxs.size == 1 && (ce.find? cv.induct).any fun
@@ -2307,13 +2288,15 @@ partial def verifyCtorIrE (ce : Kernel.Environment) (c : Name) (isBoxed : Bool) 
         | _ => false
       (isFullP || ps.size == relIdxs.size) && !ps.any (fun p => p.ty.isScalar || p.borrow) &&
       !rty.isScalar &&
-      let (decOkPs, unbOkPs) : HashSet Nat × HashMap Nat IR.IRType :=
-        (Array.range ps.size).foldl (init := ({}, {})) fun (ds, um) i =>
+      let (decOkPs, heapBoxPs, unbOkPs) : HashSet Nat × HashSet Nat × HashMap Nat IR.IRType :=
+        (Array.range ps.size).foldl (init := ({}, {}, {})) fun (ds, hs, um) i =>
           let fl := if isFullP then
               if i < cv.numParams then (3, 0, .erased) else flds[i - cv.numParams]!
             else flds[relIdxs[i]!]!
           let px := ps[i]!.x.idx
           (if fl.1 != 0 || trivObjBor then ds.insert px else ds,
+           if fl.1 == 1 || (fl.1 == 2 && (fl.2.2 == .uint64 || fl.2.2 == .float)) then hs.insert px
+             else hs,
            if fl.1 == 1 then um.insert px .usize else if fl.1 == 2 then um.insert px fl.2.2 else um)
       let rec okB (unb : HashMap Nat (Nat × IR.IRType)) (res? : Option (Nat × Bool))
           (decs incs : HashSet Nat) : IR.FnBody → Bool
@@ -2334,11 +2317,12 @@ partial def verifyCtorIrE (ce : Kernel.Environment) (c : Name) (isBoxed : Bool) 
           okB unb (some (x.idx, expRet?.isSome)) decs incs k
         | .vdecl x ty (.box bt v) k => res? == some (v.idx, true) && expRet? == some bt &&
           !ty.isScalar && okB unb (some (x.idx, false)) decs incs k
-        | .inc v n _ _ k => n == 1 && res?.isNone && !incs.contains v.idx && ps.any (·.x == v) &&
+        | .inc v n chk pers k => n == 1 && !pers && (chk || heapBoxPs.contains v.idx) &&
+          res?.isNone && !incs.contains v.idx && ps.any (·.x == v) &&
           okB unb res? decs (incs.insert v.idx) k
-        | .dec v n _ _ k => n == 1 && res?.isSome && !decs.contains v.idx &&
-          res?.map (·.1) != some v.idx && decOkPs.contains v.idx &&
-          okB unb res? (decs.insert v.idx) incs k
+        | .dec v n chk pers k => n == 1 && !pers && (chk || heapBoxPs.contains v.idx) &&
+          res?.isSome && !decs.contains v.idx && res?.map (·.1) != some v.idx &&
+          decOkPs.contains v.idx && okB unb res? (decs.insert v.idx) incs k
         | .ret (.var v) => res? == some (v.idx, false) | _ => false
       okB {} none {} {} bd
     else if nO == 0 && nU == 0 && ss == 0 then
@@ -2346,8 +2330,8 @@ partial def verifyCtorIrE (ce : Kernel.Environment) (c : Name) (isBoxed : Bool) 
       match enumTy?, bd with
       | some et, .vdecl x ty (.lit (.num n)) (.ret (.var v)) =>
         rty == et && ty == et && n == cv.cidx && v == x
-      | none, .vdecl x ty (.ctor ci as) (.ret (.var v)) => !rty.isScalar && !ty.isScalar &&
-        as.isEmpty && ci.cidx == cv.cidx && ci.size == 0 && ci.usize == 0 && ci.ssize == 0 && v == x
+      | none, .vdecl x ty (.ctor ci #[]) (.ret (.var v)) => !rty.isScalar && !ty.isScalar &&
+        ci.cidx == cv.cidx && ci.size == 0 && ci.usize == 0 && ci.ssize == 0 && v == x
       | _, _ => false
     else
       let fldVar? : Option (Array (Option (IR.VarId × IR.IRType))) :=
@@ -2357,8 +2341,7 @@ partial def verifyCtorIrE (ce : Kernel.Environment) (c : Name) (isBoxed : Bool) 
             let mut (a, k) := (Array.replicate flds.size none, 0)
             for i in [:flds.size] do if flds[i]!.1 != 3 then
               let p := ps[k]!; a := a.set! i (some (p.x, p.ty)); k := k + 1
-            return a)
-        else none
+            return a) else none
       let borPs : HashSet Nat := ps.foldl (init := {}) fun s p =>
         if p.borrow && !p.ty.isScalar && !p.ty.isErased then s.insert p.x.idx else s
       !ps.any (fun p => p.borrow && (p.ty.isScalar || p.ty.isErased)) && fldVar?.any fun fvs =>
@@ -2379,8 +2362,8 @@ partial def verifyCtorIrE (ce : Kernel.Environment) (c : Name) (isBoxed : Bool) 
             && scalarWidthE ty > 0 && bOff + scalarWidthE ty <= ss && ((Array.range flds.size).any
             fun i => flds[i]! == (2, bOff, ty) && fvs[i]! == some (v, ty)) &&
             okC cv? sU (sS.insert bOff) incs k
-          | .inc v n _ _ k => n == 1 && borPs.contains v.idx && !incs.contains v.idx &&
-            okC cv? sU sS (incs.insert v.idx) k
+          | .inc v n chk pers k => n == 1 && chk && !pers && borPs.contains v.idx &&
+            !incs.contains v.idx && okC cv? sU sS (incs.insert v.idx) k
           | .ret (.var rv) => incs.size == borPs.size && (if isTriv then
               cv?.isNone && fvs[relIdxs[0]!]!.map (·.1) == some rv &&
               (let fl := flds[relIdxs[0]!]!; if fl.1 == 0 then !rty.isScalar else rty == fl.2.2)
@@ -2388,8 +2371,8 @@ partial def verifyCtorIrE (ce : Kernel.Environment) (c : Name) (isBoxed : Bool) 
           | _ => false
         okC none {} {} {} bd
   | _, _, _ => false
-def chkIndExtForE (env : Environment) (sr : HashSet Name)
-    (getModIR : Nat → Array IR.Decl) : IO (Option Name) := do
+def chkIndExtForE (env : Environment) (sr : HashSet Name) (getModIR : Nat → Array IR.Decl) :
+    IO (Option Name) := do
   let (e0, cP, ms) := (env.setExporting false, env.checked.get, env.header.moduleNames)
   let mut found := 0
   for x in (← persistentEnvExtensionsRef.get) do
@@ -2413,7 +2396,8 @@ def chkIndExtForE (env : Environment) (sr : HashSet Name)
               monoChk := monoChk.push (ms[i]!, k, ty)
             | none => return some ms[i]!
       for (k, ty) in (Compiler.LCNF.monoTypeExt.getState env).toList do match e0.find? k with
-        | some (.inductInfo _) | some (.ctorInfo _) => pure ()
+        | some (.inductInfo _) | some (.ctorInfo _) =>
+          if (env.getModuleIdxFor? k).isSome then return some env.header.mainModule
         | some _ => monoChk := monoChk.push (env.header.mainModule, k, ty)
         | none => return some env.header.mainModule
       if !monoChk.isEmpty then
@@ -2427,12 +2411,11 @@ def chkIndExtForE (env : Environment) (sr : HashSet Name)
             ⟨s.importedEntries, ← y.addImportedFn s.importedEntries ⟨acc, {}⟩⟩
         let ctx : Core.Context := { fileName := "<mono>", fileMap := default, maxHeartbeats := 0 }
         let bad? ← try (·.1) <$> (Core.CoreM.toIO (ctx := ctx) (s := { env := eH })) do
-            for (m, k, ty) in monoChk do
-              let some ci := eH.find? k | return some m
-              if (← Compiler.LCNF.toMonoType (← Meta.MetaM.run' (Compiler.LCNF.toLCNFType
-                  ci.type))) != ty then return some m
-            return none
-          catch _ => pure (some monoChk[0]!.1)
+          for (m, k, ty) in monoChk do
+            let some ci := eH.find? k | return some m
+            if (← Compiler.LCNF.toMonoType (← Meta.MetaM.run' (Compiler.LCNF.toLCNFType ci.type)))
+                != ty then return some m
+          return none catch _ => pure (some monoChk[0]!.1)
         if bad?.isSome then return bad?
     else
       let some rep := x.toEnvExtension.replay? | return some nm
@@ -2443,14 +2426,20 @@ def chkIndExtForE (env : Environment) (sr : HashSet Name)
           let kept := (rep initSt { initSt with state := es.foldl x.addEntryFn initSt.state }
             cns initSt).state
           if (x.exportEntriesFn e0 kept).private.size != es.size then return some ms[i]!
-  for i in [:ms.size] do if !sr.contains ms[i]! then
-    for d in getModIR i do
-      let c := match d.name with
-        | .str (.str p "_redArg") "_boxed" | .str p "_redArg" | .str p "_boxed" => p | u => u
-      if cP.find? c matches some (.ctorInfo _) then
-        let (isB, uD?) := match d.name with
-          | .str p "_boxed" => (true, IR.findEnvDecl env p) | _ => (false, none)
-        if !verifyCtorIrE cP c isB d uD? then return some ms[i]!
+      let locEs := (x.exportEntriesFn e0 (x.toEnvExtension.getState (asyncMode := .sync)
+        env).state).private
+      if !locEs.isEmpty then
+        let kept := (rep initSt { initSt with state := locEs.foldl x.addEntryFn initSt.state }
+          (e0.constants.map₂.toList.map (·.1)) initSt).state
+        if (x.exportEntriesFn e0 kept).private.size != locEs.size then
+          return some env.header.mainModule
+  for i in [:ms.size] do if !sr.contains ms[i]! then for d in getModIR i do
+    let c := match d.name with
+      | .str (.str p "_redArg") "_boxed" | .str p "_redArg" | .str p "_boxed" => p | u => u
+    if cP.find? c matches some (.ctorInfo _) then
+      let (isB, uD?) := match d.name with
+        | .str p "_boxed" => (true, IR.findEnvDecl env p) | _ => (false, none)
+      if !verifyCtorIrE cP c isB d uD? then return some ms[i]!
   return if found != indExtNamesE.size then some `indExtMissing else none
 def filterMetaCompExtsE {σ : Type} [Inhabited σ]
     (ncExt : PersistentEnvExtension (Name × NoConfusionInfo) (Name × NoConfusionInfo) σ)

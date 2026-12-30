@@ -92,8 +92,7 @@ private partial def isPureTrivialFn (dC : ModCData) (fuel : Nat) (allowHelpers :
     | #[v, "=", "l_Array_mkArray0___redArg", "(", ")", ";"] =>
       if !v.startsWith "v_" then return none else vals := vals.insert v; arrs := arrs.insert v 1
     | #[v, "=", op, "(", a, ")", ";"] =>
-      if !v.startsWith "v_" then return none
-      closes := closes.erase a; ctors := ctors.erase a
+      if !v.startsWith "v_" then return none else closes := closes.erase a; ctors := ctors.erase a
       if isPureOp1 op && isPureArg vals a then
         vals := vals.insert v; arrs := useArr arrs a
         if op == "l_Array_mkArray1___redArg" then arrs := arrs.insert v 1
@@ -127,7 +126,7 @@ private partial def isPureTrivialFn (dC : ModCData) (fuel : Nat) (allowHelpers :
         nf, ")", ";"] =>
       let (some _, some nfN) := (ar.toNat?, nf.toNat?) | return none
       if !v.startsWith "v_" || !isCIdent fn then return none
-      vals := vals.insert v; closes := closes.insert v nfN
+      else vals := vals.insert v; closes := closes.insert v nfN
     | #["lean_closure_set", "(", rv, ",", idx, ",", fv, ")", ";"] =>
       let (some nfN, some iN) := (closes[rv]?, idx.toNat?) | return none
       if iN >= nfN || !vals.contains fv || rv == fv then return none
@@ -177,8 +176,7 @@ private partial def isPureTrivialFn (dC : ModCData) (fuel : Nat) (allowHelpers :
 private def isMetaIoRef (env : Environment) (nm : Name) : Bool × Bool :=
   if !Lean.isMarkedMeta env nm then (false, false) else match env.find? nm with
   | some ci => let isR := ci.type.isAppOf ``IO.Ref || ci.type.isAppOf ``ST.Ref
-    (isR, isR && ci.type.getAppArgs.back?.any (·.isAppOf ``Array))
-  | none => (false, false)
+    (isR, isR && ci.type.getAppArgs.back?.any (·.isAppOf ``Array)) | none => (false, false)
 private def collectStaticFuns (dC : ModCData) (rootSym : String) : Array String := Id.run do
   let mut (stk, seen, out) : Array String × Std.HashSet String × Array String :=
     (#[rootSym], {}, #[])
@@ -198,8 +196,7 @@ private partial def collectInitFnCbsGo (dC : ModCData) (isMetaRef : String → B
   let (active', pushAll) := (active.insert fnSym, fun (a xs : Array String) =>
     xs.foldl (fun acc x => if acc.contains x then acc else acc.push x) a)
   let mut (out, hasR, hitCyc) : Array String × Bool × Bool := (#[], false, false)
-  for ln0 in bd.splitOn "\n" do
-    match stripConstCast dC {} (tokC ln0.trimAscii.toString) with
+  for ln0 in bd.splitOn "\n" do match stripConstCast dC {} (tokC ln0.trimAscii.toString) with
     | #[_, "=", lit, ";"] =>
       if dC.ptrMap.contains lit then out := pushAll out (collectStaticFuns dC lit)
       else if isMetaRef lit then hasR := true
@@ -344,7 +341,7 @@ private def isExplicitSafeLeanDeclA (mj uOwn : Name) : Bool :=
   else if mj == `Lean.ReducibilityAttrs then
     #[`Lean.getReducibilityStatusCore, `Lean.instBEqReducibilityStatus.beq].contains uOwn
   else if mj == `Lean.Structure then uOwn == `Lean.getStructureInfo?
-  else if mj == `Lean.ProjFns then uOwn == `Lean.Environment.isProjectionFn else false
+  else mj == `Lean.ProjFns && uOwn == `Lean.Environment.isProjectionFn
 private def isSafeLeanZeroArgA (uOwn : Name) : Bool := let s := uOwn.toString
   s.startsWith "Lean." && #["Options.empty", "instInhabitedExpr", "unknownIdentifierMessageTag",
     "NameSet.empty", "NameMap.empty", "Level.zero", "MessageData.nil", "Syntax.missing",
@@ -361,11 +358,10 @@ private def isSafeAttrStdDeclA (env : Environment) (mj : Name) (d : IR.Decl) : B
   let own0 := if (env.find? nm).isSome then nm else irOwnerOfC env base
   let own := if own0 == Name.anonymous then stripAuxSuffixA base else own0
   let (uNm, uOwn) := (Lean.privateToUserName nm, Lean.privateToUserName own)
-  let badRoot (n : Name) :=
-    #[`IO, `BaseIO, `EIO, `ST, `Task, `System, `Lake, `ShareCommon].contains n.getRoot
-  if badRoot nm || badRoot own || badRoot uNm || badRoot uOwn then false
-  else if mj.getRoot == `Lean && d.params.isEmpty && !isSafeLeanZeroArgA uOwn then false
-  else
+  let badRoot (n : Name) := #[`IO, `BaseIO, `EIO, `ST, `Task, `System, `Lake,
+    `ShareCommon].contains n.getRoot
+  if badRoot nm || badRoot own || badRoot uNm || badRoot uOwn ||
+      (mj.getRoot == `Lean && d.params.isEmpty && !isSafeLeanZeroArgA uOwn) then false else
     let hasBadSub (s : String) := #["dbgTrace", "dbgSleep", "dbgStackTrace", "profileit",
       "loadDynlib", "loadPlugin", "writeModule", "readModule", "importModules", "runFrontend",
       "addDecl", "addAndCompile", "compileDecl", "evalConst", "evalExpr", "evalDecl",
@@ -475,8 +471,7 @@ private partial def fnRetExtKindA (dC : ModCData) (fnSym : String) (fuel : Nat) 
       Std.HashMap String (Std.HashSet String) × Option UInt8 := ({}, {}, {}, none)
   let grpOf (al : Std.HashMap String (Std.HashSet String)) (x : String) : Std.HashSet String :=
     (al[x]?.getD {}).insert x
-  for ts in tokLs do
-    match ts with
+  for ts in tokLs do match ts with
     | #[v, "=", src, ";"] =>
       if v.startsWith "v_" && src.startsWith "v_" && !bad.contains v && !bad.contains src then
         let g := (grpOf alias v).fold (·.insert ·) (grpOf alias src)
@@ -695,12 +690,12 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
     (stdIrSyms : Std.HashSet String × Std.HashMap String UInt64)
     (visM : IO.Ref (Std.HashMap Name (Std.HashSet Name)))
     (cycRef : IO.Ref (Std.HashSet (String × Array (Nat × UInt8)))) (dC : ModCData) (fuel : Nat)
-    (fnSym : String) (vis : Std.HashMap (String × Array (Nat × UInt8)) (UInt8 × Bool))
-    (goodParams : Array (Nat × UInt8) := #[]) : IO (Option UInt8) := do
+    (fnSym : String) (vis : Std.HashMap (String × Array (Nat × UInt8)) (UInt8 × UInt64 × Bool))
+    (goodParams : Array (Nat × UInt8) := #[]) : IO (Option (UInt8 × UInt64)) := do
   let visKey := (fnSym, goodParams)
-  let curA : UInt8 ← match vis[visKey]? with
-    | some (a, true) => cycRef.modify (·.insert visKey); return some a
-    | some (a, false) => pure a | none => pure 0
+  let (curA, curOM) : UInt8 × UInt64 ← match vis[visKey]? with
+    | some (a, om, true) => cycRef.modify (·.insert visKey); return some (a, om)
+    | some (a, om, false) => pure (a, om) | none => pure (0, 0)
   if fuel == 0 then return none
   if !(← recMetaVisA env symToMod visM fnSym) then return none
   let loadVer (calMod : Name) : IO (Option ModCData) :=
@@ -713,7 +708,7 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
         match calDC.fnMap[fnSym]? with | some b => pure (calDC, b) | none => return none
       | none => return none
   let some fnPs := parseFnParams bd | return none
-  let vis := vis.insert visKey (curA, true)
+  let vis := vis.insert visKey (curA, curOM, true)
   let isStdEnvGet (fn : String) : Bool := fn.startsWith "l_Lean_getEnv" ||
     (fn.splitOn "_getEnv").length > 1 || fn == "l_get" || fn.startsWith "l_get___" ||
     #["l_Lean_Core_instMonadEnv", "l_ST_Prim_Ref_get", "l_ST_Prim_Ref_take", "l_ST_Prim_Ref_swap",
@@ -726,10 +721,11 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
     else if op == "l_modify" || op.startsWith "l_modify___" ||
         #["l_ST_Prim_Ref_modify", "l_IO_Ref_modify", "l_StateRefT_x27_modify",
           "l_StateT_modify", "l_MonadState"].any (op.startsWith ·) then some 4 else none
-  let chkFn (tDC : ModCData) (fn : String) (gPs : Array (Nat × UInt8) := #[]) : IO (Option UInt8) :=
+  let chkFn (tDC : ModCData) (fn : String) (gPs : Array (Nat × UInt8) := #[]) :
+      IO (Option (UInt8 × UInt64)) :=
     if tDC.fnMap.contains fn || (lookupSymMod symToMod fn).isSome then
       isAttrCbFnC env getModIR getModInits symToMod stdIrSyms visM cycRef tDC (fuel - 1) fn vis gPs
-    else pure (if stdIrSyms.1.contains fn then some (if isStdEnvGet fn then 6 else 0) else none)
+    else pure (if stdIrSyms.1.contains fn then some (if isStdEnvGet fn then 6 else 0, 0) else none)
   let allLines := ((bd.splitOn "\n").drop 1).map fun l =>
     stripConstCast dC' {} (tokC l.trimAscii.toString)
   let mut (badAssign, goodExt, assignCnt) :
@@ -740,16 +736,15 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
   let mut (stTakeVars, envVars, wrapEnvVars, mkRefs, ctxRefVars, knownClos) :
       Std.HashSet String × Std.HashSet String × Std.HashSet String × Std.HashSet String ×
       Std.HashSet String × Std.HashSet String := ({}, {}, {}, {}, {}, {})
-  let mut (wrapIdx, callSrcs, setTargets, applySites, closNf, localClos) :
+  let mut (wrapIdx, callSrcs, setTargets, applySites, closNf, localClos, stTakeSrc) :
       Std.HashMap String (Std.HashSet Nat) × Array (String × String × Array (Array String)) ×
       Array String × Array (String × Array (Array String)) × Std.HashMap String (Nat × Nat) ×
-      Std.HashMap String String := ({}, #[], #[], #[], {}, {})
+      Std.HashMap String String × Std.HashMap String String := ({}, #[], #[], #[], {}, {}, {})
   let seeded := seedEnvParamsA env symToMod fnSym fnPs.size
   for idx in [:fnPs.size] do
     let p := fnPs[idx]!; assignCnt := assignCnt.insert p 1; badAssign := badAssign.insert p
     match goodParams.find? (·.1 == idx) <|> seeded.find? (·.1 == idx) with
-    | some (_, 4) => stTakeVars := stTakeVars.insert p
-    | some (_, 5) => envVars := envVars.insert p
+    | some (_, 4) => stTakeVars := stTakeVars.insert p | some (_, 5) => envVars := envVars.insert p
     | some (_, 6) => wrapEnvVars := wrapEnvVars.insert p
     | some (_, 7) => ctxRefVars := ctxRefVars.insert p
     | some (_, 8) => knownClos := knownClos.insert p
@@ -775,7 +770,8 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
     | #[v, "=", "lean_st_ref_take", "(", r, ")", ";"]
     | #[v, "=", "lean_st_ref_get", "(", r, ")", ";"]
     | #[v, "=", "lean_st_ref_swap", "(", r, ",", _, ")", ";"] =>
-      stTakeVars := stTakeVars.insert v; ctxRefVars := ctxRefVars.insert r
+      stTakeVars := stTakeVars.insert v; stTakeSrc := stTakeSrc.insert v r
+      ctxRefVars := ctxRefVars.insert r
     | #[_, "=", "lean_st_ref_set", "(", r, ",", _, ")", ";"]
     | #[_, "=", "lean_st_ref_put", "(", r, ",", _, ")", ";"] => ctxRefVars := ctxRefVars.insert r
     | #[clV, "=", "lean_alloc_closure", "(", "(", "void", "*", ")", "(", _, ")", ",", arS, ",",
@@ -837,16 +833,19 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
       "l_Lean_instantiateMVarsCore", "l___private_Lean_Environment_0__Lean_EnvExtension_getState"
       ].any (op.startsWith ·) || (op.startsWith "l_Lean_" && (op.splitOn "_getState").length > 1)
   let isUserFn (op : String) : Bool := dC'.fnMap.contains op || (lookupSymMod symToMod op).isSome
-  let mut (retCalls, doneOnce) : Std.HashMap String UInt8 × Bool := ({}, false)
-  for _ in [:4] do
+  let mut (retCalls, stdHoTaint, doneOnce) :
+      Std.HashMap String UInt8 × Std.HashMap String UInt8 × Bool := ({}, {}, false)
+  for _ in [:6] do
     for _ in [:8] do
       for (v, rk) in retCalls do
         if rk == 5 then envVars := envVars.insert v
         else if rk >= 4 && rk != 7 && rk != 8 then wrapEnvVars := wrapEnvVars.insert v
       for (v, w) in copySrcs do
         if stTakeVars.contains w then stTakeVars := stTakeVars.insert v
+        if let some sr := stTakeSrc[w]? then stTakeSrc := stTakeSrc.insert v sr
         if envVars.contains w then envVars := envVars.insert v
         if wrapEnvVars.contains w then wrapEnvVars := wrapEnvVars.insert v
+        if mkRefs.contains w then mkRefs := mkRefs.insert v
         if ctxRefVars.contains w then ctxRefVars := ctxRefVars.insert v
         if knownClos.contains w then knownClos := knownClos.insert v
         if let some lc := localClos[w]? then localClos := localClos.insert v lc
@@ -856,6 +855,7 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
           if let some kd := goodExt[w]? then goodExt := goodExt.insert v kd
       for (v, w, fIdx) in projSrcs do
         if fIdx == 0 && stTakeVars.contains w then envVars := envVars.insert v
+        if wrapEnvVars.contains v && ctxRefVars.contains v then wrapEnvVars := wrapEnvVars.insert w
         if wrapEnvVars.contains w || (wrapIdx[w]?.getD {}).contains fIdx then
           envVars := envVars.insert v; wrapEnvVars := wrapEnvVars.insert v
         if !badAssign.contains v && !badAssign.contains w then match goodExt[w]?, fIdx with
@@ -863,6 +863,8 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
           | _, _ => pure ()
       for (c, val, fIdx) in storeSrcs do
         if ctxRefVars.contains val then ctxRefVars := ctxRefVars.insert c
+        if wrapEnvVars.contains c && ctxRefVars.contains val then
+          wrapEnvVars := wrapEnvVars.insert val
         if stTakeVars.contains val then wrapEnvVars := wrapEnvVars.insert c
         else if (envVars.contains val || wrapEnvVars.contains val || wrapIdx.contains val) &&
             !(fIdx == 0 && stTakeVars.contains c) then
@@ -875,8 +877,9 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
         else if op == "lean_st_ref_set" || op == "lean_st_ref_put" || op == "lean_st_ref_swap" then
           if let (some #[r], some #[x]) := (args[0]?, args[1]?) then
             if envVars.contains x || wrapEnvVars.contains x ||
-                (stTakeVars.contains x && (op == "lean_st_ref_swap" || mkRefs.contains r)) ||
-                (wrapIdx.contains x && (mkRefs.contains r ||
+                (stTakeVars.contains x && (op == "lean_st_ref_swap" || mkRefs.contains r ||
+                  stTakeSrc[x]? != some r)) ||
+                (wrapIdx.contains x && (mkRefs.contains r || op != "lean_st_ref_put" ||
                   (wrapIdx[x]?.getD {}).any (· != 0))) then wrapEnvVars := wrapEnvVars.insert r
           if op == "lean_st_ref_swap" && args[0]?.any (·.any fun r =>
               wrapEnvVars.contains r || wrapIdx.contains r) then
@@ -885,6 +888,9 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
             wrapEnvVars.contains a || wrapIdx.contains a || stTakeVars.contains a) ||
             (op.startsWith "lean_apply_" && args[0]?.any (·.any (!knownClos.contains ·)) &&
               args.any (·.any ctxRefVars.contains))) then
+          if #["l_ST_Prim_Ref_set", "l_ST_Prim_Ref_swap", "l_IO_Ref_set", "l_IO_Ref_swap"
+              ].any (op.startsWith ·) then for tsA in args do for a in tsA do
+            if ctxRefVars.contains a || mkRefs.contains a then wrapEnvVars := wrapEnvVars.insert a
           if op.startsWith "l_Lean_Environment_setExporting" ||
               op.startsWith "l_Lean_Environment_setRecordingDeps" ||
               (gatedEnvExtOpInfoA op).isSome then envVars := envVars.insert v
@@ -900,7 +906,8 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
     let hasEnvT (a : String) : Bool := envVars.contains a || wrapEnvVars.contains a ||
       wrapIdx.contains a || stTakeVars.contains a
     for (apCl, apAs) in applySites do
-      if !localClos.contains apCl && apAs.any (·.any hasEnvT) then return none
+      if (!localClos.contains apCl && apAs.any (·.any hasEnvT)) ||
+          (!knownClos.contains apCl && apAs.any (·.any ctxRefVars.contains)) then return none
     for (_, op, args) in callSrcs do if !isUserFn op then
       let (am, mk?) := (stdIrSyms.2[op]?.getD 0, stdModClosK op)
       if (am != 0 && args.any (·.any fun a => hasEnvT a || ctxRefVars.contains a)) ||
@@ -911,14 +918,13 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
           return none
     let taintOf (a : String) : Option UInt8 :=
       if envVars.contains a && wrapEnvVars.contains a then some 9
-      else if envVars.contains a then some 5
-      else if wrapEnvVars.contains a then some 6
-      else if let some fs := wrapIdx[a]? then
-        let arr := fs.toArray
+      else if envVars.contains a then some 5 else if wrapEnvVars.contains a then some 6
+      else if let some fs := wrapIdx[a]? then let arr := fs.toArray
         if arr.size == 1 && arr[0]! < 200 then some ((16 : UInt8) + arr[0]!.toUInt8) else some 6
-      else if stTakeVars.contains a then some 4
-      else if ctxRefVars.contains a then some 7
+      else if stTakeVars.contains a then some 4 else if ctxRefVars.contains a then some 7
       else if knownClos.contains a then some 8 else none
+    let updTk (o : Option UInt8) (t : UInt8) : Option UInt8 := match o with
+      | some 6 => some 6 | some 5 => some (if t == 6 then 6 else 5) | _ => some t
     let mut newRet := false
     for ts in allLines do
       match ts with
@@ -926,21 +932,22 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
         if !isSafeAttrLeanPrimA op || !op.endsWith "_once" || sO != s1 ++ "_once" ||
             iS != "_init_" ++ s1 then return none
         if !doneOnce then
-          let some rk ← isAttrCbFnC env getModIR getModInits symToMod stdIrSyms visM cycRef dC'
-            (fuel - 1) iS vis | return none
+          let some (rk, _) ← isAttrCbFnC env getModIR getModInits symToMod stdIrSyms visM cycRef
+            dC' (fuel - 1) iS vis | return none
           if rk > 0 && isCIdent lhs && retCalls[lhs]? != some rk then
             retCalls := retCalls.insert lhs rk; newRet := true
         continue
       | #[clV, "=", "lean_alloc_closure", "(", "(", "void", "*", ")", "(", fn, ")", ",", _, ",",
           _, ")", ";"] =>
-        let mut gPs : Array (Nat × UInt8) := #[]
+        let mut (gPs, clTk?) : Array (Nat × UInt8) × Option UInt8 := (#[], stdHoTaint[clV]?)
         for (c, val, fi) in storeSrcs do
           if c == clV then if let some t := taintOf val then gPs := gPs.push (fi, t)
         if let some (ar, nf) := closNf[clV]? then
-          for (apCl, apAs) in applySites do
-            if localClos[apCl]? == some clV then
-              for j in [:apAs.size] do if apAs[j]!.size == 1 then
-                if let some t := taintOf apAs[j]![0]! then gPs := gPs.push (nf + j, t)
+          for (apCl, apAs) in applySites do if localClos[apCl]? == some clV then
+            if apAs.any (·.any fun a => hasEnvT a || ctxRefVars.contains a) then
+              clTk? := updTk clTk? (if apAs.any (·.any hasEnvT) then 6 else 7)
+            for j in [:apAs.size] do if apAs[j]!.size == 1 then
+              if let some t := taintOf apAs[j]![0]! then gPs := gPs.push (nf + j, t)
           for (_, op, args) in callSrcs do if !isUserFn op then
             let (am, mk?) := (stdIrSyms.2[op]?.getD 0, stdModClosK op)
             if (am != 0 && args.any (·.any fun a => hasEnvT a || ctxRefVars.contains a)) ||
@@ -949,8 +956,41 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
               for j in [:args.size] do
                 if (mk?.isSome || j >= 64 || ((am >>> j.toUInt64) &&& 1) == 1) &&
                     args[j]!.size == 1 && localClos[args[j]![0]!]? == some clV then
+                  clTk? := updTk clTk? tk
                   for pIdx in [nf : max (nf + 1) ar] do gPs := gPs.push (pIdx, tk)
-        let some rk ← chkFn dC' fn gPs | return none
+          if let some tk := stdHoTaint[clV]? then
+            for pIdx in [nf : max (nf + 1) ar] do gPs := gPs.push (pIdx, tk)
+        let isStdHO (am : UInt64) (j : Nat) := j >= 64 || ((am >>> j.toUInt64) &&& 1) == 1
+        if !isUserFn fn then
+          let (am, mk?) := (stdIrSyms.2[fn]?.getD 0, stdModClosK fn)
+          if am != 0 || mk?.isSome then
+            let okPap := closNf[clV]?.any fun (ar, nf) => ar <= 64 && am != 0 &&
+              !(Array.range ar).any (fun j => j >= nf && isStdHO am j) &&
+              (Array.range nf).all fun j => !isStdHO am j ||
+                (storeSrcs.any (fun (c, _, fi) => c == clV && fi == j) &&
+                 storeSrcs.all fun (c, v, fi) => !(c == clV && fi == j) || localClos.contains v)
+            if !okPap then
+              if localClos.contains clV then
+                localClos := localClos.filter fun _ lc => lc != clV; newRet := true
+            else
+              if let some tk := mk? then clTk? := updTk clTk? tk
+              for (c, val, fi) in storeSrcs do
+                if c == clV && !isStdHO am fi && (hasEnvT val || ctxRefVars.contains val) then
+                  clTk? := updTk clTk? (if hasEnvT val then 6 else 7)
+              if let some tk := clTk? then for (c, val, fi) in storeSrcs do
+                if c == clV && isStdHO am fi then
+                  let rt := localClos[val]?.getD val; let nt := (updTk stdHoTaint[rt]? tk).getD tk
+                  if stdHoTaint[rt]? != some nt then
+                    stdHoTaint := stdHoTaint.insert rt nt; newRet := true
+        let some (rk, om) ← chkFn dC' fn gPs | return none
+        if om != 0 then
+          for (c, val, fi) in storeSrcs do
+            if c == clV && isStdHO om fi && !wrapEnvVars.contains val then
+              wrapEnvVars := wrapEnvVars.insert val; newRet := true
+          if let some (_, nf) := closNf[clV]? then for (apCl, apAs) in applySites do
+            if localClos[apCl]? == some clV then for j in [:apAs.size] do
+              if isStdHO om (nf + j) then for a in apAs[j]! do
+                if !wrapEnvVars.contains a then wrapEnvVars := wrapEnvVars.insert a; newRet := true
         if !isUserFn fn && knownClos.contains clV then
           knownClos := knownClos.erase clV; newRet := true
         if rk > 0 && retCalls[clV]? != some 6 then
@@ -994,22 +1034,26 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
               | none => return none
           if tDC.ptrMap.contains tk then
             if !doneOnce then for cb in collectStaticFuns tDC tk do
-              let some rk ← chkFn tDC cb | return none
+              let some (rk, _) ← chkFn tDC cb | return none
               if rk > 0 && ts.size >= 3 && ts[1]? == some "=" && isCIdent ts[0]! &&
                   retCalls[ts[0]!]? != some 6 then
                 retCalls := retCalls.insert ts[0]! 6; newRet := true
           else if tDC.fnMap.contains ("_init_" ++ tk) then
             if !doneOnce then
-              let some rk ← isAttrCbFnC env getModIR getModInits symToMod stdIrSyms visM cycRef tDC
-                (fuel - 1) ("_init_" ++ tk) vis | return none
+              let some (rk, _) ← isAttrCbFnC env getModIR getModInits symToMod stdIrSyms visM cycRef
+                tDC (fuel - 1) ("_init_" ++ tk) vis | return none
               if rk > 0 && ts.size >= 3 && ts[1]? == some "=" && isCIdent ts[0]! &&
                   retCalls[ts[0]!]? != some rk then
                 retCalls := retCalls.insert ts[0]! rk; newRet := true
           else if tDC.fnMap.contains tk then
-            let some rk ← isAttrCbFnC env getModIR getModInits symToMod stdIrSyms visM cycRef tDC
-                (fuel - 1) tk vis (if k == 2 then directCallGood else #[]) | return none
+            let some (rk, om) ← isAttrCbFnC env getModIR getModInits symToMod stdIrSyms visM cycRef
+              tDC (fuel - 1) tk vis (if k == 2 then directCallGood else #[]) | return none
             if k == 2 && rk > 0 && retCalls[ts[0]!]? != some rk then
               retCalls := retCalls.insert ts[0]! rk; newRet := true
+            if k == 2 && om != 0 then if let some args := splitCallArgsA ts then
+              for j in [:args.size] do if j >= 64 || ((om >>> j.toUInt64) &&& 1) == 1 then
+                for a in args[j]! do if !wrapEnvVars.contains a then
+                  wrapEnvVars := wrapEnvVars.insert a; newRet := true
           else
             let k0 := nm?.elim (0 : UInt8) (envExtKindA env ·)
             if !(tDC.initVals.contains tk && k0 > 0 && verifiedExtInitKindA tDC tk == k0) then
@@ -1032,15 +1076,19 @@ private partial def isAttrCbFnC (env : Environment) (getModIR : Nat → Array IR
       && own != .anonymous && (cP.find? own).isSome && !own.toString.startsWith "Lean." &&
       (Lean.Compiler.LCNF.getDeclCore? env Lean.Compiler.LCNF.baseExt u).any (fun d =>
         !codHasEnv d.type)
-  let mut retK : UInt8 := 0
+  let mut (retK, outM) : UInt8 × UInt64 := (0, 0)
   for ts in allLines do if let #["return", rv, ";"] := ts then
     if !isStdMsgFn && (wrapEnvVars.contains rv || wrapIdx.contains rv || stTakeVars.contains rv)
       then retK := 6 else if retK != 6 && envVars.contains rv then retK := 5
-  if retK > curA && (← cycRef.get).contains visKey then
+  for j in [:fnPs.size] do
+    if wrapEnvVars.contains fnPs[j]! &&
+        !goodParams.any (fun p => p.1 == j && (p.2 == 6 || p.2 == 9)) then
+      outM := outM ||| (if j < 64 then (1 : UInt64) <<< j.toUInt64 else ~~~0)
+  if (retK > curA || (outM &&& ~~~curOM) != 0) && (← cycRef.get).contains visKey then
     cycRef.modify (·.erase visKey)
     return ← isAttrCbFnC env getModIR getModInits symToMod stdIrSyms visM cycRef dC' (fuel - 1)
-      fnSym (vis.insert visKey (retK, false)) goodParams
-  return some retK
+      fnSym (vis.insert visKey (max retK curA, outM ||| curOM, false)) goodParams
+  return some (retK, outM)
 private def pureCbOpsA (op : String) : Bool := (op.startsWith "lean_" && #["box", "unbox",
     "box_uint32", "box_uint64", "box_usize", "unbox_uint32", "unbox_uint64", "unbox_usize",
     "unsigned_to_nat", "mk_string_unchecked", "string_append", "string_dec_eq", "string_hash",
@@ -1129,33 +1177,32 @@ private def pcbStepCtrlA (ln : String) (s : PureCbStA) : Option (Option PureCbSt
     if ln == "{" then
       let fr : BlkFrameA := ⟨s.fnPend, s.freshCtors, s.curReuse, s.curKilled, s.curFreed,
         s.killedToks, s.aliases, s.aliasExcl, s.mutatedToks, s.pendEM⟩
-      return some { s with fnStk := s.fnStk.push fr, fnPend := none, expectBrace := false,
-                           pendEM := none, lastPre := none, lastEnd := none,
-                           closes := {}, terminated := false }
+      return some { s with
+        fnStk := s.fnStk.push fr, fnPend := none, expectBrace := false,
+        pendEM := none, lastPre := none, lastEnd := none, closes := {}, terminated := false }
     else none
   if ln == "{" then
     let fr : BlkFrameA := ⟨none, s.freshCtors, s.curReuse, s.curKilled, s.curFreed,
       s.killedToks, s.aliases, s.aliasExcl, s.mutatedToks, s.pendEM⟩
-    return some { s with fnStk := s.fnStk.push fr, pendEM := none, lastPre := none,
-                         lastEnd := none, closes := {}, terminated := false }
+    return some { s with
+      fnStk := s.fnStk.push fr, pendEM := none, lastPre := none,
+      lastEnd := none, closes := {}, terminated := false }
   if ln == "}" then
     let some fr := s.fnStk.back? | return some { s with closes := {} }
     let stk' := s.fnStk.pop
     let (ol', cl') := Id.run do
       let mut (ol, cl) := (s.openLbls, s.closedLbls)
-      while !ol.isEmpty && ol.back!.2 == stk'.size do
-        cl := cl.insert ol.back!.1; ol := ol.pop
+      while !ol.isEmpty && ol.back!.2 == stk'.size do cl := cl.insert ol.back!.1; ol := ol.pop
       return (ol, cl)
     let curL' := ol'.back?.map (·.1)
     let (endAl, endAE, endMT) :=
       if s.terminated then (fr.savedAliases, fr.savedAliasExcl, fr.savedMutToks)
       else (pcbMrgAlA fr.savedAliases s.aliases, pcbMrgAEA fr.savedAliasExcl s.aliasExcl,
-            s.mutatedToks.fold (·.insert ·) fr.savedMutToks)
+        s.mutatedToks.fold (·.insert ·) fr.savedMutToks)
     let (endK, endF, endKT) :=
       if s.terminated then (fr.savedKilled, fr.savedFreed, fr.savedKillToks)
       else (s.curKilled.fold (·.insert ·) fr.savedKilled,
-            s.curFreed.fold (·.insert ·) fr.savedFreed,
-            s.killedToks.fold (·.insert ·) fr.savedKillToks)
+        s.curFreed.fold (·.insert ·) fr.savedFreed, s.killedToks.fold (·.insert ·) fr.savedKillToks)
     let endR := if s.terminated then fr.savedReuse
       else fr.savedReuse.fold (init := ({} : Std.HashSet String)) fun a v =>
         if s.curReuse.contains v && !endK.contains v && !endF.contains v then a.insert v else a
@@ -1165,12 +1212,10 @@ private def pcbStepCtrlA (ln : String) (s : PureCbStA) : Option (Option PureCbSt
           m.insert v info else m
     match fr.elseMerge with
     | some (ifFr, ifR, ifK, ifF, ifKT, ifAl, ifAE, ifMT, ifTerm) =>
-      let k' := ifK.fold (·.insert ·) endK; let f' := ifF.fold (·.insert ·) endF
-      let kt' := ifKT.fold (·.insert ·) endKT; let term' := ifTerm && s.terminated
-      let (al', ae', mt') :=
-        if term' then (fr.savedAliases, fr.savedAliasExcl, fr.savedMutToks)
-        else if ifTerm then (endAl, endAE, endMT)
-        else if s.terminated then (ifAl, ifAE, ifMT)
+      let (k', f', kt', term') := (ifK.fold (·.insert ·) endK, ifF.fold (·.insert ·) endF,
+        ifKT.fold (·.insert ·) endKT, ifTerm && s.terminated)
+      let (al', ae', mt') := if term' then (fr.savedAliases, fr.savedAliasExcl, fr.savedMutToks)
+        else if ifTerm then (endAl, endAE, endMT) else if s.terminated then (ifAl, ifAE, ifMT)
         else (pcbMrgAlA ifAl endAl, pcbMrgAEA ifAE endAE, endMT.fold (·.insert ·) ifMT)
       let r' := if ifTerm then endR else if s.terminated then ifR
         else ifR.fold (init := ({} : Std.HashSet String)) fun a v =>
@@ -1180,26 +1225,27 @@ private def pcbStepCtrlA (ln : String) (s : PureCbStA) : Option (Option PureCbSt
         else ifFr.fold (init := ({} : Std.HashMap String (Nat × Nat × Nat))) fun m v info =>
           if !k'.contains v && !f'.contains v && endFr[v]? == some info then m.insert v info else m
       return some { s with
-        fnStk := stk', openLbls := ol', closedLbls := cl', curLbl := curL', curKilled := k',
-        curFreed := f', killedToks := kt', curReuse := r', freshCtors := fc', aliases := al',
-        aliasExcl := ae', mutatedToks := mt', terminated := term', lastPre := none,
+        fnStk := stk', openLbls := ol', closedLbls := cl', curLbl := curL',
+        curKilled := k', curFreed := f', killedToks := kt', curReuse := r', freshCtors := fc',
+        aliases := al', aliasExcl := ae', mutatedToks := mt', terminated := term', lastPre := none,
         lastEnd := none, closes := {} }
-    | none =>
-      return some { s with
-        fnStk := stk', openLbls := ol', closedLbls := cl', curLbl := curL', curKilled := endK,
-        curFreed := endF, killedToks := endKT, curReuse := endR, freshCtors := endFr,
-        aliases := endAl, aliasExcl := endAE, mutatedToks := endMT, lastPre := some fr,
-        lastEnd := some (endFr, endR, endK, endF, endKT, endAl, endAE, endMT, s.terminated),
-        closes := {} }
+    | none => return some { s with
+        fnStk := stk', openLbls := ol', closedLbls := cl',
+        curLbl := curL', curKilled := endK, curFreed := endF, killedToks := endKT, curReuse := endR,
+        freshCtors := endFr, aliases := endAl, aliasExcl := endAE, mutatedToks := endMT,
+        lastPre := some fr, lastEnd := some (endFr, endR, endK, endF, endKT, endAl, endAE, endMT,
+          s.terminated), closes := {} }
   if ln == "else" then
     let s1 := match s.lastPre, s.lastEnd with
       | some fr, some ei => { s with
-          freshCtors := fr.savedFresh, curReuse := fr.savedReuse, curKilled := fr.savedKilled,
-          curFreed := fr.savedFreed, killedToks := fr.savedKillToks, aliases := fr.savedAliases,
-          aliasExcl := fr.savedAliasExcl, mutatedToks := fr.savedMutToks, pendEM := some ei }
+        freshCtors := fr.savedFresh, curReuse := fr.savedReuse,
+        curKilled := fr.savedKilled, curFreed := fr.savedFreed, killedToks := fr.savedKillToks,
+        aliases := fr.savedAliases, aliasExcl := fr.savedAliasExcl, mutatedToks := fr.savedMutToks,
+        pendEM := some ei }
       | _, _ => { s with pendEM := none }
     return some { s1 with
-      expectBrace := true, lastPre := none, lastEnd := none, closes := {}, terminated := false }
+      expectBrace := true, lastPre := none, lastEnd := none, closes := {},
+      terminated := false }
   let s := { s with lastPre := none, lastEnd := none, pendEM := none }
   if (parseDeclLine ln).isSome then return some s
   if let some (isDec, _, rcV, _) := parseRcLine ln then
@@ -1211,16 +1257,15 @@ private def pcbStepCtrlA (ln : String) (s : PureCbStA) : Option (Option PureCbSt
     let isCD := ln == "default:" || ln.startsWith "case "; let mut s1 := s
     if ln == "_start:" then
       if !s1.fnStk.isEmpty || s1.sawStart then none else s1 := { s1 with sawStart := true }
-    if s1.terminated then
-      if isCD then s1 := match s1.fnStk.back? with
-        | some fr => { s1 with
-            curReuse := fr.savedReuse, curKilled := fr.savedKilled, curFreed := fr.savedFreed,
-            killedToks := fr.savedKillToks, aliases := fr.savedAliases,
-            aliasExcl := fr.savedAliasExcl, mutatedToks := fr.savedMutToks }
-        | none => { s1 with
-            curReuse := {}, curKilled := {}, curFreed := {}, killedToks := {}, aliases := {},
-            aliasExcl := {}, mutatedToks := {} }
-      else s1 := { s1 with curReuse := {}, curKilled := {}, curFreed := {}, killedToks := {} }
+    if s1.terminated then s1 := if isCD then match s1.fnStk.back? with
+      | some fr => { s1 with
+        curReuse := fr.savedReuse, curKilled := fr.savedKilled,
+        curFreed := fr.savedFreed, killedToks := fr.savedKillToks, aliases := fr.savedAliases,
+        aliasExcl := fr.savedAliasExcl, mutatedToks := fr.savedMutToks }
+      | none => { s1 with
+        curReuse := {}, curKilled := {}, curFreed := {}, killedToks := {},
+        aliases := {}, aliasExcl := {}, mutatedToks := {} }
+      else { s1 with curReuse := {}, curKilled := {}, curFreed := {}, killedToks := {} }
     if ln.endsWith ":" && ln.startsWith "v_" then
       let lbl := (ln.dropEnd 1).toString
       if s1.openLbls.any (·.1 == lbl) || s1.closedLbls.contains lbl then none
@@ -1237,8 +1282,8 @@ private def pcbStepCtrlA (ln : String) (s : PureCbStA) : Option (Option PureCbSt
           | some gr => s1.curReuse.fold (init := ({} : Std.HashSet String)) fun a x =>
               if gr.contains x then a.insert x else a | none => s1.curReuse
       s1 := { s1 with
-        openLbls := s1.openLbls.push (lbl, s1.fnStk.size), curLbl := some lbl, lblHadTok := ht',
-        curKilled := gv.fold (·.insert ·) s1.curKilled,
+        openLbls := s1.openLbls.push (lbl, s1.fnStk.size), curLbl := some lbl,
+        lblHadTok := ht', curKilled := gv.fold (·.insert ·) s1.curKilled,
         curFreed := gf.fold (·.insert ·) s1.curFreed,
         killedToks := gt.fold (·.insert ·) s1.killedToks,
         aliasExcl := ae', mutatedToks := mt', curReuse := cr' }
@@ -1281,7 +1326,7 @@ private def pcbStepStmtA (dC' : ModCData) (symToMod : Std.HashMap String (Name �
     if !s.vals.contains v || !isNumLitC n then none
     else return ({ s with closes := {}, expectBrace := true }, #[])
   | #["if", "(", v, "=", "=", n, ")"] =>
-    if !s.vals.contains v || !isNumLitC n then none
+    if !s.vals.contains v || !isNumLitC n then none else
     let fp := if n == "0" then s.fnShv[v]? <|> s.fnPend else s.fnPend
     return ({ s with closes := {}, expectBrace := true, fnPend := fp }, #[])
   | #["if", "(", "lean_is_exclusive", "(", v, ")", ")"] =>
@@ -1374,32 +1419,30 @@ private def pcbStepStmtA (dC' : ModCData) (symToMod : Std.HashMap String (Name �
     let some iN := idx.toNat? | none
     if !s.vals.contains rv || !s.vals.contains fv || rv == fv then none
     let s1 ← pcbReadAlA s fv
-    let isFr := !s1.curKilled.contains rv && !s1.curFreed.contains rv && s1.freshCtors.contains rv
-    let s2 ← if isFr then (if iN >= s1.freshCtors[rv]!.1 then none else some s1)
+    let s2 ← if !s1.curKilled.contains rv && !s1.curFreed.contains rv && s1.freshCtors.contains rv
+      then (if iN >= s1.freshCtors[rv]!.1 then none else some s1)
       else if !noNonFreshMut && (pcbIsExA s1 rv || pcbIsReA s1 rv) then some (pcbMarkMutA s1 rv)
       else none
     return (pcbKillA s2 fv true false, #[])
   | #["lean_ctor_set", "(", rv, ",", idx, ",", "lean_box", "(", "0", ")", ")", ";"] =>
     let some iN := idx.toNat? | none
     if !s.vals.contains rv then none
-    let isFr := !s.curKilled.contains rv && !s.curFreed.contains rv && s.freshCtors.contains rv
-    if isFr then (if iN >= s.freshCtors[rv]!.1 then none else return (s, #[]))
+    if !s.curKilled.contains rv && !s.curFreed.contains rv && s.freshCtors.contains rv then
+      if iN >= s.freshCtors[rv]!.1 then none else return (s, #[])
     else if !noNonFreshMut && (pcbIsExA s rv || pcbIsReA s rv) then return (pcbMarkMutA s rv, #[])
     else none
   | #["lean_ctor_set_usize", "(", rv, ",", idx, ",", fv, ")", ";"] =>
     let some iN := idx.toNat? | none
     if !s.vals.contains rv || !(s.vals.contains fv || isNumLitC fv) then none
-    let isFr := !s.curKilled.contains rv && !s.curFreed.contains rv && s.freshCtors.contains rv
-    if isFr then
+    if !s.curKilled.contains rv && !s.curFreed.contains rv && s.freshCtors.contains rv then
       let (nO, nU, _) := s.freshCtors[rv]!
       if iN < nO || iN >= nO + nU then none else return (s, #[])
     else if !noNonFreshMut && (pcbIsExA s rv || pcbIsReA s rv) then return (pcbMarkMutA s rv, #[])
     else none
   | #["lean_ctor_set_tag", "(", rv, ",", tg, ")", ";"] =>
-    let some tgN := tg.toNat? | none
-    if !s.vals.contains rv || tgN >= 244 then none
-    let isFr := !s.curKilled.contains rv && !s.curFreed.contains rv && s.freshCtors.contains rv
-    if isFr then return (s, #[])
+    if !s.vals.contains rv || !(tg.toNat?.any (· < 244)) then none
+    if !s.curKilled.contains rv && !s.curFreed.contains rv && s.freshCtors.contains rv then
+      return (s, #[])
     else if !noNonFreshMut && (pcbIsExA s rv || pcbIsReA s rv) then return (pcbMarkMutA s rv, #[])
     else none
   | _ =>
@@ -1409,9 +1452,8 @@ private def pcbStepStmtA (dC' : ModCData) (symToMod : Std.HashMap String (Name �
       return ({ s1 with freshCtors := s1.freshCtors.insert ts[0]! (nO, nU, scN) }, #[])
     else if ts.size >= 8 && ts[0]!.startsWith "lean_ctor_set_" && ts[1]! == "(" && ts[3]! == ","
         && ts[ts.size - 4]! == "," && ts[ts.size - 2]! == ")" && ts[ts.size - 1]! == ";" then
-      let (rv, fv) := (ts[2]!, ts[ts.size - 3]!)
+      let (rv, fv, w) := (ts[2]!, ts[ts.size - 3]!, scalarSetWidthA ts[0]!)
       if !s.vals.contains rv || !(s.vals.contains fv || isNumLitC fv) then none
-      let w := scalarSetWidthA ts[0]!
       let some (wOff, bOff) :=
         if w > 0 then parseSsetOffPairA (ts.extract 4 (ts.size - 4)) else none | none
       if !s.curKilled.contains rv && !s.curFreed.contains rv && s.freshCtors.contains rv then
@@ -1474,12 +1516,11 @@ private partial def isPureCbFnC (env : Environment) (getModIR : Nat → Array IR
     | none => match lookupSymMod symToMod fnSym with
       | some (calMod, _) =>
         let some calDC ← loadVerifiedModA env getModIR getModInits calMod | return false
-        let some b := calDC.fnMap[fnSym]? | return false
-        pure (calDC, b)
+        match calDC.fnMap[fnSym]? with | some b => pure (calDC, b) | none => return false
       | none => return false
   let some ps := parseFnParams bd | return false
-  let vis := vis.insert fnSym
-  let mut st : PureCbStA := { vals := ps.foldl (·.insert ·) {} }
+  let (vis, st) := (vis.insert fnSym, ({ vals := ps.foldl (·.insert ·) {} } : PureCbStA))
+  let mut st := st
   for ln0 in (bd.splitOn "\n").drop 1 do
     let ln := ln0.trimAscii.toString; if ln.isEmpty then continue
     match pcbStepCtrlA ln st with
@@ -1496,11 +1537,10 @@ private partial def isPureCbFnC (env : Environment) (getModIR : Nat → Array IR
 private partial def isSafeInitFnC (env : Environment) (getModIR : Nat → Array IR.Decl)
     (getModInits : Nat → Array (Name × Name)) (symToMod : Std.HashMap String (Name × Name))
     (getStdSyms : IO (Std.HashSet String × Std.HashMap String UInt64))
-    (visM : IO.Ref (Std.HashMap Name (Std.HashSet Name)))
-    (dC : ModCData) (fuel : Nat) (fnSym : String) (initParams : Array String)
-    (vis : Std.HashSet String) (inCb : Bool := false)
-    (argCbs : Std.HashMap String (Array String) := {})
-    (argRefT : Std.HashSet String := {}) : IO (Option (Array String × Bool)) := do
+    (visM : IO.Ref (Std.HashMap Name (Std.HashSet Name))) (dC : ModCData) (fuel : Nat)
+    (fnSym : String) (initParams : Array String) (vis : Std.HashSet String) (inCb : Bool := false)
+    (argCbs : Std.HashMap String (Array String) := {}) (argRefT : Std.HashSet String := {}) :
+    IO (Option (Array String × Bool)) := do
   if fuel == 0 || vis.contains fnSym || !(← recMetaVisA env symToMod visM fnSym) then return none
   let some bd := dC.fnMap[fnSym]? | return none
   let vis := vis.insert fnSym
@@ -1536,8 +1576,8 @@ private partial def isSafeInitFnC (env : Environment) (getModIR : Nat → Array 
     (#["str___override", "num___override"].contains (op.drop 12).toString ||
       (op.startsWith "l_Lean_Name_mkStr" && #["1", "2", "3", "4", "5", "6", "7", "8"].contains
         (op.drop 17).toString)))
-  let isSafeStdGlob (g : String) := #["l_Lean_NameSet_empty",
-    "l_Lean_ShareCommon_objectFactory"].contains g
+  let isSafeStdGlob (g : String) :=
+    #["l_Lean_NameSet_empty", "l_Lean_ShareCommon_objectFactory"].contains g
   let isPureArg (vs : Std.HashSet String) (a : String) := isNumLitC a || vs.contains a ||
     (a.startsWith "\"" && a.endsWith "\"")
   let (loadVer, bdLines) := (loadVerifiedModA env getModIR getModInits, bd.splitOn "\n")
@@ -1616,8 +1656,8 @@ private partial def isSafeInitFnC (env : Environment) (getModIR : Nat → Array 
       ctors := ctors.erase v; closes := closes.erase v; freshRes := freshRes.erase v
       arrs := arrs.erase v; refVars := refVars.erase v; arrRefVars := arrRefVars.erase v
     match ts with
-    | #["goto", lbl, ";"] =>
-      closes := {}; if !lbl.startsWith "v_" || seenLbls.contains lbl then return none
+    | #["goto", lbl, ";"] => closes := {}; if !lbl.startsWith "v_" || seenLbls.contains lbl then
+        return none
     | #["if", "(", "lean_obj_tag", "(", v, ")", "=", "=", n, ")"]
     | #["if", "(", v, "=", "=", n, ")"] | #["if", "(", v, "!", "=", n, ")"] =>
       closes := {}; if !vals.contains v || !isNumLitC n then return none
@@ -1640,8 +1680,7 @@ private partial def isSafeInitFnC (env : Environment) (getModIR : Nat → Array 
         if let some g0 := dC.ptrMap[lit]? then
           if (dC.valMap[g0]?.map (·.1)) == some "lean_array_object" && !nonArr.contains v then
             arrs := arrs.insert v
-      else if isCIdent lit then
-        match symToMod[lit]? with
+      else if isCIdent lit then match symToMod[lit]? with
         | some (_, nm) =>
           let (isR, isA) := isMetaIoRef env nm; if !isR then return none
           vals := vals.insert v
@@ -1848,49 +1887,44 @@ public abbrev CtorFieldTupleA := UInt8 × Nat × Nat × Expr
 public abbrev CtorLayoutTupleA := Name × Nat × Nat × Nat × Nat × Array CtorFieldTupleA
 private def trivOptEqA (a b : Option Lean.Compiler.LCNF.TrivialStructureInfo) : Bool :=
   match a, b with
-  | none, none => true | _, none | none, _ => false
-  | some x, some y => x.ctorName == y.ctorName && x.numParams == y.numParams &&
-    x.fieldIdx == y.fieldIdx
-open Lean.Compiler.LCNF in
+  | none, none => true | some x, some y => x.ctorName == y.ctorName && x.numParams == y.numParams
+    && x.fieldIdx == y.fieldIdx | _, _ => false
+section
+open Lean.Compiler.LCNF
 private def impEnumTyA (n : Nat) : Expr := if n == 1 then ImpureType.tagged else if n < 256 then
   ImpureType.uint8 else if n < 65536 then ImpureType.uint16 else if n < 4294967296 then
   ImpureType.uint32 else ImpureType.tagged
 private def isAnyProdTyA : Expr → Bool
   | .const ``lcAny _ => true | .forallE _ _ b _ => isAnyProdTyA b | _ => false
-private partial def goMonoIndA (trivM : Std.HashMap Name (Option
-    Lean.Compiler.LCNF.TrivialStructureInfo)) (getBaseTy : Name → List Level → CoreM Expr)
-    (t0 : Expr) : CoreM Expr := do
-  let (erE, anE) := (Lean.Compiler.LCNF.erasedExpr, Lean.Compiler.LCNF.anyExpr)
+private partial def goMonoIndA (trivM : Std.HashMap Name (Option TrivialStructureInfo))
+    (getBaseTy : Name → List Level → CoreM Expr) (t0 : Expr) : CoreM Expr := do
   let visit (f : Expr) (args : Array Expr) : CoreM Expr := do match f with
-    | .const ``lcErased _ => return erE | .const ``lcAny _ => return anE
+    | .const ``lcErased _ => return erasedExpr | .const ``lcAny _ => return anyExpr
     | .const dn us =>
       if let some info ← if trivM.contains dn then pure trivM[dn]!
-          else Lean.Compiler.LCNF.hasTrivialStructure? dn then
-        let ps := Lean.Compiler.LCNF.getParamTypes (← Lean.Compiler.LCNF.instantiateForall
-          (← getBaseTy info.ctorName []) (args.extract 0 info.numParams))
-        goMonoIndA trivM getBaseTy ps[info.fieldIdx]!
+          else hasTrivialStructure? dn then
+        let ps := getParamTypes (← instantiateForall (← getBaseTy info.ctorName [])
+          (args.extract 0 info.numParams)); goMonoIndA trivM getBaseTy ps[info.fieldIdx]!
       else
         let mut (res, ty) := (mkConst dn, ← getBaseTy dn us)
-        if ty.isErased then return erE
+        if ty.isErased then return erasedExpr
         for arg in args do
-          let .forallE _ d b _ := ty.headBeta | return anE
+          let .forallE _ d b _ := ty.headBeta | return anyExpr
           let a := arg.headBeta
           res := mkApp res (← if d matches .const ``lcErased _ | .sort _ then
-            goMonoIndA trivM getBaseTy a else pure anE); ty := b.instantiate1 a
+            goMonoIndA trivM getBaseTy a else pure anyExpr); ty := b.instantiate1 a
         return res
-    | _ => return anE
+    | _ => return anyExpr
   match t0.headBeta with
   | .const .. => visit t0.headBeta #[] | .app .. => t0.headBeta.withApp visit
   | .forallE n d b bi =>
-    let mb ← goMonoIndA trivM getBaseTy (b.instantiate1 anE)
-    if mb.isErased then return erE else return .forallE n (← goMonoIndA trivM getBaseTy d) mb bi
-  | .sort _ => return erE | .mdata d b => return .mdata d (← goMonoIndA trivM getBaseTy b)
-  | _ => return anE
-open Lean.Compiler.LCNF in
-private partial def goImpIndA
-    (impTrivM : Std.HashMap Name (Option TrivialStructureInfo))
-    (impTyM : Std.HashMap Name Expr)
-    (getImpTriv : Name → CoreM (Option TrivialStructureInfo))
+    let mb ← goMonoIndA trivM getBaseTy (b.instantiate1 anyExpr)
+    if mb.isErased then return erasedExpr
+    else return .forallE n (← goMonoIndA trivM getBaseTy d) mb bi
+  | .sort _ => return erasedExpr | .mdata d b => return .mdata d (← goMonoIndA trivM getBaseTy b)
+  | _ => return anyExpr
+private partial def goImpIndA (impTrivM : Std.HashMap Name (Option TrivialStructureInfo))
+    (impTyM : Std.HashMap Name Expr) (getImpTriv : Name → CoreM (Option TrivialStructureInfo))
     (getImpTy : Name → CoreM Expr) (getBaseTy : Name → List Level → CoreM Expr)
     (goMono : Expr → CoreM Expr) (t : Expr) : CoreM Expr := do
   let visit (dn : Name) (args : Array Expr) : CoreM Expr := do
@@ -1906,9 +1940,7 @@ private partial def goImpIndA
   | .forallE _ _ b _ => return if isAnyProdTyA b then ImpureType.tobject else ImpureType.object
   | .mdata _ b => goImpIndA impTrivM impTyM getImpTriv getImpTy getBaseTy goMono b
   | _ => return ImpureType.tobject
-open Lean.Compiler.LCNF in
-private def verifyInductiveExtsCoreA
-    (getImpTriv : Name → CoreM (Option Lean.Compiler.LCNF.TrivialStructureInfo))
+private def verifyInductiveExtsCoreA (getImpTriv : Name → CoreM (Option TrivialStructureInfo))
     (getImpTy : Name → CoreM Expr) (getLayout : Name → CoreM CtorLayoutTupleA)
     (inds : Array Name) : CoreM (Array Name) := do
   let env ← getEnv; let baseRef ← IO.mkRef ({} : Std.HashMap Name Expr)
@@ -1917,9 +1949,8 @@ private def verifyInductiveExtsCoreA
     let t ← (← baseRef.get)[n]?.getDM do
       let t ← Meta.MetaM.run' (toLCNFType ci.type); baseRef.modify (·.insert n t); pure t
     return t.instantiateLevelParamsNoCache ci.levelParams us
-  let compTriv (isImp : Bool) (dn : Name) :
-      CoreM (Option Lean.Compiler.LCNF.TrivialStructureInfo) := do
-    if Lean.Compiler.LCNF.isRuntimeBuiltinType dn then return none
+  let compTriv (isImp : Bool) (dn : Name) : CoreM (Option TrivialStructureInfo) := do
+    if isRuntimeBuiltinType dn then return none
     let some (.inductInfo iv) := env.find? dn | return none
     if iv.isUnsafe || iv.isRec then return none
     let [cn] := iv.ctors | return none
@@ -1935,13 +1966,13 @@ private def verifyInductiveExtsCoreA
           return !(← trivTy (← Meta.inferType xs[cv.numParams + k]!))
     let some mask ← if !isPrivateName dn && isPrivateName cn then
         try some <$> withExporting goM catch _ => pure none else some <$> goM | return none
-    let mut res : Option Lean.Compiler.LCNF.TrivialStructureInfo := none
+    let mut res : Option TrivialStructureInfo := none
     for i in [:mask.size] do if mask[i]! then
       if res.isSome then return none
       res := some { ctorName := cn, fieldIdx := i, numParams := iv.numParams }
     return res
-  let mut (trivM, impTrivM) : Std.HashMap Name (Option Lean.Compiler.LCNF.TrivialStructureInfo) ×
-      Std.HashMap Name (Option Lean.Compiler.LCNF.TrivialStructureInfo) := ({}, {})
+  let mut (trivM, impTrivM) : Std.HashMap Name (Option TrivialStructureInfo) ×
+      Std.HashMap Name (Option TrivialStructureInfo) := ({}, {})
   for ia in inds do
     trivM := trivM.insert ia (← compTriv false ia)
     impTrivM := impTrivM.insert ia (← compTriv true ia)
@@ -1953,12 +1984,10 @@ private def verifyInductiveExtsCoreA
       let some (.ctorInfo cv) := env.find? cn | continue
       if !(← Meta.MetaM.run' <| Meta.forallTelescope cv.type fun ps _ => do
         for i in [cv.numParams:ps.size] do
-          if !(← goMono (← Lean.Compiler.LCNF.toLCNFType (← ps[i]!.fvarId!.getType))).isErased then
-            return true
+          if !(← goMono (← toLCNFType (← ps[i]!.fvarId!.getType))).isErased then return true
         return false) then nSc := nSc + 1
     impTyM := impTyM.insert ia (if nSc == iv.ctors.length then impEnumTyA iv.ctors.length
-      else if nSc == 0 then Lean.Compiler.LCNF.ImpureType.object
-      else Lean.Compiler.LCNF.ImpureType.tobject)
+      else if nSc == 0 then ImpureType.object else ImpureType.tobject)
   let goImp := goImpIndA impTrivM impTyM getImpTriv getImpTy getBaseTy goMono
   let compLayout (cn : Name) : CoreM CtorLayoutTupleA := do
     let some (.ctorInfo cv) := env.find? cn | throwError "not ctor"
@@ -1978,8 +2007,7 @@ private def verifyInductiveExtsCoreA
           else if irT == ImpureType.uint32 || irT == ImpureType.float32 then
             h4 := true; pure (4, 4, 0, irT)
           else if irT == ImpureType.uint64 || irT == ImpureType.float then
-            h8 := true; pure (4, 8, 0, irT)
-          else throwError "bad ir field"
+            h8 := true; pure (4, 8, 0, irT) else throwError "bad ir field"
         flds := flds.push cf
       let sLink := maxCtorNumObjs - 1
       if nxt > maxCtorNumObjs then
@@ -2002,27 +2030,22 @@ private def verifyInductiveExtsCoreA
   let mut bad : Array Name := #[]
   for ia in inds do
     let some (.inductInfo iv) := env.find? ia | continue
-    let t1? ← tryC (Lean.Compiler.LCNF.hasTrivialStructure? ia); let t2? ← tryC (getImpTriv ia)
-    let m1? ← tryC (Lean.Compiler.LCNF.getOtherDeclMonoType ia); let i1? ← tryC (getImpTy ia)
+    let (t1?, t2?, m1?, i1?) := (← tryC (hasTrivialStructure? ia), ← tryC (getImpTriv ia),
+      ← tryC (getOtherDeclMonoType ia), ← tryC (getImpTy ia))
     let isPred ← Meta.MetaM.run' (Meta.isPropFormerType iv.type)
     if isPred && t1?.isNone && t2?.isNone && m1?.isNone && i1?.isNone then
-      let mut anyC := false
-      for cn in iv.ctors do
-        if (← tryC (Lean.Compiler.LCNF.getOtherDeclMonoType cn)).isSome ||
-            (← tryC (getLayout cn)).isSome then anyC := true
-      if !anyC then continue
-    let ok1 := t1?.any (trivOptEqA · trivM[ia]!); let ok2 := t2?.any (trivOptEqA · impTrivM[ia]!)
-    let ok3 := m1? == some (← goMono (← getBaseTy ia [])); let ok4 := i1? == impTyM[ia]?
-    let mut ok5 := true
+      if !(← iv.ctors.anyM fun cn => return (← tryC (getOtherDeclMonoType cn)).isSome ||
+          (← tryC (getLayout cn)).isSome) then continue
+    let mut ok := t1?.any (trivOptEqA · trivM[ia]!) && t2?.any (trivOptEqA · impTrivM[ia]!) &&
+      m1? == some (← goMono (← getBaseTy ia [])) && i1? == impTyM[ia]?
     for cn in iv.ctors do
-      if (← tryC (Lean.Compiler.LCNF.getOtherDeclMonoType cn)) !=
-          some (← goMono (← getBaseTy cn [])) then ok5 := false
+      if (← tryC (getOtherDeclMonoType cn)) != some (← goMono (← getBaseTy cn [])) then ok := false
       let cl? ← tryC (getLayout cn)
-      if isPred then if cl?.isSome then ok5 := false
-      else match cl? with
-        | some cl => if cl != (← compLayout cn) then ok5 := false | none => ok5 := false
-    if !(ok1 && ok2 && ok3 && ok4 && ok5) then bad := bad.push ia
+      if isPred then ok := ok && cl?.isNone
+      else if cl? != some (← compLayout cn) then ok := false
+    if !ok then bad := bad.push ia
   return bad
+end
 public def verifyInductiveExtsA
     (getImpTriv : Name → CoreM (Option Lean.Compiler.LCNF.TrivialStructureInfo))
     (getImpTy : Name → CoreM Expr) (getLayout : Name → CoreM CtorLayoutTupleA)
@@ -2039,19 +2062,18 @@ public def verifyInductiveExtsA
   if inds.all (← indExtOkCaA.atomically (return (← get)[ck]?.getD {})).contains then return #[]
   let ctx : Core.Context :=
     { fileName := "<ind-ext-chk>", fileMap := default, options := {}, maxHeartbeats := 0 }
-  let bad ←
-    try (·.1) <$> (Core.CoreM.toIO (ctx := ctx) (s := { env }))
-          (verifyInductiveExtsCoreA getImpTriv getImpTy getLayout inds)
+  let bad ← try
+      (·.1) <$> (Core.CoreM.toIO (ctx := ctx) (s := { env }))
+        (verifyInductiveExtsCoreA getImpTriv getImpTy getLayout inds)
     catch _ => pure #[inds[0]!]
   if bad.isEmpty then indExtOkCaA.atomically (modify fun mp =>
-    let mp0 := if mp.size >= 32 then {} else mp
-    mp0.insert ck (inds.foldl (·.insert ·) (mp0[ck]?.getD {})))
+    let m0 := if mp.size >= 32 then {} else mp
+    m0.insert ck (inds.foldl (·.insert ·) (m0[ck]?.getD {})))
   return bad
-private initialize initFnOkMu :
-    Std.Mutex (Std.HashSet (SearchPath × Array MetaModStampA × Name × String × Nat)) ←
-  Std.Mutex.new {}
-private initialize metaIrOkMuA :
-    Std.Mutex (Std.HashMap (SearchPath × Array MetaModStampA) (Std.HashSet Name)) ← Std.Mutex.new {}
+private initialize initFnOkMu : Std.Mutex (Std.HashSet
+    (SearchPath × Array MetaModStampA × Name × String × Nat)) ← Std.Mutex.new {}
+private initialize metaIrOkMuA : Std.Mutex (Std.HashMap
+    (SearchPath × Array MetaModStampA) (Std.HashSet Name)) ← Std.Mutex.new {}
 private def verifyMetaInitDeclsA (sp : SearchPath) (env : Environment)
     (trustedStd : Std.HashSet Name) (getModIR : Nat → Array IR.Decl)
     (visM : Std.HashMap Name (Std.HashSet Name))
@@ -2059,8 +2081,7 @@ private def verifyMetaInitDeclsA (sp : SearchPath) (env : Environment)
     IO (Option Name) := do
   if visM.isEmpty then return none
   let cP := env.checked.get; let isAux (n : Name) : Bool := (cP.find? n).isNone
-  let auxNms (c : Name) : Array Name :=
-    #[c, c.str "_redArg", c.str "_boxed", (c.str "_redArg").str "_boxed"]
+  let auxNms (c : Name) := #[c, c.str "_redArg", c.str "_boxed", (c.str "_redArg").str "_boxed"]
   let isSelf (m : Name) (mi : ModuleIdx) : Bool := env.getModulePackageByIdx? mi.toNat == some
     "LeanQbe" && #[`LeanQbe.T.Native.Std3GuardElab, `LeanQbe.T.Native.Std3GuardC,
       `LeanQbe.T.Native.Std3GuardCEmit, `LeanQbe.T.Native.Std3GuardCInit].contains m
@@ -2068,8 +2089,8 @@ private def verifyMetaInitDeclsA (sp : SearchPath) (env : Environment)
     env.header.moduleNames[mi.toNat]?.any fun mn => !trustedStd.contains mn && !isSelf mn mi
   let defValOf (x : Name) : Option DefinitionVal := match cP.find? x with
     | some (.defnInfo dv) => some dv
-    | some (.opaqueInfo _) => match cP.find? (x.str "_unsafe_rec") with
-      | some (.defnInfo dv) => some dv | _ => none
+    | some (.opaqueInfo _) =>
+      match cP.find? (x.str "_unsafe_rec") with | some (.defnInfo dv) => some dv | _ => none
     | _ => none
   let depsOf (x : Name) : Array Name :=
     let a := match cP.find? x with
@@ -2081,16 +2102,15 @@ private def verifyMetaInitDeclsA (sp : SearchPath) (env : Environment)
     match Lean.Compiler.getImplementedBy? env x with | some im => a.push im | none => a
   let unRec : Name → Name | .str p "_unsafe_rec" => p | n => n
   let unRec? : Name → Option Name
-    | .str p "_unsafe_rec" => match cP.find? p with
+    | .str p "_unsafe_rec" => (match cP.find? p with
       | some (.opaqueInfo ov) =>
         if !isNonStd p || isOkUnsafeRecA env cP p ov.type ov.levelParams then some p else none
       | some (.defnInfo dv) => if !isNonStd p ||
           (dv.safety != .unsafe && isOkUnsafeRecA env cP p dv.type dv.levelParams) then some p
         else none
-      | _ => none
+      | _ => none)
     | n => some n
-  let isDefOrOp (c : Name) : Bool :=
-    match cP.find? c with | some (.defnInfo _) | some (.opaqueInfo _) => true | _ => false
+  let isDefOrOp (c : Name) : Bool := cP.find? c matches some (.defnInfo _) | some (.opaqueInfo _)
   let isCompDef (c : Name) : Bool :=
     isNonStd c && !(c matches .str _ "_unsafe_rec") && isDefOrOp c &&
     ((auxNms c).any (IR.findEnvDecl env · matches some (.fdecl ..)) ||
@@ -2143,18 +2163,18 @@ private def verifyMetaInitDeclsA (sp : SearchPath) (env : Environment)
   let isNSIdx (i : Nat) : Bool := !(env.header.moduleNames[i]?.any trustedStd.contains)
   let eClean0 ← AuditAxiomsCEmit.filterMonoIndE (← AuditAxiomsCEmit.filterMetaCompExtsE
     Lean.noConfusionExt.toPersistentEnvExtension (← finMetaExtsA env trustedStd) trustedStd) isNSIdx
-  let eClean := AuditAxiomsCEmit.prepCleanMetaE env eClean0 cP isNSIdx
-    Lean.Compiler.LCNF.baseExt Lean.Compiler.LCNF.monoExt
+  let (bE, mE, sE, fE) := (Lean.Compiler.LCNF.baseExt, Lean.Compiler.LCNF.monoExt,
+    Lean.Compiler.LCNF.impureSigExt, Lean.Compiler.LCNF.UnreachableBranches.functionSummariesExt)
+  let eClean := AuditAxiomsCEmit.prepCleanMetaE env eClean0 cP isNSIdx bE mE
   if !indSeeds.isEmpty then
     let badInds ← verInds eClean trustedStd indSeeds
     if !badInds.isEmpty then return some badInds[0]!
-  let mut todoModIdxs : Std.HashSet Nat := {}
-  for m in todoMods do
-    if let some mi := env.getModuleIdx? m then todoModIdxs := todoModIdxs.insert mi.toNat
-  let oldBByOw := AuditAxiomsCEmit.buildOldPureByOwnerE Lean.Compiler.LCNF.baseExt env cP
-    todoModIdxs.contains todoSet.contains (metaOwnerOfA cP)
-  let oldMByOw := AuditAxiomsCEmit.buildOldPureByOwnerE Lean.Compiler.LCNF.monoExt env cP
-    todoModIdxs.contains todoSet.contains (metaOwnerOfA cP)
+  let todoModIdxs : Std.HashSet Nat := todoMods.foldl (init := {}) fun s m =>
+    (env.getModuleIdx? m).elim s (s.insert ·.toNat)
+  let oldBByOw := AuditAxiomsCEmit.buildOldPureByOwnerE bE env cP todoModIdxs.contains
+    todoSet.contains (metaOwnerOfA cP)
+  let oldMByOw := AuditAxiomsCEmit.buildOldPureByOwnerE mE env cP todoModIdxs.contains
+    todoSet.contains (metaOwnerOfA cP)
   let repOf (c : Name) : Name := (defValOf c).elim c fun dv => unRec (dv.all.headD c)
   let mut (grpMap, allReps) : Std.HashMap Name (Array Name) × Array Name := ({}, #[])
   for c in todoSet do
@@ -2167,21 +2187,19 @@ private def verifyMetaInitDeclsA (sp : SearchPath) (env : Environment)
     let mut dfs : Array (Name × Bool) := #[(r0, false)]
     while !dfs.isEmpty do
       let (u, done) := dfs.back!; dfs := dfs.pop
-      if done then
-        if visD[u]? != some 2 then
-          visD := visD.insert u 2; if grpMap.contains u then sortedReps := sortedReps.push u
+      if done then if visD[u]? != some 2 then
+        visD := visD.insert u 2; if grpMap.contains u then sortedReps := sortedReps.push u
       else if !visD.contains u then
         visD := visD.insert u 1; dfs := dfs.push (u, true)
         for mc in grpMap[u]?.getD #[u] do
           for d0 in depsOf mc ++ AuditAxiomsCEmit.collectForeignClosedOwnersE env cP mc isCompDef
               (metaOwnerOfA cP) do
-            let d := unRec d0
-            let t? := if todoSet.contains d then some (repOf d)
+            let d := unRec d0; let t? := if todoSet.contains d then some (repOf d)
               else if isNonStd d && isDefOrOp d then some d else none
             if let some t := t? then if t != u && !visD.contains t then dfs := dfs.push (t, false)
-  let ((specReset, _), (spReset, _)) :=
-    (← AuditAxiomsCEmit.mkExtResetE eClean `Lean.Compiler.LCNF.Specialize.specCacheExt,
-     ← AuditAxiomsCEmit.mkExtResetE eClean `Lean.sparseCasesOnExt)
+  let (specReset, spReset) :=
+    ((← AuditAxiomsCEmit.mkExtResetE eClean `Lean.Compiler.LCNF.Specialize.specCacheExt).1,
+     (← AuditAxiomsCEmit.mkExtResetE eClean `Lean.sparseCasesOnExt).1)
   let resetE (e : Environment) (m : Name) : Environment :=
     let e1 := Lean.closedTermCacheExt.setState (asyncMode := .sync) (log := .unlogged)
       (specReset e) default
@@ -2190,17 +2208,14 @@ private def verifyMetaInitDeclsA (sp : SearchPath) (env : Environment)
     (Lean.Compiler.LCNF.impureExt.setState (asyncMode := .sync) (log := .unlogged)
       e2 {}).setMainModule m
   let ovWith (eB ePub : Environment) (cM : Option ModuleIdx) : Environment :=
-    AuditAxiomsCEmit.hideForeignPureExtsE Lean.Compiler.LCNF.baseExt Lean.Compiler.LCNF.monoExt
-      Lean.Compiler.LCNF.UnreachableBranches.functionSummariesExt
-      (AuditAxiomsCEmit.overlayExpPureExtsE Lean.Compiler.LCNF.baseExt Lean.Compiler.LCNF.monoExt
-        Lean.Compiler.LCNF.UnreachableBranches.functionSummariesExt eB ePub cM
-        (fun _ => false) (fun _ => false) isNSIdx) cM (some ePub)
+    AuditAxiomsCEmit.hideForeignPureExtsE bE mE fE (AuditAxiomsCEmit.overlayExpPureExtsE bE mE fE
+      eB ePub cM (fun _ => false) (fun _ => false) isNSIdx) cM (some ePub)
   let pubMetaRef ← IO.mkRef ({} : Std.HashMap Name (Option Environment))
   let loadPubAll : IO (Option Environment) := do
     let mut (imps, snI, mq) : Array Import × Std.HashSet Name × Array Name := (#[], {}, todoMods)
     while !mq.isEmpty do
-      let m := mq.back!; mq := mq.pop
-      if snI.contains m then continue else snI := snI.insert m; imps := imps.push { module := m }
+      let m := mq.back!; mq := mq.pop; if snI.contains m then continue
+      snI := snI.insert m; imps := imps.push { module := m }
       if let some md := env.getModuleIdx? m |>.bind (env.header.moduleData[·.toNat]?) then
         for imp in md.imports do
           if (imp.isMeta || !trustedStd.contains imp.module) && !snI.contains imp.module then
@@ -2215,12 +2230,9 @@ private def verifyMetaInitDeclsA (sp : SearchPath) (env : Environment)
     let ov' ← try some <$> importModules imps {} 0 (loadExts := false) (level := .exported)
       catch _ => pure none
     pubMetaRef.modify (·.insert gMod ov'); return ov'
-  let mut (eCur, ePubMask?, ePubAll?, pubTr, verIr) :
-      Environment × Option Environment × Option Environment × Bool × Std.HashSet Name :=
-    (eClean, none, none, false, {})
+  let mut (eCur, ePubMask?, ePubAll?, pubTr, verIr) : Environment × Option Environment ×
+      Option Environment × Bool × Std.HashSet Name := (eClean, none, none, false, {})
   let mut modHint : Std.HashMap Name (Bool × Bool × Bool) := {}
-  let (bE, mE, sE, fE) := (Lean.Compiler.LCNF.baseExt, Lean.Compiler.LCNF.monoExt,
-    Lean.Compiler.LCNF.impureSigExt, Lean.Compiler.LCNF.UnreachableBranches.functionSummariesExt)
   for r in sortedReps do
     let grp := grpMap[r]!; let cM := env.getModuleIdxFor? grp[0]!
     let gMod := cM.bind (env.header.moduleNames[·.toNat]?) |>.getD env.header.mainModule
@@ -2339,10 +2351,9 @@ private def runInitTodoA (env : Environment) (getModIR : Nat → Array IR.Decl)
   let (mp, stdIrMu) := (buildSymToMod env getModIR trustedStd initMods,
     ← Std.Mutex.new (none : Option (Std.HashSet String × Std.HashMap String UInt64)))
   let getStdSyms : IO (Std.HashSet String × Std.HashMap String UInt64) := do
-    if let some s ← stdIrMu.atomically get then return s
-    let s := buildStdIrSyms env getModIR trustedStd; stdIrMu.atomically (set (some s)); return s
-  let checkItem (m : Name) (dC : ModCData) (fns : Array String) : IO (Except String
-      (Std.HashMap Name (Std.HashSet Name) × Array (Name × String × Nat))) := do
+    (← stdIrMu.atomically get).getDM do
+      let s := buildStdIrSyms env getModIR trustedStd; stdIrMu.atomically (set (some s)); pure s
+  let checkItem (m : Name) (dC : ModCData) (fns : Array String) : IO (Except String _) := do
     let visM ← IO.mkRef ({} : Std.HashMap Name (Std.HashSet Name)); let mut keys := #[]
     for fn in fns do
       if (← isSafeInitFnC env getModIR getModInits mp getStdSyms visM dC 16 fn #[] {}).isNone then
@@ -2351,8 +2362,7 @@ private def runInitTodoA (env : Environment) (getModIR : Nat → Array IR.Decl)
     return .ok (← visM.get, keys)
   let mergeVis (a b : Std.HashMap Name (Std.HashSet Name)) :=
     b.fold (init := a) fun acc k s => acc.insert k (s.fold (·.insert ·) (acc[k]?.getD {}))
-  let runW (w : Nat) : IO (Except String
-      (Std.HashMap Name (Std.HashSet Name) × Array (Name × String × Nat))) := do
+  let runW (w : Nat) : IO (Except String _) := do
     let mut (j, vm0, ks0) := (w, ({} : Std.HashMap Name (Std.HashSet Name)), #[])
     while h : j < pending.size do
       let (m, dC, fns) := pending[j]; j := j + max 1 (min 8 pending.size)
@@ -2367,8 +2377,7 @@ private def runInitTodoA (env : Environment) (getModIR : Nat → Array IR.Decl)
       for tk in ← (Array.range (min 8 pending.size)).mapM fun w =>
           IO.asTask (prio := .dedicated) (runW w) do
         match ← IO.ofExcept tk.get with
-        | .error err => return some err
-        | .ok (vm, ks) => av := mergeVis av vm; ak := ak ++ ks
+        | .error err => return some err | .ok (vm, ks) => av := mergeVis av vm; ak := ak ++ ks
       pure (av, ak)
   if let some badM ← verifyMetaInitDeclsA sp env trustedStd getModIR allVis verInds then
     return some s!"forged @[init]/attr callback IR in {badM} (from {root})"
@@ -2423,11 +2432,9 @@ public def collectRuntimeCafs (env : Environment) (getModIR : Nat → Array IR.D
           return .error s!"unowned init CAF aux {nm} (owner {own}) in {m} (from {root})"
         cafOut := cafOut.push (m, nm, own, if isMetaCaf then 2 else 1)
     return .ok (if dC.initCalls.isEmpty then none else some (m, dC), cafOut)
-  let mut (out, initTodo) :
-      Array (Name × Name × Name × UInt8) × Array (Name × ModCData) := (#[], #[])
+  let mut (out, initTodo) := ((#[] : Array (Name × Name × Name × UInt8)), (#[] : Array _))
   let nW := min 8 jobs.size
-  let runW (w : Nat) :
-      IO (Except String (Array (Name × ModCData) × Array (Name × Name × Name × UInt8))) := do
+  let runW (w : Nat) : IO (Except String _) := do
     let mut (initsW, cafsW, j) := (#[], #[], w)
     while j < jobs.size do
       let (i, m) := jobs[j]!; j := j + max 1 nW
@@ -2453,45 +2460,38 @@ public def checkEnvModulesC (env : Environment) (getModIR : Nat → Array IR.Dec
     if !trustedStd.contains m && !initMods.contains m then jobs := jobs.push (i, m)
   let checkOne (i : Nat) (m : Name) : IO (Except String (Option (Name × ModCData))) := do
     let pkg? := env.getModulePackageByIdx? i
+    let bad (msg : String) : Except String (Option (Name × ModCData)) :=
+      .error s!"{msg} in {m} (from {root})"
     let some dC ← loadModC m (m == `LeanQbeNative && pkg? == some "leanqbe_native") pkg?
-      | return .error s!"missing .c for module {m} (from {root})"
-    if !dC.initOk then return .error s!"invalid .c syntax/init order in {m} (from {root})"
-    if dC.hasMain && env.getModuleIdxFor? `main != some i then
-      return .error s!"unexpected main/run_main in module {m} (from {root})"
-    let .ok (owned, extDecls) := buildModOwnedIR env getModIR i
-      | return .error s!"bad IR in module {m} (from {root})"
+      | return bad "missing .c"
+    if !dC.initOk then return bad "invalid .c syntax/init order"
+    if dC.hasMain && env.getModuleIdxFor? `main != some i then return bad "unexpected main"
+    let .ok (owned, extDecls) := buildModOwnedIR env getModIR i | return bad "bad IR"
     let (inits, (initFnSyms, initValSyms)) := (getModInits i, buildInitSyms env (getModInits i))
     if let some err ← checkModCStructCached env getModIR i m dC owned extDecls inits then
       return .error s!"{err} (from {root})"
     for (sym, _) in dC.fnMap do
       if sym.startsWith "_init_" then
-        if !(owned[(sym.drop 6).toString]? matches some (_, .fdecl _ #[] ..)) then
-          return .error s!"unowned/invalid C init fn {sym} in {m} (from {root})"
+        if !(owned[(sym.drop 6).toString]? matches some (_, .fdecl _ #[] ..)) then return bad sym
       else if !(owned[sym]?.any fun | (_, .fdecl _ xs ..) => !xs.isEmpty | _ => false) then
-        return .error s!"unowned/invalid C fn {sym} in {m} (from {root})"
-    for (sym, tgt) in dC.ptrMap do if !owned.contains sym || !dC.valMap.contains tgt then
-      return .error s!"unowned C ground ptr {sym} -> {tgt} in {m} (from {root})"
-    for (vs, _) in dC.valMap do if !(stripGroundValSym? vs).any owned.contains then
-      return .error s!"unowned/invalid C ground value {vs} in {m} (from {root})"
-    for nm in dC.localDeclSyms do if !owned.contains nm && !extDecls.contains nm then
-      return .error s!"unowned C local decl {nm} in {m} (from {root})"
-    for fn in dC.initCalls do if !owned.contains fn || !initFnSyms.contains fn then
-      return .error s!"unowned/unregistered @[init] call {fn} in {m} (from {root})"
-    for s in dC.initVals do if !owned.contains s || !initValSyms.contains s then
-      return .error s!"unowned/unregistered @[init] val {s} in {m} (from {root})"
-    for fn in initFnSyms do if !dC.initCalls.contains fn then
-      return .error s!"missing @[init] C call {fn} in {m} (from {root})"
+        return bad sym
+    for (sym, tgt) in dC.ptrMap do
+      if !owned.contains sym || !dC.valMap.contains tgt then return bad sym
+    for (vs, _) in dC.valMap do if !(stripGroundValSym? vs).any owned.contains then return bad vs
+    for nm in dC.localDeclSyms do if !owned.contains nm && !extDecls.contains nm then return bad nm
+    for fn in dC.initCalls do if !owned.contains fn || !initFnSyms.contains fn then return bad fn
+    for s in dC.initVals do if !owned.contains s || !initValSyms.contains s then return bad s
+    for fn in initFnSyms do if !dC.initCalls.contains fn then return bad s!"missing @[init] {fn}"
     return .ok (if dC.initCalls.isEmpty then none else some (m, dC))
-  let mut initTodo : Array (Name × ModCData) := #[]; let nW := min 8 jobs.size
-  let runW (w : Nat) : IO (Except String (Array (Name × ModCData))) := do
+  let mut (initTodo, nW) := ((#[] : Array (Name × ModCData)), min 8 jobs.size)
+  let runW (w : Nat) : IO (Except String _) := do
     let mut (out, j) : Array (Name × ModCData) × Nat := (#[], w)
     while j < jobs.size do
       let (i, m) := jobs[j]!; j := j + max 1 nW
       match ← checkOne i m with
       | .error e => return .error e | .ok (some p) => out := out.push p | .ok none => pure ()
     return .ok out
-  if nW <= 1 then
-    match ← runW 0 with | .error e => return some e | .ok ps => initTodo := ps
+  if nW <= 1 then match ← runW 0 with | .error e => return some e | .ok ps => initTodo := ps
   else for tk in ← (Array.range nW).mapM fun w => IO.asTask (prio := .dedicated) (runW w) do
     match ← IO.ofExcept tk.get with
     | .error e => return some e | .ok ps => initTodo := initTodo ++ ps

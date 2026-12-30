@@ -2402,8 +2402,8 @@ partial def buildStdApMaskC (eP : Environment) (getModIR : Nat → Array IR.Decl
     `Lean.MessageData, `Lean.Options, `Lean.Environment, `Lean.Core.State, `Lean.Core.Context,
     `Lean.Meta.Context, `Lean.Meta.State, `ST.Ref, `IO.Ref, `lcErased, `lcVoid].contains u
   let ms := eP.header.moduleNames
-  let mut (apMap, calls, ovf) : HashMap Name UInt64 ×
-      Array (Name × Array (Name × Array UInt64)) × HashSet Name := ({}, #[], {})
+  let mut (apMap, calls) : HashMap Name UInt64 × Array (Name × Array (Name × Array UInt64)) :=
+    ({}, #[])
   for j in [:ms.size] do if srE.contains ms[j]! && isSafeMod ms[j]! then
     for d in getModIR j do if let .fdecl nm xs _ bd _ := d then
       let bNm := match nm with | .str p "_boxed" => p | u => u
@@ -2411,8 +2411,9 @@ partial def buildStdApMaskC (eP : Environment) (getModIR : Nat → Array IR.Decl
       let pm0 := (Array.range (min xs.size 64)).foldl (init := ({} : HashMap Nat UInt64)) fun m i =>
         if xs[i]!.ty.isScalar || xs[i]!.ty.isErased || (bPs.size == xs.size &&
           isNonClosTy bPs[i]!.type) then m else m.insert xs[i]!.x.idx ((1 : UInt64) <<< i.toUInt64)
-      let (apM, cs, _) := scan pm0 0 #[] {} bd; if xs.size > 64 then ovf := ovf.insert nm
-      if apM != 0 then apMap := apMap.insert nm (if xs.size > 64 then ~~~0 else apM)
+      let (apM, cs, _) := scan pm0 0 #[] {} bd
+      if xs.size > 64 then apMap := apMap.insert nm (~~~0)
+      else if apM != 0 then apMap := apMap.insert nm apM
       if !cs.isEmpty then calls := calls.push (nm, cs)
   for _ in [:8] do
     let mut chg := false
@@ -2420,8 +2421,7 @@ partial def buildStdApMaskC (eP : Environment) (getModIR : Nat → Array IR.Decl
       let cur := apMap[nm]?.getD 0; let mut nxt := cur
       for (g, aMs) in cs do let gm := apMap[g]?.getD 0; if gm != 0 then for k in [:aMs.size] do
         if k >= 64 || ((gm >>> k.toUInt64) &&& 1) == 1 then nxt := nxt ||| aMs[k]!
-      if nxt != cur then apMap := apMap.insert nm (if ovf.contains nm then ~~~0 else nxt)
-        chg := true
+      if nxt != cur then apMap := apMap.insert nm nxt; chg := true
     if !chg then break
   apMap.fold (init := ({} : HashMap String UInt64)) fun acc nm m =>
     let s := cSymOf eP nm; if m != 0 && stdSyms.contains s then acc.insert s m else acc
