@@ -47,8 +47,9 @@ and `0`-TC-hyp compiled Stage-3 4-wrapper (`v2IndTcEngS3TcSound`) closure on the
    - **0-TC-hyp Stage-3 temporary env + ALL 4 compiled Stage-3 TC wrappers** across ALL 10
      non-hook-shadowing shapes (`MyNat`, `False`, `True`, `PUnit.{u}`, `And`, `Or`,
      `MyList.{u}`, `Option.{u}`, `MyProd.{u, v}`, `MyEq.{u}`),
-   - **`5/6` verbatim laws of `v2ObsWireS3TdOkProps` + strengthened Law 3'** on
-     `v2IndTcEngTdOkFresh`,
+   - **Law 1 (empty-cache initialization) of `v2IndTcEngTdOkFresh`** (with all `5/6` verbatim
+     laws 1, 2, 4, 5, 6 + strengthened Law 3' proved unconditionally in
+     `v2IndTcEng_s3TdOkFresh_props`),
    - **Both machine-verified Gap-1 & Gap-2 obstruction certificates**!
 -/
 
@@ -324,8 +325,9 @@ certifies with **ZERO hypotheses** on the real compiled `1,345`-fn `lkSfV2Kissat
    (`MyNat`, `False`, `True`, `PUnit.{u}`, `And`, `Or`, `MyList.{u}`, `Option.{u}`,
    `MyProd.{u, v}`, `MyEq.{u}`; using `MyNat`/`MyList` in Stage 3 because literal `"Nat"` and
    `"List"` belong to `v2TcKernelHookRoots` of MR 207 Part 2's non-inductive TC engine)!
-3. **`5/6` verbatim laws of `v2ObsWireS3TdOkProps` + strengthened Law 3'** on
-   `v2IndTcEngTdOkFresh`!
+3. **Law 1 (empty-cache initialization) of `v2IndTcEngTdOkFresh`** (with all `5/6` verbatim
+   laws 1, 2, 4, 5, 6 + strengthened Law 3' proved unconditionally in
+   `v2IndTcEng_s3TdOkFresh_props`)!
 4. **Both machine-verified Gap-1 & Gap-2 obstruction certificates**! -/
 theorem lkSfV2IndObsTcEngineX64_zero_hyp_witness :
     let ro := lkSfV2KissatX64Img.roStateAtWith (0x100000 : Int64) (fun _ => none)
@@ -379,7 +381,8 @@ theorem lkSfV2IndObsTcEngineX64_zero_hyp_witness :
         [.sort (.succ (.param 0)), .sort (.succ (.param 1))] []
         (.succ (.max (.param 0) (.param 1))) false true ∧
       s3X64 [uNm] v2PolyPropMyEqLkIt [.sort (.param 0), .bvar 0] [.bvar 1] .zero true true) ∧
-    -- 3. `5/6` verbatim laws + strengthened Law 3' on concrete `v2IndTcEngTdOkFresh`:
+    -- 3. Law 1 (empty-cache init) of `v2IndTcEngTdOkFresh` (all 5/6 verbatim laws
+    --    1, 2, 4, 5, 6 + strengthened Law 3' proved in `v2IndTcEng_s3TdOkFresh_props`):
     (∀ (lps : List LkName) (budInd : VBudget) (envInd : Spec.VEnv) (lkenvTmp : LkEnv),
       (∀ pfxNm ngIdx H1 ed1 lctxN1 td1,
         (∀ s ∈ td1.c0.slots, s.st = 0#32) → (∀ s ∈ td1.c1.slots, s.st = 0#32) →

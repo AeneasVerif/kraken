@@ -22,11 +22,14 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/
 `class`/`abbrev .*Hyp`**):
 
-1. **Additional Concrete Inductive Fixtures:**
-   `v2IndTcEngOrLkIt` (`Or : Prop → Prop → Prop`, small-elim disjunctive `Prop`) and
-   `v2IndTcEngMyProdLkIt` (`MyProd.{u, v} : Type u → Type v → Type (max u v)`, 2-universe
-   polymorphic structure with eta + large elim), complementing `Nat`, `False`, `True`, `PUnit.{u}`,
-   `And`, `List.{u}`, `Option.{u}`, and indexed polymorphic K-like `MyEq.{u}`!
+1. **Additional Concrete Inductive Fixtures (`v2IndTcEngMyNatLkIt`, `v2IndTcEngMyListLkIt`,
+   `v2IndTcEngOrLkIt`, `v2IndTcEngMyProdLkIt`):**
+   non-hook-shadowing `MyNat : Type` and `MyList.{u} : Type u → Type u` (for Stage-3
+   non-inductive TC-engine instantiation avoiding `v2TcKernelHookRoots`), plus
+   `Or : Prop → Prop → Prop` (small-elim disjunctive `Prop`) and
+   `MyProd.{u, v} : Type u → Type v → Type (max u v)` (2-universe polymorphic structure with
+   eta + large elim), complementing `Nat`, `False`, `True`, `PUnit.{u}`, `And`, `List.{u}`,
+   `Option.{u}`, and indexed polymorphic K-like `MyEq.{u}`!
 2. **`v2IndTcEng_stage3_envAndTc_of_empty` (`0` TC hyps!):**
    single-shot Stage-3 temporary non-inductive environment lift (`v2IndTcEng_stage3_envOk`) +
    ALL 4 compiled Stage-3 TC wrappers (`v2IndTcEngS3TcSound`) on `sfV2IndCanonPreEnv`!
@@ -35,13 +38,16 @@ meta import LeanQbe.T.Native.Std3Guard
    certifies with **ZERO hypotheses** on real compiled
    `sfV2IndCanonPreEnv lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro`:
    - **0-TC-hyp full compiled Stage-1 `lk_v2_ind_check_type`** (`v2IndTcEngWireSt0Ready →
-     v2Stage1CheckOkCastB ∧ V2IndObsWireSt1`) across ALL 10 inductives (`Nat`, `False`, `True`,
-     `PUnit.{u}`, `And`, `Or`, `List.{u}`, `Option.{u}`, `MyProd.{u, v}`, `MyEq.{u}`),
-   - **0-TC-hyp Stage-3 temporary env + ALL 4 compiled Stage-3 TC wrappers** (`lk_v2_ind_tc_check`,
-     `lk_v2_ind_tc_is_def_eq`, `lk_v2_ind_tc_infer`, `lk_v2_ind_tc_ensure_sort`) across ALL 10
-     inductives,
-   - **`5/6` verbatim laws of `v2ObsWireS3TdOkProps` + strengthened Law 3'** on
-     `v2IndTcEngTdOkFresh`,
+     v2Stage1CheckOkCastB ∧ V2IndObsWireSt1`) across ALL 10 inductives including `Nat` and
+     `List.{u}` (`Nat`, `False`, `True`, `PUnit.{u}`, `And`, `Or`, `List.{u}`, `Option.{u}`,
+     `MyProd.{u, v}`, `MyEq.{u}`),
+   - **0-TC-hyp Stage-3 temporary non-inductive env + ALL 4 compiled Stage-3 TC wrappers**
+     (`lk_v2_ind_tc_check`, `lk_v2_ind_tc_is_def_eq`, `lk_v2_ind_tc_infer`,
+     `lk_v2_ind_tc_ensure_sort`) across ALL 10 non-hook-shadowing shapes (`MyNat`, `False`,
+     `True`, `PUnit.{u}`, `And`, `Or`, `MyList.{u}`, `Option.{u}`, `MyProd.{u, v}`, `MyEq.{u}`),
+   - **Law 1 (empty-cache initialization) of `v2IndTcEngTdOkFresh`** (with all `5/6` verbatim
+     laws 1, 2, 4, 5, 6 + strengthened Law 3' proved unconditionally in
+     `v2IndTcEng_s3TdOkFresh_props`),
    - **Both machine-verified obstruction certificates** (`v2IndTcEng_gap1_poisoned_c0_obstruction`
      and `v2IndTcEng_gap2_law3_lit_obstruction`)!
 -/
@@ -97,7 +103,7 @@ open UnivV2IndObsTcEngStage3 (v2IndTcEngS3TcSound v2IndTcEng_s3TcSound_discharge
 
 attribute [local irreducible] sfCanonΓL1 sfCanonΓ2Plain sfV2IndCanonPreEnv lkSfAccHookMod
 
-/-! ## 1. Additional Concrete Inductive Fixtures (`Or`, `MyProd.{u, v}`) -/
+/-! ## 1. Additional Concrete Inductive Fixtures (`MyNat`, `MyList.{u}`, `Or`, `MyProd.{u, v}`) -/
 
 public section
 
@@ -453,8 +459,9 @@ certifies with **ZERO hypotheses** on real compiled
    (`MyNat`, `False`, `True`, `PUnit.{u}`, `And`, `Or`, `MyList.{u}`, `Option.{u}`,
    `MyProd.{u, v}`, `MyEq.{u}`; using `MyNat`/`MyList` in Stage 3 because literal `"Nat"` and
    `"List"` belong to `v2TcKernelHookRoots` of MR 207 Part 2's non-inductive TC engine)!
-3. **`5/6` verbatim laws of `v2ObsWireS3TdOkProps` + strengthened Law 3'** on
-   `v2IndTcEngTdOkFresh`!
+3. **Law 1 (empty-cache initialization) of `v2IndTcEngTdOkFresh`** (with all `5/6` verbatim
+   laws 1, 2, 4, 5, 6 + strengthened Law 3' proved unconditionally in
+   `v2IndTcEng_s3TdOkFresh_props`)!
 4. **Both machine-verified obstruction certificates** (`v2IndTcEng_gap1_poisoned_c0_obstruction`
    and `v2IndTcEng_gap2_law3_lit_obstruction`)! -/
 theorem v2IndObsTcEng_archFree_zero_hyp_witness :
@@ -507,7 +514,8 @@ theorem v2IndObsTcEng_archFree_zero_hyp_witness :
         [.sort (.succ (.param 0)), .sort (.succ (.param 1))] []
         (.succ (.max (.param 0) (.param 1))) false true ∧
       s3ZeroHyp [uNm] v2PolyPropMyEqLkIt [.sort (.param 0), .bvar 0] [.bvar 1] .zero true true) ∧
-    -- 3. `5/6` verbatim laws + strengthened Law 3' on concrete `v2IndTcEngTdOkFresh`:
+    -- 3. Law 1 (empty-cache init) of `v2IndTcEngTdOkFresh` (all 5/6 verbatim laws
+    --    1, 2, 4, 5, 6 + strengthened Law 3' proved in `v2IndTcEng_s3TdOkFresh_props`):
     (∀ (lps : List LkName) (budInd : VBudget) (envInd : Spec.VEnv) (lkenvTmp : LkEnv),
       (∀ pfxNm ngIdx H1 ed1 lctxN1 td1,
         (∀ s ∈ td1.c0.slots, s.st = 0#32) → (∀ s ∈ td1.c1.slots, s.st = 0#32) →

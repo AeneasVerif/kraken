@@ -16,24 +16,29 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 IndObs Stage-1 Direct-Engine Discharge — Shard 2: Full Direct Stage-1 Walk
+# V2 IndObs TC Engine Closure — Shard 3b: Bounded Stage-1 Telescope Loop Walk
   (`SingleFile/UnivV2IndObsTcEngS1Loop`)
 
-100% architecture-free (`0` ISA imports `#eval` guard, `set_option autoImplicit false`,
-`XPost := False`, `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`,
-`0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
+100% architecture-free (`0` ISA imports `#eval` guard including `LeanQbe.T.RiscV`,
+`set_option autoImplicit false`, `set_option framecalc.check true`, `XPost := False`, `<= std3`,
+`100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new
+public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
-1. **Direct-Engine Stage-1 Bounded Loop (`s1w_loop_param`, `s1w_loop_idx`,
+1. **Loop State & Heap-Monotonicity Helpers (`v2IndTcEng_s1_lift_keep`,
+   `v2IndTcEng_s1_leOn_trans`, `v2IndTcEngS1LoopState`):**
+   packages the bounded Stage-1 telescope-walk invariant over `lctxN`/`lctxNSav`, `Δ`, `par`,
+   `cur`, and `v2IndTcPre`.
+2. **Bounded Stage-1 Telescope Loop Walk (`s1w_loop_param`, `s1w_loop_idx`,
    `v2IndTcEng_s1_loop_walk`):**
-   walks `v2IndCheckTypeLoop` (`k = nparams.toNat + 16 + 1 ≤ 33`) using ONLY
-   `v2IndSem_s1_mkLocalFor_direct`, `v2IndSem_s1_loop_open_whnf_direct`,
-   `v2IndSem_s1_checkTypeTail_direct`, and `v2Obs_tcCastMeta_of_gEnvIndState` (`0` TC hyps!).
-2. **Full Direct-Engine Stage-1 Theorem (`v2IndSem_stage1_check_type_direct`):**
-   lifts `V2IndObsWireSt0` → `v2Stage1CheckOkCastB ∧ V2IndObsWireSt1` directly on real compiled
-   `sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro` using ONLY `GEnvIndState`,
-   `DefEqsConstInvB`, and **`v2IndSemS1CheckOnly`** — **ZERO `v2ObsIndStage1Sem`, ZERO
-   `V2IndObsStage1Callees`, ZERO `V2IndObsTcFamily`, ZERO `TcLower*InvH`, ZERO
-   `sfTcCompiledExtEnv`, ZERO abstract `Frame`/`invH`/`lctxOk`/`hMkLoc`/`hAllocBr`!**
+   walks `v2IndCheckTypeLoop` (`k = nparams.toNat + 16 + 1 ≤ 33`) into
+   `v2IndCheckTypeTail ... (v2IndSemS1DirectPost ...)` on real compiled
+   `sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro`, parameterized directly by
+   `hmE : TcCastMeta (fun k => k ≤ 8) budSub env (fun _ _ _ _ _ _ => False) lkenv` and
+   `v2IndTcEngS1LoopState` using `v2IndSem_s1_mkLocalFor_direct`,
+   `v2IndSem_s1_loop_open_whnf_direct`, and `v2IndSem_s1_checkTypeTail_direct` (`0` TC hyps!).
+   Consumed by `SingleFile/UnivV2IndObsTcEngS1Walk` together with Shard 3's
+   `v2IndTcEng_s1_tcCheck_of_engine` / `v2IndTcEngS1CheckReady` to discharge Stage-1
+   `lk_v2_ind_check_type`.
 -/
 
 set_option autoImplicit false

@@ -1353,8 +1353,8 @@ theorem v2IndTcEng_s3_tcEnsureSort_of_engine
 
 /-- **Complete 4-Wrapper Stage-3 Compiled TC-Soundness Package (`v2IndTcEngS3TcSound`):**
 packages ALL 4 compiled Stage-3 TC wrappers (`lk_v2_ind_tc_{check,is_def_eq,infer,ensure_sort}`)
-on `sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro` plus `v2IndTcEngTdOk` / `v2IndTcEngTdOkFresh`
-structural laws (`5/6` verbatim + strengthened Law 3')! -/
+on `sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro`, each preserving
+`v2IndTcEngS3CacheReady`. -/
 @[expose] def v2IndTcEngS3TcSound (L1Mod L2PlainMod : Module) (semL2Plain : Env → Env)
     (ro : RoState) (rt pool : BitVec 64) (budInd : VBudget) (envInd : Spec.VEnv)
     (lkenvTmp : LkEnv) (lps : List LkName) : Prop :=

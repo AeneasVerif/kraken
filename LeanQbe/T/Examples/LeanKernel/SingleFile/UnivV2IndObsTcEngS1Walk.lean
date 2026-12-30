@@ -97,7 +97,7 @@ open scoped LeanQbe.T.FC
 
 attribute [local irreducible] sfCanonΓL1 sfCanonΓ1bPlain sfCanonΓ2Plain sfV2IndCanonPreEnv
 
-/-! ## 3. Direct Full Compiled Stage-1 Walk (`v2IndTcEng_stage1_check_type_discharged`) -/
+/-! ## 1. Direct Full Compiled Stage-1 Walk (`v2IndTcEng_stage1_check_type_discharged`) -/
 
 private theorem s1w_steps7_10
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}

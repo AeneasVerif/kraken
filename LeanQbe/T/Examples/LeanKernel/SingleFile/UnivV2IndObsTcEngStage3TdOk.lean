@@ -1149,9 +1149,9 @@ theorem v2IndTcEng_s3TdOkFresh_props {budInd : VBudget} {envInd : Spec.VEnv} {lk
       · exact hPsetTr hTc1.2.2.2.2.2.2.2.2.1 hs0 e h0 hst
       · exact hPsetTr hTc1.2.2.2.2.2.2.2.2.2 hs1 e h1' hst
 
-/-- Laws 1, 2, 3', 5, 6 on `v2IndTcEngTdOk` (`0` hypotheses!), derived cleanly alongside
-`v2IndTcEng_s3TdOkFresh_props` (note: Law 4 requires `k < ngIdx.toNat ∨ k = 2 ^ 32`, proved in
-`v2IndTcEng_s3TdOkFresh_props`). -/
+/-- Laws 1, 2, and 5 on `v2IndTcEngTdOk` (`0` hypotheses!), derived cleanly alongside
+`v2IndTcEng_s3TdOkFresh_props` (which proves all `5/6` verbatim laws 1, 2, 4, 5, 6 plus
+strengthened Law 3' on `v2IndTcEngTdOkFresh`). -/
 theorem v2IndTcEng_s3TdOk_props {budInd : VBudget} {envInd : Spec.VEnv} {lkenvTmp : LkEnv}
     {lps : List LkName} (rt pool : BitVec 64) :
     let tdOk := v2IndTcEngTdOk budInd envInd lkenvTmp lps
