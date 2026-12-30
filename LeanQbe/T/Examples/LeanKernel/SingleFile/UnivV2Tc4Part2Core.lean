@@ -25,7 +25,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 TC4 Entry Discharge Part 2 — Shard 17a: Semantic Cut Invariant, Combinators & Dead Ranks
+# V2 TC4 Entry Discharge Part 2 — Shard 17a: Semantic Cut Invariant & Core Helpers
 (`SingleFile/UnivV2Tc4Part2Core`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -33,15 +33,16 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/
 `class`/`abbrev .*Hyp`**):
 
-1. **Universal-`Δ` semantic relations** (`v2SemWhnfRel`, `v2SemInferRel`, `v2SemDefEqRel`) and
-   3-cut mutual-induction invariant **`v2SemCutAt`** on `v2TcSemInvB` + `lkTcFullRecEnv Γext`!
-2. **Automatic fvar-freshness & empty-context translation** (`v2Tc4_fvarsFresh_of_trExprS`,
-   `v2Tc4_trExprS_empty_of_noFVar`, `v2Tc4_ctx_strengthen_all`) and **cache bridges**
-   (`v2SemWhnfRel_to_mapEntryValid`, `v2SemWhnfRel_of_mapFind`).
-3. **Exact-RC `lkTcFullStepPrev` combinators** (`v2_cCall_l1`, `v2_fail`, `v2_adoptExpr`,
-   `v2_scopedRecDepthEnter`, `v2_recDepthExit`) and **constant-depth dead-branch proofs**
-   (`v2Sem_nameIsNatOp_zero_ok`, `v2Dead_reduceNat_false`, `v2Dead_inductiveReduceRec_false`,
-   `v2Dead_reduceRecursor_false`, `v2Dead_lkReduceRecursor_false`).
+1. **Universal-`Δ` semantic relations & 3-cut invariant**: `v2SemWhnfRel`, `v2SemInferRel`,
+   `v2SemDefEqRel`, `v2DefEqSortOk`, `v2DefEqPre`, `v2SemCallStep`, and the 3-cut
+   mutual-induction invariant **`v2SemCutAt`** on `v2TcSemInvB` + `lkTcFullRecEnv Γext`.
+2. **Monotonicity, fvar-freshness & cache bridges**: `v2SemCallStep_refl`, `v2SemCallStep_trans`,
+   `v2CtxCompatCastB_of_callStep`, `v2SemWhnfRel_refl`, `v2SemWhnfRel_mono_fvSt`,
+   `v2SemWhnfRel_trans`, `v2SemInferRel_mono_fvSt`, `v2SemDefEqRel_mono_fvSt`,
+   `v2Tc4_noMData_of_noLitProjMData`, `v2Tc4_lookupFVar_in_store`, `v2Tc4_fvarsFresh_of_trExprS`,
+   `v2SemWhnfRel_to_mapEntryValid`, and `v2SemWhnfRel_of_mapFind`.
+3. **Exact-RC L1 call helper & constant-depth zero-return checks**: `v2_cCall_l1`,
+   `v2Sem_nameIsNatOp_zero_ok`, and `v2Sem_cinfoIsRec_zero_ok`.
 -/
 
 set_option autoImplicit false

@@ -29,8 +29,8 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 TC Triad Closure — Shard 5: End-to-End Arch-Free Full-CIC Top Hub
-(`SingleFile/UnivV2TcTriadCloseTop`)
+# V2 TC4 Entry Discharge Part 2 — End-to-End Arch-Free Full-CIC Top Hub
+(`SingleFile/UnivV2Tc4Part2EndTop`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
@@ -38,22 +38,21 @@ meta import LeanQbe.T.Native.Std3Guard
 `class`/`abbrev .*Hyp`**):
 
 Exports the end-to-end arch-free Full-CIC (`tcOkVal3`, NEVER `okVal := False`!) Grand Fusion
-closure across non-inductive streams (canonical `std3` `.axDecl`, kernel-hook-non-shadowing
-bound-8 `.lit`/`.mdata`/`.proj`-free `.defnDecl` / `.thmDecl`, plus safe rejection of
-`.opaqueDecl` / `.mutualDefnDecl`, `.quotDecl` since `Hooks`/`Top` maintain
-`lkenv.find? "Eq" = none ∧ lkenv.quotInit = false` — whereas `Step` handles `.quotDecl` for
-`quotInit = false/true` — and 100% of malformed streams) under REAL LIVE Kissat Mode-V
+closure across non-inductive streams via `v2Part2_addDecl_bound8_fullCic_sound`, which maintains
+`lkenv.find? "Eq" = none ∧ lkenv.quotInit = false` (accepting well-typed canonical `std3`+`Bound8`
+`.axDecl` / `.defnDecl` / `.thmDecl`, and safely rejecting `.quotDecl` from empty `lkenv`,
+`.opaqueDecl` / `.mutualDefnDecl`, and 100% of malformed streams) under REAL LIVE Kissat Mode-V
 (`hooks = blk + 400#64 ≠ 0#64`):
-1. **`v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed`**: proves
+1. **`v2Part2_checkSingleFileStd3_bound8_fullCic_uncond`**: proves
    `ArenaSpecLiftNoWrap ro.mem (lkSfV2SingleFileStd3Abi slabLen)
    (lkSfV2SingleFileStd3NoMDataNoIndBound8Dom slabLen maxArena) lkSfV2SingleFileStd3FullCicPost`
-   with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO `TcLowerCicInvH`**, **ZERO `hEnterInv`**,
-   **ZERO `hExitInv`**, **ZERO `hDeclSoundNonInd`**, **ZERO memory-safety hooks**, and **ZERO
-   Kissat/JIT/callback/pin hooks** — parameterized ONLY by the hardened 4-entry TC leaf
-   `v2Tc4CastBEntrySoundLe ro Ψ_tc` (requiring `v2AlignTcInv`, synced `td`/`mvTc` cache soundness,
-   pinned `mv_kissat`, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`, `SfBudAll3ArityOk`,
-   `SfBudAll3DefEqOk`, and `tcBound8Expr`)!
-2. **`v2TcTriad_checkSingleFileStd3_bound8_declContains_closed`**: direct projection onto
+   with **ZERO `hTc4`**, **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO `TcLowerCicInvH`**,
+   **ZERO `hEnterInv`**, **ZERO `hExitInv`**, **ZERO `hDeclSoundNonInd`**, **ZERO memory-safety
+   hooks**, and **ZERO Kissat/JIT/callback/pin hooks** — **unconditionally discharging**
+   `v2Tc4CastBEntrySoundLe` internally via `et_mk_tc4` → `v2Tc4Part2_entrySoundLe_discharged`
+   (taking only `api`/`apiPlain` + RO/CB/budget hypotheses + `hSlabFit`/`hArenaFit`, ZERO
+   semantic TC hypotheses!).
+2. **`v2Part2_checkSingleFileStd3_bound8_declContains_uncond`**: direct projection onto
    `lkSfV2SingleFileStd3DeclContainsPost`.
 -/
 
@@ -695,21 +694,23 @@ private theorem et_mk_tc4
 
 public section
 
-/-- **Non-Inductive Full-CIC (`tcOkVal3`) End-to-End Closed Grand Fusion
-(`v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed`):**
+/-- **Non-Inductive Full-CIC (`tcOkVal3`) End-to-End Unconditional Grand Fusion
+(`v2Part2_checkSingleFileStd3_bound8_fullCic_uncond`):**
 over `lkSfV2SingleFileStd3NoMDataNoIndBound8Dom slabLen maxArena` (covering 100% of malformed
-streams, empty `LKSF` `[]`, `.axDecl`, `.defnDecl`, `.thmDecl`, plus rejected `.opaqueDecl` /
-`.mutualDefnDecl`, and `.quotDecl` safely rejected since this top-level non-inductive stream driver
-starts from empty `lkenv` where `Eq` is absent and `quotInit` stays `false` — whereas `Step`'s
-`v2TcTriad_addDecl_bound8_fullCic_sound` covers `.quotDecl` for both `quotInit = false/true`),
+streams, empty `LKSF` `[]`, well-typed `std3`+`Bound8` `.axDecl` / `.defnDecl` / `.thmDecl`,
+plus safe rejection of `.opaqueDecl` / `.mutualDefnDecl` and `.quotDecl` from empty `lkenv` via
+`v2Part2_addDecl_bound8_fullCic_sound`, which maintains
+`lkenv.find? "Eq" = none ∧ lkenv.quotInit = false`),
 executing REAL LIVE Kissat Mode-V (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`),
 proves simultaneous total memory safety (`XPost := False`, `0` leaks, `8`-byte `hits`) +
 **`lkSfV2SingleFileStd3FullCicPost`** (REAL `SfBudAll3Ok` `HasTypeCastB` at `tcOkVal3` — NEVER
 `okVal := False`! + `EnvModel boundedHierarchy8` + `¬ ∃ t, HasTypeCastB ... False` +
-`SfBytesSoundDeclContainsCastB8`) with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO
-`TcLowerCicInvH`**, **ZERO `hEnterInv`**, **ZERO `hExitInv`**, **ZERO `hDeclSoundNonInd`**,
-**ZERO memory-safety hooks**, and **ZERO Kissat/JIT/callback/pin hooks** (parameterized ONLY by
-`v2Tc4CastBEntrySoundLe ro Ψ_tc`, `hSlabFit`, `hArenaFit`)! -/
+`SfBytesSoundDeclContainsCastB8`) with **ZERO `hTc4`**, **ZERO `hTcTriad`**, **ZERO `hChkTr`**,
+**ZERO `TcLowerCicInvH`**, **ZERO `hEnterInv`**, **ZERO `hExitInv`**, **ZERO `hDeclSoundNonInd`**,
+**ZERO memory-safety hooks**, and **ZERO Kissat/JIT/callback/pin hooks** — unconditionally
+discharging `v2Tc4CastBEntrySoundLe` internally via `et_mk_tc4` →
+`v2Tc4Part2_entrySoundLe_discharged` (taking only `api`/`apiPlain` + RO/CB/budget hypotheses +
+`hSlabFit`, `hArenaFit`, ZERO semantic TC hypotheses!). -/
 theorem v2Part2_checkSingleFileStd3_bound8_fullCic_uncond
     {semL2 semL2Plain : Env → Env}
     {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat}
@@ -1156,7 +1157,7 @@ theorem v2Part2_checkSingleFileStd3_bound8_fullCic_uncond
                   fun rc' mEnd Rh hrcImp hmEnd => hMkOut rc' mEnd hitsOut Rh
                     (fun h0 => ⟨declsM, hdecSf, hSound7 (hrcImp h0)⟩) hmEnd
 
-/-- Direct projection of `v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed` onto
+/-- Direct projection of `v2Part2_checkSingleFileStd3_bound8_fullCic_uncond` onto
 `lkSfV2SingleFileStd3DeclContainsPost`. -/
 theorem v2Part2_checkSingleFileStd3_bound8_declContains_uncond
     {semL2 semL2Plain : Env → Env}

@@ -41,8 +41,9 @@ UNCONDITIONALLY from the real compiled C0 `lkSfTcEngineSccMod`
    unconditionally from `v2TrEnvCastB`, `V2NonIndGEnvState`, `DefEqsConstInvB`,
    `v2TcLkEnvNonIndBound8`, and `(∀ c ws, bud.okConst c ws → tcOkVal3 ws)` /
    `(∀ df ws, bud.okDefEq df ws → tcOkVal3 ws)` with ZERO `lkExprLevelsReduced`!
-2. **`top_v2SemCutAt_all`**: closes the 3-way cyclic mutual induction (`lean__tc_infer_type_core`,
-   `lean__tc_whnf_core_cached`, `lean__tc_is_def_eq_core`) over `0..fl` (`fl = 128`) directly in
+2. **`top_mkAll` (`hCut128`)**: closes the 3-way cyclic mutual induction
+   (`lean__tc_infer_type_core`, `lean__tc_whnf_core_cached`, `lean__tc_is_def_eq_core`) over
+   `0..128` via `Nat.rec` from `top_v2SemCutAt_zero` directly in
    `lkTcFullRecEnv (semAt Γ1b B_ext)` (`B_ext := minFloor + 6 * stepCost`).
 3. **`v2Tc4Part2_entrySoundLe_discharged`**: sandwiches `v2TcSemInvB_enter` →
    `v2Rank_lk{Check,EnsureSort,IsProp,IsDefEq}` → `lkTcFullRecEnv_le_semAt` / `api.hsem` →

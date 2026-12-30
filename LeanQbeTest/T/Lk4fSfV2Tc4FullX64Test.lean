@@ -31,8 +31,13 @@ and compile-time `MetaM` guard verifying BOTH raw `ci.type.isForall = false` AND
 
 Directly instantiates MR 207 (`UnivV2Tc4Part2Top`..`UnivV2Tc4Part2EndTop`) on the **REAL compiled
 `1,345`-function, `670 KB`, `8 MiB`-stack Kissat-enabled x86-64 binary `lkSfV2KissatX64Img`**
-under **`Amd64.Native.byteSemRoRel8M`** via the **REAL LIVE Kissat Mode-V branch**
-(`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`), ONLY `hSlabFit : slabLen < 2 ^ 64`:
+under **`Amd64.Native.byteSemRoRel8M`** over `lkSfV2SingleFileStd3NoMDataNoIndBound8Dom`
+(`NoMData` + `NoInd` + `Bound8` / `tcBound8NonIndDecl`: accepting well-typed `std3`+`Bound8`
+`.axDecl`/`.defnDecl`/`.thmDecl`, safely rejecting `.quotDecl` from empty `lkenv`, `.opaqueDecl`/
+`.mutualDefnDecl`, and malformed streams, excluding inductive decls and `.lit`/`.proj`/`.mdata`)
+via the **REAL LIVE Kissat Mode-V branch** (`mvLen = 2018#64 ≠ 0#64`,
+`hooks = blk + 400#64 ≠ 0#64`, safely missing on `NoLit` terms via `v2Tc4_nb5Recog_miss_of_noLit`),
+with ONLY `hSlabFit : slabLen < 2 ^ 64`:
 1. **`lkSfV2KissatX64_v2Std3_all4NonInd_fullCic_uncond_byteSemRoRel8M`**
 2. **`lkSfV2KissatX64_v2Std3_all4NonInd_declContains_uncond_byteSemRoRel8M`**
 3. **`v2ModeVTc4EntrySoundLe_trExprS_letE_obstruction`** (0-hyp obstruction certificate)
@@ -2144,10 +2149,19 @@ private theorem gf_x64_l2_semAt_pres_and_mono (ro : RoState) :
 on Real `1,345`-fn `lkSfV2KissatX64Img`
 (`lkSfV2KissatX64_v2Std3_all4NonInd_fullCic_uncond_byteSemRoRel8M`):**
 ONLY hypothesis: `hSlabFit : slabLen < 2 ^ 64`!
+- **Exact domain scope**: `lkSfV2SingleFileStd3NoMDataNoIndBound8Dom` (`NoMData` + `NoInd` +
+  `Bound8` / `tcBound8NonIndDecl` — excludes inductive decls and `.lit`/`.proj`/`.mdata`).
+- **All 4 non-inductive declaration kinds in scope**: `.axDecl`, `.defnDecl`, and `.thmDecl` are
+  accepted when well-typed under `std3`+`Bound8`, while `.quotDecl` (from empty `lkenv`, since
+  `Eq` is inductive), `.opaqueDecl`/`.mutualDefnDecl`, and malformed streams are safely rejected
+  (`rc ≠ 0`).
+- **Live Kissat Mode-V**: `hooks = blk + 400#64 ≠ 0#64`, `mvLen = 2018#64 ≠ 0#64` runs live on the
+  real `1,345`-fn x86-64 binary and safely misses on `NoLit` non-inductive terms via
+  `v2Tc4_nb5Recog_miss_of_noLit`.
 **ZERO `hTc4`, ZERO `hTcTriad`, ZERO `hChkTr`, ZERO `TcLowerCicInvH`, ZERO `hEnterInv`,
 ZERO `hExitInv`, ZERO `hDeclSoundNonInd`, ZERO memory-safety hooks, ZERO Kissat/JIT/callback/pin
 hooks!** Discharges the 4-entry TypeChecker leaf directly from real compiled C0 `lkSfTcEngineSccMod`
-+ live Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`) + `V2NonIndGEnvState boundedHierarchy8`! -/
++ `V2NonIndGEnvState boundedHierarchy8`! -/
 theorem lkSfV2KissatX64_v2Std3_all4NonInd_fullCic_uncond_byteSemRoRel8M
     {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64) :
     lkSfV2KissatX64Img.Spec Amd64.Native.byteSemRoRel8M
@@ -2190,7 +2204,16 @@ theorem lkSfV2KissatX64_v2Std3_all4NonInd_fullCic_uncond_byteSemRoRel8M
 
 /-- **Headline 2 — ZERO-ASSUMPTION Direct Projection onto `lkSfV2SingleFileStd3DeclContainsPost`
 on Real `1,345`-fn `lkSfV2KissatX64Img`
-(`lkSfV2KissatX64_v2Std3_all4NonInd_declContains_uncond_byteSemRoRel8M`):** -/
+(`lkSfV2KissatX64_v2Std3_all4NonInd_declContains_uncond_byteSemRoRel8M`):**
+ONLY hypothesis: `hSlabFit : slabLen < 2 ^ 64`! Over the exact domain
+`lkSfV2SingleFileStd3NoMDataNoIndBound8Dom` (`NoMData` + `NoInd` + `Bound8` /
+`tcBound8NonIndDecl` — excludes inductive decls and `.lit`/`.proj`/`.mdata`): all 4 non-inductive
+declaration kinds are in scope (`.axDecl`, `.defnDecl`, and `.thmDecl` accepted when well-typed
+under `std3`+`Bound8`; `.quotDecl` from empty `lkenv` since `Eq` is inductive,
+`.opaqueDecl`/`.mutualDefnDecl`, and malformed streams safely rejected with `rc ≠ 0`), while live
+Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`, `mvLen = 2018#64 ≠ 0#64`) runs live on the real
+`1,345`-fn x86-64 binary and safely misses on `NoLit` non-inductive terms via
+`v2Tc4_nb5Recog_miss_of_noLit`. -/
 theorem lkSfV2KissatX64_v2Std3_all4NonInd_declContains_uncond_byteSemRoRel8M
     {slabLen : Nat} (hSlabFit : slabLen < 2 ^ 64) :
     lkSfV2KissatX64Img.Spec Amd64.Native.byteSemRoRel8M

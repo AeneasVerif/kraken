@@ -25,21 +25,23 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 TC Triad Closure — Shard 3: Aligned Mode-V Full-CIC (`tcOkVal3`) Loop
-(`SingleFile/UnivV2TcTriadCloseLoop`)
+# V2 TC4 Entry Discharge Part 2 — Aligned Mode-V Full-CIC (`tcOkVal3`) Loop
+(`SingleFile/UnivV2Tc4Part2WireLoop`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/
 `class`/`abbrev .*Hyp`**):
 
-Exports **`v2TcTriad_checkFileModeVWithJit_fullCic_sound`**, upgrading
-`v2AlignCheckDeclsHooksMvSafe` with `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`, `SfQuotUvarsOk`,
-`v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`, `ed.ver` monotonic version tracking,
+Exports **`v2Part2_checkFileModeVWithJit_fullCic_sound`**, upgrading
+`v2AlignCheckDeclsHooksMvSafe` with `v2Part2EnvInv`, `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`,
+`SfQuotUvarsOk`, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`,
+`lkenv.find? "Eq" = none ∧ lkenv.quotInit = false`, `ed.ver` monotonic version tracking,
 `td`/`mvTc` cache staleness (`v2TdClearedOrStale` / `v2MvBlkCacheClearedOrStale`), and
 `SfStreamSoundFullCicCastB8` onto `sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0` by conjoining MR 201's
 100% ZERO-MEMORY-SAFETY-HOOK `v2AlignMvDeclStepSafe` with a per-declaration soundness step via
-`v2ObsEnvConj` (`UnivV2GrandFusionAll`) + `lkEnvDataReflectsLkEnv_of_sfEnvLiveCore`!
+`v2ObsEnvConj` (`UnivV2GrandFusionAll`) + `lkEnvDataReflectsLkEnv_of_sfEnvLiveCore` across
+non-inductive declarations (excluding inductive declarations)!
 -/
 
 set_option autoImplicit false
@@ -1285,7 +1287,7 @@ private theorem gfAlign_checkFileFromEmptyMv_sound
       rw [AllocMap.erase_ne _ hne] at hq
       exact (hSp4 q c hq).resolve_left hne) (by fperm hm5)
 
-/-! ## 3. Aligned Mode-V + Kissat Wrapper (`v2TcTriad_checkFileModeVWithJit_fullCic_sound`) -/
+/-! ## 3. Aligned Mode-V + Kissat Wrapper (`v2Part2_checkFileModeVWithJit_fullCic_sound`) -/
 
 private theorem gfa_jit_finish {rt blk mvPtr rsl ev csH pins np outHits oldHits mvEnv5 : BitVec 64}
     {pad2 : BitVec 32} {blkCap pinCap : Nat} {pes : List PinEntryTuple}
@@ -1488,10 +1490,12 @@ private theorem gfa_jit_free_blk {rt blk mvPtr outHits rsl ev csH pins np : BitV
 
 public section
 
-/-- **Aligned Mode-V + Kissat Grand Fusion (`v2TcTriad_checkFileModeVWithJit_fullCic_sound`):**
+/-- **Aligned Mode-V + Kissat Grand Fusion (`v2Part2_checkFileModeVWithJit_fullCic_sound`):**
 fuses MR 201's 100% ZERO-MEMORY-SAFETY-HOOK `v2AlignMvDeclStepSafe` with per-declaration semantic
 soundness + declaration containment via `v2ObsEnvConj` (`UnivV2GrandFusionAll`) +
-`lkEnvDataReflectsLkEnv_of_sfEnvLiveCore` across ALL 5 supported declaration kinds! -/
+`lkEnvDataReflectsLkEnv_of_sfEnvLiveCore` across non-inductive declarations under
+`v2Part2EnvInv` + `v2TcLkEnvNonIndBound8` + `lkenv.find? "Eq" = none ∧ lkenv.quotInit = false`
+(excluding inductive declarations)! -/
 theorem v2Part2_checkFileModeVWithJit_fullCic_sound
     {semL2 semL2Plain : Env → Env} {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat}
     {semAt semAtP : Env → Nat → Env}

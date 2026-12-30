@@ -32,7 +32,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Wave-E6 Polymorphic `instantiate_lparams`: 4-Word DFS Core, Cache, Cleanup & Descent
-(`SingleFile/UnivPolyInstStrictExprBase`)
+(`SingleFile/UnivV2Tc4Part2PolyExprBase`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
 `100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`) shard 1/2 for real compiled
@@ -40,9 +40,10 @@ Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeart
 
 1. **Public Spec (`lkExprInstantiateLParamsPinLeSpec`)**:
    - Accepts purely borrowed `LiveExprIn H ep e`, `LiveLpsIn H psp lps`, `LiveLevelsIn H vsp lvs`
-     with `lkExprLevelsReduced e` and `∀ v ∈ lvs, v.DepthBounded` (`e.BVarRangeBounded` and
-     `lkMDataDepth ≤ M` are derived automatically from `LiveExprIn` + `LkAlgHeapInvLe`!), returning
-     `LkHeapPin H H'` and exact `if r = 0#64 then R else rcAdd1 R r`.
+     with `∀ v ∈ lvs, v.DepthBounded`, `LkExprNatsBound e`, `∀ nm ∈ lps, LkNameNatsBound nm`, and
+     `∀ v ∈ lvs, LkLevelNatsBound v` (`e.BVarRangeBounded` and `lkMDataDepth ≤ M` are derived
+     automatically from `LiveExprIn` + `LkAlgHeapInvLe`!), returning `LkHeapPin H H'`, exact
+     `if r = 0#64 then R else rcAdd1 R r`, and `v2ExprInstRel lps lvs e rE`.
 2. **4-Word DFS Stack & Exact-RC Accounting (`LkLInstFrameP`, `linstTotalRcP`,
 `LkLInstLoopInvLe`)**:
    - Exact RC sum `R q + lkRepSlotRc cb.slots q + linstStackRcP frames q + res_rc`, 4-word stack

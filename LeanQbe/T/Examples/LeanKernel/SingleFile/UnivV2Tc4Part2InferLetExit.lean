@@ -20,18 +20,18 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 TC4 Entry Discharge Part 2 — Shard 18g: `lean__tc_infer_let` (`v2Rank_inferLet`)
-(`SingleFile/UnivV2Tc4Part2InferLet`)
+# V2 TC4 Entry Discharge Part 2 — Shard 18g-exit: `lean__tc_infer_let` Exit & Cleanup Helpers
+(`SingleFile/UnivV2Tc4Part2InferLetExit`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/
 `class`/`abbrev .*Hyp`**):
 
-Proves **`v2Rank_inferLet`** (`kBudget 0 k 5 0`) for BOTH `io = false` (full dependent checking via
-`ih.1`, `v2Rank_lkEnsureSortCore`, `ih.1`, `v2Rank_lkIsDefEq`) and `io = true` (`TrExprCastB.letE`
-peeling!), using `v2_inferLctxSave`, `v2Sem_instRev_objVec_ok`, `v2Sem_lctxMkLdeclFresh_ok`,
-`v2_inferObjVecPush`, `v2Sem_cheapBeta_ok`, `v2Tc4_inferRel_of_cheapBeta`, abstract `hMkPi`
+Proves the exit-branch and cleanup helpers for `v2Rank_inferLet` (`v2Ilet_liveName_liveObjAtH`,
+`v2Ilet_trExprS_eq_trCastB`, `v2Ilet_clean_err`, and **`v2Ilet_exit_branch`**), handling BOTH
+`io = false` and `io = true` (`TrExprCastB.letE` peeling) via `v2Sem_instRev_objVec_ok`,
+`v2Sem_cheapBeta_ok`, `v2Tc4_inferRel_of_cheapBeta`, abstract `hMkPi`
 (`remDead = 1#32` → `lkMkPiLetPure` via `lkLctxMkBindingFold_eq_mkPiLetPure`),
 `v2Sem_lctxValidateFvars_ok`, `v2Sem_objVecFree_ok`, and `v2_inferLctxRestore`!
 -/

@@ -27,8 +27,8 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 TC Triad Closure — Shard 4: Full-CIC `check_decl_hooks` Closure
-(`SingleFile/UnivV2TcTriadCloseHooks`)
+# V2 TC4 Entry Discharge Part 2 — Full-CIC `check_decl_hooks` Closure
+(`SingleFile/UnivV2Tc4Part2WireHooks`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
 `set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
@@ -37,16 +37,17 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Bridges live `hooks = blk + 400#64 ≠ 0#64` Kissat Mode-V non-inductive 4-adapter TC soundness +
 `lk_sf_v2_check_std3_decl` (`v2CheckStd3DeclSoundSpec`) + `lk_sf_v2_check_decl_hooks` straight
-into MR 205's `v2TcTriad_checkSingleFileStd3_bound8_fullCic_closed`:
-1. **`v2TcTriad_checkDeclHooks_bound8_fullCic_closed`**: directly discharges
-   `sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0` across non-inductive declarations (`axDecl`, `defnDecl`,
-   `thmDecl`, plus safe rejection of `opaqueDecl` / `mutualDefnDecl` and `quotDecl` since `Hooks`
-   maintains `lkenv.find? "Eq" = none ∧ lkenv.quotInit = false`, whereas `Step` handles `quotDecl`
-   for both `quotInit = false/true`), preserving `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`,
-   `SfQuotUvarsOk`, `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`, `ed.ver` version bump,
-   and `td`/`mvTc` cache staleness with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO
-   `TcLowerCicInvH`**, **ZERO `hEnterInv`**, and **ZERO `hExitInv`** (parameterized ONLY by
-   hardened `v2ModeVTc4EntrySound ro Ψ_tc`)!
+into `v2Part2_checkSingleFileStd3_bound8_fullCic_uncond`:
+1. **`v2Part2_checkDeclHooks_bound8_fullCic_closed`**: directly discharges
+   `sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0` across non-inductive declarations via
+   `v2Part2_addDecl_bound8_fullCic_sound` (maintaining
+   `lkenv.find? "Eq" = none ∧ lkenv.quotInit = false`, accepting well-typed `std3`+`Bound8`
+   `axDecl` / `defnDecl` / `thmDecl` and safely rejecting `quotDecl`, `opaqueDecl`, and
+   `mutualDefnDecl`), preserving `SfBudAll3ArityOk`, `SfBudAll3DefEqOk`, `SfQuotUvarsOk`,
+   `v2TcEnvNoKernelHookShadow`, `v2TcLkEnvNonIndBound8`, `ed.ver` version bump, and `td`/`mvTc`
+   cache staleness with **ZERO `hTcTriad`**, **ZERO `hChkTr`**, **ZERO `TcLowerCicInvH`**,
+   **ZERO `hEnterInv`**, and **ZERO `hExitInv`** (parameterized by 19-rule `CastB`
+   `hTc4 : v2Tc4CastBEntrySoundLe ro (extendSemEnv ... semL2 ...)`)!
 -/
 
 set_option autoImplicit false
@@ -1394,16 +1395,16 @@ private theorem top_supportedDecl_of_ne {d : LkDecl}
 public section
 
 /-- **Direct Non-Inductive `hDeclSoundNonInd` Closure
-(`v2TcTriad_checkDeclHooks_bound8_fullCic_closed`):**
+(`v2Part2_checkDeclHooks_bound8_fullCic_closed`):**
 discharges `sfV2CapstoneDeclOutSpec ro Ψ_ad Γ0 (rt, 0#64, stRaw, dP, 1#32, blk + 400#64, ()) m_i`
-for all non-inductive declarations (`axDecl`, `defnDecl`, `thmDecl`, plus rejection of
-`opaqueDecl` / `mutualDefnDecl` and safe rejection of `quotDecl` under this hook's
-`lkenv.quotInit = false` & `Eq`-absent invariant — whereas `Step`'s
-`v2TcTriad_addDecl_bound8_fullCic_sound` covers `.quotDecl` for both `quotInit = false/true`),
-bridging `v2DeclDepthNoMDataSpec` + `v2CheckStd3DeclSoundSpec` + `v2AddDeclNonInd_preserves_align` +
-`v2TcTriad_addDecl_bound8_fullCic_sound` + `top_free_co_preserve_core` with ZERO
-`v2NonIndTcBridge`, ZERO external `TcCastMeta`, ZERO `SfScratchOwned`, ZERO memory-safety hooks,
-and ZERO Kissat/JIT/pin hooks (parameterized ONLY by `v2ModeVTc4EntrySound ro Ψ_tc`)! -/
+for non-inductive declarations (accepting well-typed `std3`+`Bound8` `axDecl` / `defnDecl` /
+`thmDecl` and safely rejecting `opaqueDecl` / `mutualDefnDecl` and `quotDecl` under
+`v2Part2_addDecl_bound8_fullCic_sound`'s `lkenv.find? "Eq" = none ∧ lkenv.quotInit = false`
+invariant), bridging `v2DeclDepthNoMDataSpec` + `v2CheckStd3DeclSoundSpec` +
+`v2AddDeclNonInd_preserves_align` + `v2Part2_addDecl_bound8_fullCic_sound` +
+`top_free_co_preserve_core` with ZERO `v2NonIndTcBridge`, ZERO external `TcCastMeta`, ZERO
+`SfScratchOwned`, ZERO memory-safety hooks, and ZERO Kissat/JIT/pin hooks (taking 19-rule `CastB`
+`hTc4 : v2Tc4CastBEntrySoundLe ro (extendSemEnv ... semL2 ...)`)! -/
 theorem v2Part2_checkDeclHooks_bound8_fullCic_closed
     {semL2Plain semL2 : Env → Env}
     {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat} {semAt semAtP : Env → Nat → Env}

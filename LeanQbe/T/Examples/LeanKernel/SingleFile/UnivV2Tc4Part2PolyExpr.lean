@@ -27,7 +27,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Wave-E6 Polymorphic `instantiate_lparams`: Ascent & Main `lk_expr_instantiate_lparams_pin_le_wp`
-(`SingleFile/UnivPolyInstStrictExpr`)
+(`SingleFile/UnivV2Tc4Part2PolyExpr`)
 
 Architecture-free (`0` ISA imports, `0` `@[extern]`, `0` `unsafe`, `0` `maxHeartbeats`, `<= std3`,
 `100%` direct `#assert_std3` on ALL public declarations, `0` `sorry`) shard 2/2 completing the

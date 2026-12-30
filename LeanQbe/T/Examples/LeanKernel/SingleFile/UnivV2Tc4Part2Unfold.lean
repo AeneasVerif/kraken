@@ -34,13 +34,13 @@ meta import LeanQbe.T.Native.Std3Guard
 `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/
 `class`/`abbrev .*Hyp`**):
 
-1. **`v2Sem_unfoldCore_ok`** (`lk_tc_unfold_definition_core` in `sfMpzBoundLeCompiledEnv Ψ`,
-   using `sfMsUnfoldCoreLe2Spec` at index `37`): exact-RC + full `.letE`-supporting delta
-   unfolding on `v2TcSemInvB` (both `us = []` and cached/uncached `us ≠ []` via `c4` `mUnfold`!).
+1. **`v2Sem_unfoldCore_semAt_ok`** (`lk_tc_unfold_definition_core` in `semAt Γ1b k`,
+   `minFloor + 4 * stepCost ≤ k ≤ maxB`): exact-RC + full `.letE`-supporting delta unfolding on
+   `v2TcSemInvB` (both `us = []` and cached/uncached `us ≠ []` via `c4` `mUnfold`!).
 2. **`v2Sem_unfoldAppSpine_semAt_ok`** (`lk_sf_tc_unfold_app_spine` in `semAt Γ1b k`,
-   `minFloor + 4 * stepCost ≤ k ≤ maxB`): exact-RC + full `.letE`-supporting spine unfolding!
+   `minFloor + 5 * stepCost ≤ k ≤ maxB`): exact-RC + full `.letE`-supporting spine unfolding!
 3. **`v2Sem_unfoldDef_semAt_ok`** (`lk_tc_unfold_definition` in `semAt Γ1b k`,
-   `minFloor + 5 * stepCost ≤ k ≤ maxB`): exact-RC + full `.letE`-supporting unfolding wired to
+   `minFloor + 6 * stepCost ≤ k ≤ maxB`): exact-RC + full `.letE`-supporting unfolding wired to
    live Kissat Mode-V `lk_tc_accel_dispatch` (`hAcc`)!
 -/
 
