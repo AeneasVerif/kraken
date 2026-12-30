@@ -1272,6 +1272,9 @@ def run_r10_and_r314_regressions(tc: unittest.TestCase) -> None:
             return cf
 
 
+        from _r15_r321_audit_cases import build_r15_r321_cases
+        from _r20_r324_audit_cases import build_r20_r324_cases
+
         r10_cases = [
             case_r10_p0_1_and_r314_p0_2_danger_mods,
             case_r10_p0_2_3_and_r314_p0_1_elim_ctoridx,
@@ -1281,6 +1284,8 @@ def run_r10_and_r314_regressions(tc: unittest.TestCase) -> None:
             case_r13_and_r317_auxir_ctorlayout_fnret,
             case_r318_at_desync_fnret_indext,
         ] + build_r15_r321_cases(
+            tc, d, run_lean, compile_sub, compile_pkg, check_both_blocked
+        ) + build_r20_r324_cases(
             tc, d, run_lean, compile_sub, compile_pkg, check_both_blocked
         )
         with ThreadPoolExecutor(max_workers=3) as pool:

@@ -1797,6 +1797,10 @@ public def checkEnvModulesIR (env : Environment) (trustedStd : Std.HashSet Name)
           !(baseE.getModuleIREntries env i).isEmpty || !(monoE.getModuleIREntries env i).isEmpty ||
           !(sigE.getModuleIREntries env i).isEmpty then
         return some s!"non-empty irBaseExts/folder/cpass/pkg/impAll in {m} (from {root})"
+      if let some (badCI, _) := (Lean.Compiler.implementedByAttr.ext.getModuleEntries env i ++
+          Lean.Compiler.implementedByAttr.ext.getModuleIREntries env i).find? fun (n, _) =>
+          (n matches .str _ "casesOn") || Lean.isSparseCasesOn env n then
+        return some s!"@[implemented_by] on eliminator {badCI} in {m} (from {root})"
       let mut needPriv := false
       let isStub (n : Name) (okThm : Bool) : Bool := (env.find? n).any fun ci =>
         ci.isAxiom && (Lean.getOriginalConstKind? env n == some .defn ||
@@ -1805,34 +1809,31 @@ public def checkEnvModulesIR (env : Environment) (trustedStd : Std.HashSet Name)
         !Lean.isExtern env n && (Lean.Compiler.getImplementedBy? env n).isNone
       let cns := env.header.moduleData[i]?.elim #[] (·.constNames)
       if let some badSp := cns.find? fun n =>
-          Lean.isSparseCasesOn env n && !Lean.isMarkedMeta env n && !deferOk n false &&
-          !isGenuineSparseCasesOnIR env n then
+          Lean.isSparseCasesOn env n && !deferOk n false && !isGenuineSparseCasesOnIR env n then
         return some s!"forged sparseCasesOnExt {badSp} in {m} (from {root})"
-      if allowDeferPriv && cns.any (fun n => Lean.isSparseCasesOn env n &&
-          !Lean.isMarkedMeta env n && isStub n false) then needPriv := true
+      if allowDeferPriv && cns.any (fun n => Lean.isSparseCasesOn env n && isStub n false) then
+        needPriv := true
       let auxEs := Lean.auxRecExt.getModuleEntries env i
       if let some badAux := auxEs.find? fun n =>
-          if Lean.isMarkedMeta env n then false
-          else if let .str ind "casesOn" := n then !Lean.isMarkedMeta env ind &&
+          if let .str ind "casesOn" := n then
             !isGenuineCasesOn env n && !((env.find? ind matches some (.inductInfo _)) &&
               (env.find? n).any fun ci => (ci matches .thmInfo _) ||
-                (ci.isAxiom && Lean.getOriginalConstKind? env n == some .thm))
+                (ci.isAxiom && (Lean.getOriginalConstKind? env n == some .thm ||
+                  (deferOk n false && env.getModuleIdxFor? n == some i &&
+                    env.getModuleIdxFor? ind == some i))))
           else !deferOk n true && !AuditAxiomsCEmit.isValidAuxRecEntryE env env.checked.get n then
         return some s!"forged auxRecExt {badAux} in {m} (from {root})"
-      if allowDeferPriv && auxEs.any (fun n => !Lean.isMarkedMeta env n &&
-          !(n matches .str _ "casesOn") && isStub n true) then needPriv := true
+      if allowDeferPriv && auxEs.any (fun n => isStub n true) then needPriv := true
       let ncEs := Lean.noConfusionExt.getModuleEntries env i
-      if let some (badNC, _) := ncEs.find? fun (n, info) => !Lean.isMarkedMeta env n &&
+      if let some (badNC, _) := ncEs.find? fun (n, info) =>
           !deferOk n false && !isGenuineNoConfusionIR env n info then
         return some s!"forged noConfusionExt {badNC} in {m} (from {root})"
-      if allowDeferPriv && ncEs.any (fun (n, _) => !Lean.isMarkedMeta env n && isStub n false) then
-        needPriv := true
+      if allowDeferPriv && ncEs.any (fun (n, _) => isStub n false) then needPriv := true
       let pfEs := Lean.projectionFnInfoExt.getModuleEntries env i
-      if let some (badPF, _) := pfEs.find? fun (n, info) => !Lean.isMarkedMeta env n &&
+      if let some (badPF, _) := pfEs.find? fun (n, info) =>
           !deferOk n true && !AuditAxiomsCEmit.isGenuineProjFnE env env.checked.get n info then
         return some s!"forged projectionFnInfoExt {badPF} in {m} (from {root})"
-      if allowDeferPriv && pfEs.any (fun (n, _) => !Lean.isMarkedMeta env n && isStub n true) then
-        needPriv := true
+      if allowDeferPriv && pfEs.any (fun (n, _) => isStub n true) then needPriv := true
       if needPriv then return some "__NEEDS_PRIV__"
       let exE := Lean.exportAttr.ext.getModuleEntries env i ++
         Lean.exportAttr.ext.getModuleIREntries env i
@@ -1855,10 +1856,6 @@ public def checkEnvModulesIR (env : Environment) (trustedStd : Std.HashSet Name)
           (fn != .anonymous && (env.find? n).any fun ci => !(ci matches .opaqueInfo _ ||
             (ci.isAxiom && Lean.getOriginalConstKind? env n == some .opaque))) then
         return some s!"@[init] attr on {badIn} in {m} (from {root})"
-      if let some (badCI, _) := (Lean.Compiler.implementedByAttr.ext.getModuleEntries env i ++
-          Lean.Compiler.implementedByAttr.ext.getModuleIREntries env i).find? fun (n, _) =>
-          (n matches .str _ "casesOn") || Lean.isSparseCasesOn env n then
-        return some s!"@[implemented_by] on eliminator {badCI} in {m} (from {root})"
     let step {α : Type} (o : Std.HashMap Name Name) (arr : Array α) (f : α → Name) :=
       chkArr o i m isStd arr f
     let chkDup {α : Type} (arr : Array α) (f : α → Name) : Option String := Id.run do
@@ -1945,17 +1942,15 @@ public def checkEnvModulesIR (env : Environment) (trustedStd : Std.HashSet Name)
     (Lean.builtinInitAttr.ext.getState env).1.isEmpty &&
     (Lean.builtinInitAttr.ext.getState env).2.isEmpty &&
     (Lean.noConfusionExt.getState env).foldl (fun b n z =>
-      b && isLoc n && (Lean.isMarkedMeta env n || isGenuineNoConfusionIR env n z)) true &&
+      b && isLoc n && isGenuineNoConfusionIR env n z) true &&
     env.checked.get.constants.map₂.foldl (fun b n _ =>
-      b && (!Lean.isSparseCasesOn env n || Lean.isMarkedMeta env n ||
-        isGenuineSparseCasesOnIR env n)) true &&
+      b && (!Lean.isSparseCasesOn env n || isGenuineSparseCasesOnIR env n)) true &&
     (Lean.projectionFnInfoExt.getState env).foldl (fun b n z =>
-      b && isLoc n && (Lean.isMarkedMeta env n ||
-        AuditAxiomsCEmit.isGenuineProjFnE env env.checked.get n z)) true &&
-    (Lean.auxRecExt.getState env).all (fun n => isLoc n && (Lean.isMarkedMeta env n ||
+      b && isLoc n && AuditAxiomsCEmit.isGenuineProjFnE env env.checked.get n z) true &&
+    (Lean.auxRecExt.getState env).all (fun n => isLoc n &&
       if let .str ind "casesOn" := n then isGenuineCasesOn env n ||
         ((env.find? ind matches some (.inductInfo _)) && (env.find? n).any (· matches .thmInfo _))
-      else AuditAxiomsCEmit.isValidAuxRecEntryE env env.checked.get n)) &&
+      else AuditAxiomsCEmit.isValidAuxRecEntryE env env.checked.get n) &&
     (Lean.IR.UnboxResult.unboxAttr.ext.getState env).all isLoc &&
     !(Lean.Compiler.implementedByAttr.ext.getState env).1.any (fun n =>
       (n matches .str _ "casesOn") || Lean.isSparseCasesOn env n) &&

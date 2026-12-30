@@ -476,15 +476,14 @@ def cPe (pe:E) (peC:K) (mP:N) (d?:O (E×H N (A C))) (p0?:O E:=N0):O N:=iR0 do {l
  if let .global x:=e then x else unreachable!).thmName)&&cS.stateStack.all fun fr=>
  fr.state.map.map₂.foldl (fun b _ e=>b&&l0 e.thmName) T0&&fr.state.map.map₁.fold (fun b k v=>b&&aH (
  dCs[k]?.getD #[]) v) T0);
- let locNcOk := (nA0.getState pe).foldl (init := T0) fun b n z =>
-   b && l0 n && (iMM0 pe n || gNC pe peC n z);
+ let locNcOk := (nA0.getState pe).foldl (init := T0) fun b n z => b && l0 n && gNC pe peC n z;
  let locPfOk := (pA0.getState pe).foldl (init := T0) fun b n z =>
-   b && l0 n && (iMM0 pe n || Std3GuardCEmit.isGenuineProjFnE pe peC n z);
+   b && l0 n && Std3GuardCEmit.isGenuineProjFnE pe peC n z;
  let locSpOk := peC.constants.map₂.foldl (init := T0) fun b n _ =>
-   b && (!iSC pe n || iMM0 pe n || gSP pe peC n);
- let locAuxOk := (auxRecExt.getState pe).all fun n => l0 n && (iMM0 pe n ||
+   b && (!iSC pe n || gSP pe peC n);
+ let locAuxOk := (auxRecExt.getState pe).all fun n => l0 n &&
    if let .str d "casesOn" := n then gCO pe d n || ((peC.find? d matches some (.inductInfo _)) &&
-     (peC.find? n).any (· matches .thmInfo _)) else Std3GuardCEmit.isValidAuxRecEntryE pe peC n);
+     (peC.find? n).any (· matches .thmInfo _)) else Std3GuardCEmit.isValidAuxRecEntryE pe peC n;
  let pO:=(locPfOk&&locNcOk&&locSpOk&&locAuxOk&&(pS uA0).all l0&&exS.1.isEmpty&&exS.2.isEmpty&&
  bIS.1.isEmpty&&bIS.2.isEmpty&&lI rIS&&!iS.1.any bE&&!iS.2.foldl (fun b n _=>b||bE n) F0&&(pS
  LCNF.passManagerExt).1.isEmpty&&oPk m0 pe.getModulePackage?&&(rL ms.size).all fun i=>
@@ -533,19 +532,19 @@ def fOv (sr:NS) (cI:B) (e:E):IO (O N):=do {let (ce,h,ms):=(cK e,e.header,mN e);l
  x.getModuleIREntries e i))||!aE (zS.getModuleIREntries e i))) then {return (S0 m)};let (mI,rI):=(m1
  regularInitAttr.ext i,regularInitAttr.ext.getModuleIREntries e i);let badSp :=
  (h.moduleData[i]?.elim #[] (·.constNames)).findSome? (fun n =>
-  if !iSC e n || (!cI && oN (cF n)) || iMM0 e n then N0 else
+  if !iSC e n || (!cI && oN (cF n)) then N0 else
   if (!cI && (cF n).any (fun ci => ci.isAxiom && gK e n == S0 .defn && !iEx e n && oN (gB e n))) ||
       gSP e ce n then N0 else S0 n);if let some q:=badSp <|>(m1 auxRecExt
- i).findSome? (fun n=>if let .str d "casesOn":=n then I0 ((!cI&&(oN (cF n)||oN (cF d)))||iMM0 e n||
- iMM0 e d||gCO e d n||((cF d matches some (.inductInfo _))&&(cF n).any fun ci=>(ci matches .thmInfo
+ i).findSome? (fun n=>if let .str d "casesOn":=n then I0 ((!cI&&(oN (cF n)||oN (cF d)))||
+ gCO e d n||((cF d matches some (.inductInfo _))&&(cF n).any fun ci=>(ci matches .thmInfo
  _)||(ci.isAxiom&&(gK e n==S0 .thm||(!cI&&gK e n==S0 .defn&&!iEx e n&&oN (gB e n)&&gM e n==S0 i&&
- gM e d==S0 i))))) N0 (S0 n) else if (!cI&&oN (cF n))||iMM0 e n then N0 else I0 ((!cI&&(cF n).any
+ gM e d==S0 i))))) N0 (S0 n) else if !cI&&oN (cF n) then N0 else I0 ((!cI&&(cF n).any
  fun ci=>ci.isAxiom&&(gK e n==S0 .defn||gK e n==S0 .thm)&&!iEx e n&&oN (gB e n))||
  Std3GuardCEmit.isValidAuxRecEntryE e ce n) N0 (S0 n))<|>(noConfusionExt.getModuleEntries e
- i).findSome? (fun (n,z)=>if (!cI&&oN (cF n))||iMM0 e n then N0 else let ok:B:=(
+ i).findSome? (fun (n,z)=>if !cI&&oN (cF n) then N0 else let ok:B:=(
  (!cI && (cF n).any (fun ci => ci.isAxiom && gK e n == S0 .defn && !iEx e n && oN (gB e n))) ||
  gNC e ce n z);I0 ok N0 (S0 n))<|>(projectionFnInfoExt.getModuleEntries e
- i).findSome? (fun (n,z)=>if (!cI&&oN (cF n))||iMM0 e n then N0 else let ok:B:=(
+ i).findSome? (fun (n,z)=>if !cI&&oN (cF n) then N0 else let ok:B:=(
  (!cI && (cF n).any (fun ci => ci.isAxiom && (gK e n == S0 .defn || gK e n == S0 .thm) &&
    !iEx e n && oN (gB e n))) ||
  Std3GuardCEmit.isGenuineProjFnE e ce n z);I0 ok N0 (S0 n))<|>((m2
