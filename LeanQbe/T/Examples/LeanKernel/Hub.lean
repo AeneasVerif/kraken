@@ -1050,6 +1050,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFinalCloseTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFullyClosedLctx
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsFullyClosedTcEasy
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsHeader
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsPolyPropMeta
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsPolyPropStage3
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsPolyPropTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsS1CloseBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsS1CloseSortCheck
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2IndObsS1CloseTop
