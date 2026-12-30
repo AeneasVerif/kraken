@@ -36,9 +36,12 @@ meta import LeanQbe.T.Native.Std3Guard
      (Law 4: `lctxN ↦ lh2 :: lctxN, ngIdx ↦ ngIdx + 1`) AND suffix restoration
      (Law 5: `extL ++ lctxSav ↦ lctxSav`)!
    - `v2IndSemTdCicOk`: exact semantic 6-cache invariant (`c0`..`c4`, `s0`, leaving `s1`
-     `defeq_failure` unconstrained), with `TcInferPreCastB` + top-boundary `Sort 7 : Sort 8`
-     support on `c0`/`c1` (`vExprLevelEquiv` Clause A + bounded Clause B) and syntactic
-     `kE.eqv vE = true` fast-path on `c3` for `v2ObsWhnfTdPres` (Law 3).
+     `defeq_failure` unconstrained), enforcing both outer `(pfxNm, ngIdx)` freshness on keys and
+     values AND internal TypeChecker `(td.ngPfx, td.ngIdx)` freshness (`lkExprFVarsGenFresh`) on
+     all active `c0`/`c1`/`c2`/`c4`/`s0` entries and non-`kE.eqv vE` `c3` entries, with
+     `TcInferPreCastB` + top-boundary `Sort 7 : Sort 8` support on `c0`/`c1` (`vExprLevelEquiv`
+     Clause A + bounded Clause B) and syntactic `kE.eqv vE = true` fast-path on `c3` for
+     `v2ObsWhnfTdPres` (Law 3).
    - `v2IndSem_s3TdOkProps`: unconditionally proves ALL `6/6` structural invariants of
      `v2ObsWireS3TdOkProps` (`0` hypotheses!).
 2. **Pure Stage-3 Semantic Meta-Discharges (`0` TC assumptions):**
@@ -82,7 +85,7 @@ open UnivTcTotalTermBase (LiveLctxChainMemSafe LiveLctxEntryMemSafe)
 open UnivTcWhnfDeepWpBase (rcSupp liveExprIn_ne_zero)
 open UnivTcFullCicBase (TcInferPreCastB lkExprLC lkStripMData)
 open UnivMetaIndPreserveCrWf (CtxWfCastB)
-open UnivV2TcTriadCloseInv (vExprLevelEquiv)
+open UnivV2TcTriadCloseInv (vExprLevelEquiv lkExprFVarsGenFresh)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSafeChecksBase
 open UnivV2SimpleIndSafeState (v2BagOfOptPtr)
 open UnivV2SoundStepLeafCloseDet (LkCoreObjsRo lkLiveHeapInvCore_iff_at
@@ -556,6 +559,39 @@ private theorem td_mem_all6_slots_eq {rt pool envRaw stRaw : BitVec 64}
     td_exprMap_slots_eq hTc1.2.2.2.2.2.2.2.1 hTc2.2.2.2.2.2.2.2.1 a4 b4,
     td_exprPset_slots_eq hTc1.2.2.2.2.2.2.2.2.1 hTc2.2.2.2.2.2.2.2.2.1 a5 b5⟩
 
+private theorem td_mem_ng_eq {rt pool envRaw stRaw : BitVec 64}
+    {H1 H2 : LkHeapMap} {ext1 ext2 : AllocMap} {td1 td2 : LkDecodeTcStateData}
+    {R1 R2 : Mem 64 → Prop} {m : Mem 64}
+    (hTd1 : (td1.mem (H1, ext1) stRaw rt pool envRaw ⋆ R1) m)
+    (hTd2 : (td2.mem (H2, ext2) stRaw rt pool envRaw ⋆ R2) m) :
+    td1.ngPfx = td2.ngPfx ∧ td1.ngIdx = td2.ngIdx := by
+  unfold LkDecodeTcStateData.mem TypeChecker.LocalCtxProofs.lkNameGenMem at hTd1 hTd2
+  exact ⟨td_cell64_eq (a := stRaw + 24#64) (by fperm hTd1) (by fperm hTd2),
+    td_cell64_eq (a := stRaw + 24#64 + 8#64) (by fperm hTd1) (by fperm hTd2)⟩
+
+private theorem td_ngPfx_back_on {H1 H2 : LkHeapMap} {ext1 : AllocMap} {stRaw envRaw : BitVec 64}
+    {td1 : LkDecodeTcStateData} {S : BitVec 64 → Prop} {tdPfxNm : LkName}
+    (hTc : sfSafeTcInv (H1, ext1) stRaw envRaw td1) (hWf2 : LkHeapWf H2)
+    (hSub : S td1.ngPfx) (hLe : LkHeapLeOn (HeapReach H1 S) H1 H2)
+    (hNm2 : LiveNameIn H2 td1.ngPfx tdPfxNm) :
+    LiveNameIn H1 td1.ngPfx tdPfxNm := by
+  obtain ⟨nm1, _, hNm1⟩ := hTc.2.2.1
+  have hEq := liveNameIn_func hWf2
+    (liveNameIn_mono_on hLe (heapClosed_reach H1 _) (TwoZoneReach.root hSub) hNm1) hNm2
+  exact hEq ▸ hNm1
+
+private theorem td_ngPfx_back_sameMem {rt stRaw envRaw : BitVec 64} {H1 H2 : LkHeapMap}
+    {ext1 : AllocMap} {td1 : LkDecodeTcStateData} {tdPfxNm : LkName} {m : Mem 64}
+    (hLh1 : LkLiveHeapInv rt H1 m) (hLh2 : LkLiveHeapInv rt H2 m)
+    (hTc1 : sfSafeTcInv (H1, ext1) stRaw envRaw td1)
+    (hNm2 : LiveNameIn H2 td1.ngPfx tdPfxNm) :
+    LiveNameIn H1 td1.ngPfx tdPfxNm := by
+  obtain ⟨nm1, _, hNm1⟩ := hTc1.2.2.1
+  obtain ⟨mObj1, _, hRo1, hm1⟩ := td_liveHeapInv_split_ro hLh1
+  obtain ⟨mObj2, _, hRo2, hm2⟩ := td_liveHeapInv_split_ro hLh2
+  have hEq := sameMem_name_det hRo1 hRo2 hm1 hm2 hNm1 hNm2
+  exact hEq ▸ hNm1
+
 private theorem td_mapSlot_back_on {H1 H2 : LkHeapMap} {ext1 : AllocMap}
     {d : LkDecodeExprMapData} {S : BitVec 64 → Prop} {s : LkExprMapSlot} {kE vE : LkExpr}
     (hInv1 : sfSafeExprMapInv (H1, ext1) d) (hWf2 : LkHeapWf H2)
@@ -641,7 +677,9 @@ public section
 /-- **Concrete Stage-3 Semantic 6-Cache Soundness Invariant (`v2IndSemTdCicOk`):**
 exact semantic validity of the `6` caches `c0`..`c4`, `s0` (leaving `s1` `defeq_failure`
 unconstrained) in `LkDecodeTcStateData` for Stage 3's temporary environment
-`(budInd, envInd, lkenvTmp, lps, okInd)`, with transitive `v2IndSemDeltaMatches` and
+`(budInd, envInd, lkenvTmp, lps, okInd)`, with outer `(pfxNm, ngIdx)` freshness on keys and
+values, internal TypeChecker `(td.ngPfx, td.ngIdx)` freshness (`lkExprFVarsGenFresh`) preventing
+poisoned cache collisions with `lk_lctx_mk_cdecl_fresh`, transitive `v2IndSemDeltaMatches`, and
 top-boundary `Sort 7 : Sort 8` support on `c0` / `c1`! -/
 @[expose] def v2IndSemTdCicOk (InBound : Nat → Prop) (budInd : VBudget) (envInd : Spec.VEnv)
     (lkenvTmp : LkEnv) (lps : List LkName) (okInd : List Nat → Prop)
@@ -649,7 +687,11 @@ top-boundary `Sort 7 : Sort 8` support on `c0` / `c1`! -/
     (lctxN : List (BitVec 64)) (td : LkDecodeTcStateData) : Prop :=
   let oc : VName → Nat → Nat → Nat → Nat → Nat → Prop := fun _ _ _ _ _ _ => False
   (∀ s ∈ td.c0.slots, s.st = 1#32 → ∀ kE vE, LiveExprIn H s.key kE → LiveExprIn H s.val vE →
-    v2IndSemExprFVarFreshAt pfxNm ngIdx kE ∧ v2ObsExprNoLet vE = true ∧ lkExprLC vE ∧
+    v2IndSemExprFVarFreshAt pfxNm ngIdx kE ∧ v2IndSemExprFVarFreshAt pfxNm ngIdx vE ∧
+    (∀ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm →
+      lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat kE ∧
+      lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat vE) ∧
+    v2ObsExprNoLet vE = true ∧ lkExprLC vE ∧
     (∀ uE, lkStripMData kE = .sort uE → vE = .sort (.succ uE)) ∧
     ∀ Δ e', v2IndSemDeltaMatches InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H lctxN Δ →
       TrExprS envInd lkenvTmp lps Δ kE e' →
@@ -662,7 +704,11 @@ top-boundary `Sort 7 : Sort 8` support on `c0` / `c1`! -/
           ∃ u, InBound (u.eval v) ∧
             HasTypeCastB InBound budInd envInd oc lps.length v Δ.toVCtx r' (.sort u)) ∧
   (∀ s ∈ td.c1.slots, s.st = 1#32 → ∀ kE vE, LiveExprIn H s.key kE → LiveExprIn H s.val vE →
-    v2IndSemExprFVarFreshAt pfxNm ngIdx kE ∧ v2ObsExprNoLet vE = true ∧ lkExprLC vE ∧
+    v2IndSemExprFVarFreshAt pfxNm ngIdx kE ∧ v2IndSemExprFVarFreshAt pfxNm ngIdx vE ∧
+    (∀ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm →
+      lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat kE ∧
+      lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat vE) ∧
+    v2ObsExprNoLet vE = true ∧ lkExprLC vE ∧
     (∀ uE, lkStripMData kE = .sort uE → vE = .sort (.succ uE)) ∧
     ∀ Δ e', v2IndSemDeltaMatches InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H lctxN Δ →
       TrExprS envInd lkenvTmp lps Δ kE e' →
@@ -687,7 +733,11 @@ top-boundary `Sort 7 : Sort 8` support on `c0` / `c1`! -/
             ∃ u, InBound (u.eval v) ∧
               HasTypeCastB InBound budInd envInd oc lps.length v Δ.toVCtx r' (.sort u))) ∧
   (∀ s ∈ td.c2.slots, s.st = 1#32 → ∀ kE vE, LiveExprIn H s.key kE → LiveExprIn H s.val vE →
-    v2IndSemExprFVarFreshAt pfxNm ngIdx kE ∧ v2ObsExprNoLet vE = true ∧ lkExprLC vE ∧
+    v2IndSemExprFVarFreshAt pfxNm ngIdx kE ∧ v2IndSemExprFVarFreshAt pfxNm ngIdx vE ∧
+    (∀ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm →
+      lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat kE ∧
+      lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat vE) ∧
+    v2ObsExprNoLet vE = true ∧ lkExprLC vE ∧
     ∀ Δ e', v2IndSemDeltaMatches InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H lctxN Δ →
       TrExprS envInd lkenvTmp lps Δ kE e' →
       (∀ us, us.length = lps.length → okInd us →
@@ -700,7 +750,11 @@ top-boundary `Sort 7 : Sort 8` support on `c0` / `c1`! -/
             IsDefEqCastB InBound budInd envInd oc lps.length v Δ.toVCtx e' v' A) ∧
   (∀ s ∈ td.c3.slots, s.st = 1#32 → ∀ kE vE, LiveExprIn H s.key kE → LiveExprIn H s.val vE →
     kE.eqv vE = true ∨
-    (v2IndSemExprFVarFreshAt pfxNm ngIdx kE ∧ v2ObsExprNoLet vE = true ∧ lkExprLC vE ∧
+    (v2IndSemExprFVarFreshAt pfxNm ngIdx kE ∧ v2IndSemExprFVarFreshAt pfxNm ngIdx vE ∧
+      (∀ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm →
+        lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat kE ∧
+        lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat vE) ∧
+      v2ObsExprNoLet vE = true ∧ lkExprLC vE ∧
       ∀ Δ e', v2IndSemDeltaMatches InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H lctxN Δ →
         TrExprS envInd lkenvTmp lps Δ kE e' →
         (∀ us, us.length = lps.length → okInd us →
@@ -712,7 +766,11 @@ top-boundary `Sort 7 : Sort 8` support on `c0` / `c1`! -/
             ∀ A, HasTypeCastB InBound budInd envInd oc lps.length v Δ.toVCtx e' A →
               IsDefEqCastB InBound budInd envInd oc lps.length v Δ.toVCtx e' v' A)) ∧
   (∀ s ∈ td.c4.slots, s.st = 1#32 → ∀ kE vE, LiveExprIn H s.key kE → LiveExprIn H s.val vE →
-    v2IndSemExprFVarFreshAt pfxNm ngIdx kE ∧ v2ObsExprNoLet vE = true ∧ lkExprLC vE ∧
+    v2IndSemExprFVarFreshAt pfxNm ngIdx kE ∧ v2IndSemExprFVarFreshAt pfxNm ngIdx vE ∧
+    (∀ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm →
+      lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat kE ∧
+      lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat vE) ∧
+    v2ObsExprNoLet vE = true ∧ lkExprLC vE ∧
     ∀ Δ e', v2IndSemDeltaMatches InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H lctxN Δ →
       TrExprS envInd lkenvTmp lps Δ kE e' →
       (∀ us, us.length = lps.length → okInd us →
@@ -725,6 +783,9 @@ top-boundary `Sort 7 : Sort 8` support on `c0` / `c1`! -/
             IsDefEqCastB InBound budInd envInd oc lps.length v Δ.toVCtx e' v' A) ∧
   (∀ s ∈ td.s0.slots, s.st = 1#64 → ∀ aE bE, LiveExprIn H s.a aE → LiveExprIn H s.b bE →
     v2IndSemExprFVarFreshAt pfxNm ngIdx aE ∧ v2IndSemExprFVarFreshAt pfxNm ngIdx bE ∧
+    (∀ tdPfxNm, LiveNameIn H td.ngPfx tdPfxNm →
+      lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat aE ∧
+      lkExprFVarsGenFresh tdPfxNm td.ngIdx.toNat bE) ∧
     ∀ Δ a' b',
       v2IndSemDeltaMatches InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H lctxN Δ →
       TrExprS envInd lkenvTmp lps Δ aE a' → TrExprS envInd lkenvTmp lps Δ bE b' →
@@ -756,6 +817,9 @@ private theorem td_law2 {InBound budInd envInd lkenvTmp lps okInd}
       LiveExprIn H1 s.key kE ∧ LiveExprIn H1 s.val vE := fun hSub hInv s hs hst kE vE hk hv =>
     td_mapSlot_back_on hInv hWf2
       (fun q hq => by have := hSub q hq; simp only [rcSupp, bagAdd]; omega) hLe hs hst hk hv
+  have hNgBack : ∀ tdPfxNm, LiveNameIn H2 td1.ngPfx tdPfxNm → LiveNameIn H1 td1.ngPfx tdPfxNm :=
+    fun _ hNm2 => td_ngPfx_back_on hTc hWf2 (by
+      simp only [LkDecodeTcStateData.bag, rcSupp, bagAdd, bagSingle, ↓reduceIte]; omega) hLe hNm2
   have hBack := fun {Δ} => td_deltaMatches_heap_back (InBound := InBound) (budInd := budInd)
     (envInd := envInd) (lkenvTmp := lkenvTmp) (lps := lps) (okInd := okInd) (pfxNm := pfxNm)
     (Δ := Δ) hWf2 hLc hLhR hng hLe
@@ -763,36 +827,41 @@ private theorem td_law2 {InBound budInd envInd lkenvTmp lps okInd}
   · intro s hs hst kE vE hk hv
     obtain ⟨hk1, hv1⟩ := hM (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hTc.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsort, hsem⟩ := hC.1 s hs hst kE vE hk1 hv1
-    exact ⟨v2IndSem_exprFVarFreshAt_mono hng hfr, hnl, hlc, hsort,
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsort, hsem⟩ := hC.1 s hs hst kE vE hk1 hv1
+    exact ⟨v2IndSem_exprFVarFreshAt_mono hng hfrK, v2IndSem_exprFVarFreshAt_mono hng hfrV,
+      fun nm hNm2 => htdFr nm (hNgBack nm hNm2), hnl, hlc, hsort,
       fun Δ e' hm => hsem Δ e' (hBack hm)⟩
   · intro s hs hst kE vE hk hv
     obtain ⟨hk1, hv1⟩ := hM (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hTc.2.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsort, hsem⟩ := hC.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨v2IndSem_exprFVarFreshAt_mono hng hfr, hnl, hlc, hsort,
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsort, hsem⟩ := hC.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨v2IndSem_exprFVarFreshAt_mono hng hfrK, v2IndSem_exprFVarFreshAt_mono hng hfrV,
+      fun nm hNm2 => htdFr nm (hNgBack nm hNm2), hnl, hlc, hsort,
       fun Δ e' hm => hsem Δ e' (hBack hm)⟩
   · intro s hs hst kE vE hk hv
     obtain ⟨hk1, hv1⟩ := hM (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hTc.2.2.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsem⟩ := hC.2.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨v2IndSem_exprFVarFreshAt_mono hng hfr, hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsem⟩ := hC.2.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨v2IndSem_exprFVarFreshAt_mono hng hfrK, v2IndSem_exprFVarFreshAt_mono hng hfrV,
+      fun nm hNm2 => htdFr nm (hNgBack nm hNm2), hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
   · intro s hs hst kE vE hk hv
     obtain ⟨hk1, hv1⟩ := hM (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hTc.2.2.2.2.2.2.1 s hs hst kE vE hk hv
-    exact (hC.2.2.2.1 s hs hst kE vE hk1 hv1).imp id fun ⟨hfr, hnl, hlc, hsem⟩ =>
-      ⟨v2IndSem_exprFVarFreshAt_mono hng hfr, hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
+    exact (hC.2.2.2.1 s hs hst kE vE hk1 hv1).imp id fun ⟨hfrK, hfrV, htdFr, hnl, hlc, hsem⟩ =>
+      ⟨v2IndSem_exprFVarFreshAt_mono hng hfrK, v2IndSem_exprFVarFreshAt_mono hng hfrV,
+       fun nm hNm2 => htdFr nm (hNgBack nm hNm2), hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
   · intro s hs hst kE vE hk hv
     obtain ⟨hk1, hv1⟩ := hM (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hTc.2.2.2.2.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsem⟩ := hC.2.2.2.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨v2IndSem_exprFVarFreshAt_mono hng hfr, hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsem⟩ := hC.2.2.2.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨v2IndSem_exprFVarFreshAt_mono hng hfrK, v2IndSem_exprFVarFreshAt_mono hng hfrV,
+      fun nm hNm2 => htdFr nm (hNgBack nm hNm2), hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
   · intro s hs hst aE bE ha hb
     obtain ⟨ha1, hb1⟩ := td_psetSlot_back_on hTc.2.2.2.2.2.2.2.2.1 hWf2
       (fun q hq => by unfold LkDecodeTcStateData.bag rcSupp bagAdd; omega) hLe hs hst ha hb
-    obtain ⟨hfrA, hfrB, hsem⟩ := hC.2.2.2.2.2 s hs hst aE bE ha1 hb1
+    obtain ⟨hfrA, hfrB, htdFr, hsem⟩ := hC.2.2.2.2.2 s hs hst aE bE ha1 hb1
     exact ⟨v2IndSem_exprFVarFreshAt_mono hng hfrA, v2IndSem_exprFVarFreshAt_mono hng hfrB,
-      fun Δ a' b' hm => hsem Δ a' b' (hBack hm)⟩
+      fun nm hNm2 => htdFr nm (hNgBack nm hNm2), fun Δ a' b' hm => hsem Δ a' b' (hBack hm)⟩
 
 private theorem td_law3 {InBound budInd envInd lkenvTmp lps okInd}
     {pfxNm ngIdx H1 H2 ext1 stRaw envRaw lh lctxN ed1 td1 td2 eE R1}
@@ -803,7 +872,11 @@ private theorem td_law3 {InBound budInd envInd lkenvTmp lps okInd}
     (hPres : v2ObsWhnfTdPres eE H1 H2 td1 td2)
     (hC : v2IndSemTdCicOk InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H1 ed1 lctxN td1) :
     v2IndSemTdCicOk InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H2 ed1 lctxN td2 := by
-  obtain ⟨hc0, hc1, hc2, hc4, hs0, _, _, _, hLeNon3, hc3⟩ := hPres
+  obtain ⟨hc0, hc1, hc2, hc4, hs0, _, hPfxEq, hIdxEq, hLeNon3, hc3⟩ := hPres
+  have hNgBack : ∀ tdPfxNm, LiveNameIn H2 td2.ngPfx tdPfxNm → LiveNameIn H1 td1.ngPfx tdPfxNm :=
+    fun _ hNm2 => td_ngPfx_back_on hTc hWf2 (by
+      simp only [LkDecodeTcStateData.bag, rcSupp, bagAdd, bagSingle, ↓reduceIte]; omega)
+      hLeNon3 (hPfxEq ▸ hNm2)
   have hLhR := td_lh_reach hLc (R := bagAdd ed1.bag (bagAdd (v2BagOfOptPtr lh) R1))
     (fun q hq => by simp only [bagAdd]; omega)
   have hBack := fun {Δ} => td_deltaMatches_heap_back (InBound := InBound) (budInd := budInd)
@@ -820,20 +893,23 @@ private theorem td_law3 {InBound budInd envInd lkenvTmp lps okInd}
     obtain ⟨hk1, hv1⟩ := hM
       (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; dsimp only; omega)
       hTc.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsort, hsem⟩ := hC.1 s hs hst kE vE hk1 hv1
-    exact ⟨hfr, hnl, hlc, hsort, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsort, hsem⟩ := hC.1 s hs hst kE vE hk1 hv1
+    exact ⟨hfrK, hfrV, fun nm hNm2 => hIdxEq.symm ▸ htdFr nm (hNgBack nm hNm2),
+      hnl, hlc, hsort, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
   · intro s hs hst kE vE hk hv; rw [hc1] at hs
     obtain ⟨hk1, hv1⟩ := hM
       (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; dsimp only; omega)
       hTc.2.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsort, hsem⟩ := hC.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨hfr, hnl, hlc, hsort, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsort, hsem⟩ := hC.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨hfrK, hfrV, fun nm hNm2 => hIdxEq.symm ▸ htdFr nm (hNgBack nm hNm2),
+      hnl, hlc, hsort, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
   · intro s hs hst kE vE hk hv; rw [hc2] at hs
     obtain ⟨hk1, hv1⟩ := hM
       (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; dsimp only; omega)
       hTc.2.2.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsem⟩ := hC.2.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨hfr, hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsem⟩ := hC.2.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨hfrK, hfrV, fun nm hNm2 => hIdxEq.symm ▸ htdFr nm (hNgBack nm hNm2),
+      hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
   · intro s hs hst kE vE hk hv
     rcases hc3 s hs hst with ⟨s0, hs0M, hst0, hkey, hval, hLeS⟩ | ⟨kE', vE', hk', hv', heqv, _⟩
     · by_cases hes3 : td1.c3.es = 0#64
@@ -851,21 +927,25 @@ private theorem td_law3 {InBound budInd envInd lkenvTmp lps okInd}
             simp only [rcSupp, bagAdd, v2BagOfOptPtr, ite_eq_right hvNe, bagSingle, ↓reduceIte]
             omega)) hv1) (hval ▸ hv)
         exact (hC.2.2.2.1 s0 hs0M hst0 kE vE (hEk ▸ hk1) (hEv ▸ hv1)).imp id
-          fun ⟨hfr, hnl, hlc, hsem⟩ => ⟨hfr, hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
+          fun ⟨hfrK, hfrV, htdFr, hnl, hlc, hsem⟩ =>
+            ⟨hfrK, hfrV, fun nm hNm2 => hIdxEq.symm ▸ htdFr nm (hNgBack nm hNm2),
+             hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
     · have hEk := liveExprIn_func hWf2 hk' hk; have hEv := liveExprIn_func hWf2 hv' hv
       exact Or.inl (hEk ▸ hEv ▸ heqv)
   · intro s hs hst kE vE hk hv; rw [hc4] at hs
     obtain ⟨hk1, hv1⟩ := hM
       (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; dsimp only; omega)
       hTc.2.2.2.2.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsem⟩ := hC.2.2.2.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨hfr, hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsem⟩ := hC.2.2.2.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨hfrK, hfrV, fun nm hNm2 => hIdxEq.symm ▸ htdFr nm (hNgBack nm hNm2),
+      hnl, hlc, fun Δ e' hm => hsem Δ e' (hBack hm)⟩
   · intro s hs hst aE bE ha hb; rw [hs0] at hs
     obtain ⟨ha1, hb1⟩ := td_psetSlot_back_on hTc.2.2.2.2.2.2.2.2.1 hWf2
       (fun q hq => by unfold LkDecodeTcStateData.bag rcSupp bagAdd; dsimp only; omega)
       hLeNon3 hs hst ha hb
-    obtain ⟨hfrA, hfrB, hsem⟩ := hC.2.2.2.2.2 s hs hst aE bE ha1 hb1
-    exact ⟨hfrA, hfrB, fun Δ a' b' hm => hsem Δ a' b' (hBack hm)⟩
+    obtain ⟨hfrA, hfrB, htdFr, hsem⟩ := hC.2.2.2.2.2 s hs hst aE bE ha1 hb1
+    exact ⟨hfrA, hfrB, fun nm hNm2 => hIdxEq.symm ▸ htdFr nm (hNgBack nm hNm2),
+      fun Δ a' b' hm => hsem Δ a' b' (hBack hm)⟩
 
 private theorem td_law4 {InBound budInd envInd lkenvTmp lps okInd}
     {pfxNm ngIdx H1 H2 ext1 stRaw envRaw lh lh2 lctxN lctxN2 ed1 td1 domE R1}
@@ -881,6 +961,9 @@ private theorem td_law4 {InBound budInd envInd lkenvTmp lps okInd}
   have hNgLe : ngIdx.toNat ≤ (ngIdx + 1#64).toNat := by
     rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
       Nat.mod_eq_of_lt (by omega)]; omega
+  have hNgBack : ∀ tdPfxNm, LiveNameIn H2 td1.ngPfx tdPfxNm → LiveNameIn H1 td1.ngPfx tdPfxNm :=
+    fun _ hNm2 => td_ngPfx_back_on hTc hWf2 (by
+      simp only [LkDecodeTcStateData.bag, rcSupp, bagAdd, bagSingle, ↓reduceIte]; omega) hLe hNm2
   have hLhR := td_lh_reach hLc1
     (R := bagAdd td1.bag (bagAdd ed1.bag (bagAdd (v2BagOfOptPtr lh) R1)))
     (fun q hq => by simp only [bagAdd]; omega)
@@ -898,39 +981,41 @@ private theorem td_law4 {InBound budInd envInd lkenvTmp lps okInd}
   · intro s hs hst kE vE hk hv
     obtain ⟨hk1, hv1⟩ := hM (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hTc.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsort, hsem⟩ := hC.1 s hs hst kE vE hk1 hv1
-    exact ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfr, hnl, hlc, hsort,
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsort, hsem⟩ := hC.1 s hs hst kE vE hk1 hv1
+    exact ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfrK, v2IndSem_exprFVarFreshAt_mono hNgLe hfrV,
+      fun nm hNm2 => htdFr nm (hNgBack nm hNm2), hnl, hlc, hsort,
       fun Δ e' hm => hsem Δ e' (hPBack hm)⟩
   · intro s hs hst kE vE hk hv
     obtain ⟨hk1, hv1⟩ := hM (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hTc.2.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsort, hsem⟩ := hC.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfr, hnl, hlc, hsort,
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsort, hsem⟩ := hC.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfrK, v2IndSem_exprFVarFreshAt_mono hNgLe hfrV,
+      fun nm hNm2 => htdFr nm (hNgBack nm hNm2), hnl, hlc, hsort,
       fun Δ e' hm => hsem Δ e' (hPBack hm)⟩
   · intro s hs hst kE vE hk hv
     obtain ⟨hk1, hv1⟩ := hM (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hTc.2.2.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsem⟩ := hC.2.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfr, hnl, hlc,
-      fun Δ e' hm => hsem Δ e' (hPBack hm)⟩
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsem⟩ := hC.2.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfrK, v2IndSem_exprFVarFreshAt_mono hNgLe hfrV,
+      fun nm hNm2 => htdFr nm (hNgBack nm hNm2), hnl, hlc, fun Δ e' hm => hsem Δ e' (hPBack hm)⟩
   · intro s hs hst kE vE hk hv
     obtain ⟨hk1, hv1⟩ := hM (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hTc.2.2.2.2.2.2.1 s hs hst kE vE hk hv
-    exact (hC.2.2.2.1 s hs hst kE vE hk1 hv1).imp id fun ⟨hfr, hnl, hlc, hsem⟩ =>
-      ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfr, hnl, hlc,
-       fun Δ e' hm => hsem Δ e' (hPBack hm)⟩
+    exact (hC.2.2.2.1 s hs hst kE vE hk1 hv1).imp id fun ⟨hfrK, hfrV, htdFr, hnl, hlc, hsem⟩ =>
+      ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfrK, v2IndSem_exprFVarFreshAt_mono hNgLe hfrV,
+       fun nm hNm2 => htdFr nm (hNgBack nm hNm2), hnl, hlc, fun Δ e' hm => hsem Δ e' (hPBack hm)⟩
   · intro s hs hst kE vE hk hv
     obtain ⟨hk1, hv1⟩ := hM (fun q hq => by unfold LkDecodeTcStateData.bag bagAdd; omega)
       hTc.2.2.2.2.2.2.2.1 s hs hst kE vE hk hv
-    obtain ⟨hfr, hnl, hlc, hsem⟩ := hC.2.2.2.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfr, hnl, hlc,
-      fun Δ e' hm => hsem Δ e' (hPBack hm)⟩
+    obtain ⟨hfrK, hfrV, htdFr, hnl, hlc, hsem⟩ := hC.2.2.2.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfrK, v2IndSem_exprFVarFreshAt_mono hNgLe hfrV,
+      fun nm hNm2 => htdFr nm (hNgBack nm hNm2), hnl, hlc, fun Δ e' hm => hsem Δ e' (hPBack hm)⟩
   · intro s hs hst aE bE ha hb
     obtain ⟨ha1, hb1⟩ := td_psetSlot_back_on hTc.2.2.2.2.2.2.2.2.1 hWf2
       (fun q hq => by unfold LkDecodeTcStateData.bag rcSupp bagAdd; omega) hLe hs hst ha hb
-    obtain ⟨hfrA, hfrB, hsem⟩ := hC.2.2.2.2.2 s hs hst aE bE ha1 hb1
+    obtain ⟨hfrA, hfrB, htdFr, hsem⟩ := hC.2.2.2.2.2 s hs hst aE bE ha1 hb1
     exact ⟨v2IndSem_exprFVarFreshAt_mono hNgLe hfrA, v2IndSem_exprFVarFreshAt_mono hNgLe hfrB,
-      fun Δ a' b' hm => hsem Δ a' b' (hPBack hm)⟩
+      fun nm hNm2 => htdFr nm (hNgBack nm hNm2), fun Δ a' b' hm => hsem Δ a' b' (hPBack hm)⟩
 
 private theorem td_law6 {rt pool : BitVec 64} {InBound budInd envInd lkenvTmp lps okInd}
     {pfxNm ngIdx H1 H2 ext1 ext2 envRaw stRaw lh lctxN1 lctxN2 ed1 ed2 td1 td2 R3 R4 m}
@@ -943,6 +1028,9 @@ private theorem td_law6 {rt pool : BitVec 64} {InBound budInd envInd lkenvTmp lp
     (hC : v2IndSemTdCicOk InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H1 ed1 lctxN1 td1) :
     v2IndSemTdCicOk InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H2 ed2 lctxN2 td2 := by
   obtain ⟨hEq0, hEq1, hEq2, hEq3, hEq4, hEqS⟩ := td_mem_all6_slots_eq hTc1 hTc2 hTd1 hTd2
+  obtain ⟨hPfxEq, hIdxEq⟩ := td_mem_ng_eq hTd1 hTd2
+  have hNgBack : ∀ tdPfxNm, LiveNameIn H2 td2.ngPfx tdPfxNm → LiveNameIn H1 td1.ngPfx tdPfxNm :=
+    fun _ hNm2 => td_ngPfx_back_sameMem hLh1 hLh2 hTc1 (hPfxEq ▸ hNm2)
   have hMBack : ∀ {Δ},
       v2IndSemDeltaMatches InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H2 lctxN2 Δ →
       v2IndSemDeltaMatches InBound budInd envInd lkenvTmp lps okInd pfxNm ngIdx H1 lctxN1 Δ :=
@@ -952,28 +1040,34 @@ private theorem td_law6 {rt pool : BitVec 64} {InBound budInd envInd lkenvTmp lp
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro s hs hst kE vE hk hv; rw [← hEq0] at hs
     obtain ⟨hk1, hv1⟩ := td_mapSlot_back_sameMem hLh1 hLh2 hTc1.2.2.2.1 hs hst hk hv
-    obtain ⟨a, b, c, d, e⟩ := hC.1 s hs hst kE vE hk1 hv1
-    exact ⟨a, b, c, d, fun Δ e' hm => e Δ e' (hMBack hm)⟩
+    obtain ⟨a, b, c, d, e, f, g⟩ := hC.1 s hs hst kE vE hk1 hv1
+    exact ⟨a, b, fun nm hNm2 => hIdxEq ▸ c nm (hNgBack nm hNm2), d, e, f,
+      fun Δ e' hm => g Δ e' (hMBack hm)⟩
   · intro s hs hst kE vE hk hv; rw [← hEq1] at hs
     obtain ⟨hk1, hv1⟩ := td_mapSlot_back_sameMem hLh1 hLh2 hTc1.2.2.2.2.1 hs hst hk hv
-    obtain ⟨a, b, c, d, e⟩ := hC.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨a, b, c, d, fun Δ e' hm => e Δ e' (hMBack hm)⟩
+    obtain ⟨a, b, c, d, e, f, g⟩ := hC.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨a, b, fun nm hNm2 => hIdxEq ▸ c nm (hNgBack nm hNm2), d, e, f,
+      fun Δ e' hm => g Δ e' (hMBack hm)⟩
   · intro s hs hst kE vE hk hv; rw [← hEq2] at hs
     obtain ⟨hk1, hv1⟩ := td_mapSlot_back_sameMem hLh1 hLh2 hTc1.2.2.2.2.2.1 hs hst hk hv
-    obtain ⟨a, b, c, d⟩ := hC.2.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨a, b, c, fun Δ e' hm => d Δ e' (hMBack hm)⟩
+    obtain ⟨a, b, c, d, e, f⟩ := hC.2.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨a, b, fun nm hNm2 => hIdxEq ▸ c nm (hNgBack nm hNm2), d, e,
+      fun Δ e' hm => f Δ e' (hMBack hm)⟩
   · intro s hs hst kE vE hk hv; rw [← hEq3] at hs
     obtain ⟨hk1, hv1⟩ := td_mapSlot_back_sameMem hLh1 hLh2 hTc1.2.2.2.2.2.2.1 hs hst hk hv
-    exact (hC.2.2.2.1 s hs hst kE vE hk1 hv1).imp id fun ⟨a, b, c, d⟩ =>
-      ⟨a, b, c, fun Δ e' hm => d Δ e' (hMBack hm)⟩
+    exact (hC.2.2.2.1 s hs hst kE vE hk1 hv1).imp id fun ⟨a, b, c, d, e, f⟩ =>
+      ⟨a, b, fun nm hNm2 => hIdxEq ▸ c nm (hNgBack nm hNm2), d, e,
+       fun Δ e' hm => f Δ e' (hMBack hm)⟩
   · intro s hs hst kE vE hk hv; rw [← hEq4] at hs
     obtain ⟨hk1, hv1⟩ := td_mapSlot_back_sameMem hLh1 hLh2 hTc1.2.2.2.2.2.2.2.1 hs hst hk hv
-    obtain ⟨a, b, c, d⟩ := hC.2.2.2.2.1 s hs hst kE vE hk1 hv1
-    exact ⟨a, b, c, fun Δ e' hm => d Δ e' (hMBack hm)⟩
+    obtain ⟨a, b, c, d, e, f⟩ := hC.2.2.2.2.1 s hs hst kE vE hk1 hv1
+    exact ⟨a, b, fun nm hNm2 => hIdxEq ▸ c nm (hNgBack nm hNm2), d, e,
+      fun Δ e' hm => f Δ e' (hMBack hm)⟩
   · intro s hs hst aE bE ha hb; rw [← hEqS] at hs
     obtain ⟨ha1, hb1⟩ := td_psetSlot_back_sameMem hLh1 hLh2 hTc1.2.2.2.2.2.2.2.2.1 hs hst ha hb
-    obtain ⟨a, b, c⟩ := hC.2.2.2.2.2 s hs hst aE bE ha1 hb1
-    exact ⟨a, b, fun Δ a' b' hm => c Δ a' b' (hMBack hm)⟩
+    obtain ⟨a, b, c, d⟩ := hC.2.2.2.2.2 s hs hst aE bE ha1 hb1
+    exact ⟨a, b, fun nm hNm2 => hIdxEq ▸ c nm (hNgBack nm hNm2),
+      fun Δ a' b' hm => d Δ a' b' (hMBack hm)⟩
 
 public section
 
@@ -1000,23 +1094,23 @@ theorem v2IndSem_s3TdOkProps (rt pool : BitVec 64) (InBound : Nat → Prop) (bud
       fun s hs hst => absurd ((hs0 s hs).symm.trans hst) (by decide)⟩
   · intro _ _ _ _ _ _ _ hC
     exact ⟨fun s hs hst kE vE hk hv =>
-        let ⟨a, b, c, d, e⟩ := hC.1 s hs hst kE vE hk hv
-        ⟨a, b, c, d, fun Δ e' hm => e Δ e' (td_deltaMatches_suffix hm)⟩,
+        let ⟨a, b, c, d, e, f, g⟩ := hC.1 s hs hst kE vE hk hv
+        ⟨a, b, c, d, e, f, fun Δ e' hm => g Δ e' (td_deltaMatches_suffix hm)⟩,
       fun s hs hst kE vE hk hv =>
-        let ⟨a, b, c, d, e⟩ := hC.2.1 s hs hst kE vE hk hv
-        ⟨a, b, c, d, fun Δ e' hm => e Δ e' (td_deltaMatches_suffix hm)⟩,
+        let ⟨a, b, c, d, e, f, g⟩ := hC.2.1 s hs hst kE vE hk hv
+        ⟨a, b, c, d, e, f, fun Δ e' hm => g Δ e' (td_deltaMatches_suffix hm)⟩,
       fun s hs hst kE vE hk hv =>
-        let ⟨a, b, c, d⟩ := hC.2.2.1 s hs hst kE vE hk hv
-        ⟨a, b, c, fun Δ e' hm => d Δ e' (td_deltaMatches_suffix hm)⟩,
+        let ⟨a, b, c, d, e, f⟩ := hC.2.2.1 s hs hst kE vE hk hv
+        ⟨a, b, c, d, e, fun Δ e' hm => f Δ e' (td_deltaMatches_suffix hm)⟩,
       fun s hs hst kE vE hk hv =>
-        (hC.2.2.2.1 s hs hst kE vE hk hv).imp id fun ⟨a, b, c, d⟩ =>
-          ⟨a, b, c, fun Δ e' hm => d Δ e' (td_deltaMatches_suffix hm)⟩,
+        (hC.2.2.2.1 s hs hst kE vE hk hv).imp id fun ⟨a, b, c, d, e, f⟩ =>
+          ⟨a, b, c, d, e, fun Δ e' hm => f Δ e' (td_deltaMatches_suffix hm)⟩,
       fun s hs hst kE vE hk hv =>
-        let ⟨a, b, c, d⟩ := hC.2.2.2.2.1 s hs hst kE vE hk hv
-        ⟨a, b, c, fun Δ e' hm => d Δ e' (td_deltaMatches_suffix hm)⟩,
+        let ⟨a, b, c, d, e, f⟩ := hC.2.2.2.2.1 s hs hst kE vE hk hv
+        ⟨a, b, c, d, e, fun Δ e' hm => f Δ e' (td_deltaMatches_suffix hm)⟩,
       fun s hs hst aE bE ha hb =>
-        let ⟨a, b, c⟩ := hC.2.2.2.2.2 s hs hst aE bE ha hb
-        ⟨a, b, fun Δ a' b' hm => c Δ a' b' (td_deltaMatches_suffix hm)⟩⟩
+        let ⟨a, b, c, d⟩ := hC.2.2.2.2.2 s hs hst aE bE ha hb
+        ⟨a, b, c, fun Δ a' b' hm => d Δ a' b' (td_deltaMatches_suffix hm)⟩⟩
 
 /-! ## 4. Pure Stage-3 Semantic Meta-Discharges (`0` TC Assumptions) -/
 
