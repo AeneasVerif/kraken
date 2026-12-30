@@ -227,6 +227,54 @@ theorem constE0Mont_scale :
 theorem constE0Fin_scale :
     (2 ^ safeGcdSteps600 * constE0Fin) % p256 = (2 ^ 384) % p256 := by decide
 
+private theorem fp_ofNat_mul (a b : Nat) : Fp.ofNat (a * b) = Fp.ofNat a * Fp.ofNat b :=
+  Fp.ext (Nat.mul_mod a b p256)
+
+private theorem fp_ofNat_toMont (a : Nat) : Fp.ofNat (toMont a) = Fp.ofNat a * Fp.ofNat p256R := by
+  unfold toMont
+  rw [← fp_ofNat_mul]
+  exact Fp.ofNat_eq_iff.mpr (Nat.mod_mod ..)
+
+private theorem fp_ofNat_fromMont (a : Nat) :
+    Fp.ofNat (fromMont a) = Fp.ofNat a * Fp.ofNat p256RInv := by
+  unfold fromMont
+  rw [← fp_ofNat_mul]
+  exact Fp.ofNat_eq_iff.mpr (Nat.mod_mod ..)
+
+private theorem fp_R_mul_RInv : Fp.ofNat p256R * Fp.ofNat p256RInv = 1 := by
+  have hm := Fp.ofNat_eq_iff.mpr
+    (by rw [p256R_mul_RInv]; decide : (p256R * p256RInv) % p256 = 1 % p256)
+  rwa [fp_ofNat_mul] at hm
+
+private theorem safegcd_600_prod {Z e0 target : Nat} (hZ : Z % p256 ≠ 0)
+    (hScale : (2 ^ safeGcdSteps600 * e0) % p256 = target % p256)
+    {dk fk gk : Int} {mat : DivstepMat}
+    (hiter : divstep2Iter safeGcdSteps600 1 (p256 : Int) ((toMont Z : Nat) : Int) =
+      (dk, fk, gk, mat)) :
+    let dOut : Nat := ((fk * mat.v * (e0 : Int)).emod (p256 : Int)).toNat
+    (fk = 1 ∨ fk = -1) ∧ gk = 0 ∧ dOut < p256 ∧
+    Fp.ofNat dOut * (Fp.ofNat Z * Fp.ofNat p256R) = Fp.ofNat target := by
+  have hZm : (toMont Z) % p256 ≠ 0 := fun h0 => hZ (by
+    have hfm := (fromMont_eq_zero_iff (toMont Z)).mpr h0
+    rwa [fromMont_toMont] at hfm)
+  obtain ⟨hfk, hgk⟩ := divstep2_600_converges_p256 (toMont Z) hZm dk fk gk mat
+    (by rwa [Nat.mod_eq_of_lt (toMont_lt Z)])
+  have hmod := divstep2_600_mod_identity (M := p256) (g := toMont Z) (e0 := e0) (target := target)
+    (by decide) hScale hiter hfk
+  have hpPos : (0 : Int) < (p256 : Int) := by exact_mod_cast p256_pos
+  let dOut := ((fk * mat.v * (e0 : Int)).emod (p256 : Int)).toNat
+  have hd1 := Int.emod_nonneg (fk * mat.v * (e0 : Int)) (Int.ne_of_gt hpPos)
+  have hd2 := Int.emod_lt_of_pos (fk * mat.v * (e0 : Int)) hpPos
+  have hdCast : (dOut : Int) = (fk * mat.v * (e0 : Int)) % (p256 : Int) := Int.toNat_of_nonneg hd1
+  have hProd : (dOut * toMont Z) % p256 = target % p256 := by
+    have hI : ((dOut : Int) * (toMont Z : Int)) % (p256 : Int) = (target : Int) % (p256 : Int) := by
+      rw [hdCast, Int.mul_emod, Int.emod_emod, ← Int.mul_emod]
+      exact hmod
+    exact_mod_cast hI
+  refine ⟨hfk, hgk, by omega, ?_⟩
+  have hm := Fp.ofNat_eq_iff.mpr hProd
+  rwa [fp_ofNat_mul, fp_ofNat_toMont] at hm
+
 /-- **SafeGCD #1 Theorem (`safegcd_600_e0_mont`):**
 600-step SafeGCD on `toMont Z` with `constE0Mont` produces canonical `invZm < p256` with
 `fromMont invZm = fpInv Z`. -/
@@ -237,52 +285,13 @@ theorem safegcd_600_e0_mont (Z : Nat) (hZ : Z % p256 ≠ 0) :
       (fk = 1 ∨ fk = -1) ∧ gk = 0 ∧ dOut < p256 ∧
       (fromMont dOut * Z) % p256 = 1 := by
   intro dk fk gk mat hiter
-  have hZm : (toMont Z) % p256 ≠ 0 := by
-    intro h0
-    have hfm := (fromMont_eq_zero_iff (toMont Z)).mpr h0
-    rw [fromMont_toMont] at hfm
-    exact hZ hfm
-  have hconv := divstep2_600_converges_p256 (toMont Z) hZm dk fk gk mat
-    (by rwa [Nat.mod_eq_of_lt (toMont_lt Z)])
-  rcases hconv with ⟨hfk, hgk⟩
-  have hmod := divstep2_600_mod_identity (M := p256) (g := toMont Z) (e0 := constE0Mont)
-    (target := p256R * p256R) (by decide) constE0Mont_scale hiter hfk
-  have hpPos : (0 : Int) < (p256 : Int) := by exact_mod_cast p256_pos
-  let dOut := ((fk * mat.v * (constE0Mont : Int)).emod (p256 : Int)).toNat
-  have hd1 := Int.emod_nonneg (fk * mat.v * (constE0Mont : Int)) (Int.ne_of_gt hpPos)
-  have hd2 := Int.emod_lt_of_pos (fk * mat.v * (constE0Mont : Int)) hpPos
-  have hdLt : dOut < p256 := by
-    have : ((fk * mat.v * (constE0Mont : Int)) % (p256 : Int)).toNat < p256 := by omega
-    exact this
-  have hdCast : (dOut : Int) = (fk * mat.v * (constE0Mont : Int)) % (p256 : Int) :=
-    Int.toNat_of_nonneg hd1
-  have hProd : (dOut * toMont Z) % p256 = (p256R * p256R) % p256 := by
-    have hI : ((dOut : Int) * (toMont Z : Int)) % (p256 : Int) =
-        ((p256R * p256R : Nat) : Int) % (p256 : Int) := by
-      rw [hdCast, Int.mul_emod, Int.emod_emod, ← Int.mul_emod]
-      exact hmod
-    exact_mod_cast hI
+  let dOut : Nat := ((fk * mat.v * (constE0Mont : Int)).emod (p256 : Int)).toNat
+  obtain ⟨hfk, hgk, hdLt, h1⟩ := safegcd_600_prod hZ constE0Mont_scale hiter
+  rw [fp_ofNat_mul] at h1
+  have hR := fp_R_mul_RInv
   refine ⟨hfk, hgk, hdLt, ?_⟩
-  have hmul : ∀ a b, Fp.ofNat (a * b) = Fp.ofNat a * Fp.ofNat b := fun a b =>
-    Fp.ext (by simp [Fp.val_mul, Fp.val_ofNat, Nat.mul_mod])
   have hfp : Fp.ofNat (fromMont dOut * Z) = Fp.ofNat 1 := by
-    have hR : Fp.ofNat p256R * Fp.ofNat p256RInv = 1 := by
-      have hm := Fp.ofNat_eq_iff.mpr
-        (by rw [p256R_mul_RInv]; decide : (p256R * p256RInv) % p256 = 1 % p256)
-      rwa [hmul] at hm
-    have h1 : Fp.ofNat dOut * (Fp.ofNat Z * Fp.ofNat p256R) = (Fp.ofNat p256R) ^ 2 := by
-      have hm := Fp.ofNat_eq_iff.mpr hProd
-      rw [hmul, hmul, show Fp.ofNat (toMont Z) = Fp.ofNat Z * Fp.ofNat p256R from by
-        unfold toMont
-        rw [← hmul]
-        exact Fp.ofNat_eq_iff.mpr (Nat.mod_mod ..)] at hm
-      grobner
-    have h2 : Fp.ofNat (fromMont dOut * Z) = Fp.ofNat dOut * Fp.ofNat p256RInv * Fp.ofNat Z := by
-      rw [hmul, show Fp.ofNat (fromMont dOut) = Fp.ofNat dOut * Fp.ofNat p256RInv from by
-        unfold fromMont
-        rw [← hmul]
-        exact Fp.ofNat_eq_iff.mpr (Nat.mod_mod ..)]
-    rw [h2]
+    rw [fp_ofNat_mul, fp_ofNat_fromMont]
     change _ = (1 : Fp)
     grobner
   have hm := Fp.ofNat_eq_iff.mp hfp
@@ -300,75 +309,33 @@ theorem safegcd_600_e0_fin (X Z x : Nat) (hx : x < p256) (hZ : Z % p256 ≠ 0)
       (fk = 1 ∨ fk = -1) ∧ gk = 0 ∧ dOut < p256 ∧
       montMul (toMont X) d2 = x := by
   intro dk fk gk mat hiter
-  have hZm : (toMont Z) % p256 ≠ 0 := by
-    intro h0
-    have hfm := (fromMont_eq_zero_iff (toMont Z)).mpr h0
-    rw [fromMont_toMont] at hfm
-    exact hZ hfm
-  have hconv := divstep2_600_converges_p256 (toMont Z) hZm dk fk gk mat
-    (by rwa [Nat.mod_eq_of_lt (toMont_lt Z)])
-  rcases hconv with ⟨hfk, hgk⟩
-  have hmod := divstep2_600_mod_identity (M := p256) (g := toMont Z) (e0 := constE0Fin)
-    (target := 2 ^ 384) (by decide) constE0Fin_scale hiter hfk
-  have hpPos : (0 : Int) < (p256 : Int) := by exact_mod_cast p256_pos
-  let dOut := ((fk * mat.v * (constE0Fin : Int)).emod (p256 : Int)).toNat
-  have hd1 := Int.emod_nonneg (fk * mat.v * (constE0Fin : Int)) (Int.ne_of_gt hpPos)
-  have hd2 := Int.emod_lt_of_pos (fk * mat.v * (constE0Fin : Int)) hpPos
-  have hdLt : dOut < p256 := by
-    have : ((fk * mat.v * (constE0Fin : Int)) % (p256 : Int)).toNat < p256 := by omega
-    exact this
-  have hdCast : (dOut : Int) = (fk * mat.v * (constE0Fin : Int)) % (p256 : Int) :=
-    Int.toNat_of_nonneg hd1
-  have hProd : (dOut * toMont Z) % p256 = (2 ^ 384) % p256 := by
-    have hI : ((dOut : Int) * (toMont Z : Int)) % (p256 : Int) =
-        ((2 ^ 384 : Nat) : Int) % (p256 : Int) := by
-      rw [hdCast, Int.mul_emod, Int.emod_emod, ← Int.mul_emod]
-      exact hmod
-    exact_mod_cast hI
+  let dOut : Nat := ((fk * mat.v * (constE0Fin : Int)).emod (p256 : Int)).toNat
+  obtain ⟨hfk, hgk, hdLt, h1⟩ := safegcd_600_prod hZ constE0Fin_scale hiter
   refine ⟨hfk, hgk, hdLt, ?_⟩
-  have hmul : ∀ a b, Fp.ofNat (a * b) = Fp.ofNat a * Fp.ofNat b := fun a b =>
-    Fp.ext (by simp [Fp.val_mul, Fp.val_ofNat, Nat.mul_mod])
-  have hR : Fp.ofNat p256R * Fp.ofNat p256RInv = 1 := by
-    have hm := Fp.ofNat_eq_iff.mpr
-      (by rw [p256R_mul_RInv]; decide : (p256R * p256RInv) % p256 = 1 % p256)
-    rwa [hmul] at hm
+  have hR := fp_R_mul_RInv
   have h384sq : (Fp.ofNat (2 ^ 384)) ^ 2 = (Fp.ofNat p256R) ^ 3 := by
-    have h : ((2 ^ 384) * (2 ^ 384)) % p256 = (p256R * p256R * p256R) % p256 := by decide
-    have hm := Fp.ofNat_eq_iff.mpr h
-    rw [hmul, hmul, hmul] at hm
+    have hm := Fp.ofNat_eq_iff.mpr
+      (by decide : ((2 ^ 384) * (2 ^ 384)) % p256 = (p256R * p256R * p256R) % p256)
+    rw [fp_ofNat_mul, fp_ofNat_mul, fp_ofNat_mul] at hm
     grobner
-  have h1 : Fp.ofNat dOut * (Fp.ofNat Z * Fp.ofNat p256R) = Fp.ofNat (2 ^ 384) := by
-    have hm := Fp.ofNat_eq_iff.mpr hProd
-    rw [hmul, show Fp.ofNat (toMont Z) = Fp.ofNat Z * Fp.ofNat p256R from by
-      unfold toMont
-      rw [← hmul]
-      exact Fp.ofNat_eq_iff.mpr (Nat.mod_mod ..)] at hm
-    exact hm
   have hXfp : Fp.ofNat X = Fp.ofNat x * (Fp.ofNat Z) ^ 2 := by
     have h := fp_ofNat_eq_fpMul hX
     rw [Fp.ofNat_fpSqr] at h
     grobner
   have hZfp : Fp.ofNat Z ≠ 0 := fun h => hZ (by
-    have hm := Fp.ofNat_eq_iff.mp h
-    rwa [Nat.zero_mod] at hm)
-  have hMontMul : ∀ a b, Fp.ofNat (montMul a b) = Fp.ofNat a * Fp.ofNat b * Fp.ofNat p256RInv := by
-    intro a b
-    have h0 : Fp.ofNat (montMul a b) = Fp.ofNat (a * b * p256RInv) :=
-      Fp.ofNat_eq_iff.mpr (Nat.mod_mod ..)
-    rw [h0, hmul, hmul]
+    have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.zero_mod] at hm)
+  have hMontMul : ∀ a b, Fp.ofNat (montMul a b) = Fp.ofNat a * Fp.ofNat b * Fp.ofNat p256RInv :=
+    fun a b => by
+      have h0 : Fp.ofNat (montMul a b) = Fp.ofNat (a * b * p256RInv) :=
+        Fp.ofNat_eq_iff.mpr (Nat.mod_mod ..)
+      rw [h0, fp_ofNat_mul, fp_ofNat_mul]
   have hResFp : Fp.ofNat (montMul (toMont X) (montSqr dOut)) = Fp.ofNat x := by
     have hD2 : Fp.ofNat (montSqr dOut) = (Fp.ofNat dOut) ^ 2 * Fp.ofNat p256RInv := by
       have h0 : Fp.ofNat (montSqr dOut) = Fp.ofNat (dOut * dOut * p256RInv) :=
         Fp.ofNat_eq_iff.mpr (Nat.mod_mod ..)
-      rw [h0, hmul, hmul]
+      rw [h0, fp_ofNat_mul, fp_ofNat_mul]
       grobner
-    have hM : Fp.ofNat (montMul (toMont X) (montSqr dOut)) =
-        Fp.ofNat X * Fp.ofNat p256R * Fp.ofNat (montSqr dOut) * Fp.ofNat p256RInv := by
-      rw [hMontMul, show Fp.ofNat (toMont X) = Fp.ofNat X * Fp.ofNat p256R from by
-        unfold toMont
-        rw [← hmul]
-        exact Fp.ofNat_eq_iff.mpr (Nat.mod_mod ..)]
-    rw [hM, hD2]
+    rw [hMontMul, fp_ofNat_toMont, hD2]
     exact fp_cancel_left (fp_pow_ne_zero hZfp 2) (by grobner)
   have hm := Fp.ofNat_eq_iff.mp hResFp
   rwa [Nat.mod_eq_of_lt (montMul_lt _ _), Nat.mod_eq_of_lt hx] at hm
@@ -378,53 +345,22 @@ theorem safegcd_600_e0_fin (X Z x : Nat) (hx : x < p256) (hZ : Z % p256 ≠ 0)
 private theorem onCurve_same_x_y_eq_or_neg {x y1 y2 : Nat}
     (h1 : (AffPt.pt x y1).onCurve) (h2 : (AffPt.pt x y2).onCurve) :
     y1 = y2 ∨ affNeg (.pt x y2) = .pt x y1 := by
-  have hsq : (y1 * y1) % p256 = (y2 * y2) % p256 := h1.2.2.trans h2.2.2.symm
-  have hmul : ∀ a b, Fp.ofNat (a * b) = Fp.ofNat a * Fp.ofNat b := fun a b =>
-    Fp.ext (by simp [Fp.val_mul, Fp.val_ofNat, Nat.mul_mod])
   have hy2 : Fp.ofNat y1 ^ 2 = Fp.ofNat y2 ^ 2 := by
-    have hm := Fp.ofNat_eq_iff.mpr hsq
-    rw [hmul, hmul] at hm
+    have hm := Fp.ofNat_eq_iff.mpr (h1.2.2.trans h2.2.2.symm)
+    rw [fp_ofNat_mul, fp_ofNat_mul] at hm
     grobner
-  have hfac : (Fp.ofNat y1 - Fp.ofNat y2) * (Fp.ofNat y1 + Fp.ofNat y2) = 0 := by grobner
-  rcases fp_mul_eq_zero_iff.mp hfac with heq | hneg
+  rcases fp_mul_eq_zero_iff.mp (show (Fp.ofNat y1 - Fp.ofNat y2) * (Fp.ofNat y1 + Fp.ofNat y2) = 0
+      by grobner) with heq | hneg
   · left
     have hm := Fp.ofNat_eq_iff.mp (show Fp.ofNat y1 = Fp.ofNat y2 by grobner)
     rwa [Nat.mod_eq_of_lt h1.2.1, Nat.mod_eq_of_lt h2.2.1] at hm
   · right
-    simp only [affNeg]
-    have hxm : x % p256 = x := Nat.mod_eq_of_lt h2.1
     have hy1eq : fpOpp y2 = y1 := by
-      have hsum_fp : Fp.ofNat (y1 + y2) = Fp.ofNat 0 := by
-        rw [show Fp.ofNat (y1 + y2) = Fp.ofNat y1 + Fp.ofNat y2 from
-          Fp.ext (by simp [Fp.val_add, Fp.val_ofNat, Nat.add_mod])]
-        exact hneg
-      have hm := Fp.ofNat_eq_iff.mp hsum_fp
-      rw [Nat.zero_mod] at hm
-      have hlt1 := h1.2.1
-      have hlt2 := h2.2.1
-      have hdm := Nat.div_add_mod (y1 + y2) p256
-      have hq : (y1 + y2) / p256 ≤ 1 := by
-        have hlt : y1 + y2 < 2 * p256 := by omega
-        exact Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul (by omega))
-      unfold fpOpp
-      rw [Nat.mod_eq_of_lt hlt2]
-      by_cases hy20 : y2 = 0
-      · subst hy20
-        have : y1 = 0 := by
-          rw [Nat.add_zero, Nat.mod_eq_of_lt hlt1] at hm
-          exact hm
-        simp [this]
-      · have hsum : y1 + y2 = p256 := by
-          have hq1 : (y1 + y2) / p256 = 1 := by
-            by_cases hq0 : (y1 + y2) / p256 = 0
-            · rw [hq0, Nat.mul_zero, Nat.zero_add, hm] at hdm
-              omega
-            · exact Nat.le_antisymm hq (Nat.pos_of_ne_zero hq0)
-          rw [hq1, Nat.mul_one, hm, Nat.add_zero] at hdm
-          exact hdm.symm
-        have : p256 - y2 = y1 := by omega
-        rw [this, Nat.mod_eq_of_lt hlt1]
-    rw [hxm, hy1eq]
+      have hm := Fp.ofNat_eq_iff.mp
+        (show Fp.ofNat (fpOpp y2) = Fp.ofNat y1 by rw [Fp.ofNat_fpOpp]; grobner)
+      have hlt : fpOpp y2 < p256 := Nat.mod_lt _ p256_pos
+      rwa [Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt h1.2.1] at hm
+    simp only [affNeg, Nat.mod_eq_of_lt h2.1, hy1eq]
 
 /-- Prime-order distinct-x lemma: for `1 ≤ a, b < n256` with `a ≠ b` and `a + b ≠ n256`,
 `a·P` and `b·P` are finite points with distinct x-coordinates. -/
@@ -468,8 +404,7 @@ theorem bwd_norm_step {X Y2 Z invZ x y : Nat}
   rcases hRep with ⟨_, hX, hY⟩
   have hIZ : Fp.ofNat invZ * Fp.ofNat Z = 1 := by
     have hm := Fp.ofNat_eq_iff.mpr (by rw [hInv]; decide : (invZ * Z) % p256 = 1 % p256)
-    rwa [show Fp.ofNat (invZ * Z) = Fp.ofNat invZ * Fp.ofNat Z from
-      Fp.ext (by simp [Fp.val_mul, Fp.val_ofNat, Nat.mul_mod])] at hm
+    rwa [fp_ofNat_mul] at hm
   have hXfp : Fp.ofNat X = Fp.ofNat x * (Fp.ofNat Z) ^ 2 := by
     have h := fp_ofNat_eq_fpMul hX
     rw [Fp.ofNat_fpSqr] at h
@@ -591,18 +526,7 @@ private theorem ecdh4WinStep_q_ok {P : AffPt} {tbl : Nat → Nat × Nat} (hPO : 
             have hm := Fp.ofNat_eq_iff.mpr hmod
             rw [Fp.ofNat_fpAdd] at hm
             grobner
-          have hneg : Fp.ofNat (fpOpp by_) = -Fp.ofNat by_ := by
-            unfold fpOpp
-            have hsum : Fp.ofNat ((p256 - by_ % p256) % p256) + Fp.ofNat by_ = 0 := by
-              have h1 : Fp.ofNat ((p256 - by_ % p256) % p256) + Fp.ofNat by_ =
-                  Fp.ofNat (p256 - by_ % p256 + by_ % p256) := by
-                apply Fp.ext
-                simp [Fp.val_add, Fp.val_ofNat, Nat.add_mod]
-              rw [h1, show p256 - by_ % p256 + by_ % p256 = p256 from
-                Nat.sub_add_cancel (Nat.le_of_lt (Nat.mod_lt _ p256_pos))]
-              exact Fp.ofNat_eq_iff.mpr (by decide)
-            grobner
-          rw [Fp.ofNat_fpSub, Fp.ofNat_fpAdd, h2y, hneg]
+          rw [Fp.ofNat_fpSub, Fp.ofNat_fpAdd, h2y, Fp.ofNat_fpOpp]
           change (0 : Fp) - _ = _
           grobner
         have hm := Fp.ofNat_eq_iff.mp hf
@@ -618,9 +542,7 @@ private theorem madd2y_spec_clean {P : J2yPt} {A B : AffPt} {qx qy2 : Nat} {zero
     (hA : A.onCurve) (hB : B.onCurve) (hP : J2yRep P A)
     (hNe : ∀ x1 y1 x2 y2, A = .pt x1 y1 → B = .pt x2 y2 → x1 ≠ x2) :
     J2yRep (madd2y P qx qy2 zeroQ).1 (affAdd A B) := by
-  cases B with
-  | inf => exact madd2y_spec hA hB hP hQ hNe
-  | pt x2 y2 => exact madd2y_spec hA hB hP hQ hNe
+  cases B <;> exact madd2y_spec hA hB hP hQ hNe
 
 private theorem madd2y_eq_detect_clean {P : J2yPt} {A B : AffPt} {qx qy2 : Nat} {zeroQ : Bool}
     (hQ : match B with
@@ -630,9 +552,7 @@ private theorem madd2y_eq_detect_clean {P : J2yPt} {A B : AffPt} {qx qy2 : Nat} 
     let (_, z3, r) := madd2y P qx qy2 zeroQ
     ((z3 % p256 = 0 ∧ r % p256 = 0 ∧ P.Z % p256 ≠ 0 ∧ zeroQ = false) ↔
       (A ≠ .inf ∧ A = B)) := by
-  cases B with
-  | inf => exact madd2y_eq_detect hA hB hP hQ
-  | pt x2 y2 => exact madd2y_eq_detect hA hB hP hQ
+  cases B <;> exact madd2y_eq_detect hA hB hP hQ
 
 private theorem dbl2y_mul2_spec {Q : J2yPt} {P : AffPt} {z : Int}
     (hP : P.onCurve) (hQ : J2yRep Q (affMulInt z P)) :
@@ -664,12 +584,15 @@ theorem ecdh4LoopAux_spec {x y k : Nat} {tbl : Nat → Nat × Nat}
     intro _
     simp only [ecdh4LoopAux, ecdh4Win64Init, boothPrefixAux]
     by_cases hb : (k / 2 ^ 255) % 2 = 1
-    · simp only [hb, ↓reduceIte, affMulInt, affMulNat, affAdd, J2yRep]
+    · have h1 : 1 % p256 = 1 := by decide
+      simp only [hb, ↓reduceIte, affMulInt, affMulNat, affAdd, J2yRep]
       refine ⟨show 1 % p256 ≠ 0 by decide, ?_, ?_⟩
-      · simp [fpMul, fpSqr, Nat.mod_eq_of_lt hPO.1.1]
-      · simp [fpMul, fpSqr, Nat.mod_eq_of_lt (Nat.mod_lt _ p256_pos)]
+      · simp only [fpMul, fpSqr, Nat.mul_one, h1, Nat.mod_eq_of_lt hPO.1.1]
+      · have hlt : fpAdd y y < p256 := Nat.mod_lt _ p256_pos
+        simp only [fpMul, fpSqr, Nat.mul_one, h1, Nat.mod_eq_of_lt hlt]
     · have hb0 : (k / 2 ^ 255) % 2 = 0 := by omega
-      simp [hb0, affMulInt, affMulNat, J2yRep]
+      simp only [hb0, show (0 : Nat) ≠ 1 by decide, ↓reduceIte, affMulInt, affMulNat, J2yRep,
+        Nat.zero_mod]
   | succ m ih =>
     intro hm
     have hPrev := ih (by omega)

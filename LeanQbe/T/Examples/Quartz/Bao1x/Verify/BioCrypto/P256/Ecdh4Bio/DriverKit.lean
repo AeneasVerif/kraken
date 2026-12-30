@@ -312,13 +312,20 @@ theorem stripPureOps_isZeroMask (subrBase ptr ra : BitVec 32) :
     stripPureOps (isZeroMaskTrace subrBase ptr ra) = [] :=
   stripPureOps_pureStepsOfLeak _
 
+private theorem stripPureOps_nil_of_pure (pc : BitVec 32) (m : Option (Bool × BitVec 32 × Nat))
+    (tl : List CoreStepSpec) : stripPureOps ((pc, m, .pure) :: tl) = stripPureOps tl := rfl
+
+private theorem stripPureOps_nil_local : stripPureOps [] = [] := rfl
+
 theorem stripPureOps_feCnegP (basePc : Nat) (outPtr xPtr : BitVec 32) :
     stripPureOps (feCnegPTrace basePc outPtr xPtr) = [] := by
-  simp [feCnegPTrace, feCnegPTrace1, feCnegPTrace2, feCnegPTrace3, stripPureOps, isIoStep]
+  simp only [feCnegPTrace, feCnegPTrace1, feCnegPTrace2, feCnegPTrace3, stripPureOps_append,
+    stripPureOps_nil_of_pure, stripPureOps_nil_local, List.append_nil]
 
 theorem stripPureOps_feDbl (basePc : Nat) (outPtr xPtr : BitVec 32) :
     stripPureOps (feDblTrace basePc outPtr xPtr) = [] := by
-  simp [feDblTrace, feDblTrace1, feDblTrace2, feDblTrace3, feDblTrace4, stripPureOps, isIoStep]
+  simp only [feDblTrace, feDblTrace1, feDblTrace2, feDblTrace3, feDblTrace4, stripPureOps_append,
+    stripPureOps_nil_of_pure, stripPureOps_nil_local, List.append_nil]
 
 theorem stripPureOps_copyW (basePc : Nat) (src dst : BitVec 32) (n : Nat) :
     stripPureOps (copyWTrace basePc src dst n) = [] := by
@@ -328,12 +335,15 @@ theorem stripPureOps_copyW (basePc : Nat) (src dst : BitVec 32) (n : Nat) :
     | zero => intro _ _; rfl
     | succ k ih =>
       intro s d
-      simp [copyWLoopTrace, stripPureOps, isIoStep, ih]
-  simp [copyWTrace, stripPureOps_append, stripPureOps, isIoStep, hlp]
+      simp only [copyWLoopTrace, stripPureOps_append, stripPureOps_nil_of_pure,
+        stripPureOps_nil_local, ih, List.append_nil]
+  simp only [copyWTrace, stripPureOps_append, stripPureOps_nil_of_pure, stripPureOps_nil_local,
+    hlp, List.append_nil]
 
 theorem stripPureOps_copy8 (c8Pc cwPc : Nat) (src dst : BitVec 32) :
     stripPureOps (copy8Trace c8Pc cwPc src dst) = [] := by
-  simp [copy8Trace, stripPureOps, isIoStep, stripPureOps_copyW]
+  simp only [copy8Trace, stripPureOps_append, stripPureOps_nil_of_pure, stripPureOps_nil_local,
+    stripPureOps_copyW, List.append_nil]
 
 theorem stripPureOps_cmovW (basePc : Nat) (dst src : BitVec 32) (n : Nat) :
     stripPureOps (cmovWTrace basePc dst src n) = [] := by
@@ -343,92 +353,139 @@ theorem stripPureOps_cmovW (basePc : Nat) (dst src : BitVec 32) (n : Nat) :
     | zero => intro _ _; rfl
     | succ k ih =>
       intro d s
-      simp [cmovWLoopTrace, stripPureOps, isIoStep, ih]
-  simp [cmovWTrace, stripPureOps_append, stripPureOps, isIoStep, hlp]
+      simp only [cmovWLoopTrace, stripPureOps_append, stripPureOps_nil_of_pure,
+        stripPureOps_nil_local, ih, List.append_nil]
+  simp only [cmovWTrace, stripPureOps_append, stripPureOps_nil_of_pure, stripPureOps_nil_local,
+    hlp, List.append_nil]
 
 theorem stripPureOps_cmov8 (c8Pc cmPc : Nat) (dst src : BitVec 32) :
     stripPureOps (cmov8Trace c8Pc cmPc dst src) = [] := by
-  simp [cmov8Trace, stripPureOps, isIoStep, stripPureOps_cmovW]
+  simp only [cmov8Trace, stripPureOps_append, stripPureOps_nil_of_pure, stripPureOps_nil_local,
+    stripPureOps_cmovW, List.append_nil]
 
 theorem stripPureOps_feSqrCompact (basePc : Nat) (redBase foldBase sp0 outPtr xPtr ra : BitVec 32) :
     stripPureOps (feSqrCompactTrace basePc redBase foldBase sp0 outPtr xPtr ra) = [] := by
-  have hsteps : ∀ pc sp1 ss, stripPureOps (sqcStepsTrace basePc sp1 pc ss) = [] := by
-    intro pc sp1 ss
-    induction ss generalizing pc with
-    | nil => rfl
+  have hsteps : ∀ ss pc sp1, stripPureOps (sqcStepsTrace basePc sp1 pc ss) = [] := by
+    intro ss
+    induction ss with
+    | nil => intro _ _; rfl
     | cons s tl ih =>
+      intro pc sp1
       cases s <;>
-        simp [sqcStepsTrace, sqcStepTrace, sqcAccTrace, sqcFinOddTrace, sqcAccOddTrace,
-          sqcFinEvenTrace, stripPureOps, isIoStep, ih]
-  simp [feSqrCompactTrace, feSqrCompactPreRedTrace, stripPureOps_append, stripPureOps, isIoStep,
-    hsteps, stripPureOps_montRed8]
+        simp only [sqcStepsTrace, sqcStepTrace, sqcAccTrace, sqcFinOddTrace, sqcAccOddTrace,
+          sqcFinEvenTrace, stripPureOps_append, stripPureOps_nil_of_pure, stripPureOps_nil_local,
+          ih, List.append_nil]
+  simp only [feSqrCompactTrace, feSqrCompactPreRedTrace, stripPureOps_append,
+    stripPureOps_nil_of_pure, stripPureOps_nil_local, hsteps, stripPureOps_montRed8,
+    List.append_nil]
 
 theorem stripPureOps_feSqrC2 (sp0 outPtr inPtr : BitVec 32) :
     stripPureOps (feSqrC2Trace sp0 outPtr inPtr) = [] := by
-  have hsteps : ∀ pc sp1 ss, stripPureOps (c2StepsTrace pc sp1 ss) = [] := by
-    intro pc sp1 ss
-    induction ss generalizing pc with
-    | nil => rfl
+  have hsteps : ∀ ss pc sp1, stripPureOps (c2StepsTrace pc sp1 ss) = [] := by
+    intro ss
+    induction ss with
+    | nil => intro _ _; rfl
     | cons s tl ih =>
-      cases s <;> simp [c2StepsTrace, c2StepTrace, stripPureOps, isIoStep, ih]
-  simp [feSqrC2Trace, c2SqrCombaTrace, c2SqrRedTrace, c2RedM345Trace, c2RedM67Trace,
+      intro pc sp1
+      cases s <;>
+        simp only [c2StepsTrace, c2StepTrace, stripPureOps_append, stripPureOps_nil_of_pure,
+          stripPureOps_nil_local, ih, List.append_nil]
+  simp only [feSqrC2Trace, c2SqrCombaTrace, c2SqrRedTrace, c2RedM345Trace, c2RedM67Trace,
     c2RedU0Trace, c2RedU1Trace, c2RedU2Trace, c2RedU3Trace, c2RedU4Trace, c2RedU5Trace,
-    c2RedU67Trace, c2RedFold1Trace, c2RedFold2Trace, stripPureOps_append, stripPureOps, isIoStep,
-    hsteps]
+    c2RedU67Trace, c2RedFold1Trace, c2RedFold2Trace, stripPureOps_append,
+    stripPureOps_nil_of_pure, stripPureOps_nil_local, hsteps, List.append_nil]
 
 theorem stripPureOps_divstepsNC2 (sp0 : BitVec 32) :
     stripPureOps (divstepsNC2Trace sp0) = [] := by
+  have hstep : ∀ pc, stripPureOps (dsStepTrace pc) = [] := fun _ => by
+    simp only [dsStepTrace, stripPureOps_nil_of_pure, stripPureOps_nil_local]
   have hlp : ∀ n, stripPureOps (dsLoopTrace n) = [] := by
     intro n
     induction n with
     | zero => rfl
     | succ k ih =>
-      simp [dsLoopTrace, dsLoopIterTrace, dsStepTrace, stripPureOps, isIoStep, ih]
-  simp [divstepsNC2Trace, divstepsSwarHalfC2Trace, dsUnpackTrace, stripPureOps_append,
-    stripPureOps, isIoStep, hlp]
+      simp only [dsLoopTrace, dsLoopIterTrace, stripPureOps_append, hstep,
+        stripPureOps_nil_of_pure, stripPureOps_nil_local, ih, List.append_nil]
+  simp only [divstepsNC2Trace, divstepsSwarHalfC2Trace, dsUnpackTrace, stripPureOps_append,
+    stripPureOps_nil_of_pure, stripPureOps_nil_local, hlp, List.append_nil]
 
 theorem stripPureOps_sgUpdateDePC2 (outPtr dPtr ePtr : BitVec 32) :
     stripPureOps (sgUpdateDePC2Trace outPtr dPtr ePtr) = [] := by
-  have hlp : ∀ k n, stripPureOps (deMacLpTrace outPtr dPtr ePtr k n) = [] := by
-    intro k n
-    induction n generalizing k with
-    | zero => rfl
+  have hlp : ∀ n k, stripPureOps (deMacLpTrace outPtr dPtr ePtr k n) = [] := by
+    intro n
+    induction n with
+    | zero => intro _; rfl
     | succ m ih =>
-      simp [deMacLpTrace, deMacLpIterTrace, stripPureOps, isIoStep, ih]
-  simp [sgUpdateDePC2Trace, deMac8C2Trace, dePFoldC2Trace, deFoldPropTrace, deFoldSubQTrace,
-    stripPureOps_append, stripPureOps, isIoStep, hlp]
+      intro k
+      simp only [deMacLpTrace, deMacLpIterTrace, stripPureOps_append, stripPureOps_nil_of_pure,
+        stripPureOps_nil_local, ih, List.append_nil]
+  simp only [sgUpdateDePC2Trace, deMac8C2Trace, dePFoldC2Trace, deFoldPropTrace, deFoldSubQTrace,
+    stripPureOps_append, stripPureOps_nil_of_pure, stripPureOps_nil_local, hlp, List.append_nil]
 
 theorem stripPureOps_sgLimb0C1 (fPtr gPtr : BitVec 32) :
     stripPureOps (sgLimb0C1Trace fPtr gPtr) = [] := by
-  simp [sgLimb0C1Trace, stripPureOps, isIoStep]
+  simp only [sgLimb0C1Trace, stripPureOps_nil_of_pure, stripPureOps_nil_local]
 
 theorem stripPureOps_sgUpdateFgC1 (outPtr fPtr gPtr : BitVec 32) (nu : Nat) :
     stripPureOps (sgUpdateFgC1Trace outPtr fPtr gPtr nu) = [] := by
-  have hlp : ∀ k n, stripPureOps (sgUpdateFgLoopTrace outPtr fPtr gPtr k n) = [] := by
-    intro k n
-    induction n generalizing k with
-    | zero => rfl
+  have hlp : ∀ n k, stripPureOps (sgUpdateFgLoopTrace outPtr fPtr gPtr k n) = [] := by
+    intro n
+    induction n with
+    | zero => intro _; rfl
     | succ m ih =>
-      simp [sgUpdateFgLoopTrace, sgUpdateFgJoinTrace, stripPureOps, isIoStep, ih]
-  simp [sgUpdateFgC1Trace, stripPureOps_append, stripPureOps, isIoStep, hlp]
+      intro k
+      simp only [sgUpdateFgLoopTrace, sgUpdateFgJoinTrace, stripPureOps_append,
+        stripPureOps_nil_of_pure, stripPureOps_nil_local, ih, List.append_nil]
+  simp only [sgUpdateFgC1Trace, stripPureOps_append, stripPureOps_nil_of_pure,
+    stripPureOps_nil_local, hlp, List.append_nil]
 
 theorem stripPureOps_push8 (basePc : Nat) (fid : FifoId) (ptr : BitVec 32)
     (ws : List (BitVec 32)) (h8 : ws.length = 8) :
     stripPureOps (push8Trace basePc fid ptr ws) = ws.map (.fifoPush fid) := by
-  rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, tl⟩⟩⟩⟩⟩⟩⟩⟩
-  all_goals try (simp at h8)
-  cases tl with
-  | cons _ _ => simp at h8
-  | nil => simp [push8Trace, push8LoopTrace, stripPureOps, isIoStep]
+  have hlp : ∀ k p (xs : List (BitVec 32)), xs.length = 2 * k →
+      stripPureOps (push8LoopTrace basePc fid p k xs) = xs.map (.fifoPush fid) := by
+    intro k
+    induction k with
+    | zero =>
+      intro p xs hx
+      cases xs with
+      | nil => rfl
+      | cons _ _ => simp at hx
+    | succ k ih =>
+      intro p xs hx
+      rcases xs with _ | ⟨w0, _ | ⟨w1, rest⟩⟩
+      · simp at hx
+      · simp at hx
+        omega
+      · simp only [push8LoopTrace, stripPureOps, isIoStep,
+          Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append, List.map_cons,
+          ih (p + 8#32) rest (by simp at hx; omega)]
+  simp only [push8Trace, stripPureOps_append, stripPureOps, isIoStep, Bool.false_eq_true,
+    ↓reduceIte, hlp 4 ptr ws h8, List.append_nil]
 
 theorem stripPureOps_pop8 (basePc : Nat) (fid : FifoId) (ptr : BitVec 32)
     (ws : List (BitVec 32)) (h8 : ws.length = 8) :
     stripPureOps (pop8Trace basePc fid ptr ws) = ws.map (.fifoPop fid) := by
-  rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, tl⟩⟩⟩⟩⟩⟩⟩⟩
-  all_goals try (simp at h8)
-  cases tl with
-  | cons _ _ => simp at h8
-  | nil => simp [pop8Trace, pop8LoopTrace, stripPureOps, isIoStep]
+  have hlp : ∀ k p (xs : List (BitVec 32)), xs.length = 2 * k →
+      stripPureOps (pop8LoopTrace basePc fid p k xs) = xs.map (.fifoPop fid) := by
+    intro k
+    induction k with
+    | zero =>
+      intro p xs hx
+      cases xs with
+      | nil => rfl
+      | cons _ _ => simp at hx
+    | succ k ih =>
+      intro p xs hx
+      rcases xs with _ | ⟨w0, _ | ⟨w1, rest⟩⟩
+      · simp at hx
+      · simp at hx
+        omega
+      · simp only [pop8LoopTrace, stripPureOps, isIoStep,
+          Bool.false_eq_true, ↓reduceIte, List.cons_append, List.nil_append, List.map_cons,
+          ih (p + 8#32) rest (by simp at hx; omega)]
+  simp only [pop8Trace, stripPureOps_append, stripPureOps, isIoStep, Bool.false_eq_true,
+    ↓reduceIte, hlp 4 ptr ws h8, List.append_nil]
 
 theorem stripPureOps_evWait (basePc : Nat) (shAddr mask : BitVec 32) :
     stripPureOps (evWaitTrace basePc shAddr mask) = [.evWait mask] := by
@@ -476,33 +533,49 @@ theorem pubObs_push8_indep (basePc : Nat) (fid : FifoId) (ptr : BitVec 32)
     (ws₁ ws₂ : List (BitVec 32)) (h1 : ws₁.length = 8) (h2 : ws₂.length = 8) :
     (push8Trace basePc fid ptr ws₁).map CoreStepSpec.pubObs =
       (push8Trace basePc fid ptr ws₂).map CoreStepSpec.pubObs := by
-  rcases ws₁ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, t1⟩⟩⟩⟩⟩⟩⟩⟩
-  all_goals try (simp at h1)
-  cases t1 with
-  | cons _ _ => simp at h1
-  | nil =>
-    rcases ws₂ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, t2⟩⟩⟩⟩⟩⟩⟩⟩
-    all_goals try (simp at h2)
-    cases t2 with
-    | cons _ _ => simp at h2
-    | nil =>
-      simp [push8Trace, push8LoopTrace, CoreStepSpec.pubObs, BioIoOp.commKind]
+  have hlp : ∀ k p (xs ys : List (BitVec 32)), xs.length = 2 * k → ys.length = 2 * k →
+      (push8LoopTrace basePc fid p k xs).map CoreStepSpec.pubObs =
+      (push8LoopTrace basePc fid p k ys).map CoreStepSpec.pubObs := by
+    intro k
+    induction k with
+    | zero => intro _ _ _ _ _; rfl
+    | succ k ih =>
+      intro p xs ys hx hy
+      rcases xs with _ | ⟨_, _ | ⟨_, rx⟩⟩
+      · simp at hx
+      · simp at hx
+        omega
+      · rcases ys with _ | ⟨_, _ | ⟨_, ry⟩⟩
+        · simp at hy
+        · simp at hy
+          omega
+        · simp only [push8LoopTrace, List.map_append, List.map_cons, CoreStepSpec.pubObs,
+            BioIoOp.commKind, ih (p + 8#32) rx ry (by simp at hx; omega) (by simp at hy; omega)]
+  simp only [push8Trace, List.map_append, List.map_cons, hlp 4 ptr ws₁ ws₂ h1 h2]
 
 theorem pubObs_pop8_indep (basePc : Nat) (fid : FifoId) (ptr : BitVec 32)
     (ws₁ ws₂ : List (BitVec 32)) (h1 : ws₁.length = 8) (h2 : ws₂.length = 8) :
     (pop8Trace basePc fid ptr ws₁).map CoreStepSpec.pubObs =
       (pop8Trace basePc fid ptr ws₂).map CoreStepSpec.pubObs := by
-  rcases ws₁ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, t1⟩⟩⟩⟩⟩⟩⟩⟩
-  all_goals try (simp at h1)
-  cases t1 with
-  | cons _ _ => simp at h1
-  | nil =>
-    rcases ws₂ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, t2⟩⟩⟩⟩⟩⟩⟩⟩
-    all_goals try (simp at h2)
-    cases t2 with
-    | cons _ _ => simp at h2
-    | nil =>
-      simp [pop8Trace, pop8LoopTrace, CoreStepSpec.pubObs, BioIoOp.commKind]
+  have hlp : ∀ k p (xs ys : List (BitVec 32)), xs.length = 2 * k → ys.length = 2 * k →
+      (pop8LoopTrace basePc fid p k xs).map CoreStepSpec.pubObs =
+      (pop8LoopTrace basePc fid p k ys).map CoreStepSpec.pubObs := by
+    intro k
+    induction k with
+    | zero => intro _ _ _ _ _; rfl
+    | succ k ih =>
+      intro p xs ys hx hy
+      rcases xs with _ | ⟨_, _ | ⟨_, rx⟩⟩
+      · simp at hx
+      · simp at hx
+        omega
+      · rcases ys with _ | ⟨_, _ | ⟨_, ry⟩⟩
+        · simp at hy
+        · simp at hy
+          omega
+        · simp only [pop8LoopTrace, List.map_append, List.map_cons, CoreStepSpec.pubObs,
+            BioIoOp.commKind, ih (p + 8#32) rx ry (by simp at hx; omega) (by simp at hy; omega)]
+  simp only [pop8Trace, List.map_append, List.map_cons, hlp 4 ptr ws₁ ws₂ h1 h2]
 
 /-- Exact stripped IO op list emitted by `fe_mul2_helper` on `(a, b)`. -/
 noncomputable def mul2HelperIoOps (m2h h2m : FifoId) (a b : Fe8) : List BioIoOp :=
@@ -612,18 +685,13 @@ theorem pubObs_mul2Helper_indep (basePc : Nat) (m2h h2m : FifoId) (sp0 : BitVec 
     (mul2HelperTrace basePc m2h h2m sp0 a₁.l4 a₁.l5 a₁.l6 a₁.l7 b₁.toList).map CoreStepSpec.pubObs =
     (mul2HelperTrace basePc m2h h2m sp0 a₂.l4 a₂.l5 a₂.l6 a₂.l7 b₂.toList).map
       CoreStepSpec.pubObs := by
-  have hhStep : ∀ pc x1 y1 x2 y2,
-      (hStepTrace pc m2h h2m x1 y1).map CoreStepSpec.pubObs =
-      (hStepTrace pc m2h h2m x2 y2).map CoreStepSpec.pubObs := by
-    intro pc x1 y1 x2 y2
+  have hhStep : ∀ pc x y,
+      (hStepTrace pc m2h h2m x y).map CoreStepSpec.pubObs =
+      (hStepTrace pc m2h h2m 0#32 0#32).map CoreStepSpec.pubObs := fun _ _ _ => by
     simp [hStepTrace, CoreStepSpec.pubObs, BioIoOp.commKind]
   unfold mul2HelperTrace
   simp only [Fe8.toList, mul2HelperLoopTrace, List.map_append, List.map_cons, List.map_nil,
-    CoreStepSpec.pubObs, BioIoOp.commKind]
-  rw [hhStep _ b₁.l0 _ b₂.l0, hhStep _ b₁.l1 _ b₂.l1,
-      hhStep _ b₁.l2 _ b₂.l2, hhStep _ b₁.l3 _ b₂.l3,
-      hhStep _ b₁.l4 _ b₂.l4, hhStep _ b₁.l5 _ b₂.l5,
-      hhStep _ b₁.l6 _ b₂.l6, hhStep _ b₁.l7 _ b₂.l7]
+    CoreStepSpec.pubObs, BioIoOp.commKind, hhStep]
 
 private theorem stripPureOps_m2Step_none (pc : Nat) (m2h h2m : FifoId)
     (bAddr tAddr bVal : BitVec 32) :
@@ -667,39 +735,25 @@ theorem pubObs_feMul2_indep (basePc : Nat) (redBase foldBase : BitVec 32) (m2h h
         CoreStepSpec.pubObs =
     (feMul2Trace basePc redBase foldBase m2h h2m sp0 outPtr aPtr bPtr savedRa a₂ b₂ H₂).map
         CoreStepSpec.pubObs := by
-  have hmNone : ∀ pc bA tA v1 v2,
-      (m2StepTrace pc m2h h2m bA tA v1 none).map CoreStepSpec.pubObs =
-      (m2StepTrace pc m2h h2m bA tA v2 none).map CoreStepSpec.pubObs := by
-    intro pc bA tA v1 v2
+  have hmNone : ∀ pc bA tA v,
+      (m2StepTrace pc m2h h2m bA tA v none).map CoreStepSpec.pubObs =
+      (m2StepTrace pc m2h h2m bA tA 0#32 none).map CoreStepSpec.pubObs := fun _ _ _ _ => by
     simp [m2StepTrace, CoreStepSpec.pubObs, BioIoOp.commKind]
-  have hmSome : ∀ pc bA tA v1 h1 v2 h2,
-      (m2StepTrace pc m2h h2m bA tA v1 (some h1)).map CoreStepSpec.pubObs =
-      (m2StepTrace pc m2h h2m bA tA v2 (some h2)).map CoreStepSpec.pubObs := by
-    intro pc bA tA v1 h1 v2 h2
+  have hmSome : ∀ pc bA tA v h,
+      (m2StepTrace pc m2h h2m bA tA v (some h)).map CoreStepSpec.pubObs =
+      (m2StepTrace pc m2h h2m bA tA 0#32 (some 0#32)).map CoreStepSpec.pubObs := fun _ _ _ _ _ => by
     simp [m2StepTrace, CoreStepSpec.pubObs, BioIoOp.commKind]
-  have ht4 : ∀ tA h1 h2,
-      (m2Tail4StepTrace basePc h2m tA h1).map CoreStepSpec.pubObs =
-      (m2Tail4StepTrace basePc h2m tA h2).map CoreStepSpec.pubObs := by
-    intro tA h1 h2
+  have ht4 : ∀ tA h,
+      (m2Tail4StepTrace basePc h2m tA h).map CoreStepSpec.pubObs =
+      (m2Tail4StepTrace basePc h2m tA 0#32).map CoreStepSpec.pubObs := fun _ _ => by
     simp [m2Tail4StepTrace, CoreStepSpec.pubObs, BioIoOp.commKind]
-  have ht3 : ∀ tA h1 h2,
-      (m2Tail3StepTrace basePc h2m tA h1).map CoreStepSpec.pubObs =
-      (m2Tail3StepTrace basePc h2m tA h2).map CoreStepSpec.pubObs := by
-    intro tA h1 h2
+  have ht3 : ∀ tA h,
+      (m2Tail3StepTrace basePc h2m tA h).map CoreStepSpec.pubObs =
+      (m2Tail3StepTrace basePc h2m tA 0#32).map CoreStepSpec.pubObs := fun _ _ => by
     simp [m2Tail3StepTrace, CoreStepSpec.pubObs, BioIoOp.commKind]
   unfold feMul2Trace feMul2PreRedTrace
-  simp only [List.map_append, List.map_cons, List.map_nil, CoreStepSpec.pubObs, BioIoOp.commKind]
-  rw [hmNone _ bPtr _ b₁.l0 b₂.l0, hmNone _ (bPtr + 4#32) _ b₁.l1 b₂.l1,
-      hmNone _ (bPtr + 8#32) _ b₁.l2 b₂.l2, hmNone _ (bPtr + 12#32) _ b₁.l3 b₂.l3,
-      hmSome _ (bPtr + 16#32) _ b₁.l4 _ b₂.l4 _, hmSome _ (bPtr + 20#32) _ b₁.l5 _ b₂.l5 _,
-      hmSome _ (bPtr + 24#32) _ b₁.l6 _ b₂.l6 _, hmSome _ (bPtr + 28#32) _ b₁.l7 _ b₂.l7 _,
-      ht4 (sp0 - 80#32 + 32#32) (H₁.getD 4 0#32) (H₂.getD 4 0#32),
-      ht4 (sp0 - 80#32 + 36#32) (H₁.getD 5 0#32) (H₂.getD 5 0#32),
-      ht4 (sp0 - 80#32 + 40#32) (H₁.getD 6 0#32) (H₂.getD 6 0#32),
-      ht4 (sp0 - 80#32 + 44#32) (H₁.getD 7 0#32) (H₂.getD 7 0#32),
-      ht3 (sp0 - 80#32 + 48#32) (H₁.getD 8 0#32) (H₂.getD 8 0#32),
-      ht3 (sp0 - 80#32 + 52#32) (H₁.getD 9 0#32) (H₂.getD 9 0#32),
-      ht3 (sp0 - 80#32 + 56#32) (H₁.getD 10 0#32) (H₂.getD 10 0#32)]
+  simp only [List.map_append, List.map_cons, List.map_nil, CoreStepSpec.pubObs, BioIoOp.commKind,
+    hmNone, hmSome, ht4, ht3]
 
 /-! ## 4. Shared Token-Slice Helpers for `stripPureOps = chainIoOps` Across All 4 Cores -/
 
@@ -809,40 +863,23 @@ theorem map_tokMul2Helper_eq {m2h h2m : FifoId} {tm th : Nat} {tv : FifoId → N
        limb32 b 0, limb32 b 1, limb32 b 2, limb32 b 3,
        limb32 b 4, limb32 b 5, limb32 b 6, limb32 b 7] := by
     have h := m2hWords_eq_fe8 (fe8OfNat a) (fe8OfNat b)
-    rw [fe8OfNat_val a ha, fe8OfNat_val b hb] at h
-    exact h.symm
+    rw [fe8OfNat_val a ha, fe8OfNat_val b hb] at h; exact h.symm
   simp only [hm_eq] at hm
   unfold tokMul2Helper mul2HelperIoOps
   rw [fe8OfNat_val a ha, fe8OfNat_val b hb]
-  simp only [fe8OfNat, List.map_cons, List.map_nil, BlockOp.toBioIoOp]
-  have m0 := hm 0 (by decide)
-  have m1 := hm 1 (by decide)
-  have m2 := hm 2 (by decide)
-  have m3 := hm 3 (by decide)
-  have m4 := hm 4 (by decide)
-  have m5 := hm 5 (by decide)
-  have m6 := hm 6 (by decide)
-  have m7 := hm 7 (by decide)
-  have m8 := hm 8 (by decide)
-  have m9 := hm 9 (by decide)
-  have m10 := hm 10 (by decide)
-  have m11 := hm 11 (by decide)
-  have k0 := hh 0 (by decide)
-  have k1 := hh 1 (by decide)
-  have k2 := hh 2 (by decide)
-  have k3 := hh 3 (by decide)
-  have k4 := hh 4 (by decide)
-  have k5 := hh 5 (by decide)
-  have k6 := hh 6 (by decide)
-  have k7 := hh 7 (by decide)
-  have k8 := hh 8 (by decide)
-  have k9 := hh 9 (by decide)
-  have k10 := hh 10 (by decide)
-  have k11 := hh 11 (by decide)
-  simp only [Nat.add_zero, List.getD_cons_zero, List.getD_cons_succ] at m0 m1 m2 m3 m4 m5 m6 m7
-  simp only [Nat.add_zero, List.getD_cons_zero, List.getD_cons_succ] at m8 m9 m10 m11 k0
-  rw [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11,
-    k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11]
+  simp only [fe8OfNat, List.map_cons, List.map_nil, BlockOp.toBioIoOp, List.cons.injEq,
+    BioIoOp.fifoPop.injEq, BioIoOp.fifoPush.injEq, true_and, and_true]
+  exact ⟨by simpa using hm 0 (by decide), by simpa using hm 1 (by decide),
+    by simpa using hm 2 (by decide), by simpa using hm 3 (by decide),
+    by simpa using hm 4 (by decide), by simpa using hh 0 (by decide),
+    by simpa using hm 5 (by decide), hh 1 (by decide),
+    by simpa using hm 6 (by decide), hh 2 (by decide),
+    by simpa using hm 7 (by decide), hh 3 (by decide),
+    by simpa using hm 8 (by decide), hh 4 (by decide),
+    by simpa using hm 9 (by decide), hh 5 (by decide),
+    by simpa using hm 10 (by decide), hh 6 (by decide),
+    by simpa using hm 11 (by decide), hh 7 (by decide),
+    hh 8 (by decide), hh 9 (by decide), hh 10 (by decide), hh 11 (by decide)⟩
 
 theorem map_tokMul2Master_eq {m2h h2m : FifoId} {tm th : Nat} {tv : FifoId → Nat → BitVec 32}
     {a b : Nat} (ha : a < 2 ^ 256) (hb : b < 2 ^ 256)
@@ -855,40 +892,22 @@ theorem map_tokMul2Master_eq {m2h h2m : FifoId} {tm th : Nat} {tv : FifoId → N
        limb32 b 0, limb32 b 1, limb32 b 2, limb32 b 3,
        limb32 b 4, limb32 b 5, limb32 b 6, limb32 b 7] := by
     have h := m2hWords_eq_fe8 (fe8OfNat a) (fe8OfNat b)
-    rw [fe8OfNat_val a ha, fe8OfNat_val b hb] at h
-    exact h.symm
+    rw [fe8OfNat_val a ha, fe8OfNat_val b hb] at h; exact h.symm
   simp only [hm_eq] at hm
   unfold tokMul2Master feMul2IoOps
   rw [fe8OfNat_val a ha, fe8OfNat_val b hb]
-  simp only [fe8OfNat, List.map_cons, List.map_nil, BlockOp.toBioIoOp]
-  have m0 := hm 0 (by decide)
-  have m1 := hm 1 (by decide)
-  have m2 := hm 2 (by decide)
-  have m3 := hm 3 (by decide)
-  have m4 := hm 4 (by decide)
-  have m5 := hm 5 (by decide)
-  have m6 := hm 6 (by decide)
-  have m7 := hm 7 (by decide)
-  have m8 := hm 8 (by decide)
-  have m9 := hm 9 (by decide)
-  have m10 := hm 10 (by decide)
-  have m11 := hm 11 (by decide)
-  have k0 := hh 0 (by decide)
-  have k1 := hh 1 (by decide)
-  have k2 := hh 2 (by decide)
-  have k3 := hh 3 (by decide)
-  have k4 := hh 4 (by decide)
-  have k5 := hh 5 (by decide)
-  have k6 := hh 6 (by decide)
-  have k7 := hh 7 (by decide)
-  have k8 := hh 8 (by decide)
-  have k9 := hh 9 (by decide)
-  have k10 := hh 10 (by decide)
-  have k11 := hh 11 (by decide)
-  simp only [Nat.add_zero, List.getD_cons_zero, List.getD_cons_succ] at m0 m1 m2 m3 m4 m5 m6 m7
-  simp only [Nat.add_zero, List.getD_cons_zero, List.getD_cons_succ] at m8 m9 m10 m11 k0
-  rw [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11,
-    k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11]
+  simp only [fe8OfNat, List.map_cons, List.map_nil, BlockOp.toBioIoOp, List.cons.injEq,
+    BioIoOp.fifoPop.injEq, BioIoOp.fifoPush.injEq, true_and, and_true]
+  exact ⟨by simpa using hm 0 (by decide), by simpa using hm 1 (by decide),
+    by simpa using hm 2 (by decide), by simpa using hm 3 (by decide),
+    by simpa using hm 4 (by decide), by simpa using hm 5 (by decide),
+    by simpa using hm 6 (by decide), by simpa using hm 7 (by decide),
+    by simpa using hm 8 (by decide), by simpa using hh 0 (by decide),
+    by simpa using hm 9 (by decide), hh 1 (by decide),
+    by simpa using hm 10 (by decide), hh 2 (by decide),
+    by simpa using hm 11 (by decide), hh 3 (by decide),
+    hh 4 (by decide), hh 5 (by decide), hh 6 (by decide), hh 7 (by decide),
+    hh 8 (by decide), hh 9 (by decide), hh 10 (by decide), hh 11 (by decide)⟩
 
 end
 

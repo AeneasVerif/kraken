@@ -786,6 +786,299 @@ private theorem blockInv_evClr_bits {B : EpochBlock4} {tokVal : FifoId → Nat �
         (hall c' k' hk').imp (Nat.le_trans (hqLeC c')) id
       simp only [BitVec.getLsbD_and, hpre, Bool.false_and]
 
+private theorem blockInv_push_fifo {B : EpochBlock4} {tokVal tokVal' : FifoId → Nat → BitVec 32}
+    {q : Vec4 Nat} {sh : BioSharedState} {cid : CoreId} {fid : FifoId} {tok : Nat} {isAny : Bool}
+    {val : BitVec 32}
+    (hinv : BlockInv B tokVal q sh) (hget : (B.ops cid)[q.get cid]? = some (.push fid tok isAny))
+    (hw : (sh.fifos.get fid).writable = true)
+    (hEq : ∀ t < blockPushes B fid q, tokVal' fid t = tokVal fid t)
+    (hAt : tokVal' fid (blockPushes B fid q) = val)
+    (hNe : ∀ f t, f ≠ fid → tokVal' f t = tokVal f t) :
+    let q' := q.set cid (q.get cid + 1)
+    let sh' := { sh with fifos := sh.fifos.set fid ((sh.fifos.get fid).push val) }
+    ∀ f : FifoId,
+      blockPops B f q' ≤ blockPushes B f q' ∧
+      blockPushes B f q' ≤ blockPops B f q' + 9 ∧
+      (sh'.fifos.get f).entries =
+        ((List.range (blockPushes B f q')).drop (blockPops B f q')).map (tokVal' f) := by
+  intro q' sh' f
+  have ⟨hpoLe, hpuLe9, hent⟩ := hinv.2.2.2.1 f
+  have hpo' : blockPops B f q' = blockPops B f q := by
+    dsimp only [q']; rw [blockPops_set_succ B f q cid hget]; rfl
+  by_cases hf : f = fid
+  · subst hf
+    have hpu' : blockPushes B f q' = blockPushes B f q + 1 := by
+      dsimp only [q']; rw [blockPushes_set_succ B f q cid hget]; simp [opPushDelta]
+    have hlenLt : (sh.fifos.get f).entries.length < 9 := decide_eq_true_eq.mp hw
+    rw [hent, List.length_map, List.length_drop, List.length_range] at hlenLt
+    rw [hpo', hpu']
+    refine ⟨by omega, by omega, ?_⟩
+    dsimp only [sh']; rw [vec4_set_get_same]
+    simp only [BioFifo.push, hw, ↓reduceIte, hent]
+    rw [List.range_succ, List.drop_append_of_le_length (by rw [List.length_range]; exact hpoLe),
+      List.map_append]
+    have hmapEq : ((List.range (blockPushes B f q)).drop (blockPops B f q)).map (tokVal f) =
+        ((List.range (blockPushes B f q)).drop (blockPops B f q)).map (tokVal' f) :=
+      List.map_congr_left fun t ht =>
+        (hEq t (List.mem_range.mp (List.mem_of_mem_drop ht))).symm
+    rw [hmapEq, List.map_singleton, hAt]
+  · have hpu' : blockPushes B f q' = blockPushes B f q := by
+      dsimp only [q']; rw [blockPushes_set_succ B f q cid hget]
+      simp [opPushDelta, beq_false_of_ne (Ne.symm hf)]
+    dsimp only [sh']; rw [hpo', hpu', vec4_set_get_ne _ hf]
+    exact ⟨hpoLe, hpuLe9, hent.trans (List.map_congr_left fun t _ => (hNe f t hf).symm)⟩
+
+private theorem blockInv_need_max {B : EpochBlock4} (hnd : ∀ c, checkNeedCore B c = true)
+    {tokVal : FifoId → Nat → BitVec 32} {q : Vec4 Nat} {sh : BioSharedState}
+    (hinv : BlockInv B tokVal q sh) (cid wc : CoreId) (wk : Nat) (hlt : wk < q.get wc)
+    (hle : vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩)
+      (vec4Max (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+        ((B.need wc).getD (wk + 1) ⟨0, 0, 0, 0⟩)) = true) :
+    vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩) (q.set cid (q.get cid + 1)) = true := by
+  let q' := q.set cid (q.get cid + 1)
+  have hqLe : vec4Le q q' = true := (vec4Le_iff q q').mpr fun c => by
+    by_cases h : c = cid
+    · subst h; rw [vec4_set_get_same]; omega
+    · rw [vec4_set_get_ne _ h]; exact Nat.le_refl _
+  have hvNextLe : vec4Le (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+      q' = true := (vec4Le_iff _ _).mpr fun c => by
+    by_cases h : c = cid
+    · subst h; rw [vec4_set_get_same, vec4_set_get_same]; exact Nat.le_refl _
+    · rw [vec4_set_get_ne _ h, vec4_set_get_ne _ h]; exact (vec4Le_iff _ _).mp (hinv.2.1 cid) c
+  have hmn := vec4Le_trans
+    (need_mono (hnd wc) (a := wk + 1) (b := q.get wc) (by omega) (hinv.1 wc))
+    (vec4Le_trans (hinv.2.1 wc) hqLe)
+  refine vec4Le_trans hle ((vec4Le_iff _ _).mpr fun c => ?_)
+  rw [vec4Max_get]
+  exact Nat.max_le.mpr ⟨(vec4Le_iff _ _).mp hvNextLe c, (vec4Le_iff _ _).mp hmn c⟩
+
+private theorem blockInv_push_need {B : EpochBlock4} (hnd : ∀ c, checkNeedCore B c = true)
+    (hpoUniq : ∀ c₁ k₁ c₂ k₂ f t,
+      (⟨0, 0, 0, 0⟩ : Vec4 Nat).get c₁ ≤ k₁ → (⟨0, 0, 0, 0⟩ : Vec4 Nat).get c₂ ≤ k₂ →
+      (B.ops c₁)[k₁]? = some (.pop f t) → (B.ops c₂)[k₂]? = some (.pop f t) →
+      c₁ = c₂ ∧ k₁ = k₂)
+    {tokVal : FifoId → Nat → BitVec 32} {q : Vec4 Nat} {sh : BioSharedState}
+    (hinv : BlockInv B tokVal q sh) {cid : CoreId} {fid : FifoId} {tok : Nat}
+    (htokEq : blockPushes B fid q = tok) (hw : (sh.fifos.get fid).writable = true)
+    (hvNextLe : vec4Le (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+      (q.set cid (q.get cid + 1)) = true)
+    (hchk : (if tok < 9 then
+        vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩)
+          (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+      else
+        match findPop B fid (tok - 9) with
+        | some (cc, ck) =>
+          decide (ck + 1 ≤ ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩).get cc) &&
+          vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩)
+            (vec4Max (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+              ((B.need cc).getD (ck + 1) ⟨0, 0, 0, 0⟩))
+        | none => false) = true) :
+    vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩) (q.set cid (q.get cid + 1)) = true := by
+  have hlenLt : (sh.fifos.get fid).entries.length < 9 := decide_eq_true_eq.mp hw
+  have ⟨hpoLe, _, hent⟩ := hinv.2.2.2.1 fid
+  rw [hent, List.length_map, List.length_drop, List.length_range, htokEq] at hlenLt
+  by_cases h9 : tok < 9
+  · simp only [h9, ↓reduceIte] at hchk; exact vec4Le_trans hchk hvNextLe
+  · simp only [h9, ↓reduceIte] at hchk
+    cases hfp : findPop B fid (tok - 9) with
+    | none => rw [hfp] at hchk; cases hchk
+    | some p =>
+      rcases p with ⟨cc, ck⟩
+      rw [hfp] at hchk
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
+      have hckGet := findPop_sound hfp
+      have hckLt : ck < q.get cc := by
+        by_cases hge : q.get cc ≤ ck
+        · exfalso
+          have hpopAll : ∀ c' k' t', (B.ops c')[k']? = some (.pop fid t') → k' < q.get c' →
+              t' < tok - 9 := by
+            intro c' k' t' hk' hlt'
+            by_cases hgt : tok - 9 ≤ t'
+            · exfalso
+              by_cases heq : t' = tok - 9
+              · subst heq
+                rcases hpoUniq cc ck c' k' fid (tok - 9) (zeroVec_le _ _) (zeroVec_le _ _)
+                  hckGet hk' with ⟨rfl, rfl⟩
+                omega
+              · rcases blockInv_pop_down hnd hinv t' ⟨c', k', hk', by omega⟩
+                    (tok - 9) (by omega) with
+                  ⟨c1, k1, hk1, hlt1⟩
+                rcases hpoUniq cc ck c1 k1 fid (tok - 9) (zeroVec_le _ _) (zeroVec_le _ _)
+                  hckGet hk1 with ⟨rfl, rfl⟩
+                omega
+            · omega
+          let f : CoreId → Nat → Bool := fun c k =>
+            match (B.ops c)[k]? with | some (.pop f' _) => f' == fid | _ => false
+          have hle := count_four_le_of_inj q (tok - 9) f
+            (fun c k t => (B.ops c)[k]? = some (.pop fid t))
+            (fun c k hlt hfx => by
+              dsimp only [f] at hfx
+              cases hk : (B.ops c)[k]? with
+              | none => rw [hk] at hfx; cases hfx
+              | some op0 =>
+                rw [hk] at hfx
+                cases op0 with
+                | pop f' t =>
+                  have hf := beq_iff_eq.mp hfx; subst hf
+                  exact ⟨t, hpopAll c k t hk hlt, rfl⟩
+                | _ => cases hfx)
+            (fun c₁ k₁ c₂ k₂ t h1 h2 =>
+              hpoUniq c₁ k₁ c₂ k₂ fid t (zeroVec_le _ _) (zeroVec_le _ _) h1 h2)
+          have hbp : blockPops B fid q ≤ tok - 9 := by
+            unfold blockPops
+            rw [countPops_eq_card_lt, countPops_eq_card_lt, countPops_eq_card_lt,
+              countPops_eq_card_lt]
+            exact hle
+          omega
+        · omega
+      exact blockInv_need_max hnd hinv cid cc ck hckLt hchk.2
+
+private theorem blockInv_pop_need {B : EpochBlock4} (hnd : ∀ c, checkNeedCore B c = true)
+    (hpuBnd : ∀ c k f t ia, (⟨0, 0, 0, 0⟩ : Vec4 Nat).get c ≤ k →
+      (B.ops c)[k]? = some (.push f t ia) → B.initTok f ≤ t ∧ t < blockPushes B f B.endProg)
+    (hpuUniq : ∀ c₁ k₁ c₂ k₂ f t ia₁ ia₂,
+      (⟨0, 0, 0, 0⟩ : Vec4 Nat).get c₁ ≤ k₁ → (⟨0, 0, 0, 0⟩ : Vec4 Nat).get c₂ ≤ k₂ →
+      (B.ops c₁)[k₁]? = some (.push f t ia₁) → (B.ops c₂)[k₂]? = some (.push f t ia₂) →
+      c₁ = c₂ ∧ k₁ = k₂)
+    {tokVal : FifoId → Nat → BitVec 32} {q : Vec4 Nat} {sh : BioSharedState}
+    (hinv : BlockInv B tokVal q sh) {cid : CoreId} {fid : FifoId} {tok : Nat}
+    (hltPu : tok < blockPushes B fid q)
+    (hvNextLe : vec4Le (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+      (q.set cid (q.get cid + 1)) = true)
+    (hchk : (if tok < B.initTok fid then
+        vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩)
+          (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+      else
+        match findPush B fid tok with
+        | some (pc, pk) =>
+          decide (pk + 1 ≤ ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩).get pc) &&
+          vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩)
+            (vec4Max (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+              ((B.need pc).getD (pk + 1) ⟨0, 0, 0, 0⟩))
+        | none => false) = true) :
+    vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩) (q.set cid (q.get cid + 1)) = true := by
+  by_cases hltInit : tok < B.initTok fid
+  · simp only [hltInit, ↓reduceIte] at hchk; exact vec4Le_trans hchk hvNextLe
+  · simp only [hltInit, ↓reduceIte] at hchk
+    cases hfp : findPush B fid tok with
+    | none => rw [hfp] at hchk; cases hchk
+    | some p =>
+      rcases p with ⟨pc, pk⟩
+      rw [hfp] at hchk
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hchk
+      rcases findPush_sound hfp with ⟨iaP, hpkGet⟩
+      have hpkLt : pk < q.get pc := by
+        by_cases hge : q.get pc ≤ pk
+        · exfalso
+          have hpushAll : ∀ c' k' t' ia', (B.ops c')[k']? = some (.push fid t' ia') →
+              k' < q.get c' → t' < tok := by
+            intro c' k' t' ia' hk' hlt'
+            by_cases hgt : tok ≤ t'
+            · exfalso
+              by_cases heq : t' = tok
+              · subst heq
+                rcases hpuUniq pc pk c' k' fid t' iaP ia' (zeroVec_le _ _) (zeroVec_le _ _)
+                  hpkGet hk' with ⟨rfl, rfl⟩
+                omega
+              · rcases blockInv_push_down hnd hinv t' ⟨c', k', ia', hk', by omega⟩ tok
+                  (by omega) (by omega) with ⟨c1, k1, ia1, hk1, hlt1⟩
+                rcases hpuUniq pc pk c1 k1 fid tok iaP ia1 (zeroVec_le _ _) (zeroVec_le _ _)
+                  hpkGet hk1 with ⟨rfl, rfl⟩
+                omega
+            · omega
+          let f : CoreId → Nat → Bool := fun c k =>
+            match (B.ops c)[k]? with | some (.push f' _ _) => f' == fid | _ => false
+          have hle := count_four_le_of_inj q (tok - B.initTok fid) f
+            (fun c k t => ∃ ia, (B.ops c)[k]? = some (.push fid (B.initTok fid + t) ia))
+            (fun c k hlt hfx => by
+              dsimp only [f] at hfx
+              cases hk : (B.ops c)[k]? with
+              | none => rw [hk] at hfx; cases hfx
+              | some op0 =>
+                rw [hk] at hfx
+                cases op0 with
+                | push f' t ia =>
+                  have hf := beq_iff_eq.mp hfx; subst hf
+                  have hge0 := (hpuBnd c k f' t ia (zeroVec_le _ _) hk).1
+                  have hlt0 := hpushAll c k t ia hk hlt
+                  exact ⟨t - B.initTok f', by omega, ia, by rw [Nat.add_sub_of_le hge0]⟩
+                | _ => cases hfx)
+            (fun c₁ k₁ c₂ k₂ t ⟨ia₁, h1⟩ ⟨ia₂, h2⟩ =>
+              hpuUniq c₁ k₁ c₂ k₂ fid (B.initTok fid + t) ia₁ ia₂
+                (zeroVec_le _ _) (zeroVec_le _ _) h1 h2)
+          have hbp : blockPushes B fid q ≤ tok := by
+            unfold blockPushes
+            rw [countPushes_eq_card_lt, countPushes_eq_card_lt, countPushes_eq_card_lt,
+              countPushes_eq_card_lt]
+            change B.initTok fid + ((List.range q.e0).filter (f 0)).length +
+              ((List.range q.e1).filter (f 1)).length +
+              ((List.range q.e2).filter (f 2)).length +
+              ((List.range q.e3).filter (f 3)).length ≤ tok
+            omega
+          omega
+        · omega
+      exact blockInv_need_max hnd hinv cid pc pk hpkLt hchk.2
+
+private theorem blockInv_evWait_need {B : EpochBlock4} (hnd : ∀ c, checkNeedCore B c = true)
+    {tokVal : FifoId → Nat → BitVec 32} {q : Vec4 Nat} {sh : BioSharedState}
+    (hinv : BlockInv B tokVal q sh) {cid : CoreId} {b : Fin 24}
+    (hbitTrue : sh.eventBits.getLsbD b.val = true)
+    (hvNextLe : vec4Le (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+      (q.set cid (q.get cid + 1)) = true)
+    (hchk : (if B.initEv1.getLsbD b.val = true then
+        allClrsAfter B b cid (q.get cid) &&
+        vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩)
+          (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+      else
+        decide ((countEvSet B b == 1) = true) &&
+        match findEvSet B b with
+        | some (sc, sk) =>
+          (B.initEv0.getLsbD b.val ||
+            match findEvClr B b with
+            | some (cc, ck) => decide (ck + 1 ≤ ((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).get cc)
+            | none => false) &&
+          allClrsOrdForWait B b sc sk cid (q.get cid) &&
+          decide (sk + 1 ≤ ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩).get sc) &&
+          vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩)
+            (vec4Max (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
+              ((B.need sc).getD (sk + 1) ⟨0, 0, 0, 0⟩))
+        | none => false) = true) :
+    vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩) (q.set cid (q.get cid + 1)) = true := by
+  cases h1 : B.initEv1.getLsbD b.val
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq,
+      beq_iff_eq] at hchk
+    rcases hchk with ⟨hcnt1, hfind⟩
+    cases hf : findEvSet B b with
+    | none => rw [hf] at hfind; cases hfind
+    | some p =>
+      rcases p with ⟨sc, sk⟩
+      rw [hf] at hfind
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hfind
+      have hskGet := findEvSet_sound hf
+      have hskLt : sk < q.get sc := by
+        by_cases hge : q.get sc ≤ sk
+        · exfalso
+          rcases Bool.or_eq_true_iff.mp hfind.1.1.1 with h0 | hfc
+          · have hfalse := (hinv.2.2.2.2 b).2.2.1 h0 fun c k hk => by
+              rcases countEvSet_unique hcnt1 hk hskGet with ⟨rfl, rfl⟩; omega
+            rw [hfalse] at hbitTrue; cases hbitTrue
+          · cases hcl : findEvClr B b with
+            | none => rw [hcl] at hfc; cases hfc
+            | some pc =>
+              rcases pc with ⟨cc, ck⟩
+              rw [hcl] at hfc
+              have hckLe : ck + 1 ≤ ((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).get cc :=
+                decide_eq_true_eq.mp hfc
+              have hckLt : ck < q.get cc := by
+                have := (vec4Le_iff _ _).mp (hinv.2.1 cid) cc; omega
+              rcases findEvClr_sound hcl with ⟨m, hcm, hmb⟩
+              have hfalse := (hinv.2.2.2.2 b).2.2.2 cc ck m hcm hmb hckLt fun c' k' hk' => by
+                rcases countEvSet_unique hcnt1 hk' hskGet with ⟨rfl, rfl⟩; exact .inl (by omega)
+              rw [hfalse] at hbitTrue; cases hbitTrue
+        · omega
+      exact blockInv_need_max hnd hinv cid sc sk hskLt hfind.2
+  · simp only [h1, ↓reduceIte, Bool.and_eq_true] at hchk; exact vec4Le_trans hchk.2 hvNextLe
+
 /-- Arbitrary-interleaving preservation of `BlockInv` for every `BlockOp`! -/
 theorem blockInv_step {B : EpochBlock4} (hchk : checkEpochBlock4 B = true)
     {tokVal : FifoId → Nat → BitVec 32} {q : Vec4 Nat} {sh : BioSharedState}
@@ -843,17 +1136,6 @@ theorem blockInv_step {B : EpochBlock4} (hchk : checkEpochBlock4 B = true)
       · subst h; rw [vec4_set_get_same, vec4_set_get_same]; exact Nat.le_refl _
       · rw [vec4_set_get_ne _ h, vec4_set_get_ne _ h]
         exact (vec4Le_iff _ _).mp (hinv.2.1 cid) c
-  have hndMax : ∀ wc wk, wk < q.get wc →
-      vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩)
-        (vec4Max (((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).set cid (q.get cid + 1))
-          ((B.need wc).getD (wk + 1) ⟨0, 0, 0, 0⟩)) = true →
-      vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩) q' = true := fun wc wk hlt hle => by
-    have hmn := vec4Le_trans (need_mono (hnd wc) (a := wk + 1) (b :=
-      q.get wc) (by omega) (hinv.1 wc))
-      (vec4Le_trans (hinv.2.1 wc) hqLe)
-    refine vec4Le_trans hle ((vec4Le_iff _ _).mpr fun c => ?_)
-    rw [vec4Max_get]
-    exact Nat.max_le.mpr ⟨(vec4Le_iff _ _).mp hvNextLe c, (vec4Le_iff _ _).mp hmn c⟩
   have hncCid := hnd cid
   unfold checkNeedCore at hncCid
   simp only [Bool.and_eq_true] at hncCid
@@ -861,8 +1143,7 @@ theorem blockInv_step {B : EpochBlock4} (hchk : checkEpochBlock4 B = true)
   rw [hget] at hstepChk
   have hevPresNoChg := blockInv_evPresNoChg hinv (cid := cid)
   have hfifNoChg :
-      (∀ fid, opPushDelta fid op = 0) →
-      (∀ fid, opPopDelta fid op = 0) →
+      (∀ fid, opPushDelta fid op = 0) → (∀ fid, opPopDelta fid op = 0) →
       ∀ fid : FifoId,
         blockPops B fid q' ≤ blockPushes B fid q' ∧
         blockPushes B fid q' ≤ blockPops B fid q' + 9 ∧
@@ -870,264 +1151,64 @@ theorem blockInv_step {B : EpochBlock4} (hchk : checkEpochBlock4 B = true)
           ((List.range (blockPushes B fid q')).drop (blockPops B fid q')).map (tokVal fid) :=
     fun hnp hno fid => by
       have hpu : blockPushes B fid q' = blockPushes B fid q := by
-        dsimp only [q']
-        rw [blockPushes_set_succ B fid q cid hget, hnp fid, Nat.add_zero]
+        dsimp only [q']; rw [blockPushes_set_succ B fid q cid hget, hnp fid, Nat.add_zero]
       have hpo : blockPops B fid q' = blockPops B fid q := by
-        dsimp only [q']
-        rw [blockPops_set_succ B fid q cid hget, hno fid, Nat.add_zero]
-      rw [hpu, hpo]
-      exact hinv.2.2.2.1 fid
+        dsimp only [q']; rw [blockPops_set_succ B fid q cid hget, hno fid, Nat.add_zero]
+      rw [hpu, hpo]; exact hinv.2.2.2.1 fid
   cases op with
   | push fid tok isAny =>
     simp only [Bool.and_eq_true] at hstepChk
     have htokEq : blockPushes B fid q = tok := hexPu cid fid tok isAny hget
-    have hndPush : (sh.fifos.get fid).writable = true →
-        vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩) q' = true := fun hw => by
-      have hlenLt : (sh.fifos.get fid).entries.length < 9 := by
-        unfold BioFifo.writable bioFifoDepth at hw
-        exact decide_eq_true_eq.mp hw
-      have ⟨hpoLe, _, hent⟩ := hinv.2.2.2.1 fid
-      rw [hent, List.length_map, List.length_drop, List.length_range, htokEq] at hlenLt
-      by_cases h9 : tok < 9
-      · simp only [h9, ↓reduceIte] at hstepChk
-        exact vec4Le_trans hstepChk.2.2 hvNextLe
-      · simp only [h9, ↓reduceIte] at hstepChk
-        cases hfp : findPop B fid (tok - 9) with
-        | none => rw [hfp] at hstepChk; simp at hstepChk
-        | some p =>
-          rcases p with ⟨cc, ck⟩
-          rw [hfp] at hstepChk
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hstepChk
-          have hckGet := findPop_sound hfp
-          have hckLt : ck < q.get cc := by
-            by_cases hge : q.get cc ≤ ck
-            · exfalso
-              have hpopAll : ∀ c' k' t', (B.ops c')[k']? = some (.pop fid t') → k' < q.get c' →
-                  t' < tok - 9 := by
-                intro c' k' t' hk' hlt'
-                by_cases hgt : tok - 9 ≤ t'
-                · exfalso
-                  by_cases heq : t' = tok - 9
-                  · subst heq
-                    rcases hpoUniq cc ck c' k' fid (tok - 9) (zeroVec_le _ _) (zeroVec_le _ _)
-                        hckGet hk' with ⟨rfl, rfl⟩
-                    omega
-                  · rcases blockInv_pop_down hnd hinv t' ⟨c', k', hk', by omega⟩ (tok - 9)
-                        (by omega) with ⟨c1, k1, hk1, hlt1⟩
-                    rcases hpoUniq cc ck c1 k1 fid (tok - 9) (zeroVec_le _ _) (zeroVec_le _ _)
-                        hckGet hk1 with ⟨rfl, rfl⟩
-                    omega
-                · omega
-              let f : CoreId → Nat → Bool := fun c k =>
-                match (B.ops c)[k]? with | some (.pop f' _) => f' == fid | _ => false
-              have hle := count_four_le_of_inj q (tok - 9) f
-                (fun c k t => (B.ops c)[k]? = some (.pop fid t))
-                (fun c k hlt hfx => by
-                  dsimp only [f] at hfx
-                  cases hk : (B.ops c)[k]? with
-                  | none => rw [hk] at hfx; cases hfx
-                  | some op0 =>
-                    rw [hk] at hfx
-                    cases op0 with
-                    | pop f' t =>
-                      have hf := beq_iff_eq.mp hfx
-                      subst hf
-                      exact ⟨t, hpopAll c k t hk hlt, rfl⟩
-                    | _ => cases hfx)
-                (fun c₁ k₁ c₂ k₂ t h1 h2 =>
-                  hpoUniq c₁ k₁ c₂ k₂ fid t (zeroVec_le _ _) (zeroVec_le _ _) h1 h2)
-              have hbp : blockPops B fid q ≤ tok - 9 := by
-                unfold blockPops
-                rw [countPops_eq_card_lt, countPops_eq_card_lt, countPops_eq_card_lt,
-                  countPops_eq_card_lt]
-                exact hle
-              omega
-            · omega
-          exact hndMax cc ck hckLt hstepChk.2.2.2
     cases isAny with
     | false =>
       intro hw
-      refine ⟨hlen', hndFrom (hndPush hw), hinv.2.2.1, fun f => ?_,
-        hevPresNoChg (fun b h => by rw [hget] at h; cases h)
-          (fun m h => by rw [hget] at h; cases h)⟩
-      have ⟨hpoLe, hpuLe9, hent⟩ := hinv.2.2.2.1 f
-      have hpo' : blockPops B f q' = blockPops B f q := by
-        dsimp only [q']
-        rw [blockPops_set_succ B f q cid hget]
-        rfl
-      by_cases hf : f = fid
-      · subst hf
-        have hpu' : blockPushes B f q' = blockPushes B f q + 1 := by
-          dsimp only [q']
-          rw [blockPushes_set_succ B f q cid hget]
-          simp [opPushDelta]
-        have hlenLt : (sh.fifos.get f).entries.length < 9 := by
-          unfold BioFifo.writable bioFifoDepth at hw
-          exact decide_eq_true_eq.mp hw
-        rw [hent, List.length_map, List.length_drop, List.length_range] at hlenLt
-        rw [hpo', hpu']
-        refine ⟨by omega, by omega, ?_⟩
-        rw [vec4_set_get_same]
-        simp only [BioFifo.push, hw, ↓reduceIte, hent, ← htokEq]
-        rw [List.range_succ, List.drop_append_of_le_length (by rw [List.length_range]; exact hpoLe),
-          List.map_append]
-        rfl
-      · have hpu' : blockPushes B f q' = blockPushes B f q := by
-          dsimp only [q']
-          rw [blockPushes_set_succ B f q cid hget]
-          simp [opPushDelta, beq_false_of_ne (Ne.symm hf)]
-        rw [hpo', hpu', vec4_set_get_ne _ hf]
-        exact ⟨hpoLe, hpuLe9, hent⟩
+      exact ⟨hlen', hndFrom (blockInv_push_need hnd hpoUniq hinv htokEq hw hvNextLe hstepChk.2.2),
+        hinv.2.2.1,
+        blockInv_push_fifo hinv hget hw (fun _ _ => rfl) (congrArg (tokVal fid) htokEq)
+          (fun _ _ _ => rfl),
+        hevPresNoChg (fun _ h => by rw [hget] at h; cases h)
+          (fun _ h => by rw [hget] at h; cases h)⟩
     | true =>
       intro hw val
-      let tokVal' : FifoId → Nat → BitVec 32 :=
-        fun f t => if f = fid ∧ t = blockPushes B fid q then val else tokVal f t
-      refine ⟨hlen', hndFrom (hndPush hw), hinv.2.2.1, fun f => ?_,
-        hevPresNoChg (fun b h => by rw [hget] at h; cases h)
-          (fun m h => by rw [hget] at h; cases h)⟩
-      have ⟨hpoLe, hpuLe9, hent⟩ := hinv.2.2.2.1 f
-      have hpo' : blockPops B f q' = blockPops B f q := by
-        dsimp only [q']
-        rw [blockPops_set_succ B f q cid hget]
-        rfl
-      by_cases hf : f = fid
-      · subst hf
-        have hpu' : blockPushes B f q' = blockPushes B f q + 1 := by
-          dsimp only [q']
-          rw [blockPushes_set_succ B f q cid hget]
-          simp [opPushDelta]
-        have hlenLt : (sh.fifos.get f).entries.length < 9 := by
-          unfold BioFifo.writable bioFifoDepth at hw
-          exact decide_eq_true_eq.mp hw
-        rw [hent, List.length_map, List.length_drop, List.length_range] at hlenLt
-        rw [hpo', hpu']
-        refine ⟨by omega, by omega, ?_⟩
-        rw [vec4_set_get_same]
-        simp only [BioFifo.push, hw, ↓reduceIte, hent]
-        rw [List.range_succ, List.drop_append_of_le_length (by rw [List.length_range]; exact hpoLe),
-          List.map_append]
-        have hmapEq : ((List.range (blockPushes B f q)).drop (blockPops B f q)).map (tokVal f) =
-            ((List.range (blockPushes B f q)).drop (blockPops B f q)).map (tokVal' f) := by
-          apply List.map_congr_left
-          intro t ht
-          have hlt := List.mem_range.mp (List.mem_of_mem_drop ht)
-          dsimp only [tokVal']
-          rw [ite_eq_right_iff.mpr (by intro h; omega)]
-        rw [hmapEq]
-        simp [tokVal']
-      · have hpu' : blockPushes B f q' = blockPushes B f q := by
-          dsimp only [q']
-          rw [blockPushes_set_succ B f q cid hget]
-          simp [opPushDelta, beq_false_of_ne (Ne.symm hf)]
-        rw [hpo', hpu', vec4_set_get_ne _ hf]
-        refine ⟨hpoLe, hpuLe9, ?_⟩
-        rw [hent]
-        apply List.map_congr_left
-        intro t _
-        dsimp only [tokVal']
-        rw [ite_eq_right_iff.mpr (by intro h; exact False.elim (hf h.1))]
+      exact ⟨hlen', hndFrom (blockInv_push_need hnd hpoUniq hinv htokEq hw hvNextLe hstepChk.2.2),
+        hinv.2.2.1,
+        blockInv_push_fifo hinv hget hw
+          (fun t ht => ite_eq_right_iff.mpr fun h => absurd h.2 (by omega))
+          (ite_eq_left_iff.mpr fun h => absurd ⟨rfl, rfl⟩ h)
+          (fun f t hf => ite_eq_right_iff.mpr fun h => absurd h.1 hf),
+        hevPresNoChg (fun _ h => by rw [hget] at h; cases h)
+          (fun _ h => by rw [hget] at h; cases h)⟩
   | pop fid tok =>
     simp only [Bool.and_eq_true] at hstepChk
     intro hr
     have htokEq : blockPops B fid q = tok := hexPo cid fid tok hget
-    have ⟨hpoLe, hpuLe9, hent⟩ := hinv.2.2.2.1 fid
+    have ⟨hpoLe, _, hent⟩ := hinv.2.2.2.1 fid
     have hltPu : tok < blockPushes B fid q := by
       cases hent0 : (sh.fifos.get fid).entries with
-      | nil =>
-        simp [BioFifo.readable, hent0] at hr
+      | nil => simp [BioFifo.readable, hent0] at hr
       | cons _ _ =>
         have hlenPos : 0 < (sh.fifos.get fid).entries.length := by rw [hent0]; simp
-        rw [hent, List.length_map, List.length_drop, List.length_range, htokEq] at hlenPos
-        omega
+        rw [hent, List.length_map, List.length_drop, List.length_range, htokEq] at hlenPos; omega
     have hentCons : (sh.fifos.get fid).entries =
         tokVal fid tok :: ((List.range (blockPushes B fid q)).drop (tok + 1)).map (tokVal fid) := by
       rw [hent, htokEq, list_range_drop_cons hltPu, List.map_cons]
-    have hndPop : vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩) q' = true := by
-      by_cases hltInit : tok < B.initTok fid
-      · simp only [hltInit, ↓reduceIte] at hstepChk
-        exact vec4Le_trans hstepChk.2.2 hvNextLe
-      · simp only [hltInit, ↓reduceIte] at hstepChk
-        cases hfp : findPush B fid tok with
-        | none => rw [hfp] at hstepChk; simp at hstepChk
-        | some p =>
-          rcases p with ⟨pc, pk⟩
-          rw [hfp] at hstepChk
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hstepChk
-          rcases findPush_sound hfp with ⟨iaP, hpkGet⟩
-          have hpkLt : pk < q.get pc := by
-            by_cases hge : q.get pc ≤ pk
-            · exfalso
-              have hpushAll : ∀ c' k' t' ia', (B.ops c')[k']? = some (.push fid t' ia') →
-                  k' < q.get c' → t' < tok := by
-                intro c' k' t' ia' hk' hlt'
-                by_cases hgt : tok ≤ t'
-                · exfalso
-                  by_cases heq : t' = tok
-                  · subst heq
-                    rcases hpuUniq pc pk c' k' fid t' iaP ia' (zeroVec_le _ _) (zeroVec_le _ _)
-                        hpkGet hk' with ⟨rfl, rfl⟩
-                    omega
-                  · rcases blockInv_push_down hnd hinv t' ⟨c', k', ia', hk', by omega⟩ tok
-                        (by omega) (by omega) with ⟨c1, k1, ia1, hk1, hlt1⟩
-                    rcases hpuUniq pc pk c1 k1 fid tok iaP ia1 (zeroVec_le _ _) (zeroVec_le _ _)
-                        hpkGet hk1 with ⟨rfl, rfl⟩
-                    omega
-                · omega
-              let f : CoreId → Nat → Bool := fun c k =>
-                match (B.ops c)[k]? with | some (.push f' _ _) => f' == fid | _ => false
-              have hle := count_four_le_of_inj q (tok - B.initTok fid) f
-                (fun c k t => ∃ ia, (B.ops c)[k]? = some (.push fid (B.initTok fid + t) ia))
-                (fun c k hlt hfx => by
-                  dsimp only [f] at hfx
-                  cases hk : (B.ops c)[k]? with
-                  | none => rw [hk] at hfx; cases hfx
-                  | some op0 =>
-                    rw [hk] at hfx
-                    cases op0 with
-                    | push f' t ia =>
-                      have hf := beq_iff_eq.mp hfx
-                      subst hf
-                      have hge0 := (hpuBnd c k f' t ia (zeroVec_le _ _) hk).1
-                      have hlt0 := hpushAll c k t ia hk hlt
-                      exact ⟨t - B.initTok f', by omega, ia, by rw [Nat.add_sub_of_le hge0]⟩
-                    | _ => cases hfx)
-                (fun c₁ k₁ c₂ k₂ t ⟨ia₁, h1⟩ ⟨ia₂, h2⟩ =>
-                  hpuUniq c₁ k₁ c₂ k₂ fid (B.initTok fid + t) ia₁ ia₂
-                    (zeroVec_le _ _) (zeroVec_le _ _) h1 h2)
-              have hbp : blockPushes B fid q ≤ tok := by
-                unfold blockPushes
-                rw [countPushes_eq_card_lt, countPushes_eq_card_lt, countPushes_eq_card_lt,
-                  countPushes_eq_card_lt]
-                change B.initTok fid + ((List.range q.e0).filter (f 0)).length +
-                  ((List.range q.e1).filter (f 1)).length +
-                  ((List.range q.e2).filter (f 2)).length +
-                  ((List.range q.e3).filter (f 3)).length ≤ tok
-                omega
-              omega
-            · omega
-          exact hndMax pc pk hpkLt hstepChk.2.2.2
-    refine ⟨⟨_, hentCons⟩, hlen', hndFrom hndPop, hinv.2.2.1, fun f => ?_,
-      hevPresNoChg (fun b h => by rw [hget] at h; cases h) (fun m h => by rw [hget] at h; cases h)⟩
+    refine ⟨⟨_, hentCons⟩, hlen',
+      hndFrom (blockInv_pop_need hnd hpuBnd hpuUniq hinv hltPu hvNextLe hstepChk.2.2),
+      hinv.2.2.1, fun f => ?_,
+      hevPresNoChg (fun _ h => by rw [hget] at h; cases h) (fun _ h => by rw [hget] at h; cases h)⟩
     have ⟨hpoLeF, hpuLe9F, hentF⟩ := hinv.2.2.2.1 f
     have hpu' : blockPushes B f q' = blockPushes B f q := by
-      dsimp only [q']
-      rw [blockPushes_set_succ B f q cid hget]
-      rfl
+      dsimp only [q']; rw [blockPushes_set_succ B f q cid hget]; rfl
     by_cases hf : f = fid
     · subst hf
       have hpo' : blockPops B f q' = blockPops B f q + 1 := by
-        dsimp only [q']
-        rw [blockPops_set_succ B f q cid hget]
-        simp [opPopDelta]
+        dsimp only [q']; rw [blockPops_set_succ B f q cid hget]; simp [opPopDelta]
       rw [hpu', hpo', htokEq, vec4_set_get_same]
-      refine ⟨by omega, by omega, ?_⟩
-      simp [BioFifo.pop, hentCons]
+      exact ⟨by omega, by omega, by simp [BioFifo.pop, hentCons]⟩
     · have hpo' : blockPops B f q' = blockPops B f q := by
-        dsimp only [q']
-        rw [blockPops_set_succ B f q cid hget]
+        dsimp only [q']; rw [blockPops_set_succ B f q cid hget]
         simp [opPopDelta, beq_false_of_ne (Ne.symm hf)]
-      rw [hpu', hpo', vec4_set_get_ne _ hf]
-      exact ⟨hpoLeF, hpuLe9F, hentF⟩
+      rw [hpu', hpo', vec4_set_get_ne _ hf]; exact ⟨hpoLeF, hpuLe9F, hentF⟩
   | evSet b =>
     simp only [Bool.and_eq_true] at hstepChk
     exact ⟨hlen', hndFrom (vec4Le_trans hstepChk.2 hvNextLe), hinv.2.2.1,
@@ -1139,60 +1220,19 @@ theorem blockInv_step {B : EpochBlock4} (hchk : checkEpochBlock4 B = true)
   | evWait b =>
     simp only [Bool.and_eq_true] at hstepChk
     intro hnz
-    have hbitTrue : sh.eventBits.getLsbD b.val = true :=
-      (aggregatedEvents_getLsbD sh b).mp hnz
-    have hndWait : vec4Le ((B.need cid).getD (q.get cid + 1) ⟨0, 0, 0, 0⟩) q' = true := by
-      cases h1 : B.initEv1.getLsbD b.val
-      · simp only [h1, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq,
-          beq_iff_eq] at hstepChk
-        rcases hstepChk.2 with ⟨hcnt1, hfind⟩
-        cases hf : findEvSet B b with
-        | none => rw [hf] at hfind; cases hfind
-        | some p =>
-          rcases p with ⟨sc, sk⟩
-          rw [hf] at hfind
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hfind
-          have hskGet := findEvSet_sound hf
-          have hskLt : sk < q.get sc := by
-            by_cases hge : q.get sc ≤ sk
-            · exfalso
-              rcases Bool.or_eq_true_iff.mp hfind.1.1.1 with h0 | hfc
-              · have hfalse := (hinv.2.2.2.2 b).2.2.1 h0 fun c k hk => by
-                  rcases countEvSet_unique hcnt1 hk hskGet with ⟨rfl, rfl⟩
-                  exact hge
-                rw [hfalse] at hbitTrue
-                cases hbitTrue
-              · cases hcl : findEvClr B b with
-                | none => rw [hcl] at hfc; cases hfc
-                | some pc =>
-                  rcases pc with ⟨cc, ck⟩
-                  rw [hcl] at hfc
-                  have hckLe : ck + 1 ≤ ((B.need cid).getD (q.get cid) ⟨0, 0, 0, 0⟩).get cc :=
-                    decide_eq_true_eq.mp hfc
-                  have hckLt : ck < q.get cc := by
-                    have := (vec4Le_iff _ _).mp (hinv.2.1 cid) cc
-                    omega
-                  rcases findEvClr_sound hcl with ⟨m, hcm, hmb⟩
-                  have hfalse := (hinv.2.2.2.2 b).2.2.2 cc ck m hcm hmb hckLt fun c' k' hk' => by
-                    rcases countEvSet_unique hcnt1 hk' hskGet with ⟨rfl, rfl⟩
-                    exact .inl hge
-                  rw [hfalse] at hbitTrue
-                  cases hbitTrue
-            · omega
-          exact hndMax sc sk hskLt hfind.2
-      · simp only [h1, ↓reduceIte, Bool.and_eq_true] at hstepChk
-        exact vec4Le_trans hstepChk.2.2 hvNextLe
-    exact ⟨hlen', hndFrom hndWait, hinv.2.2.1,
-      hfifNoChg (fun _ => rfl) (fun _ => rfl),
+    exact ⟨hlen',
+      hndFrom (blockInv_evWait_need hnd hinv ((aggregatedEvents_getLsbD sh b).mp hnz) hvNextLe
+        hstepChk.2),
+      hinv.2.2.1, hfifNoChg (fun _ => rfl) (fun _ => rfl),
       hevPresNoChg (fun _ h => by rw [hget] at h; cases h) (fun _ h => by rw [hget] at h; cases h)⟩
   | halt =>
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hstepChk
     rcases hstepChk.2 with ⟨⟨hcid0, hend⟩, hle⟩
-    have hinv' : BlockInv B tokVal q' sh :=
+    exact ⟨hcid0, hcid0 ▸ hend,
       ⟨hlen', hndFrom (vec4Le_trans hle hvNextLe), hinv.2.2.1,
        hfifNoChg (fun _ => rfl) (fun _ => rfl),
-       hevPresNoChg (fun _ h => by rw [hget] at h; cases h) (fun _ h => by rw [hget] at h; cases h)⟩
-    exact ⟨hcid0, hcid0 ▸ hend, hinv'⟩
+       hevPresNoChg (fun _ h => by rw [hget] at h; cases h)
+         (fun _ h => by rw [hget] at h; cases h)⟩⟩
 
 /-- Universal deadlock-freedom for a single `EpochBlock4`: at any reachable non-terminal
 progress `q ≠ B.endProg`, some core `cid` is unblocked! -/

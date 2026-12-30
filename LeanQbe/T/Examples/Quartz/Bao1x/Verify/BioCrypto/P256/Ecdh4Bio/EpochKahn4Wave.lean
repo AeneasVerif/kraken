@@ -279,185 +279,127 @@ theorem blockPops_set_succ (B : EpochBlock4) (fid : FifoId) (q : Vec4 Nat) (cid 
     rw [h]
     omega
 
-private theorem findPushInList_sound (fid : FifoId) (tok : Nat) :
-    ∀ (ops : List BlockOp) (base k : Nat),
-      findPushInList fid tok base ops = some k →
-      base ≤ k ∧ ∃ isAny, ops[k - base]? = some (.push fid tok isAny)
-  | [], _, _, h => by cases h
-  | .push f t isAny :: rest, base, k, h => by
-    unfold findPushInList at h
-    by_cases hc : (f == fid && t == tok) = true
-    · simp only [hc, ↓reduceIte, Option.some.injEq] at h
-      subst h
-      simp only [Bool.and_eq_true, beq_iff_eq] at hc
-      rcases hc with ⟨rfl, rfl⟩
-      exact ⟨Nat.le_refl _, isAny, by simp⟩
-    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
-      rcases findPushInList_sound fid tok rest (base + 1) k h with ⟨hle, ia, hget⟩
+private theorem find4_sound {f : CoreId → Option Nat} {c : CoreId} {k : Nat}
+    (h : (match f 0 with
+      | some k => some (0, k)
+      | none => match f 1 with
+        | some k => some (1, k)
+        | none => match f 2 with
+          | some k => some (2, k)
+          | none => match f 3 with
+            | some k => some (3, k)
+            | none => none) = some (c, k)) : f c = some k := by
+  cases h0 : f 0 with
+  | some k0 => rw [h0] at h; cases h; exact h0
+  | none =>
+    rw [h0] at h
+    cases h1 : f 1 with
+    | some k1 => rw [h1] at h; cases h; exact h1
+    | none =>
+      rw [h1] at h
+      cases h2 : f 2 with
+      | some k2 => rw [h2] at h; cases h; exact h2
+      | none =>
+        rw [h2] at h
+        cases h3 : f 3 with
+        | some k3 => rw [h3] at h; cases h; exact h3
+        | none => rw [h3] at h; cases h
+
+private theorem findPushInList_sound (fid : FifoId) (tok : Nat)
+    {ops : List BlockOp} {base k : Nat} (h : findPushInList fid tok base ops = some k) :
+    base ≤ k ∧ ∃ isAny, ops[k - base]? = some (.push fid tok isAny) := by
+  induction ops generalizing base with
+  | nil => cases h
+  | cons x rest ih =>
+    cases x with
+    | push f t isAny =>
+      unfold findPushInList at h
+      by_cases hc : (f == fid && t == tok) = true
+      · simp only [hc, ↓reduceIte, Option.some.injEq] at h
+        subst h
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        rcases hc with ⟨rfl, rfl⟩
+        exact ⟨Nat.le_refl _, isAny, by simp⟩
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
+        rcases ih h with ⟨hle, ia, hget⟩
+        refine ⟨by omega, ia, ?_⟩
+        rw [show k - base = (k - (base + 1)) + 1 by omega]
+        exact hget
+    | _ =>
+      unfold findPushInList at h
+      rcases ih h with ⟨hle, ia, hget⟩
       refine ⟨by omega, ia, ?_⟩
       rw [show k - base = (k - (base + 1)) + 1 by omega]
-      simpa using hget
-  | .pop _ _ :: rest, base, k, h | .evSet _ :: rest, base, k, h
-  | .evClr _ :: rest, base, k, h | .evWait _ :: rest, base, k, h | .halt :: rest, base, k, h => by
-    unfold findPushInList at h
-    rcases findPushInList_sound fid tok rest (base + 1) k h with ⟨hle, ia, hget⟩
-    refine ⟨by omega, ia, ?_⟩
-    rw [show k - base = (k - (base + 1)) + 1 by omega]
-    simpa using hget
+      exact hget
 
 theorem findPush_sound {B : EpochBlock4} {fid : FifoId} {tok : Nat} {pc : CoreId} {pk : Nat}
     (h : findPush B fid tok = some (pc, pk)) :
-    ∃ isAny, (B.ops pc)[pk]? = some (.push fid tok isAny) := by
-  unfold findPush at h
-  cases h0 : findPushInList fid tok 0 (B.ops 0) with
-  | some k =>
-    rw [h0] at h
-    cases h
-    simpa using (findPushInList_sound fid tok (B.ops 0) 0 pk h0).2
-  | none =>
-    rw [h0] at h
-    cases h1 : findPushInList fid tok 0 (B.ops 1) with
-    | some k =>
-      rw [h1] at h
-      cases h
-      simpa using (findPushInList_sound fid tok (B.ops 1) 0 pk h1).2
-    | none =>
-      rw [h1] at h
-      cases h2 : findPushInList fid tok 0 (B.ops 2) with
-      | some k =>
-        rw [h2] at h
-        cases h
-        simpa using (findPushInList_sound fid tok (B.ops 2) 0 pk h2).2
-      | none =>
-        rw [h2] at h
-        cases h3 : findPushInList fid tok 0 (B.ops 3) with
-        | some k =>
-          rw [h3] at h
-          cases h
-          simpa using (findPushInList_sound fid tok (B.ops 3) 0 pk h3).2
-        | none =>
-          rw [h3] at h
-          cases h
+    ∃ isAny, (B.ops pc)[pk]? = some (.push fid tok isAny) :=
+  (findPushInList_sound fid tok
+    (find4_sound (f := fun c => findPushInList fid tok 0 (B.ops c)) h)).2
 
-private theorem findPopInList_sound (fid : FifoId) (tok : Nat) :
-    ∀ (ops : List BlockOp) (base k : Nat),
-      findPopInList fid tok base ops = some k →
-      base ≤ k ∧ ops[k - base]? = some (.pop fid tok)
-  | [], _, _, h => by cases h
-  | .pop f t :: rest, base, k, h => by
-    unfold findPopInList at h
-    by_cases hc : (f == fid && t == tok) = true
-    · simp only [hc, ↓reduceIte, Option.some.injEq] at h
-      subst h
-      simp only [Bool.and_eq_true, beq_iff_eq] at hc
-      rcases hc with ⟨rfl, rfl⟩
-      exact ⟨Nat.le_refl _, by simp⟩
-    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
-      rcases findPopInList_sound fid tok rest (base + 1) k h with ⟨hle, hget⟩
+private theorem findPopInList_sound (fid : FifoId) (tok : Nat)
+    {ops : List BlockOp} {base k : Nat} (h : findPopInList fid tok base ops = some k) :
+    base ≤ k ∧ ops[k - base]? = some (.pop fid tok) := by
+  induction ops generalizing base with
+  | nil => cases h
+  | cons x rest ih =>
+    cases x with
+    | pop f t =>
+      unfold findPopInList at h
+      by_cases hc : (f == fid && t == tok) = true
+      · simp only [hc, ↓reduceIte, Option.some.injEq] at h
+        subst h
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        rcases hc with ⟨rfl, rfl⟩
+        exact ⟨Nat.le_refl _, by simp⟩
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
+        rcases ih h with ⟨hle, hget⟩
+        refine ⟨by omega, ?_⟩
+        rw [show k - base = (k - (base + 1)) + 1 by omega]
+        exact hget
+    | _ =>
+      unfold findPopInList at h
+      rcases ih h with ⟨hle, hget⟩
       refine ⟨by omega, ?_⟩
       rw [show k - base = (k - (base + 1)) + 1 by omega]
-      simpa using hget
-  | .push _ _ _ :: rest, base, k, h | .evSet _ :: rest, base, k, h
-  | .evClr _ :: rest, base, k, h | .evWait _ :: rest, base, k, h | .halt :: rest, base, k, h => by
-    unfold findPopInList at h
-    rcases findPopInList_sound fid tok rest (base + 1) k h with ⟨hle, hget⟩
-    refine ⟨by omega, ?_⟩
-    rw [show k - base = (k - (base + 1)) + 1 by omega]
-    simpa using hget
+      exact hget
 
 theorem findPop_sound {B : EpochBlock4} {fid : FifoId} {tok : Nat} {cc : CoreId} {ck : Nat}
     (h : findPop B fid tok = some (cc, ck)) :
-    (B.ops cc)[ck]? = some (.pop fid tok) := by
-  unfold findPop at h
-  cases h0 : findPopInList fid tok 0 (B.ops 0) with
-  | some k =>
-    rw [h0] at h
-    cases h
-    simpa using (findPopInList_sound fid tok (B.ops 0) 0 ck h0).2
-  | none =>
-    rw [h0] at h
-    cases h1 : findPopInList fid tok 0 (B.ops 1) with
-    | some k =>
-      rw [h1] at h
-      cases h
-      simpa using (findPopInList_sound fid tok (B.ops 1) 0 ck h1).2
-    | none =>
-      rw [h1] at h
-      cases h2 : findPopInList fid tok 0 (B.ops 2) with
-      | some k =>
-        rw [h2] at h
-        cases h
-        simpa using (findPopInList_sound fid tok (B.ops 2) 0 ck h2).2
-      | none =>
-        rw [h2] at h
-        cases h3 : findPopInList fid tok 0 (B.ops 3) with
-        | some k =>
-          rw [h3] at h
-          cases h
-          simpa using (findPopInList_sound fid tok (B.ops 3) 0 ck h3).2
-        | none =>
-          rw [h3] at h
-          cases h
+    (B.ops cc)[ck]? = some (.pop fid tok) :=
+  (findPopInList_sound fid tok (find4_sound (f := fun c => findPopInList fid tok 0 (B.ops c)) h)).2
 
-private theorem findEvSetInList_sound (b : Fin 24) :
-    ∀ (ops : List BlockOp) (base k : Nat),
-      findEvSetInList b base ops = some k →
-      base ≤ k ∧ ops[k - base]? = some (.evSet b)
-  | [], _, _, h => by cases h
-  | .evSet b' :: rest, base, k, h => by
-    unfold findEvSetInList at h
-    by_cases hc : (b' == b) = true
-    · simp only [hc, ↓reduceIte, Option.some.injEq] at h
-      subst h
-      have hbe := beq_iff_eq.mp hc
-      subst hbe
-      exact ⟨Nat.le_refl _, by simp⟩
-    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
-      rcases findEvSetInList_sound b rest (base + 1) k h with ⟨hle, hget⟩
+private theorem findEvSetInList_sound (b : Fin 24)
+    {ops : List BlockOp} {base k : Nat} (h : findEvSetInList b base ops = some k) :
+    base ≤ k ∧ ops[k - base]? = some (.evSet b) := by
+  induction ops generalizing base with
+  | nil => cases h
+  | cons x rest ih =>
+    cases x with
+    | evSet b' =>
+      unfold findEvSetInList at h
+      by_cases hc : (b' == b) = true
+      · simp only [hc, ↓reduceIte, Option.some.injEq] at h
+        subst h
+        rcases beq_iff_eq.mp hc with rfl
+        exact ⟨Nat.le_refl _, by simp⟩
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
+        rcases ih h with ⟨hle, hget⟩
+        refine ⟨by omega, ?_⟩
+        rw [show k - base = (k - (base + 1)) + 1 by omega]
+        exact hget
+    | _ =>
+      unfold findEvSetInList at h
+      rcases ih h with ⟨hle, hget⟩
       refine ⟨by omega, ?_⟩
       rw [show k - base = (k - (base + 1)) + 1 by omega]
-      simpa using hget
-  | .push _ _ _ :: rest, base, k, h | .pop _ _ :: rest, base, k, h
-  | .evClr _ :: rest, base, k, h | .evWait _ :: rest, base, k, h | .halt :: rest, base, k, h => by
-    unfold findEvSetInList at h
-    rcases findEvSetInList_sound b rest (base + 1) k h with ⟨hle, hget⟩
-    refine ⟨by omega, ?_⟩
-    rw [show k - base = (k - (base + 1)) + 1 by omega]
-    simpa using hget
+      exact hget
 
 theorem findEvSet_sound {B : EpochBlock4} {b : Fin 24} {sc : CoreId} {sk : Nat}
     (h : findEvSet B b = some (sc, sk)) :
-    (B.ops sc)[sk]? = some (.evSet b) := by
-  unfold findEvSet at h
-  cases h0 : findEvSetInList b 0 (B.ops 0) with
-  | some k =>
-    rw [h0] at h
-    cases h
-    simpa using (findEvSetInList_sound b (B.ops 0) 0 sk h0).2
-  | none =>
-    rw [h0] at h
-    cases h1 : findEvSetInList b 0 (B.ops 1) with
-    | some k =>
-      rw [h1] at h
-      cases h
-      simpa using (findEvSetInList_sound b (B.ops 1) 0 sk h1).2
-    | none =>
-      rw [h1] at h
-      cases h2 : findEvSetInList b 0 (B.ops 2) with
-      | some k =>
-        rw [h2] at h
-        cases h
-        simpa using (findEvSetInList_sound b (B.ops 2) 0 sk h2).2
-      | none =>
-        rw [h2] at h
-        cases h3 : findEvSetInList b 0 (B.ops 3) with
-        | some k =>
-          rw [h3] at h
-          cases h
-          simpa using (findEvSetInList_sound b (B.ops 3) 0 sk h3).2
-        | none =>
-          rw [h3] at h
-          cases h
+    (B.ops sc)[sk]? = some (.evSet b) :=
+  (findEvSetInList_sound b (find4_sound (f := fun c => findEvSetInList b 0 (B.ops c)) h)).2
 
 private theorem countEvSetInList_pos_of_get (b : Fin 24) :
     ∀ (ops : List BlockOp) (k : Nat),
@@ -660,41 +602,8 @@ private theorem findEvClrInList_sound {b : Fin 24} {ops : List BlockOp} {idx k :
 
 theorem findEvClr_sound {B : EpochBlock4} {b : Fin 24} {c : CoreId} {k : Nat}
     (h : findEvClr B b = some (c, k)) :
-    ∃ m : BitVec 24, (B.ops c)[k]? = some (.evClr m) ∧ m.getLsbD b.val = true := by
-  unfold findEvClr at h
-  cases h0 : findEvClrInList b 0 (B.ops 0) with
-  | some k0 =>
-    rw [h0] at h
-    injection h with hEq
-    rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩
-    simpa using (findEvClrInList_sound h0).2
-  | none =>
-    rw [h0] at h
-    cases h1 : findEvClrInList b 0 (B.ops 1) with
-    | some k1 =>
-      rw [h1] at h
-      injection h with hEq
-      rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩
-      simpa using (findEvClrInList_sound h1).2
-    | none =>
-      rw [h1] at h
-      cases h2 : findEvClrInList b 0 (B.ops 2) with
-      | some k2 =>
-        rw [h2] at h
-        injection h with hEq
-        rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩
-        simpa using (findEvClrInList_sound h2).2
-      | none =>
-        rw [h2] at h
-        cases h3 : findEvClrInList b 0 (B.ops 3) with
-        | some k3 =>
-          rw [h3] at h
-          injection h with hEq
-          rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩
-          simpa using (findEvClrInList_sound h3).2
-        | none =>
-          rw [h3] at h
-          cases h
+    ∃ m : BitVec 24, (B.ops c)[k]? = some (.evClr m) ∧ m.getLsbD b.val = true :=
+  (findEvClrInList_sound (find4_sound (f := fun c => findEvClrInList b 0 (B.ops c)) h)).2
 
 theorem allClrsBefore_spec {B : EpochBlock4} {b : Fin 24} {v : Vec4 Nat}
     (h : allClrsBefore B b v = true) {c : CoreId} {k : Nat} {m : BitVec 24}
@@ -812,6 +721,183 @@ private theorem wave_step_min {B : EpochBlock4} {q q' : Vec4 Nat} {cid : CoreId}
       Nat.le_antisymm (by omega) ((vec4Le_iff q q').mp hqq' cid)
     exact ⟨cid, op, by rw [heq]; exact hget, hnow⟩
 
+private abbrev WaveInvRes (B : EpochBlock4) (q : Vec4 Nat) (pushed popped : FifoId → Nat) :
+    Prop :=
+  vec4Le q B.endProg = true ∧
+  (∀ c k fid tok isAny, q.get c ≤ k → (B.ops c)[k]? = some (.push fid tok isAny) →
+    pushed fid ≤ tok ∧ tok < blockPushes B fid B.endProg) ∧
+  (∀ c k fid tok, q.get c ≤ k → (B.ops c)[k]? = some (.pop fid tok) →
+    popped fid ≤ tok ∧ tok < blockPops B fid B.endProg) ∧
+  (∀ c₁ k₁ c₂ k₂ fid tok ia₁ ia₂,
+    q.get c₁ ≤ k₁ → q.get c₂ ≤ k₂ →
+    (B.ops c₁)[k₁]? = some (.push fid tok ia₁) →
+    (B.ops c₂)[k₂]? = some (.push fid tok ia₂) →
+    c₁ = c₂ ∧ k₁ = k₂) ∧
+  (∀ c₁ k₁ c₂ k₂ fid tok,
+    q.get c₁ ≤ k₁ → q.get c₂ ≤ k₂ →
+    (B.ops c₁)[k₁]? = some (.pop fid tok) →
+    (B.ops c₂)[k₂]? = some (.pop fid tok) →
+    c₁ = c₂ ∧ k₁ = k₂) ∧
+  (∀ q' : Vec4 Nat, vec4Le q q' = true → vec4Le q' B.endProg = true → q' ≠ B.endProg →
+    ∃ cid op, (B.ops cid)[q'.get cid]? = some op ∧ WaveMinReady B q' op)
+
+private theorem wave_qLe1 (q : Vec4 Nat) (cid : CoreId) :
+    vec4Le q (q.set cid (q.get cid + 1)) = true :=
+  (vec4Le_iff q _).mpr fun c => by
+    by_cases h : c = cid
+    · subst h; rw [vec4_set_get_same]; omega
+    · rw [vec4_set_get_ne _ h]; exact Nat.le_refl _
+
+private theorem waveInv_step_push {B : EpochBlock4} {q : Vec4 Nat} {pushed popped : FifoId → Nat}
+    {cid : CoreId} {fid : FifoId} {tok : Nat} {isAny : Bool}
+    (hget : (B.ops cid)[q.get cid]? = some (.push fid tok isAny))
+    (hpu : ∀ f, pushed f = blockPushes B f q) (hpo : ∀ f, popped f = blockPops B f q)
+    (htok : tok = pushed fid) (hlt8 : pushed fid < popped fid + 9)
+    (hres : WaveInvRes B (q.set cid (q.get cid + 1))
+      (fun f => if f == fid then pushed f + 1 else pushed f) popped) :
+    WaveInvRes B q pushed popped := by
+  let q1 := q.set cid (q.get cid + 1)
+  let pu1 := fun f => if f == fid then pushed f + 1 else pushed f
+  have hpu1 : pu1 fid = blockPushes B fid q1 := by
+    rw [blockPushes_set_succ B fid q cid hget, ← hpu fid]
+    simp [pu1, opPushDelta]
+  have hnePop : ∀ {c k f t}, (B.ops c)[k]? = some (.pop f t) → ¬(c = cid ∧ k = q.get cid) :=
+    fun hk ⟨hc, hke⟩ => by subst hc; subst hke; rw [hget] at hk; cases hk
+  rcases hres with ⟨hleEnd, hpuBnd, hpoBnd, hpuUniq, hpoUniq, hmin⟩
+  refine ⟨vec4Le_trans (wave_qLe1 q cid) hleEnd, ?_, ?_, ?_, ?_, ?_⟩
+  · intro c k f t ia hge hk
+    by_cases hs : c = cid ∧ k = q.get cid
+    · rcases hs with ⟨rfl, rfl⟩
+      rw [hget] at hk
+      cases hk
+      have hleE := blockPushes_mono B fid hleEnd
+      rw [← hpu1] at hleE
+      simp only [pu1, beq_self_eq_true, ↓reduceIte] at hleE
+      omega
+    · have hb := hpuBnd c k f t ia (wave_ge_succ_of_ne hge hs) hk
+      dsimp only [pu1] at hb
+      split at hb <;> omega
+  · intro c k f t hge hk
+    exact hpoBnd c k f t (wave_ge_succ_of_ne hge (hnePop hk)) hk
+  · intro c₁ k₁ c₂ k₂ f t ia₁ ia₂ h1 h2 hk1 hk2
+    by_cases hs1 : c₁ = cid ∧ k₁ = q.get cid
+    · rcases hs1 with ⟨rfl, rfl⟩
+      rw [hget] at hk1
+      cases hk1
+      by_cases hs2 : c₂ = c₁ ∧ k₂ = q.get c₁
+      · exact hs2.imp Eq.symm Eq.symm
+      · exfalso
+        have hb := hpuBnd c₂ k₂ fid tok ia₂ (wave_ge_succ_of_ne h2 hs2) hk2
+        simp only [beq_self_eq_true, ↓reduceIte] at hb
+        omega
+    · by_cases hs2 : c₂ = cid ∧ k₂ = q.get cid
+      · exfalso
+        rcases hs2 with ⟨rfl, rfl⟩
+        rw [hget] at hk2
+        cases hk2
+        have hb := hpuBnd c₁ k₁ fid tok ia₁ (wave_ge_succ_of_ne h1 hs1) hk1
+        simp only [beq_self_eq_true, ↓reduceIte] at hb
+        omega
+      · exact hpuUniq c₁ k₁ c₂ k₂ f t ia₁ ia₂
+          (wave_ge_succ_of_ne h1 hs1) (wave_ge_succ_of_ne h2 hs2) hk1 hk2
+  · intro c₁ k₁ c₂ k₂ f t h1 h2 hk1 hk2
+    exact hpoUniq c₁ k₁ c₂ k₂ f t
+      (wave_ge_succ_of_ne h1 (hnePop hk1)) (wave_ge_succ_of_ne h2 (hnePop hk2)) hk1 hk2
+  · intro q' hqq' hq'e hne
+    apply wave_step_min hget hqq' hq'e hne _ hmin
+    have hpoLe := blockPops_mono B fid hqq'
+    rw [← hpo fid] at hpoLe
+    dsimp only [WaveMinReady]
+    omega
+
+private theorem waveInv_step_pop {B : EpochBlock4} {q : Vec4 Nat} {pushed popped : FifoId → Nat}
+    {cid : CoreId} {fid : FifoId} {tok : Nat}
+    (hget : (B.ops cid)[q.get cid]? = some (.pop fid tok))
+    (hpu : ∀ f, pushed f = blockPushes B f q) (hpo : ∀ f, popped f = blockPops B f q)
+    (htok : tok = popped fid) (hltPu : popped fid < pushed fid)
+    (hres : WaveInvRes B (q.set cid (q.get cid + 1))
+      pushed (fun f => if f == fid then popped f + 1 else popped f)) :
+    WaveInvRes B q pushed popped := by
+  let q1 := q.set cid (q.get cid + 1)
+  let po1 := fun f => if f == fid then popped f + 1 else popped f
+  have hpo1 : po1 fid = blockPops B fid q1 := by
+    rw [blockPops_set_succ B fid q cid hget, ← hpo fid]
+    simp [po1, opPopDelta]
+  have hnePush : ∀ {c k f t ia}, (B.ops c)[k]? = some (.push f t ia) →
+      ¬(c = cid ∧ k = q.get cid) :=
+    fun hk ⟨hc, hke⟩ => by subst hc; subst hke; rw [hget] at hk; cases hk
+  rcases hres with ⟨hleEnd, hpuBnd, hpoBnd, hpuUniq, hpoUniq, hmin⟩
+  refine ⟨vec4Le_trans (wave_qLe1 q cid) hleEnd, ?_, ?_, ?_, ?_, ?_⟩
+  · intro c k f t ia hge hk
+    exact hpuBnd c k f t ia (wave_ge_succ_of_ne hge (hnePush hk)) hk
+  · intro c k f t hge hk
+    by_cases hs : c = cid ∧ k = q.get cid
+    · rcases hs with ⟨rfl, rfl⟩
+      rw [hget] at hk
+      cases hk
+      have hleE := blockPops_mono B fid hleEnd
+      rw [← hpo1] at hleE
+      simp only [po1, beq_self_eq_true, ↓reduceIte] at hleE
+      omega
+    · have hb := hpoBnd c k f t (wave_ge_succ_of_ne hge hs) hk
+      dsimp only [po1] at hb
+      split at hb <;> omega
+  · intro c₁ k₁ c₂ k₂ f t ia₁ ia₂ h1 h2 hk1 hk2
+    exact hpuUniq c₁ k₁ c₂ k₂ f t ia₁ ia₂
+      (wave_ge_succ_of_ne h1 (hnePush hk1)) (wave_ge_succ_of_ne h2 (hnePush hk2)) hk1 hk2
+  · intro c₁ k₁ c₂ k₂ f t h1 h2 hk1 hk2
+    by_cases hs1 : c₁ = cid ∧ k₁ = q.get cid
+    · rcases hs1 with ⟨rfl, rfl⟩
+      rw [hget] at hk1
+      cases hk1
+      by_cases hs2 : c₂ = c₁ ∧ k₂ = q.get c₁
+      · exact hs2.imp Eq.symm Eq.symm
+      · exfalso
+        have hb := hpoBnd c₂ k₂ fid tok (wave_ge_succ_of_ne h2 hs2) hk2
+        simp only [beq_self_eq_true, ↓reduceIte] at hb
+        omega
+    · by_cases hs2 : c₂ = cid ∧ k₂ = q.get cid
+      · exfalso
+        rcases hs2 with ⟨rfl, rfl⟩
+        rw [hget] at hk2
+        cases hk2
+        have hb := hpoBnd c₁ k₁ fid tok (wave_ge_succ_of_ne h1 hs1) hk1
+        simp only [beq_self_eq_true, ↓reduceIte] at hb
+        omega
+      · exact hpoUniq c₁ k₁ c₂ k₂ f t
+          (wave_ge_succ_of_ne h1 hs1) (wave_ge_succ_of_ne h2 hs2) hk1 hk2
+  · intro q' hqq' hq'e hne
+    apply wave_step_min hget hqq' hq'e hne _ hmin
+    have hpuLe := blockPushes_mono B fid hqq'
+    rw [← hpu fid] at hpuLe
+    dsimp only [WaveMinReady]
+    omega
+
+private theorem waveInv_step_nonFifo {B : EpochBlock4} {q : Vec4 Nat} {pushed popped : FifoId → Nat}
+    {cid : CoreId} {opNow : BlockOp}
+    (hget : (B.ops cid)[q.get cid]? = some opNow)
+    (hnePush : ∀ f t ia, opNow ≠ .push f t ia) (hnePop : ∀ f t, opNow ≠ .pop f t)
+    (hnow : ∀ q' : Vec4 Nat, vec4Le q q' = true → WaveMinReady B q' opNow)
+    (hres : WaveInvRes B (q.set cid (q.get cid + 1)) pushed popped) :
+    WaveInvRes B q pushed popped := by
+  have hne1 : ∀ {c k f t ia}, (B.ops c)[k]? = some (.push f t ia) →
+      ¬(c = cid ∧ k = q.get cid) := fun hk ⟨hc, hke⟩ => by
+    subst hc; subst hke; rw [hget] at hk; cases hk; exact hnePush _ _ _ rfl
+  have hne2 : ∀ {c k f t}, (B.ops c)[k]? = some (.pop f t) →
+      ¬(c = cid ∧ k = q.get cid) := fun hk ⟨hc, hke⟩ => by
+    subst hc; subst hke; rw [hget] at hk; cases hk; exact hnePop _ _ rfl
+  rcases hres with ⟨hleEnd, hpuBnd, hpoBnd, hpuUniq, hpoUniq, hmin⟩
+  exact ⟨vec4Le_trans (wave_qLe1 q cid) hleEnd,
+    fun c k f t ia hge hk => hpuBnd c k f t ia (wave_ge_succ_of_ne hge (hne1 hk)) hk,
+    fun c k f t hge hk => hpoBnd c k f t (wave_ge_succ_of_ne hge (hne2 hk)) hk,
+    fun c₁ k₁ c₂ k₂ f t ia₁ ia₂ h1 h2 hk1 hk2 =>
+      hpuUniq c₁ k₁ c₂ k₂ f t ia₁ ia₂
+        (wave_ge_succ_of_ne h1 (hne1 hk1)) (wave_ge_succ_of_ne h2 (hne1 hk2)) hk1 hk2,
+    fun c₁ k₁ c₂ k₂ f t h1 h2 hk1 hk2 =>
+      hpoUniq c₁ k₁ c₂ k₂ f t
+        (wave_ge_succ_of_ne h1 (hne2 hk1)) (wave_ge_succ_of_ne h2 (hne2 hk2)) hk1 hk2,
+    fun q' hqq' hq'e hne => wave_step_min hget hqq' hq'e hne (hnow q' hqq') hmin⟩
+
 /-- Complete soundness of `checkWaveAux`: reaches `B.endProg`, witnesses exact token ranges and
 uniqueness of every push/pop, and produces a ready minimum unfired op for any `q' ≠ B.endProg`. -/
 theorem checkWaveAux_inv {B : EpochBlock4} :
@@ -844,258 +930,103 @@ theorem checkWaveAux_inv {B : EpochBlock4} :
     rw [hqEnd]
     refine ⟨(vec4Le_iff _ _).mpr fun _ => Nat.le_refl _,
       fun c k _ _ _ hge hk => by
-        have := (List.getElem?_eq_some_iff.mp hk).1
-        rw [endProg_get] at hge
-        omega,
+        have := (List.getElem?_eq_some_iff.mp hk).1; rw [endProg_get] at hge; omega,
       fun c k _ _ hge hk => by
-        have := (List.getElem?_eq_some_iff.mp hk).1
-        rw [endProg_get] at hge
-        omega,
+        have := (List.getElem?_eq_some_iff.mp hk).1; rw [endProg_get] at hge; omega,
       fun c₁ k₁ _ _ _ _ _ _ hge1 _ hk1 _ => by
-        have := (List.getElem?_eq_some_iff.mp hk1).1
-        rw [endProg_get] at hge1
-        omega,
+        have := (List.getElem?_eq_some_iff.mp hk1).1; rw [endProg_get] at hge1; omega,
       fun c₁ k₁ _ _ _ _ hge1 _ hk1 _ => by
-        have := (List.getElem?_eq_some_iff.mp hk1).1
-        rw [endProg_get] at hge1
-        omega,
+        have := (List.getElem?_eq_some_iff.mp hk1).1; rw [endProg_get] at hge1; omega,
       fun q' h1 h2 hne => absurd (vec4_ext fun c =>
         Nat.le_antisymm ((vec4Le_iff _ _).mp h2 c) ((vec4Le_iff _ _).mp h1 c)) hne⟩
   | cid :: rest, q, pushed, popped, ev1, hw, hpu, hpo, hev => by
     unfold checkWaveAux at hw
     dsimp only at hw
     cases hget : (B.ops cid)[q.get cid]? with
-    | none =>
-      rw [hget] at hw
-      cases hw
+    | none => rw [hget] at hw; cases hw
     | some op =>
       rw [hget] at hw
       dsimp only at hw
       let q1 := q.set cid (q.get cid + 1)
-      have hqLe1 : vec4Le q q1 = true := (vec4Le_iff q q1).mpr fun c => by
-        by_cases h : c = cid
-        · subst h
-          rw [vec4_set_get_same]
-          omega
-        · rw [vec4_set_get_ne _ h]
-          exact Nat.le_refl _
       have hevMono : ∀ b : Fin 24, ev1.getLsbD b.val = true →
           B.initEv1.getLsbD b.val = true ∨
           ∃ c k, (B.ops c)[k]? = some (.evSet b) ∧ k < q1.get c := fun b hb =>
         (hev b hb).imp id fun ⟨c, k, hk, hlt⟩ =>
-          ⟨c, k, hk, Nat.lt_of_lt_of_le hlt ((vec4Le_iff q q1).mp hqLe1 c)⟩
-      have hneOp : ∀ {c k} {op' : BlockOp}, op' ≠ op → (B.ops c)[k]? = some op' →
-          ¬(c = cid ∧ k = q.get cid) := fun hne hk ⟨hc, hke⟩ => by
-        subst hc
-        subst hke
-        rw [hget] at hk
-        cases hk
-        exact hne rfl
+          ⟨c, k, hk, Nat.lt_of_lt_of_le hlt ((vec4Le_iff q q1).mp (wave_qLe1 q cid) c)⟩
       cases op with
       | push fid tok isAny =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
-        rcases hw with ⟨⟨htokB, hlt8⟩, hrest⟩
-        have htok : tok = pushed fid := beq_iff_eq.mp htokB
-        let pu1 := fun f => if f == fid then pushed f + 1 else pushed f
-        have hpu1 : ∀ f, pu1 f = blockPushes B f q1 := fun f => by
-          rw [blockPushes_set_succ B f q cid hget, ← hpu f]
-          dsimp only [pu1, opPushDelta]
-          by_cases hf : f = fid
-          · subst hf
-            simp
-          · simp [beq_false_of_ne hf, beq_false_of_ne (Ne.symm hf)]
+        have hpu1 : ∀ f, (if f == fid then pushed f + 1 else pushed f) = blockPushes B f q1 :=
+          fun f => by
+            rw [blockPushes_set_succ B f q cid hget, ← hpu f]
+            dsimp only [opPushDelta]
+            by_cases hf : f = fid
+            · subst hf; simp
+            · simp [beq_false_of_ne hf, beq_false_of_ne (Ne.symm hf)]
         have hpo1 : ∀ f, popped f = blockPops B f q1 := fun f => by
-          dsimp only [q1]
-          rw [blockPops_set_succ B f q cid hget, ← hpo f]
-          rfl
-        rcases checkWaveAux_inv rest q1 pu1 popped ev1 hrest hpu1 hpo1 hevMono with
-          ⟨hleEnd, hpuBnd, hpoBnd, hpuUniq, hpoUniq, hmin⟩
-        refine ⟨vec4Le_trans hqLe1 hleEnd, ?_, ?_, ?_, ?_, ?_⟩
-        · intro c k f t ia hge hk
-          by_cases hs : c = cid ∧ k = q.get cid
-          · rcases hs with ⟨rfl, rfl⟩
-            rw [hget] at hk
-            cases hk
-            have hleE := blockPushes_mono B fid hleEnd
-            rw [← hpu1 fid] at hleE
-            dsimp only [pu1] at hleE
-            simp only [beq_self_eq_true, ↓reduceIte] at hleE
-            omega
-          · have hb := hpuBnd c k f t ia (wave_ge_succ_of_ne hge hs) hk
-            dsimp only [pu1] at hb
-            split at hb <;> omega
-        · intro c k f t hge hk
-          exact hpoBnd c k f t (wave_ge_succ_of_ne hge (hneOp (by intro h; cases h) hk)) hk
-        · intro c₁ k₁ c₂ k₂ f t ia₁ ia₂ h1 h2 hk1 hk2
-          by_cases hs1 : c₁ = cid ∧ k₁ = q.get cid
-          · rcases hs1 with ⟨rfl, rfl⟩
-            rw [hget] at hk1
-            cases hk1
-            by_cases hs2 : c₂ = c₁ ∧ k₂ = q.get c₁
-            · exact hs2.imp Eq.symm Eq.symm
-            · exfalso
-              have hb := hpuBnd c₂ k₂ fid tok ia₂ (wave_ge_succ_of_ne h2 hs2) hk2
-              dsimp only [pu1] at hb
-              simp only [beq_self_eq_true, ↓reduceIte] at hb
-              omega
-          · by_cases hs2 : c₂ = cid ∧ k₂ = q.get cid
-            · exfalso
-              rcases hs2 with ⟨rfl, rfl⟩
-              rw [hget] at hk2
-              cases hk2
-              have hb := hpuBnd c₁ k₁ fid tok ia₁ (wave_ge_succ_of_ne h1 hs1) hk1
-              dsimp only [pu1] at hb
-              simp only [beq_self_eq_true, ↓reduceIte] at hb
-              omega
-            · exact hpuUniq c₁ k₁ c₂ k₂ f t ia₁ ia₂
-                (wave_ge_succ_of_ne h1 hs1) (wave_ge_succ_of_ne h2 hs2) hk1 hk2
-        · intro c₁ k₁ c₂ k₂ f t h1 h2 hk1 hk2
-          exact hpoUniq c₁ k₁ c₂ k₂ f t
-            (wave_ge_succ_of_ne h1 (hneOp (by intro h; cases h) hk1))
-            (wave_ge_succ_of_ne h2 (hneOp (by intro h; cases h) hk2)) hk1 hk2
-        · intro q' hqq' hq'e hne
-          apply wave_step_min hget hqq' hq'e hne _ hmin
-          have hpoLe := blockPops_mono B fid hqq'
-          rw [← hpo fid] at hpoLe
-          dsimp only [WaveMinReady]
-          omega
+          rw [blockPops_set_succ B f q cid hget, ← hpo f]; rfl
+        exact waveInv_step_push hget hpu hpo (beq_iff_eq.mp hw.1.1) hw.1.2
+          (checkWaveAux_inv rest q1 _ popped ev1 hw.2 hpu1 hpo1 hevMono)
       | pop fid tok =>
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
-        rcases hw with ⟨⟨htokB, hltPu⟩, hrest⟩
-        have htok : tok = popped fid := beq_iff_eq.mp htokB
-        let po1 := fun f => if f == fid then popped f + 1 else popped f
         have hpu1 : ∀ f, pushed f = blockPushes B f q1 := fun f => by
-          dsimp only [q1]
-          rw [blockPushes_set_succ B f q cid hget, ← hpu f]
-          rfl
-        have hpo1 : ∀ f, po1 f = blockPops B f q1 := fun f => by
-          rw [blockPops_set_succ B f q cid hget, ← hpo f]
-          dsimp only [po1, opPopDelta]
-          by_cases hf : f = fid
-          · subst hf
-            simp
-          · simp [beq_false_of_ne hf, beq_false_of_ne (Ne.symm hf)]
-        rcases checkWaveAux_inv rest q1 pushed po1 ev1 hrest hpu1 hpo1 hevMono with
-          ⟨hleEnd, hpuBnd, hpoBnd, hpuUniq, hpoUniq, hmin⟩
-        refine ⟨vec4Le_trans hqLe1 hleEnd, ?_, ?_, ?_, ?_, ?_⟩
-        · intro c k f t ia hge hk
-          exact hpuBnd c k f t ia (wave_ge_succ_of_ne hge (hneOp (by intro h; cases h) hk)) hk
-        · intro c k f t hge hk
-          by_cases hs : c = cid ∧ k = q.get cid
-          · rcases hs with ⟨rfl, rfl⟩
-            rw [hget] at hk
-            cases hk
-            have hleE := blockPops_mono B fid hleEnd
-            rw [← hpo1 fid] at hleE
-            dsimp only [po1] at hleE
-            simp only [beq_self_eq_true, ↓reduceIte] at hleE
-            omega
-          · have hb := hpoBnd c k f t (wave_ge_succ_of_ne hge hs) hk
-            dsimp only [po1] at hb
-            split at hb <;> omega
-        · intro c₁ k₁ c₂ k₂ f t ia₁ ia₂ h1 h2 hk1 hk2
-          exact hpuUniq c₁ k₁ c₂ k₂ f t ia₁ ia₂
-            (wave_ge_succ_of_ne h1 (hneOp (by intro h; cases h) hk1))
-            (wave_ge_succ_of_ne h2 (hneOp (by intro h; cases h) hk2)) hk1 hk2
-        · intro c₁ k₁ c₂ k₂ f t h1 h2 hk1 hk2
-          by_cases hs1 : c₁ = cid ∧ k₁ = q.get cid
-          · rcases hs1 with ⟨rfl, rfl⟩
-            rw [hget] at hk1
-            cases hk1
-            by_cases hs2 : c₂ = c₁ ∧ k₂ = q.get c₁
-            · exact hs2.imp Eq.symm Eq.symm
-            · exfalso
-              have hb := hpoBnd c₂ k₂ fid tok (wave_ge_succ_of_ne h2 hs2) hk2
-              dsimp only [po1] at hb
-              simp only [beq_self_eq_true, ↓reduceIte] at hb
-              omega
-          · by_cases hs2 : c₂ = cid ∧ k₂ = q.get cid
-            · exfalso
-              rcases hs2 with ⟨rfl, rfl⟩
-              rw [hget] at hk2
-              cases hk2
-              have hb := hpoBnd c₁ k₁ fid tok (wave_ge_succ_of_ne h1 hs1) hk1
-              dsimp only [po1] at hb
-              simp only [beq_self_eq_true, ↓reduceIte] at hb
-              omega
-            · exact hpoUniq c₁ k₁ c₂ k₂ f t
-                (wave_ge_succ_of_ne h1 hs1) (wave_ge_succ_of_ne h2 hs2) hk1 hk2
-        · intro q' hqq' hq'e hne
-          apply wave_step_min hget hqq' hq'e hne _ hmin
-          have hpuLe := blockPushes_mono B fid hqq'
-          rw [← hpu fid] at hpuLe
-          dsimp only [WaveMinReady]
-          omega
-      | evSet b | evClr m | evWait b | halt =>
+          rw [blockPushes_set_succ B f q cid hget, ← hpu f]; rfl
+        have hpo1 : ∀ f, (if f == fid then popped f + 1 else popped f) = blockPops B f q1 :=
+          fun f => by
+            rw [blockPops_set_succ B f q cid hget, ← hpo f]
+            dsimp only [opPopDelta]
+            by_cases hf : f = fid
+            · subst hf; simp
+            · simp [beq_false_of_ne hf, beq_false_of_ne (Ne.symm hf)]
+        exact waveInv_step_pop hget hpu hpo (beq_iff_eq.mp hw.1.1) hw.1.2
+          (checkWaveAux_inv rest q1 pushed _ ev1 hw.2 hpu1 hpo1 hevMono)
+      | evSet b =>
         have hpu1 : ∀ f, pushed f = blockPushes B f q1 := fun f => by
-          dsimp only [q1]
-          rw [blockPushes_set_succ B f q cid hget, ← hpu f]
-          rfl
+          rw [blockPushes_set_succ B f q cid hget, ← hpu f]; rfl
         have hpo1 : ∀ f, popped f = blockPops B f q1 := fun f => by
-          dsimp only [q1]
-          rw [blockPops_set_succ B f q cid hget, ← hpo f]
-          rfl
-        have hnonFifo : ∀ {opNow : BlockOp} {ev1' : BitVec 24},
-            (B.ops cid)[q.get cid]? = some opNow →
-            checkWaveAux B rest q1 pushed popped ev1' = true →
-            (∀ b' : Fin 24, ev1'.getLsbD b'.val = true →
-              B.initEv1.getLsbD b'.val = true ∨
-              ∃ c k, (B.ops c)[k]? = some (.evSet b') ∧ k < q1.get c) →
-            (∀ q' : Vec4 Nat, vec4Le q q' = true → WaveMinReady B q' opNow) →
-            vec4Le q B.endProg = true ∧
-            (∀ c k f t ia, q.get c ≤ k → (B.ops c)[k]? = some (.push f t ia) →
-              pushed f ≤ t ∧ t < blockPushes B f B.endProg) ∧
-            (∀ c k f t, q.get c ≤ k → (B.ops c)[k]? = some (.pop f t) →
-              popped f ≤ t ∧ t < blockPops B f B.endProg) ∧
-            (∀ c₁ k₁ c₂ k₂ f t ia₁ ia₂, q.get c₁ ≤ k₁ → q.get c₂ ≤ k₂ →
-              (B.ops c₁)[k₁]? = some (.push f t ia₁) →
-              (B.ops c₂)[k₂]? = some (.push f t ia₂) → c₁ = c₂ ∧ k₁ = k₂) ∧
-            (∀ c₁ k₁ c₂ k₂ f t, q.get c₁ ≤ k₁ → q.get c₂ ≤ k₂ →
-              (B.ops c₁)[k₁]? = some (.pop f t) →
-              (B.ops c₂)[k₂]? = some (.pop f t) → c₁ = c₂ ∧ k₁ = k₂) ∧
-            (∀ q' : Vec4 Nat, vec4Le q q' = true → vec4Le q' B.endProg = true → q' ≠ B.endProg →
-              ∃ cid' op', (B.ops cid')[q'.get cid']? = some op' ∧ WaveMinReady B q' op') := by
-          intro opNow ev1' hgetNow hrest hev1' hnow
-          rcases checkWaveAux_inv rest q1 pushed popped ev1' hrest hpu1 hpo1 hev1' with
-            ⟨hleEnd, hpuBnd, hpoBnd, hpuUniq, hpoUniq, hmin⟩
-          exact ⟨vec4Le_trans hqLe1 hleEnd,
-            fun c k f t ia hge hk =>
-              hpuBnd c k f t ia (wave_ge_succ_of_ne hge (hneOp (by intro h; cases h) hk)) hk,
-            fun c k f t hge hk =>
-              hpoBnd c k f t (wave_ge_succ_of_ne hge (hneOp (by intro h; cases h) hk)) hk,
-            fun c₁ k₁ c₂ k₂ f t ia₁ ia₂ h1 h2 hk1 hk2 =>
-              hpuUniq c₁ k₁ c₂ k₂ f t ia₁ ia₂
-                (wave_ge_succ_of_ne h1 (hneOp (by intro h; cases h) hk1))
-                (wave_ge_succ_of_ne h2 (hneOp (by intro h; cases h) hk2)) hk1 hk2,
-            fun c₁ k₁ c₂ k₂ f t h1 h2 hk1 hk2 =>
-              hpoUniq c₁ k₁ c₂ k₂ f t
-                (wave_ge_succ_of_ne h1 (hneOp (by intro h; cases h) hk1))
-                (wave_ge_succ_of_ne h2 (hneOp (by intro h; cases h) hk2)) hk1 hk2,
-            fun q' hqq' hq'e hne => wave_step_min hgetNow hqq' hq'e hne (hnow q' hqq') hmin⟩
-        first
-        | exact hnonFifo hget hw (fun b' hb' => by
-            simp only [BitVec.getLsbD_or, Bool.or_eq_true] at hb'
-            rcases hb' with h1 | h2
-            · exact hevMono b' h1
-            · have heq : b = b' := by
-                simp only [BitVec.getLsbD_shiftLeft, b'.isLt, decide_true, Bool.true_and,
-                  BitVec.getLsbD_ofNat, Nat.testBit_one_eq_true_iff_self_eq_zero,
-                  Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
-                  decide_eq_true_eq] at h2
-                exact Fin.ext (by omega)
-              subst heq
-              exact .inr ⟨cid, q.get cid, hget, by rw [vec4_set_get_same]; omega⟩)
-            (fun _ _ => trivial)
-        | exact hnonFifo hget hw (fun b' hb' => by
-            simp only [BitVec.getLsbD_and, Bool.and_eq_true] at hb'
-            exact hevMono b' hb'.1)
-            (fun _ _ => trivial)
-        | (simp only [Bool.and_eq_true] at hw
-           exact hnonFifo hget hw.2 hevMono fun q' hqq' =>
-             (hev b hw.1).imp id fun ⟨c, k, hk, hlt⟩ =>
-               ⟨c, k, hk, Nat.lt_of_lt_of_le hlt ((vec4Le_iff q q').mp hqq' c)⟩)
-        | (simp only [Bool.and_eq_true] at hw
-           exact hnonFifo hget hw.2 hevMono fun _ _ => trivial)
+          rw [blockPops_set_succ B f q cid hget, ← hpo f]; rfl
+        refine waveInv_step_nonFifo hget (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
+          (fun _ _ => trivial) (checkWaveAux_inv rest q1 pushed popped _ hw hpu1 hpo1 ?_)
+        intro b' hb'
+        simp only [BitVec.getLsbD_or, Bool.or_eq_true] at hb'
+        rcases hb' with h1 | h2
+        · exact hevMono b' h1
+        · have heq : b = b' := by
+            simp only [BitVec.getLsbD_shiftLeft, b'.isLt, decide_true, Bool.true_and,
+              BitVec.getLsbD_ofNat, Nat.testBit_one_eq_true_iff_self_eq_zero,
+              Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
+              decide_eq_true_eq] at h2
+            exact Fin.ext (by omega)
+          subst heq
+          exact .inr ⟨cid, q.get cid, hget, by rw [vec4_set_get_same]; omega⟩
+      | evClr m =>
+        have hpu1 : ∀ f, pushed f = blockPushes B f q1 := fun f => by
+          rw [blockPushes_set_succ B f q cid hget, ← hpu f]; rfl
+        have hpo1 : ∀ f, popped f = blockPops B f q1 := fun f => by
+          rw [blockPops_set_succ B f q cid hget, ← hpo f]; rfl
+        refine waveInv_step_nonFifo hget (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
+          (fun _ _ => trivial) (checkWaveAux_inv rest q1 pushed popped _ hw hpu1 hpo1 ?_)
+        intro b' hb'
+        simp only [BitVec.getLsbD_and, Bool.and_eq_true] at hb'
+        exact hevMono b' hb'.1
+      | evWait b =>
+        simp only [Bool.and_eq_true] at hw
+        have hpu1 : ∀ f, pushed f = blockPushes B f q1 := fun f => by
+          rw [blockPushes_set_succ B f q cid hget, ← hpu f]; rfl
+        have hpo1 : ∀ f, popped f = blockPops B f q1 := fun f => by
+          rw [blockPops_set_succ B f q cid hget, ← hpo f]; rfl
+        exact waveInv_step_nonFifo hget (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
+          (fun q' hqq' => (hev b hw.1).imp id fun ⟨c, k, hk, hlt⟩ =>
+            ⟨c, k, hk, Nat.lt_of_lt_of_le hlt ((vec4Le_iff q q').mp hqq' c)⟩)
+          (checkWaveAux_inv rest q1 pushed popped ev1 hw.2 hpu1 hpo1 hevMono)
+      | halt =>
+        simp only [Bool.and_eq_true] at hw
+        have hpu1 : ∀ f, pushed f = blockPushes B f q1 := fun f => by
+          rw [blockPushes_set_succ B f q cid hget, ← hpu f]; rfl
+        have hpo1 : ∀ f, popped f = blockPops B f q1 := fun f => by
+          rw [blockPops_set_succ B f q cid hget, ← hpo f]; rfl
+        exact waveInv_step_nonFifo hget (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
+          (fun _ _ => trivial) (checkWaveAux_inv rest q1 pushed popped ev1 hw.2 hpu1 hpo1 hevMono)
 
 end
 

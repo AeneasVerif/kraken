@@ -536,6 +536,21 @@ noncomputable def core3FullTrace (inp : P256Ecdh4Input) : List CoreStepSpec :=
 
 /-! ## 3. Secret-Independent Public Observation Trace (`core3_pubObs`) -/
 
+private theorem map_flatten_congr {α β : Type} {f : α → β} {a₁ a₂ : List α} {b₁ b₂ : List (List α)}
+    (ha : a₁.map f = a₂.map f) (hb : b₁.flatten.map f = b₂.flatten.map f) :
+    (a₁ :: b₁).flatten.map f = (a₂ :: b₂).flatten.map f := by
+  simp only [List.flatten_cons, List.map_append, ha, hb]
+
+private theorem map_append_congr {α β : Type} {f : α → β} {a₁ a₂ b₁ b₂ : List α}
+    (ha : a₁.map f = a₂.map f) (hb : b₁.map f = b₂.map f) :
+    (a₁ ++ b₁).map f = (a₂ ++ b₂).map f := by
+  simp only [List.map_append, ha, hb]
+
+private theorem map_cons_congr {α β : Type} {f : α → β} {x₁ x₂ : α} {xs₁ xs₂ : List α}
+    (hx : f x₁ = f x₂) (hxs : xs₁.map f = xs₂.map f) :
+    (x₁ :: xs₁).map f = (x₂ :: xs₂).map f := by
+  simp only [List.map_cons, hx, hxs]
+
 private theorem pubObs_c3_mul2 (outPtr aPtr bPtr retPc : BitVec 32) (a b : Nat) :
     (c3Mul2Trace outPtr aPtr bPtr retPc a b).map CoreStepSpec.pubObs =
     (c3Mul2Trace outPtr aPtr bPtr retPc 0 0).map CoreStepSpec.pubObs := by
@@ -543,30 +558,50 @@ private theorem pubObs_c3_mul2 (outPtr aPtr bPtr retPc : BitVec 32) (a b : Nat) 
   exact pubObs_feMul2_indep 0x0b80 0x06e0#32 0x044c#32 3 2 c3Sp outPtr aPtr bPtr retPc
     (fe8OfNat a) (fe8OfNat b) (fe8OfNat 0) (fe8OfNat 0) (mul2HWords a b) (mul2HWords 0 0)
 
-private theorem pubObs_c3_push8 (pc : Nat) (f : FifoId) (ptr : BitVec 32) (x : Nat) :
-    (push8Trace pc f ptr (w8OfNat x)).map CoreStepSpec.pubObs =
-    (push8Trace pc f ptr (w8OfNat 0)).map CoreStepSpec.pubObs :=
-  pubObs_push8_indep pc f ptr _ _ (w8_len x) (w8_len 0)
+private theorem pubObs_c3_mul2_eq (outPtr aPtr bPtr retPc : BitVec 32) (a₁ b₁ a₂ b₂ : Nat) :
+    (c3Mul2Trace outPtr aPtr bPtr retPc a₁ b₁).map CoreStepSpec.pubObs =
+    (c3Mul2Trace outPtr aPtr bPtr retPc a₂ b₂).map CoreStepSpec.pubObs :=
+  (pubObs_c3_mul2 outPtr aPtr bPtr retPc a₁ b₁).trans
+    (pubObs_c3_mul2 outPtr aPtr bPtr retPc a₂ b₂).symm
 
-private theorem pubObs_c3_pop8 (pc : Nat) (f : FifoId) (ptr : BitVec 32) (x : Nat) :
+private theorem pubObs_c3_push8 (pc : Nat) (f : FifoId) (ptr : BitVec 32) (x y : Nat) :
+    (push8Trace pc f ptr (w8OfNat x)).map CoreStepSpec.pubObs =
+    (push8Trace pc f ptr (w8OfNat y)).map CoreStepSpec.pubObs :=
+  pubObs_push8_indep pc f ptr _ _ (w8_len x) (w8_len y)
+
+private theorem pubObs_c3_pop8 (pc : Nat) (f : FifoId) (ptr : BitVec 32) (x y : Nat) :
     (pop8Trace pc f ptr (w8OfNat x)).map CoreStepSpec.pubObs =
-    (pop8Trace pc f ptr (w8OfNat 0)).map CoreStepSpec.pubObs :=
-  pubObs_pop8_indep pc f ptr _ _ (w8_len x) (w8_len 0)
+    (pop8Trace pc f ptr (w8OfNat y)).map CoreStepSpec.pubObs :=
+  pubObs_pop8_indep pc f ptr _ _ (w8_len x) (w8_len y)
+
+private theorem pubObs_elem_eq {pc : BitVec 32} {m : Option (Bool × BitVec 32 × Nat)}
+    {o₁ o₂ : BioIoOp} (h : o₁.commKind = o₂.commKind) :
+    CoreStepSpec.pubObs (pc, m, o₁) = CoreStepSpec.pubObs (pc, m, o₂) := by
+  simp only [CoreStepSpec.pubObs, h]
+
+local syntax "c3_pub_step" : tactic
+local macro_rules
+  | `(tactic| c3_pub_step) =>
+    `(tactic| with_reducible first
+      | rfl
+      | exact pubObs_c3_push8 ..
+      | exact pubObs_c3_pop8 ..
+      | exact pubObs_c3_mul2_eq ..
+      | (apply map_flatten_congr; c3_pub_step; c3_pub_step)
+      | (apply map_append_congr; c3_pub_step; c3_pub_step)
+      | (apply map_cons_congr; (first | rfl | exact pubObs_elem_eq rfl); c3_pub_step))
 
 private theorem pubObs_c3RunSg (b : Fin 3) (sg₁ sg₂ : Ecdh4SgRun) :
     (c3RunSgTrace b sg₁).map CoreStepSpec.pubObs =
       (c3RunSgTrace b sg₂).map CoreStepSpec.pubObs := by
   unfold c3RunSgTrace
-  simp only [List.flatten_cons, List.flatten_nil, List.map_append,
-    pubObs_c3_push8, pubObs_c3_pop8]
+  c3_pub_step
 
 private theorem pubObs_c3DblIter (b : Fin 3) (s₁ s₂ : Ecdh4DblStep) (isLast : Bool) :
     (c3DblIterTrace b s₁ isLast).map CoreStepSpec.pubObs =
     (c3DblIterTrace b s₂ isLast).map CoreStepSpec.pubObs := by
   unfold c3DblIterTrace
-  cases isLast <;>
-    simp only [Bool.false_eq_true, ↓reduceIte, List.flatten_cons, List.flatten_nil,
-      List.map_append, pubObs_c3_push8, pubObs_c3_pop8, pubObs_c3_mul2]
+  cases isLast <;> (simp only [Bool.false_eq_true, ↓reduceIte]; c3_pub_step)
 
 private theorem pubObs_c3DblLoop : ∀ (b : Fin 3) (xs ys : List Ecdh4DblStep),
     xs.length = ys.length →
@@ -587,31 +622,28 @@ private theorem pubObs_c3DblN (b : Fin 3) (acc₁ acc₂ : Ecdh4Acc) (a₁ a₂ 
     (c3DblNTrace b acc₁ a₁ xs).map CoreStepSpec.pubObs =
     (c3DblNTrace b acc₂ a₂ ys).map CoreStepSpec.pubObs := by
   unfold c3DblNTrace
-  simp only [List.flatten_cons, List.flatten_nil, List.map_append,
-    pubObs_c3_push8, pubObs_c3_pop8, pubObs_c3_mul2, pubObs_c3DblLoop (nextBank3 b) xs ys hlen]
+  repeat
+    with_reducible apply map_flatten_congr
+    first | c3_pub_step | exact pubObs_c3DblLoop (nextBank3 b) xs ys hlen
+  with_reducible rfl
 
 private theorem pubObs_c3Madd (b : Fin 3) (m₁ m₂ : Ecdh4Madd) :
     (c3MaddTrace b m₁).map CoreStepSpec.pubObs = (c3MaddTrace b m₂).map CoreStepSpec.pubObs := by
   unfold c3MaddTrace
-  simp only [List.flatten_cons, List.flatten_nil, List.map_append, List.map_cons, List.map_nil,
-    CoreStepSpec.pubObs, BioIoOp.commKind, pubObs_c3_push8, pubObs_c3_pop8, pubObs_c3_mul2]
+  c3_pub_step
 
-private theorem pubObs_c3ZadduIter (b : Fin 3) (i : Nat) (z : Ecdh4ZadduStep) :
-    (c3ZadduIterTrace b i z).map CoreStepSpec.pubObs =
-    (c3ZadduIterTrace b i (mkZadduStep 0 0 0 0 0)).map CoreStepSpec.pubObs := by
+private theorem pubObs_c3ZadduIter (b : Fin 3) (i : Nat) (z₁ z₂ : Ecdh4ZadduStep) :
+    (c3ZadduIterTrace b i z₁).map CoreStepSpec.pubObs =
+    (c3ZadduIterTrace b i z₂).map CoreStepSpec.pubObs := by
   unfold c3ZadduIterTrace
-  simp only [List.flatten_cons, List.flatten_nil, List.map_append,
-    pubObs_c3_push8, pubObs_c3_pop8, pubObs_c3_mul2]
+  c3_pub_step
 
-private theorem pubObs_c3BwdIter (b : Fin 3) (i : Nat) (bs : Ecdh4BwdStep) (h2v : Nat)
+private theorem pubObs_c3BwdIter (b : Fin 3) (i : Nat) (bs₁ bs₂ : Ecdh4BwdStep) (h₁ h₂ : Nat)
     (isLast : Bool) :
-    (c3BwdIterTrace b i bs h2v isLast).map CoreStepSpec.pubObs =
-    (c3BwdIterTrace b i (ecdh4BwdStepAt (mkEcdh4Model 0 0 0).fwd6 0 0) 0 isLast).map
-      CoreStepSpec.pubObs := by
+    (c3BwdIterTrace b i bs₁ h₁ isLast).map CoreStepSpec.pubObs =
+    (c3BwdIterTrace b i bs₂ h₂ isLast).map CoreStepSpec.pubObs := by
   unfold c3BwdIterTrace
-  cases isLast <;>
-    simp only [Bool.false_eq_true, ↓reduceIte, List.flatten_cons, List.flatten_nil,
-      List.map_append, pubObs_c3_push8, pubObs_c3_mul2]
+  cases isLast <;> (simp only [Bool.false_eq_true, ↓reduceIte]; c3_pub_step)
 
 private theorem pubObs_c3Win (b : Fin 3) (a₁ a₂ : Ecdh4Acc) (d₁ d₂ : Ecdh4Dbl4)
     (m₁ m₂ : Ecdh4Madd) (isLast : Bool) :
@@ -619,32 +651,43 @@ private theorem pubObs_c3Win (b : Fin 3) (a₁ a₂ : Ecdh4Acc) (d₁ d₂ : Ecd
     (c3WinTrace b a₂ d₂ m₂ isLast).map CoreStepSpec.pubObs := by
   unfold c3WinTrace
   cases isLast <;>
-    simp only [Bool.false_eq_true, ↓reduceIte, List.flatten_cons, List.flatten_nil,
-      List.map_append] <;>
-    rw [pubObs_c3DblN b a₁ a₂ d₁.a0 d₂.a0 [d₁.s0, d₁.s1, d₁.s2, d₁.s3]
-        [d₂.s0, d₂.s1, d₂.s2, d₂.s3] rfl,
-      pubObs_c3Madd (next2Bank3 b) m₁ m₂]
+    (simp only [Bool.false_eq_true, ↓reduceIte]
+     repeat
+       with_reducible apply map_flatten_congr
+       first
+         | with_reducible rfl
+         | exact pubObs_c3DblN b a₁ a₂ d₁.a0 d₂.a0 [d₁.s0, d₁.s1, d₁.s2, d₁.s3]
+             [d₂.s0, d₂.s1, d₂.s2, d₂.s3] rfl
+         | exact pubObs_c3Madd (next2Bank3 b) m₁ m₂
+     with_reducible rfl)
 
-private theorem pubObs_c3WinLoop (k : Nat) (tx ty : Nat → Nat) :
+private theorem pubObs_c3WinLoop (k₁ k₂ : Nat) (tx₁ ty₁ tx₂ ty₂ : Nat → Nat) :
     ∀ (rem : Nat) (b : Fin 3),
-      (c3WinLoopTrace k tx ty rem b).map CoreStepSpec.pubObs =
-      (c3WinLoopTrace 0 (fun _ => 0) (fun _ => 0) rem b).map CoreStepSpec.pubObs
+      (c3WinLoopTrace k₁ tx₁ ty₁ rem b).map CoreStepSpec.pubObs =
+      (c3WinLoopTrace k₂ tx₂ ty₂ rem b).map CoreStepSpec.pubObs
   | 0, _ => rfl
   | rem + 1, b => by
     dsimp only [c3WinLoopTrace]
     simp only [List.map_append]
-    rw [pubObs_c3Win b _ _ _ _ _ _ (rem == 0), pubObs_c3WinLoop k tx ty rem (nextBank3 b)]
+    rw [pubObs_c3Win b _ _ _ _ _ _ (rem == 0),
+      pubObs_c3WinLoop k₁ k₂ tx₁ ty₁ tx₂ ty₂ rem (nextBank3 b)]
 
 private theorem core3_pubObs_of (k₁ py₁ k₂ py₂ : Nat) (M₁ M₂ : Ecdh4Model) :
     (core3FullTraceOf k₁ py₁ M₁).map CoreStepSpec.pubObs =
     (core3FullTraceOf k₂ py₂ M₂).map CoreStepSpec.pubObs := by
   unfold core3FullTraceOf
-  simp only [List.flatten_cons, List.flatten_nil, List.map_append, List.map_cons, List.map_nil,
-    CoreStepSpec.pubObs, BioIoOp.commKind, pubObs_c3_mul2, pubObs_c3_push8, pubObs_c3_pop8,
-    pubObs_c3ZadduIter, pubObs_c3BwdIter, pubObs_c3WinLoop]
-  rw [pubObs_c3RunSg 2 M₁.sg1 M₂.sg1, pubObs_c3RunSg 0 M₁.sg2 M₂.sg2,
-    pubObs_c3DblN 1 M₁.win0Dbl4.accOut M₂.win0Dbl4.accOut M₁.dbl1A0 M₂.dbl1A0
-      [M₁.dbl1Step] [M₂.dbl1Step] rfl]
+  dsimp only
+  repeat
+    with_reducible apply map_flatten_congr
+    first
+      | c3_pub_step
+      | exact pubObs_c3ZadduIter ..
+      | exact pubObs_c3BwdIter ..
+      | exact pubObs_c3WinLoop ..
+      | exact pubObs_c3RunSg ..
+      | exact pubObs_c3DblN 1 M₁.win0Dbl4.accOut M₂.win0Dbl4.accOut M₁.dbl1A0 M₂.dbl1A0
+          [M₁.dbl1Step] [M₂.dbl1Step] rfl
+  with_reducible rfl
 
 /-- Universal secret-independence of Core 3's full `(pc, memAccess, commKind)` trace! -/
 theorem core3_pubObs (inp₁ inp₂ : P256Ecdh4Input) :

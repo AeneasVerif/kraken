@@ -291,6 +291,9 @@ private theorem mask_subset_of_and_not_eq_zero {a b : BitVec 24}
   · rw [hb] at h0; cases h0
   · rfl
 
+private theorem mem_fin4 (c : CoreId) : c ∈ ([0, 1, 2, 3] : List CoreId) := by
+  rcases fin4_cases c with rfl | rfl | rfl | rfl <;> decide
+
 private theorem chainValid_cons_of_mid {e₁ e₂ : ChainEntry} {rest : List ChainEntry}
     {bNext : Fin 3} {endF : FifoId → Nat}
     (hmid : checkMidBlock e₁.1 bNext endF = true)
@@ -307,21 +310,16 @@ private theorem chainValid_cons_of_mid {e₁ e₂ : ChainEntry} {rest : List Cha
   rcases hmid with ⟨⟨⟨⟨⟨hchk, hbar⟩, hendF⟩, he1⟩, he0⟩, hno⟩
   refine ⟨hchk, ?_, ?_, ⟨evA bNext, hbar, ?_, htok, ?_, ?_, ?_⟩, hrest⟩
   · intro c k f t hk
-    have hc : c ∈ ([0, 1, 2, 3] : List CoreId) := by
-      rcases fin4_cases c with rfl | rfl | rfl | rfl <;> simp
-    have hmem : BlockOp.push f t true ∈ e₁.1.ops c := List.mem_of_getElem? hk
-    have hall := List.all_eq_true.mp (List.all_eq_true.mp hno c hc) _ hmem
+    have hall :=
+      List.all_eq_true.mp (List.all_eq_true.mp hno c (mem_fin4 c)) _ (List.mem_of_getElem? hk)
     cases hall
   · intro c k hk
-    have hc : c ∈ ([0, 1, 2, 3] : List CoreId) := by
-      rcases fin4_cases c with rfl | rfl | rfl | rfl <;> simp
-    have hmem : BlockOp.halt ∈ e₁.1.ops c := List.mem_of_getElem? hk
-    have hall := List.all_eq_true.mp (List.all_eq_true.mp hno c hc) _ hmem
+    have hall :=
+      List.all_eq_true.mp (List.all_eq_true.mp hno c (mem_fin4 c)) _ (List.mem_of_getElem? hk)
     cases hall
   · intro fid
-    have hf : fid ∈ ([0, 1, 2, 3] : List FifoId) := by
-      rcases fin4_cases fid with rfl | rfl | rfl | rfl <;> simp
-    have heq : e₁.1.endTok fid = endF fid := decide_eq_true_eq.mp (List.all_eq_true.mp hendF fid hf)
+    have heq : e₁.1.endTok fid = endF fid :=
+      decide_eq_true_eq.mp (List.all_eq_true.mp hendF fid (mem_fin4 fid))
     rw [hit fid, heq]
   · intro bit hbit
     rw [hev1] at hbit
@@ -333,9 +331,9 @@ private theorem chainValid_cons_of_mid {e₁ e₂ : ChainEntry} {rest : List Cha
     right
     have hc : c ∈ ([0, 1, 2] : List CoreId) := by
       rcases fin4_cases c with rfl | rfl | rfl | rfl
-      · simp
-      · simp
-      · simp
+      · decide
+      · decide
+      · decide
       · exact absurd rfl hcne3
     have h0 : (e₂.1.ops c)[0]? = some (.evWait (evA bNext)) := by
       have hall := List.all_eq_true.mp hstart c hc
@@ -355,13 +353,12 @@ private theorem chainValid_final_entry {e : ChainEntry} (h : checkFinalBlock e.1
   unfold checkFinalBlock at h
   simp only [Bool.and_eq_true] at h
   refine ⟨h.1.1.1.1.1.1.1.1, fun c k f t hk c' k' hk' => ?_⟩
-  have hc : c ∈ ([0, 1, 2, 3] : List CoreId) := by
-    rcases fin4_cases c with rfl | rfl | rfl | rfl <;> simp
-  have hc' : c' ∈ ([0, 1, 2, 3] : List CoreId) := by
-    rcases fin4_cases c' with rfl | rfl | rfl | rfl <;> simp
-  have h1 := List.all_eq_true.mp (List.all_eq_true.mp h.2 c hc) _ (List.mem_of_getElem? hk)
-  have h2 := List.all_eq_true.mp (List.all_eq_true.mp h1 c' hc') _ (List.mem_of_getElem? hk')
-  simp at h2
+  have h1 :=
+    List.all_eq_true.mp (List.all_eq_true.mp h.2 c (mem_fin4 c)) _ (List.mem_of_getElem? hk)
+  have h2 :=
+    List.all_eq_true.mp (List.all_eq_true.mp h1 c' (mem_fin4 c')) _ (List.mem_of_getElem? hk')
+  simp only [beq_self_eq_true, Bool.and_self] at h2
+  cases h2
 
 private theorem tok_handoff_zero {e₁ e₂ : ChainEntry} (h0 : ∀ f, e₂.1.initTok f = 0) :
     ∀ fid i, i < e₂.1.initTok fid →
@@ -882,6 +879,15 @@ private theorem ecdh4Chain_getLast_eq (inp : P256Ecdh4Input) :
       (blkSafeGcd2Stage10, mkTokVal (catF (pushSafeGcd M.sg2) (pushStage10 M))) :=
   ecdh4ChainOf_getLast_eq inp _
 
+private theorem list_eq_range_getD_append {xs ys : List (BitVec 32)} (hlen : xs.length = 8) :
+    xs = (List.range 8).map fun i => (xs ++ ys).getD i 0#32 := by
+  apply List.ext_getElem
+  · rw [List.length_map, List.length_range, hlen]
+  · intro i h1 _
+    simp only [List.getElem_map, List.getElem_range]
+    rw [List.getD_eq_getElem?_getD, List.getElem?_append_left h1, List.getElem?_eq_getElem h1,
+      Option.getD_some]
+
 /-- Initial shared-state entry invariant for `ecdh4Chain inp` right after `feedP256Ecdh4Inputs`. -/
 theorem ecdh4Chain_init {inp : P256Ecdh4Input} {bio0 : BioSystem}
     {tr : CoreId → List CoreStepSpec}
@@ -896,41 +902,16 @@ theorem ecdh4Chain_init {inp : P256Ecdh4Input} {bio0 : BioSystem}
   · intro fid
     rw [List.head_eq_getElem, hhd, htok0]
     rcases fin4_cases fid with rfl | rfl | rfl | rfl
-    · rw [hp.2.2.2.2.2.1]
-      apply List.ext_getElem
-      · simp [initTokStart, hV.1]
-      · intro i h1 _
-        have hi8 : i < 8 := by rw [hV.1] at h1; exact h1
-        simp only [List.getElem_map, List.getElem_range]
-        change inp.1[i]'h1 = (inp.1 ++ _).getD i 0#32
-        rw [List.getD_eq_getElem?_getD, List.getElem?_append_left h1,
-          List.getElem?_eq_getElem h1, Option.getD_some]
-    · rw [hp.2.2.2.2.2.2.1]
-      apply List.ext_getElem
-      · simp [initTokStart, hV.2.1]
-      · intro i h1 _
-        have hi8 : i < 8 := by rw [hV.2.1] at h1; exact h1
-        simp only [List.getElem_map, List.getElem_range]
-        change inp.2.1[i]'h1 = (inp.2.1 ++ _).getD i 0#32
-        rw [List.getD_eq_getElem?_getD, List.getElem?_append_left h1,
-          List.getElem?_eq_getElem h1, Option.getD_some]
-    · rw [hp.2.2.2.2.2.2.2.1]
-      apply List.ext_getElem
-      · simp [initTokStart, hV.2.2.1]
-      · intro i h1 _
-        have hi8 : i < 8 := by rw [hV.2.2.1] at h1; exact h1
-        simp only [List.getElem_map, List.getElem_range]
-        change inp.2.2[i]'h1 = (inp.2.2 ++ _).getD i 0#32
-        rw [List.getD_eq_getElem?_getD, List.getElem?_append_left h1,
-          List.getElem?_eq_getElem h1, Option.getD_some]
-    · rw [hp.2.2.2.2.2.2.2.2]
-      rfl
+    · rw [hp.2.2.2.2.2.1]; exact list_eq_range_getD_append hV.1
+    · rw [hp.2.2.2.2.2.2.1]; exact list_eq_range_getD_append hV.2.1
+    · rw [hp.2.2.2.2.2.2.2.1]; exact list_eq_range_getD_append hV.2.2.1
+    · rw [hp.2.2.2.2.2.2.2.2]; rfl
   · intro b hb
     rw [List.head_eq_getElem, hhd, hev10] at hb
-    simp at hb
+    simp only [BitVec.getLsbD_zero, Bool.false_eq_true] at hb
   · intro b _
     rw [hp.2.2.2.1]
-    simp
+    simp only [BitVec.getLsbD_zero]
 
 private theorem chain_done_out_gen {inp : P256Ecdh4Input} {tr : CoreId → List CoreStepSpec}
     {p : Vec4 Nat} {sh : BioSharedState}

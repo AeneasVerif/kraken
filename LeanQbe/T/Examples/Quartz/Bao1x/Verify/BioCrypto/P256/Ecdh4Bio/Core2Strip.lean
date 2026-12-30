@@ -76,10 +76,6 @@ private theorem c2_strip_sg1Bwd0 (M : Ecdh4Model)
       stripPureOps a1 ++ (stripPureOps a2 ++ (stripPureOps a3 ++
       (stripPureOps a4 ++ (stripPureOps a5 ++ stripPureOps a6)))) := by
     intros; simp only [catT, stripPureOps_append]
-  have hcatBwd : ∀ (a1 a2 a3 a4 a5 a6 : List CoreStepSpec),
-      stripPureOps (catT [a1, a2, a3, a4, a5, a6]) =
-      stripPureOps a1 ++ (stripPureOps a2 ++ (stripPureOps a3 ++
-      (stripPureOps a4 ++ (stripPureOps a5 ++ stripPureOps a6)))) := hcat6
   have hmap4 : ∀ (a b c d : List BlockOp) (fn : BlockOp → BioIoOp),
       (a ++ b ++ c ++ d).map fn = a.map fn ++ b.map fn ++ c.map fn ++ d.map fn := by
     intros; simp only [List.map_append]
@@ -149,35 +145,14 @@ private theorem map_tokMul2Helper_shift {m2h h2m : FifoId} {tm1 th1 tm2 th2 : Na
     (hh : ∀ i < 12, tv1 h2m (th1 + i) = tv2 h2m (th2 + i)) :
     (tokMul2Helper m2h h2m tm1 th1).map (·.toBioIoOp tv1) =
     (tokMul2Helper m2h h2m tm2 th2).map (·.toBioIoOp tv2) := by
-  unfold tokMul2Helper
-  simp only [List.map_cons, List.map_nil, BlockOp.toBioIoOp]
-  have m0 := hm 0 (by decide)
-  have m1 := hm 1 (by decide)
-  have m2 := hm 2 (by decide)
-  have m3 := hm 3 (by decide)
-  have m4 := hm 4 (by decide)
-  have m5 := hm 5 (by decide)
-  have m6 := hm 6 (by decide)
-  have m7 := hm 7 (by decide)
-  have m8 := hm 8 (by decide)
-  have m9 := hm 9 (by decide)
-  have m10 := hm 10 (by decide)
-  have m11 := hm 11 (by decide)
-  have h0 := hh 0 (by decide)
-  have h1 := hh 1 (by decide)
-  have h2 := hh 2 (by decide)
-  have h3 := hh 3 (by decide)
-  have h4 := hh 4 (by decide)
-  have h5 := hh 5 (by decide)
-  have h6 := hh 6 (by decide)
-  have h7 := hh 7 (by decide)
-  have h8 := hh 8 (by decide)
-  have h9 := hh 9 (by decide)
-  have h10 := hh 10 (by decide)
-  have h11 := hh 11 (by decide)
-  simp only [Nat.add_zero] at m0 h0
-  rw [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11,
-    h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11]
+  have hm0 : tv1 m2h tm1 = tv2 m2h tm2 := by simpa using hm 0 (by decide)
+  have hh0 : tv1 h2m th1 = tv2 h2m th2 := by simpa using hh 0 (by decide)
+  simp only [tokMul2Helper, List.map_cons, List.map_nil, BlockOp.toBioIoOp, hm0, hh0]
+  rw [hm 1 (by decide), hm 2 (by decide), hm 3 (by decide), hm 4 (by decide), hm 5 (by decide),
+    hm 6 (by decide), hm 7 (by decide), hm 8 (by decide), hm 9 (by decide), hm 10 (by decide),
+    hm 11 (by decide), hh 1 (by decide), hh 2 (by decide), hh 3 (by decide), hh 4 (by decide),
+    hh 5 (by decide), hh 6 (by decide), hh 7 (by decide), hh 8 (by decide), hh 9 (by decide),
+    hh 10 (by decide), hh 11 (by decide)]
 
 private theorem c2_pre_shift (ops1 ops2 : List BlockOp)
     (h1 : ops1 = [.evWait (evA 1), .evWait (evA 2)] ++ tokMul2Helper 3 2 0 9)

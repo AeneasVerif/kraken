@@ -124,7 +124,25 @@ private theorem kahn4Rem_le_max (spec : Kahn4ObsSpec Inp imemPred validInp feedI
     (p : Vec4 Nat) :
     kahn4Rem spec p ≤ kahn4MaxRem spec := by
   unfold kahn4Rem kahn4MaxRem
-  split <;> omega
+  split
+  · exact Nat.zero_le _
+  · exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+      (Nat.sub_le _ _) (Nat.sub_le _ _)) (Nat.sub_le _ _)) (Nat.sub_le _ _)
+
+private theorem kahn4Rem_pos_of_lt
+    (spec : Kahn4ObsSpec Inp imemPred validInp feedInputs expectedOut)
+    {p : Vec4 Nat} (h0 : p.get 0 < (spec.pubObs 0).length) : 0 < kahn4Rem spec p := by
+  unfold kahn4Rem
+  rw [ite_eq_right_iff.mpr fun h => absurd h (Nat.ne_of_lt h0)]
+  exact Nat.lt_of_lt_of_le (Nat.sub_pos_of_lt h0)
+    (Nat.le_trans (Nat.le_add_right _ _)
+      (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
+
+private theorem kahn4Rem_eq_zero_of_eq
+    (spec : Kahn4ObsSpec Inp imemPred validInp feedInputs expectedOut)
+    {p : Vec4 Nat} (h0 : p.get 0 = (spec.pubObs 0).length) : kahn4Rem spec p = 0 := by
+  unfold kahn4Rem
+  rw [ite_eq_left_iff.mpr fun h => absurd h0 h]
 
 private theorem kahn4MinRank_spec
     (spec : Kahn4ObsSpec Inp imemPred validInp feedInputs expectedOut)
@@ -149,70 +167,43 @@ private theorem kahn4_rem_mono {spec : Kahn4ObsSpec Inp imemPred validInp feedIn
   have hb' : ∀ d, p'.get d ≤ (spec.pubObs d).length := fun d => hL d ▸ hb d
   unfold kahn4Rem
   by_cases h0 : p.get 0 = (spec.pubObs 0).length
-  · have h0' : p'.get 0 = (spec.pubObs 0).length := by
-      have := hle 0
-      have := hb' 0
-      omega
-    simp [h0, h0']
-  · simp only [h0, ↓reduceIte]
+  · have h0' : p'.get 0 = (spec.pubObs 0).length :=
+      Nat.le_antisymm (hb' 0) (h0 ▸ hle 0)
+    rw [ite_eq_left_iff.mpr fun h => absurd h0 h, ite_eq_left_iff.mpr fun h => absurd h0' h]
+    exact Nat.le_refl 0
+  · rw [ite_eq_right_iff.mpr fun h => absurd h h0]
     split
     · exact Nat.zero_le _
-    · have := hle 0
-      have := hle 1
-      have := hle 2
-      have := hle 3
-      have := hb' 0
-      have := hb' 1
-      have := hb' 2
-      have := hb' 3
-      omega
+    · exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
+        (Nat.sub_le_sub_left (hle 0) _) (Nat.sub_le_sub_left (hle 1) _))
+        (Nat.sub_le_sub_left (hle 2) _)) (Nat.sub_le_sub_left (hle 3) _)
+
+private theorem sub_succ_lt {n a : Nat} (h : a < n) : n - (a + 1) < n - a := by
+  rw [Nat.sub_succ]
+  exact Nat.pred_lt (Nat.ne_of_gt (Nat.sub_pos_of_lt h))
 
 private theorem kahn4_rem_inc_lt {spec : Kahn4ObsSpec Inp imemPred validInp feedInputs expectedOut}
     {inp : Inp} {p : Vec4 Nat} {cid : CoreId} (hV : validInp inp)
-    (hb : ∀ d : CoreId, p.get d ≤ (spec.tr inp d).length)
     (h0 : p.get 0 < (spec.tr inp 0).length)
     (hk : p.get cid < (spec.tr inp cid).length) :
     kahn4Rem spec (p.set cid (p.get cid + 1)) < kahn4Rem spec p := by
   have hL : ∀ d, (spec.tr inp d).length = (spec.pubObs d).length := tr_length_eq spec hV
-  have hb' : ∀ d, p.get d ≤ (spec.pubObs d).length := fun d => hL d ▸ hb d
   have h0' : p.get 0 < (spec.pubObs 0).length := hL 0 ▸ h0
   have hk' : p.get cid < (spec.pubObs cid).length := hL cid ▸ hk
   unfold kahn4Rem
-  have hne0 : p.get 0 ≠ (spec.pubObs 0).length := by omega
-  simp only [hne0, ↓reduceIte]
+  rw [ite_eq_right_iff.mpr fun h => absurd h (Nat.ne_of_lt h0')]
   split
-  · have := hb' 0
-    omega
+  · exact Nat.lt_of_lt_of_le (Nat.sub_pos_of_lt h0')
+      (Nat.le_trans (Nat.le_add_right _ _)
+        (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
   · rcases p with ⟨p0, p1, p2, p3⟩
-    have h0b : p0 ≤ (spec.pubObs 0).length := hb' 0
-    have h1b : p1 ≤ (spec.pubObs 1).length := hb' 1
-    have h2b : p2 ≤ (spec.pubObs 2).length := hb' 2
-    have h3b : p3 ≤ (spec.pubObs 3).length := hb' 3
     rcases fin4_cases cid with rfl | rfl | rfl | rfl
-    · change ((spec.pubObs 0).length - (p0 + 1)) + ((spec.pubObs 1).length - p1) +
-        ((spec.pubObs 2).length - p2) + ((spec.pubObs 3).length - p3) <
-        ((spec.pubObs 0).length - p0) + ((spec.pubObs 1).length - p1) +
-        ((spec.pubObs 2).length - p2) + ((spec.pubObs 3).length - p3)
-      have hlt : p0 < (spec.pubObs 0).length := hk'
-      omega
-    · change ((spec.pubObs 0).length - p0) + ((spec.pubObs 1).length - (p1 + 1)) +
-        ((spec.pubObs 2).length - p2) + ((spec.pubObs 3).length - p3) <
-        ((spec.pubObs 0).length - p0) + ((spec.pubObs 1).length - p1) +
-        ((spec.pubObs 2).length - p2) + ((spec.pubObs 3).length - p3)
-      have hlt : p1 < (spec.pubObs 1).length := hk'
-      omega
-    · change ((spec.pubObs 0).length - p0) + ((spec.pubObs 1).length - p1) +
-        ((spec.pubObs 2).length - (p2 + 1)) + ((spec.pubObs 3).length - p3) <
-        ((spec.pubObs 0).length - p0) + ((spec.pubObs 1).length - p1) +
-        ((spec.pubObs 2).length - p2) + ((spec.pubObs 3).length - p3)
-      have hlt : p2 < (spec.pubObs 2).length := hk'
-      omega
-    · change ((spec.pubObs 0).length - p0) + ((spec.pubObs 1).length - p1) +
-        ((spec.pubObs 2).length - p2) + ((spec.pubObs 3).length - (p3 + 1)) <
-        ((spec.pubObs 0).length - p0) + ((spec.pubObs 1).length - p1) +
-        ((spec.pubObs 2).length - p2) + ((spec.pubObs 3).length - p3)
-      have hlt : p3 < (spec.pubObs 3).length := hk'
-      omega
+    · exact Nat.add_lt_add_right (Nat.add_lt_add_right (Nat.add_lt_add_right
+        (sub_succ_lt hk') _) _) _
+    · exact Nat.add_lt_add_right (Nat.add_lt_add_right (Nat.add_lt_add_left
+        (sub_succ_lt hk') _) _) _
+    · exact Nat.add_lt_add_right (Nat.add_lt_add_left (sub_succ_lt hk') _) _
+    · exact Nat.add_lt_add_left (sub_succ_lt hk') _
 
 private theorem kahn4MinRank_eq_of_at_iff
     (spec : Kahn4ObsSpec Inp imemPred validInp feedInputs expectedOut)
@@ -226,6 +217,32 @@ private theorem kahn4MinRank_eq_of_at_iff
   have hle1 := hm2 p1 ((hIff p1).mp hp1)
   have hle2 := hm1 p2 ((hIff p2).mpr hp2)
   omega
+
+private theorem kahn4_persist_of_viewEq
+    (spec : Kahn4ObsSpec Inp imemPred validInp feedInputs expectedOut)
+    {inp : Inp} {s s' : BioSystem} {cid : CoreId} {clk : BitVec 30}
+    (hs : Kahn4Inv spec inp s) (hInvNext : Kahn4Inv spec inp (stepSystem s (.coreStep cid clk)).1)
+    (hv : BioCryptoViewEq s s')
+    (hen : kahn4MinRank spec inp (stepSystem s (.coreStep cid clk)).1 < kahn4MinRank spec inp s)
+    (heq : kahn4MinRank spec inp s' = kahn4MinRank spec inp s) :
+    kahn4MinRank spec inp (stepSystem s' (.coreStep cid clk)).1 < kahn4MinRank spec inp s' := by
+  obtain ⟨⟨p, hp, _⟩, _⟩ := kahn4MinRank_spec spec hs
+  have hscA := stepSystem_coreEnabled_get_true s cid clk hp.2.1
+  have hscB := stepSystem_coreEnabled_get_true s' cid clk (hv.2.1.symm.trans hp.2.1)
+  dsimp only at hscA hscB
+  have hGpio := stepCore_gpio_irrel cid (s.cores.get cid) s.shared
+    { clkCount := clk, quantum := false } s'.shared.gpio (kahn4At_noGpio spec hp cid)
+  dsimp only at hGpio
+  have hEqRank := kahn4MinRank_eq_of_at_iff spec hInvNext
+    (s₂ := (stepSystem s' (.coreStep cid clk)).1)
+    (fun q => by
+      have hv2 : BioCryptoViewEq (stepSystem s (.coreStep cid clk)).1
+          (stepSystem s' (.coreStep cid clk)).1 := by
+        rw [hscA, hscB, ← hv.1, hv.shared_eq_with_gpio, hGpio]
+        exact ⟨rfl, hv.2.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      exact ⟨kahn4At_of_viewEq spec hv2, kahn4At_of_viewEq spec (BioCryptoViewEq.symm hv2)⟩)
+  rw [heq, ← hEqRank]
+  exact hen
 
 end LivenessHelpers
 
@@ -302,10 +319,8 @@ theorem Kahn4ObsSpec.fair_terminates_of_coreFair
     have hp0 : p.get 0 < (spec.tr inp 0).length := by
       have hL0 := tr_length_eq spec hV 0
       have hle0 := hp.2.2.1 0
-      exact Classical.byContradiction fun hge => by
-        have heq : p.get 0 = (spec.pubObs 0).length := by omega
-        have h0 : kahn4Rem spec p = 0 := by simp [kahn4Rem, heq]
-        omega
+      exact Nat.lt_of_le_of_ne hle0 fun heq =>
+        Nat.ne_of_gt hpos (hpr.symm.trans (kahn4Rem_eq_zero_of_eq spec (hL0 ▸ heq)))
     obtain ⟨cid, hk, hready⟩ := spec.comm_progress inp p s.shared hV hp.2.2.1 hp0 hp.2.2.2.2
     refine ⟨cid, by rcases fin4_cases cid with rfl | rfl | rfl | rfl <;> decide, fun clk => ?_⟩
     have hcs := kahn4_step_coreStep spec hp cid clk
@@ -313,8 +328,7 @@ theorem Kahn4ObsSpec.fair_terminates_of_coreFair
     rw [dite_eq_left hk] at hcs
     have hp' := (hcs.1 hready).1
     have hmin' := (kahn4MinRank_spec spec ⟨_, hp'⟩).2 _ hp'
-    have hlt := kahn4_rem_inc_lt hV hp.2.2.1 hp0 hk
-    omega
+    exact Nat.lt_of_le_of_lt hmin' (hpr ▸ kahn4_rem_inc_lt hV hp0 hk)
   have hPersist : ∀ s ev cid, Kahn4Inv spec inp s → IsCryptoEnvBioEvent ev →
       (∀ clk, kahn4MinRank spec inp (stepSystem s (.coreStep cid clk)).1 <
         kahn4MinRank spec inp s) →
@@ -327,62 +341,19 @@ theorem Kahn4ObsSpec.fair_terminates_of_coreFair
     | dmaReqSet _ => cases hev
     | quantumTick mask clks =>
       obtain ⟨⟨p, hp, _⟩, _⟩ := kahn4MinRank_spec spec hs
-      have hv := stepSystem_quantumTick_viewEq s mask clks (fun c _ => kahn4At_noQuantum spec hp c)
-      have hscA := stepSystem_coreEnabled_get_true s cid clk hp.2.1
-      have hscB := stepSystem_coreEnabled_get_true (stepSystem s (.quantumTick mask clks)).1
-        cid clk (hv.2.1.symm.trans hp.2.1)
-      dsimp only at hscA hscB
-      have hInvNext := hInvPres s (.coreStep cid clk) hs trivial
-      have hGpio := stepCore_gpio_irrel cid (s.cores.get cid) s.shared
-        { clkCount := clk, quantum := false }
-        (stepSystem s (.quantumTick mask clks)).1.shared.gpio
-        (kahn4At_noGpio spec hp cid)
-      dsimp only at hGpio
-      have hEqRank := kahn4MinRank_eq_of_at_iff spec hInvNext
-        (s₂ := (stepSystem (stepSystem s (.quantumTick mask clks)).1 (.coreStep cid clk)).1)
-        (fun q => by
-          have hv2 : BioCryptoViewEq (stepSystem s (.coreStep cid clk)).1
-              (stepSystem (stepSystem s (.quantumTick mask clks)).1 (.coreStep cid clk)).1 := by
-            rw [hscA, hscB, ← hv.1, hv.shared_eq_with_gpio, hGpio]
-            exact ⟨rfl, hv.2.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-          exact ⟨kahn4At_of_viewEq spec hv2, kahn4At_of_viewEq spec (BioCryptoViewEq.symm hv2)⟩)
-      rw [heq, ← hEqRank]
-      exact hen clk
+      exact kahn4_persist_of_viewEq spec hs (hInvPres s (.coreStep cid clk) hs trivial)
+        (stepSystem_quantumTick_viewEq s mask clks (fun c _ => kahn4At_noQuantum spec hp c))
+        (hen clk) heq
     | pinChange rawPins =>
-      obtain ⟨⟨p, hp, _⟩, _⟩ := kahn4MinRank_spec spec hs
-      have hv := stepSystem_pinChange_viewEq s rawPins
-      have hscA := stepSystem_coreEnabled_get_true s cid clk hp.2.1
-      have hscB := stepSystem_coreEnabled_get_true (stepSystem s (.pinChange rawPins)).1
-        cid clk (hv.2.1.symm.trans hp.2.1)
-      dsimp only at hscA hscB
-      have hInvNext := hInvPres s (.coreStep cid clk) hs trivial
-      have hGpio := stepCore_gpio_irrel cid (s.cores.get cid) s.shared
-        { clkCount := clk, quantum := false }
-        (stepSystem s (.pinChange rawPins)).1.shared.gpio
-        (kahn4At_noGpio spec hp cid)
-      dsimp only at hGpio
-      have hEqRank := kahn4MinRank_eq_of_at_iff spec hInvNext
-        (s₂ := (stepSystem (stepSystem s (.pinChange rawPins)).1 (.coreStep cid clk)).1)
-        (fun q => by
-          have hv2 : BioCryptoViewEq (stepSystem s (.coreStep cid clk)).1
-              (stepSystem (stepSystem s (.pinChange rawPins)).1 (.coreStep cid clk)).1 := by
-            rw [hscA, hscB, ← hv.1, hv.shared_eq_with_gpio, hGpio]
-            exact ⟨rfl, hv.2.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-          exact ⟨kahn4At_of_viewEq spec hv2, kahn4At_of_viewEq spec (BioCryptoViewEq.symm hv2)⟩)
-      rw [heq, ← hEqRank]
-      exact hen clk
+      exact kahn4_persist_of_viewEq spec hs (hInvPres s (.coreStep cid clk) hs trivial)
+        (stepSystem_pinChange_viewEq s rawPins) (hen clk) heq
     | coreStep c' clk' =>
       obtain ⟨⟨p, hp, hpr⟩, _⟩ := kahn4MinRank_spec spec hs
+      have hpos : 0 < kahn4MinRank spec inp s := Nat.lt_of_le_of_lt (Nat.zero_le _) (hen clk)
       have hp0 : p.get 0 < (spec.tr inp 0).length := by
         have hL0 := tr_length_eq spec hV 0
-        have hle0 := hp.2.2.1 0
-        have hpos : 0 < kahn4MinRank spec inp s := by
-          have := hen clk
-          omega
-        exact Classical.byContradiction fun hge => by
-          have heq0 : p.get 0 = (spec.pubObs 0).length := by omega
-          have h0 : kahn4Rem spec p = 0 := by simp [kahn4Rem, heq0]
-          omega
+        exact Nat.lt_of_le_of_ne (hp.2.2.1 0) fun heq =>
+          Nat.ne_of_gt hpos (hpr.symm.trans (kahn4Rem_eq_zero_of_eq spec (hL0 ▸ heq)))
       have hcs' := kahn4_step_coreStep spec hp c' clk'
       dsimp only at hcs'
       split at hcs'
@@ -390,8 +361,8 @@ theorem Kahn4ObsSpec.fair_terminates_of_coreFair
         by_cases hr' : bioOpReady ((spec.tr inp c')[p.get c']'hk').2.2 s.shared
         · have hp' := (hcs'.1 hr').1
           have hmin' := (kahn4MinRank_spec spec ⟨_, hp'⟩).2 _ hp'
-          have hlt := kahn4_rem_inc_lt hV hp.2.2.1 hp0 hk'
-          omega
+          have hlt := Nat.lt_of_le_of_lt hmin' (hpr ▸ kahn4_rem_inc_lt hV hp0 hk')
+          exact absurd heq (Nat.ne_of_lt hlt)
         · rw [(hcs'.2 hr').1]
           exact hen clk
       · rw [hcs'.1]
@@ -403,12 +374,9 @@ theorem Kahn4ObsSpec.fair_terminates_of_coreFair
       obtain ⟨⟨p, hp, hpr⟩, _⟩ := kahn4MinRank_spec spec hs
       have hp0 : p.get 0 = (spec.tr inp 0).length := by
         have hL0 := tr_length_eq spec hV 0
-        have hle0 := hp.2.2.1 0
-        unfold kahn4Rem at hpr
-        exact Classical.byContradiction fun hne => by
-          have hne' : p.get 0 ≠ (spec.pubObs 0).length := by omega
-          simp only [hne', ↓reduceIte] at hpr
-          omega
+        exact Classical.byContradiction fun hne =>
+          Nat.ne_of_gt (kahn4Rem_pos_of_lt spec (hL0 ▸ Nat.lt_of_le_of_ne (hp.2.2.1 0) hne))
+            (hpr.trans h0)
       have hd := (kahn4At_c0_trapped_iff spec hp).mpr hp0
       have hout := spec.comm_done_out inp p s.shared hV hp.2.2.1 hp0 hp.2.2.2.2
       exact ⟨hd, hout.1, hout.2.1, hout.2.2⟩)

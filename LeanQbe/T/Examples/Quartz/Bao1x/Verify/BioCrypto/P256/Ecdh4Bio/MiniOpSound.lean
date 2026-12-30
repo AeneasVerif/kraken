@@ -194,6 +194,48 @@ theorem stepClean_nop {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
   simp only [show (Reg.x0 == Reg.x0) = true from rfl, ↓reduceIte, Option.map_none,
     int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
 
+private theorem stepCoreCleanOp_wsreg {cid : CoreId} {c : BioCoreState}
+    {sh sh' : BioSharedState} {env : BioCoreEnv} {op : Operation} {rd : Reg} {sz : Nat}
+    {val : BitVec 32} (hrd : isWritableSReg rd = true)
+    (hrb : checkArchReadBlock c sh op = none)
+    (hpop : popMaskedFifos sh (archFifoRdMask op) = sh')
+    (harch : opArchRd op = if rd == .x0 then none else some rd)
+    (hdp : execBioDatapathOp cid sh' (archEvalRegs cid c sh env op) (c.pc &&& ~~~1#32) op sz
+      (some rd) = some (((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32, some val, sh')) :
+    stepCoreCleanOp cid c sh env op sz =
+      ({ setSReg c rd val with pc := ((c.pc &&& ~~~1#32) + BitVec.ofNat 32 sz) &&& ~~~1#32 },
+       sh', .stepped) := by
+  have hcw := wsreg_checkWriteBlock sh' env hrd
+  have hdw := wsreg_applyDeviceWrite c sh' hrd
+  have hrdne := wsreg_beq_x0_false hrd
+  have harch' : opArchRd op = some rd := by rw [harch, hrdne]; rfl
+  unfold stepCoreCleanOp
+  rw [hrb]
+  dsimp only
+  rw [hpop, harch', hdp]
+  dsimp only
+  rw [hcw, hdw]
+
+private theorem execBioDatapathOp_setReg {cid : CoreId} {sh : BioSharedState}
+    {evalRegs : RegFile 32} {pc32 val : BitVec 32} {op : Operation} {sz : Nat} {rd : Reg}
+    (hrd : isWritableSReg rd = true) (hfence : isFenceOp op = false)
+    (heff : ∀ (p : Std.Rco Int64) (s0 : Kraken.RISCV.MachineData 32)
+      (k : Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32)
+      (j : Int64 → Kraken.RISCV.MachineData 32 → Kraken.RISCV.Effects 32),
+      letI : Kraken.Labels := ⟨fun _ => none⟩
+      s0.regs = evalRegs →
+      p.lower = Int64.ofBitVec (pc32.zeroExtend 64) →
+      Operation.interp Config.rv32imc op p s0 k j = s0.setReg rd val k) :
+    execBioDatapathOp cid sh evalRegs pc32 op sz (some rd) =
+      some ((pc32 + BitVec.ofNat 32 sz) &&& ~~~1#32, some val, sh) := by
+  have hrd0 := wsreg_ne_x0 hrd
+  unfold execBioDatapathOp
+  dsimp only
+  rw [heff _ _ _ _ rfl rfl]
+  dsimp only [evalBioEffects, MachineData.setReg]
+  simp only [hfence, Bool.false_eq_true, ↓reduceIte, Option.map_some, RegFile.get_set_same _ hrd0 _,
+    int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
+
 theorem stepClean_bin {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {env : BioCoreEnv} {bop : BinOp4} {rd rs1 rs2 : Reg} {sz : Nat}
     (hrd : isWritableSReg rd = true) (h1 : isSReg rs1 = true) (h2 : isSReg rs2 = true) :
@@ -204,20 +246,11 @@ theorem stepClean_bin {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
   have hs : opSrcRegs (mkBinOp4 bop rd rs1 rs2) = (some rs1, some rs2) := by cases bop <;> rfl
   have ⟨hrb, hpop⟩ := checkArchReadBlock_sreg2 c sh hs h1 h2
   have ⟨hg1, hg2⟩ := archEvalRegs_get_sreg_2 cid c sh env hs h1 h2
-  have hcw := wsreg_checkWriteBlock sh env hrd
-  have hdw := wsreg_applyDeviceWrite c sh hrd
-  have hrd0 := wsreg_ne_x0 hrd
-  have hrdne := wsreg_beq_x0_false hrd
-  unfold stepCoreCleanOp
-  rw [hrb, hpop]
-  cases bop <;> (
-    unfold mkBinOp4 at hg1 hg2 ⊢
-    unfold execBioDatapathOp
-    dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, opArchRd, bioDestReg,
-      Config.hasM, Config.rv32imc, Config.bits, Xlen.bits, evalBinOp4, isFenceOp]
-    simp only [hrdne, Bool.false_eq_true, ↓reduceIte, Option.map_some,
-      RegFile.get_set_same _ hrd0 _, hg1, hg2, hcw, hdw, int64_setWidth32_zeroExtend,
-      bv32_mask_not1_idem])
+  refine stepCoreCleanOp_wsreg hrd hrb hpop (by cases bop <;> rfl)
+    (execBioDatapathOp_setReg hrd (by cases bop <;> rfl) fun p s0 k j hsr _ => ?_)
+  cases bop <;>
+    (dsimp only [mkBinOp4, Operation.interp, Config.hasM, Config.rv32imc, Config.bits, Xlen.bits,
+      evalBinOp4]; rw [hsr, hg1, hg2])
 
 theorem stepClean_imm {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {env : BioCoreEnv} {iop : ImmOp4} {rd rs1 : Reg} {v : Int64} {sz : Nat} {op : Operation}
@@ -237,62 +270,43 @@ theorem stepClean_imm {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     stepCoreCleanOp cid c sh env op sz =
       ({ setSReg c rd (evalImmOp4 c.pc iop (getSReg c rs1) v) with pc := nextPc },
        sh, .stepped) := by
-  have hcw := wsreg_checkWriteBlock sh env hrd
-  have hdw := wsreg_applyDeviceWrite c sh hrd
-  have hrd0 := wsreg_ne_x0 hrd
-  have hrdne := wsreg_beq_x0_false hrd
   cases iop with
   | addi | andi | xori | sltiu =>
     have ⟨hrb, hpop⟩ := checkArchReadBlock_sreg1 c sh (op := op) (by rw [hop]; rfl) h1
     have hg1 := archEvalRegs_get_sreg_1 cid c sh env (op := op) (by rw [hop]; rfl) h1
-    unfold stepCoreCleanOp
-    rw [hrb, hpop]
     subst hop
-    unfold execBioDatapathOp
-    dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, opArchRd, bioDestReg,
-      ConstExpr.interp!, Config.bits, Xlen.bits, evalImmOp4, isFenceOp]
-    simp only [hrdne, Bool.false_eq_true, ↓reduceIte, Option.map_some,
-      RegFile.get_set_same _ hrd0 _, hg1, hcw, hdw, int64_setWidth32_zeroExtend,
-      bv32_mask_not1_idem]
+    exact stepCoreCleanOp_wsreg hrd hrb hpop rfl
+      (execBioDatapathOp_setReg hrd rfl fun p s0 k j hsr _ => by
+        dsimp only [Operation.interp, ConstExpr.interp!, Config.bits, Xlen.bits, evalImmOp4]
+        rw [hsr, hg1]
+        try rfl)
   | slli | srli | srai =>
     rcases hop with ⟨n, hn, rfl, hop'⟩
     have hnat : (Int64.ofNat n).toBitVec.toNat = n := by
       simp [Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
     have ⟨hrb, hpop⟩ := checkArchReadBlock_sreg1 c sh (op := op) (by rw [hop']; rfl) h1
     have hg1 := archEvalRegs_get_sreg_1 cid c sh env (op := op) (by rw [hop']; rfl) h1
-    unfold stepCoreCleanOp
-    rw [hrb, hpop]
     subst hop'
-    unfold execBioDatapathOp
-    dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, opArchRd, bioDestReg,
-      Config.bits, Xlen.bits, evalImmOp4, isFenceOp]
-    rw [show decide (n < 32) = true from decide_eq_true hn]
-    dsimp only [MachineData.setReg, evalBioEffects]
-    simp only [hrdne, Bool.false_eq_true, ↓reduceIte, Option.map_some,
-      RegFile.get_set_same _ hrd0 _, hg1, hnat, hcw, hdw, int64_setWidth32_zeroExtend,
-      bv32_mask_not1_idem]
+    exact stepCoreCleanOp_wsreg hrd hrb hpop rfl
+      (execBioDatapathOp_setReg hrd rfl fun p s0 k j hsr _ => by
+        dsimp only [Operation.interp, Config.bits, Xlen.bits, evalImmOp4]
+        rw [show decide (n < 32) = true from decide_eq_true hn]
+        dsimp only
+        rw [hsr, hg1, hnat])
   | lui =>
     rcases hop with ⟨rfl, rfl⟩
     have ⟨hrb, hpop⟩ := checkArchReadBlock_none c sh (op := .LUI rd (.int64 v)) rfl
-    unfold stepCoreCleanOp
-    rw [hrb, hpop]
-    unfold execBioDatapathOp
-    dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, opArchRd, bioDestReg,
-      ConstExpr.interp!, Config.bits, Xlen.bits, evalImmOp4, isFenceOp]
-    simp only [hrdne, Bool.false_eq_true, ↓reduceIte, Option.map_some,
-      RegFile.get_set_same _ hrd0 _, BitVec.signExtend_eq, hcw, hdw, int64_setWidth32_zeroExtend,
-      bv32_mask_not1_idem]
+    exact stepCoreCleanOp_wsreg hrd hrb hpop rfl
+      (execBioDatapathOp_setReg hrd rfl fun p s0 k j _ _ => by
+        dsimp only [Operation.interp, ConstExpr.interp!, Config.bits, Xlen.bits, evalImmOp4]
+        rw [BitVec.signExtend_eq])
   | auipc =>
     rcases hop with ⟨rfl, rfl⟩
     have ⟨hrb, hpop⟩ := checkArchReadBlock_none c sh (op := .AUIPC rd (.int64 v)) rfl
-    unfold stepCoreCleanOp
-    rw [hrb, hpop]
-    unfold execBioDatapathOp
-    dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, opArchRd, bioDestReg,
-      ConstExpr.interp!, Config.bits, Xlen.bits, evalImmOp4, isFenceOp]
-    simp only [hrdne, Bool.false_eq_true, ↓reduceIte, Option.map_some,
-      RegFile.get_set_same _ hrd0 _, BitVec.signExtend_eq, hcw, hdw, int64_setWidth32_zeroExtend,
-      bv32_mask_not1_idem, hpcEven]
+    exact stepCoreCleanOp_wsreg hrd hrb hpop rfl
+      (execBioDatapathOp_setReg hrd rfl fun p s0 k j _ hlo => by
+        dsimp only [Operation.interp, ConstExpr.interp!, Config.bits, Xlen.bits, evalImmOp4]
+        rw [hlo, int64_setWidth32_zeroExtend, hpcEven, BitVec.signExtend_eq])
 
 theorem stepClean_lw {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {env : BioCoreEnv} {rd base : Reg} {ofs : Int64} {sz : Nat}
@@ -456,12 +470,6 @@ theorem stepClean_addFifoPop {cid : CoreId} {c : BioCoreState} {sh : BioSharedSt
     cases rs1 <;> first
       | exact absurd h1 (by decide)
       | (rcases fin4_cases fid with rfl | rfl | rfl | rfl <;> rfl)
-  have hcw := wsreg_checkWriteBlock
-    { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 } env hrd
-  have hdw := wsreg_applyDeviceWrite c
-    { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 } hrd
-  have hrd0 := wsreg_ne_x0 hrd
-  have hrdne := wsreg_beq_x0_false hrd
   have hpeek : (sh.fifos.get fid).peek = (sh.fifos.get fid).pop.1 := by
     cases h : (sh.fifos.get fid).entries <;> simp [BioFifo.peek, BioFifo.pop, h]
   have ⟨hg1, hgf⟩ := archEvalRegs_get_sreg_fifo cid c sh env
@@ -472,14 +480,9 @@ theorem stepClean_addFifoPop {cid : CoreId} {c : BioCoreState} {sh : BioSharedSt
     rw [fifo_checkRead_empty c sh fid hfm hempty]
   · intro hr
     have ⟨hrb, hpop⟩ := fifo_checkRead_ok c sh fid hfm hev hr
-    unfold stepCoreCleanOp
-    rw [hrb, hpop]
-    unfold execBioDatapathOp
-    dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, opArchRd, bioDestReg]
-    simp only [hrdne, Bool.false_eq_true, ↓reduceIte, Option.map_some,
-      show isFenceOp (.ADD rd rs1 (fifoReg fid)) = false from rfl,
-      RegFile.get_set_same _ hrd0 _, hg1, hgf, hpeek, hcw, hdw,
-      int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
+    exact stepCoreCleanOp_wsreg hrd hrb hpop rfl
+      (execBioDatapathOp_setReg hrd rfl fun _ s0 _ _ hsr _ => by
+        dsimp only [Operation.interp]; rw [hsr, hg1, hgf, hpeek])
 
 theorem stepClean_fifoPop_addi {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {env : BioCoreEnv} {rd : Reg} {fid : FifoId} {sz : Nat}
@@ -500,12 +503,6 @@ theorem stepClean_fifoPop_addi {cid : CoreId} {c : BioCoreState} {sh : BioShared
     unfold archEventRd
     dsimp only [opSrcRegs]
     rcases fin4_cases fid with rfl | rfl | rfl | rfl <;> rfl
-  have hcw := wsreg_checkWriteBlock
-    { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 } env hrd
-  have hdw := wsreg_applyDeviceWrite c
-    { sh with fifos := sh.fifos.set fid (sh.fifos.get fid).pop.2 } hrd
-  have hrd0 := wsreg_ne_x0 hrd
-  have hrdne := wsreg_beq_x0_false hrd
   have hpeek : (sh.fifos.get fid).peek = (sh.fifos.get fid).pop.1 := by
     cases h : (sh.fifos.get fid).entries <;> simp [BioFifo.peek, BioFifo.pop, h]
   have hgf : (archEvalRegs cid c sh env (.ADDI rd (fifoReg fid) (.int64 0))).get (fifoReg fid) =
@@ -537,16 +534,11 @@ theorem stepClean_fifoPop_addi {cid : CoreId} {c : BioCoreState} {sh : BioShared
     rw [fifo_checkRead_empty c sh fid hfm hempty]
   · intro hr
     have ⟨hrb, hpop⟩ := fifo_checkRead_ok c sh fid hfm hev hr
-    unfold stepCoreCleanOp
-    rw [hrb, hpop]
-    unfold execBioDatapathOp
-    dsimp only [Operation.interp, MachineData.setReg, evalBioEffects, opArchRd, bioDestReg,
-      ConstExpr.interp!]
-    simp only [hrdne, Bool.false_eq_true, ↓reduceIte, Option.map_some,
-      show isFenceOp (.ADDI rd (fifoReg fid) (.int64 0)) = false from rfl,
-      RegFile.get_set_same _ hrd0 _, hgf, hpeek,
-      show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero,
-      hcw, hdw, int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
+    exact stepCoreCleanOp_wsreg hrd hrb hpop rfl
+      (execBioDatapathOp_setReg hrd rfl fun _ s0 _ _ hsr _ => by
+        dsimp only [Operation.interp, ConstExpr.interp!]
+        rw [hsr, hgf, hpeek, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
+          BitVec.add_zero])
 
 theorem stepClean_evSet {cid : CoreId} {c : BioCoreState} {sh : BioSharedState}
     {env : BioCoreEnv} {rs : Reg} {sz : Nat} (hrs : isSReg rs = true) :
