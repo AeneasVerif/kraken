@@ -186,7 +186,8 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("fd_emit_latch_pairs", [i64], []), 96)]
 
 @[expose] def hint_cec_check_aiger_pair : armIsa.Hints := _decH #[
-  "93A1G1J1A0D0D04090J2001000100000000164300313496062606K000Ya10m00Z/vtT000226A00"]
+  "C3A1G1J1A030D0D0J0J08090J20010001000000001643003136B60606062606K000XWq10gW00Z/ystT0002",
+  "26A00"]
 @[expose] def ext_cec_check_aiger_pair : List (SigEntry × Nat) :=
   [(("cec_build_aiger_step_miter", [i64], [i64]), 144),
    (("cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 1968)]

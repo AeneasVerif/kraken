@@ -19,7 +19,7 @@ namespace LeanQbe.T.Amd64
 open Std LeanQbe.T LeanQbe.T.BlockLayout
 open Kraken (Labels unresolvedLabel require_access NondetSupportingType AddressBound)
 
-private theorem x64LayoutOps_law : LayoutOpsLaw x64LayoutOps where
+public theorem x64LayoutOps_law : LayoutOpsLaw x64LayoutOps where
   labelOf_mkLabel _ := rfl; eq_mkLabel_of_labelOf d _ h := by cases d <;> cases h; rfl
   jmpOf_mkJmp _ := rfl
   eq_mkJmp_of_jmpOf d _ h := by
@@ -94,7 +94,7 @@ private theorem x64ConstPure_interp_eq {L1 L2 : Labels} :
   | .label _, hp, _, _ | .before_current_instruction, hp, _, _
   | .after_current_instruction, hp, _, _ => nomatch hp
 
-private theorem x64AddrPure_interp_eq {L1 L2 : Labels} [AddressSize] {a : AddrExpr}
+public theorem x64AddrPure_interp_eq {L1 L2 : Labels} [AddressSize] {a : AddrExpr}
     (hp : x64AddrPure a = true) (regs : Reg64s) (p1 p2 : Std.Rco Int64) :
     @AddrExpr.interp L1 _ a regs p1 = @AddrExpr.interp L2 _ a regs p2 := by
   obtain ⟨hne, hdisp⟩ := band_true hp
@@ -343,7 +343,7 @@ private theorem divErr_undef_zip {α : Type} [NondetSupportingType α]
   · exact undef_zip h1 h2 fun _ ha hb => hn _ ha hb
   · exact False.elim h1
 
-private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSize]
+public theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSize]
     {op : Operation w} (hp : x64OpStraightPure op = true)
     (s : MachineData) (p1 p2 p3 : Std.Rco Int64)
     {n1 n2 n3 : MachineData → Effects}
@@ -410,6 +410,12 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
           undef_zip ha hb fun _ ha hb => undef_zip ha hb fun _ ha hb => hn _ ha hb
   case div | idiv =>
     exact rm_zip hp h1 h2 fun _ _ h1' h2' => by cases w <;> exact divErr_undef_zip h1' h2' hn
+  case cwd =>
+    cases w
+    · exact undef_zip h1 h2 fun _ => hn _
+    · exact hn _ h1 h2
+    · exact hn _ h1 h2
+    · exact hn _ h1 h2
   case test =>
     obtain ⟨ha, hb⟩ := band_true hp
     exact rm_zip ha h1 h2 fun _ _ h1' h2' =>
@@ -519,7 +525,7 @@ private theorem avxRm64_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize]
     rw [@x64AddrPure_interp_eq L2 L3 _ a hp s.regs p2 p3] at h2
     exact load_zip h1 h2 hr
 
-private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize]
+public theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize]
     {op : AvxOperation w} (hp : x64AvxOpPure op = true)
     (s : MachineData) (p1 p2 p3 : Std.Rco Int64)
     {n1 n2 n3 : MachineData → Effects}
@@ -702,17 +708,17 @@ private theorem byte3_ne_of_dual_start {i : Nat} (hi : i < 2 ^ 30 + 2) :
     at hnat
   rw [hbyte, hbyte] at hnat; omega
 
-private def x64InsStraight : Instr → Bool
+@[expose] public def x64InsStraight : Instr → Bool
   | .avx _ _ aop => x64AvxOpPure aop
   | .regular _ _ rop => x64OpStraightPure rop
 
-private def x64BrCondEval (s : MachineData) (cc : CondCode) : Bool :=
+@[expose] public def x64BrCondEval (s : MachineData) (cc : CondCode) : Bool :=
   cc.interp s.status
 
-private def x64CalInv (s1 s2 : MachineData) : Prop :=
+@[expose] public def x64CalInv (s1 s2 : MachineData) : Prop :=
   s1.dmem = s2.dmem
 
-private theorem x64SimEnv :
+public theorem x64SimEnv :
     CodeHostSimEnv x64LayoutOps x64CodeSem x64InsStraight x64BrCondEval x64CalInv where
   reloc_is_instr d hr := by
     refine ⟨fun _ h => ?_, fun _ _ h => ?_⟩ <;> (subst h; cases hr)

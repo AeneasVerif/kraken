@@ -1,0 +1,47 @@
+# One per line: <module to import> <fully qualified constant>.
+# Track G: Dual-Arch Verified Thin-Wall Shelling, Exact 3D Analytic Surface/CSG
+# Offsetting, 2D Wire Miter Offsetting, & Parting-Plane Face Drafting
+# (NativeBRepShellOffset, 19 pure-GPR fns / 6 exports, Amd64 + Arm64, 0 externs,
+# 0 exits, 0 floats, 0 relocations, 100% Tier-1 Total Correctness).
+# All headlines below are verified audit_axioms --strict-std3 bad=0 (<= std3);
+# DAG-heavy Unit.{SegCert,Mod_ok,Unit}, CallSpecs, and
+# {Amd64,Arm64}.NativeBRepShellOffset{,Soundness}.* carry passing in-file
+# #assert_std3 + arch-isolated `#print axioms <= std3`.
+
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_isqrt_spec
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_sdiv_pos_mul_eq
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_sdiv_pos_of_dvd
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_sdiv_pos_bound
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_i128_val_ofInt
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_offset_surf_valid
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_offset_surf_exact_dist
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_offset_csg_valid_and_monotone
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_wire_lcm_dvd
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_wire_miter_exact_dist_and_noninvert
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_shell_box_volume_exact
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_draft_plane_valid
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_draft_plane_hinge_and_slope_exact
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_draft_cyl_to_cone_valid
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetMath LeanQbe.T.Examples.BRep.Proofs.shoff_draft_cyl_to_cone_exact
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetCoreWp LeanQbe.T.Examples.BRep.Proofs.shoff_gcd_u64_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetCoreWp LeanQbe.T.Examples.BRep.Proofs.shoff_gcd_abs_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetCoreWp LeanQbe.T.Examples.BRep.Proofs.shoff_isqrt_u64_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetCoreWp LeanQbe.T.Examples.BRep.Proofs.shoff_sdiv_pos_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetCoreWp LeanQbe.T.Examples.BRep.Proofs.shoff_umul64_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetCoreWp LeanQbe.T.Examples.BRep.Proofs.shoff_mul128_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetCoreWp LeanQbe.T.Examples.BRep.Proofs.shoff_check_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetCoreWp LeanQbe.T.Examples.BRep.Proofs.shoff_check_draft_spec_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetSurfCsgWp LeanQbe.T.Examples.BRep.Proofs.shoff_offset_analytic_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetCsgWp LeanQbe.T.Examples.BRep.Proofs.shoff_offset_csg_nodes_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetCsgWp LeanQbe.T.Examples.BRep.Proofs.shoff_offset_csg_solid_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetWireWp LeanQbe.T.Examples.BRep.Proofs.shoff_wire_check_in_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetWireWp LeanQbe.T.Examples.BRep.Proofs.shoff_wire_pass1_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetWireWp LeanQbe.T.Examples.BRep.Proofs.shoff_wire_pass2_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetWireWp LeanQbe.T.Examples.BRep.Proofs.shoff_offset_2d_wire_miter_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetBoxShellWp LeanQbe.T.Examples.BRep.Proofs.shoff_shell_box_wall_cavities_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetDraftWp LeanQbe.T.Examples.BRep.Proofs.shoff_draft_plane_frame_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetDraftWp LeanQbe.T.Examples.BRep.Proofs.shoff_draft_plane_face_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetDraftWp LeanQbe.T.Examples.BRep.Proofs.shoff_draft_cyl_to_cone_wp
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetUnit LeanQbe.T.Examples.BRep.Proofs.brepShellOffsetMod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetUnit LeanQbe.T.Examples.BRep.Proofs.brepShellOffset_allFns_wf
+LeanQbe.T.Examples.BRep.Proofs.ShellOffsetUnit LeanQbe.T.Examples.BRep.Proofs.brepShellOffsetSpecs_sigs

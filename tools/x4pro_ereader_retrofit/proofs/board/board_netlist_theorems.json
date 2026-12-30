@@ -1,0 +1,286 @@
+{
+  "milestone": "Milestone M4 — Whole-Board KiCad PCB Netlist-to-Silicon & Datasheet-Pinout Proof Bridge",
+  "target_device": "XTEink X4 Pro Replacement PCB Family (Dual-CPU Rev C Reference + Baochip-1x Standalone Rev J + TTIHP27a Standalone Rev J)",
+  "extractor": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/board/extract_netlist_to_lean.py",
+  "data_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/board/BoardNetlistData.lean",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/board/BoardNetlistClosureProof.lean",
+  "olean_files": [
+    "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/board/.olean/BoardNetlistData.olean",
+    "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/board/.olean/BoardNetlistClosureProof.olean"
+  ],
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/board/check_board_netlist_proof.sh",
+  "log_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/board/board_netlist_proof.log",
+  "pinout_oracle": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/docs/verified_ic_pinout_oracle.json",
+  "lean_toolchain": "leanprover/lean4:nightly-2026-12-07",
+  "axiom_policy": "<= std3 ([propext, Classical.choice, Quot.sound]); 0 sorry, 0 admit, 0 native_decide, 0 bv_decide, 0 custom axioms, 0 unsafe; verified with BOTH #assert_std3 AND #print axioms",
+  "elapsed_seconds": {
+    "data": 2,
+    "proof": 124,
+    "total": 126
+  },
+  "pillar5_verified_ic_summary": {
+    "distinct_ic_mpns": 20,
+    "rev_h_u_ic_instances": 38,
+    "bao1x_c5_u_ic_instances": 14,
+    "tt27a_c5_u_ic_instances": 24,
+    "mpns": [
+      "ESP32-C5HF4-V1.2",
+      "BAOCHIP-1X-WLCSP71",
+      "TTIHP27A-QFN64-TV0BIO",
+      "PCF8563BS/4,118",
+      "CW2017BAAD",
+      "USBLC6-2P6",
+      "TPD4E05U06DQAR",
+      "EMS4000RSW",
+      "BQ25185DLHR",
+      "TPS62825DMQR",
+      "TPS61165DRVR",
+      "TPS22919DCKR",
+      "TLV75801PDRVR",
+      "SN74LVC74ABQAR",
+      "TCA6408ARSVR",
+      "TS3A5018RSVR",
+      "74LVC1G19GW,125",
+      "SN74LVC1G125DCKR",
+      "W25Q128JVPIQ",
+      "APS6404L-3SQR-ZR"
+    ]
+  },
+  "boards_covered": [
+    {
+      "id": "rev_c_dual",
+      "lean_def": "BoardNetlistData.boardRevCDual",
+      "project": "BaoInk-X4P Rev C",
+      "revision": "Rev C (X4-2 PRO V07 4.28 Teardown-Calibrated Drop-In)",
+      "netlist_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/pcb/netlist.json",
+      "sha256": "c8dacbb1bbb5a49003af1838d19a9a74a9340e4f267fe6439d0e9601a4a28b00",
+      "components": 208,
+      "pins": 795,
+      "nets": 152,
+      "power_domains_checked": 17
+    },
+    {
+      "id": "bao1x_c5",
+      "lean_def": "BoardNetlistData.boardBao1xC5",
+      "project": "BAOINK-X4P",
+      "revision": "REV J",
+      "netlist_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/pcb_bao1x_c5/netlist.json",
+      "sha256": "d18198004596401ab442c3898b3bd9a2656089db83fe8e7051177a2ba1402e26",
+      "components": 255,
+      "pins": 758,
+      "nets": 143,
+      "u_ic_count_verified": 14,
+      "power_domains_checked": 25,
+      "passive_dc_bridges_checked": 12
+    },
+    {
+      "id": "tt27a_c5",
+      "lean_def": "BoardNetlistData.boardTt27aC5",
+      "project": "TTInk-X4P",
+      "revision": "REV J",
+      "netlist_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/pcb_tt27a_c5/netlist.json",
+      "sha256": "bb313f0212411d6c9546b705276571af8f422361b2278422bb63a6acae9df06c",
+      "components": 283,
+      "pins": 931,
+      "nets": 160,
+      "u_ic_count_verified": 24,
+      "power_domains_checked": 23,
+      "passive_dc_bridges_checked": 10
+    }
+  ],
+  "public_theorem_count": 24,
+  "theorems": [
+    {
+      "name": "BoardNetlistClosure.pinConnOf_mem_netConnsOf",
+      "pillar": "0_Board_Independent_Graph_Soundness",
+      "boards": ["all_arbitrary_boards"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Board-independent soundness theorem proving pinConnOf pins ref pin = some c implies exact (ref, pin) coordinate match, pinNetOf agreement, and membership in netConnsOf pins c.net."
+    },
+    {
+      "name": "BoardNetlistClosure.distinctPowerDomains_implies_no_direct_short",
+      "pillar": "0_Board_Independent_Graph_Soundness",
+      "boards": ["all_arbitrary_boards"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Universal meta-theorem proving distinctPowerDomains b domains = true guarantees hasDirectShort b d1 d2 = false for EVERY distinct pair d1 != d2 in domains."
+    },
+    {
+      "name": "BoardNetlistClosure.distinctPowerDomainsTransitive_implies_no_zero_ohm_path",
+      "pillar": "0_Board_Independent_Graph_Soundness",
+      "boards": ["all_arbitrary_boards"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Universal meta-theorem proving distinctPowerDomainsTransitive b domains = true guarantees zero multi-hop 0 Ohm / bridged-jumper paths (hasZeroOhmPath b d1 d2 = false) between EVERY distinct pair d1 != d2 in domains."
+    },
+    {
+      "name": "BoardNetlistClosure.distinctPassiveDcDomains_implies_no_passive_dc_path",
+      "pillar": "0_Board_Independent_Graph_Soundness",
+      "boards": ["all_arbitrary_boards"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Non-vacuous universal meta-theorem proving distinctPassiveDcDomains b domains = true guarantees zero multi-hop 0 Ohm / jumper / inductor / ferrite / PTC-fuse DC bridge paths (hasPassiveDcPath b d1 d2 = false) between EVERY distinct pair of independent voltage domains."
+    },
+    {
+      "name": "BoardNetlistClosure.baochip_wms_and_vdd2v5_isolation_both_boards",
+      "pillar": "1_Baochip1x_Silicon_Wiring_Closure",
+      "boards": ["rev_c_dual", "bao1x_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves U1.D5 (WMS) is strictly grounded (direct GND on Rev C; BAO_WMS via populated 0R R_WMS_0R on bao1x_c5 Rev G) and U1.C1 (VDD2.5) is isolated strictly on VDD_2V5_BAO_INT + C_BAO_2V5 bypass cap with zero shorts to 3.3V, 0.86V, or GND."
+    },
+    {
+      "name": "BoardNetlistClosure.baochip_ems4000rsw_usb_se0_bridge_both_boards",
+      "pillar": "1_Baochip1x_Silicon_Wiring_Closure",
+      "boards": ["rev_c_dual", "bao1x_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves populated U5 (EMS4000RSW, exact 10 pins, no EPAD) sits strictly in series between U1.A2/B1 (USBC_P/N, exact 2-pin nets with zero bypass) and J_POGO_FPC.4/3 (USBCONN_P/N), with L0+/L0-/EN#/GND tied to GND, SEL driven by U1.D1 (PC13), 10k R_PROG_PU on Rev C, and Rev G 100k pull-up R_PROG_PU (USB_SE0_PROG_N <-> VDD_3V3) + 1.0k R_PROG_LIM to SW_PROG_NODE (SW_PROG.1) with R_PROG_PD removed."
+    },
+    {
+      "name": "BoardNetlistClosure.baochip_microsd_spim1_and_zero_sdio_errata_both_boards",
+      "pillar": "1_Baochip1x_Silicon_Wiring_Closure",
+      "boards": ["rev_c_dual", "bao1x_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves J_SD is wired to Baochip-1x SPIM1 (PC11/PC7/PC8/PC12, with 27R R_TERM_SDCLK on bao1x_c5 Rev G) and ZERO SD_* nets touch any of Baochip's 6 buggy SDIO balls (PC0..PC5: F9/G9/H9/H8/E8/E3)."
+    },
+    {
+      "name": "BoardNetlistClosure.baochip_bucks_and_pa7_adc3_dividers_both_boards",
+      "pillar": "1_Baochip1x_Silicon_Wiring_Closure",
+      "boards": ["rev_c_dual", "bao1x_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves exact buck dividers (Rev C MT3406; Rev G TPS62825DMQR 6-pin VSON-HR with 0.47uH_4.8A L_B33/L_B086, 120pF C_B33_FF/C_B086_FF, EN=BUCK_EN via 100k R_BUCK_EN, Q_B086_SLEEP removed, PC6 isolated NC_PC6, 453k/100k -> 3.318 V, 43.2k/100k -> 0.8592 V feeding U1.A4/E7/F7) and PA7 (U1.D7) ADC3 divider (390k/100k, Q_VSENSE-gated -> 887 mV < 1000 mV at 4.35 V HV-LiPo max)."
+    },
+    {
+      "name": "BoardNetlistClosure.baochip_charger_bq25185_and_status_both_boards",
+      "pillar": "1_Baochip1x_Silicon_Wiring_Closure",
+      "boards": ["rev_c_dual", "bao1x_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves U_CHG (BQ25185DLHR, 11 pins) with R_ILIM_VSET=33.0k (4.35 V / 1100 mA TW 236257 profile), R_ISET=604R (497 mA) + Q_CHG_INV on Rev C and R_ISET=1.0k (300 mA) + R_TS_BIAS strictly DNP + direct CHG_STAT1_N/STAT2_N to U1.G5 (PF4) and U1.C4 (PA5) on Rev G."
+    },
+    {
+      "name": "BoardNetlistClosure.all_boards_epd_1v8_isolation_bs1_and_boost_polarity",
+      "pillar": "2_Shared_EPD_Touch_Charger_Power_Safety",
+      "boards": ["rev_c_dual", "bao1x_c5", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves across ALL 3 boards that J_EPD.18 (VDD 1.8V internal reg) is strictly isolated on EPD_VDD_1V8_INT + C_EPD_VDD1V8 to GND (zero shorts to 3.3V), J_EPD.8 (BS1) is tied to GND (4-wire SPI), D_EPD1..3 (MBR0530 on Rev C; 40 V PMEG4010CEH on both Rev G boards) have exact +-20 V boost/charge-pump polarities, and Q_EPD is Si1308EDL on Rev C and 60 V 2N7002K (2N7002K-T1-GE3) on BOTH Rev G boards."
+    },
+    {
+      "name": "BoardNetlistClosure.all_boards_j_touch_oem_my181fpcc_pinout_exact",
+      "pillar": "2_Shared_EPD_Touch_Charger_Power_Safety",
+      "boards": ["rev_c_dual", "bao1x_c5", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves across ALL 3 boards that J_TOUCH (FH34SRJ-6S-0.5SH(50), 8 pins) matches the verbatim OEM MY181FPCC silkscreen pin-for-pin (1:GND, 2:RST, 3:SCL, 4:SDA, 5:INT, 6:VDD, shields 7/8 on Rev C and SH1/SH2 on Rev G -> GND)."
+    },
+    {
+      "name": "BoardNetlistClosure.all_boards_bq25185_and_3v3_buck_common_safety",
+      "pillar": "2_Shared_EPD_Touch_Charger_Power_Safety",
+      "boards": ["rev_c_dual", "bao1x_c5", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves common BQ25185DLHR (33.0k 4.35 V HV-LiPo) and 3.318 V (453k/100k) buck safety across ALL 3 boards, including Rev G TPS62825DMQR (0.47uH_4.8A L_B33 + 120pF C_B33_FF), 1.0k (300 mA) R_ISET, R_TS_BIAS strictly DNP on both Rev G boards, and CHG_STAT1_N/2_N -> U_IOEXP_IN.7/8 on tt27a_c5 Rev G."
+    },
+    {
+      "name": "BoardNetlistClosure.ttihp27a_bootport00_and_faultin_pulldowns_both_boards",
+      "pillar": "3_TTIHP27a_Silicon_Wiring_Closure",
+      "boards": ["rev_c_dual", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves on BOTH TTIHP27a boards that ui_in[7:6] (bootPort=00 Stock QSPI) are pulled strictly to GND (10k R_BP0/R_BP1 on Rev C; populated 0R R_BP0_0R/R_BP1_0R with R_BP0/R_BP1 pull-ups strictly DNP on tt27a_c5 Rev G) and ui_in[5] (faultIn) is pulled strictly to GND via populated 100k R_FAULT_PD with zero stray drivers."
+    },
+    {
+      "name": "BoardNetlistClosure.ttihp27a_r87m1_cs1_cs2_dedicated_and_vpwr_1v25_both_boards",
+      "pillar": "3_TTIHP27a_Silicon_Wiring_Closure",
+      "boards": ["rev_c_dual", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves on BOTH TTIHP27a boards that [R87-M1] uio[6] (TT_PSRAM_CS1_N, with R_PS_CS_PU 10k 1% to VDD_3V3 on Rev G) and uio[7] (TT_EPD_CS2_N / TT_RAW_CS2_N) are strictly dedicated, all 6 VPWR pins are powered by VDD_1V25_TT (TLV755125PDRVR on Rev C; real orderable TLV75801PDRVR 127k/100k -> 1.2485 V with isolated Pin 5 DNC on Rev G), all 6 IOVDD pins are on VDD_3V3, and zero shorts exist."
+    },
+    {
+      "name": "BoardNetlistClosure.ttihp27a_revc_dual_cpu_ts3a5018_mux_and_1g125_isolation",
+      "pillar": "3_TTIHP27a_Silicon_Wiring_Closure",
+      "boards": ["rev_c_dual"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Preserves the exact Rev C Dual-CPU 2x TS3A5018RSVR mux crossbar (default LOW R_MUX_PD) and SN74LVC1G125DPWR TT_QSPI_SD1 tri-state isolation proof intact."
+    },
+    {
+      "name": "BoardNetlistClosure.ttihp27a_open_drain_2n7002dw_i2c_bridge_both_boards",
+      "pillar": "3_TTIHP27a_Silicon_Wiring_Closure",
+      "boards": ["rev_c_dual", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves on BOTH TTIHP27a boards (Rev C U2 + Rev G U_TT) that Q_I2C_TT (2N7002DW) wires uo_out[2:3] to open-drain I2C0_SCL/SDA with S1/S2=GND, 100k gate pull-downs R_TT_SCL_PD/R_TT_SDA_PD (Hi-Z on reset/sleep), ui_in[1]=I2C0_SDA sense, and 2.2k bus pull-ups."
+    },
+    {
+      "name": "BoardNetlistClosure.tt27a_c5_standalone_isolation_cs_demux_latch_and_passfets",
+      "pillar": "3_TTIHP27a_Silicon_Wiring_Closure",
+      "boards": ["tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Proves Board 3 (TTInk-X4P Rev H) standalone architecture: single 74LVC1G19GW,125 (SC-70-6) CS2# 1-of-2 decoder (U_SEL_INV absent), UQFN-16 TS3A5018RSVR EPD/SD/FL muxes (hard-kept U_SD_MUX Pin 13=SD_PWR_EN_N), SN74LVC1G125DCKR (SC-70-5 on F.Cu) SD1 buffer + 22R damping, single SN74LVC74ABQAR Dual D-FF POR-cleared cold-boot latch with shared SYS_RST_N (zero JTAG overlap), SG-210STF 48.0000MS3 SPXO, dual direct-strapped TCA6408ARSVR (0x20/0x21), Q_PSRAM removed -> U_PSRAM.8=VDD_3V3 & U_IOEXP.8=NC_IOEXP_P5 strictly isolated, 3x BAT54XV2T1G (D_WAKE_TT2, D_BOOT_DIS, D_RST_OR2), AN97055 zero-backfeed pass-FETs, Q_PWR_DUAL/Q_WIFI_BOOT dual NMOS, and U_CMP/DAC/ADC/breakout completely removed (U_TT.11=GND, U_TT.39=NC_TT_UO6 isolated)."
+    },
+    {
+      "name": "BoardNetlistClosure.revf_both_boards_esp32c5hf4_datasheet_pinout_exact",
+      "pillar": "5_Datasheet_Exact_IC_Pin_Number_Verification",
+      "boards": ["bao1x_c5", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "P5.1: Machine-checks U_WIFI (ESP32-C5HF4-V1.2, exact 49 pins) on BOTH frozen Rev H boards against verified_ic_pinout_oracle.json: Pins 26..32 strictly isolated NC nets (zero external C5 flash), Pin 4 XTAL_N & Pin 5 XTAL_P + 24 nH series inductor, Pin 7 CHIP_PU, Pins 42/48 dual-band RF via 100 pF C_RF2G_S/C_RF5G_S feeding 2450AD46A5400001E, Pins 2/43/47/49 GND, all 11 3.3 V supply pins, and exact board-specific GPIO assignments."
+    },
+    {
+      "name": "BoardNetlistClosure.revf_both_boards_rtc_gauge_esd_usb_datasheet_pinout_exact",
+      "pillar": "5_Datasheet_Exact_IC_Pin_Number_Verification",
+      "boards": ["bao1x_c5", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "P5.2: Machine-checks Board 2 internal Y2 AO-RTC (X1A0000610006 on BAO_XI_32K/BAO_XO_32K, external U_RTC/Y_RTC/D_WAKE_AO absent), Board 3 U_RTC (PCF8563BS/4,118, 11 pins, Pin 9=VDD_3V3, Pins 3, 8, 10, AND Pin 11 EP_ISO strictly isolated), U_GAUGE (CW2017BAAD, 9 pins, 470R VCELL & 100R VDD RC feeds + 10k R_CW_TS on Pin 6 CW_TS <-> GND), U_ESD_USB (USBLC6-2P6, 6 pins exact symmetric flow-through pairs per ST PDF p.1), ALL 6 TPD4E05U06DQAR ESD arrays, and Board 2 U5 (EMS4000RSW, exact 10 pins, no EPAD) across both frozen Rev H boards."
+    },
+    {
+      "name": "BoardNetlistClosure.revf_both_boards_power_tree_and_dual_tps61165_frontlight_exact",
+      "pillar": "5_Datasheet_Exact_IC_Pin_Number_Verification",
+      "boards": ["bao1x_c5", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "P5.3: Machine-checks U_CHG (BQ25185DLHR, all 11 pins + F_VBUS 0603L100SLYR / F_BAT 0603L150SLYR PTC fuses), U_BUCK3V3 & Board 2 U_BUCK0V86 (TPS62825DMQR, 6 pins, EN=BUCK_EN, 0.47uH DFE201610E-R47M=P2, 120pF CC0402JRNPO9BN121 Cff), Dual TPS61165DRVR constant-current frontlight drivers (U_FL_COOL + U_FL_WARM, 7 pins each) directly driving J_FL with ZERO cathode-chopping MOSFETs, 10R R_FL_SET_C/W -> 20 mA constant current, Q_FL_PWR power gating, unified TPS22919DCKR U_WIFI_SW on BOTH boards (SC-70-6 TI SLVSEN5B p.3: 1=VDD_3V3, 2=GND, 3=ON, 4=NC_WIFISW_4 strictly isolated, 5=QOD, 6=VOUT; +1.0k R_WIFI_EN_PD on B1), and Board 3 U_LDO1V25 (TLV75801PDRVR, 7 pins, Pin 5 DNC strictly isolated)."
+    },
+    {
+      "name": "BoardNetlistClosure.revf_tt27a_c5_glue_mux_latch_ioexp_cmp_mem_pinout_exact",
+      "pillar": "5_Datasheet_Exact_IC_Pin_Number_Verification",
+      "boards": ["tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "P5.4: Machine-checks EVERY single pin of ALL 11 glue/mux/latch/expander/memory/ASIC ICs on Board 3 (TTInk-X4P Rev H) against verified_ic_pinout_oracle.json: U_TTLATCH (SN74LVC74ABQAR, 15p), U_CMP strictly absent, U_IOEXP (0x20, Pin 8=NC_IOEXP_P5 strictly isolated) & U_IOEXP_IN (0x21) (TCA6408ARSVR, exact 16p), U_SD_MUX/U_FL_MUX/U_EPD_ISO (TS3A5018RSVR, exact 16p), U_CS_DEMUX (74LVC1G19GW,125, 6p; U_SEL_INV absent), U_EPD_BUF (SN74LVC1G125DCKR, SC-70-5, 5p), U_FLASH (W25Q128JVPIQ, 9p), U_PSRAM (APS6404L-3SQR-ZR, 9p, pin 8=VDD_3V3, Q_PSRAM removed), and U_TT (TTIHP27A-QFN64-TV0BIO, ALL 65 pins + ALL 14 NC_UTT_* / NC_TT_UO6 isolated)."
+    },
+    {
+      "name": "BoardNetlistClosure.revf_bao1x_c5_wifi_dbg_zero_backfeed_and_u1_pinout_exact",
+      "pillar": "5_Datasheet_Exact_IC_Pin_Number_Verification",
+      "boards": ["bao1x_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "P5.5: Machine-checks Board 2 (BaoInk-X4P Rev H) zero-back-feed Wi-Fi/Debug isolation pass-FETs Q_WIFI_ISO1, Q_WIFI_ISO2, Q_ESP_DBG_ISO (2N7002DW-7-F, 6p each, ALL gates pins 2/5 tied strictly to VDD_3V3_WIFI), all 5x 1.0k series isolation resistors (R_WIFI_ISO_CLK/MOSI/MISO/HS/DR), and ALL 71 balls of U1 (BAOCHIP-1X-WLCSP71) including spare PC6 (F4) & F6 strictly isolated."
+    },
+    {
+      "name": "BoardNetlistClosure.revf_all_boards_zero_cross_domain_power_shorts",
+      "pillar": "5_Datasheet_Exact_IC_Pin_Number_Verification",
+      "boards": ["rev_c_dual", "bao1x_c5", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "P5.6: Non-vacuously proves ZERO direct net merge, ZERO 0 Ohm/jumper path, and ZERO multi-hop passive-DC-bridge path (0R/jumper/inductor/ferrite/PTC-fuse across 28 active bridges: 6 Rev C, 12 B1, 10 B2 + 7 positive intra-group continuity witnesses for F_VBUS/F_BAT/FB_RF/FB_ANA/FB_WIFI_RF) across all 65 truly independent DC voltage domains (17 Rev C, 25 bao1x_c5, 23 tt27a_c5) via Theorems 2, 3 & 3b; physical copper disjointness is independently verified by 6-layer RS-274X Gerber polygon netlist extraction (0 shorts, 0 opens) + IPC-D-356A."
+    },
+    {
+      "name": "BoardNetlistClosure.whole_board_netlist_closure_master_certificate",
+      "pillar": "4_Master_Whole_Board_Closure_Certificate",
+      "boards": ["rev_c_dual", "bao1x_c5", "tt27a_c5"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Master Whole-Board Netlist Closure Certificate pinning exact SHA-256 digests and lossless graphs of ALL 3 frozen PCBs (746 components, 2,484 pins, 455 nets) and composing ALL Pillars 1-5 (Baochip-1x wiring, Shared EPD/Touch Q_I2C_TCH zero-backfeed/Charger/Buck safety, TTIHP27a wiring incl. U_EPD_BUF.5=VDD_3V3_PERIPH & R_CS2_PU, non-vacuous Passive-DC-Bridge Isolation across 65 independent DC voltage groups with 28 active bridges, and Pillar 5 Datasheet-Exact IC Pin-Number Verification across ALL 38 Rev I U* IC instances: 14 on bao1x_c5 + 24 on tt27a_c5, 20 distinct IC MPNs)."
+    }
+  ]
+}

@@ -44,7 +44,7 @@ Baochip-1x BIO subsystem (`qBioBdmaSiliconWrap`):
    `bio_zero_gap_live_with_aigCuts`, `<= std3`):** specialize `ZeroGapGeneric.chip_zero_gap_live`
    and `MulCutAigBridge.chip_zero_gap_live_with_aigCuts` to `bioZeroGapSpec` (note: these Tier-0
    theorems are parameterized over native checker postconditions and shard-equivalence hypotheses;
-   concrete ground instantiation on `bio_netlist_redacted.v` lives in Tier-1 `BioLiveWholeBlock`).
+   concrete ground instantiation on `bio-labeled-redacted.v` lives in Tier-1 `BioLiveWholeBlock`).
 4. **ARiSCA-to-`BVP1` Lane Soundness Bridge (`bvp1_unsat_of_ariscaSpec1_fast`, `<= std3`):**
    bridges `NativeAriscaCheck.ariscaProc` (`spec = 1`, `33×33→64` signed multipliers) directly into
    `LiveMulCutSbBundle.hArisca` (`∀ prog, BVProgInit.parse sb.toList = some prog → prog.Unsat`)
@@ -56,7 +56,7 @@ Baochip-1x BIO subsystem (`qBioBdmaSiliconWrap`):
 
 Every consumer of `BioZeroGapCert` should account for the following explicit TCB boundaries:
 - **`VSP1` (`ByteSpanNetlistSat`) is a byte-span/ELAG consistency check, not a Verilog parser:**
-  it checks contiguous byte-span partitioning of SHA-256-pinned `bio_netlist_redacted.v` and
+  it checks contiguous byte-span partitioning of SHA-256-pinned `bio-labeled-redacted.v` and
   internal structural consistency of `(w, v)` against `ELAG` (it does not parse Verilog syntax,
   require every statement to have a `VSP1` record, or semantically bind `instIdx` to `v.spans`;
   see `VerilogSpanNative.Spec`). The Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`,
@@ -134,7 +134,7 @@ public section
 @[expose] def bioHexToBytes32 (hex : String) : List UInt8 :=
   bioHexCharsToBytesAux none hex.toList
 
-/-- Cryptographically pinned 32-byte SHA-256 digest of `bio_netlist_redacted.v`. -/
+/-- Cryptographically pinned 32-byte SHA-256 digest of `bio-labeled-redacted.v`. -/
 @[expose] def bioNetlistSha256Bytes : List UInt8 :=
   bioHexToBytes32 bioNetlistSha256
 

@@ -5,30 +5,24 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.GrindCheckers.BvPoly.Program
-import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # `GrindCheckers.BvPoly.ProofsParse`: SoA Slice, Parser, & Stream-Accumulation WP Proofs
 
-Proves (`set_option framecalc.check true`, `<= std3`) the shared 64-bit SoA term-slice and
-parser lemmas plus the parsing/header/stream-accumulation C0 functions of `bvpoly_module`:
+Proves (`<= std3`) the shared 64-bit SoA term-slice and parser lemmas plus the
+parsing/header/stream-accumulation C0 functions of `bvpoly_module`:
 `bvpoly_poly_end`, `bvpoly_width_mask`, `bvpoly_mode_ok`, `bvpoly_init_acc`, `bvpoly_acc_pairs`,
 and `bvpoly_acc_hyps`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.BvPoly
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
+open Std Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.Examples.GrindCheckers
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
+open LeanQbe.T.Examples.GrindCheckers.Common hiding array64_split
 
 /-! ## 1. Pure 64-Bit Array, SoA Term Slice, & Parser Helpers -/
 
@@ -203,61 +197,35 @@ private theorem parsePairsAt_add (ws : List (BitVec 64)) :
       parsePairsAt ws k1 pos = some (xs, pos1) →
       parsePairsAt ws k2 pos1 = some (ys, pos2) →
       parsePairsAt ws (k1 + k2) pos = some (xs ++ ys, pos2)
-  | 0, k2, pos, xs, ys, pos1, pos2, h1, h2 => by
+  | 0, _, _, _, _, _, _, h1, h2 => by
     simp only [parsePairsAt, Option.some.injEq, Prod.mk.injEq] at h1
-    rcases h1 with ⟨rfl, rfl⟩
-    simpa only [Nat.zero_add, List.nil_append] using h2
-  | k1 + 1, k2, pos, xs, ys, pos1, pos2, h1, h2 => by
+    rcases h1 with ⟨rfl, rfl⟩; simpa only [Nat.zero_add, List.nil_append] using h2
+  | k1 + 1, k2, pos, _, _, _, _, h1, h2 => by
     simp only [parsePairsAt, Option.bind_eq_bind] at h1
-    cases ha : parsePolyAt ws pos with
-    | none => rw [ha] at h1; simp at h1
-    | some pa =>
-      rcases pa with ⟨a, p1⟩
-      rw [ha, Option.bind_some] at h1
-      cases hb : parsePolyAt ws p1 with
-      | none => rw [hb] at h1; simp at h1
-      | some pb =>
-        rcases pb with ⟨b, p2⟩
-        rw [hb, Option.bind_some] at h1
-        cases hr : parsePairsAt ws k1 p2 with
-        | none => rw [hr] at h1; simp at h1
-        | some pr =>
-          rcases pr with ⟨rest, pe⟩
-          rw [hr, Option.bind_some] at h1
-          simp only [Option.some.injEq, Prod.mk.injEq] at h1
-          rcases h1 with ⟨rfl, rfl⟩
-          rw [Nat.succ_add]
-          simp only [parsePairsAt, Option.bind_eq_bind, ha, hb, Option.bind_some]
-          rw [parsePairsAt_add ws k1 k2 p2 hr h2]
-          simp only [Option.bind_some, List.cons_append]
+    rcases Option.bind_eq_some_iff.mp h1 with ⟨⟨a, p1⟩, ha, h1⟩
+    rcases Option.bind_eq_some_iff.mp h1 with ⟨⟨b, p2⟩, hb, h1⟩
+    rcases Option.bind_eq_some_iff.mp h1 with ⟨⟨rest, pe⟩, hr, h1⟩
+    simp only [Option.some.injEq, Prod.mk.injEq] at h1; rcases h1 with ⟨rfl, rfl⟩
+    rw [Nat.succ_add]
+    simp only [parsePairsAt, Option.bind_eq_bind, ha, hb, Option.bind_some,
+      parsePairsAt_add ws k1 k2 p2 hr h2, List.cons_append]
 
 private theorem parsePolysAt_add (ws : List (BitVec 64)) :
     ∀ (k1 k2 pos : Nat) {xs ys : List (List BvTerm)} {pos1 pos2 : Nat},
       parsePolysAt ws k1 pos = some (xs, pos1) →
       parsePolysAt ws k2 pos1 = some (ys, pos2) →
       parsePolysAt ws (k1 + k2) pos = some (xs ++ ys, pos2)
-  | 0, k2, pos, xs, ys, pos1, pos2, h1, h2 => by
+  | 0, _, _, _, _, _, _, h1, h2 => by
     simp only [parsePolysAt, Option.some.injEq, Prod.mk.injEq] at h1
-    rcases h1 with ⟨rfl, rfl⟩
-    simpa only [Nat.zero_add, List.nil_append] using h2
-  | k1 + 1, k2, pos, xs, ys, pos1, pos2, h1, h2 => by
+    rcases h1 with ⟨rfl, rfl⟩; simpa only [Nat.zero_add, List.nil_append] using h2
+  | k1 + 1, k2, pos, _, _, _, _, h1, h2 => by
     simp only [parsePolysAt, Option.bind_eq_bind] at h1
-    cases hp : parsePolyAt ws pos with
-    | none => rw [hp] at h1; simp at h1
-    | some pa =>
-      rcases pa with ⟨a, p1⟩
-      rw [hp, Option.bind_some] at h1
-      cases hr : parsePolysAt ws k1 p1 with
-      | none => rw [hr] at h1; simp at h1
-      | some pr =>
-        rcases pr with ⟨rest, pe⟩
-        rw [hr, Option.bind_some] at h1
-        simp only [Option.some.injEq, Prod.mk.injEq] at h1
-        rcases h1 with ⟨rfl, rfl⟩
-        rw [Nat.succ_add]
-        simp only [parsePolysAt, Option.bind_eq_bind, hp, Option.bind_some]
-        rw [parsePolysAt_add ws k1 k2 p1 hr h2]
-        simp only [Option.bind_some, List.cons_append]
+    rcases Option.bind_eq_some_iff.mp h1 with ⟨⟨a, p1⟩, hp, h1⟩
+    rcases Option.bind_eq_some_iff.mp h1 with ⟨⟨rest, pe⟩, hr, h1⟩
+    simp only [Option.some.injEq, Prod.mk.injEq] at h1; rcases h1 with ⟨rfl, rfl⟩
+    rw [Nat.succ_add]
+    simp only [parsePolysAt, Option.bind_eq_bind, hp, Option.bind_some,
+      parsePolysAt_add ws k1 k2 p1 hr h2, List.cons_append]
 
 public theorem decodeTermsAt_length (ws : List (BitVec 64)) (pos : Nat) :
     ∀ k : Nat, (decodeTermsAt ws pos k).length = k
@@ -422,125 +390,183 @@ private theorem array64_split_pair (p : BitVec 64) (ws : List (BitVec 64)) (a b 
   rw [h2] at h1
   simpa only [sep_assoc] using h1
 
-/-! ## 2. WP Proofs for Header, Parsing, & Stream Accumulation Primitives -/
+/-! ## 2. Head-Only WP & Separation Helpers -/
+
+private theorem i64_bytes_le : i64.bytes ≤ 2 ^ 64 := by decide
+
+private theorem wp_load_a64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base arrBase : BitVec 64} (idx : Nat) {k : Arg Val i64} {xs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} {cont : BitVec 64 → Expr Val Cont rs}
+    (ha : base + k.val * 8#64 = arrBase + BitVec.ofNat 64 (8 * idx))
+    (hm : (array (t := i64) arrBase xs ⋆ R) m) (hi : idx < xs.length)
+    (hc : wp Γ Q X (cont (xs[idx]'hi)) m) :
+    wp Γ Q X
+      (Expr.let_ (op2 (.mul i64) k (Arg.imm 8#64)) fun p1 =>
+       Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var p1.fst)) fun p2 =>
+       Expr.load i64 (Arg.var p2.fst) cont) m :=
+  wp_step_mul_i64 (wp_step_add_i64
+    (wp_load_array (t := i64) (i := idx) i64_bytes_le
+      (by dsimp only [Arg.val]; exact ha) hi hm hc))
+
+private theorem wp_store_a64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base arrBase : BitVec 64} (idx : Nat) {k v : Arg Val i64} {xs : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} {cont : Expr Val Cont rs}
+    (ha : base + k.val * 8#64 = arrBase + BitVec.ofNat 64 (8 * idx))
+    (hm : (array (t := i64) arrBase xs ⋆ R) m) (hi : idx < xs.length)
+    (hc : ∀ m', (array (t := i64) arrBase (xs.set idx v.val) ⋆ R) m' → wp Γ Q X cont m') :
+    wp Γ Q X
+      (Expr.let_ (op2 (.mul i64) k (Arg.imm 8#64)) fun p1 =>
+       Expr.let_ (op2 (.add i64) (Arg.var base) (Arg.var p1.fst)) fun p2 =>
+       Expr.store v (Arg.var p2.fst) cont) m :=
+  wp_step_mul_i64 (wp_step_add_i64
+    (wp_store_array (t := i64) (i := idx) i64_bytes_le
+      (by dsimp only [Arg.val]; exact ha) hi hm hc))
+
+private theorem sep_mid3 (A B C : Mem 64 → Prop) : (A ⋆ B ⋆ C) = (B ⋆ (A ⋆ C)) := by
+  rw [sep_comm A B, sep_assoc B A C]
+
+private theorem sep_pair_eq (P0 P1 P2 P3 W S R : Mem 64 → Prop) :
+    ((P0 ⋆ P1 ⋆ P2 ⋆ P3) ⋆ W ⋆ S ⋆ R) = (P1 ⋆ P2 ⋆ W ⋆ (P0 ⋆ P3 ⋆ S ⋆ R)) := by
+  rw [sep_comm P0 P1, sep_assoc P1 P0 P2, sep_comm P0 P2, ← sep_assoc P1 P2 P0,
+    sep_assoc (P1 ⋆ P2) P0 P3, sep_assoc (P1 ⋆ P2) (P0 ⋆ P3) W, sep_comm (P0 ⋆ P3) W,
+    ← sep_assoc (P1 ⋆ P2) W (P0 ⋆ P3), sep_assoc ((P1 ⋆ P2) ⋆ W) (P0 ⋆ P3) S,
+    sep_assoc ((P1 ⋆ P2) ⋆ W) ((P0 ⋆ P3) ⋆ S) R]
+
+private theorem sep_hyps_eq (P0 P1 P2 C0 C1 C2 W S R : Mem 64 → Prop) :
+    ((P0 ⋆ P1 ⋆ P2) ⋆ (C0 ⋆ C1 ⋆ C2) ⋆ W ⋆ S ⋆ R) =
+      (C1 ⋆ P1 ⋆ W ⋆ (P0 ⋆ P2 ⋆ C0 ⋆ C2 ⋆ S ⋆ R)) := by
+  rw [sep_mid3 P0 P1 P2, sep_mid3 C0 C1 C2, sep_assoc P1 (P0 ⋆ P2) (C1 ⋆ (C0 ⋆ C2)),
+    ← sep_assoc (P0 ⋆ P2) C1 (C0 ⋆ C2), sep_comm (P0 ⋆ P2) C1,
+    sep_assoc C1 (P0 ⋆ P2) (C0 ⋆ C2), ← sep_assoc P1 C1 ((P0 ⋆ P2) ⋆ (C0 ⋆ C2)),
+    sep_comm P1 C1, sep_assoc (C1 ⋆ P1) ((P0 ⋆ P2) ⋆ (C0 ⋆ C2)) W,
+    sep_comm ((P0 ⋆ P2) ⋆ (C0 ⋆ C2)) W, ← sep_assoc (C1 ⋆ P1) W ((P0 ⋆ P2) ⋆ (C0 ⋆ C2)),
+    ← sep_assoc (P0 ⋆ P2) C0 C2, sep_assoc ((C1 ⋆ P1) ⋆ W) (P0 ⋆ P2 ⋆ C0 ⋆ C2) S,
+    sep_assoc ((C1 ⋆ P1) ⋆ W) (P0 ⋆ P2 ⋆ C0 ⋆ C2 ⋆ S) R]
+
+/-! ## 3. WP Proofs for Header, Parsing, & Stream Accumulation Primitives -/
 
 /-- `bvpoly_poly_end` satisfies `polyEndSpec`. -/
 public theorem bvpoly_poly_end_wp (Γ : Env) :
     ∀ xs m Q X, polyEndSpec xs m Q X → Func.wp Γ bvpoly_poly_end_body xs m Q X := by
   rintro ⟨buf, buflen, pos, ⟨⟩⟩ mem Q X ⟨bs, R, hm, hlen, hlt30, hQ⟩
-  unfold Func.wp bvpoly_poly_end_body
-  sym =>
-    fsteps
-    · tactic => intro h; exact absurd rfl h
-    · tactic => intro h; exact absurd rfl h
-    · tactic => intro h; exact absurd rfl h
-    · tactic =>
-        rename_i hposLt hntLe
-        intro _
-        have hposLt' : pos.toNat < bs.length := by wnf_omega
-        have hntLe' : (bs.getD pos.toNat 0#64).toNat ≤ 0x10000000 := by
-          rw [getD0_eq_getElem bs _ hposLt']; wnf_omega
-        have h3Le' : 3 * (bs.getD pos.toNat 0#64).toNat ≤ bs.length - pos.toNat - 1 := by
-          rw [getD0_eq_getElem bs _ hposLt']; wnf_omega
-        have hend : (pos + 1 + 3 * bs[pos.toNat]'hposLt').toNat =
-            pos.toNat + 1 + 3 * (bs.getD pos.toNat 0#64).toNat := by
-          rw [← getD0_eq_getElem bs _ hposLt']; wnf_omega
-        refine ⟨hposLt', ?_, ?_,
-          decodeTermsAt bs (pos.toNat + 1) (bs.getD pos.toNat 0#64).toNat, ?_⟩
-        · rw [hend, Nat.add_assoc, Nat.add_comm 1 (3 * (bs.getD pos.toNat 0#64).toNat)]
-          exact Nat.le_trans
-            (Nat.add_le_add_left (Nat.le_trans (Nat.add_le_add_right h3Le' 1)
-              (Nat.le_of_eq (Nat.sub_add_cancel (Nat.sub_pos_of_lt hposLt')))) pos.toNat)
-            (Nat.le_of_eq (Nat.add_sub_of_le (Nat.le_of_lt hposLt')))
-        · rw [hend, Nat.add_assoc]
-          exact Nat.lt_add_of_pos_right (Nat.add_pos_left Nat.zero_lt_one _)
-        unfold parsePolyAt
-        simp only [hposLt', hntLe', h3Le', and_self, ↓reduceIte, hend]
+  dsimp only [Func.wp, bvpoly_poly_end_body, op1, op2]
+  have hfail : ∀ m', m' = mem → Q (0xFFFFFFFFFFFFFFFF#64, ()) m' :=
+    fun _ h => h ▸ hQ _ (fun hc => absurd rfl hc)
+  refine wp_jnz_uge (fun _ => hfail mem rfl) fun hposLt => ?_
+  dsimp only [Arg.val] at hposLt
+  have hposLt' : pos.toNat < bs.length := hlen ▸ hposLt
+  refine wp_load_a64 pos.toNat (addr_mul8_var buf pos) hm hposLt' ?_
+  refine wp_step_sub_i64 (wp_step_sub_i64 ?_)
+  dsimp only [Arg.val]
+  refine wp_jnz_ugt (fun _ => hfail mem rfl) fun hntLe => ?_
+  dsimp only [Arg.val] at hntLe
+  refine wp_step_mul_i64 ?_
+  refine wp_jnz_ugt (fun _ => hfail mem rfl) fun h3Le => ?_
+  dsimp only [Arg.val] at h3Le
+  refine wp_step_add_i64 (wp_step_mul_i64 (wp_step_add_i64 ?_))
+  rw [wp_ret]; dsimp only [vals, Tup.map, Arg.val]
+  refine hQ _ fun _ => ?_
+  have hntLe' : (bs.getD pos.toNat 0#64).toNat ≤ 0x10000000 :=
+    (getD0_eq_getElem bs _ hposLt').symm ▸ hntLe
+  have h3nt : (3#64 * bs[pos.toNat]'hposLt').toNat = 3 * (bs[pos.toNat]'hposLt').toNat := by
+    rw [BitVec.toNat_mul, show (3#64 : BitVec 64).toNat = 3 from rfl,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 3 hntLe) (by decide))]
+  have hsub1 : (buflen - pos).toNat = bs.length - pos.toNat := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (Nat.le_of_lt hposLt)), hlen]
+  have hrem : (buflen - pos - 1#64).toNat = bs.length - pos.toNat - 1 := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (hsub1.symm ▸ Nat.sub_pos_of_lt hposLt')), hsub1]
+    rfl
+  have h3Le' : 3 * (bs.getD pos.toNat 0#64).toNat ≤ bs.length - pos.toNat - 1 := by
+    rw [getD0_eq_getElem bs _ hposLt', ← h3nt, ← hrem]; exact h3Le
+  have hpos1Le : pos.toNat + 1 ≤ bs.length := hposLt'
+  have hpos1Lt64 : pos.toNat + 1 < 2 ^ 64 :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt hpos1Le hlt30) (by decide)
+  have hsumLe : pos.toNat + 1 + 3 * (bs.getD pos.toNat 0#64).toNat ≤ bs.length := by
+    rw [Nat.add_assoc, Nat.add_comm 1]
+    exact Nat.le_trans
+      (Nat.add_le_add_left (Nat.le_trans (Nat.add_le_add_right h3Le' 1)
+        (Nat.le_of_eq (Nat.sub_add_cancel (Nat.sub_pos_of_lt hposLt')))) pos.toNat)
+      (Nat.le_of_eq (Nat.add_sub_of_le (Nat.le_of_lt hposLt')))
+  have hpos1Eq : (pos + 1).toNat = pos.toNat + 1 := bv64_add1_toNat pos hpos1Lt64
+  have hend : (pos + 1 + 3 * bs[pos.toNat]'hposLt').toNat =
+      pos.toNat + 1 + 3 * (bs.getD pos.toNat 0#64).toNat := by
+    rw [bv64_add_toNat, hpos1Eq, show (3 : BitVec 64) = 3#64 from rfl, h3nt,
+      getD0_eq_getElem bs _ hposLt']
+    rw [hpos1Eq, show (3 : BitVec 64) = 3#64 from rfl, h3nt, ← getD0_eq_getElem bs _ hposLt']
+    exact Nat.lt_trans (Nat.lt_of_le_of_lt hsumLe hlt30) (by decide)
+  refine ⟨hposLt', hend.symm ▸ hsumLe,
+    hend.symm ▸ Nat.add_assoc pos.toNat 1 _ ▸
+      Nat.lt_add_of_pos_right (Nat.add_pos_left Nat.zero_lt_one _),
+    decodeTermsAt bs (pos.toNat + 1) (bs.getD pos.toNat 0#64).toNat, ?_⟩
+  unfold parsePolyAt
+  rw [hend]
+  simp only [hposLt', hntLe', h3Le', and_self, ↓reduceIte]
 
 /-- `bvpoly_width_mask` satisfies `widthMaskSpec`. -/
 public theorem bvpoly_width_mask_wp (Γ : Env) :
     ∀ xs m Q X, widthMaskSpec xs m Q X → Func.wp Γ bvpoly_width_mask_body xs m Q X := by
   rintro ⟨width, ⟨⟩⟩ mem Q X hQ
-  unfold Func.wp bvpoly_width_mask_body
-  sym =>
-    fsteps
-    · tactic =>
-        intro _
-        have hw : width.toNat = 8 := by wnf_omega
-        rw [hw]; exact ⟨Or.inl rfl, rfl⟩
-    · tactic =>
-        intro _
-        have hw : width.toNat = 16 := by wnf_omega
-        rw [hw]; exact ⟨Or.inr (Or.inl rfl), rfl⟩
-    · tactic =>
-        intro _
-        have hw : width.toNat = 32 := by wnf_omega
-        rw [hw]; exact ⟨Or.inr (Or.inr (Or.inl rfl)), rfl⟩
-    · tactic =>
-        intro _
-        have hw : width.toNat = 64 := by wnf_omega
-        rw [hw]; exact ⟨Or.inr (Or.inr (Or.inr rfl)), rfl⟩
-    · tactic => intro h; exact absurd rfl h
+  dsimp only [Func.wp, bvpoly_width_mask_body, op1, op2]
+  refine wp_jnz_eq (fun h => hQ _ fun _ => by
+    dsimp only [Arg.val] at h; rw [h]; exact ⟨Or.inl rfl, rfl⟩) fun _ => ?_
+  refine wp_jnz_eq (fun h => hQ _ fun _ => by
+    dsimp only [Arg.val] at h; rw [h]; exact ⟨Or.inr (Or.inl rfl), rfl⟩) fun _ => ?_
+  refine wp_jnz_eq (fun h => hQ _ fun _ => by
+    dsimp only [Arg.val] at h; rw [h]; exact ⟨Or.inr (Or.inr (Or.inl rfl)), rfl⟩) fun _ => ?_
+  refine wp_jnz_eq (fun h => hQ _ fun _ => by
+    dsimp only [Arg.val] at h; rw [h]; exact ⟨Or.inr (Or.inr (Or.inr rfl)), rfl⟩) fun _ => ?_
+  exact hQ _ (fun h => absurd rfl h)
 
 /-- `bvpoly_mode_ok` satisfies `modeOkSpec`. -/
 public theorem bvpoly_mode_ok_wp (Γ : Env) :
     ∀ xs m Q X, modeOkSpec xs m Q X → Func.wp Γ bvpoly_mode_ok_body xs m Q X := by
   rintro ⟨mode, nLhs, nRhs, ⟨⟩⟩ mem Q X hQ
-  unfold Func.wp bvpoly_mode_ok_body
-  sym =>
-    fsteps
-    · tactic =>
-        intro _
-        have hm0 : mode.toNat = 0 := by wnf_omega
-        exact ⟨hm0 ▸ Nat.zero_le 1, fun h => absurd h (by rw [hm0]; decide)⟩
-    · tactic =>
-        intro _
-        have hm1 : mode.toNat = 1 := by wnf_omega
-        have hl0 : nLhs.toNat = 0 := by wnf_omega
-        have hr0 : nRhs.toNat = 0 := by wnf_omega
-        exact ⟨hm1 ▸ Nat.le_refl 1, fun _ => ⟨hl0, hr0⟩⟩
-    · tactic => intro h; exact absurd rfl h
-    · tactic => intro h; exact absurd rfl h
-    · tactic => intro h; exact absurd rfl h
+  dsimp only [Func.wp, bvpoly_mode_ok_body, op1, op2]
+  refine wp_jnz_eq (fun h => hQ _ fun _ => by
+    dsimp only [Arg.val] at h; rw [h]; exact ⟨Nat.zero_le 1, fun hc => absurd hc (by decide)⟩)
+    fun _ => ?_
+  refine wp_jnz_eq (fun h1 => ?_) (fun _ => hQ _ fun h => absurd rfl h)
+  refine wp_jnz_eq (fun h2 => ?_) (fun _ => hQ _ fun h => absurd rfl h)
+  refine wp_jnz_eq (fun h3 => hQ _ fun _ => by
+    dsimp only [Arg.val] at h1 h2 h3; rw [h1, h2, h3]; exact ⟨Nat.le_refl 1, fun _ => ⟨rfl, rfl⟩⟩)
+    fun _ => hQ _ fun h => absurd rfl h
 
 /-- `bvpoly_init_acc` satisfies `initAccSpec`. -/
 public theorem bvpoly_init_acc_wp (Γ : Env) :
     ∀ xs m Q X, initAccSpec xs m Q X → Func.wp Γ bvpoly_init_acc_body xs m Q X := by
   rintro ⟨work, cap, mode, ⟨⟩⟩ mem Q X ⟨ws, R, hm, h3, hcapPos, hcapLt, hQ⟩
-  unfold Func.wp bvpoly_init_acc_body
-  have hws0 : 0 < ws.length := Nat.lt_of_lt_of_le (Nat.mul_pos (by decide) hcapPos) h3
-  have hwsCons : ws = ws[0] :: ws.drop 1 := List.drop_eq_getElem_cons hws0
-  rw [hwsCons] at hm
-  sym =>
-    fsteps
-    · tactic =>
-        rename_i pk1 pk1_h hpk1 _ _ pk pk_h hpk _
-        have hlen : (1#64 :: pk).length = ws.length := by
-          rw [List.length_cons, hpk, hpk1, List.length_drop, Nat.sub_add_cancel hws0]
-        have hpkEq :
-            1#64 :: pk = ((ws.set 0 1#64).set cap.toNat 0#64).set (2 * cap.toNat) 0#64 := by
-          have h0 : ws.set 0 1#64 = 1#64 :: ws.drop 1 := by rw [hwsCons]; rfl
-          rw [pk_h, pk1_h, ← List.set_cons_succ, ← List.set_cons_succ,
-              Nat.sub_add_cancel hcapPos,
-              Nat.sub_add_cancel (Nat.mul_pos (by decide : 0 < 2) hcapPos), ← h0]
-        refine hQ 1#64 (1#64 :: pk) _ hlen hcapPos (fun w hw env => ?_) (by fperm!)
-        have hm1' : mode.toNat = 1 := by wnf_omega
-        simp only [hm1', ↓reduceIte]
-        have h1 : termsSlice (1#64 :: pk) cap.toNat 0 (1#64).toNat = [⟨1#64, 0#64, 0#64⟩] := by
-          have hws := termsSlice_write_snoc ws cap.toNat 0 0 1#64 0#64 0#64 hcapPos h3
-          simp only [Nat.add_zero, termsSlice, List.range_zero, List.map_nil,
-            List.nil_append] at hws
-          rw [show (1#64 : BitVec 64).toNat = 1 from rfl, hpkEq]
-          exact hws
-        rw [h1]
-        simp only [evalPoly, BitVec.add_zero, evalTerm, truncate_one (validWidth_pos hw),
-          evalMonom_zero, BitVec.mul_one]
-    · tactic =>
-        rw [← hwsCons] at hm
-        refine hQ 0#64 ws mem rfl (Nat.zero_le _) (fun w _ env => ?_) hm
-        have hmNe : mode.toNat ≠ 1 := by wnf_omega
-        simp only [hmNe, ↓reduceIte]
-        rfl
+  dsimp only [Func.wp, bvpoly_init_acc_body, op1, op2]
+  refine wp_jnz_eq (fun hm1 => ?_) fun hmNe => ?_
+  · dsimp only [Arg.val] at hm1
+    have hws0 : 0 < ws.length := Nat.lt_of_lt_of_le (Nat.mul_pos (by decide) hcapPos) h3
+    have hws1 : cap.toNat < ws.length := by
+      have h := Nat.mul_lt_mul_of_pos_right (by decide : 1 < 3) hcapPos
+      rw [Nat.one_mul] at h; exact Nat.lt_of_lt_of_le h h3
+    have hws2 : 2 * cap.toNat < ws.length :=
+      Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right (by decide : 2 < 3) hcapPos) h3
+    have hcap2 : (cap + cap).toNat = 2 * cap.toNat := by
+      rw [bv64_add_toNat cap cap (Nat.lt_trans (Nat.add_lt_add hcapLt hcapLt) (by decide)),
+        Nat.two_mul]
+    refine wp_store_a64 0 (addr_mul8_imm work 0) hm hws0 fun m1 hm1' => ?_
+    refine wp_store_a64 cap.toNat (addr_mul8_var work cap) hm1' (set_lt hws1) fun m2 hm2 => ?_
+    refine wp_step_add_i64 (wp_store_a64 (2 * cap.toNat)
+      (addr_mul8 work (cap + cap) _ hcap2) hm2 (set_lt (set_lt hws2)) fun m3 hm3 => ?_)
+    refine hQ 1#64 _ m3 (len_set (len_set (len_set rfl))) hcapPos (fun w hw env => ?_) hm3
+    dsimp only [Arg.val]
+    rw [hm1, show (1 : BitVec 64).toNat = 1 from rfl, show (1#64 : BitVec 64).toNat = 1 from rfl,
+      ite_eq_left rfl]
+    have h1 := termsSlice_write_snoc ws cap.toNat 0 0 1#64 0#64 0#64 hcapPos h3
+    rw [show termsSlice ws cap.toNat 0 0 = [] from rfl] at h1
+    simp only [Nat.add_zero, Nat.zero_add, List.nil_append] at h1
+    change evalPoly env (termsSlice (((ws.set 0 1#64).set cap.toNat 0#64).set
+      (2 * cap.toNat) 0#64) cap.toNat 0 1) = 1#w
+    rw [h1]
+    simp only [evalPoly, BitVec.add_zero, evalTerm, truncate_one (validWidth_pos hw),
+      evalMonom_zero, BitVec.mul_one]
+  · dsimp only [Arg.val] at hmNe
+    have hmNe' : mode.toNat ≠ 1 := fun h => hmNe (BitVec.eq_of_toNat_eq h)
+    refine hQ 0#64 ws mem rfl (Nat.zero_le _) (fun w _ env => ?_) hm
+    simp only [hmNe', ↓reduceIte]; rfl
 
 /-- `bvpoly_acc_pairs` satisfies `accPairsSpec`. -/
 public theorem bvpoly_acc_pairs_wp (Γ : Env)
@@ -549,103 +575,85 @@ public theorem bvpoly_acc_pairs_wp (Γ : Env)
     ∀ xs m Q X, accPairsSpec xs m Q X → Func.wp Γ bvpoly_acc_pairs_body xs m Q X := by
   rintro ⟨prob, pwords, work, cap, count, sign, ⟨⟩⟩ mem Q X
     ⟨ps, ws, stAcc, stPos, R, hm, hpw, hpsLt, hwl, hcapPos, hcapLt, hstAccCap, hstPosLe, hQ⟩
-  unfold Func.wp bvpoly_acc_pairs_body
+  dsimp only [Func.wp, bvpoly_acc_pairs_body, op1, op2]
   have hzeroRet : ∀ ws' ml', ws'.length = ws.length →
       (array (t := i64) prob ps ⋆ array (t := i64) work ws' ⋆
         array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R) ml' →
       Q (0#64, ()) ml' :=
     fun ws' ml' hl hm' => hQ 0#64 ws' stAcc stPos ml' hl (Or.inl rfl) hm'
       (fun h => absurd h (by decide))
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_inv (ts := [i64, i64, i64])
-        (fun (accL, ppos, j, ()) ml => ∃ (wsL : List (BitVec 64))
-            (done : List (List BvTerm × List BvTerm)),
-          wsL.length = ws.length ∧
-          accL.toNat ≤ cap.toNat ∧
-          j.toNat ≤ count.toNat ∧
-          ppos.toNat ≤ ps.length ∧
-          parsePairsAt ps j.toNat stPos.toNat = some (done, ppos.toNat) ∧
-          (∀ (w : Nat) (_hw : w ≤ 64) (env : Nat → BitVec w),
-            evalPoly env (termsSlice wsL cap.toNat 0 accL.toNat) =
-              evalPoly env (termsSlice ws cap.toNat 0 stAcc.toNat) +
-              sign.truncate w * evalSop env done) ∧
-          (array (t := i64) prob ps ⋆ array (t := i64) work wsL ⋆
-            array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R) ml)
-        (fun (_, _, j, ()) _ => count.toNat - j.toNat)
-        (fun J hJ => ?_) (fun J (accL, ppos, j, ()) ml hinv ih => ?_)
-      · sym =>
-          fsteps
-          tactic =>
-            refine ⟨ws, [], rfl, hstAccCap, Nat.zero_le _, hstPosLe, rfl, fun w _ env => ?_, hm⟩
-            simp only [evalSop, BitVec.mul_zero, BitVec.add_zero]
-      · rcases hinv with ⟨wsL, done, hwsLl, haccCap, hjLe, hpposLe, hparse, heval, hml⟩
-        sym =>
-          fsteps_nogrp
-          · fcall hPE
-            rename_i p1End hp1End
-            fsteps_nogrp
-            · tactic => exact hzeroRet wsL ml hwsLl (by fperm!)
-            · fcall hPE
-              rename_i p2End hp2End
-              fsteps_nogrp
-              · tactic => exact hzeroRet wsL ml hwsLl (by fperm!)
-              · ftactic =>
-                  rename_i hjLt hp1Ne
-                  obtain ⟨hpposLt, hp1Le, hpposLt1, polyA, hpolyA⟩ := hp1End hp1Ne
-                  obtain ⟨hp1Lt, hp2Le, hp1Lt2, polyB, hpolyB⟩ := hp2End hc
-                  have hsp := array64_split_pair prob ps ppos.toNat p1End.toNat p2End.toNat
-                    (Nat.le_of_lt hpposLt1) (Nat.le_of_lt hp1Lt2) hp2Le
-                    (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hpsLt (by decide)) (by decide))
-                  rw [bv64_addr_mul8 prob ppos, bv64_addr_mul8 prob p1End] at hsp
-                  have hml' : (array (t := i64) (prob + ppos * 8#64)
-                        ((ps.drop ppos.toNat).take (p1End.toNat - ppos.toNat)) ⋆
-                      array (t := i64) (prob + p1End * 8#64)
-                        ((ps.drop p1End.toNat).take (p2End.toNat - p1End.toNat)) ⋆
-                      array (t := i64) work wsL ⋆
-                      (array (t := i64) prob (ps.take ppos.toNat) ⋆
-                       array (t := i64) (prob + BitVec.ofNat 64 (8 * p2End.toNat))
-                         (ps.drop p2End.toNat) ⋆
-                       array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R)) ml := by
-                    rw [hsp] at hml
-                    fperm! hml
-                  have hpaS := parsePolyAt_slice_len hpolyA
-                  have hpbS := parsePolyAt_slice_len hpolyB
-                  have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_of_lt hjLt
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      apply wp_call_of_spec
-                      apply hMA
-                      dsimp only [vals, Arg.val]
-                      refine ⟨_, _, _, polyA, polyB, _, hml', hpaS, hpbS,
-                        length_drop_take_lt hpsLt, length_drop_take_lt hpsLt,
-                        by rw [hwsLl, hwl]; exact Nat.mul_le_mul_right cap.toNat (by decide),
-                        haccCap, hcapLt, fun accL' wsL' ml' hwsL'l hmlOut haccOk => ?_⟩
-                      sym =>
-                        fsteps
-                        · tactic =>
-                            exact hzeroRet wsL' ml' (hwsL'l.trans hwsLl)
-                              (by rw [hsp]; fperm! hmlOut)
-                        · tactic => rw [hj1]; exact Nat.sub_succ_lt_self _ _ hjLt
-                        · tactic =>
-                            obtain ⟨_, haccCap', haccEval⟩ := haccOk hc
-                            refine ⟨wsL', done ++ [(polyA, polyB)], hwsL'l.trans hwsLl,
-                              haccCap', hj1 ▸ hjLt, hp2Le, ?_, fun w hw env => ?_,
-                              by rw [hsp]; fperm! hmlOut⟩
-                            · rw [hj1]
-                              exact parsePairsAt_add ps j.toNat 1 stPos.toNat hparse (by
-                                simp only [parsePairsAt, Option.bind_eq_bind, hpolyA, hpolyB,
-                                  Option.bind_some])
-                            · rw [haccEval w hw env, heval w hw env, evalSop_snoc,
-                                  BitVec.mul_add, BitVec.add_assoc]
-          · fsteps
-            tactic =>
-              have hjEq : j.toNat = count.toNat := by wnf_omega
-              rw [hjEq] at hparse
-              refine hQ 1#64 wsL accL ppos _ hwsLl (Or.inr rfl) (by fperm!) (fun _ =>
-                ⟨haccCap, hpposLe, done, hparse, heval⟩)
+  refine wp_step_mul_i64 (wp_mul_add ?_)
+  dsimp only [Arg.val]
+  refine wp_load_a64 0 (addr_mul8_imm (work + 6#64 * cap * 8#64) 0) (sep3_3 hm) Nat.zero_lt_two ?_
+  refine wp_load_a64 1 (addr_mul8_imm (work + 6#64 * cap * 8#64) 1) (sep3_3 hm) Nat.one_lt_two ?_
+  refine wp_loop_inv (ts := [i64, i64, i64])
+    (fun (accL, ppos, j, ()) ml => ∃ (wsL : List (BitVec 64))
+        (done : List (List BvTerm × List BvTerm)),
+      wsL.length = ws.length ∧ accL.toNat ≤ cap.toNat ∧ j.toNat ≤ count.toNat ∧
+      ppos.toNat ≤ ps.length ∧
+      parsePairsAt ps j.toNat stPos.toNat = some (done, ppos.toNat) ∧
+      (∀ (w : Nat) (_hw : w ≤ 64) (env : Nat → BitVec w),
+        evalPoly env (termsSlice wsL cap.toNat 0 accL.toNat) =
+          evalPoly env (termsSlice ws cap.toNat 0 stAcc.toNat) +
+          sign.truncate w * evalSop env done) ∧
+      (array (t := i64) prob ps ⋆ array (t := i64) work wsL ⋆
+        array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R) ml)
+    (fun (_, _, j, ()) _ => count.toNat - j.toNat)
+    (fun J hJ => by
+      rw [wp_jump]; dsimp only [vals, Arg.val]
+      exact hJ _ mem ⟨ws, [], rfl, hstAccCap, Nat.zero_le _, hstPosLe, rfl,
+        fun w _ env => by simp only [evalSop, BitVec.mul_zero, BitVec.add_zero]; rfl, hm⟩)
+    (fun J ((accL : BitVec 64), (ppos : BitVec 64), (j : BitVec 64), ()) ml hinv ih => ?_)
+  rcases hinv with ⟨wsL, done, hwsLl, haccCap, hjLe, hpposLe, hparse, heval, hml⟩
+  dsimp only [Blocks.get_here]
+  refine wp_jnz_ult (fun hjLt => ?_) fun hjGe => ?_
+  · dsimp only [Arg.val] at hjLt
+    refine call_step hPE ⟨ps, _, sep3_1 hml, hpw, hpsLt, fun p1End hp1End => ?_⟩
+    dsimp only [vals, Tup.map, Arg.val] at hp1End ⊢
+    refine wp_jnz_eq (fun _ => hzeroRet wsL ml hwsLl hml) fun hp1Ne => ?_
+    refine call_step hPE ⟨ps, _, sep3_1 hml, hpw, hpsLt, fun p2End hp2End => ?_⟩
+    dsimp only [vals, Tup.map, Arg.val] at hp2End ⊢
+    refine wp_jnz_eq (fun _ => hzeroRet wsL ml hwsLl hml) fun hp2Ne => ?_
+    dsimp only [Arg.val] at hp1Ne hp2Ne
+    obtain ⟨hpposLt, hp1Le, hpposLt1, polyA, hpolyA⟩ := hp1End hp1Ne
+    obtain ⟨hp1Lt, hp2Le, hp1Lt2, polyB, hpolyB⟩ := hp2End hp2Ne
+    have hsp := array64_split_pair prob ps ppos.toNat p1End.toNat p2End.toNat
+      (Nat.le_of_lt hpposLt1) (Nat.le_of_lt hp1Lt2) hp2Le
+      (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hpsLt (by decide)) (by decide))
+    rw [bv64_addr_mul8 prob ppos, bv64_addr_mul8 prob p1End] at hsp
+    have hml' := (sep_pair_eq ..) ▸ hsp ▸ hml
+    have hj1 : (j + 1).toNat = j.toNat + 1 := bv64_add1_of_lt hjLt
+    refine wp_mul_add (wp_mul_add ?_)
+    refine call_step hMA ⟨_, _, _, polyA, polyB, _, hml',
+      parsePolyAt_slice_len hpolyA, parsePolyAt_slice_len hpolyB,
+      length_drop_take_lt hpsLt, length_drop_take_lt hpsLt,
+      by rw [hwsLl, hwl]; exact Nat.mul_le_mul_right cap.toNat (by decide),
+      haccCap, hcapLt, fun accL' wsL' ml' hwsL'l hmlOut haccOk => ?_⟩
+    dsimp only [vals, Tup.map, Arg.val] at hmlOut haccOk ⊢
+    have hmlBack := hsp.symm ▸ (sep_pair_eq ..).symm ▸ hmlOut
+    refine wp_jnz_eq (fun _ => hzeroRet wsL' ml' (hwsL'l.trans hwsLl) hmlBack) fun haccNe => ?_
+    dsimp only [Arg.val] at haccNe
+    refine wp_step_add_i64 ?_
+    rw [wp_jump]; dsimp only [vals, Arg.val]
+    obtain ⟨_, haccCap', haccEval⟩ := haccOk haccNe
+    refine ih (accL', p2End, j + 1, ()) ml'
+      (by dsimp only; rw [hj1]; exact Nat.sub_succ_lt_self _ _ hjLt)
+      ⟨wsL', done ++ [(polyA, polyB)], hwsL'l.trans hwsLl, haccCap', hj1 ▸ hjLt, hp2Le,
+        by rw [hj1]; exact parsePairsAt_add ps j.toNat 1 stPos.toNat hparse
+            (by simp only [parsePairsAt, Option.bind_eq_bind, hpolyA, hpolyB, Option.bind_some]),
+        fun w hw env => by
+          rw [haccEval w hw env, heval w hw env, evalSop_snoc, BitVec.mul_add, BitVec.add_assoc],
+        hmlBack⟩
+  · dsimp only [Arg.val] at hjGe
+    have hjEq : j.toNat = count.toNat := Nat.le_antisymm hjLe hjGe
+    rw [hjEq] at hparse
+    refine wp_store_a64 0 (addr_mul8_imm (work + 6#64 * cap * 8#64) 0)
+      (sep3_3 hml) Nat.zero_lt_two fun m1 hm1 => ?_
+    refine wp_store_a64 1 (addr_mul8_imm (work + 6#64 * cap * 8#64) 1)
+      hm1 Nat.one_lt_two fun m2 hm2 => ?_
+    dsimp only [Arg.val] at hm2
+    exact hQ 1#64 wsL accL ppos m2 hwsLl (Or.inr rfl) (sep3_3_back hm2)
+      (fun _ => ⟨haccCap, hpposLe, done, hparse, heval⟩)
 
 /-- `bvpoly_acc_hyps` satisfies `accHypsSpec`. -/
 public theorem bvpoly_acc_hyps_wp (Γ : Env)
@@ -655,7 +663,7 @@ public theorem bvpoly_acc_hyps_wp (Γ : Env)
   rintro ⟨prob, pwords, cert, cwords, work, cap, ⟨⟩⟩ mem Q X
     ⟨ps, cs, ws, stAcc, stPos, R, hm, hpw, hcw, hpsGe6, hpsLt, hcsLt, hwl,
       hcapPos, hcapLt, hstAccCap, hstPosLe, hQ⟩
-  unfold Func.wp bvpoly_acc_hyps_body
+  dsimp only [Func.wp, bvpoly_acc_hyps_body, op1, op2]
   have hps5 : 5 < ps.length := Nat.lt_of_lt_of_le (by decide) hpsGe6
   have hzeroRet : ∀ ws' ml', ws'.length = ws.length →
       (array (t := i64) prob ps ⋆ array (t := i64) cert cs ⋆ array (t := i64) work ws' ⋆
@@ -663,110 +671,87 @@ public theorem bvpoly_acc_hyps_wp (Γ : Env)
       Q (0#64, ()) ml' :=
     fun ws' ml' hl hm' => hQ 0#64 ws' stAcc stPos ml' hl (Or.inl rfl) hm'
       (fun h => absurd h (by decide))
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_inv (ts := [i64, i64, i64, i64])
-        (fun (accH, pposH, cposH, jH, ()) ml => ∃ (wsH : List (BitVec 64))
-            (done : List (List BvTerm)),
-          wsH.length = ws.length ∧
-          accH.toNat ≤ cap.toNat ∧
-          jH.toNat ≤ (ps.getD 5 0#64).toNat ∧
-          pposH.toNat ≤ ps.length ∧
-          cposH.toNat ≤ cs.length ∧
-          parsePolysAt ps jH.toNat stPos.toNat = some (done, pposH.toNat) ∧
-          (∀ (w : Nat) (_hw : w ≤ 64) (env : Nat → BitVec w),
-            HypsZero env done →
-            evalPoly env (termsSlice wsH cap.toNat 0 accH.toNat) =
-              evalPoly env (termsSlice ws cap.toNat 0 stAcc.toNat)) ∧
-          (array (t := i64) prob ps ⋆ array (t := i64) cert cs ⋆ array (t := i64) work wsH ⋆
-            array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R) ml)
-        (fun (_, _, _, jH, ()) _ => (ps.getD 5 0#64).toNat - jH.toNat)
-        (fun J hJ => ?_) (fun J (accH, pposH, cposH, jH, ()) ml hinv ih => ?_)
-      · sym =>
-          fsteps
-          tactic =>
-            exact ⟨ws, [], rfl, hstAccCap, Nat.zero_le _, hstPosLe, Nat.zero_le _, rfl,
-              fun _ _ _ _ => rfl, hm⟩
-      · rcases hinv with ⟨wsH, done, hwsHl, haccCap, hjLe, hpposLe, hcposLe, hparse, heval, hml⟩
-        sym =>
-          fsteps_nogrp
-          · fcall hPE
-            rename_i pEnd hpEnd
-            fsteps_nogrp
-            · tactic => exact hzeroRet wsH ml hwsHl (by fperm!)
-            · fcall hPE
-              rename_i cEnd hcEnd
-              fsteps_nogrp
-              · tactic => exact hzeroRet wsH ml hwsHl (by fperm!)
-              · ftactic =>
-                  rename_i hjLt hpNe
-                  obtain ⟨hpposLt, hpLe, hpposLt1, polyP, hpolyP⟩ := hpEnd hpNe
-                  obtain ⟨hcposLt, hcLe, hcposLt1, polyQ, hpolyQ⟩ := hcEnd hc
-                  have hspP := array64_split_slice prob ps pposH.toNat pEnd.toNat
-                    (Nat.le_of_lt hpposLt1) hpLe
-                    (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hpsLt (by decide)) (by decide))
-                  have hspC := array64_split_slice cert cs cposH.toNat cEnd.toNat
-                    (Nat.le_of_lt hcposLt1) hcLe
-                    (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hcsLt (by decide)) (by decide))
-                  rw [bv64_addr_mul8 prob pposH] at hspP
-                  rw [bv64_addr_mul8 cert cposH] at hspC
-                  have hml' : (array (t := i64) (cert + cposH * 8#64)
-                        ((cs.drop cposH.toNat).take (cEnd.toNat - cposH.toNat)) ⋆
-                      array (t := i64) (prob + pposH * 8#64)
-                        ((ps.drop pposH.toNat).take (pEnd.toNat - pposH.toNat)) ⋆
-                      array (t := i64) work wsH ⋆
-                      (array (t := i64) prob (ps.take pposH.toNat) ⋆
-                       array (t := i64) (prob + BitVec.ofNat 64 (8 * pEnd.toNat))
-                         (ps.drop pEnd.toNat) ⋆
-                       array (t := i64) cert (cs.take cposH.toNat) ⋆
-                       array (t := i64) (cert + BitVec.ofNat 64 (8 * cEnd.toNat))
-                         (cs.drop cEnd.toNat) ⋆
-                       array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R)) ml := by
-                    rw [hspP, hspC] at hml
-                    fperm! hml
-                  have hpqS := parsePolyAt_slice_len hpolyQ
-                  have hppS := parsePolyAt_slice_len hpolyP
-                  have hj1 : (jH + 1).toNat = jH.toNat + 1 := bv64_add1_of_lt hjLt
-                  have hjLt' : jH.toNat < (ps.getD 5 0#64).toNat := by
-                    rw [← getD0_eq_getElem ps 5 hps5] at hjLt; exact hjLt
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      apply wp_call_of_spec
-                      apply hMA
-                      dsimp only [vals, Arg.val]
-                      refine ⟨_, _, _, polyQ, polyP, _, hml', hpqS, hppS,
-                        length_drop_take_lt hcsLt, length_drop_take_lt hpsLt,
-                        by rw [hwsHl, hwl]; exact Nat.mul_le_mul_right cap.toNat (by decide),
-                        haccCap, hcapLt, fun accH' wsH' ml' hwsH'l hmlOut haccOk => ?_⟩
-                      sym =>
-                        fsteps
-                        · tactic =>
-                            exact hzeroRet wsH' ml' (hwsH'l.trans hwsHl)
-                              (by rw [hspP, hspC]; fperm! hmlOut)
-                        · tactic => rw [hj1]; exact Nat.sub_succ_lt_self _ _ hjLt'
-                        · tactic =>
-                            obtain ⟨_, haccCap', haccEval⟩ := haccOk hc
-                            refine ⟨wsH', done ++ [polyP], hwsH'l.trans hwsHl,
-                              haccCap', hj1 ▸ hjLt', hpLe, hcLe, ?_,
-                              fun w hw env hhz => ?_, by rw [hspP, hspC]; fperm! hmlOut⟩
-                            · rw [hj1]
-                              exact parsePolysAt_add ps jH.toNat 1 stPos.toNat hparse (by
-                                simp only [parsePolysAt, Option.bind_eq_bind, hpolyP,
-                                  Option.bind_some])
-                            · have hhzPrev : HypsZero env done :=
-                                fun h hh => hhz h (List.mem_append_left _ hh)
-                              have hhzP : evalPoly env polyP = 0#w :=
-                                hhz polyP (List.mem_append_right _ List.mem_cons_self)
-                              rw [haccEval w hw env, heval w hw env hhzPrev, hhzP,
-                                  BitVec.mul_zero, BitVec.mul_zero, BitVec.add_zero]
-          · fsteps
-            tactic =>
-              rw [← getD0_eq_getElem ps 5 hps5] at hc
-              have hjEq : jH.toNat = (ps.getD 5 0#64).toNat := by wnf_omega
-              rw [hjEq] at hparse
-              refine hQ 1#64 wsH accH pposH _ hwsHl (Or.inr rfl) (by fperm!) (fun _ =>
-                ⟨haccCap, hpposLe, done, hparse, heval⟩)
+  refine wp_step_mul_i64 (wp_mul_add ?_)
+  dsimp only [Arg.val]
+  refine wp_load_a64 0 (addr_mul8_imm (work + 6#64 * cap * 8#64) 0) (sep4_4 hm) Nat.zero_lt_two ?_
+  refine wp_load_a64 1 (addr_mul8_imm (work + 6#64 * cap * 8#64) 1) (sep4_4 hm) Nat.one_lt_two ?_
+  refine wp_load_a64 5 (addr_mul8_imm prob 5) (sep4_1 hm) hps5 ?_
+  refine wp_loop_inv (ts := [i64, i64, i64, i64])
+    (fun (accH, pposH, cposH, jH, ()) ml => ∃ (wsH : List (BitVec 64))
+        (done : List (List BvTerm)),
+      wsH.length = ws.length ∧ accH.toNat ≤ cap.toNat ∧
+      jH.toNat ≤ (ps.getD 5 0#64).toNat ∧ pposH.toNat ≤ ps.length ∧ cposH.toNat ≤ cs.length ∧
+      parsePolysAt ps jH.toNat stPos.toNat = some (done, pposH.toNat) ∧
+      (∀ (w : Nat) (_hw : w ≤ 64) (env : Nat → BitVec w),
+        HypsZero env done →
+        evalPoly env (termsSlice wsH cap.toNat 0 accH.toNat) =
+          evalPoly env (termsSlice ws cap.toNat 0 stAcc.toNat)) ∧
+      (array (t := i64) prob ps ⋆ array (t := i64) cert cs ⋆ array (t := i64) work wsH ⋆
+        array (t := i64) (work + 6#64 * cap * 8#64) [stAcc, stPos] ⋆ R) ml)
+    (fun (_, _, _, jH, ()) _ => (ps.getD 5 0#64).toNat - jH.toNat)
+    (fun J hJ => by
+      rw [wp_jump]; dsimp only [vals, Arg.val]
+      exact hJ _ mem ⟨ws, [], rfl, hstAccCap, Nat.zero_le _, hstPosLe, Nat.zero_le _, rfl,
+        fun _ _ _ _ => rfl, hm⟩)
+    (fun J ((accH : BitVec 64), (pposH : BitVec 64), (cposH : BitVec 64), (jH : BitVec 64), ())
+      ml hinv ih => ?_)
+  rcases hinv with ⟨wsH, done, hwsHl, haccCap, hjLe, hpposLe, hcposLe, hparse, heval, hml⟩
+  dsimp only [Blocks.get_here]
+  refine wp_jnz_ult (fun hjLt => ?_) fun hjGe => ?_
+  · dsimp only [Arg.val] at hjLt
+    refine call_step hPE ⟨ps, _, sep4_1 hml, hpw, hpsLt, fun pEnd hpEnd => ?_⟩
+    dsimp only [vals, Tup.map, Arg.val] at hpEnd ⊢
+    refine wp_jnz_eq (fun _ => hzeroRet wsH ml hwsHl hml) fun hpNe => ?_
+    refine call_step hPE ⟨cs, _, sep4_2 hml, hcw, hcsLt, fun cEnd hcEnd => ?_⟩
+    dsimp only [vals, Tup.map, Arg.val] at hcEnd ⊢
+    refine wp_jnz_eq (fun _ => hzeroRet wsH ml hwsHl hml) fun hcNe => ?_
+    dsimp only [Arg.val] at hpNe hcNe
+    obtain ⟨hpposLt, hpLe, hpposLt1, polyP, hpolyP⟩ := hpEnd hpNe
+    obtain ⟨hcposLt, hcLe, hcposLt1, polyQ, hpolyQ⟩ := hcEnd hcNe
+    have hspP := array64_split_slice prob ps pposH.toNat pEnd.toNat (Nat.le_of_lt hpposLt1) hpLe
+      (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hpsLt (by decide)) (by decide))
+    have hspC := array64_split_slice cert cs cposH.toNat cEnd.toNat (Nat.le_of_lt hcposLt1) hcLe
+      (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hcsLt (by decide)) (by decide))
+    rw [bv64_addr_mul8 prob pposH] at hspP
+    rw [bv64_addr_mul8 cert cposH] at hspC
+    have hml' := (sep_hyps_eq ..) ▸ hspC ▸ hspP ▸ hml
+    have hj1 : (jH + 1).toNat = jH.toNat + 1 := bv64_add1_of_lt hjLt
+    have hjLt' : jH.toNat < (ps.getD 5 0#64).toNat := (getD0_eq_getElem ps 5 hps5).symm ▸ hjLt
+    refine wp_mul_add (wp_mul_add ?_)
+    refine call_step hMA ⟨_, _, _, polyQ, polyP, _, hml',
+      parsePolyAt_slice_len hpolyQ, parsePolyAt_slice_len hpolyP,
+      length_drop_take_lt hcsLt, length_drop_take_lt hpsLt,
+      by rw [hwsHl, hwl]; exact Nat.mul_le_mul_right cap.toNat (by decide),
+      haccCap, hcapLt, fun accH' wsH' ml' hwsH'l hmlOut haccOk => ?_⟩
+    dsimp only [vals, Tup.map, Arg.val] at hmlOut haccOk ⊢
+    have hmlBack := hspP.symm ▸ hspC.symm ▸ (sep_hyps_eq ..).symm ▸ hmlOut
+    refine wp_jnz_eq (fun _ => hzeroRet wsH' ml' (hwsH'l.trans hwsHl) hmlBack) fun haccNe => ?_
+    dsimp only [Arg.val] at haccNe
+    refine wp_step_add_i64 ?_
+    rw [wp_jump]; dsimp only [vals, Arg.val]
+    obtain ⟨_, haccCap', haccEval⟩ := haccOk haccNe
+    refine ih (accH', pEnd, cEnd, jH + 1, ()) ml'
+      (by dsimp only; rw [hj1]; exact Nat.sub_succ_lt_self _ _ hjLt')
+      ⟨wsH', done ++ [polyP], hwsH'l.trans hwsHl, haccCap', hj1 ▸ hjLt', hpLe, hcLe,
+        by rw [hj1]; exact parsePolysAt_add ps jH.toNat 1 stPos.toNat hparse
+            (by simp only [parsePolysAt, Option.bind_eq_bind, hpolyP, Option.bind_some]),
+        fun w hw env hhz => by
+          have hhzPrev : HypsZero env done := fun h hh => hhz h (List.mem_append_left _ hh)
+          have hhzP : evalPoly env polyP = 0#w :=
+            hhz polyP (List.mem_append_right _ List.mem_cons_self)
+          rw [haccEval w hw env, heval w hw env hhzPrev, hhzP,
+            BitVec.mul_zero, BitVec.mul_zero, BitVec.add_zero],
+        hmlBack⟩
+  · dsimp only [Arg.val] at hjGe
+    have hjGe' : (ps.getD 5 0#64).toNat ≤ jH.toNat := (getD0_eq_getElem ps 5 hps5).symm ▸ hjGe
+    have hjEq : jH.toNat = (ps.getD 5 0#64).toNat := Nat.le_antisymm hjLe hjGe'
+    rw [hjEq] at hparse
+    refine wp_store_a64 0 (addr_mul8_imm (work + 6#64 * cap * 8#64) 0)
+      (sep4_4 hml) Nat.zero_lt_two fun m1 hm1 => ?_
+    refine wp_store_a64 1 (addr_mul8_imm (work + 6#64 * cap * 8#64) 1)
+      hm1 Nat.one_lt_two fun m2 hm2 => ?_
+    dsimp only [Arg.val] at hm2
+    exact hQ 1#64 wsH accH pposH m2 hwsHl (Or.inr rfl) (sep4_4_back hm2)
+      (fun _ => ⟨haccCap, hpposLe, done, hparse, heval⟩)
 
 end LeanQbe.T.Examples.GrindCheckers.BvPoly

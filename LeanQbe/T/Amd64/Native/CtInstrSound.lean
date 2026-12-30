@@ -1117,7 +1117,7 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   letI : AddressSize := .mk .W64
   cases op with
-  | cld | std | movs _ | stos _ | div _ | idiv _
+  | cld | std | cwd | movs _ | stos _ | div _ | idiv _
   | bsr _ _ | btc _ _ | xchg _ _ => dsimp only [ctCheckOp] at hchk; cases hchk
   | add _ _ => exact ctCheckAdd_sound hspEq hdepth hdisjScr hslotsIn hlow hchk p htr₁ htr₂
   | sub _ _ => exact ctCheckSub_sound hspEq hdepth hdisjScr hslotsIn hlow hchk p htr₁ htr₂
