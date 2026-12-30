@@ -947,6 +947,9 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeTopBridge
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeTopBridgeBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2AccelTcSafeWitness
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2All5DropTc4Loop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2All5DropTc4LoopBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2All5DropTc4Top
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2All5Tc4FuseHooks
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2All5Tc4FuseLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2All5Tc4FuseStep
