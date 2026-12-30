@@ -19,6 +19,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 
 @[expose] public section
 
+
+
 /-! ## 3. Core 1 `sg_update_fg` (`0x0d30 .. 0x0dca`) -/
 
 def fgProBlock1 : List (Nat × MiniOp4 × Nat) :=
@@ -215,7 +217,7 @@ private theorem sgUpdateFg_join_step {outPtr fPtr gPtr : BitVec 32} {nu k rem : 
     (tr := [(0x0d70#32, none, .pure), (0x0d72#32, none, .pure), (0x0d74#32, none, .pure),
             (0x0d78#32, none, .pure), (0x0d7a#32, none, .pure), (0x0d7c#32, none, .pure),
             (0x0d80#32, none, .pure)]) himL
-    (by simp only [fgJoinBlock1, SLBlock4PreS, Mini4PreS, and_self])
+    ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
     (by
       dsimp only [fgJoinBlock1, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
         SRegs.get, SRegs.set, rJ1, a5_2, a5_1, c1, c2]
@@ -226,7 +228,7 @@ private theorem sgUpdateFg_join_step {outPtr fPtr gPtr : BitVec 32} {nu k rem : 
     (im := im) (im' := im) (pops := []) (pops' := [])
     (tr := [(0x0d84#32, none, .pure), (0x0d86#32, none, .pure), (0x0d88#32, none, .pure),
             (0x0d8a#32, none, .pure), (0x0d8c#32, none, .pure), (0x0d90#32, none, .pure)]) himL
-    (by simp only [fgJoinBlock2, SLBlock4PreS, Mini4PreS, and_self])
+    ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
     (by
       dsimp only [fgJoinBlock2, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
         SRegs.get, SRegs.set, rJ2, rJ1, t0']
@@ -395,7 +397,7 @@ private theorem sgUpdateFg_loop_exec {im₀ : Imem} {outPtr fPtr gPtr u v ra sp0
     have hmid := slBlock4S_exec hc.1.1.1.1.1.1.1.2 (r := rH) (r' := rM)
       (im := im) (im' := im) (pops := []) (pops' := [])
       (tr := [(0x0dbc#32, none, .pure), (0x0dc0#32, none, .pure), (0x0dc4#32, none, .pure)]) himL
-      (by simp only [fgLpMidSBlock, SLBlock4PreS, Mini4PreS, and_self])
+      ⟨trivial, trivial, trivial, trivial⟩
       (by
         dsimp only [fgLpMidSBlock, evalSLBlock4S, execMini4S, evalBinOp4,
           SRegs.get, SRegs.set, rM, rH]
@@ -454,8 +456,9 @@ private theorem sgUpdateFg_loop_exec {im₀ : Imem} {outPtr fPtr gPtr u v ra sp0
               (2 : Int) ^ (32 * k + 30) * ((rF.t2.toNat / 2 ^ 30 : Nat) : Int) +
               (2 : Int) ^ (32 * (k + 1)) * rF.t0.toInt =
               u.toInt * imemReadS32Limbs im₀ fPtr k + v.toInt * imemReadS32Limbs im₀ gPtr k) :=
-      coreObsIoExec_pointwise fun _ _ ⟨rJ, hcJ, himJ, hLJ, hraJ, hspJ, hs0J, hs1J, ha0J, _, _, ht2J,
-        ht0J, ht1J⟩ => by
+      coreObsIoExec_pointwise fun _ _ h_pt => by
+        rcases h_pt with ⟨rJ, hcJ, himJ, hLJ, hraJ, hspJ, hs0J, hs1J, ha0J, _, _, ht2J,
+        ht0J, ht1J⟩
         subst hcJ himJ
         refine (branchS_exec hc.1.1.2 rJ im' hLJ (taken := false) (nextPc := 0x0dac)
           (by dsimp only [evalBrCond, SRegs.get]; rw [ht1J]; decide) (by decide)).conseq
@@ -529,7 +532,7 @@ private theorem sgUpdateFg_loop_exec {im₀ : Imem} {outPtr fPtr gPtr u v ra sp0
     have hmid := slBlock4S_exec hc.1.1.1.1.1.1.1.1.2 (r := rH) (r' := rM)
       (im := im) (im' := im) (pops := []) (pops' := [])
       (tr := [(0x0d64#32, none, .pure), (0x0d68#32, none, .pure), (0x0d6c#32, none, .pure)]) himL
-      (by simp only [fgLpMidUBlock, SLBlock4PreS, Mini4PreS, and_self])
+      ⟨trivial, trivial, trivial, trivial⟩
       (by
         dsimp only [fgLpMidUBlock, evalSLBlock4S, execMini4S, evalBinOp4,
           SRegs.get, SRegs.set, rM, rH]
@@ -594,8 +597,9 @@ private theorem sgUpdateFg_loop_exec {im₀ : Imem} {outPtr fPtr gPtr u v ra sp0
               (2 : Int) ^ (32 * nu + 30) * ((rF.t2.toNat / 2 ^ 30 : Nat) : Int) +
               (2 : Int) ^ (32 * (nu + 1)) * rF.t0.toInt =
               u.toInt * imemReadS32Limbs im₀ fPtr nu + v.toInt * imemReadS32Limbs im₀ gPtr nu) :=
-      coreObsIoExec_pointwise fun _ _ ⟨rJ, hcJ, himJ, hLJ, hraJ, hspJ, hs0J, hs1J, ha0J, ha1J, ha2J,
-        ht2J, ht0J, ht1J⟩ => by
+      coreObsIoExec_pointwise fun _ _ h_pt => by
+        rcases h_pt with ⟨rJ, hcJ, himJ, hLJ, hraJ, hspJ, hs0J, hs1J, ha0J, ha1J, ha2J,
+        ht2J, ht0J, ht1J⟩
         subst hcJ himJ
         have hbr2 := branchS_exec hc.1.1.2 rJ im' hLJ (taken := true) (nextPc := 0x0d58)
           (by dsimp only [evalBrCond, SRegs.get]; rw [ht1J, ht1Next]; exact bv32_bgez_of_lt hremLt)
@@ -923,7 +927,8 @@ theorem sgUpdateFg_c1_exec {c₀ : BioCoreState} {im₀ : Imem}
         im'.readWord (BitVec.ofNat 10 ((outPtr + BitVec.ofNat 32 (4 * nu)).toNat / 4)) ∧
       imemReadS32Limbs im' outPtr nu = (u.toInt * F + v.toInt * G) / 2 ^ 30 ∧
       imemAgreeOutside im₀ im' (outPtr.toNat / 4) (outPtr.toNat / 4 + (nu + 1)))
-    fun c₁ im₁ ⟨rF, hc1, him1L, him1Agr, hraF, hspF, hs0F, hs1F, ha0F, hInvF⟩ => by
+    fun c₁ im₁ h_pt => by
+      rcases h_pt with ⟨rF, hc1, him1L, him1Agr, hraF, hspF, hs0F, hs1F, ha0F, hInvF⟩
       let wTop := ((rF.t2.ushiftRight 16).ushiftRight 14) ||| (rF.t0 <<< 2)
       let imF := im₁.writeWord ((outPtr + BitVec.ofNat 32 (4 * nu)).extractLsb' 2 10) wTop
       let rE := { rF with a5 := wTop, t0 := rF.t0 <<< 2 }

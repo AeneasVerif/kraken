@@ -610,7 +610,7 @@ noncomputable def bioToKrakenRegs (c : BioCoreState) : RegFile 32 :=
 
 theorem bioToKrakenRegs_get (c : BioCoreState) (r : Reg) (hr : r.toNat < 16) :
     (bioToKrakenRegs c).get r = c.regs.get r := by
-  cases r <;> first | rfl | (simp [Reg.toNat] at hr)
+  cases r <;> first | rfl | exact absurd hr (by decide)
 
 /-- Construct the Kraken `MachineState 32` corresponding to `(cid, c, im)`. -/
 noncomputable def mkKrakenState (cid : CoreId) (c : BioCoreState) (im : Imem) : MachineState 32 :=

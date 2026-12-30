@@ -35,10 +35,21 @@ private theorem getD_skip_eq {a b : List (BitVec 32)} {n i : Nat}
     (ha : a.length = n) :
     (a ++ b).getD (n + i) 0#32 = b.getD i 0#32 := by
   rw [getD_skip_l ha (Nat.le_add_right n i), Nat.add_sub_cancel_left]
-
 private theorem strip_push8_w8 (pc : Nat) (f : FifoId) (ptr : BitVec 32) (x : Nat) :
     stripPureOps (push8Trace pc f ptr (w8OfNat x)) = (w8OfNat x).map (.fifoPush f) :=
   stripPureOps_push8 pc f ptr (w8OfNat x) (w8_len x)
+
+private theorem gskip {a b : List (BitVec 32)} {t i : Nat} (h : a.length ≤ t) :
+    (a ++ b).getD (t + i) 0#32 = b.getD (t - a.length + i) 0#32 := by
+  rw [getD_skip_l rfl (by omega), Nat.add_comm t i, Nat.add_sub_assoc h i, Nat.add_comm]
+
+private theorem gskip0 {a b : List (BitVec 32)} {k : Nat} (h : a.length ≤ k) :
+    (a ++ b).getD k 0#32 = b.getD (k - a.length) 0#32 :=
+  getD_skip_l rfl h
+
+private theorem ghead {a b : List (BitVec 32)} {i : Nat} (h : i < a.length) :
+    (a ++ b).getD i 0#32 = a.getD i 0#32 :=
+  getD_slice_head h
 
 private theorem strip_pop8_w8 (pc : Nat) (f : FifoId) (ptr : BitVec 32) (x : Nat) :
     stripPureOps (pop8Trace pc f ptr (w8OfNat x)) = (w8OfNat x).map (.fifoPop f) :=
@@ -310,27 +321,29 @@ private theorem c1_strip_zaddu (b : Fin 3) (idx : Nat) (zs : Ecdh4ZadduStep)
   have hp1 := map_tokPush8_eq (f := 1) (t := 12) (tv := tv) (w8_len zs.rp2)
     (fun i hi => by
       simp only [tv, mkTokVal, pushZaddu, fid1_val, List.append_assoc]
-      rw [getD_skip_l (mul2H_len _ _) (by omega), show 12 + i - 12 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, mul2H_len, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hp2 := map_tokPush8_eq (f := 1) (t := 20) (tv := tv) (w8_len zs.rp)
     (fun i hi => by
       simp only [tv, mkTokVal, pushZaddu, fid1_val, List.append_assoc]
-      rw [getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        show 20 + i - 12 - 8 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hpq := map_tokPush8_eq (f := 2) (t := 56) (tv := tv) (w8_len zs.qyIn)
     (fun i hi => by
       simp only [tv, mkTokVal, pushZaddu, fid2_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        show 56 + i - 8 - 8 - 12 - 8 - 12 - 8 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hm2 := map_tokMul2Helper_eq (m2h := 0) (h2m := 1) (tm := 12) (th := 28) (tv := tv) hrp hdw
     (fun i hi => by
       simp only [tv, mkTokVal, pushZaddu, fid0_val, List.append_assoc]
-      rw [getD_skip_l (m2h_len _ _) (by omega), show 12 + i - 12 = i by omega]
-      exact getD_slice_head (by rw [m2h_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, m2h_len, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [m2h_len]; omega))
     (fun i _ => by
       simp only [tv, mkTokVal, pushZaddu, fid1_val, List.append_assoc]
       rw [getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
@@ -397,31 +410,35 @@ private theorem c1_strip_bwd_gen (b : Fin 3) (idx : Nat) (bs : Ecdh4BwdStep)
       exact getD_slice_head (by rw [m2h_len]; exact hi))
     (fun i hi => by
       simp only [tv, mkTokVal, pushBwd, fid1_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), show 8 + i - 8 = i by omega]
-      exact getD_slice_head (by rw [mul2H_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [mul2H_len]; omega))
   have hp0 := map_tokPop8_eq (f := 0) (t := 12) (tv := tv) (w8_len bs.invZ3)
     (fun i hi => by
       simp only [tv, mkTokVal, pushBwd, fid0_val, List.append_assoc]
-      rw [getD_skip_l (m2h_len _ _) (by omega), show 12 + i - 12 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, m2h_len, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hp1 := map_tokPush8_eq (f := 1) (t := 20) (tv := tv) (w8_len bs.invZ3)
     (fun i hi => by
       simp only [tv, mkTokVal, pushBwd, fid1_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), getD_skip_l (mul2H_len _ _) (by omega),
-        show 20 + i - 8 - 12 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hp2 := map_tokPush8_eq (f := 1) (t := 28) (tv := tv) (w8_len bs.yIn)
     (fun i hi => by
       simp only [tv, mkTokVal, pushBwd, fid1_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), getD_skip_l (mul2H_len _ _) (by omega),
-        getD_skip_l (w8_len _) (by omega), show 28 + i - 8 - 12 - 8 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hm2 := map_tokMul2Helper_eq (m2h := 0) (h2m := 1) (tm := 20) (th := 36) (tv := tv) hy hiz3
     (fun i hi => by
       simp only [tv, mkTokVal, pushBwd, fid0_val, List.append_assoc]
-      rw [getD_skip_l (m2h_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        show 20 + i - 12 - 8 = i by omega]
-      exact getD_slice_head (by rw [m2h_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, m2h_len, Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [m2h_len]; omega))
     (fun i _ => by
       simp only [tv, mkTokVal, pushBwd, fid1_val, List.append_assoc]
       rw [getD_skip_l (w8_len _) (by omega), getD_skip_l (mul2H_len _ _) (by omega),
@@ -467,38 +484,42 @@ private theorem c1_strip_dblIter (b : Fin 3) (s : Ecdh4DblStep) (isLast : Bool)
   have hpd2 := map_tokPush8_eq (f := 2) (t := 12) (tv := tv) (w8_len s.dVal)
     (fun i hi => by
       simp only [tv, mkTokVal, pushDblIter, fid2_val, List.append_assoc]
-      rw [getD_skip_l (mul2H_len _ _) (by omega), show 12 + i - 12 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, mul2H_len, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hpd1 := map_tokPush8_eq (f := 1) (t := 8) (tv := tv) (w8_len s.dVal)
     (fun i hi => by
       simp only [tv, mkTokVal, pushDblIter, fid1_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), show 8 + i - 8 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hm1 := map_tokMul2Helper_eq (m2h := 0) (h2m := 1) (tm := 0) (th := 16) (tv := tv) hd hx
     (fun i hi => by
       simp only [tv, mkTokVal, pushDblIter, fid0_val, Nat.zero_add, List.append_assoc]
       exact getD_slice_head (by rw [m2h_len]; exact hi))
     (fun i hi => by
       simp only [tv, mkTokVal, pushDblIter, fid1_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), getD_skip_l (w8_len _) (by omega),
-        show 16 + i - 8 - 8 = i by omega]
-      exact getD_slice_head (by rw [mul2H_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [mul2H_len]; omega))
   have hpy4 := map_tokPop8_eq (f := 3) (t := 20) (tv := tv) (w8_len s.y4)
     (fun i hi => by
       simp only [tv, mkTokVal, pushDblIter, fid3_val, List.append_assoc]
-      rw [getD_skip_l (m2h_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        show 20 + i - 12 - 8 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, m2h_len, Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hm2 := map_tokMul2Helper_eq (m2h := 0) (h2m := 1) (tm := 12) (th := 28) (tv := tv) ha hdx
     (fun i hi => by
       simp only [tv, mkTokVal, pushDblIter, fid0_val, List.append_assoc]
-      rw [getD_skip_l (m2h_len _ _) (by omega), show 12 + i - 12 = i by omega]
-      exact getD_slice_head (by rw [m2h_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, m2h_len, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [m2h_len]; omega))
     (fun i hi => by
       simp only [tv, mkTokVal, pushDblIter, fid1_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), show 28 + i - 8 - 8 - 12 = i by omega]
-      exact getD_slice_head (by rw [mul2H_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [mul2H_len]; omega))
   have hpp := map_tokPop8_eq (f := 0) (t := 24) (tv := tv) (w8_len s.pVal)
     (fun i _ => by
       simp only [tv, mkTokVal, pushDblIter, fid0_val, List.append_assoc]
@@ -550,82 +571,83 @@ private theorem c1_strip_madd (b : Fin 3) (m : Ecdh4Madd)
   have hm1 := map_tokMul2Helper_eq (m2h := 0) (h2m := 1) (tm := 1) (th := 9) (tv := tv) hqx hzsq
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, fid0_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), show 1 + i - 1 = i by omega]
-      exact getD_slice_head (by rw [m2h_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, List.length_singleton, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [m2h_len]; omega))
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, fid1_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (w8_len _) (by omega),
-        show 9 + i - 1 - 8 = i by omega]
-      exact getD_slice_head (by rw [mul2H_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [mul2H_len]; omega))
   have hpqy := map_tokPush8_eq (f := 1) (t := 21) (tv := tv) (w8_len m.qy)
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, fid1_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), show 21 + i - 1 - 8 - 12 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hm2 := map_tokMul2Helper_eq (m2h := 0) (h2m := 1) (tm := 13) (th := 29) (tv := tv) hqy hz13
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, fid0_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (m2h_len _ _) (by omega),
-        show 13 + i - 1 - 12 = i by omega]
-      exact getD_slice_head (by rw [m2h_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, m2h_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [m2h_len]; omega))
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, fid1_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        show 29 + i - 1 - 8 - 12 - 8 = i by omega]
-      exact getD_slice_head (by rw [mul2H_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [mul2H_len]; omega))
   have hps2 := map_tokPop8_eq (f := 0) (t := 25) (tv := tv) (w8_len m.s2p)
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, fid0_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (m2h_len _ _) (by omega),
-        getD_skip_l (m2h_len _ _) (by omega), show 25 + i - 1 - 12 - 12 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, m2h_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hm3 := map_tokMul2Helper_eq (m2h := 0) (h2m := 1) (tm := 33) (th := 41) (tv := tv) hh hiV
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, pushMadd2, fid0_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (m2h_len _ _) (by omega),
-        getD_skip_l (m2h_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        show 33 + i - 1 - 12 - 12 - 8 = i by omega]
-      exact getD_slice_head (by rw [m2h_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, m2h_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [m2h_len]; omega))
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, pushMadd2, fid1_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), show 41 + i - 1 - 8 - 12 - 8 - 12 = i by omega]
-      exact getD_slice_head (by rw [mul2H_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [mul2H_len]; omega))
   have hpr2 := map_tokPush8_eq (f := 1) (t := 53) (tv := tv) (w8_len m.r2)
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, pushMadd2, fid1_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (mul2H_len _ _) (by omega),
-        show 53 + i - 1 - 8 - 12 - 8 - 12 - 12 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hpr := map_tokPush8_eq (f := 1) (t := 61) (tv := tv) (w8_len m.rVal)
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, pushMadd2, fid1_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (mul2H_len _ _) (by omega),
-        getD_skip_l (w8_len _) (by omega), show 61 + i - 1 - 8 - 12 - 8 - 12 - 12 - 8 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hpy1 := map_tokPush8_eq (f := 1) (t := 69) (tv := tv) (w8_len m.accIn.y)
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, pushMadd2, fid1_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (mul2H_len _ _) (by omega), getD_skip_l (mul2H_len _ _) (by omega),
-        getD_skip_l (w8_len _) (by omega), getD_skip_l (w8_len _) (by omega),
-        show 69 + i - 1 - 8 - 12 - 8 - 12 - 12 - 8 - 8 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hm4 := map_tokMul2Helper_eq (m2h := 0) (h2m := 1) (tm := 45) (th := 77) (tv := tv) hr hdv
     (fun i hi => by
       simp only [tv, mkTokVal, catF, pushMadd1, pushMadd2, fid0_val, List.append_assoc]
-      rw [getD_skip_1 (by omega), getD_skip_l (m2h_len _ _) (by omega),
-        getD_skip_l (m2h_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        getD_skip_l (m2h_len _ _) (by omega), show 45 + i - 1 - 12 - 12 - 8 - 12 = i by omega]
-      exact getD_slice_head (by rw [m2h_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, m2h_len, List.length_singleton,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [m2h_len]; omega))
     (fun i _ => by
       simp only [tv, mkTokVal, catF, pushMadd1, pushMadd2, fid1_val, List.append_assoc]
       rw [getD_skip_1 (by omega), getD_skip_l (w8_len _) (by omega),
@@ -1199,40 +1221,44 @@ private theorem c1_strip_sg1Bwd0 (M : Ecdh4Model)
       simp only [tv, mkTokVal, catF]
       rw [getD_skip_l (pushSafeGcd_len_1 M.sg1) (by omega)]
       simp only [pushBwd, fid1_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), show 16 + i - 8 - 8 = i by omega]
-      exact getD_slice_head (by rw [mul2H_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [mul2H_len]; omega))
   have hp0 := map_tokPop8_eq (f := 0) (t := 20) (tv := tv) (w8_len bs0.invZ3)
     (fun i hi => by
       simp only [tv, mkTokVal, catF]
       rw [getD_skip_l (pushSafeGcd_len_0 M.sg1) (by omega)]
       simp only [pushBwd, fid0_val, List.append_assoc]
-      rw [getD_skip_l (m2h_len _ _) (by omega), show 20 + i - 8 - 12 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, m2h_len, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hp1 := map_tokPush8_eq (f := 1) (t := 28) (tv := tv) (w8_len bs0.invZ3)
     (fun i hi => by
       simp only [tv, mkTokVal, catF]
       rw [getD_skip_l (pushSafeGcd_len_1 M.sg1) (by omega)]
       simp only [pushBwd, fid1_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), getD_skip_l (mul2H_len _ _) (by omega),
-        show 28 + i - 8 - 8 - 12 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hp2 := map_tokPush8_eq (f := 1) (t := 36) (tv := tv) (w8_len bs0.yIn)
     (fun i hi => by
       simp only [tv, mkTokVal, catF]
       rw [getD_skip_l (pushSafeGcd_len_1 M.sg1) (by omega)]
       simp only [pushBwd, fid1_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), getD_skip_l (mul2H_len _ _) (by omega),
-        getD_skip_l (w8_len _) (by omega), show 36 + i - 8 - 8 - 12 - 8 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, mul2H_len,
+        Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hm2 := map_tokMul2Helper_eq (m2h := 0) (h2m := 1) (tm := 28) (th := 44) (tv := tv)
     hbs0.2.2.1 hbs0.2.2.2
     (fun i hi => by
       simp only [tv, mkTokVal, catF]
       rw [getD_skip_l (pushSafeGcd_len_0 M.sg1) (by omega)]
       simp only [pushBwd, fid0_val, List.append_assoc]
-      rw [getD_skip_l (m2h_len _ _) (by omega), getD_skip_l (w8_len _) (by omega),
-        show 28 + i - 8 - 12 - 8 = i by omega]
-      exact getD_slice_head (by rw [m2h_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, m2h_len, Nat.reduceLeDiff, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [m2h_len]; omega))
     (fun i _ => by
       simp only [tv, mkTokVal, catF]
       rw [getD_skip_l (pushSafeGcd_len_1 M.sg1) (by omega)]
@@ -1397,8 +1423,9 @@ private theorem c1_strip_tail (M : Ecdh4Model)
   have hpy8 := map_tokPush8_eq (f := 1) (t := 1) (tv := tv8) (w8_len M.win0Dbl4.accOut.y)
     (fun i hi => by
       simp only [tv8, mkTokVal, catF, pushStage8Eq, pushDblPre, fid1_val]
-      rw [getD_skip_1 (by omega), show 1 + i - 1 = i by omega]
-      exact getD_slice_head (by rw [w8_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, List.length_singleton, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [w8_len]; omega))
   have hdbl := c1_strip_dblIter 2 M.dbl1Step true hd1.1 hd1.2.1 hd1.2.2.1 hd1.2.2.2
   simp only [↓reduceIte, nextBank3] at hdbl
   have hsg2 := c1_strip_safeGcd 0 M.sg2 (pushStage10 M 0) (pushStage10 M 2) (pushStage10 M 3) tv10
@@ -1413,8 +1440,9 @@ private theorem c1_strip_tail (M : Ecdh4Model)
       simp only [tv10, mkTokVal, catF]
       rw [getD_skip_l (pushSafeGcd_len_1 M.sg2) (by omega)]
       simp only [pushStage10, fid1_val, List.append_assoc]
-      rw [getD_skip_l (w8_len _) (by omega), show 16 + i - 8 - 8 = i by omega]
-      exact getD_slice_head (by rw [mul2H_len]; exact hi))
+      try rw [Nat.sub_add_comm (by decide)]
+      simp only [gskip, w8_len, Nat.reduceSub, Nat.zero_add, Nat.le_refl]
+      try exact ghead (by simp only [mul2H_len]; omega))
   have heB1 : (4#32 : BitVec 32) <<< 7 = 1#32 <<< (evB 1).val := by decide
   have hsg2' : ∀ rest,
       BioIoOp.evWait (1#32 <<< (evA 0).val) ::

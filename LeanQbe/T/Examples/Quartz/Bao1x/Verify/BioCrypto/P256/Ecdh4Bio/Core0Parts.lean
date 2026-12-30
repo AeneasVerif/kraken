@@ -556,21 +556,22 @@ private theorem getLast?_append_right {α : Type} (xs ys : List α) (hne : ys �
     | none => exact absurd (List.getLast?_eq_none_iff.mp hy) hne
     | some _ => rfl
 
+private theorem getLast?_flatten_of_getLast? {α : Type} :
+    ∀ {ls : List (List α)} {last : List α} {y : α},
+      ls.getLast? = some last → last.getLast? = some y → ls.flatten.getLast? = some y
+  | [], _, _, hl, _ => by cases hl
+  | [x], last, y, hl, hy => by
+    simp only [List.getLast?_singleton, Option.some.injEq] at hl
+    simpa [hl] using hy
+  | hd :: m :: tl, last, y, hl, hy => by
+    have htl : (m :: tl).flatten.getLast? = some y :=
+      getLast?_flatten_of_getLast? (by simpa [List.getLast?_cons] using hl) hy
+    rw [List.flatten_cons, getLast?_append_right _ _ (fun h0 => by simp [h0] at htl)]
+    exact htl
+
 private theorem core0FullTraceOf_last_halt (k px py : Nat) (M : Ecdh4Model) :
-    (core0FullTraceOf k px py M).getLast? = some (0x0210#32, none, .halt) := by
-  have htail : ∀ (xs : List CoreStepSpec),
-      (xs ++ ([(0x0202#32, none, .fifoPop 1 0#32), (0x0204#32, none, .readClk),
-        (0x0206#32, some (false, c0TstartAddr, 4), .pure), (0x0208#32, none, .pure),
-        (0x020a#32, none, .pure), (0x020c#32, none, .pure),
-        (0x020e#32, none, .fifoPushAny 3),
-          (0x0210#32, none, .halt)] : List CoreStepSpec)).getLast? =
-      some (0x0210#32, none, .halt) := fun xs => by
-    rw [getLast?_append_right _ _ (by simp)]
-    rfl
-  unfold core0FullTraceOf
-  dsimp only
-  simp only [List.flatten_cons, List.flatten_nil, List.append_nil, ← List.append_assoc]
-  exact htail _
+    (core0FullTraceOf k px py M).getLast? = some (0x0210#32, none, .halt) :=
+  getLast?_flatten_of_getLast? (ls := _) rfl rfl
 
 theorem core0FullTrace_last_halt (inp : P256Ecdh4Input) :
     (core0FullTrace inp).getLast? = some (0x0210#32, none, .halt) :=

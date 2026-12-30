@@ -372,8 +372,9 @@ theorem feAdd_c3_exec {c₀ : BioCoreState} {im₀ : Imem} {outPtr xPtr yPtr ra 
     exact ⟨hlk, hpc', ha0', hsp', hra', out, hval, hmod, hsep⟩
   refine (coreObsIoExec_of_kraken_ct (Q :=
     Q) hload hrel0 (imemStackDmem_dom 3 im₀) hpure hev').conseq
-    (fun _ _ h => h) fun c' im' ⟨ks', ⟨hpc', ha0', hsp', hra', out, hval, hmod, hsep⟩, hld', hr',
-      hag', _⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨ks', ⟨hpc', ha0', hsp', hra', out, hval, hmod, hsep⟩, hld', hr',
+      hag', _⟩
   have ⟨hnt', hnp', _, hpcR, hregsR, _, _⟩ := bioReg_of_rel hr'
   have ⟨hfe, hagOut⟩ := imem_of_rel_fe8At hr' hag' hout.1.2.2 hout.1.1 hout.2 hsep
   refine ⟨hld', hnt', hnp', ?_, ?_, ?_, ?_, by rw [hfe]; exact hval, by rw [hfe]; exact hmod,
@@ -469,8 +470,9 @@ theorem feSub_core_exec {cid : CoreId} {subBase foldBase : BitVec 32} {delta : I
     exact ⟨hlk, hpc', ha0', hsp', hra', out, hval, hmod, hsep⟩
   refine (coreObsIoExec_of_kraken_ct (Q :=
     Q) hload hrel0 (imemStackDmem_dom cid im₀) hpure hev').conseq
-    (fun _ _ h => h) fun c' im' ⟨ks', ⟨hpc', ha0', hsp', hra', out, hval, hmod, hsep⟩, hld', hr',
-      hag', _⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨ks', ⟨hpc', ha0', hsp', hra', out, hval, hmod, hsep⟩, hld', hr',
+      hag', _⟩
   have ⟨hnt', hnp', _, hpcR, hregsR, _, _⟩ := bioReg_of_rel hr'
   have ⟨hfe, hagOut⟩ := imem_of_rel_fe8At hr' hag' hout.1.2.2 hout.1.1 hout.2 hsep
   refine ⟨hld', hnt', hnp', ?_, ?_, ?_, ?_, by rw [hfe]; exact hval, by rw [hfe]; exact hmod,
@@ -559,8 +561,9 @@ theorem feFreeze_core_exec {cid : CoreId} {freezeBase foldBase : BitVec 32} {del
     exact ⟨hlk, hpc', ha0', hsp', hra', out, hmod, hltP, hsep⟩
   refine (coreObsIoExec_of_kraken_ct (Q :=
     Q) hload hrel0 (imemStackDmem_dom cid im₀) hpure hev').conseq
-    (fun _ _ h => h) fun c' im' ⟨ks', ⟨hpc', ha0', hsp', hra', out, hmod, hltP, hsep⟩, hld', hr',
-      hag', _⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨ks', ⟨hpc', ha0', hsp', hra', out, hmod, hltP, hsep⟩, hld', hr',
+      hag', _⟩
   have ⟨hnt', hnp', _, hpcR, hregsR, _, _⟩ := bioReg_of_rel hr'
   have ⟨hfe, hagOut⟩ := imem_of_rel_fe8At hr' hag' hout.1.2.2 hout.1.1 hout.2 hsep
   refine ⟨hld', hnt', hnp', ?_, ?_, ?_, ?_, by rw [hfe]; exact hmod, by rw [hfe]; exact hltP,
@@ -693,8 +696,9 @@ theorem feSub_c0_rodata_exec {c₀ : BioCoreState} {im₀ : Imem} {outPtr xPtr y
   refine (coreObsIoExec_of_kraken_ct_range (cid := 0) (baseWord := 844) (Q := Q)
     (by decide +kernel) (by decide +kernel) hload hrel0
     (imemRangeDmem_dom 844 (by decide +kernel) im₀) hpure hstoreL hev').conseq
-    (fun _ _ h => h) fun c' im' ⟨ks', ⟨hpc', ha0', hsp', hra', out, hval, hmod, hsep⟩,
-      hld', hr', hag', _⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨ks', ⟨hpc', ha0', hsp', hra', out, hval, hmod, hsep⟩,
+      hld', hr', hag', _⟩
   have ⟨hnt', hnp', _, hpcR, hregsR, _, _⟩ := bioReg_of_rel hr'
   have ⟨hfe, hagOut⟩ := imem_of_rel_fe8At_range hr' hag' hout.1.2.2
     (by have := hout.1.1; omega) hout.2 hsep
@@ -934,7 +938,7 @@ private theorem montRed8Lazy_spec_exact {img : ByteArray}
     (by have := hsubFold.2.2.1; have := hsubFold.1; omega) (by rw [htoNatJ]; omega) ?_
   have hx0 : d1.regs.set .x0
       (baseAddr + BitVec.ofNat 32 (redBase.toNat - baseAddr.toNat + 468 + 4)) =
-      d1.regs := by simp [RegFile.set]
+      d1.regs := rfl
   have hpcFold : pcAt baseAddr
       (((redBase.toNat - baseAddr.toNat + 468 : Nat) : Int) + delta.toInt).toNat =
       pcAt foldBase 0 := by
@@ -1069,8 +1073,9 @@ theorem montRed8Lazy_core_exec {cid : CoreId} {redBase foldBase : BitVec 32} {de
     exact ⟨hlk, hpc', ha0', hra', hsp', out, hval, hmod, hmul, hsep⟩
   refine (coreObsIoExec_of_kraken_ct (Q :=
     Q) hload hrel0 (imemStackDmem_dom cid im₀) hpure hev').conseq
-    (fun _ _ h => h) fun c' im' ⟨ks', ⟨hpc', ha0', hra', hsp', out, hval, hmod, hmul, hsep⟩, hld',
-      hr', hag', _⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨ks', ⟨hpc', ha0', hra', hsp', out, hval, hmod, hmul, hsep⟩, hld',
+      hr', hag', _⟩
   have ⟨hnt', hnp', _, hpcR, hregsR, _, _⟩ := bioReg_of_rel hr'
   have ⟨hfe, hagOut⟩ := imem_of_rel_fe8At hr' hag' hout.1.2.2 hout.1.1 hout.2 hsep
   refine ⟨hld', hnt', hnp', ?_, ?_, ?_, ?_, by rw [hfe]; exact hval, by rw [hfe]; exact hmod,
@@ -1250,7 +1255,8 @@ theorem zeroW_core_exec {cid : CoreId} {subrBase : BitVec 32}
     exact ⟨hlk, hpc', hsp', hra', hsep⟩
   refine (coreObsIoExec_of_kraken_ct (Q :=
     Q) hload hrel0 (imemStackDmem_dom cid im₀) hpure hev').conseq
-    (fun _ _ h => h) fun c' im' ⟨ks', ⟨hpc', hsp', hra', hsep⟩, hld', hr', hag', _⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨ks', ⟨hpc', hsp', hra', hsep⟩, hld', hr', hag', _⟩
   have ⟨hnt', hnp', _, hpcR, hregsR, _, _⟩ := bioReg_of_rel hr'
   have ⟨hw, hagOut⟩ :=
     imem_of_rel_wordsAt (ws' := List.replicate n 0#32) hr' hag' hdst.1.2.2 hdst.1.1
@@ -1326,7 +1332,8 @@ theorem isZeroMask_core_exec {cid : CoreId} {subrBase : BitVec 32}
     exact ⟨hlk, hpc', hdm', ha0', hsp', hra'⟩
   refine (coreObsIoExec_of_kraken_ct (Q :=
     Q) hload hrel0 (imemStackDmem_dom cid im₀) hpure hev').conseq
-    (fun _ _ h => h) fun c' im' ⟨ks', ⟨hpc', hdm', ha0', hsp', hra'⟩, hld', hr', hag', _⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨ks', ⟨hpc', hdm', ha0', hsp', hra'⟩, hld', hr', hag', _⟩
   have ⟨hnt', hnp', _, hpcR, hregsR, _, _⟩ := bioReg_of_rel hr'
   have himAg : imemAgreeOutside im₀ im' 0 0 := by
     have ⟨hw, hagOut⟩ := imem_of_rel_wordsAt (ws' := imemReadWords im₀ ptr 8) hr' hag'

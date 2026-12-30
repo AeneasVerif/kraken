@@ -248,11 +248,8 @@ theorem feSqrCompactPreRed_exec {cid : CoreId} {basePc redPc : Nat}
             (BitVec.ofNat 32 (basePc + 44), some (true, sp1, 4), .pure),
             (BitVec.ofNat 32 (basePc + 48), none, .pure),
             (BitVec.ofNat 32 (basePc + 52), none, .pure)]) hpro1.2 hpro2Both.1 hpro2Both.2
-  have heP1 : slBlockEndPc basePc (sqcProBlock1 basePc) = basePc + 24 := by
-    simp only [sqcProBlock1, slBlockEndPc]
-  have heP2 : slBlockEndPc (basePc + 24) (sqcProBlock2 basePc) = basePc + 56 := by
-    simp only [sqcProBlock2, slBlockEndPc]
-  rw [heP1] at hpro1; rw [heP2] at hpro2
+  rw [show slBlockEndPc basePc (sqcProBlock1 basePc) = basePc + 24 from rfl] at hpro1
+  rw [show slBlockEndPc (basePc + 24) (sqcProBlock2 basePc) = basePc + 56 from rfl] at hpro2
   have himPA : imemAgreeOutside im₀ imP (sp1.toNat / 4) (sp1.toNat / 4 + 20) := by
     have hw : ∀ (imX : Imem) (i : Nat) (v : BitVec 32), i < 20 →
         imemAgreeOutside im₀ imX (sp1.toNat / 4) (sp1.toNat / 4 + 20) →
@@ -293,12 +290,10 @@ theorem feSqrCompactPreRed_exec {cid : CoreId} {basePc redPc : Nat}
   let rFin := { rB with t2 := rB.a0 + rB.a5 }
   have hadd := slBlock4S_exec hc.1.2 (r := rB) (r' := rFin) (im := imF) (im' := imF)
     (pops := []) (pops' := []) (tr := [(BitVec.ofNat 32 (basePc + 616), none, .pure)]) hbody.2.1
-    (by simp only [SLBlock4PreS, Mini4PreS, and_self])
+    (by dsimp only [SLBlock4PreS, Mini4PreS]; exact ⟨trivial, trivial⟩)
     (by dsimp only [evalSLBlock4S, execMini4S, evalBinOp4, SRegs.get, SRegs.set, rFin])
-  have headd : slBlockEndPc (basePc + 616) [(basePc + 616, .bin .add .t2 .a0 .a5,
-    4)] = basePc + 620 := by
-    simp only [slBlockEndPc]
-  rw [headd] at hadd
+  rw [show slBlockEndPc (basePc + 616) [(basePc + 616, .bin .add .t2 .a0 .a5, 4)] =
+    basePc + 620 from rfl] at hadd
   have hjal := jal0S_exec hc.2 rFin imF hbody.2.1 (tgtPc := redPc) (by
     have h1 : (BitVec.ofNat 32 (basePc + 620) + (-1180 : Int64).toBitVec.setWidth 32) =
       BitVec.ofNat 32 redPc := by
@@ -382,14 +377,11 @@ theorem feSqrCompactPreRed_exec {cid : CoreId} {basePc redPc : Nat}
     intro i hi; apply BitVec.eq_of_toNat_eq
     rw [BitVec.extractLsb'_toNat, bv32_add_const_toNat (by omega), BitVec.toNat_ofNat]
     simp only [Nat.shiftRight_eq_div_pow]; omega
-  have hImRead : ∀ (j : Nat) (hj : j < 18), j ≠ 15 →
+  have hImRead : ∀ (j : Nat), j < 18 → j ≠ 15 →
       imF.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + j)) =
-      match j with
-      | 0 => T.lo.l0 | 1 => T.lo.l1 | 2 => T.lo.l2 | 3 => T.lo.l3
-      | 4 => T.lo.l4 | 5 => T.lo.l5 | 6 => T.lo.l6 | 7 => T.lo.l7
-      | 8 => T.hi.l0 | 9 => T.hi.l1 | 10 => T.hi.l2 | 11 => T.hi.l3
-      | 12 => T.hi.l4 | 13 => T.hi.l5 | 14 => T.hi.l6
-      | 16 => ra | _ => outPtr := by
+      [T.lo.l0, T.lo.l1, T.lo.l2, T.lo.l3, T.lo.l4, T.lo.l5, T.lo.l6, T.lo.l7,
+       T.hi.l0, T.hi.l1, T.hi.l2, T.hi.l3, T.hi.l4, T.hi.l5, T.hi.l6, 0#32, ra, outPtr].getD j
+        0#32 := by
     intro j hj hj15
     have hRwJ : ∀ (imX : Imem) (i : Nat) (v : BitVec 32), i < 20 →
         (imX.writeWord (BitVec.ofNat 10 (sp1.toNat / 4 + i)) v).readWord
@@ -399,17 +391,17 @@ theorem feSqrCompactPreRed_exec {cid : CoreId} {basePc redPc : Nat}
     have hcases : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 ∨
         j = 8 ∨ j = 9 ∨ j = 10 ∨ j = 11 ∨ j = 12 ∨ j = 13 ∨ j = 14 ∨ j = 16 ∨ j = 17 := by omega
     rw [himFEq]
-    simp only [imP, hIdx0, hIdx 1 (by decide), hIdx 2 (by decide), hIdx 3 (by decide),
-      hIdx 4 (by decide),
+    dsimp only [imP]
+    rw [hIdx0, hIdx 1 (by decide), hIdx 2 (by decide), hIdx 3 (by decide), hIdx 4 (by decide),
       hIdx 5 (by decide), hIdx 6 (by decide), hIdx 7 (by decide), hIdx 8 (by decide),
       hIdx 9 (by decide), hIdx 10 (by decide), hIdx 11 (by decide), hIdx 12 (by decide),
-      hIdx 13 (by decide), hIdx 14 (by decide), hIdx 16 (by decide), hIdx 17 (by decide)]
-    rw [hRwJ _ 14 _ (by decide), hRwJ _ 13 _ (by decide), hRwJ _ 12 _ (by decide),
-        hRwJ _ 11 _ (by decide), hRwJ _ 10 _ (by decide), hRwJ _ 9 _ (by decide),
-        hRwJ _ 8 _ (by decide), hRwJ _ 7 _ (by decide), hRwJ _ 6 _ (by decide),
-        hRwJ _ 5 _ (by decide), hRwJ _ 4 _ (by decide), hRwJ _ 3 _ (by decide),
-        hRwJ _ 2 _ (by decide), hRwJ _ 1 _ (by decide), hRwJ _ 0 _ (by decide),
-        hRwJ _ 17 _ (by decide), hRwJ _ 16 _ (by decide)]
+      hIdx 13 (by decide), hIdx 14 (by decide), hIdx 16 (by decide), hIdx 17 (by decide),
+      hRwJ _ 14 _ (by decide), hRwJ _ 13 _ (by decide), hRwJ _ 12 _ (by decide),
+      hRwJ _ 11 _ (by decide), hRwJ _ 10 _ (by decide), hRwJ _ 9 _ (by decide),
+      hRwJ _ 8 _ (by decide), hRwJ _ 7 _ (by decide), hRwJ _ 6 _ (by decide),
+      hRwJ _ 5 _ (by decide), hRwJ _ 4 _ (by decide), hRwJ _ 3 _ (by decide),
+      hRwJ _ 2 _ (by decide), hRwJ _ 1 _ (by decide), hRwJ _ 0 _ (by decide),
+      hRwJ _ 17 _ (by decide), hRwJ _ 16 _ (by decide)]
     have hTl0 : x.l0 * x.l0 = T.lo.l0 := by
       have hb2 : ∀ (p : BitVec 32 × BitVec 32) (f : BitVec 32 → BitVec 32 → Fe16),
           (∀ a b, x.l0 * x.l0 = (f a b).lo.l0) → x.l0 * x.l0 = (sqcB2 p f).lo.l0 :=
@@ -424,8 +416,8 @@ theorem feSqrCompactPreRed_exec {cid : CoreId} {basePc redPc : Nat}
       rfl | rfl | rfl | rfl
     · exact hTl0
     all_goals rfl
-  refine hall'.conseq (fun c im ⟨hc, him⟩ => ⟨hc.trans hc0Eq.symm, him⟩) fun c' im' ⟨hc', him'⟩ =>
-    ?_
+  refine hall'.conseq (fun _ _ h => ⟨h.1.trans hc0Eq.symm, h.2⟩) fun c' im' h => ?_
+  rcases h with ⟨hc', him'⟩
   rw [hc', him']
   have hIm0 : imF.readWord (BitVec.ofNat 10 (sp1.toNat / 4)) = T.lo.l0 :=
     hImRead 0 (by decide) (by decide)
@@ -438,6 +430,7 @@ theorem feSqrCompactPreRed_exec {cid : CoreId} {basePc redPc : Nat}
       hImRead 2 (by decide) (by decide), hImRead 3 (by decide) (by decide),
       hImRead 4 (by decide) (by decide), hImRead 5 (by decide) (by decide),
       hImRead 6 (by decide) (by decide), hImRead 7 (by decide) (by decide)]
+    rfl
   refine ⟨hbody.2.1, rfl, rfl, rfl, hrBsp, hrBt2, hlo,
     by rw [hsp1Add 8 (by decide)]; exact hImRead 8 (by decide) (by decide),
     by rw [hsp1Add 9 (by decide)]; exact hImRead 9 (by decide) (by decide),
@@ -449,6 +442,78 @@ theorem feSqrCompactPreRed_exec {cid : CoreId} {basePc redPc : Nat}
     by rw [hsp1Add 16 (by decide)]; exact hImRead 16 (by decide) (by decide),
     by rw [hsp1Add 17 (by decide)]; exact hImRead 17 (by decide) (by decide),
     hbody.2.2⟩
+
+private theorem feSqr_compact_exec {cid : CoreId} {basePc redPc : Nat} {foldPc : BitVec 32}
+    (hcert : checkFeSqrCompact cid basePc = true)
+    (hge : 88 ≤ basePc) (hfit : basePc + 644 < 0x10000) (hev : basePc % 2 = 0)
+    (hredEq : redPc + 1180 = basePc + 620)
+    {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr xPtr ra : BitVec 32}
+    (hload : coreImemLoaded cid im₀) (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
+    (hpc : c₀.pc = BitVec.ofNat 32 basePc)
+    (hspReg : c₀.regs.get .sp = sp0) (hra : c₀.regs.get .ra = ra)
+    (ha0 : c₀.regs.get .a0 = outPtr) (ha1 : c₀.regs.get .a1 = xPtr)
+    (hspGe : 80 ≤ sp0.toNat) (hspLe : sp0.toNat ≤ 0x1000)
+    (hsp1 : isCoreStackAddr cid (sp0 - 80#32))
+    (hout : isCoreStackAddr cid outPtr ∧ outPtr.toNat + 32 ≤ 0x1000)
+    (hx : isLocalWordAddr xPtr ∧ xPtr.toNat + 32 ≤ 0x1000)
+    (hredFn : ∀ {c₁ : BioCoreState} {im₁ : Imem} {T : Fe16},
+      coreImemLoaded cid im₁ → c₁.trapped = false → c₁.pendingWb = none →
+      c₁.pc = BitVec.ofNat 32 redPc → c₁.regs.get .sp = sp0 - 80#32 → c₁.regs.get .t2 = T.hi.l7 →
+      (isCoreStackAddr cid (sp0 - 80#32) ∧ (sp0 - 80#32).toNat + 72 ≤ 0x1000) →
+      (isCoreStackAddr cid outPtr ∧ outPtr.toNat + 32 ≤ 0x1000) →
+      T.val ≤ (2 ^ 256 - 1) * (2 ^ 256 - 1) →
+      imemReadFe8 im₁ (sp0 - 80#32) = T.lo →
+      im₁.readWord (BitVec.ofNat 10 ((sp0 - 80#32 + 32#32).toNat / 4)) = T.hi.l0 →
+      im₁.readWord (BitVec.ofNat 10 ((sp0 - 80#32 + 36#32).toNat / 4)) = T.hi.l1 →
+      im₁.readWord (BitVec.ofNat 10 ((sp0 - 80#32 + 40#32).toNat / 4)) = T.hi.l2 →
+      im₁.readWord (BitVec.ofNat 10 ((sp0 - 80#32 + 44#32).toNat / 4)) = T.hi.l3 →
+      im₁.readWord (BitVec.ofNat 10 ((sp0 - 80#32 + 48#32).toNat / 4)) = T.hi.l4 →
+      im₁.readWord (BitVec.ofNat 10 ((sp0 - 80#32 + 52#32).toNat / 4)) = T.hi.l5 →
+      im₁.readWord (BitVec.ofNat 10 ((sp0 - 80#32 + 56#32).toNat / 4)) = T.hi.l6 →
+      im₁.readWord (BitVec.ofNat 10 ((sp0 - 80#32 + 64#32).toNat / 4)) = ra →
+      im₁.readWord (BitVec.ofNat 10 ((sp0 - 80#32 + 68#32).toNat / 4)) = outPtr →
+      CoreObsIoExec cid (montRed8LazyTrace (BitVec.ofNat 32 redPc) foldPc (sp0 - 80#32) outPtr ra)
+        (fun c im => c = c₁ ∧ im = im₁)
+        (fun c' im' =>
+          coreImemLoaded cid im' ∧ c'.trapped = false ∧ c'.pendingWb = none ∧
+          c'.pc = ra &&& ~~~1#32 ∧ c'.regs.get .a0 = outPtr ∧
+          c'.regs.get .ra = ra ∧ c'.regs.get .sp = sp0 - 80#32 + 80#32 ∧
+          (imemReadFe8 im' outPtr).val = montRed8LazyVal T.val ∧
+          (imemReadFe8 im' outPtr).val * 2 ^ 256 % p256 = T.val % p256 ∧
+          (∀ a b : Nat, T.val = a * b → (imemReadFe8 im' outPtr).val % p256 = montMul a b) ∧
+          imemAgreeOutside im₁ im' (outPtr.toNat / 4) (outPtr.toNat / 4 + 8))) :
+    let x := imemReadFe8 im₀ xPtr
+    CoreObsIoExec cid (feSqrCompactTrace basePc (BitVec.ofNat 32 redPc) foldPc sp0 outPtr xPtr ra)
+      (fun c im => c = c₀ ∧ im = im₀)
+      (fun c' im' =>
+        coreImemLoaded cid im' ∧ c'.trapped = false ∧ c'.pendingWb = none ∧
+        c'.pc = ra &&& ~~~1#32 ∧ c'.regs.get .a0 = outPtr ∧
+        c'.regs.get .ra = ra ∧ c'.regs.get .sp = sp0 ∧
+        (imemReadFe8 im' outPtr).val = montRed8LazyVal (x.val * x.val) ∧
+        (imemReadFe8 im' outPtr).val % p256 = montMul x.val x.val ∧
+        (∀ w : Nat, w < 1024 →
+          (w < (sp0 - 80#32).toNat / 4 ∨ (sp0 - 80#32).toNat / 4 + 20 ≤ w) →
+          (w < outPtr.toNat / 4 ∨ outPtr.toNat / 4 + 8 ≤ w) →
+          im'.readWord (BitVec.ofNat 10 w) = im₀.readWord (BitVec.ofNat 10 w))) := by
+  dsimp only
+  let x := imemReadFe8 im₀ xPtr
+  obtain ⟨T, hTeq⟩ : ∃ v, v = combaSqr16 x := ⟨_, rfl⟩
+  have ⟨hTval, hTle⟩ : T.val = x.val * x.val ∧ T.val ≤ (2 ^ 256 - 1) * (2 ^ 256 - 1) :=
+    hTeq ▸ combaSqr16_val x
+  have hpre := feSqrCompactPreRed_exec hcert hge hfit hev hredEq
+    hload hnt hnp hpc hspReg hra ha0 ha1 hspGe hspLe hsp1 hx
+  dsimp only at hpre; rw [← hTeq] at hpre
+  have hsp1Fit : (sp0 - 80#32).toNat + 72 ≤ 0x1000 := by
+    rw [BitVec.toNat_sub, show (80#32 : BitVec 32).toNat = 80 from rfl]; omega
+  refine hpre.trans (coreObsIoExec_pointwise fun _ _ h1 => ?_)
+  rcases h1 with ⟨h1L, h1nt, h1np, h1pc, h1sp, h1t2, h1lo, h1h0, h1h1, h1h2, h1h3, h1h4, h1h5,
+    h1h6, h1ra, h1out, h1agr⟩
+  refine (hredFn h1L h1nt h1np h1pc h1sp h1t2 ⟨hsp1, hsp1Fit⟩ hout hTle
+    h1lo h1h0 h1h1 h1h2 h1h3 h1h4 h1h5 h1h6 h1ra h1out).conseq (fun _ _ h => h) fun _ _ h2 => ?_
+  rcases h2 with ⟨h2L, h2nt, h2np, h2pc, h2a0, h2ra, h2sp, h2val, _, h2mul, h2agr⟩
+  rw [BitVec.sub_add_cancel] at h2sp
+  exact ⟨h2L, h2nt, h2np, h2pc, h2a0, h2ra, h2sp, hTval ▸ h2val, h2mul x.val x.val hTval,
+    fun w hw1024 hw1 hw2 => (h2agr w hw1024 hw2).trans (h1agr w hw1024 hw1)⟩
 
 /-- End-to-end Core 0 `fe_sqr` (`0x08e8` -> `.Lmont_red8_lazy@0x06b8` -> `lazyFoldAdd@0x048c`). -/
 theorem feSqr_c0_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr xPtr ra : BitVec 32}
@@ -472,30 +537,9 @@ theorem feSqr_c0_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr xPtr ra :
         (∀ w : Nat, w < 1024 →
           (w < (sp0 - 80#32).toNat / 4 ∨ (sp0 - 80#32).toNat / 4 + 20 ≤ w) →
           (w < outPtr.toNat / 4 ∨ outPtr.toNat / 4 + 8 ≤ w) →
-          im'.readWord (BitVec.ofNat 10 w) = im₀.readWord (BitVec.ofNat 10 w))) := by
-  dsimp only
-  let x := imemReadFe8 im₀ xPtr
-  obtain ⟨T, hTeq⟩ : ∃ v, v = combaSqr16 x := ⟨_, rfl⟩
-  have ⟨hTval, hTle⟩ : T.val = x.val * x.val ∧ T.val ≤ (2 ^ 256 - 1) * (2 ^ 256 - 1) := by
-    rw [hTeq]; exact combaSqr16_val x
-  have hpre := feSqrCompactPreRed_exec c0_feSqr_cert (redPc :=
-    0x06b8) (by decide) (by decide) (by decide) (by decide)
-    hload hnt hnp hpc hspReg hra ha0 ha1 hspGe hspLe hsp1 hx
-  dsimp only at hpre
-  rw [← hTeq] at hpre
-  have hsp1Fit : (sp0 - 80#32).toNat + 72 ≤ 0x1000 := by
-    rw [BitVec.toNat_sub]; have : (80#32 : BitVec 32).toNat = 80 := rfl; omega
-  have hspBack : (sp0 - 80#32) + 80#32 = sp0 := BitVec.sub_add_cancel _ _
-  refine hpre.trans (coreObsIoExec_pointwise fun c₁ im₁ h1 => ?_)
-  obtain ⟨h1L, h1nt, h1np, h1pc, h1sp, h1t2, h1lo, h1h0, h1h1, h1h2, h1h3, h1h4, h1h5, h1h6, h1ra,
-    h1out, h1agr⟩ := h1
-  have hred := montRed8Lazy_c0_exec (T := T) h1L h1nt h1np h1pc h1sp h1t2 ⟨hsp1, hsp1Fit⟩ hout
-    hTle h1lo h1h0 h1h1 h1h2 h1h3 h1h4 h1h5 h1h6 h1ra h1out
-  refine hred.conseq (fun _ _ h => h) fun c' im' h2 => ?_
-  obtain ⟨h2L, h2nt, h2np, h2pc, h2a0, h2ra, h2sp, h2val, _, h2mul, h2agr⟩ := h2
-  rw [hspBack] at h2sp
-  exact ⟨h2L, h2nt, h2np, h2pc, h2a0, h2ra, h2sp, hTval ▸ h2val, h2mul x.val x.val hTval,
-    fun w hw1024 hw1 hw2 => (h2agr w hw1024 hw2).trans (h1agr w hw1024 hw1)⟩
+          im'.readWord (BitVec.ofNat 10 w) = im₀.readWord (BitVec.ofNat 10 w))) :=
+  feSqr_compact_exec (redPc := 0x06b8) c0_feSqr_cert (by decide) (by decide) (by decide) (by decide)
+    hload hnt hnp hpc hspReg hra ha0 ha1 hspGe hspLe hsp1 hout hx montRed8Lazy_c0_exec
 
 /-- End-to-end Core 1 `fe_sqr` (`0x092c` -> `.Lmont_red8_lazy@0x06fc` -> `lazyFoldAdd@0x0424`). -/
 theorem feSqr_c1_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr xPtr ra : BitVec 32}
@@ -519,30 +563,9 @@ theorem feSqr_c1_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr xPtr ra :
         (∀ w : Nat, w < 1024 →
           (w < (sp0 - 80#32).toNat / 4 ∨ (sp0 - 80#32).toNat / 4 + 20 ≤ w) →
           (w < outPtr.toNat / 4 ∨ outPtr.toNat / 4 + 8 ≤ w) →
-          im'.readWord (BitVec.ofNat 10 w) = im₀.readWord (BitVec.ofNat 10 w))) := by
-  dsimp only
-  let x := imemReadFe8 im₀ xPtr
-  obtain ⟨T, hTeq⟩ : ∃ v, v = combaSqr16 x := ⟨_, rfl⟩
-  have ⟨hTval, hTle⟩ : T.val = x.val * x.val ∧ T.val ≤ (2 ^ 256 - 1) * (2 ^ 256 - 1) := by
-    rw [hTeq]; exact combaSqr16_val x
-  have hpre := feSqrCompactPreRed_exec c1_feSqr_cert (redPc :=
-    0x06fc) (by decide) (by decide) (by decide) (by decide)
-    hload hnt hnp hpc hspReg hra ha0 ha1 hspGe hspLe hsp1 hx
-  dsimp only at hpre
-  rw [← hTeq] at hpre
-  have hsp1Fit : (sp0 - 80#32).toNat + 72 ≤ 0x1000 := by
-    rw [BitVec.toNat_sub]; have : (80#32 : BitVec 32).toNat = 80 := rfl; omega
-  have hspBack : (sp0 - 80#32) + 80#32 = sp0 := BitVec.sub_add_cancel _ _
-  refine hpre.trans (coreObsIoExec_pointwise fun c₁ im₁ h1 => ?_)
-  obtain ⟨h1L, h1nt, h1np, h1pc, h1sp, h1t2, h1lo, h1h0, h1h1, h1h2, h1h3, h1h4, h1h5, h1h6, h1ra,
-    h1out, h1agr⟩ := h1
-  have hred := montRed8Lazy_c1_exec (T := T) h1L h1nt h1np h1pc h1sp h1t2 ⟨hsp1, hsp1Fit⟩ hout
-    hTle h1lo h1h0 h1h1 h1h2 h1h3 h1h4 h1h5 h1h6 h1ra h1out
-  refine hred.conseq (fun _ _ h => h) fun c' im' h2 => ?_
-  obtain ⟨h2L, h2nt, h2np, h2pc, h2a0, h2ra, h2sp, h2val, _, h2mul, h2agr⟩ := h2
-  rw [hspBack] at h2sp
-  exact ⟨h2L, h2nt, h2np, h2pc, h2a0, h2ra, h2sp, hTval ▸ h2val, h2mul x.val x.val hTval,
-    fun w hw1024 hw1 hw2 => (h2agr w hw1024 hw2).trans (h1agr w hw1024 hw1)⟩
+          im'.readWord (BitVec.ofNat 10 w) = im₀.readWord (BitVec.ofNat 10 w))) :=
+  feSqr_compact_exec (redPc := 0x06fc) c1_feSqr_cert (by decide) (by decide) (by decide) (by decide)
+    hload hnt hnp hpc hspReg hra ha0 ha1 hspGe hspLe hsp1 hout hx montRed8Lazy_c1_exec
 
 /-- End-to-end Core 3 `fe_sqr` (`0x0910` -> `.Lmont_red8_lazy@0x06e0` -> `lazyFoldAdd@0x044c`). -/
 theorem feSqr_c3_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr xPtr ra : BitVec 32}
@@ -566,30 +589,9 @@ theorem feSqr_c3_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr xPtr ra :
         (∀ w : Nat, w < 1024 →
           (w < (sp0 - 80#32).toNat / 4 ∨ (sp0 - 80#32).toNat / 4 + 20 ≤ w) →
           (w < outPtr.toNat / 4 ∨ outPtr.toNat / 4 + 8 ≤ w) →
-          im'.readWord (BitVec.ofNat 10 w) = im₀.readWord (BitVec.ofNat 10 w))) := by
-  dsimp only
-  let x := imemReadFe8 im₀ xPtr
-  obtain ⟨T, hTeq⟩ : ∃ v, v = combaSqr16 x := ⟨_, rfl⟩
-  have ⟨hTval, hTle⟩ : T.val = x.val * x.val ∧ T.val ≤ (2 ^ 256 - 1) * (2 ^ 256 - 1) := by
-    rw [hTeq]; exact combaSqr16_val x
-  have hpre := feSqrCompactPreRed_exec c3_feSqr_cert (redPc :=
-    0x06e0) (by decide) (by decide) (by decide) (by decide)
-    hload hnt hnp hpc hspReg hra ha0 ha1 hspGe hspLe hsp1 hx
-  dsimp only at hpre
-  rw [← hTeq] at hpre
-  have hsp1Fit : (sp0 - 80#32).toNat + 72 ≤ 0x1000 := by
-    rw [BitVec.toNat_sub]; have : (80#32 : BitVec 32).toNat = 80 := rfl; omega
-  have hspBack : (sp0 - 80#32) + 80#32 = sp0 := BitVec.sub_add_cancel _ _
-  refine hpre.trans (coreObsIoExec_pointwise fun c₁ im₁ h1 => ?_)
-  obtain ⟨h1L, h1nt, h1np, h1pc, h1sp, h1t2, h1lo, h1h0, h1h1, h1h2, h1h3, h1h4, h1h5, h1h6, h1ra,
-    h1out, h1agr⟩ := h1
-  have hred := montRed8Lazy_c3_exec (T := T) h1L h1nt h1np h1pc h1sp h1t2 ⟨hsp1, hsp1Fit⟩ hout
-    hTle h1lo h1h0 h1h1 h1h2 h1h3 h1h4 h1h5 h1h6 h1ra h1out
-  refine hred.conseq (fun _ _ h => h) fun c' im' h2 => ?_
-  obtain ⟨h2L, h2nt, h2np, h2pc, h2a0, h2ra, h2sp, h2val, _, h2mul, h2agr⟩ := h2
-  rw [hspBack] at h2sp
-  exact ⟨h2L, h2nt, h2np, h2pc, h2a0, h2ra, h2sp, hTval ▸ h2val, h2mul x.val x.val hTval,
-    fun w hw1024 hw1 hw2 => (h2agr w hw1024 hw2).trans (h1agr w hw1024 hw1)⟩
+          im'.readWord (BitVec.ofNat 10 w) = im₀.readWord (BitVec.ofNat 10 w))) :=
+  feSqr_compact_exec (redPc := 0x06e0) c3_feSqr_cert (by decide) (by decide) (by decide) (by decide)
+    hload hnt hnp hpc hspReg hra ha0 ha1 hspGe hspLe hsp1 hout hx montRed8Lazy_c3_exec
 
 end
 

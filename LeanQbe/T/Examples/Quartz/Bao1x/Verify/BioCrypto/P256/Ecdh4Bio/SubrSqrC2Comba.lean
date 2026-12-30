@@ -491,6 +491,30 @@ private theorem limbReg_get_set_a3 (lr : LimbReg) (r : SRegs) (v : BitVec 32) :
 private theorem limbReg_get_set_a4 (lr : LimbReg) (r : SRegs) (v : BitVec 32) :
     (r.set .a4 v).get lr.toReg = r.get lr.toReg := by cases lr <;> rfl
 
+private theorem c2_pre_pure : ∀ {cid : CoreId} {b : List (Nat × MiniOp4 × Nat)}
+    {r : SRegs} {im : Imem},
+    (∀ x ∈ b, match x.2.1 with | .bin .. | .imm .. | .nop => True | _ => False) →
+    SLBlock4PreS cid b r im [] := by
+  intro cid b
+  induction b with
+  | nil => intro _ _ _; trivial
+  | cons hd tl ih =>
+    intro r im h
+    have hhd := h hd (.head _)
+    rcases hd with ⟨pc, op, sz⟩
+    cases op <;> try exact False.elim hhd
+    all_goals exact ⟨trivial, ih fun x hx => h x (.tail _ hx)⟩
+
+private theorem c2_mul_mulhu_eval {pc : Nat} {rx ry : LimbReg} {r : SRegs} {im : Imem} :
+    evalSLBlock4S
+      [(pc, .bin .mul .a3 rx.toReg ry.toReg, 4),
+       (pc + 4, .bin .mulhu .a4 rx.toReg ry.toReg, 4)] r im [] =
+    ({ r with a3 := r.get rx.toReg * r.get ry.toReg,
+              a4 := rvMulhu (r.get rx.toReg) (r.get ry.toReg) }, im, [],
+     [(BitVec.ofNat 32 pc, none, .pure), (BitVec.ofNat 32 (pc + 4), none, .pure)]) := by
+  dsimp only [evalSLBlock4S, execMini4S, evalBinOp4]
+  rw [limbReg_get_set_a3, limbReg_get_set_a3]; rfl
+
 private theorem c2Step_mac2_step {pc : Nat} {s : C2Step} {sp1 : BitVec 32} (r : SRegs) (im : Imem)
     (hmac : match s with
       | .macAddC _ _ _ | .macInKeepC _ _ _ | .macInAddC _ _ _ => True
@@ -502,89 +526,42 @@ private theorem c2Step_mac2_step {pc : Nat} {s : C2Step} {sp1 : BitVec 32} (r : 
   | macAddC rx ry rot =>
     obtain ⟨vx, hvx⟩ : ∃ v, r.get rx.toReg = v := ⟨_, rfl⟩
     obtain ⟨vy, hvy⟩ : ∃ v, r.get ry.toReg = v := ⟨_, rfl⟩
-    refine ⟨by simp only [c2StepBlock, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-    have hsplit : c2StepBlock pc (.macAddC rx ry rot) =
+    refine ⟨c2_pre_pure (by simp [c2StepBlock]), ?_⟩
+    rw [show c2StepBlock pc (.macAddC rx ry rot) =
         [(pc, .bin .mul .a3 rx.toReg ry.toReg, 4),
          (pc + 4, .bin .mulhu .a4 rx.toReg ry.toReg, 4)] ++
-        [(pc + 8, .bin .add rot.lo rot.lo .a3, 4),
-         (pc + 12, .bin .sltu .a5 rot.lo .a3, 4),
-         (pc + 16, .bin .add .a4 .a4 .a5, 2),
-         (pc + 18, .bin .add rot.mid rot.mid .a4, 2),
-         (pc + 20, .bin .sltu .a3 rot.mid .a4, 4),
-         (pc + 24, .bin .add rot.hi rot.hi .a3, 4)] := rfl
-    rw [hsplit, evalSLBlock4S_append]
-    have h1 : evalSLBlock4S
-        [(pc, .bin .mul .a3 rx.toReg ry.toReg, 4),
-         (pc + 4, .bin .mulhu .a4 rx.toReg ry.toReg, 4)] r im [] =
-        ({ r with a3 := vx * vy, a4 := rvMulhu vx vy }, im, [],
-         [(BitVec.ofNat 32 pc, none, .pure), (BitVec.ofNat 32 (pc + 4), none, .pure)]) := by
-      dsimp only [evalSLBlock4S, execMini4S, evalBinOp4]
-      simp only [limbReg_get_set_a3, hvx, hvy]
-      dsimp only [SRegs.set]
-    rw [h1]
+        (c2StepBlock pc (.macAddC rx ry rot)).drop 2 from rfl,
+      evalSLBlock4S_append, c2_mul_mulhu_eval]
     cases rot <;>
-    · dsimp only [AccRot.lo, AccRot.mid, AccRot.hi, evalSLBlock4S, execMini4S, evalBinOp4,
-        c2StepEval, c2StepTrace, sqcAcc]
-      rw [hvx, hvy]
-      dsimp only [SRegs.get, SRegs.set]; rfl
+    · dsimp only [c2StepBlock, List.drop, AccRot.lo, AccRot.mid, AccRot.hi,
+        evalSLBlock4S, execMini4S, evalBinOp4, c2StepEval, c2StepTrace, sqcAcc]
+      rw [hvx, hvy]; dsimp only [SRegs.get, SRegs.set]; rfl
   | macInKeepC rx ry rot =>
     obtain ⟨vx, hvx⟩ : ∃ v, r.get rx.toReg = v := ⟨_, rfl⟩
     obtain ⟨vy, hvy⟩ : ∃ v, r.get ry.toReg = v := ⟨_, rfl⟩
-    refine ⟨by simp only [c2StepBlock, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-    have hsplit : c2StepBlock pc (.macInKeepC rx ry rot) =
+    refine ⟨c2_pre_pure (by simp [c2StepBlock]), ?_⟩
+    rw [show c2StepBlock pc (.macInKeepC rx ry rot) =
         [(pc, .bin .mul .a3 rx.toReg ry.toReg, 4),
          (pc + 4, .bin .mulhu .a4 rx.toReg ry.toReg, 4)] ++
-        [(pc + 8, .bin .add rot.hi rot.hi .a5, 2),
-         (pc + 10, .bin .add rot.lo rot.lo .a3, 2),
-         (pc + 12, .bin .sltu .a5 rot.lo .a3, 4),
-         (pc + 16, .bin .add .a4 .a4 .a5, 2),
-         (pc + 18, .bin .add rot.mid rot.mid .a4, 2),
-         (pc + 20, .bin .sltu .a5 rot.mid .a4, 4)] := rfl
-    rw [hsplit, evalSLBlock4S_append]
-    have h1 : evalSLBlock4S
-        [(pc, .bin .mul .a3 rx.toReg ry.toReg, 4),
-         (pc + 4, .bin .mulhu .a4 rx.toReg ry.toReg, 4)] r im [] =
-        ({ r with a3 := vx * vy, a4 := rvMulhu vx vy }, im, [],
-         [(BitVec.ofNat 32 pc, none, .pure), (BitVec.ofNat 32 (pc + 4), none, .pure)]) := by
-      dsimp only [evalSLBlock4S, execMini4S, evalBinOp4]
-      simp only [limbReg_get_set_a3, hvx, hvy]
-      dsimp only [SRegs.set]
-    rw [h1]
+        (c2StepBlock pc (.macInKeepC rx ry rot)).drop 2 from rfl,
+      evalSLBlock4S_append, c2_mul_mulhu_eval]
     cases rot <;>
-    · dsimp only [AccRot.lo, AccRot.mid, AccRot.hi, evalSLBlock4S, execMini4S, evalBinOp4,
-        c2StepEval, c2StepTrace, sqcAcc]
-      rw [hvx, hvy]
-      dsimp only [SRegs.get, SRegs.set]
-      simp only [BitVec.zero_add]; rfl
+    · dsimp only [c2StepBlock, List.drop, AccRot.lo, AccRot.mid, AccRot.hi,
+        evalSLBlock4S, execMini4S, evalBinOp4, c2StepEval, c2StepTrace, sqcAcc]
+      rw [hvx, hvy]; dsimp only [SRegs.get, SRegs.set]; simp only [BitVec.zero_add]; rfl
   | macInAddC rx ry rot =>
     obtain ⟨vx, hvx⟩ : ∃ v, r.get rx.toReg = v := ⟨_, rfl⟩
     obtain ⟨vy, hvy⟩ : ∃ v, r.get ry.toReg = v := ⟨_, rfl⟩
-    refine ⟨by simp only [c2StepBlock, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-    have hsplit : c2StepBlock pc (.macInAddC rx ry rot) =
+    refine ⟨c2_pre_pure (by simp [c2StepBlock]), ?_⟩
+    rw [show c2StepBlock pc (.macInAddC rx ry rot) =
         [(pc, .bin .mul .a3 rx.toReg ry.toReg, 4),
          (pc + 4, .bin .mulhu .a4 rx.toReg ry.toReg, 4)] ++
-        [(pc + 8, .bin .add rot.hi rot.hi .a5, 2),
-         (pc + 10, .bin .add rot.lo rot.lo .a3, 2),
-         (pc + 12, .bin .sltu .a5 rot.lo .a3, 4),
-         (pc + 16, .bin .add .a4 .a4 .a5, 2),
-         (pc + 18, .bin .add rot.mid rot.mid .a4, 2),
-         (pc + 20, .bin .sltu .a3 rot.mid .a4, 4),
-         (pc + 24, .bin .add rot.hi rot.hi .a3, 4)] := rfl
-    rw [hsplit, evalSLBlock4S_append]
-    have h1 : evalSLBlock4S
-        [(pc, .bin .mul .a3 rx.toReg ry.toReg, 4),
-         (pc + 4, .bin .mulhu .a4 rx.toReg ry.toReg, 4)] r im [] =
-        ({ r with a3 := vx * vy, a4 := rvMulhu vx vy }, im, [],
-         [(BitVec.ofNat 32 pc, none, .pure), (BitVec.ofNat 32 (pc + 4), none, .pure)]) := by
-      dsimp only [evalSLBlock4S, execMini4S, evalBinOp4]
-      simp only [limbReg_get_set_a3, hvx, hvy]
-      dsimp only [SRegs.set]
-    rw [h1]
+        (c2StepBlock pc (.macInAddC rx ry rot)).drop 2 from rfl,
+      evalSLBlock4S_append, c2_mul_mulhu_eval]
     cases rot <;>
-    · dsimp only [AccRot.lo, AccRot.mid, AccRot.hi, evalSLBlock4S, execMini4S, evalBinOp4,
-        c2StepEval, c2StepTrace, sqcAcc]
-      rw [hvx, hvy]
-      dsimp only [SRegs.get, SRegs.set]; rfl
+    · dsimp only [c2StepBlock, List.drop, AccRot.lo, AccRot.mid, AccRot.hi,
+        evalSLBlock4S, execMini4S, evalBinOp4, c2StepEval, c2StepTrace, sqcAcc]
+      rw [hvx, hvy]; dsimp only [SRegs.get, SRegs.set]; rfl
   | emit1 | macNoC _ _ _ | macZHi _ _ _ | macSetC _ _ _ | macKeepC _ _ _
   | emitEvMem _ _ _ | emitOdMem _ _ | emitEvReg _ _ _ | emitOdReg _ _ | emitTop =>
     exact False.elim hmac
@@ -598,40 +575,33 @@ private theorem c2Step_mac_step {pc : Nat} {s : C2Step} {sp1 : BitVec 32} (r : S
       ((c2StepEval s (r, im)).1, (c2StepEval s (r, im)).2, [], c2StepTrace pc s sp1) := by
   cases s with
   | macNoC rx ry rot =>
+    refine ⟨c2_pre_pure (by simp [c2StepBlock]), ?_⟩
     cases rot <;>
-    · refine ⟨by simp only [c2StepBlock, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2StepBlock, AccRot.lo, AccRot.mid, evalSLBlock4S, execMini4S, evalBinOp4,
-        c2StepEval, c2StepTrace, sqcAcc]
-      simp only [limbReg_get_set_a3]
+    · dsimp only [c2StepBlock, AccRot.lo, AccRot.mid, evalSLBlock4S, execMini4S,
+        evalBinOp4, c2StepEval, c2StepTrace, sqcAcc]; simp only [limbReg_get_set_a3]
       generalize r.get rx.toReg = vx; generalize r.get ry.toReg = vy
       dsimp only [SRegs.get, SRegs.set]; rfl
   | macZHi rx ry rot =>
+    refine ⟨c2_pre_pure (by simp [c2StepBlock]), ?_⟩
     cases rot <;>
-    · refine ⟨by simp only [c2StepBlock, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2StepBlock, AccRot.lo, AccRot.mid, evalSLBlock4S, execMini4S, evalBinOp4,
-        c2StepEval, c2StepTrace, sqcAcc]
-      simp only [limbReg_get_set_a3]
+    · dsimp only [c2StepBlock, AccRot.lo, AccRot.mid, evalSLBlock4S, execMini4S,
+        evalBinOp4, c2StepEval, c2StepTrace, sqcAcc]; simp only [limbReg_get_set_a3]
       generalize r.get rx.toReg = vx; generalize r.get ry.toReg = vy
-      dsimp only [SRegs.get, SRegs.set]
-      simp only [BitVec.zero_add]; rfl
+      dsimp only [SRegs.get, SRegs.set]; simp only [BitVec.zero_add]; rfl
   | macSetC rx ry rot =>
+    refine ⟨c2_pre_pure (by simp [c2StepBlock]), ?_⟩
     cases rot <;>
-    · refine ⟨by simp only [c2StepBlock, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2StepBlock, AccRot.lo, AccRot.mid, AccRot.hi, evalSLBlock4S, execMini4S,
-        evalBinOp4, c2StepEval, c2StepTrace, sqcAcc]
-      simp only [limbReg_get_set_a3]
+    · dsimp only [c2StepBlock, AccRot.lo, AccRot.mid, AccRot.hi, evalSLBlock4S,
+        execMini4S, evalBinOp4, c2StepEval, c2StepTrace, sqcAcc]; simp only [limbReg_get_set_a3]
       generalize r.get rx.toReg = vx; generalize r.get ry.toReg = vy
-      dsimp only [SRegs.get, SRegs.set]
-      simp only [BitVec.zero_add]; rfl
+      dsimp only [SRegs.get, SRegs.set]; simp only [BitVec.zero_add]; rfl
   | macKeepC rx ry rot =>
+    refine ⟨c2_pre_pure (by simp [c2StepBlock]), ?_⟩
     cases rot <;>
-    · refine ⟨by simp only [c2StepBlock, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2StepBlock, AccRot.lo, AccRot.mid, evalSLBlock4S, execMini4S, evalBinOp4,
-        c2StepEval, c2StepTrace, sqcAcc]
-      simp only [limbReg_get_set_a3]
+    · dsimp only [c2StepBlock, AccRot.lo, AccRot.mid, evalSLBlock4S, execMini4S,
+        evalBinOp4, c2StepEval, c2StepTrace, sqcAcc]; simp only [limbReg_get_set_a3]
       generalize r.get rx.toReg = vx; generalize r.get ry.toReg = vy
-      dsimp only [SRegs.get, SRegs.set]
-      simp only [BitVec.zero_add]; rfl
+      dsimp only [SRegs.get, SRegs.set]; simp only [BitVec.zero_add]; rfl
   | emit1 | macAddC _ _ _ | macInKeepC _ _ _ | macInAddC _ _ _
   | emitEvMem _ _ _ | emitOdMem _ _ | emitEvReg _ _ _ | emitOdReg _ _ | emitTop =>
     exact False.elim hmac
@@ -657,16 +627,15 @@ private theorem c2Step_exec {pc : Nat} {s : C2Step} {sp1 : BitVec 32}
     cases s with
     | emit1 =>
       have hfit1 : sp1.toNat + 4 * (1 + 1) ≤ 0x1000 := by have := hspOk.2; omega
-      have hpre : SLBlock4PreS 2 (c2StepBlock pc .emit1) r im [] := by
-        dsimp only [c2StepBlock, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4, evalImmOp4,
+      refine ⟨?_, ?_⟩
+      · dsimp only [c2StepBlock, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4, evalImmOp4,
           SRegs.get, SRegs.set]
         rw [hsp, h4]
         exact ⟨trivial, trivial, trivial, isCoreStackAddr_off hspOk.1 (k := 1) hfit1,
           trivial, trivial, trivial, trivial⟩
-      refine ⟨hpre, ?_⟩
-      dsimp only [c2StepBlock, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
-        SRegs.get, SRegs.set, c2StepEval, c2StepTrace, sqcFinOdd]
-      simp only [h31, h1s, h4, hsp, BitVec.add_zero]
+      · dsimp only [c2StepBlock, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
+          SRegs.get, SRegs.set, c2StepEval, c2StepTrace, sqcFinOdd]
+        rw [h31, h1s, h4, hsp, BitVec.add_zero]
     | macNoC _ _ _ | macZHi _ _ _ | macSetC _ _ _ | macKeepC _ _ _ =>
       exact c2Step_mac_step r im trivial
     | macAddC _ _ _ | macInKeepC _ _ _ | macInAddC _ _ _ =>
@@ -686,8 +655,7 @@ private theorem c2Step_exec {pc : Nat} {s : C2Step} {sp1 : BitVec 32}
             c2StepEval, c2StepTrace, sqcFinEven]
           simp only [limbReg_get_set_a4]
           generalize r.get rd.toReg = vd
-          dsimp only [SRegs.get, SRegs.set]
-          simp only [h31, h1s, hsp, hofs]; rfl
+          dsimp only [SRegs.get, SRegs.set]; simp only [h31, h1s, hsp, hofs]; rfl
     | emitOdMem rot k =>
       have hk8 : k < 8 := hmok
       have hfitK : sp1.toNat + 4 * (k + 1) ≤ 0x1000 := by have := hspOk.2; omega
@@ -701,24 +669,23 @@ private theorem c2Step_exec {pc : Nat} {s : C2Step} {sp1 : BitVec 32}
             isCoreStackAddr_off hspOk.1 (k := k) hfitK, trivial, trivial, trivial⟩
         · dsimp only [c2StepBlock, AccRot.lo, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
             SRegs.get, SRegs.set, c2StepEval, c2StepTrace, sqcFinOdd]
-          simp only [h31, h1s, hsp, hofs]
+          rw [h31, h1s, hsp, hofs]
     | emitEvReg rd rot dst =>
+      refine ⟨c2_pre_pure (by simp [c2StepBlock]), ?_⟩
       cases rot <;> cases dst <;>
-      · refine ⟨by simp only [c2StepBlock, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-        dsimp only [c2StepBlock, AccRot.lo, evalSLBlock4S, execMini4S, evalBinOp4,
+      · dsimp only [c2StepBlock, AccRot.lo, evalSLBlock4S, execMini4S, evalBinOp4,
           evalImmOp4, c2StepEval, c2StepTrace, sqcFinEven]
         simp only [limbReg_get_set_a4]
         generalize r.get rd.toReg = vd
-        dsimp only [LimbReg.toReg, SRegs.get, SRegs.set]
-        simp only [h31, h1s]; rfl
+        dsimp only [LimbReg.toReg, SRegs.get, SRegs.set]; simp only [h31, h1s]; rfl
     | emitOdReg rot dst =>
+      refine ⟨c2_pre_pure (by simp [c2StepBlock]), ?_⟩
       cases rot <;> cases dst <;>
-      · refine ⟨by simp only [c2StepBlock, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-        dsimp only [c2StepBlock, AccRot.lo, LimbReg.toReg, evalSLBlock4S, execMini4S, evalBinOp4,
+      · dsimp only [c2StepBlock, AccRot.lo, LimbReg.toReg, evalSLBlock4S, execMini4S, evalBinOp4,
           evalImmOp4, SRegs.get, SRegs.set, c2StepEval, c2StepTrace, sqcFinOdd]
-        simp only [h31, h1s]
+        rw [h31, h1s]
     | emitTop =>
-      refine ⟨by simp only [c2StepBlock, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
+      refine ⟨c2_pre_pure (by simp [c2StepBlock]), ?_⟩
       dsimp only [c2StepBlock, evalSLBlock4S, execMini4S, evalBinOp4, SRegs.get, SRegs.set,
         c2StepEval, c2StepTrace]
   have hb := slBlock4S_exec hchk hload hStep.1 hStep.2
@@ -776,15 +743,12 @@ theorem c2Steps_exec {sp1 : BitVec 32} (hspOk : isCoreStackAddr 2 sp1 ∧ sp1.to
 
 /-! ## 4. CPS Evaluation Matching `combaSqr16` & Stage 1 Execution Theorem -/
 
-private theorem c2StepEval_cps {s : C2Step} {r : SRegs} {im : Imem} {P : SRegs → Imem → Prop}
-    (h : P (c2StepEval s (r, im)).1 (c2StepEval s (r, im)).2) :
-    let (r', im') := c2StepEval s (r, im); P r' im' := h
-
-private theorem c2StepsEval_cons_cps {s : C2Step} {rest : List C2Step} {r : SRegs} {im : Imem}
-    {P : SRegs → Imem → Prop}
-    (h : let (r1, im1) := c2StepEval s (r, im); let (r2, im2) := c2StepsEval rest (r1,
-      im1); P r2 im2) :
-    let (r', im') := c2StepsEval (s :: rest) (r, im); P r' im' := h
+private theorem sqcAcc_add_hi {a b c p q lo mid hi : BitVec 32}
+    (h : sqcAcc a b 0#32 p q = (lo, mid, hi)) :
+    sqcAcc a b c p q = (lo, mid, c + hi) := by
+  unfold sqcAcc at h ⊢
+  simp only [Prod.mk.injEq, BitVec.zero_add] at h ⊢
+  exact ⟨h.1, h.2.1, h.2.2 ▸ rfl⟩
 
 /-- CPS evaluation of the 42-step Core 2 Comba program equals `combaSqr16 x`! -/
 private theorem c2CombaProgs_eval_eq (x : Fe8) (rI : SRegs) (im0 : Imem)
@@ -809,37 +773,27 @@ private theorem c2CombaProgs_eval_eq (x : Fe8) (rI : SRegs) (im0 : Imem)
     imemReadFe8 im3 sp1 = T.lo ∧
     im3.readWord (BitVec.ofNat 10 ((sp1 + 32#32).toNat / 4)) = ra0 ∧
     im3.readWord (BitVec.ofNat 10 ((sp1 + 36#32).toNat / 4)) = outPtr := by
-  have hspAl := hspOk.1.2.2
-  have hspFit := hspOk.2
-  have hIdx : ∀ k : Nat, k < 12 →
+  have hspAl := hspOk.1.2.2; have hspFit := hspOk.2
+  have hIdx : ∀ k < 12,
       (sp1 + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10 = BitVec.ofNat 10 (sp1.toNat / 4 + k) := by
     intro k hk
     rw [sgFg_idx_eq hspAl (by omega), bv32_add_const_toNat (by omega)]
-    congr 1; omega
-  have hDiv : ∀ k : Nat,
-    k < 12 → (sp1 + BitVec.ofNat 32 (4 * k)).toNat / 4 = sp1.toNat / 4 + k := by
-    intro k hk; rw [bv32_add_const_toNat (by omega)]; omega
-  have hRw : ∀ (im : Imem) (k j : Nat) (v : BitVec 32), k < 12 → j < 12 →
-      (im.writeWord (BitVec.ofNat 10 (sp1.toNat / 4 + k)) v).readWord
-        (BitVec.ofNat 10 (sp1.toNat / 4 + j)) =
-      if k = j then v else im.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + j)) := by
-    intro im k j v hk hj
-    by_cases hkj : k = j
-    · subst hkj; simp only [↓reduceIte]; exact WordMem.readWord_writeWord_same _ _ _
-    · simp only [hkj, ↓reduceIte]
-      have hne : BitVec.ofNat 10 (sp1.toNat / 4 + k) ≠ BitVec.ofNat 10 (sp1.toNat / 4 + j) := by
-        intro heq; have h1 := congrArg BitVec.toNat heq
-        rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : sp1.toNat / 4 + k < 2 ^ 10),
-          Nat.mod_eq_of_lt (by omega : sp1.toNat / 4 + j < 2 ^ 10)] at h1
-        omega
-      exact imemReadWord_writeWord_ne _ hne _
-  -- Step through combaSqr16 using opaque bindings for every sqcAcc / sqcFinOdd / sqcFinEven!
-  obtain ⟨w1, a0_1, h1⟩ : ∃ w a,
-    sqcFinOdd (x.l0 * x.l1) (rvMulhu x.l0 x.l0) 0#32 = (w, a) := ⟨_, _, rfl⟩
+    congr 1
+    omega
+  have hDiv : ∀ k < 12, (sp1 + BitVec.ofNat 32 (4 * k)).toNat / 4 = sp1.toNat / 4 + k :=
+    fun k hk => by rw [bv32_add_const_toNat (by omega)]; omega
+  have hNe : ∀ {k j : Nat}, k < 12 → j < 12 → k ≠ j →
+      BitVec.ofNat 10 (sp1.toNat / 4 + k) ≠ BitVec.ofNat 10 (sp1.toNat / 4 + j) := by
+    intro k j hk hj hne heq
+    have h1 := congrArg BitVec.toNat heq
+    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : sp1.toNat / 4 + k < 2 ^ 10),
+      Nat.mod_eq_of_lt (by omega : sp1.toNat / 4 + j < 2 ^ 10)] at h1; omega
+  obtain ⟨w1, a0_1, h1⟩ : ∃ w a, sqcFinOdd (x.l0 * x.l1) (rvMulhu x.l0 x.l0) 0#32 = (w, a) :=
+    ⟨_, _, rfl⟩
   obtain ⟨t0_2, t1_2, t2_2, h2a⟩ : ∃ a b c,
-    sqcAcc (rvMulhu x.l0 x.l1) 0#32 0#32 (x.l0 * x.l2) (rvMulhu x.l0 x.l2) = (a, b, c) := ⟨_, _, _,
-      rfl⟩
+    sqcAcc (rvMulhu x.l0 x.l1) 0#32 0#32 (x.l0 * x.l2) (rvMulhu x.l0 x.l2) = (a, b, c) :=
+    ⟨_, _, _, rfl⟩
   obtain ⟨w2, a0_2, a5_2, h2⟩ : ∃ w a b,
     sqcFinEven t0_2 a0_1 (x.l1 * x.l1) (rvMulhu x.l1 x.l1) = (w, a, b) := ⟨_, _, _, rfl⟩
   obtain ⟨t0_3a, t1_3a, t2_3a, h3a⟩ : ∃ a b c,
@@ -857,10 +811,6 @@ private theorem c2CombaProgs_eval_eq (x : Fe8) (rI : SRegs) (im0 : Imem)
     sqcAcc t1_4 t2_4 0#32 (x.l0 * x.l5) (rvMulhu x.l0 x.l5) = (a, b, c) := ⟨_, _, _, rfl⟩
   obtain ⟨t0_5b, t1_5b, c5b, h5b⟩ : ∃ a b c,
     sqcAcc t0_5a t1_5a 0#32 (x.l1 * x.l4) (rvMulhu x.l1 x.l4) = (a, b, c) := ⟨_, _, _, rfl⟩
-  have h5b' : sqcAcc t0_5a t1_5a t2_5a (x.l1 * x.l4) (rvMulhu x.l1 x.l4) = (t0_5b, t1_5b,
-    t2_5a + c5b) := by
-    unfold sqcAcc at h5b ⊢; simp only [Prod.mk.injEq, BitVec.zero_add] at h5b ⊢
-    exact ⟨h5b.1, h5b.2.1, by rw [h5b.2.2]⟩
   obtain ⟨t0_5, t1_5, t2_5, h5c⟩ : ∃ a b c,
     sqcAcc t0_5b t1_5b (t2_5a + c5b) (x.l2 * x.l3) (rvMulhu x.l2 x.l3) = (a, b, c) := ⟨_, _, _, rfl⟩
   obtain ⟨w5, a0_5, h5⟩ : ∃ w a, sqcFinOdd t0_5 a0_4 a5_4 = (w, a) := ⟨_, _, rfl⟩
@@ -868,10 +818,6 @@ private theorem c2CombaProgs_eval_eq (x : Fe8) (rI : SRegs) (im0 : Imem)
     sqcAcc t1_5 t2_5 0#32 (x.l0 * x.l6) (rvMulhu x.l0 x.l6) = (a, b, c) := ⟨_, _, _, rfl⟩
   obtain ⟨t0_6b, t1_6b, c6b, h6b⟩ : ∃ a b c,
     sqcAcc t0_6a t1_6a 0#32 (x.l1 * x.l5) (rvMulhu x.l1 x.l5) = (a, b, c) := ⟨_, _, _, rfl⟩
-  have h6b' : sqcAcc t0_6a t1_6a t2_6a (x.l1 * x.l5) (rvMulhu x.l1 x.l5) = (t0_6b, t1_6b,
-    t2_6a + c6b) := by
-    unfold sqcAcc at h6b ⊢; simp only [Prod.mk.injEq, BitVec.zero_add] at h6b ⊢
-    exact ⟨h6b.1, h6b.2.1, by rw [h6b.2.2]⟩
   obtain ⟨t0_6, t1_6, t2_6, h6c⟩ : ∃ a b c,
     sqcAcc t0_6b t1_6b (t2_6a + c6b) (x.l2 * x.l4) (rvMulhu x.l2 x.l4) = (a, b, c) := ⟨_, _, _, rfl⟩
   obtain ⟨w6, a0_6, a5_6, h6⟩ : ∃ w a b,
@@ -880,28 +826,16 @@ private theorem c2CombaProgs_eval_eq (x : Fe8) (rI : SRegs) (im0 : Imem)
     sqcAcc t1_6 t2_6 0#32 (x.l0 * x.l7) (rvMulhu x.l0 x.l7) = (a, b, c) := ⟨_, _, _, rfl⟩
   obtain ⟨t0_7b, t1_7b, c7b, h7b⟩ : ∃ a b c,
     sqcAcc t0_7a t1_7a 0#32 (x.l1 * x.l6) (rvMulhu x.l1 x.l6) = (a, b, c) := ⟨_, _, _, rfl⟩
-  have h7b' : sqcAcc t0_7a t1_7a t2_7a (x.l1 * x.l6) (rvMulhu x.l1 x.l6) = (t0_7b, t1_7b,
-    t2_7a + c7b) := by
-    unfold sqcAcc at h7b ⊢; simp only [Prod.mk.injEq, BitVec.zero_add] at h7b ⊢
-    exact ⟨h7b.1, h7b.2.1, by rw [h7b.2.2]⟩
   obtain ⟨t0_7c, t1_7c, c7c, h7c⟩ : ∃ a b c,
     sqcAcc t0_7b t1_7b 0#32 (x.l2 * x.l5) (rvMulhu x.l2 x.l5) = (a, b, c) := ⟨_, _, _, rfl⟩
-  have h7c' : sqcAcc t0_7b t1_7b (t2_7a + c7b) (x.l2 * x.l5) (rvMulhu x.l2 x.l5) = (t0_7c, t1_7c,
-    (t2_7a + c7b) + c7c) := by
-    unfold sqcAcc at h7c ⊢; simp only [Prod.mk.injEq, BitVec.zero_add] at h7c ⊢
-    exact ⟨h7c.1, h7c.2.1, by rw [h7c.2.2]⟩
   obtain ⟨t0_7, t1_7, t2_7, h7d⟩ : ∃ a b c,
-    sqcAcc t0_7c t1_7c ((t2_7a + c7b) + c7c) (x.l3 * x.l4) (rvMulhu x.l3 x.l4) = (a, b, c) := ⟨_, _,
-      _, rfl⟩
+    sqcAcc t0_7c t1_7c ((t2_7a + c7b) + c7c) (x.l3 * x.l4) (rvMulhu x.l3 x.l4) = (a, b, c) :=
+    ⟨_, _, _, rfl⟩
   obtain ⟨w7, a0_7, h7⟩ : ∃ w a, sqcFinOdd t0_7 a0_6 a5_6 = (w, a) := ⟨_, _, rfl⟩
   obtain ⟨t0_8a, t1_8a, t2_8a, h8a⟩ : ∃ a b c,
     sqcAcc t1_7 t2_7 0#32 (x.l1 * x.l7) (rvMulhu x.l1 x.l7) = (a, b, c) := ⟨_, _, _, rfl⟩
   obtain ⟨t0_8b, t1_8b, c8b, h8b⟩ : ∃ a b c,
     sqcAcc t0_8a t1_8a 0#32 (x.l2 * x.l6) (rvMulhu x.l2 x.l6) = (a, b, c) := ⟨_, _, _, rfl⟩
-  have h8b' : sqcAcc t0_8a t1_8a t2_8a (x.l2 * x.l6) (rvMulhu x.l2 x.l6) = (t0_8b, t1_8b,
-    t2_8a + c8b) := by
-    unfold sqcAcc at h8b ⊢; simp only [Prod.mk.injEq, BitVec.zero_add] at h8b ⊢
-    exact ⟨h8b.1, h8b.2.1, by rw [h8b.2.2]⟩
   obtain ⟨t0_8, t1_8, t2_8, h8c⟩ : ∃ a b c,
     sqcAcc t0_8b t1_8b (t2_8a + c8b) (x.l3 * x.l5) (rvMulhu x.l3 x.l5) = (a, b, c) := ⟨_, _, _, rfl⟩
   obtain ⟨w8, a0_8, a5_8, h8⟩ : ∃ w a b,
@@ -910,10 +844,6 @@ private theorem c2CombaProgs_eval_eq (x : Fe8) (rI : SRegs) (im0 : Imem)
     sqcAcc t1_8 t2_8 0#32 (x.l2 * x.l7) (rvMulhu x.l2 x.l7) = (a, b, c) := ⟨_, _, _, rfl⟩
   obtain ⟨t0_9b, t1_9b, c9b, h9b⟩ : ∃ a b c,
     sqcAcc t0_9a t1_9a 0#32 (x.l3 * x.l6) (rvMulhu x.l3 x.l6) = (a, b, c) := ⟨_, _, _, rfl⟩
-  have h9b' : sqcAcc t0_9a t1_9a t2_9a (x.l3 * x.l6) (rvMulhu x.l3 x.l6) = (t0_9b, t1_9b,
-    t2_9a + c9b) := by
-    unfold sqcAcc at h9b ⊢; simp only [Prod.mk.injEq, BitVec.zero_add] at h9b ⊢
-    exact ⟨h9b.1, h9b.2.1, by rw [h9b.2.2]⟩
   obtain ⟨t0_9, t1_9, t2_9, h9c⟩ : ∃ a b c,
     sqcAcc t0_9b t1_9b (t2_9a + c9b) (x.l4 * x.l5) (rvMulhu x.l4 x.l5) = (a, b, c) := ⟨_, _, _, rfl⟩
   obtain ⟨w9, a0_9, h9⟩ : ∃ w a, sqcFinOdd t0_9 a0_8 a5_8 = (w, a) := ⟨_, _, rfl⟩
@@ -938,23 +868,18 @@ private theorem c2CombaProgs_eval_eq (x : Fe8) (rI : SRegs) (im0 : Imem)
   obtain ⟨w14, a0_14, a5_14, h14⟩ : ∃ w a b,
     sqcFinEven t1_13 a0_13 (x.l7 * x.l7) (rvMulhu x.l7 x.l7) = (w, a, b) := ⟨_, _, _, rfl⟩
   have hT : combaSqr16 x =
-      { lo := { l0 := x.l0 * x.l0, l1 := w1, l2 := w2, l3 := w3, l4 := w4, l5 := w5, l6 := w6,
-                l7 := w7 },
-        hi := { l0 := w8, l1 := w9, l2 := w10, l3 := w11, l4 := w12, l5 := w13, l6 := w14,
-                l7 := a0_14 + a5_14 } } := by
+      { lo := ⟨x.l0 * x.l0, w1, w2, w3, w4, w5, w6, w7⟩,
+        hi := ⟨w8, w9, w10, w11, w12, w13, w14, a0_14 + a5_14⟩ } := by
     unfold combaSqr16
     rw [h1, sqcB2_mk, h2a, sqcB3_mk, h2, sqcB3_mk, h3a, sqcB3_mk, h3b, sqcB3_mk, h3, sqcB2_mk,
-      h4a, sqcB3_mk, h4b, sqcB3_mk, h4, sqcB3_mk, h5a, sqcB3_mk, h5b', sqcB3_mk, h5c, sqcB3_mk,
-      h5, sqcB2_mk, h6a, sqcB3_mk, h6b', sqcB3_mk, h6c, sqcB3_mk, h6, sqcB3_mk,
-      h7a, sqcB3_mk, h7b', sqcB3_mk, h7c', sqcB3_mk, h7d, sqcB3_mk, h7, sqcB2_mk,
-      h8a, sqcB3_mk, h8b', sqcB3_mk, h8c, sqcB3_mk, h8, sqcB3_mk,
-      h9a, sqcB3_mk, h9b', sqcB3_mk, h9c, sqcB3_mk, h9, sqcB2_mk,
-      h10a, sqcB3_mk, h10b, sqcB3_mk, h10, sqcB3_mk,
-      h11a, sqcB3_mk, h11b, sqcB3_mk, h11, sqcB2_mk,
+      h4a, sqcB3_mk, h4b, sqcB3_mk, h4, sqcB3_mk, h5a, sqcB3_mk, sqcAcc_add_hi h5b, sqcB3_mk,
+      h5c, sqcB3_mk, h5, sqcB2_mk, h6a, sqcB3_mk, sqcAcc_add_hi h6b, sqcB3_mk, h6c, sqcB3_mk,
+      h6, sqcB3_mk, h7a, sqcB3_mk, sqcAcc_add_hi h7b, sqcB3_mk, sqcAcc_add_hi h7c, sqcB3_mk,
+      h7d, sqcB3_mk, h7, sqcB2_mk, h8a, sqcB3_mk, sqcAcc_add_hi h8b, sqcB3_mk, h8c, sqcB3_mk,
+      h8, sqcB3_mk, h9a, sqcB3_mk, sqcAcc_add_hi h9b, sqcB3_mk, h9c, sqcB3_mk, h9, sqcB2_mk,
+      h10a, sqcB3_mk, h10b, sqcB3_mk, h10, sqcB3_mk, h11a, sqcB3_mk, h11b, sqcB3_mk, h11, sqcB2_mk,
       h12a, sqcB3_mk, h12, sqcB3_mk, h13a, sqcB3_mk, h13, sqcB2_mk, h14, sqcB3_mk]
-  dsimp only
-  rw [hT]
-  -- Evaluate c2CombaProg1, c2CombaProg2, c2CombaProg3 symbolically step-by-step!
+  dsimp only; rw [hT]
   have hP1 : ∀ (r : SRegs) (im : Imem),
       r.sp = sp1 → r.a1 = x.l0 → r.a2 = x.l1 → r.s0 = x.l2 → r.s1 = x.l3 →
       r.gp = x.l4 → r.tp = x.l5 → r.x26 = x.l6 → r.x27 = x.l7 →
@@ -1025,57 +950,33 @@ private theorem c2CombaProgs_eval_eq (x : Fe8) (rI : SRegs) (im0 : Imem)
         (BitVec.ofNat 10 (sp1.toNat / 4 + 7)) w7 := by
     rw [e3im, e2im, e1im, hIdx 1 (by decide), hIdx 2 (by decide), hIdx 3 (by decide),
       hIdx 4 (by decide), hIdx 5 (by decide), hIdx 6 (by decide), hIdx 7 (by decide)]
-  refine ⟨e3sp, e3a1, e3a2, e3s0, e3s1, e3gp, e3tp, e3x26, e3x27, ?_, ?_, ?_⟩
-  · unfold imemReadFe8
-    rw [hImEq, hDiv 1 (by decide), hDiv 2 (by decide), hDiv 3 (by decide), hDiv 4 (by decide),
-      hDiv 5 (by decide), hDiv 6 (by decide), hDiv 7 (by decide)]
-    have h0' : sp1.toNat / 4 = sp1.toNat / 4 + 0 := (Nat.add_zero _).symm
-    rw [h0', hRw _ 7 0 _ (by decide) (by decide), hRw _ 6 0 _ (by decide) (by decide),
-      hRw _ 5 0 _ (by decide) (by decide), hRw _ 4 0 _ (by decide) (by decide),
-      hRw _ 3 0 _ (by decide) (by decide), hRw _ 2 0 _ (by decide) (by decide),
-      hRw _ 1 0 _ (by decide) (by decide), ← h0', hw0,
-      hRw _ 7 1 _ (by decide) (by decide), hRw _ 6 1 _ (by decide) (by decide),
-      hRw _ 5 1 _ (by decide) (by decide), hRw _ 4 1 _ (by decide) (by decide),
-      hRw _ 3 1 _ (by decide) (by decide), hRw _ 2 1 _ (by decide) (by decide),
-      hRw _ 1 1 _ (by decide) (by decide),
-      hRw _ 7 2 _ (by decide) (by decide), hRw _ 6 2 _ (by decide) (by decide),
-      hRw _ 5 2 _ (by decide) (by decide), hRw _ 4 2 _ (by decide) (by decide),
-      hRw _ 3 2 _ (by decide) (by decide), hRw _ 2 2 _ (by decide) (by decide),
-      hRw _ 7 3 _ (by decide) (by decide), hRw _ 6 3 _ (by decide) (by decide),
-      hRw _ 5 3 _ (by decide) (by decide), hRw _ 4 3 _ (by decide) (by decide),
-      hRw _ 3 3 _ (by decide) (by decide),
-      hRw _ 7 4 _ (by decide) (by decide), hRw _ 6 4 _ (by decide) (by decide),
-      hRw _ 5 4 _ (by decide) (by decide), hRw _ 4 4 _ (by decide) (by decide),
-      hRw _ 7 5 _ (by decide) (by decide), hRw _ 6 5 _ (by decide) (by decide),
-      hRw _ 5 5 _ (by decide) (by decide),
-      hRw _ 7 6 _ (by decide) (by decide), hRw _ 6 6 _ (by decide) (by decide),
-      hRw _ 7 7 _ (by decide) (by decide)]
-    simp only [↓reduceIte, show ¬(7 = 0) by decide, show ¬(6 = 0) by decide,
-      show ¬(5 = 0) by decide, show ¬(4 = 0) by decide, show ¬(3 = 0) by decide,
-      show ¬(2 = 0) by decide, show ¬(1 = 0) by decide, show ¬(7 = 1) by decide,
-      show ¬(6 = 1) by decide, show ¬(5 = 1) by decide, show ¬(4 = 1) by decide,
-      show ¬(3 = 1) by decide, show ¬(2 = 1) by decide, show ¬(7 = 2) by decide,
-      show ¬(6 = 2) by decide, show ¬(5 = 2) by decide, show ¬(4 = 2) by decide,
-      show ¬(3 = 2) by decide, show ¬(7 = 3) by decide, show ¬(6 = 3) by decide,
-      show ¬(5 = 3) by decide, show ¬(4 = 3) by decide, show ¬(7 = 4) by decide,
-      show ¬(6 = 4) by decide, show ¬(5 = 4) by decide, show ¬(7 = 5) by decide,
-      show ¬(6 = 5) by decide, show ¬(7 = 6) by decide]
-  · rw [hImEq, hDiv 8 (by decide),
-      hRw _ 7 8 _ (by decide) (by decide), hRw _ 6 8 _ (by decide) (by decide),
-      hRw _ 5 8 _ (by decide) (by decide), hRw _ 4 8 _ (by decide) (by decide),
-      hRw _ 3 8 _ (by decide) (by decide), hRw _ 2 8 _ (by decide) (by decide),
-      hRw _ 1 8 _ (by decide) (by decide), ← hDiv 8 (by decide)]
-    simp only [show ¬(7 = 8) by decide, show ¬(6 = 8) by decide, show ¬(5 = 8) by decide,
-      show ¬(4 = 8) by decide, show ¬(3 = 8) by decide, show ¬(2 = 8) by decide,
-      show ¬(1 = 8) by decide, ↓reduceIte, hRaS]
-  · rw [hImEq, hDiv 9 (by decide),
-      hRw _ 7 9 _ (by decide) (by decide), hRw _ 6 9 _ (by decide) (by decide),
-      hRw _ 5 9 _ (by decide) (by decide), hRw _ 4 9 _ (by decide) (by decide),
-      hRw _ 3 9 _ (by decide) (by decide), hRw _ 2 9 _ (by decide) (by decide),
-      hRw _ 1 9 _ (by decide) (by decide), ← hDiv 9 (by decide)]
-    simp only [show ¬(7 = 9) by decide, show ¬(6 = 9) by decide, show ¬(5 = 9) by decide,
-      show ¬(4 = 9) by decide, show ¬(3 = 9) by decide, show ¬(2 = 9) by decide,
-      show ¬(1 = 9) by decide, ↓reduceIte, hA0S]
+  have hOut : ∀ j < 12, (j = 0 ∨ 8 ≤ j) →
+      im3.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + j)) =
+        im0.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + j)) := fun j hj hne => by
+    rw [hImEq,
+      imemReadWord_writeWord_ne _ (hNe (by decide) hj (by omega)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) hj (by omega)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) hj (by omega)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) hj (by omega)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) hj (by omega)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) hj (by omega)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) hj (by omega))]
+  have hW : ∀ (im : Imem) {k j : Nat} (v : BitVec 32), k < 12 → j < 12 → k ≠ j →
+      (im.writeWord (BitVec.ofNat 10 (sp1.toNat / 4 + k)) v).readWord
+        (BitVec.ofNat 10 (sp1.toNat / 4 + j)) = im.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + j)) :=
+    fun im {_ _} v hk hj h => imemReadWord_writeWord_ne im (hNe hk hj h) v
+  refine ⟨e3sp, e3a1, e3a2, e3s0, e3s1, e3gp, e3tp, e3x26, e3x27, ?_,
+    by rw [hDiv 8 (by decide), hOut 8 (by decide) (.inr (by decide)), ← hDiv 8 (by decide), hRaS],
+    by rw [hDiv 9 (by decide), hOut 9 (by decide) (.inr (by decide)), ← hDiv 9 (by decide), hA0S]⟩
+  unfold imemReadFe8
+  rw [hDiv 1 (by decide), hDiv 2 (by decide), hDiv 3 (by decide), hDiv 4 (by decide),
+    hDiv 5 (by decide), hDiv 6 (by decide), hDiv 7 (by decide)]
+  have h0 := hOut 0 (by decide) (.inl rfl); rw [Nat.add_zero] at h0
+  rw [h0, hw0, hImEq]
+  dsimp only
+  congr 1 <;>
+    (repeat (rw [hW]; rotate_left 1; decide; decide; decide)) <;>
+    exact WordMem.readWord_writeWord_same _ _ _
 
 /-- Trace of Stage 1 (`0x038c .. 0x07ac`) of Core 2 `fe_sqr`. -/
 def c2SqrCombaTrace (sp0 inPtr : BitVec 32) : List CoreStepSpec :=
@@ -1360,14 +1261,15 @@ theorem feSqrC2_comba_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr inPt
           im'.readWord (BitVec.ofNat 10 ((sp1 + 32#32).toNat / 4)) = ra ∧
           im'.readWord (BitVec.ofNat 10 ((sp1 + 36#32).toNat / 4)) = outPtr ∧
           imemAgreeOutside im₀ im' (sp1.toNat / 4) (sp1.toNat / 4 + 12)) :=
-    coreObsIoExec_pointwise fun _ imP ⟨rP, hcP, hLP, hspP, ha1P, ha2P, hs0P, hs1P, hgpP, htpP,
-        hx26P, hx27P, ht0P, ht1P, ht2P, hraP, hw0P, hRaP, hA0P, hAgrP⟩ => by
-      obtain ⟨r1, im1, hE1⟩ : ∃ r1 im1,
-        c2StepsEval c2CombaProg1 (rP, imP) = (r1, im1) := ⟨_, _, rfl⟩
-      obtain ⟨r2, im2, hE2⟩ : ∃ r2 im2,
-        c2StepsEval c2CombaProg2 (r1, im1) = (r2, im2) := ⟨_, _, rfl⟩
-      obtain ⟨r3, im3, hE3⟩ : ∃ r3 im3,
-        c2StepsEval c2CombaProg3 (r2, im2) = (r3, im3) := ⟨_, _, rfl⟩
+    coreObsIoExec_pointwise fun _ imP hP => by
+      rcases hP with ⟨rP, hcP, hLP, hspP, ha1P, ha2P, hs0P, hs1P, hgpP, htpP,
+        hx26P, hx27P, ht0P, ht1P, ht2P, hraP, hw0P, hRaP, hA0P, hAgrP⟩
+      obtain ⟨r1, im1, hE1⟩ : ∃ r1 im1, c2StepsEval c2CombaProg1 (rP, imP) = (r1, im1) :=
+        ⟨_, _, rfl⟩
+      obtain ⟨r2, im2, hE2⟩ : ∃ r2 im2, c2StepsEval c2CombaProg2 (r1, im1) = (r2, im2) :=
+        ⟨_, _, rfl⟩
+      obtain ⟨r3, im3, hE3⟩ : ∃ r3 im3, c2StepsEval c2CombaProg3 (r2, im2) = (r3, im3) :=
+        ⟨_, _, rfl⟩
       have hS1 :=
         c2Steps_exec hspOk c2CombaProg1 0x03c0 rP imP c2_comba1_cert c2_comba1_mok hLP hspP
       dsimp only at hS1; rw [hE1, c2_comba1_end] at hS1
@@ -1378,13 +1280,15 @@ theorem feSqrC2_comba_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr inPt
           (fun c0 im0 => c0 = r2.toCore (BitVec.ofNat 32 0x063c) ∧ im0 = im2 ∧
             coreImemLoaded 2 im2 ∧ r2.sp = sp1 ∧
             imemAgreeOutside imP im2 (sp1.toNat / 4) (sp1.toNat / 4 + 8)) :=
-        coreObsIoExec_pointwise fun _ _ ⟨hc1, him1, hL1, hsp1', hagr1⟩ => by
+        coreObsIoExec_pointwise fun _ _ h1 => by
+          rcases h1 with ⟨hc1, him1, hL1, hsp1', hagr1⟩
           rw [hc1, him1]
           have h := c2Steps_exec hspOk c2CombaProg2 0x04f4 r1 im1 c2_comba2_cert c2_comba2_mok hL1
             hsp1'
           dsimp only at h; rw [hE2, c2_comba2_end] at h
-          exact h.conseq (fun _ _ h => h) fun _ _ ⟨hc', him', hL', hsp', hagr2⟩ =>
-            ⟨hc', him', hL', hsp', imemAgreeOutside_trans hagr1 hagr2⟩
+          exact h.conseq (fun _ _ h => h) fun _ _ h' => by
+            rcases h' with ⟨hc', him', hL', hsp', hagr2⟩
+            exact ⟨hc', him', hL', hsp', imemAgreeOutside_trans hagr1 hagr2⟩
       have hS3 : CoreObsIoExec 2 (c2StepsTrace 0x063c sp1 c2CombaProg3)
           (fun c0 im0 => c0 = r2.toCore (BitVec.ofNat 32 0x063c) ∧ im0 = im2 ∧
             coreImemLoaded 2 im2 ∧ r2.sp = sp1 ∧
@@ -1392,23 +1296,24 @@ theorem feSqrC2_comba_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr inPt
           (fun c0 im0 => c0 = r3.toCore (BitVec.ofNat 32 0x07ac) ∧ im0 = im3 ∧
             coreImemLoaded 2 im3 ∧ r3.sp = sp1 ∧
             imemAgreeOutside imP im3 (sp1.toNat / 4) (sp1.toNat / 4 + 8)) :=
-        coreObsIoExec_pointwise fun _ _ ⟨hc2, him2, hL2, hsp2', hagr2⟩ => by
+        coreObsIoExec_pointwise fun _ _ h2 => by
+          rcases h2 with ⟨hc2, him2, hL2, hsp2', hagr2⟩
           rw [hc2, him2]
           have h := c2Steps_exec hspOk c2CombaProg3 0x063c r2 im2 c2_comba3_cert c2_comba3_mok hL2
             hsp2'
           dsimp only at h; rw [hE3, c2_comba3_end] at h
-          exact h.conseq (fun _ _ h => h) fun _ _ ⟨hc', him', hL', hsp', hagr3⟩ =>
-            ⟨hc', him', hL', hsp', imemAgreeOutside_trans hagr2 hagr3⟩
+          exact h.conseq (fun _ _ h => h) fun _ _ h' => by
+            rcases h' with ⟨hc', him', hL', hsp', hagr3⟩
+            exact ⟨hc', him', hL', hsp', imemAgreeOutside_trans hagr2 hagr3⟩
       have hEval := c2CombaProgs_eval_eq (imemReadFe8 im₀ inPtr) rP imP hE1 hE2 hE3 sp1 ra outPtr
         hspOk hspP ha1P ha2P hs0P hs1P hgpP htpP hx26P hx27P ht0P ht1P ht2P hraP hw0P hRaP hA0P
       dsimp only at hEval
+      rcases hEval with ⟨_, ea1, ea2, es0, es1, egp, etp, ex26, ex27, elo, era, ea0⟩
       exact ((hS1.trans hS2).trans hS3).conseq
         (fun _ _ ⟨hc', him'⟩ => ⟨hc'.trans hcP, him'⟩)
-        fun c' im' ⟨hc', him', hL', hsp3', hagr3⟩ => by
-          rw [him']
-          exact ⟨r3, hc', hL', hsp3', hEval.2.1, hEval.2.2.1, hEval.2.2.2.1, hEval.2.2.2.2.1,
-            hEval.2.2.2.2.2.1, hEval.2.2.2.2.2.2.1, hEval.2.2.2.2.2.2.2.1, hEval.2.2.2.2.2.2.2.2.1,
-            hEval.2.2.2.2.2.2.2.2.2.1, hEval.2.2.2.2.2.2.2.2.2.2.1, hEval.2.2.2.2.2.2.2.2.2.2.2,
+        fun c' im' h3 => by
+          rcases h3 with ⟨hc', rfl, hL', hsp3', hagr3⟩
+          exact ⟨r3, hc', hL', hsp3', ea1, ea2, es0, es1, egp, etp, ex26, ex27, elo, era, ea0,
             imemAgreeOutside_trans hAgrP (imemAgreeOutside_mono hagr3 (Nat.le_refl _) (by omega))⟩
   have hall := hPro.trans hBody
   have htr : (([(0x038c#32, some (false, inPtr + 4#32, 4), .pure),
