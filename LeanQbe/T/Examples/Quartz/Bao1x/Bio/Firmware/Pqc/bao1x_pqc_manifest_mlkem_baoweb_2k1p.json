@@ -1,0 +1,135 @@
+{
+  "targets": {
+    "mlkem_baoweb_2k1p_prod": {
+      "standard": "FIPS 203 (ML-KEM-768)",
+      "suite": "baoweb_2k1p_prod",
+      "title": "BaoWeb Wave-14 2K+1P Zero-Host-Keccak ML-KEM-768 Production (cores=[0,1,2], Core 3 OFF / 0 x19)",
+      "cores": [
+        0,
+        1,
+        2
+      ],
+      "ct_x31_delta": 0,
+      "binary_count": 3,
+      "max_total_sram_bytes": 3964,
+      "cnop_count": 0,
+      "binaries": [
+        {
+          "source": "mlkem/baoweb_2k1p_prod/baoweb_2k1p_768_c0.S",
+          "source_sha256": "8bad079d6fbed646801fd3164b47da448cbb03ec6712c3d11a6908ddfe381024",
+          "preprocessor_defs": [],
+          "bin": "baoweb_2k1p_768_c0.bin",
+          "bin_sha256": "23bcabc55590aff536d2eeda66e5b4d477440a832319937c0492938293790433",
+          "path": "mlkem/baoweb_2k1p_prod/baoweb_2k1p_768_c0.bin",
+          "text_bytes": 2776,
+          "pad_bytes": 0,
+          "rodata_bytes": 212,
+          "rodata_base": "0x0ad8",
+          "image_bytes": 2988,
+          "peak_stack_bytes": 976,
+          "total_sram_bytes": 3964,
+          "free_sram_bytes": 132,
+          "cnop_count": 0,
+          "x19_refs": 0,
+          "errata_summary": {
+            "std_bug1": 0,
+            "std_bug2": 0,
+            "errata_std": 0,
+            "errata_ext_20_30": 0,
+            "shamt20": 0,
+            "rvc20": 0,
+            "mis32": 0,
+            "gpio_writes_x21_x25": 0,
+            "oob_stack": 0,
+            "x19_refs": 0
+          },
+          "ct_track": "Track 2 (strict ctgrind-clean, BaoWeb Wave-14 2K+1P zero-x19 hardened)",
+          "role": "Hardened live-deployed BaoWeb 2K+1P ML-KEM-768 Core 0 Keccak engine K0 (FIFO0/x16, ev[24], 0 x19, 0 x28/x29)",
+          "symbols": {
+            "to_bi_xor_tp": "0x04b4",
+            "keccak_f1600": "0x04e4",
+            "from_bi_fast": "0x045c",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "mlkem/baoweb_2k1p_prod/baoweb_2k1p_768_c1.S",
+          "source_sha256": "4d11d2089124b95a10dbb53687c304e8f22f6b0e6983be1a18caf217d4ee523f",
+          "preprocessor_defs": [],
+          "bin": "baoweb_2k1p_768_c1.bin",
+          "bin_sha256": "10a2516da08632bd06d9f005d4c88fcda52550609cb7bf833f17eda67de1250f",
+          "path": "mlkem/baoweb_2k1p_prod/baoweb_2k1p_768_c1.bin",
+          "text_bytes": 2636,
+          "pad_bytes": 0,
+          "rodata_bytes": 212,
+          "rodata_base": "0x0a4c",
+          "image_bytes": 2848,
+          "peak_stack_bytes": 976,
+          "total_sram_bytes": 3824,
+          "free_sram_bytes": 272,
+          "cnop_count": 0,
+          "x19_refs": 0,
+          "errata_summary": {
+            "std_bug1": 0,
+            "std_bug2": 0,
+            "errata_std": 0,
+            "errata_ext_20_30": 0,
+            "shamt20": 0,
+            "rvc20": 0,
+            "mis32": 0,
+            "gpio_writes_x21_x25": 0,
+            "oob_stack": 0,
+            "x19_refs": 0
+          },
+          "ct_track": "Track 2 (strict ctgrind-clean, BaoWeb Wave-14 2K+1P zero-x19 hardened)",
+          "role": "Hardened live-deployed BaoWeb 2K+1P ML-KEM-768 Core 1 Keccak engine K1 (FIFO1/x17, ev[26], 0 x19, 0 x28/x29)",
+          "symbols": {
+            "to_bi_xor_tp": "0x0428",
+            "keccak_f1600": "0x0458",
+            "from_bi_fast": "0x03d0",
+            "_start": "0x0000"
+          }
+        },
+        {
+          "source": "mlkem/baoweb_2k1p_prod/baoweb_2k1p_768_c2.S",
+          "source_sha256": "3c166c658cbe4380de1ab50909696522cbda96ec9e7dccce759ad6af0d3915a0",
+          "preprocessor_defs": [],
+          "bin": "baoweb_2k1p_768_c2.bin",
+          "bin_sha256": "be6b2d413103c1324e873185bdac4ece87ab4a43fc3a5e71035e83b6c453fb76",
+          "path": "mlkem/baoweb_2k1p_prod/baoweb_2k1p_768_c2.bin",
+          "text_bytes": 1880,
+          "pad_bytes": 0,
+          "rodata_bytes": 360,
+          "rodata_base": "0x0758",
+          "image_bytes": 2240,
+          "peak_stack_bytes": 1568,
+          "total_sram_bytes": 3808,
+          "free_sram_bytes": 288,
+          "cnop_count": 0,
+          "x19_refs": 0,
+          "errata_summary": {
+            "std_bug1": 0,
+            "std_bug2": 0,
+            "errata_std": 0,
+            "errata_ext_20_30": 0,
+            "shamt20": 0,
+            "rvc20": 0,
+            "mis32": 0,
+            "gpio_writes_x21_x25": 0,
+            "oob_stack": 0,
+            "x19_refs": 0
+          },
+          "ct_track": "Track 2 (strict ctgrind-clean, BaoWeb Wave-14 2K+1P zero-x19 hardened)",
+          "role": "Hardened live-deployed BaoWeb 2K+1P ML-KEM-768 Core 2 Poly engine P (FIFO2/x18, ev[28], 0 x19, 0 x28/x29)",
+          "symbols": {
+            "read_fifo_sel": "0x00cc",
+            "get_buf_ptr": "0x00e4",
+            "scale_poly": "0x0108",
+            "do_ntt": "0x0194",
+            "_start": "0x0000"
+          }
+        }
+      ]
+    }
+  }
+}

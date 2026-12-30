@@ -1,0 +1,33 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x 1-Core X25519 BIO firmware (`x25519_tput_1core_sg`) end-to-end & subroutine specs.
+
+# Core field & memory primitives
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldBasic LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.zero_w_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldBasic LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.copy_w_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldBasic LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.init_p_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldBasic LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.push8_x18_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldBasic LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.fe_cswap_xz_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldFreeze LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.fe_freeze_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldAddSub LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.fe_addsub_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldET2 LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.fe_e_t2_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldReduce LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.reduce512_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldMul LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.fe_mul_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.FieldSqr LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.fe_sqr_spec
+
+# SafeGCD inversion (divsteps_n, sg_update_fg/de, 20-round 590-step driver)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.SafeGcdDivsteps LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.divsteps_n_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.SafeGcdUpdate LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.sg_update_fg_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.SafeGcdUpdate LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.sg_update_de_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.SafeGcdDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.safeGcd_driver_spec
+
+# Prologue & 255-iteration Montgomery ladder
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.LadderPrologue LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.start_prologue_part1_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.Ladder LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.ladder_part2_spec
+
+# End-to-end X25519 refinement, constant-time, BioSystemSteps, Safely, LiveRank, and qPicoRv32 RTL lift
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.x25519_1core_end_to_end
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.x25519_1core_constant_time
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.x25519_1core_bioSystemSteps
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.x25519_1core_safely
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.x25519_1core_fair_terminates
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.EndToEnd LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio.x25519_1core_qPicoRv32_end_to_end

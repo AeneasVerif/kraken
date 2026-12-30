@@ -594,7 +594,10 @@ private def runAllLoopholeTests : MetaM Unit := do
     expectReject "r86_p02_non_prop_thm" repNP fun r => r.kernelError?.isSome
 
   -- (M) Positive control: warmed `impCache` + local def calling `SampleOp.ctorIdx`
+  -- Also verifies local multi-ctor `inductive` `ctorIdx` preserves `importStamp?`, while a
+  -- local `@[implemented_by]` override is still rejected by `checkDeclStd3` on warmed `impCache`.
   withoutModifyingEnv do
+    assertTrue "local_inductive_preserves_importStamp" (← importStamp? (← getEnv)).isSome
     checkDeclStd3 ``SampleOp.ctorIdx
     let useCtor := `Std3Test.R86UseCtorIdx
     let opTy := Expr.const ``SampleOp []
@@ -607,6 +610,21 @@ private def runAllLoopholeTests : MetaM Unit := do
     Lean.addDecl decl
     Lean.compileDecl decl
     checkDeclStd3 useCtor
+    let locTarget := `Std3Test.WarmLocTarget
+    let locEvil := `Std3Test.WarmLocEvil
+    let natTy := Expr.const ``Nat []
+    Lean.addDecl (.defnDecl {
+      name := locTarget, levelParams := [], type := natTy,
+      value := mkNatLit 0, hints := .regular 0, safety := .safe
+    })
+    Lean.addDecl (.defnDecl {
+      name := locEvil, levelParams := [], type := natTy,
+      value := mkNatLit 1, hints := .regular 0, safety := .safe
+    })
+    let envImp ← ofExcept (Lean.Compiler.setImplementedBy (← getEnv) locTarget locEvil)
+    setEnv envImp
+    let rejected ← try checkDeclStd3 locTarget; pure false catch _ => pure true
+    assertTrue "warm_cache_still_rejects_local_implemented_by" rejected
 
   assertTrue "all_loopholes_caught" true
 

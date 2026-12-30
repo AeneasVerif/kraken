@@ -1,0 +1,310 @@
+{
+  "project": "BaoInk-X4P \u2014 Baochip-1x Formal Driver Verification on XTEink X4 Pro",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/BaoX4ProDriversProof.lean",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/check_bao_proofs.sh",
+  "verification_log": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/baochip1x/bao_proof_check.log",
+  "lean_binary": "/usr/local/google/home/andreser/.elan/toolchains/leanprover--lean4-nightly---nightly-2026-12-07/bin/lean",
+  "lean_path": "/usr/local/google/home/andreser/kraken/leanqbe/wt/bao1x-fivecore-3a/.lake/build/lib/lean",
+  "status": "PASSED",
+  "exit_code": 0,
+  "warnings": 0,
+  "sorry_count": 0,
+  "admit_count": 0,
+  "native_decide_count": 0,
+  "bv_decide_count": 0,
+  "custom_axiom_count": 0,
+  "std3_guard": "LeanQbe.T.Native.Std3Guard.checkDeclStd3 (23/23 PASS)",
+  "total_public_theorems": 23,
+  "bio_program_words": 16,
+  "bio_program_bytes": 64,
+  "rtl_target_ffs": 1202,
+  "theorems": [
+    {
+      "name": "BaoX4ProDrivers.x4ProBioSpiImemLoaded_loadWords",
+      "category": "1_bio_picorv32_spi",
+      "line": 126,
+      "hardware_linkage": "BioIsa.Imem.loadWords",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Loading the 16-word RV32E+BIO SPI strobe kernel at IMEM 0x00 satisfies x4ProBioSpiImemLoaded."
+    },
+    {
+      "name": "BaoX4ProDrivers.x4ProBioSpi_wellFormed",
+      "category": "1_bio_picorv32_spi",
+      "line": 140,
+      "hardware_linkage": "BioIsa.Asm (bioAssembleWords, checkBioWords, checkBioRefinableWords)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Kernel-checked assembly of 16 RV32E+BIO words (64 B) with zero E1-E16 static errata (checkBioWords = true and checkBioRefinableWords = true)."
+    },
+    {
+      "name": "BaoX4ProDrivers.x4ProBioSpi_blocks_empty_fifo0",
+      "category": "1_bio_picorv32_spi",
+      "line": 705,
+      "hardware_linkage": "BioIsa.System (stepSystem, runTrace)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "When TX FIFO 0 is empty at pc=0x10, arbitrary m coreStep events block with .fifoEmpty 0 and leave BioSystem unchanged."
+    },
+    {
+      "name": "BaoX4ProDrivers.x4ProBioSpi_blocks_without_quantum",
+      "category": "1_bio_picorv32_spi",
+      "line": 729,
+      "hardware_linkage": "BioIsa.System (stepSystem, runTrace)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "At both SPI timing barriers (pc=0x1C setup hold, pc=0x28 SCLK-high hold), arbitrary m non-quantum coreStep events block with .quantum and leave BioSystem unchanged."
+    },
+    {
+      "name": "BaoX4ProDrivers.x4ProBioSpi_transaction_spec",
+      "category": "1_bio_picorv32_spi",
+      "line": 1084,
+      "hardware_linkage": "BioIsa.BioMachine (BioSystemSteps, runTrace)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Symbolic 5-phase SPI Mode-0 transaction correctness: glitch-free CS#=1 pre-OE init, CS# assert + MOSI/DC# setup, Q0 hold, SCLK rising + MISO/BUSY sample (x21), Q1 hold, SCLK falling before CS# release, FIFO 0 pop, RX FIFO 1 status push, completion event (x28), and strict framing of unmasked GPIO pins, FIFOs 2/3, IMEMs, extMem, filter, irqCfg, and sibling BIO cores."
+    },
+    {
+      "name": "BaoX4ProDrivers.x4ProBioSpi_epd_and_wifi_pin_disjoint",
+      "category": "1_bio_picorv32_spi",
+      "line": 1460,
+      "hardware_linkage": "X4 Pro WLCSP-71 BIO Pinout (PC0/1/3/4 EPD, PB4/5/7 WiFi)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Proves EPD BIO bus (BIO16/17/19/20) and ESP32-C5 WiFi BIO bus (BIO4/5/7) are pairwise disjoint and strictly disjoint from protected pins PB0..PB3 (Touch/Frontlight/Boost), PC9 (SD_PWR_EN_N), and PC13 (USB_SE0_PROG_N)."
+    },
+    {
+      "name": "BaoX4ProDrivers.x4ProBioSpi_qPicoRv32_rtl_transaction_refines",
+      "category": "1_bio_picorv32_spi_rtl",
+      "line": 1480,
+      "hardware_linkage": "CoreRefinesBioMachine.qPicoRv32_reset_and_run_refines (1,202-FF qPicoRv32 Quartz RTL)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Lifts the full 16-step SPI Mode-0 transaction from hardware reset (resetn=0#1 on fabricated 1,202-FF qPicoRv32.stepFn) to cycle-accurate runPicoCoreTrace, proving CoreBoundaryRel, trap=0, exact GPIO/FIFO/event outputs, and unmasked pin framing."
+    },
+    {
+      "name": "BaoX4ProDrivers.x4ProBioSpi_qPicoRv32_rtl_stream_safety",
+      "category": "1_bio_picorv32_spi_rtl",
+      "line": 1588,
+      "hardware_linkage": "CoreRefinesBioMachine.qPicoRv32_reset_and_run_stream_refines (1,202-FF qPicoRv32 Quartz RTL)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Unbounded n-step streaming RTL safety from hardware reset on 1,202-FF qPicoRv32 under arbitrary BusLive readys wait states and arbitrary per-cycle BioCoreEnv streams: zero traps (q.core.exec.trap = 0#1) and unconditional preservation of unmasked GPIO out/dir, FIFOs 2/3, IMEMs, extMem, filter, and irqCfg."
+    },
+    {
+      "name": "BaoX4ProDrivers.legalIfram_in_axiM0_and_tamper_disjoint",
+      "category": "2_corigine_usb_tamper",
+      "line": 1868,
+      "hardware_linkage": "Arch.Soc.AddrMap (axiM0Base=0x4000_0000, axiM0End=0x5FFF_FFFF)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Every byte in legal IFRAM0 [0x5000_0000, 0x5001_F000) or IFRAM1 [0x5002_0000, 0x5004_0000) lies inside AXI4 M0 with zero 32-bit wrap and is strictly disjoint from RRC tamper (0x4000_0000), EVC (0x4004_4000), boot0/boot1 RRAM (<0x6006_0000), security RRAM (>=0x603D_A000), boot1 console (0x5001_F000), Main SRAM (0x6100_0000), and AORAM erratum words."
+    },
+    {
+      "name": "BaoX4ProDrivers.corigineTrbRing_advance_preserves_wf_and_wrap",
+      "category": "2_corigine_usb_tamper",
+      "line": 1936,
+      "hardware_linkage": "Corigine USB 2.0 HS UDC Transfer Ring (0x5020_2000)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "TRB ring advance preserves Wf and enforces exact LINK TRB wrap (enqIdx+1 = ringLen-1 -> enqIdx'=0, pcs'=!pcs) and linear step."
+    },
+    {
+      "name": "BaoX4ProDrivers.corigineTrbRing_iter_advance_dma_and_tamper_safe",
+      "category": "2_corigine_usb_tamper",
+      "line": 2003,
+      "hardware_linkage": "Corigine UDC TRB Ring + Arch.Soc.AddrMap",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Across arbitrary k consecutive TRB enqueues and LINK wraps, both active enqueue and LINK TRB DMA pointers stay 16-byte aligned, strictly inside legal IFRAM (AXI M0), and strictly disjoint from every tamper region, boot1 console, and Main SRAM."
+    },
+    {
+      "name": "BaoX4ProDrivers.corigineTrbRing_full_cycle_toggles_pcs",
+      "category": "2_corigine_usb_tamper",
+      "line": 2044,
+      "hardware_linkage": "Corigine UDC TRB Ring Cycle Parity",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "After ringLen-1 enqueues, enqIdx returns to 0 and Producer Cycle State flips (!pcs); after 2*(ringLen-1) enqueues, both return to initial state."
+    },
+    {
+      "name": "BaoX4ProDrivers.coriginePei_epcx_and_20k_ifram_layout_safe",
+      "category": "2_corigine_usb_tamper",
+      "line": 2080,
+      "hardware_linkage": "Corigine UDC PEI/EPCX + 20 KiB IFRAM0 Working Set",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Proves PEI = ep*2+dir is injective (<10), non-EP0 EPCX index pei-2 < 8 fits in 512 B EPCX array, and the concrete 20 KiB IFRAM working set at 0x5000_0000 (EP0 16-TRB + 8x 64-TRB rings) satisfies inLegalIfram and Wf."
+    },
+    {
+      "name": "BaoX4ProDrivers.usb_disconnect_forces_pc13_se0",
+      "category": "2_corigine_usb_tamper",
+      "line": 2132,
+      "hardware_linkage": "EMS4000RSW DPDT Switch on PC13 (D1)",
+      "axioms": [
+        "propext"
+      ],
+      "std3_verified": true,
+      "summary": "Proves usbDisconnect unconditionally forces PC13 output LOW (pc13Out=false, pc13Oe=true, ems4000Connected=false, se0HoldMs>=200), contrasting with clearing USBCMD.RUN_STOP alone which leaves D+ connected."
+    },
+    {
+      "name": "BaoX4ProDrivers.xteinkDetect_exhaustive_disjoint_and_lut_ver",
+      "category": "3a_epd_detect_mux",
+      "line": 2236,
+      "hardware_linkage": "XteinkDetect (VER[2] LUT_VER + FLG 0x71 + RMTP 0xA2)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Proves exhaustive pairwise-disjoint classification into {SSD1677, UC8179, UC8279}, exact dispatch of all 9 documented X4 Pro VER[2] batch IDs (0x01/0x40->UC8179; 0x02/0x03/0x41/0x42/0x67/0x68/0x69->UC8279), and floating-bus fallback to SSD1677."
+    },
+    {
+      "name": "BaoX4ProDrivers.epdBusyPolarity_mapping_exact",
+      "category": "3a_epd_detect_mux",
+      "line": 2281,
+      "hardware_linkage": "EPD_BUSY Polarity (PC15 / ui_in[0])",
+      "axioms": [],
+      "std3_verified": true,
+      "summary": "Proves exact BUSY polarity mapping (SSD1677 -> ssdIdleLow; UC8179/UC8279 -> ucIdleHigh) and exact logical complementarity on every pin level."
+    },
+    {
+      "name": "BaoX4ProDrivers.ts3a5018_dual_cpu_epd_bus_mutex",
+      "category": "3a_epd_detect_mux",
+      "line": 2307,
+      "hardware_linkage": "2x TS3A5018RSVR (PF5) + SN74LVC1G125 (TT_EPD_CS2_N)",
+      "axioms": [
+        "propext"
+      ],
+      "std3_verified": true,
+      "summary": "Proves Baochip-1x and TTIHP27a never simultaneously master the EPD bus, total ownership, sleep-default TTIHP27a ownership on PF5=0, and zero Quad Flash/PSRAM 0xEB loading when TT_EPD_CS2_N=1."
+    },
+    {
+      "name": "BaoX4ProDrivers.microsd_spim1_errata_and_anti_backfeed",
+      "category": "3b_microsd_spim1",
+      "line": 2390,
+      "hardware_linkage": "UDMA SPIM1 (0x5010_6000) vs Broken SDIO (0x5010_D000) + PC9 SD_PWR_EN_N",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Across arbitrary command traces, driver strictly uses SPIM1 (never broken SDIO), keeps SPI clock <= 24.75 MHz (<25 MHz spec) and EOT.evt=false (no EVC/RRC trap), and floats all SD pads with pull-ups disabled whenever sdPwrEnN=true (zero ESD back-feed)."
+    },
+    {
+      "name": "BaoX4ProDrivers.cw2017Mv_monotonic_bounded_nearest",
+      "category": "3c_cw2017_fuel_gauge",
+      "line": 2445,
+      "hardware_linkage": "CellWise CW2017 (I2C0 0x63) 14-bit VCELL",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Proves cw2017Mv (raw) = (raw*5 + 8)/16 is monotonic, bounded <= 5120 mV (< 2^16 zero uint16 overflow; intermediate <= 81923 < 2^32), rounds to nearest mV (|16*mv - 5*raw| <= 8), equals >>> 4, and characterizes VERSION running check (0x0D/0x0F)."
+    },
+    {
+      "name": "BaoX4ProDrivers.frontlight_gamma_mono_bound_conservation",
+      "category": "3d_frontlight_gamma",
+      "line": 2523,
+      "hardware_linkage": "PWM1[1]/PWM1[2] (PB1/PB2, 25 kHz 10-bit, gamma=1.6554)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Proves 10-bit duty monotonicity, <= 1023 bound, warm/cool channel split conservation (cool + warm = total <= 1023) for any monotonic LUT, plus exact strict increase across all 1% steps 0..100 (1% -> 1 LSB) on the 101-entry X4 Pro gamma=1.6554 LUT."
+    },
+    {
+      "name": "BaoX4ProDrivers.frontlight_deep_sleep_park_safety",
+      "category": "3d_frontlight_gamma",
+      "line": 2639,
+      "hardware_linkage": "PB1/PB2 PWM + PB3 FL_BOOST_EN Deep-Sleep Hold",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Across arbitrary command traces, preserves cool + warm <= 1023 and guarantees deep_sleep -> cool=0 /\\ warm=0 /\\ boostEn=false."
+    },
+    {
+      "name": "BaoX4ProDrivers.ttSupervisor_s4_vuln1_trace_safe",
+      "category": "3e_ttihp27a_s4_vuln1",
+      "line": 2993,
+      "hardware_linkage": "Baochip PA5 (TT_RST_N) + PA6 (TT_CTRL_ENA) Supervisor FSM",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "std3_verified": true,
+      "summary": "Across ANY adversarial command trace, proves tt_ena=0 -> tt_rst_n=0 on every cycle and that EVERY tt_ena 1->0->1 transition (and every drop edge) holds tt_rst_n=0 for >= 4 consecutive cycles before re-enabling."
+    },
+    {
+      "name": "BaoX4ProDrivers.ttSupervisor_s4_vuln1_liveness_witness",
+      "category": "3e_ttihp27a_s4_vuln1",
+      "line": 3031,
+      "hardware_linkage": "Baochip -> TTIHP27a S4-VULN-1 Supervisor",
+      "axioms": [],
+      "std3_verified": true,
+      "summary": "Non-vacuity & liveness witness: blocks premature enable after 3 reset cycles, enables on cycle 4, safely disables with tt_rst_n=0, rejects premature re-enable, and re-enables cleanly after 4 reset-low cycles."
+    }
+  ]
+}

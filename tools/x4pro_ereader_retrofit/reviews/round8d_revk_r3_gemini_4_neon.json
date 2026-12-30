@@ -1,0 +1,36 @@
+{
+  "reviewer": "R3",
+  "model": "gemini-4-neon-high",
+  "round": "8d_revk",
+  "board1_verdict": "PASS",
+  "board2_verdict": "PASS",
+  "drivers_and_proofs_verdict": "PASS",
+  "overall_verdict": "PASS",
+  "critical_count": 0,
+  "high_count": 0,
+  "medium_count": 0,
+  "low_count": 1,
+  "closed_round8c_findings": [
+    "R3-8C-M1",
+    "R1R8c-H1",
+    "R2K8c-M1",
+    "R5-8C-M01",
+    "R2K8c-L4"
+  ],
+  "remaining_checkpoints": [
+    "LAY-22: Pre-fab vendor CAM/DFM check on final Gerbers and 2x1 panels",
+    "HDI-CAM: Board 1 6L 2+2+2 1080_HDI 88-drill laser/buried via fab EQ signoff",
+    "PROD-KEY: Swap Stage-A dev Slot-3 key for production OEM HSM signing key before MP",
+    "U_TT-SDF: Post-route back-annotated SDF timing signoff on final TTIHP27a GDS"
+  ],
+  "findings": [
+    {
+      "id": "R3-8C-L1",
+      "severity": "LOW",
+      "target": "fw/baochip1x/bao_sd_spi_bio_dma.c:34, fw/baochip1x/bao_sd_spi_bio_dma.c:771-796",
+      "title": "Board 1 enables redundant internal PIN_SD_CD_N pull-up in parallel with external 47 kOhm R_SD_CD_PU (carried forward, non-blocking)",
+      "detail": "Board 1 net SD_CD_N already has external 47 kOhm R_SD_CD_PU to VDD_3V3, so PC10 never floats. Leaving bao_gpio_set_pullup(PIN_SD_CD_N, true) enabled puts Baochip-1x's internal pull-up in parallel with R_SD_CD_PU, adding unnecessary empty-slot sleep current. Non-blocking; fw/baochip1x/ was deliberately frozen unchanged in Round 8d."
+    }
+  ],
+  "summary": "Round-8d final surgical delta verification achieves a clean zero-blocker PASS across all four pillars (0 CRITICAL, 0 HIGH, 0 MEDIUM, 1 non-blocking carried-forward LOW). All Board 1/2 PCBs, Baochip-1x firmware, ESP32-C5 firmware, and publication PDFs are verified 10/10 byte-identical to Round 8c. The sole Round-8c blocker (R3-8C-M1 == R1R8c-H1 == R2K8c-M1 == R5-8C-M01) is cleanly closed in both ttink_x4p_reve_prod_fw.c and ttink_x4p_reve_fw.c: PCAL_REG_PULL_EN1 stays permanently 0x0Fu (zero 0x07 writes), INT_MASK1 masks P1_3 (0x88u Wi-Fi OFF / 0x08u Wi-Fi ON) and PULL_SEL1=0x07u selects internal 100 kOhm pull-down on P1_3 during sleep (0.00 V, 0.00 uA DC in both empty-slot and card-inserted states, zero floating inputs), then wake restores PULL_SEL1=0x0Fu, waits 768 cycles (16.0 us), flushes IN1, and restores INT_MASK1=0x00u. Verified rebuilt ttink_x4p_reve_prod_fw.bin (20,244 B, sha256=3af49a41...) and .elf (37,256 B, sha256=69145500..., bit-identical 310 B .text.hot 02af3923..., 176 B D-TCM), physical Hirose NC switch floating-node monitor in tb_ttink_x4p_reve.sv with 4/4 Dec-24 4x2 co-sim PASS (1,836,377-cyc Runs A/B/C with Run A == Run B DIFF_EMPTY and 18,595,155-cyc silent-C5 Run D; slp_pd_p13=1, wake_pu_p13=1, p13_float_err=0), 33/33 read-only C-to-Lean parity, 8/8 contract parity, 24/24 ATE self-test, 44/44 manifest SHAs, and independent read-only Lean 4 kernel PASS on re-sealed M3b (6/6 <= std3) and M6 (11/11 <= std3)."
+}
