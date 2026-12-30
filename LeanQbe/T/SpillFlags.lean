@@ -605,6 +605,7 @@ private structure FlagArrSt (Cond : Type) where
   lockedClob : Std.HashMap Nat FlagMask := {}
   clearProtected : Std.HashSet Nat := {}
   distinctOps : Std.HashMap Nat (Nat × List Nat) := {}
+  failed : Std.HashSet Nat := {}
 private instance {C : Type} : Inhabited (FlagArrSt C) := ⟨{ flagHome := #[] }⟩
 
 def maskOfArr {I : Isa} (fh : Array (Option I.Cond)) (xs : List Nat) : FlagMask :=
@@ -617,6 +618,72 @@ private def lockVhArr {C : Type} (ip : Nat) (vh : VariantHint) (cl : FlagMask)
     variant := if vh == .default then st.variant else st.variant.insert ip vh,
     lockedClob := st.lockedClob.insert ip cl }
 
+/-- Variables feeding a zero-equality compare (`x == 0` or `x != 0`, modulo `zext`/`sext` in
+`extSrc`) that `armAluZeroOut?` / `tryReuseFlagCmp` can elide. -/
+def isZeroEqCmp {ts : List Ty} (extSrc : Trie Nat) (op : Op Rega.VNat ts) : List Nat :=
+  let { sig := _, code, args } := op
+  match code, args with
+  | .cmp co (.bits n) .bool _, (a, b, ()) =>
+    if co == .eq || co == .ne then
+      match a, b with
+      | .var x, .imm c | .imm c, .var x =>
+        if c == 0#n then expandCmpVar extSrc x else []
+      | _, _ => []
+    else []
+  | _, _ => []
+
+/-- True when `k` contains a downstream `x == 0` / `x != 0` compare on `avail` (before a call or
+non-flag-preserving op) so `armAluZeroOut?` flag reuse should be preserved. -/
+partial def hasNextZeroCmpVar (avail : List Nat) (extSrc : Trie Nat) : Tree → Bool
+  | .let_ _ _ nv0 _ op k =>
+    if isBitsCmp op then (isZeroEqCmp extSrc op).lany avail.contains
+    else
+      let extSrc' := nextExtSrc extSrc nv0 op
+      match opReuseFlagAction extSrc' nv0 op [] with
+      | some _ => hasNextZeroCmpVar avail extSrc' k
+      | none => false
+  | .load _ _ _ _ _ k | .store _ _ _ _ _ k | .skip _ _ k => hasNextZeroCmpVar avail extSrc k
+  | .jnz _ _ _ _ t e => hasNextZeroCmpVar avail extSrc t || hasNextZeroCmpVar avail extSrc e
+  | _ => false
+
+/-- True when `y` (width `w`) is defined by an earlier locked flag-setting `aluZeroOut?` op in
+the same straight-line chain with only flag-preserving nodes (`load`/`store`/`skip` or locked
+`FlagMask.none` `let_`) and no `clearAt` between it and `ip`. -/
+private def hasZeroFlagDef (I : Isa) (r0 : I.Reg) (v0 : Option I.VReg) (s0 : ScanArrInfo)
+    (ra : RangeArrInfo) (st : FlagArrSt I.Cond) (y w ip : Nat) : Bool :=
+  let rec go : Nat → Nat → Bool
+    | 0, _ => false
+    | fuel + 1, cur =>
+      if st.clearAt.contains cur then false
+      else match ra.prevIp.getD cur none with
+        | none => false
+        | some p =>
+          match s0.nodeAt.getD p none with
+          | some (.let_ _ _ nvD [.bits wD] opD _) =>
+            let { sig := _, code := codeD, args := _ } := opD
+            let isNonEmpty := match st.lockedClob.get? p with
+              | some cl => !(cl == FlagMask.none)
+              | none => false
+            if Nat.beq nvD y && Nat.beq wD w && isNonEmpty &&
+                (I.gpr.aluZeroOut? wD codeD (.gpr r0)).isSome then true
+            else if st.lockedClob.get? p == some FlagMask.none then go fuel p
+            else false
+          | some (.let_ ..) =>
+            if st.lockedClob.get? p == some FlagMask.none then go fuel p else false
+          | some (.load _ _ _ t _ _) =>
+            match I.gpr.load t r0 (.baseDisp r0 0) <|>
+                v0.bind (I.vec.vload t · (.baseDisp r0 0)) with
+            | some (_, cl) => if cl == FlagMask.none then go fuel p else false
+            | none => false
+          | some (.store _ _ t _ _ _) =>
+            match I.gpr.store t (.gpr r0) (.baseDisp r0 0) <|>
+                v0.bind (I.vec.vstore t · (.baseDisp r0 0)) with
+            | some (_, cl) => if cl == FlagMask.none then go fuel p else false
+            | none => false
+          | some (.skip ..) => go fuel p
+          | _ => false
+  go 16 ip
+
 private def probeInterveningCore (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
     (conds : List I.Cond) (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo)
     (fArg : Nat → Option I.Cond) (reqMask : FlagMask) (ip : Nat)
@@ -626,12 +693,41 @@ private def probeInterveningCore (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VRe
   | some cl => if FlagMask.disjoint reqMask cl then some st else none
   | none => match s0.nodeAt.getD ip none with
     | none => some st
-    | some (.let_ _ _ nv0 ts op _) =>
+    | some (.let_ _ _ nv0 ts op k) =>
       let opDef := (normCmpOpForProbe I (st.flagHome.getD nv0 none) op).getD op
       let { sig := _, code, args } := opDef
       match code, args with
-      | .cmp _ (.bits _) .bool _, _ =>
-        (probeOp I r0 r1 v0 v1 fArg (st.flagHome.getD · none) none nv0 opDef .default).bind
+      | .cmp co (.bits w) .bool _, (a, b, ()) =>
+        let singleUseJnz := match k with
+          | .jnz _ _ cx _ t e => Nat.beq cx nv0 && !natMem nv0 t.lv && !natMem nv0 e.lv
+          | _ => false
+        let zCmp? : Option (CmpOp × Nat) := match a, b with
+          | .var y, .imm z => if z == 0#w then some (co, y) else none
+          | .imm z, .var y => if z == 0#w then some (co.swap, y) else none
+          | _, _ => none
+        let cmpZeroOk := singleUseJnz && match zCmp? with
+          | some (coZ, _) =>
+            match I.gpr.cmpZeroJcc coZ w r0 "", I.gpr.cmpZeroJcc coZ.neg w r0 "" with
+            | some (_, cl1), some (_, cl2) =>
+              FlagMask.disjoint reqMask cl1 && FlagMask.disjoint reqMask cl2
+            | _, _ => false
+          | none => false
+        let reuseZero? : Option (FlagArrSt I.Cond) :=
+          if !singleUseJnz || !Nat.ble w 64 || (st.flagHome.getD nv0 none).isSome ||
+              !isCandArr.getD nv0 false then none
+          else match zCmp? with
+            | some (coZ, y) =>
+              if !(coZ == .eq || coZ == .ne) || !hasZeroFlagDef I r0 v0 s0 ra st y w ip then none
+              else (I.gpr.condOfCmp? coZ).bind fun c =>
+                let liveMask := reqMask ||| maskOfArr st.flagHome (ra.liveIn.getD ip [])
+                if FlagMask.disjoint (I.gpr.condReads c) liveMask then
+                  some { lockVhArr ip .default FlagMask.none st with
+                    flagHome := st.flagHome.set! nv0 (some c) }
+                else none
+            | none => none
+        if cmpZeroOk then some st
+        else if let some st' := reuseZero? then some st'
+        else (probeOp I r0 r1 v0 v1 fArg (st.flagHome.getD · none) none nv0 opDef .default).bind
           fun cl =>
           if FlagMask.disjoint reqMask cl then some st
           else if !isCandArr.getD nv0 false then none
@@ -651,7 +747,7 @@ private def probeInterveningCore (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VRe
                   some { lockVhArr ip .decInc cl' st with
                     flagHome := st.flagHome.set! nv0 (some c) }
                 else none
-      | .addc _, _ | .subb _, _ =>
+      | .addc _, (_, _, cin, ()) | .subb _, (_, _, cin, ()) =>
         let cOut := nv0 + 1
         if (st.flagHome.getD cOut none).isSome then none
         else
@@ -661,11 +757,20 @@ private def probeInterveningCore (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VRe
             | none => false
           if defOk then some st
           else
+            let cinVar? : Option Nat := match cin with | .var x => some x | _ => none
             let fDst (c : I.Cond) (x : Nat) := if Nat.beq x cOut then some c else none
-            let canCarry := isCandArr.getD cOut false && [VariantHint.adcx, .adox].lany fun vh =>
+            let canCarry := isCandArr.getD cOut false && !st.failed.contains cOut &&
+              [VariantHint.adcx, .adox].lany fun vh =>
               conds.lany fun c =>
                 let immF := if I.gpr.zeroFlags.contains c then some c else none
-                match probeOp I r0 r1 v0 v1 fArg (fDst c) immF nv0 op vh with
+                let fArg' := match cinVar? with
+                  | some x =>
+                    if (fArg x).isNone && isCandArr.getD x false && !st.failed.contains x &&
+                        FlagMask.disjoint reqMask (I.gpr.condReads c) then
+                      fun z => if Nat.beq z x then some c else fArg z
+                    else fArg
+                  | none => fArg
+                match probeOp I r0 r1 v0 v1 fArg' (fDst c) immF nv0 op vh with
                 | some cl => FlagMask.disjoint reqMask cl
                 | none => false
             if canCarry then some st else none
@@ -675,10 +780,12 @@ private def probeInterveningCore (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VRe
           | some cl => FlagMask.disjoint reqMask cl
           | none => false
         if defOk then some st
-        else if (st.flagHome.getD nv0 none).isNone && isCandArr.getD nv0 false then
+        else if (st.flagHome.getD nv0 none).isNone && isCandArr.getD nv0 false &&
+            !st.failed.contains nv0 then
           let cSrcs := match fArg x with
             | some c => [c]
-            | none => if isCandArr.getD x false then conds else []
+            | none =>
+              if isCandArr.getD x false && !st.failed.contains x then conds else []
           let ok := cSrcs.lany fun cSrc => conds.lany fun cDst =>
             let fArg' z := if Nat.beq z x then some cSrc else fArg z
             let fDst' z := if Nat.beq z nv0 then some cDst else none
@@ -688,7 +795,24 @@ private def probeInterveningCore (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VRe
           if ok then some st else none
         else none
       | _, _ =>
-        let std? := (VariantHint.default :: altVariantsFor op).lfindSome? fun vh =>
+        let checkDec (w : Nat) (co : OpCode [.bits w, .bits w] [.bits w]) (okImm : Bool) : Bool :=
+          okImm && (I.gpr.aluZeroOut? w co (.gpr r0)).isSome && hasNextZeroCmpVar [nv0] .empty k
+        let preferDec := match code, args with
+          | .add (.bits w), (.var _, .imm c, ()) =>
+            checkDec w (.add (.bits w)) (c == 1#w || c == -(1#w))
+          | .add (.bits w), (.imm c, .var _, ()) =>
+            checkDec w (.add (.bits w)) (c == 1#w)
+          | .sub (.bits w), (.var _, .imm c, ()) =>
+            checkDec w (.sub (.bits w)) (c == 1#w || c == -(1#w))
+          | _, _ => false
+        let dec? :=
+          if !preferDec then none
+          else (probeOp I r0 r1 v0 v1 fArg (st.flagHome.getD · none) none nv0 op .decInc).bind
+            fun cl =>
+              if !(cl == FlagMask.none) && FlagMask.disjoint reqMask cl then
+                some (lockVhArr ip .decInc cl st)
+              else none
+        let std? := dec? <|> (VariantHint.default :: altVariantsFor op).lfindSome? fun vh =>
           (probeOp I r0 r1 v0 v1 fArg (st.flagHome.getD · none) none nv0 op vh).bind fun cl =>
             if FlagMask.disjoint reqMask cl then some (lockVhArr ip vh cl st) else none
         match std? with
@@ -776,8 +900,25 @@ private def tryColorWebCore (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
         | .cmp _ (.bits _) .bool _ | .fcmp _ (.float _) .bool _ => some (nv0, op)
         | _ => none
       | _ => none
+  let carryPrefs :=
+    if !rawCmps.isEmpty then []
+    else vars.lfilterMap fun v =>
+      (s0.defIp.getD v none).bind fun ip =>
+        match s0.nodeAt.getD ip none with
+        | some (.let_ _ _ _ _ op _) =>
+          let { sig := _, code, args } := op
+          match code, args with
+          | .addc _, (_, _, .var x, ()) =>
+            if varSet.contains x then none else st.flagHome.getD x none
+          | _, _ => none
+        | _ => none
   let ordConds :=
-    if rawCmps.isEmpty then conds
+    if rawCmps.isEmpty then
+      if carryPrefs.isEmpty then conds
+      else
+        let (prefRev, restRev) := conds.lfoldl (fun (p, r) cc =>
+          if carryPrefs.contains cc then (cc :: p, r) else (p, cc :: r)) ([], [])
+        prefRev.reverse ++ restRev.reverse
     else
       let isFastCmp (cc : I.Cond) : Bool := rawCmps.lall fun (nv0, op) =>
         match normCmpOpForProbe I (some cc) op with
@@ -964,17 +1105,66 @@ private def colorRoundArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (con
     if vs.lany (s0.isBParam.getD · false) then (vs :: bps, locs)
     else (bps, (s0.defIp.getD (vs.headD 0) none |>.getD 0, vs) :: locs)) ([], [])
   let st0 : FlagArrSt I.Cond := { flagHome := Array.replicate s0.nv none }
+  let closedBpSubsets (vs : List Nat) (bpsIn : List Nat) : List (List Nat) :=
+    let rec bfs : Nat → List Nat → Std.HashSet Nat → Std.HashSet Nat
+      | 0, _, seen | _, [], seen => seen
+      | fuel + 1, cur :: rest, seen =>
+        let (rest', seen') := s0.jumpEdges.lfoldl (fun (q, sn) (p, v) =>
+          if Nat.beq p cur && !sn.contains v then (v :: q, sn.insert v) else (q, sn)) (rest, seen)
+        bfs fuel rest' seen'
+    let isCycleBp (bp : Nat) : Bool :=
+      let rec fwd : Nat → List Nat → Std.HashSet Nat → Bool
+        | 0, _, _ | _, [], _ => false
+        | fuel + 1, cur :: rest, seen =>
+          if s0.jumpEdges.lany (fun (p, v) => Nat.beq p bp && Nat.beq v cur) then true
+          else
+            let nexts := (ra.usesOf.getD cur []).lfilterMap fun u =>
+              match s0.nodeAt.getD u none with
+              | some (.let_ _ _ nv0 _ op _) =>
+                let { sig := _, code, args := _ } := op
+                match code with
+                | .addc _ | .subb _ => some (nv0 + 1)
+                | .not .bool => some nv0
+                | _ => none
+              | _ => none
+            let nexts := s0.jumpEdges.lfoldl (fun acc (p, v) =>
+              if Nat.beq v cur then p :: acc else acc) nexts
+            let (rest', seen') := nexts.lfoldl (fun (q, sn) nxt =>
+              if !sn.contains nxt then (nxt :: q, sn.insert nxt) else (q, sn)) (rest, seen)
+            fwd fuel rest' seen'
+      fwd 32 [bp] (({} : Std.HashSet Nat).insert bp)
+    let subs := bpsIn.lfilterMap fun bp =>
+      let sn := bfs (vs.length + 1) [bp] (({} : Std.HashSet Nat).insert bp)
+      let sub := vs.lfilter sn.contains
+      let closed := Nat.beq sub.length sn.size && Nat.blt sub.length vs.length
+      if closed then some (isCycleBp bp, sub) else none
+    (subs.mergeSort (fun (ca, a) (cb, b) =>
+      (ca && !cb) || (ca == cb && Nat.ble b.length a.length))).lmap Prod.snd
   let st1 := bpWebs.lfoldl (fun st vs =>
     if vs.lany (fun v => (st.flagHome.getD v none).isSome) then st else
       match tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra vs st badDistinct with
       | some st' => st'
       | none =>
-        (vs.lfilter (!s0.isBParam.getD · false)).lfoldl (fun stAcc v =>
+        let bpsIn := vs.lfilter (s0.isBParam.getD · false)
+        let stSub :=
+          if Nat.ble bpsIn.length 1 then st
+          else (closedBpSubsets vs bpsIn).lfoldl (fun stAcc sub =>
+            if sub.lany (fun v => (stAcc.flagHome.getD v none).isSome) then stAcc
+            else (tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra sub stAcc badDistinct).getD
+              stAcc) st
+        let stEnd := (vs.lfilter fun v => !s0.isBParam.getD v false &&
+            (stSub.flagHome.getD v none).isNone).lfoldl (fun stAcc v =>
           (tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra [v] stAcc badDistinct).getD
-            stAcc) st) st0
+            stAcc) stSub
+        let failed' := vs.lfoldl (fun f v =>
+          if (stEnd.flagHome.getD v none).isNone then f.insert v else f) stEnd.failed
+        { stEnd with failed := failed' }) st0
   let st2 := ((locWebs.mergeSort (fun a b => a.1 ≤ b.1)).lmap Prod.snd).lfoldl (fun st vs =>
     if vs.lany (fun v => (st.flagHome.getD v none).isSome) then st
-    else (tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra vs st badDistinct).getD st) st1
+    else match tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra vs st badDistinct with
+      | some st' => st'
+      | none =>
+        { st with failed := vs.lfoldl (fun f v => f.insert v) st.failed }) st1
   (st2, cands, ra0.liveIn, ra0.liveAfter)
 
 partial def jumpHasFlagImm {C : Type} (fh : Array (Option C)) :
@@ -1340,34 +1530,6 @@ def isArmFlagAluOp {ts : List Ty} (op : Op Rega.VNat ts) : Bool :=
   let { sig := _, code, args := _ } := op
   match code with
   | .add (.bits w) | .sub (.bits w) | .and (.bits w) => Nat.beq w 32 || Nat.beq w 64
-  | _ => false
-
-/-- Variables feeding a zero-equality compare (`x == 0` or `x != 0`, modulo `zext`/`sext` in
-`extSrc`) that `armAluZeroOut?` / `tryReuseFlagCmp` can elide. -/
-def isZeroEqCmp {ts : List Ty} (extSrc : Trie Nat) (op : Op Rega.VNat ts) : List Nat :=
-  let { sig := _, code, args } := op
-  match code, args with
-  | .cmp co (.bits n) .bool _, (a, b, ()) =>
-    if co == .eq || co == .ne then
-      match a, b with
-      | .var x, .imm c | .imm c, .var x =>
-        if c == 0#n then expandCmpVar extSrc x else []
-      | _, _ => []
-    else []
-  | _, _ => []
-
-/-- True when `k` contains a downstream `x == 0` / `x != 0` compare on `avail` (before a call or
-non-flag-preserving op) so `armAluZeroOut?` flag reuse should be preserved. -/
-partial def hasNextZeroCmpVar (avail : List Nat) (extSrc : Trie Nat) : Tree → Bool
-  | .let_ _ _ nv0 _ op k =>
-    if isBitsCmp op then (isZeroEqCmp extSrc op).lany avail.contains
-    else
-      let extSrc' := nextExtSrc extSrc nv0 op
-      match opReuseFlagAction extSrc' nv0 op [] with
-      | some _ => hasNextZeroCmpVar avail extSrc' k
-      | none => false
-  | .load _ _ _ _ _ k | .store _ _ _ _ _ k | .skip _ _ k => hasNextZeroCmpVar avail extSrc k
-  | .jnz _ _ _ _ t e => hasNextZeroCmpVar avail extSrc t || hasNextZeroCmpVar avail extSrc e
   | _ => false
 
 /-- Populate `.noFlags` on dead-flag 32/64-bit `.add`/`.sub`/`.and` ops when `variant[ip]` is

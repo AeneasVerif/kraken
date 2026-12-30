@@ -586,4 +586,216 @@ meta def boolNotInterfFallbackFn : Fn :=
 
 #guard x64Chk [boolNotInterfFallbackFn]
 
+/-! ## 10. Dual-chain ADX (`CF`/`OF`) LIFO/FIFO drains & carry-preserving counted loops -/
+
+meta def isDecDir : Directive → Bool
+  | .instr (.regular _ _ (.dec _)) => true
+  | _ => false
+
+meta def isJneOrJeDir : Directive → Bool
+  | .instr (.regular _ _ (.jcc .nz _))
+  | .instr (.regular _ _ (.jcc .z _)) => true
+  | _ => false
+
+/-- 4× dual-chain `addmul_1` body (`addmul1X64Step4K` shape) draining `ox3` (`OF`) BEFORE `cx3`
+(`CF`, LIFO order): speculates uncolored `ox3` across the drain (`0 setcc`, `≥4 adcx`, `≥4 adox`).
+-/
+meta def addmul1Lifo4xX64Fn : Fn :=
+  ⟨"addmul1Lifo4xX64", [i64, i64, i64, i64], [i64], fun _ _ (rp, sp, b, cin, ()) =>
+    .load i64 (.var sp) fun a0 =>
+    .let_ (op2 (.add i64) (.var sp) (.imm 8)) fun (sp1, ()) =>
+    .load i64 (.var sp1) fun a1 =>
+    .let_ (op2 (.add i64) (.var sp) (.imm 16)) fun (sp2, ()) =>
+    .load i64 (.var sp2) fun a2 =>
+    .let_ (op2 (.add i64) (.var sp) (.imm 24)) fun (sp3, ()) =>
+    .load i64 (.var sp3) fun a3 =>
+    .load i64 (.var rp) fun r0 =>
+    .let_ (op2 (.add i64) (.var rp) (.imm 8)) fun (rp1, ()) =>
+    .load i64 (.var rp1) fun r1 =>
+    .let_ (op2 (.add i64) (.var rp) (.imm 16)) fun (rp2, ()) =>
+    .load i64 (.var rp2) fun r2 =>
+    .let_ (op2 (.add i64) (.var rp) (.imm 24)) fun (rp3, ()) =>
+    .load i64 (.var rp3) fun r3 =>
+    .let_ (op2 (.umulw 64) (.var a0) (.var b)) fun (l0, h0, ()) =>
+    .let_ (op3 (.addc 64) (.var l0) (.var cin) (.imm false)) fun (t0, cx0, ()) =>
+    .let_ (op3 (.addc 64) (.var r0) (.var t0) (.imm false)) fun (o0, ox0, ()) =>
+    .store (t := i64) (.var o0) (.var rp) (
+    .let_ (op2 (.umulw 64) (.var a1) (.var b)) fun (l1, h1, ()) =>
+    .let_ (op3 (.addc 64) (.var l1) (.var h0) (.var cx0)) fun (t1, cx1, ()) =>
+    .let_ (op3 (.addc 64) (.var r1) (.var t1) (.var ox0)) fun (o1, ox1, ()) =>
+    .store (t := i64) (.var o1) (.var rp1) (
+    .let_ (op2 (.umulw 64) (.var a2) (.var b)) fun (l2, h2, ()) =>
+    .let_ (op3 (.addc 64) (.var l2) (.var h1) (.var cx1)) fun (t2, cx2, ()) =>
+    .let_ (op3 (.addc 64) (.var r2) (.var t2) (.var ox1)) fun (o2, ox2, ()) =>
+    .store (t := i64) (.var o2) (.var rp2) (
+    .let_ (op2 (.umulw 64) (.var a3) (.var b)) fun (l3, h3, ()) =>
+    .let_ (op3 (.addc 64) (.var l3) (.var h2) (.var cx2)) fun (t3, cx3, ()) =>
+    .let_ (op3 (.addc 64) (.var r3) (.var t3) (.var ox2)) fun (o3, ox3, ()) =>
+    .store (t := i64) (.var o3) (.var rp3) (
+    .let_ (op3 (.addc 64) (.var h3) (.imm 0#64) (.var ox3)) fun (u4, _ox4, ()) =>
+    .let_ (op3 (.addc 64) (.var u4) (.imm 0#64) (.var cx3)) fun (cout, _cx4, ()) =>
+    .ret (.var cout, ())))))⟩
+
+/-- 1× `addmul1Step1K` drain (`CF` drains first, `OF` drains second with `hasOther = false`):
+prefers `cin`'s flag home (`OF`) in `ordConds` to emit `adox` (`0 setcc`). -/
+meta def addmul1Step1X64Fn : Fn :=
+  ⟨"addmul1Step1X64", [i64, i64, i64, i64], [i64], fun _ _ (rp, sp, b, cin, ()) =>
+    .load i64 (.var sp) fun a0 =>
+    .load i64 (.var rp) fun r0 =>
+    .let_ (op2 (.umulw 64) (.var a0) (.var b)) fun (l0, h0, ()) =>
+    .let_ (op3 (.addc 64) (.var l0) (.var cin) (.imm false)) fun (t0, cx0, ()) =>
+    .let_ (op3 (.addc 64) (.var r0) (.var t0) (.imm false)) fun (o0, ox0, ()) =>
+    .store (t := i64) (.var o0) (.var rp) (
+    .let_ (op3 (.addc 64) (.var h0) (.imm 0#64) (.var cx0)) fun (u1, _cx1, ()) =>
+    .let_ (op3 (.addc 64) (.var u1) (.imm 0#64) (.var ox0)) fun (cout, _ox1, ()) =>
+    .ret (.var cout, ()))⟩
+
+/-- 4× `addmul1_swap` (FIFO drain: `cx3` drains first, `ox3` drains second): `0 setcc`. -/
+meta def addmul1Swap4xX64Fn : Fn :=
+  ⟨"addmul1Swap4xX64", [i64, i64, i64, i64], [i64], fun _ _ (rp, sp, b, cin, ()) =>
+    .load i64 (.var sp) fun a0 =>
+    .let_ (op2 (.add i64) (.var sp) (.imm 8)) fun (sp1, ()) =>
+    .load i64 (.var sp1) fun a1 =>
+    .let_ (op2 (.add i64) (.var sp) (.imm 16)) fun (sp2, ()) =>
+    .load i64 (.var sp2) fun a2 =>
+    .let_ (op2 (.add i64) (.var sp) (.imm 24)) fun (sp3, ()) =>
+    .load i64 (.var sp3) fun a3 =>
+    .load i64 (.var rp) fun r0 =>
+    .let_ (op2 (.add i64) (.var rp) (.imm 8)) fun (rp1, ()) =>
+    .load i64 (.var rp1) fun r1 =>
+    .let_ (op2 (.add i64) (.var rp) (.imm 16)) fun (rp2, ()) =>
+    .load i64 (.var rp2) fun r2 =>
+    .let_ (op2 (.add i64) (.var rp) (.imm 24)) fun (rp3, ()) =>
+    .load i64 (.var rp3) fun r3 =>
+    .let_ (op2 (.umulw 64) (.var a0) (.var b)) fun (l0, h0, ()) =>
+    .let_ (op3 (.addc 64) (.var l0) (.var cin) (.imm false)) fun (t0, cx0, ()) =>
+    .let_ (op3 (.addc 64) (.var r0) (.var t0) (.imm false)) fun (o0, ox0, ()) =>
+    .store (t := i64) (.var o0) (.var rp) (
+    .let_ (op2 (.umulw 64) (.var a1) (.var b)) fun (l1, h1, ()) =>
+    .let_ (op3 (.addc 64) (.var l1) (.var h0) (.var cx0)) fun (t1, cx1, ()) =>
+    .let_ (op3 (.addc 64) (.var r1) (.var t1) (.var ox0)) fun (o1, ox1, ()) =>
+    .store (t := i64) (.var o1) (.var rp1) (
+    .let_ (op2 (.umulw 64) (.var a2) (.var b)) fun (l2, h2, ()) =>
+    .let_ (op3 (.addc 64) (.var l2) (.var h1) (.var cx1)) fun (t2, cx2, ()) =>
+    .let_ (op3 (.addc 64) (.var r2) (.var t2) (.var ox1)) fun (o2, ox2, ()) =>
+    .store (t := i64) (.var o2) (.var rp2) (
+    .let_ (op2 (.umulw 64) (.var a3) (.var b)) fun (l3, h3, ()) =>
+    .let_ (op3 (.addc 64) (.var l3) (.var h2) (.var cx2)) fun (t3, cx3, ()) =>
+    .let_ (op3 (.addc 64) (.var r3) (.var t3) (.var ox2)) fun (o3, ox3, ()) =>
+    .store (t := i64) (.var o3) (.var rp3) (
+    .let_ (op3 (.addc 64) (.var h3) (.imm 0#64) (.var cx3)) fun (u4, _cx4, ()) =>
+    .let_ (op3 (.addc 64) (.var u4) (.imm 0#64) (.var ox3)) fun (cout, _ox4, ()) =>
+    .ret (.var cout, ())))))⟩
+
+/-- Standalone bottom-tested counted `add_n` loop: keeps `CF` live across `decq; jne` (`0 setcc`
+inside the loop, `1 setcc` on the `ofBool` return outside the loop). -/
+meta def addNBottomTestedX64Fn : Fn :=
+  ⟨"addNBottomTestedX64", [i64, i64, i64, i64], [i64], fun _ _ (rp0, ap0, bp0, n0, ()) =>
+    .group (sig := [[i64, i64, i64, i64, .bool]])
+      (fun (loopL, ()) =>
+        .cons (fun (rp, ap, bp, cnt, c, ()) =>
+          .load i64 (.var ap) fun a =>
+          .load i64 (.var bp) fun b =>
+          .let_ (op3 (.addc 64) (.var a) (.var b) (.var c)) fun (s, c', ()) =>
+          .store (t := i64) (.var s) (.var rp) (
+          .let_ (op2 (.add i64) (.var rp) (.imm 8)) fun (rp', ()) =>
+          .let_ (op2 (.add i64) (.var ap) (.imm 8)) fun (ap', ()) =>
+          .let_ (op2 (.add i64) (.var bp) (.imm 8)) fun (bp', ()) =>
+          .let_ (op2 (.sub i64) (.var cnt) (.imm 1)) fun (cnt', ()) =>
+          .let_ (op2 (.cmp .ne i64) (.var cnt') (.imm 0#64)) fun (more, ()) =>
+          .jnz (.var more)
+            (.jump loopL (.var rp', .var ap', .var bp', .var cnt', .var c', ()))
+            (.let_ (op1 (.ofBool 64) (.var c')) fun (rc, ()) =>
+             .ret (.var rc, ())))) .nil)
+      (fun (loopL, ()) =>
+        .jump loopL (.var rp0, .var ap0, .var bp0, .var n0, .imm false, ()))⟩
+
+/-- Bottom-tested hot `add_n` loop exiting into a top-tested tail loop (with `done`/`exit`/`tail`
+declared BEFORE `hot` to exercise cycle-prioritized `bpWeb` peeling): hot loop keeps `CF` across
+`decq; jne` with `0 setcc` inside the hot loop. -/
+meta def addNWithTailX64Fn : Fn :=
+  ⟨"addNWithTailX64", [i64, i64, i64, i64, i64], [i64], fun _ _ (rp0, ap0, bp0, n4, rem0, ()) =>
+    .group (sig := [[.bool], [i64, i64, i64, .bool], [i64, i64, i64, i64, .bool],
+                    [i64, i64, i64, i64, .bool]])
+      (fun (doneL, exitL, tailL, hotL, ()) =>
+        .cons (fun (cFin, ()) =>
+          .let_ (op1 (.ofBool 64) (.var cFin)) fun (rc, ()) =>
+          .ret (.var rc, ()))
+        (.cons (fun (rp, ap, bp, cExit, ()) =>
+          .jump tailL (.var rp, .var ap, .var bp, .var rem0, .var cExit, ()))
+        (.cons (fun (rp, ap, bp, r, cTail, ()) =>
+          .let_ (op2 (.cmp .eq i64) (.var r) (.imm 0#64)) fun (isZ, ()) =>
+          .jnz (.var isZ)
+            (.jump doneL (.var cTail, ()))
+            (.load i64 (.var ap) fun a =>
+             .load i64 (.var bp) fun b =>
+             .let_ (op3 (.addc 64) (.var a) (.var b) (.var cTail)) fun (s, cT', ()) =>
+             .store (t := i64) (.var s) (.var rp) (
+             .let_ (op2 (.add i64) (.var rp) (.imm 8)) fun (rp', ()) =>
+             .let_ (op2 (.add i64) (.var ap) (.imm 8)) fun (ap', ()) =>
+             .let_ (op2 (.add i64) (.var bp) (.imm 8)) fun (bp', ()) =>
+             .let_ (op2 (.sub i64) (.var r) (.imm 1)) fun (r', ()) =>
+             .jump tailL (.var rp', .var ap', .var bp', .var r', .var cT', ()))))
+        (.cons (fun (rp, ap, bp, cnt, c, ()) =>
+          .load i64 (.var ap) fun a =>
+          .load i64 (.var bp) fun b =>
+          .let_ (op3 (.addc 64) (.var a) (.var b) (.var c)) fun (s, c', ()) =>
+          .store (t := i64) (.var s) (.var rp) (
+          .let_ (op2 (.add i64) (.var rp) (.imm 8)) fun (rp', ()) =>
+          .let_ (op2 (.add i64) (.var ap) (.imm 8)) fun (ap', ()) =>
+          .let_ (op2 (.add i64) (.var bp) (.imm 8)) fun (bp', ()) =>
+          .let_ (op2 (.sub i64) (.var cnt) (.imm 1)) fun (cnt', ()) =>
+          .let_ (op2 (.cmp .ne i64) (.var cnt') (.imm 0#64)) fun (more, ()) =>
+          .jnz (.var more)
+            (.jump hotL (.var rp', .var ap', .var bp', .var cnt', .var c', ()))
+            (.jump exitL (.var rp', .var ap', .var bp', .var c', ())))) .nil))))
+      (fun (_, _, _, hotL, ()) =>
+        .jump hotL (.var rp0, .var ap0, .var bp0, .var n4, .imm false, ()))⟩
+
+/-- When `OF` is live across `sub cnt, 1` feeding a zero-compare (through `select`), `SpillFlags`
+must NOT select `.decInc` (which clobbers `OF`) and must fall back to `.disp (-1)` (`lea`),
+keeping `ox0` in `OF` with `0 setcc`. -/
+meta def ofLiveSubOneX64Fn : Fn :=
+  ⟨"ofLiveSubOneX64", [i64, i64, i64, i64, i64], [i64], fun _ _ (a, b, c, d, cnt, ()) =>
+    .let_ (op3 (.addc 64) (.var a) (.var b) (.imm false)) fun (s0, cx0, ()) =>
+    .let_ (op3 (.addc 64) (.var c) (.var d) (.imm false)) fun (s1, ox0, ()) =>
+    .let_ (op3 (.addc 64) (.var s0) (.var a) (.var cx0)) fun (s2, _cx1, ()) =>
+    .let_ (op2 (.sub i64) (.var cnt) (.imm 1)) fun (cnt', ()) =>
+    .let_ (op3 (.select i64) (.var ox0) (.var s1) (.var s2)) fun (sel, ()) =>
+    .let_ (op2 (.cmp .ne i64) (.var cnt') (.imm 0#64)) fun (nz, ()) =>
+    .jnz (.var nz) (.ret (.var sel, ())) (.ret (.var cnt', ()))⟩
+
+#guard x64Chk [addmul1Lifo4xX64Fn]
+#guard countDirs isSetccDir (x64Code [addmul1Lifo4xX64Fn]) == 0
+#guard countDirs isAdcxDir (x64Code [addmul1Lifo4xX64Fn]) >= 4
+#guard countDirs isAdoxDir (x64Code [addmul1Lifo4xX64Fn]) >= 4
+
+#guard x64Chk [addmul1Step1X64Fn]
+#guard countDirs isSetccDir (x64Code [addmul1Step1X64Fn]) == 0
+#guard countDirs isAdoxDir (x64Code [addmul1Step1X64Fn]) >= 1
+
+#guard x64Chk [addmul1Swap4xX64Fn]
+#guard countDirs isSetccDir (x64Code [addmul1Swap4xX64Fn]) == 0
+#guard countDirs isAdcxDir (x64Code [addmul1Swap4xX64Fn]) >= 4
+#guard countDirs isAdoxDir (x64Code [addmul1Swap4xX64Fn]) >= 4
+
+#guard x64Chk [addNBottomTestedX64Fn]
+#guard countDirs isDecDir (x64Code [addNBottomTestedX64Fn]) >= 1
+#guard countDirs isJneOrJeDir (x64Code [addNBottomTestedX64Fn]) >= 1
+#guard countDirs isSetccDir (x64Code [addNBottomTestedX64Fn]) <= 1
+
+#guard x64Chk [addNWithTailX64Fn]
+#guard countDirs isDecDir (x64Code [addNWithTailX64Fn]) >= 1
+#guard countDirs isJneOrJeDir (x64Code [addNWithTailX64Fn]) >= 1
+#guard match (x64HintsOf [addNWithTailX64Fn]).head? with
+  | some h => (List.range 8).any fun i => match h.entry.find? i with
+    | some en => en.ploc.contains (.flag .c)
+    | none => false
+  | none => false
+
+#guard x64Chk [ofLiveSubOneX64Fn]
+#guard countDirs isDecDir (x64Code [ofLiveSubOneX64Fn]) == 0
+#guard countDirs isLeaDir (x64Code [ofLiveSubOneX64Fn]) >= 1
+#guard countDirs isSetccDir (x64Code [ofLiveSubOneX64Fn]) == 0
+
 end LeanQbeTest.T.FlagRaOptTest

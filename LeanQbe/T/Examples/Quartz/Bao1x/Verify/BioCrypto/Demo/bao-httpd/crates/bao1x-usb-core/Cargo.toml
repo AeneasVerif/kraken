@@ -1,0 +1,8 @@
+[package]
+name = "bao1x-usb-core"
+version = "0.1.0"
+edition = "2024"
+description = "Shared bare-metal no_std Corigine USB 2.0 HS UDC MMIO registers, Dabao PC13 SE0/IRQARRAY1 helpers, and TRB/EPCX/IFRAM1 primitives for Baochip-1x"
+license = "MIT OR Apache-2.0"
+
+[dependencies]

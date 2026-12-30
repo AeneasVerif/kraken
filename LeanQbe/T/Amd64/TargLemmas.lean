@@ -9,6 +9,8 @@ import LeanQbe.T.Amd64.IselZeroLemmas
 import LeanQbe.T.Amd64.IselVecLemmas3
 import LeanQbe.T.Amd64.FrameLemmas
 import LeanQbe.T.Amd64.BlockLayoutLemmas
+import LeanQbe.T.Amd64.FoldLoadMulxHostLemmas
+import LeanQbe.T.Amd64.FoldLoadMulxLemmas
 
 /-!
 # SysV x64 `LabelClean`, `TargetLayout`, `TargetInit`, & Concrete Lifting
@@ -103,16 +105,21 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   fnAddr _ rd sym hfn l := Option.some.inj hfn ▸ x64SymAddr_noLab sym rd l
   exitJmp := x64ExitJmp_noLab
   ret := x64Ret_noLab
-  postPair_label_mem := x64LayoutDirs_label_mem_or_syn
-  postPair_labelsUnique := x64LayoutDirs_labelsUnique
+  postPair_label_mem := fun ds fn l h0 h =>
+    x64LayoutDirs_label_mem_or_syn ds fn l h0 ((label_mem_foldLoadMulxDirs_iff _ l).mp h)
+  postPair_labelsUnique := fun ds hu =>
+    foldLoadMulxDirs_labelsUnique _ (x64LayoutDirs_labelsUnique ds hu)
 
-/-- `x64Target`'s post-lowering `x64LayoutDirs` (X4 profile-free block placement &
-branch-polarity layout) pass preserves labels and soundness. -/
+/-- `x64Target`'s post-lowering `foldLoadMulxDirs ∘ x64LayoutDirs` (X4 block placement +
+dead-register `mov mem, r; mulx r, lo, hi` load-folding) pass preserves labels and soundness. -/
 instance x64PostPairOk : PostPairOk x64Target where
-  label_mem _ := x64LayoutDirs_label_mem_of_mem
-  lowerFn_correct _ := x64_lowerFn_layout_correct x64LabelClean
+  label_mem _ ds l h :=
+    (label_mem_foldLoadMulxDirs_iff (x64LayoutDirs ds) l).mpr
+      (x64LayoutDirs_label_mem_of_mem ds l h)
+  lowerFn_correct _ := x64_lowerFn_layout_fold_correct x64LabelClean
 
-/-- Tables-aware sibling of `x64PostPairOk.lowerFn_correct` for `x64LayoutDirs`. -/
+/-- Tables-aware sibling of `x64PostPairOk.lowerFn_correct` for
+`foldLoadMulxDirs ∘ x64LayoutDirs`. -/
 theorem x64_postPair_lowerFn_tables_correct
     (host : x64Mach.Host) (hints : x64Target.toIsa.Hints) (E : Rega.Ext)
     (tables : List CallTable) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
@@ -127,7 +134,7 @@ theorem x64_postPair_lowerFn_tables_correct
     (hex : ∀ (g : Sym), g ∈ E.exits → x64Target.Defined host g ∧ nX ≤ n)
     (htables : x64Target.TablesOk host tables) :
     x64Target.FnSpec host f.name (Func.spec Γ f.body) n nX :=
-  x64_lowerFn_layout_tables_correct x64LabelClean host hints E tables f Γ n nX bound
+  x64_lowerFn_layout_fold_tables_correct x64LabelClean host hints E tables f Γ n nX bound
     hwf hl hc hu hfr hn hcal hex htables
 
 /-- Generalized SLRO + tables + `.fnAddr`/`.callInd` soundness for `x64Target.toIsa.postPair`. -/
@@ -151,10 +158,11 @@ theorem x64_postPair_lowerFn_gen_correct
         Rega.effFrame x64Target.toIsa hints E tables + x64Frame.raBytes + indBound ≤ n) :
     x64Target.FnSpecGen host (some ro) (x64Mach.labelAddr host f.name)
       (Func.specRoInd ro Γ Ψ f.body) n nX :=
-  x64_lowerFn_layout_gen_correct x64LabelClean host hints E tables ro f Γ Ψ n nX indBound bound
-    hwf hl hc hu hfr hn hcal hex htables hro hca hcs
+  x64_lowerFn_layout_fold_gen_correct x64LabelClean host hints E tables ro f Γ Ψ n nX indBound
+    bound hwf hl hc hu hfr hn hcal hex htables hro hca hcs
 
-/-- Tables + SLRO `.rodata` sibling of `x64PostPairOk.lowerFn_correct` for `x64LayoutDirs`. -/
+/-- Tables + SLRO `.rodata` sibling of `x64PostPairOk.lowerFn_correct` for
+`foldLoadMulxDirs ∘ x64LayoutDirs`. -/
 theorem x64_postPair_lowerFn_tables_ro_correct
     (host : x64Mach.Host) (hints : x64Target.toIsa.Hints) (E : Rega.Ext)
     (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env) (n nX : Nat) (bound : Sym → Nat)
@@ -169,7 +177,7 @@ theorem x64_postPair_lowerFn_tables_ro_correct
     (hex : ∀ (g : Sym), g ∈ E.exits → x64Target.Defined host g ∧ nX ≤ n)
     (htables : x64Target.TablesOk host tables) (hro : x64Target.RoAddrOk host ro) :
     x64Target.FnSpecRo host ro f.name (Func.specRo ro Γ f.body) n nX :=
-  x64_lowerFn_layout_tables_ro_correct x64LabelClean host hints E tables ro f Γ n nX bound
+  x64_lowerFn_layout_fold_tables_ro_correct x64LabelClean host hints E tables ro f Γ n nX bound
     hwf hl hc hu hfr hn hcal hex htables hro
 
 /-! ## 2. Concrete Kraken x64 `TargetLayout` -/

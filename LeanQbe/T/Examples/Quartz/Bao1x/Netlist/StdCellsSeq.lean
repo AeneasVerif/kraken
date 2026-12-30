@@ -7,7 +7,8 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCells51
 # Canonical Sequential / ICG / Latch / SRAM Standard-Cell Library
 (`StdCellsSeq`)
 
-Silicon-canonical TSMC 22ULP sequential cell library for `vex-redacted-clean.v` (Task BQ-1b):
+Silicon-canonical TSMC 22ULP sequential cell library for `vex-labeled-redacted-clean.v`
+(Task BQ-1b):
 - **Design D1 (One-bit primitives only):** 12 distinct `CellKind` archetypes mapped across
   24 primitive cell names (`DFQD`, 19 `SDF*` scan flip-flops, `CKLNQD` ICG, and `LHQD`/`LNQD`
   transparent lockup latches).

@@ -290,6 +290,16 @@ def arch_dlhq : CellKind :=
   .latch { dPin := "D", enPin := "GATE", enPol := .high
          , qPin := "Q", qnPin := none, transparent := true }
 
+/-- Foundry active-high, active-low-async-clear level-sensitive latch (`sg13*_dlhrq_1`),
+matching Liberty `latch (IQ, IQN) { clear : "!RESET_B"; data_in : "D"; enable : "GATE"; }`.
+Marked `transparent := false, stateHolding := true` so direct single-edge lowering rejects
+it unless reduced through verified `LatchPhaseReduction`. -/
+def arch_dlhrq : CellKind :=
+  .latch { dPin := "D", enPin := "GATE", enPol := .high
+         , qPin := "Q", qnPin := none, transparent := false
+         , rst := { kind := .async, pin := some "RESET_B", pol := .low, resetVal := false }
+         , stateHolding := true }
+
 /-- All `12` sequential / ICG / resetless-latch cells in `sg13g2_stdcell`. -/
 def sg13g2SeqEntries : List (String × CellKind) :=
   [ ("sg13g2_dfrbp_1", arch_dfrbp), ("sg13g2_dfrbp_2", arch_dfrbp)
@@ -300,6 +310,15 @@ def sg13g2SeqEntries : List (String × CellKind) :=
   , ("sg13g2_lgcp_1", arch_lgcp), ("sg13g2_slgcp_1", arch_slgcp)
   , ("sg13g2_dlhq_1", arch_dlhq)
   ]
+
+/-- Opt-in `13`-entry sequential list extending `sg13g2SeqEntries` with `sg13g2_dlhrq_1`
+for verified pulsed-ICG latch register files (`LatchPhaseReduction`). -/
+def sg13g2LatchSeqEntries : List (String × CellKind) :=
+  sg13g2SeqEntries ++ [("sg13g2_dlhrq_1", arch_dlhrq)]
+
+/-- Remaining `3` async-reset latch cells still excluded even in opt-in latch-RF mode. -/
+def sg13g2LatchExcludedAsyncLatchNames : List String :=
+  [ "sg13g2_dlhr_1", "sg13g2_dllr_1", "sg13g2_dllrq_1" ]
 
 /-- The `6` tristate cells intentionally excluded from `sg13g2Lib`. -/
 def sg13g2ExcludedTristateNames : List String :=

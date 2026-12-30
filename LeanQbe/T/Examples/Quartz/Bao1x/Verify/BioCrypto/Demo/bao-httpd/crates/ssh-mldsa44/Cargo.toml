@@ -1,0 +1,14 @@
+[package]
+name = "ssh-mldsa44"
+version = "0.1.0"
+edition = "2024"
+description = "Compact #![no_std], #![forbid(unsafe_code)] row-streaming FIPS 204 ML-DSA-44 and OpenSSH 10.6 ssh-mldsa44-ed25519 verifier"
+
+[dependencies]
+subtle = { version = "2", default-features = false, features = ["core_hint_black_box"] }
+zeroize = { version = "1", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
