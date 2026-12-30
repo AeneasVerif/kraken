@@ -1206,8 +1206,8 @@ def run_r10_and_r314_regressions(tc: unittest.TestCase) -> None:
                 "    if !ok then throw (IO.userError s!\"R318 missed banned sym {s}\")\n"
                 f"  let env2 ← (do searchPathRef.modify (· ++ [System.FilePath.mk {json.dumps(str(s2))}]); "
                 "importModules #[{ module := `M2IndR318, importAll := true }] {} 0 (loadExts := false) (level := .private))\n"
-                "  if (← chkIndExtForE env2 {}).isNone then throw (IO.userError \"S3 missed foreign indExt\")\n"
-                "  if (← AuditAxiomsCEmit.chkIndExtForE env2 {}).isNone then throw (IO.userError \"AA missed foreign indExt\")\n",
+                "  if (← chkIndExtForE env2 {} (fun _ => #[])).isNone then throw (IO.userError \"S3 missed foreign indExt\")\n"
+                "  if (← AuditAxiomsCEmit.chkIndExtForE env2 {} (fun _ => #[])).isNone then throw (IO.userError \"AA missed foreign indExt\")\n",
                 encoding="utf-8",
             )
             ru318 = run_lean(s1, [str(u_r318)], use_repo=True)

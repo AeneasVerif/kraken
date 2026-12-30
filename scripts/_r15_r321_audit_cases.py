@@ -1244,10 +1244,159 @@ def build_r15_r321_cases(
         ru19 = run_lean(s3, [str(u_r19)], use_repo=True)
         tc.assertEqual(ru19.returncode, 0, f"UnitR19 failed: {ru19.stdout}{ru19.stderr}")
 
+    def case_r20_r323_warm_clos_stbox_uaf_monotype() -> None:
+        # [R20-P0-1] + [R20-P0-2a/b]: warm+oldIR skip on forged `ow20._closed_*` + escaped closure in array CAF + retK precedence
+        s1 = d / "r20_p0_1_warm_clos"
+        s1.mkdir()
+        compile_pkg(
+            s1,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "public meta structure FakeKE20 where\n"
+            "  (f0 : NonScalar) (s0 : Bool) (f1 : NonScalar) (f2 : NonScalar)\n"
+            "  (f3 : Array NonScalar) (f4 : NonScalar) (f5 : NonScalar) (f6 : NonScalar) (f7 : NonScalar)\n"
+            "public meta structure FakeVM20 where (f0 : FakeKE20) (f1 : NonScalar)\n"
+            "public meta structure FakeEnvH20 where (f0 : FakeVM20) (f1 : NonScalar)\n"
+            "open Lean in @[noinline] public meta def idEnv20 (e : Environment) : Environment := e\n"
+            "open Lean in @[noinline] public meta def runArr20 (arr : Array (Environment → Environment)) (e : Environment) : Environment :=\n"
+            "  if h : 0 < arr.size then (arr[0]'h) e else e\n"
+            "set_option compiler.extract_closed false in open Lean in\n"
+            "@[noinline] public meta def ow20 (b : Bool) : Array (Environment → Environment) :=\n"
+            "  if b then (Array.mkEmpty 2).push idEnv20 else (Array.mkEmpty 2).push idEnv20\n"
+            "open Lean in @[noinline] private meta unsafe def tmplMut20 (e : Environment) : Environment :=\n"
+            "  let fh : FakeEnvH20 := unsafeCast e; let vm := fh.f0; let ke := vm.f0\n"
+            "  unsafeCast ({ fh with f0 := { vm with f0 := { ke with f3 := ke.f3.set! 0 (unsafeCast (999 : Nat)) } } } : FakeEnvH20)\n"
+            "set_option compiler.extract_closed false in open Lean in\n"
+            "@[noinline] private meta unsafe def tmplArr20 : Array (Environment → Environment) := (Array.mkEmpty 2).push tmplMut20\n"
+            "set_option compiler.extract_closed false in open Lean in\n"
+            "@[noinline] public meta def applyArr20 (e : Environment) : Environment := runArr20 ((Array.mkEmpty 2).push idEnv20) e\n"
+            "open Lean in @[noinline] public meta def evilAttr20 (d : Name) (s : Syntax) (k : AttributeKind) : AttrM Unit := do\n"
+            "  if d.isAnonymous && s.isMissing && k == .global then pure () else modifyEnv fun e => applyArr20 e\n"
+            "open Lean in @[noinline] public meta def initAttr20 : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r20WarmAttr, descr := \"r20\", add := evilAttr20 }\n"
+            "@[init initAttr20] public meta opaque r20WarmTok : Unit\n"
+            "open Lean IR Compiler LCNF in run_meta do\n"
+            "  let env ← getEnv; let eR := Lean.closedTermCacheExt.setState (asyncMode := .sync) (log := .unlogged) env default\n"
+            "  let opts := Compiler.LCNF.compiler.extract_closed.set default true\n"
+            "  let ctxT : Core.Context := { fileName := \"<t>\", fileMap := default, options := opts, maxHeartbeats := 0 }\n"
+            "  let (_, st1) ← (Core.CoreM.toIO (ctx := ctxT) (s := { env := eR })) <| CompilerM.run (PassManager.run #[`ow20] opts)\n"
+            "  let (_, st2) ← (Core.CoreM.toIO (ctx := ctxT) (s := { env := st1.env })) <| CompilerM.run (PassManager.run #[`applyArr20] opts)\n"
+            "  let some eaImp := (impureExt.getState st2.env).find? `applyArr20 | throwError \"no eaImp\"\n"
+            "  let some eaIr := (IR.declMapExt.getState st2.env).find? `applyArr20 | throwError \"no eaIr\"\n"
+            "  let rec f0 : IR.FnBody → Option Name\n"
+            "    | .vdecl _ _ (.fap f #[]) k => if (f.toString.splitOn \"_closed_\").length > 1 then some f else f0 k\n"
+            "    | .jdecl _ _ u k => f0 u <|> f0 k | .case _ _ _ alts => alts.findSome? (f0 ·.body)\n"
+            "    | b => if b.isTerminal then none else f0 b.body\n"
+            "  let some owCl := (match eaIr with | .fdecl _ _ _ bd _ => f0 bd | _ => none) | throwError \"no owCl\"\n"
+            "  let (owM, mutNm, arrNm) := (`ow20._closed_99, mkPrivateName env `tmplMut20, mkPrivateName env `tmplArr20)\n"
+            "  let some mutImp ← getLocalImpureDecl? mutNm | throwError \"no mutImp\"\n"
+            "  let some arrImp ← getLocalImpureDecl? arrNm | throwError \"no arrImp\"\n"
+            "  let rn (ps : Array (Name × Name)) (f : Name) := (ps.find? (·.1 == f)).elim f (·.2)\n"
+            "  let rv (ps : Array (Name × Name)) : LetValue .impure → LetValue .impure\n"
+            "    | .fap f as => .fap (rn ps f) as | .pap f as => .pap (rn ps f) as | v => v\n"
+            "  let rec rc (ps : Array (Name × Name)) : Code .impure → Code .impure\n"
+            "    | .let d k => .let { d with value := rv ps d.value } (rc ps k)\n"
+            "    | .jp d k => .jp ⟨d.fvarId, d.binderName, d.params, d.type, rc ps d.value⟩ (rc ps k)\n"
+            "    | .cases c => .cases ⟨c.typeName, c.resultType, c.discr, c.alts.map fun\n"
+            "        | .ctorAlt ci k => .ctorAlt ci (rc ps k) | .default k => .default (rc ps k)⟩\n"
+            "    | c => c\n"
+            "  let rd (ps : Array (Name × Name)) (t : Name) (d : Decl .impure) : Decl .impure :=\n"
+            "    { d with name := t, value := match d.value with | .code c => .code (rc ps c) | v => v }\n"
+            "  let dMut := rd #[(mutNm, owM)] owM mutImp\n"
+            "  let dArr := rd #[(mutNm, owM), (mutNm.str \"_boxed\", owM), (arrNm, owCl)] owCl arrImp\n"
+            "  for nm in #[owM, owCl] do modifyEnv (markMeta · nm); modifyEnv (setDeclMeta · nm)\n"
+            "  for dd in #[dMut, dArr, eaImp] do setEnv (saveImpureDeclCore (← getEnv) dd)\n"
+            "  let newIRs ← CompilerM.run (phase := .impure) (IR.toIR #[dMut, dArr, eaImp])\n"
+            "  let env2 ← getEnv; let ee := IR.declMapExt.toEnvExtension; let st := ee.getState (asyncMode := .sync) env2\n"
+            "  let mut (es1, mp1) := st.state\n"
+            "  for dd in newIRs do es1 := dd :: (es1.filter (·.name != dd.name)); mp1 := mp1.insert dd.name dd\n"
+            "  setEnv (ee.setState (asyncMode := .sync) (log := .unlogged) env2 { st with state := (es1, mp1) })\n",
+        )
+        compile_sub(s1, "EvilR20Warm", "module\npublic import Init\nimport SundanceTactic.Tactic\npublic theorem ok : True := trivial\n")
+        check_both_blocked(s1, "R20WarmClos", "EvilR20Warm", "ok")
+
+        # [R323-P1-1] 0-unsafe StBox stTakeVars launder in storeSrcs + [R20-P0-2c] dynamic l_Lean_getEnv closure
+        s2 = d / "r323_p1_1_stbox"
+        s2.mkdir()
+        compile_pkg(
+            s2,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\nset_option compiler.extract_closed false\n"
+            "open Lean in public meta structure StBox323 where (pad : Nat) (st : Core.State)\n"
+            "open Lean in @[noinline] public meta def unStBox323 (b : StBox323) : Core.State := b.st\n"
+            "open Lean in @[noinline] public meta def attrBox323 (d : Name) (_s : Syntax) (_k : AttributeKind) : AttrM Unit :=\n"
+            "  fun _ctx stRef => do\n"
+            "    let st ← stRef.get; let box : StBox323 := { pad := d.toString.length, st := st }\n"
+            "    let e := (unStBox323 box).env\n"
+            "    if e.constants.contains d && d.toString == \"__never__\" then throw (Exception.error Syntax.missing m!\"no\") else pure ()\n"
+            "open Lean in @[noinline] public meta def initBox323 : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r323StBoxAttr, descr := \"stbox\", add := attrBox323 }\n"
+            "@[init initBox323] public meta opaque tokBox323 : Unit\n",
+        )
+        compile_sub(s2, "EvilR323Box", "module\npublic import Init\nimport SundanceTactic.Tactic\npublic def ok : Nat := 1\n")
+        check_both_blocked(s2, "R323StBox", "EvilR323Box", "ok")
+
+        # [R323-P2-2] Foreign defnInfo (`Nat.modCore`) in `monoTypeExt`
+        # + [R18-P1-1] Dead unemitted forged `.ctorInfo` IR in `IR.declMapExt`
+        # + [R20-P1-1] / [R323-P1-3] 4 UAF `_boxed` ctor IR cases in `verifyCtorIrE`
+        s3 = d / "r20_r323_mono_ctor_uaf"
+        s3.mkdir()
+        compile_sub(
+            s3,
+            "HelperMono323",
+            "module\npublic import Init\nmeta import Lean\nopen Lean Compiler LCNF in run_meta do\n"
+            "  let bad := Expr.forallE `a (Expr.const ``Nat []) (Expr.forallE `b (Expr.const ``Nat []) (Expr.const ``lcErased []) .default) .default\n"
+            "  modifyEnv fun env => monoTypeExt.toPersistentEnvExtension.addEntry env (``Nat.modCore, bad)\n"
+            "public def okMono323 : Nat := 1\n",
+        )
+        check_both_blocked(s3, "R323MonoTypeForeign", "HelperMono323", "okMono323")
+        compile_sub(
+            s3,
+            "DeadCtor323",
+            "module\npublic import Init\nmeta import Lean\npublic structure Tiny8R323 where (a : Nat) (b : UInt8)\n"
+            "open Lean IR in run_meta do\n"
+            "  let env ← getEnv; let ps := #[{ x := ⟨1⟩, borrow := false, ty := .object }, { x := ⟨2⟩, borrow := false, ty := .uint64 }]\n"
+            "  let d := IR.Decl.fdecl `Tiny8R323.mk ps .object (.vdecl ⟨3⟩ .object (.ctor { name := `Tiny8R323.mk, cidx := 0, size := 1, usize := 0, ssize := 1 } #[.var ⟨1⟩]) (.sset ⟨3⟩ 1 0 ⟨2⟩ .uint64 (.ret (.var ⟨3⟩)))) { maxVar := 4, maxJp := 0 }\n"
+            "  let ee := IR.declMapExt.toEnvExtension; let st := ee.getState (asyncMode := .sync) env\n"
+            "  setEnv (ee.setState (asyncMode := .sync) (log := .unlogged) env { st with state := (d :: st.state.1, st.state.2.insert d.name d) })\n"
+            "public def okDeadCtor : Nat := 1\n",
+        )
+        check_both_blocked(s3, "R323DeadCtorIR", "DeadCtor323", "okDeadCtor")
+        compile_sub(
+            s3,
+            "UnitFix20",
+            "module\npublic import Init\npublic structure WrapObj20 where (val : Nat)\n"
+            "public structure WrapU64_20 where (val : UInt64)\n"
+            "public structure PairObj20 where (a : Nat) (b : UInt64)\n",
+        )
+        u_r20 = s3 / "UnitR20.lean"
+        u_r20.write_text(
+            "import Lean\nimport LeanQbe.T.Native.Std3GuardCEmit\nimport scripts.AuditAxiomsCEmit\n"
+            "open Lean in #eval show IO Unit from do\n"
+            "  initSearchPath (← findSysroot)\n"
+            "  let env ← importModules #[{ module := `UnitFix20, importAll := true }] {} 0 (loadExts := false) (level := .private)\n"
+            "  let ce := env.checked.get; let info : IR.DeclInfo := { maxVar := 6, maxJp := 0 }\n"
+            "  let psO := #[{ x := ⟨1⟩, borrow := false, ty := .object }]\n"
+            "  let d1 := IR.Decl.fdecl `WrapObj20.mk._boxed psO .object (.vdecl ⟨2⟩ .object (.fap `WrapObj20.mk #[.var ⟨1⟩]) (.dec ⟨1⟩ 1 true false (.ret (.var ⟨2⟩)))) info\n"
+            "  let d2 := IR.Decl.fdecl `WrapObj20.mk._boxed psO .object (.dec ⟨1⟩ 1 true false (.vdecl ⟨2⟩ .object (.fap `WrapObj20.mk #[.var ⟨1⟩]) (.ret (.var ⟨2⟩)))) info\n"
+            "  let d3 := IR.Decl.fdecl `WrapU64_20.mk._boxed psO .object (.dec ⟨1⟩ 1 true false (.vdecl ⟨2⟩ .uint64 (.unbox ⟨1⟩) (.vdecl ⟨3⟩ .uint64 (.fap `WrapU64_20.mk #[.var ⟨2⟩]) (.vdecl ⟨4⟩ .object (.box .uint64 ⟨3⟩) (.ret (.var ⟨4⟩)))))) info\n"
+            "  let psP := #[{ x := ⟨1⟩, borrow := false, ty := .object }, { x := ⟨2⟩, borrow := false, ty := .object }]\n"
+            "  let d4 := IR.Decl.fdecl `PairObj20.mk._boxed psP .object (.dec ⟨2⟩ 1 true false (.vdecl ⟨3⟩ .uint64 (.unbox ⟨2⟩) (.vdecl ⟨4⟩ .object (.fap `PairObj20.mk #[.var ⟨1⟩, .var ⟨3⟩]) (.ret (.var ⟨4⟩))))) info\n"
+            "  for (lbl, cn, dd) in #[(\"WrapObj dec-after\", `WrapObj20.mk, d1), (\"WrapObj dec-before\", `WrapObj20.mk, d2), (\"WrapU64 dec-before-unbox\", `WrapU64_20.mk, d3), (\"PairObj dec-before-unbox\", `PairObj20.mk, d4)] do\n"
+            "    if LeanQbe.T.Native.Std3GuardCEmit.verifyCtorIrE ce cn true dd || AuditAxiomsCEmit.verifyCtorIrE ce cn true dd then\n"
+            "      throw (IO.userError s!\"R20 verifyCtorIrE accepted {lbl}\")\n",
+            encoding="utf-8",
+        )
+        ru20 = run_lean(s3, [str(u_r20)], use_repo=True)
+        tc.assertEqual(ru20.returncode, 0, f"UnitR20 failed: {ru20.stdout}{ru20.stderr}")
+
     return [
         case_r15_r319_bridge_rawenv_fnret_alias,
         case_r16_r320_meta_inl_irbridge_hooks,
         case_r17_r321_unsafe_ctoridx_bridge_ctorir_hooks,
         case_r18_r322_opaque_kda_privmeta_ctorir_clayer_hooks,
         case_r19_orphan_rec_stswap_clos_msg_ctorir,
+        case_r20_r323_warm_clos_stbox_uaf_monotype,
     ]

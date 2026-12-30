@@ -573,7 +573,8 @@ def fOv (sr:NS) (cI:B) (e:E):IO (O N):=do {let (ce,h,ms):=(cK e,e.header,mN e);l
  dup (zS.getModuleIREntries e i) (·.name)) then {return (S0 q)}};
  if let some q := (IR.getDecls e).findSome? (fun d =>
    I0 (Std3GuardCEmit.irCallsMetaE e ce d) (S0 d.name) N0) then return S0 q
- Std3GuardCEmit.chkIndExtForE e sr}
+ Std3GuardCEmit.chkIndExtForE e sr fun i =>
+   IR.declMapExt.getModuleEntries e i ++ IR.declMapExt.getModuleIREntries e i}
 def gPr (pe:E) (pfx:S) (ps0:PS) (m:N):=do {let fM (ps:PS):=ps.find? fun (x:Z×E×_×NS×O N)=>iA x.2.1
  m;if let some s:=fM ps0 then {return (ps0,S0 s)};let _←(getD pe);pCa.atomically do {
  let (sp,cM,cI,g,noP,bad,dSt,bk) ← (sPr pe);let toPS:=Array.map (fun x:ImportState×A Import×B×Z×E×H

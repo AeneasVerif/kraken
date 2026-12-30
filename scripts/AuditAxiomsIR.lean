@@ -1890,7 +1890,9 @@ public def checkEnvModulesIR (env : Environment) (trustedStd : Std.HashSet Name)
       let (eS, sS) := step ownOf sEs[i] (·.name); ownOf := sS; if eS.isSome then return eS
     if hF : i < fEs.size then
       let (eF, sF) := step ownOf fEs[i] (·.1); ownOf := sF; if eF.isSome then return eF
-  if let some badInd ← AuditAxiomsCEmit.chkIndExtForE env trustedStd then
+  let gIR (i : Nat) :=
+    IR.declMapExt.getModuleEntries env i ++ IR.declMapExt.getModuleIREntries env i
+  if let some badInd ← AuditAxiomsCEmit.chkIndExtForE env trustedStd gIR then
     return some s!"foreign indExt entry in {badInd} (from {root})"
   let chkLoc (nm : Name) : Option String :=
     let base := (nameAfterLastAt nm).getD nm; let uB := stripIrNm nm
