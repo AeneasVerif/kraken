@@ -60,31 +60,6 @@ theorem c3_readFe8_of_agree {im₀ im₁ : Imem} {lo hi : Nat} {p : BitVec 32}
     (imemReadFe8 im₁ p).val = (imemReadFe8 im₀ p).val :=
   congrArg Fe8.val (imemReadFe8_of_agreeOutside hag hpAl hpFit hdisj)
 
-theorem c3_readFe8_of_two {im₀ im₁ : Imem} {lo1 hi1 lo2 hi2 : Nat} {p : BitVec 32}
-    (hag : ∀ w : Nat, w < 1024 → (w < lo1 ∨ hi1 ≤ w) → (w < lo2 ∨ hi2 ≤ w) →
-      im₁.readWord (BitVec.ofNat 10 w) = im₀.readWord (BitVec.ofNat 10 w))
-    (hpAl : p.toNat % 4 = 0) (hpFit : p.toNat + 32 ≤ 0x1000)
-    (hd1 : p.toNat / 4 + 8 ≤ lo1 ∨ hi1 ≤ p.toNat / 4)
-    (hd2 : p.toNat / 4 + 8 ≤ lo2 ∨ hi2 ≤ p.toNat / 4) :
-    (imemReadFe8 im₁ p).val = (imemReadFe8 im₀ p).val := by
-  have hrw : ∀ k < 8,
-      im₁.readWord (BitVec.ofNat 10 ((p + BitVec.ofNat 32 (4 * k)).toNat / 4)) =
-      im₀.readWord (BitVec.ofNat 10 ((p + BitVec.ofNat 32 (4 * k)).toNat / 4)) := by
-    intro k hk
-    have hidx : (p + BitVec.ofNat 32 (4 * k)).toNat / 4 = p.toNat / 4 + k := by
-      rw [bv32_add_const_toNat (by omega)]; omega
-    rw [hidx]
-    exact hag (p.toNat / 4 + k) (by omega) (by omega) (by omega)
-  have hfe : imemReadFe8 im₁ p = imemReadFe8 im₀ p := by
-    unfold imemReadFe8
-    have h0 := hrw 0 (by decide); have h1 := hrw 1 (by decide)
-    have h2 := hrw 2 (by decide); have h3 := hrw 3 (by decide)
-    have h4 := hrw 4 (by decide); have h5 := hrw 5 (by decide)
-    have h6 := hrw 6 (by decide); have h7 := hrw 7 (by decide)
-    simp only [Nat.mul_zero, BitVec.add_zero] at h0
-    rw [h0, h1, h2, h3, h4, h5, h6, h7]
-  exact congrArg Fe8.val hfe
-
 theorem c3_readFe8_of_range {im₀ im₁ : Imem} {p : BitVec 32}
     (hpAl : p.toNat % 4 = 0) (hpFit : p.toNat + 32 ≤ 0x1000)
     (h : ∀ j < 8, im₁.readWord (BitVec.ofNat 10 (p.toNat / 4 + j)) =
@@ -92,20 +67,27 @@ theorem c3_readFe8_of_range {im₀ im₁ : Imem} {p : BitVec 32}
     (imemReadFe8 im₁ p).val = (imemReadFe8 im₀ p).val := by
   have hrw : ∀ k < 8,
       im₁.readWord (BitVec.ofNat 10 ((p + BitVec.ofNat 32 (4 * k)).toNat / 4)) =
-      im₀.readWord (BitVec.ofNat 10 ((p + BitVec.ofNat 32 (4 * k)).toNat / 4)) := by
-    intro k hk
+      im₀.readWord (BitVec.ofNat 10 ((p + BitVec.ofNat 32 (4 * k)).toNat / 4)) := fun k hk => by
     have hidx : (p + BitVec.ofNat 32 (4 * k)).toNat / 4 = p.toNat / 4 + k := by
       rw [bv32_add_const_toNat (by omega)]; omega
     rw [hidx]; exact h k hk
   have hfe : imemReadFe8 im₁ p = imemReadFe8 im₀ p := by
     unfold imemReadFe8
-    have h0 := hrw 0 (by decide); have h1 := hrw 1 (by decide)
-    have h2 := hrw 2 (by decide); have h3 := hrw 3 (by decide)
-    have h4 := hrw 4 (by decide); have h5 := hrw 5 (by decide)
-    have h6 := hrw 6 (by decide); have h7 := hrw 7 (by decide)
+    have h0 := hrw 0 (by decide)
     simp only [Nat.mul_zero, BitVec.add_zero] at h0
-    rw [h0, h1, h2, h3, h4, h5, h6, h7]
+    rw [h0, hrw 1 (by decide), hrw 2 (by decide), hrw 3 (by decide),
+      hrw 4 (by decide), hrw 5 (by decide), hrw 6 (by decide), hrw 7 (by decide)]
   exact congrArg Fe8.val hfe
+
+theorem c3_readFe8_of_two {im₀ im₁ : Imem} {lo1 hi1 lo2 hi2 : Nat} {p : BitVec 32}
+    (hag : ∀ w : Nat, w < 1024 → (w < lo1 ∨ hi1 ≤ w) → (w < lo2 ∨ hi2 ≤ w) →
+      im₁.readWord (BitVec.ofNat 10 w) = im₀.readWord (BitVec.ofNat 10 w))
+    (hpAl : p.toNat % 4 = 0) (hpFit : p.toNat + 32 ≤ 0x1000)
+    (hd1 : p.toNat / 4 + 8 ≤ lo1 ∨ hi1 ≤ p.toNat / 4)
+    (hd2 : p.toNat / 4 + 8 ≤ lo2 ∨ hi2 ≤ p.toNat / 4) :
+    (imemReadFe8 im₁ p).val = (imemReadFe8 im₀ p).val :=
+  c3_readFe8_of_range hpAl hpFit fun j hj =>
+    hag (p.toNat / 4 + j) (by omega) (by omega) (by omega)
 
 theorem c3_ret_pc_align {callPc sz : Nat}
     (hret : (BitVec.ofNat 32 callPc + BitVec.ofNat 32 sz) &&& ~~~1#32 =
@@ -149,13 +131,8 @@ theorem c3_htbl_ne_disj {i j : Nat} (hi : i < 6) (hj : j < 6) (hne : i ≠ j) :
 theorem c3_ev_nz (ev : BitVec 32) (b : Fin 3)
     (h : ev = 4#32 ∨ ev = 8#32 ∨ ev = 16#32 ∨ ev = 32#32 ∨ ev = 64#32 ∨ ev = 128#32) :
     (ev <<< bankSh b) ≠ 0#32 := by
-  have hb : b = 0 ∨ b = 1 ∨ b = 2 := by
-    rcases b with ⟨n, hn⟩
-    match n, hn with
-    | 0, _ => exact .inl rfl
-    | 1, _ => exact .inr (.inl rfl)
-    | 2, _ => exact .inr (.inr rfl)
-  rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> rcases hb with rfl | rfl | rfl <;> decide
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;>
+    rcases fin3_cases b with rfl | rfl | rfl <;> decide
 
 theorem c3_evSet_mask24 (ev32 : BitVec 32) (ev24 : BitVec 24) (b : Fin 3)
     (h : (ev32 = 4#32 ∧ ev24 = 4#24) ∨ (ev32 = 8#32 ∧ ev24 = 8#24) ∨
@@ -207,8 +184,8 @@ theorem c3_syncAll_exact (b : Fin 3) (ra : BitVec 32) {c₀ : BioCoreState} {im�
   have hra0 : r₀.ra = ra := hra
   have hb0 := (coreObsIoExec_of_slBlock4S c3_syncAll_cert.1 r₀ im₀ []
     (coreImemLoaded_of_imemMatchesImage 3 him) (by
-      simp only [SLBlock4PreS, Mini4PreS, SRegs.get, hsp0, isCoreStackAddr, coreStackBase]
-      decide)).1
+      dsimp only [SLBlock4PreS, Mini4PreS, SRegs.get]; rw [hsp0]
+      exact ⟨by unfold c3Sp isCoreStackAddr coreStackBase; decide, trivial, trivial⟩)).1
   dsimp only [evalSLBlock4S, execMini4S, slBlockEndPc, evalImmOp4, SRegs.get, SRegs.set] at hb0
   rw [hsp0, hra0,
     show c3Sp + BitVec.setWidth 32 (16 : Int64).toBitVec = c3Sp + 16#32 by decide,
@@ -236,7 +213,7 @@ theorem c3_syncAll_exact (b : Fin 3) (ra : BitVec 32) {c₀ : BioCoreState} {im�
   let r₃ := SRegs.ofCore c₃
   have hc3 : r₃.toCore 0x0434#32 = c₃ := by rw [← hpc3']; exact SRegs.toCore_ofCore hnt3 hnp3
   have hb3 := (coreObsIoExec_of_slBlock4S c3_syncAll_cert.2.2.1 r₃ im1 []
-    (coreImemLoaded_of_imemMatchesImage 3 him1) (by simp [SLBlock4PreS, Mini4PreS])).1
+    (coreImemLoaded_of_imemMatchesImage 3 him1) ⟨trivial, trivial⟩).1
   dsimp only [evalSLBlock4S, execMini4S, slBlockEndPc, evalImmOp4, SRegs.get, SRegs.set] at hb3
   rw [show 0#32 + BitVec.setWidth 32 (128 : Int64).toBitVec = 128#32 by decide] at hb3
   refine (hb3.conseq (fun c im ⟨hc, hi⟩ => ⟨hc.trans hc3.symm, hi⟩) fun _ _ h => h).trans
@@ -260,8 +237,8 @@ theorem c3_syncAll_exact (b : Fin 3) (ra : BitVec 32) {c₀ : BioCoreState} {im�
   have hra1 : im1.readWord (BitVec.ofNat 10 924) = ra := WordMem.readWord_writeWord_same ..
   have hb6 := (coreObsIoExec_of_slBlock4S c3_syncAll_cert.2.2.2.2.1 r₆ im1 []
     (coreImemLoaded_of_imemMatchesImage 3 him1) (by
-      simp only [SLBlock4PreS, Mini4PreS, SRegs.get, hsp6', isLocalWordAddr]
-      decide)).1
+      dsimp only [SLBlock4PreS, Mini4PreS, SRegs.get]; rw [hsp6']
+      exact ⟨by unfold c3Sp isLocalWordAddr; decide, trivial⟩)).1
   dsimp only [evalSLBlock4S, execMini4S, slBlockEndPc, SRegs.get, SRegs.set] at hb6
   rw [hsp6', show c3Sp + BitVec.setWidth 32 (16 : Int64).toBitVec = c3Sp + 16#32 by decide,
     show BitVec.extractLsb' 2 10 (c3Sp + 16#32) = BitVec.ofNat 10 924 by decide, hra1] at hb6

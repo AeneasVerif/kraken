@@ -147,6 +147,159 @@ private theorem ioCountOf_take_add_pure {xs : List CoreStepSpec} {pos n : Nat}
     simp [ioCountOf, hfk]
 
 /-- Single-block wave readiness + progress soundness under `ChainFullInv`! -/
+private theorem chainPrefixLen_mono (chain : List ChainEntry) {a b : Nat} (hab : a ≤ b)
+    (c : CoreId) : chainPrefixLen chain a c ≤ chainPrefixLen chain b c := by
+  unfold chainPrefixLen
+  have htake : chain.take b = chain.take a ++ (chain.take b).drop a := by
+    have h1 := (List.take_append_drop a (chain.take b)).symm
+    rw [List.take_take] at h1
+    rwa [Nat.min_eq_left hab] at h1
+  rw [htake, List.map_append, List.sum_append]
+  omega
+
+private theorem expandWave_idx_eq {chain : List ChainEntry} (hval : ChainValid chain)
+    {idx idx' : Nat} (hidx : idx < chain.length) (hidx' : idx' < chain.length)
+    {q_io : Vec4 Nat} {tok' : FifoId → Nat → BitVec 32} {sh : BioSharedState} {cid : CoreId}
+    (hpreLe : vec4Le (chainPrefixVec chain idx) q_io = true)
+    (hpreLe' : vec4Le (chainPrefixVec chain idx') q_io = true)
+    (hbi' : BlockInv chain[idx'].1 tok' (vec4Sub q_io (chainPrefixVec chain idx')) sh)
+    (hneEnd' : idx' + 1 < chain.length →
+      vec4Sub q_io (chainPrefixVec chain idx') ≠ chain[idx'].1.endProg)
+    (hltOp : (vec4Sub q_io (chainPrefixVec chain idx)).get cid < (chain[idx].1.ops cid).length) :
+    idx' = idx := by
+  by_cases hneIdx : idx' = idx
+  · exact hneIdx
+  · exfalso
+    rcases Nat.lt_or_gt_of_ne hneIdx with hltI | hgtI
+    · have hleI : q_io.get 3 ≤ chainPrefixLen chain (idx' + 1) 3 := by
+        have h1 := hbi'.1 3
+        rw [vec4Sub_get, chainPrefixVec_get] at h1
+        have h2 := (vec4Le_iff _ _).mp hpreLe' 3
+        rw [chainPrefixVec_get] at h2
+        rw [chainPrefixLen_succ hidx' 3]
+        omega
+      have hgeIdx := chainPrefixLen_mono chain (show idx' + 1 ≤ idx by omega) 3
+      have hge3 := (vec4Le_iff _ _).mp hpreLe 3
+      rw [chainPrefixVec_get] at hge3
+      have hq3Eq : (vec4Sub q_io (chainPrefixVec chain idx')).get 3 =
+          (chain[idx'].1.ops 3).length := by
+        rw [vec4Sub_get, chainPrefixVec_get]
+        have h2 := (vec4Le_iff _ _).mp hpreLe' 3
+        rw [chainPrefixVec_get] at h2
+        rw [chainPrefixLen_succ hidx' 3] at hleI hgeIdx
+        omega
+      rcases chainValid_at hval hidx' with ⟨hchk', _, htr'⟩
+      rcases htr' (by omega) with ⟨_, _, b', hbar', _⟩
+      exact hneEnd' (by omega) (blockInv_barrier_exit hchk' hbar' hbi' hq3Eq)
+    · have hgeC : chainPrefixLen chain (idx + 1) cid ≤ q_io.get cid := by
+        have h1 := (vec4Le_iff _ _).mp hpreLe' cid
+        rw [chainPrefixVec_get] at h1
+        have hgeIdx := chainPrefixLen_mono chain (show idx + 1 ≤ idx' by omega) cid
+        omega
+      rw [chainPrefixLen_succ hidx cid] at hgeC
+      rw [vec4Sub_get, chainPrefixVec_get] at hltOp
+      omega
+
+private theorem expandWave_op_ready {B : EpochBlock4} {tok' : FifoId → Nat → BitVec 32}
+    {q : Vec4 Nat} {sh : BioSharedState} {cid : CoreId} {op : BlockOp} {rest : List CoreId}
+    {pushed popped : FifoId → Nat} {ev1 : BitVec 24}
+    (hnd : ∀ c : CoreId, checkNeedCore B c = true)
+    (hbi' : BlockInv B tok' q sh)
+    (hget : (B.ops cid)[q.get cid]? = some op)
+    (hw : checkWaveAux B (cid :: rest) q pushed popped ev1 = true)
+    (hpu : ∀ f, pushed f = blockPushes B f q)
+    (hpo : ∀ f, popped f = blockPops B f q)
+    (hev : ∀ b : Fin 24, ev1.getLsbD b.val = true →
+      B.initEv1.getLsbD b.val = true ∨
+      ∃ c k, (B.ops c)[k]? = some (BlockOp.evSet b) ∧ k < q.get c) :
+    bioOpReady (op.toBioIoOp tok') sh := by
+  have hltOp : q.get cid < (B.ops cid).length := (List.getElem?_eq_some_iff.mp hget).1
+  simp only [checkWaveAux, hget] at hw
+  cases op with
+  | push fid tok isAny =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
+    have hlt9 : blockPushes B fid q < blockPops B fid q + 9 := by
+      rw [← hpu fid, ← hpo fid]; exact hw.1.2
+    have ⟨hpoLe, _, hent⟩ := hbi'.2.2.2.1 fid
+    have hlen9 : (sh.fifos.get fid).entries.length < 9 := by
+      rw [hent, List.length_map, List.length_drop, List.length_range]
+      exact Nat.sub_lt_left_of_lt_add hpoLe hlt9
+    cases isAny <;> simp [BlockOp.toBioIoOp, bioOpReady, BioFifo.writable, bioFifoDepth, hlen9]
+  | pop fid tok =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
+    have hltPu : blockPops B fid q < blockPushes B fid q := by
+      rw [← hpu fid, ← hpo fid]; exact hw.1.2
+    have ⟨_, _, hent⟩ := hbi'.2.2.2.1 fid
+    have hpos : 0 < (sh.fifos.get fid).entries.length := by
+      rw [hent, List.length_map, List.length_drop, List.length_range]
+      omega
+    cases h0 : (sh.fifos.get fid).entries with
+    | nil => rw [h0] at hpos; cases hpos
+    | cons _ _ => simp [BlockOp.toBioIoOp, bioOpReady, BioFifo.readable, h0]
+  | evWait b =>
+    simp only [Bool.and_eq_true] at hw
+    have hnc := hnd cid
+    unfold checkNeedCore at hnc
+    simp only [Bool.and_eq_true] at hnc
+    have hst := List.all_eq_true.mp hnc.2 (q.get cid) (List.mem_range.mpr hltOp)
+    rw [hget] at hst
+    simp only [Bool.and_eq_true] at hst
+    have hge_of_post : ∀ c' k', q.get cid + 1 ≤ ((B.need c').getD k' ⟨0, 0, 0, 0⟩).get cid →
+        q.get c' ≤ k' := fun c' k' hpost =>
+      Classical.byContradiction fun hlt' => by
+        have hlt'' : k' < q.get c' := Nat.lt_of_not_ge hlt'
+        have hmn := vec4Le_trans (need_mono (hnd c') (a := k') (b := q.get c') (by omega)
+          (hbi'.1 c')) (hbi'.2.1 c')
+        have hcid : ((B.need c').getD k' ⟨0, 0, 0, 0⟩).get cid ≤ q.get cid :=
+          (vec4Le_iff _ _).mp hmn cid
+        omega
+    have hbit : sh.eventBits.getLsbD b.val = true := by
+      cases h1 : B.initEv1.getLsbD b.val
+      · simp only [h1, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq,
+          beq_iff_eq] at hst
+        rcases hst.2 with ⟨hcnt1, hfind⟩
+        cases hf : findEvSet B b with
+        | none => rw [hf] at hfind; cases hfind
+        | some ps =>
+          rcases ps with ⟨sc, sk⟩
+          rw [hf] at hfind
+          simp only [Bool.and_eq_true] at hfind
+          have hskGet := findEvSet_sound hf
+          rcases hev b hw.1 with h1' | ⟨c, k, hkSet, hltK⟩
+          · rw [h1] at h1'; cases h1'
+          · rcases countEvSet_unique hcnt1 hskGet hkSet with ⟨rfl, rfl⟩
+            refine (hbi'.2.2.2.2 b).2.1 sc sk hskGet hltK fun c' k' m' hk' hm' => ?_
+            rcases allClrsOrdForWait_spec hfind.1.1.2 hk' hm' with hpre | hpost
+            · exact .inr hpre
+            · exact .inl (hge_of_post c' k' hpost)
+      · simp only [h1, ↓reduceIte, Bool.and_eq_true] at hst
+        exact (hbi'.2.2.2.2 b).1 h1 fun c' k' m' hk' hm' =>
+          hge_of_post c' k' (allClrsAfter_spec hst.2.1 hk' hm')
+    exact (aggregatedEvents_getLsbD sh b).mpr hbit
+  | evSet _ => trivial
+  | evClr _ => trivial
+  | halt => trivial
+
+private theorem evSet_bit_eq {b b' : Fin 24} (h : (1#24 <<< b.val).getLsbD b'.val = true) :
+    b' = b := by
+  by_cases hneB : b' = b
+  · exact hneB
+  · exfalso
+    have hlt' : b'.val < 24 := b'.isLt
+    simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat, hlt', decide_true,
+      Bool.true_and, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
+    have hneV : b'.val - b.val ≠ 0 := fun heq => hneB (Fin.ext (by omega))
+    exact hneV (Nat.testBit_one_eq_true_iff_self_eq_zero.mp h.2.2)
+
+private theorem schedProgress4_rep_snoc (n : Nat) (cid : CoreId) (p : Vec4 Nat) :
+    schedProgress4 (List.replicate n cid ++ [cid]) p = p.set cid (p.get cid + n + 1) := by
+  rw [schedProgress4_append, schedProgress4_replicate]
+  dsimp only [schedProgress4]
+  apply vec4_ext; intro c
+  by_cases hc : c = cid
+  · subst hc; rw [vec4_set_get_same, vec4_set_get_same, vec4_set_get_same]
+  · rw [vec4_set_get_ne _ hc, vec4_set_get_ne _ hc, vec4_set_get_ne _ hc]
+
 private theorem expandWave_block {chain : List ChainEntry} {tr : CoreId → List CoreStepSpec}
     {ioFlags : CoreId → List Bool}
     (hval : ChainValid chain)
@@ -191,7 +344,8 @@ private theorem expandWave_block {chain : List ChainEntry} {tr : CoreId → List
   | cons cid rest ih =>
     intro p pushed popped ev1
     dsimp only
-    intro hle hpreLe hw hpu hpo hev
+    intro hle hpreLe hw0 hpu hpo hev
+    have hw := hw0
     simp only [checkWaveAux] at hw
     let B := chain[idx].1
     let pre := chainPrefixVec chain idx
@@ -296,56 +450,8 @@ private theorem expandWave_block {chain : List ChainEntry} {tr : CoreId → List
         rcases hinvMid with ⟨idx', hidx', tok', _, _, _, hpreLe', hbi', hneEnd'⟩
         -- Since `q` is strictly inside block `idx` (`q.get cid < (B.ops cid).length`) and
         -- `ioProgOf tr p` has `pre(idx) ≤ ioProgOf tr p`, we MUST have `idx' = idx`!
-        have hidxEq : idx' = idx := by
-          by_cases hneIdx : idx' = idx
-          · exact hneIdx
-          · exfalso
-            rcases Nat.lt_or_gt_of_ne hneIdx with hltI | hgtI
-            · have hleI : (ioProgOf tr p).get 3 ≤ chainPrefixLen chain (idx' + 1) 3 := by
-                have h1 := hbi'.1 3
-                rw [vec4Sub_get, chainPrefixVec_get] at h1
-                have h2 := (vec4Le_iff _ _).mp hpreLe' 3
-                rw [chainPrefixVec_get] at h2
-                rw [chainPrefixLen_succ hidx' 3]
-                omega
-              have hgeIdx : chainPrefixLen chain (idx' + 1) 3 ≤ chainPrefixLen chain idx 3 := by
-                unfold chainPrefixLen
-                have htake : chain.take idx =
-                    chain.take (idx' + 1) ++ (chain.take idx).drop (idx' + 1) := by
-                  have h1 := (List.take_append_drop (idx' + 1) (chain.take idx)).symm
-                  rw [List.take_take] at h1
-                  rwa [Nat.min_eq_left (show idx' + 1 ≤ idx by omega)] at h1
-                rw [htake, List.map_append, List.sum_append]
-                omega
-              have hge3 := (vec4Le_iff _ _).mp hpreLe 3
-              rw [chainPrefixVec_get] at hge3
-              have hq3Eq : (vec4Sub (ioProgOf tr p) (chainPrefixVec chain idx')).get 3 =
-                  (chain[idx'].1.ops 3).length := by
-                rw [vec4Sub_get, chainPrefixVec_get]
-                have h2 := (vec4Le_iff _ _).mp hpreLe' 3
-                rw [chainPrefixVec_get] at h2
-                rw [chainPrefixLen_succ hidx' 3] at hleI hgeIdx
-                omega
-              rcases chainValid_at hval hidx' with ⟨hchk', _, htr'⟩
-              rcases htr' (by omega) with ⟨_, _, b', hbar', _⟩
-              exact hneEnd' (by omega) (blockInv_barrier_exit hchk' hbar' hbi' hq3Eq)
-            · have hgeC : chainPrefixLen chain (idx + 1) cid ≤ (ioProgOf tr p).get cid := by
-                have h1 := (vec4Le_iff _ _).mp hpreLe' cid
-                rw [chainPrefixVec_get] at h1
-                have hgeIdx : chainPrefixLen chain (idx +
-                  1) cid ≤ chainPrefixLen chain idx' cid := by
-                  unfold chainPrefixLen
-                  have htake : chain.take idx' =
-                      chain.take (idx + 1) ++ (chain.take idx').drop (idx + 1) := by
-                    have h1 := (List.take_append_drop (idx + 1) (chain.take idx')).symm
-                    rw [List.take_take] at h1
-                    rwa [Nat.min_eq_left (show idx + 1 ≤ idx' by omega)] at h1
-                  rw [htake, List.map_append, List.sum_append]
-                  omega
-                omega
-              rw [chainPrefixLen_succ hidx cid] at hgeC
-              rw [vec4Sub_get, chainPrefixVec_get] at hltOp
-              omega
+        have hidxEq : idx' = idx :=
+          expandWave_idx_eq hval hidx hidx' hpreLe hpreLe' hbi' hneEnd' hltOp
         subst idx'
         have hmidSame : pMid.get cid = p.get cid + nPure := vec4_set_get_same p cid _
         have heqOp : ((tr cid)[pMid.get cid]'(by rw [vec4_set_get_same]; exact hltAtIo)).2.2 =
@@ -356,83 +462,7 @@ private theorem expandWave_block {chain : List ChainEntry} {tr : CoreId → List
           rw [hge]
           exact hspecAt
         rw [heqOp, bioOpReady_congr op chain[idx].2 tok' sh]
-        cases hop : op with
-        | push fid tok isAny =>
-          rw [hop] at hw
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
-          have hlt9 : blockPushes B fid q < blockPops B fid q + 9 := by
-            rw [← hpu fid, ← hpo fid]; exact hw.1.2
-          have ⟨hpoLe, _, hent⟩ := hbi'.2.2.2.1 fid
-          have hlen9 : (sh.fifos.get fid).entries.length < 9 := by
-            rw [hent, List.length_map, List.length_drop, List.length_range]
-            exact Nat.sub_lt_left_of_lt_add hpoLe hlt9
-          cases isAny <;> simp [BlockOp.toBioIoOp, bioOpReady, BioFifo.writable, bioFifoDepth,
-            hlen9]
-        | pop fid tok =>
-          rw [hop] at hw
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
-          have hltPu : blockPops B fid q < blockPushes B fid q := by
-            rw [← hpu fid, ← hpo fid]; exact hw.1.2
-          have ⟨_, _, hent⟩ := hbi'.2.2.2.1 fid
-          have hpos : 0 < (sh.fifos.get fid).entries.length := by
-            rw [hent, List.length_map, List.length_drop, List.length_range]
-            change blockPops chain[idx].1 fid (vec4Sub (ioProgOf tr p) (chainPrefixVec chain idx)) <
-              blockPushes chain[idx].1 fid
-                (vec4Sub (ioProgOf tr p) (chainPrefixVec chain idx)) at hltPu
-            omega
-          cases h0 : (sh.fifos.get fid).entries with
-          | nil => rw [h0] at hpos; cases hpos
-          | cons _ _ => simp [BlockOp.toBioIoOp, bioOpReady, BioFifo.readable, h0]
-        | evWait b =>
-          rw [hop] at hw hget
-          simp only [Bool.and_eq_true] at hw
-          have hnc := hnd cid
-          unfold checkNeedCore at hnc
-          simp only [Bool.and_eq_true] at hnc
-          have hst := List.all_eq_true.mp hnc.2 (q.get cid) (List.mem_range.mpr hltOp)
-          rw [hget] at hst
-          simp only [Bool.and_eq_true] at hst
-          have hbit : sh.eventBits.getLsbD b.val = true := by
-            cases h1 : chain[idx].1.initEv1.getLsbD b.val
-            · simp only [h1, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq,
-                beq_iff_eq] at hst
-              rcases hst.2 with ⟨hcnt1, hfind⟩
-              cases hf : findEvSet chain[idx].1 b with
-              | none => rw [hf] at hfind; cases hfind
-              | some ps =>
-                rcases ps with ⟨sc, sk⟩
-                rw [hf] at hfind
-                simp only [Bool.and_eq_true] at hfind
-                have hskGet := findEvSet_sound hf
-                rcases hev b hw.1 with h1' | ⟨c, k, hkSet, hltK⟩
-                · rw [h1] at h1'; cases h1'
-                · rcases countEvSet_unique hcnt1 hskGet hkSet with ⟨rfl, rfl⟩
-                  refine (hbi'.2.2.2.2 b).2.1 sc sk hskGet hltK fun c' k' m' hk' hm' => ?_
-                  rcases allClrsOrdForWait_spec hfind.1.1.2 hk' hm' with hpre | hpost
-                  · exact .inr hpre
-                  · left
-                    exact Classical.byContradiction fun hlt' => by
-                      have hlt'' : k' < q.get c' := Nat.lt_of_not_ge hlt'
-                      have hmn := vec4Le_trans (need_mono (hnd c') (a := k') (b :=
-                        q.get c') (by omega) (hbi'.1 c')) (hbi'.2.1 c')
-                      have hcid : ((chain[idx].1.need c').getD k' ⟨0, 0, 0,
-                        0⟩).get cid ≤ q.get cid :=
-                        (vec4Le_iff _ _).mp hmn cid
-                      omega
-            · simp only [h1, ↓reduceIte, Bool.and_eq_true] at hst
-              refine (hbi'.2.2.2.2 b).1 h1 fun c' k' m' hk' hm' => ?_
-              have hpost := allClrsAfter_spec hst.2.1 hk' hm'
-              exact Classical.byContradiction fun hlt' => by
-                have hlt'' : k' < q.get c' := Nat.lt_of_not_ge hlt'
-                have hmn := vec4Le_trans (need_mono (hnd c') (a := k') (b :=
-                  q.get c') (by omega) (hbi'.1 c')) (hbi'.2.1 c')
-                have hcid : ((chain[idx].1.need c').getD k' ⟨0, 0, 0, 0⟩).get cid ≤ q.get cid :=
-                  (vec4Le_iff _ _).mp hmn cid
-                omega
-          exact (aggregatedEvents_getLsbD sh b).mpr hbit
-        | evSet _ => trivial
-        | evClr _ => trivial
-        | halt => trivial
+        exact expandWave_op_ready hnd hbi' hget hw0 hpu hpo hev
       have hpreLeNext : vec4Le pre (ioProgOf tr pNext) = true := by
         rw [hioNext]; exact vec4Le_set_succ pre (ioProgOf tr p) cid hpreLe
       have hqNext : vec4Sub (ioProgOf tr pNext) pre = q.set cid (q.get cid + 1) := by
@@ -491,17 +521,7 @@ private theorem expandWave_block {chain : List ChainEntry} {tr : CoreId → List
           simp only [BitVec.getLsbD_or, Bool.or_eq_true] at hb'
           rcases hb' with hpreB | hshB
           · exact hevMono b' hpreB
-          · have hbe : b' = b := by
-              by_cases hneB : b' = b
-              · exact hneB
-              · exfalso
-                have hlt' : b'.val < 24 := b'.isLt
-                simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat, hlt', decide_true,
-                  Bool.true_and, Bool.and_eq_true, Bool.not_eq_true',
-                    decide_eq_false_iff_not] at hshB
-                have hneV : b'.val - b.val ≠ 0 := fun h => hneB (Fin.ext (by omega))
-                exact hneV (Nat.testBit_one_eq_true_iff_self_eq_zero.mp hshB.2.2)
-            subst hbe
+          · rcases evSet_bit_eq hshB with rfl
             exact .inr ⟨cid, q.get cid, hget, by rw [vec4_set_get_same]; omega⟩
         | evClr m =>
           rw [hop] at hw hget
@@ -526,13 +546,8 @@ private theorem expandWave_block {chain : List ChainEntry} {tr : CoreId → List
             (fun f => by rw [hqNext, blockPushes_set_succ B f q cid hget, ← hpu f]; rfl)
             (fun f => by rw [hqNext, blockPops_set_succ B f q cid hget, ← hpo f]; rfl)
             (hqNext.symm ▸ hevMono)
-      have hprogPre : schedProgress4 (List.replicate nPure cid ++ [cid]) p = pNext := by
-        rw [schedProgress4_append, schedProgress4_replicate]
-        dsimp only [schedProgress4]
-        apply vec4_ext; intro c
-        by_cases hc : c = cid
-        · subst hc; rw [vec4_set_get_same, vec4_set_get_same, vec4_set_get_same]
-        · rw [vec4_set_get_ne _ hc, vec4_set_get_ne _ hc, vec4_set_get_ne _ hc]
+      have hprogPre : schedProgress4 (List.replicate nPure cid ++ [cid]) p = pNext :=
+        schedProgress4_rep_snoc nPure cid p
       have hunbPre : SchedUnblocked4 tr (ChainFullInv chain tr) (List.replicate nPure cid ++
         [cid]) p := by
         refine schedUnblocked4_append (schedUnblocked4_pure_replicate hnPureLe hpureSteps) ?_
@@ -559,15 +574,7 @@ private theorem expandWave_append (ioFlags : CoreId →
   induction w₁ generalizing p with
   | nil => rfl
   | cons cid rest ih =>
-    have hprog : schedProgress4
-      (List.replicate (countFalsePrefix ((ioFlags cid).drop (p.get cid))) cid ++ [cid]) p =
-        p.set cid (p.get cid + countFalsePrefix ((ioFlags cid).drop (p.get cid)) + 1) := by
-      rw [schedProgress4_append, schedProgress4_replicate]
-      dsimp only [schedProgress4]
-      apply vec4_ext; intro c
-      by_cases hc : c = cid
-      · subst hc; rw [vec4_set_get_same, vec4_set_get_same, vec4_set_get_same]
-      · rw [vec4_set_get_ne _ hc, vec4_set_get_ne _ hc, vec4_set_get_ne _ hc]
+    have hprog := schedProgress4_rep_snoc (countFalsePrefix ((ioFlags cid).drop (p.get cid))) cid p
     rw [List.cons_append, expandWave, expandWave]
     dsimp only
     rw [ih, schedProgress4_append, hprog]

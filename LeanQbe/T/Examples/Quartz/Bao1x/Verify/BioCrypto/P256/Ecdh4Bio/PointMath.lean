@@ -8,24 +8,11 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.Ecdh4Bio.Wei
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.Ecdh4Bio.FpField
 
 /-!
-# 2Y-Scaled Jacobian w=4 Booth ECDH & SafeGCD Algebraic Correctness (`Ecdh4Bio.Math`)
+# 2Y-Scaled Jacobian w=4 Booth ECDH & SafeGCD Algebraic Correctness (`Ecdh4Bio.PointMath`)
 
-Zero-Kraken-TCB algebraic proof (`<= std3`, zero `sorry`) connecting the exact 4-core NIST P-256
-ECDH algorithm of `p256_ecdh_4core_c{0,1,2,3}` to `FiatCrypto.P256Ecc.p256ScalarMul`:
-1. Exact Jacobian homomorphism `p256ScalarMul_eq_affMulNat` (`jacScalarMulLoop` ↔ `affMulNat`).
-2. 2Y-scaled Jacobian coordinates `J2yPt = (X, Y', Z)` representing affine `(X/Z², Y'/(2Z³))`:
-   - `dblu2y` (2Y-CoZ doubling: `1P ↦ (1P', 2P)` with shared `Z₂ = 2y`),
-   - `zaddu2y` (2Y-CoZ addition: `(iP, 1P) ↦ ((i+1)P, 1P')` with `Z_{i+1} = Z_i * 2(X_i - X_1)`),
-   - `dbl2y` (`do_dbl_n`: `R ↦ 2R` with `Z_new = Y' * Z`),
-   - `madd2y` (`do_madd_2y`: mixed affine `(X1, Y1', Z1) + (qx, 2qy)` with `zeroP`/`zeroQ` masks
-     and window-0 `R == Q` doubling completion).
-3. Signed `w = 4` Booth recoding (`boothWin5`, `boothSign`, `boothMag`, `boothDigit`), exact
-   telescoping reconstruction `boothPrefix k 0 = k`, and unconditional exception-freedom for all
-   `1 ≤ k < n256` and prime-order curve points `P`.
-4. 600-step SafeGCD scaling identities for `constE0Mont` (`2⁻⁸⁸ mod p256`, yielding Montgomery
-   `Z⁻¹·R`) and `constE0Fin` (`2⁻²¹⁶ mod p256`, yielding `d_fin ≡ R^(1/2)·Z⁻¹`, `d2 = d_fin²/R ≡
-   Z⁻²`,
-   and canonical `shared_x = montMul X_fin d2 = x(kP)`).
+Zero-Kraken-TCB algebraic proof (`<= std3`, zero `sorry`) connecting
+`FiatCrypto.P256Ecc.p256ScalarMul` to `affMulNat` and proving all four 2Y-scaled Jacobian point
+operations (`dblu2y`, `zaddu2y`, `dbl2y`, `madd2y`, `madd2y_eq_detect`).
 -/
 
 set_option autoImplicit false
@@ -38,6 +25,92 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Concurrency
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.Subr
+
+private theorem ofNat_ne_zero_of_mod {n : Nat} (h : n % p256 ≠ 0) : Fp.ofNat n ≠ 0 :=
+  fun h0 => h (by have hm := Fp.ofNat_eq_iff.mp h0; rwa [Nat.zero_mod] at hm)
+
+private theorem ofNat_ne_zero_of_lt {a : Nat} (hlt : a < p256) (h : a ≠ 0) : Fp.ofNat a ≠ 0 :=
+  ofNat_ne_zero_of_mod (by rwa [Nat.mod_eq_of_lt hlt])
+
+private theorem mod_zero_of_ofNat {n : Nat} (h : Fp.ofNat n = 0) : n % p256 = 0 := by
+  have hm := Fp.ofNat_eq_iff.mp h
+  rwa [Nat.zero_mod] at hm
+
+private theorem ofNat_sub_ne_zero {a b : Nat} (ha : a < p256) (hb : b < p256) (hne : a ≠ b) :
+    Fp.ofNat b - Fp.ofNat a ≠ 0 := fun h0 => hne (by
+  have hm := Fp.ofNat_eq_iff.mp (show Fp.ofNat a = Fp.ofNat b by grobner)
+  rwa [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at hm)
+
+private theorem eq_of_ofNat_eq {a b : Nat} (ha : a < p256) (hb : b < p256)
+    (h : Fp.ofNat a = Fp.ofNat b) : a = b := by
+  have hm := Fp.ofNat_eq_iff.mp h
+  rwa [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at hm
+
+private theorem affAdd_dbl_fp {x1 y1 : Nat} (hy1 : y1 < p256) (hy0 : y1 ≠ 0) :
+    ∃ x3 y3 lam : Nat,
+      affAdd (.pt x1 y1) (.pt x1 y1) = .pt x3 y3 ∧
+      2 * Fp.ofNat y1 * Fp.ofNat lam = 3 * (Fp.ofNat x1) ^ 2 - 3 ∧
+      Fp.ofNat x3 = (Fp.ofNat lam) ^ 2 - 2 * Fp.ofNat x1 ∧
+      Fp.ofNat y3 = Fp.ofNat lam * (Fp.ofNat x1 - Fp.ofNat x3) - Fp.ofNat y1 := by
+  have h2y1 := fp_two_mul_ne_zero (ofNat_ne_zero_of_lt hy1 hy0)
+  let lam := fpMul (fpSub (fpMul 3 (fpSqr x1)) 3) (fpInv (fpAdd y1 y1))
+  let x3 := fpSub (fpSqr lam) (fpAdd x1 x1)
+  let y3 := fpSub (fpMul lam (fpSub x1 x3)) y1
+  refine ⟨x3, y3, lam,
+    by simp only [affAdd, hy0, ↓reduceIte, ne_eq, not_false_eq_true, and_self, lam, x3, y3],
+    ?_, ?_, ?_⟩
+  · have hinv : Fp.ofNat (fpAdd y1 y1) * (Fp.ofNat (fpAdd y1 y1))⁻¹ = 1 :=
+      Fp.mul_inv_cancel_aux (by rw [Fp.ofNat_fpAdd]; intro h; exact h2y1 (by grobner))
+    have h1 : Fp.ofNat lam = (3 * (Fp.ofNat x1) ^ 2 - 3) * (Fp.ofNat (fpAdd y1 y1))⁻¹ := by
+      dsimp only [lam]
+      simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpSqr, Fp.ofNat_fpInv]
+      change ((3 : Fp) * (Fp.ofNat x1 * Fp.ofNat x1) - (3 : Fp)) * _ = _
+      have : (3 : Fp) * (Fp.ofNat x1 * Fp.ofNat x1) - (3 : Fp) = 3 * (Fp.ofNat x1) ^ 2 - 3 := by
+        grobner
+      rw [this]
+    have h2 : 2 * Fp.ofNat y1 = Fp.ofNat (fpAdd y1 y1) := by rw [Fp.ofNat_fpAdd]; grobner
+    rw [h1, h2]
+    grobner
+  · dsimp only [x3]
+    simp only [Fp.ofNat_fpSub, Fp.ofNat_fpSqr, Fp.ofNat_fpAdd]
+    grobner
+  · dsimp only [y3]
+    simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul]
+
+private theorem affAdd_ne_fp {x1 y1 x2 y2 : Nat} (hx1 : x1 < p256) (hx2 : x2 < p256)
+    (hne : x1 ≠ x2) :
+    ∃ x3 y3 lam : Nat,
+      affAdd (.pt x1 y1) (.pt x2 y2) = .pt x3 y3 ∧
+      (Fp.ofNat x2 - Fp.ofNat x1) * Fp.ofNat lam = Fp.ofNat y2 - Fp.ofNat y1 ∧
+      Fp.ofNat x3 = (Fp.ofNat lam) ^ 2 - Fp.ofNat x1 - Fp.ofNat x2 ∧
+      Fp.ofNat y3 = Fp.ofNat lam * (Fp.ofNat x1 - Fp.ofNat x3) - Fp.ofNat y1 := by
+  have hdx := ofNat_sub_ne_zero hx1 hx2 hne
+  let lam := fpMul (fpSub y2 y1) (fpInv (fpSub x2 x1))
+  let x3 := fpSub (fpSub (fpSqr lam) x1) x2
+  let y3 := fpSub (fpMul lam (fpSub x1 x3)) y1
+  refine ⟨x3, y3, lam, by simp only [affAdd, hne, ↓reduceIte, lam, x3, y3], ?_, ?_, ?_⟩
+  · have hinv : Fp.ofNat (fpSub x2 x1) * (Fp.ofNat (fpSub x2 x1))⁻¹ = 1 :=
+      Fp.mul_inv_cancel_aux (by rw [Fp.ofNat_fpSub]; exact hdx)
+    have h1 : Fp.ofNat lam = (Fp.ofNat y2 - Fp.ofNat y1) * (Fp.ofNat (fpSub x2 x1))⁻¹ := by
+      dsimp only [lam]
+      simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpInv]
+    have h2 : Fp.ofNat x2 - Fp.ofNat x1 = Fp.ofNat (fpSub x2 x1) := (Fp.ofNat_fpSub x2 x1).symm
+    rw [h1, h2]
+    grobner
+  · dsimp only [x3]
+    simp only [Fp.ofNat_fpSub, Fp.ofNat_fpSqr]
+    grobner
+  · dsimp only [y3]
+    simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul]
+
+private theorem jacRep_fp {J : JacPt} {x y : Nat} (hJ : jacRepresentsAff J x y) :
+    Fp.ofNat J.Z ≠ 0 ∧
+    Fp.ofNat J.X = Fp.ofNat x * (Fp.ofNat J.Z) ^ 2 ∧
+    Fp.ofNat J.Y = Fp.ofNat y * (Fp.ofNat J.Z) ^ 3 := by
+  rcases hJ with ⟨hZ, hX, hY⟩
+  refine ⟨ofNat_ne_zero_of_mod hZ, ?_, ?_⟩
+  · have h := fp_ofNat_eq_fpMul hX; rw [Fp.ofNat_fpSqr] at h; grobner
+  · have h := fp_ofNat_eq_fpMul hY; rw [Fp.ofNat_fpMul, Fp.ofNat_fpSqr] at h; grobner
 
 @[expose] public section
 
@@ -53,55 +126,26 @@ theorem jacRep_inf : jacRep JacPt.inf .inf := rfl
 
 theorem jacRep_ofAff {x y : Nat} (hx : x < p256) (hy : y < p256) :
     jacRep ⟨x, y, 1⟩ (.pt x y) := by
+  have h1 : 1 % p256 = 1 := by decide
   refine ⟨show 1 % p256 ≠ 0 by decide, ?_, ?_⟩
-  · simp [fpMul, fpSqr, Nat.mod_eq_of_lt hx]
-  · simp [fpMul, fpSqr, Nat.mod_eq_of_lt hy]
+  · simp only [fpMul, fpSqr, Nat.mul_one, h1, Nat.mod_eq_of_lt hx]
+  · simp only [fpMul, fpSqr, Nat.mul_one, h1, Nat.mod_eq_of_lt hy]
 
 theorem jacRep_double {J : JacPt} {P : AffPt} (hP : P.onCurve) (hJ : jacRep J P) :
     jacRep (jacDouble J) (affAdd P P) := by
   cases P with
-  | inf => simp [affAdd, jacRep, jacDouble_inf hJ]
+  | inf => simp only [affAdd, jacRep, jacDouble_inf hJ, Nat.zero_mod]
   | pt x1 y1 =>
-    rcases hJ with ⟨hZ, hX, hY⟩
-    have hZfp : Fp.ofNat J.Z ≠ 0 := fun h => hZ (by
-      have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.zero_mod] at hm)
-    have hXfp : Fp.ofNat J.X = Fp.ofNat x1 * (Fp.ofNat J.Z) ^ 2 := by
-      have h := fp_ofNat_eq_fpMul hX; rw [Fp.ofNat_fpSqr] at h; grobner
-    have hYfp : Fp.ofNat J.Y = Fp.ofNat y1 * (Fp.ofNat J.Z) ^ 3 := by
-      have h := fp_ofNat_eq_fpMul hY; rw [Fp.ofNat_fpMul, Fp.ofNat_fpSqr] at h; grobner
+    obtain ⟨hZfp, hXfp, hYfp⟩ := jacRep_fp hJ
     by_cases hy0 : y1 = 0
     · subst hy0
-      have hJY0 : J.Y % p256 = 0 := by
-        have h : Fp.ofNat J.Y = Fp.ofNat 0 := by
-          rw [hYfp]; change (0 : Fp) * _ = (0 : Fp); grobner
-        have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.zero_mod] at hm
-      simp [affAdd, jacRep, jacDouble_two_torsion hJY0]
-    · have hy1fp : Fp.ofNat y1 ≠ 0 := fun h => hy0 (by
-        have hm := Fp.ofNat_eq_iff.mp h
-        rwa [Nat.mod_eq_of_lt hP.2.1, Nat.zero_mod] at hm)
-      have h2y1 := fp_two_mul_ne_zero hy1fp
-      let lam := fpMul (fpSub (fpMul 3 (fpSqr x1)) 3) (fpInv (fpAdd y1 y1))
-      let x3 := fpSub (fpSqr lam) (fpAdd x1 x1)
-      let y3 := fpSub (fpMul lam (fpSub x1 x3)) y1
-      have hAdd : affAdd (.pt x1 y1) (.pt x1 y1) = .pt x3 y3 := by simp [affAdd, hy0, lam, x3, y3]
+      have hJY0 : J.Y % p256 = 0 :=
+        mod_zero_of_ofNat (by rw [hYfp]; change (0 : Fp) * _ = (0 : Fp); grobner)
+      simp only [affAdd, jacRep, ne_eq, not_true_eq_false, and_false, ↓reduceIte,
+        jacDouble_two_torsion hJY0, Nat.zero_mod]
+    · have h2y1 := fp_two_mul_ne_zero (ofNat_ne_zero_of_lt hP.2.1 hy0)
+      obtain ⟨x3, y3, lam, hAdd, hlam_eq, hx3_fp, hy3_fp⟩ := affAdd_dbl_fp hP.2.1 hy0
       rw [hAdd]
-      have hlam_eq : 2 * Fp.ofNat y1 * Fp.ofNat lam = 3 * (Fp.ofNat x1) ^ 2 - 3 := by
-        have hinv : Fp.ofNat (fpAdd y1 y1) * (Fp.ofNat (fpAdd y1 y1))⁻¹ = 1 :=
-          Fp.mul_inv_cancel_aux (by rw [Fp.ofNat_fpAdd]; intro h; exact h2y1 (by grobner))
-        have h1 : Fp.ofNat lam = (3 * (Fp.ofNat x1) ^ 2 - 3) * (Fp.ofNat (fpAdd y1 y1))⁻¹ := by
-          dsimp only [lam]
-          simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpSqr, Fp.ofNat_fpInv]
-          change ((3 : Fp) * (Fp.ofNat x1 * Fp.ofNat x1) - (3 : Fp)) * _ = _
-          have : (3 : Fp) * (Fp.ofNat x1 * Fp.ofNat x1) - (3 : Fp) =
-              3 * (Fp.ofNat x1) ^ 2 - 3 := by grobner
-          rw [this]
-        have h2 : 2 * Fp.ofNat y1 = Fp.ofNat (fpAdd y1 y1) := by
-          rw [Fp.ofNat_fpAdd]; grobner
-        rw [h1, h2]; grobner
-      have hx3_fp : Fp.ofNat x3 = (Fp.ofNat lam) ^ 2 - 2 * Fp.ofNat x1 := by
-        dsimp only [x3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpSqr, Fp.ofNat_fpAdd]; grobner
-      have hy3_fp : Fp.ofNat y3 = Fp.ofNat lam * (Fp.ofNat x1 - Fp.ofNat x3) - Fp.ofNat y1 := by
-        dsimp only [y3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul]
       have hDblFp :
           Fp.ofNat (jacDouble J).Z = 2 * Fp.ofNat y1 * (Fp.ofNat J.Z) ^ 4 ∧
           Fp.ofNat (jacDouble J).X =
@@ -115,22 +159,16 @@ theorem jacRep_double {J : JacPt} {P : AffPt} (hP : P.onCurve) (hJ : jacRep J P)
         dsimp only [jacDouble]
         simp only [Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpSqr, hXfp, hYfp]
         refine ⟨by grobner, by grobner, by grobner⟩
-      have hZ3fp := hDblFp.1
-      have hX3fp : Fp.ofNat (jacDouble J).X =
-          Fp.ofNat x3 * (Fp.ofNat (jacDouble J).Z) ^ 2 := by
-        rw [hDblFp.2.1, hDblFp.1]; grobner
-      have hY3fp : Fp.ofNat (jacDouble J).Y =
-          Fp.ofNat y3 * (Fp.ofNat (jacDouble J).Z) ^ 3 := by
-        rw [hDblFp.2.2, hDblFp.1]; grobner
       refine ⟨?_, ?_, ?_⟩
       · intro hz0
         have h0 : Fp.ofNat (jacDouble J).Z = 0 := Fp.ofNat_eq_iff.mpr hz0
-        rw [hZ3fp] at h0
+        rw [hDblFp.1] at h0
         rcases fp_mul_eq_zero_iff.mp h0 with h1 | h4
         · exact h2y1 h1
         · exact fp_pow_ne_zero hZfp 4 h4
-      · exact mod_eq_fpMul_of_fp (by rw [Fp.ofNat_fpSqr]; grobner)
-      · exact mod_eq_fpMul_of_fp (by rw [Fp.ofNat_fpMul, Fp.ofNat_fpSqr]; grobner)
+      · exact mod_eq_fpMul_of_fp (by rw [Fp.ofNat_fpSqr, hDblFp.2.1, hDblFp.1]; grobner)
+      · exact mod_eq_fpMul_of_fp (by
+          rw [Fp.ofNat_fpMul, Fp.ofNat_fpSqr, hDblFp.2.2, hDblFp.1]; grobner)
 
 theorem jacRep_add {J1 J2 : JacPt} {P Q : AffPt}
     (hP : P.onCurve) (hQ : Q.onCurve) (hJ1 : jacRep J1 P) (hJ2 : jacRep J2 Q) :
@@ -138,7 +176,8 @@ theorem jacRep_add {J1 J2 : JacPt} {P Q : AffPt}
   cases P with
   | inf =>
     have hZ1 : J1.Z % p256 = 0 := hJ1
-    unfold jacAdd; simp only [hZ1, ↓reduceIte, affAdd]
+    unfold jacAdd
+    simp only [hZ1, ↓reduceIte, affAdd]
     cases Q with
     | inf => simpa [jacRep] using hJ2
     | pt x2 y2 =>
@@ -151,34 +190,27 @@ theorem jacRep_add {J1 J2 : JacPt} {P Q : AffPt}
     | inf =>
       have hZ1 : J1.Z % p256 ≠ 0 := hJ1.1
       have hZ2 : J2.Z % p256 = 0 := hJ2
-      unfold jacAdd; simp only [hZ1, hZ2, ↓reduceIte, affAdd]
+      unfold jacAdd
+      simp only [hZ1, hZ2, ↓reduceIte, affAdd]
       rcases hJ1 with ⟨hz, hx, hy⟩
       refine ⟨by simpa using hz, ?_, ?_⟩
       · simpa [fpMul, fpSqr, Nat.mod_mod] using hx
       · simpa [fpMul, fpSqr, Nat.mod_mod] using hy
     | pt x2 y2 =>
-      rcases hJ1 with ⟨hZ1, hX1, hY1⟩
-      rcases hJ2 with ⟨hZ2, hX2, hY2⟩
-      have hZ1fp : Fp.ofNat J1.Z ≠ 0 := fun h => hZ1 (by
-        have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.zero_mod] at hm)
-      have hZ2fp : Fp.ofNat J2.Z ≠ 0 := fun h => hZ2 (by
-        have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.zero_mod] at hm)
-      have hX1fp : Fp.ofNat J1.X = Fp.ofNat x1 * (Fp.ofNat J1.Z) ^ 2 := by
-        have h := fp_ofNat_eq_fpMul hX1; rw [Fp.ofNat_fpSqr] at h; grobner
-      have hY1fp : Fp.ofNat J1.Y = Fp.ofNat y1 * (Fp.ofNat J1.Z) ^ 3 := by
-        have h := fp_ofNat_eq_fpMul hY1; rw [Fp.ofNat_fpMul, Fp.ofNat_fpSqr] at h; grobner
-      have hX2fp : Fp.ofNat J2.X = Fp.ofNat x2 * (Fp.ofNat J2.Z) ^ 2 := by
-        have h := fp_ofNat_eq_fpMul hX2; rw [Fp.ofNat_fpSqr] at h; grobner
-      have hY2fp : Fp.ofNat J2.Y = Fp.ofNat y2 * (Fp.ofNat J2.Z) ^ 3 := by
-        have h := fp_ofNat_eq_fpMul hY2; rw [Fp.ofNat_fpMul, Fp.ofNat_fpSqr] at h; grobner
+      obtain ⟨hZ1fp, hX1fp, hY1fp⟩ := jacRep_fp hJ1
+      obtain ⟨hZ2fp, hX2fp, hY2fp⟩ := jacRep_fp hJ2
       unfold jacAdd
-      simp only [hZ1, hZ2, ↓reduceIte]
+      simp only [hJ1.1, hJ2.1, ↓reduceIte]
       have hHfp : Fp.ofNat (jacAddCore J1 J2).2.1 =
           (Fp.ofNat x2 - Fp.ofNat x1) * (Fp.ofNat J1.Z) ^ 2 * (Fp.ofNat J2.Z) ^ 2 := by
-        dsimp only [jacAddCore]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul, Fp.ofNat_fpSqr]; grobner
+        dsimp only [jacAddCore]
+        simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul, Fp.ofNat_fpSqr]
+        grobner
       have hRfp : Fp.ofNat (jacAddCore J1 J2).2.2 =
           (Fp.ofNat y2 - Fp.ofNat y1) * (Fp.ofNat J1.Z) ^ 3 * (Fp.ofNat J2.Z) ^ 3 := by
-        dsimp only [jacAddCore]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul, Fp.ofNat_fpSqr]; grobner
+        dsimp only [jacAddCore]
+        simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul, Fp.ofNat_fpSqr]
+        grobner
       have hH0_iff : (jacAddCore J1 J2).2.1 = 0 ↔ x1 = x2 := by
         have hHlt : (jacAddCore J1 J2).2.1 < p256 := Nat.mod_lt _ p256_pos
         constructor
@@ -191,13 +223,10 @@ theorem jacRep_add {J1 J2 : JacPt} {P Q : AffPt}
               · exact h3
               · exact absurd h4 (fp_pow_ne_zero hZ1fp 2)
             · exact absurd h2 (fp_pow_ne_zero hZ2fp 2)
-          have hm := Fp.ofNat_eq_iff.mp (show Fp.ofNat x1 = Fp.ofNat x2 by grobner)
-          rwa [Nat.mod_eq_of_lt hP.1, Nat.mod_eq_of_lt hQ.1] at hm
+          exact eq_of_ofNat_eq hP.1 hQ.1 (by grobner)
         · intro hx; subst hx
-          have hf : Fp.ofNat (jacAddCore J1 J2).2.1 = Fp.ofNat 0 := by
-            rw [hHfp]; change _ = (0 : Fp); grobner
-          have hm := Fp.ofNat_eq_iff.mp hf
-          rwa [Nat.mod_eq_of_lt hHlt, Nat.zero_mod] at hm
+          have hm := mod_zero_of_ofNat (by rw [hHfp]; grobner)
+          rwa [Nat.mod_eq_of_lt hHlt] at hm
       have hR0_iff : (jacAddCore J1 J2).2.2 = 0 ↔ y1 = y2 := by
         have hRlt : (jacAddCore J1 J2).2.2 < p256 := Nat.mod_lt _ p256_pos
         constructor
@@ -210,49 +239,29 @@ theorem jacRep_add {J1 J2 : JacPt} {P Q : AffPt}
               · exact h3
               · exact absurd h4 (fp_pow_ne_zero hZ1fp 3)
             · exact absurd h2 (fp_pow_ne_zero hZ2fp 3)
-          have hm := Fp.ofNat_eq_iff.mp (show Fp.ofNat y1 = Fp.ofNat y2 by grobner)
-          rwa [Nat.mod_eq_of_lt hP.2.1, Nat.mod_eq_of_lt hQ.2.1] at hm
+          exact eq_of_ofNat_eq hP.2.1 hQ.2.1 (by grobner)
         · intro hy; subst hy
-          have hf : Fp.ofNat (jacAddCore J1 J2).2.2 = Fp.ofNat 0 := by
-            rw [hRfp]; change _ = (0 : Fp); grobner
-          have hm := Fp.ofNat_eq_iff.mp hf
-          rwa [Nat.mod_eq_of_lt hRlt, Nat.zero_mod] at hm
+          have hm := mod_zero_of_ofNat (by rw [hRfp]; grobner)
+          rwa [Nat.mod_eq_of_lt hRlt] at hm
       by_cases hx : x1 = x2
       · have hH0 : (jacAddCore J1 J2).2.1 = 0 := hH0_iff.mpr hx
         by_cases hy : y1 = y2
-        · have hR0 : (jacAddCore J1 J2).2.2 = 0 := hR0_iff.mpr hy
-          simp only [hH0, hR0, and_self, ↓reduceIte]
+        · simp only [hH0, hR0_iff.mpr hy, and_self, ↓reduceIte]
           subst hx hy
-          exact jacRep_double hP ⟨hZ1, hX1, hY1⟩
+          exact jacRep_double hP hJ1
         · have hRne : (jacAddCore J1 J2).2.2 ≠ 0 := fun h => hy (hR0_iff.mp h)
           simp only [hRne, and_false, ↓reduceIte, affAdd, hx, hy, false_and, jacRep]
           have hZ3fp : Fp.ofNat (jacAddCore J1 J2).1.Z =
               Fp.ofNat (jacAddCore J1 J2).2.1 * Fp.ofNat J1.Z * Fp.ofNat J2.Z := by
-            dsimp only [jacAddCore]; simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpSqr]
+            dsimp only [jacAddCore]
+            simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpSqr]
             grobner
-          have hf : Fp.ofNat (jacAddCore J1 J2).1.Z = Fp.ofNat 0 := by
-            rw [hZ3fp, hH0]; change (0 : Fp) * _ * _ = 0; grobner
-          have hm := Fp.ofNat_eq_iff.mp hf; rwa [Nat.zero_mod] at hm
+          exact mod_zero_of_ofNat (by rw [hZ3fp, hH0]; change (0 : Fp) * _ * _ = 0; grobner)
       · have hHne : (jacAddCore J1 J2).2.1 ≠ 0 := fun h => hx (hH0_iff.mp h)
-        simp only [hHne, false_and, ↓reduceIte, affAdd, hx]
-        have hdx : Fp.ofNat x2 - Fp.ofNat x1 ≠ 0 := fun h0 => hx (by
-          have hm := Fp.ofNat_eq_iff.mp (show Fp.ofNat x1 = Fp.ofNat x2 by grobner)
-          rwa [Nat.mod_eq_of_lt hP.1, Nat.mod_eq_of_lt hQ.1] at hm)
-        let lam := fpMul (fpSub y2 y1) (fpInv (fpSub x2 x1))
-        let x3 := fpSub (fpSub (fpSqr lam) x1) x2
-        let y3 := fpSub (fpMul lam (fpSub x1 x3)) y1
-        have hlam_eq : (Fp.ofNat x2 - Fp.ofNat x1) * Fp.ofNat lam = Fp.ofNat y2 - Fp.ofNat y1 := by
-          have hinv : Fp.ofNat (fpSub x2 x1) * (Fp.ofNat (fpSub x2 x1))⁻¹ = 1 :=
-            Fp.mul_inv_cancel_aux (by rw [Fp.ofNat_fpSub]; exact hdx)
-          have h1 : Fp.ofNat lam = (Fp.ofNat y2 - Fp.ofNat y1) * (Fp.ofNat (fpSub x2 x1))⁻¹ := by
-            dsimp only [lam]; simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpInv]
-          have h2 : Fp.ofNat x2 - Fp.ofNat x1 = Fp.ofNat (fpSub x2 x1) :=
-            (Fp.ofNat_fpSub x2 x1).symm
-          rw [h1, h2]; grobner
-        have hx3_fp : Fp.ofNat x3 = (Fp.ofNat lam) ^ 2 - Fp.ofNat x1 - Fp.ofNat x2 := by
-          dsimp only [x3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpSqr]; grobner
-        have hy3_fp : Fp.ofNat y3 = Fp.ofNat lam * (Fp.ofNat x1 - Fp.ofNat x3) - Fp.ofNat y1 := by
-          dsimp only [y3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul]
+        simp only [hHne, false_and, ↓reduceIte]
+        have hdx := ofNat_sub_ne_zero hP.1 hQ.1 hx
+        obtain ⟨x3, y3, lam, hAdd, hlam_eq, hx3_fp, hy3_fp⟩ := affAdd_ne_fp hP.1 hQ.1 hx
+        rw [hAdd]
         have hAddFp :
             Fp.ofNat (jacAddCore J1 J2).1.Z =
               (Fp.ofNat x2 - Fp.ofNat x1) * (Fp.ofNat J1.Z) ^ 3 * (Fp.ofNat J2.Z) ^ 3 ∧
@@ -271,24 +280,18 @@ theorem jacRep_add {J1 J2 : JacPt} {P Q : AffPt}
           simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpSqr,
             hX1fp, hY1fp, hX2fp, hY2fp]
           refine ⟨by grobner, by grobner, by grobner⟩
-        have hZ3fp := hAddFp.1
-        have hX3fp : Fp.ofNat (jacAddCore J1 J2).1.X =
-            Fp.ofNat x3 * (Fp.ofNat (jacAddCore J1 J2).1.Z) ^ 2 := by
-          rw [hAddFp.2.1, hAddFp.1]; grobner
-        have hY3fp : Fp.ofNat (jacAddCore J1 J2).1.Y =
-            Fp.ofNat y3 * (Fp.ofNat (jacAddCore J1 J2).1.Z) ^ 3 := by
-          rw [hAddFp.2.2, hAddFp.1]; grobner
         refine ⟨?_, ?_, ?_⟩
         · intro hz0
           have hf : Fp.ofNat (jacAddCore J1 J2).1.Z = 0 := Fp.ofNat_eq_iff.mpr hz0
-          rw [hZ3fp] at hf
+          rw [hAddFp.1] at hf
           rcases fp_mul_eq_zero_iff.mp hf with h1 | h2
           · rcases fp_mul_eq_zero_iff.mp h1 with h3 | h4
             · exact hdx h3
             · exact fp_pow_ne_zero hZ1fp 3 h4
           · exact fp_pow_ne_zero hZ2fp 3 h2
-        · exact mod_eq_fpMul_of_fp (by rw [Fp.ofNat_fpSqr]; grobner)
-        · exact mod_eq_fpMul_of_fp (by rw [Fp.ofNat_fpMul, Fp.ofNat_fpSqr]; grobner)
+        · exact mod_eq_fpMul_of_fp (by rw [Fp.ofNat_fpSqr, hAddFp.2.1, hAddFp.1]; grobner)
+        · exact mod_eq_fpMul_of_fp (by
+            rw [Fp.ofNat_fpMul, Fp.ofNat_fpSqr, hAddFp.2.2, hAddFp.1]; grobner)
 
 theorem jacRep_scalarMulLoop {k : Nat} {J0 : JacPt} {P : AffPt}
     (hP : P.onCurve) (hJ0 : jacRep J0 P) :
@@ -310,7 +313,8 @@ theorem jacRep_scalarMulLoop {k : Nat} {J0 : JacPt} {P : AffPt}
         (affMulNat (2 * m + (k / 2 ^ r) % 2) P) := by
       unfold jacScalarStep
       rcases (by omega : (k / 2 ^ r) % 2 = 0 ∨ (k / 2 ^ r) % 2 = 1) with hb | hb
-      · simp only [hb, ↓reduceIte, Nat.add_zero]; exact hDbl
+      · simp only [hb, ↓reduceIte, Nat.add_zero]
+        exact hDbl
       · simp only [hb, show (1 : Nat) ≠ 0 by decide, ↓reduceIte]
         rw [affMulNat]
         exact jacRep_add (affMulNat_onCurve hP (2 * m)) hP hDbl hJ0
@@ -364,6 +368,28 @@ def J2yRep (Q : J2yPt) (P : AffPt) : Prop :=
       Q.X % p256 = fpMul x (fpSqr Q.Z) ∧
       Q.Y2 % p256 = fpMul (fpAdd y y) (fpMul (fpSqr Q.Z) Q.Z)
 
+end
+
+private theorem j2yRep_fp {Q : J2yPt} {x y : Nat} (hQ : J2yRep Q (.pt x y)) :
+    Fp.ofNat Q.Z ≠ 0 ∧
+    Fp.ofNat Q.X = Fp.ofNat x * (Fp.ofNat Q.Z) ^ 2 ∧
+    Fp.ofNat Q.Y2 = 2 * Fp.ofNat y * (Fp.ofNat Q.Z) ^ 3 := by
+  rcases hQ with ⟨hZ, hX, hY⟩
+  refine ⟨ofNat_ne_zero_of_mod hZ, ?_, ?_⟩
+  · have h := fp_ofNat_eq_fpMul hX; rw [Fp.ofNat_fpSqr] at h; grobner
+  · have h := fp_ofNat_eq_fpMul hY
+    rw [Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr] at h; grobner
+
+private theorem ofNat_qy2_fp {qy2 y2 : Nat} (h : qy2 % p256 = fpAdd y2 y2) :
+    Fp.ofNat qy2 = 2 * Fp.ofNat y2 := by
+  have hlt : fpAdd y2 y2 < p256 := Nat.mod_lt _ p256_pos
+  have h1 : Fp.ofNat qy2 = Fp.ofNat (fpAdd y2 y2) :=
+    Fp.ofNat_eq_iff.mpr (by rw [h, Nat.mod_eq_of_lt hlt])
+  rw [Fp.ofNat_fpAdd] at h1
+  grobner
+
+@[expose] public section
+
 /-- 2Y-CoZ DBLU formula (`p256_ecdh_4core` Phase 2, standard domain):
 returns `(X1p, Y1p, X2, Y2p, Z2)` representing `(1P, 2P)` with shared `Z2 = 2y`. -/
 def dblu2y (x y : Nat) : J2yPt × J2yPt :=
@@ -383,51 +409,27 @@ def dblu2y (x y : Nat) : J2yPt × J2yPt :=
 theorem dblu2y_spec {x y : Nat} (hP : (AffPt.pt x y).onCurve) (hy0 : y ≠ 0) :
     let (q1, q2) := dblu2y x y
     J2yRep q1 (.pt x y) ∧ J2yRep q2 (affAdd (.pt x y) (.pt x y)) := by
-  have hyfp : Fp.ofNat y ≠ 0 := fun h => hy0 (by
-    have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.mod_eq_of_lt hP.2.1, Nat.zero_mod] at hm)
-  have h2y := fp_two_mul_ne_zero hyfp
+  have h2y := fp_two_mul_ne_zero (ofNat_ne_zero_of_lt hP.2.1 hy0)
   have hZ2nz : (fpAdd y y) % p256 ≠ 0 := fun hz => by
     have h0 : Fp.ofNat (fpAdd y y) = 0 := Fp.ofNat_eq_iff.mpr hz
-    rw [Fp.ofNat_fpAdd] at h0; exact h2y (by grobner)
+    rw [Fp.ofNat_fpAdd] at h0
+    exact h2y (by grobner)
   dsimp only [dblu2y]
   constructor
-  · refine ⟨hZ2nz, ?_, ?_⟩
-    · exact mod_eq_fpMul_of_fp (by simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSqr, Fp.ofNat_fpAdd])
-    · exact mod_eq_fpMul_of_fp (by
-        simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSqr,
-          Fp.ofNat_fpAdd]; grobner)
-  · let lam := fpMul (fpSub (fpMul 3 (fpSqr x)) 3) (fpInv (fpAdd y y))
-    let x3 := fpSub (fpSqr lam) (fpAdd x x)
-    let y3 := fpSub (fpMul lam (fpSub x x3)) y
-    have hAdd : affAdd (.pt x y) (.pt x y) = .pt x3 y3 := by simp [affAdd, hy0, lam, x3, y3]
+  · refine ⟨hZ2nz,
+      mod_eq_fpMul_of_fp (by simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSqr, Fp.ofNat_fpAdd]),
+      mod_eq_fpMul_of_fp (by simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSqr, Fp.ofNat_fpAdd]; grobner)⟩
+  · obtain ⟨x3, y3, lam, hAdd, hlam_eq, hx3_fp, hy3_fp⟩ := affAdd_dbl_fp hP.2.1 hy0
     rw [hAdd]
-    have hlam_eq : 2 * Fp.ofNat y * Fp.ofNat lam = 3 * (Fp.ofNat x) ^ 2 - 3 := by
-      have hinv : Fp.ofNat (fpAdd y y) * (Fp.ofNat (fpAdd y y))⁻¹ = 1 :=
-        Fp.mul_inv_cancel_aux (by rw [Fp.ofNat_fpAdd]; intro h; exact h2y (by grobner))
-      have h1 : Fp.ofNat lam = (3 * (Fp.ofNat x) ^ 2 - 3) * (Fp.ofNat (fpAdd y y))⁻¹ := by
-        dsimp only [lam]
-        simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpSqr, Fp.ofNat_fpInv]
-        change ((3 : Fp) * (Fp.ofNat x * Fp.ofNat x) - (3 : Fp)) * _ = _
-        have : (3 : Fp) * (Fp.ofNat x * Fp.ofNat x) - (3 : Fp) =
-            3 * (Fp.ofNat x) ^ 2 - 3 := by grobner
-        rw [this]
-      have h2 : 2 * Fp.ofNat y = Fp.ofNat (fpAdd y y) := by rw [Fp.ofNat_fpAdd]; grobner
-      rw [h1, h2]; grobner
-    have hx3_fp : Fp.ofNat x3 = (Fp.ofNat lam) ^ 2 - 2 * Fp.ofNat x := by
-      dsimp only [x3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpSqr, Fp.ofNat_fpAdd]; grobner
-    have hy3_fp : Fp.ofNat y3 = Fp.ofNat lam * (Fp.ofNat x - Fp.ofNat x3) - Fp.ofNat y := by
-      dsimp only [y3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul]
-    refine ⟨hZ2nz, ?_, ?_⟩
-    · exact mod_eq_fpMul_of_fp (by
-        have h0 : Fp.ofNat 0 = (0 : Fp) := rfl
-        have h1 : Fp.ofNat 1 = (1 : Fp) := rfl
+    have h0 : Fp.ofNat 0 = (0 : Fp) := rfl
+    have h1 : Fp.ofNat 1 = (1 : Fp) := rfl
+    refine ⟨hZ2nz,
+      mod_eq_fpMul_of_fp (by
         simp only [Fp.ofNat_fpSub, Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr, h0, h1]
-        grobner)
-    · exact mod_eq_fpMul_of_fp (by
-        have h0 : Fp.ofNat 0 = (0 : Fp) := rfl
-        have h1 : Fp.ofNat 1 = (1 : Fp) := rfl
+        grobner),
+      mod_eq_fpMul_of_fp (by
         simp only [Fp.ofNat_fpSub, Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr, h0, h1]
-        grobner)
+        grobner)⟩
 
 /-- 2Y-CoZ ZADDU formula (`p256_ecdh_4core` Phase 3, standard domain):
 given CoZ `(X, Y2)` and `(Qx, Qy2)` sharing `Z`, returns `(P_new, Q_new, h2)` with `Z_new = Z * h2`.
@@ -456,78 +458,43 @@ theorem zaddu2y_spec {X Y2 Qx Qy2 Z x1 y1 x2 y2 : Nat}
     h2v % p256 ≠ 0 ∧
     J2yRep pn (affAdd (.pt x1 y1) (.pt x2 y2)) ∧
     J2yRep qn (.pt x2 y2) := by
-  rcases hP with ⟨hZ, hX, hY⟩
-  rcases hQ with ⟨_, hQx, hQy⟩
-  have hZfp : Fp.ofNat Z ≠ 0 := fun h => hZ (by
-    have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.zero_mod] at hm)
-  have hdx : Fp.ofNat x2 - Fp.ofNat x1 ≠ 0 := fun h0 => hne (by
-    have hm := Fp.ofNat_eq_iff.mp (show Fp.ofNat x1 = Fp.ofNat x2 by grobner)
-    rwa [Nat.mod_eq_of_lt h1.1, Nat.mod_eq_of_lt h2.1] at hm)
-  have hXfp : Fp.ofNat X = Fp.ofNat x1 * (Fp.ofNat Z) ^ 2 := by
-    have h := fp_ofNat_eq_fpMul hX; rw [Fp.ofNat_fpSqr] at h; grobner
-  have hYfp : Fp.ofNat Y2 = 2 * Fp.ofNat y1 * (Fp.ofNat Z) ^ 3 := by
-    have h := fp_ofNat_eq_fpMul hY
-    rw [Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr] at h; grobner
-  have hQxfp : Fp.ofNat Qx = Fp.ofNat x2 * (Fp.ofNat Z) ^ 2 := by
-    have h := fp_ofNat_eq_fpMul hQx; rw [Fp.ofNat_fpSqr] at h; grobner
-  have hQyfp : Fp.ofNat Qy2 = 2 * Fp.ofNat y2 * (Fp.ofNat Z) ^ 3 := by
-    have h := fp_ofNat_eq_fpMul hQy
-    rw [Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr] at h; grobner
+  obtain ⟨hZfp, hXfp, hYfp⟩ := j2yRep_fp hP
+  obtain ⟨_, hQxfp, hQyfp⟩ := j2yRep_fp hQ
+  have hdx := ofNat_sub_ne_zero h1.1 h2.1 hne
   dsimp only [zaddu2y]
   have hh2fp : Fp.ofNat (fpAdd (fpSub X Qx) (fpSub X Qx)) =
       2 * (Fp.ofNat x1 - Fp.ofNat x2) * (Fp.ofNat Z) ^ 2 := by
-    simp only [Fp.ofNat_fpAdd, Fp.ofNat_fpSub]; grobner
+    simp only [Fp.ofNat_fpAdd, Fp.ofNat_fpSub]
+    grobner
   have hh2ne : Fp.ofNat (fpAdd (fpSub X Qx) (fpSub X Qx)) ≠ 0 := by
     rw [hh2fp]
     intro h0
     rcases fp_mul_eq_zero_iff.mp h0 with h1' | h2'
     · exact fp_two_mul_ne_zero (fun h => hdx (by grobner)) h1'
     · exact fp_pow_ne_zero hZfp 2 h2'
-  have hh2mod : fpAdd (fpSub X Qx) (fpSub X Qx) % p256 ≠ 0 := fun hz =>
-    hh2ne (Fp.ofNat_eq_iff.mpr hz)
-  have hZnfp : Fp.ofNat (fpMul Z (fpAdd (fpSub X Qx) (fpSub X Qx))) =
-      2 * (Fp.ofNat x1 - Fp.ofNat x2) * (Fp.ofNat Z) ^ 3 := by
-    rw [Fp.ofNat_fpMul, hh2fp]; grobner
   have hZnnz : fpMul Z (fpAdd (fpSub X Qx) (fpSub X Qx)) % p256 ≠ 0 := fun hz => by
     have h0 : Fp.ofNat (fpMul Z (fpAdd (fpSub X Qx) (fpSub X Qx))) = 0 := Fp.ofNat_eq_iff.mpr hz
     rw [Fp.ofNat_fpMul] at h0
     rcases fp_mul_eq_zero_iff.mp h0 with h | h
     · exact hZfp h
     · exact hh2ne h
-  let lam := fpMul (fpSub y2 y1) (fpInv (fpSub x2 x1))
-  let x3 := fpSub (fpSub (fpSqr lam) x1) x2
-  let y3 := fpSub (fpMul lam (fpSub x1 x3)) y1
-  have hAdd : affAdd (.pt x1 y1) (.pt x2 y2) = .pt x3 y3 := by simp [affAdd, hne, lam, x3, y3]
-  have hlam_eq : (Fp.ofNat x2 - Fp.ofNat x1) * Fp.ofNat lam = Fp.ofNat y2 - Fp.ofNat y1 := by
-    have hinv : Fp.ofNat (fpSub x2 x1) * (Fp.ofNat (fpSub x2 x1))⁻¹ = 1 :=
-      Fp.mul_inv_cancel_aux (by rw [Fp.ofNat_fpSub]; exact hdx)
-    have h1' : Fp.ofNat lam = (Fp.ofNat y2 - Fp.ofNat y1) * (Fp.ofNat (fpSub x2 x1))⁻¹ := by
-      dsimp only [lam]; simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpInv]
-    have h2' : Fp.ofNat x2 - Fp.ofNat x1 = Fp.ofNat (fpSub x2 x1) := (Fp.ofNat_fpSub x2 x1).symm
-    rw [h1', h2']; grobner
-  have hx3_fp : Fp.ofNat x3 = (Fp.ofNat lam) ^ 2 - Fp.ofNat x1 - Fp.ofNat x2 := by
-    dsimp only [x3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpSqr]; grobner
-  have hy3_fp : Fp.ofNat y3 = Fp.ofNat lam * (Fp.ofNat x1 - Fp.ofNat x3) - Fp.ofNat y1 := by
-    dsimp only [y3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul]
-  refine ⟨hh2mod, ?_, ?_⟩
+  obtain ⟨x3, y3, lam, hAdd, hlam_eq, hx3_fp, hy3_fp⟩ := affAdd_ne_fp h1.1 h2.1 hne
+  refine ⟨fun hz => hh2ne (Fp.ofNat_eq_iff.mpr hz), ?_, ?_⟩
   · rw [hAdd]
-    refine ⟨hZnnz, ?_, ?_⟩
-    · exact mod_eq_fpMul_of_fp (by
+    refine ⟨hZnnz,
+      mod_eq_fpMul_of_fp (by
         simp only [Fp.ofNat_fpSub, Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr,
-          hXfp, hYfp, hQxfp, hQyfp]
-        have h1' : Fp.ofNat x3 = (Fp.ofNat lam) ^ 2 - Fp.ofNat x1 - Fp.ofNat x2 := hx3_fp
-        grobner)
-    · exact mod_eq_fpMul_of_fp (by
+          hXfp, hYfp, hQxfp, hQyfp]; grobner),
+      mod_eq_fpMul_of_fp (by
         simp only [Fp.ofNat_fpSub, Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr,
-          hXfp, hYfp, hQxfp, hQyfp]
-        grobner)
-  · refine ⟨hZnnz, ?_, ?_⟩
-    · exact mod_eq_fpMul_of_fp (by
+          hXfp, hYfp, hQxfp, hQyfp]; grobner)⟩
+  · refine ⟨hZnnz,
+      mod_eq_fpMul_of_fp (by
         simp only [Fp.ofNat_fpSub, Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr,
-          hXfp, hQxfp]; grobner)
-    · exact mod_eq_fpMul_of_fp (by
+          hXfp, hQxfp]; grobner),
+      mod_eq_fpMul_of_fp (by
         simp only [Fp.ofNat_fpSub, Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr,
-          hXfp, hQxfp, hQyfp]; grobner)
+          hXfp, hQxfp, hQyfp]; grobner)⟩
 
 /-- 2Y-scaled Jacobian doubling (`do_dbl_n` loop body, standard domain). -/
 def dbl2y (Q : J2yPt) : J2yPt :=
@@ -551,53 +518,23 @@ theorem dbl2y_spec {Q : J2yPt} {P : AffPt} (hP : P.onCurve) (hQ : J2yRep Q P) :
     J2yRep (dbl2y Q) (affAdd P P) := by
   cases P with
   | inf =>
-    have hZ0 : Q.Z % p256 = 0 := hQ
     simp only [affAdd, J2yRep, dbl2y, fpMul]
-    rw [Nat.mul_mod, hZ0, Nat.mul_zero, Nat.zero_mod, Nat.zero_mod]
+    rw [Nat.mul_mod, hQ, Nat.mul_zero, Nat.zero_mod, Nat.zero_mod]
   | pt x1 y1 =>
-    rcases hQ with ⟨hZ, hX, hY⟩
-    have hZfp : Fp.ofNat Q.Z ≠ 0 := fun h => hZ (by
-      have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.zero_mod] at hm)
-    have hXfp : Fp.ofNat Q.X = Fp.ofNat x1 * (Fp.ofNat Q.Z) ^ 2 := by
-      have h := fp_ofNat_eq_fpMul hX; rw [Fp.ofNat_fpSqr] at h; grobner
-    have hYfp : Fp.ofNat Q.Y2 = 2 * Fp.ofNat y1 * (Fp.ofNat Q.Z) ^ 3 := by
-      have h := fp_ofNat_eq_fpMul hY
-      rw [Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr] at h; grobner
+    obtain ⟨hZfp, hXfp, hYfp⟩ := j2yRep_fp hQ
     by_cases hy0 : y1 = 0
     · subst hy0
-      have hY0 : Q.Y2 % p256 = 0 := by
-        have h : Fp.ofNat Q.Y2 = Fp.ofNat 0 := by
-          rw [hYfp]; change 2 * (0 : Fp) * _ = (0 : Fp); grobner
-        have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.zero_mod] at hm
+      have hY0 : Q.Y2 % p256 = 0 :=
+        mod_zero_of_ofNat (by rw [hYfp]; change 2 * (0 : Fp) * _ = (0 : Fp); grobner)
       simp only [affAdd, J2yRep, dbl2y, fpMul, ne_eq, not_true_eq_false, and_false, ↓reduceIte]
       rw [Nat.mul_mod, hY0, Nat.zero_mul, Nat.zero_mod, Nat.zero_mod]
-    · have hy1fp : Fp.ofNat y1 ≠ 0 := fun h => hy0 (by
-        have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.mod_eq_of_lt hP.2.1, Nat.zero_mod] at hm)
-      have h2y1 := fp_two_mul_ne_zero hy1fp
-      let lam := fpMul (fpSub (fpMul 3 (fpSqr x1)) 3) (fpInv (fpAdd y1 y1))
-      let x3 := fpSub (fpSqr lam) (fpAdd x1 x1)
-      let y3 := fpSub (fpMul lam (fpSub x1 x3)) y1
-      have hAdd : affAdd (.pt x1 y1) (.pt x1 y1) = .pt x3 y3 := by simp [affAdd, hy0, lam, x3, y3]
+    · have h2y1 := fp_two_mul_ne_zero (ofNat_ne_zero_of_lt hP.2.1 hy0)
+      obtain ⟨x3, y3, lam, hAdd, hlam_eq, hx3_fp, hy3_fp⟩ := affAdd_dbl_fp hP.2.1 hy0
       rw [hAdd]
-      have hlam_eq : 2 * Fp.ofNat y1 * Fp.ofNat lam = 3 * (Fp.ofNat x1) ^ 2 - 3 := by
-        have hinv : Fp.ofNat (fpAdd y1 y1) * (Fp.ofNat (fpAdd y1 y1))⁻¹ = 1 :=
-          Fp.mul_inv_cancel_aux (by rw [Fp.ofNat_fpAdd]; intro h; exact h2y1 (by grobner))
-        have h1 : Fp.ofNat lam = (3 * (Fp.ofNat x1) ^ 2 - 3) * (Fp.ofNat (fpAdd y1 y1))⁻¹ := by
-          dsimp only [lam]
-          simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpSqr, Fp.ofNat_fpInv]
-          change ((3 : Fp) * (Fp.ofNat x1 * Fp.ofNat x1) - (3 : Fp)) * _ = _
-          have : (3 : Fp) * (Fp.ofNat x1 * Fp.ofNat x1) - (3 : Fp) =
-              3 * (Fp.ofNat x1) ^ 2 - 3 := by grobner
-          rw [this]
-        have h2 : 2 * Fp.ofNat y1 = Fp.ofNat (fpAdd y1 y1) := by rw [Fp.ofNat_fpAdd]; grobner
-        rw [h1, h2]; grobner
-      have hx3_fp : Fp.ofNat x3 = (Fp.ofNat lam) ^ 2 - 2 * Fp.ofNat x1 := by
-        dsimp only [x3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpSqr, Fp.ofNat_fpAdd]; grobner
-      have hy3_fp : Fp.ofNat y3 = Fp.ofNat lam * (Fp.ofNat x1 - Fp.ofNat x3) - Fp.ofNat y1 := by
-        dsimp only [y3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul]
       dsimp only [dbl2y]
       have hZnfp : Fp.ofNat (fpMul Q.Y2 Q.Z) = 2 * Fp.ofNat y1 * (Fp.ofNat Q.Z) ^ 4 := by
-        rw [Fp.ofNat_fpMul, hYfp]; grobner
+        rw [Fp.ofNat_fpMul, hYfp]
+        grobner
       refine ⟨?_, ?_, ?_⟩
       · intro hz0
         have h0 : Fp.ofNat (fpMul Q.Y2 Q.Z) = 0 := Fp.ofNat_eq_iff.mpr hz0
@@ -654,56 +591,29 @@ theorem madd2y_spec {P : J2yPt} {A B : AffPt} {qx qy2 : Nat} {zeroQ : Bool}
     J2yRep (madd2y P qx qy2 zeroQ).1 (affAdd A B) := by
   cases B with
   | inf =>
-    have hz : zeroQ = true := hQ
-    simp only [madd2y, hz, ↓reduceIte]
+    simp only [madd2y, hQ, ↓reduceIte]
     cases A <;> simpa [affAdd] using hP
   | pt x2 y2 =>
     rcases hQ with ⟨hzQ, hqx, hqy2⟩
     cases A with
     | inf =>
       have hZ0 : P.Z % p256 = 0 := hP
-      simp only [madd2y, hzQ, hZ0, beq_self_eq_true, ↓reduceIte, affAdd, J2yRep]
+      have h1 : 1 % p256 = 1 := by decide
+      simp only [madd2y, hzQ, hZ0, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, affAdd, J2yRep]
       refine ⟨show 1 % p256 ≠ 0 by decide, ?_, ?_⟩
-      · simp [fpMul, fpSqr, hqx, Nat.mod_eq_of_lt hB.1]
+      · simp only [fpMul, fpSqr, Nat.mul_one, h1, hqx, Nat.mod_eq_of_lt hB.1]
       · have hlt : fpAdd y2 y2 < p256 := Nat.mod_lt _ p256_pos
-        simp [fpMul, fpSqr, hqy2, Nat.mod_eq_of_lt hlt]
+        simp only [fpMul, fpSqr, Nat.mul_one, h1, hqy2, Nat.mod_eq_of_lt hlt]
     | pt x1 y1 =>
       have hne := hNe x1 y1 x2 y2 rfl rfl
-      rcases hP with ⟨hZ, hX, hY⟩
-      have hZne : (P.Z % p256 == 0) = false := beq_false_of_ne hZ
+      have hZne : (P.Z % p256 == 0) = false := beq_false_of_ne hP.1
       simp only [madd2y, hzQ, hZne, Bool.false_eq_true, ↓reduceIte]
-      have hZfp : Fp.ofNat P.Z ≠ 0 := fun h => hZ (by
-        have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.zero_mod] at hm)
-      have hdx : Fp.ofNat x2 - Fp.ofNat x1 ≠ 0 := fun h0 => hne (by
-        have hm := Fp.ofNat_eq_iff.mp (show Fp.ofNat x1 = Fp.ofNat x2 by grobner)
-        rwa [Nat.mod_eq_of_lt hA.1, Nat.mod_eq_of_lt hB.1] at hm)
-      have hXfp : Fp.ofNat P.X = Fp.ofNat x1 * (Fp.ofNat P.Z) ^ 2 := by
-        have h := fp_ofNat_eq_fpMul hX; rw [Fp.ofNat_fpSqr] at h; grobner
-      have hYfp : Fp.ofNat P.Y2 = 2 * Fp.ofNat y1 * (Fp.ofNat P.Z) ^ 3 := by
-        have h := fp_ofNat_eq_fpMul hY
-        rw [Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr] at h; grobner
+      obtain ⟨hZfp, hXfp, hYfp⟩ := j2yRep_fp hP
+      have hdx := ofNat_sub_ne_zero hA.1 hB.1 hne
       have hqxfp : Fp.ofNat qx = Fp.ofNat x2 := Fp.ofNat_eq_iff.mpr hqx
-      have hqyfp : Fp.ofNat qy2 = 2 * Fp.ofNat y2 := by
-        have hlt : fpAdd y2 y2 < p256 := Nat.mod_lt _ p256_pos
-        have h : Fp.ofNat qy2 = Fp.ofNat (fpAdd y2 y2) :=
-          Fp.ofNat_eq_iff.mpr (by rw [hqy2, Nat.mod_eq_of_lt hlt])
-        rw [Fp.ofNat_fpAdd] at h; grobner
-      let lam := fpMul (fpSub y2 y1) (fpInv (fpSub x2 x1))
-      let x3 := fpSub (fpSub (fpSqr lam) x1) x2
-      let y3 := fpSub (fpMul lam (fpSub x1 x3)) y1
-      have hAdd : affAdd (.pt x1 y1) (.pt x2 y2) = .pt x3 y3 := by simp [affAdd, hne, lam, x3, y3]
+      have hqyfp := ofNat_qy2_fp hqy2
+      obtain ⟨x3, y3, lam, hAdd, hlam_eq, hx3_fp, hy3_fp⟩ := affAdd_ne_fp hA.1 hB.1 hne
       rw [hAdd]
-      have hlam_eq : (Fp.ofNat x2 - Fp.ofNat x1) * Fp.ofNat lam = Fp.ofNat y2 - Fp.ofNat y1 := by
-        have hinv : Fp.ofNat (fpSub x2 x1) * (Fp.ofNat (fpSub x2 x1))⁻¹ = 1 :=
-          Fp.mul_inv_cancel_aux (by rw [Fp.ofNat_fpSub]; exact hdx)
-        have h1' : Fp.ofNat lam = (Fp.ofNat y2 - Fp.ofNat y1) * (Fp.ofNat (fpSub x2 x1))⁻¹ := by
-          dsimp only [lam]; simp only [Fp.ofNat_fpMul, Fp.ofNat_fpSub, Fp.ofNat_fpInv]
-        have h2' : Fp.ofNat x2 - Fp.ofNat x1 = Fp.ofNat (fpSub x2 x1) := (Fp.ofNat_fpSub x2 x1).symm
-        rw [h1', h2']; grobner
-      have hx3_fp : Fp.ofNat x3 = (Fp.ofNat lam) ^ 2 - Fp.ofNat x1 - Fp.ofNat x2 := by
-        dsimp only [x3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpSqr]; grobner
-      have hy3_fp : Fp.ofNat y3 = Fp.ofNat lam * (Fp.ofNat x1 - Fp.ofNat x3) - Fp.ofNat y1 := by
-        dsimp only [y3]; simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul]
       dsimp only [madd2yCore]
       have hZ3fp : Fp.ofNat (fpMul (fpAdd (fpSub (fpMul qx (fpSqr P.Z)) P.X)
           (fpSub (fpMul qx (fpSqr P.Z)) P.X)) P.Z) =
@@ -737,30 +647,18 @@ theorem madd2y_eq_detect {P : J2yPt} {A B : AffPt} {qx qy2 : Nat} {zeroQ : Bool}
       (A ≠ .inf ∧ A = B)) := by
   cases B with
   | inf =>
-    have hz : zeroQ = true := hQ
-    simp only [madd2y, hz, reduceCtorEq, and_false, false_iff, not_and]
-    intro hne heq; exact hne heq
+    simp only [madd2y, hQ, reduceCtorEq, and_false, false_iff, not_and]
+    exact fun hne heq => hne heq
   | pt x2 y2 =>
     rcases hQ with ⟨hzQ, hqx, hqy2⟩
     cases A with
     | inf =>
       have hZ0 : P.Z % p256 = 0 := hP
-      simp [madd2y, hZ0]
+      simp only [madd2y, hZ0, ne_eq, not_true_eq_false, and_false, false_and, reduceCtorEq]
     | pt x1 y1 =>
-      rcases hP with ⟨hZ, hX, hY⟩
-      have hZfp : Fp.ofNat P.Z ≠ 0 := fun h => hZ (by
-        have hm := Fp.ofNat_eq_iff.mp h; rwa [Nat.zero_mod] at hm)
-      have hXfp : Fp.ofNat P.X = Fp.ofNat x1 * (Fp.ofNat P.Z) ^ 2 := by
-        have h := fp_ofNat_eq_fpMul hX; rw [Fp.ofNat_fpSqr] at h; grobner
-      have hYfp : Fp.ofNat P.Y2 = 2 * Fp.ofNat y1 * (Fp.ofNat P.Z) ^ 3 := by
-        have h := fp_ofNat_eq_fpMul hY
-        rw [Fp.ofNat_fpAdd, Fp.ofNat_fpMul, Fp.ofNat_fpSqr] at h; grobner
+      obtain ⟨hZfp, hXfp, hYfp⟩ := j2yRep_fp hP
       have hqxfp : Fp.ofNat qx = Fp.ofNat x2 := Fp.ofNat_eq_iff.mpr hqx
-      have hqyfp : Fp.ofNat qy2 = 2 * Fp.ofNat y2 := by
-        have hlt : fpAdd y2 y2 < p256 := Nat.mod_lt _ p256_pos
-        have h : Fp.ofNat qy2 = Fp.ofNat (fpAdd y2 y2) :=
-          Fp.ofNat_eq_iff.mpr (by rw [hqy2, Nat.mod_eq_of_lt hlt])
-        rw [Fp.ofNat_fpAdd] at h; grobner
+      have hqyfp := ofNat_qy2_fp hqy2
       dsimp only [madd2y, madd2yCore]
       have hZ3fp : Fp.ofNat (fpMul (fpAdd (fpSub (fpMul qx (fpSqr P.Z)) P.X)
           (fpSub (fpMul qx (fpSqr P.Z)) P.X)) P.Z) =
@@ -769,44 +667,23 @@ theorem madd2y_eq_detect {P : J2yPt} {A B : AffPt} {qx qy2 : Nat} {zeroQ : Bool}
         grobner
       have hrFp : Fp.ofNat (fpSub (fpMul qy2 (fpMul P.Z (fpSqr P.Z))) P.Y2) =
           2 * (Fp.ofNat y2 - Fp.ofNat y1) * (Fp.ofNat P.Z) ^ 3 := by
-        simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul, Fp.ofNat_fpSqr, hqyfp, hYfp]; grobner
+        simp only [Fp.ofNat_fpSub, Fp.ofNat_fpMul, Fp.ofNat_fpSqr, hqyfp, hYfp]
+        grobner
+      have hcancel : ∀ {u v : Fp}, 2 * (v - u) * (Fp.ofNat P.Z) ^ 3 = 0 → u = v := fun h => by
+        rcases fp_mul_eq_zero_iff.mp h with h1 | h3
+        · rcases fp_mul_eq_zero_iff.mp h1 with h2 | hdu
+          · exact absurd h2 fp_two_ne_zero
+          · grobner
+        · exact absurd h3 (fp_pow_ne_zero hZfp 3)
       constructor
       · rintro ⟨hz3, hr0, _, _⟩
-        have h1 : Fp.ofNat x1 = Fp.ofNat x2 := by
-          have hf : Fp.ofNat (fpMul (fpAdd (fpSub (fpMul qx (fpSqr P.Z)) P.X)
-              (fpSub (fpMul qx (fpSqr P.Z)) P.X)) P.Z) = 0 := Fp.ofNat_eq_iff.mpr hz3
-          rw [hZ3fp] at hf
-          rcases fp_mul_eq_zero_iff.mp hf with h | h
-          · rcases fp_mul_eq_zero_iff.mp h with h2 | hdx
-            · exact absurd h2 fp_two_ne_zero
-            · grobner
-          · exact absurd h (fp_pow_ne_zero hZfp 3)
-        have h2 : Fp.ofNat y1 = Fp.ofNat y2 := by
-          have hf : Fp.ofNat (fpSub (fpMul qy2 (fpMul P.Z (fpSqr P.Z))) P.Y2) = 0 :=
-            Fp.ofNat_eq_iff.mpr hr0
-          rw [hrFp] at hf
-          rcases fp_mul_eq_zero_iff.mp hf with h | h
-          · rcases fp_mul_eq_zero_iff.mp h with h2 | hdy
-            · exact absurd h2 fp_two_ne_zero
-            · grobner
-          · exact absurd h (fp_pow_ne_zero hZfp 3)
-        have hxEq : x1 = x2 := by
-          have hm := Fp.ofNat_eq_iff.mp h1
-          rwa [Nat.mod_eq_of_lt hA.1, Nat.mod_eq_of_lt hB.1] at hm
-        have hyEq : y1 = y2 := by
-          have hm := Fp.ofNat_eq_iff.mp h2
-          rwa [Nat.mod_eq_of_lt hA.2.1, Nat.mod_eq_of_lt hB.2.1] at hm
-        exact ⟨by simp, by rw [hxEq, hyEq]⟩
+        have hxEq := eq_of_ofNat_eq hA.1 hB.1 (hcancel (hZ3fp ▸ Fp.ofNat_eq_iff.mpr hz3))
+        have hyEq := eq_of_ofNat_eq hA.2.1 hB.2.1 (hcancel (hrFp ▸ Fp.ofNat_eq_iff.mpr hr0))
+        exact ⟨by simp only [ne_eq, reduceCtorEq, not_false_eq_true], by rw [hxEq, hyEq]⟩
       · rintro ⟨_, heq⟩
         cases heq
-        refine ⟨?_, ?_, hZ, hzQ⟩
-        · have hf : Fp.ofNat (fpMul (fpAdd (fpSub (fpMul qx (fpSqr P.Z)) P.X)
-              (fpSub (fpMul qx (fpSqr P.Z)) P.X)) P.Z) = Fp.ofNat 0 := by
-            rw [hZ3fp]; change _ = (0 : Fp); grobner
-          have hm := Fp.ofNat_eq_iff.mp hf; rwa [Nat.zero_mod] at hm
-        · have hf : Fp.ofNat (fpSub (fpMul qy2 (fpMul P.Z (fpSqr P.Z))) P.Y2) = Fp.ofNat 0 := by
-            rw [hrFp]; change _ = (0 : Fp); grobner
-          have hm := Fp.ofNat_eq_iff.mp hf; rwa [Nat.zero_mod] at hm
+        exact ⟨mod_zero_of_ofNat (by rw [hZ3fp]; grobner),
+          mod_zero_of_ofNat (by rw [hrFp]; grobner), hP.1, hzQ⟩
 
 end
 

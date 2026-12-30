@@ -293,129 +293,88 @@ theorem kahn4_step_coreStep
     rcases hst with ⟨_, _, _, _, _, hio⟩
     have hcm := spec.comm_step inp p bio.shared cid hk h.1 h.2.2.2.2
     let p' := p.set cid (p.get cid + 1)
-    have hpLe : ∀ d : CoreId, p'.get d ≤ (spec.tr inp d).length := by
-      intro d
+    have hpLe : ∀ d : CoreId, p'.get d ≤ (spec.tr inp d).length := fun d => by
       by_cases hd : d = cid
-      · subst hd
-        rw [vec4_set_get_eq]
-        omega
-      · rw [vec4_set_get_ne p hd]
-        exact h.2.2.1 d
+      · subst hd; rw [vec4_set_get_eq]; omega
+      · rw [vec4_set_get_ne p hd]; exact h.2.2.1 d
+    have hmkAt : ∀ {c' : BioCoreState} {sh' : BioSharedState},
+        spec.coreAt inp cid (p.get cid + 1) c' (sh'.imems.get cid) →
+        (∀ d ≠ cid, sh'.imems.get d = bio.shared.imems.get d) →
+        spec.commInv inp p' sh' →
+        Kahn4At spec inp p' { bio with cores := bio.cores.set cid c', shared := sh' } :=
+      fun {c' sh'} hM himEq hcm' => ⟨h.1, h.2.1, hpLe, fun d => by
+        by_cases hd : d = cid
+        · subst hd; rw [vec4_set_get_eq, vec4_set_get_eq]; exact hM
+        · rw [vec4_set_get_ne _ hd, vec4_set_get_ne _ hd, himEq d hd]; exact h.2.2.2.1 d, hcm'⟩
+    have hblkEq : { bio with cores := bio.cores.set cid (bio.cores.get cid) } = bio := by
+      cases bio; simp [vec4_set_self_eq]
     cases hop : ((spec.tr inp cid)[p.get cid]'hk).2.2 with
     | pure =>
       rw [hop] at hio hcm
       refine ⟨fun _ => ?_, fun hn => absurd trivial hn⟩
       rcases hio { clkCount := clk, quantum := false } with ⟨c', im', hstep, _, hM⟩
       rw [hstep]
-      refine ⟨⟨h.1, h.2.1, hpLe, fun d => ?_, ?_⟩, rfl⟩
-      · by_cases hd : d = cid
-        · subst hd
-          simpa [p', vec4_set_get_eq] using hM
-        · simpa [p', vec4_set_get_ne _ hd] using h.2.2.2.1 d
-      · exact spec.comm_eq inp p' bio.shared _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ hcm
+      exact ⟨hmkAt (by rwa [vec4_set_get_eq]) (fun _ hd => vec4_set_get_ne _ hd _)
+        (spec.comm_eq inp p' bio.shared _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ hcm), rfl⟩
     | readClk =>
       rw [hop] at hio hcm
       refine ⟨fun _ => ?_, fun hn => absurd trivial hn⟩
       rcases hio { clkCount := clk, quantum := false } with ⟨c', hstep, hM⟩
-      rw [hstep]
-      refine ⟨⟨h.1, h.2.1, hpLe, fun d => ?_, hcm⟩, rfl⟩
-      by_cases hd : d = cid
-      · subst hd
-        simpa [p', vec4_set_get_eq] using hM
-      · simpa [p', vec4_set_get_ne _ hd] using h.2.2.2.1 d
+      rw [hstep]; exact ⟨hmkAt hM (fun _ _ => rfl) hcm, rfl⟩
     | fifoPush fid val =>
       rw [hop] at hio hcm
       refine ⟨fun hr => ?_, fun hn => ?_⟩
       · rcases hio.2 hr { clkCount := clk, quantum := false } with ⟨c', hstep, hM⟩
-        rw [hstep]
-        refine ⟨⟨h.1, h.2.1, hpLe, fun d => ?_, hcm hr⟩, rfl⟩
-        by_cases hd : d = cid
-        · subst hd
-          simpa [p', vec4_set_get_eq] using hM
-        · simpa [p', vec4_set_get_ne _ hd] using h.2.2.2.1 d
+        rw [hstep]; exact ⟨hmkAt hM (fun _ _ => rfl) (hcm hr), rfl⟩
       · have hwf : (bio.shared.fifos.get fid).writable = false := by
           cases hw : (bio.shared.fifos.get fid).writable
           · rfl
           · exact absurd hw hn
-        rw [hio.1 hwf { clkCount := clk, quantum := false }]
-        exact ⟨by simp [vec4_set_self_eq], rfl⟩
+        rw [hio.1 hwf { clkCount := clk, quantum := false }]; exact ⟨hblkEq, rfl⟩
     | fifoPushAny fid =>
       rw [hop] at hio hcm
       refine ⟨fun hr => ?_, fun hn => ?_⟩
       · rcases hio.2 hr { clkCount := clk, quantum := false } with ⟨c', val, hstep, hM⟩
-        rw [hstep]
-        refine ⟨⟨h.1, h.2.1, hpLe, fun d => ?_, hcm hr val⟩, rfl⟩
-        by_cases hd : d = cid
-        · subst hd
-          simpa [p', vec4_set_get_eq] using hM
-        · simpa [p', vec4_set_get_ne _ hd] using h.2.2.2.1 d
+        rw [hstep]; exact ⟨hmkAt hM (fun _ _ => rfl) (hcm hr val), rfl⟩
       · have hwf : (bio.shared.fifos.get fid).writable = false := by
           cases hw : (bio.shared.fifos.get fid).writable
           · rfl
           · exact absurd hw hn
-        rw [hio.1 hwf { clkCount := clk, quantum := false }]
-        exact ⟨by simp [vec4_set_self_eq], rfl⟩
+        rw [hio.1 hwf { clkCount := clk, quantum := false }]; exact ⟨hblkEq, rfl⟩
     | fifoPop fid val =>
       rw [hop] at hio hcm
       refine ⟨fun hr => ?_, fun hn => ?_⟩
       · rcases hcm hr with ⟨⟨rest, hent⟩, hcm'⟩
         rcases hio.2 rest hent { clkCount := clk, quantum := false } with ⟨c', hstep, hM⟩
-        rw [hstep]
-        refine ⟨⟨h.1, h.2.1, hpLe, fun d => ?_, hcm'⟩, rfl⟩
-        by_cases hd : d = cid
-        · subst hd
-          simpa [p', vec4_set_get_eq] using hM
-        · simpa [p', vec4_set_get_ne _ hd] using h.2.2.2.1 d
+        rw [hstep]; exact ⟨hmkAt hM (fun _ _ => rfl) hcm', rfl⟩
       · have hrf : (bio.shared.fifos.get fid).readable = false := by
           cases hr : (bio.shared.fifos.get fid).readable
           · rfl
           · exact absurd hr hn
-        rw [hio.1 hrf { clkCount := clk, quantum := false }]
-        exact ⟨by simp [vec4_set_self_eq], rfl⟩
+        rw [hio.1 hrf { clkCount := clk, quantum := false }]; exact ⟨hblkEq, rfl⟩
     | evSet mask =>
       rw [hop] at hio hcm
       refine ⟨fun _ => ?_, fun hn => absurd trivial hn⟩
       rcases hio { clkCount := clk, quantum := false } with ⟨c', hstep, hM⟩
-      rw [hstep]
-      refine ⟨⟨h.1, h.2.1, hpLe, fun d => ?_, hcm⟩, rfl⟩
-      by_cases hd : d = cid
-      · subst hd
-        simpa [p', vec4_set_get_eq] using hM
-      · simpa [p', vec4_set_get_ne _ hd] using h.2.2.2.1 d
+      rw [hstep]; exact ⟨hmkAt hM (fun _ _ => rfl) hcm, rfl⟩
     | evClr mask =>
       rw [hop] at hio hcm
       refine ⟨fun _ => ?_, fun hn => absurd trivial hn⟩
       rcases hio { clkCount := clk, quantum := false } with ⟨c', hstep, hM⟩
-      rw [hstep]
-      refine ⟨⟨h.1, h.2.1, hpLe, fun d => ?_, hcm⟩, rfl⟩
-      by_cases hd : d = cid
-      · subst hd
-        simpa [p', vec4_set_get_eq] using hM
-      · simpa [p', vec4_set_get_ne _ hd] using h.2.2.2.1 d
+      rw [hstep]; exact ⟨hmkAt hM (fun _ _ => rfl) hcm, rfl⟩
     | evWait mask =>
       rw [hop] at hio hcm
       refine ⟨fun hr => ?_, fun hn => ?_⟩
       · rcases hio.2 hr { clkCount := clk, quantum := false } with ⟨c', hstep, hM⟩
-        rw [hstep]
-        refine ⟨⟨h.1, h.2.1, hpLe, fun d => ?_, hcm hr⟩, rfl⟩
-        by_cases hd : d = cid
-        · subst hd
-          simpa [p', vec4_set_get_eq] using hM
-        · simpa [p', vec4_set_get_ne _ hd] using h.2.2.2.1 d
+        rw [hstep]; exact ⟨hmkAt hM (fun _ _ => rfl) (hcm hr), rfl⟩
       · have h0 : (mask &&& bio.shared.aggregatedEvents) = 0#32 :=
           Classical.byContradiction fun hne => hn hne
-        rw [hio.1 h0 { clkCount := clk, quantum := false }]
-        exact ⟨by simp [vec4_set_self_eq], rfl⟩
+        rw [hio.1 h0 { clkCount := clk, quantum := false }]; exact ⟨hblkEq, rfl⟩
     | halt =>
       rw [hop] at hio hcm
       refine ⟨fun _ => ?_, fun hn => absurd trivial hn⟩
       rcases hio { clkCount := clk, quantum := false } with ⟨hstep, hM⟩
-      rw [hstep]
-      refine ⟨⟨h.1, h.2.1, hpLe, fun d => ?_, hcm.2.2⟩, rfl⟩
-      by_cases hd : d = cid
-      · subst hd
-        simpa [p', vec4_set_get_eq] using hM
-      · simpa [p', vec4_set_get_ne _ hd] using h.2.2.2.1 d
+      rw [hstep]; exact ⟨hmkAt hM (fun _ _ => rfl) hcm.2.2, rfl⟩
   · next hge =>
     have heq : p.get cid = (spec.tr inp cid).length := by
       have := h.2.2.1 cid
@@ -654,6 +613,103 @@ private theorem sysSyncEq_of_viewEq {s₁ s₂ s₁' s₂' : BioSystem}
   · rw [h1, h2]
     exact hs.2.2.2
 
+private theorem commKind_ready_status (op₁ op₂ : BioIoOp) :
+    op₁.commKind = op₂.commKind →
+    (match op₁ with | .halt => StepStatus.trapped | _ => .stepped) =
+    (match op₂ with | .halt => StepStatus.trapped | _ => .stepped) := by
+  have h : ∀ op : BioIoOp, (match op with | .halt => StepStatus.trapped | _ => .stepped) =
+      (match op.commKind with | .halt => StepStatus.trapped | _ => .stepped) := by
+    intro op; cases op <;> rfl
+  intro hck; rw [h op₁, h op₂, hck]
+
+private theorem commKind_blocked_status (op₁ op₂ : BioIoOp) :
+    op₁.commKind = op₂.commKind →
+    (match op₁ with
+      | .fifoPush fid _ | .fifoPushAny fid => StepStatus.blocked (.fifoFull fid)
+      | .fifoPop fid _ => .blocked (.fifoEmpty fid)
+      | .evWait _ => .blocked .event
+      | _ => .stepped) =
+    (match op₂ with
+      | .fifoPush fid _ | .fifoPushAny fid => StepStatus.blocked (.fifoFull fid)
+      | .fifoPop fid _ => .blocked (.fifoEmpty fid)
+      | .evWait _ => .blocked .event
+      | _ => .stepped) := by
+  have h : ∀ op : BioIoOp,
+      (match op with
+        | .fifoPush fid _ | .fifoPushAny fid => StepStatus.blocked (.fifoFull fid)
+        | .fifoPop fid _ => .blocked (.fifoEmpty fid)
+        | .evWait _ => .blocked .event
+        | _ => .stepped) =
+      (match op.commKind with
+        | .fifoPush fid => StepStatus.blocked (.fifoFull fid)
+        | .fifoPop fid => .blocked (.fifoEmpty fid)
+        | .evWait _ => .blocked .event
+        | _ => .stepped) := by
+    intro op; cases op <;> rfl
+  intro hck; rw [h op₁, h op₂, hck]
+
+private inductive SyncEffect where
+  | same
+  | push (fid : FifoId) (val : BitVec 32)
+  | pop (fid : FifoId)
+  | evSet (mask : BitVec 24)
+  | evClr (mask : BitVec 24)
+
+private def SyncEffect.matches (s : BioSystem) (cid : CoreId) (clk : BitVec 30) :
+    SyncEffect → Prop
+  | .same =>
+      let sh' := (stepCore cid (s.cores.get cid) s.shared { clkCount := clk, quantum := false }).2.1
+      sh'.fifos = s.shared.fifos ∧ sh'.eventBits = s.shared.eventBits ∧
+      sh'.fifoEvents = s.shared.fifoEvents
+  | .push fid val =>
+      (stepCore cid (s.cores.get cid) s.shared { clkCount := clk, quantum := false }).2.1 =
+      { s.shared with fifos := s.shared.fifos.set fid ((s.shared.fifos.get fid).push val) }
+  | .pop fid =>
+      (stepCore cid (s.cores.get cid) s.shared { clkCount := clk, quantum := false }).2.1 =
+      { s.shared with fifos := s.shared.fifos.set fid (s.shared.fifos.get fid).pop.2 }
+  | .evSet mask =>
+      (stepCore cid (s.cores.get cid) s.shared { clkCount := clk, quantum := false }).2.1 =
+      { s.shared with eventBits := s.shared.eventBits ||| mask }
+  | .evClr mask =>
+      (stepCore cid (s.cores.get cid) s.shared { clkCount := clk, quantum := false }).2.1 =
+      { s.shared with eventBits := s.shared.eventBits &&& ~~~mask }
+
+private theorem kahn4_core_syncEffect
+    (spec : Kahn4ObsSpec Inp imemPred validInp feedInputs expectedOut)
+    {inp : Inp} {p : Vec4 Nat} {s : BioSystem} (h : Kahn4At spec inp p s)
+    (cid : CoreId) (clk : BitVec 30) (hk : p.get cid < (spec.tr inp cid).length)
+    (hr : bioOpReady ((spec.tr inp cid)[p.get cid]'hk).2.2 s.shared) :
+    match ((spec.tr inp cid)[p.get cid]'hk).2.2.commKind with
+    | .pure | .readClk | .evWait _ | .halt => SyncEffect.same.matches s cid clk
+    | .fifoPush fid => ∃ v, (SyncEffect.push fid v).matches s cid clk
+    | .fifoPop fid => (SyncEffect.pop fid).matches s cid clk
+    | .evSet m => (SyncEffect.evSet m).matches s cid clk
+    | .evClr m => (SyncEffect.evClr m).matches s cid clk := by
+  have hio := (spec.coreAt_step inp cid (p.get cid) hk (s.cores.get cid)
+    (s.shared.imems.get cid) s.shared h.1 (h.2.2.2.1 cid) rfl).2.2.2.2.2
+  have hcm := spec.comm_step inp p s.shared cid hk h.1 h.2.2.2.2
+  cases hop : ((spec.tr inp cid)[p.get cid]'hk).2.2 <;>
+    simp only [hop, BioIoOp.commKind] at hio hcm hr ⊢
+  · rcases hio { clkCount := clk, quantum := false } with ⟨_, _, hs, _, _⟩
+    simp [SyncEffect.matches, hs]
+  · rcases hio { clkCount := clk, quantum := false } with ⟨_, hs, _⟩
+    simp [SyncEffect.matches, hs]
+  · rcases hio.2 hr { clkCount := clk, quantum := false } with ⟨_, hs, _⟩
+    exact ⟨_, by dsimp only [SyncEffect.matches]; rw [hs]⟩
+  · rcases hio.2 hr { clkCount := clk, quantum := false } with ⟨_, v, hs, _⟩
+    exact ⟨v, by dsimp only [SyncEffect.matches]; rw [hs]⟩
+  · rcases hcm hr with ⟨⟨r, he⟩, _⟩
+    rcases hio.2 r he { clkCount := clk, quantum := false } with ⟨_, hs, _⟩
+    simp [SyncEffect.matches, hs]
+  · rcases hio { clkCount := clk, quantum := false } with ⟨_, hs, _⟩
+    simp [SyncEffect.matches, hs]
+  · rcases hio { clkCount := clk, quantum := false } with ⟨_, hs, _⟩
+    simp [SyncEffect.matches, hs]
+  · rcases hio.2 hr { clkCount := clk, quantum := false } with ⟨_, hs, _⟩
+    simp [SyncEffect.matches, hs]
+  · rcases hio { clkCount := clk, quantum := false } with ⟨hs, _⟩
+    simp [SyncEffect.matches, hs]
+
 private theorem kahn4_step_sync
     (spec : Kahn4ObsSpec Inp imemPred validInp feedInputs expectedOut)
     {inp₁ inp₂ : Inp} {p : Vec4 Nat} {s₁ s₂ : BioSystem}
@@ -708,87 +764,73 @@ private theorem kahn4_step_sync
         obtain ⟨hA₂, hst₂⟩ := hc₂.1 hr₂
         have hstEq : (stepSystem s₁ (.coreStep cid clk)).2 =
             (stepSystem s₂ (.coreStep cid clk)).2 := by
-          rw [hst₁, hst₂]
-          cases h1 : ((spec.tr inp₁ cid)[p.get cid]'hk₁).2.2 <;>
-          cases h2 : ((spec.tr inp₂ cid)[p.get cid]'hk₂).2.2 <;>
-          simp only [h1, h2, BioIoOp.commKind] at hck <;> try cases hck
-          all_goals rfl
+          rw [hst₁, hst₂]; exact congrArg some (commKind_ready_status _ _ hck)
         have hSync' : SysSyncEq (stepSystem s₁ (.coreStep cid clk)).1
             (stepSystem s₂ (.coreStep cid clk)).1 := by
           have hsc₁ := stepSystem_coreEnabled_get_true s₁ cid clk h₁.2.1
           have hsc₂ := stepSystem_coreEnabled_get_true s₂ cid clk h₂.2.1
           dsimp only at hsc₁ hsc₂
           rw [hsc₁, hsc₂]
-          have hio₁ := (spec.coreAt_step inp₁ cid (p.get cid) hk₁ (s₁.cores.get cid)
-            (s₁.shared.imems.get cid) s₁.shared h₁.1 (h₁.2.2.2.1 cid) rfl).2.2.2.2.2
-          have hio₂ := (spec.coreAt_step inp₂ cid (p.get cid) hk₂ (s₂.cores.get cid)
-            (s₂.shared.imems.get cid) s₂.shared h₂.1 (h₂.2.2.2.1 cid) rfl).2.2.2.2.2
-          have hcm₁ := spec.comm_step inp₁ p s₁.shared cid hk₁ h₁.1 h₁.2.2.2.2
-          have hcm₂ := spec.comm_step inp₂ p s₂.shared cid hk₂ h₂.1 h₂.2.2.2.2
-          cases h1 : ((spec.tr inp₁ cid)[p.get cid]'hk₁).2.2 <;>
-          cases h2 : ((spec.tr inp₂ cid)[p.get cid]'hk₂).2.2 <;>
-          simp only [h1, h2, BioIoOp.commKind] at hck hio₁ hio₂ hcm₁ hcm₂ hr₁ hr₂ <;>
-          try cases hck
-          · rcases hio₁ _ with ⟨_, _, hs1, _, _⟩
-            rcases hio₂ _ with ⟨_, _, hs2, _, _⟩
-            rw [hs1, hs2]
-            exact hs
-          · rcases hio₁ _ with ⟨_, hs1, _⟩
-            rcases hio₂ _ with ⟨_, hs2, _⟩
-            rw [hs1, hs2]
-            exact hs
-          · rcases hio₁.2 hr₁ _ with ⟨_, hs1, _⟩
-            rcases hio₂.2 hr₂ _ with ⟨_, hs2, _⟩
-            rw [hs1, hs2]
-            exact sysSyncEq_push hs _ _ _
-          · rcases hio₁.2 hr₁ _ with ⟨_, hs1, _⟩
-            rcases hio₂.2 hr₂ _ with ⟨_, _, hs2, _⟩
-            rw [hs1, hs2]
-            exact sysSyncEq_push hs _ _ _
-          · rcases hio₁.2 hr₁ _ with ⟨_, _, hs1, _⟩
-            rcases hio₂.2 hr₂ _ with ⟨_, hs2, _⟩
-            rw [hs1, hs2]
-            exact sysSyncEq_push hs _ _ _
-          · rcases hio₁.2 hr₁ _ with ⟨_, _, hs1, _⟩
-            rcases hio₂.2 hr₂ _ with ⟨_, _, hs2, _⟩
-            rw [hs1, hs2]
-            exact sysSyncEq_push hs _ _ _
-          · rcases hcm₁ hr₁ with ⟨⟨r1, he1⟩, _⟩
-            rcases hcm₂ hr₂ with ⟨⟨r2, he2⟩, _⟩
-            rcases hio₁.2 r1 he1 _ with ⟨_, hs1, _⟩
-            rcases hio₂.2 r2 he2 _ with ⟨_, hs2, _⟩
-            rw [hs1, hs2]
-            exact sysSyncEq_pop hs _
-          · rcases hio₁ _ with ⟨_, hs1, _⟩
-            rcases hio₂ _ with ⟨_, hs2, _⟩
-            rw [hs1, hs2]
-            exact ⟨hs.1, hs.2.1, by simp [hs.2.2.1], hs.2.2.2⟩
-          · rcases hio₁ _ with ⟨_, hs1, _⟩
-            rcases hio₂ _ with ⟨_, hs2, _⟩
-            rw [hs1, hs2]
-            exact ⟨hs.1, hs.2.1, by simp [hs.2.2.1], hs.2.2.2⟩
-          · rcases hio₁.2 hr₁ _ with ⟨_, hs1, _⟩
-            rcases hio₂.2 hr₂ _ with ⟨_, hs2, _⟩
-            rw [hs1, hs2]
-            exact hs
-          · rcases hio₁ _ with ⟨hs1, _⟩
-            rcases hio₂ _ with ⟨hs2, _⟩
-            rw [hs1, hs2]
-            exact hs
+          have he₁ := kahn4_core_syncEffect spec h₁ cid clk hk₁ hr₁
+          have he₂ := kahn4_core_syncEffect spec h₂ cid clk hk₂ hr₂
+          rw [← hck] at he₂
+          have hSame : SyncEffect.same.matches s₁ cid clk → SyncEffect.same.matches s₂ cid clk →
+              SysSyncEq
+                { s₁ with
+                  cores := s₁.cores.set cid (stepCore cid (s₁.cores.get cid) s₁.shared
+                    { clkCount := clk, quantum := false }).1,
+                  shared := (stepCore cid (s₁.cores.get cid) s₁.shared
+                    { clkCount := clk, quantum := false }).2.1 }
+                { s₂ with
+                  cores := s₂.cores.set cid (stepCore cid (s₂.cores.get cid) s₂.shared
+                    { clkCount := clk, quantum := false }).1,
+                  shared := (stepCore cid (s₂.cores.get cid) s₂.shared
+                    { clkCount := clk, quantum := false }).2.1 } :=
+            fun ⟨hf1, hev1, hfe1⟩ ⟨hf2, hev2, hfe2⟩ =>
+              ⟨hs.1, fun f => by dsimp only; rw [hf1, hf2]; exact hs.2.1 f,
+                by dsimp only; rw [hev1, hev2]; exact hs.2.2.1,
+                by dsimp only; rw [hfe1, hfe2]; exact hs.2.2.2⟩
+          cases hck1 : ((spec.tr inp₁ cid)[p.get cid]'hk₁).2.2.commKind with
+          | pure => rw [hck1] at he₁ he₂; exact hSame he₁ he₂
+          | readClk => rw [hck1] at he₁ he₂; exact hSame he₁ he₂
+          | fifoPush fid =>
+            rw [hck1] at he₁ he₂
+            rcases he₁ with ⟨v1, h1'⟩; rcases he₂ with ⟨v2, h2'⟩
+            dsimp only [SyncEffect.matches] at h1' h2'
+            have hs' := sysSyncEq_push hs fid v1 v2
+            exact ⟨hs'.1, fun f => by dsimp only; rw [h1', h2']; exact hs'.2.1 f,
+              by dsimp only; rw [h1', h2']; exact hs'.2.2.1,
+              by dsimp only; rw [h1', h2']; exact hs'.2.2.2⟩
+          | fifoPop fid =>
+            rw [hck1] at he₁ he₂
+            dsimp only [SyncEffect.matches] at he₁ he₂
+            have hs' := sysSyncEq_pop hs fid
+            exact ⟨hs'.1, fun f => by dsimp only; rw [he₁, he₂]; exact hs'.2.1 f,
+              by dsimp only; rw [he₁, he₂]; exact hs'.2.2.1,
+              by dsimp only; rw [he₁, he₂]; exact hs'.2.2.2⟩
+          | evSet m =>
+            rw [hck1] at he₁ he₂
+            dsimp only [SyncEffect.matches] at he₁ he₂
+            exact ⟨hs.1, fun f => by dsimp only; rw [he₁, he₂]; exact hs.2.1 f,
+              by dsimp only; rw [he₁, he₂]; exact congrArg (· ||| m) hs.2.2.1,
+              by dsimp only; rw [he₁, he₂]; exact hs.2.2.2⟩
+          | evClr m =>
+            rw [hck1] at he₁ he₂
+            dsimp only [SyncEffect.matches] at he₁ he₂
+            exact ⟨hs.1, fun f => by dsimp only; rw [he₁, he₂]; exact hs.2.1 f,
+              by dsimp only; rw [he₁, he₂]; exact congrArg (· &&& ~~~m) hs.2.2.1,
+              by dsimp only; rw [he₁, he₂]; exact hs.2.2.2⟩
+          | evWait _ => rw [hck1] at he₁ he₂; exact hSame he₁ he₂
+          | halt => rw [hck1] at he₁ he₂; exact hSame he₁ he₂
         exact ⟨p.set cid (p.get cid + 1), hA₁, hA₂, hSync', hstEq⟩
       · have hr₂ : ¬ bioOpReady ((spec.tr inp₂ cid)[p.get cid]'hk₂).2.2 s₂.shared :=
           fun h => hr₁ (hrIff.mpr h)
         obtain ⟨heq₁, hst₁⟩ := hc₁.2 hr₁
         obtain ⟨heq₂, hst₂⟩ := hc₂.2 hr₂
-        have hstEq : (stepSystem s₁ (.coreStep cid clk)).2 =
-            (stepSystem s₂ (.coreStep cid clk)).2 := by
-          rw [hst₁, hst₂]
-          cases h1 : ((spec.tr inp₁ cid)[p.get cid]'hk₁).2.2 <;>
-          cases h2 : ((spec.tr inp₂ cid)[p.get cid]'hk₂).2.2 <;>
-          simp only [h1, h2, BioIoOp.commKind] at hck <;> try cases hck
-          all_goals rfl
         rw [heq₁, heq₂]
-        exact ⟨p, h₁, h₂, hs, hstEq⟩
+        exact ⟨p, h₁, h₂, hs, by
+          rw [hst₁, hst₂]
+          exact congrArg some (commKind_blocked_status _ _ hck)⟩
     · have hge₁ : ¬ p.get cid < (spec.tr inp₁ cid).length := hL₁.symm ▸ hlt
       have hge₂ : ¬ p.get cid < (spec.tr inp₂ cid).length := hL₂.symm ▸ hlt
       rw [dite_eq_right hge₁] at hc₁
