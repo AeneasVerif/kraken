@@ -55,7 +55,7 @@ theorem mkDPWords_spec {z : L32} (hz1 : 1 ≤ words32Nat z) (hzp : words32Nat z 
     words32Nat_natToWords32_of_lt hlt
   refine ⟨hlen, hval ▸ hlt, ?_⟩
   rw [hval]
-  have hne : words32Nat z % p256 ≠ 0 := by rw [Nat.mod_eq_of_lt hzp]; omega
+  have hne : words32Nat z % p256 ≠ 0 := by rw [Nat.mod_eq_of_lt hzp]; lia
   have hinv : (words32Nat z * fpInv (words32Nat z)) % p256 = 1 := by
     have h := fpDiv_mul_cancel (a := 1) (b := words32Nat z) hne
     unfold fpDiv fpMul at h

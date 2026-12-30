@@ -88,7 +88,7 @@ theorem toFp_fromMont_fpSub' (a b : Nat) :
       have hdm : b / p256 * p256 + b % p256 = b := by
         rw [Nat.mul_comm]; exact Nat.div_add_mod b p256
       have heq : a % p256 + (p256 - b % p256) + b = a % p256 + (b / p256 + 1) * p256 := by
-        rw [Nat.add_mul, Nat.one_mul]; omega
+        rw [Nat.add_mul, Nat.one_mul]; lia
       rw [heq, Nat.add_mul_mod_self_right, Nat.mod_mod]
     rw [Nat.mul_mod, hadd, ← Nat.mul_mod, Nat.mod_mul_mod]
   grobner
@@ -180,17 +180,17 @@ theorem wordToFp_mul3 (x : Nat) :
     unfold fromMont fpAdd
     rw [Nat.mod_mod, Nat.mod_mod, Nat.mod_mul_mod, Nat.mod_mul_mod]
     have hadd : ((x + x) % p256 + x) % p256 = (3 * x) % p256 := by
-      rw [Nat.mod_add_mod]; congr 1; omega
+      rw [Nat.mod_add_mod]; congr 1; lia
     rw [Nat.mul_mod ((x + x) % p256 + x), hadd, ← Nat.mul_mod]
   rw [h3, toFp_fromMont_fpAdd', toFp_fromMont_fpAdd']
   grobner
 
 theorem halve_lt_p256 {y : Nat} (hy : y < p256) :
     (y + (y % 2) * p256) / 2 < p256 := by
-  have hm : y % 2 = 0 ∨ y % 2 = 1 := by omega
+  have hm : y % 2 = 0 ∨ y % 2 = 1 := by lia
   rcases hm with h0 | h1
-  · rw [h0]; omega
-  · rw [h1]; omega
+  · rw [h0]; lia
+  · rw [h1]; lia
 
 theorem wordToFp_halve {y : L32} (hy : words32Nat y < p256) :
     wordToFp (natToWords32 8 ((words32Nat y + (words32Nat y % 2) * p256) / 2)) =
@@ -203,10 +203,10 @@ theorem wordToFp_halve {y : L32} (hy : words32Nat y < p256) :
     have hsum : (words32Nat y + (words32Nat y % 2) * p256) / 2 +
         (words32Nat y + (words32Nat y % 2) * p256) / 2 =
         words32Nat y + (words32Nat y % 2) * p256 := by
-      have hm : words32Nat y % 2 = 0 ∨ words32Nat y % 2 = 1 := by omega
+      have hm : words32Nat y % 2 = 0 ∨ words32Nat y % 2 = 1 := by lia
       rcases hm with h0 | h1
-      · rw [h0]; omega
-      · rw [h1]; omega
+      · rw [h0]; lia
+      · rw [h1]; lia
     rw [hsum, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hy]
   have h2fp : (2 : Fin p256) * wordToFp (natToWords32 8 ((words32Nat y + (words32Nat y % 2) *
     p256) / 2)) =
@@ -303,7 +303,7 @@ private theorem c0Phase0CSpec_indep' (qxM qyM dP u1 u2 : L32) (s1 s2 : C0Slots) 
         · have : i = ⟨0, by decide⟩ := Fin.ext hi0; rw [this]; exact ha0
         by_cases hi1 : i.val = 1
         · have : i = ⟨1, by decide⟩ := Fin.ext hi1; rw [this]; exact ha1
-        have hi2 : i.val = 2 := by omega
+        have hi2 : i.val = 2 := by lia
         have : i = ⟨2, by decide⟩ := Fin.ext hi2; rw [this]; exact ha2)
     have hmOut : ∀ i : Fin 8, i.val ≠ 7 →
         c0BcProgMask c0BcDblu (fun j => decide (j.val < 3)) i = true := by decide
@@ -931,15 +931,15 @@ theorem c1_cmd_low_bits (entry : W32) (low : W32) (hlow : low = 2#32 ∨ low = 3
     rcases hlow with rfl | rfl <;>
     · simp only [cmd, BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
       by_cases h2 : i < 2
-      · rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;> simp
+      · rcases (by lia : i = 0 ∨ i = 1) with rfl | rfl <;> simp
       · have h30 : (3#32 : W32).getLsbD i = false := by
           simp only [BitVec.getLsbD]
           exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : (3#32).toNat < 2 ^ 2)
-            (Nat.pow_le_pow_right (by decide) (by omega)))
+            (Nat.pow_le_pow_right (by decide) (by lia)))
         have h20 : (2#32 : W32).getLsbD i = false := by
           simp only [BitVec.getLsbD]
           exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : (2#32).toNat < 2 ^ 2)
-            (Nat.pow_le_pow_right (by decide) (by omega)))
+            (Nat.pow_le_pow_right (by decide) (by lia)))
         simp [h30, h20]
   have hne : cmd ≠ 0#32 := by
     intro h0; rw [h0] at h1; rcases hlow with rfl | rfl <;> cases h1
@@ -950,12 +950,12 @@ theorem c1_cmd_low_bits (entry : W32) (low : W32) (hlow : low = 2#32 ∨ low = 3
     · simp only [cmd, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or,
         BitVec.getLsbD_shiftLeft]
       by_cases h5 : i < 5
-      · rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4) with
+      · rcases (by lia : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4) with
           rfl | rfl | rfl | rfl | rfl <;> simp
       · have h31 : (31#32 : W32).getLsbD i = false := by
           simp only [BitVec.getLsbD]
           exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : (31#32).toNat < 2 ^ 5)
-            (Nat.pow_le_pow_right (by decide) (by omega)))
+            (Nat.pow_le_pow_right (by decide) (by lia)))
         rw [h31, Bool.and_false, Bool.and_false]
   have h3 : (cmd.ushiftRight 7) &&& 1#32 = (entry.ushiftRight 5) &&& 1#32 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -969,7 +969,7 @@ theorem c1_cmd_low_bits (entry : W32) (low : W32) (hlow : low = 2#32 ∨ low = 3
       · have h10 : (1#32 : W32).getLsbD i = false := by
           simp only [BitVec.getLsbD]
           exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : (1#32).toNat < 2 ^ 1)
-            (Nat.pow_le_pow_right (by decide) (by omega)))
+            (Nat.pow_le_pow_right (by decide) (by lia)))
         rw [h10, Bool.and_false, Bool.and_false]
   exact ⟨hne, h1, h2, h3⟩
 
@@ -1367,13 +1367,13 @@ theorem c0Phase2_verdict_spec {rWs x1 y1 z1 : L32} {isInf : Bool} {R : AffPt}
           intro hm
           rcases hcmp.mpr hm with ha | ⟨hlt, _⟩
           · exact h1 (hrZ2Iff.mpr ha)
-          · have hp := p256_lt_pow256; omega
+          · have hp := p256_lt_pow256; lia
         simp [hne]
       · rw [ite_eq_right hge256]
         let rPlusN := natToWords32 8 ((words32Nat rWs + n256) % 2 ^ 256)
         have hrpnVal : words32Nat rPlusN = words32Nat rWs + n256 := by
           dsimp only [rPlusN]
-          rw [words32Nat_natToWords32, Nat.mod_mod, Nat.mod_eq_of_lt (by omega)]
+          rw [words32Nat_natToWords32, Nat.mod_mod, Nat.mod_eq_of_lt (by lia)]
         by_cases hltP : words32Nat rPlusN < p256
         · rw [ite_eq_left hltP]
           let r2M := natToWords32 8 (montMul (words32Nat rPlusN) (words32Nat constR2PWords))
@@ -1392,7 +1392,7 @@ theorem c0Phase2_verdict_spec {rWs x1 y1 z1 : L32} {isInf : Bool} {R : AffPt}
           by_cases h2 : r2Z2 = x1
           · rw [ite_eq_left h2]
             have hmod : rx % n256 = words32Nat rWs :=
-              hcmp.mp (Or.inr ⟨by omega, hr2Iff.mp h2⟩)
+              hcmp.mp (Or.inr ⟨by lia, hr2Iff.mp h2⟩)
             simp [hmod]
           · rw [ite_eq_right h2]
             have hne : rx % n256 ≠ words32Nat rWs := by
@@ -1406,7 +1406,7 @@ theorem c0Phase2_verdict_spec {rWs x1 y1 z1 : L32} {isInf : Bool} {R : AffPt}
             intro hm
             rcases hcmp.mpr hm with ha | ⟨hlt, _⟩
             · exact h1 (hrZ2Iff.mpr ha)
-            · omega
+            · lia
           simp [hne]
 
 end

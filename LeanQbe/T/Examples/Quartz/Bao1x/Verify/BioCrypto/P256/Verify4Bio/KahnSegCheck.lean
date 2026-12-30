@@ -316,7 +316,7 @@ private theorem vcSound_extend {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SP
   intro c m hm
   obtain ⟨hmL, hmk, hmc, hcaus⟩ := h c m hm
   rw [take_succ_eq s hn]
-  refine ⟨by rw [List.length_append]; omega, hmk, ?_, hwCausalEq_append_left hcaus⟩
+  refine ⟨by rw [List.length_append]; lia, hmk, ?_, hwCausalEq_append_left hcaus⟩
   rw [List.getElem_append_left hmL]; exact hmc
 
 private theorem vcSound_base {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPlan}
@@ -324,16 +324,16 @@ private theorem vcSound_base {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPla
     {preVC : Vec4 Nat}
     (hPre0 : preVC.get cid = 0 → ∀ c2 m, preVC.get c2 = m + 1 → False)
     (hPreK : ∀ k, preVC.get cid = k + 1 →
-      ∃ hk : k < n, (s[k]'(by omega)).1 = cid ∧ VcSound initN initEv (s.take n) preVC k) :
+      ∃ hk : k < n, (s[k]'(by lia)).1 = cid ∧ VcSound initN initEv (s.take n) preVC k) :
     VcSound initN initEv (s.take (n + 1)) (preVC.set cid (n + 1)) n := by
   intro c m hm
-  have hlen1 : (s.take (n + 1)).length = n + 1 := by rw [List.length_take]; omega
+  have hlen1 : (s.take (n + 1)).length = n + 1 := by rw [List.length_take]; lia
   by_cases hc : c = cid
   · subst hc
     rw [Vec4.get_set_same] at hm
-    have hmn : m = n := by omega
+    have hmn : m = n := by lia
     rcases hmn with rfl
-    refine ⟨by omega, Nat.le_refl _, ?_, .refl m (by omega)⟩
+    refine ⟨by lia, Nat.le_refl _, ?_, .refl m (by lia)⟩
     rw [List.getElem_take]; exact hcid
   · rw [Vec4.get_set_of_ne _ (Ne.symm hc)] at hm
     cases hp : preVC.get cid with
@@ -341,11 +341,11 @@ private theorem vcSound_base {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPla
     | succ k =>
       obtain ⟨hk, hkc, hvc⟩ := hPreK k hp
       obtain ⟨hmL, hmk, hmc, hcaus⟩ := vcSound_extend hn hvc c m hm
-      have hkL : k < (s.take (n + 1)).length := by omega
+      have hkL : k < (s.take (n + 1)).length := by lia
       have hkn : HwCausalEq initN initEv (s.take (n + 1)) k n :=
-        hwCausalEq_prog' hkL (by omega) (by omega)
+        hwCausalEq_prog' hkL (by lia) (by lia)
           (by rw [List.getElem_take, List.getElem_take]; exact hkc.trans hcid.symm)
-      exact ⟨hmL, by omega, hmc, hwCausalEq_trans' hcaus hkn⟩
+      exact ⟨hmL, by lia, hmc, hwCausalEq_trans' hcaus hkn⟩
 
 private theorem vcSound_max {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPlan}
     {vc1 vc2 : Vec4 Nat} {k : Nat}
@@ -355,7 +355,7 @@ private theorem vcSound_max {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPlan
   rw [vcMax_get] at hm
   by_cases hge : vc1.get c ≥ vc2.get c
   · rw [Nat.max_eq_left hge] at hm; exact h1 c m hm
-  · rw [Nat.max_eq_right (by omega)] at hm; exact h2 c m hm
+  · rw [Nat.max_eq_right (by lia)] at hm; exact h2 c m hm
 
 private theorem vcSound_step_pred {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPlan}
     {vc : Vec4 Nat} {p k : Nat}
@@ -363,7 +363,7 @@ private theorem vcSound_step_pred {initN : Vec4 Nat} {initEv : Nat → Nat} {s :
     VcSound initN initEv s vc k := by
   intro c m hm
   obtain ⟨hmL, hmp, hmc, hcaus⟩ := hp c m hm
-  exact ⟨hmL, by have := hpred.2.2.1; omega, hmc,
+  exact ⟨hmL, by have := hpred.2.2.1; lia, hmc,
     hwCausalEq_trans' hcaus (.step hpred (.refl k hpred.2.1))⟩
 
 private theorem ordOk_witness {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPlan}
@@ -371,26 +371,26 @@ private theorem ordOk_witness {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPl
     {preVC : Vec4 Nat}
     (hPre0 : preVC.get cid = 0 → ∀ c2 m, preVC.get c2 = m + 1 → False)
     (hPreK : ∀ k, preVC.get cid = k + 1 →
-      ∃ hk : k < n, (s[k]'(by omega)).1 = cid ∧ VcSound initN initEv (s.take n) preVC k)
-    {lc : CoreId} {li : Nat} (hli : li < n) (hlc : (s[li]'(by omega)).1 = lc)
+      ∃ hk : k < n, (s[k]'(by lia)).1 = cid ∧ VcSound initN initEv (s.take n) preVC k)
+    {lc : CoreId} {li : Nat} (hli : li < n) (hlc : (s[li]'(by lia)).1 = lc)
     (hord : ordOk preVC (some (lc, li)) = true) :
-    ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; omega)).1 = cid ∧
+    ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; lia)).1 = cid ∧
       HwCausalEq initN initEv (s.take (n + 1)) li r := by
   simp only [ordOk, decide_eq_true_eq] at hord
   cases hpc : preVC.get cid with
   | zero =>
     cases hpl : preVC.get lc with
-    | zero => omega
+    | zero => lia
     | succ m => exact False.elim (hPre0 hpc lc m hpl)
   | succ k =>
     obtain ⟨hk, hkc, hvc⟩ := hPreK k hpc
     cases hpl : preVC.get lc with
-    | zero => omega
+    | zero => lia
     | succ m =>
       obtain ⟨hmL, hmk, hmc, hcaus⟩ := vcSound_extend hn hvc lc m hpl
-      have hliL : li < (s.take (n + 1)).length := by rw [List.length_take]; omega
+      have hliL : li < (s.take (n + 1)).length := by rw [List.length_take]; lia
       have hprog : HwCausalEq initN initEv (s.take (n + 1)) li m :=
-        hwCausalEq_prog' hliL hmL (by omega) (by rw [List.getElem_take]; exact hlc.trans hmc.symm)
+        hwCausalEq_prog' hliL hmL (by lia) (by rw [List.getElem_take]; exact hlc.trans hmc.symm)
       exact ⟨k, hk, by rw [List.getElem_take]; exact hkc, hwCausalEq_trans' hprog hcaus⟩
 
 private theorem headOk_extend_miss {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPlan}
@@ -405,11 +405,11 @@ private theorem headOk_extend_miss {initN : Vec4 Nat} {initEv : Nat → Nat} {s 
     by_cases hlt : i < (s.take n).length
     · rw [List.getElem_append_left hlt]; exact hH i hlt
     · have heq : i - (s.take n).length = 0 :=
-        by rw [List.length_append, List.length_singleton] at hi; omega
-      rw [List.getElem_append_right (by omega)]; simpa [heq] using hmiss
+        by rw [List.length_append, List.length_singleton] at hi; lia
+      rw [List.getElem_append_right (by lia)]; simpa [heq] using hmiss
   | some v =>
     obtain ⟨⟨j0, hj0, hp0⟩, hBody⟩ := hH
-    refine ⟨⟨j0, by rw [List.length_append]; omega,
+    refine ⟨⟨j0, by rw [List.length_append]; lia,
       by rw [List.getElem_append_left hj0]; exact hp0⟩, ?_⟩
     intro j hj hpj c hvc
     by_cases hlt : j < (s.take n).length
@@ -421,8 +421,8 @@ private theorem headOk_extend_miss {initN : Vec4 Nat} {initEv : Nat → Nat} {s 
           by rw [List.getElem_append_left (Nat.lt_trans hr hlt)]; exact hrc,
           hwCausalEq_append_left har⟩
     · have heq : j - (s.take n).length = 0 :=
-        by rw [List.length_append, List.length_singleton] at hj; omega
-      rw [List.getElem_append_right (by omega)] at hpj
+        by rw [List.length_append, List.length_singleton] at hj; lia
+      rw [List.getElem_append_right (by lia)] at hpj
       simp only [heq, List.getElem_singleton, hmiss] at hpj; cases hpj
 
 private theorem headOk_extend_hit {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPlan}
@@ -432,24 +432,24 @@ private theorem headOk_extend_hit {initN : Vec4 Nat} {initEv : Nat → Nat} {s :
     (hH : HeadOk initN initEv (s.take n) p (headFromVC first))
     (hPre0 : preVC.get cid = 0 → ∀ c2 m, preVC.get c2 = m + 1 → False)
     (hPreK : ∀ k, preVC.get cid = k + 1 →
-      ∃ hk : k < n, (s[k]'(by omega)).1 = cid ∧ VcSound initN initEv (s.take n) preVC k)
-    (hCross : ∀ i (hi : i < n), p (s[i]'(by omega)) = true →
-      ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; omega)).1 = cid ∧
+      ∃ hk : k < n, (s[k]'(by lia)).1 = cid ∧ VcSound initN initEv (s.take n) preVC k)
+    (hCross : ∀ i (hi : i < n), p (s[i]'(by lia)) = true →
+      ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; lia)).1 = cid ∧
         HwCausalEq initN initEv (s.take (n + 1)) i r) :
     HeadOk initN initEv (s.take (n + 1)) p
       (headFromVC (match first with | some x => some x | none => some (cid, preVC))) := by
-  have hlenN : (s.take n).length = n := by rw [List.length_take]; omega
-  have hlen1 : (s.take (n + 1)).length = n + 1 := by rw [List.length_take]; omega
+  have hlenN : (s.take n).length = n := by rw [List.length_take]; lia
+  have hlen1 : (s.take (n + 1)).length = n + 1 := by rw [List.length_take]; lia
   cases first with
   | none =>
     simp only [headFromVC, Option.map_some]
-    refine ⟨⟨n, by omega, by rw [List.getElem_take]; exact hhit⟩, ?_⟩
+    refine ⟨⟨n, by lia, by rw [List.getElem_take]; exact hhit⟩, ?_⟩
     intro j hj hpj c hvc
     by_cases hlt : j < n
-    · have hp' : p ((s.take n)[j]'(by omega)) = false := hH j (by omega)
+    · have hp' : p ((s.take n)[j]'(by lia)) = false := hH j (by lia)
       rw [List.getElem_take] at hp' hpj
       rw [hp'] at hpj; cases hpj
-    · have hjn : j = n := by omega
+    · have hjn : j = n := by lia
       subst hjn
       rw [List.getElem_take, hcid]
       have hvc' : (cid == c) = true ∨ 0 < preVC.get c := by
@@ -462,24 +462,24 @@ private theorem headOk_extend_hit {initN : Vec4 Nat} {initEv : Nat → Nat} {s :
       · cases hpc : preVC.get cid with
         | zero =>
           cases hpc2 : preVC.get c with
-          | zero => omega
+          | zero => lia
           | succ m => exact False.elim (hPre0 hpc c m hpc2)
         | succ k =>
           obtain ⟨hk, hkc, hvcS⟩ := hPreK k hpc
           cases hpc2 : preVC.get c with
-          | zero => omega
+          | zero => lia
           | succ m =>
             obtain ⟨hmL, hmk, hmc, hcaus⟩ := vcSound_extend hn hvcS c m hpc2
             right
-            refine ⟨m, k, by omega, hk, hmc, by rw [List.getElem_take]; exact hkc, hcaus⟩
+            refine ⟨m, k, by lia, hk, hmc, by rw [List.getElem_take]; exact hkc, hcaus⟩
   | some x =>
     dsimp only
     obtain ⟨⟨j0, hj0, hp0⟩, hBody⟩ := hH
-    have hj0Lt : j0 < n := by omega
-    refine ⟨⟨j0, by omega, by rw [List.getElem_take]; simpa [List.getElem_take] using hp0⟩, ?_⟩
+    have hj0Lt : j0 < n := by lia
+    refine ⟨⟨j0, by lia, by rw [List.getElem_take]; simpa [List.getElem_take] using hp0⟩, ?_⟩
     intro j hj hpj c hvc
     by_cases hlt : j < n
-    · have hj' : j < (s.take n).length := by omega
+    · have hj' : j < (s.take n).length := by lia
       have hpj' : p ((s.take n)[j]'hj') = true := by rw [List.getElem_take] at hpj ⊢; exact hpj
       rcases hBody j hj' hpj' c hvc with hc | ⟨a, r, ha, hr, hac, hrc, har⟩
       · left; rw [List.getElem_take] at hc ⊢; exact hc
@@ -490,22 +490,22 @@ private theorem headOk_extend_hit {initN : Vec4 Nat} {initEv : Nat → Nat} {s :
         · have h1 : HwCausalEq initN initEv (s.take n ++ [s[n]'hn]) a r :=
             hwCausalEq_append_left har
           rwa [← take_succ_eq s hn] at h1
-    · have hjn : j = n := by omega
+    · have hjn : j = n := by lia
       rcases hjn with rfl
       rw [List.getElem_take, hcid]
-      have hp0' : p (s[j0]'(by omega)) = true := by simpa [List.getElem_take] using hp0
+      have hp0' : p (s[j0]'(by lia)) = true := by simpa [List.getElem_take] using hp0
       obtain ⟨r, hr, hrc, hjr⟩ := hCross j0 hj0Lt hp0'
       rcases hBody j0 hj0 hp0 c hvc with hcj0 | ⟨a, r0, ha, hr0, hac, hr0c, har⟩
       · right
         refine ⟨j0, r, hj0Lt, hr, ?_, hrc, hjr⟩
         rw [List.getElem_take] at hcj0 ⊢; exact hcj0.symm
       · right
-        refine ⟨a, r, by omega, hr, ?_, hrc, ?_⟩
+        refine ⟨a, r, by lia, hr, ?_, hrc, ?_⟩
         · rw [List.getElem_take] at hac ⊢; exact hac
         · have h1 : HwCausalEq initN initEv (s.take (j + 1)) a r0 := by
             rw [take_succ_eq s hn]; exact hwCausalEq_append_left har
           have h2 : HwCausalEq initN initEv (s.take (j + 1)) r0 j0 :=
-            hwCausalEq_prog' (by omega) (by omega) (by omega)
+            hwCausalEq_prog' (by lia) (by lia) (by lia)
               (by rw [List.getElem_take, List.getElem_take]; simpa [List.getElem_take] using hr0c)
           exact hwCausalEq_trans' h1 (hwCausalEq_trans' h2 hjr)
 
@@ -539,7 +539,7 @@ private theorem scanInv_init (initN : Vec4 Nat) (initEv : List Nat) (s : SPlan) 
     refine ⟨(fun _ _ h => by cases h), fun k hk => ?_, fun c2 m hm => ?_⟩
     · have hz : (initScanSt.coreVC.get c).get c = 0 := by
         rcases c with ⟨j, hj⟩; match j, hj with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
-      omega
+      lia
     · have hz : (initScanSt.coreVC.get c).get c2 = 0 := by
         rcases c with ⟨j1, hj1⟩; rcases c2 with ⟨j2, hj2⟩
         match j1, hj1, j2, hj2 with
@@ -547,7 +547,7 @@ private theorem scanInv_init (initN : Vec4 Nat) (initEv : List Nat) (s : SPlan) 
         | 1, _, 0, _ | 1, _, 1, _ | 1, _, 2, _ | 1, _, 3, _
         | 2, _, 0, _ | 2, _, 1, _ | 2, _, 2, _ | 2, _, 3, _
         | 3, _, 0, _ | 3, _, 1, _ | 3, _, 2, _ | 3, _, 3, _ => rfl
-      omega
+      lia
   hPushVCs := fun ⟨k, hk⟩ => by
     match k, hk with
     | 0, _ | 1, _ | 2, _ | 3, _ =>
@@ -557,7 +557,7 @@ private theorem scanInv_init (initN : Vec4 Nat) (initEv : List Nat) (s : SPlan) 
     have hrep : (List.replicate 10 0).getD b 0 = 0 := by
       simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate, hb, ↓reduceIte,
         Option.getD_some]
-    dsimp only [initScanSt, evAt] at hr; rw [hrep] at hr; omega
+    dsimp only [initScanSt, evAt] at hr; rw [hrep] at hr; lia
   hWait := fun b hb => by
     have hrep : (List.replicate 10 (none : Option (CoreId × Nat × Nat))).getD b none = none := by
       simp only [List.getD_eq_getElem?_getD, List.getElem?_replicate, hb, ↓reduceIte,
@@ -597,21 +597,21 @@ private theorem scanInv_init (initN : Vec4 Nat) (initEv : List Nat) (s : SPlan) 
 private theorem sPlanCausalOk_extend {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPlan}
     {n : Nat} (hn : n < s.length)
     (hPrev : SPlanCausalOk initN initEv (s.take n))
-    (hNewPush : ∀ i (hi : i < n) fid, isPushF fid (s[i]'(by omega)).2 = true →
+    (hNewPush : ∀ i (hi : i < n) fid, isPushF fid (s[i]'(by lia)).2 = true →
       isPushF fid (s[n]'hn).2 = true →
-      ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; omega)).1 = (s[n]'hn).1 ∧
+      ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; lia)).1 = (s[n]'hn).1 ∧
         HwCausalEq initN initEv (s.take (n + 1)) i r)
-    (hNewPop : ∀ i (hi : i < n) fid, isPopF fid (s[i]'(by omega)).2 = true →
+    (hNewPop : ∀ i (hi : i < n) fid, isPopF fid (s[i]'(by lia)).2 = true →
       isPopF fid (s[n]'hn).2 = true →
-      ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; omega)).1 = (s[n]'hn).1 ∧
+      ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; lia)).1 = (s[n]'hn).1 ∧
         HwCausalEq initN initEv (s.take (n + 1)) i r)
-    (hNewEv : ∀ i (hi : i < n) b, isEvClrB b (s[i]'(by omega)).2 = true →
+    (hNewEv : ∀ i (hi : i < n) b, isEvClrB b (s[i]'(by lia)).2 = true →
       isEvSetB b (s[n]'hn).2 = true →
-      ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; omega)).1 = (s[n]'hn).1 ∧
+      ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; lia)).1 = (s[n]'hn).1 ∧
         HwCausalEq initN initEv (s.take (n + 1)) i r)
-    (hNewAny : ∀ i (hi : i < n), isPopF 3 (s[i]'(by omega)).2 = true →
+    (hNewAny : ∀ i (hi : i < n), isPopF 3 (s[i]'(by lia)).2 = true →
       (s[n]'hn).2 = .pushAny 3 →
-      ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; omega)).1 = (s[n]'hn).1 ∧
+      ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; lia)).1 = (s[n]'hn).1 ∧
         HwCausalEq initN initEv (s.take (n + 1)) i r) :
     SPlanCausalOk initN initEv (s.take (n + 1)) := by
   have lift : ∀ {p₁ p₂ : CoreId × ShapeOp → Bool},
@@ -619,8 +619,8 @@ private theorem sPlanCausalOk_extend {initN : Vec4 Nat} {initEv : Nat → Nat} {
         p₁ ((s.take n)[i]'hi) = true → p₂ ((s.take n)[j]'hj) = true →
         ∃ r, ∃ hr : r < j, ((s.take n)[r]'(Nat.lt_trans hr hj)).1 = ((s.take n)[j]'hj).1 ∧
           HwCausalEq initN initEv (s.take n) i r) →
-      (∀ i (hi : i < n), p₁ (s[i]'(by omega)) = true → p₂ (s[n]'hn) = true →
-        ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; omega)).1 = (s[n]'hn).1 ∧
+      (∀ i (hi : i < n), p₁ (s[i]'(by lia)) = true → p₂ (s[n]'hn) = true →
+        ∃ r, ∃ hr : r < n, ((s.take (n + 1))[r]'(by rw [List.length_take]; lia)).1 = (s[n]'hn).1 ∧
           HwCausalEq initN initEv (s.take (n + 1)) i r) →
       ∀ i j (hi : i < (s.take (n + 1)).length) (hj : j < (s.take (n + 1)).length), i < j →
         p₁ ((s.take (n + 1))[i]'hi) = true → p₂ ((s.take (n + 1))[j]'hj) = true →
@@ -628,18 +628,18 @@ private theorem sPlanCausalOk_extend {initN : Vec4 Nat} {initEv : Nat → Nat} {
           ((s.take (n + 1))[j]'hj).1 ∧
           HwCausalEq initN initEv (s.take (n + 1)) i r := by
     intro p₁ p₂ hP hN i j hi hj hlt hp1 hp2
-    have hlen1 : (s.take (n + 1)).length = n + 1 := by rw [List.length_take]; omega
-    have hlenN : (s.take n).length = n := by rw [List.length_take]; omega
+    have hlen1 : (s.take (n + 1)).length = n + 1 := by rw [List.length_take]; lia
+    have hlenN : (s.take n).length = n := by rw [List.length_take]; lia
     by_cases hjn : j < n
-    · have hi' : i < (s.take n).length := by omega
-      have hj' : j < (s.take n).length := by omega
+    · have hi' : i < (s.take n).length := by lia
+      have hj' : j < (s.take n).length := by lia
       rw [List.getElem_take] at hp1 hp2 ⊢
       obtain ⟨r, hr, hrc, hir⟩ := hP i j hi' hj' hlt (by simpa [List.getElem_take] using hp1)
         (by simpa [List.getElem_take] using hp2)
       refine ⟨r, hr, ?_, ?_⟩
       · rw [List.getElem_take]; simpa [List.getElem_take] using hrc
       · rw [take_succ_eq s hn]; exact hwCausalEq_append_left hir
-    · have hjeq : j = n := by omega
+    · have hjeq : j = n := by lia
       subst hjeq
       rw [List.getElem_take] at hp1 hp2 ⊢
       exact hN i hlt hp1 hp2
@@ -668,51 +668,51 @@ private theorem sPlanSerialOk_extend {initN : Vec4 Nat} {initEv : Nat → Nat} {
     (hSerN : match (s[n]'hn).2 with
       | .push fid | .pushAny fid =>
         initN.get fid + pushRankBefore s n fid < popRankBefore s n fid + bioFifoDepth ∧
-        (∀ j (hj : j < n), (s[j]'(by omega)).2 ≠ .pushAny fid)
+        (∀ j (hj : j < n), (s[j]'(by lia)).2 ≠ .pushAny fid)
       | .pop fid =>
         popRankBefore s n fid < initN.get fid + pushRankBefore s n fid ∧
-        (∀ j (hj : j < n), (s[j]'(by omega)).2 ≠ .pushAny fid)
+        (∀ j (hj : j < n), (s[j]'(by lia)).2 ≠ .pushAny fid)
       | .evSet b => initEv b + setRankBefore s n b = clrRankBefore s n b
       | .evWait b => initEv b + setRankBefore s n b = clrRankBefore s n b + 1
       | .evClr b =>
         initEv b + setRankBefore s n b = clrRankBefore s n b + 1 ∧
-        ∃ w, ∃ hw : w < n, (s[w]'(by omega)).1 = (s[n]'hn).1 ∧
-          (s[w]'(by omega)).2 = .evWait b ∧ clrRankBefore s w b = clrRankBefore s n b
+        ∃ w, ∃ hw : w < n, (s[w]'(by lia)).1 = (s[n]'hn).1 ∧
+          (s[w]'(by lia)).2 = .evWait b ∧ clrRankBefore s w b = clrRankBefore s n b
       | .halt => True) :
     SPlanSerialOk initN initEv (s.take (n + 1)) := by
-  have hlen1 : (s.take (n + 1)).length = n + 1 := by rw [List.length_take]; omega
-  have hlenN : (s.take n).length = n := by rw [List.length_take]; omega
+  have hlen1 : (s.take (n + 1)).length = n + 1 := by rw [List.length_take]; lia
+  have hlenN : (s.take n).length = n := by rw [List.length_take]; lia
   refine ⟨fun i hi => ?_, fun i hi => ?_⟩
   · by_cases hlt : i < n
-    · have := hPrev.1 i (by omega); simpa [List.getElem_take] using this
-    · have heq : i = n := by omega
+    · have := hPrev.1 i (by lia); simpa [List.getElem_take] using this
+    · have heq : i = n := by lia
       subst heq; rw [List.getElem_take]; exact hWfN
   · by_cases hlt : i < n
-    · have h1 := hPrev.2 i (by omega)
+    · have h1 := hPrev.2 i (by lia)
       have htEq : ∀ k, k ≤ n → (s.take (n + 1)).take k = (s.take n).take k := fun k hk => by
-        rw [List.take_take, List.take_take, Nat.min_eq_left (by omega), Nat.min_eq_left hk]
+        rw [List.take_take, List.take_take, Nat.min_eq_left (by lia), Nat.min_eq_left hk]
       simp only [List.getElem_take] at h1 ⊢
-      cases hop : (s[i]'(by omega)).2 with
+      cases hop : (s[i]'(by lia)).2 with
       | push fid | pushAny fid =>
         rw [hop] at h1; dsimp only at h1
-        refine ⟨by simpa only [pushRankBefore, popRankBefore, htEq i (by omega)] using h1.1,
+        refine ⟨by simpa only [pushRankBefore, popRankBefore, htEq i (by lia)] using h1.1,
           fun j hj => by simpa [List.getElem_take] using h1.2 j hj⟩
       | pop fid =>
         rw [hop] at h1; dsimp only at h1
-        refine ⟨by simpa only [pushRankBefore, popRankBefore, htEq i (by omega)] using h1.1,
+        refine ⟨by simpa only [pushRankBefore, popRankBefore, htEq i (by lia)] using h1.1,
           fun j hj => by simpa [List.getElem_take] using h1.2 j hj⟩
       | evSet b | evWait b =>
         rw [hop] at h1; dsimp only at h1
-        simpa only [setRankBefore, clrRankBefore, htEq i (by omega)] using h1
+        simpa only [setRankBefore, clrRankBefore, htEq i (by lia)] using h1
       | evClr b =>
         rw [hop] at h1; dsimp only at h1
         rcases h1 with ⟨hbal, w, hw, hwc, hww, hcr⟩
-        refine ⟨by simpa only [setRankBefore, clrRankBefore, htEq i (by omega)] using hbal,
+        refine ⟨by simpa only [setRankBefore, clrRankBefore, htEq i (by lia)] using hbal,
           w, hw, by simpa [List.getElem_take] using hwc,
           by simpa [List.getElem_take] using hww,
-          by simpa only [clrRankBefore, htEq w (by omega), htEq i (by omega)] using hcr⟩
+          by simpa only [clrRankBefore, htEq w (by lia), htEq i (by lia)] using hcr⟩
       | halt => trivial
-    · have hin : i = n := by omega
+    · have hin : i = n := by lia
       subst hin
       have htN : (s.take (i + 1)).take i = s.take i := by
         rw [List.take_take, Nat.min_eq_left (Nat.le_succ i)]
@@ -735,7 +735,7 @@ private theorem sPlanSerialOk_extend {initN : Vec4 Nat} {initEv : Nat → Nat} {
         refine ⟨by simpa only [setRankBefore, clrRankBefore, htN] using hbal,
           w, hw, hwc, hww,
           by simpa only [clrRankBefore, htN, List.take_take,
-            Nat.min_eq_left (show w ≤ i + 1 by omega)] using hcr⟩
+            Nat.min_eq_left (show w ≤ i + 1 by lia)] using hcr⟩
       | halt => trivial
 
 /-! ## 3. Shared Step-Preservation Helpers -/
@@ -749,12 +749,12 @@ private theorem ctx_pre0 {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {st 
     {hlt : st.idx < s.length} (ctx : StepCtx initN initEv s st hlt) (cid : CoreId)
     (h0 : (st.coreVC.get cid).get cid = 0) (c2 : CoreId) (m : Nat)
     (hm : (st.coreVC.get cid).get c2 = m + 1) : False := by
-  have := (ctx.hInv.hCoreVC cid).2.2 c2 m hm; omega
+  have := (ctx.hInv.hCoreVC cid).2.2 c2 m hm; lia
 
 private theorem ctx_preK {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {st : ScanSt}
     {hlt : st.idx < s.length} (ctx : StepCtx initN initEv s st hlt) (cid : CoreId) (k : Nat)
     (hk : (st.coreVC.get cid).get cid = k + 1) :
-    ∃ hkl : k < st.idx, (s[k]'(by omega)).1 = cid ∧
+    ∃ hkl : k < st.idx, (s[k]'(by lia)).1 = cid ∧
       VcSound initN (evAt initEv) (s.take st.idx) (st.coreVC.get cid) k := by
   obtain ⟨h1, h2, _, h4⟩ := (ctx.hInv.hCoreVC cid).2.1 k hk
   exact ⟨h1, h2, h4⟩
@@ -775,30 +775,30 @@ private theorem ctx_coreVCStep {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan
   by_cases hc : c = (s[st.idx]'hlt).1
   · subst hc
     rw [Vec4.get_set_same, hnewCid]
-    refine ⟨fun h => by omega, fun k hk => ?_, fun _ _ _ => by omega⟩
-    have hkeq : k = st.idx := by omega
+    refine ⟨fun h => by lia, fun k hk => ?_, fun _ _ _ => by lia⟩
+    have hkeq : k = st.idx := by lia
     subst hkeq
-    exact ⟨Nat.lt_succ_self _, rfl, fun i hi _ => by have hi' : i < st.idx + 1 := hi; omega, hnewS⟩
+    exact ⟨Nat.lt_succ_self _, rfl, fun i hi _ => by have hi' : i < st.idx + 1 := hi; lia, hnewS⟩
   · rw [Vec4.get_set_of_ne _ (Ne.symm hc)]
     refine ⟨fun h0 i hi hci => ?_, fun k hk => ?_, (ctx.hInv.hCoreVC c).2.2⟩
     · by_cases hiLt : i < st.idx
       · exact (ctx.hInv.hCoreVC c).1 h0 i hiLt hci
-      · have hieq : i = st.idx := by omega
+      · have hieq : i = st.idx := by lia
         rcases hieq with rfl; exact hc hci.symm
     · obtain ⟨hkLt, hkc, hmax, hvc⟩ := (ctx.hInv.hCoreVC c).2.1 k hk
-      refine ⟨by omega, hkc, fun i hi hci => ?_, vcSound_extend hlt hvc⟩
+      refine ⟨by lia, hkc, fun i hi hci => ?_, vcSound_extend hlt hvc⟩
       by_cases hiLt : i < st.idx
       · exact hmax i hiLt hci
-      · have hieq : i = st.idx := by omega
+      · have hieq : i = st.idx := by lia
         rcases hieq with rfl; exact False.elim (hc hci.symm)
 
 private theorem ctx_pushStepAll {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {st : ScanSt}
     {hlt : st.idx < s.length} (ctx : StepCtx initN initEv s st hlt)
     {i : Nat} (hi : i < st.idx) (fid : FifoId)
-    (hpi : isPushF fid (s[i]'(by omega)).2 = true)
+    (hpi : isPushF fid (s[i]'(by lia)).2 = true)
     (hord : ordOk (st.coreVC.get (s[st.idx]'hlt).1) (st.lastPush.get fid) = true) :
     ∃ r, ∃ hr : r < st.idx,
-      ((s.take (st.idx + 1))[r]'(by rw [List.length_take]; omega)).1 = (s[st.idx]'hlt).1 ∧
+      ((s.take (st.idx + 1))[r]'(by rw [List.length_take]; lia)).1 = (s[st.idx]'hlt).1 ∧
       HwCausalEq initN (evAt initEv) (s.take (st.idx + 1)) i r := by
   have hCaus := ctx.hInv.hPlanOk.2
   cases hlp : st.lastPush.get fid with
@@ -814,23 +814,23 @@ private theorem ctx_pushStepAll {initN : Vec4 Nat} {initEv : List Nat} {s : SPla
     have hle := hmax i hi hpi
     by_cases heq : i = li
     · subst heq; exact ⟨r, hr, hrc, hlr⟩
-    · have hlenN : (s.take st.idx).length = st.idx := by rw [List.length_take]; omega
-      obtain ⟨r1, hr1, hr1c, hir1⟩ := hCaus.1 i li (by omega) (by omega) (by omega) fid
+    · have hlenN : (s.take st.idx).length = st.idx := by rw [List.length_take]; lia
+      obtain ⟨r1, hr1, hr1c, hir1⟩ := hCaus.1 i li (by lia) (by lia) (by lia) fid
         (by simpa [List.getElem_take] using hpi) (by simpa [List.getElem_take] using hlpi)
       have h1 : HwCausalEq initN (evAt initEv) (s.take (st.idx + 1)) i r1 := by
         rw [take_succ_eq s hlt]; exact hwCausalEq_append_left hir1
       have h2 : HwCausalEq initN (evAt initEv) (s.take (st.idx + 1)) r1 li :=
-        hwCausalEq_prog' (by rw [List.length_take]; omega) (by rw [List.length_take]; omega)
-          (by omega) (by simpa [List.getElem_take] using hr1c)
+        hwCausalEq_prog' (by rw [List.length_take]; lia) (by rw [List.length_take]; lia)
+          (by lia) (by simpa [List.getElem_take] using hr1c)
       exact ⟨r, hr, hrc, hwCausalEq_trans' h1 (hwCausalEq_trans' h2 hlr)⟩
 
 private theorem ctx_popStepAll {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {st : ScanSt}
     {hlt : st.idx < s.length} (ctx : StepCtx initN initEv s st hlt)
     {i : Nat} (hi : i < st.idx) (fid : FifoId)
-    (hpi : isPopF fid (s[i]'(by omega)).2 = true)
+    (hpi : isPopF fid (s[i]'(by lia)).2 = true)
     (hord : ordOk (st.coreVC.get (s[st.idx]'hlt).1) (st.lastPop.get fid) = true) :
     ∃ r, ∃ hr : r < st.idx,
-      ((s.take (st.idx + 1))[r]'(by rw [List.length_take]; omega)).1 = (s[st.idx]'hlt).1 ∧
+      ((s.take (st.idx + 1))[r]'(by rw [List.length_take]; lia)).1 = (s[st.idx]'hlt).1 ∧
       HwCausalEq initN (evAt initEv) (s.take (st.idx + 1)) i r := by
   have hCaus := ctx.hInv.hPlanOk.2
   cases hlp : st.lastPop.get fid with
@@ -846,23 +846,23 @@ private theorem ctx_popStepAll {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan
     have hle := hmax i hi hpi
     by_cases heq : i = li
     · subst heq; exact ⟨r, hr, hrc, hlr⟩
-    · have hlenN : (s.take st.idx).length = st.idx := by rw [List.length_take]; omega
-      obtain ⟨r1, hr1, hr1c, hir1⟩ := hCaus.2.1 i li (by omega) (by omega) (by omega) fid
+    · have hlenN : (s.take st.idx).length = st.idx := by rw [List.length_take]; lia
+      obtain ⟨r1, hr1, hr1c, hir1⟩ := hCaus.2.1 i li (by lia) (by lia) (by lia) fid
         (by simpa [List.getElem_take] using hpi) (by simpa [List.getElem_take] using hlpi)
       have h1 : HwCausalEq initN (evAt initEv) (s.take (st.idx + 1)) i r1 := by
         rw [take_succ_eq s hlt]; exact hwCausalEq_append_left hir1
       have h2 : HwCausalEq initN (evAt initEv) (s.take (st.idx + 1)) r1 li :=
-        hwCausalEq_prog' (by rw [List.length_take]; omega) (by rw [List.length_take]; omega)
-          (by omega) (by simpa [List.getElem_take] using hr1c)
+        hwCausalEq_prog' (by rw [List.length_take]; lia) (by rw [List.length_take]; lia)
+          (by lia) (by simpa [List.getElem_take] using hr1c)
       exact ⟨r, hr, hrc, hwCausalEq_trans' h1 (hwCausalEq_trans' h2 hlr)⟩
 
 private theorem ctx_clrStepAll {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {st : ScanSt}
     {hlt : st.idx < s.length} (ctx : StepCtx initN initEv s st hlt)
     {i : Nat} (hi : i < st.idx) (b : Nat) (hb : b < 10)
-    (hci : isEvClrB b (s[i]'(by omega)).2 = true)
+    (hci : isEvClrB b (s[i]'(by lia)).2 = true)
     (hord : ordOk (st.coreVC.get (s[st.idx]'hlt).1) (st.lastClr.getD b none) = true) :
     ∃ r, ∃ hr : r < st.idx,
-      ((s.take (st.idx + 1))[r]'(by rw [List.length_take]; omega)).1 = (s[st.idx]'hlt).1 ∧
+      ((s.take (st.idx + 1))[r]'(by rw [List.length_take]; lia)).1 = (s[st.idx]'hlt).1 ∧
       HwCausalEq initN (evAt initEv) (s.take (st.idx + 1)) i r := by
   have hSer := ctx.hInv.hPlanOk.1
   cases hlc : st.lastClr.getD b none with
@@ -876,19 +876,19 @@ private theorem ctx_clrStepAll {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan
     rw [hlc] at hord
     obtain ⟨r, hr, hrc, hlr⟩ := ordOk_witness hlt (ctx_pre0 ctx _) (ctx_preK ctx _) hli hlcEq hord
     have hle := hmax i hi hci
-    have hw1 := hSer.1 i (by rw [List.length_take]; omega)
-    have hw2 := hSer.1 li (by rw [List.length_take]; omega)
-    have hb1 : (s[i]'(by omega)).2 = .evClr b :=
-      by cases h : (s[i]'(by omega)).2 <;> simp [isEvClrB, h] at hci; subst hci; rfl
-    have hb2 : (s[li]'(by omega)).2 = .evClr b :=
-      by cases h : (s[li]'(by omega)).2 <;> simp [isEvClrB, h] at hlci; subst hlci; rfl
+    have hw1 := hSer.1 i (by rw [List.length_take]; lia)
+    have hw2 := hSer.1 li (by rw [List.length_take]; lia)
+    have hb1 : (s[i]'(by lia)).2 = .evClr b :=
+      by cases h : (s[i]'(by lia)).2 <;> simp [isEvClrB, h] at hci; subst hci; rfl
+    have hb2 : (s[li]'(by lia)).2 = .evClr b :=
+      by cases h : (s[li]'(by lia)).2 <;> simp [isEvClrB, h] at hlci; subst hlci; rfl
     simp only [List.getElem_take] at hw1 hw2
-    have hp1 : s[i]'(by omega) = ((s[i]'(by omega)).1, .evClr b) := Prod.ext rfl hb1
-    have hp2 : s[li]'(by omega) = ((s[li]'(by omega)).1, .evClr b) := Prod.ext rfl hb2
+    have hp1 : s[i]'(by lia) = ((s[i]'(by lia)).1, .evClr b) := Prod.ext rfl hb1
+    have hp2 : s[li]'(by lia) = ((s[li]'(by lia)).1, .evClr b) := Prod.ext rfl hb2
     rw [hp1] at hw1; rw [hp2] at hw2
     simp only [sEntryWf, Bool.and_eq_true, beq_iff_eq] at hw1 hw2
     have hprog : HwCausalEq initN (evAt initEv) (s.take (st.idx + 1)) i li :=
-      hwCausalEq_prog' (by rw [List.length_take]; omega) (by rw [List.length_take]; omega) hle
+      hwCausalEq_prog' (by rw [List.length_take]; lia) (by rw [List.length_take]; lia) hle
         (by rw [List.getElem_take, List.getElem_take]; exact hw1.2.symm.trans hw2.2)
     exact ⟨r, hr, hrc, hwCausalEq_trans' hprog hlr⟩
 
@@ -902,14 +902,14 @@ private theorem lastMiss_step {s : SPlan} {n : Nat} (hn : n < s.length)
     intro i hi
     by_cases hlt' : i < n
     · exact hPrev i hlt'
-    · have heq : i = n := by omega
+    · have heq : i = n := by lia
       rcases heq with rfl; exact hmf
   | some x =>
     rcases x with ⟨lc, li⟩; obtain ⟨hli, h1, h2, h3⟩ := hPrev
-    refine ⟨by omega, h1, h2, fun i hi hpi => ?_⟩
+    refine ⟨by lia, h1, h2, fun i hi hpi => ?_⟩
     by_cases hlt' : i < n
     · exact h3 i hlt' hpi
-    · have heq : i = n := by omega
+    · have heq : i = n := by lia
       rcases heq with rfl; rw [hmf] at hpi; cases hpi
 
 private theorem pushVCs_extend_pres {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {st : ScanSt}
@@ -923,7 +923,7 @@ private theorem pushVCs_extend_pres {initN : Vec4 Nat} {initEv : List Nat} {s : 
   have hPushVCs := ctx.hInv.hPushVCs fid
   refine ⟨hPushVCs.1, fun r hr => ?_⟩
   obtain ⟨p, hp, hpp, hpr, hvc⟩ := hPushVCs.2 r hr
-  exact ⟨p, by omega, hpp, hpr, vcSound_extend hlt hvc⟩
+  exact ⟨p, by lia, hpp, hpr, vcSound_extend hlt hvc⟩
 
 private theorem pushVCs_extend_hit {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {st : ScanSt}
     {hlt : st.idx < s.length} (ctx : StepCtx initN initEv s st hlt) (fid : FifoId)
@@ -945,8 +945,8 @@ private theorem pushVCs_extend_hit {initN : Vec4 Nat} {initEv : List Nat} {s : S
       by
       simp only [List.getD_eq_getElem?_getD,
         List.getElem?_append_left (by rw [hPushVCs.1]; exact hrLt)]
-    rw [hg]; exact ⟨p, by omega, hpp, hpr, vcSound_extend hlt hvc⟩
-  · have hreq : r = st.nPush.get fid := by omega
+    rw [hg]; exact ⟨p, by lia, hpp, hpr, vcSound_extend hlt hvc⟩
+  · have hreq : r = st.nPush.get fid := by lia
     subst hreq
     have hg : (st.pushVCs.get fid ++ [baseVC]).getD (st.nPush.get fid) v4Zero = baseVC := by
       simp [List.getD_eq_getElem?_getD, hPushVCs.1]
@@ -960,7 +960,7 @@ private theorem setVC_extend_pres {initN : Vec4 Nat} {initEv : List Nat} {s : SP
       setRankBefore s p b = r ∧
       VcSound initN (evAt initEv) (s.take (st.idx + 1)) (st.setVC.getD b v4Zero) p := by
   obtain ⟨p, hp, hps, hpr, hvc⟩ := ctx.hInv.hSetVC b hb r hr hreq
-  exact ⟨p, by omega, hps, hpr, vcSound_extend hlt hvc⟩
+  exact ⟨p, by lia, hps, hpr, vcSound_extend hlt hvc⟩
 
 private theorem wait_extend_pres {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {st : ScanSt}
     {hlt : st.idx < s.length} (ctx : StepCtx initN initEv s st hlt) (b : Nat) (hb : b < 10) :
@@ -973,7 +973,7 @@ private theorem wait_extend_pres {initN : Vec4 Nat} {initEv : List Nat} {s : SPl
   | none => trivial
   | some x =>
     rw [hg] at hw; rcases x with ⟨wc, wi, wcr⟩
-    obtain ⟨hwi, h1, h2, h3⟩ := hw; exact ⟨by omega, h1, h2, h3⟩
+    obtain ⟨hwi, h1, h2, h3⟩ := hw; exact ⟨by lia, h1, h2, h3⟩
 
 /-! ## 4. Per-Op `scanStep` Preservation Theorems -/
 
@@ -997,7 +997,7 @@ private theorem scanStep_push {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan}
     simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hcond
     rcases hcond with ⟨⟨hdep, hnoA⟩, hord⟩
     have hDep' : initN.get fid + pushRankBefore s st.idx fid <
-        popRankBefore s st.idx fid + bioFifoDepth := by have ⟨h1, h2, _⟩ := hInv.hFifoCnt fid; omega
+        popRankBefore s st.idx fid + bioFifoDepth := by have ⟨h1, h2, _⟩ := hInv.hFifoCnt fid; lia
     refine ⟨rfl, ?_⟩
     refine ⟨Nat.succ_le_of_lt hlt, hInv.hLS, hInv.hLC, hInv.hLSV, hInv.hLW, hInv.hLCl, hInv.hLFS,
       ⟨sPlanSerialOk_extend hlt hInv.hPlanOk.1 ctx.hwf (by simp only [hop]; exact ⟨hDep',
@@ -1031,7 +1031,7 @@ private theorem scanStep_push {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan}
           fun hfa i hi => by
             by_cases hiLt : i < st.idx
             · exact (hInv.hFifoCnt f).2.2 hfa i hiLt
-            · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by omega
+            · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by lia
               simp only [heq, hop]; intro h; cases h⟩
       · refine ⟨(by rw [Vec4.get_set_of_ne _ (Ne.symm hff), pushRankBefore,
                         countP_take_succ' s _ hlt, hop, (hInv.hFifoCnt f).1]
@@ -1040,7 +1040,7 @@ private theorem scanStep_push {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan}
           fun hfa i hi => by
             by_cases hiLt : i < st.idx
             · exact (hInv.hFifoCnt f).2.2 hfa i hiLt
-            · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by omega
+            · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by lia
               simp only [heq, hop]; intro h; cases h⟩
     · by_cases hff : f = fid
       · subst hff; rw [Vec4.get_set_same, Vec4.get_set_same]
@@ -1050,7 +1050,7 @@ private theorem scanStep_push {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan}
     · by_cases hff : f = fid
       · subst hff; rw [Vec4.get_set_same]
         exact ⟨Nat.lt_succ_self _, rfl, by dsimp only; rw [hop]; simp [isPushF], fun i hi _ =>
-          by have hi' : i < st.idx + 1 := hi; omega⟩
+          by have hi' : i < st.idx + 1 := hi; lia⟩
       · rw [Vec4.get_set_of_ne _ (Ne.symm hff)]
         exact lastMiss_step hlt (fun x => isPushF f x.2) (hInv.hLastPu f)
           (by rw [hop]; simp [isPushF, beq_false_of_ne (Ne.symm hff)])
@@ -1087,7 +1087,7 @@ private theorem scanStep_pushAny {initN : Vec4 Nat} {initEv : List Nat} {s : SPl
     simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hcond
     rcases hcond with ⟨⟨⟨hdep, hnoA⟩, hordPu⟩, hordAn⟩
     have hDep' : initN.get fid + pushRankBefore s st.idx fid <
-        popRankBefore s st.idx fid + bioFifoDepth := by have ⟨h1, h2, _⟩ := hInv.hFifoCnt fid; omega
+        popRankBefore s st.idx fid + bioFifoDepth := by have ⟨h1, h2, _⟩ := hInv.hFifoCnt fid; lia
     refine ⟨rfl, ?_⟩
     refine ⟨Nat.succ_le_of_lt hlt, hInv.hLS, hInv.hLC, hInv.hLSV, hInv.hLW, hInv.hLCl, hInv.hLFS,
       ⟨sPlanSerialOk_extend hlt hInv.hPlanOk.1 ctx.hwf (by simp only [hop]; exact ⟨hDep',
@@ -1130,7 +1130,7 @@ private theorem scanStep_pushAny {initN : Vec4 Nat} {initEv : List Nat} {s : SPl
             by_cases hiLt : i < st.idx
             · exact (hInv.hFifoCnt f).2.2 hfa i hiLt
             · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx :=
-                (by omega); simp only [heq, hop]
+                (by lia); simp only [heq, hop]
               intro h; cases h; exact hff rfl⟩
     · by_cases hff : f = fid
       · subst hff; rw [Vec4.get_set_same, Vec4.get_set_same]
@@ -1140,7 +1140,7 @@ private theorem scanStep_pushAny {initN : Vec4 Nat} {initEv : List Nat} {s : SPl
     · by_cases hff : f = fid
       · subst hff; rw [Vec4.get_set_same]
         exact ⟨Nat.lt_succ_self _, rfl, by dsimp only; rw [hop]; simp [isPushF], fun i hi _ =>
-          by have hi' : i < st.idx + 1 := hi; omega⟩
+          by have hi' : i < st.idx + 1 := hi; lia⟩
       · rw [Vec4.get_set_of_ne _ (Ne.symm hff)]
         exact lastMiss_step hlt (fun x => isPushF f x.2) (hInv.hLastPu f)
           (by rw [hop]; simp [isPushF, beq_false_of_ne (Ne.symm hff)])
@@ -1183,7 +1183,7 @@ private theorem scanStep_pop {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} 
     simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hcond
     rcases hcond with ⟨⟨havl, hnoA⟩, hord⟩
     have hAvl' : popRankBefore s st.idx fid < initN.get fid + pushRankBefore s st.idx fid := by
-      have ⟨h1, h2, _⟩ := hInv.hFifoCnt fid; omega
+      have ⟨h1, h2, _⟩ := hInv.hFifoCnt fid; lia
     let newVC := if initN.get fid ≤ st.nPop.get fid then
       vcMax baseVC ((st.pushVCs.get fid).getD (st.nPop.get fid - initN.get fid) v4Zero) else baseVC
     have hNewSound : VcSound initN (evAt initEv) (s.take (st.idx + 1)) newVC st.idx := by
@@ -1191,15 +1191,15 @@ private theorem scanStep_pop {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} 
       by_cases hge : initN.get fid ≤ st.nPop.get fid
       · rw [ite_eq_left hge]
         obtain ⟨p, hp, hpp, hpr, hvc⟩ := (hInv.hPushVCs fid).2 _
-          (show st.nPop.get fid - initN.get fid < st.nPush.get fid by omega)
+          (show st.nPop.get fid - initN.get fid < st.nPush.get fid by lia)
         have hpred : HwPred initN (evAt initEv) (s.take (st.idx + 1)) p st.idx := by
-          refine ⟨by rw [List.length_take]; omega, by rw [List.length_take]; omega, hp,
+          refine ⟨by rw [List.length_take]; lia, by rw [List.length_take]; lia, hp,
             Or.inr (Or.inl ⟨fid, by rw [List.getElem_take]; exact hpp,
               by rw [List.getElem_take, hop]; simp [isPopF], ?_⟩)⟩
           simp only [popRankBefore, pushRankBefore, List.take_take,
-            Nat.min_eq_left (Nat.le_succ st.idx), Nat.min_eq_left (show p ≤ st.idx + 1 by omega)]
+            Nat.min_eq_left (Nat.le_succ st.idx), Nat.min_eq_left (show p ≤ st.idx + 1 by lia)]
           have ⟨_, hpo, _⟩ := hInv.hFifoCnt fid
-          simp only [popRankBefore, pushRankBefore] at hpo hpr; omega
+          simp only [popRankBefore, pushRankBefore] at hpo hpr; lia
         exact vcSound_max hBase (vcSound_step_pred (vcSound_extend hlt hvc) hpred)
       · rw [ite_eq_right hge]; exact hBase
     have hNewCid : newVC.get cid = st.idx + 1 := by
@@ -1207,10 +1207,10 @@ private theorem scanStep_pop {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} 
       by_cases hge : initN.get fid ≤ st.nPop.get fid
       · rw [ite_eq_left hge, vcMax_get, Vec4.get_set_same]
         obtain ⟨p, hp, _, _, hvc⟩ := (hInv.hPushVCs fid).2 _
-          (show st.nPop.get fid - initN.get fid < st.nPush.get fid by omega)
+          (show st.nPop.get fid - initN.get fid < st.nPush.get fid by lia)
         cases hv : ((st.pushVCs.get fid).getD (st.nPop.get fid - initN.get fid) v4Zero).get cid with
-        | zero => omega
-        | succ m => obtain ⟨_, hmp, _, _⟩ := hvc cid m hv; omega
+        | zero => lia
+        | succ m => obtain ⟨_, hmp, _, _⟩ := hvc cid m hv; lia
       · rw [ite_eq_right hge, Vec4.get_set_same]
     refine ⟨rfl, ?_⟩
     refine ⟨Nat.succ_le_of_lt hlt, hInv.hLS, hInv.hLC, hInv.hLSV, hInv.hLW, hInv.hLCl, hInv.hLFS,
@@ -1245,7 +1245,7 @@ private theorem scanStep_pop {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} 
           fun hfa i hi => by
             by_cases hiLt : i < st.idx
             · exact (hInv.hFifoCnt f).2.2 hfa i hiLt
-            · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by omega
+            · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by lia
               simp only [heq, hop]; intro h; cases h⟩
       · refine ⟨by rw [pushRankBefore, countP_take_succ' s _ hlt, hop]; exact (hInv.hFifoCnt f).1,
           (by rw [Vec4.get_set_of_ne _ (Ne.symm hff), popRankBefore, countP_take_succ' s _ hlt,
@@ -1254,12 +1254,12 @@ private theorem scanStep_pop {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} 
           fun hfa i hi => by
             by_cases hiLt : i < st.idx
             · exact (hInv.hFifoCnt f).2.2 hfa i hiLt
-            · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by omega
+            · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by lia
               simp only [heq, hop]; intro h; cases h⟩
     · by_cases hff : f = fid
       · subst hff; rw [Vec4.get_set_same]
         exact ⟨Nat.lt_succ_self _, rfl, by dsimp only; rw [hop]; simp [isPopF], fun i hi _ =>
-          by have hi' : i < st.idx + 1 := hi; omega⟩
+          by have hi' : i < st.idx + 1 := hi; lia⟩
       · rw [Vec4.get_set_of_ne _ (Ne.symm hff)]
         exact lastMiss_step hlt (fun x => isPopF f x.2) (hInv.hLastPo f)
           (by rw [hop]; simp [isPopF, beq_false_of_ne (Ne.symm hff)])
@@ -1293,7 +1293,7 @@ private theorem scanStep_evSet {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
     rcases hcond with ⟨⟨hbLt, hbal⟩, hord⟩
     have hBal' : evAt initEv b + setRankBefore s st.idx b = clrRankBefore s st.idx b := by
-      have ⟨h1, h2⟩ := hInv.hEvCnt b hbLt; omega
+      have ⟨h1, h2⟩ := hInv.hEvCnt b hbLt; lia
     refine ⟨rfl, ?_⟩
     refine ⟨Nat.succ_le_of_lt hlt, by rw [listSet_length, hInv.hLS], hInv.hLC,
       by rw [listSet_length, hInv.hLSV], hInv.hLW, hInv.hLCl, by rw [listSet_length, hInv.hLFS],
@@ -1310,7 +1310,7 @@ private theorem scanStep_evSet {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan
         fun hfa i hi => by
           by_cases hiLt : i < st.idx
           · exact (hInv.hFifoCnt f).2.2 hfa i hiLt
-          · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by omega
+          · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by lia
             simp only [heq, hop]; intro h; cases h⟩,
       fun k hk => ?_,
       ctx_coreVCStep ctx (Vec4.get_set_same _ _ _) hBase,
@@ -1341,7 +1341,7 @@ private theorem scanStep_evSet {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan
         rw [listSet_getD _ _ _ _ _ (by rw [hInv.hLSV]; exact hk), ite_eq_left rfl]
         rw [evAt, listSet_getD _ _ _ _ _ (by rw [hInv.hLS]; exact hk), ite_eq_left rfl] at hr hreq
         exact ⟨st.idx, Nat.lt_succ_self _, by rw [hop]; simp [isEvSetB],
-          by have := (hInv.hEvCnt k hk).1; omega, hBase⟩
+          by have := (hInv.hEvCnt k hk).1; lia, hBase⟩
       · rw [listSet_getD _ _ _ _ _ (by rw [hInv.hLSV]; exact hbLt), ite_eq_right hkb]
         rw [evAt, listSet_getD _ _ _ _ _ (by rw [hInv.hLS]; exact hbLt),
           ite_eq_right hkb] at hr hreq
@@ -1352,17 +1352,17 @@ private theorem scanStep_evSet {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan
         exact headOk_extend_hit hlt rfl (by rw [hop]; simp [isEvSetB])
           (hInv.hFirstSe k hk) (ctx_pre0 ctx cid) (ctx_preK ctx cid)
           (fun i hi hsi => by
-            have hwi := hInv.hPlanOk.1.1 i (by rw [List.length_take]; omega)
+            have hwi := hInv.hPlanOk.1.1 i (by rw [List.length_take]; lia)
             simp only [List.getElem_take] at hwi
-            have hbi : (s[i]'(by omega)).2 = .evSet k := by
-              cases h : (s[i]'(by omega)).2 <;> simp [isEvSetB, h] at hsi; subst hsi; rfl
-            have hpi : s[i]'(by omega) = ((s[i]'(by omega)).1, .evSet k) := Prod.ext rfl hbi
+            have hbi : (s[i]'(by lia)).2 = .evSet k := by
+              cases h : (s[i]'(by lia)).2 <;> simp [isEvSetB, h] at hsi; subst hsi; rfl
+            have hpi : s[i]'(by lia) = ((s[i]'(by lia)).1, .evSet k) := Prod.ext rfl hbi
             rw [hpi] at hwi; simp only [sEntryWf, Bool.and_eq_true, beq_iff_eq] at hwi
             have hwN := ctx.hwf
             have hpN : s[st.idx]'hlt = (cid, .evSet k) := Prod.ext rfl hop
             rw [hpN] at hwN; simp only [sEntryWf, Bool.and_eq_true, beq_iff_eq] at hwN
             exact ⟨i, hi, by rw [List.getElem_take]; exact hwi.2.symm.trans hwN.2,
-              .refl i (by rw [List.length_take]; omega)⟩)
+              .refl i (by rw [List.length_take]; lia)⟩)
       · rw [listSet_getD _ _ _ _ _ (by rw [hInv.hLFS]; exact hbLt), ite_eq_right hkb]
         exact headOk_extend_miss hlt (hInv.hFirstSe k hk) (by rw [hop]; simp [isEvSetB,
           beq_false_of_ne (Ne.symm hkb)])
@@ -1389,7 +1389,7 @@ private theorem scanStep_evWait {initN : Vec4 Nat} {initEv : List Nat} {s : SPla
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
     rcases hcond with ⟨hbLt, hbal⟩
     have hBal' : evAt initEv b + setRankBefore s st.idx b = clrRankBefore s st.idx b + 1 := by
-      have ⟨h1, h2⟩ := hInv.hEvCnt b hbLt; omega
+      have ⟨h1, h2⟩ := hInv.hEvCnt b hbLt; lia
     let newVC := if evAt initEv b ≤
       evAt st.nClr b then vcMax baseVC (st.setVC.getD b v4Zero) else baseVC
     have hNewSound : VcSound initN (evAt initEv) (s.take (st.idx + 1)) newVC st.idx := by
@@ -1397,15 +1397,15 @@ private theorem scanStep_evWait {initN : Vec4 Nat} {initEv : List Nat} {s : SPla
       by_cases hge : evAt initEv b ≤ evAt st.nClr b
       · rw [ite_eq_left hge]
         obtain ⟨p, hp, hps, hpr, hvc⟩ :=
-          hInv.hSetVC b hbLt (evAt st.nClr b - evAt initEv b) (by omega) (by omega)
+          hInv.hSetVC b hbLt (evAt st.nClr b - evAt initEv b) (by lia) (by lia)
         have hpred : HwPred initN (evAt initEv) (s.take (st.idx + 1)) p st.idx := by
-          refine ⟨by rw [List.length_take]; omega, by rw [List.length_take]; omega, hp,
+          refine ⟨by rw [List.length_take]; lia, by rw [List.length_take]; lia, hp,
             Or.inr (Or.inr ⟨b, by rw [List.getElem_take]; exact hps,
               by rw [List.getElem_take, hop]; simp [isEvWaitB], ?_⟩)⟩
           simp only [clrRankBefore, setRankBefore, List.take_take,
-            Nat.min_eq_left (Nat.le_succ st.idx), Nat.min_eq_left (show p ≤ st.idx + 1 by omega)]
+            Nat.min_eq_left (Nat.le_succ st.idx), Nat.min_eq_left (show p ≤ st.idx + 1 by lia)]
           have ⟨_, hcl⟩ := hInv.hEvCnt b hbLt
-          simp only [clrRankBefore, setRankBefore] at hcl hpr; omega
+          simp only [clrRankBefore, setRankBefore] at hcl hpr; lia
         exact vcSound_max hBase (vcSound_step_pred (vcSound_extend hlt hvc) hpred)
       · rw [ite_eq_right hge]; exact hBase
     have hNewCid : newVC.get cid = st.idx + 1 := by
@@ -1413,10 +1413,10 @@ private theorem scanStep_evWait {initN : Vec4 Nat} {initEv : List Nat} {s : SPla
       by_cases hge : evAt initEv b ≤ evAt st.nClr b
       · rw [ite_eq_left hge, vcMax_get, Vec4.get_set_same]
         obtain ⟨p, hp, _, _, hvc⟩ :=
-          hInv.hSetVC b hbLt (evAt st.nClr b - evAt initEv b) (by omega) (by omega)
+          hInv.hSetVC b hbLt (evAt st.nClr b - evAt initEv b) (by lia) (by lia)
         cases hv : (st.setVC.getD b v4Zero).get cid with
-        | zero => omega
-        | succ m => obtain ⟨_, hmp, _, _⟩ := hvc cid m hv; omega
+        | zero => lia
+        | succ m => obtain ⟨_, hmp, _, _⟩ := hvc cid m hv; lia
       · rw [ite_eq_right hge, Vec4.get_set_same]
     refine ⟨rfl, ?_⟩
     refine ⟨Nat.succ_le_of_lt hlt, hInv.hLS, hInv.hLC, hInv.hLSV,
@@ -1432,7 +1432,7 @@ private theorem scanStep_evWait {initN : Vec4 Nat} {initEv : List Nat} {s : SPla
         fun hfa i hi => by
           by_cases hiLt : i < st.idx
           · exact (hInv.hFifoCnt f).2.2 hfa i hiLt
-          · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by omega
+          · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by lia
             simp only [heq, hop]; intro h; cases h⟩,
       fun k hk => ⟨(by rw [setRankBefore, countP_take_succ' s _ hlt, hop]
                        exact (hInv.hEvCnt k hk).1),
@@ -1479,9 +1479,9 @@ private theorem scanStep_evClr {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hcond
     rcases hcond with ⟨⟨hbLt, hbal⟩, hwaitOk⟩
     have hBal' : evAt initEv b + setRankBefore s st.idx b = clrRankBefore s st.idx b + 1 := by
-      have ⟨h1, h2⟩ := hInv.hEvCnt b hbLt; omega
-    have hWaitWit : ∃ w, ∃ hw : w < st.idx, (s[w]'(by omega)).1 = cid ∧
-        (s[w]'(by omega)).2 = .evWait b ∧ clrRankBefore s w b = clrRankBefore s st.idx b := by
+      have ⟨h1, h2⟩ := hInv.hEvCnt b hbLt; lia
+    have hWaitWit : ∃ w, ∃ hw : w < st.idx, (s[w]'(by lia)).1 = cid ∧
+        (s[w]'(by lia)).2 = .evWait b ∧ clrRankBefore s w b = clrRankBefore s st.idx b := by
       have hw := hInv.hWait b hbLt
       cases hg : st.lastWait.getD b none with
       | none => rw [hg] at hwaitOk; cases hwaitOk
@@ -1505,7 +1505,7 @@ private theorem scanStep_evClr {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan
         fun hfa i hi => by
           by_cases hiLt : i < st.idx
           · exact (hInv.hFifoCnt f).2.2 hfa i hiLt
-          · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by omega
+          · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by lia
             simp only [heq, hop]; intro h; cases h⟩,
       fun k hk => ?_,
       ctx_coreVCStep ctx (Vec4.get_set_same _ _ _) hBase,
@@ -1534,7 +1534,7 @@ private theorem scanStep_evClr {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan
       · subst hkb
         rw [listSet_getD _ _ _ _ _ (by rw [hInv.hLCl]; exact hk), ite_eq_left rfl]
         exact ⟨Nat.lt_succ_self _, rfl, by dsimp only; rw [hop]; simp [isEvClrB],
-          fun i hi _ => by have hi' : i < st.idx + 1 := hi; omega⟩
+          fun i hi _ => by have hi' : i < st.idx + 1 := hi; lia⟩
       · rw [listSet_getD _ _ _ _ _ (by rw [hInv.hLCl]; exact hbLt), ite_eq_right hkb]
         exact lastMiss_step hlt (fun x => isEvClrB k x.2) (hInv.hLastCl k hk)
           (by rw [hop]; simp [isEvClrB, beq_false_of_ne (Ne.symm hkb)])
@@ -1570,7 +1570,7 @@ private theorem scanStep_halt {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan}
       fun hfa i hi => by
         by_cases hiLt : i < st.idx
         · exact (hInv.hFifoCnt f).2.2 hfa i hiLt
-        · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by omega
+        · have hi' : i < st.idx + 1 := hi; have heq : i = st.idx := by lia
           simp only [heq, hop]; intro h; cases h⟩,
     fun k hk => ⟨by rw [setRankBefore, countP_take_succ' s _ hlt, hop]; exact (hInv.hEvCnt k hk).1,
       by rw [clrRankBefore, countP_take_succ' s _ hlt, hop]; exact (hInv.hEvCnt k hk).2⟩,
@@ -1622,12 +1622,12 @@ private theorem scanList_preserves (initN : Vec4 Nat) (initEv : List Nat) (s : S
     simp only [scanList, Option.some.injEq] at hScan
     subst hScan
     have hge : s.length ≤ st.idx := List.drop_eq_nil_iff.mp hdrop
-    exact ⟨by have := hInv.idxLe; omega, hInv⟩
+    exact ⟨by have := hInv.idxLe; lia, hInv⟩
   | cons e tl ih =>
     intro st st' hdrop hInv hScan
     have hlt : st.idx < s.length := by
       apply Classical.byContradiction; intro hge
-      rw [List.drop_of_length_le (by omega)] at hdrop; cases hdrop
+      rw [List.drop_of_length_le (by lia)] at hdrop; cases hdrop
     rw [drop_eq_cons' s hlt] at hdrop
     rcases List.cons.inj hdrop with ⟨heEq, htlEq⟩
     simp only [scanList] at hScan
@@ -1668,21 +1668,21 @@ private theorem tailFromVC_sound {initN : Vec4 Nat} {initEv : Nat → Nat} {s : 
     cases hcc : (coreVC.get c).get c with
     | zero =>
       cases hcl : (coreVC.get c).get lc with
-      | zero => omega
-      | succ m => have := (hCoreVC c).2 lc m hcl; omega
+      | zero => lia
+      | succ m => have := (hCoreVC c).2 lc m hcl; lia
     | succ k =>
       obtain ⟨hk, hkc, hvcS⟩ := (hCoreVC c).1 k hcc
       cases hcl : (coreVC.get c).get lc with
-      | zero => omega
+      | zero => lia
       | succ m =>
         obtain ⟨hm, _, hmc, hmk⟩ := hvcS lc m hcl
         have hliM : HwCausalEq initN initEv s li m :=
-          hwCausalEq_prog' hli hm (by omega) (hlc.trans hmc.symm)
+          hwCausalEq_prog' hli hm (by lia) (hlc.trans hmc.symm)
         have hiLi : HwCausalEq initN initEv s i li := by
           have := hmax i hi hpi
           by_cases heq : i = li
           · subst heq; exact .refl i hi
-          · exact hOrd i li hi hli (by omega) hpi hlpi
+          · exact hOrd i li hi hli (by lia) hpi hlpi
         exact ⟨k, hk, hkc, hwCausalEq_trans' hiLi (hwCausalEq_trans' hliM hmk)⟩
 
 public section
@@ -1733,7 +1733,7 @@ theorem segBundle_of_check {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {s
           simp only [pushRankBefore, popRankBefore, hidxEq, List.take_length] at hp hpo
           rcases fid with ⟨k, hk⟩
           match k, hk with
-          | 0, _ | 1, _ | 2, _ | 3, _ => simp only [summaryOfScan, Vec4.get] at hp hpo ⊢; omega
+          | 0, _ | 1, _ | 2, _ | 3, _ => simp only [summaryOfScan, Vec4.get] at hp hpo ⊢; lia
         · have ⟨hs, hc⟩ := hInv.hEvCnt b hb
           simp only [setRankBefore, clrRankBefore, hidxEq, List.take_length] at hs hc
           have hfinB := hEfin b (List.mem_range.mpr hb)
@@ -1742,7 +1742,7 @@ theorem segBundle_of_check {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {s
             simp [summaryOfScan, evAt, List.getD_eq_getElem?_getD, hb]
           rw [hget]
           dsimp only [summaryOfScan]
-          omega
+          lia
         · simp only [summaryOfScan, Bool.not_eq_true', Bool.or_eq_false_iff] at hna
           rcases hna with ⟨⟨⟨h0, h1⟩, h2⟩, h3⟩
           have hf0 : st.seenAny.get fid = false := by
@@ -1761,12 +1761,12 @@ theorem segBundle_of_check {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {s
           cases hcc : (st.coreVC.get c2).get c2 with
           | zero =>
             cases hc1 : (st.coreVC.get c2).get c1 with
-            | zero => omega
-            | succ m => have := (hCoreVC' c2).2 c1 m hc1; omega
+            | zero => lia
+            | succ m => have := (hCoreVC' c2).2 c1 m hc1; lia
           | succ k =>
             obtain ⟨hk, hkc, hvcS⟩ := (hCoreVC' c2).1 k hcc
             cases hc1 : (st.coreVC.get c2).get c1 with
-            | zero => omega
+            | zero => lia
             | succ m =>
               obtain ⟨hm, _, hmc, hmk⟩ := hvcS c1 m hc1
               exact ⟨m, k, hm, hk, hmc, hkc, hmk⟩
@@ -1788,7 +1788,7 @@ theorem segBundle_of_check {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {s
           exact tailFromVC_sound hCoreVC' hLast'
             (fun i j hi hj hlt h1 h2 => by
               obtain ⟨r, hr, hrc, hir⟩ := hCaus.1 i j hi hj hlt fid h1 h2
-              exact hwCausalEq_trans' hir (hwCausalEq_prog' (Nat.lt_trans hr hj) hj (by omega) hrc))
+              exact hwCausalEq_trans' hir (hwCausalEq_prog' (Nat.lt_trans hr hj) hj (by lia) hrc))
         · have hget : (summaryOfScan initN initEv st).pushHead.get fid =
               headFromVC (st.firstPush.get fid) := by
             rcases fid with ⟨k, hk⟩; match k, hk with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
@@ -1811,7 +1811,7 @@ theorem segBundle_of_check {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {s
           exact tailFromVC_sound hCoreVC' hLast'
             (fun i j hi hj hlt h1 h2 => by
               obtain ⟨r, hr, hrc, hir⟩ := hCaus.2.1 i j hi hj hlt fid h1 h2
-              exact hwCausalEq_trans' hir (hwCausalEq_prog' (Nat.lt_trans hr hj) hj (by omega) hrc))
+              exact hwCausalEq_trans' hir (hwCausalEq_prog' (Nat.lt_trans hr hj) hj (by lia) hrc))
         · have hget : (summaryOfScan initN initEv st).popHead.get fid =
               headFromVC (st.firstPop.get fid) := by
             rcases fid with ⟨k, hk⟩; match k, hk with | 0, _ | 1, _ | 2, _ | 3, _ => rfl
@@ -1842,7 +1842,7 @@ theorem segBundle_of_check {initN : Vec4 Nat} {initEv : List Nat} {s : SPlan} {s
               have hp2 : s[j]'hj = ((s[j]'hj).1, .evClr b) := Prod.ext rfl hb2
               rw [hp1] at hw1; rw [hp2] at hw2
               simp only [sEntryWf, Bool.and_eq_true, beq_iff_eq] at hw1 hw2
-              exact hwCausalEq_prog' hi hj (by omega) (hw1.2.symm.trans hw2.2))
+              exact hwCausalEq_prog' hi hj (by lia) (hw1.2.symm.trans hw2.2))
         · have hget : (summaryOfScan initN initEv st).setHead.getD b none =
               headFromVC (st.firstSet.getD b none) := by
             simp [summaryOfScan, List.getD_eq_getElem?_getD, hb]

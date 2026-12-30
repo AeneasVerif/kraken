@@ -684,7 +684,7 @@ theorem cmpXCoord_iff {r rx : Nat} {X1 Z1 : Fin p256}
   constructor
   · rintro (h1 | ⟨hlt, h2⟩)
     · rw [hX1] at h1
-      have hrxr : rx = r := (toFp_eq_iff_mod hrx (by omega)).mp
+      have hrxr : rx = r := (toFp_eq_iff_mod hrx (by lia)).mp
         (fp_mul_cancel hZ2 (by rw [Fin.mul_comm, h1, Fin.mul_comm]))
       rw [hrxr, Nat.mod_eq_of_lt hr]
     · rw [hX1] at h2
@@ -698,12 +698,12 @@ theorem cmpXCoord_iff {r rx : Nat} {X1 Z1 : Fin p256}
       rw [hX1, hmod]
     · right
       have hEq : rx = r + n256 := by
-        have h1 : rx = (rx - n256) + n256 := by omega
+        have h1 : rx = (rx - n256) + n256 := by lia
         have h2 : rx % n256 = rx - n256 := by
           rw [show rx % n256 = (rx - n256 + n256) % n256 from congrArg (· % n256) h1,
-            Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-        omega
-      refine ⟨by omega, ?_⟩
+            Nat.add_mod_right, Nat.mod_eq_of_lt (by lia)]
+        lia
+      refine ⟨by lia, ?_⟩
       rw [hX1, hEq]
 
 end

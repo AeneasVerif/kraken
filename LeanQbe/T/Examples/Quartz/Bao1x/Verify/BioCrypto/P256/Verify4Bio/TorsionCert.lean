@@ -159,7 +159,7 @@ private theorem fin_mul_pow (x y : Fin p256) (n : Nat) : (x * y) ^ n = x ^ n * y
 private theorem modPowAux_eq (m a : Nat) :
     ∀ fuel e, e < 16 ^ fuel → modPowAux m a fuel e = a ^ e % m
   | 0, e, h => by
-    have he : e = 0 := by omega
+    have he : e = 0 := by lia
     subst he
     simp [modPowAux]
   | fuel + 1, e, h => by
@@ -170,14 +170,14 @@ private theorem modPowAux_eq (m a : Nat) :
     · simp only [he0, ↓reduceIte]
       have hdiv : e / 16 < 16 ^ fuel := by
         rw [Nat.pow_succ] at h
-        omega
+        lia
       rw [modPowAux_eq m a fuel (e / 16) hdiv]
       have hsq : ∀ k, (a ^ k % m * (a ^ k % m)) % m = a ^ (2 * k) % m := fun k => by
         rw [← Nat.mul_mod, ← Nat.pow_add, ← Nat.two_mul]
       simp only [hsq]
       rw [← Nat.mul_mod, ← Nat.pow_add]
       congr 2
-      omega
+      lia
 
 private theorem toFp_modPow {a e : Nat} (he : e < 16 ^ 65) :
     toFp (modPow p256 a e) = toFp a ^ e := by
@@ -298,7 +298,7 @@ private theorem polyEval_sub (f g : List Nat) (x : Fin p256) :
           have hb := Nat.mod_lt b (by decide : 0 < p256)
           have ha := Nat.mod_lt a (by decide : 0 < p256)
           rw [Nat.mod_mod, Nat.add_mod, Nat.mod_mod, ← Nat.add_mod,
-            show a % p256 + p256 - b % p256 + b % p256 = a % p256 + p256 by omega,
+            show a % p256 + p256 - b % p256 + b % p256 = a % p256 + p256 by lia,
             Nat.add_mod_right, Nat.mod_eq_of_lt ha]
         grobner
       rw [hab]
@@ -359,7 +359,7 @@ private theorem splitLast_spec (g : List Nat) (hg : g ≠ []) (x : Fin p256) :
       grobner
     | cons b tl' =>
       obtain ⟨hlen, heval⟩ := ih (List.cons_ne_nil b tl')
-      refine ⟨by simp only [splitLast, List.length_cons] at hlen ⊢; omega, ?_⟩
+      refine ⟨by simp only [splitLast, List.length_cons] at hlen ⊢; lia, ?_⟩
       simp only [splitLast, polyEval_cons, heval]
       have hpow : x ^ ((b :: tl').length) = x ^ ((b :: tl').length - 1) * x := by
         simp only [List.length_cons, Nat.add_sub_cancel, fin_pow_succ]
@@ -382,7 +382,7 @@ private theorem addScaled_length (c : Nat) (xs ys : List Nat) (h : xs.length = y
     | nil => cases h
     | cons b tl' =>
       simp only [addScaled, List.length_cons] at h ⊢
-      rw [ih tl' (by omega)]
+      rw [ih tl' (by lia)]
 
 private theorem polyEval_addScaled (c : Nat) (xs ys : List Nat) (x : Fin p256) :
     polyEval (addScaled c xs ys) x = toFp c * polyEval xs x + polyEval ys x := by
@@ -413,7 +413,7 @@ private theorem polyEval_mulXMod {fNegTail g : List Nat} {x : Fin p256}
   unfold polyMulXMod
   refine ⟨addScaled_length _ _ _ (by simp [hspL, hlen]), ?_⟩
   rw [polyEval_addScaled, polyEval_cons, show toFp 0 = 0 from rfl, hspE, ← hxd]
-  have hd : fNegTail.length = (g.length - 1) + 1 := by omega
+  have hd : fNegTail.length = (g.length - 1) + 1 := by lia
   rw [hd, fin_pow_succ]
   grobner
 
@@ -437,7 +437,7 @@ private theorem polyEval_mulMod {fNegTail a b : List Nat} {x : Fin p256}
       exact hne (List.eq_nil_of_length_eq_zero hL.symm)
     obtain ⟨hxL, hxE⟩ := polyEval_mulXMod hxd hL haccNe
     simp only [List.foldr_cons, polyEval_cons]
-    refine ⟨(addScaled_length c b _ (by omega)).trans hb, ?_⟩
+    refine ⟨(addScaled_length c b _ (by lia)).trans hb, ?_⟩
     rw [polyEval_addScaled, hxE, hE]
     grobner
 
@@ -474,7 +474,7 @@ private theorem polyEval_powP256Mod {f : List Nat} {x : Fin p256}
   have hne : fNegTail ≠ [] := by
     intro h
     have h0 : fNegTail.length = 0 := congrArg List.length h
-    omega
+    lia
   have hneF : f ≠ [] := by
     intro h
     rw [h] at hd2
@@ -500,7 +500,7 @@ private theorem polyEval_powP256Mod {f : List Nat} {x : Fin p256}
     grobner
   have hx1L : (0 :: 1 :: List.replicate (fNegTail.length - 2) 0).length = fNegTail.length := by
     simp only [List.length_cons, List.length_replicate]
-    omega
+    lia
   have hx1E : polyEval (0 :: 1 :: List.replicate (fNegTail.length - 2) 0) x = x ^ 1 := by
     simp only [polyEval_cons, polyEval_replicate_zero_only]
     have h0 : toFp 0 = 0 := rfl
@@ -912,8 +912,8 @@ private theorem polyEval_linear {r : Nat} (hr : r < p256) (x : Fin p256) :
       by_cases hr0 : r = 0
       · subst hr0
         simp
-      · rw [Nat.mod_eq_of_lt (by omega : p256 - r < p256),
-          show p256 - r + r = p256 by omega, Nat.mod_self]
+      · rw [Nat.mod_eq_of_lt (by lia : p256 - r < p256),
+          show p256 - r + r = p256 by lia, Nat.mod_self]
     grobner
   rw [h1, hneg]
   grobner
