@@ -1200,42 +1200,46 @@ def generate_arm64_wave2_cases(seed: int) -> List[Arm64TestCase]:
         mask = (1 << w) - 1
         for vi, val in enumerate(cb_vals):
             for mn, taken in (("cbz", (val & mask) == 0), ("cbnz", (val & mask) != 0)):
+                tag = f"{mn}_{w}_v{vi}"
+                tgt, done = f"_tgt_{tag}", f"_done_{tag}"
                 prog = [
                     *_mov64_insns("x1", val),
                     "movz x0, #0, lsl #0",
-                    f"{mn} {p}1, _tgt",
+                    f"{mn} {p}1, {tgt}",
                     "movz x0, #111, lsl #0",
-                    "b _done",
-                    "_tgt:",
+                    f"b {done}",
+                    f"{tgt}:",
                     "movz x0, #222, lsl #0",
-                    "_done:",
+                    f"{done}:",
                 ]
                 cases.append(Arm64TestCase(
-                    family="cond_branch", line=f"{mn} {p}1, _tgt",
+                    family="cond_branch", line=f"{mn} {p}1, {tgt}",
                     seq="\n".join(prog), init_regs={"x1": val}, init_nzcv=0,
                     expected_regs={"x0": 222 if taken else 111}, expected_nzcv=None,
-                    supports_asmv2=True, is_branch_prog=True, tag=f"{mn}_{w}_v{vi}",
+                    supports_asmv2=True, is_branch_prog=True, tag=tag,
                 ))
         bits = (0, 1, 15, 31) if w == 32 else (0, 1, 15, 31, 32, 47, 63)
         for bit in bits:
             for vi, val in enumerate(cb_vals):
                 bit_set = bool(((val & mask) >> bit) & 1)
                 for mn, taken in (("tbz", not bit_set), ("tbnz", bit_set)):
+                    tag = f"{mn}_{w}_b{bit}_v{vi}"
+                    tgt, done = f"_tgt_{tag}", f"_done_{tag}"
                     prog = [
                         *_mov64_insns("x1", val),
                         "movz x0, #0, lsl #0",
-                        f"{mn} {p}1, #{bit}, _tgt",
+                        f"{mn} {p}1, #{bit}, {tgt}",
                         "movz x0, #111, lsl #0",
-                        "b _done",
-                        "_tgt:",
+                        f"b {done}",
+                        f"{tgt}:",
                         "movz x0, #222, lsl #0",
-                        "_done:",
+                        f"{done}:",
                     ]
                     cases.append(Arm64TestCase(
-                        family="cond_branch", line=f"{mn} {p}1, #{bit}, _tgt",
+                        family="cond_branch", line=f"{mn} {p}1, #{bit}, {tgt}",
                         seq="\n".join(prog), init_regs={"x1": val}, init_nzcv=0,
                         expected_regs={"x0": 222 if taken else 111}, expected_nzcv=None,
-                        supports_asmv2=True, is_branch_prog=True, tag=f"{mn}_{w}_b{bit}_v{vi}",
+                        supports_asmv2=True, is_branch_prog=True, tag=tag,
                     ))
 
     # 8. Shifted-operand ALU (add/sub/adds/subs/and/orr/orn/eor/ands/bic/bics/eon)
@@ -1537,8 +1541,10 @@ def verify_arm64(
 
     # 4. Optional qemu-aarch64 live execution if installed
     hw_by_idx: Dict[int, Any] = {}
+    a64_asm: Any = None
     if qemu_bin:
         from arm64 import _bootstrap as arm_bs  # noqa: E402
+        a64_asm, _ = arm_bs.load_arm64_harness()
         hw_list = arm_bs.run_hardware_arm64([c.seq for c in cases], chunk_size=400, workers=4)
         hw_by_idx = dict(enumerate(hw_list))
 
@@ -1571,9 +1577,8 @@ def verify_arm64(
             st["diverge"] += 1
             failures.append(f"[arm64 {c.family}:{c.tag}] {c.line!r} NZCV: Kraken={k_nzcv:#x} != ref={c.expected_nzcv:#x}")
             ok = False
-        if ok and i in hw_by_idx:
+        if ok and i in hw_by_idx and a64_asm is not None:
             st["qemu_ran"] += 1
-            from Kraken.AArch64.Test import asm_tests as a64_asm  # type: ignore
             diffs = a64_asm.compare_states(hw_by_idx[i], a64_asm.ExecutionState(**kp["state"]), [])
             if diffs:
                 st["diverge"] += 1

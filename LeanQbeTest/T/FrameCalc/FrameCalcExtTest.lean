@@ -218,7 +218,9 @@ theorem arr_congr_and_lens_test (h h' : FullHdr) (hc : h.CfgEq h') (vs : ArrVals
   · arr_congr
   · arr_congr
   · arr_congr
-  · arr_lens_sub
+  · let mrk'' : List (Val ArrayFieldTag.mark.elemTy) := mrk'
+    change ArrLensOk h' testSubTags (vs.set .mark mrk'')
+    arr_lens_sub
 
 /-! ## 4. Commit-1 V2 Feature Tests (`c0_subexpr!`, `fsplit_wp`, `fjoin0`/`fjoin_seq`,
 ghost `fjump`, `flist`, `wnf_omega`, `fc_fields`/`fc_fields!`, `fc_unfold`) -/

@@ -41,6 +41,7 @@ meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
 
 /-!
@@ -81,10 +82,17 @@ open LeanQbe.T.Amd64.Native
 private def bareVmExports : List Sym :=
   ["bare_validate_exact", "bare_decode_tape", "bare_encode_tape"]
 
+private meta def bareVmX64Hints : List x64Isa.Hints :=
+  bareVmFlatFns.map fun f =>
+    let ef := earlyOptFlat f
+    let (mf, cd) := midStageSynthesizeCrossFlat {} x64LegalTarget true ef
+      (midStagePreCrossFlat {} x64LegalTarget ef)
+    { spillHintsFn x64Isa mf.toFn with crossData := cd }
+
 open scoped LeanQbe.T in
 linked_seg_cert! bareVmX64Cert
   x64Target x64Layout x64LegalTarget x64LabelClean bareVmFlatMod
-  (hints := live) (chunkSize := 4) (staged := true) (compile := false)
+  (hints := bareVmX64Hints) (chunkSize := 4) (staged := true) (compile := false)
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck in
 x64_native_image bareVmX64Img := bareVmX64Cert.code

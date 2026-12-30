@@ -1,0 +1,52 @@
+{
+  "kind": "dual_arch_native_sharded",
+  "version": 1,
+  "native_ns_prefix": "LeanQbe.T.Examples.BRep",
+  "default_shard_dir_threshold": 6000,
+  "targets": [
+    {
+      "id": "BRepVKernelSsiTrace",
+      "enabled": true,
+      "stem": "brepVkSt",
+      "build_ns": "LeanQbe.T.Examples.BRep.Build.VKernelSsiTrace",
+      "native_name": "NativeBRepVKernelSsiTrace",
+      "src_mod": "LeanQbe.T.Examples.BRep.Src.VKernelSsiTrace",
+      "src_mod_sym": "brepVKernelSsiTraceMod",
+      "unit_mod": "LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceUnit",
+      "unit_sym": "brepVKernelSsiTraceUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.BRep.Proofs"
+      ],
+      "fn_count": 19,
+      "est_dirs_x64": 4400,
+      "est_dirs_arm64": 4200,
+      "max_bound": 4096,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 6,
+      "flat_batch_size": 160,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 220,
+      "staged_fn_dirs": 220,
+      "image_shards": 4,
+      "multi_file_image": true,
+      "hints_mode": "live",
+      "seg_batches": 2,
+      "inline_sk_into_meta": true,
+      "enc_files": 1,
+      "chk_files": 1,
+      "x64_sort_shards": 0,
+      "x64_sort_slices": 4,
+      "exports": [
+        "brep_vkst_eval_surf_grad_q",
+        "brep_vkst_ssi_tangent_q",
+        "brep_vkst_newton_project_step",
+        "brep_vkst_march_ssi_segment",
+        "brep_vkst_detect_branch_and_split",
+        "brep_vkst_fit_hermite_bezier_seg"
+      ],
+      "lifted_specs": []
+    }
+  ]
+}

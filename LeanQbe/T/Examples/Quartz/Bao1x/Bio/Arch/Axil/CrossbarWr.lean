@@ -44,7 +44,7 @@ Quartz model of `axil_crossbar_wr.v` specialised to `/axil_demux/axil_crossbar_w
 
 ## Silicon Errata (R95 P0-10 & P0-11): Fabricated Write Crossbar Hazards
 Both hazards exist verbatim in Baochip-1x's upstream RTL (`axil_crossbar_wr.v:339,357`) and
-fabricated gate-level netlist (`bio_netlist_redacted.v`):
+fabricated gate-level netlist (`bio-labeled-redacted.v`):
 1. **R95 P0-10 (`axil_crossbar_wr.v:357`, netlist `U190`/`U191`/`U214`/`U142`)**:
    `int_axil_bready` omits `&& !b_decerr`, so under pipelined mapped + unmapped writes silicon
    can spuriously assert `m{0,1}.bready = 1` and pop a pipelined master B response during a

@@ -223,6 +223,45 @@ def mulLea2NextAddVar? {ts : List Ty} (nv0 : Nat) (op : Op VNat ts) (k : Tree) :
       { acc with weights := addWeight pW pvars acc.weights,
                  defInterf := di, defWT := dw, defWArr := dwA, isBP := bp, isBPArr := bpA,
                  unreachLiveVars := ur1 }
+/-- Add fixed-register affinity toward the implicit `.mulxFast` source register (`%rdx` on x64)
+for loop-scoped `.umulw` operands, prioritizing loop-invariant multipliers (and dying loop
+operands when neither is loop-invariant) with enough coloring weight to claim `%rdx` before
+loop counters or entry-arg coalescing take it. -/
+private def addMulxAbi {I : Isa} (c : Ctx I) (lps : List Nat) (ip mult rdxId : Nat)
+    {ts : List Ty} (op : Op VNat ts)
+    (abiG : List (Nat × Nat × Nat)) (ws : List (Nat × List Nat)) :
+    List (Nat × Nat × Nat) × List (Nat × List Nat) :=
+  if lps.isEmpty then (abiG, ws)
+  else
+    let { sig := _, code, args } := op
+    match code, args with
+    | .umulw _, (a0, a1, ()) =>
+      match c.mulxVariant.getD ip .default with
+      | .mulxFast =>
+        let ok (u : Nat) : Bool := !c.cross.getD u false
+        let isLoopInv (u : Nat) : Bool :=
+          ok u && lps.lany fun lh =>
+            !natMem u (c.bparams.getD lh []) && natMem u (c.lTrie.getD lh [])
+        let boost (u wAbi wPrio : Nat) :=
+          if ok u then ((u, rdxId, wAbi) :: abiG, (wPrio, [u]) :: ws) else (abiG, ws)
+        match a0, a1 with
+        | .var u, .var v =>
+          if Nat.beq u v then
+            boost u (if isLoopInv u then 4 * mult else 2 * mult) (4 * mult)
+          else
+            let iu := isLoopInv u; let iv := isLoopInv v
+            if iu && !iv then boost u (4 * mult) (4 * mult)
+            else if iv && !iu then boost v (4 * mult) (4 * mult)
+            else if iu && iv then
+              ((u, rdxId, 4 * mult) :: (v, rdxId, 4 * mult) :: abiG, (4 * mult, [u, v]) :: ws)
+            else if ok u then boost u (2 * mult) (4 * mult)
+            else boost v (2 * mult) (4 * mult)
+        | .var u, .imm _ | .imm _, .var u =>
+          boost u (if isLoopInv u then 4 * mult else 2 * mult) (4 * mult)
+        | .imm _, .imm _ => (abiG, ws)
+      | _ => (abiG, ws)
+    | _, _ => (abiG, ws)
+
 partial def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array Bool)
     (jnzMap : Std.HashMap Nat JnzInfo) (coldNamedBlks : Std.HashSet Nat) (blk? : Option Nat)
     (hotVars? : Option (Std.HashSet Nat) := none)
@@ -317,7 +356,10 @@ partial def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagAr
     let useMult :=
       if isFoldCmpCode I op.code then hdrUseMult c hotVars? lps mult uses else mult
     let (wsU, seen1) := addSegUseW useMult (isSelectOpCode op.code) uses seen acc.weights
-    let ws' := addWeight defW defs wsU
+    let ws0 := addWeight defW defs wsU
+    let (abiG, ws') := match c.mulxReg? with
+      | some rdxId => addMulxAbi c lps ip mult rdxId op acc.abiGpr ws0
+      | none => (acc.abiGpr, ws0)
     let (ipW, ipWA) := if 0 < acc.ipWArr.size then (acc.ipW, setArr acc.ipWArr ip mult)
       else (acc.ipW.insert ip mult, acc.ipWArr)
     let (oc, ocA) :=
@@ -330,9 +372,9 @@ partial def gatherAtFastGo {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagAr
       (some laBank) seen1 k
       { acc with
         ipW, ipWArr := ipWA, ordCmp := oc, ordCmpArr := ocA, weights := ws', defInterf := di,
-        affEdges := aff, gprPts := gPts, gprPtBlks := gBlks, gprPtIps := gIps, vecPts := vPts,
-        defWT := dw, defWArr := dwA, zextElide := ze, zextElideArr := zeA, zextEdges := zed,
-        opUseArr := markVarsBool uses acc.opUseArr, unreachLiveVars := ur1 }
+        abiGpr := abiG, affEdges := aff, gprPts := gPts, gprPtBlks := gBlks, gprPtIps := gIps,
+        vecPts := vPts, defWT := dw, defWArr := dwA, zextElide := ze, zextElideArr := zeA,
+        zextEdges := zed, opUseArr := markVarsBool uses acc.opUseArr, unreachLiveVars := ur1 }
   | lps, lpsS, lr, lrS, mult, loopMult, inColdArm, isZ32, lvBank?, seen,
       .load lv ip x t a k, acc =>
     let la := k.lv
@@ -1641,6 +1683,26 @@ private instance {I : Isa} : Inhabited (EmitRes I) :=
   ⟨(default, default, {}, {}, .stop 0, [])⟩
 private instance {I : Isa} : Inhabited I.Hints := ⟨{}⟩
 
+/-- Probe whether `I`'s `.mulxFast` `.umulw 64` lowering has a unique 1-instruction implicit
+source register among `I.frame.allocatable` (e.g. `%rdx` on x86-64; `none` on Arm64). -/
+private def probeMulxReg? (I : Isa) (nGpr : Nat) : Option Nat :=
+  match I.frame.allocatable with
+  | r0 :: r1 :: r2 :: _ =>
+    if !isaHasMulxFast I r0 r1 then none
+    else
+      let probe (r : I.Reg) : Option Nat :=
+        match [r0, r1, r2].lfilter (· != r) with
+        | d0 :: d1 :: _ =>
+          (I.gpr.op (.umulw 64) (.gpr r, .gpr r, ()) (.gpr d0, .gpr d1, ()) .mulxFast).map
+            (·.1.length)
+        | _ => none
+      let lens := (List.range nGpr).lfilterMap fun i =>
+        (I.frame.allocatable[i]?).bind fun r => (probe r).map (i, ·)
+      if lens.lany fun (_, l) => Nat.ble 2 l then
+        (lens.lfind? fun (_, l) => Nat.beq l 1).map Prod.fst
+      else none
+  | _ => none
+
 /-- Compute untrusted `Hints` for `Rega.lowerFn` via per-bank priority graph coloring.  -/
 partial def hints (I : Isa) (f : Fn)
     (condCands : List I.Cond :=
@@ -1684,6 +1746,7 @@ partial def hints (I : Isa) (f : Fn)
   let gRegArr := allGpr.toArray
   let vRegArr := (allVec.lmap some).toArray
   let gAlloc := List.range nGpr
+  let mulxReg? := probeMulxReg? I nGpr
   -- On x86-64 (nGpr = 7, nCs = 6, calleeSaved = [rbx, rbp, r12, r13, r14, r15]), allocate
   -- rbx(0), r12(2), r14(4), r15(5) before rbp(1) and r13(3) to avoid +1B disp8=0 encoding.
   let csOrder :=
@@ -1737,7 +1800,8 @@ partial def hints (I : Isa) (f : Fn)
       allGpr, allVec, gReg, vReg, nGpr, nVec, gAlloc, csIds, vAlloc, gScr, vScr,
       cross := crossTrie, loops, loopReach, blkLoops, banks, flagHome := fh.flagHome,
       bparams := bparamsTrie, lTrie, addrDeps := adp, rmwDeps, isLeaf, cfg, csCost,
-      r0? := I.frame.allocatable.head?, latchIps, distinctOps := fh.distinctOps }
+      r0? := I.frame.allocatable.head?, latchIps, distinctOps := fh.distinctOps,
+      mulxReg?, mulxVariant := fh.variant }
     let regionReused := (buildRegionReused c t .empty).2
     let directVars (tr : Tree) : List Nat := collectDirectVars adp rmwDeps rematRoot tr []
     let (lazyTruncVars, lazyTruncIps) := storeOnlyTruncScan adp rmwDeps nv t
@@ -2075,7 +2139,7 @@ partial def hints (I : Isa) (f : Fn)
     elideIps destT preT entryZ tBlocksFinal tys outF.finalSlots tFinal c.addrDeps c.rmwDeps
   let pre1 := reuseBlockImms I c.gReg gAlloc outF.usedCs elideIps destT entryFinal preT tBlocksFinal
   let (preFinal, varFinal) := csePreReloads I h1.saved elideIps destT fh.distinctOps entryFinal
-    pre1 varT tFinal tBlocksFinal
+    pre1 varT tFinal tBlocksFinal f.as
   { h1 with mulHiIps, flagOnlyBool, entry := entryFinal, pre := preFinal, variant := varFinal,
             nslots := nslotsFinal,
             allocBytes := Rega.exprMaxStackBytes 0

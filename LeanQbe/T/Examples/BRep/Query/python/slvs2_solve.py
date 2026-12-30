@@ -97,13 +97,20 @@ _MAX_SCRATCH_BYTES = 64 * 1024 * 1024
 # ============================================================================
 
 
+def _slvs2_lib_and_prefix() -> tuple[ctypes.CDLL, str]:
+    if pq.is_strict_verified_only():
+        return pq._sb.get_strict_lib(), "pybs_"
+    return pq._get_lib(), "pyb_"
+
+
 def slvs2_expected_bytes(
     flags: int, n_vars: int, m_eqs: int, n_nodes: int, n_consts: int, n_guards: int
 ) -> int:
     """Invoke kernel-verified x86-64 `leanqbe_slvs2_expected_bytes` live on silicon."""
-    lib = pq._get_lib()
+    lib, pfx = _slvs2_lib_and_prefix()
+    fn = getattr(lib, f"{pfx}slvs2_expected_bytes")
     return int(
-        lib.pyb_slvs2_expected_bytes(
+        fn(
             pq._require_uint_range(flags, "flags", _U64_MAX),
             pq._require_uint_range(n_vars, "n_vars", _U64_MAX),
             pq._require_uint_range(m_eqs, "m_eqs", _U64_MAX),
@@ -116,9 +123,10 @@ def slvs2_expected_bytes(
 
 def slvs2_scratch_bytes(flags: int, n_vars: int, m_eqs: int, n_nodes: int) -> int:
     """Invoke kernel-verified x86-64 `leanqbe_slvs2_scratch_bytes` live on silicon."""
-    lib = pq._get_lib()
+    lib, pfx = _slvs2_lib_and_prefix()
+    fn = getattr(lib, f"{pfx}slvs2_scratch_bytes")
     return int(
-        lib.pyb_slvs2_scratch_bytes(
+        fn(
             pq._require_uint_range(flags, "flags", _U64_MAX),
             pq._require_uint_range(n_vars, "n_vars", _U64_MAX),
             pq._require_uint_range(m_eqs, "m_eqs", _U64_MAX),
@@ -145,11 +153,12 @@ def slvs2_check_krawczyk(
     else:
         scr_n = pq._require_uint_range(scr_len, "scr_len", _MAX_SCRATCH_BYTES)
     out_n = pq._require_uint_range(out_len, "out_len", _MAX_SCRATCH_BYTES)
-    lib = pq._get_lib()
+    lib, pfx = _slvs2_lib_and_prefix()
+    fn = getattr(lib, f"{pfx}slvs2_check_krawczyk_iv64")
     in_buf = (ctypes.c_uint8 * max(1, len(raw))).from_buffer_copy(raw if raw else b"\x00")
     scr_buf = (ctypes.c_uint8 * max(1, scr_n))()
     out_buf = (ctypes.c_uint8 * max(1, out_n))()
-    rc = int(lib.pyb_slvs2_check_krawczyk_iv64(in_buf, len(raw), scr_buf, scr_n, out_buf, out_n))
+    rc = int(fn(in_buf, len(raw), scr_buf, scr_n, out_buf, out_n))
     return rc, bytes(out_buf[:out_n])
 
 
@@ -178,28 +187,34 @@ def slvs2_ball_sin_cos(
     x: float,
 ) -> tuple[tuple[int, int, int, float, float], tuple[int, int, int, float, float]]:
     """Invoke kernel-verified x86-64 `leanqbe_slvs2_ball_sin_cos` live on silicon."""
-    lib = pq._get_lib()
-    bx = _fb64_from_float(x)
-    bs, bc = pq._PybFb64(), pq._PybFb64()
-    if int(lib.pyb_slvs2_ball_sin_cos(ctypes.byref(bs), ctypes.byref(bc), ctypes.byref(bx))) != 1:
+    lib, pfx = _slvs2_lib_and_prefix()
+    fb_cls = pq._sb._PybsFb64 if pfx == "pybs_" else pq._PybFb64
+    raw_x = _fb64_from_float(x)
+    bx = fb_cls(raw_x.mid_m, raw_x.rad_m, raw_x.exp)
+    bs, bc = fb_cls(), fb_cls()
+    if int(getattr(lib, f"{pfx}slvs2_ball_sin_cos")(ctypes.byref(bs), ctypes.byref(bc), ctypes.byref(bx))) != 1:
         raise RuntimeError("Verified x86-64 slvs2_ball_sin_cos is unavailable")
     return _fb64_to_tuple(bs), _fb64_to_tuple(bc)
 
 
 def slvs2_ball_asin(x: float) -> tuple[int, int, int, float, float]:
     """Invoke kernel-verified x86-64 `leanqbe_slvs2_ball_asin` live on silicon."""
-    lib = pq._get_lib()
-    bx, br = _fb64_from_float(x), pq._PybFb64()
-    if int(lib.pyb_slvs2_ball_asin(ctypes.byref(br), ctypes.byref(bx))) != 1:
+    lib, pfx = _slvs2_lib_and_prefix()
+    fb_cls = pq._sb._PybsFb64 if pfx == "pybs_" else pq._PybFb64
+    raw_x = _fb64_from_float(x)
+    bx, br = fb_cls(raw_x.mid_m, raw_x.rad_m, raw_x.exp), fb_cls()
+    if int(getattr(lib, f"{pfx}slvs2_ball_asin")(ctypes.byref(br), ctypes.byref(bx))) != 1:
         raise RuntimeError("Verified x86-64 slvs2_ball_asin is unavailable")
     return _fb64_to_tuple(br)
 
 
 def slvs2_ball_acos(x: float) -> tuple[int, int, int, float, float]:
     """Invoke kernel-verified x86-64 `leanqbe_slvs2_ball_acos` live on silicon."""
-    lib = pq._get_lib()
-    bx, br = _fb64_from_float(x), pq._PybFb64()
-    if int(lib.pyb_slvs2_ball_acos(ctypes.byref(br), ctypes.byref(bx))) != 1:
+    lib, pfx = _slvs2_lib_and_prefix()
+    fb_cls = pq._sb._PybsFb64 if pfx == "pybs_" else pq._PybFb64
+    raw_x = _fb64_from_float(x)
+    bx, br = fb_cls(raw_x.mid_m, raw_x.rad_m, raw_x.exp), fb_cls()
+    if int(getattr(lib, f"{pfx}slvs2_ball_acos")(ctypes.byref(br), ctypes.byref(bx))) != 1:
         raise RuntimeError("Verified x86-64 slvs2_ball_acos is unavailable")
     return _fb64_to_tuple(br)
 

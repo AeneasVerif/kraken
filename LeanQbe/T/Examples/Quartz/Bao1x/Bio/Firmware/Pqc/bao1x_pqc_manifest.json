@@ -1,0 +1,48 @@
+{
+  "schema": "bao1x_pqc_manifest_v1",
+  "compatible_with": "bao1x_crypto_manifest.json",
+  "companion_ecc_manifest": "bao1x_crypto_manifest.json",
+  "companion_ecc_targets": [
+    "ed25519_1bio",
+    "ed25519_3bio",
+    "ed25519_4bio",
+    "x25519_1bio",
+    "x25519_3bio",
+    "x25519_4bio"
+  ],
+  "toolchain": "clang --target=riscv32-unknown-elf -march=rv32imc -mno-relax -c",
+  "rodata_alignment_bytes": 4,
+  "sram_limit_bytes": 4096,
+  "target_hardware": "Baochip-1x bio_bdma (4x PicoRV32 RV32IMC + M-ext @ 700 MHz, 4,096 B SRAM/core)",
+  "audit_summary": {
+    "mlkem_suites": 6,
+    "mlkem_binaries": 84,
+    "mlkem_cnops": 10,
+    "mldsa_suites": 5,
+    "mldsa_unique_binaries": 103,
+    "mldsa_w7_xp_promoted": 68,
+    "mldsa_non_superseded_w6_w5": 35,
+    "mldsa_suite_slots": 116,
+    "mldsa_unique_cnops": 237,
+    "total_pqc_unique_binaries": 187,
+    "total_pqc_pass": 187,
+    "total_pqc_fail": 0,
+    "deterministic_rebuild_sha256_match": true,
+    "errata_std_total": 0,
+    "errata_ext_20_30_total": 0,
+    "shamt20_total": 0,
+    "rvc20_total": 0,
+    "mis32_total": 0,
+    "gpio_writes_total": 0,
+    "oob_stack_total": 0,
+    "openssl_365_verified_all": true,
+    "mlkem_baoweb_prod_binaries": 6
+  },
+  "target_shards": [
+    "bao1x_pqc_manifest_mlkem_4bio.json",
+    "bao1x_pqc_manifest_mlkem_other.json",
+    "bao1x_pqc_manifest_mlkem_baoweb_2k1p.json",
+    "bao1x_pqc_manifest_mldsa_det.json",
+    "bao1x_pqc_manifest_mldsa_other.json"
+  ]
+}
