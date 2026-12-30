@@ -967,7 +967,7 @@ scratch-free `sbb` / `setcc + neg` idioms for `{-1, 0, 1}` bitmask selects (`mas
           n2 (fun {_} _ _ => none) (fun {_} _ _ => none) n1 n1 n2 n3 n1 n1 n2 n2
           (fun dst src => if isSbb then none else some (.add dst src))
           n2 n2 n1 n1 n1 n2 (fun dst src => if isSbb then some (.sub dst src) else none)
-          n2 n1 n3 n1 n3 n1 n1 n2 n2 n1 n2 n2 n2 n2 n2 n3 n3
+          n2 n1 n3 n1 n3 n1 n1 none n2 n2 n1 n2 n2 n2 n2 n2 n3 n3
           n2 n2 n2 n2 n1 n2 n2 n2 n2 n2 n2 n3 n3 n3 n3 none none n2 n1 n1 none n1 n2 n2
       Option.casesOn mapped (.regular aw w op) (.regular aw w))
     (fun aw w op => .avx aw w op)

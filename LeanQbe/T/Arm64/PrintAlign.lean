@@ -110,10 +110,11 @@ def toAsmWithAlign (alignDir? : Option String) (p : List Directive)
     (tinyFallMaxInsns : Nat := 0)
     (nestedScanMaxInsns : Nat := 0)
     (multiBackEdgeMin : Nat := 0)
-    (fallAlignDir? : Option String := none) : String :=
+    (fallAlignDir? : Option String := none)
+    (requireNoFall : Bool := true) : String :=
   PrintAlignCommon.printWithInnerAlign labelOf? jmpTarget? isInsn isCall isUncondTerm
     toAsm Print.directive alignDir? p entryAlign? innerAlignDir?
-    PrintAlignCommon.defaultSmallLoopMaxInsns true tinyFallMaxInsns
+    PrintAlignCommon.defaultSmallLoopMaxInsns requireNoFall tinyFallMaxInsns
     nestedScanMaxInsns multiBackEdgeMin fallAlignDir?
 
 /-- Print `p` as AArch64 assembly with `\t.p2align 4` before non-local function entries and

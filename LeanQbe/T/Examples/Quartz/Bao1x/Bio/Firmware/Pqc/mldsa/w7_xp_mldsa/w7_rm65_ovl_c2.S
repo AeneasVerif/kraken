@@ -1,0 +1,732 @@
+/* W7 ML-DSA-65 Overlay Payload (pinned stub+twiddles) — Core 2 (k=6, l=5, fused_em=True, ovl=True) */
+    .text
+    .option norvc
+    .balign 4
+    .globl _start
+_start:
+    lui     x2, 1
+    addi    x2, x2, -1912
+    lui     x26, 0x7fe
+    addi    x3, x2, 48
+    .option rvc
+    c.addi  x26, 1
+    c.swsp  x3, 4(sp)
+    .option norvc
+.Lcol_loop:
+    li      x10, 3512
+    addi    x11, x10, 160
+.Lrd_yraw:
+    addi    x12, x18, 0
+    .option rvc
+    c.sw    x12, 0(x10)
+    c.mv    x13, x18
+    c.sw    x13, 4(x10)
+    c.mv    x14, x18
+    c.sw    x14, 8(x10)
+    c.mv    x15, x18
+    c.sw    x15, 12(x10)
+    c.addi  x10, 16
+    .option norvc
+    bne     a0, a1, .Lrd_yraw
+    .option rvc
+    c.jal   .Lbarrier_4core
+    c.lui   x12, 1
+    .option norvc
+    addi    x12, x12, -264
+    lui     x13, 0x3802
+    .option rvc
+    c.addi  x13, 1
+    c.lw    x14, 0(x12)
+    .option norvc
+    mul     x15, x14, x13
+    .option rvc
+    c.li    x8, 10
+    c.slli  x8, 1
+    c.li    x9, 1
+    c.slli  x9, 19
+    .option norvc
+    lui     x12, 0x100
+    .option rvc
+    c.addi  x12, -1
+    c.lwsp  x11, 4(sp)
+    .option norvc
+    addi    x10, x11, 128
+    li      x13, 3512
+.L_em20_l0:
+    lw      x6, 0(x13)
+    and     x3, x6, x12
+    sub     x3, x9, x3
+    lw      x7, 80(x13)
+    and     x4, x7, x12
+    sub     x4, x9, x4
+    jal     ra, .Ll0_bfly
+    srl     x3, x6, x8
+    lw      x6, 4(x13)
+    slli    x1, x6, 12
+    or      x3, x3, x1
+    and     x3, x3, x12
+    sub     x3, x9, x3
+    srl     x4, x7, x8
+    addi    x1, x13, 80
+    lw      x7, 4(x1)
+    slli    x1, x7, 12
+    or      x4, x4, x1
+    and     x4, x4, x12
+    sub     x4, x9, x4
+    jal     ra, .Ll0_bfly
+    srli    x3, x6, 8
+    and     x3, x3, x12
+    sub     x3, x9, x3
+    srli    x4, x7, 8
+    and     x4, x4, x12
+    sub     x4, x9, x4
+    jal     ra, .Ll0_bfly
+    srli    x3, x6, 28
+    lw      x6, 8(x13)
+    slli    x1, x6, 4
+    or      x3, x3, x1
+    and     x3, x3, x12
+    sub     x3, x9, x3
+    srli    x4, x7, 28
+    lw      x7, 88(x13)
+    slli    x1, x7, 4
+    or      x4, x4, x1
+    and     x4, x4, x12
+    sub     x4, x9, x4
+    jal     ra, .Ll0_bfly
+    srli    x3, x6, 16
+    lw      x6, 12(x13)
+    slli    x1, x6, 16
+    or      x3, x3, x1
+    and     x3, x3, x12
+    sub     x3, x9, x3
+    srli    x4, x7, 16
+    lw      x7, 92(x13)
+    slli    x1, x7, 16
+    or      x4, x4, x1
+    and     x4, x4, x12
+    sub     x4, x9, x4
+    jal     ra, .Ll0_bfly
+    srli    x3, x6, 4
+    and     x3, x3, x12
+    sub     x3, x9, x3
+    srli    x4, x7, 4
+    and     x4, x4, x12
+    sub     x4, x9, x4
+    jal     ra, .Ll0_bfly
+    srli    x3, x6, 24
+    lw      x6, 16(x13)
+    slli    x1, x6, 8
+    or      x3, x3, x1
+    and     x3, x3, x12
+    sub     x3, x9, x3
+    srli    x4, x7, 24
+    lw      x7, 96(x13)
+    slli    x1, x7, 8
+    or      x4, x4, x1
+    and     x4, x4, x12
+    sub     x4, x9, x4
+    .option rvc
+    c.jal   .Ll0_bfly
+    c.mv    x14, x14
+    .option norvc
+    srli    x3, x6, 12
+    sub     x3, x9, x3
+    srli    x4, x7, 12
+    sub     x4, x9, x4
+    jal     ra, .Ll0_bfly
+    .option rvc
+    c.addi  x13, 16
+    c.addi  x13, 4
+    .option norvc
+    bne     x11, x10, .L_em20_l0
+    .option rvc
+    c.jal   .Lbarrier_4core
+    c.lui   x12, 1
+    .option norvc
+    addi    x12, x12, -264
+    lui     x13, 0x3802
+    addi    x13, x13, 1
+    .option rvc
+    c.lw    x14, 4(x12)
+    c.lwsp  x10, 4(sp)
+    .option norvc
+    mul     x15, x14, x13
+    addi    x7, x10, 128
+.Lntt_l1:
+    .option rvc
+    c.lw    x11, 0(x10)
+    c.mv    x18, x11
+    .option norvc
+    lw      x4, 128(x10)
+    addi    x5, x19, 0
+    mulh    x27, x5, x14
+    mul     x5, x5, x15
+    mulh    x5, x5, x26
+    sub     x27, x27, x5
+    sub     x5, x4, x27
+    add     x4, x4, x27
+    sw      x4, 128(x10)
+    .option rvc
+    c.mv    x18, x5
+    c.mv    x11, x19
+    c.sw    x11, 0(x10)
+    c.addi  x10, 4
+    .option norvc
+    bne     a0, x7, .Lntt_l1
+    .option rvc
+    c.addi  x12, 8
+    c.lwsp  x11, 4(sp)
+    .option norvc
+    addi    x1, x11, 32
+    sw      x1, 8(x2)
+.Lntt_p1:
+    jal     ra, .Lld8_s32
+    .option rvc
+    c.jal   .Lr8_ct
+    c.jal   .Lst8_s32
+    c.lwsp  x14, 8(sp)
+    c.addi  x11, 4
+    .option norvc
+    bne     x11, x14, .Lntt_p1
+    .option rvc
+    c.addi  x12, 28
+    c.lwsp  x11, 4(sp)
+    .option norvc
+    addi    x1, x11, 256
+    sw      x1, 8(x2)
+.Lntt_p2:
+    jal     ra, .Lld8_s4
+    .option rvc
+    c.jal   .Lr8_ct
+    c.jal   .Lst8_s4
+    c.lwsp  x14, 8(sp)
+    c.addi  x12, 28
+    .option norvc
+    addi    x11, x11, 32
+    bne     x11, x14, .Lntt_p2
+    sw      x11, 4(x2)
+    li      x14, 3512
+    bne     x11, x14, .Lcol_loop
+    .option rvc
+    c.li    x3, 6
+    c.swsp  x3, 4(sp)
+    .option norvc
+.Lrow_loop:
+    addi    x8, x2, 48
+    li      x9, 3512
+    addi    x5, x9, 256
+    lui     x6, 0x3802
+    addi    x6, x6, 1
+.Lmac_i32_loop:
+    .option rvc
+    c.lw    x12, 0(x8)
+    c.mv    x13, x18
+    .option norvc
+    mul     a0, a3, a2
+    mulh    a1, a3, a2
+    addi    x13, x18, 0
+    lw      x12, 256(x8)
+    mul     a4, a3, a2
+    mulh    a5, a3, a2
+    .option rvc
+    c.add   x10, x14
+    c.add   x11, x15
+    .option norvc
+    sltu    t2, a0, a4
+    .option rvc
+    c.add   x11, x7
+    c.mv    x13, x18
+    .option norvc
+    lw      x12, 512(x8)
+    mul     a4, a3, a2
+    mulh    a5, a3, a2
+    .option rvc
+    c.add   x10, x14
+    c.add   x11, x15
+    .option norvc
+    sltu    t2, a0, a4
+    .option rvc
+    c.add   x11, x7
+    c.mv    x13, x18
+    .option norvc
+    lw      x12, 768(x8)
+    mul     a4, a3, a2
+    mulh    a5, a3, a2
+    .option rvc
+    c.add   x10, x14
+    c.add   x11, x15
+    .option norvc
+    sltu    t2, a0, a4
+    .option rvc
+    c.add   x11, x7
+    c.mv    x13, x18
+    .option norvc
+    lw      x12, 1024(x8)
+    mul     a4, a3, a2
+    mulh    a5, a3, a2
+    .option rvc
+    c.add   x10, x14
+    c.add   x11, x15
+    .option norvc
+    sltu    t2, a0, a4
+    mul     a4, a0, t1
+    mulh    a4, a4, x26
+    add     x11, x11, x7
+    .option rvc
+    c.sub   x11, x14
+    c.sw    x11, 0(x9)
+    c.addi  x8, 4
+    c.addi  x9, 4
+    .option norvc
+    bne     s1, t0, .Lmac_i32_loop
+    .option rvc
+    c.jal   .Lbarrier_4core
+    c.lui   x12, 1
+    .option norvc
+    addi    x12, x12, -264
+    addi    x12, x12, 232
+    lui     x13, 0x3802
+    addi    x13, x13, 1
+    li      x11, 3512
+.Lintt_p1:
+    .option rvc
+    c.jal   .Lld8_s4
+    c.mv    x19, x3
+    c.mv    x19, x4
+    c.mv    x19, x5
+    c.mv    x19, x6
+    c.mv    x19, x7
+    c.mv    x19, x8
+    c.mv    x19, x9
+    c.mv    x19, x10
+    c.mv    x3, x18
+    c.mv    x4, x18
+    c.mv    x5, x18
+    c.mv    x6, x18
+    c.mv    x7, x18
+    c.mv    x8, x18
+    c.mv    x9, x18
+    c.mv    x10, x18
+    c.jal   .Lr8_gs
+    c.jal   .Lst8_s4
+    c.addi  x12, -28
+    .option norvc
+    addi    x11, x11, 32
+    li      x14, 3768
+    bne     x11, x14, .Lintt_p1
+    addi    x11, x11, -256
+    addi    x1, x11, 32
+    sw      x1, 8(x2)
+.Lintt_p2:
+    jal     ra, .Lld8_s32
+    .option rvc
+    c.jal   .Lr8_gs
+    c.jal   .Lst8_s32
+    c.lwsp  x14, 8(sp)
+    c.addi  x11, 4
+    .option norvc
+    bne     x11, x14, .Lintt_p2
+    .option rvc
+    c.addi  x12, -8
+    c.lw    x14, 4(x12)
+    .option norvc
+    mul     x15, x14, x13
+    li      x10, 3512
+    addi    x7, x10, 128
+.Lintt_l6:
+    lw      x5, 128(x10)
+    addi    x19, x5, 0
+    .option rvc
+    c.lw    x11, 0(x10)
+    c.mv    x3, x18
+    .option norvc
+    sub     x27, x11, x3
+    add     x3, x3, x11
+    mulh    x11, x27, x14
+    mul     x27, x27, x15
+    mulh    x27, x27, x26
+    sub     x11, x11, x27
+    addi    x19, x3, 0
+    .option rvc
+    c.sw    x11, 0(x10)
+    c.mv    x5, x18
+    .option norvc
+    sw      x5, 128(x10)
+    addi    x10, x10, 4
+    bne     a0, x7, .Lintt_l6
+    jal     ra, .Lbarrier_4core
+    lw      x14, 260(x12)
+    mul     x15, x14, x13
+    addi    x6, x0, 1023
+    slli    x6, x6, 9
+    lui     x7, 0x40
+    addi    x7, x7, -257
+    lui     x8, 0x10040
+    addi    x8, x8, 257
+    addi    x10, x2, 16
+    addi    x5, x10, 32
+    li      x11, 3512
+.Ll7_wloop:
+    addi    x4, x11, 32
+.Ll7_cloop:
+    .option rvc
+    c.lw    x12, 0(x11)
+    c.mv    x16, x12
+    c.mv    x13, x17
+    c.add   x13, x12
+    .option norvc
+    mulh    a2, a3, a4
+    mul     a3, a3, a5
+    mulh    a3, a3, x26
+    sub     x12, x12, x13
+    .option rvc
+    c.mv    x13, x12
+    c.srai  x13, 31
+    .option norvc
+    and     x13, x13, x26
+    add     x12, x12, x13
+    .option rvc
+    c.mv    x13, x12
+    c.add   x13, x7
+    .option norvc
+    mulh    a3, a3, s0
+    srli    x13, x13, 15
+    mul     x27, a3, t1
+    sub     x12, x12, x27
+    srli    x27, x13, 4
+    sub     x12, x12, x27
+    .option rvc
+    c.andi  x13, 15
+    c.sw    x12, 0(x11)
+    c.addi  x11, 4
+    c.slli  x13, 28
+    .option norvc
+    srli    x3, x3, 4
+    or      x3, x3, x13
+    bne     a1, x4, .Ll7_cloop
+    sw      x3, 0(x10)
+    addi    x10, x10, 4
+    bne     a0, x5, .Ll7_wloop
+    .option rvc
+    c.jal   .Lbarrier_4core
+    c.addi4spn x10, sp, 16
+    .option norvc
+    addi    x11, x10, 32
+    .option rvc
+    c.jal   .Lstream_out
+    c.mv    x14, x14
+    .option norvc
+    li      x10, 3512
+    addi    x11, x10, 256
+    jal     ra, .Lstream_out
+    addi    x14, x0, 256
+    .option rvc
+    c.mv    x27, x14
+    c.mv    x14, x30
+    c.jal   .Lbarrier_4core
+    c.lwsp  x3, 4(sp)
+    c.addi  x3, -1
+    c.swsp  x3, 4(sp)
+    .option norvc
+    bne     x3, x0, .Lrow_loop
+    .balign 4
+    lui     x1, 1
+    addi    x1, x1, -328
+    jalr    zero, x1, 0
+    .balign 4
+.Lstream_out:
+    lw      x12, 0(x10)
+    .option rvc
+    c.mv    x18, x12
+    c.lw    x13, 4(x10)
+    c.mv    x18, x13
+    c.lw    x14, 8(x10)
+    c.mv    x18, x14
+    c.lw    x15, 12(x10)
+    c.mv    x18, x15
+    c.addi  x10, 16
+    .option norvc
+    bne     a0, a1, .Lstream_out
+    jalr    x0, x1, 0
+    .balign 4
+.Lbarrier_4core:
+    addi    x14, x0, 1
+    .option rvc
+    c.mv    x27, x14
+    c.mv    x14, x30
+    c.li    x14, 2
+    c.mv    x28, x14
+    c.li    x14, 8
+    c.mv    x27, x14
+    c.mv    x14, x30
+    c.li    x14, 16
+    c.mv    x27, x14
+    c.mv    x14, x30
+    .option norvc
+    addi    x14, x0, 32
+    addi    x28, x14, 0
+    addi    x14, x0, 128
+    addi    x27, x14, 0
+    .option rvc
+    c.mv    x14, x30
+    c.jr    x1
+    .option norvc
+    .balign 4
+.Lld8_s32:
+    lw      x3, 0(x11)
+    lw      x4, 32(x11)
+    lw      x5, 64(x11)
+    lw      x6, 96(x11)
+    lw      x7, 128(x11)
+    lw      x8, 160(x11)
+    lw      x9, 192(x11)
+    lw      x10, 224(x11)
+    jalr    x0, x1, 0
+    .balign 4
+.Lst8_s32:
+    sw      x3, 0(x11)
+    sw      x4, 32(x11)
+    sw      x5, 64(x11)
+    sw      x6, 96(x11)
+    sw      x7, 128(x11)
+    sw      x8, 160(x11)
+    sw      x9, 192(x11)
+    sw      x10, 224(x11)
+    jalr    x0, x1, 0
+    .balign 4
+.Lld8_s4:
+    lw      x3, 0(x11)
+    lw      x4, 4(x11)
+    lw      x5, 8(x11)
+    lw      x6, 12(x11)
+    lw      x7, 16(x11)
+    .option rvc
+    c.lw    x8, 20(x11)
+    c.lw    x9, 24(x11)
+    c.lw    x10, 28(x11)
+    c.jr    x1
+    .option norvc
+    .balign 4
+.Lst8_s4:
+    sw      x3, 0(x11)
+    sw      x4, 4(x11)
+    sw      x5, 8(x11)
+    sw      x6, 12(x11)
+    sw      x7, 16(x11)
+    .option rvc
+    c.sw    x8, 20(x11)
+    c.sw    x9, 24(x11)
+    c.sw    x10, 28(x11)
+    c.jr    x1
+    .option norvc
+    .balign 4
+.Ll0_bfly:
+    .option rvc
+    c.mv    x17, x4
+    c.mv    x5, x16
+    .option norvc
+    mulh    x27, x3, x14
+    mul     x3, x3, x15
+    mulh    x3, x3, x26
+    sub     x27, x27, x3
+    sub     x3, x5, x27
+    add     x5, x5, x27
+    sw      x3, 0(x11)
+    .option rvc
+    c.mv    x17, x5
+    c.mv    x4, x16
+    .option norvc
+    sw      x4, 128(x11)
+    .option rvc
+    c.addi  x11, 4
+    c.jr    x1
+    .option norvc
+    .balign 4
+.Lr4_ct:
+    lw      x14, 0(x12)
+    mul     x15, x14, x13
+    mulh    x27, x9, x14
+    mul     x9, x9, x15
+    mulh    x9, x9, x26
+    sub     x27, x27, x9
+    sub     x9, x7, x27
+    add     x7, x7, x27
+    mulh    x27, x10, x14
+    mul     x10, x10, x15
+    mulh    x10, x10, x26
+    sub     x27, x27, x10
+    sub     x10, x8, x27
+    .option rvc
+    c.add   x8, x27
+    c.lw    x14, 4(x12)
+    .option norvc
+    mul     x15, x14, x13
+    mulh    x27, x8, x14
+    mul     x8, x8, x15
+    mulh    x8, x8, x26
+    sub     x27, x27, x8
+    sub     x8, x7, x27
+    .option rvc
+    c.add   x7, x27
+    c.lw    x14, 8(x12)
+    .option norvc
+    mul     x15, x14, x13
+    mulh    x27, x10, x14
+    mul     x10, x10, x15
+    mulh    x10, x10, x26
+    sub     x27, x27, x10
+    sub     x10, x9, x27
+    .option rvc
+    c.add   x9, x27
+    c.jr    x1
+    .option norvc
+    .balign 4
+.Lr8_ct:
+    .option rvc
+    c.swsp  x1, 12(sp)
+    c.lw    x14, 0(x12)
+    .option norvc
+    mul     x15, x14, x13
+    mulh    x27, x7, x14
+    mul     x7, x7, x15
+    mulh    x7, x7, x26
+    sub     x27, x27, x7
+    sub     x7, x3, x27
+    add     x3, x3, x27
+    mulh    x27, x8, x14
+    mul     x8, x8, x15
+    mulh    x8, x8, x26
+    sub     x27, x27, x8
+    sub     x8, x4, x27
+    add     x4, x4, x27
+    mulh    x27, x9, x14
+    mul     x9, x9, x15
+    mulh    x9, x9, x26
+    sub     x27, x27, x9
+    sub     x9, x5, x27
+    add     x5, x5, x27
+    mulh    x27, x10, x14
+    mul     x10, x10, x15
+    mulh    x10, x10, x26
+    sub     x27, x27, x10
+    sub     x10, x6, x27
+    .option rvc
+    c.add   x6, x27
+    c.addi  x12, 16
+    c.jal   .Lr4_ct
+    c.swsp  x7, 16(sp)
+    c.swsp  x8, 20(sp)
+    c.swsp  x9, 24(sp)
+    c.swsp  x10, 28(sp)
+    c.mv    x7, x3
+    c.mv    x8, x4
+    c.mv    x9, x5
+    c.mv    x10, x6
+    c.addi  x12, -12
+    c.jal   .Lr4_ct
+    c.mv    x3, x7
+    c.mv    x4, x8
+    c.mv    x5, x9
+    c.mv    x6, x10
+    c.lwsp  x7, 16(sp)
+    c.lwsp  x8, 20(sp)
+    c.lwsp  x9, 24(sp)
+    c.lwsp  x10, 28(sp)
+    c.lwsp  x1, 12(sp)
+    c.addi  x12, -4
+    c.jr    x1
+    .option norvc
+    .balign 4
+.Lr4_gs:
+    lw      x14, 8(x12)
+    mul     x15, x14, x13
+    sub     x27, x8, x7
+    add     x7, x7, x8
+    mulh    x8, x27, x14
+    mul     x27, x27, x15
+    mulh    x27, x27, x26
+    sub     x8, x8, x27
+    sub     x27, x10, x9
+    .option rvc
+    c.add   x9, x10
+    c.lw    x14, 4(x12)
+    .option norvc
+    mul     x15, x14, x13
+    mulh    x10, x27, x14
+    mul     x27, x27, x15
+    mulh    x27, x27, x26
+    sub     x10, x10, x27
+    sub     x27, x9, x7
+    .option rvc
+    c.add   x7, x9
+    c.lw    x14, 0(x12)
+    .option norvc
+    mul     x15, x14, x13
+    mulh    x9, x27, x14
+    mul     x27, x27, x15
+    mulh    x27, x27, x26
+    sub     x9, x9, x27
+    sub     x27, x10, x8
+    add     x8, x8, x10
+    mulh    x10, x27, x14
+    mul     x27, x27, x15
+    mulh    x27, x27, x26
+    sub     x10, x10, x27
+    jalr    x0, x1, 0
+    .balign 4
+.Lr8_gs:
+    sw      x1, 12(x2)
+    .option rvc
+    c.addi  x12, 4
+    c.jal   .Lr4_gs
+    c.swsp  x7, 16(sp)
+    c.swsp  x8, 20(sp)
+    c.swsp  x9, 24(sp)
+    c.swsp  x10, 28(sp)
+    c.mv    x7, x3
+    c.mv    x8, x4
+    c.mv    x9, x5
+    c.mv    x10, x6
+    c.addi  x12, 12
+    c.jal   .Lr4_gs
+    c.mv    x3, x7
+    c.mv    x4, x8
+    c.mv    x5, x9
+    c.mv    x6, x10
+    c.lwsp  x7, 16(sp)
+    c.lwsp  x8, 20(sp)
+    c.lwsp  x9, 24(sp)
+    c.lwsp  x10, 28(sp)
+    c.addi  x12, -16
+    c.lw    x14, 0(x12)
+    .option norvc
+    mul     x15, x14, x13
+    sub     x27, x7, x3
+    add     x3, x3, x7
+    mulh    x7, x27, x14
+    mul     x27, x27, x15
+    mulh    x27, x27, x26
+    sub     x7, x7, x27
+    sub     x27, x8, x4
+    add     x4, x4, x8
+    mulh    x8, x27, x14
+    mul     x27, x27, x15
+    mulh    x27, x27, x26
+    sub     x8, x8, x27
+    sub     x27, x9, x5
+    add     x5, x5, x9
+    mulh    x9, x27, x14
+    mul     x27, x27, x15
+    mulh    x27, x27, x26
+    sub     x9, x9, x27
+    sub     x27, x10, x6
+    add     x6, x6, x10
+    mulh    x10, x27, x14
+    mul     x27, x27, x15
+    mulh    x27, x27, x26
+    sub     x10, x10, x27
+    .option rvc
+    c.lwsp  x1, 12(sp)
+    c.jr    x1
+    .option norvc
