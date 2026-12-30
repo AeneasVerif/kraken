@@ -35,7 +35,8 @@ set_option framecalc.check true
   let arch := mods.filter fun m =>
     let s := m.toString
     s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
-      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64" ||
+      s.startsWith "LeanQbe.T.RiscV"
   if !arch.isEmpty then
     throwError "SingleFile.UnivV2IndObsLiveCoreAfterRecTy leaked arch imports: {arch.toList}"
 

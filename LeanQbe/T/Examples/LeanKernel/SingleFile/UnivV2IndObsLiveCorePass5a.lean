@@ -37,7 +37,8 @@ set_option framecalc.check true
   let arch := mods.filter fun m =>
     let s := m.toString
     s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
-      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64" ||
+      s.startsWith "LeanQbe.T.RiscV"
   if !arch.isEmpty then
     throwError "SingleFile.UnivV2IndObsLiveCorePass5a leaked arch imports: {arch.toList}"
 
@@ -81,7 +82,7 @@ attribute [local irreducible] sfCanonΓL1 sfCanonΓ1bPlain sfCanonΓ2Plain sfV2I
 
 public section
 
-/-- Stage-5 Pass-5a/5b/5c post-state continuation extending `V2LiveCorePass5After` with
+/-- Stage-5 Pass-5a/5b/5c post-state continuation extending `V2IndObsWirePass5After` with
 `v2ObsEnvSlotsMatch HF ed lkenv4` so Pass 5d (`v2LiveCore_declRecAfterRecTy_of_canon`) can
 thread `V2LiveCoreEnvAt rt st lkenv5 m5` all the way out of `lk_v2_ind_declare_rec`! -/
 @[expose] def V2LiveCorePass5After (Γc : Env) (env : Spec.VEnv) (lkenv4 : LkEnv)

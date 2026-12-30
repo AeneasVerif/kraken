@@ -26,9 +26,9 @@ meta import LeanQbe.T.Native.Std3Guard
    via `v2Obs_whnfInertAt_of_canon` + `idxLoop` via `v2Obs_mkLocalForExact_of_canon` + motive
    builder via `v2Obs_lctxMkCdeclExact_of_canon` → Pass 5b `minorsLoop` via MR 200's
    `v2Obs_buildMinorInert_of_canon` → Pass 5c `recTy` builder via `v2ObsWire_pass5c_of_canon` →
-   Pass 5d rules & `.recInfo` builder via `v2ObsWire_declRecAfterRecTy_of_canon` +
+   Pass 5d rules & `.recInfo` builder via `v2LiveCore_declRecAfterRecTy_of_canon` +
    `v2Obs_buildRule_of_canon`) directly on real compiled `sfV2IndCanonPreEnv L1Mod L2PlainMod
-   semL2Plain ro` starting from `V2IndObsWireSt4` directly into `V2IndObsSt5` (`∃ lkenv',
+   semL2Plain ro` starting from `V2IndObsWireSt4` directly into `V2LiveCoreSt5` (`∃ lkenv',
    v2Stage6DeclOk ...`) for ALL WHNF-normal field-bearing & recursive inductives (`False`, `True`,
    `Bool`, `Nat`, `Option`, `Prod`, `List`, `Vec`, `Eq`, `W`, `Tree`, etc.)!
 -/
@@ -41,7 +41,8 @@ set_option framecalc.check true
   let arch := mods.filter fun m =>
     let s := m.toString
     s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
-      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64" ||
+      s.startsWith "LeanQbe.T.RiscV"
   if !arch.isEmpty then
     throwError "SingleFile.UnivV2IndObsLiveCoreStage5 leaked arch imports: {arch.toList}"
 
@@ -1591,7 +1592,7 @@ public section
 (`v2LiveCore_stage5_declare_rec_of_canon` — `0` `hFieldBr`, `0` `hSync`, `0` Semantic TC Hyps!):**
 constructively discharges compiled `lk_v2_ind_declare_rec` (`lk_v2_ind_build_minor`,
 `lk_v2_ind_is_rec_arg`, `lk_v2_ind_build_rule`, `lk_v2_ind_declare_rec`) directly from
-`V2IndObsWireSt4` into `V2IndObsSt5` (`∃ lkenv', v2Stage6DeclOk ...`) for ALL WHNF-normal
+`V2IndObsWireSt4` into `V2LiveCoreSt5` (`∃ lkenv', v2Stage6DeclOk ...`) for ALL WHNF-normal
 field-bearing & recursive inductives (`False`, `True`, `Bool`, `Nat`, `Option`, `Prod`, `List`,
 `Vec`, `Eq`, `W`, `Tree`, etc.)! -/
 theorem v2LiveCore_stage5_declare_rec_of_canon

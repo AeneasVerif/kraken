@@ -43,8 +43,9 @@ meta import LeanQbe.T.Native.Std3Guard
 3. **Public Unrestricted Poly+Prop Extraction with Live `SfEnvLiveCore` & ZERO `hPreInd` /
    ZERO `hRep` (`v2LiveCore_ad_add_inductive_extract_polyProp`):**
    eliminates `hPreInd` completely from `v2IndSem_ad_add_inductive_extract_polyProp`, delivering
-   BOTH `v2IndExtractOutcome.{10}` (ALL 4 regimes including `Box.{u}`!) + Stage-2/3 check witnesses
-   AND live `∃ H4 F4, (SfEnvLiveCore rt H4 envRaw lkenv' ⋆ F4) m4` directly on real `sfV2IndCanonΓ`!
+   BOTH `v2IndExtractOutcome.{10}` (all 3 regimes: Regime A, Regime D, Regime C, including
+   `Box.{u}`!) + Stage-1–3 check witnesses AND live `∃ H4 F4, (SfEnvLiveCore rt H4 envRaw
+   lkenv' ⋆ F4) m4` directly on real `sfV2IndCanonΓ`!
 -/
 
 set_option autoImplicit false
@@ -55,7 +56,8 @@ set_option framecalc.check true
   let arch := mods.filter fun m =>
     let s := m.toString
     s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
-      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64" ||
+      s.startsWith "LeanQbe.T.RiscV"
   if !arch.isEmpty then
     throwError "SingleFile.UnivV2IndObsLiveCoreExtract leaked arch imports: {arch.toList}"
 
@@ -366,13 +368,19 @@ private theorem lce_pipeline_liveCore
             ∀ it ∈ tys', ∃ vit ∈ vd.types,
               vit.name = lkNameToVName it.name ∧
               ∀ c ∈ it.ctors, ∃ vc ∈ vit.ctors, vc.name = lkNameToVName c.name) ∧
-          (∃ lps' lkIt' vIt isRecB isImpredB hasProjsB hasEtaB isNotZeroB,
-            declV = .inductDecl lps' vd.params.length [lkIt'] false ∧
-            vd.types = [vIt] ∧ vd.largeElim = lkIt'.hasLargeElim ∧ hasEtaB = lkIt'.hasEta ∧
-            v2Stage2CheckOk lkIt' vIt.indices vd.level isRecB isImpredB vd.isK hasProjsB
-              hasEtaB vd.largeElim isNotZeroB ∧
-            v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' vd.params vIt.indices
-              vd.level vIt.ctors okInd isRecB isImpredB vd.isK hasProjsB vd.largeElim) ∧
+          (∃ lps' lkIt' params indices resLvl vCtors isRecB isImpredB hasProjsB isNotZeroB,
+            let vIt : VInductType := ⟨lkNameToVName lkIt'.name, indices, vCtors⟩
+            declV = .inductDecl lps' params.length [lkIt'] false ∧
+            vd = { uvars := lps'.length, params := params, types := [vIt], level := resLvl
+                 , largeElim := lkIt'.hasLargeElim, isK := lkIt'.isK } ∧
+            v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params indices resLvl
+              okInd ∧
+            TrExprS env lkenv lps' .empty lkIt'.type
+              (VExpr.foralls (params ++ indices) (.sort resLvl)) ∧
+            v2Stage2CheckOk lkIt' indices resLvl isRecB isImpredB lkIt'.isK hasProjsB
+              lkIt'.hasEta lkIt'.hasLargeElim isNotZeroB ∧
+            v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params indices
+              resLvl vCtors okInd isRecB isImpredB lkIt'.isK hasProjsB lkIt'.hasLargeElim) ∧
           ∃ (H4 : LkHeapMap) (F4 : Mem 64 → Prop),
             (SfEnvLiveCore rt H4 envRaw lkenv' ⋆ F4) m4)) m43 := by
   let Γc := sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro
@@ -394,13 +402,19 @@ private theorem lce_pipeline_liveCore
           ∀ it ∈ tys', ∃ vit ∈ vd.types,
             vit.name = lkNameToVName it.name ∧
             ∀ c ∈ it.ctors, ∃ vc ∈ vit.ctors, vc.name = lkNameToVName c.name) ∧
-        (∃ lps' lkIt' vIt isRecB isImpredB hasProjsB hasEtaB isNotZeroB,
-          declV = .inductDecl lps' vd.params.length [lkIt'] false ∧
-          vd.types = [vIt] ∧ vd.largeElim = lkIt'.hasLargeElim ∧ hasEtaB = lkIt'.hasEta ∧
-          v2Stage2CheckOk lkIt' vIt.indices vd.level isRecB isImpredB vd.isK hasProjsB
-            hasEtaB vd.largeElim isNotZeroB ∧
-          v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' vd.params vIt.indices
-            vd.level vIt.ctors okInd isRecB isImpredB vd.isK hasProjsB vd.largeElim) ∧
+        (∃ lps' lkIt' params indices resLvl vCtors isRecB isImpredB hasProjsB isNotZeroB,
+          let vIt : VInductType := ⟨lkNameToVName lkIt'.name, indices, vCtors⟩
+          declV = .inductDecl lps' params.length [lkIt'] false ∧
+          vd = { uvars := lps'.length, params := params, types := [vIt], level := resLvl
+               , largeElim := lkIt'.hasLargeElim, isK := lkIt'.isK } ∧
+          v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params indices resLvl
+            okInd ∧
+          TrExprS env lkenv lps' .empty lkIt'.type
+            (VExpr.foralls (params ++ indices) (.sort resLvl)) ∧
+          v2Stage2CheckOk lkIt' indices resLvl isRecB isImpredB lkIt'.isK hasProjsB
+            lkIt'.hasEta lkIt'.hasLargeElim isNotZeroB ∧
+          v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params indices
+            resLvl vCtors okInd isRecB isImpredB lkIt'.isK hasProjsB lkIt'.hasLargeElim) ∧
         ∃ (H4 : LkHeapMap) (F4 : Mem 64 → Prop),
           (SfEnvLiveCore rt H4 envRaw lkenv' ⋆ F4) m4))
     hMono hDestSafe (fun rc _ hne hq => ⟨hq, fun h0 => absurd h0 hne⟩)
@@ -618,20 +632,28 @@ private theorem lce_pipeline_liveCore
             ∀ it ∈ tys', ∃ vit ∈ vd.types,
               vit.name = lkNameToVName it.name ∧
               ∀ c ∈ it.ctors, ∃ vc ∈ vit.ctors, vc.name = lkNameToVName c.name) ∧
-          (∃ lps' lkIt' vIt isRecB' isImpredB' hasProjsB' hasEtaB' isNotZeroB',
-            declV = .inductDecl lps' vd.params.length [lkIt'] false ∧
-            vd.types = [vIt] ∧ vd.largeElim = lkIt'.hasLargeElim ∧ hasEtaB' = lkIt'.hasEta ∧
-            v2Stage2CheckOk lkIt' vIt.indices vd.level isRecB' isImpredB' vd.isK hasProjsB'
-              hasEtaB' vd.largeElim isNotZeroB' ∧
-            v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' vd.params vIt.indices
-              vd.level vIt.ctors okInd isRecB' isImpredB' vd.isK hasProjsB' vd.largeElim) ∧
+          (∃ lps' lkIt' params' indices' resLvl' vCtors' isRecB' isImpredB' hasProjsB' isNotZeroB',
+            let vIt : VInductType := ⟨lkNameToVName lkIt'.name, indices', vCtors'⟩
+            declV = .inductDecl lps' params'.length [lkIt'] false ∧
+            vd = { uvars := lps'.length, params := params', types := [vIt], level := resLvl'
+                 , largeElim := lkIt'.hasLargeElim, isK := lkIt'.isK } ∧
+            v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params' indices' resLvl'
+              okInd ∧
+            TrExprS env lkenv lps' .empty lkIt'.type
+              (VExpr.foralls (params' ++ indices') (.sort resLvl')) ∧
+            v2Stage2CheckOk lkIt' indices' resLvl' isRecB' isImpredB' lkIt'.isK hasProjsB'
+              lkIt'.hasEta lkIt'.hasLargeElim isNotZeroB' ∧
+            v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params' indices'
+              resLvl' vCtors' okInd isRecB' isImpredB' lkIt'.isK hasProjsB' lkIt'.hasLargeElim) ∧
           ∃ (H4 : LkHeapMap) (F4 : Mem 64 → Prop),
             (SfEnvLiveCore rt H4 envRaw lkenv' ⋆ F4) m4) := by
     intro r m4 ⟨hq, hcore⟩
     refine ⟨hq, fun h0 => ?_⟩
     refine ⟨_, v2Obs_okInd1 lps, lkenv5, hOut.2, fun lps' np' tys' isU' hEq => ?_,
-      ⟨lps, lkIt, ⟨lkNameToVName lkIt.name, indices, vCtors⟩, isRecB, isImpredB, hasProjsB,
-        hasEtaB, isNotZeroB, hDeclP, rfl, hSt2Info.2.1, hSt2Info.2.2.1, h2Chk, h3Chk⟩,
+      ⟨lps, lkIt, params, indices, resLvl, vCtors, isRecB, isImpredB, hasProjsB, isNotZeroB,
+        hDeclP, by rw [hSt2Info.1, hSt2Info.2.1], h1Chk, hSt2Info.2.2.2.1,
+        by rw [← hSt2Info.1, ← hSt2Info.2.1, ← hSt2Info.2.2.1]; exact h2Chk,
+        by rw [← hSt2Info.1, ← hSt2Info.2.1]; exact h3Chk⟩,
       hcore h0⟩
     · rw [hDeclP] at hEq; cases hEq
       refine ⟨rfl, fun it hit => ?_⟩
@@ -1109,8 +1131,9 @@ public section
 eliminates the entire `hPreInd : v2AdAddInductiveSpec ...` hypothesis from
 `v2IndSem_ad_add_inductive_extract_polyProp` directly on real compiled `sfV2IndCanonΓ`!
 Produces BOTH:
-1. Full 3-regime `v2IndExtractOutcome.{10}` (ALL regimes including polymorphic `Box.{u}`!) plus
-   decl-name match and Stage-2/3 check witnesses (`v2Stage2CheckOk`, `v2Stage3CheckOk`), AND
+1. Full 3-regime `v2IndExtractOutcome.{10}` (all 3 regimes: Regime A, Regime D, Regime C,
+   including polymorphic `Box.{u}`!) plus decl-name match and Stage-1–3 check witnesses
+   (`v2Stage1CheckOk`, `TrExprS`, `v2Stage2CheckOk`, `v2Stage3CheckOk`), AND
 2. Live heap-backed `∃ H4 F4, (SfEnvLiveCore rt H4 envRaw lkenv' ⋆ F4) m4` on the exact same
    post-declaration `lkenv'`! -/
 theorem v2LiveCore_ad_add_inductive_extract_polyProp
@@ -1174,13 +1197,19 @@ theorem v2LiveCore_ad_add_inductive_extract_polyProp
             ∀ it ∈ tys', ∃ vit ∈ vd.types,
               vit.name = lkNameToVName it.name ∧
               ∀ c ∈ it.ctors, ∃ vc ∈ vit.ctors, vc.name = lkNameToVName c.name) ∧
-          (∃ lps' lkIt' vIt isRecB isImpredB hasProjsB hasEtaB isNotZeroB,
-            declV = .inductDecl lps' vd.params.length [lkIt'] false ∧
-            vd.types = [vIt] ∧ vd.largeElim = lkIt'.hasLargeElim ∧ hasEtaB = lkIt'.hasEta ∧
-            v2Stage2CheckOk lkIt' vIt.indices vd.level isRecB isImpredB vd.isK hasProjsB
-              hasEtaB vd.largeElim isNotZeroB ∧
-            v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' vd.params vIt.indices
-              vd.level vIt.ctors okInd isRecB isImpredB vd.isK hasProjsB vd.largeElim) ∧
+          (∃ lps' lkIt' params indices resLvl vCtors isRecB isImpredB hasProjsB isNotZeroB,
+            let vIt : VInductType := ⟨lkNameToVName lkIt'.name, indices, vCtors⟩
+            declV = .inductDecl lps' params.length [lkIt'] false ∧
+            vd = { uvars := lps'.length, params := params, types := [vIt], level := resLvl
+                 , largeElim := lkIt'.hasLargeElim, isK := lkIt'.isK } ∧
+            v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params indices resLvl
+              okInd ∧
+            TrExprS env lkenv lps' .empty lkIt'.type
+              (VExpr.foralls (params ++ indices) (.sort resLvl)) ∧
+            v2Stage2CheckOk lkIt' indices resLvl isRecB isImpredB lkIt'.isK hasProjsB
+              lkIt'.hasEta lkIt'.hasLargeElim isNotZeroB ∧
+            v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params indices
+              resLvl vCtors okInd isRecB isImpredB lkIt'.isK hasProjsB lkIt'.hasLargeElim) ∧
           ∃ (H4 : LkHeapMap) (F4 : Mem 64 → Prop),
             (SfEnvLiveCore rt H4 envRaw lkenv' ⋆ F4) m4) X := by
   let Γc := sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro
@@ -1203,13 +1232,19 @@ theorem v2LiveCore_ad_add_inductive_extract_polyProp
         ∀ it ∈ tys', ∃ vit ∈ vd.types,
           vit.name = lkNameToVName it.name ∧
           ∀ c ∈ it.ctors, ∃ vc ∈ vit.ctors, vc.name = lkNameToVName c.name) ∧
-      (∃ lps' lkIt' vIt isRecB isImpredB hasProjsB hasEtaB isNotZeroB,
-        declV = .inductDecl lps' vd.params.length [lkIt'] false ∧
-        vd.types = [vIt] ∧ vd.largeElim = lkIt'.hasLargeElim ∧ hasEtaB = lkIt'.hasEta ∧
-        v2Stage2CheckOk lkIt' vIt.indices vd.level isRecB isImpredB vd.isK hasProjsB
-          hasEtaB vd.largeElim isNotZeroB ∧
-        v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' vd.params vIt.indices
-          vd.level vIt.ctors okInd isRecB isImpredB vd.isK hasProjsB vd.largeElim) ∧
+      (∃ lps' lkIt' params indices resLvl vCtors isRecB isImpredB hasProjsB isNotZeroB,
+        let vIt : VInductType := ⟨lkNameToVName lkIt'.name, indices, vCtors⟩
+        declV = .inductDecl lps' params.length [lkIt'] false ∧
+        vd = { uvars := lps'.length, params := params, types := [vIt], level := resLvl
+             , largeElim := lkIt'.hasLargeElim, isK := lkIt'.isK } ∧
+        v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params indices resLvl
+          okInd ∧
+        TrExprS env lkenv lps' .empty lkIt'.type
+          (VExpr.foralls (params ++ indices) (.sort resLvl)) ∧
+        v2Stage2CheckOk lkIt' indices resLvl isRecB isImpredB lkIt'.isK hasProjsB
+          lkIt'.hasEta lkIt'.hasLargeElim isNotZeroB ∧
+        v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params indices
+          resLvl vCtors okInd isRecB isImpredB lkIt'.isK hasProjsB lkIt'.hasLargeElim) ∧
       ∃ (H4 : LkHeapMap) (F4 : Mem 64 → Prop),
         (SfEnvLiveCore rt H4 envRaw lkenv' ⋆ F4) m4)
   have hSafeSpec : lkSfV2AdAddInductiveSpec rt pool
@@ -1364,13 +1399,19 @@ theorem v2LiveCore_ad_add_inductive_extract_polyProp
             ∀ it ∈ tys', ∃ vit ∈ vd.types,
               vit.name = lkNameToVName it.name ∧
               ∀ c ∈ it.ctors, ∃ vc ∈ vit.ctors, vc.name = lkNameToVName c.name) ∧
-          (∃ lps' lkIt' vIt isRecB isImpredB hasProjsB hasEtaB isNotZeroB,
-            declV = .inductDecl lps' vd.params.length [lkIt'] false ∧
-            vd.types = [vIt] ∧ vd.largeElim = lkIt'.hasLargeElim ∧ hasEtaB = lkIt'.hasEta ∧
-            v2Stage2CheckOk lkIt' vIt.indices vd.level isRecB isImpredB vd.isK hasProjsB
-              hasEtaB vd.largeElim isNotZeroB ∧
-            v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' vd.params vIt.indices
-              vd.level vIt.ctors okInd isRecB isImpredB vd.isK hasProjsB vd.largeElim) ∧
+          (∃ lps' lkIt' params indices resLvl vCtors isRecB isImpredB hasProjsB isNotZeroB,
+            let vIt : VInductType := ⟨lkNameToVName lkIt'.name, indices, vCtors⟩
+            declV = .inductDecl lps' params.length [lkIt'] false ∧
+            vd = { uvars := lps'.length, params := params, types := [vIt], level := resLvl
+                 , largeElim := lkIt'.hasLargeElim, isK := lkIt'.isK } ∧
+            v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params indices resLvl
+              okInd ∧
+            TrExprS env lkenv lps' .empty lkIt'.type
+              (VExpr.foralls (params ++ indices) (.sort resLvl)) ∧
+            v2Stage2CheckOk lkIt' indices resLvl isRecB isImpredB lkIt'.isK hasProjsB
+              lkIt'.hasEta lkIt'.hasLargeElim isNotZeroB ∧
+            v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt' params indices
+              resLvl vCtors okInd isRecB isImpredB lkIt'.isK hasProjsB lkIt'.hasLargeElim) ∧
           ∃ (H4 : LkHeapMap) (F4 : Mem 64 → Prop),
             (SfEnvLiveCore rt H4 envRaw lkenv' ⋆ F4) m4) (fun _ _ _ _ => False) :=
     lce_header_map (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h => h)

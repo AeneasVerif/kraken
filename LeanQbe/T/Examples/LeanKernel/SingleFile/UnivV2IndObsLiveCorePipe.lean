@@ -35,14 +35,15 @@ meta import LeanQbe.T.Native.Std3Guard
    directly from `V2IndObsEntryInv` (**ZERO caller `hPreInd`!**).
 2. **Stage 6 → `lk_env_update_clean_induct_block` → `lk_v2_ind_destroy(st, 0)` → `v2AdRetErr`
    `SfEnvLiveCore` Closure (`lcp_stage6_fin_of_expose`):**
-   steps `V2LiveCoreSt5` through compiled `v2LiveCore_checkRec_of_canon`,
-   `v2LiveCore_cleanInductBlock_of_canon`, `v2LiveCore_destroy_noRb_of_canon`, and `v2AdRetErr`
-   on real `sfV2IndCanonPreEnv`, emitting `(SfEnvLiveCore rt H4 envRaw lkenv' ⋆ F4) m4`!
-3. **Public Unrestricted Poly+Prop Extraction with Live `SfEnvLiveCore` & ZERO `hPreInd`
-   (`v2LiveCore_ad_add_inductive_extract_polyProp`):**
-   eliminates `hPreInd` completely from `v2IndSem_ad_add_inductive_extract_polyProp`, producing
-   BOTH `v2IndExtractOutcome.{10}` (ALL 4 regimes including `Box.{u}`) AND live
-   `∃ H4 F4, (SfEnvLiveCore rt H4 envRaw lkenv' ⋆ F4) m4` directly on real `sfV2IndCanonΓ`!
+   takes `hAt5 : V2LiveCoreEnvAt rt st lkenv5 m5` and steps through compiled
+   `v2LiveCore_checkRec_of_canon`, `v2LiveCore_cleanInductBlock_of_canon`,
+   `v2LiveCore_destroy_noRb_of_canon`, and `v2AdRetErr` on real `sfV2IndCanonPreEnv`, emitting
+   `(SfEnvLiveCore rt H4 envRaw lkenv5 ⋆ F4) m4`!
+3. **Header `st + 16 ↦ envRaw` Preservation Bridge (`lcp_header_lift_envCell`):**
+   lifts `lcp_expose_adAddIndSpec` onto `lcp_envHdrEnv` to deliver `loadVal m43 i64 (st + 16#64) =
+   some envRaw` into Stage 1. (The public `0`-`hPreInd` 3-regime extraction theorem
+   `v2LiveCore_ad_add_inductive_extract_polyProp` — covering Regime A, Regime D, and Regime C
+   including `Box.{u}` — lives in `UnivV2IndObsLiveCoreExtract.lean`.)
 -/
 
 set_option autoImplicit false
@@ -53,7 +54,8 @@ set_option framecalc.check true
   let arch := mods.filter fun m =>
     let s := m.toString
     s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
-      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64" ||
+      s.startsWith "LeanQbe.T.RiscV"
   if !arch.isEmpty then
     throwError "SingleFile.UnivV2IndObsLiveCorePipe leaked arch imports: {arch.toList}"
 

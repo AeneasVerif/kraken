@@ -36,7 +36,13 @@ direct-engine Inductive closure from `UnivV2IndObsLiveCore*` on the **REAL compi
    directly discharges `v2IndObsAdAddIndLeaf` at the exact canonical X64 `Ψ_ad` of
    `lkSfV2KissatX64_v2Std3_all5_tc4Le_indLeaf_byteSemRoRel8M` with **ZERO `hPreInd` / ZERO
    `v2AdAddInductiveSpec`**, ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`, ZERO `v2ObsIndStage1Sem`,
-   ZERO `TcLower*InvH`, and ZERO `sfTcCompiledExtEnv`!
+   ZERO `TcLower*InvH`, and ZERO `sfTcCompiledExtEnv`! Stage-1–3-tied `hLeFlag` covers standard
+   large-elim inductives (all `hasEta = false` and `Prop`/`Type`-level `hasEta = true` like
+   `Prod.{u, v}`) + genuine small-elim `Prop` inductives (like `Or`), excluding Regime D
+   polymorphic `Sort u` eta structures (`Box.{u}`) and Regime C subsingleton small-elim
+   (`hasLargeElim = false` with `vd.CanLargeElim`); `V2IndObsCanonHooksOk` covers
+   non-hook-shadowing inductives + nullary `False` (`Eq`/`Iff`/`Nonempty` require exact
+   `canon*Decl` match).
 2. **`lkSfV2KissatX64_indLiveCore_byteSemRoRel8M_dom`**:
    lifts any body WP over `lkSfV2SingleFileStd3NoMDataAll5FusedDom` directly onto
    `lkSfV2KissatX64Img.Spec Amd64.Native.byteSemRoRel8M` + `Returns →
@@ -420,7 +426,13 @@ private theorem lcx_indCanon_le_adCodeSpec (ro : RoState) {pAI : BitVec 64}
 directly discharges `v2IndObsAdAddIndLeaf` at the exact canonical X64 `Ψ_ad` of
 `lkSfV2KissatX64_v2Std3_all5_tc4Le_indLeaf_byteSemRoRel8M` with **ZERO `hPreInd` / ZERO
 `v2AdAddInductiveSpec`**, ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`, ZERO `v2ObsIndStage1Sem`,
-ZERO `TcLower*InvH`, and ZERO `sfTcCompiledExtEnv`! -/
+ZERO `TcLower*InvH`, and ZERO `sfTcCompiledExtEnv`!
+Scope: Stage-1–3-tied `hLeFlag` covers standard large-elim inductives (all `hasEta = false` and
+`Prop`/`Type`-level `hasEta = true` like `Prod.{u, v}`) + genuine small-elim `Prop` inductives
+(like `Or`), excluding Regime D polymorphic `Sort u` eta structures (`Box.{u}`) and Regime C
+subsingleton small-elim (`hasLargeElim = false` with `vd.CanLargeElim`); `V2IndObsCanonHooksOk`
+covers non-hook-shadowing inductives + nullary `False` (`Eq`/`Iff`/`Nonempty` require exact
+`canon*Decl` match). -/
 theorem lkSfV2KissatX64_indLiveCore_adAddIndLeaf
     (ro : RoState)
     {rt blk envRaw stRaw ctxRaw opsRaw pChk pES pIP pDE pAI dP : BitVec 64}
@@ -463,9 +475,21 @@ theorem lkSfV2KissatX64_indLiveCore_adAddIndLeaf
         ∀ c ∈ lkIt.ctors, ∀ us, us.length = lps'.length → v2Obs_okInd1 lps' us →
           LkExprLevelsBound (fun k => k ≤ 8) (addIndTypesBudget budSub vd0 (v2Obs_okInd1 lps'))
             (vd0.addIndTypes env) lps' (fun i => us.getD i 0) c.type))
-    (hLeFlag : ∀ (lps' : List LkName) (lkIt : LkInductiveType) (vd : VInductDecl),
-      LkDecl.inductDecl lps np tys isU = .inductDecl lps' vd.params.length [lkIt] false →
-      (lkIt.hasLargeElim = true → lkIt.hasEta = false ∨ vd.level.IsZero ∨ vd.level.IsNotZero) ∧
+    (hLeFlag : ∀ (lps' : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
+        (resLvl : VLevel) (vCtors : List VInductCtor) (okInd : List Nat → Prop)
+        (isRecB isImpredB hasProjsB isNotZeroB : Bool),
+      let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+      let vd : VInductDecl :=
+        { uvars := lps'.length, params := params, types := [vIt], level := resLvl
+        , largeElim := lkIt.hasLargeElim, isK := lkIt.isK }
+      LkDecl.inductDecl lps np tys isU = .inductDecl lps' params.length [lkIt] false →
+      v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt params indices resLvl okInd →
+      TrExprS env lkenv lps' .empty lkIt.type (VExpr.foralls (params ++ indices) (.sort resLvl)) →
+      v2Stage2CheckOk lkIt indices resLvl isRecB isImpredB lkIt.isK hasProjsB lkIt.hasEta
+        lkIt.hasLargeElim isNotZeroB →
+      v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt params indices resLvl vCtors
+        okInd isRecB isImpredB lkIt.isK hasProjsB lkIt.hasLargeElim →
+      (lkIt.hasLargeElim = true → lkIt.hasEta = false ∨ resLvl.IsZero ∨ resLvl.IsNotZero) ∧
       (lkIt.hasLargeElim = false → ¬ vd.CanLargeElim))
     (hTdNg : ∀ tdPfxNm, LiveNameIn H1 td_i.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName)
     (hS1 : v2IndSemS1CheckOnly lkSfRtLiveMod lkSfV2TcX64BudgetMod.toModule
@@ -660,7 +684,8 @@ private theorem lcx_leadEqv_myEq :
 Zero-`hPreInd` Live-Core X64 Master Witness (`lkSfV2IndObsLiveCoreX64_zero_hyp_witness`):**
 unconditionally certifies (ZERO binders, **ZERO `hPreInd` / ZERO `v2AdAddInductiveSpec`**,
 **ZERO `hRep`**!) on the REAL compiled `1,345`-fn `670 KB` `8 MiB`-stack Kissat-enabled x86-64
-binary `lkSfV2KissatX64Img` across ALL Lean 4 inductive regimes:
+binary `lkSfV2KissatX64Img` across 8 concrete inductive regimes (`Nat`, `False`, `True`,
+`PUnit.{u}`, `And`, `List.{u}`, `Option.{u}`, and `MyEq.{u}`):
 1. Zero-`hPreInd` + live `SfEnvLiveCore` 6-stage X64 extraction with `0` Stage-1 TC hyps on
    `Nat`, literal `False : Prop`, `True : Prop`, AND polymorphic `PUnit.{u}`;
 2. Zero-`hPreInd` + live `SfEnvLiveCore` 6-stage X64 extraction on `And : Prop → Prop → Prop`,
@@ -690,14 +715,20 @@ theorem lkSfV2IndObsLiveCoreX64_zero_hyp_witness :
               ∀ it ∈ tys, ∃ vit ∈ vd.types,
                 vit.name = lkNameToVName it.name ∧
                 ∀ c ∈ it.ctors, ∃ vc ∈ vit.ctors, vc.name = lkNameToVName c.name) ∧
-            (∃ lps' lkIt' vIt isRecB isImpredB hasProjsB hasEtaB isNotZeroB,
-              declV = .inductDecl lps' vd.params.length [lkIt'] false ∧
-              vd.types = [vIt] ∧ vd.largeElim = lkIt'.hasLargeElim ∧ hasEtaB = lkIt'.hasEta ∧
-              v2Stage2CheckOk lkIt' vIt.indices vd.level isRecB isImpredB vd.isK hasProjsB
-                hasEtaB vd.largeElim isNotZeroB ∧
+            (∃ lps' lkIt' params indices resLvl vCtors isRecB isImpredB hasProjsB isNotZeroB,
+              let vIt : VInductType := ⟨lkNameToVName lkIt'.name, indices, vCtors⟩
+              declV = .inductDecl lps' params.length [lkIt'] false ∧
+              vd = { uvars := lps'.length, params := params, types := [vIt], level := resLvl
+                   , largeElim := lkIt'.hasLargeElim, isK := lkIt'.isK } ∧
+              v2Stage1CheckOk (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty ({} : LkEnv) lps'
+                lkIt' params indices resLvl okInd ∧
+              TrExprS Spec.VEnv.empty ({} : LkEnv) lps' .empty lkIt'.type
+                (VExpr.foralls (params ++ indices) (.sort resLvl)) ∧
+              v2Stage2CheckOk lkIt' indices resLvl isRecB isImpredB lkIt'.isK hasProjsB
+                lkIt'.hasEta lkIt'.hasLargeElim isNotZeroB ∧
               v2Stage3CheckOk (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty ({} : LkEnv) lps'
-                lkIt' vd.params vIt.indices vd.level vIt.ctors okInd isRecB isImpredB vd.isK
-                hasProjsB vd.largeElim) ∧
+                lkIt' params indices resLvl vCtors okInd isRecB isImpredB lkIt'.isK hasProjsB
+                lkIt'.hasLargeElim) ∧
             ∃ (H4 : LkHeapMap) (F4 : Mem 64 → Prop),
               (SfEnvLiveCore witRt H4 envRaw lkenv' ⋆ F4) m4) X
     let liveZeroS1 := fun (declV : LkDecl) =>

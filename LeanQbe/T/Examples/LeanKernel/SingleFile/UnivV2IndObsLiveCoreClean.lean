@@ -40,11 +40,11 @@ meta import LeanQbe.T.Native.Std3Guard
      so `envData'.qi = envData.qi` and `envData'.tl = envData.tl` by `rfl`!),
    - `sfSafeEnvInv (H, ext) envRaw envData'`, `v2EnvRecArityOk (H, ext) envData'`,
    - `V2IndObsEnvTableAligned m' envData' lkenv5` and `v2ObsEnvSlotsMatch H envData' lkenv5`.
-2. **`v2LiveCore_envErase_qiBit_of_canon`**:
+2. **`v2LiveCore_envErase_qiBit_canon`**:
    directly discharges compiled `lk_env_erase` on
-   `sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro` while preserving:
-   - `V2IndObsEnvTableAligned m' envData' lkenv`, `v2ObsEnvSlotsMatch H' envData' lkenv`,
-   - `(envData'.qi &&& 1#32) = (envData.qi &&& 1#32) ∧ envData'.tl = envData.tl`!
+   `sfV2IndCanonPreEnv L1Mod L2PlainMod semL2Plain ro` (memory-only `(envData'.qi &&& 1#32) =
+   (envData.qi &&& 1#32)` and `envData'.tl = envData.tl`; the table-aligned conjunction
+   `v2LiveCore_envErase_qiBit_of_canon` lives in `UnivV2IndObsLiveCoreStage3Qi.lean`)!
 -/
 
 set_option autoImplicit false
@@ -55,7 +55,8 @@ set_option framecalc.check true
   let arch := mods.filter fun m =>
     let s := m.toString
     s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
-      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64" ||
+      s.startsWith "LeanQbe.T.RiscV"
   if !arch.isEmpty then
     throwError "SingleFile.UnivV2IndObsLiveCoreClean leaked arch imports: {arch.toList}"
 

@@ -17,7 +17,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 IndObs `SfEnvLiveCore` Closure — Stage-3 & Stage-4 `quot_init`/`trust_level` Preservation
+# V2 IndObs `SfEnvLiveCore` Closure — Stage-3 `quot_init`/`trust_level` Preservation
   (`SingleFile/UnivV2IndObsLiveCoreStage3Qi`)
 
 100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
@@ -33,10 +33,7 @@ meta import LeanQbe.T.Native.Std3Guard
 2. **`v2LiveCore_stage3_qiBit_of_canon`**:
    proves on real compiled `sfV2IndCanonPreEnv` starting from `V2IndObsWireSt2` that compiled
    Stage 3 (`lk_v2_ind_check_ctors`) preserves `v2ObsEnvMetaMatch ed3 lkenv` on `r.1 = 0#32`.
-3. **`v2LiveCore_stage4_qiBit_of_canon`**:
-   proves on real compiled `sfV2IndCanonPreEnv` starting from `V2IndObsWireSt3` +
-   `v2ObsEnvMetaMatch ed3 lkenv` that compiled Stage 4 (`lk_v2_ind_declare_ind_ctors`) preserves
-   `v2ObsEnvMetaMatch ed4 lkenv` on `r.1 = 0#32`.
+   (Stage-4 `v2LiveCore_stage4_qiBit_of_canon` lives in `UnivV2IndObsLiveCoreStage4Qi.lean`.)
 -/
 
 set_option autoImplicit false
@@ -47,7 +44,8 @@ set_option framecalc.check true
   let arch := mods.filter fun m =>
     let s := m.toString
     s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64" ||
-      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64"
+      s.startsWith "Kraken.AArch64" || s.startsWith "LeanQbe.T.Arm64" ||
+      s.startsWith "LeanQbe.T.RiscV"
   if !arch.isEmpty then
     throwError "SingleFile.UnivV2IndObsLiveCoreStage3Qi leaked arch imports: {arch.toList}"
 

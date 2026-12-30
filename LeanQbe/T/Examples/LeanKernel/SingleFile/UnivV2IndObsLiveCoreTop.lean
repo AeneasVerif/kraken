@@ -28,14 +28,23 @@ meta import LeanQbe.T.Native.Std3Guard
    discharges `hRep : (vd.largeElim = true → vd.CanLargeElim) ∧ (vd.CanLargeElim → vd.largeElim =
    true)` directly from compiled Stage-2 (`v2Stage2CheckOk`) and Stage-3 (`v2Stage3CheckOk`) checks
    plus the pure flag condition `(lkIt.hasLargeElim = true → lkIt.hasEta = false ∨ vd.level.IsZero
-   ∨ vd.level.IsNotZero) ∧ (lkIt.hasLargeElim = false → ¬ vd.CanLargeElim)` (eliminating `hRep`
-   from `hPreInd`!).
+   ∨ vd.level.IsNotZero) ∧ (lkIt.hasLargeElim = false → ¬ vd.CanLargeElim)` (discharging `hRep`
+   for `sfV2Capstone_indExtract_to_wfStd3_declContains`!). Scope: covers standard large-elim
+   inductives (all `hasEta = false` and all `Prop`/`Type`-level `hasEta = true` like `Prod.{u, v}`)
+   plus genuine small-elim `Prop` inductives (like `Or`), while excluding Regime D polymorphic
+   `Sort u` eta structures (`Box.{u}` where `hasEta = true, hasLargeElim = true, level = .param 0`)
+   and Regime C subsingleton small-elim (`hasLargeElim = false` with `vd.CanLargeElim`, e.g.
+   `v2PolyPropAndLkIt`).
 2. **Zero-`hPreInd` Leaf & Live-Hook `check_decl_hooks` Closures
    (`v2IndSem_adAddIndLeaf_noPreInd`, `v2IndSem_checkDeclHooks_ind_noPreInd`):**
    - **COMPLETELY ELIMINATES `hPreInd : v2AdAddInductiveSpec ...`** from `v2IndObsAdAddIndLeaf`
      and LIVE Kissat Mode-V (`hooks = blk + 400#64 ≠ 0#64`) `lk_sf_v2_check_decl_hooks`!
    - Also retains ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`, ZERO `v2ObsIndStage1Sem`, ZERO
      `TcLower*InvH`, and ZERO `sfTcCompiledExtEnv`!
+   - `hLeFlag` ties `vd` to the extracted Stage 1–3 declaration (`v2Stage1CheckOk`, `TrExprS`,
+     `v2Stage2CheckOk`, `v2Stage3CheckOk`), and `V2IndObsCanonHooksOk` covers non-hook-shadowing
+     inductives plus nullary `False` (non-nullary canonical hooks `Eq`/`Iff`/`Nonempty` require
+     exact `canon*Decl` match).
 3. **Compile-Time `MetaM`-Verified `0`-Hyp Arch-Free Master Witness
    (`v2IndObsLiveCore_archFree_zero_hyp_witness`, `raw & whnf isForall = false`, every whnf
    conjunct non-trivial):**
@@ -170,7 +179,10 @@ public section
 discharges `(vd.largeElim = true → vd.CanLargeElim) ∧ (vd.CanLargeElim → vd.largeElim = true)`
 directly from compiled Stage-2 (`v2Stage2CheckOk`) and Stage-3 (`v2Stage3CheckOk`) checks plus the
 pure flag condition `(lkIt.hasLargeElim = true → lkIt.hasEta = false ∨ vd.level.IsZero ∨
-vd.level.IsNotZero) ∧ (lkIt.hasLargeElim = false → ¬ vd.CanLargeElim)`. -/
+vd.level.IsNotZero) ∧ (lkIt.hasLargeElim = false → ¬ vd.CanLargeElim)` (covers standard large-elim
+inductives — all `hasEta = false` and `Prop`/`Type`-level `hasEta = true` like `Prod.{u, v}` — plus
+genuine small-elim `Prop` inductives like `Or`, excluding Regime D polymorphic `Sort u` eta
+structures like `Box.{u}` and Regime C subsingleton small-elim such as `v2PolyPropAndLkIt`). -/
 theorem v2LiveCore_canLargeElim_iff_of_stage23 {InBound : Nat → Prop} {budSub : VBudget}
     {env : Spec.VEnv} {lkenv : LkEnv} {lps : List LkName} {lkIt : LkInductiveType}
     {vd : VInductDecl} {vIt : VInductType} {okInd : List Nat → Prop}
@@ -224,7 +236,13 @@ theorem v2LiveCore_canLargeElim_iff_of_stage23 {InBound : Nat → Prop} {budSub 
 directly discharges `v2IndObsAdAddIndLeaf` (delivering `WFStd3CastB ∧ TrEnvCastB ∧
 EnvFreshAligned ∧ env.LE env' ∧ LkEnvContainsDecl ∧ VEnvContainsDecl ∧ SfEnvLiveCore`) with
 **ZERO `hPreInd` / ZERO `v2AdAddInductiveSpec`**, ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`,
-ZERO `v2ObsIndStage1Sem`, ZERO `TcLower*InvH`, and ZERO `sfTcCompiledExtEnv`! -/
+ZERO `v2ObsIndStage1Sem`, ZERO `TcLower*InvH`, and ZERO `sfTcCompiledExtEnv`!
+Scope: Stage-1–3-tied `hLeFlag` covers standard large-elim inductives (all `hasEta = false` and
+`Prop`/`Type`-level `hasEta = true` like `Prod.{u, v}`) + genuine small-elim `Prop` inductives
+(like `Or`), excluding Regime D polymorphic `Sort u` eta structures (`Box.{u}`) and Regime C
+subsingleton small-elim (`hasLargeElim = false` with `vd.CanLargeElim`); `V2IndObsCanonHooksOk`
+covers non-hook-shadowing inductives + nullary `False` (`Eq`/`Iff`/`Nonempty` require exact
+`canon*Decl` match). -/
 theorem v2IndSem_adAddIndLeaf_noPreInd
     {L1Mod L2PlainMod : Module} {semL2Plain : Env → Env}
     {stepCost minFloor maxB : Nat} {semAt : Env → Nat → Env}
@@ -285,9 +303,21 @@ theorem v2IndSem_adAddIndLeaf_noPreInd
         ∀ c ∈ lkIt.ctors, ∀ us, us.length = lps'.length → v2Obs_okInd1 lps' us →
           LkExprLevelsBound (fun k => k ≤ 8) (addIndTypesBudget budSub vd0 (v2Obs_okInd1 lps'))
             (vd0.addIndTypes env) lps' (fun i => us.getD i 0) c.type))
-    (hLeFlag : ∀ (lps' : List LkName) (lkIt : LkInductiveType) (vd : VInductDecl),
-      LkDecl.inductDecl lps np tys isU = .inductDecl lps' vd.params.length [lkIt] false →
-      (lkIt.hasLargeElim = true → lkIt.hasEta = false ∨ vd.level.IsZero ∨ vd.level.IsNotZero) ∧
+    (hLeFlag : ∀ (lps' : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
+        (resLvl : VLevel) (vCtors : List VInductCtor) (okInd : List Nat → Prop)
+        (isRecB isImpredB hasProjsB isNotZeroB : Bool),
+      let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+      let vd : VInductDecl :=
+        { uvars := lps'.length, params := params, types := [vIt], level := resLvl
+        , largeElim := lkIt.hasLargeElim, isK := lkIt.isK }
+      LkDecl.inductDecl lps np tys isU = .inductDecl lps' params.length [lkIt] false →
+      v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt params indices resLvl okInd →
+      TrExprS env lkenv lps' .empty lkIt.type (VExpr.foralls (params ++ indices) (.sort resLvl)) →
+      v2Stage2CheckOk lkIt indices resLvl isRecB isImpredB lkIt.isK hasProjsB lkIt.hasEta
+        lkIt.hasLargeElim isNotZeroB →
+      v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt params indices resLvl vCtors
+        okInd isRecB isImpredB lkIt.isK hasProjsB lkIt.hasLargeElim →
+      (lkIt.hasLargeElim = true → lkIt.hasEta = false ∨ resLvl.IsZero ∨ resLvl.IsNotZero) ∧
       (lkIt.hasLargeElim = false → ¬ vd.CanLargeElim))
     (hTdNg : ∀ tdPfxNm, LiveNameIn H1 td_i.ngPfx tdPfxNm → tdPfxNm ≠ lkKernelFreshName)
     (hS1 : v2IndSemS1CheckOnly L1Mod L2PlainMod semL2Plain ro rt 0#64 budSub env lkenv
@@ -350,11 +380,18 @@ theorem v2IndSem_adAddIndLeaf_noPreInd
   refine hΨm _ _ _ _ _ _ _ (hΨAI _ m3 _ (fun _ _ _ _ => False) hExt) ?_
   rintro ⟨rc, ⟨⟩⟩ m4 hEx4 hrc0
   obtain ⟨vd, okInd, lkenv', hOut, hMatch,
-    ⟨lps', lkIt', vIt, isRecB, isImpredB, hasProjsB, hasEtaB, isNotZeroB,
-      hDeclEq, hTysEq, hLeEq, hEtaEq, h2Chk, h3Chk⟩,
+    ⟨lps', lkIt', params, indices, resLvl, vCtors, isRecB, isImpredB, hasProjsB, isNotZeroB,
+      hDeclEq, hVdEq, h1Chk, hTr, h2Chk, h3Chk⟩,
     H4, F4, hCore4⟩ := hEx4 hrc0
-  have hRep := v2LiveCore_canLargeElim_iff_of_stage23 hTysEq hLeEq hEtaEq h2Chk h3Chk
-    (hLeFlag lps' lkIt' vd hDeclEq)
+  subst hVdEq
+  have hRep := v2LiveCore_canLargeElim_iff_of_stage23
+    (vIt := ⟨lkNameToVName lkIt'.name, indices, vCtors⟩)
+    (vd := { uvars := lps'.length, params := params
+           , types := [⟨lkNameToVName lkIt'.name, indices, vCtors⟩], level := resLvl
+           , largeElim := lkIt'.hasLargeElim, isK := lkIt'.isK })
+    rfl rfl rfl h2Chk h3Chk
+    (hLeFlag lps' lkIt' params indices resLvl vCtors okInd isRecB isImpredB hasProjsB isNotZeroB
+      hDeclEq h1Chk hTr h2Chk h3Chk)
   obtain ⟨budSub', bud', oc', env', hwf', htr', hal', hle', hLkC, hVC⟩ :=
     sfV2Capstone_indExtract_to_wfStd3_declContains hOut hRep (hMatch lps np tys isU rfl).2
   exact ⟨budSub', bud', oc', lkenv', env', H4, F4, hwf', htr', hal', hle', hLkC, hVC, hCore4⟩
@@ -364,7 +401,13 @@ theorem v2IndSem_adAddIndLeaf_noPreInd
 connects `v2IndSem_adAddIndLeaf_noPreInd` directly into compiled `lk_sf_v2_check_decl_hooks`
 (LIVE Kissat Mode-V `hooks = blk + 400#64 ≠ 0#64`!) with **ZERO `hPreInd` / ZERO
 `v2AdAddInductiveSpec`**, ZERO `lps' = []`, ZERO `¬ resLvl.IsZero`, ZERO `v2ObsIndStage1Sem`,
-ZERO `TcLower*InvH`, and ZERO `sfTcCompiledExtEnv`! -/
+ZERO `TcLower*InvH`, and ZERO `sfTcCompiledExtEnv`!
+Scope: Stage-1–3-tied `hLeFlag` covers standard large-elim inductives (all `hasEta = false` and
+`Prop`/`Type`-level `hasEta = true` like `Prod.{u, v}`) + genuine small-elim `Prop` inductives
+(like `Or`), excluding Regime D polymorphic `Sort u` eta structures (`Box.{u}`) and Regime C
+subsingleton small-elim (`hasLargeElim = false` with `vd.CanLargeElim`); `V2IndObsCanonHooksOk`
+covers non-hook-shadowing inductives + nullary `False` (`Eq`/`Iff`/`Nonempty` require exact
+`canon*Decl` match). -/
 theorem v2IndSem_checkDeclHooks_ind_noPreInd
     {L1Mod L2PlainMod : Module} {semL2 semL2Plain : Env → Env}
     {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat} {semAt semAtP : Env → Nat → Env}
@@ -451,9 +494,21 @@ theorem v2IndSem_checkDeclHooks_ind_noPreInd
         ∀ c ∈ lkIt.ctors, ∀ us, us.length = lps'.length → v2Obs_okInd1 lps' us →
           LkExprLevelsBound (fun k => k ≤ 8) (addIndTypesBudget budSub vd0 (v2Obs_okInd1 lps'))
             (vd0.addIndTypes env) lps' (fun i => us.getD i 0) c.type))
-    (hLeFlag : ∀ (lps' : List LkName) (lkIt : LkInductiveType) (vd : VInductDecl),
-      LkDecl.inductDecl lps np tys isU = .inductDecl lps' vd.params.length [lkIt] false →
-      (lkIt.hasLargeElim = true → lkIt.hasEta = false ∨ vd.level.IsZero ∨ vd.level.IsNotZero) ∧
+    (hLeFlag : ∀ (lps' : List LkName) (lkIt : LkInductiveType) (params indices : List VExpr)
+        (resLvl : VLevel) (vCtors : List VInductCtor) (okInd : List Nat → Prop)
+        (isRecB isImpredB hasProjsB isNotZeroB : Bool),
+      let vIt : VInductType := ⟨lkNameToVName lkIt.name, indices, vCtors⟩
+      let vd : VInductDecl :=
+        { uvars := lps'.length, params := params, types := [vIt], level := resLvl
+        , largeElim := lkIt.hasLargeElim, isK := lkIt.isK }
+      LkDecl.inductDecl lps np tys isU = .inductDecl lps' params.length [lkIt] false →
+      v2Stage1CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt params indices resLvl okInd →
+      TrExprS env lkenv lps' .empty lkIt.type (VExpr.foralls (params ++ indices) (.sort resLvl)) →
+      v2Stage2CheckOk lkIt indices resLvl isRecB isImpredB lkIt.isK hasProjsB lkIt.hasEta
+        lkIt.hasLargeElim isNotZeroB →
+      v2Stage3CheckOk (fun k => k ≤ 8) budSub env lkenv lps' lkIt params indices resLvl vCtors
+        okInd isRecB isImpredB lkIt.isK hasProjsB lkIt.hasLargeElim →
+      (lkIt.hasLargeElim = true → lkIt.hasEta = false ∨ resLvl.IsZero ∨ resLvl.IsNotZero) ∧
       (lkIt.hasLargeElim = false → ¬ vd.CanLargeElim))
     (hS1 : v2IndSemS1CheckOnly L1Mod L2PlainMod semL2Plain ro rt 0#64 budSub env lkenv
       (.inductDecl lps np tys isU))
@@ -870,7 +925,8 @@ unconditionally certifies (ZERO binders, **ZERO `hPreInd` / ZERO `v2AdAddInducti
 **ZERO `hRep`**!) `v2LiveCore_ad_add_inductive_extract_polyProp` on real compiled
 `Γind := sfV2IndCanonΓ lkSfRtLiveMod witV2L2Mod witObsSemL2 witV2Ro`, delivering BOTH
 `v2IndExtractOutcome.{10}` AND live `∃ H4 F4, (SfEnvLiveCore witRt H4 envRaw lkenv' ⋆ F4) m4`
-across ALL Lean 4 inductive regimes:
+across 8 concrete inductive regimes (`Nat`, `False`, `True`, `PUnit.{u}`, `And`, `List.{u}`,
+`Option.{u}`, and `MyEq.{u}`):
 1. **Zero Stage-1 TC hyps (`Nat`, literal `False : Prop`, `True : Prop`, polymorphic
    `PUnit.{u} : Sort u`)**,
 2. **Impredicative binary `And : Prop → Prop → Prop`**,
@@ -897,14 +953,20 @@ theorem v2IndObsLiveCore_archFree_zero_hyp_witness :
               ∀ it ∈ tys, ∃ vit ∈ vd.types,
                 vit.name = lkNameToVName it.name ∧
                 ∀ c ∈ it.ctors, ∃ vc ∈ vit.ctors, vc.name = lkNameToVName c.name) ∧
-            (∃ lps' lkIt' vIt isRecB isImpredB hasProjsB hasEtaB isNotZeroB,
-              declV = .inductDecl lps' vd.params.length [lkIt'] false ∧
-              vd.types = [vIt] ∧ vd.largeElim = lkIt'.hasLargeElim ∧ hasEtaB = lkIt'.hasEta ∧
-              v2Stage2CheckOk lkIt' vIt.indices vd.level isRecB isImpredB vd.isK hasProjsB
-                hasEtaB vd.largeElim isNotZeroB ∧
+            (∃ lps' lkIt' params indices resLvl vCtors isRecB isImpredB hasProjsB isNotZeroB,
+              let vIt : VInductType := ⟨lkNameToVName lkIt'.name, indices, vCtors⟩
+              declV = .inductDecl lps' params.length [lkIt'] false ∧
+              vd = { uvars := lps'.length, params := params, types := [vIt], level := resLvl
+                   , largeElim := lkIt'.hasLargeElim, isK := lkIt'.isK } ∧
+              v2Stage1CheckOk (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty ({} : LkEnv) lps'
+                lkIt' params indices resLvl okInd ∧
+              TrExprS Spec.VEnv.empty ({} : LkEnv) lps' .empty lkIt'.type
+                (VExpr.foralls (params ++ indices) (.sort resLvl)) ∧
+              v2Stage2CheckOk lkIt' indices resLvl isRecB isImpredB lkIt'.isK hasProjsB
+                lkIt'.hasEta lkIt'.hasLargeElim isNotZeroB ∧
               v2Stage3CheckOk (fun k => k ≤ 8) VBudget.empty Spec.VEnv.empty ({} : LkEnv) lps'
-                lkIt' vd.params vIt.indices vd.level vIt.ctors okInd isRecB isImpredB vd.isK
-                hasProjsB vd.largeElim) ∧
+                lkIt' params indices resLvl vCtors okInd isRecB isImpredB lkIt'.isK hasProjsB
+                lkIt'.hasLargeElim) ∧
             ∃ (H4 : LkHeapMap) (F4 : Mem 64 → Prop),
               (SfEnvLiveCore witRt H4 envRaw lkenv' ⋆ F4) m4) X
     let liveZeroS1 := fun (declV : LkDecl) =>
