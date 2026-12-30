@@ -71,7 +71,7 @@ open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase UnivDeclStepTotalSafeBase
 open UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
 open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkDecExtCoreSpec)
-open UnivTcDefEqDeltaWpBase (LiveLevelsIn liveLevelsIn_mono_on)
+open UnivTcDefEqDeltaWpBase (LiveLevelsIn)
 open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcAdd1 rcSupp)
 open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
@@ -80,7 +80,7 @@ open UnivTcBudgetStepSoundL1 (sfTcReachL1Fns)
 open UnivTcCicRuntimeWp (lkUnivRtCoreEnv lkUnivRtCoreSpecsTable lkUnivRtCoreExtraSpecs)
 open UnivMpzBoundLeEnv (sfMpzBoundLe_lift_asm)
 open UnivV2Layer1bGlue (sfMpzBoundLeCompiledEnv_reachL1_le_sfCanonΓL1)
-open UnivTcFullCicBase (TcCastMeta LkExprLevelsBound lkExprLC lkExprLC_of_live_data_zero)
+open UnivTcFullCicBase (TcCastMeta lkExprLC lkExprLC_of_live_data_zero)
 open UnivGEnvIndBase (GEnvIndState)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundChecks
 open UnivV2SimpleIndSoundTop (sfV2IndL1L2Base_le_preEnv)

@@ -87,7 +87,6 @@ open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv)
 open UnivTcFullAssemblyWpBase (sfAssemblyCore_compiledCalleeEnv)
 open UnivTcDefEqDeltaWpBase (liveExprIn_lkObjTagSpec liveExprIn_liveObjAtH)
 open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcAdd1 rcSupp liveExprIn_ne_zero)
-open UnivTcTotalTermBase (LiveLctxChainMemSafe)
 open UnivMpzBoundLeBase (LkHeapMpzBoundWfOnReach heapReach_mono_leOn_sub lkHeapReachPart
   lkHeapReachPart_strictSub lkHeapMpzBoundWfOnReach_of_leOn)
 open UnivMpzBoundLeNats (LkNameNatsBound liveNameIn_to_natsBound lkHeapMpzBoundWfOnReach_rcAdd1
@@ -97,7 +96,6 @@ open UnivMpzBoundLeEnv (sfMpzBoundLe_lift_asm)
 open UnivMpzBoundLeLInstLvl1 (lkAlgLe_level_mk_succ lkAlgLe_expr_mk_sort)
 open UnivMpzBoundLeLInstExpr1 (reach_to_lvlNb)
 open UnivTcBudgetStepSoundBase (sfTcSoundBudgetC)
-open UnivTcFullCicBase (LkExprLevelsBound)
 open UnivGEnvIndBase (GEnvIndState)
 open UnivV2SimpleIndSoundBase UnivV2SimpleIndSoundChecks
 open UnivV2SimpleIndSoundHelpers (v2IndTcCheckSpec v2IndTcExprWrapSpec)

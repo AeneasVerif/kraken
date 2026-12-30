@@ -73,7 +73,7 @@ open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivArenaTotalSafetyWpBase UnivDeclStepTotalSafeBase
 open UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
 open UnivTcCicEnvWpZoneEx (lkTwoZoneExt_to_liveHeapInv lkDecExtCoreSpec)
-open UnivTcDefEqDeltaWpBase (LiveLevelsIn liveLevelsIn_mono_on)
+open UnivTcDefEqDeltaWpBase (LiveLevelsIn)
 open UnivTcWhnfDeepWpBase (LkLiveObjAtH rcAdd1 rcSupp)
 open UnivTcTotalTermBase (LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
 open UnivMpzBoundLeBase (heapReach_mono_leOn_sub)
