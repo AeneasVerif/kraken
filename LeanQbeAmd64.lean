@@ -187,6 +187,11 @@ public import LeanQbe.T.Amd64.Examples.NativeMulCut
 public import LeanQbe.T.Amd64.Examples.NativeShardCover
 public import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 public import LeanQbe.T.Amd64.Examples.NativeWordAig
+public import LeanQbe.T.Amd64.FoldLoadMulx
+public import LeanQbe.T.Amd64.FoldLoadMulxHostLemmas
+public import LeanQbe.T.Amd64.FoldLoadMulxLemmas
+public import LeanQbe.T.Amd64.FoldLoadMulxSnippetsGprLemmas
+public import LeanQbe.T.Amd64.FoldLoadMulxSnippetsVecLemmas
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Amd64.FrameLemmas
 public import LeanQbe.T.Amd64.Host
