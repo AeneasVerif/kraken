@@ -104,16 +104,16 @@ theorem imemAgreeOutside_trans {im1 im2 im3 : Imem} {lo hi : Nat}
 theorem imemAgreeOutside_mono {im1 im2 : Imem} {lo1 hi1 lo2 hi2 : Nat}
     (h : imemAgreeOutside im1 im2 lo1 hi1) (hlo : lo2 ≤ lo1) (hhi : hi1 ≤ hi2) :
     imemAgreeOutside im1 im2 lo2 hi2 := fun a ha =>
-  h a (by rcases ha with hlt | hge; exact Or.inl (by omega); exact Or.inr (by omega))
+  h a (by rcases ha with hlt | hge; exact Or.inl (by lia); exact Or.inr (by lia))
 
 theorem imemAgreeOutside_writeWord_addr {im : Imem} {a v : W32} {lo hi : Nat}
     (ha : a.toNat < 0x1000) (hlo : 4 * lo ≤ a.toNat) (hhi : a.toNat < 4 * hi) :
     imemAgreeOutside im (im.writeWord (a.extractLsb' 2 10) v) lo hi := by
   apply imemAgreeOutside_writeWord
   · simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
-    omega
+    lia
   · simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
-    omega
+    lia
 
 theorem imemAgreeOutside_writeHalf_addr {im : Imem} {a : W32} {v : BitVec 16} {lo hi : Nat}
     (ha : a.toNat < 0x1000) (hlo : 4 * lo ≤ a.toNat) (hhi : a.toNat < 4 * hi) :
@@ -124,7 +124,7 @@ theorem imemAgreeOutside_writeHalf_addr {im : Imem} {a : W32} {v : BitVec 16} {l
     intro heq
     subst heq
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow] at hidx
-    rcases hidx with h1 | h2 <;> omega
+    rcases hidx with h1 | h2 <;> lia
   cases a.getLsbD 1
   · simp only [show (0b0011#4 == 0#4) = false from rfl, Bool.false_eq_true, ↓reduceIte,
       WordMem.readWord_writeWord_ne _ (Ne.symm hne)]
@@ -148,15 +148,15 @@ theorem bv32_sub_toNat_of_le {a : W32} {k : Nat} (hle : k ≤ a.toNat) :
   by_cases hk0 : k = 0
   · subst hk0
     simp
-  · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 2 ^ 32 - k < 2 ^ 32)]
-    have hsum : a.toNat + (2 ^ 32 - k) = (a.toNat - k) + 2 ^ 32 := by omega
-    rw [hsum, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+  · rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by lia : 2 ^ 32 - k < 2 ^ 32)]
+    have hsum : a.toNat + (2 ^ 32 - k) = (a.toNat - k) + 2 ^ 32 := by lia
+    rw [hsum, Nat.add_mod_right, Nat.mod_eq_of_lt (by lia)]
 
 theorem readWord_of_readWords {im : Imem} {base : W32} {n i : Nat}
     (hi : i < n) (hbound : base.toNat + 4 * n ≤ 0x1000) :
     im.readWord ((base + w32 (4 * i)).extractLsb' 2 10) =
       (readWords im base n)[i]'(by rw [readWords_length]; exact hi) :=
-  (readWords_getElem im base n i hi (by omega)).symm
+  (readWords_getElem im base n i hi (by lia)).symm
 
 theorem readWords_cons (im : Imem) (base : W32) (n : Nat)
     (hbound : base.toNat + 4 * (n + 1) ≤ 0x1000) :
@@ -166,7 +166,7 @@ theorem readWords_cons (im : Imem) (base : W32) (n : Nat)
   · simp [readWords_length]
   · intro i hi _
     have hilt : i < n + 1 := by rw [readWords_length] at hi; exact hi
-    rw [readWords_getElem im base (n + 1) i hilt (by omega)]
+    rw [readWords_getElem im base (n + 1) i hilt (by lia)]
     cases i with
     | zero =>
       simp only [List.getElem_cons_zero]
@@ -174,12 +174,12 @@ theorem readWords_cons (im : Imem) (base : W32) (n : Nat)
       simp
     | succ j =>
       simp only [List.getElem_cons_succ]
-      rw [readWords_getElem im (base + 4#32) n j (by omega)
-        (by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)]
+      rw [readWords_getElem im (base + 4#32) n j (by lia)
+        (by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; lia)]
       congr 2
       apply BitVec.eq_of_toNat_eq
       simp [BitVec.toNat_add]
-      omega
+      lia
 
 theorem readWords_eq_of_pointwise {im : Imem} {base : W32} {ws : L32}
     (hbound : base.toNat + 4 * ws.length ≤ 0x1000)
@@ -190,7 +190,7 @@ theorem readWords_eq_of_pointwise {im : Imem} {base : W32} {ws : L32}
   · simp [readWords_length]
   · intro i hi _
     have hilt : i < ws.length := by rw [readWords_length] at hi; exact hi
-    rw [readWords_getElem im base ws.length i hilt (by omega)]
+    rw [readWords_getElem im base ws.length i hilt (by lia)]
     exact h i hilt
 
 /-! ## 3. 32-Bit MAC & Carry-Chain Arithmetic Lemmas -/
@@ -226,15 +226,15 @@ theorem dwmac32_exact (ai bj wDst cIn : W32) :
       ai.toNat * bj.toNat + wDst.toNat + cIn.toNat := by
     grind
   have hprod : ai.toNat * bj.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-    Nat.mul_le_mul (by omega) (by omega)
+    Nat.mul_le_mul (by lia) (by lia)
   have hlt : (mulhu32 ai bj).toNat + (if b1 then 1 else 0) + (if b2 then 1 else 0) < 2 ^ 32 := by
-    omega
+    lia
   have hcout : (mulhu32 ai bj + (if b1 then 1#32 else 0#32) + (if b2 then 1#32 else 0#32)).toNat =
       (mulhu32 ai bj).toNat + (if b1 then 1 else 0) + (if b2 then 1 else 0) := by
     rw [BitVec.toNat_add, BitVec.toNat_add, hc1n, hc2n]
     have hinner : ((mulhu32 ai bj).toNat + if b1 then 1 else 0) % 2 ^ 32 =
-        (mulhu32 ai bj).toNat + if b1 then 1 else 0 := Nat.mod_eq_of_lt (by omega)
-    rw [hinner, Nat.mod_eq_of_lt (by omega)]
+        (mulhu32 ai bj).toNat + if b1 then 1 else 0 := Nat.mod_eq_of_lt (by lia)
+    rw [hinner, Nat.mod_eq_of_lt (by lia)]
   rw [hcout]
   exact hsum
 
@@ -257,9 +257,9 @@ theorem row7_mac32_exact (s0 bj pa cin : W32) :
     rw [hcomm] at h1
     cases hb1 : (cin + (s0 * bj + pa)).ult cin <;>
     cases hb2 : (cin + (s0 * bj + pa)).ult (s0 * bj + pa) <;>
-    simp_all <;> omega
+    simp_all <;> lia
   rw [hcomm, hult]
-  omega
+  lia
 
 /-- Exact 1-limb head MAC identity (`s0 * a0 + t1`). -/
 theorem head_mac32_exact (s0 a0 t1 : W32) :

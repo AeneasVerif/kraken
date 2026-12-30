@@ -33,6 +33,41 @@ open Kraken.RISCV
 
 @[expose] public section
 
+private theorem mp0 {cid c im p} : MegaBlockPre cid [] c im p = True := rfl
+private theorem mpC {cid pc op sz r c im p} :
+    MegaBlockPre cid ((pc, op, sz) :: r) c im p =
+      (MegaMiniPre cid op c p ∧
+       let q := execMegaMini op sz c im p
+       MegaBlockPre cid r q.1 q.2.1 q.2.2.1) := rfl
+private theorem mpN {cid c p} : MegaMiniPre cid .nop c p = True := rfl
+private theorem mpB {cid b d r1 r2 c p} : MegaMiniPre cid (.bin b d r1 r2) c p = True := rfl
+private theorem mpI {cid i d r1 v c p} : MegaMiniPre cid (.imm i d r1 v) c p = True := rfl
+private theorem ev0 {c im p} : evalMegaBlock [] c im p = (c, im, p, []) := rfl
+private theorem evC {pc op sz r c im p} :
+    evalMegaBlock ((pc, op, sz) :: r) c im p =
+      let q := execMegaMini op sz c im p
+      let t := evalMegaBlock r q.1 q.2.1 q.2.2.1
+      (t.1, t.2.1, t.2.2.1, (w32 pc, q.2.2.2) :: t.2.2.2) := rfl
+private theorem exN {sz c im p} :
+    execMegaMini .nop sz c im p = ({ c with pc := c.pc + w32 sz }, im, p, .pure) := rfl
+private theorem exB {b d r1 r2 sz c im p} :
+    execMegaMini (.bin b d r1 r2) sz c im p =
+      ({ setSReg c d (evalMegaBinOp b (getSReg c r1) (getSReg c r2))
+         with pc := c.pc + w32 sz }, im, p, .pure) := rfl
+private theorem exI {i d r1 v sz c im p} :
+    execMegaMini (.imm i d r1 v) sz c im p =
+      ({ setSReg c d (evalMegaImmOp c.pc i (getSReg c r1) v)
+         with pc := c.pc + w32 sz }, im, p, .pure) := rfl
+private theorem ebA {a b} : evalMegaBinOp .add a b = a + b := rfl
+private theorem ebS {a b} : evalMegaBinOp .sub a b = a - b := rfl
+private theorem eiA {pc a v} : evalMegaImmOp pc .addi a v = a + v.toBitVec.setWidth 32 := rfl
+private theorem eiAn {pc a v} :
+    evalMegaImmOp pc .andi a v = (a &&& v.toBitVec.setWidth 32) := rfl
+private theorem eiSl {pc a v} : evalMegaImmOp pc .slli a v = a <<< v.toBitVec.toNat := rfl
+private theorem eiSr {pc a v} :
+    evalMegaImmOp pc .srli a v = a.ushiftRight v.toBitVec.toNat := rfl
+
+
 /-! ## 1. Signed Multi-Limb & 32-bit `mulh`/`mulhsu` Arithmetic Primitives -/
 
 private theorem c3ia_getSReg_x0 (c : CSt) : getSReg c .x0 = 0#32 := rfl
@@ -60,17 +95,17 @@ theorem words32Int_cons_ne_nil (w : W32) {tl : L32} (hne : tl ≠ []) :
 theorem bv32_toInt_eq (x : W32) :
     x.toInt = if x.toNat < 2 ^ 31 then (x.toNat : Int) else (x.toNat : Int) - 2 ^ 32 := by
   rw [BitVec.toInt_eq_toNat_cond]
-  split <;> omega
+  split <;> lia
 
 theorem bv32_toInt_bounds (x : W32) : -(2 ^ 31 : Int) ≤ x.toInt ∧ x.toInt < 2 ^ 31 := by
   have h1 := bv32_toInt_eq x
   have h2 := x.isLt
-  split at h1 <;> omega
+  split at h1 <;> lia
 
 theorem bv32_toInt_ofInt {z : Int} (hlo : -(2 ^ 31 : Int) ≤ z) (hhi : z < 2 ^ 31) :
     (BitVec.ofInt 32 z).toInt = z := by
   rw [BitVec.toInt_ofInt]
-  exact Int.bmod_eq_of_le (by omega) (by omega)
+  exact Int.bmod_eq_of_le (by lia) (by lia)
 
 theorem bv32_toInt_ofInt_eq {x : W32} {z : Int} (h : x.toInt = z) : x = BitVec.ofInt 32 z := by
   subst h
@@ -82,13 +117,13 @@ theorem bv32_add_toInt {x y : W32}
     (hlo : -(2 ^ 31 : Int) ≤ x.toInt + y.toInt) (hhi : x.toInt + y.toInt < 2 ^ 31) :
     (x + y).toInt = x.toInt + y.toInt := by
   rw [BitVec.toInt_add]
-  exact Int.bmod_eq_of_le (by omega) (by omega)
+  exact Int.bmod_eq_of_le (by lia) (by lia)
 
 theorem bv32_sub_toInt {x y : W32}
     (hlo : -(2 ^ 31 : Int) ≤ x.toInt - y.toInt) (hhi : x.toInt - y.toInt < 2 ^ 31) :
     (x - y).toInt = x.toInt - y.toInt := by
   rw [BitVec.toInt_sub]
-  exact Int.bmod_eq_of_le (by omega) (by omega)
+  exact Int.bmod_eq_of_le (by lia) (by lia)
 
 theorem bv32_shl1_toInt {x : W32}
     (hlo : -(2 ^ 30 : Int) ≤ x.toInt) (hhi : x.toInt < 2 ^ 30) :
@@ -96,9 +131,9 @@ theorem bv32_shl1_toInt {x : W32}
   have h : x <<< 1 = x + x := by
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_shiftLeft, BitVec.toNat_add]
-    omega
-  rw [h, bv32_add_toInt (by omega) (by omega)]
-  omega
+    lia
+  rw [h, bv32_add_toInt (by lia) (by lia)]
+  lia
 
 theorem bv32_sshiftRight_31 (x : W32) :
     (x.sshiftRight 31).toInt = if x.toInt < 0 then -1 else 0 := by
@@ -113,10 +148,10 @@ theorem bv32_sshiftRight_31 (x : W32) :
       simp only [BitVec.msb_eq_getLsbD_last, show 32 - 1 = 31 from rfl,
         show (31 + 0 < 32) = True from by decide, ↓reduceIte]
       cases hx : x.getLsbD 31 <;> decide
-    · have hge : ¬ (31 + i < 32) := by omega
+    · have hge : ¬ (31 + i < 32) := by lia
       simp only [hge, ↓reduceIte]
       have hff : (0xffffffff#32 : W32).getLsbD i = true := by revert i hi; decide
-      cases hx : x.msb <;> simp [hff, show ¬ 32 ≤ i by omega]
+      cases hx : x.msb <;> simp [hff, show ¬ 32 ≤ i by lia]
   rw [hsr, hmsb]
   by_cases h : x.toInt < 0 <;> simp [h] <;> decide
 
@@ -129,14 +164,14 @@ theorem bv32_mulhsu_exact (s u : W32) :
     rw [BitVec.toInt_eq_toNat_cond]
     have htn : (u.zeroExtend 64).toNat = u.toNat := by
       simp [BitVec.zeroExtend, BitVec.toNat_setWidth,
-        Nat.mod_eq_of_lt (by omega : u.toNat < 2 ^ 64)]
+        Nat.mod_eq_of_lt (by lia : u.toNat < 2 ^ 64)]
     rw [htn]
-    split <;> omega
+    split <;> lia
   have hprod : (s.signExtend 64 * u.zeroExtend 64).toInt = s.toInt * (u.toNat : Int) := by
     rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by decide), hu64]
     have hab := int_natAbs_mul_le (a := s.toInt) (b := (u.toNat : Int))
-      (A := 2 ^ 31) (B := 2 ^ 32 - 1) (by omega) (by omega)
-    exact Int.bmod_eq_of_le (by omega) (by omega)
+      (A := 2 ^ 31) (B := 2 ^ 32 - 1) (by lia) (by lia)
+    exact Int.bmod_eq_of_le (by lia) (by lia)
   have hlo : ((s.signExtend 64 * u.zeroExtend 64).extractLsb' 0 32) = s * u := by
     apply BitVec.eq_of_toNat_eq
     have hse : (s.signExtend 64).toNat % 2 ^ 32 = s.toNat := by
@@ -144,11 +179,11 @@ theorem bv32_mulhsu_exact (s u : W32) :
         apply BitVec.eq_of_getLsbD_eq
         intro i hi
         simp [BitVec.getLsbD_signExtend, hi]
-        omega
+        lia
       simpa [BitVec.extractLsb'] using congrArg BitVec.toNat h1
     have hze : (u.zeroExtend 64).toNat = u.toNat := by
       simp [BitVec.zeroExtend, BitVec.toNat_setWidth,
-        Nat.mod_eq_of_lt (by omega : u.toNat < 2 ^ 64)]
+        Nat.mod_eq_of_lt (by lia : u.toNat < 2 ^ 64)]
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, BitVec.toNat_mul, Nat.shiftRight_zero, hze]
     rw [Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64), Nat.mul_mod, hse, Nat.mod_eq_of_lt hu]
   let P := s.signExtend 64 * u.zeroExtend 64
@@ -156,25 +191,25 @@ theorem bv32_mulhsu_exact (s u : W32) :
   have hPn : P.toNat = (P.extractLsb' 0 32).toNat + (P.extractLsb' 32 32).toNat * 2 ^ 32 := by
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
     have hPlt := P.isLt
-    have hdiv : P.toNat / 2 ^ 32 < 2 ^ 32 := by omega
+    have hdiv : P.toNat / 2 ^ 32 < 2 ^ 32 := by lia
     rw [Nat.mod_eq_of_lt hdiv]
-    omega
+    lia
   have hhi : (P.extractLsb' 32 32).toInt = P.toInt / 2 ^ 32 := by
     rw [BitVec.toInt_eq_toNat_cond (P.extractLsb' 32 32), hP]
     have hloLt := (P.extractLsb' 0 32).isLt
     have hhiLt := (P.extractLsb' 32 32).isLt
-    split <;> split <;> omega
+    split <;> split <;> lia
   have hmod : (P.extractLsb' 0 32).toNat = (P.toInt % 2 ^ 32).toNat := by
     rw [hP]
     have hloLt := (P.extractLsb' 0 32).isLt
-    split <;> omega
+    split <;> lia
   have hediv := Int.mul_ediv_add_emod P.toInt (2 ^ 32)
   rw [← hlo, hhi]
   have hPmod : ((P.extractLsb' 0 32).toNat : Int) = P.toInt % 2 ^ 32 := by
     rw [hmod, Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))]
   rw [hPmod, ← hprod]
   change P.toInt % 2 ^ 32 + P.toInt / 2 ^ 32 * 2 ^ 32 = P.toInt
-  omega
+  lia
 
 theorem bv32_mulh_exact (s t : W32) :
     ((s * t).toNat : Int) + (rvMulh s t).toInt * 2 ^ 32 = s.toInt * t.toInt := by
@@ -185,8 +220,8 @@ theorem bv32_mulh_exact (s t : W32) :
     rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by decide),
       BitVec.toInt_signExtend_of_le (by decide)]
     have hab := int_natAbs_mul_le (a := s.toInt) (b := t.toInt)
-      (A := 2 ^ 31) (B := 2 ^ 31) (by omega) (by omega)
-    exact Int.bmod_eq_of_le (by omega) (by omega)
+      (A := 2 ^ 31) (B := 2 ^ 31) (by lia) (by lia)
+    exact Int.bmod_eq_of_le (by lia) (by lia)
   have hlo : ((s.signExtend 64 * t.signExtend 64).extractLsb' 0 32) = s * t := by
     apply BitVec.eq_of_toNat_eq
     have hse : ∀ x : W32, (x.signExtend 64).toNat % 2 ^ 32 = x.toNat := fun x => by
@@ -194,7 +229,7 @@ theorem bv32_mulh_exact (s t : W32) :
         apply BitVec.eq_of_getLsbD_eq
         intro i hi
         simp [BitVec.getLsbD_signExtend, hi]
-        omega
+        lia
       simpa [BitVec.extractLsb'] using congrArg BitVec.toNat h1
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, BitVec.toNat_mul, Nat.shiftRight_zero]
     rw [Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64), Nat.mul_mod, hse s, hse t]
@@ -203,25 +238,25 @@ theorem bv32_mulh_exact (s t : W32) :
   have hPn : P.toNat = (P.extractLsb' 0 32).toNat + (P.extractLsb' 32 32).toNat * 2 ^ 32 := by
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
     have hPlt := P.isLt
-    have hdiv : P.toNat / 2 ^ 32 < 2 ^ 32 := by omega
+    have hdiv : P.toNat / 2 ^ 32 < 2 ^ 32 := by lia
     rw [Nat.mod_eq_of_lt hdiv]
-    omega
+    lia
   have hhi : (P.extractLsb' 32 32).toInt = P.toInt / 2 ^ 32 := by
     rw [BitVec.toInt_eq_toNat_cond (P.extractLsb' 32 32), hP]
     have hloLt := (P.extractLsb' 0 32).isLt
     have hhiLt := (P.extractLsb' 32 32).isLt
-    split <;> split <;> omega
+    split <;> split <;> lia
   have hmod : (P.extractLsb' 0 32).toNat = (P.toInt % 2 ^ 32).toNat := by
     rw [hP]
     have hloLt := (P.extractLsb' 0 32).isLt
-    split <;> omega
+    split <;> lia
   have hediv := Int.mul_ediv_add_emod P.toInt (2 ^ 32)
   rw [← hlo, hhi]
   have hPmod : ((P.extractLsb' 0 32).toNat : Int) = P.toInt % 2 ^ 32 := by
     rw [hmod, Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))]
   rw [hPmod, ← hprod]
   change P.toInt % 2 ^ 32 + P.toInt / 2 ^ 32 * 2 ^ 32 = P.toInt
-  omega
+  lia
 
 /-- Shared signed linear-combination step (unsigned limbs `a, b`):
 `(out : Int) + t'.toInt * 2^32 = s0.toInt * a + s1.toInt * b + t.toInt` and `t'.toInt.natAbs ≤
@@ -263,43 +298,43 @@ theorem bv32_lincomb_step_hsu (s0 s1 a b t : W32)
     dsimp only [c2]
     split <;> decide
   have hm0B := int_natAbs_mul_le (a := s0.toInt) (b := (a.toNat : Int))
-    (A := s0.toInt.natAbs) (B := 2 ^ 32 - 1) (Nat.le_refl _) (by omega)
+    (A := s0.toInt.natAbs) (B := 2 ^ 32 - 1) (Nat.le_refl _) (by lia)
   have hm1B := int_natAbs_mul_le (a := s1.toInt) (b := (b.toNat : Int))
-    (A := s1.toInt.natAbs) (B := 2 ^ 32 - 1) (Nat.le_refl _) (by omega)
+    (A := s1.toInt.natAbs) (B := 2 ^ 32 - 1) (Nat.le_refl _) (by lia)
   have h2 : (s0.toInt * (a.toNat : Int) + s1.toInt * (b.toNat : Int)).natAbs ≤
       2 ^ 30 * (2 ^ 32 - 1) := by
     have hmul : s0.toInt.natAbs * (2 ^ 32 - 1) + s1.toInt.natAbs * (2 ^ 32 - 1) ≤
         2 ^ 30 * (2 ^ 32 - 1) := by
       rw [← Nat.add_mul]
       exact Nat.mul_le_mul_right _ hs
-    omega
-  have hadd1 := bv32_add_toInt (x := rvMulhsu s0 a) (y := rvMulhsu s1 b) (by omega) (by omega)
+    lia
+  have hadd1 := bv32_add_toInt (x := rvMulhsu s0 a) (y := rvMulhsu s1 b) (by lia) (by lia)
   have hadd2 := bv32_add_toInt (x := t.sshiftRight 31) (y := rvMulhsu s0 a + rvMulhsu s1 b)
-    (by rw [hsr, hadd1]; split <;> omega) (by rw [hsr, hadd1]; split <;> omega)
+    (by rw [hsr, hadd1]; split <;> lia) (by rw [hsr, hadd1]; split <;> lia)
   have hadd3 := bv32_add_toInt (x := t.sshiftRight 31 + (rvMulhsu s0 a + rvMulhsu s1 b)) (y := c1)
-    (by rw [hadd2, hsr, hadd1, hc1B.1]; split <;> omega)
-    (by rw [hadd2, hsr, hadd1, hc1B.1]; split <;> omega)
+    (by rw [hadd2, hsr, hadd1, hc1B.1]; split <;> lia)
+    (by rw [hadd2, hsr, hadd1, hc1B.1]; split <;> lia)
   have hadd4 := bv32_add_toInt (x := t.sshiftRight 31 + (rvMulhsu s0 a + rvMulhsu s1 b) + c1) (y :=
     c2)
-    (by rw [hadd3, hadd2, hsr, hadd1, hc1B.1, hc2B.1]; split <;> omega)
-    (by rw [hadd3, hadd2, hsr, hadd1, hc1B.1, hc2B.1]; split <;> omega)
+    (by rw [hadd3, hadd2, hsr, hadd1, hc1B.1, hc2B.1]; split <;> lia)
+    (by rw [hadd3, hadd2, hsr, hadd1, hc1B.1, hc2B.1]; split <;> lia)
   have ht'Eq : (t.sshiftRight 31 + (rvMulhsu s0 a + rvMulhsu s1 b) + c1 + c2).toInt =
       (if t.toInt < 0 then -1 else 0) + (rvMulhsu s0 a).toInt + (rvMulhsu s1 b).toInt +
       (c1.toNat : Int) + (c2.toNat : Int) := by
     rw [hadd4, hadd3, hadd2, hsr, hadd1, hc1B.1, hc2B.1]
-    omega
+    lia
   have htNat : (t.toNat : Int) + (if t.toInt < 0 then -1 else 0) * 2 ^ 32 = t.toInt := by
-    split at htEq <;> split <;> omega
+    split at htEq <;> split <;> lia
   have hc1n : c1.toNat = if (s0 * a + s1 * b).ult (s1 * b) then 1 else 0 := by
     dsimp only [c1]; split <;> rfl
   have hc2n : c2.toNat = if (s0 * a + s1 * b + t).ult t then 1 else 0 := by
     dsimp only [c2]; split <;> rfl
   have ha1' : ((s0 * a + s1 * b).toNat : Int) + (c1.toNat : Int) * 2 ^ 32 =
       ((s0 * a).toNat : Int) + ((s1 * b).toNat : Int) := by
-    rw [hc1n]; omega
+    rw [hc1n]; lia
   have ha2' : ((s0 * a + s1 * b + t).toNat : Int) + (c2.toNat : Int) * 2 ^ 32 =
       ((s0 * a + s1 * b).toNat : Int) + (t.toNat : Int) := by
-    rw [hc2n]; omega
+    rw [hc2n]; lia
   have hexact : ((s0 * a + s1 * b + t).toNat : Int) +
       (t.sshiftRight 31 + (rvMulhsu s0 a + rvMulhsu s1 b) + c1 + c2).toInt * 2 ^ 32 =
       s0.toInt * a.toNat + s1.toInt * b.toNat + t.toInt := by
@@ -349,40 +384,40 @@ theorem bv32_lincomb_step_mulh (s0 s1 a b t : W32)
     dsimp only [c2]
     split <;> decide
   have hm0B := int_natAbs_mul_le (a := s0.toInt) (b := a.toInt)
-    (A := s0.toInt.natAbs) (B := 2 ^ 31) (Nat.le_refl _) (by omega)
+    (A := s0.toInt.natAbs) (B := 2 ^ 31) (Nat.le_refl _) (by lia)
   have hm1B := int_natAbs_mul_le (a := s1.toInt) (b := b.toInt)
-    (A := s1.toInt.natAbs) (B := 2 ^ 31) (Nat.le_refl _) (by omega)
+    (A := s1.toInt.natAbs) (B := 2 ^ 31) (Nat.le_refl _) (by lia)
   have hprodB : (s0.toInt * a.toInt + s1.toInt * b.toInt).natAbs ≤ 2 ^ 30 * 2 ^ 31 := by
     have hmul : s0.toInt.natAbs * 2 ^ 31 + s1.toInt.natAbs * 2 ^ 31 ≤ 2 ^ 30 * 2 ^ 31 := by
       rw [← Nat.add_mul]
       exact Nat.mul_le_mul_right _ hs
-    omega
-  have hadd1 := bv32_add_toInt (x := rvMulh s0 a) (y := rvMulh s1 b) (by omega) (by omega)
+    lia
+  have hadd1 := bv32_add_toInt (x := rvMulh s0 a) (y := rvMulh s1 b) (by lia) (by lia)
   have hadd2 := bv32_add_toInt (x := t.sshiftRight 31) (y := rvMulh s0 a + rvMulh s1 b)
-    (by rw [hsr, hadd1]; split <;> omega) (by rw [hsr, hadd1]; split <;> omega)
+    (by rw [hsr, hadd1]; split <;> lia) (by rw [hsr, hadd1]; split <;> lia)
   have hadd3 := bv32_add_toInt (x := t.sshiftRight 31 + (rvMulh s0 a + rvMulh s1 b)) (y := c1)
-    (by rw [hadd2, hsr, hadd1, hc1B.1]; split <;> omega)
-    (by rw [hadd2, hsr, hadd1, hc1B.1]; split <;> omega)
+    (by rw [hadd2, hsr, hadd1, hc1B.1]; split <;> lia)
+    (by rw [hadd2, hsr, hadd1, hc1B.1]; split <;> lia)
   have hadd4 := bv32_add_toInt (x := t.sshiftRight 31 + (rvMulh s0 a + rvMulh s1 b) + c1) (y := c2)
-    (by rw [hadd3, hadd2, hsr, hadd1, hc1B.1, hc2B.1]; split <;> omega)
-    (by rw [hadd3, hadd2, hsr, hadd1, hc1B.1, hc2B.1]; split <;> omega)
+    (by rw [hadd3, hadd2, hsr, hadd1, hc1B.1, hc2B.1]; split <;> lia)
+    (by rw [hadd3, hadd2, hsr, hadd1, hc1B.1, hc2B.1]; split <;> lia)
   have ht'Eq : (t.sshiftRight 31 + (rvMulh s0 a + rvMulh s1 b) + c1 + c2).toInt =
       (if t.toInt < 0 then -1 else 0) + (rvMulh s0 a).toInt + (rvMulh s1 b).toInt +
       (c1.toNat : Int) + (c2.toNat : Int) := by
     rw [hadd4, hadd3, hadd2, hsr, hadd1, hc1B.1, hc2B.1]
-    omega
+    lia
   have htNat : (t.toNat : Int) + (if t.toInt < 0 then -1 else 0) * 2 ^ 32 = t.toInt := by
-    split at htEq <;> split <;> omega
+    split at htEq <;> split <;> lia
   have hc1n : c1.toNat = if (s0 * a + s1 * b).ult (s1 * b) then 1 else 0 := by
     dsimp only [c1]; split <;> rfl
   have hc2n : c2.toNat = if (s0 * a + s1 * b + t).ult t then 1 else 0 := by
     dsimp only [c2]; split <;> rfl
   have ha1' : ((s0 * a + s1 * b).toNat : Int) + (c1.toNat : Int) * 2 ^ 32 =
       ((s0 * a).toNat : Int) + ((s1 * b).toNat : Int) := by
-    rw [hc1n]; omega
+    rw [hc1n]; lia
   have ha2' : ((s0 * a + s1 * b + t).toNat : Int) + (c2.toNat : Int) * 2 ^ 32 =
       ((s0 * a + s1 * b).toNat : Int) + (t.toNat : Int) := by
-    rw [hc2n]; omega
+    rw [hc2n]; lia
   have hexact : ((s0 * a + s1 * b + t).toNat : Int) +
       (t.sshiftRight 31 + (rvMulh s0 a + rvMulh s1 b) + c1 + c2).toInt * 2 ^ 32 =
       s0.toInt * a.toInt + s1.toInt * b.toInt + t.toInt := by
@@ -393,7 +428,7 @@ theorem bv32_lincomb_step_mulh (s0 s1 a b t : W32)
   change S.natAbs ≤ 2 ^ 30 * 2 ^ 31 at hprodB
   change ((s0 * a + s1 * b + t).toNat : Int) + _ * 2 ^ 32 = S + t.toInt at hexact
   change (t.sshiftRight 31 + (rvMulh s0 a + rvMulh s1 b) + c1 + c2).toInt.natAbs ≤ 2 ^ 30
-  omega
+  lia
 
 /-! ## 2. `divsteps_30_vt` (`0x598..0x608`): Exact 30-Step Transition Matrix -/
 
@@ -442,38 +477,38 @@ theorem divstepMatOne_inv (st : DivstepMatState) (f0 g0 : Int) (j : Nat)
   by_cases hg : st.g % 2 = 1
   · by_cases he : st.eta < 0
     · simp only [hg, he, ↓reduceIte]
-      have hdiv : 2 * ((st.g - st.f) / 2) = st.g - st.f := by omega
-      refine ⟨trivial, trivial, ?_, ?_, ?_, ?_, by omega⟩
+      have hdiv : 2 * ((st.g - st.f) / 2) = st.g - st.f := by lia
+      refine ⟨trivial, trivial, ?_, ?_, ?_, ?_, by lia⟩
       · rw [hpow]
         grobner
       · rw [hpow]
         grobner
       · rw [hpowN]
-        omega
+        lia
       · rw [hpowN]
-        omega
+        lia
     · simp only [hg, he, ↓reduceIte]
-      have hdiv : 2 * ((st.g + st.f) / 2) = st.g + st.f := by omega
-      refine ⟨trivial, hfOdd, ?_, ?_, ?_, ?_, by omega⟩
+      have hdiv : 2 * ((st.g + st.f) / 2) = st.g + st.f := by lia
+      refine ⟨trivial, hfOdd, ?_, ?_, ?_, ?_, by lia⟩
       · rw [hpow]
         grobner
       · rw [hpow]
         grobner
       · rw [hpowN]
-        omega
+        lia
       · rw [hpowN]
-        omega
+        lia
   · simp only [hg, ↓reduceIte]
-    have hdiv : 2 * (st.g / 2) = st.g := by omega
-    refine ⟨trivial, hfOdd, ?_, ?_, ?_, ?_, by omega⟩
+    have hdiv : 2 * (st.g / 2) = st.g := by lia
+    refine ⟨trivial, hfOdd, ?_, ?_, ?_, ?_, by lia⟩
     · rw [hpow]
       grobner
     · rw [hpow]
       grobner
     · rw [hpowN]
-      omega
+      lia
     · rw [hpowN]
-      omega
+      lia
 
 private theorem bv32_not_sub1_toInt {x : W32}
     (hlo : -(2 ^ 30 : Int) ≤ x.toInt) (hhi : x.toInt < 2 ^ 30) :
@@ -489,10 +524,10 @@ private theorem bv32_not_sub1_toInt {x : W32}
       simp [hff, hi]
     rw [h1, BitVec.toInt_eq_toNat_cond, BitVec.toInt_eq_toNat_cond, BitVec.toNat_not]
     have hx := x.isLt
-    split <;> split <;> omega
+    split <;> split <;> lia
   have hm1i : (0xffffffff#32 : W32).toInt = -1 := by decide
-  rw [bv32_add_toInt (by rw [hnot, hm1i]; omega) (by rw [hnot, hm1i]; omega), hnot, hm1i]
-  omega
+  rw [bv32_add_toInt (by rw [hnot, hm1i]; lia) (by rw [hnot, hm1i]; lia), hnot, hm1i]
+  lia
 
 private theorem bv32_mod_pow_step (fW gW : W32) (f g : Int) (m : Nat) (hm : m + 1 ≤ 32)
     (hfOdd : f % 2 = 1)
@@ -522,22 +557,22 @@ private theorem bv32_mod_pow_step (fW gW : W32) (f g : Int) (m : Nat) (hm : m + 
         have := congrArg (· % 2) hEq
         rw [hp2, Int.emod_emod_of_dvd _ (Int.dvd_mul_right 2 _),
           Int.emod_emod_of_dvd _ (Int.dvd_mul_right 2 _)] at this
-        omega
+        lia
       have he1 := Int.mul_ediv_add_emod ((w.toNat : Int) / 2) (2 ^ m)
       have he2 := Int.mul_ediv_add_emod (w.toNat : Int) (2 * 2 ^ m)
-      have hdiv2 : 2 * ((w.toNat : Int) / 2) = w.toNat := by omega
+      have hdiv2 : 2 * ((w.toNat : Int) / 2) = w.toNat := by lia
       have hq : (w.toNat : Int) / 2 / 2 ^ m = (w.toNat : Int) / (2 * 2 ^ m) := by
         rw [Int.ediv_ediv_of_nonneg (by decide)]
       grobner
     have h3 : (2 : Int) * ((z / 2) % 2 ^ m) = z % (2 * 2 ^ m) := by
       have he1 := Int.mul_ediv_add_emod (z / 2) (2 ^ m)
       have he2 := Int.mul_ediv_add_emod z (2 * 2 ^ m)
-      have hdiv2 : 2 * (z / 2) = z := by omega
+      have hdiv2 : 2 * (z / 2) = z := by lia
       have hq : z / 2 / 2 ^ m = z / (2 * 2 ^ m) := by
         rw [Int.ediv_ediv_of_nonneg (by decide)]
       grobner
     rw [hp2] at hEq
-    omega
+    lia
   refine ⟨?_, fun hg0 => hDiv2 gW g hg0 hgM, fun hg1 => ?_, fun hg1 => ?_⟩
   · have hg2 : (gW.toNat : Int) % 2 = g % 2 := by
       have := congrArg (· % 2) hgM
@@ -549,15 +584,15 @@ private theorem bv32_mod_pow_step (fW gW : W32) (f g : Int) (m : Nat) (hm : m + 
       have ht := congrArg BitVec.toNat h0
       simp only [BitVec.toNat_and, BitVec.toNat_ofNat, show (1 : Nat) % 2 ^ 32 = 1 from rfl,
         Nat.and_one_is_mod] at ht
-      omega
+      lia
     · intro hg0
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_and, BitVec.toNat_ofNat, show (1 : Nat) % 2 ^ 32 = 1 from rfl,
         Nat.and_one_is_mod]
-      omega
-  · apply hDiv2 (gW + fW) (g + f) (by omega)
+      lia
+  · apply hDiv2 (gW + fW) (g + f) (by lia)
     rw [BitVec.toNat_add, hMod32, Int.natCast_add, Int.add_emod, hgM, hfM, ← Int.add_emod]
-  · apply hDiv2 (gW - fW) (g - f) (by omega)
+  · apply hDiv2 (gW - fW) (g - f) (by lia)
     have hsub : ((gW - fW).toNat : Int) % 2 ^ (m + 1) =
         ((gW.toNat : Int) - (fW.toNat : Int)) % 2 ^ (m + 1) := by
       rw [BitVec.toNat_sub]
@@ -566,7 +601,7 @@ private theorem bv32_mod_pow_step (fW gW : W32) (f g : Int) (m : Nat) (hm : m + 
           (((2 ^ 32 - fW.toNat + gW.toNat : Nat) : Int)) % 2 ^ (m + 1) := hMod32 _
       rw [h1]
       have h2 : ((2 ^ 32 - fW.toNat + gW.toNat : Nat) : Int) =
-          (gW.toNat : Int) - fW.toNat + 2 ^ 32 := by omega
+          (gW.toNat : Int) - fW.toNat + 2 ^ 32 := by lia
       rw [h2, Int.add_emod, Int.emod_eq_zero_of_dvd hp32, Int.add_zero, Int.emod_emod]
     rw [hsub, Int.sub_emod, hgM, hfM, ← Int.sub_emod]
 
@@ -684,8 +719,8 @@ private theorem bv32_add_neg1_toInt {x : W32}
   have hm1 : (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 := by decide
   have hm1i : (0xffffffff#32 : W32).toInt = -1 := by decide
   have hx := bv32_toInt_bounds x
-  rw [hm1, bv32_add_toInt (by rw [hm1i]; omega) (by rw [hm1i]; omega), hm1i]
-  omega
+  rw [hm1, bv32_add_toInt (by rw [hm1i]; lia) (by rw [hm1i]; lia), hm1i]
+  lia
 
 private theorem bv32_dec_nat (k : Nat) :
     w32 (k + 1) + (-1 : Int64).toBitVec.setWidth 32 = w32 k := by
@@ -693,7 +728,7 @@ private theorem bv32_dec_nat (k : Nat) :
   rw [hm1]
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  omega
+  lia
 
 private theorem bv32_shl1_i64 (x : W32) : x <<< (1 : Int64).toBitVec.toNat = x <<< 1 := rfl
 private theorem bv32_shr1_i64 (x : W32) :
@@ -746,11 +781,11 @@ private theorem c3_div_step_odd_pos (m : Nat) (hm : m ≤ 29)
   have hw9 : isWritableSReg .x9 = true := by decide
   have hw10 : isWritableSReg .x10 = true := by decide
   have hw12 : isWritableSReg .x12 = true := by decide
-  have hmod := bv32_mod_pow_step (getSReg c0 .x11) (getSReg c0 .x12) st.f st.g m (by omega)
+  have hmod := bv32_mod_pow_step (getSReg c0 .x11) (getSReg c0 .x12) st.f st.g m (by lia)
     hfOdd h11M h12M
   let r1 := evalMegaBlock c3DivOddPosOps c0 im0 []
   have hblk1 := coreIoExec_of_megaBlock 3 6 0x5ae c3DivOddPosOps cert_c3DivOddPos c0 im0 []
-    hpc hnt hnp hld (by simp [c3DivOddPosOps, MegaBlockPre, MegaMiniPre])
+    hpc hnt hnp hld (by simp [c3DivOddPosOps, mpC, mp0, mpB, mpI])
   dsimp only at hblk1
   have hpc1 : r1.1.pc = 0x5ba#32 := by rw [evalMegaBlock_pc, hpc]; decide
   have hnt1 : r1.1.trapped = false := (evalMegaBlock_trapped ..).trans hnt
@@ -768,10 +803,10 @@ private theorem c3_div_step_odd_pos (m : Nat) (hm : m ≤ 29)
       getSReg r1.1 .x5 = getSReg c0 .x5 + getSReg c0 .x8 ∧
       getSReg r1.1 .x6 = getSReg c0 .x6 + getSReg c0 .x9 ∧
       getSReg r1.1 .x8 = getSReg c0 .x8 <<< 1 ∧ getSReg r1.1 .x9 = getSReg c0 .x9 <<< 1 := by
-    simp only [r1, c3DivOddPosOps, evalMegaBlock, execMegaMini, evalMegaBinOp, evalMegaImmOp,
-      getSReg_with_pc, getSReg_setSReg_ite _ hw5, getSReg_setSReg_ite _ hw6,
-      getSReg_setSReg_ite _ hw8, getSReg_setSReg_ite _ hw9, getSReg_setSReg_ite _ hw12,
-      reduceCtorEq, ↓reduceIte, h1, h7, bv32_shl1_i64, bv32_shr1_i64, and_self]
+    simp only [r1, c3DivOddPosOps, evC, ev0, exB, exI, ebA, eiSl,
+        eiSr, getSReg_with_pc, getSReg_setSReg_ite _ hw5, getSReg_setSReg_ite _ hw6,
+        getSReg_setSReg_ite _ hw8, getSReg_setSReg_ite _ hw9, getSReg_setSReg_ite _ hw12,
+        reduceCtorEq, ↓reduceIte, h1, h7, bv32_shl1_i64, bv32_shr1_i64, and_self]
   have hstEq : divstepMatOne st =
       { eta := st.eta - 1, f := st.f, g := (st.g + st.f) / 2,
         u := 2 * st.u, v := 2 * st.v, q := st.q + st.u, r := st.r + st.v } := by
@@ -780,19 +815,19 @@ private theorem c3_div_step_odd_pos (m : Nat) (hm : m ≤ 29)
   have h7Fin : getSReg cD2 .x7 = w32 m := by
     rw [h7D2, hfrD1 .x7 (by decide), hregR1.2.2.1, bv32_dec_nat]
   have h10Fin : (getSReg cD2 .x10).toInt = (divstepMatOne st).eta := by
-    rw [hfrD2 .x10 (by decide), h10D1, hregR1.2.2.2.1, bv32_add_neg1_toInt (by omega), h10, hstEq]
+    rw [hfrD2 .x10 (by decide), h10D1, hregR1.2.2.2.1, bv32_add_neg1_toInt (by lia), h10, hstEq]
   have h8Fin : (getSReg cD2 .x8).toInt = (divstepMatOne st).u := by
     rw [hfrD2 .x8 (by decide), hfrD1 .x8 (by decide), hregR1.2.2.2.2.2.2.2.2.1,
-      bv32_shl1_toInt (by omega) (by omega), h8, hstEq]
+      bv32_shl1_toInt (by lia) (by lia), h8, hstEq]
   have h9Fin : (getSReg cD2 .x9).toInt = (divstepMatOne st).v := by
     rw [hfrD2 .x9 (by decide), hfrD1 .x9 (by decide), hregR1.2.2.2.2.2.2.2.2.2,
-      bv32_shl1_toInt (by omega) (by omega), h9, hstEq]
+      bv32_shl1_toInt (by lia) (by lia), h9, hstEq]
   have h5Fin : (getSReg cD2 .x5).toInt = (divstepMatOne st).q := by
     rw [hfrD2 .x5 (by decide), hfrD1 .x5 (by decide), hregR1.2.2.2.2.2.2.1,
-      bv32_add_toInt (by omega) (by omega), h5, h8, hstEq]
+      bv32_add_toInt (by lia) (by lia), h5, h8, hstEq]
   have h6Fin : (getSReg cD2 .x6).toInt = (divstepMatOne st).r := by
     rw [hfrD2 .x6 (by decide), hfrD1 .x6 (by decide), hregR1.2.2.2.2.2.2.2.1,
-      bv32_add_toInt (by omega) (by omega), h6, h9, hstEq]
+      bv32_add_toInt (by lia) (by lia), h6, h9, hstEq]
   have h1Fin : getSReg cD2 .x1 = ra :=
     by rw [hfrD2 .x1 (by decide), hfrD1 .x1 (by decide), hregR1.1]
   have h2Fin : getSReg cD2 .x2 = getSReg c0 .x2 := by
@@ -836,7 +871,7 @@ private theorem c3_div_step_odd_pos (m : Nat) (hm : m ≤ 29)
       intro h0
       have := congrArg BitVec.toNat h0
       simp [BitVec.toNat_ofNat] at this
-      omega
+      lia
     have hbr' : CoreIoExec 3 [(0x5be#32, .pure)] (fun c im => c = cD2 ∧ im = im0)
         (fun c im => c = { cD2 with pc := 0x5a4#32 } ∧ im = im0 ∧ c.trapped = false ∧
           c.pendingWb = none ∧ MegaImemLoaded 3 im) := by simpa [hcT] using hbr
@@ -889,7 +924,7 @@ private theorem c3_div_step_odd_neg (m : Nat) (hm : m ≤ 29)
   have hw12 : isWritableSReg .x12 = true := by decide
   have hw14 : isWritableSReg .x14 = true := by decide
   have hw15 : isWritableSReg .x15 = true := by decide
-  have hmod := bv32_mod_pow_step (getSReg c0 .x11) (getSReg c0 .x12) st.f st.g m (by omega)
+  have hmod := bv32_mod_pow_step (getSReg c0 .x11) (getSReg c0 .x12) st.f st.g m (by lia)
     hfOdd h11M h12M
   obtain ⟨trN, cN, hcmN, hexN, hpcN, hntN, hnpN, h10N, hfrN⟩ :=
     c3_div_step_not c0 im0 hpc hnt hnp hld
@@ -898,7 +933,7 @@ private theorem c3_div_step_odd_neg (m : Nat) (hm : m ≤ 29)
   have hpcDA' : cDA.pc = 0x5e6#32 := by rw [hpcDA]; decide
   let rSw := evalMegaBlock c3DivSwapOps cDA im0 []
   have hblkSw := coreIoExec_of_megaBlock 3 10 0x5e6 c3DivSwapOps cert_c3DivSwap cDA im0 []
-    hpcDA' hntDA hnpDA hld (by simp [c3DivSwapOps, MegaBlockPre, MegaMiniPre])
+    hpcDA' hntDA hnpDA hld (by simp [c3DivSwapOps, mpC, mp0, mpB, mpI])
   dsimp only at hblkSw
   have hpcSw : rSw.1.pc = 0x602#32 := by rw [evalMegaBlock_pc, hpcDA']; decide
   have hntSw : rSw.1.trapped = false := (evalMegaBlock_trapped ..).trans hntDA
@@ -915,15 +950,15 @@ private theorem c3_div_step_odd_neg (m : Nat) (hm : m ≤ 29)
       getSReg rSw.1 .x8 = getSReg c0 .x5 <<< 1 ∧ getSReg rSw.1 .x9 = getSReg c0 .x6 <<< 1 ∧
       getSReg rSw.1 .x5 = getSReg c0 .x5 - getSReg c0 .x8 ∧
       getSReg rSw.1 .x6 = getSReg c0 .x6 - getSReg c0 .x9 := by
-    simp only [rSw, c3DivSwapOps, evalMegaBlock, execMegaMini, evalMegaBinOp, evalMegaImmOp,
-      getSReg_with_pc, getSReg_setSReg_ite _ hw5, getSReg_setSReg_ite _ hw6,
-      getSReg_setSReg_ite _ hw8, getSReg_setSReg_ite _ hw9, getSReg_setSReg_ite _ hw11,
-      getSReg_setSReg_ite _ hw12, getSReg_setSReg_ite _ hw14, getSReg_setSReg_ite _ hw15,
-      reduceCtorEq, ↓reduceIte, c3ia_getSReg_x0, BitVec.zero_add, bv32_shl1_i64, bv32_shr1_i64,
-      hgetDA .x1 (by decide), hgetDA .x2 (by decide), hgetDA .x7 (by decide),
-      hgetDA .x11 (by decide), hgetDA .x12 (by decide), hgetDA .x8 (by decide),
-      hgetDA .x9 (by decide), hgetDA .x5 (by decide), hgetDA .x6 (by decide),
-      h1, h7, and_self]
+    simp only [rSw, c3DivSwapOps, evC, ev0, exB, exI, ebA, ebS, eiSl,
+        eiSr, getSReg_with_pc, getSReg_setSReg_ite _ hw5, getSReg_setSReg_ite _ hw6,
+        getSReg_setSReg_ite _ hw8, getSReg_setSReg_ite _ hw9, getSReg_setSReg_ite _ hw11,
+        getSReg_setSReg_ite _ hw12, getSReg_setSReg_ite _ hw14, getSReg_setSReg_ite _ hw15,
+        reduceCtorEq, ↓reduceIte, c3ia_getSReg_x0, BitVec.zero_add, bv32_shl1_i64,
+        bv32_shr1_i64, hgetDA .x1 (by decide), hgetDA .x2 (by decide),
+        hgetDA .x7 (by decide), hgetDA .x11 (by decide), hgetDA .x12 (by decide),
+        hgetDA .x8 (by decide), hgetDA .x9 (by decide), hgetDA .x5 (by decide),
+        hgetDA .x6 (by decide), h1, h7, and_self]
   have hstEq : divstepMatOne st =
       { eta := -st.eta - 2, f := st.g, g := (st.g - st.f) / 2,
         u := 2 * st.q, v := 2 * st.r, q := st.q - st.u, r := st.r - st.v } := by
@@ -932,18 +967,18 @@ private theorem c3_div_step_odd_neg (m : Nat) (hm : m ≤ 29)
   have h7Fin : getSReg cDT .x7 = w32 m := by rw [h7DT, hregSw.2.2.1, bv32_dec_nat]
   have h10Fin : (getSReg cDT .x10).toInt = (divstepMatOne st).eta := by
     rw [hfrDT .x10 (by decide), hregSw.2.2.2.1, h10DA, h10N,
-      bv32_not_sub1_toInt (by omega) (by omega), h10, hstEq]
+      bv32_not_sub1_toInt (by lia) (by lia), h10, hstEq]
   have h8Fin : (getSReg cDT .x8).toInt = (divstepMatOne st).u := by
-    rw [hfrDT .x8 (by decide), hregSw.2.2.2.2.2.2.1, bv32_shl1_toInt (by omega) (by omega), h5,
+    rw [hfrDT .x8 (by decide), hregSw.2.2.2.2.2.2.1, bv32_shl1_toInt (by lia) (by lia), h5,
       hstEq]
   have h9Fin : (getSReg cDT .x9).toInt = (divstepMatOne st).v := by
-    rw [hfrDT .x9 (by decide), hregSw.2.2.2.2.2.2.2.1, bv32_shl1_toInt (by omega) (by omega), h6,
+    rw [hfrDT .x9 (by decide), hregSw.2.2.2.2.2.2.2.1, bv32_shl1_toInt (by lia) (by lia), h6,
       hstEq]
   have h5Fin : (getSReg cDT .x5).toInt = (divstepMatOne st).q := by
-    rw [hfrDT .x5 (by decide), hregSw.2.2.2.2.2.2.2.2.1, bv32_sub_toInt (by omega) (by omega), h5,
+    rw [hfrDT .x5 (by decide), hregSw.2.2.2.2.2.2.2.2.1, bv32_sub_toInt (by lia) (by lia), h5,
       h8, hstEq]
   have h6Fin : (getSReg cDT .x6).toInt = (divstepMatOne st).r := by
-    rw [hfrDT .x6 (by decide), hregSw.2.2.2.2.2.2.2.2.2, bv32_sub_toInt (by omega) (by omega), h6,
+    rw [hfrDT .x6 (by decide), hregSw.2.2.2.2.2.2.2.2.2, bv32_sub_toInt (by lia) (by lia), h6,
       h9, hstEq]
   have h1Fin : getSReg cDT .x1 = ra := by rw [hfrDT .x1 (by decide), hregSw.1]
   have h2Fin : getSReg cDT .x2 = getSReg c0 .x2 := by rw [hfrDT .x2 (by decide), hregSw.2.1]
@@ -987,7 +1022,7 @@ private theorem c3_div_step_odd_neg (m : Nat) (hm : m ≤ 29)
       intro h0
       have := congrArg BitVec.toNat h0
       simp [BitVec.toNat_ofNat] at this
-      omega
+      lia
     have hbr' : CoreIoExec 3 [(0x604#32, .pure)] (fun c im => c = cDT ∧ im = im0)
         (fun c im => c = { cDT with pc := 0x5a4#32 } ∧ im = im0 ∧ c.trapped = false ∧
           c.pendingWb = none ∧ MegaImemLoaded 3 im) := by simpa [hcT] using hbr
@@ -1037,11 +1072,11 @@ private theorem c3_div_step_even (m : Nat) (hm : m ≤ 29)
   have hw10 : isWritableSReg .x10 = true := by decide
   have hw12 : isWritableSReg .x12 = true := by decide
   have hw13 : isWritableSReg .x13 = true := by decide
-  have hmod := bv32_mod_pow_step (getSReg c0 .x11) (getSReg c0 .x12) st.f st.g m (by omega)
+  have hmod := bv32_mod_pow_step (getSReg c0 .x11) (getSReg c0 .x12) st.f st.g m (by lia)
     hfOdd h11M h12M
   let rE := evalMegaBlock c3DivEvenOps c0 im0 []
   have hblkE := coreIoExec_of_megaBlock 3 3 0x5c4 c3DivEvenOps cert_c3DivEven c0 im0 []
-    hpc hnt hnp hld (by simp [c3DivEvenOps, MegaBlockPre, MegaMiniPre])
+    hpc hnt hnp hld (by simp [c3DivEvenOps, mpC, mp0, mpI])
   dsimp only at hblkE
   have hpcE : rE.1.pc = 0x5ca#32 := by rw [evalMegaBlock_pc, hpc]; decide
   have hntE : rE.1.trapped = false := (evalMegaBlock_trapped ..).trans hnt
@@ -1057,24 +1092,24 @@ private theorem c3_div_step_even (m : Nat) (hm : m ≤ 29)
       getSReg rE.1 .x11 = getSReg c0 .x11 ∧ getSReg rE.1 .x12 = (getSReg c0 .x12).ushiftRight 1 ∧
       getSReg rE.1 .x8 = getSReg c0 .x8 <<< 1 ∧ getSReg rE.1 .x9 = getSReg c0 .x9 <<< 1 ∧
       getSReg rE.1 .x5 = getSReg c0 .x5 ∧ getSReg rE.1 .x6 = getSReg c0 .x6 := by
-    simp only [rE, c3DivEvenOps, evalMegaBlock, execMegaMini, evalMegaImmOp, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw8, getSReg_setSReg_ite _ hw9, getSReg_setSReg_ite _ hw12,
-      reduceCtorEq, ↓reduceIte, h1, h7, bv32_shl1_i64, bv32_shr1_i64, and_self]
+    simp only [rE, c3DivEvenOps, evC, ev0, exI, eiSl, eiSr, getSReg_with_pc,
+        getSReg_setSReg_ite _ hw8, getSReg_setSReg_ite _ hw9, getSReg_setSReg_ite _ hw12,
+        reduceCtorEq, ↓reduceIte, h1, h7, bv32_shl1_i64, bv32_shr1_i64, and_self]
   have hstEq : divstepMatOne st =
       { eta := st.eta - 1, f := st.f, g := st.g / 2,
         u := 2 * st.u, v := 2 * st.v, q := st.q, r := st.r } := by
     unfold divstepMatOne
-    rw [ite_eq_right (by omega)]
+    rw [ite_eq_right (by lia)]
   have h7Fin : getSReg cD2 .x7 = w32 m := by
     rw [h7D2, hfrD1 .x7 (by decide), hregE.2.2.1, bv32_dec_nat]
   have h10Fin : (getSReg cD2 .x10).toInt = (divstepMatOne st).eta := by
-    rw [hfrD2 .x10 (by decide), h10D1, hregE.2.2.2.1, bv32_add_neg1_toInt (by omega), h10, hstEq]
+    rw [hfrD2 .x10 (by decide), h10D1, hregE.2.2.2.1, bv32_add_neg1_toInt (by lia), h10, hstEq]
   have h8Fin : (getSReg cD2 .x8).toInt = (divstepMatOne st).u := by
     rw [hfrD2 .x8 (by decide), hfrD1 .x8 (by decide), hregE.2.2.2.2.2.2.1,
-      bv32_shl1_toInt (by omega) (by omega), h8, hstEq]
+      bv32_shl1_toInt (by lia) (by lia), h8, hstEq]
   have h9Fin : (getSReg cD2 .x9).toInt = (divstepMatOne st).v := by
     rw [hfrD2 .x9 (by decide), hfrD1 .x9 (by decide), hregE.2.2.2.2.2.2.2.1,
-      bv32_shl1_toInt (by omega) (by omega), h9, hstEq]
+      bv32_shl1_toInt (by lia) (by lia), h9, hstEq]
   have h5Fin : (getSReg cD2 .x5).toInt = (divstepMatOne st).q := by
     rw [hfrD2 .x5 (by decide), hfrD1 .x5 (by decide), hregE.2.2.2.2.2.2.2.2.1, h5, hstEq]
   have h6Fin : (getSReg cD2 .x6).toInt = (divstepMatOne st).r := by
@@ -1122,27 +1157,27 @@ private theorem c3_div_step_even (m : Nat) (hm : m ≤ 29)
       intro h0
       have := congrArg BitVec.toNat h0
       simp [BitVec.toNat_ofNat] at this
-      omega
+      lia
     have hbrD' : CoreIoExec 3 [(0x5ce#32, .pure)] (fun c im => c = cD2 ∧ im = im0)
         (fun c im => c = { cD2 with pc := 0x5d2#32 } ∧ im = im0 ∧ c.trapped = false ∧
           c.pendingWb = none ∧ MegaImemLoaded 3 im) := by simpa [hcF] using hbrD
     let rC2 := evalMegaBlock c3DivEvenChkOps { cD2 with pc := 0x5d2#32 } im0 []
     have hblkC2 := coreIoExec_of_megaBlock 3 1 0x5d2 c3DivEvenChkOps cert_c3DivEvenChk
       { cD2 with pc := 0x5d2#32 } im0 [] rfl hntD2 hnpD2 hld
-      (by simp [c3DivEvenChkOps, MegaBlockPre, MegaMiniPre])
+      (by simp [c3DivEvenChkOps, mpC, mp0, mpI])
     dsimp only at hblkC2
     have hpcC2 : rC2.1.pc = 0x5d6#32 := by rw [evalMegaBlock_pc]; dsimp only; decide
     have hntC2 : rC2.1.trapped = false := (evalMegaBlock_trapped ..).trans hntD2
     have hnpC2 : rC2.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnpD2
     have hgetC2 : ∀ reg, reg ≠ .x13 → getSReg rC2.1 reg = getSReg cD2 reg := fun reg hne => by
-      simp only [rC2, c3DivEvenChkOps, evalMegaBlock, execMegaMini, getSReg_with_pc,
-        getSReg_setSReg_ne _ hne.symm]
+      simp only [rC2, c3DivEvenChkOps, evC, ev0, exI, getSReg_with_pc,
+          getSReg_setSReg_ne _ hne.symm]
     have h13C2 : getSReg rC2.1 .x13 = getSReg cD2 .x12 &&& 1#32 := by
-      simp only [rC2, c3DivEvenChkOps, evalMegaBlock, execMegaMini, evalMegaImmOp,
-        getSReg_with_pc, getSReg_setSReg_same _ hw13, i64w (1 : Int64) 1#32]
+      simp only [rC2, c3DivEvenChkOps, evC, ev0, exI, eiAn, getSReg_with_pc,
+          getSReg_setSReg_same _ hw13, i64w (1 : Int64) 1#32]
     have hfOdd' : (divstepMatOne st).f % 2 = 1 := by rw [hstEq]; exact hfOdd
     have hmodN := bv32_mod_pow_step (getSReg cD2 .x11) (getSReg cD2 .x12)
-      (divstepMatOne st).f (divstepMatOne st).g m' (by omega) hfOdd' h11FinM h12FinM
+      (divstepMatOne st).f (divstepMatOne st).g m' (by lia) hfOdd' h11FinM h12FinM
     have hbr2E := coreIoExec_branch_tgt 3 0x5d6 0 .x13 .x0 (-18) 2 0x5c4#32 0x5d8#32
       cert_c3DivBr2Even (by decide) (by decide) (by decide) rC2.1 im0 hpcC2 hntC2 hnpC2 hld
     have hPreC2 : CoreIoExec 3 _ (fun c im => c = c0 ∧ im = im0)
@@ -1183,7 +1218,7 @@ private theorem c3_div_step_even (m : Nat) (hm : m ≤ 29)
         by rw [getSReg_with_pc, hgetC2 .x6 (by decide)]; exact h6Fin,
         by rw [getSReg_with_pc, hgetC2 .x11 (by decide)]; exact h11FinM,
         by rw [getSReg_with_pc, hgetC2 .x12 (by decide)]; exact h12FinM,
-        by rw [ite_eq_right (by omega)]; exact hEnt⟩
+        by rw [ite_eq_right (by lia)]; exact hEnt⟩
       simp only [commProj_append,
         show commProj (evalMegaBlock c3DivEvenOps c0 im0 []).2.2.2 = [] from rfl, hcmD1, hcmD2,
         show commProj [(0x5ce#32, .pure)] = [] from rfl,
@@ -1196,7 +1231,7 @@ private theorem c3_div_step_even (m : Nat) (hm : m ≤ 29)
           (fun c im => c = { rC2.1 with pc := 0x5c4#32 } ∧ im = im0 ∧ c.trapped = false ∧
             c.pendingWb = none ∧ MegaImemLoaded 3 im) := by simpa [hcT] using hbr2E
       exact hFinishC2 0x5c4#32 _ rfl hbr2E' (Or.inr (Or.inl ⟨rfl, hgN0⟩))
-    · have hgN1 : (divstepMatOne st).g % 2 = 1 := by omega
+    · have hgN1 : (divstepMatOne st).g % 2 = 1 := by lia
       have hcF : branchCond 0 (getSReg rC2.1 .x13) (getSReg rC2.1 .x0) = false := by
         rw [h13C2, c3ia_getSReg_x0]
         simp only [branchCond, beq_eq_false_iff_ne]
@@ -1270,21 +1305,21 @@ private theorem c3_div_step_one (m : Nat) (hm : m ≤ 29)
       (if m = 0 then c1.pc = ra else DivLoopEntry c1 st') := by
   have hw13 : isWritableSReg .x13 = true := by decide
   rcases hpc with hpcA4 | ⟨hpcC4, hg0⟩ | ⟨hpcAE, hg1, hne⟩ | ⟨hpcE0, hg1, hlt⟩
-  · have hmod := bv32_mod_pow_step (getSReg c0 .x11) (getSReg c0 .x12) st.f st.g m (by omega)
+  · have hmod := bv32_mod_pow_step (getSReg c0 .x11) (getSReg c0 .x12) st.f st.g m (by lia)
       hfOdd h11M h12M
     let rChk := evalMegaBlock c3DivChkOps c0 im0 []
     have hblkChk := coreIoExec_of_megaBlock 3 1 0x5a4 c3DivChkOps cert_c3DivChk c0 im0 []
-      hpcA4 hnt hnp hld (by simp [c3DivChkOps, MegaBlockPre, MegaMiniPre])
+      hpcA4 hnt hnp hld (by simp [c3DivChkOps, mpC, mp0, mpI])
     dsimp only at hblkChk
     have hpcChk : rChk.1.pc = 0x5a8#32 := by rw [evalMegaBlock_pc, hpcA4]; decide
     have hntChk : rChk.1.trapped = false := (evalMegaBlock_trapped ..).trans hnt
     have hnpChk : rChk.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnp
     have hgetChk : ∀ reg, reg ≠ .x13 → getSReg rChk.1 reg = getSReg c0 reg := fun reg hne => by
-      simp only [rChk, c3DivChkOps, evalMegaBlock, execMegaMini, getSReg_with_pc,
-        getSReg_setSReg_ne _ hne.symm]
+      simp only [rChk, c3DivChkOps, evC, ev0, exI, getSReg_with_pc,
+          getSReg_setSReg_ne _ hne.symm]
     have h13Chk : getSReg rChk.1 .x13 = getSReg c0 .x12 &&& 1#32 := by
-      simp only [rChk, c3DivChkOps, evalMegaBlock, execMegaMini, evalMegaImmOp, getSReg_with_pc,
-        getSReg_setSReg_same _ hw13, i64w (1 : Int64) 1#32]
+      simp only [rChk, c3DivChkOps, evC, ev0, exI, eiAn, getSReg_with_pc,
+          getSReg_setSReg_same _ hw13, i64w (1 : Int64) 1#32]
     have hbrE := coreIoExec_branch_tgt 3 0x5a8 0 .x13 .x0 28 2 0x5c4#32 0x5aa#32
       cert_c3DivBrEven (by decide) (by decide) (by decide) rChk.1 im0 hpcChk hntChk hnpChk hld
     by_cases hg0 : st.g % 2 = 0
@@ -1311,7 +1346,7 @@ private theorem c3_div_step_one (m : Nat) (hm : m ≤ 29)
         ((hblkChk.conseq (fun _ _ h => h) (fun _ _ h => ⟨h.1, h.2.1⟩)).trans
           (hbrE'.conseq (fun _ _ h => h) (fun _ _ h => ⟨h.1, h.2.1⟩))).trans hexE,
         hnt1, hnp1, h1_1, h2_1.trans (by rw [getSReg_with_pc, hgetChk .x2 (by decide)]), hrest⟩
-    · have hg1 : st.g % 2 = 1 := by omega
+    · have hg1 : st.g % 2 = 1 := by lia
       have hcF : branchCond 0 (getSReg rChk.1 .x13) (getSReg rChk.1 .x0) = false := by
         rw [h13Chk, c3ia_getSReg_x0]
         simp only [branchCond, beq_eq_false_iff_ne]
@@ -1419,26 +1454,26 @@ private theorem c3_divsteps_loop_exec (rem : Nat) (hrem1 : 1 ≤ rem) (hrem30 : 
         (getSReg c1 .x5).toInt = stEnd.q ∧ (getSReg c1 .x6).toInt = stEnd.r ∧
         getSReg c1 .x2 = getSReg c0 .x2 := by
   induction rem with
-  | zero => omega
+  | zero => lia
   | succ m ih =>
     intro c0 im0 ra st f0 g0 hraEv hnt hnp hld h1 h7 h10 hetaB hfOdd h11M h12M h8 h9 h5 h6
       hlinF hlinG huv hqr hpc
     have hpowLe : (2 : Nat) ^ (30 - (m + 1)) ≤ 2 ^ 29 :=
-      Nat.pow_le_pow_right (by decide) (by omega)
+      Nat.pow_le_pow_right (by decide) (by lia)
     have hst1 := divstepMatOne_inv st f0 g0 (30 - (m + 1)) hfOdd hlinF hlinG huv hqr
-    have h30eq : 30 - (m + 1) + 1 = 30 - m := by omega
+    have h30eq : 30 - (m + 1) + 1 = 30 - m := by lia
     obtain ⟨tr1, c1, hcm1, hex1, hnt1, hnp1, h1_1, h2_1, h7_1, h10_1, h8_1, h9_1, h5_1, h6_1,
       h11M1, h12M1, hpc1⟩ :=
-      c3_div_step_one m (by omega) c0 im0 ra st hraEv hnt hnp hld h1 h7 h10 (by omega)
+      c3_div_step_one m (by lia) c0 im0 ra st hraEv hnt hnp hld h1 h7 h10 (by lia)
         hfOdd h11M h12M h8 h9 h5 h6 (Nat.le_trans huv hpowLe) (Nat.le_trans hqr hpowLe) hpc
     cases m with
     | zero =>
       exact ⟨tr1, c1, hcm1, hex1, hpc1, hnt1, hnp1, h10_1, h8_1, h9_1, h5_1, h6_1, h2_1⟩
     | succ m' =>
-      rw [ite_eq_right (by omega)] at hpc1
+      rw [ite_eq_right (by lia)] at hpc1
       obtain ⟨trR, cEnd, hcmR, hexR, hpcE, hntE, hnpE, h10E, h8E, h9E, h5E, h6E, h2E⟩ :=
-        ih (by omega) (by omega) c1 im0 ra (divstepMatOne st) f0 g0 hraEv hnt1 hnp1 hld
-          h1_1 h7_1 h10_1 (by omega) hst1.2.1 h11M1 h12M1 h8_1 h9_1 h5_1 h6_1
+        ih (by lia) (by lia) c1 im0 ra (divstepMatOne st) f0 g0 hraEv hnt1 hnp1 hld
+          h1_1 h7_1 h10_1 (by lia) hst1.2.1 h11M1 h12M1 h8_1 h9_1 h5_1 h6_1
           (h30eq ▸ hst1.2.2.1) (h30eq ▸ hst1.2.2.2.1) (h30eq ▸ hst1.2.2.2.2.1)
           (h30eq ▸ hst1.2.2.2.2.2.1) hpc1
       exact ⟨_, cEnd, by rw [commProj_append, hcm1, hcmR]; rfl,
@@ -1470,7 +1505,7 @@ theorem c3_divsteps_30_vt_exec (c0 : CSt) (im0 : Imem) (ra : W32) (eta f g : Int
   have hw9 : isWritableSReg .x9 = true := by decide
   let rI := evalMegaBlock c3DivInitOps c0 im0 []
   have hblkI := coreIoExec_of_megaBlock 3 6 0x598 c3DivInitOps cert_c3DivInit c0 im0 []
-    hpc hnt hnp hld (by simp [c3DivInitOps, MegaBlockPre, MegaMiniPre])
+    hpc hnt hnp hld (by simp [c3DivInitOps, mpC, mp0, mpI, mpN])
   dsimp only at hblkI
   have hpcI : rI.1.pc = 0x5a4#32 := by rw [evalMegaBlock_pc, hpc]; decide
   have hntI : rI.1.trapped = false := (evalMegaBlock_trapped ..).trans hnt
@@ -1480,19 +1515,19 @@ theorem c3_divsteps_30_vt_exec (c0 : CSt) (im0 : Imem) (ra : W32) (eta f g : Int
       getSReg rI.1 .x11 = getSReg c0 .x11 ∧ getSReg rI.1 .x12 = getSReg c0 .x12 ∧
       getSReg rI.1 .x8 = 1#32 ∧ getSReg rI.1 .x9 = 0#32 ∧
       getSReg rI.1 .x5 = 0#32 ∧ getSReg rI.1 .x6 = 1#32 := by
-    simp only [rI, c3DivInitOps, evalMegaBlock, execMegaMini, evalMegaImmOp, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw5, getSReg_setSReg_ite _ hw6, getSReg_setSReg_ite _ hw7,
-      getSReg_setSReg_ite _ hw8, getSReg_setSReg_ite _ hw9, reduceCtorEq, ↓reduceIte,
-      c3ia_getSReg_x0, BitVec.zero_add, h1, i64w (1 : Int64) 1#32, i64w (0 : Int64) 0#32,
-      i64w (30 : Int64) 30#32, and_self]
+    simp only [rI, c3DivInitOps, evC, ev0, exI, exN, eiA, getSReg_with_pc,
+        getSReg_setSReg_ite _ hw5, getSReg_setSReg_ite _ hw6, getSReg_setSReg_ite _ hw7,
+        getSReg_setSReg_ite _ hw8, getSReg_setSReg_ite _ hw9, reduceCtorEq, ↓reduceIte,
+        c3ia_getSReg_x0, BitVec.zero_add, h1, i64w (1 : Int64) 1#32, i64w (0 : Int64) 0#32,
+        i64w (30 : Int64) 30#32, and_self]
   obtain ⟨trL, c1, hcmL, hexL, hpc1, hnt1, hnp1, h10_1, h8_1, h9_1, h5_1, h6_1, h2_1⟩ :=
     c3_divsteps_loop_exec 30 (by decide) (by decide) rI.1 im0 ra
       { eta := eta, f := f, g := g, u := 1, v := 0, q := 0, r := 1 } f g hraEv hntI hnpI hld
-      hregI.1 hregI.2.2.1 (by rw [hregI.2.2.2.1]; exact h10) (by dsimp only; omega) hfOdd
+      hregI.1 hregI.2.2.1 (by rw [hregI.2.2.2.1]; exact h10) (by dsimp only; lia) hfOdd
       (by rw [hregI.2.2.2.2.1]; exact h11M) (by rw [hregI.2.2.2.2.2.1]; exact h12M)
       (by rw [hregI.2.2.2.2.2.2.1]; rfl) (by rw [hregI.2.2.2.2.2.2.2.1]; rfl)
       (by rw [hregI.2.2.2.2.2.2.2.2.1]; rfl) (by rw [hregI.2.2.2.2.2.2.2.2.2]; rfl)
-      (by dsimp only; omega) (by dsimp only; omega) (by dsimp only; decide) (by dsimp only; decide)
+      (by dsimp only; lia) (by dsimp only; lia) (by dsimp only; decide) (by dsimp only; decide)
       (Or.inl hpcI)
   refine ⟨_, c1,
     by rw [commProj_append, show commProj (evalMegaBlock c3DivInitOps c0 im0 []).2.2.2 =

@@ -61,8 +61,8 @@ theorem divstep2Iter_g_zero (k : Nat) (d f : Int) :
     rw [hk] at ih
     rcases ih with ⟨rfl, rfl, rfl⟩
     unfold divstep2Spec
-    simp only [show ¬ (0 < d + 2 * (k : Int) ∧ (0 : Int) % 2 = 1) by omega, ↓reduceIte]
-    exact ⟨by omega, trivial, by simp⟩
+    simp only [show ¬ (0 < d + 2 * (k : Int) ∧ (0 : Int) % 2 = 1) by lia, ↓reduceIte]
+    exact ⟨by lia, trivial, by simp⟩
 
 private theorem divstepMatOne_det (st : DivstepMatState) :
     let st' := divstepMatOne st
@@ -112,8 +112,8 @@ theorem divstepMatRun_spec (k : Nat) :
       rcases hdet with hd | hd <;> rcases hd1 with hs | hs
       · left; rw [hs, hd, hpow]
       · right; rw [hs, hd, hpow]
-      · right; rw [hs, hd, hpow]; omega
-      · left; rw [hs, hd, hpow]; omega
+      · right; rw [hs, hd, hpow]; lia
+      · left; rw [hs, hd, hpow]; lia
     have hrec := ih (divstepMatOne st) f0 g0 (j + 1) h1.2.1 h1.2.2.1 h1.2.2.2.1
       h1.2.2.2.2.1 h1.2.2.2.2.2.1 hdet1
     have hbij := divstepVtOne_eq_divstep2Spec st.eta st.f st.g
@@ -123,7 +123,7 @@ theorem divstepMatRun_spec (k : Nat) :
       have h := h1.1
       exact ⟨congrArg Prod.fst h, congrArg (fun p => p.2.1) h, congrArg (fun p => p.2.2) h⟩
     have hadd := divstep2Iter_add 1 k (-(2 * st.eta + 1)) st.f st.g
-    rw [show 1 + k = k + 1 by omega] at hadd
+    rw [show 1 + k = k + 1 by lia] at hadd
     rcases hsp : divstep2Spec (-(2 * st.eta + 1)) st.f st.g with ⟨d1, f1, g1⟩
     dsimp only at hbij
     rw [hsp] at hbij
@@ -148,13 +148,13 @@ theorem divstepMatRun_spec (k : Nat) :
     rw [h1it, hi1, hi2] at hadd
     rw [hi2] at hrec
     rcases hadd with ⟨rfl, rfl, rfl⟩
-    have hjk : j + 1 + k = j + (k + 1) := by omega
+    have hjk : j + 1 + k = j + (k + 1) := by lia
     dsimp only [divstepMatRun]
     exact ⟨hrec.1, hrec.2.1, hrec.2.2.1, hrec.2.2.2.1,
       hjk ▸ hrec.2.2.2.2.1, hjk ▸ hrec.2.2.2.2.2.1,
       hjk ▸ hrec.2.2.2.2.2.2.1, hjk ▸ hrec.2.2.2.2.2.2.2.1,
       hjk ▸ hrec.2.2.2.2.2.2.2.2.1,
-      (by have := h1.2.2.2.2.2.2; have := hrec.2.2.2.2.2.2.2.2.2; omega)⟩
+      (by have := h1.2.2.2.2.2.2; have := hrec.2.2.2.2.2.2.2.2.2; lia)⟩
 
 theorem divstepMatRun_batch (n : Nat) (eta f g : Int) (hfOdd : f % 2 = 1) :
     let st' := divstepMatRun n { eta := eta, f := f, g := g, u := 1, v := 0, q := 0, r := 1 }
@@ -185,7 +185,7 @@ theorem divstepMatRun_batch (n : Nat) (eta f g : Int) (hfOdd : f % 2 = 1) :
       have ha : (a * f).natAbs = a.natAbs * f.natAbs := Int.natAbs_mul a f
       have hb : (b * g).natAbs = b.natAbs * g.natAbs := Int.natAbs_mul b g
       have htri := Int.natAbs_add_le (a * f) (b * g)
-      omega
+      lia
     have h3 : a.natAbs * f.natAbs + b.natAbs * g.natAbs ≤
         (a.natAbs + b.natAbs) * max f.natAbs g.natAbs := by
       rw [Nat.add_mul]
@@ -207,9 +207,9 @@ theorem divstep2Iter_batch_g_ne_zero {n M g0 : Nat} (hn : 1 ≤ n) (hM_prime : I
   have hM_odd : (M : Int) % 2 = 1 := by
     have h2 : ¬ (2 ∣ M) := by
       intro hdvd
-      rcases hM_prime.2 2 hdvd with h1 | h2 <;> omega
+      rcases hM_prime.2 2 hdvd with h1 | h2 <;> lia
     have hm : M % 2 = 1 := by
-      rcases (by omega : M % 2 = 0 ∨ M % 2 = 1) with h0 | h1
+      rcases (by lia : M % 2 = 0 ∨ M % 2 = 1) with h0 | h1
       · exact absurd (Nat.dvd_of_mod_eq_zero h0) h2
       · exact h1
     exact_mod_cast hm
@@ -232,10 +232,10 @@ theorem divstep2Iter_batch_g_ne_zero {n M g0 : Nat} (hn : 1 ≤ n) (hM_prime : I
     have hq0 : st.q = 0 := by
       rcases Int.mul_eq_zero.mp hlinG with h | h
       · exact h
-      · omega
+      · lia
     rw [hr0, hq0] at hdet
     have hpos : (0 : Int) < 2 ^ n := Int.pow_pos (by decide)
-    omega
+    lia
   have hdvd : (M : Nat) ∣ st.r.natAbs * g0 := by
     have h1 : (M : Int) ∣ st.r * (g0 : Int) := ⟨-st.q, by grobner⟩
     rcases h1 with ⟨k, hk⟩
@@ -248,10 +248,10 @@ theorem divstep2Iter_batch_g_ne_zero {n M g0 : Nat} (hn : 1 ≤ n) (hM_prime : I
     rcases hM_prime.2 (Nat.gcd M g0) (Nat.gcd_dvd_left M g0) with h1 | h2
     · exact h1
     · have := Nat.le_of_dvd hg0_pos (h2 ▸ Nat.gcd_dvd_right M g0)
-      omega
+      lia
   have hMdvdR : M ∣ st.r.natAbs := hcop.dvd_of_dvd_mul_right hdvd
   have hle : M ≤ st.r.natAbs := Nat.le_of_dvd (Int.natAbs_pos.mpr hrNe) hMdvdR
-  omega
+  lia
 
 theorem divstep2Iter_batch1_g_ne_zero {M g0 : Nat} (hM_prime : IsPrime M)
     (hM_big : 2 ^ 30 < M) (hg0_pos : 0 < g0) (hg0_lt : g0 < M) :
@@ -267,7 +267,7 @@ theorem divstep2Iter_early_exit_f_unit {M g0 B : Nat} (hB : B ≤ 20)
     fB = 1 ∨ fB = -1 := by
   have hadd := divstep2Iter_add (30 * B) (30 * (20 - B)) 1 (M : Int) (g0 : Int)
   dsimp only at hadd
-  rw [show 30 * B + 30 * (20 - B) = safeGcdSteps600 by unfold safeGcdSteps600; omega, hiter,
+  rw [show 30 * B + 30 * (20 - B) = safeGcdSteps600 by unfold safeGcdSteps600; lia, hiter,
     hg0] at hadd
   rcases h600 : divstep2Iter safeGcdSteps600 1 (M : Int) (g0 : Int) with ⟨d6, f6, g6, m6⟩
   have hstab := divstep2Iter_g_zero (30 * (20 - B)) dB fB
@@ -283,13 +283,13 @@ theorem divstep2Iter_early_exit_f_unit {M g0 B : Nat} (hB : B ≤ 20)
 /-! ## 3. Adaptive `fg_last` Shrink & Unreduced `de_words` Redundancy Lemmas -/
 
 theorem words32Int_take_of_signExt (ws : L32) {k : Nat} (hk1 : 1 ≤ k) (hL : ws.length = k + 1)
-    (htop : ws[k]'(by omega) = (ws[k - 1]'(by omega)).sshiftRight 31) :
+    (htop : ws[k]'(by lia) = (ws[k - 1]'(by lia)).sshiftRight 31) :
     words32Int (ws.take k) = words32Int ws := by
   induction ws generalizing k with
   | nil => simp at hL
   | cons a tl ih =>
     cases k with
-    | zero => omega
+    | zero => lia
     | succ m =>
       cases m with
       | zero =>
@@ -299,23 +299,23 @@ theorem words32Int_take_of_signExt (ws : L32) {k : Nat} (hk1 : 1 ≤ k) (hL : ws
         have hsr := bv32_sshiftRight_31 a
         have ha := bv32_toInt_eq a
         rw [hb, hsr]
-        split at ha <;> split <;> omega
+        split at ha <;> split <;> lia
       | succ m' =>
         have htlL : tl.length = (m' + 1) + 1 := by simpa using hL
-        have htlTop : tl[m' + 1]'(by omega) = (tl[m']'(by omega)).sshiftRight 31 := htop
-        have hih := ih (by omega) htlL htlTop
+        have htlTop : tl[m' + 1]'(by lia) = (tl[m']'(by lia)).sshiftRight 31 := htop
+        have hih := ih (by lia) htlL htlTop
         have hne1 : tl.take (m' + 1) ≠ [] := by
           intro h; have := congrArg List.length h; simp [htlL] at this
         have hne2 : tl ≠ [] := by intro h; simp [h] at htlL
         rw [List.take_succ_cons, words32Int_cons_ne_nil a hne1, words32Int_cons_ne_nil a hne2, hih]
 
 theorem words32Int_shrink_bound (ws : L32) {k : Nat} (hk1 : 1 ≤ k) (hL : ws.length = k + 1)
-    (htop1 : ws[k]'(by omega) = (ws[k - 1]'(by omega)).sshiftRight 31)
-    (htop2 : ws[k]'(by omega) = ((ws[k - 1]'(by omega)).sshiftRight 15).sshiftRight 15) :
+    (htop1 : ws[k]'(by lia) = (ws[k - 1]'(by lia)).sshiftRight 31)
+    (htop2 : ws[k]'(by lia) = ((ws[k - 1]'(by lia)).sshiftRight 15).sshiftRight 15) :
     words32Int (ws.take k) = words32Int ws ∧
     (words32Int (ws.take k)).natAbs ≤ 2 ^ (32 * (k - 1) + 30) := by
   refine ⟨words32Int_take_of_signExt ws hk1 hL htop1, ?_⟩
-  let pen := ws[k - 1]'(by omega)
+  let pen := ws[k - 1]'(by lia)
   have hpenB : -(2 ^ 30 : Int) ≤ pen.toInt ∧ pen.toInt < 2 ^ 30 := by
     have hsr31 := bv32_sshiftRight_31 pen
     have heq : ((pen.sshiftRight 15).sshiftRight 15).toInt = (pen.sshiftRight 31).toInt := by
@@ -328,16 +328,16 @@ theorem words32Int_shrink_bound (ws : L32) {k : Nat} (hk1 : 1 ≤ k) (hL : ws.le
     rw [hsr30, hsr31] at heq
     have hb := bv32_toInt_bounds pen
     by_cases hneg : pen.toInt < 0
-    · simp only [hneg, ↓reduceIte] at heq; omega
-    · simp only [hneg, ↓reduceIte] at heq; omega
+    · simp only [hneg, ↓reduceIte] at heq; lia
+    · simp only [hneg, ↓reduceIte] at heq; lia
   have htwo : ∀ (l : L32) (n : Nat) (hn1 : 1 ≤ n) (hl : l.length = n),
-      -(2 ^ 30 : Int) ≤ (l[n - 1]'(by omega)).toInt →
-      (l[n - 1]'(by omega)).toInt < 2 ^ 30 →
+      -(2 ^ 30 : Int) ≤ (l[n - 1]'(by lia)).toInt →
+      (l[n - 1]'(by lia)).toInt < 2 ^ 30 →
       -(2 ^ (32 * (n - 1) + 30) : Int) ≤ words32Int l ∧
       words32Int l < 2 ^ (32 * (n - 1) + 30) := by
     intro l n hn1 hl hlo hhi
     induction l generalizing n with
-    | nil => simp at hl; omega
+    | nil => simp at hl; lia
     | cons a tl ih =>
       cases tl with
       | nil =>
@@ -346,24 +346,24 @@ theorem words32Int_shrink_bound (ws : L32) {k : Nat} (hk1 : 1 ≤ k) (hL : ws.le
         simp only [Nat.sub_self, List.getElem_cons_zero] at hlo hhi
         exact ⟨hlo, hhi⟩
       | cons b tl2 =>
-        have hn2 : 2 ≤ n := by simp at hl; omega
-        have hl' : (b :: tl2).length = n - 1 := by simp only [List.length_cons] at hl ⊢; omega
-        have hidx : (a :: b :: tl2)[n - 1]'(by omega) = (b :: tl2)[n - 1 - 1]'(by omega) := by
+        have hn2 : 2 ≤ n := by simp at hl; lia
+        have hl' : (b :: tl2).length = n - 1 := by simp only [List.length_cons] at hl ⊢; lia
+        have hidx : (a :: b :: tl2)[n - 1]'(by lia) = (b :: tl2)[n - 1 - 1]'(by lia) := by
           cases n with
-          | zero => omega
+          | zero => lia
           | succ n1 =>
             cases n1 with
-            | zero => omega
+            | zero => lia
             | succ n2 => rfl
-        have hih := ih (n - 1) (by omega) hl' (hidx ▸ hlo) (hidx ▸ hhi)
+        have hih := ih (n - 1) (by lia) hl' (hidx ▸ hlo) (hidx ▸ hhi)
         rw [words32Int_cons_ne_nil a (List.cons_ne_nil _ _)]
         have haLt := a.isLt
         have hpow : (2 : Int) ^ (32 * (n - 1) + 30) = 2 ^ 32 * 2 ^ (32 * (n - 1 - 1) + 30) := by
-          rw [show 32 * (n - 1) + 30 = 32 + (32 * (n - 1 - 1) + 30) by omega, Int.pow_add]
-        rw [hpow]; omega
+          rw [show 32 * (n - 1) + 30 = 32 + (32 * (n - 1 - 1) + 30) by lia, Int.pow_add]
+        rw [hpow]; lia
   have hres := htwo (ws.take k) k hk1 (by simp [hL])
     (by simpa [List.getElem_take] using hpenB.1) (by simpa [List.getElem_take] using hpenB.2)
-  have hnat : ((words32Int (ws.take k)).natAbs : Int) ≤ (2 : Int) ^ (32 * (k - 1) + 30) := by omega
+  have hnat : ((words32Int (ws.take k)).natAbs : Int) ≤ (2 : Int) ^ (32 * (k - 1) + 30) := by lia
   exact Int.ofNat_le.mp (by simpa only [Int.natCast_pow,
     show ((2 : Nat) : Int) = 2 from rfl] using hnat)
 
@@ -419,7 +419,7 @@ theorem de_mod_sign_fix {M g0 B d : Nat} {fB : Int}
     exact Int.ofNat.inj hz
   · simp only [show ((-1 : Int) < 0) by decide, ↓reduceIte]
     have hdPos : 0 < d := Classical.byContradiction fun h0 => by
-      have hd0 : d = 0 := by omega
+      have hd0 : d = 0 := by lia
       rw [hd0] at hinv
       simp only [Int.natCast_zero, Int.zero_mul, Int.zero_emod] at hinv
       have hdvd : (M : Int) ∣ 2 ^ (30 * B) * (-1 : Int) := Int.dvd_of_emod_eq_zero hinv.symm
@@ -435,8 +435,8 @@ theorem de_mod_sign_fix {M g0 B d : Nat} {fB : Int}
         exact h2.pow_right (30 * B)
       have hM1 : M ∣ 1 := hcop.dvd_of_dvd_mul_left (by simpa using hMdvd2)
       have hMle1 : M ≤ 1 := Nat.le_of_dvd (by decide) hM1
-      omega
-    refine ⟨by omega, ?_⟩
+      lia
+    refine ⟨by lia, ?_⟩
     have hz : ((((M - d) * g0) % M : Nat) : Int) = ((2 ^ (30 * B) % M : Nat) : Int) := by
       rw [Int.natCast_emod, Int.natCast_mul, Int.natCast_sub (Nat.le_of_lt hdLt),
         Int.natCast_emod, Int.natCast_pow, show ((2 : Nat) : Int) = 2 from rfl]
@@ -449,7 +449,7 @@ theorem de_mod_sign_fix {M g0 B d : Nat} {fB : Int}
         have h : -a = -(a % m) + (-(a / m)) * m := by have := Int.emod_add_mul_ediv a m; grobner
         rw [h, Int.add_mul_emod_self_right]
       rw [h1, hnegMod, hinv, ← hnegMod]
-      congr 1; omega
+      congr 1; lia
     exact Int.ofNat.inj hz
 
 end

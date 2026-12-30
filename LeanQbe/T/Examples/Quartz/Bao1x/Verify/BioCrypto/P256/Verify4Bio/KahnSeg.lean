@@ -343,17 +343,17 @@ theorem hwCausalEq_prog' {initN : Vec4 Nat} {initEv : Nat → Nat} {s : SPlan}
     (hc : (s[i]'hi).1 = (s[j]'hj).1) : HwCausalEq initN initEv s i j := by
   by_cases heq : i = j
   · subst heq; exact .refl i hi
-  · exact .step ⟨hi, hj, by omega, Or.inl hc⟩ (.refl j hj)
+  · exact .step ⟨hi, hj, by lia, Or.inl hc⟩ (.refl j hj)
 
 theorem hwCausalEq_append_left {initN : Vec4 Nat} {initEv : Nat → Nat}
     {s₁ s₂ : SPlan} {i j : Nat} (h : HwCausalEq initN initEv s₁ i j) :
     HwCausalEq initN initEv (s₁ ++ s₂) i j := by
   induction h with
-  | refl i hi => exact .refl i (by rw [List.length_append]; omega)
+  | refl i hi => exact .refl i (by rw [List.length_append]; lia)
   | @step i k _ hp _ ih =>
     rcases hp with ⟨hi, hk, hlt, hcase⟩
-    have hi' : i < (s₁ ++ s₂).length := by rw [List.length_append]; omega
-    have hk' : k < (s₁ ++ s₂).length := by rw [List.length_append]; omega
+    have hi' : i < (s₁ ++ s₂).length := by rw [List.length_append]; lia
+    have hk' : k < (s₁ ++ s₂).length := by rw [List.length_append]; lia
     refine .step ⟨hi', hk', hlt, ?_⟩ ih
     rcases hcase with hc | ⟨fid, hp1, hp2, hrm⟩ | ⟨b, hs1, hw2, hrm⟩
     · left; simp only [List.getElem_append_left hi, List.getElem_append_left hk]; exact hc
@@ -386,12 +386,12 @@ theorem hwCausalEq_append_right {initN finN : Vec4 Nat} {initEv finEv : Nat → 
   have takeR : ∀ k, (s₁ ++ s₂).take (s₁.length + k) = s₁ ++ s₂.take k := fun k => by
     rw [List.take_append, List.take_of_length_le (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
   induction h with
-  | refl i hi => exact .refl (s₁.length + i) (by rw [List.length_append]; omega)
+  | refl i hi => exact .refl (s₁.length + i) (by rw [List.length_append]; lia)
   | @step i k _ hp _ ih =>
     rcases hp with ⟨hi, hk, hlt, hcase⟩
-    have hi' : s₁.length + i < (s₁ ++ s₂).length := by rw [List.length_append]; omega
-    have hk' : s₁.length + k < (s₁ ++ s₂).length := by rw [List.length_append]; omega
-    refine .step ⟨hi', hk', by omega, ?_⟩ ih
+    have hi' : s₁.length + i < (s₁ ++ s₂).length := by rw [List.length_append]; lia
+    have hk' : s₁.length + k < (s₁ ++ s₂).length := by rw [List.length_append]; lia
+    refine .step ⟨hi', hk', by lia, ?_⟩ ih
     rcases hcase with hc | ⟨fid, hp1, hp2, hrm⟩ | ⟨b, hs1, hw2, hrm⟩
     · left
       simp only [List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
@@ -403,7 +403,7 @@ theorem hwCausalEq_append_right {initN finN : Vec4 Nat} {initEv finEv : Nat → 
       · simp only [popRankBefore, pushRankBefore, takeR, List.countP_append]
         have ⟨hle, heq⟩ := hN fid
         simp only [popRankBefore, pushRankBefore] at hrm
-        omega
+        lia
     · right; right
       have hbLt : b < 10 := by
         have hw := hWf₂ i hi
@@ -411,14 +411,14 @@ theorem hwCausalEq_append_right {initN finN : Vec4 Nat} {initEv finEv : Nat → 
           cases h2 : (s₂[i]'hi).2 <;> simp [isEvSetB, h2] at hs1; subst hs1; rfl
         have hpi : s₂[i]'hi = ((s₂[i]'hi).1, .evSet b) := Prod.ext rfl hbi
         rw [hpi] at hw; simp only [sEntryWf, Bool.and_eq_true] at hw
-        have := of_decide_eq_true hw.1; omega
+        have := of_decide_eq_true hw.1; lia
       refine ⟨b, ?_, ?_, ?_⟩
       · simpa [List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left] using hs1
       · simpa [List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left] using hw2
       · simp only [clrRankBefore, setRankBefore, takeR, List.countP_append]
         have ⟨hle, heq⟩ := hE b hbLt
         simp only [clrRankBefore, setRankBefore] at hrm
-        omega
+        lia
 
 /-! ## 4. Compositional Gluing: `SegBundle.empty` & `SegBundle.append` -/
 
@@ -474,7 +474,7 @@ private theorem glue_cross {initN finN : Vec4 Nat} {initEv finEv : Nat → Nat}
     {i j₂ : Nat} (hi : i < s₁.length) (hj₂ : j₂ < s₂.length)
     (hp₁ : p₁ (s₁[i]'hi) = true) (hp₂ : p₂ (s₂[j₂]'hj₂) = true) :
     ∃ r, ∃ hr : r < s₁.length + j₂,
-      ((s₁ ++ s₂)[r]'(by rw [List.length_append]; omega)).1 = (s₂[j₂]'hj₂).1 ∧
+      ((s₁ ++ s₂)[r]'(by rw [List.length_append]; lia)).1 = (s₂[j₂]'hj₂).1 ∧
       HwCausalEq initN initEv (s₁ ++ s₂) i r := by
   cases ot₁ with
   | none => exact absurd hp₁ (by rw [hT₁ i hi]; decide)
@@ -486,15 +486,15 @@ private theorem glue_cross {initN finN : Vec4 Nat} {initEv finEv : Nat → Nat}
       obtain ⟨c, htc, hhc⟩ := hGlue
       obtain ⟨k, hk, hkc, hik⟩ := hT₁.2 i hi hp₁ c htc
       rcases hH₂.2 j₂ hj₂ hp₂ c hhc with hcj | ⟨a, r₂, ha, hr₂, hac, hrc, har⟩
-      · refine ⟨k, by omega, ?_, hwCausalEq_append_left hik⟩
+      · refine ⟨k, by lia, ?_, hwCausalEq_append_left hik⟩
         rw [List.getElem_append_left hk]; exact hkc.trans hcj
-      · refine ⟨s₁.length + r₂, by omega, ?_, ?_⟩
+      · refine ⟨s₁.length + r₂, by lia, ?_, ?_⟩
         · simp only [List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
           exact hrc
         · have h1 := hwCausalEq_append_left (s₂ := s₂) hik
           have h2 : HwCausalEq initN initEv (s₁ ++ s₂) k (s₁.length + a) :=
-            hwCausalEq_prog' (by rw [List.length_append]; omega)
-              (by rw [List.length_append]; omega) (by omega)
+            hwCausalEq_prog' (by rw [List.length_append]; lia)
+              (by rw [List.length_append]; lia) (by lia)
               (by simp only [List.getElem_append_left hk,
                 List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
                   exact hkc.trans hac.symm)
@@ -524,23 +524,23 @@ private theorem tailOk_append {initN finN : Vec4 Nat} {initEv finEv : Nat → Na
   | some v₂ =>
     simp only [optTailMerge]
     obtain ⟨⟨j₂, hj₂, hpj₂⟩, hT₂Body⟩ := hT₂
-    refine ⟨⟨s₁.length + j₂, by rw [List.length_append]; omega, ?_⟩, ?_⟩
+    refine ⟨⟨s₁.length + j₂, by rw [List.length_append]; lia, ?_⟩, ?_⟩
     · simp only [List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
       exact hpj₂
     · intro i hi hpi c hvc
       by_cases hlt : i < s₁.length
       · rw [List.getElem_append_left hlt] at hpi
         obtain ⟨k₂, hk₂, hkc, hjk⟩ := hT₂Body j₂ hj₂ hpj₂ c hvc
-        refine ⟨s₁.length + k₂, by rw [List.length_append]; omega, ?_,
+        refine ⟨s₁.length + k₂, by rw [List.length_append]; lia, ?_,
           hwCausalEq_trans' (hCross i j₂ hlt hj₂ hpi hpj₂)
             (hwCausalEq_append_right hN hE hWf₂ hjk)⟩
         simp only [List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
         exact hkc
-      · have hi₂ : i - s₁.length < s₂.length := by rw [List.length_append] at hi; omega
-        rw [List.getElem_append_right (by omega)] at hpi
+      · have hi₂ : i - s₁.length < s₂.length := by rw [List.length_append] at hi; lia
+        rw [List.getElem_append_right (by lia)] at hpi
         obtain ⟨k₂, hk₂, hkc, hik⟩ := hT₂Body (i - s₁.length) hi₂ hpi c hvc
-        have heqI : s₁.length + (i - s₁.length) = i := by omega
-        refine ⟨s₁.length + k₂, by rw [List.length_append]; omega, ?_,
+        have heqI : s₁.length + (i - s₁.length) = i := by lia
+        refine ⟨s₁.length + k₂, by rw [List.length_append]; lia, ?_,
           heqI ▸ hwCausalEq_append_right hN hE hWf₂ hik⟩
         simp only [List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
         exact hkc
@@ -551,11 +551,11 @@ private theorem tailOk_append {initN finN : Vec4 Nat} {initEv finEv : Nat → Na
       intro i hi
       by_cases hlt : i < s₁.length
       · rw [List.getElem_append_left hlt]; exact hT₁ i hlt
-      · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; omega
-        rw [List.getElem_append_right (by omega)]; exact hT₂ _ hj
+      · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; lia
+        rw [List.getElem_append_right (by lia)]; exact hT₂ _ hj
     | some v₁ =>
       obtain ⟨⟨i₁, hi₁, hpi₁⟩, hT₁Body⟩ := hT₁
-      refine ⟨⟨i₁, by rw [List.length_append]; omega,
+      refine ⟨⟨i₁, by rw [List.length_append]; lia,
         by rw [List.getElem_append_left hi₁]; exact hpi₁⟩, ?_⟩
       intro i hi hpi c hvc
       by_cases hlt : i < s₁.length
@@ -563,24 +563,24 @@ private theorem tailOk_append {initN finN : Vec4 Nat} {initEv finEv : Nat → Na
         rw [v4Prop_get] at hvc
         rcases hvc with hv1 | ⟨mid, hvm, hm2⟩
         · obtain ⟨k, hk, hkc, hik⟩ := hT₁Body i hlt hpi c hv1
-          exact ⟨k, by rw [List.length_append]; omega,
+          exact ⟨k, by rw [List.length_append]; lia,
             by rw [List.getElem_append_left hk]; exact hkc, hwCausalEq_append_left hik⟩
         · obtain ⟨k, hk, hkc, hik⟩ := hT₁Body i hlt hpi mid hvm
           obtain ⟨a, b, ha, hb, hac, hbc, hab⟩ := hM₂ mid c hm2
-          refine ⟨s₁.length + b, by rw [List.length_append]; omega, ?_, ?_⟩
+          refine ⟨s₁.length + b, by rw [List.length_append]; lia, ?_, ?_⟩
           · simp only [List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
             exact hbc
           · have h1 := hwCausalEq_append_left (s₂ := s₂) hik
             have h2 : HwCausalEq initN initEv (s₁ ++ s₂) k (s₁.length + a) :=
-              hwCausalEq_prog' (by rw [List.length_append]; omega)
-                (by rw [List.length_append]; omega) (by omega)
+              hwCausalEq_prog' (by rw [List.length_append]; lia)
+                (by rw [List.length_append]; lia) (by lia)
                 (by simp only [List.getElem_append_left hk,
                   List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
                     exact hkc.trans hac.symm)
             have h3 := hwCausalEq_append_right hN hE hWf₂ hab
             exact hwCausalEq_trans' h1 (hwCausalEq_trans' h2 h3)
-      · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; omega
-        rw [List.getElem_append_right (by omega)] at hpi
+      · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; lia
+        rw [List.getElem_append_right (by lia)] at hpi
         exact absurd hpi (by rw [hT₂ _ hj]; decide)
 
 private theorem headOk_append {initN finN : Vec4 Nat} {initEv finEv : Nat → Nat}
@@ -601,14 +601,14 @@ private theorem headOk_append {initN finN : Vec4 Nat} {initEv finEv : Nat → Na
     (hCross : ∀ i j₂ (hi : i < s₁.length) (hj₂ : j₂ < s₂.length),
       p (s₁[i]'hi) = true → p (s₂[j₂]'hj₂) = true →
       ∃ r, ∃ hr : r < s₁.length + j₂,
-        ((s₁ ++ s₂)[r]'(by rw [List.length_append]; omega)).1 = (s₂[j₂]'hj₂).1 ∧
+        ((s₁ ++ s₂)[r]'(by rw [List.length_append]; lia)).1 = (s₂[j₂]'hj₂).1 ∧
         HwCausalEq initN initEv (s₁ ++ s₂) i r) :
     HeadOk initN initEv (s₁ ++ s₂) p (optHeadMerge oh₁ oh₂ m₁) := by
   cases oh₁ with
   | some v₁ =>
     simp only [optHeadMerge]
     obtain ⟨⟨i₁, hi₁, hpi₁⟩, hH₁Body⟩ := hH₁
-    refine ⟨⟨i₁, by rw [List.length_append]; omega,
+    refine ⟨⟨i₁, by rw [List.length_append]; lia,
       by rw [List.getElem_append_left hi₁]; exact hpi₁⟩, ?_⟩
     intro j hj hpj c hvc
     by_cases hlt : j < s₁.length
@@ -619,21 +619,21 @@ private theorem headOk_append {initN finN : Vec4 Nat} {initEv finEv : Nat → Na
         refine ⟨a, r, ha, hr, ?_, ?_, hwCausalEq_append_left har⟩
         · rw [List.getElem_append_left (Nat.lt_trans ha hlt)]; exact hac
         · rw [List.getElem_append_left (Nat.lt_trans hr hlt)]; exact hrc
-    · have hj₂ : j - s₁.length < s₂.length := by rw [List.length_append] at hj; omega
-      rw [List.getElem_append_right (by omega)] at hpj ⊢
+    · have hj₂ : j - s₁.length < s₂.length := by rw [List.length_append] at hj; lia
+      rw [List.getElem_append_right (by lia)] at hpj ⊢
       obtain ⟨r, hr, hrc, hir⟩ := hCross i₁ (j - s₁.length) hi₁ hj₂ hpi₁ hpj
-      have hrJ : r < j := by omega
+      have hrJ : r < j := by lia
       rcases hH₁Body i₁ hi₁ hpi₁ c hvc with hci | ⟨a, r₁, ha, hr₁, hac, hr1c, har⟩
       · right
-        refine ⟨i₁, r, by omega, hrJ, ?_, hrc, hir⟩
+        refine ⟨i₁, r, by lia, hrJ, ?_, hrc, hir⟩
         rw [List.getElem_append_left hi₁]; exact hci.symm
       · right
-        refine ⟨a, r, by omega, hrJ, ?_, hrc, ?_⟩
+        refine ⟨a, r, by lia, hrJ, ?_, hrc, ?_⟩
         · rw [List.getElem_append_left (Nat.lt_trans ha hi₁)]; exact hac
         · have h1 := hwCausalEq_append_left (s₂ := s₂) har
           have h2 : HwCausalEq initN initEv (s₁ ++ s₂) r₁ i₁ :=
-            hwCausalEq_prog' (by rw [List.length_append]; omega)
-              (by rw [List.length_append]; omega) (by omega)
+            hwCausalEq_prog' (by rw [List.length_append]; lia)
+              (by rw [List.length_append]; lia) (by lia)
               (by simp only [List.getElem_append_left (Nat.lt_trans hr₁ hi₁),
                 List.getElem_append_left hi₁]; exact hr1c)
           exact hwCausalEq_trans' h1 (hwCausalEq_trans' h2 hir)
@@ -644,25 +644,25 @@ private theorem headOk_append {initN finN : Vec4 Nat} {initEv finEv : Nat → Na
       intro i hi
       by_cases hlt : i < s₁.length
       · rw [List.getElem_append_left hlt]; exact hH₁ i hlt
-      · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; omega
-        rw [List.getElem_append_right (by omega)]; exact hH₂ _ hj
+      · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; lia
+        rw [List.getElem_append_right (by lia)]; exact hH₂ _ hj
     | some v₂ =>
       obtain ⟨⟨j₂, hj₂, hpj₂⟩, hH₂Body⟩ := hH₂
-      refine ⟨⟨s₁.length + j₂, by rw [List.length_append]; omega, ?_⟩, ?_⟩
+      refine ⟨⟨s₁.length + j₂, by rw [List.length_append]; lia, ?_⟩, ?_⟩
       · simp only [List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
         exact hpj₂
       · intro j hj hpj c hvc
         by_cases hlt : j < s₁.length
         · rw [List.getElem_append_left hlt] at hpj
           exact absurd hpj (by rw [hH₁ j hlt]; decide)
-        · have hj' : j - s₁.length < s₂.length := by rw [List.length_append] at hj; omega
-          rw [List.getElem_append_right (by omega)] at hpj ⊢
+        · have hj' : j - s₁.length < s₂.length := by rw [List.length_append] at hj; lia
+          rw [List.getElem_append_right (by lia)] at hpj ⊢
           rw [v4Pull_get] at hvc
           rcases hvc with hv2 | ⟨mid, hm1, hvm⟩
           · rcases hH₂Body (j - s₁.length) hj' hpj c hv2 with hc | ⟨a, r, ha, hr, hac, hrc, har⟩
             · exact Or.inl hc
             · right
-              refine ⟨s₁.length + a, s₁.length + r, by omega, by omega, ?_, ?_,
+              refine ⟨s₁.length + a, s₁.length + r, by lia, by lia, ?_, ?_,
                 hwCausalEq_append_right hN hE hWf₂ har⟩
               · simp only [List.getElem_append_right (Nat.le_add_right _ _),
                   Nat.add_sub_cancel_left]
@@ -674,19 +674,19 @@ private theorem headOk_append {initN finN : Vec4 Nat} {initEv finEv : Nat → Na
             rcases hH₂Body (j - s₁.length) hj' hpj mid hvm with hmid | ⟨a₂, r₂, ha₂, hr₂, ha2c,
               hr2c, har₂⟩
             · right
-              refine ⟨a₁, b₁, by omega, by omega, ?_, ?_, hwCausalEq_append_left hab₁⟩
+              refine ⟨a₁, b₁, by lia, by lia, ?_, ?_, hwCausalEq_append_left hab₁⟩
               · rw [List.getElem_append_left ha₁]; exact ha1c
               · rw [List.getElem_append_left hb₁]; exact hb1c.trans hmid
             · right
-              refine ⟨a₁, s₁.length + r₂, by omega, by omega, ?_, ?_, ?_⟩
+              refine ⟨a₁, s₁.length + r₂, by lia, by lia, ?_, ?_, ?_⟩
               · rw [List.getElem_append_left ha₁]; exact ha1c
               · simp only [List.getElem_append_right (Nat.le_add_right _ _),
                   Nat.add_sub_cancel_left]
                 exact hr2c
               · have h1 := hwCausalEq_append_left (s₂ := s₂) hab₁
                 have h2 : HwCausalEq initN initEv (s₁ ++ s₂) b₁ (s₁.length + a₂) :=
-                  hwCausalEq_prog' (by rw [List.length_append]; omega)
-                    (by rw [List.length_append]; omega) (by omega)
+                  hwCausalEq_prog' (by rw [List.length_append]; lia)
+                    (by rw [List.length_append]; lia) (by lia)
                     (by simp only [List.getElem_append_left hb₁,
                       List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
                         exact hb1c.trans ha2c.symm)
@@ -712,8 +712,8 @@ private theorem sPlanSerialOk_append {initN finN : Vec4 Nat} {initEv finEv : Nat
   refine ⟨fun i hi => ?_, fun i hi => ?_⟩
   · by_cases hlt : i < s₁.length
     · rw [List.getElem_append_left hlt]; exact hS₁.1 i hlt
-    · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; omega
-      rw [List.getElem_append_right (by omega)]; exact hS₂.1 _ hj
+    · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; lia
+      rw [List.getElem_append_right (by lia)]; exact hS₂.1 _ hj
   · by_cases hlt : i < s₁.length
     · have h1 := hS₁.2 i hlt
       simp only [List.getElem_append_left hlt]
@@ -742,66 +742,66 @@ private theorem sPlanSerialOk_append {initN finN : Vec4 Nat} {initEv finEv : Nat
           by simpa only [clrRankBefore, List.take_append_of_le_length (Nat.le_of_lt hlt),
             List.take_append_of_le_length (Nat.le_of_lt (Nat.lt_trans hw hlt))] using hcr⟩
       | halt => trivial
-    · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; omega
+    · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; lia
       have h2 := hS₂.2 (i - s₁.length) hj
-      have heqI : i = s₁.length + (i - s₁.length) := by omega
+      have heqI : i = s₁.length + (i - s₁.length) := by lia
       have htakeI : (s₁ ++ s₂).take i = s₁ ++ s₂.take (i - s₁.length) := by
         rw [← takeR (i - s₁.length), ← heqI]
-      simp only [List.getElem_append_right (show s₁.length ≤ i by omega)]
+      simp only [List.getElem_append_right (show s₁.length ≤ i by lia)]
       cases hop : (s₂[i - s₁.length]'hj).2 with
       | push fid | pushAny fid =>
         rw [hop] at h2; dsimp only at h2
         have ⟨hleN, heqN⟩ := hN fid
         refine ⟨?_, fun j hjLt => ?_⟩
         · simp only [pushRankBefore, popRankBefore, htakeI, List.countP_append]
-          simp only [pushRankBefore, popRankBefore] at h2; omega
+          simp only [pushRankBefore, popRankBefore] at h2; lia
         · by_cases hjs : j < s₁.length
           · rw [List.getElem_append_left hjs]; exact hNoAny₁ j hjs fid
-          · rw [List.getElem_append_right (by omega)]; exact h2.2 (j - s₁.length) (by omega)
+          · rw [List.getElem_append_right (by lia)]; exact h2.2 (j - s₁.length) (by lia)
       | pop fid =>
         rw [hop] at h2; dsimp only at h2
         have ⟨hleN, heqN⟩ := hN fid
         refine ⟨?_, fun j hjLt => ?_⟩
         · simp only [pushRankBefore, popRankBefore, htakeI, List.countP_append]
-          simp only [pushRankBefore, popRankBefore] at h2; omega
+          simp only [pushRankBefore, popRankBefore] at h2; lia
         · by_cases hjs : j < s₁.length
           · rw [List.getElem_append_left hjs]; exact hNoAny₁ j hjs fid
-          · rw [List.getElem_append_right (by omega)]; exact h2.2 (j - s₁.length) (by omega)
+          · rw [List.getElem_append_right (by lia)]; exact h2.2 (j - s₁.length) (by lia)
       | evSet b =>
         rw [hop] at h2; dsimp only at h2
         have hwf := hS₂.1 (i - s₁.length) hj
         have hpi : s₂[i - s₁.length]'hj = ((s₂[i - s₁.length]'hj).1, .evSet b) := Prod.ext rfl hop
         rw [hpi] at hwf; simp only [sEntryWf, Bool.and_eq_true] at hwf
-        have hbLt : b < 10 := by have := of_decide_eq_true hwf.1; omega
+        have hbLt : b < 10 := by have := of_decide_eq_true hwf.1; lia
         have ⟨hleE, heqE⟩ := hE b hbLt
         simp only [setRankBefore, clrRankBefore, htakeI, List.countP_append]
-        simp only [setRankBefore, clrRankBefore] at h2; omega
+        simp only [setRankBefore, clrRankBefore] at h2; lia
       | evWait b =>
         rw [hop] at h2; dsimp only at h2
         have hwf := hS₂.1 (i - s₁.length) hj
         have hpi : s₂[i - s₁.length]'hj = ((s₂[i - s₁.length]'hj).1, .evWait b) := Prod.ext rfl hop
         rw [hpi] at hwf; simp only [sEntryWf, Bool.and_eq_true] at hwf
-        have hbLt : b < 10 := by have := of_decide_eq_true hwf.1; omega
+        have hbLt : b < 10 := by have := of_decide_eq_true hwf.1; lia
         have ⟨hleE, heqE⟩ := hE b hbLt
         simp only [setRankBefore, clrRankBefore, htakeI, List.countP_append]
-        simp only [setRankBefore, clrRankBefore] at h2; omega
+        simp only [setRankBefore, clrRankBefore] at h2; lia
       | evClr b =>
         rw [hop] at h2; dsimp only at h2
         have hwf := hS₂.1 (i - s₁.length) hj
         have hpi : s₂[i - s₁.length]'hj = ((s₂[i - s₁.length]'hj).1, .evClr b) := Prod.ext rfl hop
         rw [hpi] at hwf; simp only [sEntryWf, Bool.and_eq_true] at hwf
-        have hbLt : b < 10 := by have := of_decide_eq_true hwf.1; omega
+        have hbLt : b < 10 := by have := of_decide_eq_true hwf.1; lia
         have ⟨hleE, heqE⟩ := hE b hbLt
         rcases h2 with ⟨hbal, w, hw, hwc, hww, hcr⟩
-        refine ⟨?_, s₁.length + w, by omega, ?_, ?_, ?_⟩
+        refine ⟨?_, s₁.length + w, by lia, ?_, ?_, ?_⟩
         · simp only [setRankBefore, clrRankBefore, htakeI, List.countP_append]
-          simp only [setRankBefore, clrRankBefore] at hbal; omega
+          simp only [setRankBefore, clrRankBefore] at hbal; lia
         · simp only [List.getElem_append_right (Nat.le_add_right _ _),
             Nat.add_sub_cancel_left]; exact hwc
         · simp only [List.getElem_append_right (Nat.le_add_right _ _),
             Nat.add_sub_cancel_left]; exact hww
         · simp only [clrRankBefore, htakeI, takeR, List.countP_append]
-          simp only [clrRankBefore] at hcr; omega
+          simp only [clrRankBefore] at hcr; lia
       | halt => trivial
 
 public section
@@ -841,26 +841,26 @@ theorem SegBundle.append {s₁ s₂ : SPlan} {sum₁ sum₂ : SegSummary}
   have hCrossPush : ∀ fid i j₂ (hi : i < s₁.length) (hj₂ : j₂ < s₂.length),
       isPushF fid (s₁[i]'hi).2 = true → isPushF fid (s₂[j₂]'hj₂).2 = true →
       ∃ r, ∃ hr : r < s₁.length + j₂,
-        ((s₁ ++ s₂)[r]'(by rw [List.length_append]; omega)).1 = (s₂[j₂]'hj₂).1 ∧
+        ((s₁ ++ s₂)[r]'(by rw [List.length_append]; lia)).1 = (s₂[j₂]'hj₂).1 ∧
         HwCausalEq sum₁.initN (evAt sum₁.initEv) (s₁ ++ s₂) i r := fun fid i j₂ hi hj₂ h1 h2 =>
     glue_cross hN1' hE1' hSer2.1 (hPuT1 fid) (hPuH2 fid) (hPuGlue fid) hi hj₂ h1 h2
   have hCrossPop : ∀ fid i j₂ (hi : i < s₁.length) (hj₂ : j₂ < s₂.length),
       isPopF fid (s₁[i]'hi).2 = true → isPopF fid (s₂[j₂]'hj₂).2 = true →
       ∃ r, ∃ hr : r < s₁.length + j₂,
-        ((s₁ ++ s₂)[r]'(by rw [List.length_append]; omega)).1 = (s₂[j₂]'hj₂).1 ∧
+        ((s₁ ++ s₂)[r]'(by rw [List.length_append]; lia)).1 = (s₂[j₂]'hj₂).1 ∧
         HwCausalEq sum₁.initN (evAt sum₁.initEv) (s₁ ++ s₂) i r := fun fid i j₂ hi hj₂ h1 h2 =>
     glue_cross hN1' hE1' hSer2.1 (hPoT1 fid) (hPoH2 fid) (hPoGlue fid) hi hj₂ h1 h2
   have hCrossEv : ∀ b (hb : b < 10) i j₂ (hi : i < s₁.length) (hj₂ : j₂ < s₂.length),
       isEvClrB b (s₁[i]'hi).2 = true → isEvSetB b (s₂[j₂]'hj₂).2 = true →
       ∃ r, ∃ hr : r < s₁.length + j₂,
-        ((s₁ ++ s₂)[r]'(by rw [List.length_append]; omega)).1 = (s₂[j₂]'hj₂).1 ∧
+        ((s₁ ++ s₂)[r]'(by rw [List.length_append]; lia)).1 = (s₂[j₂]'hj₂).1 ∧
         HwCausalEq sum₁.initN (evAt sum₁.initEv) (s₁ ++ s₂) i r := fun b hb i j₂ hi hj₂ h1 h2 =>
     glue_cross hN1' hE1' hSer2.1 (hClT1 b hb) (hSeH2 b hb)
       (hEvGlue b (List.mem_range.mpr hb)) hi hj₂ h1 h2
   have hCrossAny : ∀ i j₂ (hi : i < s₁.length) (hj₂ : j₂ < s₂.length),
       isPopF 3 (s₁[i]'hi).2 = true → (s₂[j₂]'hj₂).2 = .pushAny 3 →
       ∃ r, ∃ hr : r < s₁.length + j₂,
-        ((s₁ ++ s₂)[r]'(by rw [List.length_append]; omega)).1 = (s₂[j₂]'hj₂).1 ∧
+        ((s₁ ++ s₂)[r]'(by rw [List.length_append]; lia)).1 = (s₂[j₂]'hj₂).1 ∧
         HwCausalEq sum₁.initN (evAt sum₁.initEv) (s₁ ++ s₂) i r := fun i j₂ hi hj₂ h1 h2 =>
     glue_cross hN1' hE1' hSer2.1 (hPoT1 3) hAnH2 hAny3 hi hj₂ h1 (by simp [h2])
   have mkOrd : ∀ {p₁ p₂ : CoreId × ShapeOp → Bool},
@@ -875,7 +875,7 @@ theorem SegBundle.append {s₁ s₂ : SPlan} {sum₁ sum₂ : SegSummary}
       (∀ i j₂ (hi : i < s₁.length) (hj₂ : j₂ < s₂.length), p₁ (s₁[i]'hi) = true →
         p₂ (s₂[j₂]'hj₂) = true →
         ∃ r, ∃ hr : r < s₁.length + j₂,
-          ((s₁ ++ s₂)[r]'(by rw [List.length_append]; omega)).1 = (s₂[j₂]'hj₂).1 ∧
+          ((s₁ ++ s₂)[r]'(by rw [List.length_append]; lia)).1 = (s₂[j₂]'hj₂).1 ∧
           HwCausalEq sum₁.initN (evAt sum₁.initEv) (s₁ ++ s₂) i r) →
       ∀ i j (hi : i < (s₁ ++ s₂).length) (hj : j < (s₁ ++ s₂).length), i < j →
         p₁ ((s₁ ++ s₂)[i]'hi) = true → p₂ ((s₁ ++ s₂)[j]'hj) = true →
@@ -883,23 +883,23 @@ theorem SegBundle.append {s₁ s₂ : SPlan} {sum₁ sum₂ : SegSummary}
           HwCausalEq sum₁.initN (evAt sum₁.initEv) (s₁ ++ s₂) i r := by
     intro p₁ p₂ h1 h2 hX i j hi hj hlt hp1 hp2
     by_cases hj1 : j < s₁.length
-    · have hi1 : i < s₁.length := by omega
+    · have hi1 : i < s₁.length := by lia
       rw [List.getElem_append_left hi1] at hp1
       rw [List.getElem_append_left hj1] at hp2 ⊢
       obtain ⟨r, hr, hrc, hir⟩ := h1 i j hi1 hj1 hlt hp1 hp2
       exact ⟨r, hr, by rw [List.getElem_append_left (Nat.lt_trans hr hj1)]; exact hrc,
         hwCausalEq_append_left hir⟩
-    · have hj2 : j - s₁.length < s₂.length := by rw [List.length_append] at hj; omega
-      rw [List.getElem_append_right (by omega)] at hp2 ⊢
+    · have hj2 : j - s₁.length < s₂.length := by rw [List.length_append] at hj; lia
+      rw [List.getElem_append_right (by lia)] at hp2 ⊢
       by_cases hi1 : i < s₁.length
       · rw [List.getElem_append_left hi1] at hp1
         obtain ⟨r, hr, hrc, hir⟩ := hX i (j - s₁.length) hi1 hj2 hp1 hp2
-        exact ⟨r, by omega, hrc, hir⟩
-      · have hi2 : i - s₁.length < s₂.length := by rw [List.length_append] at hi; omega
-        rw [List.getElem_append_right (by omega)] at hp1
-        obtain ⟨r, hr, hrc, hir⟩ := h2 (i - s₁.length) (j - s₁.length) hi2 hj2 (by omega) hp1 hp2
-        have heqI : s₁.length + (i - s₁.length) = i := by omega
-        refine ⟨s₁.length + r, by omega, ?_, heqI ▸ hwCausalEq_append_right hN1' hE1' hSer2.1 hir⟩
+        exact ⟨r, by lia, hrc, hir⟩
+      · have hi2 : i - s₁.length < s₂.length := by rw [List.length_append] at hi; lia
+        rw [List.getElem_append_right (by lia)] at hp1
+        obtain ⟨r, hr, hrc, hir⟩ := h2 (i - s₁.length) (j - s₁.length) hi2 hj2 (by lia) hp1 hp2
+        have heqI : s₁.length + (i - s₁.length) = i := by lia
+        refine ⟨s₁.length + r, by lia, ?_, heqI ▸ hwCausalEq_append_right hN1' hE1' hSer2.1 hir⟩
         simp only [List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
         exact hrc
   have hCausal : SPlanCausalOk sum₁.initN (evAt sum₁.initEv) (s₁ ++ s₂) := by
@@ -919,7 +919,7 @@ theorem SegBundle.append {s₁ s₂ : SPlan} {sum₁ sum₂ : SegSummary}
           cases h2 : ((s₁ ++ s₂)[j]'hj).2 <;> simp [isEvSetB, h2] at hsj; subst hsj; rfl
         have hpj : (s₁ ++ s₂)[j]'hj = (((s₁ ++ s₂)[j]'hj).1, .evSet b) := Prod.ext rfl hbj
         rw [hpj] at hw; simp only [sEntryWf, Bool.and_eq_true] at hw
-        have := of_decide_eq_true hw.1; omega
+        have := of_decide_eq_true hw.1; lia
       exact mkOrd (p₁ := fun x => isEvClrB b x.2) (p₂ := fun x => isEvSetB b x.2)
         (fun a c ha hc h => hCaus1.2.2.1 a c ha hc h b)
         (fun a c ha hc h => hCaus2.2.2.1 a c ha hc h b) (hCrossEv b hbLt) i j hi hj hlt hci hsj
@@ -934,37 +934,37 @@ theorem SegBundle.append {s₁ s₂ : SPlan} {sum₁ sum₂ : SegSummary}
     fun fid => ?_, fun fid => ?_, fun fid => ?_, fun fid => ?_,
     fun b hb => ?_, fun b hb => ?_, ?_⟩
   · have ⟨hle1, heq1⟩ := hN1' fid; have ⟨hle2, heq2⟩ := hN2 fid
-    simp only [mergeSummary, List.countP_append]; omega
+    simp only [mergeSummary, List.countP_append]; lia
   · have ⟨hle1, heq1⟩ := hE1' b hb; have ⟨hle2, heq2⟩ := hE2 b hb
-    simp only [mergeSummary, List.countP_append]; omega
+    simp only [mergeSummary, List.countP_append]; lia
   · simp only [mergeSummary, Bool.and_eq_true] at hna
     by_cases hlt : i < s₁.length
     · rw [List.getElem_append_left hlt]; exact hNA1 hna.1 i hlt fid
-    · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; omega
-      rw [List.getElem_append_right (by omega)]; exact hNA2 hna.2 _ hj fid
+    · have hj : i - s₁.length < s₂.length := by rw [List.length_append] at hi; lia
+      rw [List.getElem_append_right (by lia)]; exact hNA2 hna.2 _ hj fid
   · intro c1 c2 hc
     simp only [mergeSummary, m4Compose_get] at hc
     rcases hc with h2 | h1 | ⟨mid, h1, h2⟩
     · obtain ⟨a, b, ha, hb, hac, hbc, hab⟩ := hM2 c1 c2 h2
-      refine ⟨s₁.length + a, s₁.length + b, by rw [List.length_append]; omega,
-        by rw [List.length_append]; omega, ?_, ?_, hwCausalEq_append_right hN1' hE1' hSer2.1 hab⟩
+      refine ⟨s₁.length + a, s₁.length + b, by rw [List.length_append]; lia,
+        by rw [List.length_append]; lia, ?_, ?_, hwCausalEq_append_right hN1' hE1' hSer2.1 hab⟩
       · simp only [List.getElem_append_right (Nat.le_add_right _ _),
           Nat.add_sub_cancel_left]; exact hac
       · simp only [List.getElem_append_right (Nat.le_add_right _ _),
           Nat.add_sub_cancel_left]; exact hbc
     · obtain ⟨a, b, ha, hb, hac, hbc, hab⟩ := hM1 c1 c2 h1
-      exact ⟨a, b, by rw [List.length_append]; omega, by rw [List.length_append]; omega,
+      exact ⟨a, b, by rw [List.length_append]; lia, by rw [List.length_append]; lia,
         by rw [List.getElem_append_left ha]; exact hac,
         by rw [List.getElem_append_left hb]; exact hbc, hwCausalEq_append_left hab⟩
     · obtain ⟨a₁, b₁, ha₁, hb₁, ha1c, hb1c, hab₁⟩ := hM1 c1 mid h1
       obtain ⟨a₂, b₂, ha₂, hb₂, ha2c, hb2c, hab₂⟩ := hM2 mid c2 h2
-      refine ⟨a₁, s₁.length + b₂, by rw [List.length_append]; omega,
-        by rw [List.length_append]; omega, by rw [List.getElem_append_left ha₁]; exact ha1c, ?_, ?_⟩
+      refine ⟨a₁, s₁.length + b₂, by rw [List.length_append]; lia,
+        by rw [List.length_append]; lia, by rw [List.getElem_append_left ha₁]; exact ha1c, ?_, ?_⟩
       · simp only [List.getElem_append_right (Nat.le_add_right _ _),
           Nat.add_sub_cancel_left]; exact hb2c
       · exact hwCausalEq_trans' (hwCausalEq_append_left hab₁)
-          (hwCausalEq_trans' (hwCausalEq_prog' (by rw [List.length_append]; omega)
-            (by rw [List.length_append]; omega) (by omega)
+          (hwCausalEq_trans' (hwCausalEq_prog' (by rw [List.length_append]; lia)
+            (by rw [List.length_append]; lia) (by lia)
             (by simp only [List.getElem_append_left hb₁,
               List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
                 exact hb1c.trans ha2c.symm))
@@ -976,8 +976,8 @@ theorem SegBundle.append {s₁ s₂ : SPlan} {sum₁ sum₂ : SegSummary}
     exact tailOk_append hN1' hE1' hSer2.1 (hPuT1 fid) (hPuT2 fid) hM2
       (fun i j₂ hi hj₂ h1 h2 => by
         obtain ⟨r, hr, hrc, hir⟩ := hCrossPush fid i j₂ hi hj₂ h1 h2
-        exact hwCausalEq_trans' hir (hwCausalEq_prog' (by rw [List.length_append]; omega)
-          (by rw [List.length_append]; omega) (by omega)
+        exact hwCausalEq_trans' hir (hwCausalEq_prog' (by rw [List.length_append]; lia)
+          (by rw [List.length_append]; lia) (by lia)
           (by simp only [List.getElem_append_right (Nat.le_add_right _ _),
             Nat.add_sub_cancel_left]; exact hrc)))
   · have hget : (mergeSummary sum₁ sum₂).pushHead.get fid =
@@ -992,8 +992,8 @@ theorem SegBundle.append {s₁ s₂ : SPlan} {sum₁ sum₂ : SegSummary}
     exact tailOk_append hN1' hE1' hSer2.1 (hPoT1 fid) (hPoT2 fid) hM2
       (fun i j₂ hi hj₂ h1 h2 => by
         obtain ⟨r, hr, hrc, hir⟩ := hCrossPop fid i j₂ hi hj₂ h1 h2
-        exact hwCausalEq_trans' hir (hwCausalEq_prog' (by rw [List.length_append]; omega)
-          (by rw [List.length_append]; omega) (by omega)
+        exact hwCausalEq_trans' hir (hwCausalEq_prog' (by rw [List.length_append]; lia)
+          (by rw [List.length_append]; lia) (by lia)
           (by simp only [List.getElem_append_right (Nat.le_add_right _ _),
             Nat.add_sub_cancel_left]; exact hrc)))
   · have hget : (mergeSummary sum₁ sum₂).popHead.get fid =
@@ -1016,8 +1016,8 @@ theorem SegBundle.append {s₁ s₂ : SPlan} {sum₁ sum₂ : SegSummary}
         have hp2 : s₂[j₂]'hj₂ = ((s₂[j₂]'hj₂).1, .evClr b) := Prod.ext rfl hb2
         rw [hp1] at hw1; rw [hp2] at hw2
         simp only [sEntryWf, Bool.and_eq_true, beq_iff_eq] at hw1 hw2
-        exact hwCausalEq_prog' (by rw [List.length_append]; omega)
-          (by rw [List.length_append]; omega) (by omega)
+        exact hwCausalEq_prog' (by rw [List.length_append]; lia)
+          (by rw [List.length_append]; lia) (by lia)
           (by simp only [List.getElem_append_left hi,
             List.getElem_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
               exact hw1.2.symm.trans hw2.2))
@@ -1036,8 +1036,8 @@ theorem SegBundle.append {s₁ s₂ : SPlan} {sum₁ sum₂ : SegSummary}
         have hp2 : s₂[j₂]'hj₂ = ((s₂[j₂]'hj₂).1, .evSet b) := Prod.ext rfl hb2
         rw [hp1] at hw1; rw [hp2] at hw2
         simp only [sEntryWf, Bool.and_eq_true, beq_iff_eq] at hw1 hw2
-        exact ⟨i, by omega, by rw [List.getElem_append_left hi]; exact hw1.2.symm.trans hw2.2,
-          .refl i (by rw [List.length_append]; omega)⟩)
+        exact ⟨i, by lia, by rw [List.getElem_append_left hi]; exact hw1.2.symm.trans hw2.2,
+          .refl i (by rw [List.length_append]; lia)⟩)
   · exact headOk_append hN1' hE1' hSer2.1 hAnH1 hAnH2 hM1
       (fun i _ hi _ h1 => absurd (beq_iff_eq.mp h1) (hNA1 hNoAny1 i hi 3))
 

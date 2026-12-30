@@ -119,16 +119,16 @@ private theorem readWords_rodata {cid : CoreId} {im : Imem}
       rw [readWords_length] at hi
       exact hi
     rw [readWords_getElem im (w32 (4 * (megaRodataWord cid + off))) n i hlt
-      (by simp only [BitVec.toNat_ofNat]; omega)]
+      (by simp only [BitVec.toNat_ofNat]; lia)]
     simp only [rodataSlice, List.getElem_map, List.getElem_range]
     have hidx : (w32 (4 * (megaRodataWord cid + off)) + w32 (4 * i)).extractLsb' 2 10 =
         BitVec.ofNat 10 (megaRodataWord cid + (off + i)) := by
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.extractLsb', BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.shiftRight_eq_div_pow]
-      omega
+      lia
     rw [hidx]
-    exact hld.2 (off + i) (by omega)
+    exact hld.2 (off + i) (by lia)
 
 theorem c0_rodata_const_N {im : Imem} (hld : MegaImemLoaded 0 im) :
     readWords im 0x0dd8#32 8 = constNWords := by
@@ -144,8 +144,8 @@ theorem c1_rodata_p0_const {im : Imem} (hld : MegaImemLoaded 1 im) (k : Fin 5) :
   have h1 : w32 (0x0824 + 32 * k.val) = w32 (4 * (megaRodataWord 1 + (3 + 8 * k.val))) := by
     congr 1
     change 0x0824 + 32 * k.val = 4 * (518 + (3 + 8 * k.val))
-    omega
-  rw [h1, readWords_rodata hld (3 + 8 * k.val) 8 (by change 3 + 8 * k.val + 8 ≤ 171; omega)]
+    lia
+  rw [h1, readWords_rodata hld (3 + 8 * k.val) 8 (by change 3 + 8 * k.val + 8 ≤ 171; lia)]
   exact c1_p0_consts_cert k
 
 theorem c1_rodata_tbl_x_G {im : Imem} (hld : MegaImemLoaded 1 im) (i : Fin 16) :
@@ -153,8 +153,8 @@ theorem c1_rodata_tbl_x_G {im : Imem} (hld : MegaImemLoaded 1 im) (i : Fin 16) :
   have h1 : w32 (0x08c4 + 32 * i.val) = w32 (4 * (megaRodataWord 1 + (43 + 8 * i.val))) := by
     congr 1
     change 0x08c4 + 32 * i.val = 4 * (518 + (43 + 8 * i.val))
-    omega
-  rw [h1, readWords_rodata hld (43 + 8 * i.val) 8 (by change 43 + 8 * i.val + 8 ≤ 171; omega)]
+    lia
+  rw [h1, readWords_rodata hld (43 + 8 * i.val) 8 (by change 43 + 8 * i.val + 8 ≤ 171; lia)]
   rfl
 
 theorem c2_rodata_const_P {im : Imem} (hld : MegaImemLoaded 2 im) :
@@ -174,8 +174,8 @@ theorem c2_rodata_tbl_y_G {im : Imem} (hld : MegaImemLoaded 2 im) (i : Fin 16) :
   have h1 : w32 (0x0980 + 32 * i.val) = w32 (4 * (megaRodataWord 2 + (18 + 8 * i.val))) := by
     congr 1
     change 0x0980 + 32 * i.val = 4 * (590 + (18 + 8 * i.val))
-    omega
-  rw [h1, readWords_rodata hld (18 + 8 * i.val) 8 (by change 18 + 8 * i.val + 8 ≤ 146; omega)]
+    lia
+  rw [h1, readWords_rodata hld (18 + 8 * i.val) 8 (by change 18 + 8 * i.val + 8 ≤ 146; lia)]
   rfl
 
 theorem c3_rodata_const_P {im : Imem} (hld : MegaImemLoaded 3 im) :
@@ -225,13 +225,13 @@ theorem c0_rodata_half_read {im : Imem} (hld : MegaImemLoaded 0 im)
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
     change (addr % 2 ^ 32) / 4 % 1024 = (864 + (addr / 4 - 864)) % 1024
-    omega
+    lia
   have hb1 : (w32 addr).getLsbD 1 = decide ((addr / 2) % 2 = 1) := by
     simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.pow_one, Nat.one_and_eq_mod_two, Nat.mod_eq_of_lt (by omega : addr < 2 ^ 32)]
+      Nat.pow_one, Nat.one_and_eq_mod_two, Nat.mod_eq_of_lt (by lia : addr < 2 ^ 32)]
     by_cases hm : (addr / 2) % 2 = 1 <;> simp [hm]
   dsimp only [rodataHalfAt]
-  rw [hidx, hb1, hld.2 (addr / 4 - 864) (by change addr / 4 - 864 < 30; omega)]
+  rw [hidx, hb1, hld.2 (addr / 4 - 864) (by change addr / 4 - 864 < 30; lia)]
   by_cases hm : (addr / 2) % 2 = 1 <;> simp [hm, megaRodataWord]
 
 theorem c0_bc_oncurve_eq :
@@ -329,10 +329,10 @@ private def tblGSlope (i : Fin 15) : Nat :=
 
 private theorem tblGAff_step_conds :
     ∀ i : Fin 15,
-      let x1 := fromMont (words32Nat (tblXGWords ⟨i.val, by omega⟩))
-      let y1 := fromMont (words32Nat (tblYGWords ⟨i.val, by omega⟩))
-      let x3 := fromMont (words32Nat (tblXGWords ⟨i.val + 1, by omega⟩))
-      let y3 := fromMont (words32Nat (tblYGWords ⟨i.val + 1, by omega⟩))
+      let x1 := fromMont (words32Nat (tblXGWords ⟨i.val, by lia⟩))
+      let y1 := fromMont (words32Nat (tblYGWords ⟨i.val, by lia⟩))
+      let x3 := fromMont (words32Nat (tblXGWords ⟨i.val + 1, by lia⟩))
+      let y3 := fromMont (words32Nat (tblYGWords ⟨i.val + 1, by lia⟩))
       let lam := tblGSlope i
       x1 ≠ G2x ∧
       fpSub G2x x1 % p256 ≠ 0 ∧
@@ -342,7 +342,7 @@ private theorem tblGAff_step_conds :
       fpSub (fpMul lam (fpSub x1 x3)) y1 = y3 := by decide
 
 private theorem tblGAff_step (i : Fin 15) :
-    affAdd (tblGAff ⟨i.val, by omega⟩) (.pt G2x G2y) = tblGAff ⟨i.val + 1, by omega⟩ := by
+    affAdd (tblGAff ⟨i.val, by lia⟩) (.pt G2x G2y) = tblGAff ⟨i.val + 1, by lia⟩ := by
   unfold tblGAff
   have hc := tblGAff_step_conds i
   exact affAdd_pt_eq_of_slope hc.1 hc.2.1 hc.2.2.1 hc.2.2.2.1 hc.2.2.2.2.1 hc.2.2.2.2.2
@@ -358,8 +358,8 @@ theorem tblGAff_eq_affNMul (i : Fin 16) : tblGAff i = affNMul (2 * i.val + 1) G_
     unfold tblGAff G_aff
     congr 1 <;> decide
   | succ k ih =>
-    have hprev := ih (by omega)
-    have hstep := tblGAff_step ⟨k, by omega⟩
+    have hprev := ih (by lia)
+    have hstep := tblGAff_step ⟨k, by lia⟩
     rw [← hstep, hprev, ← affAdd_G_G]
     have hG : G_aff.onCurve := ⟨by decide, by decide, by decide⟩
     have hassoc := affAdd_assoc (affNMul_onCurve hG (2 * k + 1)) hG hG

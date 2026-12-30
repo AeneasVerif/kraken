@@ -350,11 +350,11 @@ theorem pc_next_even (cid : CoreId) {pc sz : Nat} (heven : pc % 2 = 0)
     ((w32 pc &&& ~~~1#32) + w32 sz) &&& ~~~1#32 = w32 pc + w32 sz ∧
     w32 pc + w32 sz = w32 (pc + sz) := by
   have htb := megaTextBytes_lt_0x1000 cid
-  have hm1 := bv32_even_and_not1 heven (by omega)
+  have hm1 := bv32_even_and_not1 heven (by lia)
   have hsum : w32 pc + w32 sz = w32 (pc + sz) := by
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_add]
-  have hm2 := bv32_even_and_not1 (pc := pc + sz) (by omega) (by omega)
+  have hm2 := bv32_even_and_not1 (pc := pc + sz) (by lia) (by lia)
   exact ⟨by rw [hm1, hsum, hm2], hsum⟩
 
 theorem int64_setWidth32_zeroExtend (a : W32) :
@@ -439,12 +439,12 @@ theorem archEvalRegs_get_sreg_2 (cid : CoreId) (c : CSt) (sh : SSt)
       rw [RegFile.get_set_same _ (hge_ne0 r2 h2ge)]
       exact hge_read r2 h2 h2ge
     · simp only [h2ge, ↓reduceIte]
-      have hr2 : r2.toNat < 16 := by omega
+      have hr2 : r2.toNat < 16 := by lia
       by_cases h1ge : r1.toNat ≥ 16
       · simp only [h1ge, ↓reduceIte]
         have hne : r1 ≠ r2 := fun h => by
           subst h
-          omega
+          lia
         rw [RegFile.get_set_of_ne _ hne, hlt16 r2 hr2]
       · simp only [h1ge, ↓reduceIte]
         exact hlt16 r2 hr2
@@ -702,7 +702,7 @@ theorem isAligned_W32_of_mod4 {a : W32} (hm : a.toNat % 4 = 0) :
   simp only [beq_iff_eq]
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_zero]
-  omega
+  lia
 
 theorem isAligned_W16_of_mod2 {a : W32} (hm : a.toNat % 2 = 0) :
     isAligned .W16 a = true := by

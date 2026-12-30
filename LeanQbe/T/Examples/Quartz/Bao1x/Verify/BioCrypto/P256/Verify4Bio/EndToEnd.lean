@@ -79,8 +79,8 @@ private theorem lookup_map_range_bv10 (f : Nat → W32) :
         · rfl
     rw [hlookupApp]
     by_cases hlt : i < m
-    · rw [ih i (by omega) hlt]
-    · have him : i = m := by omega
+    · rw [ih i (by lia) hlt]
+    · have him : i = m := by lia
       subst him
       have hnone : List.lookup (BitVec.ofNat 10 i)
           ((List.range i).map fun j => (BitVec.ofNat 10 j, f j)) = none := by
@@ -94,12 +94,12 @@ private theorem lookup_map_range_bv10 (f : Nat → W32) :
             rfl
           | succ k' ihk =>
             intro hk'
-            rw [List.range_succ, List.map_append, List.map_singleton, hlookupApp, ihk (by omega)]
+            rw [List.range_succ, List.map_append, List.map_singleton, hlookupApp, ihk (by lia)]
             have hne : BitVec.ofNat 10 i ≠ BitVec.ofNat 10 k' := by
               intro hEq
               have hnat := congrArg BitVec.toNat hEq
               simp only [BitVec.toNat_ofNat] at hnat
-              omega
+              lia
             simp only [List.lookup, beq_false_of_ne hne]
         exact hgo i (Nat.le_refl i)
       rw [hnone]
@@ -110,7 +110,7 @@ private theorem extractLsb'_append_hi16 (hi lo : BitVec 16) :
   apply BitVec.eq_of_getLsbD_eq
   intro i hi'
   simp only [BitVec.getLsbD_extractLsb', hi', decide_true, Bool.true_and, BitVec.getLsbD_append]
-  have hge : ¬ (16 + i < 16) := by omega
+  have hge : ¬ (16 + i < 16) := by lia
   simp [hge]
 
 private theorem extractLsb'_append_lo16 (hi lo : BitVec 16) :
@@ -165,11 +165,11 @@ theorem megaInitBioSystem_ready :
         decide
     have hstk : megaStackWord cid ≤ 1024 := megaStackWord_le_1024 cid
     refine ⟨fun k hk => ?_, fun i hi => ?_⟩
-    · have hwLt : k / 2 < megaRodataWord cid := by omega
+    · have hwLt : k / 2 < megaRodataWord cid := by lia
       have h1024 : k / 2 < 1024 := by
         have := hstk
         unfold megaStackWord at this
-        omega
+        lia
       have hrd : (megaInitImem cid).readWord (BitVec.ofNat 10 (k / 2)) =
           megaInitWord cid (k / 2) := by
         unfold WordMem.readWord megaInitImem
@@ -180,16 +180,16 @@ theorem megaInitBioSystem_ready :
       dsimp only
       by_cases hodd : k % 2 = 1
       · rw [ite_eq_left hodd, extractLsb'_append_hi16]
-        exact congrArg (megaHwAt cid) (by omega)
+        exact congrArg (megaHwAt cid) (by lia)
       · rw [ite_eq_right hodd, extractLsb'_append_lo16]
-        exact congrArg (megaHwAt cid) (by omega)
+        exact congrArg (megaHwAt cid) (by lia)
     · have hw : megaRodataWord cid + i < 1024 := by
         unfold megaStackWord at hstk
-        omega
-      have hnotLt : ¬ (megaRodataWord cid + i < megaRodataWord cid) := by omega
+        lia
+      have hnotLt : ¬ (megaRodataWord cid + i < megaRodataWord cid) := by lia
       have hltStk : megaRodataWord cid + i < megaStackWord cid := by
         unfold megaStackWord
-        omega
+        lia
       have hrd : (megaInitImem cid).readWord (BitVec.ofNat 10 (megaRodataWord cid + i)) =
           megaInitWord cid (megaRodataWord cid + i) := by
         unfold WordMem.readWord megaInitImem

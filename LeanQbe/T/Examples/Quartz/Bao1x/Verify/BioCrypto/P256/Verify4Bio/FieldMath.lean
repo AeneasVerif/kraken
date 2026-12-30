@@ -44,7 +44,7 @@ theorem words32Nat_append (a b : L32) :
   | nil => simp [words32Nat]
   | cons hd tl ih =>
     simp only [List.cons_append, words32Nat, List.length_cons, ih]
-    rw [show 32 * (tl.length + 1) = 32 + 32 * tl.length by omega, Nat.pow_add]
+    rw [show 32 * (tl.length + 1) = 32 + 32 * tl.length by lia, Nat.pow_add]
     grind
 
 theorem words32Nat_lt (ws : L32) : words32Nat ws < 2 ^ (32 * ws.length) := by
@@ -53,10 +53,10 @@ theorem words32Nat_lt (ws : L32) : words32Nat ws < 2 ^ (32 * ws.length) := by
   | cons hd tl ih =>
     simp only [words32Nat, List.length_cons]
     have hhd := hd.isLt
-    rw [show 32 * (tl.length + 1) = 32 + 32 * tl.length by omega, Nat.pow_add]
+    rw [show 32 * (tl.length + 1) = 32 + 32 * tl.length by lia, Nat.pow_add]
     have h1 : 2 ^ 32 * (words32Nat tl + 1) ≤ 2 ^ 32 * 2 ^ (32 * tl.length) :=
       Nat.mul_le_mul_left _ ih
-    omega
+    lia
 
 theorem words32Nat_lt_pow256 {ws : L32} (hl : ws.length = 8) : words32Nat ws < 2 ^ 256 := by
   simpa [hl] using words32Nat_lt ws
@@ -69,8 +69,8 @@ theorem words32Nat_eq_zero_iff (ws : L32) :
     simp only [words32Nat, List.mem_cons, forall_eq_or_imp]
     constructor
     · intro h
-      have h1 : hd.toNat = 0 := by omega
-      have h2 : words32Nat tl = 0 := by omega
+      have h1 : hd.toNat = 0 := by lia
+      have h2 : words32Nat tl = 0 := by lia
       exact ⟨BitVec.eq_of_toNat_eq h1, ih.mp h2⟩
     · rintro ⟨rfl, htl⟩
       simp [ih.mpr htl]
@@ -89,8 +89,8 @@ theorem words32Nat_inj {a b : L32} (hl : a.length = b.length)
       simp only [words32Nat] at heq
       have hha := ha.isLt
       have hhb := hb.isLt
-      have hhd : ha.toNat = hb.toNat := by omega
-      have htl : words32Nat ta = words32Nat tb := by omega
+      have hhd : ha.toNat = hb.toNat := by lia
+      have htl : words32Nat ta = words32Nat tb := by lia
       rw [BitVec.eq_of_toNat_eq hhd, ih (Nat.succ.inj hl) htl]
 
 def natToWords32 : Nat → Nat → L32
@@ -110,7 +110,7 @@ theorem words32Nat_natToWords32 (k n : Nat) :
     simp only [natToWords32, words32Nat, ih, BitVec.toNat_ofNat]
     have hmod : n % 2 ^ 32 % 2 ^ 32 = n % 2 ^ 32 := Nat.mod_mod _ _
     have hpow : 2 ^ (32 * (j + 1)) = 2 ^ 32 * 2 ^ (32 * j) := by
-      rw [show 32 * (j + 1) = 32 + 32 * j by omega, Nat.pow_add]
+      rw [show 32 * (j + 1) = 32 + 32 * j by lia, Nat.pow_add]
     rw [hmod, hpow, Nat.mod_mul]
 
 theorem natToWords32_words32Nat (ws : L32) : natToWords32 ws.length (words32Nat ws) = ws := by
@@ -124,11 +124,11 @@ theorem bv32_add_carry (a b : W32) :
   have hb := b.isLt
   by_cases h : a.toNat + b.toNat < 2 ^ 32
   · have hm : (a.toNat + b.toNat) % 2 ^ 32 = a.toNat + b.toNat := Nat.mod_eq_of_lt h
-    rw [hm, ite_eq_right (by omega)]
-    omega
-  · have hm : (a.toNat + b.toNat) % 2 ^ 32 = a.toNat + b.toNat - 2 ^ 32 := by omega
-    rw [hm, ite_eq_left (by omega)]
-    omega
+    rw [hm, ite_eq_right (by lia)]
+    lia
+  · have hm : (a.toNat + b.toNat) % 2 ^ 32 = a.toNat + b.toNat - 2 ^ 32 := by lia
+    rw [hm, ite_eq_left (by lia)]
+    lia
 
 theorem bv32_add_carry_left (a b : W32) :
     (a + b).toNat + (if (a + b).ult a then 1 else 0) * 2 ^ 32 = a.toNat + b.toNat := by
@@ -140,12 +140,12 @@ theorem bv32_sub_borrow (a b : W32) :
   simp only [BitVec.ult, BitVec.toNat_sub]
   have ha := a.isLt
   have hb := b.isLt
-  by_cases h : a.toNat < b.toNat <;> simp [h] <;> omega
+  by_cases h : a.toNat < b.toNat <;> simp [h] <;> lia
 
 theorem bv32_not_toNat (a : W32) : (~~~a).toNat + a.toNat = 2 ^ 32 - 1 := by
   have h : (~~~a).toNat = 2 ^ 32 - 1 - a.toNat := BitVec.toNat_not
   have ha := a.isLt
-  omega
+  lia
 
 /-- Pure 32×32 unsigned high-word product (matches `rvMulhu`). -/
 def mulhu32 (a b : W32) : W32 :=
@@ -161,11 +161,11 @@ theorem bv32_mul_mulhu32 (a b : W32) :
   have hprod : a.toNat * b.toNat < 2 ^ 64 := by
     have h1 : a.toNat * b.toNat < 2 ^ 32 * 2 ^ 32 := Nat.mul_lt_mul_of_lt_of_lt ha hb
     simpa only [show (2 ^ 32 : Nat) * 2 ^ 32 = 2 ^ 64 by decide] using h1
-  rw [Nat.mod_eq_of_lt (by omega : a.toNat < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64),
+  rw [Nat.mod_eq_of_lt (by lia : a.toNat < 2 ^ 64),
+    Nat.mod_eq_of_lt (by lia : b.toNat < 2 ^ 64),
     Nat.mod_eq_of_lt hprod,
-    Nat.mod_eq_of_lt (by omega : a.toNat * b.toNat / 2 ^ 32 < 2 ^ 32)]
-  omega
+    Nat.mod_eq_of_lt (by lia : a.toNat * b.toNat / 2 ^ 32 < 2 ^ 32)]
+  lia
 
 /-- Exact 64-bit fused multiply-accumulate (`DWMAC_A0`):
 `lo + hi * 2^32 = a * b + w + c` for any 32-bit `a, b, w, c`. -/
@@ -186,7 +186,7 @@ theorem dwmac_spec (a b w c : W32) :
   have hw := w.isLt
   have hc := c.isLt
   have hprod : a.toNat * b.toNat ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) :=
-    Nat.mul_le_mul (by omega) (by omega)
+    Nat.mul_le_mul (by lia) (by lia)
   have htot : (a * b + w + c).toNat +
       ((mulhu32 a b).toNat + (if (a * b + w).ult w then 1 else 0) +
         (if (a * b + w + c).ult c then 1 else 0)) * 2 ^ 32 =
@@ -209,7 +209,7 @@ theorem dwmac_spec (a b w c : W32) :
       (mulhu32 a b).toNat + (if (a * b + w).ult w then 1 else 0) +
         (if (a * b + w + c).ult c then 1 else 0) := by
     simp only [BitVec.toNat_add, hc1_eq, hc2_eq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [Nat.mod_eq_of_lt (by lia), Nat.mod_eq_of_lt (by lia)]
   dsimp only
   rw [hhiEq]
   exact htot
@@ -256,16 +256,16 @@ private theorem csubPFlag_hi (f : Bool) (u6 u7 : W32) :
     unfold BitVec.ult
     rw [h1n]
     by_cases h : x.toNat = 0
-    · rw [decide_eq_true (by omega), decide_eq_true h]
-    · rw [decide_eq_false (by omega), decide_eq_false h]
+    · rw [decide_eq_true (by lia), decide_eq_true h]
+    · rw [decide_eq_false (by lia), decide_eq_false h]
   have hltM2 : ∀ x : W32, (x + 0xfffffffe#32).ult 0xfffffffe#32 = decide (2 ≤ x.toNat) := fun x =>
     by
     have hx := x.isLt
     unfold BitVec.ult
     rw [BitVec.toNat_add, hfen]
     by_cases h : 2 ≤ x.toNat
-    · rw [decide_eq_true (by omega), decide_eq_true h]
-    · rw [decide_eq_false (by omega), decide_eq_false h]
+    · rw [decide_eq_true (by lia), decide_eq_true h]
+    · rw [decide_eq_false (by lia), decide_eq_false h]
   have ht0' : (let t0 : W32 := if f then 1#32 else 0#32
       let s6 := u6 + t0
       (if s6.ult t0 then (1#32 : W32) else 0#32) |||
@@ -284,22 +284,22 @@ private theorem csubPFlag_hi (f : Bool) (u6 u7 : W32) :
       by_cases h0 : u6.toNat = 0
       · have hs : (u6 + 1#32).toNat = 1 := by
           rw [BitVec.toNat_add, h0, h1n]
-        rw [hs, decide_eq_false (by omega), decide_eq_false (by omega),
-          ite_eq_right Bool.false_ne_true, ite_eq_right (by omega)]
+        rw [hs, decide_eq_false (by lia), decide_eq_false (by lia),
+          ite_eq_right Bool.false_ne_true, ite_eq_right (by lia)]
         rfl
       · by_cases hm : u6.toNat = 4294967295
         · have hs : (u6 + 1#32).toNat = 0 := by
             rw [BitVec.toNat_add, hm, h1n]
-          rw [hs, decide_eq_true rfl, decide_eq_false (by omega),
-            ite_eq_left rfl, ite_eq_right Bool.false_ne_true, ite_eq_left (by omega)]
+          rw [hs, decide_eq_true rfl, decide_eq_false (by lia),
+            ite_eq_left rfl, ite_eq_right Bool.false_ne_true, ite_eq_left (by lia)]
           rfl
         · have hs : (u6 + 1#32).toNat = u6.toNat + 1 := by
-            rw [BitVec.toNat_add, h1n, Nat.mod_eq_of_lt (by omega)]
+            rw [BitVec.toNat_add, h1n, Nat.mod_eq_of_lt (by lia)]
           have hge2 : 2 ≤ u6.toNat ∨ (u6.toNat = 1 ∧ true = true) := by
             by_cases h1 : u6.toNat = 1
             · exact Or.inr ⟨h1, rfl⟩
-            · exact Or.inl (by omega)
-          rw [hs, decide_eq_false (by omega), decide_eq_true (by omega),
+            · exact Or.inl (by lia)
+          rw [hs, decide_eq_false (by lia), decide_eq_true (by lia),
             ite_eq_right Bool.false_ne_true, ite_eq_left rfl, ite_eq_left hge2]
           rfl
   dsimp only
@@ -316,7 +316,7 @@ private theorem csubPFlag_hi (f : Bool) (u6 u7 : W32) :
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_add, h1n] at hz
         rw [hffn]
-        omega
+        lia
       rw [decide_eq_false hne, ite_eq_right Bool.false_ne_true, ite_eq_right (fun h => h7m h.1)]
   · rw [ite_eq_right h6c, BitVec.add_zero, hlt0, ite_eq_right Bool.false_ne_true,
       ite_eq_right (fun h => h6c h.2)]
@@ -373,7 +373,7 @@ theorem csubPFlag_spec (u0 u1 u2 u3 u4 u5 u6 u7 c : W32) (hc : c = 0#32 ∨ c = 
     have hlo6Lt : lo6 < 2 ^ 192 := by
       have h1 : 2 ^ 96 * (mid3 + 1) ≤ 2 ^ 96 * 2 ^ 96 := Nat.mul_le_mul_left _ hmid3Lt
       have h2 : (2 ^ 96 : Nat) * 2 ^ 96 = 2 ^ 192 := by decide
-      omega
+      lia
     have hUeq : words32Nat [u0, u1, u2, u3, u4, u5, u6, u7] =
         lo6 + 2 ^ 192 * (u6.toNat + 2 ^ 32 * u7.toNat) := by
       dsimp only [lo6, lo3, mid3, words32Nat]
@@ -388,7 +388,7 @@ theorem csubPFlag_spec (u0 u1 u2 u3 u4 u5 u6 u7 c : W32) (hc : c = 0#32 ∨ c = 
       dsimp only [lo3, words32Nat]
       constructor
       · intro h
-        have ha : u0.toNat = 2 ^ 32 - 1 ∧ u1.toNat = 2 ^ 32 - 1 ∧ u2.toNat = 2 ^ 32 - 1 := by omega
+        have ha : u0.toNat = 2 ^ 32 - 1 ∧ u1.toNat = 2 ^ 32 - 1 ∧ u2.toNat = 2 ^ 32 - 1 := by lia
         exact ⟨BitVec.eq_of_toNat_eq ha.1, BitVec.eq_of_toNat_eq ha.2.1,
           BitVec.eq_of_toNat_eq ha.2.2⟩
       · rintro ⟨rfl, rfl, rfl⟩
@@ -403,11 +403,11 @@ theorem csubPFlag_spec (u0 u1 u2 u3 u4 u5 u6 u7 c : W32) (hc : c = 0#32 ∨ c = 
       have hu7 : u7.toNat = 2 ^ 32 - 1 := by
         by_cases hne : u7.toNat = 2 ^ 32 - 1
         · exact hne
-        · have h1 : u6.toNat + 2 ^ 32 * u7.toNat + 1 ≤ 1 + 2 ^ 32 * (2 ^ 32 - 1) := by omega
+        · have h1 : u6.toNat + 2 ^ 32 * u7.toNat + 1 ≤ 1 + 2 ^ 32 * (2 ^ 32 - 1) := by lia
           have h2 : 2 ^ 192 * (u6.toNat + 2 ^ 32 * u7.toNat + 1) ≤
               2 ^ 192 * (1 + 2 ^ 32 * (2 ^ 32 - 1)) := Nat.mul_le_mul_left _ h1
           rw [Nat.mul_succ] at h2
-          omega
+          lia
       refine ⟨BitVec.eq_of_toNat_eq hu7, ?_⟩
       by_cases hu6 : 2 ≤ u6.toNat
       · exact Or.inl hu6
@@ -415,40 +415,40 @@ theorem csubPFlag_spec (u0 u1 u2 u3 u4 u5 u6 u7 c : W32) (hc : c = 0#32 ∨ c = 
         have hu6eq : u6.toNat = 1 := by
           by_cases h1 : u6.toNat = 1
           · exact h1
-          · have h0 : u6.toNat = 0 := by omega
+          · have h0 : u6.toNat = 0 := by lia
             rw [hu7, h0] at hge
             have hstep : 2 ^ 192 * (0 + 2 ^ 32 * (2 ^ 32 - 1)) + 2 ^ 192 =
                 2 ^ 192 * (1 + 2 ^ 32 * (2 ^ 32 - 1)) := by
               rw [← Nat.mul_succ]
-            omega
+            lia
         refine ⟨hu6eq, ?_⟩
         rw [hu7, hu6eq] at hge
-        have hlo6ge : 2 ^ 96 - 1 ≤ lo6 := by omega
+        have hlo6ge : 2 ^ 96 - 1 ≤ lo6 := by lia
         by_cases hm0 : mid3 = 0
         · right
           dsimp only [lo6] at hlo6ge
           rw [hm0] at hlo6ge
-          omega
+          lia
         · exact Or.inl hm0
     · rintro ⟨rfl, h6c⟩
       have hu7 : (0xffffffff#32 : W32).toNat = 2 ^ 32 - 1 := by decide
       rw [hu7]
       rcases h6c with h6ge | ⟨hu6eq, hrest⟩
-      · have h1 : 1 + 2 ^ 32 * (2 ^ 32 - 1) + 1 ≤ u6.toNat + 2 ^ 32 * (2 ^ 32 - 1) := by omega
+      · have h1 : 1 + 2 ^ 32 * (2 ^ 32 - 1) + 1 ≤ u6.toNat + 2 ^ 32 * (2 ^ 32 - 1) := by lia
         have h2 : 2 ^ 192 * (1 + 2 ^ 32 * (2 ^ 32 - 1) + 1) ≤
             2 ^ 192 * (u6.toNat + 2 ^ 32 * (2 ^ 32 - 1)) := Nat.mul_le_mul_left _ h1
         rw [Nat.mul_succ] at h2
         have h3 : (2 ^ 96 - 1 : Nat) ≤ 2 ^ 192 := by decide
-        omega
+        lia
       · rw [hu6eq]
         rcases hrest with hmne | hlo3m
-        · have hm1 : 1 ≤ mid3 := by omega
+        · have hm1 : 1 ≤ mid3 := by lia
           have h1 : 2 ^ 96 * 1 ≤ 2 ^ 96 * mid3 := Nat.mul_le_mul_left _ hm1
           dsimp only [lo6]
-          omega
+          lia
         · dsimp only [lo6]
           rw [hlo3m]
-          omega
+          lia
   unfold csubPFlag
   dsimp only
   rcases hc with rfl | rfl
@@ -469,7 +469,7 @@ theorem csubPFlag_spec (u0 u1 u2 u3 u4 u5 u6 u7 c : W32) (hc : c = 0#32 ∨ c = 
   · have hge : p256 ≤ words32Nat [u0, u1, u2, u3, u4, u5, u6, u7] + (1#32).toNat * 2 ^ 256 := by
       have hp : p256 < 2 ^ 256 := p256_lt_pow256
       simp only [show (1#32 : W32).toNat = 1 from rfl]
-      omega
+      lia
     rw [ite_eq_left hge]
     have hor1 : ∀ b : Bool, (if b then (1#32 : W32) else 0#32) ||| 1#32 = 1#32 := fun b => by
       cases b <;> rfl
@@ -482,13 +482,13 @@ private theorem add_carry_eq (x y : W32) :
     (x + y).toNat + (if (x + y).ult y then (1#32 : W32) else 0#32).toNat * 2 ^ 32 =
       x.toNat + y.toNat := by
   have h := bv32_add_carry x y
-  cases hb : (x + y).ult y <;> simp [hb] at h ⊢ <;> omega
+  cases hb : (x + y).ult y <;> simp [hb] at h ⊢ <;> lia
 
 private theorem sub_borrow_eq (x y : W32) :
     (x - y).toNat + y.toNat =
       x.toNat + (if x.ult y then (1#32 : W32) else 0#32).toNat * 2 ^ 32 := by
   have h := bv32_sub_borrow x y
-  cases hb : x.ult y <;> simp [hb] at h ⊢ <;> omega
+  cases hb : x.ult y <;> simp [hb] at h ⊢ <;> lia
 
 private theorem tele_csubP (B u0 u1 u2 u3 u4 u5 u6 u7 r0 r1 r2 r3 r4 r5 r6 r7
     k0 k1 k2 k3 k4 k5 k6 b3 b6 a7 w : Int)
@@ -501,37 +501,37 @@ private theorem tele_csubP (B u0 u1 u2 u3 u4 u5 u6 u7 r0 r1 r2 r3 r4 r5 r6 r7
       (B ^ 8 - B ^ 7 + B ^ 6 + B ^ 3 - 1) + w * B ^ 8 =
     (u0 + B * (u1 + B * (u2 + B * (u3 + B * (u4 + B * (u5 + B * (u6 + B * u7))))))) + B ^ 8 := by
   have t7 : r6 + B * r7 = u6 + B * u7 + B - (1 + k5) - w * B ^ 2 := by
-    have h6 : r6 = u6 + k6 * B - (1 + k5) := by omega
-    have h7 : r7 = u7 + (1 - k6) - w * B := by omega
+    have h6 : r6 = u6 + k6 * B - (1 + k5) := by lia
+    have h7 : r7 = u7 + (1 - k6) - w * B := by lia
     rw [h6, h7]
     grobner
   have t5 : r5 + B * (r6 + B * r7) = u5 + B * (u6 + B * u7) + B ^ 2 - B - k4 - w * B ^ 3 := by
-    have h5 : r5 = u5 + k5 * B - k4 := by omega
+    have h5 : r5 = u5 + k5 * B - k4 := by lia
     rw [t7, h5]
     grobner
   have t4 : r4 + B * (r5 + B * (r6 + B * r7)) =
       u4 + B * (u5 + B * (u6 + B * u7)) + B ^ 3 - B ^ 2 - k3 - w * B ^ 4 := by
-    have h4 : r4 = u4 + k4 * B - k3 := by omega
+    have h4 : r4 = u4 + k4 * B - k3 := by lia
     rw [t5, h4]
     grobner
   have t3 : r3 + B * (r4 + B * (r5 + B * (r6 + B * r7))) =
       u3 + B * (u4 + B * (u5 + B * (u6 + B * u7))) + B ^ 4 - B ^ 3 - 1 + k2 - w * B ^ 5 := by
-    have h3 : r3 = u3 + k3 * B - (1 - k2) := by omega
+    have h3 : r3 = u3 + k3 * B - (1 - k2) := by lia
     rw [t4, h3]
     grobner
   have t2 : r2 + B * (r3 + B * (r4 + B * (r5 + B * (r6 + B * r7)))) =
       u2 + B * (u3 + B * (u4 + B * (u5 + B * (u6 + B * u7)))) +
       B ^ 5 - B ^ 4 - B + k1 - w * B ^ 6 := by
-    have h2 : r2 = u2 + k1 - k2 * B := by omega
+    have h2 : r2 = u2 + k1 - k2 * B := by lia
     rw [t3, h2]
     grobner
   have t1 : r1 + B * (r2 + B * (r3 + B * (r4 + B * (r5 + B * (r6 + B * r7))))) =
       u1 + B * (u2 + B * (u3 + B * (u4 + B * (u5 + B * (u6 + B * u7))))) +
       B ^ 6 - B ^ 5 - B ^ 2 + k0 - w * B ^ 7 := by
-    have h1 : r1 = u1 + k0 - k1 * B := by omega
+    have h1 : r1 = u1 + k0 - k1 * B := by lia
     rw [t2, h1]
     grobner
-  have h0 : r0 = u0 + 1 - k0 * B := by omega
+  have h0 : r0 = u0 + 1 - k0 * B := by lia
   rw [t1, h0]
   grobner
 
@@ -549,36 +549,36 @@ private theorem tele_feSub (B u0 u1 u2 u3 u4 u5 u6 u7 r0 r1 r2 r3 r4 r5 s6a r6 r
       (B ^ 8 - B ^ 7 + B ^ 6 + B ^ 3 - 1) := by
   have t7 : r6 + B * r7 = u6 + B * u7 - B + (1 + k5) - w * B ^ 2 := by
     have h6 : r6 = u6 + k5 + 1 - k6 * B := by grobner
-    have h7 : r7 = u7 + k6 - 1 - w * B := by omega
+    have h7 : r7 = u7 + k6 - 1 - w * B := by lia
     rw [h6, h7]
     grobner
   have t5 : r5 + B * (r6 + B * r7) = u5 + B * (u6 + B * u7) - B ^ 2 + B + k4 - w * B ^ 3 := by
-    have h5 : r5 = u5 + k4 - k5 * B := by omega
+    have h5 : r5 = u5 + k4 - k5 * B := by lia
     rw [t7, h5]
     grobner
   have t4 : r4 + B * (r5 + B * (r6 + B * r7)) =
       u4 + B * (u5 + B * (u6 + B * u7)) - B ^ 3 + B ^ 2 + k3 - w * B ^ 4 := by
-    have h4 : r4 = u4 + k3 - k4 * B := by omega
+    have h4 : r4 = u4 + k3 - k4 * B := by lia
     rw [t5, h4]
     grobner
   have t3 : r3 + B * (r4 + B * (r5 + B * (r6 + B * r7))) =
       u3 + B * (u4 + B * (u5 + B * (u6 + B * u7))) - B ^ 4 + B ^ 3 + 1 - k2 - w * B ^ 5 := by
-    have h3 : r3 = u3 + (1 - k2) - k3 * B := by omega
+    have h3 : r3 = u3 + (1 - k2) - k3 * B := by lia
     rw [t4, h3]
     grobner
   have t2 : r2 + B * (r3 + B * (r4 + B * (r5 + B * (r6 + B * r7)))) =
       u2 + B * (u3 + B * (u4 + B * (u5 + B * (u6 + B * u7)))) -
       B ^ 5 + B ^ 4 + B - k1 - w * B ^ 6 := by
-    have h2 : r2 = u2 + k2 * B - k1 := by omega
+    have h2 : r2 = u2 + k2 * B - k1 := by lia
     rw [t3, h2]
     grobner
   have t1 : r1 + B * (r2 + B * (r3 + B * (r4 + B * (r5 + B * (r6 + B * r7))))) =
       u1 + B * (u2 + B * (u3 + B * (u4 + B * (u5 + B * (u6 + B * u7))))) -
       B ^ 6 + B ^ 5 + B ^ 2 - k0 - w * B ^ 7 := by
-    have h1 : r1 = u1 + k1 * B - k0 := by omega
+    have h1 : r1 = u1 + k1 * B - k0 := by lia
     rw [t2, h1]
     grobner
-  have h0 : r0 = u0 + k0 * B - 1 := by omega
+  have h0 : r0 = u0 + k0 * B - 1 := by lia
   rw [t1, h0]
   grobner
 
@@ -603,13 +603,13 @@ private theorem csubP_sub_one (u0 u1 u2 u3 u4 u5 u6 u7 k0 k1 k2 b3 k3 k4 k5 b6 k
   have hk6le : k6.toNat ≤ 1 := hk6 ▸ ite01_toNat_le _
   have hb3 : b3.toNat + k2.toNat = 1 := by
     rw [hb3e, BitVec.toNat_sub, show (1#32 : W32).toNat = 1 from rfl]
-    omega
+    lia
   have hb6 : b6.toNat = 1 + k5.toNat := by
     rw [hb6e, BitVec.toNat_add, show (1#32 : W32).toNat = 1 from rfl]
-    omega
+    lia
   have ha7 : a7.toNat + k6.toNat = 1 := by
     rw [ha7e, BitVec.toNat_sub, show (1#32 : W32).toNat = 1 from rfl]
-    omega
+    lia
   have e0 : (u0 + 1#32).toNat + k0.toNat * 2 ^ 32 = u0.toNat + 1 := by
     rw [hk0]; simpa only [show (1#32 : W32).toNat = 1 from rfl] using add_carry_eq u0 1#32
   have e1 : (u1 + k0).toNat + k1.toNat * 2 ^ 32 = u1.toNat + k0.toNat := by
@@ -633,7 +633,7 @@ private theorem csubP_sub_one (u0 u1 u2 u3 u4 u5 u6 u7 k0 k1 k2 b3 k3 k4 k5 b6 k
       (u7 + a7).toNat + 2 ^ 32 = u7.toNat + a7.toNat := by
     by_cases h : u7.toNat + a7.toNat < 2 ^ 32
     · left; rw [e7, Nat.mod_eq_of_lt h]
-    · right; rw [e7]; omega
+    · right; rw [e7]; lia
   have htele : ∀ (w : Nat), (u7 + a7).toNat + w * 2 ^ 32 = u7.toNat + a7.toNat →
       (words32Nat [u0 + 1#32, u1 + k0, u2 + k1, u3 - b3, u4 - k3, u5 - k4,
         u6 - b6, u7 + a7] : Int) + (p256 : Int) + (w : Int) * 2 ^ 256 =
@@ -658,17 +658,17 @@ private theorem csubP_sub_one (u0 u1 u2 u3 u4 u5 u6 u7 k0 k1 k2 b3 k3 k4 k5 b6 k
   · have h1 := htele 0 (by simpa using hw0)
     have hnat : words32Nat [u0 + 1#32, u1 + k0, u2 + k1, u3 - b3, u4 - k3, u5 - k4,
         u6 - b6, u7 + a7] + p256 = words32Nat [u0, u1, u2, u3, u4, u5, u6, u7] + 2 ^ 256 := by
-      omega
-    have hc1 : c = 1 := by omega
+      lia
+    have hc1 : c = 1 := by lia
     subst hc1
-    omega
+    lia
   · have h1 := htele 1 (by simpa using hw1)
     have hnat : words32Nat [u0 + 1#32, u1 + k0, u2 + k1, u3 - b3, u4 - k3, u5 - k4,
         u6 - b6, u7 + a7] + p256 = words32Nat [u0, u1, u2, u3, u4, u5, u6, u7] := by
-      omega
-    have hc0 : c = 0 := by omega
+      lia
+    have hc0 : c = 0 := by lia
     subst hc0
-    omega
+    lia
 
 /-- Exact arithmetic of `.Lcsub_p_sub_only`: subtracting `t0 * p256` from `U + c * 2^256`
 (when `t0 ∈ {0, 1}` and `t0 * p256 ≤ U + c * 2^256 < 2^256 + t0 * p256`). -/
@@ -705,9 +705,9 @@ theorem csubP_sub_spec (u0 u1 u2 u3 u4 u5 u6 u7 : W32) (c : Nat) (t0 : W32)
           0 from rfl]; exact decide_eq_false (Nat.not_lt_zero _),
       Bool.false_eq_true, ↓reduceIte] at hlo hhi ⊢
     have hlt := words32Nat_lt_pow256 (ws := [u0, u1, u2, u3, u4, u5, u6, u7]) rfl
-    have hc0 : c = 0 := by omega
+    have hc0 : c = 0 := by lia
     subst hc0
-    omega
+    lia
   · simp only [show (1#32 : W32).toNat = 1 from rfl, Nat.one_mul] at hlo hhi ⊢
     exact csubP_sub_one u0 u1 u2 u3 u4 u5 u6 u7 _ _ _ _ _ _ _ _ _ _ c hlo hhi
       rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -732,15 +732,16 @@ private theorem feSub_caddP_one (u0 u1 u2 u3 u4 u5 u6 u7 k0 k1 k2 a3 k3 k4 k5 s6
       a + p256 - b ∧
     words32Nat [u0 - 1#32, u1 - k0, u2 - k1, u3 + a3, u4 + k3, u5 + k4, r6, u7 + k6 - 1#32] <
       p256 := by
+  have _ := ha
   have hk2le : k2.toNat ≤ 1 := hk2 ▸ ite01_toNat_le _
   have hk6ale : k6a.toNat ≤ 1 := hk6a ▸ ite01_toNat_le _
   have hk6ble : k6b.toNat ≤ 1 := hk6b ▸ ite01_toNat_le _
   have ha3 : a3.toNat + k2.toNat = 1 := by
     rw [ha3e, BitVec.toNat_sub, show (1#32 : W32).toNat = 1 from rfl]
-    omega
+    lia
   have hk6 : k6.toNat = k6b.toNat + k6a.toNat := by
     rw [hk6e, BitVec.toNat_add]
-    omega
+    lia
   have e0 : (u0 - 1#32).toNat + 1 = u0.toNat + k0.toNat * 2 ^ 32 := by
     rw [hk0]; simpa only [show (1#32 : W32).toNat = 1 from rfl] using sub_borrow_eq u0 1#32
   have e1 : (u1 - k0).toNat + k0.toNat = u1.toNat + k1.toNat * 2 ^ 32 := by
@@ -760,15 +761,15 @@ private theorem feSub_caddP_one (u0 u1 u2 u3 u4 u5 u6 u7 k0 k1 k2 a3 k3 k4 k5 s6
   have hu7 := u7.isLt
   have hr7 : (u7 + k6 - 1#32).toNat = (u7.toNat + k6.toNat + (2 ^ 32 - 1)) % 2 ^ 32 := by
     simp only [BitVec.toNat_sub, BitVec.toNat_add, show (1#32 : W32).toNat = 1 from rfl]
-    omega
+    lia
   have hwrap : (u7 + k6 - 1#32).toNat + 1 = u7.toNat + k6.toNat ∨
       (u7 + k6 - 1#32).toNat + 1 = u7.toNat + k6.toNat + 2 ^ 32 ∨
       (u7 + k6 - 1#32).toNat + 1 + 2 ^ 32 = u7.toNat + k6.toNat := by
     by_cases h0 : u7.toNat + k6.toNat = 0
     · right; left; rw [hr7, h0]
     · by_cases hlt : u7.toNat + k6.toNat ≤ 2 ^ 32
-      · left; rw [hr7]; omega
-      · right; right; rw [hr7]; omega
+      · left; rw [hr7]; lia
+      · right; right; rw [hr7]; lia
   have htele : ∀ (w : Int), ((u7 + k6 - 1#32).toNat : Int) + 1 + w * 2 ^ 32 =
       (u7.toNat : Int) + (k6.toNat : Int) →
       (words32Nat [u0 - 1#32, u1 - k0, u2 - k1, u3 + a3, u4 + k3, u5 + k4, r6,
@@ -796,18 +797,18 @@ private theorem feSub_caddP_one (u0 u1 u2 u3 u4 u5 u6 u7 k0 k1 k2 a3 k3 k4 k5 s6
   · have h1 := htele 0 (by exact_mod_cast hw0)
     have hnat : words32Nat [u0 - 1#32, u1 - k0, u2 - k1, u3 + a3, u4 + k3, u5 + k4, r6,
         u7 + k6 - 1#32] + 2 ^ 256 = words32Nat [u0, u1, u2, u3, u4, u5, u6, u7] + p256 := by
-      omega
-    omega
+      lia
+    lia
   · have h1 := htele (-1) (by
       have : ((u7 + k6 - 1#32).toNat : Int) + 1 = (u7.toNat : Int) + (k6.toNat : Int) + 2 ^ 32 := by
         exact_mod_cast hwM
-      omega)
-    omega
+      lia)
+    lia
   · have h1 := htele 1 (by
       have : ((u7 + k6 - 1#32).toNat : Int) + 1 + 2 ^ 32 = (u7.toNat : Int) + (k6.toNat : Int) := by
         exact_mod_cast hwP
-      omega)
-    omega
+      lia)
+    lia
 
 /-- Exact arithmetic of `.Lfe_sub_cadd_p`: given `a, b < p256` with `a - b = U - borrow * 2^256`,
 conditionally adding `borrow * p256` yields exact `fpSub a b < p256`. -/
@@ -841,23 +842,23 @@ theorem feSub_caddP_spec (u0 u1 u2 u3 u4 u5 u6 u7 t0 : W32) (a b : Nat)
     rw [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
     by_cases hba : b ≤ a
     · rw [ite_eq_left hba]
-      have h1 : a + (p256 - b) = (a - b) + p256 := by omega
-      rw [h1, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-    · rw [ite_eq_right hba, show a + (p256 - b) = a + p256 - b by omega,
-        Nat.mod_eq_of_lt (by omega)]
+      have h1 : a + (p256 - b) = (a - b) + p256 := by lia
+      rw [h1, Nat.add_mod_right, Nat.mod_eq_of_lt (by lia)]
+    · rw [ite_eq_right hba, show a + (p256 - b) = a + p256 - b by lia,
+        Nat.mod_eq_of_lt (by lia)]
   rcases ht0 with rfl | rfl
   · simp only [show (0#32 : W32).toNat = 0 from rfl, Nat.zero_mul, Nat.add_zero] at heq
-    have hba : b ≤ a := by omega
+    have hba : b ≤ a := by lia
     simp only [BitVec.sub_zero, BitVec.add_zero, BitVec.sub_self,
       show ∀ x : W32, x.ult 0#32 = false from fun x => by
         unfold BitVec.ult; rw [show (0#32 : W32).toNat =
           0 from rfl]; exact decide_eq_false (Nat.not_lt_zero _),
       Bool.false_eq_true, ↓reduceIte]
     rw [hfp, ite_eq_left hba]
-    omega
+    lia
   · simp only [show (1#32 : W32).toNat = 1 from rfl, Nat.one_mul] at heq
     have hult := words32Nat_lt_pow256 (ws := [u0, u1, u2, u3, u4, u5, u6, u7]) rfl
-    have hnba : ¬(b ≤ a) := by omega
+    have hnba : ¬(b ≤ a) := by lia
     rw [hfp, ite_eq_right hnba]
     exact feSub_caddP_one u0 u1 u2 u3 u4 u5 u6 u7 _ _ _ _ _ _ _ _ _ _ _ _ a b ha hb heq
       rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -869,9 +870,9 @@ theorem feHalve_spec {x : Nat} (hx : x < p256) :
     out < p256 ∧ (2 * out) % p256 = x ∧ toFp out * 2 = toFp x := by
   have hpOdd : p256 % 2 = 1 := p256_odd
   have hmul : 2 * ((x + (x % 2) * p256) / 2) = x + (x % 2) * p256 := by
-    rcases (by omega : x % 2 = 0 ∨ x % 2 = 1) with h2 | h2 <;> rw [h2] <;> omega
+    rcases (by lia : x % 2 = 0 ∨ x % 2 = 1) with h2 | h2 <;> rw [h2] <;> lia
   have hlt : (x + (x % 2) * p256) / 2 < p256 := by
-    rcases (by omega : x % 2 = 0 ∨ x % 2 = 1) with h2 | h2 <;> rw [h2] <;> omega
+    rcases (by lia : x % 2 = 0 ∨ x % 2 = 1) with h2 | h2 <;> rw [h2] <;> lia
   have hmod : (2 * ((x + (x % 2) * p256) / 2)) % p256 = x := by
     rw [hmul, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hx]
   refine ⟨hlt, hmod, ?_⟩
@@ -889,16 +890,17 @@ theorem montRed8_strict_spec {A B Q U c : Nat}
     (hA : A < p256) (hB : B < p256) (hQ : Q < 2 ^ 256) (hU : U < 2 ^ 256)
     (heq : A * B + Q * p256 = (U + c * 2 ^ 256) * 2 ^ 256) :
     c ≤ 1 ∧ U + c * 2 ^ 256 < 2 * p256 ∧ (U + c * 2 ^ 256) % p256 = montMul A B := by
+  have _ := hU
   have hp : p256 < 2 ^ 256 := p256_lt_pow256
-  have hAB : A * B < p256 * 2 ^ 256 := Nat.mul_lt_mul_of_lt_of_lt hA (by omega)
+  have hAB : A * B < p256 * 2 ^ 256 := Nat.mul_lt_mul_of_lt_of_lt hA (by lia)
   have hQp : Q * p256 < 2 ^ 256 * p256 := Nat.mul_lt_mul_of_pos_right hQ (by decide)
   have hlt2p : U + c * 2 ^ 256 < 2 * p256 := by
     have h1 : (U + c * 2 ^ 256) * 2 ^ 256 < (2 * p256) * 2 ^ 256 := by
       rw [← heq]
       have hcomm : 2 ^ 256 * p256 = p256 * 2 ^ 256 := Nat.mul_comm _ _
-      omega
+      lia
     exact Nat.lt_of_mul_lt_mul_right h1
-  have hc1 : c ≤ 1 := by omega
+  have hc1 : c ≤ 1 := by lia
   have hcong : (2 ^ 256 * ((U + c * 2 ^ 256) % p256)) % p256 = (A * B) % p256 := by
     rw [Nat.mul_mod_mod, Nat.mul_comm (2 ^ 256), ← heq, Nat.add_mul_mod_self_right]
   refine ⟨hc1, hlt2p, ?_⟩
@@ -918,11 +920,11 @@ theorem fusedMul3_fold_spec {U c V t0 m : Nat}
   have hp : p256 < 2 ^ 256 := p256_lt_pow256
   have hd : p256 + p256Delta = 2 ^ 256 := p256_add_delta
   have hdlt : p256Delta < 2 ^ 224 := p256Delta_lt_pow224
-  have ht0 : t0 ≤ 5 := by omega
+  have ht0 : t0 ≤ 5 := by lia
   have hWlt : V + t0 * p256Delta < 2 * p256 := by
     have hp2 : 2 ^ 256 + 5 * 2 ^ 224 < 2 * p256 := by decide
-    have hmul : t0 * p256Delta ≤ 5 * 2 ^ 224 := Nat.mul_le_mul ht0 (by omega)
-    omega
+    have hmul : t0 * p256Delta ≤ 5 * 2 ^ 224 := Nat.mul_le_mul ht0 (by lia)
+    lia
   have hWeq : V + t0 * p256Delta + t0 * p256 = 3 * (U + c * 2 ^ 256) := by
     rw [← h3]
     grind
@@ -942,13 +944,13 @@ theorem ciosModN_spec {A B Q T : Nat}
     (if T < n256 then T else T - n256) = ordMontMul A B ∧
     ordMontMul A B < n256 := by
   have hn : n256 < 2 ^ 256 := n256_lt_pow256
-  have hAB : A * B < n256 * 2 ^ 256 := Nat.mul_lt_mul_of_lt_of_lt hA (by omega)
+  have hAB : A * B < n256 * 2 ^ 256 := Nat.mul_lt_mul_of_lt_of_lt hA (by lia)
   have hQn : Q * n256 < 2 ^ 256 * n256 := Nat.mul_lt_mul_of_pos_right hQ n256_pos
   have hTlt : T < 2 * n256 := by
     have h1 : T * 2 ^ 256 < (2 * n256) * 2 ^ 256 := by
       rw [← heq]
       have hcomm : 2 ^ 256 * n256 = n256 * 2 ^ 256 := Nat.mul_comm _ _
-      omega
+      lia
     exact Nat.lt_of_mul_lt_mul_right h1
   have hcong : (2 ^ 256 * (T % n256)) % n256 = (A * B) % n256 := by
     rw [Nat.mul_mod_mod, Nat.mul_comm (2 ^ 256), ← heq, Nat.add_mul_mod_self_right]
@@ -959,10 +961,10 @@ theorem ciosModN_spec {A B Q T : Nat}
   by_cases hlt : T < n256
   · rw [ite_eq_left hlt, ← hmod, Nat.mod_eq_of_lt hlt]
   · rw [ite_eq_right hlt, ← hmod]
-    have hT : T = (T - n256) + n256 := by omega
+    have hT : T = (T - n256) + n256 := by lia
     have hsub : T % n256 = T - n256 := by
       have h1 : ((T - n256) + n256) % n256 = T - n256 := by
-        rw [Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+        rw [Nat.add_mod_right, Nat.mod_eq_of_lt (by lia)]
       rw [← hT] at h1
       exact h1
     exact hsub.symm

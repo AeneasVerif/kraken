@@ -101,7 +101,7 @@ theorem wnafEnc_eval_and_bounds {w u : Nat} (hw : 2 ≤ w) (hu : u < 2 ^ 256) :
     | ind n ih =>
       intro fuel u bitPos hnf hu
       cases fuel with
-      | zero => omega
+      | zero => lia
       | succ m =>
         unfold wnafEncAux
         by_cases hu0 : u = 0
@@ -112,16 +112,16 @@ theorem wnafEnc_eval_and_bounds {w u : Nat} (hw : 2 ≤ w) (hu : u < 2 ^ 256) :
           · rw [ite_eq_left heven]
             have hnPos : 1 ≤ n := by
               by_cases h0 : n = 0
-              · subst h0; omega
-              · omega
+              · subst h0; lia
+              · lia
             have hpow : 2 ^ n = 2 * 2 ^ (n - 1) := by
-              calc 2 ^ n = 2 ^ ((n - 1) + 1) := congrArg (2 ^ ·) (by omega)
+              calc 2 ^ n = 2 ^ ((n - 1) + 1) := congrArg (2 ^ ·) (by lia)
                 _ = 2 * 2 ^ (n - 1) := by rw [Nat.pow_succ, Nat.mul_comm]
-            have hlt : u / 2 ≤ 2 ^ (n - 1) := by omega
-            obtain ⟨hev, hord, hmax⟩ := ih (n - 1) (by omega) m (u / 2) (bitPos + 1) (by omega) hlt
+            have hlt : u / 2 ≤ 2 ^ (n - 1) := by lia
+            obtain ⟨hev, hord, hmax⟩ := ih (n - 1) (by lia) m (u / 2) (bitPos + 1) (by lia) hlt
             refine ⟨?_, ?_, ?_⟩
             · rw [hev]
-              have hu2 : u = 2 * (u / 2) := by omega
+              have hu2 : u = 2 * (u / 2) := by lia
               have hpowI : (2 : Int) ^ (bitPos + 1) = 2 * (2 : Int) ^ bitPos := by
                 rw [Int.pow_succ, Int.mul_comm]
               rw [hpowI, show (u : Int) = 2 * ((u / 2 : Nat) : Int) by exact_mod_cast hu2]
@@ -131,36 +131,36 @@ theorem wnafEnc_eval_and_bounds {w u : Nat} (hw : 2 ≤ w) (hu : u < 2 ^ 256) :
               | cons r tl =>
                 rw [hrecs] at hord
                 have hbp : bitPos + 1 ≤ r.bitPos := hord.1
-                exact ⟨by omega, hord.2.1, hord.2.2.1, hord.2.2.2⟩
+                exact ⟨by lia, hord.2.1, hord.2.2.1, hord.2.2.2⟩
             · intro r hr
               have := hmax r hr
-              omega
+              lia
           · rw [ite_eq_right heven]
             have hmodW : 2 ^ w = 2 * 2 ^ (w - 1) := by
-              calc 2 ^ w = 2 ^ ((w - 1) + 1) := congrArg (2 ^ ·) (by omega)
+              calc 2 ^ w = 2 ^ ((w - 1) + 1) := congrArg (2 ^ ·) (by lia)
                 _ = 2 * 2 ^ (w - 1) := by rw [Nat.pow_succ, Nat.mul_comm]
             have hmodPos : 0 < 2 ^ w := Nat.pow_pos (by decide)
             have hrawLt : u % 2 ^ w < 2 ^ w := Nat.mod_lt u hmodPos
             have hrawOdd : (u % 2 ^ w) % 2 = 1 := by
               have h2dvd : 2 ∣ 2 ^ w := by rw [hmodW]; exact Nat.dvd_mul_right 2 _
               have hm : (u % 2 ^ w) % 2 = u % 2 := Nat.mod_mod_of_dvd u h2dvd
-              omega
+              lia
             by_cases hpos : u % 2 ^ w < 2 ^ (w - 1)
             · rw [ite_eq_left hpos]
               have hdivEq : u = (u - u % 2 ^ w) / 2 ^ w * 2 ^ w + u % 2 ^ w := by
                 have h1 := Nat.div_add_mod u (2 ^ w)
                 have hcomm := Nat.mul_comm (2 ^ w) (u / 2 ^ w)
-                have h2 : u - u % 2 ^ w = u / 2 ^ w * 2 ^ w := by omega
+                have h2 : u - u % 2 ^ w = u / 2 ^ w * 2 ^ w := by lia
                 rw [h2, Nat.mul_div_cancel _ hmodPos]
-                omega
+                lia
               by_cases hnw : w ≤ n
               · have hqLe : (u - u % 2 ^ w) / 2 ^ w ≤ 2 ^ (n - w) := by
                   have hpow : 2 ^ n = 2 ^ (n - w) * 2 ^ w := by
-                    rw [← Nat.pow_add, show n - w + w = n by omega]
-                  have hle : (u - u % 2 ^ w) / 2 ^ w * 2 ^ w ≤ 2 ^ (n - w) * 2 ^ w := by omega
+                    rw [← Nat.pow_add, show n - w + w = n by lia]
+                  have hle : (u - u % 2 ^ w) / 2 ^ w * 2 ^ w ≤ 2 ^ (n - w) * 2 ^ w := by lia
                   exact Nat.le_of_mul_le_mul_right hle hmodPos
                 obtain ⟨hev, hord, hmax⟩ :=
-                  ih (n - w) (by omega) m ((u - u % 2 ^ w) / 2 ^ w) (bitPos + w) (by omega) hqLe
+                  ih (n - w) (by lia) m ((u - u % 2 ^ w) / 2 ^ w) (bitPos + w) (by lia) hqLe
                 refine ⟨?_, ⟨Nat.le_refl _, hrawOdd, hpos, hord⟩, ?_⟩
                 · dsimp only [wnafEval, WnafRec.signedVal]
                   rw [hev, Int.pow_add]
@@ -173,86 +173,86 @@ theorem wnafEnc_eval_and_bounds {w u : Nat} (hw : 2 ≤ w) (hu : u < 2 ^ 256) :
                   simp only [List.mem_cons] at hr
                   rcases hr with rfl | hr'
                   · dsimp only
-                    omega
+                    lia
                   · have := hmax r hr'
-                    omega
+                    lia
               · have hq0 : (u - u % 2 ^ w) / 2 ^ w = 0 := by
-                  have hpow : 2 ^ n < 2 ^ w := Nat.pow_lt_pow_right (by decide) (by omega)
-                  have hmod : u % 2 ^ w = u := Nat.mod_eq_of_lt (by omega)
+                  have hpow : 2 ^ n < 2 ^ w := Nat.pow_lt_pow_right (by decide) (by lia)
+                  have hmod : u % 2 ^ w = u := Nat.mod_eq_of_lt (by lia)
                   simp [hmod]
                 rw [hq0]
                 have hnil : wnafEncAux w m 0 (bitPos + w) = [] := by cases m <;> rfl
                 rw [hnil]
                 refine ⟨?_, ⟨Nat.le_refl _, hrawOdd, hpos, trivial⟩, ?_⟩
                 · dsimp only [wnafEval, WnafRec.signedVal]
-                  have hpow : 2 ^ n < 2 ^ w := Nat.pow_lt_pow_right (by decide) (by omega)
-                  rw [Nat.mod_eq_of_lt (by omega)]
+                  have hpow : 2 ^ n < 2 ^ w := Nat.pow_lt_pow_right (by decide) (by lia)
+                  rw [Nat.mod_eq_of_lt (by lia)]
                   grobner
                 · intro r hr
                   simp only [List.mem_singleton] at hr
                   subst hr
                   dsimp only
-                  omega
+                  lia
             · rw [ite_eq_right hpos]
               have hhalfEven : 2 ^ (w - 1) % 2 = 0 := by
                 have h2 : 2 ^ (w - 1) = 2 * 2 ^ (w - 2) := by
-                  calc 2 ^ (w - 1) = 2 ^ ((w - 2) + 1) := congrArg (2 ^ ·) (by omega)
+                  calc 2 ^ (w - 1) = 2 ^ ((w - 2) + 1) := congrArg (2 ^ ·) (by lia)
                     _ = 2 * 2 ^ (w - 2) := by rw [Nat.pow_succ, Nat.mul_comm]
-                omega
+                lia
               let d := 2 ^ w - u % 2 ^ w
               have hdOdd : d % 2 = 1 := by
                 dsimp only [d]
-                omega
+                lia
               have hdLt : d < 2 ^ (w - 1) := by
                 dsimp only [d]
-                omega
+                lia
               have hdivEq : u + d = (u + d) / 2 ^ w * 2 ^ w := by
                 have h1 := Nat.div_add_mod u (2 ^ w)
                 have hcomm := Nat.mul_comm (2 ^ w) (u / 2 ^ w)
                 have h2 : u + d = (u / 2 ^ w + 1) * 2 ^ w := by
                   rw [Nat.add_mul, Nat.one_mul]
                   dsimp only [d]
-                  omega
+                  lia
                 rw [h2, Nat.mul_div_cancel _ hmodPos]
               by_cases hnw : w ≤ n
               · have huLt : u < 2 ^ n := by
                   have h2nEven : 2 ^ n % 2 = 0 := by
                     have h2 : 2 ^ n = 2 * 2 ^ (n - 1) := by
-                      calc 2 ^ n = 2 ^ ((n - 1) + 1) := congrArg (2 ^ ·) (by omega)
+                      calc 2 ^ n = 2 ^ ((n - 1) + 1) := congrArg (2 ^ ·) (by lia)
                         _ = 2 * 2 ^ (n - 1) := by rw [Nat.pow_succ, Nat.mul_comm]
-                    omega
-                  omega
+                    lia
+                  lia
                 have hqLe : (u + d) / 2 ^ w ≤ 2 ^ (n - w) := by
                   have hpow : 2 ^ n = 2 ^ (n - w) * 2 ^ w := by
-                    rw [← Nat.pow_add, show n - w + w = n by omega]
+                    rw [← Nat.pow_add, show n - w + w = n by lia]
                   have hlt : (u + d) / 2 ^ w * 2 ^ w < (2 ^ (n - w) + 1) * 2 ^ w := by
                     rw [Nat.add_mul, Nat.one_mul]
-                    omega
+                    lia
                   have hlt2 := Nat.lt_of_mul_lt_mul_right hlt
-                  omega
+                  lia
                 obtain ⟨hev, hord, hmax⟩ :=
-                  ih (n - w) (by omega) m ((u + d) / 2 ^ w) (bitPos + w) (by omega) hqLe
+                  ih (n - w) (by lia) m ((u + d) / 2 ^ w) (bitPos + w) (by lia) hqLe
                 refine ⟨?_, ⟨Nat.le_refl _, hdOdd, hdLt, hord⟩, ?_⟩
                 · dsimp only [wnafEval, WnafRec.signedVal]
                   rw [hev, Int.pow_add]
                   have huI : (u : Int) + (d : Int) =
                       (((u + d) / 2 ^ w : Nat) : Int) * (2 : Int) ^ w := by exact_mod_cast hdivEq
                   have huI' : (u : Int) =
-                      (((u + d) / 2 ^ w : Nat) : Int) * (2 : Int) ^ w - (d : Int) := by omega
+                      (((u + d) / 2 ^ w : Nat) : Int) * (2 : Int) ^ w - (d : Int) := by lia
                   rw [huI']
                   grobner
                 · intro r hr
                   simp only [List.mem_cons] at hr
                   rcases hr with rfl | hr'
                   · dsimp only
-                    omega
+                    lia
                   · have hrm := hmax r hr'
-                    omega
-              · have hpow : 2 ^ n ≤ 2 ^ (w - 1) := Nat.pow_le_pow_right (by decide) (by omega)
-                have hmod : u % 2 ^ w = u := Nat.mod_eq_of_lt (by omega)
-                have hne : u ≠ 2 ^ (w - 1) := by omega
-                omega
-  obtain ⟨hev, hord, hmax⟩ := haux 256 260 u 0 (by decide) (by omega)
+                    lia
+              · have hpow : 2 ^ n ≤ 2 ^ (w - 1) := Nat.pow_le_pow_right (by decide) (by lia)
+                have hmod : u % 2 ^ w = u := Nat.mod_eq_of_lt (by lia)
+                have hne : u ≠ 2 ^ (w - 1) := by lia
+                lia
+  obtain ⟨hev, hord, hmax⟩ := haux 256 260 u 0 (by decide) (by lia)
   have hlen : ∀ (minB : Nat) (rs : List WnafRec),
       WnafOrdered w minB rs → (∀ r ∈ rs, r.bitPos ≤ 256) →
       rs.length ≤ if minB ≤ 256 then (256 - minB) / w + 1 else 0 := by
@@ -265,20 +265,20 @@ theorem wnafEnc_eval_and_bounds {w u : Nat} (hw : 2 ≤ w) (hu : u < 2 ^ 256) :
       intro ho hm
       have hr256 : r.bitPos ≤ 256 := hm r (List.mem_cons_self ..)
       have hrMin : minB ≤ r.bitPos := ho.1
-      have hmin : minB ≤ 256 := by omega
+      have hmin : minB ≤ 256 := by lia
       rw [ite_eq_left hmin]
       have htl := ih (r.bitPos + w) ho.2.2.2 (fun x hx => hm x (List.mem_cons_of_mem _ hx))
       simp only [List.length_cons]
       by_cases hnext : r.bitPos + w ≤ 256
       · rw [ite_eq_left hnext] at htl
         have hdiv : (256 - (r.bitPos + w)) / w + 1 ≤ (256 - minB) / w := by
-          have h1 : 256 - (r.bitPos + w) + w ≤ 256 - minB := by omega
+          have h1 : 256 - (r.bitPos + w) + w ≤ 256 - minB := by lia
           have h2 := Nat.div_le_div_right (c := w) h1
-          rw [Nat.add_div_right _ (by omega)] at h2
+          rw [Nat.add_div_right _ (by lia)] at h2
           exact h2
-        omega
+        lia
       · rw [ite_eq_right hnext] at htl
-        have hnil : tl = [] := List.eq_nil_of_length_eq_zero (by omega)
+        have hnil : tl = [] := List.eq_nil_of_length_eq_zero (by lia)
         subst hnil
         simp
   refine ⟨by simpa [wnafEnc] using hev, hord, hmax, ?_⟩
@@ -317,7 +317,7 @@ noncomputable def shamirMergeAux (G Q : AffPt) :
         shamirMergeAux G Q (r1 :: t1) t2 (min curBit r2.bitPos)
           (affAdd acc (affZMul r2.signedVal Q))
 termination_by l1 l2 k _ => l1.length + l2.length + k
-decreasing_by all_goals (simp_wf; try omega)
+decreasing_by all_goals (simp_wf; try lia)
 
 noncomputable def shamirMergeAff (G Q : AffPt) (recs1 recs2 : List WnafRec) : AffPt :=
   shamirMergeAux G Q recs1.reverse recs2.reverse 256 .inf
@@ -328,14 +328,14 @@ private theorem wnafEval_append (a b : List WnafRec) :
   | nil => simp [wnafEval]
   | cons r tl ih =>
     simp only [List.cons_append, wnafEval, ih]
-    omega
+    lia
 
 private theorem wnafEval_reverse (l : List WnafRec) : wnafEval l.reverse = wnafEval l := by
   induction l with
   | nil => rfl
   | cons r tl ih =>
     simp only [List.reverse_cons, wnafEval_append, wnafEval, ih]
-    omega
+    lia
 
 private def WnafDesc : List WnafRec → Prop
   | [] => True
@@ -351,7 +351,7 @@ private theorem wnafOrdered_min {w minB : Nat} {l : List WnafRec}
     · exact ho.1
     · have h1 := ho.1
       have := ih ho.2.2.2 x htl
-      omega
+      lia
 
 private theorem wnafDesc_append_singleton {l : List WnafRec} {r : WnafRec}
     (hd : WnafDesc l) (hle : ∀ x ∈ l, r.bitPos ≤ x.bitPos) : WnafDesc (l ++ [r]) := by
@@ -373,7 +373,7 @@ private theorem wnafOrdered_reverse_desc {w minB : Nat} {l : List WnafRec}
     rw [List.reverse_cons]
     refine wnafDesc_append_singleton (ih ho.2.2.2) (fun x hx => ?_)
     have := wnafOrdered_min ho.2.2.2 x (List.mem_reverse.mp hx)
-    omega
+    lia
 
 private theorem affNMul_pow2_dbl {P : AffPt} (hP : P.onCurve) (k : Nat) :
     affNMul (2 ^ k) (affAdd P P) = affNMul (2 ^ (k + 1)) P := by
@@ -435,27 +435,27 @@ private theorem shamirMergeAux_spec {G Q : AffPt} (hG : G.onCurve) (hQ : Q.onCur
         simp [shamirMergeAux, affNMul, affZMul, wnafEval, affAdd_inf_left, affAdd_inf_r]
       | [], [], k + 1 =>
         unfold shamirMergeAux
-        rw [ih k (by simp at hN; omega) [] [] k (affAdd acc acc) (by simp)
+        rw [ih k (by simp at hN; lia) [] [] k (affAdd acc acc) (by simp)
           (affAdd_onCurve hAcc hAcc) trivial trivial (by simp) (by simp), affNMul_pow2_dbl hAcc k]
       | r1 :: t1, [], curBit =>
         unfold shamirMergeAux
         by_cases hlt : r1.bitPos < curBit
         · rw [ite_eq_left hlt]
-          have hcb : curBit = (curBit - 1) + 1 := by omega
-          rw [ih (t1.length + 1 + (curBit - 1)) (by simp at hN; omega) (r1 :: t1) [] (curBit - 1)
+          have hcb : curBit = (curBit - 1) + 1 := by lia
+          rw [ih (t1.length + 1 + (curBit - 1)) (by simp at hN; lia) (r1 :: t1) [] (curBit - 1)
             (affAdd acc acc) (by simp) (affAdd_onCurve hAcc hAcc) hD1 trivial
             (fun r hr => by
               rcases List.mem_cons.mp hr with rfl | htl
-              · omega
-              · have := hD1.1 r htl; omega)
+              · lia
+              · have := hD1.1 r htl; lia)
             (by simp)]
           rw [affNMul_pow2_dbl hAcc (curBit - 1), ← hcb]
         · rw [ite_eq_right hlt]
           have hbp : r1.bitPos = curBit := by
             have := hB1 r1 (List.mem_cons_self ..)
-            omega
-          have hmin : min curBit r1.bitPos = curBit := by omega
-          rw [hmin, ih (t1.length + curBit) (by simp at hN; omega) t1 [] curBit
+            lia
+          have hmin : min curBit r1.bitPos = curBit := by lia
+          rw [hmin, ih (t1.length + curBit) (by simp at hN; lia) t1 [] curBit
             (affAdd acc (affZMul r1.signedVal G)) (by simp)
             (affAdd_onCurve hAcc (affZMul_onCurve hG _)) hD1.2 trivial
             (fun r hr => hB1 r (List.mem_cons_of_mem _ hr)) (by simp)]
@@ -467,20 +467,20 @@ private theorem shamirMergeAux_spec {G Q : AffPt} (hG : G.onCurve) (hQ : Q.onCur
         unfold shamirMergeAux
         by_cases hlt : r2.bitPos < curBit
         · rw [ite_eq_left hlt]
-          have hcb : curBit = (curBit - 1) + 1 := by omega
-          rw [ih (t2.length + 1 + (curBit - 1)) (by simp at hN; omega) [] (r2 :: t2) (curBit - 1)
+          have hcb : curBit = (curBit - 1) + 1 := by lia
+          rw [ih (t2.length + 1 + (curBit - 1)) (by simp at hN; lia) [] (r2 :: t2) (curBit - 1)
             (affAdd acc acc) (by simp) (affAdd_onCurve hAcc hAcc) trivial hD2 (by simp)
             (fun r hr => by
               rcases List.mem_cons.mp hr with rfl | htl
-              · omega
-              · have := hD2.1 r htl; omega)]
+              · lia
+              · have := hD2.1 r htl; lia)]
           rw [affNMul_pow2_dbl hAcc (curBit - 1), ← hcb]
         · rw [ite_eq_right hlt]
           have hbp : r2.bitPos = curBit := by
             have := hB2 r2 (List.mem_cons_self ..)
-            omega
-          have hmin : min curBit r2.bitPos = curBit := by omega
-          rw [hmin, ih (t2.length + curBit) (by simp at hN; omega) [] t2 curBit
+            lia
+          have hmin : min curBit r2.bitPos = curBit := by lia
+          rw [hmin, ih (t2.length + curBit) (by simp at hN; lia) [] t2 curBit
             (affAdd acc (affZMul r2.signedVal Q)) (by simp)
             (affAdd_onCurve hAcc (affZMul_onCurve hQ _)) trivial hD2.2 (by simp)
             (fun r hr => hB2 r (List.mem_cons_of_mem _ hr))]
@@ -496,25 +496,25 @@ private theorem shamirMergeAux_spec {G Q : AffPt} (hG : G.onCurve) (hQ : Q.onCur
         · rw [ite_eq_left hcmp]
           by_cases hlt : r1.bitPos < curBit
           · rw [ite_eq_left hlt]
-            have hcb : curBit = (curBit - 1) + 1 := by omega
-            rw [ih (t1.length + 1 + (t2.length + 1) + (curBit - 1)) (by simp at hN; omega)
+            have hcb : curBit = (curBit - 1) + 1 := by lia
+            rw [ih (t1.length + 1 + (t2.length + 1) + (curBit - 1)) (by simp at hN; lia)
               (r1 :: t1) (r2 :: t2) (curBit - 1) (affAdd acc acc) (by simp)
               (affAdd_onCurve hAcc hAcc) hD1 hD2
               (fun r hr => by
                 rcases List.mem_cons.mp hr with rfl | htl
-                · omega
-                · have := hD1.1 r htl; omega)
+                · lia
+                · have := hD1.1 r htl; lia)
               (fun r hr => by
                 rcases List.mem_cons.mp hr with rfl | htl
-                · omega
-                · have := hD2.1 r htl; omega)]
+                · lia
+                · have := hD2.1 r htl; lia)]
             rw [affNMul_pow2_dbl hAcc (curBit - 1), ← hcb]
           · rw [ite_eq_right hlt]
             have hbp : r1.bitPos = curBit := by
               have := hB1 r1 (List.mem_cons_self ..)
-              omega
-            have hmin : min curBit r1.bitPos = curBit := by omega
-            rw [hmin, ih (t1.length + (t2.length + 1) + curBit) (by simp at hN; omega)
+              lia
+            have hmin : min curBit r1.bitPos = curBit := by lia
+            rw [hmin, ih (t1.length + (t2.length + 1) + curBit) (by simp at hN; lia)
               t1 (r2 :: t2) curBit (affAdd acc (affZMul r1.signedVal G)) (by simp)
               (affAdd_onCurve hAcc (affZMul_onCurve hG _)) hD1.2 hD2
               (fun r hr => hB1 r (List.mem_cons_of_mem _ hr)) hB2]
@@ -525,25 +525,25 @@ private theorem shamirMergeAux_spec {G Q : AffPt} (hG : G.onCurve) (hQ : Q.onCur
         · rw [ite_eq_right hcmp]
           by_cases hlt : r2.bitPos < curBit
           · rw [ite_eq_left hlt]
-            have hcb : curBit = (curBit - 1) + 1 := by omega
-            rw [ih (t1.length + 1 + (t2.length + 1) + (curBit - 1)) (by simp at hN; omega)
+            have hcb : curBit = (curBit - 1) + 1 := by lia
+            rw [ih (t1.length + 1 + (t2.length + 1) + (curBit - 1)) (by simp at hN; lia)
               (r1 :: t1) (r2 :: t2) (curBit - 1) (affAdd acc acc) (by simp)
               (affAdd_onCurve hAcc hAcc) hD1 hD2
               (fun r hr => by
                 rcases List.mem_cons.mp hr with rfl | htl
-                · omega
-                · have := hD1.1 r htl; omega)
+                · lia
+                · have := hD1.1 r htl; lia)
               (fun r hr => by
                 rcases List.mem_cons.mp hr with rfl | htl
-                · omega
-                · have := hD2.1 r htl; omega)]
+                · lia
+                · have := hD2.1 r htl; lia)]
             rw [affNMul_pow2_dbl hAcc (curBit - 1), ← hcb]
           · rw [ite_eq_right hlt]
             have hbp : r2.bitPos = curBit := by
               have := hB2 r2 (List.mem_cons_self ..)
-              omega
-            have hmin : min curBit r2.bitPos = curBit := by omega
-            rw [hmin, ih (t1.length + 1 + t2.length + curBit) (by simp at hN; omega)
+              lia
+            have hmin : min curBit r2.bitPos = curBit := by lia
+            rw [hmin, ih (t1.length + 1 + t2.length + curBit) (by simp at hN; lia)
               (r1 :: t1) t2 curBit (affAdd acc (affZMul r2.signedVal Q)) (by simp)
               (affAdd_onCurve hAcc (affZMul_onCurve hQ _)) hD1 hD2.2
               hB1 (fun r hr => hB2 r (List.mem_cons_of_mem _ hr))]
@@ -602,16 +602,16 @@ theorem divstepVtOne_eq_divstep2Spec (eta f g : Int) :
   unfold divstepVtOne divstep2Spec
   by_cases hg : g % 2 = 1
   · by_cases he : eta < 0
-    · have hcond : 0 < -(2 * eta + 1) ∧ g % 2 = 1 := ⟨by omega, hg⟩
+    · have hcond : 0 < -(2 * eta + 1) ∧ g % 2 = 1 := ⟨by lia, hg⟩
       rw [ite_eq_left hg, ite_eq_left he, ite_eq_left hcond]
-      exact ⟨by omega, rfl, rfl⟩
-    · have hcond : ¬(0 < -(2 * eta + 1) ∧ g % 2 = 1) := by omega
+      exact ⟨by lia, rfl, rfl⟩
+    · have hcond : ¬(0 < -(2 * eta + 1) ∧ g % 2 = 1) := by lia
       rw [ite_eq_left hg, ite_eq_right he, ite_eq_right hcond, hg, Int.one_mul]
-      exact ⟨by omega, rfl, rfl⟩
-  · have hg0 : g % 2 = 0 := by omega
-    have hcond : ¬(0 < -(2 * eta + 1) ∧ g % 2 = 1) := by omega
+      exact ⟨by lia, rfl, rfl⟩
+  · have hg0 : g % 2 = 0 := by lia
+    have hcond : ¬(0 < -(2 * eta + 1) ∧ g % 2 = 1) := by lia
     rw [ite_eq_right hg, ite_eq_right hcond, hg0, Int.zero_mul, Int.add_zero]
-    exact ⟨by omega, rfl, rfl⟩
+    exact ⟨by lia, rfl, rfl⟩
 
 private theorem nat_mul_mod_left_eq {a b c m : Nat} (h : a % m = b % m) :
     (a * c) % m = (b * c) % m := by
