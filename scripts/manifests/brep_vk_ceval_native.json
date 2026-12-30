@@ -1,0 +1,52 @@
+{
+  "kind": "dual_arch_native_sharded",
+  "version": 1,
+  "native_ns_prefix": "LeanQbe.T.Examples.BRep",
+  "default_shard_dir_threshold": 6000,
+  "targets": [
+    {
+      "id": "BRepVKernelCurvedEval",
+      "enabled": true,
+      "stem": "brepVkCe",
+      "build_ns": "LeanQbe.T.Examples.BRep.Build.VKernelCurvedEval",
+      "native_name": "NativeBRepVKernelCurvedEval",
+      "src_mod": "LeanQbe.T.Examples.BRep.Src.VKernelCurvedEval",
+      "src_mod_sym": "brepVKernelCurvedEvalMod",
+      "unit_mod": "LeanQbe.T.Examples.BRep.Proofs.VKernelCurvedEvalUnit",
+      "unit_sym": "brepVKernelCurvedEvalUnit",
+      "unit_open_ns": [
+        "LeanQbe.T.Examples.BRep.Proofs"
+      ],
+      "fn_count": 17,
+      "est_dirs_x64": 3600,
+      "est_dirs_arm64": 3400,
+      "max_bound": 4096,
+      "chunk_size": 1,
+      "max_dirs": 600,
+      "seg_size": 6,
+      "flat_batch_size": 160,
+      "auto_slice": true,
+      "max_seg_dirs": 550,
+      "heavy_fn_dirs": 220,
+      "staged_fn_dirs": 220,
+      "image_shards": 4,
+      "multi_file_image": true,
+      "hints_mode": "live",
+      "seg_batches": 2,
+      "inline_sk_into_meta": true,
+      "enc_files": 1,
+      "chk_files": 1,
+      "x64_sort_shards": 0,
+      "x64_sort_slices": 4,
+      "exports": [
+        "brep_vkce_arrange_uv_2d",
+        "brep_vkce_uv_point_winding",
+        "brep_vkce_check_surf",
+        "brep_vkce_certify_ssi_monotone_chain",
+        "brep_vkce_accumulate_poly_vol_area",
+        "brep_vkce_merge_shell_vol_bounds"
+      ],
+      "lifted_specs": []
+    }
+  ]
+}

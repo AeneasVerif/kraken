@@ -1,0 +1,44 @@
+{
+  "schema": "bao1x-bio-ghash-manifest-v1-blep001",
+  "toolchain": "clang --target=riscv32-unknown-elf -march=rv32imc -mno-relax -c",
+  "errata_gate": "BLEP-001 == 0, x16..x30 == 0, DIV/REM == 0, fence/SYSTEM == 0, SRAM <= 4096 B",
+  "sram_limit_bytes": 4096,
+  "rodata_alignment_bytes": 4,
+  "clock_mhz": 700.0,
+  "binaries": [
+    {
+      "name": "ghash_shoup22_dma_c3",
+      "core": 3,
+      "source": "ghash_shoup22_dma_c3.S",
+      "source_sha256": "37a1d804137dc2027adae4f5303510d971cd96123e24c25574e98d37229d4508",
+      "bin": "ghash_shoup22_dma_c3.bin",
+      "bin_sha256": "81d4870caedc06e01d8e3555e3871d417a405f09b24e1f0f41436ce7071b78c8",
+      "text_bytes": 706,
+      "pad_bytes": 0,
+      "rodata_bytes": 0,
+      "rodata_base": null,
+      "image_bytes": 708,
+      "peak_stack_bytes": 3376,
+      "total_sram_bytes": 4084,
+      "headroom_bytes": 12,
+      "x16_to_x30_refs": 0,
+      "div_rem_refs": 0,
+      "fence_system_refs": 0,
+      "errata_summary": {
+        "blep001": 0,
+        "x16_to_x30": 0,
+        "div_rem": 0,
+        "fence_system": 0
+      },
+      "symbols": {
+        "_start": "0x0000",
+        "mailbox_poll": "0x0010",
+        "rebuild_tables_from_mb": "0x0082",
+        "block_loop_hot": "0x011c",
+        "step22_xor": "0x0198",
+        "step12_xor": "0x01f8",
+        "build_table": "0x022c"
+      }
+    }
+  ]
+}

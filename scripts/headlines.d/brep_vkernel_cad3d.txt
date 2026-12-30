@@ -1,0 +1,74 @@
+# One per line: <module to import> <fully qualified constant>.
+# Stage G4: Dual-Arch Verified 3D Collins CAD Builder & Gap-4a Host-Glue
+# Replacements (NativeBRepVKernelCad3D, 29 pure-GPR fns / 16 exports, Amd64 21,938 B +
+# Arm64 16,056 B, 0 relocations). All 64 headlines below (28 Math incl. concrete curved
+# concentric-spheres witness + 29 Tier-1 WP + 6 SegCert/Unit + Amd64 brepVkCad3dImg_ok)
+# are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3);
+# Arm64.NativeBRepVKernelCad3D.brepVkCad3dImg_ok and both
+# {Amd64,Arm64}.NativeBRepVKernelCad3D.brepVkCad3dReal carry passing in-file #assert_std3 +
+# #print axioms <= std3.
+
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_contAt_const
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_contAt_x
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_contAt_y
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_contAt_z
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_contAt_add
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_contAt_sub
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_contAt_mul
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_contAt_pos_ball
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_contAt_neg_ball
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_surf_cont_at
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_umul64_hi_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_mul128_hi_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_cmp_mul128_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_surf_local_q_bounds
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_surf_eval_sign_q_exact_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_classify_csg_q_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_sort_dedup_strict
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DGlueMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_check_convex_containment_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DGlueMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_pbt_push_i64_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DGlueMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_promote_nodes_eval_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DGlueMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_seg2d_pair_ok_disjoint
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DGlueMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_check_2d_loop_simple_sound
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_build_complex_wf
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_cell_region_semantic
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_allBranchRingsWf_iff
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_constructive_cad3d_totality_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DWitnessMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_concentric_spheres_totality_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DWitnessMath LeanQbe.T.Examples.BRep.Proofs.vkCad3d_concentric_spheres_diff_shell_set3
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_umul64_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_mul128_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_cmp_mul128_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_check_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCoreWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_eval_surf_sign_q_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCsgWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_classify_csg_q_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DProjWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_project_z_pair_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCollectSortWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_collect_x_events_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DCollectSortWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_sort_dedup_events_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DBaseWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_build_base_2d_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DLiftOneWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_lift_one_stack_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAdjRegWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_validate_adjs_sheets_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DAdjRegWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_build_adjs_and_sheets_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DRegWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_regularize_and_extract_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DPinchWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_jet_lt_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DRingsWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_check_branch_rings_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DStarsWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_check_vert_stars_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DStarsWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_verify_pinch_and_stars_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DPipelineWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_build_and_regularize_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DGlueWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_pt_in_convex_prim_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DContWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_check_prim_coords_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DContWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_check_prim_bounds_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DContWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_check_convex_containment_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DGlueWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_pbt_push_i64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DPromoteBspWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_promote_bsp_nodes_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DPromoteBspWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_promote_loop_verts_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DPromoteWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_promote_poly_to_pbt_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DLoopWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_seg2d_pair_ok_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DLoopCheckWp LeanQbe.T.Examples.BRep.Proofs.vkCad3d_check_2d_loop_simple_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCad3DSegCert
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCad3DMod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCad3D_allFns_wf
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCad3DSpecs_sigs
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCad3DMod_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelCad3DUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelCad3DUnit
+LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3D.brepVkCad3dImg_ok

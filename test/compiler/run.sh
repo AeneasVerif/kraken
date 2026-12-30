@@ -4,6 +4,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-compiler-test.XXXXXX")}"
 echo "outputs in $OUT"
@@ -59,16 +61,19 @@ for cxx in g++ clang++; do
     echo "SKIP [$cxx]: compiler not found on host"
     continue
   fi
-  EXTRA=""
+  EXTRA_FLAGS=()
   if [ "$cxx" = "clang++" ]; then
-    EXTRA="-fsanitize=undefined,address"
+    while IFS= read -r _cxxf; do
+      [ -n "$_cxxf" ] && EXTRA_FLAGS+=("$_cxxf")
+    done < <(leanqbe_clangxx_extra_flags "$cxx")
+    EXTRA_FLAGS+=(-fsanitize=undefined,address)
   fi
   echo "== 3a. [$cxx] compile & run C++20 -O0 vs -O2 core diff (128 multi-block fns) =="
-  timeout 120 "$cxx" $CXX_FLAGS $EXTRA "$OUT/fuzz_core_diff.cpp" -o "$OUT/fuzz_core_diff_$cxx"
+  timeout 120 "$cxx" $CXX_FLAGS "${EXTRA_FLAGS[@]}" "$OUT/fuzz_core_diff.cpp" -o "$OUT/fuzz_core_diff_$cxx"
   timeout 60 "$OUT/fuzz_core_diff_$cxx"
 
   echo "== 3b. [$cxx] compile & run C++20 -O0 vs -O2 float/pair/bitcnt NaN-equiv diff (64 fns) =="
-  timeout 120 "$cxx" $CXX_FLAGS $EXTRA "$OUT/fuzz_float_diff.cpp" -o "$OUT/fuzz_float_diff_$cxx"
+  timeout 120 "$cxx" $CXX_FLAGS "${EXTRA_FLAGS[@]}" "$OUT/fuzz_float_diff.cpp" -o "$OUT/fuzz_float_diff_$cxx"
   timeout 60 "$OUT/fuzz_float_diff_$cxx"
 done
 

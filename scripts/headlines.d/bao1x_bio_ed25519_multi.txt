@@ -1,0 +1,64 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO Ed25519 multi-core (3-core ed25519_3bio & 4-core Phase-A ed25519_4bio) verification.
+
+# Shared loader, ISA bridge, Quartz qPicoRv32 lift & Ed25519 2x6-comb / SafeGCD foundations
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.bioCryptoImemLoaded_toImem
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.bioCryptoImageWords_length_le_1024
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.fetch_bioCryptoImage_half
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.fetch_bioCryptoImage_word32
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.read_bioCryptoImage_rodata
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.bioCodeMatchesSlice_of_imemLoaded
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.qPicoRv32_lift_bioCoreSteps
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.qPicoRv32_park_cJ_zero_lift
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.bytes32OfWords8_edScalarmultBaseWords
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.combOddScalar_odd
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.combReconstructScalar_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.edPointProjNeg_equiv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.edPointProjNeg_encode
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.edPointDouble_coordSplit_encode
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.safegcd_590_eq_feInv
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519ConstLWords_eq_edL
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Common LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.safeGcdE0Words_eq_inv2_590
+
+# 3-core ed25519_3bio per-core assembly, qPicoRv32 & uniform-PC CT theorems
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed3ImemsLoaded_init
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3core_rodata_consts
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3core_c0_start_to_main
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3core_c1_start_to_main
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3core_c2_start_to_main
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3core_c0_wait_ev0_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3core_c1_sync_and_fsign_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3core_c2_cmd_before_ev2_and_w4_ev1
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3core_halt_and_park_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3core_workers_qPicoRv32_park_lift
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3core_uniform_pc_ct
+
+# 3-core ed25519_3bio multi-core BioSystem, Safely, LiveRank, spec refinement & CT theorems
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3bio_boot_step_any_core
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3bio_boot_reaches_main
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3bio_system_w4_ev1_handshake
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3bio_system_safe
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3bio_fair_terminates
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3bio_refines_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core3System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_3bio_uniform_pc_ct
+
+# 4-core Phase-A ed25519_4bio per-core assembly, qPicoRv32 & uniform-PC CT theorems
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed4ImemsLoaded_init
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4core_c2_rodata_consts
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4core_all_start_to_main
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4core_mul_a_fifo_ev_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4core_wait_ev_subroutines_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4core_gneg_drain_and_fsign_x19_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4core_halt_and_park_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4core_workers_qPicoRv32_park_lift
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4PerCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4core_uniform_pc_ct
+
+# 4-core Phase-A ed25519_4bio multi-core BioSystem, Safely, LiveRank, spec refinement & CT theorems
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4bio_boot_step_any_core
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4bio_boot_reaches_main
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4bio_system_fsign_x19_handoff
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4bio_system_phase5_ev2_halt
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4bio_system_safe
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4bio_fair_terminates
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4bio_refines_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.Core4System LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.Ed25519Multi.ed25519_4bio_uniform_pc_ct

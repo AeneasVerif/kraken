@@ -1,0 +1,67 @@
+# One per line: <module to import> <fully qualified constant>.
+# Extension 3: Dual-Arch Verified Pure-Integer Curved SSI Curve Tracer
+# (NativeBRepVKernelSsiTrace, 19 pure-GPR fns / 6 exports, 0 externs, 0 exits, 0 relocations).
+# All 58 arch-free headlines below (Math, ChainMath, 19 Tier-1 WP, Unit, CallSpecs) are verified
+# audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3);
+# {Amd64,Arm64}.NativeBRepVKernelSsiTrace.{brepVkStImg_ok,brepVkStReal} and all 16
+# dual-arch ByteSteps total-correctness & rax/X0=1#64 witness theorems carry passing
+# in-file #assert_std3 + arch-isolated #print axioms <= std3.
+
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_umul64_hi_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_mul128_hi_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_i128_val_ofInt
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_i128_ofInt_range
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_add_i128_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_sub_i128_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_mul_i128_i64_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_isqrt64_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_floor_ceil_div_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_abs_le_tol_real_iff
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_eval_surf_grad_bounds
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_surf_grad_directional_deriv
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_eval_surf_grad_q_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_lagrange_identity_real
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_ssi_tangent_ortho_and_sing
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_newton_gram_exact_solve
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMath LeanQbe.T.Examples.BRep.Proofs.vkst_newton_project_certified
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceChainMath LeanQbe.T.Examples.BRep.Proofs.vkst_march_ssi_chain_certified
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceChainMath LeanQbe.T.Examples.BRep.Proofs.vkst_detect_split_strict_asc
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceChainMath LeanQbe.T.Examples.BRep.Proofs.vkst_hermite_bezier_endpoints_and_tangents
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceChainMath LeanQbe.T.Examples.BRep.Proofs.wit_vkst_ellipse_tangent_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceChainMath LeanQbe.T.Examples.BRep.Proofs.wit_vkst_steinmetz_march_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp LeanQbe.T.Examples.BRep.Proofs.vkst_umul64_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp LeanQbe.T.Examples.BRep.Proofs.vkst_mul128_hi_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp LeanQbe.T.Examples.BRep.Proofs.vkst_add_i128_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp LeanQbe.T.Examples.BRep.Proofs.vkst_sub_i128_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp LeanQbe.T.Examples.BRep.Proofs.vkst_mul_i128_i64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp LeanQbe.T.Examples.BRep.Proofs.vkst_div_round_i128_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp LeanQbe.T.Examples.BRep.Proofs.vkst_isqrt64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp LeanQbe.T.Examples.BRep.Proofs.vkst_floor_div_u64_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp LeanQbe.T.Examples.BRep.Proofs.vkst_check_surf_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCoreWp LeanQbe.T.Examples.BRep.Proofs.vkst_i128_abs_le_tol_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceEvalWp LeanQbe.T.Examples.BRep.Proofs.vkst_eval_surf_grad_q_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceEvalWp LeanQbe.T.Examples.BRep.Proofs.vkst_ssi_tangent_q_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceNewtonHelpersWp LeanQbe.T.Examples.BRep.Proofs.vkst_newton_axis_delta_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceNewtonWp LeanQbe.T.Examples.BRep.Proofs.vkst_newton_project_step_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMarchHelpersWp LeanQbe.T.Examples.BRep.Proofs.vkst_dot3_pos_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMarchHelpersWp LeanQbe.T.Examples.BRep.Proofs.vkst_predict_step_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceMarchWp LeanQbe.T.Examples.BRep.Proofs.vkst_march_ssi_segment_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceSplitFitWp LeanQbe.T.Examples.BRep.Proofs.vkst_detect_branch_and_split_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceSplitFitWp LeanQbe.T.Examples.BRep.Proofs.vkst_fit_hermite_bezier_seg_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelSsiTraceEnv
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelSsiTraceMod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelSsiTrace_allFns_wf
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelSsiTraceSpecs_sigs
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelSsiTraceSegCert
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelSsiTraceMod_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceUnit LeanQbe.T.Examples.BRep.Proofs.brepVKernelSsiTraceUnit
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkstEvalSurfGradQ_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkstSsiTangentQ_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkstNewtonProjectStep_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkstMarchSsiSegment_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkstDetectBranchAndSplit_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs LeanQbe.T.Examples.BRep.Proofs.vkstFitHermiteBezierSeg_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkstEllipseTangentPayload_length
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkstSteinmetzMarchPayload_length
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkstEllipseTangent_nativeSpec_ok
+LeanQbe.T.Examples.BRep.Proofs.VKernelSsiTraceCallSpecs LeanQbe.T.Examples.BRep.Proofs.witVkstSteinmetzMarch_nativeSpec_ok
