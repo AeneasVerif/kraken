@@ -24,7 +24,6 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Cutsat
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
-import Init.Omega
 
 /-!
 # Shared `AC01`, `CRP1`, `LIA1` (`Cutsat`), `SubArt` (`0x0088`), & Unified `checkCoreExtMod`
@@ -47,30 +46,19 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
-open LeanQbe.T
-open LeanQbe.T.Native
-open LeanQbe.T.Examples.Cpc.SmtLib2
-open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.Dag
-open LeanQbe.T.Examples.Cpc.CheckCore.Src
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
-open LeanQbe.T.Examples.Cpc.CheckCore.Spec
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Cpc.SmtLib2
+open LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Cpc.Dag
+open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules LeanQbe.T.Examples.Cpc.CheckCore.Src.SubCcLfk
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray LeanQbe.T.Examples.Cpc.CheckCore.Src.SubBvpLrat
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia LeanQbe.T.Examples.Cpc.CheckCore.Spec
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.ValidateExt
-open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Replay
-open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Replay LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.RulesArray
-open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
-open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
-open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
-open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch LeanQbe.T.Examples.Cpc.CheckCore.Proofs
+open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Replay
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules
 
 /-! ## 1. Phase-1 `RawCertTablesValid` → Mode-Parameterized `RawDagCtx` Bridge -/
@@ -97,7 +85,7 @@ private theorem rawDtTableOk_of_nDt_zero {in0 : List UInt8}
   have hnDtN : (probHdrAt in0).toWire.nDt.toNat = 0 := by rw [hnDt]; rfl
   have hwords0 : rawDtWords in0 ((probHdrAt in0).toWire.layout.dtOff / 4)
       (probHdrAt in0).toWire.nDt.toNat = #[] := by
-    unfold rawDtWords; simp [hnDtN]
+    unfold rawDtWords; rw [hnDtN]; rfl
   refine ⟨#[], by rw [hwords0]; rfl, by decide, ?_,
     fun _ hi => absurd hi (Nat.not_lt_zero _),
     ⟨fun _ => 0#64, rfl, fun _ hr => absurd hr (Nat.not_lt_zero _),
@@ -108,12 +96,13 @@ private theorem rawDtTableOk_of_nDt_zero {in0 : List UInt8}
   have hspEq : rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat s =
       ((BitVec.setWidth 64 (sortRecAt in0 (64 + 16 * s)).kind <<< 32) |||
         BitVec.setWidth 64 (sortRecAt in0 (64 + 16 * s)).a) := by
-    unfold rawSortPack rawSortRec; simp [hs]
+    unfold rawSortPack rawSortRec; rw [ite_eq_left hs]
   have hlaySort : (probHdrAt in0).toWire.layout.sortOff = 64 := rfl
   rw [hlaySort, Nat.zero_add] at hsOk
   have hbit35 : (rawSortPack in0 in0 (probHdrAt in0).toWire.nSorts.toNat s).getLsbD 35 =
       (sortRecAt in0 (64 + 16 * s)).kind.getLsbD 3 := by
-    rw [hspEq]; simp
+    rw [hspEq, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_of_ge _ 35 (by decide)]; exact Bool.or_false _
   have hbit3 : (sortRecAt in0 (64 + 16 * s)).kind.getLsbD 3 = true := by
     have h1 := congrArg (fun x : BitVec 64 => x.getLsbD 3) htag9
     simpa only [BitVec.getLsbD_ushiftRight, hbit35,
@@ -143,14 +132,14 @@ private theorem rawOneNodeOkMode_2_of_phase1 {isCert : Bool} {in0 cert : List UI
       have hopGe : 0x00A0 ≤ ((rawNodeRec in0 cert selfId).op_ar &&& 0xFFFF#32).toNat := by
         rcases hbad with ho | ho | ho | ho <;> (rw [ho]; decide)
       rcases hop with ⟨h1 | h1, _⟩ | ⟨h2 | h2 | h2, _⟩ | ⟨h3 | h3, _⟩ | ⟨h4, _⟩
-      · omega
+      · exact absurd (Nat.le_trans hopGe h1) (by decide)
       · rw [h1] at hopGe; exact absurd hopGe (by decide)
-      · omega
+      · exact absurd (Nat.le_trans hopGe h2.2) (by decide)
       · rw [h2] at hopGe; exact absurd hopGe (by decide)
       · rw [h2] at hopGe; exact absurd hopGe (by decide)
-      · omega
+      · exact absurd (Nat.le_trans hopGe h3.2) (by decide)
       · rw [h3] at hopGe; exact absurd hopGe (by decide)
-      · omega
+      · exact absurd (Nat.le_trans hopGe h4.2.1) (by decide)
     · rcases hop with h1 | h2 | h3 | h4
       · exact Or.inl h1
       · exact Or.inr (Or.inl h2)
@@ -166,33 +155,28 @@ private theorem rawCertTablesValidMode_2_of_phase1 {in0 cert : List UInt8}
   have hnoRomF : modeRequireNoRom 2#64 = false := rfl
   have hlayPSym := (probLayout_bounds hpf).2.1
   have hlayCSym := (certLayout_bounds hcf).2.1
+  have hmul16 : ∀ a b : Nat, 64 + 16 * a + 16 * b = 64 + 16 * (a + b) := fun a b => by
+    rw [Nat.mul_add, Nat.add_assoc]
   have hSym0P : ∀ y < rawSymBound false in0 [],
       ((rawSymRec in0 [] y).kind_arity &&& 0xFF#32) = 0#32 := by
     intro y hy
     simp only [rawSymBound, Bool.false_eq_true, ↓reduceIte] at hy
-    unfold rawSymRec; simp only [hy, ↓reduceIte]
+    unfold rawSymRec; rw [ite_eq_left hy]
     have h1 := hpSyms y hy
-    rw [hlayPSym, show 64 + 16 * (probHdrAt in0).toWire.nSorts.toNat + 16 * y =
-      64 + 16 * ((probHdrAt in0).toWire.nSorts.toNat + y) by omega] at h1
-    exact h1.2.1
+    rw [hlayPSym, hmul16] at h1; exact h1.2.1
   have hSym0C : ∀ y < rawSymBound true in0 cert,
       ((rawSymRec in0 cert y).kind_arity &&& 0xFF#32) = 0#32 := by
     intro y hy
     simp only [rawSymBound, ↓reduceIte] at hy
     unfold rawSymRec
     by_cases hlt : y < (probHdrAt in0).toWire.nSyms.toNat
-    · simp only [hlt, ↓reduceIte]
+    · rw [ite_eq_left hlt]
       have h1 := hpSyms y hlt
-      rw [hlayPSym, show 64 + 16 * (probHdrAt in0).toWire.nSorts.toNat + 16 * y =
-        64 + 16 * ((probHdrAt in0).toWire.nSorts.toNat + y) by omega] at h1
-      exact h1.2.1
-    · simp only [hlt, ↓reduceIte]
-      have h1 := hcSyms (y - (probHdrAt in0).toWire.nSyms.toNat) (by omega)
-      rw [hlayCSym, show 64 + 16 * (certHdrAt cert).toWire.nSortsX.toNat +
-        16 * (y - (probHdrAt in0).toWire.nSyms.toNat) =
-        64 + 16 * ((certHdrAt cert).toWire.nSortsX.toNat +
-          (y - (probHdrAt in0).toWire.nSyms.toNat)) by omega] at h1
-      exact h1.2.1
+      rw [hlayPSym, hmul16] at h1; exact h1.2.1
+    · rw [ite_eq_right hlt]
+      have h1 := hcSyms (y - (probHdrAt in0).toWire.nSyms.toNat)
+        (Nat.sub_lt_left_of_lt_add (Nat.le_of_not_lt hlt) hy)
+      rw [hlayCSym, hmul16] at h1; exact h1.2.1
   unfold RawCertTablesValidMode RawProbValidMode
   simp only [hne0, ↓reduceIte]
   refine ⟨⟨⟨hpf, (fun h => by rw [hnoRomF] at h; cases h), fun _ => hnDt0⟩,
@@ -237,14 +221,13 @@ private theorem has_cpc_dispatch_rule_phase1_of_mode {Γ : Env}
   let m0 : BitVec 64 := if (modeFlags &&& 2#64) != 0#64 then 2#64 else 0#64
   have hModeEq : ModeWf m0 = ModeWf modeFlags := by
     dsimp only [m0]
-    by_cases hb : ((modeFlags &&& 2#64) != 0#64) = true
-    · simp [hb, ModeWf]
-    · simp [hb, ModeWf]
+    cases hb : ((modeFlags &&& 2#64) != 0#64) <;>
+      simp only [ModeWf, hb, Bool.false_eq_true, ↓reduceIte] <;> rfl
   have hvM0 : RawCertTablesValidMode m0 in0 cert := by
     dsimp only [m0]
-    by_cases hb : ((modeFlags &&& 2#64) != 0#64) = true
-    · simp only [hb, ↓reduceIte]; exact rawCertTablesValidMode_2_of_phase1 hv
-    · simp only [hb, Bool.false_eq_true, ↓reduceIte]; exact hv
+    cases hb : ((modeFlags &&& 2#64) != 0#64)
+    · exact hv
+    · exact rawCertTablesValidMode_2_of_phase1 hv
   rcases rawDagCtx_of_rawCertTablesValidMode hdag hvM0 hsp hdc with
     ⟨allSortsM, allSymsM, allNodesM, hctxM⟩
   rw [hModeEq] at hctxM

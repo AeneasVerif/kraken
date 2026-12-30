@@ -1,0 +1,70 @@
+{
+  "suite": "Baochip-1x BIO Core 3 DMA Kernel Code-to-RTL Closure & 11,849-FF TopImemLoadLift",
+  "files": [
+    "proofs/baochip1x/BaoX4ProBioClosureProof.lean",
+    "proofs/baochip1x/BaoX4ProBioTopImemLoadProof.lean"
+  ],
+  "runner": "proofs/baochip1x/check_bao_bio_closure.sh",
+  "toolchain": "Lean 4.38.0-nightly-2026-12-07",
+  "lean_path": "/usr/local/google/home/andreser/kraken/leanqbe/wt/bao1x-fivecore-3a/.lake/build/lib/lean",
+  "axioms_ceiling": ["propext", "Classical.choice", "Quot.sound"],
+  "total_theorems": 11,
+  "passed_theorems": 11,
+  "theorems": [
+    {
+      "name": "BaoX4ProBioClosure.baoBioCore3Dma_exact_asm_and_errata_free",
+      "file": "BaoX4ProBioClosureProof.lean",
+      "summary": "Verbatim 14-word BAO_BIO_CORE3_DMA_IMEM matches RV32I+BIO assembly bit-for-bit and passes Tier-2 checkBioWords and Tier-1 checkBioRefinableWords with zero E1-E5/E9.2 errata"
+    },
+    {
+      "name": "BaoX4ProBioClosure.baoBioCore3Dma_imem_loadWords",
+      "file": "BaoX4ProBioClosureProof.lean",
+      "summary": "Loading the 14 verbatim words at word 0 satisfies baoBioCore3DmaImemLoaded"
+    },
+    {
+      "name": "BaoX4ProBioClosure.baoBioCore3Dma_blocks_empty_fifo3",
+      "file": "BaoX4ProBioClosureProof.lean",
+      "summary": "Empty FIFO 3 blocks Core 3 cleanly with zero state mutation across arbitrary step counts"
+    },
+    {
+      "name": "BaoX4ProBioClosure.baoBioCore3Dma_zero_length_spec",
+      "file": "BaoX4ProBioClosureProof.lean",
+      "summary": "Zero-length DMA request (nwords = 0) performs zero memory writes, raises event bit 3, pushes dst to FIFO 2, and returns to PC 0"
+    },
+    {
+      "name": "BaoX4ProBioClosure.baoBioCore3Dma_kword_copy_spec",
+      "file": "BaoX4ProBioClosureProof.lean",
+      "summary": "Symbolic k-word DMA copy copies every word dst[j] := src[j] for j < k, preserves all non-dst words, GPIO, FIFOs 0/1, IMEMs, filter, and irqCfg, raises event bit 3, and returns to PC 0"
+    },
+    {
+      "name": "BaoX4ProBioClosure.baoBioCore3Dma_bdma_filter_anti_tamper",
+      "file": "BaoX4ProBioClosureProof.lean",
+      "summary": "BDMA axil_filter blocks any write into Security RRAM / boot0-1 / IFRAM1 Private Vault regardless of untrusted FIFO 3 descriptor values"
+    },
+    {
+      "name": "BaoX4ProBioClosure.baoBioCore3Dma_qPicoRv32_rtl_kword_refines",
+      "file": "BaoX4ProBioClosureProof.lean",
+      "summary": "Direct code-to-RTL refinement of k-word DMA transaction on fabricated 1,202-FF qPicoRv32 Quartz RTL from reset with trap = 0"
+    },
+    {
+      "name": "BaoX4ProBioClosure.baoBioCore3Dma_qPicoRv32_rtl_stream_safety",
+      "file": "BaoX4ProBioClosureProof.lean",
+      "summary": "Unbounded n-step streaming safety on fabricated 1,202-FF qPicoRv32 RTL under arbitrary BusLive wait states and envs: trap = 0 and unconditional preservation of protected memory, GPIO, FIFOs 0/1, IMEMs, filter, and irqCfg"
+    },
+    {
+      "name": "BaoX4ProBioTopImemLoad.baoBioCore3Dma_11849ff_closedLoop_imem_load",
+      "file": "BaoX4ProBioTopImemLoadProof.lean",
+      "summary": "Direct TopImemLoadLift on 11,849-FF closed-loop qBioBdma ⊗ BioRams4 verifying APB IMEM write + readback of all 14 verbatim Core 3 DMA words"
+    },
+    {
+      "name": "BaoX4ProBioTopImemLoad.baoBioCore0WifiSpi_11849ff_closedLoop_imem_load",
+      "file": "BaoX4ProBioTopImemLoadProof.lean",
+      "summary": "Direct TopImemLoadLift on 11,849-FF closed-loop qBioBdma ⊗ BioRams4 verifying APB IMEM write + readback of all 46 verbatim Core 0 Wi-Fi SPI words"
+    },
+    {
+      "name": "BaoX4ProBioTopImemLoad.baoBioBothRealKernels_errata_free",
+      "file": "BaoX4ProBioTopImemLoadProof.lean",
+      "summary": "Both verbatim C kernels pass checkBioWords and checkBioRefinableWords"
+    }
+  ]
+}

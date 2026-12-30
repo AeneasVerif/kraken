@@ -1,0 +1,44 @@
+# One per line: <module to import> <fully qualified constant>.
+# Track D — Verified Freeform NURBS Producer (NativeBRepFreeformProd: 14 pure-GPR fns, 4 exports,
+# 0 externs, 0 exits, 0 relocations) & Curved Analytic HLR v2 (NativeBRepVKernelHlr v2: 23 pure-GPR
+# fns, 19 exports = 17 V1 + 2 V2 curved silhouette/ray-quadric occlusion, 0 externs, 0 exits,
+# 0 relocations).
+# All 26 arch-free Proofs/ headlines below (FreeformProd Math/WP/Unit/CallSpecs +
+# VKernelHlrV2 Math/WP/CallSpecs) are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3);
+# all dual-arch {Amd64,Arm64}.NativeBRep{FreeformProd,VKernelHlr}{,V2Soundness,Soundness}.*
+# image certs, realizations, ByteSteps total-correctness & concrete rax/X0=1#64 witness theorems
+# carry passing in-file #assert_std3 + arch-isolated `#print axioms <= std3`.
+
+# Deliverable 1: FreeformProd Mathematical Theorems (CReal^3)
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdMath LeanQbe.T.Examples.BRep.Proofs.ffp_computePatchAabb_encloses
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdMath LeanQbe.T.Examples.BRep.Proofs.ffp_bernstein_partition_and_convex_hull
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdMath LeanQbe.T.Examples.BRep.Proofs.ffp_evalPatchPt_eq_real
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdMath LeanQbe.T.Examples.BRep.Proofs.ffp_evalSurfReal_corners
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdMath LeanQbe.T.Examples.BRep.Proofs.ffp_loft_pipe_seams_watertight
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdMath LeanQbe.T.Examples.BRep.Proofs.ffp_pipe_nonfoldback_creal
+
+# Deliverable 1: FreeformProd WP Proofs & Closed QbeUnit
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdSurfWp LeanQbe.T.Examples.BRep.Proofs.brep_ffp_extrude_bezier2d_wp
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdSurfWp LeanQbe.T.Examples.BRep.Proofs.brep_ffp_loft_ruled_and_cubic_wp
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdWp LeanQbe.T.Examples.BRep.Proofs.brep_ffp_eval_bezier_surf_box_wp
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdWp LeanQbe.T.Examples.BRep.Proofs.brep_ffp_pipe_sweep_frames_wp
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdWp LeanQbe.T.Examples.BRep.Proofs.brepFreeformProdSegCert
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdWp LeanQbe.T.Examples.BRep.Proofs.brepFreeformProdMod_ok
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdWp LeanQbe.T.Examples.BRep.Proofs.brepFreeformProdUnit
+
+# Deliverable 1: FreeformProd Unconditional Total-Correctness CallSpecs
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdCallSpecs LeanQbe.T.Examples.BRep.Proofs.ffpExtrudeBezier2D_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdCallSpecs LeanQbe.T.Examples.BRep.Proofs.ffpLoftRuledAndCubic_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdCallSpecs LeanQbe.T.Examples.BRep.Proofs.ffpPipeSweepFrames_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.FreeformProdCallSpecs LeanQbe.T.Examples.BRep.Proofs.ffpEvalBezierSurfBox_nativeSpec
+
+# Deliverable 2: VKernelHlr v2 Curved Analytic HLR Math, WP & CallSpecs
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2Math LeanQbe.T.Examples.BRep.Proofs.vkhlr_curved_silhouette_ortho
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2Math LeanQbe.T.Examples.BRep.Proofs.vkhlr_ray_quadric_poly_eq
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2Math LeanQbe.T.Examples.BRep.Proofs.vkhlr_clipInterval_iff
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2Math LeanQbe.T.Examples.BRep.Proofs.vkhlr_upwardQuadRoots_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2Math LeanQbe.T.Examples.BRep.Proofs.vkhlr_ray_quadric_occlude_exact
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2SilhWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_curved_silhouette_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2OccWp LeanQbe.T.Examples.BRep.Proofs.brep_vkhlr_ray_quadric_occlude_wp
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.vkHlrCurvedSilhouette_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.VKernelHlrV2CallSpecs LeanQbe.T.Examples.BRep.Proofs.vkHlrRayQuadricOcclude_nativeSpec

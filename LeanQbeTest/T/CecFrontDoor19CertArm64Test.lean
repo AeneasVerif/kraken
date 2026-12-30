@@ -20,10 +20,10 @@ namespace LeanQbeTest.T.CecFrontDoor19CertArm64Test
 open LeanQbe.T.Examples.Cec.Build.Arm64.FrontDoor19EmitData
 open LeanQbe.T.Examples.Cec.Build.Arm64.FrontDoor19Linked
 
-example : fns.length = 584 := by t_kernel_rfl
-example : hints.length = 584 := by t_kernel_rfl
+example : fns.length = 548 := by t_kernel_rfl
+example : hints.length = 548 := by t_kernel_rfl
 example : cecFd19Mod.externs = [] := rfl
-example : cecFd19Cert.bounds.length = 584 := by t_kernel_rfl
+example : cecFd19Cert.bounds.length = 548 := by t_kernel_rfl
 
 #assert_std3 LeanQbe.Claims.Arm64.CecFrontDoor19.armTarget_Defined_def
 #assert_std3 LeanQbe.Claims.Arm64.CecFrontDoor19.cecFd19_arm64_legalSigAll

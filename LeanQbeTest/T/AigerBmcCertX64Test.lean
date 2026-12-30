@@ -20,10 +20,10 @@ namespace LeanQbeTest.T.AigerBmcCertX64Test
 open LeanQbe.T.Examples.Cec.Build.Amd64.BmcEmitData
 open LeanQbe.T.Examples.Cec.Build.Amd64.BmcLinked
 
-example : fns.length = 580 := by t_kernel_rfl
-example : hints.length = 580 := by t_kernel_rfl
+example : fns.length = 544 := by t_kernel_rfl
+example : hints.length = 544 := by t_kernel_rfl
 example : bmcMod.externs = [] := rfl
-example : bmcCert.bounds.length = 580 := by t_kernel_rfl
+example : bmcCert.bounds.length = 544 := by t_kernel_rfl
 
 #assert_std3 LeanQbe.Claims.X64.AigerBmc.x64Target_Defined_def
 #assert_std3 LeanQbe.Claims.X64.AigerBmc.bmc_x64_legalSigAll

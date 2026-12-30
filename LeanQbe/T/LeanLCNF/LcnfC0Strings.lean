@@ -27,9 +27,10 @@ local syntax (name := rtR2bC0FileCmd) "rt_r2b_c0_file!" str : command
 private meta def elabRtR2bC0File : Lean.Elab.Command.CommandElab := fun stx => do
   let path : Lean.TSyntax `str := ⟨stx[1]⟩
   if !(LeanQbe.T.Frontend.C0.getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
-    let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    let hdrPath ← LeanQbe.T.Frontend.C0.resolveRepoFilePath "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    let hdr ← IO.FS.readFile hdrPath
     Lean.modifyEnv fun env => LeanQbe.T.Frontend.C0.c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
-  let src ← IO.FS.readFile path.getString
+  let src ← IO.FS.readFile (← LeanQbe.T.Frontend.C0.resolveRepoFilePath path.getString)
   LeanQbe.T.Frontend.C0.elabC0Module (some `rtR2b) src (exits := ["lcnf_panic"])
     (forceExpose := true) (emitWf := true)
 

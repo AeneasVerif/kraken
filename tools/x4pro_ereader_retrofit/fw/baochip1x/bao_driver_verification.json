@@ -1,0 +1,750 @@
+{
+  "project": "BaoInk-X4P Rev K Two-Hop Signed Stage-A (`0x6006_0000`, Loader=4, boot1 Slot-3 dev -> x4p1) + Stage-B (`0x6006_8000`, App=0x100000, x4p1 HSM) Firmware Closure",
+  "revision": "Rev K",
+  "status": "PASS",
+  "closed_review_findings": [
+    "R1-H13",
+    "R1-M30",
+    "R1-L23r",
+    "R1-L24r",
+    "R2K-H1",
+    "R2K-L2",
+    "R2K-L3"
+  ],
+  "vendor_reference_doc": "docs/datasheets/bao1x_vendor_boot1_rram_reference.md",
+  "vexriscv_axi4_csr_whitelist_audit": {
+    "source_spec": "LeanQbe/T/Examples/Quartz/Bao1x/Arch/VexRiscv/CsrTrap.lean (CsrId.all, 37 CSRs, 0 PMP CSRs)",
+    "whitelist_count": 37,
+    "pmp_csrs_0x3a0_0x3bf_implemented_in_silicon": 0,
+    "stage_a_boot0_rom_elf": {
+      "vexriscv_axi4_csrid_all_whitelist_size": 37,
+      "zicsr_instructions_inspected": 9,
+      "accessed_csrs": [
+        {
+          "csr_addr_hex": "0x300",
+          "csr_name": "mstatus",
+          "in_vexriscv_csrid_all_37": true,
+          "instruction_count": 5,
+          "sites": [
+            "0x6006045E: csrci\tmstatus, 0x8",
+            "0x600604CA: csrci\tmstatus, 0x8",
+            "0x600621E6: csrrci\ta6, mstatus, 0x8",
+            "0x6006224A: csrsi\tmstatus, 0x8",
+            "0x60063CE6: csrci\tmstatus, 0x8"
+          ]
+        },
+        {
+          "csr_addr_hex": "0x305",
+          "csr_name": "mtvec",
+          "in_vexriscv_csrid_all_37": true,
+          "instruction_count": 1,
+          "sites": [
+            "0x60060410: csrw\tmtvec, t0"
+          ]
+        },
+        {
+          "csr_addr_hex": "0x341",
+          "csr_name": "mepc",
+          "in_vexriscv_csrid_all_37": true,
+          "instruction_count": 1,
+          "sites": [
+            "0x60060496: csrr\ta1, mepc"
+          ]
+        },
+        {
+          "csr_addr_hex": "0x342",
+          "csr_name": "mcause",
+          "in_vexriscv_csrid_all_37": true,
+          "instruction_count": 1,
+          "sites": [
+            "0x60060492: csrr\ta0, mcause"
+          ]
+        },
+        {
+          "csr_addr_hex": "0x343",
+          "csr_name": "mtval",
+          "in_vexriscv_csrid_all_37": true,
+          "instruction_count": 1,
+          "sites": [
+            "0x6006049A: csrr\ta2, mtval"
+          ]
+        }
+      ],
+      "pmp_csr_count_0x3a0_0x3bf": 0,
+      "unimplemented_csr_count": 0,
+      "pmp_violations": [],
+      "unimplemented_violations": [],
+      "pass": true
+    },
+    "stage_b_x4p_firmware_elf": {
+      "vexriscv_axi4_csrid_all_whitelist_size": 37,
+      "zicsr_instructions_inspected": 7,
+      "accessed_csrs": [
+        {
+          "csr_addr_hex": "0x300",
+          "csr_name": "mstatus",
+          "in_vexriscv_csrid_all_37": true,
+          "instruction_count": 3,
+          "sites": [
+            "0x6006845E: csrci\tmstatus, 0x8",
+            "0x600684CA: csrci\tmstatus, 0x8",
+            "0x6006B32C: csrci\tmstatus, 0x8"
+          ]
+        },
+        {
+          "csr_addr_hex": "0x305",
+          "csr_name": "mtvec",
+          "in_vexriscv_csrid_all_37": true,
+          "instruction_count": 1,
+          "sites": [
+            "0x60068410: csrw\tmtvec, t0"
+          ]
+        },
+        {
+          "csr_addr_hex": "0x341",
+          "csr_name": "mepc",
+          "in_vexriscv_csrid_all_37": true,
+          "instruction_count": 1,
+          "sites": [
+            "0x60068496: csrr\ta1, mepc"
+          ]
+        },
+        {
+          "csr_addr_hex": "0x342",
+          "csr_name": "mcause",
+          "in_vexriscv_csrid_all_37": true,
+          "instruction_count": 1,
+          "sites": [
+            "0x60068492: csrr\ta0, mcause"
+          ]
+        },
+        {
+          "csr_addr_hex": "0x343",
+          "csr_name": "mtval",
+          "in_vexriscv_csrid_all_37": true,
+          "instruction_count": 1,
+          "sites": [
+            "0x6006849A: csrr\ta2, mtval"
+          ]
+        }
+      ],
+      "pmp_csr_count_0x3a0_0x3bf": 0,
+      "unimplemented_csr_count": 0,
+      "pmp_violations": [],
+      "unimplemented_violations": [],
+      "pass": true
+    }
+  },
+  "boot0_rom_build": {
+    "linker_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_boot0.ld",
+    "elf_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_boot0_rom.elf",
+    "elf_size_bytes": 49984,
+    "elf_sha256": "9a2e4d6d2a044997d74a132aa735afa6677795a8ee682d3be15cd077fed4e4a4",
+    "bin_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_boot0_rom.bin",
+    "bin_size_bytes": 30800,
+    "bin_sha256": "795a9ffef91bbcdbcfba8eaa2a5cdf39da9ff6ccb0393ae628ad312016d28b26",
+    "base_addr_hex": "0x60060000",
+    "entry_trampoline_addr_hex": "0x60060300",
+    "boot0_start_addr_hex": "0x60060400",
+    "slot_size_bytes": 32768,
+    "nv_antirollback_addr_hex": "0x60160000",
+    "nv_antirollback_slot_a_hex": "0x60160000",
+    "nv_antirollback_slot_b_hex": "0x60160020",
+    "nv_antirollback_journal_bytes": 64,
+    "pmp_csrs_accessed": 0,
+    "accessed_csrs": [
+      {
+        "csr_addr_hex": "0x300",
+        "csr_name": "mstatus",
+        "in_vexriscv_csrid_all_37": true,
+        "instruction_count": 5,
+        "sites": [
+          "0x6006045E: csrci\tmstatus, 0x8",
+          "0x600604CA: csrci\tmstatus, 0x8",
+          "0x600621E6: csrrci\ta6, mstatus, 0x8",
+          "0x6006224A: csrsi\tmstatus, 0x8",
+          "0x60063CE6: csrci\tmstatus, 0x8"
+        ]
+      },
+      {
+        "csr_addr_hex": "0x305",
+        "csr_name": "mtvec",
+        "in_vexriscv_csrid_all_37": true,
+        "instruction_count": 1,
+        "sites": [
+          "0x60060410: csrw\tmtvec, t0"
+        ]
+      },
+      {
+        "csr_addr_hex": "0x341",
+        "csr_name": "mepc",
+        "in_vexriscv_csrid_all_37": true,
+        "instruction_count": 1,
+        "sites": [
+          "0x60060496: csrr\ta1, mepc"
+        ]
+      },
+      {
+        "csr_addr_hex": "0x342",
+        "csr_name": "mcause",
+        "in_vexriscv_csrid_all_37": true,
+        "instruction_count": 1,
+        "sites": [
+          "0x60060492: csrr\ta0, mcause"
+        ]
+      },
+      {
+        "csr_addr_hex": "0x343",
+        "csr_name": "mtval",
+        "in_vexriscv_csrid_all_37": true,
+        "instruction_count": 1,
+        "sites": [
+          "0x6006049A: csrr\ta2, mtval"
+        ]
+      }
+    ],
+    "dcache_flush_0x500f_sites": [
+      "0x60062234",
+      "0x60063082"
+    ],
+    "address_tamper_audit": {
+      "forbidden_address_violations": [],
+      "rrc_sfr_rrccr_write_only_stores": 2,
+      "pass": true
+    },
+    "signature_in_flash_audit": {
+      "jal_instruction_hex": "0x3000006F",
+      "entry_trampoline_0x300_hex": "0x1000006F",
+      "version_hex": "0x00000100",
+      "magic_hex": [
+        "0x79756D79",
+        "0x42616F33"
+      ],
+      "function_code_hex": "0x00000004",
+      "anti_rollback": 1,
+      "signed_len": 30668,
+      "signing_pubkey_hex": "1c9beae32aeac87507c18094387eff1c74614282affd8152d871352edf3f58bb",
+      "embedded_pubkey0_hex": "3d595cf7b8148d3ca3956a06fe79813c5cada681dcf9a3e0e7bfc44929ab4d8f",
+      "keyslot0_tag": "x4p1",
+      "pubkeys_slots_1_to_3_zeroed": true,
+      "ed25519ph_verified": true
+    },
+    "signing_metadata": {
+      "format": "SignatureInFlash (betrusted-io/xous-core libs/bao1x-api/src/signatures.rs)",
+      "sigblock_len": 768,
+      "unsigned_len": 132,
+      "jal_instruction": "0x3000006F",
+      "entry_trampoline_at_0x300": "0x1000006F",
+      "version": "0x00000100",
+      "magic": [
+        "0x79756D79",
+        "0x42616F33"
+      ],
+      "function_code": "0x00000004",
+      "function_code_int": 4,
+      "anti_rollback": 1,
+      "aad_len": 0,
+      "signed_len": 30668,
+      "payload_after_sigblock_bytes": 30032,
+      "total_bin_size": 30800,
+      "padding_416b_zero_verified": true,
+      "signed_domain": "RFC 8032 \u00a75.1 Ed25519ph(dom2(1, '') + SHA-512(image[132 : 132 + signed_len]))",
+      "signing_pubkey_hex": "1c9beae32aeac87507c18094387eff1c74614282affd8152d871352edf3f58bb",
+      "signing_key_role": "xous_boot1_developer_slot3_dev",
+      "embedded_pubkey0_hex": "3d595cf7b8148d3ca3956a06fe79813c5cada681dcf9a3e0e7bfc44929ab4d8f",
+      "embedded_pubkey0_tag": "x4p1",
+      "keyslot0_tag": "x4p1",
+      "pubkeys_slots_1_to_3_zeroed": true,
+      "xous_dev_key_forbidden_in_embedded_pubkeys": true,
+      "rfc8032_test1_key_rejected": true,
+      "ed25519_pubkey_hex": "1c9beae32aeac87507c18094387eff1c74614282affd8152d871352edf3f58bb",
+      "ed25519ph_sig_hex": "f452e3862e7bc9068c8f00fc27b501a348f2cd4635d8b306f7eb1321797a0b02d48e583bfca56f1b2e2011a97e58e7c79c81644c57e5f5dd239dbb3e89f28804",
+      "image_sha512_hex": "407999191bd0d882407e9f63d031614cd7d2014d3bfd566b7e9e3f4f70e6a6040117068fad2ff4213bbc6b4a919d186794c286f217da4fed70cf7b6eab4ac118",
+      "signed_bin_sha256": "795a9ffef91bbcdbcfba8eaa2a5cdf39da9ff6ccb0393ae628ad312016d28b26",
+      "rfc8032_ed25519_and_ed25519ph_self_test_pass": true,
+      "elf_boot_sig_patched": true,
+      "elf_reextract_byte_identical": true
+    },
+    "elf_sections": {
+      ".boot_sig": {
+        "size_bytes": 768,
+        "addr_hex": "0x60060000"
+      },
+      ".text.entry": {
+        "size_bytes": 256,
+        "addr_hex": "0x60060300"
+      },
+      ".text": {
+        "size_bytes": 29772,
+        "addr_hex": "0x60060400"
+      },
+      ".data": {
+        "size_bytes": 4,
+        "addr_hex": "0x611F0000"
+      },
+      ".bss": {
+        "size_bytes": 1356,
+        "addr_hex": "0x611F0004"
+      },
+      ".riscv.attributes": {
+        "size_bytes": 78,
+        "addr_hex": "0x00000000"
+      },
+      ".comment": {
+        "size_bytes": 133,
+        "addr_hex": "0x00000000"
+      }
+    },
+    "elf_summary": {
+      "text": 30796,
+      "data": 4,
+      "bss": 1356,
+      "dec": 32156
+    }
+  },
+  "rv32imac_build": {
+    "compiler": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/bin/clang",
+    "linker": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/bin/ld.lld",
+    "target_flags": "--target=riscv32 -march=rv32imac -mabi=ilp32 -Os -Wall -Wextra -Werror -Wconversion -Wsign-conversion -Wshadow -Wmissing-prototypes -ffreestanding -nostdlib -fno-builtin -ffunction-sections -fdata-sections -I/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x",
+    "linker_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_x4p.ld",
+    "elf_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_x4p_firmware.elf",
+    "elf_size_bytes": 108496,
+    "elf_sha256": "f0a40dd86da515b8ee63f611155bb9a79193c133e2a120e76fddd1d61b52e0cd",
+    "bin_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_x4p_firmware.bin",
+    "signed_bin_path": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/bao_x4p_firmware_signed.bin",
+    "bin_size_bytes": 68572,
+    "bin_sha256": "d904d2812f32d1814167caf3fbd5d4823283cfa6e069c9780c60229a7f5abb1f",
+    "stage_b_slot_base_hex": "0x60068000",
+    "stage_b_entry_addr_hex": "0x60068300",
+    "stage_b_start_addr_hex": "0x60068400",
+    "stage_b_allowed_function_codes_hex": [
+      "0x00100000",
+      "0x00100001"
+    ],
+    "warnings_count": 0,
+    "boot_sig_loadable_768b": true,
+    "boot_sig_post_link_signed": true,
+    "no_silent_sim_key_fallback_enforced": true,
+    "makefile_no_default_key_enforced": true,
+    "makefile_all_non_clean_goals_guarded": true,
+    "no_default_seed_enforced": true,
+    "zero_private_seed_in_repo": true,
+    "stage_b_rram_writer_symbols_linked": 0,
+    "pmp_csrs_accessed": 0,
+    "accessed_csrs": [
+      {
+        "csr_addr_hex": "0x300",
+        "csr_name": "mstatus",
+        "in_vexriscv_csrid_all_37": true,
+        "instruction_count": 3,
+        "sites": [
+          "0x6006845E: csrci\tmstatus, 0x8",
+          "0x600684CA: csrci\tmstatus, 0x8",
+          "0x6006B32C: csrci\tmstatus, 0x8"
+        ]
+      },
+      {
+        "csr_addr_hex": "0x305",
+        "csr_name": "mtvec",
+        "in_vexriscv_csrid_all_37": true,
+        "instruction_count": 1,
+        "sites": [
+          "0x60068410: csrw\tmtvec, t0"
+        ]
+      },
+      {
+        "csr_addr_hex": "0x341",
+        "csr_name": "mepc",
+        "in_vexriscv_csrid_all_37": true,
+        "instruction_count": 1,
+        "sites": [
+          "0x60068496: csrr\ta1, mepc"
+        ]
+      },
+      {
+        "csr_addr_hex": "0x342",
+        "csr_name": "mcause",
+        "in_vexriscv_csrid_all_37": true,
+        "instruction_count": 1,
+        "sites": [
+          "0x60068492: csrr\ta0, mcause"
+        ]
+      },
+      {
+        "csr_addr_hex": "0x343",
+        "csr_name": "mtval",
+        "in_vexriscv_csrid_all_37": true,
+        "instruction_count": 1,
+        "sites": [
+          "0x6006849A: csrr\ta2, mtval"
+        ]
+      }
+    ],
+    "address_tamper_audit": {
+      "forbidden_address_violations": [],
+      "rrc_sfr_rrccr_write_only_stores": 0,
+      "pass": true
+    },
+    "signature_in_flash_audit": {
+      "jal_instruction_hex": "0x3000006F",
+      "entry_trampoline_0x300_hex": "0x1000006F",
+      "version_hex": "0x00000100",
+      "magic_hex": [
+        "0x79756D79",
+        "0x42616F33"
+      ],
+      "function_code_hex": "0x00100000",
+      "anti_rollback": 1,
+      "signed_len": 68440,
+      "signing_pubkey_hex": "3d595cf7b8148d3ca3956a06fe79813c5cada681dcf9a3e0e7bfc44929ab4d8f",
+      "embedded_pubkey0_hex": "3d595cf7b8148d3ca3956a06fe79813c5cada681dcf9a3e0e7bfc44929ab4d8f",
+      "keyslot0_tag": "x4p1",
+      "pubkeys_slots_1_to_3_zeroed": true,
+      "ed25519ph_verified": true
+    },
+    "signing_metadata": {
+      "format": "SignatureInFlash (betrusted-io/xous-core libs/bao1x-api/src/signatures.rs)",
+      "sigblock_len": 768,
+      "unsigned_len": 132,
+      "jal_instruction": "0x3000006F",
+      "entry_trampoline_at_0x300": "0x1000006F",
+      "version": "0x00000100",
+      "magic": [
+        "0x79756D79",
+        "0x42616F33"
+      ],
+      "function_code": "0x00100000",
+      "function_code_int": 1048576,
+      "anti_rollback": 1,
+      "aad_len": 0,
+      "signed_len": 68440,
+      "payload_after_sigblock_bytes": 67804,
+      "total_bin_size": 68572,
+      "padding_416b_zero_verified": true,
+      "signed_domain": "RFC 8032 \u00a75.1 Ed25519ph(dom2(1, '') + SHA-512(image[132 : 132 + signed_len]))",
+      "signing_pubkey_hex": "3d595cf7b8148d3ca3956a06fe79813c5cada681dcf9a3e0e7bfc44929ab4d8f",
+      "signing_key_role": "project_hsm_or_oem_key",
+      "embedded_pubkey0_hex": "3d595cf7b8148d3ca3956a06fe79813c5cada681dcf9a3e0e7bfc44929ab4d8f",
+      "embedded_pubkey0_tag": "x4p1",
+      "keyslot0_tag": "x4p1",
+      "pubkeys_slots_1_to_3_zeroed": true,
+      "xous_dev_key_forbidden_in_embedded_pubkeys": true,
+      "rfc8032_test1_key_rejected": true,
+      "ed25519_pubkey_hex": "3d595cf7b8148d3ca3956a06fe79813c5cada681dcf9a3e0e7bfc44929ab4d8f",
+      "ed25519ph_sig_hex": "52adb44c8387f7c067a5a98924331b074fbbe909a0338540eeb1506761016a2c1d9d779aa6d7fa1de6ca81e24d5f5020d691ec59bdbc2c4c7d4af528bc31d306",
+      "image_sha512_hex": "dd02ba28685b6d304e686f9f69dcdf9c72647ffd1b05b5a699a2c6b3b22fd2af2b2f5bef9d978e7d5f1160d85c4d493f99f8320990e514af502fe31bc03a5d89",
+      "signed_bin_sha256": "d904d2812f32d1814167caf3fbd5d4823283cfa6e069c9780c60229a7f5abb1f",
+      "rfc8032_ed25519_and_ed25519ph_self_test_pass": true,
+      "elf_boot_sig_patched": true,
+      "elf_reextract_byte_identical": true
+    },
+    "real_trap_dispatcher_linked": true,
+    "real_rfc8032_ed25519ph_linked": true,
+    "dcache_flush_0x500f_sites": [
+      "0x60070ac2",
+      "0x60071442",
+      "0x600714c8"
+    ],
+    "public_driver_functions_total": 177,
+    "public_driver_functions_linked": 177,
+    "public_driver_linkage_pct": 100.0,
+    "verified_silicon_kernels_7_of_7": {
+      "bao_verified_cw2017_mv": {
+        "lean_def": "cw2017MvKernelBytes",
+        "lean_proof_file": "BaoX4ProSiliconKernelsProof.lean",
+        "size_bytes": 20,
+        "insns": 5,
+        "bytes_hex": "9312250033055500130585001355450067800000",
+        "app_bin_offset_hex": "0x0004D4",
+        "app_elf_vma_hex": "0x600684D4",
+        "boot0_bin_offset_hex": "0x0004D4",
+        "boot0_elf_vma_hex": "0x600604D4",
+        "verbatim_match_in_app_bin": true,
+        "verbatim_match_in_boot0_bin": true
+      },
+      "bao_verified_fl_warm_cool_split": {
+        "lean_def": "flWarmCoolSplitKernelBytes",
+        "lean_proof_file": "BaoX4ProSiliconKernelsProof.lean",
+        "size_bytes": 44,
+        "insns": 11,
+        "bytes_hex": "b302b5029382220393d22200371300001303b347b382620293d21201b3055540139305013365530067800000",
+        "app_bin_offset_hex": "0x0004E8",
+        "app_elf_vma_hex": "0x600684E8",
+        "boot0_bin_offset_hex": "0x0004E8",
+        "boot0_elf_vma_hex": "0x600604E8",
+        "verbatim_match_in_app_bin": true,
+        "verbatim_match_in_boot0_bin": true
+      },
+      "bao_verified_msc_lba_bounds": {
+        "lean_def": "mscLbaBoundsKernelBytes",
+        "lean_proof_file": "BaoX4ProSiliconKernelsProof.lean",
+        "size_bytes": 32,
+        "insns": 8,
+        "bytes_hex": "b332a6003303a640b333b300333eb000b3e2720093b2120033f5c20167800000",
+        "app_bin_offset_hex": "0x000514",
+        "app_elf_vma_hex": "0x60068514",
+        "boot0_bin_offset_hex": "0x000514",
+        "boot0_elf_vma_hex": "0x60060514",
+        "verbatim_match_in_app_bin": true,
+        "verbatim_match_in_boot0_bin": true
+      },
+      "bao_verified_gt911_transform": {
+        "lean_def": "gt911TransformKernelBytes",
+        "lean_proof_file": "BaoX4ProSiliconKernelsProof.lean",
+        "size_bytes": 20,
+        "insns": 5,
+        "bytes_hex": "9302f01db382b2409392020133e5a20067800000",
+        "app_bin_offset_hex": "0x000534",
+        "app_elf_vma_hex": "0x60068534",
+        "boot0_bin_offset_hex": "0x000534",
+        "boot0_elf_vma_hex": "0x60060534",
+        "verbatim_match_in_app_bin": true,
+        "verbatim_match_in_boot0_bin": true
+      },
+      "bao_verified_ct_eq4_words": {
+        "lean_def": "ctEq4WordsKernelBytes",
+        "lean_proof_file": "BaoX4ProBootSiliconKernelsProof.lean",
+        "size_bytes": 36,
+        "insns": 9,
+        "bytes_hex": "b342e50033c3f500b3e2620033430601b3e2620033c31601b3e2620013b5120067800000",
+        "app_bin_offset_hex": "0x000548",
+        "app_elf_vma_hex": "0x60068548",
+        "boot0_bin_offset_hex": "0x000548",
+        "boot0_elf_vma_hex": "0x60060548",
+        "verbatim_match_in_app_bin": true,
+        "verbatim_match_in_boot0_bin": true
+      },
+      "bao_verified_boot_hdr_gate": {
+        "lean_def": "bootHdrGateKernelBytes",
+        "lean_proof_file": "BaoX4ProBootSiliconKernelsProof.lean",
+        "size_bytes": 48,
+        "insns": 12,
+        "bytes_hex": "b342d50013f33500b3e2620033b3e500b3e26200b383c50033b37700b3e2620093b2120033b3750033f5620067800000",
+        "app_bin_offset_hex": "0x00056C",
+        "app_elf_vma_hex": "0x6006856C",
+        "boot0_bin_offset_hex": "0x00056C",
+        "boot0_elf_vma_hex": "0x6006056C",
+        "verbatim_match_in_app_bin": true,
+        "verbatim_match_in_boot0_bin": true
+      },
+      "bao_verified_wdt_reload": {
+        "lean_def": "wdtReloadKernelBytes",
+        "lean_proof_file": "BaoX4ProBootSiliconKernelsProof.lean",
+        "size_bytes": 16,
+        "insns": 4,
+        "bytes_hex": "b7b20000938262ae3305550267800000",
+        "app_bin_offset_hex": "0x00059C",
+        "app_elf_vma_hex": "0x6006859C",
+        "boot0_bin_offset_hex": "0x00059C",
+        "boot0_elf_vma_hex": "0x6006059C",
+        "verbatim_match_in_app_bin": true,
+        "verbatim_match_in_boot0_bin": true
+      }
+    },
+    "elf_sections": {
+      ".boot_sig": {
+        "size_bytes": 768,
+        "addr_hex": "0x60068000"
+      },
+      ".text.entry": {
+        "size_bytes": 256,
+        "addr_hex": "0x60068300"
+      },
+      ".text": {
+        "size_bytes": 67544,
+        "addr_hex": "0x60068400"
+      },
+      ".data": {
+        "size_bytes": 4,
+        "addr_hex": "0x61000000"
+      },
+      ".bss": {
+        "size_bytes": 133580,
+        "addr_hex": "0x61000004"
+      },
+      ".dma_buffers": {
+        "size_bytes": 40960,
+        "addr_hex": "0x50000000"
+      },
+      ".udc_dma_buffers": {
+        "size_bytes": 20480,
+        "addr_hex": "0x50020000"
+      },
+      ".riscv.attributes": {
+        "size_bytes": 78,
+        "addr_hex": "0x00000000"
+      },
+      ".comment": {
+        "size_bytes": 133,
+        "addr_hex": "0x00000000"
+      }
+    },
+    "elf_summary": {
+      "text": 68568,
+      "data": 4,
+      "bss": 195020,
+      "dec": 263592
+    },
+    "per_object_sizes": {
+      "bao_boot0_crt0.o": {
+        "text": 230,
+        "data": 0,
+        "bss": 0,
+        "dec": 230
+      },
+      "bao_boot0_rom_entry.o": {
+        "text": 1542,
+        "data": 0,
+        "bss": 1344,
+        "dec": 2886
+      },
+      "bao_boot_stage.o": {
+        "text": 10317,
+        "data": 0,
+        "bss": 0,
+        "dec": 10317
+      },
+      "bao_boot_stage_boot0.o": {
+        "text": 11019,
+        "data": 0,
+        "bss": 0,
+        "dec": 11019
+      },
+      "bao_ed25519.o": {
+        "text": 9482,
+        "data": 0,
+        "bss": 0,
+        "dec": 9482
+      },
+      "bao_epd_driver.o": {
+        "text": 15313,
+        "data": 0,
+        "bss": 0,
+        "dec": 15313
+      },
+      "bao_ereader_policy.o": {
+        "text": 3484,
+        "data": 0,
+        "bss": 22401,
+        "dec": 25885
+      },
+      "bao_fat32.o": {
+        "text": 7025,
+        "data": 0,
+        "bss": 0,
+        "dec": 7025
+      },
+      "bao_frontlight_wifi_companion.o": {
+        "text": 6210,
+        "data": 0,
+        "bss": 0,
+        "dec": 6210
+      },
+      "bao_i2c_sensors.o": {
+        "text": 4770,
+        "data": 2,
+        "bss": 0,
+        "dec": 4772
+      },
+      "bao_sd_spi_bio_dma.o": {
+        "text": 7211,
+        "data": 0,
+        "bss": 2,
+        "dec": 7213
+      },
+      "bao_usb_msc_udc.o": {
+        "text": 10025,
+        "data": 0,
+        "bss": 0,
+        "dec": 10025
+      },
+      "bao_verified_kernels.o": {
+        "text": 216,
+        "data": 0,
+        "bss": 0,
+        "dec": 216
+      },
+      "bao_x4p_crt0.o": {
+        "text": 230,
+        "data": 0,
+        "bss": 0,
+        "dec": 230
+      },
+      "bao_x4p_main.o": {
+        "text": 3057,
+        "data": 61440,
+        "bss": 111172,
+        "dec": 175669
+      },
+      "bao_x4p_runtime.o": {
+        "text": 74,
+        "data": 0,
+        "bss": 0,
+        "dec": 74
+      }
+    }
+  },
+  "bio_kernels_static_errata_audit": {
+    "bio_core0_esp32c5_spi": {
+      "words": 46,
+      "bytes": 184,
+      "checkBioWords_pass": true,
+      "violations": []
+    },
+    "bio_core3_mem2mem_dma": {
+      "words": 14,
+      "bytes": 56,
+      "checkBioWords_pass": true,
+      "violations": []
+    }
+  },
+  "host_mock_verification": {
+    "binary": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/baochip1x/build/test_bao_x4p_drivers",
+    "sanitizers": [
+      "AddressSanitizer",
+      "UndefinedBehaviorSanitizer"
+    ],
+    "suites_passed": 23,
+    "suites_failed": 0,
+    "out_of_tree_cwd_verified": true,
+    "cases": [
+      "test_01_tamper_and_dma_guards",
+      "test_02_epd_all_three_controllers_and_arbiter",
+      "test_03_i2c0_gt911_cw2017_bm8563_rtc",
+      "test_04_sd_spi_retry_pad_float_and_bio_core3_dma",
+      "test_05_corigine_usb_udc_trb_ring_and_scsi_msc",
+      "test_06_frontlight_esp32c5_bio_spi_and_standalone_powerdown",
+      "test_07_cold_boot_ed25519_ticktimer_adc_and_trap",
+      "test_08_signed_firmware_bin_end_to_end",
+      "test_09_epd_subwindow_half_temp_and_smart_policy",
+      "test_10_epd_4way_rotation_involution_and_atkinson_dither",
+      "test_11_sd_cmd18_cmd25_fat32_cyclic_guard_and_msc_mutex",
+      "test_12_composite_usb_cdc_acm_and_msc_partial_rmw",
+      "test_13_button_debounce_gt911_gestures_and_3tier_sleep_policy",
+      "test_14_esp_hosted_wifi_book_sync_to_fat32_and_auto_poweroff",
+      "test_15_boot0_rom_anti_rollback_external_key_and_7_verified_kernels",
+      "test_16_stage_a_usb_dfu_recovery_after_corrupt_0x60068000",
+      "test_17_interactive_ereader_multi_pass_event_loop_page_turns",
+      "test_18_rfc8032_ed25519ph_vector_and_vendor_sig_in_flash_both_bins",
+      "test_19_dfu_upgrade_advances_and_persists_anti_rollback_counter",
+      "test_20_rram_32b_staged_alignment_bounds_and_readback_fault_injection",
+      "test_21_dual_slot_ab_anti_rollback_power_loss_recovery_and_strict_stage_b_func_codes",
+      "test_22_two_hop_boot1_dev_slot3_to_x4p1_trust_chain_and_dev_key_rejection",
+      "test_23_rev_k_unified_4x_tps22919_active_high_zero_gpiopu_and_pf1_wifi_itwt_wake"
+    ],
+    "coverage": {
+      "vendor_boot1_reference_archived": true,
+      "two_hop_boot1_dev_slot3_to_x4p1_stage_a_and_stage_b_ed25519ph": true,
+      "vexriscv_axi4_37_csr_whitelist_zero_pmp_and_zero_stage_b_rram_writers": true,
+      "dual_slot_ab_0x60160000_0x60160020_anti_rollback_and_strict_loader_to_app_funcs": true,
+      "rram_32b_staged_writes_and_fail_closed_readback_io_check": true,
+      "atomic_makefile_and_no_silent_sim_key_fallback": true,
+      "all_7_of_7_lean_silicon_verified_rv32_kernels_verbatim_in_shipped_bins": true,
+      "all_public_driver_functions_100pct_linked_in_shipped_elf": true,
+      "wlcsp71_47_rev_e_standalone_pins_and_tamper_dma_guards": true,
+      "interactive_multi_pass_ereader_loop_page_turns_and_zero_destructive_cdc_cmds": true,
+      "rev_k_4x_tps22919_active_high_zero_gpiopu_sn74axc4t774_ioff_and_pf1_wifi_itwt_wake": true,
+      "argv0_relative_bin_lookup_passes_from_arbitrary_cwd": true
+    }
+  }
+}
