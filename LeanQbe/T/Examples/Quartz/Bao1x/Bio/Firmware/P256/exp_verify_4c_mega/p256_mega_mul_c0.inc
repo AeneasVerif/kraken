@@ -1,7 +1,8 @@
 /*
- * Spin-off E18 Option X Core 0 Master: 2x-Unrolled 4-iter fe_mul_2c_master + FUSED MUL3 + FUSED subfifo!
- *   - 0-mis32 2x-unrolled a[0..2]*b[0..7] (saves ~280 B vs 8x unrolled; finishes ~300 cyc BEFORE slave -> 0 cyc loss!)
- *   - Exact 0-mis32 .Lmont_red8_fifo3 + Mode 1 (MUL3) + Mode 2 (subfifo) from E3 p256_dist_mul.inc!
+ * Spin-off E18 Option X: 0-Race Event-Synchronized 1x-Looped fe_mul_2c_master
+ *   - Shared by Core 0 (F0=x16, full Mode 0/1/2 + disp/nodisp) and Core 2 (F1=x17, MEGA_MASTER_SIMPLE)
+ *   - Exact hardware event barriers (x27/x28/x29/x30) around EVERY bidirectional FIFO turnaround
+ *   - Bug 3 fixed: .Lc0x_mul3 exits via .Lcsub_p_reg (strictly [0, P), zero A >= P overflow!)
  */
 #ifndef P256_MEGA_MUL_C0_INC
 #define P256_MEGA_MUL_C0_INC
@@ -42,12 +43,22 @@
     add     t0, t0, a4
 .endm
 
+/* Mode bits in 56(sp):
+ *   bit 2 (4): need_wait before popping P_hi[0] (always 1 for dispatch; 1 on C2 nodisp too)
+ *   bits [1:0]: 0 = normal (.Lcsub_p_reg), 1 = fused *3 -> [0, P), 2 = fused subfifo */
     .balign 4
 fe_mul_2c_master:
     DIST_PUSH_HI5 DIST_FIFO, a1
     DIST_PUSH8    DIST_FIFO, a2
+    .option rvc
+    li      t0, 4
+    j       .Lc0x_entry
+    .balign 4
 fe_mul_2c_nodisp_master:
     .option rvc
+#ifdef MEGA_MASTER_SIMPLE
+    li      t0, 4               /* C2 nodisp always follows C2->C3 push (D0 or Z1[3..7]) */
+#else
     li      t0, 0
     j       .Lc0x_entry
     .balign 4
@@ -59,6 +70,14 @@ fe_mul_2c_nodisp_mul3_master:
 fe_mul_2c_nodisp_subfifo_master:
     .option rvc
     li      t0, 2
+    j       .Lc0x_entry
+    .balign 4
+fe_mul_2c_disp_subfifo_master:
+    DIST_PUSH_HI5 DIST_FIFO, a1
+    DIST_PUSH8    DIST_FIFO, a2
+    .option rvc
+    li      t0, 6               /* dispatch (wait=4) + subfifo (2) */
+#endif
     .balign 4
 .Lc0x_entry:
     .option rvc
@@ -71,35 +90,39 @@ fe_mul_2c_nodisp_subfifo_master:
     lw      s1,  4(a1)
     lw      gp,  8(a1)
 
-    /* Fast 4x-unrolled 2-iter loop (ONLY 2 iters -> ~2,040 cyc, saves ~140k cyc!) */
+    /* Compact 1x-unrolled 8-iter loop for a[0..2] * b[0..7] -> P_lo[0..10] */
     li      t1, 0
     li      t2, 0
     li      t0, 0
     mv      tp, sp
-    li      x26, 2
+    li      x26, 8
     .option rvc
     .balign 4
 .Lc0x_lp:
     C0_MUL3_ROT  0,  0, t1, t2, t0
-    C0_MUL3_ROT  4,  4, t2, t0, t1
-    C0_MUL3_ROT  8,  8, t0, t1, t2
-    C0_MUL3_ROT 12, 12, t1, t2, t0
-    /* Remaining 3 limbs are in (t2, t0, t1); rotate to (t1, t2, t0) for iter 2 */
     .option rvc
-    mv      a3, t2              /* 2B */
-    mv      t2, t0              /* 2B */
-    mv      t0, t1              /* 2B */
-    mv      t1, a3              /* 2B */
-    addi    a2, a2, 16          /* 2B */
-    addi    tp, tp, 16          /* 2B */
-    addi    x26, x26, -1        /* 2B */
-    c.nop                       /* 2B -> 0-mis32! */
+    mv      a3, t2
+    mv      t2, t0
+    mv      t0, t1
+    mv      t1, a3
+    addi    a2, a2, 4
+    addi    tp, tp, 4
+    addi    x26, x26, -1
+    c.nop
     .option norvc
     bnez    x26, .Lc0x_lp
 
     sw      t1, 32(sp)          /* P_lo[8] */
     sw      t2, 36(sp)          /* P_lo[9] */
     sw      t0, 40(sp)          /* P_lo[10] */
+
+    /* Hardware event barrier before popping P_hi[0..12] whenever master pushed inputs */
+    lw      a3, 56(sp)
+    andi    a3, a3, 4
+    beqz    a3, .Lc0x_red8
+    li      x27, MEGA_MASTER_WAIT_BIT
+    mv      a3, x30
+    mv      x29, x27
 
     /* Exact 0-mis32 unrolled .Lmont_red8_fifo3 */
     .option rvc
@@ -316,14 +339,31 @@ fe_mul_2c_nodisp_subfifo_master:
     .option rvc
     lw      ra, 44(sp)
     lw      a0, 48(sp)
+#ifdef MEGA_MASTER_SIMPLE
+    addi    sp, sp, 64
+    /* Master finished popping P_hi[12]: acknowledge slave (F1 empty, C2->C3 ready)! */
+    .option norvc
+    li      a3, MEGA_MASTER_ACK_BIT
+    .option rvc
+    mv      x28, a3
+    j       .Lcsub_p_reg
+#else
     lw      a5, 56(sp)
     addi    sp, sp, 64
-    beqz    a5, .Lcsub_p_reg
-    addi    a5, a5, -1
+    andi    a5, a5, 3
+    li      a3, 2
+    beq     a5, a3, .Lc0x_subfifo
+    /* Non-subfifo (mode 0 or 1): master finished popping P_hi[12], acknowledge C1! */
     .option norvc
-    beqz    a5, .Lc0x_mul3
+    li      a3, MEGA_MASTER_ACK_BIT
+    .option rvc
+    mv      x28, a3
+    beqz    a5, .Lcsub_p_reg
+    j       .Lc0x_mul3
 
     /* Mode 2: Fused (MontRed(a*b) - pop(DIST_FIFO)) mod P -> 0..28(a0) */
+.Lc0x_subfifo:
+    .option norvc
     and     a3, s0, s1
     and     a3, a3, gp
     addi    a3, a3, 1
@@ -383,9 +423,14 @@ fe_mul_2c_nodisp_subfifo_master:
     sub     a2, a2, a4
     .option rvc
     add     t0, t0, a5
+    /* Master finished popping subfifo[7]: acknowledge C1 (F0 empty, C0->C1 ready)! */
+    .option norvc
+    li      a3, MEGA_MASTER_ACK_BIT
+    .option rvc
+    mv      x28, a3
     j       .Lfe_sub_cadd_p
 
-    /* Mode 1: Fused 3 * U mod P in [0, 2^256) */
+    /* Mode 1: Fused 3 * U mod P STRICTLY in [0, P) (Bug 3 fix: exits via .Lcsub_p_reg!) */
     .option rvc
     .balign 4
 .Lc0x_mul3:
@@ -423,8 +468,9 @@ fe_mul_2c_nodisp_subfifo_master:
     sub     a1, a1, t1
     sub     t1, t0, a3
     add     a2, a2, t1
-    sltu    t0, a2, t1
+    sltu    a4, a2, t1
     .option rvc
-    j       .Lcsub_p_sub_only
+    j       .Lcsub_p_reg
+#endif
 
 #endif /* P256_MEGA_MUL_C0_INC */

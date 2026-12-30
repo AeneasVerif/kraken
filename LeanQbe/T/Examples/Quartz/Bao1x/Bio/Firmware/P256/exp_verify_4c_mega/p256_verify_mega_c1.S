@@ -64,18 +64,26 @@ fe_halve:
     ret
 
 #define DIST_FIFO x16
-#define NEED_MUL2C_SLAVE
+#define MEGA_SLAVE_ACK_BIT 0x80
 #include "exp_dist_mul/p256_dist_mul.inc"
+#include "p256_mega_mul_slave.inc"
 
     .balign 4
-c1_drain44:
-    li      a3, 44
-    j       .Lc1_dr
-c1_drain10:
-    li      a3, 10
-.Lc1_dr:
-    addi    a3, a3, -1
-    bnez    a3, .Lc1_dr
+c1_wait_c0:
+    li      x27, 0x40
+    mv      a3, x30
+    mv      x29, x27
+    ret
+
+    .balign 4
+c1_ack_c0:
+    li      a3, 0x80
+    mv      x28, a3
+    ret
+
+    .balign 4
+c1_pop8_x19:
+    DIST_POP8 x19, a0
     ret
 
     .balign 4
@@ -112,6 +120,7 @@ c1_get_x_ptr:
     add     a1, a1, a3
     ret
 1:  slli    a3, a3, 5
+    c.nop
     la      a1, tbl_x_G
     add     a1, a1, a3
     ret
@@ -138,8 +147,9 @@ c1_helper_lp:
     addi    a0, sp, 288
     add     a0, a0, a3
 .Lc1h_push_dr:
+    jal     ra, c1_ack_c0
     jal     ra, c1_push8_x16
-    jal     ra, c1_drain10
+    jal     ra, c1_wait_c0
     j       .Lc1h_lp
 .Lc1h_st_ovl:
     mv      a3, x16
@@ -163,7 +173,7 @@ c1_helper_lp:
     j       .Lc1h_pop_lp
 .Lc1h_mul:
     jal     ra, fe_mul_2c_slave
-    jal     ra, c1_drain44
+    jal     ra, c1_wait_c0
     j       .Lc1h_lp
 .Lc1h_ret:
     lw      ra, 548(sp)
@@ -269,11 +279,12 @@ main:
     mv      a3, x16             /* ok_curve */
     beqz    a3, .Lc1_done
 
-    /* Pop u1 -> 0(sp), u2 -> 32(sp); encode w=6 for G (base=0), w=4 for Q (base=16)! */
+    /* Pop u1 -> 0(sp), u2 -> 32(sp); ack C0 (F0 empty -> C1->C0!); encode w=6 for G, w=4 for Q! */
     mv      a0, sp
     jal     ra, c1_pop8_x16
     addi    a0, sp, 32
     jal     ra, c1_pop8_x16
+    jal     ra, c1_ack_c0
 
     addi    a0, sp, 288
     mv      a1, sp
@@ -342,7 +353,7 @@ main:
     sw      a4, 560(sp)
     li      a3, 1
     mv      x16, a3
-    jal     ra, c1_drain10
+    jal     ra, c1_wait_c0
     jal     ra, c1_dbl_body
     j       .Lc1_dbl_until
 
@@ -359,7 +370,6 @@ main:
     jal     ra, c1_copy8
     mv      a0, sp
     jal     ra, c1_push8_x16
-    jal     ra, c1_drain44
     j       .Lc1_sh_lp
 
 .Lc1_do_madd:
@@ -370,13 +380,14 @@ main:
     mv      x16, a1
     jal     ra, c1_get_x_ptr
     sw      a1, 544(sp)
-    jal     ra, c1_drain10
+    jal     ra, c1_wait_c0
 
-    /* Wave 1: Z1Z1 = Z1*Z1 -> pop Z1Z1 -> 32(sp) */
+    /* Wave 1: Z1Z1 = Z1*Z1 -> pop Z1Z1 -> 32(sp), ack C0! */
     jal     ra, fe_mul_2c_slave
-    jal     ra, c1_drain44
+    jal     ra, c1_wait_c0
     addi    a0, sp, 32
     jal     ra, c1_pop8_x16
+    jal     ra, c1_ack_c0
 
     /* Wave 2: U2 = x2 * Z1Z1 (nodisp!) */
     lw      a1, 544(sp)
@@ -385,11 +396,11 @@ main:
     lw      x16, 8(a1)
     addi    a2, sp, 32
     jal     ra, fe_mul_2c_nodisp_slave
-    jal     ra, c1_drain44
+    jal     ra, c1_wait_c0
 
     /* Wave 3: HH = H*H */
     jal     ra, fe_mul_2c_slave
-    jal     ra, c1_drain44
+    jal     ra, c1_wait_c0
 
     /* Pop status from C0 (F0) */
     mv      a3, x16
@@ -399,24 +410,25 @@ main:
 
     /* Wave 4: V = X1 * HH */
     jal     ra, fe_mul_2c_slave
-    jal     ra, c1_drain44
-    /* Wave 5: R2 = r*r -> HIDDEN forward HHH from C2(F3) -> C0(F0) for FUSED subfifo (R2 - HHH)! */
+    jal     ra, c1_wait_c0
+    /* Wave 5: R2 = r*r -> forward HHH from C2(F3) -> C0(F0) for FUSED subfifo (R2 - HHH)! */
     jal     ra, fe_mul_2c_slave
     addi    a0, sp, 32
-    DIST_POP8 x19, a0
+    jal     ra, c1_pop8_x19
     addi    a0, sp, 32
     jal     ra, c1_push8_x16
-    jal     ra, c1_drain44
-    /* Wave 6: T1 = r * dV -> HIDDEN forward T2 from C2(F3) -> C0(F0) for FUSED subfifo (T1 - T2)! */
+    jal     ra, c1_wait_c0
+    /* Wave 6: T1 = r * dV -> forward T2 from C2(F3) -> C0(F0) for FUSED subfifo (T1 - T2)! */
     jal     ra, fe_mul_2c_slave
     addi    a0, sp, 32
-    DIST_POP8 x19, a0
+    jal     ra, c1_pop8_x19
     addi    a0, sp, 32
     jal     ra, c1_push8_x16
-    jal     ra, c1_drain44
-    /* Pop X3 -> 0(sp) */
+    jal     ra, c1_wait_c0
+    /* Pop X3 -> 0(sp), ack C0! */
     mv      a0, sp
     jal     ra, c1_pop8_x16
+    jal     ra, c1_ack_c0
     j       .Lc1_sh_lp
 
 .Lc1_madd_dbl:
@@ -425,6 +437,7 @@ main:
 .Lc1_madd_inf:
     li      a3, 1
     sw      a3, 568(sp)
+    jal     ra, c1_ack_c0
     j       .Lc1_sh_lp
 
 .Lc1_sh_tail:
@@ -437,13 +450,13 @@ main:
     sw      a4, 560(sp)
     li      a3, 1
     mv      x16, a3
-    jal     ra, c1_drain10
+    jal     ra, c1_wait_c0
     jal     ra, c1_dbl_body
     j       .Lc1_tail_lp
 
 .Lc1_sh_end:
     mv      x16, zero
-    jal     ra, c1_drain10
+    jal     ra, c1_wait_c0
     jal     ra, c1_helper_lp
 
 .Lc1_done:
@@ -458,46 +471,47 @@ main:
     .balign 4
 c1_dbl_body:
     sw      ra, 548(sp)
-    /* Wave 1: Zsq = Z1*Z1 -> pop Zsq -> 32(sp) */
+    /* Wave 1: Zsq = Z1*Z1 -> pop Zsq -> 32(sp), ack C0! */
     jal     ra, fe_mul_2c_slave
-    jal     ra, c1_drain44
+    jal     ra, c1_wait_c0
     addi    a0, sp, 32
     jal     ra, c1_pop8_x16
+    jal     ra, c1_ack_c0
 
-    /* Prep 1 (PARALLEL!): d = X1 - Zsq (433 cyc! C0 fuses *3 in Wave 2!) */
+    /* Prep 1: d = X1 - Zsq, pop A1 from C0 (F0) -> 96(sp), ack C0, push d[0..2] -> C0 (F0)! */
     addi    a0, sp, 64
     mv      a1, sp
     addi    a2, sp, 32
     jal     ra, fe_sub
 
-    /* Push d[0..2] -> C0 (F0), pop A1 from C0 (F2) -> 96(sp)! */
+    addi    a0, sp, 96
+    jal     ra, c1_pop8_x16
+    jal     ra, c1_ack_c0
     lw      x16, 64(sp)
     lw      x16, 68(sp)
     lw      x16, 72(sp)
-    addi    a0, sp, 96
-    DIST_POP8 x18, a0
 
     /* Wave 2: A = 3 * d * A1 (nodisp! C0 fuses *3!) */
     addi    a1, sp, 64
     addi    a2, sp, 96
     jal     ra, fe_mul_2c_nodisp_slave
-    jal     ra, c1_drain44
+    jal     ra, c1_wait_c0
 
-    /* Wave 3: pop A -> 128(sp), A2_sq = A * A (nodisp!) */
+    /* Wave 3: pop A -> 128(sp), ack C0, A2_sq = A * A (nodisp!) */
     addi    a0, sp, 128
     jal     ra, c1_pop8_x16
+    jal     ra, c1_ack_c0
     addi    a1, sp, 128
     addi    a2, sp, 128
     jal     ra, fe_mul_2c_nodisp_slave
 
-    /* Prep 3: pop 3*D directly from C2 (F3), drain, pop A2_sq -> 96(sp), dX = 3*D - A2_sq! */
+    /* Prep 3: pop 3*D from C2 (F3), wait C0, pop A2_sq -> 96(sp), ack C0, dX = 3*D - A2_sq! */
     addi    a0, sp, 32
-    DIST_POP8 x19, a0
-    li      a3, 36
-1:  addi    a3, a3, -1
-    bnez    a3, 1b
+    jal     ra, c1_pop8_x19
+    jal     ra, c1_wait_c0
     addi    a0, sp, 96
     jal     ra, c1_pop8_x16
+    jal     ra, c1_ack_c0
     addi    a0, sp, 64
     addi    a1, sp, 32
     addi    a2, sp, 96
@@ -511,24 +525,25 @@ c1_dbl_body:
     addi    a2, sp, 128
     jal     ra, fe_mul_2c_nodisp_slave
 
-    /* Hidden Y0h: pop Y0 from C2 (F3), single-pass fe_halve (~580 cyc), push Y0h -> C0 (F0) for FUSED subfifo! */
+    /* Hidden Y0h: pop Y0 from C2 (F3), fe_halve, push Y0h -> C0 (F0), wait C0, pop X3, ack C0! */
     addi    a0, sp, 32
-    DIST_POP8 x19, a0
+    jal     ra, c1_pop8_x19
     addi    a0, sp, 32
     addi    a1, sp, 32
     jal     ra, fe_halve
     addi    a0, sp, 32
     jal     ra, c1_push8_x16
 
-    jal     ra, c1_drain10      /* C0 pops Y0h in lockstep inside subfifo (after 580-cyc fe_halve)! */
+    jal     ra, c1_wait_c0
     mv      a0, sp
     jal     ra, c1_pop8_x16     /* X3 -> 0(sp) */
+    jal     ra, c1_ack_c0
     lw      ra, 548(sp)
     ret
 
     .section .rodata
     .balign 4
-    .word   0
+    .word   0, 0, 0
 c1_p0_consts:
 /* cid 0=const_P, 1=R_P, 2=R2_P, 3=B_MONT, 4=INV2_P_R3_20, then tbl_x_G (512 B)! */
 #define MEGA_NEED_CONST_P

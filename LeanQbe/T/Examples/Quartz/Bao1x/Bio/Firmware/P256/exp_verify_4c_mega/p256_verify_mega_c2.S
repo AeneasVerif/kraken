@@ -19,8 +19,11 @@ _start:
 #include "exp_dist_mul/p256_dist_addsub.inc"
 
 #define DIST_FIFO x17
-#define NEED_MUL2C_MASTER
+#define MEGA_MASTER_SIMPLE
+#define MEGA_MASTER_ACK_BIT  0x100
+#define MEGA_MASTER_WAIT_BIT 0x200
 #include "exp_dist_mul/p256_dist_mul.inc"
+#include "p256_mega_mul_c0.inc"
 
     .balign 4
 c2_copy8:                       /* a0=dst, a1=src */
@@ -51,10 +54,16 @@ c2_lt8:                         /* a0=x, a1=y -> a0 = (x < y) */
     ret
 
     .balign 4
-c2_drain64:
-    li      a3, 64
-1:  addi    a3, a3, -1
-    bnez    a3, 1b
+c2_wait_c3:
+    li      x27, 0x200
+    mv      a3, x30
+    mv      x29, x27
+    ret
+
+    .balign 4
+c2_ack_c3:
+    li      a3, 0x100
+    mv      x28, a3
     ret
 
     .balign 4
@@ -166,13 +175,14 @@ main:
     jal     ra, c2_push8_x17    /* r -> C3 (blocks until C3 finishes inv mod N!) */
     addi    a0, sp, 128
     jal     ra, c2_push8_x17    /* z -> C3 */
-    jal     ra, c2_drain64      /* let C3 drain z from F1 before C2 pops u1! */
+    jal     ra, c2_wait_c3      /* wait C3 drained z from F1 before C2 pops u1! */
 
-    /* Pop u1 -> 96(sp), u2 -> 128(sp) from C3 (F1) */
+    /* Pop u1 -> 96(sp), u2 -> 128(sp) from C3 (F1), ack C3! */
     addi    a0, sp, 96
     jal     ra, c2_pop8_x17
     addi    a0, sp, 128
     jal     ra, c2_pop8_x17
+    jal     ra, c2_ack_c3
 
     /* Phase 0B: pop ok_curve from C0 (F2), forward to C3 (F1); pop 1Q.y -> 224(sp) before Z_final! */
     mv      a3, x18
@@ -181,16 +191,17 @@ main:
     addi    a0, sp, 224
     jal     ra, c2_pop8_x18     /* 1Q.y from C0 */
 
-    /* Pop Z_final from C0 (F2) -> push to C3 (F1)! */
+    /* Pop Z_final from C0 (F2) -> push to C3 (F1), wait C3 drained Z_final! */
     addi    a0, sp, 160
     jal     ra, c2_pop8_x18
     addi    a0, sp, 160
     jal     ra, c2_push8_x17    /* C3 starts inv mod P! */
-    jal     ra, c2_drain64      /* let C3 drain Z_final from F1 before C2 pops d_p! */
+    jal     ra, c2_wait_c3
 
-    /* Pop d_p from C3 (F1) -> forward to C0 (F3)! */
+    /* Pop d_p from C3 (F1), ack C3 -> forward to C0 (F3)! */
     addi    a0, sp, 160
     jal     ra, c2_pop8_x17
+    jal     ra, c2_ack_c3
     addi    a0, sp, 160
     jal     ra, c2_push8_x19
 

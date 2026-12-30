@@ -101,16 +101,16 @@ bio_p256_image! p256_verify_1core "kern_verify/p256_verify_1core.S" 640
   "6df101e8294c979a24bd837654675b5b0639a3721c41aca741684dea5aec45c9"
 
 bio_p256_image! p256_verify_mega_c0 "exp_verify_4c_mega/p256_verify_mega_c0.S" 384
-  "fc3b5b77c60647311d1f04042c32ec90d41c5da7f7159cf02f32babd623a661a"
+  "b75c13794a0573f1bb9b31a9acfc535d0485ed227dbba99c6c0df228c50de3e2"
 
 bio_p256_image! p256_verify_mega_c1 "exp_verify_4c_mega/p256_verify_mega_c1.S" 640
-  "914186223b5019863e016650eb052b94840f220f6fdd9745d18e11718ef3692f"
+  "843fb450294c244a84b387f5c74766c2395fe31daa3d55a0b44c64e1b4ed63dd"
 
 bio_p256_image! p256_verify_mega_c2 "exp_verify_4c_mega/p256_verify_mega_c2.S" 416
-  "92409b3c115004029e70588f4417b34e541aadb1595be7186e50c1f8bb2c7e1b"
+  "273c8ab2e8658810ffb0d5ff6c97d615127de158697c6863175f2fdf9cc3863a"
 
 bio_p256_image! p256_verify_mega_c3 "exp_verify_4c_mega/p256_verify_mega_c3.S" 384
-  "57547dc8953c48d958361bf0aef5effbcdcacaa9b6b201d3972f0496657e72ff"
+  "9a92784bfcbced74971a0f83ed7104d0d5dcce2df5817d793bd587e32ac68a8a"
 
 /-! ## 5. Grouped Target Collections -/
 
