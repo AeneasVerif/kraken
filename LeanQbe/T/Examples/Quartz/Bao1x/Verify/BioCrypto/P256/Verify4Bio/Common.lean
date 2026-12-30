@@ -139,13 +139,15 @@ theorem megaImageBytes_le_4096 (cid : CoreId) : megaImageBytes cid ≤ 4096 := b
   rcases cid with ⟨n, hn⟩
   match n, hn with
   | 0, _ | 1, _ | 2, _ | 3, _ =>
-    dsimp [megaImageBytes, megaRodataWord, megaRodataLen, megaHwLen, megaTextBytes]; decide
+    dsimp [megaImageBytes, megaRodataWord, megaRodataLen, megaHwLen, megaTextBytes]
+    decide
 
 theorem megaStackWord_le_1024 (cid : CoreId) : megaStackWord cid ≤ 1024 := by
   rcases cid with ⟨n, hn⟩
   match n, hn with
   | 0, _ | 1, _ | 2, _ | 3, _ =>
-    dsimp [megaStackWord, megaRodataWord, megaRodataLen, megaHwLen, megaTextBytes]; decide
+    dsimp [megaStackWord, megaRodataWord, megaRodataLen, megaHwLen, megaTextBytes]
+    decide
 
 /-! ## 2. Chunked `O(1)` Image Accessors & IMEM Loaded Predicate -/
 
@@ -203,14 +205,14 @@ theorem isMegaStackWordAddr_wordIdx_ge {cid : CoreId} {a : W32}
   rcases h with ⟨h1, h2, _⟩
   simp only [megaImageBytes, megaStackWord] at h1 ⊢
   simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
-  omega
+  lia
 
 theorem isMegaStackHalfAddr_wordIdx_ge {cid : CoreId} {a : W32}
     (h : isMegaStackHalfAddr cid a) : megaStackWord cid ≤ (a.extractLsb' 2 10).toNat := by
   rcases h with ⟨h1, h2, _⟩
   simp only [megaImageBytes, megaStackWord] at h1 ⊢
   simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
-  omega
+  lia
 
 theorem megaImemLoaded_of_agreeOutside (cid : CoreId) {im1 im2 : Imem}
     (hld : MegaImemLoaded cid im1)
@@ -222,22 +224,23 @@ theorem megaImemLoaded_of_agreeOutside (cid : CoreId) {im1 im2 : Imem}
         rcases cid with ⟨n, hn⟩
         match n, hn with
         | 0, _ | 1, _ | 2, _ | 3, _ =>
-          dsimp [megaHwLen, megaTextBytes, megaRodataWord]; decide
+          dsimp [megaHwLen, megaTextBytes, megaRodataWord]
+          decide
       unfold megaStackWord
-      omega
+      lia
     have hidx : (BitVec.ofNat 10 (k / 2)).toNat < megaStackWord cid := by
       have hs := megaStackWord_le_1024 cid
       simp only [BitVec.toNat_ofNat]
-      omega
+      lia
     rw [hag (BitVec.ofNat 10 (k / 2)) (Or.inl hidx)]
     exact hld.1 k hk
   · have hlt : megaRodataWord cid + i < megaStackWord cid := by
       unfold megaStackWord
-      omega
+      lia
     have hidx : (BitVec.ofNat 10 (megaRodataWord cid + i)).toNat < megaStackWord cid := by
       have hs := megaStackWord_le_1024 cid
       simp only [BitVec.toNat_ofNat]
-      omega
+      lia
     rw [hag (BitVec.ofNat 10 (megaRodataWord cid + i)) (Or.inl hidx)]
     exact hld.2 i hi
 
@@ -263,23 +266,23 @@ theorem bioFetchHalf_mega (cid : CoreId) {sh : SSt}
     bioFetchHalf cid sh (w32 pc &&& ~~~1#32) = megaHwAt cid (pc / 2) := by
   have htb := megaTextBytes_lt_0x1000 cid
   have htbe := megaTextBytes_even cid
-  have hmask := bv32_even_and_not1 heven (by omega)
+  have hmask := bv32_even_and_not1 heven (by lia)
   have hlt1000 : (w32 pc).toNat < 0x1000 := by
     simp only [BitVec.toNat_ofNat]
-    omega
+    lia
   have hidx : (w32 pc).extractLsb' 2 10 = BitVec.ofNat 10 (pc / 4) := by
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
-    omega
+    lia
   have hb1 : (w32 pc).getLsbD 1 = decide ((pc / 2) % 2 = 1) := by
     simp only [BitVec.getLsbD, BitVec.toNat_ofNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-      Nat.pow_one, Nat.one_and_eq_mod_two, Nat.mod_eq_of_lt (by omega : pc < 2 ^ 32)]
+      Nat.pow_one, Nat.one_and_eq_mod_two, Nat.mod_eq_of_lt (by lia : pc < 2 ^ 32)]
     by_cases hm : (pc / 2) % 2 = 1 <;> simp [hm]
   rw [hmask]
   unfold bioFetchHalf bioReadHalf
   rw [bioReadWord32_of_local cid hlt1000, hidx, hb1]
-  have hhw := hload.1 (pc / 2) (by unfold megaHwLen; omega)
-  rw [show (pc / 2) / 2 = pc / 4 by omega] at hhw
+  have hhw := hload.1 (pc / 2) (by unfold megaHwLen; lia)
+  rw [show (pc / 2) / 2 = pc / 4 by lia] at hhw
   by_cases hm : (pc / 2) % 2 = 1 <;> simpa [hm] using hhw
 
 theorem bioFetchWord32_mega (cid : CoreId) {sh : SSt}
@@ -288,16 +291,16 @@ theorem bioFetchWord32_mega (cid : CoreId) {sh : SSt}
     bioFetchWord32 cid sh (w32 pc &&& ~~~1#32) =
       megaHwAt cid (pc / 2 + 1) ++ megaHwAt cid (pc / 2) := by
   have htb := megaTextBytes_lt_0x1000 cid
-  have hmask := bv32_even_and_not1 heven (by omega)
+  have hmask := bv32_even_and_not1 heven (by lia)
   have hadd2 : w32 pc + 2#32 = w32 (pc + 2) := by
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_add]
-  have hmask2 := bv32_even_and_not1 (pc := pc + 2) (by omega) (by omega)
-  have h1 := bioFetchHalf_mega cid hload heven (by omega)
-  have h2 := bioFetchHalf_mega cid hload (pc := pc + 2) (by omega) hlt
+  have hmask2 := bv32_even_and_not1 (pc := pc + 2) (by lia) (by lia)
+  have h1 := bioFetchHalf_mega cid hload heven (by lia)
+  have h2 := bioFetchHalf_mega cid hload (pc := pc + 2) (by lia) hlt
   rw [hmask] at h1 ⊢
   rw [hmask2] at h2
-  rw [show (pc + 2) / 2 = pc / 2 + 1 by omega] at h2
+  rw [show (pc + 2) / 2 = pc / 2 + 1 by lia] at h2
   unfold bioFetchWord32
   rw [hadd2]
   exact (congrArg (· ++ _) h2).trans (congrArg (_ ++ ·) h1)

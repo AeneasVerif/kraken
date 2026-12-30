@@ -46,7 +46,7 @@ noncomputable def c2LoadYWords (tblYQ : Fin 4 → L32) (cmd : W32)
     (hidx : ((cmd.ushiftRight 2) &&& 31#32).toNat < 20) : L32 :=
   let idx := ((cmd.ushiftRight 2) &&& 31#32).toNat
   let isNeg := ((cmd.ushiftRight 7) &&& 1#32) != 0#32
-  let yWs := if h : idx < 16 then tblYGWords ⟨idx, h⟩ else tblYQ ⟨idx - 16, by omega⟩
+  let yWs := if h : idx < 16 then tblYGWords ⟨idx, h⟩ else tblYQ ⟨idx - 16, by lia⟩
   if isNeg then natToWords32 8 (fpSub 0 (words32Nat yWs)) else yWs
 
 noncomputable def c2MulComm (as bs : L32) : List BioIoOp :=
@@ -193,21 +193,21 @@ noncomputable def c2P1LoopComm (tblYQ : Fin 4 → L32) (x1 y1 z1 : L32) :
 theorem c2Slot_toNat {k : Nat} (hk : k ≤ 10) : (c2Slot k).toNat = 0x0ea0 + 32 * k := by
   unfold c2Slot
   simp only [BitVec.toNat_ofNat]
-  omega
+  lia
 
 theorem c2Sp_add_slot {k : Nat} (hk : k ≤ 10) : c2Sp + w32 (32 * k) = c2Slot k := by
   apply BitVec.eq_of_toNat_eq
   rw [c2Slot_toNat hk]
   unfold c2Sp
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-  omega
+  lia
 
 theorem c2Slot_agree_ne {im0 im1 : Imem} {d k : Nat} (hd : d ≤ 10) (hk : k ≤ 10) (hne : k ≠ d)
     (hag : imemAgreeOutside im0 im1 ((c2Slot d).toNat / 4) ((c2Slot d).toNat / 4 + 8)) :
     readWords im1 (c2Slot k) 8 = readWords im0 (c2Slot k) 8 := by
   have hdN := c2Slot_toNat hd
   have hkN := c2Slot_toNat hk
-  exact readWords_eq_of_agreeOutside hag (by omega) (by omega) (by omega)
+  exact readWords_eq_of_agreeOutside hag (by lia) (by lia) (by lia)
 
 theorem c2Slot_agree_mul {im0 im1 : Imem} {d k : Nat} (hd : d ≤ 10) (hk : k ≤ 10) (hne : k ≠ d)
     (scratch : Nat) (_hscr : scratch ≤ 64)
@@ -221,23 +221,33 @@ theorem c2Slot_agree_mul {im0 im1 : Imem} {d k : Nat} (hd : d ≤ 10) (hk : k �
   have hspN : c2Sp.toNat = 0x0ea0 := by decide
   apply List.ext_getElem (by rw [readWords_length, readWords_length])
   intro i hi1 _
-  have hi : i < 8 := by rw [readWords_length] at hi1; exact hi1
-  rw [readWords_getElem im1 (c2Slot k) 8 i hi (by omega),
-    readWords_getElem im0 (c2Slot k) 8 i hi (by omega)]
+  have hi : i < 8 := by
+    rw [readWords_length] at hi1
+    exact hi1
+  rw [readWords_getElem im1 (c2Slot k) 8 i hi (by lia),
+    readWords_getElem im0 (c2Slot k) 8 i hi (by lia)]
   apply hag
   · right
     have ha : (c2Slot k + w32 (4 * i)).toNat = 0x0ea0 + 32 * k + 4 * i := by
-      rw [BitVec.toNat_add, hkN]; simp only [BitVec.toNat_ofNat]; omega
-    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, ha]; omega
+      rw [BitVec.toNat_add, hkN]
+      simp only [BitVec.toNat_ofNat]
+      lia
+    simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, ha]
+    lia
   · have ha : (c2Slot k + w32 (4 * i)).toNat = 0x0ea0 + 32 * k + 4 * i := by
-      rw [BitVec.toNat_add, hkN]; simp only [BitVec.toNat_ofNat]; omega
+      rw [BitVec.toNat_add, hkN]
+      simp only [BitVec.toNat_ofNat]
+      lia
     have hex : ((c2Slot k + w32 (4 * i)).extractLsb' 2 10).toNat = (0x0ea0 + 32 * k + 4 * i) / 4 :=
       by
-      simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, ha]; omega
+      simp only [BitVec.extractLsb', BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, ha]
+      lia
     rw [hex]
     by_cases hkd : k < d
-    · left; omega
-    · right; omega
+    · left
+      lia
+    · right
+      lia
 
 private theorem readWords_eq_getD {im : Imem} {base : W32} {ws : L32}
     (h : readWords im base 8 = ws) (hhi : base.toNat + 32 ≤ 0x1000) (i : Nat) (hi : i < 8) :
@@ -251,10 +261,12 @@ private theorem readWords_eq_getD {im : Imem} {base : W32} {ws : L32}
   rw [← hg, h1]
 
 private theorem fpAdd_lt_p256 (a b : Nat) : fpAdd a b < p256 := by
-  unfold fpAdd; exact Nat.mod_lt _ (by decide)
+  unfold fpAdd
+  exact Nat.mod_lt _ (by decide)
 
 private theorem fpSub_lt_p256 (a b : Nat) : fpSub a b < p256 := by
-  unfold fpSub; exact Nat.mod_lt _ (by decide)
+  unfold fpSub
+  exact Nat.mod_lt _ (by decide)
 
 private theorem montMul_lt_p256 (a b : Nat) : montMul a b < p256 := by
   unfold montMul LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubMath.p256MontMul
@@ -266,8 +278,8 @@ theorem c2_tblQ_frame {im0 im1 : Imem} {tblYQ : Fin 4 → L32} {d : Nat} (hd : d
     ∀ j : Fin 4, readWords im1 (c2Sp + w32 (224 + 32 * j.val)) 8 = tblYQ j := by
   intro j
   have haddr : c2Sp + w32 (224 + 32 * j.val) = c2Slot (7 + j.val) := by
-    rw [show 224 + 32 * j.val = 32 * (7 + j.val) by omega, c2Sp_add_slot (by omega)]
-  rw [haddr, c2Slot_agree_ne (by omega) (by omega) (by omega) hag, ← haddr]
+    rw [show 224 + 32 * j.val = 32 * (7 + j.val) by lia, c2Sp_add_slot (by lia)]
+  rw [haddr, c2Slot_agree_ne (by lia) (by lia) (by lia) hag, ← haddr]
   exact hQ j
 
 theorem c2_tblQ_frame_mul {im0 im1 : Imem} {tblYQ : Fin 4 → L32} {d scratch : Nat}
@@ -280,8 +292,8 @@ theorem c2_tblQ_frame_mul {im0 im1 : Imem} {tblYQ : Fin 4 → L32} {d scratch : 
     ∀ j : Fin 4, readWords im1 (c2Sp + w32 (224 + 32 * j.val)) 8 = tblYQ j := by
   intro j
   have haddr : c2Sp + w32 (224 + 32 * j.val) = c2Slot (7 + j.val) := by
-    rw [show 224 + 32 * j.val = 32 * (7 + j.val) by omega, c2Sp_add_slot (by omega)]
-  rw [haddr, c2Slot_agree_mul (by omega) (by omega) (by omega) scratch hscr hag, ← haddr]
+    rw [show 224 + 32 * j.val = 32 * (7 + j.val) by lia, c2Sp_add_slot (by lia)]
+  rw [haddr, c2Slot_agree_mul (by lia) (by lia) (by lia) scratch hscr hag, ← haddr]
   exact hQ j
 
 private theorem c2LoadYWords_props (tblYQ : Fin 4 → L32) (cmd : W32)
@@ -314,6 +326,210 @@ private theorem setSReg_with_pc' (c : CSt) (r : Reg) (v npc : W32) :
     { setSReg c r v with pc := npc } = setSReg { c with pc := npc } r v := by
   cases r <;> rfl
 
+@[irreducible] private noncomputable def stepC (c : CSt) (rd : Reg) (v : W32) (sz : Nat) : CSt :=
+  { setSReg c rd v with pc := c.pc + w32 sz }
+@[irreducible] private noncomputable def stepPc (c : CSt) (sz : Nat) : CSt :=
+  { c with pc := c.pc + w32 sz }
+private theorem gr_x0 (c : CSt) : getSReg c .x0 = 0#32 := rfl
+private theorem gr_same (c : CSt) {r : Reg} (hw : isWritableSReg r = true) (v : W32) (sz : Nat) :
+    getSReg (stepC c r v sz) r = v := by
+  unfold stepC
+  rw [getSReg_with_pc, getSReg_setSReg_same c hw v]
+private theorem gr_ne (c : CSt) {r1 r2 : Reg} (hne : (r1 != r2) = true) (v : W32) (sz : Nat) :
+    getSReg (stepC c r2 v sz) r1 = getSReg c r1 := by
+  unfold stepC
+  rw [getSReg_with_pc, getSReg_setSReg_ne c (Ne.symm (reg_bne_ne hne)) v]
+private theorem gr_pc (c : CSt) (r : Reg) (sz : Nat) : getSReg (stepPc c sz) r = getSReg c r := by
+  unfold stepPc
+  exact getSReg_with_pc c _ r
+private theorem eval_cons {pc sz op rest c c1 im im1 pops pops1 io cF imF popsF trF}
+    (he : execMegaMini op sz c im pops = (c1, im1, pops1, io))
+    (h : evalMegaBlock rest c1 im1 pops1 = (cF, imF, popsF, trF)) :
+    evalMegaBlock ((pc, op, sz) :: rest) c im pops = (cF, imF, popsF, (w32 pc, io) :: trF) := by
+  unfold evalMegaBlock
+  rw [he]
+  dsimp only
+  rw [h]
+private theorem pre_lw {pc sz rd base ofs ofs32 rest c im pops bv}
+    (hb : getSReg c base = bv) (hofs : ofs.toBitVec.setWidth 32 = ofs32)
+    (hloc : isLocalWordAddr (bv + ofs32))
+    (hrest : ∀ v, MegaBlockPre 2 rest (stepC c rd v sz) im pops) :
+    MegaBlockPre 2 ((pc, .lw rd base ofs, sz) :: rest) c im pops := by
+  subst hb hofs
+  have h := hrest (im.readWord ((getSReg c base + ofs.toBitVec.setWidth 32).extractLsb' 2 10))
+  unfold stepC at h
+  exact ⟨hloc, h⟩
+private theorem pre_addi {pc sz rd rs1 imm rest c im pops v1 v}
+    (h1 : getSReg c rs1 = v1) (hv : v1 + imm.toBitVec.setWidth 32 = v)
+    (hrest : MegaBlockPre 2 rest (stepC c rd v sz) im pops) :
+    MegaBlockPre 2 ((pc, .imm .addi rd rs1 imm, sz) :: rest) c im pops := by
+  subst h1 hv
+  unfold stepC at hrest
+  exact ⟨trivial, hrest⟩
+private theorem pre_lwFifo {pc sz fid base ofs ofs32 rest c im bv}
+    (hb : getSReg c base = bv) (hofs : ofs.toBitVec.setWidth 32 = ofs32)
+    (hloc : isLocalWordAddr (bv + ofs32))
+    (hrest : MegaBlockPre 2 rest (stepPc c sz) im []) :
+    MegaBlockPre 2 ((pc, .lwFifo fid base ofs, sz) :: rest) c im [] := by
+  subst hb hofs
+  unfold stepPc at hrest
+  exact ⟨hloc, hrest⟩
+private theorem pre_push {pc sz fid rs rest c im pops}
+    (hrest : MegaBlockPre 2 rest (stepPc c sz) im pops) :
+    MegaBlockPre 2 ((pc, .fifoPush fid rs, sz) :: rest) c im pops := by
+  unfold stepPc at hrest
+  exact ⟨trivial, hrest⟩
+private theorem pre_pop {pc sz rd fid rest c im v pops}
+    (hrest : MegaBlockPre 2 rest (stepC c rd v sz) im pops) :
+    MegaBlockPre 2 ((pc, .fifoPop rd fid, sz) :: rest) c im (v :: pops) := by
+  unfold stepC at hrest
+  exact ⟨List.cons_ne_nil _ _, hrest⟩
+private abbrev EvBlk (ops : List (Nat × MegaMiniOp × Nat)) (c : CSt) (im imF : Imem) (pops : L32)
+    (cm : List BioIoOp) (P : CSt → Prop) : Prop :=
+  ∃ cF trF, evalMegaBlock ops c im pops = (cF, imF, [], trF) ∧ commProj trF = cm ∧ P cF
+private theorem ev_done {c : CSt} {im : Imem} {P : CSt → Prop} (hp : P c) :
+    EvBlk [] c im im [] [] P := ⟨c, [], rfl, rfl, hp⟩
+private theorem ev_addi {pc sz rd rs1 imm rest c im imF pops cm P v1 v}
+    (h1 : getSReg c rs1 = v1) (hv : v1 + imm.toBitVec.setWidth 32 = v := by rfl)
+    (hr : EvBlk rest (stepC c rd v sz) im imF pops cm P) :
+    EvBlk ((pc, .imm .addi rd rs1 imm, sz) :: rest) c im imF pops cm P := by
+  obtain ⟨cF, trF, h, hcm, hp⟩ := hr
+  subst h1 hv
+  unfold stepC at h
+  exact ⟨cF, _, eval_cons rfl h, hcm, hp⟩
+private theorem ev_andi {pc sz rd rs1 imm rest c im imF pops cm P v1 v}
+    (h1 : getSReg c rs1 = v1) (hv : v1 &&& imm.toBitVec.setWidth 32 = v := by rfl)
+    (hr : EvBlk rest (stepC c rd v sz) im imF pops cm P) :
+    EvBlk ((pc, .imm .andi rd rs1 imm, sz) :: rest) c im imF pops cm P := by
+  obtain ⟨cF, trF, h, hcm, hp⟩ := hr
+  subst h1 hv
+  unfold stepC at h
+  exact ⟨cF, _, eval_cons rfl h, hcm, hp⟩
+private theorem ev_auipc {pc sz rd rs1} {imm : Int64} {rest} {c : CSt} {im imF pops cm P} {v : W32}
+    (hv : c.pc + ((imm.toBitVec.setWidth 32) <<< (12 : Nat)) = v)
+    (hr : EvBlk rest (stepC c rd v sz) im imF pops cm P) :
+    EvBlk ((pc, .imm .auipc rd rs1 imm, sz) :: rest) c im imF pops cm P := by
+  obtain ⟨cF, trF, h, hcm, hp⟩ := hr
+  subst hv
+  unfold stepC at h
+  exact ⟨cF, _, eval_cons rfl h, hcm, hp⟩
+private theorem ev_add {pc sz rd rs1 rs2 rest c im imF pops cm P v1 v2 v}
+    (h1 : getSReg c rs1 = v1) (h2 : getSReg c rs2 = v2) (hv : v1 + v2 = v := by rfl)
+    (hr : EvBlk rest (stepC c rd v sz) im imF pops cm P) :
+    EvBlk ((pc, .bin .add rd rs1 rs2, sz) :: rest) c im imF pops cm P := by
+  obtain ⟨cF, trF, h, hcm, hp⟩ := hr
+  subst h1 h2 hv
+  unfold stepC at h
+  exact ⟨cF, _, eval_cons rfl h, hcm, hp⟩
+private theorem ev_lw {pc sz rd base ofs ofs32 rest c im imF pops cm P bv v}
+    (hb : getSReg c base = bv) (hofs : ofs.toBitVec.setWidth 32 = ofs32)
+    (hv : im.readWord ((bv + ofs32).extractLsb' 2 10) = v)
+    (hr : EvBlk rest (stepC c rd v sz) im imF pops cm P) :
+    EvBlk ((pc, .lw rd base ofs, sz) :: rest) c im imF pops cm P := by
+  obtain ⟨cF, trF, h, hcm, hp⟩ := hr
+  subst hb hofs hv
+  unfold stepC at h
+  exact ⟨cF, _, eval_cons rfl h, hcm, hp⟩
+private theorem ev_push {pc sz fid rs rest c im imF pops cm P v}
+    (h1 : getSReg c rs = v) (hr : EvBlk rest (stepPc c sz) im imF pops cm P) :
+    EvBlk ((pc, .fifoPush fid rs, sz) :: rest) c im imF pops (.fifoPush fid v :: cm) P := by
+  obtain ⟨cF, trF, h, hcm, hp⟩ := hr
+  subst h1
+  unfold stepPc at h
+  exact ⟨cF, _, eval_cons rfl h, by rw [← hcm]; rfl, hp⟩
+private theorem ev_pushZero {pc sz fid rest c im imF pops cm P}
+    (hr : EvBlk rest (stepPc c sz) im imF pops cm P) :
+    EvBlk ((pc, .fifoPushZero fid, sz) :: rest) c im imF pops (.fifoPush fid 0#32 :: cm) P := by
+  obtain ⟨cF, trF, h, hcm, hp⟩ := hr
+  unfold stepPc at h
+  exact ⟨cF, _, eval_cons rfl h, by rw [← hcm]; rfl, hp⟩
+private theorem ev_pop {pc sz rd fid rest c im imF v pops cm P}
+    (hr : EvBlk rest (stepC c rd v sz) im imF pops cm P) :
+    EvBlk ((pc, .fifoPop rd fid, sz) :: rest) c im imF (v :: pops) (.fifoPop fid v :: cm) P := by
+  obtain ⟨cF, trF, h, hcm, hp⟩ := hr
+  unfold stepC at h
+  exact ⟨cF, _, eval_cons rfl h, by rw [← hcm]; rfl, hp⟩
+private theorem ev_lwFifo {pc sz fid base ofs ofs32 rest c im imF cm P bv v}
+    (hb : getSReg c base = bv) (hofs : ofs.toBitVec.setWidth 32 = ofs32)
+    (hv : im.readWord ((bv + ofs32).extractLsb' 2 10) = v)
+    (hr : EvBlk rest (stepPc c sz) im imF [] cm P) :
+    EvBlk ((pc, .lwFifo fid base ofs, sz) :: rest) c im imF [] (.fifoPush fid v :: cm) P := by
+  obtain ⟨cF, trF, h, hcm, hp⟩ := hr
+  subst hb hofs hv
+  unfold stepPc at h
+  exact ⟨cF, _, eval_cons rfl h, by rw [← hcm]; rfl, hp⟩
+private theorem ev_evSet {pc sz rs rest c im imF pops cm P v m}
+    (h1 : getSReg c rs = v) (hm : v.extractLsb' 0 24 = m)
+    (hr : EvBlk rest (stepPc c sz) im imF pops cm P) :
+    EvBlk ((pc, .evSet rs, sz) :: rest) c im imF pops (.evSet m :: cm) P := by
+  obtain ⟨cF, trF, h, hcm, hp⟩ := hr
+  subst h1 hm
+  unfold stepPc at h
+  exact ⟨cF, _, eval_cons rfl h, by rw [← hcm]; rfl, hp⟩
+private theorem run_blk {n pc ops c im pops imF cm P}
+    (hcert : decodeMegaBlock 2 pc n = some ops) (hpc : c.pc = w32 pc)
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hld : MegaImemLoaded 2 im)
+    (hpre : MegaBlockPre 2 ops c im pops) (hev : EvBlk ops c im imF pops cm P) :
+    ∃ cF trF, commProj trF = cm ∧
+      CoreIoExec 2 trF (fun c' im' => c' = c ∧ im' = im)
+        (fun c' im' => c' = cF ∧ im' = imF ∧ c'.trapped = false ∧ c'.pendingWb = none ∧
+          MegaImemLoaded 2 im') ∧
+      cF.pc = w32 pc + w32 (blockBytes ops) ∧ cF.trapped = false ∧ cF.pendingWb = none ∧ P cF := by
+  obtain ⟨cF, trF, hr, hcm, hp⟩ := hev
+  have hblk := coreIoExec_of_megaBlock 2 n pc ops hcert c im pops hpc hnt hnp hld hpre
+  have hpcF := evalMegaBlock_pc ops c im pops
+  have htrF := (evalMegaBlock_trapped ops c im pops).trans hnt
+  have hnpF := (evalMegaBlock_pendingWb ops c im pops).trans hnp
+  rw [hr] at hblk hpcF htrF hnpF
+  rw [hpc] at hpcF
+  exact ⟨cF, trF, hcm, hblk, hpcF, htrF, hnpF, hp⟩
+private theorem ct {tr1 tr2 P Q'} {cM : CSt} {imM : Imem} {R : CSt → Imem → Prop}
+    (h1 : CoreIoExec 2 tr1 P (fun c im => c = cM ∧ im = imM ∧ R c im))
+    (h2 : CoreIoExec 2 tr2 (fun c im => c = cM ∧ im = imM) Q') :
+    CoreIoExec 2 (tr1 ++ tr2) P Q' :=
+  h1.trans (h2.conseq (fun _ _ h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))
+
+local macro "sreg" : tactic =>
+  `(tactic| repeat first
+    | exact gr_x0 _
+    | apply (gr_pc _ _ _).trans
+    | apply (gr_ne _ rfl _ _).trans
+    | exact gr_same _ rfl _ _)
+
+private theorem i64_32k {k : Nat} (hk : k ≤ 10) :
+    (Int64.ofInt (32 * k)).toBitVec.setWidth 32 = w32 (32 * k) := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth, Int64.toBitVec_ofInt, BitVec.toNat_ofInt, BitVec.toNat_ofNat]
+  lia
+
+private theorem ev_slotArg {pc rd k rest c im imF pops cm P} (hk : k ≤ 10)
+    (hsp : getSReg c .x2 = c2Sp) (hr : EvBlk rest (stepC c rd (c2Slot k) 2) im imF pops cm P) :
+    EvBlk ((if k = 0 then (pc, .bin .add rd .x0 .x2, 2)
+            else (pc, .imm .addi rd .x2 (Int64.ofInt (32 * k)), 2)) :: rest)
+      c im imF pops cm P := by
+  by_cases hk0 : k = 0
+  · subst hk0
+    rw [ite_eq_left rfl]
+    exact ev_add (gr_x0 c) hsp (by rw [BitVec.zero_add]; rfl) hr
+  · rw [ite_eq_right hk0]
+    exact ev_addi hsp (by rw [i64_32k hk, c2Sp_add_slot hk]) hr
+private theorem pre_slotArg {pc rd k rest c im} (hk : k ≤ 10) (hsp : getSReg c .x2 = c2Sp)
+    (hr : MegaBlockPre 2 rest (stepC c rd (c2Slot k) 2) im []) :
+    MegaBlockPre 2
+      ((if k = 0 then (pc, .bin .add rd .x0 .x2, 2)
+        else (pc, .imm .addi rd .x2 (Int64.ofInt (32 * k)), 2)) :: rest) c im [] := by
+  by_cases hk0 : k = 0
+  · subst hk0
+    rw [ite_eq_left rfl]
+    have h0 : getSReg c .x0 + getSReg c .x2 = c2Slot 0 := by
+      rw [gr_x0, BitVec.zero_add, hsp]
+      rfl
+    unfold stepC at hr
+    rw [← h0] at hr
+    exact ⟨trivial, hr⟩
+  · rw [ite_eq_right hk0]
+    exact pre_addi hsp (by rw [i64_32k hk, c2Sp_add_slot hk]) hr
+
 private theorem commProj_pure (pc : W32) : commProj [(pc, .pure)] = [] := rfl
 private theorem commProj_pure_cons (pc : W32) (rest : IoTr) :
     commProj ((pc, .pure) :: rest) = commProj rest := rfl
@@ -336,49 +552,48 @@ theorem c2_call_arg1 (pc k tgt : Nat) (ofs : Int64) (sz : Nat) (hk : k ≤ 10)
     getSReg c1 .x1 = w32 (pc + 2 + sz) ∧ getSReg c1 .x2 = c2Sp ∧
     getSReg c1 .x10 = c2Slot k ∧
     ∀ r, r ≠ .x1 → r ≠ .x10 → getSReg c1 r = getSReg c0 r := by
-  have hw1 : isWritableSReg .x1 = true := by decide
-  have hw10 : isWritableSReg .x10 = true := by decide
-  let ops := if k = 0 then [(pc, MegaMiniOp.bin .add .x10 .x0 .x2, 2)]
-             else [(pc, MegaMiniOp.imm .addi .x10 .x2 (Int64.ofInt (32 * k)), 2)]
-  let r0 := evalMegaBlock ops c0 im0 []
-  have hblk := coreIoExec_of_megaBlock 2 1 pc ops harg c0 im0 [] hpc hnt hnp hld
-    (by dsimp only [ops]; split <;> simp [MegaBlockPre, MegaMiniPre])
-  dsimp only at hblk
-  have hr0Eq : r0.1 = { setSReg c0 .x10 (c2Slot k) with pc := w32 (pc + 2) } ∧
-      r0.2.1 = im0 ∧ r0.2.2.2 = [(w32 pc, .pure)] := by
+  let ops := [if k = 0 then (pc, MegaMiniOp.bin .add .x10 .x0 .x2, 2)
+              else (pc, .imm .addi .x10 .x2 (Int64.ofInt (32 * k)), 2)]
+  have harg' : decodeMegaBlock 2 pc 1 = some ops := by
+    dsimp only [ops]; by_cases hk0 : k = 0 <;> simp [hk0] at harg ⊢ <;> exact harg
+  have he : evalMegaBlock ops c0 im0 [] =
+      ({ setSReg c0 .x10 (c2Slot k) with pc := w32 (pc + 2) }, im0, [], [(w32 pc, .pure)]) := by
     have hpc2 : c0.pc + 2#32 = w32 (pc + 2) := by
-      rw [hpc]; apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]
-    dsimp only [r0, ops]
+      rw [hpc]
+      apply BitVec.eq_of_toNat_eq
+      simp [BitVec.toNat_add, BitVec.toNat_ofNat]
+    dsimp only [ops]
     by_cases hk0 : k = 0
     · subst hk0
-      simp only [↓reduceIte, evalMegaBlock, execMegaMini, evalMegaBinOp, hpc2,
-        show getSReg c0 .x0 = 0#32 from rfl, BitVec.zero_add, hsp]
-      exact ⟨rfl, trivial, trivial⟩
+      rw [ite_eq_left rfl]
+      exact eval_cons (by
+        have h0 : getSReg c0 .x0 + getSReg c0 .x2 = c2Slot 0 := by
+          rw [gr_x0, BitVec.zero_add, hsp]
+          rfl
+        show ({ setSReg c0 .x10 (getSReg c0 .x0 + getSReg c0 .x2) with pc := c0.pc + 2#32 },
+          im0, [], BioIoOp.pure) = _
+        rw [h0, hpc2]) rfl
     · rw [ite_eq_right hk0]
-      simp only [evalMegaBlock, execMegaMini, evalMegaImmOp, hpc2, hsp]
-      have hi : (Int64.ofInt (32 * k)).toBitVec.setWidth 32 = w32 (32 * k) := by
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_setWidth, Int64.toBitVec_ofInt, BitVec.toNat_ofInt,
-          BitVec.toNat_ofNat]
-        omega
-      rw [hi, c2Sp_add_slot hk]
-      exact ⟨rfl, trivial, trivial⟩
-  rw [hr0Eq.1, hr0Eq.2.1, hr0Eq.2.2] at hblk
-  have htr0 : ({ setSReg c0 .x10 (c2Slot k) with pc := w32 (pc + 2) }).trapped = false := hnt
-  have hnp0 : ({ setSReg c0 .x10 (c2Slot k) with pc := w32 (pc + 2) }).pendingWb = none := hnp
+      exact eval_cons (by
+        have h0 : getSReg c0 .x2 + (Int64.ofInt (32 * k)).toBitVec.setWidth 32 = c2Slot k := by
+          rw [hsp, i64_32k hk, c2Sp_add_slot hk]
+        show ({ setSReg c0 .x10 (getSReg c0 .x2 + (Int64.ofInt (32 * k)).toBitVec.setWidth 32)
+          with pc := c0.pc + 2#32 }, im0, [], BioIoOp.pure) = _
+        rw [h0, hpc2]) rfl
+  have hblk := coreIoExec_of_megaBlock 2 1 pc ops harg' c0 im0 [] hpc hnt hnp hld
+    (pre_slotArg hk hsp trivial)
+  rw [he] at hblk
   have hj := coreIoExec_jal_tgt 2 (pc + 2) .x1 ofs sz (w32 tgt) (w32 (pc + 2 + sz))
-    hjal hret htgt htgtEv { setSReg c0 .x10 (c2Slot k) with pc := w32 (pc + 2) } im0
-    rfl htr0 hnp0 hld
+    hjal hret htgt htgtEv { setSReg c0 .x10 (c2Slot k) with pc := w32 (pc + 2) } im0 rfl hnt hnp hld
   have hstEq : { setSReg { setSReg c0 .x10 (c2Slot k) with pc := w32 (pc + 2) }
       .x1 (w32 (pc + 2 + sz)) with pc := w32 tgt } =
       { setSReg (setSReg c0 .x10 (c2Slot k)) .x1 (w32 (pc + 2 + sz)) with pc := w32 tgt } := rfl
   rw [hstEq] at hj
-  refine ⟨by simpa using hblk.trans (hj.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
-    rfl, hnt, hnp,
-    by rw [getSReg_with_pc, getSReg_setSReg_same _ hw1],
+  refine ⟨by simpa using ct hblk hj, rfl, hnt, hnp,
+    by rw [getSReg_with_pc, getSReg_setSReg_same _ rfl],
     by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), getSReg_setSReg_ne _ (by decide),
       hsp],
-    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), getSReg_setSReg_same _ hw10],
+    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), getSReg_setSReg_same _ rfl],
     fun r h1n h10n => by
       rw [getSReg_with_pc, getSReg_setSReg_ne _ (Ne.symm h1n),
         getSReg_setSReg_ne _ (Ne.symm h10n)]⟩
@@ -403,85 +618,26 @@ theorem c2_call_arg2 (pc kd ka tgt : Nat) (ofs : Int64) (sz : Nat)
       c1.pc = w32 tgt ∧ c1.trapped = false ∧ c1.pendingWb = none ∧
       getSReg c1 .x1 = w32 (pc + 4 + sz) ∧ getSReg c1 .x2 = c2Sp ∧
       getSReg c1 .x10 = c2Slot kd ∧ getSReg c1 .x11 = c2Slot ka := by
-  have hw1 : isWritableSReg .x1 = true := by decide
-  have hw10 : isWritableSReg .x10 = true := by decide
-  have hw11 : isWritableSReg .x11 = true := by decide
-  have step1 : ∀ (op : MegaMiniOp) (rd : Reg) (k : Nat) (c : CSt),
-      k ≤ 10 → isWritableSReg rd = true → rd ≠ .x2 → getSReg c .x2 = c2Sp →
-      op = (if k = 0 then .bin .add rd .x0 .x2 else .imm .addi rd .x2 (Int64.ofInt (32 * k))) →
-      let r := execMegaMini op 2 c im0 []
-      r.1.pc = c.pc + 2#32 ∧ r.1.trapped = c.trapped ∧ r.1.pendingWb = c.pendingWb ∧
-      getSReg r.1 rd = c2Slot k ∧ (∀ reg, reg ≠ rd → getSReg r.1 reg = getSReg c reg) ∧
-      MegaMiniPre 2 op c [] ∧ r.2.1 = im0 ∧ r.2.2.1 = [] ∧ r.2.2.2 = .pure := by
-    intro op rd k c hk hwr _ hspc hop
-    subst hop
-    by_cases hk0 : k = 0
-    · subst hk0
-      simp only [↓reduceIte, execMegaMini, evalMegaBinOp, getSReg_with_pc, MegaMiniPre,
-        getSReg_setSReg_same _ hwr, show getSReg c .x0 = 0#32 from rfl, BitVec.zero_add, hspc]
-      exact ⟨trivial, by cases rd <;> rfl, by cases rd <;> rfl, rfl,
-        fun reg hr => getSReg_setSReg_ne _ (Ne.symm hr) _, trivial, trivial, trivial, trivial⟩
-    · rw [ite_eq_right hk0]
-      simp only [execMegaMini, evalMegaImmOp, getSReg_with_pc, MegaMiniPre,
-        getSReg_setSReg_same _ hwr, hspc]
-      have hi : (Int64.ofInt (32 * k)).toBitVec.setWidth 32 = w32 (32 * k) := by
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_setWidth, Int64.toBitVec_ofInt, BitVec.toNat_ofInt,
-          BitVec.toNat_ofNat]
-        omega
-      rw [hi, c2Sp_add_slot hk]
-      exact ⟨trivial, by cases rd <;> rfl, by cases rd <;> rfl, rfl,
-        fun reg hr => getSReg_setSReg_ne _ (Ne.symm hr) _, trivial, trivial, trivial, trivial⟩
-  let op0 := if kd = 0 then MegaMiniOp.bin .add .x10 .x0 .x2
-             else .imm .addi .x10 .x2 (Int64.ofInt (32 * kd))
-  let op1 := if ka = 0 then MegaMiniOp.bin .add .x11 .x0 .x2
-             else .imm .addi .x11 .x2 (Int64.ofInt (32 * ka))
-  let ops : List (Nat × MegaMiniOp × Nat) := [(pc, op0, 2), (pc + 2, op1, 2)]
-  have harg' : decodeMegaBlock 2 pc 2 = some ops := by
-    have heq : [if kd = 0 then (pc, MegaMiniOp.bin .add .x10 .x0 .x2, 2)
-                  else (pc, .imm .addi .x10 .x2 (Int64.ofInt (32 * kd)), 2),
-                if ka = 0 then (pc + 2, .bin .add .x11 .x0 .x2, 2)
-                  else (pc + 2, .imm .addi .x11 .x2 (Int64.ofInt (32 * ka)), 2)] = ops := by
-      dsimp only [ops, op0, op1]; split <;> split <;> rfl
-    rw [← heq]; exact harg
-  have s0 := step1 op0 .x10 kd c0 hkd hw10 (by decide) hsp rfl
-  let cA := (execMegaMini op0 2 c0 im0 []).1
-  have s1 := step1 op1 .x11 ka cA hka hw11 (by decide)
-    ((s0.2.2.2.2.1 .x2 (by decide)).trans hsp) rfl
-  have hpre : MegaBlockPre 2 ops c0 im0 [] := by
-    dsimp only [ops, MegaBlockPre]
-    refine ⟨s0.2.2.2.2.2.1, ?_, trivial⟩
-    simpa only [s0.2.2.2.2.2.2.1, s0.2.2.2.2.2.2.2.1] using s1.2.2.2.2.2.1
-  let r0 := evalMegaBlock ops c0 im0 []
-  have hblk := coreIoExec_of_megaBlock 2 2 pc ops harg' c0 im0 [] hpc hnt hnp hld hpre
-  dsimp only at hblk
-  have hpcB : r0.1.pc = w32 (pc + 4) := by
-    rw [show r0.1.pc = c0.pc + w32 (blockBytes ops) from evalMegaBlock_pc .., hpc]
-    change w32 pc + 4#32 = w32 (pc + 4)
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]
-  have htrB : r0.1.trapped = false := (evalMegaBlock_trapped ..).trans hnt
-  have hnpB : r0.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnp
-  have hrEq : r0.1 = (execMegaMini op1 2 cA im0 []).1 ∧ r0.2.1 = im0 ∧ commProj r0.2.2.2 = [] := by
-    dsimp only [r0, ops, evalMegaBlock]
-    rw [s0.2.2.2.2.2.2.1, s0.2.2.2.2.2.2.2.1, s0.2.2.2.2.2.2.2.2]
-    change (execMegaMini op1 2 cA im0 []).1 = _ ∧ (execMegaMini op1 2 cA im0 []).2.1 = im0 ∧ _
-    rw [s1.2.2.2.2.2.2.1, s1.2.2.2.2.2.2.2.2]
-    exact ⟨rfl, rfl, rfl⟩
+  obtain ⟨cA, trA, hcmA, hblk, hpcA, hntA, hnpA, hspA, h10A, h11A⟩ :=
+    run_blk harg hpc hnt hnp hld
+      (P := fun c => getSReg c .x2 = c2Sp ∧ getSReg c .x10 = c2Slot kd ∧ getSReg c .x11 = c2Slot ka)
+      (pre_slotArg hkd hsp <| pre_slotArg hka (by sreg; exact hsp) trivial)
+      (ev_slotArg hkd hsp <| ev_slotArg hka (by sreg; exact hsp) <|
+        ev_done ⟨by sreg; exact hsp, by sreg, by sreg⟩)
+  have hpc4 : cA.pc = w32 (pc + 4) := by
+    rw [hpcA]; by_cases h1 : kd = 0 <;> by_cases h2 : ka = 0 <;>
+      simp only [h1, h2, ↓reduceIte, blockBytes] <;>
+      (apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat])
   have hj := coreIoExec_jal_tgt 2 (pc + 4) .x1 ofs sz (w32 tgt) (w32 (pc + 4 + sz))
-    hjal hret htgt htgtEv r0.1 im0 hpcB htrB hnpB hld
-  have hblk' : CoreIoExec 2 r0.2.2.2 (fun c im => c = c0 ∧ im = im0)
-      (fun c im => c = r0.1 ∧ im = im0) :=
-    hblk.conseq (fun _ _ h => h) (fun c im ⟨hc, him, _, _, _⟩ => ⟨hc, him.trans hrEq.2.1⟩)
-  refine ⟨_, { setSReg r0.1 .x1 (w32 (pc + 4 + sz)) with pc := w32 tgt },
-    by rw [commProj_append, hrEq.2.2]; rfl,
-    hblk'.trans hj,
-    rfl, htrB, hnpB,
-    by rw [getSReg_with_pc, getSReg_setSReg_same _ hw1],
-    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hrEq.1,
-        s1.2.2.2.2.1 .x2 (by decide), s0.2.2.2.2.1 .x2 (by decide), hsp],
-    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hrEq.1,
-        s1.2.2.2.2.1 .x10 (by decide), s0.2.2.2.1],
-    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hrEq.1, s1.2.2.2.1]⟩
+    hjal hret htgt htgtEv cA im0 hpc4 hntA hnpA hld
+  exact ⟨_, { setSReg cA .x1 (w32 (pc + 4 + sz)) with pc := w32 tgt },
+    by
+      rw [commProj_append, hcmA]
+      rfl, ct hblk hj, rfl, hntA, hnpA,
+    by rw [getSReg_with_pc, getSReg_setSReg_same _ rfl],
+    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hspA],
+    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), h10A],
+    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), h11A]⟩
 
 theorem c2_call_arg3 (pc kd ka kb tgt : Nat) (ofs : Int64) (sz : Nat)
     (hkd : kd ≤ 10) (hka : ka ≤ 10) (hkb : kb ≤ 10) (htgtEv : w32 tgt &&& ~~~1#32 = w32 tgt)
@@ -505,103 +661,30 @@ theorem c2_call_arg3 (pc kd ka kb tgt : Nat) (ofs : Int64) (sz : Nat)
       c1.pc = w32 tgt ∧ c1.trapped = false ∧ c1.pendingWb = none ∧
       getSReg c1 .x1 = w32 (pc + 6 + sz) ∧ getSReg c1 .x2 = c2Sp ∧
       getSReg c1 .x10 = c2Slot kd ∧ getSReg c1 .x11 = c2Slot ka ∧ getSReg c1 .x12 = c2Slot kb := by
-  have hw1 : isWritableSReg .x1 = true := by decide
-  have hw10 : isWritableSReg .x10 = true := by decide
-  have hw11 : isWritableSReg .x11 = true := by decide
-  have hw12 : isWritableSReg .x12 = true := by decide
-  have step1 : ∀ (op : MegaMiniOp) (rd : Reg) (k : Nat) (c : CSt),
-      k ≤ 10 → isWritableSReg rd = true → rd ≠ .x2 → getSReg c .x2 = c2Sp →
-      op = (if k = 0 then .bin .add rd .x0 .x2 else .imm .addi rd .x2 (Int64.ofInt (32 * k))) →
-      let r := execMegaMini op 2 c im0 []
-      r.1.pc = c.pc + 2#32 ∧ r.1.trapped = c.trapped ∧ r.1.pendingWb = c.pendingWb ∧
-      getSReg r.1 rd = c2Slot k ∧ (∀ reg, reg ≠ rd → getSReg r.1 reg = getSReg c reg) ∧
-      MegaMiniPre 2 op c [] ∧ r.2.1 = im0 ∧ r.2.2.1 = [] ∧ r.2.2.2 = .pure := by
-    intro op rd k c hk hwr _ hspc hop
-    subst hop
-    by_cases hk0 : k = 0
-    · subst hk0
-      simp only [↓reduceIte, execMegaMini, evalMegaBinOp, getSReg_with_pc, MegaMiniPre,
-        getSReg_setSReg_same _ hwr, show getSReg c .x0 = 0#32 from rfl, BitVec.zero_add, hspc]
-      exact ⟨trivial, by cases rd <;> rfl, by cases rd <;> rfl, rfl,
-        fun reg hr => getSReg_setSReg_ne _ (Ne.symm hr) _, trivial, trivial, trivial, trivial⟩
-    · rw [ite_eq_right hk0]
-      simp only [execMegaMini, evalMegaImmOp, getSReg_with_pc, MegaMiniPre,
-        getSReg_setSReg_same _ hwr, hspc]
-      have hi : (Int64.ofInt (32 * k)).toBitVec.setWidth 32 = w32 (32 * k) := by
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_setWidth, Int64.toBitVec_ofInt, BitVec.toNat_ofInt,
-          BitVec.toNat_ofNat]
-        omega
-      rw [hi, c2Sp_add_slot hk]
-      exact ⟨trivial, by cases rd <;> rfl, by cases rd <;> rfl, rfl,
-        fun reg hr => getSReg_setSReg_ne _ (Ne.symm hr) _, trivial, trivial, trivial, trivial⟩
-  let op0 := if kd = 0 then MegaMiniOp.bin .add .x10 .x0 .x2
-             else .imm .addi .x10 .x2 (Int64.ofInt (32 * kd))
-  let op1 := if ka = 0 then MegaMiniOp.bin .add .x11 .x0 .x2
-             else .imm .addi .x11 .x2 (Int64.ofInt (32 * ka))
-  let op2 := if kb = 0 then MegaMiniOp.bin .add .x12 .x0 .x2
-             else .imm .addi .x12 .x2 (Int64.ofInt (32 * kb))
-  let ops : List (Nat × MegaMiniOp × Nat) := [(pc, op0, 2), (pc + 2, op1, 2), (pc + 4, op2, 2)]
-  have harg' : decodeMegaBlock 2 pc 3 = some ops := by
-    have heq : [if kd = 0 then (pc, MegaMiniOp.bin .add .x10 .x0 .x2, 2)
-                  else (pc, .imm .addi .x10 .x2 (Int64.ofInt (32 * kd)), 2),
-                if ka = 0 then (pc + 2, .bin .add .x11 .x0 .x2, 2)
-                  else (pc + 2, .imm .addi .x11 .x2 (Int64.ofInt (32 * ka)), 2),
-                if kb = 0 then (pc + 4, .bin .add .x12 .x0 .x2, 2)
-                  else (pc + 4, .imm .addi .x12 .x2 (Int64.ofInt (32 * kb)), 2)] = ops := by
-      dsimp only [ops, op0, op1, op2]; split <;> split <;> split <;> rfl
-    rw [← heq]; exact harg
-  have s0 := step1 op0 .x10 kd c0 hkd hw10 (by decide) hsp rfl
-  let cA := (execMegaMini op0 2 c0 im0 []).1
-  have s1 := step1 op1 .x11 ka cA hka hw11 (by decide)
-    ((s0.2.2.2.2.1 .x2 (by decide)).trans hsp) rfl
-  let cB := (execMegaMini op1 2 cA im0 []).1
-  have s2 := step1 op2 .x12 kb cB hkb hw12 (by decide)
-    ((s1.2.2.2.2.1 .x2 (by decide)).trans ((s0.2.2.2.2.1 .x2 (by decide)).trans hsp)) rfl
-  have hpre : MegaBlockPre 2 ops c0 im0 [] := by
-    dsimp only [ops, MegaBlockPre]
-    rw [s0.2.2.2.2.2.2.1, s0.2.2.2.2.2.2.2.1]
-    refine ⟨s0.2.2.2.2.2.1, s1.2.2.2.2.2.1, ?_, trivial⟩
-    change MegaMiniPre 2 op2 cB (execMegaMini op1 2 cA im0 []).2.2.1
-    rw [s1.2.2.2.2.2.2.2.1]
-    exact s2.2.2.2.2.2.1
-  let r0 := evalMegaBlock ops c0 im0 []
-  have hblk := coreIoExec_of_megaBlock 2 3 pc ops harg' c0 im0 [] hpc hnt hnp hld hpre
-  dsimp only at hblk
-  have hpcC : r0.1.pc = w32 (pc + 6) := by
-    rw [show r0.1.pc = c0.pc + w32 (blockBytes ops) from evalMegaBlock_pc .., hpc]
-    change w32 pc + 6#32 = w32 (pc + 6)
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]
-  have htrC : r0.1.trapped = false := (evalMegaBlock_trapped ..).trans hnt
-  have hnpC : r0.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnp
-  have hrEq : r0.1 = (execMegaMini op2 2 cB im0 []).1 ∧ r0.2.1 = im0 ∧ commProj r0.2.2.2 = [] := by
-    dsimp only [r0, ops, evalMegaBlock]
-    rw [s0.2.2.2.2.2.2.1, s0.2.2.2.2.2.2.2.1, s0.2.2.2.2.2.2.2.2]
-    have h1 : (execMegaMini op1 2 cA im0 []).2.1 = im0 := s1.2.2.2.2.2.2.1
-    have h2 : (execMegaMini op1 2 cA im0 []).2.2.1 = [] := s1.2.2.2.2.2.2.2.1
-    have h3 : (execMegaMini op1 2 cA im0 []).2.2.2 = .pure := s1.2.2.2.2.2.2.2.2
-    rw [h1, h2, h3]
-    change (execMegaMini op2 2 cB im0 []).1 = _ ∧ (execMegaMini op2 2 cB im0 []).2.1 = im0 ∧ _
-    rw [s2.2.2.2.2.2.2.1, s2.2.2.2.2.2.2.2.2]
-    exact ⟨rfl, rfl, rfl⟩
+  obtain ⟨cA, trA, hcmA, hblk, hpcA, hntA, hnpA, hspA, h10A, h11A, h12A⟩ :=
+    run_blk harg hpc hnt hnp hld
+      (P := fun c => getSReg c .x2 = c2Sp ∧ getSReg c .x10 = c2Slot kd ∧
+        getSReg c .x11 = c2Slot ka ∧ getSReg c .x12 = c2Slot kb)
+      (pre_slotArg hkd hsp <| pre_slotArg hka (by sreg; exact hsp) <|
+        pre_slotArg hkb (by sreg; exact hsp) trivial)
+      (ev_slotArg hkd hsp <| ev_slotArg hka (by sreg; exact hsp) <|
+        ev_slotArg hkb (by sreg; exact hsp) <|
+        ev_done ⟨by sreg; exact hsp, by sreg, by sreg, by sreg⟩)
+  have hpc6 : cA.pc = w32 (pc + 6) := by
+    rw [hpcA]; by_cases h1 : kd = 0 <;> by_cases h2 : ka = 0 <;> by_cases h3 : kb = 0 <;>
+      simp only [h1, h2, h3, ↓reduceIte, blockBytes] <;>
+      (apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat])
   have hj := coreIoExec_jal_tgt 2 (pc + 6) .x1 ofs sz (w32 tgt) (w32 (pc + 6 + sz))
-    hjal hret htgt htgtEv r0.1 im0 hpcC htrC hnpC hld
-  have hblk' : CoreIoExec 2 r0.2.2.2 (fun c im => c = c0 ∧ im = im0)
-      (fun c im => c = r0.1 ∧ im = im0) :=
-    hblk.conseq (fun _ _ h => h) (fun c im ⟨hc, him, _, _, _⟩ => ⟨hc, him.trans hrEq.2.1⟩)
-  refine ⟨_, { setSReg r0.1 .x1 (w32 (pc + 6 + sz)) with pc := w32 tgt },
-    by rw [commProj_append, hrEq.2.2]; rfl,
-    hblk'.trans hj,
-    rfl, htrC, hnpC,
-    by rw [getSReg_with_pc, getSReg_setSReg_same _ hw1],
-    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hrEq.1,
-        s2.2.2.2.2.1 .x2 (by decide), s1.2.2.2.2.1 .x2 (by decide),
-        s0.2.2.2.2.1 .x2 (by decide), hsp],
-    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hrEq.1,
-        s2.2.2.2.2.1 .x10 (by decide), s1.2.2.2.2.1 .x10 (by decide), s0.2.2.2.1],
-    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hrEq.1,
-        s2.2.2.2.2.1 .x11 (by decide), s1.2.2.2.1],
-    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hrEq.1, s2.2.2.2.1]⟩
+    hjal hret htgt htgtEv cA im0 hpc6 hntA hnpA hld
+  exact ⟨_, { setSReg cA .x1 (w32 (pc + 6 + sz)) with pc := w32 tgt },
+    by
+      rw [commProj_append, hcmA]
+      rfl, ct hblk hj, rfl, hntA, hnpA,
+    by rw [getSReg_with_pc, getSReg_setSReg_same _ rfl],
+    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hspA],
+    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), h10A],
+    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), h11A],
+    by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), h12A]⟩
 
 theorem c2_call_pop18 (pc k : Nat) (ofs : Int64) (hk : k ≤ 10)
     (harg : decodeMegaBlock 2 pc 1 =
@@ -627,7 +710,7 @@ theorem c2_call_pop18 (pc k : Nat) (ofs : Int64) (hk : k ≤ 10)
   have hkN := c2Slot_toNat hk
   obtain ⟨trB, cB, im1, hcmB, hexB, hpcB, hntB, hnpB, hld1, hag1, hrd1, hfrB⟩ :=
     c2_pop8_x18_exec _ im0 (c2Slot k) (w32 (pc + 4)) ws hwsLen hA.2.1 hA.2.2.1 hA.2.2.2.1 hld
-      hA.2.2.2.2.1 hev hA.2.2.2.2.2.2.1 (by change 2944 ≤ _; omega) (by omega) (by omega)
+      hA.2.2.2.2.1 hev hA.2.2.2.2.2.2.1 (by change 2944 ≤ _; lia) (by lia) (by lia)
   exact ⟨_, cB, im1, by rw [commProj_append, hcmB]; rfl,
     hA.1.trans (hexB.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
     hpcB, hntB, hnpB, hld1, hag1, hrd1, (hfrB .x2).trans hA.2.2.2.2.2.1⟩
@@ -655,7 +738,7 @@ theorem c2_call_push19 (pc k : Nat) (ofs : Int64) (hk : k ≤ 10)
   have hkN := c2Slot_toNat hk
   obtain ⟨trB, cB, hcmB, hexB, hpcB, hntB, hnpB, hfrB⟩ :=
     c2_push8_x19_exec _ im0 (c2Slot k) (w32 (pc + 4)) ws hwsLen hA.2.1 hA.2.2.1 hA.2.2.2.1 hld
-      hA.2.2.2.2.1 hev hA.2.2.2.2.2.2.1 (by omega) (by omega) hrd
+      hA.2.2.2.2.1 hev hA.2.2.2.2.2.2.1 (by lia) (by lia) hrd
   exact ⟨_, cB, by rw [commProj_append, hcmB]; rfl,
     hA.1.trans (hexB.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
     hpcB, hntB, hnpB, (hfrB .x2 (by decide)).trans hA.2.2.2.2.2.1⟩
@@ -685,7 +768,7 @@ theorem c2_call_pop17_x13 (pc k : Nat) (ofs : Int64) (hk : k ≤ 10)
   have hkN := c2Slot_toNat hk
   obtain ⟨trB, cB, im1, hcmB, hexB, hpcB, hntB, hnpB, hld1, hag1, hrd1, hfrB⟩ :=
     c2_pop8_x17_exec cA im0 (c2Slot k) (w32 (pc + 4)) ws hwsLen hA0.2.1 hA0.2.2.1 hA0.2.2.2.1 hld
-      hA0.2.2.2.2.1 hev hA0.2.2.2.2.2.2.1 (by change 2944 ≤ _; omega) (by omega) (by omega)
+      hA0.2.2.2.2.1 hev hA0.2.2.2.2.2.2.1 (by change 2944 ≤ _; lia) (by lia) (by lia)
   have hArgEx : CoreIoExec 2 [(w32 pc, .pure), (w32 (pc + 2), .pure)]
       (fun c im => (∃ v, c = setSReg c0 .x13 v) ∧ im = im0)
       (fun c im => (∃ v, c = setSReg cA .x13 v) ∧ im = im0) := by
@@ -693,7 +776,8 @@ theorem c2_call_pop17_x13 (pc k : Nat) (ofs : Int64) (hk : k ≤ 10)
       ?_).conseq
       (fun c im ⟨⟨v, hv⟩, him⟩ => ⟨v, hv, him⟩) (fun _ _ h => h)
     have hspV : getSReg (setSReg c0 .x13 v) .x2 = c2Sp := by
-      rw [getSReg_setSReg_ne _ (by decide)]; exact hsp
+      rw [getSReg_setSReg_ne _ (by decide)]
+      exact hsp
     have hAv := c2_call_arg1 pc k 0x6bc ofs 2 hk (by decide) harg hjal htgt hret
       (setSReg c0 .x13 v) im0 hpc hnt hnp hld hspV
     refine hAv.1.conseq (fun _ _ h => h) (fun c im ⟨hc, him, _, _, _⟩ => ⟨⟨v, ?_⟩, him⟩)
@@ -725,7 +809,7 @@ theorem c2_call_push17 (pc k : Nat) (ofs : Int64) (hk : k ≤ 10)
   have hkN := c2Slot_toNat hk
   obtain ⟨trB, cB, hcmB, hexB, hpcB, hntB, hnpB, hfrB⟩ :=
     c2_push8_x17_exec _ im0 (c2Slot k) (w32 (pc + 4)) ws hwsLen hA.2.1 hA.2.2.1 hA.2.2.2.1 hld
-      hA.2.2.2.2.1 hev hA.2.2.2.2.2.2.1 (by omega) (by omega) hrd
+      hA.2.2.2.2.1 hev hA.2.2.2.2.2.2.1 (by lia) (by lia) hrd
   exact ⟨_, cB, by rw [commProj_append, hcmB]; rfl,
     hA.1.trans (hexB.conseq (fun c im h => ⟨⟨_, h.1.trans (setSReg_x13_self _).symm⟩, h.2.1⟩)
       (fun _ _ h => h)),
@@ -772,10 +856,10 @@ private theorem c2_call_mul (pc kd ka kb : Nat) (ofs : Int64)
   obtain ⟨trB, cB, im1, hcmB, hexB, hpcB, hntB, hnpB, hld1, hag1, hrd1, _, h2B⟩ :=
     c2_fe_mul_2c_master_exec cA im0 (c2Slot kd) (c2Slot ka) (c2Slot kb) c2Sp (w32 (pc + 8))
       as bs haLen hbLen haLt hbLt hpcA hntA hnpA hld h2A h1A hev h10A h11A h12A
-      (by change 2944 + 64 ≤ _; omega) (by omega) (by omega)
-      (by change 2944 ≤ _; omega) (by omega) (by omega)
-      (by omega) (by omega) haRd (Or.inr (by omega))
-      (by omega) (by omega) hbRd (Or.inr (by omega))
+      (by change 2944 + 64 ≤ _; lia) (by lia) (by lia)
+      (by change 2944 ≤ _; lia) (by lia) (by lia)
+      (by lia) (by lia) haRd (Or.inr (by lia))
+      (by lia) (by lia) hbRd (Or.inr (by lia))
   exact ⟨_, cB, im1, by rw [commProj_append, hcmA, hcmB]; rfl,
     hexA.trans (hexB.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
     hpcB, hntB, hnpB, hld1, hag1, hrd1, h2B⟩
@@ -821,10 +905,10 @@ private theorem c2_call_mul_nodisp (pc kd ka kb : Nat) (ofs : Int64)
   obtain ⟨trB, cB, im1, hcmB, hexB, hpcB, hntB, hnpB, hld1, hag1, hrd1, _, h2B⟩ :=
     c2_fe_mul_2c_nodisp_master_exec cA im0 (c2Slot kd) (c2Slot ka) (c2Slot kb) c2Sp (w32 (pc + 8))
       as bs haLen hbLen haLt hbLt hpcA hntA hnpA hld h2A h1A hev h10A h11A h12A
-      (by change 2944 + 64 ≤ _; omega) (by omega) (by omega)
-      (by change 2944 ≤ _; omega) (by omega) (by omega)
-      (by omega) (by omega) haRd (Or.inr (by omega))
-      (by omega) (by omega) hbRd (Or.inr (by omega))
+      (by change 2944 + 64 ≤ _; lia) (by lia) (by lia)
+      (by change 2944 ≤ _; lia) (by lia) (by lia)
+      (by lia) (by lia) haRd (Or.inr (by lia))
+      (by lia) (by lia) hbRd (Or.inr (by lia))
   exact ⟨_, cB, im1, by rw [commProj_append, hcmA, hcmB]; rfl,
     hexA.trans (hexB.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
     hpcB, hntB, hnpB, hld1, hag1, hrd1, h2B⟩
@@ -860,7 +944,7 @@ private theorem c2_call_dbl (pc kd ka : Nat) (ofs : Int64) (hkd : kd ≤ 10) (hk
   obtain ⟨trB, cB, im1, hcmB, hexB, hpcB, hntB, hnpB, hld1, hag1, hrd1, _, h2B⟩ :=
     c2_fe_double_exec cA im0 (c2Slot kd) (c2Slot ka) (w32 (pc + 6)) as haLen haLt
       hpcA hntA hnpA hld h10A h11A h1A hev
-      (by change 2944 ≤ _; omega) (by omega) (by omega) (by omega) (by omega) haRd
+      (by change 2944 ≤ _; lia) (by lia) (by lia) (by lia) (by lia) haRd
   exact ⟨_, cB, im1, by rw [commProj_append, hcmA, hcmB]; rfl,
     hexA.trans (hexB.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
     hpcB, hntB, hnpB, hld1, hag1, hrd1, h2B.trans h2A⟩
@@ -902,8 +986,8 @@ private theorem c2_call_add (pc kd ka kb : Nat) (ofs : Int64)
   obtain ⟨trB, cB, im1, hcmB, hexB, hpcB, hntB, hnpB, hld1, hag1, hrd1, _, h2B⟩ :=
     c2_fe_add_exec cA im0 (c2Slot kd) (c2Slot ka) (c2Slot kb) (w32 (pc + 8)) as bs
       haLen hbLen haLt hbLt hpcA hntA hnpA hld h10A h11A h12A h1A hev
-      (by change 2944 ≤ _; omega) (by omega) (by omega)
-      (by omega) (by omega) haRd (by omega) (by omega) hbRd
+      (by change 2944 ≤ _; lia) (by lia) (by lia)
+      (by lia) (by lia) haRd (by lia) (by lia) hbRd
   exact ⟨_, cB, im1, by rw [commProj_append, hcmA, hcmB]; rfl,
     hexA.trans (hexB.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
     hpcB, hntB, hnpB, hld1, hag1, hrd1, h2B.trans h2A⟩
@@ -945,8 +1029,8 @@ private theorem c2_call_sub (pc kd ka kb : Nat) (ofs : Int64)
   obtain ⟨trB, cB, im1, hcmB, hexB, hpcB, hntB, hnpB, hld1, hag1, hrd1, _, h2B⟩ :=
     fe_sub_exec 2 (Or.inr (Or.inr rfl)) cA im0 (c2Slot kd) (c2Slot ka) (c2Slot kb) (w32 (pc + 10))
       as bs haLen hbLen haLt hbLt hpcA hntA hnpA hld h10A h11A h12A h1A hev
-      (by change 2944 ≤ _; omega) (by omega) (by omega)
-      (by omega) (by omega) haRd (by omega) (by omega) hbRd
+      (by change 2944 ≤ _; lia) (by lia) (by lia)
+      (by lia) (by lia) haRd (by lia) (by lia) hbRd
   exact ⟨_, cB, im1, by rw [commProj_append, hcmA, hcmB]; rfl,
     hexA.trans (hexB.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
     hpcB, hntB, hnpB, hld1, hag1, hrd1, h2B.trans h2A⟩
@@ -956,7 +1040,6 @@ private theorem c2_call_sub (pc kd ka kb : Nat) (ofs : Int64)
 private noncomputable def c2DoneOps : List (Nat × MegaMiniOp × Nat) :=
   [(0x930, .imm .addi .x13 .x0 16, 2), (0x932, .evSet .x13, 2),
    (0x934, .imm .addi .x2 .x2 352, 2)]
-
 private theorem cert_c2Done : decodeMegaBlock 2 0x930 3 = some c2DoneOps := by decide
 private theorem cert_c2Halt : checkHaltAt 2 0x936 = true := by decide
 
@@ -969,27 +1052,15 @@ theorem c2_done_exec (c0 : CSt) (im0 : Imem)
         (fun c im => c = c1 ∧ im = im0 ∧ c.trapped = true ∧ c.pc = megaHaltPc 2 ∧
           MegaImemLoaded 2 im) ∧
       c1.trapped = true ∧ c1.pc = megaHaltPc 2 := by
-  have hw13 : isWritableSReg .x13 = true := by decide
-  let r0 := evalMegaBlock c2DoneOps c0 im0 []
-  have hblk := coreIoExec_of_megaBlock 2 3 0x930 c2DoneOps cert_c2Done c0 im0 [] hpc hnt hnp hld
-    (by simp [c2DoneOps, MegaBlockPre, MegaMiniPre])
-  dsimp only at hblk
-  have hpc1 : r0.1.pc = 0x936#32 := by
-    rw [show r0.1.pc = c0.pc + w32 (blockBytes c2DoneOps) from evalMegaBlock_pc .., hpc]; decide
-  have hcm0 : commProj r0.2.2.2 = [.evSet 0x10#24] := by
-    dsimp only [r0, c2DoneOps, evalMegaBlock, execMegaMini, evalMegaImmOp, commProj, BioIoOp.isComm]
-    simp only [getSReg_with_pc, getSReg_setSReg_same _ hw13,
-      show getSReg c0 .x0 = 0#32 from rfl, BitVec.zero_add]
-    decide
-  have hhalt := coreIoExec_halt 2 0x936 cert_c2Halt r0.1 im0 hpc1
-    ((evalMegaBlock_trapped ..).trans hnt) ((evalMegaBlock_pendingWb ..).trans hnp) hld
-  refine ⟨_, { r0.1 with trapped := true },
-    by rw [commProj_append, show commProj (evalMegaBlock c2DoneOps c0 im0 []).2.2.2 =
-      [.evSet 0x10#24] from hcm0]
-       rfl,
-    hblk.trans (hhalt.conseq (fun c im h => ⟨h.1, h.2.1⟩)
-      (fun c im ⟨hc, him, htr, hpc', hld'⟩ => ⟨hc, him, htr, hpc', hld'⟩)),
-    rfl, hpc1⟩
+  obtain ⟨cA, tr0, hcm0, hblk, hpc0, hnt0, hnp0, _⟩ :=
+    run_blk cert_c2Done hpc hnt hnp hld (P := fun _ => True) ⟨trivial, trivial, trivial, trivial⟩
+      (ev_addi (v := 16#32) (gr_x0 _) (by decide) <|
+        ev_evSet (v := 16#32) (m := 0x10#24) (by sreg) (by decide) <|
+        ev_addi (v1 := getSReg c0 .x2) (by sreg; rfl) rfl <| ev_done trivial)
+  have hpc1 : cA.pc = 0x936#32 := hpc0.trans (by decide)
+  have hhalt := coreIoExec_halt 2 0x936 cert_c2Halt cA im0 hpc1 hnt0 hnp0 hld
+  exact ⟨_, { cA with trapped := true }, by rw [commProj_append, hcm0]; rfl, ct hblk hhalt, rfl,
+    hpc1⟩
 
 private theorem cert_c2Exch1A :
     decodeMegaBlock 2 0x884 1 = some [(0x884, .bin .add .x10 .x0 .x2, 2)] := by decide
@@ -1058,7 +1129,6 @@ private noncomputable def c2DblPushZ1HiOps : List (Nat × MegaMiniOp × Nat) :=
    (0x914, .lwFifo 1 .x10 16, 4), (0x918, .lw .x13 .x10 20, 2),
    (0x91a, .fifoPush 1 .x13, 2), (0x91c, .lwFifo 1 .x10 24, 4),
    (0x920, .lwFifo 1 .x10 28, 4)]
-
 private theorem cert_c2Dbl1A : decodeMegaBlock 2 0x8b4 2 = some
     [(0x8b4, .imm .addi .x10 .x2 96, 2), (0x8b6, .imm .addi .x11 .x2 32, 2)] := by decide
 private theorem cert_c2Dbl1J : checkJalAt 2 0x8b8 .x1 (-1592) 2 = true := by decide
@@ -1113,78 +1183,43 @@ private theorem c2_dbl_pushD0_exec (c0 : CSt) (im0 : Imem) (d0 : L32)
     _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try (simp [hEq] at hdLen)
   subst hEq
-  have hw10 : isWritableSReg .x10 = true := by decide
-  have hw13 : isWritableSReg .x13 = true := by decide
   have hrw : ∀ i : Nat, i < 8 →
       im0.readWord ((c2Slot 3 + w32 (4 * i)).extractLsb' 2 10) =
         ([w0, w1, w2, w3, w4, w5, w6, w7] : L32).getD i 0#32 :=
     fun i hi => readWords_eq_getD hdRd (by decide) i hi
-  have hloc : ∀ off : Nat, off ≤ 28 → off % 4 = 0 → isLocalWordAddr (c2Slot 3 + w32 off) := by
-    intro off hle h4
-    exact addr_off_local (c2Slot 3) off (by change 0x0ea0 + 32 * 3 + off < 0x1000; omega)
+  have hloc : ∀ off : Nat, off ≤ 28 → off % 4 = 0 → isLocalWordAddr (c2Slot 3 + w32 off) :=
+    fun off hle h4 => addr_off_local (c2Slot 3) off (by change 0x0ea0 + 32 * 3 + off < 0x1000; lia)
       (by change (0x0ea0 + 32 * 3) % 4 = 0; decide) h4
-  have hpreA : MegaBlockPre 2 c2DblPushD0OpsA c0 im0 [] := by
-    simp only [c2DblPushD0OpsA, MegaBlockPre, MegaMiniPre, execMegaMini, evalMegaImmOp,
-      getSReg_with_pc, getSReg_setSReg_same _ hw10, hsp,
-      show (96 : Int64).toBitVec.setWidth 32 = w32 (32 * 3) from by decide,
-      c2Sp_add_slot (k := 3) (by decide),
-      i64w (0 : Int64) 0#32, i64w (4 : Int64) 4#32, i64w (8 : Int64) 8#32,
-      i64w (12 : Int64) 12#32, i64w (16 : Int64) 16#32]
-    exact ⟨trivial, hloc 0 (by decide) (by decide), hloc 4 (by decide) (by decide),
-      hloc 8 (by decide) (by decide), hloc 12 (by decide) (by decide),
-      hloc 16 (by decide) (by decide), trivial⟩
-  let rA := evalMegaBlock c2DblPushD0OpsA c0 im0 []
-  have hblkA := coreIoExec_of_megaBlock 2 6 0x8ba c2DblPushD0OpsA cert_c2DblPushA c0 im0 []
-    hpc hnt hnp hld hpreA
-  dsimp only at hblkA
-  have hpcA : rA.1.pc = 0x8d0#32 := by
-    rw [show rA.1.pc = c0.pc + w32 (blockBytes c2DblPushD0OpsA) from evalMegaBlock_pc ..,
-      hpc]; decide
-  have h10A : getSReg rA.1 .x10 = c2Slot 3 := by
-    simp only [rA, c2DblPushD0OpsA, evalMegaBlock, execMegaMini, evalMegaImmOp, getSReg_with_pc,
-      getSReg_setSReg_same _ hw10, hsp,
-      show (96 : Int64).toBitVec.setWidth 32 = w32 (32 * 3) from by decide,
-      c2Sp_add_slot (k := 3) (by decide)]
-  have h2A : getSReg rA.1 .x2 = c2Sp := by
-    simp only [rA, c2DblPushD0OpsA, evalMegaBlock, execMegaMini, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw10, reduceCtorEq, ↓reduceIte, hsp]
-  have hcmA : commProj rA.2.2.2 = [w0, w1, w2, w3, w4].map (.fifoPush 1) := by
-    simp only [rA, c2DblPushD0OpsA, evalMegaBlock, execMegaMini, evalMegaImmOp, commProj,
-      BioIoOp.isComm, Bool.false_eq_true, ↓reduceIte, getSReg_with_pc,
-      getSReg_setSReg_same _ hw10, hsp,
-      show (96 : Int64).toBitVec.setWidth 32 = w32 (32 * 3) from by decide,
-      c2Sp_add_slot (k := 3) (by decide),
-      i64w (0 : Int64) 0#32, i64w (4 : Int64) 4#32, i64w (8 : Int64) 8#32,
-      i64w (12 : Int64) 12#32, i64w (16 : Int64) 16#32,
-      hrw 0 (by decide), hrw 1 (by decide), hrw 2 (by decide), hrw 3 (by decide), hrw 4 (by decide)]
-    rfl
-  have hpreB : MegaBlockPre 2 c2DblPushD0OpsB rA.1 im0 [] := by
-    simp only [c2DblPushD0OpsB, MegaBlockPre, MegaMiniPre, execMegaMini, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw13, reduceCtorEq, ↓reduceIte, h10A,
-      i64w (20 : Int64) 20#32, i64w (24 : Int64) 24#32, i64w (28 : Int64) 28#32]
-    exact ⟨hloc 20 (by decide) (by decide), trivial, hloc 24 (by decide) (by decide),
-      hloc 28 (by decide) (by decide), trivial⟩
-  let rB := evalMegaBlock c2DblPushD0OpsB rA.1 im0 []
-  have hblkB := coreIoExec_of_megaBlock 2 4 0x8d0 c2DblPushD0OpsB cert_c2DblPushB rA.1 im0 []
-    hpcA ((evalMegaBlock_trapped ..).trans hnt) ((evalMegaBlock_pendingWb ..).trans hnp) hld hpreB
-  dsimp only at hblkB
-  have hpcB : rB.1.pc = 0x8dc#32 := by
-    rw [show rB.1.pc = rA.1.pc + w32 (blockBytes c2DblPushD0OpsB) from evalMegaBlock_pc .., hpcA]
-    decide
-  have hcmB : commProj rB.2.2.2 = [w5, w6, w7].map (.fifoPush 1) := by
-    simp only [rB, c2DblPushD0OpsB, evalMegaBlock, execMegaMini, commProj, BioIoOp.isComm,
-      Bool.false_eq_true, ↓reduceIte, getSReg_with_pc, getSReg_setSReg_ite _ hw13,
-      reduceCtorEq, h10A,
-      i64w (20 : Int64) 20#32, i64w (24 : Int64) 24#32, i64w (28 : Int64) 28#32,
-      hrw 5 (by decide), hrw 6 (by decide), hrw 7 (by decide)]
-    rfl
-  have h2B : getSReg rB.1 .x2 = c2Sp := by
-    simp only [rB, c2DblPushD0OpsB, evalMegaBlock, execMegaMini, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw13, reduceCtorEq, ↓reduceIte, h2A]
-  exact ⟨_, rB.1, by rw [commProj_append, hcmA, hcmB]; rfl,
-    hblkA.trans (hblkB.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
-    hpcB, (evalMegaBlock_trapped ..).trans ((evalMegaBlock_trapped ..).trans hnt),
-    (evalMegaBlock_pendingWb ..).trans ((evalMegaBlock_pendingWb ..).trans hnp), h2B⟩
+  obtain ⟨cA, trA, hcmA, hblkA, hpcA, hntA, hnpA, h10A, h2A⟩ :=
+    run_blk cert_c2DblPushA hpc hnt hnp hld
+      (P := fun c => getSReg c .x10 = c2Slot 3 ∧ getSReg c .x2 = c2Sp)
+      (pre_addi (v := c2Slot 3) hsp (by decide) <|
+        pre_lwFifo (by sreg) (i64w 0 0#32) (hloc 0 (by decide) (by decide)) <|
+        pre_lwFifo (by sreg) (i64w 4 4#32) (hloc 4 (by decide) (by decide)) <|
+        pre_lwFifo (by sreg) (i64w 8 8#32) (hloc 8 (by decide) (by decide)) <|
+        pre_lwFifo (by sreg) (i64w 12 12#32) (hloc 12 (by decide) (by decide)) <|
+        pre_lwFifo (by sreg) (i64w 16 16#32) (hloc 16 (by decide) (by decide)) trivial)
+      (ev_addi (v := c2Slot 3) hsp (by decide) <|
+        ev_lwFifo (by sreg) (i64w 0 0#32) (hrw 0 (by decide)) <|
+        ev_lwFifo (by sreg) (i64w 4 4#32) (hrw 1 (by decide)) <|
+        ev_lwFifo (by sreg) (i64w 8 8#32) (hrw 2 (by decide)) <|
+        ev_lwFifo (by sreg) (i64w 12 12#32) (hrw 3 (by decide)) <|
+        ev_lwFifo (by sreg) (i64w 16 16#32) (hrw 4 (by decide)) <|
+        ev_done ⟨by sreg, by sreg; exact hsp⟩)
+  obtain ⟨cB, trB, hcmB, hblkB, hpcB, hntB, hnpB, h2B⟩ :=
+    run_blk cert_c2DblPushB (hpcA.trans (by decide)) hntA hnpA hld
+      (P := fun c => getSReg c .x2 = c2Sp)
+      (pre_lw h10A (i64w 20 20#32) (hloc 20 (by decide) (by decide)) fun _ =>
+        pre_push <| pre_lwFifo (by sreg; exact h10A) (i64w 24 24#32)
+          (hloc 24 (by decide) (by decide)) <|
+        pre_lwFifo (by sreg; exact h10A) (i64w 28 28#32) (hloc 28 (by decide) (by decide)) trivial)
+      (ev_lw (v := w5) h10A (i64w 20 20#32) (hrw 5 (by decide)) <|
+        ev_push (v := w5) (by sreg) <|
+        ev_lwFifo (by sreg; exact h10A) (i64w 24 24#32) (hrw 6 (by decide)) <|
+        ev_lwFifo (by sreg; exact h10A) (i64w 28 28#32) (hrw 7 (by decide)) <|
+        ev_done (by sreg; exact h2A))
+  exact ⟨_, cB, by rw [commProj_append, hcmA, hcmB]; rfl, ct hblkA hblkB,
+    hpcB.trans (by decide), hntB, hnpB, h2B⟩
 
 private theorem c2_dbl_pushZ1Hi_exec (c0 : CSt) (im0 : Imem) (z1 : L32)
     (hzLen : z1.length = 8) (hzRd : readWords im0 (c2Slot 2) 8 = z1)
@@ -1200,49 +1235,30 @@ private theorem c2_dbl_pushZ1Hi_exec (c0 : CSt) (im0 : Imem) (z1 : L32)
     _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
     try (simp [hEq] at hzLen)
   subst hEq
-  have hw10 : isWritableSReg .x10 = true := by decide
-  have hw13 : isWritableSReg .x13 = true := by decide
   have hrw : ∀ i : Nat, i < 8 →
       im0.readWord ((c2Slot 2 + w32 (4 * i)).extractLsb' 2 10) =
         ([w0, w1, w2, w3, w4, w5, w6, w7] : L32).getD i 0#32 :=
     fun i hi => readWords_eq_getD hzRd (by decide) i hi
-  have hloc : ∀ off : Nat, off ≤ 28 → off % 4 = 0 → isLocalWordAddr (c2Slot 2 + w32 off) := by
-    intro off hle h4
-    exact addr_off_local (c2Slot 2) off (by change 0x0ea0 + 32 * 2 + off < 0x1000; omega)
+  have hloc : ∀ off : Nat, off ≤ 28 → off % 4 = 0 → isLocalWordAddr (c2Slot 2 + w32 off) :=
+    fun off hle h4 => addr_off_local (c2Slot 2) off (by change 0x0ea0 + 32 * 2 + off < 0x1000; lia)
       (by change (0x0ea0 + 32 * 2) % 4 = 0; decide) h4
-  have hpre : MegaBlockPre 2 c2DblPushZ1HiOps c0 im0 [] := by
-    simp only [c2DblPushZ1HiOps, MegaBlockPre, MegaMiniPre, execMegaMini, evalMegaImmOp,
-      getSReg_with_pc, getSReg_setSReg_ite _ hw10, getSReg_setSReg_ite _ hw13,
-      reduceCtorEq, ↓reduceIte, hsp,
-      show (64 : Int64).toBitVec.setWidth 32 = w32 (32 * 2) from by decide,
-      c2Sp_add_slot (k := 2) (by decide),
-      i64w (12 : Int64) 12#32, i64w (16 : Int64) 16#32, i64w (20 : Int64) 20#32,
-      i64w (24 : Int64) 24#32, i64w (28 : Int64) 28#32]
-    exact ⟨trivial, hloc 12 (by decide) (by decide), hloc 16 (by decide) (by decide),
-      hloc 20 (by decide) (by decide), trivial, hloc 24 (by decide) (by decide),
-      hloc 28 (by decide) (by decide), trivial⟩
-  let r := evalMegaBlock c2DblPushZ1HiOps c0 im0 []
-  have hblk := coreIoExec_of_megaBlock 2 7 0x90e c2DblPushZ1HiOps cert_c2DblPushZ1 c0 im0 []
-    hpc hnt hnp hld hpre
-  dsimp only at hblk
-  have hpc1 : r.1.pc = 0x924#32 := by
-    rw [show r.1.pc = c0.pc + w32 (blockBytes c2DblPushZ1HiOps) from evalMegaBlock_pc ..,
-      hpc]; decide
-  have hcm : commProj r.2.2.2 = [w3, w4, w5, w6, w7].map (.fifoPush 1) := by
-    simp only [r, c2DblPushZ1HiOps, evalMegaBlock, execMegaMini, evalMegaImmOp, commProj,
-      BioIoOp.isComm, Bool.false_eq_true, ↓reduceIte, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw10, getSReg_setSReg_ite _ hw13, reduceCtorEq, hsp,
-      show (64 : Int64).toBitVec.setWidth 32 = w32 (32 * 2) from by decide,
-      c2Sp_add_slot (k := 2) (by decide),
-      i64w (12 : Int64) 12#32, i64w (16 : Int64) 16#32, i64w (20 : Int64) 20#32,
-      i64w (24 : Int64) 24#32, i64w (28 : Int64) 28#32,
-      hrw 3 (by decide), hrw 4 (by decide), hrw 5 (by decide), hrw 6 (by decide), hrw 7 (by decide)]
-    rfl
-  have h2 : getSReg r.1 .x2 = c2Sp := by
-    simp only [r, c2DblPushZ1HiOps, evalMegaBlock, execMegaMini, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw10, getSReg_setSReg_ite _ hw13, reduceCtorEq, ↓reduceIte, hsp]
-  exact ⟨_, r.1, hcm, hblk, hpc1, (evalMegaBlock_trapped ..).trans hnt,
-    (evalMegaBlock_pendingWb ..).trans hnp, h2⟩
+  obtain ⟨cA, trA, hcmA, hblk, hpcA, hntA, hnpA, h2A⟩ :=
+    run_blk cert_c2DblPushZ1 hpc hnt hnp hld (P := fun c => getSReg c .x2 = c2Sp)
+      (pre_addi (v := c2Slot 2) hsp (by decide) <|
+        pre_lwFifo (by sreg) (i64w 12 12#32) (hloc 12 (by decide) (by decide)) <|
+        pre_lwFifo (by sreg) (i64w 16 16#32) (hloc 16 (by decide) (by decide)) <|
+        pre_lw (by sreg) (i64w 20 20#32) (hloc 20 (by decide) (by decide)) fun _ =>
+        pre_push <| pre_lwFifo (by sreg) (i64w 24 24#32) (hloc 24 (by decide) (by decide)) <|
+        pre_lwFifo (by sreg) (i64w 28 28#32) (hloc 28 (by decide) (by decide)) trivial)
+      (ev_addi (v := c2Slot 2) hsp (by decide) <|
+        ev_lwFifo (by sreg) (i64w 12 12#32) (hrw 3 (by decide)) <|
+        ev_lwFifo (by sreg) (i64w 16 16#32) (hrw 4 (by decide)) <|
+        ev_lw (v := w5) (by sreg) (i64w 20 20#32) (hrw 5 (by decide)) <|
+        ev_push (v := w5) (by sreg) <|
+        ev_lwFifo (by sreg) (i64w 24 24#32) (hrw 6 (by decide)) <|
+        ev_lwFifo (by sreg) (i64w 28 28#32) (hrw 7 (by decide)) <|
+        ev_done (by sreg; exact hsp))
+  exact ⟨trA, cA, hcmA, hblk, hpcA.trans (by decide), hntA, hnpA, h2A⟩
 
 private theorem c2_dbl_body_core (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     (x1 y1 z1 x3 y3 d0 d1 d d2 d3 y0 z3 : L32)
@@ -1471,39 +1487,27 @@ private theorem c2_cmd_load_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 →
       hA1.2.1 hA1.2.2.1 hA1.2.2.2.1 hld hA1.2.2.2.2.2.1 hA1.2.2.2.2.1 (by decide)
       hA1.2.2.2.2.2.2.1 h11A1 (by decide) (by decide) (by decide)
       (by decide) (by decide) (by decide) (Or.inr (by decide)) (Or.inl (by decide))
-  -- Copy const_R_P (0x0960) -> S2
-  have hw1 : isWritableSReg .x1 = true := by decide
-  have hw10 : isWritableSReg .x10 = true := by decide
-  have hw11 : isWritableSReg .x11 = true := by decide
-  let rC := evalMegaBlock c2LdCopyOps cL im1 []
-  have hblkC := coreIoExec_of_megaBlock 2 3 0x896 c2LdCopyOps cert_c2Ld2Ops cL im1 []
-    hpcL hntL hnpL hld1 (by simp [c2LdCopyOps, MegaBlockPre, MegaMiniPre])
-  dsimp only at hblkC
-  have hpcC : rC.1.pc = 0x8a0#32 := by
-    rw [show rC.1.pc = cL.pc + w32 (blockBytes c2LdCopyOps) from evalMegaBlock_pc .., hpcL]; decide
-  have hregC : getSReg rC.1 .x2 = c2Sp ∧ getSReg rC.1 .x10 = c2Slot 2 ∧
-      getSReg rC.1 .x11 = 0x0960#32 := by
-    simp only [rC, c2LdCopyOps, evalMegaBlock, execMegaMini, evalMegaImmOp, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw10, getSReg_setSReg_ite _ hw11, reduceCtorEq, ↓reduceIte,
-      hspL, hpcL, show (64 : Int64).toBitVec.setWidth 32 = w32 (32 * 2) from by decide,
-      c2Sp_add_slot (k := 2) (by decide)]
-    exact ⟨trivial, trivial, by decide⟩
-  have htrC : rC.1.trapped = false := (evalMegaBlock_trapped ..).trans hntL
-  have hnpC : rC.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnpL
+  obtain ⟨cC, trC, hcmC, hblkC, hpcC, htrC, hnpC, h2C, h10C, h11C⟩ :=
+    run_blk cert_c2Ld2Ops hpcL hntL hnpL hld1
+      (P := fun c => getSReg c .x2 = c2Sp ∧ getSReg c .x10 = c2Slot 2 ∧ getSReg c .x11 = 0x0960#32)
+      ⟨trivial, trivial, trivial, trivial⟩
+      (ev_addi (v := c2Slot 2) hspL (by decide) <|
+        ev_auipc (v := 0x898#32) (by unfold stepC; dsimp only; rw [hpcL]; decide) <|
+        ev_addi (v := 0x0960#32) (by sreg) (by decide) <|
+        ev_done ⟨by sreg; exact hspL, by sreg, by sreg⟩)
   have hjC := coreIoExec_jal_tgt 2 0x8a0 .x1 (-556) 2 0x674#32 0x8a2#32 cert_c2Ld2J
-    (by decide) (by decide) (by decide) rC.1 im1 hpcC htrC hnpC hld1
-  let cCJ := { setSReg rC.1 .x1 0x8a2#32 with pc := 0x674#32 }
+    (by decide) (by decide) (by decide) cC im1 (hpcC.trans (by decide)) htrC hnpC hld1
+  let cCJ := { setSReg cC .x1 0x8a2#32 with pc := 0x674#32 }
   obtain ⟨trCp, cCp, im2, hcmCp, hexCp, hpcCp, hntCp, hnpCp, hld2, hag2, hz2, hfrCp⟩ :=
     c2_copy8_exec cCJ im1 (c2Slot 2) 0x0960#32 0x8a2#32 constRPWords rfl rfl htrC hnpC hld1
-      (by rw [getSReg_with_pc, getSReg_setSReg_same _ hw1]) (by decide)
-      (by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hregC.2.1])
-      (by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hregC.2.2])
+      (by rw [getSReg_with_pc, getSReg_setSReg_same _ rfl]) (by decide)
+      (by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), h10C])
+      (by rw [getSReg_with_pc, getSReg_setSReg_ne _ (by decide), h11C])
       (by decide) (by decide) (c2_rodata_const_R_P hld1)
       (by decide) (by decide) (by decide) (Or.inr (Or.inr (by decide)))
   have hspCp : getSReg cCp .x2 = c2Sp := by
     rw [hfrCp .x2 (by decide) (by decide) (by decide) (by decide),
-      getSReg_with_pc, getSReg_setSReg_ne _ (by decide), hregC.1]
-  -- Pop X1 -> S0, Push Y1 -> F3, Push Z1 -> F3, jump 0x810
+      getSReg_with_pc, getSReg_setSReg_ne _ (by decide), h2C]
   obtain ⟨trP1, cP1, im3, hcmP1, hexP1, hpcP1, hntP1, hnpP1, hld3, hag3, hx3, hspP1⟩ :=
     c2_call_pop18 0x8a2 0 (-456) (by decide) cert_c2Ld3A cert_c2Ld3J (by decide) (by decide)
       (by decide) cCp im2 x1 hxLen hpcCp hntCp hnpCp hld2 hspCp
@@ -1523,18 +1527,9 @@ private theorem c2_cmd_load_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 →
   have hQ3 : ∀ j : Fin 4, readWords im3 (c2Sp + w32 (224 + 32 * j.val)) 8 = tblYQ j :=
     c2_tblQ_frame (by decide)
       (c2_tblQ_frame (by decide) (c2_tblQ_frame_mul (by decide) (by decide) hQ hag1) hag2) hag3
-  have hcmC : commProj (evalMegaBlock c2LdCopyOps cL im1 []).2.2.2 = [] := rfl
-  have hrun := (((((((hA1.1.trans
-      (hexL.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hblkC.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hjC.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hexCp.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hexP1.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hexP2.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hexP3.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hjmp.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))
-  refine ⟨_, { cP3 with pc := 0x810#32 }, im3, ?_, hrun, rfl, hntP3, hnpP3, hld3, hspP3,
-    hx3, hy3, hz3, hnyP.1, hnyP.2, hQ3⟩
+  refine ⟨_, { cP3 with pc := 0x810#32 }, im3, ?_,
+    ct (ct (ct (ct (ct (ct (ct (ct hA1.1 hexL) hblkC) hjC) hexCp) hexP1) hexP2) hexP3) hjmp,
+    rfl, hntP3, hnpP3, hld3, hspP3, hx3, hy3, hz3, hnyP.1, hnyP.2, hQ3⟩
   simp only [commProj_append, hcmL, hcmC, hcmCp, hcmP1, hcmP2, hcmP3,
     commProj, BioIoOp.isComm, Bool.false_eq_true, ↓reduceIte,
     List.nil_append, List.append_nil, List.append_assoc]
@@ -1543,7 +1538,6 @@ private noncomputable def c2MaddHeadOps : List (Nat × MegaMiniOp × Nat) :=
   [(0x826, .imm .addi .x14 .x0 2, 2), (0x828, .fifoPush 1 .x14, 2)]
 private noncomputable def c2MaddStatOps : List (Nat × MegaMiniOp × Nat) :=
   [(0x850, .fifoPop .x13 2, 2), (0x852, .fifoPush 1 .x13, 2), (0x854, .imm .addi .x14 .x0 1, 2)]
-
 private theorem cert_c2MdHead : decodeMegaBlock 2 0x826 2 = some c2MaddHeadOps := by decide
 private theorem cert_c2MdLdA :
     decodeMegaBlock 2 0x82a 1 = some [(0x82a, .imm .addi .x10 .x2 160, 2)] := by decide
@@ -1624,8 +1618,6 @@ private theorem c2_madd_pre_core (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
       readWords im1 (c2Slot 0) 8 = x1 ∧ readWords im1 (c2Slot 1) 8 = y1 ∧
       readWords im1 (c2Slot 2) 8 = z1 ∧
       ∀ j : Fin 4, readWords im1 (c2Sp + w32 (224 + 32 * j.val)) 8 = tblYQ j := by
-  have hw13 : isWritableSReg .x13 = true := by decide
-  have hw14 : isWritableSReg .x14 = true := by decide
   have hy2P : y2.length = 8 ∧ words32Nat y2 < p256 :=
     hy2 ▸ c2LoadYWords_props tblYQ cmd hidx (fun j => ⟨hQLen j, (hQPos j).2⟩)
   have hz13P : z13.length = 8 ∧ words32Nat z13 < p256 :=
@@ -1634,29 +1626,14 @@ private theorem c2_madd_pre_core (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     hs2 ▸ natToWords32_fp_props _ (montMul_lt_p256 ..)
   have hrP : r.length = 8 ∧ words32Nat r < p256 :=
     hr ▸ natToWords32_fp_props _ (fpSub_lt_p256 ..)
-  -- Push 2 -> F1
-  let rH := evalMegaBlock c2MaddHeadOps c0 im0 []
-  have hblkH := coreIoExec_of_megaBlock 2 2 0x826 c2MaddHeadOps cert_c2MdHead c0 im0 []
-    hpc hnt hnp hld (by simp [c2MaddHeadOps, MegaBlockPre, MegaMiniPre])
-  dsimp only at hblkH
-  have hpcH : rH.1.pc = 0x82a#32 := by
-    rw [show rH.1.pc = c0.pc + w32 (blockBytes c2MaddHeadOps) from evalMegaBlock_pc .., hpc]; decide
-  have htrH : rH.1.trapped = false := (evalMegaBlock_trapped ..).trans hnt
-  have hnpH : rH.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnp
-  have hcmH : commProj (evalMegaBlock c2MaddHeadOps c0 im0 []).2.2.2 = [.fifoPush 1 2#32] := by
-    dsimp only [c2MaddHeadOps, evalMegaBlock, execMegaMini, evalMegaImmOp, commProj, BioIoOp.isComm]
-    simp only [getSReg_with_pc, getSReg_setSReg_same _ hw14,
-      show getSReg c0 .x0 = 0#32 from rfl, BitVec.zero_add]
-    decide
-  have hspH : getSReg rH.1 .x2 = c2Sp := by
-    simp only [rH, c2MaddHeadOps, evalMegaBlock, execMegaMini, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw14, reduceCtorEq, ↓reduceIte, hsp]
-  have h11H : getSReg rH.1 .x11 = cmd := by
-    simp only [rH, c2MaddHeadOps, evalMegaBlock, execMegaMini, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw14, reduceCtorEq, ↓reduceIte, h11]
-  -- c2_load_y -> S5, pop Z1Z1 -> S3
+  obtain ⟨cH, trH, hcmH, hblkH, hpcH, htrH, hnpH, hspH, h11H⟩ :=
+    run_blk cert_c2MdHead hpc hnt hnp hld
+      (P := fun c => getSReg c .x2 = c2Sp ∧ getSReg c .x11 = cmd)
+      ⟨trivial, trivial, trivial⟩
+      (ev_addi (v := 2#32) (gr_x0 _) (by decide) <| ev_push (v := 2#32) (by sreg) <|
+        ev_done ⟨by sreg; exact hsp, by sreg; exact h11⟩)
   have hA1 := c2_call_arg1 0x82a 5 0x724 (-264) 2 (by decide) (by decide) cert_c2MdLdA cert_c2MdLdJ
-    (by decide) (by decide) rH.1 im0 hpcH htrH hnpH hld hspH
+    (by decide) (by decide) cH im0 (hpcH.trans (by decide)) htrH hnpH hld hspH
   have h11A1 : getSReg _ .x11 = cmd := (hA1.2.2.2.2.2.2.2 .x11 (by decide) (by decide)).trans h11H
   obtain ⟨trL, cL, im1, hcmL, hexL, hpcL, hntL, hnpL, hld1, hag1, hy2Rd, _, hspL⟩ :=
     c2_load_y_exec _ im0 (c2Slot 5) c2Sp 0x82e#32 cmd tblYQ hidx hQ hQPos
@@ -1668,7 +1645,6 @@ private theorem c2_madd_pre_core (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
   obtain ⟨trZ, cZ, im2, hcmZ, hexZ, hpcZ, hntZ, hnpZ, hld2, hag2, hz11Rd, hspZ⟩ :=
     c2_call_pop18 0x82e 3 (-340) (by decide) cert_c2MdZ11A cert_c2MdZ11J (by decide) (by decide)
       (by decide) cL im1 z1z1 hz11Len hpcL hntL hnpL hld1 hspL
-  -- W2: Z1_3 = Z1 * Z1Z1 -> S4; W3: S2 = Z1_3 * y2 -> S4; r = S2 - Y1 -> S4; push r -> F3
   have hz2 : readWords im2 (c2Slot 2) 8 = z1 :=
     (c2Slot_agree_ne (by decide) (by decide) (by decide) hag2).trans
       ((c2Slot_agree_mul (by decide) (by decide) (by decide) 16 (by decide) hag1).trans hzRd)
@@ -1697,26 +1673,14 @@ private theorem c2_madd_pre_core (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
   rw [hr] at hrRd
   obtain ⟨trPR, cPR, hcmPR, hexPR, hpcPR, hntPR, hnpPR, hspPR⟩ :=
     c2_call_push19 0x84c 4 (-334) (by decide) cert_c2MdPushRA cert_c2MdPushRJ (by decide)
-      (by decide)
-      (by decide) cSub im5 r hrP.1 hrRd hpcSub hntSub hnpSub hld5 hspSub
-  -- Pop status -> F2, forward -> F1, li a4, 1
-  let rS := evalMegaBlock c2MaddStatOps cPR im5 [status]
-  have hblkS := coreIoExec_of_megaBlock 2 3 0x850 c2MaddStatOps cert_c2MdStat cPR im5 [status]
-    hpcPR hntPR hnpPR hld5 (by simp [c2MaddStatOps, MegaBlockPre, MegaMiniPre])
-  dsimp only at hblkS
-  have hpcS : rS.1.pc = 0x856#32 := by
-    rw [show rS.1.pc = cPR.pc + w32 (blockBytes c2MaddStatOps) from evalMegaBlock_pc ..,
-      hpcPR]; decide
-  have hregS : getSReg rS.1 .x2 = c2Sp ∧ getSReg rS.1 .x13 = status ∧ getSReg rS.1 .x14 = 1#32 := by
-    simp only [rS, c2MaddStatOps, evalMegaBlock, execMegaMini, evalMegaImmOp, getSReg_with_pc,
-      List.headD_cons, getSReg_setSReg_ite _ hw13, getSReg_setSReg_ite _ hw14,
-      reduceCtorEq, ↓reduceIte, hspPR, show getSReg cPR .x0 = 0#32 from rfl, BitVec.zero_add,
-      i64w (1 : Int64) 1#32, and_self]
-  have hcmS : commProj (evalMegaBlock c2MaddStatOps cPR im5 [status]).2.2.2 =
-      [.fifoPop 2 status, .fifoPush 1 status] := by
-    dsimp only [c2MaddStatOps, evalMegaBlock, execMegaMini, commProj, BioIoOp.isComm]
-    simp only [List.headD_cons, getSReg_with_pc, getSReg_setSReg_same _ hw13,
-      Bool.false_eq_true, ↓reduceIte]
+      (by decide) (by decide) cSub im5 r hrP.1 hrRd hpcSub hntSub hnpSub hld5 hspSub
+  obtain ⟨cS, trS, hcmS, hblkS, hpcS, hntS, hnpS, h2S, h13S, h14S⟩ :=
+    run_blk cert_c2MdStat hpcPR hntPR hnpPR hld5 (pops := [status])
+      (P := fun c => getSReg c .x2 = c2Sp ∧ getSReg c .x13 = status ∧ getSReg c .x14 = 1#32)
+      (pre_pop <| pre_push ⟨trivial, trivial⟩)
+      (ev_pop <| ev_push (v := status) (by sreg) <|
+        ev_addi (v := 1#32) (gr_x0 _) (by decide) <|
+        ev_done ⟨by sreg; exact hspPR, by sreg, by sreg⟩)
   have hx5 : readWords im5 (c2Slot 0) 8 = x1 :=
     (c2Slot_agree_ne (by decide) (by decide) (by decide) hag5).trans
       ((c2Slot_agree_mul (by decide) (by decide) (by decide) 64 (by decide) hag4).trans
@@ -1736,18 +1700,9 @@ private theorem c2_madd_pre_core (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
         (c2_tblQ_frame_mul (by decide) (by decide)
           (c2_tblQ_frame (by decide)
             (c2_tblQ_frame_mul (by decide) (by decide) hQ hag1) hag2) hag3) hag4) hag5
-  have hrun := (((((((hblkH.trans
-      (hA1.1.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hexL.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hexZ.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hexW2.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hexW3.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hexSub.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hexPR.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-      (hblkS.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))
-  refine ⟨_, rS.1, im5, ?_, hrun, hpcS, (evalMegaBlock_trapped ..).trans hntPR,
-    (evalMegaBlock_pendingWb ..).trans hnpPR, hld5, hregS.1, hregS.2.1, hregS.2.2,
-    hx5, hy5, hz5, hQ5⟩
+  refine ⟨_, cS, im5, ?_,
+    ct (ct (ct (ct (ct (ct (ct (ct hblkH hA1.1) hexL) hexZ) hexW2) hexW3) hexSub) hexPR) hblkS,
+    hpcS.trans (by decide), hntS, hnpS, hld5, h2S, h13S, h14S, hx5, hy5, hz5, hQ5⟩
   simp only [commProj_append, hcmH, hcmL, hcmZ, hcmW2, hcmW3, hcmSub, hcmPR, hcmS,
     commProj, BioIoOp.isComm, Bool.false_eq_true, ↓reduceIte,
     List.nil_append, List.append_assoc]
@@ -1942,103 +1897,72 @@ private theorem c2_p1_dispatch (c0 : CSt) (im0 : Imem) (cmd : W32)
                else if (cmd &&& 3#32) = 3#32 then 0x892#32 else 0x826#32) ∧
       c1.trapped = false ∧ c1.pendingWb = none ∧
       getSReg c1 .x2 = c2Sp ∧ getSReg c1 .x11 = cmd := by
-  have hw11 : isWritableSReg .x11 = true := by decide
-  have hw13 : isWritableSReg .x13 = true := by decide
-  have hw14 : isWritableSReg .x14 = true := by decide
-  let popOps : List (Nat × MegaMiniOp × Nat) := [(0x810, .fifoPop .x11 2, 2)]
-  let rP := evalMegaBlock popOps c0 im0 [cmd]
-  have hblkP := coreIoExec_of_megaBlock 2 1 0x810 popOps cert_c2LpPop c0 im0 [cmd]
-    hpc hnt hnp hld (by simp [popOps, MegaBlockPre, MegaMiniPre])
-  dsimp only at hblkP
-  have hpcP : rP.1.pc = 0x812#32 := by
-    rw [show rP.1.pc = c0.pc + w32 (blockBytes popOps) from evalMegaBlock_pc .., hpc]; decide
-  have htrP : rP.1.trapped = false := (evalMegaBlock_trapped ..).trans hnt
-  have hnpP : rP.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnp
-  have h11P : getSReg rP.1 .x11 = cmd := by
-    simp [rP, popOps, evalMegaBlock, execMegaMini, getSReg_with_pc, getSReg_setSReg_same _ hw11]
-  have h2P : getSReg rP.1 .x2 = c2Sp := by
-    simp only [rP, popOps, evalMegaBlock, execMegaMini, getSReg_with_pc,
-      getSReg_setSReg_ite _ hw11, reduceCtorEq, ↓reduceIte, hsp]
+  obtain ⟨cP, trP, hcmP, hblkP, hpcP, htrP, hnpP, h11P, h2P⟩ :=
+    run_blk cert_c2LpPop hpc hnt hnp hld (pops := [cmd])
+      (P := fun c => getSReg c .x11 = cmd ∧ getSReg c .x2 = c2Sp)
+      ⟨List.cons_ne_nil _ _, trivial⟩ (ev_pop <| ev_done ⟨by sreg, by sreg; exact hsp⟩)
   have hbr0 := coreIoExec_branch_tgt 2 0x812 0 .x11 .x0 284 4 0x92e#32 0x816#32 cert_c2LpBr0
-    (by decide) (by decide) (by decide) rP.1 im0 hpcP htrP hnpP hld
-  have hc0 : branchCond 0 (getSReg rP.1 .x11) (getSReg rP.1 .x0) = false := by
-    rw [h11P, show getSReg rP.1 .x0 = 0#32 from rfl]
+    (by decide) (by decide) (by decide) cP im0 (hpcP.trans (by decide)) htrP hnpP hld
+  have hc0 : branchCond 0 (getSReg cP .x11) (getSReg cP .x0) = false := by
+    rw [h11P, gr_x0]
     exact beq_false_of_ne hcmd0
-  let cM := { rP.1 with pc := 0x816#32 }
-  have hbr0' : CoreIoExec 2 [(0x812#32, .pure)] (fun c im => c = rP.1 ∧ im = im0)
+  let cM := { cP with pc := 0x816#32 }
+  have hbr0' : CoreIoExec 2 [(0x812#32, .pure)] (fun c im => c = cP ∧ im = im0)
       (fun c im => c = cM ∧ im = im0 ∧ c.trapped = false ∧ c.pendingWb = none ∧
         MegaImemLoaded 2 im) := by simpa [hc0, cM] using hbr0
-  let rM := evalMegaBlock c2LpMaskOps cM im0 []
-  have hblkM := coreIoExec_of_megaBlock 2 2 0x816 c2LpMaskOps cert_c2LpMask cM im0 []
-    rfl htrP hnpP hld (by simp [c2LpMaskOps, MegaBlockPre, MegaMiniPre])
-  dsimp only at hblkM
-  have hpcM : rM.1.pc = 0x81c#32 := by
-    rw [show rM.1.pc = cM.pc + w32 (blockBytes c2LpMaskOps) from evalMegaBlock_pc ..]
-    dsimp only [cM]; decide
-  have htrM : rM.1.trapped = false := (evalMegaBlock_trapped ..).trans htrP
-  have hnpM : rM.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnpP
-  have hregM : getSReg rM.1 .x2 = c2Sp ∧ getSReg rM.1 .x11 = cmd ∧
-      getSReg rM.1 .x13 = (cmd &&& 3#32) ∧ getSReg rM.1 .x14 = 1#32 := by
-    simp only [rM, c2LpMaskOps, evalMegaBlock, execMegaMini, evalMegaImmOp, getSReg_with_pc, cM,
-      getSReg_setSReg_ite _ hw13, getSReg_setSReg_ite _ hw14, reduceCtorEq, ↓reduceIte,
-      h2P, h11P, show getSReg rP.1 .x0 = 0#32 from rfl, BitVec.zero_add,
-      i64w (3 : Int64) 3#32, i64w (1 : Int64) 1#32, and_self]
+  have h2M0 : getSReg cM .x2 = c2Sp := (getSReg_with_pc ..).trans h2P
+  have h11M0 : getSReg cM .x11 = cmd := (getSReg_with_pc ..).trans h11P
+  obtain ⟨cM1, trM, hcmM, hblkM, hpcM, htrM, hnpM, h2M, h11M, h13M, h14M⟩ :=
+    run_blk cert_c2LpMask (c := cM) rfl htrP hnpP hld
+      (P := fun c => getSReg c .x2 = c2Sp ∧ getSReg c .x11 = cmd ∧
+        getSReg c .x13 = (cmd &&& 3#32) ∧ getSReg c .x14 = 1#32)
+      ⟨trivial, trivial, trivial⟩
+      (ev_andi (v := cmd &&& 3#32) h11M0 (by rw [i64w 3 3#32]) <|
+        ev_addi (v := 1#32) (gr_x0 _) (by decide) <|
+        ev_done ⟨by sreg; exact h2M0, by sreg; exact h11M0, by sreg, by sreg⟩)
   have hbr1 := coreIoExec_branch_tgt 2 0x81c 0 .x13 .x14 148 4 0x8b0#32 0x820#32 cert_c2LpBr1
-    (by decide) (by decide) (by decide) rM.1 im0 hpcM htrM hnpM hld
-  have hcmP : commProj (evalMegaBlock popOps c0 im0 [cmd]).2.2.2 = [.fifoPop 2 cmd] := rfl
-  have hcmM : commProj (evalMegaBlock c2LpMaskOps cM im0 []).2.2.2 = [] := rfl
+    (by decide) (by decide) (by decide) cM1 im0 (hpcM.trans (by decide)) htrM hnpM hld
   by_cases h1 : (cmd &&& 3#32) = 1#32
-  · have hc1 : branchCond 0 (getSReg rM.1 .x13) (getSReg rM.1 .x14) = true := by
-      rw [hregM.2.2.1, hregM.2.2.2, h1]; rfl
-    have hbr1' : CoreIoExec 2 [(0x81c#32, .pure)] (fun c im => c = rM.1 ∧ im = im0)
-        (fun c im => c = { rM.1 with pc := 0x8b0#32 } ∧ im = im0 ∧ c.trapped = false ∧
+  · have hc1 : branchCond 0 (getSReg cM1 .x13) (getSReg cM1 .x14) = true := by
+      rw [h13M, h14M, h1]
+      rfl
+    have hbr1' : CoreIoExec 2 [(0x81c#32, .pure)] (fun c im => c = cM1 ∧ im = im0)
+        (fun c im => c = { cM1 with pc := 0x8b0#32 } ∧ im = im0 ∧ c.trapped = false ∧
           c.pendingWb = none ∧ MegaImemLoaded 2 im) := by simpa [hc1] using hbr1
-    refine ⟨_, { rM.1 with pc := 0x8b0#32 }, ?_,
-      ((hblkP.trans (hbr0'.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hblkM.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hbr1'.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
-      by simp [h1], htrM, hnpM, hregM.1, hregM.2.1⟩
+    refine ⟨_, { cM1 with pc := 0x8b0#32 }, ?_, ct (ct (ct hblkP hbr0') hblkM) hbr1',
+      by simp [h1], htrM, hnpM, (getSReg_with_pc ..).trans h2M, (getSReg_with_pc ..).trans h11M⟩
     simp only [commProj_append, hcmP, hcmM, commProj, BioIoOp.isComm,
       Bool.false_eq_true, ↓reduceIte, List.append_nil]
-  · have hc1 : branchCond 0 (getSReg rM.1 .x13) (getSReg rM.1 .x14) = false := by
-      rw [hregM.2.2.1, hregM.2.2.2]; exact beq_false_of_ne h1
-    let cL3 := { rM.1 with pc := 0x820#32 }
-    have hbr1' : CoreIoExec 2 [(0x81c#32, .pure)] (fun c im => c = rM.1 ∧ im = im0)
+  · have hc1 : branchCond 0 (getSReg cM1 .x13) (getSReg cM1 .x14) = false := by
+      rw [h13M, h14M]
+      exact beq_false_of_ne h1
+    let cL3 := { cM1 with pc := 0x820#32 }
+    have hbr1' : CoreIoExec 2 [(0x81c#32, .pure)] (fun c im => c = cM1 ∧ im = im0)
         (fun c im => c = cL3 ∧ im = im0 ∧ c.trapped = false ∧ c.pendingWb = none ∧
           MegaImemLoaded 2 im) := by simpa [hc1, cL3] using hbr1
-    let li3Ops : List (Nat × MegaMiniOp × Nat) := [(0x820, .imm .addi .x14 .x0 3, 2)]
-    let rL3 := evalMegaBlock li3Ops cL3 im0 []
-    have hblkL3 := coreIoExec_of_megaBlock 2 1 0x820 li3Ops cert_c2LpLi3 cL3 im0 []
-      rfl htrM hnpM hld (by simp [li3Ops, MegaBlockPre, MegaMiniPre])
-    dsimp only at hblkL3
-    have hpcL3 : rL3.1.pc = 0x822#32 := by
-      rw [show rL3.1.pc = cL3.pc + w32 (blockBytes li3Ops) from evalMegaBlock_pc ..]
-      dsimp only [cL3]; decide
-    have htrL3 : rL3.1.trapped = false := (evalMegaBlock_trapped ..).trans htrM
-    have hnpL3 : rL3.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnpM
-    have hregL3 : getSReg rL3.1 .x2 = c2Sp ∧ getSReg rL3.1 .x11 = cmd ∧
-        getSReg rL3.1 .x13 = (cmd &&& 3#32) ∧ getSReg rL3.1 .x14 = 3#32 := by
-      simp only [rL3, li3Ops, evalMegaBlock, execMegaMini, evalMegaImmOp, getSReg_with_pc, cL3,
-        getSReg_setSReg_ite _ hw14, reduceCtorEq, ↓reduceIte,
-        hregM.1, hregM.2.1, hregM.2.2.1, show getSReg rM.1 .x0 = 0#32 from rfl, BitVec.zero_add,
-        i64w (3 : Int64) 3#32, and_self]
+    have h2L3_0 : getSReg cL3 .x2 = c2Sp := (getSReg_with_pc ..).trans h2M
+    have h11L3_0 : getSReg cL3 .x11 = cmd := (getSReg_with_pc ..).trans h11M
+    have h13L3_0 : getSReg cL3 .x13 = (cmd &&& 3#32) := (getSReg_with_pc ..).trans h13M
+    obtain ⟨cL3a, trL3, hcmL3, hblkL3, hpcL3, htrL3, hnpL3, h2L3, h11L3, h13L3, h14L3⟩ :=
+      run_blk cert_c2LpLi3 (c := cL3) rfl htrM hnpM hld
+        (P := fun c => getSReg c .x2 = c2Sp ∧ getSReg c .x11 = cmd ∧
+          getSReg c .x13 = (cmd &&& 3#32) ∧ getSReg c .x14 = 3#32)
+        ⟨trivial, trivial⟩
+        (ev_addi (v := 3#32) (gr_x0 _) (by decide) <|
+          ev_done ⟨by sreg; exact h2L3_0, by sreg; exact h11L3_0, by sreg; exact h13L3_0, by sreg⟩)
     have hbr3 := coreIoExec_branch_tgt 2 0x822 0 .x13 .x14 112 4 0x892#32 0x826#32 cert_c2LpBr3
-      (by decide) (by decide) (by decide) rL3.1 im0 hpcL3 htrL3 hnpL3 hld
-    have hcmL3 : commProj (evalMegaBlock li3Ops cL3 im0 []).2.2.2 = [] := rfl
-    have hc3 : branchCond 0 (getSReg rL3.1 .x13) (getSReg rL3.1 .x14) =
+      (by decide) (by decide) (by decide) cL3a im0 (hpcL3.trans (by decide)) htrL3 hnpL3 hld
+    have hc3 : branchCond 0 (getSReg cL3a .x13) (getSReg cL3a .x14) =
         decide ((cmd &&& 3#32) = 3#32) := by
-      rw [hregL3.2.2.1, hregL3.2.2.2]; rfl
-    have hbr3' : CoreIoExec 2 [(0x822#32, .pure)] (fun c im => c = rL3.1 ∧ im = im0)
-        (fun c im => c = { rL3.1 with pc := if (cmd &&& 3#32) = 3#32 then 0x892#32 else 0x826#32 } ∧
+          rw [h13L3, h14L3]
+          rfl
+    have hbr3' : CoreIoExec 2 [(0x822#32, .pure)] (fun c im => c = cL3a ∧ im = im0)
+        (fun c im => c = { cL3a with pc := if (cmd &&& 3#32) = 3#32 then 0x892#32 else 0x826#32 } ∧
           im = im0 ∧ c.trapped = false ∧ c.pendingWb = none ∧ MegaImemLoaded 2 im) := by
       simpa [hc3] using hbr3
-    refine ⟨_, { rL3.1 with pc := if (cmd &&& 3#32) = 3#32 then 0x892#32 else 0x826#32 }, ?_,
-      ((((hblkP.trans (hbr0'.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hblkM.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hbr1'.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hblkL3.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hbr3'.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
-      by simp [h1], htrL3, hnpL3, hregL3.1, hregL3.2.1⟩
+    refine ⟨_, { cL3a with pc := if (cmd &&& 3#32) = 3#32 then 0x892#32 else 0x826#32 }, ?_,
+      ct (ct (ct (ct (ct hblkP hbr0') hblkM) hbr1') hblkL3) hbr3',
+      by simp [h1], htrL3, hnpL3, (getSReg_with_pc ..).trans h2L3, (getSReg_with_pc ..).trans h11L3⟩
     simp only [commProj_append, hcmP, hcmM, hcmL3, commProj, BioIoOp.isComm,
       Bool.false_eq_true, ↓reduceIte, List.append_nil]
 
@@ -2076,7 +2000,9 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     obtain ⟨trD, cD, hcmD, hexD, hpcD, hntD, hnpD, hspD, h11D⟩ :=
       c2_p1_dispatch c0 im0 w hw0 hpc hnt hnp hld hsp
     have hpcD' : cD.pc = 0x892#32 := by
-      have hne1 : (w &&& 3#32) ≠ 1#32 := by rw [hw3]; decide
+      have hne1 : (w &&& 3#32) ≠ 1#32 := by
+        rw [hw3]
+        decide
       simpa [hne1, hw3] using hpcD
     obtain ⟨trL, cL, im1, hcmL, hexL, hpcL, hntL, hnpL, hld1, hspL, hx1, hy1, hz1,
       hnyL, hnyLt, hQ1⟩ :=
@@ -2084,36 +2010,26 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     refine ⟨_, cL, im1, by rw [commProj_append, hcmD, hcmL]; simp [List.append_assoc],
       hexD.trans (hexL.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
       hpcL, hntL, hnpL, hld1, hspL, hnxLen, hnxLt, hnyL, hnyLt, rfl,
-      by rw [words32Nat_constRP]; decide, hx1, hy1, hz1, hQ1⟩
+      by
+        rw [words32Nat_constRP]
+        decide, hx1, hy1, hz1, hQ1⟩
   | dbl x3 y3 =>
     rcases hcmd with ⟨hx3Len, hx3Lt, hy3Len, hy3Lt⟩
     dsimp only [c2P1StepSpec]
     obtain ⟨trD, cD, hcmD, hexD, hpcD, hntD, hnpD, hspD, _⟩ :=
       c2_p1_dispatch c0 im0 1#32 (by decide) hpc hnt hnp hld hsp
     have hpcD' : cD.pc = 0x8b0#32 := by simpa using hpcD
-    let rC := evalMegaBlock c2DblCmdOps cD im0 []
-    have hblkC := coreIoExec_of_megaBlock 2 2 0x8b0 c2DblCmdOps cert_c2DblCmd cD im0 []
-      hpcD' hntD hnpD hld (by simp [c2DblCmdOps, MegaBlockPre, MegaMiniPre])
-    dsimp only at hblkC
-    have hpcC : rC.1.pc = 0x8b4#32 := by
-      rw [show rC.1.pc = cD.pc + w32 (blockBytes c2DblCmdOps) from evalMegaBlock_pc ..,
-        hpcD']; decide
-    have hcmC : commProj (evalMegaBlock c2DblCmdOps cD im0 []).2.2.2 = [.fifoPush 1 1#32] := by
-      dsimp only [c2DblCmdOps, evalMegaBlock, execMegaMini, evalMegaImmOp, commProj, BioIoOp.isComm]
-      simp only [getSReg_with_pc, getSReg_setSReg_same _ hw14,
-        show getSReg cD .x0 = 0#32 from rfl, BitVec.zero_add]
-      decide
-    have hspC : getSReg rC.1 .x2 = c2Sp := by
-      simp only [rC, c2DblCmdOps, evalMegaBlock, execMegaMini, getSReg_with_pc,
-        getSReg_setSReg_ite _ hw14, reduceCtorEq, ↓reduceIte, hspD]
+    obtain ⟨cC, trC, hcmC, hblkC, hpcC, hntC, hnpC, hspC⟩ :=
+      run_blk cert_c2DblCmd hpcD' hntD hnpD hld (P := fun c => getSReg c .x2 = c2Sp)
+        ⟨trivial, trivial, trivial⟩
+        (ev_addi (v := 1#32) (gr_x0 _) (by decide) <| ev_push (v := 1#32) (by sreg) <|
+          ev_done (by sreg; exact hspD))
     obtain ⟨trB, cB, im1, hcmB, hexB, hpcB, hntB, hnpB, hld1, hspB, hx1, hy1, hz1,
       hzL, hzLt', hQ1⟩ :=
-      c2_dbl_body_exec rC.1 im0 tblYQ x1 y1 z1 x3 y3 hxLen hxLt hyLen hyLt hzLen hzLt
-        hx3Len hy3Len hxRd hyRd hzRd hQ hpcC
-        ((evalMegaBlock_trapped ..).trans hntD) ((evalMegaBlock_pendingWb ..).trans hnpD) hld hspC
+      c2_dbl_body_exec cC im0 tblYQ x1 y1 z1 x3 y3 hxLen hxLt hyLen hyLt hzLen hzLt
+        hx3Len hy3Len hxRd hyRd hzRd hQ (hpcC.trans (by decide)) hntC hnpC hld hspC
     refine ⟨_, cB, im1, by rw [commProj_append, commProj_append, hcmD, hcmC, hcmB]; rfl,
-      (hexD.trans (hblkC.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hexB.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
+      ct (ct hexD hblkC) hexB,
       hpcB, hntB, hnpB, hld1, hspB, hx3Len, hx3Lt, hy3Len, hy3Lt, hzL, hzLt', hx1, hy1, hz1, hQ1⟩
   | maddCont w z1z1 h hh x3 y3 =>
     rcases hcmd with ⟨hw0, hw2, hidx, hz11L, hz11Lt, hhL, hhLt, hhhL, hhhLt, hx3L, hx3Lt, hy3L,
@@ -2122,8 +2038,12 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     obtain ⟨trD, cD, hcmD, hexD, hpcD, hntD, hnpD, hspD, h11D⟩ :=
       c2_p1_dispatch c0 im0 w hw0 hpc hnt hnp hld hsp
     have hpcD' : cD.pc = 0x826#32 := by
-      have hne1 : (w &&& 3#32) ≠ 1#32 := by rw [hw2]; decide
-      have hne3 : (w &&& 3#32) ≠ 3#32 := by rw [hw2]; decide
+      have hne1 : (w &&& 3#32) ≠ 1#32 := by
+        rw [hw2]
+        decide
+      have hne3 : (w &&& 3#32) ≠ 3#32 := by
+        rw [hw2]
+        decide
       simpa [hne1, hne3] using hpcD
     obtain ⟨trP, cP, im1, hcmP, hexP, hpcP, hntP, hnpP, hld1, hspP, h13P, h14P, _, hy1, hz1, hQ1⟩ :=
       c2_madd_pre_exec cD im0 tblYQ w 0#32 x1 y1 z1 z1z1 hidx hyLen hyLt hzLen hzLt hz11L hz11Lt
@@ -2131,7 +2051,8 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     have hbrD := coreIoExec_branch_tgt 2 0x856 0 .x13 .x14 94 4 0x8b4#32 0x85a#32 cert_c2MdBrDbl
       (by decide) (by decide) (by decide) cP im1 hpcP hntP hnpP hld1
     have hcd : branchCond 0 (getSReg cP .x13) (getSReg cP .x14) = false := by
-      rw [h13P, h14P]; rfl
+      rw [h13P, h14P]
+      rfl
     let cI := { cP with pc := 0x85a#32 }
     have hbrD' : CoreIoExec 2 [(0x856#32, .pure)] (fun c im => c = cP ∧ im = im1)
         (fun c im => c = cI ∧ im = im1 ∧ c.trapped = false ∧ c.pendingWb = none ∧
@@ -2139,7 +2060,8 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     have hbrI := coreIoExec_branch_tgt 2 0x85a 1 .x13 .x0 (-74) 2 0x810#32 0x85c#32 cert_c2MdBrInf
       (by decide) (by decide) (by decide) cI im1 rfl hntP hnpP hld1
     have hci : branchCond 1 (getSReg cI .x13) (getSReg cI .x0) = false := by
-      rw [show getSReg cI .x13 = 0#32 from h13P, show getSReg cI .x0 = 0#32 from rfl]; rfl
+      rw [show getSReg cI .x13 = 0#32 from h13P, show getSReg cI .x0 = 0#32 from rfl]
+      rfl
     let cT := { cI with pc := 0x85c#32 }
     have hbrI' : CoreIoExec 2 [(0x85a#32, .pure)] (fun c im => c = cI ∧ im = im1)
         (fun c im => c = cT ∧ im = im1 ∧ c.trapped = false ∧ c.pendingWb = none ∧
@@ -2162,8 +2084,12 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     obtain ⟨trD, cD, hcmD, hexD, hpcD, hntD, hnpD, hspD, h11D⟩ :=
       c2_p1_dispatch c0 im0 w hw0 hpc hnt hnp hld hsp
     have hpcD' : cD.pc = 0x826#32 := by
-      have hne1 : (w &&& 3#32) ≠ 1#32 := by rw [hw2]; decide
-      have hne3 : (w &&& 3#32) ≠ 3#32 := by rw [hw2]; decide
+      have hne1 : (w &&& 3#32) ≠ 1#32 := by
+        rw [hw2]
+        decide
+      have hne3 : (w &&& 3#32) ≠ 3#32 := by
+        rw [hw2]
+        decide
       simpa [hne1, hne3] using hpcD
     obtain ⟨trP, cP, im1, hcmP, hexP, hpcP, hntP, hnpP, hld1, hspP, h13P, h14P, hx1, hy1, hz1,
       hQ1⟩ :=
@@ -2172,7 +2098,8 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     have hbrD := coreIoExec_branch_tgt 2 0x856 0 .x13 .x14 94 4 0x8b4#32 0x85a#32 cert_c2MdBrDbl
       (by decide) (by decide) (by decide) cP im1 hpcP hntP hnpP hld1
     have hcd : branchCond 0 (getSReg cP .x13) (getSReg cP .x14) = true := by
-      rw [h13P, h14P]; rfl
+      rw [h13P, h14P]
+      rfl
     have hbrD' : CoreIoExec 2 [(0x856#32, .pure)] (fun c im => c = cP ∧ im = im1)
         (fun c im => c = { cP with pc := 0x8b4#32 } ∧ im = im1 ∧ c.trapped = false ∧
           c.pendingWb = none ∧ MegaImemLoaded 2 im) := by simpa [hcd] using hbrD
@@ -2194,8 +2121,12 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     obtain ⟨trD, cD, hcmD, hexD, hpcD, hntD, hnpD, hspD, h11D⟩ :=
       c2_p1_dispatch c0 im0 w hw0 hpc hnt hnp hld hsp
     have hpcD' : cD.pc = 0x826#32 := by
-      have hne1 : (w &&& 3#32) ≠ 1#32 := by rw [hw2]; decide
-      have hne3 : (w &&& 3#32) ≠ 3#32 := by rw [hw2]; decide
+      have hne1 : (w &&& 3#32) ≠ 1#32 := by
+        rw [hw2]
+        decide
+      have hne3 : (w &&& 3#32) ≠ 3#32 := by
+        rw [hw2]
+        decide
       simpa [hne1, hne3] using hpcD
     obtain ⟨trP, cP, im1, hcmP, hexP, hpcP, hntP, hnpP, hld1, hspP, h13P, h14P, hx1, hy1, hz1,
       hQ1⟩ :=
@@ -2204,7 +2135,8 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     have hbrD := coreIoExec_branch_tgt 2 0x856 0 .x13 .x14 94 4 0x8b4#32 0x85a#32 cert_c2MdBrDbl
       (by decide) (by decide) (by decide) cP im1 hpcP hntP hnpP hld1
     have hcd : branchCond 0 (getSReg cP .x13) (getSReg cP .x14) = false := by
-      rw [h13P, h14P]; rfl
+      rw [h13P, h14P]
+      rfl
     let cI := { cP with pc := 0x85a#32 }
     have hbrD' : CoreIoExec 2 [(0x856#32, .pure)] (fun c im => c = cP ∧ im = im1)
         (fun c im => c = cI ∧ im = im1 ∧ c.trapped = false ∧ c.pendingWb = none ∧
@@ -2212,7 +2144,8 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
     have hbrI := coreIoExec_branch_tgt 2 0x85a 1 .x13 .x0 (-74) 2 0x810#32 0x85c#32 cert_c2MdBrInf
       (by decide) (by decide) (by decide) cI im1 rfl hntP hnpP hld1
     have hci : branchCond 1 (getSReg cI .x13) (getSReg cI .x0) = true := by
-      rw [show getSReg cI .x13 = 2#32 from h13P, show getSReg cI .x0 = 0#32 from rfl]; rfl
+      rw [show getSReg cI .x13 = 2#32 from h13P, show getSReg cI .x0 = 0#32 from rfl]
+      rfl
     have hbrI' : CoreIoExec 2 [(0x85a#32, .pure)] (fun c im => c = cI ∧ im = im1)
         (fun c im => c = { cI with pc := 0x810#32 } ∧ im = im1 ∧ c.trapped = false ∧
           c.pendingWb = none ∧ MegaImemLoaded 2 im) := by simpa [hci] using hbrI
@@ -2223,6 +2156,36 @@ private theorem c2_p1_step_exec (c0 : CSt) (im0 : Imem) (tblYQ : Fin 4 → L32)
       rfl, hntP, hnpP, hld1, hspP, hxLen, hxLt, hyLen, hyLt, hzLen, hzLt, hx1, hy1, hz1, hQ1⟩
     simp only [commProj_append, hcmD, hcmP, commProj_pure_cons, commProj_nil,
       List.nil_append, List.cons_append, List.append_assoc]
+
+private theorem c2_p1_exit_exec (c0 : CSt) (im0 : Imem)
+    (hpc : c0.pc = 0x810#32) (hnt : c0.trapped = false) (hnp : c0.pendingWb = none)
+    (hld : MegaImemLoaded 2 im0) :
+    ∃ tr cEnd,
+      commProj tr = [.fifoPop 2 0#32, .fifoPush 1 0#32, .evSet 0x10#24, .halt] ∧
+      CoreIoExec 2 tr (fun c im => c = c0 ∧ im = im0)
+        (fun c im => c = cEnd ∧ im = im0 ∧ c.trapped = true ∧ c.pc = megaHaltPc 2 ∧
+          MegaImemLoaded 2 im) ∧
+      cEnd.trapped = true ∧ cEnd.pc = megaHaltPc 2 := by
+  obtain ⟨cP, trP, hcmP, hblkP, hpcP, htrP, hnpP, h11P⟩ :=
+    run_blk cert_c2LpPop hpc hnt hnp hld (pops := [0#32]) (P := fun c => getSReg c .x11 = 0#32)
+      ⟨List.cons_ne_nil _ _, trivial⟩ (ev_pop <| ev_done (by sreg))
+  have hbr0 := coreIoExec_branch_tgt 2 0x812 0 .x11 .x0 284 4 0x92e#32 0x816#32 cert_c2LpBr0
+    (by decide) (by decide) (by decide) cP im0 (hpcP.trans (by decide)) htrP hnpP hld
+  have hc0 : branchCond 0 (getSReg cP .x11) (getSReg cP .x0) = true := by
+    rw [h11P, gr_x0]
+    rfl
+  let cE0 := { cP with pc := 0x92e#32 }
+  have hbr0' : CoreIoExec 2 [(0x812#32, .pure)] (fun c im => c = cP ∧ im = im0)
+      (fun c im => c = cE0 ∧ im = im0 ∧ c.trapped = false ∧ c.pendingWb = none ∧
+        MegaImemLoaded 2 im) := by simpa [hc0, cE0] using hbr0
+  obtain ⟨cZ, trZ, hcmZ, hblkZ, hpcZ, htrZ, hnpZ, _⟩ :=
+    run_blk cert_c2ExitPush (c := cE0) rfl htrP hnpP hld (P := fun _ => True) ⟨trivial, trivial⟩
+      (ev_pushZero <| ev_done trivial)
+  obtain ⟨trD, cEnd, hcmD, hexD, htrE, hpcE⟩ :=
+    c2_done_exec cZ im0 (hpcZ.trans (by decide)) htrZ hnpZ hld
+  refine ⟨_, cEnd, ?_, ct (ct (ct hblkP hbr0') hblkZ) hexD, htrE, hpcE⟩
+  simp only [commProj_append, hcmP, hcmZ, hcmD, commProj, BioIoOp.isComm,
+    Bool.false_eq_true, ↓reduceIte, List.nil_append, List.cons_append]
 
 theorem c2_p1_loop_exec (tblYQ : Fin 4 → L32)
     (hQPos : ∀ j : Fin 4, 1 ≤ words32Nat (tblYQ j) ∧ words32Nat (tblYQ j) < p256)
@@ -2246,47 +2209,9 @@ theorem c2_p1_loop_exec (tblYQ : Fin 4 → L32)
   intro cmds
   induction cmds with
   | nil =>
-    intro hcmds c0 im0 x1 y1 z1 _ _ _ _ _ _ _ _ _ _ hpc hnt hnp hld hsp
-    have hw11 : isWritableSReg .x11 = true := by decide
-    let popOps : List (Nat × MegaMiniOp × Nat) := [(0x810, .fifoPop .x11 2, 2)]
-    let rP := evalMegaBlock popOps c0 im0 [0#32]
-    have hblkP := coreIoExec_of_megaBlock 2 1 0x810 popOps cert_c2LpPop c0 im0 [0#32]
-      hpc hnt hnp hld (by simp [popOps, MegaBlockPre, MegaMiniPre])
-    dsimp only at hblkP
-    have hpcP : rP.1.pc = 0x812#32 := by
-      rw [show rP.1.pc = c0.pc + w32 (blockBytes popOps) from evalMegaBlock_pc .., hpc]; decide
-    have htrP : rP.1.trapped = false := (evalMegaBlock_trapped ..).trans hnt
-    have hnpP : rP.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnp
-    have h11P : getSReg rP.1 .x11 = 0#32 := by
-      simp [rP, popOps, evalMegaBlock, execMegaMini, getSReg_with_pc, getSReg_setSReg_same _ hw11]
-    have hbr0 := coreIoExec_branch_tgt 2 0x812 0 .x11 .x0 284 4 0x92e#32 0x816#32 cert_c2LpBr0
-      (by decide) (by decide) (by decide) rP.1 im0 hpcP htrP hnpP hld
-    have hc0 : branchCond 0 (getSReg rP.1 .x11) (getSReg rP.1 .x0) = true := by
-      rw [h11P, show getSReg rP.1 .x0 = 0#32 from rfl]; rfl
-    let cE0 := { rP.1 with pc := 0x92e#32 }
-    have hbr0' : CoreIoExec 2 [(0x812#32, .pure)] (fun c im => c = rP.1 ∧ im = im0)
-        (fun c im => c = cE0 ∧ im = im0 ∧ c.trapped = false ∧ c.pendingWb = none ∧
-          MegaImemLoaded 2 im) := by simpa [hc0, cE0] using hbr0
-    let pushOps : List (Nat × MegaMiniOp × Nat) := [(0x92e, .fifoPushZero 1, 2)]
-    let rZ := evalMegaBlock pushOps cE0 im0 []
-    have hblkZ := coreIoExec_of_megaBlock 2 1 0x92e pushOps cert_c2ExitPush cE0 im0 []
-      rfl htrP hnpP hld (by simp [pushOps, MegaBlockPre, MegaMiniPre])
-    dsimp only at hblkZ
-    have hpcZ : rZ.1.pc = 0x930#32 := by
-      rw [show rZ.1.pc = cE0.pc + w32 (blockBytes pushOps) from evalMegaBlock_pc ..]
-      dsimp only [cE0]; decide
-    obtain ⟨trD, cEnd, hcmD, hexD, htrE, hpcE⟩ :=
-      c2_done_exec rZ.1 im0 hpcZ ((evalMegaBlock_trapped ..).trans htrP)
-        ((evalMegaBlock_pendingWb ..).trans hnpP) hld
-    have hcmP : commProj (evalMegaBlock popOps c0 im0 [0#32]).2.2.2 = [.fifoPop 2 0#32] := rfl
-    have hcmZ : commProj (evalMegaBlock pushOps cE0 im0 []).2.2.2 = [.fifoPush 1 0#32] := rfl
-    refine ⟨_, cEnd, im0, ?_,
-      ((hblkP.trans (hbr0'.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hblkZ.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hexD.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
-      htrE, hpcE⟩
-    simp only [c2P1LoopComm, commProj_append, hcmP, hcmZ, hcmD, commProj, BioIoOp.isComm,
-      Bool.false_eq_true, ↓reduceIte, List.nil_append, List.cons_append]
+    intro _ c0 im0 _ _ _ _ _ _ _ _ _ _ _ _ _ hpc hnt hnp hld _
+    obtain ⟨tr, cEnd, hcm, hex, htr, hpcE⟩ := c2_p1_exit_exec c0 im0 hpc hnt hnp hld
+    exact ⟨tr, cEnd, im0, hcm, hex, htr, hpcE⟩
   | cons hd tl ih =>
     intro hcmds c0 im0 x1 y1 z1 hxL hxLt hyL hyLt hzL hzLt hxRd hyRd hzRd hQ hpc hnt hnp hld hsp
     have hhd : hd.valid := hcmds hd List.mem_cons_self
@@ -2301,8 +2226,7 @@ theorem c2_p1_loop_exec (tblYQ : Fin 4 → L32)
     obtain ⟨tr2, cEnd, imEnd, hcm2, hex2, htrE, hpcE⟩ :=
       ih htl c1 im1 nx ny nz hnxL hnxLt hnyL hnyLt hnzL hnzLt hx1 hy1 hz1 hQ1
         hpc1 hnt1 hnp1 hld1 hsp1
-    refine ⟨_, cEnd, imEnd, ?_,
-      hex1.trans (hex2.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)), htrE, hpcE⟩
+    refine ⟨_, cEnd, imEnd, ?_, ct hex1 hex2, htrE, hpcE⟩
     dsimp only [c2P1LoopComm]
     rw [hst]
     dsimp only
@@ -2327,46 +2251,8 @@ theorem c2_p1_entry_exec (tblYQ : Fin 4 → L32) (x1 y1 z1 : L32)
       cEnd.trapped = true ∧ cEnd.pc = megaHaltPc 2 := by
   cases cmds with
   | nil =>
-    have hw11 : isWritableSReg .x11 = true := by decide
-    let popOps : List (Nat × MegaMiniOp × Nat) := [(0x810, .fifoPop .x11 2, 2)]
-    let rP := evalMegaBlock popOps c0 im0 [0#32]
-    have hblkP := coreIoExec_of_megaBlock 2 1 0x810 popOps cert_c2LpPop c0 im0 [0#32]
-      hpc hnt hnp hld (by simp [popOps, MegaBlockPre, MegaMiniPre])
-    dsimp only at hblkP
-    have hpcP : rP.1.pc = 0x812#32 := by
-      rw [show rP.1.pc = c0.pc + w32 (blockBytes popOps) from evalMegaBlock_pc .., hpc]; decide
-    have htrP : rP.1.trapped = false := (evalMegaBlock_trapped ..).trans hnt
-    have hnpP : rP.1.pendingWb = none := (evalMegaBlock_pendingWb ..).trans hnp
-    have h11P : getSReg rP.1 .x11 = 0#32 := by
-      simp [rP, popOps, evalMegaBlock, execMegaMini, getSReg_with_pc, getSReg_setSReg_same _ hw11]
-    have hbr0 := coreIoExec_branch_tgt 2 0x812 0 .x11 .x0 284 4 0x92e#32 0x816#32 cert_c2LpBr0
-      (by decide) (by decide) (by decide) rP.1 im0 hpcP htrP hnpP hld
-    have hc0 : branchCond 0 (getSReg rP.1 .x11) (getSReg rP.1 .x0) = true := by
-      rw [h11P, show getSReg rP.1 .x0 = 0#32 from rfl]; rfl
-    let cE0 := { rP.1 with pc := 0x92e#32 }
-    have hbr0' : CoreIoExec 2 [(0x812#32, .pure)] (fun c im => c = rP.1 ∧ im = im0)
-        (fun c im => c = cE0 ∧ im = im0 ∧ c.trapped = false ∧ c.pendingWb = none ∧
-          MegaImemLoaded 2 im) := by simpa [hc0, cE0] using hbr0
-    let pushOps : List (Nat × MegaMiniOp × Nat) := [(0x92e, .fifoPushZero 1, 2)]
-    let rZ := evalMegaBlock pushOps cE0 im0 []
-    have hblkZ := coreIoExec_of_megaBlock 2 1 0x92e pushOps cert_c2ExitPush cE0 im0 []
-      rfl htrP hnpP hld (by simp [pushOps, MegaBlockPre, MegaMiniPre])
-    dsimp only at hblkZ
-    have hpcZ : rZ.1.pc = 0x930#32 := by
-      rw [show rZ.1.pc = cE0.pc + w32 (blockBytes pushOps) from evalMegaBlock_pc ..]
-      dsimp only [cE0]; decide
-    obtain ⟨trD, cEnd, hcmD, hexD, htrE, hpcE⟩ :=
-      c2_done_exec rZ.1 im0 hpcZ ((evalMegaBlock_trapped ..).trans htrP)
-        ((evalMegaBlock_pendingWb ..).trans hnpP) hld
-    have hcmP : commProj (evalMegaBlock popOps c0 im0 [0#32]).2.2.2 = [.fifoPop 2 0#32] := rfl
-    have hcmZ : commProj (evalMegaBlock pushOps cE0 im0 []).2.2.2 = [.fifoPush 1 0#32] := rfl
-    refine ⟨_, cEnd, im0, ?_,
-      ((hblkP.trans (hbr0'.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hblkZ.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h))).trans
-        (hexD.conseq (fun c im h => ⟨h.1, h.2.1⟩) (fun _ _ h => h)),
-      htrE, hpcE⟩
-    simp only [c2P1LoopComm, commProj_append, hcmP, hcmZ, hcmD, commProj, BioIoOp.isComm,
-      Bool.false_eq_true, ↓reduceIte, List.nil_append, List.cons_append]
+    obtain ⟨tr, cEnd, hcm, hex, htr, hpcE⟩ := c2_p1_exit_exec c0 im0 hpc hnt hnp hld
+    exact ⟨tr, cEnd, im0, hcm, hex, htr, hpcE⟩
   | cons hd tl =>
     obtain ⟨w, nx, rfl⟩ := hhead hd rfl
     have hhd : (C2P1Cmd.load w nx).valid := hcmds _ List.mem_cons_self
@@ -2375,7 +2261,9 @@ theorem c2_p1_entry_exec (tblYQ : Fin 4 → L32) (x1 y1 z1 : L32)
     obtain ⟨trD, cD, hcmD, hexD, hpcD, hntD, hnpD, hspD, h11D⟩ :=
       c2_p1_dispatch c0 im0 w hw0 hpc hnt hnp hld hsp
     have hpcD' : cD.pc = 0x892#32 := by
-      have hne1 : (w &&& 3#32) ≠ 1#32 := by rw [hw3]; decide
+      have hne1 : (w &&& 3#32) ≠ 1#32 := by
+        rw [hw3]
+        decide
       simpa [hne1, hw3] using hpcD
     obtain ⟨trL, cL, im1, hcmL, hexL, hpcL, hntL, hnpL, hld1, hspL, hx1, hy1, hz1,
       hnyL, hnyLt, hQ1⟩ :=
