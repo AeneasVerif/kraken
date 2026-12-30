@@ -34,6 +34,12 @@ fe_mul_2c_slave:
     .option norvc
     sw      DIST_FIFO, 48(sp)   /* a[7] */
     DIST_POP8 DIST_FIFO, sp
+#ifdef MEGA_SLAVE_ACK_BIT
+    .option norvc
+    li      a3, MEGA_SLAVE_ACK_BIT
+    .option rvc
+    mv      x28, a3             /* ack master: 13w input drained, F empty for P_hi! */
+#endif
     .option rvc
     mv      a2, sp              /* 2B */
     j       .Lcm2s_body         /* 2B */

@@ -14,29 +14,31 @@ _start:
     j       main
 
 #define DIST_FIFO x17
-#define NEED_MUL2C_SLAVE
+#define MEGA_SLAVE_ACK_BIT 0x200
 #include "exp_dist_mul/p256_dist_mul.inc"
+#include "p256_mega_mul_slave.inc"
 
-#define VT_NEED_DIVSTEPS
-#include "exp_blinded_inv/p256_modinv_vt.inc"
-
-#define USE_E12_DIVSTEPS
+/* Use exact 1-bit Bernstein-Yang divstep2Spec in p256_mega_inv_c3.inc (proved <= 20 batches!) */
 #include "p256_mega_inv_c3.inc"
 
     .balign 4
-c3_drain48:                     /* 36 iters (~360 cyc): safe E3 drain for unrolled C2+C3 fe_mul_2c */
-    li      a3, 36
-1:  addi    a3, a3, -1
-    bnez    a3, 1b
+c3_wait_c2:
+    li      x27, 0x100
+    mv      a3, x30
+    mv      x29, x27
+    ret
+
+    .balign 4
+c3_ack_c2:
+    li      a3, 0x200
+    mv      x28, a3
     ret
 
     .balign 4
 c3_mul_drain:
-    .option rvc
-    c.nop                       /* shift JAL offset -> 0 BLEP-001 phantom-x30! */
     sw      ra, 88(sp)
     jal     ra, fe_mul_2c_slave
-    jal     ra, c3_drain48
+    jal     ra, c3_wait_c2
     lw      ra, 88(sp)
     ret
 
@@ -84,6 +86,7 @@ main:
     jal     ra, c3_pop8_x17
     addi    a0, sp, 32          /* pop z -> 32(sp) */
     jal     ra, c3_pop8_x17
+    jal     ra, c3_ack_c2       /* F1 drained -> C3->C2 ready! */
 
     /* u1 = z * s_inv_mont -> 32(sp); u2 = r * s_inv_mont -> 0(sp) */
     addi    a0, sp, 32
@@ -96,19 +99,20 @@ main:
     addi    a2, sp, 64
     jal     ra, fe_mul_mod_n
 
-    /* Push u1 (32(sp)), u2 (0(sp)) -> C2 (F1), shrink back to 32 B for mod P inv! */
+    /* Push u1 (32(sp)), u2 (0(sp)) -> C2 (F1), shrink back to 32 B, wait C2 drained! */
     addi    a0, sp, 32
     jal     ra, c3_push8_x17
     mv      a0, sp
     jal     ra, c3_push8_x17
     addi    sp, sp, 64
-    jal     ra, c3_drain48
+    jal     ra, c3_wait_c2
 
     /* Phase 0B: pop ok_curve from C2 (F1); if 0, abort! */
     mv      a3, x17
     beqz    a3, .Lc3_done32
     mv      a0, sp
     jal     ra, c3_pop8_x17     /* Z_final -> 0(sp) */
+    jal     ra, c3_ack_c2
 
     mv      a0, sp
     mv      a1, sp
@@ -117,7 +121,7 @@ main:
 
     mv      a0, sp
     jal     ra, c3_push8_x17    /* d_p -> C2 (F1) */
-    jal     ra, c3_drain48
+    jal     ra, c3_wait_c2
 
     /* === PHASE 1: Expand to 96 B frame (0=D0, 32=Z1_hi, 88=ra_save) === */
     addi    sp, sp, -64
@@ -140,20 +144,21 @@ main:
     jal     ra, c3_mul_drain    /* W6: H * Z1 */
     j       .Lc3_p1_lp
 
-    /* CMD_DBL: 4-wave Pair B Slave using 100% UNROLLED E3 fe_mul_2c_slave (saves D0 in W1 for W4!) */
+    /* CMD_DBL: 4-wave Pair B Slave (saves D0 in W1 for W4!) */
     .balign 4
 .Lc3_dbl:
     mv      a0, sp
     jal     ra, c3_pop8_x17     /* D0 -> 0(sp) */
+    jal     ra, c3_ack_c2
     mv      a1, sp
     mv      a2, sp
     jal     ra, fe_mul_2c_nodisp_slave
-    jal     ra, c3_drain48
+    jal     ra, c3_wait_c2
 
     jal     ra, c3_mul_drain    /* W2: D1 * X1 */
     jal     ra, c3_mul_drain    /* W3: D1 * D1 */
 
-    /* W4: Z3 = Z1 * D0 (pop Z1[3..7] -> 44..60(sp), D0 at 0(sp)!) */
+    /* W4: Z3 = Z1 * D0 (pop Z1[3..7] -> 44..60(sp), ack C2, D0 at 0(sp)!) */
     .option norvc
     sw      x17, 44(sp)
     sw      x17, 48(sp)
@@ -161,10 +166,11 @@ main:
     sw      x17, 56(sp)
     sw      x17, 60(sp)
     .option rvc
+    jal     ra, c3_ack_c2
     addi    a1, sp, 32
     mv      a2, sp
     jal     ra, fe_mul_2c_nodisp_slave
-    jal     ra, c3_drain48
+    jal     ra, c3_wait_c2
     j       .Lc3_p1_lp
 
 .Lc3_done:
