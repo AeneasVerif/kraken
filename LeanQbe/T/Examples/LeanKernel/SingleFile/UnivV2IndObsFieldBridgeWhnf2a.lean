@@ -74,7 +74,7 @@ open FullWpL3Plain
 open UnivHeapDen hiding LkHeapDen
 open UnivDecodeSpec UnivDecodeHelpersWp UnivDecodeBridgeWpBase UnivArenaTotalSafetyWpBase
 open UnivDeclStepTotalSafeBase UnivDeclStepTotalSafeDec UnivDeclStepTotalSafeEnvBase
-open UnivTcCicEnvWpBase (liveCtor_sep lkLctxIsLetFvarSpec lkSfEnvFindLocalSpec
+open UnivTcCicEnvWpBase (liveCtor_sep lkLctxIsLetFvarSpec
   lkSfEnvFindRtLocalSpec lkEnvFindSlot_some_props)
 open UnivTcCicEnvWpZoneEx (lkDecExtCoreSpec lkTwoZoneExt_to_liveHeapInv
   lkTwoZoneExt_malloc_buf lkTwoZoneExt_free_buf)
@@ -333,14 +333,14 @@ theorem v2Obs_fb2_cell32_dom_eq (a : BitVec 64) (v1 v2 : BitVec 32) {F : Mem 64 
 theorem v2Obs_fb2_exprTail_step {Γ : Env} {st rt pool envRaw stRaw lh ln r : BitVec 64}
     {te errFb : BitVec 32} {H0 H' : LkHeapMap} {ext0 ext' : AllocMap}
     {ed : LkDecodeEnvData} {td' : LkDecodeTcStateData} {lctxN : List (BitVec 64)} {rest : Bag}
-    {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
+    {F : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {P : Prop}
     (hErrMap : Γ.Has "lk_sf_v2_tc_err_to_ad_err" lkSfTcErrToAdErrSpec)
     (hPost : v2IndTcPost st rt pool envRaw stRaw lh ln r 0#32 H0 H' ext0 ext' ed td' lctxN rest F m)
-    (hRdy : v2ObsTcCachesReady H' envRaw ed lctxN td')
+    (hRdy : P)
     (hOkOrErr : (r ≠ 0#64 ∧ te = 0#32) ∨ (r = 0#64 ∧ te ≠ 0#32))
     (hQ : ∀ (rOut : BitVec 64) (teOut : BitVec 32) (m' : Mem 64),
       v2IndTcPost st rt pool envRaw stRaw lh ln rOut teOut H0 H' ext0 ext' ed td' lctxN rest F m' →
-      v2ObsTcCachesReady H' envRaw ed lctxN td' →
+      P →
       (rOut = 0#64 → teOut ≠ 0#32) →
       (rOut ≠ 0#64 → rOut = r ∧ teOut = 0#32) →
       Q (rOut, ()) m') :
@@ -1815,7 +1815,7 @@ theorem v2Obs_fb2_whnfCore_inert {semL2 : Env → Env} {stepCost minFloor maxB :
     (hEnv : sfSafeEnvInv (H, ext) envRaw ed) (hTc : sfSafeTcInv (H, ext) stRaw envRaw td)
     (hVer : td.envVer = lkTcEnvVerTag envRaw ed.ver)
     (hLctx : LiveLctxChainMemSafe H lctxN lh) (hAllCd : v2ObsLctxAllCdecl H lctxN)
-    (hCok : v2ObsTcCachesOk H ed lctxN td)
+    (hCok : v2ObsTcWhnfOk H ed td)
     (hInv : v2HeapInv H (bagAdd td.bag (bagAdd ed.bag (bagAdd (v2BagOfOptPtr lh) R))))
     (hFr : LkExtFramed ext
       (sfTcMem tc stRaw lh ln lp ds er lps rd 64#64 fuel 0#32 pad 0#64 0#64 0#64 hooks nms ⋆
@@ -2039,7 +2039,7 @@ theorem v2Obs_fb2_whnfCore_inert {semL2 : Env → Env} {stepCost minFloor maxB :
       have hHitNe2 : s.val ≠ 2#64 := v2Obs_fb2_liveExpr_ne_two hLh1 hv0
       rw [ite_eq_right hHitNe2, ite_eq_left hHitNe0]
       obtain ⟨vE, hvL, hvEqv⟩ := hCok.1 s hs hst kE hkL
-        (v2Obs_eqv_whnfInert (lkExpr_eqv_symm _ _ hkEqv) hIn)
+        (v2Obs_eqv_whnfCacheInert (lkExpr_eqv_symm _ _ hkEqv) hIn)
       have hvR : HeapReach H (rcSupp Rall) s.val := TwoZoneReach.root (by
         have hpos := (v2Obs_fb2_bagOfMapSlots_pos hs hst).2
         have hle := hBagC2 s.val; unfold LkDecodeExprMapData.bag at hle; unfold rcSupp; omega)
