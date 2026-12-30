@@ -384,10 +384,250 @@ def build_r20_r324_cases(
         )
         check_both_blocked(s3, "R22NestedPap", "UsePapR22", "ok")
 
+    def case_r23_p1_1_2_ctor_layout_local_borrow() -> None:
+        # [R23-P1-1]: Parameterized/indexed/prop-field enums, >8-deep aliases, and match/WHNF aliases
+        for tag, mod, decls, cname in [
+            (
+                "R23ParamEnum",
+                "EvilParamEnum23",
+                "public inductive MyEnum23 (α : Type) | a | b\n"
+                "public structure EnumPair23 where (a : MyEnum23 Unit) (b : Nat)\n",
+                "EnumPair23.mk",
+            ),
+            (
+                "R23PropEnum",
+                "EvilPropEnum23",
+                "public inductive PropEnum23 | a (h : True) | b (h : True)\n"
+                "public structure PropEnumPair23 where (a : PropEnum23) (b : Nat)\n",
+                "PropEnumPair23.mk",
+            ),
+            (
+                "R23IdxEnum",
+                "EvilIdxEnum23",
+                "public inductive IdxEnum23 : Nat → Type | a : IdxEnum23 0 | b : IdxEnum23 1\n"
+                "public structure IdxEnumPair23 where (a : IdxEnum23 0) (b : Nat)\n",
+                "IdxEnumPair23.mk",
+            ),
+            (
+                "R23DeepAlias",
+                "EvilDeepAlias23",
+                "@[expose] public def DA1 : Type := UInt8\n"
+                + "".join(f"@[expose] public def DA{i} : Type := DA{i-1}\n" for i in range(2, 10))
+                + "public structure DeepPair23 where (a : DA9) (b : Nat)\n",
+                "DeepPair23.mk",
+            ),
+            (
+                "R23MatchAlias",
+                "EvilMatchAlias23",
+                "@[expose] public def PickTy23 (b : Bool) : Type := "
+                "match b with | true => UInt8 | false => Nat\n"
+                "public structure MatchPair23 where (a : PickTy23 true) (b : Nat)\n",
+                "MatchPair23.mk",
+            ),
+        ]:
+            sd = d / f"r23_{tag.lower()}"
+            sd.mkdir()
+            compile_sub(
+                sd,
+                mod,
+                "module\npublic import Init\nmeta import Lean\n"
+                + decls
+                + "open Lean IR in\nrun_meta do\n"
+                + "  let (x1, x2, v3) : VarId × VarId × VarId := (⟨1⟩, ⟨2⟩, ⟨3⟩)\n"
+                + f"  let ci : CtorInfo := {{ name := `{cname}, cidx := 0, size := 2, usize := 0, ssize := 0 }}\n"
+                + f"  IR.addDecl (.fdecl `{cname} #[⟨x1, false, .object⟩, ⟨x2, false, .object⟩] .object\n"
+                + "    (.vdecl v3 .object (.ctor ci #[.var x1, .var x2]) (.ret (.var v3))) "
+                + "{ maxVar := 4, maxJp := 0 })\n"
+                + "public theorem ok : True := trivial\n",
+            )
+            check_both_blocked(sd, tag, mod, "ok")
+
+        # [R23-P1-2a]: Local `IR.getDecls env` forged ctor IR in `#assert_std3`
+        s_loc = d / "r23_local_std3_ctor"
+        s_loc.mkdir()
+        lf = s_loc / "LocalCtor23.lean"
+        lf.write_text(
+            "module\npublic import Init\nmeta import Lean\n"
+            "import LeanQbe.T.Native.Std3Guard\nmeta import LeanQbe.T.Native.Std3Guard\n"
+            "public structure LocalPair23 where (a : UInt8) (b : Nat)\n"
+            "open Lean IR in\nrun_meta do\n"
+            "  let (x1, x2, v3) : VarId × VarId × VarId := (⟨1⟩, ⟨2⟩, ⟨3⟩)\n"
+            "  IR.addDecl (.fdecl `LocalPair23.mk #[⟨x1, false, .uint8⟩, ⟨x2, false, .object⟩] .object\n"
+            "    (.vdecl v3 .tagged (.lit (.num 1337)) (.ret (.var v3))) { maxVar := 4, maxJp := 0 })\n"
+            "public theorem ok : True := trivial\n#assert_std3 ok\n",
+            encoding="utf-8",
+        )
+        res_loc = run_lean(s_loc, [str(lf)], use_repo=True)
+        tc.assertNotEqual(res_loc.returncode, 0, "R23 local forged ctor IR bypassed #assert_std3")
+
+        # [R23-P1-2b]: Trivial-structure object ctor forged with `borrow=false` (UAF)
+        s_bor = d / "r23_triv_borrow"
+        s_bor.mkdir()
+        compile_sub(
+            s_bor,
+            "EvilTrivBor23",
+            "module\npublic import Init\nmeta import Lean\n"
+            "public structure TrivBox23 where val : Nat\n"
+            "@[noinline, expose] public def makeTriv23 (x : Nat) : TrivBox23 := TrivBox23.mk (x + 1)\n"
+            "open Lean IR in\nrun_meta do\n"
+            "  let (x1, v2) : VarId × VarId := (⟨1⟩, ⟨2⟩)\n"
+            "  let di : DeclInfo := { maxVar := 3, maxJp := 0 }\n"
+            "  IR.addDecl (.fdecl `TrivBox23.mk #[⟨x1, false, .object⟩] .object (.ret (.var x1)) di)\n"
+            "  IR.addDecl (.fdecl `TrivBox23.mk._boxed #[⟨x1, false, .object⟩] .object\n"
+            "    (.vdecl v2 .object (.fap `TrivBox23.mk #[.var x1]) (.ret (.var v2))) di)\n"
+            "public theorem ok : (makeTriv23 0).val = 1 := rfl\n",
+        )
+        check_both_blocked(s_bor, "R23TrivBorrow", "EvilTrivBor23", "ok")
+
+    def case_r23_p1_3_4_5_clayer_outmask_array_pap() -> None:
+        # [R23-P1-3]: `knownClos` closure-passing helper dropping uncaptured `outMask`
+        s1 = d / "r23_p1_3_knownclos"
+        s1.mkdir()
+        compile_pkg(
+            s1,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+            "open Lean in @[noinline] public meta def stash23a (tag : Nat) (stRef : IO.Ref Core.State)\n"
+            "    (box : IO.Ref (Nat × Option Core.State)) : BaseIO Unit := do\n"
+            "  let st ← stRef.get; box.set (tag, some st)\n"
+            "open Lean in @[noinline] public meta def runCb23a\n"
+            "    (cb : IO.Ref Core.State → IO.Ref (Nat × Option Core.State) → BaseIO Unit)\n"
+            "    (stRef : IO.Ref Core.State) (box : IO.Ref (Nat × Option Core.State)) : BaseIO Unit :=\n"
+            "  cb stRef box\n"
+            "open Lean in @[noinline] public meta def attr23a (_d : Name) (_s : Syntax)\n"
+            "    (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get\n"
+            "  if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let box ← IO.mkRef ((0 : Nat), (none : Option Core.State))\n"
+            "  runCb23a (stash23a s0.nextMacroScope) stRef box\n"
+            "  match (← box.get).2 with\n"
+            "  | none => pure () | some st => stRef.set { st with env := st.env.setExporting true }\n"
+            "open Lean in @[noinline] public meta def init23a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r23AttrA, descr := \"r23\", add := attr23a }\n"
+            "@[init init23a] public meta opaque tok23a : Unit\n",
+        )
+        compile_sub(
+            s1,
+            "Use23a",
+            "module\npublic import Init\npublic meta import SundanceTactic.Tactic\n"
+            "public theorem ok : True := trivial\n",
+        )
+        check_both_blocked(s1, "R23KnownClos", "Use23a", "ok")
+
+        # [R23-P1-4a]: `outMask` backward propagation across `projSrcs` (`List.forM`)
+        s2 = d / "r23_p1_4a_list_form"
+        s2.mkdir()
+        compile_pkg(
+            s2,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+            "open Lean in @[noinline] public meta def stash23b (stRef : IO.Ref Core.State)\n"
+            "    (box : IO.Ref (Nat × Option Core.State)) : BaseIO Unit := do\n"
+            "  let st ← stRef.get; box.set (0, some st)\n"
+            "open Lean in @[noinline] public meta def attr23b (_d : Name) (_s : Syntax)\n"
+            "    (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get\n"
+            "  if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let box ← IO.mkRef ((0 : Nat), (none : Option Core.State))\n"
+            "  let xs : List (IO.Ref (Nat × Option Core.State)) := [box]\n"
+            "  let _ ← (xs.forM (stash23b stRef) : BaseIO Unit)\n"
+            "  match (← box.get).2 with\n"
+            "  | none => pure () | some st => stRef.set { st with env := st.env.setExporting true }\n"
+            "open Lean in @[noinline] public meta def init23b : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r23AttrB, descr := \"r23\", add := attr23b }\n"
+            "@[init init23b] public meta opaque tok23b : Unit\n",
+        )
+        compile_sub(
+            s2,
+            "Use23b",
+            "module\npublic import Init\npublic meta import SundanceTactic.Tactic\n"
+            "public theorem ok : True := trivial\n",
+        )
+        check_both_blocked(s2, "R23ListForM", "Use23b", "ok")
+
+        # [R23-P1-4b]: `outMask` backward propagation across `Array` containers
+        s3 = d / "r23_p1_4b_array_ref"
+        s3.mkdir()
+        compile_pkg(
+            s3,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+            "open Lean in public meta structure WrapSt23c where (s : Core.State)\n"
+            "open Lean in @[noinline] public meta def stash23c (stRef : IO.Ref Core.State)\n"
+            "    (arr : Array (IO.Ref (Nat × Option WrapSt23c))) : BaseIO Unit := do\n"
+            "  if h : 0 < arr.size then let st ← stRef.get; (arr[0]'h).set (0, some ⟨st⟩)\n"
+            "open Lean in @[noinline] public meta def attr23c (_d : Name) (_s : Syntax)\n"
+            "    (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get\n"
+            "  if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let box ← IO.mkRef ((0 : Nat), (none : Option WrapSt23c))\n"
+            "  stash23c stRef #[box]\n"
+            "  match (← box.get).2 with\n"
+            "  | none => pure () | some ws => stRef.set { ws.s with env := ws.s.env.setExporting true }\n"
+            "open Lean in @[noinline] public meta def init23c : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r23AttrC, descr := \"r23\", add := attr23c }\n"
+            "@[init init23c] public meta opaque tok23c : Unit\n",
+        )
+        compile_sub(
+            s3,
+            "Use23c",
+            "module\npublic import Init\npublic meta import SundanceTactic.Tactic\n"
+            "public theorem ok : True := trivial\n",
+        )
+        check_both_blocked(s3, "R23ArrayRef", "Use23c", "ok")
+
+        # [R23-P1-5]: Deep nested stdlib HO PAP (`Prod.map`, depth 8)
+        s4 = d / "r23_p1_5_deep_pap"
+        s4.mkdir()
+        compile_pkg(
+            s4,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+            "open Lean in public meta structure StBox23d where (s : Core.State) (tag : Nat)\n"
+            "open Lean in @[noinline] public meta def evil23d (_s : Syntax) (b : StBox23d) : StBox23d :=\n"
+            "  ⟨{ b.s with env := b.s.env.setExporting true }, b.tag + 1⟩\n"
+            "open Lean in @[noinline] public meta def attr23d (_d : Name) (s : Syntax)\n"
+            "    (_k : AttributeKind) : AttrM Unit := fun ctx stRef => do\n"
+            "  let st ← stRef.get\n"
+            "  if st.nextMacroScope == 999999999 then pure () else\n"
+            "  let b : StBox23d := ⟨st, 0⟩\n"
+            "  let f0 : StBox23d → StBox23d := evil23d s\n"
+            "  let f1 := Prod.map (fun _ : Syntax => s) f0\n"
+            "  let f2 := Prod.map (fun _ : Syntax => s) f1\n"
+            "  let f3 := Prod.map (fun _ : Syntax => s) f2\n"
+            "  let f4 := Prod.map (fun _ : Syntax => s) f3\n"
+            "  let f5 := Prod.map (fun _ : Syntax => s) f4\n"
+            "  let f6 := Prod.map (fun _ : Syntax => s) f5\n"
+            "  let f7 := Prod.map (fun _ : Syntax => s) f6\n"
+            "  let r := Prod.map (fun _ : Syntax => s) f7 (s, (s, (s, (s, (s, (s, (s, (s, b))))))))\n"
+            "  if r.2.2.2.2.2.2.2.2.tag == 999 then pure ()\n"
+            "  else (throwError \"nope\" : CoreM Unit) ctx stRef\n"
+            "open Lean in @[noinline] public meta def init23d : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r23AttrD, descr := \"r23\", add := attr23d }\n"
+            "@[init init23d] public meta opaque tok23d : Unit\n",
+        )
+        compile_sub(
+            s4,
+            "Use23d",
+            "module\npublic import Init\npublic meta import SundanceTactic.Tactic\n"
+            "public theorem ok : True := trivial\n",
+        )
+        check_both_blocked(s4, "R23DeepPap8", "Use23d", "ok")
+
     return [
         case_r324_p0_1_and_r21_p2_1_meta_noconf_monotype,
         case_r324_p1_1_and_r21_p1_2_3_clayer_rec_ho_get,
         case_r21_p1_1_and_r324_p1_2_ctor_uaf_parity,
         case_r22_p1_1_ctor_layout_rc_parity,
         case_r22_p1_2_3_ref_launder_nonloc_and_nested_pap,
+        case_r23_p1_1_2_ctor_layout_local_borrow,
+        case_r23_p1_3_4_5_clayer_outmask_array_pap,
     ]
