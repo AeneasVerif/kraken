@@ -84,7 +84,7 @@ bio_p256_image! p256_ecdh_3core_c2 "kern_ecdh/p256_ecdh_3core_c2.S" 528
   "b58b37da18af31c700140ffabaedf457ba0aad363b6b73f7fb20f7dc7d6b39eb"
 
 bio_p256_image! p256_ecdh_4core_c0 "kern_ecdh/p256_ecdh_4core_c0.S" 624
-  "76fd10b27d476cf96810fae8037393573f973bdf415446213182f1b04b135e22"
+  "1001233b2b4eaf15a20bb0ec79284a02f5314c831a048b3d0f0a579c3e331b91"
 
 bio_p256_image! p256_ecdh_4core_c1 "kern_ecdh/p256_ecdh_4core_c1.S" 560
   "9fa9b7c6d6f298bcc031402a93fca8859955934999bfae76c3e3cf10f15e9442"
@@ -93,7 +93,7 @@ bio_p256_image! p256_ecdh_4core_c2 "kern_ecdh/p256_ecdh_4core_c2.S" 208
   "cafe038d73aa92eb838f563515dcb199b4db5871f521c6cb142ab0f65bc4df85"
 
 bio_p256_image! p256_ecdh_4core_c3 "kern_ecdh/p256_ecdh_4core_c3.S" 496
-  "0024a13c74845dc7da35476e98562498d1ca73fb172769b65d6a6979b8a24256"
+  "38f58ef50d5310f3e23c6b78c7c031031065259febde6ae4935cb62a518093b8"
 
 /-! ## 4. 1/4-Core Zero-Overlay ECDSA Verify (5 binaries) -/
 
