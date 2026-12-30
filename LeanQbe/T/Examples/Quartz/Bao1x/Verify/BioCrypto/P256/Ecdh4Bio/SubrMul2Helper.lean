@@ -426,10 +426,9 @@ theorem wmacBlock_exec {cid : CoreId} {pc : Nat} {ai wdst cin cout : Reg}
           (if s1.ult (r.get cin) then 1#32 else 0#32)).toCore
           (BitVec.ofNat 32 (pc + 24)) ∧ im0 = im) := by
   dsimp only
-  have hend : slBlockEndPc pc (wmacBlock pc ai wdst cin cout) = pc + 24 := by
-    simp only [wmacBlock, slBlockEndPc]
   have hpre : SLBlock4PreS cid (wmacBlock pc ai wdst cin cout) r im [] := by
-    simp only [wmacBlock, SLBlock4PreS, Mini4PreS, and_self]
+    dsimp only [wmacBlock, SLBlock4PreS, Mini4PreS]
+    exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
   have hrun := slBlock4S_exec hblk
     (r := r) (r' := ((((r.set wdst (wmac1 (r.get ai) r.a0 (r.get wdst) (r.get cin)).1).set cout
       (wmac1 (r.get ai) r.a0 (r.get wdst) (r.get cin)).2).set .a3
@@ -442,150 +441,132 @@ theorem wmacBlock_exec {cid : CoreId} {pc : Nat} {ai wdst cin cout : Reg}
         ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ <;>
       · dsimp only [wmacBlock, wmacTrace, wmac1, evalSLBlock4S, execMini4S, evalBinOp4,
           SRegs.get, SRegs.set]; rfl)
-  rw [hend] at hrun
+  rw [show slBlockEndPc pc (wmacBlock pc ai wdst cin cout) = pc + 24 from rfl] at hrun
   exact hrun.1
 
-/-- Execution of `H_STEP` #1 (`(t0, t1, t2, x26) -> (t0=c3, t1=w1', t2=w2', x26=w3')`). -/
-private theorem hStep1_exec {cid : CoreId} {pc : Nat} {m2h h2m : FifoId}
-    (hh : decodeSLBlock4 cid pc 7 = some (hStepHeadBlock pc m2h h2m .t0))
-    (hw1 : decodeSLBlock4 cid (pc + 24) 8 = some (wmacBlock (pc + 24) .s1 .t1 .ra .a4))
-    (hw2 : decodeSLBlock4 cid (pc + 48) 8 = some (wmacBlock (pc + 48) .gp .t2 .a4 .ra))
-    (hw3 : decodeSLBlock4 cid (pc + 72) 8 = some (wmacBlock (pc + 72) .tp .x26 .ra .t0))
+/-- Unified execution of `H_STEP` #1 (`step2 = false`) and #2 (`step2 = true`). -/
+private theorem hStep_exec {cid : CoreId} {pc : Nat} {m2h h2m : FifoId} (step2 : Bool)
+    (hh : decodeSLBlock4 cid pc 7 =
+      some (hStepHeadBlock pc m2h h2m (if step2 then .t1 else .t0)))
+    (hw1 : decodeSLBlock4 cid (pc + 24) 8 =
+      some (wmacBlock (pc + 24) .s1 (if step2 then .t2 else .t1) .ra .a4))
+    (hw2 : decodeSLBlock4 cid (pc + 48) 8 =
+      some (wmacBlock (pc + 48) .gp (if step2 then .x26 else .t2) .a4 .ra))
+    (hw3 : decodeSLBlock4 cid (pc + 72) 8 =
+      some (wmacBlock (pc + 72) .tp (if step2 then .t0 else .x26) .ra (if step2 then .t1 else .t0)))
     (r : SRegs) (im : Imem) (b out u1 u2 u3 u4 : BitVec 32)
     (hload : coreImemLoaded cid im)
-    (hstep : hStep4 r.s0 r.s1 r.gp r.tp b r.t0 r.t1 r.t2 r.x26 = (out, u1, u2, u3, u4)) :
+    (hstep : hStep4 r.s0 r.s1 r.gp r.tp b
+      (if step2 then r.t1 else r.t0) (if step2 then r.t2 else r.t1)
+      (if step2 then r.x26 else r.t2) (if step2 then r.t0 else r.x26) = (out, u1, u2, u3, u4)) :
     ∃ ra' a3' a4' a5',
       CoreObsIoExec cid (hStepTrace pc m2h h2m b out)
         (fun c0 im0 => c0 = r.toCore (BitVec.ofNat 32 pc) ∧ im0 = im)
         (fun c0 im0 =>
-          c0 = { r with ra := ra', a0 := b, a3 := a3', a4 := a4', a5 := a5',
-                        t0 := u4, t1 := u1, t2 := u2, x26 := u3 }.toCore
+          c0 = (if step2 then
+            { r with ra := ra', a0 := b, a3 := a3', a4 := a4', a5 := a5',
+                     t1 := u4, t2 := u1, x26 := u2, t0 := u3 }
+          else
+            { r with ra := ra', a0 := b, a3 := a3', a4 := a4', a5 := a5',
+                     t0 := u4, t1 := u1, t2 := u2, x26 := u3 }).toCore
             (BitVec.ofNat 32 (pc + 96)) ∧ im0 = im) := by
-  let lo0 := r.s0 * b
-  let out0 := lo0 + r.t0
-  let c0 := rvMulhu r.s0 b + if out0.ult r.t0 then 1#32 else 0#32
-  let r1 := { r with a0 := b, a3 := out0, a5 := if out0.ult r.t0 then 1#32 else 0#32, ra := c0 }
-  have hhd := slBlock4S_exec hh (r := r) (r' := r1) (im := im) (im' := im)
-    (pops := [b]) (pops' := [])
-    (tr := [(BitVec.ofNat 32 pc, none, .fifoPop m2h b),
-            (BitVec.ofNat 32 (pc + 4), none, .pure),
-            (BitVec.ofNat 32 (pc + 8), none, .pure),
-            (BitVec.ofNat 32 (pc + 12), none, .pure),
-            (BitVec.ofNat 32 (pc + 14), none, .fifoPush h2m out0),
-            (BitVec.ofNat 32 (pc + 16), none, .pure),
-            (BitVec.ofNat 32 (pc + 20), none, .pure)]) hload
-    (by
-      simp only [hStepHeadBlock, SLBlock4PreS, Mini4PreS]; exact ⟨List.cons_ne_nil _ _, trivial,
-        trivial, trivial, trivial, trivial, trivial, trivial⟩)
-    (by
-      dsimp only [hStepHeadBlock, evalSLBlock4S, execMini4S, evalBinOp4, SRegs.get, SRegs.set,
-        List.headD_cons, List.tail_cons, r1, c0, out0, lo0])
-  have heh : slBlockEndPc pc (hStepHeadBlock pc m2h h2m .t0) = pc + 24 := by
-    simp only [hStepHeadBlock, slBlockEndPc]
-  rw [heh] at hhd
-  have hm1 := wmacBlock_exec hw1 r1 im hload (.inl ⟨rfl, rfl, rfl, rfl⟩)
-  dsimp only [SRegs.get, SRegs.set] at hm1
-  let w1p := wmac1 r.s1 b r.t1 c0
-  let s1_1 := r.s1 * b + c0
-  let r2 := { r1 with
-    t1 := w1p.1, a4 := w1p.2,
-    a3 := if w1p.1.ult s1_1 then 1#32 else 0#32, a5 := if s1_1.ult c0 then 1#32 else 0#32 }
-  have hm2 := wmacBlock_exec hw2 r2 im hload (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩))
-  dsimp only [SRegs.get, SRegs.set] at hm2
-  let w2p := wmac1 r.gp b r.t2 w1p.2
-  let s1_2 := r.gp * b + w1p.2
-  let r3 := { r2 with
-    t2 := w2p.1, ra := w2p.2,
-    a3 := if w2p.1.ult s1_2 then 1#32 else 0#32, a5 := if s1_2.ult w1p.2 then 1#32 else 0#32 }
-  have hm3 := wmacBlock_exec hw3 r3 im hload (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩)))
-  dsimp only [SRegs.get, SRegs.set] at hm3
-  let w3p := wmac1 r.tp b r.x26 w2p.2
-  let s1_3 := r.tp * b + w2p.2
-  have h1 : pc + 24 + 24 = pc + 48 := by omega
-  have h2 : pc + 48 + 24 = pc + 72 := by omega
-  have h3 : pc + 72 + 24 = pc + 96 := by omega
-  rw [h1] at hm1; rw [h2] at hm2; rw [h3] at hm3
-  have hEq : (out0, w1p.1, w2p.1, w3p.1, w3p.2) = (out, u1, u2, u3, u4) := hstep
-  obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ :
-      out0 = out ∧ w1p.1 = u1 ∧ w2p.1 = u2 ∧ w3p.1 = u3 ∧ w3p.2 = u4 := by
-    simpa only [Prod.mk.injEq] using hEq
-  refine ⟨w2p.2, if w3p.1.ult s1_3 then 1#32 else 0#32, w1p.2,
-    if s1_3.ult w2p.2 then 1#32 else 0#32, ?_⟩
-  have hcomb2 := ((hhd.1.trans hm1).trans hm2).trans hm3
-  dsimp only [hStepTrace, r3, r2, r1, w3p, w2p, w1p, s1_3, s1_2, s1_1] at hcomb2 ⊢
-  simp only [List.append_assoc] at hcomb2 ⊢
-  exact hcomb2
-
-/-- Execution of `H_STEP` #2 (`(t1, t2, x26, t0) -> (t1=c3, t2=w1', x26=w2', t0=w3')`). -/
-private theorem hStep2_exec {cid : CoreId} {pc : Nat} {m2h h2m : FifoId}
-    (hh : decodeSLBlock4 cid pc 7 = some (hStepHeadBlock pc m2h h2m .t1))
-    (hw1 : decodeSLBlock4 cid (pc + 24) 8 = some (wmacBlock (pc + 24) .s1 .t2 .ra .a4))
-    (hw2 : decodeSLBlock4 cid (pc + 48) 8 = some (wmacBlock (pc + 48) .gp .x26 .a4 .ra))
-    (hw3 : decodeSLBlock4 cid (pc + 72) 8 = some (wmacBlock (pc + 72) .tp .t0 .ra .t1))
-    (r : SRegs) (im : Imem) (b out u1 u2 u3 u4 : BitVec 32)
-    (hload : coreImemLoaded cid im)
-    (hstep : hStep4 r.s0 r.s1 r.gp r.tp b r.t1 r.t2 r.x26 r.t0 = (out, u1, u2, u3, u4)) :
-    ∃ ra' a3' a4' a5',
-      CoreObsIoExec cid (hStepTrace pc m2h h2m b out)
-        (fun c0 im0 => c0 = r.toCore (BitVec.ofNat 32 pc) ∧ im0 = im)
-        (fun c0 im0 =>
-          c0 = { r with ra := ra', a0 := b, a3 := a3', a4 := a4', a5 := a5',
-                        t1 := u4, t2 := u1, x26 := u2, t0 := u3 }.toCore
-            (BitVec.ofNat 32 (pc + 96)) ∧ im0 = im) := by
-  let lo0 := r.s0 * b
-  let out0 := lo0 + r.t1
-  let c0 := rvMulhu r.s0 b + if out0.ult r.t1 then 1#32 else 0#32
-  let r1 := { r with a0 := b, a3 := out0, a5 := if out0.ult r.t1 then 1#32 else 0#32, ra := c0 }
-  have hhd := slBlock4S_exec hh (r := r) (r' := r1) (im := im) (im' := im)
-    (pops := [b]) (pops' := [])
-    (tr := [(BitVec.ofNat 32 pc, none, .fifoPop m2h b),
-            (BitVec.ofNat 32 (pc + 4), none, .pure),
-            (BitVec.ofNat 32 (pc + 8), none, .pure),
-            (BitVec.ofNat 32 (pc + 12), none, .pure),
-            (BitVec.ofNat 32 (pc + 14), none, .fifoPush h2m out0),
-            (BitVec.ofNat 32 (pc + 16), none, .pure),
-            (BitVec.ofNat 32 (pc + 20), none, .pure)]) hload
-    (by
-      simp only [hStepHeadBlock, SLBlock4PreS, Mini4PreS]; exact ⟨List.cons_ne_nil _ _, trivial,
-        trivial, trivial, trivial, trivial, trivial, trivial⟩)
-    (by
-      dsimp only [hStepHeadBlock, evalSLBlock4S, execMini4S, evalBinOp4, SRegs.get, SRegs.set,
-        List.headD_cons, List.tail_cons, r1, c0, out0, lo0])
-  have heh : slBlockEndPc pc (hStepHeadBlock pc m2h h2m .t1) = pc + 24 := by
-    simp only [hStepHeadBlock, slBlockEndPc]
-  rw [heh] at hhd
-  have hm1 := wmacBlock_exec hw1 r1 im hload (.inr (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩))))
-  dsimp only [SRegs.get, SRegs.set] at hm1
-  let w1p := wmac1 r.s1 b r.t2 c0
-  let s1_1 := r.s1 * b + c0
-  let r2 := { r1 with
-    t2 := w1p.1, a4 := w1p.2,
-    a3 := if w1p.1.ult s1_1 then 1#32 else 0#32, a5 := if s1_1.ult c0 then 1#32 else 0#32 }
-  have hm2 := wmacBlock_exec hw2 r2 im hload (.inr (.inr (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩)))))
-  dsimp only [SRegs.get, SRegs.set] at hm2
-  let w2p := wmac1 r.gp b r.x26 w1p.2
-  let s1_2 := r.gp * b + w1p.2
-  let r3 := { r2 with
-    x26 := w2p.1, ra := w2p.2,
-    a3 := if w2p.1.ult s1_2 then 1#32 else 0#32, a5 := if s1_2.ult w1p.2 then 1#32 else 0#32 }
-  have hm3 := wmacBlock_exec hw3 r3 im hload (.inr (.inr (.inr (.inr (.inr ⟨rfl, rfl, rfl, rfl⟩)))))
-  dsimp only [SRegs.get, SRegs.set] at hm3
-  let w3p := wmac1 r.tp b r.t0 w2p.2
-  let s1_3 := r.tp * b + w2p.2
-  have h1 : pc + 24 + 24 = pc + 48 := by omega
-  have h2 : pc + 48 + 24 = pc + 72 := by omega
-  have h3 : pc + 72 + 24 = pc + 96 := by omega
-  rw [h1] at hm1; rw [h2] at hm2; rw [h3] at hm3
-  have hEq : (out0, w1p.1, w2p.1, w3p.1, w3p.2) = (out, u1, u2, u3, u4) := hstep
-  obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ :
-      out0 = out ∧ w1p.1 = u1 ∧ w2p.1 = u2 ∧ w3p.1 = u3 ∧ w3p.2 = u4 := by
-    simpa only [Prod.mk.injEq] using hEq
-  refine ⟨w2p.2, if w3p.1.ult s1_3 then 1#32 else 0#32, w1p.2,
-    if s1_3.ult w2p.2 then 1#32 else 0#32, ?_⟩
-  have hcomb2 := ((hhd.1.trans hm1).trans hm2).trans hm3
-  dsimp only [hStepTrace, r3, r2, r1, w3p, w2p, w1p, s1_3, s1_2, s1_1] at hcomb2 ⊢
-  simp only [List.append_assoc] at hcomb2 ⊢
-  exact hcomb2
+  cases step2 <;> simp only [Bool.false_eq_true, ↓reduceIte] at hh hw1 hw2 hw3 hstep ⊢
+  · let lo0 := r.s0 * b
+    let out0 := lo0 + r.t0
+    let c0 := rvMulhu r.s0 b + if out0.ult r.t0 then 1#32 else 0#32
+    let r1 := { r with a0 := b, a3 := out0, a5 := if out0.ult r.t0 then 1#32 else 0#32, ra := c0 }
+    have hhd := slBlock4S_exec hh (r := r) (r' := r1) (im := im) (im' := im)
+      (pops := [b]) (pops' := [])
+      (tr := [(BitVec.ofNat 32 pc, none, .fifoPop m2h b), (BitVec.ofNat 32 (pc + 4), none, .pure),
+        (BitVec.ofNat 32 (pc + 8), none, .pure), (BitVec.ofNat 32 (pc + 12), none, .pure),
+        (BitVec.ofNat 32 (pc + 14), none, .fifoPush h2m out0),
+        (BitVec.ofNat 32 (pc + 16), none, .pure), (BitVec.ofNat 32 (pc + 20), none, .pure)]) hload
+      (by dsimp only [hStepHeadBlock, SLBlock4PreS, Mini4PreS]
+          exact ⟨List.cons_ne_nil _ _, trivial, trivial, trivial, trivial, trivial, trivial,
+            trivial⟩)
+      (by dsimp only [hStepHeadBlock, evalSLBlock4S, execMini4S, evalBinOp4, SRegs.get, SRegs.set,
+            List.headD_cons, List.tail_cons, r1, c0, out0, lo0])
+    rw [show slBlockEndPc pc (hStepHeadBlock pc m2h h2m .t0) = pc + 24 from rfl] at hhd
+    have hm1 := wmacBlock_exec hw1 r1 im hload (.inl ⟨rfl, rfl, rfl, rfl⟩)
+    dsimp only [SRegs.get, SRegs.set] at hm1
+    let w1p := wmac1 r.s1 b r.t1 c0
+    let s1_1 := r.s1 * b + c0
+    let r2 := { r1 with
+      t1 := w1p.1, a4 := w1p.2,
+      a3 := if w1p.1.ult s1_1 then 1#32 else 0#32, a5 := if s1_1.ult c0 then 1#32 else 0#32 }
+    have hm2 := wmacBlock_exec hw2 r2 im hload (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩))
+    dsimp only [SRegs.get, SRegs.set] at hm2
+    let w2p := wmac1 r.gp b r.t2 w1p.2
+    let s1_2 := r.gp * b + w1p.2
+    let r3 := { r2 with
+      t2 := w2p.1, ra := w2p.2,
+      a3 := if w2p.1.ult s1_2 then 1#32 else 0#32, a5 := if s1_2.ult w1p.2 then 1#32 else 0#32 }
+    have hm3 := wmacBlock_exec hw3 r3 im hload (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩)))
+    dsimp only [SRegs.get, SRegs.set] at hm3
+    let w3p := wmac1 r.tp b r.x26 w2p.2
+    let s1_3 := r.tp * b + w2p.2
+    rw [show pc + 24 + 24 = pc + 48 by omega] at hm1
+    rw [show pc + 48 + 24 = pc + 72 by omega] at hm2
+    rw [show pc + 72 + 24 = pc + 96 by omega] at hm3
+    have hEq : (out0, w1p.1, w2p.1, w3p.1, w3p.2) = (out, u1, u2, u3, u4) := hstep
+    obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ :
+        out0 = out ∧ w1p.1 = u1 ∧ w2p.1 = u2 ∧ w3p.1 = u3 ∧ w3p.2 = u4 := by
+      simpa only [Prod.mk.injEq] using hEq
+    refine ⟨w2p.2, if w3p.1.ult s1_3 then 1#32 else 0#32, w1p.2,
+      if s1_3.ult w2p.2 then 1#32 else 0#32, ?_⟩
+    have hcomb := ((hhd.1.trans hm1).trans hm2).trans hm3
+    dsimp only [hStepTrace, r3, r2, r1, w3p, w2p, w1p, s1_3, s1_2, s1_1] at hcomb ⊢
+    simp only [List.append_assoc] at hcomb ⊢
+    exact hcomb
+  · let lo0 := r.s0 * b
+    let out0 := lo0 + r.t1
+    let c0 := rvMulhu r.s0 b + if out0.ult r.t1 then 1#32 else 0#32
+    let r1 := { r with a0 := b, a3 := out0, a5 := if out0.ult r.t1 then 1#32 else 0#32, ra := c0 }
+    have hhd := slBlock4S_exec hh (r := r) (r' := r1) (im := im) (im' := im)
+      (pops := [b]) (pops' := [])
+      (tr := [(BitVec.ofNat 32 pc, none, .fifoPop m2h b), (BitVec.ofNat 32 (pc + 4), none, .pure),
+        (BitVec.ofNat 32 (pc + 8), none, .pure), (BitVec.ofNat 32 (pc + 12), none, .pure),
+        (BitVec.ofNat 32 (pc + 14), none, .fifoPush h2m out0),
+        (BitVec.ofNat 32 (pc + 16), none, .pure), (BitVec.ofNat 32 (pc + 20), none, .pure)]) hload
+      (by dsimp only [hStepHeadBlock, SLBlock4PreS, Mini4PreS]
+          exact ⟨List.cons_ne_nil _ _, trivial, trivial, trivial, trivial, trivial, trivial,
+            trivial⟩)
+      (by dsimp only [hStepHeadBlock, evalSLBlock4S, execMini4S, evalBinOp4, SRegs.get, SRegs.set,
+            List.headD_cons, List.tail_cons, r1, c0, out0, lo0])
+    rw [show slBlockEndPc pc (hStepHeadBlock pc m2h h2m .t1) = pc + 24 from rfl] at hhd
+    have hm1 := wmacBlock_exec hw1 r1 im hload (.inr (.inr (.inr (.inl ⟨rfl, rfl, rfl, rfl⟩))))
+    dsimp only [SRegs.get, SRegs.set] at hm1
+    let w1p := wmac1 r.s1 b r.t2 c0
+    let s1_1 := r.s1 * b + c0
+    let r2 := { r1 with
+      t2 := w1p.1, a4 := w1p.2,
+      a3 := if w1p.1.ult s1_1 then 1#32 else 0#32, a5 := if s1_1.ult c0 then 1#32 else 0#32 }
+    have hm2 := wmacBlock_exec hw2 r2 im hload (.inr (.inr (.inr (.inr (.inl ⟨rfl, rfl, rfl,
+      rfl⟩)))))
+    dsimp only [SRegs.get, SRegs.set] at hm2
+    let w2p := wmac1 r.gp b r.x26 w1p.2
+    let s1_2 := r.gp * b + w1p.2
+    let r3 := { r2 with
+      x26 := w2p.1, ra := w2p.2,
+      a3 := if w2p.1.ult s1_2 then 1#32 else 0#32, a5 := if s1_2.ult w1p.2 then 1#32 else 0#32 }
+    have hm3 := wmacBlock_exec hw3 r3 im hload (.inr (.inr (.inr (.inr (.inr ⟨rfl, rfl, rfl,
+      rfl⟩)))))
+    dsimp only [SRegs.get, SRegs.set] at hm3
+    let w3p := wmac1 r.tp b r.t0 w2p.2
+    let s1_3 := r.tp * b + w2p.2
+    rw [show pc + 24 + 24 = pc + 48 by omega] at hm1
+    rw [show pc + 48 + 24 = pc + 72 by omega] at hm2
+    rw [show pc + 72 + 24 = pc + 96 by omega] at hm3
+    have hEq : (out0, w1p.1, w2p.1, w3p.1, w3p.2) = (out, u1, u2, u3, u4) := hstep
+    obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ :
+        out0 = out ∧ w1p.1 = u1 ∧ w2p.1 = u2 ∧ w3p.1 = u3 ∧ w3p.2 = u4 := by
+      simpa only [Prod.mk.injEq] using hEq
+    refine ⟨w2p.2, if w3p.1.ult s1_3 then 1#32 else 0#32, w1p.2,
+      if s1_3.ult w2p.2 then 1#32 else 0#32, ?_⟩
+    have hcomb := ((hhd.1.trans hm1).trans hm2).trans hm3
+    dsimp only [hStepTrace, r3, r2, r1, w3p, w2p, w1p, s1_3, s1_2, s1_1] at hcomb ⊢
+    simp only [List.append_assoc] at hcomb ⊢
+    exact hcomb
 
 /-- Full `CoreObsIoExec` specification of `fe_mul2_helper` (`c1@0x0b9c`, `c2@0x09c0`). -/
 theorem feMul2Helper_exec {cid : CoreId} {basePc : Nat} {m2h h2m : FifoId}
@@ -634,8 +615,9 @@ theorem feMul2Helper_exec {cid : CoreId} {basePc : Nat} {m2h h2m : FifoId}
             (BitVec.ofNat 32 (basePc + 20), none, .pure),
             (BitVec.ofNat 32 (basePc + 22), none, .pure)]) hload
     (by
-      simp only [mul2HelperProBlock, SLBlock4PreS, Mini4PreS, execMini4S, evalImmOp4,
-        SRegs.get, SRegs.set, hsp', bv32_add_neg16, h0s]
+      dsimp only [mul2HelperProBlock, SLBlock4PreS, Mini4PreS, execMini4S, evalImmOp4,
+        SRegs.get, SRegs.set]
+      simp only [hsp', bv32_add_neg16, h0s]
       exact ⟨trivial, hstk.1, List.cons_ne_nil _ _, List.cons_ne_nil _ _,
         List.cons_ne_nil _ _, List.cons_ne_nil _ _, trivial, trivial, trivial, trivial,
         trivial, trivial, trivial⟩)
@@ -644,7 +626,7 @@ theorem feMul2Helper_exec {cid : CoreId} {basePc : Nat} {m2h h2m : FifoId}
         hsp', hra', bv32_add_neg16, List.headD_cons, List.tail_cons,
         show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
         show (4 : Int64).toBitVec.setWidth 32 = 4#32 from rfl, BitVec.zero_add, BitVec.add_zero,
-          rPro, im1])
+        rPro, im1])
   have hePro : slBlockEndPc basePc (mul2HelperProBlock basePc m2h) = basePc + 24 := by
     simp only [mul2HelperProBlock, slBlockEndPc]
   rw [hePro] at hbPro
@@ -674,9 +656,8 @@ theorem feMul2Helper_exec {cid : CoreId} {basePc : Nat} {m2h h2m : FifoId}
         obtain ⟨o1, u1a, u2a, u3a, u4a, hp1⟩ :
             ∃ o1 u1a u2a u3a u4a, hStep4 a4 a5 a6 a7 b0 w0 w1 w2 w3 = (o1, u1a, u2a, u3a, u4a) :=
           ⟨_, _, _, _, _, rfl⟩
-        obtain ⟨ra1, a3_1, a4_1, a5_1,
-          hsA⟩ := hStep1_exec hh1 hw1a hw1b hw1c r im1 b0 o1 u1a u2a u3a u4a
-          hbPro.2 (by rw [hs0, hs1, hgp, htp, ht0, ht1, ht2, hx26]; exact hp1)
+        obtain ⟨ra1, a3_1, a4_1, a5_1, hsA⟩ := hStep_exec false hh1 hw1a hw1b hw1c r im1 b0 o1
+          u1a u2a u3a u4a hbPro.2 (by rw [hs0, hs1, hgp, htp, ht0, ht1, ht2, hx26]; exact hp1)
         let rA : SRegs := { r with
           ra := ra1, a0 := b0, a3 := a3_1, a4 := a4_1, a5 := a5_1,
           t0 := u4a, t1 := u1a, t2 := u2a, x26 := u3a }
@@ -684,12 +665,12 @@ theorem feMul2Helper_exec {cid : CoreId} {basePc : Nat} {m2h h2m : FifoId}
             ∃ o2 u1b u2b u3b u4b,
               hStep4 a4 a5 a6 a7 b1 u1a u2a u3a u4a = (o2, u1b, u2b, u3b, u4b) :=
           ⟨_, _, _, _, _, rfl⟩
-        obtain ⟨ra2, a3_2, a4_2, a5_2,
-          hsB⟩ := hStep2_exec hh2 hw2a hw2b hw2c rA im1 b1 o2 u1b u2b u3b u4b
-          hbPro.2 (by
+        obtain ⟨ra2, a3_2, a4_2, a5_2, hsB⟩ := hStep_exec true hh2 hw2a hw2b hw2c rA im1 b1 o2
+          u1b u2b u3b u4b hbPro.2 (by
             have hrAs0 : rA.s0 = a4 := hs0; have hrAs1 : rA.s1 = a5 := hs1
             have hrAgp : rA.gp = a6 := hgp; have hrAtp : rA.tp = a7 := htp
             rw [hrAs0, hrAs1, hrAgp, hrAtp]; exact hp2)
+        simp only [Bool.false_eq_true, ↓reduceIte] at hsA hsB
         let rB : SRegs := { rA with
           ra := ra2, a0 := b1, a3 := a3_2, a4 := a4_2, a5 := a5_2,
           t1 := u4b, t2 := u1b, x26 := u2b, t0 := u3b }
@@ -706,10 +687,10 @@ theorem feMul2Helper_exec {cid : CoreId} {basePc : Nat} {m2h h2m : FifoId}
                   (BitVec.ofNat 32 (basePc + 224), none, .pure),
                   (BitVec.ofNat 32 (basePc + 226), none, .pure),
                   (BitVec.ofNat 32 (basePc + 228), none, .pure)]) hbPro.2
-          (by simp only [mul2HelperRotBlock, SLBlock4PreS, Mini4PreS, and_self])
-          (by
-            simp only [mul2HelperRotBlock, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
-              SRegs.get, SRegs.set, rB, rA, rC, hx27, hsub1, BitVec.zero_add])
+          (by dsimp only [mul2HelperRotBlock, SLBlock4PreS, Mini4PreS]
+              exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩)
+          (by simp only [mul2HelperRotBlock, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
+                SRegs.get, SRegs.set, rB, rA, rC, hx27, hsub1, BitVec.zero_add])
         have heRot : slBlockEndPc (basePc + 216) (mul2HelperRotBlock basePc) = basePc + 230 := by
           simp only [mul2HelperRotBlock, slBlockEndPc]
         rw [heRot] at hrotE
@@ -795,8 +776,8 @@ theorem feMul2Helper_exec {cid : CoreId} {basePc : Nat} {m2h h2m : FifoId}
                     (k'' + 2) + 2) 0#32 ∧
                   rF.x26 = (mul2HelperLoop a4 a5 a6 a7 w0 w1 w2 w3 (b0 :: b1 :: rest)).getD (2 *
                     (k'' + 2) + 3) 0#32) := by
-            refine hcomb.conseq (fun _ _ h => h) fun c' im' ⟨him', rF, hc', hspF, ha1F, ha2F, ht0F,
-              ht1F, ht2F, hx26F⟩ => ?_
+            refine hcomb.conseq (fun _ _ h => h) fun c' im' h => ?_
+            rcases h with ⟨him', rF, hc', hspF, ha1F, ha2F, ht0F, ht1F, ht2F, hx26F⟩
             refine ⟨him', rF, hc', hspF, ha1F, ha2F, ?_, ?_, ?_, ?_⟩
             · rw [show 2 * (k'' + 2) = 2 * (k'' + 1) + 2 by omega, hget]; exact ht0F
             · rw [show 2 * (k'' + 2) + 1 = (2 * (k'' + 1) + 1) + 2 by omega, hget]; exact ht1F
@@ -830,9 +811,8 @@ theorem feMul2Helper_exec {cid : CoreId} {basePc : Nat} {m2h h2m : FifoId}
         c'.pc = ra &&& ~~~1#32 ∧ c'.regs.get .sp = sp0 ∧ c'.regs.get .ra = ra ∧
         c'.regs.get .a1 = c₀.regs.get .a1 ∧ c'.regs.get .a2 = c₀.regs.get .a2 ∧
         imemAgreeOutside im₀ im' ((sp0 - 16#32).toNat / 4) ((sp0 - 16#32).toNat / 4 + 1)) := by
-    refine CoreObsIoExec.bind_state fun cF imF ⟨himF, rF, hcF, hspF, ha1F, ha2F, ht0F, ht1F, ht2F,
-      hx26F⟩ => ?_
-    subst himF hcF
+    refine CoreObsIoExec.bind_state fun cF imF h => ?_
+    rcases h with ⟨rfl, rF, rfl, hspF, ha1F, ha2F, ht0F, ht1F, ht2F, hx26F⟩
     let rEnd := { rF with ra := ra, sp := sp0 }
     have hbEpi := slBlock4S_exec hepi (r := rF) (r' := rEnd) (im := im1) (im' := im1)
       (pops := []) (pops' := [])
@@ -846,18 +826,17 @@ theorem feMul2Helper_exec {cid : CoreId} {basePc : Nat} {m2h h2m : FifoId}
                 .fifoPush h2m ((mul2HelperWords a4 a5 a6 a7 bs).getD 11 0#32)),
               (BitVec.ofNat 32 (basePc + 242), some (false, sp0 - 16#32, 4), .pure),
               (BitVec.ofNat 32 (basePc + 244), none, .pure)]) hbPro.2
-      (by
-        simp only [mul2HelperEpiBlock, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, hspF, h0s]
-        exact ⟨trivial, trivial, trivial, trivial, ⟨hstk.1.2.1, hstk.1.2.2⟩, trivial, trivial⟩)
-      (by
-        simp only [mul2HelperEpiBlock, evalSLBlock4S, execMini4S, evalImmOp4, SRegs.get, SRegs.set,
-          hspF, ht0F, ht1F, ht2F, hx26F, h0s, hraRead, bv32_sub16_add16, rEnd])
+      (by dsimp only [mul2HelperEpiBlock, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get]
+          simp only [hspF, h0s]
+          exact ⟨trivial, trivial, trivial, trivial, ⟨hstk.1.2.1, hstk.1.2.2⟩, trivial, trivial⟩)
+      (by simp only [mul2HelperEpiBlock, evalSLBlock4S, execMini4S, evalImmOp4, SRegs.get,
+            SRegs.set, hspF, ht0F, ht1F, ht2F, hx26F, h0s, hraRead, bv32_sub16_add16, rEnd])
     have heEpi : slBlockEndPc (basePc + 234) (mul2HelperEpiBlock basePc h2m) = basePc + 246 := by
       simp only [mul2HelperEpiBlock, slBlockEndPc]
     rw [heEpi] at hbEpi
     have hretS := retS_exec hret rEnd im1 hbPro.2
-    refine (hbEpi.1.trans hretS).conseq (fun _ _ h => h) fun c' im' ⟨hc', him'⟩ => ?_
-    subst hc' him'
+    refine (hbEpi.1.trans hretS).conseq (fun _ _ h => h) fun c' im' h => ?_
+    rcases h with ⟨rfl, rfl⟩
     exact ⟨hbPro.2, rfl, rfl, rfl, rfl, rfl, ha1F, ha2F, hag1⟩
   have hall := (hbPro.1.trans hloop4).trans hepiRun
   have htr :

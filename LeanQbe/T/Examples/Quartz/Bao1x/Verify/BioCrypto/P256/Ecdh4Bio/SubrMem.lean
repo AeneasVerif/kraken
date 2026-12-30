@@ -304,7 +304,7 @@ theorem copyW_exec {cid : CoreId} {basePc : Nat} (hc : CopyWCert cid basePc)
           (fun cx imx ⟨hcx, himx⟩ => by
             subst hcx himx
             have hbrCond : evalBrCond 1 (getSReg c5 .a2) (getSReg c5 .x0) = decide (k' ≠ 0) := by
-              simp only [c5, getSReg, BioRegs.get, evalBrCond]
+              change (BitVec.ofNat 32 k' != 0#32) = decide (k' ≠ 0)
               cases k' with
               | zero => decide
               | succ m => rw [bv32_ofNat_succ_bne_zero' (by omega)]; rfl
@@ -337,7 +337,8 @@ theorem copyW_exec {cid : CoreId} {basePc : Nat} (hc : CopyWCert cid basePc)
           simp only [Nat.succ_ne_zero, ↓reduceIte] at hpc6; exact hpc6
         refine (ih (s + 4#32) (d + 4#32) c6 im1 (by omega) (by omega) hld6 hnt6 hnp6 hpc6'
             hs6 hd6 hk6 hs4Al (by omega) hd4Stk (by omega) (by omega)).conseq (fun _ _ h => h)
-            fun cF imF ⟨hldF, hntF, hnpF, hpcF, hpresF, hwF, hagF⟩ => ?_
+            fun cF imF h_pt => ?_
+        rcases h_pt with ⟨hldF, hntF, hnpF, hpcF, hpresF, hwF, hagF⟩
         have hagAll : imemAgreeOutside im imF (d.toNat / 4) (d.toNat / 4 + (k'' + 2)) :=
           imemAgreeOutside_trans'
             (imemAgreeOutside_mono hag1 (Nat.le_refl _) (by omega))
@@ -363,7 +364,8 @@ theorem copyW_exec {cid : CoreId} {basePc : Nat} (hc : CopyWCert cid basePc)
       c'.pc = ra &&& ~~~1#32 ∧ RegsPreservedExcept c₀ c' [.a0, .a1, .a2, .a3] ∧
       imemReadWords im' dst n = imemReadWords im₀ src n ∧
       imemAgreeOutside im₀ im' (dst.toNat / 4) (dst.toNat / 4 + n))
-    (fun c1 im1 ⟨hld1, hnt1, hnp1, hpc1, hpres1, hw1, hag1⟩ => by
+    (fun c1 im1 h_pt => by
+      rcases h_pt with ⟨hld1, hnt1, hnp1, hpc1, hpres1, hw1, hag1⟩
       have hra1 : c1.regs.X1 = ra :=
         (hpres1 .ra (by decide) (by simp only [Reg.ra, Reg.a0, Reg.a1, Reg.a2, Reg.a3,
           List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, not_false_eq_true])).trans hra
@@ -676,7 +678,7 @@ theorem cmovW_exec {cid : CoreId} {basePc : Nat} (hc : CmovWCert cid basePc)
           (fun cx imx ⟨hcx, himx⟩ => by
             subst hcx himx
             have hbrCond : evalBrCond 1 (getSReg c9 .a2) (getSReg c9 .x0) = decide (k' ≠ 0) := by
-              simp only [c9, getSReg, BioRegs.get, evalBrCond]
+              change (BitVec.ofNat 32 k' != 0#32) = decide (k' ≠ 0)
               cases k' with
               | zero => decide
               | succ m => rw [bv32_ofNat_succ_bne_zero' (by omega)]; rfl
@@ -711,7 +713,8 @@ theorem cmovW_exec {cid : CoreId} {basePc : Nat} (hc : CmovWCert cid basePc)
           simp only [Nat.succ_ne_zero, ↓reduceIte] at hpc10; exact hpc10
         refine (ih (d + 4#32) (s + 4#32) c10 im1 (by omega) (by omega) hld10 hnt10 hnp10 hpc10'
             hd10 hs10 hk10 ht10 hd4Stk (by omega) hs4Al (by omega) (by omega)).conseq
-            (fun _ _ h => h) fun cF imF ⟨hldF, hntF, hnpF, hpcF, hpresF, hwF, hagF⟩ => ?_
+            (fun _ _ h => h) fun cF imF h_pt => ?_
+        rcases h_pt with ⟨hldF, hntF, hnpF, hpcF, hpresF, hwF, hagF⟩
         have hagAll : imemAgreeOutside im imF (d.toNat / 4) (d.toNat / 4 + (k'' + 2)) :=
           imemAgreeOutside_trans'
             (imemAgreeOutside_mono hag1 (Nat.le_refl _) (by omega))
@@ -746,7 +749,8 @@ theorem cmovW_exec {cid : CoreId} {basePc : Nat} (hc : CmovWCert cid basePc)
       imemReadWords im' dst n =
         (if mask = 0#32 then imemReadWords im₀ dst n else imemReadWords im₀ src n) ∧
       imemAgreeOutside im₀ im' (dst.toNat / 4) (dst.toNat / 4 + n))
-    (fun c1 im1 ⟨hld1, hnt1, hnp1, hpc1, hpres1, hw1, hag1⟩ => by
+    (fun c1 im1 h_pt => by
+      rcases h_pt with ⟨hld1, hnt1, hnp1, hpc1, hpres1, hw1, hag1⟩
       have hra1 : c1.regs.X1 = ra :=
         (hpres1 .ra (by decide) (by simp only [Reg.ra, Reg.a0, Reg.a1, Reg.a2, Reg.a3, Reg.a4,
           List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, not_false_eq_true])).trans hra

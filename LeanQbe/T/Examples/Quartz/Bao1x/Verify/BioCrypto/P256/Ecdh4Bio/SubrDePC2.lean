@@ -34,6 +34,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 
 @[expose] public section
 
+
+
 /-! ## 1. `jal x26` & `jr x26` Single-Step Rules -/
 
 noncomputable def checkJrX26At (cid : CoreId) (pc sz : Nat) : Bool :=
@@ -488,7 +490,7 @@ private theorem deMac8_c2_exec {r₀ : SRegs} {im₀ : Imem} {outPtr dPtr ePtr u
   have hinit := slBlock4S_exec hc.1.1.1.1.1 (r := r₀) (r' := rI) (im := im₀) (im' := im₀)
     (pops := []) (pops' := [])
     (tr := [(0x0c60#32, none, .pure), (0x0c62#32, none, .pure), (0x0c64#32, none, .pure)]) hload
-    (by simp only [deMacInitBlk, SLBlock4PreS, Mini4PreS, and_self])
+    ⟨trivial, trivial, trivial, trivial⟩
     (by
       dsimp only [deMacInitBlk, evalSLBlock4S, execMini4S, evalImmOp4, SRegs.get, SRegs.set, rI]
       simp only [ha0, hz64, show (8 : Int64).toBitVec.setWidth 32 = 8#32 from rfl,
@@ -766,8 +768,9 @@ private theorem deMac8_c2_exec {r₀ : SRegs} {im₀ : Imem} {outPtr dPtr ePtr u
           u.toInt * ((imemReadFe8 im₀ dPtr).val : Int) +
           v.toInt * ((imemReadFe8 im₀ ePtr).val : Int) ∧
         imemAgreeOutside im₀ im' (outPtr.toNat / 4) (outPtr.toNat / 4 + 8))
-    fun c₁ im₁ ⟨rF, hc1, hL1, hraF, hspF, ha0F, hs0F, hs1F, hx26F, ht0F, hInvF, hAgrF⟩ =>
-      (jrX26S_exec hc.2 rF im₁ hL1).conseq (fun c im ⟨hc', him'⟩ => ⟨hc'.trans hc1, him'⟩)
+    fun c₁ im₁ h_pt => by
+      rcases h_pt with ⟨rF, hc1, hL1, hraF, hspF, ha0F, hs0F, hs1F, hx26F, ht0F, hInvF, hAgrF⟩
+      exact (jrX26S_exec hc.2 rF im₁ hL1).conseq (fun c im ⟨hc', him'⟩ => ⟨hc'.trans hc1, him'⟩)
         fun c' im' ⟨hc', him'⟩ => by
           rw [hc', him', hx26F]
           rw [fe8_val_eq_natLimbs8, fe8_val_eq_natLimbs8, fe8_val_eq_natLimbs8]
@@ -1280,14 +1283,17 @@ private theorem dePFold_c2_exec {r₀ : SRegs} {im₀ : Imem} {outPtr q : BitVec
         (Inv (pc + 20) (imX.writeWord ((outPtr +
           BitVec.ofNat 32 (4 * k)).extractLsb' 2 10) yV) cOut) := by
     intro pc k off imX xV cIn yV cOut hblk hoff hk hrd hy hc'
-    exact coreObsIoExec_pointwise fun _ imC ⟨r, hcr, himr, hLr, hraR, hspR, ha0R, hs0R, hs1R, hx26R,
-      ht0R, hgpR, ha5R, htpR, ht1R⟩ => by
+    exact coreObsIoExec_pointwise fun _ imC h_pt => by
+        rcases h_pt with ⟨r, hcr, himr, hLr, hraR, hspR, ha0R, hs0R, hs1R, hx26R,
+      ht0R, hgpR, ha5R, htpR, ht1R⟩
         subst hcr himr
         refine (deFoldProp_exec hblk hoff hk hout r imC hLr ha0R ht1R hrd hy hc').conseq
           (fun _ _ h => h)
-          fun _ _ ⟨r', hcr', himr', hLr', hra', hsp', ha0', hs0', hs1', hx26', ht0', hgp', ha5',
-            htp', ht1'⟩ =>
-            ⟨r', hcr', himr', hLr', hra'.trans hraR, hsp'.trans hspR, ha0', hs0'.trans hs0R,
+          fun _ _ h_pt => by
+            rcases h_pt with ⟨r', hcr', himr', hLr', hra', hsp', ha0', hs0', hs1', hx26', ht0',
+              hgp', ha5',
+            htp', ht1'⟩
+            exact ⟨r', hcr', himr', hLr', hra'.trans hraR, hsp'.trans hspR, ha0', hs0'.trans hs0R,
               hs1'.trans hs1R, hx26'.trans hx26R, ht0'.trans ht0R, hgp'.trans hgpR, ha5'.trans ha5R,
               htp'.trans htpR, ht1'⟩
   have hStepSubQ : ∀ {pc k : Nat} {off : Int64} {imX : Imem} {xV cIn yV cOut : BitVec 32},
@@ -1302,14 +1308,17 @@ private theorem dePFold_c2_exec {r₀ : SRegs} {im₀ : Imem} {outPtr q : BitVec
         (Inv (pc + 32) (imX.writeWord ((outPtr +
           BitVec.ofNat 32 (4 * k)).extractLsb' 2 10) yV) cOut) := by
     intro pc k off imX xV cIn yV cOut hblk hoff hk hrd hy hc'
-    exact coreObsIoExec_pointwise fun _ imC ⟨r, hcr, himr, hLr, hraR, hspR, ha0R, hs0R, hs1R, hx26R,
-      ht0R, hgpR, ha5R, htpR, ht1R⟩ => by
+    exact coreObsIoExec_pointwise fun _ imC h_pt => by
+        rcases h_pt with ⟨r, hcr, himr, hLr, hraR, hspR, ha0R, hs0R, hs1R, hx26R,
+      ht0R, hgpR, ha5R, htpR, ht1R⟩
         subst hcr himr
         refine (deFoldSubQ_exec hblk hoff hk hout r imC hLr ha0R ht1R ha5R htpR hrd hy hc').conseq
           (fun _ _ h => h)
-          fun _ _ ⟨r', hcr', himr', hLr', hra', hsp', ha0', hs0', hs1', hx26', ht0', hgp', ha5',
-            htp', ht1'⟩ =>
-            ⟨r', hcr', himr', hLr', hra'.trans hraR, hsp'.trans hspR, ha0', hs0'.trans hs0R,
+          fun _ _ h_pt => by
+            rcases h_pt with ⟨r', hcr', himr', hLr', hra', hsp', ha0', hs0', hs1', hx26', ht0',
+              hgp', ha5',
+            htp', ht1'⟩
+            exact ⟨r', hcr', himr', hLr', hra'.trans hraR, hsp'.trans hspR, ha0', hs0'.trans hs0R,
               hs1'.trans hs1R, hx26'.trans hx26R, ht0'.trans ht0R, hgp'.trans hgpR, ha5', htp',
                 ht1'⟩
   have hL1 := hStepProp hc.1.1.1.1.1.1.1.2 (k := 1) rfl (by decide) hr1x hy1Eq hc2Eq
@@ -1329,8 +1338,9 @@ private theorem dePFold_c2_exec {r₀ : SRegs} {im₀ : Imem} {outPtr q : BitVec
         ∃ rF : SRegs, c' = rF.toCore (r₀.x26 &&& ~~~1#32) ∧ im' = im8 ∧ coreImemLoaded 2 im8 ∧
           rF.ra = r₀.ra ∧ rF.sp = r₀.sp ∧ rF.a0 = outPtr ∧ rF.s0 = r₀.s0 ∧ rF.s1 = r₀.s1 ∧
           rF.x26 = r₀.x26 ∧ rF.t0 = c8) :=
-    coreObsIoExec_pointwise fun _ _ ⟨r7, hcr7, himr7, hLr7, hra7, hsp7, ha07, hs07, hs17, hx267,
-      ht07, hgp7, _, _, ht17⟩ => by
+    coreObsIoExec_pointwise fun _ _ h_pt => by
+      rcases h_pt with ⟨r7, hcr7, himr7, hLr7, hra7, hsp7, ha07, hs07, hs17, hx267,
+      ht07, hgp7, _, _, ht17⟩
       subst hcr7 himr7
       let y7_1 := x.l7 + c7
       let k7_1 := if y7_1.ult c7 then 1#32 else 0#32
@@ -1477,8 +1487,8 @@ private theorem dePFold_c2_exec {r₀ : SRegs} {im₀ : Imem} {outPtr q : BitVec
         (hWrAgr _ 1 _ (by decide) (by
           simpa only [im1, Nat.mul_zero, BitVec.add_zero] using
             hWrAgr im₀ 0 y0 (by decide) (imemAgreeOutside_refl _ _ _))))))))
-  refine hall.conseq (fun _ _ h => h) fun c' im' ⟨r8, hc', him', hL8, hra8, hsp8, ha08, hs08, hs18,
-    hx268, ht08⟩ => ?_
+  refine hall.conseq (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨r8, hc', him', hL8, hra8, hsp8, ha08, hs08, hs18, hx268, ht08⟩
   rw [him', hIm8Eq]
   exact ⟨r8, hc', hL8, hra8, hsp8, ha08, hs08, hs18, hx268, by rw [ht08]; exact bc8,
     by rw [ht08]; exact hTelescope, hAgr8⟩
@@ -1546,12 +1556,14 @@ theorem sgUpdateDeP_c2_exec {c₀ : BioCoreState} {im₀ : Imem}
         (((imemReadFe8 im₂ outPtr).val : Int) + 2 ^ 256 * r₂.t0.toInt) % (p256 : Int) =
           (u.toInt * D + v.toInt * E) % (p256 : Int) ∧
         imemAgreeOutside im₀ im₂ (outPtr.toNat / 4) (outPtr.toNat / 4 + 8))
-    fun c₁ im₁ ⟨r₁, hc1, hL1, hra1, hsp1, ha01, hs01, hs11, hq0B, hEq1, hAgr1⟩ => by
+    fun c₁ im₁ h_pt => by
+      rcases h_pt with ⟨r₁, hc1, hL1, hra1, hsp1, ha01, hs01, hs11, hq0B, hEq1, hAgr1⟩
       have hj2 := jalX26S_exec hc.1.1.2 r₁ im₁ hL1 (tgtPc := 0x0cb8) (by decide) (by decide)
       have hf1 := dePFold_c2_exec (r₀ := { r₁ with x26 := 0x0cb0#32 }) (im₀ := im₁)
         hL1 ha01 rfl hout hq0B
       refine (hj2.trans hf1).conseq (fun c im ⟨hc', him'⟩ => ⟨hc'.trans hc1, him'⟩)
-        fun c₂ im₂ ⟨r₂, hc2, hL2, hra2, hsp2, ha02, hs02, hs12, _, _, hF1Eq, hAgr2⟩ => by
+        fun c₂ im₂ h_pt => by
+          rcases h_pt with ⟨r₂, hc2, hL2, hra2, hsp2, ha02, hs02, hs12, _, _, hF1Eq, hAgr2⟩
           have hx1Lt : ((imemReadFe8 im₁ outPtr).val : Int) < 2 ^ 256 := by
             have := (imemReadFe8 im₁ outPtr).val_lt
             omega
@@ -1621,7 +1633,8 @@ theorem sgUpdateDeP_c2_exec {c₀ : BioCoreState} {im₀ : Imem}
       ((imemReadFe8 im' outPtr).val : Int) % (p256 : Int) =
         (u.toInt * D + v.toInt * E) % (p256 : Int) ∧
       imemAgreeOutside im₀ im' (outPtr.toNat / 4) (outPtr.toNat / 4 + 8))
-    fun c₂ im₂ ⟨r₂, hc2, hL2, hra2, hsp2, ha02, hs02, hs12, hq1B, _, hRange2, hMod2, hAgr2⟩ => by
+    fun c₂ im₂ h_pt => by
+      rcases h_pt with ⟨r₂, hc2, hL2, hra2, hsp2, ha02, hs02, hs12, hq1B, _, hRange2, hMod2, hAgr2⟩
       have hj3 := jalX26S_exec hc.1.2 r₂ im₂ hL2 (tgtPc := 0x0cb8) (by decide) (by decide)
       have hf2 := dePFold_c2_exec (r₀ := { r₂ with x26 := 0x0cb4#32 }) (im₀ := im₂)
         hL2 ha02 rfl hout (Nat.le_trans hq1B (by decide))
@@ -1640,8 +1653,9 @@ theorem sgUpdateDeP_c2_exec {c₀ : BioCoreState} {im₀ : Imem}
           ((imemReadFe8 im' outPtr).val : Int) % (p256 : Int) =
             (u.toInt * D + v.toInt * E) % (p256 : Int) ∧
           imemAgreeOutside im₀ im' (outPtr.toNat / 4) (outPtr.toNat / 4 + 8))
-        fun c₃ im₃ ⟨r₃, hc3, hL3, hra3, hsp3, ha03, hs03, hs13, hF2Eq, hAgr3⟩ =>
-          (retS_exec hc.2 r₃ im₃ hL3).conseq (fun c im ⟨hc', him'⟩ => ⟨hc'.trans hc3, him'⟩)
+        fun c₃ im₃ h_pt => by
+          rcases h_pt with ⟨r₃, hc3, hL3, hra3, hsp3, ha03, hs03, hs13, hF2Eq, hAgr3⟩
+          exact (retS_exec hc.2 r₃ im₃ hL3).conseq (fun c im ⟨hc', him'⟩ => ⟨hc'.trans hc3, him'⟩)
             fun c' im' ⟨hc', him'⟩ => by
               rw [hc', him']
               have hx2Lt : ((imemReadFe8 im₂ outPtr).val : Int) < 2 ^ 256 := by
@@ -1674,16 +1688,18 @@ theorem sgUpdateDeP_c2_exec {c₀ : BioCoreState} {im₀ : Imem}
                 rw [hdiff, Int.add_mul_emod_self_left]
               exact ⟨hL3, rfl, rfl, by rw [show r₃.ra = ra from hra3]; rfl,
                 hsp3, hra3, ha03, hs03, hs13, hMod3, imemAgreeOutside_trans hAgr2 hAgr3⟩
-      refine ((hj3.trans (hf2.conseq (fun _ _ h => h) fun _ _ ⟨r₃, hc3, hL3, hra3, hsp3, ha03, hs03,
-        hs13, _, _, hF2Eq, hAgr3⟩ =>
-        ⟨r₃, by dsimp only at hc3; rw [show (0x0cb4#32 : BitVec 32) &&& ~~~1#32 =
+      refine ((hj3.trans (hf2.conseq (fun _ _ h => h) fun _ _ h_pt => by
+        rcases h_pt with ⟨r₃, hc3, hL3, hra3, hsp3, ha03, hs03,
+        hs13, _, _, hF2Eq, hAgr3⟩
+        exact ⟨r₃, by dsimp only at hc3; rw [show (0x0cb4#32 : BitVec 32) &&& ~~~1#32 =
           0x0cb4#32 from rfl] at hc3; exact hc3,
           hL3, hra3.trans hra2, hsp3.trans hsp2, ha03, hs03.trans hs02,
           hs13.trans hs12, hF2Eq, hAgr3⟩)).trans hret).conseq
         (fun c im ⟨hc', him'⟩ => ⟨hc'.trans hc2, him'⟩) (fun _ _ h => h)
   have hall := ((hj1.trans (hmac.conseq (fun _ _ h => h)
-    fun _ _ ⟨r₁, hc1, hL1, hra1, hsp1, ha01, hs01, hs11, _, ht01, hEq1, hAgr1⟩ =>
-      ⟨r₁, by dsimp only at hc1; rw [show (0x0cac#32 : BitVec 32) &&& ~~~1#32 =
+    fun _ _ h_pt => by
+      rcases h_pt with ⟨r₁, hc1, hL1, hra1, hsp1, ha01, hs01, hs11, _, ht01, hEq1, hAgr1⟩
+      exact ⟨r₁, by dsimp only at hc1; rw [show (0x0cac#32 : BitVec 32) &&& ~~~1#32 =
         0x0cac#32 from rfl] at hc1; exact hc1,
         hL1, hra1.trans hra, hsp1, ha01, hs01, hs11, ht01, hEq1, hAgr1⟩)).trans
     hfold1).trans hfold2

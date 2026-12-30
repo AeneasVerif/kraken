@@ -37,80 +37,51 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.Subr
 private theorem bv32_add_carry_c2 (a b : BitVec 32) :
     (a + b).toNat + 2 ^ 32 * (if (a + b).ult b then 1#32 else 0#32).toNat =
       a.toNat + b.toNat := by
-  have ha := a.isLt; have hb := b.isLt
-  by_cases h : a.toNat + b.toNat < 2 ^ 32
-  · have hlt : ((a + b).ult b) = false := by
-      rw [BitVec.ult_eq_decide, decide_eq_false_iff_not, BitVec.toNat_add, Nat.mod_eq_of_lt h]
-      omega
-    simp only [hlt, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_add, Nat.mod_eq_of_lt h]
-    exact Nat.add_zero _
-  · have hlt : ((a + b).ult b) = true := by
-      rw [BitVec.ult_eq_decide, decide_eq_true_eq, BitVec.toNat_add]
-      have : (a.toNat + b.toNat) % 2 ^ 32 = a.toNat + b.toNat - 2 ^ 32 := by omega
-      omega
-    simp only [hlt, ↓reduceIte, BitVec.toNat_add]
-    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-    omega
+  have := a.isLt; have := b.isLt
+  split <;> rename_i h
+  · rw [BitVec.ult_eq_decide, decide_eq_true_eq, BitVec.toNat_add] at h
+    rw [BitVec.toNat_add]; change _ + 2 ^ 32 * 1 = _; omega
+  · rw [BitVec.ult_eq_decide, decide_eq_true_eq, BitVec.toNat_add] at h
+    rw [BitVec.toNat_add]; change _ + 2 ^ 32 * 0 = _; omega
 
 private theorem bv32_sub_borrow_c2 (a b : BitVec 32) :
     (a - b).toNat + b.toNat =
       a.toNat + 2 ^ 32 * (if a.ult b then 1#32 else 0#32).toNat := by
-  have ha := a.isLt; have hb := b.isLt
-  by_cases h : a.toNat < b.toNat
-  · have hlt : (a.ult b) = true := by rw [BitVec.ult_eq_decide, decide_eq_true_eq]; exact h
-    simp only [hlt, ↓reduceIte, BitVec.toNat_sub]
-    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-    omega
-  · have hlt : (a.ult b) = false := by rw [BitVec.ult_eq_decide, decide_eq_false_iff_not]; exact h
-    simp only [hlt, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_sub]
-    have h0 : (0#32 : BitVec 32).toNat = 0 := rfl
-    omega
+  have := a.isLt; have := b.isLt
+  split <;> rename_i h
+  · rw [BitVec.ult_eq_decide, decide_eq_true_eq] at h
+    rw [BitVec.toNat_sub]; change _ = _ + 2 ^ 32 * 1; omega
+  · rw [BitVec.ult_eq_decide, decide_eq_true_eq] at h
+    rw [BitVec.toNat_sub]; change _ = _ + 2 ^ 32 * 0; omega
 
 private theorem bv32_sub_c_xori1 (a b : BitVec 32) :
     (a - b).toNat + b.toNat +
       2 ^ 32 * ((if a.ult b then 1#32 else 0#32) ^^^ 1#32).toNat =
       a.toNat + 2 ^ 32 := by
   have hb := bv32_sub_borrow_c2 a b
-  by_cases h : a.ult b = true
-  · simp only [h, ↓reduceIte] at hb ⊢
-    have h0 : ((1#32 : BitVec 32) ^^^ 1#32).toNat = 0 := rfl
-    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-    omega
-  · have hf : a.ult b = false := Bool.eq_false_iff.mpr h
-    simp only [hf, Bool.false_eq_true, ↓reduceIte] at hb ⊢
-    have h0 : (0#32 : BitVec 32).toNat = 0 := rfl
-    have h1 : ((0#32 : BitVec 32) ^^^ 1#32).toNat = 1 := rfl
-    omega
+  cases h : a.ult b <;> simp only [h, Bool.false_eq_true, ↓reduceIte] at hb ⊢
+  · change _ + 2 ^ 32 * 1 = _; change _ = _ + 2 ^ 32 * 0 at hb; omega
+  · change _ + 2 ^ 32 * 0 = _; change _ = _ + 2 ^ 32 * 1 at hb; omega
 
 private theorem bv32_not_toNat (a : BitVec 32) :
     (a ^^^ 0xffffffff#32).toNat + a.toNat + 1 = 2 ^ 32 := by
   have h1 : a ^^^ 0xffffffff#32 = ~~~a := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
-    have hf : (0xffffffff#32 : BitVec 32).getLsbD i = true := by
-      have : ∀ k : Fin 32, (0xffffffff#32 : BitVec 32).getLsbD k.val = true := by decide
-      exact this ⟨i, hi⟩
-    rw [BitVec.getLsbD_xor, BitVec.getLsbD_not, hf]
+    have hf : ∀ k : Fin 32, (0xffffffff#32 : BitVec 32).getLsbD k.val = true := by decide
+    rw [BitVec.getLsbD_xor, BitVec.getLsbD_not, hf ⟨i, hi⟩]
     simp only [hi, decide_true, Bool.true_and, Bool.xor_true]
-  rw [h1, BitVec.toNat_not]
-  have := a.isLt
-  omega
+  rw [h1, BitVec.toNat_not]; have := a.isLt; omega
 
 private theorem bv32_seqz_dec (a : BitVec 32) :
     (a + 0xffffffff#32).toNat + 1 =
       a.toNat + 2 ^ 32 * (if a.ult 1#32 then 1#32 else 0#32).toNat := by
-  have ha := a.isLt
-  have hf : (0xffffffff#32 : BitVec 32).toNat = 2 ^ 32 - 1 := rfl
+  have := a.isLt
   by_cases h0 : a.toNat = 0
-  · have ha0 : a = 0#32 := BitVec.eq_of_toNat_eq h0
-    subst ha0; decide
+  · obtain rfl : a = 0#32 := BitVec.eq_of_toNat_eq h0; decide
   · have hlt : a.ult 1#32 = false := by
       rw [BitVec.ult_eq_decide, decide_eq_false_iff_not]; change ¬(a.toNat < 1); omega
-    simp only [hlt, Bool.false_eq_true, ↓reduceIte]
-    have h0v : (0#32 : BitVec 32).toNat = 0 := rfl
-    have hmod : (a + 0xffffffff#32).toNat = a.toNat - 1 := by
-      rw [BitVec.toNat_add, hf, show a.toNat + (2 ^ 32 - 1) = (a.toNat - 1) + 2 ^ 32 by omega,
-        Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
-    rw [hmod, h0v]; omega
+    rw [hlt]; change (a + 0xffffffff#32).toNat + 1 = a.toNat + 2 ^ 32 * 0
+    rw [BitVec.toNat_add, show (0xffffffff#32 : BitVec 32).toNat = 2 ^ 32 - 1 from rfl]; omega
 
 private theorem bv32_add_noov {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^ 32) :
     (a + b).toNat = a.toNat + b.toNat := by
@@ -118,28 +89,24 @@ private theorem bv32_add_noov {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^ 32)
 
 private theorem bv32_sub_toNat_le {a b : BitVec 32} (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat := by
-  have ha := a.isLt; have hb := b.isLt
-  rw [BitVec.toNat_sub]; omega
+  have := a.isLt; have := b.isLt; rw [BitVec.toNat_sub]; omega
 
 private theorem addC_eq {a b s c : BitVec 32} (hs : a + b = s)
     (hc : (if s.ult b then 1#32 else 0#32) = c) :
     s.toNat + 2 ^ 32 * c.toNat = a.toNat + b.toNat ∧ c.toNat ≤ 1 := by
   subst hs hc; exact ⟨bv32_add_carry_c2 a b, by split <;> decide⟩
 
-private theorem addC_comm_eq {a b s c : BitVec 32} (hs : a + b = s)
-    (hc : (if s.ult a then 1#32 else 0#32) = c) :
-    s.toNat + 2 ^ 32 * c.toNat = a.toNat + b.toNat ∧ c.toNat ≤ 1 := by
-  have h1 : b + a = s := (BitVec.add_comm b a).trans hs
-  have h2 := addC_eq h1 hc
-  exact ⟨by omega, h2.2⟩
+private theorem subB_eq {a b d bor : BitVec 32} (hd : a - b = d)
+    (hbor : (if a.ult b then 1#32 else 0#32) = bor) :
+    d.toNat + b.toNat = a.toNat + 2 ^ 32 * bor.toNat ∧ bor.toNat ≤ 1 := by
+  subst hd hbor; exact ⟨bv32_sub_borrow_c2 a b, by split <;> decide⟩
 
 private theorem accC_eq {a b kIn s c kOut : BitVec 32} (hs : a + b = s)
     (hc : (if s.ult b then 1#32 else 0#32) = c) (hk : kIn + c = kOut) (hkIn : kIn.toNat < 16) :
     s.toNat + 2 ^ 32 * kOut.toNat = a.toNat + b.toNat + 2 ^ 32 * kIn.toNat ∧
     kOut.toNat ≤ kIn.toNat + 1 := by
   have ⟨e1, hc1⟩ := addC_eq hs hc
-  have hno := bv32_add_noov (a := kIn) (b := c) (by omega)
-  rw [hk] at hno
+  have hno := hk ▸ bv32_add_noov (a := kIn) (b := c) (by omega)
   exact ⟨by omega, by omega⟩
 
 private theorem add2C_eq {a b c sa ca s cb k : BitVec 32}
@@ -148,20 +115,17 @@ private theorem add2C_eq {a b c sa ca s cb k : BitVec 32}
     s.toNat + 2 ^ 32 * k.toNat = a.toNat + b.toNat + c.toNat := by
   have ⟨e1, b1⟩ := addC_eq h1 hc1
   have ⟨e2, b2⟩ := addC_eq h2 hc2
-  have hkn : k.toNat = cb.toNat + ca.toNat := by rw [← hk]; exact bv32_add_noov (by omega)
-  omega
+  have := hk ▸ bv32_add_noov (a := cb) (b := ca) (by omega); omega
 
 private theorem add3C_eq {a b c d sa ca sb cb cab s cc k : BitVec 32}
     (h1 : a + b = sa) (hc1 : (if sa.ult b then 1#32 else 0#32) = ca)
     (h2 : sa + c = sb) (hc2 : (if sb.ult c then 1#32 else 0#32) = cb) (hcab : ca + cb = cab)
     (h3 : sb + d = s) (hc3 : (if s.ult d then 1#32 else 0#32) = cc) (hk : cc + cab = k) :
     s.toNat + 2 ^ 32 * k.toNat = a.toNat + b.toNat + c.toNat + d.toNat := by
-  have ⟨e1, b1⟩ := addC_eq h1 hc1
-  have ⟨e2, b2⟩ := addC_eq h2 hc2
-  have hab : cab.toNat = ca.toNat + cb.toNat := by rw [← hcab]; exact bv32_add_noov (by omega)
+  have ⟨e1, b1⟩ := addC_eq h1 hc1; have ⟨e2, b2⟩ := addC_eq h2 hc2
+  have := hcab ▸ bv32_add_noov (a := ca) (b := cb) (by omega)
   have ⟨e3, b3⟩ := addC_eq h3 hc3
-  have hkn : k.toNat = cc.toNat + cab.toNat := by rw [← hk]; exact bv32_add_noov (by omega)
-  omega
+  have := hk ▸ bv32_add_noov (a := cc) (b := cab) (by omega); omega
 
 private theorem subAdd3C_eq {a b c d e s0 b0 k0 s1 ca k1 s2 cb k2 s cc k : BitVec 32}
     (h0 : a - b = s0) (hb0 : (if a.ult b then 1#32 else 0#32) = b0) (hk0 : b0 ^^^ 1#32 = k0)
@@ -170,23 +134,21 @@ private theorem subAdd3C_eq {a b c d e s0 b0 k0 s1 ca k1 s2 cb k2 s cc k : BitVe
     (h3 : s2 + e = s) (hcc : (if s.ult e then 1#32 else 0#32) = cc) (hk : cc + k2 = k) :
     s.toNat + b.toNat + 2 ^ 32 * k.toNat = a.toNat + 2 ^ 32 + c.toNat + d.toNat + e.toNat := by
   have e0 : s0.toNat + b.toNat + 2 ^ 32 * k0.toNat = a.toNat + 2 ^ 32 := by
-    rw [← h0, ← hk0, ← hb0]; exact bv32_sub_c_xori1 a b
-  have bk0 : k0.toNat ≤ 1 := by rw [← hk0, ← hb0]; split <;> decide
-  have ⟨e1, b1⟩ := addC_comm_eq h1 hca
-  have hk1n : k1.toNat = k0.toNat + ca.toNat := by rw [← hk1]; exact bv32_add_noov (by omega)
+    subst h0 hb0 hk0; exact bv32_sub_c_xori1 a b
+  have bk0 : k0.toNat ≤ 1 := by subst hb0 hk0; split <;> decide
+  have ⟨e1, b1⟩ := addC_eq ((BitVec.add_comm c s0).trans h1) hca
+  have := hk1 ▸ bv32_add_noov (a := k0) (b := ca) (by omega)
   have ⟨e2, b2⟩ := addC_eq h2 hcb
-  have hk2n : k2.toNat = k1.toNat + cb.toNat := by rw [← hk2]; exact bv32_add_noov (by omega)
+  have := hk2 ▸ bv32_add_noov (a := k1) (b := cb) (by omega)
   have ⟨e3, b3⟩ := addC_eq h3 hcc
-  have hkn : k.toNat = cc.toNat + k2.toNat := by rw [← hk]; exact bv32_add_noov (by omega)
-  omega
+  have := hk ▸ bv32_add_noov (a := cc) (b := k2) (by omega); omega
 
 private theorem acc2C_eq {a b c s1 k1 s2 d2 k2 : BitVec 32}
     (h1 : a + b = s1) (hk1 : (if s1.ult b then 1#32 else 0#32) = k1)
     (h2 : s1 + c = s2) (hd2 : (if s2.ult c then 1#32 else 0#32) = d2) (hk2 : k1 + d2 = k2) :
     s2.toNat + 2 ^ 32 * k2.toNat = a.toNat + b.toNat + c.toNat := by
   have ⟨e1, b1⟩ := addC_eq h1 hk1
-  have ⟨e2, _⟩ := accC_eq h2 hd2 hk2 (by omega)
-  omega
+  have ⟨e2, _⟩ := accC_eq h2 hd2 hk2 (by omega); omega
 
 private theorem acc3C_eq {a b c d s1 k1 s2 d2 k2 s3 d3 k3 : BitVec 32}
     (h1 : a + b = s1) (hk1 : (if s1.ult b then 1#32 else 0#32) = k1)
@@ -195,8 +157,7 @@ private theorem acc3C_eq {a b c d s1 k1 s2 d2 k2 s3 d3 k3 : BitVec 32}
     s3.toNat + 2 ^ 32 * k3.toNat = a.toNat + b.toNat + c.toNat + d.toNat := by
   have ⟨e1, b1⟩ := addC_eq h1 hk1
   have ⟨e2, b2⟩ := accC_eq h2 hd2 hk2 (by omega)
-  have ⟨e3, _⟩ := accC_eq h3 hd3 hk3 (by omega)
-  omega
+  have ⟨e3, _⟩ := accC_eq h3 hd3 hk3 (by omega); omega
 
 private theorem acc4C_eq {a b c d e s1 k1 s2 d2 k2 s3 d3 k3 s4 d4 k4 : BitVec 32}
     (h1 : a + b = s1) (hk1 : (if s1.ult b then 1#32 else 0#32) = k1)
@@ -204,11 +165,9 @@ private theorem acc4C_eq {a b c d e s1 k1 s2 d2 k2 s3 d3 k3 s4 d4 k4 : BitVec 32
     (h3 : s2 + d = s3) (hd3 : (if s3.ult d then 1#32 else 0#32) = d3) (hk3 : k2 + d3 = k3)
     (h4 : s3 + e = s4) (hd4 : (if s4.ult e then 1#32 else 0#32) = d4) (hk4 : k3 + d4 = k4) :
     s4.toNat + 2 ^ 32 * k4.toNat = a.toNat + b.toNat + c.toNat + d.toNat + e.toNat := by
-  have ⟨e1, b1⟩ := addC_eq h1 hk1
-  have ⟨e2, b2⟩ := accC_eq h2 hd2 hk2 (by omega)
+  have ⟨e1, b1⟩ := addC_eq h1 hk1; have ⟨e2, b2⟩ := accC_eq h2 hd2 hk2 (by omega)
   have ⟨e3, b3⟩ := accC_eq h3 hd3 hk3 (by omega)
-  have ⟨e4, _⟩ := accC_eq h4 hd4 hk4 (by omega)
-  omega
+  have ⟨e4, _⟩ := accC_eq h4 hd4 hk4 (by omega); omega
 
 private theorem acc5C_eq {a b c d e f s1 k1 s2 d2 k2 s3 d3 k3 s4 d4 k4 s5 d5 k5 : BitVec 32}
     (h1 : a + b = s1) (hk1 : (if s1.ult b then 1#32 else 0#32) = k1)
@@ -217,12 +176,9 @@ private theorem acc5C_eq {a b c d e f s1 k1 s2 d2 k2 s3 d3 k3 s4 d4 k4 s5 d5 k5 
     (h4 : s3 + e = s4) (hd4 : (if s4.ult e then 1#32 else 0#32) = d4) (hk4 : k3 + d4 = k4)
     (h5 : s4 + f = s5) (hd5 : (if s5.ult f then 1#32 else 0#32) = d5) (hk5 : k4 + d5 = k5) :
     s5.toNat + 2 ^ 32 * k5.toNat = a.toNat + b.toNat + c.toNat + d.toNat + e.toNat + f.toNat := by
-  have ⟨e1, b1⟩ := addC_eq h1 hk1
-  have ⟨e2, b2⟩ := accC_eq h2 hd2 hk2 (by omega)
-  have ⟨e3, b3⟩ := accC_eq h3 hd3 hk3 (by omega)
-  have ⟨e4, b4⟩ := accC_eq h4 hd4 hk4 (by omega)
-  have ⟨e5, _⟩ := accC_eq h5 hd5 hk5 (by omega)
-  omega
+  have ⟨e1, b1⟩ := addC_eq h1 hk1; have ⟨e2, b2⟩ := accC_eq h2 hd2 hk2 (by omega)
+  have ⟨e3, b3⟩ := accC_eq h3 hd3 hk3 (by omega); have ⟨e4, b4⟩ := accC_eq h4 hd4 hk4 (by omega)
+  have ⟨e5, _⟩ := accC_eq h5 hd5 hk5 (by omega); omega
 
 private theorem p256_add_224_1_c2 : p256 + 2 ^ 224 + 1 = 2 ^ 256 + 2 ^ 192 + 2 ^ 96 := by
   decide
@@ -352,71 +308,31 @@ private theorem c2LazyFold_arith {u : Fe8} {k : BitVec 32} (hk : k.toNat ≤ 1)
   have ⟨e0, hc0⟩ := addC_eq ho0 hc0e
   have ⟨e1, hc1⟩ := addC_eq ho1 hc1e
   have ⟨e2, hc2⟩ := addC_eq ho2 hc2e
-  have e3 : o3.toNat + d3.toNat = u.l3.toNat + 2 ^ 32 * b3.toNat := by
-    rw [← ho3, ← hb3e]; exact bv32_sub_borrow_c2 u.l3 d3
-  have e4 : o4.toNat + b3.toNat = u.l4.toNat + 2 ^ 32 * b4.toNat := by
-    rw [← ho4, ← hb4e]; exact bv32_sub_borrow_c2 u.l4 b3
-  have e5 : o5.toNat + b4.toNat = u.l5.toNat + 2 ^ 32 * b5.toNat := by
-    rw [← ho5, ← hb5e]; exact bv32_sub_borrow_c2 u.l5 b4
-  have e6 : o6.toNat + d6.toNat = u.l6.toNat + 2 ^ 32 * b6.toNat := by
-    rw [← ho6, ← hb6e]; exact bv32_sub_borrow_c2 u.l6 d6
-  have hb3 : b3.toNat ≤ 1 := by rw [← hb3e]; split <;> decide
-  have hb4 : b4.toNat ≤ 1 := by rw [← hb4e]; split <;> decide
-  have hb5 : b5.toNat ≤ 1 := by rw [← hb5e]; split <;> decide
-  have hb6 : b6.toNat ≤ 1 := by rw [← hb6e]; split <;> decide
-  have hd6 : d6.toNat = b5.toNat + k.toNat := by rw [← hd6e]; exact bv32_add_noov (by omega)
-  have hdel : p256Delta = 2 ^ 224 - 2 ^ 192 - 2 ^ 96 + 1 := p256Delta_formula
+  have ⟨e3, hb3⟩ := subB_eq ho3 hb3e
+  have ⟨e4, hb4⟩ := subB_eq ho4 hb4e
+  have ⟨e5, hb5⟩ := subB_eq ho5 hb5e
+  have ⟨e6, hb6⟩ := subB_eq ho6 hb6e
+  have hd6 : d6.toNat = b5.toNat + k.toNat := hd6e ▸ bv32_add_noov (by omega)
   have hc2le : c2.toNat ≤ k.toNat := by
-    by_cases hk0 : k.toNat = 0
-    · have : c0.toNat = 0 := by have := u.l0.isLt; omega
-      have : c1.toNat = 0 := by have := u.l1.isLt; omega
-      have := u.l2.isLt; omega
-    · omega
-  have hd3 : d3.toNat = k.toNat - c2.toNat := by rw [← hd3e]; exact bv32_sub_toNat_le hc2le
+    have := u.l0.isLt; have := u.l1.isLt; have := u.l2.isLt; omega
+  have hd3 : d3.toNat = k.toNat - c2.toNat := hd3e ▸ bv32_sub_toNat_le hc2le
   have hb6le : b6.toNat ≤ k.toNat := by
-    by_cases hk0 : k.toNat = 0
-    · have : c2.toNat = 0 := by omega
-      have : d3.toNat = 0 := by omega
-      have : b3.toNat = 0 := by have := u.l3.isLt; omega
-      have : b4.toNat = 0 := by have := u.l4.isLt; omega
-      have : b5.toNat = 0 := by have := u.l5.isLt; omega
-      have : d6.toNat = 0 := by omega
-      have := u.l6.isLt; omega
-    · omega
-  have hd7 : d7.toNat = k.toNat - b6.toNat := by rw [← hd7e]; exact bv32_sub_toNat_le hb6le
-  have hd3' : d3.toNat + c2.toNat = k.toNat := by omega
-  have hd7' : d7.toNat + b6.toNat = k.toNat := by omega
+    have := u.l3.isLt; have := u.l4.isLt; have := u.l5.isLt; have := u.l6.isLt; omega
+  have hd7 : d7.toNat = k.toNat - b6.toNat := hd7e ▸ bv32_sub_toNat_le hb6le
   have hkp : k.toNat * p256Delta + k.toNat * (2 ^ 192 + 2 ^ 96) = k.toNat * (2 ^ 224 + 1) := by
-    rw [← Nat.mul_add, hdel]
-  have e7 : o7.toNat = (u.l7.toNat + d7.toNat) % 2 ^ 32 := by rw [← ho7]; exact BitVec.toNat_add _ _
-  have hlo : o0.toNat + 2 ^ 32 * o1.toNat + 2 ^ 64 * o2.toNat + 2 ^ 96 * o3.toNat +
-      2 ^ 128 * o4.toNat + 2 ^ 160 * o5.toNat + 2 ^ 192 * o6.toNat + 2 ^ 96 * k.toNat +
-      2 ^ 192 * k.toNat =
-      u.l0.toNat + 2 ^ 32 * u.l1.toNat + 2 ^ 64 * u.l2.toNat + 2 ^ 96 * u.l3.toNat +
-      2 ^ 128 * u.l4.toNat + 2 ^ 160 * u.l5.toNat + 2 ^ 192 * u.l6.toNat + k.toNat +
-      2 ^ 224 * b6.toNat := by
-    omega
-  have hu7lt := u.l7.isLt
+    rw [← Nat.mul_add, p256Delta_formula]
   have ho7q : o7.toNat + 2 ^ 32 * ((u.l7.toNat + d7.toNat) / 2 ^ 32) = u.l7.toNat + d7.toNat := by
-    rw [e7]; exact Nat.mod_add_div _ _
+    rw [← ho7, BitVec.toNat_add]; exact Nat.mod_add_div _ _
   have hval : ({ l0 := o0, l1 := o1, l2 := o2, l3 := o3, l4 := o4, l5 := o5, l6 := o6,
                  l7 := o7 } : Fe8).val +
       2 ^ 256 * ((u.l7.toNat + d7.toNat) / 2 ^ 32) = u.val + k.toNat * p256Delta := by
-    change o0.toNat + 2 ^ 32 * o1.toNat + 2 ^ 64 * o2.toNat + 2 ^ 96 * o3.toNat +
-      2 ^ 128 * o4.toNat + 2 ^ 160 * o5.toNat + 2 ^ 192 * o6.toNat + 2 ^ 224 * o7.toNat +
-      2 ^ 256 * ((u.l7.toNat + d7.toNat) / 2 ^ 32) =
-      (u.l0.toNat + 2 ^ 32 * u.l1.toNat + 2 ^ 64 * u.l2.toNat + 2 ^ 96 * u.l3.toNat +
-       2 ^ 128 * u.l4.toNat + 2 ^ 160 * u.l5.toNat + 2 ^ 192 * u.l6.toNat +
-       2 ^ 224 * u.l7.toNat) + k.toNat * p256Delta
+    dsimp only [Fe8.val]
     have hmul : k.toNat * (2 ^ 192 + 2 ^ 96) = 2 ^ 192 * k.toNat + 2 ^ 96 * k.toNat := by
       rw [Nat.mul_add, Nat.mul_comm k.toNat, Nat.mul_comm k.toNat]
     have hmul2 : k.toNat * (2 ^ 224 + 1) = 2 ^ 224 * k.toNat + k.toNat := by
       rw [Nat.mul_add, Nat.mul_comm k.toNat, Nat.mul_one]
     omega
-  have houtLt : ({ l0 := o0, l1 := o1, l2 := o2, l3 := o3, l4 := o4, l5 := o5, l6 := o6,
-                   l7 := o7 } : Fe8).val < 2 ^ 256 :=
-    Fe8.val_lt _
-  rw [← hval, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt houtLt]
+  rw [← hval, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt (Fe8.val_lt _)]
 
 /-- Montgomery cancellation: `T = x^2`, `T + M*p256 = 2^256*(u + c8*2^256)`,
 `out = (u + c8*Δ) mod 2^256` implies `out % p256 = montMul x x`. -/
@@ -721,26 +637,106 @@ private theorem c2_red_certs :
 private theorem sp_idx_k {sp1 : BitVec 32} (hspOk : isCoreStackAddr 2 sp1 ∧ sp1.toNat + 48 ≤ 0x1000)
     (k : Nat) (hk : k < 12) :
     (sp1 + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10 = BitVec.ofNat 10 (sp1.toNat / 4 + k) := by
-  have h1 : (sp1 + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10 =
-      BitVec.ofNat 10 ((sp1 + BitVec.ofNat 32 (4 * k)).toNat / 4) :=
-    sgFg_idx_eq hspOk.1.2.2 (by have := hspOk.2; omega)
-  rw [h1, bv32_add_const_toNat (by have := hspOk.2; omega)]
-  congr 1; have := hspOk.1.2.2; omega
+  have := hspOk.2; have := hspOk.1.2.2
+  rw [sgFg_idx_eq this (by omega), bv32_add_const_toNat (by omega)]; congr 1; omega
 
 private theorem sp_div_k {sp1 : BitVec 32} (hspOk : isCoreStackAddr 2 sp1 ∧ sp1.toNat + 48 ≤ 0x1000)
     (k : Nat) (hk : k < 12) :
     (sp1 + BitVec.ofNat 32 (4 * k)).toNat / 4 = sp1.toNat / 4 + k := by
-  rw [bv32_add_const_toNat (by have := hspOk.2; omega)]; have := hspOk.1.2.2; omega
+  have := hspOk.2; have := hspOk.1.2.2; rw [bv32_add_const_toNat (by omega)]; omega
 
-private theorem sp_ne_idx {sp1 : BitVec 32} (hspOk : isCoreStackAddr 2 sp1 ∧ sp1.toNat +
-    48 ≤ 0x1000)
-    {a b : Nat} (ha : a < 12) (hb : b < 12) (hne : a ≠ b) :
-    BitVec.ofNat 10 (sp1.toNat / 4 + a) ≠ BitVec.ofNat 10 (sp1.toNat / 4 + b) := by
-  intro heq; have h1 := congrArg BitVec.toNat heq; have := hspOk.2
+private theorem idx_ne_of_lt {base n a b : Nat} (hfit : base + n ≤ 1024)
+    (ha : a < n) (hb : b < n) (hne : a ≠ b) :
+    BitVec.ofNat 10 (base + a) ≠ BitVec.ofNat 10 (base + b) := by
+  intro heq; have h1 := congrArg BitVec.toNat heq
   rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : sp1.toNat / 4 + a < 2 ^ 10),
-    Nat.mod_eq_of_lt (by omega : sp1.toNat / 4 + b < 2 ^ 10)] at h1
-  omega
+    Nat.mod_eq_of_lt (by omega : base + a < 2 ^ 10),
+    Nat.mod_eq_of_lt (by omega : base + b < 2 ^ 10)] at h1; omega
+
+private theorem c2_readFe8_write8 {im₀ : Imem} {p : BitVec 32} (hp : p.toNat + 32 ≤ 0x1000)
+    (hal : p.toNat % 4 = 0) (o0 o1 o2 o3 o4 o5 o6 o7 : BitVec 32) :
+    let b := p.toNat / 4
+    let im := (((((((im₀.writeWord (BitVec.ofNat 10 b) o0).writeWord
+      (BitVec.ofNat 10 (b + 1)) o1).writeWord (BitVec.ofNat 10 (b + 2)) o2).writeWord
+      (BitVec.ofNat 10 (b + 3)) o3).writeWord (BitVec.ofNat 10 (b + 4)) o4).writeWord
+      (BitVec.ofNat 10 (b + 5)) o5).writeWord (BitVec.ofNat 10 (b + 6)) o6).writeWord
+      (BitVec.ofNat 10 (b + 7)) o7
+    imemReadFe8 im p = ⟨o0, o1, o2, o3, o4, o5, o6, o7⟩ := by
+  intro b im
+  have hdiv : ∀ k < 8, (p + BitVec.ofNat 32 (4 * k)).toNat / 4 = b + k := fun k hk => by
+    rw [bv32_add_const_toNat (by omega)]; omega
+  have hne : ∀ {j k : Nat}, j < 8 → k < 8 → j ≠ k →
+      BitVec.ofNat 10 (b + j) ≠ BitVec.ofNat 10 (b + k) := fun hj hk h =>
+    idx_ne_of_lt (n := 8) (by omega) hj hk h
+  have hne0 : ∀ {j : Nat}, j < 8 → j ≠ 0 → BitVec.ofNat 10 (b + j) ≠ BitVec.ofNat 10 b :=
+    fun hj h => by simpa [Nat.add_zero] using hne hj (by decide) h
+  unfold imemReadFe8
+  rw [hdiv 1 (by decide), hdiv 2 (by decide), hdiv 3 (by decide), hdiv 4 (by decide),
+    hdiv 5 (by decide), hdiv 6 (by decide), hdiv 7 (by decide)]
+  have h7 : im.readWord (BitVec.ofNat 10 (b + 7)) = o7 := WordMem.readWord_writeWord_same _ _ _
+  have h6 : im.readWord (BitVec.ofNat 10 (b + 6)) = o6 := by
+    rw [imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      WordMem.readWord_writeWord_same]
+  have h5 : im.readWord (BitVec.ofNat 10 (b + 5)) = o5 := by
+    rw [imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      WordMem.readWord_writeWord_same]
+  have h4 : im.readWord (BitVec.ofNat 10 (b + 4)) = o4 := by
+    rw [imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      WordMem.readWord_writeWord_same]
+  have h3 : im.readWord (BitVec.ofNat 10 (b + 3)) = o3 := by
+    rw [imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      WordMem.readWord_writeWord_same]
+  have h2 : im.readWord (BitVec.ofNat 10 (b + 2)) = o2 := by
+    rw [imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      WordMem.readWord_writeWord_same]
+  have h1 : im.readWord (BitVec.ofNat 10 (b + 1)) = o1 := by
+    rw [imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne (by decide) (by decide) (by decide)),
+      WordMem.readWord_writeWord_same]
+  have h0 : im.readWord (BitVec.ofNat 10 b) = o0 := by
+    rw [imemReadWord_writeWord_ne _ (hne0 (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne0 (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne0 (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne0 (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne0 (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne0 (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hne0 (by decide) (by decide)),
+      WordMem.readWord_writeWord_same]
+  rw [h0, h1, h2, h3, h4, h5, h6, h7]
+
+private theorem c2_agreeOutside_write8 {im₀ : Imem} {b : Nat} (hb : b + 8 ≤ 1024)
+    (o0 o1 o2 o3 o4 o5 o6 o7 : BitVec 32) :
+    imemAgreeOutside im₀
+      ((((((((im₀.writeWord (BitVec.ofNat 10 b) o0).writeWord
+        (BitVec.ofNat 10 (b + 1)) o1).writeWord (BitVec.ofNat 10 (b + 2)) o2).writeWord
+        (BitVec.ofNat 10 (b + 3)) o3).writeWord (BitVec.ofNat 10 (b + 4)) o4).writeWord
+        (BitVec.ofNat 10 (b + 5)) o5).writeWord (BitVec.ofNat 10 (b + 6)) o6).writeWord
+        (BitVec.ofNat 10 (b + 7)) o7) b (b + 8) := by
+  have hstep : ∀ (im : Imem) (k : Nat) (v : BitVec 32), k < 8 →
+      imemAgreeOutside im (im.writeWord (BitVec.ofNat 10 (b + k)) v) b (b + 8) :=
+    fun im k v hk => imemAgreeOutside_writeWord im v (by omega) (by omega) (by omega)
+  have h0 : imemAgreeOutside im₀ (im₀.writeWord (BitVec.ofNat 10 b) o0) b (b + 8) :=
+    imemAgreeOutside_writeWord im₀ o0 (by omega) (by omega) (by omega)
+  exact imemAgreeOutside_trans (imemAgreeOutside_trans (imemAgreeOutside_trans
+    (imemAgreeOutside_trans (imemAgreeOutside_trans (imemAgreeOutside_trans
+      (imemAgreeOutside_trans h0 (hstep _ 1 o1 (by decide)))
+      (hstep _ 2 o2 (by decide))) (hstep _ 3 o3 (by decide)))
+      (hstep _ 4 o4 (by decide))) (hstep _ 5 o5 (by decide)))
+      (hstep _ 6 o6 (by decide))) (hstep _ 7 o7 (by decide))
 
 private theorem sl_step_split {cid : CoreId} {b1 b2 : List (Nat × MiniOp4 × Nat)}
     {r r1 r2 : SRegs} {im im1 im2 : Imem} {tr1 tr2 : List CoreStepSpec}
@@ -751,6 +747,29 @@ private theorem sl_step_split {cid : CoreId} {b1 b2 : List (Nat × MiniOp4 × Na
   refine ⟨?_, ?_⟩
   · rw [slBlock4PreS_append]; refine ⟨h1.1, ?_⟩; rw [h1.2]; exact h2.1
   · rw [evalSLBlock4S_append, h1.2]; dsimp only; rw [h2.2]
+
+private theorem sl_step_split2 {cid : CoreId} {b : List (Nat × MiniOp4 × Nat)} {n : Nat}
+    {r r1 r2 : SRegs} {im im1 im2 : Imem} {tr : List CoreStepSpec}
+    (hb : b.take n ++ b.drop n = b) (ht : tr.take n ++ tr.drop n = tr)
+    (h1 : SLBlock4PreS cid (b.take n) r im [] ∧
+      evalSLBlock4S (b.take n) r im [] = (r1, im1, [], tr.take n))
+    (h2 : SLBlock4PreS cid (b.drop n) r1 im1 [] ∧
+      evalSLBlock4S (b.drop n) r1 im1 [] = (r2, im2, [], tr.drop n)) :
+    SLBlock4PreS cid b r im [] ∧ evalSLBlock4S b r im [] = (r2, im2, [], tr) := by
+  rw [← hb, ← ht]; exact sl_step_split h1 h2
+
+private theorem sl_step_split3 {cid : CoreId} {b : List (Nat × MiniOp4 × Nat)} {n m : Nat}
+    {r r1 r2 r3 : SRegs} {im im1 im2 im3 : Imem} {tr : List CoreStepSpec}
+    (hb : (b.take n ++ (b.drop n).take m) ++ b.drop (n + m) = b)
+    (ht : (tr.take n ++ (tr.drop n).take m) ++ tr.drop (n + m) = tr)
+    (h1 : SLBlock4PreS cid (b.take n) r im [] ∧
+      evalSLBlock4S (b.take n) r im [] = (r1, im1, [], tr.take n))
+    (h2 : SLBlock4PreS cid ((b.drop n).take m) r1 im1 [] ∧
+      evalSLBlock4S ((b.drop n).take m) r1 im1 [] = (r2, im2, [], (tr.drop n).take m))
+    (h3 : SLBlock4PreS cid (b.drop (n + m)) r2 im2 [] ∧
+      evalSLBlock4S (b.drop (n + m)) r2 im2 [] = (r3, im3, [], tr.drop (n + m))) :
+    SLBlock4PreS cid b r im [] ∧ evalSLBlock4S b r im [] = (r3, im3, [], tr) := by
+  rw [← hb, ← ht]; exact sl_step_split (sl_step_split h1 h2) h3
 
 local macro "bind_add " s:ident c:ident hs:ident hc:ident " := " a:term "," b:term : tactic =>
   `(tactic| (obtain ⟨$s, $hs⟩ : ∃ v, ($a : BitVec 32) + $b = v := ⟨_, rfl⟩
@@ -764,6 +783,10 @@ local macro "bind_sub " s:ident b:ident hs:ident hb:ident " := " x:term "," y:te
 
 local macro "bind_eq " x:ident hx:ident " := " t:term : tactic =>
   `(tactic| (obtain ⟨$x, $hx⟩ : ∃ v, ($t : BitVec 32) = v := ⟨_, rfl⟩))
+
+
+local macro "i64_bv " n:term " => " w:term : term =>
+  `(show ($n : Int64).toBitVec.setWidth 32 = $w from rfl)
 
 /-- Stage 2A (`0x07ac -> 0x0832`): computes `m3..m7`, `c8in`, `n1`, and stores `m3, m4, m5`. -/
 private theorem c2RedLo_exec {r₀ : SRegs} {im₀ : Imem} {sp1 ra0 outPtr : BitVec 32} {T : Fe16}
@@ -796,9 +819,15 @@ private theorem c2RedLo_exec {r₀ : SRegs} {im₀ : Imem} {sp1 ra0 outPtr : Bit
           m7.toNat + T.lo.l0.toNat + 2 ^ 32 * c8in.toNat =
             T.lo.l7.toNat + 2 ^ 32 + m4.toNat + T.lo.l1.toNat + c7.toNat ∧
           n1.toNat + T.lo.l1.toNat + 1 = 2 ^ 32) := by
+  rcases r₀ with ⟨ra, sp, gp, tp, t0, t1, t2, s0, s1, a0, a1, a2, a3, a4, a5, x26, x27⟩
+  dsimp only at hsp; subst sp
+  let r0 : SRegs := ⟨ra, sp1, gp, tp, t0, t1, t2, s0, s1, a0, a1, a2, a3, a4, a5, x26, x27⟩
   have hfit := hspOk.2
   have hIdx := fun k (hk : k < 12) => sp_idx_k hspOk k hk
   have hDiv := fun k (hk : k < 12) => sp_div_k hspOk k hk
+  have hNe : ∀ {a b : Nat}, a < 12 → b < 12 → a ≠ b →
+      BitVec.ofNat 10 (sp1.toNat / 4 + a) ≠ BitVec.ofNat 10 (sp1.toNat / 4 + b) :=
+    fun ha hb h => idx_ne_of_lt (n := 12) (by omega) ha hb h
   have hIdx0 : sp1.extractLsb' 2 10 = BitVec.ofNat 10 (sp1.toNat / 4) := by
     simpa only [Nat.mul_zero, BitVec.add_zero, Nat.add_zero] using hIdx 0 (by decide)
   have hR0 : im₀.readWord (BitVec.ofNat 10 (sp1.toNat / 4)) = T.lo.l0 := by
@@ -817,7 +846,6 @@ private theorem c2RedLo_exec {r₀ : SRegs} {im₀ : Imem} {sp1 ra0 outPtr : Bit
     have := congrArg Fe8.l6 hlo; rw [← hDiv 6 (by decide)]; simpa [imemReadFe8] using this
   have hR7 : im₀.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 7)) = T.lo.l7 := by
     have := congrArg Fe8.l7 hlo; rw [← hDiv 7 (by decide)]; simpa [imemReadFe8] using this
-  -- Opaque bindings for Block 1 (m3, m4, m5)
   bind_add m3 c4 hm3 hc4 := T.lo.l3, T.lo.l0
   bind_add m4a c5a hm4a hc5a := T.lo.l4, T.lo.l1
   bind_add m4 c5b hm4 hc5b := m4a, c4
@@ -828,78 +856,63 @@ private theorem c2RedLo_exec {r₀ : SRegs} {im₀ : Imem} {sp1 ra0 outPtr : Bit
   let imA := im₀.writeWord (BitVec.ofNat 10 (sp1.toNat / 4 + 3)) m3
   let imB := imA.writeWord (BitVec.ofNat 10 (sp1.toNat / 4 + 4)) m4
   let im1 := imB.writeWord (BitVec.ofNat 10 (sp1.toNat / 4 + 5)) m5
-  let rA :=
-    { r₀ with
-      sp := sp1, t1 := T.lo.l0, a0 := T.lo.l1, a5 := T.lo.l2, a3 := T.lo.l3,
-      t2 := m3, t0 := c4 }
-  let rB := { rA with a3 := T.lo.l4, ra := m4, a4 := c5a, t0 := c5 }
-  let r1 := { rB with a3 := m5, a4 := c6a, t0 := c6 }
-  have hp1 : SLBlock4PreS 2 c2RedM345Block r₀ im₀ [] ∧
-      evalSLBlock4S c2RedM345Block r₀ im₀ [] = (r1, im1, [], c2RedM345Trace sp1) := by
-    have hA : SLBlock4PreS 2 (c2RedM345Block.take 7) r₀ im₀ [] ∧
-        evalSLBlock4S (c2RedM345Block.take 7) r₀ im₀ [] = (rA, imA, [],
-          (c2RedM345Trace sp1).take 7) := by
+  let rA : SRegs := ⟨ra, sp1, gp, tp, c4, T.lo.l0, m3, s0, s1, T.lo.l1, a1, a2, T.lo.l3, a4,
+    T.lo.l2, x26, x27⟩
+  let rB : SRegs := ⟨m4, sp1, gp, tp, c5, T.lo.l0, m3, s0, s1, T.lo.l1, a1, a2, T.lo.l4, c5a,
+    T.lo.l2, x26, x27⟩
+  let r1 : SRegs := ⟨m4, sp1, gp, tp, c6, T.lo.l0, m3, s0, s1, T.lo.l1, a1, a2, m5, c6a,
+    T.lo.l2, x26, x27⟩
+  have hp1 : SLBlock4PreS 2 c2RedM345Block r0 im₀ [] ∧
+      evalSLBlock4S c2RedM345Block r0 im₀ [] = (r1, im1, [], c2RedM345Trace sp1) := by
+    have hA : SLBlock4PreS 2 (c2RedM345Block.take 7) r0 im₀ [] ∧
+        evalSLBlock4S (c2RedM345Block.take 7) r0 im₀ [] =
+          (rA, imA, [], (c2RedM345Trace sp1).take 7) := by
       refine ⟨?_, ?_⟩
       · dsimp only [c2RedM345Block, List.take, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
-          SRegs.get, SRegs.set]
-        simp only [hsp, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
-          show (4 : Int64).toBitVec.setWidth 32 = 4#32 from rfl,
-          show (8 : Int64).toBitVec.setWidth 32 = 8#32 from rfl,
-          show (12 : Int64).toBitVec.setWidth 32 = 12#32 from rfl, BitVec.add_zero]
+          SRegs.get, SRegs.set, r0]
+        rw [i64_bv 0 => 0#32, i64_bv 4 => 4#32, i64_bv 8 => 8#32, i64_bv 12 => 12#32,
+          BitVec.add_zero]
         exact ⟨hspOk.1.2, isLocalWordAddr_off hspOk.1.2 (k := 1) (by omega),
           isLocalWordAddr_off hspOk.1.2 (k := 2) (by omega),
           isLocalWordAddr_off hspOk.1.2 (k := 3) (by omega), trivial, trivial,
           isCoreStackAddr_off hspOk.1 (k := 3) (by omega), trivial⟩
       · dsimp only [c2RedM345Block, c2RedM345Trace, List.take, evalSLBlock4S, execMini4S,
-          evalBinOp4, SRegs.get, SRegs.set]
-        simp only [hsp, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
-          show (4 : Int64).toBitVec.setWidth 32 = 4#32 from rfl,
-          show (8 : Int64).toBitVec.setWidth 32 = 8#32 from rfl,
-          show (12 : Int64).toBitVec.setWidth 32 = 12#32 from rfl, BitVec.add_zero,
-          hIdx0, hIdx 1 (by decide), hIdx 2 (by decide), hIdx 3 (by decide),
-          hR0, hR1, hR2, hR3, hm3, hc4]; rfl
+          evalBinOp4, SRegs.get, SRegs.set, r0]
+        rw [i64_bv 0 => 0#32, i64_bv 4 => 4#32, i64_bv 8 => 8#32, i64_bv 12 => 12#32,
+          BitVec.add_zero, hIdx0, hIdx 1 (by decide), hIdx 2 (by decide), hIdx 3 (by decide),
+          hR0, hR1, hR2, hR3, hm3, hc4]
     have hB : SLBlock4PreS 2 ((c2RedM345Block.drop 7).take 7) rA imA [] ∧
         evalSLBlock4S ((c2RedM345Block.drop 7).take 7) rA imA [] =
           (rB, imB, [], ((c2RedM345Trace sp1).drop 7).take 7) := by
       have hR4A : imA.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 4)) = T.lo.l4 := by
-        dsimp only [imA]
-        rw [imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)), hR4]
+        rw [imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)), hR4]
       refine ⟨?_, ?_⟩
       · dsimp only [c2RedM345Block, List.drop, List.take, SLBlock4PreS, Mini4PreS, execMini4S,
           evalBinOp4, SRegs.get, SRegs.set, rA]
-        simp only [show (16 : Int64).toBitVec.setWidth 32 = 16#32 from rfl]
+        rw [i64_bv 16 => 16#32]
         exact ⟨isLocalWordAddr_off hspOk.1.2 (k := 4) (by omega), trivial, trivial, trivial,
           isCoreStackAddr_off hspOk.1 (k := 4) (by omega), trivial, trivial, trivial⟩
       · dsimp only [c2RedM345Block, c2RedM345Trace, List.drop, List.take, evalSLBlock4S, execMini4S,
           evalBinOp4, SRegs.get, SRegs.set, rA]
-        simp only [show (16 : Int64).toBitVec.setWidth 32 = 16#32 from rfl,
-          hIdx 4 (by decide), hR4A, hm4a, hc5a, hm4, hc5b, hc5]; rfl
+        rw [i64_bv 16 => 16#32, hIdx 4 (by decide), hR4A, hm4a, hc5a, hm4, hc5b, hc5]
     have hC : SLBlock4PreS 2 (c2RedM345Block.drop 14) rB imB [] ∧
         evalSLBlock4S (c2RedM345Block.drop 14) rB imB [] =
           (r1, im1, [], (c2RedM345Trace sp1).drop 14) := by
       have hR5B : imB.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 5)) = T.lo.l5 := by
-        dsimp only [imB, imA]
-        rw [imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)),
-          imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)), hR5]
+        rw [imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)),
+          imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)), hR5]
       refine ⟨?_, ?_⟩
       · dsimp only [c2RedM345Block, List.drop, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
-          SRegs.get, SRegs.set, rB, rA]
-        simp only [show (20 : Int64).toBitVec.setWidth 32 = 20#32 from rfl]
+          SRegs.get, SRegs.set, rB]
+        rw [i64_bv 20 => 20#32]
         exact ⟨isLocalWordAddr_off hspOk.1.2 (k := 5) (by omega), trivial, trivial, trivial,
           isCoreStackAddr_off hspOk.1 (k := 5) (by omega), trivial, trivial, trivial⟩
       · dsimp only [c2RedM345Block, c2RedM345Trace, List.drop, evalSLBlock4S, execMini4S,
-          evalBinOp4, SRegs.get, SRegs.set, rB, rA]
-        simp only [show (20 : Int64).toBitVec.setWidth 32 = 20#32 from rfl,
-          hIdx 5 (by decide), hR5B, hm5a, hc6a, hm5, hc6b, hc6]; rfl
-    have hbEq : (c2RedM345Block.take 7 ++ (c2RedM345Block.drop 7).take 7) ++
-        c2RedM345Block.drop 14 = c2RedM345Block := rfl
-    have htEq : ((c2RedM345Trace sp1).take 7 ++ ((c2RedM345Trace sp1).drop 7).take 7) ++
-        (c2RedM345Trace sp1).drop 14 = c2RedM345Trace sp1 := rfl
-    rw [← hbEq, ← htEq]
-    exact sl_step_split (sl_step_split hA hB) hC
+          evalBinOp4, SRegs.get, SRegs.set, rB]
+        rw [i64_bv 20 => 20#32, hIdx 5 (by decide), hR5B, hm5a, hc6a, hm5, hc6b, hc6]
+    exact sl_step_split3 (n := 7) (m := 7) rfl rfl hA hB hC
   have hb1 := slBlock4S_exec c2_red_certs.1 hload hp1.1 hp1.2
-  have he1 : slBlockEndPc 0x07ac c2RedM345Block = 0x07e6 := rfl
-  rw [he1] at hb1
+  rw [show slBlockEndPc 0x07ac c2RedM345Block = 0x07e6 from rfl] at hb1
   have hAgr1 : imemAgreeOutside im₀ im1 (sp1.toNat / 4) (sp1.toNat / 4 + 8) :=
     imemAgreeOutside_trans
       (imemAgreeOutside_trans
@@ -907,16 +920,13 @@ private theorem c2RedLo_exec {r₀ : SRegs} {im₀ : Imem} {sp1 ra0 outPtr : Bit
         (imemAgreeOutside_writeWord _ _ (by omega) (by omega) (by omega)))
       (imemAgreeOutside_writeWord _ _ (by omega) (by omega) (by omega))
   have hR6_1 : im1.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 6)) = T.lo.l6 := by
-    dsimp only [im1, imB, imA]
-    rw [imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)), hR6]
+    rw [imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)), hR6]
   have hR7_1 : im1.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 7)) = T.lo.l7 := by
-    dsimp only [im1, imB, imA]
-    rw [imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)), hR7]
-  -- Opaque bindings for Block 2 (m6, m7, c8in, n1)
+    rw [imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)), hR7]
   bind_add m6a c7a hm6a hc7a := T.lo.l6, m3
   bind_add m6b c7b hm6b hc7b := m6a, T.lo.l0
   bind_eq c7ab hc7ab := c7a + c7b
@@ -932,55 +942,57 @@ private theorem c2RedLo_exec {r₀ : SRegs} {im₀ : Imem} {sp1 ra0 outPtr : Bit
   bind_add m7 c8c hm7 hc8c := m7b, c7
   bind_eq n1 hn1 := T.lo.l1 ^^^ 0xffffffff#32
   bind_eq c8in hc8in := c8c + k2
-  let r2A := { r1 with a3 := m6b, a4 := c7ab, t2 := c7b }
-  let r2B := { r2A with a3 := m6, t2 := m6, t0 := c7 }
-  let r2C := { r2B with a4 := c8a, a3 := k1, ra := m7a }
-  let r2  := { r2C with a3 := k2, a4 := n1, ra := m7, t0 := c8in }
+  let r2A : SRegs := ⟨m4, sp1, gp, tp, c6, T.lo.l0, c7b, s0, s1, T.lo.l1, a1, a2, m6b, c7ab,
+    T.lo.l2, x26, x27⟩
+  let r2B : SRegs := ⟨m4, sp1, gp, tp, c7, T.lo.l0, m6, s0, s1, T.lo.l1, a1, a2, m6, c7ab,
+    T.lo.l2, x26, x27⟩
+  let r2C : SRegs := ⟨m7a, sp1, gp, tp, c7, T.lo.l0, m6, s0, s1, T.lo.l1, a1, a2, k1, c8a,
+    T.lo.l2, x26, x27⟩
+  let r2  : SRegs := ⟨m7, sp1, gp, tp, c8in, T.lo.l0, m6, s0, s1, T.lo.l1, a1, a2, k2, n1,
+    T.lo.l2, x26, x27⟩
   have hp2 : SLBlock4PreS 2 c2RedM67Block r1 im1 [] ∧
       evalSLBlock4S c2RedM67Block r1 im1 [] = (r2, im1, [], c2RedM67Trace sp1) := by
     have hA : SLBlock4PreS 2 (c2RedM67Block.take 6) r1 im1 [] ∧
-        evalSLBlock4S (c2RedM67Block.take 6) r1 im1 [] = (r2A, im1, [],
-          (c2RedM67Trace sp1).take 6) := by
+        evalSLBlock4S (c2RedM67Block.take 6) r1 im1 [] =
+          (r2A, im1, [], (c2RedM67Trace sp1).take 6) := by
       refine ⟨?_, ?_⟩
       · dsimp only [c2RedM67Block, List.take, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
-          SRegs.get, SRegs.set, r1, rB, rA]
-        simp only [show (24 : Int64).toBitVec.setWidth 32 = 24#32 from rfl]
+          SRegs.get, SRegs.set, r1]
+        rw [i64_bv 24 => 24#32]
         exact ⟨isLocalWordAddr_off hspOk.1.2 (k := 6) (by omega), trivial, trivial, trivial,
           trivial, trivial, trivial⟩
       · dsimp only [c2RedM67Block, c2RedM67Trace, List.take, evalSLBlock4S, execMini4S,
-          evalBinOp4, SRegs.get, SRegs.set, r1, rB, rA]
-        simp only [show (24 : Int64).toBitVec.setWidth 32 = 24#32 from rfl,
-          hIdx 6 (by decide), hR6_1, hm6a, hc7a, hm6b, hc7b, hc7ab]; rfl
+          evalBinOp4, SRegs.get, SRegs.set, r1]
+        rw [i64_bv 24 => 24#32, hIdx 6 (by decide), hR6_1, hm6a, hc7a, hm6b, hc7b, hc7ab]
     have hB : SLBlock4PreS 2 ((c2RedM67Block.drop 6).take 4) r2A im1 [] ∧
         evalSLBlock4S ((c2RedM67Block.drop 6).take 4) r2A im1 [] =
           (r2B, im1, [], ((c2RedM67Trace sp1).drop 6).take 4) := by
-      refine ⟨by simp only [c2RedM67Block, List.drop, List.take, SLBlock4PreS, Mini4PreS, and_self],
-        ?_⟩
+      refine ⟨by unfold c2RedM67Block; dsimp only [List.take, List.drop,
+        SLBlock4PreS]; repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), ?_⟩
       dsimp only [c2RedM67Block, c2RedM67Trace, List.drop, List.take, evalSLBlock4S, execMini4S,
-        evalBinOp4, SRegs.get, SRegs.set, r2A, r1, rB, rA]
-      simp only [BitVec.zero_add, hm6, hc7c, hc7]; rfl
+        evalBinOp4, SRegs.get, SRegs.set, r2A]
+      rw [BitVec.zero_add, hm6, hc7c, hc7]
     have hC : SLBlock4PreS 2 ((c2RedM67Block.drop 10).take 7) r2B im1 [] ∧
         evalSLBlock4S ((c2RedM67Block.drop 10).take 7) r2B im1 [] =
           (r2C, im1, [], ((c2RedM67Trace sp1).drop 10).take 7) := by
       refine ⟨?_, ?_⟩
       · dsimp only [c2RedM67Block, List.drop, List.take, SLBlock4PreS, Mini4PreS, execMini4S,
-          evalBinOp4, evalImmOp4, SRegs.get, SRegs.set, r2B, r2A, r1, rB, rA]
-        simp only [show (28 : Int64).toBitVec.setWidth 32 = 28#32 from rfl]
+          evalBinOp4, evalImmOp4, SRegs.get, SRegs.set, r2B]
+        rw [i64_bv 28 => 28#32]
         exact ⟨isLocalWordAddr_off hspOk.1.2 (k := 7) (by omega), trivial, trivial, trivial,
           trivial, trivial, trivial, trivial⟩
       · dsimp only [c2RedM67Block, c2RedM67Trace, List.drop, List.take, evalSLBlock4S, execMini4S,
-          evalBinOp4, evalImmOp4, SRegs.get, SRegs.set, r2B, r2A, r1, rB, rA]
-        simp only [show (28 : Int64).toBitVec.setWidth 32 = 28#32 from rfl,
-          show (1 : Int64).toBitVec.setWidth 32 = 1#32 from rfl,
-          hIdx 7 (by decide), hR7_1, hm7s, hb7s, hk0, hm7a, hc8a, hk1]; rfl
+          evalBinOp4, evalImmOp4, SRegs.get, SRegs.set, r2B]
+        rw [i64_bv 28 => 28#32, i64_bv 1 => 1#32, hIdx 7 (by decide), hR7_1,
+          hm7s, hb7s, hk0, hm7a, hc8a, hk1]
     have hD : SLBlock4PreS 2 (c2RedM67Block.drop 17) r2C im1 [] ∧
         evalSLBlock4S (c2RedM67Block.drop 17) r2C im1 [] =
           (r2, im1, [], (c2RedM67Trace sp1).drop 17) := by
-      refine ⟨by simp only [c2RedM67Block, List.drop, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
+      refine ⟨by unfold c2RedM67Block; dsimp only [List.take, List.drop,
+        SLBlock4PreS]; repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), ?_⟩
       dsimp only [c2RedM67Block, c2RedM67Trace, List.drop, evalSLBlock4S, execMini4S,
-        evalBinOp4, evalImmOp4, SRegs.get, SRegs.set, r2C, r2B, r2A, r1, rB, rA]
-      simp only [show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 from rfl,
-        hm7b, hc8b, hk2, hm7, hc8c, hn1, hc8in]; rfl
+        evalBinOp4, evalImmOp4, SRegs.get, SRegs.set, r2C]
+      rw [i64_bv (-1) => 0xffffffff#32, hm7b, hc8b, hk2, hm7, hc8c, hn1, hc8in]
     have hbEq : (((c2RedM67Block.take 6 ++ (c2RedM67Block.drop 6).take 4) ++
         (c2RedM67Block.drop 10).take 7) ++ c2RedM67Block.drop 17) = c2RedM67Block := rfl
     have htEq : ((((c2RedM67Trace sp1).take 6 ++ ((c2RedM67Trace sp1).drop 6).take 4) ++
@@ -989,37 +1001,29 @@ private theorem c2RedLo_exec {r₀ : SRegs} {im₀ : Imem} {sp1 ra0 outPtr : Bit
     rw [← hbEq, ← htEq]
     exact sl_step_split (sl_step_split (sl_step_split hA hB) hC) hD
   have hb2 := slBlock4S_exec c2_red_certs.2.1 hb1.2 hp2.1 hp2.2
-  have he2 : slBlockEndPc 0x07e6 c2RedM67Block = 0x0832 := rfl
-  rw [he2] at hb2
-  -- Pure Nat arithmetic equations (zero context-scanning omega!)
-  have hL3 := (addC_eq hm3 hc4).1
-  have hL4 := add2C_eq hm4a hc5a hm4 hc5b hc5
-  have hL5 := add2C_eq hm5a hc6a hm5 hc6b hc6
-  have hL6 := add3C_eq hm6a hc7a hm6b hc7b hc7ab hm6 hc7c hc7
-  have hL7 := subAdd3C_eq hm7s hb7s hk0 hm7a hc8a hk1 hm7b hc8b hk2 hm7 hc8c hc8in
-  have hn1eq : n1.toNat + T.lo.l1.toNat + 1 = 2 ^ 32 := by rw [← hn1]; exact bv32_not_toNat T.lo.l1
+  rw [show slBlockEndPc 0x07e6 c2RedM67Block = 0x0832 from rfl] at hb2
   have hm3R : im1.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 3)) = m3 := by
-    dsimp only [im1, imB, imA]
-    rw [imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)),
+    rw [imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)),
+      imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)),
       WordMem.readWord_writeWord_same]
   have hm4R : im1.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 4)) = m4 := by
-    dsimp only [im1, imB, imA]
-    rw [imemReadWord_writeWord_ne _ (sp_ne_idx hspOk (by decide) (by decide) (by decide)),
+    rw [imemReadWord_writeWord_ne _ (hNe (by decide) (by decide) (by decide)),
       WordMem.readWord_writeWord_same]
-  have hm5R : im1.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 5)) = m5 :=
-    WordMem.readWord_writeWord_same _ _ _
   have hRa1 : im1.readWord (BitVec.ofNat 10 ((sp1 + 32#32).toNat / 4)) = ra0 := by
-    rw [hDiv 8 (by decide), hAgr1 (sp1.toNat / 4 + 8) (by omega) (Or.inr (by omega)),
+    rw [hDiv 8 (by decide), hAgr1 (sp1.toNat / 4 + 8) (by omega) (.inr (by omega)),
       ← hDiv 8 (by decide), hRaS]
   have hA01 : im1.readWord (BitVec.ofNat 10 ((sp1 + 36#32).toNat / 4)) = outPtr := by
-    rw [hDiv 9 (by decide), hAgr1 (sp1.toNat / 4 + 9) (by omega) (Or.inr (by omega)),
+    rw [hDiv 9 (by decide), hAgr1 (sp1.toNat / 4 + 9) (by omega) (.inr (by omega)),
       ← hDiv 9 (by decide), hA0S]
   refine (hb1.1.trans hb2.1).conseq (fun _ _ h => h) fun c' im' ⟨hc', him'⟩ => ?_
   rw [him']
   exact ⟨r2, m3, m4, m5, m6, m7, c4, c5, c6, c7, c8in, n1, hc', hb2.2, rfl,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    hm3R, hm4R, hm5R, hRa1, hA01, hAgr1, hL3, hL4, hL5, hL6, hL7, hn1eq⟩
+    hm3R, hm4R, WordMem.readWord_writeWord_same _ _ _, hRa1, hA01, hAgr1,
+    (addC_eq hm3 hc4).1, add2C_eq hm4a hc5a hm4 hc5b hc5, add2C_eq hm5a hc6a hm5 hc6b hc6,
+    add3C_eq hm6a hc7a hm6b hc7b hc7ab hm6 hc7c hc7,
+    subAdd3C_eq hm7s hb7s hk0 hm7a hc8a hk1 hm7b hc8b hk2 hm7 hc8c hc8in,
+    hn1 ▸ bv32_not_toNat T.lo.l1⟩
 
 /-- Stage 2B (`0x0832 -> 0x08c2`): computes `u0, u1, u2` (`a1, a2, s0`), `c9, c10, c11`, `n2, n3,
 n4`. -/
@@ -1053,159 +1057,162 @@ private theorem c2RedMid_exec {r₀ : SRegs} {im₀ : Imem} {sp1 : BitVec 32} {T
             T.hi.l1.toNat + c9.toNat + n2.toNat + T.lo.l1.toNat + m3.toNat + m6.toNat ∧
           u2.toNat + 2 ^ 32 * c11.toNat =
             T.hi.l2.toNat + c10.toNat + n3.toNat + T.lo.l2.toNat + m4.toNat + m7.toNat) := by
+  rcases r₀ with ⟨ra, sp, gp, tp, t0, t1, t2, s0, s1, a0, a1, a2, a3, a4, a5, x26, x27⟩
+  dsimp only at hsp ha1 ha2 hs0 ht1 ha0 ha5 ht2 hra ht0 ha4
+  subst sp a1 a2 s0 t1 a0 a5 t2 ra t0 a4
+  let r0 : SRegs := ⟨m7, sp1, gp, tp, c8in, T.lo.l0, m6, T.hi.l2, s1, T.lo.l1, T.hi.l0, T.hi.l1,
+    a3, n1, T.lo.l2, x26, x27⟩
   have hfit := hspOk.2
   have hIdx := fun k (hk : k < 12) => sp_idx_k hspOk k hk
-  -- U0
   bind_add s01 k01 hs01 hk01 := T.hi.l0, c8in
   bind_add s02 d02 hs02 hd02 := s01, n1; bind_eq k02 hk02 := k01 + d02
   bind_add s03 d03 hs03 hd03 := s02, T.lo.l0; bind_eq k03 hk03 := k02 + d03
   bind_add s04 d04 hs04 hd04 := s03, T.lo.l2; bind_eq k04 hk04 := k03 + d04
   bind_add u0 d05 hu0 hd05 := s04, m5; bind_eq c9 hc9 := k04 + d05
   bind_eq n2 hn2 := T.lo.l2 ^^^ 0xffffffff#32
-  let r1A := { r₀ with sp := sp1, a1 := s02, t0 := k02, a4 := d02 }
-  let r1B := { r1A with a1 := s03, t1 := m5, t0 := k03, a4 := d03 }
-  let r1  := { r1B with a1 := u0, a3 := n2, a4 := d05, t0 := c9 }
-  have hp0 : SLBlock4PreS 2 c2RedU0Block r₀ im₀ [] ∧
-      evalSLBlock4S c2RedU0Block r₀ im₀ [] = (r1, im₀, [], c2RedU0Trace sp1) := by
-    have hA : SLBlock4PreS 2 (c2RedU0Block.take 5) r₀ im₀ [] ∧
-        evalSLBlock4S (c2RedU0Block.take 5) r₀ im₀ [] = (r1A, im₀, [],
-          (c2RedU0Trace sp1).take 5) := by
-      refine ⟨by simp only [c2RedU0Block, List.take, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
+  let r1A : SRegs := ⟨m7, sp1, gp, tp, k02, T.lo.l0, m6, T.hi.l2, s1, T.lo.l1, s02, T.hi.l1, a3,
+    d02, T.lo.l2, x26, x27⟩
+  let r1B : SRegs := ⟨m7, sp1, gp, tp, k03, m5, m6, T.hi.l2, s1, T.lo.l1, s03, T.hi.l1, a3, d03,
+    T.lo.l2, x26, x27⟩
+  let r1  : SRegs := ⟨m7, sp1, gp, tp, c9, m5, m6, T.hi.l2, s1, T.lo.l1, u0, T.hi.l1, n2, d05,
+    T.lo.l2, x26, x27⟩
+  have hp0 : SLBlock4PreS 2 c2RedU0Block r0 im₀ [] ∧
+      evalSLBlock4S c2RedU0Block r0 im₀ [] = (r1, im₀, [], c2RedU0Trace sp1) := by
+    have hA : SLBlock4PreS 2 (c2RedU0Block.take 5) r0 im₀ [] ∧
+        evalSLBlock4S (c2RedU0Block.take 5) r0 im₀ [] =
+          (r1A, im₀, [], (c2RedU0Trace sp1).take 5) := by
+      refine ⟨by unfold c2RedU0Block; dsimp only [List.take, List.drop,
+        SLBlock4PreS]; repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), ?_⟩
       dsimp only [c2RedU0Block, c2RedU0Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
-        SRegs.get, SRegs.set, r1A]
-      simp only [hsp, ha1, ht0, ha4, hs01, hk01, hs02, hd02, hk02]
+        SRegs.get, SRegs.set, r0]
+      rw [hs01, hk01, hs02, hd02, hk02]
     have hB : SLBlock4PreS 2 ((c2RedU0Block.drop 5).take 4) r1A im₀ [] ∧
         evalSLBlock4S ((c2RedU0Block.drop 5).take 4) r1A im₀ [] =
           (r1B, im₀, [], ((c2RedU0Trace sp1).drop 5).take 4) := by
       refine ⟨?_, ?_⟩
       · dsimp only [c2RedU0Block, List.drop, List.take, SLBlock4PreS, Mini4PreS, execMini4S,
           evalBinOp4, SRegs.get, SRegs.set, r1A]
-        simp only [show (20 : Int64).toBitVec.setWidth 32 = 20#32 from rfl]
+        rw [i64_bv 20 => 20#32]
         exact ⟨trivial, trivial, isLocalWordAddr_off hspOk.1.2 (k := 5) (by omega), trivial,
           trivial⟩
       · dsimp only [c2RedU0Block, c2RedU0Trace, List.drop, List.take, evalSLBlock4S, execMini4S,
           evalBinOp4, SRegs.get, SRegs.set, r1A]
-        simp only [ht1, show (20 : Int64).toBitVec.setWidth 32 = 20#32 from rfl,
-          hIdx 5 (by decide), hm5, hs03, hd03, hk03]; rfl
+        rw [i64_bv 20 => 20#32, hIdx 5 (by decide), hm5, hs03, hd03, hk03]
     have hC : SLBlock4PreS 2 (c2RedU0Block.drop 9) r1B im₀ [] ∧
-        evalSLBlock4S (c2RedU0Block.drop 9) r1B im₀ [] = (r1, im₀, [],
-          (c2RedU0Trace sp1).drop 9) := by
-      refine ⟨by simp only [c2RedU0Block, List.drop, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
+        evalSLBlock4S (c2RedU0Block.drop 9) r1B im₀ [] =
+          (r1, im₀, [], (c2RedU0Trace sp1).drop 9) := by
+      refine ⟨by
+        unfold c2RedU0Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), ?_⟩
       dsimp only [c2RedU0Block, c2RedU0Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
-        evalImmOp4, SRegs.get, SRegs.set, r1, r1B, r1A]
-      simp only [ha5, show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 from rfl,
-        hs04, hd04, hk04, hu0, hd05, hn2, hc9]
-    have hbEq : (c2RedU0Block.take 5 ++ (c2RedU0Block.drop 5).take 4) ++
-        c2RedU0Block.drop 9 = c2RedU0Block := rfl
-    have htEq : ((c2RedU0Trace sp1).take 5 ++ ((c2RedU0Trace sp1).drop 5).take 4) ++
-        (c2RedU0Trace sp1).drop 9 = c2RedU0Trace sp1 := rfl
-    rw [← hbEq, ← htEq]
-    exact sl_step_split (sl_step_split hA hB) hC
+        evalImmOp4, SRegs.get, SRegs.set, r1B]
+      rw [i64_bv (-1) => 0xffffffff#32, hs04, hd04, hk04, hu0, hd05, hn2, hc9]
+    exact sl_step_split3 (n := 5) (m := 4) rfl rfl hA hB hC
   have hb0 := slBlock4S_exec c2_red_certs.2.2.1 hload hp0.1 hp0.2
-  have he0 : slBlockEndPc 0x0832 c2RedU0Block = 0x0862 := rfl; rw [he0] at hb0
-  -- U1
+  rw [show slBlockEndPc 0x0832 c2RedU0Block = 0x0862 from rfl] at hb0
   bind_add s11 k11 hs11 hk11 := T.hi.l1, c9
   bind_add s12 d12 hs12 hd12 := s11, n2; bind_eq k12 hk12 := k11 + d12
   bind_add s13 d13 hs13 hd13 := s12, T.lo.l1; bind_eq k13 hk13 := k12 + d13
   bind_add s14 d14 hs14 hd14 := s13, m3; bind_eq k14 hk14 := k13 + d14
   bind_add u1 d15 hu1 hd15 := s14, m6; bind_eq c10 hc10 := k14 + d15
   bind_eq n3 hn3 := m3 ^^^ 0xffffffff#32
-  let r2A := { r1 with a2 := s12, t0 := k12, a4 := d12 }
-  let r2B := { r2A with a2 := s13, a0 := m3, t0 := k13, a4 := d13 }
-  let r2  := { r2B with a2 := u1, a3 := n3, a4 := d15, t0 := c10 }
+  let r2A : SRegs := ⟨m7, sp1, gp, tp, k12, m5, m6, T.hi.l2, s1, T.lo.l1, u0, s12, n2, d12,
+    T.lo.l2, x26, x27⟩
+  let r2B : SRegs := ⟨m7, sp1, gp, tp, k13, m5, m6, T.hi.l2, s1, m3, u0, s13, n2, d13,
+    T.lo.l2, x26, x27⟩
+  let r2  : SRegs := ⟨m7, sp1, gp, tp, c10, m5, m6, T.hi.l2, s1, m3, u0, u1, n3, d15,
+    T.lo.l2, x26, x27⟩
   have hp1 : SLBlock4PreS 2 c2RedU1Block r1 im₀ [] ∧
       evalSLBlock4S c2RedU1Block r1 im₀ [] = (r2, im₀, [], c2RedU1Trace sp1) := by
     have hA : SLBlock4PreS 2 (c2RedU1Block.take 5) r1 im₀ [] ∧
-        evalSLBlock4S (c2RedU1Block.take 5) r1 im₀ [] = (r2A, im₀, [],
-          (c2RedU1Trace sp1).take 5) := by
-      refine ⟨by simp only [c2RedU1Block, List.take, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
+        evalSLBlock4S (c2RedU1Block.take 5) r1 im₀ [] =
+          (r2A, im₀, [], (c2RedU1Trace sp1).take 5) := by
+      refine ⟨by
+        unfold c2RedU1Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), ?_⟩
       dsimp only [c2RedU1Block, c2RedU1Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
-        SRegs.get, SRegs.set, r1, r1B, r1A]
-      simp only [ha2, hs11, hk11, hs12, hd12, hk12]; rfl
+        SRegs.get, SRegs.set, r1]
+      rw [hs11, hk11, hs12, hd12, hk12]
     have hB : SLBlock4PreS 2 ((c2RedU1Block.drop 5).take 4) r2A im₀ [] ∧
         evalSLBlock4S ((c2RedU1Block.drop 5).take 4) r2A im₀ [] =
           (r2B, im₀, [], ((c2RedU1Trace sp1).drop 5).take 4) := by
       refine ⟨?_, ?_⟩
       · dsimp only [c2RedU1Block, List.drop, List.take, SLBlock4PreS, Mini4PreS, execMini4S,
-          evalBinOp4, SRegs.get, SRegs.set, r2A, r1, r1B, r1A]
-        simp only [show (12 : Int64).toBitVec.setWidth 32 = 12#32 from rfl]
+          evalBinOp4, SRegs.get, SRegs.set, r2A]
+        rw [i64_bv 12 => 12#32]
         exact ⟨trivial, trivial, isLocalWordAddr_off hspOk.1.2 (k := 3) (by omega), trivial,
           trivial⟩
       · dsimp only [c2RedU1Block, c2RedU1Trace, List.drop, List.take, evalSLBlock4S, execMini4S,
-          evalBinOp4, SRegs.get, SRegs.set, r2A, r1, r1B, r1A]
-        simp only [ha0, show (12 : Int64).toBitVec.setWidth 32 = 12#32 from rfl,
-          hIdx 3 (by decide), hm3, hs13, hd13, hk13]; rfl
+          evalBinOp4, SRegs.get, SRegs.set, r2A]
+        rw [i64_bv 12 => 12#32, hIdx 3 (by decide), hm3, hs13, hd13, hk13]
     have hC : SLBlock4PreS 2 (c2RedU1Block.drop 9) r2B im₀ [] ∧
-        evalSLBlock4S (c2RedU1Block.drop 9) r2B im₀ [] = (r2, im₀, [],
-          (c2RedU1Trace sp1).drop 9) := by
-      refine ⟨by simp only [c2RedU1Block, List.drop, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
+        evalSLBlock4S (c2RedU1Block.drop 9) r2B im₀ [] =
+          (r2, im₀, [], (c2RedU1Trace sp1).drop 9) := by
+      refine ⟨by
+        unfold c2RedU1Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), ?_⟩
       dsimp only [c2RedU1Block, c2RedU1Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
-        evalImmOp4, SRegs.get, SRegs.set, r2, r2B, r2A, r1, r1B, r1A]
-      simp only [ht2, show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 from rfl,
-        hs14, hd14, hk14, hu1, hd15, hn3, hc10]
-    have hbEq : (c2RedU1Block.take 5 ++ (c2RedU1Block.drop 5).take 4) ++
-        c2RedU1Block.drop 9 = c2RedU1Block := rfl
-    have htEq : ((c2RedU1Trace sp1).take 5 ++ ((c2RedU1Trace sp1).drop 5).take 4) ++
-        (c2RedU1Trace sp1).drop 9 = c2RedU1Trace sp1 := rfl
-    rw [← hbEq, ← htEq]
-    exact sl_step_split (sl_step_split hA hB) hC
+        evalImmOp4, SRegs.get, SRegs.set, r2B]
+      rw [i64_bv (-1) => 0xffffffff#32, hs14, hd14, hk14, hu1, hd15, hn3, hc10]
+    exact sl_step_split3 (n := 5) (m := 4) rfl rfl hA hB hC
   have hb1 := slBlock4S_exec c2_red_certs.2.2.2.1 hload hp1.1 hp1.2
-  have he1 : slBlockEndPc 0x0862 c2RedU1Block = 0x0892 := rfl; rw [he1] at hb1
-  -- U2
+  rw [show slBlockEndPc 0x0862 c2RedU1Block = 0x0892 from rfl] at hb1
   bind_add s21 k21 hs21 hk21 := T.hi.l2, c10
   bind_add s22 d22 hs22 hd22 := s21, n3; bind_eq k22 hk22 := k21 + d22
   bind_add s23 d23 hs23 hd23 := s22, T.lo.l2; bind_eq k23 hk23 := k22 + d23
   bind_add s24 d24 hs24 hd24 := s23, m4; bind_eq k24 hk24 := k23 + d24
   bind_add u2 d25 hu2 hd25 := s24, m7; bind_eq c11 hc11 := k24 + d25
   bind_eq n4 hn4 := m4 ^^^ 0xffffffff#32
-  let r3A := { r2 with s0 := s22, t0 := k22, a4 := d22 }
-  let r3B := { r3A with s0 := s23, a5 := m4, t0 := k23, a4 := d23 }
-  let r3  := { r3B with s0 := u2, a3 := n4, a4 := d25, t0 := c11 }
+  let r3A : SRegs := ⟨m7, sp1, gp, tp, k22, m5, m6, s22, s1, m3, u0, u1, n3, d22,
+    T.lo.l2, x26, x27⟩
+  let r3B : SRegs := ⟨m7, sp1, gp, tp, k23, m5, m6, s23, s1, m3, u0, u1, n3, d23,
+    m4, x26, x27⟩
+  let r3  : SRegs := ⟨m7, sp1, gp, tp, c11, m5, m6, u2, s1, m3, u0, u1, n4, d25,
+    m4, x26, x27⟩
   have hp2 : SLBlock4PreS 2 c2RedU2Block r2 im₀ [] ∧
       evalSLBlock4S c2RedU2Block r2 im₀ [] = (r3, im₀, [], c2RedU2Trace sp1) := by
     have hA : SLBlock4PreS 2 (c2RedU2Block.take 5) r2 im₀ [] ∧
-        evalSLBlock4S (c2RedU2Block.take 5) r2 im₀ [] = (r3A, im₀, [],
-          (c2RedU2Trace sp1).take 5) := by
-      refine ⟨by simp only [c2RedU2Block, List.take, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
+        evalSLBlock4S (c2RedU2Block.take 5) r2 im₀ [] =
+          (r3A, im₀, [], (c2RedU2Trace sp1).take 5) := by
+      refine ⟨by
+        unfold c2RedU2Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), ?_⟩
       dsimp only [c2RedU2Block, c2RedU2Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
-        SRegs.get, SRegs.set, r2, r2B, r2A, r1, r1B, r1A]
-      simp only [hs0, hs21, hk21, hs22, hd22, hk22]; rfl
+        SRegs.get, SRegs.set, r2]
+      rw [hs21, hk21, hs22, hd22, hk22]
     have hB : SLBlock4PreS 2 ((c2RedU2Block.drop 5).take 4) r3A im₀ [] ∧
         evalSLBlock4S ((c2RedU2Block.drop 5).take 4) r3A im₀ [] =
           (r3B, im₀, [], ((c2RedU2Trace sp1).drop 5).take 4) := by
       refine ⟨?_, ?_⟩
       · dsimp only [c2RedU2Block, List.drop, List.take, SLBlock4PreS, Mini4PreS, execMini4S,
-          evalBinOp4, SRegs.get, SRegs.set, r3A, r2, r2B, r2A, r1, r1B, r1A]
-        simp only [show (16 : Int64).toBitVec.setWidth 32 = 16#32 from rfl]
+          evalBinOp4, SRegs.get, SRegs.set, r3A]
+        rw [i64_bv 16 => 16#32]
         exact ⟨trivial, trivial, isLocalWordAddr_off hspOk.1.2 (k := 4) (by omega), trivial,
           trivial⟩
       · dsimp only [c2RedU2Block, c2RedU2Trace, List.drop, List.take, evalSLBlock4S, execMini4S,
-          evalBinOp4, SRegs.get, SRegs.set, r3A, r2, r2B, r2A, r1, r1B, r1A]
-        simp only [ha5, show (16 : Int64).toBitVec.setWidth 32 = 16#32 from rfl,
-          hIdx 4 (by decide), hm4, hs23, hd23, hk23]; rfl
+          evalBinOp4, SRegs.get, SRegs.set, r3A]
+        rw [i64_bv 16 => 16#32, hIdx 4 (by decide), hm4, hs23, hd23, hk23]
     have hC : SLBlock4PreS 2 (c2RedU2Block.drop 9) r3B im₀ [] ∧
-        evalSLBlock4S (c2RedU2Block.drop 9) r3B im₀ [] = (r3, im₀, [],
-          (c2RedU2Trace sp1).drop 9) := by
-      refine ⟨by simp only [c2RedU2Block, List.drop, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
+        evalSLBlock4S (c2RedU2Block.drop 9) r3B im₀ [] =
+          (r3, im₀, [], (c2RedU2Trace sp1).drop 9) := by
+      refine ⟨by
+        unfold c2RedU2Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), ?_⟩
       dsimp only [c2RedU2Block, c2RedU2Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
-        evalImmOp4, SRegs.get, SRegs.set, r3, r3B, r3A, r2, r2B, r2A, r1, r1B, r1A]
-      simp only [hra, show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 from rfl,
-        hs24, hd24, hk24, hu2, hd25, hn4, hc11]
-    have hbEq : (c2RedU2Block.take 5 ++ (c2RedU2Block.drop 5).take 4) ++
-        c2RedU2Block.drop 9 = c2RedU2Block := rfl
-    have htEq : ((c2RedU2Trace sp1).take 5 ++ ((c2RedU2Trace sp1).drop 5).take 4) ++
-        (c2RedU2Trace sp1).drop 9 = c2RedU2Trace sp1 := rfl
-    rw [← hbEq, ← htEq]
-    exact sl_step_split (sl_step_split hA hB) hC
+        evalImmOp4, SRegs.get, SRegs.set, r3B]
+      rw [i64_bv (-1) => 0xffffffff#32, hs24, hd24, hk24, hu2, hd25, hn4, hc11]
+    exact sl_step_split3 (n := 5) (m := 4) rfl rfl hA hB hC
   have hb2 := slBlock4S_exec c2_red_certs.2.2.2.2.1 hload hp2.1 hp2.2
-  have he2 : slBlockEndPc 0x0892 c2RedU2Block = 0x08c2 := rfl; rw [he2] at hb2
-  -- Pure Nat arithmetic (zero context-scanning omega!)
+  rw [show slBlockEndPc 0x0892 c2RedU2Block = 0x08c2 from rfl] at hb2
   refine ((hb0.1.trans hb1.1).trans hb2.1).conseq (fun _ _ h => h) fun c' im' ⟨hc', him'⟩ => ?_
   exact ⟨r3, u0, u1, u2, c9, c10, c11, n2, n3, n4, hc', him', rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ht2, hra, rfl, rfl,
-    by rw [← hn2]; exact bv32_not_toNat T.lo.l2,
-    by rw [← hn3]; exact bv32_not_toNat m3,
-    by rw [← hn4]; exact bv32_not_toNat m4,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    hn2 ▸ bv32_not_toNat T.lo.l2, hn3 ▸ bv32_not_toNat m3, hn4 ▸ bv32_not_toNat m4,
     acc5C_eq hs01 hk01 hs02 hd02 hk02 hs03 hd03 hk03 hs04 hd04 hk04 hu0 hd05 hc9,
     acc5C_eq hs11 hk11 hs12 hd12 hk12 hs13 hd13 hk13 hs14 hd14 hk14 hu1 hd15 hc10,
     acc5C_eq hs21 hk21 hs22 hd22 hk22 hs23 hd23 hk23 hs24 hd24 hk24 hu2 hd25 hc11⟩
@@ -1240,94 +1247,92 @@ private theorem c2RedHi_exec {r₀ : SRegs} {im₀ : Imem} {sp1 : BitVec 32} {T 
           u6.toNat + 2 ^ 32 * c15.toNat = T.hi.l6.toNat + c14.toNat + n7.toNat + m6.toNat ∧
           u7p.toNat + 2 ^ 32 * c16p.toNat = T.hi.l7.toNat + c15.toNat + m7.toNat ∧
           u7.toNat + 1 = u7p.toNat + 2 ^ 32 * bor.toNat) := by
-  -- U3
+  rcases r₀ with ⟨ra, sp, gp, tp, t0, t1, t2, s0, s1, a0, a1, a2, a3, a4, a5, x26, x27⟩
+  dsimp only at hsp hs1 hgp htp hx26 hx27 ha0 ha5 ht1 ht2 hra ht0 ha3
+  subst sp s1 gp tp x26 x27 a0 a5 t1 t2 ra t0 a3
+  let r0 : SRegs := ⟨m7, sp1, T.hi.l4, T.hi.l5, c11, m5, m6, s0, T.hi.l3, m3, a1, a2, n4, a4,
+    m4, T.hi.l6, T.hi.l7⟩
   bind_add s31 k31 hs31 hk31 := T.hi.l3, c11
   bind_add s32 d32 hs32 hd32 := s31, n4; bind_eq k32 hk32 := k31 + d32
   bind_add s33 d33 hs33 hd33 := s32, m3; bind_eq k33 hk33 := k32 + d33
   bind_add u3 d34 hu3 hd34 := s33, m5; bind_eq c12 hc12 := k33 + d34
   bind_eq n5 hn5 := m5 ^^^ 0xffffffff#32
-  let r1A := { r₀ with s1 := s32, t0 := k32, a4 := d32 }
-  let r1  := { r1A with s1 := u3, a3 := n5, a4 := d34, t0 := c12 }
-  have hp3 : SLBlock4PreS 2 c2RedU3Block r₀ im₀ [] ∧
-      evalSLBlock4S c2RedU3Block r₀ im₀ [] = (r1, im₀, [], c2RedU3Trace) := by
-    have hA : SLBlock4PreS 2 (c2RedU3Block.take 5) r₀ im₀ [] ∧
-        evalSLBlock4S (c2RedU3Block.take 5) r₀ im₀ [] = (r1A, im₀, [], c2RedU3Trace.take 5) := by
-      refine ⟨by simp only [c2RedU3Block, List.take, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2RedU3Block, c2RedU3Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
-        SRegs.get, SRegs.set, r1A]
-      simp only [hs1, ht0, ha3, hs31, hk31, hs32, hd32, hk32]
-    have hB : SLBlock4PreS 2 (c2RedU3Block.drop 5) r1A im₀ [] ∧
-        evalSLBlock4S (c2RedU3Block.drop 5) r1A im₀ [] = (r1, im₀, [], c2RedU3Trace.drop 5) := by
-      refine ⟨by simp only [c2RedU3Block, List.drop, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2RedU3Block, c2RedU3Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
-        evalImmOp4, SRegs.get, SRegs.set, r1, r1A]
-      simp only [ha0, ht1, show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 from rfl,
-        hs33, hd33, hk33, hu3, hd34, hn5, hc12]
-    have hbEq : c2RedU3Block.take 5 ++ c2RedU3Block.drop 5 = c2RedU3Block := rfl
-    have htEq : c2RedU3Trace.take 5 ++ c2RedU3Trace.drop 5 = c2RedU3Trace := rfl
-    rw [← hbEq, ← htEq]
-    exact sl_step_split hA hB
+  let r1A : SRegs := ⟨m7, sp1, T.hi.l4, T.hi.l5, k32, m5, m6, s0, s32, m3, a1, a2, n4, d32,
+    m4, T.hi.l6, T.hi.l7⟩
+  let r1  : SRegs := ⟨m7, sp1, T.hi.l4, T.hi.l5, c12, m5, m6, s0, u3, m3, a1, a2, n5, d34,
+    m4, T.hi.l6, T.hi.l7⟩
+  have hp3 : SLBlock4PreS 2 c2RedU3Block r0 im₀ [] ∧
+      evalSLBlock4S c2RedU3Block r0 im₀ [] = (r1, im₀, [], c2RedU3Trace) :=
+    sl_step_split2 (n := 5) (r1 := r1A) (im1 := im₀) rfl rfl
+      ⟨by
+        unfold c2RedU3Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), by
+        dsimp only [c2RedU3Block, c2RedU3Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
+          SRegs.get, SRegs.set, r0]; rw [hs31, hk31, hs32, hd32, hk32]⟩
+      ⟨by
+        unfold c2RedU3Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), by
+        dsimp only [c2RedU3Block, c2RedU3Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
+          evalImmOp4, SRegs.get, SRegs.set, r1A]
+        rw [i64_bv (-1) => 0xffffffff#32, hs33, hd33, hk33, hu3, hd34, hn5, hc12]⟩
   have hb3 := slBlock4S_exec c2_red_certs.2.2.2.2.2.1 hload hp3.1 hp3.2
-  have he3 : slBlockEndPc 0x08c2 c2RedU3Block = 0x08e6 := rfl; rw [he3] at hb3
-  -- U4
+  rw [show slBlockEndPc 0x08c2 c2RedU3Block = 0x08e6 from rfl] at hb3
   bind_add s41 k41 hs41 hk41 := T.hi.l4, c12
   bind_add s42 d42 hs42 hd42 := s41, n5; bind_eq k42 hk42 := k41 + d42
   bind_add s43 d43 hs43 hd43 := s42, m4; bind_eq k43 hk43 := k42 + d43
   bind_add u4 d44 hu4 hd44 := s43, m6; bind_eq c13 hc13 := k43 + d44
   bind_eq n6 hn6 := m6 ^^^ 0xffffffff#32
-  let r2A := { r1 with gp := s42, t0 := k42, a4 := d42 }
-  let r2  := { r2A with gp := u4, a3 := n6, a4 := d44, t0 := c13 }
+  let r2A : SRegs := ⟨m7, sp1, s42, T.hi.l5, k42, m5, m6, s0, u3, m3, a1, a2, n5, d42,
+    m4, T.hi.l6, T.hi.l7⟩
+  let r2  : SRegs := ⟨m7, sp1, u4, T.hi.l5, c13, m5, m6, s0, u3, m3, a1, a2, n6, d44,
+    m4, T.hi.l6, T.hi.l7⟩
   have hp4 : SLBlock4PreS 2 c2RedU4Block r1 im₀ [] ∧
-      evalSLBlock4S c2RedU4Block r1 im₀ [] = (r2, im₀, [], c2RedU4Trace) := by
-    have hA : SLBlock4PreS 2 (c2RedU4Block.take 5) r1 im₀ [] ∧
-        evalSLBlock4S (c2RedU4Block.take 5) r1 im₀ [] = (r2A, im₀, [], c2RedU4Trace.take 5) := by
-      refine ⟨by simp only [c2RedU4Block, List.take, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2RedU4Block, c2RedU4Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
-        SRegs.get, SRegs.set, r1, r1A]
-      simp only [hgp, hs41, hk41, hs42, hd42, hk42]; rfl
-    have hB : SLBlock4PreS 2 (c2RedU4Block.drop 5) r2A im₀ [] ∧
-        evalSLBlock4S (c2RedU4Block.drop 5) r2A im₀ [] = (r2, im₀, [], c2RedU4Trace.drop 5) := by
-      refine ⟨by simp only [c2RedU4Block, List.drop, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2RedU4Block, c2RedU4Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
-        evalImmOp4, SRegs.get, SRegs.set, r2, r2A, r1, r1A]
-      simp only [ha5, ht2, show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 from rfl,
-        hs43, hd43, hk43, hu4, hd44, hn6, hc13]
-    have hbEq : c2RedU4Block.take 5 ++ c2RedU4Block.drop 5 = c2RedU4Block := rfl
-    have htEq : c2RedU4Trace.take 5 ++ c2RedU4Trace.drop 5 = c2RedU4Trace := rfl
-    rw [← hbEq, ← htEq]
-    exact sl_step_split hA hB
+      evalSLBlock4S c2RedU4Block r1 im₀ [] = (r2, im₀, [], c2RedU4Trace) :=
+    sl_step_split2 (n := 5) (r1 := r2A) (im1 := im₀) rfl rfl
+      ⟨by
+        unfold c2RedU4Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), by
+        dsimp only [c2RedU4Block, c2RedU4Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
+          SRegs.get, SRegs.set, r1]; rw [hs41, hk41, hs42, hd42, hk42]⟩
+      ⟨by
+        unfold c2RedU4Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), by
+        dsimp only [c2RedU4Block, c2RedU4Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
+          evalImmOp4, SRegs.get, SRegs.set, r2A]
+        rw [i64_bv (-1) => 0xffffffff#32, hs43, hd43, hk43, hu4, hd44, hn6, hc13]⟩
   have hb4 := slBlock4S_exec c2_red_certs.2.2.2.2.2.2.1 hload hp4.1 hp4.2
-  have he4 : slBlockEndPc 0x08e6 c2RedU4Block = 0x090a := rfl; rw [he4] at hb4
-  -- U5
+  rw [show slBlockEndPc 0x08e6 c2RedU4Block = 0x090a from rfl] at hb4
   bind_add s51 k51 hs51 hk51 := T.hi.l5, c13
   bind_add s52 d52 hs52 hd52 := s51, n6; bind_eq k52 hk52 := k51 + d52
   bind_add s53 d53 hs53 hd53 := s52, m5; bind_eq k53 hk53 := k52 + d53
   bind_add u5 d54 hu5 hd54 := s53, m7; bind_eq c14 hc14 := k53 + d54
   bind_eq n7 hn7 := m7 ^^^ 0xffffffff#32
-  let r3A := { r2 with tp := s52, t0 := k52, a4 := d52 }
-  let r3  := { r3A with tp := u5, a3 := n7, a4 := d54, t0 := c14 }
+  let r3A : SRegs := ⟨m7, sp1, u4, s52, k52, m5, m6, s0, u3, m3, a1, a2, n6, d52,
+    m4, T.hi.l6, T.hi.l7⟩
+  let r3  : SRegs := ⟨m7, sp1, u4, u5, c14, m5, m6, s0, u3, m3, a1, a2, n7, d54,
+    m4, T.hi.l6, T.hi.l7⟩
   have hp5 : SLBlock4PreS 2 c2RedU5Block r2 im₀ [] ∧
-      evalSLBlock4S c2RedU5Block r2 im₀ [] = (r3, im₀, [], c2RedU5Trace) := by
-    have hA : SLBlock4PreS 2 (c2RedU5Block.take 5) r2 im₀ [] ∧
-        evalSLBlock4S (c2RedU5Block.take 5) r2 im₀ [] = (r3A, im₀, [], c2RedU5Trace.take 5) := by
-      refine ⟨by simp only [c2RedU5Block, List.take, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2RedU5Block, c2RedU5Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
-        SRegs.get, SRegs.set, r2, r2A, r1, r1A]
-      simp only [htp, hs51, hk51, hs52, hd52, hk52]; rfl
-    have hB : SLBlock4PreS 2 (c2RedU5Block.drop 5) r3A im₀ [] ∧
-        evalSLBlock4S (c2RedU5Block.drop 5) r3A im₀ [] = (r3, im₀, [], c2RedU5Trace.drop 5) := by
-      refine ⟨by simp only [c2RedU5Block, List.drop, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2RedU5Block, c2RedU5Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
-        evalImmOp4, SRegs.get, SRegs.set, r3, r3A, r2, r2A, r1, r1A]
-      simp only [ht1, hra, show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 from rfl,
-        hs53, hd53, hk53, hu5, hd54, hn7, hc14]
-    have hbEq : c2RedU5Block.take 5 ++ c2RedU5Block.drop 5 = c2RedU5Block := rfl
-    have htEq : c2RedU5Trace.take 5 ++ c2RedU5Trace.drop 5 = c2RedU5Trace := rfl
-    rw [← hbEq, ← htEq]
-    exact sl_step_split hA hB
+      evalSLBlock4S c2RedU5Block r2 im₀ [] = (r3, im₀, [], c2RedU5Trace) :=
+    sl_step_split2 (n := 5) (r1 := r3A) (im1 := im₀) rfl rfl
+      ⟨by
+        unfold c2RedU5Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), by
+        dsimp only [c2RedU5Block, c2RedU5Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
+          SRegs.get, SRegs.set, r2]; rw [hs51, hk51, hs52, hd52, hk52]⟩
+      ⟨by
+        unfold c2RedU5Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), by
+        dsimp only [c2RedU5Block, c2RedU5Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
+          evalImmOp4, SRegs.get, SRegs.set, r3A]
+        rw [i64_bv (-1) => 0xffffffff#32, hs53, hd53, hk53, hu5, hd54, hn7, hc14]⟩
   have hb5 := slBlock4S_exec c2_red_certs.2.2.2.2.2.2.2.1 hload hp5.1 hp5.2
-  have he5 : slBlockEndPc 0x090a c2RedU5Block = 0x092e := rfl; rw [he5] at hb5
-  -- U6 & U7
+  rw [show slBlockEndPc 0x090a c2RedU5Block = 0x092e from rfl] at hb5
   bind_add s61 k61 hs61 hk61 := T.hi.l6, c14
   bind_add s62 d62 hs62 hd62 := s61, n7; bind_eq k62 hk62 := k61 + d62
   bind_add u6 d63 hu6 hd63 := s62, m6; bind_eq c15 hc15 := k62 + d63
@@ -1336,49 +1341,40 @@ private theorem c2RedHi_exec {r₀ : SRegs} {im₀ : Imem} {sp1 : BitVec 32} {T 
   bind_eq bor hbor := if u7p.ult 1#32 then 1#32 else 0#32
   bind_eq c16p hc16p := k71 + d72
   bind_eq u7 hu7 := u7p + 0xffffffff#32
-  let r4A := { r3 with x26 := s62, t0 := k62, a4 := d62 }
-  let r4B := { r4A with x26 := u6, t0 := c15, a4 := d63 }
-  let r4  := { r4B with x27 := u7, a4 := d72, t0 := c16p, a5 := c16p - bor }
+  let r4A : SRegs := ⟨m7, sp1, u4, u5, k62, m5, m6, s0, u3, m3, a1, a2, n7, d62, m4, s62, T.hi.l7⟩
+  let r4B : SRegs := ⟨m7, sp1, u4, u5, c15, m5, m6, s0, u3, m3, a1, a2, n7, d63, m4, u6, T.hi.l7⟩
+  let r4  : SRegs := ⟨m7, sp1, u4, u5, c16p, m5, m6, s0, u3, m3, a1, a2, n7, d72, c16p - bor,
+    u6, u7⟩
   have hp67 : SLBlock4PreS 2 c2RedU67Block r3 im₀ [] ∧
-      evalSLBlock4S c2RedU67Block r3 im₀ [] = (r4, im₀, [], c2RedU67Trace) := by
-    have hA : SLBlock4PreS 2 (c2RedU67Block.take 5) r3 im₀ [] ∧
-        evalSLBlock4S (c2RedU67Block.take 5) r3 im₀ [] = (r4A, im₀, [], c2RedU67Trace.take 5) := by
-      refine ⟨by simp only [c2RedU67Block, List.take, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2RedU67Block, c2RedU67Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
-        SRegs.get, SRegs.set, r3, r3A, r2, r2A, r1, r1A]
-      simp only [hx26, hs61, hk61, hs62, hd62, hk62]; rfl
-    have hB : SLBlock4PreS 2 ((c2RedU67Block.drop 5).take 3) r4A im₀ [] ∧
-        evalSLBlock4S ((c2RedU67Block.drop 5).take 3) r4A im₀ [] =
-          (r4B, im₀, [], (c2RedU67Trace.drop 5).take 3) := by
-      refine ⟨by simp only [c2RedU67Block, List.drop, List.take, SLBlock4PreS, Mini4PreS, and_self],
-        ?_⟩
-      dsimp only [c2RedU67Block, c2RedU67Trace, List.drop, List.take, evalSLBlock4S, execMini4S,
-        evalBinOp4, SRegs.get, SRegs.set, r4B, r4A, r3, r3A, r2, r2A, r1, r1A]
-      simp only [ht2, hu6, hd63, hc15]
-    have hC : SLBlock4PreS 2 (c2RedU67Block.drop 8) r4B im₀ [] ∧
-        evalSLBlock4S (c2RedU67Block.drop 8) r4B im₀ [] = (r4, im₀, [], c2RedU67Trace.drop 8) := by
-      refine ⟨by simp only [c2RedU67Block, List.drop, SLBlock4PreS, Mini4PreS, and_self], ?_⟩
-      dsimp only [c2RedU67Block, c2RedU67Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
-        evalImmOp4, SRegs.get, SRegs.set, r4, r4B, r4A, r3, r3A, r2, r2A, r1, r1A]
-      simp only [hx27, hra, show (1 : Int64).toBitVec.setWidth 32 = 1#32 from rfl,
-        show (-1 : Int64).toBitVec.setWidth 32 = 0xffffffff#32 from rfl,
-        hs71, hk71, hu7p, hd72, hbor, hc16p, hu7]
-    have hbEq : (c2RedU67Block.take 5 ++ (c2RedU67Block.drop 5).take 3) ++
-        c2RedU67Block.drop 8 = c2RedU67Block := rfl
-    have htEq : (c2RedU67Trace.take 5 ++ (c2RedU67Trace.drop 5).take 3) ++
-        c2RedU67Trace.drop 8 = c2RedU67Trace := rfl
-    rw [← hbEq, ← htEq]
-    exact sl_step_split (sl_step_split hA hB) hC
+      evalSLBlock4S c2RedU67Block r3 im₀ [] = (r4, im₀, [], c2RedU67Trace) :=
+    sl_step_split3 (n := 5) (m := 3) (r1 := r4A) (r2 := r4B) (im1 := im₀) (im2 := im₀) rfl rfl
+      ⟨by
+        unfold c2RedU67Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), by
+        dsimp only [c2RedU67Block, c2RedU67Trace, List.take, evalSLBlock4S, execMini4S, evalBinOp4,
+          SRegs.get, SRegs.set, r3]; rw [hs61, hk61, hs62, hd62, hk62]⟩
+      ⟨by
+        unfold c2RedU67Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), by
+        dsimp only [c2RedU67Block, c2RedU67Trace, List.drop, List.take, evalSLBlock4S, execMini4S,
+          evalBinOp4, SRegs.get, SRegs.set, r4A]; rw [hu6, hd63, hc15]⟩
+      ⟨by
+        unfold c2RedU67Block
+        dsimp only [List.take, List.drop, SLBlock4PreS]
+        repeat' (first | refine ⟨trivial, ?_⟩ | exact trivial), by
+        dsimp only [c2RedU67Block, c2RedU67Trace, List.drop, evalSLBlock4S, execMini4S, evalBinOp4,
+          evalImmOp4, SRegs.get, SRegs.set, r4B]
+        rw [i64_bv 1 => 1#32, i64_bv (-1) => 0xffffffff#32, hs71, hk71, hu7p, hd72, hbor,
+          hc16p, hu7]⟩
   have hb67 := slBlock4S_exec c2_red_certs.2.2.2.2.2.2.2.2.1 hload hp67.1 hp67.2
-  have he67 : slBlockEndPc 0x092e c2RedU67Block = 0x0960 := rfl; rw [he67] at hb67
-  -- Pure Nat arithmetic (zero context-scanning omega!)
+  rw [show slBlockEndPc 0x092e c2RedU67Block = 0x0960 from rfl] at hb67
   refine (((hb3.1.trans hb4.1).trans hb5.1).trans hb67.1).conseq (fun _ _ h => h)
     fun c' im' ⟨hc', him'⟩ => ?_
   exact ⟨r4, u3, u4, u5, u6, u7p, u7, c12, c13, c14, c15, c16p, bor, n5, n6, n7,
-    hc', him', hsp, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    by rw [← hn5]; exact bv32_not_toNat m5,
-    by rw [← hn6]; exact bv32_not_toNat m6,
-    by rw [← hn7]; exact bv32_not_toNat m7,
+    hc', him', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    hn5 ▸ bv32_not_toNat m5, hn6 ▸ bv32_not_toNat m6, hn7 ▸ bv32_not_toNat m7,
     acc4C_eq hs31 hk31 hs32 hd32 hk32 hs33 hd33 hk33 hu3 hd34 hc12,
     acc4C_eq hs41 hk41 hs42 hd42 hk42 hs43 hd43 hk43 hu4 hd44 hc13,
     acc4C_eq hs51 hk51 hs52 hd52 hk52 hs53 hd53 hk53 hu5 hd54 hc14,
@@ -1408,34 +1404,24 @@ private theorem c2RedFold_exec {r₀ : SRegs} {im₀ : Imem} {sp0 sp1 ra0 outPtr
         c'.regs.get .ra = ra0 ∧ c'.regs.get .sp = sp0 ∧
         (imemReadFe8 im' outPtr).val = (u.val + c8.toNat * p256Delta) % 2 ^ 256 ∧
         imemAgreeOutside im₀ im' (outPtr.toNat / 4) (outPtr.toNat / 4 + 8)) := by
-  have hspFit := hspOk.2
-  have houtFit := hout.2
-  have houtAl := hout.1.2.2
+  rcases r₀ with ⟨ra, sp, gp, tp, t0, t1, t2, s0, s1, a0, a1, a2, a3, a4, a5, x26, x27⟩
+  dsimp only at hsp ha1 ha2 hs0 hs1 hgp htp hx26 hx27 ha5
+  subst sp a1 a2 s0 s1 gp tp x26 x27 a5
+  let r0 : SRegs := ⟨ra, sp1, u.l4, u.l5, t0, t1, t2, u.l2, u.l3, a0, u.l0, u.l1, a3, a4,
+    c8, u.l6, u.l7⟩
+  have hspFit := hspOk.2; have houtFit := hout.2; have houtAl := hout.1.2.2
   have hSpIdx := fun k (hk : k < 12) => sp_idx_k hspOk k hk
   have hSpDiv := fun k (hk : k < 12) => sp_div_k hspOk k hk
-  have hOutIdx : ∀ k : Nat, k < 8 →
-      (outPtr + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10 =
-        BitVec.ofNat 10 (outPtr.toNat / 4 + k) := by
-    intro k hk; rw [sgFg_idx_eq houtAl (by omega), bv32_add_const_toNat (by omega)]
-    congr 1; omega
+  have hOutIdx : ∀ k < 8, (outPtr + BitVec.ofNat 32 (4 * k)).extractLsb' 2 10 =
+      BitVec.ofNat 10 (outPtr.toNat / 4 + k) := fun k hk => by
+    rw [sgFg_idx_eq houtAl (by omega), bv32_add_const_toNat (by omega)]; congr 1; omega
   have hOutIdx0 : outPtr.extractLsb' 2 10 = BitVec.ofNat 10 (outPtr.toNat / 4) := by
     simpa only [Nat.mul_zero, BitVec.add_zero, Nat.add_zero] using hOutIdx 0 (by decide)
-  have hOutDiv : ∀ k : Nat, k < 8 →
-      (outPtr + BitVec.ofNat 32 (4 * k)).toNat / 4 = outPtr.toNat / 4 + k := by
-    intro k hk; rw [bv32_add_const_toNat (by omega)]; omega
-  have hOutNe : ∀ a b : Nat, a < 8 → b < 8 → a ≠ b →
-      BitVec.ofNat 10 (outPtr.toNat / 4 + a) ≠ BitVec.ofNat 10 (outPtr.toNat / 4 + b) := by
-    intro a b ha hb hne heq; have h1 := congrArg BitVec.toNat heq
-    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : outPtr.toNat / 4 + a < 2 ^ 10),
-      Nat.mod_eq_of_lt (by omega : outPtr.toNat / 4 + b < 2 ^ 10)] at h1
-    omega
-  have hspBack : sp1 + 48#32 = sp0 := by rw [hsp1Eq]; exact BitVec.sub_add_cancel sp0 48#32
-  have hRaR : im₀.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 8)) = ra0 := by
-    rw [← hSpDiv 8 (by decide)]; exact hRaS
-  have hA0R : im₀.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 9)) = outPtr := by
-    rw [← hSpDiv 9 (by decide)]; exact hA0S
-  -- Opaque fold limbs
+  have hspBack : sp1 + 48#32 = sp0 := hsp1Eq ▸ BitVec.sub_add_cancel sp0 48#32
+  have hRaR : im₀.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 8)) = ra0 :=
+    hSpDiv 8 (by decide) ▸ hRaS
+  have hA0R : im₀.readWord (BitVec.ofNat 10 (sp1.toNat / 4 + 9)) = outPtr :=
+    hSpDiv 9 (by decide) ▸ hA0S
   bind_add o0 c0 ho0 hc0 := u.l0, c8
   bind_add o1 c1 ho1 hc1 := u.l1, c0
   bind_add o2 c2 ho2 hc2 := u.l2, c1
@@ -1451,167 +1437,74 @@ private theorem c2RedFold_exec {r₀ : SRegs} {im₀ : Imem} {sp0 sp1 ra0 outPtr
     (BitVec.ofNat 10 (outPtr.toNat / 4 + 1)) o1
   let im1 := (imA.writeWord (BitVec.ofNat 10 (outPtr.toNat / 4 + 2)) o2).writeWord
     (BitVec.ofNat 10 (outPtr.toNat / 4 + 3)) o3
-  let r1A := { r₀ with ra := ra0, a0 := outPtr, sp := sp0, a1 := o0, a2 := o1, a4 := c1 }
-  let r1  := { r1A with s0 := o2, s1 := o3, a4 := d3, a3 := b3 }
-  have hp1 : SLBlock4PreS 2 c2RedFold1Block r₀ im₀ [] ∧
-      evalSLBlock4S c2RedFold1Block r₀ im₀ [] = (r1, im1, [], c2RedFold1Trace sp1 outPtr) := by
-    have hA : SLBlock4PreS 2 (c2RedFold1Block.take 9) r₀ im₀ [] ∧
-        evalSLBlock4S (c2RedFold1Block.take 9) r₀ im₀ [] =
-          (r1A, imA, [], (c2RedFold1Trace sp1 outPtr).take 9) := by
-      refine ⟨?_, ?_⟩
-      · dsimp only [c2RedFold1Block, List.take, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
-          evalImmOp4, SRegs.get, SRegs.set]
-        simp only [hsp, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
-          show (4 : Int64).toBitVec.setWidth 32 = 4#32 from rfl,
-          show (32 : Int64).toBitVec.setWidth 32 = 32#32 from rfl,
-          show (36 : Int64).toBitVec.setWidth 32 = 36#32 from rfl,
-          BitVec.add_zero, hSpIdx 9 (by decide), hA0R]
-        exact ⟨isLocalWordAddr_off hspOk.1.2 (k := 8) (by omega),
-          isLocalWordAddr_off hspOk.1.2 (k := 9) (by omega), trivial, trivial, trivial, hout.1,
-          trivial, trivial, isCoreStackAddr_off hout.1 (k := 1) (by omega), trivial⟩
-      · dsimp only [c2RedFold1Block, c2RedFold1Trace, List.take, evalSLBlock4S, execMini4S,
-          evalBinOp4, evalImmOp4, SRegs.get, SRegs.set, r1A, imA]
-        simp only [hsp, ha1, ha2, ha5, show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl,
-          show (4 : Int64).toBitVec.setWidth 32 = 4#32 from rfl,
-          show (32 : Int64).toBitVec.setWidth 32 = 32#32 from rfl,
-          show (36 : Int64).toBitVec.setWidth 32 = 36#32 from rfl,
-          show (48 : Int64).toBitVec.setWidth 32 = 48#32 from rfl, BitVec.add_zero,
-          hSpIdx 8 (by decide), hSpIdx 9 (by decide), hRaR, hA0R, hspBack,
-          hOutIdx0, hOutIdx 1 (by decide), ho0, hc0, ho1, hc1]
-    have hB : SLBlock4PreS 2 (c2RedFold1Block.drop 9) r1A imA [] ∧
-        evalSLBlock4S (c2RedFold1Block.drop 9) r1A imA [] =
-          (r1, im1, [], (c2RedFold1Trace sp1 outPtr).drop 9) := by
-      refine ⟨?_, ?_⟩
-      · dsimp only [c2RedFold1Block, List.drop, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
-          SRegs.get, SRegs.set, r1A]
-        simp only [show (8 : Int64).toBitVec.setWidth 32 = 8#32 from rfl,
-          show (12 : Int64).toBitVec.setWidth 32 = 12#32 from rfl]
-        exact ⟨trivial, trivial, isCoreStackAddr_off hout.1 (k := 2) (by omega),
-          trivial, trivial, trivial, isCoreStackAddr_off hout.1 (k := 3) (by omega), trivial⟩
-      · dsimp only [c2RedFold1Block, c2RedFold1Trace, List.drop, evalSLBlock4S, execMini4S,
-          evalBinOp4, SRegs.get, SRegs.set, r1, r1A, im1]
-        simp only [hs0, hs1, ha5, show (8 : Int64).toBitVec.setWidth 32 = 8#32 from rfl,
-          show (12 : Int64).toBitVec.setWidth 32 = 12#32 from rfl,
-          hOutIdx 2 (by decide), hOutIdx 3 (by decide), ho2, hc2, hd3, hb3, ho3]
-    have hbEq : c2RedFold1Block.take 9 ++ c2RedFold1Block.drop 9 = c2RedFold1Block := rfl
-    have htEq : (c2RedFold1Trace sp1 outPtr).take 9 ++ (c2RedFold1Trace sp1 outPtr).drop 9 =
-        c2RedFold1Trace sp1 outPtr := rfl
-    rw [← hbEq, ← htEq]
-    exact sl_step_split hA hB
+  let r1A : SRegs := ⟨ra0, sp0, u.l4, u.l5, t0, t1, t2, u.l2, u.l3, outPtr, o0, o1, a3, c1,
+    c8, u.l6, u.l7⟩
+  let r1  : SRegs := ⟨ra0, sp0, u.l4, u.l5, t0, t1, t2, o2, o3, outPtr, o0, o1, b3, d3,
+    c8, u.l6, u.l7⟩
+  have hp1 : SLBlock4PreS 2 c2RedFold1Block r0 im₀ [] ∧
+      evalSLBlock4S c2RedFold1Block r0 im₀ [] = (r1, im1, [], c2RedFold1Trace sp1 outPtr) :=
+    sl_step_split2 (n := 9) rfl rfl
+      ⟨by dsimp only [c2RedFold1Block, List.take, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
+            evalImmOp4, SRegs.get, SRegs.set, r0]
+          rw [i64_bv 0 => 0#32, i64_bv 4 => 4#32, i64_bv 32 => 32#32, i64_bv 36 => 36#32,
+            BitVec.add_zero, hSpIdx 9 (by decide), hA0R]
+          exact ⟨isLocalWordAddr_off hspOk.1.2 (k := 8) (by omega),
+            isLocalWordAddr_off hspOk.1.2 (k := 9) (by omega), trivial, trivial, trivial, hout.1,
+            trivial, trivial, isCoreStackAddr_off hout.1 (k := 1) (by omega), trivial⟩,
+       by dsimp only [c2RedFold1Block, c2RedFold1Trace, List.take, evalSLBlock4S, execMini4S,
+            evalBinOp4, evalImmOp4, SRegs.get, SRegs.set, r0]
+          rw [i64_bv 0 => 0#32, i64_bv 4 => 4#32, i64_bv 32 => 32#32, i64_bv 36 => 36#32,
+            i64_bv 48 => 48#32, BitVec.add_zero, hSpIdx 8 (by decide), hSpIdx 9 (by decide),
+            hRaR, hA0R, hspBack, hOutIdx0, hOutIdx 1 (by decide), ho0, hc0, ho1, hc1]⟩
+      ⟨by dsimp only [c2RedFold1Block, List.drop, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
+            SRegs.get, SRegs.set, r1A]
+          rw [i64_bv 8 => 8#32, i64_bv 12 => 12#32]
+          exact ⟨trivial, trivial, isCoreStackAddr_off hout.1 (k := 2) (by omega),
+            trivial, trivial, trivial, isCoreStackAddr_off hout.1 (k := 3) (by omega), trivial⟩,
+       by dsimp only [c2RedFold1Block, c2RedFold1Trace, List.drop, evalSLBlock4S, execMini4S,
+            evalBinOp4, SRegs.get, SRegs.set, r1A]
+          rw [i64_bv 8 => 8#32, i64_bv 12 => 12#32, hOutIdx 2 (by decide), hOutIdx 3 (by decide),
+            ho2, hc2, hd3, hb3, ho3]⟩
   have hb1 := slBlock4S_exec c2_red_certs.2.2.2.2.2.2.2.2.2.1 hload hp1.1 hp1.2
-  have he1 : slBlockEndPc 0x0960 c2RedFold1Block = 0x098c := rfl; rw [he1] at hb1
+  rw [show slBlockEndPc 0x0960 c2RedFold1Block = 0x098c from rfl] at hb1
   let imB := (im1.writeWord (BitVec.ofNat 10 (outPtr.toNat / 4 + 4)) o4).writeWord
     (BitVec.ofNat 10 (outPtr.toNat / 4 + 5)) o5
   let im2 := (imB.writeWord (BitVec.ofNat 10 (outPtr.toNat / 4 + 6)) o6).writeWord
     (BitVec.ofNat 10 (outPtr.toNat / 4 + 7)) o7
-  let r2A := { r1 with a4 := o5, a3 := b5 }
-  let r2  := { r2A with a4 := o6, a3 := b6, a5 := d7, x27 := o7 }
+  let r2A : SRegs := ⟨ra0, sp0, u.l4, u.l5, t0, t1, t2, o2, o3, outPtr, o0, o1, b5, o5,
+    c8, u.l6, u.l7⟩
+  let r2  : SRegs := ⟨ra0, sp0, u.l4, u.l5, t0, t1, t2, o2, o3, outPtr, o0, o1, b6, o6,
+    d7, u.l6, o7⟩
   have hp2 : SLBlock4PreS 2 c2RedFold2Block r1 im1 [] ∧
-      evalSLBlock4S c2RedFold2Block r1 im1 [] = (r2, im2, [], c2RedFold2Trace outPtr) := by
-    have hA : SLBlock4PreS 2 (c2RedFold2Block.take 6) r1 im1 [] ∧
-        evalSLBlock4S (c2RedFold2Block.take 6) r1 im1 [] =
-          (r2A, imB, [], (c2RedFold2Trace outPtr).take 6) := by
-      refine ⟨?_, ?_⟩
-      · dsimp only [c2RedFold2Block, List.take, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
-          SRegs.get, SRegs.set, r1, r1A]
-        simp only [show (16 : Int64).toBitVec.setWidth 32 = 16#32 from rfl,
-          show (20 : Int64).toBitVec.setWidth 32 = 20#32 from rfl]
-        exact ⟨trivial, trivial, isCoreStackAddr_off hout.1 (k := 4) (by omega),
-          trivial, trivial, isCoreStackAddr_off hout.1 (k := 5) (by omega), trivial⟩
-      · dsimp only [c2RedFold2Block, c2RedFold2Trace, List.take, evalSLBlock4S, execMini4S,
-          evalBinOp4, SRegs.get, SRegs.set, r2A, r1, r1A, imB]
-        simp only [hgp, htp, show (16 : Int64).toBitVec.setWidth 32 = 16#32 from rfl,
-          show (20 : Int64).toBitVec.setWidth 32 = 20#32 from rfl,
-          hOutIdx 4 (by decide), hOutIdx 5 (by decide), ho4, hb4, ho5, hb5]
-    have hB : SLBlock4PreS 2 (c2RedFold2Block.drop 6) r2A imB [] ∧
-        evalSLBlock4S (c2RedFold2Block.drop 6) r2A imB [] =
-          (r2, im2, [], (c2RedFold2Trace outPtr).drop 6) := by
-      refine ⟨?_, ?_⟩
-      · dsimp only [c2RedFold2Block, List.drop, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
-          SRegs.get, SRegs.set, r2A, r1, r1A]
-        simp only [show (24 : Int64).toBitVec.setWidth 32 = 24#32 from rfl,
-          show (28 : Int64).toBitVec.setWidth 32 = 28#32 from rfl]
-        exact ⟨trivial, trivial, trivial, isCoreStackAddr_off hout.1 (k := 6) (by omega),
-          trivial, trivial, isCoreStackAddr_off hout.1 (k := 7) (by omega), trivial⟩
-      · dsimp only [c2RedFold2Block, c2RedFold2Trace, List.drop, evalSLBlock4S, execMini4S,
-          evalBinOp4, SRegs.get, SRegs.set, r2, r2A, r1, r1A, im2]
-        simp only [hx26, hx27, ha5, show (24 : Int64).toBitVec.setWidth 32 = 24#32 from rfl,
-          show (28 : Int64).toBitVec.setWidth 32 = 28#32 from rfl,
-          hOutIdx 6 (by decide), hOutIdx 7 (by decide), hd6, ho6, hb6, hd7, ho7]
-    have hbEq : c2RedFold2Block.take 6 ++ c2RedFold2Block.drop 6 = c2RedFold2Block := rfl
-    have htEq : (c2RedFold2Trace outPtr).take 6 ++ (c2RedFold2Trace outPtr).drop 6 =
-        c2RedFold2Trace outPtr := rfl
-    rw [← hbEq, ← htEq]
-    exact sl_step_split hA hB
+      evalSLBlock4S c2RedFold2Block r1 im1 [] = (r2, im2, [], c2RedFold2Trace outPtr) :=
+    sl_step_split2 (n := 6) rfl rfl
+      ⟨by dsimp only [c2RedFold2Block, List.take, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
+            SRegs.get, SRegs.set, r1]
+          rw [i64_bv 16 => 16#32, i64_bv 20 => 20#32]
+          exact ⟨trivial, trivial, isCoreStackAddr_off hout.1 (k := 4) (by omega),
+            trivial, trivial, isCoreStackAddr_off hout.1 (k := 5) (by omega), trivial⟩,
+       by dsimp only [c2RedFold2Block, c2RedFold2Trace, List.take, evalSLBlock4S, execMini4S,
+            evalBinOp4, SRegs.get, SRegs.set, r1]
+          rw [i64_bv 16 => 16#32, i64_bv 20 => 20#32, hOutIdx 4 (by decide), hOutIdx 5 (by decide),
+            ho4, hb4, ho5, hb5]⟩
+      ⟨by dsimp only [c2RedFold2Block, List.drop, SLBlock4PreS, Mini4PreS, execMini4S, evalBinOp4,
+            SRegs.get, SRegs.set, r2A]
+          rw [i64_bv 24 => 24#32, i64_bv 28 => 28#32]
+          exact ⟨trivial, trivial, trivial, isCoreStackAddr_off hout.1 (k := 6) (by omega),
+            trivial, trivial, isCoreStackAddr_off hout.1 (k := 7) (by omega), trivial⟩,
+       by dsimp only [c2RedFold2Block, c2RedFold2Trace, List.drop, evalSLBlock4S, execMini4S,
+            evalBinOp4, SRegs.get, SRegs.set, r2A]
+          rw [i64_bv 24 => 24#32, i64_bv 28 => 28#32, hOutIdx 6 (by decide), hOutIdx 7 (by decide),
+            hd6, ho6, hb6, hd7, ho7]⟩
   have hb2 := slBlock4S_exec c2_red_certs.2.2.2.2.2.2.2.2.2.2.1 hb1.2 hp2.1 hp2.2
-  have he2 : slBlockEndPc 0x098c c2RedFold2Block = 0x09bc := rfl; rw [he2] at hb2
+  rw [show slBlockEndPc 0x098c c2RedFold2Block = 0x09bc from rfl] at hb2
   have hRet := retS_exec (cid := 2) (pc := 0x09bc) (sz := 4)
     c2_red_certs.2.2.2.2.2.2.2.2.2.2.2 r2 im2 hb2.2
-  have hReadOut : imemReadFe8 im2 outPtr = ⟨o0, o1, o2, o3, o4, o5, o6, o7⟩ := by
-    unfold imemReadFe8
-    rw [hOutDiv 1 (by decide), hOutDiv 2 (by decide), hOutDiv 3 (by decide),
-      hOutDiv 4 (by decide), hOutDiv 5 (by decide), hOutDiv 6 (by decide), hOutDiv 7 (by decide)]
-    have hne := fun a b ha hb h => hOutNe a b ha hb h
-    dsimp only [im2, imB, im1, imA]
-    simp only [WordMem.readWord_writeWord_same,
-      imemReadWord_writeWord_ne _ (hne 7 6 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 7 5 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 6 5 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 7 4 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 6 4 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 5 4 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 7 3 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 6 3 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 5 3 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 4 3 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 7 2 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 6 2 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 5 2 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 4 2 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 3 2 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 7 1 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 6 1 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 5 1 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 4 1 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 3 1 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _ (hne 2 1 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _
-        (by simpa [Nat.add_zero] using hne 7 0 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _
-        (by simpa [Nat.add_zero] using hne 6 0 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _
-        (by simpa [Nat.add_zero] using hne 5 0 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _
-        (by simpa [Nat.add_zero] using hne 4 0 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _
-        (by simpa [Nat.add_zero] using hne 3 0 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _
-        (by simpa [Nat.add_zero] using hne 2 0 (by decide) (by decide) (by decide)),
-      imemReadWord_writeWord_ne _
-        (by simpa [Nat.add_zero] using hne 1 0 (by decide) (by decide) (by decide))]
-  have hAgrOut : imemAgreeOutside im₀ im2 (outPtr.toNat / 4) (outPtr.toNat / 4 + 8) := by
-    have hA1 : imemAgreeOutside im₀ imA (outPtr.toNat / 4) (outPtr.toNat / 4 + 8) :=
-      imemAgreeOutside_trans
-        (imemAgreeOutside_writeWord _ _ (by omega) (by omega) (by omega))
-        (imemAgreeOutside_writeWord _ _ (by omega) (by omega) (by omega))
-    have hA2 : imemAgreeOutside imA im1 (outPtr.toNat / 4) (outPtr.toNat / 4 + 8) :=
-      imemAgreeOutside_trans
-        (imemAgreeOutside_writeWord _ _ (by omega) (by omega) (by omega))
-        (imemAgreeOutside_writeWord _ _ (by omega) (by omega) (by omega))
-    have hA3 : imemAgreeOutside im1 imB (outPtr.toNat / 4) (outPtr.toNat / 4 + 8) :=
-      imemAgreeOutside_trans
-        (imemAgreeOutside_writeWord _ _ (by omega) (by omega) (by omega))
-        (imemAgreeOutside_writeWord _ _ (by omega) (by omega) (by omega))
-    have hA4 : imemAgreeOutside imB im2 (outPtr.toNat / 4) (outPtr.toNat / 4 + 8) :=
-      imemAgreeOutside_trans
-        (imemAgreeOutside_writeWord _ _ (by omega) (by omega) (by omega))
-        (imemAgreeOutside_writeWord _ _ (by omega) (by omega) (by omega))
-    exact imemAgreeOutside_trans (imemAgreeOutside_trans hA1 hA2) (imemAgreeOutside_trans hA3 hA4)
   refine ((hb1.1.trans hb2.1).trans hRet).conseq (fun _ _ h => h) fun c' im' ⟨hc', him'⟩ => ?_
-  rw [hc', him', hReadOut]
+  rw [hc', him', c2_readFe8_write8 houtFit houtAl]
   exact ⟨hb2.2, rfl, rfl, rfl, rfl, rfl, rfl,
     c2LazyFold_arith hc8 ho0 hc0 ho1 hc1 ho2 hc2 hd3 hb3 ho3 ho4 hb4 ho5 hb5 hd6 ho6 hb6 hd7 ho7,
-    hAgrOut⟩
+    c2_agreeOutside_write8 (by omega) o0 o1 o2 o3 o4 o5 o6 o7⟩
 
 /-! ## 5. End-to-End Core 2 `fe_sqr` Theorem (`feSqr_c2_exec`) -/
 
@@ -1642,12 +1535,12 @@ theorem feSqr_c2_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr inPtr ra 
   obtain ⟨sp1, hsp1Eq⟩ : ∃ v, v = sp0 - 48#32 := ⟨_, rfl⟩
   rw [← hsp1Eq] at hsp1 ⊢
   have hsp1ToNat : sp1.toNat = sp0.toNat - 48 := by
-    rw [hsp1Eq, BitVec.toNat_sub]; have : (48#32 : BitVec 32).toNat = 48 := rfl; omega
+    rw [hsp1Eq, BitVec.toNat_sub, show (48#32 : BitVec 32).toNat = 48 from rfl]; omega
   have hspOk : isCoreStackAddr 2 sp1 ∧ sp1.toNat + 48 ≤ 0x1000 := ⟨hsp1, by omega⟩
   let x := imemReadFe8 im₀ inPtr
   obtain ⟨T, hTeq⟩ : ∃ v, v = combaSqr16 x := ⟨_, rfl⟩
-  have ⟨hTval, hTle⟩ : T.val = x.val * x.val ∧ T.val ≤ (2 ^ 256 - 1) * (2 ^ 256 - 1) := by
-    rw [hTeq]; exact combaSqr16_val x
+  have ⟨hTval, hTle⟩ : T.val = x.val * x.val ∧ T.val ≤ (2 ^ 256 - 1) * (2 ^ 256 - 1) :=
+    hTeq ▸ combaSqr16_val x
   have hS1 := feSqrC2_comba_exec hload hnt hnp hpc hspReg ha0 ha1 hra hspGe hspLe
     (hsp1Eq ▸ hsp1) hinLoc
   dsimp only at hS1
@@ -1672,58 +1565,54 @@ theorem feSqr_c2_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 outPtr inPtr ra 
           (w < sp1.toNat / 4 ∨ sp1.toNat / 4 + 12 ≤ w) →
           (w < outPtr.toNat / 4 ∨ outPtr.toNat / 4 + 8 ≤ w) →
           im'.readWord (BitVec.ofNat 10 w) = im₀.readWord (BitVec.ofNat 10 w))) :=
-    coreObsIoExec_pointwise fun _ im1 ⟨r1, hc1, hL1, hsp1R, ha1R, ha2R, hs0R, hs1R, hgpR, htpR,
-        hx26R, hx27R, hlo1, hRa1, hA01, hAgr1⟩ => by
-      subst hc1
-      have hLo := c2RedLo_exec hL1 hspOk hsp1R hlo1 hRa1 hA01
-      refine hLo.trans (coreObsIoExec_pointwise fun _ im2 ⟨r2, m3, m4, m5, m6, m7, c4, c5, c6, c7,
-          c8in, n1, hc2, hL2, hsp2, ha1_2, ha2_2, hs0_2, hs1_2, hgp_2, htp_2, hx26_2, hx27_2,
-          ht1_2, ha0_2, ha5_2, ht2_2, hra_2, ht0_2, ha4_2, hm3_2, hm4_2, hm5_2,
-          hRa2, hA02, hAgr2, hL3, hL4, hL5, hL6, hL7, hn1⟩ => by
-        subst hc2
-        have hMid := c2RedMid_exec hL2 hspOk hsp2 (ha1_2.trans ha1R) (ha2_2.trans ha2R)
-          (hs0_2.trans hs0R) ht1_2 ha0_2 ha5_2 ht2_2 hra_2 ht0_2 ha4_2 hm3_2 hm4_2 hm5_2
-        refine hMid.trans (coreObsIoExec_pointwise fun _ im3 ⟨r3, u0, u1, u2, c9, c10, c11, n2, n3,
-            n4, hc3, him3, hsp3, ha1_3, ha2_3, hs0_3, hs1_3, hgp_3, htp_3, hx26_3, hx27_3,
-            ha0_3, ha5_3, ht1_3, ht2_3, hra_3, ht0_3, ha3_3, hn2, hn3, hn4, hL8, hL9, hL10⟩ => by
-          subst hc3
-          subst him3
-          have hHi := c2RedHi_exec hL2 hsp3 (hs1_3.trans (hs1_2.trans hs1R))
-            (hgp_3.trans (hgp_2.trans hgpR)) (htp_3.trans (htp_2.trans htpR))
-            (hx26_3.trans (hx26_2.trans hx26R)) (hx27_3.trans (hx27_2.trans hx27R))
-            ha0_3 ha5_3 ht1_3 ht2_3 hra_3 ht0_3 ha3_3
-          refine hHi.trans (coreObsIoExec_pointwise fun _ im4 ⟨r4, u3, u4, u5, u6, u7p, u7, c12,
-              c13, c14, c15, c16p, bor, n5, n6, n7, hc4, him4, hsp4, ha1_4, ha2_4, hs0_4,
-              hs1_4, hgp_4, htp_4, hx26_4, hx27_4, ha5_4, hn5, hn6, hn7,
-              hL11, hL12, hL13, hL14, hL15, hu7⟩ => by
-            subst hc4
-            subst him4
-            have ⟨hpos, hc8le, hid⟩ := c2MontRed8_arith hL3 hL4 hL5 hL6 hL7 hn1 hn2 hn3 hn4
-              hn5 hn6 hn7 hL8 hL9 hL10 hL11 hL12 hL13 hL14 hL15 hu7 hTle
-            have hc8n : (c16p - bor).toNat = c16p.toNat - bor.toNat := bv32_sub_toNat_le hpos
-            have hc8le' : (c16p - bor).toNat ≤ 1 := hc8n.symm ▸ hc8le
-            let uFe : Fe8 := ⟨u0, u1, u2, u3, u4, u5, u6, u7⟩
-            let mFe : Fe8 := ⟨T.lo.l0, T.lo.l1, T.lo.l2, m3, m4, m5, m6, m7⟩
-            have hFold := c2RedFold_exec (u := uFe) hL2 hsp1Eq hspOk hout hc8le' hsp4
-              (ha1_4.trans ha1_3) (ha2_4.trans ha2_3) (hs0_4.trans hs0_3)
-              hs1_4 hgp_4 htp_4 hx26_4 hx27_4 ha5_4 hRa2 hA02
-            refine hFold.conseq (fun _ _ h => h)
-              fun c' im' ⟨hL', hnt', hnp', hpc', ha0', hra', hsp', houtVal, hAgrOut⟩ => ?_
-            rw [hc8n] at houtVal
-            have hval := hTval ▸ montRed8LazyVal_eq mFe.val_lt uFe.val_lt hid houtVal
-            have hmod := c2MontRed8_mod_eq (x := x) (T := T) (u := uFe)
-              (out := imemReadFe8 im' outPtr) (M := mFe.val) (c8 := c16p.toNat - bor.toNat)
-              hTval hTle mFe.val_lt hc8le hid houtVal
-            have hAgr12 : imemAgreeOutside im₀ im4 (sp1.toNat / 4) (sp1.toNat / 4 + 12) :=
-              imemAgreeOutside_trans hAgr1
-                (imemAgreeOutside_mono hAgr2 (Nat.le_refl _) (Nat.add_le_add_left (by decide) _))
-            exact ⟨hL', hnt', hnp', hpc', ha0', hra', hsp', hval, hmod,
-              fun w hw1024 hwSp hwOut => (hAgrOut w hw1024 hwOut).trans (hAgr12 w hw1024 hwSp)⟩)))
+    coreObsIoExec_pointwise fun _ im1 h1 => by
+      rcases h1 with ⟨r1, rfl, hL1, hsp1R, ha1R, ha2R, hs0R, hs1R, hgpR, htpR, hx26R, hx27R,
+        hlo1, hRa1, hA01, hAgr1⟩
+      refine (c2RedLo_exec hL1 hspOk hsp1R hlo1 hRa1 hA01).trans
+        (coreObsIoExec_pointwise fun _ im2 h2 => by
+          rcases h2 with ⟨r2, m3, m4, m5, m6, m7, c4, c5, c6, c7, c8in, n1, rfl, hL2, hsp2,
+            ha1_2, ha2_2, hs0_2, hs1_2, hgp_2, htp_2, hx26_2, hx27_2, ht1_2, ha0_2, ha5_2,
+            ht2_2, hra_2, ht0_2, ha4_2, hm3_2, hm4_2, hm5_2, hRa2, hA02, hAgr2,
+            hL3, hL4, hL5, hL6, hL7, hn1⟩
+          refine (c2RedMid_exec hL2 hspOk hsp2 (ha1_2.trans ha1R) (ha2_2.trans ha2R)
+            (hs0_2.trans hs0R) ht1_2 ha0_2 ha5_2 ht2_2 hra_2 ht0_2 ha4_2
+            hm3_2 hm4_2 hm5_2).trans (coreObsIoExec_pointwise fun _ im3 h3 => by
+              rcases h3 with ⟨r3, u0, u1, u2, c9, c10, c11, n2, n3, n4, rfl, rfl, hsp3,
+                ha1_3, ha2_3, hs0_3, hs1_3, hgp_3, htp_3, hx26_3, hx27_3, ha0_3, ha5_3,
+                ht1_3, ht2_3, hra_3, ht0_3, ha3_3, hn2, hn3, hn4, hL8, hL9, hL10⟩
+              refine (c2RedHi_exec hL2 hsp3 (hs1_3.trans (hs1_2.trans hs1R))
+                (hgp_3.trans (hgp_2.trans hgpR)) (htp_3.trans (htp_2.trans htpR))
+                (hx26_3.trans (hx26_2.trans hx26R)) (hx27_3.trans (hx27_2.trans hx27R))
+                ha0_3 ha5_3 ht1_3 ht2_3 hra_3 ht0_3 ha3_3).trans
+                (coreObsIoExec_pointwise fun _ im4 h4 => by
+                  rcases h4 with ⟨r4, u3, u4, u5, u6, u7p, u7, c12, c13, c14, c15, c16p, bor,
+                    n5, n6, n7, rfl, rfl, hsp4, ha1_4, ha2_4, hs0_4, hs1_4, hgp_4, htp_4,
+                    hx26_4, hx27_4, ha5_4, hn5, hn6, hn7, hL11, hL12, hL13, hL14, hL15, hu7⟩
+                  have ⟨hpos, hc8le, hid⟩ := c2MontRed8_arith hL3 hL4 hL5 hL6 hL7 hn1 hn2 hn3 hn4
+                    hn5 hn6 hn7 hL8 hL9 hL10 hL11 hL12 hL13 hL14 hL15 hu7 hTle
+                  have hc8n := bv32_sub_toNat_le hpos
+                  let uFe : Fe8 := ⟨u0, u1, u2, u3, u4, u5, u6, u7⟩
+                  let mFe : Fe8 := ⟨T.lo.l0, T.lo.l1, T.lo.l2, m3, m4, m5, m6, m7⟩
+                  refine (c2RedFold_exec (u := uFe) hL2 hsp1Eq hspOk hout (hc8n.symm ▸ hc8le) hsp4
+                    (ha1_4.trans ha1_3) (ha2_4.trans ha2_3) (hs0_4.trans hs0_3)
+                    hs1_4 hgp_4 htp_4 hx26_4 hx27_4 ha5_4 hRa2 hA02).conseq
+                    (fun _ _ h => h) fun c' im' h5 => by
+                      rcases h5 with ⟨hL', hnt', hnp', hpc', ha0', hra', hsp', houtVal, hAgrOut⟩
+                      rw [hc8n] at houtVal
+                      have hAgr12 := imemAgreeOutside_trans hAgr1
+                        (imemAgreeOutside_mono hAgr2 (Nat.le_refl _)
+                          (Nat.add_le_add_left (by decide) _))
+                      exact ⟨hL', hnt', hnp', hpc', ha0', hra', hsp',
+                        hTval ▸ montRed8LazyVal_eq mFe.val_lt uFe.val_lt hid houtVal,
+                        c2MontRed8_mod_eq (x := x) (T := T) (u := uFe)
+                          (out := imemReadFe8 im' outPtr) (M := mFe.val)
+                          (c8 := c16p.toNat - bor.toNat)
+                          hTval hTle mFe.val_lt hc8le hid houtVal,
+                        fun w hw1024 hwSp hwOut =>
+                          (hAgrOut w hw1024 hwOut).trans (hAgr12 w hw1024 hwSp)⟩)))
   have htr : c2SqrCombaTrace sp0 inPtr ++ c2SqrRedTrace sp1 outPtr =
-    feSqrC2Trace sp0 outPtr inPtr := by
-    rw [feSqrC2Trace, ← hsp1Eq]
-  rw [← htr]
-  exact hS1.trans hRed
+      feSqrC2Trace sp0 outPtr inPtr := by rw [feSqrC2Trace, ← hsp1Eq]
+  rw [← htr]; exact hS1.trans hRed
 
 end
 

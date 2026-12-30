@@ -23,6 +23,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 
 @[expose] public section
 
+
+
 /-! ## 2. Reflective `FE_SQR_COMPACT` Macro Engine (`c0@0x08e8`, `c1@0x092c`, `c3@0x0910`) -/
 
 /-- Helper routines at fixed negative offsets from `fe_sqr` (`basePc`). -/
@@ -395,7 +397,7 @@ private theorem sqcAcc_subr_exec {cid : CoreId} {basePc : Nat}
               (BitVec.ofNat 32 (basePc - 78), none, .pure),
             (BitVec.ofNat 32 (basePc - 76), none, .pure),
               (BitVec.ofNat 32 (basePc - 72), none, .pure)]) hload
-    (by simp only [sqcAccBlock, SLBlock4PreS, Mini4PreS, and_self])
+    ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
     (by
       dsimp only [sqcAccBlock, evalSLBlock4S, execMini4S, evalBinOp4, SRegs.get, SRegs.set, r1,
         t0', c0, hi', t1', c1])
@@ -431,7 +433,7 @@ private theorem sqcFinOdd_subr_exec {cid : CoreId} {basePc : Nat}
             (BitVec.ofNat 32 (basePc - 32), none, .pure),
               (BitVec.ofNat 32 (basePc - 30), none, .pure),
             (BitVec.ofNat 32 (basePc - 28), none, .pure)]) hload
-    (by simp only [sqcFinOddBlock, SLBlock4PreS, Mini4PreS, and_self])
+    ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
     (by
       dsimp only [sqcFinOddBlock, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4, SRegs.get,
         SRegs.set, r1, a4', out, c]
@@ -468,7 +470,7 @@ private theorem sqcAccOdd_subr_exec {cid : CoreId} {basePc : Nat}
               (BitVec.ofNat 32 (basePc - 58), none, .pure),
             (BitVec.ofNat 32 (basePc - 56), none, .pure),
               (BitVec.ofNat 32 (basePc - 52), none, .pure)]) hload
-    (by simp only [sqcAccOddHeadBlock, SLBlock4PreS, Mini4PreS, and_self])
+    ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
     (by
       dsimp only [sqcAccOddHeadBlock, evalSLBlock4S, execMini4S, evalBinOp4, SRegs.get, SRegs.set,
         r1, t0', c0, hi', t1', c1])
@@ -503,7 +505,7 @@ private theorem sqcFinEven_subr_exec {cid : CoreId} {basePc : Nat}
             (BitVec.ofNat 32 (basePc - 8), none, .pure),
               (BitVec.ofNat 32 (basePc - 6), none, .pure),
             (BitVec.ofNat 32 (basePc - 4), none, .pure)]) hload
-    (by simp only [sqcFinEvenBlock, SLBlock4PreS, Mini4PreS, and_self])
+    ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
     (by
       dsimp only [sqcFinEvenBlock, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4, SRegs.get,
         SRegs.set, r1, a5', s, out, c]
@@ -552,7 +554,7 @@ private theorem sqcStep_exec {cid : CoreId} {basePc pc : Nat} {s : SqcStep}
     have hb := slBlock4S_exec hS (r := r) (r' := (sqcStepEval pc (.cm1 rx ry) r im).1)
       (im := im) (im' := im) (pops := []) (pops' := []) (tr :=
         sqcStepTrace basePc pc r.sp (.cm1 rx ry)) hload
-      (by simp only [sqcCm1Block, SLBlock4PreS, Mini4PreS, and_self])
+      ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
       (by
         have hsp : sqcCm1Block pc rx ry = sqcMulPairBlock pc rx ry ++
             [(pc + 8, .bin .add .t0 .t0 .a3, 4), (pc + 12, .bin .sltu .a3 .t0 .a3, 4),
@@ -583,7 +585,7 @@ private theorem sqcStep_exec {cid : CoreId} {basePc pc : Nat} {s : SqcStep}
     have hb := slBlock4S_exec hS (r := r) (r' := (sqcStepEval pc (.noc2 rx ry) r im).1)
       (im := im) (im' := im) (pops := []) (pops' := []) (tr :=
         sqcStepTrace basePc pc r.sp (.noc2 rx ry)) hload
-      (by simp only [sqcNoc2Block, SLBlock4PreS, Mini4PreS, and_self])
+      ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
       (by
         have hsp : sqcNoc2Block pc rx ry = sqcMulPairBlock pc rx ry ++
             [(pc + 8, .bin .add .t0 .t0 .a3, 4), (pc + 12, .bin .sltu .a3 .t0 .a3, 4),
@@ -613,7 +615,7 @@ private theorem sqcStep_exec {cid : CoreId} {basePc pc : Nat} {s : SqcStep}
     have hb := slBlock4S_exec hS (r := r) (r' := (sqcStepEval pc (.c1z rx ry) r im).1)
       (im := im) (im' := im) (pops := []) (pops' := []) (tr :=
         sqcStepTrace basePc pc r.sp (.c1z rx ry)) hload
-      (by simp only [sqcC1zBlock, SLBlock4PreS, Mini4PreS, and_self])
+      ⟨trivial, trivial, trivial, trivial, trivial, trivial⟩
       (by
         have hsp : sqcC1zBlock pc rx ry = [(pc, .bin .mul .a3 rx ry, 4),
           (pc + 4, .bin .mulhu .t1 rx ry, 4)] ++
@@ -646,7 +648,7 @@ private theorem sqcStep_exec {cid : CoreId} {basePc pc : Nat} {s : SqcStep}
     have hb := slBlock4S_exec hS.1 (r := r) (r' := r1) (im := im) (im' := im)
       (pops := []) (pops' := [])
       (tr := [(BitVec.ofNat 32 pc, none, .pure), (BitVec.ofNat 32 (pc + 4), none, .pure)]) hload
-      (by simp only [sqcMulPairBlock, SLBlock4PreS, Mini4PreS, and_self])
+      ⟨trivial, trivial, trivial⟩
       (by
         dsimp only [sqcMulPairBlock, evalSLBlock4S, execMini4S, evalBinOp4, r1]; rw [hrx,
           hry]; rfl)
@@ -684,7 +686,7 @@ private theorem sqcStep_exec {cid : CoreId} {basePc pc : Nat} {s : SqcStep}
     have hb := slBlock4S_exec hS.1.1 (r := r) (r' := r1) (im := im) (im' := im)
       (pops := []) (pops' := [])
       (tr := [(BitVec.ofNat 32 pc, none, .pure), (BitVec.ofNat 32 (pc + 4), none, .pure)]) hload
-      (by simp only [sqcMulPairBlock, SLBlock4PreS, Mini4PreS, and_self])
+      ⟨trivial, trivial, trivial⟩
       (by
         dsimp only [sqcMulPairBlock, evalSLBlock4S, execMini4S, evalBinOp4, r1]; rw [hrx,
           hry]; rfl)
@@ -742,7 +744,7 @@ private theorem sqcStep_exec {cid : CoreId} {basePc pc : Nat} {s : SqcStep}
     have hb := slBlock4S_exec hS.1.1 (r := r) (r' := r1) (im := im) (im' := im)
       (pops := []) (pops' := [])
       (tr := [(BitVec.ofNat 32 pc, none, .pure), (BitVec.ofNat 32 (pc + 4), none, .pure)]) hload
-      (by simp only [sqcMulPairBlock, SLBlock4PreS, Mini4PreS, and_self])
+      ⟨trivial, trivial, trivial⟩
       (by dsimp only [sqcMulPairBlock, evalSLBlock4S, execMini4S, evalBinOp4, r1]; rw [hai]; rfl)
     have he : slBlockEndPc pc (sqcMulPairBlock pc ai ai) = pc + 8 := by
       simp only [sqcMulPairBlock, slBlockEndPc]

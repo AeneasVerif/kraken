@@ -445,15 +445,16 @@ private theorem op_ctClass_memLoad {op : Operation} {src : MemExpr} {mw : MemWid
       src = ⟨b, .int64 off⟩ ∧ (opSrcRegs op).1 = some b ∧
       opMemAccessSpec op = some (false, b.toBitVec5, off.toBitVec.setWidth 32,
         memWidthBytes mw) := by
-  cases op <;> simp only [Operation.ctClass] at hcls <;> try cases hcls
-  all_goals
-    try (cases hint)
-  all_goals
+  cases op with
+  | LB _ s | LBU _ s | LH _ s | LHU _ s | LW _ s =>
+    cases hcls
     cases src with
     | mk b ce =>
       cases ce with
       | int64 off => exact ⟨b, off, rfl, rfl, rfl⟩
       | _ => cases hint
+  | LWU _ _ | LD _ _ => cases hint
+  | _ => cases hcls
 
 private theorem op_ctClass_memStore {op : Operation} {dst : MemExpr} {mw : MemWidth}
     (hint : isRv32Int64MemOp op = true) (hcls : op.ctClass = .memStore dst mw) :
@@ -461,15 +462,16 @@ private theorem op_ctClass_memStore {op : Operation} {dst : MemExpr} {mw : MemWi
       dst = ⟨b, .int64 off⟩ ∧ (opSrcRegs op).1 = some b ∧
       opMemAccessSpec op = some (true, b.toBitVec5, off.toBitVec.setWidth 32,
         memWidthBytes mw) := by
-  cases op <;> simp only [Operation.ctClass] at hcls <;> try cases hcls
-  all_goals
-    try (cases hint)
-  all_goals
+  cases op with
+  | SB _ d | SH _ d | SW _ d =>
+    cases hcls
     cases dst with
     | mk b ce =>
       cases ce with
       | int64 off => exact ⟨b, off, rfl, rfl, rfl⟩
       | _ => cases hint
+  | SD _ _ => cases hint
+  | _ => cases hcls
 
 private theorem opMemAccessSpec_none_of_nonMem {op : Operation}
     (hL : ∀ src mw, op.ctClass ≠ .memLoad src mw)
@@ -513,29 +515,29 @@ private theorem memAccessOfLeakEvents_op_eq {cid : CoreId} {img : ByteArray} {ba
   | memLoad src mw =>
     obtain ⟨b, off, rfl, hsrc, hspec⟩ := op_ctClass_memLoad hint hcls
     have hreg := bioGprVal_eq_kraken hrel (hBaseSc b hsrc)
-    simp only [hspec, Operation.leakEvents, hcls, memAccessOfLeakEvents, MemExpr.eval,
-      ConstExpr.interp!, hreg]
-    exact ⟨trivial, _, rfl, Or.inr (Or.inl ⟨_, _, rfl⟩)⟩
+    rw [hspec]
+    dsimp only [Operation.leakEvents, MemExpr.eval, ConstExpr.interp!]
+    rw [hcls, hreg]
+    exact ⟨rfl, _, rfl, .inr (.inl ⟨_, _, rfl⟩)⟩
   | memStore dst mw =>
     obtain ⟨b, off, rfl, hsrc, hspec⟩ := op_ctClass_memStore hint hcls
     have hreg := bioGprVal_eq_kraken hrel (hBaseSc b hsrc)
-    simp only [hspec, Operation.leakEvents, hcls, memAccessOfLeakEvents, MemExpr.eval,
-      ConstExpr.interp!, hreg]
-    exact ⟨trivial, _, rfl, Or.inr (Or.inr (Or.inl ⟨_, _, rfl⟩))⟩
+    rw [hspec]
+    dsimp only [Operation.leakEvents, MemExpr.eval, ConstExpr.interp!]
+    rw [hcls, hreg]
+    exact ⟨rfl, _, rfl, .inr (.inr (.inl ⟨_, _, rfl⟩))⟩
   | _ =>
     have hspec : opMemAccessSpec d.instr.op = none :=
       opMemAccessSpec_none_of_nonMem
-        (fun _ _ hc => by
-          rw [hcls] at hc
-          cases hc)
-        (fun _ _ hc => by
-          rw [hcls] at hc
-          cases hc)
-    simp only [hspec, Operation.leakEvents, hcls, CtProfile.bao1x, ↓reduceIte,
-      memAccessOfLeakEvents]
+        (fun _ _ hc => by rw [hcls] at hc; cases hc)
+        (fun _ _ hc => by rw [hcls] at hc; cases hc)
+    rw [hspec]
+    dsimp only [Operation.leakEvents, CtProfile.bao1x]
+    rw [hcls]
+    dsimp only [↓reduceIte, memAccessOfLeakEvents]
     first
-    | exact ⟨trivial, _, rfl, Or.inl rfl⟩
-    | exact ⟨trivial, _, rfl, Or.inr (Or.inr (Or.inr
+    | exact ⟨rfl, _, rfl, .inl rfl⟩
+    | exact ⟨rfl, _, rfl, .inr (.inr (.inr
         ⟨_, rfl, rfl, (fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩))⟩
 
 private def StartsWithFetchOrNil (L : LeakTrace 32) : Prop :=
@@ -749,7 +751,8 @@ private theorem stepCore_local_stack_props {cid : CoreId} {core : BioCoreState}
     have hbaseSc : isRv32eScratchReg b = true := by
       rcases hst with h | h | h <;>
         (rw [h] at hopSc
-         simp only [opUsesOnlyRv32eScratchRegs, opSrcRegs, Bool.and_eq_true] at hopSc
+         dsimp only [opUsesOnlyRv32eScratchRegs, opSrcRegs] at hopSc
+         simp only [Bool.and_eq_true] at hopSc
          exact hopSc.1.2)
     have hReadSc : ∀ r : Reg, isRv32eScratchReg r = true →
         readBioReg cid core sh {} r = ks.data.regs.get r := fun r hr => by
@@ -763,32 +766,25 @@ private theorem stepCore_local_stack_props {cid : CoreId} {core : BioCoreState}
         | _ => first | exact absurd (by decide) h16 | exact absurd hr (by decide)
     have hbaseEq : (archEvalRegs cid core sh {} d.instr.op).get b = ks.data.regs.get b := by
       have hsrc : opSrcRegs d.instr.op = (some b, some rs2) := by
-        rcases hst with h | h | h <;> simp [h, opSrcRegs]
+        rcases hst with h | h | h <;> (rw [h]; rfl)
       unfold archEvalRegs
       rw [hsrc]
       dsimp only
-      by_cases h2ge : rs2.toNat ≥ 16
-      · simp only [h2ge, ↓reduceIte]
-        by_cases heq : b = rs2
+      have h1 : (if b.toNat ≥ 16 then core.regs.toRegFile.set b (readBioReg cid core sh {} b)
+          else core.regs.toRegFile).get b = ks.data.regs.get b := by
+        by_cases h1ge : b.toNat ≥ 16 <;> simp only [h1ge, ↓reduceIte]
+        · rw [RegFile.get_set_same _ (fun h0 => by subst h0; exact absurd h1ge (by decide))]
+          exact hReadSc b hbaseSc
+        · rw [BioRegs.toRegFile_get_lt16 _ (by omega)]
+          exact (hrel.regsEq b (by omega)).symm
+      by_cases h2ge : rs2.toNat ≥ 16 <;> simp only [h2ge, ↓reduceIte]
+      · by_cases heq : b = rs2
         · subst heq
           rw [RegFile.get_set_same _ (fun h0 => by subst h0; exact absurd h2ge (by decide))]
           exact hReadSc b hbaseSc
         · rw [RegFile.get_set_of_ne _ (Ne.symm heq)]
-          by_cases h1ge : b.toNat ≥ 16
-          · simp only [h1ge, ↓reduceIte]
-            rw [RegFile.get_set_same _ (fun h0 => by subst h0; exact absurd h1ge (by decide))]
-            exact hReadSc b hbaseSc
-          · simp only [h1ge, ↓reduceIte]
-            rw [BioRegs.toRegFile_get_lt16 _ (by omega)]
-            exact (hrel.regsEq b (by omega)).symm
-      · simp only [h2ge, ↓reduceIte]
-        by_cases h1ge : b.toNat ≥ 16
-        · simp only [h1ge, ↓reduceIte]
-          rw [RegFile.get_set_same _ (fun h0 => by subst h0; exact absurd h1ge (by decide))]
-          exact hReadSc b hbaseSc
-        · simp only [h1ge, ↓reduceIte]
-          rw [BioRegs.toRegFile_get_lt16 _ (by omega)]
-          exact (hrel.regsEq b (by omega)).symm
+          exact h1
+      · exact h1
     rw [hbaseEq]
     have hmem0 : ks.data.regs.get b + off.toBitVec.setWidth 32 ∈ ks.data.dmem := by
       unfold execDecoded Instr.interp at hexec
@@ -908,33 +904,34 @@ private theorem stepCore_local_stack_props {cid : CoreId} {core : BioCoreState}
             repeat (first | split | trivial)
         | none =>
           rw [hev] at hdp
-          cases hop : d.instr.op <;> rw [hop] at hdp <;>
-            simp only [execMisalignedFallback] at hdp
-          case SH rs2 mem =>
+          cases hop : d.instr.op with
+          | SH rs2 mem =>
+            rw [hop] at hdp
             cases mem with
             | mk b ce =>
               cases ce with
               | int64 off =>
                 have ha := hStoreAddr rs2 b off (.inr (.inl hop))
                 rw [hop] at ha
-                dsimp only [MemExpr.eval, ConstExpr.interp!] at hdp
+                dsimp only [execMisalignedFallback, MemExpr.eval, ConstExpr.interp!] at hdp
                 cases hdp
-                unfold bioWriteHalf
                 exact bioWriteMasked_local_stack_props cid _ ha _ _
               | _ => rw [hop] at hint; cases hint
-          case SW rs2 mem =>
+          | SW rs2 mem =>
+            rw [hop] at hdp
             cases mem with
             | mk b ce =>
               cases ce with
               | int64 off =>
                 have ha := hStoreAddr rs2 b off (.inr (.inr hop))
                 rw [hop] at ha
-                dsimp only [MemExpr.eval, ConstExpr.interp!] at hdp
+                dsimp only [execMisalignedFallback, MemExpr.eval, ConstExpr.interp!] at hdp
                 cases hdp
-                unfold bioWriteWord32
                 exact bioWriteMasked_local_stack_props cid _ ha _ _
               | _ => rw [hop] at hint; cases hint
-          all_goals
+          | _ =>
+            rw [hop] at hdp
+            dsimp only [execMisalignedFallback] at hdp
             cases hdp <;> exact ⟨rfl, fun _ _ _ => rfl⟩
       cases opArchRd d.instr.op <;> cases wb <;> dsimp only
       all_goals try exact hshM

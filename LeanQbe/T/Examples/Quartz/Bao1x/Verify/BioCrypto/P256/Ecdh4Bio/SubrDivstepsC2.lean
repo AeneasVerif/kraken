@@ -30,6 +30,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.X25519_1Bio
 
 @[expose] public section
 
+
+
 /-! ## 1. `DIVSTEP2_SWAR` & `divsteps_swar_half` (`c2@0x0ab8`) -/
 
 noncomputable def dsProBlock : List (Nat × MiniOp4 × Nat) :=
@@ -358,13 +360,15 @@ private theorem dsLoop_c2_exec {im₀ : Imem} (hload : coreImemLoaded 2 im₀) :
     have hStepLift : ∀ {pc : Nat} (hck : checkDsStepAt pc = true) (st : SwarRegState),
         CoreObsIoExec 2 (dsStepTrace pc) (Inv pc st) (Inv (pc + 60) (divstep2SwarStep st)) := by
       intro pc hck st
-      exact coreObsIoExec_pointwise fun _ _ ⟨r1, hc1, him1, hm, hf, hg, huv, hqr, hrest⟩ => by
+      exact coreObsIoExec_pointwise fun _ _ h_pt => by
+        rcases h_pt with ⟨r1, hc1, him1, hm, hf, hg, huv, hqr, hrest⟩
         subst hc1
         rw [him1]
         have hstEq : (⟨r1.a0, r1.a1, r1.a2, r1.s0, r1.s1⟩ : SwarRegState) = st := by
           cases st; simp only [hm, hf, hg, huv, hqr]
         refine (dsStep_c2_exec hck r1 im₀ hload).conseq (fun _ _ h => h)
-          fun _ _ ⟨r2, hc2, him2, h2⟩ => ?_
+          fun _ _ h_pt => ?_
+        rcases h_pt with ⟨r2, hc2, him2, h2⟩
         rw [hstEq] at h2
         exact ⟨r2, hc2, him2, h2.1, h2.2.1, h2.2.2.1, h2.2.2.2.1, h2.2.2.2.2.1,
           h2.2.2.2.2.2.1.trans hrest.1, h2.2.2.2.2.2.2.1.trans hrest.2.1,
@@ -413,8 +417,9 @@ private theorem dsLoop_c2_exec {im₀ : Imem} (hload : coreImemLoaded 2 im₀) :
             rF.a0 = stF.m ∧ rF.a1 = stF.f0 ∧ rF.a2 = stF.g0 ∧ rF.s0 = stF.uv ∧ rF.s1 = stF.qr ∧
             rF.ra = r.ra ∧ rF.sp = r.sp ∧ rF.t0 = r.t0 ∧ rF.t1 = r.t1 ∧ rF.t2 = r.t2 ∧
             rF.x26 = r.x26 ∧ rF.x27 = r.x27) :=
-      coreObsIoExec_pointwise fun _ _ ⟨r5, hc5, him5, hm5, hf5, hg5, huv5, hqr5, hra5, hsp5, htp5,
-        ht05, ht15, ht25, hx265, hx275⟩ => by
+      coreObsIoExec_pointwise fun _ _ h_pt => by
+        rcases h_pt with ⟨r5, hc5, him5, hm5, hf5, hg5, huv5, hqr5, hra5, hsp5, htp5,
+        ht05, ht15, ht25, hx265, hx275⟩
         subst hc5
         rw [him5]
         have hc := c2_dsWrap_cert
@@ -423,7 +428,7 @@ private theorem dsLoop_c2_exec {im₀ : Imem} (hload : coreImemLoaded 2 im₀) :
         let rD := { r5 with tp := BitVec.ofNat 32 k' }
         have hdec := slBlock4S_exec hc.1.1.1.1.2 (r := r5) (r' := rD) (im := im₀) (im' := im₀)
           (pops := []) (pops' := []) (tr := [(0x0bec#32, none, .pure)]) hload
-          (by simp only [SLBlock4PreS, Mini4PreS, and_self])
+          ⟨trivial, trivial⟩
           (by
             dsimp only [evalSLBlock4S, execMini4S, evalImmOp4, SRegs.get, SRegs.set,
               rD]; rw [htp5, htp, hSub])
@@ -455,7 +460,8 @@ private theorem dsLoop_c2_exec {im₀ : Imem} (hload : coreImemLoaded 2 im₀) :
           have hrest := ih (n - 5) rD hk1' hkLt' hnEq' rfl
           dsimp only at hrest
           have h1 := (hdec.1.trans hbr).trans hrest
-          refine h1.conseq (fun _ _ h => h) fun c1 im1 ⟨rF, hc1, him1, hF⟩ => ?_
+          refine h1.conseq (fun _ _ h => h) fun c1 im1 h_pt => ?_
+          rcases h_pt with ⟨rF, hc1, him1, hF⟩
           have hnAdd : n = 5 + (n - 5) := by clear hc hdec hbr hrest; omega
           have hstEq : divstep2SwarN (n - 5) ⟨rD.a0, rD.a1, rD.a2, rD.s0, rD.s1⟩ =
               divstep2SwarN n s0 := by
@@ -511,7 +517,7 @@ theorem divstepsSwarHalf_c2_exec {c₀ : BioCoreState} {im₀ : Imem} {m f0 g0 r
   have hpro := slBlock4S_exec hc.1.1.1.1.1 (r := r₀) (r' := rP)
     (im := im₀) (im' := im₀) (pops := []) (pops' := [])
     (tr := [(0x0ab8#32, none, .pure), (0x0aba#32, none, .pure), (0x0abc#32, none, .pure)]) hload
-    (by simp only [dsProBlock, SLBlock4PreS, Mini4PreS, and_self])
+    ⟨trivial, trivial, trivial, trivial⟩
     (by
       dsimp only [dsProBlock, evalSLBlock4S, execMini4S, evalImmOp4, SRegs.get, SRegs.set, rP]
       have ht2' : r₀.t2 = BitVec.ofNat 32 n5 := ht2
@@ -542,8 +548,9 @@ theorem divstepsSwarHalf_c2_exec {c₀ : BioCoreState} {im₀ : Imem} {m f0 g0 r
         c'.regs.get .t0 = c₀.regs.get .t0 ∧ c'.regs.get .t1 = c₀.regs.get .t1 ∧
         c'.regs.get .t2 = c₀.regs.get .t2 ∧
         c'.gpioMask = c₀.gpioMask ∧ c'.eventMask = c₀.eventMask) :=
-    coreObsIoExec_pointwise fun _ _ ⟨rF, hcF, himF, hmF, hfF, hgF, huvF, hqrF, hraF, hspF, ht0F,
-      ht1F, ht2F, hx26F, hx27F⟩ => by
+    coreObsIoExec_pointwise fun _ _ h_pt => by
+      rcases h_pt with ⟨rF, hcF, himF, hmF, hfF, hgF, huvF, hqrF, hraF, hspF, ht0F,
+      ht1F, ht2F, hx26F, hx27F⟩
       subst hcF
       rw [himF]
       have h16 : (16 : Int64).toBitVec.toNat = 16 := by decide
@@ -654,8 +661,9 @@ theorem divstepsSwarHalf_c2_exec {c₀ : BioCoreState} {im₀ : Imem} {m f0 g0 r
     dsimp only [rP]
     rw [show r₀.a0 = m from ha0, show r₀.a1 = f0 from ha1, show r₀.a2 = g0 from ha2]
   rw [hrPst] at hloop
-  have hall := (hpro.1.trans (hloop.conseq (fun _ _ h => h) fun _ _ ⟨rF, hcF, himF, hF⟩ =>
-    ⟨rF, hcF, himF, hF.1, hF.2.1, hF.2.2.1, hF.2.2.2.1, hF.2.2.2.2.1,
+  have hall := (hpro.1.trans (hloop.conseq (fun _ _ h => h) fun _ _ h_pt => by
+    rcases h_pt with ⟨rF, hcF, himF, hF⟩
+    exact ⟨rF, hcF, himF, hF.1, hF.2.1, hF.2.2.1, hF.2.2.2.1, hF.2.2.2.2.1,
       hF.2.2.2.2.2.1.trans hra, hF.2.2.2.2.2.2.1, hF.2.2.2.2.2.2.2.1,
       hF.2.2.2.2.2.2.2.2.1, hF.2.2.2.2.2.2.2.2.2.1, hF.2.2.2.2.2.2.2.2.2.2.1,
       hF.2.2.2.2.2.2.2.2.2.2.2⟩)).trans hUnpack
@@ -955,8 +963,9 @@ theorem divstepsN_c2_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 ra f0 g0 : B
       c'.regs.get .s1 = h2Out.u * h1Out.v + h2Out.v * h1Out.r ∧
       c'.regs.get .t0 = h2Out.r * h1Out.q + h2Out.q * h1Out.u ∧
       c'.regs.get .t1 = h2Out.r * h1Out.r + h2Out.q * h1Out.v)
-    fun c1 im1' ⟨him1Eq, h1L, h1nt, h1np, h1pc, h1m, h1f, h1g, h1u, h1v, h1q, h1r, _, h1sp, h1t2⟩ =>
-      by
+    fun c1 im1' h_pt => by
+      rcases h_pt with ⟨him1Eq, h1L, h1nt, h1np, h1pc, h1m, h1f, h1g, h1u, h1v, h1q, h1r, _, h1sp,
+        h1t2⟩
       subst him1Eq
       let r1 := SRegs.ofCore c1
       have hc1Eq : r1.toCore (BitVec.ofNat 32 0x0c22) = c1 := by
@@ -967,7 +976,7 @@ theorem divstepsN_c2_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 ra f0 g0 : B
         (pops := []) (pops' := [])
         (tr := [(0x0c22#32, none, .pure), (0x0c24#32, none, .pure),
                 (0x0c26#32, none, .pure), (0x0c28#32, none, .pure)]) h1L
-        (by simp only [dsNMidBlock, SLBlock4PreS, Mini4PreS, and_self])
+        ⟨trivial, trivial, trivial, trivial, trivial⟩
         (by
           dsimp only [dsNMidBlock, evalSLBlock4S, execMini4S, evalBinOp4, SRegs.get, SRegs.set, rM]
           have h1u' : r1.a3 = h1Out.u := h1u
@@ -1008,8 +1017,10 @@ theorem divstepsN_c2_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 ra f0 g0 : B
           c'.regs.get .s1 = h2Out.u * h1Out.v + h2Out.v * h1Out.r ∧
           c'.regs.get .t0 = h2Out.r * h1Out.q + h2Out.q * h1Out.u ∧
           c'.regs.get .t1 = h2Out.r * h1Out.r + h2Out.q * h1Out.v)
-        fun c2 im2 ⟨him2Eq, h2L, h2nt, h2np, h2pc, h2m, h2u, h2v, h2q, h2r, h2sp, h2t0, h2t1, h2x26,
-          h2x27⟩ => by
+        fun c2 im2 h_pt => by
+          rcases h_pt with ⟨him2Eq, h2L, h2nt, h2np, h2pc, h2m, h2u, h2v, h2q, h2r, h2sp, h2t0,
+            h2t1, h2x26,
+          h2x27⟩
           subst him2Eq
           let r2 := SRegs.ofCore c2
           have hc2Eq : r2.toCore (BitVec.ofNat 32 0x0c2c) = c2 := by
@@ -1151,13 +1162,17 @@ theorem divstepsN_c2_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 ra f0 g0 : B
               rw [hc', him']
               exact ⟨rfl, h2L, rfl, rfl, rfl, rfl, rfl, h2m, rfl, rfl, rfl, rfl⟩
       have hcomb := ((hmid.1.trans hjal2).trans (hhalf2.conseq (fun _ _ h => h)
-        fun _ _ ⟨h1, h2, h3, h4, h5, h6, _, _, h9, h10, h11, h12, _, h14, h15, h16, _, h18, h19⟩ =>
-          ⟨h1, h2, h3, h4, by simpa using h5, h6, h9, h10, h11, h12, h14.trans h1sp,
+        fun _ _ h_pt => by
+          rcases h_pt with ⟨h1, h2, h3, h4, h5, h6, _, _, h9, h10, h11, h12, _, h14, h15, h16, _,
+            h18, h19⟩
+          exact ⟨h1, h2, h3, h4, by simpa using h5, h6, h9, h10, h11, h12, h14.trans h1sp,
             h15, h16, h18, h19⟩)).trans hMulEpi
       exact hcomb.conseq (fun c im ⟨hc', him'⟩ => ⟨hc'.trans hc1Eq.symm, him'⟩) (fun _ _ h => h)
   have hall := ((hpro.1.trans hjal1).trans (hhalf1.conseq (fun _ _ h => h)
-    fun _ _ ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, _, _, h17, _, _⟩ =>
-      ⟨h1, h2, h3, h4, by simpa using h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
+    fun _ _ h_pt => by
+      rcases h_pt with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, _, _, h17, _,
+        _⟩
+      exact ⟨h1, h2, h3, h4, by simpa using h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
         h17.trans ht2⟩)).trans hTail1
   have htr : ((([(0x0c1c#32, none, .pure), (0x0c1e#32, some (true, sp1, 4), .pure)] ++
       [(0x0c20#32, none, .pure)]) ++ divstepsSwarHalfC2Trace 3) ++
@@ -1191,7 +1206,8 @@ theorem divstepsN_c2_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 ra f0 g0 : B
       omega
     exact imemReadWord_writeWord_ne _ hne.symm _
   refine hall.conseq (fun c im ⟨hc', him'⟩ => ⟨hc'.trans hc0Eq.symm, him'⟩)
-    fun c' im' ⟨himEq, hL', hnt', hnp', hpc', hsp', hra', hm', hs0', hs1', ht0', ht1'⟩ => ?_
+    fun c' im' h_pt => ?_
+  rcases h_pt with ⟨himEq, hL', hnt', hnp', hpc', hsp', hra', hm', hs0', hs1', ht0', ht1'⟩
   subst himEq
   rw [hs30Eq]
   rw [hMath.1] at hm'

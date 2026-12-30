@@ -615,6 +615,47 @@ private theorem feCnegP_arith (x : Fe8)
     simp only [↓reduceIte, hrv, hxv]
     exact heqNat hsub7
 
+private theorem feExt_zero (p : BitVec 32) : p + (0 : Int64).toBitVec.setWidth 32 = p := by
+  rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
+
+private theorem feExt_o4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
+private theorem feExt_o8 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := rfl
+private theorem feExt_o12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := rfl
+private theorem feExt_o16 : (16 : Int64).toBitVec.setWidth 32 = 16#32 := rfl
+private theorem feExt_o20 : (20 : Int64).toBitVec.setWidth 32 = 20#32 := rfl
+private theorem feExt_o24 : (24 : Int64).toBitVec.setWidth 32 = 24#32 := rfl
+private theorem feExt_o28 : (28 : Int64).toBitVec.setWidth 32 = 28#32 := rfl
+
+private theorem feExt_skip {cid : CoreId} {outPtr xPtr : BitVec 32}
+    (hout : isCoreStackAddr cid outPtr ∧ outPtr.toNat + 32 ≤ 0x1000)
+    (hx : isLocalWordAddr xPtr ∧ xPtr.toNat + 32 ≤ 0x1000)
+    (hal : Fe8AliasOrDisj outPtr xPtr)
+    (imA : Imem) (i j : Nat) (val : BitVec 32) (hi : i < 8) (hj : j < 8) (hij : i ≠ j) :
+    (imA.writeWord ((outPtr + BitVec.ofNat 32 (4 * i)).extractLsb' 2 10) val).readWord
+      ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) =
+    imA.readWord ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) :=
+  writeWord_readWord_ne_off imA
+    (by have := bv32_add_const_toNat (a := outPtr) (k := 4 * i) (by omega); omega)
+    (by have := bv32_add_const_toNat (a := xPtr) (k := 4 * j) (by omega); omega)
+    (fe8AliasOrDisj_ne hal hout.1.2.2 hx.1.2 hout.2 hx.2 hi hj hij)
+
+private theorem feExt_skip0 {cid : CoreId} {outPtr xPtr : BitVec 32}
+    (hout : isCoreStackAddr cid outPtr ∧ outPtr.toNat + 32 ≤ 0x1000)
+    (hx : isLocalWordAddr xPtr ∧ xPtr.toNat + 32 ≤ 0x1000)
+    (hal : Fe8AliasOrDisj outPtr xPtr)
+    (imA : Imem) (j : Nat) (val : BitVec 32) (hj0 : 0 < j) (hj8 : j < 8) :
+    (imA.writeWord (outPtr.extractLsb' 2 10) val).readWord
+      ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) =
+    imA.readWord ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) := by
+  simpa only [Nat.mul_zero, BitVec.add_zero] using
+    feExt_skip hout hx hal imA 0 j val (by decide) hj8 (by omega)
+
+private theorem feExt_read0 (im₀ : Imem) {xPtr : BitVec 32} (hx : xPtr.toNat + 32 ≤ 0x1000) :
+    im₀.readWord (xPtr.extractLsb' 2 10) = (imemReadFe8 im₀ xPtr).l0 := by
+  have h : im₀.readWord ((xPtr + BitVec.ofNat 32 (4 * 0)).extractLsb' 2 10) =
+      (imemReadFe8 im₀ xPtr).l0 := fe8_limb_read im₀ hx (k := 0) (by decide)
+  simpa only [Nat.mul_zero, BitVec.add_zero] using h
+
 theorem feCnegP_exec {cid : CoreId} {basePc : Nat} (hc : FeCnegPCert cid basePc)
     {c₀ : BioCoreState} {im₀ : Imem} {outPtr xPtr neg ra : BitVec 32}
     (hload : coreImemLoaded cid im₀) (hnt : c₀.trapped = false) (hnp : c₀.pendingWb = none)
@@ -636,44 +677,13 @@ theorem feCnegP_exec {cid : CoreId} {basePc : Nat} (hc : FeCnegPCert cid basePc)
         imemAgreeOutside im₀ im' (outPtr.toNat / 4) (outPtr.toNat / 4 + 8)) := by
   let x := imemReadFe8 im₀ xPtr
   let r₀ := SRegs.ofCore c₀
-  have hc0Eq : r₀.toCore (BitVec.ofNat 32 basePc) = c₀ := by
-    rw [← hpc]; exact SRegs.toCore_ofCore hnt hnp
-  have ha0' : r₀.a0 = outPtr := ha0
-  have ha1' : r₀.a1 = xPtr := ha1
-  have ha2' : r₀.a2 = neg := ha2
-  have hra' : r₀.ra = ra := hra
-  have hzero : ∀ p : BitVec 32, p + (0 : Int64).toBitVec.setWidth 32 = p := fun p => by
-    rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
-  have ho4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
-  have ho8 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := rfl
-  have ho12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := rfl
-  have ho16 : (16 : Int64).toBitVec.setWidth 32 = 16#32 := rfl
-  have ho20 : (20 : Int64).toBitVec.setWidth 32 = 20#32 := rfl
-  have ho24 : (24 : Int64).toBitVec.setWidth 32 = 24#32 := rfl
-  have ho28 : (28 : Int64).toBitVec.setWidth 32 = 28#32 := rfl
-  have hltO : ∀ i : Nat, i < 8 → (outPtr + BitVec.ofNat 32 (4 * i)).toNat < 0x1000 := fun i hi => by
-    have := bv32_add_const_toNat (a := outPtr) (k := 4 * i) (by omega); omega
-  have hltX : ∀ j : Nat, j < 8 → (xPtr + BitVec.ofNat 32 (4 * j)).toNat < 0x1000 := fun j hj => by
-    have := bv32_add_const_toNat (a := xPtr) (k := 4 * j) (by omega); omega
-  have hneOX : ∀ i j : Nat, i < 8 → j < 8 → i ≠ j →
-      (outPtr + BitVec.ofNat 32 (4 * i)).toNat / 4 ≠ (xPtr + BitVec.ofNat 32 (4 * j)).toNat / 4 :=
-    fun i j hi hj hij => fe8AliasOrDisj_ne hal hout.1.2.2 hx.1.2 hout.2 hx.2 hi hj hij
-  have hskip : ∀ (imA : Imem) (i j : Nat) (val : BitVec 32), i < 8 → j < 8 → i ≠ j →
-      (imA.writeWord ((outPtr + BitVec.ofNat 32 (4 * i)).extractLsb' 2 10) val).readWord
-        ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) =
-      imA.readWord ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) :=
-    fun imA i j val hi hj hij =>
-      writeWord_readWord_ne_off imA (hltO i hi) (hltX j hj) (hneOX i j hi hj hij)
-  have hskip0 : ∀ (imA : Imem) (j : Nat) (val : BitVec 32), 0 < j → j < 8 →
-      (imA.writeWord (outPtr.extractLsb' 2 10) val).readWord
-        ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) =
-      imA.readWord ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) := by
-    intro imA j val hj0 hj8
-    simpa only [Nat.mul_zero, BitVec.add_zero] using hskip imA 0 j val (by decide) hj8 (by omega)
-  have h0r : im₀.readWord (xPtr.extractLsb' 2 10) = x.l0 := by
-    have h : im₀.readWord ((xPtr + BitVec.ofNat 32 (4 * 0)).extractLsb' 2 10) = x.l0 :=
-      fe8_limb_read im₀ hx.2 (k := 0) (by decide)
-    simpa only [Nat.mul_zero, BitVec.add_zero] using h
+  have hc0Eq : r₀.toCore (BitVec.ofNat 32 basePc) = c₀ :=
+    hpc ▸ SRegs.toCore_ofCore hnt hnp
+  have ha0' : r₀.a0 = outPtr := ha0; have ha1' : r₀.a1 = xPtr := ha1
+  have ha2' : r₀.a2 = neg := ha2; have hra' : r₀.ra = ra := hra
+  have hskip := feExt_skip hout hx hal
+  have hskip0 := feExt_skip0 hout hx hal
+  have h0r : im₀.readWord (xPtr.extractLsb' 2 10) = x.l0 := feExt_read0 im₀ hx.2
   have h1r : im₀.readWord ((xPtr + 4#32).extractLsb' 2 10) = x.l1 :=
     fe8_limb_read im₀ hx.2 (k := 1) (by decide)
   have h2r : im₀.readWord ((xPtr + 8#32).extractLsb' 2 10) = x.l2 :=
@@ -688,7 +698,6 @@ theorem feCnegP_exec {cid : CoreId} {basePc : Nat} (hc : FeCnegPCert cid basePc)
     fe8_limb_read im₀ hx.2 (k := 6) (by decide)
   have h7r : im₀.readWord ((xPtr + 28#32).extractLsb' 2 10) = x.l7 :=
     fe8_limb_read im₀ hx.2 (k := 7) (by decide)
-  -- Abstract all intermediate values as opaque existentials so ZERO `let` duplication ever happens!
   obtain ⟨mask, hmask⟩ : ∃ v, v = 0#32 - neg := ⟨_, rfl⟩
   obtain ⟨r0, hr0⟩ : ∃ v, v = x.l0 ^^^ mask := ⟨_, rfl⟩
   obtain ⟨r1, hr1⟩ : ∃ v, v = x.l1 ^^^ mask := ⟨_, rfl⟩
@@ -716,95 +725,86 @@ theorem feCnegP_exec {cid : CoreId} {basePc : Nat} (hc : FeCnegPCert cid basePc)
   let r1s := { r₀ with s0 := mask, a3 := r3 }
   let r2s := { r1s with a3 := r5, a4 := c5, a5 := r4 }
   let r3s := { r2s with a2 := b7, a3 := r7, a4 := c7, a5 := r6 }
-  -- Chunk 1 (14 ops): basePc .. basePc + 30
   have hb1 := slBlock4S_exec hc.1 (r := r₀) (r' := r1s) (im := im₀) (im' := im1)
     (pops := []) (pops' := []) (tr := feCnegPTrace1 basePc outPtr xPtr) hload
     (by
-      simp only [feCnegPBlock1, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set,
-        ha0', ha1', ha2', hzero, ho4, ho8, ho12]
+      dsimp only [feCnegPBlock1, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set]
+      rw [ha0', ha1', feExt_zero, feExt_zero, feExt_o4, feExt_o8, feExt_o12]
       exact ⟨trivial, hx.1, trivial, hout.1,
         isLocalWordAddr_off hx.1 (k := 1) (by omega), trivial,
-          isCoreStackAddr_off hout.1 (k := 1) (by omega),
+        isCoreStackAddr_off hout.1 (k := 1) (by omega),
         isLocalWordAddr_off hx.1 (k := 2) (by omega), trivial,
-          isCoreStackAddr_off hout.1 (k := 2) (by omega),
+        isCoreStackAddr_off hout.1 (k := 2) (by omega),
         isLocalWordAddr_off hx.1 (k := 3) (by omega), trivial, trivial,
-          isCoreStackAddr_off hout.1 (k := 3) (by omega),
-        trivial⟩)
+        isCoreStackAddr_off hout.1 (k := 3) (by omega), trivial⟩)
     (by
-      simp only [feCnegPBlock1, feCnegPTrace1, evalSLBlock4S, execMini4S, evalBinOp4,
-        SRegs.get, SRegs.set, ha0', ha1', ha2', hzero, ho4, ho8, ho12,
-        h0r, hskip0 _ 1 _ (by decide) (by decide), h1r,
+      dsimp only [feCnegPBlock1, feCnegPTrace1, evalSLBlock4S, execMini4S, evalBinOp4,
+        SRegs.get, SRegs.set, r1s, im1]
+      rw [ha0', ha1', ha2', feExt_zero, feExt_zero, feExt_o4, feExt_o8, feExt_o12,
+        h0r, ← hmask, ← hr0, hskip0 _ 1 _ (by decide) (by decide), h1r, ← hr1,
         hskip _ 1 2 _ (by decide) (by decide) (by decide), hskip0 _ 2 _ (by decide) (by decide),
-          h2r,
-        hskip _ 2 3 _ (by decide) (by decide) (by decide),
-          hskip _ 1 3 _ (by decide) (by decide) (by decide),
-        hskip0 _ 3 _ (by decide) (by decide), h3r,
-        ← hmask, ← hr0, ← hr1, ← hr2, ← hr3, r1s, im1])
-  -- Chunk 2 (10 ops): basePc + 30 .. basePc + 54
+        h2r, ← hr2, hskip _ 2 3 _ (by decide) (by decide) (by decide),
+        hskip _ 1 3 _ (by decide) (by decide) (by decide), hskip0 _ 3 _ (by decide) (by decide),
+        h3r, ← hr3])
   have h1r4 : im1.readWord ((xPtr + 16#32).extractLsb' 2 10) = x.l4 := by
-    simp only [im1, hskip _ 3 4 _ (by decide) (by decide) (by decide),
+    rw [hskip _ 3 4 _ (by decide) (by decide) (by decide),
       hskip _ 2 4 _ (by decide) (by decide) (by decide),
-        hskip _ 1 4 _ (by decide) (by decide) (by decide),
-      hskip0 _ 4 _ (by decide) (by decide), h4r]
+      hskip _ 1 4 _ (by decide) (by decide) (by decide), hskip0 _ 4 _ (by decide) (by decide), h4r]
   have h1r5 : (im1.writeWord ((outPtr + 16#32).extractLsb' 2 10) r4).readWord
       ((xPtr + 20#32).extractLsb' 2 10) = x.l5 := by
-    simp only [im1, hskip _ 4 5 _ (by decide) (by decide) (by decide),
+    rw [hskip _ 4 5 _ (by decide) (by decide) (by decide),
       hskip _ 3 5 _ (by decide) (by decide) (by decide),
-        hskip _ 2 5 _ (by decide) (by decide) (by decide),
+      hskip _ 2 5 _ (by decide) (by decide) (by decide),
       hskip _ 1 5 _ (by decide) (by decide) (by decide), hskip0 _ 5 _ (by decide) (by decide), h5r]
   have hb2 := slBlock4S_exec hc.2.1 (r := r1s) (r' := r2s) (im := im1) (im' := im2)
     (pops := []) (pops' := []) (tr := feCnegPTrace2 basePc outPtr xPtr) hb1.2
     (by
-      simp only [feCnegPBlock2, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set,
-        r1s, ha0', ha1', ho16, ho20]
+      dsimp only [feCnegPBlock2, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set, r1s]
+      rw [ha0', ha1', feExt_o16, feExt_o20]
       exact ⟨isLocalWordAddr_off hx.1 (k := 4) (by omega), trivial, trivial, trivial,
         isCoreStackAddr_off hout.1 (k := 4) (by omega),
         isLocalWordAddr_off hx.1 (k := 5) (by omega), trivial, trivial, trivial,
         isCoreStackAddr_off hout.1 (k := 5) (by omega), trivial⟩)
     (by
-      simp only [feCnegPBlock2, feCnegPTrace2, evalSLBlock4S, execMini4S, evalBinOp4,
-        SRegs.get, SRegs.set, r1s, r2s, im2, ha0', ha1', ha2', ho16, ho20,
-        h1r4, ← hc4, ← hr4, h1r5, ← hc5, ← hr5])
-  -- Chunk 3 (12 ops): basePc + 54 .. basePc + 82
+      dsimp only [feCnegPBlock2, feCnegPTrace2, evalSLBlock4S, execMini4S, evalBinOp4,
+        SRegs.get, SRegs.set, r1s, r2s, im2]
+      rw [ha0', ha1', ha2', feExt_o16, feExt_o20, h1r4, ← hc4, ← hr4, h1r5, ← hc5, ← hr5])
   have h2r6 : im2.readWord ((xPtr + 24#32).extractLsb' 2 10) = x.l6 := by
-    simp only [im2, im1, hskip _ 5 6 _ (by decide) (by decide) (by decide),
+    rw [hskip _ 5 6 _ (by decide) (by decide) (by decide),
       hskip _ 4 6 _ (by decide) (by decide) (by decide),
-        hskip _ 3 6 _ (by decide) (by decide) (by decide),
+      hskip _ 3 6 _ (by decide) (by decide) (by decide),
       hskip _ 2 6 _ (by decide) (by decide) (by decide),
-        hskip _ 1 6 _ (by decide) (by decide) (by decide),
-      hskip0 _ 6 _ (by decide) (by decide), h6r]
+      hskip _ 1 6 _ (by decide) (by decide) (by decide), hskip0 _ 6 _ (by decide) (by decide), h6r]
   have h2r7 : (im2.writeWord ((outPtr + 24#32).extractLsb' 2 10) r6).readWord
       ((xPtr + 28#32).extractLsb' 2 10) = x.l7 := by
-    simp only [im2, im1, hskip _ 6 7 _ (by decide) (by decide) (by decide),
+    rw [hskip _ 6 7 _ (by decide) (by decide) (by decide),
       hskip _ 5 7 _ (by decide) (by decide) (by decide),
-        hskip _ 4 7 _ (by decide) (by decide) (by decide),
+      hskip _ 4 7 _ (by decide) (by decide) (by decide),
       hskip _ 3 7 _ (by decide) (by decide) (by decide),
-        hskip _ 2 7 _ (by decide) (by decide) (by decide),
+      hskip _ 2 7 _ (by decide) (by decide) (by decide),
       hskip _ 1 7 _ (by decide) (by decide) (by decide), hskip0 _ 7 _ (by decide) (by decide), h7r]
   have hb3 := slBlock4S_exec hc.2.2.1 (r := r2s) (r' := r3s) (im := im2) (im' := im3)
     (pops := []) (pops' := []) (tr := feCnegPTrace3 basePc outPtr xPtr) hb2.2
     (by
-      simp only [feCnegPBlock3, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set,
-        r2s, r1s, ha0', ha1', ho24, ho28]
+      dsimp only [feCnegPBlock3, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set,
+        r2s, r1s]
+      rw [ha0', ha1', feExt_o24, feExt_o28]
       exact ⟨isLocalWordAddr_off hx.1 (k := 6) (by omega), trivial, trivial, trivial, trivial,
         isCoreStackAddr_off hout.1 (k := 6) (by omega), trivial,
         isLocalWordAddr_off hx.1 (k := 7) (by omega), trivial, trivial, trivial,
         isCoreStackAddr_off hout.1 (k := 7) (by omega), trivial⟩)
     (by
-      simp only [feCnegPBlock3, feCnegPTrace3, evalSLBlock4S, execMini4S, evalBinOp4,
-        SRegs.get, SRegs.set, r2s, r1s, r3s, im3, ha0', ha1', ha2', ho24, ho28,
-        h2r6, ← hc5o, ← hc6, ← hr6, ← hc7, h2r7, ← hb7, ← hr7])
+      dsimp only [feCnegPBlock3, feCnegPTrace3, evalSLBlock4S, execMini4S, evalBinOp4,
+        SRegs.get, SRegs.set, r2s, r1s, r3s, im3]
+      rw [ha0', ha1', ha2', feExt_o24, feExt_o28, h2r6, ← hc5o, ← hc6, ← hr6, ← hc7,
+        h2r7, ← hb7, ← hr7])
   have hret := retS_exec hc.2.2.2 r3s im3 hb3.2
-  have he1 : slBlockEndPc basePc (feCnegPBlock1 basePc) = basePc + 30 := by
-    simp only [feCnegPBlock1, slBlockEndPc]
-  have he2 : slBlockEndPc (basePc + 30) (feCnegPBlock2 basePc) = basePc + 54 := by
-    simp only [feCnegPBlock2, slBlockEndPc]
-  have he3 : slBlockEndPc (basePc + 54) (feCnegPBlock3 basePc) = basePc + 82 := by
-    simp only [feCnegPBlock3, slBlockEndPc]
-  rw [he1] at hb1; rw [he2] at hb2; rw [he3] at hb3
-  have hall := ((hb1.1.trans hb2.1).trans hb3.1).trans hret
-  refine hall.conseq (fun c im ⟨hc, him⟩ => ⟨hc.trans hc0Eq.symm, him⟩) fun c' im' ⟨hc', him'⟩ => ?_
-  subst hc' him'
+  rw [show slBlockEndPc basePc (feCnegPBlock1 basePc) = basePc + 30 from rfl] at hb1
+  rw [show slBlockEndPc (basePc + 30) (feCnegPBlock2 basePc) = basePc + 54 from rfl] at hb2
+  rw [show slBlockEndPc (basePc + 54) (feCnegPBlock3 basePc) = basePc + 82 from rfl] at hb3
+  refine (((hb1.1.trans hb2.1).trans hb3.1).trans hret).conseq
+    (fun _ _ h => ⟨h.1.trans hc0Eq.symm, h.2⟩) fun c' im' h => ?_
+  rcases h with ⟨rfl, rfl⟩
   refine ⟨hb3.2, rfl, rfl, by show r3s.ra &&& ~~~1#32 = ra &&& ~~~1#32; rw [hra'], ?_, ?_, ?_⟩
   · have hp := regsPreservedExcept_toCore r₀ r3s (BitVec.ofNat 32 basePc)
       (r3s.ra &&& ~~~1#32) [.s0, .a2, .a3, .a4, .a5] fun reg hr hni => by
@@ -1332,45 +1332,14 @@ theorem feDbl_exec {cid : CoreId} {basePc : Nat} (hc : FeDblCert cid basePc)
         imemAgreeOutside im₀ im' (outPtr.toNat / 4) (outPtr.toNat / 4 + 8)) := by
   let x := imemReadFe8 im₀ xPtr
   let r₀ := SRegs.ofCore c₀
-  have hc0Eq : r₀.toCore (BitVec.ofNat 32 basePc) = c₀ := by
-    rw [← hpc]; exact SRegs.toCore_ofCore hnt hnp
-  have ha0' : r₀.a0 = outPtr := ha0
-  have ha1' : r₀.a1 = xPtr := ha1
-  have hra' : r₀.ra = ra := hra
-  have hzero : ∀ p : BitVec 32, p + (0 : Int64).toBitVec.setWidth 32 = p := fun p => by
-    rw [show (0 : Int64).toBitVec.setWidth 32 = 0#32 from rfl, BitVec.add_zero]
-  have ho4 : (4 : Int64).toBitVec.setWidth 32 = 4#32 := rfl
-  have ho8 : (8 : Int64).toBitVec.setWidth 32 = 8#32 := rfl
-  have ho12 : (12 : Int64).toBitVec.setWidth 32 = 12#32 := rfl
-  have ho16 : (16 : Int64).toBitVec.setWidth 32 = 16#32 := rfl
-  have ho20 : (20 : Int64).toBitVec.setWidth 32 = 20#32 := rfl
-  have ho24 : (24 : Int64).toBitVec.setWidth 32 = 24#32 := rfl
-  have ho28 : (28 : Int64).toBitVec.setWidth 32 = 28#32 := rfl
+  have hc0Eq : r₀.toCore (BitVec.ofNat 32 basePc) = c₀ :=
+    hpc ▸ SRegs.toCore_ofCore hnt hnp
+  have ha0' : r₀.a0 = outPtr := ha0; have ha1' : r₀.a1 = xPtr := ha1; have hra' : r₀.ra = ra := hra
   have hs31 : (31 : Int64).toBitVec.toNat = 31 := rfl
   have hs1 : (1 : Int64).toBitVec.toNat = 1 := rfl
-  have hltO : ∀ i : Nat, i < 8 → (outPtr + BitVec.ofNat 32 (4 * i)).toNat < 0x1000 := fun i hi => by
-    have := bv32_add_const_toNat (a := outPtr) (k := 4 * i) (by omega); omega
-  have hltX : ∀ j : Nat, j < 8 → (xPtr + BitVec.ofNat 32 (4 * j)).toNat < 0x1000 := fun j hj => by
-    have := bv32_add_const_toNat (a := xPtr) (k := 4 * j) (by omega); omega
-  have hneOX : ∀ i j : Nat, i < 8 → j < 8 → i ≠ j →
-      (outPtr + BitVec.ofNat 32 (4 * i)).toNat / 4 ≠ (xPtr + BitVec.ofNat 32 (4 * j)).toNat / 4 :=
-    fun i j hi hj hij => fe8AliasOrDisj_ne hal hout.1.2.2 hx.1.2 hout.2 hx.2 hi hj hij
-  have hskip : ∀ (imA : Imem) (i j : Nat) (val : BitVec 32), i < 8 → j < 8 → i ≠ j →
-      (imA.writeWord ((outPtr + BitVec.ofNat 32 (4 * i)).extractLsb' 2 10) val).readWord
-        ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) =
-      imA.readWord ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) :=
-    fun imA i j val hi hj hij =>
-      writeWord_readWord_ne_off imA (hltO i hi) (hltX j hj) (hneOX i j hi hj hij)
-  have hskip0 : ∀ (imA : Imem) (j : Nat) (val : BitVec 32), 0 < j → j < 8 →
-      (imA.writeWord (outPtr.extractLsb' 2 10) val).readWord
-        ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) =
-      imA.readWord ((xPtr + BitVec.ofNat 32 (4 * j)).extractLsb' 2 10) := by
-    intro imA j val hj0 hj8
-    simpa only [Nat.mul_zero, BitVec.add_zero] using hskip imA 0 j val (by decide) hj8 (by omega)
-  have h0r : im₀.readWord (xPtr.extractLsb' 2 10) = x.l0 := by
-    have h : im₀.readWord ((xPtr + BitVec.ofNat 32 (4 * 0)).extractLsb' 2 10) = x.l0 :=
-      fe8_limb_read im₀ hx.2 (k := 0) (by decide)
-    simpa only [Nat.mul_zero, BitVec.add_zero] using h
+  have hskip := feExt_skip hout hx hal
+  have hskip0 := feExt_skip0 hout hx hal
+  have h0r : im₀.readWord (xPtr.extractLsb' 2 10) = x.l0 := feExt_read0 im₀ hx.2
   have h1r : im₀.readWord ((xPtr + 4#32).extractLsb' 2 10) = x.l1 :=
     fe8_limb_read im₀ hx.2 (k := 1) (by decide)
   have h2r : im₀.readWord ((xPtr + 8#32).extractLsb' 2 10) = x.l2 :=
@@ -1385,7 +1354,6 @@ theorem feDbl_exec {cid : CoreId} {basePc : Nat} (hc : FeDblCert cid basePc)
     fe8_limb_read im₀ hx.2 (k := 6) (by decide)
   have h7r : im₀.readWord ((xPtr + 28#32).extractLsb' 2 10) = x.l7 :=
     fe8_limb_read im₀ hx.2 (k := 7) (by decide)
-  -- Opaque existentials for EVERY intermediate word (zero term blowup!)
   obtain ⟨c, hcc⟩ : ∃ v, v = x.l7.ushiftRight 31 := ⟨_, rfl⟩
   obtain ⟨u7, hu7⟩ : ∃ v, v = (x.l7 <<< 1) ||| (x.l6.ushiftRight 31) := ⟨_, rfl⟩
   obtain ⟨h, hh⟩ : ∃ v, v = if (u7 + c).ult c then 1#32 else 0#32 := ⟨_, rfl⟩
@@ -1426,109 +1394,97 @@ theorem feDbl_exec {cid : CoreId} {basePc : Nat} (hc : FeDblCert cid basePc)
   let r1s := { r₀ with tp := x.l6, s0 := x.l0.ushiftRight 31, a2 := u7, a3 := r0, a4 := h, a5 := k }
   let r2s :=
     { r1s with
-      t0 := c2, s0 := x.l2.ushiftRight 31, s1 := x.l1.ushiftRight 31, a3 := r2,
-      a4 := r1 }
+      t0 := c2, s0 := x.l2.ushiftRight 31, s1 := x.l1.ushiftRight 31, a3 := r2, a4 := r1 }
   let r3s :=
     { r2s with
-      t0 := b5, t1 := b4, s0 := x.l4.ushiftRight 31, s1 := x.l3.ushiftRight 31,
-      a4 := r4 }
+      t0 := b5, t1 := b4, s0 := x.l4.ushiftRight 31, s1 := x.l3.ushiftRight 31, a4 := r4 }
   let r4s :=
     { r3s with
-      t0 := b7, s1 := x.l5.ushiftRight 31, a2 := r7, a3 := d6, a4 := r6,
-      a5 := k7 }
-  -- Chunk 1 (15 ops): basePc .. basePc + 42
+      t0 := b7, s1 := x.l5.ushiftRight 31, a2 := r7, a3 := d6, a4 := r6, a5 := k7 }
   have hchk1 := slBlock4S_exec hc.1 (r := r₀) (r' := r1s) (im := im₀) (im' := im1)
     (pops := []) (pops' := []) (tr := feDblTrace1 basePc outPtr xPtr) hload
     (by
-      simp only [feDblBlock1, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set,
-        ha0', ha1', hzero, ho24, ho28]
+      dsimp only [feDblBlock1, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set]
+      rw [ha0', ha1', feExt_zero, feExt_zero, feExt_o24, feExt_o28]
       exact ⟨isLocalWordAddr_off hx.1 (k := 7) (by omega),
         isLocalWordAddr_off hx.1 (k := 6) (by omega),
         trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
         hx.1, trivial, trivial, trivial, hout.1, trivial⟩)
     (by
-      simp only [feDblBlock1, feDblTrace1, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
-        SRegs.get, SRegs.set, r1s, im1, ha0', ha1', hzero, ho24, ho28, hs31, hs1,
-        h7r, h6r, h0r, ← hcc, ← hu7, ← hh, ← hk, ← hr0])
-  -- Chunk 2 (14 ops): basePc + 42 .. basePc + 80
+      dsimp only [feDblBlock1, feDblTrace1, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
+        SRegs.get, SRegs.set, r1s, im1]
+      rw [ha0', ha1', feExt_zero, feExt_zero, feExt_o24, feExt_o28, hs31, hs1,
+        h7r, h6r, h0r, ← hcc, ← hu7, ← hh, ← hk, ← hr0, feExt_zero])
   have h1r1 : im1.readWord ((xPtr + 4#32).extractLsb' 2 10) = x.l1 := by
-    simp only [im1, hskip0 _ 1 _ (by decide) (by decide), h1r]
+    rw [hskip0 _ 1 _ (by decide) (by decide), h1r]
   have h1r2 : (im1.writeWord ((outPtr + 4#32).extractLsb' 2 10) r1).readWord
       ((xPtr + 8#32).extractLsb' 2 10) = x.l2 := by
-    simp only [im1, hskip _ 1 2 _ (by decide) (by decide) (by decide),
-      hskip0 _ 2 _ (by decide) (by decide), h2r]
+    rw [hskip _ 1 2 _ (by decide) (by decide) (by decide), hskip0 _ 2 _ (by decide) (by decide),
+      h2r]
   have hchk2 := slBlock4S_exec hc.2.1 (r := r1s) (r' := r2s) (im := im1) (im' := im2)
     (pops := []) (pops' := []) (tr := feDblTrace2 basePc outPtr xPtr) hchk1.2
     (by
-      simp only [feDblBlock2, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set,
-        r1s, ha0', ha1', ho4, ho8]
+      dsimp only [feDblBlock2, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set, r1s]
+      rw [ha0', ha1', feExt_o4, feExt_o8]
       exact ⟨isLocalWordAddr_off hx.1 (k := 1) (by omega), trivial, trivial, trivial, trivial,
-        trivial,
-        isCoreStackAddr_off hout.1 (k := 1) (by omega), trivial,
+        trivial, isCoreStackAddr_off hout.1 (k := 1) (by omega), trivial,
         isLocalWordAddr_off hx.1 (k := 2) (by omega), trivial, trivial, trivial, trivial,
         isCoreStackAddr_off hout.1 (k := 2) (by omega), trivial⟩)
     (by
-      simp only [feDblBlock2, feDblTrace2, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
-        SRegs.get, SRegs.set, r1s, r2s, im2, ha0', ha1', ho4, ho8, hs31, hs1,
+      dsimp only [feDblBlock2, feDblTrace2, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
+        SRegs.get, SRegs.set, r1s, r2s, im2]
+      rw [ha0', ha1', feExt_o4, feExt_o8, hs31, hs1,
         h1r1, ← hc1, ← hu1, ← hr1, ← hc2, h1r2, ← hu2, ← hr2])
-  -- Chunk 3 (16 ops): basePc + 80 .. basePc + 130
   have h2r3 : im2.readWord ((xPtr + 12#32).extractLsb' 2 10) = x.l3 := by
-    simp only [im2, im1, hskip _ 2 3 _ (by decide) (by decide) (by decide),
+    rw [hskip _ 2 3 _ (by decide) (by decide) (by decide),
       hskip _ 1 3 _ (by decide) (by decide) (by decide), hskip0 _ 3 _ (by decide) (by decide), h3r]
   have h2r4 : (im2.writeWord ((outPtr + 12#32).extractLsb' 2 10) r3).readWord
       ((xPtr + 16#32).extractLsb' 2 10) = x.l4 := by
-    simp only [im2, im1, hskip _ 3 4 _ (by decide) (by decide) (by decide),
+    rw [hskip _ 3 4 _ (by decide) (by decide) (by decide),
       hskip _ 2 4 _ (by decide) (by decide) (by decide),
-        hskip _ 1 4 _ (by decide) (by decide) (by decide),
-      hskip0 _ 4 _ (by decide) (by decide), h4r]
+      hskip _ 1 4 _ (by decide) (by decide) (by decide), hskip0 _ 4 _ (by decide) (by decide), h4r]
   have hchk3 := slBlock4S_exec hc.2.2.1 (r := r2s) (r' := r3s) (im := im2) (im' := im3)
     (pops := []) (pops' := []) (tr := feDblTrace3 basePc outPtr xPtr) hchk2.2
     (by
-      simp only [feDblBlock3, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set,
-        r2s, r1s, ha0', ha1', ho12, ho16]
+      dsimp only [feDblBlock3, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set, r2s, r1s]
+      rw [ha0', ha1', feExt_o12, feExt_o16]
       exact ⟨trivial, trivial, isLocalWordAddr_off hx.1 (k := 3) (by omega), trivial, trivial,
-        trivial,
-        trivial, trivial, isCoreStackAddr_off hout.1 (k := 3) (by omega),
+        trivial, trivial, trivial, isCoreStackAddr_off hout.1 (k := 3) (by omega),
         isLocalWordAddr_off hx.1 (k := 4) (by omega), trivial, trivial, trivial, trivial, trivial,
         isCoreStackAddr_off hout.1 (k := 4) (by omega), trivial⟩)
     (by
       dsimp only [feDblBlock3, feDblTrace3, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
         SRegs.get, SRegs.set, r2s, r1s, r3s, im3]
-      simp only [ha0', ha1', ho12, ho16, hs31, hs1]
-      rw [← hc3, ← hb3, h2r3, ← hu3, ← hb4, ← hr3, h2r4, ← hu4, ← hb5, ← hr4])
-  -- Chunk 4 (17 ops): basePc + 130 .. basePc + 178
+      rw [ha0', ha1', feExt_o12, feExt_o16, hs31, hs1,
+        ← hc3, ← hb3, h2r3, ← hu3, ← hb4, ← hr3, h2r4, ← hu4, ← hb5, ← hr4])
   have h3r5 : im3.readWord ((xPtr + 20#32).extractLsb' 2 10) = x.l5 := by
-    simp only [im3, im2, im1, hskip _ 4 5 _ (by decide) (by decide) (by decide),
+    rw [hskip _ 4 5 _ (by decide) (by decide) (by decide),
       hskip _ 3 5 _ (by decide) (by decide) (by decide),
-        hskip _ 2 5 _ (by decide) (by decide) (by decide),
+      hskip _ 2 5 _ (by decide) (by decide) (by decide),
       hskip _ 1 5 _ (by decide) (by decide) (by decide), hskip0 _ 5 _ (by decide) (by decide), h5r]
   have hchk4 := slBlock4S_exec hc.2.2.2.1 (r := r3s) (r' := r4s) (im := im3) (im' := im4)
     (pops := []) (pops' := []) (tr := feDblTrace4 basePc outPtr xPtr) hchk3.2
     (by
-      simp only [feDblBlock4, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set,
-        r3s, r2s, r1s, ha0', ha1', ho20, ho24, ho28]
+      dsimp only [feDblBlock4, SLBlock4PreS, Mini4PreS, execMini4S, SRegs.get, SRegs.set,
+        r3s, r2s, r1s]
+      rw [ha0', ha1', feExt_o20, feExt_o24, feExt_o28]
       exact ⟨isLocalWordAddr_off hx.1 (k := 5) (by omega), trivial, trivial, trivial, trivial,
-        trivial,
-        isCoreStackAddr_off hout.1 (k := 5) (by omega), trivial, trivial, trivial, trivial, trivial,
-        trivial, trivial, isCoreStackAddr_off hout.1 (k := 6) (by omega), trivial,
+        trivial, isCoreStackAddr_off hout.1 (k := 5) (by omega), trivial, trivial, trivial, trivial,
+        trivial, trivial, trivial, isCoreStackAddr_off hout.1 (k := 6) (by omega), trivial,
         isCoreStackAddr_off hout.1 (k := 7) (by omega), trivial⟩)
     (by
-      simp only [feDblBlock4, feDblTrace4, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
-        SRegs.get, SRegs.set, r3s, r2s, r1s, r4s, im4, ha0', ha1', ho20, ho24, ho28, hs31, hs1,
+      dsimp only [feDblBlock4, feDblTrace4, evalSLBlock4S, execMini4S, evalBinOp4, evalImmOp4,
+        SRegs.get, SRegs.set, r3s, r2s, r1s, r4s, im4]
+      rw [ha0', ha1', feExt_o20, feExt_o24, feExt_o28, hs31, hs1,
         BitVec.zero_add, h3r5, ← hu5, ← hb6, ← hr5, ← hd6, ← hu6, ← hb7, ← hr6, ← hk7, ← hr7])
   have hret := retS_exec hc.2.2.2.2 r4s im4 hchk4.2
-  have he1 : slBlockEndPc basePc (feDblBlock1 basePc) = basePc + 42 := by
-    simp only [feDblBlock1, slBlockEndPc]
-  have he2 : slBlockEndPc (basePc + 42) (feDblBlock2 basePc) = basePc + 80 := by
-    simp only [feDblBlock2, slBlockEndPc]
-  have he3 : slBlockEndPc (basePc + 80) (feDblBlock3 basePc) = basePc + 130 := by
-    simp only [feDblBlock3, slBlockEndPc]
-  have he4 : slBlockEndPc (basePc + 130) (feDblBlock4 basePc) = basePc + 178 := by
-    simp only [feDblBlock4, slBlockEndPc]
-  rw [he1] at hchk1; rw [he2] at hchk2; rw [he3] at hchk3; rw [he4] at hchk4
-  have hall := (((hchk1.1.trans hchk2.1).trans hchk3.1).trans hchk4.1).trans hret
-  refine hall.conseq (fun c im ⟨hc, him⟩ => ⟨hc.trans hc0Eq.symm, him⟩) fun c' im' ⟨hc', him'⟩ => ?_
-  subst hc' him'
+  rw [show slBlockEndPc basePc (feDblBlock1 basePc) = basePc + 42 from rfl] at hchk1
+  rw [show slBlockEndPc (basePc + 42) (feDblBlock2 basePc) = basePc + 80 from rfl] at hchk2
+  rw [show slBlockEndPc (basePc + 80) (feDblBlock3 basePc) = basePc + 130 from rfl] at hchk3
+  rw [show slBlockEndPc (basePc + 130) (feDblBlock4 basePc) = basePc + 178 from rfl] at hchk4
+  refine ((((hchk1.1.trans hchk2.1).trans hchk3.1).trans hchk4.1).trans hret).conseq
+    (fun _ _ h => ⟨h.1.trans hc0Eq.symm, h.2⟩) fun c' im' h => ?_
+  rcases h with ⟨rfl, rfl⟩
   have harith :=
     feDbl_arith x c u7 h k r0 c1 u1 r1 c2 u2 r2 c3 b3 u3 b4 r3 u4 b5 r4 u5 b6 r5 d6 u6 b7 r6 k7 r7
     hcc hu7 hh hk hr0 hc1 hu1 hr1 hc2 hu2 hr2 hc3 hb3 hu3 hb4 hr3 hu4 hb5 hr4 hu5 hb6 hr5 hd6 hu6
@@ -1540,12 +1496,9 @@ theorem feDbl_exec {cid : CoreId} {basePc : Nat} (hc : FeDblCert cid basePc)
         (simp only [Reg.tp, Reg.t0, Reg.t1, Reg.s0, Reg.s1, Reg.a2, Reg.a3, Reg.a4, Reg.a5,
           List.mem_cons, true_or, or_true, not_true_eq_false] at hni)
     rwa [hc0Eq] at hp
-  · rw [him4Eq, imemReadFe8_write8 im₀ hout.1.2.2 hout.2]
-    exact harith.1
-  · rw [him4Eq, imemReadFe8_write8 im₀ hout.1.2.2 hout.2]
-    exact harith.2
-  · rw [him4Eq]
-    exact imemWrite8_agreeOutside im₀ hout.1.2.2 hout.2 _ _ _ _ _ _ _ _
+  · rw [him4Eq, imemReadFe8_write8 im₀ hout.1.2.2 hout.2]; exact harith.1
+  · rw [him4Eq, imemReadFe8_write8 im₀ hout.1.2.2 hout.2]; exact harith.2
+  · rw [him4Eq]; exact imemWrite8_agreeOutside im₀ hout.1.2.2 hout.2 _ _ _ _ _ _ _ _
 
 theorem c0_feDbl_cert : FeDblCert 0 0x0604 := by decide +kernel
 theorem c1_feDbl_cert : FeDblCert 1 0x05f4 := by decide +kernel

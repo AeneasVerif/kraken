@@ -32,6 +32,32 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.P256.Subr
 
 @[expose] public section
 
+private theorem sregs_sp_ofCore (c : BioCoreState) : (SRegs.ofCore c).sp = c.regs.get .sp := rfl
+
+private theorem sl_step {pc n : Nat} {b : List (Nat × MiniOp4 × Nat)}
+    {c : BioCoreState} {im : Imem} {tr2 : List CoreStepSpec}
+    {Q : BioCoreState → Imem → Prop}
+    (hcert : decodeSLBlock4 1 pc n = some b) (him : ImemMatchesImage im (imgOfCore 1))
+    (hnt : c.trapped = false) (hnp : c.pendingWb = none) (hpc : c.pc = BitVec.ofNat 32 pc)
+    (hpre : SLBlock4PreS 1 b (SRegs.ofCore c) im [])
+    (hcont : ∀ c' im',
+      c' = (evalSLBlock4S b (SRegs.ofCore c) im []).1.toCore (BitVec.ofNat 32 (slBlockEndPc pc b)) →
+      im' = (evalSLBlock4S b (SRegs.ofCore c) im []).2.1 →
+      CoreObsIoExec 1 tr2 (fun c0 im0 => c0 = c' ∧ im0 = im') Q) :
+    CoreObsIoExec 1 ((evalSLBlock4S b (SRegs.ofCore c) im []).2.2.2 ++ tr2)
+      (fun c0 im0 => c0 = c ∧ im0 = im) Q :=
+  ((coreObsIoExec_of_slBlock4S hcert (SRegs.ofCore c) im []
+      (coreImemLoaded_of_imemMatchesImage 1 him) hpre).1.conseq
+    (fun _ _ h => ⟨h.1.trans (hpc ▸ SRegs.toCore_ofCore hnt hnp).symm, h.2⟩)
+    fun _ _ h => h).trans (coreObsIoExec_pointwise fun c' im' h => hcont c' im' h.1 h.2)
+
+private theorem sp_eq {a b d : BitVec 32} (h : a = c1Sp)
+    (heq : c1Sp + d = b := by decide +kernel) : a + d = b := h ▸ heq
+private theorem bv_zadd_eq {a b : BitVec 32} (h : a = b) : 0#32 + a = b := by
+  rw [BitVec.zero_add, h]
+private theorem bv_addz_eq {a b : BitVec 32} (h : a = b) : a + 0#32 = b := by
+  rw [BitVec.add_zero, h]
+
 /-! ## 1. Stage 1–6 Trace Slices & Helper Lemmas -/
 
 noncomputable def c1Stages1to2Trace (px : Nat) (M : Ecdh4Model) : List CoreStepSpec :=
@@ -282,14 +308,15 @@ theorem c1_stages1to2_exec (px : Nat) (M : Ecdh4Model)
         (imemReadFe8 im' c1Qy).val = M.st2.y1p ∧
         (imemReadFe8 im' (c1TblY 0)).val = M.st1.tblY0 ∧
         (imemReadFe8 im' (c1TblY 1)).val = M.st2.y2p) := by
-  refine coreObsIoExec_pointwise fun c₀ im₀ ⟨him0, hnt0, hnp0, hpc0⟩ => ?_
+  refine coreObsIoExec_pointwise fun c₀ im₀ h_pt => ?_
+  rcases h_pt with ⟨him0, hnt0, hnp0, hpc0⟩
   dsimp only [c1Stages1to2Trace]
   simp only [List.flatten_cons, List.flatten_nil]
   -- 0x0000: sp = c1Sp
   let r₀ := SRegs.ofCore c₀
   have hc0 : r₀.toCore 0#32 = c₀ := by rw [← hpc0]; exact SRegs.toCore_ofCore hnt0 hnp0
   have hb0 := (coreObsIoExec_of_slBlock4S c1_st10_parts.1 r₀ im₀ []
-    (coreImemLoaded_of_imemMatchesImage 1 him0) (by simp [SLBlock4PreS, c1B_0000, Mini4PreS])).1
+    (coreImemLoaded_of_imemMatchesImage 1 him0) ⟨trivial, trivial, trivial⟩).1
   dsimp only [evalSLBlock4S, c1B_0000, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb0
   refine (hb0.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc0.symm, himx⟩) fun _ _ h => h).trans
@@ -326,67 +353,59 @@ theorem c1_stages1to2_exec (px : Nat) (M : Ecdh4Model)
       refine ⟨himA, rfl, rfl, ?_, rfl, rfl⟩
       dsimp only
       decide)
-  refine hev0.trans (coreObsIoExec_pointwise fun c₃ im₃ ⟨him3, hnt3, hnp3, hpc3, hsp3,
-    him3Eq⟩ => ?_)
+  refine hev0.trans (coreObsIoExec_pointwise fun c₃ im₃ h_pt => ?_)
+  rcases h_pt with ⟨him3, hnt3, hnp3, hpc3, hsp3, him3Eq⟩
   rw [him3Eq] at him3 ⊢
   -- 0x000e: m2h(px, R2)
   refine (c1_call_m2h c1_st11_parts.2.2.2.2.2.1 (by decide) (by decide) px ecdh4R2
     him3 hnt3 hnp3 hpc3 hsp3).trans
-    (coreObsIoExec_pointwise fun c₄ im₄ ⟨him4, hnt4, hnp4, hpc4, hsp4, hag4⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₄ im₄ h_pt => ?_)
+  rcases h_pt with ⟨him4, hnt4, hnp4, hpc4, hsp4, hag4⟩
   have hsh4 : im₄.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh 0) := by
     rw [hag4 904 (by decide) (by decide)]; exact hshA
   -- 0x0012: evWait(4, 0)
-  let r₄ := SRegs.ofCore c₄
-  have hc4 : r₄.toCore 0x0012#32 = c₄ := by rw [← hpc4]; exact SRegs.toCore_ofCore hnt4 hnp4
-  have hb4 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.1 r₄ im₄ []
-    (coreImemLoaded_of_imemMatchesImage 1 him4) (by simp [SLBlock4PreS, c1B_0012, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0012, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb4
-  refine (hb4.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc4.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₅ im₅ ⟨hc5, him5⟩ => ?_)
-  subst hc5
-  rw [him5]
+  refine sl_step c1_st10_parts.2.2.1 him4 hnt4 hnp4 hpc4
+    ⟨trivial, trivial⟩
+    fun _ im₅ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0012, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₅
   refine (c1_call_evWait c1_st11_parts.2.2.2.2.2.2.1 (by decide) (by decide) 4#32 0 (by decide)
     him4 rfl rfl rfl (by exact hsp4) rfl hsh4).trans
-    (coreObsIoExec_pointwise fun c₆ im₆ ⟨him6Eq, him6, hnt6, hnp6, hpc6, hsp6⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₆ im₆ h_pt => ?_)
+  rcases h_pt with ⟨him6Eq, him6, hnt6, hnp6, hpc6, hsp6⟩
   rw [him6Eq] at him6 ⊢
   -- 0x0016: pop8_f3(c1CurY, y2M)
-  let r₆ := SRegs.ofCore c₆
-  have hc6 : r₆.toCore 0x0016#32 = c₆ := by rw [← hpc6]; exact SRegs.toCore_ofCore hnt6 hnp6
-  have hsp6' : r₆.sp = c1Sp := hsp6
-  have hb6 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.1 r₆ im₄ []
-    (coreImemLoaded_of_imemMatchesImage 1 him6) (by simp [SLBlock4PreS, c1B_0016, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0016, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb6
-  refine (hb6.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc6.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₇ im₇ ⟨hc7, him7⟩ => ?_)
-  subst hc7
-  rw [him7]
+  refine sl_step c1_st10_parts.2.2.2.1 him6 hnt6 hnp6 hpc6
+    ⟨trivial, trivial⟩
+    fun _ im₇ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0016, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₇
   refine (c1_call_pop8 c1_pop8_f3_cert c1_st11_parts.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (ptr := c1CurY) (ws := w8OfNat M.st1.y2M) him6 rfl rfl rfl (by exact hsp6')
-    (by simp [SRegs.toCore, BioRegs.get, hsp6', c1Sp, c1CurY]) (w8_len _) c1_stack_curY
+    (ptr := c1CurY) (ws := w8OfNat M.st1.y2M) him6 rfl rfl rfl (by exact hsp6)
+    (sp_eq hsp6) (w8_len _) c1_stack_curY
     (by decide)).trans
-    (coreObsIoExec_pointwise fun c₈ im₈ ⟨him8, hnt8, hnp8, hpc8, hsp8, hy8W, hag8⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₈ im₈ h_pt => ?_)
+  rcases h_pt with ⟨him8, hnt8, hnp8, hpc8, hsp8, hy8W, hag8⟩
   have hy8Val : (imemReadFe8 im₈ c1CurY).val = M.st1.y2M := c1_readFe8_of_words hy8W hY2MLt
   -- 0x001a: feFreeze(c1TblY 0, c1CurY)
-  let r₈ := SRegs.ofCore c₈
-  have hc8 : r₈.toCore 0x001a#32 = c₈ := by rw [← hpc8]; exact SRegs.toCore_ofCore hnt8 hnp8
-  have hsp8' : r₈.sp = c1Sp := hsp8
-  have hb8 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.1 r₈ im₈ []
-    (coreImemLoaded_of_imemMatchesImage 1 him8) (by simp [SLBlock4PreS, c1B_001a, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_001a, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb8
-  refine (hb8.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc8.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₉ im₉ ⟨hc9, him9⟩ => ?_)
-  subst hc9
-  rw [him9]
+  refine sl_step c1_st10_parts.2.2.2.2.1 him8 hnt8 hnp8 hpc8
+    ⟨trivial, trivial, trivial⟩
+    fun _ im₉ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_001a, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₉
   refine (c1_call_feFreeze c1_st11_parts.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (outPtr := c1TblY 0) (xPtr := c1CurY) him8 rfl rfl rfl (by exact hsp8')
-    (by simp [SRegs.toCore, BioRegs.get, hsp8', c1Sp, c1TblY])
-    (by simp [SRegs.toCore, BioRegs.get, hsp8', c1Sp, c1CurY])
+    (outPtr := c1TblY 0) (xPtr := c1CurY) him8 rfl rfl rfl (by exact hsp8)
+    (sp_eq hsp8)
+    (sp_eq hsp8)
     (c1_stack_tblY (by decide)) (by decide) c1_stack_curY).trans
-    (coreObsIoExec_pointwise fun c₁₀ im₁₀ ⟨him10, hnt10, hnp10, hpc10, hsp10, ht0_10, _,
-      hag10⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₀ im₁₀ h_pt => ?_)
+  rcases h_pt with ⟨him10, hnt10, hnp10, hpc10, hsp10, ht0_10, _, hag10⟩
   have ht0Val10 : (imemReadFe8 im₁₀ (c1TblY 0)).val = M.st1.tblY0 := by
     rw [ht0_10, hy8Val, ← hTblY0]
   have hsh10 : im₁₀.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh 0) := by
@@ -394,78 +413,70 @@ theorem c1_stages1to2_exec (px : Nat) (M : Ecdh4Model)
   -- 0x0020: syncAllC1(0 -> 1)
   refine (c1_call_syncAll c1_st11_parts.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide) 0
     him10 hnt10 hnp10 hpc10 hsp10 hsh10).trans
-    (coreObsIoExec_pointwise fun c₁₁ im₁₁ ⟨him11, hnt11, hnp11, hpc11, hsp11, hsh11, hag11⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₁ im₁₁ h_pt => ?_)
+  rcases h_pt with ⟨him11, hnt11, hnp11, hpc11, hsp11, hsh11, hag11⟩
   -- Stage 2: 0x0022 evWait(4, 1) -> m2h -> pop8_f3(c1Qy) -> m2h -> pop8_f0(c1T0) -> feDbl -> feSub
   -- -> copy8 -> syncAllC1
-  let r₁₁ := SRegs.ofCore c₁₁
-  have hc11 : r₁₁.toCore 0x0022#32 = c₁₁ := by rw [← hpc11]; exact SRegs.toCore_ofCore hnt11 hnp11
-  have hb11 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.1 r₁₁ im₁₁ []
-    (coreImemLoaded_of_imemMatchesImage 1 him11) (by simp [SLBlock4PreS, c1B_0022, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0022, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb11
-  refine (hb11.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc11.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₁₂ im₁₂ ⟨hc12, him12⟩ => ?_)
-  subst hc12
-  rw [him12]
+  refine sl_step c1_st10_parts.2.2.2.2.2.1 him11 hnt11 hnp11 hpc11
+    ⟨trivial, trivial⟩
+    fun _ im₁₂ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0022, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₁₂
   refine (c1_call_evWait c1_st11_parts.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide) 4#32 1
     (by decide) him11 rfl rfl rfl (by exact hsp11) rfl hsh11).trans
-    (coreObsIoExec_pointwise fun c₁₃ im₁₃ ⟨him13Eq, him13, hnt13, hnp13, hpc13, hsp13⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₃ im₁₃ h_pt => ?_)
+  rcases h_pt with ⟨him13Eq, him13, hnt13, hnp13, hpc13, hsp13⟩
   rw [him13Eq] at him13 ⊢
   refine (c1_call_m2h c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
     M.st1.pxM M.st2.dVal him13 hnt13 hnp13 hpc13 hsp13).trans
-    (coreObsIoExec_pointwise fun c₁₄ im₁₄ ⟨him14, hnt14, hnp14, hpc14, hsp14, hag14⟩ => ?_)
-  let r₁₄ := SRegs.ofCore c₁₄
-  have hc14 : r₁₄.toCore 0x002a#32 = c₁₄ := by rw [← hpc14]; exact SRegs.toCore_ofCore hnt14 hnp14
-  have hsp14' : r₁₄.sp = c1Sp := hsp14
-  have hb14 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.1 r₁₄ im₁₄ []
-    (coreImemLoaded_of_imemMatchesImage 1 him14) (by simp [SLBlock4PreS, c1B_002a, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_002a, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb14
-  refine (hb14.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc14.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₁₅ im₁₅ ⟨hc15, him15⟩ => ?_)
-  subst hc15
-  rw [him15]
+    (coreObsIoExec_pointwise fun c₁₄ im₁₄ h_pt => ?_)
+  rcases h_pt with ⟨him14, hnt14, hnp14, hpc14, hsp14, hag14⟩
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.1 him14 hnt14 hnp14 hpc14
+    ⟨trivial, trivial⟩
+    fun _ im₁₅ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_002a, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₁₅
   refine (c1_call_pop8 c1_pop8_f3_cert c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide)
-    (by decide) (ptr := c1Qy) (ws := w8OfNat M.st2.y1p) him14 rfl rfl rfl (by exact hsp14')
-    (by simp [SRegs.toCore, BioRegs.get, hsp14', c1Sp, c1Qy]) (w8_len _) c1_stack_qy
+    (by decide) (ptr := c1Qy) (ws := w8OfNat M.st2.y1p) him14 rfl rfl rfl (by exact hsp14)
+    (sp_eq hsp14) (w8_len _) c1_stack_qy
     (by decide)).trans
-    (coreObsIoExec_pointwise fun c₁₆ im₁₆ ⟨him16, hnt16, hnp16, hpc16, hsp16, hqy16W, hag16⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₆ im₁₆ h_pt => ?_)
+  rcases h_pt with ⟨him16, hnt16, hnp16, hpc16, hsp16, hqy16W, hag16⟩
   refine (c1_call_m2h c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
     M.st2.mm M.st2.dX him16 hnt16 hnp16 hpc16 hsp16).trans
-    (coreObsIoExec_pointwise fun c₁₇ im₁₇ ⟨him17, hnt17, hnp17, hpc17, hsp17, hag17⟩ => ?_)
-  let r₁₇ := SRegs.ofCore c₁₇
-  have hc17 : r₁₇.toCore 0x0032#32 = c₁₇ := by rw [← hpc17]; exact SRegs.toCore_ofCore hnt17 hnp17
-  have hsp17' : r₁₇.sp = c1Sp := hsp17
-  have hb17 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.1 r₁₇ im₁₇ []
-    (coreImemLoaded_of_imemMatchesImage 1 him17) (by simp [SLBlock4PreS, c1B_0032, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0032, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb17
-  refine (hb17.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc17.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₁₈ im₁₈ ⟨hc18, him18⟩ => ?_)
-  subst hc18
-  rw [him18]
+    (coreObsIoExec_pointwise fun c₁₇ im₁₇ h_pt => ?_)
+  rcases h_pt with ⟨him17, hnt17, hnp17, hpc17, hsp17, hag17⟩
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.1 him17 hnt17 hnp17 hpc17
+    ⟨trivial, trivial⟩
+    fun _ im₁₈ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0032, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₁₈
   refine (c1_call_pop8 c1_pop8_f0_cert c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide)
-    (by decide) (ptr := c1T0) (ws := w8OfNat M.st2.pVal) him17 rfl rfl rfl (by exact hsp17')
-    (by simp [SRegs.toCore, BioRegs.get, hsp17', c1Sp, c1T0]) (w8_len _) c1_stack_t0
+    (by decide) (ptr := c1T0) (ws := w8OfNat M.st2.pVal) him17 rfl rfl rfl (by exact hsp17)
+    (sp_eq hsp17) (w8_len _) c1_stack_t0
     (by decide)).trans
-    (coreObsIoExec_pointwise fun c₁₉ im₁₉ ⟨him19, hnt19, hnp19, hpc19, hsp19, ht0_19W, hag19⟩ => ?_)
-  let r₁₉ := SRegs.ofCore c₁₉
-  have hc19 : r₁₉.toCore 0x0036#32 = c₁₉ := by rw [← hpc19]; exact SRegs.toCore_ofCore hnt19 hnp19
-  have hsp19' : r₁₉.sp = c1Sp := hsp19
-  have hb19 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.1 r₁₉ im₁₉ []
-    (coreImemLoaded_of_imemMatchesImage 1 him19) (by simp [SLBlock4PreS, c1B_0036, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0036, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb19
-  refine (hb19.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc19.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₂₀ im₂₀ ⟨hc20, him20⟩ => ?_)
-  subst hc20
-  rw [him20]
+    (coreObsIoExec_pointwise fun c₁₉ im₁₉ h_pt => ?_)
+  rcases h_pt with ⟨him19, hnt19, hnp19, hpc19, hsp19, ht0_19W, hag19⟩
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.2.1 him19 hnt19 hnp19 hpc19
+    ⟨trivial, trivial, trivial⟩
+    fun _ im₂₀ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0036, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₂₀
   refine (c1_call_feDbl c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (outPtr := c1T0) (xPtr := c1T0) him19 rfl rfl rfl (by exact hsp19')
-    (by simp [SRegs.toCore, BioRegs.get, hsp19', c1Sp, c1T0])
-    (by simp [SRegs.toCore, BioRegs.get, hsp19', c1Sp, c1T0])
+    (outPtr := c1T0) (xPtr := c1T0) him19 rfl rfl rfl (by exact hsp19)
+    (sp_eq hsp19)
+    (sp_eq hsp19)
     c1_stack_t0 (by decide) ⟨c1_local_of_stack c1_stack_t0.1, c1_stack_t0.2⟩ (.inl rfl)).trans
-    (coreObsIoExec_pointwise fun c₂₁ im₂₁ ⟨him21, hnt21, hnp21, hpc21, hsp21, ht0_21, hag21⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂₁ im₂₁ h_pt => ?_)
+  rcases h_pt with ⟨him21, hnt21, hnp21, hpc21, hsp21, ht0_21, hag21⟩
   have ht0Val21 : (imemReadFe8 im₂₁ c1T0).val = M.st2.twoP := by
     rw [ht0_21, c1_readFe8_of_words ht0_19W hPValLt, ← hTwoP]
   have hqyVal21 : (imemReadFe8 im₂₁ c1Qy).val = M.st2.y1p := by
@@ -473,44 +484,38 @@ theorem c1_stages1to2_exec (px : Nat) (M : Ecdh4Model)
       c1_readFe8_of_agree hag19 (by decide) (by decide) (by decide),
       c1_readFe8_of_agree hag17 (by decide) (by decide) (by decide)]
     exact c1_readFe8_of_words hqy16W hY1pLt
-  let r₂₁ := SRegs.ofCore c₂₁
-  have hc21 : r₂₁.toCore 0x003c#32 = c₂₁ := by rw [← hpc21]; exact SRegs.toCore_ofCore hnt21 hnp21
-  have hsp21' : r₂₁.sp = c1Sp := hsp21
-  have hb21 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.1 r₂₁ im₂₁ []
-    (coreImemLoaded_of_imemMatchesImage 1 him21) (by simp [SLBlock4PreS, c1B_003c, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_003c, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb21
-  refine (hb21.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc21.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₂₂ im₂₂ ⟨hc22, him22⟩ => ?_)
-  subst hc22
-  rw [him22]
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.2.2.1 him21 hnt21 hnp21 hpc21
+    ⟨trivial, trivial, trivial, trivial⟩
+    fun _ im₂₂ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_003c, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₂₂
   refine (c1_call_feSub c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (outPtr := c1CurY) (xPtr := c1T0) (yPtr := c1Qy) him21 rfl rfl rfl (by exact hsp21')
-    (by simp [SRegs.toCore, BioRegs.get, hsp21', c1Sp, c1CurY])
-    (by simp [SRegs.toCore, BioRegs.get, hsp21', c1Sp, c1T0])
-    (by simp [SRegs.toCore, BioRegs.get, hsp21', c1Sp, c1Qy])
+    (outPtr := c1CurY) (xPtr := c1T0) (yPtr := c1Qy) him21 rfl rfl rfl (by exact hsp21)
+    (sp_eq hsp21)
+    (sp_eq hsp21)
+    (sp_eq hsp21)
     c1_stack_curY (by decide) c1_stack_t0 c1_stack_qy).trans
-    (coreObsIoExec_pointwise fun c₂₃ im₂₃ ⟨him23, hnt23, hnp23, hpc23, hsp23, hy23, hag23⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂₃ im₂₃ h_pt => ?_)
+  rcases h_pt with ⟨him23, hnt23, hnp23, hpc23, hsp23, hy23, hag23⟩
   have hy23Val : (imemReadFe8 im₂₃ c1CurY).val = M.st2.y2p := by
     rw [hy23, ht0Val21, hqyVal21, ← hY2p]
-  let r₂₃ := SRegs.ofCore c₂₃
-  have hc23 : r₂₃.toCore 0x0044#32 = c₂₃ := by rw [← hpc23]; exact SRegs.toCore_ofCore hnt23 hnp23
-  have hsp23' : r₂₃.sp = c1Sp := hsp23
-  have hb23 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.1 r₂₃ im₂₃ []
-    (coreImemLoaded_of_imemMatchesImage 1 him23) (by simp [SLBlock4PreS, c1B_0044, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0044, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb23
-  refine (hb23.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc23.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₂₄ im₂₄ ⟨hc24, him24⟩ => ?_)
-  subst hc24
-  rw [him24]
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.2.2.2.1 him23 hnt23 hnp23 hpc23
+    ⟨trivial, trivial, trivial⟩
+    fun _ im₂₄ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0044, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₂₄
   refine (c1_call_copy8 c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (src := c1CurY) (dst := c1TblY 1) him23 rfl rfl rfl (by exact hsp23')
-    (by simp [SRegs.toCore, BioRegs.get, hsp23', c1Sp, c1CurY])
-    (by simp [SRegs.toCore, BioRegs.get, hsp23', c1Sp, c1TblY])
+    (src := c1CurY) (dst := c1TblY 1) him23 rfl rfl rfl (by exact hsp23)
+    (sp_eq hsp23)
+    (sp_eq hsp23)
     ⟨c1_local_of_stack c1_stack_curY.1, c1_stack_curY.2⟩ (c1_stack_tblY (by decide)) (by decide)
     (by decide)).trans
-    (coreObsIoExec_pointwise fun c₂₅ im₂₅ ⟨him25, hnt25, hnp25, hpc25, hsp25, ht1_25, hag25⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂₅ im₂₅ h_pt => ?_)
+  rcases h_pt with ⟨him25, hnt25, hnp25, hpc25, hsp25, ht1_25, hag25⟩
   have hsh25 : im₂₅.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh 1) := by
     rw [hag25 904 (by decide) (by decide), hag23 904 (by decide) (by decide),
       hag21 904 (by decide) (by decide), hag19 904 (by decide) (by decide),
@@ -519,19 +524,20 @@ theorem c1_stages1to2_exec (px : Nat) (M : Ecdh4Model)
     exact hsh11
   refine (c1_call_syncAll c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide)
     (by decide) 1 him25 hnt25 hnp25 hpc25 hsp25 hsh25).trans
-    (coreObsIoExec_pointwise fun c₂₆ im₂₆ ⟨him26, hnt26, hnp26, hpc26, hsp26, hsh26, hag26⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂₆ im₂₆ h_pt => ?_)
+  rcases h_pt with ⟨him26, hnt26, hnp26, hpc26, hsp26, hsh26, hag26⟩
   -- 0x004c: S_WIN = 2
   let r₂₆ := SRegs.ofCore c₂₆
   have hc26 : r₂₆.toCore 0x004c#32 = c₂₆ := by rw [← hpc26]; exact SRegs.toCore_ofCore hnt26 hnp26
-  have hsp26' : r₂₆.sp = c1Sp := hsp26
+  have hsp26 : r₂₆.sp = c1Sp := hsp26
   have hb26 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.1 r₂₆ im₂₆ []
     (coreImemLoaded_of_imemMatchesImage 1 him26)
     (by
-      simp [SLBlock4PreS, c1B_004c, Mini4PreS, SRegs.get, SRegs.set, execMini4S, hsp26', c1Sp,
+      simp [SLBlock4PreS, c1B_004c, Mini4PreS, SRegs.get, SRegs.set, execMini4S, hsp26, c1Sp,
         isCoreStackAddr, coreStackBase])).1
   dsimp only [evalSLBlock4S, c1B_004c, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb26
-  rw [show r₂₆.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp26']; decide,
+  rw [show r₂₆.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp26]; decide,
     show BitVec.extractLsb' 2 10 c1IterAddr = BitVec.ofNat 10 905 by decide] at hb26
   refine (hb26.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc26.symm, himx⟩) fun _ _ h => h).trans
     (CoreObsIoExec.nil fun c' im' ⟨hc', him'⟩ => ?_)
@@ -567,7 +573,7 @@ theorem c1_stages1to2_exec (px : Nat) (M : Ecdh4Model)
   have ht1F : (imemReadFe8 imF (c1TblY 1)).val = M.st2.y2p := by
     rw [c1_readFe8_of_agree hagF (by decide) (by decide) (by decide),
       c1_readFe8_of_agree hag26 (by decide) (by decide) (by decide), ht1_25, hy23Val]
-  exact ⟨himF, rfl, rfl, rfl, hsp26', hshF, hwinF, hyF, hqyF, ht0F, ht1F⟩
+  exact ⟨himF, rfl, rfl, rfl, hsp26, hshF, hwinF, hyF, hqyF, ht0F, ht1F⟩
 
 /-! ## 3. Stage 3 ZADDU Iteration & Stages 3–4 (`0x0050..0x00c8`) -/
 
@@ -673,81 +679,71 @@ private theorem c1_zaddu_part1_exec (b : Fin 3) (zs : Ecdh4ZadduStep)
   dsimp only [c1ZadduPart1Trace]
   simp only [List.flatten_cons, List.flatten_nil]
   -- 0x0050: feSub(c1T0, c1CurY, c1Qy)
-  let r₀ := SRegs.ofCore c₀
-  have hc0 : r₀.toCore 0x0050#32 = c₀ := by rw [← hpc]; exact SRegs.toCore_ofCore hnt hnp
-  have hsp0 : r₀.sp = c1Sp := hsp
-  have hb0 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.1 r₀ im₀ []
-    (coreImemLoaded_of_imemMatchesImage 1 him) (by simp [SLBlock4PreS, c1B_0050, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0050, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb0
-  refine (hb0.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc0.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₁ im₁ ⟨hc1, him1⟩ => ?_)
-  subst hc1
-  rw [him1]
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.1 him hnt hnp hpc
+    ⟨trivial, trivial, trivial, trivial⟩ fun _ im₁ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0050, execMini4S, slBlockEndPc,
+    evalImmOp4, SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₁
   refine (c1_call_feSub c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide)
-    (by decide) (outPtr := c1T0) (xPtr := c1CurY) (yPtr := c1Qy) him rfl rfl rfl (by exact hsp0)
-    (by simp [SRegs.toCore, BioRegs.get, hsp0, c1Sp, c1T0])
-    (by simp [SRegs.toCore, BioRegs.get, hsp0, c1Sp, c1CurY])
-    (by simp [SRegs.toCore, BioRegs.get, hsp0, c1Sp, c1Qy])
+    (by decide) (outPtr := c1T0) (xPtr := c1CurY) (yPtr := c1Qy) him rfl rfl rfl (by exact hsp)
+    (sp_eq hsp)
+    (sp_eq hsp)
+    (sp_eq hsp)
     c1_stack_t0 (by decide) c1_stack_curY c1_stack_qy).trans
-    (coreObsIoExec_pointwise fun c₂ im₂ ⟨him2, hnt2, hnp2, hpc2, hsp2, hrp2, hag2⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂ im₂ h_pt => ?_)
+  rcases h_pt with ⟨him2, hnt2, hnp2, hpc2, hsp2, hrp2, hag2⟩
   have hrp2Eq : (imemReadFe8 im₂ c1T0).val = zs.rp := by rw [hrp2, hy0, hqy0, ← hRp]
   -- 0x0058: feSqr(c1T1, c1T0)
-  let r₂ := SRegs.ofCore c₂
-  have hc2 : r₂.toCore 0x0058#32 = c₂ := by rw [← hpc2]; exact SRegs.toCore_ofCore hnt2 hnp2
-  have hsp2' : r₂.sp = c1Sp := hsp2
-  have hb2 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.1 r₂ im₂ []
-    (coreImemLoaded_of_imemMatchesImage 1 him2) (by simp [SLBlock4PreS, c1B_0058, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0058, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb2
-  refine (hb2.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc2.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₃ im₃ ⟨hc3, him3⟩ => ?_)
-  subst hc3
-  rw [him3]
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.1 him2 hnt2 hnp2 hpc2
+    ⟨trivial, trivial, trivial⟩
+    fun _ im₃ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0058, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₃
   refine (c1_call_feSqr c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide)
-    (by decide) (outPtr := c1T1) (xPtr := c1T0) him2 rfl rfl rfl (by exact hsp2')
-    (by simp [SRegs.toCore, BioRegs.get, hsp2', c1Sp, c1T1])
-    (by simp [SRegs.toCore, BioRegs.get, hsp2', c1Sp, c1T0])
+    (by decide) (outPtr := c1T1) (xPtr := c1T0) him2 rfl rfl rfl (by exact hsp2)
+    (sp_eq hsp2)
+    (sp_eq hsp2)
     c1_stack_t1 (by decide) ⟨c1_local_of_stack c1_stack_t0.1, c1_stack_t0.2⟩).trans
-    (coreObsIoExec_pointwise fun c₄ im₄ ⟨him4, hnt4, hnp4, hpc4, hsp4, hrp2_4, hag4⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₄ im₄ h_pt => ?_)
+  rcases h_pt with ⟨him4, hnt4, hnp4, hpc4, hsp4, hrp2_4, hag4⟩
   have hrp2Val4 : (imemReadFe8 im₄ c1T1).val = zs.rp2 := by rw [hrp2_4, hrp2Eq, ← hRp2]
   have hsh4 : im₄.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh b) := by
     rw [hag4 904 (by decide) (by decide) (by decide), hag2 904 (by decide) (by decide)]; exact hsh
   -- 0x0060: evWait(4) -> 0x0064: m2h(xIn, cVal) -> 0x0068: evWait(8)
-  let r₄ := SRegs.ofCore c₄
-  have hc4 : r₄.toCore 0x0060#32 = c₄ := by rw [← hpc4]; exact SRegs.toCore_ofCore hnt4 hnp4
-  have hb4 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 r₄ im₄ []
-    (coreImemLoaded_of_imemMatchesImage 1 him4) (by simp [SLBlock4PreS, c1B_0060, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0060, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb4
-  refine (hb4.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc4.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₅ im₅ ⟨hc5, him5⟩ => ?_)
-  subst hc5
-  rw [him5]
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 him4 hnt4 hnp4 hpc4
+    ⟨trivial, trivial⟩
+    fun _ im₅ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0060, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₅
   refine (c1_call_evWait c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide)
     (by decide) 4#32 b (c1_ev_nz_pre 4#32 b (by simp)) him4 rfl rfl rfl (by exact hsp4) rfl
     hsh4).trans
-    (coreObsIoExec_pointwise fun c₆ im₆ ⟨him6Eq, him6, hnt6, hnp6, hpc6, hsp6⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₆ im₆ h_pt => ?_)
+  rcases h_pt with ⟨him6Eq, him6, hnt6, hnp6, hpc6, hsp6⟩
   rw [him6Eq] at him6 ⊢
   refine (c1_call_m2h c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide)
     (by decide) zs.xIn zs.cVal him6 hnt6 hnp6 hpc6 hsp6).trans
-    (coreObsIoExec_pointwise fun c₇ im₇ ⟨him7, hnt7, hnp7, hpc7, hsp7, hag7⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₇ im₇ h_pt => ?_)
+  rcases h_pt with ⟨him7, hnt7, hnp7, hpc7, hsp7, hag7⟩
   have hsh7 : im₇.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh b) := by
     rw [hag7 904 (by decide) (by decide)]; exact hsh4
-  let r₇ := SRegs.ofCore c₇
-  have hc7 : r₇.toCore 0x0068#32 = c₇ := by rw [← hpc7]; exact SRegs.toCore_ofCore hnt7 hnp7
-  have hb7 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 r₇ im₇ []
-    (coreImemLoaded_of_imemMatchesImage 1 him7) (by simp [SLBlock4PreS, c1B_0068, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0068, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb7
-  refine (hb7.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc7.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₈ im₈ ⟨hc8, him8⟩ => ?_)
-  subst hc8
-  rw [him8]
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 him7 hnt7 hnp7 hpc7
+    ⟨trivial, trivial⟩
+    fun _ im₈ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0068, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₈
   refine (c1_call_evWait c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide)
     (by decide) 8#32 b (c1_ev_nz_pre 8#32 b (by simp)) him7 rfl rfl rfl (by exact hsp7) rfl
     hsh7).trans
-    (coreObsIoExec_pointwise fun c₉ im₉ ⟨him9Eq, him9, hnt9, hnp9, hpc9, hsp9⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₉ im₉ h_pt => ?_)
+  rcases h_pt with ⟨him9Eq, him9, hnt9, hnp9, hpc9, hsp9⟩
   rw [him9Eq] at him9 ⊢
   -- 0x006c: push8_f1(c1T1 = rp2) -> 0x0070: push8_f1(c1T0 = rp) -> 0x0074: evWait(16) -> 0x0078:
   -- push8_f2(c1Qy)
@@ -761,30 +757,27 @@ private theorem c1_zaddu_part1_exec (b : Fin 3) (zs : Ecdh4ZadduStep)
     rw [imemReadWords_eq_w8OfNat, c1_readFe8_of_agree hag7 (by decide) (by decide) (by decide),
       c1_readFe8_of_two hag4 (by decide) (by decide) (by decide) (by decide),
       c1_readFe8_of_agree hag2 (by decide) (by decide) (by decide), hqy0]
-  let r₉ := SRegs.ofCore c₉
-  have hc9 : r₉.toCore 0x006c#32 = c₉ := by rw [← hpc9]; exact SRegs.toCore_ofCore hnt9 hnp9
-  have hsp9' : r₉.sp = c1Sp := hsp9
-  have hb9 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 r₉ im₇ []
-    (coreImemLoaded_of_imemMatchesImage 1 him9) (by simp [SLBlock4PreS, c1B_006c, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_006c, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb9
-  refine (hb9.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc9.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₁₀ im₁₀ ⟨hc10, him10⟩ => ?_)
-  subst hc10
-  rw [him10]
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 him9 hnt9 hnp9 hpc9
+    ⟨trivial, trivial⟩
+    fun _ im₁₀ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_006c, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₁₀
   refine (c1_call_push8 c1_push8_f1_cert
     c1_st11_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-    (by decide) (by decide) (ptr := c1T1) him9 rfl rfl rfl (by exact hsp9')
-    (by simp [SRegs.toCore, BioRegs.get, hsp9', c1Sp, c1T1]) ht1W7
+    (by decide) (by decide) (ptr := c1T1) him9 rfl rfl rfl (by exact hsp9)
+    (sp_eq hsp9) ht1W7
     ⟨c1_local_of_stack c1_stack_t1.1, c1_stack_t1.2⟩).trans
-    (coreObsIoExec_pointwise fun c₁₁ im₁₁ ⟨him11Eq, him11, hnt11, hnp11, hpc11, hsp11⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₁ im₁₁ h_pt => ?_)
+  rcases h_pt with ⟨him11Eq, him11, hnt11, hnp11, hpc11, hsp11⟩
   rw [him11Eq] at him11 ⊢
   let r₁₁ := SRegs.ofCore c₁₁
   have hc11 : r₁₁.toCore 0x0070#32 = c₁₁ := by rw [← hpc11]; exact SRegs.toCore_ofCore hnt11 hnp11
-  have hsp11' : r₁₁.sp = c1Sp := hsp11
+  have hsp11 : r₁₁.sp = c1Sp := hsp11
   have hb11 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     r₁₁ im₇ [] (coreImemLoaded_of_imemMatchesImage 1 him11)
-    (by simp [SLBlock4PreS, c1B_0070, Mini4PreS])).1
+    ⟨trivial, trivial⟩).1
   dsimp only [evalSLBlock4S, c1B_0070, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb11
   refine (hb11.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc11.symm, himx⟩) fun _ _ h => h).trans
@@ -792,16 +785,17 @@ private theorem c1_zaddu_part1_exec (b : Fin 3) (zs : Ecdh4ZadduStep)
   subst hc12
   rw [him12]
   refine (c1_call_push8 c1_push8_f1_cert c1_st12_parts.1 (by decide) (by decide)
-    (ptr := c1T0) him11 rfl rfl rfl (by exact hsp11')
-    (by simp [SRegs.toCore, BioRegs.get, hsp11', c1Sp, c1T0]) ht0W7
+    (ptr := c1T0) him11 rfl rfl rfl (by exact hsp11)
+    (sp_eq hsp11) ht0W7
     ⟨c1_local_of_stack c1_stack_t0.1, c1_stack_t0.2⟩).trans
-    (coreObsIoExec_pointwise fun c₁₃ im₁₃ ⟨him13Eq, him13, hnt13, hnp13, hpc13, hsp13⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₃ im₁₃ h_pt => ?_)
+  rcases h_pt with ⟨him13Eq, him13, hnt13, hnp13, hpc13, hsp13⟩
   rw [him13Eq] at him13 ⊢
   let r₁₃ := SRegs.ofCore c₁₃
   have hc13 : r₁₃.toCore 0x0074#32 = c₁₃ := by rw [← hpc13]; exact SRegs.toCore_ofCore hnt13 hnp13
   have hb13 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     r₁₃ im₇ [] (coreImemLoaded_of_imemMatchesImage 1 him13)
-    (by simp [SLBlock4PreS, c1B_0074, Mini4PreS])).1
+    ⟨trivial, trivial⟩).1
   dsimp only [evalSLBlock4S, c1B_0074, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb13
   refine (hb13.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc13.symm, himx⟩) fun _ _ h => h).trans
@@ -810,14 +804,15 @@ private theorem c1_zaddu_part1_exec (b : Fin 3) (zs : Ecdh4ZadduStep)
   rw [him14]
   refine (c1_call_evWait c1_st12_parts.2.1 (by decide) (by decide) 16#32 b
     (c1_ev_nz_pre 16#32 b (by simp)) him13 rfl rfl rfl (by exact hsp13) rfl hsh7).trans
-    (coreObsIoExec_pointwise fun c₁₅ im₁₅ ⟨him15Eq, him15, hnt15, hnp15, hpc15, hsp15⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₅ im₁₅ h_pt => ?_)
+  rcases h_pt with ⟨him15Eq, him15, hnt15, hnp15, hpc15, hsp15⟩
   rw [him15Eq] at him15 ⊢
   let r₁₅ := SRegs.ofCore c₁₅
   have hc15 : r₁₅.toCore 0x0078#32 = c₁₅ := by rw [← hpc15]; exact SRegs.toCore_ofCore hnt15 hnp15
-  have hsp15' : r₁₅.sp = c1Sp := hsp15
+  have hsp15 : r₁₅.sp = c1Sp := hsp15
   have hb15 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     r₁₅ im₇ [] (coreImemLoaded_of_imemMatchesImage 1 him15)
-    (by simp [SLBlock4PreS, c1B_0078, Mini4PreS])).1
+    ⟨trivial, trivial⟩).1
   dsimp only [evalSLBlock4S, c1B_0078, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb15
   refine (hb15.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc15.symm, himx⟩) fun _ _ h => h).trans
@@ -825,16 +820,18 @@ private theorem c1_zaddu_part1_exec (b : Fin 3) (zs : Ecdh4ZadduStep)
   subst hc16
   rw [him16]
   refine (c1_call_push8 c1_push8_f2_cert c1_st12_parts.2.2.1 (by decide) (by decide)
-    (ptr := c1Qy) him15 rfl rfl rfl (by exact hsp15')
-    (by simp [SRegs.toCore, BioRegs.get, hsp15', c1Sp, c1Qy]) hqyW7
+    (ptr := c1Qy) him15 rfl rfl rfl (by exact hsp15)
+    (sp_eq hsp15) hqyW7
     ⟨c1_local_of_stack c1_stack_qy.1, c1_stack_qy.2⟩).trans
-    (coreObsIoExec_pointwise fun c₁₇ im₁₇ ⟨him17Eq, him17, hnt17, hnp17, hpc17, hsp17⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₇ im₁₇ h_pt => ?_)
+  rcases h_pt with ⟨him17Eq, him17, hnt17, hnp17, hpc17, hsp17⟩
   rw [him17Eq] at him17 ⊢
   -- 0x007c: m2h(rp, dW)
   rw [List.append_nil]
   refine (c1_call_m2h c1_st12_parts.2.2.2.1 (by decide) (by decide) zs.rp zs.dW
     him17 hnt17 hnp17 hpc17 hsp17).conseq (fun _ _ h => h)
-    fun c₁₈ im₁₈ ⟨him18, hnt18, hnp18, hpc18, hsp18, hag18⟩ => ?_
+    fun c₁₈ im₁₈ h_pt => ?_
+  rcases h_pt with ⟨him18, hnt18, hnp18, hpc18, hsp18, hag18⟩
   refine ⟨him18, hnt18, hnp18, hpc18, hsp18, fun w hw hrg => ?_⟩
   have hne : (w < 884 ∨ 904 ≤ w) ∧ (w < 992 ∨ 1024 ≤ w) := by omega
   rw [hag18 w hw (by omega), hag7 w hw (by omega), hag4 w hw (by omega) (by simp [c1T1]; omega),
@@ -866,10 +863,10 @@ private theorem c1_zaddu_part2_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) 
   simp only [List.flatten_cons, List.flatten_nil]
   let r₁₈ := SRegs.ofCore c₁₈
   have hc18 : r₁₈.toCore 0x0080#32 = c₁₈ := by rw [← hpc18]; exact SRegs.toCore_ofCore hnt18 hnp18
-  have hsp18' : r₁₈.sp = c1Sp := hsp18
+  have hsp18 : r₁₈.sp = c1Sp := hsp18
   have hb18 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     r₁₈ im₁₈ [] (coreImemLoaded_of_imemMatchesImage 1 him18)
-    (by simp [SLBlock4PreS, c1B_0080, Mini4PreS])).1
+    ⟨trivial, trivial⟩).1
   dsimp only [evalSLBlock4S, c1B_0080, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb18
   refine (hb18.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc18.symm, himx⟩) fun _ _ h => h).trans
@@ -877,17 +874,18 @@ private theorem c1_zaddu_part2_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) 
   subst hc19
   rw [him19]
   refine (c1_call_pop8 c1_pop8_f0_cert c1_st12_parts.2.2.2.2.1 (by decide) (by decide)
-    (ptr := c1T0) (ws := w8OfNat zs.uVal) him18 rfl rfl rfl (by exact hsp18')
-    (by simp [SRegs.toCore, BioRegs.get, hsp18', c1Sp, c1T0]) (w8_len _) c1_stack_t0
+    (ptr := c1T0) (ws := w8OfNat zs.uVal) him18 rfl rfl rfl (by exact hsp18)
+    (sp_eq hsp18) (w8_len _) c1_stack_t0
     (by decide)).trans
-    (coreObsIoExec_pointwise fun c₂₀ im₂₀ ⟨him20, hnt20, hnp20, hpc20, hsp20, hu20W, hag20⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂₀ im₂₀ h_pt => ?_)
+  rcases h_pt with ⟨him20, hnt20, hnp20, hpc20, hsp20, hu20W, hag20⟩
   have hsh20 : im₂₀.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh b) := by
     rw [hag20 904 (by decide) (by decide)]; exact hsh18
   let r₂₀ := SRegs.ofCore c₂₀
   have hc20 : r₂₀.toCore 0x0084#32 = c₂₀ := by rw [← hpc20]; exact SRegs.toCore_ofCore hnt20 hnp20
   have hb20 := (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     r₂₀ im₂₀ [] (coreImemLoaded_of_imemMatchesImage 1 him20)
-    (by simp [SLBlock4PreS, c1B_0084, Mini4PreS])).1
+    ⟨trivial, trivial⟩).1
   dsimp only [evalSLBlock4S, c1B_0084, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb20
   refine (hb20.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc20.symm, himx⟩) fun _ _ h => h).trans
@@ -896,15 +894,16 @@ private theorem c1_zaddu_part2_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) 
   rw [him21]
   refine (c1_call_evWait c1_st12_parts.2.2.2.2.2.1 (by decide) (by decide) 64#32 b
     (c1_ev_nz_pre 64#32 b (by simp)) him20 rfl rfl rfl (by exact hsp20) rfl hsh20).trans
-    (coreObsIoExec_pointwise fun c₂₂ im₂₂ ⟨him22Eq, him22, hnt22, hnp22, hpc22, hsp22⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂₂ im₂₂ h_pt => ?_)
+  rcases h_pt with ⟨him22Eq, him22, hnt22, hnp22, hpc22, hsp22⟩
   rw [him22Eq] at him22 ⊢
   let r₂₂ := SRegs.ofCore c₂₂
   have hc22 : r₂₂.toCore 0x008a#32 = c₂₂ := by rw [← hpc22]; exact SRegs.toCore_ofCore hnt22 hnp22
-  have hsp22' : r₂₂.sp = c1Sp := hsp22
+  have hsp22 : r₂₂.sp = c1Sp := hsp22
   have hb22 :=
     (coreObsIoExec_of_slBlock4S c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     r₂₂ im₂₀ [] (coreImemLoaded_of_imemMatchesImage 1 him22)
-    (by simp [SLBlock4PreS, c1B_008a, Mini4PreS])).1
+    ⟨trivial, trivial⟩).1
   dsimp only [evalSLBlock4S, c1B_008a, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb22
   refine (hb22.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc22.symm, himx⟩) fun _ _ h => h).trans
@@ -912,27 +911,25 @@ private theorem c1_zaddu_part2_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) 
   subst hc23
   rw [him23]
   refine (c1_call_pop8 c1_pop8_f2_cert c1_st12_parts.2.2.2.2.2.2.1 (by decide) (by decide)
-    (ptr := c1T1) (ws := w8OfNat zs.tVal) him22 rfl rfl rfl (by exact hsp22')
-    (by simp [SRegs.toCore, BioRegs.get, hsp22', c1Sp, c1T1]) (w8_len _) c1_stack_t1
+    (ptr := c1T1) (ws := w8OfNat zs.tVal) him22 rfl rfl rfl (by exact hsp22)
+    (sp_eq hsp22) (w8_len _) c1_stack_t1
     (by decide)).trans
-    (coreObsIoExec_pointwise fun c₂₄ im₂₄ ⟨him24, hnt24, hnp24, hpc24, hsp24, ht24W, hag24⟩ => ?_)
-  let r₂₄ := SRegs.ofCore c₂₄
-  have hc24 : r₂₄.toCore 0x008e#32 = c₂₄ := by rw [← hpc24]; exact SRegs.toCore_ofCore hnt24 hnp24
-  have hsp24' : r₂₄.sp = c1Sp := hsp24
-  have hb24 := (coreObsIoExec_of_slBlock4S
-    c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 r₂₄ im₂₄ []
-    (coreImemLoaded_of_imemMatchesImage 1 him24) (by simp [SLBlock4PreS, c1B_008e, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_008e, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb24
-  refine (hb24.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc24.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₂₅ im₂₅ ⟨hc25, him25⟩ => ?_)
-  subst hc25
-  rw [him25]
+    (coreObsIoExec_pointwise fun c₂₄ im₂₄ h_pt => ?_)
+  rcases h_pt with ⟨him24, hnt24, hnp24, hpc24, hsp24, ht24W, hag24⟩
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    him24 hnt24 hnp24 hpc24
+    ⟨trivial, trivial⟩
+    fun _ im₂₅ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_008e, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₂₅
   refine (c1_call_pop8 c1_pop8_f3_cert c1_st12_parts.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (ptr := c1Qy) (ws := w8OfNat zs.qyNew) him24 rfl rfl rfl (by exact hsp24')
-    (by simp [SRegs.toCore, BioRegs.get, hsp24', c1Sp, c1Qy]) (w8_len _) c1_stack_qy
+    (ptr := c1Qy) (ws := w8OfNat zs.qyNew) him24 rfl rfl rfl (by exact hsp24)
+    (sp_eq hsp24) (w8_len _) c1_stack_qy
     (by decide)).trans
-    (coreObsIoExec_pointwise fun c₂₆ im₂₆ ⟨him26, hnt26, hnp26, hpc26, hsp26, hqy26W, hag26⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂₆ im₂₆ h_pt => ?_)
+  rcases h_pt with ⟨him26, hnt26, hnp26, hpc26, hsp26, hqy26W, hag26⟩
   -- 0x0092: feSub(c1T0, c1T0, c1T1) -> feDbl(c1CurY, c1T0) -> copy8(c1CurY -> c1TblY idx)
   have hu26 : (imemReadFe8 im₂₆ c1T0).val = zs.uVal := by
     rw [c1_readFe8_of_agree hag26 (by decide) (by decide) (by decide),
@@ -941,43 +938,37 @@ private theorem c1_zaddu_part2_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) 
   have ht26 : (imemReadFe8 im₂₆ c1T1).val = zs.tVal := by
     rw [c1_readFe8_of_agree hag26 (by decide) (by decide) (by decide)]
     exact c1_readFe8_of_words ht24W hTLt
-  let r₂₆ := SRegs.ofCore c₂₆
-  have hc26 : r₂₆.toCore 0x0092#32 = c₂₆ := by rw [← hpc26]; exact SRegs.toCore_ofCore hnt26 hnp26
-  have hsp26' : r₂₆.sp = c1Sp := hsp26
-  have hb26 := (coreObsIoExec_of_slBlock4S
-    c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 r₂₆ im₂₆ []
-    (coreImemLoaded_of_imemMatchesImage 1 him26) (by simp [SLBlock4PreS, c1B_0092, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_0092, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb26
-  refine (hb26.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc26.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₂₇ im₂₇ ⟨hc27, him27⟩ => ?_)
-  subst hc27
-  rw [him27]
+  refine sl_step c1_st10_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    him26 hnt26 hnp26 hpc26
+    ⟨trivial, trivial, trivial, trivial⟩
+    fun _ im₂₇ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_0092, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₂₇
   refine (c1_call_feSub c1_st12_parts.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (outPtr := c1T0) (xPtr := c1T0) (yPtr := c1T1) him26 rfl rfl rfl (by exact hsp26')
-    (by simp [SRegs.toCore, BioRegs.get, hsp26', c1Sp, c1T0])
-    (by simp [SRegs.toCore, BioRegs.get, hsp26', c1Sp, c1T0])
-    (by simp [SRegs.toCore, BioRegs.get, hsp26', c1Sp, c1T1])
+    (outPtr := c1T0) (xPtr := c1T0) (yPtr := c1T1) him26 rfl rfl rfl (by exact hsp26)
+    (sp_eq hsp26)
+    (sp_eq hsp26)
+    (sp_eq hsp26)
     c1_stack_t0 (by decide) c1_stack_t0 c1_stack_t1).trans
-    (coreObsIoExec_pointwise fun c₂₈ im₂₈ ⟨him28, hnt28, hnp28, hpc28, hsp28, ht0_28, hag28⟩ => ?_)
-  let r₂₈ := SRegs.ofCore c₂₈
-  have hc28 : r₂₈.toCore 0x009a#32 = c₂₈ := by rw [← hpc28]; exact SRegs.toCore_ofCore hnt28 hnp28
-  have hsp28' : r₂₈.sp = c1Sp := hsp28
-  have hb28 := (coreObsIoExec_of_slBlock4S c1_st11_parts.1 r₂₈ im₂₈ []
-    (coreImemLoaded_of_imemMatchesImage 1 him28) (by simp [SLBlock4PreS, c1B_009a, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_009a, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb28
-  refine (hb28.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc28.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₂₉ im₂₉ ⟨hc29, him29⟩ => ?_)
-  subst hc29
-  rw [him29]
+    (coreObsIoExec_pointwise fun c₂₈ im₂₈ h_pt => ?_)
+  rcases h_pt with ⟨him28, hnt28, hnp28, hpc28, hsp28, ht0_28, hag28⟩
+  refine sl_step c1_st11_parts.1 him28 hnt28 hnp28 hpc28
+    ⟨trivial, trivial, trivial⟩
+    fun _ im₂₉ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_009a, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₂₉
   refine (c1_call_feDbl c1_st12_parts.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (outPtr := c1CurY) (xPtr := c1T0) him28 rfl rfl rfl (by exact hsp28')
-    (by simp [SRegs.toCore, BioRegs.get, hsp28', c1Sp, c1CurY])
-    (by simp [SRegs.toCore, BioRegs.get, hsp28', c1Sp, c1T0])
+    (outPtr := c1CurY) (xPtr := c1T0) him28 rfl rfl rfl (by exact hsp28)
+    (sp_eq hsp28)
+    (sp_eq hsp28)
     c1_stack_curY (by decide) ⟨c1_local_of_stack c1_stack_t0.1, c1_stack_t0.2⟩
     (.inr (by decide))).trans
-    (coreObsIoExec_pointwise fun c₃₀ im₃₀ ⟨him30, hnt30, hnp30, hpc30, hsp30, hy30, hag30⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₃₀ im₃₀ h_pt => ?_)
+  rcases h_pt with ⟨him30, hnt30, hnp30, hpc30, hsp30, hy30, hag30⟩
   have hy30Val : (imemReadFe8 im₃₀ c1CurY).val = zs.y3 := by
     rw [hy30, ht0_28, hu26, ht26, ← hY3]
   have hpres30 : ∀ w : Nat, w < 1024 → w = 904 ∨ w = 905 ∨ (912 ≤ w ∧ w < 976) →
@@ -992,17 +983,17 @@ private theorem c1_zaddu_part2_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) 
   -- 0x00a0: copy8(c1CurY -> c1TblY idx)
   let r₃₀ := SRegs.ofCore c₃₀
   have hc30 : r₃₀.toCore 0x00a0#32 = c₃₀ := by rw [← hpc30]; exact SRegs.toCore_ofCore hnt30 hnp30
-  have hsp30' : r₃₀.sp = c1Sp := hsp30
+  have hsp30 : r₃₀.sp = c1Sp := hsp30
   have hb30 := (coreObsIoExec_of_slBlock4S c1_st11_parts.2.1 r₃₀ im₃₀ []
     (coreImemLoaded_of_imemMatchesImage 1 him30)
-    (by simp [SLBlock4PreS, c1B_00a0, Mini4PreS, SRegs.get, hsp30', c1Sp, isLocalWordAddr])).1
+    (by simp [SLBlock4PreS, c1B_00a0, Mini4PreS, SRegs.get, hsp30, c1Sp, isLocalWordAddr])).1
   dsimp only [evalSLBlock4S, c1B_00a0, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
     SRegs.get, SRegs.set] at hb30
   have hptr31 : r₃₀.sp + ((BitVec.ofNat 32 idx + BitVec.setWidth 32 (1 : Int64).toBitVec) <<<
       (5 : Int64).toBitVec.toNat) = c1TblY idx := by
-    rw [hsp30']
+    rw [hsp30]
     exact c1_tblY_ptr_add hidxLt
-  rw [show r₃₀.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp30']; decide,
+  rw [show r₃₀.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp30]; decide,
     show BitVec.extractLsb' 2 10 c1IterAddr = BitVec.ofNat 10 905 by decide, hwin30, hptr31] at hb30
   refine (hb30.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc30.symm, himx⟩) fun _ _ h => h).trans
     (coreObsIoExec_pointwise fun c₃₁ im₃₁ ⟨hc31, him31⟩ => ?_)
@@ -1012,45 +1003,45 @@ private theorem c1_zaddu_part2_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) 
       (c1TblY idx).toNat / 4 + 8 ≤ c1CurY.toNat / 4 :=
     .inr (c1_tblY_disj_ge hidxLt (by decide))
   refine (c1_call_copy8 c1_st12_parts.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (src := c1CurY) (dst := c1TblY idx) him30 rfl rfl rfl (by exact hsp30')
-    (by simp [SRegs.toCore, BioRegs.get, hsp30', c1Sp, c1CurY]) rfl
+    (src := c1CurY) (dst := c1TblY idx) him30 rfl rfl rfl (by exact hsp30)
+    (sp_eq hsp30) rfl
     ⟨c1_local_of_stack c1_stack_curY.1, c1_stack_curY.2⟩ (c1_stack_tblY hidxLt)
     (by have := c1_tblY_toNat hidxLt; omega) hdisj31).trans
-    (coreObsIoExec_pointwise fun c₃₂ im₃₂ ⟨him32, hnt32, hnp32, hpc32, hsp32, htbl32, hag32⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₃₂ im₃₂ h_pt => ?_)
+  rcases h_pt with ⟨him32, hnt32, hnp32, hpc32, hsp32, htbl32, hag32⟩
   have hsh32 : im₃₂.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh b) := by
     rw [hag32 904 (by decide) (.inl (by have := c1_tblY_toNat hidxLt; omega)),
       hpres30 904 (by decide) (by decide)]
     exact hsh18
   -- 0x00ae: evSet(128, b) -> 0x00b4: evAdv(b -> nextBank3 b)
-  let r₃₂ := SRegs.ofCore c₃₂
-  have hc32 : r₃₂.toCore 0x00ae#32 = c₃₂ := by rw [← hpc32]; exact SRegs.toCore_ofCore hnt32 hnp32
-  have hb32 := (coreObsIoExec_of_slBlock4S c1_st11_parts.2.2.1 r₃₂ im₃₂ []
-    (coreImemLoaded_of_imemMatchesImage 1 him32) (by simp [SLBlock4PreS, c1B_00ae, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_00ae, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb32
-  refine (hb32.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc32.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₃₃ im₃₃ ⟨hc33, him33⟩ => ?_)
-  subst hc33
-  rw [him33]
+  refine sl_step c1_st11_parts.2.2.1 him32 hnt32 hnp32 hpc32
+    ⟨trivial, trivial⟩
+    fun _ im₃₃ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_00ae, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₃₃
   rw [← c1_evSet_mask 128#32 128#24 b (.inr ⟨rfl, rfl⟩)]
   refine (c1_call_evSet c1_st12_parts.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide) 128#32 b
     him32 rfl rfl rfl (by exact hsp32) rfl hsh32).trans
-    (coreObsIoExec_pointwise fun c₃₄ im₃₄ ⟨him34Eq, him34, hnt34, hnp34, hpc34, hsp34⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₃₄ im₃₄ h_pt => ?_)
+  rcases h_pt with ⟨him34Eq, him34, hnt34, hnp34, hpc34, hsp34⟩
   rw [him34Eq] at him34 ⊢
   refine (c1_call_evAdv c1_st12_parts.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide) b
     him34 hnt34 hnp34 hpc34 hsp34 hsh32).trans
-    (coreObsIoExec_pointwise fun c₃₅ im₃₅ ⟨him35, hnt35, hnp35, hpc35, hsp35, hsh35, hag35⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₃₅ im₃₅ h_pt => ?_)
+  rcases h_pt with ⟨him35, hnt35, hnp35, hpc35, hsp35, hsh35, hag35⟩
   have hwin35 : im₃₅.readWord (BitVec.ofNat 10 905) = BitVec.ofNat 32 idx := by
     rw [hag35 905 (by decide) (by decide),
       hag32 905 (by decide) (.inl (by have := c1_tblY_toNat hidxLt; omega)), hwin30]
   -- 0x00b6: S_WIN = idx + 1; blt a0, 8, -110
   let r₃₅ := SRegs.ofCore c₃₅
   have hc35 : r₃₅.toCore 0x00b6#32 = c₃₅ := by rw [← hpc35]; exact SRegs.toCore_ofCore hnt35 hnp35
-  have hsp35' : r₃₅.sp = c1Sp := hsp35
+  have hsp35 : r₃₅.sp = c1Sp := hsp35
   have hb35 := (coreObsIoExec_of_slBlock4S c1_st11_parts.2.2.2.1 r₃₅ im₃₅ []
     (coreImemLoaded_of_imemMatchesImage 1 him35)
     (by
-      simp [SLBlock4PreS, c1B_00b6, Mini4PreS, SRegs.get, SRegs.set, execMini4S, hsp35', c1Sp,
+      simp [SLBlock4PreS, c1B_00b6, Mini4PreS, SRegs.get, SRegs.set, execMini4S, hsp35, c1Sp,
         isLocalWordAddr, isCoreStackAddr, coreStackBase])).1
   dsimp only [evalSLBlock4S, c1B_00b6, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb35
@@ -1062,7 +1053,7 @@ private theorem c1_zaddu_part2_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) 
     rw [h1]; omega
   have h8eq : (0#32 : BitVec 32) + BitVec.setWidth 32 (8 : Int64).toBitVec = 8#32 := by
     decide +kernel
-  rw [show r₃₅.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp35']; decide,
+  rw [show r₃₅.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp35]; decide,
     show BitVec.extractLsb' 2 10 c1IterAddr = BitVec.ofNat 10 905 by decide,
     hwin35, hidx1, h8eq] at hb35
   refine (hb35.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc35.symm, himx⟩) fun _ _ h => h).trans
@@ -1144,7 +1135,7 @@ private theorem c1_zaddu_part2_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) 
         rw [h0, h1, h2, h3, h4, h5, h6, h7]
       rw [congrArg Fe8.val hfe30]
       exact htbl18 i (by omega)
-  exact ⟨himF, rfl, rfl, hpcF, hsp35', hshF, hwinF, hyF, hqyF, htblF⟩
+  exact ⟨himF, rfl, rfl, hpcF, hsp35, hshF, hwinF, hyF, hqyF, htblF⟩
 
 private theorem c1_zaddu_iter_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) (hidxLt : idx < 8)
     (xIn aIn yIn qyIn zIn : Nat) (tblY : Nat → Nat)
@@ -1173,7 +1164,8 @@ private theorem c1_zaddu_iter_exec (b : Fin 3) (idx : Nat) (hidx2 : 2 ≤ idx) (
   rw [c1ZadduIterTrace_split]
   refine (c1_zaddu_part1_exec b (mkZadduStep xIn aIn yIn qyIn zIn) rfl rfl
     him hnt hnp hpc hsp hsh hy0 hqy0).trans
-    (coreObsIoExec_pointwise fun c₁ im₁ ⟨him1, hnt1, hnp1, hpc1, hsp1, hpres1⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁ im₁ h_pt => ?_)
+  rcases h_pt with ⟨him1, hnt1, hnp1, hpc1, hsp1, hpres1⟩
   have htbl1 : ∀ i < idx, (imemReadFe8 im₁ (c1TblY i)).val = tblY i := by
     intro i hi
     have hi8 : i < 8 := by omega
@@ -1246,7 +1238,8 @@ private theorem c1_zaddu_loop_exec (s1 : Ecdh4Stage1) (s2 : Ecdh4Stage2) :
     refine (c1_zaddu_iter_exec b (d₀ + 2) (by omega) (by omega)
       st.xCur st.aCur st.yCur st.qyCur st.zCur st.tblY
       him hnt hnp hpc hsp hsh hwin hy hqy htbl).conseq
-      (fun _ _ h => h) fun c' im' ⟨him', hnt', hnp', hpc', hsp', hsh', _, _, _, htbl'⟩ => ?_
+      (fun _ _ h => h) fun c' im' h_pt => ?_
+    rcases h_pt with ⟨him', hnt', hnp', hpc', hsp', hsh', _, _, _, htbl'⟩
     have hiff : (d₀ + 2 = 7) ↔ (d₀ + 1 = 6) := by omega
     refine ⟨him', hnt', hnp', by simpa [hiff] using hpc', hsp', hsh', ?_⟩
     intro i hi
@@ -1278,13 +1271,14 @@ private theorem c1_zaddu_loop_exec (s1 : Ecdh4Stage1) (s2 : Ecdh4Stage2) :
     refine (c1_zaddu_iter_exec b (d₀ + 2) (by omega) (by omega)
       st.xCur st.aCur st.yCur st.qyCur st.zCur st.tblY
       him hnt hnp hpc hsp hsh hwin hy hqy htbl).trans
-      (coreObsIoExec_pointwise fun c₁ im₁ ⟨him1, hnt1, hnp1, hpc1, hsp1, hsh1, hwin1, hy1, hqy1,
-        htbl1⟩ => ?_)
+      (coreObsIoExec_pointwise fun c₁ im₁ h_pt => ?_)
+    rcases h_pt with ⟨him1, hnt1, hnp1, hpc1, hsp1, hsh1, hwin1, hy1, hqy1, htbl1⟩
     have hrec := c1_zaddu_loop_exec s1 s2 (rem + 1) (d₀ + 1) (by omega) (by omega) (nextBank3 b)
       him1 hnt1 hnp1 (by simpa [hne7] using hpc1) hsp1 hsh1
       (by simpa [show d₀ + 2 + 1 = d₀ + 1 + 2 by omega] using hwin1)
       hy1 hqy1 (by intro i hi; exact htbl1 i (by omega))
-    refine hrec.conseq (fun _ _ h => h) fun c' im' ⟨him', hnt', hnp', hpc', hsp', hsh', htbl'⟩ => ?_
+    refine hrec.conseq (fun _ _ h => h) fun c' im' h_pt => ?_
+    rcases h_pt with ⟨him', hnt', hnp', hpc', hsp', hsh', htbl'⟩
     have hcomm : ∀ (n : Nat) (x : Fin 3),
         Nat.iterate nextBank3 n (nextBank3 x) = nextBank3 (Nat.iterate nextBank3 n x) := by
       intro n
@@ -1364,12 +1358,13 @@ theorem c1_stages3to4_exec (M : Ecdh4Model)
     · exact ht1
   refine (c1_zaddu_loop_exec M.st1 M.st2 6 0 (by decide) (by decide) 2
     him0 hnt0 hnp0 hpc0 hsp0 hsh0 hwin0 hy0 hqy0 htbl0).trans
-    (coreObsIoExec_pointwise fun c₆ im₆ ⟨him6, hnt6, hnp6, hpc6, hsp6, hsh6, htbl6⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₆ im₆ h_pt => ?_)
+  rcases h_pt with ⟨him6, hnt6, hnp6, hpc6, hsp6, hsh6, htbl6⟩
   have hpc6' : c₆.pc = 0x00c2#32 := by simpa using hpc6
   -- 0x00c2: call safegcd_fg_c1 (M.sg1)
   let r₆ := SRegs.ofCore c₆
   have hc6 : r₆.toCore 0x00c2#32 = c₆ := by rw [← hpc6']; exact SRegs.toCore_ofCore hnt6 hnp6
-  have hsp6' : r₆.sp = c1Sp := hsp6
+  have hsp6 : r₆.sp = c1Sp := hsp6
   have hj6 := jalRaS_exec c1_st20_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 r₆ im₆
     (coreImemLoaded_of_imemMatchesImage 1 him6) (tgtPc := 0x02b4) (by decide) (by decide)
   rw [hSg1]
@@ -1378,26 +1373,28 @@ theorem c1_stages3to4_exec (M : Ecdh4Model)
   subst hc7
   rw [him7]
   refine (c1_safegcd_exec M.fwd6.zCur constE0Mont hSg1Nz (ra := 0x00c4#32)
-    him6 rfl rfl rfl (by exact hsp6') rfl (by decide)).trans
-    (coreObsIoExec_pointwise fun c₈ im₈ ⟨him8, hnt8, hnp8, hpc8, hsp8, hpres8⟩ => ?_)
+    him6 rfl rfl rfl (by exact hsp6) rfl (by decide)).trans
+    (coreObsIoExec_pointwise fun c₈ im₈ h_pt => ?_)
+  rcases h_pt with ⟨him8, hnt8, hnp8, hpc8, hsp8, hpres8⟩
   have hsh8 : im₈.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh 2) := by
     rw [hpres8 904 (.inl rfl)]; simpa [Nat.iterate, nextBank3] using hsh6
   -- 0x00c4: syncAllC1 (2 -> 0)
   refine (c1_call_syncAll c1_st20_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 (by decide) (by decide) 2
     him8 hnt8 hnp8 hpc8 hsp8 hsh8).trans
-    (coreObsIoExec_pointwise fun c₉ im₉ ⟨him9, hnt9, hnp9, hpc9, hsp9, hsh9, hag9⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₉ im₉ h_pt => ?_)
+  rcases h_pt with ⟨him9, hnt9, hnp9, hpc9, hsp9, hsh9, hag9⟩
   -- 0x00c6: S_WIN = 7
   let r₉ := SRegs.ofCore c₉
   have hc9 : r₉.toCore 0x00c6#32 = c₉ := by rw [← hpc9]; exact SRegs.toCore_ofCore hnt9 hnp9
-  have hsp9' : r₉.sp = c1Sp := hsp9
+  have hsp9 : r₉.sp = c1Sp := hsp9
   have hb9 := (coreObsIoExec_of_slBlock4S c1_st20_parts.1 r₉ im₉ []
     (coreImemLoaded_of_imemMatchesImage 1 him9)
     (by
-      simp [SLBlock4PreS, c1B_00c6, Mini4PreS, SRegs.get, SRegs.set, execMini4S, hsp9', c1Sp,
+      simp [SLBlock4PreS, c1B_00c6, Mini4PreS, SRegs.get, SRegs.set, execMini4S, hsp9, c1Sp,
         isCoreStackAddr, coreStackBase])).1
   dsimp only [evalSLBlock4S, c1B_00c6, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb9
-  rw [show r₉.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp9']; decide,
+  rw [show r₉.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp9]; decide,
     show BitVec.extractLsb' 2 10 c1IterAddr = BitVec.ofNat 10 905 by decide] at hb9
   refine (hb9.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc9.symm, himx⟩) fun _ _ h => h).trans
     (CoreObsIoExec.nil fun c' im' ⟨hc', him'⟩ => ?_)
@@ -1437,7 +1434,7 @@ theorem c1_stages3to4_exec (M : Ecdh4Model)
       rw [h0, h1, h2, h3, h4, h5, h6, h7]
     rw [congrArg Fe8.val hfe8, hFwd]
     exact htbl6 i hi
-  exact ⟨himF, rfl, rfl, rfl, hsp9', hshF, hwinF, htblF⟩
+  exact ⟨himF, rfl, rfl, rfl, hsp9, hshF, hwinF, htblF⟩
 
 /-! ## 4. Stage 5 Backward Norm, Stage 6 Win64 Loop & `c1_stages5to6_exec` -/
 
@@ -1507,101 +1504,88 @@ private theorem c1_bwd_part1_exec (b : Fin 3) (idx : Nat) (hidxLt : idx < 8)
   dsimp only [c1BwdPart1Trace]
   simp only [List.flatten_cons, List.flatten_nil]
   -- 0x00ca: evWait(4) -> m2h(xIn, invZ2) -> evWait(8) -> evSet(32) -> evWait(64)
-  let r₀ := SRegs.ofCore c₀
-  have hc0 : r₀.toCore 0x00ca#32 = c₀ := by rw [← hpc]; exact SRegs.toCore_ofCore hnt hnp
-  have hb0 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.1 r₀ im₀ []
-    (coreImemLoaded_of_imemMatchesImage 1 him) (by simp [SLBlock4PreS, c1B_00ca, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_00ca, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb0
-  refine (hb0.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc0.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₁ im₁ ⟨hc1, him1⟩ => ?_)
-  subst hc1
-  rw [him1]
+  refine sl_step c1_st20_parts.2.1 him hnt hnp hpc
+    ⟨trivial, trivial⟩
+    fun _ im₁ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_00ca, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₁
   refine (c1_call_evWait c1_st21_parts.1 (by decide) (by decide) 4#32 b
     (c1_ev_nz_pre 4#32 b (by simp)) him rfl rfl rfl (by exact hsp) rfl hsh).trans
-    (coreObsIoExec_pointwise fun c₂ im₂ ⟨him2Eq, him2, hnt2, hnp2, hpc2, hsp2⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂ im₂ h_pt => ?_)
+  rcases h_pt with ⟨him2Eq, him2, hnt2, hnp2, hpc2, hsp2⟩
   rw [him2Eq] at him2 ⊢
   refine (c1_call_m2h c1_st21_parts.2.1 (by decide) (by decide) bs.xIn bs.invZ2
     him2 hnt2 hnp2 hpc2 hsp2).trans
-    (coreObsIoExec_pointwise fun c₃ im₃ ⟨him3, hnt3, hnp3, hpc3, hsp3, hag3⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₃ im₃ h_pt => ?_)
+  rcases h_pt with ⟨him3, hnt3, hnp3, hpc3, hsp3, hag3⟩
   have hsh3 : im₃.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh b) := by
     rw [hag3 904 (by decide) (by decide)]; exact hsh
-  let r₃ := SRegs.ofCore c₃
-  have hc3 : r₃.toCore 0x00d2#32 = c₃ := by rw [← hpc3]; exact SRegs.toCore_ofCore hnt3 hnp3
-  have hb3 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.1 r₃ im₃ []
-    (coreImemLoaded_of_imemMatchesImage 1 him3) (by simp [SLBlock4PreS, c1B_00d2, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_00d2, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb3
-  refine (hb3.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc3.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₄ im₄ ⟨hc4, him4⟩ => ?_)
-  subst hc4
-  rw [him4]
+  refine sl_step c1_st20_parts.2.2.1 him3 hnt3 hnp3 hpc3
+    ⟨trivial, trivial⟩
+    fun _ im₄ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_00d2, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₄
   refine (c1_call_evWait c1_st21_parts.2.2.1 (by decide) (by decide) 8#32 b
     (c1_ev_nz_pre 8#32 b (by simp)) him3 rfl rfl rfl (by exact hsp3) rfl hsh3).trans
-    (coreObsIoExec_pointwise fun c₅ im₅ ⟨him5Eq, him5, hnt5, hnp5, hpc5, hsp5⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₅ im₅ h_pt => ?_)
+  rcases h_pt with ⟨him5Eq, him5, hnt5, hnp5, hpc5, hsp5⟩
   rw [him5Eq] at him5 ⊢
-  let r₅ := SRegs.ofCore c₅
-  have hc5 : r₅.toCore 0x00d6#32 = c₅ := by rw [← hpc5]; exact SRegs.toCore_ofCore hnt5 hnp5
-  have hb5 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.1 r₅ im₃ []
-    (coreImemLoaded_of_imemMatchesImage 1 him5) (by simp [SLBlock4PreS, c1B_00d6, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_00d6, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb5
-  refine (hb5.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc5.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₆ im₆ ⟨hc6, him6⟩ => ?_)
-  subst hc6
-  rw [him6]
+  refine sl_step c1_st20_parts.2.2.2.1 him5 hnt5 hnp5 hpc5
+    ⟨trivial, trivial⟩
+    fun _ im₆ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_00d6, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₆
   rw [← c1_evSet_mask 32#32 32#24 b (.inl ⟨rfl, rfl⟩)]
   refine (c1_call_evSet c1_st21_parts.2.2.2.1 (by decide) (by decide) 32#32 b
     him5 rfl rfl rfl (by exact hsp5) rfl hsh3).trans
-    (coreObsIoExec_pointwise fun c₇ im₇ ⟨him7Eq, him7, hnt7, hnp7, hpc7, hsp7⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₇ im₇ h_pt => ?_)
+  rcases h_pt with ⟨him7Eq, him7, hnt7, hnp7, hpc7, hsp7⟩
   rw [him7Eq] at him7 ⊢
-  let r₇ := SRegs.ofCore c₇
-  have hc7 : r₇.toCore 0x00dc#32 = c₇ := by rw [← hpc7]; exact SRegs.toCore_ofCore hnt7 hnp7
-  have hb7 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.2.1 r₇ im₃ []
-    (coreImemLoaded_of_imemMatchesImage 1 him7) (by simp [SLBlock4PreS, c1B_00dc, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_00dc, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb7
-  refine (hb7.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc7.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₈ im₈ ⟨hc8, him8⟩ => ?_)
-  subst hc8
-  rw [him8]
+  refine sl_step c1_st20_parts.2.2.2.2.1 him7 hnt7 hnp7 hpc7
+    ⟨trivial, trivial⟩
+    fun _ im₈ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_00dc, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₈
   refine (c1_call_evWait c1_st21_parts.2.2.2.2.1 (by decide) (by decide) 64#32 b
     (c1_ev_nz_pre 64#32 b (by simp)) him7 rfl rfl rfl (by exact hsp7) rfl hsh3).trans
-    (coreObsIoExec_pointwise fun c₉ im₉ ⟨him9Eq, him9, hnt9, hnp9, hpc9, hsp9⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₉ im₉ h_pt => ?_)
+  rcases h_pt with ⟨him9Eq, him9, hnt9, hnp9, hpc9, hsp9⟩
   rw [him9Eq] at him9 ⊢
   -- 0x00e2: pop8_f0(c1T0, invZ3) -> push8_f1(c1T0) -> push8_f1(c1TblY idx) -> m2h(yIn, invZ3)
-  let r₉ := SRegs.ofCore c₉
-  have hc9 : r₉.toCore 0x00e2#32 = c₉ := by rw [← hpc9]; exact SRegs.toCore_ofCore hnt9 hnp9
-  have hsp9' : r₉.sp = c1Sp := hsp9
-  have hb9 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.2.2.1 r₉ im₃ []
-    (coreImemLoaded_of_imemMatchesImage 1 him9) (by simp [SLBlock4PreS, c1B_00e2, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_00e2, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb9
-  refine (hb9.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc9.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₁₀ im₁₀ ⟨hc10, him10⟩ => ?_)
-  subst hc10
-  rw [him10]
+  refine sl_step c1_st20_parts.2.2.2.2.2.1 him9 hnt9 hnp9 hpc9
+    ⟨trivial, trivial⟩
+    fun _ im₁₀ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_00e2, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₁₀
   refine (c1_call_pop8 c1_pop8_f0_cert c1_st21_parts.2.2.2.2.2.1 (by decide) (by decide)
-    (ptr := c1T0) (ws := w8OfNat bs.invZ3) him9 rfl rfl rfl (by exact hsp9')
-    (by simp [SRegs.toCore, BioRegs.get, hsp9', c1Sp, c1T0]) (w8_len _) c1_stack_t0
+    (ptr := c1T0) (ws := w8OfNat bs.invZ3) him9 rfl rfl rfl (by exact hsp9)
+    (sp_eq hsp9) (w8_len _) c1_stack_t0
     (by decide)).trans
-    (coreObsIoExec_pointwise fun c₁₁ im₁₁ ⟨him11, hnt11, hnp11, hpc11, hsp11, ht0_11W, hag11⟩ => ?_)
-  let r₁₁ := SRegs.ofCore c₁₁
-  have hc11 : r₁₁.toCore 0x00e6#32 = c₁₁ := by rw [← hpc11]; exact SRegs.toCore_ofCore hnt11 hnp11
-  have hsp11' : r₁₁.sp = c1Sp := hsp11
-  have hb11 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.2.2.2.1 r₁₁ im₁₁ []
-    (coreImemLoaded_of_imemMatchesImage 1 him11) (by simp [SLBlock4PreS, c1B_00e6, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_00e6, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb11
-  refine (hb11.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc11.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₁₂ im₁₂ ⟨hc12, him12⟩ => ?_)
-  subst hc12
-  rw [him12]
+    (coreObsIoExec_pointwise fun c₁₁ im₁₁ h_pt => ?_)
+  rcases h_pt with ⟨him11, hnt11, hnp11, hpc11, hsp11, ht0_11W, hag11⟩
+  refine sl_step c1_st20_parts.2.2.2.2.2.2.1 him11 hnt11 hnp11 hpc11
+    ⟨trivial, trivial⟩
+    fun _ im₁₂ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_00e6, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₁₂
   refine (c1_call_push8 c1_push8_f1_cert c1_st21_parts.2.2.2.2.2.2.1 (by decide) (by decide)
-    (ptr := c1T0) him11 rfl rfl rfl (by exact hsp11')
-    (by simp [SRegs.toCore, BioRegs.get, hsp11', c1Sp, c1T0]) ht0_11W
+    (ptr := c1T0) him11 rfl rfl rfl (by exact hsp11)
+    (sp_eq hsp11) ht0_11W
     ⟨c1_local_of_stack c1_stack_t0.1, c1_stack_t0.2⟩).trans
-    (coreObsIoExec_pointwise fun c₁₃ im₁₃ ⟨him13Eq, him13, hnt13, hnp13, hpc13, hsp13⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₃ im₁₃ h_pt => ?_)
+  rcases h_pt with ⟨him13Eq, him13, hnt13, hnp13, hpc13, hsp13⟩
   rw [him13Eq] at him13 ⊢
   have hwin11 : im₁₁.readWord (BitVec.ofNat 10 905) = BitVec.ofNat 32 idx := by
     rw [hag11 905 (by decide) (by decide), hag3 905 (by decide) (by decide)]; exact hwin
@@ -1615,30 +1599,32 @@ private theorem c1_bwd_part1_exec (b : Fin 3) (idx : Nat) (hidxLt : idx < 8)
       htbl0 idx hidxLt, ← hbsYIn]
   let r₁₃ := SRegs.ofCore c₁₃
   have hc13 : r₁₃.toCore 0x00ea#32 = c₁₃ := by rw [← hpc13]; exact SRegs.toCore_ofCore hnt13 hnp13
-  have hsp13' : r₁₃.sp = c1Sp := hsp13
+  have hsp13 : r₁₃.sp = c1Sp := hsp13
   have hb13 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.2.2.2.2.1 r₁₃ im₁₁ []
     (coreImemLoaded_of_imemMatchesImage 1 him13)
-    (by simp [SLBlock4PreS, c1B_00ea, Mini4PreS, SRegs.get, hsp13', c1Sp, isLocalWordAddr])).1
+    (by simp [SLBlock4PreS, c1B_00ea, Mini4PreS, SRegs.get, hsp13, c1Sp, isLocalWordAddr])).1
   dsimp only [evalSLBlock4S, c1B_00ea, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
     SRegs.get, SRegs.set] at hb13
   have hptr14 : r₁₃.sp + ((BitVec.ofNat 32 idx + BitVec.setWidth 32 (1 : Int64).toBitVec) <<<
       (5 : Int64).toBitVec.toNat) = c1TblY idx := by
-    rw [hsp13']; exact c1_tblY_ptr_add hidxLt
-  rw [show r₁₃.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp13']; decide,
+    rw [hsp13]; exact c1_tblY_ptr_add hidxLt
+  rw [show r₁₃.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp13]; decide,
     show BitVec.extractLsb' 2 10 c1IterAddr = BitVec.ofNat 10 905 by decide, hwin11, hptr14] at hb13
   refine (hb13.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc13.symm, himx⟩) fun _ _ h => h).trans
     (coreObsIoExec_pointwise fun c₁₄ im₁₄ ⟨hc14, him14⟩ => ?_)
   subst hc14
   rw [him14]
   refine (c1_call_push8 c1_push8_f1_cert c1_st21_parts.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (ptr := c1TblY idx) him13 rfl rfl rfl (by exact hsp13') rfl htblIdxW
+    (ptr := c1TblY idx) him13 rfl rfl rfl (by exact hsp13) rfl htblIdxW
     ⟨c1_local_of_stack (c1_stack_tblY hidxLt).1, (c1_stack_tblY hidxLt).2⟩).trans
-    (coreObsIoExec_pointwise fun c₁₅ im₁₅ ⟨him15Eq, him15, hnt15, hnp15, hpc15, hsp15⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₅ im₁₅ h_pt => ?_)
+  rcases h_pt with ⟨him15Eq, him15, hnt15, hnp15, hpc15, hsp15⟩
   rw [him15Eq] at him15 ⊢
   rw [List.append_nil]
   refine (c1_call_m2h c1_st21_parts.2.2.2.2.2.2.2.2.1 (by decide) (by decide) bs.yIn bs.invZ3
     him15 hnt15 hnp15 hpc15 hsp15).conseq (fun _ _ h => h)
-    fun c₁₆ im₁₆ ⟨him16, hnt16, hnp16, hpc16, hsp16, hag16⟩ => ?_
+    fun c₁₆ im₁₆ h_pt => ?_
+  rcases h_pt with ⟨him16, hnt16, hnp16, hpc16, hsp16, hag16⟩
   have hsh16 : im₁₆.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh b) := by
     rw [hag16 904 (by decide) (by decide), hag11 904 (by decide) (by decide)]; exact hsh3
   have hwin16 : im₁₆.readWord (BitVec.ofNat 10 905) = BitVec.ofNat 32 idx := by
@@ -1675,47 +1661,44 @@ private theorem c1_bwd_part2_exec (b : Fin 3) (idx : Nat) (hidx1 : 1 ≤ idx) (h
   dsimp only [c1BwdPart2Trace]
   simp only [List.flatten_cons, List.flatten_nil]
   -- 0x00fa: pop8_f0(c1T0, yRaw) -> 0x00fe: feFreeze(c1TblY idx, c1T0)
-  let r₁₆ := SRegs.ofCore c₁₆
-  have hc16 : r₁₆.toCore 0x00fa#32 = c₁₆ := by rw [← hpc16]; exact SRegs.toCore_ofCore hnt16 hnp16
-  have hsp16' : r₁₆.sp = c1Sp := hsp16
-  have hb16 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.2.2.2.2.2.1 r₁₆ im₁₆ []
-    (coreImemLoaded_of_imemMatchesImage 1 him16) (by simp [SLBlock4PreS, c1B_00fa, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_00fa, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb16
-  refine (hb16.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc16.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₁₇ im₁₇ ⟨hc17, him17⟩ => ?_)
-  subst hc17
-  rw [him17]
+  refine sl_step c1_st20_parts.2.2.2.2.2.2.2.2.1 him16 hnt16 hnp16 hpc16
+    ⟨trivial, trivial⟩
+    fun _ im₁₇ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_00fa, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₁₇
   refine (c1_call_pop8 c1_pop8_f0_cert c1_st21_parts.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (ptr := c1T0) (ws := w8OfNat bs.yRaw) him16 rfl rfl rfl (by exact hsp16')
-    (by simp [SRegs.toCore, BioRegs.get, hsp16', c1Sp, c1T0]) (w8_len _) c1_stack_t0
+    (ptr := c1T0) (ws := w8OfNat bs.yRaw) him16 rfl rfl rfl (by exact hsp16)
+    (sp_eq hsp16) (w8_len _) c1_stack_t0
     (by decide)).trans
-    (coreObsIoExec_pointwise fun c₁₈ im₁₈ ⟨him18, hnt18, hnp18, hpc18, hsp18, ht0_18W, hag18⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₈ im₁₈ h_pt => ?_)
+  rcases h_pt with ⟨him18, hnt18, hnp18, hpc18, hsp18, ht0_18W, hag18⟩
   have hwin18 : im₁₈.readWord (BitVec.ofNat 10 905) = BitVec.ofNat 32 idx := by
     rw [hag18 905 (by decide) (by decide)]; exact hwin16
   let r₁₈ := SRegs.ofCore c₁₈
   have hc18 : r₁₈.toCore 0x00fe#32 = c₁₈ := by rw [← hpc18]; exact SRegs.toCore_ofCore hnt18 hnp18
-  have hsp18' : r₁₈.sp = c1Sp := hsp18
+  have hsp18 : r₁₈.sp = c1Sp := hsp18
   have hb18 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.2.2.2.2.2.2.1 r₁₈ im₁₈ []
     (coreImemLoaded_of_imemMatchesImage 1 him18)
-    (by simp [SLBlock4PreS, c1B_00fe, Mini4PreS, SRegs.get, hsp18', c1Sp, isLocalWordAddr])).1
+    (by simp [SLBlock4PreS, c1B_00fe, Mini4PreS, SRegs.get, hsp18, c1Sp, isLocalWordAddr])).1
   dsimp only [evalSLBlock4S, c1B_00fe, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
     SRegs.get, SRegs.set] at hb18
   have hptr19 : r₁₈.sp + ((BitVec.ofNat 32 idx + BitVec.setWidth 32 (1 : Int64).toBitVec) <<<
       (5 : Int64).toBitVec.toNat) = c1TblY idx := by
-    rw [hsp18']; exact c1_tblY_ptr_add hidxLt
-  rw [show r₁₈.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp18']; decide,
+    rw [hsp18]; exact c1_tblY_ptr_add hidxLt
+  rw [show r₁₈.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp18]; decide,
     show BitVec.extractLsb' 2 10 c1IterAddr = BitVec.ofNat 10 905 by decide, hwin18, hptr19] at hb18
   refine (hb18.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc18.symm, himx⟩) fun _ _ h => h).trans
     (coreObsIoExec_pointwise fun c₁₉ im₁₉ ⟨hc19, him19⟩ => ?_)
   subst hc19
   rw [him19]
   refine (c1_call_feFreeze c1_st21_parts.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide)
-    (outPtr := c1TblY idx) (xPtr := c1T0) him18 rfl rfl rfl (by exact hsp18') rfl
-    (by simp [SRegs.toCore, BioRegs.get, hsp18', c1Sp, c1T0])
+    (outPtr := c1TblY idx) (xPtr := c1T0) him18 rfl rfl rfl (by exact hsp18) rfl
+    (sp_eq hsp18)
     (c1_stack_tblY hidxLt) (by have := c1_tblY_toNat hidxLt; omega) c1_stack_t0).trans
-    (coreObsIoExec_pointwise fun c₂₀ im₂₀ ⟨him20, hnt20, hnp20, hpc20, hsp20, hfr20, _,
-      hag20⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂₀ im₂₀ h_pt => ?_)
+  rcases h_pt with ⟨him20, hnt20, hnp20, hpc20, hsp20, hfr20, _, hag20⟩
   have hfr20Eq : (imemReadFe8 im₂₀ (c1TblY idx)).val = bs.yOut := by
     rw [hfr20, c1_readFe8_of_words ht0_18W hbsYRaw, ← hbsYOut]
   have hsh20 : im₂₀.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh b) := by
@@ -1723,34 +1706,33 @@ private theorem c1_bwd_part2_exec (b : Fin 3) (idx : Nat) (hidx1 : 1 ≤ idx) (h
       hag18 904 (by decide) (by decide)]
     exact hsh16
   -- 0x010c: evSet(128) -> evAdv -> S_WIN = idx - 1; bgtz a0, -80
-  let r₂₀ := SRegs.ofCore c₂₀
-  have hc20 : r₂₀.toCore 0x010c#32 = c₂₀ := by rw [← hpc20]; exact SRegs.toCore_ofCore hnt20 hnp20
-  have hb20 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.2.2.2.2.2.2.2.1 r₂₀ im₂₀ []
-    (coreImemLoaded_of_imemMatchesImage 1 him20) (by simp [SLBlock4PreS, c1B_010c, Mini4PreS])).1
-  dsimp only [evalSLBlock4S, c1B_010c, execMini4S, slBlockEndPc, evalImmOp4,
-    SRegs.get, SRegs.set] at hb20
-  refine (hb20.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc20.symm, himx⟩) fun _ _ h => h).trans
-    (coreObsIoExec_pointwise fun c₂₁ im₂₁ ⟨hc21, him21⟩ => ?_)
-  subst hc21
-  rw [him21]
+  refine sl_step c1_st20_parts.2.2.2.2.2.2.2.2.2.2.1 him20 hnt20 hnp20 hpc20
+    ⟨trivial, trivial⟩
+    fun _ im₂₁ hc_sl him_sl => ?_
+  dsimp only [evalSLBlock4S, c1B_010c, execMini4S, slBlockEndPc, evalImmOp4, evalBinOp4,
+    SRegs.get, SRegs.set] at hc_sl him_sl
+  try rw [sregs_sp_ofCore] at hc_sl
+  subst hc_sl im₂₁
   rw [← c1_evSet_mask 128#32 128#24 b (.inr ⟨rfl, rfl⟩)]
   refine (c1_call_evSet c1_st21_parts.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide) 128#32 b
     him20 rfl rfl rfl (by exact hsp20) rfl hsh20).trans
-    (coreObsIoExec_pointwise fun c₂₂ im₂₂ ⟨him22Eq, him22, hnt22, hnp22, hpc22, hsp22⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂₂ im₂₂ h_pt => ?_)
+  rcases h_pt with ⟨him22Eq, him22, hnt22, hnp22, hpc22, hsp22⟩
   rw [him22Eq] at him22 ⊢
   refine (c1_call_evAdv c1_st21_parts.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide) (by decide) b
     him22 hnt22 hnp22 hpc22 hsp22 hsh20).trans
-    (coreObsIoExec_pointwise fun c₂₃ im₂₃ ⟨him23, hnt23, hnp23, hpc23, hsp23, hsh23, hag23⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₂₃ im₂₃ h_pt => ?_)
+  rcases h_pt with ⟨him23, hnt23, hnp23, hpc23, hsp23, hsh23, hag23⟩
   have hwin23 : im₂₃.readWord (BitVec.ofNat 10 905) = BitVec.ofNat 32 idx := by
     rw [hag23 905 (by decide) (by decide),
       hag20 905 (by decide) (.inl (by have := c1_tblY_toNat hidxLt; omega)), hwin18]
   let r₂₃ := SRegs.ofCore c₂₃
   have hc23 : r₂₃.toCore 0x0114#32 = c₂₃ := by rw [← hpc23]; exact SRegs.toCore_ofCore hnt23 hnp23
-  have hsp23' : r₂₃.sp = c1Sp := hsp23
+  have hsp23 : r₂₃.sp = c1Sp := hsp23
   have hb23 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.2.2.2.2.2.2.2.2.1 r₂₃ im₂₃ []
     (coreImemLoaded_of_imemMatchesImage 1 him23)
     (by
-      simp [SLBlock4PreS, c1B_0114, Mini4PreS, SRegs.get, SRegs.set, execMini4S, hsp23', c1Sp,
+      simp [SLBlock4PreS, c1B_0114, Mini4PreS, SRegs.get, SRegs.set, execMini4S, hsp23, c1Sp,
         isLocalWordAddr, isCoreStackAddr, coreStackBase])).1
   dsimp only [evalSLBlock4S, c1B_0114, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb23
@@ -1758,7 +1740,7 @@ private theorem c1_bwd_part2_exec (b : Fin 3) (idx : Nat) (hidx1 : 1 ≤ idx) (h
       BitVec.ofNat 32 (idx - 1) := by
     rw [bv32_int64_neg1]
     exact bv32_add_neg1 hidx1 (by omega)
-  rw [show r₂₃.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp23']; decide,
+  rw [show r₂₃.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp23]; decide,
     show BitVec.extractLsb' 2 10 c1IterAddr = BitVec.ofNat 10 905 by decide,
     hwin23, hidxM1] at hb23
   refine (hb23.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc23.symm, himx⟩) fun _ _ h => h).trans
@@ -1805,7 +1787,7 @@ private theorem c1_bwd_part2_exec (b : Fin 3) (idx : Nat) (hidx1 : 1 ≤ idx) (h
         c1_readFe8_of_agree hag18 (c1_stack_tblY hi).1.2.2 (c1_stack_tblY hi).2
           (.inl (by simp [c1T0]; omega))]
       exact htbl16 i hi
-  exact ⟨himF, rfl, rfl, hpcF, hsp23', hshF, hwinF, htblF⟩
+  exact ⟨himF, rfl, rfl, hpcF, hsp23, hshF, hwinF, htblF⟩
 
 private theorem c1_bwd_iter_exec (b : Fin 3) (idx : Nat) (hidx1 : 1 ≤ idx) (hidxLt : idx < 8)
     (bs : Ecdh4BwdStep) (tblY : Nat → Nat)
@@ -1829,7 +1811,8 @@ private theorem c1_bwd_iter_exec (b : Fin 3) (idx : Nat) (hidx1 : 1 ≤ idx) (hi
           if i = idx then bs.yOut else tblY i)) := by
   rw [c1BwdIterTrace_split]
   refine (c1_bwd_part1_exec b idx hidxLt bs tblY hbsYIn him hnt hnp hpc hsp hsh hwin htbl0).trans
-    (coreObsIoExec_pointwise fun c₁ im₁ ⟨him1, hnt1, hnp1, hpc1, hsp1, hsh1, hwin1, htbl1⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁ im₁ h_pt => ?_)
+  rcases h_pt with ⟨him1, hnt1, hnp1, hpc1, hsp1, hsh1, hwin1, htbl1⟩
   exact c1_bwd_part2_exec b idx hidx1 hidxLt bs tblY hbsYRaw hbsYOut
     him1 hnt1 hnp1 hpc1 hsp1 hsh1 hwin1 htbl1
 
@@ -1968,7 +1951,8 @@ private theorem c1_win64_loop_exec (topM : BitVec 32) :
       omega
     refine (c1_win64_loop_exec topM rem (by omega) him1 rfl rfl hpc2 (by exact hsp0)
       (by exact ha0Next) (by exact ha1Next) rfl rfl).conseq
-      (fun _ _ h => h) fun c' im' ⟨him', hnt', hnp', hpc', hsp', hwr', hag'⟩ => ?_
+      (fun _ _ h => h) fun c' im' h_pt => ?_
+    rcases h_pt with ⟨him', hnt', hnp', hpc', hsp', hwr', hag'⟩
     refine ⟨him', hnt', hnp', hpc', hsp', ?_, ?_⟩
     · intro k hk1 hk2
       by_cases hkj : k = j
@@ -2020,7 +2004,8 @@ private theorem c1_bwd_loop_exec (fwd : Ecdh4FwdState) (invZ8 : Nat) :
     refine (c1_bwd_iter_exec b (7 - d₀) (by omega) (by omega) (ecdh4BwdStepAt fwd invZ8 d₀)
       (ecdh4BwdRun fwd invZ8 d₀).tblY (ecdh4Mul_lt _ _) rfl (ecdh4Mul_lt _ _) rfl
       him hnt hnp hpc hsp hsh hwin htbl).conseq
-      (fun _ _ h => h) fun c' im' ⟨him', hnt', hnp', hpc', hsp', hsh', _, htbl'⟩ => ?_
+      (fun _ _ h => h) fun c' im' h_pt => ?_
+    rcases h_pt with ⟨him', hnt', hnp', hpc', hsp', hsh', _, htbl'⟩
     have hiff : (7 - d₀ = 1) ↔ (d₀ + 1 = 7) := by omega
     exact ⟨him', hnt', hnp', by simpa [hiff] using hpc', hsp', hsh', htbl'⟩
   | rem + 2, d₀, _, hle, b, c₀, im₀, him, hnt, hnp, hpc, hsp, hsh, hwin, htbl => by
@@ -2049,11 +2034,13 @@ private theorem c1_bwd_loop_exec (fwd : Ecdh4FwdState) (invZ8 : Nat) :
       (ecdh4BwdStepAt fwd invZ8 d₀) (ecdh4BwdRun fwd invZ8 d₀).tblY
       (ecdh4Mul_lt _ _) rfl (ecdh4Mul_lt _ _) rfl
       him hnt hnp hpc hsp hsh hwin htbl).trans
-      (coreObsIoExec_pointwise fun c₁ im₁ ⟨him1, hnt1, hnp1, hpc1, hsp1, hsh1, hwin1, htbl1⟩ => ?_)
+      (coreObsIoExec_pointwise fun c₁ im₁ h_pt => ?_)
+    rcases h_pt with ⟨him1, hnt1, hnp1, hpc1, hsp1, hsh1, hwin1, htbl1⟩
     have hrec := c1_bwd_loop_exec fwd invZ8 (rem + 1) (d₀ + 1) (by omega) (by omega) (nextBank3 b)
       him1 hnt1 hnp1 (by simpa [hne1] using hpc1) hsp1 hsh1
       (by simpa [show 7 - d₀ - 1 = 7 - (d₀ + 1) by omega] using hwin1) htbl1
-    refine hrec.conseq (fun _ _ h => h) fun c' im' ⟨him', hnt', hnp', hpc', hsp', hsh', htbl'⟩ => ?_
+    refine hrec.conseq (fun _ _ h => h) fun c' im' h_pt => ?_
+    rcases h_pt with ⟨him', hnt', hnp', hpc', hsp', hsh', htbl'⟩
     have hcomm : ∀ (n : Nat) (x : Fin 3),
         Nat.iterate nextBank3 n (nextBank3 x) = nextBank3 (Nat.iterate nextBank3 n x) := by
       intro n
@@ -2083,7 +2070,8 @@ theorem c1_stages5to6_exec (k : Nat) (M : Ecdh4Model)
         (imemReadFe8 im' c1CurY).val = M.win64.y ∧
         (∀ i < 8, (imemReadFe8 im' (c1TblY i)).val = M.bwd7.tblY i) ∧
         (∀ i < 8, M.bwd7.tblY i ≤ p256)) := by
-  refine coreObsIoExec_pointwise fun c₀ im₀ ⟨him0, hnt0, hnp0, hpc0, hsp0, hsh0, hwin0, htbl0⟩ => ?_
+  refine coreObsIoExec_pointwise fun c₀ im₀ h_pt => ?_
+  rcases h_pt with ⟨him0, hnt0, hnp0, hpc0, hsp0, hsh0, hwin0, htbl0⟩
   let topM : BitVec 32 := if (k / 2 ^ 255) % 2 = 1 then 0xffffffff#32 else 0#32
   have htr : c1Stages5to6Trace k M =
       ((List.range 7).flatMap fun k =>
@@ -2109,16 +2097,19 @@ theorem c1_stages5to6_exec (k : Nat) (M : Ecdh4Model)
   rw [htr]
   refine (c1_bwd_loop_exec M.fwd6 M.sg1.dOut 7 0 (by decide) (by decide) 0
     him0 hnt0 hnp0 hpc0 hsp0 hsh0 hwin0 htbl0).trans
-    (coreObsIoExec_pointwise fun c₇ im₇ ⟨him7, hnt7, hnp7, hpc7, hsp7, hsh7, htbl7⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₇ im₇ h_pt => ?_)
+  rcases h_pt with ⟨him7, hnt7, hnp7, hpc7, hsp7, hsh7, htbl7⟩
   have hpc7' : c₇.pc = 0x011e#32 := by simpa using hpc7
   have hsh7' : im₇.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh 1) := by
     simpa [Nat.iterate, nextBank3] using hsh7
   -- Stage 6: 0x011e pop topM -> Win64 loop -> syncAllC1(1 -> 2) -> S_WIN = 63
   let r₇ := SRegs.ofCore c₇
   have hc7 : r₇.toCore 0x011e#32 = c₇ := by rw [← hpc7']; exact SRegs.toCore_ofCore hnt7 hnp7
-  have hsp7' : r₇.sp = c1Sp := hsp7
+  have hsp7 : r₇.sp = c1Sp := hsp7
   have hb7 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.2.2.2.2.2.2.2.2.2.1 r₇ im₇ [topM]
-    (coreImemLoaded_of_imemMatchesImage 1 him7) (by simp [SLBlock4PreS, c1B_011e, Mini4PreS])).1
+    (coreImemLoaded_of_imemMatchesImage 1 him7)
+    (by dsimp only [SLBlock4PreS, c1B_011e, Mini4PreS]
+        exact ⟨List.cons_ne_nil _ _, trivial, trivial, trivial, trivial⟩)).1
   dsimp only [evalSLBlock4S, c1B_011e, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set, List.headD_cons, List.tail_cons] at hb7
   rw [List.append_assoc, List.append_assoc]
@@ -2126,28 +2117,30 @@ theorem c1_stages5to6_exec (k : Nat) (M : Ecdh4Model)
     (coreObsIoExec_pointwise fun c₈ im₈ ⟨hc8, him8⟩ => ?_)
   subst hc8
   rw [him8]
-  refine (c1_win64_loop_exec topM 8 (by decide) him7 rfl rfl rfl (by exact hsp7')
-    (by simp [SRegs.toCore, BioRegs.get, hsp7', c1Sp])
-    (by simp [SRegs.toCore, BioRegs.get, hsp7', c1Sp]) rfl rfl).trans
-    (coreObsIoExec_pointwise fun c₉ im₉ ⟨him9, hnt9, hnp9, hpc9, hsp9, hwr9, hag9⟩ => ?_)
+  refine (c1_win64_loop_exec topM 8 (by decide) him7 rfl rfl rfl (by exact hsp7)
+    (sp_eq hsp7)
+    (sp_eq hsp7) rfl rfl).trans
+    (coreObsIoExec_pointwise fun c₉ im₉ h_pt => ?_)
+  rcases h_pt with ⟨him9, hnt9, hnp9, hpc9, hsp9, hwr9, hag9⟩
   have hsh9 : im₉.readWord (BitVec.ofNat 10 904) = BitVec.ofNat 32 (bankSh 1) := by
     rw [hag9 904 (by decide) (by decide)]; exact hsh7'
   -- 0x0134: syncAllC1(1 -> 2)
   refine (c1_call_syncAll c1_st21_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 (by decide) (by decide) 1
     him9 hnt9 hnp9 hpc9 hsp9 hsh9).trans
-    (coreObsIoExec_pointwise fun c₁₀ im₁₀ ⟨him10, hnt10, hnp10, hpc10, hsp10, hsh10, hag10⟩ => ?_)
+    (coreObsIoExec_pointwise fun c₁₀ im₁₀ h_pt => ?_)
+  rcases h_pt with ⟨him10, hnt10, hnp10, hpc10, hsp10, hsh10, hag10⟩
   -- 0x0136: S_WIN = 63
   let r₁₀ := SRegs.ofCore c₁₀
   have hc10 : r₁₀.toCore 0x0136#32 = c₁₀ := by rw [← hpc10]; exact SRegs.toCore_ofCore hnt10 hnp10
-  have hsp10' : r₁₀.sp = c1Sp := hsp10
+  have hsp10 : r₁₀.sp = c1Sp := hsp10
   have hb10 := (coreObsIoExec_of_slBlock4S c1_st20_parts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 r₁₀ im₁₀ []
     (coreImemLoaded_of_imemMatchesImage 1 him10)
     (by
-      simp [SLBlock4PreS, c1B_0136, Mini4PreS, SRegs.get, SRegs.set, execMini4S, hsp10', c1Sp,
+      simp [SLBlock4PreS, c1B_0136, Mini4PreS, SRegs.get, SRegs.set, execMini4S, hsp10, c1Sp,
         isCoreStackAddr, coreStackBase])).1
   dsimp only [evalSLBlock4S, c1B_0136, execMini4S, slBlockEndPc, evalImmOp4,
     SRegs.get, SRegs.set] at hb10
-  rw [show r₁₀.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp10']; decide,
+  rw [show r₁₀.sp + BitVec.setWidth 32 (4 : Int64).toBitVec = c1IterAddr by rw [hsp10]; decide,
     show BitVec.extractLsb' 2 10 c1IterAddr = BitVec.ofNat 10 905 by decide] at hb10
   refine (hb10.conseq (fun c im ⟨hc, himx⟩ => ⟨hc.trans hc10.symm, himx⟩) fun _ _ h => h).trans
     (CoreObsIoExec.nil fun c' im' ⟨hc', him'⟩ => ?_)
@@ -2230,7 +2223,7 @@ theorem c1_stages5to6_exec (k : Nat) (M : Ecdh4Model)
     intro i hi
     rw [hBwd]
     exact Nat.le_of_lt (ecdh4BwdRun_tblY_lt M.fwd6 M.sg1.dOut hTblY0Lt 7 (by decide) i (by omega))
-  exact ⟨himF, rfl, rfl, rfl, hsp10', hshF, hwinF, hyF, htblF, htblLe⟩
+  exact ⟨himF, rfl, rfl, rfl, hsp10, hshF, hwinF, hyF, htblF, htblLe⟩
 
 end
 

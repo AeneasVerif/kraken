@@ -183,7 +183,8 @@ theorem c0_call_evWait {callPc : Nat} {ofs : Int64}
     (ra := BitVec.ofNat 32 (callPc + 2)) (sh := bankSh b)
     (coreImemLoaded_of_imemMatchesImage 0 him) rfl rfl rfl (by exact hsp) (by exact ha3) rfl
     (c0_local_of_stack c0_stack_sh) hsh (bankSh_lt32 b) hnz).conseq
-    (fun _ _ h => h) fun c' im' ⟨him', _, hnt', hnp', hpc', hpres⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨him', _, hnt', hnp', hpc', hpres⟩
   rw [c0_ret_pc_align hret] at hpc'
   exact ⟨him', him' ▸ him, hnt', hnp', hpc', (hpres .sp (by decide) (by simp)).trans hsp⟩
 
@@ -215,7 +216,8 @@ theorem c0_call_evAdv {callPc : Nat} {ofs : Int64}
     (ra := BitVec.ofNat 32 (callPc + 2)) (sh := bankSh b)
     (coreImemLoaded_of_imemMatchesImage 0 him) rfl rfl rfl (by exact hsp) rfl c0_stack_sh
     hsh (bankSh_ok b)).conseq
-    (fun _ _ h => h) fun c' im' ⟨_, hnt', hnp', hpc', hpres, hsh', hag'⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨_, hnt', hnp', hpc', hpres, hsh', hag'⟩
   rw [c0_ret_pc_align hret] at hpc'
   rw [nextBank_eq_bankSh] at hsh'
   exact ⟨c0_imem_preserve him hag' (by decide), hnt', hnp', hpc',
@@ -248,7 +250,8 @@ theorem c0_call_push8 {fid : FifoId} {subPc callPc : Nat} {ofs : Int64}
   subst hc1 him1 hws
   refine (push8_of_cert hc (ptr := ptr) (ra := BitVec.ofNat 32 (callPc + 2))
     (coreImemLoaded_of_imemMatchesImage 0 him) rfl rfl rfl (by exact ha0) rfl hloc).conseq
-    (fun _ _ h => h) fun c' im' ⟨him', _, hnt', hnp', hpc', hpres⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨him', _, hnt', hnp', hpc', hpres⟩
   rw [c0_ret_pc_align hret] at hpc'
   exact ⟨him', him' ▸ him, hnt', hnp', hpc', (hpres .sp (by decide) (by simp)).trans hsp⟩
 
@@ -281,7 +284,8 @@ theorem c0_call_pop8 {fid : FifoId} {subPc callPc : Nat} {ofs : Int64}
   subst hc1 him1
   refine (pop8_of_cert hc (ptr := ptr) (ra := BitVec.ofNat 32 (callPc + 2)) (ws := ws)
     (coreImemLoaded_of_imemMatchesImage 0 him) rfl rfl rfl (by exact ha0) rfl h8 hstk).conseq
-    (fun _ _ h => h) fun c' im' ⟨_, hnt', hnp', hpc', hpres, hrw, hag'⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨_, hnt', hnp', hpc', hpres, hrw, hag'⟩
   rw [c0_ret_pc_align hret] at hpc'
   exact ⟨c0_imem_preserve him hag' hlo, hnt', hnp', hpc',
     (hpres .sp (by decide) (by simp)).trans hsp, hrw, hag'⟩
@@ -346,7 +350,8 @@ theorem c0_call_feMul2 {callPc sz : Nat} {ofs : Int64}
     rfl rfl rfl (by exact hsp) rfl (by exact ha0) (by exact ha1) (by exact ha2)
     (by decide) (by decide) c0_stack_sp80 hout haLoc hbLoc
     (by simpa [c0Sp] using haDisj) (by simpa [c0Sp] using hbDisj)).conseq
-    (fun _ _ h => h) fun c' im' ⟨_, hnt', hnp', hpc', _, _, hsp', hval', _, hag'⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨_, hnt', hnp', hpc', _, _, hsp', hval', _, hag'⟩
   rw [c0_ret_pc_align hret] at hpc'
   have hag2 : ∀ w : Nat, w < 1024 → (w < 868 ∨ 888 ≤ w) →
       (w < outPtr.toNat / 4 ∨ outPtr.toNat / 4 + 8 ≤ w) →
@@ -390,7 +395,8 @@ theorem c0_call_feSqr {callPc sz : Nat} {ofs : Int64}
     (ra := BitVec.ofNat 32 (callPc + sz)) (coreImemLoaded_of_imemMatchesImage 0 him)
     rfl rfl rfl (by exact hsp) rfl (by exact ha0) (by exact ha1)
     (by decide) (by decide) c0_stack_sp80 hout hx).conseq
-    (fun _ _ h => h) fun c' im' ⟨_, hnt', hnp', hpc', _, _, hsp', hval', _, hag'⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨_, hnt', hnp', hpc', _, _, hsp', hval', _, hag'⟩
   rw [c0_ret_pc_align hret] at hpc'
   have hag2 : ∀ w : Nat, w < 1024 → (w < 868 ∨ 888 ≤ w) →
       (w < outPtr.toNat / 4 ∨ outPtr.toNat / 4 + 8 ≤ w) →
@@ -430,7 +436,8 @@ theorem c0_call_feSub {callPc : Nat} {ofs : Int64}
   refine (feSub_c0_exec (outPtr := outPtr) (xPtr := xPtr) (yPtr := yPtr)
     (ra := BitVec.ofNat 32 (callPc + 2)) (coreImemLoaded_of_imemMatchesImage 0 him)
     rfl rfl rfl (by exact ha0) (by exact ha1) (by exact ha2) rfl hout hx hy).conseq
-    (fun _ _ h => h) fun c' im' ⟨_, hnt', hnp', hpc', _, hsp', _, hval', _, hag'⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨_, hnt', hnp', hpc', _, hsp', _, hval', _, hag'⟩
   rw [c0_ret_pc_align hret] at hpc'
   exact ⟨c0_imem_preserve him hag' hlo, hnt', hnp', hpc', hsp'.trans hsp, hval', hag'⟩
 
@@ -463,7 +470,8 @@ theorem c0_call_feDbl {callPc : Nat} {ofs : Int64}
   refine (feDbl_exec c0_feDbl_cert (outPtr := outPtr) (xPtr := xPtr)
     (ra := BitVec.ofNat 32 (callPc + 2)) (coreImemLoaded_of_imemMatchesImage 0 him)
     rfl rfl rfl (by exact ha0) (by exact ha1) rfl hout hx hal).conseq
-    (fun _ _ h => h) fun c' im' ⟨_, hnt', hnp', hpc', hpres, hval', _, hag'⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨_, hnt', hnp', hpc', hpres, hval', _, hag'⟩
   rw [c0_ret_pc_align hret] at hpc'
   exact ⟨c0_imem_preserve him hag' hlo, hnt', hnp', hpc',
     (hpres .sp (by decide) (by simp)).trans hsp, hval', hag'⟩
@@ -498,7 +506,8 @@ theorem c0_call_copy8 {callPc : Nat} {ofs : Int64}
   refine (copy8_exec c0_copy8_cert (src := src) (dst := dst)
     (ra := BitVec.ofNat 32 (callPc + 2)) (coreImemLoaded_of_imemMatchesImage 0 him)
     rfl rfl rfl (by exact ha0) (by exact ha1) rfl hsrc hdst hdisj).conseq
-    (fun _ _ h => h) fun c' im' ⟨_, hnt', hnp', hpc', hpres, hrw, hag'⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨_, hnt', hnp', hpc', hpres, hrw, hag'⟩
   rw [c0_ret_pc_align hret] at hpc'
   exact ⟨c0_imem_preserve him hag' hlo, hnt', hnp', hpc',
     (hpres .sp (by decide) (by simp)).trans hsp,
@@ -537,7 +546,8 @@ theorem c0_call_cmov8 {callPc : Nat} {ofs : Int64}
   refine (cmov8_exec c0_cmov8_cert (dst := dst) (src := src) (mask := mask)
     (ra := BitVec.ofNat 32 (callPc + 2)) (coreImemLoaded_of_imemMatchesImage 0 him)
     rfl rfl rfl (by exact ha0) (by exact ha1) (by exact ht0) rfl hmask hdst hsrc hdisj).conseq
-    (fun _ _ h => h) fun c' im' ⟨_, hnt', hnp', hpc', hpres, hrw, hag'⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨_, hnt', hnp', hpc', hpres, hrw, hag'⟩
   rw [c0_ret_pc_align hret] at hpc'
   have hval' : (imemReadFe8 im' dst).val =
       if mask = 0#32 then (imemReadFe8 im₁ dst).val else (imemReadFe8 im₁ src).val := by
@@ -586,7 +596,8 @@ theorem c0_call_zeroW {callPc : Nat} {ofs : Int64}
   refine (zeroW_c0_exec (dstPtr := dstPtr) (ra := BitVec.ofNat 32 (callPc + 4)) (n := 8)
     (coreImemLoaded_of_imemMatchesImage 0 him) rfl rfl rfl (by exact ha0) (by exact ha1) rfl
     (by decide) hdst).conseq
-    (fun _ _ h => h) fun c' im' ⟨_, hnt', hnp', hpc', hsp', _, hrw, hag'⟩ => ?_
+    (fun _ _ h => h) fun c' im' h_pt => ?_
+  rcases h_pt with ⟨_, hnt', hnp', hpc', hsp', _, hrw, hag'⟩
   rw [c0_ret_pc_align hret] at hpc'
   exact ⟨c0_imem_preserve him hag' hlo, hnt', hnp', hpc', hsp'.trans hsp,
     c0_readFe8_of_zeroW hrw, hag'⟩

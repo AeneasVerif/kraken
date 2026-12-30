@@ -301,7 +301,8 @@ theorem evAdvWaitA_exec {cid : CoreId} {basePc : Nat} {shOff : Int64}
       c'.pc = ra &&& ~~~1#32 ∧ RegsPreservedExcept c₀ c' [.a3, .a4, .a5] ∧
       im'.readWord (BitVec.ofNat 10 (shAddr.toNat / 4)) = BitVec.ofNat 32 sh' ∧
       imemAgreeOutside im₀ im' (shAddr.toNat / 4) (shAddr.toNat / 4 + 1))
-    (fun c5 im5 ⟨him5, hld5, hnt5, hnp5, hpc5, hpres5⟩ => by
+    (fun c5 im5 h_pt => by
+      rcases h_pt with ⟨him5, hld5, hnt5, hnp5, hpc5, hpres5⟩
       subst him5
       have hra5 : c5.regs.X1 = ra :=
         (hpres5 .ra (by decide) (by simp only [Reg.ra, Reg.a3, Reg.a4, Reg.a5, List.mem_cons,
@@ -991,7 +992,8 @@ theorem syncAllC1_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 ra : BitVec 32}
         c'.pc = ra &&& ~~~1#32 ∧ RegsPreservedExcept c₀ c' [.a3, .a4, .a5] ∧
         im'.readWord (BitVec.ofNat 10 (sp0.toNat / 4)) = BitVec.ofNat 32 (nextBank sh) ∧
         imemAgreeOutside im₀ im' (sp0.toNat / 4) (sp0.toNat / 4 + 7)) := by
-    refine CoreObsIoExec.bind_state fun c4 im4 ⟨him4, hld4, hnt4, hnp4, hpc4, hpres4⟩ => ?_
+    refine CoreObsIoExec.bind_state fun c4 im4 h_pt => ?_
+    rcases h_pt with ⟨him4, hld4, hnt4, hnp4, hpc4, hpres4⟩
     subst him4
     have hpc4' : c4.pc = 0x040c#32 := hpc4
     have hsp4 : c4.regs.get .sp = sp0 := (hpres4 .sp (by decide) (by simp only [Reg.sp, Reg.a3,
@@ -1042,7 +1044,8 @@ theorem syncAllC1_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 ra : BitVec 32}
           c'.pc = ra &&& ~~~1#32 ∧ RegsPreservedExcept c₀ c' [.a3, .a4, .a5] ∧
           im'.readWord (BitVec.ofNat 10 (sp0.toNat / 4)) = BitVec.ofNat 32 (nextBank sh) ∧
           imemAgreeOutside im₀ im' (sp0.toNat / 4) (sp0.toNat / 4 + 7)) := by
-      refine CoreObsIoExec.bind_state fun c7 im7 ⟨him7, hld7, hnt7, hnp7, hpc7, hpres7⟩ => ?_
+      refine CoreObsIoExec.bind_state fun c7 im7 h_pt => ?_
+      rcases h_pt with ⟨him7, hld7, hnt7, hnp7, hpc7, hpres7⟩
       subst him7
       have hpc7' : c7.pc = 0x0412#32 := hpc7
       have hsp7 : c7.regs.get .sp = sp0 := (hpres7 .sp (by decide) (by simp only [Reg.sp, Reg.a3,
@@ -1204,7 +1207,8 @@ theorem syncAllC3_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 ra : BitVec 32}
         c'.pc = ra &&& ~~~1#32 ∧ RegsPreservedExcept c₀ c' [.a3, .a4, .a5] ∧
         im'.readWord (BitVec.ofNat 10 (sp0.toNat / 4)) = BitVec.ofNat 32 (nextBank sh) ∧
         imemAgreeOutside im₀ im' (sp0.toNat / 4) (sp0.toNat / 4 + 5)) := by
-    refine CoreObsIoExec.bind_state fun c4 im4 ⟨him4, hld4, hnt4, hnp4, hpc4, hpres4⟩ => ?_
+    refine CoreObsIoExec.bind_state fun c4 im4 h_pt => ?_
+    rcases h_pt with ⟨him4, hld4, hnt4, hnp4, hpc4, hpres4⟩
     subst him4
     have hpc4' : c4.pc = 0x0434#32 := hpc4
     have hsp4 : c4.regs.get .sp = sp0 := (hpres4 .sp (by decide) (by simp only [Reg.sp, Reg.a3,
@@ -1256,7 +1260,8 @@ theorem syncAllC3_exec {c₀ : BioCoreState} {im₀ : Imem} {sp0 ra : BitVec 32}
           c'.pc = ra &&& ~~~1#32 ∧ RegsPreservedExcept c₀ c' [.a3, .a4, .a5] ∧
           im'.readWord (BitVec.ofNat 10 (sp0.toNat / 4)) = BitVec.ofNat 32 (nextBank sh) ∧
           imemAgreeOutside im₀ im' (sp0.toNat / 4) (sp0.toNat / 4 + 5)) := by
-      refine CoreObsIoExec.bind_state fun c7 im7 ⟨him7, hld7, hnt7, hnp7, hpc7, hpres7⟩ => ?_
+      refine CoreObsIoExec.bind_state fun c7 im7 h_pt => ?_
+      rcases h_pt with ⟨him7, hld7, hnt7, hnp7, hpc7, hpres7⟩
       subst him7
       have hpc7' : c7.pc = 0x043a#32 := hpc7
       have hsp7 : c7.regs.get .sp = sp0 := (hpres7 .sp (by decide) (by simp only [Reg.sp, Reg.a3,

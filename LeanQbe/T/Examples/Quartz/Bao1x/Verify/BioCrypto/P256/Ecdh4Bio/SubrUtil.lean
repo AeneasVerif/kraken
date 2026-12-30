@@ -400,7 +400,7 @@ theorem push8_exec {cid : CoreId} {fid : FifoId} {basePc : Nat}
           (fun cx imx ⟨hcx, himx⟩ => by
             subst hcx himx
             have hbrCond : evalBrCond 1 (getSReg c6 .a3) (getSReg c6 .x0) = decide (k' ≠ 0) := by
-              simp only [c6, getSReg, BioRegs.get, evalBrCond]
+              change (BitVec.ofNat 32 k' != 0#32) = decide (k' ≠ 0)
               cases k' with
               | zero => decide
               | succ m =>
@@ -460,7 +460,8 @@ theorem push8_exec {cid : CoreId} {fid : FifoId} {basePc : Nat}
     (Q := fun c' im' =>
       im' = im₀ ∧ coreImemLoaded cid im' ∧ c'.trapped = false ∧ c'.pendingWb = none ∧
       c'.pc = ra &&& ~~~1#32 ∧ RegsPreservedExcept c₀ c' [.a0, .a3, .a4])
-    (fun c1 im1 ⟨him1, hnt1, hnp1, hpc1, hpres1⟩ => by
+    (fun c1 im1 h_pt => by
+      rcases h_pt with ⟨him1, hnt1, hnp1, hpc1, hpres1⟩
       subst him1
       have hra1 : c1.regs.X1 = ra :=
         (hpres1 .ra (by decide) (by simp only [Reg.ra, Reg.a0, Reg.a3, Reg.a4, List.mem_cons,
@@ -681,7 +682,7 @@ theorem pop8_exec {cid : CoreId} {fid : FifoId} {basePc : Nat}
             (fun cx imx ⟨hcx, himx⟩ => by
               subst hcx himx
               have hbrCond : evalBrCond 1 (getSReg c6 .a3) (getSReg c6 .x0) = decide (k' ≠ 0) := by
-                simp only [c6, getSReg, BioRegs.get, evalBrCond]
+                change (BitVec.ofNat 32 k' != 0#32) = decide (k' ≠ 0)
                 cases k' with
                 | zero => decide
                 | succ m =>
@@ -761,7 +762,8 @@ theorem pop8_exec {cid : CoreId} {fid : FifoId} {basePc : Nat}
       c'.pc = ra &&& ~~~1#32 ∧ RegsPreservedExcept c₀ c' [.a0, .a3, .a4] ∧
       imemReadWords im' ptr 8 = ws ∧
       imemAgreeOutside im₀ im' (ptr.toNat / 4) (ptr.toNat / 4 + 8))
-    (fun c1 im1 ⟨hld1, hnt1, hnp1, hpc1, hpres1, hw1, hag1⟩ => by
+    (fun c1 im1 h_pt => by
+      rcases h_pt with ⟨hld1, hnt1, hnp1, hpc1, hpres1, hw1, hag1⟩
       have hra1 : c1.regs.X1 = ra :=
         (hpres1 .ra (by decide) (by simp only [Reg.ra, Reg.a0, Reg.a3, Reg.a4, List.mem_cons,
           List.not_mem_nil, or_false, reduceCtorEq, not_false_eq_true])).trans hra
@@ -870,7 +872,8 @@ theorem evWait_exec {cid : CoreId} {basePc : Nat} {shOff : Int64}
     (Q := fun c' im' =>
       im' = im₀ ∧ coreImemLoaded cid im' ∧ c'.trapped = false ∧ c'.pendingWb = none ∧
       c'.pc = ra &&& ~~~1#32 ∧ RegsPreservedExcept c₀ c' [.a3, .a4])
-    (fun c4 im4 ⟨him4, hld4, hnt4, hnp4, hpc4, hpres4⟩ => by
+    (fun c4 im4 h_pt => by
+      rcases h_pt with ⟨him4, hld4, hnt4, hnp4, hpc4, hpres4⟩
       have hra4 : c4.regs.X1 = ra :=
         (hpres4 .ra (by decide) (by simp only [Reg.ra, Reg.a3, Reg.a4, List.mem_cons,
           List.not_mem_nil, or_false, reduceCtorEq, not_false_eq_true])).trans hra
