@@ -262,6 +262,8 @@ structure Ctx (I : Isa) where
   (blkLoops : Trie (List Nat) := .empty)
   (blkZ32 : Trie (Trie Bool) := .empty)
   (distinctOps : Trie (Nat × List Nat) := .empty)
+  (mulxReg? : Option Nat := none)
+  (mulxVariant : Trie VariantHint := .empty)
 
 def isEagerBk (bk : Trie (Nat × SlotWidth × Bool)) (x : Nat) : Bool :=
   match bk.find? x with | some (_, _, e) => e | none => false
