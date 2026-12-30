@@ -3,6 +3,8 @@ module
 public import Kraken.AArch64.LabelSet
 public import Kraken.AArch64.Semantics
 
+namespace Kraken.AArch64
+
 open Kraken (Labels)
 
 variable {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂)
@@ -117,7 +119,6 @@ theorem Directive.interp_mono (d : Directive) (hb : ∀ l ∈ d.usedLabels, (L�
     @Directive.interp L₁ d s p next jmp = @Directive.interp L₂ d s p next jmp := by
   cases d with
   | instr i => exact Instr.interp_mono hL i hb s p next jmp
-  | word n _ => cases n <;> rfl
   | _ => rfl
 
 public
@@ -130,3 +131,5 @@ theorem Directives.interp_mono (ds : List (Kraken.Sized Directive))
   | cons c ds ih =>
     simp only [Directives.interp, Directive.interp_mono hL c.directive (hb c List.mem_cons_self),
       fun s pc => ih (fun c hc => hb c (List.mem_cons_of_mem _ hc)) s pc]
+
+end Kraken.AArch64
