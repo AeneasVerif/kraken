@@ -361,7 +361,7 @@ do_dbl_n_c0:
     jal     ra, ev_adv_wait_a
 
 .Ldbl0_lp:
-    POP_F0  S_A
+    POP_F1  S_A                 /* A <- F1 (C3; avoids async F0 race with C1 fe_mul2_helper!) */
     addi    a0, sp, S_T0        /* A2 = A^2 */
     addi    a1, sp, S_A
     jal     ra, fe_sqr

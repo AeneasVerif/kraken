@@ -39,7 +39,7 @@ _start:
     li      a3, EV_INIT
     mv      x27, a3
     mv      a3, x30
-    mv      x29, a3
+    nop                         /* 2B c.nop: do NOT clear EV_INIT before C1/C2 wake (bit 0 unused after init!) */
 
     /* 1. to_mont(Py) -> Z_cur = 2*Py_m -> F3 (C1), set EV_B, sync_all */
     POP_F2  S_T1
@@ -297,7 +297,7 @@ do_dbl_n_c3:
     addi    a1, sp, S_A
     addi    a2, sp, S_T1
     jal     ra, fe_mul2
-    PUSH_F0 S_A
+    PUSH_F1 S_A                 /* A_0 -> F1 (C0; avoids async F0 race with C1 fe_mul2_helper!) */
     jal     ra, c3_adv_set_a
 
 .Ldbl3_lp:
@@ -348,7 +348,7 @@ do_dbl_n_c3:
     lw      a3, S_IT(sp)
     beqz    a3, 1f
     POP_F2  S_T2                /* Y'_new <- F2 (C1) */
-    PUSH_F0 S_A                 /* A_new -> F0 (C0) */
+    PUSH_F1 S_A                 /* A_new -> F1 (C0; avoids async F0 race with C1 fe_mul2_helper!) */
 1:  jal     ra, c3_adv_set_a
     lw      a3, S_IT(sp)
     bnez    a3, .Ldbl3_lp

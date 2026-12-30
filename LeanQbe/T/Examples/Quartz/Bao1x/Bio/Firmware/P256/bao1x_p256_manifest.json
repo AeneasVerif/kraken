@@ -1551,9 +1551,9 @@
         {
           "core": 0,
           "source": "kern_ecdh/p256_ecdh_4core_c0.S",
-          "source_sha256": "6c1195ca5a595c6459d166f90ea94a801dfadfb9f58bad7914215efe092d4f9b",
+          "source_sha256": "dbc64afab6c6ba5691606afb97d00ddb541b4a303757b41096242c4598fd1f62",
           "bin": "p256_ecdh_4core_c0.bin",
-          "bin_sha256": "76fd10b27d476cf96810fae8037393573f973bdf415446213182f1b04b135e22",
+          "bin_sha256": "1001233b2b4eaf15a20bb0ec79284a02f5314c831a048b3d0f0a579c3e331b91",
           "text_bytes": 3376,
           "pad_bytes": 0,
           "rodata_bytes": 64,
@@ -1773,9 +1773,9 @@
         {
           "core": 3,
           "source": "kern_ecdh/p256_ecdh_4core_c3.S",
-          "source_sha256": "d4d344a32194aed4899af23049625547a234254ffb726508c4592c6c99e90774",
+          "source_sha256": "7525bcf3a4c7809585af3d15012a1d9709d45c3cdad5c0e7f717d7135a10d1a7",
           "bin": "p256_ecdh_4core_c3.bin",
-          "bin_sha256": "0024a13c74845dc7da35476e98562498d1ca73fb172769b65d6a6979b8a24256",
+          "bin_sha256": "38f58ef50d5310f3e23c6b78c7c031031065259febde6ae4935cb62a518093b8",
           "text_bytes": 3428,
           "pad_bytes": 0,
           "rodata_bytes": 64,
