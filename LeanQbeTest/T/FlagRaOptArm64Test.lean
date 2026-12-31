@@ -216,4 +216,80 @@ meta def sextKeepMultiUseArm64Fn : Fn :=
 #guard armChk [sextKeepMultiUseArm64Fn]
 #guard countDirs isArmSext32Dir (armCode [sextKeepMultiUseArm64Fn]) == 1
 
+/-! ## 8. Carry-flag backedge preservation across `SUB` + `CBNZ`/`CBZ` -/
+
+/-- Bottom-tested counted `add_n` loop (`sub; cbnz`): keeps `NZCV.C` (`.cs`) live across the
+backedge via plain `SUB` + `CBNZ`/`CBZ` with `0 cset` inside the loop (`≤1` total for `ofBool`).
+-/
+meta def addNBottomTestedArm64Fn : Fn :=
+  ⟨"addNBottomTestedArm64", [i64, i64, i64, i64], [i64], fun _ _ (rp0, ap0, bp0, n0, ()) =>
+    .group (sig := [[i64, i64, i64, i64, .bool]])
+      (fun (loopL, ()) =>
+        .cons (fun (rp, ap, bp, cnt, c, ()) =>
+          .load i64 (.var ap) fun a =>
+          .load i64 (.var bp) fun b =>
+          .let_ (op3 (.addc 64) (.var a) (.var b) (.var c)) fun (s, c', ()) =>
+          .store (t := i64) (.var s) (.var rp) (
+          .let_ (op2 (.add i64) (.var rp) (.imm 8)) fun (rp', ()) =>
+          .let_ (op2 (.add i64) (.var ap) (.imm 8)) fun (ap', ()) =>
+          .let_ (op2 (.add i64) (.var bp) (.imm 8)) fun (bp', ()) =>
+          .let_ (op2 (.sub i64) (.var cnt) (.imm 1)) fun (cnt', ()) =>
+          .let_ (op2 (.cmp .ne i64) (.var cnt') (.imm 0#64)) fun (more, ()) =>
+          .jnz (.var more)
+            (.jump loopL (.var rp', .var ap', .var bp', .var cnt', .var c', ()))
+            (.let_ (op1 (.ofBool 64) (.var c')) fun (rc, ()) =>
+             .ret (.var rc, ())))) .nil)
+      (fun (loopL, ()) =>
+        .jump loopL (.var rp0, .var ap0, .var bp0, .var n0, .imm false, ()))⟩
+
+/-- `addmul1_bt4_ne` shape (`sub; cbz`): 2× `umulw` + `addc` chain keeps `NZCV.C` (`.cs`) live
+across the backedge with `0 cset` inside the loop. -/
+meta def addmul1Bt4NeArm64Fn : Fn :=
+  ⟨"addmul1Bt4NeArm64", [i64, i64, i64, i64], [i64], fun _ _ (rp0, sp0, b, n0, ()) =>
+    .group (sig := [[i64, i64, i64, i64, .bool]])
+      (fun (loopL, ()) =>
+        .cons (fun (rp, sp, cnt, hiPrev, c, ()) =>
+          .load i64 (.var sp) fun a0 =>
+          .let_ (op2 (.add i64) (.var sp) (.imm 8)) fun (sp1, ()) =>
+          .load i64 (.var sp1) fun a1 =>
+          .let_ (op2 (.umulw 64) (.var a0) (.var b)) fun (lo0, hi0, ()) =>
+          .let_ (op2 (.umulw 64) (.var a1) (.var b)) fun (lo1, hi1, ()) =>
+          .let_ (op3 (.addc 64) (.var hiPrev) (.var lo0) (.var c)) fun (o0, c1, ()) =>
+          .let_ (op3 (.addc 64) (.var hi0) (.var lo1) (.var c1)) fun (o1, c2, ()) =>
+          .store (t := i64) (.var o0) (.var rp) (
+          .let_ (op2 (.add i64) (.var rp) (.imm 8)) fun (rp1, ()) =>
+          .store (t := i64) (.var o1) (.var rp1) (
+          .let_ (op2 (.add i64) (.var rp) (.imm 16)) fun (rp', ()) =>
+          .let_ (op2 (.add i64) (.var sp) (.imm 16)) fun (sp', ()) =>
+          .let_ (op2 (.sub i64) (.var cnt) (.imm 1)) fun (cnt', ()) =>
+          .let_ (op2 (.cmp .eq i64) (.var cnt') (.imm 0#64)) fun (done, ()) =>
+          .jnz (.var done)
+            (.let_ (op3 (.addc 64) (.var hi1) (.imm 0#64) (.var c2)) fun (res, _, ()) =>
+             .ret (.var res, ()))
+            (.jump loopL (.var rp', .var sp', .var cnt', .var hi1, .var c2, ()))))) .nil)
+      (fun (loopL, ()) =>
+        .jump loopL (.var rp0, .var sp0, .var n0, .imm 0#64, .imm false, ()))⟩
+
+#guard armChk [addNBottomTestedArm64Fn]
+#guard countDirs isSubImmDir (armCode [addNBottomTestedArm64Fn]) >= 1
+#guard countDirs isCbnzDir (armCode [addNBottomTestedArm64Fn]) +
+  countDirs isCbzDir (armCode [addNBottomTestedArm64Fn]) >= 1
+#guard countDirs isCsetDir (armCode [addNBottomTestedArm64Fn]) <= 1
+#guard match (armHintsOf [addNBottomTestedArm64Fn]).head? with
+  | some h => (List.range 8).any fun i => match h.entry.find? i with
+    | some en => en.ploc.contains (.flag .cs)
+    | none => false
+  | none => false
+
+#guard armChk [addmul1Bt4NeArm64Fn]
+#guard countDirs isSubImmDir (armCode [addmul1Bt4NeArm64Fn]) >= 1
+#guard countDirs isCbzDir (armCode [addmul1Bt4NeArm64Fn]) +
+  countDirs isCbnzDir (armCode [addmul1Bt4NeArm64Fn]) >= 1
+#guard countDirs isCsetDir (armCode [addmul1Bt4NeArm64Fn]) == 0
+#guard match (armHintsOf [addmul1Bt4NeArm64Fn]).head? with
+  | some h => (List.range 8).any fun i => match h.entry.find? i with
+    | some en => en.ploc.contains (.flag .cs)
+    | none => false
+  | none => false
+
 end LeanQbeTest.T.FlagRaOptArm64Test

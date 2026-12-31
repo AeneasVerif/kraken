@@ -187,16 +187,20 @@ instance : BEq DtCtorWire := ⟨DtCtorWire.beq⟩
 def DtDeclWire.beq (a b : DtDeclWire) : Bool := a.sortId == b.sortId && a.ctors == b.ctors
 instance : BEq DtDeclWire := ⟨DtDeclWire.beq⟩
 
-def DtCtorWire.decEq (a b : DtCtorWire) : Decidable (a = b) :=
+@[expose] def DtCtorWire.decEq (a b : DtCtorWire) : Decidable (a = b) :=
   DtCtorWire.casesOn a fun a1 a2 => DtCtorWire.casesOn b fun b1 b2 =>
-    decEqField DtCtorWire.ctorSym fun (h1 : a1 = b1) =>
-    decEqField DtCtorWire.selSyms fun (h2 : a2 = b2) => isTrue (h1 ▸ h2 ▸ rfl)
+    if h1 : a1 = b1 then
+      if h2 : a2 = b2 then isTrue (h1 ▸ h2 ▸ rfl)
+      else isFalse fun h => h2 (congrArg DtCtorWire.selSyms h)
+    else isFalse fun h => h1 (congrArg DtCtorWire.ctorSym h)
 instance : DecidableEq DtCtorWire := DtCtorWire.decEq
 
-def DtDeclWire.decEq (a b : DtDeclWire) : Decidable (a = b) :=
+@[expose] def DtDeclWire.decEq (a b : DtDeclWire) : Decidable (a = b) :=
   DtDeclWire.casesOn a fun a1 a2 => DtDeclWire.casesOn b fun b1 b2 =>
-    decEqField DtDeclWire.sortId fun (h1 : a1 = b1) =>
-    decEqField DtDeclWire.ctors fun (h2 : a2 = b2) => isTrue (h1 ▸ h2 ▸ rfl)
+    if h1 : a1 = b1 then
+      if h2 : a2 = b2 then isTrue (h1 ▸ h2 ▸ rfl)
+      else isFalse fun h => h2 (congrArg DtDeclWire.ctors h)
+    else isFalse fun h => h1 (congrArg DtDeclWire.sortId h)
 instance : DecidableEq DtDeclWire := DtDeclWire.decEq
 
 def DtCtorWire.reprPrec (a : DtCtorWire) (_ : Nat) : Std.Format :=

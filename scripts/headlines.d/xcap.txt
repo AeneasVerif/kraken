@@ -1,0 +1,19 @@
+# One per line: <module to import> <fully qualified constant>.
+# XCAP generic core and bidirectional `Target.FnSpec` / `Target.FnSpecRo` bridge seams (<= std3, 0 unsafe).
+LeanQbe.T.Xcap.Core LeanQbe.T.Xcap.Lfp.lfp_fix
+LeanQbe.T.Xcap.Core LeanQbe.T.Xcap.Lfp.lfp_of_ranked
+LeanQbe.T.Xcap.Core LeanQbe.T.Xcap.wp_eq_lfp
+LeanQbe.T.Xcap.Core LeanQbe.T.Xcap.adequacy
+LeanQbe.T.Xcap.Core LeanQbe.T.Xcap.wp_block
+LeanQbe.T.Xcap.Core LeanQbe.T.Xcap.wp_of_ranked
+LeanQbe.T.Xcap.Bridge LeanQbe.T.Xcap.ModOk.link
+LeanQbe.T.Xcap.Bridge LeanQbe.T.Xcap.ModOk.close
+LeanQbe.T.Xcap.Bridge LeanQbe.T.Xcap.fnSpec_to_cptr
+LeanQbe.T.Xcap.Bridge LeanQbe.T.Xcap.cptr_to_Γ
+LeanQbe.T.Xcap.Bridge LeanQbe.T.Xcap.fnSpec_iff_forall_targetSafe_cptr
+LeanQbe.T.Xcap.Bridge LeanQbe.T.Xcap.fnSpec_iff_forall_targetClosed_cptr
+LeanQbe.T.Xcap.BridgeRo LeanQbe.T.Xcap.fnSpecRo_to_cptr
+LeanQbe.T.Xcap.BridgeRo LeanQbe.T.Xcap.cptr_to_fnSpecRo
+LeanQbe.T.Xcap.BridgeRo LeanQbe.T.Xcap.fnSpecRo_iff_forall_targetSafe_cptr
+LeanQbe.T.Xcap.BridgeRo LeanQbe.T.Xcap.fnSpecRoAt_to_cptr
+LeanQbe.T.Xcap.BridgeRo LeanQbe.T.Xcap.cptr_to_fnSpecRoAt

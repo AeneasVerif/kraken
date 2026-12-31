@@ -70,7 +70,9 @@ rare_rule tBoolImpOrDistrib :
   with [gBool 0, gBool 1, gBool 2]
   by
     rare_bool
-    all_goals (simp [boolVariadicFold, foldLeft1]; rw [WellFounded.fix_eq]; exact not_false)
+    all_goals
+      (change foldLeft1 _ False [] → False
+       unfold foldLeft1; rw [WellFounded.fix_eq]; exact not_false)
 
 rare_infer tBoolModusContra :
   [pvar 0, pNot (pvar 0)] ⊢ pFalse with [gBool 0]

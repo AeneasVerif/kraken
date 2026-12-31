@@ -167,7 +167,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
    (("fd_emit_latch_pairs", [i64], []), 96)]
 
 @[expose] def hint_cec_check_aiger_pair : x64Isa.Hints := _decH #[
-  "9391C1B190A0A05080B20010001000000001643103030K000Ya10m00Z/vtT000222900"]
+  "C391C1B19020A0A0B0B05080B20010001000000001643103030K000XWq10YW00Z/ystT000222900"]
 @[expose] def ext_cec_check_aiger_pair : List (SigEntry × Nat) :=
   [(("cec_build_aiger_step_miter", [i64], [i64]), 136),
    (("cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 2072)]
