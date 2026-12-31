@@ -1,0 +1,33 @@
+# One per line: <module to import> <fully qualified constant>.
+# Track H: Dual-Arch Verified Helical Rails, ISO Thread / Coil-Spring Sweeps,
+# Rational SO(2) Helical Gear Twist Extrusion, & Multi-Turn Seam/AABB Certifier
+# (NativeBRepHelixSweep, 16 pure-GPR fns / 5 exports, Amd64 + Arm64, 0 externs,
+# 0 exits, 0 floats, 0 relocations, 100% Tier-1 Total Correctness).
+# All headlines below are verified audit_axioms --strict-std3 bad=0 (0 unsafe, <= std3);
+# Unit.{SegCert,Mod_ok,Unit}, CallSpecs, and {Amd64,Arm64}.NativeBRepHelixSweep{,Soundness}.*
+# additionally carry passing in-file #assert_std3 + arch-isolated `#print axioms <= std3`.
+
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepMath LeanQbe.T.Examples.BRep.Proofs.hxs_quarter_arc_on_cylinder_and_mono
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepMath LeanQbe.T.Examples.BRep.Proofs.hxs_thread_patch_aabb_valid
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepMath LeanQbe.T.Examples.BRep.Proofs.hxs_thread_patch_disjoint_turns
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepMath LeanQbe.T.Examples.BRep.Proofs.hxs_twist_extrude_preserves_radius_and_caps
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepMath LeanQbe.T.Examples.BRep.Proofs.hxs_multi_turn_seams_watertight
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepCoreWp LeanQbe.T.Examples.BRep.Proofs.hxs_check_frame_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepCoreWp LeanQbe.T.Examples.BRep.Proofs.hxs_spec_valid_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepCoreWp LeanQbe.T.Examples.BRep.Proofs.hxs_check_helix_params_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepCoreWp LeanQbe.T.Examples.BRep.Proofs.hxs_helix_pt_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepCoreWp LeanQbe.T.Examples.BRep.Proofs.hxs_aabb_update_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepCoreWp LeanQbe.T.Examples.BRep.Proofs.hxs_basis_mul12_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepCoreWp LeanQbe.T.Examples.BRep.Proofs.hxs_check_prof_pt_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepCoreWp LeanQbe.T.Examples.BRep.Proofs.hxs_wp_mul12_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepCoreWp LeanQbe.T.Examples.BRep.Proofs.hxs_gen_helix_quarter_arc_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepWp LeanQbe.T.Examples.BRep.Proofs.hxs_sweep_col_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepWp LeanQbe.T.Examples.BRep.Proofs.hxs_twist_pt_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepWp LeanQbe.T.Examples.BRep.Proofs.hxs_check_patch_aabb_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepWp LeanQbe.T.Examples.BRep.Proofs.hxs_check_seam_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepMainWp LeanQbe.T.Examples.BRep.Proofs.hxs_sweep_thread_patch_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepMainWp LeanQbe.T.Examples.BRep.Proofs.hxs_twist_extrude_patch_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepMainWp LeanQbe.T.Examples.BRep.Proofs.hxs_eval_helix_aabb_and_seams_wp
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepUnit LeanQbe.T.Examples.BRep.Proofs.brepHelixSweepMod_checkAcyclic
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepUnit LeanQbe.T.Examples.BRep.Proofs.brepHelixSweep_allFns_wf
+LeanQbe.T.Examples.BRep.Proofs.HelixSweepUnit LeanQbe.T.Examples.BRep.Proofs.brepHelixSweepSpecs_sigs

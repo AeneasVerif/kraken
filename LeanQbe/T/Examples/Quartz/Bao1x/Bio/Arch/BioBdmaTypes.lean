@@ -68,7 +68,7 @@ Baochip-1x BIO subsystem `bio_bdma` (`github.com/baochip/baochip-1x` @ `86d5293`
    the top level).
 
 ## Live Silicon Netlist Validation (`FRONTEND_NOTES.md`, S1 M3 Elaboration)
-Live M3 elaboration of the fabricated `9.99 MB` `bio_netlist_redacted.v` (`AigerSeq`:
+Live M3 elaboration of the fabricated `10.4 MB` `bio-labeled-redacted.v` (`AigerSeq`:
 `I = 2,049`, `L = 11,849`, `O = 1,499`, `A = 164,638`, `fastCheckElabWf = true`) matches
 `BioBdmaState` with **zero single-bit delta**:
 - Clock domains: `8,900 aclk↑ + 128 aclk↓ + 2,491 pclk↑ + 330 hclk↑ = 11,849` FF.
@@ -309,7 +309,7 @@ quartz_struct! BioBdmaOut where
 
 /-! ## 4. Exact `11,849`-FF State Bijection Size, Well-Formedness & Padding Proofs (`<= std3`) -/
 
-/-- Exact flip-flop count of `BioBdmaState` matching `bio_netlist_redacted.v` (`11,849` FF). -/
+/-- Exact flip-flop count of `BioBdmaState` matching `bio-labeled-redacted.v` (`11,849` FF). -/
 theorem bioBdmaState_size : BioBdmaState.qtype.size = 11849 := by decide
 
 /-- Zero-padding guarantee for `BioBdmaState` (`hasNoPadding = true`). -/

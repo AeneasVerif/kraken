@@ -1,0 +1,10 @@
+Kraken.RISCV.Encode16 Kraken.RISCV.expandRvc_encode16
+Kraken.RISCV.Encode16 Kraken.RISCV.decode16_encode16
+Kraken.RISCV.Encode16 Kraken.RISCV.encode16_lo2_ne_three
+Kraken.RISCV.Encode16 Kraken.RISCV.encode32_lo2_eq_three
+Kraken.RISCV.Encode16 Kraken.RISCV.decodeHalfwordStream_append_encodeHalfwordsWithRvc
+Kraken.RISCV.Encode16 Kraken.RISCV.decodeHalfwords_encodeHalfwordsWithRvc
+Kraken.RISCV.Encode16 Kraken.RISCV.decodeHalfwords_encodeHalfwords
+Kraken.RISCV.Encode16 Kraken.RISCV.encodeProgramHalfwords_decodes
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioDecode_encode16
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Asm LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioDecode_encodeHalfwords

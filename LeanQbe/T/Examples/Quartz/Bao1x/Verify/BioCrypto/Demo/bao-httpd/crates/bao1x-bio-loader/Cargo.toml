@@ -1,0 +1,11 @@
+[package]
+name = "bao1x-bio-loader"
+version = "0.1.0"
+edition = "2024"
+description = "Safe #![no_std] bare-metal BIO-BDMA controller and IFRAM0 DMA mailbox for Baochip-1x"
+
+[lib]
+name = "bao1x_bio_loader"
+path = "src/lib.rs"
+
+[dependencies]

@@ -1,0 +1,16 @@
+[package]
+name = "acme-min"
+version = "0.1.0"
+edition = "2024"
+description = "Minimal no_std RFC 8555 ACME v2 client, SNTP v4 client, and power-loss-safe dual-slot A/B NvStore for bao-httpd"
+
+[features]
+default = []
+insecure-http = []
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+
+[dev-dependencies]
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+sha2 = "0.10"

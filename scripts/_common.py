@@ -391,6 +391,26 @@ def load_git_freshness_index(
     return GitFreshnessIndex(True, repo_root, dirty, commit_times, root_rel_prefix)
 
 
+def _trace_outputs_o(trace_path: Path) -> tuple[float, set[str] | None] | None:
+    """Return `(trace_mtime, outputs['o'] set or None)` if `trace_path` is a regular file."""
+    try:
+        tst = trace_path.lstat()
+        if not stat.S_ISREG(tst.st_mode):
+            return None
+        raw = trace_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return (tst.st_mtime, None)
+    if isinstance(data, dict):
+        outputs = data.get("outputs")
+        if isinstance(outputs, dict) and isinstance(outputs.get("o"), list):
+            return (tst.st_mtime, {x for x in outputs["o"] if isinstance(x, str)})
+    return (tst.st_mtime, None)
+
+
 def artifact_mtime(
     art_path: Path,
     *,
@@ -401,27 +421,51 @@ def artifact_mtime(
     """Return effective build timestamp, honoring Lake `.trace` / `.hash` sidecar times.
 
     For any existing regular sidecar listed in `require_sidecars_fresh` (e.g. `(".private",)`),
-    caps the returned timestamp at that sidecar's `st_mtime` so a newer primary artifact or
-    `.trace` cannot mask a stale sidecar.
+    caps the returned timestamp at that sidecar's effective freshness timestamp so a newer
+    primary artifact or `.trace` cannot mask a stale sidecar. When Lake restores a read-only
+    cache hardlink for the sidecar (old `st_mtime`) alongside a fresh `<sidecar>.hash` whose
+    hash matches `<stem>.trace`'s `outputs.o` entry, the verified hash/trace mtime is honored.
     """
     art_mtime = art_path.stat().st_mtime
     cands = [art_path.with_name(art_path.name + sfx) for sfx in sidecars]
-    if stem_trace:
-        cands.append(art_path.with_suffix(".trace"))
+    trace_path = art_path.with_suffix(".trace") if stem_trace else None
+    if trace_path is not None:
+        cands.append(trace_path)
     for sidecar in cands:
         if sidecar.is_file():
             try:
                 art_mtime = max(art_mtime, sidecar.stat().st_mtime)
             except OSError:
                 pass
+    trace_info: tuple[float, set[str] | None] | None = None
+    trace_loaded = False
     for sfx in require_sidecars_fresh:
         req = art_path.with_name(art_path.name + sfx)
         try:
             st = req.lstat()
-            if stat.S_ISREG(st.st_mode):
-                art_mtime = min(art_mtime, st.st_mtime)
         except OSError:
-            pass
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        req_mtime = st.st_mtime
+        if req_mtime < art_mtime:
+            req_hash = req.with_name(req.name + ".hash")
+            try:
+                hst = req_hash.lstat()
+                if stat.S_ISREG(hst.st_mode):
+                    h_str = req_hash.read_text(encoding="utf-8", errors="replace").strip()
+                    if h_str:
+                        if trace_path is not None and not trace_loaded:
+                            trace_info = _trace_outputs_o(trace_path)
+                            trace_loaded = True
+                        if trace_info is not None and trace_info[1] is not None:
+                            if f"{h_str}{art_path.suffix}{sfx}" in trace_info[1]:
+                                req_mtime = max(req_mtime, hst.st_mtime, trace_info[0])
+                        else:
+                            req_mtime = max(req_mtime, hst.st_mtime)
+            except OSError:
+                pass
+        art_mtime = min(art_mtime, req_mtime)
     return art_mtime
 
 

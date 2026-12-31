@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public meta import Lean
-meta import LeanQbe.T.Native.Qbe3WpElab
+public meta import LeanQbe.T.Native.Qbe3WpElab
 
 /-!
 # Shared `#assert_sundance_axioms` command (`SundanceTacticTest/AxiomCheck.lean`)
