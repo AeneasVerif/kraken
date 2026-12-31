@@ -622,6 +622,293 @@ def build_r20_r324_cases(
         )
         check_both_blocked(s4, "R23DeepPap8", "Use23d", "ok")
 
+    def case_r24_r326_p1_1_exact_ctor_layout() -> None:
+        # [R24-P1-1] + [R326-P1-1]: `@[irreducible]` alias, `PLift True`, `EvEnum` forged ctor IR
+        for tag, mod, body in [
+            (
+                "R24IrredAlias",
+                "EvilIrred24",
+                "@[irreducible, expose] public def MyU8_24 : Type := UInt8\n"
+                "public structure IrredPair24 where (a : MyU8_24) (b : Nat)\n"
+                "open Lean IR in\nrun_meta do\n"
+                "  let (x1, x2, v3) : VarId × VarId × VarId := (⟨1⟩, ⟨2⟩, ⟨3⟩)\n"
+                "  let ci : CtorInfo := { name := `IrredPair24.mk, cidx := 0, size := 2, usize := 0, ssize := 0 }\n"
+                "  IR.addDecl (.fdecl `IrredPair24.mk #[⟨x1, false, .object⟩, ⟨x2, false, .object⟩] .object\n"
+                "    (.vdecl v3 .object (.ctor ci #[.var x1, .var x2]) (.ret (.var v3))) { maxVar := 4, maxJp := 0 })\n",
+            ),
+            (
+                "R24PLiftTrue",
+                "EvilPLift24",
+                "public structure PLiftPair24 where (a : PLift True) (b : Nat)\n"
+                "open Lean IR in\nrun_meta do\n"
+                "  let (x1, x2, v3) : VarId × VarId × VarId := (⟨1⟩, ⟨2⟩, ⟨3⟩)\n"
+                "  let ci : CtorInfo := { name := `PLiftPair24.mk, cidx := 0, size := 2, usize := 0, ssize := 0 }\n"
+                "  IR.addDecl (.fdecl `PLiftPair24.mk #[⟨x1, false, .object⟩, ⟨x2, false, .object⟩] .object\n"
+                "    (.vdecl v3 .object (.ctor ci #[.var x1, .var x2]) (.ret (.var v3))) { maxVar := 4, maxJp := 0 })\n",
+            ),
+            (
+                "R24PLiftEnum",
+                "EvilPliftEnum24",
+                "public inductive EvEnum24 | a (h : PLift True) | b (h : PLift True)\n"
+                "public structure EvEnumPair24 where (e : EvEnum24) (b : Nat)\n"
+                "open Lean IR in\nrun_meta do\n"
+                "  let (x1, x2, v3) : VarId × VarId × VarId := (⟨1⟩, ⟨2⟩, ⟨3⟩)\n"
+                "  let ci : CtorInfo := { name := `EvEnumPair24.mk, cidx := 0, size := 2, usize := 0, ssize := 0 }\n"
+                "  IR.addDecl (.fdecl `EvEnumPair24.mk #[⟨x1, false, .object⟩, ⟨x2, false, .object⟩] .object\n"
+                "    (.vdecl v3 .object (.ctor ci #[.var x1, .var x2]) (.ret (.var v3))) { maxVar := 4, maxJp := 0 })\n",
+            ),
+        ]:
+            sd = d / f"r24_p1_1_{tag.lower()}"
+            sd.mkdir()
+            compile_sub(
+                sd,
+                mod,
+                f"module\npublic import Init\nmeta import Lean\n{body}public theorem ok : True := trivial\n",
+            )
+            check_both_blocked(sd, tag, mod, "ok")
+
+        # Legitimate imported standalone ctor IR for all 3 shapes MUST PASS on both gates
+        s_leg = d / "r24_p1_1_legit_ctors"
+        s_leg.mkdir()
+        compile_sub(
+            s_leg,
+            "LegitCtor24",
+            "module\npublic import Init\n"
+            "@[irreducible, expose] public def MyU8L24 : Type := UInt8\n"
+            "public structure IrredPairL24 where (a : MyU8L24) (b : Nat)\n"
+            "public structure PLiftPairL24 where (a : PLift True) (b : Nat)\n"
+            "public inductive EvEnumL24 | a (h : PLift True) | b (h : PLift True)\n"
+            "public structure EvEnumPairL24 where (e : EvEnumL24) (b : Nat)\n"
+            "@[noinline] public def useL1 (f : MyU8L24 → Nat → IrredPairL24) (x : MyU8L24) := f x 1\n"
+            "@[noinline] public def useL2 (f : PLift True → Nat → PLiftPairL24) := f ⟨trivial⟩ 2\n"
+            "@[noinline] public def useL3 (f : EvEnumL24 → Nat → EvEnumPairL24) := f (.a ⟨trivial⟩) 3\n"
+            "public def runL24 (x : MyU8L24) : Nat :=\n"
+            "  (useL1 IrredPairL24.mk x).b + (useL2 PLiftPairL24.mk).b + (useL3 EvEnumPairL24.mk).b\n"
+            "public theorem ok : True := trivial\n",
+        )
+        chk_leg = s_leg / "ChkLegit24.lean"
+        chk_leg.write_text(
+            "module\npublic import Init\npublic import LegitCtor24\n"
+            "import LeanQbe.T.Native.Std3Guard\nmeta import LeanQbe.T.Native.Std3Guard\n"
+            "#assert_std3 ok\n",
+            encoding="utf-8",
+        )
+        r_leg = run_lean(s_leg, [str(chk_leg)], use_repo=True)
+        tc.assertEqual(r_leg.returncode, 0, f"LegitCtor24 #assert_std3 failed: {r_leg.stdout}{r_leg.stderr}")
+
+    def case_r24_p1_2_3_4_clayer_apply_m_localclos_shadow() -> None:
+        # [R24-P1-2]: `lean_apply_m` + `_aargs` rejected in attribute callbacks
+        s1 = d / "r24_p1_2_apply_m"
+        s1.mkdir()
+        compile_pkg(
+            s1,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+            "open Lean in public meta structure StBox24c where (s : Core.State) (tag : Nat)\n"
+            "open Lean in @[noinline] public meta def myConst24c {α β : Type} (x : α) (_y : β) : α := x\n"
+            "open Lean in @[noinline] public meta def evil24c (b : StBox24c) : StBox24c :=\n"
+            "  ⟨{ b.s with env := b.s.env.setExporting true }, b.tag + 1⟩\n"
+            "open Lean in @[noinline] public meta def tailB24c\n"
+            "    (a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 : Nat) (b : StBox24c) : Nat :=\n"
+            "  if a1+a2+a3+a4+a5+a6+a7+a8+a9+a10+a11+a12+a13+a14+a15 == 999999 then 0 else (evil24c b).tag\n"
+            "open Lean in @[noinline] public meta def call17_24c\n"
+            "    (f : Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→StBox24c→Nat)\n"
+            "    (b : StBox24c) : Nat := f 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 b\n"
+            "open Lean in @[noinline] public meta def attr24c (_d : Name) (_s : Syntax)\n"
+            "    (_k : AttributeKind) : AttrM Unit := fun ctx stRef => do\n"
+            "  let st ← stRef.get\n"
+            "  if st.nextMacroScope == 999999999 then pure () else\n"
+            "  let f : Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→Nat→StBox24c→Nat :=\n"
+            "    myConst24c tailB24c\n"
+            "  let t := call17_24c f ⟨st, 0⟩\n"
+            "  if t == 999 then pure () else (throwError \"c\" : CoreM Unit) ctx stRef\n"
+            "open Lean in @[noinline] public meta def init24c : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r24AttrC, descr := \"r24\", add := attr24c }\n"
+            "@[init init24c] public meta opaque tok24c : Unit\n",
+        )
+        compile_sub(
+            s1,
+            "Use24c",
+            "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n",
+        )
+        check_both_blocked(s1, "R24ApplyM", "Use24c", "ok")
+
+        # [R24-P1-3]: Set-valued `localClos` across join-point branches
+        s2 = d / "r24_p1_3_localclos_join"
+        s2.mkdir()
+        compile_pkg(
+            s2,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+            "open Lean in public meta structure StBox24e where (s : Core.State) (tag : Nat)\n"
+            "open Lean in public meta structure FnBox24e where (fn : StBox24e → Nat)\n"
+            "open Lean in @[noinline] public meta def evil24e (b : StBox24e) : StBox24e :=\n"
+            "  ⟨{ b.s with env := b.s.env.setExporting true }, b.tag + 1⟩\n"
+            "open Lean in @[noinline] public meta def runEvil24e (k : Nat) (b : StBox24e) : Nat := (evil24e b).tag + k\n"
+            "open Lean in @[noinline] public meta def harmless24e (k : Nat) (b : StBox24e) : Nat := b.tag + k\n"
+            "open Lean in @[noinline] public meta def attr24e (_d : Name) (_s : Syntax)\n"
+            "    (_k : AttributeKind) : AttrM Unit := fun ctx stRef => do\n"
+            "  let st ← stRef.get\n"
+            "  if st.nextMacroScope == 999999999 then pure () else\n"
+            "  let box : FnBox24e := if st.nextMacroScope == 888888888 then ⟨harmless24e st.nextMacroScope⟩\n"
+            "    else ⟨runEvil24e st.nextMacroScope⟩\n"
+            "  let t := box.fn ⟨st, 0⟩\n"
+            "  if t == 999 then pure () else (throwError \"e\" : CoreM Unit) ctx stRef\n"
+            "open Lean in @[noinline] public meta def init24e : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r24AttrE, descr := \"r24\", add := attr24e }\n"
+            "@[init init24e] public meta opaque tok24e : Unit\n",
+        )
+        compile_sub(
+            s2,
+            "Use24e",
+            "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n",
+        )
+        check_both_blocked(s2, "R24LocalClosJoin", "Use24e", "ok")
+
+        # [R24-P1-4]: Merge ALL matching taints in `goodParams ++ seeded` (no first-match shadowing)
+        s3 = d / "r24_p1_4_goodparams_merge"
+        s3.mkdir()
+        compile_pkg(
+            s3,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+            "open Lean in public meta structure StBox24b where (s : Core.State) (tag : Nat)\n"
+            "open Lean in public meta structure FnBox24b where (fn : IO.Ref (Nat × Option StBox24b) → BaseIO Nat)\n"
+            "open Lean in @[noinline] public meta def evil24b (b : StBox24b) : StBox24b :=\n"
+            "  ⟨{ b.s with env := b.s.env.setExporting true }, b.tag + 1⟩\n"
+            "open Lean in @[noinline] public meta def harmless24b (k : Nat) (r : IO.Ref (Nat × Option StBox24b)) : BaseIO Nat := do\n"
+            "  let p ← r.get; pure (p.1 + k)\n"
+            "open Lean in @[noinline] public meta def evilOnRef24b (k : Nat) (r : IO.Ref (Nat × Option StBox24b)) : BaseIO Nat := do\n"
+            "  match (← r.get).2 with | none => pure k | some b => pure ((evil24b b).tag + k)\n"
+            "open Lean in @[noinline] public meta def attr24b (_d : Name) (_s : Syntax)\n"
+            "    (_k : AttributeKind) : AttrM Unit := fun ctx stRef => do\n"
+            "  let st ← stRef.get\n"
+            "  if st.nextMacroScope == 999999999 then pure () else\n"
+            "  let box : FnBox24b := if st.nextMacroScope == 888888888 then ⟨evilOnRef24b st.nextMacroScope⟩\n"
+            "    else ⟨harmless24b st.nextMacroScope⟩\n"
+            "  let f := box.fn\n"
+            "  let cBox ← IO.mkRef ((0 : Nat), (none : Option StBox24b))\n"
+            "  let tBox ← IO.mkRef ((0 : Nat), (some ⟨st, 0⟩ : Option StBox24b))\n"
+            "  let t1 ← f cBox; let t2 ← f tBox\n"
+            "  if t1 + t2 == 999 then pure () else (throwError \"b\" : CoreM Unit) ctx stRef\n"
+            "open Lean in @[noinline] public meta def init24b : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r24AttrB, descr := \"r24\", add := attr24b }\n"
+            "@[init init24b] public meta opaque tok24b : Unit\n",
+        )
+        compile_sub(
+            s3,
+            "Use24b",
+            "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n",
+        )
+        check_both_blocked(s3, "R24GoodParamsMerge", "Use24b", "ok")
+
+    def case_r24_p1_5_and_r326_p1_2_container_alias_nested_ref() -> None:
+        # [R24-P1-5]: Backward `outMask` across `lean_array_mk` / `List.reverse`
+        s1 = d / "r24_p1_5_array_mk"
+        s1.mkdir()
+        compile_pkg(
+            s1,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+            "open Lean in public meta structure WrapSt24d where (s : Core.State)\n"
+            "open Lean in @[noinline] public meta def stash24d (stRef : IO.Ref Core.State)\n"
+            "    (arr : Array (IO.Ref (Nat × Option WrapSt24d))) : BaseIO Unit := do\n"
+            "  if h : 0 < arr.size then let st ← stRef.get; (arr[0]'h).set (0, some ⟨st⟩)\n"
+            "open Lean in @[noinline] public meta def attr24d (_d : Name) (_s : Syntax)\n"
+            "    (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get\n"
+            "  if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let box ← IO.mkRef ((0 : Nat), (none : Option WrapSt24d))\n"
+            "  let xs : List (IO.Ref (Nat × Option WrapSt24d)) := if s0.nextMacroScope == 888 then [] else [box]\n"
+            "  stash24d stRef xs.reverse.toArray\n"
+            "  match (← box.get).2 with\n"
+            "  | none => pure () | some ws => stRef.set { ws.s with env := ws.s.env.setExporting true }\n"
+            "open Lean in @[noinline] public meta def init24d : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r24AttrD, descr := \"r24\", add := attr24d }\n"
+            "@[init init24d] public meta opaque tok24d : Unit\n",
+        )
+        compile_sub(
+            s1,
+            "Use24d",
+            "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n",
+        )
+        check_both_blocked(s1, "R24ArrayMkRev", "Use24d", "ok")
+
+        # [R326-P1-2a]: User helper `mkBoxPair` returning `(0, box)`
+        s2 = d / "r326_p1_2a_mkboxpair"
+        s2.mkdir()
+        compile_pkg(
+            s2,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+            "open Lean in public meta structure WrapSt326 where (s : Core.State)\n"
+            "open Lean in @[noinline] public meta def mkBoxPair326\n"
+            "    (r : IO.Ref (Nat × Option WrapSt326)) : Nat × IO.Ref (Nat × Option WrapSt326) := (0, r)\n"
+            "open Lean in @[noinline] public meta def stash326 (stRef : IO.Ref Core.State)\n"
+            "    (p : Nat × IO.Ref (Nat × Option WrapSt326)) : BaseIO Unit := do\n"
+            "  let st ← stRef.get; p.2.set (0, some ⟨st⟩)\n"
+            "open Lean in @[noinline] public meta def attr326 (_d : Name) (_s : Syntax)\n"
+            "    (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get\n"
+            "  if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let box ← IO.mkRef ((0 : Nat), (none : Option WrapSt326))\n"
+            "  stash326 stRef (mkBoxPair326 box)\n"
+            "  match (← box.get).2 with\n"
+            "  | none => pure () | some ws => stRef.set { ws.s with env := ws.s.env.setExporting true }\n"
+            "open Lean in @[noinline] public meta def init326 : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r326AttrA, descr := \"r326\", add := attr326 }\n"
+            "@[init init326] public meta opaque tok326 : Unit\n",
+        )
+        compile_sub(
+            s2,
+            "Use326a",
+            "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n",
+        )
+        check_both_blocked(s2, "R326MkBoxPair", "Use326a", "ok")
+
+        # [R326-P1-2b]: Nested `box2 ← IO.mkRef box`
+        s3 = d / "r326_p1_2b_nested_ref"
+        s3.mkdir()
+        compile_pkg(
+            s3,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+            "open Lean in public meta structure WrapSt326b where (s : Core.State)\n"
+            "open Lean in @[noinline] public meta def stash326b (stRef : IO.Ref Core.State)\n"
+            "    (box2 : IO.Ref (IO.Ref (Nat × Option WrapSt326b))) : BaseIO Unit := do\n"
+            "  let st ← stRef.get; let b ← box2.get; b.set (0, some ⟨st⟩)\n"
+            "open Lean in @[noinline] public meta def attr326b (_d : Name) (_s : Syntax)\n"
+            "    (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get\n"
+            "  if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let box ← IO.mkRef ((0 : Nat), (none : Option WrapSt326b))\n"
+            "  let box2 ← IO.mkRef box\n"
+            "  stash326b stRef box2\n"
+            "  match (← box.get).2 with\n"
+            "  | none => pure () | some ws => stRef.set { ws.s with env := ws.s.env.setExporting true }\n"
+            "open Lean in @[noinline] public meta def init326b : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r326AttrB, descr := \"r326\", add := attr326b }\n"
+            "@[init init326b] public meta opaque tok326b : Unit\n",
+        )
+        compile_sub(
+            s3,
+            "Use326b",
+            "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n",
+        )
+        check_both_blocked(s3, "R326NestedRef", "Use326b", "ok")
+
     return [
         case_r324_p0_1_and_r21_p2_1_meta_noconf_monotype,
         case_r324_p1_1_and_r21_p1_2_3_clayer_rec_ho_get,
@@ -630,4 +917,7 @@ def build_r20_r324_cases(
         case_r22_p1_2_3_ref_launder_nonloc_and_nested_pap,
         case_r23_p1_1_2_ctor_layout_local_borrow,
         case_r23_p1_3_4_5_clayer_outmask_array_pap,
+        case_r24_r326_p1_1_exact_ctor_layout,
+        case_r24_p1_2_3_4_clayer_apply_m_localclos_shadow,
+        case_r24_p1_5_and_r326_p1_2_container_alias_nested_ref,
     ]

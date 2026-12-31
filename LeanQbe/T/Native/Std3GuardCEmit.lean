@@ -43,27 +43,26 @@ def tokCEmit (s : String) : Array String := Id.run do
   return out
 private def isBenignMetaExtE (en : Name) : Bool :=
   let (u, s) := (privateToUserName en, (privateToUserName en).toString)
-  let hP p (xs : Array String) := s.startsWith p && xs.contains (s.drop p.length).toString
+  let hP p (xs : List String) :=
+    s.startsWith p && ((String.intercalate " " xs).splitOn " ").contains (s.drop p.length).toString
   #[`reducibilityCore, `reducibilityExtra, `recExt, `specMap, `internalSpecMap].contains u ||
-  hP "Lean." #["protectedExt", "aliasExtension", "classExtension", "declRangeExt", "docStringExt",
-    "versoDocStringExt", "inheritDocStringExt", "moduleDocExt", "versoModuleDocExt",
-    "noncomputableExt", "auxRecExt", "noConfusionExt", "projectionFnInfoExt",
-    "auxParentProjInfoExt", "sparseCasesOnExt", "structureExt", "namespacesExt", "metaExt",
-    "declMetaExt", "modPkgExt", "privateConstKindsExt", "indirectModUseExt", "extraModUses",
-    "isExtraRevModUseExt", "matchPatternAttr", "ppNoDotAttr", "ppUsingAnonymousConstructorAttr",
-    "defeqAttr", "backwardDefeqAttr", "neverExtractAttr", "IR.declMapExt", "IR.sorryDepExt",
-    "IR.UnboxResult.unboxAttr", "Compiler.inlineAttrs", "Compiler.specializeAttr",
-    "Compiler.nospecializeAttr", "Compiler.weakSpecializeAttr"] ||
-  hP "Lean.Compiler.LCNF." #["baseExt", "monoExt", "monoTypeExt", "impureSigExt", "impureTypeExt",
-    "ctorLayoutExt", "trivialStructureInfoExt", "impureTrivialStructureInfoExt", "specExtension",
-    "Specialize.specCacheExt", "postponedCompileDeclsExt", "taggedReturnAttr",
-    "UnreachableBranches.functionSummariesExt"] ||
-  hP "Lean.Meta." #["sparseCasesOnInfoExt", "Match.Extension.extension", "coeExt", "coeDeclAttr",
-    "congrExtension", "congrKindsExt", "defaultInstanceExtension", "eqnOptionsExt", "Rfl.reflExt",
-    "Ext.extExtension", "funIndInfoExt", "matcherLikeExt", "Monotonicity.monotoneExt",
-    "Symm.symmExt", "structuralRecArgPosExt", "unificationHintExtension", "customEliminatorExt",
-    "completionBlackListExt", "MethodSpecs.methodSpecsAttr"] || #["Lean.Meta.simpExtension",
-    "Lean.Meta.sevalSimpExtension", "Lean.Meta.instanceExtension", "Lean.bool_to_prop",
+  hP "Lean." ["protectedExt aliasExtension classExtension declRangeExt docStringExt",
+    "versoDocStringExt inheritDocStringExt moduleDocExt versoModuleDocExt noncomputableExt",
+    "auxRecExt noConfusionExt projectionFnInfoExt auxParentProjInfoExt sparseCasesOnExt",
+    "structureExt namespacesExt metaExt declMetaExt modPkgExt privateConstKindsExt",
+    "indirectModUseExt extraModUses isExtraRevModUseExt matchPatternAttr ppNoDotAttr",
+    "ppUsingAnonymousConstructorAttr defeqAttr backwardDefeqAttr neverExtractAttr IR.declMapExt",
+    "IR.sorryDepExt IR.UnboxResult.unboxAttr Compiler.inlineAttrs Compiler.specializeAttr",
+    "Compiler.nospecializeAttr Compiler.weakSpecializeAttr"] ||
+  hP "Lean.Compiler.LCNF." ["baseExt monoExt monoTypeExt impureSigExt impureTypeExt ctorLayoutExt",
+    "trivialStructureInfoExt impureTrivialStructureInfoExt specExtension Specialize.specCacheExt",
+    "postponedCompileDeclsExt taggedReturnAttr UnreachableBranches.functionSummariesExt"] ||
+  hP "Lean.Meta." ["sparseCasesOnInfoExt Match.Extension.extension coeExt coeDeclAttr",
+    "congrExtension congrKindsExt defaultInstanceExtension eqnOptionsExt Rfl.reflExt",
+    "Ext.extExtension funIndInfoExt matcherLikeExt Monotonicity.monotoneExt Symm.symmExt",
+    "structuralRecArgPosExt unificationHintExtension customEliminatorExt completionBlackListExt",
+    "MethodSpecs.methodSpecsAttr"] || #["Lean.Meta.simpExtension", "Lean.Meta.sevalSimpExtension",
+    "Lean.Meta.instanceExtension", "Lean.bool_to_prop",
     "Lean.Meta.MethodSpecs.methodSpecsSimpExtension", "Lean.Meta.Grind.", "Lean.Meta.NormCast.",
     "Lean.Meta.Tactic.BVDecide.", "Std.Internal.treeTacExt"].any (s.startsWith ·)
 def isEmitHeaderE (ls : Array String) : Bool :=
@@ -78,71 +77,66 @@ def isEmitHeaderE (ls : Array String) : Bool :=
     p ++ "GCC" ++ u ++ "label\"", p ++ "GCC" ++ u ++ "but-set-variable\"", "#endif",
     "#ifdef __cplusplus", "extern \"C\" {", "#endif"]
 private def isScopedAddOkE (m : Name) (pkg? : Option String) : Bool := pkg? == some "LeanQbe" &&
-  let s := m.toString; s.startsWith "LeanQbe.T." && #["Frontend.C0.Cpp.CoreElab", "Amd64.Base",
-    "Frontend.C0.RecordBytesElab", "Arm64.Base", "LeanLCNF.LcnfC0Rt", "LeanLCNF.LcnfC0Strings",
-    "LeanLCNF.LcnfC0Ffi", "LeanLCNF.LcnfC0BigNum",
-    "LeanLCNF.LcnfC0Containers"].contains (s.drop 10).toString
+  let s := m.toString; s.startsWith "LeanQbe.T." && (("Frontend.C0.Cpp.CoreElab Amd64.Base " ++
+    "Frontend.C0.RecordBytesElab Arm64.Base LeanLCNF.LcnfC0Rt LeanLCNF.LcnfC0Strings " ++
+    "LeanLCNF.LcnfC0Ffi LeanLCNF.LcnfC0BigNum LeanLCNF.LcnfC0Containers").splitOn " ").contains
+    (s.drop 10).toString
 private def isEvExpOkE (m : Name) (pkg? : Option String) : Bool := pkg? == some "LeanQbe" &&
-  let s := m.toString; #["Kraken.Eval", "Kraken.Tactics", "Kraken.AArch64.Parser.Elab",
-    "Kraken.RISCV.Parser.Elab", "Kraken.X64.Parser.Elab"].contains s || (s.startsWith "LeanQbe.T."
-    && #["BinaryLayoutElab", "Frontend.C0.BlobElab", "LeanLCNF.C0ExternElab", "MainCertInline",
-      "MainCertInlineMeta", "MainCertMeta", "MainCertScc", "MainCertSegElab", "MainLinkReuseElab",
-      "MainLinkSplice", "MainSplice"].contains (s.drop 10).toString)
+  let s := m.toString; (("Kraken.Eval Kraken.Tactics Kraken.AArch64.Parser.Elab " ++
+    "Kraken.RISCV.Parser.Elab Kraken.X64.Parser.Elab").splitOn " ").contains s ||
+    (s.startsWith "LeanQbe.T." && (("BinaryLayoutElab Frontend.C0.BlobElab " ++
+      "LeanLCNF.C0ExternElab MainCertInline MainCertInlineMeta MainCertMeta MainCertScc " ++
+      "MainCertSegElab MainLinkReuseElab MainLinkSplice MainSplice").splitOn " ").contains
+      (s.drop 10).toString)
 private def isCompDeclOkE (m : Name) (pkg? : Option String) : Bool := pkg? == some "LeanQbe" &&
-  let s := m.toString; s.startsWith "LeanQbe.T." && #["AsmV2.ImageCheckElabCore",
-    "BinaryLayoutElab", "Examples.GrindCheckers.WasmHost.WasmElab", "Frontend.C0.BlobElab",
-    "Examples.Quartz.Elab.PackageElab", "Examples.Quartz.Elab.StructElab", "Frontend.C0.Elab",
-    "Frontend.C0.ConstTableElab", "Frontend.C0.RodataStructElab", "Frontend.Hare.Surface.Elab",
-    "LeanLCNF.BasicElab", "LeanLCNF.Demo", "LeanLCNF.Mono.ExtractElab", "LeanLCNF.Splice",
-    "Logic.FrameCalcExt.SubExprTactics", "MainCertMeta"].contains (s.drop 10).toString
-private def isBannedCompExtCStrList : Array String := #["saveImpureDeclCore", "saveBaseDeclCore",
-  "saveMonoDeclCore", "Decl_saveBase", "Decl_saveMono", "Decl_saveImpure", "IR_compile",
-  "markNoConfusion", "markSparseCasesOn", "markAuxRecursor", "auxRecExt", "addProjectionFnInfo",
-  "projectionFnInfoExt", "persistentEnvExtensionsRef", "Lean_Environment_evalConst",
-  "Lean_evalConst", "compileDeclsRef", "Lean_compileDecls", "LCNF_Pass_saveBase",
-  "LCNF_Pass_saveMono", "LCNF_Pass_saveImpure", "LCNF_Pass_init", "LCNF_CompilerM_run",
-  "LCNF_PassManager_run", "LCNF_main", "LCNF_saveSpecEntries", "LCNF_Specialize_cacheSpec",
-  "PersistentEnvExtension_setState", "derivingHandlersRef", "builtinPassManager", "LCNF_Pass_run",
-  "LCNF_PassInstaller_run", "Meta_evalExprCore", "Elab_Term_evalTerm", "lintersRef",
-  "moduleLintersRef", "statefulLintersRef", "attributeMapRef", "automationAttrsRef",
-  "attributeImplBuilderTableRef", "LCNF_addPass", "ConstantFold_registerFolder",
-  "LCNF_resumeCompilation", "Lean_Compiler_compile", "builtinSimprocsRef", "simprocExtensionMapRef",
-  "getEqnsFnsRef", "getUnfoldEqnFnsRef", "checkDeprecatedAtRef", "ctorLayoutExt",
-  "trivialStructureInfoExt", "impureTrivialStructureInfoExt", "monoTypeExt", "impureTypeExt",
-  "registerAutomationAttr", "builtinPropagatorsRef", "registerBuiltinUpwardPropagator",
-  "registerBuiltinDownwardPropagator", "registerBuiltinSimpPropagator",
-  "registerBuiltinPropagator", "addLinter", "addModuleLinter", "registerStatefulLinter",
-  "registerAttributeImplBuilder", "registerGetEqnsFn", "registerGetUnfoldEqnFn",
-  "registerBuiltinSimprocCore", "registerBuiltinCbvSimproc", "builtinCbvSimprocDeclsRef",
-  "LCNF_getPassManager", "LCNF_PassManager", "Lean_Elab_runFrontend", "Lean_Elab_process",
-  "Lean_Elab_IO_processCommands", "Lean_Elab_Frontend_processCommands",
-  "EnvExtension_envExtensionsRef", "LCNF_Specialize_specCacheExt", "registerParserAttributeHook",
-  "parserAttributeHooks", "Postponed_addBuiltinHandler", "DeferredCheck_addBuiltinHandler",
-  "DeferredCheck_builtinHandlers", "DeferredCheck_handlerExt", "MissingDocs_addBuiltinHandler",
-  "builtinHandlersRef", "builtinUnusedVariablesIgnoreFnsRef", "scopedEnvExtensionsRef",
-  "registerReservedNameAction", "reservedNameActionsRef", "registerBuiltinSimproc",
-  "registerBuiltinDSimproc", "builtinSimprocDeclsRef", "builtinSEvalprocsRef",
-  "builtinCbvSimprocsRef", "categoryParserFnRef", "ppFnsRef", "simpExtensionMapRef",
-  "symSimpExtensionMapRef", "labelExtensionMapRef", "Grind_extensionMapRef", "Elab_compileDecl",
-  "Lean_withImporting", "Lean_ImportingFlag", "Lean_importingRef", "Lean_runInitializersRef",
-  "Doc_builtinDoc", "Doc_builtinCode", "builtinParserCategoriesRef", "parserAliasesRef",
-  "registerReservedNamePredicate", "reservedNamePredsRef", "interpretedModInits",
-  "Lean_registerInitAttr", "registerSolverExtension", "SolverExtension_setMethods",
-  "solverExtensionsRef", "registerSymExtension", "symExtensionsRef", "CollectAxioms_resolvedRef",
-  "builtinRIntroEntries", "builtinFmtProvidersRef", "builtinCommentCollectorsRef",
-  "builtinStickyTermFnsRef", "Server_requestHandlers", "statefulRequestHandlers",
-  "registerLspRequestHandler", "registerCompleteStatefulLspRequestHandler",
-  "registerPartialStatefulLspRequestHandler", "registerBuiltinRpcProcedure", "builtinRpcProcedures",
-  "loadPlugin", "loadDynlib", "lean_load_plugin", "lean_load_dynlib", "lean_dynlib_load",
-  "lean_dynlib_get", "lean_dynlib_symbol_run_as_init", "Lean_Dynlib_", "addSimprocBuiltinAttr",
-  "addSEvalprocBuiltinAttr", "addCbvSimprocBuiltinAttr", "Doc_addBuiltin",
-  "addBuiltinUnusedVariablesIgnoreFn", "Parser_addBuiltin", "Parser_registerAlias",
-  "Formatter_registerAlias", "Parenthesizer_registerAlias", "Fmt_addBuiltin",
-  "addBuiltinCodeActionProvider", "chainLspRequestHandler", "registerParserCompiler",
-  "registerPersistentEnvExtensionUnsafe", "registerScopedEnvExtensionUnsafe",
-  "builtinCmdCodeActions", "CodeAction_insertBuiltin", "builtinInlineMdRenderers",
-  "builtinBlockMdRenderers", "builtinLinterSetsRef", "addBuiltinLinterSet", "metaRestrictedRef",
-  "oleanRootCacheRef"]
+  let s := m.toString; s.startsWith "LeanQbe.T." && (("AsmV2.ImageCheckElabCore " ++
+    "BinaryLayoutElab Examples.GrindCheckers.WasmHost.WasmElab Frontend.C0.BlobElab " ++
+    "Examples.Quartz.Elab.PackageElab Examples.Quartz.Elab.StructElab Frontend.C0.Elab " ++
+    "Frontend.C0.ConstTableElab Frontend.C0.RodataStructElab Frontend.Hare.Surface.Elab " ++
+    "LeanLCNF.BasicElab LeanLCNF.Demo LeanLCNF.Mono.ExtractElab LeanLCNF.Splice " ++
+    "Logic.FrameCalcExt.SubExprTactics MainCertMeta").splitOn " ").contains (s.drop 10).toString
+private def isBannedCompExtCStrList : Array String := (String.intercalate " " [
+  "saveImpureDeclCore saveBaseDeclCore saveMonoDeclCore Decl_saveBase Decl_saveMono",
+  "Decl_saveImpure IR_compile markNoConfusion markSparseCasesOn markAuxRecursor auxRecExt",
+  "addProjectionFnInfo projectionFnInfoExt persistentEnvExtensionsRef Lean_Environment_evalConst",
+  "Lean_evalConst compileDeclsRef Lean_compileDecls LCNF_Pass_saveBase LCNF_Pass_saveMono",
+  "LCNF_Pass_saveImpure LCNF_Pass_init LCNF_CompilerM_run LCNF_PassManager_run LCNF_main",
+  "LCNF_saveSpecEntries LCNF_Specialize_cacheSpec PersistentEnvExtension_setState",
+  "derivingHandlersRef builtinPassManager LCNF_Pass_run LCNF_PassInstaller_run Meta_evalExprCore",
+  "Elab_Term_evalTerm lintersRef moduleLintersRef statefulLintersRef attributeMapRef",
+  "automationAttrsRef attributeImplBuilderTableRef LCNF_addPass ConstantFold_registerFolder",
+  "LCNF_resumeCompilation Lean_Compiler_compile builtinSimprocsRef simprocExtensionMapRef",
+  "getEqnsFnsRef getUnfoldEqnFnsRef checkDeprecatedAtRef ctorLayoutExt trivialStructureInfoExt",
+  "impureTrivialStructureInfoExt monoTypeExt impureTypeExt registerAutomationAttr",
+  "builtinPropagatorsRef registerBuiltinUpwardPropagator registerBuiltinDownwardPropagator",
+  "registerBuiltinSimpPropagator registerBuiltinPropagator addLinter addModuleLinter",
+  "registerStatefulLinter registerAttributeImplBuilder registerGetEqnsFn registerGetUnfoldEqnFn",
+  "registerBuiltinSimprocCore registerBuiltinCbvSimproc builtinCbvSimprocDeclsRef",
+  "LCNF_getPassManager LCNF_PassManager Lean_Elab_runFrontend Lean_Elab_process",
+  "Lean_Elab_IO_processCommands Lean_Elab_Frontend_processCommands EnvExtension_envExtensionsRef",
+  "LCNF_Specialize_specCacheExt registerParserAttributeHook parserAttributeHooks",
+  "Postponed_addBuiltinHandler DeferredCheck_addBuiltinHandler DeferredCheck_builtinHandlers",
+  "DeferredCheck_handlerExt MissingDocs_addBuiltinHandler builtinHandlersRef",
+  "builtinUnusedVariablesIgnoreFnsRef scopedEnvExtensionsRef registerReservedNameAction",
+  "reservedNameActionsRef registerBuiltinSimproc registerBuiltinDSimproc builtinSimprocDeclsRef",
+  "builtinSEvalprocsRef builtinCbvSimprocsRef categoryParserFnRef ppFnsRef simpExtensionMapRef",
+  "symSimpExtensionMapRef labelExtensionMapRef Grind_extensionMapRef Elab_compileDecl",
+  "Lean_withImporting Lean_ImportingFlag Lean_importingRef Lean_runInitializersRef Doc_builtinDoc",
+  "Doc_builtinCode builtinParserCategoriesRef parserAliasesRef registerReservedNamePredicate",
+  "reservedNamePredsRef interpretedModInits Lean_registerInitAttr registerSolverExtension",
+  "SolverExtension_setMethods solverExtensionsRef registerSymExtension symExtensionsRef",
+  "CollectAxioms_resolvedRef builtinRIntroEntries builtinFmtProvidersRef",
+  "builtinCommentCollectorsRef builtinStickyTermFnsRef Server_requestHandlers",
+  "statefulRequestHandlers registerLspRequestHandler registerCompleteStatefulLspRequestHandler",
+  "registerPartialStatefulLspRequestHandler registerBuiltinRpcProcedure builtinRpcProcedures",
+  "loadPlugin loadDynlib lean_load_plugin lean_load_dynlib lean_dynlib_load lean_dynlib_get",
+  "lean_dynlib_symbol_run_as_init Lean_Dynlib_ addSimprocBuiltinAttr addSEvalprocBuiltinAttr",
+  "addCbvSimprocBuiltinAttr Doc_addBuiltin addBuiltinUnusedVariablesIgnoreFn Parser_addBuiltin",
+  "Parser_registerAlias Formatter_registerAlias Parenthesizer_registerAlias Fmt_addBuiltin",
+  "addBuiltinCodeActionProvider chainLspRequestHandler registerParserCompiler",
+  "registerPersistentEnvExtensionUnsafe registerScopedEnvExtensionUnsafe builtinCmdCodeActions",
+  "CodeAction_insertBuiltin builtinInlineMdRenderers builtinBlockMdRenderers builtinLinterSetsRef",
+  "addBuiltinLinterSet metaRestrictedRef oleanRootCacheRef"]).splitOn " " |>.toArray
 def hasBannedCompExtCStr (m : Name) (pkg? : Option String) (allowInitExt : Bool)
     (src : String) : Bool :=
   if pkg? == some "LeanQbe" && #[`LeanQbe.T.Native.Std3GuardElab, `LeanQbe.T.Native.Std3GuardC,
@@ -153,6 +147,7 @@ def hasBannedCompExtCStr (m : Name) (pkg? : Option String) (allowInitExt : Bool)
       pkg? == some "LeanQbe" && m == `LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAutoTactics,
       pkg? == some "tier1" && m == `Bao1xNetlist.JitCecCore)
     let has (xs : Array String) := xs.any fun s => (src.splitOn s).length > 1
+    let hasW (xs : List String) := has ((String.intercalate " " xs).splitOn " " |>.toArray)
     has isBannedCompExtCStrList || (!jitOk && has #["functionSummariesExt", "declMapExt"]) ||
     (!(jitOk || (pkg? == some "LeanQbe" && m == `LeanQbe.T.Native.QbePhoasJitBridgeElab)) &&
       has #["Lean_searchPathRef"]) || (!(jitOk || (pkg? == some "LeanQbe" &&
@@ -160,16 +155,16 @@ def hasBannedCompExtCStr (m : Name) (pkg? : Option String) (allowInitExt : Bool)
       has #["initSearchPath"]) || (!(pkg? == some "LeanQbe" && m == `Kraken.ForLean) &&
       has #["enableInitializersExecution"]) || (!evExpOk && has #["Meta_evalExpr"]) ||
     (!addCompOk && has #["Lean_addAndCompile"]) || (!compDeclOk && has #["Lean_compileDecl"]) ||
-    (!scopedAddOk && has #["ScopedEnvExtension_add"]) || (!allowInitExt && has
-      #["SimplePersistentEnvExtension_addEntry", "SimplePersistentEnvExtension_setState",
-        "SimplePersistentEnvExtension_modifyState", "ScopedEnvExtension_modifyState",
-        "ScopedEnvExtension_setState", "l_Lean_EnvExtension_modifyState", "registerDerivingHandler",
-        "registerBuiltinAttribute", "KeyedDeclsAttribute_addBuiltin", "registerSimprocAttr",
-        "registerParametricAttribute", "registerEnumAttributes", "registerTagAttribute"])
+    (!scopedAddOk && has #["ScopedEnvExtension_add"]) || (!allowInitExt && hasW [
+      "SimplePersistentEnvExtension_addEntry SimplePersistentEnvExtension_setState",
+      "SimplePersistentEnvExtension_modifyState ScopedEnvExtension_modifyState",
+      "ScopedEnvExtension_setState l_Lean_EnvExtension_modifyState registerDerivingHandler",
+      "registerBuiltinAttribute KeyedDeclsAttribute_addBuiltin registerSimprocAttr",
+      "registerParametricAttribute registerEnumAttributes registerTagAttribute"])
 private def irTyToC : IR.IRType → String
   | .float => "double" | .float32 => "float" | .uint8 => "uint8_t" | .uint16 => "uint16_t"
   | .uint32 => "uint32_t" | .uint64 => "uint64_t" | .usize => "size_t" | _ => "lean_object*"
-private def irTyToks (t : IR.IRType) : Array String :=
+private def irTyToks (t : IR.IRType) :=
   let s := irTyToC t; if s == "lean_object*" then #["lean_object", "*"] else #[s]
 private def boxSfx : IR.IRType → String
   | .usize => "_usize" | .uint32 => "_uint32" | .uint64 => "_uint64"
@@ -179,41 +174,33 @@ private def unboxOpOf (t : IR.IRType) := "lean_unbox" ++ boxSfx t
 private def ctorScOp (p : String) : IR.IRType → String
   | .float => p ++ "float" | .float32 => p ++ "float32" | .uint8 => p ++ "uint8"
   | .uint16 => p ++ "uint16" | .uint32 => p ++ "uint32" | .uint64 => p ++ "uint64" | _ => ""
-private def sprojOpOf := ctorScOp "lean_ctor_get_"
-private def ssetOpOf := ctorScOp "lean_ctor_set_"
+private def scSizeToks (u s : Nat) := if u == 0 then #[toString s] else
+  #["sizeof", "(", "size_t", ")", "*", toString u] ++ if s == 0 then #[] else #["+", toString s]
+private def offExprToks (i o : Nat) := if i == 0 then #[toString o] else
+  #["sizeof", "(", "void", "*", ")", "*", toString i] ++ if o == 0 then #[] else #["+", toString o]
+private def quoteStringE (s : String) : String :=
+  let d (n : Nat) := String.singleton n.digitChar
+  (s.foldl (init := "\"") fun q c => q ++ if c == '\n' then "\\n" else if c == '\r' then "\\r"
+    else if c == '\t' then "\\t" else if c == '\\' then "\\\\" else if c == '\"' then "\\\""
+    else if c == '?' then "\\?" else if c.toNat <= 31 then
+      let n := c.toNat; "\\" ++ d (n / 64) ++ d ((n / 8) % 8) ++ d (n % 8) else String.singleton c)
+    ++ "\""
 private def onceOpOf : IR.IRType → String
   | .float => "lean_float_once" | .float32 => "lean_float32_once" | .uint8 => "lean_uint8_once"
   | .uint16 => "lean_uint16_once" | .uint32 => "lean_uint32_once" | .uint64 => "lean_uint64_once"
   | .usize => "lean_usize_once" | _ => "lean_obj_once"
-private def quoteStringE (s : String) : String :=
-  let d (n : Nat) := String.singleton n.digitChar
-  (s.foldl (init := "\"") fun q c => q ++
-    if c == '\n' then "\\n" else if c == '\r' then "\\r" else if c == '\t' then "\\t"
-    else if c == '\\' then "\\\\" else if c == '\"' then "\\\"" else if c == '?' then "\\?"
-    else if c.toNat <= 31 then let n := c.toNat; "\\" ++ d (n / 64) ++ d ((n / 8) % 8) ++ d (n % 8)
-    else String.singleton c) ++ "\""
-private def scSizeToks (u s : Nat) : Array String := if u == 0 then #[toString s]
-  else if s == 0 then #["sizeof", "(", "size_t", ")", "*", toString u]
-  else #["sizeof", "(", "size_t", ")", "*", toString u, "+", toString s]
-private def offExprToks (i off : Nat) : Array String := if i == 0 then #[toString off]
-  else let b := #["sizeof", "(", "void", "*", ")", "*", toString i]
-    if off > 0 then b ++ #["+", toString off] else b
 private inductive ExpTok where
   | lit (s : String) | bindV (idx : Nat) (ty : IR.IRType) | useV (idx : Nat) | box0
   | jpLbl (j : Nat) | decKnown (idx : Nat) (sz : Nat)
   | fap0 (sym : String) (ty : IR.IRType) (isLocal : Bool) (localPtr : Bool) (isOnce : Bool)
   deriving Inhabited
 private def useArgTok : IR.Arg → ExpTok | .var x => .useV x.idx | .erased => .box0
-private def pushLits (a : Array ExpTok) (ss : Array String) : Array ExpTok :=
-  ss.foldl (fun r s => r.push (.lit s)) a
-private def pushCommaArgs (a : Array ExpTok) (args : Array IR.Arg) : Array ExpTok := Id.run do
-  let mut o := a
-  for i in [:args.size] do o := (if i > 0 then o.push (.lit ",") else o).push (useArgTok args[i]!)
-  return o
+private def pushLits (a : Array ExpTok) (ss : Array String) := ss.foldl (·.push <| .lit ·) a
+private def pushCommaArgs (a : Array ExpTok) (args : Array IR.Arg) := (Array.range args.size).foldl
+  (init := a) fun o i => (if i > 0 then o.push (.lit ",") else o).push (useArgTok args[i]!)
 private structure EmitIRCtx where
   (env : Environment) (cSym : Name → String) (getParams : Name → Option (Array IR.Param))
-  (isLocal : String → Bool) (isLocalPtr : String → Bool) (isOnce : String → Bool)
-  (fnNm : Name) (fnParams : Array IR.Param)
+  (isLocal isLocalPtr isOnce : String → Bool) (fnNm : Name) (fnParams : Array IR.Param)
 private structure EmitIRSt where
   (toks : Array ExpTok := #[]) (varTy : HashMap Nat IR.IRType := {})
   (jpParams : HashMap Nat (Array IR.Param) := {}) (ok : Bool := true)
@@ -230,9 +217,8 @@ private def emitTailCallE (args : Array IR.Arg) : EmitIRM Unit := do
   for i in [:ps.size] do for j in [i + 1 : ps.size] do if paramEq ps[i]! as[j]! then ov := true
   if ov then
     emitLnE #[.lit "{"]
-    for i in [:ps.size] do if !paramEq ps[i]! as[i]! then
-      emitLnE (pushLits #[] (irTyToks ps[i]!.ty) ++ #[.lit s!"_tmp_{i}", .lit "=",
-        useArgTok as[i]!, .lit ";"])
+    for i in [:ps.size] do if !paramEq ps[i]! as[i]! then emitLnE (pushLits #[] (irTyToks ps[i]!.ty)
+      ++ #[.lit s!"_tmp_{i}", .lit "=", useArgTok as[i]!, .lit ";"])
     for i in [:ps.size] do if !paramEq ps[i]! as[i]! then
       emitLnE #[.useV ps[i]!.x.idx, .lit "=", .lit s!"_tmp_{i}", .lit ";"]
     emitLnE #[.lit "}"]
@@ -266,18 +252,18 @@ private def emitVDeclE (v : IR.VarId) (ty : IR.IRType) (e : IR.Expr) : EmitIRM U
     emitLnE #[L "}"]
     for i in [:args.size] do emitLnE #[L "lean_ctor_set", L "(", uV, L ",", L (toString i), L ",",
       useArgTok args[i]!, L ")", L ";"]
-  | .proj i x =>
-    emitLnE #[lh, L "=", L "lean_ctor_get", L "(", .useV x.idx, L ",", L (toString i), L ")", L ";"]
+  | .proj i x => emitLnE #[lh, L "=", L "lean_ctor_get", L "(", .useV x.idx, L ",", L (toString i),
+      L ")", L ";"]
   | .uproj i x => emitLnE #[lh, L "=", L "lean_ctor_get_usize", L "(", .useV x.idx, L ",",
       L (toString i), L ")", L ";"]
   | .sproj n off x =>
-    let op := sprojOpOf ty; if op.isEmpty then failEmitE; return
+    let op := ctorScOp "lean_ctor_get_" ty; if op.isEmpty then failEmitE; return
     emitLnE (pushLits #[lh, L "=", L op, L "(", .useV x.idx, L ","] (offExprToks n off) ++
       #[L ")", L ";"])
   | .box bty x => emitLnE #[lh, L "=", L (boxOpOf bty), L "(", .useV x.idx, L ")", L ";"]
   | .unbox x => emitLnE #[lh, L "=", L (unboxOpOf ty), L "(", .useV x.idx, L ")", L ";"]
-  | .isShared x =>
-    emitLnE #[lh, L "=", L "!", L "lean_is_exclusive", L "(", .useV x.idx, L ")", L ";"]
+  | .isShared x => emitLnE #[lh, L "=", L "!", L "lean_is_exclusive", L "(", .useV x.idx, L ")",
+      L ";"]
   | .lit (.num n) =>
     let rTks : Array String := match ty with
       | .uint8 | .uint16 | .uint32 => #[toString n] | .uint64 => #[s!"{n}ULL"]
@@ -340,7 +326,8 @@ private partial def emitBBE (cSz : HashMap Nat Nat) (b : IR.FnBody) : EmitIRM Un
   match b with
   | .jdecl j ps _ k =>
     modify fun s => let vt := ps.foldl (init := s.varTy) fun m p => m.insert p.x.idx p.ty
-      { s with jpParams := s.jpParams.insert j.idx ps, varTy := vt }; emitBBE cSz k
+      { s with jpParams := s.jpParams.insert j.idx ps, varTy := vt }
+    emitBBE cSz k
   | .vdecl v ty e k =>
     if let (.fap fn args, .ret (.var v')) := (e, k) then
       if v == v' && fn == (← read).fnNm then emitTailCallE args; return
@@ -369,7 +356,7 @@ private partial def emitBBE (cSz : HashMap Nat Nat) (b : IR.FnBody) : EmitIRM Un
   | .uset x i y k => emitLnE #[L "lean_ctor_set_usize", L "(", .useV x.idx, L ",", L (toString i),
       L ",", .useV y.idx, L ")", L ";"]; emitBBE cSz k
   | .sset x i off y ty k =>
-    let op := ssetOpOf ty; if op.isEmpty then failEmitE; return
+    let op := ctorScOp "lean_ctor_set_" ty; if op.isEmpty then failEmitE; return
     emitLnE (pushLits #[L op, L "(", .useV x.idx, L ","] (offExprToks i off) ++
       #[L ",", .useV y.idx, L ")", L ";"]); emitBBE cSz k
   | .case _ x _ alts =>
@@ -1115,34 +1102,28 @@ private def peelAllLamsE : Expr → Nat × Expr
 private def peelForallsE : Nat → Expr → Option (Array Expr × Expr)
   | 0, e => some (#[], e)
   | k + 1, .forallE _ d b _ => (peelForallsE k b).map fun (ds, r) => (#[d] ++ ds, r) | _, _ => none
-private def isEqHEqE (e : Expr) : Bool :=
-  let (fn, n) := (e.getAppFn, e.getAppNumArgs)
+private def isEqHEqE (e : Expr) : Bool := let (fn, n) := (e.getAppFn, e.getAppNumArgs)
   (fn.isConstOf ``Eq && n == 3) || (fn.isConstOf ``HEq && n == 4)
 private def eqExactBvarsE (e : Expr) (lhsB rhsB : Nat) : Bool :=
-  let (fn, as) := (e.getAppFn, e.getAppArgs)
-  (fn.isConstOf ``Eq && as.size == 3 && as[1]! == .bvar lhsB && as[2]! == .bvar rhsB) ||
-  (fn.isConstOf ``HEq && as.size == 4 && as[1]! == .bvar lhsB && as[3]! == .bvar rhsB)
+  let (f, a) := (e.getAppFn, e.getAppArgs)
+  (f.isConstOf ``Eq && a.size == 3 && a[1]! == .bvar lhsB && a[2]! == .bvar rhsB) ||
+  (f.isConstOf ``HEq && a.size == 4 && a[1]! == .bvar lhsB && a[3]! == .bvar rhsB)
 private def isReflArgE (e : Expr) : Bool :=
-  let fn := e.getAppFn; fn.isConstOf ``Eq.refl || fn.isConstOf ``HEq.refl
+  let f := e.getAppFn; f.isConstOf ``Eq.refl || f.isConstOf ``HEq.refl
 private def isGenCtorIdxE (e : Environment) (ce : Kernel.Environment) (p : Name)
-    (iv : InductiveVal) (us : List Level) : Bool :=
-  match ce.find? (p.str "ctorIdx") with
+    (iv : InductiveVal) (us : List Level) : Bool := match ce.find? (p.str "ctorIdx") with
   | some (.defnInfo ci) =>
-    if ci.safety != .safe || isExtern e (p.str "ctorIdx") ||
-       e.getModuleIdxFor? (p.str "ctorIdx") != e.getModuleIdxFor? p ||
-       ci.levelParams.length != iv.levelParams.length then false
-    else
-      let ar := iv.numParams + iv.numIndices + 1
-      let cVal := ci.value.instantiateLevelParams ci.levelParams us
-      match peelLamsE ar cVal with
-      | some cB =>
-        let as := cB.getAppArgs
-        cB.getAppFn == .const (mkCasesOnName p) (Level.one :: us) &&
-        as.size == ar + 1 + iv.numCtors && as[ar]! == .bvar 0 &&
-        (List.range iv.numCtors).all fun i => match iv.ctors[i]?.bind ce.find? with
-          | some (.ctorInfo cv) => peelLamsE cv.numFields as[ar + 1 + i]! == some (.lit (.natVal i))
-          | _ => false
-      | none => false
+    ci.safety == .safe && !isExtern e (p.str "ctorIdx") &&
+    e.getModuleIdxFor? (p.str "ctorIdx") == e.getModuleIdxFor? p &&
+    ci.levelParams.length == iv.levelParams.length &&
+    let ar := iv.numParams + iv.numIndices + 1
+    (peelLamsE ar (ci.value.instantiateLevelParams ci.levelParams us)).any fun cB =>
+      let as := cB.getAppArgs
+      cB.getAppFn == .const (mkCasesOnName p) (Level.one :: us) &&
+      as.size == ar + 1 + iv.numCtors && as[ar]! == .bvar 0 &&
+      (List.range iv.numCtors).all fun i => match iv.ctors[i]?.bind ce.find? with
+        | some (.ctorInfo cv) => peelLamsE cv.numFields as[ar + 1 + i]! == some (.lit (.natVal i))
+        | _ => false
   | _ => false
 private def chkNoConfKArrowE (kArrow : Expr) (pIdx nf1 nf2 gap : Nat) : Option Nat := Id.run do
   let .forallE _ kTy (.bvar pRet) _ := kArrow | return none
@@ -1410,83 +1391,76 @@ def isBannedCompExtCSymE (m : Name) (pkg? : Option String) (allowInitExt : Bool)
           && sym.startsWith "l_Lean_addAndCompile") ||
         (!isCompDeclOkE m pkg? && sym.startsWith "l_Lean_compileDecl") then true
     else
-      hasLC #["saveImpureDeclCore", "saveImpureDecl", "saveMonoDeclCore", "saveBaseDeclCore",
-        "saveImpure", "recordFinalImpureDecl", "Decl_saveBase", "Decl_saveMono", "Decl_saveImpure",
-        "Decl_save", "UnreachableBranches_addFunctionSummary",
-        "UnreachableBranches_functionSummariesExt", "impureExt", "impureSigExt",
-        "closedTermCacheExt", "declOrderExt", "postponedCompileDeclsExt", "passManagerExt",
-        "Simp_ConstantFold_folderExt", "addSimpleGroundDecl", "simpleGroundDeclExt",
-        "baseTransparentDeclsExt", "monoTransparentDeclsExt", "impureTransparentDeclsExt",
-        "setDeclTransparent", "ctorLayoutExt", "trivialStructureInfoExt",
-        "impureTrivialStructureInfoExt", "monoTypeExt", "impureTypeExt", "builtinPassManager",
-        "Pass_run", "PassInstaller_run", "addPass", "Simp_ConstantFold_registerFolder",
-        "resumeCompilation", "Pass_saveBase", "Pass_saveMono", "Pass_saveImpure", "Pass_init",
-        "CompilerM_run", "PassManager_run", "main", "saveSpecEntries", "Specialize_cacheSpec",
-        "getPassManager", "PassManager", "Specialize_specCacheExt"] ||
-      hasL #["Compiler_compile", "IR_compile", "IR_addDecls", "IR_addDecl", "IR_declMapExt",
-        "IR_toIR", "markAuxRecursor", "auxRecExt", "markNoConfusion", "noConfusionExt",
-        "markSparseCasesOn", "sparseCasesOnExt", "Meta_sparseCasesOnInfoExt", "setExtern",
-        "Compiler_setImplementedBy", "Compiler_CSimp_add", "Compiler_CSimp_ext", "markMeta",
-        "setDeclMeta", "metaExt", "declMetaExt", "EnvExtension_modifyStateCore", "evalConst",
-        "EnvExtension_setState", "persistentEnvExtensionsRef", "Environment_evalConst",
-        "Elab_Term_evalTerm", "Elab_derivingHandlersRef", "Elab_Command_lintersRef",
-        "Elab_Command_moduleLintersRef", "Elab_Command_statefulLintersRef", "attributeMapRef",
-        "Meta_automationAttrsRef", "attributeImplBuilderTableRef", "Meta_Simp_builtinSimprocsRef",
-        "Meta_Simp_simprocExtensionMapRef", "Meta_getEqnsFnsRef", "Meta_getUnfoldEqnFnsRef",
-        "Linter_checkDeprecatedAtRef", "PersistentEnvExtension_setState", "addProjectionFnInfo",
-        "projectionFnInfoExt", "registerAutomationAttr", "Meta_Grind_builtinPropagatorsRef",
-        "Meta_Grind_registerBuiltinUpwardPropagator",
-        "Meta_Grind_registerBuiltinDownwardPropagator", "Meta_Grind_registerBuiltinSimpPropagator",
-        "Meta_Grind_registerBuiltinPropagator", "Elab_Command_addLinter",
-        "Elab_Command_addModuleLinter", "registerAttributeImplBuilder", "Meta_registerGetEqnsFn",
-        "Elab_Command_registerStatefulLinter", "Meta_Simp_registerBuiltinSimproc",
-        "Meta_registerGetUnfoldEqnFn", "Meta_Simp_registerBuiltinDSimproc", "Elab_runFrontend",
-        "Meta_Simp_builtinSimprocDeclsRef", "Meta_Simp_builtinSEvalprocsRef", "Elab_process",
-        "Meta_Tactic_Cbv_registerBuiltinCbvSimproc", "Meta_Tactic_Cbv_builtinCbvSimprocDeclsRef",
-        "Meta_Tactic_Cbv_builtinCbvSimprocsRef", "Elab_IO_processCommands",
-        "Parser_parserAttributeHooks", "Elab_Frontend_processCommands",
-        "EnvExtension_envExtensionsRef", "Parser_registerParserAttributeHook",
-        "Elab_DocString_Builtin_Postponed_addBuiltinHandler", "Doc_DeferredCheck_addBuiltinHandler",
-        "Doc_DeferredCheck_builtinHandlers", "Doc_DeferredCheck_handlerExt",
-        "scopedEnvExtensionsRef", "Linter_MissingDocs_addBuiltinHandler", "ppFnsRef",
-        "Linter_MissingDocs_builtinHandlersRef", "Linter_builtinUnusedVariablesIgnoreFnsRef",
-        "registerReservedNameAction", "reservedNameActionsRef", "Parser_categoryParserFnRef",
-        "Meta_simpExtensionMapRef", "Meta_Sym_Simp_symSimpExtensionMapRef", "labelExtensionMapRef",
-        "Meta_Grind_extensionMapRef", "searchPathRef", "withImporting", "Doc_builtinDoc",
-        "Doc_builtinCode", "registerInitAttr", "Parser_builtinParserCategoriesRef",
-        "Parser_parserAliasesRef", "interpretedModInits", "registerReservedNamePredicate",
-        "Meta_Grind_registerSolverExtension", "CollectAxioms_resolvedRef", "loadPlugin",
-        "Meta_Grind_SolverExtension_setMethods", "Meta_Sym_registerSymExtension",
-        "Elab_Tactic_VCGen_builtinRIntroEntries", "Fmt_builtinFmtProvidersRef", "loadDynlib",
-        "Fmt_builtinCommentCollectorsRef", "Fmt_builtinStickyTermFnsRef", "Server_requestHandlers",
-        "Server_statefulRequestHandlers", "Server_registerLspRequestHandler", "Dynlib_",
-        "Server_registerCompleteStatefulLspRequestHandler", "Server_registerBuiltinRpcProcedure",
-        "Server_registerPartialStatefulLspRequestHandler", "Meta_Simp_addSimprocBuiltinAttr",
-        "Meta_Simp_addSEvalprocBuiltinAttr", "Meta_Tactic_Cbv_addCbvSimprocBuiltinAttr",
-        "Doc_addBuiltin", "Linter_addBuiltinUnusedVariablesIgnoreFn", "Parser_addBuiltin",
-        "Parser_registerAlias", "PrettyPrinter_Formatter_registerAlias", "Fmt_addBuiltin",
-        "PrettyPrinter_Parenthesizer_registerAlias", "Server_addBuiltinCodeActionProvider",
-        "Server_chainLspRequestHandler", "enableInitializersExecution", "initSearchPath",
-        "ParserCompiler_registerParserCompiler", "PrettyPrinter_registerParserCompilers",
-        "registerPersistentEnvExtensionUnsafe",
-        "registerScopedEnvExtensionUnsafe", "CodeAction_builtinCmdCodeActions",
-        "CodeAction_insertBuiltin", "Doc_builtinInlineMdRenderers", "Doc_builtinBlockMdRenderers",
-        "Linter_builtinLinterSetsRef", "Linter_addBuiltinLinterSet"] ||
-      hasP #["Environment_0__Lean_EnvExtension_modifyStateCore",
+      let wS (xs : List String) := (String.intercalate " " xs).splitOn " " |>.toArray
+      let hLs p (xs : List String) := hasL ((wS xs).map (p ++ ·))
+      hasLC (wS ["saveImpureDeclCore saveImpureDecl saveMonoDeclCore saveBaseDeclCore saveImpure",
+        "recordFinalImpureDecl Decl_saveBase Decl_saveMono Decl_saveImpure Decl_save",
+        "UnreachableBranches_addFunctionSummary UnreachableBranches_functionSummariesExt impureExt",
+        "impureSigExt closedTermCacheExt declOrderExt postponedCompileDeclsExt passManagerExt",
+        "Simp_ConstantFold_folderExt addSimpleGroundDecl simpleGroundDeclExt",
+        "baseTransparentDeclsExt monoTransparentDeclsExt impureTransparentDeclsExt",
+        "setDeclTransparent ctorLayoutExt trivialStructureInfoExt impureTrivialStructureInfoExt",
+        "monoTypeExt impureTypeExt builtinPassManager Pass_run PassInstaller_run addPass",
+        "Simp_ConstantFold_registerFolder resumeCompilation Pass_saveBase Pass_saveMono",
+        "Pass_saveImpure Pass_init CompilerM_run PassManager_run main saveSpecEntries",
+        "Specialize_cacheSpec getPassManager PassManager Specialize_specCacheExt"]) ||
+      hasL (wS ["Compiler_compile IR_compile IR_addDecls IR_addDecl IR_declMapExt IR_toIR",
+        "markAuxRecursor auxRecExt markNoConfusion noConfusionExt markSparseCasesOn",
+        "sparseCasesOnExt Meta_sparseCasesOnInfoExt setExtern Compiler_setImplementedBy",
+        "Compiler_CSimp_add Compiler_CSimp_ext markMeta setDeclMeta metaExt declMetaExt",
+        "EnvExtension_modifyStateCore evalConst EnvExtension_setState persistentEnvExtensionsRef",
+        "Environment_evalConst Elab_Term_evalTerm Elab_derivingHandlersRef attributeMapRef",
+        "Meta_automationAttrsRef attributeImplBuilderTableRef Meta_getEqnsFnsRef",
+        "Meta_getUnfoldEqnFnsRef PersistentEnvExtension_setState addProjectionFnInfo",
+        "projectionFnInfoExt registerAutomationAttr registerAttributeImplBuilder",
+        "Meta_registerGetEqnsFn Meta_registerGetUnfoldEqnFn Elab_runFrontend Elab_process",
+        "Elab_IO_processCommands Elab_Frontend_processCommands EnvExtension_envExtensionsRef",
+        "Elab_DocString_Builtin_Postponed_addBuiltinHandler scopedEnvExtensionsRef ppFnsRef",
+        "registerReservedNameAction reservedNameActionsRef Meta_simpExtensionMapRef",
+        "Meta_Sym_Simp_symSimpExtensionMapRef labelExtensionMapRef searchPathRef withImporting",
+        "registerInitAttr interpretedModInits registerReservedNamePredicate",
+        "CollectAxioms_resolvedRef loadPlugin Meta_Sym_registerSymExtension",
+        "Elab_Tactic_VCGen_builtinRIntroEntries loadDynlib Dynlib_",
+        "PrettyPrinter_Formatter_registerAlias PrettyPrinter_Parenthesizer_registerAlias",
+        "enableInitializersExecution initSearchPath ParserCompiler_registerParserCompiler",
+        "PrettyPrinter_registerParserCompilers registerPersistentEnvExtensionUnsafe",
+        "registerScopedEnvExtensionUnsafe CodeAction_builtinCmdCodeActions",
+        "CodeAction_insertBuiltin"]) ||
+      hLs "Elab_Command_" ["lintersRef moduleLintersRef statefulLintersRef addLinter",
+        "addModuleLinter registerStatefulLinter"] || hLs "Meta_Simp_" ["builtinSimprocsRef",
+        "simprocExtensionMapRef registerBuiltinSimproc registerBuiltinDSimproc",
+        "builtinSimprocDeclsRef builtinSEvalprocsRef addSimprocBuiltinAttr",
+        "addSEvalprocBuiltinAttr"] || hLs "Meta_Grind_" ["builtinPropagatorsRef",
+        "registerBuiltinUpwardPropagator registerBuiltinDownwardPropagator",
+        "registerBuiltinSimpPropagator registerBuiltinPropagator extensionMapRef",
+        "registerSolverExtension SolverExtension_setMethods"] || hLs "Meta_Tactic_Cbv_"
+        ["registerBuiltinCbvSimproc builtinCbvSimprocDeclsRef builtinCbvSimprocsRef",
+        "addCbvSimprocBuiltinAttr"] || hLs "Doc_" ["DeferredCheck_addBuiltinHandler",
+        "DeferredCheck_builtinHandlers DeferredCheck_handlerExt builtinDoc builtinCode",
+        "addBuiltin builtinInlineMdRenderers builtinBlockMdRenderers"] || hLs "Linter_"
+        ["checkDeprecatedAtRef MissingDocs_addBuiltinHandler MissingDocs_builtinHandlersRef",
+        "builtinUnusedVariablesIgnoreFnsRef addBuiltinUnusedVariablesIgnoreFn",
+        "builtinLinterSetsRef addBuiltinLinterSet"] || hLs "Parser_" ["parserAttributeHooks",
+        "registerParserAttributeHook categoryParserFnRef builtinParserCategoriesRef",
+        "parserAliasesRef addBuiltin registerAlias"] || hLs "Fmt_" ["builtinFmtProvidersRef",
+        "builtinCommentCollectorsRef builtinStickyTermFnsRef addBuiltin"] || hLs "Server_"
+        ["requestHandlers statefulRequestHandlers registerLspRequestHandler",
+        "registerCompleteStatefulLspRequestHandler registerBuiltinRpcProcedure",
+        "registerPartialStatefulLspRequestHandler addBuiltinCodeActionProvider",
+        "chainLspRequestHandler"] ||
+      hasP (wS ["Environment_0__Lean_EnvExtension_modifyStateCore",
         "Environment_0__Lean_EnvExtension_envExtensionsRef",
         "ReservedNameAction_0__Lean_reservedNameActionsRef",
-        "Elab_PreDefinition_Basic_0__Lean_Elab_compileDecl",
-        "ImportingFlag_0__Lean_importingRef", "ImportingFlag_0__Lean_runInitializersRef",
-        "ResolveName_0__Lean_reservedNamePredsRef",
+        "Elab_PreDefinition_Basic_0__Lean_Elab_compileDecl ImportingFlag_0__Lean_importingRef",
+        "ImportingFlag_0__Lean_runInitializersRef ResolveName_0__Lean_reservedNamePredsRef",
         "Meta_Tactic_Grind_Types_0__Lean_Meta_Grind_solverExtensionsRef",
         "Meta_Sym_SymM_0__Lean_Meta_Sym_symExtensionsRef",
         "Server_Rpc_RequestHandling_0__Lean_Server_builtinRpcProcedures",
         "Parser_Extension_0__Lean_Parser_addBuiltinParserCategory",
-        "Util_Path_0__Lean_initSearchPathInternal", "Data_Options_0__Lean_metaRestrictedRef",
-        "Util_Path_0__Lean_oleanRootCacheRef"] ||
-      #["l_Lean_Environment_addDeclWithoutChecking", "l_Lean_addDeclWithoutChecking",
-        "lean_load_plugin", "lean_load_dynlib", "lean_dynlib_load", "lean_dynlib_get",
-        "lean_dynlib_symbol_run_as_init"].any (sym.startsWith ·)
+        "Util_Path_0__Lean_initSearchPathInternal Data_Options_0__Lean_metaRestrictedRef",
+        "Util_Path_0__Lean_oleanRootCacheRef"]) || (wS ["l_Lean_Environment_addDeclWithoutChecking",
+        "l_Lean_addDeclWithoutChecking lean_load_plugin lean_load_dynlib lean_dynlib_load",
+        "lean_dynlib_get lean_dynlib_symbol_run_as_init"]).any (sym.startsWith ·)
 abbrev CtorLayE := Nat × Nat × Nat × Array (UInt8 × Nat × IR.IRType) × Bool × Option IR.IRType
 private def scalarWidthE : IR.IRType → Nat
   | .uint8 => 1 | .uint16 => 2 | .uint32 | .float32 => 4 | .uint64 | .float => 8 | _ => 0
@@ -1494,10 +1468,9 @@ private def builtinTyE : Name → Option (UInt8 × IR.IRType)
   | ``UInt8 | ``Bool => some (2, .uint8) | ``UInt16 => some (2, .uint16)
   | ``UInt32 | ``Char => some (2, .uint32) | ``Float32 => some (2, .float32)
   | ``UInt64 => some (2, .uint64) | ``Float => some (2, .float) | ``USize => some (1, .usize)
-  | ``IO.RealWorld => some (3, .erased) | ``Int => some (0, .object) | _ => none
-private def enumIrTyE (n : Nat) : Option IR.IRType :=
-  if n == 1 then none else if n < 256 then some .uint8 else if n < 65536 then some .uint16
-  else if n < 4294967296 then some .uint32 else none
+  | ``Int => some (0, .object) | _ => none
+private def enumIrTyE (n : Nat) : Option IR.IRType := if n == 1 then none else if n < 256 then
+  some .uint8 else if n < 65536 then some .uint16 else if n < 4294967296 then some .uint32 else none
 private def packCtorFldsE (rs : Array (UInt8 × IR.IRType)) :
     Option (Nat × Nat × Nat × Array (UInt8 × Nat × IR.IRType)) := Id.run do
   let mut (raw, nO) : Array (UInt8 × Nat × IR.IRType) × Nat := (#[], 0)
@@ -1506,63 +1479,97 @@ private def packCtorFldsE (rs : Array (UInt8 × IR.IRType)) :
     else raw := raw.push (k, if k == 2 then scalarWidthE it else 0, it)
   if nO > maxCtorNumObjs then return none
   let mut (nU, flds, off) := (nO, raw, 0)
-  for i in [:flds.size] do
-    if flds[i]!.1 == 1 then flds := flds.set! i (1, nU, .usize); nU := nU + 1
-  for tSz in #[8, 4, 2, 1] do for i in [:flds.size] do
-    if flds[i]!.1 == 2 && raw[i]!.2.1 == tSz then
-      flds := flds.set! i (2, off, raw[i]!.2.2); off := off + tSz
+  for i in [:flds.size] do if flds[i]!.1 == 1 then flds := flds.set! i (1, nU, .usize); nU := nU + 1
+  for tSz in #[8, 4, 2, 1] do for i in [:flds.size] do if flds[i]!.1 == 2 && raw[i]!.2.1 == tSz then
+    flds := flds.set! i (2, off, raw[i]!.2.2); off := off + tSz
   return some (nO, nU - nO, off, flds)
+private def hasTrivE (imp : Bool) (nm : Name) : MetaM (Option (Name × Nat × Nat)) := do
+  let env ← getEnv; if Compiler.LCNF.isRuntimeBuiltinType nm then return none
+  let some (.inductInfo iv) := env.find? nm | return none
+  if iv.isUnsafe || iv.isRec then return none
+  let [cn] := iv.ctors | return none
+  let some (.ctorInfo cv) := env.find? cn | return none
+  if (← Compiler.LCNF.toLCNFType cv.type).isErased then return none
+  let go := Meta.forallTelescopeReducing cv.type fun xs _ => do
+    let mut r? : Option Nat := none
+    for i in [:xs.size - cv.numParams] do
+      let ty ← Meta.inferType xs[cv.numParams + i]!
+      let isV ← if !imp then pure false else pure ((← Meta.whnfD ty) matches
+        .proj ``Subtype 0 (.app (.const ``ST.Internal.Void.nonemptyType []) _))
+      if !(← Meta.isProp ty <||> Meta.isTypeFormerType ty) && !isV then
+        if r?.isSome then return none else r? := some i
+    return r?.map (cn, iv.numParams, ·)
+  if !isPrivateName nm && isPrivateName cn then try withExporting go catch _ => return none else go
+private partial def toMonoTyE (d : Nat) (ty : Expr) : MetaM (Option Expr) := do
+  if d == 0 then return none
+  let (er, an) := (Compiler.LCNF.erasedExpr, Compiler.LCNF.anyExpr)
+  match ty.headBeta with
+  | .forallE n dom b bi =>
+    let some mb ← toMonoTyE (d - 1) (b.instantiate1 an) | return none
+    if mb.isErased then return some er else (·.map (.forallE n · mb bi)) <$> toMonoTyE (d - 1) dom
+  | .sort _ => return some er | .mdata m b => (·.map (.mdata m)) <$> toMonoTyE (d - 1) b
+  | e@(.const ..) | e@(.app ..) => match e.getAppFn, e.getAppArgs with
+    | .const ``lcErased _, _ => return some er | .const ``lcAny _, _ => return some an
+    | .const nm us, as =>
+      if let some (cn, np, fi) ← hasTrivE false nm then
+        let ct ← Compiler.LCNF.getOtherDeclBaseType cn []
+        let some pt := (Compiler.LCNF.getParamTypes
+          (← Meta.instantiateForall ct (as.extract 0 np)))[fi]? | return none
+        toMonoTyE (d - 1) pt
+      else
+        let mut (res, t) := (mkConst nm, ← Compiler.LCNF.getOtherDeclBaseType nm us)
+        if t.isErased then return some er
+        for a in as do
+          let .forallE _ dom b _ := t.headBeta | return none
+          let a := a.headBeta
+          if dom matches .const ``lcErased _ | .sort _ then
+            let some ma ← toMonoTyE (d - 1) a | return none
+            res := mkApp res ma
+          else res := mkApp res an
+          t := b.instantiate1 a
+        return some res
+    | _, _ => return some an
+  | _ => return some an
 private partial def ctorLayCoreE (c : Name) : CoreM (Option CtorLayE) := do
   let env ← getEnv
   let some (.ctorInfo cv) := env.find? c | return none
   let some (.inductInfo iv0) := env.find? cv.induct | return none
   Meta.MetaM.run' do
     if ← Meta.isPropFormerType iv0.type then return none
-    let isIrr (imp : Bool) (ty : Expr) : MetaM Bool := do
-      if (← Meta.isProp ty) || (← Meta.isTypeFormerType ty) then return true
-      if !imp then return false
-      return (← Meta.whnfD ty) matches
-        .proj ``Subtype 0 (.app (.const ``ST.Internal.Void.nonemptyType []) _)
+    let monoOf (e : Expr) := do toMonoTyE 1024 (← Compiler.LCNF.toLCNFType e)
     let enumOf (iv : InductiveVal) : MetaM (Option IR.IRType) := do
       for cn in iv.ctors do
         let some (.ctorInfo c1) := env.find? cn | return none
-        if ← Meta.forallTelescopeReducing c1.type fun ps _ =>
-          ps[c1.numParams:].anyM fun x => return !(← isIrr false (← Meta.inferType x))
-          then return none
+        if ← Meta.forallTelescopeReducing c1.type fun ps _ => ps[c1.numParams:].anyM fun x =>
+          return (← monoOf (← Meta.inferType x)).all (!·.isErased) then return none
       return enumIrTyE iv.numCtors
-    let rec cls (d : Nat) (ty : Expr) : MetaM (Option (UInt8 × IR.IRType)) := do
+    let rec toImp (d : Nat) (mty : Expr) : MetaM (Option (UInt8 × IR.IRType)) := do
       if d == 0 then return none
-      if ← isIrr true ty then return some (3, .erased)
-      let ty ← Meta.whnfD ty; if ← isIrr true ty then return some (3, .erased)
-      match ty with
-      | .forallE .. => return some (0, .object) | .sort _ => return some (3, .erased)
-      | e => match e.getAppFn.consumeMData with
-        | .const nm ls =>
-          if let some r := builtinTyE nm then return some r
-          match env.find? nm with
-          | some (.inductInfo iv) =>
-            if let some et ← enumOf iv then return some (2, et)
-            if !Compiler.LCNF.isRuntimeBuiltinType nm && iv.numCtors == 1 && !iv.isRec &&
-                !iv.isUnsafe then
-              let some (.ctorInfo c1) := iv.ctors[0]?.bind env.find? | return none
-              let t := c1.type.instantiateLevelParams c1.levelParams ls
-              Meta.forallTelescopeReducing
-                (← Meta.instantiateForall t (e.getAppArgs.extract 0 c1.numParams)) fun ps _ => do
-                let rel ← ps[:c1.numFields].toArray.filterMapM fun x => do
-                  let ft ← Meta.inferType x; return if ← isIrr true ft then none else some ft
-                if rel.size == 1 then cls (d - 1) rel[0]! else return some (0, .object)
-            else return some (0, .object)
-          | _ => return some (0, .object)
+      match mty with
+      | .forallE .. => return some (0, .object) | .mdata _ b => toImp (d - 1) b
+      | e => match e.getAppFn with
+        | .const ``lcErased _ | .const ``lcVoid _ => return some (3, .erased)
+        | .const nm _ =>
+          if let some (cn, np, fi) ← hasTrivE true nm then
+            let ct ← Compiler.LCNF.getOtherDeclBaseType cn []
+            let some pt := (Compiler.LCNF.getParamTypes
+              (← Meta.instantiateForall ct (e.getAppArgs.extract 0 np)))[fi]? | return none
+            let some mt ← toMonoTyE (d - 1) pt | return none
+            toImp (d - 1) mt
+          else if let some r := builtinTyE nm then return some r
+          else match env.find? nm with
+            | some (.inductInfo iv) => return (← enumOf iv).elim (some (0, .object)) (some ⟨2, ·⟩)
+            | _ => return some (0, .object)
         | _ => return some (0, .object)
     let en? ← enumOf iv0
     Meta.forallTelescopeReducing cv.type fun ps _ => do
       if ps.size < cv.numParams + cv.numFields then return none
       let rs0 ← ps[cv.numParams:(cv.numParams + cv.numFields)].toArray.mapM fun x => do
-        cls 16 (← Meta.inferType x)
+        let some mt ← monoOf (← Meta.inferType x) | return none
+        toImp 256 mt
       let some rs := rs0.mapM id | return none
       let some (nO, nU, off, flds) := packCtorFldsE rs | return none
-      let isT := !Compiler.LCNF.isRuntimeBuiltinType cv.induct && iv0.numCtors == 1 && !iv0.isRec
-        && !iv0.isUnsafe && (flds.filter (·.1 != 3)).size == 1
+      let isT := (← hasTrivE true cv.induct).isSome && (flds.filter (·.1 != 3)).size == 1
       return some (nO, nU, off, flds, isT, en?)
 partial def computeCtorLayoutTyE (ce : Kernel.Environment) (cn : Name) : Option CtorLayE :=
   Id.run do
@@ -1572,8 +1579,8 @@ partial def computeCtorLayoutTyE (ce : Kernel.Environment) (cn : Name) : Option 
     match e.consumeMData.headBeta with
     | .letE _ _ v b _ => unwrapP (d - 1) (b.instantiate1 v)
     | e0 => let fn := e0.getAppFn.consumeMData
-      if (fn.isConstOf ``optParam || fn.isConstOf ``autoParam) && e0.getAppNumArgs >= 2 ||
-         (fn.isConstOf ``outParam || fn.isConstOf ``semiOutParam) && e0.getAppNumArgs >= 1 then
+      if ((fn.isConstOf ``optParam || fn.isConstOf ``autoParam) && e0.getAppNumArgs >= 2) ||
+         ((fn.isConstOf ``outParam || fn.isConstOf ``semiOutParam) && e0.getAppNumArgs >= 1) then
         unwrapP (d - 1) e0.getAppArgs[0]! else e0
   let rec isPropTy (d : Nat) (e : Expr) : Bool := if d == 0 then false else match unwrapP 4 e with
     | .sort l => l.isZero | .forallE _ _ b _ => isPropTy (d - 1) b
@@ -1581,7 +1588,6 @@ partial def computeCtorLayoutTyE (ce : Kernel.Environment) (cn : Name) : Option 
   let rec isErTy (d : Nat) (e : Expr) : Bool := if d == 0 then false else match unwrapP 4 e with
     | .sort _ => true | .forallE _ _ b _ => isErTy (d - 1) b
     | e1 => isPropTy 8 e1 || match e1.getAppFn.consumeMData with
-      | .const ``IO.RealWorld _ => true
       | .const nm ls => match ce.find? nm with
         | some (.inductInfo iv) => isPropTy 8 iv.type
         | some (.defnInfo dv) => dv.safety == .safe &&
@@ -1600,14 +1606,11 @@ partial def computeCtorLayoutTyE (ce : Kernel.Environment) (cn : Name) : Option 
     | .sort _ => some (3, .erased)
     | .forallE _ _ b _ => some (if isPropTy 8 b then (3, .erased) else (0, .object))
     | e => if isPropTy 8 e then some (3, .erased) else match e.getAppFn.consumeMData with
-      | .const nm ls =>
-        if let some r := builtinTyE nm then some r
-        else match ce.find? nm with
-        | some (.inductInfo iv) =>
-          if isPropTy 8 iv.type then some (3, .erased)
+      | .const nm ls => if let some r := builtinTyE nm then some r else match ce.find? nm with
+        | some (.inductInfo iv) => if isPropTy 8 iv.type then some (3, .erased)
           else if let some et := enumOf iv then some (2, et)
-          else if !Compiler.LCNF.isRuntimeBuiltinType nm && iv.numCtors == 1 &&
-              !iv.isRec && !iv.isUnsafe then match iv.ctors[0]?.bind ce.find? with
+          else if !Compiler.LCNF.isRuntimeBuiltinType nm && iv.numCtors == 1 && !iv.isRec &&
+              !iv.isUnsafe then match iv.ctors[0]?.bind ce.find? with
             | some (.ctorInfo c1) => let as := e.getAppArgs
               (dropP c1.numParams (c1.type.instantiateLevelParams c1.levelParams ls)).bind fun t =>
                 let t' := if as.size >= c1.numParams then
@@ -1633,8 +1636,7 @@ partial def computeCtorLayoutTyE (ce : Kernel.Environment) (cn : Name) : Option 
   return some (nO, nU, off, flds, isT, enumOf iv0)
 def computeCtorLayoutE (ce : Kernel.Environment) (cn : Name) :
     Option (Nat × Nat × Nat × Array (UInt8 × Nat)) :=
-  (computeCtorLayoutTyE ce cn).map fun (a, b, c, fs, _, _) =>
-    (a, b, c, fs.map fun (k, o, _) => (k, o))
+  (computeCtorLayoutTyE ce cn).map fun (a, b, c, f, _, _) => (a, b, c, f.map fun x => (x.1, x.2.1))
 private def isClosedAuxNmE : Name → Bool
   | .str p s => s.startsWith "_closed_" || isClosedAuxNmE p | .num p _ => isClosedAuxNmE p
   | .anonymous => false
@@ -1646,7 +1648,7 @@ partial def collectIRRefsE : IR.FnBody → Array Name → Array Name
   | x, a => if x.isTerminal then a else collectIRRefsE x.body a
 private def hasSegPfxE (p : String → Bool) : Name → Bool
   | .str q s => p s || hasSegPfxE p q | .num q _ => hasSegPfxE p q | .anonymous => false
-private def isSpecAuxNmE (n : Name) : Bool :=
+private def isSpecAuxNmE (n : Name) :=
   hasSegPfxE (· == "_at_") n && hasSegPfxE (·.startsWith "spec_") n
 def collectForeignClosedOwnersE (env : Environment) (ce : Kernel.Environment) (c : Name)
     (isCompDef : Name → Bool) (ownerOf : Name → Name) : Array Name := Id.run do
@@ -1670,9 +1672,8 @@ def collectForeignClosedOwnersE (env : Environment) (ce : Kernel.Environment) (c
                 else
                   let owMod := env.getModuleIdxFor? ow
                   let sameVis := owMod == curMod || (curMod.any fun mi =>
-                    env.header.moduleData[mi.toNat]?.any fun md => !md.isModule ||
-                      md.imports.any fun imp =>
-                        imp.importAll && env.getModuleIdx? imp.module == owMod)
+                    env.header.moduleData[mi.toNat]?.any fun md => !md.isModule || md.imports.any
+                      fun imp => imp.importAll && env.getModuleIdx? imp.module == owMod)
                   if (isClosedAuxNmE g || isSpecAuxNmE g) && sameVis && isCompDef ow &&
                       !owS.contains ow && !deps.contains ow then deps := deps.push ow
         for dep in deps do if !owS.contains dep then
@@ -2161,16 +2162,16 @@ private def isStdModE (env : Environment) (sr : HashSet Name) (n : Name) : Bool 
     sr.contains m || #[`Lean, `Lake].contains m.getRoot
 def collectNonStdIndsE (env : Environment) (sr : HashSet Name) (seeds : Array Name) :
     Array Name := Id.run do
-  let isStd := isStdModE env sr
+  let isStdMod := isStdModE env sr
   let mut (q, vis, seenI, out) : Array Name × HashSet Name × HashSet Name × Array Name :=
     (seeds, {}, {}, #[])
   let addU (qs ds : Array Name) := ds.foldl (fun a d => if vis.contains d then a else a.push d) qs
   while !q.isEmpty do
-    let x := q.back!; q := q.pop; if vis.contains x || isStd x then continue
+    let x := q.back!; q := q.pop; if vis.contains x || isStdMod x then continue
     vis := vis.insert x
     match env.find? x with
     | some (.inductInfo iv) =>
-      for ia in iv.all do if !seenI.contains ia && !isStd ia then
+      for ia in iv.all do if !seenI.contains ia && !isStdMod ia then
         seenI := seenI.insert ia; out := out.push ia
       q := addU q (iv.all.toArray ++ iv.type.getUsedConstants ++ iv.ctors.toArray)
     | some (.ctorInfo cv) => q := addU q (cv.type.getUsedConstants.push cv.induct)
@@ -2197,18 +2198,16 @@ partial def verifyCtorIrE (ce : Kernel.Environment) (c : Name) (isBoxed : Bool) 
     if isBoxed && (nm matches .str _ "_boxed") then
       let isFullP := ps.size == cv.numParams + cv.numFields
       let trivObjBor := isTriv && flds[relIdxs[0]!]!.1 == 0 && unbD?.any fun ud => match ud with
-        | .fdecl _ ups _ _ _ =>
-          let ui := if ups.size == cv.numParams + cv.numFields then cv.numParams + relIdxs[0]!
-            else 0
+        | .fdecl _ ups _ _ _ => let ui := if ups.size == cv.numParams + cv.numFields
+            then cv.numParams + relIdxs[0]! else 0
           ups[ui]?.any (·.borrow) && verifyCtorIrE ce c false ud none lay?
         | _ => false
       (isFullP || ps.size == relIdxs.size) && !ps.any (fun p => p.ty.isScalar || p.borrow) &&
       !rty.isScalar &&
       let (decOkPs, heapBoxPs, unbOkPs) : HashSet Nat × HashSet Nat × HashMap Nat IR.IRType :=
         (Array.range ps.size).foldl (init := ({}, {}, {})) fun (ds, hs, um) i =>
-          let fl := if isFullP then
-              if i < cv.numParams then (3, 0, .erased) else flds[i - cv.numParams]!
-            else flds[relIdxs[i]!]!
+          let fl := if isFullP then (if i < cv.numParams then (3, 0, .erased)
+            else flds[i - cv.numParams]!) else flds[relIdxs[i]!]!
           let px := ps[i]!.x.idx
           (if fl.1 != 0 || trivObjBor then ds.insert px else ds,
            if fl.1 == 1 || (fl.1 == 2 && (fl.2.2 == .uint64 || fl.2.2 == .float)) then hs.insert px
@@ -2223,9 +2222,9 @@ partial def verifyCtorIrE (ce : Kernel.Environment) (c : Name) (isBoxed : Bool) 
           (match expRet? with | some et => ty == et | none => !ty.isScalar) &&
           let isFullA := isFullP && as.size == cv.numParams + cv.numFields
           (isFullA || as.size == relIdxs.size) && ((Array.range as.size).all fun i =>
-            let (expP, fl) := if isFullA then
-                (ps[i]!, if i < cv.numParams then (3, 0, .erased) else flds[i - cv.numParams]!)
-              else (if isFullP then ps[cv.numParams + relIdxs[i]!]! else ps[i]!, flds[relIdxs[i]!]!)
+            let (expP, fl) := if isFullA then (ps[i]!, if i < cv.numParams then (3, 0, .erased)
+              else flds[i - cv.numParams]!) else (if isFullP then ps[cv.numParams + relIdxs[i]!]!
+                else ps[i]!, flds[relIdxs[i]!]!)
             match fl.1, as[i]! with
             | 1, .var v => unb[v.idx]? == some (expP.x.idx, .usize)
             | 2, .var v => unb[v.idx]? == some (expP.x.idx, fl.2.2)
@@ -2254,10 +2253,10 @@ partial def verifyCtorIrE (ce : Kernel.Environment) (c : Name) (isBoxed : Bool) 
         if ps.size == cv.numParams + cv.numFields then some ((Array.range flds.size).map fun i =>
           let p := ps[cv.numParams + i]!; some (p.x, p.ty))
         else if ps.size == relIdxs.size then some (Id.run do
-            let mut (a, k) := (Array.replicate flds.size none, 0)
-            for i in [:flds.size] do if flds[i]!.1 != 3 then
-              let p := ps[k]!; a := a.set! i (some (p.x, p.ty)); k := k + 1
-            return a) else none
+          let mut (a, k) := (Array.replicate flds.size none, 0)
+          for i in [:flds.size] do if flds[i]!.1 != 3 then
+            let p := ps[k]!; a := a.set! i (some (p.x, p.ty)); k := k + 1
+          return a) else none
       let borPs : HashSet Nat := ps.foldl (init := {}) fun s p =>
         if p.borrow && !p.ty.isScalar && !p.ty.isErased then s.insert p.x.idx else s
       fldVar?.any fun fvs =>
@@ -2346,19 +2345,21 @@ def chkIndExtForE (env : Environment) (sr : HashSet Name) (getModIR : Nat → Ar
   for d in IR.getDecls env do ctorChk := addCtor env.header.mainModule d ctorChk
   if !monoChk.isEmpty || !ctorChk.isEmpty then
     let need := #[`reducibilityCore, `reducibilityExtra, `Lean.Meta.Match.Extension.extension,
-      `Lean.structureExt, `Lean.projectionFnInfoExt, `Lean.Compiler.LCNF.trivialStructureInfoExt]
-    let eH ← (← persistentEnvExtensionsRef.get).foldlM (init := e0) fun acc y => do
+      `Lean.structureExt, `Lean.projectionFnInfoExt]
+    let eH0 ← (← persistentEnvExtensionsRef.get).foldlM (init := e0) fun acc y => do
       if !need.contains (privateToUserName y.name) then return acc
       let ee := y.toEnvExtension; let s := ee.getState (asyncMode := .sync) acc
       let st1 := (y.exportEntriesFn e0 s.state).private.foldl y.addEntryFn
         (← y.addImportedFn s.importedEntries ⟨acc, {}⟩)
       pure <| ee.setState (asyncMode := .sync) (log := .unlogged) acc ⟨s.importedEntries, st1⟩
+    let eeB := Compiler.LCNF.baseTypeExt.toEnvExtension
+    let eH := eeB.setState (asyncMode := .sync) (log := .unlogged) eH0 ([], {})
     let ctx : Core.Context := { fileName := "<mono>", fileMap := default, maxHeartbeats := 0 }
     let bad? ← try (·.1) <$> (Core.CoreM.toIO (ctx := ctx) (s := { env := eH })) do
       for (m, k, ty) in monoChk do
         let some ci := eH.find? k | return some m
-        if (← Compiler.LCNF.toMonoType (← Meta.MetaM.run' (Compiler.LCNF.toLCNFType ci.type)))
-            != ty then return some m
+        if (← Meta.MetaM.run' do toMonoTyE 1024 (← Compiler.LCNF.toLCNFType ci.type)) != some ty
+          then return some m
       for (m, c, isB, d, uD?) in ctorChk do
         let some lay ← ctorLayCoreE c | return some m
         if !verifyCtorIrE cP c isB d uD? (some lay) (getSigBor? d.name) then return some m
@@ -2397,8 +2398,8 @@ def clearScopedPExtsE (env : Environment) (isClrMod : Nat → Bool) : IO Environ
     let n := privateToUserName x.name; let ee := x.toEnvExtension
     if n != `Lean.IR.UnboxResult.unboxAttr && !clrLoc.contains n then return acc
     let s := ee.getState (asyncMode := .sync) acc
-    let xes := if n == `Lean.IR.UnboxResult.unboxAttr then
-        s.importedEntries.mapIdx fun mi a => if isClrMod mi then #[] else a else s.importedEntries
+    let xes := if n == `Lean.IR.UnboxResult.unboxAttr then s.importedEntries.mapIdx fun mi a =>
+      if isClrMod mi then #[] else a else s.importedEntries
     pure <| ee.setState (asyncMode := .sync) (log := .unlogged) acc
       ⟨xes, ← x.addImportedFn xes ⟨acc, {}⟩⟩
   filterMonoIndE e1 isClrMod
