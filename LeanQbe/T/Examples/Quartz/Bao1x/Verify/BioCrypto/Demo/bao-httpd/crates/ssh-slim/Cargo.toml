@@ -1,0 +1,24 @@
+[package]
+name = "ssh-slim"
+version = "0.1.0"
+edition = "2024"
+description = "Zero-alloc, no_std, OpenSSH-interoperable SSH-2 server with RFC 8032 Ed25519 auth and exec dispatch for Baochip-1x"
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+curve25519-dalek = { version = "4.1.3", default-features = false }
+sha2 = { version = "0.10", default-features = false, features = ["force-soft-compact"] }
+ssh-mldsa44 = { path = "../ssh-mldsa44" }
+subtle = { version = "2", default-features = false, features = ["core_hint_black_box"] }
+zeroize = { version = "1", default-features = false }
+
+[dev-dependencies]
+bao1x-mlkem-bio = { path = "../bao1x-mlkem-bio", features = ["sw-fallback"] }
+bao1x-rram-vault = { path = "../bao1x-rram-vault" }
+bao1x-zkne-sym = { path = "../bao1x-zkne-sym" }
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1

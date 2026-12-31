@@ -14,6 +14,8 @@ import LeanQbe.T.Logic.FrameCalc.Std
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # WP Soundness Proofs for `fd_emit_po_pairs` & Latch/Encode Helpers (`Proofs/StepMiterC.lean`)
@@ -183,40 +185,58 @@ private theorem fd_po_lit_bd {out : BitVec 32} {outs : Array UInt32} {j sM gM : 
   rw [hM] at hBd
   omega
 
-/-- FrameCalc V2 WP soundness for `fd_emit_po_pairs`. -/
-public theorem fd_emit_po_pairs_wp (Γ : Env)
+/-- Separated-arena FrameCalc V2 WP soundness for `fd_emit_po_pairs` (independent of `work_cap` and
+`ctxPtr` contiguity). -/
+public theorem fd_emit_po_pairs_sep_wp (Γ : Env)
     (hWr32 : Γ.Has "fd_wr32" fdWr32Spec)
     (hRG : Γ.Has "fd_remap_gold_lit" fdRemapGoldLitSpec)
-    (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec) :
-    ∀ xs m Q X, fdEmitPoPairsSpec xs m Q X → Func.wp Γ fd_emit_po_pairs_body xs m Q X := by
-  rintro ⟨cx, ⟨⟩⟩ m Q X
-    ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
-      g0, g1, R, hInit, hOut0Eq, hOut1Eq, hG0Wf, hG1Wf,
-      hg0I, hg0L, hg0O, hg0A, hg1I, hg1L, hg1O, hg1A, hm, hQ⟩
-  rcases hInit with ⟨⟨_, hM0Sum⟩, ⟨_, hM1Sum⟩, t2⟩
-  have hRmap := t2.1
-  have hIEq := t2.2.1
-  have hOEq := t2.2.2.1
-  have t6 := t2.2.2.2.2
-  have hM0 := t6.1
-  have hI0 := t6.2.1
-  have hL0 := t6.2.2.1
-  have hO0 := t6.2.2.2.1
-  have hA0 := t6.2.2.2.2.1
-  have t11 := t6.2.2.2.2.2
-  have hM1 := t11.1
-  have hL1 := t11.2.2.1
-  have hA1 := t11.2.2.2.2.1
-  have t19 := t11.2.2.2.2.2.2.2.2
-  have hNPiM := t19.1
-  have hNGM := t19.2.1
-  have hNOM := t19.2.2.1
-  have hMaxN := t19.2.2.2.2.1
-  have hCecLen := t19.2.2.2.2.2.1
-  have hCecBs := t19.2.2.2.2.2.2.1
-  have t26 := t19.2.2.2.2.2.2.2
-  have hO0Len := t26.2.2.2.1
-  have hO1Len := t26.2.2.2.2.2.1
+    (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec)
+    (cx : BitVec 64) (m : Mem 64) (Q : Post []) (X : XPost)
+    (s : FdCtxState) (rmapBs cec2Bs : List UInt8) (out0 out1 : List (BitVec 32))
+    (hdr0 hdr1 : AigerHdr) (rm : RMap) (g0 g1 : AigerSeq) (Rtail : Mem 64 → Prop)
+    (hM0Sum : hdr0.M = hdr0.I + hdr0.L + hdr0.A)
+    (hM1Sum : hdr1.M = hdr1.I + hdr1.L + hdr1.A)
+    (hRmap : parseRMap rmapBs hdr0.I hdr0.L hdr1.L = some rm)
+    (hIEq : hdr0.I = hdr1.I) (hOEq : hdr0.O = hdr1.O)
+    (hM0 : s.M0.toNat = hdr0.M) (hI0 : s.I0.toNat = hdr0.I) (hL0 : s.L0.toNat = hdr0.L)
+    (hO0 : s.O0.toNat = hdr0.O) (hA0 : s.A0.toNat = hdr0.A)
+    (hM1 : s.M1.toNat = hdr1.M) (hL1 : s.L1.toNat = hdr1.L) (hA1 : s.A1.toNat = hdr1.A)
+    (hNPiM : s.n_pi_m.toNat = hdr0.I + hdr0.L + rm.nFree)
+    (hNGM : s.n_gates_m.toNat = hdr0.A + hdr1.A)
+    (hNOM : s.n_out_m.toNat = (if hdr0.O + fdNMapped rm = 0 then 1 else hdr0.O + fdNMapped rm))
+    (hMaxN : s.n_pi_m.toNat + 1 + s.n_gates_m.toNat < fdCecMaxNodesNat)
+    (hCecLen : s.cec2_len.toNat = 20 + 8 * s.n_gates_m.toNat + 8 * s.n_out_m.toNat)
+    (hCecBs : cec2Bs.length = s.cec2_len.toNat)
+    (hO0Len : out0.length = hdr0.O) (hO1Len : out1.length = hdr1.O)
+    (hOut0Eq : out0 = g0.outs.toList.map UInt32.toBitVec)
+    (hOut1Eq : out1 = g1.outs.toList.map UInt32.toBitVec)
+    (hG0Wf : g0.Wf) (hG1Wf : g1.Wf)
+    (hg0I : g0.I = hdr0.I) (hg0L : g0.L = hdr0.L) (hg0O : g0.O = hdr0.O) (hg0A : g0.A = hdr0.A)
+    (hg1I : g1.I = hdr1.I) (hg1L : g1.L = hdr1.L) (hg1O : g1.O = hdr1.O) (hg1A : g1.A = hdr1.A)
+    (hm : (Eq ((toFdCtx s).At cx) ⋆ bytesMem s.work_ptr cec2Bs ⋆
+      array (t := i32) s.pi_val (fdPiValList rm hdr0.I) ⋆
+      array (t := i32) s.remap1_latch (fdRemap1LatchList hdr0.I hdr0.L rm) ⋆
+      array (t := i32) s.out0 out0 ⋆ array (t := i32) s.out1 out1 ⋆ Rtail) m)
+    (hQ : ∀ (cec2Bs' : List UInt8) m',
+      cec2Bs'.length = cec2Bs.length →
+      cec2Bs'.take 20 =
+        u32sLE [fdCec2Magic32.toNat, fdCec2Version32.toNat,
+                s.n_pi_m.toNat, s.n_gates_m.toNat, s.n_out_m.toNat] →
+      (cec2Bs'.drop 20).take (8 * s.n_gates_m.toNat) =
+        (cec2Bs.drop 20).take (8 * s.n_gates_m.toNat) →
+      (cec2Bs'.drop (20 + 8 * s.n_gates_m.toNat)).take (8 * hdr0.O) =
+        u32sLE (((List.ofFn fun j : Fin hdr0.O =>
+          (remapGoldLit hdr0.I hdr0.L s.n_pi_m.toNat rm.piConsts (g0.outs.getD j.val 0),
+           remapImplLit hdr0.I hdr0.L hdr0.A s.n_pi_m.toNat rm (g1.outs.getD j.val 0))).flatMap
+            fun p => [p.1.toNat, p.2.toNat])) →
+      cec2Bs'.drop (20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O) =
+        cec2Bs.drop (20 + 8 * s.n_gates_m.toNat + 8 * hdr0.O) →
+      (Eq ((toFdCtx s).At cx) ⋆ bytesMem s.work_ptr cec2Bs' ⋆
+        array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
+        array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
+        array (t := i32) s.out0 out0 ⋆ array (t := i32) s.out1 out1 ⋆ Rtail) m' →
+      Q () m') :
+    Func.wp Γ fd_emit_po_pairs_body (cx, ()) m Q X := by
   have hM0Sum' : s.M0.toNat = s.I0.toNat + s.L0.toNat + s.A0.toNat := by
     rw [hM0, hI0, hL0, hA0]; exact hM0Sum
   have hM1Sum' : s.M1.toNat = s.I0.toNat + s.L1.toNat + s.A1.toNat := by
@@ -233,18 +253,13 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
     Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_add_right _ _) _) hMaxN'
   have hCec64 : cec2Bs.length < 2 ^ 64 := by rw [hCecBs]; exact s.cec2_len.isLt
   obtain ⟨_, h20LeCec, hCecMin⟩ := fd_po_init_bds hNOM (hCecBs.trans hCecLen)
-  clear t2 t6 t11 t19 t26
-  obtain ⟨Rtail, hFr⟩ := fdArenaMem_frame_po s cx
-    (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
-    lnxt0 out0 lnxt1 out1 R
-  have hFr0 := hFr cec2Bs hCecBs
-  rw [hFr0, ← hI0, ← hL0] at hm
+  rw [← hI0, ← hL0] at hm
   obtain ⟨hl0, hl1, hl2, hl3, hl4, hmH⟩ := fd_hdr20_slice (p := s.work_ptr) (bs := cec2Bs)
     (R := Eq ((toFdCtx s).At cx) ⋆ array (t := i32) s.pi_val (fdPiValList rm s.I0.toNat) ⋆
       array (t := i32) s.remap1_latch (fdRemap1LatchList s.I0.toNat s.L0.toNat rm) ⋆
       array (t := i32) s.out0 out0 ⋆ array (t := i32) s.out1 out1 ⋆ Rtail)
     (m := m) h20LeCec (by fperm hm)
-  clear hm hFr0
+  clear hm
   obtain ⟨hdrBytes, hHdrDef⟩ : ∃ hb, hb = u32sLE [fdCec2Magic32.toNat, fdCec2Version32.toNat,
       s.n_pi_m.toNat, s.n_gates_m.toNat, s.n_out_m.toNat] := ⟨_, rfl⟩
   have hHdrL : hdrBytes.length = 20 := by rw [hHdrDef]; simp [u32sLE, u32LE_len4]
@@ -423,8 +438,36 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
                     (congrArg (List.flatMap fun q : UInt32 × UInt32 => [q.1.toNat, q.2.toNat])
                       hIdxEq)))
               refine hQ curCec2 _ hLen (hHdrDef ▸ hT20) hGates (hBaseDef ▸ hEmitFin)
-                (by rw [hBaseDef] at hPost; exact hPost) ?_
-              exact (hFr curCec2 (hLen.trans hCecBs)).symm ▸ hm
+                (by rw [hBaseDef] at hPost; exact hPost) (by rw [← hI0, ← hL0] at hm; fperm hm)
 
+/-- FrameCalc V2 WP soundness for `fd_emit_po_pairs`. -/
+public theorem fd_emit_po_pairs_wp (Γ : Env)
+    (hWr32 : Γ.Has "fd_wr32" fdWr32Spec)
+    (hRG : Γ.Has "fd_remap_gold_lit" fdRemapGoldLitSpec)
+    (hRI : Γ.Has "fd_remap_impl_lit" fdRemapImplLitSpec) :
+    ∀ xs m Q X, fdEmitPoPairsSpec xs m Q X → Func.wp Γ fd_emit_po_pairs_body xs m Q X := by
+  rintro ⟨cx, ⟨⟩⟩ m Q X
+    ⟨s, aig0Bs, aig1Bs, rmapBs, cec2Bs, lnxt0, out0, lnxt1, out1, hdr0, hdr1, rm,
+      g0, g1, R, hInit, hOut0Eq, hOut1Eq, hG0Wf, hG1Wf,
+      hg0I, hg0L, hg0O, hg0A, hg1I, hg1L, hg1O, hg1A, hm, hQ⟩
+  rcases hInit with ⟨⟨_, hM0Sum⟩, ⟨_, hM1Sum⟩, t2⟩
+  have t6 := t2.2.2.2.2
+  have t11 := t6.2.2.2.2.2
+  have t19 := t11.2.2.2.2.2.2.2.2
+  have hCecBs := t19.2.2.2.2.2.2.1
+  have t26 := t19.2.2.2.2.2.2.2
+  obtain ⟨Rtail, hFr⟩ := fdArenaMem_frame_po s cx
+    (fdPiValList rm hdr0.I) (fdRemap1LatchList hdr0.I hdr0.L rm)
+    lnxt0 out0 lnxt1 out1 R
+  refine fd_emit_po_pairs_sep_wp Γ hWr32 hRG hRI cx m Q X s rmapBs cec2Bs out0 out1 hdr0 hdr1 rm
+    g0 g1 Rtail hM0Sum hM1Sum t2.1 t2.2.1 t2.2.2.1 t6.1 t6.2.1 t6.2.2.1 t6.2.2.2.1 t6.2.2.2.2.1
+    t11.1 t11.2.2.1 t11.2.2.2.2.1 t19.1 t19.2.1 t19.2.2.1 t19.2.2.2.2.1 t19.2.2.2.2.2.1
+    hCecBs t26.2.2.2.1 t26.2.2.2.2.2.1 hOut0Eq hOut1Eq hG0Wf hG1Wf
+    hg0I hg0L hg0O hg0A hg1I hg1L hg1O hg1A (by rw [hFr cec2Bs hCecBs] at hm; exact hm) ?_
+  intro cec2Bs' m' hLen hT20 hG hO hDrop hm'
+  rw [t6.2.1, t6.2.2.1] at hm'
+  exact hQ cec2Bs' m' hLen hT20 hG hO hDrop ((hFr cec2Bs' (hLen.trans hCecBs)).symm ▸ hm')
+
+#assert_std3 fd_emit_po_pairs_sep_wp
 
 end LeanQbe.T.Examples.Cec.FrontDoor.Proofs

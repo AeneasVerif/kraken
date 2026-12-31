@@ -1755,7 +1755,7 @@ class TestCompactSchemaDefaultsAndSync(unittest.TestCase):
 
         # Live repo extraction check for all 5 newly covered Claims modules.
         live = crc._extract_claims_stack_bounds(REPO_ROOT)
-        self.assertEqual(live.get(("X64", "AriscaWasm")), 6352)
+        self.assertEqual(live.get(("X64", "AriscaWasm")), 6272)
         self.assertEqual(live.get(("Arm64", "AriscaWasm")), 6656)
         self.assertEqual(live.get(("X64", "Bitblast")), 2048)
         self.assertEqual(live.get(("Arm64", "Bitblast")), 2048)

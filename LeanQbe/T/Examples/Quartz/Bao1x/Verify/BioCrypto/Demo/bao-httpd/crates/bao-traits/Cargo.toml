@@ -1,0 +1,8 @@
+[package]
+name = "bao-traits"
+version = "0.1.0"
+edition = "2024"
+description = "Pinned no_std + alloc HAL and protocol boundary traits for bao-httpd on Baochip-1x"
+
+[dependencies]
+zeroize = { version = "1", default-features = false }

@@ -343,7 +343,13 @@ static bool find_defer_word_offset(uint64_t n, uint64_t p, const std::vector<uin
       pos += 3ULL + T + nf + T * n;
     } else if (tag == L0C1_OP_OBBT_TIGHTEN) {
       u64 mode = cw[pos];
-      pos += 2ULL + ((mode == L0C1_OBBT_DUAL_XJ) ? n : 0ULL);
+      if (mode == L0C1_OBBT_DUAL_KKT) {
+        if (pos + 3ULL > clen_w) return false;
+        u64 nk = cw[pos + 2ULL];
+        pos += 3ULL + n + 2ULL * nk;
+      } else {
+        pos += 2ULL + ((mode == L0C1_OBBT_DUAL_XJ) ? n : 0ULL);
+      }
     } else if (tag == L0C1_OP_FRONTIER_DEFER) {
       if (found == which) {
         off_w_out = static_cast<size_t>(tag_pos);
@@ -645,12 +651,134 @@ static void run_straggler_resplit_and_hostile_suite() {
   std::printf("  [PASS] All 15 hostile-forest attacks cleanly rejected (rc == 0)!\n");
 }
 
+static void run_mixed_flag_forest_and_kkt_defer_suite() {
+  /* 1. Verify find_defer_word_offset handles L0C1_OBBT_DUAL_KKT streams cleanly */
+  {
+    const uint64_t n = 4ULL, p = 4ULL, n_aw = l0c1_align8(p) >> 3ULL;
+    std::vector<u64> w(8 + p, 0ULL);
+    w[0] = L0C1_MAGIC; w[1] = L0C1_VERSION;
+    w[2] = c0_f64_to_bits(1e-4);
+    w[3] = L0C1_FLAG_OBBT | L0C1_FLAG_SHARD_DEFER | (1ULL << 8ULL) | (4ULL << 16ULL);
+    w[4] = 1ULL; w[7] = 3ULL;
+    w.push_back(L0C1_OP_SPARSE_BETA); w.push_back(0ULL);
+    w.push_back(L0C1_OP_OBBT_TIGHTEN); w.push_back(L0C1_OBBT_DUAL_KKT);
+    w.push_back(0ULL); w.push_back(2ULL);
+    for (uint64_t i = 0; i < n; ++i) w.push_back(0ULL);
+    w.push_back(0ULL); w.push_back(c0_f64_to_bits(0.1));
+    w.push_back(1ULL); w.push_back(c0_f64_to_bits(0.2));
+    const size_t expected_off = w.size();
+    w.push_back(L0C1_OP_FRONTIER_DEFER); w.push_back(1ULL); w.push_back(0ULL);
+    for (uint64_t a = 0; a < n_aw; ++a) w.push_back(0ULL);
+    std::vector<uint8_t> cert(w.size() * 8ULL);
+    std::memcpy(cert.data(), w.data(), cert.size());
+    size_t got_off = 0U;
+    check_cond(find_defer_word_offset(n, p, cert, 0, got_off) && got_off == expected_off,
+               "find_defer_word_offset parses L0C1_OBBT_DUAL_KKT before OP_FRONTIER_DEFER");
+  }
+
+  /* 2. Mixed-flag parallel forest: T_root without NODE_PSD + worker shards WITH L0C1_FLAG_NODE_PSD */
+  {
+    ProbSpec ps;
+    ps.n = 8ULL; ps.p = 6ULL; ps.K = 2ULL; ps.M = 1ULL;
+    ps.X.assign(ps.n * ps.p, 0.0);
+    for (uint64_t j = 0; j < ps.p; ++j) ps.X[j * ps.n + j] = 1.0;
+    ps.y.assign(ps.n, 0.0);
+    ps.lam_pos.assign(ps.p, 0.0); ps.lam_neg.assign(ps.p, 0.0);
+    ps.rho.assign(ps.p, 1.0); ps.lo.assign(ps.p, 0.0);
+    ps.hi.assign(ps.p, 10.0); ps.lam0.assign(ps.p, 0.0);
+    auto pbuf = build_bwn1(ps);
+
+    const u64 stride = l0c1_align8(ps.p), n_aw = stride >> 3ULL;
+    auto to_bytes = [](const std::vector<u64> &w) {
+      std::vector<uint8_t> b(w.size() * 8ULL);
+      std::memcpy(b.data(), w.data(), b.size());
+      return b;
+    };
+    auto push_assign_words = [&](std::vector<u64> &w, const std::vector<uint8_t> &asgn) {
+      size_t base = w.size();
+      w.resize(base + static_cast<size_t>(n_aw), 0ULL);
+      std::memcpy(reinterpret_cast<uint8_t *>(w.data() + base), asgn.data(), asgn.size());
+    };
+    auto push_id_psd = [](std::vector<u64> &w, u64 m) {
+      w.push_back(L0C1_OP_NODE_PSD);
+      for (u64 a = 0; a < m; ++a) w.push_back(c0_f64_to_bits(0.5));
+      for (u64 a = 0; a < m; ++a) {
+        for (u64 b = 0; b <= a; ++b) {
+          w.push_back(c0_f64_to_bits(a == b ? std::sqrt(0.5) : 0.0));
+        }
+      }
+    };
+
+    std::vector<uint8_t> asgn1(ps.p, L0C1_UNDEC), asgn2(ps.p, L0C1_UNDEC);
+    asgn1[0] = L0C1_FIXED1; /* m = 6 active cols */
+    asgn2[0] = L0C1_FIXED0; /* m = 5 active cols */
+
+    /* T_root: SHARD_DEFER only (NO L0C1_FLAG_NODE_PSD) */
+    std::vector<u64> rw(8 + ps.p, 0ULL);
+    rw[0] = L0C1_MAGIC; rw[1] = L0C1_VERSION;
+    rw[2] = c0_f64_to_bits(1e-4);
+    rw[3] = L0C1_FLAG_SHARD_DEFER | (1ULL << 8ULL) | ((ps.p + 2ULL) << 16ULL);
+    rw[4] = ps.K; rw[7] = 4ULL;
+    rw.push_back(L0C1_OP_SPARSE_BETA); rw.push_back(0ULL);
+    rw.push_back(L0C1_OP_BRANCH); rw.push_back(0ULL);
+    rw.push_back(L0C1_OP_FRONTIER_DEFER); rw.push_back(1ULL); rw.push_back(0ULL);
+    push_assign_words(rw, asgn1);
+    rw.push_back(L0C1_OP_FRONTIER_DEFER); rw.push_back(2ULL); rw.push_back(0ULL);
+    push_assign_words(rw, asgn2);
+
+    auto make_psd_shard = [&](const std::vector<uint8_t> &asgn, u64 m_act) {
+      std::vector<u64> sw(8 + ps.p, 0ULL);
+      sw[0] = L0C1_MAGIC; sw[1] = L0C1_VERSION;
+      sw[2] = c0_f64_to_bits(1e-4);
+      sw[3] = L0C1_FLAG_SHARD_INIT | L0C1_FLAG_NODE_PSD | (1ULL << 8ULL) | ((ps.p + 2ULL) << 16ULL);
+      sw[4] = ps.K; sw[7] = 3ULL;
+      sw.push_back(0ULL); /* init_mm */
+      push_assign_words(sw, asgn);
+      sw.push_back(L0C1_OP_SPARSE_BETA); sw.push_back(0ULL);
+      push_id_psd(sw, m_act);
+      sw.push_back(L0C1_OP_PSD_PRUNE); sw.push_back(c0_f64_to_bits(0.0));
+      for (u64 a = 0; a < m_act; ++a) sw.push_back(c0_f64_to_bits(0.0));
+      return to_bytes(sw);
+    };
+
+    BwenParL0C1Forest forest;
+    forest.root_cert = to_bytes(rw);
+    forest.shard_certs.push_back(make_psd_shard(asgn1, 6ULL));
+    forest.shard_certs.push_back(make_psd_shard(asgn2, 5ULL));
+    forest.claimed_cutoff_P_hi = 0.0;
+    forest.has_claimed_cutoff = true;
+
+    BwenParL0C1VerifyResult vres;
+    u64 rc = bwen_l0_card_par_verify_forest(pbuf.data(), pbuf.size(), forest, 2u, vres);
+    char msg[256];
+    std::snprintf(msg, sizeof(msg),
+                  "Mixed-flag forest (rc=%llu cert=%llu err=%llu shards=%llu leaves=%llu)",
+                  (unsigned long long)rc, (unsigned long long)vres.certified,
+                  (unsigned long long)vres.err_code,
+                  (unsigned long long)vres.total_shards_verified,
+                  (unsigned long long)vres.total_leaves_checked);
+    check_cond(rc == 1ULL && vres.certified == 1ULL && vres.total_shards_verified == 2ULL &&
+                   vres.total_leaves_checked == 4ULL,
+               msg);
+
+    /* Negative control: shard setting NODE_PSD | SHARD_DEFER together must be rejected */
+    BwenParL0C1Forest bad = forest;
+    wr_u64(bad.shard_certs[0].data(), 24,
+           rd_u64(bad.shard_certs[0].data(), 24) | L0C1_FLAG_SHARD_DEFER);
+    BwenParL0C1VerifyResult vbad;
+    check_cond(bwen_l0_card_par_verify_forest(pbuf.data(), pbuf.size(), bad, 2u, vbad) == 0ULL,
+               "Mixed-flag negative control: shard with NODE_PSD | SHARD_DEFER rejected");
+    std::printf("  [PASS] Mixed-flag parallel forest composition (root + NODE_PSD shards) & KKT defer scan!\n");
+  }
+}
+
 } /* namespace */
 
 int main() {
   std::printf("=== test_l0_card_par: Oracle Parity, Straggler Re-Split, & Hostile Forest ===\n");
   run_oracle_suite();
   run_straggler_resplit_and_hostile_suite();
+  run_mixed_flag_forest_and_kkt_defer_suite();
   if (g_failures == 0) {
     std::printf("=== ALL PARALLEL BNB TESTS PASSED (0 failures) ===\n");
     return 0;

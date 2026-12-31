@@ -4,6 +4,7 @@ public import LeanQbe.T.Amd64.Isel
 public import LeanQbe.T.Amd64.IselVec
 public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.Amd64.BlockLayout
+public import LeanQbe.T.Amd64.FoldLoadMulx
 public import LeanQbe.T.Legal
 
 /-!
@@ -58,7 +59,7 @@ def x64SupportsCmpMem : Ty → Bool
   supportsAddrZextIdx := x64SupportsAddrIdx
   supportsCmpMemZextIdx := x64SupportsCmpMem
   addrZextGprZOnly := true
-  postPair? := some x64LayoutDirs
+  postPair? := some (fun ds => foldLoadMulxDirs (x64LayoutDirs ds))
 
 /-- x86-64 vector ISA feature profile controlling packed `f64` legalization width. -/
 inductive X64FeatureProfile where

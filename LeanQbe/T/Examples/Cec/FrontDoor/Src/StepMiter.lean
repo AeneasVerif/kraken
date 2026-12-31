@@ -271,9 +271,11 @@ u64 cec_check_aiger_pair(u64 desc_ptr, u64 hints_ptr, u64 hints_len) {
   u64 w_cap = d->work_cap;
   u64 cec2_len = cec_build_aiger_step_miter(desc_ptr);
   if (cec2_len == 0ULL) { return FD_REJECT; }
+  if (w_cap < FD_CTX_BYTES) { return FD_REJECT; }
   u64 off = (cec2_len + 7ULL) & 0xFFFFFFFFFFFFFFF8ULL;
-  if (off >= w_cap) { return FD_REJECT; }
-  return cec_check_bytes(w_ptr, cec2_len, hints_ptr, hints_len, w_ptr + off, w_cap - off);
+  u64 usable = (w_cap & 0xFFFFFFFFFFFFFFF8ULL) - FD_CTX_BYTES;
+  if (off >= usable) { return FD_REJECT; }
+  return cec_check_bytes(w_ptr, cec2_len, hints_ptr, hints_len, w_ptr + off, usable - off);
 }
 "
 

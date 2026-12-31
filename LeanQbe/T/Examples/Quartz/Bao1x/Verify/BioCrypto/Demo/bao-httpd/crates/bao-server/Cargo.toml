@@ -1,0 +1,34 @@
+[package]
+name = "bao-server"
+version = "0.1.0"
+edition = "2024"
+description = "Reusable no_std + alloc HTTPS/TLS 1.3 + HTTP/1.1 + ACME v2 webserver engine for Baochip-1x"
+
+[features]
+default = ["http-core/embed-index", "http-core/builtin-dynamic"]
+rv32-size-check = []
+fast-tcp-sram-hot = ["bao-tcp-fast/sram-hot"]
+
+[[example]]
+name = "rv32_size_check"
+required-features = ["rv32-size-check"]
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+tls-slim = { path = "../tls-slim" }
+http-core = { path = "../http-core", default-features = false }
+acme-min = { path = "../acme-min" }
+bao-tcp-fast = { path = "../bao-tcp-fast" }
+
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+bao-sim-host = { path = "../bao-sim-host", features = ["std"] }
+http-core = { path = "../http-core", features = ["embed-index", "builtin-dynamic"] }
+smoltcp = { version = "0.12", default-features = false, features = [
+    "alloc",
+    "medium-ethernet",
+    "proto-ipv4",
+    "socket-tcp",
+] }
+p256 = { version = "0.13", features = ["ecdsa"] }
+sha2 = "0.10"
+serde_json = "1"

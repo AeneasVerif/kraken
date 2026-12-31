@@ -1,0 +1,40 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO Curve25519 (X25519 + Ed25519, 17 finalized binaries) static errata & SRAM certs.
+
+# Compositional soundness lemmas
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.checkBioHalfwordsWith_append
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.checkBioHalfwords_flatten
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.checkBioCryptoImage_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.checkBioHalfwords_textHalfwords_of_pureExec
+
+# Per-binary static certificates (8 X25519 + 9 Ed25519 = 17 binaries)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_tput_1core_sg_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_3core_c0_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_3core_c1_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_3core_c2_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_4core_c0_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_4core_c1_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_4core_c2_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_4core_c3_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_1core_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_3core_c0_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_3core_c1_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_3core_c2_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_4core_c0_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_4core_c1_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_4core_c2_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_4core_c3_cert
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_4core_scalar_s_cert
+
+# Direct raw-.text checkBioHalfwords certificates (9 pure-exec worker binaries) & headlines
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_3core_c1_errata_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_3core_c2_errata_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_4core_c1_errata_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.x25519_4core_c3_errata_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_3core_c1_errata_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_3core_c2_errata_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_4core_c1_errata_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_4core_c2_errata_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.ed25519_4core_c3_errata_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.all_9_pure_exec_worker_binaries_errata_free
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.StaticCerts LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.all_17_bao1x_crypto_binaries_errata_free_and_sram_fit
