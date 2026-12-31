@@ -117,3 +117,37 @@ Models are discovered dynamically from `../python/demos.py` (which integrates `d
   `brep_x64_verify_mesh_out_watertight`, and `brep_verify_step_watertight` fail-closed at runtime
   (blocking STEP downloads on invalid parameters or failed checks); for live linked kernel-verified
   x86-64 machine-code checking, run `../test/run_query_tests.sh --flint-vr`.
+
+---
+
+## 5. Stage V5d-3 Strict Verified-Only Mode (`--strict-verified-only`)
+
+Launch CAD Studio with `--strict-verified-only` (or `BREP_STRICT_VERIFIED_ONLY=1` plus
+`VERIFIED_X64_OBJ_DIR=/path/to/x64_objs`) to route all modeling, tessellation, and AP214/AP242
+STEP exports exclusively through `libpybrep_strict.so` (`245` kernel-verified x86-64 symbols,
+`0` unverified `^brep_` symbols, `0` OCCT libs), failing closed (`HTTP 422`) on legacy/freeform
+authoring and KKT endpoints while keeping default non-strict mode 100% backwards-compatible.
+
+```bash
+# Start Studio in strict verified-only mode on an ephemeral port
+PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
+  python3 -B LeanQbe/T/Examples/BRep/Query/studio/server.py --port 0 --strict-verified-only
+
+# Run strict Studio API + locale (LC_ALL=C & de_DE.utf8) + FreeCAD 1.1.3 BRepCheck+BOPCheck tests
+(cd LeanQbe/T/Examples/BRep/Query/studio && \
+ PYTHONDONTWRITEBYTECODE=1 VERIFIED_X64_OBJ_DIR=/path/to/x64_objs \
+ python3 -B -m unittest -v test_studio.TestStrictVerifiedStudio)
+```
+
+### Measured Strict Studio Results
+
+- **`/api/health`:** Reports `strict_verified_only: true`, `verified_total_syms: 245`,
+  `unverified_brep_syms: 0`, `occt_libs: 0`.
+- **Strict Catalog (7 models):** `strict_csg_bracket`, `strict_filleted_block`, `strict_rounded_box`,
+  `strict_chamfered_cube`, `strict_steinmetz`, `strict_sphere_in_box_void` (`BREP_WITH_VOIDS`),
+  `strict_torus_sphere_diff`.
+- **Fail-Closed Enforcement:** Legacy/freeform `POST /api/author/*`, `POST /api/drag/step`, and
+  `POST /api/kkt/*` return `HTTP 422` JSON with `strict_verified_only: true`.
+- **STEP Export + FreeCAD 1.1.3 Strict Oracle:** **7/7 PASS** (`6` under `LC_ALL=C` + `1` under
+  `LC_ALL=de_DE.utf8`, both AP214 and AP242, `X-Step-Verified-X64: true`, FreeCAD 1.1.3
+  `BRepCheck=OK + BOPCheck=OK` + exact volume verification).

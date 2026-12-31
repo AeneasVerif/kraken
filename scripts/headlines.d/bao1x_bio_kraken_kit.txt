@@ -1,0 +1,63 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BioKrakenKit zero-Kraken-TCB top-level headlines (<= std3; 0 Kraken.RISCV/Effects/BioKrakenRel types).
+
+# SeqCore: Pure BioIsa CoreIoExec, word-array SRAM, and LimbGrind bridge
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.applyBioIoOps_nil
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.applyBioIoOps_cons
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.applyBioIoOps_append
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.sharedCommStateEq_refl
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.sharedCommStateEq_trans
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.sharedCommStateEq_applyBioIoOp
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.sharedCommStateEq_applyBioIoOps
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.bioCoreGpioIrrel_of_noGpioAccess
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.stepSystem_coreStep_viewEq_of_gpioIrrel
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.CoreIoExec.refl
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.CoreIoExec.trans
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.CoreIoExec.localStepFrame
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.CoreIoExec.single
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.coreIoExec_halt_trap
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.readBioWords_localRam_eq_readImemWords
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.evalWords32_append
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.evalWords32_radixBound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.evalWords32_lt_pow
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.evalWords32_8_lt
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.u32_add_carry_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.u32_adc_carry_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SeqCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.u32_sub_borrow_spec
+
+# KahnMultiCore: Generic N-core KPN composer, SPSC rings, daisy-chain events, Safely, LiveRank, CT, qPicoRv32 lift
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.AllCorePcsEq.refl
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.AllCorePcsEq.trans
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.coreIoExec_corePcTrace_self
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.coreIoExec_corePcTrace_other
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.coreIoExec_wave_pc_ct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.wave_pc_ct_trans
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.inactiveCore_inert_trace
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.kahn_local_coreIoExec_commute
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.p256Ecdh3CoreRing_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.applyBioIoOps_fifoPush_batch
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.applyBioIoOps_fifoPop_batch
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.eventBitMask24_ne_zero
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.eventBitMask32_ne_zero
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.eventBitMask24_zeroExtend_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.bioSystem_blocked_event_stutters
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.evSet_enables_evWait
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.evSet_then_evClr_restores
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.kahnPlanEvs_nil
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.kahnPlanEvs_cons
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.kahnPlanEvs_only_coreStep
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnPlanExec.toBioSystemSteps
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnPlanExec.runTrace_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnPlanExec.pcTrace_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCoreSpec.safely
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCoreSpec.fair_terminates
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCoreSpec.timing_ct_with_private_sram
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnGeneralSpec.safely_and_ct
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.coreIoExec_to_qPicoRv32
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.KahnMultiCore LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.coreIoExec_from_reset_to_qPicoRv32
+
+# SmokeTest: End-to-end 2-core BIO RV32IMC non-vacuity witness (CTByteSem + LimbGrind + FIFO + Event + qPicoRv32)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SmokeTest LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SmokeTest.smoke_c1_evWait_blocks_before_c0_evSet
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SmokeTest LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SmokeTest.smoke_multicore_end_to_end_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SmokeTest LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SmokeTest.smoke_multicore_timing_ct_and_sram
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SmokeTest LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.KrakenKit.SmokeTest.smoke_c0_compute_qPicoRv32_lift

@@ -15,13 +15,21 @@ import LeanQbe.T.Arm64.IselShift
 import LeanQbe.T.Arm64.Native.ByteSemDecode
 import Lean.Data.Json
 import LeanQbeTest.T.IsaDiffFuzzCommon
+meta import Kraken.AArch64.Parser
+meta import Kraken.AArch64.Print
 meta import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Syntax
+meta import LeanQbe.T.Arm64.AsmV2.ArmMatchesKraken
 meta import LeanQbe.T.Arm64.AsmV2.ArmXmlSpec
 meta import LeanQbe.T.Arm64.AsmV2.Encode
+meta import LeanQbe.T.Arm64.Isel
 meta import LeanQbe.T.Arm64.IselBitfield
+meta import LeanQbe.T.Arm64.IselExtOps
+meta import LeanQbe.T.Arm64.IselPair
 meta import LeanQbe.T.Arm64.IselShift
 meta import LeanQbe.T.Arm64.Native.ByteSemDecode
+meta import Lean.Data.Json
+meta import LeanQbeTest.T.IsaDiffFuzzCommon
 
 /-!
 # AArch64 Differential ISA Fuzzing: Kraken Semantics vs AsmV2 Encode vs ArmXmlSpec vs ByteSem
@@ -70,6 +78,16 @@ private def allArmConds : Array CondCode := #[
   .HI, .LS, .GE, .LT, .GT, .LE
 ]
 
+private def armBfOpName : ArmBitfieldOp → String
+  | .ubfx => "ubfx" | .sbfx => "sbfx" | .ubfiz => "ubfiz"
+
+private def armBfInsOpName : ArmBitfieldInsertOp → String
+  | .bfi => "bfi" | .bfxil => "bfxil"
+
+private def armExtTypeName : ArmExtType → String
+  | .uxtb => "uxtb" | .sxtb => "sxtb" | .uxth => "uxth"
+  | .sxth => "sxth" | .uxtw => "uxtw" | .sxtw => "sxtw"
+
 private def runArmWave2Suite : IO Nat := do
   let mut count : Nat := 0
   let mut mem0 : DataMem := ∅
@@ -97,7 +115,7 @@ private def runArmWave2Suite : IO Nat := do
             else ArmBitfieldOp.eval op src lsb width
           if out.regs.getXReg .X0 != expW.toNat.toUInt64 then
             throw <| IO.userError
-              s!"bitfield mismatch {repr op} w={rw} lsb={lsb} width={width}"
+              s!"bitfield mismatch {armBfOpName op} w={rw} lsb={lsb} width={width}"
           count := count + 1
         for iop in #[ArmBitfieldInsertOp.bfi, .bfxil] do
           let ins := armBitfieldInsertInstrI iop rw .X0 .X1 lsb width
@@ -108,7 +126,8 @@ private def runArmWave2Suite : IO Nat := do
                 lsb width).zeroExtend 64
             else ArmBitfieldInsertOp.eval iop dst src lsb width
           if out.regs.getXReg .X0 != expW.toNat.toUInt64 then
-            throw <| IO.userError s!"bfm mismatch {repr iop} w={rw} lsb={lsb} width={width}"
+            throw <| IO.userError
+              s!"bfm mismatch {armBfInsOpName iop} w={rw} lsb={lsb} width={width}"
           count := count + 1
 
   -- 2. A3-EXT: uxtb/uxth/sxtb/sxth/sxtw (`ADD_e`/`SUB_e`/`ADDS_e`/`SUBS_e` + shifts #0..#4)
@@ -134,7 +153,7 @@ private def runArmWave2Suite : IO Nat := do
           let expRaw := ArmExtAluOp.eval opKind (va.setWidth rw.bits) vbExt
           let exp64 := expRaw.zeroExtend 64
           if out.regs.getXReg .X0 != exp64.toNat.toUInt64 then
-            throw <| IO.userError s!"ext alu mismatch w={rw} et={repr et} k={k}"
+            throw <| IO.userError s!"ext alu mismatch w={rw} et={armExtTypeName et} k={k}"
           count := count + 1
 
   -- 3. umulh / smulh

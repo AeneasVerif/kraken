@@ -1896,6 +1896,292 @@ theorem t1 : True := by
             self.assertEqual(rep_leak["total_delta"], 1)
             self.assertEqual(rep_leak["items"][0]["module"], "ModA")
 
+    def test_lake_cache_hardlink_private_hash_trace_freshness(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            olean_dir = root / ".lake" / "build" / "lib" / "lean"
+            olean_dir.mkdir(parents=True)
+            t0 = int(time.time()) - 5_000
+            for name in ("CacheRestored", "HashMismatch"):
+                src = root / f"{name}.lean"
+                src.write_text("module\ndef x : Nat := 1\n", encoding="utf-8")
+                os.utime(src, (t0, t0))
+
+            # 1. Cache-restored hardlinks have old mtime (t0-500), while `.olean.private.hash`
+            #    and `.trace` (listing the matching `<hash>.olean.private` in `outputs.o`) are fresh.
+            pub = olean_dir / "CacheRestored.olean"
+            priv = olean_dir / "CacheRestored.olean.private"
+            priv_hash = olean_dir / "CacheRestored.olean.private.hash"
+            tr = olean_dir / "CacheRestored.trace"
+            pub.write_bytes(b"LEAN" + b"A" * 100)
+            priv.write_bytes(b"LEAN" + b"P" * 200)
+            priv_hash.write_text("3b0a21c026edffc0", encoding="utf-8")
+            tr.write_text(
+                json.dumps({
+                    "synthetic": True,
+                    "outputs": {
+                        "o": ["f83fe6a626309215.olean", "3b0a21c026edffc0.olean.private"],
+                    },
+                }),
+                encoding="utf-8",
+            )
+            os.utime(pub, (t0 - 500, t0 - 500))
+            os.utime(priv, (t0 - 500, t0 - 500))
+            os.utime(priv_hash, (t0 + 200, t0 + 200))
+            os.utime(tr, (t0 + 500, t0 + 500))
+
+            self.assertEqual(
+                _common.artifact_mtime(
+                    pub, stem_trace=True, sidecars=(), require_sidecars_fresh=(".private",)
+                ),
+                float(t0 + 500),
+            )
+
+            # 2. Mismatched `.olean.private.hash` vs `.trace` `outputs.o` stays stale even with
+            #    fresh `.hash` and `.trace` mtimes.
+            m_pub = olean_dir / "HashMismatch.olean"
+            m_priv = olean_dir / "HashMismatch.olean.private"
+            m_hash = olean_dir / "HashMismatch.olean.private.hash"
+            m_tr = olean_dir / "HashMismatch.trace"
+            m_pub.write_bytes(b"LEAN" + b"A" * 100)
+            m_priv.write_bytes(b"LEAN" + b"P" * 200)
+            m_hash.write_text("deadbeefdeadbeef", encoding="utf-8")
+            m_tr.write_text(
+                json.dumps({
+                    "outputs": {
+                        "o": ["f83fe6a626309215.olean", "3b0a21c026edffc0.olean.private"],
+                    },
+                }),
+                encoding="utf-8",
+            )
+            os.utime(m_pub, (t0 + 500, t0 + 500))
+            os.utime(m_priv, (t0 - 500, t0 - 500))
+            os.utime(m_hash, (t0 + 500, t0 + 500))
+            os.utime(m_tr, (t0 + 500, t0 + 500))
+
+            self.assertEqual(
+                _common.artifact_mtime(
+                    m_pub, stem_trace=True, sidecars=(), require_sidecars_fresh=(".private",)
+                ),
+                float(t0 - 500),
+            )
+
+            fresh_stats = aob.scan_olean_dir(olean_dir, source_root=root, fresh_only=True)
+            self.assertEqual([s.module for s in fresh_stats], ["CacheRestored"])
+            all_stats = {s.module: s for s in aob.scan_olean_dir(olean_dir, source_root=root, fresh_only=False)}
+            self.assertFalse(all_stats["CacheRestored"].stale)
+            self.assertTrue(all_stats["HashMismatch"].stale)
+
+    def test_biocrypto_budget_include_stale_and_fail_on_unbuilt(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bio_rel = "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto"
+            src_dir = root / bio_rel
+            ol_dir = root / ".lake" / "build" / "lib" / "lean" / bio_rel
+            src_dir.mkdir(parents=True)
+            ol_dir.mkdir(parents=True)
+            t0 = int(time.time()) - 5_000
+            mod_name = "LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.RebasedMod"
+            src = src_dir / "RebasedMod.lean"
+            src.write_text("module\n" + "def x : Nat := 1\n" * 10, encoding="utf-8")
+            os.utime(src, (t0, t0))
+
+            base_cmd = [
+                sys.executable, "-B", str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                "--root", str(root), "--no-warm-fallback", "--top", "0", "--no-census",
+            ]
+
+            # 1. Completely unbuilt module: `--fail-on-biocrypto-unbuilt` fails closed (rc=1)
+            #    and prints a hint when checked=0 and unbuilt>0.
+            p_unb_txt = subprocess.run(
+                [*base_cmd, "--fail-on-biocrypto-unbuilt"],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(p_unb_txt.returncode, 1)
+            self.assertIn("FAIL", p_unb_txt.stdout)
+            self.assertIn("hint: 0 modules checked", p_unb_txt.stdout)
+
+            p_unb_json = subprocess.run(
+                [*base_cmd, "--fail-on-biocrypto-unbuilt", "--json"],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(p_unb_json.returncode, 1)
+            rep_unb = json.loads(p_unb_json.stdout)["biocrypto_budget"]
+            self.assertEqual(rep_unb["checked_count"], 0)
+            self.assertEqual(rep_unb["unbuilt_count"], 1)
+            self.assertEqual(rep_unb["unbuilt_modules"], [mod_name])
+
+            # 2. Stale-mtime artifacts (e.g. after `git rebase` content-hash no-op):
+            #    default fresh_only=True treats it as unbuilt, while `--include-stale` checks it!
+            pub = ol_dir / "RebasedMod.olean"
+            priv = ol_dir / "RebasedMod.olean.private"
+            pub.write_bytes(b"LEAN" + b"A" * 100)
+            priv.write_bytes(b"LEAN" + b"P" * 4_000)
+            os.utime(pub, (t0 - 300, t0 - 300))
+            os.utime(priv, (t0 - 300, t0 - 300))
+
+            p_stale_default = subprocess.run(
+                [*base_cmd, "--check-biocrypto-budget", "--fail-on-biocrypto-unbuilt", "--json"],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(p_stale_default.returncode, 1)
+            self.assertEqual(json.loads(p_stale_default.stdout)["biocrypto_budget"]["checked_count"], 0)
+
+            p_inc_stale = subprocess.run(
+                [
+                    *base_cmd,
+                    "--check-biocrypto-budget",
+                    "--fail-on-biocrypto-budget",
+                    "--fail-on-biocrypto-unbuilt",
+                    "--include-stale",
+                    "--json",
+                ],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(p_inc_stale.returncode, 0, p_inc_stale.stderr)
+            rep_inc = json.loads(p_inc_stale.stdout)["biocrypto_budget"]
+            self.assertEqual(rep_inc["checked_count"], 1)
+            self.assertEqual(rep_inc["unbuilt_count"], 0)
+            self.assertEqual(rep_inc["items"][0]["module"], mod_name)
+
+            # 3. Cache-hardlinked old `.olean`/`.olean.private` with fresh matching `.hash` + `.trace`:
+            #    passes `--fail-on-biocrypto-budget --fail-on-biocrypto-unbuilt` WITHOUT `--include-stale`!
+            priv_hash = ol_dir / "RebasedMod.olean.private.hash"
+            tr = ol_dir / "RebasedMod.trace"
+            priv_hash.write_text("0123456789abcdef", encoding="utf-8")
+            tr.write_text(
+                json.dumps({"outputs": {"o": ["aaaa.olean", "0123456789abcdef.olean.private"]}}),
+                encoding="utf-8",
+            )
+            os.utime(priv_hash, (t0 + 200, t0 + 200))
+            os.utime(tr, (t0 + 200, t0 + 200))
+
+            p_cache_ok = subprocess.run(
+                [*base_cmd, "--fail-on-biocrypto-budget", "--fail-on-biocrypto-unbuilt", "--json"],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(p_cache_ok.returncode, 0, p_cache_ok.stderr)
+            rep_ok = json.loads(p_cache_ok.stdout)["biocrypto_budget"]
+            self.assertEqual(rep_ok["checked_count"], 1)
+            self.assertEqual(rep_ok["unbuilt_count"], 0)
+
+    def test_biocrypto_budget_min_mb_for_ratio(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bio_rel = "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto"
+            src_dir, ol_dir = root / bio_rel, root / ".lake/build/lib/lean" / bio_rel
+            src_dir.mkdir(parents=True)
+            ol_dir.mkdir(parents=True)
+            t0 = int(time.time()) - 5_000
+
+            def _mk(name: str, loc: int, priv_b: int) -> Path:
+                src = src_dir / f"{name}.lean"
+                src.write_text("module\n" + "def x : Nat := 1\n" * (loc - 1), encoding="utf-8")
+                os.utime(src, (t0, t0))
+                for suf, data in ((".olean", b"LEAN" + b"A" * 64), (".olean.private", b"P" * priv_b)):
+                    p = ol_dir / f"{name}{suf}"
+                    p.write_bytes(data)
+                    os.utime(p, (t0 + 100, t0 + 100))
+                return src
+
+            small_src = _mk("SmallPacked", 60, 300_000)      # 0.30 MB / 60 LOC = 5.0 KB/LOC
+            large_src = _mk("LargeBloated", 500, 2_500_000)  # 2.50 MB / 500 LOC = 5.0 KB/LOC
+            abs_src = _mk("OverAbsCap", 2_000, 5_500_000)    # 5.50 MB / 2000 LOC = 2.75 KB/LOC
+
+            def _run(*extra: str) -> tuple[int, dict]:
+                p = subprocess.run(
+                    [sys.executable, "-B", str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                     "--root", str(root), "--no-warm-fallback", "--top", "0", "--no-census",
+                     "--check-biocrypto-budget", "--fail-on-biocrypto-budget", "--json", *extra],
+                    capture_output=True, text=True, check=False, timeout=30,
+                )
+                return p.returncode, json.loads(p.stdout)["biocrypto_budget"]
+
+            # 0.30 MB / 60 LOC (5.0 KB/LOC) passes at min_mb_for_ratio=2.0, fails at 0.0.
+            rc, rep = _run("--biocrypto-min-mb-for-ratio", "2.0", str(small_src))
+            self.assertEqual((rc, rep["min_mb_for_ratio"], rep["exceeded"], rep["items"][0]["exceeds_kb_per_loc"]), (0, 2.0, False, False))
+            rc, rep = _run("--biocrypto-min-mb-for-ratio", "0.0", str(small_src))
+            self.assertEqual((rc, rep["items"][0]["exceeds_kb_per_loc"]), (1, True))
+            # 2.50 MB / 500 LOC (5.0 KB/LOC) fails ratio at min_mb_for_ratio=2.0.
+            rc, rep = _run("--biocrypto-min-mb-for-ratio", "2.0", str(large_src))
+            self.assertEqual((rc, rep["items"][0]["exceeds_kb_per_loc"], rep["items"][0]["exceeds_mb"]), (1, True, False))
+            # 5.50 MB / 2000 LOC still fails max_mb=5.0 even with min_mb_for_ratio=10.0.
+            rc, rep = _run("--biocrypto-min-mb-for-ratio", "10.0", str(abs_src))
+            self.assertEqual((rc, rep["items"][0]["exceeds_kb_per_loc"], rep["items"][0]["exceeds_mb"]), (1, False, True))
+
+    def test_biocrypto_budget_new_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bio_rel = "LeanQbe/T/Examples/Quartz/Bao1x/Verify/BioCrypto"
+            bio_mod = "LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto"
+            src_dir, ol_dir = root / bio_rel, root / ".lake/build/lib/lean" / bio_rel
+            src_dir.mkdir(parents=True)
+            ol_dir.mkdir(parents=True)
+            t0 = int(time.time()) - 5_000
+            env = {
+                "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@e",
+                "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@e",
+                "GIT_AUTHOR_DATE": f"{t0} +0000", "GIT_COMMITTER_DATE": f"{t0} +0000",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True, timeout=30)
+            (root / ".gitignore").write_text(".lake/\n", encoding="utf-8")
+            legacy = src_dir / "LegacyReloc.lean"
+            legacy.write_text("module\n" + "def x : Nat := 1\n" * 1_329, encoding="utf-8")
+            subprocess.run(["git", "add", ".gitignore", str(legacy.relative_to(root))], cwd=root, check=True, timeout=30)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, env=env, check=True, timeout=30)
+
+            def _ol(name: str, priv_b: int, ts: int) -> None:
+                for suf, data in ((".olean", b"LEAN" + b"A" * 64), (".olean.private", b"P" * priv_b)):
+                    p = ol_dir / f"{name}{suf}"
+                    p.write_bytes(data)
+                    os.utime(p, (ts, ts))
+
+            def _run(*extra: str) -> tuple[int, dict]:
+                p = subprocess.run(
+                    [sys.executable, "-B", str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                     "--root", str(root), "--no-warm-fallback", "--top", "0", "--no-census",
+                     "--check-biocrypto-budget", "--fail-on-biocrypto-budget", "--json", *extra],
+                    capture_output=True, text=True, check=False, timeout=30,
+                )
+                return p.returncode, json.loads(p.stdout)["biocrypto_budget"]
+
+            # 3-line edit to over-budget legacy file (5.60 MB): fails without --biocrypto-new-only, skipped with it.
+            legacy.write_text(legacy.read_text(encoding="utf-8") + "-- edit\n" * 3, encoding="utf-8")
+            os.utime(legacy, (t0 + 100, t0 + 100))
+            _ol("LegacyReloc", 5_600_000, t0 + 200)
+            rc, rep = _run("--base", "HEAD")
+            self.assertEqual((rc, [it["module"] for it in rep["items"]]), (1, [f"{bio_mod}.LegacyReloc"]))
+            rc, rep = _run("--base", "HEAD", "--biocrypto-new-only")
+            self.assertEqual((rc, rep["new_only"], rep["scanned_count"]), (0, True, 0))
+
+            # Untracked new file over budget fails under --biocrypto-new-only while legacy is skipped.
+            added = src_dir / "NewBloated.lean"
+            added.write_text("module\n" + "def y : Nat := 1\n" * 499, encoding="utf-8")
+            os.utime(added, (t0 + 100, t0 + 100))
+            _ol("NewBloated", 2_500_000, t0 + 200)
+            rc, rep = _run("--base", "HEAD", "--biocrypto-new-only")
+            self.assertEqual((rc, rep["scanned_count"], [it["module"] for it in rep["items"]]), (1, 1, [f"{bio_mod}.NewBloated"]))
+
+            # Committed added file (git diff --diff-filter=A against HEAD~1) fails while modified legacy is skipped.
+            subprocess.run(["git", "add", str(legacy.relative_to(root)), str(added.relative_to(root))], cwd=root, check=True, timeout=30)
+            subprocess.run(["git", "commit", "-q", "-m", "add new and edit legacy"], cwd=root, env=env, check=True, timeout=30)
+            _ol("LegacyReloc", 5_600_000, t0 + 300)
+            _ol("NewBloated", 2_500_000, t0 + 300)
+            rc, rep = _run("--base", "HEAD~1", "--biocrypto-new-only")
+            self.assertEqual((rc, rep["scanned_count"], [it["module"] for it in rep["items"]]), (1, 1, [f"{bio_mod}.NewBloated"]))
+            # Healthy new file (1.00 MB / 500 LOC) passes.
+            _ol("NewBloated", 1_000_000, t0 + 400)
+            rc, rep = _run("--base", "HEAD~1", "--biocrypto-new-only")
+            self.assertEqual((rc, rep["exceeded"]), (0, False))
+
+    def test_preflight_wires_biocrypto_budget_safely(self) -> None:
+        pf = (SCRIPTS_DIR / "preflight.sh").read_text(encoding="utf-8")
+        s = pf.index("step_3h_olean_bloat()")
+        step_3h = pf[s:pf.index("\n}\n", s)]
+        for tok in ('[ -d "$ROOT/.lake/build/lib/lean" ]', "--check-biocrypto-budget", "--fail-on-biocrypto-budget", "--biocrypto-new-only"):
+            self.assertIn(tok, step_3h)
+        self.assertNotIn("--fail-on-biocrypto-unbuilt", step_3h)
+
     def test_ci_scripts_wire_audit_olean_bloat(self) -> None:
         preflight = (SCRIPTS_DIR / "preflight.sh").read_text(encoding="utf-8")
         check_sh = (SCRIPTS_DIR / "check.sh").read_text(encoding="utf-8")

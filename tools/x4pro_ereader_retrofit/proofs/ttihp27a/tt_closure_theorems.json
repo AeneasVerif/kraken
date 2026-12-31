@@ -1,0 +1,176 @@
+{
+  "target_silicon": "TTIHP27a (tt_um_tv0bio_harvard, Pass-5D 1,264-FF = 171 AON + 1,093 Clock-Gated, ihp-sg13cmos5l)",
+  "target_device": "XTEink X4 Pro Rev C Drop-In Companion Firmware (BaoInk-X4P)",
+  "wave": "Wave-3 Compiled-ELF-to-RTL Formal Proof Closure",
+  "source_elf": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/fw/ttihp27a/build/x4pro_companion_fw.elf",
+  "elf_extractor": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/extract_elf_hot_proof.py",
+  "elf_hot_data_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/Ttihp27aElfHotData.lean",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/Ttihp27aX4ProFwClosure.lean",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/check_tt_closure.sh",
+  "log_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/tt_closure_check.log",
+  "lean_toolchain": "leanprover/lean4:nightly-2026-12-07",
+  "axiom_policy": "<= std3 ([propext, Classical.choice, Quot.sound]); 0 sorry, 0 admit, 0 native_decide, 0 bv_decide, 0 custom axioms; verified with #assert_std3 and #print axioms",
+  "elf_hot_metadata": {
+    "section": ".text.hot",
+    "vma_start": "0x00000180",
+    "vma_end": "0x00000266",
+    "size_bytes": 230,
+    "align_bytes": 128,
+    "sha256": "2f747ef2a0845a9c60af8a1f96bb5f7563d86811df24f5165197bcbf51b1d030",
+    "cache_lines": 2,
+    "line_range": [3, 4],
+    "set_indices": [3, 0],
+    "total_instructions": 80,
+    "compressed_16b_count": 45,
+    "full_32b_count": 35,
+    "zcb_count": 2,
+    "zicond_count": 2,
+    "bio_light_count": 2,
+    "line_straddling_32b_count": 1,
+    "hot_functions": [
+      {"name": "epd_raw_txn", "start_vma": "0x00000180", "size_bytes": 230}
+    ]
+  },
+  "register_words": {
+    "qcfgEpdRawHold": "0x00001A0F",
+    "qcfgEpdRawHold24M": "0x00001A0D",
+    "qcfgEpdRawRelease24M": "0x00000A01",
+    "qcfgEpdRawRelease": "0x00000A03",
+    "adcCfgVbatNtcCosim": "0x00000011",
+    "adcCfgVbatNtcProd": "0x00000017",
+    "ioCfgRun": "0x00E00161",
+    "ioCfgRunLocked": "0x00E40161"
+  },
+  "public_theorem_count": 16,
+  "companion_suite_combined_count": 43,
+  "theorems": [
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_elf_hot_stream_byte_exact",
+      "pillar": "1_ELF_Hot_Decode_and_ICache",
+      "composed_modules": ["Ttihp27aElfHotData", "Kraken.RISCV.ByteSem"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Byte-exact equivalence between elfHotInstrs little-endian serialization and elfHotBytes (230 B, 80 mixed 16b/32b instructions), contiguous VMA layout [0x180, 0x266), exact Kraken readU16LE/readU32LE match on elfHotByteArray, and epd_raw_txn symbol containment."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_elf_hot_qRvcZcbDecomp_and_zero_halt",
+      "pillar": "1_ELF_Hot_Decode_and_ICache",
+      "composed_modules": ["Ttihp27aElfHotData", "RvcZcbDecomp", "SpecHarvard", "CoreHarvard", "CoreHarvardRefinement"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Every compiled .text.hot 16-bit halfword decodes through synthesizable qRvcZcbDecomp with valid=1, every 32-bit word is legal RV32EMC+Zbb/Zba/Zbs/Zbkb/Zbkc/Zicond/Zifencei/BIO-Light, and executing ANY .text.hot instruction on SpecHarvard or 544-FF qTv0CoreHarvard produces ZERO illegal-instruction HALT traps."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_elf_hot_refines_kraken_and_bio",
+      "pillar": "1_ELF_Hot_Decode_and_ICache",
+      "composed_modules": ["Ttihp27aElfHotData", "KrakenHarvardRefinement", "RvcZcbDecomp", "CoreHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Directly links every non-BIO compiled .text.hot instruction (78/80: RV32EC + Zcb + Zicond) to KrakenHarvardRefinement (qTv0HarvardSharedSlim_refines_kraken_exec and qTv0HarvardSharedSlim_refines_kraken_step1 / Zcb), and classifies the 2 BIO-Light instructions (0x00050BB3 BIO_CLR, 0x00050B33 BIO_SET) for single-cycle EPD_DC# control."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_elf_hot_r84h1_icache_residency_and_zero_conflict",
+      "pillar": "1_ELF_Hot_Decode_and_ICache",
+      "composed_modules": ["Ttihp27aElfHotData", "ICacheHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "[R84-H1] Static I-Cache residency certificate: .text.hot <= 512 B (230 B, 128B-aligned, 2 lines: set 3 & set 0), pairwise zero I-Cache set conflicts (including the 128B line-straddling 32-bit word at 0x01FE), and direct qICacheHarvard proof that every .text.hot fetch hits with qspiStart=0 and zero self-eviction even during D-TCM loads/stores."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_i2c_2n7002_open_drain_bridge_laws",
+      "pillar": "2_OpenDrain_2N7002DW_I2C_Safety",
+      "composed_modules": ["PeriphsHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Rev C dual 2N7002DW open-drain I2C bridge model (SCL pulled LOW iff uo_out[2]=1, SDA pulled LOW iff uo_out[3]=1; uo_out[3:2]=0 -> strict Hi-Z with interference-free Baochip-1x I2C0 ownership) composed directly with PeriphsHarvard.pinmuxStep in Stock QSPI bootPort=00."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_i2c_2n7002_reset_deselect_and_warmrst_hiz",
+      "pillar": "2_OpenDrain_2N7002DW_I2C_Safety",
+      "composed_modules": ["SocHarvard", "CoreHarvard", "PeriphsHarvard", "WfePatAon"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Full 1,264-FF SocHarvard proof that cold reset (!rst_n), tile deselect (!ena / S4-VULN-1), and WDT warm reset (!warmRstN) clear core.bioOut=0 and preserve bootPort=00 / uoFunc!=3, guaranteeing uo_out[2]=0 and uo_out[3]=0 (both 2N7002DW MOSFETs strictly OFF / Hi-Z)."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_i2c_2n7002_wfe_deep_sleep_multi_cycle_ownership",
+      "pillar": "2_OpenDrain_2N7002DW_I2C_Safety",
+      "composed_modules": ["SocHarvard", "PeriphsHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Inductive n-cycle proof on SocHarvard.qTv0BioHarvardSoc.stepFn showing gclk freeze (clk_en=0) preserves the entire 1,093-FF gated bank (including parked bioOut[3:2]=0 and pinmux) and keeps uo_out[2]=0 and uo_out[3]=0 on EVERY sleep cycle for 100% interference-free Baochip-1x I2C0 ownership."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_revc_hvlipo_adc_decim_strict_interior",
+      "pillar": "3_RevC_HVLipo_ADC_and_UC8279_49B_LUT",
+      "composed_modules": ["MixedSigHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Multi-cycle inductive proof on MixedSigHarvard.adcAssistStep/adcAssistRun (winSel=1, divSel=1) proving strict interior non-saturation (0 < res < 4096) and valid indexing into EPD temp (16-zone), NTC PWL (17-knot), and HV-LiPo SOC (11-point) tables."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_revc_tw236257_hvlipo_voltage_range_and_bands",
+      "pillar": "3_RevC_HVLipo_ADC_and_UC8279_49B_LUT",
+      "composed_modules": ["MixedSigHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Rev C TW 236257 4.35 V HV-LiPo (3.00-4.35 V -> V_IN=1.500-2.175 V) @ 3.318 V nominal (and [3.264, 3.373] V MT3406 tolerance) maps monotonically into [1852, 2685] nominal / [1821, 2730] worst-case with >1,238 LSB saturation margin even under +-128 LSB RC ripple and valid temperature/voltage band indices."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_uc8279_49b_lut_raw_spi_r7_and_r84h1_safe",
+      "pillar": "3_RevC_HVLipo_ADC_and_UC8279_49B_LUT",
+      "composed_modules": ["QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "UC8279 49-byte LUT bank (49 = 1 + 48, 1x sb + 12x sw = 13 payload beats + 1 cmd sb = 50 B frame; 5x49 = 245 B, fits in 512 B D-TCM) directly composed with QspiHarvard.qspiHarvardStep proving R7 3-way CS# mutex, unbroken [R84-H1] CS2# hold across all beats, and clean t_CSH >= 1 T_clk release."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_csr_7c0_survives_warm_reset_and_w1c_clears",
+      "pillar": "4_WDT_SafeGuard_and_WarmReset_Recovery",
+      "composed_modules": ["PeriphsHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Directly on PeriphsHarvard.pinmuxStep & irqSdtrigStep: faultInSel=5 routes ui_in[5] (TT_SYS_FAULT_IN) to faultInPin; CSR 0x7C0[0] (wdtFired) and 0x7C0[1] (safeguardTripped) survive WDT warm reset (rstN=0, coldRstN=1), read back exact bits on 0x7C0, and clear cleanly via W1C writes (1, 2, or 3)."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_wdtLock_t3_kills_dbg_and_freezes_ioCfg_across_warm_reset",
+      "pillar": "4_WDT_SafeGuard_and_WarmReset_Recovery",
+      "composed_modules": ["PeriphsHarvard", "WfePatAon", "SocHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Block and full 1,264-FF SocHarvard proof that wdtLock=1 stays sticky across WDT warm reset, unconditionally kills debug (effDbgEn=0, sdtrigFire=0, dbgEn=0, T3 kill-switch), preserves CSR 0x7C0 flags, and freezes IO_CFG (protecting bootPort=00, [R87-M1] uioBioEn=0x00, and faultInSel=5)."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_wdt_warm_reset_dark_park_and_epd_cs2_release",
+      "pillar": "4_WDT_SafeGuard_and_WarmReset_Recovery",
+      "composed_modules": ["MixedSigHarvard", "QspiHarvard", "PeriphsHarvard", "WfePatAon", "SocHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Block and full 1,264-FF SocHarvard proof that on WDT warm reset (warmRstN=0, coldRstN=1), qDacPwm10 immediately dark-parks uo_out[7]=0 (and resets dac.en=0, dac.outQ=0) while qQspiHarvard releases CS2# HIGH (uio_out=0xC1, uio_oe=0xC9, uio_out[7]=1, zero floating SCK) and enters DESEL (state=8, cs2ActQ=0)."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_cosim_and_prod_qspi_release_tCsh_r7_t4_parity",
+      "pillar": "4b_C_to_Lean_Cosim_and_Prod_Parity",
+      "composed_modules": ["QspiHarvard", "PeriphsHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "C-to-Lean zero-drift parity covering BOTH compiled cosim QSPI_EPD_IDLE_CFG (0x00000A01, slowDiv=0 24 MHz) & QSPI_EPD_HOLD_CFG (0x00001A0D) AND production words (0x00000A03, 0x00001A0F): proves T4 Flash RO, R7 3-way CS# mutex, and t_CSH >= 1 T_clk release safety for both, plus Stage-6 ioCfgRunLocked (0x00E40161) IO_CFG freeze."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_cosim_and_prod_adc_cfg_bounds_and_bands_parity",
+      "pillar": "4b_C_to_Lean_Cosim_and_Prod_Parity",
+      "composed_modules": ["MixedSigHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "C-to-Lean zero-drift parity covering BOTH compiled cosim ADC_CFG_RES (0x00000011: divSel=0 /8, winSel=0 1024-sample) AND production word (0x00000017: divSel=1 /16, winSel=1 4096-sample): proves exact !syncIn feedback, hardware decimation bounds res <= 1024 and res <= 4096, and Rev C TW 236257 non-saturation (455..683 / 1821..2730)."
+    },
+    {
+      "name": "Ttihp27aX4ProFwClosure.x4pro_wave3_elf_to_rtl_closure_master_certificate",
+      "pillar": "5_Wave3_Master_Closure_Certificate",
+      "composed_modules": ["Ttihp27aElfHotData", "RvcZcbDecomp", "CoreHarvard", "ICacheHarvard", "QspiHarvard", "MixedSigHarvard", "PeriphsHarvard", "WfePatAon", "SocHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Unified Wave-3 formal closure master certificate combining real compiled .text.hot ELF decode & I-Cache residency, 2N7002DW open-drain I2C Hi-Z safety, Rev C TW 236257 HV-LiPo ADC & UC8279 49B LUT safety, and WDT/SafeGuard warm-reset dark-park + CS2# release + T3 wdtLock kill-switch."
+    }
+  ]
+}

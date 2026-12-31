@@ -765,6 +765,12 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
   | Operation.std _ =>
     unless w? == some .W64 do failure
     `(x64_instr| std)
+  | Operation.cwd _ =>
+    match w? with
+    | some .W16 => `(x64_instr| cwtd)
+    | some .W32 => `(x64_instr| cltd)
+    | some .W64 => `(x64_instr| cqto)
+    | _ => failure
   | Operation.ret _ =>
     unless w? == some .W64 do failure
     `(x64_instr| ret)

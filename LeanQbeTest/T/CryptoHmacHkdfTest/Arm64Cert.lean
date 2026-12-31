@@ -5,26 +5,24 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
+import LeanQbeTest.T.CryptoHmacHkdfTest.StageArm64
 import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-import LeanQbe.T.MainCertSegApi
-import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
-meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Sharded Host-Free AArch64 `Realization byteSem` of `hmacHkdfUnit` (`Arm64Cert.lean`)
 
-Compiles all 20 functions of `hmacHkdfUnit.mod` to AArch64 via 4-chunk `linked_seg_cert!`
-(`chunkSize := 5`) and certifies the raw position-independent AArch64 machine image via 4-shard
-`arm64_chain_image` under host-free `Arm64.Native.byteSem` (`abiClean = true`, `<= std3`).
+Certifies the 4-chunk raw position-independent AArch64 machine image of `hmacHkdfUnit` via 4-shard
+`arm64_chain_image` under host-free `Arm64.Native.byteSem` (`abiClean = true`, `<= std3`), keeping
+`Kraken.AArch64` module-private so `CryptoHmacHkdfTest` can pair `X64Cert` and `Arm64Cert`.
 -/
 
 set_option autoImplicit false
@@ -34,11 +32,7 @@ namespace LeanQbeTest.T.CryptoHmacHkdfTest.Arm64Cert
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Crypto.HmacHkdf
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.Native
-
-open scoped LeanQbe.T in
-linked_seg_cert! hmacHkdfArm64Cert
-  armTarget armLayout armLegalTarget armLabelClean hmacHkdfUnit.mod
-  (hints := live) (chunkSize := 5)
+open LeanQbeTest.T.CryptoHmacHkdfTest.StageArm64
 
 private noncomputable def cs0 : List (CompiledChunk armTarget armLegalTarget [] 0) :=
   [ ⟨hmacHkdfArm64Cert.aux.c0_ext, hmacHkdfArm64Cert.aux.c0_fns,

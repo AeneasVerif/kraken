@@ -241,23 +241,67 @@ public theorem limbAddSrc1ModeOkU64_to_src1 {condA condB : Bool}
   simp only [Bool.and_eq_true] at h
   exact h.2
 
+private theorem nat_toUInt64_toNat_of_lt_usize {n : Nat} (h : n < USize.size) :
+    n.toUInt64.toNat = n := by
+  rw [Nat.toUInt64, UInt64.toNat_ofNat']
+  exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le h USize.size_le)
+
+private theorem u64_add1_toNat_of_lt {i lim : UInt64} (hlt : i < lim) :
+    (i + 1).toNat = i.toNat + 1 := by
+  rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hlt lim.toNat_lt)
+
+private theorem st8_size_eq (mem : ByteArray) (a : USize) (v : UInt64)
+    (ha : a.toNat + 7 < mem.size) (hsz : mem.size < USize.size) :
+    (st8 mem a v ha hsz).size = mem.size :=
+  ByteArray.size_usetUInt64LE mem a v (Nat.succ_le_of_lt ha)
+
+private theorem limbAdd_src1_ok_true {isCond : Bool} {sz i base len : UInt64}
+    (hcnd : isCond = true) (hc : i < len) (hok : limbAddSrc1OkU64 isCond sz i base len = true) :
+    limbAddAddr8OkU64 sz (limbAddAddr base i) = true := by
+  rw [limbAddSrc1OkU64, hcnd, ite_eq_left rfl, decide_eq_true hc] at hok
+  exact hok
+
+private theorem limbAdd_src1_ok_false {isCond : Bool} {sz i base len : UInt64}
+    (hcnd : ¬ isCond = true) (hok : limbAddSrc1OkU64 isCond sz i base len = true) :
+    limbAddAddr8OkU64 sz (limbAddAddr base i) = true := by
+  rw [limbAddSrc1OkU64, ite_eq_right hcnd] at hok; exact hok
+
+private theorem limbAdd_lt_min {i len lim : UInt64} (hc : i < len) (hlt : i < lim) :
+    i < (if len < lim then len else lim) := by
+  by_cases h : len < lim
+  · rw [ite_eq_left h]; exact hc
+  · rw [ite_eq_right h]; exact hlt
+
+private theorem limbAdd_src_safe_true {isCond : Bool} {i lim base len : UInt64} {sz : Nat}
+    (hcnd : isCond = true) (hs : limbAddSrcSafe isCond i lim base len sz) :
+    limbAddRangeSafe i (if len < lim then len else lim) base sz := by
+  rw [limbAddSrcSafe, hcnd, ite_eq_left rfl] at hs; exact hs
+
+private theorem limbAdd_src_safe_false {isCond : Bool} {i lim base len : UInt64} {sz : Nat}
+    (hcnd : ¬ isCond = true) (hs : limbAddSrcSafe isCond i lim base len sz) :
+    limbAddRangeSafe i lim base sz := by
+  rw [limbAddSrcSafe, ite_eq_right hcnd] at hs; exact hs
+
 public theorem limbAddAddr8OkU64_lt {memSize : Nat} {addr : UInt64}
     (hsz : memSize < USize.size) (hok : limbAddAddr8OkU64 memSize.toUInt64 addr = true) :
     addr.toUSize.toNat + 7 < memSize := by
   unfold limbAddAddr8OkU64 at hok
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
-  have hszNat : memSize.toUInt64.toNat = memSize := by
-    rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-  have hle : addr.toNat ≤ memSize := by
-    have : addr.toNat ≤ memSize.toUInt64.toNat := hok.1; omega
+  obtain ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp hok
+  have hleU : addr ≤ memSize.toUInt64 := of_decide_eq_true h1
+  have h8U : 8 ≤ memSize.toUInt64 - addr := of_decide_eq_true h2
+  have hszNat : memSize.toUInt64.toNat = memSize := nat_toUInt64_toNat_of_lt_usize hsz
+  have hle : addr.toNat ≤ memSize := hszNat ▸ hleU
   have hdiff : (memSize.toUInt64 - addr).toNat = memSize - addr.toNat := by
-    rw [UInt64.toNat_sub_of_le _ _ hok.1, hszNat]
-  have h8 : 8 ≤ (memSize.toUInt64 - addr).toNat := hok.2
-  have hltUsz : addr.toNat < USize.size := by omega
+    rw [UInt64.toNat_sub_of_le _ _ hleU, hszNat]
+  have h8 : 8 ≤ memSize - addr.toNat := hdiff ▸ h8U
+  have h8le : addr.toNat + 8 ≤ memSize := Nat.add_comm 8 _ ▸ Nat.add_le_of_le_sub hle h8
+  have hltUsz : addr.toNat < USize.size :=
+    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ 8) h8le) hsz
   have hUsz : addr.toUSize.toNat = addr.toNat := by
     rw [UInt64.toNat_toUSize, Nat.mod_eq_of_lt hltUsz]
-  omega
+  rw [hUsz]
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) h8le
 
 public theorem limbAddRangeSafe_addr_ok {i hi base : UInt64} {memSize : Nat}
     (hsafe : limbAddRangeSafe i hi base memSize) (hsz : memSize < USize.size)
@@ -265,35 +309,39 @@ public theorem limbAddRangeSafe_addr_ok {i hi base : UInt64} {memSize : Nat}
     (limbAddAddr base i).toUSize.toNat + 7 < memSize := by
   have hfit : base.toNat + hi.toNat * 8 ≤ memSize := hsafe hlt
   have hltNat : i.toNat < hi.toNat := hlt
-  have husz : USize.size ≤ 2 ^ 64 := USize.size_le
+  have hfit8 : base.toNat + i.toNat * 8 + 8 ≤ memSize := by
+    have h1 : (i.toNat + 1) * 8 ≤ hi.toNat * 8 := Nat.mul_le_mul_right 8 hltNat
+    rw [Nat.add_mul, Nat.one_mul] at h1
+    exact Nat.le_trans
+      (Nat.add_assoc base.toNat (i.toNat * 8) 8 ▸ Nat.add_le_add_left h1 base.toNat) hfit
+  have hsumLt : base.toNat + i.toNat * 8 < memSize :=
+    Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide)) hfit8
+  have hsumUsz : base.toNat + i.toNat * 8 < USize.size := Nat.lt_trans hsumLt hsz
+  have hsum64 : base.toNat + i.toNat * 8 < 2 ^ 64 := Nat.lt_of_lt_of_le hsumUsz USize.size_le
   have hshl3 : (i <<< 3).toNat = i.toNat * 8 := by
     have hm : UInt64.toNat 3 % 64 = 3 := by decide
-    rw [UInt64.toNat_shiftLeft, hm]
-    simp only [Nat.shiftLeft_eq]
-    exact Nat.mod_eq_of_lt (by omega)
+    rw [UInt64.toNat_shiftLeft, hm, Nat.shiftLeft_eq]
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hsum64)
   have haddrNat : (limbAddAddr base i).toNat = base.toNat + i.toNat * 8 := by
     unfold limbAddAddr
-    rw [UInt64.toNat_add, hshl3, Nat.mod_eq_of_lt (by omega)]
-  have hsum_ltUsz : base.toNat + i.toNat * 8 < USize.size := by omega
+    rw [UInt64.toNat_add, hshl3, Nat.mod_eq_of_lt hsum64]
   have haddrUsz : (limbAddAddr base i).toUSize.toNat = base.toNat + i.toNat * 8 := by
-    rw [UInt64.toNat_toUSize, haddrNat, Nat.mod_eq_of_lt hsum_ltUsz]
-  omega
+    rw [UInt64.toNat_toUSize, haddrNat, Nat.mod_eq_of_lt hsumUsz]
+  rw [haddrUsz]
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) hfit8
 
 public theorem limbAddLoopSafe_step {condA condB : Bool}
     {i lim pA na pB nb pOut : UInt64} {memSize : Nat}
     (hsafe : LimbAddLoopSafe condA condB i lim pA na pB nb pOut memSize) (hlt : i < lim) :
     LimbAddLoopSafe condA condB (i + 1) lim pA na pB nb pOut memSize := by
-  refine ⟨hsafe.1, fun hlt' => ?_⟩
-  have hltNat : i.toNat < lim.toNat := hlt
-  have hno : i.toNat + 1 < 2 ^ 64 := by have := lim.toNat_lt; omega
-  have hstep : (i + 1).toNat = i.toNat + 1 := by
-    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
+  refine ⟨hsafe.1, fun _ => ?_⟩
+  have hstep : (i + 1).toNat = i.toNat + 1 := u64_add1_toNat_of_lt hlt
   obtain ⟨hA, hB, hO⟩ := hsafe.2 hlt
   have keepPtr : ∀ {hi base : UInt64},
       limbAddRangeSafe i hi base memSize → limbAddRangeSafe (i + 1) hi base memSize := by
     intro hi base hp hlt2
-    have hlt2Nat : (i + 1).toNat < hi.toNat := hlt2
-    exact hp (show i.toNat < hi.toNat by omega)
+    have hlt2' : i.toNat + 1 < hi.toNat := hstep ▸ hlt2
+    exact hp (show i.toNat < hi.toNat from Nat.lt_trans (Nat.lt_succ_self _) hlt2')
   refine ⟨?_, ?_, keepPtr hO⟩
   · cases condA <;> simpa [limbAddSrcSafe] using keepPtr (by simpa [limbAddSrcSafe] using hA)
   · cases condB <;> simpa [limbAddSrcSafe] using keepPtr (by simpa [limbAddSrcSafe] using hB)
@@ -306,11 +354,13 @@ private theorem limbAddSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.s
     limbAddSlotByteOkU hi.usize s = true ↔ s.toNat * 8 + 7 < hi.size := by
   have h16 : s.toNat < 2 ^ 16 := s.toNat_lt
   have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
-  have hsLt : s.toNat < USize.size := by omega
-  have hmulLt : s.toNat * 8 < USize.size := by omega
-  have haddLt : s.toNat * 8 + 7 < USize.size := by omega
-  have h8lt : 8 < USize.size := by omega
-  have h7lt : 7 < USize.size := by omega
+  have haddLt : s.toNat * 8 + 7 < USize.size :=
+    Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le (Nat.add_lt_add_right (Nat.mul_lt_mul_of_pos_right h16
+      (by decide)) 7) (by decide)) h32
+  have hmulLt : s.toNat * 8 < USize.size :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ 7) haddLt
+  have h8lt : 8 < USize.size := Nat.lt_of_lt_of_le (by decide) h32
+  have h7lt : 7 < USize.size := Nat.lt_of_lt_of_le (by decide) h32
   have hs : s.toUSize.toNat = s.toNat := UInt16.toNat_toUSize s
   have h8 : (8 : USize).toNat = 8 := by
     change (USize.ofNat 8).toNat = 8; rw [USize.toNat_ofNat', Nat.mod_eq_of_lt h8lt]
@@ -334,6 +384,77 @@ private theorem limbAddSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.s
   else
     isFalse fun hs => h ((limbAddSlotByteOkU_iff hhi s).mpr hs)
 
+private theorem limbAdd_dec_step {i lim : UInt64} (hlt : i < lim) :
+    lim.toNat - (i + 1).toNat < lim.toNat - i.toNat := by
+  rw [u64_add1_toNat_of_lt hlt]
+  exact Nat.sub_lt_sub_left hlt (Nat.lt_succ_self _)
+
+private theorem limbAddRangeSafe_of_ok {memSize : Nat} {lo hi base : UInt64}
+    (hsz : memSize < USize.size) (hok : limbAddRangeOkU64 memSize.toUInt64 lo hi base = true) :
+    limbAddRangeSafe lo hi base memSize := by
+  intro hlt2
+  unfold limbAddRangeOkU64 at hok
+  rw [decide_eq_true hlt2, Bool.not_true, Bool.false_or] at hok
+  obtain ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp hok
+  have hb : base ≤ memSize.toUInt64 := of_decide_eq_true h1
+  have hhi : hi ≤ (memSize.toUInt64 - base) >>> 3 := of_decide_eq_true h2
+  have hszNat : memSize.toUInt64.toNat = memSize := nat_toUInt64_toNat_of_lt_usize hsz
+  have hbNat : base.toNat ≤ memSize := hszNat ▸ hb
+  have hsub : (memSize.toUInt64 - base).toNat = memSize - base.toNat := by
+    rw [UInt64.toNat_sub_of_le _ _ hb, hszNat]
+  have hshr : ((memSize.toUInt64 - base) >>> 3).toNat = (memSize - base.toNat) / 8 := by
+    have hm : UInt64.toNat 3 % 64 = 3 := by decide
+    rw [UInt64.toNat_shiftRight, hm, hsub, Nat.shiftRight_eq_div_pow]
+  have hhiNat : hi.toNat ≤ (memSize - base.toNat) / 8 := hshr ▸ hhi
+  have hmul : hi.toNat * 8 ≤ memSize - base.toNat :=
+    Nat.le_trans (Nat.mul_le_mul_right 8 hhiNat) (Nat.div_mul_le_self _ 8)
+  exact Nat.add_comm (hi.toNat * 8) base.toNat ▸ Nat.add_le_of_le_sub hbNat hmul
+
+private theorem limbAddLoopSafe_of_tailBounds {condA condB : Bool}
+    {i lim pA na pB nb pOut : UInt64} {mem : ByteArray} (hlt : i < lim)
+    (hchk : checkLimbAddTailBounds condA condB i lim pA na pB nb pOut mem = true) :
+    LimbAddLoopSafe condA condB i lim pA na pB nb pOut mem.size := by
+  by_cases hsz : mem.size < USize.size
+  · refine ⟨hsz, fun _ => ?_⟩
+    unfold checkLimbAddTailBounds at hchk
+    rw [dite_eq_left hsz, decide_eq_true hlt, Bool.not_true, Bool.false_or] at hchk
+    obtain ⟨hAB, hO⟩ := (Bool.and_eq_true _ _).mp hchk
+    obtain ⟨hA, hB⟩ := (Bool.and_eq_true _ _).mp hAB
+    have srcOf : ∀ {isCond : Bool} {base len : UInt64},
+        limbAddSrcOkU64 isCond mem.size.toUInt64 i lim base len = true →
+        limbAddSrcSafe isCond i lim base len mem.size := by
+      intro isCond base len hs
+      cases isCond <;> exact limbAddRangeSafe_of_ok hsz hs
+    exact ⟨srcOf hA, srcOf hB, limbAddRangeSafe_of_ok hsz hO⟩
+  · unfold checkLimbAddTailBounds at hchk; rw [dite_eq_right hsz] at hchk; cases hchk
+
+private theorem checkLimbAddBounds_split {condA condB : Bool}
+    {i lim pA na pB nb pOut : UInt64} {mem : ByteArray}
+    (hchk : checkLimbAddBounds condA condB i lim pA na pB nb pOut mem = true) :
+    mem.size < USize.size ∧
+      limbAddSrc1ModeOkU64 condA condB mem.size.toUInt64 i lim pA na = true ∧
+      limbAddSrc1OkU64 condB mem.size.toUInt64 i pB nb = true ∧
+      limbAddAddr8OkU64 mem.size.toUInt64 (limbAddAddr pOut i) = true ∧
+      checkLimbAddTailBounds condA condB (i + 1) lim pA na pB nb pOut mem = true := by
+  by_cases hsz : mem.size < USize.size
+  · unfold checkLimbAddBounds at hchk; rw [dite_eq_left hsz] at hchk
+    obtain ⟨h123, h4⟩ := (Bool.and_eq_true _ _).mp hchk
+    obtain ⟨h12, h3⟩ := (Bool.and_eq_true _ _).mp h123
+    obtain ⟨h1, h2⟩ := (Bool.and_eq_true _ _).mp h12
+    exact ⟨hsz, h1, h2, h3, h4⟩
+  · unfold checkLimbAddBounds at hchk; rw [dite_eq_right hsz] at hchk; cases hchk
+
+private theorem checkLimbAddTailBounds_size_congr {condA condB : Bool}
+    {i lim pA na pB nb pOut : UInt64} {m1 m2 : ByteArray} (hsz : m1.size = m2.size)
+    (h : checkLimbAddTailBounds condA condB i lim pA na pB nb pOut m2 = true) :
+    checkLimbAddTailBounds condA condB i lim pA na pB nb pOut m1 = true := by
+  unfold checkLimbAddTailBounds at h ⊢; rw [hsz]; exact h
+
+private theorem limbAdd_slotOk_set {hi : ByteArray} {d s : Slot} {v : UInt64}
+    (hd : Frame.SlotOk hi d) (hhi : hi.size < USize.size) (hs : Frame.SlotOk hi s) :
+    Frame.SlotOk (Frame.set hi d v hd hhi) s := by
+  unfold Frame.SlotOk at hs ⊢; rw [Frame.set_size]; exact hs
+
 @[expose] public section
 
 /-- Read one limb for pre-checked iteration `0` at index `i`. -/
@@ -343,17 +464,14 @@ private theorem limbAddSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.s
   if hcnd : isCond then
     if hc : i < len then
       let addr := limbAddAddr base i
-      have hok' : limbAddAddr8OkU64 mem.size.toUInt64 addr = true := by
-        have hnc : (!(i < len)) = false := by simp [hc]
-        simpa [limbAddSrc1OkU64, hcnd, hnc] using hok
-      ld8 mem addr.toUSize (limbAddAddr8OkU64_lt hsz hok') hsz
+      ld8 mem addr.toUSize
+        (limbAddAddr8OkU64_lt hsz (by exact limbAdd_src1_ok_true hcnd hc hok)) hsz
     else
       0
   else
     let addr := limbAddAddr base i
-    have hok' : limbAddAddr8OkU64 mem.size.toUInt64 addr = true := by
-      simpa [limbAddSrc1OkU64, hcnd] using hok
-    ld8 mem addr.toUSize (limbAddAddr8OkU64_lt hsz hok') hsz
+    ld8 mem addr.toUSize
+      (limbAddAddr8OkU64_lt hsz (by exact limbAdd_src1_ok_false hcnd hok)) hsz
 
 /-- Read one limb in zero-check register-resident execution inside `[i, lim)`. -/
 @[always_inline] def readLimbAddFast (isCond : Bool) (i lim base len : UInt64)
@@ -361,23 +479,16 @@ private theorem limbAddSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.s
     (hsafe : limbAddSrcSafe isCond i lim base len mem.size) : UInt64 :=
   if hcnd : isCond then
     if hc : i < len then
-      let hi := if len < lim then len else lim
-      have hltHi : i < hi := by
-        dsimp only [hi]
-        split
-        · exact hc
-        · exact hlt
-      have hs' : limbAddRangeSafe i hi base mem.size := by
-        simpa [limbAddSrcSafe, hcnd, hi] using hsafe
       let addr := limbAddAddr base i
-      ld8 mem addr.toUSize (limbAddRangeSafe_addr_ok hs' hsz hltHi) hsz
+      ld8 mem addr.toUSize (by
+        exact limbAddRangeSafe_addr_ok (limbAdd_src_safe_true hcnd hsafe) hsz
+          (limbAdd_lt_min hc hlt)) hsz
     else
       0
   else
-    have hs' : limbAddRangeSafe i lim base mem.size := by
-      simpa [limbAddSrcSafe, hcnd] using hsafe
     let addr := limbAddAddr base i
-    ld8 mem addr.toUSize (limbAddRangeSafe_addr_ok hs' hsz hlt) hsz
+    ld8 mem addr.toUSize
+      (by exact limbAddRangeSafe_addr_ok (limbAdd_src_safe_false hcnd hsafe) hsz hlt) hsz
 
 /-- Zero-bounds-check tail-recursive pure-Lean `ByteArray` `mpn_add_n` carry-chain loop. -/
 @[specialize 1 2]
@@ -386,28 +497,19 @@ def limbAddNCore (condA condB : Bool)
     (hsafe : LimbAddLoopSafe condA condB i lim pA na pB nb pOut mem.size) :
     UInt64 × ByteArray :=
   if hlt : i < lim then
-    let hsz : mem.size < USize.size := hsafe.1
-    let ⟨hA, hB, hO⟩ := hsafe.2 hlt
-    let av := readLimbAddFast condA i lim pA na mem hsz hlt hA
-    let bv := readLimbAddFast condB i lim pB nb mem hsz hlt hB
+    let av := readLimbAddFast condA i lim pA na mem hsafe.1 hlt (hsafe.2 hlt).1
+    let bv := readLimbAddFast condB i lim pB nb mem hsafe.1 hlt (hsafe.2 hlt).2.1
     let (sum, cout) := limbAddStep av bv c
     let outAddr := limbAddAddr pOut i
-    let hOut : outAddr.toUSize.toNat + 7 < mem.size := limbAddRangeSafe_addr_ok hO hsz hlt
-    let mem' := st8 mem outAddr.toUSize sum hOut hsz
-    have hmem' : mem'.size = mem.size := by
-      unfold mem' st8; exact ByteArray.size_usetUInt64LE mem outAddr.toUSize sum (by omega)
-    have hsafe' : LimbAddLoopSafe condA condB (i + 1) lim pA na pB nb pOut mem'.size := by
-      rw [hmem']; exact limbAddLoopSafe_step hsafe hlt
-    limbAddNCore condA condB (i + 1) lim cout pA na pB nb pOut mem' hsafe'
+    let mem' := st8 mem outAddr.toUSize sum
+      (limbAddRangeSafe_addr_ok (hsafe.2 hlt).2.2 hsafe.1 hlt) hsafe.1
+    limbAddNCore condA condB (i + 1) lim cout pA na pB nb pOut mem'
+      (by exact (st8_size_eq mem outAddr.toUSize sum _ hsafe.1).symm ▸
+        limbAddLoopSafe_step hsafe hlt)
   else
     (c, mem)
 termination_by lim.toNat - i.toNat
-decreasing_by
-  have hltNat : i.toNat < lim.toNat := hlt
-  have hno : i.toNat + 1 < 2 ^ 64 := by have := lim.toNat_lt; omega
-  have hstep : (i + 1).toNat = i.toNat + 1 := by
-    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt hno
-  omega
+decreasing_by exact limbAdd_dec_step hlt
 
 /-- Execute the verified tail `[i, lim)` of `mpn_add_n` linearly without `Option`. -/
 @[inline] def runLimbAddTailOk (condA condB : Bool)
@@ -416,41 +518,7 @@ decreasing_by
     UInt64 × UInt64 × ByteArray :=
   if hlt : i < lim then
     have hsafe : LimbAddLoopSafe condA condB i lim pA na pB nb pOut mem.size := by
-      by_cases hsz : mem.size < USize.size
-      · refine ⟨hsz, fun _ => ?_⟩
-        have hltD : decide (i < lim) = true := decide_eq_true hlt
-        simp only [checkLimbAddTailBounds, hsz, ↓reduceDIte, hltD, Bool.not_true, Bool.false_or,
-          Bool.and_eq_true] at hchk
-        rcases hchk with ⟨⟨hA, hB⟩, hO⟩
-        have rangeOf : ∀ {lo hi base : UInt64},
-            limbAddRangeOkU64 mem.size.toUInt64 lo hi base = true →
-            limbAddRangeSafe lo hi base mem.size := by
-          intro lo hi base hok hlt2
-          have hlt2D : decide (lo < hi) = true := decide_eq_true hlt2
-          unfold limbAddRangeOkU64 at hok
-          simp only [hlt2D, Bool.not_true, Bool.false_or, Bool.and_eq_true,
-            decide_eq_true_eq] at hok
-          rcases hok with ⟨hb, hhi⟩
-          have hszNat : mem.size.toUInt64.toNat = mem.size := by
-            have := USize.size_le
-            rw [Nat.toUInt64, UInt64.toNat_ofNat']; exact Nat.mod_eq_of_lt (by omega)
-          have hbNat : base.toNat ≤ mem.size.toUInt64.toNat := hb
-          have hsub : (mem.size.toUInt64 - base).toNat = mem.size - base.toNat := by
-            rw [UInt64.toNat_sub_of_le _ _ hb, hszNat]
-          have hshr : ((mem.size.toUInt64 - base) >>> 3).toNat =
-              (mem.size - base.toNat) / 8 := by
-            have hm : UInt64.toNat 3 % 64 = 3 := by decide
-            rw [UInt64.toNat_shiftRight, hm, hsub]; simp [Nat.shiftRight_eq_div_pow]
-          have hhiNat : hi.toNat ≤ ((mem.size.toUInt64 - base) >>> 3).toNat := hhi
-          omega
-        have srcOf : ∀ {isCond : Bool} {base len : UInt64},
-            limbAddSrcOkU64 isCond mem.size.toUInt64 i lim base len = true →
-            limbAddSrcSafe isCond i lim base len mem.size := by
-          intro isCond base len hs
-          cases isCond <;> simpa [limbAddSrcSafe, limbAddSrcOkU64] using rangeOf (by
-            simpa [limbAddSrcOkU64] using hs)
-        exact ⟨srcOf hA, srcOf hB, rangeOf hO⟩
-      · simp [checkLimbAddTailBounds, hsz] at hchk
+      exact limbAddLoopSafe_of_tailBounds hlt hchk
     let (c', mem') :=
       match condA, condB with
       | true, true => limbAddNCore true true i lim c pA na pB nb pOut mem hsafe
@@ -477,25 +545,19 @@ def runLimbAddRawOk (condA condB : Bool)
     (i lim c pA na pB nb pOut : UInt64) (mem : ByteArray)
     (hchk : checkLimbAddBounds condA condB i lim pA na pB nb pOut mem = true) :
     UInt64 × UInt64 × ByteArray :=
-  have hsz : mem.size < USize.size := by
-    by_cases h : mem.size < USize.size
-    · exact h
-    · simp [checkLimbAddBounds, h] at hchk
-  have hparts : limbAddSrc1ModeOkU64 condA condB mem.size.toUInt64 i lim pA na = true ∧
-      limbAddSrc1OkU64 condB mem.size.toUInt64 i pB nb = true ∧
-      limbAddAddr8OkU64 mem.size.toUInt64 (limbAddAddr pOut i) = true ∧
-      checkLimbAddTailBounds condA condB (i + 1) lim pA na pB nb pOut mem = true := by
-    simpa [checkLimbAddBounds, hsz, Bool.and_eq_true, and_assoc] using hchk
-  let av := readLimbAddFast1 condA i pA na mem hsz (limbAddSrc1ModeOkU64_to_src1 hparts.1)
-  let bv := readLimbAddFast1 condB i pB nb mem hsz hparts.2.1
+  have hsz : mem.size < USize.size := by exact (checkLimbAddBounds_split hchk).1
+  let av := readLimbAddFast1 condA i pA na mem hsz
+    (by exact limbAddSrc1ModeOkU64_to_src1 (checkLimbAddBounds_split hchk).2.1)
+  let bv := readLimbAddFast1 condB i pB nb mem hsz
+    (by exact (checkLimbAddBounds_split hchk).2.2.1)
   let (sum, c1) := limbAddStep av bv c
   let outAddr := limbAddAddr pOut i
-  let hOut : outAddr.toUSize.toNat + 7 < mem.size := limbAddAddr8OkU64_lt hsz hparts.2.2.1
-  let mem1 := st8 mem outAddr.toUSize sum hOut hsz
-  have hsz1 : mem1.size = mem.size := by
-    unfold mem1 st8; exact ByteArray.size_usetUInt64LE mem outAddr.toUSize sum (by omega)
+  let mem1 := st8 mem outAddr.toUSize sum
+    (by exact limbAddAddr8OkU64_lt hsz (checkLimbAddBounds_split hchk).2.2.2.1) hsz
   runLimbAddTailOk condA condB (i + 1) lim c1 pA na pB nb pOut mem1
-    (by simpa [checkLimbAddTailBounds, hsz1] using hparts.2.2.2)
+    (by
+      exact checkLimbAddTailBounds_size_congr (st8_size_eq mem outAddr.toUSize sum _ hsz)
+        (checkLimbAddBounds_split hchk).2.2.2.2)
 
 /-- Execute rotated `mpn_add_n` (`1` iteration at `i`, then `[i + 1, lim)`) with `0` per-limb
 bounds checks. Returns `none` iff the `O(1)` up-front bounds check fails. -/
@@ -566,10 +628,9 @@ with pure-`USize` slot bounds checks. -/
                   let (i', c', mem') :=
                     runLimbAddRawOk condA condB i0 lim c0 pA na pB nb pOut mem hchk
                   let hi1 := Frame.set hi desc.sIdx i' hsIdx hhi
-                  have hsz1 : hi1.size = hi.size := Frame.set_size hi desc.sIdx i' hsIdx hhi
-                  have hsCarry1 : Frame.SlotOk hi1 desc.sCarry := by
-                    unfold Frame.SlotOk; rw [hsz1]; exact hsCarry
-                  .ok () (Frame.set hi1 desc.sCarry c' hsCarry1 (hsz1 ▸ hhi)) mem'
+                  .ok () (Frame.set hi1 desc.sCarry c'
+                    (by exact limbAdd_slotOk_set hsIdx hhi hsCarry)
+                    (by exact (Frame.set_size hi desc.sIdx i' hsIdx hhi).symm ▸ hhi)) mem'
                 else .fallback hi mem
               | _, _ => .fallback hi mem
             ) (fun _ => .fallback hi mem)
@@ -615,27 +676,20 @@ operand equals `offSlot`. -/
 
 end
 
-@[inline] private def laJult : Option Instr → Option (Slot × Slot × UInt32)
-  | some (.jult a b t) => some (a, b, t) | _ => none
-@[inline] private def laMovI0 : Option Instr → Option Slot
-  | some (.movI d imm) => if imm == 0 then some d else none | _ => none
-@[inline] private def laJmp : Option Instr → Option UInt32
-  | some (.jmp t) => some t | _ => none
-@[inline] private def laShlI3 : Option Instr → Option (Slot × Slot)
-  | some (.shlI d a s m) => if s == 3 && m == 0xffffffffffffffff then some (d, a) else none
-  | _ => none
-@[inline] private def laAddM64 : Option Instr → Option (Slot × Slot × Slot)
-  | some (.addM d a b m) => if m == 0xffffffffffffffff then some (d, a, b) else none | _ => none
-@[inline] private def laLd8_64 : Option Instr → Option (Slot × Slot)
-  | some (.ld8 d a m) => if m == 0xffffffffffffffff then some (d, a) else none | _ => none
-@[inline] private def laAddc64 : Option Instr → Option (Slot × Slot × Slot × Slot × Slot)
-  | some (.addc d0 d1 a b c n m) =>
-    if n == 64 && m == 0xffffffffffffffff then some (d0, d1, a, b, c) else none
-  | _ => none
-@[inline] private def laSt8 : Option Instr → Option (Slot × Slot)
-  | some (.st8 v a) => some (v, a) | _ => none
-@[inline] private def laIncjlt : Option Instr → Option (Slot × Slot × UInt32)
-  | some (.incjlt a b t) => some (a, b, t) | _ => none
+private theorem kmOpt_eq {α : Type} {f : Instr → Option α} {o : Option Instr} {v : α}
+    {g : α → Instr}
+    (hf : ∀ {i v}, f i = some v → i = g v) (h : o.bind f = some v) : o = some (g v) := by
+  cases o with
+  | none => cases h
+  | some i => exact congrArg some (hf h)
+
+private theorem kmAddc64_eq' {i d0 d1 a b c} :
+    kmAddc64 i = some (d0, d1, a, b, c) → i = .addc d0 d1 a b c 64 0xffffffffffffffff := by
+  (induction i <;> intro h <;> try exact km_none_elim h); obtain ⟨⟨rfl, rfl⟩, ⟨⟩⟩ := km_eq2 h; rfl
+
+private theorem la_lt_of_ge_false {a b : Nat} {c : Bool}
+    (h : (c || decide (b ≤ a)) = false) : a < b :=
+  Nat.lt_of_not_ge (of_decide_eq_false (Bool.or_eq_false_iff.mp h).2)
 
 /-- Recognize the 17-op rotated conditional-source `mpn_add_n` carry-chain loop at `st`. -/
 public def checkLimbAddCondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
@@ -648,23 +702,23 @@ public def checkLimbAddCondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Arra
     let exitLive := liveIn.getD exitOff #[]
     if exitLive.size != ns then none
     else
-      laJult slice[st]? >>= fun (idx0, alen, pc3) =>
-      laMovI0 slice[st + 1]? >>= fun va0 =>
-      laJmp slice[st + 2]? >>= fun pc6 =>
-      laShlI3 slice[st + 3]? >>= fun (t1, idx3) =>
-      laAddM64 slice[st + 4]? >>= fun (t1', a4, b4) =>
-      laLd8_64 slice[st + 5]? >>= fun (va5, t1'5) =>
-      laJult slice[st + 6]? >>= fun (idx6, blen, pc9) =>
-      laMovI0 slice[st + 7]? >>= fun vb0 =>
-      laJmp slice[st + 8]? >>= fun pc12 =>
-      laShlI3 slice[st + 9]? >>= fun (t2, idx9) =>
-      laAddM64 slice[st + 10]? >>= fun (t2', a10, b10) =>
-      laLd8_64 slice[st + 11]? >>= fun (vb11, t2'11) =>
-      laAddc64 slice[st + 12]? >>= fun (sSum, sCarry, argA, argB, cIn) =>
-      laShlI3 slice[st + 13]? >>= fun (t3, idx13) =>
-      laAddM64 slice[st + 14]? >>= fun (t3', a14, b14) =>
-      laSt8 slice[st + 15]? >>= fun (sum15, t3'15) =>
-      laIncjlt slice[st + 16]? >>= fun (sIdx, sLim, backPc) =>
+      slice[st]?.bind kmJult >>= fun (idx0, alen, pc3) =>
+      slice[st + 1]?.bind kmMovI0 >>= fun va0 =>
+      slice[st + 2]?.bind kmJmp >>= fun pc6 =>
+      slice[st + 3]?.bind kmShlI3 >>= fun (t1, idx3) =>
+      slice[st + 4]?.bind kmAddM64 >>= fun (t1', a4, b4) =>
+      slice[st + 5]?.bind kmLd8_64 >>= fun (va5, t1'5) =>
+      slice[st + 6]?.bind kmJult >>= fun (idx6, blen, pc9) =>
+      slice[st + 7]?.bind kmMovI0 >>= fun vb0 =>
+      slice[st + 8]?.bind kmJmp >>= fun pc12 =>
+      slice[st + 9]?.bind kmShlI3 >>= fun (t2, idx9) =>
+      slice[st + 10]?.bind kmAddM64 >>= fun (t2', a10, b10) =>
+      slice[st + 11]?.bind kmLd8_64 >>= fun (vb11, t2'11) =>
+      slice[st + 12]?.bind kmAddc64 >>= fun (sSum, sCarry, argA, argB, cIn) =>
+      slice[st + 13]?.bind kmShlI3 >>= fun (t3, idx13) =>
+      slice[st + 14]?.bind kmAddM64 >>= fun (t3', a14, b14) =>
+      slice[st + 15]?.bind kmSt8 >>= fun (sum15, t3'15) =>
+      slice[st + 16]?.bind kmIncjlt >>= fun (sIdx, sLim, backPc) =>
       matchBaseAdd? a4 b4 t1 >>= fun sAbase =>
       matchBaseAdd? a10 b10 t2 >>= fun sBbase =>
       matchBaseAdd? a14 b14 t3 >>= fun sObase =>
@@ -704,17 +758,17 @@ public def checkLimbAddUncondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Ar
     let exitLive := liveIn.getD exitOff #[]
     if exitLive.size != ns then none
     else
-      laShlI3 slice[st]? >>= fun (t1, idx0) =>
-      laAddM64 slice[st + 1]? >>= fun (t1', a1, b1) =>
-      laLd8_64 slice[st + 2]? >>= fun (va, t1'2) =>
-      laShlI3 slice[st + 3]? >>= fun (t2, idx3) =>
-      laAddM64 slice[st + 4]? >>= fun (t2', a4, b4) =>
-      laLd8_64 slice[st + 5]? >>= fun (vb, t2'5) =>
-      laAddc64 slice[st + 6]? >>= fun (sSum, sCarry, argA, argB, cIn) =>
-      laShlI3 slice[st + 7]? >>= fun (t3, idx7) =>
-      laAddM64 slice[st + 8]? >>= fun (t3', a8, b8) =>
-      laSt8 slice[st + 9]? >>= fun (sum9, t3'9) =>
-      laIncjlt slice[st + 10]? >>= fun (sIdx, sLim, backPc) =>
+      slice[st]?.bind kmShlI3 >>= fun (t1, idx0) =>
+      slice[st + 1]?.bind kmAddM64 >>= fun (t1', a1, b1) =>
+      slice[st + 2]?.bind kmLd8_64 >>= fun (va, t1'2) =>
+      slice[st + 3]?.bind kmShlI3 >>= fun (t2, idx3) =>
+      slice[st + 4]?.bind kmAddM64 >>= fun (t2', a4, b4) =>
+      slice[st + 5]?.bind kmLd8_64 >>= fun (vb, t2'5) =>
+      slice[st + 6]?.bind kmAddc64 >>= fun (sSum, sCarry, argA, argB, cIn) =>
+      slice[st + 7]?.bind kmShlI3 >>= fun (t3, idx7) =>
+      slice[st + 8]?.bind kmAddM64 >>= fun (t3', a8, b8) =>
+      slice[st + 9]?.bind kmSt8 >>= fun (sum9, t3'9) =>
+      slice[st + 10]?.bind kmIncjlt >>= fun (sIdx, sLim, backPc) =>
       matchBaseAdd? a1 b1 t1 >>= fun sAbase =>
       matchBaseAdd? a4 b4 t2 >>= fun sBbase =>
       matchBaseAdd? a8 b8 t3 >>= fun sObase =>
@@ -738,53 +792,6 @@ public def checkLimbAddUncondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Ar
                sBbase := sBbase, sBlen? := none, sObase := sObase, sCarry := sCarry,
                headerOff := st, exitOff := exitOff }
       else none
-
-
-private theorem laJult_eq {o : Option Instr} {a b : Slot} {t : UInt32}
-    (h : laJult o = some (a, b, t)) : o = some (.jult a b t) := by
-  rcases o with _ | i; · exact km_none_elim h
-  cases i <;> first | (cases h; rfl) | exact km_none_elim h
-private theorem laMovI0_eq {o : Option Instr} {d : Slot} (h : laMovI0 o = some d) :
-    o = some (.movI d 0) := by
-  rcases o with _ | i; · exact km_none_elim h
-  cases i <;> try exact km_none_elim h
-  obtain ⟨hc, rfl⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]
-private theorem laJmp_eq {o : Option Instr} {t : UInt32} (h : laJmp o = some t) :
-    o = some (.jmp t) := by
-  rcases o with _ | i; · exact km_none_elim h
-  cases i <;> first | (cases h; rfl) | exact km_none_elim h
-private theorem laShlI3_eq {o : Option Instr} {d a : Slot} (h : laShlI3 o = some (d, a)) :
-    o = some (.shlI d a 3 0xffffffffffffffff) := by
-  rcases o with _ | i; · exact km_none_elim h
-  cases i <;> try exact km_none_elim h
-  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-  rcases hc with ⟨rfl, rfl⟩; rfl
-private theorem laAddM64_eq {o : Option Instr} {d a b : Slot} (h : laAddM64 o = some (d, a, b)) :
-    o = some (.addM d a b 0xffffffffffffffff) := by
-  rcases o with _ | i; · exact km_none_elim h
-  cases i <;> try exact km_none_elim h
-  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]
-private theorem laLd8_64_eq {o : Option Instr} {d a : Slot} (h : laLd8_64 o = some (d, a)) :
-    o = some (.ld8 d a 0xffffffffffffffff) := by
-  rcases o with _ | i; · exact km_none_elim h
-  cases i <;> try exact km_none_elim h
-  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; rw [beq_iff_eq.mp hc]
-private theorem laAddc64_eq {o : Option Instr} {d0 d1 a b c : Slot}
-    (h : laAddc64 o = some (d0, d1, a, b, c)) :
-    o = some (.addc d0 d1 a b c 64 0xffffffffffffffff) := by
-  rcases o with _ | i; · exact km_none_elim h
-  cases i <;> try exact km_none_elim h
-  obtain ⟨hc, ⟨⟩⟩ := km_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
-  rcases hc with ⟨rfl, rfl⟩; rfl
-private theorem laSt8_eq {o : Option Instr} {v a : Slot} (h : laSt8 o = some (v, a)) :
-    o = some (.st8 v a) := by
-  rcases o with _ | i; · exact km_none_elim h
-  cases i <;> first | (cases h; rfl) | exact km_none_elim h
-private theorem laIncjlt_eq {o : Option Instr} {a b : Slot} {t : UInt32}
-    (h : laIncjlt o = some (a, b, t)) : o = some (.incjlt a b t) := by
-  rcases o with _ | i; · exact km_none_elim h
-  cases i <;> first | (cases h; rfl) | exact km_none_elim h
-
 
 public theorem checkLimbAddCondAt_unpack {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {desc : LimbAddDesc} {R : Prop}
@@ -831,10 +838,9 @@ public theorem checkLimbAddCondAt_unpack {fn : FnInfo} {slice : Array Instr}
                sObase, sCarry, headerOff := st, exitOff := st + 17 } → R) : R := by
   unfold checkLimbAddCondAt at hchk; obtain ⟨hpreF, h⟩ := km_ite_none hchk
   obtain ⟨hliveSzF, h⟩ := km_ite_none h
-  have hst17 : st + 17 < slice.size := by
-    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  have hExitSz : (liveIn.getD (st + 17) #[]).size = fn.numSlots.toNat := by
-    simpa [bne_eq_false_iff_eq] using hliveSzF
+  have hst17 : st + 17 < slice.size := la_lt_of_ge_false hpreF
+  have hExitSz : (liveIn.getD (st + 17) #[]).size = fn.numSlots.toNat :=
+    bne_eq_false_iff_eq.mp hliveSzF
   refine km_bind3 h fun idx0 alen pc3 h0 h => km_bind1 h fun va0 h1 h => km_bind1 h fun pc6 h2 h =>
     km_bind2 h fun t1 idx3 h3 h => km_bind3 h fun t1' a4 b4 h4 h => km_bind2 h fun va5 t1'5 h5 h =>
     km_bind3 h fun idx6 blen pc9 h6 h => km_bind1 h fun vb0 h7 h => km_bind1 h fun pc12 h8 h =>
@@ -861,15 +867,27 @@ public theorem checkLimbAddCondAt_unpack {fn : FnInfo} {slice : Array Instr}
     have ho := km_and_eq_true_right hRegs
     simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, ← heqVa, ← heqVb] at ho
     exact ho
-  have hs0 := laJult_eq h0; rw [beq_iff_eq.mp (km_and_eq_true_left i1)] at hs0
-  have hs3 := laShlI3_eq h3; rw [km_beq_right i1] at hs3
-  have hs5 := laLd8_64_eq h5; rw [← heqVa, km_beq_right r3] at hs5
-  have hs6 := laJult_eq h6; rw [km_beq_right i2] at hs6
-  have hs9 := laShlI3_eq h9; rw [km_beq_right i3] at hs9
-  have hs11 := laLd8_64_eq h11; rw [← heqVb, km_beq_right r4] at hs11
-  have hs12 := laAddc64_eq h12; rw [km_beq_right r7] at hs12
-  have hs13 := laShlI3_eq h13; rw [km_beq_right i4] at hs13
-  have hs15 := laSt8_eq h15; rw [km_beq_right r6, km_beq_right r5] at hs15
+  have hs0 := kmOpt_eq (g := fun p => .jult p.1 p.2.1 p.2.2) (fun h => kmJult_eq h) h0
+  rw [beq_iff_eq.mp (km_and_eq_true_left i1)] at hs0
+  have hs3 := kmOpt_eq (g := fun p => .shlI p.1 p.2 3 0xffffffffffffffff) (fun h => kmShlI3_eq h) h3
+  rw [km_beq_right i1] at hs3
+  have hs5 := kmOpt_eq (g := fun p => .ld8 p.1 p.2 0xffffffffffffffff) (fun h => kmLd8_64_eq h) h5
+  rw [← heqVa, km_beq_right r3] at hs5
+  have hs6 := kmOpt_eq (g := fun p => .jult p.1 p.2.1 p.2.2) (fun h => kmJult_eq h) h6
+  rw [km_beq_right i2] at hs6
+  have hs9 := kmOpt_eq (g := fun p => .shlI p.1 p.2 3 0xffffffffffffffff) (fun h => kmShlI3_eq h) h9
+  rw [km_beq_right i3] at hs9
+  have hs11 := kmOpt_eq (g := fun p => .ld8 p.1 p.2 0xffffffffffffffff) (fun h => kmLd8_64_eq h) h11
+  rw [← heqVb, km_beq_right r4] at hs11
+  have hs12 := kmOpt_eq
+    (g := fun p => .addc p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2 64 0xffffffffffffffff)
+    (fun h => kmAddc64_eq' h) h12
+  rw [km_beq_right r7] at hs12
+  have hs13 := kmOpt_eq (g := fun p => .shlI p.1 p.2 3 0xffffffffffffffff)
+    (fun h => kmShlI3_eq h) h13
+  rw [km_beq_right i4] at hs13
+  have hs15 := kmOpt_eq (g := fun p => .st8 p.1 p.2) (fun h => kmSt8_eq h) h15
+  rw [km_beq_right r6, km_beq_right r5] at hs15
   have hcond : (let ns := fn.numSlots.toNat; let e := fn.entry.toNat
        let exitLive := liveIn.getD (st + 17) #[]
        let invs : List Slot := [sLim, sAbase, alen, sBbase, blen, sObase]
@@ -887,9 +905,16 @@ public theorem checkLimbAddCondAt_unpack {fn : FnInfo} {slice : Array Instr}
       ⟨Bool.and_eq_true .. |>.mpr ⟨hC4.1, hC2.2⟩, hC1.2⟩, hC.2⟩
   exact k sIdx sLim sAbase alen sBbase blen sObase sCarry t1 t1' va0 t2 t2' vb0 sSum argA argB
     t3 t3' a4 b4 a10 b10 a14 b14 pc3 pc6 pc9 pc12 backPc hst17 hExitSz
-    hs0 (laMovI0_eq h1) (laJmp_eq h2) hs3 (laAddM64_eq h4) hs5
-    hs6 (laMovI0_eq h7) (laJmp_eq h8) hs9 (laAddM64_eq h10)
-    hs11 hs12 hs13 (laAddM64_eq h14) hs15 (laIncjlt_eq h16) hmA hmB hmO hArg hcond hdEq.symm
+    hs0 (kmOpt_eq (g := fun d => .movI d 0) (fun h => kmMovI0_eq h) h1)
+    (kmOpt_eq (g := .jmp) (fun h => kmJmp_eq h) h2) hs3
+    (kmOpt_eq (g := fun p => .addM p.1 p.2.1 p.2.2 0xffffffffffffffff) (fun h => kmAddM64_eq h) h4)
+    hs5 hs6 (kmOpt_eq (g := fun d => .movI d 0) (fun h => kmMovI0_eq h) h7)
+    (kmOpt_eq (g := .jmp) (fun h => kmJmp_eq h) h8) hs9
+    (kmOpt_eq (g := fun p => .addM p.1 p.2.1 p.2.2 0xffffffffffffffff) (fun h => kmAddM64_eq h) h10)
+    hs11 hs12 hs13
+    (kmOpt_eq (g := fun p => .addM p.1 p.2.1 p.2.2 0xffffffffffffffff) (fun h => kmAddM64_eq h) h14)
+    hs15 (kmOpt_eq (g := fun p => .incjlt p.1 p.2.1 p.2.2) (fun h => kmIncjlt_eq h) h16)
+    hmA hmB hmO hArg hcond hdEq.symm
 
 public theorem checkLimbAddUncondAt_unpack {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {desc : LimbAddDesc} {R : Prop}
@@ -929,10 +954,9 @@ public theorem checkLimbAddUncondAt_unpack {fn : FnInfo} {slice : Array Instr}
                sObase, sCarry, headerOff := st, exitOff := st + 11 } → R) : R := by
   unfold checkLimbAddUncondAt at hchk; obtain ⟨hpreF, h⟩ := km_ite_none hchk
   obtain ⟨hliveSzF, h⟩ := km_ite_none h
-  have hst11 : st + 11 < slice.size := by
-    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  have hExitSz : (liveIn.getD (st + 11) #[]).size = fn.numSlots.toNat := by
-    simpa [bne_eq_false_iff_eq] using hliveSzF
+  have hst11 : st + 11 < slice.size := la_lt_of_ge_false hpreF
+  have hExitSz : (liveIn.getD (st + 11) #[]).size = fn.numSlots.toNat :=
+    bne_eq_false_iff_eq.mp hliveSzF
   refine km_bind2 h fun t1 idx0 h0 h => km_bind3 h fun t1' a1 b1 h1 h =>
     km_bind2 h fun va t1'2 h2 h =>
     km_bind2 h fun t2 idx3 h3 h => km_bind3 h fun t2' a4 b4 h4 h => km_bind2 h fun vb t2'5 h5 h =>
@@ -952,48 +976,81 @@ public theorem checkLimbAddUncondAt_unpack {fn : FnInfo} {slice : Array Instr}
   have hArg : (argA = va ∧ argB = vb) ∨ (argA = vb ∧ argB = va) := by
     have ho := km_and_eq_true_right hRegs
     simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ho; exact ho
-  have hs0 := laShlI3_eq h0; rw [beq_iff_eq.mp (km_and_eq_true_left i1)] at hs0
-  have hs2 := laLd8_64_eq h2; rw [beq_iff_eq.mp (km_and_eq_true_left r2)] at hs2
-  have hs3 := laShlI3_eq h3; rw [km_beq_right i1] at hs3
-  have hs5 := laLd8_64_eq h5; rw [km_beq_right r2] at hs5
-  have hs6 := laAddc64_eq h6; rw [km_beq_right r5] at hs6
-  have hs7 := laShlI3_eq h7; rw [km_beq_right hIdxs] at hs7
-  have hs9 := laSt8_eq h9; rw [km_beq_right r4, km_beq_right r3] at hs9
+  have hs0 := kmOpt_eq (g := fun p => .shlI p.1 p.2 3 0xffffffffffffffff) (fun h => kmShlI3_eq h) h0
+  rw [beq_iff_eq.mp (km_and_eq_true_left i1)] at hs0
+  have hs2 := kmOpt_eq (g := fun p => .ld8 p.1 p.2 0xffffffffffffffff) (fun h => kmLd8_64_eq h) h2
+  rw [beq_iff_eq.mp (km_and_eq_true_left r2)] at hs2
+  have hs3 := kmOpt_eq (g := fun p => .shlI p.1 p.2 3 0xffffffffffffffff) (fun h => kmShlI3_eq h) h3
+  rw [km_beq_right i1] at hs3
+  have hs5 := kmOpt_eq (g := fun p => .ld8 p.1 p.2 0xffffffffffffffff) (fun h => kmLd8_64_eq h) h5
+  rw [km_beq_right r2] at hs5
+  have hs6 := kmOpt_eq
+    (g := fun p => .addc p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2 64 0xffffffffffffffff)
+    (fun h => kmAddc64_eq' h) h6
+  rw [km_beq_right r5] at hs6
+  have hs7 := kmOpt_eq (g := fun p => .shlI p.1 p.2 3 0xffffffffffffffff) (fun h => kmShlI3_eq h) h7
+  rw [km_beq_right hIdxs] at hs7
+  have hs9 := kmOpt_eq (g := fun p => .st8 p.1 p.2) (fun h => kmSt8_eq h) h9
+  rw [km_beq_right r4, km_beq_right r3] at hs9
   have hcond := Bool.and_eq_true .. |>.mpr ⟨Bool.and_eq_true .. |>.mpr
     ⟨Bool.and_eq_true .. |>.mpr ⟨hC4.1, hC2.2⟩, hC1.2⟩, hC.2⟩
   exact k sIdx sLim sAbase sBbase sObase sCarry t1 t1' va t2 t2' vb sSum argA argB t3 t3'
-    a1 b1 a4 b4 a8 b8 backPc hst11 hExitSz
-    hs0 (laAddM64_eq h1) hs2 hs3 (laAddM64_eq h4) hs5 hs6 hs7 (laAddM64_eq h8) hs9
-    (laIncjlt_eq h10) hmA hmB hmO hArg hcond hdEq.symm
+    a1 b1 a4 b4 a8 b8 backPc hst11 hExitSz hs0
+    (kmOpt_eq (g := fun p => .addM p.1 p.2.1 p.2.2 0xffffffffffffffff) (fun h => kmAddM64_eq h) h1)
+    hs2 hs3
+    (kmOpt_eq (g := fun p => .addM p.1 p.2.1 p.2.2 0xffffffffffffffff) (fun h => kmAddM64_eq h) h4)
+    hs5 hs6 hs7
+    (kmOpt_eq (g := fun p => .addM p.1 p.2.1 p.2.2 0xffffffffffffffff) (fun h => kmAddM64_eq h) h8)
+    hs9 (kmOpt_eq (g := fun p => .incjlt p.1 p.2.1 p.2.2) (fun h => kmIncjlt_eq h) h10)
+    hmA hmB hmO hArg hcond hdEq.symm
 
 @[expose] public section
 
-/-- Extract `(d, b, i, disp)` from `some (.ld8x d b i disp 0xffffffffffffffff)`. -/
-@[inline] def asLd8xU4? : Option Instr → Option (Slot × Slot × Slot × UInt64)
-  | some (.ld8x d b i disp m) => if m == 0xffffffffffffffff then some (d, b, i, disp) else none
+@[always_inline] def u4InstrCase {α : Type}
+    (fLd8x : Slot → Slot → Slot → UInt64 → UInt64 → Option α)
+    (fSt8x : Slot → Slot → Slot → UInt64 → Option α)
+    (fAddc : Slot → Slot → Slot → Slot → Slot → UInt8 → UInt64 → Option α)
+    (fAddI : Slot → Slot → UInt64 → UInt64 → Option α)
+    (fJult : Slot → Slot → UInt32 → Option α) : Option Instr → Option α
+  | some (.ld8x d b i disp m) => fLd8x d b i disp m
+  | some (.st8x v b i disp) => fSt8x v b i disp
+  | some (.addc d0 d1 a b c n m) => fAddc d0 d1 a b c n m
+  | some (.addI d a imm m) => fAddI d a imm m
+  | some (.jult a b tgt) => fJult a b tgt
   | _ => none
+
+/-- Extract `(d, b, i, disp)` from `some (.ld8x d b i disp 0xffffffffffffffff)`. -/
+@[inline] def asLd8xU4? (o : Option Instr) : Option (Slot × Slot × Slot × UInt64) :=
+  u4InstrCase
+    (fun d b i disp m => if m == 0xffffffffffffffff then some (d, b, i, disp) else none)
+    (fun _ _ _ _ => none) (fun _ _ _ _ _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ => none) o
 
 /-- Extract `(v, b, i, disp)` from `some (.st8x v b i disp)`. -/
-@[inline] def asSt8xU4? : Option Instr → Option (Slot × Slot × Slot × UInt64)
-  | some (.st8x v b i disp) => some (v, b, i, disp)
-  | _ => none
+@[inline] def asSt8xU4? (o : Option Instr) : Option (Slot × Slot × Slot × UInt64) :=
+  u4InstrCase
+    (fun _ _ _ _ _ => none) (fun v b i disp => some (v, b, i, disp))
+    (fun _ _ _ _ _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ => none) o
 
 /-- Extract `(d0, d1, a, b, c)` from `some (.addc d0 d1 a b c 64 0xffffffffffffffff)`. -/
-@[inline] def asAddc64U4? : Option Instr → Option (Slot × Slot × Slot × Slot × Slot)
-  | some (.addc d0 d1 a b c n m) =>
-    if n == 64 && m == 0xffffffffffffffff then some (d0, d1, a, b, c) else none
-  | _ => none
+@[inline] def asAddc64U4? (o : Option Instr) : Option (Slot × Slot × Slot × Slot × Slot) :=
+  u4InstrCase
+    (fun _ _ _ _ _ => none) (fun _ _ _ _ => none)
+    (fun d0 d1 a b c n m =>
+      if n == 64 && m == 0xffffffffffffffff then some (d0, d1, a, b, c) else none)
+    (fun _ _ _ _ => none) (fun _ _ _ => none) o
 
 /-- Extract `(d, a)` from `some (.addI d a 4 0xffffffffffffffff)`. -/
-@[inline] def asAddI4U4? : Option Instr → Option (Slot × Slot)
-  | some (.addI d a imm m) =>
-    if imm == 4 && m == 0xffffffffffffffff then some (d, a) else none
-  | _ => none
+@[inline] def asAddI4U4? (o : Option Instr) : Option (Slot × Slot) :=
+  u4InstrCase
+    (fun _ _ _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ _ _ _ _ => none)
+    (fun d a imm m => if imm == 4 && m == 0xffffffffffffffff then some (d, a) else none)
+    (fun _ _ _ => none) o
 
 /-- Extract `(a, b, tgt)` from `some (.jult a b tgt)`. -/
-@[inline] def asJultU4? : Option Instr → Option (Slot × Slot × UInt32)
-  | some (.jult a b tgt) => some (a, b, tgt)
-  | _ => none
+@[inline] def asJultU4? (o : Option Instr) : Option (Slot × Slot × UInt32) :=
+  u4InstrCase
+    (fun _ _ _ _ _ => none) (fun _ _ _ _ => none) (fun _ _ _ _ _ _ _ => none)
+    (fun _ _ _ _ => none) (fun a b tgt => some (a, b, tgt)) o
 
 end
 
@@ -1222,83 +1279,97 @@ self-contained inside `PACK64_VM_CLOSURE_MODULES` while letting `clang -O3 -flto
   else
     hi1
 
-/-- Zero-allocation, zero-closure, zero-bounds-check tail-recursive CPS `mul_1` loop (`0` `Option`/
-`Prod`/`lam` allocations, `0` `lean_inc_ref(v_mem)`, `0` boxed `Nat`). -/
-@[specialize] private def mul1LoopCPS {α : Type}
-    (P : UInt64 → ByteArray → Prop)
-    (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
-    (bOff oOff cnt : USize) (mul carry : UInt64) (mem : ByteArray)
-    (hsz : mem.size < USize.size)
-    (hfitB : bOff.toNat + cnt.toNat * 8 ≤ mem.size)
-    (hfitO : oOff.toNat + cnt.toNat * 8 ≤ mem.size)
-    (hinv : ∀ carryF mem',
+private theorem am_cnt_pos {cnt : USize} (h0 : ¬ (cnt == 0) = true) : 1 ≤ cnt.toNat :=
+  Nat.pos_of_ne_zero fun hz => h0 (beq_iff_eq.mpr (USize.toNat.inj hz))
+
+private theorem am_head_lt {off cnt : USize} {sz : Nat}
+    (hpos : 1 ≤ cnt.toNat) (hfit : off.toNat + cnt.toNat * 8 ≤ sz) : off.toNat + 7 < sz := by
+  have h8 : 8 ≤ cnt.toNat * 8 := Nat.le_mul_of_pos_left 8 hpos
+  exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _)
+    (Nat.le_trans (Nat.add_le_add_left h8 _) hfit)
+
+private theorem am_next_fit {off cnt : USize} {sz sz' : Nat}
+    (hpos : 1 ≤ cnt.toNat) (hsz : sz < USize.size) (hfit : off.toNat + cnt.toNat * 8 ≤ sz)
+    (heq : sz' = sz) : (off + 8).toNat + (cnt - 1).toNat * 8 ≤ sz' := by
+  have hrem : 8 + (cnt.toNat - 1) * 8 = cnt.toNat * 8 := by
+    rw [Nat.add_comm, ← Nat.succ_mul, Nat.succ_eq_add_one, Nat.sub_add_cancel hpos]
+  rw [heq, usize_add8_toNat hpos hsz hfit, usize_sub1_toNat hpos, Nat.add_assoc, hrem]
+  exact hfit
+
+private theorem am_cnt_dec {cnt : USize} (h0 : ¬ (cnt == 0) = true) :
+    (cnt - 1).toNat < cnt.toNat := by
+  have hpos := am_cnt_pos h0
+  rw [usize_sub1_toNat hpos]
+  exact Nat.sub_lt hpos (by decide)
+
+private def Mul1LoopInv (P : UInt64 → ByteArray → Prop) (mul : UInt64)
+    (bOff oOff cnt : USize) (carry : UInt64) (mem : ByteArray) : Prop :=
+  ∃ (hsz : mem.size < USize.size) (hfitB : bOff.toNat + cnt.toNat * 8 ≤ mem.size)
+    (hfitO : oOff.toNat + cnt.toNat * 8 ≤ mem.size),
+    ∀ carryF mem',
       (∀ hi sCarry sZero hasZeroInit okCarry okZero hhi,
         mul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
           bOff oOff cnt mul carry mem hsz hfitB hfitO =
           some (finishAddMulHi hi sCarry sZero hasZeroInit carryF okCarry okZero hhi, mem')) →
-      P carryF mem') : α :=
-  if h0 : cnt == 0 then
-    k carry mem (hinv carry mem fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
-      rw [mul1Core, dite_eq_left h0])
-  else
-    have hpos : 1 ≤ cnt.toNat := by
-      have hne : cnt ≠ 0 := by intro he; simp [he] at h0
-      exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
-    have hmul : 8 ≤ cnt.toNat * 8 := by omega
-    let bv := ld8 mem bOff (by omega) hsz
+      P carryF mem'
+
+private def AddMul1LoopInv (P : UInt64 → ByteArray → Prop) (mul : UInt64)
+    (bOff oOff cnt : USize) (carry : UInt64) (mem : ByteArray) : Prop :=
+  ∃ (hsz : mem.size < USize.size) (hfitB : bOff.toNat + cnt.toNat * 8 ≤ mem.size)
+    (hfitO : oOff.toNat + cnt.toNat * 8 ≤ mem.size),
+    ∀ carryF mem',
+      (∀ hi sCarry sZero hasZeroInit okCarry okZero hhi,
+        addMul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
+          bOff oOff cnt mul carry mem hsz hfitB hfitO =
+          some (finishAddMulHi hi sCarry sZero hasZeroInit carryF okCarry okZero hhi, mem')) →
+      P carryF mem'
+
+private theorem mul1Inv_base {P : UInt64 → ByteArray → Prop} {mul carry : UInt64}
+    {bOff oOff cnt : USize} {mem : ByteArray} (h0 : (cnt == 0) = true)
+    (hinv : Mul1LoopInv P mul bOff oOff cnt carry mem) : P carry mem := by
+  obtain ⟨_, _, _, hi⟩ := hinv
+  exact hi carry mem fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
+    rw [mul1Core, dite_eq_left h0]
+
+private theorem mul1Inv_step {P : UInt64 → ByteArray → Prop} {mul carry : UInt64}
+    {bOff oOff cnt : USize} {mem : ByteArray} (h0 : ¬ (cnt == 0) = true)
+    (hinv : Mul1LoopInv P mul bOff oOff cnt carry mem) :
+    let hpos := am_cnt_pos h0
+    let hsz : mem.size < USize.size := hinv.1
+    let bv := ld8 mem bOff (am_head_lt hpos hinv.2.1) hsz
     let lo := bv * mul
     let hiW := addMulHi64Fast bv mul
     let s0 := lo + carry
     let c0 : UInt64 := if s0 < lo then 1 else 0
     let carry' := hiW + c0
-    let mem' := st8 mem oOff s0 (by omega) hsz
-    have hmem' : mem'.size = mem.size := ByteArray.size_usetUInt64LE mem oOff s0 (by omega)
-    have hsub : (cnt - 1).toNat = cnt.toNat - 1 := usize_sub1_toNat hpos
-    have haddB : (bOff + 8).toNat = bOff.toNat + 8 := usize_add8_toNat hpos hsz hfitB
-    have haddO : (oOff + 8).toNat = oOff.toNat + 8 := usize_add8_toNat hpos hsz hfitO
-    have hrem : (cnt.toNat - 1) * 8 + 8 = cnt.toNat * 8 := by
-      calc (cnt.toNat - 1) * 8 + 8
-          = (cnt.toNat - 1 + 1) * 8 := by rw [Nat.add_mul, Nat.one_mul]
-        _ = cnt.toNat * 8 := by rw [Nat.sub_add_cancel hpos]
-    mul1LoopCPS P k (bOff + 8) (oOff + 8) (cnt - 1) mul carry' mem' (hmem' ▸ hsz)
-      (by rw [haddB, hsub, hmem']; omega)
-      (by rw [haddO, hsub, hmem']; omega)
-      fun carryF memF hrec =>
-        hinv carryF memF fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
-          rw [mul1Core, dite_eq_right h0]
-          exact hrec hi sCarry sZero hasZeroInit okCarry okZero hhi
-termination_by cnt.toNat
-decreasing_by
-  have hpos : 1 ≤ cnt.toNat := by
-    have hne : cnt ≠ 0 := by intro he; simp [he] at h0
-    exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
-  rw [usize_sub1_toNat hpos]; omega
+    let mem' := st8 mem oOff s0 (am_head_lt hpos hinv.2.2.1) hsz
+    Mul1LoopInv P mul (bOff + 8) (oOff + 8) (cnt - 1) carry' mem' := by
+  dsimp only
+  obtain ⟨hsz, hfitB, hfitO, hi⟩ := hinv
+  have hpos := am_cnt_pos h0
+  have hmem' : (st8 mem oOff (ld8 mem bOff (am_head_lt hpos hfitB) hsz * mul + carry)
+      (am_head_lt hpos hfitO) hsz).size = mem.size :=
+    st8_size_eq mem oOff _ (am_head_lt hpos hfitO) hsz
+  refine ⟨hmem'.symm ▸ hsz, am_next_fit hpos hsz hfitB hmem', am_next_fit hpos hsz hfitO hmem', ?_⟩
+  intro carryF memF hrec
+  exact hi carryF memF fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
+    rw [mul1Core, dite_eq_right h0]
+    exact hrec hi sCarry sZero hasZeroInit okCarry okZero hhi
 
-/-- Zero-allocation, zero-closure, zero-bounds-check tail-recursive CPS `addmul_1` loop (`0`
-`Option`/`Prod`/`lam` allocations, `0` `lean_inc_ref(v_mem)`, `0` boxed `Nat`). -/
-@[specialize] private def addMul1LoopCPS {α : Type}
-    (P : UInt64 → ByteArray → Prop)
-    (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
-    (bOff oOff cnt : USize) (mul carry : UInt64) (mem : ByteArray)
-    (hsz : mem.size < USize.size)
-    (hfitB : bOff.toNat + cnt.toNat * 8 ≤ mem.size)
-    (hfitO : oOff.toNat + cnt.toNat * 8 ≤ mem.size)
-    (hinv : ∀ carryF mem',
-      (∀ hi sCarry sZero hasZeroInit okCarry okZero hhi,
-        addMul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
-          bOff oOff cnt mul carry mem hsz hfitB hfitO =
-          some (finishAddMulHi hi sCarry sZero hasZeroInit carryF okCarry okZero hhi, mem')) →
-      P carryF mem') : α :=
-  if h0 : cnt == 0 then
-    k carry mem (hinv carry mem fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
-      rw [addMul1Core, dite_eq_left h0])
-  else
-    have hpos : 1 ≤ cnt.toNat := by
-      have hne : cnt ≠ 0 := by intro he; simp [he] at h0
-      exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
-    have hmul : 8 ≤ cnt.toNat * 8 := by omega
-    let bv := ld8 mem bOff (by omega) hsz
-    let ov := ld8 mem oOff (by omega) hsz
+private theorem addMul1Inv_base {P : UInt64 → ByteArray → Prop} {mul carry : UInt64}
+    {bOff oOff cnt : USize} {mem : ByteArray} (h0 : (cnt == 0) = true)
+    (hinv : AddMul1LoopInv P mul bOff oOff cnt carry mem) : P carry mem := by
+  obtain ⟨_, _, _, hi⟩ := hinv
+  exact hi carry mem fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
+    rw [addMul1Core, dite_eq_left h0]
+
+private theorem addMul1Inv_step {P : UInt64 → ByteArray → Prop} {mul carry : UInt64}
+    {bOff oOff cnt : USize} {mem : ByteArray} (h0 : ¬ (cnt == 0) = true)
+    (hinv : AddMul1LoopInv P mul bOff oOff cnt carry mem) :
+    let hpos := am_cnt_pos h0
+    let hsz : mem.size < USize.size := hinv.1
+    let bv := ld8 mem bOff (am_head_lt hpos hinv.2.1) hsz
+    let ov := ld8 mem oOff (am_head_lt hpos hinv.2.2.1) hsz
     let lo := bv * mul
     let hiW := addMulHi64Fast bv mul
     let loA := lo + carry
@@ -1306,28 +1377,65 @@ decreasing_by
     let sum := ov + loA
     let cB : UInt64 := if sum < ov then 1 else 0
     let carry' := hiW + cA + cB
-    let mem' := st8 mem oOff sum (by omega) hsz
-    have hmem' : mem'.size = mem.size := ByteArray.size_usetUInt64LE mem oOff sum (by omega)
-    have hsub : (cnt - 1).toNat = cnt.toNat - 1 := usize_sub1_toNat hpos
-    have haddB : (bOff + 8).toNat = bOff.toNat + 8 := usize_add8_toNat hpos hsz hfitB
-    have haddO : (oOff + 8).toNat = oOff.toNat + 8 := usize_add8_toNat hpos hsz hfitO
-    have hrem : (cnt.toNat - 1) * 8 + 8 = cnt.toNat * 8 := by
-      calc (cnt.toNat - 1) * 8 + 8
-          = (cnt.toNat - 1 + 1) * 8 := by rw [Nat.add_mul, Nat.one_mul]
-        _ = cnt.toNat * 8 := by rw [Nat.sub_add_cancel hpos]
-    addMul1LoopCPS P k (bOff + 8) (oOff + 8) (cnt - 1) mul carry' mem' (hmem' ▸ hsz)
-      (by rw [haddB, hsub, hmem']; omega)
-      (by rw [haddO, hsub, hmem']; omega)
-      fun carryF memF hrec =>
-        hinv carryF memF fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
-          rw [addMul1Core, dite_eq_right h0]
-          exact hrec hi sCarry sZero hasZeroInit okCarry okZero hhi
+    let mem' := st8 mem oOff sum (am_head_lt hpos hinv.2.2.1) hsz
+    AddMul1LoopInv P mul (bOff + 8) (oOff + 8) (cnt - 1) carry' mem' := by
+  dsimp only
+  obtain ⟨hsz, hfitB, hfitO, hi⟩ := hinv
+  have hpos := am_cnt_pos h0
+  have hmem' : (st8 mem oOff (ld8 mem oOff (am_head_lt hpos hfitO) hsz +
+      (ld8 mem bOff (am_head_lt hpos hfitB) hsz * mul + carry))
+      (am_head_lt hpos hfitO) hsz).size = mem.size :=
+    st8_size_eq mem oOff _ (am_head_lt hpos hfitO) hsz
+  refine ⟨hmem'.symm ▸ hsz, am_next_fit hpos hsz hfitB hmem', am_next_fit hpos hsz hfitO hmem', ?_⟩
+  intro carryF memF hrec
+  exact hi carryF memF fun hi sCarry sZero hasZeroInit okCarry okZero hhi => by
+    rw [addMul1Core, dite_eq_right h0]
+    exact hrec hi sCarry sZero hasZeroInit okCarry okZero hhi
+
+/-- Zero-allocation, zero-closure, zero-bounds-check tail-recursive CPS `mul_1` loop (`0` `Option`/
+`Prod`/`lam` allocations, `0` `lean_inc_ref(v_mem)`, `0` boxed `Nat`). -/
+@[specialize] private def mul1LoopCPS {α : Type}
+    (P : UInt64 → ByteArray → Prop)
+    (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
+    (mul : UInt64) (bOff oOff cnt : USize) (carry : UInt64) (mem : ByteArray)
+    (hinv : Mul1LoopInv P mul bOff oOff cnt carry mem) : α :=
+  if h0 : cnt == 0 then
+    k carry mem (mul1Inv_base h0 hinv)
+  else
+    let bv := ld8 mem bOff (am_head_lt (am_cnt_pos h0) hinv.2.1) hinv.1
+    let lo := bv * mul
+    let hiW := addMulHi64Fast bv mul
+    let s0 := lo + carry
+    let c0 : UInt64 := if s0 < lo then 1 else 0
+    let carry' := hiW + c0
+    let mem' := st8 mem oOff s0 (am_head_lt (am_cnt_pos h0) hinv.2.2.1) hinv.1
+    mul1LoopCPS P k mul (bOff + 8) (oOff + 8) (cnt - 1) carry' mem' (mul1Inv_step h0 hinv)
 termination_by cnt.toNat
-decreasing_by
-  have hpos : 1 ≤ cnt.toNat := by
-    have hne : cnt ≠ 0 := by intro he; simp [he] at h0
-    exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
-  rw [usize_sub1_toNat hpos]; omega
+decreasing_by exact am_cnt_dec h0
+
+/-- Zero-allocation, zero-closure, zero-bounds-check tail-recursive CPS `addmul_1` loop (`0`
+`Option`/`Prod`/`lam` allocations, `0` `lean_inc_ref(v_mem)`, `0` boxed `Nat`). -/
+@[specialize] private def addMul1LoopCPS {α : Type}
+    (P : UInt64 → ByteArray → Prop)
+    (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
+    (mul : UInt64) (bOff oOff cnt : USize) (carry : UInt64) (mem : ByteArray)
+    (hinv : AddMul1LoopInv P mul bOff oOff cnt carry mem) : α :=
+  if h0 : cnt == 0 then
+    k carry mem (addMul1Inv_base h0 hinv)
+  else
+    let bv := ld8 mem bOff (am_head_lt (am_cnt_pos h0) hinv.2.1) hinv.1
+    let ov := ld8 mem oOff (am_head_lt (am_cnt_pos h0) hinv.2.2.1) hinv.1
+    let lo := bv * mul
+    let hiW := addMulHi64Fast bv mul
+    let loA := lo + carry
+    let cA : UInt64 := if loA < lo then 1 else 0
+    let sum := ov + loA
+    let cB : UInt64 := if sum < ov then 1 else 0
+    let carry' := hiW + cA + cB
+    let mem' := st8 mem oOff sum (am_head_lt (am_cnt_pos h0) hinv.2.2.1) hinv.1
+    addMul1LoopCPS P k mul (bOff + 8) (oOff + 8) (cnt - 1) carry' mem' (addMul1Inv_step h0 hinv)
+termination_by cnt.toNat
+decreasing_by exact am_cnt_dec h0
 
 private theorem dite_slotOk_pos {hi : ByteArray} {hhi : hi.size < USize.size} {s : Slot}
     {α : Type} {t : slotOkFast hi hhi s = true → α} {e : ¬ slotOkFast hi hhi s = true → α}
@@ -1358,6 +1466,149 @@ private theorem dite_addMulBounds_neg {u4 : Bool} {sz : USize} {idx0 lim bPtr oP
       e (show ¬ checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true from h) :=
   dite_eq_right (c := checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true)
     (show ¬ checkAddMulBoundsU u4 sz idx0 lim bPtr oPtr = true from h)
+
+private theorem execAddMulHi_unfold_slots {desc : AddMulDesc} {hi mem : ByteArray}
+    {hhi : hi.size < USize.size} (hmem : mem.size < USize.size)
+    (hIdx : addMulSlotOkFast hi hhi desc.sIdx = true)
+    (hLim : addMulSlotOkFast hi hhi desc.sLim = true)
+    (hB : addMulSlotOkFast hi hhi desc.sB = true)
+    (hO : addMulSlotOkFast hi hhi desc.sO = true)
+    (hMul : addMulSlotOkFast hi hhi desc.sMul = true)
+    (hCarry : addMulSlotOkFast hi hhi desc.sCarry = true)
+    (hZero : addMulSlotOkFast hi hhi desc.sZero = true) :
+    execAddMulHi desc hi mem hhi =
+      let okIdx := slotOkFast_sound (hhi := hhi) hIdx
+      let okLim := slotOkFast_sound (hhi := hhi) hLim
+      let okB := slotOkFast_sound (hhi := hhi) hB
+      let okO := slotOkFast_sound (hhi := hhi) hO
+      let okMul := slotOkFast_sound (hhi := hhi) hMul
+      let okCarry := slotOkFast_sound (hhi := hhi) hCarry
+      let okZero := slotOkFast_sound (hhi := hhi) hZero
+      let idx0 := Frame.get hi desc.sIdx okIdx hhi
+      let lim := Frame.get hi desc.sLim okLim hhi
+      let bPtr := Frame.get hi desc.sB okB hhi
+      let oPtr := Frame.get hi desc.sO okO hhi
+      let mul := Frame.get hi desc.sMul okMul hhi
+      let carry0 := Frame.get hi desc.sCarry okCarry hhi
+      let zeroOk := desc.hasZeroInit || (Frame.get hi desc.sZero okZero hhi == 0)
+      if !zeroOk then none
+      else if hbd : checkAddMulBoundsU desc.unroll4 mem.usize idx0 lim bPtr oPtr then
+        let hspec := checkAddMulBoundsU_spec hmem hbd
+        let cnt := (lim - idx0).toUSize
+        let idxBytes := (idx0 <<< 3).toUSize
+        let bOff := bPtr.toUSize + idxBytes
+        let oOff := oPtr.toUSize + idxBytes
+        let hi1 := Frame.set hi desc.sIdx lim okIdx hhi
+        have hsz1 : hi1.size < USize.size :=
+          (Frame.set_size hi desc.sIdx lim okIdx hhi).symm ▸ hhi
+        have okCarry1 : Frame.SlotOk hi1 desc.sCarry := frameSet_slotOk okCarry
+        have okZero1 : Frame.SlotOk hi1 desc.sZero := frameSet_slotOk okZero
+        if desc.isAddMul then
+          addMul1Core hi1 desc.sCarry desc.sZero desc.hasZeroInit okCarry1 okZero1 hsz1
+            bOff oOff cnt mul carry0 mem hmem hspec.b_fit hspec.o_fit
+        else
+          mul1Core hi1 desc.sCarry desc.sZero desc.hasZeroInit okCarry1 okZero1 hsz1
+            bOff oOff cnt mul carry0 mem hmem hspec.b_fit hspec.o_fit
+      else none := by
+  unfold execAddMulHi execAddMulHiWithMem
+  rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_pos hB,
+    dite_slotOk_pos hO, dite_slotOk_pos hMul, dite_slotOk_pos hCarry, dite_slotOk_pos hZero]
+
+private theorem execAddMulHi_of_addMul {desc : AddMulDesc} {hi mem : ByteArray}
+    {hhi : hi.size < USize.size} (hmem : mem.size < USize.size)
+    (hIdx : addMulSlotOkFast hi hhi desc.sIdx = true)
+    (hLim : addMulSlotOkFast hi hhi desc.sLim = true)
+    (hB : addMulSlotOkFast hi hhi desc.sB = true)
+    (hO : addMulSlotOkFast hi hhi desc.sO = true)
+    (hMul : addMulSlotOkFast hi hhi desc.sMul = true)
+    (hCarry : addMulSlotOkFast hi hhi desc.sCarry = true)
+    (hZero : addMulSlotOkFast hi hhi desc.sZero = true)
+    (hzOk : ¬ (!(desc.hasZeroInit ||
+      (Frame.get hi desc.sZero (slotOkFast_sound (hhi := hhi) hZero) hhi == 0))) = true)
+    (hbd : checkAddMulBoundsUFast desc.unroll4 mem.usize
+      (Frame.get hi desc.sIdx (slotOkFast_sound (hhi := hhi) hIdx) hhi)
+      (Frame.get hi desc.sLim (slotOkFast_sound (hhi := hhi) hLim) hhi)
+      (Frame.get hi desc.sB (slotOkFast_sound (hhi := hhi) hB) hhi)
+      (Frame.get hi desc.sO (slotOkFast_sound (hhi := hhi) hO) hhi) = true)
+    (hAdd : desc.isAddMul = true) :
+    let okIdx := slotOkFast_sound (hhi := hhi) hIdx
+    let okLim := slotOkFast_sound (hhi := hhi) hLim
+    let okB := slotOkFast_sound (hhi := hhi) hB
+    let okO := slotOkFast_sound (hhi := hhi) hO
+    let okMul := slotOkFast_sound (hhi := hhi) hMul
+    let okCarry := slotOkFast_sound (hhi := hhi) hCarry
+    let okZero := slotOkFast_sound (hhi := hhi) hZero
+    let idx0 := Frame.get hi desc.sIdx okIdx hhi
+    let lim := Frame.get hi desc.sLim okLim hhi
+    let bPtr := Frame.get hi desc.sB okB hhi
+    let oPtr := Frame.get hi desc.sO okO hhi
+    let mul := Frame.get hi desc.sMul okMul hhi
+    let carry0 := Frame.get hi desc.sCarry okCarry hhi
+    let cnt := (lim - idx0).toUSize
+    let idxBytes := (idx0 <<< 3).toUSize
+    let hi1 := Frame.set hi desc.sIdx lim okIdx hhi
+    have hsz1 : hi1.size < USize.size := (Frame.set_size hi desc.sIdx lim okIdx hhi).symm ▸ hhi
+    have okCarry1 : Frame.SlotOk hi1 desc.sCarry := frameSet_slotOk okCarry
+    have okZero1 : Frame.SlotOk hi1 desc.sZero := frameSet_slotOk okZero
+    AddMul1LoopInv (fun carryF mem' =>
+      execAddMulHi desc hi mem hhi =
+        some (finishAddMulHiFast hi1 desc.sCarry desc.sZero desc.hasZeroInit carryF
+          okCarry1 okZero1 hsz1, mem'))
+      mul (bPtr.toUSize + idxBytes) (oPtr.toUSize + idxBytes) cnt carry0 mem := by
+  have hspec := checkAddMulBoundsU_spec hmem hbd
+  refine ⟨hmem, hspec.b_fit, hspec.o_fit, fun carryF mem' hcore => ?_⟩
+  rw [execAddMulHi_unfold_slots hmem hIdx hLim hB hO hMul hCarry hZero]
+  dsimp only
+  rw [ite_eq_right hzOk, dite_addMulBounds_pos hbd, ite_eq_left hAdd]
+  exact hcore _ desc.sCarry desc.sZero desc.hasZeroInit _ _ _
+
+private theorem execAddMulHi_of_mul {desc : AddMulDesc} {hi mem : ByteArray}
+    {hhi : hi.size < USize.size} (hmem : mem.size < USize.size)
+    (hIdx : addMulSlotOkFast hi hhi desc.sIdx = true)
+    (hLim : addMulSlotOkFast hi hhi desc.sLim = true)
+    (hB : addMulSlotOkFast hi hhi desc.sB = true)
+    (hO : addMulSlotOkFast hi hhi desc.sO = true)
+    (hMul : addMulSlotOkFast hi hhi desc.sMul = true)
+    (hCarry : addMulSlotOkFast hi hhi desc.sCarry = true)
+    (hZero : addMulSlotOkFast hi hhi desc.sZero = true)
+    (hzOk : ¬ (!(desc.hasZeroInit ||
+      (Frame.get hi desc.sZero (slotOkFast_sound (hhi := hhi) hZero) hhi == 0))) = true)
+    (hbd : checkAddMulBoundsUFast desc.unroll4 mem.usize
+      (Frame.get hi desc.sIdx (slotOkFast_sound (hhi := hhi) hIdx) hhi)
+      (Frame.get hi desc.sLim (slotOkFast_sound (hhi := hhi) hLim) hhi)
+      (Frame.get hi desc.sB (slotOkFast_sound (hhi := hhi) hB) hhi)
+      (Frame.get hi desc.sO (slotOkFast_sound (hhi := hhi) hO) hhi) = true)
+    (hAdd : ¬ desc.isAddMul = true) :
+    let okIdx := slotOkFast_sound (hhi := hhi) hIdx
+    let okLim := slotOkFast_sound (hhi := hhi) hLim
+    let okB := slotOkFast_sound (hhi := hhi) hB
+    let okO := slotOkFast_sound (hhi := hhi) hO
+    let okMul := slotOkFast_sound (hhi := hhi) hMul
+    let okCarry := slotOkFast_sound (hhi := hhi) hCarry
+    let okZero := slotOkFast_sound (hhi := hhi) hZero
+    let idx0 := Frame.get hi desc.sIdx okIdx hhi
+    let lim := Frame.get hi desc.sLim okLim hhi
+    let bPtr := Frame.get hi desc.sB okB hhi
+    let oPtr := Frame.get hi desc.sO okO hhi
+    let mul := Frame.get hi desc.sMul okMul hhi
+    let carry0 := Frame.get hi desc.sCarry okCarry hhi
+    let cnt := (lim - idx0).toUSize
+    let idxBytes := (idx0 <<< 3).toUSize
+    let hi1 := Frame.set hi desc.sIdx lim okIdx hhi
+    have hsz1 : hi1.size < USize.size := (Frame.set_size hi desc.sIdx lim okIdx hhi).symm ▸ hhi
+    have okCarry1 : Frame.SlotOk hi1 desc.sCarry := frameSet_slotOk okCarry
+    have okZero1 : Frame.SlotOk hi1 desc.sZero := frameSet_slotOk okZero
+    Mul1LoopInv (fun carryF mem' =>
+      execAddMulHi desc hi mem hhi =
+        some (finishAddMulHiFast hi1 desc.sCarry desc.sZero desc.hasZeroInit carryF
+          okCarry1 okZero1 hsz1, mem'))
+      mul (bPtr.toUSize + idxBytes) (oPtr.toUSize + idxBytes) cnt carry0 mem := by
+  have hspec := checkAddMulBoundsU_spec hmem hbd
+  refine ⟨hmem, hspec.b_fit, hspec.o_fit, fun carryF mem' hcore => ?_⟩
+  rw [execAddMulHi_unfold_slots hmem hIdx hLim hB hO hMul hCarry hZero]
+  dsimp only
+  rw [ite_eq_right hzOk, dite_addMulBounds_pos hbd, ite_eq_right hAdd]
+  exact hcore _ desc.sCarry desc.sZero desc.hasZeroInit _ _ _
 
 /-- Zero-allocation CPS flat-frame executor for `AddMulDesc` (`subop = 9`), matching `execAddMulHi`
 bit-for-bit with zero `Option`/`Prod`/`BankOut` allocations and zero `lean_inc_ref(v_mem)`. -/
@@ -1390,12 +1641,9 @@ bit-for-bit with zero `Option`/`Prod`/`BankOut` allocations and zero `lean_inc_r
       let zeroOk := desc.hasZeroInit || (Frame.get hi desc.sZero okZero hhi == 0)
       if hzOk : !zeroOk then
         kFail hi mem rfl rfl (by
-          unfold execAddMulHi execAddMulHiWithMem
-          rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_pos hB,
-            dite_slotOk_pos hO, dite_slotOk_pos hMul, dite_slotOk_pos hCarry, dite_slotOk_pos hZero]
+          rw [execAddMulHi_unfold_slots hmem hIdx hLim hB hO hMul hCarry hZero]
           exact ite_eq_left hzOk)
       else if hbd : checkAddMulBoundsUFast desc.unroll4 mem.usize idx0 lim bPtr oPtr then
-        have hspec := checkAddMulBoundsU_spec hmem hbd
         let cnt := (lim - idx0).toUSize
         let idxBytes := (idx0 <<< 3).toUSize
         let bOff := bPtr.toUSize + idxBytes
@@ -1414,32 +1662,15 @@ bit-for-bit with zero `Option`/`Prod`/`BankOut` allocations and zero `lean_inc_r
             okCarry1 okZero1 hsz1
           kOk hi' mem' hP
         if hAdd : desc.isAddMul then
-          addMul1LoopCPS P kFinish bOff oOff cnt mul carry0 mem hmem hspec.b_fit hspec.o_fit
-            fun carryF mem' hcore => by
-              unfold P execAddMulHi execAddMulHiWithMem
-              rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim,
-                dite_slotOk_pos hB, dite_slotOk_pos hO, dite_slotOk_pos hMul,
-                dite_slotOk_pos hCarry, dite_slotOk_pos hZero]
-              dsimp only
-              rw [ite_eq_right hzOk, dite_addMulBounds_pos hbd, ite_eq_left hAdd]
-              exact hcore hi1 desc.sCarry desc.sZero desc.hasZeroInit okCarry1 okZero1 hsz1
+          addMul1LoopCPS P kFinish mul bOff oOff cnt carry0 mem
+            (execAddMulHi_of_addMul hmem hIdx hLim hB hO hMul hCarry hZero hzOk hbd hAdd)
         else
-          mul1LoopCPS P kFinish bOff oOff cnt mul carry0 mem hmem hspec.b_fit hspec.o_fit
-            fun carryF mem' hcore => by
-              unfold P execAddMulHi execAddMulHiWithMem
-              rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim,
-                dite_slotOk_pos hB, dite_slotOk_pos hO, dite_slotOk_pos hMul,
-                dite_slotOk_pos hCarry, dite_slotOk_pos hZero]
-              dsimp only
-              rw [ite_eq_right hzOk, dite_addMulBounds_pos hbd, ite_eq_right hAdd]
-              exact hcore hi1 desc.sCarry desc.sZero desc.hasZeroInit okCarry1 okZero1 hsz1
+          mul1LoopCPS P kFinish mul bOff oOff cnt carry0 mem
+            (execAddMulHi_of_mul hmem hIdx hLim hB hO hMul hCarry hZero hzOk hbd hAdd)
       else
         kFail hi mem rfl rfl (by
-          unfold execAddMulHi execAddMulHiWithMem
-          rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_pos hB,
-            dite_slotOk_pos hO, dite_slotOk_pos hMul, dite_slotOk_pos hCarry, dite_slotOk_pos hZero]
-          dsimp only
-          rw [ite_eq_right hzOk, dite_addMulBounds_neg hbd])
+          rw [execAddMulHi_unfold_slots hmem hIdx hLim hB hO hMul hCarry hZero]
+          dsimp only; rw [ite_eq_right hzOk, dite_addMulBounds_neg hbd])
     else kFail hi mem rfl rfl (by
       unfold execAddMulHi execAddMulHiWithMem
       rw [dite_eq_left hmem, dite_slotOk_pos hIdx, dite_slotOk_pos hLim, dite_slotOk_pos hB,
@@ -1493,59 +1724,45 @@ private theorem addMulOutDispatch_none {α : Type} {o : Option (ByteArray × Byt
     kFail hi mem rfl rfl h = addMulOutDispatch o hi mem kOk kFail := by
   subst h; rfl
 
-private theorem mul1LoopCPS_eq_const {α : Type} {res : α}
+private theorem mul1LoopCPS_eq_const_go {α : Type} {res : α}
     (P : UInt64 → ByteArray → Prop)
     (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
-    (bOff oOff cnt : USize) (mul carry : UInt64) (mem : ByteArray)
-    (hsz : mem.size < USize.size)
-    (hfitB : bOff.toNat + cnt.toNat * 8 ≤ mem.size)
-    (hfitO : oOff.toNat + cnt.toNat * 8 ≤ mem.size)
-    (hinv : ∀ carryF mem',
-      (∀ hi sCarry sZero hasZeroInit okCarry okZero hhi,
-        mul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
-          bOff oOff cnt mul carry mem hsz hfitB hfitO =
-          some (finishAddMulHi hi sCarry sZero hasZeroInit carryF okCarry okZero hhi, mem')) →
-      P carryF mem')
-    (hk : ∀ carryF mem' h, k carryF mem' h = res) :
-    mul1LoopCPS P k bOff oOff cnt mul carry mem hsz hfitB hfitO hinv = res := by
-  rw [mul1LoopCPS]
-  by_cases h0 : (cnt == 0) = true
-  · rw [dite_eq_left h0]; exact hk _ _ _
-  · rw [dite_eq_right h0]
-    exact mul1LoopCPS_eq_const P k _ _ _ _ _ _ _ _ _ _ hk
-termination_by cnt.toNat
-decreasing_by
-  have hpos : 1 ≤ cnt.toNat := by
-    have hne : cnt ≠ 0 := by intro he; simp [he] at h0
-    exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
-  rw [usize_sub1_toNat hpos]; omega
+    (mul : UInt64) (hk : ∀ carryF mem' h, k carryF mem' h = res) :
+    ∀ (n : Nat) (bOff oOff cnt : USize) (carry : UInt64) (mem : ByteArray)
+      (hinv : Mul1LoopInv P mul bOff oOff cnt carry mem), cnt.toNat = n →
+      mul1LoopCPS P k mul bOff oOff cnt carry mem hinv = res
+  | 0, bOff, oOff, cnt, carry, mem, hinv, hcnt => by
+    rw [mul1LoopCPS]
+    have h0 : (cnt == 0) = true := beq_iff_eq.mpr (USize.toNat.inj hcnt)
+    rw [dite_eq_left h0]; exact hk _ _ _
+  | n + 1, bOff, oOff, cnt, carry, mem, hinv, hcnt => by
+    rw [mul1LoopCPS]
+    have h0 : ¬ (cnt == 0) = true := fun h => by
+      have := congrArg USize.toNat (beq_iff_eq.mp h); rw [hcnt] at this; cases this
+    rw [dite_eq_right h0]
+    have hsub : (cnt - 1).toNat = n := by
+      rw [usize_sub1_toNat (am_cnt_pos h0), hcnt]; rfl
+    exact mul1LoopCPS_eq_const_go P k mul hk n _ _ _ _ _ _ hsub
 
-private theorem addMul1LoopCPS_eq_const {α : Type} {res : α}
+private theorem addMul1LoopCPS_eq_const_go {α : Type} {res : α}
     (P : UInt64 → ByteArray → Prop)
     (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
-    (bOff oOff cnt : USize) (mul carry : UInt64) (mem : ByteArray)
-    (hsz : mem.size < USize.size)
-    (hfitB : bOff.toNat + cnt.toNat * 8 ≤ mem.size)
-    (hfitO : oOff.toNat + cnt.toNat * 8 ≤ mem.size)
-    (hinv : ∀ carryF mem',
-      (∀ hi sCarry sZero hasZeroInit okCarry okZero hhi,
-        addMul1Core hi sCarry sZero hasZeroInit okCarry okZero hhi
-          bOff oOff cnt mul carry mem hsz hfitB hfitO =
-          some (finishAddMulHi hi sCarry sZero hasZeroInit carryF okCarry okZero hhi, mem')) →
-      P carryF mem')
-    (hk : ∀ carryF mem' h, k carryF mem' h = res) :
-    addMul1LoopCPS P k bOff oOff cnt mul carry mem hsz hfitB hfitO hinv = res := by
-  rw [addMul1LoopCPS]
-  by_cases h0 : (cnt == 0) = true
-  · rw [dite_eq_left h0]; exact hk _ _ _
-  · rw [dite_eq_right h0]
-    exact addMul1LoopCPS_eq_const P k _ _ _ _ _ _ _ _ _ _ hk
-termination_by cnt.toNat
-decreasing_by
-  have hpos : 1 ≤ cnt.toNat := by
-    have hne : cnt ≠ 0 := by intro he; simp [he] at h0
-    exact Nat.pos_of_ne_zero fun hz => hne (USize.toNat.inj hz)
-  rw [usize_sub1_toNat hpos]; omega
+    (mul : UInt64) (hk : ∀ carryF mem' h, k carryF mem' h = res) :
+    ∀ (n : Nat) (bOff oOff cnt : USize) (carry : UInt64) (mem : ByteArray)
+      (hinv : AddMul1LoopInv P mul bOff oOff cnt carry mem), cnt.toNat = n →
+      addMul1LoopCPS P k mul bOff oOff cnt carry mem hinv = res
+  | 0, bOff, oOff, cnt, carry, mem, hinv, hcnt => by
+    rw [addMul1LoopCPS]
+    have h0 : (cnt == 0) = true := beq_iff_eq.mpr (USize.toNat.inj hcnt)
+    rw [dite_eq_left h0]; exact hk _ _ _
+  | n + 1, bOff, oOff, cnt, carry, mem, hinv, hcnt => by
+    rw [addMul1LoopCPS]
+    have h0 : ¬ (cnt == 0) = true := fun h => by
+      have := congrArg USize.toNat (beq_iff_eq.mp h); rw [hcnt] at this; cases this
+    rw [dite_eq_right h0]
+    have hsub : (cnt - 1).toNat = n := by
+      rw [usize_sub1_toNat (am_cnt_pos h0), hcnt]; rfl
+    exact addMul1LoopCPS_eq_const_go P k mul hk n _ _ _ _ _ _ hsub
 
 private theorem addMul_dite_const {p : Prop} [Decidable p] {α : Type} {x : α}
     {t : p → α} {e : ¬ p → α} (ht : ∀ h, t h = x) (he : ∀ h, e h = x) :
@@ -1568,10 +1785,10 @@ public theorem execAddMulHiCPS_eq {α : Type} (desc : AddMulDesc)
       addMul_dite_const (fun _ => addMulOutDispatch_none kOk kFail _) fun _ =>
       addMul_dite_const (fun _ =>
         addMul_dite_const
-          (fun _ => addMul1LoopCPS_eq_const _ _ _ _ _ _ _ _ _ _ _ _ fun _ _ _ =>
-            addMulOutDispatch_some kOk kFail _)
-          (fun _ => mul1LoopCPS_eq_const _ _ _ _ _ _ _ _ _ _ _ _ fun _ _ _ =>
-            addMulOutDispatch_some kOk kFail _))
+          (fun _ => addMul1LoopCPS_eq_const_go _ _ _
+            (fun _ _ _ => addMulOutDispatch_some kOk kFail _) _ _ _ _ _ _ _ rfl)
+          (fun _ => mul1LoopCPS_eq_const_go _ _ _ (fun _ _ _ => addMulOutDispatch_some kOk kFail _)
+            _ _ _ _ _ _ _ rfl))
         (fun _ => addMulOutDispatch_none kOk kFail _))
     (fun _ => addMulOutDispatch_none kOk kFail _))
     (fun _ => addMulOutDispatch_none kOk kFail _))

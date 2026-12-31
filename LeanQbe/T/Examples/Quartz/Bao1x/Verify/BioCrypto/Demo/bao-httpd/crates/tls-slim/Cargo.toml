@@ -1,0 +1,10 @@
+[package]
+name = "tls-slim"
+version = "0.1.0"
+edition = "2024"
+description = "Zero-alloc native-async TLS 1.3-only server (RFC 8446) for Baochip-1x"
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+subtle = { version = "2", default-features = false, features = ["core_hint_black_box"] }
+zeroize = { version = "1.9", default-features = false }

@@ -45,7 +45,7 @@ theorem bmc_arm64_bound_le_2048 : bmcCert.bound "aig_bmc" ≤ 2048 :=
   bmc_bound_le_2048
 
 /-- Concrete entry stack frame size emitted for AArch64 `"aig_bmc"`. -/
-theorem bmc_arm64_bound_eq : bmcCert.bound "aig_bmc" = 1936 :=
+theorem bmc_arm64_bound_eq : bmcCert.bound "aig_bmc" = 2000 :=
   bmc_bound_eq
 
 /-- Every function's frame size fits within `4096 B`. -/
