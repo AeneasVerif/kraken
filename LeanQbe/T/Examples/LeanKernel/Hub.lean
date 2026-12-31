@@ -1129,6 +1129,10 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Layer1bGlueTop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatHitAccel
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatHitCb
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatHitDefEq
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatHitDefEqBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatHitDefEqInfer
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatHitDefEqOps
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatHitDefEqSteps
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatHitWhnf
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWp
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LoopAlignDecodeWpCore

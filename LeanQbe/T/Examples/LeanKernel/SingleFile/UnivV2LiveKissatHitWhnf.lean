@@ -29,8 +29,10 @@ Wires the real live-hook (`cfg.base.hooks ≠ 0#64`) Kissat HIT+MISS+OOM path
 (`lk_tc_accel_dispatch` → `lk_cpp0_try_reduce_accel_gated` → `lk_sf_v2_accel_cb` →
 `lk_sf_v2_native_bin5_cb` → 12-pin `lk_sf_verify_env_pinned` + native `bv_solve_bytes_buf`)
 directly through the REAL compiled C0 TypeChecker engine (`lkSfTcEngineSccMod`) over
-`SfTcMemSafeInvAtMemReachEx` (supporting arbitrary `.lit`-bearing `evalNativeBinRc` expressions,
-ZERO `hCb`, ZERO `hJitExec`, ZERO `hΓ₀`, ZERO `TcLowerCicInvH`, ZERO global pin assumptions):
+`SfTcMemSafeInvAtMemReachEx` (supporting arbitrary `.lit`-bearing `evalNativeBinRc` expressions;
+`0` `hCb`, `0` `hJitExec`,
+`0` `hΓ₀`, `0` `TcLowerCicInvH`, `0` global pin assumptions — parametric only in the CIC
+hit-bridge `hHitToDyn` / `hToCic`):
 
 1. **`v2KissatHit_accelDispatch_memReach_semAt_ok`**: `lk_tc_accel_dispatch` in `semAt Γ1b k`
    (`minFloor + 3 * stepCost ≤ k ≤ maxB`) directly on `SfTcMemSafeInvAtMemReachEx` preserving
@@ -66,13 +68,13 @@ open TypeChecker.LocalCtxProofs (lkNameGenMem lkLocalCtxMem)
 open TypeChecker.EngineProofs (lkTypeCheckerMem lkKernelDiagMem lkTcSetErrSpec)
 open TypeChecker.EngineWpCore
   (lkTcWhnfSpec leanTcWhnfSpec leanTcWhnfAfterFvar leanTcWhnfLoop leanTcWhnfCoreSpec
-   cWrapExpE cCall cCall0 cCall1 cTag cInc cDec mTcFailOom mTcErrCode mAdoptTcOptRes
-   mTcStPool mRd32 mRd64 scopedRecDepthEnter)
+   cWrapExpE cCall cCall1 cInc cDec mTcFailOom mTcErrCode mAdoptTcOptRes
+   mRd32 scopedRecDepthEnter)
 open TypeChecker.EngineWpCore2 (lkTcCoreRecFns lkTcCoreStepEnv)
 open TypeChecker.EngineWpWhnf (leanTcWhnfCoreCachedSpec lkTcWhnfRemFns lkTcWhnfRemStepEnv)
 open TypeChecker.EngineWpFullRec
   (lkTcFullRecMod lkTcFullRecExterns
-   lkTcFullRecEnv lkTcFullRecBelow lkTcFullRecBelow_iff lkTcFullStepPrev
+   lkTcFullRecEnv lkTcFullRecBelow_iff lkTcFullStepPrev
    lkTcFullRecEnv_core_intro lkTcFullRecEnv_whnfRem_intro
    lkTcFullRecMod_mem_core lkTcFullRecMod_mem_whnfRem)
 open TypeChecker.EngineWpFullCic (lkMDataDepth)
@@ -96,7 +98,7 @@ open UnivTcDefEqDeltaWpBase (LkHeapNoDanglingH LkLiveObjAtH liveExprIn_liveObjAt
   liveExprIn_lkObjTagSpec lkExprTag)
 open UnivTcTotalTermBase
   (SfTcMemSafeCfg MsStep msStep_refl msStep_of_heapExt msStep_trans msStep_weaken_add1
-   RcReachMs rcReachMs_add1 liveExprIn_msStep liveExprIn_ne_zero diagRc
+   RcReachMs liveExprIn_msStep liveExprIn_ne_zero diagRc
    SfMemSafeCachesWf SfMemSafePairOk
    LiveLctxChainMemSafe liveLctxChainMemSafe_mono_on)
 open UnivTcTotalTermEnv (msLocRc AllocFramedIn)
@@ -845,11 +847,62 @@ private theorem khw_framed_post_free
 
 public section
 
-/-- **Live Kissat HIT+MISS `lk_tc_accel_dispatch` in `semAt Γ1b k` on `SfTcMemSafeInvAtMemReachEx`
+/-- Cache-predicate refinement of `SfTcMemSafeInvAtMemReachEx` preserving an arbitrary pure
+predicate `P_cs : SfTcCaches → Prop` (e.g., empty `mWhnf` / `defEq` caches) across live
+`lk_tc_accel_dispatch` and `lk_tc_unfold_definition` calls. -/
+@[expose] def v2KissatMsInvCs (cfg : SfTcMemSafeCfg) (rawBase : AllocMap)
+    (extInv : LkHeapMap → (BitVec 64 → Nat) → AllocMap → Mem 64 → Prop)
+    (P_cs : SfTcCaches → Prop)
+    (H : LkHeapMap) (R : BitVec 64 → Nat) (A : AllocMap) (F : Mem 64 → Prop)
+    (d k : Nat) (m : Mem 64) : Prop :=
+  ∃ (mF mExt mEnv : Mem 64) (H_real : LkHeapMap) (dyn : SfTcDyn) (cs : SfTcCaches)
+    (R_pin R_ext : BitVec 64 → Nat) (A_ext : AllocMap)
+    (ngPfx ngIdx : BitVec 64) (pfxNm : LkName) (lctxNodes : List (BitVec 64)),
+    let R_loc : BitVec 64 → Nat := fun p => msLocRc dyn cs R_pin ngPfx p + R_ext p
+    let R_tot : BitVec 64 → Nat := fun p => R_loc p + rcFull cfg.R_env R p
+    let A_base : AllocMap := allocMapUnion rawBase (allocMapUnion A_ext cs.bufLive)
+    P_cs cs ∧
+    F mF ∧ AllocFramedIn A mF ∧ LkExtFramed A (Eq mF) ∧
+    extInv H_real R_ext A_ext mExt ∧ SfEnvCovPinned cfg H_real mEnv ∧
+    RawBaseFramedIn cfg rawBase mEnv ∧ LkHeapStrictSub H H_real (rcSupp R_tot) ∧
+    (∀ p, rawBase p = none ∨ A_ext p = none) ∧
+    (∀ p, rawBase p = none ∨ cs.bufLive p = none) ∧
+    (∀ p, A_ext p = none ∨ cs.bufLive p = none) ∧
+    (∀ p, A_base p = none ∨ A p = none) ∧
+    LkHeapWf H_real ∧ LkHeapNoDanglingH H_real ∧
+    (∀ p ex, LiveExprIn H_real p ex → lkMDataDepth ex ≤ cfg.M ∧ LkExprEmptyMData ex) ∧
+    LkHeapMpzWf H_real ∧ LkHeapMpzBoundLe H_real ∧
+    (∀ p o, H_real p = some o → LkObjCsSzWf o) ∧
+    LkRcInv H_real R_tot ∧ (∀ p, rcSupp R_tot p → LkLiveObjAtH H_real p) ∧
+    SfMemSafeCachesWf H_real R_pin cs ∧ dyn.fl.toNat ≤ k ∧
+    (dyn.err = 0#32 → dyn.d1 = 0#64 ∧ dyn.d2 = 0#64 ∧ dyn.dn = 0#64) ∧
+    LkLiveObjAtH H_real dyn.d1 ∧ LkLiveObjAtH H_real dyn.d2 ∧ LkLiveObjAtH H_real dyn.dn ∧
+    lctxNodes.length = d ∧ LiveLctxChainMemSafe H_real lctxNodes dyn.head ∧
+    (dyn.lpP = 0#64 ∨ (∃ lps, LiveLpsIn H_real dyn.lpP lps ∧
+      (dyn.lpP = 1#64 ∨ HeapReach H_real (rcSupp cfg.R_env) dyn.lpP))) ∧
+    LiveNameIn H_real ngPfx pfxNm ∧ ngIdx.toNat ≤ 0xFFFFFFFF ∧
+    (LkTwoZoneExtInv cfg.rt H_real LkPersistMap.empty (allocMapUnion A_base A) ⋆
+     (msTcFixedMem cfg dyn ngPfx ngIdx ⋆ cs.mem cfg.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF)) m
+
+/-- Forget the extra cache predicate `P_cs` from `v2KissatMsInvCs`. -/
+theorem v2KissatMsInvCs_to_inv {cfg rawBase extInv P_cs H R A F d k m}
+    (h : v2KissatMsInvCs cfg rawBase extInv P_cs H R A F d k m) :
+    SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m := by
+  rcases h with ⟨mF, mE, mEnv, Hr, dy, cs, Rp, Re, Ae, np, ni, pn, nd, _, rest⟩
+  exact ⟨mF, mE, mEnv, Hr, dy, cs, Rp, Re, Ae, np, ni, pn, nd, rest⟩
+
+/-- Lift `SfTcMemSafeInvAtMemReachEx` into `v2KissatMsInvCs ... (fun _ => True)`. -/
+theorem v2KissatMsInvCs_of_inv {cfg rawBase extInv H R A F d k m}
+    (h : SfTcMemSafeInvAtMemReachEx cfg rawBase extInv H R A F d k m) :
+    v2KissatMsInvCs cfg rawBase extInv (fun _ => True) H R A F d k m := by
+  rcases h with ⟨mF, mE, mEnv, Hr, dy, cs, Rp, Re, Ae, np, ni, pn, nd, rest⟩
+  exact ⟨mF, mE, mEnv, Hr, dy, cs, Rp, Re, Ae, np, ni, pn, nd, trivial, rest⟩
+
+/-- **Live Kissat HIT+MISS `lk_tc_accel_dispatch` in `semAt Γ1b k` on `v2KissatMsInvCs`
 (`v2KissatHit_accelDispatch_memReach_semAt_ok`):**
 executes REAL compiled `lk_tc_accel_dispatch` → `lk_cpp0_try_reduce_accel_gated` →
 `lk_sf_v2_accel_cb` → `lk_sf_v2_native_bin5_cb` → `lk_sf_verify_env_pinned` + `bv_solve_bytes_buf`
-directly on `SfTcMemSafeInvAtMemReachEx` (preserving `cs`, `dyn.recD`, `dyn.maxRecD`, `dyn.fl`
+directly on `v2KissatMsInvCs` (preserving `cs` (`P_cs cs`), `dyn.recD`, `dyn.maxRecD`, `dyn.fl`
 identically on HIT/MISS and delivering `V2KissatLiveNb5Hit ∧ V2DynHitSoundB8 ∧ IsDefEqCastB`
 on every live hit!). -/
 theorem v2KissatHit_accelDispatch_memReach_semAt_ok
@@ -905,24 +958,26 @@ theorem v2KissatHit_accelDispatch_memReach_semAt_ok
     (hHitToDyn : ∀ eE H' res, V2KissatLiveNb5Hit lkenv mvM H' eE res →
       V2DynHitSoundB8 (bud := bud) (env := env) (oc := oc) (lkenv := lkenv) (v := v)
         (lps := lps) (Δ := Δ) PinPass H' eE res)
-    (hInv : SfTcMemSafeInvAtMemReachEx cfgMs rawBase
+    {P_cs : SfTcCaches → Prop}
+    (hInv : v2KissatMsInvCs cfgMs rawBase
       (SfV2KissatSoundExtInv ro cfg.base.rt cfg.base.pool cfg.base.hooks pAccelCb actx tcSt hkCfg
         mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev csH pExec cfg.R_env pes mvM rest
-        rawOuter F_outer 0#32) H R A F d kf m)
+        rawOuter F_outer 0#32) P_cs H R A F d kf m)
     (hd : denVOfHC (fun k => k ≤ 8) bud env oc lkenv lps v H Δ e e')
     (hRE : RcReachMs cfgMs.R_env R H e)
     (heT : HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' Aty)
     (hQ : ∀ ar H' m',
       MsStep cfgMs.R_env R (lkHeapMaskTwoZone H) (lkHeapMaskTwoZone H') →
-      SfTcMemSafeInvAtMemReachEx cfgMs rawBase
+      v2KissatMsInvCs cfgMs rawBase
         (SfV2KissatSoundExtInv ro cfg.base.rt cfg.base.pool cfg.base.hooks pAccelCb actx tcSt hkCfg
           mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev csH pExec cfg.R_env pes mvM rest
-          rawOuter F_outer 0#32) H' (if ar = 0#64 then R else rcAdd1 R ar) A F d kf m' →
+          rawOuter F_outer 0#32) P_cs H' (if ar = 0#64 then R else rcAdd1 R ar) A F d kf m' →
       (ar ≠ 0#64 →
         (∃ eE H_r, LiveExprIn H e eE ∧
           V2KissatLiveNb5Hit lkenv mvM H_r eE ar ∧
           V2DynHitSoundB8 (bud := bud) (env := env) (oc := oc) (lkenv := lkenv) (v := v)
             (lps := lps) (Δ := Δ) PinPass H_r eE ar) ∧
+        (∃ rc : Nat, LiveExprIn H' ar (.lit (.natVal rc))) ∧
         ∃ r', denVOfHC (fun k => k ≤ 8) bud env oc lkenv lps v H' Δ ar r' ∧
           IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' r' Aty) →
       Q (ar, ()) m') :
@@ -933,9 +988,9 @@ theorem v2KissatHit_accelDispatch_memReach_semAt_ok
   have hSpec : lkTcAccelDispatchSpec Ψ (cfgMs.tc, e, ()) m Q (fun _ _ _ _ => False) := by
     obtain ⟨eE, hE, _, hcohE, htrE⟩ := hd
     rcases hInv with ⟨mF, mExt, mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm,
-      lctxNodes, hmF, hAF, hFrF, hPlug, hmEnvMs, hRawFr, hSub, hDisjRE, hDisjRC, hDisjEC, hDisjBA,
-      hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen,
-      hch, hlp, hng, hngIdx, hm⟩
+      lctxNodes, hPcs, hmF, hAF, hFrF, hPlug, hmEnvMs, hRawFr, hSub, hDisjRE, hDisjRC, hDisjEC,
+      hDisjBA, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3,
+      hlen, hch, hlp, hng, hngIdx, hm⟩
     let extInv := SfV2KissatSoundExtInv ro cfg.base.rt cfg.base.pool cfg.base.hooks pAccelCb actx
       tcSt hkCfg mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev csH pExec cfg.R_env pes mvM rest
       rawOuter F_outer 0#32
@@ -1000,7 +1055,7 @@ theorem v2KissatHit_accelDispatch_memReach_semAt_ok
         exact hQ 0#64 H m' (msStep_refl _ _ _)
           (by rw [ite_eq_left rfl]
               exact ⟨mF, mExt', mEnv, H_real, dyn, cs, R_pin, R_ext, A_ext, ngPfx, ngIdx, pfxNm,
-                lctxNodes, hmF, hAF, hFrF, hRepackH 0#32 hits misses (rej + 1#64) mExt' hmE',
+                lctxNodes, hPcs, hmF, hAF, hFrF, hRepackH 0#32 hits misses (rej + 1#64) mExt' hmE',
                 hmEnvMs, hRawFr, hSub, hDisjRE, hDisjRC, hDisjEC, hDisjBA, hwf, hnd, hmd, hmpz,
                 hmpzLe, hcsSz, hrc, hLive, hcsWf, hfl, herr0, hd1, hd2, hd3, hlen, hch, hlp, hng,
                 hngIdx, by
@@ -1037,7 +1092,7 @@ theorem v2KissatHit_accelDispatch_memReach_semAt_ok
       exact hQ 0#64 H m2 (msStep_refl _ _ _)
         (by rw [ite_eq_left rfl]
             exact ⟨mF, mExt, mEnv, H_real, { dyn with err := err' }, cs, R_pin, R_ext, A_ext,
-              ngPfx, ngIdx, pfxNm, lctxNodes, hmF, hAF, hFrF, hPlug, hmEnvMs, hRawFr, hSub,
+              ngPfx, ngIdx, pfxNm, lctxNodes, hPcs, hmF, hAF, hFrF, hPlug, hmEnvMs, hRawFr, hSub,
               hDisjRE, hDisjRC, hDisjEC, hDisjBA, hwf, hnd, hmd, hmpz, hmpzLe, hcsSz, hrc, hLive,
               hcsWf, hfl, fun h => herr0 (hE0 h), hd1, hd2, hd3, hlen, hch, hlp, hng, hngIdx,
               by rw [hAfull_eq]; fperm hm2⟩)
@@ -1225,7 +1280,7 @@ theorem v2KissatHit_accelDispatch_memReach_semAt_ok
             (allocMapUnion A_bc (allocMapUnion A_ext' A)) ⋆
            msTcFixedMem cfgMs dyn' ngPfx ngIdx ⋆ cs.mem cfgMs.st ⋆
            Eq mEnv' ⋆ Eq mExt' ⋆ Eq mF) mX →
-          SfTcMemSafeInvAtMemReachEx cfgMs rawBase extInv H_sub'
+          v2KissatMsInvCs cfgMs rawBase extInv P_cs H_sub'
             (if ar = 0#64 then R else rcAdd1 R ar) A F d kf mX := by
         intro dyn' mX h1 h2 h3 h4 h5 h6 herr' hmX
         have hLocEq : msLocRc dyn' cs R_pin ngPfx = R_loc0 := by
@@ -1234,7 +1289,7 @@ theorem v2KissatHit_accelDispatch_memReach_semAt_ok
             rcFull cfgMs.R_env (if ar = 0#64 then R else rcAdd1 R ar) p) = R_tot3 := by
           funext q; simp only [hLocEq, R_tot3, hRenv]
         refine ⟨mF, mExt', mEnv', H_r', dyn', cs, R_pin, R_ext', A_ext', ngPfx, ngIdx, pfxNm,
-          lctxNodes, hmF, hAF, hFrF, hPlug3, hmEnv3Ms, hRawFr3, hRtotEq.symm ▸ hSub3,
+          lctxNodes, hPcs, hmF, hAF, hFrF, hPlug3, hmEnv3Ms, hRawFr3, hRtotEq.symm ▸ hSub3,
           hDisjRE3, hDisjRC, hDisjEC3, hDisjBA3, hAlg3.1, hAlg3.2.1,
           fun p ex hex => by rw [hM0]; exact hAlg3.2.2.1 p ex hex,
           hAlg3.2.2.2.1, hAlg3.2.2.2.2.1, hAlg3.2.2.2.2.2.1,
@@ -1266,7 +1321,15 @@ theorem v2KissatHit_accelDispatch_memReach_semAt_ok
                   unfold H_sub' lkHeapReachPart; rw [ite_eq_left hr]; exact hp,
                   rfl, rfl, rfl, rfl⟩)
                 (heapClosed_reach H_r' _) hrReach hrL_r
-            exact ⟨⟨eE, H_r', hE, hL, hD⟩,
+            have hrLit : ∃ rc : Nat, LiveExprIn H_sub' ar (.lit (.natVal rc)) := by
+              rcases hL.2 with ⟨_, _, b0, b1, wc, _, hwp, _, _, _, _, _, _, hOutL, _⟩
+              exact ⟨(evalNativeBinRc bvSolveBufUnit.mod "bv_solve_bytes_buf" b0 b1 wc hwp).toNat,
+                liveExprIn_mono_on
+                  (fun p o hr hp => ⟨o, by
+                    unfold H_sub' lkHeapReachPart; rw [ite_eq_left hr]; exact hp,
+                    rfl, rfl, rfl, rfl⟩)
+                  (heapClosed_reach H_r' _) hrReach hOutL⟩
+            exact ⟨⟨eE, H_r', hE, hL, hD⟩, hrLit,
               ⟨r', ⟨rE, hrL_sub, hlcR, hcohR, htrR⟩, hDef⟩⟩)
   have hMem : Extern.mk "lk_tc_accel_dispatch" [i64, i64] [i64] ∈ lkTcFullRecMod.externs := by mext
   exact sfMpzBoundLe_lift_clean_externs_Γ1b api ro hΨM hΨLe hk3 hkb
@@ -1334,18 +1397,19 @@ theorem v2KissatHit_unfoldDef_hit_semAt_ok
     (hHitToDyn : ∀ eE H' res, V2KissatLiveNb5Hit lkenv mvM H' eE res →
       V2DynHitSoundB8 (bud := bud) (env := env) (oc := oc) (lkenv := lkenv) (v := v)
         (lps := lps) (Δ := Δ) PinPass H' eE res)
-    (hInv : SfTcMemSafeInvAtMemReachEx cfgMs rawBase
+    {P_cs : SfTcCaches → Prop}
+    (hInv : v2KissatMsInvCs cfgMs rawBase
       (SfV2KissatSoundExtInv ro cfg.base.rt cfg.base.pool cfg.base.hooks pAccelCb actx tcSt hkCfg
         mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev csH pExec cfg.R_env pes mvM rest
-        rawOuter F_outer 0#32) H R A F d kf m)
+        rawOuter F_outer 0#32) P_cs H R A F d kf m)
     (hd : denVOfHC (fun k => k ≤ 8) bud env oc lkenv lps v H Δ e e')
     (hRE : RcReachMs cfgMs.R_env R H e)
     (heT : HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' Aty)
     (hMiss : ∀ H1 m1, MsStep cfgMs.R_env R (lkHeapMaskTwoZone H) (lkHeapMaskTwoZone H1) →
-      SfTcMemSafeInvAtMemReachEx cfgMs rawBase
+      v2KissatMsInvCs cfgMs rawBase
         (SfV2KissatSoundExtInv ro cfg.base.rt cfg.base.pool cfg.base.hooks pAccelCb actx tcSt hkCfg
           mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev csH pExec cfg.R_env pes mvM rest
-          rawOuter F_outer 0#32) H1 R A F d kf m1 →
+          rawOuter F_outer 0#32) P_cs H1 R A F d kf m1 →
       let Γ' := semAt (foldFnEnv ro Ψ1b (sfCanonΓL1 lkSfRtLiveMod ro) lkSfAccHookMod.fns)
         (k - stepCost)
       cCall Γ' "lk_obj_tag" [i64] [i32] (e, ()) (fun (t, ()) m2 =>
@@ -1355,15 +1419,17 @@ theorem v2KissatHit_unfoldDef_hit_semAt_ok
           cCall Γ' "lk_tc_unfold_definition_core" [i64, i64] [i64] (cfgMs.tc, e, ()) Q m2) m1)
     (hQ : ∀ ar H' m',
       MsStep cfgMs.R_env R (lkHeapMaskTwoZone H) (lkHeapMaskTwoZone H') →
-      SfTcMemSafeInvAtMemReachEx cfgMs rawBase
+      v2KissatMsInvCs cfgMs rawBase
         (SfV2KissatSoundExtInv ro cfg.base.rt cfg.base.pool cfg.base.hooks pAccelCb actx tcSt hkCfg
           mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev csH pExec cfg.R_env pes mvM rest
-          rawOuter F_outer 0#32) H' (if ar = 0#64 then R else rcAdd1 R ar) A F d kf m' →
+          rawOuter F_outer 0#32) (fun cs => ar ≠ 0#64 → P_cs cs) H'
+        (if ar = 0#64 then R else rcAdd1 R ar) A F d kf m' →
       (ar ≠ 0#64 →
         (∃ eE H_r, LiveExprIn H e eE ∧
           V2KissatLiveNb5Hit lkenv mvM H_r eE ar ∧
           V2DynHitSoundB8 (bud := bud) (env := env) (oc := oc) (lkenv := lkenv) (v := v)
             (lps := lps) (Δ := Δ) PinPass H_r eE ar) ∧
+        (∃ rc : Nat, LiveExprIn H' ar (.lit (.natVal rc))) ∧
         ∃ r', denVOfHC (fun k => k ≤ 8) bud env oc lkenv lps v H' Δ ar r' ∧
           IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' r' Aty) →
       Q (ar, ()) m') :
@@ -1383,9 +1449,10 @@ theorem v2KissatHit_unfoldDef_hit_semAt_ok
       dsimp only [TypeChecker.State.lkTcState_fns, TypeChecker.State.lkTcStateSrc_fns]; mfn
     exact List.mem_cons_of_mem _ (List.mem_map.mpr
       ⟨TypeChecker.State.lk_tc_unfold_definition, List.mem_filter.mpr ⟨hInOwn, rfl⟩, rfl⟩)
+  have hInv0 := v2KissatMsInvCs_to_inv hInv
   have hR0 : ∃ R0, (cell64 cfgMs.tc cfgMs.st ⋆ cell64 cfgMs.st cfgMs.rt ⋆
       cell64 (cfgMs.tc + 104#64) cfgMs.hooks ⋆ R0) m := by
-    rcases hInv with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    rcases hInv0 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hm⟩
     unfold msTcFixedMem lkTypeCheckerMem at hm; exact ⟨_, by fperm hm⟩
   obtain ⟨R0, hmR0⟩ := hR0
@@ -1398,33 +1465,48 @@ theorem v2KissatHit_unfoldDef_hit_semAt_ok
     hΨinM hΨM hΨLe hΨNb hCkM hDqM (k := k - stepCost) (by omega) (by omega)
     cfg cfgMs hCfgEq hmE hBP hHooksNe hCb0 hCbBind hEnvPin hEnvPinOut hHeapPinOut hHitToDyn
     hInv hd hRE heT fun ar H1 m1 hMs1 hInv1 hHit1 => ?_, fun _ _ hp => hp⟩
+  have hInv1Raw := v2KissatMsInvCs_to_inv hInv1
   have hErr1 : ∃ err Re, (cell (t := i32) (cfgMs.tc + 72#64) err ⋆ Re) m1 := by
-    rcases hInv1 with ⟨_, _, _, _, dyn1, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hm1⟩
+    rcases hInv1Raw with ⟨_, _, _, _, dyn1, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hm1⟩
     unfold msTcFixedMem lkTypeCheckerMem lkKernelDiagMem at hm1; exact ⟨dyn1.err, _, by fperm hm1⟩
   obtain ⟨err, Re, hmErr⟩ := hErr1
   refine ⟨err, Re, hmErr, ?_⟩
+  have hMkZero : ∀ {H' m'},
+      SfTcMemSafeInvAtMemReachEx cfgMs rawBase extInv H' R A F d kf m' →
+      v2KissatMsInvCs cfgMs rawBase extInv (fun cs => (0#64 : BitVec 64) ≠ 0#64 → P_cs cs) H'
+        (if (0#64 : BitVec 64) = 0#64 then R else rcAdd1 R 0#64) A F d kf m' := by
+    intro H' m' h
+    rw [ite_eq_left rfl]
+    rcases h with ⟨mF, mE, mEnv, Hr, dy, cs, Rp, Re, Ae, np, ni, pn, nd, rest⟩
+    exact ⟨mF, mE, mEnv, Hr, dy, cs, Rp, Re, Ae, np, ni, pn, nd, fun h0 => absurd rfl h0, rest⟩
   by_cases herr : err ≠ 0#32
   · rw [ite_eq_left herr]
     by_cases har0 : ar ≠ 0#64
     · rw [ite_eq_left har0]
       have hDecMem : Extern.mk "lk_dec" [i64, i64] [i32] ∈ lkTcFullRecMod.externs := by mext
-      rw [ite_eq_right har0] at hInv1
+      rw [ite_eq_right har0] at hInv1Raw
       refine ⟨_, sfMpzBoundLe_lift_clean_externs_Γ1b api ro hΨM hΨLe (k := k - stepCost)
         (by omega) (by omega) _ hDecMem (by decide) (by decide) _ _ _
         (fun _ _ _ _ => False) (fun _ _ _ _ => False)
         (sfMpzBoundLe_lift_asm (sfAssemblyCore_compiledCalleeEnv Ψ).hDecExt _ _ _ _
-          (msReach_lk_dec_spec hInv1 (fun hle h => khw_extInv_mono hle h)
+          (msReach_lk_dec_spec hInv1Raw (fun hle h => khw_extInv_mono hle h)
             (fun h => khw_extInv_framed h) fun _ H2 m2 hMs2 hInv2 =>
-              hQ 0#64 H2 m2 (khw_msStep_mask_trans hInv hMs1 (msStep_mask hMs2))
-                (by rw [ite_eq_left rfl]; exact hInv2) (fun h => absurd rfl h))),
+              hQ 0#64 H2 m2 (khw_msStep_mask_trans hInv0 hMs1 (msStep_mask hMs2))
+                (hMkZero hInv2) (fun h => absurd rfl h))),
         fun _ _ hp => hp⟩
     · rw [ite_eq_right har0]
       have haEq : ar = 0#64 := Decidable.of_not_not har0; subst haEq
-      exact hQ 0#64 H1 m1 hMs1 hInv1 (fun h => absurd rfl h)
+      rw [ite_eq_left rfl] at hInv1Raw
+      exact hQ 0#64 H1 m1 hMs1 (hMkZero hInv1Raw) (fun h => absurd rfl h)
   · rw [ite_eq_right herr]
     by_cases har0 : ar ≠ 0#64
-    · rw [ite_eq_left har0]; exact hQ ar H1 m1 hMs1 hInv1 hHit1
+    · rw [ite_eq_left har0]
+      have hInv1' : v2KissatMsInvCs cfgMs rawBase extInv (fun cs => ar ≠ 0#64 → P_cs cs) H1
+          (if ar = 0#64 then R else rcAdd1 R ar) A F d kf m1 := by
+        rcases hInv1 with ⟨mF, mE, mEnv, Hr, dy, cs, Rp, Re, Ae, np, ni, pn, nd, hP, rest⟩
+        exact ⟨mF, mE, mEnv, Hr, dy, cs, Rp, Re, Ae, np, ni, pn, nd, fun _ => hP, rest⟩
+      exact hQ ar H1 m1 hMs1 hInv1' hHit1
     · rw [ite_eq_right har0]
       have haEq : ar = 0#64 := Decidable.of_not_not har0; subst haEq
       rw [ite_eq_left rfl] at hInv1
@@ -2017,7 +2099,7 @@ theorem v2KissatHit_whnf_compiled_sound
         have hAcc := v2KissatHit_accelDispatch_memReach_semAt_ok api apiP ro Ψ_in Ψ Ψ1b
           hΨinM hΨM hΨLe hΨNb hCkM hDqM (k := B_ext) (Nat.le_refl _) hBextMax
           cfg cfgMs hCfgEq hmE hBP hHooksNe hCb0 hCbBind hEnvPin hEnvPinOut hHeapPinOut hHitToDyn
-          hInv2 hd hRE heT
+          (v2KissatMsInvCs_of_inv hInv2) hd hRE heT
           (Q := fun (ar, ()) m3 =>
             ∃ H3, MsStep cfgMs.R_env R (lkHeapMaskTwoZone H) (lkHeapMaskTwoZone H3) ∧
               SfTcMemSafeInvAtMemReachEx cfgMs rawBase extInv H3
@@ -2029,7 +2111,8 @@ theorem v2KissatHit_whnf_compiled_sound
                     (lps := lps) (Δ := Δ) PinPass H_r eE ar) ∧
                 ∃ r', denVOfHC (fun k => k ≤ 8) bud env oc lkenv lps v H3 Δ ar r' ∧
                   IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' r' Aty))
-          (fun ar H3 m3 hMs3 hI3 hH3 => ⟨H3, hMs3, hI3, hH3⟩)
+          (fun ar H3 m3 hMs3 hI3 hH3 =>
+            ⟨H3, hMs3, v2KissatMsInvCs_to_inv hI3, fun h => let ⟨h1, _, h2⟩ := hH3 h; ⟨h1, h2⟩⟩)
         refine ⟨_, hLift3 (ex := Extern.mk "lk_tc_accel_dispatch" [i64, i64] [i64])
           (by mext) hAcc, ?_⟩
         rintro ⟨ar, ⟨⟩⟩ m3 ⟨H3, hMs3, hInv3, hHit3⟩
@@ -2256,6 +2339,8 @@ theorem v2KissatHit_whnf_mvKissatCic_compiled_sound
 
 end
 
+#assert_std3 v2KissatMsInvCs_to_inv
+#assert_std3 v2KissatMsInvCs_of_inv
 #assert_std3 v2KissatHit_accelDispatch_memReach_semAt_ok
 #assert_std3 v2KissatHit_unfoldDef_hit_semAt_ok
 #assert_std3 v2KissatHit_whnf_compiled_sound

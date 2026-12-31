@@ -30,27 +30,32 @@ AND `(← Lean.Meta.whnf ci.type).isForall = false` on `lkSfV2LiveKissatHitX64_z
 Instantiates MR 215 (`UnivV2LiveKissatHitCb` → `UnivV2LiveKissatHitAccel` →
 `UnivV2LiveKissatHitWhnf` → `UnivV2LiveKissatHitDefEq`) directly on the **REAL compiled
 `1,345`-function, `670 KB`, `8 MiB`-stack Kissat-enabled x86-64 binary `lkSfV2KissatX64Img`**
-with **ZERO semantic hypotheses** (`0` `hCb`, `0` `hCbBind`, `0` `hJitExec`, `0` `hTc4`,
-`0` `hΓ₀`, `0` `TcLowerCicInvH`, `0` global pin assumptions):
+with `0` `hCb`, `0` `hCbBind`, `0` `hJitExec`, `0` `hTc4`, `0` `hΓ₀`, `0` `TcLowerCicInvH`,
+and `0` global pin assumptions (parametric ONLY in the CIC hit-bridge `hToCic`):
 
 1. **`lkSfV2KissatX64_bvSolve_byteSemRoRel8M`**: direct `Amd64.Native.byteSemRoRel8M` on
    `"bv_solve_bytes_buf"` inside `lkSfV2KissatX64Img` (`2048 B` stack bound, `bvSolveBufPost`:
    `obs.rc = 20#64 → prog.Unsat`, plus `Returns → bvSolveBufPost`)!
-2. **`lkSfV2KissatX64_tcIsDefEq_mvKissatCic_canonΓ_sound`**: direct ZERO-semantic-hypothesis
-   instantiation of `v2KissatHit_tcIsDefEq_mvKissatCic_compiled_sound` onto the real compiled
-   `1,345`-fn binary environment **`lkSfV2X64CanonΓ ro "lk_tc_is_def_eq"`** (`12`-pin
-   `mv_kissat_cic` + LIVE `.lit`-bearing Tier-2 Kissat HIT via `lk_sf_v2_accel_cb` →
-   `bv_solve_bytes_buf`, proving Full-CIC `IsDefEqCastB`)!
-3. **`lkSfV2KissatX64_adIsDefEq_and_modeVWithJit_x64_sound`**: real compiled `8 MiB` x86-64
+2. **`lkSfV2KissatX64_tcWhnf_mvKissatCic_canonΓ_sound`**: direct instantiation of
+   `v2KissatHit_whnf_mvKissatCic_compiled_sound` onto **`lkSfV2X64CanonΓ ro "lk_tc_whnf"`**,
+   directly exposing the compiled X64 `lk_tc_whnf` live Kissat HIT (`ar = .lit (.natVal 20) ≠ 0`)!
+3. **`lkSfV2KissatX64_tcIsDefEq_mvKissatCic_canonΓ_sound`**: direct instantiation of
+   `v2KissatHit_tcIsDefEq_mvKissatCic_compiled_sound` onto the real compiled `1,345`-fn binary
+   environment **`lkSfV2X64CanonΓ ro "lk_tc_is_def_eq"`** (`12`-pin `mv_kissat_cic` + LIVE
+   `Nat`-literal Tier-2 Kissat HIT via `leanTcDefEqCoreAfterBool` → `lk_tc_unfold_definition` →
+   `lk_tc_accel_dispatch` → `lk_sf_v2_accel_cb` → `bv_solve_bytes_buf` → `.lit (.natVal 20)` →
+   `lk_lit_eq` → **`1#32` (`LK_TC_TRUE`)**, proving Full-CIC `IsDefEqCastB`)!
+4. **`lkSfV2KissatX64_adIsDefEq_and_modeVWithJit_x64_sound`**: real compiled `8 MiB` x86-64
    `lkSfV2KissatX64Img` theorem uniting `lkSfV2KissatX64_modeVWithJit_fnSpecGen_8M`
    (`x64Target.FnSpecGen ≤ 8 MiB`) + `v2KissatHit_adIsDefEq_compiled_sound` lifted directly into
    **`lkSfV2X64CanonΓ ro "lk_sf_v2_ad_is_def_eq"`**!
-4. **`lkSfV2LiveKissatHitX64_zero_hyp_witness`**: compile-time `MetaM`-verified `0`-hyp
+5. **`lkSfV2LiveKissatHitX64_zero_hyp_witness`**: compile-time `MetaM`-verified `0`-hyp
    constructive anti-vacuity X64 witness on BOTH `∀ x : BitVec 8, (x ^^^ x) = 0#8`
    (`kissatXorSelfProgBytes`) AND `∀ x y : BitVec 1, ((x &&& y) ||| x) = x`
    (`kissatUnsatProgBytes`), SAT negative control (`kissatSatProgBytes`),
-   `tcNoLitProjMData = false`, 12-pin `mv_kissat_cic`, `evalNativeBinRc = 20`, live
-   `hits = 0 → 1`, and direct `Amd64.Native.byteSemRoRel8M` on `lkSfV2KissatX64Img`!
+   `tcNoLitProjMData = false`, 12-pin `mv_kissat_cic`, `hGoal` satisfaction on `(eUnsat,
+   lkenvPinWit8K)`, `evalNativeBinRc = 20`, live `hits = 0 → 1`, and direct
+   `Amd64.Native.byteSemRoRel8M` on `lkSfV2KissatX64Img`!
 -/
 
 set_option autoImplicit false
@@ -67,6 +72,7 @@ open LeanQbe.T.Examples.Native.BvSolve LeanQbe.T.Examples.Native.NativeBvSolvePr
 open LeanQbe.T.Examples.LeanKernel
 open Runtime.LeanObj Runtime.Spec Runtime.ProofsTwoZoneExt
 open Core.Spec Core.ProofsTwoZone
+open Core.ProofsCoreAlgReplace (lkExprAppNumArgs)
 open Env.Spec Env.ProofsWhnf
 open Spec Spec.Model Spec.ModelCastBase Spec.Consistency Spec.TcEnvMetaCastCore
 open TypeChecker.Spec TypeChecker.DefEq
@@ -83,13 +89,13 @@ open SingleFile.UnivDecodeHelpersWp8
 open SingleFile.UnivKissat10ModeVStepsAccel
   (kissatUnsatBA kissatFuelBA kissatFuelBA_size bvSolve_kissatUnsat_8K_qbe3WpSingleton)
 open SingleFile.UnivTcCicEnvWpInv (SfTcDyn SfTcCaches)
-open SingleFile.UnivTcCicEnvWpCacheBase (sfGetMap sfGetPset)
+open SingleFile.UnivTcCicEnvWpCacheBase (sfGetMap)
 open SingleFile.UnivTcCicUnifiedWpBase (SfUnifiedTcCfg)
-open SingleFile.UnivTcWhnfDeepWpBase (rcSupp rcFull LkRcInv LkHeapMpzWf)
+open SingleFile.UnivTcWhnfDeepWpBase (rcAdd1 rcSupp rcFull LkRcInv LkHeapMpzWf)
 open SingleFile.UnivTcWhnfDeepWpInstBase (allocMapUnion)
 open SingleFile.UnivTcDefEqDeltaWpBase (LkHeapNoDanglingH LkLiveObjAtH lkExprTag)
 open SingleFile.UnivTcTotalTermBase
-  (SfTcMemSafeCfg MsStep RcReachMs SfMemSafeCachesWf LiveLctxChainMemSafe)
+  (SfTcMemSafeCfg MsStep RcReachMs lkExprGetAppFn SfMemSafeCachesWf LiveLctxChainMemSafe)
 open SingleFile.UnivTcTotalTermEnv (msLocRc AllocFramedIn)
 open SingleFile.UnivAlgNatRecWpBase (LkHeapMpzBoundLe)
 open SingleFile.UnivTcCicRuntimeWpBase (LkExprEmptyMData)
@@ -105,6 +111,8 @@ open SingleFile.UnivV2KissatSoundCbExec SingleFile.UnivV2KissatSoundCb
 open SingleFile.UnivV2AccelTcSafeBase (lkSfV2AllocTcSpec)
 open SingleFile.UnivV2AccelTcSafeCbLifts (sfV2AccelCbEnv lkSfV2CbAll_fns)
 open SingleFile.UnivV2Tc4DischargeMeta (tcNoLitProjMData)
+open SingleFile.UnivV2LiveKissatHitWhnf
+open SingleFile.UnivV2LiveKissatHitDefEqBase
 open SingleFile.UnivV2LiveKissatHitDefEq
 open LeanQbeTest.T.Lk4fSingleFileCommon
 open LeanQbeTest.T.Lk4fSingleFileX64RtCert
@@ -122,6 +130,14 @@ open scoped LeanQbe.T.FC
 /-! ## 0. Private Export, Infix, Monotonicity, & `sfV2AccelCbEnv` → `lkSfV2X64CanonΓPlain` -/
 
 private theorem bvSolve_mem_roExports : "bv_solve_bytes_buf" ∈ lkSfV2RoExports := by decide
+
+private theorem lk_tc_whnf_mem_tcEngine :
+    "lk_tc_whnf" ∈ lkSfTcEngine_fns.map Fn.name := by
+  have hCore : TypeChecker.Whnf.lk_tc_whnf ∈ TypeChecker.EngineWpCore2.lkTcCoreRecFns := by
+    unfold TypeChecker.EngineWpCore2.lkTcCoreRecFns
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)
+  exact List.mem_map_of_mem (UnivTcBudgetStepSoundBase.lkTcFullRecMod_fns_sub_l2 _
+    (TypeChecker.EngineWpFullRec.lkTcFullRecMod_mem_core hCore))
 
 private theorem lk_tc_is_def_eq_mem_tcEngine :
     "lk_tc_is_def_eq" ∈ lkSfTcEngine_fns.map Fn.name := by
@@ -400,7 +416,7 @@ private theorem khx_accelCbEnv_le_canonPlain (ro : RoState) :
 /-- **Direct Real x86-64 `Amd64.Native.byteSemRoRel8M` for `"bv_solve_bytes_buf"` inside the
 `1,345`-fn `lkSfV2KissatX64Img` Binary (`lkSfV2KissatX64_bvSolve_byteSemRoRel8M`):**
 certifies the exact native x86-64 Kissat SAT solver machine code inside `lkSfV2KissatX64Img`
-under `Amd64.Native.byteSemRoRel8M` (`2048 B` stack bound, ZERO semantic hypotheses!): whenever
+under `Amd64.Native.byteSemRoRel8M` (`2048 B` stack bound, `0` semantic hypotheses): whenever
 `bv_solve_bytes_buf` returns `20#64`, `ins[0]` parses as a `BVP1` UNSAT bitvector formula! -/
 theorem lkSfV2KissatX64_bvSolve_byteSemRoRel8M (workCap : Nat := 8192) :
     lkSfV2KissatX64Img.Spec Amd64.Native.byteSemRoRel8M (bvSolveBufDom workCap)
@@ -438,15 +454,136 @@ theorem lkSfV2KissatX64_bvSolve_byteSemRoRel8M (workCap : Nat := 8192) :
 attribute [local irreducible] lkSfV2X64CanonΓ
 
 /-- **Real Compiled `1,345`-Fn `lkSfV2KissatX64Img` (`lkSfV2X64CanonΓ ro`) Live Kissat HIT
+Full-CIC Soundness for `lk_tc_whnf` (`lkSfV2KissatX64_tcWhnf_mvKissatCic_canonΓ_sound`):**
+directly instantiates `v2KissatHit_whnf_mvKissatCic_compiled_sound` onto the real compiled
+`8 MiB` x86-64 `lkSfV2TcX64BudgetApi` + `lkSfV2TcX64PlainBudgetApi` and lifts directly into
+**`lkSfV2X64CanonΓ ro "lk_tc_whnf"`** (`0` `hCb`, `0` `hCbBind`, `0` `hJitExec`, `0` `hTc4`,
+`0` `hΓ₀`, `0` `TcLowerCicInvH`, `0` global pin assumptions; parametric only in the CIC hit-bridge
+`hToCic`), directly exposing the live Tier-2 Kissat HIT return (`ar = .lit (.natVal 20) ≠ 0`)! -/
+theorem lkSfV2KissatX64_tcWhnf_mvKissatCic_canonΓ_sound
+    (ro : RoState)
+    {C : NativeBinSyntaxCodec} {symIdx : VExpr}
+    {budSub bud : VBudget} {env : Spec.VEnv}
+    {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}
+    {v : Nat → Nat} {okV : List LkName → Prop}
+    (cfg : SfUnifiedTcCfg (fun k => k ≤ 8) bud env oc lkenv v okV)
+    (cfgMs : SfTcMemSafeCfg)
+    (hCfgEq : cfgMs.tc = cfg.base.tc ∧ cfgMs.st = cfg.base.st ∧ cfgMs.rt = cfg.base.rt ∧
+      cfgMs.pool = cfg.base.pool ∧ cfgMs.envP = cfg.base.envP ∧ cfgMs.envVer = cfg.base.envVer ∧
+      cfgMs.hooks = cfg.base.hooks ∧ cfgMs.defSafety = cfg.base.defSafety ∧
+      cfgMs.natMax = cfg.base.natMax ∧ cfgMs.M = 0 ∧
+      cfgMs.R_env = cfg.R_env ∧ cfgMs.lkenv = lkenv)
+    (hTr : TrEnvCastB (fun k => k ≤ 8) budSub bud env oc lkenv)
+    (hmE : TcCastMeta (fun k => k ≤ 8) bud env oc lkenv)
+    {pAccelCb actx tcSt hkCfg mvTrig mctx nbTrig nbCtx
+      pins np tbl singH rsl ev csH pExec e : BitVec 64}
+    {pes : List PinEntryTuple} {mvM : UnivModeVBlob}
+    {rest : Bag} {rawBase rawOuter A : AllocMap} {F_outer F : Mem 64 → Prop}
+    {H : LkHeapMap} {R : BitVec 64 → Nat} {d : Nat}
+    {e' Aty : VExpr} {lps : List LkName} {Δ : VLCtx}
+    {m : Mem 64} {Q : Post [i64]}
+    (hHooksNe : cfg.base.hooks ≠ 0#64) (hCb0 : pAccelCb ≠ 0#64)
+    (hCbAddr : ro.codeAddr "lk_sf_v2_accel_cb" = some pAccelCb)
+    (hEnvPin : ∀ mEnv, cfgMs.envMemPin mEnv →
+      lkEnvCovPinsCacheSound lkenv cfg.base.envP pins np pes mvM.pins mEnv)
+    (hEnvPinOut : ∀ mEnv,
+      lkEnvCovPinsCacheSound lkenv cfg.base.envP pins np pes mvM.pins mEnv →
+      cfgMs.envMemPin mEnv)
+    (hHeapPinOut : ∀ H_r, cfgMs.heapEnvPin H_r)
+    (hPinsEq : mvM.pins =
+      ((kwPinSpecs kissatWorkCap8K 20).map fun p => ⟨p.name, p.expected, p.pinKind⟩))
+    (hToCic : ∀ eE H' res, lkSfEnvPassesPins lkenv (kwPinSpecs kissatWorkCap8K 20) →
+      V2KissatLiveNb5Hit lkenv mvM H' eE res →
+      V2MvKissatCicHitB8 C bud env oc lkenv v lps Δ symIdx H' eE res)
+    (hEmpAt : ∃ (mF mExt mEnv : Mem 64) (H_real : LkHeapMap) (dyn : SfTcDyn) (cs : SfTcCaches)
+        (R_pin R_ext : BitVec 64 → Nat) (A_ext : AllocMap)
+        (ngPfx ngIdx : BitVec 64) (pfxNm : LkName) (lctxNodes : List (BitVec 64)),
+      let R_loc : BitVec 64 → Nat := fun p => msLocRc dyn cs R_pin ngPfx p + R_ext p
+      let R_tot : BitVec 64 → Nat := fun p => R_loc p + rcFull cfgMs.R_env R p
+      let A_base : AllocMap := allocMapUnion rawBase (allocMapUnion A_ext cs.bufLive)
+      (sfGetMap cs .whnfCore).cap = 0#64 ∧ (sfGetMap cs .whnfCore).es = [] ∧
+      F mF ∧ AllocFramedIn A mF ∧ LkExtFramed A (Eq mF) ∧
+      SfV2KissatSoundExtInv ro cfg.base.rt cfg.base.pool cfg.base.hooks pAccelCb actx tcSt hkCfg
+        mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev csH pExec cfg.R_env pes mvM rest
+        rawOuter F_outer 0#32 H_real R_ext A_ext mExt ∧
+      SfEnvCovPinned cfgMs H_real mEnv ∧
+      RawBaseFramedIn cfgMs rawBase mEnv ∧ LkHeapStrictSub H H_real (rcSupp R_tot) ∧
+      (∀ p, rawBase p = none ∨ A_ext p = none) ∧
+      (∀ p, rawBase p = none ∨ cs.bufLive p = none) ∧
+      (∀ p, A_ext p = none ∨ cs.bufLive p = none) ∧
+      (∀ p, A_base p = none ∨ A p = none) ∧
+      LkHeapWf H_real ∧ LkHeapNoDanglingH H_real ∧
+      (∀ p ex, LiveExprIn H_real p ex → lkMDataDepth ex ≤ cfgMs.M ∧ LkExprEmptyMData ex) ∧
+      LkHeapMpzWf H_real ∧ LkHeapMpzBoundLe H_real ∧
+      (∀ p o, H_real p = some o → LkObjCsSzWf o) ∧
+      LkRcInv H_real R_tot ∧ (∀ p, rcSupp R_tot p → LkLiveObjAtH H_real p) ∧
+      SfMemSafeCachesWf H_real R_pin cs ∧ dyn.fl.toNat ≤ 0 ∧
+      (dyn.err = 0#32 → dyn.d1 = 0#64 ∧ dyn.d2 = 0#64 ∧ dyn.dn = 0#64) ∧
+      LkLiveObjAtH H_real dyn.d1 ∧ LkLiveObjAtH H_real dyn.d2 ∧ LkLiveObjAtH H_real dyn.dn ∧
+      lctxNodes.length = d ∧ LiveLctxChainMemSafe H_real lctxNodes dyn.head ∧
+      (dyn.lpP = 0#64 ∨ (∃ lps0, LiveLpsIn H_real dyn.lpP lps0 ∧
+        (dyn.lpP = 1#64 ∨ HeapReach H_real (rcSupp cfgMs.R_env) dyn.lpP))) ∧
+      LiveNameIn H_real ngPfx pfxNm ∧ ngIdx.toNat ≤ 0xFFFFFFFF ∧
+      (LkTwoZoneExtInv cfgMs.rt H_real LkPersistMap.empty (allocMapUnion A_base A) ⋆
+       (msTcFixedMem cfgMs dyn ngPfx ngIdx ⋆ cs.mem cfgMs.st ⋆ Eq mEnv ⋆ Eq mExt ⋆ Eq mF)) m)
+    (hd : denVOfHC (fun k => k ≤ 8) bud env oc lkenv lps v H Δ e e')
+    (hRE : RcReachMs cfgMs.R_env R H e)
+    (heT : HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' Aty)
+    (hAppOrEasy : ∃ eE, LiveExprIn H e eE ∧
+      (lkExprTag eE = 5 ∨ lkExprTag eE = 0 ∨ lkExprTag eE = 3 ∨
+       lkExprTag eE = 2 ∨ lkExprTag eE = 7 ∨ lkExprTag eE = 9))
+    (hQ : ∀ r H' m',
+      MsStep cfgMs.R_env R (lkHeapMaskTwoZone H) (lkHeapMaskTwoZone H') →
+      SfTcMemSafeInvAtMemReachEx cfgMs rawBase
+        (SfV2KissatSoundExtInv ro cfg.base.rt cfg.base.pool cfg.base.hooks pAccelCb actx tcSt hkCfg
+          mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev csH pExec cfg.R_env pes mvM rest
+          rawOuter F_outer 0#32) H' (if r = 0#64 then R else rcAdd1 R r) A F d 0 m' →
+      (r ≠ 0#64 →
+        ((r = e ∧ IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' e' Aty) ∨
+         (∃ eE H_r, LiveExprIn H e eE ∧
+           lkSfEnvPassesPins lkenv (kwPinSpecs kissatWorkCap8K 20) ∧
+           V2KissatLiveNb5Hit lkenv mvM H_r eE r ∧
+           LkDefEqRel lkenv eE (.lit (.natVal 20)))) ∧
+        ∃ r', denVOfHC (fun k => k ≤ 8) bud env oc lkenv lps v H' Δ r r' ∧
+          IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx e' r' Aty) →
+      Q (r, ()) m') :
+    lkSfV2X64CanonΓ ro "lk_tc_whnf" [i64, i64] [i64] (cfgMs.tc, e, ()) m Q
+      (fun _ _ _ _ => False) := by
+  have h1bM := khx_canon1bPlain_postMono ro
+  have hPlainSemM := linkedCertSccTables_sem_postMono lkSfV2TcX64PlainSccCert h1bM
+  have hSem := (v2KissatHit_whnf_mvKissatCic_compiled_sound
+    lkSfV2TcX64BudgetApi lkSfV2TcX64PlainBudgetApi ro
+    (lkSfNativeBinsCodeSpec ro [bvSolveVerifiedBin])
+    (lkSfV2AccelCodeSpec lkSfV2X64CanonΓPlain ro)
+    (lkSfV2AccelCodeSpec lkSfV2X64CanonΓPlain ro)
+    (khx_nativeBins_mono ro) (khx_accelCodeSpec_mono ro)
+    (fun _ _ _ _ _ _ _ h => h) (fun _ _ _ _ _ _ _ h => h)
+    (fun xs m0 Q1 Q2 _ _ h hPQ => hPlainSemM _ _ _ xs m0 Q1 Q2 _ hPQ h)
+    (fun xs m0 Q1 Q2 _ _ h hPQ => hPlainSemM _ _ _ xs m0 Q1 Q2 _ hPQ h)
+    (by decide) cfg cfgMs hCfgEq hTr hmE
+    (lkSfV2TcX64Plain_budget_fl128_ok (Nat.le_refl 128))
+    hHooksNe hCb0
+    (fun xs m0 Q0 _ hcb =>
+      ⟨hCbAddr, rfl, rfl, khx_accelCbEnv_le_canonPlain ro _ _ _ xs m0 Q0 _ hcb⟩)
+    hEnvPin hEnvPinOut hHeapPinOut hPinsEq hToCic hEmpAt hd hRE heT hAppOrEasy hQ).2.1
+  have hG1b : foldFnEnv ro (lkSfV2AccelCodeSpec lkSfV2X64CanonΓPlain ro)
+      (sfCanonΓL1 lkSfRtLiveMod ro) lkSfAccHookMod.fns = lkSfV2X64CanonΓ1b ro := rfl
+  rw [hG1b] at hSem
+  exact lkSfV2X64_tcSccCert_le_kissatCanonΓ ro (nm := "lk_tc_whnf")
+    lk_tc_whnf_mem_tcEngine (as := [i64, i64]) (bs := [i64])
+    (xs := (cfgMs.tc, e, ())) (m := m) (Q := Q) (X := fun _ _ _ _ => False) hSem
+
+/-- **Real Compiled `1,345`-Fn `lkSfV2KissatX64Img` (`lkSfV2X64CanonΓ ro`) Live Kissat HIT
 Full-CIC Soundness for `lk_tc_is_def_eq` (`lkSfV2KissatX64_tcIsDefEq_mvKissatCic_canonΓ_sound`):**
 directly instantiates `v2KissatHit_tcIsDefEq_mvKissatCic_compiled_sound` onto the real compiled
 `8 MiB` x86-64 `lkSfV2TcX64BudgetApi` + `lkSfV2TcX64PlainBudgetApi` and lifts directly into
-**`lkSfV2X64CanonΓ ro "lk_tc_is_def_eq"`** (ZERO `hCb`, ZERO `hCbBind`, ZERO `hJitExec`, ZERO
-`hTc4`, ZERO `hΓ₀`, ZERO `TcLowerCicInvH`, ZERO semantic hypotheses!):
-on ANY call with 12-pin `mv_kissat_cic` (`workCap = 8192`, `stubRet = 20`) — including
-`.lit`-bearing Tier-2 Kissat HIT goals solved by real compiled `bv_solve_bytes_buf` — every `1#32`
-(`LK_TC_TRUE`) return implies genuine Full-CIC
-`IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx t' s' Aty`! -/
+**`lkSfV2X64CanonΓ ro "lk_tc_is_def_eq"`** (`0` `hCb`, `0` `hCbBind`, `0` `hJitExec`, `0` `hTc4`,
+`0` `hΓ₀`, `0` `TcLowerCicInvH`, `0` global pin assumptions; parametric only in the CIC hit-bridge
+`hToCic`):
+executes the real `Nat`-literal Live Kissat HIT path (`leanTcDefEqCoreAfterBool` →
+`lk_tc_unfold_definition` → `lk_tc_accel_dispatch` → `lk_sf_v2_accel_cb` → `bv_solve_bytes_buf` →
+`.lit (.natVal 20)` → `lk_tc_whnf_core` → `lk_lit_eq` → **`1#32` (`LK_TC_TRUE`)**), proving
+Full-CIC `IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx t' s' Aty`! -/
 theorem lkSfV2KissatX64_tcIsDefEq_mvKissatCic_canonΓ_sound
     (ro : RoState)
     {C : NativeBinSyntaxCodec} {symIdx : VExpr}
@@ -482,18 +619,14 @@ theorem lkSfV2KissatX64_tcIsDefEq_mvKissatCic_canonΓ_sound
     (hToCic : ∀ eE H' res, lkSfEnvPassesPins lkenv (kwPinSpecs kissatWorkCap8K 20) →
       V2KissatLiveNb5Hit lkenv mvM H' eE res →
       V2MvKissatCicHitB8 C bud env oc lkenv v lps Δ symIdx H' eE res)
-    (hBoolNoUs : ∀ us' T,
-      HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx
-        (.const (lkNameToVName (.str (.str .anonymous "Bool".toUTF8.toList) "true".toUTF8.toList))
-          us') T → us' = [])
     (hEmpAt : ∃ (mF mExt mEnv : Mem 64) (H_real : LkHeapMap) (dyn : SfTcDyn) (cs : SfTcCaches)
         (R_pin R_ext : BitVec 64 → Nat) (A_ext : AllocMap)
         (ngPfx ngIdx : BitVec 64) (pfxNm : LkName) (lctxNodes : List (BitVec 64)),
       let R_loc : BitVec 64 → Nat := fun p => msLocRc dyn cs R_pin ngPfx p + R_ext p
       let R_tot : BitVec 64 → Nat := fun p => R_loc p + rcFull cfgMs.R_env R p
       let A_base : AllocMap := allocMapUnion rawBase (allocMapUnion A_ext cs.bufLive)
-      (sfGetMap cs .whnfCore).cap = 0#64 ∧ (sfGetMap cs .whnfCore).es = [] ∧
-      (sfGetPset cs .defEq).cap = 0#64 ∧ (sfGetPset cs .defEq).es = [] ∧
+      khdCsEmptyWhnfDefEq cs ∧
+      (sfGetMap cs .inferOnly).cap = 0#64 ∧ (sfGetMap cs .inferOnly).es = [] ∧
       F mF ∧ AllocFramedIn A mF ∧ LkExtFramed A (Eq mF) ∧
       SfV2KissatSoundExtInv ro cfg.base.rt cfg.base.pool cfg.base.hooks pAccelCb actx tcSt hkCfg
         mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev csH pExec cfg.R_env pes mvM rest
@@ -509,7 +642,7 @@ theorem lkSfV2KissatX64_tcIsDefEq_mvKissatCic_canonΓ_sound
       LkHeapMpzWf H_real ∧ LkHeapMpzBoundLe H_real ∧
       (∀ p o, H_real p = some o → LkObjCsSzWf o) ∧
       LkRcInv H_real R_tot ∧ (∀ p, rcSupp R_tot p → LkLiveObjAtH H_real p) ∧
-      SfMemSafeCachesWf H_real R_pin cs ∧ dyn.fl.toNat ≤ 1 ∧
+      SfMemSafeCachesWf H_real R_pin cs ∧ dyn.fl.toNat ≤ 9 ∧
       (dyn.err = 0#32 → dyn.d1 = 0#64 ∧ dyn.d2 = 0#64 ∧ dyn.dn = 0#64) ∧
       LkLiveObjAtH H_real dyn.d1 ∧ LkLiveObjAtH H_real dyn.d2 ∧ LkLiveObjAtH H_real dyn.dn ∧
       lctxNodes.length = d ∧ LiveLctxChainMemSafe H_real lctxNodes dyn.head ∧
@@ -522,17 +655,23 @@ theorem lkSfV2KissatX64_tcIsDefEq_mvKissatCic_canonΓ_sound
     (hds : denVOfHC (fun k => k ≤ 8) bud env oc lkenv lps v H Δ s s')
     (hRT : RcReachMs cfgMs.R_env R H t) (hRS : RcReachMs cfgMs.R_env R H s)
     (htT : HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx t' Aty)
-    (hsT : HasTypeCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx s' Aty)
-    (hTags : ∃ tE sE, LiveExprIn H t tE ∧ LiveExprIn H s sE ∧
-      (lkExprTag tE = 5 ∨ lkExprTag tE = 0 ∨ lkExprTag tE = 3 ∨
-       lkExprTag tE = 2 ∨ lkExprTag tE = 7 ∨ lkExprTag tE = 9) ∧
-      (lkExprTag tE ≠ lkExprTag sE ∨ lkExprTag tE = 9))
+    (hGoal : ∃ tE lS fnNm tyNm,
+      LiveExprIn H t tE ∧ LiveExprIn H s (.lit lS) ∧
+      3 ≤ lkExprAppNumArgs tE ∧ lkExprGetAppFn tE = .const fnNm [] ∧ fnNm ≠ tyNm ∧
+      fnNm ≠ .str (.str .anonymous "Quot".toUTF8.toList) "lift".toUTF8.toList ∧
+      fnNm ≠ .str (.str .anonymous "Quot".toUTF8.toList) "ind".toUTF8.toList ∧
+      (∀ cinfo, lkenv.find? fnNm = some cinfo →
+        ∃ dv, cinfo = .defnInfo dv ∧ dv.toConstantVal.levelParams = [] ∧
+          khdHasPiSpineToConst (lkExprAppNumArgs tE) tyNm dv.toConstantVal.type) ∧
+      (∀ cinfo, lkenv.find? tyNm = some cinfo →
+        cinfo.toConstantVal.levelParams = [] ∧
+        ∃ u, cinfo.toConstantVal.type = .sort u ∧ u.isAlwaysZero = false))
     (hQ : ∀ res H' m',
       MsStep cfgMs.R_env R (lkHeapMaskTwoZone H) (lkHeapMaskTwoZone H') →
       SfTcMemSafeInvAtMemReachEx cfgMs rawBase
         (SfV2KissatSoundExtInv ro cfg.base.rt cfg.base.pool cfg.base.hooks pAccelCb actx tcSt hkCfg
           mvTrig mctx nbTrig nbCtx pins np tbl singH rsl ev csH pExec cfg.R_env pes mvM rest
-          rawOuter F_outer 0#32) H' R A F d 1 m' →
+          rawOuter F_outer 0#32) H' R A F d 9 m' →
       (res = 1#32 →
         IsDefEqCastB (fun k => k ≤ 8) bud env oc lps.length v Δ.toVCtx t' s' Aty) →
       Q (res, ()) m') :
@@ -554,8 +693,7 @@ theorem lkSfV2KissatX64_tcIsDefEq_mvKissatCic_canonΓ_sound
     hHooksNe hCb0
     (fun xs m0 Q0 _ hcb =>
       ⟨hCbAddr, rfl, rfl, khx_accelCbEnv_le_canonPlain ro _ _ _ xs m0 Q0 _ hcb⟩)
-    hEnvPin hEnvPinOut hHeapPinOut hPinsEq hToCic hBoolNoUs hEmpAt hdt hds hRT hRS htT hsT
-    hTags hQ).1
+    hEnvPin hEnvPinOut hHeapPinOut hPinsEq hToCic hEmpAt hdt hds hRT hRS htT hGoal hQ).1
   have hG1b : foldFnEnv ro (lkSfV2AccelCodeSpec lkSfV2X64CanonΓPlain ro)
       (sfCanonΓL1 lkSfRtLiveMod ro) lkSfAccHookMod.fns = lkSfV2X64CanonΓ1b ro := rfl
   rw [hG1b] at hSem
@@ -658,6 +796,20 @@ theorem lkSfV2LiveKissatHitX64_zero_hyp_witness :
      (tcNoLitProjMData eUnsat = false ∧ lkExprIsGround eUnsat = true ∧
       lkSfEnvPassesPins lkenvPinWit8K (kwPinSpecs kissatWorkCap8K 20) ∧
       LkDefEqRel lkenvPinWit8K eUnsat (.lit (.natVal 20)) ∧
+      (3 ≤ lkExprAppNumArgs eUnsat ∧
+       lkExprGetAppFn eUnsat = .const (lkStrName1 "evalNativeBinRc") [] ∧
+       lkStrName1 "evalNativeBinRc" ≠ lkStrName1 "UInt64" ∧
+       lkStrName1 "evalNativeBinRc" ≠
+         .str (.str .anonymous "Quot".toUTF8.toList) "lift".toUTF8.toList ∧
+       lkStrName1 "evalNativeBinRc" ≠
+         .str (.str .anonymous "Quot".toUTF8.toList) "ind".toUTF8.toList ∧
+       (∀ cinfo, lkenvPinWit8K.find? (lkStrName1 "evalNativeBinRc") = some cinfo →
+         ∃ dv, cinfo = .defnInfo dv ∧ dv.toConstantVal.levelParams = [] ∧
+           khdHasPiSpineToConst (lkExprAppNumArgs eUnsat) (lkStrName1 "UInt64")
+             dv.toConstantVal.type) ∧
+       (∀ cinfo, lkenvPinWit8K.find? (lkStrName1 "UInt64") = some cinfo →
+         cinfo.toConstantVal.levelParams = [] ∧
+         ∃ u, cinfo.toConstantVal.type = .sort u ∧ u.isAlwaysZero = false)) ∧
       evalNativeBinRc bvSolveBufUnit.mod "bv_solve_bytes_buf" kissatUnsatBA kissatFuelBA 8192
         bvSolve_kissatUnsat_8K_qbe3WpSingleton = 20 ∧
       NativeBinAlignedSlabIndep bvSolveVerifiedBin kissatUnsatBA kissatFuelBA 8192 (20 : UInt64)) ∧
@@ -728,11 +880,13 @@ theorem lkSfV2LiveKissatHitX64_zero_hyp_witness :
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
   [ ``lkSfV2KissatX64_bvSolve_byteSemRoRel8M
+  , ``lkSfV2KissatX64_tcWhnf_mvKissatCic_canonΓ_sound
   , ``lkSfV2KissatX64_tcIsDefEq_mvKissatCic_canonΓ_sound
   , ``lkSfV2KissatX64_adIsDefEq_and_modeVWithJit_x64_sound
   , ``lkSfV2LiveKissatHitX64_zero_hyp_witness ]
 
 #assert_std3 lkSfV2KissatX64_bvSolve_byteSemRoRel8M
+#assert_std3 lkSfV2KissatX64_tcWhnf_mvKissatCic_canonΓ_sound
 #assert_std3 lkSfV2KissatX64_tcIsDefEq_mvKissatCic_canonΓ_sound
 #assert_std3 lkSfV2KissatX64_adIsDefEq_and_modeVWithJit_x64_sound
 #assert_std3 lkSfV2LiveKissatHitX64_zero_hyp_witness
