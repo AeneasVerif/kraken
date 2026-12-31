@@ -86,7 +86,7 @@ open UnivTcDefEqDeltaWpBase
    liveCtor_ctorGetSpec lkExprTag)
 open UnivTcMemSafeLowerBase (sfMs_has_applyRevArgs)
 open UnivTcTotalTermBase
-  (SfTcMemSafeCfg MsStep msStep_refl RcReachMs lkExprGetAppFn liveExprIn_msStep
+  (MsStep msStep_refl RcReachMs lkExprGetAppFn liveExprIn_msStep
    liveExprIn_ne_zero)
 open UnivTcTotalTermEnv (msLocRc AllocFramedIn)
 open UnivAlgNatRecWpBase (LkAlgHeapInvLe lkAlgHeapInvLe_of_freshMpzStep)

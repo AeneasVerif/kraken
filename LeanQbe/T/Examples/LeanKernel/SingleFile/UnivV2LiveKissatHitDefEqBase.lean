@@ -81,7 +81,7 @@ open UnivTcDefEqDeltaWpBase
 open UnivTcDefEqDeltaWpRc (lkHeapExt_of_incAtN)
 open UnivTcTotalTermBase
   (SfTcMemSafeCfg MsStep msStep_refl msStep_of_heapExt msStep_trans
-   liveExprIn_ne_zero SfMemSafeCachesWf SfMemSafePairOk LiveLctxChainMemSafe
+   SfMemSafeCachesWf SfMemSafePairOk LiveLctxChainMemSafe
    sfMemSafeCachesWf_mono_on liveLctxChainMemSafe_mono_on diagRc)
 open UnivTcTotalTermEnv (msLocRc AllocFramedIn)
 open UnivAlgNatRecWpBase

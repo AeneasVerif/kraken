@@ -122,7 +122,7 @@ open UnivTcDefEqDeltaWpBase
   (LkHeapNoDanglingH LkLiveObjAtH liveExprIn_lkObjTagSpec liveCtor_ctorGetSpec lkExprTag)
 open UnivTcTotalTermBase
   (SfTcMemSafeCfg MsStep msStep_refl msStep_of_heapExt msStep_weaken_add1
-   RcReachMs lkExprGetAppFn liveExprIn_msStep liveExprIn_ne_zero SfMemSafeCachesWf
+   RcReachMs lkExprGetAppFn liveExprIn_msStep SfMemSafeCachesWf
    LiveLctxChainMemSafe)
 open UnivTcTotalTermEnv (msLocRc AllocFramedIn)
 open UnivAlgNatRecWpBase (LkAlgHeapInvLe LkHeapMpzBoundLe)

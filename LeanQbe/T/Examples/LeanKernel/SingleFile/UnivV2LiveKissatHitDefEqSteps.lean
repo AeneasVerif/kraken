@@ -25,14 +25,12 @@ meta import LeanQbe.T.Native.Std3Guard
 `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`,
 **ZERO new public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
-Steps every compiled `lkTcFullRecEnv` sub-call reached along `leanTcDefEqCoreAfterBool`:
-1. `khd_proofIrrelUndef_ok`: `lean__tc_is_def_eq_proof_irrel` (`lk_tc_infer` on `t` →
-   `lk_tc_is_prop`
-   on `tTy` → `(true, 2#32, 0#32)` or clean error),
-2. `khd_whnfCoreEasy_ok`, `khd_whnfCoreAppDefn_ok`, `khd_whnfCoreAppFail1_ok`:
+Steps the compiled `lkTcFullRecEnv` WHNF/reduction sub-calls reached along
+`leanTcDefEqCoreAfterBool`:
+1. `khd_whnfCoreEasy_ok`, `khd_whnfCoreAppDefn_ok`, `khd_whnfCoreAppFail1_ok`:
    `lk_tc_whnf_core` on easy tags (`4`, `9`), on `defnInfo`-headed app `t`, and on `.app` with
    `fl ≤ 1` (`LK_ERR_FUEL`),
-3. `khd_offsetUndef_ok`, `khd_reduceNatNone_ok`, `khd_tryUnfoldProjNone_ok`,
+2. `khd_offsetUndef_ok`, `khd_reduceNatNone_ok`, `khd_tryUnfoldProjNone_ok`,
    `khd_unfoldAppSpine_isApp_ok`: `lean__tc_is_def_eq_offset`, `lk_tc_reduce_nat`,
    `lean__tc_try_unfold_proj_app`, and `lk_sf_tc_unfold_app_spine` (for the MISS branch).
 -/
@@ -53,14 +51,10 @@ open TypeChecker.Spec TypeChecker.Whnf TypeChecker.Infer TypeChecker.Recursor Ty
   TypeChecker.State
 open TypeChecker.EngineProofs (lkTypeCheckerMem)
 open TypeChecker.EngineWpCore
-  (lkTcWhnfCoreSpec leanTcWhnfCoreSpec lkTcInferSpec leanTcInferSpec leanTcInferTypeCoreSpec
-   leanTcInferConstantSpec leanTcInferConstAfterCi leanTcInferCoreCache lkTcIsPropSpec
-   leanTcIsPropSpec leanTcEnsureSortSpec leanTcEnsureSortCoreSpec lkTcReduceRecursorSpec
-   leanTcReduceRecursorSpec leanTcQuotReduceRecSpec leanTcIsDefEqOffsetSpec leanTcOffsetBody
-   cWrapExpE cWrapExpOE cWrapExpB mTcErrCode mAdoptTcRes mAdoptExpr mAdoptTcOptRes mRd32
-   scopedRecDepthEnter collectAppArgsSpec)
-open TypeChecker.EngineWpCore2
-  (lkTcCoreRecFns leanTcIsDefEqProofIrrelSpec leanTcTryUnfoldProjAppSpec)
+  (lkTcWhnfCoreSpec leanTcWhnfCoreSpec lkTcReduceRecursorSpec leanTcReduceRecursorSpec
+   leanTcQuotReduceRecSpec leanTcIsDefEqOffsetSpec leanTcOffsetBody cWrapExpE cWrapExpOE
+   mAdoptTcOptRes)
+open TypeChecker.EngineWpCore2 (lkTcCoreRecFns leanTcTryUnfoldProjAppSpec)
 open TypeChecker.EngineWpWhnf
   (leanTcWhnfCoreCachedSpec leanTcWhnfCoreAfterEasy leanTcWhnfCoreDisp leanTcWhnfCoreApp
    leanTcWhnfAppAfterVec leanTcWhnfSameCont whnfCollectAppRevArgs lkTcReduceNatSpec
@@ -69,9 +63,8 @@ open TypeChecker.EngineWpRecursor
   (leanTcInductiveReduceRecSpec recIndAfterRecInfo recTcFindCinfo lkTcRecursorRemFns)
 open TypeChecker.EngineWpFullRec
   (lkTcFullRecMod lkTcFullRecExterns lkTcFullRecEnv lkTcFullRecBelow_iff lkTcFullStepPrev
-   lkTcFullRecEnv_core_intro lkTcFullRecEnv_whnfRem_intro lkTcFullRecEnv_inferRem_intro
-   lkTcFullRecEnv_recRem_intro lkTcFullRecMod_mem_core lkTcFullRecMod_mem_whnfRem
-   lkTcFullRecMod_mem_inferRem lkTcFullRecMod_mem_recRem)
+   lkTcFullRecEnv_core_intro lkTcFullRecEnv_whnfRem_intro lkTcFullRecEnv_recRem_intro
+   lkTcFullRecMod_mem_core lkTcFullRecMod_mem_whnfRem lkTcFullRecMod_mem_recRem)
 open TypeChecker.EngineWpState (SpecMono)
 open Kernel FullWpCanon FullWpL2Api
 open UnivHeapDen hiding LkHeapDen
@@ -79,7 +72,7 @@ open UnivTcWhnfDeepWpBase (rcAdd1 rcSupp rcFull heapReach_mono_root)
 open UnivTcDefEqDeltaWpBase
   (LkLiveObjAtH liveExprIn_liveObjAtH liveExprIn_lkObjTagSpec liveCtor_ctorGetSpec lkExprTag)
 open UnivTcTotalTermBase
-  (SfTcMemSafeCfg MsStep msStep_refl msStep_of_heapExt msStep_weaken_add1 RcReachMs
+  (MsStep msStep_refl msStep_of_heapExt msStep_weaken_add1 RcReachMs
    lkExprGetAppFn liveExprIn_msStep liveExprIn_ne_zero)
 open UnivTcFullAssemblyWpBase (sfAssemblyCore_compiledCalleeEnv)
 open UnivMpzBoundLeBase
@@ -122,7 +115,7 @@ local macro "mem_extra_idx_ds" n:num : tactic =>
 
 public section
 
-/-! ## 3. `lk_tc_whnf_core` (Easy, Defn-App, & Fail-at-1), `offset`, `reduce_nat`, `proj`, &
+/-! ## 1. `lk_tc_whnf_core` (Easy, Defn-App, & Fail-at-1), `offset`, `reduce_nat`, `proj`, &
 `unfold_app_spine` -/
 
 /-- Steps `lean__tc_whnf_core` on easy tags (`4 = .const`, `9 = .lit`) at depth `2`. -/

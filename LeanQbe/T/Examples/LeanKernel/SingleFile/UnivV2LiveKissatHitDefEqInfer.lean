@@ -25,16 +25,12 @@ meta import LeanQbe.T.Native.Std3Guard
 `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`,
 **ZERO new public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
-Steps every compiled `lkTcFullRecEnv` sub-call reached along `leanTcDefEqCoreAfterBool`:
-1. `khd_proofIrrelUndef_ok`: `lean__tc_is_def_eq_proof_irrel` (`lk_tc_infer` on `t` →
-   `lk_tc_is_prop`
-   on `tTy` → `(true, 2#32, 0#32)` or clean error),
-2. `khd_whnfCoreEasy_ok`, `khd_whnfCoreAppDefn_ok`, `khd_whnfCoreAppFail1_ok`:
-   `lk_tc_whnf_core` on easy tags (`4`, `9`), on `defnInfo`-headed app `t`, and on `.app` with
-   `fl ≤ 1` (`LK_ERR_FUEL`),
-3. `khd_offsetUndef_ok`, `khd_reduceNatNone_ok`, `khd_tryUnfoldProjNone_ok`,
-   `khd_unfoldAppSpine_isApp_ok`: `lean__tc_is_def_eq_offset`, `lk_tc_reduce_nat`,
-   `lean__tc_try_unfold_proj_app`, and `lk_sf_tc_unfold_app_spine` (for the MISS branch).
+Steps the compiled `lkTcFullRecEnv` type-inference & proof-irrelevance sub-calls reached along
+`leanTcDefEqCoreAfterBool`:
+1. `khd_inferConst_ok` & `khd_inferApp_ok`: `lk_tc_infer` on a `defnInfo`-headed application `t`,
+2. `khd_isPropFalse_ok`: `lk_tc_is_prop` on `tTy` (returning `0#32` on non-`Prop` sort `UInt64`),
+3. `khd_proofIrrelUndef_ok`: `lean__tc_is_def_eq_proof_irrel` (`lk_tc_infer` on `t` →
+   `lk_tc_is_prop` on `tTy` → `(true, 2#32, 0#32)` or clean error).
 -/
 
 set_option autoImplicit false
@@ -53,18 +49,11 @@ open TypeChecker.Spec TypeChecker.Whnf TypeChecker.Infer TypeChecker.Recursor Ty
   TypeChecker.State
 open TypeChecker.EngineProofs (lkTypeCheckerMem lkKernelDiagMem)
 open TypeChecker.EngineWpCore
-  (lkTcWhnfCoreSpec leanTcWhnfCoreSpec lkTcInferSpec leanTcInferSpec leanTcInferTypeCoreSpec
-   leanTcInferConstantSpec leanTcInferConstAfterCi leanTcInferCoreCache lkTcIsPropSpec
-   leanTcIsPropSpec leanTcEnsureSortSpec leanTcEnsureSortCoreSpec lkTcReduceRecursorSpec
-   leanTcReduceRecursorSpec leanTcQuotReduceRecSpec leanTcIsDefEqOffsetSpec leanTcOffsetBody
-   cWrapExpE cWrapExpOE cWrapExpB mTcErrCode mAdoptTcRes mAdoptExpr mAdoptTcOptRes mRd32
-   scopedRecDepthEnter collectAppArgsSpec)
-open TypeChecker.EngineWpCore2
-  (lkTcCoreRecFns leanTcIsDefEqProofIrrelSpec leanTcTryUnfoldProjAppSpec)
-open TypeChecker.EngineWpWhnf
-  (leanTcWhnfCoreCachedSpec leanTcWhnfCoreAfterEasy leanTcWhnfCoreDisp leanTcWhnfCoreApp
-   leanTcWhnfAppAfterVec leanTcWhnfSameCont whnfCollectAppRevArgs lkTcReduceNatSpec
-   leanTcReduceNatSpec lkTcWhnfRemFns)
+  (lkTcInferSpec leanTcInferSpec leanTcInferTypeCoreSpec leanTcInferConstantSpec
+   leanTcInferConstAfterCi leanTcInferCoreCache lkTcIsPropSpec leanTcIsPropSpec
+   leanTcEnsureSortSpec leanTcEnsureSortCoreSpec cWrapExpE cWrapExpB mTcErrCode
+   mAdoptTcRes mAdoptExpr scopedRecDepthEnter collectAppArgsSpec)
+open TypeChecker.EngineWpCore2 (lkTcCoreRecFns leanTcIsDefEqProofIrrelSpec)
 open TypeChecker.EngineWpInfer (leanTcInferAppSpec leanTcInferAppLoop lkTcInferRemFns)
 open TypeChecker.EngineWpFullRec
   (lkTcFullRecMod lkTcFullRecExterns lkTcFullRecEnv lkTcFullRecBelow_iff lkTcFullStepPrev
