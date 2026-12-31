@@ -2321,11 +2321,10 @@ public partial def buildStdApMaskA (env : Environment) (getModIR : Nat → Array
       (apM, cs, jm.insert j.idx nxt)
     | .case _ _ _ as => as.foldl (init := (apM, cs, jm)) fun (a, c, j) al => scan pm a c j al.body
     | b => if b.isTerminal then (apM, cs, jm) else scan pm apM cs jm b.body
-  let isNonClosTy (t : Expr) : Bool := match t.getAppFn.constName? with
-    | some u => (("Nat Int String Bool Char Unit PUnit ByteArray Lean.Name Lean.Expr Lean.Level" ++
-        " Lean.Syntax Lean.MessageData Lean.Options Lean.Environment Lean.Core.State" ++
-        " Lean.Core.Context Lean.Meta.Context Lean.Meta.State ST.Ref IO.Ref lcErased lcVoid"
-        ).splitOn " ").contains u.toString | none => false
+  let isNonClosTy (t : Expr) : Bool := t.getAppFn.constName?.any fun u =>
+    (("Nat Int String Bool Char Unit PUnit ByteArray Lean.Name Lean.Expr Lean.Level Lean.Syntax" ++
+      " Lean.Options Lean.Environment Lean.Core.State Lean.Core.Context Lean.Meta.Context" ++
+      " Lean.Meta.State ST.Ref IO.Ref lcErased lcVoid").splitOn " ").contains u.toString
   let mut (apMap, calls, conv) : Std.HashMap Name UInt64 ×
       Array (Name × Array (Name × Array UInt64)) × Bool := ({}, #[], false)
   for j in [:env.header.moduleNames.size] do
@@ -2365,14 +2364,15 @@ private partial def isSafeExtTyA (cP : Kernel.Environment) (seen : Std.HashSet E
         let bad := "Lean.Environment Lean.Kernel.Environment Lean.VisibilityMap Lean.Core.State" ++
           " Lean.Core.Context Lean.Meta.State Lean.Meta.Context ST.Ref IO.Ref Std.Mutex" ++
           " Std.BaseMutex Std.RecursiveMutex Task IO.Promise IO BaseIO EIO EST StateRefT'" ++
-          " ReaderT StateT Dynamic Lean.Dynlib Thunk"
+          " ReaderT StateT Dynamic Lean.Dynlib Thunk Lean.MessageData Lean.Exception" ++
+          " Lean.Message Lean.MessageLog Lean.MessageDataContext Lean.PPContext" ++
+          " Lean.Elab.InfoState Lean.Elab.InfoTree Lean.Elab.ContextInfo Lean.TraceState"
         let p0 := "Nat Int Bool Char String Substring ByteArray Unit PUnit Empty PEmpty" ++
           " Ordering UInt8 UInt16 UInt32 UInt64 USize Int8 Int16 Int32 Int64 ISize Float" ++
           " Float32 BitVec Fin Lean.Name Lean.NameSet Lean.NameHashSet Lean.Expr Lean.Level" ++
           " Lean.Syntax Lean.SourceInfo Lean.Position Lean.Options Lean.KVMap Lean.Format" ++
-          " Lean.MessageData Lean.OpenDecl Lean.LBool Lean.AttributeKind Lean.ReducibilityStatus" ++
-          " Lean.BinderInfo Lean.Literal Lean.MVarId Lean.FVarId Lean.LMVarId Lean.DataValue" ++
-          " System.FilePath"
+          " Lean.OpenDecl Lean.LBool Lean.AttributeKind Lean.ReducibilityStatus Lean.BinderInfo" ++
+          " Lean.Literal Lean.MVarId Lean.FVarId Lean.LMVarId Lean.DataValue System.FilePath"
         let p1 := "Array List Option Vector Lean.NameMap Lean.NameHashMap Lean.PersistentArray" ++
           " Lean.PHashSet Lean.PersistentHashSet Std.HashSet Std.ExtHashSet Std.TreeSet Lean.RBTree"
         let p2 := "Prod PProd Sum PSum Except Std.HashMap Std.ExtHashMap Std.TreeMap" ++
@@ -2396,21 +2396,26 @@ private partial def isSafeExtTyA (cP : Kernel.Environment) (seen : Std.HashSet E
                   | .forallE _ _ b _ => inst (i + 1) (b.instantiate1 as[i]!) | _ => none
                 else some t
               let rec chkF (t : Expr) : Bool := match t.consumeMData with
-                | .forallE _ d b _ => isSafeExtTyA cP sn fuel d && chkF b | _ => true
+                | .forallE _ d b _ => isSafeExtTyA cP sn fuel d && chkF b
+                | t' => t'.getAppFn.consumeMData.isConstOf nm
               (inst 0 cv.type).any chkF | _ => false
           | _ => false
       | _ => false
 public def isPureRetTyA (cP : Kernel.Environment) (t0 : Expr) : Bool :=
   let rec cod : Expr → Expr | .forallE _ _ b _ => cod b | e => e.consumeMData
-  let rec unw : Nat → Expr → Expr
-    | 0, e => e
+  let rec chk : Nat → Expr → Bool
+    | 0, _ => false
     | f + 1, e0 => let e := e0.consumeMData
       let (fn, as) := (e.getAppFn.consumeMData.constName?, e.getAppArgs)
-      if (fn == some `EST.Out || fn == some `EStateM.Result) && as.size == 3 then unw f as[2]!
+      if fn == some `EST.Out && as.size == 3 then isSafeExtTyA cP {} 32 as[0]! &&
+        (as[1]!.consumeMData.isConstOf ``IO.RealWorld || isSafeExtTyA cP {} 32 as[1]!) &&
+        chk f as[2]!
+      else if fn == some `EStateM.Result && as.size == 3 then
+        isSafeExtTyA cP {} 32 as[0]! && isSafeExtTyA cP {} 32 as[1]! && chk f as[2]!
+      else if fn == some `EIO && as.size == 2 then isSafeExtTyA cP {} 32 as[0]! && chk f as[1]!
       else if fn.any (#[`Lean.Meta.MetaM, `Lean.Core.CoreM, `Lean.AttrM, `IO, `BaseIO].contains ·)
-        && as.size == 1 then unw f as[0]!
-      else if fn == some `EIO && as.size == 2 then unw f as[1]! else e
-  isSafeExtTyA cP {} 32 (unw 8 (cod t0))
+        && as.size == 1 then chk f as[0]! else isSafeExtTyA cP {} 32 e
+  chk 8 (cod t0)
 public def isStdEnvGetA (fn : String) : Bool := fn.startsWith "l_Lean_getEnv" ||
   (fn.splitOn "_getEnv").length > 1 || fn == "l_get" || fn.startsWith "l_get___" ||
   (("l_Lean_Core_instMonadEnv l_ST_Prim_Ref_get l_ST_Prim_Ref_take l_ST_Prim_Ref_swap" ++
@@ -2466,32 +2471,22 @@ public partial def normMetaBodyA (getD : Name → Option IR.Decl) (isAux : Name 
   | .case n v t as =>
     .case n v (normMetaTyA t) (as.map fun a => a.setBody (normMetaBodyA getD isAux a.body))
   | b => if b.isTerminal then b else b.setBody (normMetaBodyA getD isAux b.body)
-public def isPureDataLeanModA (m : Name) : Bool :=
-  let s := m.toString
-  #[`Lean.Data.Name, `Lean.Data.NameMap, `Lean.Data.NameMap.Basic,
-    `Lean.Data.NameMap.AdditionalOperations, `Lean.Data.Options, `Lean.Data.Format,
-    `Lean.Data.Position, `Lean.Data.LBool, `Lean.Data.KVMap, `Lean.Data.Trie,
-    `Lean.Data.PersistentHashMap, `Lean.Data.PersistentHashSet, `Lean.Data.PersistentArray,
-    `Lean.Data.HashMap, `Lean.Data.HashSet, `Lean.Data.RBMap, `Lean.Data.RBTree,
-    `Lean.Data.SMap, `Lean.Data.OpenDecl, `Lean.Expr, `Lean.Level, `Lean.Syntax,
-    `Lean.Message, `Lean.Exception, `Lean.Declaration, `Lean.LocalContext,
-    `Lean.MetavarContext, `Lean.Modifiers, `Lean.PrivateName].contains m ||
-  s.startsWith "Lean.Data.Name" || s.startsWith "Lean.Data.Persistent" ||
-  s.startsWith "Lean.Data.Json"
+public def isPureDataLeanModA (m : Name) : Bool := let s := m.toString
+  (("Data.Options Data.Format Data.Position Data.LBool Data.KVMap Data.Trie Data.HashMap" ++
+    " Data.HashSet Data.RBMap Data.RBTree Data.SMap Data.OpenDecl Expr Level Syntax Message" ++
+    " Exception Declaration LocalContext MetavarContext Modifiers PrivateName").splitOn " "
+    ).any (s == "Lean." ++ ·) || s.startsWith "Lean.Data.Name" ||
+  s.startsWith "Lean.Data.Persistent" || s.startsWith "Lean.Data.Json"
 public def isExactAllowLeanModA (m : Name) : Bool :=
-  #[`Lean.Attributes, `Lean.ScopedEnvExtension, `Lean.Environment, `Lean.MonadEnv,
-    `Lean.ResolveName, `Lean.ReservedNameAction, `Lean.CoreM, `Lean.Log,
-    `Lean.Elab.InfoTree.Main, `Lean.Meta.Basic, `Lean.Meta.WHNF, `Lean.Meta.InferType,
-    `Lean.Util.Recognizers, `Lean.ReducibilityAttrs, `Lean.Structure, `Lean.ProjFns].contains m
-public def isSafeAttrStdModA (m : Name) : Bool :=
-  let s := m.toString
+  (("Attributes ScopedEnvExtension Environment MonadEnv ResolveName ReservedNameAction CoreM Log"
+    ++ " Elab.InfoTree.Main Meta.Basic Meta.WHNF Meta.InferType Util.Recognizers" ++
+    " ReducibilityAttrs Structure ProjFns").splitOn " ").any (m.toString == "Lean." ++ ·)
+public def isSafeAttrStdModA (m : Name) : Bool := let s := m.toString
   if m.getRoot == `Init then
-    #[`Init.Prelude, `Init.Core, `Init.GetElem, `Init.Classical, `Init.Coe, `Init.SizeOf,
-      `Init.WF, `Init.Meta, `Init.Meta.Defs].contains m ||
-    s.startsWith "Init.Data." || s.startsWith "Init.Control." || s.startsWith "Init.Grind."
-  else if m.getRoot == `Std then
-    m == `Std || s.startsWith "Std.Data." || s.startsWith "Std.Classes." ||
-    s.startsWith "Std.Internal.List."
-  else if m.getRoot == `Lean then isPureDataLeanModA m || isExactAllowLeanModA m
-  else false
+    (("Prelude Core GetElem Classical Coe SizeOf WF Meta Meta.Defs").splitOn " ").any
+      (s == "Init." ++ ·) || s.startsWith "Init.Data." || s.startsWith "Init.Control." ||
+      s.startsWith "Init.Grind."
+  else if m.getRoot == `Std then m == `Std || s.startsWith "Std.Data." ||
+    s.startsWith "Std.Classes." || s.startsWith "Std.Internal.List."
+  else if m.getRoot == `Lean then isPureDataLeanModA m || isExactAllowLeanModA m else false
 end AuditAxiomsC

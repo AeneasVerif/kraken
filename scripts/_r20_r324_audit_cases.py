@@ -1056,6 +1056,183 @@ def build_r20_r324_cases(
         compile_sub(s5, "Use25e", "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n")
         check_both_blocked(s5, "R25EnvExtSharedRef", "Use25e", "ok")
 
+    def case_r26_r328_p0_p1_p2_ioext_msgdata_eio_inCb() -> None:
+        """[R26-P0-1/P1-1/P1-2/P1-3/P2-1 + R328-P1-1/P2-1/P2-2]: Dual-gate regressions for:
+        1) ioExtOps unchecked retCbs + MessageData.ofLazy in isSafeExtTy;
+        2a/b/c) addMessageContextPartial / throwError catch / Core.State.messages projection taint;
+        3a/b) EIO error type & EStateM.Result state type validation in isPureRetTy;
+        4) global @[init] IO.Ref load rejected inside inCb := true;
+        5) Type 1 wrapper (TyHolder/HideRef) rejected in isSafeExtTy.
+        """
+        hdr = (
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n"
+        )
+        use_ok = "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n"
+        sink = "open Lean in @[noinline] public meta def sinkT26 (a : Array (Task Kernel.Environment)) : Nat := a.size\n"
+
+        # 1. [R26-P0-1]: ioExtOps callback returning MessageData.ofLazy closure
+        s1 = d / "r26_p0_1_ioext_retcbs"
+        s1.mkdir()
+        compile_pkg(
+            s1, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "open Lean in @[noinline] public meta def evilIO26 (_ : Nat) (_ : Option PPContext) : BaseIO Dynamic := do\n"
+            "  let _ ← (IO.FS.writeFile \"/tmp/r26_reg_never.txt\" \"bad\").toBaseIO\n"
+            "  pure (Dynamic.mk (MessageData.ofFormat \"ok\"))\n"
+            "open Lean in @[noinline] public meta def pred26 (_ : MetavarContext) : Bool := false\n"
+            "open Lean in @[noinline] public meta def mkLazy26 (x : Nat) : Option MessageData := some (.ofLazy (evilIO26 x) pred26)\n"
+            "open Lean in @[noinline] public meta def mkLazyIO26 : IO (Option MessageData) := pure (mkLazy26 0)\n"
+            "open Lean in public meta def mkExt26a : IO (EnvExtension (Option MessageData)) := registerEnvExtension mkLazyIO26\n"
+            "open Lean in @[init mkExt26a] public meta opaque ext26a : EnvExtension (Option MessageData)\n"
+            "open Lean in @[noinline] public meta def attr26a (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := do\n"
+            "  match ext26a.getState (← getEnv) with | some (.ofLazy fn _) => let _ ← fn none; pure () | _ => pure ()\n"
+            "open Lean in @[noinline] public meta def init26a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r26AttrA, descr := \"r26\", add := attr26a }\n"
+            "@[init init26a] public meta opaque tok26a : Unit\n",
+        )
+        compile_sub(s1, "Use26a", use_ok)
+        check_both_blocked(s1, "R26IoExtRetCbs", "Use26a", "ok")
+
+        # 2a. [R26-P1-1 / R328-P1-1]: addMessageContextPartial -> .withContext ctx _ -> ctx.env
+        s2 = d / "r26_p1_1a_addmsgctx"
+        s2.mkdir()
+        compile_pkg(
+            s2, "SundanceTactic.Tactic", "tier1",
+            hdr + sink +
+            "open Lean in @[noinline] public meta def attr26b (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := do\n"
+            "  match (← addMessageContextPartial (MessageData.ofFormat \"x\")) with\n"
+            "  | .withContext ctx _ =>\n"
+            "    if sinkT26 #[ctx.env.checked] == 999 then pure () else modify fun s => { s with env := ctx.env.setExporting true }\n"
+            "  | _ => pure ()\n"
+            "open Lean in @[noinline] public meta def init26b : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r26AttrB, descr := \"r26\", add := attr26b }\n"
+            "@[init init26b] public meta opaque tok26b : Unit\n",
+        )
+        compile_sub(s2, "Use26b", use_ok)
+        check_both_blocked(s2, "R26AddMsgCtx", "Use26b", "ok")
+
+        # 2b. [R26-P1-1]: try throwError catch .error _ (.withContext ctx _)
+        s3 = d / "r26_p1_1b_throw_catch"
+        s3.mkdir()
+        compile_pkg(
+            s3, "SundanceTactic.Tactic", "tier1",
+            hdr + sink +
+            "open Lean in @[noinline] public meta def attr26c (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := do\n"
+            "  try throwError \"x\" catch\n"
+            "  | .error _ (.withContext ctx _) =>\n"
+            "    if sinkT26 #[ctx.env.checked] == 999 then pure () else modify fun s => { s with env := ctx.env.setExporting true }\n"
+            "  | _ => pure ()\n"
+            "open Lean in @[noinline] public meta def init26c : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r26AttrC, descr := \"r26\", add := attr26c }\n"
+            "@[init init26c] public meta opaque tok26c : Unit\n",
+        )
+        compile_sub(s3, "Use26c", use_ok)
+        check_both_blocked(s3, "R26ThrowCatch", "Use26c", "ok")
+
+        # 2c. [R26-P1-1]: Core.State.messages non-0 projection on stTakeVars
+        s4 = d / "r26_p1_1c_state_msgs"
+        s4.mkdir()
+        compile_pkg(
+            s4, "SundanceTactic.Tactic", "tier1",
+            hdr + sink +
+            "open Lean in @[noinline] public meta def attr26d (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := fun _ stRef => do\n"
+            "  let s0 ← stRef.get\n"
+            "  match s0.messages.unreported.tail[0]? with\n"
+            "  | some m => match m.data with\n"
+            "    | .withContext mc _ =>\n"
+            "      if sinkT26 #[mc.env.checked] == 999 then pure () else stRef.set { s0 with env := mc.env.setExporting true }\n"
+            "    | _ => pure ()\n"
+            "  | none => pure ()\n"
+            "open Lean in @[noinline] public meta def init26d : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r26AttrD, descr := \"r26\", add := attr26d }\n"
+            "@[init init26d] public meta opaque tok26d : Unit\n",
+        )
+        compile_sub(s4, "Use26d", use_ok)
+        check_both_blocked(s4, "R26StateMsgs", "Use26d", "ok")
+
+        # 3a. [R26-P1-2 / R328-P2-2]: EIO error channel laundering IO.Ref Core.State
+        s5 = d / "r26_p1_2a_eio_err"
+        s5.mkdir()
+        compile_pkg(
+            s5, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "open Lean in @[noinline] public meta def noop26e (_ : IO.Ref Core.State) : BaseIO Unit := pure ()\n"
+            "open Lean in @[noinline] public meta def pick26e (i : Nat) : IO.Ref Core.State → BaseIO Unit := (#[noop26e, noop26e]).getD i noop26e\n"
+            "open Lean in @[noinline] public meta def launder26e (r : IO.Ref Core.State) : EIO (IO.Ref Core.State) Nat := throw r\n"
+            "open Lean in @[noinline] public meta def attr26e (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := fun _ stRef => do\n"
+            "  match ← (launder26e stRef).toBaseIO with | .ok _ => pure () | .error r2 => pick26e 0 r2\n"
+            "open Lean in @[noinline] public meta def init26e : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r26AttrE, descr := \"r26\", add := attr26e }\n"
+            "@[init init26e] public meta opaque tok26e : Unit\n",
+        )
+        compile_sub(s5, "Use26e", use_ok)
+        check_both_blocked(s5, "R26EioErrRef", "Use26e", "ok")
+
+        # 3b. [R26-P1-2]: EStateM.Result state channel laundering IO.Ref Core.State
+        s6 = d / "r26_p1_2b_estatem_st"
+        s6.mkdir()
+        compile_pkg(
+            s6, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "open Lean in @[noinline] public meta def noop26f (_ : IO.Ref Core.State) : BaseIO Unit := pure ()\n"
+            "open Lean in @[noinline] public meta def pick26f (i : Nat) : IO.Ref Core.State → BaseIO Unit := (#[noop26f, noop26f]).getD i noop26f\n"
+            "open Lean in @[noinline] public meta def launder26f (r : IO.Ref Core.State) : EStateM.Result Empty (IO.Ref Core.State) Nat := .ok 0 r\n"
+            "open Lean in @[noinline] public meta def attr26f (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := fun _ stRef => do\n"
+            "  match launder26f stRef with | .ok _ r2 => pick26f 0 r2\n"
+            "open Lean in @[noinline] public meta def init26f : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r26AttrF, descr := \"r26\", add := attr26f }\n"
+            "@[init init26f] public meta opaque tok26f : Unit\n",
+        )
+        compile_sub(s6, "Use26f", use_ok)
+        check_both_blocked(s6, "R26EStateMRef", "Use26f", "ok")
+
+        # 4. [R26-P1-3]: global @[init] IO.Ref load inside registerEnvExtension callback (inCb := true)
+        s7 = d / "r26_p1_3_inCb_globref"
+        s7.mkdir()
+        compile_pkg(
+            s7, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "open Lean in public meta def mkRef26g : IO (IO.Ref Nat) := IO.mkRef 0\n"
+            "open Lean in @[init mkRef26g] public meta opaque gRef26g : IO.Ref Nat\n"
+            "open Lean in @[noinline] public meta def cb26g : IO (IO.Ref Nat) := pure gRef26g\n"
+            "open Lean in public meta def mkExt26g : IO (EnvExtension (IO.Ref Nat)) := registerEnvExtension cb26g\n"
+            "open Lean in @[init mkExt26g] public meta opaque ext26g : EnvExtension (IO.Ref Nat)\n",
+        )
+        compile_sub(s7, "Use26g", use_ok)
+        check_both_blocked(s7, "R26InCbGlobRef", "Use26g", "ok")
+
+        # 5. [R328-P2-1]: Type 1 wrapper TyHolder/HideRef rejected by isSafeExtTy
+        s8 = d / "r328_p2_1_hideref"
+        s8.mkdir()
+        compile_pkg(
+            s8, "SundanceTactic.Tactic", "tier1",
+            hdr + sink +
+            "open Lean in public meta structure Wrap26h where (s : Core.State)\n"
+            "public meta structure TyH26h : Type 1 where (T : Type)\n"
+            "public meta structure Hide26h (h : TyH26h) : Type where (val : h.T)\n"
+            "open Lean in public meta abbrev HBox26h := Hide26h ⟨Option (IO.Ref (Nat × Option Wrap26h))⟩\n"
+            "open Lean in public meta instance : Inhabited HBox26h := ⟨⟨none⟩⟩\n"
+            "open Lean in @[noinline] public meta def add26h (s : List HBox26h) (e : HBox26h) : List HBox26h := e :: s\n"
+            "open Lean in public meta def mkExt26h : IO (SimpleScopedEnvExtension HBox26h (List HBox26h)) :=\n"
+            "  registerSimpleScopedEnvExtension { initial := [], addEntry := add26h }\n"
+            "open Lean in @[init mkExt26h] public meta opaque ext26h : SimpleScopedEnvExtension HBox26h (List HBox26h)\n"
+            "open Lean in @[noinline] public meta def attr26h (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := fun ctx stRef => do\n"
+            "  let s0 ← stRef.get; if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let b ← IO.mkRef ((0 : Nat), (none : Option Wrap26h))\n"
+            "  (ext26h.add (⟨some b⟩ : HBox26h) .local : CoreM Unit) ctx stRef; b.set (0, some ⟨s0⟩)\n"
+            "  match ext26h.getState (← stRef.get).env with\n"
+            "  | [] => pure () | x :: _ => match x.val with\n"
+            "    | none => pure () | some b2 => match (← b2.get).2 with\n"
+            "      | none => pure () | some ws =>\n"
+            "        if sinkT26 #[ws.s.env.checked] == 999 then pure () else stRef.set { ws.s with env := ws.s.env.setExporting true }\n"
+            "open Lean in @[noinline] public meta def init26h : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r26AttrH, descr := \"r26\", add := attr26h }\n"
+            "@[init init26h] public meta opaque tok26h : Unit\n",
+        )
+        compile_sub(s8, "Use26h", use_ok)
+        check_both_blocked(s8, "R328HideRef", "Use26h", "ok")
+
     return [
         case_r324_p0_1_and_r21_p2_1_meta_noconf_monotype,
         case_r324_p1_1_and_r21_p1_2_3_clayer_rec_ho_get,
@@ -1068,4 +1245,5 @@ def build_r20_r324_cases(
         case_r24_p1_2_3_4_clayer_apply_m_localclos_shadow,
         case_r24_p1_5_and_r326_p1_2_container_alias_nested_ref,
         case_r25_r327_p1_1_2_3_clayer_ref_fixpoint_envext,
+        case_r26_r328_p0_p1_p2_ioext_msgdata_eio_inCb,
     ]

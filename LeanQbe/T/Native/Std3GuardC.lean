@@ -2397,9 +2397,8 @@ partial def buildStdApMaskC (eP : Environment) (getModIR : Nat → Array IR.Decl
     | b => if b.isTerminal then (apM, cs, jm) else scan pm apM cs jm b.body
   let isNonClosTy (t : Expr) : Bool := t.getAppFn.constName?.any fun u =>
     (("Nat Int String Bool Char Unit PUnit ByteArray Lean.Name Lean.Expr Lean.Level Lean.Syntax" ++
-      " Lean.MessageData Lean.Options Lean.Environment Lean.Core.State Lean.Core.Context" ++
-      " Lean.Meta.Context Lean.Meta.State ST.Ref IO.Ref lcErased lcVoid").splitOn " ").contains
-      u.toString
+      " Lean.Options Lean.Environment Lean.Core.State Lean.Core.Context Lean.Meta.Context" ++
+      " Lean.Meta.State ST.Ref IO.Ref lcErased lcVoid").splitOn " ").contains u.toString
   let mut (apMap, calls, conv) : HashMap Name UInt64 ×
       Array (Name × Array (Name × Array UInt64)) × Bool := ({}, #[], false)
   for j in [:eP.header.moduleNames.size] do
