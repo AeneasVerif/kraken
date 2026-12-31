@@ -1954,15 +1954,59 @@ private def chkScopedIRE (env : E) (sr : NS) (os : A N) (needFin : B := F0)
     m.insert scKey (impDone.foldl sI (m[scKey]?.getD eN)))
   return bad
 
-private def verIndExtsE (env0 : E) (sr : NS) (seeds : A N) (useCa : B) (f : E → IO E := pure) :=
-  let fldT : LCNF.CtorFieldInfo → Std3GuardCInit.CtorFieldTupleC
-    | .erased => (0, 0, 0, .bvar 0) | .void => (1, 0, 0, .bvar 0)
-    | .object i t => (2, i, 0, t) | .usize i => (3, i, 0, .bvar 0)
-    | .scalar s o t => (4, s, o, t) | .spilled d i t => (5, d, i, t)
+private partial def goMonoIndE (trivM : HashMap N (O LCNF.TrivialStructureInfo))
+    (getBaseTy : N → List Level → CM Expr) (t0 : Expr) : CM Expr := do
+  let visit (f : Expr) (args : A Expr) : CM Expr := do match f with
+    | .const ``lcErased _ => return LCNF.erasedExpr | .const ``lcAny _ => return LCNF.anyExpr
+    | .const dn us =>
+      if let some info ← if trivM.contains dn then pure trivM[dn]!
+          else LCNF.hasTrivialStructure? dn then
+        let ps := LCNF.getParamTypes (← LCNF.instantiateForall (← getBaseTy info.ctorName [])
+          (args.extract 0 info.numParams)); goMonoIndE trivM getBaseTy ps[info.fieldIdx]!
+      else
+        let mut (res, ty) := (mkConst dn, ← getBaseTy dn us)
+        if ty.isErased then return LCNF.erasedExpr
+        for arg in args do
+          let .forallE _ d b _ := ty.headBeta | return LCNF.anyExpr
+          res := mkApp res (← if d matches .const ``lcErased _ | .sort _ then
+            goMonoIndE trivM getBaseTy arg.headBeta else pure LCNF.anyExpr)
+          ty := b.instantiate1 arg.headBeta
+        return res
+    | _ => return LCNF.anyExpr
+  match t0.headBeta with
+  | .const .. => visit t0.headBeta #[] | .app .. => t0.headBeta.withApp visit
+  | .forallE n d b bi =>
+    let mb ← goMonoIndE trivM getBaseTy (b.instantiate1 LCNF.anyExpr)
+    if mb.isErased then return LCNF.erasedExpr
+    else return .forallE n (← goMonoIndE trivM getBaseTy d) mb bi
+  | .sort _ => return LCNF.erasedExpr
+  | .mdata d b => return .mdata d (← goMonoIndE trivM getBaseTy b) | _ => return LCNF.anyExpr
+private initialize indExtOkCaE : Std.Mutex
+    (HashMap (SearchPath × N × A Std3GuardCInit.MetaModStampC) NS) ← Std.Mutex.new {}
+private def verIndExtsE (env0 : E) (sr : NS) (seeds : A N) (useCa : B) (finFn : E → IO E := pure)
+    : IO (A N) := do
   let getL (cn : N) : CM Std3GuardCInit.CtorLayoutTupleC := do
-    let l ← LCNF.getCtorLayout cn; pr (l.1.1, l.1.2, l.1.3, l.1.4, l.1.5, l.2.map fldT)
-  Std3GuardCInit.verifyInductiveExtsC LCNF.hasTrivialImpureStructure? LCNF.nameToImpureType
-    getL env0 sr seeds useCa f
+    let l ← LCNF.getCtorLayout cn; pr (l.1.1, l.1.2, l.1.3, l.1.4, l.1.5, l.2.map fun
+      | .erased => (0,0,0,.bvar 0) | .void => (1,0,0,.bvar 0) | .object i t => (2,i,0,t)
+      | .usize i => (3,i,0,.bvar 0) | .scalar s o t => (4,s,o,t) | .spilled d i t => (5,d,i,t))
+  let env := env0.setExporting F0; let inds0 := Std3GuardCEmit.collectNonStdIndsE env sr seeds
+  let inds := if useCa then inds0 else inds0.filter fun ia => (env.getModuleIdxFor? ia).isNone
+  if aE inds then return #[]
+  let (sp, gIR) := (← searchPathRef.get, fun (i : Z) =>
+    IR.declMapExt.getModuleEntries env i ++ IR.declMapExt.getModuleIREntries env i)
+  let indMs := (inds.foldl (init := sI eN env.header.mainModule) fun s ia =>
+    ((env.getModuleIdxFor? ia).bind ((mN env)[·.toNat]?)).elim s s.insert).toArray.qsort Name.lt
+  let ck := (sp, env.header.mainModule, ← indMs.mapM (Std3GuardCInit.modFileStampC sp env gIR))
+  if useCa && inds.all (← indExtOkCaE.atomically (return (← get)[ck]?.getD eN)).contains then
+    return #[]
+  let bad ← try
+      (·.1) <$> (Core.CoreM.toIO (ctx := { fileName := "", fileMap := default, maxHeartbeats := 0 })
+        (s := { env := ← finFn env })) (Std3GuardCInit.verifyInductiveExtsCoreC goMonoIndE
+          LCNF.hasTrivialImpureStructure? LCNF.nameToImpureType getL inds)
+    catch _ => pure #[inds[0]!]
+  if useCa && aE bad then indExtOkCaE.atomically (modify fun mp =>
+    (if mp.size >= 32 then {} else mp).insert ck (inds.foldl (·.insert ·) (mp[ck]?.getD eN)))
+  return bad
 
 def chkRtCafs (sp : SearchPath) (pfx : S) (iI iP iS sr : NS) (pe : E) :
     IO (O N × O E) := do

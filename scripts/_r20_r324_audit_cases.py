@@ -909,6 +909,153 @@ def build_r20_r324_cases(
         )
         check_both_blocked(s3, "R326NestedRef", "Use326b", "ok")
 
+    def case_r25_r327_p1_1_2_3_clayer_ref_fixpoint_envext() -> None:
+        """[R25-P1-1..3] + [R327-P1-1..2]: mkBox/retK ctxRef + unconditional backward mutRefVars +
+        projSrcs/ref-get forward ctxRefVars + converged inner taint fixpoint + EnvExtension type/write/init gates."""
+        sink = "open Lean in @[noinline] public meta def sinkTask25 (a : Array (Task Kernel.Environment)) : Nat := a.size\n"
+        evil = (
+            "    let n := sinkTask25 #[ws.s.env.checked]\n"
+            "    if n == 999 then pure () else stRef.set { ws.s with env := ws.s.env.setExporting true }\n"
+        )
+
+        # 1a. [R25-P1-1a / R327-P1-2]: helper-allocated `mkBox` + `(0, box)` + `stashPair` + `readBox`
+        s1 = d / "r25_p1_1a_mkbox"
+        s1.mkdir()
+        compile_pkg(
+            s1,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n" + sink +
+            "open Lean in public meta structure WrapSt25a where (s : Core.State)\n"
+            "open Lean in @[noinline] public meta def mkBox25a : BaseIO (IO.Ref (Nat × Option WrapSt25a)) := IO.mkRef (0, none)\n"
+            "open Lean in @[noinline] public meta def stash25a (stRef : IO.Ref Core.State)\n"
+            "    (p : Nat × IO.Ref (Nat × Option WrapSt25a)) : BaseIO Unit := do\n"
+            "  let st ← stRef.get; p.2.set (0, some ⟨st⟩)\n"
+            "open Lean in @[noinline] public meta def readBox25a (r : IO.Ref (Nat × Option WrapSt25a)) : BaseIO (Option WrapSt25a) := do\n"
+            "  let p ← r.get; pure p.2\n"
+            "open Lean in @[noinline] public meta def attr25a (_d : Name) (_s : Syntax) (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get; if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let box ← mkBox25a; stash25a stRef (0, box)\n"
+            "  match (← readBox25a box) with\n  | none => pure ()\n  | some ws =>\n" + evil +
+            "open Lean in @[noinline] public meta def init25a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r25AttrA, descr := \"r25\", add := attr25a }\n"
+            "@[init init25a] public meta opaque tok25a : Unit\n",
+        )
+        compile_sub(s1, "Use25a", "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n")
+        check_both_blocked(s1, "R25MkBox", "Use25a", "ok")
+
+        # 1b. [R25-P1-1b / R327-P1-1]: box2 <- IO.mkRef (0, box) + pr <- box2.get + wrapBox pr.2
+        s2 = d / "r25_p1_1b_box2_pair"
+        s2.mkdir()
+        compile_pkg(
+            s2,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n" + sink +
+            "open Lean in public meta structure WrapSt25b where (s : Core.State)\n"
+            "open Lean in @[noinline] public meta def wrapBox25b (r : IO.Ref (Nat × Option WrapSt25b)) : Nat × IO.Ref (Nat × Option WrapSt25b) := (0, r)\n"
+            "open Lean in @[noinline] public meta def stash25b (stRef : IO.Ref Core.State) (p : Nat × IO.Ref (Nat × Option WrapSt25b)) : BaseIO Unit := do\n"
+            "  let st ← stRef.get; p.2.set (0, some ⟨st⟩)\n"
+            "open Lean in @[noinline] public meta def viaBox2_25b (stRef : IO.Ref Core.State) (b2 : IO.Ref (Nat × IO.Ref (Nat × Option WrapSt25b))) : BaseIO Unit := do\n"
+            "  let pr ← b2.get; stash25b stRef (wrapBox25b pr.2)\n"
+            "open Lean in @[noinline] public meta def attr25b (_d : Name) (_s : Syntax) (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get; if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let box ← IO.mkRef ((0 : Nat), (none : Option WrapSt25b)); let b2 ← IO.mkRef ((0 : Nat), box)\n"
+            "  viaBox2_25b stRef b2\n"
+            "  match (← box.get).2 with\n  | none => pure ()\n  | some ws =>\n" + evil +
+            "open Lean in @[noinline] public meta def init25b : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r25AttrB, descr := \"r25\", add := attr25b }\n"
+            "@[init init25b] public meta opaque tok25b : Unit\n",
+        )
+        compile_sub(s2, "Use25b", "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n")
+        check_both_blocked(s2, "R25Box2Pair", "Use25b", "ok")
+
+        # 2. [R25-P1-2]: depth-12 Box3 beats old fixed 8-iteration inner taint loop
+        s3 = d / "r25_p1_2_depth12"
+        s3.mkdir()
+        compile_pkg(
+            s3,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n" + sink +
+            "open Lean in public meta structure WrapSt25c where (s : Core.State)\n"
+            "open Lean in public meta structure Box3 (α : Type) where (a : Nat) (b : Nat) (v : α)\n"
+            "open Lean in public meta abbrev R25 := IO.Ref (Nat × Option WrapSt25c)\n"
+            "open Lean in public meta abbrev B1 := Box3 R25\nopen Lean in public meta abbrev B2 := Box3 B1\n"
+            "open Lean in public meta abbrev B3 := Box3 B2\nopen Lean in public meta abbrev B4 := Box3 B3\n"
+            "open Lean in public meta abbrev B5 := Box3 B4\nopen Lean in public meta abbrev B6 := Box3 B5\n"
+            "open Lean in public meta abbrev B7 := Box3 B6\nopen Lean in public meta abbrev B8 := Box3 B7\n"
+            "open Lean in public meta abbrev B9 := Box3 B8\nopen Lean in public meta abbrev B10 := Box3 B9\n"
+            "open Lean in public meta abbrev B11 := Box3 B10\nopen Lean in public meta abbrev B12 := Box3 B11\n"
+            "open Lean in @[noinline] public meta def stashB12 (stRef : IO.Ref Core.State) (p : B12) : BaseIO Unit := do\n"
+            "  let st ← stRef.get; p.v.v.v.v.v.v.v.v.v.v.v.v.set (0, some ⟨st⟩)\n"
+            "open Lean in @[noinline] public meta def attr25c (_d : Name) (_s : Syntax) (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get; if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let box ← IO.mkRef ((0 : Nat), (none : Option WrapSt25c))\n"
+            "  let b12 : B12 := ⟨0,0,⟨0,0,⟨0,0,⟨0,0,⟨0,0,⟨0,0,⟨0,0,⟨0,0,⟨0,0,⟨0,0,⟨0,0,⟨0,0,box⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩\n"
+            "  stashB12 stRef b12\n"
+            "  match (← box.get).2 with\n  | none => pure ()\n  | some ws =>\n" + evil +
+            "open Lean in @[noinline] public meta def init25c : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r25AttrC, descr := \"r25\", add := attr25c }\n"
+            "@[init init25c] public meta opaque tok25c : Unit\n",
+        )
+        compile_sub(s3, "Use25c", "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n")
+        check_both_blocked(s3, "R25Depth12", "Use25c", "ok")
+
+        # 3a. [R25-P1-3c]: EnvExtension setState + getState laundering Core.State
+        s4 = d / "r25_p1_3_set_get"
+        s4.mkdir()
+        compile_pkg(
+            s4,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n" + sink +
+            "open Lean in public meta structure WrapSt25d where (s : Core.State)\n"
+            "open Lean in public meta def mkExt25d : IO (EnvExtension (Option WrapSt25d)) := registerEnvExtension (pure none)\n"
+            "open Lean in @[init mkExt25d] public meta opaque ext25d : EnvExtension (Option WrapSt25d)\n"
+            "open Lean in @[noinline] public meta def attr25d (_d : Name) (_s : Syntax) (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get; if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  let e1 := ext25d.setState s0.env (some ⟨s0⟩)\n"
+            "  match ext25d.getState e1 with\n  | none => pure ()\n  | some ws =>\n" + evil +
+            "open Lean in @[noinline] public meta def init25d : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r25AttrD, descr := \"r25\", add := attr25d }\n"
+            "@[init init25d] public meta opaque tok25d : Unit\n",
+        )
+        compile_sub(s4, "Use25d", "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n")
+        check_both_blocked(s4, "R25EnvExtSetGet", "Use25d", "ok")
+
+        # 3b. [R25-P1-3b]: Shared IO.Ref allocated in registerEnvExtension init callback (no setState!)
+        s5 = d / "r25_p1_3_shared_ref"
+        s5.mkdir()
+        compile_pkg(
+            s5,
+            "SundanceTactic.Tactic",
+            "tier1",
+            "module\npublic import Init\npublic meta import Lean\n"
+            "set_option linter.unusedVariables false\n" + sink +
+            "open Lean in public meta structure WrapSt25e where (s : Core.State)\n"
+            "open Lean in public meta def mkExt25e : IO (EnvExtension (Option (IO.Ref (Nat × Option WrapSt25e)))) :=\n"
+            "  registerEnvExtension (do let r ← IO.mkRef (0, none); pure (some r))\n"
+            "open Lean in @[init mkExt25e] public meta opaque ext25e : EnvExtension (Option (IO.Ref (Nat × Option WrapSt25e)))\n"
+            "open Lean in @[noinline] public meta def attr25e (_d : Name) (_s : Syntax) (_k : AttributeKind) : AttrM Unit := fun _ctx stRef => do\n"
+            "  let s0 ← stRef.get; if s0.nextMacroScope == 999999999 then pure () else\n"
+            "  match ext25e.getState s0.env with\n  | none => pure ()\n  | some r1 =>\n"
+            "    r1.set (0, some ⟨s0⟩); let e2 := s0.env.setRecordingDeps false\n"
+            "    match ext25e.getState e2 with\n    | none => pure ()\n    | some r2 =>\n"
+            "      match (← r2.get).2 with\n      | none => pure ()\n      | some ws =>\n"
+            "        let n := sinkTask25 #[ws.s.env.checked]\n"
+            "        if n == 999 then pure () else stRef.set { ws.s with env := ws.s.env.setExporting true }\n"
+            "open Lean in @[noinline] public meta def init25e : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r25AttrE, descr := \"r25\", add := attr25e }\n"
+            "@[init init25e] public meta opaque tok25e : Unit\n",
+        )
+        compile_sub(s5, "Use25e", "module\npublic import Init\npublic meta import SundanceTactic.Tactic\npublic theorem ok : True := trivial\n")
+        check_both_blocked(s5, "R25EnvExtSharedRef", "Use25e", "ok")
+
     return [
         case_r324_p0_1_and_r21_p2_1_meta_noconf_monotype,
         case_r324_p1_1_and_r21_p1_2_3_clayer_rec_ho_get,
@@ -920,4 +1067,5 @@ def build_r20_r324_cases(
         case_r24_r326_p1_1_exact_ctor_layout,
         case_r24_p1_2_3_4_clayer_apply_m_localclos_shadow,
         case_r24_p1_5_and_r326_p1_2_container_alias_nested_ref,
+        case_r25_r327_p1_1_2_3_clayer_ref_fixpoint_envext,
     ]

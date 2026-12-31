@@ -9,23 +9,17 @@ open Lean
 public abbrev SumVal := Lean.Compiler.LCNF.UnreachableBranches.Value
 public abbrev SumMap := Std.HashMap Name (Array (Name × SumVal))
 public partial def wfSumVal : SumVal → Bool
-  | .bot | .top => true
-  | .ctor _ args => args.all wfSumVal
-  | .choice vs =>
-    vs.length >= 2 &&
+  | .bot | .top => true | .ctor _ args => args.all wfSumVal
+  | .choice vs => vs.length >= 2 &&
     let rec go (seen : Std.HashSet Name) : List SumVal → Bool
       | [] => true
-      | .ctor c args :: rest =>
-        !seen.contains c && args.all wfSumVal && go (seen.insert c) rest
+      | .ctor c args :: rest => !seen.contains c && args.all wfSumVal && go (seen.insert c) rest
       | _ :: _ => false
     go {} vs
-public partial def sumValLe (v1 v0 : SumVal) : Bool :=
-  wfSumVal v1 && wfSumVal v0 && go v1 v0
+public partial def sumValLe (v1 v0 : SumVal) : Bool := wfSumVal v1 && wfSumVal v0 && go v1 v0
 where
   go : SumVal → SumVal → Bool
-    | .bot, v0 => v0 == .bot || v0 == .top
-    | _, .top => true
-    | .choice xs, v0 => xs.all (go · v0)
+    | .bot, v0 => v0 == .bot || v0 == .top | _, .top => true | .choice xs, v0 => xs.all (go · v0)
     | .ctor c1 a1, .choice ys => ys.any (go (.ctor c1 a1) ·)
     | .ctor c1 a1, .ctor c0 a0 =>
       c1 == c0 && a1.size == a0.size && (List.range a1.size).all fun i => go a1[i]! a0[i]!
@@ -36,31 +30,25 @@ private def renIRArg (ρ : IR.IndexRenaming) : IR.Arg → IR.Arg
 private def collectIncRun (b : IR.FnBody) :
     Array (IR.VarId × Nat × Bool × Bool) × IR.FnBody := Id.run do
   let mut (out, cur) := (#[], b)
-  while true do
-    match cur with
-    | .inc x n c p k => out := out.push (x, n, c, p); cur := k
-    | _ => break
+  while true do match cur with
+    | .inc x n c p k => out := out.push (x, n, c, p); cur := k | _ => break
   return (out, cur)
 private def collectDecRun (b : IR.FnBody) :
     Array (IR.VarId × Nat × Bool × Bool) × IR.FnBody := Id.run do
   let mut (out, cur) := (#[], b)
-  while true do
-    match cur with
-    | .dec x n c p k => out := out.push (x, n, c, p); cur := k
-    | _ => break
+  while true do match cur with
+    | .dec x n c p k => out := out.push (x, n, c, p); cur := k | _ => break
   return (out, cur)
 private def rcRunsEq (ρ : IR.IndexRenaming)
     (r0 r1 : Array (IR.VarId × Nat × Bool × Bool)) : Bool := Id.run do
   if r0.size != r1.size then return false
   let mut used := Array.replicate r1.size false
   for (x0, n0, c0, p0) in r0 do
-    let rx0 := ρ.getD x0.idx x0.idx
-    let mut found := false
-    for k in [:r1.size] do
-      if !used[k]! then
-        let (x1, n1, c1, p1) := r1[k]!
-        if rx0 == x1.idx && n0 == n1 && c0 == c1 && p0 == p1 then
-          used := used.set! k true; found := true; break
+    let rx0 := ρ.getD x0.idx x0.idx; let mut found := false
+    for k in [:r1.size] do if !used[k]! then
+      let (x1, n1, c1, p1) := r1[k]!
+      if rx0 == x1.idx && n0 == n1 && c0 == c1 && p0 == p1 then
+        used := used.set! k true; found := true; break
     if !found then return false
   return true
 private partial def findJpPerm (p0 p1 : Array IR.Param)
@@ -68,23 +56,19 @@ private partial def findJpPerm (p0 p1 : Array IR.Param)
     (ρ : IR.IndexRenaming) (i : Nat) (used : Array Bool) (fuel : Nat) : Option JmpLog × Nat :=
   if fuel == 0 then (none, 0)
   else if h : i < p0.size then
-    let rec loop (j rem : Nat) : Option JmpLog × Nat :=
-      if rem == 0 then (none, 0)
+    let rec loop (j rem : Nat) : Option JmpLog × Nat := if rem == 0 then (none, 0)
       else if hj : j < p1.size then
-        if !used[j]! && p0[i].ty == p1[j].ty &&
-            sites.all (fun (a0, a1) => a0[i]! == a1[j]!) then
+        if !used[j]! && p0[i].ty == p1[j].ty && sites.all (fun (a0, a1) => a0[i]! == a1[j]!) then
           let ρ' := IR.addVarRename ρ p0[i].x.idx p1[j].x.idx
           let (res?, rem') := findJpPerm p0 p1 sites tryBody ρ' (i + 1) (used.set! j true) rem
           if res?.isSome then (res?, rem') else loop (j + 1) rem'
-        else loop (j + 1) rem
-      else (none, rem)
+        else loop (j + 1) rem else (none, rem)
     loop 0 fuel
   else (tryBody ρ, fuel - 1)
 public partial def irBodyEq (ρ0 : IR.IndexRenaming) (jMap : Std.HashMap Nat Nat)
     (jmps0 : JmpLog) (b0_init b1_init : IR.FnBody) : Option JmpLog := Id.run do
   let mut (ρ, b0, b1) := (ρ0, b0_init, b1_init)
-  while true do
-    match b0, b1 with
+  while true do match b0, b1 with
     | .inc .., .inc .. =>
       let ((r0, k0), (r1, k1)) := (collectIncRun b0, collectIncRun b1)
       if !rcRunsEq ρ r0 r1 then return none else b0 := k0; b1 := k1
@@ -147,65 +131,31 @@ public partial def irBodyEq (ρ0 : IR.IndexRenaming) (jMap : Std.HashMap Nat Nat
     | .unreachable, .unreachable => return some jmps0 | _, _ => return none
   return none
 public inductive MutSiteA where
-  | oset (i : Nat)
-  | uset (i : Nat)
-  | sset (op : String) (w : Nat) (b : Nat)
-  | setTag (tg : Nat)
+  | oset (i : Nat) | uset (i : Nat) | sset (op : String) (w : Nat) (b : Nat) | setTag (tg : Nat)
   deriving BEq, Hashable
 public structure BlkFrameA where
-  tok : Option Nat
-  savedFresh : Std.HashMap String (Nat × Nat × Nat)
-  savedReuse : Std.HashSet String
-  savedKilled : Std.HashSet String
-  savedFreed : Std.HashSet String
-  savedKillToks : Std.HashSet Nat
-  savedAliases : Std.HashMap String (Std.HashSet String) := {}
-  savedAliasExcl : Std.HashMap String (Std.HashSet Nat) := {}
-  savedMutToks : Std.HashSet Nat := {}
-  elseMerge : Option (Std.HashMap String (Nat × Nat × Nat) × Std.HashSet String ×
+  (tok : Option Nat) (savedFresh : Std.HashMap String (Nat × Nat × Nat))
+  (savedReuse savedKilled savedFreed : Std.HashSet String) (savedKillToks : Std.HashSet Nat)
+  (savedAliases : Std.HashMap String (Std.HashSet String) := {})
+  (savedAliasExcl : Std.HashMap String (Std.HashSet Nat) := {})
+  (savedMutToks : Std.HashSet Nat := {})
+  (elseMerge : Option (Std.HashMap String (Nat × Nat × Nat) × Std.HashSet String ×
     Std.HashSet String × Std.HashSet String × Std.HashSet Nat ×
     Std.HashMap String (Std.HashSet String) × Std.HashMap String (Std.HashSet Nat) ×
-    Std.HashSet Nat × Bool) := none
+    Std.HashSet Nat × Bool) := none)
   deriving Inhabited
 public structure ModCData where
-  ptrMap : Std.HashMap String String := {}
-  valMap : Std.HashMap String (String × String) := {}
-  valFun : Std.HashMap String String := {}
-  valRefs : Std.HashMap String (Array String) := {}
-  fnMap : Std.HashMap String String := {}
-  fnDeps : Std.HashMap String (Array String) := {}
-  localDeclSyms : Std.HashSet String := {}
-  staticDecls : Std.HashSet String := {}
-  exportDecls : Std.HashSet String := {}
-  onceDecls : Std.HashSet String := {}
-  onceUsed : Std.HashSet String := {}
-  onceBare : Std.HashSet String := {}
-  extProtos : Array String := #[]
-  initOrder : Std.HashMap String Nat := {}
-  metaInitOrder : Std.HashMap String Nat := {}
-  allInitOrder : Std.HashMap String Nat := {}
-  initCalls : Array String := #[]
-  rtInitCalls : Array String := #[]
-  mtInitCalls : Array String := #[]
-  allInitCalls : Array String := #[]
-  initVals : Array String := #[]
-  rtInitVals : Array String := #[]
-  mtInitVals : Array String := #[]
-  allInitVals : Array String := #[]
-  rtInitPairs : Array (String × Option String) := #[]
-  mtInitPairs : Array (String × Option String) := #[]
-  allInitPairs : Array (String × Option String) := #[]
-  rtSawLeanInit : Bool := false
-  allSawLeanInit : Bool := false
-  allSawTailSelfRet : Bool := false
-  objInitVals : Std.HashSet String := {}
-  scalarInitVals : Std.HashSet String := {}
-  persisted : Std.HashSet String := {}
-  rtInitFn : Option String := none
-  mtInitFn : Option String := none
-  allInitFn : Option String := none
-  rtImpCalls : Array String := #[]
-  mtImpCalls : Array String := #[]
+  (ptrMap valFun fnMap : Std.HashMap String String := {})
+  (valMap : Std.HashMap String (String × String) := {})
+  (valRefs fnDeps : Std.HashMap String (Array String) := {})
+  (localDeclSyms staticDecls exportDecls onceDecls onceUsed onceBare : Std.HashSet String := {})
+  (extProtos initCalls rtInitCalls mtInitCalls allInitCalls initVals rtInitVals mtInitVals
+    allInitVals rtImpCalls mtImpCalls : Array String := #[])
+  (initOrder metaInitOrder allInitOrder : Std.HashMap String Nat := {})
+  (rtInitPairs mtInitPairs allInitPairs : Array (String × Option String) := #[])
+  (rtSawLeanInit allSawLeanInit allSawTailSelfRet : Bool := false)
+  (objInitVals scalarInitVals persisted : Std.HashSet String := {})
+  (rtInitFn mtInitFn allInitFn : Option String := none)
   allImpCalls : Array String := #[]
   badMutFns : Array String := #[]
   exclFns : Array String := #[]
@@ -2372,34 +2322,126 @@ public partial def buildStdApMaskA (env : Environment) (getModIR : Nat → Array
     | .case _ _ _ as => as.foldl (init := (apM, cs, jm)) fun (a, c, j) al => scan pm a c j al.body
     | b => if b.isTerminal then (apM, cs, jm) else scan pm apM cs jm b.body
   let isNonClosTy (t : Expr) : Bool := match t.getAppFn.constName? with
-    | some u => #[`Nat, `Int, `String, `Bool, `Char, `Unit, `PUnit, `ByteArray, `Lean.Name,
-        `Lean.Expr, `Lean.Level, `Lean.Syntax, `Lean.MessageData, `Lean.Options, `Lean.Environment,
-        `Lean.Core.State, `Lean.Core.Context, `Lean.Meta.Context, `Lean.Meta.State,
-        `ST.Ref, `IO.Ref, `lcErased, `lcVoid].contains u | none => false
-  let ms := env.header.moduleNames
-  let mut (apMap, calls) :
-      Std.HashMap Name UInt64 × Array (Name × Array (Name × Array UInt64)) := ({}, #[])
-  for j in [:ms.size] do if trustedStd.contains ms[j]! && isSafeMod ms[j]! then
-    for d in getModIR j do if let .fdecl nm xs _ bd _ := d then
-      let bNm := match nm with | .str p "_boxed" => p | u => u
-      let bPs := (Compiler.LCNF.getDeclCore? env Compiler.LCNF.baseExt bNm).elim #[] (·.params)
-      let pm0 := (Array.range (min xs.size 64)).foldl (init := ({} : Std.HashMap Nat UInt64))
-        fun m i => if xs[i]!.ty.isScalar || xs[i]!.ty.isErased || (bPs.size == xs.size &&
-          isNonClosTy bPs[i]!.type) then m else m.insert xs[i]!.x.idx ((1 : UInt64) <<< i.toUInt64)
-      let (apM, cs, _) := scan pm0 0 #[] {} bd
-      if xs.size > 64 then apMap := apMap.insert nm (~~~0)
-      else if apM != 0 then apMap := apMap.insert nm apM
-      if !cs.isEmpty then calls := calls.push (nm, cs)
-  for _ in [:8] do
+    | some u => (("Nat Int String Bool Char Unit PUnit ByteArray Lean.Name Lean.Expr Lean.Level" ++
+        " Lean.Syntax Lean.MessageData Lean.Options Lean.Environment Lean.Core.State" ++
+        " Lean.Core.Context Lean.Meta.Context Lean.Meta.State ST.Ref IO.Ref lcErased lcVoid"
+        ).splitOn " ").contains u.toString | none => false
+  let mut (apMap, calls, conv) : Std.HashMap Name UInt64 ×
+      Array (Name × Array (Name × Array UInt64)) × Bool := ({}, #[], false)
+  for j in [:env.header.moduleNames.size] do
+    let m := env.header.moduleNames[j]!
+    if trustedStd.contains m && isSafeMod m then
+      for d in getModIR j do if let .fdecl nm xs _ bd _ := d then
+        let bPs := (Compiler.LCNF.getDeclCore? env Compiler.LCNF.baseExt
+          (match nm with | .str p "_boxed" => p | u => u)).elim #[] (·.params)
+        let pm0 := (Array.range (min xs.size 64)).foldl (init := ({} : Std.HashMap Nat UInt64))
+          fun m i => if xs[i]!.ty.isScalar || xs[i]!.ty.isErased || (bPs.size == xs.size &&
+            isNonClosTy bPs[i]!.type) then m else m.insert xs[i]!.x.idx ((1:UInt64) <<< i.toUInt64)
+        let (apM, cs, _) := scan pm0 0 #[] {} bd
+        if xs.size > 64 then apMap := apMap.insert nm (~~~0)
+        else if apM != 0 then apMap := apMap.insert nm apM
+        if !cs.isEmpty then calls := calls.push (nm, cs)
+  for _ in [:64] do
     let mut chg := false
     for (nm, cs) in calls do
       let cur := apMap[nm]?.getD 0; let mut nxt := cur
       for (g, aMs) in cs do let gm := apMap[g]?.getD 0; if gm != 0 then for k in [:aMs.size] do
         if k >= 64 || ((gm >>> k.toUInt64) &&& 1) == 1 then nxt := nxt ||| aMs[k]!
       if nxt != cur then apMap := apMap.insert nm nxt; chg := true
-    if !chg then break
+    if !chg then conv := true; break
+  if !conv then for (nm, _) in calls do apMap := apMap.insert nm (~~~0)
   apMap.fold (init := ({} : Std.HashMap String UInt64)) fun acc nm m =>
     let s := cSymOf env nm; if m != 0 && stdSyms.contains s then acc.insert s m else acc
+private partial def isSafeExtTyA (cP : Kernel.Environment) (seen : Std.HashSet Expr) :
+    Nat → Expr → Bool
+  | 0, _ => false
+  | fuel + 1, e0 =>
+    let e := e0.consumeMData
+    if seen.contains e || e.isLit then true else if !(e.isConst || e.isApp) then false
+    else match e.getAppFn.consumeMData with
+      | .const nm _ =>
+        let (as, s, sn) := (e.getAppArgs, nm.toString, seen.insert e)
+        let has (w : String) := (w.splitOn " ").contains s
+        let bad := "Lean.Environment Lean.Kernel.Environment Lean.VisibilityMap Lean.Core.State" ++
+          " Lean.Core.Context Lean.Meta.State Lean.Meta.Context ST.Ref IO.Ref Std.Mutex" ++
+          " Std.BaseMutex Std.RecursiveMutex Task IO.Promise IO BaseIO EIO EST StateRefT'" ++
+          " ReaderT StateT Dynamic Lean.Dynlib Thunk"
+        let p0 := "Nat Int Bool Char String Substring ByteArray Unit PUnit Empty PEmpty" ++
+          " Ordering UInt8 UInt16 UInt32 UInt64 USize Int8 Int16 Int32 Int64 ISize Float" ++
+          " Float32 BitVec Fin Lean.Name Lean.NameSet Lean.NameHashSet Lean.Expr Lean.Level" ++
+          " Lean.Syntax Lean.SourceInfo Lean.Position Lean.Options Lean.KVMap Lean.Format" ++
+          " Lean.MessageData Lean.OpenDecl Lean.LBool Lean.AttributeKind Lean.ReducibilityStatus" ++
+          " Lean.BinderInfo Lean.Literal Lean.MVarId Lean.FVarId Lean.LMVarId Lean.DataValue" ++
+          " System.FilePath"
+        let p1 := "Array List Option Vector Lean.NameMap Lean.NameHashMap Lean.PersistentArray" ++
+          " Lean.PHashSet Lean.PersistentHashSet Std.HashSet Std.ExtHashSet Std.TreeSet Lean.RBTree"
+        let p2 := "Prod PProd Sum PSum Except Std.HashMap Std.ExtHashMap Std.TreeMap" ++
+          " Lean.RBMap Lean.SMap Lean.PHashMap Lean.PersistentHashMap"
+        if has bad then false else if has p0 then true
+        else if has p1 then as.size >= 1 && isSafeExtTyA cP sn fuel as[0]!
+        else if has p2 then as.size >= 2 && isSafeExtTyA cP sn fuel as[0]! &&
+          isSafeExtTyA cP sn fuel as[1]!
+        else match cP.find? nm with
+          | some (.defnInfo dv) =>
+            let rec beta (v : Expr) (i : Nat) : Expr :=
+              if h : i < as.size then match v.consumeMData with
+                | .lam _ _ b _ => beta (b.instantiate1 as[i]) (i + 1)
+                | _ => mkAppN v (as.extract i as.size) else v
+            dv.safety != .unsafe && isSafeExtTyA cP sn fuel (beta dv.value 0)
+          | some (.inductInfo iv) => !iv.isUnsafe && as.size >= iv.numParams &&
+            iv.ctors.all fun cn => match cP.find? cn with
+            | some (.ctorInfo cv) =>
+              let rec inst (i : Nat) (t : Expr) : Option Expr :=
+                if i < iv.numParams then match t.consumeMData with
+                  | .forallE _ _ b _ => inst (i + 1) (b.instantiate1 as[i]!) | _ => none
+                else some t
+              let rec chkF (t : Expr) : Bool := match t.consumeMData with
+                | .forallE _ d b _ => isSafeExtTyA cP sn fuel d && chkF b | _ => true
+              (inst 0 cv.type).any chkF | _ => false
+          | _ => false
+      | _ => false
+public def isPureRetTyA (cP : Kernel.Environment) (t0 : Expr) : Bool :=
+  let rec cod : Expr → Expr | .forallE _ _ b _ => cod b | e => e.consumeMData
+  let rec unw : Nat → Expr → Expr
+    | 0, e => e
+    | f + 1, e0 => let e := e0.consumeMData
+      let (fn, as) := (e.getAppFn.consumeMData.constName?, e.getAppArgs)
+      if (fn == some `EST.Out || fn == some `EStateM.Result) && as.size == 3 then unw f as[2]!
+      else if fn.any (#[`Lean.Meta.MetaM, `Lean.Core.CoreM, `Lean.AttrM, `IO, `BaseIO].contains ·)
+        && as.size == 1 then unw f as[0]!
+      else if fn == some `EIO && as.size == 2 then unw f as[1]! else e
+  isSafeExtTyA cP {} 32 (unw 8 (cod t0))
+public def isStdEnvGetA (fn : String) : Bool := fn.startsWith "l_Lean_getEnv" ||
+  (fn.splitOn "_getEnv").length > 1 || fn == "l_get" || fn.startsWith "l_get___" ||
+  (("l_Lean_Core_instMonadEnv l_ST_Prim_Ref_get l_ST_Prim_Ref_take l_ST_Prim_Ref_swap" ++
+    " l_IO_Ref_get l_IO_Ref_take l_IO_Ref_swap l_StateRefT_x27_get l_getThe" ++
+    " l_StateRefT_x27_modifyGet l_StateT_get l_StateT_modifyGet l_MonadState" ++
+    " l_Lean_Core_State_env").splitOn " ").any (fn.startsWith ·)
+public def stdModClosKA (op : String) : Option UInt8 :=
+  if (("l_Lean_modifyEnv l_Lean_modifyGetEnv l_Lean_Core_instMonadEnv l_Lean_MonadEnv_").splitOn
+      " ").any (op.startsWith ·) then some 5
+  else if op == "l_modify" || op.startsWith "l_modify___" || (("l_ST_Prim_Ref_modify" ++
+      " l_IO_Ref_modify l_StateRefT_x27_modify l_StateT_modify l_MonadState").splitOn " ").any
+      (op.startsWith ·) then some 4 else none
+public def isPureEnvReadOpA (op : String) : Bool := (op.startsWith "lean_" &&
+  (("ctor_get is_exclusive is_scalar obj_tag array_get_size array_size st_ref_set st_ref_put" ++
+    " alloc_ctor alloc_closure").splitOn " ").contains (op.drop 5).toString) ||
+  (op.startsWith "l_Lean_Environment_" && (("find_x3f contains getModuleIdxFor_x3f header" ++
+    " isProjectionFn mainModule imports allImportedModuleNames isModule").splitOn " ").any
+    ((op.drop 19).toString.startsWith ·)) ||
+  (("l_Lean_getStructureInfo_x3f l_Lean_getReducibilityStatusCore l_Lean_instantiateMVarsCore" ++
+    " l___private_Lean_Environment_0__Lean_EnvExtension_getState").splitOn " ").any
+    (op.startsWith ·) || (op.startsWith "l_Lean_" && (op.splitOn "_getState").length > 1)
+public def envExtKindA (env : Environment) (nm : Name) : UInt8 := if !Lean.isMarkedMeta env nm then
+  0 else let cP := env.checked.get; match cP.find? nm with
+  | some ci => let t := ci.type.consumeMData
+    let (fn, as) := (t.getAppFn.consumeMData.constName?, t.getAppArgs)
+    let (kd, ar) : UInt8 × Nat := match fn with
+      | some `Lean.EnvExtension => (1, 1) | some `Lean.PersistentEnvExtension => (2, 3)
+      | some `Lean.SimplePersistentEnvExtension => (2, 2) | some `Lean.ScopedEnvExtension => (3, 3)
+      | some `Lean.SimpleScopedEnvExtension => (3, 2) | _ => (0, 0)
+    if kd > 0 && as.size == ar && as.all (isSafeExtTyA cP {} 32 ·) then kd else 0
+  | none => 0
 public def normMetaTyA (t : IR.IRType) : IR.IRType := if t == .tobject then .object else t
 public partial def normMetaBodyA (getD : Name → Option IR.Decl) (isAux : Name → Bool) :
     IR.FnBody → IR.FnBody

@@ -2386,43 +2386,43 @@ partial def buildStdApMaskC (eP : Environment) (getModIR : Nat → Array IR.Decl
         scan (pm.insert v.idx (pm[x.idx]?.getD 0)) apM cs jm k
       | .ctor _ ys | .reuse _ _ _ ys | .pap _ ys => scan (pm.insert v.idx (mAs ys)) apM cs jm k
       | _ => scan pm apM cs jm k
-    | .jdecl j ps u k =>
-      let (ap1, cs1, jm1) := scan pm apM cs jm k; let ams := jm1[j.idx]?.getD #[]
+    | .jdecl j ps u k => let (ap1, cs1, jm1) := scan pm apM cs jm k; let ams := jm1[j.idx]?.getD #[]
       scan ((Array.range ps.size).foldl (init := pm) fun m i =>
         m.insert ps[i]!.x.idx (ams[i]?.getD 0)) ap1 cs1 jm1 u
-    | .jmp j ys =>
-      let mA : IR.Arg → UInt64 | .var y => pm[y.idx]?.getD 0 | .erased => 0
+    | .jmp j ys => let mA : IR.Arg → UInt64 | .var y => pm[y.idx]?.getD 0 | .erased => 0
       let prev : Array UInt64 := jm[j.idx]?.getD #[]
       (apM, cs, jm.insert j.idx ((Array.range ys.size).map fun i =>
         prev[i]?.getD (0 : UInt64) ||| mA ys[i]!))
     | .case _ _ _ as => as.foldl (init := (apM, cs, jm)) fun (a, c, j) al => scan pm a c j al.body
     | b => if b.isTerminal then (apM, cs, jm) else scan pm apM cs jm b.body
-  let isNonClosTy (t : Expr) : Bool := t.getAppFn.constName?.any fun u => #[`Nat, `Int, `String,
-    `Bool, `Char, `Unit, `PUnit, `ByteArray, `Lean.Name, `Lean.Expr, `Lean.Level, `Lean.Syntax,
-    `Lean.MessageData, `Lean.Options, `Lean.Environment, `Lean.Core.State, `Lean.Core.Context,
-    `Lean.Meta.Context, `Lean.Meta.State, `ST.Ref, `IO.Ref, `lcErased, `lcVoid].contains u
-  let ms := eP.header.moduleNames
-  let mut (apMap, calls) : HashMap Name UInt64 × Array (Name × Array (Name × Array UInt64)) :=
-    ({}, #[])
-  for j in [:ms.size] do if srE.contains ms[j]! && isSafeMod ms[j]! then
-    for d in getModIR j do if let .fdecl nm xs _ bd _ := d then
-      let bNm := match nm with | .str p "_boxed" => p | u => u
-      let bPs := (Compiler.LCNF.getDeclCore? eP Compiler.LCNF.baseExt bNm).elim #[] (·.params)
-      let pm0 := (Array.range (min xs.size 64)).foldl (init := ({} : HashMap Nat UInt64)) fun m i =>
-        if xs[i]!.ty.isScalar || xs[i]!.ty.isErased || (bPs.size == xs.size &&
-          isNonClosTy bPs[i]!.type) then m else m.insert xs[i]!.x.idx ((1 : UInt64) <<< i.toUInt64)
-      let (apM, cs, _) := scan pm0 0 #[] {} bd
-      if xs.size > 64 then apMap := apMap.insert nm (~~~0)
-      else if apM != 0 then apMap := apMap.insert nm apM
-      if !cs.isEmpty then calls := calls.push (nm, cs)
-  for _ in [:8] do
+  let isNonClosTy (t : Expr) : Bool := t.getAppFn.constName?.any fun u =>
+    (("Nat Int String Bool Char Unit PUnit ByteArray Lean.Name Lean.Expr Lean.Level Lean.Syntax" ++
+      " Lean.MessageData Lean.Options Lean.Environment Lean.Core.State Lean.Core.Context" ++
+      " Lean.Meta.Context Lean.Meta.State ST.Ref IO.Ref lcErased lcVoid").splitOn " ").contains
+      u.toString
+  let mut (apMap, calls, conv) : HashMap Name UInt64 ×
+      Array (Name × Array (Name × Array UInt64)) × Bool := ({}, #[], false)
+  for j in [:eP.header.moduleNames.size] do
+    let m := eP.header.moduleNames[j]!; if srE.contains m && isSafeMod m then
+      for d in getModIR j do if let .fdecl nm xs _ bd _ := d then
+        let bPs := (Compiler.LCNF.getDeclCore? eP Compiler.LCNF.baseExt
+          (match nm with | .str p "_boxed" => p | u => u)).elim #[] (·.params)
+        let pm0 := (Array.range (min xs.size 64)).foldl (init := ({} : HashMap Nat UInt64))
+          fun m i => if xs[i]!.ty.isScalar || xs[i]!.ty.isErased || (bPs.size == xs.size &&
+            isNonClosTy bPs[i]!.type) then m else m.insert xs[i]!.x.idx ((1:UInt64) <<< i.toUInt64)
+        let (apM, cs, _) := scan pm0 0 #[] {} bd
+        if xs.size > 64 then apMap := apMap.insert nm (~~~0)
+        else if apM != 0 then apMap := apMap.insert nm apM
+        if !cs.isEmpty then calls := calls.push (nm, cs)
+  for _ in [:64] do
     let mut chg := false
     for (nm, cs) in calls do
       let cur := apMap[nm]?.getD 0; let mut nxt := cur
       for (g, aMs) in cs do let gm := apMap[g]?.getD 0; if gm != 0 then for k in [:aMs.size] do
         if k >= 64 || ((gm >>> k.toUInt64) &&& 1) == 1 then nxt := nxt ||| aMs[k]!
       if nxt != cur then apMap := apMap.insert nm nxt; chg := true
-    if !chg then break
+    if !chg then conv := true; break
+  if !conv then for (nm, _) in calls do apMap := apMap.insert nm (~~~0)
   apMap.fold (init := ({} : HashMap String UInt64)) fun acc nm m =>
     let s := cSymOf eP nm; if m != 0 && stdSyms.contains s then acc.insert s m else acc
 end
