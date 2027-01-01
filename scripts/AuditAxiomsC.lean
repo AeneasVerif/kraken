@@ -2219,8 +2219,7 @@ public def checkModCStructAndDeps (env : Environment) (getModIR : Nat → Array 
           alS := alS.insert (cSymOf env g)
           if owned.contains (cSymOf env g) && !sn.contains g then q := q.push g
     let _ := bd
-    if !alS.contains mf then
-      return some s!"unbacked ground closure fn {mf} in {vs} ({m})"
+    if !alS.contains mf then return some s!"unbacked ground closure fn {mf} in {vs} ({m})"
   return none
 public def checkGhostModC (env : Environment) (trustedStd initMods : Std.HashSet Name)
     (c : Name) (extraEligible := false) : IO (Option String) := do
@@ -2239,38 +2238,30 @@ public def checkGhostModC (env : Environment) (trustedStd initMods : Std.HashSet
     | return some s!"missing .c for module {m} (checking {c})"
   if !dC.initOk then return some s!"invalid C init order in module {m} (checking {c})"
   let cSym (n : Name) : String := match Lean.getExportNameFor? env n with
-    | some (.str .anonymous s) => s
-    | _ => if n == `main then "_lean_main" else Lean.getSymbolStem env n
-  let hasSym (s : String) : Bool :=
-    dC.ptrMap.contains s || dC.fnMap.contains s || dC.fnMap.contains ("_init_" ++ s) ||
-    dC.valMap.contains (s ++ "_value")
+    | some (.str .anonymous s) => s | _ => if n == `main then "_lean_main" else getSymbolStem env n
+  let hasSym (s : String) : Bool := dC.ptrMap.contains s || dC.fnMap.contains s ||
+    dC.fnMap.contains ("_init_" ++ s) || dC.valMap.contains (s ++ "_value")
   for nm in #[c, c ++ `_boxed, c ++ `_redArg, c ++ `_redArg ++ `_boxed] do
     if !(IR.findEnvDecl env nm matches some (.fdecl ..)) && hasSym (cSym nm) then
       return some s!"ghost C decl {nm} missing from IR.declMapExt in {m}"
   return none
 public def isAllowMetaExtA (nm : Name) : Bool :=
-  #[`Lean.protectedExt, `Lean.auxRecExt, `Lean.sparseCasesOnExt, `Lean.noConfusionExt,
-    `Lean.noncomputableExt, `Lean.metaExt, `Lean.declMetaExt, `Lean.classExtension,
-    `reducibilityCore, `reducibilityExtra, `recExt, `Lean.privateConstKindsExt,
-    `Lean.projectionFnInfoExt, `Lean.auxParentProjInfoExt, `Lean.structureExt, `Lean.modPkgExt,
-    `Lean.externAttr, `Lean.exportAttr, `Lean.regularInitAttr, `Lean.builtinInitAttr,
-    `Lean.matchPatternAttr, `Lean.neverExtractAttr, `Lean.Meta.Match.Extension.extension,
-    `Lean.Meta.matcherLikeExt, `Lean.Meta.structuralRecArgPosExt, `Lean.Meta.instanceExtension,
-    `Lean.Meta.instanceExtension.moduleSummary, `Lean.Meta.defaultInstanceExtension,
-    `Lean.Meta.recursorAttribute, `Lean.Meta.eqnOptionsExt, `Lean.Meta.congrKindsExt,
-    `Lean.Meta.congrExtension, `Lean.Meta.sparseCasesOnInfoExt, `Lean.Meta.customEliminatorExt,
-    `Lean.Meta.funIndInfoExt, `Lean.Elab.Structural.eqnInfoExt, `Lean.Elab.WF.eqnInfoExt,
-    `Lean.Elab.PartialFixpoint.eqnInfoExt, `Lean.Compiler.inlineAttrs,
-    `Lean.Compiler.nospecializeAttr, `Lean.Compiler.weakSpecializeAttr,
-    `Lean.Compiler.specializeAttr, `Lean.Compiler.implementedByAttr, `Lean.Compiler.CSimp.ext,
-    Name.mkStr3 "Lean" "IR" "declMapExt", `Lean.IR.sorryDepExt, `Lean.IR.UnboxResult.unboxAttr,
-    `Lean.Compiler.LCNF.trivialStructureInfoExt, `Lean.Compiler.LCNF.monoTypeExt,
-    `Lean.Compiler.LCNF.baseExt, `Lean.Compiler.LCNF.monoExt, `Lean.Compiler.LCNF.impureSigExt,
-    `Lean.Compiler.LCNF.impureTypeExt, `Lean.Compiler.LCNF.impureTrivialStructureInfoExt,
-    `Lean.Compiler.LCNF.ctorLayoutExt, `Lean.Compiler.LCNF.specExtension,
-    `Lean.Compiler.LCNF.Simp.ConstantFold.folderExt, `Lean.Compiler.LCNF.passManagerExt,
-    `Lean.Compiler.LCNF.UnreachableBranches.functionSummariesExt,
-    `Lean.Compiler.LCNF.taggedReturnAttr, `Lean.Compiler.LCNF.postponedCompileDeclsExt].contains nm
+  #[`reducibilityCore, `reducibilityExtra, `recExt].contains nm || (let s := nm.toString
+  let hP (p w : String) := s.startsWith p && (w.splitOn " ").contains (s.drop p.length).toString
+  hP "Lean." ("protectedExt auxRecExt sparseCasesOnExt noConfusionExt externAttr noncomputableExt"
+    ++ " metaExt declMetaExt classExtension privateConstKindsExt projectionFnInfoExt exportAttr"
+    ++ " auxParentProjInfoExt structureExt modPkgExt regularInitAttr builtinInitAttr IR.declMapExt"
+    ++ " matchPatternAttr neverExtractAttr Meta.Match.Extension.extension Meta.matcherLikeExt"
+    ++ " Meta.structuralRecArgPosExt Meta.instanceExtension Meta.instanceExtension.moduleSummary"
+    ++ " Meta.eqnOptionsExt Meta.defaultInstanceExtension Meta.recursorAttribute Meta.congrKindsExt"
+    ++ " Meta.congrExtension Meta.sparseCasesOnInfoExt Meta.customEliminatorExt Meta.funIndInfoExt"
+    ++ " Elab.Structural.eqnInfoExt Elab.WF.eqnInfoExt Elab.PartialFixpoint.eqnInfoExt"
+    ++ " Compiler.inlineAttrs Compiler.nospecializeAttr Compiler.weakSpecializeAttr"
+    ++ " Compiler.specializeAttr Compiler.implementedByAttr Compiler.CSimp.ext IR.sorryDepExt"
+    ++ " IR.UnboxResult.unboxAttr") || hP "Lean.Compiler.LCNF." ("trivialStructureInfoExt" ++
+    " monoTypeExt baseExt monoExt impureSigExt impureTypeExt impureTrivialStructureInfoExt" ++
+    " ctorLayoutExt specExtension Simp.ConstantFold.folderExt passManagerExt taggedReturnAttr" ++
+    " UnreachableBranches.functionSummariesExt postponedCompileDeclsExt"))
 public def finMetaExtsA (env : Environment) (trustedStd : Std.HashSet Name) : IO Environment := do
   let mns := env.header.moduleNames
   let clrNS := #[`Lean.Compiler.LCNF.Simp.ConstantFold.folderExt, `Lean.Compiler.CSimp.ext,
@@ -2344,20 +2335,28 @@ public partial def buildStdApMaskA (env : Environment) (getModIR : Nat → Array
   if !conv then for (nm, _) in calls do apMap := apMap.insert nm (~~~0)
   apMap.fold (init := ({} : Std.HashMap String UInt64)) fun acc nm m =>
     let s := cSymOf env nm; if m != 0 && stdSyms.contains s then acc.insert s m else acc
-private def betaAppA (v : Expr) (as : Array Expr) (i : Nat) : Expr :=
+public def betaAppA (v : Expr) (as : Array Expr) (i : Nat) : Expr :=
   if h : i < as.size then match v.consumeMData with
     | .lam _ _ b _ => betaAppA (b.instantiate1 as[i]) as (i + 1)
     | _ => mkAppN v (as.extract i as.size) else v
+private def isSortDomA (cP : Kernel.Environment) : Nat → Expr → Bool
+  | 0, _ => true
+  | f + 1, e0 => match e0.consumeMData with
+    | .forallE _ _ b _ => isSortDomA cP f b
+    | e => e.isSort || match e.getAppFn.consumeMData with
+      | .const nm _ => match cP.find? nm with
+        | some (.defnInfo dv) => isSortDomA cP f (betaAppA dv.value e.getAppArgs 0) | _ => false
+      | _ => false
 public partial def isSafeExtTyA (cP : Kernel.Environment) (seen : Std.HashSet Expr) :
     Nat → Expr → Bool → Bool
   | 0, _, _ => false
   | fuel + 1, e0, inRec =>
-    let e := e0.consumeMData
-    if seen.contains e || e.isLit || (inRec && e.isBVar) then true
+    let e := e0.consumeMData; if seen.contains e || e.isLit || (inRec && e.isBVar) then true
     else if inRec && e.isApp && e.getAppFn.consumeMData.isLambda then
       isSafeExtTyA cP seen fuel (betaAppA e.getAppFn.consumeMData e.getAppArgs 0) true
     else if inRec && e.isProj then isSafeExtTyA cP seen fuel e.projExpr! true
-    else if inRec && e.isLambda then isSafeExtTyA cP seen fuel e.bindingBody! true
+    else if inRec && e.isLambda then
+      !isSortDomA cP 8 e.bindingDomain! && isSafeExtTyA cP seen fuel e.bindingBody! true
     else if !(e.isConst || e.isApp) then false
     else match e.getAppFn.consumeMData with
       | .const nm _ =>
@@ -2388,9 +2387,9 @@ public partial def isSafeExtTyA (cP : Kernel.Environment) (seen : Std.HashSet Ex
         else if has p2 then as.size >= 2 && isSafeExtTyA cP sn fuel as[0]! inRec &&
           isSafeExtTyA cP sn fuel as[1]! inRec
         else if s.endsWith ".brecOn" then match cP.find? nm.getPrefix with
-          | some (.inductInfo v) => !v.isUnsafe && as.size == v.numParams + v.numIndices + 3 &&
-            isSafeExtTyA cP sn fuel (mkAppN (mkConst nm.getPrefix) (as.extract 0 v.numParams)) false
-            && isS (v.numIndices + 1) as[v.numParams]! && isSafeExtTyA cP sn fuel as.back! true
+          | some (.inductInfo v) => !v.isUnsafe && v.numIndices == 0 && as.size == v.numParams + 3
+            && isSafeExtTyA cP sn fuel (mkAppN (mkConst nm.getPrefix) (as.extract 0 v.numParams))
+              false && isS 1 as[v.numParams]! && isSafeExtTyA cP sn fuel as.back! true
           | _ => false
         else match cP.find? nm with
           | some (.defnInfo dv) =>
@@ -2407,30 +2406,34 @@ public partial def isSafeExtTyA (cP : Kernel.Environment) (seen : Std.HashSet Ex
                 | t' => t'.getAppFn.consumeMData.isConstOf nm
               (inst 0 cv.type).any chkF | _ => false
           | some (.recInfo rv) => let (m0, m1) := (rv.numParams + rv.numMotives,
-              rv.numParams + rv.numMotives + rv.numMinors); let t0 := m1 + rv.numIndices + 1
-            !rv.isUnsafe && as.size >= t0 && isSafeExtTyA cP sn fuel
+              rv.numParams + rv.numMotives + rv.numMinors); let t0 := m1 + 1
+            !rv.isUnsafe && rv.numIndices == 0 && as.size >= t0 && isSafeExtTyA cP sn fuel
               (mkAppN (mkConst nm.getPrefix) (as.extract 0 rv.numParams)) false &&
               (as.extract m0 m1 ++ as.extract t0 as.size).all (isSafeExtTyA cP sn fuel · true)
           | _ => false
       | _ => false
+public def extKindArA : Option Name → UInt8 × Nat
+  | some `Lean.EnvExtension => (1, 1) | some `Lean.PersistentEnvExtension => (2, 3)
+  | some `Lean.SimplePersistentEnvExtension => (2, 2) | some `Lean.ScopedEnvExtension => (3, 3)
+  | some `Lean.SimpleScopedEnvExtension => (3, 2) | _ => (0, 0)
 public def isPureRetTyA (cP : Kernel.Environment) (nPs : Nat) (t0 : Expr) : UInt8 :=
   let ok (e : Expr) := isSafeExtTyA cP {} 48 e false
-  let rec cod : Nat → Expr → Expr
-    | k + 1, e => match e.consumeMData with | .forallE _ _ b _ => cod k b | e' => e'
-    | 0, e => e.consumeMData
-  let rec chk : Nat → Expr → Bool
-    | 0, _ => false
-    | f + 1, e0 => let e := e0.consumeMData; let (fn, as) := (e.getAppFn.consumeMData.constName?,
-        e.getAppArgs)
-      if fn == some `EST.Out && as.size == 3 then
-        ok as[0]! && (as[1]!.consumeMData.isConstOf ``IO.RealWorld || ok as[1]!) && chk f as[2]!
-      else if fn == some `EStateM.Result && as.size == 3 then ok as[0]! && ok as[1]! && chk f as[2]!
-      else if fn == some `EIO && as.size == 2 then ok as[0]! && chk f as[1]!
-      else if fn.any (#[`IO, `BaseIO].contains ·) && as.size == 1 then chk f as[0]! else ok e
-  let c := cod nPs t0; let (fn, as) := (c.getAppFn.consumeMData.constName?, c.getAppArgs)
+  let rec cod : Nat → Nat → Expr → Nat × Expr
+    | k + 1, p, e => match e.consumeMData with
+      | .forallE _ _ b _ => cod k (p + 1) b | e' => (p, e')
+    | 0, p, e => (p, e.consumeMData)
+  let isPureVal (e0 : Expr) : Bool :=
+    let e := e0.consumeMData; let (fn, as) := (e.getAppFn.consumeMData.constName?, e.getAppArgs)
+    if fn == some `EST.Out && as.size == 3 then
+      ok as[0]! && (as[1]!.consumeMData.isConstOf ``IO.RealWorld || ok as[1]!) && ok as[2]!
+    else if fn == some `EStateM.Result && as.size == 3 then ok as[0]! && ok as[1]! && ok as[2]!
+    else if fn == some `EIO && as.size == 2 then ok as[0]! && ok as[1]!
+    else if fn.any (#[`IO, `BaseIO].contains ·) && as.size == 1 then ok as[0]! else ok e
+  let (peeled, c) := cod nPs 0 t0
+  let (fn, as) := (c.getAppFn.consumeMData.constName?, c.getAppArgs)
   if fn.any (#[`Lean.Meta.MetaM, `Lean.Core.CoreM, `Lean.AttrM].contains ·) && as.size == 1 &&
-      nPs >= (if fn == some `Lean.Meta.MetaM then 4 else 2) && ok as[0]! then 1
-  else if chk 8 c then 2 else 0
+      nPs >= peeled + (if fn == some `Lean.Meta.MetaM then 4 else 2) && ok as[0]! then 1
+  else if isPureVal c then 2 else 0
 public def isStdEnvGetA (fn : String) : Bool := fn.startsWith "l_Lean_getEnv" || fn == "l_get" ||
   (fn.splitOn "_getEnv").length > 1 || fn.startsWith "l_get___" || (("l_Lean_Core_instMonadEnv" ++
     " l_ST_Prim_Ref_get l_ST_Prim_Ref_take l_ST_Prim_Ref_swap l_getThe l_IO_Ref_get l_IO_Ref_take"
@@ -2453,11 +2456,7 @@ public def isPureEnvReadOpA (op : String) : Bool := (op.startsWith "lean_" && ((
     (op.startsWith ·)
 public def envExtKindA (env : Environment) (nm : Name) : UInt8 := if !Lean.isMarkedMeta env nm then
   0 else let cP := env.checked.get; (cP.find? nm).elim 0 fun ci => let t := ci.type.consumeMData
-    let (fn, as) := (t.getAppFn.consumeMData.constName?, t.getAppArgs)
-    let (kd, ar) : UInt8 × Nat := match fn with
-      | some `Lean.EnvExtension => (1, 1) | some `Lean.PersistentEnvExtension => (2, 3)
-      | some `Lean.SimplePersistentEnvExtension => (2, 2) | some `Lean.ScopedEnvExtension => (3, 3)
-      | some `Lean.SimpleScopedEnvExtension => (3, 2) | _ => (0, 0)
+    let ((kd, ar), as) := (extKindArA t.getAppFn.consumeMData.constName?, t.getAppArgs)
     if kd > 0 && as.size == ar && as.all (isSafeExtTyA cP {} 48 · false) then kd else 0
 public def normMetaTyA (t : IR.IRType) : IR.IRType := if t == .tobject then .object else t
 public partial def normMetaBodyA (getD : Name → Option IR.Decl) (isAux : Name → Bool) :

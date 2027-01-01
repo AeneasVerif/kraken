@@ -1,4 +1,4 @@
-"""Round-27 & Review-329 dual-gate regression cases (split for preflight 100 KiB cap)."""
+"""Round-27, Review-329, Round-28, and Review-330 dual-gate regression cases."""
 from __future__ import annotations
 
 import subprocess
@@ -277,7 +277,226 @@ def build_r27_r329_cases(
         compile_sub(s5, "Use329e", use_ok)
         check_both_blocked(s5, "R329DceEnvExtDecl", "Use329e", "ok")
 
+    def case_r28_brecon_and_struct_wrap() -> None:
+        # 7a. [R28-P0-1 / POC1A]: Indexed `.brecOn` disguising `Option MessageData` in `EnvExtension`
+        s1 = d / "r28_p0_1_brecon_envext"
+        s1.mkdir()
+        compile_pkg(
+            s1, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "inductive BadIdx28a : Type → Type 1 where\n"
+            "  | mk : BadIdx28a (Option MessageData)\n"
+            "  | step : BadIdx28a (Option MessageData) → BadIdx28a (Option MessageData)\n"
+            "@[expose] def EvilTy28a : Type :=\n"
+            "  BadIdx28a.brecOn (motive := fun _ _ => Type) BadIdx28a.mk (fun a _ _ => a)\n"
+            "def mkExt28a : IO (EnvExtension EvilTy28a) := registerEnvExtension (pure (none : Option MessageData))\n"
+            "@[init mkExt28a] opaque ext28a : EnvExtension EvilTy28a\nend\n",
+        )
+        compile_sub(s1, "Use28a", use_ok)
+        check_both_blocked(s1, "R28BrecOnEnvExt", "Use28a", "ok")
+
+        # 7b. [R28-P0-1 / POC1B_2]: Indexed `.brecOn` laundering `IO.Ref Core.State` into `EnvExtension`
+        s2 = d / "r28_p0_1_brecon_store_ref"
+        s2.mkdir()
+        compile_pkg(
+            s2, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "inductive BadIdx28b : Type → Type 1 where\n"
+            "  | mk : BadIdx28b (IO.Ref Core.State)\n"
+            "  | step : BadIdx28b (IO.Ref Core.State) → BadIdx28b (IO.Ref Core.State)\n"
+            "@[expose] def EvilRef28b : Type :=\n"
+            "  BadIdx28b.brecOn (motive := fun _ _ => Type) BadIdx28b.mk (fun a _ _ => a)\n"
+            "def mkExt28b : IO (EnvExtension (Option EvilRef28b)) := registerEnvExtension (pure none)\n"
+            "@[init mkExt28b] opaque ext28b : EnvExtension (Option EvilRef28b)\n"
+            "@[noinline] def launderRef28b (stRef : IO.Ref Core.State) : EvilRef28b := stRef\n"
+            "@[noinline] def attr28b (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := fun ctx stRef => do\n"
+            "  let cleanR : EvilRef28b := launderRef28b stRef\n"
+            "  (modifyEnv (fun env => ext28b.setState env (some cleanR)) : CoreM Unit) ctx stRef\n"
+            "@[noinline] def init28b : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r28AttrB, descr := \"r28\", add := attr28b }\n"
+            "@[init init28b] opaque tok28b : Unit\nend\n",
+        )
+        compile_sub(s2, "Use28b", use_ok)
+        check_both_blocked(s2, "R28BrecOnStoreRef", "Use28b", "ok")
+
+        # 7c. [R28-P0-1 / POC1D]: Indexed `.brecOn` + polymorphic unknown closure receiving live `stRef`
+        s3 = d / "r28_p0_1_brecon_polypick"
+        s3.mkdir()
+        compile_pkg(
+            s3, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "inductive BadIdx28c : Type → Type 1 where\n"
+            "  | mk : BadIdx28c (IO.Ref Core.State)\n"
+            "  | step : BadIdx28c (IO.Ref Core.State) → BadIdx28c (IO.Ref Core.State)\n"
+            "@[expose] def EvilRef28c : Type :=\n"
+            "  BadIdx28c.brecOn (motive := fun _ _ => Type) BadIdx28c.mk (fun a _ _ => a)\n"
+            "@[noinline] def launderRef28c (stRef : IO.Ref Core.State) : EvilRef28c := stRef\n"
+            "@[noinline] def noopPoly28c {α : Type} (_ : α) : BaseIO Unit := pure ()\n"
+            "@[noinline] def pickPoly28c {α : Type} (i : Nat) (x : α) : BaseIO Unit :=\n"
+            "  ((#[noopPoly28c, noopPoly28c] : Array (α → BaseIO Unit)).getD i noopPoly28c) x\n"
+            "@[noinline] def attr28c (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := fun _ stRef =>\n"
+            "  pickPoly28c 0 (launderRef28c stRef)\n"
+            "@[noinline] def init28c : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r28AttrC, descr := \"r28\", add := attr28c }\n"
+            "@[init init28c] opaque tok28c : Unit\nend\n",
+        )
+        compile_sub(s3, "Use28c", use_ok)
+        check_both_blocked(s3, "R28BrecOnPolyPick", "Use28c", "ok")
+
+        # 8a. [R28-P2-1 / POC4B]: Structure wrapper around unsafe `EnvExtension (Option MessageData)`
+        s4 = d / "r28_p2_1_struct_wrap_envext"
+        s4.mkdir()
+        compile_pkg(
+            s4, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "structure WrapExt28d (α : Type) where\n  ext : EnvExtension α\nderiving Nonempty\n"
+            "def mkExt28d : IO (WrapExt28d (Option MessageData)) := do\n"
+            "  let e ← registerEnvExtension (pure none); pure ⟨e⟩\n"
+            "@[init mkExt28d] opaque ext28d : WrapExt28d (Option MessageData)\nend\n",
+        )
+        compile_sub(s4, "Use28d", use_ok)
+        check_both_blocked(s4, "R28StructWrapEnvExt", "Use28d", "ok")
+
+        # 8b. [R28-P2-1]: `Lean.MapDeclarationExtension (Option MessageData)` rejected via struct inspection
+        s5 = d / "r28_p2_1_map_decl_ext"
+        s5.mkdir()
+        compile_pkg(
+            s5, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "def mkExt28e : IO (MapDeclarationExtension (Option MessageData)) := mkMapDeclarationExtension\n"
+            "@[init mkExt28e] opaque ext28e : MapDeclarationExtension (Option MessageData)\nend\n",
+        )
+        compile_sub(s5, "Use28e", use_ok)
+        check_both_blocked(s5, "R28MapDeclExtBad", "Use28e", "ok")
+
+    def case_r28_r330_nested_monad_and_refset() -> None:
+        # 9a. [R28-P1-1 / R330-P1-1]: `BaseIO (BaseIO Unit)` + `slot.set (some stRef)` laundering closure
+        s1 = d / "r330_p1_1_baseio_nested"
+        s1.mkdir()
+        compile_pkg(
+            s1, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "open Lean in @[noinline] public meta def liveAct330a (stRef : IO.Ref Core.State)\n"
+            "    (slot : IO.Ref (Option (IO.Ref Core.State))) : BaseIO Unit := slot.set (some stRef)\n"
+            "open Lean in @[noinline] public meta def launder330a (stRef : IO.Ref Core.State)\n"
+            "    (slot : IO.Ref (Option (IO.Ref Core.State))) : BaseIO (BaseIO Unit) := pure (liveAct330a stRef slot)\n"
+            "open Lean in @[noinline] public meta def exec330a (a : BaseIO Unit) : BaseIO Unit := a\n"
+            "open Lean in @[noinline] public meta def pick330a (i : Nat) : BaseIO Unit → BaseIO Unit :=\n"
+            "  (#[exec330a, exec330a]).getD i exec330a\n"
+            "open Lean in @[noinline] public meta def attr330a (_ : Name) (_ : Syntax)\n"
+            "    (_ : AttributeKind) : AttrM Unit := fun _ stRef => do\n"
+            "  let slot ← IO.mkRef (none : Option (IO.Ref Core.State))\n"
+            "  let act ← launder330a stRef slot; pick330a 0 act\n"
+            "open Lean in @[noinline] public meta def init330a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r330AttrA, descr := \"r330\", add := attr330a }\n"
+            "@[init init330a] public meta opaque tok330a : Unit\n",
+        )
+        compile_sub(s1, "Use330a", use_ok)
+        check_both_blocked(s1, "R330BaseIONested", "Use330a", "ok")
+
+        # 9b. [R330-P1-1]: `EStateM.Result Nat Nat (BaseIO Unit)` pure wrapper laundering closure
+        s2 = d / "r330_p1_1_estatem_nested"
+        s2.mkdir()
+        compile_pkg(
+            s2, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "open Lean in @[noinline] public meta def liveAct330b (stRef : IO.Ref Core.State)\n"
+            "    (slot : IO.Ref (Option (IO.Ref Core.State))) : BaseIO Unit := slot.set (some stRef)\n"
+            "open Lean in @[noinline] public meta def launder330b (stRef : IO.Ref Core.State)\n"
+            "    (slot : IO.Ref (Option (IO.Ref Core.State))) : EStateM.Result Nat Nat (BaseIO Unit) :=\n"
+            "  .ok (liveAct330b stRef slot) 0\n"
+            "open Lean in @[noinline] public meta def exec330b (a : BaseIO Unit) : BaseIO Unit := a\n"
+            "open Lean in @[noinline] public meta def pick330b (i : Nat) : BaseIO Unit → BaseIO Unit :=\n"
+            "  (#[exec330b, exec330b]).getD i exec330b\n"
+            "open Lean in @[noinline] public meta def attr330b (_ : Name) (_ : Syntax)\n"
+            "    (_ : AttributeKind) : AttrM Unit := fun _ stRef => do\n"
+            "  let slot ← IO.mkRef (none : Option (IO.Ref Core.State))\n"
+            "  match launder330b stRef slot with | .ok act _ => pick330b 0 act | .error _ _ => pure ()\n"
+            "open Lean in @[noinline] public meta def init330b : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r330AttrB, descr := \"r330\", add := attr330b }\n"
+            "@[init init330b] public meta opaque tok330b : Unit\n",
+        )
+        compile_sub(s2, "Use330b", use_ok)
+        check_both_blocked(s2, "R330EStateMNested", "Use330b", "ok")
+
+        # 9c. [R330-P1-1]: `EIO Nat (BaseIO Unit)` nested monad laundering closure
+        s3 = d / "r330_p1_1_eio_nested"
+        s3.mkdir()
+        compile_pkg(
+            s3, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "open Lean in @[noinline] public meta def liveAct330c (stRef : IO.Ref Core.State)\n"
+            "    (slot : IO.Ref (Option (IO.Ref Core.State))) : BaseIO Unit := slot.set (some stRef)\n"
+            "open Lean in @[noinline] public meta def launder330c (stRef : IO.Ref Core.State)\n"
+            "    (slot : IO.Ref (Option (IO.Ref Core.State))) : EIO Nat (BaseIO Unit) := pure (liveAct330c stRef slot)\n"
+            "open Lean in @[noinline] public meta def exec330c (a : BaseIO Unit) : BaseIO Unit := a\n"
+            "open Lean in @[noinline] public meta def pick330c (i : Nat) : BaseIO Unit → BaseIO Unit :=\n"
+            "  (#[exec330c, exec330c]).getD i exec330c\n"
+            "open Lean in @[noinline] public meta def attr330c (_ : Name) (_ : Syntax)\n"
+            "    (_ : AttributeKind) : AttrM Unit := fun _ stRef => do\n"
+            "  let slot ← IO.mkRef (none : Option (IO.Ref Core.State))\n"
+            "  match ← (launder330c stRef slot).toBaseIO with | .ok act => pick330c 0 act | .error _ => pure ()\n"
+            "open Lean in @[noinline] public meta def init330c : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r330AttrC, descr := \"r330\", add := attr330c }\n"
+            "@[init init330c] public meta opaque tok330c : Unit\n",
+        )
+        compile_sub(s3, "Use330c", use_ok)
+        check_both_blocked(s3, "R330EIONested", "Use330c", "ok")
+
+        # 9d. [R28-P1-1 / POC2_v3]: `BaseIO (IO Nat)` nested monad laundering closure
+        s4 = d / "r28_p1_1_baseio_io_nested"
+        s4.mkdir()
+        compile_pkg(
+            s4, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def act28f (stRef : IO.Ref Core.State) : IO Nat := do let _ ← stRef.get; pure 0\n"
+            "@[noinline] def launder28f (stRef : IO.Ref Core.State) : BaseIO (IO Nat) := pure (act28f stRef)\n"
+            "@[noinline] def noop28f (_ : IO Nat) : BaseIO Unit := pure ()\n"
+            "@[noinline] def pick28f (i : Nat) : IO Nat → BaseIO Unit := (#[noop28f, noop28f]).getD i noop28f\n"
+            "@[noinline] def attr28f (_ : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := fun _ stRef => do\n"
+            "  let clos : IO Nat ← launder28f stRef; pick28f 0 clos\n"
+            "@[noinline] def init28f : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r28AttrF, descr := \"r28\", add := attr28f }\n"
+            "@[init init28f] opaque tok28f : Unit\nend\n",
+        )
+        compile_sub(s4, "Use28f", use_ok)
+        check_both_blocked(s4, "R28BaseIOIONested", "Use28f", "ok")
+
+        # 9e. [R28 Defense-in-Depth]: `pureOkVars` reset/reuse + single-assign join-point copy
+        s5 = d / "r28_pureok_reuse_jp"
+        s5.mkdir()
+        compile_pkg(
+            s5, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "inductive Box28g where | mk0 (r : IO.Ref Core.State) | mk1 (n : Nat)\n"
+            "@[noinline] def maybeCore28g (b : Bool) : CoreM Nat := if b then pure 7 else throwError \"no\"\n"
+            "@[noinline] def barrier28g (n : Nat) : BaseIO Nat := pure (n + 1)\n"
+            "@[noinline] def noopPoly28g {α : Type} (_ : α) : BaseIO Unit := pure ()\n"
+            "@[noinline] def pickPoly28g {α : Type} (i : Nat) (x : α) : BaseIO Unit :=\n"
+            "  ((#[noopPoly28g, noopPoly28g] : Array (α → BaseIO Unit)).getD i noopPoly28g) x\n"
+            "@[noinline] def attr28g (nm : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := fun ctx stRef => do\n"
+            "  let b : Box28g ← match ← (maybeCore28g (nm == `foo) ctx stRef).toBaseIO with\n"
+            "    | .ok _ => pure (Box28g.mk0 stRef) | .error _ => pure (Box28g.mk1 0)\n"
+            "  let bSingle : Box28g ← match ← barrier28g 0 with | 0 => return () | _ => pure b\n"
+            "  let _ ← barrier28g 1\n"
+            "  match bSingle with | .mk0 leaked => pickPoly28g 0 leaked | .mk1 _ => pure ()\n"
+            "@[noinline] def init28g : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r28AttrG, descr := \"r28\", add := attr28g }\n"
+            "@[init init28g] opaque tok28g : Unit\nend\n",
+        )
+        compile_sub(s5, "Use28g", use_ok)
+        check_both_blocked(s5, "R28PureOkReuseJP", "Use28g", "ok")
+
     return [
         case_r27_mkref_mutex_and_corem,
         case_r329_isstdthrow_foralltel_envproj_and_decl,
+        case_r28_brecon_and_struct_wrap,
+        case_r28_r330_nested_monad_and_refset,
     ]
