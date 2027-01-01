@@ -688,7 +688,8 @@ captures `StdStringPreludeOk` + `VEnvHasNatRec1` + `VEnvHasByteArrayRec1` +
 
 /-- Constructs `V2ArbKissatPinnedEnvRecsOk` directly from `TrEnvCastB` +
 `lkSfEnvPassesPins lkenv (kwPinSpecsArb progNat fuelNat workCap stubRet)` + `StdStringPreludeOk`
-+ ONLY the 3 recursor/iota/budget facts not already entailed by `TrEnvCastB`. -/
++ the 3 recursor/iota/budget bundles plus `bud.okDefEq (vEvalBinDf stubRet) []` not already
+entailed by `TrEnvCastB`. -/
 theorem v2ArbKissatPinnedEnvRecsOk_of_trEnvCastB_recs {InBound : Nat → Prop}
     {budSub bud : VBudget} {env : Spec.VEnv}
     {oc : VName → Nat → Nat → Nat → Nat → Nat → Prop} {lkenv : LkEnv}

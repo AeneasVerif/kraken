@@ -1669,7 +1669,8 @@ theorem v2ArbKissatPrelude_decode_and_v2PiLpiStream (progNat fuelNat workCap stu
 `workCap = 8192`):**
 full 15-decl `WFStd3CastB` + `TrEnvCastB` + `EnvFreshAligned` + consistency + 12-pin
 `mvKissatCicArb` decode + `v2PiLpiStream` prelude + `BVProg.parse` + `kissatXorSelfExpr.Unsat` +
-live HIT → `V2DynHitSoundB8`! -/
+`NativeBinAlignedSlabIndep` + `rc = 20 → kissatXorSelfExpr.Unsat` (live HIT → `V2DynHitSoundB8`
+is proved universally in `v2ArbKissat_concrete_inhabited`). -/
 theorem v2ArbKissat_xorSelf_0hyp :
     BVProg.parse kissatXorSelfProgBytes = some kissatXorSelfExpr ∧
     kissatXorSelfExpr.Unsat ∧

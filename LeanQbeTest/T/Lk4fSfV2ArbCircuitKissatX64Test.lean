@@ -938,10 +938,11 @@ theorem lkSfV2ArbCircuitKissatX64_adIsDefEq_zeroToCic_x64_sound
 /-- **Compile-Time `MetaM`-Verified ZERO-Hypothesis (`raw & whnf isForall = false`) 3-Circuit X64
 Master Witness (`lkSfV2ArbCircuitKissatX64_zero_hyp_witness`):**
 unconditionally certifies (ZERO binders!) on the real compiled `1,345`-fn `lkSfV2KissatX64Img`:
-1. Direct `Amd64.Native.byteSemRoRel8M` for `"bv_solve_bytes_buf"` (`2048 B` stack) +
+1. Direct `Amd64.Native.byteSemRoRel8M` `Spec` for `"bv_solve_bytes_buf"` (`2048 B` stack) +
    `lkSfV2AdX64Cert.bound "lk_sf_v2_ad_is_def_eq" ≤ 8 MiB` + `bvSolveBufDom 8192 = true` on all
-   three real circuits + direct `Returns` UNSAT soundness (`kissatXorSelfProgBytes`,
-   `kissatUnsatProgBytes`) and SAT non-forgeability (`kissatSatProgBytes` → `obs.rc ≠ 20#64`),
+   three circuits (`kissatXorSelfProgBytes`, `kissatUnsatProgBytes`, `kissatSatProgBytes`) +
+   direct `Returns` SAT non-forgeability (`kissatSatProgBytes → obs.rc ≠ 20#64`; arbitrary-circuit
+   `Returns` UNSAT soundness is proved in `lkSfV2ArbCircuitKissatX64_bvSolve_byteSemRoRel8M`),
 2. **Circuit #1 (`kissatXorSelfProgBytes`, `144` B, `¬((x : BitVec 8) ^ x = 0#8)`):**
    `v2ArbKissat_xorSelf_0hyp`,
 3. **Circuit #2 (`kissatUnsatProgBytes`, `168` B, `¬(((x : BitVec 1) &&& y) ||| x = x)`):**
