@@ -1167,6 +1167,13 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatSoundCbLive
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2KissatSoundCbRecog
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Layer1bGlue
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2Layer1bGlueTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatDeclHooks
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatDeclHooksAlign
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatDeclHooksCtx
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatDeclHooksSafe
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatDeclHooksSafeAd4
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatDeclHooksStep
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatDeclHooksStepBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatFileAccelKf
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatFileAd
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2LiveKissatFileBase
