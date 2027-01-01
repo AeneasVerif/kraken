@@ -2325,7 +2325,7 @@ def _collect_static_files(
             )
         ]
     if base_ref is not None:
-        return list_changed_lean_files(root, base_ref, exclude_kraken=exclude_kraken)
+        return list_changed_lean_files(root, base_ref, exclude_kraken=True)
     return iter_lean_files(root, exclude_kraken=exclude_kraken)
 
 

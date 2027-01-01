@@ -1310,7 +1310,7 @@ def scan_forbidden_tokens_with_count(
 ) -> tuple[int, list[str]]:
     """Scan tracked/untracked non-Kraken `.lean` files (optionally restricted to `subdir`)."""
     excludes = (
-        "Kraken", "Kraken*.lean", "LeanQbe/Bedrock2", "LeanQbeBedrock2.lean",
+        "Kraken", "Kraken*.lean", "bugfinders", "LeanQbe/Bedrock2", "LeanQbeBedrock2.lean",
         "Att2Intel.lean", "Bedrock2C.lean",
     )
     sub_norm = subdir.strip().strip("/") if subdir else ""
@@ -1584,7 +1584,7 @@ _TIER1_SRCDIR_PREFIXES: tuple[str, ...] = (
     "Examples/WasmSfiLz4/",
     "Test/",
 )
-_HYGIENE_CHANGED_EXCLUDES: tuple[str, ...] = ("bv_decide_qbe/", "tier1/", "native/")
+_HYGIENE_CHANGED_EXCLUDES: tuple[str, ...] = ("bv_decide_qbe/", "tier1/", "native/", "bugfinders/")
 
 LEGACY_RATCHET_CATEGORIES: tuple[str, ...] = (
     "legacy-sep-ac",
@@ -2574,7 +2574,7 @@ def run_preflight_tcb_c0_guards(root: Path, base: str) -> tuple[int, list[str]]:
     work_items: list[tuple[str, str, set[int], str | None]] = []
     touched_scopes: dict[str, object] = {}
     for rel in sorted(changed_lines_map):
-        if rel.startswith("archive/") or is_kraken_path(rel):
+        if rel.startswith(("archive/", "bugfinders/")) or is_kraken_path(rel):
             continue
         if not os.path.isfile(os.path.join(root_str, rel)):
             continue

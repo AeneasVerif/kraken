@@ -18,6 +18,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 open Std Std.ExtHashMap
 
 private theorem lt32_of_lt31_11 {n : Nat} (h : n < 2 ^ 31) : n < 2 ^ 32 :=

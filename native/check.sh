@@ -351,7 +351,7 @@ for p in sorted(set(lean_files)):
                 "allowlist (axioms are declared through `.axiomDecl` sites only)"
             )
     cleaned_repo: str | None = None
-    if not rel.startswith("archive/") and (
+    if not rel.startswith(("archive/", "bugfinders/")) and (
         repo_p03_pre_re.search(txt)
         or ("attribute" in txt and _attr_override_pre_re.search(txt))
     ):

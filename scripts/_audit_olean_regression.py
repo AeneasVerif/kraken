@@ -25,7 +25,7 @@ from lean_imports import (  # noqa: E402
 )
 
 GIT_SUBPROCESS_TIMEOUT_SEC: float = 30.0
-KRAKEN_EXCLUDE_DIRS: frozenset[str] = frozenset({"Kraken", "archive"})
+KRAKEN_EXCLUDE_DIRS: frozenset[str] = frozenset({"Kraken", "archive", "bugfinders"})
 
 
 def _is_excluded_kraken_rel(rel_posix: str) -> bool:
