@@ -57,6 +57,15 @@ private def countSt8 (code : Array Instr) : Nat :=
 private def countAndI (code : Array Instr) : Nat :=
   code.foldl (fun acc ins => match ins with | .andI .. => acc + 1 | _ => acc) 0
 
+private def countTFlatAnd {rs : List Ty} : TFlat rs → Nat
+  | .let_ (op := ⟨.and _, _⟩) k => 1 + countTFlatAnd k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+  | .call _ _ _ k _ | .callTable _ _ _ _ k | .callInd _ _ _ k => countTFlatAnd k
+  | .stackalloc _ _ _ b k => countTFlatAnd b + countTFlatAnd k
+  | .jnz _ t e => countTFlatAnd t + countTFlatAnd e
+  | .group _ k => countTFlatAnd k
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
+
 /-! ## 1. `memLoad` in `fiPrepassPasses` (Disjoint Store Forwarding + Load CSE) -/
 
 private def memLoadFn : Fn :=
@@ -287,11 +296,17 @@ private theorem ab_spec6At :
 
 #guard
   let mAb := assumeBitsMod.mapFns abTransFn
+  let tfRaw := reifyFunc assumeBitsFn.body
+  let tfAb := runFiPasses abPasses assumeBitsFn.as tfRaw
   match hRaw : FastInterp.compile assumeBitsMod, hAb : FastInterp.compile mAb with
   | .ok pRaw, .ok pAb =>
     let vRaw := Verified6.ofSpec assumeBitsMod_ok rfl assumeBitsFn_mem assumeBits_spec6At hRaw
     let vAb := Verified6.ofSpec abMod_ok rfl (List.mem_map_of_mem assumeBitsFn_mem) ab_spec6At hAb
-    let optChecks := countAndI pRaw.code == 3 && countAndI pAb.code == 1
+    -- IR-level `assumeBits` drops 4 -> 2 `.and` ops (`& 65535` via known-zero mask and
+    -- `& ~1` via branch-implied `BitFact`); RB64 `OptPasses` already folds `& 65535` and
+    -- fuses `& 1; ceql 0; jnz` into `.jntst` in `pRaw` (`2 -> 1` `.andI` in compiled bytecode).
+    let optChecks := countTFlatAnd tfRaw == 4 && countTFlatAnd tfAb == 2 &&
+      countAndI pRaw.code == 2 && countAndI pAb.code == 1
     let pairs : List (Nat × Nat) := [(0, 0), (300, 14), (300, 15), (511, 42), (511, 43)]
     optChecks && pairs.all fun (k1, k2) =>
       let b1 := toBA (List.replicate k1 0)

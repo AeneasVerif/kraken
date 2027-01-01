@@ -12,8 +12,6 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Inv
 public import LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
-meta import LeanQbe.T.Logic.BvBitsTactics
-import Init.Omega
 
 /-!
 # CheckCore Specification Meta-Theorems (`Cpc.CheckCore.Proofs.SpecMeta`)
@@ -27,17 +25,10 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
-open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.BvBits
-open LeanQbe.T.FC
-open LeanQbe.T.FC.BytesU32
-open LeanQbe.T.FC.Index64
-open LeanQbe.T.Examples.Cpc.Wire
-open LeanQbe.T.Examples.Cpc.CheckCore.Src
-open LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
-open LeanQbe.T.Examples.Cpc.CheckCore.Spec
-open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.BvBits LeanQbe.T.FC LeanQbe.T.FC.BytesU32
+open LeanQbe.T.FC.Index64 LeanQbe.T.Examples.Cpc.Wire
+open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
+open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 
 public section
 
@@ -45,53 +36,43 @@ public section
 
 theorem probHdrAt_toBytes {in0 : List UInt8} (h : 64 ≤ in0.length) :
     (probHdrAt in0).toBytes = in0.take 64 := by
-  unfold probHdrAt
-  exact CpcProbHdr.toBytes_fromBytes (in0.take 64) (List.length_take_of_le h)
+  unfold probHdrAt; exact CpcProbHdr.toBytes_fromBytes (in0.take 64) (List.length_take_of_le h)
 
 theorem certHdrAt_toBytes {cert : List UInt8} (h : 64 ≤ cert.length) :
     (certHdrAt cert).toBytes = cert.take 64 := by
-  unfold certHdrAt
-  exact CpcCertHdr.toBytes_fromBytes (cert.take 64) (List.length_take_of_le h)
+  unfold certHdrAt; exact CpcCertHdr.toBytes_fromBytes (cert.take 64) (List.length_take_of_le h)
+
+private theorem len_take16_drop {bs : List UInt8} {off : Nat} (h : off + 16 ≤ bs.length) :
+    ((bs.drop off).take 16).length = 16 :=
+  List.length_take_of_le (List.length_drop ▸ Nat.le_sub_of_add_le' h)
 
 theorem sortRecAt_toBytes {bs : List UInt8} {byteOff : Nat} (h : byteOff + 16 ≤ bs.length) :
     (sortRecAt bs byteOff).toBytes = (bs.drop byteOff).take 16 := by
-  unfold sortRecAt
-  exact CpcSortRec.toBytes_fromBytes _ (List.length_take_of_le (by simp; omega))
+  unfold sortRecAt; exact CpcSortRec.toBytes_fromBytes _ (len_take16_drop h)
 
 theorem symRecAt_toBytes {bs : List UInt8} {byteOff : Nat} (h : byteOff + 16 ≤ bs.length) :
     (symRecAt bs byteOff).toBytes = (bs.drop byteOff).take 16 := by
-  unfold symRecAt
-  exact CpcSymRec.toBytes_fromBytes _ (List.length_take_of_le (by simp; omega))
+  unfold symRecAt; exact CpcSymRec.toBytes_fromBytes _ (len_take16_drop h)
 
 theorem nodeRecAt_toBytes {bs : List UInt8} {byteOff : Nat} (h : byteOff + 16 ≤ bs.length) :
     (nodeRecAt bs byteOff).toBytes = (bs.drop byteOff).take 16 := by
-  unfold nodeRecAt
-  exact CpcNodeRec.toBytes_fromBytes _ (List.length_take_of_le (by simp; omega))
+  unfold nodeRecAt; exact CpcNodeRec.toBytes_fromBytes _ (len_take16_drop h)
 
 theorem stepHdrAt_toBytes {bs : List UInt8} {byteOff : Nat} (h : byteOff + 16 ≤ bs.length) :
     (stepHdrAt bs byteOff).toBytes = (bs.drop byteOff).take 16 := by
-  unfold stepHdrAt
-  exact CpcStepHdr.toBytes_fromBytes _ (List.length_take_of_le (by simp; omega))
+  unfold stepHdrAt; exact CpcStepHdr.toBytes_fromBytes _ (len_take16_drop h)
 
 theorem sortRecAt_drop {bs : List UInt8} (a b : Nat) :
     sortRecAt (bs.drop a) b = sortRecAt bs (a + b) := by
-  unfold sortRecAt
-  rw [List.drop_drop, Nat.add_comm a b]
+  unfold sortRecAt; rw [List.drop_drop, Nat.add_comm a b]
 
 theorem symRecAt_drop {bs : List UInt8} (a b : Nat) :
     symRecAt (bs.drop a) b = symRecAt bs (a + b) := by
-  unfold symRecAt
-  rw [List.drop_drop, Nat.add_comm a b]
+  unfold symRecAt; rw [List.drop_drop, Nat.add_comm a b]
 
 theorem nodeRecAt_drop {bs : List UInt8} (a b : Nat) :
     nodeRecAt (bs.drop a) b = nodeRecAt bs (a + b) := by
-  unfold nodeRecAt
-  rw [List.drop_drop, Nat.add_comm a b]
-
-private theorem stepHdrAt_drop {bs : List UInt8} (a b : Nat) :
-    stepHdrAt (bs.drop a) b = stepHdrAt bs (a + b) := by
-  unfold stepHdrAt
-  rw [List.drop_drop, Nat.add_comm a b]
+  unfold nodeRecAt; rw [List.drop_drop, Nat.add_comm a b]
 
 
 /-! ## 2. Base 42-Function `Validate` Spec Meta-Theorems -/
@@ -205,9 +186,6 @@ theorem has_cpc_validate_prob {Γ : Env} (h : Γ.Sat specs) :
 theorem has_cpc_validate_cert_core {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_validate_cert_core" cpcValidateCertCoreSpec :=
   sat_has_at_spec h 33 rfl (by xfree)
-private theorem has_cpc_validate_cert {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "cpc_validate_cert" cpcValidateCertSpec :=
-  sat_has_at_spec h 34 rfl (by xfree)
 theorem has_cpc_valid_step_opc {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "cpc_valid_step_opc" cpcValidStepOpcSpec :=
   sat_has_at_spec h 35 rfl (by xfree)
@@ -233,66 +211,40 @@ theorem has_cpc_validate_dag {Γ : Env} (h : Γ.Sat specs) :
 /-! ## 2. Shared BitVec, Branch-Guard, List & Option Lemmas -/
 
 public theorem cpc_bv_ult_true {n : Nat} {a b : BitVec n} (h : a.ult b = true) :
-    a.toNat < b.toNat := by
-  simpa [BitVec.ult] using h
-
+    a.toNat < b.toNat := Nat.blt_eq.mp h
 public theorem cpc_bv_ult_false {n : Nat} {a b : BitVec n} (h : a.ult b = false) :
-    b.toNat ≤ a.toNat := by
-  have : ¬ a.toNat < b.toNat := by simpa [BitVec.ult] using h
-  omega
-
+    b.toNat ≤ a.toNat :=
+  Nat.le_of_not_lt fun hlt => Bool.noConfusion (h.symm.trans (Nat.blt_eq.mpr hlt))
 public theorem cpc_bv_ule_true {n : Nat} {a b : BitVec n} (h : a.ule b = true) :
-    a.toNat ≤ b.toNat := by
-  simpa [BitVec.ule] using h
-
+    a.toNat ≤ b.toNat := Nat.ble_eq.mp h
 public theorem cpc_bv_ule_false {n : Nat} {a b : BitVec n} (h : b.ule a = false) :
-    a.toNat < b.toNat := by
-  have : ¬ b.toNat ≤ a.toNat := by simpa [BitVec.ule] using h
-  omega
-
+    a.toNat < b.toNat :=
+  Nat.lt_of_not_ge fun hle => Bool.noConfusion (h.symm.trans (Nat.ble_eq.mpr hle))
 public theorem cpc_arg_bne_false {n : Nat} {a b : BitVec n}
     (h : (Arg.var ((a != b : Val Ty.bool), ()).fst : Arg Val Ty.bool).val = false) : a = b :=
   bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at h; exact h)
-
-private theorem cpc_arg_bne_true {n : Nat} {a b : BitVec n}
-    (h : (Arg.var ((a != b : Val Ty.bool), ()).fst : Arg Val Ty.bool).val = true) : a ≠ b :=
-  bne_iff_ne.mp (by dsimp only [Arg.val] at h; exact h)
-
 public theorem cpc_arg_beq_true {n : Nat} {a b : BitVec n}
     (h : (Arg.var ((a == b : Val Ty.bool), ()).fst : Arg Val Ty.bool).val = true) : a = b :=
   of_decide_eq_true (by dsimp only [Arg.val] at h; exact h)
-
 public theorem cpc_arg_beq_false {n : Nat} {a b : BitVec n}
     (h : (Arg.var ((a == b : Val Ty.bool), ()).fst : Arg Val Ty.bool).val = false) : a ≠ b :=
   of_decide_eq_false (by dsimp only [Arg.val] at h; exact h)
-
 public theorem cpc_arg_ult_true {n : Nat} {a b : BitVec n}
     (h : (Arg.var ((a.ult b : Val Ty.bool), ()).fst : Arg Val Ty.bool).val = true) :
-    a.toNat < b.toNat :=
-  cpc_bv_ult_true (by dsimp only [Arg.val] at h; exact h)
-
+    a.toNat < b.toNat := cpc_bv_ult_true (by dsimp only [Arg.val] at h; exact h)
 public theorem cpc_arg_ult_false {n : Nat} {a b : BitVec n}
     (h : (Arg.var ((a.ult b : Val Ty.bool), ()).fst : Arg Val Ty.bool).val = false) :
-    b.toNat ≤ a.toNat :=
-  cpc_bv_ult_false (by dsimp only [Arg.val] at h; exact h)
-
+    b.toNat ≤ a.toNat := cpc_bv_ult_false (by dsimp only [Arg.val] at h; exact h)
 public theorem cpc_arg_ule_true {n : Nat} {a b : BitVec n}
     (h : (Arg.var ((a.ule b : Val Ty.bool), ()).fst : Arg Val Ty.bool).val = true) :
-    a.toNat ≤ b.toNat :=
-  cpc_bv_ule_true (by dsimp only [Arg.val] at h; exact h)
-
+    a.toNat ≤ b.toNat := cpc_bv_ule_true (by dsimp only [Arg.val] at h; exact h)
 public theorem cpc_arg_ule_false {n : Nat} {a b : BitVec n}
     (h : (Arg.var ((b.ule a : Val Ty.bool), ()).fst : Arg Val Ty.bool).val = false) :
-    a.toNat < b.toNat :=
-  cpc_bv_ule_false (by dsimp only [Arg.val] at h; exact h)
-
+    a.toNat < b.toNat := cpc_bv_ule_false (by dsimp only [Arg.val] at h; exact h)
 public theorem cpc_gen_bv64_of_ult_false {x c : BitVec 64} (h : c.ult x = false) :
-    ∃ y : BitVec 64, x = y ∧ y.toNat ≤ c.toNat :=
-  ⟨x, rfl, cpc_bv_ult_false h⟩
-
+    ∃ y : BitVec 64, x = y ∧ y.toNat ≤ c.toNat := ⟨x, rfl, cpc_bv_ult_false h⟩
 public theorem cpc_gen_bv64_of_ule_false {x c : BitVec 64} (h : c.ule x = false) :
-    ∃ y : BitVec 64, x = y ∧ y.toNat < c.toNat :=
-  ⟨x, rfl, cpc_bv_ule_false h⟩
+    ∃ y : BitVec 64, x = y ∧ y.toNat < c.toNat := ⟨x, rfl, cpc_bv_ule_false h⟩
 
 public theorem cpc_bv64_succ_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
     (x + 1#64).toNat = x.toNat + 1 := by
@@ -301,7 +253,7 @@ public theorem cpc_bv64_succ_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
 public theorem cpc_bv64_add_small {a b : BitVec 64}
     (ha : a.toNat < 2 ^ 63) (hb : b.toNat < 2 ^ 63) :
     (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.add_lt_add ha hb) (by decide))]
 
 public theorem cpc_bv64_ofNat_lt {x : Nat} (hx : x < 2 ^ 64) :
     (BitVec.ofNat 64 x).toNat = x :=
@@ -319,9 +271,7 @@ public theorem cpc_bv64_sub_le_of_ult_false {a b c : BitVec 64}
 public theorem cpc_bv64_sub1_toNat {x : Val i64} (hx : 0 < x.toNat) :
     (x - (1 : Val i64)).toNat = x.toNat - 1 := by
   change (x - 1#64).toNat = x.toNat - 1
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
-    rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega))]
-  rfl
+  exact BitVec.toNat_sub_of_le (BitVec.le_def.mpr hx)
 
 public theorem cpc_bv32_succ_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
     (x + 1#32).toNat = x.toNat + 1 := by
@@ -333,15 +283,16 @@ public theorem cpc_bv32_succ_val_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32
 
 public theorem cpc_bv64_sw_add_toNat (a b : BitVec 32) :
     (BitVec.setWidth 64 a + BitVec.setWidth 64 b).toNat = a.toNat + b.toNat := by
-  have ha := a.isLt; have hb := b.isLt
-  rw [bv64_add_toNat (by rw [bv32_setWidth64_toNat, bv32_setWidth64_toNat]; omega),
+  rw [bv64_add_toNat (by
+      rw [bv32_setWidth64_toNat, bv32_setWidth64_toNat]
+      exact Nat.lt_trans (Nat.add_lt_add a.isLt b.isLt) (by decide)),
     bv32_setWidth64_toNat, bv32_setWidth64_toNat]
 
 public theorem cpc_bv64_sw_add_c_toNat (a : BitVec 32) {c : Nat} (hc : c < 2 ^ 32) :
     (BitVec.setWidth 64 a + BitVec.ofNat 64 c).toNat = a.toNat + c := by
-  have ha := a.isLt
   rw [BitVec.toNat_add, bv32_setWidth64_toNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    Nat.mod_eq_of_lt (Nat.lt_trans hc (by decide)),
+    Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add a.isLt hc) (by decide))]
 
 public theorem cpc_bv64_sw_add1_toNat (a : BitVec 32) :
     (BitVec.setWidth 64 a + (1 : Val i64)).toNat = a.toNat + 1 :=
@@ -350,29 +301,32 @@ public theorem cpc_bv64_sw_add1_toNat (a : BitVec 32) :
 public theorem cpc_bv64_sw_add1_add_toNat (a b : BitVec 32) :
     ((BitVec.setWidth 64 a + (1 : Val i64)) + BitVec.setWidth 64 b).toNat =
       a.toNat + 1 + b.toNat := by
-  have ha := a.isLt; have hb := b.isLt
-  rw [bv64_add_toNat (by rw [cpc_bv64_sw_add1_toNat, bv32_setWidth64_toNat]; omega),
+  rw [bv64_add_toNat (by
+      rw [cpc_bv64_sw_add1_toNat, bv32_setWidth64_toNat]
+      exact Nat.lt_trans (Nat.add_lt_add (Nat.add_lt_add_right a.isLt 1) b.isLt) (by decide)),
     cpc_bv64_sw_add1_toNat, bv32_setWidth64_toNat]
 
 public theorem cpc_bv32_idx_shl4_eq (idx : BitVec 32) :
     BitVec.setWidth 64 idx <<< (4 : Nat) = BitVec.ofNat 64 (16 * idx.toNat) := by
-  apply BitVec.eq_of_toNat_eq; have hlt := idx.isLt
+  apply BitVec.eq_of_toNat_eq
+  have h16 : 16 * idx.toNat < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left idx.isLt (by decide)) (by decide)
   rw [BitVec.toNat_shiftLeft, bv32_setWidth64_toNat, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+    Nat.mul_comm idx.toNat 16, Nat.mod_eq_of_lt h16]
 
 public theorem cpc_bv64_shl1_toNat {s : BitVec 64} (hs : 2 * s.toNat < 2 ^ 64) :
     (s <<< (1 : Val i64)).toNat = 2 * s.toNat := by
   change (s <<< 1#64).toNat = _
   rw [BitVec.shiftLeft_eq', show (1#64 : BitVec 64).toNat = 1 from rfl,
-    BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
-  omega
+    BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm s.toNat 2, Nat.mod_eq_of_lt hs]
 
 public theorem cpc_bv64_shl2_one_add {v : Val i64} (hv : 4 * (1 + v.toNat) < 2 ^ 64) :
     (((1 : Val i64) + v) <<< (OfNat.ofNat 2 : Nat)).toNat = 4 * (1 + v.toNat) := by
   change ((1#64 + v) <<< (2 : Nat)).toNat = _
+  have h1 : 1 + v.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_left _ (by decide)) hv
   rw [BitVec.toNat_shiftLeft, BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-    Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
+    Nat.shiftLeft_eq, Nat.mod_eq_of_lt h1, Nat.mul_comm (1 + v.toNat) 4, Nat.mod_eq_of_lt hv]
 
 public theorem cpc_bv64_mul4_eq_ofNat {x : BitVec 64} (hx : 4 * x.toNat < 2 ^ 64) :
     x * (4 : Val i64) = BitVec.ofNat 64 (4 * x.toNat) := by
@@ -388,16 +342,46 @@ public theorem cpc_bv64_mul8_eq_ofNat {x : BitVec 64} (hx : 8 * x.toNat < 2 ^ 64
 public theorem cpc_bv64_or_shl32_toNat {a b : BitVec 64}
     (ha : a.toNat < 2 ^ 32) (hb : b.toNat < 2 ^ 32) :
     (a ||| (b <<< 32)).toNat = a.toNat + 2 ^ 32 * b.toNat := by
-  have hand : (a &&& (b <<< 32)) = 0#64 := by c0_bv_bits
+  have hand : (a &&& (b <<< 32)) = 0#64 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i _
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_zero]
+    by_cases h32 : i < 32
+    · rw [decide_eq_true h32, Bool.not_true, Bool.and_false, Bool.false_and, Bool.and_false]
+    · have ha0 : a.getLsbD i = false :=
+        Nat.testBit_lt_two_pow
+          (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt h32)))
+      rw [ha0, Bool.false_and]
+  have hbm : 2 ^ 32 * b.toNat < 2 ^ 64 :=
+    Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left hb (by decide)) (by decide)
+  have hsum : a.toNat + 2 ^ 32 * b.toNat < 2 ^ 64 := by
+    have h1 := Nat.add_lt_add_right ha (2 ^ 32 * b.toNat)
+    rw [show 2 ^ 32 + 2 ^ 32 * b.toNat = 2 ^ 32 * (b.toNat + 1) from by
+      rw [Nat.mul_succ, Nat.add_comm]] at h1
+    exact Nat.lt_of_lt_of_le h1 (Nat.le_trans (Nat.mul_le_mul_left (2 ^ 32) hb) (by decide))
   rw [(BitVec.add_eq_or_of_and_eq_zero _ _ hand).symm, BitVec.toNat_add,
-    BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega)]
-  omega
+    BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm b.toNat (2 ^ 32),
+    Nat.mod_eq_of_lt hbm, Nat.mod_eq_of_lt hsum]
 
 public theorem cpc_lin_const_unpack {x : BitVec 64} (hx : x.toNat < 0x20000000000000) :
     ((1#64 ||| (x <<< 1#64)) >>> 1#64).toNat = x.toNat := by
   suffices h : ((1#64 ||| (x <<< 1#64)) >>> 1#64) = x from congrArg BitVec.toNat h
-  c0_bv_bits
+  apply BitVec.eq_of_getLsbD_eq; intro i _
+  rw [BitVec.ushiftRight_eq', BitVec.shiftLeft_eq']
+  simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
+    show (1#64 : BitVec 64).toNat = 1 from rfl]
+  have h1 : (1#64 : BitVec 64).getLsbD (1 + i) = false :=
+    Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : 1 < 2 ^ 1)
+      (Nat.pow_le_pow_right (by decide) (Nat.le_add_right 1 i)))
+  rw [h1, Bool.false_or]
+  by_cases h63 : 1 + i < 64
+  · rw [decide_eq_true h63, Bool.true_and,
+      decide_eq_false (Nat.not_lt.mpr (Nat.le_add_right 1 i)), Bool.not_false,
+      Bool.true_and, Nat.add_sub_cancel_left]
+  · have hx63 : x.toNat < 2 ^ 63 := Nat.lt_trans hx (by decide)
+    have hge63 : 63 ≤ i := Nat.le_of_not_lt fun hlt => h63 (Nat.add_lt_add_left hlt 1)
+    have hx0 : x.getLsbD i = false :=
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hx63 (Nat.pow_le_pow_right (by decide) hge63))
+    rw [decide_eq_false h63, Bool.false_and, Bool.false_and, hx0]
 
 public theorem cpc_list_getD_set_self {α : Type _} (xs : List α) {i : Nat} (v d : α)
     (hi : i < xs.length) : (xs.set i v).getD i d = v := by
@@ -423,26 +407,29 @@ public theorem cpc_list_map_set {α β : Type _} (f : α → β) (l : List α) (
     (l.set i x).map f = (l.map f).set i (f x) := by
   induction l generalizing i with
   | nil => rfl
-  | cons _ _ ih => cases i with | zero => rfl | succ _ => simp [ih]
+  | cons _ _ ih => cases i with | zero => rfl | succ _ => exact congrArg (List.cons _) (ih _)
 
 public theorem cpc_list_take_set_self {α : Type _} (stk : List α) {sp : Nat} (a : α)
     (hsp : sp < stk.length) : (stk.set sp a).take (sp + 1) = stk.take sp ++ [a] := by
+  have hlenSp : (stk.take sp).length = sp := List.length_take_of_le (Nat.le_of_lt hsp)
+  have hlen1 : ((stk.set sp a).take (sp + 1)).length = sp + 1 :=
+    List.length_take_of_le (by rw [List.length_set]; exact hsp)
   apply List.ext_getElem
-  · simp [List.length_take, List.length_set]; omega
+  · rw [hlen1, List.length_append, hlenSp, List.length_singleton]
   · intro i hi1 _
-    simp only [List.length_take, List.length_set] at hi1; rw [List.getElem_take]
+    rw [hlen1] at hi1; rw [List.getElem_take]
     by_cases hlt : i < sp
-    · rw [List.getElem_set_ne (by omega),
-        List.getElem_append_left (by simp [List.length_take]; omega), List.getElem_take]
-    · obtain rfl : i = sp := by omega
-      rw [List.getElem_set_self, List.getElem_append_right (by simp [List.length_take]; omega)]
-      simp [List.length_take_of_le (Nat.le_of_lt hsp)]
+    · rw [List.getElem_set_ne (Nat.ne_of_gt hlt),
+        List.getElem_append_left (hlenSp.symm ▸ hlt), List.getElem_take]
+    · obtain rfl : i = sp := Nat.le_antisymm (Nat.le_of_lt_succ hi1) (Nat.le_of_not_lt hlt)
+      rw [List.getElem_set_self, List.getElem_append_right (Nat.le_of_eq hlenSp)]
+      simp only [hlenSp, Nat.sub_self, List.getElem_singleton]
 
 public theorem cpc_list_take_set_pair {α : Type _} (stk : List α) {sp : Nat} (a b : α)
     (hsp : sp + 1 < stk.length) :
     ((stk.set sp a).set (sp + 1) b).take (sp + 2) = stk.take sp ++ [a, b] := by
   rw [cpc_list_take_set_self (stk.set sp a) b (by rw [List.length_set]; exact hsp),
-    cpc_list_take_set_self stk a (by omega), List.append_assoc]; rfl
+    cpc_list_take_set_self stk a (Nat.lt_of_succ_lt hsp), List.append_assoc]; rfl
 
 public theorem cpc_stackVals_pop {α : Type _} (f : BitVec 32 → α) (stk : List (BitVec 32))
     {sp : Nat} (hsp : sp < stk.length) :

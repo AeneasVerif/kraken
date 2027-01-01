@@ -1148,6 +1148,9 @@ run_meta do
     checkDelab (← `(⸨prog| divq %rcx ⸩)) "⸨prog|\n  divq %rcx⸩"
     checkDelab (← `(⸨prog| idivb 8(%rsp) ⸩)) "⸨prog|\n  idivb 8(%rsp)⸩"
     checkDelab (← `(⸨prog| idiv %r9w ⸩)) "⸨prog|\n  idivw %r9w⸩"
+    checkDelab (← `(⸨prog| cqo ⸩)) "⸨prog|\n  cqto⸩"
+    checkDelab (← `(⸨prog| cdq ⸩)) "⸨prog|\n  cltd⸩"
+    checkDelab (← `(⸨prog| cwd ⸩)) "⸨prog|\n  cwtd⸩"
   assert! ← [⸨prog|
     divq %rcx
     divl %eax
@@ -1156,7 +1159,19 @@ run_meta do
     idivq (%rsp)
     idiv %r9w
     idivb 8(%rsp)
+    cwd
+    cwtd
+    cdq
+    cltd
+    cqo
+    cqto
   ⸩].allM agreesWithCombinatorParser
+  assert! ⸨instr| cwd ⸩ == Instr.regular .W64 .W16 .cwd
+  assert! ⸨instr| cwtd ⸩ == Instr.regular .W64 .W16 .cwd
+  assert! ⸨instr| cdq ⸩ == Instr.regular .W64 .W32 .cwd
+  assert! ⸨instr| cltd ⸩ == Instr.regular .W64 .W32 .cwd
+  assert! ⸨instr| cqo ⸩ == Instr.regular .W64 .W64 .cwd
+  assert! ⸨instr| cqto ⸩ == Instr.regular .W64 .W64 .cwd
   for text in ["divq %esi", "divl %rsi", "idivq %esi", "idivw %al"] do
     let accepted ← try
       let _ ← Kraken.X64.Parser.Meta.parse text

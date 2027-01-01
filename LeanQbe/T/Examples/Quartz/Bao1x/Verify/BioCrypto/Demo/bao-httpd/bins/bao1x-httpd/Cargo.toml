@@ -1,0 +1,107 @@
+[workspace]
+
+[package]
+name = "bao1x-httpd"
+version = "0.1.0"
+edition = "2024"
+description = "Slim bare-metal Baochip-1x (Dabao) HTTPS/TLS 1.3 webserver firmware (PKE X25519 || 3+1-core BIO P-256/ML-KEM-768 + Core 3 GHASH + status-page + ACME)"
+license = "MIT OR Apache-2.0"
+
+[features]
+default = ["transport-ncm", "pke-x25519", "bio-3plus1-ghash", "fast-tcp", "pq-mlkem768", "ssh"]
+# Native USB-HS CDC-NCM (NTB16 -> bao0) NetDevice (default).
+transport-ncm = ["dep:bao1x-usb-ncm"]
+# Default X25519 backend: non-blocking hardware SCE PKE (`PKE_FN_X25519`, `MIMMCR=0`) + RFC 7748 boot KAT.
+pke-x25519 = []
+# Outbound Let's Encrypt Staging ACME v2 (`TLS-ALPN-01`) via `bao1x-acme-net`.
+acme-staging = ["dep:bao1x-acme-net"]
+# Outbound Let's Encrypt Production ACME v2 (`TLS-ALPN-01`) via `bao1x-acme-net`.
+acme-prod = ["dep:bao1x-acme-net"]
+# Embed read-only self-hosted `/src/` code browser & `/src.tar.gz` in RRAM XIP `.rodata`.
+embed-source = ["dep:src-browser"]
+# Opt-in diagnostic cycle-counter substage telemetry in `/stats` `boot_diag` (OFF in production).
+bench-diag = []
+# Wave 4B (`StaticThreePlusOne`): 3-core BIO P-256 (Cores 0..2) + persistent BIO Core 3
+# 700 MHz IFRAM0-DMA Shoup GHASH co-processor (`>= 16` blocks offload, 0 FIFO contention).
+bio-3plus1-ghash = ["bao1x-p256-bio/embed-3core"]
+# Wave 10D: Replace `smoltcp` on Port 443 with `bao-tcp-fast` (zero-copy `.sram_hot` TCP engine).
+fast-tcp = ["bao-server/fast-tcp-sram-hot"]
+# Wave 12/14: Live hybrid post-quantum TLS 1.3 (`X25519MLKEM768` `0x11EC`) on 3-core BIO
+# (`2K+1P` autonomous BIO Keccak+Poly on Cores 0..2; Core 3 GHASH preserved 100%).
+pq-mlkem768 = ["dep:bao1x-mlkem-bio"]
+# Wave 24/25: Routable bare-metal SSH-2 + SFTP v3 server on TCP Port 22 (`ssh-slim` + `bao-tcp-fast` + `bao-sftp`).
+ssh = ["dep:ssh-slim", "dep:bao-tcp-fast", "dep:bao-sftp"]
+
+[lib]
+name = "bao1x_httpd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bao1x-httpd"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+acme-min = { path = "../../crates/acme-min" }
+bao-server = { path = "../../crates/bao-server", default-features = false }
+bao-sftp = { path = "../../crates/bao-sftp", optional = true }
+bao-tcp-fast = { path = "../../crates/bao-tcp-fast", optional = true }
+bao-traits = { path = "../../crates/bao-traits" }
+bao1x-acme-net = { path = "../../crates/bao1x-acme-net", optional = true }
+bao1x-boot-rt = { path = "../../crates/bao1x-boot-rt" }
+bao1x-mlkem-bio = { path = "../../crates/bao1x-mlkem-bio", optional = true }
+bao1x-p256-bio = { path = "../../crates/bao1x-p256-bio", default-features = false }
+bao1x-rram-vault = { path = "../../crates/bao1x-rram-vault" }
+bao1x-telemetry = { path = "../../crates/bao1x-telemetry" }
+bao1x-usb-ncm = { path = "../../crates/bao1x-usb-ncm", optional = true }
+bao1x-zkne-sym = { path = "../../crates/bao1x-zkne-sym" }
+http-core = { path = "../../crates/http-core", default-features = false }
+src-browser = { path = "../../crates/src-browser", optional = true }
+ssh-slim = { path = "../../crates/ssh-slim", optional = true }
+status-page = { path = "../../crates/status-page" }
+subtle = { version = "2", default-features = false, features = ["core_hint_black_box"] }
+zeroize = { version = "1", default-features = false }
+
+[dev-dependencies]
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.release.package.bao-traits]
+opt-level = 3
+[profile.release.package.bao1x-zkne-sym]
+opt-level = 3
+[profile.release.package.bao1x-p256-bio]
+opt-level = 3
+# Keep larger TLS/network/event-loop crates compact (`opt-level = "s"`) so hot loops
+# stay inside VexRiscv's 16 KiB I-cache (`OPT-2A` / `OPT-3A`).
+[profile.release.package.tls-slim]
+opt-level = "s"
+[profile.release.package.smoltcp]
+opt-level = "s"
+[profile.release.package.bao-server]
+opt-level = "s"
+[profile.release.package.bao-tcp-fast]
+opt-level = "s"
+[profile.release.package.bao1x-usb-ncm]
+opt-level = "s"
+[profile.release.package.bao1x-bio-loader]
+opt-level = 3
+[profile.release.package.bao1x-mlkem-bio]
+opt-level = 3
+[profile.release.package.ssh-slim]
+opt-level = "z"
+[profile.release.package.ssh-mldsa44]
+opt-level = "z"
+[profile.release.package.bao-sftp]
+opt-level = "z"
+
+[profile.dev]
+opt-level = 2
+panic = "abort"

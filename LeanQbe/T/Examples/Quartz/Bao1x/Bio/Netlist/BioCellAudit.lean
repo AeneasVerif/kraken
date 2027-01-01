@@ -16,7 +16,7 @@ import Std.Data.HashMap.Lemmas
 # Kernel-Checked BIO Standard-Cell & Composite-Wrapper Audit (`BioCellAudit`)
 
 Pure Tier-0 (`<= std3`, `0` `sorry`, `0` `native_decide`, `0` `bv_decide`, `0` `_native_obs`)
-kernel-checked audit for all **`130`** leaf cell types in `bio_netlist_redacted.v`:
+kernel-checked audit for all **`130`** leaf cell types in `bio-labeled-redacted.v`:
 
 1. **Inventory Accounting & Well-Formedness:** exact `92 + 24 + 12 + 2 = 130` decomposition,
    duplicate-freedom, combinational well-formedness across all `92` combinational cells,

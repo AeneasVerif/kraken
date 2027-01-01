@@ -1,0 +1,47 @@
+[package]
+name = "bao1x-acme-net"
+version = "0.1.0"
+edition = "2024"
+description = "Minimal open-source no_std + alloc outbound ACME v2 TLS 1.3 (rustls + rustls-webpki + rolled P-384/SHA-384 + p256), DNS (smoltcp::socket::dns), SNTP v4, and port-443 OnDemandSniGuard for Baochip-1x"
+
+[features]
+default = []
+rv32-size-check = []
+insecure-http = []
+
+[[example]]
+name = "rv32_size_check"
+required-features = ["rv32-size-check"]
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+acme-min = { path = "../acme-min" }
+bao-server = { path = "../bao-server", default-features = false }
+smoltcp = { version = "0.12", default-features = false, features = [
+    "alloc",
+    "medium-ethernet",
+    "proto-ipv4",
+    "socket-tcp",
+    "socket-udp",
+    "socket-dns",
+] }
+rustls = { version = "0.23", default-features = false, features = ["custom-provider"] }
+rustls-webpki = { version = "0.103", default-features = false, features = ["alloc"] }
+x25519-dalek = { version = "2", default-features = false, features = ["static_secrets", "zeroize"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "arithmetic"] }
+spin = { version = "0.9", default-features = false, features = ["mutex", "rwlock", "spin_mutex"] }
+subtle = { version = "2", default-features = false, features = ["core_hint_black_box"] }
+zeroize = { version = "1.8", default-features = false }
+
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+bao-server = { path = "../bao-server" }
+bao-sim-host = { path = "../bao-sim-host", features = ["std"] }
+hmac = { version = "0.12", default-features = false }
+p384 = { version = "0.13", default-features = false, features = ["ecdsa", "arithmetic"] }
+sha2 = { version = "0.10", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

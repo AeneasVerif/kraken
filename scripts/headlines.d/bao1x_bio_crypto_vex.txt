@@ -1,0 +1,51 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x Stage 6 v2: Vex Perspective & Zero-Kraken-TCB Hardware/Silicon Bridge for ALL 6 BIO Crypto Targets.
+# All 36 headlines below are live-verified `audit_axioms --strict-std3` (0 unsafe, <= std3, bad=0).
+# Note: the 4 dual-silicon theorems referencing upstream Baochip1x @[csimp] step/type definitions
+# (`dual_silicon_crypto_ff_count`, `endpointEq_of_vexSiliconStep`,
+# `dualSilicon_crypto_wireTransfer`, `all_6_bio_crypto_targets_vex_and_silicon_sound`) are
+# verified strictly `[propext, Classical.choice, Quot.sound]` via in-file
+# `#guard_msgs (whitespace := lax) in #print axioms` guards in `FiveCoreCryptoBridge.lean`
+# (matching `scripts/headlines.d/bao1x_fivecore.txt`).
+
+# 1. Zero-Kraken-TCB BIO Crypto Service Contracts & 1,202-FF qPicoRv32 Lift (BioCryptoContract)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.allBioCryptoTargets_length
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ctrlEnableWord_values
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.coreImage_isSome_iff_mask
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.imemWords_length_le_1024
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.target_allImages_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.all_6_targets_cover_all_17_images
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoOpContract.trace_safe
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.bioCoreSteps_to_qPicoRv32_crypto
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.BioCryptoContract LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.bioCoreSteps_from_reset_to_qPicoRv32_crypto
+
+# 2. Vex-Perspective Conservative AmbaBus BIO Crypto Driver for ALL 6 Targets (VexCryptoDriver)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.txfAddr_props
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.rxfAddr_props
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.sfrCtrl_props
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.sfrFifoClr_props
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.sfrEventClr_props
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusLoadVerifyWord_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusLoadVerifyWord_reachable
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusLoadTarget_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusLoadPhaseB_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusDisableAll_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusClearFifosEvents_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusEnableMask_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusPushWords_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusPopWords_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusCryptoInvoke_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.ambaBusCryptoInvoke_reachable
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.vex_x25519_call_safe_and_reachable
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.vex_ed25519_call_safe
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.vex_ed25519_1_3_call_reachable
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.VexCryptoDriver LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.vex_ed25519_4bio_call_reachable
+
+# 3. M0 Validity, 11,849-FF Silicon IMEM Load, & BIO Endpoint Bridge (FiveCoreCryptoBridge)
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.FiveCoreCryptoBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.bioCryptoM0Addrs_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.FiveCoreCryptoBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.mkCryptoImemLoadTrace_pins
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.FiveCoreCryptoBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.qBioBdma_closedLoop_loads_crypto_target
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.FiveCoreCryptoBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.qBioBdma_closedLoop_loads_phaseB
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.FiveCoreCryptoBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.bioSilicon_loads_crypto_target
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.FiveCoreCryptoBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.bioSilicon_loads_phaseB
+LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.FiveCoreCryptoBridge LeanQbe.T.Examples.Quartz.Bao1x.Verify.BioCrypto.VexPerspective.endpointEq_of_bioSiliconStep

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Kraken.RISCV.Encode
+public import Kraken.RISCV.Encode16
 public import Kraken.RISCV.Print
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Decode
 
@@ -284,5 +285,40 @@ theorem cJ_decodes_example :
 
 theorem cEbreak_decodes :
     decode16 .RV32 cEbreak = some ⟨.EBREAK⟩ := rfl
+
+/-! ## 6. Verified `Kraken.RISCV.Encode16` → `BioIsa.bioDecode` Bridge -/
+
+/-- Any BIO-supported instruction compressed by `encode16 .RV32` decodes back via `bioDecode`
+as a 2-byte instruction with identical `Kraken.RISCV.Instr`. -/
+theorem bioDecode_encode16 (ins : Instr) (h : BitVec 16) (full32 : BitVec 32)
+    (he : encode16 .RV32 ins = some h) (hsup : isBioSupportedOp ins.op = true) :
+    ∃ d, bioDecode h full32 = some d ∧ d.instr = ins ∧ d.size = 2 := by
+  simp [bioDecode, encode16_lo2_ne_three .RV32 ins h he, decode16_encode16 .RV32 ins h he, hsup]
+
+/-- Any BIO-supported instruction encoded by auto-compressing `encodeHalfwords .RV32` decodes
+back via `bioDecode` with identical `Kraken.RISCV.Instr` and matching byte length (`2` or `4`). -/
+theorem bioDecode_encodeHalfwords (ins : Instr) (hws : List (BitVec 16))
+    (he : encodeHalfwords .RV32 ins = some hws) (hsup : isBioSupportedOp ins.op = true) :
+    (∃ h, hws = [h] ∧ ∀ full32, ∃ d, bioDecode h full32 = some d ∧ d.instr = ins ∧ d.size = 2) ∨
+    (∃ lo hi, hws = [lo, hi] ∧
+      ∃ d, bioDecode lo (hi ++ lo) = some d ∧ d.instr = ins ∧ d.size = 4) := by
+  unfold encodeHalfwords encodeHalfwordsWithRvc at he
+  simp only [↓reduceIte] at he
+  cases h16 : encode16 .RV32 ins with
+  | some h =>
+    simp [h16] at he
+    subst he
+    exact Or.inl ⟨h, rfl, fun full32 => bioDecode_encode16 ins h full32 h16 hsup⟩
+  | none =>
+    simp only [h16, Option.map_eq_some_iff] at he
+    rcases he with ⟨w, hw, rfl⟩
+    have hjoin : w.extractLsb' 16 16 ++ w.extractLsb' 0 16 = w := by
+      apply BitVec.eq_of_getLsbD_eq
+      intro j hj
+      simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
+      split <;> simp_all <;> omega
+    refine Or.inr ⟨w.extractLsb' 0 16, w.extractLsb' 16 16, rfl, ?_⟩
+    simp [bioDecode, encode32_lo2_eq_three .RV32 ins w hw, hjoin,
+      decode32_encode32 .RV32 ins w hw, hsup]
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
