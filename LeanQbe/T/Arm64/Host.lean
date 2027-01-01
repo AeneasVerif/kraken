@@ -12,6 +12,8 @@ Thin adapter instantiating `LeanQbe.T.CodeHost Instr ConstExpr` as `_root_.Host`
 
 set_option autoImplicit false
 
+open Kraken.AArch64
+
 @[expose] public section
 
 /-- Ambient AArch64 laid-out host program (`LeanQbe.T.CodeHost Instr ConstExpr`). -/

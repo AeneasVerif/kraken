@@ -30,6 +30,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.AsmV2
 
+open Kraken.AArch64
+
 /-! ## 1. Architectural Operand Code Maps -/
 
 def xRegCode : XReg → Nat := XReg.ctorIdx
@@ -83,7 +85,7 @@ def expectedMemRegWidth : MemExtendType → RegWidth :=
 def evalConstInt (e : ConstExpr) : Except String Int :=
   let err : Except String Int := .error "expected constant integer expression"
   ConstExpr.casesOn e
-    (fun _ => err) (fun i => .ok i.toInt) err err
+    (fun _ => err) (fun i => .ok i.toInt) err
     (fun a b => do .ok ((← evalConstInt a) + (← evalConstInt b)))
     (fun a b => do .ok ((← evalConstInt a) - (← evalConstInt b)))
     (fun _ => err)
@@ -99,7 +101,7 @@ def adrTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : C
     (fun l => ∃ tgtPc : Nat, labels l = some tgtPc ∧
       (pc : Int) + signedAdrDelta immhi immlo = (tgtPc : Int))
     (fun i => signedAdrDelta immhi immlo = i.toInt)
-    False False (fun _ _ => False) (fun _ _ => False) (fun _ => False) (fun _ => False)
+    False (fun _ _ => False) (fun _ _ => False) (fun _ => False) (fun _ => False)
 
 /-- PC-relative `ADRP` 4KB-page target matcher (non-page-relative: rejects `.label` targets,
 which are only hardware-sound when `baseAddr % 4096 = 0` under `adrpTargetPageMatches` /
@@ -107,7 +109,7 @@ which are only hardware-sound when `baseAddr % 4096 = 0` under `adrpTargetPageMa
 def adrpTargetMatches (immhi immlo _pc : Nat) (_labels : String → Option Nat) : ConstExpr → Prop :=
   fun e => ConstExpr.casesOn e
     (fun _ => False) (fun i => signedAdrDelta immhi immlo * 4096 = i.toInt)
-    False False (fun _ _ => False) (fun _ _ => False) (fun _ => False) (fun _ => False)
+    False (fun _ _ => False) (fun _ _ => False) (fun _ => False) (fun _ => False)
 
 /-- 4 KiB page-aligned (`baseAddr % 4096 = 0`) `ADRP` target matcher accepting both page-aligned
 `.int64` offsets and `.label l` targets resolved relative to a 4 KiB-aligned image base. -/
@@ -117,7 +119,7 @@ def adrpTargetPageMatches (immhi immlo pc : Nat) (labels : String → Option Nat
     (fun l => ∃ tgtPc : Nat, labels l = some tgtPc ∧
       signedAdrDelta immhi immlo = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096))
     (fun i => signedAdrDelta immhi immlo * 4096 = i.toInt)
-    False False (fun _ _ => False) (fun _ _ => False) (fun _ => False) (fun _ => False)
+    False (fun _ _ => False) (fun _ _ => False) (fun _ => False) (fun _ => False)
 
 /-- Signed word-scaled byte delta decoded from a `bits`-wide PC-relative field
 (`imm26`/`19`/`14`). -/
@@ -138,7 +140,7 @@ def pcRelTargetMatches (bits raw pc : Nat) (labels : String → Option Nat) : Co
     (fun l => ∃ tgtPc : Nat, labels l = some tgtPc ∧
       (pc : Int) + signedWordDelta bits raw = (tgtPc : Int))
     (fun i => signedWordDelta bits raw = i.toInt)
-    False False (fun _ _ => False) (fun _ _ => False) (fun _ => False) (fun _ => False)
+    False (fun _ _ => False) (fun _ _ => False) (fun _ => False) (fun _ => False)
 
 /-- Literal-pool load (`LDR`/`LDRSW` `.lit`) matcher. -/
 def litTargetMatches (raw pc : Nat) (labels : String → Option Nat)
@@ -400,16 +402,17 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
     (fun rt bit tgt => tbz .tbz rt bit tgt) (fun rt bit tgt => tbz .tbnz rt bit tgt)
     (dec.op = .nop)
     (fun prfop a => memScalarMatches .prfmPos .prfmReg .W64 8 (prefetchOpCode prfop) a dec)
+    (fun _ => False) (fun _ => False) False
 
 /-- True iff `ins` does not use 4 KiB page-relative label resolution (`ADRP (.label _)` or
 `ADD :lo12:(.label _)`), which is only hardware-sound when `baseAddr % 4096 = 0`. -/
 def noPageRelInstr (ins : Instr) : Bool :=
   let isLbl (e : ConstExpr) : Bool :=
-    ConstExpr.casesOn e (fun _ => true) (fun _ => false) false false
+    ConstExpr.casesOn e (fun _ => true) (fun _ => false) false
       (fun _ _ => false) (fun _ _ => false) (fun _ => false) (fun _ => false)
   let addOk (rhs : ExtOrImmReg) : Bool :=
     ExtOrImmReg.casesOn rhs (fun _ => true) fun im =>
-      ConstExpr.casesOn im.imm (fun _ => true) (fun _ => true) true true
+      ConstExpr.casesOn im.imm (fun _ => true) (fun _ => true) true
         (fun _ _ => true) (fun _ _ => true) (fun _ => true) (fun inner => !isLbl inner)
   @Operation.casesOn (fun _ _ => Bool) ins.operation_size ins.operation
     (fun _ _ => true) (fun _ _ => true) (fun _ _ => true) (fun _ _ => true)
@@ -435,12 +438,12 @@ def noPageRelInstr (ins : Instr) : Bool :=
     (fun _ _ => true) (fun _ tgt => !isLbl tgt) (fun _ => true) (fun _ _ => true)
     (fun _ => true) (fun _ => true) (fun _ => true) (fun _ => true)
     (fun _ _ => true) (fun _ _ => true) (fun _ _ _ => true) (fun _ _ _ => true)
-    true (fun _ _ => true)
+    true (fun _ _ => true) (fun _ => true) (fun _ => true) true
 
 /-- True iff directive `d` avoids 4 KiB page-relative label instructions. -/
 def noPageRelDir : Directive → Bool :=
   fun d => Kraken.Directive.casesOn d noPageRelInstr (fun _ => true) (fun _ => true)
-    (fun _ _ => true)
+    (fun _ _ => true) (fun _ _ => true) (fun _ => true) (fun _ => true)
 
 /-- True iff every directive in `prog` avoids 4 KiB page-relative label instructions. -/
 def noPageRelProg (prog : Program) : Bool :=
@@ -486,7 +489,7 @@ def ArmMatchesKrakenPage (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
       adrpTargetPageMatches (dec.vals.fget .immhi) (dec.vals.fget .immlo) pc labels tgt)
     (fun _ => d) (fun _ _ => d) (fun _ => d) (fun _ => d) (fun _ => d) (fun _ => d)
     (fun _ _ => d) (fun _ _ => d) (fun _ _ _ => d) (fun _ _ _ => d)
-    d (fun _ _ => d)
+    d (fun _ _ => d) (fun _ => d) (fun _ => d) d
 
 theorem armMatchesKraken_to_page {dec : ArmXmlDecoded} {ins : Instr} {pc : Nat}
     {labels : String → Option Nat} {poolAddr : UInt64 → Option Nat}
@@ -527,7 +530,7 @@ theorem armMatchesKraken_to_page {dec : ArmXmlDecoded} {ins : Instr} {pc : Nat}
       cases tgt with | int64 _ => exact ht | _ => exact False.elim ht⟩)
     (fun _ h => h) (fun _ _ h => h) (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ h => h)
     (fun _ _ h => h) (fun _ _ h => h) (fun _ _ _ h => h) (fun _ _ _ h => h)
-    (fun h => h) (fun _ _ h => h) h
+    (fun h => h) (fun _ _ h => h) (fun _ h => h) (fun _ h => h) (fun h => h) h
 
 theorem armMatchesKrakenPage_to_plain {dec : ArmXmlDecoded} {ins : Instr} {pc : Nat}
     {labels : String → Option Nat} {poolAddr : UInt64 → Option Nat}
@@ -573,6 +576,7 @@ theorem armMatchesKrakenPage_to_plain {dec : ArmXmlDecoded} {ins : Instr} {pc : 
       cases tgt with | label _ => cases hno | int64 _ => exact ht | _ => exact False.elim ht⟩)
     (fun _ _ h => h) (fun _ _ _ h => h) (fun _ _ h => h) (fun _ _ h => h)
     (fun _ _ h => h) (fun _ _ h => h) (fun _ _ _ h => h) (fun _ _ _ h => h)
-    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ h => h) (fun _ _ _ h => h) hno h
+    (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ h => h) (fun _ _ _ h => h)
+    (fun _ _ h => h) (fun _ _ h => h) (fun _ h => h) hno h
 
 end LeanQbe.T.Arm64.AsmV2

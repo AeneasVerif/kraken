@@ -15,7 +15,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 public theorem armMulHi_spec {h : Host} {k : Nat} {isSigned : Bool} {n : Nat}
     {pa pb : PArg Reg Empty ArmCond (.bits n)} {rd : Reg} {c : List Directive} {clob : FlagMask}

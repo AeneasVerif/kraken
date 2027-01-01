@@ -44,6 +44,7 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.Compiler
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.LinkRec
+open Kraken.AArch64
 open Kraken (Labels)
 open LeanQbe.T.Arm64.LinkRec LeanQbe.T.Arm64.Litmus
 

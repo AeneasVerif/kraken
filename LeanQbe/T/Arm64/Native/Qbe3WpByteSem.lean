@@ -29,6 +29,7 @@ namespace LeanQbe.T.Arm64.Native
 
 open Std Std.ExtHashMap
 open Kraken (Labels)
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Native
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 
@@ -41,7 +42,7 @@ private theorem qbe3_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : I
     rcases hra with hlt | hgt <;> omega
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
-private noncomputable abbrev qbe3Arm64Ops : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev qbe3Arm64Ops : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   ProgClean := fun p => noLitAddrProg p = true
@@ -54,7 +55,7 @@ private noncomputable abbrev qbe3Arm64Ops : ByteSemOps _root_.Instr ConstExpr Ef
   progOf := @Host.prog
   layoutOf := @Host.layout
   exeOf := @Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@Host.exe h))
 
 private theorem qbe3_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64} {off : Nat}
     {s : MachineData} {st' : MachineState}
@@ -102,27 +103,28 @@ private theorem qbe3Arm64Bridge : ByteSemBridge qbe3Arm64Ops where
     qbe3_baseAlign_of_byteSteps hfit hoff hra hsteps hpc
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@Host.exe h)) k d hpk hsz
-      data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => qbe3_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun hBase hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz hBase hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
