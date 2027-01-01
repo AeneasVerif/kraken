@@ -1,5 +1,14 @@
 module
 
+public import LeanQbe.T.Examples.Quartz.Agate.Dsl
+public import LeanQbe.T.Examples.Quartz.Agate.DslElab
+public import LeanQbe.T.Examples.Quartz.Agate.Interval
+public import LeanQbe.T.Examples.Quartz.Agate.Lower
+public import LeanQbe.T.Examples.Quartz.Agate.Soundness
+public import LeanQbe.T.Examples.Quartz.Agate.SoundnessBase
+public import LeanQbe.T.Examples.Quartz.Agate.SoundnessExpr
+public import LeanQbe.T.Examples.Quartz.Agate.Syntax
+public import LeanQbe.T.Examples.Quartz.Agate.Test
 public import LeanQbe.T.Examples.Quartz.Backend.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Backend.Bitblast
 public import LeanQbe.T.Examples.Quartz.Backend.BitblastLemmas
