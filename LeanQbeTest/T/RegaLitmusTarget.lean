@@ -352,9 +352,10 @@ structure MemOps (M : Type) where
   loadInt : M → BitVec 64 → Nat → Option Int
   put : M → BitVec 64 → List UInt8 → M
 
-def memOps : MemOps (Mem 64) := ⟨Mem.loadInt, Mem.storeBytes⟩
+@[expose] def memOps : MemOps (Mem 64) := ⟨Mem.loadInt, Mem.storeBytes⟩
 
 /-- `loadVal`, generic in the memory (definitionally `loadVal` for `memOps`). -/
+@[expose]
 def loadValG {M : Type} (ops : MemOps M) (m : M) (t : Ty) (a : BitVec 64) : Option (Val t) :=
   (ops.loadInt m a t.bytes).bind fun i =>
     match t with
@@ -364,6 +365,7 @@ def loadValG {M : Type} (ops : MemOps M) (m : M) (t : Ty) (a : BitVec 64) : Opti
     | .pair x y => some (ofBits (.pair x y) (BitVec.ofInt (x.size + y.size) i))
 
 /-- `storeMem`, generic in the memory (definitionally `storeMem` for `memOps`). -/
+@[expose]
 def storeMemG {M : Type} (ops : MemOps M) (m : M) (t : Ty) (a : BitVec 64) (v : Val t) : M :=
   ops.put m a (Int.toBytes t.bytes ((toBits t v).setWidth (8 * t.bytes)).toInt)
 
@@ -385,23 +387,23 @@ end DataTypes
 section Sem
 variable {M : Type}
 
-def MDataG.evalCond (s : MDataG M) : Cond → Bool
+@[expose] def MDataG.evalCond (s : MDataG M) : Cond → Bool
   | .cf => s.cf | .ncf => !s.cf | .zf => s.zf | .nzf => !s.zf | .of => s.of | .nof => !s.of
-def MDataG.setGpr (s : MDataG M) (r : Nat) (v : BitVec 64) : MDataG M :=
+@[expose] def MDataG.setGpr (s : MDataG M) (r : Nat) (v : BitVec 64) : MDataG M :=
   { s with gpr := fun x => if x = r then v else s.gpr x }
-def MDataG.setVec (s : MDataG M) (r : Nat) (v : BitVec 512) : MDataG M :=
+@[expose] def MDataG.setVec (s : MDataG M) (r : Nat) (v : BitVec 512) : MDataG M :=
   { s with vec := fun x => if x = r then v else s.vec x }
-def MDataG.src (s : MDataG M) : Src → BitVec 64
+@[expose] def MDataG.src (s : MDataG M) : Src → BitVec 64
   | .reg r => s.gpr r
   | .imm c => c
-def MDataG.addr (s : MDataG M) : Addr → BitVec 64
+@[expose] def MDataG.addr (s : MDataG M) : Addr → BitVec 64
   | .bd r d => s.gpr r + d
   | .bid b i sc d => s.gpr b + (s.gpr i <<< sc) + d
   | .abs a => a
 
 end Sem
 
-def binEval {n : Nat} : BinK → BitVec n → BitVec n → BitVec n
+@[expose] def binEval {n : Nat} : BinK → BitVec n → BitVec n → BitVec n
   | .add, x, y => x + y
   | .sub, x, y => x - y
   | .and, x, y => x &&& y
@@ -409,11 +411,11 @@ def binEval {n : Nat} : BinK → BitVec n → BitVec n → BitVec n
   | .xor, x, y => x ^^^ y
   | .shl, x, y => x <<< (y.toNat % n)
   | .lshr, x, y => x >>> (y.toNat % n)
-def binCF {n : Nat} : BinK → BitVec n → BitVec n → Bool
+@[expose] def binCF {n : Nat} : BinK → BitVec n → BitVec n → Bool
   | .add, x, y => decide (2 ^ n ≤ x.toNat + y.toNat)
   | .sub, x, y => x.ult y
   | _, _, _ => false
-def addOF {n : Nat} (x y r : BitVec n) : Bool :=
+@[expose] def addOF {n : Nat} (x y r : BitVec n) : Bool :=
   match x.msb with
   | true => y.msb && !r.msb
   | false => !y.msb && r.msb
@@ -425,31 +427,33 @@ def addOF {n : Nat} (x y r : BitVec n) : Bool :=
   | .float _, _ | .pair _ _, _ => 0
 
 /-- Value of type `t` held in the low bits of a GPR. -/
-def gprToVal : (t : Ty) → BitVec 64 → Val t
+@[expose] def gprToVal : (t : Ty) → BitVec 64 → Val t
   | .bool, x => x.getLsbD 0
   | .bits n, x => x.setWidth n
   | .float f, _ => (0 : BitVec f.width)
   | .pair a b, _ => (default : Val (.pair a b))
 
 /-- Store the words `ws` at consecutive 8-byte addresses from `a`. -/
+@[expose]
 def storeWords {M : Type} (ops : MemOps M) (m : M) (a : BitVec 64) : List (BitVec 64) → M
   | [] => m
   | w :: ws => storeWords ops (storeMemG ops m i64 a w) (a + 8) ws
 
 /-- Load `k` consecutive 8-byte words from `a`. -/
+@[expose]
 def loadWords {M : Type} (ops : MemOps M) (m : M) (a : BitVec 64) : Nat → Option (List (BitVec 64))
   | 0 => some []
   | k + 1 => (loadValG ops m i64 a).bind fun w => (loadWords ops m (a + 8) k).map (w :: ·)
 
 /-- Inverse of `unpackSlotWords`: word `j` goes to bits `[64 j, 64 j + 64)`. -/
-def packWords : List (BitVec 64) → BitVec 512
+@[expose] def packWords : List (BitVec 64) → BitVec 512
   | [] => 0
   | w :: ws => (packWords ws <<< 64) ||| w.setWidth 512
 
 @[expose] def labelAddr (h : LHost) (l : String) : Nat :=
   (h.prog.findIdx? (· == Instr.label l)).getD h.prog.length
 
-def vbinVal (k : BinK) (t : Ty) (a b : BitVec 512) : BitVec 512 :=
+@[expose] def vbinVal (k : BinK) (t : Ty) (a b : BitVec 512) : BitVec 512 :=
   let x := ofBits t (a.setWidth t.size)
   let y := ofBits t (b.setWidth t.size)
   let r : Val t := match k with
@@ -462,7 +466,7 @@ def vbinVal (k : BinK) (t : Ty) (a b : BitVec 512) : BitVec 512 :=
   (toBits t r).setWidth 512
 
 /-- Execute instruction `i` at `pc`. -/
-def execI {M : Type} (ops : MemOps M) (h : LHost) (s : MDataG M) (pc : Nat) :
+@[expose] def execI {M : Type} (ops : MemOps M) (h : LHost) (s : MDataG M) (pc : Nat) :
     Instr → Option (MDataG M × Nat)
   | .label _ => some (s, pc + 1)
   | .mov d r => some (s.setGpr d (s.gpr r), pc + 1)
@@ -526,6 +530,7 @@ def execI {M : Type} (ops : MemOps M) (h : LHost) (s : MDataG M) (pc : Nat) :
     (loadWords ops s.mem (s.gpr 4 + BitVec.ofNat 64 (8 * i)) w.slots).map fun ws =>
       (s.setVec d (packWords ws), pc + 1)
 
+@[expose]
 def execG {M : Type} (ops : MemOps M) (h : LHost) (st : MDataG M × Nat) : Option (MDataG M × Nat) :=
   match h.prog[st.2]? with
   | some i => execI ops h st.1 st.2 i

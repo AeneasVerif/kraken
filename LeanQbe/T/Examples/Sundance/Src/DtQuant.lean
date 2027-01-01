@@ -1798,13 +1798,26 @@ u32 quant_enqueue_round(DtQuantEngine * dq, DagView * d, Egraph * eg, EmatchEngi
       dq->em_consumed = dq->em_consumed + 1u;
     }
 
-    bool need_fb = (q->trig_cnt == 0u);
+    bool qi_had_em = false;
+    for (u32 m = 0u; m < em->n_matches; m = m + 1u) {
+      if (em->match_qids[m] == qi) { qi_had_em = true; break; }
+    }
+    bool has_arith_var = false;
+    for (u32 v = 0u; v < q->n_vars; v = v + 1u) {
+      u32 vs = dq->qvar_pool[q->sorts_off + v];
+      if (vs < d->n_sorts) {
+        u32 vk = d->sorts[vs].kind;
+        if (vk == SORT_INT || vk == SORT_REAL) { has_arith_var = true; }
+      }
+    }
+    bool no_trig_or_arith_unmatched = (q->trig_cnt == 0u || (has_arith_var && !qi_had_em));
+    bool need_fb = no_trig_or_arith_unmatched;
     for (u32 v = 0u; v < q->n_vars; v = v + 1u) {
       u32 vs = dq->qvar_pool[q->sorts_off + v];
       if (vs < d->n_sorts) {
         u32 vk = d->sorts[vs].kind;
         if (vk == SORT_BOOL) { need_fb = true; }
-        else if (q->trig_cnt == 0u &&
+        else if (no_trig_or_arith_unmatched &&
                  (vk == SORT_INT || vk == SORT_REAL || vk == SORT_ARRAY)) {
           dq->overflowed = 1u;
         }

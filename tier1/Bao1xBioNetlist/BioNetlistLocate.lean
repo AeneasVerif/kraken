@@ -10,19 +10,20 @@ import LeanQbe.T.Examples.Crypto.Sha256.Spec
 /-!
 # Baochip-1x BIO Netlist Fail-Closed Loader (`BioNetlistLocate`)
 
-Tier-1, architecture-independent `IO` loader for the external Baochip-1x BIO (`bio_bdma`)
-gate-level netlist (`bio_netlist_redacted.v`) and its four non-public companions
-(`stdcells_rtl.v`, `mbdff.v`, `oss_replacements.v`, `bio_bdma_netlist_wrapper.v`).
+Tier-1, architecture-independent `IO` loader for the public external Baochip-1x BIO (`bio_bdma`)
+gate-level netlist (`bio-labeled-redacted.v`) and its four public companions
+(`stdcells_rtl.v`, `mbdff.v`, `oss_replacements.v`, `bio_bdma_netlist_wrapper.v`) fetched via
+`LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/fetch_bio_netlist.sh`.
 
 ## Lookup order
 1. If `BAOCHIP_BIO_NETLIST_DIR` is set and non-empty, read from `$BAOCHIP_BIO_NETLIST_DIR/<name>`.
-2. Otherwise, fall back to the repository path under
+2. Otherwise, fall back to the gitignored repository path under
    `LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/<name>` (probing both `../LeanQbe/...` from
    `tier1/` and `LeanQbe/...` from the repository root, matching `Sha256Attest.locateNetlistAsset`).
 
 ## Fail-closed invariants
-- `readBioNetlist` refuses the checked-in one-line placeholder with an actionable error explaining
-  that the file is the placeholder and directing the caller to set `BAOCHIP_BIO_NETLIST_DIR`.
+- `readBioNetlist` fails closed when `bio-labeled-redacted.v` is absent, directing the caller to
+  run `fetch_bio_netlist.sh` and set `BAOCHIP_BIO_NETLIST_DIR`.
 - Both `readBioNetlist` and `readBioCompanion` enforce exact byte size and (unless `checkSha :=
   false` on `readBioNetlist`) exact SHA-256 digest against the Tier-0 pins in `BioArtifacts`.
 - SHA-256 is computed in-process in pure Lean (`sha256ByteArray`) reusing the FIPS 180-4 round
@@ -170,9 +171,9 @@ def locateBioRepoAsset (fileName : String) : IO (Option System.FilePath) := do
     if ← p.pathExists then return some p
   return none
 
-/-- Resolve the BIO gate-level netlist path: `$BAOCHIP_BIO_NETLIST_DIR/bio_netlist_redacted.v`
-when `BAOCHIP_BIO_NETLIST_DIR` is set, otherwise the in-repo path
-`LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/bio_netlist_redacted.v`. -/
+/-- Resolve the BIO gate-level netlist path: `$BAOCHIP_BIO_NETLIST_DIR/bio-labeled-redacted.v`
+when `BAOCHIP_BIO_NETLIST_DIR` is set, otherwise the gitignored fallback path
+`LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/bio-labeled-redacted.v`. -/
 def bioNetlistPath : IO System.FilePath := do
   if let some dir ← bioExternalDir then
     return dir / bioNetlistFileName
@@ -180,7 +181,7 @@ def bioNetlistPath : IO System.FilePath := do
     return p
   return System.FilePath.mk bioNetlistRepoRelPath
 
-/-- Resolve a non-public BIO companion file path (fails closed on unknown companion names). -/
+/-- Resolve a public BIO companion file path (fails closed on unknown companion names). -/
 def bioCompanionPath (name : String) : IO System.FilePath := do
   let some _ := lookupBioCompanionPin name
     | let valid := String.intercalate ", " (bioCompanionPins.map (·.name))
@@ -194,21 +195,15 @@ def bioCompanionPath (name : String) : IO System.FilePath := do
 
 /-! ## 3. Fail-Closed Validation & Readers -/
 
-/-- Pure fail-closed validation of candidate BIO netlist bytes against placeholder detection,
-expected byte size, and (when `checkSha = true`) pinned SHA-256. -/
+/-- Pure fail-closed validation of candidate BIO netlist bytes against expected byte size and
+(when `checkSha = true`) pinned SHA-256. -/
 def validateBioNetlistBytes (sourceLabel : String) (bytes : ByteArray)
     (checkSha : Bool := true) : Except String ByteArray := do
-  if isPlaceholderBytes bytes then
-    .error <|
-      s!"BioNetlistLocate: `{sourceLabel}` is the placeholder, not the BIO netlist; " ++
-      s!"set {bioEnvDirVar}=<dir containing {bioNetlistFileName} and its 4 companions> " ++
-      s!"(expected {bioNetlistSize} bytes, sha256 {bioNetlistSha256}); " ++
-      s!"see {bioNetlistRepoDirRelPath}/README.md. NEVER commit the real netlist."
   if bytes.size != bioNetlistSize then
     .error <|
       s!"BioNetlistLocate: `{sourceLabel}` has unexpected size {bytes.size} bytes " ++
       s!"(expected {bioNetlistSize} bytes for {bioNetlistFileName}; " ++
-      s!"set {bioEnvDirVar} to the real netlist directory)"
+      s!"run {bioNetlistRepoDirRelPath}/fetch_bio_netlist.sh and set {bioEnvDirVar})"
   if checkSha then
     let got := sha256Hex bytes
     if got != bioNetlistSha256 then
@@ -217,13 +212,9 @@ def validateBioNetlistBytes (sourceLabel : String) (bytes : ByteArray)
         s!"expected {bioNetlistSha256}"
   .ok bytes
 
-/-- Pure fail-closed validation of a non-public BIO companion file against its `BioArtifactPin`. -/
+/-- Pure fail-closed validation of a public BIO companion file against its `BioArtifactPin`. -/
 def validateBioCompanionBytes (pin : BioArtifactPin) (sourceLabel : String) (bytes : ByteArray)
     (checkSha : Bool := true) : Except String ByteArray := do
-  if isPlaceholderBytes bytes then
-    .error <|
-      s!"BioNetlistLocate: `{sourceLabel}` contains a placeholder marker instead of " ++
-      s!"companion `{pin.name}`; set {bioEnvDirVar}."
   if bytes.size != pin.byteSize then
     .error <|
       s!"BioNetlistLocate: companion `{pin.name}` at `{sourceLabel}` has unexpected size " ++
@@ -236,20 +227,20 @@ def validateBioCompanionBytes (pin : BioArtifactPin) (sourceLabel : String) (byt
         s!"got {got}, expected {pin.sha256Hex}"
   .ok bytes
 
-/-- Read and validate the Baochip-1x BIO gate-level netlist (`bio_netlist_redacted.v`).
-Fails closed with an actionable error on a missing file, the checked-in placeholder, a wrong
-byte size, or (when `checkSha := true`) a SHA-256 mismatch. -/
+/-- Read and validate the Baochip-1x BIO gate-level netlist (`bio-labeled-redacted.v`).
+Fails closed with an actionable error on a missing file, a wrong byte size, or
+(when `checkSha := true`) a SHA-256 mismatch. -/
 def readBioNetlist (checkSha : Bool := true) : IO ByteArray := do
   let path ← bioNetlistPath
   unless ← path.pathExists do
     throw <| IO.userError <|
-      s!"BioNetlistLocate: `{path}` does not exist; set {bioEnvDirVar}=<dir containing " ++
-      s!"{bioNetlistFileName} and its 4 companions> (expected {bioNetlistSize} bytes, " ++
-      s!"sha256 {bioNetlistSha256})"
+      s!"BioNetlistLocate: `{path}` does not exist; run " ++
+      s!"{bioNetlistRepoDirRelPath}/fetch_bio_netlist.sh and set {bioEnvDirVar} " ++
+      s!"(expected {bioNetlistFileName}, {bioNetlistSize} bytes, sha256 {bioNetlistSha256})"
   let bytes ← IO.FS.readBinFile path
   IO.ofExcept (validateBioNetlistBytes path.toString bytes checkSha)
 
-/-- Read and validate one of the four non-public BIO companion files (`stdcells_rtl.v`,
+/-- Read and validate one of the four public BIO companion files (`stdcells_rtl.v`,
 `mbdff.v`, `oss_replacements.v`, `bio_bdma_netlist_wrapper.v`). Always checks exact byte size
 and pinned SHA-256. -/
 def readBioCompanion (name : String) : IO ByteArray := do
@@ -260,8 +251,8 @@ def readBioCompanion (name : String) : IO ByteArray := do
   let path ← bioCompanionPath name
   unless ← path.pathExists do
     throw <| IO.userError <|
-      s!"BioNetlistLocate: non-public companion `{name}` not found at `{path}`; " ++
-      s!"set {bioEnvDirVar}=<dir containing {bioNetlistFileName} and its 4 companions> " ++
+      s!"BioNetlistLocate: companion `{name}` not found at `{path}`; run " ++
+      s!"{bioNetlistRepoDirRelPath}/fetch_bio_netlist.sh and set {bioEnvDirVar} " ++
       s!"(expected {pin.byteSize} bytes, sha256 {pin.sha256Hex})"
   let bytes ← IO.FS.readBinFile path
   IO.ofExcept (validateBioCompanionBytes pin path.toString bytes true)

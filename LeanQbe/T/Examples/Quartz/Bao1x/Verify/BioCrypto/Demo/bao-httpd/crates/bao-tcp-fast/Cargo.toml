@@ -1,0 +1,20 @@
+[package]
+name = "bao-tcp-fast"
+version = "0.1.0"
+edition = "2024"
+description = "Ultra-lean bare-metal no_std zero-copy IPv4/TCP fast-path engine for Baochip-1x"
+
+[features]
+default = []
+# Places hot RX/TX/checksum loops in `.sram_hot` on `riscv32` and enables the
+# aligned 4x-word (`lw`) RFC 1071 checksum fast path.
+# With default features, the entire crate enforces `#![forbid(unsafe_code)]`.
+sram-hot = []
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -67,7 +67,7 @@ theorem x64Target_toIsa :
         supportsAddrZextIdx := x64SupportsAddrIdx,
         supportsCmpMemZextIdx := x64SupportsCmpMem,
         addrZextGprZOnly := true,
-        postPair? := some x64LayoutDirs } :=
+        postPair? := some (fun ds => foldLoadMulxDirs (x64LayoutDirs ds)) } :=
   rfl
 
 /-! ## 2. Parity Theorems (`x64LegalTarget` ↔ `x64Target.toIsa`) & Kernel Checks -/

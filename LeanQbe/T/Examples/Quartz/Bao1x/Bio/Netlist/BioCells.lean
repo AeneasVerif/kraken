@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.StdCellsSeq
 # Baochip-1x BIO Subsystem Standard-Cell & Composite-Wrapper Library (`BioCells`)
 
 Complete Tier-0 (`<= std3`) standard-cell library covering all **`130`** leaf cell types in
-`bio_netlist_redacted.v` (`69,665` leaf instances across `968` hierarchical modules):
+`bio-labeled-redacted.v` (`69,665` leaf instances across `bio_bdma`, `971` modules in file):
 
 - **`92` combinational cells** (`bioCombEntries`): `86` reused verbatim from `StdCells51`
   (all except unused `CKBD`) plus `6` BIO-only cells (`INR4D`, `MUX2ND`, `MUX3D`, `MUX4D`,
@@ -88,7 +88,7 @@ public section
 @[expose] def bioSharedCombEntries : List (String × CellKind) :=
   stdCells51Entries.filter (fun e => e.1 != "CKBD")
 
-/-- Complete `92`-entry combinational standard-cell table for `bio_netlist_redacted.v`. -/
+/-- Complete `92`-entry combinational standard-cell table for `bio-labeled-redacted.v`. -/
 @[expose] def bioCombEntries : List (String × CellKind) :=
   bioSharedCombEntries ++ bioExtraCombEntries
 
@@ -120,7 +120,7 @@ dual `Q` + `QN` outputs. -/
   ]
 
 /-- The `24` one-bit sequential (`22` DFF + `1` `CKLNQD` ICG + `1` `LNQD` lockup latch)
-primitives instantiated directly as leaf cells in `bio_netlist_redacted.v`. -/
+primitives instantiated directly as leaf cells in `bio-labeled-redacted.v`. -/
 @[expose] def bioSeqPrimEntries : List (String × CellKind) :=
   [ ("DFQD", arch01_DFQD)
   , ("SDFQD", arch02_SDFQD)
@@ -149,7 +149,7 @@ primitives instantiated directly as leaf cells in `bio_netlist_redacted.v`. -/
   ]
 
 /-- Internal one-bit primitive `SDFSNQD` instantiated inside the `MB2SRLSDFSNQD` and
-`MB4SRLSDFSNQD` composite wrappers (not directly instantiated in `bio_netlist_redacted.v`). -/
+`MB4SRLSDFSNQD` composite wrappers (not directly instantiated in `bio-labeled-redacted.v`). -/
 @[expose] def bioHelperSeqPrimEntries : List (String × CellKind) :=
   [ ("SDFSNQD", arch09_SDFSNQOPPSBD) ]
 
@@ -179,7 +179,7 @@ primitives instantiated directly as leaf cells in `bio_netlist_redacted.v`. -/
 
 /-- `CM7AAB_DW_640`: redacted third-party AXI-to-AHB bridge blackbox (`1` instance,
 `peri_axi2ahb`, `108` ports: `310` input bits and `221` output bits, matching both
-`bio_netlist_redacted.v` and `oss_replacements.v`). -/
+`bio-labeled-redacted.v` and `oss_replacements.v`). -/
 @[expose] def bb_cm7aab_dw_640 : CellKind :=
   .blackbox
     { ports :=
@@ -293,7 +293,7 @@ primitives instantiated directly as leaf cells in `bio_netlist_redacted.v`. -/
         , { name := "clock_opt_cts_func1_ctosc_gls_62", dir := .input, width := 1 }
         ] }
 
-/-- The `2` blackbox / hard-macro entries in `bio_netlist_redacted.v`. -/
+/-- The `2` blackbox / hard-macro entries in `bio-labeled-redacted.v`. -/
 @[expose] def bioBlackboxEntries : List (String × CellKind) :=
   [ ("bioram1kx32", bb_bioram1kx32)
   , ("CM7AAB_DW_640", bb_cm7aab_dw_640)
@@ -496,7 +496,7 @@ one-bit seq/ICG/latch + `1` wrapper-helper `SDFSNQD` + `2` blackboxes). -/
 @[expose] def bioCellLibPure : CellLib :=
   ⟨fun name => (bioPrimitiveEntries.find? (fun e => e.1 == name)).map Prod.snd⟩
 
-/-- Exact list of all `130` leaf cell type names appearing in `bio_netlist_redacted.v`
+/-- Exact list of all `130` leaf cell type names appearing in `bio-labeled-redacted.v`
 (`92` comb + `24` one-bit seq/ICG/latch + `12` composite wrappers + `2` blackboxes). -/
 @[expose] def bioLeafCellNames : List String :=
   (bioCombEntries.map Prod.fst) ++

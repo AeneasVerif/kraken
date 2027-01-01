@@ -13,10 +13,10 @@ public import LeanQbe.T.Examples.Arisca.Build.GuestWmWasm
 **Assurance Level:** **Assembly** (Kraken SysV x86-64 assembly-level, layout-polymorphic over
 directives) composing the zero-recompilation `584`-fn host certificate `HybLinked.cecHybCert`
 (`31120` B entry stack) with the closed `310`-fn compiled-C++ Wasm guest `guestX64CertScc`
-(`6352 B ≤ 30720 B` stack, `0` `ModuleOk` and `0` `decodeNormalizeAndLowerWasm` hypotheses).
+(`6272 B ≤ 30720 B` stack, `0` `ModuleOk` and `0` `decodeNormalizeAndLowerWasm` hypotheses).
 
 ## Plain-English Claim
-1. `cecHyb_x64_guest_bound_eq` (`6352` B) & `cecHyb_x64_guest_bound_le` (`≤ 30720` B): Exact
+1. `cecHyb_x64_guest_bound_eq` (`6272` B) & `cecHyb_x64_guest_bound_le` (`≤ 30720` B): Exact
    and budget-checked native stack bound for the `310`-fn Wasm guest entry `arisca_wasm_solve_aig`.
 2. `cecHyb_x64_guest_linked_fnSpec`, `cecHyb_x64_guest_sound_of_host`,
    `cecHyb_x64_guest_accept_sound`, & `cecHyb_x64_guest_cex_sound`: For any `[hh : Host]` embedding
@@ -101,9 +101,9 @@ public theorem cecCheckBytesHybridSpec_def
             cecWasmMem vmCtx memBase memCap ⋆ R) m' → Q (res, ()) m' := Iff.rfl
 end KeyDefinitions
 
-/-- Verified `310`-fn Wasm guest entry stack bound (`6352` B) for `guestX64CertScc`. -/
+/-- Verified `310`-fn Wasm guest entry stack bound (`6272` B) for `guestX64CertScc`. -/
 theorem cecHyb_x64_guest_bound_eq :
-    guestX64CertScc.bound "arisca_wasm_solve_aig" = 6352 :=
+    guestX64CertScc.bound "arisca_wasm_solve_aig" = 6272 :=
   LeanQbe.T.Amd64.CecHybGuestCert.cecHyb_x64_guest_bound_eq
 
 /-- Verified `310`-fn Wasm guest entry stack bound (`≤ 30720` B) for `guestX64CertScc`. -/

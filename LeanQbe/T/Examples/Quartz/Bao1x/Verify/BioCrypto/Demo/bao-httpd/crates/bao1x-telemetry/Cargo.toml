@@ -1,0 +1,12 @@
+[package]
+name = "bao1x-telemetry"
+version = "0.1.0"
+edition = "2024"
+description = "Zero-alloc #![no_std] safe hardware telemetry, performance counters (mcycle/minstret IPC), CGU frequency meters, and WDT/PMU/BIO/USB status for Baochip-1x (Dabao)"
+
+[lib]
+name = "bao1x_telemetry"
+path = "src/lib.rs"
+
+[features]
+default = []
