@@ -1252,6 +1252,16 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinDynWitness
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinFullLink
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinRoDecode
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PinRoDecodeTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PostIndCanon
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PostIndDefThmHook
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PostIndDom
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PostIndExtract
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PostIndHooks
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PostIndLoop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PostIndLoopBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PostIndTc
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PostIndTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2PostIndWit
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2QuotAndNonIndSoundDeclContains
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2QuotAndNonIndSoundPlain
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2QuotAndNonIndSoundPlainAddDecl
