@@ -14,7 +14,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 private theorem Reg64s_getXReg_setSP' (regs : Reg64s) (v : UInt64) (x : XReg) :
     ({ regs with SP := v } : Reg64s).getXReg x = regs.getXReg x := by
@@ -79,15 +79,17 @@ public theorem armLoadDir_wp [Host] {t : Ty} {d : XReg} {addr : AddrExpr} {a : B
       rcases hb with rfl | rfl <;> decide
     cases huns : armUnscaledAddr? 1 addr <;> (
       rw [huns] at hdir; dsimp only at hdir; injection hdir with hdir; subst hdir
+      obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp hi
       refine armDirFallsTo_wp (by
         intro _ p next jmp P hk
         dsimp only [Directive.interp, Instr.interp, Operation.interp]
         try rw [unscaled_interpLoad_eq huns hrx (heval p)]
         dsimp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, MachineData.load,
+          MachineData.loadBytes, Kraken.Effects.loadBytes, BitVec.ofBytes,
           MemWidth.bytes, MachineData.setRegOrZr, MemWidth.bits, RegWidth.bits,
           Kraken.Effects.All]
         rw [hrx, heval p]; dsimp only
-        rw [Kraken.Effects.All_require_read_access, hi]; dsimp only; rw [setRegOrZr_zr]
+        rw [Kraken.Effects.All_require_read_access, hbs]; dsimp only; rw [setRegOrZr_zr]
         exact hk _ ⟨_, rfl, habi⟩))
   | bits n =>
     have hns : (n = 8 ∨ n = 16) ∨ (n = 32 ∨ n = 64) := by
@@ -106,15 +108,17 @@ public theorem armLoadDir_wp [Host] {t : Ty} {d : XReg} {addr : AddrExpr} {a : B
       cases huns : armUnscaledAddr? scale addr <;> (
         dsimp only [scale] at huns; rw [huns] at hdir; dsimp only at hdir
         injection hdir with hdir; subst hdir
+        obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp hi
         refine armDirFallsTo_wp (by
           intro _ p next jmp P hk
           dsimp only [Directive.interp, Instr.interp, Operation.interp]
           try rw [unscaled_interpLoad_eq huns hrx (heval p)]
           try dsimp only [AddrOrLit.interpLoad]
           dsimp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, MachineData.load,
+            MachineData.loadBytes, Kraken.Effects.loadBytes, BitVec.ofBytes,
             MemWidth.bytes, MachineData.setRegOrZr, MemWidth.bits, Kraken.Effects.All]
           rw [hrx, heval p]; dsimp only
-          rw [Kraken.Effects.All_require_read_access, hi]; dsimp only; rw [setRegOrZr_zr]
+          rw [Kraken.Effects.All_require_read_access, hbs]; dsimp only; rw [setRegOrZr_zr]
           refine hk _ ⟨_, rfl, by decide, ?_⟩
           first
           | (rw [BitVec.zeroExtend]; exact (BitVec.setWidth_setWidth_of_le _ (by decide)).symm)
@@ -451,15 +455,17 @@ public theorem armLoadSextDir_wp [Host] {m : Nat} {d : XReg} {addr : AddrExpr} {
     cases huns : armUnscaledAddr? scale addr <;> (
       dsimp only [scale] at huns; rw [huns] at hdir; dsimp only at hdir
       injection hdir with hdir; subst hdir
+      obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp hi
       refine armDirFallsTo_wp (by
         intro _ p next jmp P hk
         dsimp only [Directive.interp, Instr.interp, Operation.interp]
         try rw [unscaled_interpLoad_eq huns hrx (heval p)]
         try dsimp only [AddrOrLit.interpLoad]
         dsimp only [AddrExpr.interpLoad, AddrExpr.checkSPAlignment, MachineData.load,
+          MachineData.loadBytes, Kraken.Effects.loadBytes, BitVec.ofBytes,
           MemWidth.bytes, MachineData.setRegOrZr, MemWidth.bits, Kraken.Effects.All]
         rw [hrx, heval p]; dsimp only
-        rw [Kraken.Effects.All_require_read_access, hi]; dsimp only; rw [setRegOrZr_zr]
+        rw [Kraken.Effects.All_require_read_access, hbs]; dsimp only; rw [setRegOrZr_zr]
         exact hk _ rfl))
 
 private theorem armLoadSextTailAddrScr_wp {h : Host} {k m : Nat}
@@ -806,15 +812,18 @@ public theorem armStoreDir_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : AddrExpr}
     dsimp only [armStoreDirI] at hdir; dsimp only [Ty.bytes, Ty.size] at hi
     cases huns : armUnscaledAddr? 1 addr <;> (
       rw [huns] at hdir; dsimp only at hdir; injection hdir with hdir; subst hdir
+      obtain ⟨bs, hbs, _⟩ := Option.map_eq_some_iff.mp hi
       refine armDirFallsTo_wp (by
         intro _ p next jmp P hk
         dsimp only [Directive.interp, Instr.interp, Operation.interp]
         try rw [unscaled_interpStore_eq huns hr (heval p)]
         dsimp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, MachineData.store,
+          MachineData.storeBytes, Kraken.Effects.storeBytes, BitVec.toBytes,
           MemWidth.bytes, Kraken.Effects.All]
         rw [hr, heval p]; dsimp only
-        rw [Kraken.Effects.All_require_write_access, hi]; refine hk _ ⟨rfl, rfl, ?_⟩
-        dsimp only [storeMem, Ty.bytes, Ty.size, toBits, GprHolds] at hval ⊢
+        rw [Int.toBytes_length, Kraken.Effects.All_require_write_access, hbs]
+        refine hk _ ⟨rfl, rfl, ?_⟩
+        dsimp only [storeMem, Mem.storeInt, Ty.bytes, Ty.size, toBits, GprHolds] at hval ⊢
         rw [h32, take_setWidth_32_low (by decide : 8 ≤ 32), hval]
         congr 2; cases v <;> rfl))
   | bits n =>
@@ -830,15 +839,18 @@ public theorem armStoreDir_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : AddrExpr}
       cases huns : armUnscaledAddr? scale addr <;> (
         dsimp only [scale] at huns; rw [huns] at hdir; dsimp only at hdir
         injection hdir with hdir; subst hdir
+        obtain ⟨bs, hbs, _⟩ := Option.map_eq_some_iff.mp hi
         refine armDirFallsTo_wp (by
           intro _ p next jmp P hk
           dsimp only [Directive.interp, Instr.interp, Operation.interp]
           try rw [unscaled_interpStore_eq huns hr (heval p)]
-          dsimp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment,
-            MachineData.store, MemWidth.bytes, Kraken.Effects.All]
+          dsimp only [AddrExpr.interpStore, AddrExpr.checkSPAlignment, MachineData.store,
+            MachineData.storeBytes, Kraken.Effects.storeBytes, BitVec.toBytes,
+            MemWidth.bytes, Kraken.Effects.All]
           rw [hr, heval p]; dsimp only
-          rw [Kraken.Effects.All_require_write_access, hi]; refine hk _ ⟨rfl, rfl, ?_⟩
-          dsimp only [storeMem, Ty.bytes, Ty.size, toBits, GprHolds] at hval ⊢
+          rw [Int.toBytes_length, Kraken.Effects.All_require_write_access, hbs]
+          refine hk _ ⟨rfl, rfl, ?_⟩
+          dsimp only [storeMem, Mem.storeInt, Ty.bytes, Ty.size, toBits, GprHolds] at hval ⊢
           try rw [h32]
           try rw [take_setWidth_32_low (by decide : _ ≤ 32)]
           try (rw [BitVec.setWidth_eq] at hval)

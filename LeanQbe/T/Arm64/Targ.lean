@@ -21,7 +21,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 private theorem armOpAddrScr_spec {fn} {h : Host} {k : Nat}
     {scr : List (Reg × BitVec 64)} {sa : Option (ScrAddr Reg)} {sig rs : List Ty}

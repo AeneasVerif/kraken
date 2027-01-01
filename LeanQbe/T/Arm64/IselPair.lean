@@ -20,6 +20,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
+open Kraken.AArch64
+
 private theorem opt_none_ne_some {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) :
     P := nomatch h
 private theorem bool_false_ne_true {P : Prop} (h : false = true) : P := nomatch h

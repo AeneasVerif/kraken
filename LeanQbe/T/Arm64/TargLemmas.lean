@@ -37,7 +37,7 @@ public section
 namespace LeanQbe.T.Arm64
 
 open Std Std.ExtHashMap
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-! ## 1. Structural `Rega.LabelClean armTarget.toIsa` -/
 
@@ -221,6 +221,7 @@ theorem armPostPair_lowerFn_tables_ro_correct
 /-- Size per AArch64 directive under `armUniformLayout`. -/
 @[expose, reducible] def armDirSize (d : Directive) : Nat :=
   Kraken.Directive.casesOn d (fun _ => 4) (fun _ => 0) (fun arr => arr.size) (fun bytes _ => bytes)
+    (fun _ _ => 0) (fun _ => 4) (fun bytes => bytes)
 
 /-- Kernel-reducible check that laying out `p` under `armUniformLayout` fits in `2 ^ 64` bytes. -/
 @[expose] def armProgSmall (p : List Directive) : Bool :=
@@ -257,6 +258,7 @@ theorem armUniformLayout_small (p : List Directive) (h : armProgSmall p = true) 
 
 @[expose] def armLabelOf? (d : Directive) : Option String :=
   Kraken.Directive.casesOn d (fun _ => none) (fun l => some l) (fun _ => none) (fun _ _ => none)
+    (fun _ _ => none) (fun _ => none) (fun _ => none)
 
 theorem arm_definedLabels_eq (prog : List Directive) :
     _root_.Program.definedLabels prog = prog.filterMap armLabelOf? := by

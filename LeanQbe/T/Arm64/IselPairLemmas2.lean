@@ -21,7 +21,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64
 
 open Std
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 private theorem opt_none_ne_some {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) :
     P := nomatch h
@@ -649,7 +649,7 @@ private theorem addIdxExpr_all_iff [Kraken.Labels] {d : Directive} {rd rb ri : X
       rbv + BitVec.ofInt 64 off = BitVec.ofInt 64 (rbv.signed + off) := fun rbv off => by
     rw [BitVec.ofInt_add, BitVec.signed, BitVec.ofInt_toInt]
   cases d with
-  | label _ | byteArray _ | word _ _ => exact opt_none_ne_some h
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact opt_none_ne_some h
   | instr ins =>
     rcases ins with ⟨_, op⟩
     induction op with
@@ -676,7 +676,7 @@ private theorem addIdxExpr_all_iff [Kraken.Labels] {d : Directive} {rd rb ri : X
               exact .inr (.inr (.inr ⟨by simpa using h3, rfl⟩))
       rcases hcases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       all_goals
-        dsimp only [_root_.Directive.interp, Instr.interp]
+        dsimp only [Directive.interp, Instr.interp]
         dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
         dsimp only [ShiftRegExpr.interp, MachineData.setRegOrZr, idxAddrVal, wr]
         simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64,
@@ -704,7 +704,7 @@ private theorem addIdxExpr_all_iff [Kraken.Labels] {d : Directive} {rd rb ri : X
           cases eamt <;> try exact opt_none_ne_some ha
           all_goals
             cases Option.some.inj ha
-            dsimp only [_root_.Directive.interp, Instr.interp]
+            dsimp only [Directive.interp, Instr.interp]
             dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
             dsimp only [ExtOrImmReg.interp, ExtRegExpr.interp, BitVec.apply_extend,
               MachineData.setRegOrSp, Reg64s.getRegOrZr64, RegOrZr.base, RegWidth.bits,
@@ -718,7 +718,7 @@ private theorem mkMov64_all_iff [Kraken.Labels] (rd rs : XReg) (s : MachineData)
     (post : MachineState → Prop) :
     ((mkMov64 rd rs).interp s p next jmp).All post ↔
       (next (wr s rd (s.regs.getXReg rs).toBitVec)).All post := by
-  dsimp only [mkMov64, _root_.Directive.interp, Instr.interp]
+  dsimp only [mkMov64, Directive.interp, Instr.interp]
   dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
   dsimp only [ShiftRegExpr.interp, MachineData.setRegOrZr, wr]
   simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64, Kraken.Effects.All]
@@ -1334,7 +1334,8 @@ private theorem dirKillsReg_sim [Kraken.Labels] {d : Directive} {ra : XReg}
         | none => rw [ho] at h; exact bool_false_ne_true h
         | some _ =>
           cases d with
-          | label _ | byteArray _ | word _ _ => exact opt_none_ne_some ho
+          | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
+            exact opt_none_ne_some ho
           | instr ins =>
             rcases ins with ⟨_, op⟩
             induction op with
@@ -1877,7 +1878,7 @@ private theorem ubfm_add_eq_add [Kraken.Labels] (w : RegWidth) (rd1 rn1 rd2 : XR
            (.imm { imm := .int64 imv, shift := sh })⟩]
         s p next jmp).All post := by
   cases w
-  · dsimp only [interpList, _root_.Directive.interp, Instr.interp]
+  · dsimp only [interpList, Directive.interp, Instr.interp]
     dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
     dsimp only [ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrZr,
       MachineData.setRegOrSp, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setRegOrSp,
@@ -1890,7 +1891,7 @@ private theorem ubfm_add_eq_add [Kraken.Labels] (w : RegWidth) (rd1 rn1 rd2 : XR
       rw [← heq]; apply BitVec.eq_of_getLsbD_eq; intro i hi
       simp [BitVec.take, hi, show i < 64 by omega]
     rw [hlo]
-  · dsimp only [interpList, _root_.Directive.interp, Instr.interp]
+  · dsimp only [interpList, Directive.interp, Instr.interp]
     dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
     dsimp only [ExtOrImmReg.interp, ConstExpr.interp!, MachineData.setRegOrZr,
       MachineData.setRegOrSp, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.setRegOrSp,
@@ -2049,15 +2050,15 @@ private theorem pairDupUbfmAdd_effects_iff [Kraken.Labels] {orig out : List Dire
       (∀ s1, s1.regs.getRegOrZr (.low (.reg rd1) w1) =
           evalUBFM (w := w1) (s1.regs.getRegOrZr (.low (.reg rn1) w1)) immr1 imms1 →
         ((k1 s1).All post ↔ (k2 s1).All post)) →
-      ((_root_.Directive.interp
+      ((Directive.interp
           (.instr ⟨w1, .UBFM (.low (.reg rd1) w1) (.low (.reg rn1) w1) immr1 imms1⟩)
           s p k1 jmp).All post ↔
-       (_root_.Directive.interp
+       (Directive.interp
           (.instr ⟨w1, .UBFM (.low (.reg rd1) w1) (.low (.reg rn1) w1) immr1 imms1⟩)
           s p k2 jmp).All post) := by
     intro k1 k2 hk
     cases w1
-    · dsimp only [_root_.Directive.interp, Instr.interp]
+    · dsimp only [Directive.interp, Instr.interp]
       dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
       dsimp only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64,
         RegWidth.bits, MemWidth.bits]
@@ -2067,7 +2068,7 @@ private theorem pairDupUbfmAdd_effects_iff [Kraken.Labels] {orig out : List Dire
         Reg64s.getXReg_setXReg_same, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hne,
         UInt64.toBitVec_ofBitVec]
       apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.take, hi, show i < 64 by omega]
-    · dsimp only [_root_.Directive.interp, Instr.interp]
+    · dsimp only [Directive.interp, Instr.interp]
       dsimp only [op_interp_add_e, op_interp_add_s, op_interp_orr_s, op_interp_ubfm]
       dsimp only [MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64,
         RegWidth.bits, MemWidth.bits]

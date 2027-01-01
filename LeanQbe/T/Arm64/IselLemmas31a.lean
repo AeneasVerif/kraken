@@ -15,7 +15,7 @@ public section
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-! ## 1. Bit-test and carry/borrow flag helpers -/
 
