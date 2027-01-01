@@ -25,6 +25,7 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.AigerWitness
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
+open Kraken.AArch64
 open LeanQbe.T.Arm64.AigerWitnessCert
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)

@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelAlg
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 Kraken.X64
 open LeanQbe.T.Examples.BRep.Src.VKernelAlg
 open LeanQbe.T.Examples.BRep.Build.VKernelAlg
 
@@ -72,14 +72,14 @@ public theorem brepVKernelAlgX64_link :
       brepVKernelAlgMod [] [] 0 4096 :=
   LinkedCert.ofSegs brepVKernelAlgX64Segs brepVKernelAlgX64_fns_eq brepVKernelAlgX64_link
 
-@[expose] public noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks g0)
-@[expose] public noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks g1)
-@[expose] public noncomputable def ds2 : _root_.Program := chunksCode (SegChunks.allChunks g2)
-@[expose] public noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks g3)
-@[expose] public noncomputable def ds4 : _root_.Program := chunksCode (SegChunks.allChunks g4)
-@[expose] public noncomputable def ds5 : _root_.Program := chunksCode (SegChunks.allChunks g5)
-@[expose] public noncomputable def ds6 : _root_.Program := chunksCode (SegChunks.allChunks g6)
-@[expose] public noncomputable def ds7 : _root_.Program := chunksCode (SegChunks.allChunks g7)
+@[expose] public noncomputable def ds0 : Program := chunksCode (SegChunks.allChunks g0)
+@[expose] public noncomputable def ds1 : Program := chunksCode (SegChunks.allChunks g1)
+@[expose] public noncomputable def ds2 : Program := chunksCode (SegChunks.allChunks g2)
+@[expose] public noncomputable def ds3 : Program := chunksCode (SegChunks.allChunks g3)
+@[expose] public noncomputable def ds4 : Program := chunksCode (SegChunks.allChunks g4)
+@[expose] public noncomputable def ds5 : Program := chunksCode (SegChunks.allChunks g5)
+@[expose] public noncomputable def ds6 : Program := chunksCode (SegChunks.allChunks g6)
+@[expose] public noncomputable def ds7 : Program := chunksCode (SegChunks.allChunks g7)
 
 public theorem brepVKernelAlgCode_eq_flatten :
     brepVKernelAlgX64Cert.code = [ds0, ds1, ds2, ds3, ds4, ds5, ds6, ds7].flatten := by

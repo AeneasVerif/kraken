@@ -10,6 +10,7 @@ public section
 
 namespace LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 
 @[expose] def _regs : Array armIsa.Reg := #[]

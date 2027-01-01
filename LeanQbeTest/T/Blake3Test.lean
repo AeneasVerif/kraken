@@ -56,6 +56,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Blake3Test
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.FastInterp
 open LeanQbe.T.Native.Std3Guard
 open LeanQbe.T.Examples.Crypto.Blake3 LeanQbe.T.Examples.Crypto.Blake3.Spec
@@ -190,7 +191,7 @@ def x64DirCtStraight : X64Dir → Bool
   | .instr (.regular _ _ op) => x64OpCtStraight op
   | .instr (.avx _ _ op) => avxOpClean op
   | .label _ => true
-  | .byteArray _ | .word _ _ => false
+  | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
 
 def x64ProgCtStraight : List X64Dir → Bool
   | [] => true

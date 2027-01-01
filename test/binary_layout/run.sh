@@ -13,7 +13,7 @@ trap 'rm -rf "$TMP_DIR" "$ARISC_SO"' EXIT
 RUN_SCOPE=()
 build_cgroup_cmd RUN_SCOPE 24G "" leanqbe-builds.slice -- \
   env LAKE_JOBS=4 LEAN_NUM_THREADS=4 \
-  LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
+  LAKE_ARTIFACT_CACHE=true "LAKE_RESTORE_ARTIFACTS=${LAKE_RESTORE_ARTIFACTS:-true}"
 
 echo "[1/6] Building BinaryLayout, MainCertBinaryHost, UnionFind, and AriscaCert..."
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
@@ -176,7 +176,9 @@ import LeanQbe.T.MainCertBinaryHost
 
 set_option autoImplicit false
 
-private abbrev ufProg : _root_.Program :=
+open Kraken.X64
+
+private abbrev ufProg : Program :=
   LeanQbe.T.Amd64.UnionFind.compiled.code
 
 binary_layout_x64! ufObj "$TMP_DIR/uf_x64.o" for ufProg
@@ -214,10 +216,10 @@ private def ufCert :
 private theorem ufCert_code_eq : ufCert.code = ufProg :=
   List.append_nil _
 
-theorem ufAlignedSo_labelsUnique : @_root_.Host.LabelsUnique ufAlignedSoHost :=
+theorem ufAlignedSo_labelsUnique : @Host.LabelsUnique ufAlignedSoHost :=
   ufCert.labelsUnique_of_prog ufAlignedSoHost (ufAlignedSoHost_prog.trans ufCert_code_eq.symm)
 
-theorem ufAlignedSo_infix : ufProg.IsInfixAt (@_root_.Host.prog ufAlignedSoHost) 0 := by
+theorem ufAlignedSo_infix : ufProg.IsInfixAt (@Host.prog ufAlignedSoHost) 0 := by
   simpa [ufCert_code_eq] using
     ufCert.code_infix_of_prog ufAlignedSoHost (ufAlignedSoHost_prog.trans ufCert_code_eq.symm)
 
@@ -226,7 +228,7 @@ attribute [local instance] ufSoHost
 
 theorem uf_so_find_correct
     (p x : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64) (hx : x.toNat < n)
-    (s : _root_.MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
+    (s : MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
     (hrdi : s.regs.get64 Reg64.rdi = p)
     (hrsi : s.regs.get64 Reg64.rsi = x)
     (hal : BitVec.toNat (s.regs.get64 Reg64.rsp + 8#64) % 16 = 0)
@@ -236,7 +238,7 @@ theorem uf_so_find_correct
             BitVec.ofNat 64 (LeanQbe.T.Amd64.UnionFind.compiled.bound "find"))
           (LeanQbe.T.Amd64.UnionFind.compiled.bound "find") ⋆
         LeanQbe.T.cell64 (s.regs.get64 Reg64.rsp) ra.toBitVec) ⋆ R) s.dmem) :
-    Eventually (_root_.step1 _root_.Host.exe)
+    Eventually (step1 Host.exe)
       (fun st => st.pc = ra ∧ st.data.regs.get64 Reg64.rax = rep x ∧
         (∀ r : Reg64, r ∈ [Reg64.rbx, Reg64.rbp, Reg64.r12, Reg64.r13, Reg64.r14, Reg64.r15] →
           st.data.regs.get64 r = s.regs.get64 r) ∧
@@ -254,7 +256,7 @@ theorem uf_so_find_correct
 theorem uf_so_union_correct
     (p x y : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64)
     (hx : x.toNat < n) (hy : y.toNat < n)
-    (s : _root_.MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
+    (s : MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
     (hrdi : s.regs.get64 Reg64.rdi = p)
     (hrsi : s.regs.get64 Reg64.rsi = x)
     (hrdx : s.regs.get64 Reg64.rdx = y)
@@ -265,7 +267,7 @@ theorem uf_so_union_correct
             BitVec.ofNat 64 (LeanQbe.T.Amd64.UnionFind.compiled.bound "union"))
           (LeanQbe.T.Amd64.UnionFind.compiled.bound "union") ⋆
         LeanQbe.T.cell64 (s.regs.get64 Reg64.rsp) ra.toBitVec) ⋆ R) s.dmem) :
-    Eventually (_root_.step1 _root_.Host.exe)
+    Eventually (step1 Host.exe)
       (fun st => st.pc = ra ∧
         (∀ r : Reg64, r ∈ [Reg64.rbx, Reg64.rbp, Reg64.r12, Reg64.r13, Reg64.r14, Reg64.r15] →
           st.data.regs.get64 r = s.regs.get64 r) ∧
@@ -287,7 +289,7 @@ attribute [local instance] ufAlignedSoHost
 
 theorem uf_aligned_so_find_correct
     (p x : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64) (hx : x.toNat < n)
-    (s : _root_.MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
+    (s : MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
     (hrdi : s.regs.get64 Reg64.rdi = p)
     (hrsi : s.regs.get64 Reg64.rsi = x)
     (hal : BitVec.toNat (s.regs.get64 Reg64.rsp + 8#64) % 16 = 0)
@@ -297,7 +299,7 @@ theorem uf_aligned_so_find_correct
             BitVec.ofNat 64 (LeanQbe.T.Amd64.UnionFind.compiled.bound "find"))
           (LeanQbe.T.Amd64.UnionFind.compiled.bound "find") ⋆
         LeanQbe.T.cell64 (s.regs.get64 Reg64.rsp) ra.toBitVec) ⋆ R) s.dmem) :
-    Eventually (_root_.step1 _root_.Host.exe)
+    Eventually (step1 Host.exe)
       (fun st => st.pc = ra ∧ st.data.regs.get64 Reg64.rax = rep x ∧
         (∀ r : Reg64, r ∈ [Reg64.rbx, Reg64.rbp, Reg64.r12, Reg64.r13, Reg64.r14, Reg64.r15] →
           st.data.regs.get64 r = s.regs.get64 r) ∧
@@ -314,7 +316,7 @@ theorem uf_aligned_so_find_correct
 theorem uf_aligned_so_union_correct
     (p x y : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64)
     (hx : x.toNat < n) (hy : y.toNat < n)
-    (s : _root_.MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
+    (s : MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
     (hrdi : s.regs.get64 Reg64.rdi = p)
     (hrsi : s.regs.get64 Reg64.rsi = x)
     (hrdx : s.regs.get64 Reg64.rdx = y)
@@ -325,7 +327,7 @@ theorem uf_aligned_so_union_correct
             BitVec.ofNat 64 (LeanQbe.T.Amd64.UnionFind.compiled.bound "union"))
           (LeanQbe.T.Amd64.UnionFind.compiled.bound "union") ⋆
         LeanQbe.T.cell64 (s.regs.get64 Reg64.rsp) ra.toBitVec) ⋆ R) s.dmem) :
-    Eventually (_root_.step1 _root_.Host.exe)
+    Eventually (step1 Host.exe)
       (fun st => st.pc = ra ∧
         (∀ r : Reg64, r ∈ [Reg64.rbx, Reg64.rbp, Reg64.r12, Reg64.r13, Reg64.r14, Reg64.r15] →
           st.data.regs.get64 r = s.regs.get64 r) ∧
@@ -367,7 +369,9 @@ import LeanQbe.T.BinaryLayoutElab
 import LeanQbe.T.Amd64.BinaryLayout
 import LeanQbe.T.Amd64.UnionFind
 
-private abbrev ufProg : _root_.Program := LeanQbe.T.Amd64.UnionFind.compiled.code
+open Kraken.X64
+
+private abbrev ufProg : Program := LeanQbe.T.Amd64.UnionFind.compiled.code
 binary_layout_x64! ufFail "$TMP_DIR/libuf_x64_aligned.so" for ufProg
 EOF
 timeout 60 "${RUN_SCOPE[@]}" lake env lean "$TMP_DIR/neg_no_interior.lean" > "$TMP_DIR/neg1.out" 2>&1 &
@@ -378,9 +382,9 @@ import LeanQbe.T.BinaryLayoutElab
 import LeanQbe.T.Amd64.BinaryLayout
 import LeanQbe.T.Amd64.Frame
 
-open LeanQbe.T.Amd64
+open Kraken.X64 LeanQbe.T.Amd64
 
-private def callPadProg : _root_.Program :=
+private def callPadProg : Program :=
   [ .label "callee_fn", x64RetD
   , .label "bad_call_fn", x64CallD "callee_fn", .label ".Lloop", x64RetD ]
 
@@ -405,7 +409,9 @@ import LeanQbe.T.Arm64.UnionFind
 
 set_option autoImplicit false
 
-private abbrev ufArmProg : _root_.Program :=
+open Kraken.AArch64
+
+private abbrev ufArmProg : Program :=
   LeanQbe.T.Arm64.UnionFind.compiled.code
 
 binary_layout_arm64! ufArmSo "$TMP_DIR/libuf_arm64.so" for ufArmProg
@@ -417,7 +423,7 @@ attribute [local instance] ufArmSoHost
 
 theorem uf_arm_so_find_correct
     (p x : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64) (hx : x.toNat < n)
-    (s : _root_.MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
+    (s : MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
     (hx0 : (s.regs.getXReg XReg.X0).toBitVec = p)
     (hx1 : (s.regs.getXReg XReg.X1).toBitVec = x)
     (hx30 : s.regs.X30 = ra.toUInt64)
@@ -426,7 +432,7 @@ theorem uf_arm_so_find_correct
       LeanQbe.T.region
         (s.regs.SP.toBitVec - BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "find"))
         (LeanQbe.T.Arm64.UnionFind.compiled.bound "find") ⋆ R) s.dmem) :
-    Eventually (_root_.step1 _root_.Host.exe)
+    Eventually (step1 Host.exe)
       (fun st => st.pc = ra ∧ (st.data.regs.getXReg XReg.X0).toBitVec = rep x ∧
         (∀ r : XReg, r ∈ [XReg.X19, XReg.X20, XReg.X21, XReg.X22, XReg.X23, XReg.X24,
           XReg.X25, XReg.X26, XReg.X27, XReg.X28, XReg.X29] →
@@ -445,7 +451,7 @@ theorem uf_arm_so_find_correct
 theorem uf_arm_so_union_correct
     (p x y : BitVec 64) (n : Nat) (rep : BitVec 64 → BitVec 64)
     (hx : x.toNat < n) (hy : y.toNat < n)
-    (s : _root_.MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
+    (s : MachineData) (ra : Int64) (R : _root_.Mem 64 → Prop)
     (hx0 : (s.regs.getXReg XReg.X0).toBitVec = p)
     (hx1 : (s.regs.getXReg XReg.X1).toBitVec = x)
     (hx2 : (s.regs.getXReg XReg.X2).toBitVec = y)
@@ -455,7 +461,7 @@ theorem uf_arm_so_union_correct
       LeanQbe.T.region
         (s.regs.SP.toBitVec - BitVec.ofNat 64 (LeanQbe.T.Arm64.UnionFind.compiled.bound "union"))
         (LeanQbe.T.Arm64.UnionFind.compiled.bound "union") ⋆ R) s.dmem) :
-    Eventually (_root_.step1 _root_.Host.exe)
+    Eventually (step1 Host.exe)
       (fun st => st.pc = ra ∧
         (∀ r : XReg, r ∈ [XReg.X19, XReg.X20, XReg.X21, XReg.X22, XReg.X23, XReg.X24,
           XReg.X25, XReg.X26, XReg.X27, XReg.X28, XReg.X29] →
@@ -516,11 +522,12 @@ import LeanQbe.T.Amd64.AriscaCert
 
 set_option autoImplicit false
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AriscaCert
 open LeanQbe.T.Examples.Arisca.Src.Module
 open Kraken (Labels)
 
-private noncomputable abbrev ariscaProg : _root_.Program :=
+private noncomputable abbrev ariscaProg : Program :=
   ariscaX64Cert.code
 
 binary_layout_x64! ariscaSo "$ARISC_SO" for ariscaProg

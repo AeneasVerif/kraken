@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Std.ExtHashMap
+open Std Std.ExtHashMap Kraken.X64
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Native
@@ -84,14 +84,14 @@ public theorem ImageOk.of_checkValidNat {arch : NativeArch} {n len : Nat}
 
 /-- `ImageOk` of an image assembled by `assembleX64CodeImage`. -/
 public theorem ImageOk.of_build {rc : RelaxChoices} {globals : List String}
-    {prog : _root_.Program} {img : CodeImage}
+    {prog : Program} {img : CodeImage}
     (hbuild : assembleX64CodeImage rc globals prog = .ok img) : ImageOk img globals := by
   obtain ⟨_, _, _, _, _, _, _, _, _, hsz, _, hcov⟩ :=
     assembleX64CodeImage_spec rc globals prog img hbuild
   exact ⟨hsz, hcov⟩
 
 /-- `hostOf` hosts `code` as the image `img`. -/
-@[expose] public def HostsImage (img : CodeImage) (code : _root_.Program)
+@[expose] public def HostsImage (img : CodeImage) (code : Program)
     (hostOf : Int64 → _root_.Host) : Prop :=
   ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →
     code.IsInfixAt (hostOf base).prog 0 ∧
@@ -99,7 +99,7 @@ public theorem ImageOk.of_build {rc : RelaxChoices} {globals : List String}
 
 /-- The host family of an `assembleX64CodeImage` build hosts the assembled program. -/
 public theorem hostsImage_of_build (rc : RelaxChoices) (globals : List String)
-    (prog : _root_.Program) (img : CodeImage)
+    (prog : Program) (img : CodeImage)
     (hbuild : assembleX64CodeImage rc globals prog = .ok img) :
     HostsImage img prog (x64V2HostOfBuild rc globals prog img hbuild) := fun base hfit => by
   obtain ⟨hprog, _, hload⟩ := x64V2HostOfBuild_loaded rc globals prog img hbuild base hfit
@@ -107,7 +107,7 @@ public theorem hostsImage_of_build (rc : RelaxChoices) (globals : List String)
 
 /-- `noBareRelLabelProg` on an `assembleX64CodeImage` host family reduces to `prog`. -/
 public theorem noBareRelLabel_of_build (rc : RelaxChoices) (globals : List String)
-    (prog : _root_.Program) (img : CodeImage)
+    (prog : Program) (img : CodeImage)
     (hbuild : assembleX64CodeImage rc globals prog = .ok img)
     (hno : noBareRelLabelProg prog = true) :
     ∀ base : Int64, base.toUInt64.toNat + img.text.size < 2 ^ 64 →

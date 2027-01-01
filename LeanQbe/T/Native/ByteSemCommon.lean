@@ -603,6 +603,10 @@ public structure ByteSemBridge {Instr Const : Type} {Eff : Type _}
     0 < (O.layoutOf h).size k → ¬ O.effAll (O.stepOne h st (.byteArray bs) k) Q
   hWordFail : ∀ h st Q k bytes e, (O.progOf h)[k]? = some (.word bytes e) →
     0 < (O.layoutOf h).size k → ¬ O.effAll (O.stepOne h st (.word bytes e) k) Q
+  hNoPseudo : ∀ {img baseAddr h} {k : Nat}, O.CodeLoaded img baseAddr h →
+    (∀ a p, (O.progOf h)[k]? ≠ some (Kraken.Directive.align a p)) ∧
+    (∀ sz, (O.progOf h)[k]? ≠ some (Kraken.Directive.nop sz)) ∧
+    (∀ n, (O.progOf h)[k]? ≠ some (Kraken.Directive.nops n))
   hStepBDoneRa : ∀ {img baseAddr ra}, RaOutsideImage baseAddr img.text.size ra →
     ∀ {st}, O.mach.abi.T.mach.pc st = O.mach.toAddr ra → O.stepBDone img baseAddr st = O.doneEff st
   hStepInstr : O.StepInstrLaw
@@ -692,6 +696,9 @@ public theorem stepB_eq_host_step_of_eventually {Instr Const : Type} {Eff : Type
             change 0 < (O.layoutOf h).size k at hcPos; omega
           | byteArray bs => exact False.elim (B.hByteArrayFail h st Q k bs hdk hcPos hs)
           | word bytes e => exact False.elim (B.hWordFail h st Q k bytes e hdk hcPos hs)
+          | align a p => exact False.elim ((B.hNoPseudo hload).1 a p hdk)
+          | nop sz => exact False.elim ((B.hNoPseudo hload).2.1 sz hdk)
+          | nops n => exact False.elim ((B.hNoPseudo hload).2.2 n hdk)
           | instr ins => exact B.hStepInstr hBase hload hsz hno hdk haddr
 
 public theorem eventually_byte_of_eventually_host {Instr Const : Type} {Eff : Type _}

@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.AsmV2.NativeBridge
 
-open Std Std.ExtHashMap
+open Std Std.ExtHashMap Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.AsmV2
@@ -78,7 +78,7 @@ public theorem arm64_stepRel_stutter_of_ra_outside
     ∀ st st', st.pc = ra → (arm64StepRel (@Host.exe h) st st' ↔ st' = st) := by
   letI : _root_.Host := h
   exact kraken_stepRel_stutter_of_ra_outside
-    (@_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h)))
+    (@Directives.interp (Kraken.Executable.labels (@Host.exe h)))
     (fun _ _ _ => rfl) (by simp [Host.exe, Kraken.Layout.apply])
     hload.layout_start hload.text_size_eq.symm hload.fits_addr hra
 
@@ -304,7 +304,7 @@ public theorem arm64V2_returns_of_eventually
     hconf hev
 
 private theorem arm64V2_build_loaded_infix {globals : List String}
-    {code : _root_.Program} {img : CodeImage}
+    {code : Program} {img : CodeImage}
     (hbuild : assembleArm64CodeImage {} globals code = .ok img) :
     img.arch = .aarch64 ∧
     (∀ g ∈ globals, ∃ off, img.entry? g = some off ∧ off < img.text.size) ∧

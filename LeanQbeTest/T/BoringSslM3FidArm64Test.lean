@@ -159,7 +159,7 @@ private noncomputable def armBsslCert :
     DirectCertGen armTarget bsslDirectCtx bsslTls13NativeMod [] [] 0 32768 :=
   DirectCertGen.mk armChunks armBssl_linkOk natMod_fns_split armBssl_maxBnd
 
-private def armBsslCode : List _root_.Directive :=
+private def armBsslCode : List Kraken.AArch64.Directive :=
   [ Arm64S0.code, Arm64S1.code, Arm64S2.code, Arm64S3.code, Arm64S4.code
   , Arm64S5.code, Arm64S6.code, Arm64S7.code, Arm64S8.code, Arm64S8b.code
   , Arm64S8c.code, Arm64S8d.code, Arm64S9.code, Arm64S10.code, Arm64S11.code
@@ -720,7 +720,7 @@ private def armCtHints : List armIsa.Hints :=
     let hs := bsslarmct_module.fns.map fun f => Spill.hints armIsa f []
     return Lean.toExpr hs
 
-private def armCtCode : List _root_.Directive :=
+private def armCtCode : List Kraken.AArch64.Directive :=
   by_elab
     match compileModuleGenDirectAux ctCtx armIsa armIsa.frame.raBytes [] [] 0
         bsslarmct_module.fns armCtHints with

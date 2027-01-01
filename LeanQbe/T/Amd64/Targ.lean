@@ -19,7 +19,7 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 /-! ## 1. Target Assembly (`x64Target`) behind Module-System Proof Firewall -/
 

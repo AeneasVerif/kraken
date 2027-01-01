@@ -16,7 +16,7 @@ public section
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-! ## 1. Operand-pair combinators & shared helpers -/
 
@@ -107,7 +107,7 @@ theorem GprHoldsZ.holds {regVal : BitVec 64} {n : Nat} {v : BitVec n}
 theorem GprHoldsZ.zero32 {regVal : BitVec 64} {v : BitVec 32}
     (h : GprHoldsZ regVal 32 v) : regVal = v.setWidth 64 := h.2 rfl
 
-theorem armScratch_cons [Host] {d : Directive} {p : _root_.Program}
+theorem armScratch_cons [Host] {d : Directive} {p : Program}
     {s₀ s : MachineData} {x : XReg} {v : BitVec 64} {Q : MachineData → Prop}
     (hx : XRegOrSp.reg x ∈ armScratch) (hd : s.dmem = s₀.dmem)
     (hfr : armMach.Frame armCondReads s₀ s armScratch [] maskNone)

@@ -44,7 +44,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BRep.Amd64.NativeBRepRurNfp
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 Kraken.X64
 open LeanQbe.T.Examples.BRep.Src.RurNfpMod
 open LeanQbe.T.Examples.BRep.Build.RurNfp
 open LeanQbe.T.Examples.Flint.Amd64
@@ -86,10 +86,10 @@ public theorem brepRurNfpX64_link :
       brepRurNfpSrcMod [] [] 0 4096 :=
   LinkedCert.ofSegs brepRurNfpX64Segs brepRurNfpX64_fns_eq brepRurNfpX64_link
 
-@[expose] public noncomputable def ds16 : _root_.Program := chunksCode (SegChunks.allChunks g16)
-@[expose] public noncomputable def ds17 : _root_.Program := chunksCode (SegChunks.allChunks g17)
-@[expose] public noncomputable def ds18 : _root_.Program := chunksCode (SegChunks.allChunks g18)
-@[expose] public noncomputable def ds19 : _root_.Program := chunksCode (SegChunks.allChunks g19)
+@[expose] public noncomputable def ds16 : Program := chunksCode (SegChunks.allChunks g16)
+@[expose] public noncomputable def ds17 : Program := chunksCode (SegChunks.allChunks g17)
+@[expose] public noncomputable def ds18 : Program := chunksCode (SegChunks.allChunks g18)
+@[expose] public noncomputable def ds19 : Program := chunksCode (SegChunks.allChunks g19)
 
 public theorem brepRurNfpCode_eq_flatten :
     brepRurNfpX64Cert.code =

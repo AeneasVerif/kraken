@@ -35,6 +35,7 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.KissatFidelity
 
 open Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat
+open Kraken.AArch64
 open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full LeanQbe.T.Examples.Kissat.Spec

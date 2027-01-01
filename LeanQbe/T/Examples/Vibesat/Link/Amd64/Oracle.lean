@@ -10,7 +10,7 @@ public section
 
 namespace LeanQbe.T.Examples.Vibesat.Link.Amd64.Oracle
 
-open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64 Kraken.X64
 
 @[expose] def _regs : Array x64Isa.Reg := #[
   (Reg64.rbx), (Reg64.rsi), (Reg64.rdi), (Reg64.rax), (Reg64.rcx), (Reg64.rdx), (Reg64.r8),

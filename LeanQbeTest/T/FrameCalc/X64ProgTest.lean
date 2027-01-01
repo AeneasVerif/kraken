@@ -22,7 +22,7 @@ set_option framecalc.check true
 
 namespace FCX64ProgTest
 
-open Std Std.ExtHashMap Kraken.X64.Parser LeanQbe.T LeanQbe.T.FC
+open Std Std.ExtHashMap Kraken.X64 Kraken.X64.Parser LeanQbe.T LeanQbe.T.FC
 open Kraken (WellFormedLayout)
 
 def sib_prog : Program := ⸨prog|
@@ -86,7 +86,6 @@ theorem stack_sib_rmw_prog_correct [layout : WellFormedLayout stack_sib_rmw_prog
   kstep
   kframe
   tactic =>
-  rw [Kraken.Effects.All_require_write_access]
   dsimp only [Kraken.Effects.All]
   apply Eventually.done
   show UInt64.ofBitVec (rsp.toBitVec - 8#64 + 8#64) = rsp

@@ -63,6 +63,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.LkM2dJitX64EmitC0X64Test
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.Native
 open LeanQbe.T.Examples.LeanKernel.Accel

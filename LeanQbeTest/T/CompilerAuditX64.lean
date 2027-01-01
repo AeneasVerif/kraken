@@ -56,6 +56,7 @@ section
 
 namespace CompilerAuditX64
 
+open Kraken.X64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T
 open Kraken (Labels)

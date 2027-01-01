@@ -1515,7 +1515,7 @@ private theorem evalBioEffects_fifoEvents (cid : CoreId) (sh : BioSharedState)
     split
     · exact bioWriteMasked_fifoEvents cid sh _ _ _
     · split <;> exact bioWriteMasked_fifoEvents cid sh _ _ _
-  | unimplemented | gp_unaligned | divide_error | unaligned_sp | undefined =>
+  | unimplemented | gp_unaligned | divide_error | unaligned_sp | nonmem_rmw | undefined =>
     simp [evalBioEffects] at h
 
 private theorem execMisalignedFallback_fifoEvents (cid : CoreId) (sh : BioSharedState)

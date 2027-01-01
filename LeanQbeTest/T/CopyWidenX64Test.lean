@@ -19,6 +19,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.CopyWidenX64Test
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.CopyWidenTest
 
 private def isVmovupsDir : Directive → Bool

@@ -148,7 +148,7 @@ private theorem all_det_unique {w : Nat} {eff : Effects w} {s1 s2 : MachineState
   induction eff with
   | done a => exact h1.symm.trans h2
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => cases h1
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => cases h1
   | undefined _ _ => cases hDet
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact ih () hDet h1 h2

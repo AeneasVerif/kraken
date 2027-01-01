@@ -79,10 +79,10 @@ theorem h_cecFdNative_link :
       cecFdUnit.mod [] [] 0 4096 :=
   FrontDoorLinked.cecFdCert.append cecFdWrapCert h_cecFdNative_fns h_cecFdNative_link
 
-@[expose] noncomputable def ds54 : _root_.Program :=
+@[expose] noncomputable def ds54 : Kraken.X64.Program :=
   chunksCode FrontDoor.cecFdLC.chunks
 
-@[expose] noncomputable def ds55 : _root_.Program :=
+@[expose] noncomputable def ds55 : Kraken.X64.Program :=
   cecFdWrapCert.code
 
 section LocalImgCheck
@@ -98,8 +98,8 @@ run_cmd do
   let imgNm := ns ++ `cecFdImg
   let shardNs := imgNm ++ `shards
   let rcE := mkConst ``LeanQbe.T.Asm.RelaxChoices.allRel32
-  let dirTy := mkConst ``_root_.Directive
-  let progTy := mkConst ``_root_.Program
+  let dirTy := mkConst ``Kraken.X64.Directive
+  let progTy := mkConst ``Kraken.X64.Program
   let (progE, exportsE, plan) ← liftTermElabM do
     let progE ← elabChecked (← `(LeanQbe.T.LinkedCert.code cecFdNativeCert)) progTy
     let exportsE ← elabChecked (← `(["cec_fd_check_bytes"])) (mkListTy (mkConst ``String))

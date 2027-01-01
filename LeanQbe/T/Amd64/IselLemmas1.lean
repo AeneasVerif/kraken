@@ -24,6 +24,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
+open Kraken.X64
+
 open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 /-! ## 1. `ParserChecks` (`rfl` against `Kraken.X64.Parser`) -/
@@ -1027,6 +1029,31 @@ private def loadTailDir (t : Ty) (rd : Reg64) (addr : AddrExpr) (dir : Directive
 private theorem setWidth_widen_64 {w : Nat} (x : BitVec w) (h : w ≤ 32) :
     (x.setWidth 32).setWidth 64 = x.setWidth 64 := setWidth_32_64 h x
 
+private theorem load_All_of_loadInt (s : MachineData) (addr : BitVec 64) (w : Width)
+    {i : Int} (h : Mem.loadInt s.dmem addr w.bytes = some i)
+    (ret : w.type → MachineData → Effects) (post : MachineState → Prop) :
+    (s.load addr w ret).All post ↔ (ret (.ofInt w.bits i) s).All post := by
+  unfold Mem.loadInt at h
+  cases hb : Mem.loadBytes s.dmem addr w.bytes with
+  | none => rw [hb] at h; cases h
+  | some bs =>
+    rw [hb, Option.map_some, Option.some.injEq] at h
+    subst h
+    simp [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes,
+      Kraken.Effects.All_require_read_access, hb]
+
+private theorem store_All_of_loadInt (s : MachineData) (addr : BitVec 64) {w : Width}
+    (v : w.type) {i : Int} (h : Mem.loadInt s.dmem addr w.bytes = some i)
+    (ret : MachineData → Effects) (post : MachineState → Prop) :
+    (s.store addr v ret).All post ↔
+      (ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post := by
+  unfold Mem.loadInt at h
+  cases hb : Mem.loadBytes s.dmem addr w.bytes with
+  | none => rw [hb] at h; cases h
+  | some bs =>
+    simp [MachineData.store, MachineData.storeBytes, Kraken.Effects.storeBytes,
+      Kraken.Effects.All_require_write_access, Int.toBytes_length, hb, Mem.storeInt]
+
 private theorem wp_load_tail [Host] {E : Int64 → MachineData → Prop} (s : MachineData) (t : Ty)
     (rd : Reg64) (addr : AddrExpr) (addrVal : BitVec 64) (v : Val t)
     (haddr : ∀ [Kraken.Labels] (p : Std.Rco Int64),
@@ -1042,8 +1069,9 @@ private theorem wp_load_tail [Host] {E : Int64 → MachineData → Prop} (s : Ma
     delta loadTailDir at hd; dsimp only at hd; subst hd
     obtain ⟨i, hi, h01, rfl⟩ := loadVal_bool_spec hlv
     refine _root_.Program.wp_singleton fun k _ => ?_
-    simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access, Width.bytes,
-      haddr, hi]
+    simp only [t_step_simp, haddr]
+    rw [load_All_of_loadInt (w := .W8) (h := hi)]
+    simp only [t_step_simp]
     refine Or.inl ⟨trivial, ⟨?_, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm,
       trivial, trivial, trivial⟩⟩
     delta AbiGprHolds; dsimp only
@@ -1058,8 +1086,9 @@ private theorem wp_load_tail [Host] {E : Int64 → MachineData → Prop} (s : Ma
       | (dsimp only [loadTailDir] at hd; subst hd
          obtain ⟨i, hi, rfl⟩ := loadVal_bits_spec (by decide) hlv
          refine _root_.Program.wp_singleton fun k _ => ?_
-         simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access,
-           Width.bytes, haddr, hi]
+         simp only [t_step_simp, haddr]
+         rw [load_All_of_loadInt (h := hi)]
+         simp only [t_step_simp]
          refine Or.inl ⟨trivial, ⟨⟨by decide, ?_⟩,
            fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm, trivial, trivial, trivial⟩⟩
          rw [Reg64s.get64_set64_same]
@@ -1158,8 +1187,9 @@ private theorem x64_loadSext_core {h : Host} {k : Nat} (w : Width) {rd : Reg64}
     (_root_.Program.wp_singleton fun _ _ => ?_) ?_
   · rcases hw with rfl | rfl | rfl <;> (
       dsimp only [Width.bits] at hi ⊢
-      simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access, Width.bytes,
-        haddr1 s1.regs (fun _ _ => rfl), hi, Reg64s.get64_set64_same]
+      simp only [t_step_simp, haddr1 s1.regs (fun _ _ => rfl)]
+      rw [load_All_of_loadInt (h := hi)]
+      simp only [t_step_simp, Reg64s.get64_set64_same]
       exact Or.inl ⟨trivial, trivial, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm,
         trivial, trivial, trivial⟩)
   rintro s2 ⟨hhold, hr2, hm2, hz2, hst2⟩
@@ -1212,13 +1242,13 @@ private theorem wp_store_reg_tail [Host] {E : Int64 → MachineData → Prop} (w
   cases w with
   | W64 =>
     dsimp only [Width.bits] at hrx; rw [BitVec.setWidth_eq] at hrx
-    simp only [insW, regW, t_step_simp, MachineData.store, Kraken.Effects.All_require_write_access,
-      Width.bytes, haddr, hload, hrx]
-    exact Or.inl ⟨trivial, trivial, trivial, trivial, trivial⟩
+    simp only [insW, regW, t_step_simp, haddr, hrx]
+    rw [store_All_of_loadInt (h := hload)]
+    exact Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩
   | W8 | W16 | W32 =>
-    simp only [insW, regW, t_step_simp, MachineData.store, Kraken.Effects.All_require_write_access,
-      Width.bytes, haddr, hload, hrx]
-    exact Or.inl ⟨trivial, trivial, trivial, trivial, trivial⟩
+    simp only [insW, regW, t_step_simp, haddr, hrx]
+    rw [store_All_of_loadInt (h := hload)]
+    exact Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem wp_store_imm_tail [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (c : BitVec w.bits)
@@ -1231,10 +1261,10 @@ private theorem wp_store_imm_tail [Host] {E : Int64 → MachineData → Prop} (w
   refine _root_.Program.wp_singleton fun _ _ => ?_
   have htr : (c.signExtend 64).truncate w.bits = c := truncate_signExtend_64 (width_bits_le_64 w) c
   cases w <;> (
-    dsimp only [insW, immBitsOp, Width.bytes, Width.bits]
-    simp only [t_step_simp, Int64.toBitVec_ofBitVec, htr, MachineData.store,
-      Kraken.Effects.All_require_write_access, haddr, hload]
-    exact Or.inl ⟨trivial, trivial, trivial, trivial, trivial⟩)
+    dsimp only [insW, immBitsOp]
+    simp only [t_step_simp, Int64.toBitVec_ofBitVec, htr, haddr]
+    rw [store_All_of_loadInt (h := hload)]
+    exact Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩)
 
 private theorem fallsTo_addr_store_tail {h : Host} {k : Nat} {a : AddrArg Reg64}
     {s : MachineData} {d : Directive} {m' : Mem 64} {post : MachineState → Prop}

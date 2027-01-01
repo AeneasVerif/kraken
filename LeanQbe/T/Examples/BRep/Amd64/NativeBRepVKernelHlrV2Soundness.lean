@@ -35,6 +35,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.Native
+open Kraken.X64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -43,14 +44,14 @@ open LeanQbe.T.Examples.BRep.Src.VKernelHlr
 open LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelHlr
 
 private theorem x64_vkhlr2_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
     rw [hpc]; rcases hra with hlt | hgt <;> omega
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
-private noncomputable abbrev x64VkHlr2ByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev x64VkHlr2ByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := x64Machine
   CodeLoaded := X64V2CodeLoaded XedKrakenDecodeRel
   ProgClean := fun p => noBareRelLabelProg p = true
@@ -62,7 +63,7 @@ private noncomputable abbrev x64VkHlr2ByteSemOps : ByteSemOps _root_.Instr Const
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem x64VkHlr2ByteSemBridge : ByteSemBridge x64VkHlr2ByteSemOps where
   hLoaded := x64LoadedOk XedKrakenDecodeRel
@@ -82,26 +83,27 @@ private theorem x64VkHlr2ByteSemBridge : ByteSemBridge x64VkHlr2ByteSemOps where
   hBaseOfByteSteps := fun _ _ _ _ _ => trivial
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => hload.refines_prog.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => x64_vkhlr2_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun _ hload _ hno hpk hpc => by
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     exact (stepB_eq_instr_interp_of_loaded_core hload hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
   hByteWp := fun _ _ _ _ _ =>
@@ -112,7 +114,7 @@ private theorem x64VkHlr2ByteSemBridge : ByteSemBridge x64VkHlr2ByteSemOps where
 private theorem x64_vkhlr2_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepVKernelHlrUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (hfit : baseAddr.toUInt64.toNat + brepVKernelHlrImg.text.size < 2 ^ 64)
     (hent : brepVKernelHlrImg.entry? fn = some off)
@@ -195,7 +197,7 @@ private theorem x64_vkhlr2_byteStep_of_nativeSpec
 
 private theorem x64_vkhlr2_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       x64BenchAbi.stackPre s (0x1234 : Int64) ∧
       s.regs.get64 .rdi = a0 ∧ s.regs.get64 .rsi = a1 ∧ s.regs.get64 .rdx = a2 ∧
       s.regs.get64 .rcx = a3 ∧ s.regs.get64 .r8 = a4 ∧ s.regs.get64 .r9 = a5 ∧
@@ -229,7 +231,7 @@ public section
 /-- **[V2 EXPORT 18 x86-64 Total Correctness]** Unconditional Intel XED `ByteSteps` termination
 with `rax = 1#64`, exact `VkHlrCurvedSilhOutAt` in memory, and `CReal³` silhouette orthogonality. -/
 theorem vkHlrV2_x64_curved_silhouette_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {dPtr sPtr outPtr : BitVec 64} {d : VkHlrPt3Model} {sf : VkHlrSurfModel}
     {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepVKernelHlrImg.text.size < 2 ^ 64)
@@ -241,7 +243,7 @@ theorem vkHlrV2_x64_curved_silhouette_total
     (hRo : ∀ mR, R mR → VkHlrPt3RoAt dPtr d mR ∧ VkHlrSurfRoAt sPtr sf mR)
     (hmem : s.dmem =⋆ (VkHlrCurvedSilhOutSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVKernelHlrImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let out := vkHlrComputeCurvedSilh d sf
@@ -266,7 +268,7 @@ theorem vkHlrV2_x64_curved_silhouette_total
 with `rax = 1#64`, exact `VkHlrRayOccOutAt` in memory, and exact `CReal` ray-quadric root
 soundness & completeness. -/
 theorem vkHlrV2_x64_ray_quadric_occlude_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {rPtr sPtr outPtr : BitVec 64} {r : VkHlrRayOccInModel} {sf : VkHlrSurfModel}
     {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepVKernelHlrImg.text.size < 2 ^ 64)
@@ -278,7 +280,7 @@ theorem vkHlrV2_x64_ray_quadric_occlude_total
     (hRo : ∀ mR, R mR → VkHlrRayOccInRoAt rPtr r mR ∧ VkHlrSurfRoAt sPtr sf mR)
     (hmem : s.dmem =⋆ (VkHlrRayOccOutSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVKernelHlrImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let out := vkHlrComputeRayOcc r sf
@@ -303,7 +305,7 @@ theorem vkHlrV2_x64_ray_quadric_occlude_total
 
 /-- **Concrete `rax = 1#64` Non-Vacuity SysV x86-64 `ByteSteps` Witness (`curved_silhouette`):** -/
 theorem vkHlrV2_x64_curved_silhouette_cyl_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepVKernelHlrImg.entry? "brep_vkhlr_curved_silhouette" = some off ∧
       off < brepVKernelHlrImg.text.size ∧
       x64BenchAbi.stackPre s (0x1234 : Int64) ∧
@@ -333,7 +335,7 @@ theorem vkHlrV2_x64_curved_silhouette_cyl_witness :
 /-- **Concrete `rax = 1#64` Non-Vacuity SysV x86-64 `ByteSteps` Witness (`ray_quadric_occlude`):**
 -/
 theorem vkHlrV2_x64_ray_quadric_occlude_cyl_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepVKernelHlrImg.entry? "brep_vkhlr_ray_quadric_occlude" = some off ∧
       off < brepVKernelHlrImg.text.size ∧
       x64BenchAbi.stackPre s (0x1234 : Int64) ∧

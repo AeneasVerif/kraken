@@ -37,7 +37,7 @@ For ALL 64-bit bitvectors `x = s.regs.rax.toBitVec` and `d = s.regs.rcx.toBitVec
 -/
 
 open Kraken (WellFormedLayout Labels label! label?_eq_some_addrOf)
-open Kraken.X64.Parser
+open Kraken.X64 Kraken.X64.Parser
 
 public section
 
@@ -211,7 +211,8 @@ theorem safeIdiv_reaches_done [layout : WellFormedLayout safeIdiv] (s : MachineD
     have hn : n_val = rax.toBitVec.toInt := by
       simp (config := { zetaDelta := true }) only [Nat.shiftRight_zero, BitVec.setWidth_eq,
         BitVec.ofNat_toNat]
-      simpa [show BitVec.ofNat 64 rax.toNat = rax.toBitVec from BitVec.eq_of_toNat_eq (by simp)]
+      simpa [show BitVec.ofNat 64 rax.toNat = rax.toBitVec from BitVec.eq_of_toNat_eq (by simp),
+        apply_ite BitVec.toInt]
         using cqo_dividend_eq rax.toBitVec
     rw [hn]
     have hdiv_ok :

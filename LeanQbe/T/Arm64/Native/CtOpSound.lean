@@ -17,6 +17,7 @@ namespace LeanQbe.T.Arm64.Native
 
 open Std
 open Kraken (Labels)
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -218,12 +219,12 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
     | _ => none
   | .RET target =>
     if env.sp == .spRel 0 && env.readRegOrZr target == .retAddr then some (.ret env) else none
-  | .NOP => some (.fall env)
+  | .NOP | .DMB _ | .DSB _ | .ISB => some (.fall env)
   | .PRFM _ a => do let _ ← checkAddr env a; some (.fall env)
 
 /-- Single-instruction constant-time checker for AArch64 `Instr`. -/
 @[expose] public def ctCheckInstr (scrSizes : List Nat) (frameBound : Nat) (env : CtEnv)
-    (ins : _root_.Instr) : Option InstrStepResult :=
+    (ins : Instr) : Option InstrStepResult :=
   ctCheckOp scrSizes frameBound env ins.operation
 
 /-! ## 2. Class Combinators & Per-Group Soundness Helpers -/
@@ -1122,7 +1123,7 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
       (fun hr => by rw [(ctLowEq_readRegOrZr hlow reg).eq_of_isPub hr]) p htr₁ htr₂
   | BL _ => exact ctCheckBl_sound hlow hchk p htr₁ htr₂
   | RET _ => exact ctCheckRet_sound hlow hchk p htr₁ htr₂
-  | NOP =>
+  | NOP | DMB _ | DSB _ | ISB =>
     dsimp only [Operation.interp] at htr₁ htr₂
     dsimp only [ctCheckOp] at hchk; cases hchk
     exact step_done_fall hlow hslotsIn (CallerStackPres.refl _ _ _ _) htr₁ htr₂
@@ -1133,7 +1134,7 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
     obtain ⟨_, _, rfl⟩ := hchk
     exact step_done_fall hlow hslotsIn (CallerStackPres.refl _ _ _ _) htr₁ htr₂
 
-public theorem ctCheckInstr_sound {ins : _root_.Instr} {res : InstrStepResult}
+public theorem ctCheckInstr_sound {ins : Instr} {res : InstrStepResult}
     (hspEq : sp₀ = spTop + BitVec.ofInt 64 depthOff)
     (hdepth : -(maxNativeStack : Int) + (frameBound : Int) ≤ depthOff ∧ depthOff ≤ 0)
     (hdisjScr : StackScrDisjoint spTop scrBufs)

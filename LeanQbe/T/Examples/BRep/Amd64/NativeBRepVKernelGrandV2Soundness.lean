@@ -54,6 +54,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.Native
+open Kraken.X64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.BRep.Ref
@@ -79,14 +80,14 @@ open LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelCad3DAutonomousSoundness
 /-! ## 1. Local Closed Host-Free Intel XED `ByteSteps` Lifter -/
 
 private theorem x64_gv2_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
     rw [hpc]; rcases hra with hlt | hgt <;> omega
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
-private noncomputable abbrev x64Gv2ByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev x64Gv2ByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := x64Machine
   CodeLoaded := X64V2CodeLoaded XedKrakenDecodeRel
   ProgClean := fun p => noBareRelLabelProg p = true
@@ -98,7 +99,7 @@ private noncomputable abbrev x64Gv2ByteSemOps : ByteSemOps _root_.Instr ConstExp
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem x64Gv2ByteSemBridge : ByteSemBridge x64Gv2ByteSemOps where
   hLoaded := x64LoadedOk XedKrakenDecodeRel
@@ -118,26 +119,27 @@ private theorem x64Gv2ByteSemBridge : ByteSemBridge x64Gv2ByteSemOps where
   hBaseOfByteSteps := fun _ _ _ _ _ => trivial
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => hload.refines_prog.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => x64_gv2_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun _ hload _ hno hpk hpc => by
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     exact (stepB_eq_instr_interp_of_loaded_core hload hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
   hByteWp := fun _ _ _ _ _ =>
@@ -156,7 +158,7 @@ private theorem x64_gv2_byteStep_of_nativeSpec
         X64V2CodeLoaded XedKrakenDecodeRel img b h ∧ noBareRelLabelProg h.prog = true)
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ unit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hent : img.entry? fn = some off)
@@ -247,7 +249,7 @@ on `brepVkAbImg` followed by `brep_stepv3_export` on `brepStepV3Img`:
    `st2.data.dmem`! -/
 theorem vkAb_x64_pack_then_stepv3_total
     {baseAb baseV3 ra0 ra1 : Int64} {offPack offExp : Nat}
-    {s0 : _root_.MachineData}
+    {s0 : MachineData}
     {hdrPtr bufsPtr sbPtr stepFlags descPtr bufPtr capBv outLenPtr oldLen : BitVec 64}
     {sh : VkabShellModel} {srcCaps dstCaps : VkabShellCaps}
     {P0 R_ro R_caller0 : Mem 64 → Prop}
@@ -276,14 +278,14 @@ theorem vkAb_x64_pack_then_stepv3_total
     (hentExp : brepStepV3Img.entry? "brep_stepv3_export" = some offExp)
     (hra1 : RaOutsideImage baseV3 brepStepV3Img.text.size ra1) :
     let sc := vkabShellToStepV3Scene sh stepFlags.toNat
-    ∃ st1 : _root_.MachineState,
+    ∃ st1 : MachineState,
       ByteSteps brepVkAbImg baseAb ⟨s0, baseAb + Int64.ofNat offPack⟩ st1 ∧
       st1.pc = ra0 ∧ st1.data.regs.get64 .rax = 1#64 ∧
       (st1.data.dmem =⋆
         (region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆
           StepV3SceneLiveAt descPtr sc ⋆ R_ro) ⋆
         x64BenchAbi.exitFrame s0 4096 ⋆ R_caller0) ∧
-      ∀ (s1 : _root_.MachineData) (R_caller1 : Mem 64 → Prop),
+      ∀ (s1 : MachineData) (R_caller1 : Mem 64 → Prop),
         s1.regs.get64 .rdi = descPtr → s1.regs.get64 .rsi = bufPtr →
         s1.regs.get64 .rdx = capBv → s1.regs.get64 .rcx = outLenPtr →
         x64BenchAbi.stackPre s1 ra1 →
@@ -291,7 +293,7 @@ theorem vkAb_x64_pack_then_stepv3_total
           (region bufPtr capBv.toNat ⋆ cell64 outLenPtr oldLen ⋆
             StepV3SceneLiveAt descPtr sc ⋆ R_ro) ⋆
           x64BenchAbi.entryFrame s1 ra1 2048 ⋆ R_caller1) →
-        ∃ st2 : _root_.MachineState,
+        ∃ st2 : MachineState,
           ByteSteps brepStepV3Img baseV3 ⟨s1, baseV3 + Int64.ofNat offExp⟩ st2 ∧
           st2.pc = ra1 ∧ st2.data.regs.get64 .rax = 1#64 ∧
           StepV3SceneValid sc ∧
@@ -361,7 +363,7 @@ Given `VkPolyPlanarGridShellWf sh` and fitting capacities, BOTH `brep_vk_check_s
 `VkPolyShellWf sh` and exact 128-bit Green-Gauss `6 * Vol` in memory! -/
 theorem vkPoly_x64_shell_wf_and_vol6_total
     {baseAddr raW raV : Int64} {offW offV : Nat}
-    {sW sV : _root_.MachineData} {hdrPtr bufsPtr outPtr : BitVec 64}
+    {sW sV : MachineData} {hdrPtr bufsPtr outPtr : BitVec 64}
     {sh : VkPolyShellModel} {caps : VkPolyCaps}
     {PW RV R_callerW R_callerV : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepVKernelPolyImg.text.size < 2 ^ 64)
@@ -448,7 +450,7 @@ Unconditional `ByteSteps` total correctness across 4 native SysV x86-64 binaries
 theorem vkGrandV2_x64_xform_curved_bool_stepv3_total
     {baseAx baseCb baseAb baseV3 raX raCb1 raCb2 raCb3 raCb4 raCb5 raP raE : Int64}
     {oX oCb1 oCb2 oCb3 oCb4 oCb5 oP oE : Nat}
-    {sX sCb1 sCb2 sCb3 sCb4 sCb5 sP : _root_.MachineData}
+    {sX sCb1 sCb2 sCb3 sCb4 sCb5 sP : MachineData}
     {matPtr inHPtr inBPtr outBPtr outHPtr : BitVec 64}
     {mat : VkaxMat3Model} {sh : VkabShellModel} {inP outP : VkaxShellPtrs}
     {inC outC : VkaxShellCaps} {RX RX_c : Mem 64 → Prop}
@@ -603,7 +605,7 @@ theorem vkGrandV2_x64_xform_curved_bool_stepv3_total
         (shells.getD f1 0 = shells.getD f2 0 ↔ vkcbFaceReachable hes f1 f2))) ∧
     (∃ stP, ByteSteps brepVkAbImg baseAb ⟨sP, baseAb + Int64.ofNat oP⟩ stP ∧
       stP.pc = raP ∧ stP.data.regs.get64 .rax = 1#64 ∧
-      ∀ (sE : _root_.MachineData) (R_expC : Mem 64 → Prop),
+      ∀ (sE : MachineData) (R_expC : Mem 64 → Prop),
         sE.regs.get64 .rdi = descPtr → sE.regs.get64 .rsi = bufPtr →
         sE.regs.get64 .rdx = capBv → sE.regs.get64 .rcx = outLenPtr →
         x64BenchAbi.stackPre sE raE →

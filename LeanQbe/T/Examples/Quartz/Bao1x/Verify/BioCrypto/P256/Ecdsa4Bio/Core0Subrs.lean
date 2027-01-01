@@ -110,7 +110,7 @@ private theorem c0s_effects_all_mono {Data : Type} {addrW : Nat} {P Q : MachineS
   induction e with
   | done s => exact himp s h
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact h
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact h
   | undefined _ ih =>
     intro a
     exact ih a (h a)

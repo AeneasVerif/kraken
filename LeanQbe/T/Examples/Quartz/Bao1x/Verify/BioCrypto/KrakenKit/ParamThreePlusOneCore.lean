@@ -446,9 +446,9 @@ private theorem evalBioEffects_with_fe (cid : CoreId) (sh : BioSharedState) (fe 
     dsimp only [evalBioEffects, bioReadByte, bioReadHalf]
     rw [bioReadWord32_with_fe]
     exact ih _ _ sh
-  | @nonmem_store dmem a bits v ret ih =>
+  | nonmem_store dmem a bs ret ih =>
     dsimp only [evalBioEffects, bioWriteByte, bioWriteHalf, bioWriteWord32]
-    cases (bits == 8) <;> cases (bits == 16) <;>
+    cases (bs.length == 1) <;> cases (bs.length == 2) <;>
     · simp only [Bool.false_eq_true, ↓reduceIte]
       rw [bioWriteMasked_with_fe, ih]
   | _ => rfl

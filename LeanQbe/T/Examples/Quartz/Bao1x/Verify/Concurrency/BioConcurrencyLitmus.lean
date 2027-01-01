@@ -197,6 +197,28 @@ def vexMmioSharedEnv (e : MmioEnv 32) (t : Nat) : SharedEnv (MemReq 32) MemReq.R
       | .load a b, _, _ => ⟨e.mmioRead t a b, _, rfl, rfl⟩
       | .store _ _, _, _ => ⟨(), _, rfl⟩
 
+private theorem ofBytes_zeroExtend (w : Nat) (bs : List UInt8) :
+    (BitVec.ofBytes (bs.length * 8) bs).zeroExtend w = BitVec.ofBytes w bs := by
+  unfold BitVec.ofBytes BitVec.zeroExtend
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofInt]
+  have hge := Int.ofBytes_ge_zero bs
+  have hlt : Int.ofBytes bs < (2 : Int) ^ (bs.length * 8) := by
+    have h := Int.ofBytes_lt bs
+    have hp : (256 : Int) ^ bs.length = (2 : Int) ^ (bs.length * 8) := by
+      rw [show (256 : Int) = 2 ^ 8 by decide, ← Int.pow_mul, Nat.mul_comm]
+    omega
+  have hcast : ∀ k : Nat, ((2 ^ k : Nat) : Int) = (2 : Int) ^ k := fun k => by
+    induction k with
+    | zero => rfl
+    | succ k ih => rw [Nat.pow_succ, Int.natCast_mul, ih, Int.pow_succ]; rfl
+  rw [hcast, hcast, Int.emod_eq_of_lt hge hlt]
+  have hpos : (0 : Int) < (2 : Int) ^ w := Int.pow_pos (by decide)
+  have hge2 : 0 ≤ Int.ofBytes bs % (2 : Int) ^ w := Int.emod_nonneg _ (by omega)
+  have hmod : (((Int.ofBytes bs).toNat % 2 ^ w : Nat) : Int) = Int.ofBytes bs % (2 : Int) ^ w := by
+    rw [Int.natCast_emod, Int.toNat_of_nonneg hge, hcast]
+  omega
+
 theorem evalEffectsMmio_of_allEnv (p v o t u) {e : RISCV.Effects 32} {post} (l)
     (he : e.AllEnv (vexMmioSharedEnv v t) l post) (hd : noUndefined e) :
     ∃ s' l', evalEffectsMmio p v o t l e u = some (s', l') ∧ post s' l' := by
@@ -205,7 +227,10 @@ theorem evalEffectsMmio_of_allEnv (p v o t u) {e : RISCV.Effects 32} {post} (l)
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact ih () l he hd
   | nonmem_load d _ _ _ ih => exact ih _ d _ ((he.2 _ rfl).2 ⟨⟩ _ _ ⟨rfl, rfl⟩) (hd _ _)
-  | nonmem_store d _ _ _ ih => exact ih d _ ((he.2 _ rfl).2 ⟨⟩ () _ rfl) (hd _)
+  | nonmem_store d _ bs _ ih =>
+    have hstep := (he.2 _ rfl).2 ⟨⟩ () _ rfl
+    rw [ofBytes_zeroExtend] at hstep
+    exact ih d _ hstep (hd _)
   | _ => contradiction
 
 end

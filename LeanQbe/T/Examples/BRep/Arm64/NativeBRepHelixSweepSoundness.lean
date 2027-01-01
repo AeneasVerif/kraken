@@ -38,6 +38,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -46,7 +47,7 @@ open LeanQbe.T.Examples.BRep.Src.HelixSweep
 open LeanQbe.T.Examples.BRep.Arm64.NativeBRepHelixSweep
 
 private theorem arm64_hxs_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
@@ -54,7 +55,7 @@ private theorem arm64_hxs_stepB_done_of_ra_outside {img : CodeImage} {baseAddr r
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
 private theorem arm64_hxs_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64}
-    {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {off : Nat} {s : MachineData} {st' : MachineState}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hoff : off < img.text.size) (hra : RaOutsideImage baseAddr img.text.size ra)
     (hsteps : ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
@@ -78,7 +79,7 @@ private theorem arm64_hxs_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra 
     · exact hal.1
     · rw [dite_eq_right hal] at hfirst; exact False.elim hfirst
 
-private noncomputable abbrev arm64HxsByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64HxsByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -91,7 +92,7 @@ private noncomputable abbrev arm64HxsByteSemOps : ByteSemOps _root_.Instr ConstE
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem arm64HxsByteSemBridge : ByteSemBridge arm64HxsByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -111,27 +112,28 @@ private theorem arm64HxsByteSemBridge : ByteSemBridge arm64HxsByteSemOps where
   hBaseOfByteSteps := arm64_hxs_baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => arm64_hxs_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
@@ -141,7 +143,7 @@ private theorem arm64HxsByteSemBridge : ByteSemBridge arm64HxsByteSemOps where
 private theorem arm64_hxs_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepHelixSweepUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepHxsImg.image.text.size < 2 ^ 64)
@@ -227,7 +229,7 @@ private theorem arm64_hxs_byteStep_of_nativeSpec
 
 private theorem arm64_hxs_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
       (s.regs.getXReg .X0).toBitVec = a0 ∧ (s.regs.getXReg .X1).toBitVec = a1 ∧
       (s.regs.getXReg .X2).toBitVec = a2 ∧ (s.regs.getXReg .X3).toBitVec = a3 ∧
@@ -256,7 +258,7 @@ private theorem arm64_hxs_exists_init_4096 (payload : List UInt8)
     sep_cast h2
       (sep_assoc (Eq (payload.At 0x20000#64) ⋆ arm64BenchAbi.entryFrame s 0x1234 4096) P_lo _)⟩
 
-private theorem arm64_hxs_argsIn_4 {s : _root_.MachineData} {a0 a1 a2 a3 : BitVec 64}
+private theorem arm64_hxs_argsIn_4 {s : MachineData} {a0 a1 a2 a3 : BitVec 64}
     (h0 : (s.regs.getXReg .X0).toBitVec = a0) (h1 : (s.regs.getXReg .X1).toBitVec = a1)
     (h2 : (s.regs.getXReg .X2).toBitVec = a2) (h3 : (s.regs.getXReg .X3).toBitVec = a3) :
     armTarget.ArgsIn (as := [i64, i64, i64, i64]) (a0, a1, a2, a3, ()) s :=
@@ -272,7 +274,7 @@ public section
 /-- **[EXPORT 1 Arm64 Total Correctness]** Unconditional Arm-XML `ByteSteps` termination with
 `X0 = 1#64`, exact `HxsCertAt` in memory, and strict positive radial/pitch clearances. -/
 theorem hxs_arm64_check_helix_params_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {sPtr outPtr : BitVec 64} {sp : HxsSpecModel} {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepHxsImg.image.text.size < 2 ^ 64)
@@ -284,7 +286,7 @@ theorem hxs_arm64_check_helix_params_total
     (hRo : ∀ mR, R mR → HxsSpecRoAt sPtr sp mR)
     (hmem : s.dmem =⋆ (HxsWord64Slots outPtr 4 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepHxsImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let c := hxsCertOfSpec sp
@@ -309,7 +311,7 @@ theorem hxs_arm64_check_helix_params_total
 `X0 = 1#64`, exact `HxsQuarterArcAt` in memory, exact cylinder membership, strict axial
 monotonicity, convex-hull AABB, and exact `C⁰`/`C¹` quarter-turn seam continuity in `CReal³`! -/
 theorem hxs_arm64_gen_helix_quarter_arc_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {sPtr qBv outPtr : BitVec 64} {sp : HxsSpecModel} {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepHxsImg.image.text.size < 2 ^ 64)
@@ -322,7 +324,7 @@ theorem hxs_arm64_gen_helix_quarter_arc_total
     (hRo : ∀ mR, R mR → HxsSpecRoAt sPtr sp mR)
     (hmem : s.dmem =⋆ (HxsWord64Slots outPtr 26 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepHxsImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let arc := hxsGenQuarterArc sp qBv.toNat
@@ -359,7 +361,7 @@ theorem hxs_arm64_gen_helix_quarter_arc_total
 `X0 = 1#64`, exact `HxsThreadPatchAt` in memory, exact radial/axial sweep, convex-hull AABB,
 strict turn-to-turn separation, and exact `C⁰` quarter-turn seam in `CReal³`! -/
 theorem hxs_arm64_sweep_thread_patch_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {sPtr qBv prPtr outPtr : BitVec 64} {sp : HxsSpecModel} {pr : HxsProfileModel}
     {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -374,7 +376,7 @@ theorem hxs_arm64_sweep_thread_patch_total
     (hRo : ∀ mR, R mR → HxsSpecRoAt sPtr sp mR ∧ HxsProfileRoAt prPtr pr mR)
     (hmem : s.dmem =⋆ (HxsWord64Slots outPtr 60 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepHxsImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let tp := hxsSweepThreadPatch sp qBv.toNat pr
@@ -414,7 +416,7 @@ theorem hxs_arm64_sweep_thread_patch_total
 `X0 = 1#64`, exact `HxsTwistPatchAt` in memory, exact radial preservation, exact bottom/top caps,
 strict axial monotonicity, convex-hull AABB, and watertight profile seams in `CReal³`! -/
 theorem hxs_arm64_twist_extrude_patch_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {tPtr gPtr outPtr : BitVec 64} {t : HxsTwistSpecModel} {g : HxsSeg2Model}
     {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -428,7 +430,7 @@ theorem hxs_arm64_twist_extrude_patch_total
     (hRo : ∀ mR, R mR → HxsTwistSpecRoAt tPtr t mR ∧ HxsSeg2RoAt gPtr g mR)
     (hmem : s.dmem =⋆ (HxsWord64Slots outPtr 34 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepHxsImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let tp := hxsTwistExtrudePatch t g
@@ -468,7 +470,7 @@ theorem hxs_arm64_twist_extrude_patch_total
 `X0 = 1#64`, exact `HxsAssemblyCertAt` in memory, watertight `C⁰` seams, strict axial ordering,
 strict turn-to-turn separation, and global 3D AABB enclosure in `CReal³`! -/
 theorem hxs_arm64_eval_helix_aabb_and_seams_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {psPtr nBv outPtr : BitVec 64} {ps : List HxsThreadPatchModel}
     {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -483,7 +485,7 @@ theorem hxs_arm64_eval_helix_aabb_and_seams_total
     (hRo : ∀ mR, R mR → HxsPatchArrayRoAt psPtr ps mR)
     (hmem : s.dmem =⋆ (HxsWord64Slots outPtr 10 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepHxsImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let cert := hxsEvalAssemblyCert ps
@@ -519,7 +521,7 @@ Executes `brep_hxs_sweep_thread_patch` on a concrete Arm64 machine state for ISO
 (`R = 4000`, `P = 1250`, 2 turns), proving termination at `0x1234`, `X0 = 1#64`, strict
 turn-to-turn separation, and exact `C⁰` seam matching in `CReal³`! -/
 theorem hxs_arm64_m8_thread_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepHxsImg.image.entry? "brep_hxs_sweep_thread_patch" = some off ∧
       off < brepHxsImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
@@ -559,7 +561,7 @@ Executes `brep_hxs_twist_extrude_patch` on a concrete Arm64 machine state for he
 `(2000,0) → (2400,200)` with rational `SO(2)` twist `1/4`, proving termination at `0x1234`,
 `X0 = 1#64`, exact radial preservation, and exact bottom/top cap interpolation in `CReal³`! -/
 theorem hxs_arm64_gear_twist_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepHxsImg.image.entry? "brep_hxs_twist_extrude_patch" = some off ∧
       off < brepHxsImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧

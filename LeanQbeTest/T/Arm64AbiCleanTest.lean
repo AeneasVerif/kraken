@@ -10,6 +10,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Arm64AbiCleanTest
 
+open Kraken.AArch64
 open LeanQbe.T.Arm64.Native
 
 private def x0 : RegOrZr .W64 := .low (.reg .X0) .W64

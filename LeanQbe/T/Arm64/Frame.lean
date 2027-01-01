@@ -27,6 +27,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
+open Kraken.AArch64
+
 /-- AAPCS64 16-byte aligned frame size for `ns` 64-bit stack slots plus saved link register `x30`. -/
 def armFrameSize (ns : Nat) : Nat :=
   (8 * ns + 8 + 15) / 16 * 16

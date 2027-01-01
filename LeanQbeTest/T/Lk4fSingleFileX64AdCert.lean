@@ -136,7 +136,7 @@ theorem lkSfModeVX64Cert_sub :
   rw [lkSfAdX64Cert_code_eq, lkSfModeVX64Cert_code_eq]
   exact hsub
 
-theorem lkSfAdX64_noBareRel_append (a b : _root_.Program)
+theorem lkSfAdX64_noBareRel_append (a b : Kraken.X64.Program)
     (ha : Amd64.Native.noBareRelLabelProg a = true)
     (hb : Amd64.Native.noBareRelLabelProg b = true) :
     Amd64.Native.noBareRelLabelProg (a ++ b) = true := by

@@ -19,6 +19,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.AigerWitnessCert
 
 open Std.ExtHashMap
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.Examples.BenchWindow
 open LeanQbe.T.Examples.Cec.Seq

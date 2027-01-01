@@ -35,6 +35,8 @@ public section
 
 namespace LeanQbe.T.Arm64
 
+open Kraken.AArch64
+
 open LeanQbe.T
 
 /-! ## 1. Width, Register, Mask, and Bounds Helpers -/

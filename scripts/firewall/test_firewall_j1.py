@@ -82,7 +82,7 @@ class TestJ1JitTierFirewall(unittest.TestCase):
             for b in ls_res.stdout.split(b"\0")
             if b
             and b.endswith(b".lean")
-            and not b.decode("utf-8").startswith(("archive/", "third_party/"))
+            and not b.decode("utf-8").startswith(("archive/", "third_party/", "bugfinders/"))
         }
         self.assertEqual(tracked_non_archive - scanned, set())
 

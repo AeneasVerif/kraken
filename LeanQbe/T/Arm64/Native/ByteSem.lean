@@ -33,6 +33,7 @@ namespace LeanQbe.T.Arm64.Native
 
 open Std
 open Kraken (Labels)
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -221,7 +222,7 @@ public theorem byteSem_wp_total {img : CodeImage} {entry : String} {abi : Native
 
 public theorem instr_size_eq_4_of_loaded {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
-    {k : Nat} {ins : _root_.Instr} (hpk : h.prog[k]? = some (.instr ins)) :
+    {k : Nat} {ins : Instr} (hpk : h.prog[k]? = some (.instr ins)) :
     h.layout.size k = 4 := by
   have hklt : k < h.prog.length := (List.getElem?_eq_some_iff.mp hpk).1
   have hdk : h.prog[k] = .instr ins := (List.getElem?_eq_some_iff.mp hpk).2
@@ -260,6 +261,10 @@ public theorem sizeBefore_mod4_of_noLitAddr {img : CodeImage} {baseAddr : Int64}
           | word n _ =>
             rw [show h.layout.size k = n by unfold Kraken.Layout.size; rw [hpk]]; exact hdm
           | instr ins => rw [instr_size_eq_4_of_loaded hload hpk]
+          | align _ _ | nop _ | nops _ =>
+            have hnoP := let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo k
+            first | exact absurd hpk (hnoP.1 _ _) | exact absurd hpk (hnoP.2.1 _)
+                  | exact absurd hpk (hnoP.2.2 _)
         have hih := ih (by omega); dsimp only; omega
 
 /-- Shared instruction-size and PC-bounds helper for loaded AArch64 instructions (reused by both
@@ -267,7 +272,7 @@ public theorem sizeBefore_mod4_of_noLitAddr {img : CodeImage} {baseAddr : Int64}
 public theorem instr_pc_bounds_of_loaded
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
-    {k : Nat} {ins : _root_.Instr}
+    {k : Nat} {ins : Instr}
     (hpk : h.prog[k]? = some (.instr ins))
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
     h.layout.size k = 4 ∧
@@ -297,11 +302,11 @@ public theorem stepB_eq_instr_interp_of_loaded_core
     (hsz : img.text.size < 2 ^ 63)
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hno : noLitAddrProg h.prog = true)
-    {k : Nat} {ins : _root_.Instr}
+    {k : Nat} {ins : Instr}
     (hpk : h.prog[k]? = some (.instr ins))
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
     stepB img baseAddr st .done =
-      @_root_.Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
+      @Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat 4⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat 4⟩)
         (fun tgt data' => .done ⟨data', tgt⟩) := by
@@ -352,7 +357,7 @@ public theorem stepB_eq_instr_interp_of_loaded_core
   rw [← hpcBase, hpc4] at hinterp
   have hright :
       stepB img baseAddr st .done =
-        (@_root_.Instr.interp ⟨fun _ => none⟩ ins' st.data
+        (@Instr.interp ⟨fun _ => none⟩ ins' st.data
           ⟨st.pc, st.pc + Int64.ofNat 4⟩
           (fun data' => Kraken.Effects.done ⟨data', st.pc + Int64.ofNat 4⟩)
           (fun tgt data' => Kraken.Effects.done ⟨data', tgt⟩)) := by
@@ -363,7 +368,7 @@ public theorem stepB_eq_instr_interp_of_loaded_core
 
 /-! ## 4. Simulation & PR-13 Bridge Theorems -/
 
-private noncomputable abbrev arm64ByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64ByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -376,7 +381,7 @@ private noncomputable abbrev arm64ByteSemOps : ByteSemOps _root_.Instr ConstExpr
   progOf := @Host.prog
   layoutOf := @Host.layout
   exeOf := @Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@Host.exe h))
 
 private theorem arm64ByteSemBridge : ByteSemBridge arm64ByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -396,27 +401,28 @@ private theorem arm64ByteSemBridge : ByteSemBridge arm64ByteSemOps where
   hBaseOfByteSteps := baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@Host.exe h)) k d hpk hsz
-      data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff

@@ -1013,7 +1013,9 @@ private theorem evalBioEffects_load_aligned_val {cid : CoreId} {shared : BioShar
       { regs := rf, dmem := ∅, csrs := {} }) := by
   unfold MachineData.load
   simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rw [evalBioEffects_require_access.1, mem_loadInt_empty]; rfl
+  rw [evalBioEffects_require_access.1, mem_loadInt_empty]
+  exact evalBioEffects_nonmem_load_ofBytes cid shared ∅ addr mw (fun v dmem =>
+    ret v { regs := rf, dmem, csrs := {} })
 
 private theorem evalBioEffects_load_unaligned_none {cid : CoreId} {shared : BioSharedState}
     (rf : RegFile 32) (addr : BitVec 32) (mw : MemWidth)
@@ -1036,7 +1038,9 @@ private theorem evalBioEffects_store_aligned_val {cid : CoreId} {shared : BioSha
       (ret { regs := rf, dmem := ∅, csrs := {} }) := by
   unfold MachineData.store
   simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  rw [evalBioEffects_require_access.2, mem_loadInt_empty]; rfl
+  rw [evalBioEffects_require_access.2, mem_loadInt_empty]
+  exact evalBioEffects_nonmem_store_toBytes cid shared ∅ addr v (fun dmem =>
+    ret { regs := rf, dmem, csrs := {} })
 
 private theorem evalBioEffects_store_unaligned_none {cid : CoreId} {shared : BioSharedState}
     (rf : RegFile 32) (addr : BitVec 32) {mw : MemWidth} (v : mw.type)

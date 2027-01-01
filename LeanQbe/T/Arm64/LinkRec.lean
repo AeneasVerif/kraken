@@ -28,6 +28,7 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Arm64
 open Kraken (Labels)
+open Kraken.AArch64
 
 /-! ## 1. Hint Splicing and Kernel-Certified `CompiledRec` Bundles -/
 
@@ -44,7 +45,7 @@ private def spliceRecOut (codeNm baseNm stepNm : Lean.Name)
   | .ok (code, base, step) =>
     Lean.Elab.Command.liftCoreM do
       addCertDef (ns ++ codeNm)
-        (Lean.mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``_root_.Directive))
+        (Lean.mkApp (Lean.mkConst ``List [.zero]) (Lean.mkConst ``Kraken.AArch64.Directive))
         (Lean.toExpr code) true
       addCertDef (ns ++ baseNm) (Lean.mkConst ``Nat) (Lean.mkNatLit base) true
       addCertDef (ns ++ stepNm) (Lean.mkConst ``Nat) (Lean.mkNatLit step) true

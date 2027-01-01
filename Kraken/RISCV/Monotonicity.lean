@@ -226,6 +226,11 @@ private theorem Directive.interp_all_mono [Labels] (cfg : Config) (d : Directive
     cases n with
     | zero => exact hnext _ h
     | succ _ => cases h
+  | align _ pad =>
+    refine ite_all_mono h (fun _ => hnext _) fun _ h =>
+      ite_all_mono h (fun _ => hnext _) fun _ h => by cases pad <;> exact False.elim h
+  | nop _ => exact hnext _ h
+  | nops _ => exact ite_all_mono h (fun _ => hnext _) (fun _ => hnext _)
 
 private theorem csrAccessible_mono {p₁ p₂ : PrivMode} (hp : p₁ = .M → p₂ = .M) (csr : BitVec 12)
     (isWrite : Bool) (h : csrAccessible p₁ csr isWrite = true) :
@@ -366,6 +371,7 @@ theorem Directive.interp_mono_config [Labels] {cfg₁ cfg₂ : Config} (hcfg : c
   | label _ => exact h
   | byteArray _ => exact h
   | word n _ => cases n <;> exact h
+  | align _ _ | nop _ | nops _ => exact h
 
 theorem Directives.interp_mono_config [Labels] {cfg₁ cfg₂ : Config} (hcfg : cfg₁.SubConfig cfg₂)
     (ds : List (Kraken.Sized Directive)) (s : MachineData cfg₁.bits) (pc : Int64)

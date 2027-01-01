@@ -32,6 +32,7 @@ section
 
 namespace LeanQbeTest.T.MulxRdxAffinityTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 meta def isRdxOrR10RegMov : Directive → Bool

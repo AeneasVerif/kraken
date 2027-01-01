@@ -47,7 +47,7 @@ open LeanQbe.T.Amd64.Native
 `Amd64/AsmV2` (definitionally identical to `NativeBridge.assembleX64CodeImage`, without pulling
 proof-only `Sound`/`FrameCalc` imports into the runtime JIT shared library). -/
 @[expose] def assembleX64CodeImageFast (rc : RelaxChoices) (globals : List String)
-    (prog : _root_.Program) : Except String CodeImage := do
+    (prog : Kraken.X64.Program) : Except String CodeImage := do
   if rc.alignLoopHeaders then
     throw "assembleX64CodeImage: loop-header alignment disabled in minimal v2"
   let blob ← assembleX64With rc prog none

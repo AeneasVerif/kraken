@@ -32,6 +32,7 @@ set_option framecalc.check true
 
 namespace LeanQbeTest.T.FrameCalc.RecordArm64KStepBenchTest
 
+open Kraken.AArch64
 open Std Std.ExtHashMap Kraken.AArch64.Parser
 open Kraken (WellFormedLayout)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0

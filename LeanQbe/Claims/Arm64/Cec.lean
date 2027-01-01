@@ -46,6 +46,7 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.Cec
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.CecCert
+open Kraken.AArch64
 open Kraken (Labels)
 open LeanQbe.T.Examples.Cec.Ref LeanQbe.T.Examples.Cec.Spec LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.FullNv LeanQbe.T.Examples.Cec.Proofs.FullNvKitten

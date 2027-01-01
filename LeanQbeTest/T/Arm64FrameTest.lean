@@ -29,6 +29,7 @@ section
 
 namespace LeanQbeTest.T.Arm64FrameTest
 
+open Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Arm64
 open Kraken.AArch64.Parser

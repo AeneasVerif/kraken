@@ -364,12 +364,13 @@ private theorem evalEffectsMmio_unimp_dmem {env : MmioEnv 32} {stIn mach' : Mach
   · injection h with hp; injection hp with h1 _; rw [← h1]; rfl
 
 private theorem evalEffectsMmio_nonmem_load_dmem {env : MmioEnv 32} {stIn mach' : MachineState 32}
-    {tick uCause bits : Nat} {log log' : List (MmioEvent 32)} {m : Mem 32} {a : BitVec 32}
-    {k : BitVec bits → Mem 32 → Kraken.RISCV.Effects 32}
-    (h : evalEffectsMmio .M env stIn tick log (.nonmem_load m a bits k) uCause =
+    {tick uCause bytes : Nat} {log log' : List (MmioEvent 32)} {m : Mem 32} {a : BitVec 32}
+    {k : List UInt8 → Mem 32 → Kraken.RISCV.Effects 32}
+    (h : evalEffectsMmio .M env stIn tick log (.nonmem_load m a bytes k) uCause =
       some (mach', log'))
-    (hk : ∀ v, evalEffectsMmio .M env stIn tick (.read a (v.zeroExtend 32) bits :: log)
-      (k v m) uCause = some (mach', log') → mach'.data.dmem = stIn.data.dmem) :
+    (hk : ∀ bs, evalEffectsMmio .M env stIn tick
+      (.read a ((env.mmioRead tick a (bytes * 8)).zeroExtend 32) (bytes * 8) :: log)
+      (k bs m) uCause = some (mach', log') → mach'.data.dmem = stIn.data.dmem) :
     mach'.data.dmem = stIn.data.dmem :=
   hk _ h
 
@@ -790,7 +791,8 @@ private theorem chMmioSw {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
   simp only [hAddr, hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl),
       hLayout.1 addr hAp 4 (by decide)]
-  rw [pc64_add_nat, BitVec.setWidth_eq]; rfl
+  dsimp only [evalEffectsMmio, BitVec.ofBytes, BitVec.toBytes]
+  rw [pc64_add_nat, BitVec.setWidth_eq, Int.toBytes_length, BitVec.ofInt_ofBytes_toBytes 32 4 rfl]
 
 theorem chMmioLwEx {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     (addr : BitVec 32) {sz : Nat} {rd breg : Reg} {imm : Int64}

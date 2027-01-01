@@ -54,6 +54,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -152,7 +153,7 @@ end
 /-! ## 2. Generic Closed Host-Free Arm-XML `stepB`/`ByteSteps` Mutating-Heap Lifter -/
 
 private theorem arm64_vk_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
@@ -160,7 +161,7 @@ private theorem arm64_vk_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
 private theorem arm64_vk_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64} {off : Nat}
-    {s : _root_.MachineData} {st' : _root_.MachineState}
+    {s : MachineData} {st' : MachineState}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hoff : off < img.text.size) (hra : RaOutsideImage baseAddr img.text.size ra)
     (hsteps : ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
@@ -184,7 +185,7 @@ private theorem arm64_vk_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra :
     · exact hal.1
     · rw [dite_eq_right hal] at hfirst; exact False.elim hfirst
 
-private noncomputable abbrev arm64VkByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64VkByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -197,7 +198,7 @@ private noncomputable abbrev arm64VkByteSemOps : ByteSemOps _root_.Instr ConstEx
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem arm64VkByteSemBridge : ByteSemBridge arm64VkByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -217,27 +218,28 @@ private theorem arm64VkByteSemBridge : ByteSemBridge arm64VkByteSemOps where
   hBaseOfByteSteps := arm64_vk_baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => arm64_vk_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
@@ -262,7 +264,7 @@ private theorem arm64_vk_byteStep_of_nativeSpec_mut
         Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img b h ∧ noLitAddrProg h.prog = true)
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ unit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
@@ -344,7 +346,7 @@ private theorem arm64_vk_byteStep_of_nativeSpec_mut
 
 private theorem arm64_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
       (s.regs.getXReg .X0).toBitVec = a0 ∧ (s.regs.getXReg .X1).toBitVec = a1 ∧
       (s.regs.getXReg .X2).toBitVec = a2 ∧ (s.regs.getXReg .X3).toBitVec = a3 ∧
@@ -384,7 +386,7 @@ certifies full tri-branch `X0 ∈ {1, 5, 6}` behavior, exact `stepV3ExportBytes 
 `< cPi / 2`, non-spindle torus) on `X0 = 1#64`, exact `5#64` / `6#64` failure frames, and full
 `brep_stepv3_export_complete` anti-stub `iff` completeness under `StepV3ScenePtrsOk`! -/
 theorem vkStepV3_arm64_export_sound_and_complete
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {descPtr bufPtr capBv outLenPtr oldLen : BitVec 64}
     {sc : StepV3SceneModel} {R_scene R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -514,7 +516,7 @@ theorem vkStepV3_arm64_export_sound_and_complete
 
 /-- **Flagship AAPCS64 Arm64 CSG Point-in-Solid `ByteSteps` Soundness (`brepVkAbImg.image`).** -/
 theorem vkAb_arm64_classify_csg_sound_set3
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {solPtr ptPtr scrPtr scrCap outPtr : BitVec 64}
     {sol : VkabSolidDescModel} {pt : VkabPt3Model} {P R_csg R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -575,7 +577,7 @@ Threads ONE concrete `VkabShellModel sh` across observed Arm-XML `ByteSteps` run
 `brepStepV3Img.image` via `vkab_packed_desc_implies_stepV3SceneLiveAt`! -/
 theorem vkAb_arm64_pack_then_stepv3_sound
     {baseAb baseV3 ra0 ra1 : Int64} {offPack offExp : Nat}
-    {s0 s1 : _root_.MachineData} {st1 st2 : _root_.MachineState}
+    {s0 s1 : MachineData} {st1 st2 : MachineState}
     {hdrPtr bufsPtr sbPtr stepFlags descPtr bufPtr capBv outLenPtr oldLen : BitVec 64}
     {sh : VkabShellModel} {srcCaps dstCaps : VkabShellCaps}
     {P0 R_ro R_caller0 R_caller1 : Mem 64 → Prop}
@@ -673,7 +675,7 @@ theorem vkAb_arm64_pack_then_stepv3_sound
 /-- **Flagship AAPCS64 Arm64 Polyhedral Kernel `ByteSteps` Soundness (`brepVKernelPolyImg`).** -/
 theorem vkPoly_arm64_shell_wf_and_vol6_sound
     {baseAddr raW raV : Int64} {offW offV : Nat}
-    {sW sV : _root_.MachineData} {stW stV : _root_.MachineState}
+    {sW sV : MachineData} {stW stV : MachineState}
     {hdrPtr bufsPtr outPtr : BitVec 64} {sh : VkPolyShellModel} {caps : VkPolyCaps}
     {PW RV R_callerW R_callerV : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -746,7 +748,7 @@ theorem vkPoly_arm64_shell_wf_and_vol6_sound
 
 /-- **Concrete `X0 = 1#64` Non-Vacuity AAPCS64 Arm64 `ByteSteps` Witness (`brepVkAbImg.image`).** -/
 theorem vkAb_arm64_classify_csg_inside_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepVkAbImg.image.entry? "brep_vkab_classify_point_csg" = some off ∧
       off < brepVkAbImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
@@ -793,7 +795,7 @@ Observed Arm-XML `ByteSteps` run of `brep_vkcad3d_check_convex_containment` retu
 `X0 = 1#64` certifies exact `CReal³` topological `Interior` containment `b ⊂ int(a)` across all
 15 primitive pairs `(a ∈ {BOX, CYL, SPHERE}, b ∈ {BOX, CYL, CONE, SPHERE, TORUS})`! -/
 theorem vkCad3d_arm64_check_convex_containment_sound_set3
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {aPtr bPtr epsBv : BitVec 64} {a b : VkCad3dPrimDescModel} {P R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepVkCad3dImg.image.text.size < 2 ^ 64)
@@ -843,7 +845,7 @@ Observed Arm-XML `ByteSteps` run of `brep_vkcad3d_check_2d_loop_simple` returnin
 certifies `VkCad3dLoops2DSimple`, closed non-degenerate loops, AND exact `CReal²` pairwise
 disjointness between every non-adjacent line/arc/circle segment pair! -/
 theorem vkCad3d_arm64_check_2d_loop_simple_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {lpPtr nLpBv sgPtr nSgBv reqPosBv : BitVec 64}
     {loops : List VkCad3dLoop2DModel} {segs : List VkCad3dSeg2DModel}
     {P R_caller : Mem 64 → Prop}
@@ -908,7 +910,7 @@ writes exact `VkCad3dPromoteRes` into `st'.data.dmem` preserving every BSP node 
 splitting plane value, and (for any index-closed BSP DAG) proves exact `BspTree` & Requicha
 `Set3` solid equivalence `(pbtFlatToBspTree ...).toSet3 ↔ (flatToBspTree ...).toSet3`! -/
 theorem vkCad3d_arm64_promote_poly_to_pbt_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {inpPtr outPtr ctxPtr arPtr limbsPtr tmpPtr vPtr evalPtr ptmpPtr plPtr pndPtr ppPtr :
       BitVec 64}
     {hdr : VkCad3dPolyHdrModel} {verts : List VkCad3dPolyVertModel}
@@ -1019,7 +1021,7 @@ conditional on the open-region `VkCad3dFiberGeomWitness` and `VkCad3dDelineable`
 `BrepStepV3Desc` heap at `descPtr` from `st2.data.dmem` directly into `s2.dmem` via `hChain23`.) -/
 theorem vkGrand_arm64_cad3d_bool_stepv3_sound
     {baseCad baseAb baseV3 ra0 ra1 ra2 : Int64} {offCad offPack offExp : Nat}
-    {s0 s1 s2 : _root_.MachineData} {st1 st2 st3 : _root_.MachineState}
+    {s0 s1 s2 : MachineData} {st1 st2 st3 : MachineState}
     {L : VkCad3dPipeLayout} {solA solB : VkabSolidDescModel}
     {fibers : List VkCad3dFiber2DInModel} {zStacks : List VkCad3dZStackInModel}
     {exAdjs : List AtotalCadAdjModel} {exSheets : List AtotalSheetModel}
@@ -1230,7 +1232,7 @@ Executes `brep_vkcad3d_check_convex_containment` on concentric 3D spheres (`R = 
 `R = 3`, clearance `eps = 1`) from a concrete constrained Arm64 machine state, proving
 termination at `0x1234`, `X0 = 1#64`, AND exact `CReal³` interior sphere containment! -/
 theorem vkCad3d_arm64_check_convex_containment_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepVkCad3dImg.image.entry? "brep_vkcad3d_check_convex_containment" = some off ∧
       off < brepVkCad3dImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧

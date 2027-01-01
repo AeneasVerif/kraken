@@ -21,7 +21,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open Std LeanQbe.T
+open Std LeanQbe.T Kraken.X64
 
 @[expose] public def x64DirPure : Directive → Bool
   | .instr (.regular _ _ op) => x64OpStraightPure op

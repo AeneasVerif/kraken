@@ -23,6 +23,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.AsmV2
 
+open Kraken.AArch64
+
 /-! ## 1. Local `Arm64CodeBlob` & `RelaxChoices` Seam -/
 
 /-- AArch64 assembler blob wrapping shared `LeanQbe.T.Asm.CodeBlob` (`entry = offset 0`,
@@ -512,6 +514,8 @@ def pass1Aux (choices : RelaxChoices) :
       | none => pass1Aux choices rest { st with pc := st.pc + 4 }
     | .byteArray _ => .error "assembleArm64: .byteArray directive not supported"
     | .word _ _ => .error "assembleArm64: .word directive not supported"
+    | .align _ _ | .nop _ | .nops _ =>
+      .error "assembleArm64: pseudo directive not supported"
 
 def pass2Aux (choices : RelaxChoices)
     (resolveLabelAt : Nat → String → Except String Int)
@@ -534,6 +538,8 @@ def pass2Aux (choices : RelaxChoices)
         resolvePageAt?
     | .byteArray _ => .error "assembleArm64: .byteArray directive not supported"
     | .word _ _ => .error "assembleArm64: .word directive not supported"
+    | .align _ _ | .nop _ | .nops _ =>
+      .error "assembleArm64: pseudo directive not supported"
 
 /-- Minimal 2-pass AArch64 assembler producing a relocation-free `Arm64CodeBlob` (entry @ offset
 `0`, deduplicated 8-byte aligned literal pool, parameterized by `RelaxChoices`). -/

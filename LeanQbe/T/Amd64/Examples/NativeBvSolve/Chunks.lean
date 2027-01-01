@@ -65,10 +65,10 @@ theorem h_bvSolveNative_link :
       bvSolveBufUnit.mod [] [] 0 2048 :=
   KLinked.kbCert.append bvSolveBufWrapCert h_bvSolveNative_fns h_bvSolveNative_link
 
-@[expose] noncomputable def ds52 : _root_.Program :=
+@[expose] noncomputable def ds52 : Kraken.X64.Program :=
   chunksCode KEntry.kEntryLC.chunks
 
-@[expose] noncomputable def ds53 : _root_.Program :=
+@[expose] noncomputable def ds53 : Kraken.X64.Program :=
   bvSolveBufWrapCert.code
 
 private theorem kbCoreCode_eq_flatten :

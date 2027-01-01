@@ -52,7 +52,7 @@ from .allowlists import (
 from .models import Violation, load_imports, prewarm_import_cache, root_prefix
 from .rules_modsys import _reverse_bfs_reach, _shortest_chain_from_imps
 
-_SKIP_DIR_PARTS = frozenset({".lake", ".git", "archive", "third_party"})
+_SKIP_DIR_PARTS = frozenset({".lake", ".git", "archive", "third_party", "bugfinders"})
 _TIER1_PKG_ROOTS = (
     "native/",
     "attest/",

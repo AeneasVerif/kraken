@@ -24,7 +24,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open Std LeanQbe.T LeanQbe.T.BlockLayout
+open Std LeanQbe.T LeanQbe.T.BlockLayout Kraken.X64
 open Kraken (Labels)
 
 /-! ## 7. `foldTarget`, `foldLayoutHostSpec`, and Composed Soundness Theorems -/

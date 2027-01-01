@@ -15,7 +15,7 @@ import Kraken.X64.Parser
 import Kraken.X64.PrintATT
 import Kraken.X64.Semantics
 
-open Lean Kraken.Fuzzer Kraken.RunnerKit
+open Lean Kraken.Fuzzer Kraken.RunnerKit Kraken.X64
 
 def summarize (s : MachineData) : StateSummary :=
   let r := s.regs
@@ -60,10 +60,13 @@ instance : Gen AvxWidth := ⟨gen_ctors% AvxWidth⟩
 instance : Gen RegMm := ⟨gen_ctors% RegMm⟩
 instance : Gen Reg64 := ⟨gen_ctors% Reg64⟩
 instance : Gen CondCode := ⟨gen_ctors% CondCode⟩
+instance : Gen ZfCond := ⟨gen_ctors% ZfCond⟩
 instance : Gen AddrIndex := ⟨gen_ctors% AddrIndex⟩
-instance : Gen Nat := ⟨failure⟩
+-- A string instruction whose pointers leave the stack mapping faults, and the candidate is dropped.
 instance : Gen Bool := ⟨pick #[true, false]⟩
 instance : Gen Int64 := ⟨genInt64 #[3, 8, 16, 32, 64]⟩
+-- Code addresses differ between Kraken's layout and the hardware binary, so no labels, nor
+-- `after_current_instruction`, nor rip-relative addressing.
 instance : Gen ConstExpr := ⟨.int64 <$> gen⟩
 instance : Gen RegOrRip := ⟨.reg <$> gen⟩
 instance {w} : Gen (Reg w) where gen := match w with
@@ -79,11 +82,14 @@ instance : Gen PrefetchLevel := ⟨gen_ctors% PrefetchLevel⟩
 instance {w} : Gen (RegOrMem w) := ⟨gen_ctors% RegOrMem⟩
 instance {w} : Gen (Operand w) := ⟨gen_ctors% Operand⟩
 instance {w} : Gen (AvxRegOrMem w) := ⟨gen_ctors% AvxRegOrMem⟩
+instance : Gen AvxShiftCount := ⟨gen_ctors% AvxShiftCount⟩
 instance {w} : Gen (Operation w) := ⟨gen_ctors% Operation⟩
 instance {w} : Gen (AvxOperation w) := ⟨gen_ctors% AvxOperation⟩
 instance : Gen Instr := ⟨gen_ctors% Instr⟩
 
-def genSeed : GenM String := do
+-- Loads a random 64-bit value into a register other than rsp, or sets up a string instruction.
+def genSeed (avx512 : Bool := false) : GenM String := do
+  -- A pointer into the stack mapping, far enough from both ends for a short string, or a small count.
   match ← nextNat 4 with
   | 0 => return s!"leaq -{100 + (← nextNat 600)}(%rsp), %{← pick #["rsi", "rdi"]}"
   | 1 => return s!"movq ${← nextNat 12}, %rcx"
@@ -92,9 +98,30 @@ def genSeed : GenM String := do
   let r := Kraken.X64.ATT.reg (.low r .W64)
   let movabs := s!"movabsq ${← nextNat (2 ^ 64)}, {r}"
   if ← pick #[true, false] then return movabs
+  if avx512 then
+    -- Seed all 512 bits of one of zmm0-31 via the stack with distinct 64-bit lanes.
+    let mut lines : Array String := #[movabs, s!"movq {r}, -64(%rsp)"]
+    for off in #[56, 48, 40, 32, 24, 16, 8] do
+      lines := lines.push s!"movabsq ${← nextNat (2 ^ 64)}, {r}"
+      lines := lines.push s!"movq {r}, -{off}(%rsp)"
+    lines := lines.push s!"vmovups -64(%rsp), %zmm{← nextNat 32}"
+    return "\n".intercalate lines.toList
+  -- Also copy it into one of xmm0-15 via the stack; they start zeroed, so SSE ops would
+  -- otherwise see only zeros.
   return s!"{movabs}\nmovq {r}, -16(%rsp)\nmovq {r}, -8(%rsp)\nmovups -16(%rsp), %xmm{← nextNat 16}"
 
-def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
+private structure FuzzFeatures where
+  avx512 : Bool := false
+  avx512bw : Bool := false
+  avx512vbmi : Bool := false
+  vpclmulqdq : Bool := true
+
+-- APX is always excluded; AVX-512, AVX512BW, and AVX512_VBMI are excluded by default because native
+-- hosts may lack them (enabled with `--avx512`, `--avx512bw`, and `--avx512vbmi`, where
+-- `--avx512vbmi` implies `--avx512bw` and `--avx512bw` implies `--avx512`), while VPCLMULQDQ is
+-- included by default (excluded with `--no-vpclmulqdq`).
+def fuzzConfig (f : FuzzFeatures := {}) :
+    FuzzConfig MachineData StatusFlags StateSummary where
   initData := initData
   getStatus := (·.status)
   setStatus s status := { s with status }
@@ -102,9 +129,27 @@ def fuzzConfig : FuzzConfig MachineData StatusFlags StateSummary where
   summarize := summarize
   genInstr := Kraken.X64.ATT.instr <$> gen
   runAssembler path :=
-    IO.Process.output { cmd := "as", args := #["-march=+noapx_f+noavx512f", "-o", "/dev/null", path.toString] }
-  genSeed := genSeed
+    let useAvx512bw := f.avx512bw || f.avx512vbmi
+    let useAvx512 := f.avx512 || useAvx512bw
+    IO.Process.output {
+      cmd := "as",
+      args := #[
+        "-march=+noapx_f" ++ (if useAvx512 then "" else "+noavx512f")
+          ++ (if useAvx512bw then "" else "+noavx512bw")
+          ++ (if f.avx512vbmi then "" else "+noavx512vbmi")
+          ++ (if f.vpclmulqdq then "" else "+novpclmulqdq"),
+        "-o", "/dev/null", path.toString
+      ]
+    }
+  genSeed := genSeed (f.avx512 || f.avx512bw || f.avx512vbmi)
   defineAllFlagsInstr := "addq %rax, %rax"
 
-public def main (args : List String) : IO UInt32 :=
-  runRunnerMain fuzzConfig () none (fun asm _ => runKraken asm) args
+public def main (args : List String) : IO UInt32 := do
+  let rec parseFlags (f : FuzzFeatures) : List String → FuzzFeatures × List String
+    | "--avx512" :: rest => parseFlags { f with avx512 := true } rest
+    | "--avx512bw" :: rest => parseFlags { f with avx512bw := true } rest
+    | "--avx512vbmi" :: rest => parseFlags { f with avx512vbmi := true } rest
+    | "--no-vpclmulqdq" :: rest => parseFlags { f with vpclmulqdq := false } rest
+    | rest => (f, rest)
+  let (features, args) := parseFlags {} args
+  runRunnerMain (fuzzConfig features) () none (fun asm _ => runKraken asm) args

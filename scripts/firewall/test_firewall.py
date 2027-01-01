@@ -1070,7 +1070,11 @@ class TestFirewallRuleGroups(unittest.TestCase):
             owner = owner_of(mod)
             self.assertIsNotNone(owner, f"unowned Kraken module: {mod} ({rel})")
             self.assertNotEqual(owner, "Kraken", f"umbrella Kraken must not own {mod}")
-            if rel.endswith("Tests.lean"):
+            if (
+                rel.endswith("Tests.lean")
+                or rel.startswith("Kraken/BugRepros/")
+                or "/TacticsTests/" in rel
+            ):
                 self.assertIn(owner, ("KrakenTest", "KrakenRISCV"))
             elif rel == "Kraken.lean" or rel.startswith("Kraken/X64/"):
                 self.assertIn(owner, ("KrakenX64", "KrakenX64WIP"))

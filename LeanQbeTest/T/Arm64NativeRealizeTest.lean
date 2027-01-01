@@ -45,6 +45,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Arm64NativeRealizeTest
 
+open Kraken.AArch64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Native
 open LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
@@ -148,7 +149,7 @@ def incProc : NativeProc :=
 
 /-- The assembler equation for the certificate's code: the one hypothesis the image validator
 closes by kernel evaluation. -/
-abbrev Built (code : _root_.Program) (img : CodeImage) : Prop :=
+abbrev Built (code : Kraken.AArch64.Program) (img : CodeImage) : Prop :=
   assembleArm64CodeImage {} certExports code = .ok img
 
 theorem armCert_abiClean : abiClean armCert.code = true := by t_kernel_rfl

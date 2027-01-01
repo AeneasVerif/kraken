@@ -512,7 +512,7 @@ private def kcEffectsStackStores : Kraken.RISCV.Effects 32 → Prop
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     kcEffectsStackStores (ok ())
   | .nonmem_load _ _ _ ret => ∀ v m, kcEffectsStackStores (ret v m)
-  | @Kraken.Effects.nonmem_store _ _ _ a _ _ ret =>
+  | .nonmem_store _ a _ ret =>
     (0x0c30 ≤ a.toNat ∧ a.toNat < 0x1000) ∧ ∀ m, kcEffectsStackStores (ret m)
   | _ => True
 

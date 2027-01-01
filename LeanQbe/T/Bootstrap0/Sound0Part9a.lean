@@ -27,6 +27,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 open Std Std.ExtHashMap
 
 private theorem list_getElem_idx_eq {α : Type} {xs : List α} {i j : Nat} (h : i = j)

@@ -451,8 +451,8 @@ theorem stepCoreCleanOp_lw_local (cid : CoreId) (c : BioCoreState) (sh : BioShar
   rw [hme, hal]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, evalBioEffects_require_read,
     mem_loadInt_empty_none, evalBioEffects, Option.map,
-    show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-    MachineData.setReg, BitVec.setWidth_eq, BitVec.signExtend_eq,
+    show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+    ofBytes_toBytes_32, MachineData.setReg, BitVec.setWidth_eq, BitVec.signExtend_eq,
     RegFile.get_set_same _ hrd0, pc_next_back]
 
 /-- Generic 1-step local `LHU rd, off(base)` rule. -/
@@ -478,8 +478,8 @@ theorem stepCoreCleanOp_lhu_local (cid : CoreId) (c : BioCoreState) (sh : BioSha
   rw [hme, hal]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, evalBioEffects_require_read,
     mem_loadInt_empty_none, evalBioEffects, Option.map,
-    show (16 == 8) = false from rfl, show (16 == 16) = true from rfl,
-    MachineData.setReg, RegFile.get_set_same _ hrd0, pc_next_back]
+    show (2 == 1) = false from rfl, show (2 == 2) = true from rfl,
+    ofBytes_toBytes_16, MachineData.setReg, RegFile.get_set_same _ hrd0, pc_next_back]
   have hz : ∀ h : BitVec 16, ((h.zeroExtend 32).setWidth 16).zeroExtend 32 = h.zeroExtend 32 :=
     fun _ => by wnf_bv
   rw [hz]
@@ -511,9 +511,9 @@ theorem stepCoreCleanOp_sw_local (cid : CoreId) (c : BioCoreState) (sh : BioShar
     MachineData.store, MemWidth.bytes, MemWidth.bits, Config.bits, Xlen.bits, isFenceOp]
   rw [hme, BioRegs.toRegFile_get_lt16 _ hrs16, hal]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, evalBioEffects_require_write,
-    mem_loadInt_empty_none, evalBioEffects,
-    show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-    BitVec.setWidth_eq, bioWriteWord32_local_at cid sh widx hwlt, pc_next_back]
+    mem_loadInt_empty_none, evalBioEffects, Int.toBytes_length,
+    show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+    ofBytes_toBytes_32, BitVec.setWidth_eq, bioWriteWord32_local_at cid sh widx hwlt, pc_next_back]
 
 /-- Generic 1-step `LUI rd, imm` rule (`rd ∈ x1..x15`). -/
 theorem stepCoreCleanOp_lui (cid : CoreId) (c : BioCoreState) (sh : BioSharedState)

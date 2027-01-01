@@ -27,6 +27,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
+open Kraken.X64
+
 /-! ## 1. Vector register bank, type predicates, and Kraken AVX wrappers -/
 
 /-- Allocatable vector registers (`mm0..mm13`). -/
@@ -175,7 +177,7 @@ def x64Movi128Ins (vd tmp : RegMm) (c : BitVec 512) : List Instr :=
   , x64Avx128I (.pshufd (.avx (.xmm vd)) (.avx (.xmm vd)) (.int64 0x4e))
   , x64MoviI .r10 (c.extractLsb' 0 64)
   , x64Avx128I (.vmovIn .W64 (.xmm tmp) (.reg (q .r10)))
-  , x64Avx128I (.vpternlogd (.avx (.xmm vd)) (.avx (.xmm tmp)) (.avx (.xmm tmp)) (.int64 0xFE))
+  , x64Avx128I (.vpternlog .W32 (.avx (.xmm vd)) (.avx (.xmm tmp)) (.avx (.xmm tmp)) (.int64 0xFE))
   ]
 
 /-- Materialize low 128 bits of `c` into `vd` using `tmp` (`tmp ≠ vd`), zeroing bits `128..511`. -/
@@ -206,15 +208,15 @@ def x64VmoviWithIns (tmp : RegMm) (w : SlotWidth) (vd : RegMm) (c : BitVec 512) 
   | .w256 =>
     let lo := c.setWidth 256
     if lo == 0#256 then
-      some [x64AvxI .w256 (.vpxor (.ymm vd) (.ymm vd) (.avx (.ymm vd)))]
+      some [x64AvxI .w256 (.vpxor (.avx (.ymm vd)) (.avx (.ymm vd)) (.avx (.ymm vd)))]
     else if lo == BitVec.allOnes 256 then
-      some [x64AvxI .w256 (.vpcmpeqd (.ymm vd) (.ymm vd) (.avx (.ymm vd)))]
+      some [x64AvxI .w256 (.vpcmpeq .W32 (.avx (.ymm vd)) (.avx (.ymm vd)) (.avx (.ymm vd)))]
     else if lo == x64Splat256 0x7FFFFFFFFFFFFFFF#64 then
-      some [ x64AvxI .w256 (.vpcmpeqd (.ymm vd) (.ymm vd) (.avx (.ymm vd)))
-           , x64AvxI .w256 (.vpsrlq (.ymm vd) (.ymm vd) (.int64 1)) ]
+      some [ x64AvxI .w256 (.vpcmpeq .W32 (.avx (.ymm vd)) (.avx (.ymm vd)) (.avx (.ymm vd)))
+           , x64AvxI .w256 (.vpsrl .W64 (.avx (.ymm vd)) (.avx (.ymm vd)) (.imm8 (.int64 1))) ]
     else if lo == x64Splat256 0x8000000000000000#64 then
-      some [ x64AvxI .w256 (.vpcmpeqd (.ymm vd) (.ymm vd) (.avx (.ymm vd)))
-           , x64AvxI .w256 (.vpsllq (.ymm vd) (.ymm vd) (.int64 63)) ]
+      some [ x64AvxI .w256 (.vpcmpeq .W32 (.avx (.ymm vd)) (.avx (.ymm vd)) (.avx (.ymm vd)))
+           , x64AvxI .w256 (.vpsll .W64 (.avx (.ymm vd)) (.avx (.ymm vd)) (.imm8 (.int64 63))) ]
     else
       let lane0 := lo.extractLsb' 0 64
       if lo == x64Splat256 lane0 then
@@ -225,15 +227,15 @@ def x64VmoviWithIns (tmp : RegMm) (w : SlotWidth) (vd : RegMm) (c : BitVec 512) 
     let lo := c.setWidth 512
     let r : AvxRegOrMem .W512 := .avx (.zmm vd)
     if lo == 0#512 then
-      some [x64AvxI .w512 (.vpternlogd r r r (.int64 0x00))]
+      some [x64AvxI .w512 (.vpternlog .W32 r r r (.int64 0x00))]
     else if lo == BitVec.allOnes 512 then
-      some [x64AvxI .w512 (.vpternlogd r r r (.int64 0xFF))]
+      some [x64AvxI .w512 (.vpternlog .W32 r r r (.int64 0xFF))]
     else if lo == x64Splat512 0x7FFFFFFFFFFFFFFF#64 then
-      some [ x64AvxI .w512 (.vpternlogd r r r (.int64 0xFF))
-           , x64AvxI .w512 (.vpsrlq (.zmm vd) (.zmm vd) (.int64 1)) ]
+      some [ x64AvxI .w512 (.vpternlog .W32 r r r (.int64 0xFF))
+           , x64AvxI .w512 (.vpsrl .W64 (.avx (.zmm vd)) (.avx (.zmm vd)) (.imm8 (.int64 1))) ]
     else if lo == x64Splat512 0x8000000000000000#64 then
-      some [ x64AvxI .w512 (.vpternlogd r r r (.int64 0xFF))
-           , x64AvxI .w512 (.vpsllq (.zmm vd) (.zmm vd) (.int64 63)) ]
+      some [ x64AvxI .w512 (.vpternlog .W32 r r r (.int64 0xFF))
+           , x64AvxI .w512 (.vpsll .W64 (.avx (.zmm vd)) (.avx (.zmm vd)) (.imm8 (.int64 63))) ]
     else
       let lane0 := lo.extractLsb' 0 64
       if lo == x64Splat512 lane0 then
@@ -423,7 +425,7 @@ def x64EmitVpadddIns (w : SlotWidth) (t : Ty) (vd : RegMm)
     (pa pb : PArg Reg64 RegMm CondCode t) : Option (List Instr) :=
   let mk (s1 s2 : RegMm) :=
     x64AvxI w
-      (.vpaddd (.avx (x64AvxRegOf w vd)) (.avx (x64AvxRegOf w s1)) (.avx (x64AvxRegOf w s2)))
+      (.vpadd .W32 (.avx (x64AvxRegOf w vd)) (.avx (x64AvxRegOf w s1)) (.avx (x64AvxRegOf w s2)))
   match pa, pb with
   | .vec va, .vec vb => some [mk va vb]
   | .vec va, .imm cb => (x64VmoviIns w .mm15 ((toBits t cb).setWidth 512)).map (· ++ [mk va .mm15])
@@ -458,7 +460,7 @@ def x64EmitBinInPlaceIns (w : SlotWidth) (t : Ty) (vd : RegMm)
 
 /-- Helper: `vpternlogd` `Instr` at width `w` with immediate byte `imm`. -/
 abbrev x64TernlogI (w : SlotWidth) (dst s2 s3 : RegMm) (imm : BitVec 8) : Instr :=
-  x64AvxI w (.vpternlogd (.avx (x64AvxRegOf w dst)) (.avx (x64AvxRegOf w s2))
+  x64AvxI w (.vpternlog .W32 (.avx (x64AvxRegOf w dst)) (.avx (x64AvxRegOf w s2))
     (.avx (x64AvxRegOf w s3)) (.int64 (Int64.ofNat imm.toNat)))
 
 /-- Helper: `vpternlogd` directive at width `w` with immediate byte `imm`. -/
@@ -755,13 +757,13 @@ def x64EmitF64BitUnaryIns (vd : RegMm) (pa : PArg Reg64 RegMm CondCode f64)
     (isAbs : Bool) : Option (List Instr × FlagMask) := do
   let (la, ra) ← x64StageF64Ins .mm14 pa
   let shiftOp := if isAbs
-    then x64Avx128I (.vpsrlq (.xmm .mm15) (.xmm .mm15) (.int64 1))
-    else x64Avx128I (.vpsllq (.xmm .mm15) (.xmm .mm15) (.int64 63))
+    then x64Avx128I (.vpsrl .W64 (.avx (.xmm .mm15)) (.avx (.xmm .mm15)) (.imm8 (.int64 1)))
+    else x64Avx128I (.vpsll .W64 (.avx (.xmm .mm15)) (.avx (.xmm .mm15)) (.imm8 (.int64 63)))
   let bitOp := if isAbs
-    then x64Avx128I (.vpand (.xmm vd) (.xmm ra) (.avx (.xmm .mm15)))
-    else x64Avx128I (.vpxor (.xmm vd) (.xmm ra) (.avx (.xmm .mm15)))
+    then x64Avx128I (.vpand (.avx (.xmm vd)) (.avx (.xmm ra)) (.avx (.xmm .mm15)))
+    else x64Avx128I (.vpxor (.avx (.xmm vd)) (.avx (.xmm ra)) (.avx (.xmm .mm15)))
   some (la ++
-    [ x64Avx128I (.vpcmpeqd (.xmm .mm15) (.xmm .mm15) (.avx (.xmm .mm15)))
+    [ x64Avx128I (.vpcmpeq .W32 (.avx (.xmm .mm15)) (.avx (.xmm .mm15)) (.avx (.xmm .mm15)))
     , shiftOp
     , bitOp
     ], maskNone)
@@ -871,13 +873,13 @@ def x64EmitV4F64BitUnaryIns (vd : RegMm) (pa : PArg Reg64 RegMm CondCode (Ty.vec
     (isAbs : Bool) : Option (List Instr × FlagMask) := do
   let (la, ra) ← x64StageV4F64Ins .mm14 pa
   let shiftOp := if isAbs
-    then x64AvxI .w256 (.vpsrlq (.ymm .mm15) (.ymm .mm15) (.int64 1))
-    else x64AvxI .w256 (.vpsllq (.ymm .mm15) (.ymm .mm15) (.int64 63))
+    then x64AvxI .w256 (.vpsrl .W64 (.avx (.ymm .mm15)) (.avx (.ymm .mm15)) (.imm8 (.int64 1)))
+    else x64AvxI .w256 (.vpsll .W64 (.avx (.ymm .mm15)) (.avx (.ymm .mm15)) (.imm8 (.int64 63)))
   let bitOp := if isAbs
-    then x64AvxI .w256 (.vpand (.ymm vd) (.ymm ra) (.avx (.ymm .mm15)))
-    else x64AvxI .w256 (.vpxor (.ymm vd) (.ymm ra) (.avx (.ymm .mm15)))
+    then x64AvxI .w256 (.vpand (.avx (.ymm vd)) (.avx (.ymm ra)) (.avx (.ymm .mm15)))
+    else x64AvxI .w256 (.vpxor (.avx (.ymm vd)) (.avx (.ymm ra)) (.avx (.ymm .mm15)))
   some (la ++
-    [ x64AvxI .w256 (.vpcmpeqd (.ymm .mm15) (.ymm .mm15) (.avx (.ymm .mm15)))
+    [ x64AvxI .w256 (.vpcmpeq .W32 (.avx (.ymm .mm15)) (.avx (.ymm .mm15)) (.avx (.ymm .mm15)))
     , shiftOp
     , bitOp
     ], maskNone)
@@ -926,8 +928,8 @@ def x64EmitV8F64BitUnaryIns (vd : RegMm) (pa : PArg Reg64 RegMm CondCode (Ty.vec
     (isAbs : Bool) : Option (List Instr × FlagMask) := do
   let (la, ra) ← x64StageV8F64Ins .mm14 pa
   let shiftOp := if isAbs
-    then x64AvxI .w512 (.vpsrlq (.zmm .mm15) (.zmm .mm15) (.int64 1))
-    else x64AvxI .w512 (.vpsllq (.zmm .mm15) (.zmm .mm15) (.int64 63))
+    then x64AvxI .w512 (.vpsrl .W64 (.avx (.zmm .mm15)) (.avx (.zmm .mm15)) (.imm8 (.int64 1)))
+    else x64AvxI .w512 (.vpsll .W64 (.avx (.zmm .mm15)) (.avx (.zmm .mm15)) (.imm8 (.int64 63)))
   let bitOp := if isAbs
     then x64AvxI .w512 (.vpandq (.zmm vd) (.zmm ra) (.avx (.zmm .mm15)))
     else x64AvxI .w512 (.vpxorq (.zmm vd) (.zmm ra) (.avx (.zmm .mm15)))
@@ -944,8 +946,8 @@ def x64EmitF64VecBitBinIns {t : Ty} (isAnd : Bool)
   match f64VecShape? t, pas, dsts with
   | some .scalar, (pa, pb, ()), (.vec vd, ()) =>
     x64EmitF64BinIns vd pa pb fun d s1 s2 =>
-      if isAnd then x64Avx128I (.vpand (.xmm d) (.xmm s1) (.avx (.xmm s2)))
-      else x64Avx128I (.vpxor (.xmm d) (.xmm s1) (.avx (.xmm s2)))
+      if isAnd then x64Avx128I (.vpand (.avx (.xmm d)) (.avx (.xmm s1)) (.avx (.xmm s2)))
+      else x64Avx128I (.vpxor (.avx (.xmm d)) (.avx (.xmm s1)) (.avx (.xmm s2)))
   | some .v2, (pa, pb, ()), (.vec vd, ()) => do
     let (la, ra) ← match pa with
       | .vec vr => some ([], vr)
@@ -959,13 +961,13 @@ def x64EmitF64VecBitBinIns {t : Ty} (isAnd : Bool)
       (la ++ [x64Avx128I (.vmovups (.avx (.xmm .mm14)) (.avx (.xmm vd)))], .mm14)
     else (la, ra)
     let op := if isAnd
-      then x64Avx128I (.vpand (.xmm vd) (.xmm ra') (.avx (.xmm rb)))
-      else x64Avx128I (.vpxor (.xmm vd) (.xmm ra') (.avx (.xmm rb)))
+      then x64Avx128I (.vpand (.avx (.xmm vd)) (.avx (.xmm ra')) (.avx (.xmm rb)))
+      else x64Avx128I (.vpxor (.avx (.xmm vd)) (.avx (.xmm ra')) (.avx (.xmm rb)))
     some (la' ++ lb ++ [op], maskNone)
   | some .v4, (pa, pb, ()), (.vec vd, ()) =>
     x64EmitV4F64BinIns vd pa pb fun d s1 s2 =>
-      if isAnd then x64AvxI .w256 (.vpand (.ymm d) (.ymm s1) (.avx (.ymm s2)))
-      else x64AvxI .w256 (.vpxor (.ymm d) (.ymm s1) (.avx (.ymm s2)))
+      if isAnd then x64AvxI .w256 (.vpand (.avx (.ymm d)) (.avx (.ymm s1)) (.avx (.ymm s2)))
+      else x64AvxI .w256 (.vpxor (.avx (.ymm d)) (.avx (.ymm s1)) (.avx (.ymm s2)))
   | some .v8, (pa, pb, ()), (.vec vd, ()) =>
     x64EmitV8F64BinIns vd pa pb fun d s1 s2 =>
       if isAnd then x64AvxI .w512 (.vpandq (.zmm d) (.zmm s1) (.avx (.zmm s2)))
@@ -1234,11 +1236,12 @@ def x64VopIns {sig rs : List Ty} (code : OpCode sig rs)
   | .rotr _ =>
     x64UniformShiftI32Ins pas dsts fun w cnt d s =>
       x64AvxI w
-        (.vprord (.avx (x64AvxRegOf w d)) (.avx (x64AvxRegOf w s)) (.int64 (Int64.ofNat cnt)))
+        (.vpror .W32 (.avx (x64AvxRegOf w d)) (.avx (x64AvxRegOf w s)) (.int64 (Int64.ofNat cnt)))
   | .lshr _ =>
     x64UniformShiftI32Ins pas dsts fun w cnt d s =>
       x64AvxI w
-        (.vpsrld (.avx (x64AvxRegOf w d)) (.avx (x64AvxRegOf w s)) (.int64 (Int64.ofNat cnt)))
+        (.vpsrl .W32 (.avx (x64AvxRegOf w d)) (.avx (x64AvxRegOf w s))
+          (.imm8 (.int64 (Int64.ofNat cnt))))
   | .shufd t imm =>
     if !x64Is128Vec t then none
     else match pas, dsts with

@@ -23,7 +23,7 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 /-- 256-bit packed `i32` vector (`8 × i32`). -/
 abbrev v8i32 : Ty := Ty.vec 3 i32
@@ -93,6 +93,9 @@ abbrev x64TargLegal : LegalTarget := x64LegalTarget
   | .label _ => 0
   | .byteArray arr => arr.size
   | .word bytes _ => bytes
+  | .align _ _ => 0
+  | .nop _ => 4
+  | .nops bytes => bytes
 
 /-- Kernel-reducible check that laying out `p` under 4-byte uniform layout fits in `2 ^ 64`. -/
 @[expose] def x64LegalProgSmall (p : List Directive) : Bool :=

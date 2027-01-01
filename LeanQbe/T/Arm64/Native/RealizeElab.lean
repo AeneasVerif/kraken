@@ -64,8 +64,8 @@ private def emitShardedArm64ImageAndChecks (imgId : Ident) (certTerm : Term)
     CommandElabM (Name × Name) := do
   let imgNm := (← getCurrNamespace) ++ imgId.getId
   let shardNs := imgNm ++ `shards
-  let dirTy := mkConst ``_root_.Directive
-  let progTy := mkConst ``_root_.Program
+  let dirTy := mkConst ``Kraken.AArch64.Directive
+  let progTy := mkConst ``Kraken.AArch64.Program
   let shards ← liftTermElabM <| emitProgShards shardNs dirTy progTy progE plan
   let globals := gs.map (·.getString)
   liftTermElabM do
@@ -91,7 +91,7 @@ private def arm64RealizeBackend : RealizeBackend where
     let imgHostsId := mkIdentFrom unitId (imgId.getId ++ `hosts)
     let progT ← `(LeanQbe.T.LinkedCert.code $certTerm)
     let (progE, plan) ← liftTermElabM do
-      let progE ← elabChecked progT (mkConst ``_root_.Program)
+      let progE ← elabChecked progT (mkConst ``Kraken.AArch64.Program)
       let plan ← planProgShards progE imageShards? arm64AutoShardDirThreshold
       return (progE, plan)
     if plan.isUnsharded then

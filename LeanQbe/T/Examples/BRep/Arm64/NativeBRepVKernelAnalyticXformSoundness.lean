@@ -38,6 +38,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -46,7 +47,7 @@ open LeanQbe.T.Examples.BRep.Src.VKernelAnalyticXform
 open LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelAnalyticXform
 
 private theorem arm64_vkax_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
@@ -54,7 +55,7 @@ private theorem arm64_vkax_stepB_done_of_ra_outside {img : CodeImage} {baseAddr 
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
 private theorem arm64_vkax_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64}
-    {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {off : Nat} {s : MachineData} {st' : MachineState}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hoff : off < img.text.size) (hra : RaOutsideImage baseAddr img.text.size ra)
     (hsteps : ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
@@ -78,7 +79,7 @@ private theorem arm64_vkax_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra
     · exact hal.1
     · rw [dite_eq_right hal] at hfirst; exact False.elim hfirst
 
-private noncomputable abbrev arm64VkAxByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64VkAxByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -91,7 +92,7 @@ private noncomputable abbrev arm64VkAxByteSemOps : ByteSemOps _root_.Instr Const
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem arm64VkAxByteSemBridge : ByteSemBridge arm64VkAxByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -111,27 +112,28 @@ private theorem arm64VkAxByteSemBridge : ByteSemBridge arm64VkAxByteSemOps where
   hBaseOfByteSteps := arm64_vkax_baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => arm64_vkax_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
@@ -141,7 +143,7 @@ private theorem arm64VkAxByteSemBridge : ByteSemBridge arm64VkAxByteSemOps where
 private theorem arm64_vkax_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepVKernelAnalyticXformUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepVkAxImg.image.text.size < 2 ^ 64)
@@ -227,7 +229,7 @@ private theorem arm64_vkax_byteStep_of_nativeSpec
 
 private theorem arm64_vkax_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
       (s.regs.getXReg .X0).toBitVec = a0 ∧ (s.regs.getXReg .X1).toBitVec = a1 ∧
       (s.regs.getXReg .X2).toBitVec = a2 ∧ (s.regs.getXReg .X3).toBitVec = a3 ∧
@@ -263,7 +265,7 @@ public section
 /-- **[EXPORT 1 Arm64 Total Correctness]** Unconditional Arm-XML `ByteSteps` termination with
 `X0 = 1#64`, exact `det_sign` in memory, and `CReal³` Euclidean isometry. -/
 theorem vkAx_arm64_check_rigid_mat_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {matPtr outPtr : BitVec 64} {mat : VkaxMat3Model} {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepVkAxImg.image.text.size < 2 ^ 64)
@@ -275,7 +277,7 @@ theorem vkAx_arm64_check_rigid_mat_total
     (hRo : ∀ mR, R mR → VkaxMat3RoAt matPtr mat mR)
     (hmem : s.dmem =⋆ (VkaxWord64Slots outPtr 1 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkAxImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆
@@ -300,7 +302,7 @@ theorem vkAx_arm64_check_rigid_mat_total
 `X0 = 1#64`, exact `VkaxSurfAt outPtr (vkaxXformSurf mat sf)` in memory, and exact `CReal³` sign
 equivariance across all 5 analytic surfaces and both `det = ±1`. -/
 theorem vkAx_arm64_xform_surf_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {matPtr inPtr outPtr : BitVec 64} {mat : VkaxMat3Model} {sf : VkabSurfModel}
     {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -314,7 +316,7 @@ theorem vkAx_arm64_xform_surf_total
     (hRo : ∀ mR, R mR → VkaxMat3RoAt matPtr mat mR ∧ VkaxSurfRoAt inPtr sf mR)
     (hmem : s.dmem =⋆ (VkaxSurfSlot outPtr ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkAxImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆
@@ -340,7 +342,7 @@ theorem vkAx_arm64_xform_surf_total
 /-- **[EXPORT 3 Arm64 Total Correctness]** Unconditional Arm-XML `ByteSteps` termination with
 `X0 = 1#64`, exact transformed CSG DAG in memory, and exact `CReal³` `SetEq3` equivariance! -/
 theorem vkAx_arm64_xform_csg_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {matPtr inPtr outPtr sPtr nPtr solPtr : BitVec 64}
     {mat : VkaxMat3Model} {sol : VkabSolidDescModel} {sCap nCap : Nat}
     {R R_caller : Mem 64 → Prop}
@@ -357,7 +359,7 @@ theorem vkAx_arm64_xform_csg_total
     (hmem : s.dmem =⋆
       (VkaxCsgOutSlots sPtr nPtr solPtr sCap nCap ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkAxImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let outSol := vkaxXformCsg mat sol
@@ -383,7 +385,7 @@ theorem vkAx_arm64_xform_csg_total
 `X0 = 1#64`, exact transformed `VkabShellModel` in memory, and preserved
 `VkabShellWatertight ∧ VkabShellConesOk`! -/
 theorem vkAx_arm64_xform_shell_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {matPtr inHPtr inBPtr outBPtr outHPtr : BitVec 64}
     {mat : VkaxMat3Model} {sh : VkabShellModel} {inP outP : VkaxShellPtrs}
     {inC outC : VkaxShellCaps} {R R_caller : Mem 64 → Prop}
@@ -409,7 +411,7 @@ theorem vkAx_arm64_xform_shell_total
       ((VkaxShellGeomSlots outP outC ⋆ VkaxShellTopoSlots outP outC ⋆
         VkaxWord64Slots outHPtr 14) ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkAxImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let outSh := vkaxXformShell mat sh
@@ -436,7 +438,7 @@ theorem vkAx_arm64_xform_shell_total
 `X0 = 1#64`, exact promoted CSG DAG in memory, and exact Requicha `SetEq3` equivalence
 `SetEq3 (flatToBspTree bspNodes).toSet3 (vkabSolidSet3 (vkaxPromotePolyToCsg verts bspNodes))`! -/
 theorem vkAx_arm64_promote_poly_to_csg_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr outPtr sPtr nPtr solPtr : BitVec 64}
     {verts : List VkPolyVertModel} {bspNodes : List Bsp3DNodeModel}
     {gridDen sCap nCap : Nat} {R R_caller : Mem 64 → Prop}
@@ -453,7 +455,7 @@ theorem vkAx_arm64_promote_poly_to_csg_total
     (hmem : s.dmem =⋆
       (VkaxCsgOutSlots sPtr nPtr solPtr sCap nCap ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkAxImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let outSol := vkaxPromotePolyToCsg verts bspNodes
@@ -480,7 +482,7 @@ theorem vkAx_arm64_promote_poly_to_csg_total
 `VkabSurfValid` (Pythagorean face normals; non-Pythagorean planes yield exact orthogonal
 unnormalized frames matching `Bsp3D` `SetEq3`)! -/
 theorem vkAx_arm64_promote_poly_shell_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr outBPtr outHPtr scrPtr : BitVec 64}
     {sh : VkPolyShellModel} {scrCap : Nat} {outP : VkaxShellPtrs} {outC : VkaxShellCaps}
     {R R_caller : Mem 64 → Prop}
@@ -498,7 +500,7 @@ theorem vkAx_arm64_promote_poly_shell_total
       ((VkaxWord64Slots scrPtr scrCap ⋆ VkaxShellGeomSlots outP outC ⋆
         VkaxShellTopoSlots outP outC ⋆ VkaxWord64Slots outHPtr 14) ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkAxImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let outSh := vkaxPromotePolyShell sh
@@ -528,7 +530,7 @@ curved Cylinder `witVkAxCyl` (`r1 = 4`) from a concrete Arm64 machine state, pro
 `0x1234`, `X0 = 1#64`, exact transformed Cylinder in `st'.data.dmem`, and exact `CReal³`
 equivariance! -/
 theorem vkAx_arm64_xform_surf_cyl_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepVkAxImg.image.entry? "brep_vkax_xform_surf" = some off ∧
       off < brepVkAxImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧

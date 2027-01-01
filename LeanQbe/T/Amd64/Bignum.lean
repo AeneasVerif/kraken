@@ -20,6 +20,7 @@ public section
 namespace LeanQbe.T.Amd64.Bignum
 
 open Std Std.ExtHashMap
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Examples.Bignum LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64
 open Kraken (Labels)

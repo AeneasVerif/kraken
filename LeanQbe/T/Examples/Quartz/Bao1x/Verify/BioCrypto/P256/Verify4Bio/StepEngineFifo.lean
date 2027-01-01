@@ -359,8 +359,8 @@ theorem stepCoreCleanOp_lwFifo (cid : CoreId) (c : CSt) (sh : SSt)
   simp only [hgb, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [evalBioEffects_require_r cid, mem_loadInt_empty_4]
   dsimp only [evalBioEffects, MachineData.setReg]
-  simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-    Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, BitVec.signExtend_eq,
+  simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+    Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, ofBytes_toBytes_32, BitVec.signExtend_eq,
     bioReadWord32_of_local cid hloc.1, hfbeq, Option.map_some, RegFile.get_set_same _ hfne0 _,
     checkWriteBlock_fifo, applyDeviceWrite_fifo, int64_setWidth32_zeroExtend,
     bv32_mask_not1_idem, hvol]
@@ -408,9 +408,10 @@ theorem stepCoreCleanOp_swFifo (cid : CoreId) (c : CSt) (sh : SSt)
     simp only [hgb, hgf, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [evalBioEffects_require_w cid, mem_loadInt_empty_4]
     dsimp only [evalBioEffects]
-    simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-      Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, bioWriteWord32_of_local cid _ hloc.1,
-      int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
+    rw [Int.toBytes_length]
+    simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32, BitVec.setWidth_eq,
+      bioWriteWord32_of_local cid _ hloc.1, int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
 
 theorem stepCoreCleanOp_evSet (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (rs : Reg) (sz : Nat) (hrs : isSReg rs = true) :

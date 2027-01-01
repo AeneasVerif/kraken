@@ -41,6 +41,7 @@ section
 
 namespace LeanQbeTest.T.SpillFlagsDeadTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/

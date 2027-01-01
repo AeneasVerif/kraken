@@ -33,7 +33,7 @@ open LeanQbe.T.Examples.Native.ThreeBufMix
 /-- Certifies that the bridge's minimal-import assembler entrypoint is definitionally identical
 to the verified `NativeBridge.assembleX64CodeImage`. -/
 theorem assembleX64CodeImageFast_eq (rc : RelaxChoices) (globals : List String)
-    (prog : _root_.Program) :
+    (prog : Kraken.X64.Program) :
     assembleX64CodeImageFast rc globals prog = assembleX64CodeImage rc globals prog :=
   rfl
 

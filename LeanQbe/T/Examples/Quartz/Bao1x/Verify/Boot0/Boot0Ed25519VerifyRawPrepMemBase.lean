@@ -411,9 +411,8 @@ theorem boot0Step_m0_sw {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32} 
   dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits, bao1xCfg, MemWidth.bytes]
   simp only [hAddr, hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl), hNone, hVal]
-  dsimp only [evalEffectsMmio]
-  have hZ : val.zeroExtend 32 = val := BitVec.setWidth_eq _
-  rw [pc64_add_nat, BitVec.setWidth_eq, hZ]
+  dsimp only [evalEffectsMmio, BitVec.ofBytes, BitVec.toBytes]
+  rw [pc64_add_nat, BitVec.setWidth_eq, Int.toBytes_length, BitVec.ofInt_ofBytes_toBytes 32 4 rfl]
 
 private theorem dec_mc_lh_3f6c_vr :
     boot0FetchDecode 0x60013f6c#32 = some (4, ⟨.LH .a5 ⟨.a5, .int64 0⟩⟩) := by decide

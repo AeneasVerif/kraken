@@ -39,6 +39,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -49,7 +50,7 @@ open LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedBool
 /-! ## 1. Closed Host-Free Arm-XML `stepB`/`ByteSteps` Lifter -/
 
 private theorem arm64_vkcb_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
@@ -57,7 +58,7 @@ private theorem arm64_vkcb_stepB_done_of_ra_outside {img : CodeImage} {baseAddr 
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
 private theorem arm64_vkcb_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64}
-    {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {off : Nat} {s : MachineData} {st' : MachineState}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hoff : off < img.text.size) (hra : RaOutsideImage baseAddr img.text.size ra)
     (hsteps : ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
@@ -81,7 +82,7 @@ private theorem arm64_vkcb_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra
     · exact hal.1
     · rw [dite_eq_right hal] at hfirst; exact False.elim hfirst
 
-private noncomputable abbrev arm64VkCbByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64VkCbByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -94,7 +95,7 @@ private noncomputable abbrev arm64VkCbByteSemOps : ByteSemOps _root_.Instr Const
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem arm64VkCbByteSemBridge : ByteSemBridge arm64VkCbByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -114,27 +115,28 @@ private theorem arm64VkCbByteSemBridge : ByteSemBridge arm64VkCbByteSemOps where
   hBaseOfByteSteps := arm64_vkcb_baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => arm64_vkcb_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
@@ -151,7 +153,7 @@ private theorem arm64_vkcb_ra_outside (sz : Nat) : RaOutsideImage 0x400000 sz 0x
 private theorem arm64_vkcb_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepVKernelCurvedBoolUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepVkCbImg.image.text.size < 2 ^ 64)
@@ -237,7 +239,7 @@ private theorem arm64_vkcb_byteStep_of_nativeSpec
 
 private theorem arm64_vkcb_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
       (s.regs.getXReg .X0).toBitVec = a0 ∧ (s.regs.getXReg .X1).toBitVec = a1 ∧
       (s.regs.getXReg .X2).toBitVec = a2 ∧ (s.regs.getXReg .X3).toBitVec = a3 ∧
@@ -291,7 +293,7 @@ theorem vkcbCheckSurf_arm64_spec :
 
 /-- 1a. **Total Correctness (`ByteSteps`)** for `brep_vkcb_check_surf` on AAPCS64 Arm64. -/
 theorem vkcb_arm64_check_surf_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {sPtr : BitVec 64} {sf : VkabSurfModel} {R_caller : Mem 64 → Prop} {m0 : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepVkCbImg.image.text.size < 2 ^ 64)
@@ -301,7 +303,7 @@ theorem vkcb_arm64_check_surf_total
     (hSNe : sPtr ≠ 0#64) (hSRo : VkcbSurfRoAt sPtr sf m0)
     (hMem : s.dmem =⋆ Eq m0 ⋆ arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
     (hValid : VkabSurfValid sf) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkCbImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆ Eq m0 ⋆ arm64BenchAbi.exitFrame s 4096 ⋆ R_caller) := by
@@ -318,7 +320,7 @@ theorem vkcb_arm64_check_surf_total
 
 /-- 1b. **Biconditional Soundness (`ByteSteps`)** for `brep_vkcb_check_surf` on AAPCS64 Arm64. -/
 theorem vkcb_arm64_check_surf_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {sPtr : BitVec 64} {sf : VkabSurfModel} {R_caller : Mem 64 → Prop} {m0 : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepVkCbImg.image.text.size < 2 ^ 64)
@@ -345,7 +347,7 @@ theorem vkcb_arm64_check_surf_sound
 
 /-- 2a. **Total Correctness (`ByteSteps`)** for Layer 1 `brep_vkcb_plane_quadric_conic` on Arm64. -/
 theorem vkcb_arm64_plane_quadric_conic_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {plPtr qPtr outPtr : BitVec 64} {pl q : VkabSurfModel}
     {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -360,7 +362,7 @@ theorem vkcb_arm64_plane_quadric_conic_total
     (hMem : s.dmem =⋆
       (VkcbConic2DSlot outPtr ⋆ Eq mR) ⋆ arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
     (hValid : VkcbPlaneQuadricValid pl q) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkCbImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆
@@ -390,7 +392,7 @@ theorem vkcb_arm64_plane_quadric_conic_total
 
 /-- 2b. **Biconditional Soundness (`ByteSteps`)** for Layer 1 `brep_vkcb_plane_quadric_conic`. -/
 theorem vkcb_arm64_plane_quadric_conic_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {plPtr qPtr outPtr : BitVec 64} {pl q : VkabSurfModel}
     {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -429,7 +431,7 @@ theorem vkcb_arm64_plane_quadric_conic_sound
 
 /-- 3a. **Total Correctness (`ByteSteps`)** for Layer 2 `brep_vkcb_eval_surf_val_q` on Arm64. -/
 theorem vkcb_arm64_eval_surf_val_q_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {sPtr px py pz qBv outPtr : BitVec 64} {sf : VkabSurfModel}
     {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -447,7 +449,7 @@ theorem vkcb_arm64_eval_surf_val_q_total
     (hMem : s.dmem =⋆
       (VkcbEvalOutSlot outPtr ⋆ Eq mR) ⋆ arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
     (hValid : VkcbSurfEvalQValid sf px.toInt py.toInt pz.toInt qBv.toNat) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkCbImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆
@@ -472,7 +474,7 @@ theorem vkcb_arm64_eval_surf_val_q_total
 
 /-- 3b. **Biconditional Soundness (`ByteSteps`)** for Layer 2 `brep_vkcb_eval_surf_val_q`. -/
 theorem vkcb_arm64_eval_surf_val_q_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {sPtr px py pz qBv outPtr : BitVec 64} {sf : VkabSurfModel}
     {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -512,7 +514,7 @@ theorem vkcb_arm64_eval_surf_val_q_sound
 
 /-- 4a. **Total Correctness (`ByteSteps`)** for Layer 2 `brep_vkcb_eval_surf_sign_q` on Arm64. -/
 theorem vkcb_arm64_eval_surf_sign_q_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {sPtr px py pz qBv inwBv : BitVec 64} {sf : VkabSurfModel}
     {R_caller : Mem 64 → Prop} {m0 : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -528,7 +530,7 @@ theorem vkcb_arm64_eval_surf_sign_q_total
     (hSNe : sPtr ≠ 0#64) (hSRo : VkcbSurfRoAt sPtr sf m0)
     (hMem : s.dmem =⋆ Eq m0 ⋆ arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
     (hValid : VkcbSurfEvalQValid sf px.toInt py.toInt pz.toInt qBv.toNat ∧ inwBv.toNat ≤ 1) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkCbImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧
       (st'.data.regs.getXReg .X0).toBitVec = BitVec.ofInt 64
@@ -547,7 +549,7 @@ theorem vkcb_arm64_eval_surf_sign_q_total
 
 /-- 4b. **Exact Soundness (`ByteSteps`)** for Layer 2 `brep_vkcb_eval_surf_sign_q` on Arm64. -/
 theorem vkcb_arm64_eval_surf_sign_q_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {sPtr px py pz qBv inwBv : BitVec 64} {sf : VkabSurfModel}
     {R_caller : Mem 64 → Prop} {m0 : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -584,7 +586,7 @@ theorem vkcb_arm64_eval_surf_sign_q_sound
 
 /-- 5a. **Total Correctness (`ByteSteps`)** for Layer 2 `brep_vkcb_certify_curve_on_pair`. -/
 theorem vkcb_arm64_certify_curve_on_pair_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {saPtr sbPtr ptsPtr nPtsBv tolNumBv tolDenBv : BitVec 64}
     {sa sb : VkabSurfModel} {pts : List VkcbCurveSampleModel}
     {R_caller : Mem 64 → Prop} {m0 : Mem 64}
@@ -605,7 +607,7 @@ theorem vkcb_arm64_certify_curve_on_pair_total
       VkcbCurveSampleRoAt (ptsPtr + BitVec.ofNat 64 (32 * k)) (pts[k]'hk) m0)
     (hMem : s.dmem =⋆ Eq m0 ⋆ arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
     (hValid : VkcbCurveOnPairCertOk sa sb pts tolNumBv.toNat tolDenBv.toNat) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkCbImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆ Eq m0 ⋆ arm64BenchAbi.exitFrame s 4096 ⋆ R_caller) ∧
@@ -636,7 +638,7 @@ theorem vkcb_arm64_certify_curve_on_pair_total
 
 /-- 5b. **Biconditional Soundness (`ByteSteps`)** for Layer 2 `brep_vkcb_certify_curve_on_pair`. -/
 theorem vkcb_arm64_certify_curve_on_pair_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {saPtr sbPtr ptsPtr nPtsBv tolNumBv tolDenBv : BitVec 64}
     {sa sb : VkabSurfModel} {pts : List VkcbCurveSampleModel}
     {R_caller : Mem 64 → Prop} {m0 : Mem 64}
@@ -678,7 +680,7 @@ theorem vkcb_arm64_certify_curve_on_pair_sound
 
 /-- 6a. **Total Correctness (`ByteSteps`)** for Layer 3 `brep_vkcb_classify_csg_q` on Arm64. -/
 theorem vkcb_arm64_classify_csg_q_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {solPtr px py pz qBv scrPtr bufPtr : BitVec 64}
     {sol : VkabSolidDescModel} {cap : Nat} {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -700,7 +702,7 @@ theorem vkcb_arm64_classify_csg_q_total
       vkcbInScaledQ qBv.toNat px.toInt ∧ vkcbInScaledQ qBv.toNat py.toInt ∧
       vkcbInScaledQ qBv.toNat pz.toInt ∧ VkcbSolidDescValidForQ sol qBv.toNat ∧
       sol.nodes.length ≤ cap) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkCbImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧
       (st'.data.regs.getXReg .X0).toBitVec = BitVec.ofInt 64
@@ -723,7 +725,7 @@ theorem vkcb_arm64_classify_csg_q_total
 
 /-- 6b. **Exact 3-Way Soundness (`ByteSteps`)** for Layer 3 `brep_vkcb_classify_csg_q` on Arm64. -/
 theorem vkcb_arm64_classify_csg_q_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {solPtr px py pz qBv scrPtr bufPtr : BitVec 64}
     {sol : VkabSolidDescModel} {cap : Nat} {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -772,7 +774,7 @@ theorem vkcb_arm64_classify_csg_q_sound
 
 /-- 7a. **Total Correctness (`ByteSteps`)** for Layer 3 `brep_vkcb_lift_uv_and_classify_cells`. -/
 theorem vkcb_arm64_lift_uv_and_classify_cells_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {fsPtr solPtr cellsPtr nCellsBv outPtr scrPtr bufPtr : BitVec 64}
     {faceSurf : VkabSurfModel} {otherSol : VkabSolidDescModel}
     {cells : List VkcbUvCellModel} {cap : Nat} {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
@@ -797,7 +799,7 @@ theorem vkcb_arm64_lift_uv_and_classify_cells_total
       (VkcbWord64Slots outPtr cells.length ⋆ VkcbWord64Slots bufPtr cap ⋆ Eq mR) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
     (hValid : VkcbLiftClassifyValid faceSurf otherSol cells ∧ otherSol.nodes.length ≤ cap) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkCbImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆
@@ -820,7 +822,7 @@ theorem vkcb_arm64_lift_uv_and_classify_cells_total
 
 /-- 7b. **Biconditional Soundness (`ByteSteps`)** for `brep_vkcb_lift_uv_and_classify_cells`. -/
 theorem vkcb_arm64_lift_uv_and_classify_cells_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {fsPtr solPtr cellsPtr nCellsBv outPtr scrPtr bufPtr : BitVec 64}
     {faceSurf : VkabSurfModel} {otherSol : VkabSolidDescModel}
     {cells : List VkcbUvCellModel} {cap : Nat} {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
@@ -869,7 +871,7 @@ theorem vkcb_arm64_lift_uv_and_classify_cells_sound
 
 /-- 8a. **Total Correctness (`ByteSteps`)** for Layer 3 `brep_vkcb_select_bool_faces` on Arm64. -/
 theorem vkcb_arm64_select_bool_faces_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {opBv sideAPtr sideBPtr outAPtr outBPtr : BitVec 64}
     {cellsA cellsB : List VkcbCellClassModel} {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -886,7 +888,7 @@ theorem vkcb_arm64_select_bool_faces_total
       (VkcbWord64Slots outAPtr cellsA.length ⋆ VkcbWord64Slots outBPtr cellsB.length ⋆ Eq mR) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
     (hValid : opBv.toNat ≤ 2 ∧ VkcbSelectSideValid cellsA ∧ VkcbSelectSideValid cellsB) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkCbImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆
@@ -915,7 +917,7 @@ theorem vkcb_arm64_select_bool_faces_total
 
 /-- 8b. **Biconditional Soundness (`ByteSteps`)** for Layer 3 `brep_vkcb_select_bool_faces`. -/
 theorem vkcb_arm64_select_bool_faces_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {opBv sideAPtr sideBPtr outAPtr outBPtr : BitVec 64}
     {cellsA cellsB : List VkcbCellClassModel} {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -956,7 +958,7 @@ theorem vkcb_arm64_select_bool_faces_sound
 certifies `∂(∂C) = 0` AND full biconditional BFS connected-component partition
 `shells.getD f1 0 = shells.getD f2 0 ↔ vkcbFaceReachable hes f1 f2`! -/
 theorem vkcb_arm64_verify_curved_stitch_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {hdrPtr hesPtr outShellPtr qPtr outNPtr : BitVec 64}
     {hdr : VkcbStitchHdrModel} {hes : List VkcbStitchHeModel}
     {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
@@ -980,7 +982,7 @@ theorem vkcb_arm64_verify_curved_stitch_total
         (fun m0 => ∃ w : BitVec 64, cell64 outNPtr w m0) ⋆ Eq mR) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller)
     (hValid : VkcbStitchValid hdr hes ∧ hdr.nFaces ≤ hdr.queueCap) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkCbImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (∀ e : Nat, vkcbEdgeBoundaryFlux hes e = 0) ∧
@@ -1012,7 +1014,7 @@ theorem vkcb_arm64_verify_curved_stitch_total
 certifies `X0 = 1#64 ↔ VkcbStitchValid hdr hes ∧ hdr.nFaces ≤ hdr.queueCap`, `∂(∂C) = 0`, AND
 full biconditional BFS connected-component partition directly from executed Arm64 bytes! -/
 theorem vkcb_arm64_verify_curved_stitch_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {hdrPtr hesPtr outShellPtr qPtr outNPtr : BitVec 64}
     {hdr : VkcbStitchHdrModel} {hes : List VkcbStitchHeModel}
     {R_ro R_caller : Mem 64 → Prop} {mR : Mem 64}
@@ -1073,7 +1075,7 @@ selection, and watertight curved B-Rep stitch + BFS shell decomposition) with th
 `CReal³` / `Set3` / `∂(∂C) = 0` / full-biconditional `vkcbFaceReachable` flagship theorem! -/
 theorem vkcb_arm64_curved_bool_pipeline_total
     {baseAddr ra1 ra2 ra3 ra4 ra5 : Int64} {o1 o2 o3 o4 o5 : Nat}
-    {s1 s2 s3 s4 s5 : _root_.MachineData}
+    {s1 s2 s3 s4 s5 : MachineData}
     {plPtr qPtr outConPtr : BitVec 64} {pl q : VkabSurfModel}
     {R1_ro R1_c : Mem 64 → Prop} {mR1 : Mem 64}
     {saPtr sbPtr ptsPtr nPtsBv tolNumBv tolDenBv : BitVec 64}
@@ -1206,7 +1208,7 @@ Executes `brep_vkcb_plane_quadric_conic` on the tilted `(3, 4, 5)` `Plane ∩ Cy
 ellipse from a concrete constrained Arm64 state, proving termination at `0x1234`, `X0 = 1#64`,
 `kind = ELLIPSE`, AND the exact `CReal` algebraic conic identity! -/
 theorem vkcb_arm64_plane_quadric_conic_ellipse_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepVkCbImg.image.entry? "brep_vkcb_plane_quadric_conic" = some off ∧
       off < brepVkCbImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧

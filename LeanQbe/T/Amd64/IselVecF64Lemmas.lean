@@ -15,7 +15,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open Std
+open Std Kraken.X64
 open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 /-! ## 2. Single-instruction `Directive.FallsTo` lemmas and staging helpers -/
@@ -659,43 +659,51 @@ public theorem x64EmitF64Fma_spec {h : Host} {k : Nat} {vd : RegMm}
       hcl_eq.symm
 
 private theorem vpcmpeqd128_self_fallsTo (vd : RegMm) (s : MachineData) :
-    Directive.FallsTo (x64Avx128 (.vpcmpeqd (.xmm vd) (.xmm vd) (.avx (.xmm vd)))) s
+    Directive.FallsTo (x64Avx128 (.vpcmpeq .W32 (.avx (.xmm vd)) (.avx (.xmm vd))
+      (.avx (.xmm vd)))) s
       (fun s' => s' = { s with zmms := s.zmms.set (.xmm vd) (BitVec.allOnes 128) }) := by
   intro _ p next jmp Q hk; simp only [t_step_simp]
-  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]
-  rw [packedBinOp32_cmpeq_self (k := 4)]; exact hk _ rfl
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, MachineData.setAvxReg,
+    Width.toLaneWidth]
+  erw [packedBinOp32_cmpeq_self (w := .W128)]; exact hk _ rfl
 
 private theorem vpsrlq128_1_fallsTo (vd : RegMm) (s : MachineData) :
-    Directive.FallsTo (x64Avx128 (.vpsrlq (.xmm vd) (.xmm vd) (.int64 1))) s
+    Directive.FallsTo (x64Avx128 (.vpsrl .W64 (.avx (.xmm vd)) (.avx (.xmm vd))
+      (.imm8 (.int64 1)))) s
       (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
-        ((s.zmms.get (.xmm vd)).mapLanes 64
+        ((s.zmms.get (.xmm vd)).mapLanes (simdW := .W128) .W64
           (fun x => if ((Int64.toBitVec 1).take 8).toNat < 64 then
             x >>> ((Int64.toBitVec 1).take 8).toNat else 0#64))) }) := by
   intro _ p next jmp Q hk; simp only [t_step_simp]
-  dsimp only [AvxOperation.interp, MachineData.setAvxReg, ConstExpr.interp!]; exact hk _ rfl
+  dsimp only [AvxOperation.interp, AvxShiftCount.interp, AvxRegOrMem.interp, MachineData.setAvx,
+    MachineData.setAvxReg, ConstExpr.interp!, Width.toLaneWidth, Width.bits]; exact hk _ rfl
 
 private theorem vpsllq128_63_fallsTo (vd : RegMm) (s : MachineData) :
-    Directive.FallsTo (x64Avx128 (.vpsllq (.xmm vd) (.xmm vd) (.int64 63))) s
+    Directive.FallsTo (x64Avx128 (.vpsll .W64 (.avx (.xmm vd)) (.avx (.xmm vd))
+      (.imm8 (.int64 63)))) s
       (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
-        ((s.zmms.get (.xmm vd)).mapLanes 64
+        ((s.zmms.get (.xmm vd)).mapLanes (simdW := .W128) .W64
           (fun x => if ((Int64.toBitVec 63).take 8).toNat < 64 then
             x <<< ((Int64.toBitVec 63).take 8).toNat else 0#64))) }) := by
   intro _ p next jmp Q hk; simp only [t_step_simp]
-  dsimp only [AvxOperation.interp, MachineData.setAvxReg, ConstExpr.interp!]; exact hk _ rfl
+  dsimp only [AvxOperation.interp, AvxShiftCount.interp, AvxRegOrMem.interp, MachineData.setAvx,
+    MachineData.setAvxReg, ConstExpr.interp!, Width.toLaneWidth, Width.bits]; exact hk _ rfl
 
 private theorem vpand128_fallsTo (vd r1 r2 : RegMm) (s : MachineData) :
-    Directive.FallsTo (x64Avx128 (.vpand (.xmm vd) (.xmm r1) (.avx (.xmm r2)))) s
+    Directive.FallsTo (x64Avx128 (.vpand (.avx (.xmm vd)) (.avx (.xmm r1)) (.avx (.xmm r2)))) s
       (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
         (s.zmms.get (.xmm r1) &&& s.zmms.get (.xmm r2))) }) := by
   intro _ p next jmp Q hk; simp only [t_step_simp]
-  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]; exact hk _ rfl
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
+    MachineData.setAvxReg]; exact hk _ rfl
 
 private theorem vpxor128_fallsTo (vd r1 r2 : RegMm) (s : MachineData) :
-    Directive.FallsTo (x64Avx128 (.vpxor (.xmm vd) (.xmm r1) (.avx (.xmm r2)))) s
+    Directive.FallsTo (x64Avx128 (.vpxor (.avx (.xmm vd)) (.avx (.xmm r1)) (.avx (.xmm r2)))) s
       (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
         (s.zmms.get (.xmm r1) ^^^ s.zmms.get (.xmm r2))) }) := by
   intro _ p next jmp Q hk; simp only [t_step_simp]
-  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]; exact hk _ rfl
+  dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx,
+    MachineData.setAvxReg]; exact hk _ rfl
 
 public theorem x64EmitF64BitUnary_spec {h : Host} {k : Nat} {vd : RegMm}
     {pa : PArg Reg64 RegMm CondCode f64} {isAbs : Bool} {c : List Instr} {clob : FlagMask}
@@ -728,10 +736,12 @@ public theorem x64EmitF64BitUnary_spec {h : Host} {k : Nat} {vd : RegMm}
   have hwp0 : P (res, ()) := by
     cases isAbs <;> (dsimp only [res, OpCode.wp, lift1] at hwp ⊢; exact hwp)
   have htail : @Program.wp h
-      [.instr (if isAbs then x64Avx128I (.vpsrlq (.xmm .mm15) (.xmm .mm15) (.int64 1))
-        else x64Avx128I (.vpsllq (.xmm .mm15) (.xmm .mm15) (.int64 63))),
-       .instr (if isAbs then x64Avx128I (.vpand (.xmm vd) (.xmm ra) (.avx (.xmm .mm15)))
-        else x64Avx128I (.vpxor (.xmm vd) (.xmm ra) (.avx (.xmm .mm15))))]
+      [.instr (if isAbs then x64Avx128I (.vpsrl .W64 (.avx (.xmm .mm15)) (.avx (.xmm .mm15))
+          (.imm8 (.int64 1)))
+        else x64Avx128I (.vpsll .W64 (.avx (.xmm .mm15)) (.avx (.xmm .mm15)) (.imm8 (.int64 63)))),
+       .instr (if isAbs
+         then x64Avx128I (.vpand (.avx (.xmm vd)) (.avx (.xmm ra)) (.avx (.xmm .mm15)))
+        else x64Avx128I (.vpxor (.avx (.xmm vd)) (.avx (.xmm ra)) (.avx (.xmm .mm15))))]
       (fun s' => s'.dmem = s1.dmem ∧ s'.status = s1.status ∧ s'.regs = s1.regs ∧
         (∀ vr, vr ≠ vd → vr ≠ .mm15 → s'.zmms.get512 vr = s1.zmms.get512 vr) ∧
         (s'.zmms.get512 vd).setWidth 64 = res)
@@ -751,7 +761,26 @@ public theorem x64EmitF64BitUnary_spec {h : Host} {k : Nat} {vd : RegMm}
           RegZmms.get512_set_xmm_same, RegZmms.get512_set_xmm_same,
           BitVec.setWidth_setWidth_of_le _ (by decide : 128 ≤ 512), BitVec.setWidth_eq,
           BitVec.setWidth_setWidth_of_le _ (by decide : 128 ≤ 512), BitVec.setWidth_eq]
-        rfl
+        have hmask : BitVec.setWidth 64
+            (BitVec.mapLanes (simdW := .W128) .W64
+              (fun x => if ((Int64.toBitVec 63).take 8).toNat < 64 then
+                x <<< ((Int64.toBitVec 63).take 8).toNat else 0#64)
+              (BitVec.allOnes 128)) = 1#64 <<< 63 := by
+          apply BitVec.eq_of_getLsbD_eq; intro i hi
+          have hi128 : i < 128 := by omega
+          rw [BitVec.getLsbD_setWidth,
+            getLsbD_mapLanes (simdW := .W128) .W64 _ _ (by decide) i hi128]
+          have hdiv : i / 64 = 0 := Nat.div_eq_of_lt hi
+          have hmod : i % 64 = i := Nat.mod_eq_of_lt hi
+          have hlane : (BitVec.allOnes 128).lane 64 0 = BitVec.allOnes 64 := by
+            apply BitVec.eq_of_getLsbD_eq; intro j hj
+            have h128 : j < 128 := by omega
+            simp only [BitVec.lane, Nat.mul_zero, Nat.zero_add, BitVec.getLsbD_extractLsb',
+              BitVec.getLsbD_allOnes, hj, h128, decide_true, Bool.true_and]
+          rw [hdiv, hmod, hlane]
+          simp only [hi, decide_true, Bool.true_and]
+          rfl
+        erw [hmask]; rfl
     · refine x64_wp_step_dir (vpsrlq128_1_fallsTo .mm15 _) ?_; rintro _ rfl
       refine x64_wp_step_last (vpand128_fallsTo vd ra .mm15 _) ?_; rintro _ rfl
       refine ⟨rfl, rfl, rfl, fun vr hvd' h15 => ?_, ?_⟩
@@ -766,7 +795,26 @@ public theorem x64EmitF64BitUnary_spec {h : Host} {k : Nat} {vd : RegMm}
           RegZmms.get512_set_xmm_same, RegZmms.get512_set_xmm_same,
           BitVec.setWidth_setWidth_of_le _ (by decide : 128 ≤ 512), BitVec.setWidth_eq,
           BitVec.setWidth_setWidth_of_le _ (by decide : 128 ≤ 512), BitVec.setWidth_eq]
-        rfl
+        have hmask : BitVec.setWidth 64
+            (BitVec.mapLanes (simdW := .W128) .W64
+              (fun x => if ((Int64.toBitVec 1).take 8).toNat < 64 then
+                x >>> ((Int64.toBitVec 1).take 8).toNat else 0#64)
+              (BitVec.allOnes 128)) = ~~~(1#64 <<< 63) := by
+          apply BitVec.eq_of_getLsbD_eq; intro i hi
+          have hi128 : i < 128 := by omega
+          rw [BitVec.getLsbD_setWidth,
+            getLsbD_mapLanes (simdW := .W128) .W64 _ _ (by decide) i hi128]
+          have hdiv : i / 64 = 0 := Nat.div_eq_of_lt hi
+          have hmod : i % 64 = i := Nat.mod_eq_of_lt hi
+          have hlane : (BitVec.allOnes 128).lane 64 0 = BitVec.allOnes 64 := by
+            apply BitVec.eq_of_getLsbD_eq; intro j hj
+            have h128 : j < 128 := by omega
+            simp only [BitVec.lane, Nat.mul_zero, Nat.zero_add, BitVec.getLsbD_extractLsb',
+              BitVec.getLsbD_allOnes, hj, h128, decide_true, Bool.true_and]
+          rw [hdiv, hmod, hlane]
+          simp only [hi, decide_true, Bool.true_and]
+          rfl
+        erw [hmask]; rfl
   refine Program.wp.mono htail ?_
   rintro s' ⟨hd', hs', hg', hv', hvd'⟩
   exact ⟨⟨⟨(res, ()), hwp0, .cons (vecHolds_f64_of_setWidth hvd') .nil⟩, hd'.trans hd1⟩,

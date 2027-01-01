@@ -26,6 +26,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 open Std Std.ExtHashMap
 
 /-! ## 1. `emitFwd0`, `ListNoSpZero0`, & Prepend Decomposition -/
@@ -509,10 +510,10 @@ theorem scalarUpdFlags_maskAll (s s' : MachineData) :
 theorem scalarUpdFlags_of_status_eq {s s' : MachineData} (h : s'.status = s.status) (m : FlagMask) :
     x64ScalarMach.UpdFlags x64CondReads s s' m := fun _ _ => by simp only [h]
 
-theorem scalar_fallsTo_of_wp {c : List _root_.Directive} {g : List Reg64} {f : FlagMask}
+theorem scalar_fallsTo_of_wp {c : List Kraken.X64.Directive} {g : List Reg64} {f : FlagMask}
     {s : MachineData} {Q : MachineData → Prop}
     (hwp : ∀ [Host] (E : Int64 → MachineData → Prop),
-      _root_.Program.wp c
+      CodeWp x64CodeSem c
         (fun s' => Q s' ∧ x64ScalarMach.Frame x64CondReads s s' g [] f) E s)
     {h : Host} {k : Nat} {post : MachineState → Prop} :
     x64ScalarMach.FallsTo x64CondReads h k c g [] f s Q post :=
@@ -520,7 +521,7 @@ theorem scalar_fallsTo_of_wp {c : List _root_.Directive} {g : List Reg64} {f : F
     Program.wp.eventually (@hwp h (fun _ _ => False)) hinf
       (fun s' ⟨hq, hf⟩ => hcont s' hq hf) (fun _ _ hf => hf.elim)
 
-theorem scalar_fallsTo_single {d : _root_.Directive} {g : List Reg64} {f : FlagMask}
+theorem scalar_fallsTo_single {d : Kraken.X64.Directive} {g : List Reg64} {f : FlagMask}
     {s : MachineData} {Q P : MachineData → Prop}
     (hd : Directive.FallsTo d s Q)
     (hqp : ∀ s', Q s' → P s' ∧ x64ScalarMach.Frame x64CondReads s s' g [] f)
@@ -528,7 +529,7 @@ theorem scalar_fallsTo_single {d : _root_.Directive} {g : List Reg64} {f : FlagM
     x64ScalarMach.FallsTo x64CondReads h k [d] g [] f s P post :=
   scalar_fallsTo_of_wp fun {_} _ => Program.wp.mono (Directive.FallsTo.wp hd) hqp
 
-theorem scalar_fallsTo_of_x64 {h : Host} {k : Nat} {c : List _root_.Directive}
+theorem scalar_fallsTo_of_x64 {h : Host} {k : Nat} {c : List Kraken.X64.Directive}
     {gClob : List Reg64} {fClob : FlagMask} {s : MachineData}
     {Q : MachineData → Prop} {post : MachineState → Prop}
     (hft : x64Mach.FallsTo x64CondReads h k c gClob [] fClob s Q post) :
@@ -653,7 +654,7 @@ private theorem toAmd64_emitFwd0_two (symName : Sym0 → Sym) (d₁ d₂ : Dir0)
 
 private theorem emitSpAdj0_core_wp2 {symName : Sym0 → Sym} {h : Host} (isSub : Bool)
     (ns : UInt32) (s : MachineData) (E : Int64 → MachineData → Prop) :
-    _root_.Program.wp (toAmd64Program symName (emitFwd0 (emitSpAdj0 isSub (x64FrameSizeU0 ns) [])))
+    CodeWp x64CodeSem (toAmd64Program symName (emitFwd0 (emitSpAdj0 isSub (x64FrameSizeU0 ns) [])))
       (fun s' =>
         s'.regs.get64 .rsp =
           (if isSub then s.regs.get64 .rsp - BitVec.ofNat 64 (x64FrameSize ns.toNat)
@@ -845,7 +846,7 @@ theorem emitSlotMem0_ld_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rd :
   cases hfit : fitsImm31U0 (UInt64.mul slot.toUInt64 8) with
   | true =>
     simp only [↓reduceIte]
-    change _root_.Program.wp (toAmd64Program symName
+    change CodeWp x64CodeSem (toAmd64Program symName
       (emitFwd0 [Dir0.ldSlot rd (UInt64.mul slot.toUInt64 8)])) _ E s
     rw [toAmd64_emitFwd0_one]; dsimp only [dir0ToAmd64]; rw [uint64_mul_slot_toNat]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_ldAddr64 rd
@@ -858,7 +859,7 @@ theorem emitSlotMem0_ld_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rd :
     exact Reg64s.get64_set64_of_ne _ rd r _ (fun e => hr (e ▸ List.mem_cons_self))
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
-    change _root_.Program.wp (toAmd64Program symName
+    change CodeWp x64CodeSem (toAmd64Program symName
       (emitFwd0 [Dir0.ldSlotIdx rd .r10, Dir0.movRI .r10 (UInt64.mul slot.toUInt64 8)])) _ E s
     rw [toAmd64_emitFwd0_two]; dsimp only [dir0ToAmd64, List.cons_append, List.nil_append]
     rw [uint64_mul_slot_toNat]
@@ -912,7 +913,7 @@ theorem emitSlotMem0_st_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rs :
   cases hfit : fitsImm31U0 (UInt64.mul slot.toUInt64 8) with
   | true =>
     simp only [↓reduceIte]
-    change _root_.Program.wp (toAmd64Program symName
+    change CodeWp x64CodeSem (toAmd64Program symName
       (emitFwd0 [Dir0.stSlot (UInt64.mul slot.toUInt64 8) rs])) _ E s
     rw [toAmd64_emitFwd0_one]; dsimp only [dir0ToAmd64]; rw [uint64_mul_slot_toNat]
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_stAddr64 rs
@@ -924,7 +925,7 @@ theorem emitSlotMem0_st_spec {symName : Sym0 → Sym} {h : Host} {k : Nat} (rs :
       (scalarUpdFlags_of_status_eq hst _)⟩
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
-    change _root_.Program.wp (toAmd64Program symName
+    change CodeWp x64CodeSem (toAmd64Program symName
       (emitFwd0 [Dir0.stSlotIdx .r10 rs, Dir0.movRI .r10 (UInt64.mul slot.toUInt64 8)])) _ E s
     rw [toAmd64_emitFwd0_two]; dsimp only [dir0ToAmd64, List.cons_append, List.nil_append]
     rw [uint64_mul_slot_toNat]

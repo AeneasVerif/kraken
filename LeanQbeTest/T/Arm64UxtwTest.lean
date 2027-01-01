@@ -23,6 +23,7 @@ public section
 
 namespace LeanQbeTest.T.Arm64UxtwTest
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64
 
 /-! ## 1. Helper predicates & negative/positive builder checks -/

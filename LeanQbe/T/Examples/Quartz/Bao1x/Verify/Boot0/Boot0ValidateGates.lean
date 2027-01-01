@@ -525,8 +525,9 @@ theorem step_sw_mmio {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     change evalEffectsMmio bao1xCfg.priv env _ st.tick st.mmioLog
       (match Mem.loadInt st.mach.data.dmem
         (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) 4 with | _ => _) uCause = _
-    rw [hNone]; dsimp only [evalEffectsMmio]
-    rw [bv32_setWidth_self, bv32_zeroExtend_self, pc64_add_nat])
+    rw [hNone]; dsimp only [evalEffectsMmio, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+    rw [bv32_setWidth_self, Int.toBytes_length, BitVec.ofInt_ofBytes_toBytes 32 4 rfl,
+      pc64_add_nat])
 
 theorem step_lw_mmio {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     {sz : Nat} {rd rs1 : Reg} {imm : Int64} (hPc : st.mach.pc = pc64 pc)
@@ -550,8 +551,9 @@ theorem step_lw_mmio {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32}
     change evalEffectsMmio bao1xCfg.priv env _ st.tick st.mmioLog
       (match Mem.loadInt st.mach.data.dmem
         (st.mach.data.regs.get rs1 + imm.toBitVec.setWidth 32) 4 with | _ => _) uCause = _
-    rw [hNone]; dsimp only [evalEffectsMmio]
-    rw [bv32_signExtend_self, bv32_zeroExtend_self, pc64_add_nat])
+    rw [hNone]; dsimp only [evalEffectsMmio, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+    rw [BitVec.ofInt_ofBytes_toBytes 32 4 rfl, bv32_signExtend_self, bv32_zeroExtend_self,
+      pc64_add_nat])
 
 /-- `rvSatAdd32 acc x = 0#32` iff BOTH `acc = 0#32` AND `x = 0#32`. -/
 theorem rvSatAdd32_eq_zero_iff (acc x : BitVec 32) :

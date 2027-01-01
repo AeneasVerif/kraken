@@ -23,7 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BRep.Amd64.NativeBRepHelixSweep
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 Kraken.X64
 open LeanQbe.T.Examples.BRep.Src.HelixSweep
 open LeanQbe.T.Examples.BRep.Build.HelixSweep
 
@@ -58,10 +58,10 @@ public theorem brepHxsX64_link :
       brepHelixSweepMod [] [] 0 4096 :=
   LinkedCert.ofSegs brepHxsX64Segs brepHxsX64_fns_eq brepHxsX64_link
 
-@[expose] public noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks g0)
-@[expose] public noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks g1)
-@[expose] public noncomputable def ds2 : _root_.Program := chunksCode (SegChunks.allChunks g2)
-@[expose] public noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks g3)
+@[expose] public noncomputable def ds0 : Program := chunksCode (SegChunks.allChunks g0)
+@[expose] public noncomputable def ds1 : Program := chunksCode (SegChunks.allChunks g1)
+@[expose] public noncomputable def ds2 : Program := chunksCode (SegChunks.allChunks g2)
+@[expose] public noncomputable def ds3 : Program := chunksCode (SegChunks.allChunks g3)
 
 public theorem brepHxsCode_eq_flatten :
     brepHxsX64Cert.code = [ds0, ds1, ds2, ds3].flatten := by

@@ -54,6 +54,7 @@ namespace LeanQbe.T.Examples.NumOpt.Amd64.SupportRecovery
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.Native
+open Kraken.X64
 open LeanQbe.T.Examples.NumOpt
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField

@@ -2082,9 +2082,12 @@ private theorem evalEffectsMmio_read_sound {env : MmioEnv 32} {priv : PrivMode}
   | done _ => injection h with hp; injection hp with _ h2; exact h2 ▸ hLog
   | require_read_access _ _ ih | require_write_access _ _ ih
     | require_exec_access _ _ ih => exact ih () h hLog
-  | nonmem_load _ a bits _ ih =>
+  | nonmem_load _ a bytes _ ih =>
       refine ih _ _ h fun v hv => ?_; rcases List.mem_cons.mp hv with heq | hmem
-      · cases heq; rw [hEnv tick]; exact BitVec.setWidth_eq _
+      · injection heq with ha hv' hb
+        have h4 : bytes = 4 := by omega
+        subst h4; subst ha; subst hv'
+        rw [hEnv tick]; exact BitVec.setWidth_eq _
       · exact hLog v hmem
   | nonmem_store _ _ _ _ ih =>
       refine ih _ h fun v hv => ?_; rcases List.mem_cons.mp hv with heq | hmem
@@ -2102,7 +2105,7 @@ private theorem evalEffectsMmio_read_sound {env : MmioEnv 32} {priv : PrivMode}
       cases priv with
       | U => cases h
       | M => injection h with hp; injection hp with _ h2; exact h2 ▸ hLog
-  | divide_error | unaligned_sp _ | undefined => cases h
+  | divide_error | unaligned_sp _ | nonmem_rmw _ _ _ _ _ _ | undefined => cases h
 
 private theorem mmioByteSteps_read_sound {img : ByteArray} {baseAddr : BitVec 32}
     {env : MmioEnv 32} {addr val : BitVec 32} (hEnv : ∀ t, env.mmioRead t addr 32 = val) :

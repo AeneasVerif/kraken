@@ -719,7 +719,7 @@ theorem coreIoExec_sw_popFifo {cid : CoreId} {c : BioCoreState} {sh : BioSharedS
     simp only [MachineData.store, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       MemWidth.bytes]
     rw [evalBioEffects_reqW, empty_loadInt4]
-    simp only [evalBioEffects, MemWidth.bits, BitVec.setWidth_eq, hpc]
+    simp only [evalBioEffects, Int.toBytes_length, ofBytes_toBytes_32, hpc]
     exact Prod.ext rfl (Prod.ext (hWr.2.2.2 g) rfl))
     (by simpa [applyBioIoOps, applyBioIoOp, shPop] using hWr.1) hWr.2.1 hWr.2.2.1
 
@@ -758,9 +758,9 @@ theorem coreIoExec_lw_pushFifo {cid : CoreId} {c : BioCoreState} {sh : BioShared
       simp only [MachineData.load, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
         MemWidth.bytes]
       rw [evalBioEffects_reqR, empty_loadInt4]
-      simp only [evalBioEffects, MachineData.setReg, MemWidth.bits, BitVec.signExtend_eq,
-        BitVec.setWidth_eq, isFenceOp, Bool.false_eq_true, ↓reduceIte, hpc, fifoReg,
-        checkWriteBlock, hw, applyDeviceWrite]
+      simp only [evalBioEffects, MachineData.setReg, MemWidth.bits, ofBytes_toBytes_32,
+        BitVec.signExtend_eq, BitVec.setWidth_eq, isFenceOp, Bool.false_eq_true, ↓reduceIte, hpc,
+        fifoReg, checkWriteBlock, hw, applyDeviceWrite]
       rfl)
     (sharedCommStateEq_refl _) rfl (fun _ _ => rfl)
 

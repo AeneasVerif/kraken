@@ -30,6 +30,7 @@ section
 
 namespace LeanQbeTest.T.X64ZextAddrRegressTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.RegaTestKit LeanQbeTest.T.X64DirPreds
 
 theorem x64_supportsAddrZextIdx_rfl :

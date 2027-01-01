@@ -28,6 +28,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 open Std Std.ExtHashMap
 
 /-! ## 1. Stack-Region Byte-to-Word Reconstruction (`region_exists_array64`) -/

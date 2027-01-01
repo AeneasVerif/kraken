@@ -108,9 +108,9 @@ theorem lkSfCoreVmArm64_bound_le_indMv :
   exact hle lkSfRtArm64AllBnds "lk_sf_corevm_exec_cb" 1024 (by t_kernel_rfl)
 
 private theorem noLitAddrProgRo_nil :
-    Arm64.Native.noLitAddrProgRo ([] : _root_.Program) = true := rfl
+    Arm64.Native.noLitAddrProgRo ([] : Kraken.AArch64.Program) = true := rfl
 
-private theorem noLitAddrProgRo_append_true {a b : _root_.Program}
+private theorem noLitAddrProgRo_append_true {a b : Kraken.AArch64.Program}
     (ha : Arm64.Native.noLitAddrProgRo a = true)
     (hb : Arm64.Native.noLitAddrProgRo b = true) :
     Arm64.Native.noLitAddrProgRo (List.append a b) = true := by

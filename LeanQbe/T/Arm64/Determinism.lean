@@ -33,6 +33,7 @@ public section
 namespace LeanQbe.T.Arm64.Determinism
 
 open Std.ExtHashMap
+open Kraken.AArch64
 open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Kissat.Build.Arm64.Full

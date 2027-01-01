@@ -24,7 +24,7 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open LeanQbe.T.Asm
+open LeanQbe.T.Asm Kraken.X64
 
 /-! ## 1. Bitfield & Low-Level Framing Types -/
 
@@ -1108,7 +1108,7 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
   | .W128, .movdqa d s => encodeSseMove "MOVDQA" true false 0x6F 0x7F resRip d s
   | .W128, .addps d s => encodeSseBinOp "ADDPS" false [0x0F, 0x58] none resRip d s
   | .W128, .subps d s => encodeSseBinOp "SUBPS" false [0x0F, 0x5C] none resRip d s
-  | .W128, .paddd d s => encodeSseBinOp "PADDD" true [0x0F, 0xFE] none resRip d s
+  | .W128, .padd .W32 d s => encodeSseBinOp "PADDD" true [0x0F, 0xFE] none resRip d s
   | .W128, .pshufb d s => encodeSseBinOp "PSHUFB" true [0x0F, 0x38, 0x00] none resRip d s
   | .W128, .sha256rnds2 d s => encodeSseBinOp "SHA256RNDS2" false [0x0F, 0x38, 0xCB] none resRip d s
   | .W128, .sha256msg1 d s => encodeSseBinOp "SHA256MSG1" false [0x0F, 0x38, 0xCC] none resRip d s
@@ -1133,8 +1133,8 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
           opcodes := [0x77] }
   | aw, .vmovups d s => encodeVexMove "VMOVUPS" 0#2 0x10 0x11 aw resRip d s
   | aw, .vmovdqu d s => encodeVexMove "VMOVDQU" 2#2 0x6F 0x7F aw resRip d s
-  | aw, .vpaddd d s1 s2 => encodeVpaddd aw resRip d s1 s2
-  | aw, .vpsrld d s imm => encodeVpsrld aw d s imm
+  | aw, .vpadd .W32 d s1 s2 => encodeVpaddd aw resRip d s1 s2
+  | aw, .vpsrl .W32 d s (.imm8 imm) => encodeVpsrld aw d s imm
   | .W128, .vaddsd (.xmm rd) (.xmm r1) s2 =>
     encodeVexScalar3 "VADDSD" 1#5 false 3#2 0x58 resRip rd r1 s2
   | .W128, .vsubsd (.xmm rd) (.xmm r1) s2 =>
@@ -1164,18 +1164,21 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
     encodeEvexPd3 "VPANDQ" 1#3 true 0xDB resRip rd r1 s2
   | .W512, .vpxorq (.zmm rd) (.zmm r1) s2 =>
     encodeEvexPd3 "VPXORQ" 1#3 true 0xEF resRip rd r1 s2
-  | .W512, .vpternlogd d s2 s3 imm => encodeEvexTernlogD resRip d s2 s3 imm
-  | .W512, .vpsrlq (.zmm rd) (.zmm rs) imm => encodeEvexShiftQ "VPSRLQ" 2#3 rd rs imm
-  | .W512, .vpsllq (.zmm rd) (.zmm rs) imm => encodeEvexShiftQ "VPSLLQ" 6#3 rd rs imm
+  | .W512, .vpternlog .W32 d s2 s3 imm => encodeEvexTernlogD resRip d s2 s3 imm
+  | .W512, .vpsrl .W64 (.avx (.zmm rd)) (.avx (.zmm rs)) (.imm8 imm) =>
+    encodeEvexShiftQ "VPSRLQ" 2#3 rd rs imm
+  | .W512, .vpsll .W64 (.avx (.zmm rd)) (.avx (.zmm rs)) (.imm8 imm) =>
+    encodeEvexShiftQ "VPSLLQ" 6#3 rd rs imm
   | .W512, .vbroadcastsd (.zmm rd) s => encodeEvexBroadcastSd resRip rd s
   | .W512, .vinsertf64x4 (.zmm rd) (.zmm r1) s2 imm =>
     encodeEvexInsert64x4 resRip rd r1 s2 imm
   | .W512, .vextractf64x4 d (.zmm rs) imm => encodeEvexExtract64x4 resRip d rs imm
-  | aw, .vpand rd r1 s2 => encodeVexPd3 "VPAND" 1#5 false 0xDB aw resRip rd r1 s2
-  | aw, .vpxor rd r1 s2 => encodeVexPd3 "VPXOR" 1#5 false 0xEF aw resRip rd r1 s2
-  | aw, .vpcmpeqd rd r1 s2 => encodeVexPd3 "VPCMPEQD" 1#5 false 0x76 aw resRip rd r1 s2
-  | aw, .vpsrlq rd rs imm => encodeVexShiftQ "VPSRLQ" 2#3 aw rd rs imm
-  | aw, .vpsllq rd rs imm => encodeVexShiftQ "VPSLLQ" 6#3 aw rd rs imm
+  | aw, .vpand (.avx rd) (.avx r1) s2 => encodeVexPd3 "VPAND" 1#5 false 0xDB aw resRip rd r1 s2
+  | aw, .vpxor (.avx rd) (.avx r1) s2 => encodeVexPd3 "VPXOR" 1#5 false 0xEF aw resRip rd r1 s2
+  | aw, .vpcmpeq .W32 (.avx rd) (.avx r1) s2 =>
+    encodeVexPd3 "VPCMPEQD" 1#5 false 0x76 aw resRip rd r1 s2
+  | aw, .vpsrl .W64 (.avx rd) (.avx rs) (.imm8 imm) => encodeVexShiftQ "VPSRLQ" 2#3 aw rd rs imm
+  | aw, .vpsll .W64 (.avx rd) (.avx rs) (.imm8 imm) => encodeVexShiftQ "VPSLLQ" 6#3 aw rd rs imm
   | aw, .vaddpd rd r1 s2 => encodeVexPd3 "VADDPD" 1#5 false 0x58 aw resRip rd r1 s2
   | aw, .vsubpd rd r1 s2 => encodeVexPd3 "VSUBPD" 1#5 false 0x5C aw resRip rd r1 s2
   | aw, .vmulpd rd r1 s2 => encodeVexPd3 "VMULPD" 1#5 false 0x59 aw resRip rd r1 s2
@@ -1190,6 +1193,10 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
 
 @[expose] def encodeNonBranchPacket (resRip : Nat → ConstExpr → Except String (BitVec 32)) :
     Instr → Except String EncPacket
+  | .regular aw w .nop =>
+    match nopLen? aw w with
+    | some len => encodeNopPacket len
+    | none => throw "unsupported nop width"
   | .regular .W64 w op =>
     match op with
     | .add d s => encodeAluOp .add w d s resRip
@@ -1349,9 +1356,6 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
                 opcodes := [0x0F, 0x18],
                 modrm? := some (match hint with | .t0 => 1#3 | _ => 2#3, .mem ma) }) resRip
       | .t2 | .nta => throw "unsupported prefetch hint"
-    | .nop len => do
-      if w != .W64 then throw "nop requires W64"
-      encodeNopPacket len
     | _ => throw "unsupported Kraken.X64 operation"
   | .avx .W64 aw op => encodeAvxPacket resRip aw op
   | _ => throw "unsupported Kraken.X64 instruction"
@@ -1416,6 +1420,7 @@ label-difference expressions via `lookup`. -/
     match evalWordBytesX64 n e with
     | some bs => .ok (bs.length, brIdx)
     | none => throw s!"invalid .word width={n}"
+  | .align _ _ | .nop _ | .nops _ => throw "unsupported pseudo directive"
   | .instr ins =>
     match isRelBranchInstr ins with
     | some (isJcc, _, res) => do
@@ -1456,6 +1461,7 @@ label-difference expressions via `lookup`. -/
     match evalWordBytesX64 n e with
     | some bs => .ok (bs, brIdx)
     | none => throw s!"invalid .word width={n}"
+  | .align _ _ | .nop _ | .nops _ => throw "unsupported pseudo directive"
   | .instr ins =>
     match isRelBranchInstr ins with
     | some (isJcc, cc, res) => do
@@ -1585,7 +1591,8 @@ theorem splitNopPad_sum (n : Nat) : (splitNopPad n).sum = n := by
 termination_by n
 
 @[expose] def nopDir (len : Nat) : Directive :=
-  .instr (.regular .W64 .W64 (.nop len))
+  let p := nopWidths len
+  .instr (.regular p.1 p.2 .nop)
 
 /-- Insert Option-A multi-byte `.nop` padding directives before each `.label l` according to
 `padNopsBeforeLabel l`. -/
@@ -1620,6 +1627,12 @@ theorem insertPadNops_dirsNopPadded (padNopsBeforeLabel : String → List Nat)
     .cons (.word n e) (insertPadNops_dirsNopPadded padNopsBeforeLabel hbounds rest)
   | .instr ins :: rest =>
     .cons (.instr ins) (insertPadNops_dirsNopPadded padNopsBeforeLabel hbounds rest)
+  | .align a p :: rest =>
+    .cons (.align a p) (insertPadNops_dirsNopPadded padNopsBeforeLabel hbounds rest)
+  | .nop sz :: rest =>
+    .cons (.nop sz) (insertPadNops_dirsNopPadded padNopsBeforeLabel hbounds rest)
+  | .nops n :: rest =>
+    .cons (.nops n) (insertPadNops_dirsNopPadded padNopsBeforeLabel hbounds rest)
 
 /-- Default fixed-width `rel32` x86-64 assembler (`RelaxChoices.allRel32`). -/
 @[expose] def assembleX64 (prog : Program) (entry? : Option String := none) :

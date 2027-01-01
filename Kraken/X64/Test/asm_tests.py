@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Test"))
 from asm_common import (  # noqa: E402
     BIN_DIR, Color, PROJECT_DIR, STACK_SIZE, TIMEOUT_SECONDS,
     collect_asm_files, colorize_unified_diff, compare_execution_states, compile_asm_binary,
-    ensure_binary_exists, get_undefined_flags, has_requires_tag, ld_stack_flag,
+    ensure_binary_exists, get_undefined_flags, ld_stack_flag,
     report_results_and_exit, run_kraken_runner, stack_section,
 )
 
@@ -22,7 +22,12 @@ REGS = [
     "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
 ]
 ZMMS = [f"zmm{i}" for i in range(32)]
-HAS_AVX512 = NATIVE_X64 and "avx512f" in Path("/proc/cpuinfo").read_text().split()
+CPU_FLAGS = set(Path("/proc/cpuinfo").read_text().split()) if NATIVE_X64 else set()
+HAS_AVX512 = "avx512f" in CPU_FLAGS
+HAS_AVX512BW = "avx512bw" in CPU_FLAGS
+HAS_AVX512VBMI = "avx512vbmi" in CPU_FLAGS
+HAS_VPCLMULQDQ = "vpclmulqdq" in CPU_FLAGS
+REQUIRED_FEATURES = ("avx512f", "avx512bw", "avx512vbmi", "vpclmulqdq")
 VECTOR_BYTES = 64
 FLAG_MAP = {"cf": 0, "pf": 2, "af": 4, "zf": 6, "sf": 7, "df": 10, "of": 11}
 STACK = 0x7ffecafee200
@@ -138,8 +143,17 @@ def run_kraken(path: Path) -> Tuple[Optional[ExecutionState], Optional[str]]:
     return run_kraken_runner([KRAKEN_RUNNER], path, lambda d: ExecutionState(regs=d["regs"], zmms=d["zmms"], flags=d["flags"]))
 
 
-def requires_avx512(path: Path) -> bool:
-    return has_requires_tag(path, "avx512f")
+def get_required_features(path: Path) -> List[str]:
+    features = []
+    for line in path.read_text().splitlines():
+        if line.startswith("# Requires:"):
+            for feat in (f.strip() for f in line.split(":", 1)[1].split(",")):
+                if not feat:
+                    continue
+                if feat not in REQUIRED_FEATURES:
+                    raise ValueError(f"{path}: unknown required feature {feat!r}")
+                features.append(feat)
+    return features
 
 
 def compare_states(
@@ -186,8 +200,9 @@ def test_roundtrip(asm_path: Path) -> Tuple[bool, str]:
 
 def test_file(path: Path) -> Tuple[bool, str]:
     print(f"{path.name:50}", end="", flush=True)
+    missing = [f for f in get_required_features(path) if f not in CPU_FLAGS]
     references = []
-    if HAS_AVX512 or not requires_avx512(path):
+    if not missing:
         references.append(("native", ()))
     if SDE_RUNNER:
         references.append(("SDE", (SDE_RUNNER, "-gnr", "--")))
@@ -202,7 +217,7 @@ def test_file(path: Path) -> Tuple[bool, str]:
         print(f"[{Color.RED}CRASH{Color.RESET}]")
         return False, kraken_err
     if not references:
-        print(f"[{Color.CYAN}SKIP{Color.RESET}] (needs AVX-512F or SDE)")
+        print(f"[{Color.CYAN}SKIP{Color.RESET}] (needs {', '.join(missing)} or SDE)")
         return True, ""
 
     undefined_flags = get_undefined_flags(path)

@@ -50,7 +50,7 @@ set_option genSizeOfSpec false
 
 namespace LeanQbe.T.Arm64.AsmV2.ImageCheck
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 open LeanQbe.T.Asm
 open LeanQbe.T.Arm64
 open LeanQbe.T.Arm64.AsmV2
@@ -459,6 +459,8 @@ private theorem walkWith_spec (d : ImageLit) (chk : Nat → Instr → Bool) :
       rw [h1, codeBytes_cons]; dsimp only [arm64DirSize]; omega
   | .byteArray _ :: _, _, _, _, _, h => by dsimp only [ImageLit.walkWith] at h; cases h
   | .word _ _ :: _, _, _, _, _, h => by dsimp only [ImageLit.walkWith] at h; cases h
+  | .align _ _ :: _, _, _, _, _, h | .nop _ :: _, _, _, _, _, h
+  | .nops _ :: _, _, _, _, _, h => by dsimp only [ImageLit.walkWith] at h; cases h
 
 private theorem walkWith_append (d : ImageLit) (chk : Nat → Instr → Bool) :
     ∀ (a b : Program) (pc m : Nat),
@@ -476,6 +478,7 @@ private theorem walkWith_append (d : ImageLit) (chk : Nat → Instr → Bool) :
     · exact walkWith_append d chk a b (pc + 4) m
   | .byteArray _ :: _, _, _, _ => rfl
   | .word _ _ :: _, _, _, _ => rfl
+  | .align _ _ :: _, _, _, _ | .nop _ :: _, _, _, _ | .nops _ :: _, _, _, _ => rfl
 
 /-- Checking `a ++ b` is checking `a`, then `b` from where `a` ended: per-chunk checks compose. -/
 public theorem ImageLit.walk_append (d : ImageLit) (a b : Program) (pc m : Nat) :
@@ -513,6 +516,8 @@ private theorem walk_noPageRel (d : ImageLit) :
   | .byteArray _ :: _, _, _, _, _, h => by
     dsimp only [ImageLit.walk, ImageLit.walkWith] at h; cases h
   | .word _ _ :: _, _, _, _, _, h => by dsimp only [ImageLit.walk, ImageLit.walkWith] at h; cases h
+  | .align _ _ :: _, _, _, _, _, h | .nop _ :: _, _, _, _, _, h
+  | .nops _ :: _, _, _, _, _, h => by dsimp only [ImageLit.walk, ImageLit.walkWith] at h; cases h
 
 /-- Two consecutive chunk checks give the check of their concatenation. -/
 public theorem ImageLit.walk_append_of (d : ImageLit) {a b : Program} {pc m : Nat}
@@ -652,6 +657,18 @@ private theorem mem_progLabels :
     obtain ⟨k, hk, ho⟩ := mem_progLabels ds (pc + n) l off h
     refine ⟨k + 1, hk, ?_⟩
     rw [ho, List.take_succ_cons, codeBytes_cons]; simp only [arm64DirSize]; omega
+  | .align _ _ :: ds, pc, l, off, h => by
+    obtain ⟨k, hk, ho⟩ := mem_progLabels ds pc l off h
+    refine ⟨k + 1, hk, ?_⟩
+    rw [ho, List.take_succ_cons, codeBytes_cons]; simp only [arm64DirSize]; omega
+  | .nop _ :: ds, pc, l, off, h => by
+    obtain ⟨k, hk, ho⟩ := mem_progLabels ds (pc + 4) l off h
+    refine ⟨k + 1, hk, ?_⟩
+    rw [ho, List.take_succ_cons, codeBytes_cons]; simp only [arm64DirSize]; omega
+  | .nops n :: ds, pc, l, off, h => by
+    obtain ⟨k, hk, ho⟩ := mem_progLabels ds (pc + n) l off h
+    refine ⟨k + 1, hk, ?_⟩
+    rw [ho, List.take_succ_cons, codeBytes_cons]; simp only [arm64DirSize]; omega
 
 private theorem lookupLabel_mem {T : List (String × Nat)} {sym : String} {off : Nat}
     (h : lookupLabel T sym = some off) : (sym, off) ∈ T := by
@@ -729,6 +746,7 @@ private def DirOk (DecodeRel : Arm64V2DecodeRel) (text : ByteArray) (base : Int6
   | .label _ => True
   | .byteArray bs => (text.extract off (off + bs.size)).data.toList = bs.data.toList
   | .word n e => ∃ bs, arm64EvalWord n e = some bs ∧ (text.extract off (off + n)).data.toList = bs
+  | .align _ _ | .nop _ | .nops _ => False
   | .instr inst =>
     ∀ tail : List UInt8, DecodeRel base labelsNat poolAddr
       ((text.extract off (off + 4)).data.toList ++ tail) 4 inst (base + Int64.ofNat off) labels
@@ -788,6 +806,7 @@ private theorem refines_of_segOk (DecodeRel : Arm64V2DecodeRel) (text : ByteArra
   | label l => rfl
   | byteArray bs => rw [hdir] at hd; exact hd
   | word n e => rw [hdir] at hd; exact hd
+  | align _ _ | nop _ | nops _ => rw [hdir] at hd; exact hd
   | instr inst =>
     rw [hdir] at hd
     exact ⟨show (1 : Nat) ≤ 4 by decide, Nat.le_refl 4, hd⟩
@@ -822,6 +841,8 @@ private theorem walkWith_segOk (DecodeRel : Arm64V2DecodeRel) (d : ImageLit)
         (walkWith_segOk DecodeRel d chk base labelsNat labels hchk ds (pc + 4) m pc' m' h hle)
   | .byteArray _ :: _, _, _, _, _, h, _ => by dsimp only [ImageLit.walkWith] at h; cases h
   | .word _ _ :: _, _, _, _, _, h, _ => by dsimp only [ImageLit.walkWith] at h; cases h
+  | .align _ _ :: _, _, _, _, _, h, _ | .nop _ :: _, _, _, _, _, h, _
+  | .nops _ :: _, _, _, _, _, h, _ => by dsimp only [ImageLit.walkWith] at h; cases h
 
 /-- Per-instruction soundness of non-page-relative `ImageLit.instrOk` into
 `ArmXmlKrakenDecodeRel` (intermediate layer lifted to `byteSem` which enforces `base % 4 = 0`). -/
@@ -1325,6 +1346,9 @@ private theorem definedLabels_eq_map :
   | .instr _ :: ds, pc => definedLabels_eq_map ds (pc + 4)
   | .byteArray b :: ds, pc => definedLabels_eq_map ds (pc + b.size)
   | .word n _ :: ds, pc => definedLabels_eq_map ds (pc + n)
+  | .align _ _ :: ds, pc => definedLabels_eq_map ds pc
+  | .nop _ :: ds, pc => definedLabels_eq_map ds (pc + 4)
+  | .nops n :: ds, pc => definedLabels_eq_map ds (pc + n)
 
 private theorem definedLabels_prog (d : ImageLit) (dirs : Program) :
     _root_.Program.definedLabels (d.prog dirs) = _root_.Program.definedLabels dirs := by
@@ -1335,7 +1359,7 @@ private theorem definedLabels_prog (d : ImageLit) (dirs : Program) :
     obtain ⟨j, hj⟩ := List.getElem?_of_mem hx
     cases x with
     | label l => exact absurd hj (poolTail_not_label d j l)
-    | instr _ | byteArray _ | word _ _ => rfl
+    | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => rfl
   unfold ImageLit.prog
   unfold _root_.Program.definedLabels at htail ⊢
   rw [List.filterMap_append, htail, List.append_nil]
@@ -1524,13 +1548,13 @@ def instrLabel? : Instr → Option String
 def dirTag (d : Directive) : Nat :=
   Kraken.Directive.casesOn d
     (fun ins => bif (instrLabel? ins).isSome then 2 else 1)
-    (fun _ => 0) (fun _ => 3) (fun _ _ => 3)
+    (fun _ => 0) (fun _ => 3) (fun _ _ => 3) (fun _ _ => 3) (fun _ => 3) (fun _ => 3)
 
 /-- Label defined by a label directive, or label operand of an instruction (`""` if none). -/
 def dirName (d : Directive) : String :=
   Kraken.Directive.casesOn d
     (fun ins => (instrLabel? ins).getD "")
-    (fun l => l) (fun _ => "") (fun _ _ => "")
+    (fun l => l) (fun _ => "") (fun _ _ => "") (fun _ _ => "") (fun _ => "") (fun _ => "")
 
 /-- `u.toNat + 1` for the constant `u` of a literal-pool load, `0` for any other directive. -/
 def dirPool (d : Directive) : Nat :=
@@ -1539,7 +1563,7 @@ def dirPool (d : Directive) : Nat :=
       Option.casesOn (isPoolLoad ins) 0 fun e =>
         Except.casesOn (evalConstInt e) (fun _ => 0)
           (fun v => (UInt64.ofBitVec (BitVec.ofInt 64 v)).toNat + 1))
-    (fun _ => 0) (fun _ => 0) (fun _ _ => 0)
+    (fun _ => 0) (fun _ => 0) (fun _ _ => 0) (fun _ _ => 0) (fun _ => 0) (fun _ => 0)
 
 /-- Untrusted Pass-1 metadata emitted by `arm64_meta_shard`. -/
 structure Arm64ChunkMeta where

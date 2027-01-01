@@ -38,6 +38,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.Native
+open Kraken.X64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -46,14 +47,14 @@ open LeanQbe.T.Examples.BRep.Src.VKernelFillet
 open LeanQbe.T.Examples.BRep.Amd64.NativeBRepVKernelFillet
 
 private theorem x64_vkf2_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
     rw [hpc]; rcases hra with hlt | hgt <;> omega
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
-private noncomputable abbrev x64Vkf2ByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev x64Vkf2ByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := x64Machine
   CodeLoaded := X64V2CodeLoaded XedKrakenDecodeRel
   ProgClean := fun p => noBareRelLabelProg p = true
@@ -65,7 +66,7 @@ private noncomputable abbrev x64Vkf2ByteSemOps : ByteSemOps _root_.Instr ConstEx
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem x64Vkf2ByteSemBridge : ByteSemBridge x64Vkf2ByteSemOps where
   hLoaded := x64LoadedOk XedKrakenDecodeRel
@@ -85,26 +86,27 @@ private theorem x64Vkf2ByteSemBridge : ByteSemBridge x64Vkf2ByteSemOps where
   hBaseOfByteSteps := fun _ _ _ _ _ => trivial
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => hload.refines_prog.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => x64_vkf2_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun _ hload _ hno hpk hpc => by
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     exact (stepB_eq_instr_interp_of_loaded_core hload hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
   hByteWp := fun _ _ _ _ _ =>
@@ -115,7 +117,7 @@ private theorem x64Vkf2ByteSemBridge : ByteSemBridge x64Vkf2ByteSemOps where
 private theorem x64_vkf2_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepVKernelFilletUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (hfit : baseAddr.toUInt64.toNat + brepVkFilletImg.text.size < 2 ^ 64)
     (hent : brepVkFilletImg.entry? fn = some off)
@@ -198,7 +200,7 @@ private theorem x64_vkf2_byteStep_of_nativeSpec
 
 private theorem x64_vkf2_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       x64BenchAbi.stackPre s (0x1234 : Int64) ∧
       s.regs.get64 .rdi = a0 ∧ s.regs.get64 .rsi = a1 ∧ s.regs.get64 .rdx = a2 ∧
       s.regs.get64 .rcx = a3 ∧ s.regs.get64 .r8 = a4 ∧ s.regs.get64 .r9 = a5 ∧
@@ -233,7 +235,7 @@ public section
 with `rax = 1#64`, exact bevel plane + trim lines in memory, and exact `CReal³` incidence &
 positive clearance! -/
 theorem vkFilletV2_x64_chamfer_dihedral_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr outPtr : BitVec 64} {inp : VkFilletDihedralChamferInModel}
     {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepVkFilletImg.text.size < 2 ^ 64)
@@ -244,7 +246,7 @@ theorem vkFilletV2_x64_chamfer_dihedral_total
     (hRo : ∀ mR, R mR → VkFilletDihedralChamferInRoAt inPtr inp mR)
     (hmem : s.dmem =⋆ (VkFilletDihedralChamferOutSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkFilletImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let o := vkFilletComputeDihedralChamfer inp
@@ -278,7 +280,7 @@ theorem vkFilletV2_x64_chamfer_dihedral_total
 with `rax = 1#64`, exact conical countersink descriptor in memory, and `F_cone(p) = 0` on BOTH
 plane-trim and cylinder-trim circles in `CReal³`! -/
 theorem vkFilletV2_x64_countersink_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {frPtr inPtr outPtr : BitVec 64} {fr : VkFilletFrameModel}
     {inp : VkFilletCountersinkInModel} {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepVkFilletImg.text.size < 2 ^ 64)
@@ -290,7 +292,7 @@ theorem vkFilletV2_x64_countersink_total
     (hRo : ∀ mR, R mR → VkFilletFrameRoAt frPtr fr mR ∧ VkFilletCountersinkInRoAt inPtr inp mR)
     (hmem : s.dmem =⋆ (VkFilletCountersinkOutSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkFilletImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let o := vkFilletComputeCountersink fr inp
@@ -321,7 +323,7 @@ theorem vkFilletV2_x64_countersink_total
 with `rax = 1#64`, exact general dihedral cylindrical fillet in memory, and exact `CReal³` `G^1`
 tangency along both trim lines! -/
 theorem vkFilletV2_x64_dihedral_cyl_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr outPtr : BitVec 64} {inp : VkFilletDihedralCylInModel}
     {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepVkFilletImg.text.size < 2 ^ 64)
@@ -332,7 +334,7 @@ theorem vkFilletV2_x64_dihedral_cyl_total
     (hRo : ∀ mR, R mR → VkFilletDihedralCylInRoAt inPtr inp mR)
     (hmem : s.dmem =⋆ (VkFilletDihedralCylOutSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkFilletImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let o := vkFilletComputeDihedralCyl inp
@@ -369,7 +371,7 @@ theorem vkFilletV2_x64_dihedral_cyl_total
 with `rax = 1#64`, exact non-spindle toroidal fillet in memory, and degree-4 `TOROIDAL_SURFACE`
 `G^1` tangency along BOTH plane & cylinder rings in `CReal³`! -/
 theorem vkFilletV2_x64_plane_cyl_torus_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {frPtr inPtr outPtr : BitVec 64} {fr : VkFilletFrameModel}
     {inp : VkFilletPlaneCylTorusInModel} {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepVkFilletImg.text.size < 2 ^ 64)
@@ -382,7 +384,7 @@ theorem vkFilletV2_x64_plane_cyl_torus_total
       VkFilletPlaneCylTorusInRoAt inPtr inp mR)
     (hmem : s.dmem =⋆ (VkFilletPlaneCylTorusOutSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkFilletImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let o := vkFilletComputePlaneCylTorusV2 fr inp
@@ -426,7 +428,7 @@ theorem vkFilletV2_x64_plane_cyl_torus_total
 with `rax = 1#64`, exact 3-plane corner sphere in memory, and exact `CReal³` `G^1` tangency to
 all 3 planes! -/
 theorem vkFilletV2_x64_corner_sphere_general_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr outPtr : BitVec 64} {inp : VkFilletCornerSphereInModel}
     {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepVkFilletImg.text.size < 2 ^ 64)
@@ -437,7 +439,7 @@ theorem vkFilletV2_x64_corner_sphere_general_total
     (hRo : ∀ mR, R mR → VkFilletCornerSphereInRoAt inPtr inp mR)
     (hmem : s.dmem =⋆ (VkFilletCornerSphereOutSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepVkFilletImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let o := vkFilletComputeCornerSphereGeneral inp
@@ -481,7 +483,7 @@ theorem vkFilletV2_x64_corner_sphere_general_total
 Executes `brep_vkfillet_chamfer_cyl_countersink` on a tilted 3D circular-hole countersink from a
 concrete x86-64 machine state, proving `rax = 1#64` and `F_cone(p) = 0` on both trim circles! -/
 theorem vkFilletV2_x64_countersink_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepVkFilletImg.entry? "brep_vkfillet_chamfer_cyl_countersink" = some off ∧
       off < brepVkFilletImg.text.size ∧
       x64BenchAbi.stackPre s (0x1234 : Int64) ∧
@@ -520,7 +522,7 @@ theorem vkFilletV2_x64_countersink_witness :
 Executes `brep_vkfillet_blend_plane_cyl_torus` on a tilted 3D outer-boss non-spindle torus fillet
 from a concrete x86-64 machine state, proving `rax = 1#64` and `F_torus = 0` on both rings! -/
 theorem vkFilletV2_x64_torus_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepVkFilletImg.entry? "brep_vkfillet_blend_plane_cyl_torus" = some off ∧
       off < brepVkFilletImg.text.size ∧
       x64BenchAbi.stackPre s (0x1234 : Int64) ∧

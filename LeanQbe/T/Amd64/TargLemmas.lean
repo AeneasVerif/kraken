@@ -36,7 +36,7 @@ public section
 namespace LeanQbe.T.Amd64
 
 open Std Std.ExtHashMap
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 /-! ## 1. Structural `Rega.LabelClean x64Target.toIsa` -/
 
@@ -191,6 +191,7 @@ theorem x64_postPair_lowerFn_tables_ro_correct
 /-- Size per x64 directive under `x64UniformLayout`. -/
 @[expose, reducible] def x64DirSize (d : Directive) : Nat :=
   Kraken.Directive.casesOn d (fun _ => 4) (fun _ => 0) (fun arr => arr.size) (fun bytes _ => bytes)
+    (fun _ _ => 0) (fun _ => 4) (fun bytes => bytes)
 
 /-- Kernel-reducible check that laying out `p` under `x64UniformLayout` fits in `2 ^ 64` bytes. -/
 @[expose] def x64ProgSmall (p : List Directive) : Bool :=
@@ -227,6 +228,7 @@ theorem x64UniformLayout_small (p : List Directive) (h : x64ProgSmall p = true) 
 
 @[expose] def x64LabelOf? (d : Directive) : Option String :=
   Kraken.Directive.casesOn d (fun _ => none) (fun l => some l) (fun _ => none) (fun _ _ => none)
+    (fun _ _ => none) (fun _ => none) (fun _ => none)
 
 theorem x64_definedLabels_eq (prog : List Directive) :
     _root_.Program.definedLabels prog = prog.filterMap x64LabelOf? := by

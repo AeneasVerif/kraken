@@ -33,6 +33,7 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.X64.LcnfRuntime
 
 open Std.ExtHashMap
+open Kraken.X64
 open Kraken (Labels)
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec

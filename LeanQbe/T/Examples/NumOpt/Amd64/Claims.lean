@@ -82,6 +82,7 @@ namespace LeanQbe.T.Examples.NumOpt.Amd64.Claims
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.Native
+open Kraken.X64
 open LeanQbe.T.Examples.NumOpt
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
@@ -219,7 +220,7 @@ private theorem effectsAll_mono (eff : Effects) {P Q : MachineState → Prop}
   induction eff with
   | done _ => exact h _ hall
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hall
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact hall
   | undefined _ ih => exact fun v => ih v (hall v)
   | require_read_access _ _ ih | require_write_access _ _ ih
   | require_exec_access _ _ ih => exact ih () hall
@@ -229,7 +230,7 @@ private theorem effectsAll_and_reach (eff : Effects) {P : MachineState → Prop}
   induction eff with
   | done _ => exact ⟨hall, rfl⟩
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hall
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact hall
   | undefined _ ih =>
     exact fun v => effectsAll_mono _ (fun _ ⟨hp, hr⟩ => ⟨hp, ⟨v, hr⟩⟩) (ih v (hall v))
   | require_read_access _ _ ih | require_write_access _ _ ih

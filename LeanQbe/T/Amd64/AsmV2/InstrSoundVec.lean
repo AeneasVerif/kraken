@@ -19,6 +19,8 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
+open Kraken.X64
+
 
 /-! ## 1. Legacy SSE & AVX2 Packet Validity and Operand Role Bridge Helpers -/
 
@@ -419,11 +421,23 @@ theorem encodeAvxPacket_len_eq
     | vpandq rd r1 s2 | vpxorq rd r1 s2 =>
       cases rd with | zmm _ => cases r1 with | zmm _ =>
       unfold encodeAvxPacket at h1 h2; exact encodeEvexPd3_len_eq _ _ _ _ h1 h2
-    | vpternlogd d s2 s3 imm =>
+    | vpternlog n d s2 s3 imm =>
+      cases n <;> try (cases h1; done)
       unfold encodeAvxPacket at h1 h2; exact encodeEvexTernlogD_len_eq h1 h2
-    | vpsrlq rd rs _ | vpsllq rd rs _ =>
-      cases rd with | zmm _ => cases rs with | zmm _ =>
-      unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
+    | vpsrl n d s sc | vpsll n d s sc =>
+      cases n with
+      | W8 | W16 => cases h1
+      | W32 =>
+        cases sc with
+        | regOrMem _ => cases h1
+        | imm8 _ => unfold encodeAvxPacket encodeVpsrld at h1; cases h1
+      | W64 =>
+        cases d with | mem _ => cases h1 | avx rd =>
+        cases rd with | zmm _ =>
+        cases s with | mem _ => cases h1 | avx rs =>
+        cases rs with | zmm _ =>
+        cases sc with | regOrMem _ => cases h1 | imm8 _ =>
+        unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
     | vbroadcastsd rd s =>
       cases rd with | zmm _ =>
       unfold encodeAvxPacket at h1 h2; exact encodeEvexBroadcastSd_len_eq h1 h2
@@ -433,23 +447,54 @@ theorem encodeAvxPacket_len_eq
     | vextractf64x4 d rs imm =>
       cases rs with | zmm _ =>
       unfold encodeAvxPacket at h1 h2; exact encodeEvexExtract64x4_len_eq h1 h2
+    | vpand d s1 _ | vpxor d s1 _ =>
+      cases d <;> cases s1 <;>
+        (unfold encodeAvxPacket at h1; try (unfold encodeVexPd3 at h1); cases h1)
+    | vpcmpeq n d s1 _ =>
+      cases n <;> try (cases h1; done)
+      cases d <;> cases s1 <;>
+        (unfold encodeAvxPacket at h1; try (unfold encodeVexPd3 at h1); cases h1)
+    | vpadd n _ _ _ =>
+      cases n <;> (unfold encodeAvxPacket at h1; try (unfold encodeVpaddd at h1); cases h1)
     | _ => cases h1
   | W256 =>
     cases op with
     | vmovups d s | vmovdqu d s =>
       unfold encodeAvxPacket at h1 h2
       exact encodeVexMove_len_eq _ _ _ _ .W256 h1 h2
-    | vpaddd d s1 s2 =>
+    | vpadd n d s1 s2 =>
+      cases n <;> try (cases h1; done)
       unfold encodeAvxPacket at h1 h2
       exact encodeVpaddd_len_eq .W256 h1 h2
-    | vpsrld d s imm =>
+    | vpsrl n d s sc =>
+      cases n with
+      | W32 =>
+        cases sc with | regOrMem _ => cases h1 | imm8 _ =>
+        unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
+      | W64 =>
+        cases d with | mem _ => cases h1 | avx _ =>
+        cases s with | mem _ => cases h1 | avx _ =>
+        cases sc with | regOrMem _ => cases h1 | imm8 _ =>
+        unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
+      | W8 | W16 => cases h1
+    | vpsll n d s sc =>
+      cases n <;> try (cases h1; done)
+      cases d with | mem _ => cases h1 | avx _ =>
+      cases s with | mem _ => cases h1 | avx _ =>
+      cases sc with | regOrMem _ => cases h1 | imm8 _ =>
       unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
-    | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2
+    | vpand d s1 s2 | vpxor d s1 s2 =>
+      cases d with | mem _ => cases h1 | avx _ =>
+      cases s1 with | mem _ => cases h1 | avx _ =>
+      unfold encodeAvxPacket at h1 h2; exact encodeVexPd3_len_eq _ _ _ _ .W256 h1 h2
+    | vpcmpeq n d s1 s2 =>
+      cases n <;> try (cases h1; done)
+      cases d with | mem _ => cases h1 | avx _ =>
+      cases s1 with | mem _ => cases h1 | avx _ =>
+      unfold encodeAvxPacket at h1 h2; exact encodeVexPd3_len_eq _ _ _ _ .W256 h1 h2
     | vaddpd rd r1 s2 | vsubpd rd r1 s2 | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2
     | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
       unfold encodeAvxPacket at h1 h2; exact encodeVexPd3_len_eq _ _ _ _ .W256 h1 h2
-    | vpsrlq _ _ _ | vpsllq _ _ _ =>
-      unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
     | vbroadcastsd rd s =>
       cases rd with | ymm _ =>
       unfold encodeAvxPacket at h1 h2; exact encodeVbroadcastsd_len_eq h1 h2
@@ -479,9 +524,13 @@ theorem encodeAvxPacket_len_eq
     | movaps d s | movdqu d s | movdqa d s =>
       unfold encodeAvxPacket at h1 h2
       exact encodeSseMove_len_eq _ _ _ _ _ h1 h2
-    | addps d s | subps d s | paddd d s | pshufb d s
+    | addps d s | subps d s | pshufb d s
     | sha256rnds2 d s | sha256msg1 d s | sha256msg2 d s
     | pshufd d s _ | palignr d s _ | pblendw d s _ =>
+      unfold encodeAvxPacket at h1 h2
+      exact encodeSseBinOp_len_eq _ _ _ _ h1 h2
+    | padd n d s =>
+      cases n <;> try (cases h1; done)
       unfold encodeAvxPacket at h1 h2
       exact encodeSseBinOp_len_eq _ _ _ _ h1 h2
     | vmovIn n rd s =>
@@ -509,14 +558,32 @@ theorem encodeAvxPacket_len_eq
     | vmovq rd rs =>
       cases rd with | xmm _ => cases rs with | xmm _ =>
       unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
-    | vzeroupper | vpsrld _ _ _ =>
+    | vzeroupper =>
       unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
     | vmovups d s | vmovdqu d s =>
       unfold encodeAvxPacket at h1 h2
       exact encodeVexMove_len_eq _ _ _ _ .W128 h1 h2
-    | vpaddd d s1 s2 =>
+    | vpadd n d s1 s2 =>
+      cases n <;> try (cases h1; done)
       unfold encodeAvxPacket at h1 h2
       exact encodeVpaddd_len_eq .W128 h1 h2
+    | vpsrl n d s sc =>
+      cases n with
+      | W32 =>
+        cases sc with | regOrMem _ => cases h1 | imm8 _ =>
+        unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
+      | W64 =>
+        cases d with | mem _ => cases h1 | avx _ =>
+        cases s with | mem _ => cases h1 | avx _ =>
+        cases sc with | regOrMem _ => cases h1 | imm8 _ =>
+        unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
+      | W8 | W16 => cases h1
+    | vpsll n d s sc =>
+      cases n <;> try (cases h1; done)
+      cases d with | mem _ => cases h1 | avx _ =>
+      cases s with | mem _ => cases h1 | avx _ =>
+      cases sc with | regOrMem _ => cases h1 | imm8 _ =>
+      unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
     | vaddsd rd r1 s2 | vsubsd rd r1 s2 | vmulsd rd r1 s2
     | vdivsd rd r1 s2 | vsqrtsd rd r1 s2 | vfmadd231sd rd r1 s2 =>
       cases rd with | xmm _ => cases r1 with | xmm _ =>
@@ -529,12 +596,18 @@ theorem encodeAvxPacket_len_eq
       unfold encodeAvxPacket at h1 h2; exact encodeVcvtsi2sd_len_eq n h1 h2
     | vcvttsd2si n rd s =>
       unfold encodeAvxPacket at h1 h2; exact encodeVcvttsd2si_len_eq n h1 h2
-    | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2
+    | vpand d s1 s2 | vpxor d s1 s2 =>
+      cases d with | mem _ => cases h1 | avx _ =>
+      cases s1 with | mem _ => cases h1 | avx _ =>
+      unfold encodeAvxPacket at h1 h2; exact encodeVexPd3_len_eq _ _ _ _ .W128 h1 h2
+    | vpcmpeq n d s1 s2 =>
+      cases n <;> try (cases h1; done)
+      cases d with | mem _ => cases h1 | avx _ =>
+      cases s1 with | mem _ => cases h1 | avx _ =>
+      unfold encodeAvxPacket at h1 h2; exact encodeVexPd3_len_eq _ _ _ _ .W128 h1 h2
     | vaddpd rd r1 s2 | vsubpd rd r1 s2 | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2
     | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
       unfold encodeAvxPacket at h1 h2; exact encodeVexPd3_len_eq _ _ _ _ .W128 h1 h2
-    | vpsrlq _ _ _ | vpsllq _ _ _ =>
-      unfold encodeAvxPacket at h1 h2; rw [h1] at h2; cases h2; rfl
     | _ => cases h1
 
 theorem encodeAvxPacket_ok_zero_of_ok
@@ -617,11 +690,23 @@ theorem encodeAvxPacket_ok_zero_of_ok
     | vpandq rd r1 s2 | vpxorq rd r1 s2 =>
       cases rd with | zmm _ => cases r1 with | zmm _ =>
       unfold encodeAvxPacket at h ⊢; exact encodeEvexPd3_ok_zero _ _ _ _ h
-    | vpternlogd d s2 s3 imm =>
+    | vpternlog n d s2 s3 imm =>
+      cases n <;> try (cases h; done)
       unfold encodeAvxPacket at h ⊢; exact encodeEvexTernlogD_ok_zero h
-    | vpsrlq rd rs _ | vpsllq rd rs _ =>
-      cases rd with | zmm _ => cases rs with | zmm _ =>
-      unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
+    | vpsrl n d s sc | vpsll n d s sc =>
+      cases n with
+      | W8 | W16 => cases h
+      | W32 =>
+        cases sc with
+        | regOrMem _ => cases h
+        | imm8 _ => unfold encodeAvxPacket encodeVpsrld at h; cases h
+      | W64 =>
+        cases d with | mem _ => cases h | avx rd =>
+        cases rd with | zmm _ =>
+        cases s with | mem _ => cases h | avx rs =>
+        cases rs with | zmm _ =>
+        cases sc with | regOrMem _ => cases h | imm8 _ =>
+        unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
     | vbroadcastsd rd s =>
       cases rd with | zmm _ =>
       unfold encodeAvxPacket at h ⊢; exact encodeEvexBroadcastSd_ok_zero h
@@ -631,19 +716,52 @@ theorem encodeAvxPacket_ok_zero_of_ok
     | vextractf64x4 d rs imm =>
       cases rs with | zmm _ =>
       unfold encodeAvxPacket at h ⊢; exact encodeEvexExtract64x4_ok_zero h
+    | vpand d s1 _ | vpxor d s1 _ =>
+      cases d <;> cases s1 <;>
+        (unfold encodeAvxPacket at h; try (unfold encodeVexPd3 at h); cases h)
+    | vpcmpeq n d s1 _ =>
+      cases n <;> try (cases h; done)
+      cases d <;> cases s1 <;>
+        (unfold encodeAvxPacket at h; try (unfold encodeVexPd3 at h); cases h)
+    | vpadd n _ _ _ =>
+      cases n <;> (unfold encodeAvxPacket at h; try (unfold encodeVpaddd at h); cases h)
     | _ => cases h
   | W256 =>
     cases op with
     | vmovups d s | vmovdqu d s =>
       unfold encodeAvxPacket at h ⊢; exact hVexMove _ _ _ _ .W256 d s h
-    | vpaddd d s1 s2 =>
+    | vpadd n d s1 s2 =>
+      cases n <;> try (cases h; done)
       unfold encodeAvxPacket at h ⊢; exact hVpaddd .W256 d s1 s2 h
-    | vpsrld _ _ _ => unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
-    | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2
+    | vpsrl n d s sc =>
+      cases n with
+      | W32 =>
+        cases sc with | regOrMem _ => cases h | imm8 _ =>
+        unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
+      | W64 =>
+        cases d with | mem _ => cases h | avx _ =>
+        cases s with | mem _ => cases h | avx _ =>
+        cases sc with | regOrMem _ => cases h | imm8 _ =>
+        unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
+      | W8 | W16 => cases h
+    | vpsll n d s sc =>
+      cases n <;> try (cases h; done)
+      cases d with | mem _ => cases h | avx _ =>
+      cases s with | mem _ => cases h | avx _ =>
+      cases sc with | regOrMem _ => cases h | imm8 _ =>
+      unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
+    | vpand d s1 s2 | vpxor d s1 s2 =>
+      cases d with | mem _ => cases h | avx _ =>
+      cases s1 with | mem _ => cases h | avx _ =>
+      unfold encodeAvxPacket at h ⊢; exact encodeVexPd3_ok_zero _ _ _ _ .W256 h
+    | vpcmpeq n d s1 s2 =>
+      cases n <;> try (cases h; done)
+      cases d with | mem _ => cases h | avx _ =>
+      cases s1 with | mem _ => cases h | avx _ =>
+      unfold encodeAvxPacket at h ⊢; exact encodeVexPd3_ok_zero _ _ _ _ .W256 h
     | vaddpd rd r1 s2 | vsubpd rd r1 s2 | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2
     | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
       unfold encodeAvxPacket at h ⊢; exact encodeVexPd3_ok_zero _ _ _ _ .W256 h
-    | vpsrlq _ _ _ | vpsllq _ _ _ => unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
     | vbroadcastsd rd s =>
       cases rd with | ymm _ =>
       unfold encodeAvxPacket at h ⊢; exact encodeVbroadcastsd_ok_zero h
@@ -670,9 +788,12 @@ theorem encodeAvxPacket_ok_zero_of_ok
       | .mem _, .mem _ => cases h
     | movaps d s | movdqu d s | movdqa d s =>
       unfold encodeAvxPacket at h ⊢; exact hSseMove _ _ _ _ _ d s h
-    | addps d s | subps d s | paddd d s | pshufb d s
+    | addps d s | subps d s | pshufb d s
     | sha256rnds2 d s | sha256msg1 d s | sha256msg2 d s
     | pshufd d s _ | palignr d s _ | pblendw d s _ =>
+      unfold encodeAvxPacket at h ⊢; exact hSseBin _ _ _ _ d s h
+    | padd n d s =>
+      cases n <;> try (cases h; done)
       unfold encodeAvxPacket at h ⊢; exact hSseBin _ _ _ _ d s h
     | vmovIn n rd s =>
       cases rd with | xmm rx =>
@@ -697,11 +818,29 @@ theorem encodeAvxPacket_ok_zero_of_ok
     | vmovq rd rs =>
       cases rd with | xmm _ => cases rs with | xmm _ =>
       unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
-    | vzeroupper | vpsrld _ _ _ => unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
+    | vzeroupper => unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
     | vmovups d s | vmovdqu d s =>
       unfold encodeAvxPacket at h ⊢; exact hVexMove _ _ _ _ .W128 d s h
-    | vpaddd d s1 s2 =>
+    | vpadd n d s1 s2 =>
+      cases n <;> try (cases h; done)
       unfold encodeAvxPacket at h ⊢; exact hVpaddd .W128 d s1 s2 h
+    | vpsrl n d s sc =>
+      cases n with
+      | W32 =>
+        cases sc with | regOrMem _ => cases h | imm8 _ =>
+        unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
+      | W64 =>
+        cases d with | mem _ => cases h | avx _ =>
+        cases s with | mem _ => cases h | avx _ =>
+        cases sc with | regOrMem _ => cases h | imm8 _ =>
+        unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
+      | W8 | W16 => cases h
+    | vpsll n d s sc =>
+      cases n <;> try (cases h; done)
+      cases d with | mem _ => cases h | avx _ =>
+      cases s with | mem _ => cases h | avx _ =>
+      cases sc with | regOrMem _ => cases h | imm8 _ =>
+      unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
     | vaddsd rd r1 s2 | vsubsd rd r1 s2 | vmulsd rd r1 s2
     | vdivsd rd r1 s2 | vsqrtsd rd r1 s2 | vfmadd231sd rd r1 s2 =>
       cases rd with | xmm _ => cases r1 with | xmm _ =>
@@ -714,11 +853,18 @@ theorem encodeAvxPacket_ok_zero_of_ok
       unfold encodeAvxPacket at h ⊢; exact encodeVcvtsi2sd_ok_zero n h
     | vcvttsd2si n rd s =>
       unfold encodeAvxPacket at h ⊢; exact encodeVcvttsd2si_ok_zero n h
-    | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2
+    | vpand d s1 s2 | vpxor d s1 s2 =>
+      cases d with | mem _ => cases h | avx _ =>
+      cases s1 with | mem _ => cases h | avx _ =>
+      unfold encodeAvxPacket at h ⊢; exact encodeVexPd3_ok_zero _ _ _ _ .W128 h
+    | vpcmpeq n d s1 s2 =>
+      cases n <;> try (cases h; done)
+      cases d with | mem _ => cases h | avx _ =>
+      cases s1 with | mem _ => cases h | avx _ =>
+      unfold encodeAvxPacket at h ⊢; exact encodeVexPd3_ok_zero _ _ _ _ .W128 h
     | vaddpd rd r1 s2 | vsubpd rd r1 s2 | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2
     | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
       unfold encodeAvxPacket at h ⊢; exact encodeVexPd3_ok_zero _ _ _ _ .W128 h
-    | vpsrlq _ _ _ | vpsllq _ _ _ => unfold encodeAvxPacket at h ⊢; exact ⟨p, h⟩
     | _ => cases h
 
 /-! ## 4. Legacy SSE4.2 / SHA Family Soundness -/
@@ -1493,7 +1639,7 @@ private theorem encodeVpaddd_sound {aw : AvxWidth}
     (h : encodeVpaddd aw resRip d s1 s2 = .ok p)
     (hrip : RipResInv resRip pc (encodePacket p).length labels) :
     XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length
-      (.avx .W64 aw (.vpaddd d s1 s2)) pc labels := by
+      (.avx .W64 aw (.vpadd .W32 d s1 s2)) pc labels := by
   have haw : aw = .W128 ∨ aw = .W256 := by
     cases aw
     · exact Or.inl rfl
@@ -1606,7 +1752,7 @@ private theorem encodeVpsrld_sound {aw : AvxWidth}
     {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
     (h : encodeVpsrld aw d s imm = .ok p) :
     XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length
-      (.avx .W64 aw (.vpsrld d s imm)) pc labels := by
+      (.avx .W64 aw (.vpsrl .W32 d s (.imm8 imm))) pc labels := by
   have haw : aw = .W128 ∨ aw = .W256 := by
     cases aw
     · exact Or.inl rfl
@@ -1799,17 +1945,46 @@ theorem encodeAvxPacket_sound
         encodeEvexPd3_core (k := 5) (by decide) tail h hrip
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, oMask, o1, o2,
         hops, hmsk, hm0, hm1, hm2⟩
-    | vpternlogd d s2 s3 imm => exact encodeEvexTernlogD_sound tail h hrip
-    | vpsrlq rd rs imm =>
-      cases rd with | zmm _ => cases rs with | zmm _ => exact encodeEvexShiftQ_sound false tail h
-    | vpsllq rd rs imm =>
-      cases rd with | zmm _ => cases rs with | zmm _ => exact encodeEvexShiftQ_sound true tail h
+    | vpternlog n d s2 s3 imm =>
+      cases n <;> try (cases h; done)
+      exact encodeEvexTernlogD_sound tail h hrip
+    | vpsrl n d s sc =>
+      cases n with
+      | W8 | W16 => cases h
+      | W32 =>
+        cases sc with
+        | regOrMem _ => cases h
+        | imm8 _ => unfold encodeAvxPacket encodeVpsrld at h; cases h
+      | W64 =>
+        cases d with | mem _ => cases h | avx rd =>
+        cases rd with | zmm _ =>
+        cases s with | mem _ => cases h | avx rs =>
+        cases rs with | zmm _ =>
+        cases sc with | regOrMem _ => cases h | imm8 imm =>
+        exact encodeEvexShiftQ_sound false tail h
+    | vpsll n d s sc =>
+      cases n <;> try (cases h; done)
+      cases d with | mem _ => cases h | avx rd =>
+      cases rd with | zmm _ =>
+      cases s with | mem _ => cases h | avx rs =>
+      cases rs with | zmm _ =>
+      cases sc with | regOrMem _ => cases h | imm8 imm =>
+      exact encodeEvexShiftQ_sound true tail h
     | vbroadcastsd rd s =>
       cases rd with | zmm _ => exact encodeEvexBroadcastSd_sound tail h hrip
     | vinsertf64x4 rd r1 s2 imm =>
       cases rd with | zmm _ => cases r1 with | zmm _ => exact encodeEvexInsert64x4_sound tail h hrip
     | vextractf64x4 d rs imm =>
       cases rs with | zmm _ => exact encodeEvexExtract64x4_sound tail h hrip
+    | vpand d s1 _ | vpxor d s1 _ =>
+      cases d <;> cases s1 <;>
+        (unfold encodeAvxPacket at h; try (unfold encodeVexPd3 at h); cases h)
+    | vpcmpeq n d s1 _ =>
+      cases n <;> try (cases h; done)
+      cases d <;> cases s1 <;>
+        (unfold encodeAvxPacket at h; try (unfold encodeVexPd3 at h); cases h)
+    | vpadd n _ _ _ =>
+      cases n <;> (unfold encodeAvxPacket at h; try (unfold encodeVpaddd at h); cases h)
     | _ => cases h
   | W256 =>
     cases op with
@@ -1825,17 +2000,50 @@ theorem encodeAvxPacket_sound
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0,
         (by cases d <;> cases s <;> first | exact trivial | cases h),
         o0, o1, hops, hm0, hm1⟩
-    | vpaddd d s1 s2 => exact encodeVpaddd_sound tail h hrip
-    | vpsrld d s imm => exact encodeVpsrld_sound tail h
-    | vpand rd r1 s2 =>
+    | vpadd n d s1 s2 =>
+      cases n <;> try (cases h; done)
+      exact encodeVpaddd_sound tail h hrip
+    | vpsrl n d s sc =>
+      cases n with
+      | W32 =>
+        cases sc with | regOrMem _ => cases h | imm8 _ =>
+        exact encodeVpsrld_sound tail h
+      | W64 =>
+        cases d with | mem _ => cases h | avx _ =>
+        cases s with | mem _ => cases h | avx _ =>
+        cases sc with | regOrMem _ => cases h | imm8 _ =>
+        obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0,
+          o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩ :=
+          encodeVexShiftQ_core false tail h
+        exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0,
+          o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩
+      | W8 | W16 => cases h
+    | vpsll n d s sc =>
+      cases n <;> try (cases h; done)
+      cases d with | mem _ => cases h | avx _ =>
+      cases s with | mem _ => cases h | avx _ =>
+      cases sc with | regOrMem _ => cases h | imm8 _ =>
+      obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0,
+        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩ :=
+        encodeVexShiftQ_core true tail h
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0,
+        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩
+    | vpand d s1 s2 =>
+      cases d with | mem _ => cases h | avx _ =>
+      cases s1 with | mem _ => cases h | avx _ =>
       obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
         encodeVexPd3_core (k := 0) (by decide) tail h hrip
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
-    | vpxor rd r1 s2 =>
+    | vpxor d s1 s2 =>
+      cases d with | mem _ => cases h | avx _ =>
+      cases s1 with | mem _ => cases h | avx _ =>
       obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
         encodeVexPd3_core (k := 1) (by decide) tail h hrip
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
-    | vpcmpeqd rd r1 s2 =>
+    | vpcmpeq n d s1 s2 =>
+      cases n <;> try (cases h; done)
+      cases d with | mem _ => cases h | avx _ =>
+      cases s1 with | mem _ => cases h | avx _ =>
       obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
         encodeVexPd3_core (k := 2) (by decide) tail h hrip
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
@@ -1863,18 +2071,6 @@ theorem encodeAvxPacket_sound
       obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
         encodeVexPd3_core (k := 8) (by decide) tail h hrip
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
-    | vpsrlq rd rs imm =>
-      obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0,
-        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩ :=
-        encodeVexShiftQ_core false tail h
-      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0,
-        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩
-    | vpsllq rd rs imm =>
-      obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0,
-        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩ :=
-        encodeVexShiftQ_core true tail h
-      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0,
-        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩
     | vbroadcastsd rd s =>
       cases rd with | ymm _ => exact encodeVbroadcastsd_sound tail h hrip
     | vcvtps2pd rd s =>
@@ -1923,7 +2119,8 @@ theorem encodeAvxPacket_sound
           encodeSseBinNoImm_core (k := 1) (by decide) tail h hrip
         exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, hic, ho0, o0, o1, hops, hm0,
           xedAvx128RmMatches_of_ps hm1⟩
-    | paddd d s =>
+    | padd n d s =>
+      cases n <;> try (cases h; done)
       match d with
       | .mem _ => cases h
       | .avx (.xmm _) =>
@@ -2015,8 +2212,34 @@ theorem encodeAvxPacket_sound
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0,
         (by cases d <;> cases s <;> first | exact trivial | cases h),
         o0, o1, hops, hm0, hm1⟩
-    | vpaddd d s1 s2 => exact encodeVpaddd_sound tail h hrip
-    | vpsrld d s imm => exact encodeVpsrld_sound tail h
+    | vpadd n d s1 s2 =>
+      cases n <;> try (cases h; done)
+      exact encodeVpaddd_sound tail h hrip
+    | vpsrl n d s sc =>
+      cases n with
+      | W32 =>
+        cases sc with | regOrMem _ => cases h | imm8 _ =>
+        exact encodeVpsrld_sound tail h
+      | W64 =>
+        cases d with | mem _ => cases h | avx _ =>
+        cases s with | mem _ => cases h | avx _ =>
+        cases sc with | regOrMem _ => cases h | imm8 _ =>
+        obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0,
+          o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩ :=
+          encodeVexShiftQ_core false tail h
+        exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0,
+          o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩
+      | W8 | W16 => cases h
+    | vpsll n d s sc =>
+      cases n <;> try (cases h; done)
+      cases d with | mem _ => cases h | avx _ =>
+      cases s with | mem _ => cases h | avx _ =>
+      cases sc with | regOrMem _ => cases h | imm8 _ =>
+      obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0,
+        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩ :=
+        encodeVexShiftQ_core true tail h
+      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0,
+        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩
     | vaddsd rd r1 s2 =>
       cases rd with | xmm _ => cases r1 with | xmm _ =>
       obtain ⟨x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
@@ -2052,15 +2275,22 @@ theorem encodeAvxPacket_sound
     | vcvtsi2sd n rd r1 s2 =>
       cases rd with | xmm _ => cases r1 with | xmm _ => exact encodeVcvtsi2sd_sound tail h hrip
     | vcvttsd2si n rd s => exact encodeVcvttsd2si_sound tail h hrip
-    | vpand rd r1 s2 =>
+    | vpand d s1 s2 =>
+      cases d with | mem _ => cases h | avx _ =>
+      cases s1 with | mem _ => cases h | avx _ =>
       obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
         encodeVexPd3_core (k := 0) (by decide) tail h hrip
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
-    | vpxor rd r1 s2 =>
+    | vpxor d s1 s2 =>
+      cases d with | mem _ => cases h | avx _ =>
+      cases s1 with | mem _ => cases h | avx _ =>
       obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
         encodeVexPd3_core (k := 1) (by decide) tail h hrip
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
-    | vpcmpeqd rd r1 s2 =>
+    | vpcmpeq n d s1 s2 =>
+      cases n <;> try (cases h; done)
+      cases d with | mem _ => cases h | avx _ =>
+      cases s1 with | mem _ => cases h | avx _ =>
       obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
         encodeVexPd3_core (k := 2) (by decide) tail h hrip
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
@@ -2088,18 +2318,6 @@ theorem encodeAvxPacket_sound
       obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩ :=
         encodeVexPd3_core (k := 8) (by decide) tail h hrip
       exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0, o0, o1, o2, hops, hm0, hm1, hm2⟩
-    | vpsrlq rd rs imm =>
-      obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0,
-        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩ :=
-        encodeVexShiftQ_core false tail h
-      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0,
-        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩
-    | vpsllq rd rs imm =>
-      obtain ⟨haw, x, hxd, hl, hic, ha0, hs0, hl0, hr0, ho0,
-        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩ :=
-        encodeVexShiftQ_core true tail h
-      exact ⟨x, hxd, hl, ⟨ha0, hs0, hl0, hr0⟩, haw, hic, ho0,
-        o0, o1, o2, n, hops, hm0, hm1, hev, h0, h256, hi⟩
     | _ => cases h
 
 end LeanQbe.T.Amd64.AsmV2

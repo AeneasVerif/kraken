@@ -75,9 +75,9 @@ launch_step() {
 
 step_1_whitespace() {
   if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
-    git diff --check "$BASE" -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
+    git diff --check "$BASE" -- . ':!Kraken' ':!Kraken*.lean' ':!bugfinders' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
   else
-    git diff --check -- . ':!Kraken' ':!Kraken*.lean' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
+    git diff --check -- . ':!Kraken' ':!Kraken*.lean' ':!bugfinders' ':!Att2Intel.lean' ':!Bedrock2C.lean' ':!README.md'
   fi
 }
 
@@ -568,7 +568,7 @@ def save_cache(new_keys: list[str], updated_blobs: set[str]) -> None:
         pass
 
 def blob_cache_key(rel: str, blob_sha: str) -> str:
-    cls = "archive" if rel.startswith("archive/") else "live"
+    cls = "archive" if rel.startswith(("archive/", "bugfinders/")) else "live"
     return f"{cls}:{blob_sha}"
 
 
@@ -670,7 +670,7 @@ for rel, clean_blob in to_scan:
         hit = True
     if not hit and ("xiom" in txt or "addDeclWithoutChecking" in txt) and axiom_bypass_re.search(txt):
         hit = True
-    if not hit and not rel.startswith("archive/") and (
+    if not hit and not rel.startswith(("archive/", "bugfinders/")) and (
         p03_pre_re.search(txt) or ("attribute" in txt and attr_override_pre_re.search(txt))
     ):
         hit = True

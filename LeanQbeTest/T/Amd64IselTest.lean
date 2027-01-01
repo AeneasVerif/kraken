@@ -43,6 +43,7 @@ section
 
 namespace LeanQbeTest.T.Amd64IselTest
 
+open Kraken.X64
 open LeanQbe.T
 open LeanQbe.T.Amd64
 

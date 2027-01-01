@@ -41,6 +41,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
 open LeanQbe.T.Examples.BRep.Proofs
@@ -48,7 +49,7 @@ open LeanQbe.T.Examples.BRep.Src.StepImport
 open LeanQbe.T.Examples.BRep.Arm64.NativeBRepStepImport
 
 private theorem arm64_si_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
@@ -56,7 +57,7 @@ private theorem arm64_si_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
 private theorem arm64_si_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64}
-    {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {off : Nat} {s : MachineData} {st' : MachineState}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hoff : off < img.text.size) (hra : RaOutsideImage baseAddr img.text.size ra)
     (hsteps : ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
@@ -80,7 +81,7 @@ private theorem arm64_si_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra :
     · exact hal.1
     · rw [dite_eq_right hal] at hfirst; exact False.elim hfirst
 
-private noncomputable abbrev arm64SiByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64SiByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -93,7 +94,7 @@ private noncomputable abbrev arm64SiByteSemOps : ByteSemOps _root_.Instr ConstEx
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem arm64SiByteSemBridge : ByteSemBridge arm64SiByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -113,27 +114,28 @@ private theorem arm64SiByteSemBridge : ByteSemBridge arm64SiByteSemOps where
   hBaseOfByteSteps := arm64_si_baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => arm64_si_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
@@ -143,7 +145,7 @@ private theorem arm64SiByteSemBridge : ByteSemBridge arm64SiByteSemOps where
 private theorem arm64_si_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepStepImportUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepStepImportImg.image.text.size < 2 ^ 64)
@@ -229,7 +231,7 @@ private theorem arm64_si_byteStep_of_nativeSpec
 
 private theorem arm64_si_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
       (s.regs.getXReg .X0).toBitVec = a0 ∧ (s.regs.getXReg .X1).toBitVec = a1 ∧
       (s.regs.getXReg .X2).toBitVec = a2 ∧ (s.regs.getXReg .X3).toBitVec = a3 ∧
@@ -265,7 +267,7 @@ public section
 /-- **[EXPORT 1 Arm64 Total Correctness]** `brep_stepimp_parse_fixed_s6`: exact pure-GPR ISO
 10303-21 real literal parsing into signed `S6` (`10^-6` mm) with `X0 = 1#64`. -/
 theorem stepImp_arm64_parse_fixed_s6_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {bufPtr lenBv posBv outValPtr outEndPtr : BitVec 64}
     {raw : List UInt8} {v : Int} {en : Nat} {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -284,7 +286,7 @@ theorem stepImp_arm64_parse_fixed_s6_total
     (hRo : ∀ mR, R mR → StepImpBufAt bufPtr raw mR)
     (hmem : s.dmem =⋆ (stepImpSlot64 outValPtr ⋆ stepImpSlot64 outEndPtr ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepStepImportImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆
@@ -307,7 +309,7 @@ theorem stepImp_arm64_parse_fixed_s6_total
 /-- **[EXPORT 2 Arm64 Total Correctness]** `brep_stepimp_index_entities`: linear ISO 10303-21
 framing validation & sorted entity indexing with `X0 = 1#64` and `StepImpIndexValid`. -/
 theorem stepImp_arm64_index_entities_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {bufPtr lenBv entsPtr capBv outCntPtr : BitVec 64}
     {raw : List UInt8} {ws : List (BitVec 32)} {ents : List StepImpEntModel}
     {R R_caller : Mem 64 → Prop}
@@ -328,7 +330,7 @@ theorem stepImp_arm64_index_entities_total
     (hRo : ∀ mR, R mR → StepImpBufAt bufPtr raw mR)
     (hmem : s.dmem =⋆ (stepImpSlot64 outCntPtr ⋆ array (t := i32) entsPtr ws ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepStepImportImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (∃ ws', ws'.length = 4 * capBv.toNat ∧ stepImpEntsOfWords ws' ents.length = ents ∧
@@ -358,7 +360,7 @@ theorem stepImp_arm64_index_entities_total
 /-- **[EXPORT 3 Arm64 Total Correctness]** `brep_stepimp_parse_point3`: parses
 `CARTESIAN_POINT`/`DIRECTION` into exact 24-byte `S6` triple with `X0 = 1#64`. -/
 theorem stepImp_arm64_parse_point3_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {bufPtr lenBv offBv outPtr : BitVec 64}
     {raw : List UInt8} {v : StepImpVec3Model} {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -375,7 +377,7 @@ theorem stepImp_arm64_parse_point3_total
     (hRo : ∀ mR, R mR → StepImpBufAt bufPtr raw mR)
     (hmem : s.dmem =⋆ (region outPtr 24 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepStepImportImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆ (StepImpVec3At outPtr v ⋆ R) ⋆
@@ -402,7 +404,7 @@ theorem stepImp_arm64_parse_point3_total
 /-- **[EXPORT 4 Arm64 Total Correctness]** `brep_stepimp_parse_ax2`: resolves
 `AXIS2_PLACEMENT_3D` into exact 72-byte `StepImpAx2At` with `X0 = 1#64`. -/
 theorem stepImp_arm64_parse_ax2_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {idxPtr eidBv outPtr bufPtr entsPtr : BitVec 64}
     {raw : List UInt8} {ents : List StepImpEntModel} {ax : StepImpAx2Model}
     {R R_caller : Mem 64 → Prop}
@@ -417,7 +419,7 @@ theorem stepImp_arm64_parse_ax2_total
     (hRo : ∀ mR, R mR → StepImpIdxRoAt idxPtr bufPtr entsPtr raw ents mR)
     (hmem : s.dmem =⋆ (region outPtr 72 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepStepImportImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆ (StepImpAx2At outPtr ax ⋆ R) ⋆
@@ -438,7 +440,7 @@ theorem stepImp_arm64_parse_ax2_total
 /-- **[EXPORT 5 Arm64 Total Correctness]** `brep_stepimp_parse_surface`: resolves all 6 surface
 kinds into exact 104-byte `StepImpSurfAt` with `X0 = 1#64`. -/
 theorem stepImp_arm64_parse_surface_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {idxPtr eidBv outPtr bufPtr entsPtr : BitVec 64}
     {raw : List UInt8} {ents : List StepImpEntModel} {surf : StepImpSurfModel}
     {R R_caller : Mem 64 → Prop}
@@ -453,7 +455,7 @@ theorem stepImp_arm64_parse_surface_total
     (hRo : ∀ mR, R mR → StepImpIdxRoAt idxPtr bufPtr entsPtr raw ents mR)
     (hmem : s.dmem =⋆ (region outPtr 104 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepStepImportImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆ (StepImpSurfAt outPtr surf ⋆ R) ⋆
@@ -474,7 +476,7 @@ theorem stepImp_arm64_parse_surface_total
 /-- **[EXPORT 6 Arm64 Total Correctness]** `brep_stepimp_parse_edge_curve`: resolves `EDGE_CURVE`
 (including `SURFACE_CURVE` unwrapping) into exact 160-byte `StepImpEdgeAt` with `X0 = 1#64`. -/
 theorem stepImp_arm64_parse_edge_curve_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {idxPtr eidBv outPtr bufPtr entsPtr : BitVec 64}
     {raw : List UInt8} {ents : List StepImpEntModel} {ed : StepImpEdgeModel}
     {R R_caller : Mem 64 → Prop}
@@ -489,7 +491,7 @@ theorem stepImp_arm64_parse_edge_curve_total
     (hRo : ∀ mR, R mR → StepImpIdxRoAt idxPtr bufPtr entsPtr raw ents mR)
     (hmem : s.dmem =⋆ (region outPtr 160 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepStepImportImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (st'.data.dmem =⋆ (StepImpEdgeAt outPtr ed ⋆ R) ⋆
@@ -510,7 +512,7 @@ theorem stepImp_arm64_parse_edge_curve_total
 /-- **[EXPORT 7 Arm64 Total Correctness]** `brep_stepimp_extract_scene`: top-level scene
 extraction with `X0 = 1#64`, exact populated `StepImpSceneOutAt`, and `StepImpSceneValid`. -/
 theorem stepImp_arm64_extract_scene_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {idxPtr outPtr bufPtr entsPtr : BitVec 64}
     {raw : List UInt8} {ents : List StepImpEntModel}
     {ptrs : StepImpScenePtrs} {caps : StepImpSceneCaps} {st' : StepImpSceneOutModel}
@@ -526,7 +528,7 @@ theorem stepImp_arm64_extract_scene_total
     (hRo : ∀ mR, R mR → StepImpIdxRoAt idxPtr bufPtr entsPtr raw ents mR)
     (hmem : s.dmem =⋆ (StepImpSceneOutRaw outPtr ptrs caps ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ stEnd : _root_.MachineState,
+    ∃ stEnd : MachineState,
       ByteSteps brepStepImportImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ stEnd ∧
       stEnd.pc = ra ∧ (stEnd.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       (stEnd.data.dmem =⋆ (StepImpSceneOutAt outPtr ptrs caps st' ⋆ R) ⋆
@@ -550,7 +552,7 @@ theorem stepImp_arm64_extract_scene_total
 /-- Concrete Arm-XML `ByteSteps` witness executing `brep_stepimp_parse_fixed_s6` on
 `"-1.250000e1"` → `X0 = 1#64`, `out_val = -12500000`, `out_end = 11`. -/
 theorem stepImp_arm64_parse_fixed_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepStepImportImg.image.entry? "brep_stepimp_parse_fixed_s6" = some off ∧
       off < brepStepImportImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
@@ -600,7 +602,7 @@ theorem stepImp_arm64_parse_fixed_witness :
 /-- Concrete Arm-XML `ByteSteps` witness executing `brep_stepimp_index_entities` on
 `witStepImpCanonBytes` → `X0 = 1#64`, `out_count = 1`, and `StepImpIndexValid`. -/
 theorem stepImp_arm64_index_canonical_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState)
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState)
       (ents : List StepImpEntModel),
       brepStepImportImg.image.entry? "brep_stepimp_index_entities" = some off ∧
       off < brepStepImportImg.image.text.size ∧

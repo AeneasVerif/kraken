@@ -28,6 +28,8 @@ public section
 
 namespace LeanQbe.T.Bootstrap0
 
+open Kraken.X64
+
 /-! ## 1. Low-level Scalar and Enum Codecs -/
 
 namespace Codec0

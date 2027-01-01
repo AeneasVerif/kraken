@@ -148,7 +148,8 @@ private theorem evalBioEffects_load_empty (cid : CoreId) (shared : BioSharedStat
     rw [evalBioEffects_require_read_access]
     have hpos : 0 < mw.bytes := by cases mw <;> decide
     rw [mem_loadInt_empty_pos addr mw.bytes hpos]
-    rfl
+    exact evalBioEffects_nonmem_load_ofBytes cid shared ∅ addr mw (fun v dmem =>
+      ret v { regs, dmem, csrs := {} })
   · rfl
 
 private theorem evalBioEffects_store_empty (cid : CoreId) (shared : BioSharedState)
@@ -168,7 +169,8 @@ private theorem evalBioEffects_store_empty (cid : CoreId) (shared : BioSharedSta
     rw [evalBioEffects_require_write_access]
     have hpos : 0 < mw.bytes := by cases mw <;> decide
     rw [mem_loadInt_empty_pos addr mw.bytes hpos]
-    rfl
+    exact evalBioEffects_nonmem_store_toBytes cid shared ∅ addr v (fun dmem =>
+      ret { regs, dmem, csrs := {} })
   · rfl
 
 private theorem bv_setWidth_self {w : Nat} (x : BitVec w) : x.setWidth w = x := by

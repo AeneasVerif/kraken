@@ -23,7 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelSsiTrace
 
-open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbe.T LeanQbe.T.Arm64 Kraken.AArch64
 open LeanQbe.T.Examples.BRep.Src.VKernelSsiTrace
 open LeanQbe.T.Examples.BRep.Build.VKernelSsiTrace
 
@@ -69,10 +69,10 @@ public theorem brepVkStCode_unique : ∀ (i j : Nat) (l : String),
   simp only [List.map_nil, List.append_nil] at h
   exact h hi hj
 
-@[expose] public noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks g0)
-@[expose] public noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks g1)
-@[expose] public noncomputable def ds2 : _root_.Program := chunksCode (SegChunks.allChunks g2)
-@[expose] public noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks g3)
+@[expose] public noncomputable def ds0 : Program := chunksCode (SegChunks.allChunks g0)
+@[expose] public noncomputable def ds1 : Program := chunksCode (SegChunks.allChunks g1)
+@[expose] public noncomputable def ds2 : Program := chunksCode (SegChunks.allChunks g2)
+@[expose] public noncomputable def ds3 : Program := chunksCode (SegChunks.allChunks g3)
 
 public theorem brepVkStCode_eq_flatten :
     brepVkStArm64Cert.code = [ds0, ds1, ds2, ds3].flatten := by

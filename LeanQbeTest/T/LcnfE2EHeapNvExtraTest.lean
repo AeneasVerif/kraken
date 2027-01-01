@@ -45,6 +45,7 @@ section
 
 namespace LeanQbeTest.T.LcnfE2EHeapNvExtraTest
 
+open Kraken.X64
 open Std Std.ExtHashMap
 open Kraken (Labels)
 open LeanQbe.T

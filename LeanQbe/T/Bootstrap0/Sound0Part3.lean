@@ -29,6 +29,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 
 section
 
@@ -1294,7 +1295,7 @@ private theorem wp_divCore0 [Host] {E : Int64 → MachineData → Prop} (symName
     (hrax : (s.regs.get64 .rax).setWidth w.bits = va)
     (hrhs_val : (s.regs.get64 rhs).setWidth w.bits = vb)
     (hdef : if isSigned then sdivDefined va vb = true else vb ≠ 0#w.bits) :
-    _root_.Program.wp (dir0ToAmd64 symName (.divCore w isSigned rhs)) (fun s' =>
+    CodeWp x64CodeSem (dir0ToAmd64 symName (.divCore w isSigned rhs)) (fun s' =>
       ∃ rax' rdx' status',
         (if isRem then rdx' else rax').setWidth w.bits =
           (if isSigned then (if isRem then va.srem vb else va.sdiv vb)
@@ -1512,7 +1513,7 @@ private theorem emitDiv0_bits {symName : Sym0 → Sym} {h : Host} {k : Nat}
       (if bR then rdx' else rax').setWidth w.bits = resVal →
       (w = .W32 → (if bR then rdx' else rax') = resVal.setWidth 64) →
       s3.dmem = s.dmem →
-      _root_.Program.wp (toAmd64Program symName (emitFwd0
+      CodeWp x64CodeSem (toAmd64Program symName (emitFwd0
           (if bR then pushDRR0 0 cw .rax .rdx [] else [])))
         (fun s4 => GprHolds (s4.regs.get64 .rax) (.bits w.bits) resVal ∧
           (w = .W32 → s4.regs.get64 .rax = resVal.setWidth 64) ∧ s4.dmem = s.dmem ∧
@@ -1521,7 +1522,7 @@ private theorem emitDiv0_bits {symName : Sym0 → Sym} {h : Host} {k : Nat}
         { s3 with regs := (s3.regs.set64 .rax rax').set64 .rdx rdx', status := st' } := by
     intro _ bR cw s3 rax' rdx' st' hcw hw_le hw_cw hr_res hz32 hm3
     cases bR
-    · refine _root_.Program.wp_nil ⟨(GprHolds.bits_iff w _ _).2 ?_, ?_, hm3, fun r hr => ?_⟩
+    · refine CodeWp.nil ⟨(GprHolds.bits_iff w _ _).2 ?_, ?_, hm3, fun r hr => ?_⟩
       · rw [Reg64s.get64_set64_of_ne _ .rdx .rax _ (by decide), Reg64s.get64_set64_same]
         exact hr_res
       · intro hw32
@@ -2070,45 +2071,52 @@ theorem emitLinLoad0_spec {symName : Sym0 → Sym} {h : Host} {k : Nat}
         cases t with
         | bool =>
           obtain ⟨i, hi, h01, hv⟩ := loadVal_bool_spec hlv1
+          rcases Option.map_eq_some_iff.mp hi with ⟨bs, hbs, hi_eq⟩
           intro _ _ _ _ _ hk
           dsimp only [tyWidth0]
-          simp only [t_step_simp, atReg_interp, hr1, MachineData.load,
-            Kraken.Effects.All_require_read_access, Width.bytes, hi]
+          simp only [t_step_simp, atReg_interp, hr1, MachineData.load, MachineData.loadBytes,
+            Kraken.Effects.loadBytes, Kraken.Effects.All_require_read_access, Width.bytes, hbs,
+            BitVec.ofBytes, hi_eq]
           exact hk _ (by
             dsimp only [toCanon64, Width.bits]
             rw [hv]; congr 2; rcases h01 with rfl | rfl <;> decide)
         | b8 =>
           obtain ⟨i, hi, hv⟩ := loadVal_bits_spec (Or.inl rfl) hlv1
+          rcases Option.map_eq_some_iff.mp hi with ⟨bs, hbs, hi_eq⟩
           intro _ _ _ _ _ hk
           dsimp only [tyWidth0]
-          simp only [t_step_simp, atReg_interp, hr1, MachineData.load,
-            Kraken.Effects.All_require_read_access, Width.bytes, Width.bits, hi,
-            BitVec.zeroExtend_eq_setWidth,
+          simp only [t_step_simp, atReg_interp, hr1, MachineData.load, MachineData.loadBytes,
+            Kraken.Effects.loadBytes, Kraken.Effects.All_require_read_access, Width.bytes,
+            Width.bits, hbs, BitVec.ofBytes, hi_eq, BitVec.zeroExtend_eq_setWidth,
             setWidth_up_down (m := 8) (n := 32) (k := 64) (by decide) (by decide)]
           exact hk _ (by dsimp only [toCanon64]; rw [hv])
         | b16 =>
           obtain ⟨i, hi, hv⟩ := loadVal_bits_spec (Or.inr (Or.inl rfl)) hlv1
+          rcases Option.map_eq_some_iff.mp hi with ⟨bs, hbs, hi_eq⟩
           intro _ _ _ _ _ hk
           dsimp only [tyWidth0]
-          simp only [t_step_simp, atReg_interp, hr1, MachineData.load,
-            Kraken.Effects.All_require_read_access, Width.bytes, Width.bits, hi,
-            BitVec.zeroExtend_eq_setWidth,
+          simp only [t_step_simp, atReg_interp, hr1, MachineData.load, MachineData.loadBytes,
+            Kraken.Effects.loadBytes, Kraken.Effects.All_require_read_access, Width.bytes,
+            Width.bits, hbs, BitVec.ofBytes, hi_eq, BitVec.zeroExtend_eq_setWidth,
             setWidth_up_down (m := 16) (n := 32) (k := 64) (by decide) (by decide)]
           exact hk _ (by dsimp only [toCanon64]; rw [hv])
         | b32 =>
           obtain ⟨i, hi, hv⟩ := loadVal_bits_spec (Or.inr (Or.inr (Or.inl rfl))) hlv1
+          rcases Option.map_eq_some_iff.mp hi with ⟨bs, hbs, hi_eq⟩
           intro _ _ _ _ _ hk
           dsimp only [tyWidth0]
-          simp only [t_step_simp, atReg_interp, hr1, MachineData.load,
-            Kraken.Effects.All_require_read_access, Width.bytes, Width.bits, hi,
-            BitVec.zeroExtend_eq_setWidth]
+          simp only [t_step_simp, atReg_interp, hr1, MachineData.load, MachineData.loadBytes,
+            Kraken.Effects.loadBytes, Kraken.Effects.All_require_read_access, Width.bytes,
+            Width.bits, hbs, BitVec.ofBytes, hi_eq, BitVec.zeroExtend_eq_setWidth]
           exact hk _ (by dsimp only [toCanon64]; rw [hv])
         | b64 =>
           obtain ⟨i, hi, hv⟩ := loadVal_bits_spec (Or.inr (Or.inr (Or.inr rfl))) hlv1
+          rcases Option.map_eq_some_iff.mp hi with ⟨bs, hbs, hi_eq⟩
           intro _ _ _ _ _ hk
           dsimp only [tyWidth0]
-          simp only [t_step_simp, atReg_interp, hr1, MachineData.load,
-            Kraken.Effects.All_require_read_access, Width.bytes, Width.bits, hi]
+          simp only [t_step_simp, atReg_interp, hr1, MachineData.load, MachineData.loadBytes,
+            Kraken.Effects.loadBytes, Kraken.Effects.All_require_read_access, Width.bytes,
+            Width.bits, hbs, BitVec.ofBytes, hi_eq]
           exact hk _ (by dsimp only [toCanon64]; rw [hv])
       have hdir : toAmd64Program symName (emitFwd0 [.ldMem (tyWidth0 t) .rax .rdi]) =
           [match tyWidth0 t with

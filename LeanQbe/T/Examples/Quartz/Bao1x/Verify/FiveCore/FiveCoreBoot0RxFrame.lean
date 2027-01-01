@@ -197,7 +197,8 @@ private def EffectsSafe (lo hi pLo pHi : Nat) (untr : List Reg) (env : MmioEnv 3
     (∀ r ∈ untr, s.data.regs.get r = rf0.get r)
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     EffectsSafe lo hi pLo pHi untr env t dmem0 rf0 d msg hDig (ok ())
-  | .nonmem_load dmem addr w cont =>
+  | .nonmem_load dmem addr bytes cont =>
+    let w := bytes * 8
     let ev : MmioEvent 32 := .read addr ((env.mmioRead t addr w).setWidth 32) w
     (countOpt2Ifstart [ev] = d.opt2Cnt) ∧
     (countDigestReads [ev] = d.digCnt) ∧
@@ -209,16 +210,17 @@ private def EffectsSafe (lo hi pLo pHi : Nat) (untr : List Reg) (env : MmioEnv 3
       ev = .read (HW_SEG_LKEY_MEM + 0x600#32 + 56#32)
         (CombohashDriver.bytesU32LEAt (sha512 msg) 56) 32) ∧
     EffectsSafe lo hi pLo pHi untr env t dmem0 rf0 ⟨0, 0, false, false⟩ msg hDig
-      (cont (env.mmioRead t addr w) dmem)
-  | @Kraken.Effects.nonmem_store _ _ dmem addr w v cont =>
-    let ev : MmioEvent 32 := .write addr (v.setWidth 32) w
+      (cont ((env.mmioRead t addr w).toBytes bytes) dmem)
+  | .nonmem_store dmem addr bs cont =>
+    let w := bs.length * 8
+    let ev : MmioEvent 32 := .write addr (BitVec.ofBytes 32 bs) w
     (countOpt2Ifstart [ev] = d.opt2Cnt) ∧
     (countDigestReads [ev] = d.digCnt) ∧
     (CombohashReadsMatch [ev] msg) ∧
     d.sawDig0 = false ∧ d.sawDig56 = false ∧
     EffectsSafe lo hi pLo pHi untr env t dmem0 rf0 ⟨0, 0, false, false⟩ msg hDig (cont dmem)
   | .unimplemented _ | .gp_unaligned _ _ => d = ⟨0, 0, false, false⟩
-  | .divide_error | .unaligned_sp _ | @Kraken.Effects.undefined _ _ _ _ _ => True
+  | .divide_error | .unaligned_sp _ | .nonmem_rmw .. | @Kraken.Effects.undefined _ _ _ _ _ => True
 
 private theorem evalEffectsMmio_safe {lo hi pLo pHi : Nat} {untr : List Reg} {env : MmioEnv 32}
     {t : Nat} {dmem0 : Mem 32} {rf0 : RegFile 32} {d : RxMmioSummary} {msg : List UInt8}
@@ -248,10 +250,11 @@ private theorem evalEffectsMmio_safe {lo hi pLo pHi : Nat} {untr : List Reg} {en
   | require_read_access _ ok ih => exact ih () hSafe hEval
   | require_write_access _ ok ih => exact ih () hSafe hEval
   | require_exec_access _ ok ih => exact ih () hSafe hEval
-  | nonmem_load dmem addr w cont ih =>
+  | nonmem_load dmem addr bytes cont ih =>
     rcases hSafe with ⟨hO, hD, hM, h0, h56, hRest⟩
     obtain ⟨hMem, hReg, pfx, hLog, hO2, hD2, hM2, _, _⟩ := ih _ _ hRest hEval
-    refine ⟨hMem, hReg, pfx ++ [.read addr ((env.mmioRead t addr w).setWidth 32) w],
+    refine ⟨hMem, hReg, pfx ++ [.read addr ((env.mmioRead t addr (bytes * 8)).setWidth 32)
+        (bytes * 8)],
       by rw [hLog, List.append_assoc]; rfl,
       by rw [countOpt2Ifstart_append, hO2, hO, Nat.zero_add],
       by rw [countDigestReads_append, hD2, hD, Nat.zero_add],
@@ -262,10 +265,10 @@ private theorem evalEffectsMmio_safe {lo hi pLo pHi : Nat} {untr : List Reg} {en
         · exact hM j hj v h2,
       fun h => by rw [List.mem_append]; exact Or.inr (by simp [h0 h]),
       fun h => by rw [List.mem_append]; exact Or.inr (by simp [h56 h])⟩
-  | nonmem_store dmem addr v cont ih =>
+  | nonmem_store dmem addr bs cont ih =>
     rcases hSafe with ⟨hO, hD, hM, h0, h56, hRest⟩
     obtain ⟨hMem, hReg, pfx, hLog, hO2, hD2, hM2, _, _⟩ := ih _ hRest hEval
-    refine ⟨hMem, hReg, pfx ++ [.write addr (v.setWidth 32) _],
+    refine ⟨hMem, hReg, pfx ++ [.write addr (BitVec.ofBytes 32 bs) (bs.length * 8)],
       by rw [hLog, List.append_assoc]; rfl,
       by rw [countOpt2Ifstart_append, hO2, hO, Nat.zero_add],
       by rw [countDigestReads_append, hD2, hD, Nat.zero_add],
@@ -293,6 +296,7 @@ private theorem evalEffectsMmio_safe {lo hi pLo pHi : Nat} {untr : List Reg} {en
       [], rfl, rfl, rfl, (fun _ _ _ h => by cases h), (fun h => by cases h), (fun h => by cases h)⟩
   | divide_error => simp only [evalEffectsMmio] at hEval; cases hEval
   | unaligned_sp _ => simp only [evalEffectsMmio] at hEval; cases hEval
+  | nonmem_rmw _ _ _ _ _ _ => simp only [evalEffectsMmio] at hEval; cases hEval
   | undefined _ => simp only [evalEffectsMmio] at hEval; cases hEval
 
 private theorem ite_effectsSafe {c : Prop} [Decidable c] {lo hi pLo pHi : Nat} {untr : List Reg}
@@ -463,7 +467,9 @@ private theorem rx_store_safe {lo hi pLo pHi : Nat} {untr : List Reg} {env : Mmi
       dsimp only [d0]; rw [hNone]
       refine ⟨?_, by unfold countDigestReads; rfl, (fun _ _ _ h => by simp at h),
         rfl, rfl, ⟨rfl, fun _ _ => rfl, fun _ _ => rfl⟩⟩
-      unfold countOpt2Ifstart; rw [← hOptC]; simp
+      unfold countOpt2Ifstart
+      rw [Int.toBytes_length, BitVec.ofInt_ofBytes_toBytes 32 4 rfl v, ← hOptC]
+      simp
     · refine ite_effectsSafe rfl
         (req_effectsSafe (acc := Kraken.Effects.require_write_access) (fun _ _ h => h) _ _ ?_)
       have hPos : 0 < mw.bytes := by cases mw <;> decide
@@ -472,6 +478,7 @@ private theorem rx_store_safe {lo hi pLo pHi : Nat} {untr : List Reg} {env : Mmi
       refine ⟨?_, by unfold countDigestReads; rfl, (fun _ _ _ h => by simp at h),
         rfl, rfl, ⟨rfl, fun _ _ => rfl, fun _ _ => rfl⟩⟩
       unfold countOpt2Ifstart
+      rw [Int.toBytes_length]
       cases mw with
       | W8 | W16 | W64 => rfl
       | W32 =>
@@ -486,6 +493,7 @@ private theorem rx_store_safe {lo hi pLo pHi : Nat} {untr : List Reg} {env : Mmi
       refine ⟨?_, by unfold countDigestReads; rfl, (fun _ _ _ h => by simp at h),
         rfl, rfl, ⟨rfl, fun _ _ => rfl, fun _ _ => rfl⟩⟩
       unfold countOpt2Ifstart
+      rw [Int.toBytes_length]
       cases mw with
       | W8 | W16 | W64 => rfl
       | W32 =>

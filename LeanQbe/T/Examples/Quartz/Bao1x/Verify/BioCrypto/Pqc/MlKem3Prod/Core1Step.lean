@@ -527,8 +527,9 @@ private theorem stepClean_evalBioOp_sw (cid : CoreId) (c c' : BioCoreState)
     · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       rw [evalBioEffects_require_write, mem_loadInt_empty_none _ (by omega)]
       dsimp only [evalBioEffects, Option.map]
-      simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-        Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq]
+      rw [Int.toBytes_length]
+      simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+        Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32, BitVec.setWidth_eq]
       rw [sw32_of_ze64_even]
   · cases hev
 
@@ -559,8 +560,9 @@ private theorem stepClean_evalBioOp_sh (cid : CoreId) (c c' : BioCoreState)
     · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       rw [evalBioEffects_require_write, mem_loadInt_empty_none _ (by omega)]
       dsimp only [evalBioEffects, Option.map]
-      simp only [show (16 == 8) = false from rfl, beq_self_eq_true,
-        Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq]
+      rw [Int.toBytes_length]
+      simp only [show (2 == 1) = false from rfl, beq_self_eq_true,
+        Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_16]
       rw [sw32_of_ze64_even]
   · cases hev
 
@@ -761,8 +763,9 @@ private theorem stepClean_evalBioOp (cid : CoreId) (c c' : BioCoreState) (s sh' 
         simp only [heven, hb, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         rw [evalBioEffects_require_read, mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects]
-        simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-          Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, BitVec.signExtend_eq]
+        simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, ofBytes_toBytes_32,
+          BitVec.signExtend_eq]
         rw [sw32_of_ze64_even]
         exact hdpReg rd _ rfl
     | _ => simp [evalBioOp] at hev
@@ -789,8 +792,8 @@ private theorem stepClean_evalBioOp (cid : CoreId) (c c' : BioCoreState) (s sh' 
         simp only [heven, hb, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         rw [evalBioEffects_require_read, mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects]
-        simp only [show (16 == 8) = false from rfl, beq_self_eq_true,
-          Bool.false_eq_true, ↓reduceIte]
+        simp only [show (2 == 1) = false from rfl, beq_self_eq_true,
+          Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_16]
         rw [sw32_of_ze64_even,
           show ∀ h : BitVec 16, ((h.zeroExtend 32).setWidth 16).zeroExtend 32 = h.zeroExtend 32 by
             intro h

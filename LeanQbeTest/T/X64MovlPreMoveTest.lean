@@ -34,6 +34,7 @@ section
 
 namespace LeanQbeTest.T.X64MovlPreMoveTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.RegaTestKit
 open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.X64DirPreds
 

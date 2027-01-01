@@ -38,6 +38,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -48,7 +49,7 @@ open LeanQbe.T.Examples.BRep.Arm64.NativeBRepVKernelCurvedEval
 /-! ## 1. Closed Host-Free Arm-XML `stepB`/`ByteSteps` Lifter -/
 
 private theorem arm64_vkce_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
@@ -56,7 +57,7 @@ private theorem arm64_vkce_stepB_done_of_ra_outside {img : CodeImage} {baseAddr 
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
 private theorem arm64_vkce_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64}
-    {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {off : Nat} {s : MachineData} {st' : MachineState}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hoff : off < img.text.size) (hra : RaOutsideImage baseAddr img.text.size ra)
     (hsteps : ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
@@ -80,7 +81,7 @@ private theorem arm64_vkce_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra
     · exact hal.1
     · rw [dite_eq_right hal] at hfirst; exact False.elim hfirst
 
-private noncomputable abbrev arm64VkCeByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64VkCeByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -93,7 +94,7 @@ private noncomputable abbrev arm64VkCeByteSemOps : ByteSemOps _root_.Instr Const
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem arm64VkCeByteSemBridge : ByteSemBridge arm64VkCeByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -113,27 +114,28 @@ private theorem arm64VkCeByteSemBridge : ByteSemBridge arm64VkCeByteSemOps where
   hBaseOfByteSteps := arm64_vkce_baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => arm64_vkce_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
@@ -150,7 +152,7 @@ private theorem arm64_vkce_ra_outside (sz : Nat) : RaOutsideImage 0x400000 sz 0x
 private theorem arm64_vkce_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepVKernelCurvedEvalUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepVkCeImg.image.text.size < 2 ^ 64)
@@ -237,7 +239,7 @@ private theorem arm64_vkce_byteStep_of_nativeSpec
 
 private theorem arm64_vkce_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
       (s.regs.getXReg .X0).toBitVec = a0 ∧ (s.regs.getXReg .X1).toBitVec = a1 ∧
       (s.regs.getXReg .X2).toBitVec = a2 ∧ (s.regs.getXReg .X3).toBitVec = a3 ∧
@@ -294,7 +296,7 @@ public section
 and composes `vkce_arrange_uv_2d_euler_and_loops.1` (twin involution, bijective `next`/`prev`,
 and exact loop orientation signs). -/
 theorem vkce_arm64_arrange_uv_2d_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pDesc pSegs pHes pLoops pScr vPtr oPtr visPtr : BitVec 64}
     {desc : VkceUvArrDescModel} {segs : List VkceUvSegModel}
     {vCap nV0 nH0 nL0 pad0 : Nat} {R_ro R_c : Mem 64 → Prop} {mR : Mem 64}
@@ -368,7 +370,7 @@ theorem vkce_arm64_arrange_uv_2d_total
 `brep_vkce_uv_point_winding`: preserves `cell64 pOutW` + `R_ro` + `R_c` in `st'.data.dmem` and
 composes `vkce_uv_point_winding_exact` (3-way partition & boundary-incidence equivalence). -/
 theorem vkce_arm64_uv_point_winding_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pPts pRings nRings pQuery pOutW w0 : BitVec 64}
     {pts : List VkceUvPtModel} {rings : List VkceUvRingSpanModel} {query : VkceUvPtModel}
     {R_ro R_c : Mem 64 → Prop} {mR : Mem 64}
@@ -435,7 +437,7 @@ theorem vkce_arm64_uv_point_winding_total
 `brep_vkce_check_surf`: proves `X0 = 1#64 ↔ VkabSurfValid surf` AND `Eq mSurf ⋆ exitFrame ⋆ R_c`
 in `st'.data.dmem`. -/
 theorem vkce_arm64_check_surf_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pSurf : BitVec 64} {surf : VkabSurfModel} {mSurf : Mem 64} {R_c : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepVkCeImg.image.text.size < 2 ^ 64)
@@ -469,7 +471,7 @@ theorem vkce_arm64_check_surf_total
 for `brep_vkce_certify_ssi_monotone_chain`: preserves `VkceSsiCertOutAt pOut` + `R_ro` + `R_c` in
 `st'.data.dmem` and composes `vkce_ssi_chain_monotone_and_residual_sound`. -/
 theorem vkce_arm64_certify_ssi_monotone_chain_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pSa pSb pPts pCfg pOut epPtr bzPtr : BitVec 64}
     {sa sb : VkabSurfModel} {pts eps bz : List VkceSsiSampleModel} {cfg : VkceSsiCertCfgModel}
     {R_ro R_c : Mem 64 → Prop} {mR : Mem 64}
@@ -541,7 +543,7 @@ theorem vkce_arm64_certify_ssi_monotone_chain_total
 `st'.data.dmem` and composes BOTH `vkce_vol_area_divergence_exact.1` (`reset = 1`) AND
 `vkce_vol_area_incremental_exact.1` (`reset = 0`)! -/
 theorem vkce_arm64_accumulate_poly_vol_area_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pTris nTris resetAcc pAcc : BitVec 64}
     {tris : List VkceTri3Model} {acc0 : VkceVolAreaAccModel}
     {R_ro R_c : Mem 64 → Prop} {mR : Mem 64}
@@ -645,7 +647,7 @@ theorem vkce_arm64_accumulate_poly_vol_area_total
 `brep_vkce_merge_shell_vol_bounds`: preserves `VkceMergedSolidAt pOut` + `R_ro` + `R_c` in
 `st'.data.dmem` and composes `vkce_merge_shell_vol_bounds_sound.1`! -/
 theorem vkce_arm64_merge_shell_vol_bounds_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pShells nShells pOut : BitVec 64} {shells : List VkceShellDescModel}
     {R_ro R_c : Mem 64 → Prop} {mR : Mem 64}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -727,7 +729,7 @@ Executes `brep_vkce_merge_shell_vol_bounds` on the hollow-box `[0, 10]^3 \ [2, 8
 `totalArea2 = 1632`, `nOuter = 1`, `nCavity = 1`, and tight `[0, 10]^3` AABB! -/
 theorem vkce_arm64_merge_hollow_box_witness :
     let res := (vkceMergeShellsEval witVkceHollowBoxShells).2
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState) (R_w : Mem 64 → Prop),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState) (R_w : Mem 64 → Prop),
       brepVkCeImg.image.entry? "brep_vkce_merge_shell_vol_bounds" = some off ∧
       off < brepVkCeImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
