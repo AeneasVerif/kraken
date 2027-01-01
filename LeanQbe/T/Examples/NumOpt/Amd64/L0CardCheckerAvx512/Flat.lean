@@ -19,7 +19,6 @@ meta import Lean
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Examples.NumOpt.Amd64.DualShardAvx512.Flat
 meta import LeanQbe.T.MainCertMeta
-meta import LeanQbe.T.Examples.NumOpt.Amd64.DualShardAvx512.Bounds
 
 /-!
 # Plan-Inlined `TFlatFn` Data Leaf for `bwenL0CardCheckerAvx512Mod`
@@ -57,6 +56,7 @@ leaves into dual-tile loops. -/
   , ("f64_sqrt_hi", nextLeaves)
   , ("l0c1_half_conj_hi", ["f64_mul_hi", "f64_mul_lo", "f64_sub_hi", "f64_div_hi"])
   , ("l0c1_coord_conj_hi", ["f64_sub_hi"])
+  , ("l0c1_coord_conj_hi_rho", ["f64_sub_hi"])
   , ("l0c1_dot4_tile", ["l0c1_dot4_tile_v8"])
   ]
 
@@ -108,12 +108,12 @@ run_cmd do
   let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
   let modTy := Lean.mkConst ``LeanQbe.T.Module
   let (flatConsts, newFnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
-  if srcArr.size != 50 || newFnConsts.length != 32 then
+  if srcArr.size != 59 || newFnConsts.length != 41 then
     throwError "L0CardCheckerAvx512.Flat: sizes src={srcArr.size} new={newFnConsts.length}"
   let flatArr := flatConsts.toArray
   let newFnArr := newFnConsts.toArray
   let ivPfx : Name := `LeanQbe.T.Examples.NumOpt.Amd64.DualShardAvx512.ds512FlatMod.fn
-  let mut fnArr : Array Lean.Expr := Array.mkEmpty 50
+  let mut fnArr : Array Lean.Expr := Array.mkEmpty 59
   for i in [:18] do
     fnArr := fnArr.push (Lean.mkConst (ivPfx ++ Name.mkSimple s!"f{i}"))
   for e in newFnArr do
@@ -123,7 +123,8 @@ run_cmd do
       (0, 1), (1, 4), (4, 7), (7, 8),
       (8, 10), (10, 11), (11, 12), (12, 13),
       (13, 15), (15, 17), (17, 19), (19, 21),
-      (21, 23), (23, 25), (25, 29), (29, 32)]
+      (21, 23), (23, 26), (26, 31), (31, 35),
+      (35, 38), (38, 41)]
   let hintsFn := spillHintsFn x64Isa
   let tasks := tfs.toArray.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
@@ -168,9 +169,9 @@ run_cmd do
       addCertDef eNm tys.listExtTy prevExtE true
       prevExtE := mkApp3 (Lean.mkConst ``List.append [.zero]) extElemTy
         (Lean.mkConst cNm) (Lean.mkConst eNm)
-    let mut candsArr : Array Lean.Expr := Array.mkEmpty 51
+    let mut candsArr : Array Lean.Expr := Array.mkEmpty 60
     let mut curCands := nilFnE
-    for i in [:50] do
+    for i in [:59] do
       candsArr := candsArr.push curCands
       curCands := mkApp3 (Lean.mkConst ``List.cons [1]) fnTy fnArr[i]! curCands
     candsArr := candsArr.push curCands
@@ -186,8 +187,8 @@ run_cmd do
     let mut restProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
     let mut restOut := nilFnE
     let mut restSrc := nilFnE
-    for revK in [:50] do
-      let i := 49 - revK
+    for revK in [:59] do
+      let i := 58 - revK
       let fFlatE := fnArr[i]!
       let fSrcE := srcArr[i]!
       let candsE := candsArr[i]!

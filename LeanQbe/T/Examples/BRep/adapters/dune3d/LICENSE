@@ -27,6 +27,12 @@ and https://www.apache.org/licenses/LICENSE-2.0 for the full Apache-2.0 text):
 - `verified_brep/solid_model_verified_topo.cpp`
 - `verified_brep/dune3d_verified_doc_test.cpp`
 - `verified_brep/dune3d_verified_doc_test_freeform.inc`
+- `verified_brep/vkernel_strict_host.hpp`
+- `verified_brep/vkernel_strict_v5c_host.hpp`
+- `verified_brep/solid_model_vkernel_strict.hpp`
+- `verified_brep/solid_model_vkernel_strict.cpp`
+- `verified_brep/strict_vkernel_standalone_test.cpp`
+- `verified_brep/dune3d_strict_verified_doc_test.cpp`
 
 ## 2. Upstream Integration Diff & Linked Binaries — GPL-3.0-or-later (SPDX: `GPL-3.0-or-later`)
 
@@ -43,8 +49,9 @@ Accordingly:
   (https://www.gnu.org/licenses/gpl-3.0.txt; full text also distributed in
   upstream Dune 3D's `LICENSE` file).
 - Any compiled executable or shared module built by combining this adapter with
-  upstream Dune 3D (including `dune3d`, `dune3d_verified_doc_test`, and
-  `dune3d_py`) is governed as a combined work by **GPL-3.0-or-later**.
+  upstream Dune 3D (including `dune3d`, `dune3d_verified_doc_test`,
+  `dune3d_strict_verified_doc_test`, and `dune3d_py`) is governed as a combined
+  work by **GPL-3.0-or-later**.
   (Apache-2.0 is compatible with GPLv3 per the Free Software Foundation.)
 - No upstream GPLv3 Dune 3D source files are vendored in this repository;
   `build_dune3d.sh` fetches or stages upstream Dune 3D separately at build time.

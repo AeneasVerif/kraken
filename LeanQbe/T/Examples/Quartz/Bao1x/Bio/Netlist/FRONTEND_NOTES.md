@@ -2,11 +2,11 @@
 
 Authoritative reference for the BIO gate-level netlist front-end (workstream S1), derived directly
 from running the pure-Lean Tier-1 front-end (`Bao1xBioNetlist.BioElab`, `bio_census`,
-`bio_cell_audit`) on the external SHA-256-pinned netlist (`bio_netlist_redacted.v`,
-`9,992,158` bytes, SHA-256 `1e56326254cdbbb3218a21307ce172ca7f48705a3fd8f6a84440d6435004c7ef`)
-and its SHA-256-pinned companion cell libraries (`stdcells_rtl.v`, `mbdff.v`,
-`oss_replacements.v`). Contains names, counts, and architectural decisions only (no netlist or
-companion excerpts). Note on TCB: `VSP1` (`VerilogSpanNative.ByteSpanNetlistSat`) checks contiguous
+`bio_cell_audit`) on the public external SHA-256-pinned netlist (`bio-labeled-redacted.v`,
+`10,399,630` bytes, SHA-256 `8c50c892313ad792b16270250478fd12828018a61ac608c5a70a52167a01c483`,
+[GitHub blob](https://github.com/baochip/bio-sim/blob/32150da23303706d1ef943f08e6ef62a278ff9c2/rtl/bio-labeled-redacted.v))
+and its SHA-256-pinned public companion cell libraries (`stdcells_rtl.v`, `mbdff.v`,
+`oss_replacements.v`). Note on TCB: `VSP1` (`VerilogSpanNative.ByteSpanNetlistSat`) checks contiguous
 byte-span partitioning and `ELAG` structural consistency rather than parsing Verilog cell semantics,
 so the Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`, `BioElab`, `D-MB-CDN` async-clear
 override, `tieUndrivenBioModOutputs`, CTS clock aliasing, `emitElabAigWitness`) and `BioCells`
@@ -18,15 +18,15 @@ remain in the front-end TCB.
 
 | Metric | Value | Notes |
 | :--- | ---: | :--- |
-| File size / lines | `9,992,158` B / `488,952` | Yosys 0.9 structural writer output |
-| Defined modules | `968` | `1` top (`bio_bdma_...`), `931` instantiated submodules, `36` orphaned `SNPS_CLOCK_GATE_HIGH_cm7aab_*` modules from the redacted bridge |
+| File size / lines | `10,399,630` B / `510,652` | Yosys `0.69+71` structural writer output (`baochip/bio-sim` @ `32150da23303706d1ef943f08e6ef62a278ff9c2`) |
+| Defined modules | `971` | `1` top (`bio_bdma_...`), `931` instantiated submodules, `36` `SNPS_CLOCK_GATE_HIGH_cm7aab_*` modules, plus `3` bridge modules (`CM7AAB_DW_640`, `cm7aab_ahb_DW320`, `cm7aab_axi_DW320`) |
 | Top ports | `579` | `2,089` input bits / `896` output bits |
 | Raw leaf cell instances | `69,665` | `130` distinct cell types (`0` unknown, `0` unused library cells) |
 | Physical flip-flop bits | `11,849` | `85` `MB2*` + `1,837` `MB4*` + 1-bit DFFs (`11,849` 1-bit `ElabFlop`s after wrapper expansion) |
 | Scan lock-up latches | `22` | All `22` are `LNQD` (`LOCKUP*`); all `22` are pruned dead by `SiliconAlign.pruneDeadScanLockups` under functional mode |
 | Integrated clock gates | `535` | All `535` are `CKLNQD` (inside `ICG*` and `SNPS_CLOCK_GATE_HIGH_*` wrappers) |
 | Instruction RAM macros | `4` | `bioram1kx32` (`mach_{0..3}__imem/gen_RAM_SP_1024_32_m`), `15` ports each |
-| Redacted bridge blackbox | `1` | `CM7AAB_DW_640` (`peri_axi2ahb`), instantiated directly without a `module` header; `108` ports |
+| Bridge blackbox cut | `1` | `CM7AAB_DW_640` (`peri_axi2ahb`), kept as an explicit blackbox cut in `BioCells`/`BioElab`; `108` ports |
 | Flattened primitive insts | `76,064` | `63,653` comb + `11,849` 1-bit DFF + `535` ICG + `22` latch + `4` RAM + `1` bridge |
 | Whole-block `AigerSeq` | `I=2049, L=11849, O=1499, A=164638` | `4` clock ticks + `2,045` functional/cut PIs; `829` non-scan POs + `670` cut blackbox inputs |
 
@@ -68,7 +68,7 @@ against SHA-256-pinned `$BAOCHIP_BIO_NETLIST_DIR/{stdcells_rtl.v, mbdff.v, oss_r
 
 ### `D-MB-CDN` Confirmation in BIO
 Just as on `cram_axi`, the vendor simulation companion `mbdff.v` defines `MB2SRLSDFCNQD` and
-`MB4SRLSDFCNQD` using synchronous-clear `SDFKCNQD`, whereas in `bio_netlist_redacted.v` those
+`MB4SRLSDFCNQD` using synchronous-clear `SDFKCNQD`, whereas in `bio-labeled-redacted.v` those
 cells (`48` `MB2` + `813` `MB4` = `3,348` FF bits) implement **asynchronous active-low clear**
 registers (`apb_sfr2.sfrdatarr`, `axil_cdc_{rd,wr}`, `axil_crossbar`, `axil_register`). The
 silicon-canonical pure-Lean wrappers `wrap_MB2SRLSDFCNQD` / `wrap_MB4SRLSDFCNQD` therefore
@@ -239,7 +239,7 @@ Wave 2 module-level equivalence checking consumes the exact `ElabNetlist` + `Aig
   - `toLoweredCircuit : LoweredCircuit`, `toSeqCircuit : SeqCircuit`
 
 ### Cross-Boundary CTS & ICG Note for Wave 2
-`71` non-ICG submodules in `bio_netlist_redacted.v` carry extra post-CTS clock input ports
+`71` non-ICG submodules in `bio-labeled-redacted.v` carry extra post-CTS clock input ports
 (`clock_opt_cts_func1_*`) or parent-owned ICG clock inputs. For single-clock submodules whose
 extra CTS ports belong to the module's sole clock (such as `regfifo0..3`,
 `picorv32_pcpi_fast_mul0..3`, `scc_ff_*`), passing `autoAliasCtsTo? := some "<clk>"` collapses

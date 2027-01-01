@@ -18,7 +18,7 @@ meta import LeanQbe.T.Examples.BRep.Src.HeaderElab
 
 100% pure-GPR (dual-arch `Amd64` + `Arm64` `byteSem` ready!), zero `malloc`, zero externs,
 zero exits, zero floats, zero recursion, zero `&local`, `<= 6` GPR args/fn Extended C0 kernel
-(`22` functions: `15` public API exports + `7` internal helpers):
+(`34` functions: `20` public API exports + `14` internal helpers):
 1. `brep_pbt_bi_cmp_mag`: exact arbitrary-precision unsigned base-`2^32` limb-slice comparator.
 2. `brep_pbt_bi_cmp`: exact signed arbitrary-precision `BrepPbtNum` comparator (`-1 / 0 / +1`).
 3. `brep_pbt_bi_add_sub`: exact signed arbitrary-precision `a ± b` in monotonic `BrepPbtArena`.
@@ -27,18 +27,25 @@ zero exits, zero floats, zero recursion, zero `&local`, `<= 6` GPR args/fn Exten
 6. `brep_pbt_plane_dot_sgn`: exact arbitrary-precision plane normal dot-product sign.
 7. `brep_pbt_hom_pt_eq`: exact homogeneous `ℚ³` point equality (`X1*W2 == X2*W1`, etc.).
 8. `brep_pbt_hom_edge_isect`: exact homogeneous edge-plane split `|e1|*P0 + |e0|*P1` (`W* > 0`).
-9. `brep_pbt_copy_pt` (internal): 16-word `BrepPbtHomPt` copy helper.
-10. `brep_pbt_sh_split_poly_hom`: total arbitrary-precision Sutherland-Hodgman polygon splitter
-    (ZERO `2^18` cap, ZERO `SPLIT_NEEDED`, exact seam symmetry!).
-11. `brep_pbt_check_bsp_wf`: O(N) flat homogeneous topological-DAG BSP well-formedness validator.
-12. `brep_pbt_filter_poly_in_bsp`: total iterative worklist BSP face filter with exact 2-stage
+9. `brep_pbt_bi_divexact`: exact signed multi-limb division `a / b` (fails closed on non-div).
+10. `brep_pbt_bi_gcd`: exact multi-limb unsigned Euclidean GCD with `u64` fast path.
+11. `brep_pbt_reduce_hom_pt`: exact homogeneous GCD reduction `(X,Y,Z,W)/gcd(|X|,|Y|,|Z|,W)`.
+12. `brep_pbt_copy_pt` (internal): 16-word `BrepPbtHomPt` copy helper.
+13. `brep_pbt_sh_split_poly_hom`: total arbitrary-precision Sutherland-Hodgman polygon splitter
+    with mid-BSP exact homogeneous GCD vertex reduction (ZERO `2^18` cap, ZERO `SPLIT_NEEDED`!).
+14. `brep_pbt_check_bsp_wf`: O(N) flat homogeneous topological-DAG BSP well-formedness validator.
+15. `brep_pbt_filter_poly_in_bsp`: total iterative worklist BSP face filter with exact 2-stage
     coplanar tie-breaking & `DIFF` orientation flip (ZERO recursion, ZERO geometric failure!).
-13. `brep_pbt_cancel_coplanar_seams`: exact homogeneous 1-to-1 opposite directed seam canceller.
-14. `brep_pbt_dihedral_lt`: exact arbitrary-precision CCW dihedral radial comparator around `+d`.
-15. `brep_pbt_pair_pinch_edge`: exact non-manifold edge-pinch dihedral twin pairer (`2k` faces
+16. `brep_pbt_cancel_coplanar_seams`: exact homogeneous 1-to-1 opposite directed seam canceller.
+17. `brep_pbt_dihedral_lt`: exact arbitrary-precision CCW dihedral radial comparator around `+d`.
+18. `brep_pbt_pair_pinch_edge`: exact non-manifold edge-pinch dihedral twin pairer (`2k` faces
     -> `k` solid-interior-bounding `(BWD, next CCW FWD)` pairs).
-16. `brep_pbt_extract_cellular_shells`: exact cellular twin-involution (`∂C = 0`) certifier &
+19. `brep_pbt_extract_cellular_shells`: exact cellular twin-involution (`∂C = 0`) certifier &
     iterative BFS multi-shell extractor (`n_shells >= 0`, including `0` for `A \ A = ∅`).
+20. `brep_pbt_build_nesting_tree`: arbitrary-depth polyhedral shell nesting forest builder &
+    strict containment / alternating volume-sign parity certifier (`d >= 0`).
+21. `brep_pbt_eval_nested_bool_mask`: arbitrary-depth parity-depth solid membership & regularized
+    Boolean inclusion-exclusion survival / orientation-flip evaluator.
 -/
 
 set_option autoImplicit false
@@ -68,6 +75,9 @@ c0_header! "brep_pbt_types.h" "
 #define BREP_PBT_SPLIT_BACK     1ULL
 #define BREP_PBT_SPLIT_FRONT    2ULL
 #define BREP_PBT_SPLIT_BOTH     3ULL
+
+#define BREP_PBT_NEST_MAX_SHELLS 1024ULL
+#define BREP_PBT_NO_PARENT       0xFFFFFFFFFFFFFFFFULL
 
 /* 32-byte LP64 ABI-locked arbitrary-precision base-2^32 signed integer descriptor. */
 typedef struct {
@@ -253,6 +263,35 @@ typedef struct {
 _Static_assert(sizeof(BrepPbtCellHe) == 64, \"BrepPbtCellHe must be 64 bytes\");
 _Static_assert(offsetof(BrepPbtCellHe, twin) == 24, \"BrepPbtCellHe.twin\");
 _Static_assert(offsetof(BrepPbtCellHe, prev) == 40, \"BrepPbtCellHe.prev\");
+
+/* 32-byte LP64 ABI-locked nesting forest view + cell membership bitvector for one solid. */
+typedef struct {
+  const u64 *parent;   /* offset 0:  parent[n_shells] (BREP_PBT_NO_PARENT for roots) */
+  const u64 *depth;    /* offset 8:  depth[n_shells]  (arbitrary depth >= 0, < n_shells) */
+  const u64 *in_shell; /* offset 16: in_shell[n_shells] in {0, 1} */
+  u64        n_shells; /* offset 24: 0 <= n_shells <= BREP_PBT_NEST_MAX_SHELLS */
+} BrepPbtNestForestView;
+
+_Static_assert(sizeof(BrepPbtNestForestView) == 32, \"BrepPbtNestForestView must be 32 bytes\");
+_Static_assert(offsetof(BrepPbtNestForestView, parent) == 0, \"BrepPbtNestForestView.parent\");
+_Static_assert(offsetof(BrepPbtNestForestView, depth) == 8, \"BrepPbtNestForestView.depth\");
+_Static_assert(offsetof(BrepPbtNestForestView, in_shell) == 16, \"BrepPbtNestForestView.in_shell\");
+_Static_assert(offsetof(BrepPbtNestForestView, n_shells) == 24, \"BrepPbtNestForestView.n_shells\");
+
+/* 48-byte LP64 ABI-locked parity-depth Boolean evaluation output. */
+typedef struct {
+  u64 in_solid_A;        /* offset 0:  0 or 1 (even_A - odd_A) */
+  u64 in_solid_B;        /* offset 8:  0 or 1 (even_B - odd_B) */
+  u64 in_result;         /* offset 16: 0 or 1 (op(in_solid_A, in_solid_B)) */
+  u64 survive_A_at_cell; /* offset 24: 0 or 1 */
+  u64 survive_B_at_cell; /* offset 32: 0 or 1 */
+  u64 flip_B_op;         /* offset 40: 1 iff op == BREP_OP_DIFF else 0 */
+} BrepPbtNestedBoolOut;
+
+_Static_assert(sizeof(BrepPbtNestedBoolOut) == 48, \"BrepPbtNestedBoolOut must be 48 bytes\");
+_Static_assert(offsetof(BrepPbtNestedBoolOut, in_solid_A) == 0,
+               \"BrepPbtNestedBoolOut.in_solid_A\");
+_Static_assert(offsetof(BrepPbtNestedBoolOut, flip_B_op) == 40, \"BrepPbtNestedBoolOut.flip_B_op\");
 
 #endif
 "
@@ -552,6 +591,237 @@ u64 brep_pbt_hom_edge_isect(BrepPbtArena *arena, const BrepPbtHomPt *p0, const B
   return BREP_OK;
 }
 
+/* 8a. Internal helper: exact 64-bit unsigned Euclidean GCD. */
+u64 brep_pbt_bi_gcd_u64(u64 a, u64 b) {
+  while (b != 0ULL) {
+    u64 r = a % b;
+    a = b;
+    b = r;
+  }
+  return a;
+}
+
+/* 8b. Internal helper: shift limbs[r_off..r_off+rlen) left by 1 bit and insert bit (0/1). */
+u64 brep_pbt_divrem_shl1(u64 *limbs, u64 r_off, u64 rlen, u64 bit) {
+  u64 carry = bit;
+  u64 k = 0ULL;
+  while (k < rlen) {
+    u64 v = (limbs[r_off + k] << 1ULL) | carry;
+    limbs[r_off + k] = v & BREP_PBT_LIMB_MASK;
+    carry = v >> 32ULL;
+    k = k + 1ULL;
+  }
+  if (carry != 0ULL) {
+    limbs[r_off + rlen] = carry;
+    rlen = rlen + 1ULL;
+  }
+  return rlen;
+}
+
+/* 8c. Internal helper: in-place r -= b (r >= b) and trim leading zero limbs; returns new rlen. */
+u64 brep_pbt_divrem_sub_trim(u64 *limbs, u64 r_off, u64 rlen, u64 boff, u64 blen) {
+  u64 borrow = 0ULL;
+  u64 s = 0ULL;
+  while (s < rlen) {
+    u64 la = limbs[r_off + s];
+    u64 lb = 0ULL;
+    if (s < blen) lb = limbs[boff + s];
+    u64 nd = lb + borrow;
+    u64 la_hi = la + BREP_PBT_LIMB_BASE;
+    if (la >= nd) {
+      limbs[r_off + s] = la - nd;
+      borrow = 0ULL;
+    } else {
+      limbs[r_off + s] = la_hi - nd;
+      borrow = 1ULL;
+    }
+    s = s + 1ULL;
+  }
+  while (rlen > 0ULL && limbs[r_off + rlen - 1ULL] == 0ULL) {
+    rlen = rlen - 1ULL;
+  }
+  return rlen;
+}
+
+/* 8d. Internal helper: zero q/r workspace and run bit-by-bit restoring division loop. */
+u64 brep_pbt_divrem_core_loop(u64 *limbs, const BrepPbtNum *a, const BrepPbtNum *b,
+                              u64 q_off, u64 r_off) {
+  u64 aoff = a->off;
+  u64 alen = a->len;
+  u64 boff = b->off;
+  u64 blen = b->len;
+  u64 need = alen + blen + 1ULL;
+  u64 z = 0ULL;
+  while (z < need) {
+    limbs[q_off + z] = 0ULL;
+    z = z + 1ULL;
+  }
+  u64 rlen = 0ULL;
+  u64 pos = alen * 32ULL;
+  while (pos > 0ULL) {
+    pos = pos - 1ULL;
+    u64 li = pos >> 5ULL;
+    u64 bi = pos & 31ULL;
+    u64 bit = (limbs[aoff + li] >> bi) & 1ULL;
+    rlen = brep_pbt_divrem_shl1(limbs, r_off, rlen, bit);
+    i64 rc = brep_pbt_bi_cmp_mag(limbs, r_off, rlen, boff, blen);
+    if (rc >= 0LL) {
+      rlen = brep_pbt_divrem_sub_trim(limbs, r_off, rlen, boff, blen);
+      limbs[q_off + li] = limbs[q_off + li] | (1ULL << bi);
+    }
+  }
+  return rlen;
+}
+
+/* 8e. Internal helper: exact unsigned multi-limb division |a| = q * |b| + r (0 <= r < |b|). */
+u64 brep_pbt_bi_divrem_mag(BrepPbtArena *arena, const BrepPbtNum *a, const BrepPbtNum *b,
+                           BrepPbtNum *out_q, BrepPbtNum *out_r) {
+  u64 alen = a->len;
+  u64 blen = b->len;
+  if (blen == 0ULL) return BREP_ERR_CERT_FAIL;
+  u64 *limbs = arena->limbs;
+  u64 base = arena->len;
+  u64 cap = arena->cap;
+  if (alen == 0ULL) {
+    out_q->off = base; out_q->len = 0ULL; out_q->neg = 0ULL; out_q->pad = 0ULL;
+    out_r->off = base; out_r->len = 0ULL; out_r->neg = 0ULL; out_r->pad = 0ULL;
+    return BREP_OK;
+  }
+  u64 aoff = a->off;
+  u64 boff = b->off;
+  i64 cmp = brep_pbt_bi_cmp_mag(limbs, aoff, alen, boff, blen);
+  if (cmp < 0LL) {
+    out_q->off = base; out_q->len = 0ULL; out_q->neg = 0ULL; out_q->pad = 0ULL;
+    out_r->off = aoff; out_r->len = alen; out_r->neg = 0ULL; out_r->pad = 0ULL;
+    return BREP_OK;
+  }
+  if (cmp == 0LL) {
+    if (1ULL > cap - base) return BREP_ERR_CAPACITY;
+    limbs[base] = 1ULL;
+    arena->len = base + 1ULL;
+    out_q->off = base; out_q->len = 1ULL; out_q->neg = 0ULL; out_q->pad = 0ULL;
+    out_r->off = base + 1ULL; out_r->len = 0ULL; out_r->neg = 0ULL; out_r->pad = 0ULL;
+    return BREP_OK;
+  }
+  if (alen > BREP_PBT_MAX_COUNT || blen > BREP_PBT_MAX_COUNT) return BREP_ERR_CAPACITY;
+  u64 need = alen + blen + 1ULL;
+  if (need > cap - base) return BREP_ERR_CAPACITY;
+  u64 q_off = base;
+  u64 r_off = base + alen;
+  u64 rlen = brep_pbt_divrem_core_loop(limbs, a, b, q_off, r_off);
+  u64 qlen = alen;
+  while (qlen > 0ULL && limbs[q_off + qlen - 1ULL] == 0ULL) {
+    qlen = qlen - 1ULL;
+  }
+  out_q->off = q_off; out_q->len = qlen; out_q->neg = 0ULL; out_q->pad = 0ULL;
+  out_r->off = r_off; out_r->len = rlen; out_r->neg = 0ULL; out_r->pad = 0ULL;
+  if (rlen == 0ULL) {
+    arena->len = q_off + qlen;
+    out_r->off = q_off + qlen;
+  } else {
+    arena->len = r_off + rlen;
+  }
+  return BREP_OK;
+}
+
+/* 8f. Exact signed arbitrary-precision division a / b (fails closed if b==0 or b ∤ a). */
+u64 brep_pbt_bi_divexact(BrepPbtArena *arena, const BrepPbtNum *a, const BrepPbtNum *b,
+                         BrepPbtNum *out_q) {
+  if (b->len == 0ULL) return BREP_ERR_CERT_FAIL;
+  BrepPbtNum *t = arena->tmp;
+  u64 rc = brep_pbt_bi_divrem_mag(arena, a, b, &t[0], &t[1]);
+  if (rc != BREP_OK) return rc;
+  if (t[1].len != 0ULL) return BREP_ERR_CERT_FAIL;
+  out_q->off = t[0].off;
+  out_q->len = t[0].len;
+  if (t[0].len == 0ULL) {
+    out_q->neg = 0ULL;
+  } else {
+    out_q->neg = a->neg ^ b->neg;
+  }
+  out_q->pad = 0ULL;
+  return BREP_OK;
+}
+
+/* 8g. Exact arbitrary-precision non-negative Euclidean GCD(a, b) (with u64 fast path). */
+u64 brep_pbt_bi_gcd(BrepPbtArena *arena, const BrepPbtNum *a, const BrepPbtNum *b,
+                    BrepPbtNum *out_g) {
+  if (a->len == 0ULL && b->len == 0ULL) {
+    out_g->off = arena->len; out_g->len = 0ULL; out_g->neg = 0ULL; out_g->pad = 0ULL;
+    return BREP_OK;
+  }
+  if (a->len == 0ULL) {
+    out_g->off = b->off; out_g->len = b->len; out_g->neg = 0ULL; out_g->pad = 0ULL;
+    return BREP_OK;
+  }
+  if (b->len == 0ULL) {
+    out_g->off = a->off; out_g->len = a->len; out_g->neg = 0ULL; out_g->pad = 0ULL;
+    return BREP_OK;
+  }
+  BrepPbtNum *t = arena->tmp;
+  t[0].off = a->off; t[0].len = a->len; t[0].neg = 0ULL; t[0].pad = 0ULL;
+  t[1].off = b->off; t[1].len = b->len; t[1].neg = 0ULL; t[1].pad = 0ULL;
+  while (t[1].len > 0ULL) {
+    if (t[0].len <= 2ULL && t[1].len <= 2ULL) {
+      u64 *limbs = arena->limbs;
+      u64 va = limbs[t[0].off];
+      if (t[0].len == 2ULL) va = va | (limbs[t[0].off + 1ULL] << 32ULL);
+      u64 vb = limbs[t[1].off];
+      if (t[1].len == 2ULL) vb = vb | (limbs[t[1].off + 1ULL] << 32ULL);
+      u64 g = brep_pbt_bi_gcd_u64(va, vb);
+      u64 base = arena->len;
+      u64 cap = arena->cap;
+      if (g == 0ULL) {
+        out_g->off = base; out_g->len = 0ULL; out_g->neg = 0ULL; out_g->pad = 0ULL;
+        return BREP_OK;
+      }
+      u64 hi = g >> 32ULL;
+      u64 need = (hi != 0ULL) ? 2ULL : 1ULL;
+      if (need > cap - base) return BREP_ERR_CAPACITY;
+      limbs[base] = g & BREP_PBT_LIMB_MASK;
+      if (hi != 0ULL) limbs[base + 1ULL] = hi;
+      arena->len = base + need;
+      out_g->off = base; out_g->len = need; out_g->neg = 0ULL; out_g->pad = 0ULL;
+      return BREP_OK;
+    }
+    u64 rc = brep_pbt_bi_divrem_mag(arena, &t[0], &t[1], &t[2], &t[3]);
+    if (rc != BREP_OK) return rc;
+    t[0].off = t[1].off; t[0].len = t[1].len; t[0].neg = 0ULL; t[0].pad = 0ULL;
+    t[1].off = t[3].off; t[1].len = t[3].len; t[1].neg = 0ULL; t[1].pad = 0ULL;
+  }
+  out_g->off = t[0].off; out_g->len = t[0].len; out_g->neg = 0ULL; out_g->pad = 0ULL;
+  return BREP_OK;
+}
+
+/* 8h. Exact in-place homogeneous GCD reduction (X,Y,Z,W) /= gcd(W,|X|,|Y|,|Z|), W > 0. */
+u64 brep_pbt_reduce_hom_pt(BrepPbtArena *arena, BrepPbtHomPt *pt) {
+  if (pt->w.len == 0ULL || pt->w.neg != 0ULL) return BREP_ERR_CERT_FAIL;
+  if (pt->w.len == 1ULL && arena->limbs[pt->w.off] == 1ULL) return BREP_OK;
+  BrepPbtNum *t = arena->tmp;
+  u64 rc = brep_pbt_bi_gcd(arena, &pt->w, &pt->x, &t[4]);
+  if (rc != BREP_OK) return rc;
+  if (t[4].len == 1ULL && arena->limbs[t[4].off] == 1ULL) return BREP_OK;
+  rc = brep_pbt_bi_gcd(arena, &t[4], &pt->y, &t[5]);
+  if (rc != BREP_OK) return rc;
+  if (t[5].len == 1ULL && arena->limbs[t[5].off] == 1ULL) return BREP_OK;
+  rc = brep_pbt_bi_gcd(arena, &t[5], &pt->z, &t[4]);
+  if (rc != BREP_OK) return rc;
+  if (t[4].len == 1ULL && arena->limbs[t[4].off] == 1ULL) return BREP_OK;
+  rc = brep_pbt_bi_divexact(arena, &pt->x, &t[4], &t[5]);
+  if (rc != BREP_OK) return rc;
+  rc = brep_pbt_bi_divexact(arena, &pt->y, &t[4], &t[6]);
+  if (rc != BREP_OK) return rc;
+  rc = brep_pbt_bi_divexact(arena, &pt->z, &t[4], &t[7]);
+  if (rc != BREP_OK) return rc;
+  rc = brep_pbt_bi_divexact(arena, &pt->w, &t[4], &t[2]);
+  if (rc != BREP_OK) return rc;
+  pt->x.off = t[5].off; pt->x.len = t[5].len; pt->x.neg = t[5].neg; pt->x.pad = 0ULL;
+  pt->y.off = t[6].off; pt->y.len = t[6].len; pt->y.neg = t[6].neg; pt->y.pad = 0ULL;
+  pt->z.off = t[7].off; pt->z.len = t[7].len; pt->z.neg = t[7].neg; pt->z.pad = 0ULL;
+  pt->w.off = t[2].off; pt->w.len = t[2].len; pt->w.neg = t[2].neg; pt->w.pad = 0ULL;
+  return BREP_OK;
+}
+
 /* 9. Internal helper: copy 128-byte BrepPbtHomPt (16 u64 words). */
 u64 brep_pbt_copy_pt(BrepPbtHomPt *dst, const BrepPbtHomPt *src) {
   dst->x.off = src->x.off;
@@ -598,6 +868,8 @@ u64 brep_pbt_sh_emit_side(BrepPbtCtx *ctx, const BrepPbtPoly *in_poly,
       u64 irc = brep_pbt_hom_edge_isect(arena, &verts[vs + i], &verts[vs + j],
                                         &ebuf[i], &ebuf[j], &verts[cur_v]);
       if (irc != BREP_OK) return BREP_PBT_MAX_COUNT + 1ULL;
+      u64 rrc = brep_pbt_reduce_hom_pt(arena, &verts[cur_v]);
+      if (rrc != BREP_OK) return BREP_PBT_MAX_COUNT + 1ULL;
       cur_v = cur_v + 1ULL;
     }
     i = i + 1ULL;
@@ -1093,10 +1365,197 @@ u64 brep_pbt_extract_cellular_shells(const BrepPbtCellHe *hes, u64 n_he, u64 n_f
   *n_shells_out = n_shells;
   return BREP_OK;
 }
+
+/* 17a. Internal helper: validate arbitrary-depth shell nesting containment matrix & sign parity. */
+u64 brep_pbt_validate_nesting_input(u64 n, const i64 *vol_sign, const u64 *contains) {
+  if (n > BREP_PBT_NEST_MAX_SHELLS) return BREP_ERR_CERT_FAIL;
+  u64 i = 0ULL;
+  while (i < n) {
+    i64 vs = vol_sign[i];
+    if (vs != 1LL && vs != (0LL - 1LL)) return BREP_ERR_CERT_FAIL;
+    u64 j = 0ULL;
+    while (j < n) {
+      u64 cij = contains[i * n + j];
+      if (cij > 1ULL) return BREP_ERR_CERT_FAIL;
+      if (i == j && cij != 0ULL) return BREP_ERR_CERT_FAIL;
+      if (cij == 1ULL && contains[j * n + i] != 0ULL) return BREP_ERR_CERT_FAIL;
+      j = j + 1ULL;
+    }
+    i = i + 1ULL;
+  }
+  i = 0ULL;
+  while (i < n) {
+    u64 j = 0ULL;
+    while (j < n) {
+      u64 k = 0ULL;
+      while (k < n) {
+        u64 cij = contains[i * n + j];
+        u64 cjk = contains[j * n + k];
+        u64 cik = contains[i * n + k];
+        if (cij == 1ULL && cjk == 1ULL && cik == 0ULL) return BREP_ERR_CERT_FAIL;
+        if (cik == 1ULL && cjk == 1ULL && i != j) {
+          if (cij == 0ULL && contains[j * n + i] == 0ULL) return BREP_ERR_CERT_FAIL;
+        }
+        k = k + 1ULL;
+      }
+      j = j + 1ULL;
+    }
+    i = i + 1ULL;
+  }
+  u64 k = 0ULL;
+  while (k < n) {
+    u64 d = 0ULL;
+    u64 a = 0ULL;
+    while (a < n) {
+      if (contains[a * n + k] == 1ULL) d = d + 1ULL;
+      a = a + 1ULL;
+    }
+    i64 expected = ((d & 1ULL) == 0ULL) ? 1LL : (0LL - 1LL);
+    if (vol_sign[k] != expected) return BREP_ERR_CERT_FAIL;
+    k = k + 1ULL;
+  }
+  return BREP_OK;
+}
+
+/* 17. Verified arbitrary-depth polyhedral shell nesting forest builder (parent[i], depth[i]). */
+u64 brep_pbt_build_nesting_tree(u64 n, const i64 *vol_sign, const u64 *contains,
+                                u64 *out_parent, u64 *out_depth) {
+  if (brep_pbt_validate_nesting_input(n, vol_sign, contains) != BREP_OK) {
+    return BREP_ERR_CERT_FAIL;
+  }
+  u64 k = 0ULL;
+  while (k < n) {
+    u64 d = 0ULL;
+    u64 a = 0ULL;
+    while (a < n) {
+      if (contains[a * n + k] == 1ULL) d = d + 1ULL;
+      a = a + 1ULL;
+    }
+    out_depth[k] = d;
+    k = k + 1ULL;
+  }
+  k = 0ULL;
+  while (k < n) {
+    u64 dk = out_depth[k];
+    u64 par = BREP_PBT_NO_PARENT;
+    if (dk > 0ULL) {
+      u64 a = 0ULL;
+      while (a < n) {
+        if (contains[a * n + k] == 1ULL && out_depth[a] + 1ULL == dk) {
+          par = a;
+        }
+        a = a + 1ULL;
+      }
+    }
+    out_parent[k] = par;
+    k = k + 1ULL;
+  }
+  return BREP_OK;
+}
+
+/* 18a. Internal helper: validate one nesting forest + membership bitvector, return parity (0/1). */
+u64 brep_pbt_eval_forest_parity(const BrepPbtNestForestView *fv) {
+  u64 n = fv->n_shells;
+  if (n > BREP_PBT_NEST_MAX_SHELLS) return BREP_ERR_CERT_FAIL;
+  const u64 *parent = fv->parent;
+  const u64 *depth = fv->depth;
+  const u64 *in_sh = fv->in_shell;
+  u64 i = 0ULL;
+  while (i < n) {
+    u64 p = parent[i];
+    u64 d = depth[i];
+    u64 m = in_sh[i];
+    if (d >= n || m > 1ULL) return BREP_ERR_CERT_FAIL;
+    if (p == BREP_PBT_NO_PARENT) {
+      if (d != 0ULL) return BREP_ERR_CERT_FAIL;
+    } else {
+      if (p >= n) return BREP_ERR_CERT_FAIL;
+      if (depth[p] + 1ULL != d) return BREP_ERR_CERT_FAIL;
+      if (m == 1ULL && in_sh[p] != 1ULL) return BREP_ERR_CERT_FAIL;
+    }
+    i = i + 1ULL;
+  }
+  i = 0ULL;
+  while (i < n) {
+    if (in_sh[i] == 1ULL) {
+      u64 di = depth[i];
+      u64 j = i + 1ULL;
+      while (j < n) {
+        if (in_sh[j] == 1ULL && depth[j] == di) return BREP_ERR_CERT_FAIL;
+        j = j + 1ULL;
+      }
+    }
+    i = i + 1ULL;
+  }
+  u64 cnt_even = 0ULL;
+  u64 cnt_odd = 0ULL;
+  i = 0ULL;
+  while (i < n) {
+    if (in_sh[i] == 1ULL) {
+      if ((depth[i] & 1ULL) == 0ULL) {
+        cnt_even = cnt_even + 1ULL;
+      } else {
+        cnt_odd = cnt_odd + 1ULL;
+      }
+    }
+    i = i + 1ULL;
+  }
+  if (cnt_even < cnt_odd || cnt_even - cnt_odd > 1ULL) return BREP_ERR_CERT_FAIL;
+  return cnt_even - cnt_odd;
+}
+
+/* 18. Verified arbitrary-depth parity-depth Boolean membership & shell inclusion-exclusion mask. */
+u64 brep_pbt_eval_nested_bool_mask(const BrepPbtNestForestView *forest_A,
+                                   const BrepPbtNestForestView *forest_B,
+                                   u64 op, BrepPbtNestedBoolOut *out,
+                                   u64 *out_flags_A, u64 *out_flags_B) {
+  if (op > BREP_OP_DIFF) return BREP_ERR_CERT_FAIL;
+  u64 in_A = brep_pbt_eval_forest_parity(forest_A);
+  if (in_A > 1ULL) return BREP_ERR_CERT_FAIL;
+  u64 in_B = brep_pbt_eval_forest_parity(forest_B);
+  if (in_B > 1ULL) return BREP_ERR_CERT_FAIL;
+  u64 in_res = 0ULL;
+  if (op == BREP_OP_UNION) {
+    in_res = in_A | in_B;
+  } else {
+    if (op == BREP_OP_INTER) {
+      in_res = in_A & in_B;
+    } else {
+      in_res = in_A & (1ULL - in_B);
+    }
+  }
+  u64 surv_A = (op == BREP_OP_INTER) ? in_B : (1ULL - in_B);
+  u64 surv_B = (op == BREP_OP_UNION) ? (1ULL - in_A) : in_A;
+  u64 flip_B = (op == BREP_OP_DIFF) ? 1ULL : 0ULL;
+  out->in_solid_A = in_A;
+  out->in_solid_B = in_B;
+  out->in_result = in_res;
+  out->survive_A_at_cell = surv_A;
+  out->survive_B_at_cell = surv_B;
+  out->flip_B_op = flip_B;
+  u64 nA = forest_A->n_shells;
+  const u64 *depA = forest_A->depth;
+  const u64 *inShA = forest_A->in_shell;
+  u64 i = 0ULL;
+  while (i < nA) {
+    out_flags_A[i] = surv_A | ((depA[i] & 1ULL) << 1ULL) | (inShA[i] << 2ULL);
+    i = i + 1ULL;
+  }
+  u64 nB = forest_B->n_shells;
+  const u64 *depB = forest_B->depth;
+  const u64 *inShB = forest_B->in_shell;
+  u64 j = 0ULL;
+  while (j < nB) {
+    u64 flp = (depB[j] ^ flip_B) & 1ULL;
+    out_flags_B[j] = surv_B | (flp << 1ULL) | (inShB[j] << 2ULL);
+    j = j + 1ULL;
+  }
+  return BREP_OK;
+}
 "
 
 /-- Closed, acyclic, zero-extern, pure-GPR Track-T1 Total Polyhedral Boolean C0 module
-(`22` fns: `15` exported public API symbols + `7` internal helpers). -/
+(`34` fns: `20` exported public API symbols + `14` internal helpers). -/
 def brepPolyBoolTotalMod : Module :=
   { fns := brepPolyBoolTotal_fns, externs := [], exits := [] }
 

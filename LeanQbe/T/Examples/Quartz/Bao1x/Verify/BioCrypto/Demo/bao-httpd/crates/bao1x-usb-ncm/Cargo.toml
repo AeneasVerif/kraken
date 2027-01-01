@@ -1,0 +1,13 @@
+[package]
+name = "bao1x-usb-ncm"
+version = "0.1.0"
+edition = "2024"
+description = "Bare-metal no_std Corigine USB 2.0 High-Speed CDC-NCM (NTB16) driver and bao_traits::NetDevice for Baochip-1x"
+license = "MIT OR Apache-2.0"
+
+[features]
+default = []
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+bao1x-usb-core = { path = "../bao1x-usb-core" }

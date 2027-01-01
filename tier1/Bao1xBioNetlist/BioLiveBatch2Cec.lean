@@ -33,7 +33,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core
 # Opt-in Live Layer L2 BIO Batch-2 Verified CEC Driver (`bio_live_batch2_cec`)
 
 Opt-in executable (NOT in `defaultTargets` of `tier1/lakefile.toml`). Verifies Batch-2 fabricated
-silicon modules from SHA-256-verified `$BAOCHIP_BIO_NETLIST_DIR/bio_netlist_redacted.v` against
+silicon modules from SHA-256-verified `$BAOCHIP_BIO_NETLIST_DIR/bio-labeled-redacted.v` against
 their Quartz architectural models using LeanQbe's 520-function QBE-IR `cecPlanLinkedMod`
 (`cec_check_bytes`, identical `FlatModule` to `CecProc.cecInterpRealization` while remaining
 decoupled from heavy Kissat/Bitblast proof rebuilds):

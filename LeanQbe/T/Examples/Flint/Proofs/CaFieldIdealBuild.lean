@@ -13,67 +13,67 @@ import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Std.BigNum.Proofs.BigIntMath
 import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
 import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
-import LeanQbe.T.Examples.Flint.Proofs.RealGrind
-import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Index64
-import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.HeadRules
 import LeanQbe.T.Logic.FrameCalc.Std.Join
-import LeanQbe.T.Logic.C0Grind
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.WPLemmas
-import Kraken.Separation
-import Init.Omega
-import Init.Grind.Ordered.Rat
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # FrameCalc WP Proof for `ca_field_build_ideal_algebraic` (Fn 17)
 
-`Γ`-parametric FrameCalc WP soundness (`set_option framecalc.check true`, `<= std3`, `0` `sorry`)
+`Γ`-parametric FrameCalc WP soundness (`<= std3`, `0` `sorry`)
 for `ca_field_build_ideal_algebraic` in `Flint/Src/CaField.lean`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
-set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Flint.Proofs
 
-open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
-open LeanQbe.T.FC.Ext
-open LeanQbe.T.C0Grind
-open LeanQbe.T.Std.BigNum
-open LeanQbe.T.Std.BigNum.Proofs
-open LeanQbe.T.Examples.Flint.Ref
-open LeanQbe.T.Examples.Flint.Src.CaField
-open LeanQbe.T.Examples.Flint.Spec
-open LeanQbe.T.Examples.Flint.Spec.CaDeps
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
+open LeanQbe.T.Std.BigNum LeanQbe.T.Std.BigNum.Proofs
+open LeanQbe.T.Examples.Flint.Ref LeanQbe.T.Examples.Flint.Src.CaField
+open LeanQbe.T.Examples.Flint.Spec LeanQbe.T.Examples.Flint.Spec.CaDeps
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
 
 private theorem bigInt_denotes_one_ib (st : PoolState) : BigInt.Denotes st 3#64 1 :=
-  Or.inl ⟨by unfold isInlineInt; omega, by unfold encodeInline; decide⟩
+  Or.inl ⟨by unfold isInlineInt; decide, by unfold encodeInline; decide⟩
 
-private theorem cmpInt64_eq_zero_iff_ib (a b : Int) : cmpInt64 a b = 0#64 ↔ a = b := by
-  unfold cmpInt64
-  by_cases hlt : a < b
-  · simp only [hlt, ↓reduceIte]; constructor <;> intro h
-    · exact absurd h (by decide)
-    · omega
-  · by_cases hgt : b < a
-    · simp only [hlt, hgt, ↓reduceIte]; constructor <;> intro h
-      · exact absurd h (by decide)
-      · omega
-    · simp only [hlt, hgt, ↓reduceIte]; constructor <;> intro _
-      · omega
-      · trivial
+private theorem ib_lt24_64 {n : Nat} (h : n < 2 ^ 24) : n < 2 ^ 64 := Nat.lt_trans h (by decide)
+private theorem ib_lt24_mul40 {n : Nat} (h : n < 2 ^ 24) : 40 * n < 2 ^ 64 :=
+  Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide)
+private theorem ib_lt24_mul40_le {n : Nat} (h : n < 2 ^ 24) : 40 * n ≤ 2 ^ 64 :=
+  Nat.le_of_lt (ib_lt24_mul40 h)
+private theorem ib_lt56_mul8 {n : Nat} (h : n < 2 ^ 56) : 8 * n ≤ 2 ^ 64 :=
+  Nat.le_of_lt (Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide))
+private theorem ib_40_split {nv l : Nat} (hlt : l < nv) :
+    40 * (nv - l) = 40 + 40 * (nv - (l + 1)) := by
+  have h1 : nv - l = (nv - (l + 1)) + 1 := by
+    have hle : l + 1 ≤ nv := hlt
+    rw [← Nat.sub_sub, Nat.sub_add_cancel (Nat.sub_pos_of_lt hlt)]
+  rw [h1, Nat.mul_add, Nat.mul_one, Nat.add_comm]
+private theorem ib_40_addr (gens : BitVec 64) {nv l : Nat} (hlt : l < nv) (hnv : nv < 2 ^ 24) :
+    gens + BitVec.ofNat 64 (40 * l) + BitVec.ofNat 64 40 =
+      gens + BitVec.ofNat 64 (40 * (l + 1)) := by
+  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+  have h1 : 40 * l < 2 ^ 64 := ib_lt24_mul40 (Nat.lt_trans hlt hnv)
+  have h2 : 40 * (l + 1) < 2 ^ 64 := ib_lt24_mul40 (Nat.lt_of_le_of_lt hlt hnv)
+  rw [Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt (by decide : 40 < 2 ^ 64), Nat.mod_eq_of_lt h2,
+    Nat.mul_succ, Nat.mod_eq_of_lt (Nat.mul_succ 40 l ▸ h2)]
+private theorem ib_cells5_region40 {p v0 v1 v2 v3 v4 : BitVec 64} {m : Mem 64}
+    (h : (cell64 p v0 ⋆ cell64 (p + 8#64) v1 ⋆ cell64 (p + 16#64) v2 ⋆
+      cell64 (p + 24#64) v3 ⋆ cell64 (p + 32#64) v4) m) : region p 40 m := by
+  have ha : array64 p [v0, v1, v2, v3, v4] m := by
+    simp only [array64]
+    rw [show p + 8 + 8 = p + 16#64 by rw [BitVec.add_assoc]; rfl,
+        show p + 16#64 + 8 = p + 24#64 by rw [BitVec.add_assoc]; rfl,
+        show p + 24#64 + 8 = p + 32#64 by rw [BitVec.add_assoc]; rfl]
+    fperm h
+  exact array64_to_region (by simp) ha
 
 private theorem polyLastD_eq_getElem_ib {P : FmpzPoly} (h : 0 < P.length) :
-    polyLastD P 0 = P[P.length - 1]'(by omega) := by
+    polyLastD P 0 = P[P.length - 1]'(Nat.sub_lt h (by decide)) := by
   induction P with
   | nil => simp at h
   | cons a rest ih =>
@@ -122,7 +122,7 @@ private theorem fmpzMpolyArrayAt_append {st : PoolState} {p : BitVec 64}
         p + BitVec.ofNat 64 (40 * (xt.length + 1)) := by
       rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-      have : 40 + 40 * xt.length = 40 * (xt.length + 1) := by omega
+      have : 40 + 40 * xt.length = 40 * (xt.length + 1) := by rw [Nat.mul_succ, Nat.add_comm]
       rw [← Nat.add_mod, this]
     constructor
     · intro h
@@ -148,7 +148,7 @@ private theorem evalMpolyC_xsq_sub_rad {nv k : Nat} {zArg : CComplex} {radP : Fm
     simp only [caComplexPow, one_cMul_pair, henvK]
     exact caComplexSqrt_mul_self zArg
   rw [hxsq, hrad]
-  apply CComplex.ext <;> simp only [CComplex.cSub] <;> grind
+  apply CComplex.ext <;> simp only [CComplex.cSub, CReal.sub_eq_add_neg, CReal.add_neg_cancel]
 
 private theorem ca_conserves_bump_add {ar0 ar1 : ArenaState} {al : Nat} {dF dOld : BitVec 64 → Prop}
     (hExt : ar0.Extends ar1) (hwf1 : (ar1.bump al).Wf)
@@ -159,18 +159,30 @@ private theorem ca_conserves_bump_add {ar0 ar1 : ArenaState} {al : Nat} {dF dOld
   have hc := hCons k
   have hd := ArenaState.Delta.trans hExt (ArenaState.Extends.bump ar1 al) hwf1 k
   have hb := ArenaState.Delta.bump (ar := ar1) (n := al) k
-  rw [hd, hb]
-  dsimp only [ArenaState.bump] at hc ⊢
-  grind
+  rw [hd, hb]; dsimp only [ArenaState.bump] at hc ⊢
+  constructor
+  · rintro ((ho | hnew) | hr)
+    · exact (hc.mp (Or.inl ho)).elim Or.inl
+        (fun h => h.elim (fun hr0 => Or.inr (Or.inl hr0)) (fun hd0 => Or.inr (Or.inr (Or.inl hd0))))
+    · exact Or.inr (Or.inr (Or.inr hnew))
+    · exact (hc.mp (Or.inr hr)).elim Or.inl
+        (fun h => h.elim (fun hr0 => Or.inr (Or.inl hr0)) (fun hd0 => Or.inr (Or.inr (Or.inl hd0))))
+  · rintro (hf | hr0 | (hd0 | hnew))
+    · exact (hc.mpr (Or.inl hf)).elim (fun h => Or.inl (Or.inl h)) Or.inr
+    · exact (hc.mpr (Or.inr (Or.inl hr0))).elim (fun h => Or.inl (Or.inl h)) Or.inr
+    · exact (hc.mpr (Or.inr (Or.inr hd0))).elim (fun h => Or.inl (Or.inl h)) Or.inr
+    · exact Or.inl (Or.inr hnew)
 
 private theorem ca_conserves_retire_drop {ar0 ar1 : ArenaState} {dF dKeep dDrop : BitVec 64 → Prop}
     (hCons : ar0.Conserves ar1 dF (fun a => dKeep a ∨ dDrop a)) :
     ar0.Conserves (ar1.retire dDrop) dF dKeep := by
-  intro k
-  have hc := hCons k
+  intro k; have hc := hCons k
   have hr : ar0.Delta (ar1.retire dDrop) k ↔ ar0.Delta ar1 k := Iff.rfl
-  dsimp only [ArenaState.retire] at hr ⊢
-  rw [hr]; grind
+  dsimp only [ArenaState.retire] at hr ⊢; rw [hr]
+  exact ⟨fun h => hc.mp (h.elim (fun hk => Or.inl (Or.inl hk))
+      (fun hr' => hr'.elim Or.inr (fun hd => Or.inl (Or.inr hd)))),
+    fun h => (hc.mpr h).elim (fun h1 => h1.elim Or.inl (fun hd => Or.inr (Or.inr hd)))
+      (fun hr' => Or.inr (Or.inl hr'))⟩
 
 private theorem ca_conserves_iff {ar0 ar1 : ArenaState} {dF d1 d2 : BitVec 64 → Prop}
     (h : ar0.Conserves ar1 dF d1) (hEq : ∀ a, d1 a ↔ d2 a) :
@@ -351,12 +363,15 @@ private theorem caCtxCoreAt_load_ext_qqbar_lc {L : CaCtxLayout} {ctxPtr : BitVec
   obtain ⟨mP, _, huP, hdP, ⟨_, cPtr, hsP, tail, hhsLen, hAl58, hDen, hCells⟩, _⟩ := sep_iff.mp
     (fperm% hE : (FmpzPolyAt st _ P ⋆ _) mE)
   have hsub := memSub_trans (by rw [← huP]; exact memSub_union_left hdP) (memSub_union_left hd)
-  obtain ⟨hlt, hDenLast⟩ := bigIntListDenotes_getElem_ib hDen (k := P.length - 1) (by omega)
-  have hldArr := loadVal_array64 (i := P.length - 1) (by simp; omega)
+  have hPpos : 0 < P.length := Nat.lt_of_lt_of_le (by decide) hPlen
+  have hSubLt : P.length - 1 < P.length := Nat.sub_lt hPpos (by decide)
+  obtain ⟨hlt, hDenLast⟩ := bigIntListDenotes_getElem_ib hDen (k := P.length - 1) hSubLt
+  have hldArr := loadVal_array64 (i := P.length - 1)
+    (by rw [List.length_append, hhsLen]; exact Nat.lt_of_lt_of_le hSubLt (Nat.le_add_right _ _))
     (fperm% hCells : (array64 cPtr (hsP ++ tail) ⋆ _) mP)
   rw [List.getElem_append_left hlt] at hldArr
-  refine ⟨cPtr, hsP[P.length - 1]'hlt, by omega,
-    by rw [polyLastD_eq_getElem_ib (by omega)]; exact hDenLast,
+  refine ⟨cPtr, hsP[P.length - 1]'hlt, Nat.lt_of_le_of_lt (hhsLen ▸ Nat.le_add_right _ _) hAl58,
+    by rw [polyLastD_eq_getElem_ib hPpos]; exact hDenLast,
     loadVal_of_memSub hsub (loadVal_cell64 (fperm% hCells)), ?_,
     loadVal_of_memSub hsub hldArr⟩
   have hL := loadVal_of_memSub hsub (loadVal_cell64
@@ -450,8 +465,13 @@ private theorem ca_ideal_oom_retire {L : CaCtxLayout} {ctx f : BitVec 64} {st : 
       (ArenaState.Extends.retire _ dExtra), fun a => ?_, fperm% hCFin⟩
   have hc := hCons a; have hs := hdSplit a
   have hr : ar.Delta arFin a ↔ ar.Delta arCur a := Iff.rfl
-  dsimp only [arFin, ArenaState.retire] at hr ⊢
-  rw [hr]; grind
+  dsimp only [arFin, ArenaState.retire] at hr ⊢; rw [hr]
+  exact ⟨fun h => hc.mp (h.elim (fun h96 => Or.inl (Or.inl (hs.mpr (Or.inl h96))))
+      (fun h1 => h1.elim (fun h2 => h2.elim Or.inr
+        (fun hd => Or.inl (Or.inl (hs.mpr (Or.inr hd))))) (fun he => Or.inl (Or.inr he)))),
+    fun h => (hc.mpr h).elim (fun h1 => h1.elim
+      (fun hf => (hs.mp hf).elim Or.inl (fun hd => Or.inr (Or.inl (Or.inr hd))))
+      (fun he => Or.inr (Or.inr he))) (fun hr' => Or.inr (Or.inl (Or.inl hr')))⟩
 
 private theorem ca_ideal_gens_split {st : PoolState} {gens : BitVec 64} {ideal : List FmpzMpoly}
     {nv : Nat} {dG : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -464,20 +484,16 @@ private theorem ca_ideal_gens_split {st : PoolState} {gens : BitVec 64} {ideal :
        WithDom (region (gens + BitVec.ofNat 64 (40 * ideal.length)) 40) dSlot ⋆
        WithDom (region (gens + BitVec.ofNat 64 (40 * (ideal.length + 1)))
          (40 * (nv - (ideal.length + 1)))) dTail ⋆ R) m := by
-  have hsum : 40 * (nv - ideal.length) = 40 + 40 * (nv - (ideal.length + 1)) := by omega
-  have haddr : gens + BitVec.ofNat 64 (40 * ideal.length) + BitVec.ofNat 64 40 =
-      gens + BitVec.ofNat 64 (40 * (ideal.length + 1)) := by
-    rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have h1 : 40 * ideal.length < 2 ^ 64 := by omega
-    have h2 : 40 * (ideal.length + 1) < 2 ^ 64 := by omega
-    rw [Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt (by omega : 40 < 2 ^ 64), Nat.mod_eq_of_lt h2]; omega
+  have hsum := ib_40_split hlt
+  have haddr := ib_40_addr gens hlt hnv
   obtain ⟨dArr, dRem, hd1, h1⟩ := withDom_sep_elim_frame hm
   have h2 := withDom_mono_pred
     (P := region (gens + BitVec.ofNat 64 (40 * ideal.length)) (40 * (nv - ideal.length)))
     (P' := region (gens + BitVec.ofNat 64 (40 * ideal.length)) 40 ⋆
       region (gens + BitVec.ofNat 64 (40 * (ideal.length + 1))) (40 * (nv - (ideal.length + 1))))
-    (fun _ h => by rw [hsum, region_split (by omega), haddr] at h; exact h)
+    (fun _ h => by
+      rw [hsum, region_split (hsum ▸ ib_lt24_mul40_le (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hnv)),
+        haddr] at h; exact h)
     (fperm% h1 : (WithDom _ dRem ⋆ _) m)
   obtain ⟨dSlot, dTail, hd2, h3⟩ := withDom_sep_elim_frame h2
   exact ⟨dArr, dSlot, dTail, fun a => by rw [hd1 a, hd2 a], fperm% h3⟩
@@ -541,15 +557,7 @@ private theorem ca_ideal_gens_reject {L : CaCtxLayout} {ctx gens : BitVec 64} {s
         cell64 (gPtr + 32#64) (BitVec.ofNat 64 subP.nvars)) ⋆
        (array64 cPtr (hs ++ cTail) ⋆
         array (t := i32) ePtr (mpolyEncodeExps subP.terms ++ eTail))) mS)
-  have hReg40 : region gPtr 40 mH := by
-    have ha : array64 gPtr [cPtr, ePtr, BitVec.ofNat 64 subP.terms.length,
-        BitVec.ofNat 64 (hs.length + cTail.length), BitVec.ofNat 64 subP.nvars] mH := by
-      simp only [array64]
-      rw [show gPtr + 8 + 8 = gPtr + 16#64 by rw [BitVec.add_assoc]; rfl,
-          show gPtr + 16#64 + 8 = gPtr + 24#64 by rw [BitVec.add_assoc]; rfl,
-          show gPtr + 24#64 + 8 = gPtr + 32#64 by rw [BitVec.add_assoc]; rfl]
-      fperm hH
-    exact array64_to_region (by simp) ha
+  have hReg40 : region gPtr 40 mH := ib_cells5_region40 (fperm% hH)
   let dH40 : BitVec 64 → Prop := fun a => a ∈ mH
   let dBuf : BitVec 64 → Prop := fun a => a ∈ mBuf
   have hdSp : ∀ a, dSlot' a ↔ dH40 a ∨ dBuf a := fun a => by
@@ -576,20 +584,24 @@ private theorem ca_ideal_gens_reject {L : CaCtxLayout} {ctx gens : BitVec 64} {s
            (40 * (nv - (ideal.length + 1)))) dTail)) ⋆ _) m)
   obtain ⟨mA, mHT, huA, hdA, hA, hHT⟩ := sep_iff.mp hG
   have hWAll := withDom_sep_intro (sep_iff.mpr ⟨mA, mHT, huA, hdA, hA, withDom_sep_intro hHT⟩)
-  have hsum : 40 + 40 * (nv - (ideal.length + 1)) = 40 * (nv - ideal.length) := by omega
-  have haddr : gPtr + BitVec.ofNat 64 40 = gens + BitVec.ofNat 64 (40 * (ideal.length + 1)) := by
-    dsimp only [gPtr]; rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-    have h1 : 40 * ideal.length < 2 ^ 64 := by omega
-    have h2 : 40 * (ideal.length + 1) < 2 ^ 64 := by omega
-    rw [Nat.mod_eq_of_lt h1, Nat.mod_eq_of_lt (by omega : 40 < 2 ^ 64), Nat.mod_eq_of_lt h2]; omega
+  have hsum := (ib_40_split hlt).symm
+  have haddr : gPtr + BitVec.ofNat 64 40 = gens + BitVec.ofNat 64 (40 * (ideal.length + 1)) :=
+    ib_40_addr gens hlt hnv
   have hMrg : WithDom (FmpzMpolyArrayAt st gens ideal ⋆ region gPtr (40 * (nv - ideal.length)))
       (fun a => dArr a ∨ dH40 a ∨ dTail a) mG := by
     refine ⟨?_, hWAll.2⟩
     have hW1 := hWAll.1
-    rw [← hsum, region_split (by omega), haddr]
+    rw [← hsum,
+      region_split (hsum.symm ▸ ib_lt24_mul40_le (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hnv)), haddr]
     fperm hW1
-  refine ⟨dBuf, fun a => dArr a ∨ dH40 a ∨ dTail a, fun a => by rw [hdSp a]; grind, ?_⟩
+  refine ⟨dBuf, fun a => dArr a ∨ dH40 a ∨ dTail a, fun a => by
+    rw [hdSp a]; exact ⟨fun h => h.elim (fun h1 => Or.inl (Or.inl h1))
+        (fun h1 => h1.elim (fun h2 => h2.elim (fun hh => Or.inl (Or.inr (Or.inl hh))) Or.inr)
+          (fun ht => Or.inl (Or.inr (Or.inr ht)))),
+      fun h => h.elim (fun h1 => h1.elim Or.inl
+          (fun h2 => h2.elim (fun hh => Or.inr (Or.inl (Or.inl hh)))
+            (fun ht => Or.inr (Or.inr ht))))
+        (fun hb => Or.inr (Or.inl (Or.inr hb)))⟩, ?_⟩
   have hFin := sep_iff.mpr ⟨mG, mOut, huG, hdG, hMrg, hOut⟩
   fperm hFin
 
@@ -694,7 +706,7 @@ private theorem ca_ideal_finish_field {L : CaCtxLayout} {ctx f gens : BitVec 64}
     intro a
     have hOeq : ∀ x, x ∈ mO3 ↔ x ∈ mOldId := fun x => hO3 x
     have hMemMl : a ∈ ml ↔ a ∈ mBase ∨ a ∈ mOldId ∨ a ∈ mRest := by
-      rw [← huF, ← huBO, union_eq, mem_union_iff, union_eq, mem_union_iff]; grind
+      rw [← huF, ← huBO, union_eq, mem_union_iff, union_eq, mem_union_iff]; exact or_assoc
     have hMemM3 : a ∈ m3 ↔ a ∈ mB3 ∨ a ∈ mOldId ∨ a ∈ mRest := by
       rw [← hu3, ← huO3, union_eq, mem_union_iff, union_eq, mem_union_iff, hOeq a]
     have hDisjL : a ∈ mBase → ¬(a ∈ mOldId ∨ a ∈ mRest) := by
@@ -708,7 +720,9 @@ private theorem ca_ideal_finish_field {L : CaCtxLayout} {ctx f gens : BitVec 64}
       intro hb hor; apply (eq_empty_iff_forall_not_mem.mp hd3 a)
       rw [inter_eq, mem_inter_iff]; refine ⟨hb, ?_⟩
       rw [← huO3, union_eq, mem_union_iff, hOeq a]; exact hor
-    have hka := hKeysEq a; dsimp only [dBase]; grind
+    have hka := hKeysEq a; dsimp only [dBase]
+    exact ⟨fun h => (hMemMl.mp (hka.mp (hMemM3.mpr (Or.inl h)))).resolve_right (hDisj3 h),
+      fun h => (hMemM3.mp (hka.mpr (hMemMl.mpr (Or.inl h)))).resolve_right (hDisjL h)⟩
   -- Reconstruct m3 with WithDom (mB3) dBase ⋆ MemDom dOldId ⋆ (mRest unpacked)
   have hRe3 : (CaCtxCoreAt L ctx stL arL cs 1 0 ⋆ MemDom dOldId ⋆
       WithDom (cell64 f 2#64 ⋆ cell64 (f + 8#64) (BitVec.ofNat 64 es.length) ⋆
@@ -754,13 +768,19 @@ private theorem ca_ideal_finish_field {L : CaCtxLayout} {ctx f gens : BitVec 64}
   have hWF1 := hWFull.1
   have hFieldFull : WithDom (CaFieldFullAt stL f (.mpoly es ideal false 1 []))
       (fun a => dBase a ∨ dG a) mFull :=
-    ⟨⟨extPtr, gens, hScale, es.length, hLenLe, by omega, hScDen, fperm% hWF1⟩,
+    ⟨⟨extPtr, gens, hScale, es.length, hLenLe, Nat.lt_trans hes24 (by decide), hScDen, fperm% hWF1⟩,
      hWFull.2⟩
   refine ⟨ok56, ok64, ok72, arL.retire dOldId, fun a => dBase a ∨ dG a,
     ArenaState.Wf.retire harL, ArenaState.Extends.retire arL dOldId, fun a => ?_, ?_⟩
   · have hc := hCons a; have hs := hdFSp a
     have hr : ar.Delta (arL.retire dOldId) a ↔ ar.Delta arL a := Iff.rfl
-    dsimp only [ArenaState.retire] at hr ⊢; rw [hr]; grind
+    dsimp only [ArenaState.retire] at hr ⊢; rw [hr]
+    exact ⟨fun h => hc.mp (h.elim (fun h1 => h1.elim
+        (fun hb => Or.inl (Or.inl (hs.mpr (Or.inl hb)))) (fun hg => Or.inl (Or.inr hg)))
+        (fun h1 => h1.elim Or.inr (fun ho => Or.inl (Or.inl (hs.mpr (Or.inr ho)))))),
+      fun h => (hc.mpr h).elim (fun h1 => h1.elim
+        (fun hf => (hs.mp hf).elim (fun hb => Or.inl (Or.inl hb)) (fun ho => Or.inr (Or.inr ho)))
+        (fun hg => Or.inl (Or.inr hg))) (fun hr' => Or.inr (Or.inl hr'))⟩
   · have hFinal := sep_iff.mpr ⟨mFull, mOut, huFull, hdFull, hFieldFull, hOut⟩
     dsimp only [m3] at hFinal; fperm hFinal
 
@@ -818,14 +838,7 @@ private theorem ca_ideal_hdr_to_withDom_slot {p : BitVec 64} {nv : Nat} {dP : Bi
   obtain ⟨mP, mR, rfl, hd, hP, hR⟩ := sep_iff.mp
     (fperm% hm : ((cell64 p 0#64 ⋆ cell64 (p + 8#64) 0#64 ⋆ cell64 (p + 16#64) 0#64 ⋆
       cell64 (p + 24#64) 0#64 ⋆ cell64 (p + 32#64) (BitVec.ofNat 64 nv)) ⋆ R) m)
-  have hReg : region p 40 mP := by
-    have ha : array64 p [0#64, 0#64, 0#64, 0#64, BitVec.ofNat 64 nv] mP := by
-      simp only [array64]
-      rw [show p + 8 + 8 = p + 16#64 by rw [BitVec.add_assoc]; rfl,
-          show p + 16#64 + 8 = p + 24#64 by rw [BitVec.add_assoc]; rfl,
-          show p + 24#64 + 8 = p + 32#64 by rw [BitVec.add_assoc]; rfl]
-      fperm hP
-    exact array64_to_region (by simp) ha
+  have hReg : region p 40 mP := ib_cells5_region40 (fperm% hP)
   have hdom : MemDom dP mP := fun a => (region_to_memDom (by decide) hReg a).trans (hD a).symm
   have hSl : FmpzMpolySlot p mP :=
     ⟨0, 0#64, 0#64, BitVec.ofNat 64 nv, 0, [], [], Nat.le_refl 0, rfl, by decide, by simp,
@@ -836,7 +849,8 @@ private theorem ca_ideal_xsq_to_at {st : PoolState} {p cPtr ePtr : BitVec 64} {n
     {cs : List (BitVec 64)} {esV : List (BitVec 32)} {dP : BitVec 64 → Prop} {R : Mem 64 → Prop}
     {m : Mem 64} (_hk : k < nv) (hAl1 : 1 ≤ alloc) (hAl56 : alloc < 2 ^ 56)
     (hcsLen : cs.length = alloc) (hesLen : esV.length = alloc * nv)
-    (hesFit : 4 * (alloc * nv) ≤ 2 ^ 64) (hcs0 : cs[0]'(by omega) = 3#64)
+    (hesFit : 4 * (alloc * nv) ≤ 2 ^ 64)
+    (hcs0 : cs[0]'(Nat.lt_of_lt_of_le (by decide) (hcsLen ▸ hAl1)) = 3#64)
     (hRow : ∀ (j : Nat) (_ : j < nv) (h1 : j < esV.length),
       esV[j]'h1 = BitVec.ofNat 32 (if j = k then 2 else 0))
     (hD : ∀ a, dP a ↔ inRange p 40 a ∨ inRange cPtr (8 * alloc) a ∨
@@ -855,24 +869,20 @@ private theorem ca_ideal_xsq_to_at {st : PoolState} {p cPtr ePtr : BitVec 64} {n
       cell64 (p + 24#64) (BitVec.ofNat 64 alloc) ⋆ cell64 (p + 32#64) (BitVec.ofNat 64 nv)) ⋆
       (array64 cPtr cs ⋆ array (t := i32) ePtr esV)) mP)
   obtain ⟨mC, mE, hu2, hd2, hC, hE⟩ := sep_iff.mp hCE
-  have hRegH : region p 40 mH := by
-    have ha : array64 p [cPtr, ePtr, 1#64, BitVec.ofNat 64 alloc, BitVec.ofNat 64 nv] mH := by
-      simp only [array64]
-      rw [show p + 8 + 8 = p + 16#64 by rw [BitVec.add_assoc]; rfl,
-          show p + 16#64 + 8 = p + 24#64 by rw [BitVec.add_assoc]; rfl,
-          show p + 24#64 + 8 = p + 32#64 by rw [BitVec.add_assoc]; rfl]
-      fperm hH
-    exact array64_to_region (by simp) ha
+  have hRegH : region p 40 mH := ib_cells5_region40 (fperm% hH)
+  have hcs8 : 8 * cs.length ≤ 2 ^ 64 := ib_lt56_mul8 (hcsLen.symm ▸ hAl56)
   have hdom : MemDom dP mP := fun a => by
     rw [← hu1, ← hu2, union_eq, mem_union_iff, union_eq, mem_union_iff,
       region_to_memDom (by decide) hRegH a,
-      region_to_memDom (by omega) (array64_to_region (by omega) hC) a,
+      region_to_memDom hcs8 (array64_to_region hcs8 hC) a,
       region_to_memDom (by rw [hesLen]; exact hesFit)
         (array_bits_to_region (b := 4) (by rw [hesLen]; exact hesFit) hE) a,
       hcsLen, hesLen, hD a]
   let expVal : List Nat := List.ofFn fun j : Fin nv => if j.1 = k then 2 else 0
   have hTake1 : cs.take 1 = [3#64] := by
-    cases cs with | nil => simp at hcsLen; omega | cons x xs => simp at hcs0; subst hcs0; rfl
+    cases cs with
+    | nil => exact absurd (hcsLen ▸ hAl1) (by decide)
+    | cons x xs => simp at hcs0; subst hcs0; rfl
   have hTakeE : esV.take nv = expVal.map (BitVec.ofNat 32) := by
     apply List.ext_getElem
     · rw [List.length_take, List.length_map, hesLen, show expVal.length = nv by simp [expVal],
@@ -881,21 +891,22 @@ private theorem ca_ideal_xsq_to_at {st : PoolState} {p cPtr ePtr : BitVec 64} {n
     · intro j hj1 hj2
       rw [List.getElem_take, List.getElem_map]
       have hjLt : j < nv := by simp [expVal] at hj2; exact hj2
-      have h1 := hRow j hjLt (by rw [List.length_take] at hj1; omega)
+      have h1 := hRow j hjLt (Nat.lt_of_lt_of_le (List.length_take ▸ hj1) (Nat.min_le_right _ _))
       rw [h1]; simp [expVal]
+  have hallocEq : 1 + (cs.drop 1).length = alloc := by
+    rw [List.length_drop, hcsLen, Nat.add_comm, Nat.sub_add_cancel hAl1]
   have hAt : FmpzMpolyAt st p ⟨nv, [⟨1, expVal⟩]⟩ mP := by
     refine ⟨cPtr, ePtr, [3#64], cs.drop 1, esV.drop nv,
       ⟨fun t ht => by simp at ht; subst ht; exact ⟨Int.one_ne_zero, by simp [expVal]⟩, trivial⟩,
       fun t ht e he => by
         simp at ht; subst ht; simp only [expVal, List.mem_ofFn] at he
-        obtain ⟨j, rfl⟩ := he; split <;> decide,
-      rfl, by simp [hcsLen]; omega, by simp [hesLen, hcsLen, Nat.sub_mul],
-      ⟨bigInt_denotes_one_ib st, trivial⟩, ?_⟩
+        obtain ⟨j, rfl⟩ := he; by_cases hjk : j.1 = k <;> simp [hjk],
+      rfl, by simp only [List.length_singleton, hallocEq]; exact hAl56,
+      by simp [hesLen, hcsLen, Nat.sub_mul], ⟨bigInt_denotes_one_ib st, trivial⟩, ?_⟩
     have hcsSp : [3#64] ++ cs.drop 1 = cs := by rw [← hTake1, List.take_append_drop]
     have hesSp : mpolyEncodeExps [⟨1, expVal⟩] ++ esV.drop nv = esV := by
       simp only [mpolyEncodeExps, List.flatMap_cons, List.flatMap_nil, List.append_nil]
       rw [← hTakeE, List.take_append_drop]
-    have hallocEq : 1 + (cs.drop 1).length = alloc := by simp [hcsLen]; omega
     simp only [List.length_singleton, hallocEq, hcsSp, hesSp]; exact hP
   exact sep_iff.mpr ⟨mP, mR, rfl, hd, ⟨hAt, hdom⟩, hR⟩
 
@@ -910,13 +921,13 @@ private theorem ca_ideal_mpolyAt_load_head {st : PoolState} {p : BitVec 64} {P :
   obtain ⟨mP, _, rfl, hd, ⟨cPtr, ePtr, hs, cTail, _, _, _, hhsLen, hAl56, _, hDen, hAt⟩, _⟩ :=
     sep_iff.mp hm
   have hsub := memSub_union_left hd
-  refine ⟨cPtr, hs, by omega, hhsLen, hDen,
+  refine ⟨cPtr, hs, Nat.lt_of_le_of_lt (hhsLen ▸ Nat.le_add_right _ _) hAl56, hhsLen, hDen,
     loadVal_of_memSub hsub (loadVal_cell64 (fperm% hAt)),
     loadVal_of_memSub hsub (loadVal_cell64 (fperm% hAt)), fun h0 => ?_⟩
-  have hld := loadVal_array64 (i := 0) (by simp; omega)
+  have hld := loadVal_array64 (i := 0)
+    (by rw [List.length_append]; exact Nat.lt_of_lt_of_le h0 (Nat.le_add_right _ _))
     (fperm% hAt : (array64 cPtr (hs ++ cTail) ⋆ _) mP)
-  simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_append_left (by omega : 0 < hs.length)]
-    at hld
+  simp only [Nat.mul_zero, BitVec.add_zero, List.getElem_append_left h0] at hld
   exact loadVal_of_memSub hsub hld
 
 private theorem ca_ideal_retire_two {L : CaCtxLayout} {ctx : BitVec 64} {st : PoolState}
@@ -937,7 +948,17 @@ private theorem ca_ideal_retire_two {L : CaCtxLayout} {ctx : BitVec 64} {st : Po
     fun a => ?_, hReA ar' R m (fperm% h2)⟩
   have hc := hCons a
   have hr : ar.Delta ar' a ↔ ar.Delta ar0 a := Iff.rfl
-  dsimp only [ar', ArenaState.retire] at hr ⊢; rw [hr]; grind
+  dsimp only [ar', ArenaState.retire] at hr ⊢; rw [hr]
+  exact ⟨fun h => hc.mp (h.elim (fun h1 => h1.elim (fun hf => Or.inl (Or.inl hf))
+      (fun hg => Or.inl (Or.inr (Or.inl hg))))
+      (fun h1 => h1.elim (fun h2 => h2.elim Or.inr
+        (fun hd1 => Or.inl (Or.inr (Or.inr (Or.inl hd1)))))
+        (fun hd2 => Or.inl (Or.inr (Or.inr (Or.inr hd2)))))),
+    fun h => (hc.mpr h).elim (fun h1 => h1.elim (fun hf => Or.inl (Or.inl hf))
+      (fun h2 => h2.elim (fun hg => Or.inl (Or.inr hg))
+        (fun h3 => h3.elim (fun hd1 => Or.inr (Or.inl (Or.inr hd1)))
+          (fun hd2 => Or.inr (Or.inr hd2)))))
+      (fun hr' => Or.inr (Or.inl (Or.inl hr')))⟩
 
 private theorem sep_cell64_drop {p v : BitVec 64} {Q : Mem 64 → Prop} {m : Mem 64}
     (h : (cell64 p v ⋆ Q) m) : (cell64 p v ⋆ fun _ => True) m := by
@@ -1079,14 +1100,7 @@ private theorem ca_ideal_xsq_init_prep {L : CaCtxLayout} {ctx xsq : BitVec 64} {
       (by dsimp only [m5]; fperm sX4 :
         ((cell64 xsq 0#64 ⋆ cell64 (xsq + 8#64) 0#64 ⋆ cell64 (xsq + 16#64) 0#64 ⋆
           cell64 (xsq + 24#64) 0#64 ⋆ cell64 (xsq + 32#64) (BitVec.ofNat 64 nv)) ⋆ _) m5)
-    have hRegX : region xsq 40 mP := by
-      have ha : array64 xsq [0#64, 0#64, 0#64, 0#64, BitVec.ofNat 64 nv] mP := by
-        simp only [array64]
-        rw [show xsq + 8 + 8 = xsq + 16#64 by rw [BitVec.add_assoc]; rfl,
-            show xsq + 16#64 + 8 = xsq + 24#64 by rw [BitVec.add_assoc]; rfl,
-            show xsq + 24#64 + 8 = xsq + 32#64 by rw [BitVec.add_assoc]; rfl]
-        fperm hP
-      exact array64_to_region (by simp) ha
+    have hRegX : region xsq 40 mP := ib_cells5_region40 (fperm% hP)
     have hWX : WithDom (fun m0 => ∃ c e : BitVec 64,
         (cell64 xsq c ⋆ cell64 (xsq + 8#64) e ⋆ cell64 (xsq + 16#64) 0#64 ⋆
          cell64 (xsq + 24#64) 0#64 ⋆ cell64 (xsq + 32#64) (BitVec.ofNat 64 nv)) m0) dX mP :=
@@ -1112,9 +1126,9 @@ private theorem ca_ideal_xsq_buf_unpack {xsq cX eX : BitVec 64} {alX nv : Nat}
     ((cell64 xsq cX ⋆ cell64 (xsq + 8#64) eX ⋆ cell64 (xsq + 16#64) 0#64 ⋆
       cell64 (xsq + 24#64) (BitVec.ofNat 64 alX) ⋆ cell64 (xsq + 32#64) (BitVec.ofNat 64 nv) ⋆
       array64 cX csX ⋆ array (t := i32) eX esX) ⋆ R0) mX2 := by
-  have hesXFit : 4 * (alX * nv) ≤ 2 ^ 64 := by
-    have : alX * nv < 2 ^ 28 * 2 ^ 24 := Nat.mul_lt_mul_of_lt_of_lt hAl28 hnv24
-    omega
+  have hesXFit : 4 * (alX * nv) ≤ 2 ^ 64 :=
+    Nat.le_of_lt (Nat.lt_of_lt_of_le
+      (Nat.mul_lt_mul_of_pos_left (Nat.mul_lt_mul_of_lt_of_lt hAl28 hnv24) (by decide)) (by decide))
   obtain ⟨mPx, mRx, huPx, hdPx, ⟨hBufX, hdX1⟩, hRx⟩ := sep_iff.mp hm
   have hDomX1 : ∀ a, dXsq1 a ↔ inRange xsq 40 a ∨ inRange cX (8 * alX) a ∨
       inRange eX (4 * (alX * nv)) a := by
@@ -1124,18 +1138,13 @@ private theorem ca_ideal_xsq_buf_unpack {xsq cX eX : BitVec 64} {alX nv : Nat}
         cell64 (xsq + 32#64) (BitVec.ofNat 64 nv)) ⋆
         (array64 cX csX ⋆ array (t := i32) eX esX)) mPx)
     obtain ⟨mCx, mEx, hu2, _, hCx, hEx⟩ := sep_iff.mp hCEx
-    have hRegHx : region xsq 40 mHx := by
-      have ha : array64 xsq [cX, eX, 0#64, BitVec.ofNat 64 alX, BitVec.ofNat 64 nv] mHx := by
-        simp only [array64]
-        rw [show xsq + 8 + 8 = xsq + 16#64 by rw [BitVec.add_assoc]; rfl,
-            show xsq + 16#64 + 8 = xsq + 24#64 by rw [BitVec.add_assoc]; rfl,
-            show xsq + 24#64 + 8 = xsq + 32#64 by rw [BitVec.add_assoc]; rfl]
-        fperm hHx
-      exact array64_to_region (by simp) ha
+    have hRegHx : region xsq 40 mHx := ib_cells5_region40 (fperm% hHx)
+    have hcsX8 : 8 * csX.length ≤ 2 ^ 64 :=
+      ib_lt56_mul8 (Nat.lt_trans (hcsX.symm ▸ hAl28) (by decide))
     intro a
     rw [← hdX1 a, ← hu1, ← hu2, union_eq, mem_union_iff, union_eq, mem_union_iff,
       region_to_memDom (by decide) hRegHx a,
-      region_to_memDom (by omega) (array64_to_region (by omega) hCx) a,
+      region_to_memDom hcsX8 (array64_to_region hcsX8 hCx) a,
       region_to_memDom (by rw [hesX]; exact hesXFit)
         (array_bits_to_region (b := 4) (by rw [hesX]; exact hesXFit) hEx) a, hcsX, hesX]
   exact ⟨hesXFit, hDomX1, sep_iff.mpr ⟨mPx, mRx, huPx, hdPx, hBufX, hRx⟩⟩
@@ -1234,6 +1243,43 @@ private theorem ca_ideal_sub_prep {L : CaCtxLayout} {ctx f gens xsq rad : BitVec
     sep_iff.mpr ⟨mPS, mR, hu, hd, hPS, ⟨fun _ => hRdX, hRdR, hR⟩⟩
   exact h0
 
+private theorem ib_cons_split5 {ar ar1 ar2 : ArenaState}
+    {dF dG dA dS dS' dT dR dX : BitVec 64 → Prop}
+    (hE1 : ar.Extends ar1) (hE2 : ar1.Extends ar2) (hwf2 : ar2.Wf)
+    (hC1 : ar.Conserves ar1 dF (fun a => dF a ∨ dG a ∨ dR a ∨ dX a))
+    (hdG : ∀ a, dG a ↔ dA a ∨ dS a ∨ dT a) (hC2 : ar1.Conserves ar2 dS dS') :
+    ar.Conserves ar2 dF (fun a => dF a ∨ dA a ∨ dS' a ∨ dT a ∨ dR a ∨ dX a) := by
+  refine ca_conserves_iff (ca_conserves_step_sub
+    (dKeep := fun a => dF a ∨ dA a ∨ dT a ∨ dR a ∨ dX a)
+    (dSub := dS) hE1 hE2 hwf2 (ca_conserves_iff hC1 fun a => ?_) hC2) fun _ => ?_
+  · rw [hdG a]; simp only [or_left_comm, or_comm]
+  · simp only [or_left_comm, or_comm]
+private theorem ib_cons_split3 {ar ar1 ar2 : ArenaState} {dF dG dA dS dS' dT : BitVec 64 → Prop}
+    (hE1 : ar.Extends ar1) (hE2 : ar1.Extends ar2) (hwf2 : ar2.Wf)
+    (hC1 : ar.Conserves ar1 dF (fun a => dF a ∨ dG a))
+    (hdG : ∀ a, dG a ↔ dA a ∨ dS a ∨ dT a) (hC2 : ar1.Conserves ar2 dS dS') :
+    ar.Conserves ar2 dF (fun a => dF a ∨ dA a ∨ dS' a ∨ dT a) := by
+  refine ca_conserves_iff (ca_conserves_step_sub (dKeep := fun a => dF a ∨ dA a ∨ dT a)
+    (dSub := dS) hE1 hE2 hwf2 (ca_conserves_iff hC1 fun a => ?_) hC2) fun _ => ?_
+  · rw [hdG a]; simp only [or_left_comm, or_comm]
+  · simp only [or_left_comm, or_comm]
+private theorem ib_cons_swap_mid {ar ar1 ar2 : ArenaState} {dF dG dR dR' dX : BitVec 64 → Prop}
+    (hE1 : ar.Extends ar1) (hE2 : ar1.Extends ar2) (hwf2 : ar2.Wf)
+    (hC1 : ar.Conserves ar1 dF (fun a => dF a ∨ dG a ∨ dR a ∨ dX a))
+    (hC2 : ar1.Conserves ar2 dR dR') :
+    ar.Conserves ar2 dF (fun a => dF a ∨ dG a ∨ dR' a ∨ dX a) := by
+  refine ca_conserves_iff (ca_conserves_step_sub (dKeep := fun a => dF a ∨ dG a ∨ dX a)
+    (dSub := dR) hE1 hE2 hwf2 (ca_conserves_iff hC1 fun _ => by
+      simp only [or_left_comm, or_comm]) hC2) fun _ => by simp only [or_left_comm, or_comm]
+private theorem ib_cons_swap_last {ar ar1 ar2 : ArenaState} {dF dG dR dX dX' : BitVec 64 → Prop}
+    (hE1 : ar.Extends ar1) (hE2 : ar1.Extends ar2) (hwf2 : ar2.Wf)
+    (hC1 : ar.Conserves ar1 dF (fun a => dF a ∨ dG a ∨ dR a ∨ dX a))
+    (hC2 : ar1.Conserves ar2 dX dX') :
+    ar.Conserves ar2 dF (fun a => dF a ∨ dG a ∨ dR a ∨ dX' a) := by
+  refine ca_conserves_iff (ca_conserves_step_sub (dKeep := fun a => dF a ∨ dG a ∨ dR a)
+    (dSub := dX) hE1 hE2 hwf2 (ca_conserves_iff hC1 fun _ => by
+      simp only [or_left_comm, or_comm]) hC2) fun _ => by simp only [or_left_comm, or_comm]
+
 private theorem ca_ideal_sub_post_retire {L : CaCtxLayout} {ctx f gens : BitVec 64}
     {st stA stS : PoolState} {ar arFx arS : ArenaState} {cs : CaCtxState} {es : List Nat}
     {ideal : List FmpzMpoly} {subP : FmpzMpoly} {dF dG dArr dSlot dSlot' dTail dRadA dXsq1 :
@@ -1266,11 +1312,15 @@ private theorem ca_ideal_sub_post_retire {L : CaCtxLayout} {ctx f gens : BitVec 
      hStepS.2.2.1, ArenaState.Extends.trans hStep0Fx.2.2.2 hStepS.2.2.2⟩
   have hCons0S : ar.Conserves arS dF
       (fun a => dF a ∨ (dArr a ∨ dSlot' a ∨ dTail a) ∨ dRadA a ∨ dXsq1 a) :=
-    ca_conserves_iff (ca_conserves_step_sub
-      (dKeep := fun a => dF a ∨ dArr a ∨ dTail a ∨ dRadA a ∨ dXsq1 a) (dSub := dSlot)
-      hStep0Fx.2.2.2 hStepS.2.2.2 hStepS.2.2.1
-      (ca_conserves_iff hCons0Fx (fun a => by rw [hdGSp a]; grind)) hConsS)
-      (fun a => by grind)
+    ca_conserves_iff (ib_cons_split5 hStep0Fx.2.2.2 hStepS.2.2.2 hStepS.2.2.1 hCons0Fx hdGSp hConsS)
+      fun a => ⟨fun h => h.elim Or.inl (fun h1 => h1.elim (fun ha => Or.inr (Or.inl (Or.inl ha)))
+          (fun h2 => h2.elim (fun hs => Or.inr (Or.inl (Or.inr (Or.inl hs))))
+            (fun h3 => h3.elim (fun ht => Or.inr (Or.inl (Or.inr (Or.inr ht))))
+              (fun hrx => Or.inr (Or.inr hrx))))),
+        fun h => h.elim Or.inl (fun h1 => h1.elim (fun h2 => h2.elim (fun ha => Or.inr (Or.inl ha))
+            (fun h3 => h3.elim (fun hs => Or.inr (Or.inr (Or.inl hs)))
+              (fun ht => Or.inr (Or.inr (Or.inr (Or.inl ht))))))
+          (fun hrx => Or.inr (Or.inr (Or.inr (Or.inr hrx)))))⟩
   have hMF := sep_mono (P' := FP stS) (fun _ h => hMonoP stA stS _ hStepS.2.1 h)
     (fperm% hmS : (FP stA ⋆ _) mS)
   have hCS := hReP stS arS _ mS (fperm% hMF)
@@ -1285,7 +1335,7 @@ private theorem ca_ideal_sub_post_retire {L : CaCtxLayout} {ctx f gens : BitVec 
   obtain ⟨arS1, harS1, hES1, hConsS1, hCS1⟩ :=
     ca_ideal_retire_two (m := mS) hStepS.2.2.1 hCons0S (fperm% hDXsq)
   exact ⟨arS1, ⟨hStep0S.1, hStep0S.2.1, harS1, ArenaState.Extends.trans hStep0S.2.2.2 hES1⟩,
-    by intro a; have h := hConsS1 a; grind, fperm% hCS1⟩
+    ca_conserves_iff hConsS1 fun _ => Iff.rfl, fperm% hCS1⟩
 
 private theorem ca_ideal_qqbar_prep {L : CaCtxLayout} {ctx f gens glen : BitVec 64}
     {stL : PoolState} {arL : ArenaState} {cs : CaCtxState} {es : List Nat}
@@ -1311,7 +1361,7 @@ private theorem ca_ideal_qqbar_prep {L : CaCtxLayout} {ctx f gens glen : BitVec 
            WithDom (region (gens + BitVec.ofNat 64 (40 * (ideal.length + 1)))
              (40 * (es.length - (ideal.length + 1)))) dTail ⋆ R) mR)) ml := by
   obtain ⟨dArr, dSlot, dTail, hdGSp, hSpG⟩ :=
-    ca_ideal_gens_split (ideal := ideal) (nv := es.length) (m := ml) (by omega) hes24
+    ca_ideal_gens_split (ideal := ideal) (nv := es.length) (m := ml) (hIdLen.symm ▸ hglLt) hes24
       (fperm% hml : (WithDom _ dG ⋆ _) ml)
   have hGaddr : gens + glen * (40 : BitVec 64) = gens + BitVec.ofNat 64 (40 * ideal.length) := by
     rw [hIdLen, show (40 : BitVec 64) = 40#64 from rfl,
@@ -1359,9 +1409,9 @@ private theorem ca_ideal_step_accept {L : CaCtxLayout} {ctx f gens glen : BitVec
       WithDom (region (gens + BitVec.ofNat 64 (40 * (ideal.length + 1)))
         (40 * (es.length - (ideal.length + 1)))) dTail ⋆ R) m') :
     CaIdealStepPost L ctx f gens st ar cs es dF R (k + 1) (glen + 1#64) m' := by
-  have hgl1 : (glen + 1#64).toNat = glen.toNat + 1 := by
-    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  have hgl1 : (glen + 1#64).toNat = glen.toNat + 1 :=
+    fk_add1_tn (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt hgle hklt))
+      (ib_lt24_64 hes24))
   have hCan : mpolyIsCanonical gNew ∧ mpolyExpsU32 gNew.terms := by
     obtain ⟨_, _, _, _, ⟨⟨_, _, _, _, _, hC, hU, _⟩, _⟩, _⟩ :=
       sep_iff.mp (fperm% hm' : (WithDom (FmpzMpolyAt st' _ gNew) dSlot' ⋆ _) m')
@@ -1372,7 +1422,8 @@ private theorem ca_ideal_step_accept {L : CaCtxLayout} {ctx f gens glen : BitVec
     · exact hIdOk g hg
     · exact ⟨hgNv, hCan.1, hCan.2, hgHead, hgEv⟩
   have hApp := ca_ideal_gens_append (m := m') (fperm% hm')
-  exact ⟨by rw [hgl1]; omega, st', ar', ideal ++ [gNew], fun a => dArr a ∨ dSlot' a ∨ dTail a,
+  exact ⟨hgl1.symm ▸ Nat.add_le_add_right hgle 1, st', ar', ideal ++ [gNew],
+    fun a => dArr a ∨ dSlot' a ∨ dTail a,
     hStep', by simp [hIdLen, hgl1], hOk', hCons', fperm% hApp⟩
 
 private theorem ca_ideal_step_reject {L : CaCtxLayout} {ctx f gens glen : BitVec 64}
@@ -1391,24 +1442,28 @@ private theorem ca_ideal_step_reject {L : CaCtxLayout} {ctx f gens glen : BitVec
         (40 * (es.length - (ideal.length + 1)))) dTail ⋆ R) mS) :
     CaIdealStepPost L ctx f gens st ar cs es dF R (k + 1) glen mS := by
   obtain ⟨dSubBuf, dG', hdSp', hRej⟩ :=
-    ca_ideal_gens_reject (ideal := ideal) (nv := es.length) (m := mS) hStep0S1.2.2.1 (by omega)
-      hes24 (fperm% hmS)
-  exact ⟨by omega, stS, arS1.retire dSubBuf, ideal, dG',
+    ca_ideal_gens_reject (ideal := ideal) (nv := es.length) (m := mS) hStep0S1.2.2.1
+      (Nat.lt_of_le_of_lt (hIdLen.symm ▸ hgle) hklt) hes24 (fperm% hmS)
+  exact ⟨Nat.le_trans hgle (Nat.le_succ _), stS, arS1.retire dSubBuf, ideal, dG',
     ⟨hStep0S1.1, hStep0S1.2.1, ArenaState.Wf.retire hStep0S1.2.2.1,
      ArenaState.Extends.trans hStep0S1.2.2.2 (ArenaState.Extends.retire arS1 dSubBuf)⟩,
     hIdLen, hIdOk,
-    ca_conserves_retire_drop (by intro a; have h := hConsS1 a; have hs := hdSp' a; grind),
+    ca_conserves_retire_drop (ca_conserves_iff hConsS1 fun a => by
+      rw [hdSp' a]; exact or_assoc.symm),
     fperm% hRej⟩
 
 private theorem ca_ideal_al_gens {nv : Nat} (hPos : 0 < nv) (h24 : nv < 2 ^ 24) :
     (((if (BitVec.ofNat 64 nv * (40 : BitVec 64)).toNat = 0 then 8
       else (BitVec.ofNat 64 nv * (40 : BitVec 64)).toNat) + 7) / 8) * 8 = 40 * nv := by
   have hnv : (BitVec.ofNat 64 nv).toNat = nv := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (ib_lt24_64 h24)]
   have hm40 : (BitVec.ofNat 64 nv * (40 : BitVec 64)).toNat = 40 * nv := by
     rw [BitVec.toNat_mul, hnv, show (40 : BitVec 64).toNat = 40 from rfl,
-      Nat.mod_eq_of_lt (by omega)]; omega
-  rw [hm40]; split <;> omega
+      Nat.mul_comm, Nat.mod_eq_of_lt (ib_lt24_mul40 h24)]
+  rw [hm40, ite_eq_right (Nat.ne_of_gt (Nat.mul_pos (by decide) hPos))]
+  have h1 : 40 * nv + 7 = 8 * (5 * nv) + 7 := by
+    rw [← Nat.mul_assoc, show 8 * 5 = 40 from rfl]
+  rw [h1, Nat.mul_add_div (by decide), show 7 / 8 = 0 from rfl, Nat.add_zero, Nat.mul_right_comm]
 
 private theorem ca_ideal_empty_memDom {P : Mem 64 → Prop} {m : Mem 64} (h : P m) :
     (MemDom (fun _ => False) ⋆ P) m :=
@@ -1435,13 +1490,17 @@ private theorem ca_ideal_gens_init_post {L : CaCtxLayout} {ctx f gens : BitVec 6
       region (gens + BitVec.ofNat 64 (40 * 0)) (40 * (es.length - 0)))
       (inRange gens (40 * es.length)) mReg :=
     ⟨by simp only [FmpzMpolyArrayAt, Nat.mul_zero, BitVec.add_zero, Nat.sub_zero, emp_sep]
-        exact hReg1, region_to_memDom (by omega) hReg1⟩
+        exact hReg1, region_to_memDom (ib_lt24_mul40_le hes24) hReg1⟩
   have h0 := sep_iff.mpr ⟨mReg, mRest1, hu1, hd1, hW0, hRest1⟩
   exact ⟨Nat.zero_le _, Nat.le_refl _, st, ar.bump (40 * es.length), [],
     inRange gens (40 * es.length), ⟨hst, PoolState.Extends.refl st, har1, hEA1⟩, rfl,
     (fun _ hg => by cases hg),
     (by intro a; have hb := ArenaState.Delta.bump (ar := ar) (n := 40 * es.length) a
-        rw [hGensEq, hb]; dsimp only [ArenaState.bump]; grind),
+        rw [hGensEq, hb]; dsimp only [ArenaState.bump]
+        exact ⟨fun h => h.elim (fun h1 => h1.elim Or.inl (fun hi => Or.inr (Or.inr hi)))
+            (fun hr => Or.inr (Or.inl hr)),
+          fun h => h.elim (fun hf => Or.inl (Or.inl hf))
+            (fun h1 => h1.elim Or.inr (fun hi => Or.inl (Or.inr hi)))⟩),
     fperm% h0⟩
 
 private theorem ca_ideal_loop_addrs {extPtrF extsPtr k : BitVec 64} {eidx nv : Nat}
@@ -1450,9 +1509,7 @@ private theorem ca_ideal_loop_addrs {extPtrF extsPtr k : BitVec 64} {eidx nv : N
     extPtrF + k * (8 : BitVec 64) = extPtrF + BitVec.ofNat 64 (8 * k.toNat) ∧
     extsPtr + BitVec.ofNat 64 eidx * (224 : BitVec 64) =
       extsPtr + BitVec.ofNat 64 (224 * eidx) := by
-  refine ⟨?_, ?_, ?_⟩
-  · rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
+  refine ⟨fk_add1_tn (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hklt) (ib_lt24_64 hnv24)), ?_, ?_⟩
   · rw [show (8 : BitVec 64) = 8#64 from rfl, ← bv64_mul_nat_ofNat 8 k.toNat,
       bv64_ofNat_toNat_eq]
   · rw [show (224 : BitVec 64) = 224#64 from rfl, bv64_mul_nat_ofNat 224]
@@ -1461,12 +1518,11 @@ private theorem ca_ideal_xsq_v_addrs {eX v : BitVec 64} {nv alX esVLen : Nat}
     (hvlt : v.toNat < nv) (hnv24 : nv < 2 ^ 24) (hAl1 : 1 ≤ alX) (hesVLen : esVLen = alX * nv) :
     (v + 1#64).toNat = v.toNat + 1 ∧ v.toNat < esVLen ∧
     eX + v * (4 : BitVec 64) = eX + BitVec.ofNat 64 (4 * v.toNat) := by
-  refine ⟨by rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)], ?_, ?_⟩
+  refine ⟨fk_add1_tn (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hvlt) (ib_lt24_64 hnv24)), ?_, ?_⟩
   · have : nv ≤ alX * nv := by
       calc nv = 1 * nv := (Nat.one_mul _).symm
         _ ≤ alX * nv := Nat.mul_le_mul_right _ hAl1
-    omega
+    exact hesVLen.symm ▸ Nat.lt_of_lt_of_le hvlt this
   · rw [show (4 : BitVec 64) = 4#64 from rfl, ← bv64_mul_nat_ofNat 4 v.toNat,
       bv64_ofNat_toNat_eq]
 
@@ -1494,11 +1550,7 @@ private theorem ca_ideal_sqrt_arg_fail {L : CaCtxLayout} {ctx f gens glen rad xs
   have hStep0A : CaPolyStep st stA ar arA :=
     ⟨hStepA.1, PoolState.Extends.trans hStepL.2.1 hStepA.2.1,
      hStepA.2.2.1, ArenaState.Extends.trans hExt0R2 hStepA.2.2.2⟩
-  have hCons0A : ar.Conserves arA dF (fun a => dF a ∨ dG a ∨ dRadA a ∨ inRange xsq 40 a) :=
-    ca_conserves_iff (ca_conserves_step_sub
-      (dKeep := fun a => dF a ∨ dG a ∨ inRange xsq 40 a) (dSub := inRange rad 40)
-      hExt0R2 hStepA.2.2.2 hStepA.2.2.1 (ca_conserves_iff hConsR2 (fun a => by grind)) hConsA)
-      (fun a => by grind)
+  have hCons0A := ib_cons_swap_mid hExt0R2 hStepA.2.2.2 hStepA.2.2.1 hConsR2 hConsA
   have hmAm := withDom_mono_pred
     (P' := FmpzMpolyArrayAt stA gens ideal ⋆
       region (gens + BitVec.ofNat 64 (40 * ideal.length)) (40 * (es.length - ideal.length)))
@@ -1508,7 +1560,7 @@ private theorem ca_ideal_sqrt_arg_fail {L : CaCtxLayout} {ctx f gens glen rad xs
   have hD2 := withDom_toMemDom (fperm% hD1 : (WithDom Px (inRange xsq 40) ⋆ _) mA)
   obtain ⟨arA1, harA1, hEA1, hConsA1, hCA1⟩ :=
     ca_ideal_retire_two (m := mA) hStepA.2.2.1 hCons0A (fperm% hD2)
-  exact ⟨by omega, stA, arA1, ideal, dG,
+  exact ⟨Nat.le_trans hgle (Nat.le_succ _), stA, arA1, ideal, dG,
     ⟨hStep0A.1, hStep0A.2.1, harA1, ArenaState.Extends.trans hStep0A.2.2.2 hEA1⟩,
     hIdLen, hIdOk, hConsA1, fperm% hCA1⟩
 
@@ -1540,22 +1592,19 @@ private theorem ca_ideal_sub_oom_pack {L : CaCtxLayout} {ctx f : BitVec 64}
     (fperm% hCS : (WithDom (CaFieldFullAt stA f _) dF ⋆ _) mS)
   have hM := ca_withDom5_to_memDom (d1 := dArr) (d2 := dSlot') (d3 := dTail) (d4 := dRadA)
     (d5 := dXsq1) (m := mS) (fperm% hCSm)
-  refine ⟨⟨hStepS.1, PoolState.Extends.trans hStep0Fx.2.1 hStepS.2.1, hStepS.2.2.1,
+  exact ⟨⟨hStepS.1, PoolState.Extends.trans hStep0Fx.2.1 hStepS.2.1, hStepS.2.2.1,
       ArenaState.Extends.trans hStep0Fx.2.2.2 hStepS.2.2.2⟩,
-    ca_conserves_iff (ca_conserves_step_sub
-      (dKeep := fun a => dF a ∨ dArr a ∨ dTail a ∨ dRadA a ∨ dXsq1 a) (dSub := dSlot)
-      hStep0Fx.2.2.2 hStepS.2.2.2 hStepS.2.2.1
-      (ca_conserves_iff hCons0Fx (fun a => by rw [hdGSp a]; grind)) hConsS) (fun a => by grind),
-    fperm% hM⟩
+    ib_cons_split5 hStep0Fx.2.2.2 hStepS.2.2.2 hStepS.2.2.1 hCons0Fx hdGSp hConsS, fperm% hM⟩
 
 private theorem ca_ideal_qqbar_lc_sub1 {n : Nat} (h2 : 2 ≤ n) (h58 : n < 2 ^ 58) :
     (BitVec.ofNat 64 n - (1 : BitVec 64)) * (8 : BitVec 64) = BitVec.ofNat 64 (8 * (n - 1)) := by
-  have hn : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hn64 : n < 2 ^ 64 := Nat.lt_trans h58 (by decide)
+  have hn : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn64]
   rw [show (8 : BitVec 64) = 8#64 from rfl, ← bv64_mul_nat_ofNat 8 (n - 1)]
   congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_sub, hn, show (1 : BitVec 64).toNat = 1 from rfl, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : n - 1 < 2 ^ 64)]; omega
+  rw [show (1 : BitVec 64) = 1#64 from rfl,
+    fk_sub1_tn (hn.symm ▸ Nat.lt_of_lt_of_le (by decide) h2), hn,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hn64)]
 
 private theorem ca_ideal_exit_fld_wf {L : CaCtxLayout} {cs : CaCtxState} {es : List Nat}
     {ideal : List FmpzMpoly} (hwf : cs.Wf L) (hesIn : ∀ i ∈ es, i < cs.exts.length)
@@ -1632,7 +1681,13 @@ private theorem ca_ideal_sqrt_r2_prep {L : CaCtxLayout} {ctx f gens rad xsq : Bi
   have hConsR2 : ar.Conserves ((arL.bump 40).bump 40) dF
       (fun a => dF a ∨ dG a ∨ inRange rad 40 a ∨ inRange xsq 40 a) := by
     have hc := ca_conserves_bump_add (ArenaState.Extends.trans hStepL.2.2.2 hER1) harR2 hConsR1
-    rw [← hxsqEq] at hc; intro a; have hca := hc a; grind
+    rw [← hxsqEq] at hc
+    exact ca_conserves_iff hc fun _ => ⟨fun h => h.elim (fun h1 => h1.elim Or.inl
+        (fun h2 => h2.elim (fun hg => Or.inr (Or.inl hg)) (fun hr => Or.inr (Or.inr (Or.inl hr)))))
+      (fun hx => Or.inr (Or.inr (Or.inr hx))),
+      fun h => h.elim (fun hf => Or.inl (Or.inl hf)) (fun h1 => h1.elim
+        (fun hg => Or.inl (Or.inr (Or.inl hg))) (fun h2 => h2.elim
+          (fun hr => Or.inl (Or.inr (Or.inr hr))) Or.inr))⟩
   have hArgPre := ca_ideal_arg_pre (rad := rad) (xsq := xsq)
     (R0 := WithDom (FmpzMpolyArrayAt stL gens ideal ⋆
       region (gens + BitVec.ofNat 64 (40 * ideal.length))
@@ -1682,13 +1737,11 @@ private theorem ca_ideal_sqrt_fit_ok {L : CaCtxLayout} {ctx f gens xsq rad cX eX
           (40 * (es.length - ideal.length))) dG ⋆ R) (storeMem mX2 i64 cX 3#64) := by
   have hStep0Fx : CaPolyStep st stA ar arFx :=
     ⟨hStep0A.1, hStep0A.2.1, harFx, ArenaState.Extends.trans hStep0A.2.2.2 hEFx⟩
-  have hCons0Fx : ar.Conserves arFx dF (fun a => dF a ∨ dG a ∨ dRadA a ∨ dXsq1 a) :=
-    ca_conserves_iff (ca_conserves_step_sub (dKeep := fun a => dF a ∨ dG a ∨ dRadA a)
-      (dSub := inRange xsq 40) hStep0A.2.2.2 hEFx harFx
-      (ca_conserves_iff hCons0A (fun a => by grind)) hConsFx) (fun a => by grind)
+  have hCons0Fx := ib_cons_swap_last hStep0A.2.2.2 hEFx harFx hCons0A hConsFx
   obtain ⟨hesXFit, hDomX1, hCtxX2F⟩ := ca_ideal_xsq_buf_unpack (mX2 := mX2) hAl28 hes24
     hcsXLen hesXLen (fperm% hCtxX2W)
-  obtain ⟨okCx0, hStCx0⟩ := store_array64 3#64 (i := 0) (by omega)
+  obtain ⟨okCx0, hStCx0⟩ := store_array64 3#64 (i := 0)
+    (Nat.lt_of_lt_of_le (by decide) (hcsXLen ▸ hAl1))
     (fperm% hCtxX2F : (array64 cX csX ⋆ _) mX2)
   rw [show cX + BitVec.ofNat 64 (8 * 0) = cX by simp] at okCx0 hStCx0
   exact ⟨hStep0Fx, hCons0Fx, hesXFit, hDomX1, loadVal_cell64 (fperm% hCtxX2F),
@@ -1711,10 +1764,7 @@ private theorem ca_ideal_fit_oom_pack {L : CaCtxLayout} {ctx f xsq : BitVec 64}
   have hM := ca_withDom3_to_memDom (d1 := dG) (d2 := dRadA) (d3 := dXsq1) (m := mX2)
     (fperm% hC)
   exact ⟨⟨hStep0A.1, hStep0A.2.1, harFx, ArenaState.Extends.trans hStep0A.2.2.2 hEFx⟩,
-    ca_conserves_iff (ca_conserves_step_sub (dKeep := fun a => dF a ∨ dG a ∨ dRadA a)
-      (dSub := inRange xsq 40) hStep0A.2.2.2 hEFx harFx
-      (ca_conserves_iff hCons0A (fun a => by grind)) hConsFx) (fun a => by grind),
-    fperm% hM⟩
+    ib_cons_swap_last hStep0A.2.2.2 hEFx harFx hCons0A hConsFx, fperm% hM⟩
 
 private theorem ca_ideal_qqbar_post_ok {L : CaCtxLayout} {ctx f gens glen : BitVec 64}
     {st stL : PoolState} {ar arL arP : ArenaState} {cs : CaCtxState} {es : List Nat}
@@ -1747,9 +1797,7 @@ private theorem ca_ideal_qqbar_post_ok {L : CaCtxLayout} {ctx f gens glen : BitV
       have hPne : P ≠ [] := by intro h; rw [h] at hPlen2; simp at hPlen2
       rw [hHeadP t ht hPne, hLead1])
     (by rw [hEvP, ca_ideal_env_k hklt heiLt, hkE]; exact hPev)
-    (ca_conserves_iff (ca_conserves_step_sub (dKeep := fun a => dF a ∨ dArr a ∨ dTail a)
-      (dSub := dSlot) hStepL.2.2.2 hEP harP
-      (ca_conserves_iff hConsL (fun a => by rw [hdGSp a]; grind)) hConsP) (fun a => by grind))
+    (ib_cons_split3 hStepL.2.2.2 hEP harP hConsL hdGSp hConsP)
     (fperm% hmP)
 
 private theorem ca_ideal_qqbar_oom_pack {L : CaCtxLayout} {ctx f : BitVec 64}
@@ -1769,10 +1817,7 @@ private theorem ca_ideal_qqbar_oom_pack {L : CaCtxLayout} {ctx f : BitVec 64}
   have hM := ca_withDom3_to_memDom (d1 := dArr) (d2 := dSlot') (d3 := dTail) (m := mP)
     (fperm% hmP)
   exact ⟨⟨hStepL.1, hStepL.2.1, harP, ArenaState.Extends.trans hStepL.2.2.2 hEP⟩,
-    ca_conserves_iff (ca_conserves_step_sub (dKeep := fun a => dF a ∨ dArr a ∨ dTail a)
-      (dSub := dSlot) hStepL.2.2.2 hEP harP
-      (ca_conserves_iff hConsL (fun a => by rw [hdGSp a]; grind)) hConsP) (fun a => by grind),
-    fperm% hM⟩
+    ib_cons_split3 hStepL.2.2.2 hEP harP hConsL hdGSp hConsP, fperm% hM⟩
 
 private theorem ca_ideal_sqrt_arg_ok_prep {L : CaCtxLayout} {ctx f gens rad xsq : BitVec 64}
     {st stL stA : PoolState} {ar arL arA : ArenaState} {cs : CaCtxState} {es : List Nat}
@@ -1818,10 +1863,7 @@ private theorem ca_ideal_sqrt_arg_ok_prep {L : CaCtxLayout} {ctx f gens rad xsq 
   have hStep0A : CaPolyStep st stA ar arA :=
     ⟨hStepA.1, PoolState.Extends.trans hStepL.2.1 hStepA.2.1,
      hStepA.2.2.1, ArenaState.Extends.trans hStepR2.2.2.2 hStepA.2.2.2⟩
-  have hCons0A : ar.Conserves arA dF (fun a => dF a ∨ dG a ∨ dRadA a ∨ inRange xsq 40 a) :=
-    ca_conserves_iff (ca_conserves_step_sub (dKeep := fun a => dF a ∨ dG a ∨ inRange xsq 40 a)
-      (dSub := inRange rad 40) hStepR2.2.2.2 hStepA.2.2.2 hStepA.2.2.1
-      (ca_conserves_iff hConsR2 (fun a => by grind)) hConsA) (fun a => by grind)
+  have hCons0A := ib_cons_swap_mid hStepR2.2.2.2 hStepA.2.2.2 hStepA.2.2.1 hConsR2 hConsA
   have hmAm := withDom_mono_pred
     (P' := FmpzMpolyArrayAt stA gens ideal ⋆
       region (gens + BitVec.ofNat 64 (40 * ideal.length)) (40 * (es.length - ideal.length)))
@@ -1896,9 +1938,10 @@ private theorem ca_ideal_xsq_sub_prep {L : CaCtxLayout} {ctx f gens glen xsq rad
     (fperm% hmv : (cell64 (xsq + 16#64) 0#64 ⋆ _) mv)
   let mX3 := storeMem mv i64 (xsq + 16#64) 1#64
   have hXsqAt := ca_ideal_xsq_to_at (st := stA) (cs := csX.set 0 3#64) (m := mX3) hklt hAl1
-    (by omega) (by rw [List.length_set, hcsXLen]) hesVLen hesXFit
-    (List.getElem_set_self (by simp [hcsXLen]; omega)) hRowV hDomX1
-    (by dsimp only [mX3]; fperm hStXl)
+    (Nat.lt_trans hAl28 (by decide)) (by rw [List.length_set, hcsXLen]) hesVLen hesXFit
+    (List.getElem_set_self (i := 0)
+      (by rw [List.length_set, hcsXLen]; exact Nat.lt_of_lt_of_le (by decide) hAl1))
+    hRowV hDomX1 (by dsimp only [mX3]; fperm hStXl)
   obtain ⟨og0, og1, og2, og3, og4, hldPoly5, dArr, dSlot, dTail, FP, hdGSp, hMonoP, hReP,
     hSubPre⟩ := ca_ideal_sub_prep (ideal := ideal) (mX3 := mX3) hlt hes24
     (fperm% hXsqAt)
@@ -1936,6 +1979,328 @@ private theorem ca_ideal_sub_accept_step {L : CaCtxLayout} {ctx f gens glen : Bi
           (by rw [ca_ideal_env_k hklt heiLt, hkE]; rfl) hRadEv)
     hConsS1 hCS1
 
+private c0_subexpr! ibSqrtSub from ca_field_build_ideal_algebraic_body at
+  [to_jnz 1, jnzF, to_jnz 1, jnzF, to_group 1, body 0, to_jnz 1, jnzT,
+   to_group 1, entry, to_group 1, body 0]
+
+private c0_subexpr_slice! ibMainSlice from ca_field_build_ideal_algebraic_body at []
+  cut [kSqrt at [to_jnz 1, jnzF, to_jnz 1, jnzF, to_group 1, body 0, to_jnz 1, jnzT,
+                 to_group 1, entry, to_group 1, body 0]]
+
+private c0_subexpr! ibXsqSub from ibSqrtSub at
+  [to_group 1, entry, to_jnz 1, jnzT, to_jnz 1, jnzT, to_jnz 1, jnzF, to_jnz 1, jnzF,
+   to_group 1, entry, to_jnz 1, jnzT]
+
+private c0_subexpr_slice! ibSqrtSlice from ibSqrtSub at []
+  cut [kXsq at [to_group 1, entry, to_jnz 1, jnzT, to_jnz 1, jnzT, to_jnz 1, jnzF, to_jnz 1, jnzF,
+                to_group 1, entry, to_jnz 1, jnzT]]
+
+private def IbRetOom (L : CaCtxLayout) (ctx f : BitVec 64) (st : PoolState) (ar : ArenaState)
+    (cs : CaCtxState) (es : List Nat) (dF : BitVec 64 → Prop) (R : Mem 64 → Prop)
+    (Q : Post [i64]) : Prop :=
+  ∀ (stL : PoolState) (arCur : ArenaState) (dExtra : BitVec 64 → Prop) (m' : Mem 64),
+    CaPolyStep st stL ar arCur → ar.Conserves arCur dF (fun a => dF a ∨ dExtra a) →
+    (CaCtxCoreAt L ctx stL arCur cs 1 0 ⋆
+     WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 [])) dF ⋆ MemDom dExtra ⋆ R) m' →
+    Q (0#64, ()) m'
+
+private theorem ca_ideal_xsq_sub_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {L : CaCtxLayout} {ctx f gens glen k rad xsq : BitVec 64} {st stL stA : PoolState}
+    {ar arL arA : ArenaState} {cs : CaCtxState} {es : List Nat} {ideal : List FmpzMpoly}
+    {radP : FmpzMpoly} {zArg : CComplex} {dF dG dRadA : BitVec 64 → Prop} {R : Mem 64 → Prop}
+    {mA : Mem 64} {Jsa : Cont [i64]}
+    (hBiCmp : Γ.Has "bi_cmp" biCmpSpec)
+    (hFit : Γ.Has "fmpz_mpoly_fit_length" fmpzMpolyFitLengthSpec)
+    (hSub : Γ.Has "fmpz_mpoly_sub" CaDeps.fmpzMpolySubSpec)
+    (hklt : k.toNat < es.length) (heiLt : es[k.toNat]'hklt < cs.exts.length)
+    (hkE : (cs.exts[es[k.toNat]'hklt]'heiLt).kind = .sqrtOf zArg)
+    (hgle : glen.toNat ≤ k.toNat) (hIdLen : ideal.length = glen.toNat) (hes24 : es.length < 2 ^ 24)
+    (hesNat : (BitVec.ofNat 64 es.length).toNat = es.length)
+    (hStepL : CaPolyStep st stL ar arL) (hStepR2 : CaPolyStep st stL ar ((arL.bump 40).bump 40))
+    (hStepA : CaPolyStep stL stA ((arL.bump 40).bump 40) arA) (hIdOk : CaIdealOk cs es ideal)
+    (hConsR2 : ar.Conserves ((arL.bump 40).bump 40) dF
+      (fun a => dF a ∨ dG a ∨ inRange rad 40 a ∨ inRange xsq 40 a))
+    (hConsA : ((arL.bump 40).bump 40).Conserves arA (inRange rad 40) dRadA)
+    (hRadNv : radP.nvars = es.length)
+    (hRadEv : evalMpolyC radP ((CaFieldEntry.mpoly es [] false 1 []).toRef cs.exts).env = zArg)
+    (hRetOom : IbRetOom L ctx f st ar cs es dF R Q)
+    (hJsa : ∀ g' m0, CaIdealStepPost L ctx f gens st ar cs es dF R (k.toNat + 1) g' m0 →
+      Jsa (g', ()) m0)
+    (hmA : (CaCtxCoreAt L ctx stA arA cs 1 0 ⋆ WithDom (FmpzMpolyAt stA rad radP) dRadA ⋆
+      WithDom (CaFieldFullAt stA f (.mpoly es [] false 1 [])) dF ⋆
+      (WithDom (region xsq 40) (inRange xsq 40) ⋆
+        (WithDom (FmpzMpolyArrayAt stL gens ideal ⋆
+          region (gens + BitVec.ofNat 64 (40 * ideal.length))
+            (40 * (es.length - ideal.length))) dG ⋆ R))) mA) :
+    wp Γ Q X (ibXsqSub ctx L.arenaPtr L.poolPtr (BitVec.ofNat 64 es.length) gens glen k rad xsq
+      (Jsa, ())) mA := by
+  unfold ibXsqSub
+  obtain ⟨hStep0A, hCons0A, ox0, ox1, ox2, ox3, ox4, FAx, hSpAx, hReAx⟩ :=
+    ca_ideal_sqrt_arg_ok_prep hStepL hStepR2 hStepA hConsR2 hConsA hmA
+  fsteps_straight; refine wp_st_imm ox0 ?_; fsteps_straight; refine wp_st_imm ox1 ?_
+  fsteps_straight; refine wp_st_imm ox2 ?_; fsteps_straight; refine wp_st_imm ox3 ?_
+  fsteps_straight; refine wp_st ox4 ?_; fsteps_straight
+  refine wp_call_spec hFit ?_; dsimp only [vals, Arg.val]
+  refine ⟨arA, es.length, inRange xsq 40, FAx ⋆
+    WithDom (CaFieldFullAt stA f (.mpoly es [] false 1 [])) dF ⋆
+    WithDom (FmpzMpolyAt stA rad radP) dRadA ⋆ WithDom _ dG ⋆ R,
+    hStepA.2.2.1, hes24, fperm% hSpAx,
+    fun rcFx arFx dXsq1 cX eX alX csX esX mX2 hrcFx harFx hEFx hConsFx => ?_⟩
+  dsimp only; refine ⟨fun h1fx hAl1X hAl28X hcsXLen hesXLen hmX2 => ?_, fun h0fx hmX2 => ?_⟩
+  · subst h1fx; fbranch hbadfx _hfx; · exact absurd hbadfx (by decide)
+    rw [show (1 : BitVec 64).toNat = 1 from rfl] at hAl1X
+    have hCtxX2W := hReAx arFx (WithDom (cell64 xsq cX ⋆ cell64 (xsq + 8#64) eX ⋆
+        cell64 (xsq + 16#64) 0#64 ⋆ cell64 (xsq + 24#64) (BitVec.ofNat 64 alX) ⋆
+        cell64 (xsq + 32#64) (BitVec.ofNat 64 es.length) ⋆
+        array64 cX csX ⋆ array (t := i32) eX esX) dXsq1 ⋆
+        WithDom (CaFieldFullAt stA f (.mpoly es [] false 1 [])) dF ⋆
+        WithDom (FmpzMpolyAt stA rad radP) dRadA ⋆ WithDom _ dG ⋆ R) mX2 (fperm% hmX2)
+    obtain ⟨hStep0Fx, hCons0Fx, hesXFit, hDomX1, hldCx, okCx0, hStCx0⟩ :=
+      ca_ideal_sqrt_fit_ok (mX2 := mX2) hAl1X hAl28X hes24 hcsXLen hesXLen hStep0A harFx hEFx
+        hCons0A hConsFx (fperm% hCtxX2W)
+    let csX1 := csX.set 0 3#64; let mX2a := storeMem mX2 i64 cX 3#64
+    refine wp_ld hldCx ?_; fsteps_straight; rw [show cX + (0 : BitVec 64) * 8 = cX by simp]
+    refine wp_st_imm okCx0 ?_; fsteps_straight
+    fwhile_vars (μ := fun v => es.length - v.toNat)
+      (inv := fun v mv => v.toNat ≤ es.length ∧
+        ∃ esV : List (BitVec 32), esV.length = alX * es.length ∧
+        (∀ (j : Nat) (_ : j < v.toNat) (h1 : j < esV.length),
+          esV[j]'h1 = BitVec.ofNat 32 (if j = k.toNat then 2 else 0)) ∧
+        (CaCtxCoreAt L ctx stA arFx cs 1 0 ⋆
+         (cell64 xsq cX ⋆ cell64 (xsq + 8#64) eX ⋆ cell64 (xsq + 16#64) 0#64 ⋆
+          cell64 (xsq + 24#64) (BitVec.ofNat 64 alX) ⋆
+          cell64 (xsq + 32#64) (BitVec.ofNat 64 es.length) ⋆
+          array64 cX csX1 ⋆ array (t := i32) eX esV) ⋆
+         WithDom (CaFieldFullAt stA f (.mpoly es [] false 1 [])) dF ⋆
+         WithDom (FmpzMpolyAt stA rad radP) dRadA ⋆
+         WithDom (FmpzMpolyArrayAt stA gens ideal ⋆
+           region (gens + BitVec.ofNat 64 (40 * ideal.length))
+             (40 * (es.length - ideal.length))) dG ⋆ R) mv)
+    · rintro ⟨hvle, esV, hesVLen, hRowV, hmv⟩
+      fbranch hvlt hvge
+      · rw [hesNat] at hvlt
+        obtain ⟨hv1, hvLtE, heAddr⟩ := ca_ideal_xsq_v_addrs (eX := eX) hvlt hes24 hAl1X hesVLen
+        let wE : BitVec 32 := BitVec.ofNat 32 (if v.toNat = k.toNat then 2 else 0)
+        fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hmv)) ?_; fsteps_straight
+        refine wp_join_state1 (t := i32) (α := BitVec 32) id (fun w32 m' => m' = mv ∧ w32 = wE)
+          (fun _ w32 m' ⟨hmEq, hwEq⟩ => by
+            subst m'; subst w32; dsimp only [id]; fsteps_straight
+            obtain ⟨okEv, hStEv⟩ := store_array (t := i32) wE (by decide) hvLtE
+              (fperm% hmv : (array (t := i32) eX esV ⋆ _) mv)
+            rw [heAddr]; refine wp_st32 okEv ?_; fsteps_straight
+            refine hBack (v + 1#64) _ (hv1.symm ▸ fk_sub_dec hvlt)
+              ⟨hv1.symm ▸ hvlt, esV.set v.toNat wE, by simp [hesVLen], fun j hj h1 => ?_,
+               fperm% hStEv⟩
+            by_cases hjv : j = v.toNat
+            · subst hjv; rw [List.getElem_set_self (by rw [List.length_set]; exact hvLtE)]
+            · rw [List.getElem_set_ne (Ne.symm hjv)]
+              exact hRowV j (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ (by rw [hv1] at hj; exact hj))
+                hjv) (by simpa using h1))
+          (fun Jv hJv => by
+            fsteps_straight; fbranch hveq hvne <;> fsteps_straight
+            · exact hJv 2#32 mv ⟨rfl, by
+                have hvn : v.toNat = k.toNat := congrArg BitVec.toNat hveq
+                dsimp only [wE]; simp only [hvn, ↓reduceIte]⟩
+            · exact hJv 0#32 mv ⟨rfl, by
+                have hvn : v.toNat ≠ k.toNat := fun h => hvne (BitVec.eq_of_toNat_eq h)
+                dsimp only [wE]; simp only [hvn, ↓reduceIte]⟩)
+      · rw [hesNat] at hvge
+        obtain ⟨hGaddr, okXl, og0, og1, og2, og3, og4, hldPoly5, dArr, dSlot, dTail, FP, hdGSp,
+          hMonoP, hReP, hSubPre⟩ := ca_ideal_xsq_sub_prep hklt
+            (Nat.lt_of_le_of_lt (hIdLen.symm ▸ hgle) hklt) hIdLen hes24 hAl1X hAl28X hcsXLen
+            hesVLen hesXFit (fun j hj h1 => hRowV j (Nat.lt_of_lt_of_le hj hvge) h1) hDomX1 hmv
+        fsteps_straight; refine wp_st_imm okXl ?_; fsteps_straight; rw [hGaddr]
+        refine wp_st_imm og0 ?_; fsteps_straight; rw [hGaddr]; refine wp_st_imm og1 ?_
+        fsteps_straight; rw [hGaddr]; refine wp_st_imm og2 ?_; fsteps_straight; rw [hGaddr]
+        refine wp_st_imm og3 ?_; fsteps_straight; rw [hGaddr]; refine wp_st og4 ?_
+        fsteps_straight; refine wp_ld hldPoly5 ?_; fsteps_straight; rw [hGaddr]
+        refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
+        refine ⟨L.poolPtr, L.arenaPtr, stA, arFx,
+          ⟨es.length, [⟨1, List.ofFn fun j : Fin es.length => if j.1 = k.toNat then 2 else 0⟩]⟩,
+          radP, dSlot, _, hStepA.1, harFx, ib_lt24_64 hes24, hRadNv.symm, hSubPre,
+          fun rcS stS arS dSlot' subP mS hrcS hStepS hConsS => ?_⟩
+        dsimp only; refine ⟨fun h1s hSubNv hSubEv hmS => ?_, fun h0s hmS => ?_⟩
+        · subst h1s; fbranch hbads _hs; · exact absurd hbads (by decide)
+          obtain ⟨arS1, hStep0S1, hConsS1, hCS1⟩ :=
+            ca_ideal_sub_post_retire hStep0Fx hStepS hCons0Fx hdGSp hConsS hMonoP hReP hmS
+          obtain ⟨cSub, hsSub, hSub56, hhsSubLen, hSubDen, hldSubC, hldSubL, hldSub0⟩ :=
+            ca_ideal_mpolyAt_load_head (m := mS) (fperm% (withDom_elim
+              (fperm% hCS1 : (WithDom (FmpzMpolyAt stS _ subP) dSlot' ⋆ _) mS)))
+          have hSubNat : (BitVec.ofNat 64 subP.terms.length).toNat = subP.terms.length := by
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hSub56 (by decide))]
+          refine wp_join_state1 (t := i64) (α := BitVec 64) id
+            (CaIdealStepPost L ctx f gens st ar cs es dF R (k.toNat + 1))
+            (fun _ g' m0 h => by dsimp only [Blocks.get_here, id]; exact hJsa g' m0 h)
+            (fun Jsub hJsub => ?_)
+          fsteps_straight; rw [hGaddr]; refine wp_ld hldSubL ?_; fsteps_straight
+          fbranch hSubPos hSubZero
+          · rw [hSubNat, show (0 : BitVec 64).toNat = 0 from rfl] at hSubPos
+            have hSubHs : 0 < hsSub.length := hhsSubLen.symm ▸ hSubPos
+            have hHeadDen : BigInt.Denotes stS (hsSub[0]'hSubHs) (subP.terms[0]'hSubPos).coeff := by
+              have h := (bigIntListDenotes_getElem_ib hSubDen (by simp; exact hSubPos)).2
+              simpa only [List.getElem_map] using h
+            obtain ⟨FPs, hSpPs, _⟩ := caCtxCoreAt_split_pool_ib (m := mS)
+              (fperm% hCS1 : (CaCtxCoreAt L ctx stS arS1 cs 1 0 ⋆ _) mS)
+            fsteps_straight; rw [hGaddr]; refine wp_ld hldSubC ?_; fsteps_straight
+            refine wp_ld (v := hsSub[0]'hSubHs) (by simpa using hldSub0 hSubHs) ?_; fsteps_straight
+            refine wp_call_spec hBiCmp ?_; dsimp only [vals, Arg.val]
+            refine ⟨stS, (subP.terms[0]'hSubPos).coeff, 1, _, hStepS.1, hHeadDen,
+              bigInt_denotes_one_ib stS, fperm% hSpPs, ?_⟩
+            fbranch hSubMon hSubNonMon
+            · fsteps_straight
+              exact hJsub (glen + 1#64) mS (ca_ideal_sub_accept_step hklt heiLt hkE hgle hIdLen
+                hes24 hStep0S1 hIdOk hSubNv hSubPos ((cmpInt64_eq_zero_iff_kit _ 1).mp hSubMon)
+                hSubEv hRadEv hConsS1 hCS1)
+            · fsteps_straight
+              exact hJsub glen mS (ca_ideal_step_reject hklt hgle hIdLen hes24 hStep0S1 hIdOk
+                hConsS1 hCS1)
+          · fsteps_straight
+            exact hJsub glen mS (ca_ideal_step_reject hklt hgle hIdLen hes24 hStep0S1 hIdOk hConsS1
+              hCS1)
+        · subst h0s; fbranch _hs hbads
+          · obtain ⟨hStO, hCoO, hMO⟩ := ca_ideal_sub_oom_pack hStep0Fx hStepS hCons0Fx hdGSp hConsS
+              hMonoP hReP hmS
+            exact hRetOom stS arS _ mS hStO hCoO hMO
+          · exact absurd rfl hbads
+    · fsteps_straight; exact hJ 0#64 mX2a ⟨Nat.zero_le _, esX, hesXLen, fun _ hj _ => by simp at hj,
+        by dsimp only [mX2a, csX1]; fperm hStCx0⟩
+  · subst h0fx; fbranch _hfx hbadfx
+    · have hC := hReAx arFx _ mX2 (fperm% hmX2)
+      obtain ⟨hStO, hCoO, hMO⟩ := ca_ideal_fit_oom_pack (mX2 := mX2) hStep0A harFx hEFx hCons0A
+        hConsFx (fperm% hC)
+      exact hRetOom stA arFx _ mX2 hStO hCoO hMO
+    · exact absurd rfl hbadfx
+
+private theorem ca_ideal_sqrt_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {L : CaCtxLayout} {ctx f gens glen k : BitVec 64} {st stL : PoolState}
+    {ar arL : ArenaState} {cs : CaCtxState} {es : List Nat} {ideal : List FmpzMpoly}
+    {dF dG : BitVec 64 → Prop} {R : Mem 64 → Prop} {ml : Mem 64} {Jg : Cont [i64]}
+    (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)
+    (hBiCmp : Γ.Has "bi_cmp" biCmpSpec)
+    (hArgToMp : Γ.Has "ca_arg_to_integral_mpoly" caArgToIntegralMpolyFullSpec)
+    (hFit : Γ.Has "fmpz_mpoly_fit_length" fmpzMpolyFitLengthSpec)
+    (hSub : Γ.Has "fmpz_mpoly_sub" CaDeps.fmpzMpolySubSpec)
+    (hwf : cs.Wf L) (hklt : k.toNat < es.length) (heiLt : es[k.toNat]'hklt < cs.exts.length)
+    (hgle : glen.toNat ≤ k.toNat) (hIdLen : ideal.length = glen.toNat) (hes24 : es.length < 2 ^ 24)
+    (hesIn : ∀ i ∈ es, i < cs.exts.length)
+    (hesNat : (BitVec.ofNat 64 es.length).toNat = es.length)
+    (hStepL : CaPolyStep st stL ar arL) (hIdOk : CaIdealOk cs es ideal)
+    (hConsL : ar.Conserves arL dF (fun a => dF a ∨ dG a))
+    (hldEKind : loadVal ml i64 (L.extsPtr + BitVec.ofNat 64 (224 * es[k.toNat]'hklt)) =
+      some (caExtTag (cs.exts[es[k.toNat]'hklt]'heiLt).kind))
+    (hldEArg : loadVal ml i64 (L.extsPtr + BitVec.ofNat 64 (224 * es[k.toNat]'hklt) + 16#64) =
+      some (match (cs.exts[es[k.toNat]'hklt]'heiLt).argIdx with
+        | some a => BitVec.ofNat 64 a | none => 0xFFFFFFFFFFFFFFFF#64))
+    (hRetOom : IbRetOom L ctx f st ar cs es dF R Q)
+    (hJg : ∀ g' m0, CaIdealStepPost L ctx f gens st ar cs es dF R (k.toNat + 1) g' m0 →
+      Jg (g', ()) m0)
+    (hml : (CaCtxCoreAt L ctx stL arL cs 1 0 ⋆
+      WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 [])) dF ⋆
+      WithDom (FmpzMpolyArrayAt stL gens ideal ⋆
+        region (gens + BitVec.ofNat 64 (40 * ideal.length))
+          (40 * (es.length - ideal.length))) dG ⋆ R) ml) :
+    wp Γ Q X (ibSqrtSub ctx f L.arenaPtr L.poolPtr (BitVec.ofNat 64 es.length) gens glen k
+      (L.extsPtr + BitVec.ofNat 64 (224 * es[k.toNat]'hklt)) (Jg, ())) ml := by
+  change wp Γ Q X (ibSqrtSlice ctx f L.arenaPtr glen
+    (L.extsPtr + BitVec.ofNat 64 (224 * es[k.toNat]'hklt)) (Jg, ())
+    (fun rad xsq Js => ibXsqSub ctx L.arenaPtr L.poolPtr (BitVec.ofNat 64 es.length) gens glen k
+      rad xsq Js)) ml
+  unfold ibSqrtSlice
+  refine wp_join_state1 (t := i64) (α := BitVec 64) id
+    (CaIdealStepPost L ctx f gens st ar cs es dF R (k.toNat + 1))
+    (fun _ g' m0 h => by dsimp only [Blocks.get_here, id]; exact hJg g' m0 h) (fun Js hJs => ?_)
+  refine wp_ld hldEKind ?_; fbranch hIsSqrt hNotSqrt
+  · fsteps_straight; refine wp_ld hldEArg ?_; fbranch hHasArg hNoArg
+    · cases hkE : (cs.exts[es[k.toNat]'hklt]'heiLt).kind with
+      | qqbar _ _ | constPi | constLog2 | expOf _ | logOf _ | atanOf _ | atanhOf _ =>
+        rw [hkE] at hIsSqrt; simp [caExtTag] at hIsSqrt
+      | sqrtOf zArg =>
+        have hWf2 := (hwf.2.2.2.2.2.1 (es[k.toNat]'hklt) heiLt).2.2
+        rw [hkE] at hWf2
+        obtain ⟨aidx, argElem, haIdx, hgetA, hargWf, hargSc, hargDen, _⟩ := hWf2
+        have haLt : aidx < cs.args.length := by
+          apply Classical.byContradiction; intro h
+          rw [List.getElem?_eq_none (Nat.le_of_not_lt h)] at hgetA; cases hgetA
+        obtain ⟨FA1, hSpA1, hReA1⟩ := caCtxCoreAt_split_arena (m := ml)
+          (fperm% hml : (CaCtxCoreAt L ctx stL arL cs 1 0 ⋆ _) ml)
+        refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
+        refine ⟨arL, FA1 ⋆ WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 [])) dF ⋆
+          WithDom _ dG ⋆ R, hStepL.2.2.1, fperm% hSpA1, fun rad mR1 hAR1 => ?_⟩
+        dsimp only; rw [ca_ideal_al40] at hAR1
+        rcases hAR1 with ⟨rfl, hmR1⟩ | ⟨hradEq, hneRad, _, harR1, hER1, hmR1⟩
+        · refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
+          refine ⟨arL, FA1 ⋆ WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 [])) dF ⋆
+            WithDom _ dG ⋆ R, hStepL.2.2.1, fperm% hmR1, fun xsq mR2 hAR2 => ?_⟩
+          dsimp only; rw [ca_ideal_al40] at hAR2
+          rcases hAR2 with ⟨rfl, hmR2⟩ | ⟨hxsqEq, _, _, harR2, hER2, hmR2⟩
+          · fbranch _h0 hbad0
+            · have hC := hReA1 arL _ mR2 (fperm% hmR2)
+              exact hRetOom stL arL dG mR2 hStepL hConsL
+                (fperm% (withDom_toMemDom (fperm% hC : (WithDom _ dG ⋆ _) mR2)))
+            · exact absurd rfl hbad0
+          · fbranch _h0 hbad0
+            · have hC := hReA1 (arL.bump 40) _ mR2 (fperm% hmR2)
+              have hConsO : ar.Conserves (arL.bump 40) dF
+                  (fun a => dF a ∨ dG a ∨ inRange xsq 40 a) := by
+                have hc := ca_conserves_bump_add hStepL.2.2.2 harR2 hConsL
+                rw [← hxsqEq] at hc; exact ca_conserves_iff hc fun _ => or_assoc
+              obtain ⟨hStO, hCoO, hMO⟩ := ca_ideal_sqrt_oom_reg40 (p := xsq) (dF := dF) (dG := dG)
+                (m := mR2) hStepL harR2 hER2 hConsO (fperm% hC)
+              exact hRetOom stL (arL.bump 40) _ mR2 hStO hCoO hMO
+            · exact absurd rfl hbad0
+        · have hConsR1 : ar.Conserves (arL.bump 40) dF
+              (fun a => dF a ∨ dG a ∨ inRange rad 40 a) := by
+            have hc := ca_conserves_bump_add hStepL.2.2.2 harR1 hConsL
+            rw [← hradEq] at hc; exact ca_conserves_iff hc fun _ => or_assoc
+          refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
+          refine ⟨arL.bump 40, region rad 40 ⋆ FA1 ⋆
+            WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 [])) dF ⋆ WithDom _ dG ⋆ R,
+            harR1, fperm% hmR1, fun xsq mR2 hAR2 => ?_⟩
+          dsimp only; rw [ca_ideal_al40] at hAR2
+          rcases hAR2 with ⟨rfl, hmR2⟩ | ⟨hxsqEq, hneXsq, _, harR2, hER2, hmR2⟩
+          · fbranch hbad0 _hne0; · exact absurd hbad0 hneRad
+            fbranch _h0 hbad0
+            · have hC := hReA1 (arL.bump 40) _ mR2 (fperm% hmR2)
+              obtain ⟨hStO, hCoO, hMO⟩ := ca_ideal_sqrt_oom_reg40 (m := mR2) hStepL harR1 hER1
+                hConsR1 (fperm% hC)
+              exact hRetOom stL (arL.bump 40) _ mR2 hStO hCoO hMO
+            · exact absurd rfl hbad0
+          · fbranch hbad0 _hne0; · exact absurd hbad0 hneRad
+            fbranch hbad0 _hne0; · exact absurd hbad0 hneXsq
+            have hCtxR2 := hReA1 ((arL.bump 40).bump 40) (region rad 40 ⋆ region xsq 40 ⋆
+              WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 [])) dF ⋆ WithDom _ dG ⋆ R)
+              mR2 (fperm% hmR2)
+            obtain ⟨hStepR2, hConsR2, hldArgsR2, hldEArgR2, hArgPre⟩ :=
+              ca_ideal_sqrt_r2_prep (mR2 := mR2) hklt heiLt haIdx haLt hgetA hStepL hConsR1 hER1
+                harR2 hER2 hxsqEq (fperm% hCtxR2)
+            refine wp_join_state1 (t := i64) (α := BitVec 64) id
+              (CaIdealStepPost L ctx f gens st ar cs es dF R (k.toNat + 1))
+              (fun _ g' m0 h => by dsimp only [Blocks.get_here, id]; exact hJs g' m0 h)
+              (fun Jsa hJsa => ?_)
+            fsteps_straight; refine wp_ld hldArgsR2 ?_; fsteps_straight
+            refine wp_ld (v := BitVec.ofNat 64 aidx) (by simpa using hldEArgR2) ?_; fsteps_straight
+            refine wp_call_spec hArgToMp ?_; dsimp only [vals, Arg.val]
+            refine ⟨L, stL, (arL.bump 40).bump 40, cs, argElem, es, inRange rad 40, dF,
+              WithDom (region xsq 40) (inRange xsq 40) ⋆
+                (WithDom (FmpzMpolyArrayAt stL gens ideal ⋆
+                  region (gens + BitVec.ofNat 64 (40 * ideal.length))
+                    (40 * (es.length - ideal.length))) dG ⋆ R),
+              hStepL.1, harR2, hargWf, hargSc, hesIn, hes24, hArgPre,
+              fun rcA stA arA dRadA radP mA hrcA hStepA hConsA => ?_⟩
+            dsimp only; refine ⟨fun h1a hRadNv hRadEv hmA => ?_, fun h0a hmA => ?_⟩
+            · subst h1a; fbranch _ha hbada
+              · exact ca_ideal_xsq_sub_wp hBiCmp hFit hSub hklt heiLt hkE hgle hIdLen hes24 hesNat
+                  hStepL hStepR2 hStepA hIdOk hConsR2 hConsA hRadNv (hRadEv zArg hargDen) hRetOom
+                  hJsa hmA
+              · exact absurd hbada (by decide)
+            · subst h0a; fbranch hbada _ha; · exact absurd hbada (by decide)
+              · exact hJsa glen mA (ca_ideal_sqrt_arg_fail hgle hIdLen hStepL
+                  (ArenaState.Extends.trans hER1 hER2) hStepA hConsR2 hConsA hIdOk hmA)
+    · fsteps_straight; exact hJs glen ml ⟨Nat.le_trans hgle (Nat.le_succ _), stL, arL, ideal, dG,
+        hStepL, hIdLen, hIdOk, hConsL, hml⟩
+  · fsteps_straight; exact hJs glen ml ⟨Nat.le_trans hgle (Nat.le_succ _), stL, arL, ideal, dG,
+      hStepL, hIdLen, hIdOk, hConsL, hml⟩
+
 public section
 
 /-! ## 17. `ca_field_build_ideal_algebraic_wp` -/
@@ -1953,22 +2318,22 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
     hm, hQ⟩
   have hwf : cs.Wf L := (caCtxCoreAt_unpack (fperm% hm : (CaCtxCoreAt L ctx st ar cs 1 0 ⋆ _) m)).1
   have hesNat : (BitVec.ofNat 64 es.length).toNat = es.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (ib_lt24_64 hes24)]
   have hldLen0 : loadVal m i64 (f + 8#64) = some (BitVec.ofNat 64 es.length) := by
-    have hm' := withDom_elim (fperm% hm : (WithDom _ dF ⋆ _) m)
-    obtain ⟨_, hlen, _, _⟩ := ca_ideal_field_load_ext (m := m) hesPos (fperm% hm')
+    obtain ⟨_, hlen, _, _⟩ := ca_ideal_field_load_ext (m := m) hesPos
+      (fperm% (withDom_elim (fperm% hm : (WithDom _ dF ⋆ _) m)))
     exact hlen
-  have hRetOom : ∀ (stL : PoolState) (arCur : ArenaState) (dExtra : BitVec 64 → Prop) (m' : Mem 64),
-      CaPolyStep st stL ar arCur → ar.Conserves arCur dF (fun a => dF a ∨ dExtra a) →
-      (CaCtxCoreAt L ctx stL arCur cs 1 0 ⋆
-       WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 [])) dF ⋆ MemDom dExtra ⋆ R) m' →
-      Q (0#64, ()) m' := fun stL arCur dExtra m' hStepL hConsL hm' => by
+  have hRetOom : IbRetOom L ctx f st ar cs es dF R Q := fun stL arCur dExtra m' hStepL hConsL hm' =>
+    by
     obtain ⟨arFin, dF96, harFin, hEFin, hConsFin, hCFin⟩ :=
       ca_ideal_oom_retire hStepL.2.2.1 hConsL hm'
     exact (hQ 0#64 stL arFin dF96 [] m' (Or.inl rfl)
       ⟨hStepL.1, hStepL.2.1, harFin, ArenaState.Extends.trans hStepL.2.2.2 hEFin⟩ hConsFin).2
       rfl hCFin
-  dsimp only [Func.wp, ca_field_build_ideal_algebraic, ca_field_build_ideal_algebraic_body]
+  dsimp only [Func.wp, ca_field_build_ideal_algebraic]
+  change wp Γ Q X (ibMainSlice ctx f fun arena pool nv gens glen k e Js =>
+    ibSqrtSub ctx f arena pool nv gens glen k e Js) m
+  unfold ibMainSlice
   refine wp_ld (caCtxCoreAt_load_poly (fperm% hm)) ?_; fsteps_straight
   refine wp_ld (caCtxCoreAt_load_arena (fperm% hm)) ?_; fsteps_straight
   refine wp_ld (caCtxCoreAt_load_poly (fperm% hm)) ?_; fsteps_straight
@@ -1976,7 +2341,8 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
   refine wp_ld hldLen0 ?_
   fbranch hbad0 _hnz0
   · have := congrArg BitVec.toNat hbad0
-    rw [hesNat, show (0 : BitVec 64).toNat = 0 from rfl] at this; omega
+    rw [hesNat, show (0 : BitVec 64).toNat = 0 from rfl] at this
+    exact absurd this (Nat.ne_of_gt hesPos)
   · fsteps_straight
     obtain ⟨FA, hSpA, hReA⟩ := caCtxCoreAt_split_arena (m := m)
       (fperm% hm : (CaCtxCoreAt L ctx st ar cs 1 0 ⋆ _) m)
@@ -1989,8 +2355,9 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
       · have hC1 := hReA ar _ m1 (fperm% hm1)
         exact hRetOom st ar (fun _ => False) m1
           ⟨hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar⟩
-          (by intro a; have h := ArenaState.Conserves.refl ar dF a; grind)
-          (by have h := ca_ideal_empty_memDom hC1; fperm h)
+          (ca_conserves_iff (ArenaState.Conserves.refl ar dF) fun _ =>
+            ⟨Or.inl, fun h => h.elim id False.elim⟩)
+          (fperm% (ca_ideal_empty_memDom hC1))
       · exact absurd rfl hbad0
     · fbranch hbad0 _hne0; · exact absurd hbad0 hneGens
       · have hCtx1 := hReA (ar.bump (40 * es.length)) (region gens (40 * es.length) ⋆
@@ -2003,8 +2370,7 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
           · rw [hesNat] at hklt
             have heiLt : es[k.toNat]'hklt < cs.exts.length := hesIn _ (List.getElem_mem hklt)
             obtain ⟨extPtrF, _, hldFExtP, hldFExtK⟩ := ca_ideal_field_load_ext (m := ml) hklt
-              (by have h := withDom_elim (fperm% hml : (WithDom _ dF ⋆ _) ml)
-                  fperm h)
+              (fperm% (withDom_elim (fperm% hml : (WithDom _ dF ⋆ _) ml)))
             obtain ⟨hldEKind, hldEArg⟩ := caCtxCoreAt_load_ext_info heiLt
               (fperm% hml : (CaCtxCoreAt L ctx stL arL cs 1 0 ⋆ _) ml)
             obtain ⟨hk1, hfExtAddr, heAddr⟩ := ca_ideal_loop_addrs
@@ -2017,285 +2383,14 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
               (CaIdealStepPost L ctx f gens st ar cs es dF R (k.toNat + 1))
               (fun _ glen' m' hpost => by
                 dsimp only [id]; fsteps_straight
-                exact hBackOuter glen' (k + 1#64) m' (by rw [hk1]; omega)
-                  ⟨by rw [hk1]; omega, by rw [hk1]; exact hpost⟩)
+                exact hBackOuter glen' (k + 1#64) m' (hk1.symm ▸ fk_sub_dec hklt)
+                  ⟨hk1.symm ▸ hklt, hk1.symm ▸ hpost⟩)
               (fun Jg hJg => ?_)
             refine wp_join0 (fun m' => m' = ml)
               (fun _ m' hm' => by
-                subst m'; simp only [Blocks.get]
-                refine wp_join_state1 (t := i64) (α := BitVec 64) id
-                  (CaIdealStepPost L ctx f gens st ar cs es dF R (k.toNat + 1))
-                  (fun _ g' m0 h => by simp only [Blocks.get, id]; exact hJg g' m0 h)
-                  (fun Js hJs => ?_)
-                refine wp_ld hldEKind ?_; fbranch hIsSqrt hNotSqrt
-                · fsteps_straight; refine wp_ld hldEArg ?_
-                  fbranch hHasArg hNoArg
-                  · cases hkE : (cs.exts[es[k.toNat]'hklt]'heiLt).kind with
-                    | qqbar _ _ | constPi | constLog2 | expOf _ | logOf _ | atanOf _ | atanhOf _ =>
-                      rw [hkE] at hIsSqrt; simp [caExtTag] at hIsSqrt
-                    | sqrtOf zArg =>
-                      have hWf2 := (hwf.2.2.2.2.2.1 (es[k.toNat]'hklt) heiLt).2.2
-                      rw [hkE] at hWf2
-                      obtain ⟨aidx, argElem, haIdx, hgetA, hargWf, hargSc, hargDen, _⟩ := hWf2
-                      have haLt : aidx < cs.args.length := by
-                        apply Classical.byContradiction; intro h
-                        rw [List.getElem?_eq_none (by omega)] at hgetA; cases hgetA
-                      obtain ⟨FA1, hSpA1, hReA1⟩ := caCtxCoreAt_split_arena (m := ml)
-                        (fperm% hml : (CaCtxCoreAt L ctx stL arL cs 1 0 ⋆ _) ml)
-                      refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
-                      refine ⟨arL, FA1 ⋆ WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 []))
-                        dF ⋆ WithDom _ dG ⋆ R, hStepL.2.2.1, fperm% hSpA1,
-                        fun rad mR1 hAR1 => ?_⟩
-                      dsimp only; rw [ca_ideal_al40] at hAR1
-                      rcases hAR1 with ⟨rfl, hmR1⟩ | ⟨hradEq, hneRad, _, harR1, hER1, hmR1⟩
-                      · refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
-                        refine ⟨arL, FA1 ⋆ WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 []))
-                          dF ⋆ WithDom _ dG ⋆ R, hStepL.2.2.1, fperm% hmR1,
-                          fun xsq mR2 hAR2 => ?_⟩
-                        dsimp only; rw [ca_ideal_al40] at hAR2
-                        rcases hAR2 with ⟨rfl, hmR2⟩ | ⟨hxsqEq, _, _, harR2, hER2, hmR2⟩
-                        · fbranch _h0 hbad0
-                          · have hC := hReA1 arL _ mR2 (fperm% hmR2)
-                            exact hRetOom stL arL dG mR2 hStepL hConsL
-                              (by have h := withDom_toMemDom (fperm% hC :
-                                    (WithDom _ dG ⋆ _) mR2); fperm h)
-                          · exact absurd rfl hbad0
-                        · fbranch _h0 hbad0
-                          · have hC := hReA1 (arL.bump 40) _ mR2 (fperm% hmR2)
-                            obtain ⟨hStO, hCoO, hMO⟩ := ca_ideal_sqrt_oom_reg40 (p := xsq)
-                              (dF := dF) (dG := dG) (m := mR2) hStepL harR2 hER2
-                              (by have hc := ca_conserves_bump_add hStepL.2.2.2 harR2 hConsL
-                                  rw [← hxsqEq] at hc; intro a; have hca := hc a; grind)
-                              (fperm% hC)
-                            exact hRetOom stL (arL.bump 40) _ mR2 hStO hCoO hMO
-                          · exact absurd rfl hbad0
-                      · have hConsR1 : ar.Conserves (arL.bump 40) dF
-                            (fun a => dF a ∨ dG a ∨ inRange rad 40 a) := by
-                          have hc := ca_conserves_bump_add hStepL.2.2.2 harR1 hConsL
-                          rw [← hradEq] at hc; intro a; have hca := hc a; grind
-                        refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
-                        refine ⟨arL.bump 40, region rad 40 ⋆ FA1 ⋆
-                          WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 [])) dF ⋆
-                          WithDom _ dG ⋆ R, harR1, fperm% hmR1,
-                          fun xsq mR2 hAR2 => ?_⟩
-                        dsimp only; rw [ca_ideal_al40] at hAR2
-                        rcases hAR2 with ⟨rfl, hmR2⟩ | ⟨hxsqEq, hneXsq, _, harR2, hER2, hmR2⟩
-                        · fbranch hbad0 _hne0; · exact absurd hbad0 hneRad
-                          fbranch _h0 hbad0
-                          · have hC := hReA1 (arL.bump 40) _ mR2 (fperm% hmR2)
-                            obtain ⟨hStO, hCoO, hMO⟩ := ca_ideal_sqrt_oom_reg40 (m := mR2) hStepL
-                              harR1 hER1 hConsR1 (fperm% hC)
-                            exact hRetOom stL (arL.bump 40) _ mR2 hStO hCoO hMO
-                          · exact absurd rfl hbad0
-                        · fbranch hbad0 _hne0; · exact absurd hbad0 hneRad
-                          fbranch hbad0 _hne0; · exact absurd hbad0 hneXsq
-                          have hCtxR2 := hReA1 ((arL.bump 40).bump 40) (region rad 40 ⋆
-                            region xsq 40 ⋆ WithDom (CaFieldFullAt stL f (.mpoly es [] false 1 []))
-                            dF ⋆ WithDom _ dG ⋆ R) mR2 (fperm% hmR2)
-                          obtain ⟨hStepR2, hConsR2, hldArgsR2, hldEArgR2, hArgPre⟩ :=
-                            ca_ideal_sqrt_r2_prep (mR2 := mR2) hklt heiLt haIdx haLt hgetA hStepL
-                              hConsR1 hER1 harR2 hER2 hxsqEq (fperm% hCtxR2)
-                          refine wp_join_state1 (t := i64) (α := BitVec 64) id
-                            (CaIdealStepPost L ctx f gens st ar cs es dF R (k.toNat + 1))
-                            (fun _ g' m0 h => by simp only [Blocks.get, id]; exact hJs g' m0 h)
-                            (fun Jsa hJsa => ?_)
-                          fsteps_straight; refine wp_ld hldArgsR2 ?_; fsteps_straight
-                          refine wp_ld (v := BitVec.ofNat 64 aidx) (by simpa using hldEArgR2) ?_
-                          fsteps_straight
-                          refine wp_call_spec hArgToMp ?_; dsimp only [vals, Arg.val]
-                          refine ⟨L, stL, (arL.bump 40).bump 40, cs, argElem, es, inRange rad 40,
-                            dF, WithDom (region xsq 40) (inRange xsq 40) ⋆
-                              (WithDom (FmpzMpolyArrayAt stL gens ideal ⋆
-                                region (gens + BitVec.ofNat 64 (40 * ideal.length))
-                                  (40 * (es.length - ideal.length))) dG ⋆ R),
-                            hStepL.1, harR2, hargWf, hargSc, hesIn, hes24, hArgPre,
-                            fun rcA stA arA dRadA radP mA hrcA hStepA hConsA => ?_⟩
-                          dsimp only; refine ⟨fun h1a hRadNv hRadEv hmA => ?_, fun h0a hmA => ?_⟩
-                          · subst h1a; fbranch _ha hbada
-                            · obtain ⟨hStep0A, hCons0A, ox0, ox1, ox2, ox3, ox4, FAx, hSpAx,
-                                hReAx⟩ := ca_ideal_sqrt_arg_ok_prep hStepL hStepR2 hStepA
-                                hConsR2 hConsA hmA
-                              fsteps_straight; refine wp_st_imm ox0 ?_; fsteps_straight
-                              refine wp_st_imm ox1 ?_; fsteps_straight; refine wp_st_imm ox2 ?_
-                              fsteps_straight; refine wp_st_imm ox3 ?_; fsteps_straight
-                              refine wp_st ox4 ?_; fsteps_straight
-                              refine wp_call_spec hFit ?_; dsimp only [vals, Arg.val]
-                              refine ⟨arA, es.length, inRange xsq 40, FAx ⋆
-                                WithDom (CaFieldFullAt stA f (.mpoly es [] false 1 [])) dF ⋆
-                                WithDom (FmpzMpolyAt stA rad radP) dRadA ⋆ WithDom _ dG ⋆ R,
-                                hStepA.2.2.1, hes24, fperm% hSpAx,
-                                fun rcFx arFx dXsq1 cX eX alX csX esX mX2 hrcFx harFx hEFx
-                                  hConsFx => ?_⟩
-                              dsimp only; refine ⟨fun h1fx hAl1X hAl28X hcsXLen hesXLen hmX2 => ?_,
-                                fun h0fx hmX2 => ?_⟩
-                              · subst h1fx; fbranch hbadfx _hfx; · exact absurd hbadfx (by decide)
-                                rw [show (1 : BitVec 64).toNat = 1 from rfl] at hAl1X
-                                have hCtxX2W := hReAx arFx (WithDom (cell64 xsq cX ⋆
-                                    cell64 (xsq + 8#64) eX ⋆ cell64 (xsq + 16#64) 0#64 ⋆
-                                    cell64 (xsq + 24#64) (BitVec.ofNat 64 alX) ⋆
-                                    cell64 (xsq + 32#64) (BitVec.ofNat 64 es.length) ⋆
-                                    array64 cX csX ⋆ array (t := i32) eX esX) dXsq1 ⋆
-                                    WithDom (CaFieldFullAt stA f (.mpoly es [] false 1 [])) dF ⋆
-                                    WithDom (FmpzMpolyAt stA rad radP) dRadA ⋆ WithDom _ dG ⋆ R)
-                                  mX2 (fperm% hmX2)
-                                obtain ⟨hStep0Fx, hCons0Fx, hesXFit, hDomX1, hldCx, okCx0,
-                                  hStCx0⟩ := ca_ideal_sqrt_fit_ok (mX2 := mX2) hAl1X hAl28X hes24
-                                  hcsXLen hesXLen hStep0A harFx hEFx hCons0A hConsFx
-                                  (fperm% hCtxX2W)
-                                let csX1 := csX.set 0 3#64
-                                let mX2a := storeMem mX2 i64 cX 3#64
-                                refine wp_ld hldCx ?_; fsteps_straight
-                                rw [show cX + (0 : BitVec 64) * 8 = cX by simp]
-                                refine wp_st_imm okCx0 ?_; fsteps_straight
-                                fwhile_vars (μ := fun v => es.length - v.toNat)
-                                  (inv := fun v mv => v.toNat ≤ es.length ∧
-                                    ∃ esV : List (BitVec 32), esV.length = alX * es.length ∧
-                                    (∀ (j : Nat) (_ : j < v.toNat) (h1 : j < esV.length),
-                                      esV[j]'h1 = BitVec.ofNat 32 (if j = k.toNat then 2 else 0)) ∧
-                                    (CaCtxCoreAt L ctx stA arFx cs 1 0 ⋆
-                                     (cell64 xsq cX ⋆ cell64 (xsq + 8#64) eX ⋆
-                                      cell64 (xsq + 16#64) 0#64 ⋆
-                                      cell64 (xsq + 24#64) (BitVec.ofNat 64 alX) ⋆
-                                      cell64 (xsq + 32#64) (BitVec.ofNat 64 es.length) ⋆
-                                      array64 cX csX1 ⋆ array (t := i32) eX esV) ⋆
-                                     WithDom (CaFieldFullAt stA f (.mpoly es [] false 1 [])) dF ⋆
-                                     WithDom (FmpzMpolyAt stA rad radP) dRadA ⋆
-                                     WithDom (FmpzMpolyArrayAt stA gens ideal ⋆
-                                       region (gens + BitVec.ofNat 64 (40 * ideal.length))
-                                         (40 * (es.length - ideal.length))) dG ⋆ R) mv)
-                                · rintro ⟨hvle, esV, hesVLen, hRowV, hmv⟩
-                                  fbranch hvlt hvge
-                                  · rw [hesNat] at hvlt
-                                    obtain ⟨hv1, hvLtE, heAddr⟩ := ca_ideal_xsq_v_addrs (eX := eX)
-                                      hvlt hes24 hAl1X hesVLen
-                                    let wE : BitVec 32 :=
-                                      BitVec.ofNat 32 (if v.toNat = k.toNat then 2 else 0)
-                                    fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hmv)) ?_
-                                    fsteps_straight
-                                    refine wp_join_state1 (t := i32) (α := BitVec 32) id
-                                      (fun w32 m' => m' = mv ∧ w32 = wE)
-                                      (fun _ w32 m' ⟨hmEq, hwEq⟩ => by
-                                        subst m'; subst w32; dsimp only [id]; fsteps_straight
-                                        obtain ⟨okEv, hStEv⟩ := store_array (t := i32) wE
-                                          (by decide) hvLtE
-                                          (fperm% hmv : (array (t := i32) eX esV ⋆ _) mv)
-                                        rw [heAddr]; refine wp_st32 okEv ?_; fsteps_straight
-                                        refine hBack (v + 1#64) _ (by rw [hv1]; omega)
-                                          ⟨by rw [hv1]; omega, esV.set v.toNat wE,
-                                           by simp [hesVLen], fun j hj h1 => ?_,
-                                           fperm% hStEv⟩
-                                        by_cases hjv : j = v.toNat
-                                        · subst hjv; rw [List.getElem_set_self (by simp [hvLtE])]
-                                        · rw [List.getElem_set_ne (by omega)]
-                                          exact hRowV j (by rw [hv1] at hj; omega)
-                                            (by simpa using h1))
-                                      (fun Jv hJv => by
-                                        fsteps_straight; fbranch hveq hvne <;> fsteps_straight
-                                        · exact hJv 2#32 mv ⟨rfl, by
-                                            have hvn : v.toNat = k.toNat :=
-                                              congrArg BitVec.toNat hveq
-                                            dsimp only [wE]; simp only [hvn, ↓reduceIte]⟩
-                                        · exact hJv 0#32 mv ⟨rfl, by
-                                            have hvn : v.toNat ≠ k.toNat :=
-                                              fun h => hvne (BitVec.eq_of_toNat_eq h)
-                                            dsimp only [wE]; simp only [hvn, ↓reduceIte]⟩)
-                                  · rw [hesNat] at hvge
-                                    obtain ⟨hGaddr, okXl, og0, og1, og2, og3, og4, hldPoly5,
-                                      dArr, dSlot, dTail, FP, hdGSp, hMonoP, hReP, hSubPre⟩ :=
-                                      ca_ideal_xsq_sub_prep hklt (by omega) hIdLen hes24 hAl1X
-                                        hAl28X hcsXLen hesVLen hesXFit
-                                        (fun j hj h1 => hRowV j (by omega) h1) hDomX1 hmv
-                                    fsteps_straight; refine wp_st_imm okXl ?_; fsteps_straight
-                                    rw [hGaddr]; refine wp_st_imm og0 ?_; fsteps_straight
-                                    rw [hGaddr]; refine wp_st_imm og1 ?_; fsteps_straight
-                                    rw [hGaddr]; refine wp_st_imm og2 ?_; fsteps_straight
-                                    rw [hGaddr]; refine wp_st_imm og3 ?_; fsteps_straight
-                                    rw [hGaddr]; refine wp_st og4 ?_; fsteps_straight
-                                    refine wp_ld hldPoly5 ?_; fsteps_straight; rw [hGaddr]
-                                    refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
-                                    refine ⟨L.poolPtr, L.arenaPtr, stA, arFx,
-                                      ⟨es.length, [⟨1, List.ofFn fun j : Fin es.length =>
-                                        if j.1 = k.toNat then 2 else 0⟩]⟩, radP, dSlot, _,
-                                      hStepA.1, harFx, by dsimp only; omega,
-                                      by dsimp only; exact hRadNv.symm, hSubPre,
-                                      fun rcS stS arS dSlot' subP mS hrcS hStepS hConsS => ?_⟩
-                                    dsimp only; refine ⟨fun h1s hSubNv hSubEv hmS => ?_,
-                                      fun h0s hmS => ?_⟩
-                                    · subst h1s; fbranch hbads _hs; · exact absurd hbads (by decide)
-                                      obtain ⟨arS1, hStep0S1, hConsS1, hCS1⟩ :=
-                                        ca_ideal_sub_post_retire hStep0Fx hStepS hCons0Fx hdGSp
-                                          hConsS hMonoP hReP hmS
-                                      obtain ⟨cSub, hsSub, hSub56, hhsSubLen, hSubDen, hldSubC,
-                                        hldSubL, hldSub0⟩ := ca_ideal_mpolyAt_load_head (m := mS)
-                                        (by have h := withDom_elim (fperm% hCS1 :
-                                              (WithDom (FmpzMpolyAt stS _ subP) dSlot' ⋆ _) mS)
-                                            fperm h)
-                                      have hSubNat : (BitVec.ofNat 64 subP.terms.length).toNat =
-                                          subP.terms.length := by
-                                        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                                      refine wp_join_state1 (t := i64) (α := BitVec 64) id
-                                        (CaIdealStepPost L ctx f gens st ar cs es dF R
-                                          (k.toNat + 1))
-                                        (fun _ g' m0 h => by
-                                          simp only [Blocks.get, id]; exact hJsa g' m0 h)
-                                        (fun Jsub hJsub => ?_)
-                                      fsteps_straight; rw [hGaddr]; refine wp_ld hldSubL ?_
-                                      fsteps_straight; fbranch hSubPos hSubZero
-                                      · rw [hSubNat,
-                                          show (0 : BitVec 64).toNat = 0 from rfl] at hSubPos
-                                        have hHeadDen : BigInt.Denotes stS (hsSub[0]'(by omega))
-                                            (subP.terms[0]'hSubPos).coeff := by
-                                          have h := (bigIntListDenotes_getElem_ib hSubDen
-                                            (by simp; exact hSubPos)).2
-                                          simpa only [List.getElem_map] using h
-                                        obtain ⟨FPs, hSpPs, _⟩ :=
-                                          caCtxCoreAt_split_pool_ib (m := mS)
-                                            (fperm% hCS1 :
-                                              (CaCtxCoreAt L ctx stS arS1 cs 1 0 ⋆ _) mS)
-                                        fsteps_straight; rw [hGaddr]; refine wp_ld hldSubC ?_
-                                        fsteps_straight
-                                        refine wp_ld (v := hsSub[0]'(by omega))
-                                          (by simpa using hldSub0 (by omega)) ?_
-                                        fsteps_straight
-                                        refine wp_call_spec hBiCmp ?_; dsimp only [vals, Arg.val]
-                                        refine ⟨stS, (subP.terms[0]'hSubPos).coeff, 1, _, hStepS.1,
-                                          hHeadDen, bigInt_denotes_one_ib stS,
-                                          fperm% hSpPs, ?_⟩
-                                        fbranch hSubMon hSubNonMon
-                                        · fsteps_straight
-                                          exact hJsub (glen + 1#64) mS (ca_ideal_sub_accept_step
-                                            hklt heiLt hkE hgle hIdLen hes24 hStep0S1 hIdOk hSubNv
-                                            hSubPos ((cmpInt64_eq_zero_iff_ib _ 1).mp hSubMon)
-                                            hSubEv (hRadEv zArg hargDen) hConsS1 hCS1)
-                                        · fsteps_straight
-                                          exact hJsub glen mS (ca_ideal_step_reject hklt hgle hIdLen
-                                            hes24 hStep0S1 hIdOk hConsS1 hCS1)
-                                      · fsteps_straight
-                                        exact hJsub glen mS (ca_ideal_step_reject hklt hgle hIdLen
-                                          hes24 hStep0S1 hIdOk hConsS1 hCS1)
-                                    · subst h0s; fbranch _hs hbads
-                                      · obtain ⟨hStO, hCoO, hMO⟩ := ca_ideal_sub_oom_pack hStep0Fx
-                                          hStepS hCons0Fx hdGSp hConsS hMonoP hReP hmS
-                                        exact hRetOom stS arS _ mS hStO hCoO hMO
-                                      · exact absurd rfl hbads
-                                · fsteps_straight; exact hJ 0#64 mX2a ⟨Nat.zero_le _, esX, hesXLen,
-                                    fun _ hj _ => by simp at hj,
-                                    by dsimp only [mX2a, csX1]; fperm hStCx0⟩
-                              · subst h0fx; fbranch _hfx hbadfx
-                                · have hC := hReAx arFx _ mX2 (fperm% hmX2)
-                                  obtain ⟨hStO, hCoO, hMO⟩ := ca_ideal_fit_oom_pack (mX2 := mX2)
-                                    hStep0A harFx hEFx hCons0A hConsFx (fperm% hC)
-                                  exact hRetOom stA arFx _ mX2 hStO hCoO hMO
-                                · exact absurd rfl hbadfx
-                            · exact absurd hbada (by decide)
-                          · subst h0a; fbranch hbada _ha; · exact absurd hbada (by decide)
-                            · exact hJsa glen mA (ca_ideal_sqrt_arg_fail hgle hIdLen hStepL
-                                (ArenaState.Extends.trans hER1 hER2) hStepA hConsR2 hConsA hIdOk
-                                hmA)
-                  · fsteps_straight; exact hJs glen ml ⟨by omega, stL, arL, ideal, dG, hStepL,
-                      hIdLen, hIdOk, hConsL, hml⟩
-                · fsteps_straight; exact hJs glen ml ⟨by omega, stL, arL, ideal, dG, hStepL,
-                    hIdLen, hIdOk, hConsL, hml⟩)
+                subst m'; dsimp only [Blocks.get_here]
+                exact ca_ideal_sqrt_branch_wp hAlloc hBiCmp hArgToMp hFit hSub hwf hklt heiLt hgle
+                  hIdLen hes24 hesIn hesNat hStepL hIdOk hConsL hldEKind hldEArg hRetOom hJg hml)
               (fun Jelse hJelse => by
                 fsteps_straight; refine wp_ld hldEKind ?_; fsteps_straight
                 fbranch hIsQq hNotQq
@@ -2312,7 +2407,7 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
                       caCtxCoreAt_load_ext_qqbar_lc heiLt hkE hPlen2
                         (fperm% hml : (CaCtxCoreAt L ctx stL arL cs 1 0 ⋆ _) ml)
                     have hPnat : (BitVec.ofNat 64 P.length).toNat = P.length := by
-                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hPlt58 (by decide))]
                     fsteps_straight; refine wp_ld hldQL ?_; fsteps_straight
                     fbranch _hge2 hbad2
                     · fsteps_straight; refine wp_ld hldQC ?_; fsteps_straight
@@ -2322,7 +2417,7 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
                       fsteps_straight
                       refine wp_join_state1 (t := i64) (α := BitVec 64) id
                         (CaIdealStepPost L ctx f gens st ar cs es dF R (k.toNat + 1))
-                        (fun _ g' m0 h => by simp only [Blocks.get, id]; exact hJg g' m0 h)
+                        (fun _ g' m0 h => by dsimp only [Blocks.get_here, id]; exact hJg g' m0 h)
                         (fun Jq hJq => ?_)
                       obtain ⟨FP, hSpP, _⟩ := caCtxCoreAt_split_pool_ib (m := ml)
                         (fperm% hml : (CaCtxCoreAt L ctx stL arL cs 1 0 ⋆ _) ml)
@@ -2331,11 +2426,12 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
                         bigInt_denotes_one_ib stL, fperm% hSpP, ?_⟩
                       fbranch hMonic hNonMonic
                       · have hLead1 : polyLastD P 0 = 1 :=
-                          (cmpInt64_eq_zero_iff_ib _ 1).mp hMonic
+                          (cmpInt64_eq_zero_iff_kit _ 1).mp hMonic
                         obtain ⟨dArr, dSlot, dTail, hdGSp, hFromPre⟩ :=
-                          ca_ideal_qqbar_prep hklt heiLt hkE hIdLen (by omega) hes24 hml
-                        fsteps_straight
-                        refine wp_call_spec hFromPoly ?_; dsimp only [vals, Arg.val]
+                          ca_ideal_qqbar_prep hklt heiLt hkE hIdLen (Nat.lt_of_le_of_lt hgle hklt)
+                            hes24 hml
+                        fsteps_straight; refine wp_call_spec hFromPoly ?_
+                        dsimp only [vals, Arg.val]
                         refine ⟨L, stL, arL, cs, 1, P, dSlot, _, hStepL.1, hStepL.2.2.1,
                           by rw [hesNat]; exact hklt, by rw [hesNat]; exact hes24, hFromPre,
                           fun rcP arP dSlot' dstP mP hrcP harP hEP hConsP => ?_⟩
@@ -2350,13 +2446,15 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
                               hConsL hdGSp hConsP hmP
                             exact hRetOom stL arP _ mP hStO hCoO hMO
                           · exact absurd rfl hbadp
-                      · exact hJq glen ml ⟨by omega, stL, arL, ideal, dG, hStepL, hIdLen, hIdOk,
-                          hConsL, hml⟩
-                    · rw [hPnat, show (2 : BitVec 64).toNat = 2 from rfl] at hbad2; omega
+                      · exact hJq glen ml ⟨Nat.le_trans hgle (Nat.le_succ _), stL, arL, ideal, dG,
+                          hStepL, hIdLen, hIdOk, hConsL, hml⟩
+                    · rw [hPnat, show (2 : BitVec 64).toNat = 2 from rfl] at hbad2
+                      exact absurd hbad2 (Nat.not_lt_of_ge hPlen2)
                 · fsteps_straight; exact hJelse ml rfl)
           · rw [hesNat] at hkge
             obtain ⟨ok56, ok64, ok72, arFin, dF', harFin, hEFin, hConsFin, hCFin⟩ :=
-              ca_ideal_finish_field hStepL.2.2.1 hes24 (by omega) hConsL hml
+              ca_ideal_finish_field hStepL.2.2.1 hes24 (hIdLen.symm ▸ Nat.le_trans hgle hkle)
+                hConsL hml
             rw [hIdLen, bv64_ofNat_toNat_eq] at ok72 hCFin
             fsteps_straight; refine wp_st ok56 ?_; fsteps_straight
             refine wp_st ok64 ?_; fsteps_straight; refine wp_st ok72 ?_; fsteps_straight

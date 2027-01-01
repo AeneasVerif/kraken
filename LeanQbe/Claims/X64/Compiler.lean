@@ -129,7 +129,7 @@ theorem x64Target_toIsa :
         supportsTestFuse := true, supportsCmpMem := x64SupportsCmpMem,
         supportsTestMem := x64SupportsCmpMem, supportsAddrZextIdx := x64SupportsAddrIdx,
         supportsCmpMemZextIdx := x64SupportsCmpMem, addrZextGprZOnly := true,
-        postPair? := some x64LayoutDirs } :=
+        postPair? := some (fun ds => foldLoadMulxDirs (x64LayoutDirs ds)) } :=
   LeanQbe.T.Amd64.x64Target_toIsa
 
 /-- Parity between `x64Target.toIsa.supportsOp` and `x64LegalTarget.isLegalOp` on packed vectors. -/

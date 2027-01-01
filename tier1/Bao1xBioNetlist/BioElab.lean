@@ -21,11 +21,11 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
 /-!
 # Baochip-1x BIO Gate-Level Netlist Front-End Elaboration (`BioElab`)
 
-Tier-1 front-end driver for `bio_netlist_redacted.v` (`968` hierarchical modules, `69,665` leaf
-cells of `130` types, `11,849` FF bits, `22` scan lock-up latches, `535` clock gates, `4`
-`bioram1kx32` hard macros, and `1` redacted `CM7AAB_DW_640` black box `peri_axi2ahb`):
+Tier-1 front-end driver for `bio-labeled-redacted.v` (`971` modules in file, `69,665` leaf
+cells of `130` types under `bio_bdma`, `11,849` FF bits, `22` scan lock-up latches, `535` clock
+gates, `4` `bioram1kx32` hard macros, and `1` `CM7AAB_DW_640` blackbox cut `peri_axi2ahb`):
 
-1. **Raw Hierarchical Census (`computeRawBioCensus`):** parses `bio_netlist_redacted.v` via
+1. **Raw Hierarchical Census (`computeRawBioCensus`):** parses `bio-labeled-redacted.v` via
    `Cec.Netlist.parseDesign` and computes exact module, leaf-cell, FF-bit, latch, ICG, blackbox,
    and syntax-feature counts without expanding composite wrappers.
 2. **Design Classification & Flattening (`classifyBioDesign`, `flattenBioTop`,
@@ -62,7 +62,7 @@ public section
 
 /-! ## 1. Canonical BIO Top-Module Name & Syntax/Hierarchy Census -/
 
-/-- Exact mangled top-level module name in `bio_netlist_redacted.v`. -/
+/-- Exact mangled top-level module name in `bio-labeled-redacted.v`. -/
 @[expose] def bioTopModName : String :=
   "bio_bdma_I_rbif_bioram1kx32_rbif_slave_AW_10_DW_32I_bio_gpio_ioif__" ++
   "I_apbs_apbif__PAW_12I_apbx_apbif__PAW_12" ++
@@ -197,6 +197,7 @@ private def addCounts (a b : SubtreeCounts) : SubtreeCounts :=
   , bridges := a.bridges + b.bridges }
 
 private partial def computeSubtreeCounts (modMap : Std.HashMap String NetlistModule)
+    (primSet : Std.HashSet String)
     (memo : Std.HashMap String SubtreeCounts) (modName : String) :
     Except String (SubtreeCounts × Std.HashMap String SubtreeCounts) := do
   if let some c := memo.get? modName then
@@ -206,8 +207,8 @@ private partial def computeSubtreeCounts (modMap : Std.HashMap String NetlistMod
   let mut curMemo := memo
   let mut acc : SubtreeCounts := {}
   for inst in m.insts do
-    if modMap.contains inst.cellType then
-      let (childC, nextMemo) ← computeSubtreeCounts modMap curMemo inst.cellType
+    if !primSet.contains inst.cellType && modMap.contains inst.cellType then
+      let (childC, nextMemo) ← computeSubtreeCounts modMap primSet curMemo inst.cellType
       curMemo := nextMemo
       acc := addCounts acc childC
     else
@@ -226,6 +227,8 @@ private partial def computeSubtreeCounts (modMap : Std.HashMap String NetlistMod
 /-- Compute the exact raw hierarchical leaf census under `rootName` (before wrapper inlining). -/
 def computeRawBioCensus (design : VerilogDesign)
     (rootName : String := bioTopModName) : Except String RawBioCensus := do
+  let primSet : Std.HashSet String :=
+    bioPrimitiveEntries.foldl (fun s (nm, _) => s.insert nm) {}
   let mut modMap : Std.HashMap String NetlistModule := {}
   let mut instCounts : Std.HashMap String Nat := {}
   for m in design.modules do
@@ -246,7 +249,7 @@ def computeRawBioCensus (design : VerilogDesign)
     if let some d := dt.get? p then
       if d.dir == some .input then inBits := inBits + d.width
       else if d.dir == some .output then outBits := outBits + d.width
-  let (sub, _) ← computeSubtreeCounts modMap {} rootName
+  let (sub, _) ← computeSubtreeCounts modMap primSet {} rootName
   let histArr := (sub.cells.toList.toArray).qsort fun a b =>
     if a.2 != b.2 then a.2 > b.2 else a.1 < b.1
   let knownSet : Std.HashSet String := bioLeafCellNames.foldl (fun s nm => s.insert nm) {}
@@ -395,7 +398,7 @@ def flattenBioModule (design : Array NetModule) (modName : String := bioTopModNa
     Except String (NetlistModule × CellLib) :=
   Hier.flattenDesign design modName bioCellLib {}
 
-/-- Read, SHA-256-verify (when `checkSha = true`), and parse `bio_netlist_redacted.v` via S0's
+/-- Read, SHA-256-verify (when `checkSha = true`), and parse `bio-labeled-redacted.v` via S0's
 fail-closed `BioNetlistLocate.readBioNetlist`. -/
 def loadAndParseBioNetlist (checkSha : Bool := true) : IO VerilogDesign := do
   let bytes ← BioNetlistLocate.readBioNetlist checkSha
@@ -953,7 +956,7 @@ def lowerBioSubmoduleFromDesign (rawDesign : VerilogDesign) (classified : Array 
     , poBitKeysMsb := poKeys
     , flopRegKeys := regKeys }
 
-/-- Convenience single-call M4 entry point: reads & verifies `bio_netlist_redacted.v` via S0's
+/-- Convenience single-call M4 entry point: reads & verifies `bio-labeled-redacted.v` via S0's
 `BioNetlistLocate`, parses, classifies, and lowers the requested module `modName` under `cfg`. -/
 def lowerBioSubmodule (modName : String) (cfg : SubmoduleHarnessCfg := {})
     (checkSha : Bool := true) : IO LoweredBioModule := do

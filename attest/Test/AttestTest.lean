@@ -211,6 +211,8 @@ run_meta do
     expectReject "custom axiom" "disallowed axiom outside std3" <|
       run lenP (realOf (mkConst fake)) one
   -- `@[implemented_by]` split brain: the kernel sees the trap text, compiled code the good one.
+  -- Local `implemented_by` preserves `importStamp?` (for local multi-ctor `inductive` `ctorIdx`
+  -- cache hits), while `Std3Guard` and `runAttestedWith` still reject the local override.
   withoutModifyingEnv do
     let benign := `AttestTest.benignText
     let evil := `AttestTest.evilText
@@ -219,8 +221,11 @@ run_meta do
       addDecl (.defnDecl { name, levelParams := [], type := mkConst ``Nat, value,
                            hints := .regular 0, safety := .safe })
     setEnv (← ofExcept (Compiler.setImplementedBy (← getEnv) benign evil))
-    unless (← Std3Guard.importStamp? (← getEnv)).isNone do
-      throwError "local implemented_by must invalidate importStamp?"
+    unless (← Std3Guard.importStamp? (← getEnv)).isSome do
+      throwError "local implemented_by must preserve importStamp?"
+    let repImp ← Std3Guard.auditExprStd3 (mkConst benign)
+    unless !repImp.isOk && repImp.implementedByDecls.contains (benign, evil) do
+      throwError "local implemented_by must still be caught by Std3Guard with warm importStamp?"
     let arm := hostArch? == some .aarch64
     let real := mkApp6 (mkConst ``toyReal)
       (mkConst (if arm then ``NativeArch.aarch64 else ``NativeArch.x86_64)) (mkConst benign)
