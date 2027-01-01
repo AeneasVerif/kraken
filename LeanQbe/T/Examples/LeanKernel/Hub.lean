@@ -968,6 +968,11 @@ public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2All5ZeroHypIndSpec
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2All5ZeroHypLoop
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2All5ZeroHypLoopBase
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2All5ZeroHypTop
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2ArbCircuitKissatBase
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2ArbCircuitKissatDefEq
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2ArbCircuitKissatPin
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2ArbCircuitKissatWhnf
+public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2ArbCircuitKissatWitEnv
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CacheDriverPlug
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneMemSafe
 public import LeanQbe.T.Examples.LeanKernel.SingleFile.UnivV2CapstoneSoundStepBase
