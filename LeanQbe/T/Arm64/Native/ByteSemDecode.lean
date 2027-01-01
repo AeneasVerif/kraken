@@ -20,6 +20,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Native
 
 open Kraken (Labels)
+open Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge
@@ -101,7 +102,7 @@ public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
       have hbv : BitVec.ofInt 64 (Int64.ofInt ve).toInt = BitVec.ofInt 64 ve :=
         BitVec.ofInt_toInt.trans (Int64.toBitVec_ofInt ve)
       rw [hbv, int64_ofInt_natCast]
-  | label _ | before_current_instruction | after_current_instruction | pg_hi21 _ =>
+  | label _ | after_current_instruction | pg_hi21 _ =>
     intro _ h; cases h
 
 private theorem int64_sub_of_pc_delta {pcOff off tgtPc : Nat} {delta : Int}
@@ -130,7 +131,7 @@ private theorem normBranchTarget_of_matches {bits raw pcOff off : Nat}
     rcases h with ⟨tgtPc, hlab, hdelta⟩
     dsimp only [normBranchTarget]
     rw [hlab, Option.map_some, int64_sub_of_pc_delta hoff hdelta]
-  | before_current_instruction | after_current_instruction | add _ _ | sub _ _
+  | after_current_instruction | add _ _ | sub _ _
   | pg_hi21 _ | lo12 _ => exact False.elim h
 
 private theorem normAdrTarget_of_matches {immhi immlo pcOff off : Nat}
@@ -148,7 +149,7 @@ private theorem normAdrTarget_of_matches {immhi immlo pcOff off : Nat}
     rcases h with ⟨tgtPc, hlab, hdelta⟩
     dsimp only [normBranchTarget]
     rw [hlab, Option.map_some, int64_sub_of_pc_delta hoff hdelta]
-  | before_current_instruction | after_current_instruction | add _ _ | sub _ _
+  | after_current_instruction | add _ _ | sub _ _
   | pg_hi21 _ | lo12 _ => exact False.elim h
 
 private theorem decLogImmConst_of_matches {w : RegWidth} {dec : ArmXmlDecoded} {c : ConstExpr}
@@ -265,8 +266,8 @@ private theorem shiftReg_of_matches {op : ArmXmlOp} {allowRor : Bool} {w : RegWi
 
 private theorem addSubESp_norm_decode {immOp extOp : ArmXmlOp} {w : RegWidth}
     {rd rn : RegOrSp w} {rhs : ExtOrImmReg} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : RegOrSp w → RegOrSp w → ExtOrImmReg → _root_.Instr)
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
+    (mk : RegOrSp w → RegOrSp w → ExtOrImmReg → Instr)
     (hm : addSubEMatches immOp extOp w (regSpCode rd) (regSpCode rn) rhs dec)
     (hlhs : lhs = (normExtOrImmReg rhs >>= fun r => some (mk rd rn r)))
     (himm : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, immOp, w, vals⟩ =
@@ -307,8 +308,8 @@ private theorem addSubESp_norm_decode {immOp extOp : ArmXmlOp} {w : RegWidth}
 
 private theorem addSubEZr_norm_decode {immOp extOp : ArmXmlOp} {w : RegWidth}
     {rd : RegOrZr w} {rn : RegOrSp w} {rhs : ExtOrImmReg} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : RegOrZr w → RegOrSp w → ExtOrImmReg → _root_.Instr)
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
+    (mk : RegOrZr w → RegOrSp w → ExtOrImmReg → Instr)
     (hm : addSubEMatches immOp extOp w (regZrCode rd) (regSpCode rn) rhs dec)
     (hlhs : lhs = (normExtOrImmReg rhs >>= fun r => some (mk rd rn r)))
     (himm : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, immOp, w, vals⟩ =
@@ -349,7 +350,7 @@ private theorem addSubEZr_norm_decode {immOp extOp : ArmXmlOp} {w : RegWidth}
 
 private theorem logImmSp_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rd : RegOrSp w} {rn : RegOrZr w} {c : ConstExpr} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
     (mk : {w : RegWidth} → RegOrSp w → RegOrZr w → ConstExpr → Operation w)
     (hm : dec.op = xmlOp ∧ dec.width = w ∧
       dec.vals.fget .rd = regSpCode rd ∧ dec.vals.fget .rn = regZrCode rn ∧
@@ -398,7 +399,7 @@ private theorem andsImm_norm_decode {w : RegWidth}
 
 private theorem mov16_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rd : RegOrZr w} {c : ConstExpr} {sh : MovShift w} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
     (mk : {w : RegWidth} → RegOrZr w → ConstExpr → MovShift w → Operation w)
     (hm : dec.op = xmlOp ∧ dec.width = w ∧ dec.vals.fget .rd = regZrCode rd ∧
       dec.vals.fget .hw = movShiftCode sh ∧
@@ -422,8 +423,8 @@ private theorem mov16_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
 
 private theorem bfm_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rd rn : RegOrZr w} {immr imms : Nat} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : RegOrZr w → RegOrZr w → Nat → Nat → _root_.Instr)
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
+    (mk : RegOrZr w → RegOrZr w → Nat → Nat → Instr)
     (hm : dec.op = xmlOp ∧ dec.width = w ∧ dec.vals.fget .rd = regZrCode rd ∧
       dec.vals.fget .rn = regZrCode rn ∧
       dec.vals.fget .immr = immr ∧ dec.vals.fget .imms = imms ∧
@@ -497,8 +498,8 @@ private theorem adrp_norm_decode
 private theorem b26_norm_decode {xmlOp : ArmXmlOp}
     {tgt : ConstExpr} {dec : ArmXmlDecoded}
     {pcOff off : Nat} {labelsNat : String → Option Nat} {readPool : Nat → Option UInt64}
-    {lhs : Option _root_.Instr}
-    (mk : ConstExpr → _root_.Instr)
+    {lhs : Option Instr}
+    (mk : ConstExpr → Instr)
     (hm : dec.op = xmlOp ∧ pcRelTargetMatches 26 (dec.vals.fget .imm26) pcOff labelsNat tgt)
     (hoff : Int64.ofNat pcOff = Int64.ofNat off)
     (hlhs : lhs = (normBranchTarget off labelsNat tgt >>= fun t' => some (mk t')))
@@ -530,8 +531,8 @@ private theorem bCond_norm_decode
 private theorem cbz_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rt : RegOrZr w} {tgt : ConstExpr} {dec : ArmXmlDecoded}
     {pcOff off : Nat} {labelsNat : String → Option Nat} {readPool : Nat → Option UInt64}
-    {lhs : Option _root_.Instr}
-    (mk : RegOrZr w → ConstExpr → _root_.Instr)
+    {lhs : Option Instr}
+    (mk : RegOrZr w → ConstExpr → Instr)
     (hm : dec.op = xmlOp ∧ dec.width = w ∧ dec.vals.fget .rt = regZrCode rt ∧
       pcRelTargetMatches 19 (dec.vals.fget .imm19) pcOff labelsNat tgt)
     (hoff : Int64.ofNat pcOff = Int64.ofNat off)
@@ -550,8 +551,8 @@ private theorem cbz_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
 private theorem tbz_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rt : RegOrZr w} {bit : Nat} {tgt : ConstExpr} {dec : ArmXmlDecoded}
     {pcOff off : Nat} {labelsNat : String → Option Nat} {readPool : Nat → Option UInt64}
-    {lhs : Option _root_.Instr}
-    (mk : RegOrZr .W64 → Nat → ConstExpr → _root_.Instr)
+    {lhs : Option Instr}
+    (mk : RegOrZr .W64 → Nat → ConstExpr → Instr)
     (hm : dec.op = xmlOp ∧ bit < 64 ∧ (w = .W32 → bit < 32) ∧
       dec.vals.fget .b5 * 32 + dec.vals.fget .b40 = bit ∧
       dec.vals.fget .rt = regZrCode rt ∧
@@ -579,8 +580,8 @@ private theorem tbz_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
 
 private theorem brReg_norm_decode {xmlOp : ArmXmlOp}
     {rn : RegOrZr .W64} {dec : ArmXmlDecoded} {readPool : Nat → Option UInt64}
-    {lhs : Option _root_.Instr}
-    (mk : RegOrZr .W64 → _root_.Instr)
+    {lhs : Option Instr}
+    (mk : RegOrZr .W64 → Instr)
     (hm : dec.op = xmlOp ∧ dec.vals.fget .rn = regZrCode rn)
     (hlhs : lhs = some (mk rn))
     (hrhs : ∀ raw dw vals, decodeToKrakenWith readPool ⟨raw, xmlOp, dw, vals⟩ =
@@ -595,15 +596,15 @@ private theorem brReg_norm_decode {xmlOp : ArmXmlOp}
 
 private theorem pairMem_norm_decode (isLoad : Bool) {w : RegWidth}
     {rt1 rt2 : RegOrZr w} {a : AddrExpr} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : RegOrZr w → RegOrZr w → AddrExpr → _root_.Instr)
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
+    (mk : RegOrZr w → RegOrZr w → AddrExpr → Instr)
     (hm : pairMemMatches isLoad
       (if isLoad then .ldp else .stp)
       (if isLoad then .ldpPre else .stpPre)
       (if isLoad then .ldpPost else .stpPost) w rt1 rt2 a dec)
     (hlhs : lhs = (normAddrExpr a >>= fun a' => some (mk rt1 rt2 a')))
     (hmk : ∀ r1 r2 a',
-      (⟨w, if isLoad then .LDP r1 r2 a' else .STP r1 r2 a'⟩ : _root_.Instr) = mk r1 r2 a') :
+      (⟨w, if isLoad then .LDP r1 r2 a' else .STP r1 r2 a'⟩ : Instr) = mk r1 r2 a') :
     lhs = decodeToKrakenWith readPool dec ∧
     (decodeToKrakenWith readPool dec).isSome = true := by
   rcases dec with ⟨raw, dop, dw, vals⟩
@@ -650,8 +651,8 @@ private theorem pairMem_norm_decode (isLoad : Bool) {w : RegWidth}
 
 private theorem memScalarGpr_norm_decode {posOp regOp : ArmXmlOp} {w rw : RegWidth}
     {scale : Nat} {rt : RegOrZr rw} {a : AddrExpr} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : RegOrZr rw → AddrExpr → _root_.Instr)
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
+    (mk : RegOrZr rw → AddrExpr → Instr)
     (hm : memScalarMatches posOp regOp w scale (regZrCode rt) a dec)
     (hlhs : lhs = (normAddrExpr a >>= fun a' => some (mk rt a')))
     (hpos : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, posOp, w, vals⟩ =
@@ -684,8 +685,8 @@ private theorem memScalarGpr_norm_decode {posOp regOp : ArmXmlOp} {w rw : RegWid
 
 private theorem memUnscaledGpr_norm_decode {xmlOp : ArmXmlOp} {w rw : RegWidth}
     {rt : RegOrZr rw} {u : UnscaledAddrExpr} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : RegOrZr rw → UnscaledAddrExpr → _root_.Instr)
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
+    (mk : RegOrZr rw → UnscaledAddrExpr → Instr)
     (hm : memUnscaledMatches xmlOp w (regZrCode rt) u dec)
     (hlhs : lhs = (normUnscaledAddrExpr u >>= fun u' => some (mk rt u')))
     (hrhs : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, xmlOp, w, vals⟩ =
@@ -703,8 +704,8 @@ private theorem memUnscaledGpr_norm_decode {xmlOp : ArmXmlOp} {w rw : RegWidth}
 
 private theorem shiftRegNoRor_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rd rn : RegOrZr w} {sr : ShiftRegExpr w} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : RegOrZr w → RegOrZr w → ShiftRegExpr w → _root_.Instr)
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
+    (mk : RegOrZr w → RegOrZr w → ShiftRegExpr w → Instr)
     (hm : shiftRegMatches xmlOp false rd rn sr dec)
     (hlhs : lhs = some (mk rd rn sr))
     (hrhs : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, xmlOp, w, vals⟩ =
@@ -726,8 +727,8 @@ private theorem shiftRegNoRor_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
 
 private theorem shiftRegAny_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rd rn : RegOrZr w} {sr : ShiftRegExpr w} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : RegOrZr w → RegOrZr w → ShiftRegExpr w → _root_.Instr)
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
+    (mk : RegOrZr w → RegOrZr w → ShiftRegExpr w → Instr)
     (hm : shiftRegMatches xmlOp true rd rn sr dec)
     (hlhs : lhs = some (mk rd rn sr))
     (hrhs : ∀ raw vals, decodeToKrakenWith readPool ⟨raw, xmlOp, w, vals⟩ =
@@ -749,8 +750,8 @@ private theorem shiftRegAny_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
 
 private theorem gpr3_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rd rn rm : RegOrZr w} {dec : ArmXmlDecoded} {readPool : Nat → Option UInt64}
-    {lhs : Option _root_.Instr}
-    (mk : RegOrZr w → RegOrZr w → RegOrZr w → _root_.Instr)
+    {lhs : Option Instr}
+    (mk : RegOrZr w → RegOrZr w → RegOrZr w → Instr)
     (hm : dec.op = xmlOp ∧ dec.width = w ∧ dec.vals.fget .rd = regZrCode rd ∧
       dec.vals.fget .rn = regZrCode rn ∧ dec.vals.fget .rm = regZrCode rm)
     (hlhs : lhs = some (mk rd rn rm))
@@ -768,8 +769,8 @@ private theorem gpr3_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
 
 private theorem gpr2_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rd rn : RegOrZr w} {dec : ArmXmlDecoded} {readPool : Nat → Option UInt64}
-    {lhs : Option _root_.Instr}
-    (mk : RegOrZr w → RegOrZr w → _root_.Instr)
+    {lhs : Option Instr}
+    (mk : RegOrZr w → RegOrZr w → Instr)
     (hm : dec.op = xmlOp ∧ dec.width = w ∧ dec.vals.fget .rd = regZrCode rd ∧
       dec.vals.fget .rn = regZrCode rn)
     (hlhs : lhs = some (mk rd rn))
@@ -786,8 +787,8 @@ private theorem gpr2_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
 private theorem gpr4_norm_decode {xmlOp : ArmXmlOp} {w w1 w2 w3 w4 : RegWidth}
     {rd : RegOrZr w1} {rn : RegOrZr w2} {rm : RegOrZr w3} {ra : RegOrZr w4}
     {dec : ArmXmlDecoded} {readPool : Nat → Option UInt64}
-    {lhs : Option _root_.Instr}
-    (mk : RegOrZr w1 → RegOrZr w2 → RegOrZr w3 → RegOrZr w4 → _root_.Instr)
+    {lhs : Option Instr}
+    (mk : RegOrZr w1 → RegOrZr w2 → RegOrZr w3 → RegOrZr w4 → Instr)
     (hm : dec.op = xmlOp ∧ dec.width = w ∧ dec.vals.fget .rd = regZrCode rd ∧
       dec.vals.fget .rn = regZrCode rn ∧ dec.vals.fget .rm = regZrCode rm ∧
       dec.vals.fget .ra = regZrCode ra)
@@ -806,8 +807,8 @@ private theorem gpr4_norm_decode {xmlOp : ArmXmlOp} {w w1 w2 w3 w4 : RegWidth}
 
 private theorem csel_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rd rn rm : RegOrZr w} {cc : CondCode} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : RegOrZr w → RegOrZr w → RegOrZr w → CondCode → _root_.Instr)
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
+    (mk : RegOrZr w → RegOrZr w → RegOrZr w → CondCode → Instr)
     (hm : dec.op = xmlOp ∧ dec.width = w ∧ dec.vals.fget .rd = regZrCode rd ∧
       dec.vals.fget .rn = regZrCode rn ∧ dec.vals.fget .rm = regZrCode rm ∧
       dec.vals.fget .cond = condCode cc)
@@ -826,8 +827,8 @@ private theorem csel_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
 
 private theorem ccmpImm_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
     {rn : RegOrZr w} {imm5 nzcv : Nat} {cc : CondCode} {dec : ArmXmlDecoded}
-    {readPool : Nat → Option UInt64} {lhs : Option _root_.Instr}
-    (mk : RegOrZr w → Nat → Nat → CondCode → _root_.Instr)
+    {readPool : Nat → Option UInt64} {lhs : Option Instr}
+    (mk : RegOrZr w → Nat → Nat → CondCode → Instr)
     (hm : dec.op = xmlOp ∧ dec.width = w ∧ dec.vals.fget .rn = regZrCode rn ∧
       dec.vals.fget .imm5 = imm5 ∧ dec.vals.fget .cond = condCode cc ∧
       dec.vals.fget .nzcv = nzcv ∧ imm5 < 32 ∧ nzcv < 16)
@@ -850,7 +851,7 @@ private theorem ccmpImm_norm_decode {xmlOp : ArmXmlOp} {w : RegWidth}
 canonical output of `decodeToKrakenWith readPool dec`, provided `readPool` agrees with `poolAddr`
 on literal-pool loads. -/
 public theorem normInstr_eq_decodeToKrakenWith
-    {dec : ArmXmlDecoded} {ins : _root_.Instr} {pcOff off : Nat}
+    {dec : ArmXmlDecoded} {ins : Instr} {pcOff off : Nat}
     {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
     {readPool : Nat → Option UInt64}
     (hm : ArmMatchesKraken dec ins pcOff labelsNat poolAddr)
@@ -1088,7 +1089,7 @@ public theorem armMatchesKraken_deterministic
     {dec : ArmXmlDecoded} {pcOff : Nat}
     {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
     (hpool : ∀ u₁ u₂ addr, poolAddr u₁ = some addr → poolAddr u₂ = some addr → u₁ = u₂)
-    {ins₁ ins₂ : _root_.Instr}
+    {ins₁ ins₂ : Instr}
     (hno₁ : noLitAddrInstr ins₁ = true) (hno₂ : noLitAddrInstr ins₂ = true)
     (hm₁ : ArmMatchesKraken dec ins₁ pcOff labelsNat poolAddr)
     (hm₂ : ArmMatchesKraken dec ins₂ pcOff labelsNat poolAddr) :
@@ -1174,7 +1175,7 @@ public theorem decodeToKraken_of_decodeRel
     {base : Int64} {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
     {text : ByteArray} (hpool : Arm64PoolSound text poolAddr) (hsz : text.size < 2 ^ 63)
     {off : Nat} (hoff : off + 4 ≤ text.size) {tail : List UInt8}
-    {sz : Nat} {ins : _root_.Instr} {labels : Kraken.Label → Int64}
+    {sz : Nat} {ins : Instr} {labels : Kraken.Label → Int64}
     (hno : noLitAddrInstr ins = true)
     (hrel : ArmXmlKrakenDecodeRel base labelsNat poolAddr
       ((text.extract off (off + 4)).data.toList ++ tail) sz ins (base + Int64.ofNat off) labels) :
@@ -1209,7 +1210,7 @@ public theorem armXmlKrakenDecodeRel_deterministic
     {base : Int64} {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
     {text : ByteArray} (hpool : Arm64PoolSound text poolAddr) (hsz : text.size < 2 ^ 63)
     {off : Nat} (hoff : off + 4 ≤ text.size) {tail : List UInt8}
-    {sz₁ sz₂ : Nat} {ins₁ ins₂ : _root_.Instr} {labels₁ labels₂ : Kraken.Label → Int64}
+    {sz₁ sz₂ : Nat} {ins₁ ins₂ : Instr} {labels₁ labels₂ : Kraken.Label → Int64}
     (hno₁ : noLitAddrInstr ins₁ = true) (hno₂ : noLitAddrInstr ins₂ = true)
     (hrel₁ : ArmXmlKrakenDecodeRel base labelsNat poolAddr
       ((text.extract off (off + 4)).data.toList ++ tail) sz₁ ins₁

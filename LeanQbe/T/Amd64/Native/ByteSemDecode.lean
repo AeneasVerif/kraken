@@ -18,7 +18,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.Native
 
 open LeanQbe.T
-open LeanQbe.T.Amd64.AsmV2
+open LeanQbe.T.Amd64.AsmV2 Kraken.X64
 
 /-! ## 1. Constructive XED Decoder -/
 

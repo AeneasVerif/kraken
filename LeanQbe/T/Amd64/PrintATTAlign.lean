@@ -97,8 +97,20 @@ def detectMultiBackEdgeLoopHeaders (p : List Directive)
   PrintAlignCommon.detectMultiBackEdgeLoopHeaders
     labelOf? jmpTarget? isInsn isCall isUncondTerm p minBackEdges
 
+private def nopLenOfWidths? : Width → Width → Option Nat
+  | .W64, .W64 => some 1
+  | .W64, .W16 => some 2
+  | .W64, .W32 => some 3
+  | .W64, .W8  => some 4
+  | .W32, .W64 => some 5
+  | .W32, .W32 => some 6
+  | .W32, .W16 => some 7
+  | .W32, .W8  => some 8
+  | .W16, .W64 => some 9
+  | _, _ => none
+
 private def isTablePadNop : Directive → Bool
-  | .instr (.regular _ _ (.nop 3)) => true
+  | .instr (.regular .W64 .W32 .nop) => true
   | _ => false
 
 private def isRelJmp : Directive → Bool
@@ -118,7 +130,10 @@ private def tagTableJmps : List Directive → List (Directive × Bool)
 /-- Print a single directive in GNU/LLVM AT&T syntax, emitting `.nops <n>` for multi-byte NOPs
 (`n > 1`) because GNU `as` parses `nop <n>` as an 8-byte memory-operand `nopl 0x<n>`. -/
 def printATTDir : Directive → String
-  | .instr (.regular _ _ (.nop n)) => if n ≤ 1 then "nop" else s!".nops {n}"
+  | .instr (.regular aw w .nop) =>
+    match nopLenOfWidths? aw w with
+    | some n => if n ≤ 1 then "nop" else s!".nops {n}"
+    | none => "nop"
   | d => ATT.directive d
 
 private def printTaggedATTDir : Directive × Bool → String
@@ -138,14 +153,15 @@ def toATTWithAlign (alignDir? : Option String) (p : List Directive)
     (tinyFallMaxInsns : Nat := 0)
     (nestedScanMaxInsns : Nat := 0)
     (multiBackEdgeMin : Nat := 0)
-    (fallAlignDir? : Option String := none) : String :=
+    (fallAlignDir? : Option String := none)
+    (requireNoFall : Bool := true) : String :=
   let tagged := tagTableJmps p
   let printPlain (xs : List (Directive × Bool)) : String :=
     String.intercalate "\n" (xs.map printTaggedATTDir)
   PrintAlignCommon.printWithInnerAlign (fun x => labelOf? x.1) (fun x => jmpTarget? x.1)
     (fun x => isInsn x.1) (fun x => isCall x.1) (fun x => isUncondTerm x.1)
     printPlain printTaggedATTDir alignDir? tagged entryAlign? innerAlignDir?
-    PrintAlignCommon.defaultSmallLoopMaxInsns true tinyFallMaxInsns
+    PrintAlignCommon.defaultSmallLoopMaxInsns requireNoFall tinyFallMaxInsns
     nestedScanMaxInsns multiBackEdgeMin fallAlignDir?
 
 /-- Print `p` in AT&T syntax with `.p2align 4` before non-local function entries, `.p2align 5`

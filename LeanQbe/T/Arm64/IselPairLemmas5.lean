@@ -31,7 +31,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64
 
 open Std
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-! ## 1. Lifting Control Flow and `FallsTo` to `pairMach` -/
 

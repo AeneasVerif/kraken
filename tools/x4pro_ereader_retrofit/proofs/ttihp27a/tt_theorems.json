@@ -1,0 +1,242 @@
+{
+  "target_silicon": "TTIHP27a (tt_um_tv0bio_harvard, Pass-5D 1,264-FF = 171 AON + 1,093 Clock-Gated, ihp-sg13cmos5l)",
+  "target_device": "XTEink X4 Pro Companion Driver (BaoInk-X4P)",
+  "proof_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/Ttihp27aX4ProDriversProof.lean",
+  "runner_script": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/check_tt_proofs.sh",
+  "log_file": "/usr/local/google/home/andreser/.gemini/jetski/scratch/baochip_ttihp27a_ereader_pcb/proofs/ttihp27a/tt_proof_check.log",
+  "lean_toolchain": "leanprover/lean4:nightly-2026-12-07",
+  "axiom_policy": "<= std3 ([propext, Classical.choice, Quot.sound]); 0 sorry, 0 admit, 0 native_decide, 0 bv_decide, 0 custom axioms; verified with #assert_std3 and #print axioms",
+  "register_words": {
+    "qcfgQuadXip": "0x00000801",
+    "qcfgEpdRawHold": "0x00001A0F",
+    "qcfgEpdRawHold24M": "0x00001A0D",
+    "qcfgEpdRawRelease": "0x00000A03",
+    "ioCfgRun": "0x00E00161",
+    "ioCfgSleep": "0x00C00161",
+    "wfeCfgClearArm": "0x00000088",
+    "wfeCfgSleep": "0x00000089",
+    "dacPwmCfgOff": "0x00001400",
+    "dacPwmCfgMax": "0x000017FF",
+    "adcCfgVbatNtc": "0x00000017",
+    "adcCfgAbort": "0x00000016"
+  },
+  "public_theorem_count": 27,
+  "theorems": [
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_register_bitfields_exact",
+      "section": "0_RegisterWords_and_Layout",
+      "composed_modules": ["SocHarvard", "PeriphsHarvard", "QspiHarvard", "MixedSigHarvard", "WfePatAon"],
+      "axioms": [],
+      "std3_asserted": true,
+      "summary": "Bit-exact verification of all X4 Pro QSPI_CACHE_CFG, IO_CFG, WFE_CFG, DAC_PWM_CFG, and ADC_CFG_RES words plus 12 MHz EPD SPI AC timing (<= 20 MHz) and 46.875 kHz frontlight PWM."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_soc_silicon_ff_partition",
+      "section": "0_RegisterWords_and_Layout",
+      "composed_modules": ["SocHarvard", "CoreHarvard", "WfePatAon", "PeriphsHarvard", "QspiHarvard", "MixedSigHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Certifies locked 1,264 pure FFs = 171 Always-On (103 wfe + 68 timer) + 1,093 clock-gated (incl. 544 core, 92 qspi, 46 mixed), zero padding, and 104-bit boundary."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_qspi_t4_flash_read_only",
+      "section": "1_QspiHarvard_and_Pinmux",
+      "composed_modules": ["QspiHarvard", "SocHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "T4 Flash Read-Only Protection: active W25Q128JV CS0# unconditionally implies isWrite=0, rawActQ=0, and cmdByte in {0x03, 0xEB} at both QspiHarvard and full bootPort=00 SocHarvard levels."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_qspi_r7_three_way_cs_mutex",
+      "section": "1_QspiHarvard_and_Pinmux",
+      "composed_modules": ["QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "R7 3-Way CS# Mutual Exclusion: CS0# (Flash), CS1# (PSRAM), and CS2# (EPD) have <= 1 active LOW output and <= 1 next-state asserted CS flag on every clock cycle."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_qspi_epd_rawCsHold_burst_and_precs_deadtime",
+      "section": "1_QspiHarvard_and_Pinmux",
+      "composed_modules": ["QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Pass-5D A1+A2 EPD burst with qcfgEpdRawHold: DONE->IDLE holds CS2# LOW preserving dataReg/xferSize (sb/sh/sw), and any Flash/PSRAM request while CS2# is held forces PRE_CS dead-time with all CS#=1."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_qspi_r84h1_epd_cs2_release_tCsh_safe",
+      "section": "1_QspiHarvard_and_Pinmux",
+      "composed_modules": ["QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "[R84-H1] EPD CS2# release in IDLE via qcfgEpdRawRelease deasserts all three CS0/1/2# while preserving nxt.sckOutQ = st.sckOutQ (t_CSH >= 1 T_clk in both CPOL=0 and CPOL=1 via qspiHarvard_rawCsHold_cpol1_tCsh_safe)."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_qspi_pass5d_f_rxLate_and_quad_hygiene",
+      "section": "1_QspiHarvard_and_Pinmux",
+      "composed_modules": ["QspiHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Pass-5D F rxLate falling-edge capture on RAW_SPI Mode 0 half-duplex EPD readback (uioIn[2]), Quad 0xEB MODE_4B active M=0xFF drive, and IDLE/DUMMY/PRE_CS/DESEL Hi-Z turnaround."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_pinmux_r87m1_board_compliance",
+      "section": "1_QspiHarvard_and_Pinmux",
+      "composed_modules": ["PeriphsHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "[R87-M1] Direct proof on PeriphsHarvard.pinmuxStep: ioCfgRun loads exact fields; with bootPort=00 and uioBioEn=0x00, effUioBioEn=0x00 (effUioBioEn[7:6]==0, zero BIO steal of CS1#/CS2# during DESEL) and exact uo_out[7:0] priority (dacPwmEn->uo_out[7], adcFbEn->uo_out[6], bio9En->uo_out[5], uartTx->uo_out[4], bioOut[3:0]->uo_out[3:0])."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_pinmux_sleep_frontlight_hardware_park",
+      "section": "1_QspiHarvard_and_Pinmux",
+      "composed_modules": ["PeriphsHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "ioCfgSleep preserves [R87-M1] (uioBioEn=0x00, effUioBioEn=0x00), [R87-M2] (edgeSrcUio=0), bio9En=1, uoFunc=1, disconnects adcFbEn=0, and keeps dacPwmEn=1 so SocHarvard's clkEn=0 gate forces uo_out[7]=0 in deep sleep."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_frontlight_pwm1_true_zero_park",
+      "section": "2_MixedSigHarvard_Frontlight_and_ADC",
+      "composed_modules": ["MixedSigHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Deep-sleep true-zero frontlight park on qDacPwm10 (DAC_MODE_PWM1): level=0 unconditionally drives outQ=0 and inductively keeps dacPwmOut=0 on every subsequent cycle (zero light leakage)."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_frontlight_pwm1_true_100pct_max",
+      "section": "2_MixedSigHarvard_Frontlight_and_ADC",
+      "composed_modules": ["MixedSigHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "True-100% max brightness on qDacPwm10 (DAC_MODE_PWM1): level=0x3FF unconditionally drives outQ=1 and inductively keeps dacPwmOut=1 on every cycle (zero notch)."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_frontlight_pwm1_monotonic",
+      "section": "2_MixedSigHarvard_Frontlight_and_ADC",
+      "composed_modules": ["MixedSigHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Cycle-by-cycle monotonicity of 10-bit PWM1 frontlight output (l1 <= l2 -> outQ(l1,t)=1 -> outQ(l2,t)=1) plus X4 Pro warm/cool constant-brightness split conservation."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_adc_vbat_ntc_feedback_and_abort",
+      "section": "2_MixedSigHarvard_Frontlight_and_ADC",
+      "composed_modules": ["MixedSigHarvard", "SocHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "VBAT/NTC qAdcAssist (divSel=1 /16, winSel=1, pinSel=2): exact !syncIn negative feedback on every /16 tick, clean go=0 abort to IDLE/fbOut=0, reset pinSel=2 default, and SocHarvard adcBusy sleep block."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_adc_vbat_ntc_decim_bound_and_epd_lut_safe",
+      "section": "2_MixedSigHarvard_Frontlight_and_ADC",
+      "composed_modules": ["MixedSigHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "4096-sample decimation bound (res <= 4096) via adcAssist_sd_decim_bound, proving out-of-bounds-free indexing into both the 17-knot PWL NTC LUT (< 17) and 16-zone EPD temperature refresh LUT (< 16)."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_t1_t2_reset_and_tile_deselect_hiz",
+      "section": "3_WfePatAon_Reset_and_Sleep",
+      "composed_modules": ["SocHarvard", "WfePatAon"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "T1/T2 cold-reset and tile-deselect Hi-Z (!rst_n || !ena -> uio_oe=0, uio_out=0), pre-strap Hi-Z, 3-FF rstSync clkEn=0 gating, and foundry SRAM pin contract."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_t2_post_pnr_silicon_hiz_transfer",
+      "section": "3_WfePatAon_Reset_and_Sleep",
+      "composed_modules": ["SocHarvardTraceBridge", "SocHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Post-P&R silicon transfer of T2 (!rst_n || !ena -> uio_oe=0, uio_out=0) at every cycle t via SocHarvardTraceBridge."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_wfe_sleep_entry_and_clock_gating",
+      "section": "3_WfePatAon_Reset_and_Sleep",
+      "composed_modules": ["WfePatAon", "SocHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Exact WFE clock-gate entry via wfeCfgSleep: clkEnQ->0, sleepQ->1, next-cycle clkEn=0 stops all posedge gclk transitions and freezes all 1,093 clock-gated FFs while 171 AON FFs watch ui_in[3]."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_wfe_ui3_wake_int_n_wakes",
+      "section": "3_WfePatAon_Reset_and_Sleep",
+      "composed_modules": ["WfePatAon"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Any edge on ui_in[3] (TT_WAKE_INT_N = BTN_PWR#/BTN_UP#/BTN_DN#/TOUCH_INT#) with edgeSrcUio=0 and wakePinMask=0x08 unconditionally wakes WfePatAon (wakeEvent=1, sleepQ=0, clkEnQ=1, wakeCause[1]=1)."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_r87m2_clearCause_zero_spurious_bounce",
+      "section": "3_WfePatAon_Reset_and_Sleep",
+      "composed_modules": ["WfePatAon"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "[R87-M2] 2-cycle settle + clearCause=1 sequence with edgeSrcUio=0 syncs uiPrev=uiSync2 and clears wakeCause=0x0 from arbitrary dirty state with zero spurious wake-cause bounce."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_psram_42_slots_capacity_and_alignment",
+      "section": "4_PSRAM_EPD_and_GT911",
+      "composed_modules": [],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "42 full 800x480 1-bpp page slots (48,000 B each = 2,016,000 B <= 2,097,152 B) fit in 2 MB PSRAM with 81,152 B metadata headroom, 128B slot alignment, and 504 KB UC81xx on-the-fly padding savings."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_psram_slot_isolation_and_no_alias",
+      "section": "4_PSRAM_EPD_and_GT911",
+      "composed_modules": ["SocHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Every (slot: Fin 42, off: Fin 48000) maps strictly into [0x0040_0000, 0x0060_0000), satisfies SocHarvard's exact hardware PSRAM decoder (never aliasing MMIO 0x0080_0000, Flash 0x0000_0000, or DTCM), and is pairwise disjoint."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_epd_waveform_dc_balance_algebra",
+      "section": "4_PSRAM_EPD_and_GT911",
+      "composed_modules": [],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "General SSD1677/UC8179/UC8279 phase-pulse LUT DC-balance algebra: antipodal mirror cancellation, concatenation closure, repetition closure, and all-0V held-pixel invariance."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_epd_gc16_du2_waveforms_zero_dc_bias",
+      "section": "4_PSRAM_EPD_and_GT911",
+      "composed_modules": [],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Concrete byte-decoded X4 Pro GC16 clear, DU2 clear, held-pixel, and BW+WB round-trip waveforms sum to exact 0 net DC charge impulse (preventing microcapsule polarization/burn-in)."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_gt911_touch_transform_bounds_and_bijection",
+      "section": "4_PSRAM_EPD_and_GT911",
+      "composed_modules": [],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "GT911 transform (swapXY=true, flipX=false, flipY=true) maps all valid raw (rx < 800, ry < 480) bijectively into strict portrait bounds (0 <= x' < 480, 0 <= y' < 800), with 4-corner check and landscape corollary."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_gt911_home_key_invariant",
+      "section": "4_PSRAM_EPD_and_GT911",
+      "composed_modules": [],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "GT911 0x814E Home key invariant: 700 ms long-press fires independently of bufReady (bit 7), shortTap and longPress are mutually exclusive, and haveKey (0x10) is orthogonal to contactCount (< 16)."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_firmware_isa_refines_kraken",
+      "section": "5_ISA_Refinement_and_MasterCert",
+      "composed_modules": ["SpecHarvard", "CoreHarvard", "KrakenHarvardRefinement"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "Composes SpecHarvard and KrakenHarvardRefinement to link Zbb/Zbkb primitives (rev8, brev8, pack, packh) and all 11 Zcb compressed opcodes used by X4 Pro firmware directly to Kraken.RISCV."
+    },
+    {
+      "name": "Ttihp27aX4ProDriversProof.x4pro_ttihp27a_companion_master_certificate",
+      "section": "5_ISA_Refinement_and_MasterCert",
+      "composed_modules": ["SocHarvard", "QspiHarvard", "WfePatAon", "PeriphsHarvard"],
+      "axioms": ["propext", "Classical.choice", "Quot.sound"],
+      "std3_asserted": true,
+      "summary": "End-to-end master certificate unifying 1,264-FF partition (171 AON / 1,093 gated), T4 Flash RO, R7 3-way CS# mutex, 42-slot PSRAM isolation, zero-DC GC16/DU2 waveforms, and GT911 touch bounds."
+    }
+  ]
+}

@@ -15,7 +15,7 @@ public section
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-! ## 1. Bit-test and carry/borrow flag helpers -/
 
@@ -810,8 +810,11 @@ private theorem armSelectPairDir_wp [Host] (op : Nat) (w : RegWidth) (d rx : XRe
       (fun _ _ => False) s := by
   rcases op with _ | _ | _ | op <;> simp only [emitClean_cons, emitClean_nil]
   · simpa only [getRegOrZr_low_reg] using armCsnegDir_wp w d (.reg rx) (.reg rx) cnd s
-  · simpa only [getRegOrZr_low_reg] using armSelectDir_wp 1 w d (.reg rx) (.reg rx) cnd s
-  · simpa only [getRegOrZr_low_reg] using armSelectDir_wp 2 w d (.reg rx) (.reg rx) cnd s
+  · simpa only [getRegOrZr_low_reg, Nat.zero_add] using
+      armSelectDir_wp 1 w d (.reg rx) (.reg rx) cnd s
+  · have h := armSelectDir_wp 2 w d (.reg rx) (.reg rx) cnd s
+    simp only [getRegOrZr_low_reg] at h
+    exact h
   · simpa only [getRegOrZr_low_reg] using armCsnegDir_wp w d (.reg rx) (.reg rx) cnd s
 
 private theorem armSelectPair_op_eq {n : Nat} (hn : n ∈ [8, 16, 32, 64]) (op : Nat)

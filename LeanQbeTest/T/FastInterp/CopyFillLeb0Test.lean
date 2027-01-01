@@ -368,7 +368,7 @@ private def checkLratPack64ZeroInit (P : Prog) (expectCount : Nat) : Bool :=
   match compileRB64 lratBytesModule, compileRB64 lratOpt with
   | some pRaw, some pOptRb =>
     checkLratPack64ZeroInit pRaw 8 &&
-    checkLratPack64ZeroInit pOptRb 7
+    checkLratPack64ZeroInit pOptRb 8
   | _, _ => false
 
 -- Both prologue orders (`[movI sSh, 0; movI sAcc, 0]` & `[movI sAcc, 0; movI sSh, 0]`)

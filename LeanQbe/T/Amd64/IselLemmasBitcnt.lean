@@ -17,7 +17,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 /-! ## 1. Kraken AT&T Parser Checks for BMI2 & Bit-Counting Instructions -/

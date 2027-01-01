@@ -31,6 +31,7 @@ open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.CoreVM
 open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
 open LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0
+open Kraken.AArch64
 
 @[expose] public section
 

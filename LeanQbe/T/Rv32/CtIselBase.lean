@@ -106,7 +106,10 @@ private theorem findLabelIdxAux_spec (lbl : Label) :
       exact ⟨by omega, by rw [hpos]; simpa using hget⟩
   | .instr _ :: rest, idx, k, h
   | .byteArray _ :: rest, idx, k, h
-  | .word _ _ :: rest, idx, k, h => by
+  | .word _ _ :: rest, idx, k, h
+  | .align _ _ :: rest, idx, k, h
+  | .nop _ :: rest, idx, k, h
+  | .nops _ :: rest, idx, k, h => by
     dsimp only [findLabelIdxAux] at h
     obtain ⟨hle, hget⟩ := findLabelIdxAux_spec lbl rest (idx + 1) k h
     have hpos : k - idx = (k - (idx + 1)) + 1 := by omega
@@ -140,7 +143,7 @@ private theorem findLabelIdxAux_of_getElem? (lbl : Label) :
         dsimp only [findLabelIdxAux]
         rw [hne']
         exact hrec
-      | instr _ | byteArray _ | word _ _ =>
+      | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
         exact hrec
 
 private theorem findLabelIdx_getElem? {p : Program} {lbl : Label} {k : Nat}
@@ -325,7 +328,7 @@ private theorem pubStepSilent_pubStepEvent_disj [Host] {ps : PubState}
     | some d =>
       rw [hk] at h₁ h₂
       cases d with
-      | label _ | byteArray _ | word _ _ => cases h₂
+      | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h₂
       | instr i =>
         rcases i with ⟨op⟩
         cases op <;> try (dsimp only at h₂; cases h₂)
@@ -522,6 +525,7 @@ def subLayout [Host] (p : Program) (k0 : Nat) : Kraken.Layout p where
   start := Host.addrOf k0
   instrSize i := Host.layout.instrSize (k0 + i)
   instrSize_pos i := Host.layout.instrSize_pos (k0 + i)
+  alignSize i := Host.layout.alignSize (k0 + i)
 
 private theorem subLayout_size_eq [Host] {p : Program} {k0 : Nat}
     (hk0 : WP.IsInfixAt p Host.prog k0) {i : Nat} (hi : i < p.length) :
@@ -1709,7 +1713,7 @@ theorem all_instr_of_isStraightRv32im {p : Program} (h : IsStraightRv32im p) :
   | label l =>
     have hm : l ∈ Kraken.Program.labels p := List.mem_filterMap.mpr ⟨.label l, hd, rfl⟩
     rw [h.2.1] at hm; cases hm
-  | byteArray _ | word _ _ => cases h1
+  | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h1
 
 /-! ## 6. Generic Single-Instruction & Sandwich WP→CT Lockstep Lifting Kit -/
 

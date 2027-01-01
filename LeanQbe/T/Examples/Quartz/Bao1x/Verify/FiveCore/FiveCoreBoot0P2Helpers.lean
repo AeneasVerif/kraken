@@ -1130,8 +1130,9 @@ theorem p2_step_mmio_sw_log (env : MmioEnv 32) {t0 sz : Nat} {x : BitVec 32}
     rw [hBaseEq, hValEq, hAddrBv, hAlBv]
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [p2_eval_req _ _ _ _ _ (Or.inr rfl), hNone]
-    dsimp only [evalEffectsMmio, MemWidth.bytes, MemWidth.bits, BitVec.zeroExtend]
-    rw [BitVec.setWidth_eq, BitVec.setWidth_eq, p2_pc64_nxt]
+    dsimp only [evalEffectsMmio, MemWidth.bytes, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+    rw [BitVec.setWidth_eq, Int.toBytes_length, BitVec.ofInt_ofBytes_toBytes 32 4 rfl,
+      p2_pc64_nxt]
   exact ⟨st', ⟨.step hStep (.refl (cfg := bao1xCfg) _), fun j hj sj hSj => by
     have hj0 : j = 0 := by omega
     subst hj0
@@ -1179,7 +1180,14 @@ theorem p2_step_mmio_sb_log (env : MmioEnv 32) {t0 sz : Nat} {x : BitVec 32}
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [p2_eval_req _ _ _ _ _ (Or.inr rfl), hNone]
     dsimp only [evalEffectsMmio, MemWidth.bytes]
-    rw [p2_pc64_nxt]
+    have hB8 : ∀ b : BitVec 8, BitVec.ofBytes 32 (b.toBytes 1) = b.zeroExtend 32 := fun b => by
+      unfold BitVec.ofBytes BitVec.toBytes BitVec.zeroExtend
+      rw [ofBytes_toBytes]
+      dsimp only [Int.take]
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_ofInt, BitVec.toNat_setWidth, BitVec.toInt_eq_toNat_cond]
+      split <;> have := b.isLt <;> omega
+    rw [Int.toBytes_length, hB8, p2_pc64_nxt]
   exact ⟨st', ev, ⟨.step hStep (.refl (cfg := bao1xCfg) _), fun j hj sj hSj => by
     have hj0 : j = 0 := by omega
     subst hj0

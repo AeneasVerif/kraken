@@ -1,35 +1,7 @@
 #!/usr/bin/env python3
-"""Fast static + artifact auditor for Lean 4 `.olean*` bloat, census & regressions.
+"""Audit Lean 4 `.olean*` bloat, constant-level census, regressions, and simp/split bombs.
 
-Provides five bloat diagnostics and CI regression guards:
-  1. Static `OpCode.wp` check (`--check-opwp` / `--fail-on-opwp`): flags `simp` / `simpa` /
-     `simp_all` / `simp_rw` / `simp_arith` / `attribute [... simp ...]` mentions of `OpCode.wp`
-     (which forces Lean 4 to synthesize 67 `OpCode.wp.match_1.congr_eq_*` / `eq_*` lemmas into
-     the module's public `.olean`, adding 5-10 MB per file). `dsimp` / `dsimp only` is safe.
-  2. Static `Operation.interp` / `AvxOperation.interp` check (`--check-interp-simp` /
-     `--fail-on-interp-simp`): flags `simp*` / `attribute [... simp ...]` mentions of
-     `Operation.interp` (up to 95 arms) or `AvxOperation.interp` (61 arms). `dsimp` / `dsimp only`
-     and non-matching names such as `Operation.interp_mono` or `AvxOperation.interp_mono` are
-     ignored.
-  3. Static `ArrVals.{set,get}` / `ArrayFieldTag.{elemTy,ptr}` check (`--check-arrset-simp` /
-     `--fail-on-arrset-simp`): flags `simp*` / `attribute [... simp ...]` mentions of those
-     41-arm `ArrayFieldTag` matchers (which forces Lean 4 to synthesize 41 `congr_eq_*` lemmas
-     into the module's public `.olean`, adding ~1-2.1 MB per Kissat proof file). `dsimp` /
-     `dsimp only` and rewrite lemmas such as `ArrVals.get_set_of_not_mem` or
-     `ArrayFieldTag.ptr_congr_hdr` are ignored. Combined convenience flags `--check-simp-bombs` /
-     `--fail-on-simp-bombs` run all three static checks.
-  4. Census-driven split/matcher bomb check (`--check-split-bombs` / `--fail-on-split-bombs`):
-     discovers large (`>= K` arms) or string-literal-pattern matcher definitions directly from
-     the `.olean` + `.olean.private` census (no hardcoded internals) and flags `simp* [f]`,
-     `delta f.match_N`, and `split` (after unfolding/rewriting `f`) in `.lean` files.
-  5. Artifact scan (`--top N`, default fresh-only via `--fresh-only` / `--no-fresh-only` /
-     `--include-stale`) and constant-level `.olean` census (`--census`, enabled by default
-     when `--top > 0`): multi-part `.olean` / `.olean.server` / `.olean.private` reader
-     reporting `match_N.eq_*`, `congr_eq_*`, `splitter`, `f.eq_*`, `match_N`, and `_proof_N`
-     counts and `Expr.numObjs` totals split public/private, per-matcher-root duplication, and
-     `--fail-on-pub-regression <MB> --base <ref>` scoped to `git diff` Lake reverse-deps.
-
-Supports `--base <ref>` git-diff scoping and `--json` output for CI / preflight integration.
+See `_biocrypto_budget.py` for BioCrypto per-LOC budget flags.
 """
 
 from __future__ import annotations
@@ -43,6 +15,10 @@ import os
 import re
 import stat as stat_mod
 import struct
+try:
+    from . import _biocrypto_budget as _bb
+except ImportError:
+    import _biocrypto_budget as _bb
 import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -2320,6 +2296,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--fail-on-simp-bombs", "--check-split-bombs", "--fail-on-split-bombs", "--json",
     ):
         p.add_argument(flag, action="store_true")
+    _bb.add_biocrypto_args(p)
     p.add_argument("--split-bomb-min-arms", type=int, default=DEFAULT_SPLIT_BOMB_MIN_ARMS)
     p.add_argument("--base", type=str, default=None)
     p.add_argument("paths", nargs="*", type=Path)
@@ -2348,7 +2325,7 @@ def _collect_static_files(
             )
         ]
     if base_ref is not None:
-        return list_changed_lean_files(root, base_ref, exclude_kraken=exclude_kraken)
+        return list_changed_lean_files(root, base_ref, exclude_kraken=True)
     return iter_lean_files(root, exclude_kraken=exclude_kraken)
 
 
@@ -2366,6 +2343,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.fail_on_simp_bombs
         or args.check_split_bombs
         or args.fail_on_split_bombs
+        or _bb.wants_biocrypto_check(args)
     )
     want_pub_reg = args.fail_on_pub_regression is not None
     want_priv_reg = args.fail_on_priv_regression is not None
@@ -2398,6 +2376,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         or implicit_static
     )
     check_split_bombs = args.check_split_bombs or args.fail_on_split_bombs
+    check_bio_budget = _bb.wants_biocrypto_check(args)
     fail_opwp = args.fail_on_opwp or args.fail_on_simp_bombs
     fail_interp_simp = args.fail_on_interp_simp or args.fail_on_simp_bombs
     fail_arrset_simp = args.fail_on_arrset_simp or args.fail_on_simp_bombs
@@ -2497,6 +2476,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     pub_reg_report: PubRegressionReport | None = None
     priv_reg_report: PrivRegressionReport | None = None
     pub_eq_def_report: PubEqDefRegressionReport | None = None
+    bio_budget_report = None
+    if check_bio_budget:
+        bio_dirs = olean_dirs or resolve_olean_dirs(
+            root, args.olean_dir, allow_warm_fallback=not args.no_warm_fallback, warm_dir=args.warm_dir
+        )
+        bio_budget_report = _bb.check_biocrypto_budget(
+            root, collect_static_files=_collect_static_files,
+            list_changed_lean_files=list_changed_lean_files, iter_lean_files=iter_lean_files,
+            scan_and_census_olean_dirs=_scan_and_census_olean_dirs, base_ref=args.base,
+            paths=args.paths, max_kb_per_loc=float(args.biocrypto_max_kb_per_loc),
+            max_mb=float(args.biocrypto_max_mb),
+            min_mb_for_ratio=float(args.biocrypto_min_mb_for_ratio),
+            new_only=bool(args.biocrypto_new_only), olean_dirs=bio_dirs,
+            fresh_only=args.fresh_only,
+        )
     if want_reg:
         if precomputed_rdeps is None:
             precomputed_rdeps = compute_changed_module_rdeps(root, reg_base_ref)
@@ -2554,6 +2548,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             else None,
             "pub_eq_def_regression": pub_eq_def_report.to_dict(top_n=top_reg)
             if pub_eq_def_report is not None
+            else None,
+            "biocrypto_budget": bio_budget_report.to_dict(top_n=top_reg)
+            if bio_budget_report is not None
             else None,
             "opwp_checked": check_opwp,
             "opwp_scanned_files": scanned_lean_count if check_opwp else 0,
@@ -2644,6 +2641,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             _print_regression_report("priv", priv_reg_report)
         if pub_eq_def_report is not None:
             _print_pub_eq_def_report(pub_eq_def_report)
+        if bio_budget_report is not None:
+            _bb.print_biocrypto_budget_report(
+                bio_budget_report, fail_on_unbuilt=args.fail_on_biocrypto_unbuilt
+            )
         scope = f"base={args.base}" if args.base else f"{scanned_lean_count} files"
         for flag, title, hits in (
             (check_opwp, "opwp simp check", opwp_hits),
@@ -2674,6 +2675,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         or (pub_reg_report is not None and pub_reg_report.exceeded)
         or (priv_reg_report is not None and priv_reg_report.exceeded)
         or (pub_eq_def_report is not None and pub_eq_def_report.exceeded)
+        or _bb.should_fail_biocrypto(args, bio_budget_report)
     ):
         return 1
     return 0

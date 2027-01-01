@@ -41,12 +41,12 @@ private def samplePackedRo : PackedRodata :=
   | .ok p => p
   | .error _ => { bytes := ByteArray.empty, entries := [], maxAlign := 1 }
 
-private def ripSymAddr (sym : String) : _root_.AddrExpr :=
+private def ripSymAddr (sym : String) : Kraken.X64.AddrExpr :=
   { base := some .rip, idx := none, disp := .sub (.label sym) .after_current_instruction }
 
 /-! ## 1. `P1-10`: Amd64 `toElf64InputRo_wf` -/
 
-private def x64RelocProg : List _root_.Directive :=
+private def x64RelocProg : List Kraken.X64.Directive :=
   [ .label "caller"
   , .instr (.regular .W64 .W64 (.lea (.low .rdi .W64) (ripSymAddr "k_data")))
   , .instr (.regular .W64 .W64
@@ -81,7 +81,7 @@ public theorem p1_10_x64_toElf64InputRo_align32 (inp : Elf64Input)
 
 /-! ## 2. `P1-11`: Amd64 Closed `lm.labels` & Relocated (`lm.relocs ≠ []`) Soundness -/
 
-private def x64ClosedProg : List _root_.Directive :=
+private def x64ClosedProg : List Kraken.X64.Directive :=
   [ .label "entry"
   , .instr (.regular .W64 .W64 (.mov (.reg (.low .rax .W64)) (.imm (.int64 0))))
   , .label ".Lloop"
@@ -180,7 +180,7 @@ private def zeroPackedRo : PackedRodata :=
   | .ok p => p
   | .error _ => { bytes := ByteArray.empty, entries := [], maxAlign := 1 }
 
-private def x64ZeroRoProg : List _root_.Directive :=
+private def x64ZeroRoProg : List Kraken.X64.Directive :=
   [ .label "use_empty_ro"
   , .instr (.regular .W64 .W64 (.lea (.low .rax .W64) (ripSymAddr "empty_ro")))
   , .instr (.regular .W64 .W64 .ret) ]
@@ -221,19 +221,19 @@ public theorem p2_7_x64_zero_byte_rodata_defined (inp : Elf64Input)
   | .ok inp => (serializeElf64 inp).isOk
   | .error _ => false
 
-private def x64PrefetchRipInstr : _root_.Instr :=
+private def x64PrefetchRipInstr : Kraken.X64.Instr :=
   .regular .W64 .W64 (.prefetch .t0 (ripSymAddr "k_pf"))
 
-private def x64AvxVaddsdRipInstr : _root_.Instr :=
+private def x64AvxVaddsdRipInstr : Kraken.X64.Instr :=
   .avx .W64 .W128 (.vaddsd (.xmm .mm0) (.xmm .mm1) (.mem (ripSymAddr "k_f64")))
 
-private def x64AvxVinsertf128RipInstr : _root_.Instr :=
+private def x64AvxVinsertf128RipInstr : Kraken.X64.Instr :=
   .avx .W64 .W256 (.vinsertf128 (.ymm .mm0) (.ymm .mm1) (.mem (ripSymAddr "k_vec128")) (.int64 1))
 
-private def x64AvxEvexVmovupdRipInstr : _root_.Instr :=
+private def x64AvxEvexVmovupdRipInstr : Kraken.X64.Instr :=
   .avx .W64 .W512 (.vmovupd (.avx (.zmm .mm0)) (.mem (ripSymAddr "k_vec512")))
 
-private def x64AvxPrefetchRipProg : List _root_.Directive :=
+private def x64AvxPrefetchRipProg : List Kraken.X64.Directive :=
   [ .label "simd_ro"
   , .instr x64PrefetchRipInstr
   , .instr x64AvxVaddsdRipInstr
@@ -294,13 +294,13 @@ public theorem p2_7_x64_rip_prefetch_avx_summary (inp : Elf64Input)
 
 /-! ## 4. Audit R94 `P1-9`: `R_X86_64_PC32` Trailing-Immediate Pinning & Linker-Patching Guards -/
 
-private def x64CmpbRipInstr : _root_.Instr :=
+private def x64CmpbRipInstr : Kraken.X64.Instr :=
   .regular .W64 .W8 (.cmp (.mem (ripSymAddr "sym")) (.imm (.int64 0)))
 
-private def x64MovlRipInstr : _root_.Instr :=
+private def x64MovlRipInstr : Kraken.X64.Instr :=
   .regular .W64 .W32 (.mov (.mem (ripSymAddr "sym")) (.imm (.int64 0)))
 
-private def x64ImmRipProg : List _root_.Directive :=
+private def x64ImmRipProg : List Kraken.X64.Directive :=
   [ .label "imm_rip"
   , .instr x64CmpbRipInstr
   , .instr x64MovlRipInstr
@@ -377,13 +377,13 @@ theorem p1_9_cmpb_corrupted_reloc_fails_xed_patch (baseAddr : Int64)
             Int64.ofBitVec ((0x01000000#32).signExtend 64)
          else labels l) := by
   intro ⟨x, hxd, hxm⟩
-  let ins1 : _root_.Instr :=
+  let ins1 : Kraken.X64.Instr :=
     .regular .W64 .W8 (.cmp (.mem { base := some .rip, idx := none, disp := .int64 0 })
       (.imm (.int64 1)))
   let pkt1 : Amd64.AsmV2.EncPacket :=
     { iclass := "CMP", spine := .legacy false false none, opcodes := [0x80],
       modrm? := some (7#3, .mem (.ripRel 0#32)), imm := .u8 1#8 }
-  let rr0 : Nat → _root_.ConstExpr → Except String (BitVec 32) := fun _ c =>
+  let rr0 : Nat → Kraken.X64.ConstExpr → Except String (BitVec 32) := fun _ c =>
     match c with
     | .int64 v => if v == 0 then .ok 0#32 else .error "mismatch"
     | _ => .error "mismatch"

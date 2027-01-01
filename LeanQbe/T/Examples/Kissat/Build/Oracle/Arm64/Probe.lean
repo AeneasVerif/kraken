@@ -11,7 +11,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Probe
 
-open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
+open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64 Kraken.AArch64
 
 @[expose] def _regs : Array armIsa.Reg := #[
   (XRegOrSp.reg (XReg.X0)), (XRegOrSp.reg (XReg.X29)), (XRegOrSp.reg (XReg.X1)),

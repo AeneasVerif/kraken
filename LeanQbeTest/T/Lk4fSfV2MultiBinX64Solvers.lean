@@ -168,16 +168,16 @@ private theorem mb_cecCoreLC_code_eq :
     simp only [SegChunks.allChunks, List.append_nil, List.take_append_drop]
   change chunksCode Core.cecCoreLC.chunks = _; rw [hch, SegChunks.chunksCode_append]; rfl
 
-private noncomputable def mbArD0 : _root_.Program := chunksCode (mbAriscaDedupChunks.take 8)
-private noncomputable def mbArD1 : _root_.Program :=
+private noncomputable def mbArD0 : Kraken.X64.Program := chunksCode (mbAriscaDedupChunks.take 8)
+private noncomputable def mbArD1 : Kraken.X64.Program :=
   chunksCode ((mbAriscaDedupChunks.drop 8).take 8)
-private noncomputable def mbArD2 : _root_.Program :=
+private noncomputable def mbArD2 : Kraken.X64.Program :=
   chunksCode ((mbAriscaDedupChunks.drop 16).take 8)
-private noncomputable def mbArD3 : _root_.Program :=
+private noncomputable def mbArD3 : Kraken.X64.Program :=
   chunksCode ((mbAriscaDedupChunks.drop 24).take 8)
-private noncomputable def mbArD4 : _root_.Program :=
+private noncomputable def mbArD4 : Kraken.X64.Program :=
   chunksCode ((mbAriscaDedupChunks.drop 32).take 8)
-private noncomputable def mbArD5 : _root_.Program := chunksCode (mbAriscaDedupChunks.drop 40)
+private noncomputable def mbArD5 : Kraken.X64.Program := chunksCode (mbAriscaDedupChunks.drop 40)
 
 private theorem mb_ariscaDedup_code_split :
     mbAriscaDedupCert.code =

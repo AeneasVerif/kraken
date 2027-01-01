@@ -42,6 +42,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Examples.NativeCecFd
 
 open LeanQbe.T LeanQbe.T.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.Cec.Build.Arm64
 open LeanQbe.T.Examples.Native.CecFrontDoorProc
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
@@ -88,8 +89,8 @@ run_cmd do
   let ns ← getCurrNamespace
   let imgNm := ns ++ `cecFdImg
   let shardNs := imgNm ++ `shards
-  let dirTy := mkConst ``_root_.Directive
-  let progTy := mkConst ``_root_.Program
+  let dirTy := mkConst ``Kraken.AArch64.Directive
+  let progTy := mkConst ``Kraken.AArch64.Program
   let (progE, plan) ← liftTermElabM do
     let progE ← elabChecked (← `(LeanQbe.T.LinkedCert.code cecFdNativeCert)) progTy
     let plan ← planProgShards progE (some 56) defaultAutoShardDirThreshold

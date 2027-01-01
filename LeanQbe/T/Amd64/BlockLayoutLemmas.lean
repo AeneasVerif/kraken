@@ -16,10 +16,10 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open Std LeanQbe.T LeanQbe.T.BlockLayout
+open Std LeanQbe.T LeanQbe.T.BlockLayout Kraken.X64
 open Kraken (Labels unresolvedLabel require_access NondetSupportingType AddressBound)
 
-private theorem x64LayoutOps_law : LayoutOpsLaw x64LayoutOps where
+public theorem x64LayoutOps_law : LayoutOpsLaw x64LayoutOps where
   labelOf_mkLabel _ := rfl; eq_mkLabel_of_labelOf d _ h := by cases d <;> cases h; rfl
   jmpOf_mkJmp _ := rfl
   eq_mkJmp_of_jmpOf d _ h := by
@@ -91,10 +91,9 @@ private theorem x64ConstPure_interp_eq {L1 L2 : Labels} :
     obtain ⟨h1, h2⟩ := band_true hp
     dsimp only [ConstExpr.interp!]
     rw [x64ConstPure_interp_eq h1 p1 p2, x64ConstPure_interp_eq h2 p1 p2]
-  | .label _, hp, _, _ | .before_current_instruction, hp, _, _
-  | .after_current_instruction, hp, _, _ => nomatch hp
+  | .label _, hp, _, _ | .after_current_instruction, hp, _, _ => nomatch hp
 
-private theorem x64AddrPure_interp_eq {L1 L2 : Labels} [AddressSize] {a : AddrExpr}
+public theorem x64AddrPure_interp_eq {L1 L2 : Labels} [AddressSize] {a : AddrExpr}
     (hp : x64AddrPure a = true) (regs : Reg64s) (p1 p2 : Std.Rco Int64) :
     @AddrExpr.interp L1 _ a regs p1 = @AddrExpr.interp L2 _ a regs p2 := by
   obtain ⟨hne, hdisp⟩ := band_true hp
@@ -133,52 +132,71 @@ private theorem load_zip {s : MachineData} {addr : BitVec 64} {w : Width}
     (h1 : (s.load addr w r1).All P1) (h2 : (s.load addr w r2).All P2)
     (hr : ∀ v s', (r1 v s').All P1 → (r2 v s').All P2 → (r3 v s').All P3) :
     (s.load addr w r3).All P3 := by
-  unfold MachineData.load at h1 h2 ⊢
+  unfold MachineData.load MachineData.loadBytes Kraken.Effects.loadBytes at h1 h2 ⊢
   refine require_access_zip Kraken.Effects.require_read_access (fun _ _ _ => Iff.rfl) addr _ h1 h2
     ?_
-  cases Mem.loadInt s.dmem addr w.bytes with
+  cases Mem.loadBytes s.dmem addr w.bytes with
   | none => intro hn _; exact False.elim hn
-  | some i => exact hr (.ofInt _ i) s
+  | some bs => exact hr (.ofBytes _ bs) s
 
 private theorem store_zip {s : MachineData} {addr : BitVec 64} {w : Width} {v : w.type}
     {r1 r2 r3 : MachineData → Effects} {P1 P2 P3 : MachineState → Prop}
     (h1 : (s.store addr v r1).All P1) (h2 : (s.store addr v r2).All P2)
     (hr : ∀ s', (r1 s').All P1 → (r2 s').All P2 → (r3 s').All P3) :
     (s.store addr v r3).All P3 := by
-  unfold MachineData.store at h1 h2 ⊢
+  unfold MachineData.store MachineData.storeBytes Kraken.Effects.storeBytes at h1 h2 ⊢
   refine require_access_zip Kraken.Effects.require_write_access (fun _ _ _ => Iff.rfl) addr _ h1 h2
     ?_
-  cases Mem.loadInt s.dmem addr w.bytes with
+  cases Mem.loadBytes s.dmem addr (v.toBytes w.bytes).length with
   | none => intro hn _; exact False.elim hn
   | some _ => exact hr _
+
+private theorem rmw_zip {s : MachineData} {addr : BitVec 64} {w : Width}
+    {op : w.type → Option w.type}
+    {r1 r2 r3 : w.type → MachineData → Effects} {P1 P2 P3 : MachineState → Prop}
+    (h1 : (s.rmw addr w op r1).All P1) (h2 : (s.rmw addr w op r2).All P2)
+    (hr : ∀ v s', (r1 v s').All P1 → (r2 v s').All P2 → (r3 v s').All P3) :
+    (s.rmw addr w op r3).All P3 := by
+  unfold MachineData.rmw Kraken.Effects.rmw at h1 h2 ⊢
+  refine require_access_zip Kraken.Effects.require_read_access (fun _ _ _ => Iff.rfl) addr _ h1 h2
+    (fun ha hb =>
+      require_access_zip Kraken.Effects.require_write_access (fun _ _ _ => Iff.rfl) addr _ ha hb ?_)
+  intro h1' h2'
+  cases hld : Mem.loadInt s.dmem addr w.bytes with
+  | none => rw [hld] at h1'; exact False.elim h1'
+  | some i =>
+    rw [hld] at h1' h2'; dsimp only at h1' h2' ⊢
+    cases hop : op (.ofInt w.bits i) with
+    | none => rw [hop] at h1' h2'; exact hr (.ofInt w.bits i) s h1' h2'
+    | some _ => rw [hop] at h1' h2'; exact hr (.ofInt w.bits i) _ h1' h2'
 
 private theorem loadAvx_zip {s : MachineData} {addr : BitVec 64} {w : AvxWidth} {ca : Bool}
     {r1 r2 r3 : w.type → MachineData → Effects} {P1 P2 P3 : MachineState → Prop}
     (h1 : (s.loadAvx addr w r1 ca).All P1) (h2 : (s.loadAvx addr w r2 ca).All P2)
     (hr : ∀ v s', (r1 v s').All P1 → (r2 v s').All P2 → (r3 v s').All P3) :
     (s.loadAvx addr w r3 ca).All P3 := by
-  unfold MachineData.loadAvx at h1 h2 ⊢
+  unfold MachineData.loadAvx MachineData.loadBytes Kraken.Effects.loadBytes at h1 h2 ⊢
   by_cases hca : (ca && !isAligned w.bytes addr) = true
   · simp [hca, Kraken.Effects.All] at h1
   · simp only [Bool.eq_false_iff.mpr hca, Bool.false_eq_true, ↓reduceIte] at h1 h2 ⊢
     refine require_access_zip Kraken.Effects.require_read_access (fun _ _ _ => Iff.rfl) addr _ h1 h2
       ?_
-    cases Mem.loadInt s.dmem addr w.bytes with
+    cases Mem.loadBytes s.dmem addr w.bytes with
     | none => intro hn _; exact False.elim hn
-    | some i => exact hr (.ofInt _ i) s
+    | some bs => exact hr (.ofBytes _ bs) s
 
 private theorem storeAvx_zip {s : MachineData} {addr : BitVec 64} {w : AvxWidth} {v : w.type}
     {ca : Bool} {r1 r2 r3 : MachineData → Effects} {P1 P2 P3 : MachineState → Prop}
     (h1 : (s.storeAvx addr v r1 ca).All P1) (h2 : (s.storeAvx addr v r2 ca).All P2)
     (hr : ∀ s', (r1 s').All P1 → (r2 s').All P2 → (r3 s').All P3) :
     (s.storeAvx addr v r3 ca).All P3 := by
-  unfold MachineData.storeAvx at h1 h2 ⊢
+  unfold MachineData.storeAvx MachineData.storeBytes Kraken.Effects.storeBytes at h1 h2 ⊢
   by_cases hca : (ca && !isAligned w.bytes addr) = true
   · simp [hca, Kraken.Effects.All] at h1
   · simp only [Bool.eq_false_iff.mpr hca, Bool.false_eq_true, ↓reduceIte] at h1 h2 ⊢
     refine require_access_zip Kraken.Effects.require_write_access (fun _ _ _ => Iff.rfl) addr _
       h1 h2 ?_
-    cases Mem.loadInt s.dmem addr w.bytes with
+    cases Mem.loadBytes s.dmem addr (v.toBytes w.bytes).length with
     | none => intro hn _; exact False.elim hn
     | some _ => exact hr _
 
@@ -343,7 +361,7 @@ private theorem divErr_undef_zip {α : Type} [NondetSupportingType α]
   · exact undef_zip h1 h2 fun _ ha hb => hn _ ha hb
   · exact False.elim h1
 
-private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSize]
+public theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSize]
     {op : Operation w} (hp : x64OpStraightPure op = true)
     (s : MachineData) (p1 p2 p3 : Std.Rco Int64)
     {n1 n2 n3 : MachineData → Effects}
@@ -392,7 +410,14 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
     exact rm_zip hd h1 h2 fun _ _ h1' h2' =>
       opd_zip hs h1' h2' fun _ _ h1'' h2'' => hn _ h1'' h2''
   case inc | dec | neg | not => exact rm_zip hp h1 h2 fun _ _ h1' h2' => set_zip hp h1' h2' hn
-  case xchg => exact rm_zip hp h1 h2 fun _ _ h1' h2' => set_zip hp h1' h2' fun _ ha hb => hn _ ha hb
+  case xchg dst _ =>
+    cases dst with
+    | reg _ => exact hn _ h1 h2
+    | mem m =>
+      dsimp only at h1 h2 ⊢
+      rw [@x64AddrPure_interp_eq L1 L3 _ m hp s.regs p1 p3] at h1
+      rw [@x64AddrPure_interp_eq L2 L3 _ m hp s.regs p2 p3] at h2
+      exact rmw_zip h1 h2 fun _ _ ha hb => hn _ ha hb
   case mul | imul1 =>
     exact rm_zip hp h1 h2 fun _ _ h1' h2' =>
       undef_zip h1' h2' fun _ h1' h2' => undef_zip h1' h2' fun _ h1' h2' =>
@@ -410,6 +435,7 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
           undef_zip ha hb fun _ ha hb => undef_zip ha hb fun _ ha hb => hn _ ha hb
   case div | idiv =>
     exact rm_zip hp h1 h2 fun _ _ h1' h2' => by cases w <;> exact divErr_undef_zip h1' h2' hn
+  case cwd => exact hn _ h1 h2
   case test =>
     obtain ⟨ha, hb⟩ := band_true hp
     exact rm_zip ha h1 h2 fun _ _ h1' h2' =>
@@ -470,16 +496,18 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
     · exact fun v => hn _ (h1 v) (h2 v)
     · exact hn _ h1 h2
     · exact hn _ h1 h2
-  case cld | std | nop | nopalign | prefetch => exact hn _ h1 h2
+  case cld | std | nop | prefetch => exact hn _ h1 h2
+  case movbe | cbw | bsf | bt | bts | btr | andn | bextr | blsi | blsmsk | blsr | bzhi
+    | pdep | pext | jrcxz | loop => cases hp
   case lzcnt | tzcnt | bsr =>
     exact rm_zip hp h1 h2 fun _ _ h1' h2' => undef_zip h1' h2' fun _ => hn _
   case btc dst src =>
     obtain ⟨hd, hs⟩ := band_true hp
+    dsimp only [MachineData.bitTest] at h1 h2 ⊢
     refine opd_zip hs h1 h2 fun _ s1 h1' h2' => ?_
     cases dst with
     | reg _ =>
-      exact rm_zip hd h1' h2' fun _ _ h1'' h2'' => undef_zip h1'' h2'' fun _ h1''' h2''' =>
-        set_zip hd h1''' h2''' fun _ ha hb => hn _ ha hb
+      exact undef_zip h1' h2' fun _ ha hb => hn _ ha hb
     | mem a =>
       cases src with
       | regOrMem rm =>
@@ -488,14 +516,20 @@ private theorem x64OpStraightPure_zip {w : Width} {L1 L2 L3 : Labels} [AddressSi
           dsimp only at h1' h2' ⊢
           rw [@x64AddrPure_interp_eq L1 L3 _ a hd s1.regs p1 p3] at h1'
           rw [@x64AddrPure_interp_eq L2 L3 _ a hd s1.regs p2 p3] at h2'
-          exact load_zip h1' h2' fun _ _ h1'' h2'' => undef_zip h1'' h2'' fun _ h1''' h2''' =>
-            store_zip h1''' h2''' fun _ ha hb => hn _ ha hb
+          exact load_zip h1' h2' fun _ _ h1'' h2'' =>
+            store_zip h1'' h2'' fun _ h1''' h2''' => undef_zip h1''' h2''' fun _ => hn _
         | mem _ =>
-          exact rm_zip hd h1' h2' fun _ _ h1'' h2'' => undef_zip h1'' h2'' fun _ h1''' h2''' =>
-            set_zip hd h1''' h2''' fun _ ha hb => hn _ ha hb
+          dsimp only at h1' h2' ⊢
+          rw [@x64AddrPure_interp_eq L1 L3 _ a hd s1.regs p1 p3] at h1'
+          rw [@x64AddrPure_interp_eq L2 L3 _ a hd s1.regs p2 p3] at h2'
+          exact load_zip h1' h2' fun _ _ h1'' h2'' =>
+            store_zip h1'' h2'' fun _ h1''' h2''' => undef_zip h1''' h2''' fun _ => hn _
       | imm _ =>
-        exact rm_zip hd h1' h2' fun _ _ h1'' h2'' => undef_zip h1'' h2'' fun _ h1''' h2''' =>
-          set_zip hd h1''' h2''' fun _ ha hb => hn _ ha hb
+        dsimp only at h1' h2' ⊢
+        rw [@x64AddrPure_interp_eq L1 L3 _ a hd s1.regs p1 p3] at h1'
+        rw [@x64AddrPure_interp_eq L2 L3 _ a hd s1.regs p2 p3] at h2'
+        exact load_zip h1' h2' fun _ _ h1'' h2'' =>
+          store_zip h1'' h2'' fun _ h1''' h2''' => undef_zip h1''' h2''' fun _ => hn _
   case rorx _ _ imm =>
     obtain ⟨hrm, himm⟩ := band_true hp
     exact rm_zip hrm h1 h2 fun _ _ h1' h2' => by
@@ -519,7 +553,7 @@ private theorem avxRm64_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize]
     rw [@x64AddrPure_interp_eq L2 L3 _ a hp s.regs p2 p3] at h2
     exact load_zip h1 h2 hr
 
-private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize]
+public theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize]
     {op : AvxOperation w} (hp : x64AvxOpPure op = true)
     (s : MachineData) (p1 p2 p3 : Std.Rco Int64)
     {n1 n2 n3 : MachineData → Effects}
@@ -535,7 +569,7 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
   case vmovups | vmovaps | vmovdqu | vmovdqa | vmovdqu32 | vmovdqa32 | vmovupd =>
     obtain ⟨hd, hs⟩ := band_true hp
     exact avxRm_zip hs h1 h2 fun _ _ h1' h2' => setAvx_zip hd h1' h2' hn
-  case subps | addps | paddd | pshufb | sha256rnds2 | sha256msg1 | sha256msg2 =>
+  case subps | addps | padd | pshufb | sha256rnds2 | sha256msg1 | sha256msg2 =>
     obtain ⟨hd, hs⟩ := band_true hp
     exact avxRm_zip hs h1 h2 fun _ _ h1' h2' =>
       avxRm_zip hd h1' h2' fun _ _ h1'' h2'' => setAvxLegacy_zip hd h1'' h2'' hn
@@ -552,20 +586,32 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
         rw [@x64ConstPure_interp_eq L1 L3 imm hp.2 p1 p3] at h1''
         rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2''
         exact setAvxLegacy_zip hp.1.1 h1'' h2'' hn
-  case vprord _ _ imm | vpsrld _ _ imm =>
+  case vpror _ _ _ imm =>
     dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     exact avxRm_zip hp.1.2 h1 h2 fun _ _ h1' h2' => by
       rw [@x64ConstPure_interp_eq L1 L3 imm hp.2 p1 p3] at h1'
       rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2'
       exact setAvx_zip hp.1.1 h1' h2' hn
+  case vpsll _ _ _ sc | vpsrl _ _ _ sc =>
+    dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
+    cases sc with
+    | regOrMem rm =>
+      dsimp only [AvxShiftCount.interp] at h1 h2 ⊢
+      exact avxRm_zip hp.2 h1 h2 fun _ _ h1' h2' =>
+        avxRm_zip hp.1.2 h1' h2' fun _ _ h1'' h2'' => setAvx_zip hp.1.1 h1'' h2'' hn
+    | imm8 imm =>
+      dsimp only [AvxShiftCount.interp] at h1 h2 ⊢
+      rw [@x64ConstPure_interp_eq L1 L3 imm hp.2 p1 p3] at h1
+      rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2
+      exact avxRm_zip hp.1.2 h1 h2 fun _ _ h1' h2' => setAvx_zip hp.1.1 h1' h2' hn
   case vmovIn | vcvtsi2sd => exact rm_zip hp h1 h2 fun _ _ => hn _
   case vmovOut => exact set_zip hp h1 h2 hn
   case vmovq | vzeroupper => exact hn _ h1 h2
-  case vpaddd | vpshufb =>
+  case vpadd | vpcmpeq | vpshufb | vpand | vpxor =>
     dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     exact avxRm_zip hp.2 h1 h2 fun _ _ h1' h2' =>
       avxRm_zip hp.1.2 h1' h2' fun _ _ h1'' h2'' => setAvx_zip hp.1.1 h1'' h2'' hn
-  case vpermi2q | vpermi2d =>
+  case vpermi2 =>
     dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     exact avxRm_zip hp.2 h1 h2 fun _ _ h1' h2' =>
       avxRm_zip hp.1.2 h1' h2' fun _ _ h1'' h2'' =>
@@ -577,7 +623,7 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
         rw [@x64ConstPure_interp_eq L1 L3 imm hp.2 p1 p3] at h1''
         rw [@x64ConstPure_interp_eq L2 L3 imm hp.2 p2 p3] at h2''
         exact setAvx_zip hp.1.1.1 h1'' h2'' hn
-  case vpternlogd _ _ _ imm =>
+  case vpternlog _ _ _ _ imm =>
     dsimp only [x64AvxOpPure] at hp; simp only [Bool.and_eq_true] at hp
     exact avxRm_zip hp.1.2 h1 h2 fun _ _ h1' h2' =>
       avxRm_zip hp.1.1.2 h1' h2' fun _ _ h1'' h2'' =>
@@ -587,16 +633,12 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
           exact setAvx_zip hp.1.1.1 h1''' h2''' hn
   case vaddsd | vsubsd | vmulsd | vdivsd | vsqrtsd | vfmadd231sd | vucomisd
     | vcvttsd2si | vbroadcastsd => exact avxRm64_zip hp h1 h2 fun _ _ => hn _
-  case vpand | vpxor | vpcmpeqd | vaddpd | vsubpd | vmulpd | vfmadd231pd
+  case vaddpd | vsubpd | vmulpd | vfmadd231pd
     | vunpcklpd | vunpckhpd | vpandq | vpxorq => exact avxRm_zip hp h1 h2 fun _ _ => hn _
   case vcvtps2pd =>
     cases w with
     | W128 => exact avxRm64_zip hp h1 h2 fun _ _ => hn _
     | W256 | W512 => exact avxRm_zip hp h1 h2 fun _ _ => hn _
-  case vpsrlq _ _ imm | vpsllq _ _ imm =>
-    rw [@x64ConstPure_interp_eq L1 L3 imm hp p1 p3] at h1
-    rw [@x64ConstPure_interp_eq L2 L3 imm hp p2 p3] at h2
-    exact hn _ h1 h2
   case vinsertf128 _ _ _ imm | vinsertf64x4 _ _ _ imm =>
     obtain ⟨hrm, himm⟩ := band_true hp
     exact avxRm_zip hrm h1 h2 fun _ _ h1' h2' => by
@@ -608,6 +650,9 @@ private theorem x64AvxOpPure_zip {w : AvxWidth} {L1 L2 L3 : Labels} [AddressSize
     rw [@x64ConstPure_interp_eq L1 L3 imm himm p1 p3] at h1
     rw [@x64ConstPure_interp_eq L2 L3 imm himm p2 p3] at h2
     exact setAvx_zip hd h1 h2 hn
+  case movToAvx | movFromAvx | pcmpeq | pand | pandn | por | pxor | psll | psrl | punpckl
+    | punpckh | vperm | vpandn | vpor | vpunpckl | vpunpckh | vperm2i128 | pclmulqdq
+    | vpclmulqdq => cases hp
 
 /-! ## 3. Base Step Helpers & Shared `CodeHostSimEnv` Instantiation -/
 
@@ -702,20 +747,23 @@ private theorem byte3_ne_of_dual_start {i : Nat} (hi : i < 2 ^ 30 + 2) :
     at hnat
   rw [hbyte, hbyte] at hnat; omega
 
-private def x64InsStraight : Instr → Bool
+@[expose] public def x64InsStraight : Instr → Bool
   | .avx _ _ aop => x64AvxOpPure aop
   | .regular _ _ rop => x64OpStraightPure rop
 
-private def x64BrCondEval (s : MachineData) (cc : CondCode) : Bool :=
+@[expose] public def x64BrCondEval (s : MachineData) (cc : CondCode) : Bool :=
   cc.interp s.status
 
-private def x64CalInv (s1 s2 : MachineData) : Prop :=
+@[expose] public def x64CalInv (s1 s2 : MachineData) : Prop :=
   s1.dmem = s2.dmem
 
-private theorem x64SimEnv :
+public theorem x64SimEnv :
     CodeHostSimEnv x64LayoutOps x64CodeSem x64InsStraight x64BrCondEval x64CalInv where
-  reloc_is_instr d hr := by
-    refine ⟨fun _ h => ?_, fun _ _ h => ?_⟩ <;> (subst h; cases hr)
+  reloc_is_instr d hr hnl := by
+    cases d with
+    | instr ins => exact ⟨ins, rfl⟩
+    | label l => exact absurd rfl (hnl l)
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases hr
   mkState_eq _ _ := rfl
   pad_interp_false e _ _ _ _ _ h := by
     letI : Labels := Kraken.Executable.labels e
@@ -774,19 +822,23 @@ private theorem x64SimEnv :
           rename_i e1 e2; cases e1 <;> cases e2 <;> try (dsimp only at hrel; cases hrel; done)
           rename_i calSym
           dsimp only [x64CodeSem, Directive.interp, Instr.interp, Operation.interp,
-            RelRegOrMem.interp, ConstExpr.interp!, MachineData.store] at hi1 hi2
-          simp only [int64_add_sub_cancel_self, Int64.ofBitVec_toBitVec,
+            RelRegOrMem.interp, ConstExpr.interp!, MachineData.store, MachineData.storeBytes,
+            Kraken.Effects.storeBytes] at hi1 hi2
+          simp only [int64_add_sub_cancel_self, Int64.ofBitVec_toBitVec, Int.toBytes_length,
             Kraken.Effects.All, Kraken.Effects.All_require_write_access] at hi1 hi2
           let rsp' := s.regs.get64 .rsp - Width.W64.bytesv
-          cases hld : Mem.loadInt s.dmem rsp' Width.W64.bytes with
+          cases hld : Mem.loadBytes s.dmem rsp' Width.W64.bytes with
           | none =>
-            rw [show Mem.loadInt s.dmem (s.regs.get64 .rsp - Width.W64.bytesv) Width.W64.bytes =
+            rw [show Mem.loadBytes s.dmem (s.regs.get64 .rsp - Width.W64.bytesv) Width.W64.bytes =
               none from hld] at hi1
             exact hi1
           | some _ =>
-            rw [show Mem.loadInt s.dmem (s.regs.get64 .rsp - Width.W64.bytesv) Width.W64.bytes =
+            rw [show Mem.loadBytes s.dmem (s.regs.get64 .rsp - Width.W64.bytesv) Width.W64.bytes =
               some _ from hld] at hi1 hi2
-            simp only [Kraken.Effects.All] at hi1 hi2
+            simp only [Kraken.Effects.All, BitVec.toBytes] at hi1 hi2
+            have hst : ∀ a v, Mem.storeBytes s.dmem a (Int.toBytes Width.W64.bytes v) =
+                Mem.storeInt s.dmem a Width.W64.bytes v := fun _ _ => by unfold Mem.storeInt; rfl
+            simp only [hst] at hi1 hi2
             refine hcallFalse calSym
               (fun a => { s with regs := s.regs.set64 .rsp rsp',
                                  dmem := Mem.storeInt s.dmem rsp' Width.W64.bytes
@@ -796,9 +848,9 @@ private theorem x64SimEnv :
         | ret =>
           exfalso
           dsimp only [x64CodeSem, Directive.interp, Instr.interp, Operation.interp,
-            MachineData.load] at hi1 hi2
+            MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes] at hi1 hi2
           simp only [Kraken.Effects.All, Kraken.Effects.All_require_read_access] at hi1 hi2
-          cases hld : Mem.loadInt s.dmem (s.regs.get64 .rsp) Width.W64.bytes with
+          cases hld : Mem.loadBytes s.dmem (s.regs.get64 .rsp) Width.W64.bytes with
           | none => rw [hld] at hi1; exact hi1
           | some _ =>
             rw [hld] at hi1 hi2

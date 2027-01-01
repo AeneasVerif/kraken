@@ -22,6 +22,7 @@ public section
 namespace LeanQbe.T.Amd64.CecCert
 
 open Std.ExtHashMap
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Examples.BenchWindow
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Spec

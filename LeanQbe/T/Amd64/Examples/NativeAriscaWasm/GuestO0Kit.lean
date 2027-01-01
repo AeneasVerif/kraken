@@ -39,6 +39,7 @@ public section
 namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Kit
 
 open Std Std.ExtHashMap
+open Kraken.X64
 open Kraken (Layout)
 open LeanQbe.T LeanQbe.T.LinkScc LeanQbe.T.Wasm LeanQbe.T.Wasm.HostGuestLink LeanQbe.T.Amd64
 open LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core

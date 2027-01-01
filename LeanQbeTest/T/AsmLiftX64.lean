@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.AsmLiftX64
 
-open LeanQbe.T LeanQbeTest.T.AsmLift
+open Kraken.X64 LeanQbe.T LeanQbeTest.T.AsmLift
 
 public section
 
@@ -803,7 +803,7 @@ def liftDataOp {w : Width} (st : X64State) (op : Operation w) : Except String X6
     let (b, cond) ← evalCondCode st.b st.flags cc
     let (b, byteV) := b.mkOfBool w.bits cond (dstHint? dst)
     writeRegOrMem { st with b := b } dst byteV
-  | .nop _ | .nopalign _ _ | .prefetch _ _ | .cld => .ok st
+  | .nop | .prefetch _ _ | .cld => .ok st
   | .call _ => .error "unsupported opcode: call"
   | .movs _ | .stos _ => .error "unsupported opcode: movs/stos"
   | .rcl _ _ | .rcr _ _ => .error "unsupported opcode: rcl/rcr"
@@ -1051,7 +1051,6 @@ def snapshotRegsX64 (st : X64State) (regs : List Reg64) : X64State × List (SsaV
 def extractRelLabel? : RelRegOrMem → Option String
   | .rel (.label tgt) => some tgt
   | .rel (.sub (.label tgt) .after_current_instruction) => some tgt
-  | .rel (.sub (.label tgt) .before_current_instruction) => some tgt
   | _ => none
 
 /-- Compute exact per-block live-in GPR lists (`Array (List Reg64)`) via backward fixed-point

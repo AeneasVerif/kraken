@@ -21,6 +21,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Amd64AsmV2PrereqTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64.AsmV2
 
 def MachineAlong.refl (T : Target) : MachineAlong T T.mach where

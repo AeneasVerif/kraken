@@ -20,6 +20,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.AigerBmcCert
 
 open Std.ExtHashMap
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.Examples.BenchWindow
 open LeanQbe.T.Examples.Cec.Seq
@@ -45,7 +46,7 @@ theorem bmc_arm64_bound_le_2048 : bmcCert.bound "aig_bmc" ≤ 2048 :=
   bmc_bound_le_2048
 
 /-- Concrete entry stack frame size emitted for AArch64 `"aig_bmc"`. -/
-theorem bmc_arm64_bound_eq : bmcCert.bound "aig_bmc" = 1936 :=
+theorem bmc_arm64_bound_eq : bmcCert.bound "aig_bmc" = 2000 :=
   bmc_bound_eq
 
 /-- Every function's frame size fits within `4096 B`. -/

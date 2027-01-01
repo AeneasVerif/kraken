@@ -160,7 +160,7 @@ exposes `DirsNopPadded` and `CodeBlobRefinesProg XedKrakenDecodeRel` for the ali
 theorem fid_x64_obj_sound_aligned (globals : List String) (lm : ElfLoweredModule)
     (h : lowerDirectives globals fullCert.code true true = .ok lm)
     (hno : lm.relocs = []) (baseAddr : Int64) :
-    ∃ (rc : RelaxChoices) (dirsAligned : List _root_.Directive),
+    ∃ (rc : RelaxChoices) (dirsAligned : List Kraken.X64.Directive),
       DirsNopPadded fullCert.code dirsAligned ∧
       assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes

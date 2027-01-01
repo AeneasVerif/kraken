@@ -53,6 +53,7 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.X64.AsmV2
 
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
+open Kraken.X64
 open Kraken (Labels)
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native LeanQbe.T.LinkRec
 open LeanQbe.T.Amd64.Native LeanQbe.T.Amd64.Examples.NativeLratBytes
@@ -64,14 +65,14 @@ section KeyDefinitions
 
 /-- External-ISA x86-64 instruction decode relation grounded in `292` verbatim Intel XED
 blocks (`XedKrakenDecodeRel`). -/
-public theorem XedKrakenDecodeRel_def (bs : List UInt8) (sz : Nat) (inst : _root_.Instr)
+public theorem XedKrakenDecodeRel_def (bs : List UInt8) (sz : Nat) (inst : Kraken.X64.Instr)
     (pc : Int64) (labels : Kraken.Label → Int64) :
     XedKrakenDecodeRel bs sz inst pc labels ↔
       ∃ x : XedDecodedInst,
         XedDecodes (ByteArray.mk bs.toArray) x ∧ XedMatchesKraken x inst pc sz labels := Iff.rfl
 
 /-- Host-loading invariant connecting `CodeImage` directly to `CodeBlobRefinesProg`. -/
-public theorem X64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+public theorem X64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType Kraken.X64.Instr)
     (img : CodeImage) (baseAddr : Int64) (h : _root_.Host) :
     X64V2CodeLoaded DecodeRel img baseAddr h ↔
       img.arch = .x86_64 ∧
@@ -90,7 +91,7 @@ public theorem X64V2CodeLoaded_def (DecodeRel : LeanQbe.T.Asm.DecodeRelType _roo
 
 /-- Operational SysV x86-64 `mayReturn` trace semantics of `x64V2HostNativeSem`. -/
 public theorem x64V2HostNativeSem_mayReturn_def
-    (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+    (DecodeRel : LeanQbe.T.Asm.DecodeRelType Kraken.X64.Instr)
     (hostOf : Int64 → _root_.Host) (maxStack : Nat)
     (img : CodeImage) (entry : String) (abi : NativeAbi) (ins : NativeInputs) (obs : NativeObs) :
     (x64V2HostNativeSem DecodeRel hostOf maxStack).mayReturn img entry abi ins obs ↔
@@ -131,7 +132,7 @@ end KeyDefinitions
 
 /-- Validated non-ELF `CodeImage` construction from `Amd64/AsmV2` (`292` XED blocks). -/
 public theorem assembleX64CodeImage_spec (rc : RelaxChoices) (globals : List String)
-    (prog : _root_.Program) (img : CodeImage)
+    (prog : Kraken.X64.Program) (img : CodeImage)
     (h : assembleX64CodeImage rc globals prog = .ok img) :
     ∃ (blob : LeanQbe.T.Asm.CodeBlob) (lbls : Std.HashMap String Nat) (totalSz : Nat),
       rc.alignLoopHeaders = false ∧
@@ -145,7 +146,7 @@ public theorem assembleX64CodeImage_spec (rc : RelaxChoices) (globals : List Str
 
 /-- Every `assembleX64CodeImage` build satisfies `X64V2CodeLoaded XedKrakenDecodeRel`. -/
 public theorem x64V2HostOfBuild_loaded (rc : RelaxChoices) (globals : List String)
-    (prog : _root_.Program) (img : CodeImage)
+    (prog : Kraken.X64.Program) (img : CodeImage)
     (hbuild : assembleX64CodeImage rc globals prog = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     let h := x64V2HostOfBuild rc globals prog img hbuild baseAddr
@@ -155,7 +156,7 @@ public theorem x64V2HostOfBuild_loaded (rc : RelaxChoices) (globals : List Strin
 
 /-- Generic SysV x86-64 `FnSpec` lifting onto domain-gated operational `CodeImage.Spec`. -/
 public theorem x64V2_hostSpec_of_fnSpec
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : LeanQbe.T.Asm.DecodeRelType Kraken.X64.Instr} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {domOk : NativeDom} {entry : String} {abi : NativeAbi}
     {as : List Ty} {spec : Spec as [i64]} {bound nX : Nat} {Q : NativePost}
     (hwf : img.WellFormed (x64V2HostNativeSem DecodeRel hostOf maxStack) entry abi)

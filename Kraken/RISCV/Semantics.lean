@@ -168,7 +168,7 @@ abbrev MachineState (w : Nat) := Kraken.MachineState (MachineData w)
 abbrev Effects (w : Nat) := Kraken.Effects (MachineData w) w
 
 open Kraken (require_access Labels label!)
-export Kraken.Effects (unimplemented gp_unaligned nonmem_load nonmem_store undefined
+export Kraken.Effects (unimplemented gp_unaligned nonmem_load nonmem_store nonmem_rmw undefined
   require_read_access require_write_access require_exec_access)
 
 /-- Natural alignment check for memory access width `mw` on a `w`-bit address.
@@ -191,7 +191,8 @@ def MachineData.load {w : Nat} (s : MachineData w) (addr : BitVec w) (mw : MemWi
     require_access .require_read_access addr (BitVec.ofNat w mw.bytes) fun _ =>
       match Mem.loadInt s.dmem addr mw.bytes with
       | .some i => ret (.ofInt mw.bits i) s
-      | .none => .nonmem_load s.dmem addr mw.bits fun v dmem => ret v { s with dmem }
+      | .none => .nonmem_load s.dmem addr mw.bytes fun bs dmem =>
+          ret (.ofBytes mw.bits bs) { s with dmem }
 
 def MachineData.store {w : Nat} (s : MachineData w) (addr : BitVec w) {mw : MemWidth}
     (v : mw.type) (ret : MachineData w → Effects w) : Effects w :=
@@ -201,7 +202,7 @@ def MachineData.store {w : Nat} (s : MachineData w) (addr : BitVec w) {mw : MemW
     require_access .require_write_access addr (BitVec.ofNat w mw.bytes) fun _ =>
       match Mem.loadInt s.dmem addr mw.bytes with
       | .some _ => ret { s with dmem := Mem.storeInt s.dmem addr mw.bytes v.toInt }
-      | .none => .nonmem_store s.dmem addr v fun dmem => ret { s with dmem }
+      | .none => .nonmem_store s.dmem addr (v.toBytes mw.bytes) fun dmem => ret { s with dmem }
 
 @[kstep] def MachineData.setReg {w : Nat} (s : MachineData w) (r : Reg) (v : BitVec w)
     (ret : MachineData w → Effects w) : Effects w :=
@@ -976,6 +977,19 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
     else .unimplemented s!"Unimplemented: execution reached data block at {p.1}"
   | .word 0 _ => next s
   | .word _ _ => .unimplemented s!"Unimplemented: execution reached data word at {p.1}"
+  | .align alignment pad =>
+    if alignment == 0 then next s
+    else if p.lower == p.upper then next s
+    else match pad with
+      | none =>
+        .unimplemented
+          s!"Unimplemented: execution reached alignment padding with unspecified fill byte at {p.1}"
+      | some _ =>
+        .unimplemented s!"Unimplemented: execution reached non-nop alignment padding at {p.1}"
+  | .nop _ => require_exec_access p (fun _ => next s)
+  | .nops bytes =>
+    if bytes == 0 then next s
+    else require_exec_access p (fun _ => next s)
 
 def Directives.interp [Labels] (cfg : Config)
     (ds : List (Kraken.Sized Directive)) (s : MachineData cfg.bits) (pc : Int64)
@@ -990,17 +1004,19 @@ open Kraken (Layout WellFormedLayout)
 
 theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] (cfg : Config)
     {i : Nat} {d : Directive} (hd : prog[i]? = some d) (hz : layout.size i = 0)
-    (s : MachineData cfg.bits) (p : Std.Rco Int64)
+    (s : MachineData cfg.bits) (p : Std.Rco Int64) (hp : p.lower = p.upper)
     (next : MachineData cfg.bits → Effects cfg.bits)
     (jmp : Int64 → MachineData cfg.bits → Effects cfg.bits) :
     d.interp cfg s p next jmp = next s := by
   unfold Kraken.Layout.size at hz
   rw [hd] at hz
   cases d with
-  | instr _ => exact absurd hz (Nat.ne_of_gt (layout.instrSize_pos i))
+  | instr _ | nop _ => exact absurd hz (Nat.ne_of_gt (layout.instrSize_pos i))
   | label _ => rfl
   | byteArray bs => simp [Directive.interp, ByteArray.isEmpty, show bs.size = 0 from hz]
   | word bytes _ => simp [Directive.interp, show bytes = 0 from hz]
+  | align _ _ => simp [Directive.interp, hp]
+  | nops bytes => simp [Directive.interp, show bytes = 0 from hz]
 
 def Executable.step (cfg : Config) (e : Executable) (s : MachineState cfg.bits)
     (ret : MachineState cfg.bits → Effects cfg.bits) : Effects cfg.bits :=
@@ -1024,6 +1040,7 @@ def Program.fakeLayout (prog : Program) (start : Int64 := 0x10000) : Executable 
       | some (.instr instr) => instr.fakeSize
       | _ => 4
     instrSize_pos i := by grind [Instr.fakeSize]
+    alignSize _ := 0
   }
   layout.apply prog
 

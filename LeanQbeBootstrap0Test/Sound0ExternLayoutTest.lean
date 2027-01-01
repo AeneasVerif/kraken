@@ -49,7 +49,7 @@ private def symNameExt (id : Sym0) : Sym := if id == 0 then "ext_inc" else s!"ex
 private def extDirs : List Dir0 := dirsOf (leanqbe0Compile extMod0)
 private def extMaxSl : UInt32 := maxSlOf (leanqbe0Compile extMod0)
 private def extBounds0 : List (Sym0 × Nat) := (extMod0.computeBounds0 [] 0).getD []
-private def extProg : List _root_.Directive := toAmd64Program symNameExt extDirs
+private def extProg : List Kraken.X64.Directive := toAmd64Program symNameExt extDirs
 
 private theorem ext_compile_ok : leanqbe0Compile extMod0 = .ok extDirs extMaxSl := by t_kernel_rfl
 private theorem ext_bounds_ok : extMod0.computeBounds0 [] 0 = some extBounds0 := by t_kernel_rfl

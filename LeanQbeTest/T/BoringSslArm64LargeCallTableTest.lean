@@ -58,6 +58,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.BoringSslArm64LargeCallTableTest
 
+open Kraken.AArch64
 open Std Std.ExtHashMap
 open Kraken
 open LeanQbe.T LeanQbe.T.Notation LeanQbe.T.Native LeanQbe.T.Asm
@@ -190,7 +191,7 @@ def sha384Dirs : List Directive := pairDirs sha384Raw
 def bsslMdDirs : List Directive := pairDirs bsslMdRaw
 def bsslTblDirs : List Directive := armFrameLarge.emitTable bsslMdTbl
 
-def bsslLargeProg : _root_.Program :=
+def bsslLargeProg : Kraken.AArch64.Program :=
   sha256Dirs ++ sha384Dirs ++ bsslMdDirs ++ bsslTblDirs
 
 theorem lower_sha256_ok :
@@ -527,7 +528,7 @@ def bsslSfiDispatchDirs : List Directive :=
   (armFrameLarge.epilogue 0).1 ++
   armFrameLarge.ret
 
-def bsslSfiProg : _root_.Program :=
+def bsslSfiProg : Kraken.AArch64.Program :=
   sha256Dirs ++ sha384Dirs ++ bsslSfiDispatchDirs ++ bsslTblDirs
 
 theorem bsslSfiProg_abiClean : abiClean bsslSfiProg = true := rfl

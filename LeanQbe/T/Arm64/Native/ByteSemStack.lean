@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open Std Std.ExtHashMap
+open Std Std.ExtHashMap Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.AsmV2 LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -164,7 +164,7 @@ closed, host-free `RoCodeImage.SpecStack byteSemStack` specification via
 `eventually_byteStep1Ro_of_host`. -/
 public theorem spec_byteSemStack_of_fnSpecRoStack
     {img : RoCodeImage} {entry : String} {abi : NativeAbiExt} {domOk : NativeDom} {Q : NativePost}
-    {bound nX : Nat} {code tail : _root_.Program}
+    {bound nX : Nat} {code tail : Program}
     {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .aarch64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
@@ -263,7 +263,7 @@ public theorem spec_byteSemStack_of_fnSpecRoStack
 /-- Alias for `spec_byteSemStack_of_fnSpecRoStack`. -/
 public theorem byteSemStack_realize
     {img : RoCodeImage} {entry : String} {abi : NativeAbiExt} {domOk : NativeDom} {Q : NativePost}
-    {bound nX : Nat} {code tail : _root_.Program}
+    {bound nX : Nat} {code tail : Program}
     {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .aarch64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
@@ -298,7 +298,7 @@ public theorem byteSemStack_realize
 `arm64_conformingCallStack_of_dom` to prove `img.SpecStack byteSemStack` directly from
 `armTarget.FnSpecRoStack` on `arm64RoHostOfBuild`. -/
 public theorem byteSemStack_of_roCodeImage
-    {globals : List String} {code : _root_.Program} {ds : List RodataDef}
+    {globals : List String} {code : Program} {ds : List RodataDef}
     {img : RoCodeImage} {ablob : Arm64RoBlob}
     (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob))
     {entry : String} (hentry : entry ∈ globals)

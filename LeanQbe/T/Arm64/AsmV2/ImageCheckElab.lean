@@ -26,6 +26,7 @@ namespace LeanQbe.T.Arm64.AsmV2.ImageCheck
 meta section
 
 open Lean Meta Elab Command
+open Kraken.AArch64
 open LeanQbe.T.AsmV2.ImageCheckElabCore
 
 private def quoteLit (d : ImageLit) : Lean.Expr :=

@@ -56,6 +56,7 @@ section
 
 namespace LeanQbeTest.T.LcnfE2EHeapNvTest
 
+open Kraken.X64
 open Std Std.ExtHashMap
 open Kraken (Labels)
 open LeanQbe.T
@@ -829,7 +830,7 @@ def treeNodes : Nat → Nat
   | d + 1 => 1 + 2 * treeNodes d
 
 def mkTreeMaxFrame : Nat := 80
-def mkTreeMinEntry : Nat := 384
+def mkTreeMinEntry : Nat := 408
 def mkTreeDepthBudget : Nat := 8
 def mkTreeExportBound : Nat := mkTreeMinEntry + mkTreeDepthBudget * mkTreeMaxFrame
 
@@ -1142,7 +1143,7 @@ theorem mkTree_2_1_x64_run
       ⟨s0, Labels.label! mkTreeSym⟩ := by
   intro rtScc cert b args s0
   letI : Host := cert.host
-  have hbd_eq : cert.bound mkTreeSym = 1024 := by
+  have hbd_eq : cert.bound mkTreeSym = mkTreeExportBound := by
     have hcm : mkTreeX64ProgCert.chunks[0] ∈ cert.chunks := by
       dsimp only [cert, LinkedCertScc.append]
       exact List.mem_append_right _ List.mem_cons_self

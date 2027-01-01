@@ -46,12 +46,12 @@ namespace LeanQbeTest.T.RodataDualArchRo2.X64
 private def x64Hints : Amd64.x64Isa.Hints :=
   by_elab return Lean.toExpr (Spill.hints Amd64.x64Isa lookupAndMixFn [])
 
-private def x64OrigCode : List _root_.Directive :=
+private def x64OrigCode : List Kraken.X64.Directive :=
   match Rega.lowerFn Amd64.x64Isa x64Hints {} lookupAndMixFn [] with
   | .ok ds => ds
   | .error _ => []
 
-private def x64Code : List _root_.Directive :=
+private def x64Code : List Kraken.X64.Directive :=
   Amd64.x64Isa.postPair x64OrigCode
 
 private theorem x64_lower_ok :
@@ -68,7 +68,7 @@ private theorem x64_flat_parity :
   rw [hfn] at h1
   exact h1 rfl
 
-private def hasX64RipLea (sym : String) (ds : List _root_.Directive) : Bool :=
+private def hasX64RipLea (sym : String) (ds : List Kraken.X64.Directive) : Bool :=
   ds.any fun d =>
     match d with
     | .instr (.regular _ _ (.lea _ m)) =>
@@ -150,7 +150,7 @@ public theorem x64RoImg_byteSemRo_spec {img : RoCodeImage} (hbuilt : x64Built im
 /-- **Formal x86-64 NX Fault Proof:** any instruction fetch from `.rodata`
 (`baseAddr + img.rodataOff`) faults (`.unimplemented`, `¬ byteStep1Ro`). -/
 private theorem x64RoImg_nx_fault {img : RoCodeImage} (hbuilt : x64Built img)
-    (baseAddr : Int64) (s : _root_.MachineData) (Q : _root_.MachineState → Prop)
+    (baseAddr : Int64) (s : Kraken.X64.MachineData) (Q : Kraken.X64.MachineState → Prop)
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     ¬ Amd64.Native.byteStep1Ro img baseAddr
         ⟨s, baseAddr + Int64.ofNat img.rodataOff⟩ Q := by

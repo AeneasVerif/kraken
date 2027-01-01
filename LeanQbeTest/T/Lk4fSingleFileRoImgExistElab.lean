@@ -68,7 +68,7 @@ private def emitDirChainSeg (chainNm metaNm litNm : Name) (rcE chunksE : Lean.Ex
   let (pc0, br0, li0) := starts[i0]!
   let (pc1, br1, li1) := starts[i0 + dsEs.size]!
   let natTy := mkConst ``Nat
-  let progTy := mkConst ``_root_.Program
+  let progTy := mkConst ``Kraken.X64.Program
   let listNatTy := mkListTy natTy
   let basePf ← mkNatEqAndBase [lit pc1, lit br1, lit li1]
   let chainPf ← foldBackwardChain "x64_ro_chain_image_p" dsEs chkEs
@@ -99,7 +99,7 @@ private def emitX64RoPack (packNm : Name) (codeSksE globalsE dsE : Lean.Expr) : 
     codeSize := codeSize + (← readSketchByteLen skE)
   let natTy := mkConst ``Nat
   let strTy := mkConst ``String
-  let progTy := mkConst ``_root_.Program
+  let progTy := mkConst ``Kraken.X64.Program
   let roEntTy := mkPairTy strTy (mkPairTy natTy (mkPairTy natTy natTy))
   let roEntListTy := mkListTy roEntTy
   let roRelListTy := mkListTy (mkConst ``RoReloc)
@@ -164,7 +164,7 @@ private def emitX64RoChainImageClean (imgNm packNm metaNm litNm : Name)
   let k := codeChks.size
   unless k + 2 == starts.size do
     throwError "x64_ro_chain_image_p: expected {k + 2} starts (code={k} + 1 ro), got {starts.size}"
-  let progTy := mkConst ``_root_.Program
+  let progTy := mkConst ``Kraken.X64.Program
   let strTy := mkConst ``String
   let natTy := mkConst ``Nat
   let pairTy := mkPairTy strTy natTy
@@ -199,7 +199,7 @@ private def emitX64RoChainImageClean (imgNm packNm metaNm litNm : Name)
   let hrc := mkEqRefl (mkConst ``Bool)
     (mkApp (mkConst ``LeanQbe.T.Asm.RelaxChoices.alignLoopHeaders) rcE)
   let hroDirs :=
-    mkApp2 (mkConst ``roChain_flatten_singleton) (mkConst ``_root_.Directive) roDirsC
+    mkApp2 (mkConst ``roChain_flatten_singleton) (mkConst ``Kraken.X64.Directive) roDirsC
   let hdo := mkEqRefl (mkConst ``Bool) (mkApp (mkConst ``isDataOnlyProg) roDirsC)
   let hnamesFull := mkEqRefl (mkListTy strTy)
     (mkAppN (mkConst ``List.map [.zero, .zero])
@@ -343,8 +343,8 @@ scoped elab_rules : command
     let metaNm ← resolveNsPrefix metaId `labels
     liftTermElabM do
       let rcE := mkConst ``LeanQbe.T.Asm.RelaxChoices.allRel32
-      let codeE ← elabChecked code (mkConst ``_root_.Program)
-      let chunksE ← elabChecked chunks (mkListTy (mkConst ``_root_.Program))
+      let codeE ← elabChecked code (mkConst ``Kraken.X64.Program)
+      let chunksE ← elabChecked chunks (mkListTy (mkConst ``Kraken.X64.Program))
       let chkEs ← chkTs.mapM elabUncheckedTerm
       let roChkE ← elabUncheckedTerm roChk
       let gsE ← elabChecked gs (mkListTy (mkConst ``String))

@@ -29,6 +29,7 @@ section
 
 namespace LeanQbeTest.T.RegaSlotShuffleTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.RegaSlotShuffleFixtures
 
 /-! ## 1. Scalar `.slot` & Tight-Register Shuffle Unit Guards (x86-64) -/

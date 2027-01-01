@@ -21,6 +21,34 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
+open Kraken.X64
+
+/-- Map a `1..9`-byte multi-byte NOP length to `(addrW, opW)` on `.regular addrW opW .nop`. -/
+@[expose] def nopWidths : Nat → Width × Width
+  | 1 => (.W64, .W64)
+  | 2 => (.W64, .W16)
+  | 3 => (.W64, .W32)
+  | 4 => (.W64, .W8)
+  | 5 => (.W32, .W64)
+  | 6 => (.W32, .W32)
+  | 7 => (.W32, .W16)
+  | 8 => (.W32, .W8)
+  | 9 => (.W16, .W64)
+  | _ => (.W64, .W64)
+
+/-- Recover the `1..9`-byte NOP length tag from `(addrW, opW)` on `.regular addrW opW .nop`. -/
+@[expose] def nopLen? : Width → Width → Option Nat
+  | .W64, .W64 => some 1
+  | .W64, .W16 => some 2
+  | .W64, .W32 => some 3
+  | .W64, .W8  => some 4
+  | .W32, .W64 => some 5
+  | .W32, .W32 => some 6
+  | .W32, .W16 => some 7
+  | .W32, .W8  => some 8
+  | .W16, .W64 => some 9
+  | _, _ => none
+
 
 /-! ## 1. Helper Predicates & ConstExpr Evaluation -/
 
@@ -254,6 +282,18 @@ namespace LeanQbe.T.Amd64.AsmV2
   x.len = sz ∧
   xedPrefixOk x inst ∧
   match inst with
+  | .regular aw w .nop =>
+    match nopLen? aw w with
+    | some len =>
+      1 ≤ len ∧ len ≤ 9 ∧ sz = len ∧ x.iclass = "NOP" ∧
+      (len ≤ 2 →
+        ops = [] ∧ x.env.get "OSZ" = (if len == 2 then 1 else 0) ∧
+        x.env.get "EOSZ" = (if len == 2 then 1 else 2)) ∧
+      (3 ≤ len →
+        ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ o0.width = "v" ∧
+        x.env.get "OSZ" = (if len == 6 || len == 9 then 1 else 0) ∧
+        x.env.get "EOSZ" = (if len == 6 || len == 9 then 1 else 2))
+    | none => False
   | .regular .W64 w op =>
     match op with
     | .add d s | .or d s | .adc d s | .sbb d s | .and d s | .sub d s | .xor d s | .cmp d s =>
@@ -426,15 +466,6 @@ namespace LeanQbe.T.Amd64.AsmV2
         ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ o0.width = "mprefetch" ∧
           xedMemMatches a m pc sz labels
       | .t2 | .nta => False
-    | .nop len =>
-      w = .W64 ∧ 1 ≤ len ∧ len ≤ 9 ∧ sz = len ∧ x.iclass = "NOP" ∧
-      (len ≤ 2 →
-        ops = [] ∧ x.env.get "OSZ" = (if len == 2 then 1 else 0) ∧
-        x.env.get "EOSZ" = (if len == 2 then 1 else 2)) ∧
-      (3 ≤ len →
-        ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ o0.width = "v" ∧
-        x.env.get "OSZ" = (if len == 6 || len == 9 then 1 else 0) ∧
-        x.env.get "EOSZ" = (if len == 6 || len == 9 then 1 else 2))
     | _ => False
   | .avx .W64 .W128 (.movups d s) =>
     x.iclass = "MOVUPS" ∧ x.env.get "OSZ" = 0 ∧
@@ -465,8 +496,8 @@ namespace LeanQbe.T.Amd64.AsmV2
         (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
         xedAvx128RmMatches s o1 pc sz labels
     | .mem _ => False
-  | .avx .W64 .W128 (.paddd d s) | .avx .W64 .W128 (.pshufb d s) =>
-    let ic := match inst with | .avx _ _ (.paddd ..) => "PADDD" | _ => "PSHUFB"
+  | .avx .W64 .W128 (.padd .W32 d s) | .avx .W64 .W128 (.pshufb d s) =>
+    let ic := match inst with | .avx _ _ (.padd .W32 ..) => "PADDD" | _ => "PSHUFB"
     x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧ x.env.get "PREFIX66" = 1 ∧
     match d with
     | .avx (.xmm rd) =>
@@ -527,7 +558,7 @@ namespace LeanQbe.T.Amd64.AsmV2
       (∃ nm, o1.reg? = some nm ∧ xedXmmRegMatches rs nm)
   | .avx .W64 .W128 .vzeroupper =>
     x.iclass = "VZEROUPPER" ∧ x.env.get "OSZ" = 0 ∧ ops = []
-  | .avx .W64 aw (.vpaddd d s1 s2) =>
+  | .avx .W64 aw (.vpadd .W32 d s1 s2) =>
     let memW := if aw == .W256 then "qq" else "dq"
     (aw = .W128 ∨ aw = .W256) ∧ x.iclass = "VPADDD" ∧ x.env.get "OSZ" = 0 ∧
     match d, s1 with
@@ -537,7 +568,7 @@ namespace LeanQbe.T.Amd64.AsmV2
         (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches r1 nm) ∧
         xedAvxRmMatches memW s2 o2 pc sz labels
     | _, _ => False
-  | .avx .W64 aw (.vpsrld d s imm) =>
+  | .avx .W64 aw (.vpsrl .W32 d s (.imm8 imm)) =>
     (aw = .W128 ∨ aw = .W256) ∧ x.iclass = "VPSRLD" ∧ x.env.get "OSZ" = 0 ∧
     match d, s with
     | .avx rd, .avx rs =>
@@ -553,12 +584,9 @@ namespace LeanQbe.T.Amd64.AsmV2
   | .avx .W64 .W128 (.vsqrtsd (.xmm rd) (.xmm r1) s2)
   | .avx .W64 .W128 (.vfmadd231sd (.xmm rd) (.xmm r1) s2) =>
     let ic := match inst with
-      | .avx _ _ (.vaddsd ..) => "VADDSD"
-      | .avx _ _ (.vsubsd ..) => "VSUBSD"
-      | .avx _ _ (.vmulsd ..) => "VMULSD"
-      | .avx _ _ (.vdivsd ..) => "VDIVSD"
-      | .avx _ _ (.vsqrtsd ..) => "VSQRTSD"
-      | _ => "VFMADD231SD"
+      | .avx _ _ (.vaddsd ..) => "VADDSD" | .avx _ _ (.vsubsd ..) => "VSUBSD"
+      | .avx _ _ (.vmulsd ..) => "VMULSD" | .avx _ _ (.vdivsd ..) => "VDIVSD"
+      | .avx _ _ (.vsqrtsd ..) => "VSQRTSD" | _ => "VFMADD231SD"
     x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
     ∃ o0 o1 o2, ops = [o0, o1, o2] ∧
       (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
@@ -594,19 +622,16 @@ namespace LeanQbe.T.Amd64.AsmV2
   | .avx .W64 .W512 (.vpandq rd r1 s2)
   | .avx .W64 .W512 (.vpxorq rd r1 s2) =>
     let ic := match inst with
-      | .avx _ _ (.vaddpd ..) => "VADDPD"
-      | .avx _ _ (.vsubpd ..) => "VSUBPD"
-      | .avx _ _ (.vmulpd ..) => "VMULPD"
-      | .avx _ _ (.vfmadd231pd ..) => "VFMADD231PD"
-      | .avx _ _ (.vpandq ..) => "VPANDQ"
-      | _ => "VPXORQ"
+      | .avx _ _ (.vaddpd ..) => "VADDPD" | .avx _ _ (.vsubpd ..) => "VSUBPD"
+      | .avx _ _ (.vmulpd ..) => "VMULPD" | .avx _ _ (.vfmadd231pd ..) => "VFMADD231PD"
+      | .avx _ _ (.vpandq ..) => "VPANDQ" | _ => "VPXORQ"
     x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
     ∃ o0 oMask o1 o2, ops = [o0, oMask, o1, o2] ∧
       xedEvexUnmasked x oMask ∧
       (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
       (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches r1 nm) ∧
       xedAvxRmMatches "vv" s2 o2 pc sz labels
-  | .avx .W64 .W512 (.vpternlogd d s2 s3 imm) =>
+  | .avx .W64 .W512 (.vpternlog .W32 d s2 s3 imm) =>
     x.iclass = "VPTERNLOGD" ∧ x.env.get "OSZ" = 0 ∧
     match d, s2 with
     | .avx rd, .avx r2 =>
@@ -617,8 +642,9 @@ namespace LeanQbe.T.Amd64.AsmV2
         xedAvxRmMatches "vv" s3 o2 pc sz labels ∧
         evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o3.imm? = some n.toNat
     | _, _ => False
-  | .avx .W64 .W512 (.vpsrlq rd rs imm) | .avx .W64 .W512 (.vpsllq rd rs imm) =>
-    let ic := match inst with | .avx _ _ (.vpsrlq ..) => "VPSRLQ" | _ => "VPSLLQ"
+  | .avx .W64 .W512 (.vpsrl .W64 (.avx rd) (.avx rs) (.imm8 imm))
+  | .avx .W64 .W512 (.vpsll .W64 (.avx rd) (.avx rs) (.imm8 imm)) =>
+    let ic := match inst with | .avx _ _ (.vpsrl ..) => "VPSRLQ" | _ => "VPSLLQ"
     x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
     ∃ o0 oMask o1 o2 n, ops = [o0, oMask, o1, o2] ∧
       xedEvexUnmasked x oMask ∧
@@ -646,9 +672,9 @@ namespace LeanQbe.T.Amd64.AsmV2
       xedAvxRmMatches "qq" d o0 pc sz labels ∧
       (∃ nm, o1.reg? = some nm ∧ xedZmmRegMatches rs nm) ∧
       evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o2.imm? = some n.toNat
-  | .avx .W64 aw (.vpand rd r1 s2)
-  | .avx .W64 aw (.vpxor rd r1 s2)
-  | .avx .W64 aw (.vpcmpeqd rd r1 s2)
+  | .avx .W64 aw (.vpand (.avx rd) (.avx r1) s2)
+  | .avx .W64 aw (.vpxor (.avx rd) (.avx r1) s2)
+  | .avx .W64 aw (.vpcmpeq .W32 (.avx rd) (.avx r1) s2)
   | .avx .W64 aw (.vaddpd rd r1 s2)
   | .avx .W64 aw (.vsubpd rd r1 s2)
   | .avx .W64 aw (.vmulpd rd r1 s2)
@@ -656,23 +682,20 @@ namespace LeanQbe.T.Amd64.AsmV2
   | .avx .W64 aw (.vunpcklpd rd r1 s2)
   | .avx .W64 aw (.vunpckhpd rd r1 s2) =>
     let ic := match inst with
-      | .avx _ _ (.vpand ..) => "VPAND"
-      | .avx _ _ (.vpxor ..) => "VPXOR"
-      | .avx _ _ (.vpcmpeqd ..) => "VPCMPEQD"
-      | .avx _ _ (.vaddpd ..) => "VADDPD"
-      | .avx _ _ (.vsubpd ..) => "VSUBPD"
-      | .avx _ _ (.vmulpd ..) => "VMULPD"
+      | .avx _ _ (.vpand ..) => "VPAND" | .avx _ _ (.vpxor ..) => "VPXOR"
+      | .avx _ _ (.vpcmpeq ..) => "VPCMPEQD" | .avx _ _ (.vaddpd ..) => "VADDPD"
+      | .avx _ _ (.vsubpd ..) => "VSUBPD" | .avx _ _ (.vmulpd ..) => "VMULPD"
       | .avx _ _ (.vfmadd231pd ..) => "VFMADD231PD"
-      | .avx _ _ (.vunpcklpd ..) => "VUNPCKLPD"
-      | _ => "VUNPCKHPD"
+      | .avx _ _ (.vunpcklpd ..) => "VUNPCKLPD" | _ => "VUNPCKHPD"
     let memW := if aw == .W256 then "qq" else "dq"
     (aw = .W128 ∨ aw = .W256) ∧ x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
     ∃ o0 o1 o2, ops = [o0, o1, o2] ∧
       (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧
       (∃ nm, o1.reg? = some nm ∧ xedAvxRegMatches r1 nm) ∧
       xedAvxRmMatches memW s2 o2 pc sz labels
-  | .avx .W64 aw (.vpsrlq rd rs imm) | .avx .W64 aw (.vpsllq rd rs imm) =>
-    let ic := match inst with | .avx _ _ (.vpsrlq ..) => "VPSRLQ" | _ => "VPSLLQ"
+  | .avx .W64 aw (.vpsrl .W64 (.avx rd) (.avx rs) (.imm8 imm))
+  | .avx .W64 aw (.vpsll .W64 (.avx rd) (.avx rs) (.imm8 imm)) =>
+    let ic := match inst with | .avx _ _ (.vpsrl ..) => "VPSRLQ" | _ => "VPSLLQ"
     (aw = .W128 ∨ aw = .W256) ∧ x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
     ∃ o0 o1 o2 n, ops = [o0, o1, o2] ∧
       (∃ nm, o0.reg? = some nm ∧ xedAvxRegMatches rd nm) ∧

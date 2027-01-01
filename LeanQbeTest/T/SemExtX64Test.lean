@@ -30,6 +30,7 @@ section
 
 namespace LeanQbeTest.T.SemExtX64Test
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64
 
 /-! ## 1. `S-B` Zero-Pass & `PassCfg.ctSafe` x86-64 DOIT Verification -/

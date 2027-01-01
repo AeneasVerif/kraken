@@ -27,6 +27,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.XcapBridgeArm64Test
 
+open Kraken.AArch64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Xcap
 open LeanQbeTest.T.XcapBridgeTest LeanQbeTest.T.XcapBridgeDualCommon

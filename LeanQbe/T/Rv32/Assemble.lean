@@ -56,6 +56,9 @@ def dirByteSize : Directive → Nat
   | .label _      => 0
   | .byteArray bs => bs.size
   | .word n _     => n
+  | .align _ _    => 0
+  | .nop _        => 4
+  | .nops n       => n
 
 /-- Total byte size of a RISC-V `Program` under uniform 32-bit RV32IM encoding. -/
 def progByteSize : Program → Nat
@@ -162,8 +165,8 @@ def assembleDirs (tbl : List (String × Nat)) (off : Nat) : Program → Option (
       match assembleDirs tbl (off + 4) ds with
       | none      => none
       | some rest => some (encodeWordLE w ++ rest)
-  | .byteArray _ :: _ => none
-  | .word _ _ :: _    => none
+  | .byteArray _ :: _ | .word _ _ :: _
+  | .align _ _ :: _ | .nop _ :: _ | .nops _ :: _ => none
 
 /-- Assemble a code-only RV32IM `Program` into a little-endian `ByteArray` image and its
 `(label, byteOffset)` table. Checks label uniqueness via `listNodup`, rejects data directives,
@@ -210,8 +213,8 @@ def checkRv32Dirs (tbl : List (String × Nat)) (img : ByteArray) (off : Nat) : P
      | some w => w == readU32LE img off
      | none   => false) &&
     checkRv32Dirs tbl img (off + 4) ds
-  | .byteArray _ :: _ => false
-  | .word _ _ :: _    => false
+  | .byteArray _ :: _ | .word _ _ :: _
+  | .align _ _ :: _ | .nop _ :: _ | .nops _ :: _ => false
 
 /-- Kernel-fast decidable validator verifying that `(img, entries)` is the exact RV32IM image
 assembled from `p` (4-byte aligned size, unique labels, exact `progLabelOffsets p`, and every
@@ -514,8 +517,8 @@ private theorem assembleDirs_props {tbl : List (String × Nat)} :
                 have hidx : 4 + progByteSize (ds.take k') + 3 - 4 =
                     progByteSize (ds.take k') + 3 := by omega
                 simpa [hlen4, hidx] using hb3
-    | byteArray _ => unfold assembleDirs at h; cases h
-    | word _ _ => unfold assembleDirs at h; cases h
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
+      unfold assembleDirs at h; cases h
 
 private theorem checkRv32Dirs_of_assembleDirs {tbl : List (String × Nat)} {img : ByteArray} :
     ∀ {p : Program} {off : Nat} {bs : List UInt8},
@@ -570,8 +573,8 @@ private theorem checkRv32Dirs_of_assembleDirs {tbl : List (String × Nat)} {img 
             rw [List.getElem_append_right (by rw [encodeWordLE_length]; omega)]
             simp [encodeWordLE_length]
           simpa [hidx, hr] using hg
-    | byteArray _ => unfold assembleDirs at h; cases h
-    | word _ _ => unfold assembleDirs at h; cases h
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
+      unfold assembleDirs at h; cases h
 
 private theorem assembleDirs_of_checkRv32Dirs {tbl : List (String × Nat)} {img : ByteArray} :
     ∀ {p : Program} {off : Nat},
@@ -630,8 +633,8 @@ private theorem assembleDirs_of_checkRv32Dirs {tbl : List (String × Nat)} {img 
             have hgi := hget (i - 4) (by rw [List.length_append, encodeWordLE_length] at hi; omega)
             have hidx : off + 4 + (i - 4) = off + i := by omega
             simpa [hlen4, hidx] using hgi
-    | byteArray _ => unfold checkRv32Dirs at h; cases h
-    | word _ _ => unfold checkRv32Dirs at h; cases h
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
+      unfold checkRv32Dirs at h; cases h
 
 private theorem checkRv32Image_of_assembleProg {p : Program} {img : ByteArray}
     {entries : List (String × Nat)} (h : assembleProg p = some (img, entries)) :
@@ -701,7 +704,7 @@ private theorem progLabelOffsetsAux_map_fst (off : Nat) (p : Program) :
     | label _ =>
       dsimp only [progLabelOffsetsAux, Kraken.Program.labels]
       rw [List.map_cons, List.filterMap_cons, ih]; rfl
-    | instr _ | byteArray _ | word _ _ =>
+    | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
       dsimp only [progLabelOffsetsAux, Kraken.Program.labels]
       rw [List.filterMap_cons, ih]; rfl
 
@@ -766,6 +769,36 @@ private theorem lookupOffset_progLabelOffsetsAux_of_getElem? :
         have ih := lookupOffset_progLabelOffsetsAux_of_getElem? (off := off + n) hnd hk
         dsimp only [progLabelOffsetsAux, List.take_succ_cons, progByteSize, dirByteSize]
         rwa [Nat.add_assoc] at ih
+    | align _ _ =>
+      cases k with
+      | zero => simp at hk
+      | succ k' =>
+        simp only [List.getElem?_cons_succ] at hk
+        dsimp only [Kraken.Program.labels] at hnd
+        rw [List.filterMap_cons] at hnd
+        have ih := lookupOffset_progLabelOffsetsAux_of_getElem? (off := off + 0) hnd hk
+        dsimp only [progLabelOffsetsAux, List.take_succ_cons, progByteSize, dirByteSize]
+        rwa [Nat.add_assoc] at ih
+    | nop _ =>
+      cases k with
+      | zero => simp at hk
+      | succ k' =>
+        simp only [List.getElem?_cons_succ] at hk
+        dsimp only [Kraken.Program.labels] at hnd
+        rw [List.filterMap_cons] at hnd
+        have ih := lookupOffset_progLabelOffsetsAux_of_getElem? (off := off + 4) hnd hk
+        dsimp only [progLabelOffsetsAux, List.take_succ_cons, progByteSize, dirByteSize]
+        rwa [Nat.add_assoc] at ih
+    | nops n =>
+      cases k with
+      | zero => simp at hk
+      | succ k' =>
+        simp only [List.getElem?_cons_succ] at hk
+        dsimp only [Kraken.Program.labels] at hnd
+        rw [List.filterMap_cons] at hnd
+        have ih := lookupOffset_progLabelOffsetsAux_of_getElem? (off := off + n) hnd hk
+        dsimp only [progLabelOffsetsAux, List.take_succ_cons, progByteSize, dirByteSize]
+        rwa [Nat.add_assoc] at ih
 
 theorem lookupOffset_progLabelOffsets_of_getElem? {p : Program} {k : Nat} {l : String}
     (hnd : (Kraken.Program.labels p).Nodup) (hk : p[k]? = some (.label l)) :
@@ -790,7 +823,7 @@ private theorem exists_getElem?_of_lookupOffset_progLabelOffsetsAux :
         obtain ⟨k', hk', hv⟩ := exists_getElem?_of_lookupOffset_progLabelOffsetsAux h
         exact ⟨k' + 1, hk',
           by dsimp only [List.take_succ_cons, progByteSize, dirByteSize]; omega⟩
-    | instr _ | byteArray _ | word _ _ =>
+    | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
       dsimp only [progLabelOffsetsAux] at h
       obtain ⟨k', hk', hv⟩ := exists_getElem?_of_lookupOffset_progLabelOffsetsAux h
       exact ⟨k' + 1, hk',
@@ -871,6 +904,7 @@ def layoutOfProg (p : Program) (baseAddr : BitVec 32) : Kraken.Layout p where
   start := Int64.ofBitVec (baseAddr.zeroExtend 64)
   instrSize _ := 4
   instrSize_pos _ := by decide
+  alignSize _ := 0
 
 private theorem layoutOfProg_size_eq_dirByteSize (p : Program) (baseAddr : BitVec 32) (i : Nat) :
     (layoutOfProg p baseAddr).size i = match p[i]? with | some d => dirByteSize d | none => 0 := by
@@ -973,7 +1007,7 @@ theorem hostOfProg_label!_eq {p : Program} {baseAddr : BitVec 32}
       rw [hlook]
       rfl
     rw [hhost, hL0, hostOfProg_addrOf]
-  | instr _ | byteArray _ | word _ _ => cases hdLbl
+  | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases hdLbl
 
 /-! ## 5. Resolution Equivalence & `Operation.interp` Monotonicity -/
 

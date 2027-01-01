@@ -28,6 +28,7 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.X64.LcnfRuntimeCore
 
 open Std.ExtHashMap
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem
 open LeanQbe.T.LeanLCNF.Runtime.Spec LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum

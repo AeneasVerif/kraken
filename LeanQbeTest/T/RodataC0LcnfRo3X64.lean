@@ -40,7 +40,7 @@ open LeanQbe.T.Native
 
 namespace LeanQbeTest.T.RodataC0LcnfRo3.X64
 
-private def hasX64RipLea (sym : String) (ds : List _root_.Directive) : Bool :=
+private def hasX64RipLea (sym : String) (ds : List Kraken.X64.Directive) : Bool :=
   ds.any fun d =>
     match d with
     | .instr (.regular _ _ (.lea _ m)) =>
@@ -57,12 +57,12 @@ public def x64ByteSemRo : RoNativeSem := Amd64.Native.byteSemRo
 private def c0X64Hints : Amd64.x64Isa.Hints :=
   by_elab return Lean.toExpr (Spill.hints Amd64.x64Isa c0_ro_mix [])
 
-private def c0X64OrigCode : List _root_.Directive :=
+private def c0X64OrigCode : List Kraken.X64.Directive :=
   match Rega.lowerFn Amd64.x64Isa c0X64Hints {} c0_ro_mix [] with
   | .ok ds => ds
   | .error _ => []
 
-private def c0X64Code : List _root_.Directive :=
+private def c0X64Code : List Kraken.X64.Directive :=
   Amd64.x64Isa.postPair c0X64OrigCode
 
 private theorem c0X64_lower_ok :
@@ -148,12 +148,12 @@ public theorem c0_x64Elf_sound {bs : ByteArray}
 private def lcnfX64Hints : Amd64.x64Isa.Hints :=
   by_elab return Lean.toExpr (Spill.hints Amd64.x64Isa lcnfRoProbeFn [])
 
-private def lcnfX64OrigCode : List _root_.Directive :=
+private def lcnfX64OrigCode : List Kraken.X64.Directive :=
   match Rega.lowerFn Amd64.x64Isa lcnfX64Hints {} lcnfRoProbeFn [] with
   | .ok ds => ds
   | .error _ => []
 
-private def lcnfX64Code : List _root_.Directive :=
+private def lcnfX64Code : List Kraken.X64.Directive :=
   Amd64.x64Isa.postPair lcnfX64OrigCode
 
 private theorem lcnfX64_lower_ok :
@@ -245,7 +245,7 @@ public theorem lcnf_x64Elf_sound {bs : ByteArray}
 private def lcnfRcX64Hints : Amd64.x64Isa.Hints :=
   by_elab return Lean.toExpr (Spill.hints Amd64.x64Isa lcnfRoRcProbeFn [])
 
-private def lcnfRcX64Code : List _root_.Directive :=
+private def lcnfRcX64Code : List Kraken.X64.Directive :=
   let ext : Rega.Ext := { callees := [("lcnf_dec_ref_cold", [i64, i64], [])] }
   match Rega.lowerFn Amd64.x64Isa lcnfRcX64Hints ext lcnfRoRcProbeFn [] with
   | .ok ds => Amd64.x64Isa.postPair ds

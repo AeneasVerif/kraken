@@ -435,7 +435,7 @@ private theorem printDir0Bytes_eq_emitDirsNoTrailLoop (symBytes : ByteArray)
 /-! ## 7. Bridging `PrintAsm0.emitDirsNoTrailLoop` to `PrintAsm0Lemmas` -/
 
 private theorem emitDirsNoTrailLoop_eq_append :
-    ∀ (p : List _root_.Directive) (out : ByteArray),
+    ∀ (p : List Kraken.X64.Directive) (out : ByteArray),
       (∀ d' ∈ p, DirSubset0 d') →
       PrintAsm0.emitDirsNoTrailLoop out p = out ++ printAmd64Asm0NoTrail p
   | [], out, _ => by
@@ -490,7 +490,7 @@ public theorem printDir0Bytes_eq_printAsm0 (symBytes : ByteArray) (symOffs : Arr
     printAsm0_eq_toATT _ (dir0ToAmd64_dirSubset0 symName d)]
 
 private theorem emitDirsNoTrailLoop_append_nonempty :
-    ∀ (xs ys : _root_.Program) (out : ByteArray),
+    ∀ (xs ys : Kraken.X64.Program) (out : ByteArray),
       xs ≠ [] → ys ≠ [] →
       (∀ d' ∈ xs, DirSubset0 d') → (∀ d' ∈ ys, DirSubset0 d') →
       PrintAsm0.emitDirsNoTrailLoop out (xs ++ ys) =
@@ -516,7 +516,7 @@ private theorem toATT_nil_eq : Kraken.X64.toATT [] = "" := by
   rw [he] at h
   exact String.toByteArray_inj.mp h.symm
 
-private theorem toATT_append_nonempty (xs ys : _root_.Program) (hxs : xs ≠ []) (hys : ys ≠ [])
+private theorem toATT_append_nonempty (xs ys : Kraken.X64.Program) (hxs : xs ≠ []) (hys : ys ≠ [])
     (hxsub : ∀ d' ∈ xs, DirSubset0 d') (hysub : ∀ d' ∈ ys, DirSubset0 d') :
     Kraken.X64.toATT (xs ++ ys) = Kraken.X64.toATT xs ++ "\n" ++ Kraken.X64.toATT ys := by
   have hall : ∀ d' ∈ xs ++ ys, DirSubset0 d' := fun d' hd => by

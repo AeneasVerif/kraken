@@ -74,8 +74,8 @@ public theorem s2_01_imul3_mem_preserves_o1 : s2_01_imul3_mem_ok = true := by t_
 public def s2_01_imul3_reg_stepB_prop : Prop :=
   let img : CodeImage :=
     { arch := .x86_64, text := mkBytes [0x48, 0x6B, 0xC3, 0x05], entries := [("f", 0)] }
-  let d0 : _root_.MachineData :=
-    { regs := (({} : _root_.MachineData).regs.set64 .rax 1#64).set64 .rbx 7#64 }
+  let d0 : Kraken.X64.MachineData :=
+    { regs := (({} : Kraken.X64.MachineData).regs.set64 .rax 1#64).set64 .rbx 7#64 }
   byteStep1 img 0x400000 ⟨d0, 0x400000⟩
     (fun st' => st'.pc = 0x400004 ∧ st'.data.regs.get64 .rax = 35#64)
 

@@ -27,6 +27,9 @@ public def krakenGuardDirSize {Instr Const : Type} : Kraken.Directive Instr Cons
   | .label _ => 0
   | .byteArray arr => arr.size
   | .word bytes _ => bytes
+  | .align _ _ => 0
+  | .nop _ => 4
+  | .nops bytes => bytes
 
 public def runKissatFidelityGuard {Instr Const : Type}
     (I : LeanQbe.T.Isa) (lt : LeanQbe.T.LegalTarget)

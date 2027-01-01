@@ -202,20 +202,97 @@ against BIO memory (`BioIsa.Memory`). Returns `none` on `.gp_unaligned` (handled
   | .done st => some (st, shared)
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     evalBioEffects cid shared (ok ())
-  | .nonmem_load dmem addr bits ret =>
+  | .nonmem_load dmem addr bytes ret =>
     let raw32 : BitVec 32 :=
-      if bits == 8 then (bioReadByte cid shared addr).zeroExtend 32
-      else if bits == 16 then (bioReadHalf cid shared addr).zeroExtend 32
+      if bytes == 1 then (bioReadByte cid shared addr).zeroExtend 32
+      else if bytes == 2 then (bioReadHalf cid shared addr).zeroExtend 32
       else bioReadWord32 cid shared addr
-    evalBioEffects cid shared (ret (raw32.setWidth bits) dmem)
-  | @Kraken.Effects.nonmem_store _ _ dmem addr bits v ret =>
+    evalBioEffects cid shared (ret ((raw32.setWidth (bytes * 8)).toBytes bytes) dmem)
+  | .nonmem_store dmem addr bs ret =>
     let shared' :=
-      if bits == 8 then bioWriteByte cid shared addr (v.setWidth 8)
-      else if bits == 16 then bioWriteHalf cid shared addr (v.setWidth 16)
-      else bioWriteWord32 cid shared addr (v.setWidth 32)
+      if bs.length == 1 then bioWriteByte cid shared addr (BitVec.ofBytes 8 bs)
+      else if bs.length == 2 then bioWriteHalf cid shared addr (BitVec.ofBytes 16 bs)
+      else bioWriteWord32 cid shared addr (BitVec.ofBytes 32 bs)
     evalBioEffects cid shared' (ret dmem)
   | .gp_unaligned _ _ | .unimplemented _ | .divide_error
-  | .unaligned_sp _ | @Kraken.Effects.undefined _ _ _ _ _ => none
+  | .unaligned_sp _ | .nonmem_rmw .. | @Kraken.Effects.undefined _ _ _ _ _ => none
+
+theorem ofBytes_toBytes_8 (v : BitVec 8) : BitVec.ofBytes 8 (v.toBytes 1) = v :=
+  BitVec.ofInt_ofBytes_toBytes 8 1 rfl v
+
+theorem ofBytes_toBytes_16 (v : BitVec 16) : BitVec.ofBytes 16 (v.toBytes 2) = v :=
+  BitVec.ofInt_ofBytes_toBytes 16 2 rfl v
+
+theorem ofBytes_toBytes_32 (v : BitVec 32) : BitVec.ofBytes 32 (v.toBytes 4) = v :=
+  BitVec.ofInt_ofBytes_toBytes 32 4 rfl v
+
+theorem ofBytes_toBytes_64 (v : BitVec 64) : BitVec.ofBytes 64 (v.toBytes 8) = v :=
+  BitVec.ofInt_ofBytes_toBytes 64 8 rfl v
+
+theorem ofBytes32_toBytes8 (v : BitVec 64) : BitVec.ofBytes 32 (v.toBytes 8) = v.setWidth 32 := by
+  unfold BitVec.ofBytes BitVec.toBytes
+  rw [ofBytes_toBytes]
+  change BitVec.ofInt 32 (v.toInt % (2 : Int) ^ 64) = v.setWidth 32
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofInt, BitVec.toNat_setWidth]
+  rw [BitVec.toInt_eq_toNat_cond]
+  split <;> have := v.isLt <;> omega
+
+theorem evalBioEffects_nonmem_load_ofBytes (cid : CoreId) (shared : BioSharedState)
+    (dmem : _root_.Mem 32) (addr : BitVec 32) (mw : MemWidth)
+    (ret : mw.type → _root_.Mem 32 → Kraken.RISCV.Effects 32) :
+    evalBioEffects cid shared
+      (.nonmem_load dmem addr mw.bytes fun bs dmem' => ret (BitVec.ofBytes mw.bits bs) dmem') =
+    evalBioEffects cid shared (ret ((
+      if mw.bits == 8 then (bioReadByte cid shared addr).zeroExtend 32
+      else if mw.bits == 16 then (bioReadHalf cid shared addr).zeroExtend 32
+      else bioReadWord32 cid shared addr).setWidth mw.bits) dmem) := by
+  dsimp only [evalBioEffects]
+  cases mw with
+  | W8 =>
+    change evalBioEffects cid shared (ret (BitVec.ofBytes 8
+      (((bioReadByte cid shared addr).zeroExtend 32 |>.setWidth 8).toBytes 1)) dmem) = _
+    rw [ofBytes_toBytes_8]; rfl
+  | W16 =>
+    change evalBioEffects cid shared (ret (BitVec.ofBytes 16
+      (((bioReadHalf cid shared addr).zeroExtend 32 |>.setWidth 16).toBytes 2)) dmem) = _
+    rw [ofBytes_toBytes_16]; rfl
+  | W32 =>
+    change evalBioEffects cid shared (ret (BitVec.ofBytes 32
+      (((bioReadWord32 cid shared addr).setWidth 32).toBytes 4)) dmem) = _
+    rw [ofBytes_toBytes_32]; rfl
+  | W64 =>
+    change evalBioEffects cid shared (ret (BitVec.ofBytes 64
+      (((bioReadWord32 cid shared addr).setWidth 64).toBytes 8)) dmem) = _
+    rw [ofBytes_toBytes_64]; rfl
+
+theorem evalBioEffects_nonmem_store_toBytes (cid : CoreId) (shared : BioSharedState)
+    (dmem : _root_.Mem 32) (addr : BitVec 32) {mw : MemWidth} (v : mw.type)
+    (ret : _root_.Mem 32 → Kraken.RISCV.Effects 32) :
+    evalBioEffects cid shared (.nonmem_store dmem addr (v.toBytes mw.bytes) ret) =
+    evalBioEffects cid (
+      if mw.bits == 8 then bioWriteByte cid shared addr (v.setWidth 8)
+      else if mw.bits == 16 then bioWriteHalf cid shared addr (v.setWidth 16)
+      else bioWriteWord32 cid shared addr (v.setWidth 32)) (ret dmem) := by
+  dsimp only [evalBioEffects]
+  rw [Int.toBytes_length]
+  cases mw with
+  | W8 =>
+    change evalBioEffects cid (bioWriteByte cid shared addr (BitVec.ofBytes 8 (v.toBytes 1))) _ =
+      evalBioEffects cid (bioWriteByte cid shared addr (v.setWidth 8)) _
+    rw [ofBytes_toBytes_8, BitVec.setWidth_eq]
+  | W16 =>
+    change evalBioEffects cid (bioWriteHalf cid shared addr (BitVec.ofBytes 16 (v.toBytes 2))) _ =
+      evalBioEffects cid (bioWriteHalf cid shared addr (v.setWidth 16)) _
+    rw [ofBytes_toBytes_16, BitVec.setWidth_eq]
+  | W32 =>
+    change evalBioEffects cid (bioWriteWord32 cid shared addr (BitVec.ofBytes 32 (v.toBytes 4))) _ =
+      evalBioEffects cid (bioWriteWord32 cid shared addr (v.setWidth 32)) _
+    rw [ofBytes_toBytes_32, BitVec.setWidth_eq]
+  | W64 =>
+    change evalBioEffects cid (bioWriteWord32 cid shared addr (BitVec.ofBytes 32 (v.toBytes 8))) _ =
+      evalBioEffects cid (bioWriteWord32 cid shared addr (v.setWidth 32)) _
+    rw [ofBytes32_toBytes8]
 
 /-- Fallback for misaligned `LH`/`LHU`/`LW`/`SH`/`SW` when `Kraken.RISCV.Operation.interp`
 emits `.gp_unaligned`: executes the exact `CATCH_MISALIGN = 0` address-truncating load or

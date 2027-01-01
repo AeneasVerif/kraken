@@ -50,14 +50,14 @@ private def armFnIndHints : List armIsa.Hints :=
     let h3 := Spill.hints armIsa fnDispatchInd []
     return Lean.toExpr [h1, h2, h3]
 
-private def armFnIndRaw : List _root_.Directive × List (Sym × Nat) :=
+private def armFnIndRaw : List Kraken.AArch64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleGenDirectAux fnIndCtx armIsa armIsa.frame.raBytes [] [] 0
         fnIndMod.fns armFnIndHints with
     | .ok p => return Lean.toExpr p
     | .error e => throwError "armFnIndRaw compile failed: {e}"
 
-private def armFnIndCode : List _root_.Directive := armFnIndRaw.1
+private def armFnIndCode : List Kraken.AArch64.Directive := armFnIndRaw.1
 private def armFnIndBounds : List (Sym × Nat) := armFnIndRaw.2
 
 private theorem armFnInd_dir :

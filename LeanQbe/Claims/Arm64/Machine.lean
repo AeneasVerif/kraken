@@ -13,8 +13,9 @@ Arch-specific `KeyDefinitions` for the Kraken AArch64 omnisemantic machine model
 adapter (`armMach`, `armFrame`, `armFramePreds`, `armTarget`):
 1. **Kraken AArch64 step & effects (`step1`, `Effects.All`, `Host.exe`)**: Restates via
    `rfl` / `Iff.rfl` that every machine fault (`unimplemented`, `gp_unaligned`, `divide_error`,
-   `unaligned_sp`, `nonmem_load`, `nonmem_store`) evaluates to `False`, `undefined` universally
-   quantifies over all nondeterministic values, and memory/exec access checks are no-ops.
+   `unaligned_sp`, `nonmem_load`, `nonmem_store`, `nonmem_rmw`) evaluates to `False`, `undefined`
+   universally quantifies over all nondeterministic values, and memory/exec access checks are
+   no-ops.
 2. **AAPCS64 calling convention (`ArgsIn`, `RetsIn`, `Restored`, `Entry`, `Exit`)**:
    - `argRegs = [X0..X7]`, `retRegs = [X0..X7]` (multi-value return bank matching `armFrame`),
      `calleeSaved = [X19..X29]`, `raRegs = [X30]`, `sp = SP`, `raBytes = 0`;
@@ -46,6 +47,7 @@ namespace LeanQbe.Claims.Arm64.Machine
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64
 open Kraken (AddressBound NondetSupportingType)
+open Kraken.AArch64
 
 public section
 
@@ -79,12 +81,17 @@ theorem Effects.All_unaligned_sp_def (post : MachineState → Prop) (sp : BitVec
     Kraken.Effects.All post (.unaligned_sp sp) ↔ False := Iff.rfl
 
 theorem Effects.All_nonmem_load_def (post : MachineState → Prop) (dmem : DataMem)
-    (addr : BitVec 64) (bits : Nat) (ret : BitVec bits → DataMem → Effects) :
-    Kraken.Effects.All post (.nonmem_load dmem addr bits ret) ↔ False := Iff.rfl
+    (addr : BitVec 64) (bytes : Nat) (ret : List UInt8 → DataMem → Effects) :
+    Kraken.Effects.All post (.nonmem_load dmem addr bytes ret) ↔ False := Iff.rfl
 
 theorem Effects.All_nonmem_store_def (post : MachineState → Prop) (dmem : DataMem)
-    (addr : BitVec 64) {bits : Nat} (v : BitVec bits) (ret : DataMem → Effects) :
-    Kraken.Effects.All post (.nonmem_store dmem addr v ret) ↔ False := Iff.rfl
+    (addr : BitVec 64) (bs : List UInt8) (ret : DataMem → Effects) :
+    Kraken.Effects.All post (.nonmem_store dmem addr bs ret) ↔ False := Iff.rfl
+
+theorem Effects.All_nonmem_rmw_def (post : MachineState → Prop) (dmem : DataMem)
+    (addr : BitVec 64) (bits : Nat) (op : BitVec bits → Option (BitVec bits))
+    (ret : BitVec bits → DataMem → Effects) :
+    Kraken.Effects.All post (.nonmem_rmw dmem addr bits op ret) ↔ False := Iff.rfl
 
 /-- `Effects.All`: `.undefined` universally quantifies over all nondeterministic values. -/
 theorem Effects.All_undefined_def (post : MachineState → Prop) {α : Type}

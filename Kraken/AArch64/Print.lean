@@ -37,7 +37,7 @@ def constRaw : ConstExpr → String
   | .int64 i => toString i
   | .pg_hi21 e => s!":pg_hi21:{constRaw e}"
   | .lo12 e => s!":lo12:{constRaw e}"
-  | .before_current_instruction | .after_current_instruction => "."
+  | .after_current_instruction => "."
   | .add a b => Kraken.PrintKit.parenAdd (constRaw a) (constRaw b)
   | .sub a b => Kraken.PrintKit.parenSub (constRaw a) (constRaw b)
 
@@ -203,20 +203,27 @@ def operation {w} (op : Operation w) : String :=
   | .TBNZ r b t => three "tbnz" (regOrZr r) s!"#{b}" (const t)
   | .NOP => "nop"
   | .PRFM op a => two "prfm" (toString op) (addr a)
+  | .DMB op => s!"dmb {op}"
+  | .DSB op => s!"dsb {op}"
+  | .ISB => "isb"
 
 def instr (i : Instr) : String := operation i.operation
 
 def dataWordDirective : Nat → String :=
   Kraken.PrintKit.dataWordDirectiveWith ".hword" ".word" ".xword"
 
-def directive : _root_.Directive → String :=
+def directive : Directive → String :=
   Kraken.PrintKit.directiveWith instr dataWordDirective constRaw
 
 end Kraken.AArch64.Print
 
-instance : ToString Instr := ⟨Kraken.AArch64.Print.instr⟩
-instance : ToString Directive := ⟨Kraken.AArch64.Print.directive⟩
+namespace Kraken.AArch64
+
+instance : ToString Instr := ⟨Print.instr⟩
+instance : ToString Directive := ⟨Print.directive⟩
 
 /-- Print a program in AArch64 assembly syntax, one directive per line. -/
-def Kraken.AArch64.print (p : _root_.Program) : String :=
+def print (p : Program) : String :=
   Kraken.PrintKit.printProgram Print.directive p
+
+end Kraken.AArch64

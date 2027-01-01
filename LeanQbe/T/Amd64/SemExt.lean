@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T.SemExt
+open LeanQbe.T.SemExt Kraken.X64
 
 /-! ## 1. Additive `ExtOmniSemantics` (`Effects.allExt` & `step1Ext`) -/
 
@@ -75,16 +75,18 @@ def Effects.allExt (io : X64IoModel) (post : MachineState → X64Ghost io → Pr
   | _, .gp_unaligned .. => False
   | _, .divide_error => False
   | _, .unaligned_sp .. => False
-  | g, .nonmem_load dmem addr bits ret =>
-    io.load g.dev dmem addr bits fun v dev' dmem' =>
+  | g, .nonmem_load dmem addr bytes ret =>
+    io.load g.dev dmem addr (8 * bytes) fun v dev' dmem' =>
       Effects.allExt io post
-        { g with dev := dev', trace := g.trace ++ [.rd addr bits (v.setWidth 64)] }
-        (ret v dmem')
-  | g, .nonmem_store dmem addr (bits := bits) v ret =>
+        { g with dev := dev', trace := g.trace ++ [.rd addr (8 * bytes) (v.setWidth 64)] }
+        (ret (Int.toBytes bytes v.toInt) dmem')
+  | g, .nonmem_store dmem addr bs ret =>
+    let v : BitVec (8 * bs.length) := .ofInt (8 * bs.length) (Int.ofBytes bs)
     io.store g.dev dmem addr v fun dev' dmem' =>
       Effects.allExt io post
-        { g with dev := dev', trace := g.trace ++ [.wr addr bits (v.setWidth 64)] }
+        { g with dev := dev', trace := g.trace ++ [.wr addr (8 * bs.length) (v.setWidth 64)] }
         (ret dmem')
+  | _, .nonmem_rmw .. => False
   | g, @Kraken.Effects.undefined _ _ α _ cont => ∀ v : α, Effects.allExt io post g (cont v)
   | g, .require_read_access span cont =>
     Effects.allExt io post { g with leaks := g.leaks ++ [.read span] } (cont ())
@@ -108,12 +110,14 @@ theorem Effects.allExt_mono (io : X64IoModel) {P Q : MachineState → X64Ghost i
   | .gp_unaligned .., _, h => False.elim h
   | .divide_error, _, h => False.elim h
   | .unaligned_sp .., _, h => False.elim h
-  | .nonmem_load dmem addr bits ret, g, h =>
-    io.load_mono g.dev dmem addr bits _ _
-      (fun v _ dmem' hr => Effects.allExt_mono io hPQ (ret v dmem') _ hr) h
-  | .nonmem_store dmem addr v ret, g, h =>
-    io.store_mono g.dev dmem addr v _ _
+  | .nonmem_load dmem addr bytes ret, g, h =>
+    io.load_mono g.dev dmem addr (8 * bytes) _ _
+      (fun v _ dmem' hr => Effects.allExt_mono io hPQ (ret (Int.toBytes bytes v.toInt) dmem') _ hr)
+      h
+  | .nonmem_store dmem addr bs ret, g, h =>
+    io.store_mono g.dev dmem addr (.ofInt (8 * bs.length) (Int.ofBytes bs)) _ _
       (fun _ dmem' hr => Effects.allExt_mono io hPQ (ret dmem') _ hr) h
+  | .nonmem_rmw .., _, h => False.elim h
   | @Kraken.Effects.undefined _ _ _ _ cont, g, h =>
     fun v => Effects.allExt_mono io hPQ (cont v) g (h v)
   | .require_read_access _ cont, _, h =>
@@ -136,6 +140,7 @@ theorem Effects.allExt_of_all (io : X64IoModel) {P : MachineState → Prop} :
   | .unaligned_sp .., _, h => False.elim h
   | .nonmem_load .., _, h => False.elim h
   | .nonmem_store .., _, h => False.elim h
+  | .nonmem_rmw .., _, h => False.elim h
   | @Kraken.Effects.undefined _ _ _ _ cont, g, h =>
     fun v => Effects.allExt_of_all io (cont v) g (h v)
   | .require_read_access _ cont, _, h =>
@@ -221,17 +226,26 @@ theorem x64MmioRead32_interp_ext [Kraken.Labels] (io : X64IoModel) (s : MachineD
         (fun a s' => .done ⟨s', a⟩)) := by
   dsimp only [x64MmioRead32Instr, x64InsI, Instr.interp, Effects.allExt, Operation.interp,
     Operand.interp, RegOrMem.interp, AddrExpr.interp, ConstExpr.interp!, atReg,
-    BitVec.toAddressSize, Width.bits, MachineData.load]
+    BitVec.toAddressSize, Width.bits, MachineData.load, MachineData.loadBytes,
+    Kraken.Effects.loadBytes]
   have haddr : BitVec.zeroExtend 64
       (BitVec.ofInt 64 ((BitVec.take (s.regs.get64 .rdi) 64).signed + 0 + Int64.toInt 0)) =
       s.regs.get64 .rdi := by
     simp [BitVec.take, BitVec.signed]
+  have hunm : Mem.loadBytes s.dmem (s.regs.get64 .rdi) 4 = none := by
+    unfold Mem.loadInt at hunmapped
+    cases hb : Mem.loadBytes s.dmem (s.regs.get64 .rdi) 4 with
+    | none => rfl
+    | some _ => simp [hb] at hunmapped
   rw [show Width.bytes .W32 = 4 from rfl, haddr]
-  refine allExt_require_read io (s.regs.get64 .rdi) (UInt64.ofNat 4) _ post _ fun leaks' => ?_
-  rw [hunmapped]
+  refine allExt_require_read io (s.regs.get64 .rdi) (BitVec.ofNat 64 4) _ post _ fun leaks' => ?_
+  rw [hunm]
   dsimp only [Effects.allExt, MachineData.set]
-  exact io.load_mono g.dev s.dmem (s.regs.get64 .rdi) 32 _ _
-    (fun v dev' dmem' hk => hk leaks') hload
+  refine io.load_mono g.dev s.dmem (s.regs.get64 .rdi) 32 _ _ (fun v dev' dmem' hk => ?_) hload
+  have hv : BitVec.ofBytes 32 (Int.toBytes 4 v.toInt) = v :=
+    BitVec.ofInt_ofBytes_toBytes 32 4 rfl v
+  rw [hv]
+  exact hk leaks'
 
 /-- Executing `x64MmioWrite32Instr` (`movl %esi, (%rdi)`) when `%rdi` is unmapped in RAM (`dmem`)
 invokes `io.store`, updates `dmem` (enabling DMA submissions!), and appends `.wr` to `g.trace`. -/
@@ -250,17 +264,42 @@ theorem x64MmioWrite32_interp_ext [Kraken.Labels] (io : X64IoModel) (s : Machine
         (fun a s' => .done ⟨s', a⟩)) := by
   dsimp only [x64MmioWrite32Instr, x64InsI, Instr.interp, Effects.allExt, Operation.interp,
     Operand.interp, RegOrMem.interp, Reg.interp, MachineData.set, AddrExpr.interp,
-    ConstExpr.interp!, atReg, BitVec.toAddressSize, Width.bits, MachineData.store]
+    ConstExpr.interp!, atReg, BitVec.toAddressSize, Width.bits, MachineData.store,
+    MachineData.storeBytes, Kraken.Effects.storeBytes]
   have haddr : BitVec.zeroExtend 64
       (BitVec.ofInt 64 ((BitVec.take (s.regs.get64 .rdi) 64).signed + 0 + Int64.toInt 0)) =
       s.regs.get64 .rdi := by
     simp [BitVec.take, BitVec.signed]
-  rw [show Width.bytes .W32 = 4 from rfl, haddr]
-  refine allExt_require_write io (s.regs.get64 .rdi) (UInt64.ofNat 4) _ post _ fun leaks' => ?_
-  rw [hunmapped]
+  have hunm : Mem.loadBytes s.dmem (s.regs.get64 .rdi) 4 = none := by
+    unfold Mem.loadInt at hunmapped
+    cases hb : Mem.loadBytes s.dmem (s.regs.get64 .rdi) 4 with
+    | none => rfl
+    | some _ => simp [hb] at hunmapped
+  have hlen : (BitVec.toBytes (s.regs.get (d .rsi)) 4).length = 4 := Int.toBytes_length 4 _
+  rw [show Width.bytes .W32 = 4 from rfl, haddr, hlen]
+  refine allExt_require_write io (s.regs.get64 .rdi) (BitVec.ofNat 64 4) _ post _ fun leaks' => ?_
+  rw [hunm]
   dsimp only [Effects.allExt]
-  exact io.store_mono g.dev s.dmem (s.regs.get64 .rdi) (s.regs.get (d .rsi)) _ _
-    (fun dev' dmem' hk => hk leaks') hstore
+  have hv : BitVec.ofInt 32 (Int.ofBytes (BitVec.toBytes (s.regs.get (d .rsi)) 4)) =
+      s.regs.get (d .rsi) :=
+    BitVec.ofInt_ofBytes_toBytes 32 4 rfl (s.regs.get (d .rsi))
+  have hcast : ∀ (bs : List UInt8) (hl : bs.length = 4)
+      (hv' : BitVec.ofInt 32 (Int.ofBytes bs) = s.regs.get (d .rsi)),
+      io.store g.dev s.dmem (s.regs.get64 .rdi)
+        (BitVec.ofInt (8 * bs.length) (Int.ofBytes bs)) (fun dev' dmem' =>
+          post ⟨{ s with dmem := dmem' }, nextAddr⟩
+            { dev := dev'
+              trace := g.trace ++ [.wr (s.regs.get64 .rdi) (8 * bs.length)
+                ((BitVec.ofInt (8 * bs.length) (Int.ofBytes bs)).setWidth 64)]
+              steps := g.steps + 1
+              leaks := leaks' }) := by
+    intro bs hl hv'
+    generalize hn : bs.length = n at hl ⊢
+    subst hl
+    rw [hv']
+    exact io.store_mono g.dev s.dmem (s.regs.get64 .rdi) (s.regs.get (d .rsi)) _ _
+      (fun dev' dmem' hk => hk leaks') hstore
+  exact hcast _ hlen hv
 
 /-! ## 3. Same-Address Sentinel `x64TrapAt` (`Host.trapAt`) -/
 
@@ -333,7 +372,7 @@ theorem x64TrapAt_traps (h : Host) {j : Nat} {d : Directive}
 /-- True iff `op` is a straight-line x86-64 operation (never invokes `jmp`). -/
 def x64OpNoCtl {w : Width} (op : Operation w) : Bool :=
   match op with
-  | .jcc _ _ | .jmp _ | .call _ | .ret => false
+  | .jcc _ _ | .jrcxz _ | .loop _ _ | .jmp _ | .call _ | .ret => false
   | _ => true
 
 /-- True iff `ins` is a straight-line x86-64 instruction (`NoCtl`). -/
@@ -344,7 +383,7 @@ def x64InstrNoCtl : Instr → Bool
 /-- True iff directive `d` contains no control-flow transfer (`NoCtl`). -/
 def x64DirNoCtl : Directive → Bool
   | .instr ins => x64InstrNoCtl ins
-  | .label _ | .byteArray _ | .word _ _ => true
+  | .label _ | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => true
 
 /-- True iff every directive in `prog` satisfies `x64DirNoCtl`. -/
 def x64ProgNoCtl (prog : List Directive) : Bool :=
@@ -382,8 +421,8 @@ def x64InstrIsDoit : Instr → Bool
 /-- True iff directive `d` is DOIT constant-time safe. -/
 def x64DirIsDoit : Directive → Bool
   | .instr ins => x64InstrIsDoit ins
-  | .label _ => true
-  | .byteArray _ | .word _ _ => false
+  | .label _ | .nop _ | .nops _ => true
+  | .byteArray _ | .word _ _ | .align _ _ => false
 
 /-- True iff every directive in `prog` is DOIT constant-time safe (`0` `.div`/`.idiv`/FP). -/
 def x64ProgIsDoit (prog : List Directive) : Bool :=

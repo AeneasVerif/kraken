@@ -53,6 +53,7 @@ def corpus : List String := [
   "imull $-3, (%rsp), %eax",
   "divq %rbx", "div %ecx", "divw 8(%rsp)", "divb %ah", "idivq (%rsp)", "idiv %r8b", "idivl %eax",
   "idivw %dx",
+  "cwd", "cwtd", "cdq", "cltd", "cqo", "cqto",
   -- bitwise
   "testq $1, %rax", "testb %al, (%rsp)", "andq %rax, %rbx", "notq %rax",
   "orw $5, %ax", "xorl %eax, %eax",
@@ -60,16 +61,31 @@ def corpus : List String := [
   "shrw $2, %ax", "sarl %cl, %eax", "shldq $4, %rax, %rbx", "shrd %cl, %ax, (%rsp)",
   "rolq $1, %rax", "rorb %cl, %al", "rclq $1, %rax", "rcrl %cl, (%rsp)",
   "bswap %eax", "bswapq %rax",
-  "tzcnt %rax, %rbx", "tzcntl (%rsp), %eax", "lzcnt %rcx, %rdx", "bsr %eax, %ecx",
-  "popcnt %rax, %rbx", "btcq $3, %rax", "btcl %eax, (%rsp)", "xchgq %rax, (%rsp)",
+  "tzcnt %rax, %rbx", "tzcntl (%rsp), %eax", "lzcnt %rcx, %rdx", "bsf %eax, %ecx", "bsr %eax, %ecx",
+  "popcnt %rax, %rbx", "btq $3, %rax", "btl $3, (%rsp)", "btsq $3, %rax",
+  "btsw $3, (%rsp)", "btrq $3, %rax", "btrw $3, (%rsp)", "btcq $3, %rax", "btcl %eax, (%rsp)",
+  "bt $3, %al", "btsb $3, %al", "btrb $3, %al", "btcb $3, %al", "xchgq %rax, (%rsp)",
   "rorx $7, %rax, %rbx", "shlx %rcx, (%rsp), %rax", "shrx %ecx, %eax, %edx", "sarx %rcx, %rax, %rbx",
+  "andn (%rsp), %rax, %rbx", "andn %ecx, %eax, %edx", "bextr %rcx, (%rsp), %rax", "bextr %ecx, %eax, %edx",
+  "blsi (%rsp), %rax", "blsi %eax, %ebx", "blsmsk (%rsp), %rax", "blsmsk %eax, %ebx",
+  "blsr (%rsp), %rax", "blsr %eax, %ebx", "bzhi %rcx, (%rsp), %rax", "bzhi %ecx, %eax, %edx",
+  "pdep (%rsp), %rax, %rbx", "pdep %ecx, %eax, %edx", "pext (%rsp), %rax, %rbx", "pext %ecx, %eax, %edx",
   -- flag control
   "cld", "std",
+  -- byte-swapping move
+  "movbew (%rsp), %ax", "movbew %ax, (%rsp)", "movbel (%rsp), %eax", "movbel %eax, (%rsp)",
+  "movbeq (%rsp), %rax", "movbeq %rax, (%rsp)", "movbe 3(%rsp), %rbx", "movbe %rbx, 3(%rsp)",
+  -- sign extension of rax / rdx:rax
+  "cbw", "cwde", "cdqe", "cwd", "cdq", "cqo",
   -- control flow
   "foo:\n  jmp foo", "je foo", "jne .L1", "jb foo", "jae foo", "ja foo", "jbe foo",
-  "jl foo", "jle foo", "call foo", "call %rax", "call *%rax", "call *(%rsp)", "call *foo(%rip)",
+  "jl foo", "jle foo", "jrcxz foo", "jecxz foo", "jcxz foo",
+  "loop foo", "loope foo", "loopne foo", "loopl foo", "loopel foo", "loopnel foo",
+  "loopw foo", "loopew foo", "loopnew foo",
+  "call foo", "call %rax", "call *%rax", "call *(%rsp)", "call *foo(%rip)",
   "jmp %rax", "jmp *%rax", "jmp *8(%rax)", "jmp *-8(%rsp)", "jmp *(,%rax,8)", "jmp *(%eax)", "jmp *4096", "jmp *sym",
-  "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", ".align 16", ".align 16, 0x90",
+  "jmp 8(%rax)", "call (%rsp)", "ret", "nop", "nop 5", "nopl (%rax)", "nopw 0(%rax,%rax,1)",
+  "nop %eax", ".align 16", ".align 16, 0x90", ".nop", ".nop 4", ".nops 5", ".nops 0",
   "a:\nb: ret\n\nc:",
   "prefetcht0 (%rax)", "prefetcht1 64(%rsi,%rcx,4)", "prefetcht2 (%eax)",
   "prefetchnta sym(%rip)", "prefetcht0 16(,%rdx,8)", "prefetchnta 4096",
@@ -78,7 +94,11 @@ def corpus : List String := [
   "movaps %xmm3, %xmm4", "vmovaps %ymm0, %ymm1",
   "vmovdqa %ymm3, %ymm4", "vmovdqu (%rsp), %zmm6",
   "addps (%rax), %xmm5", "subps %xmm6, %xmm7",
-  "movdqu (%rsp), %xmm0", "movdqa %xmm1, 16(%rsp)", "paddd (%rax), %xmm2", "pshufb %xmm3, %xmm4",
+  "movdqu (%rsp), %xmm0", "movdqa %xmm1, 16(%rsp)", "movd %edx, %xmm1", "movd %xmm1, %edx",
+  "movd 4(%rsp), %xmm2", "movd %xmm2, (%rsp)", "movq %rdi, %xmm0", "movq %xmm3, %rsi",
+  "movq 8(%rsp), %xmm4", "movq %xmm4, (%rsp)",
+  "paddd (%rax), %xmm2", "pcmpeqb %xmm1, %xmm2", "pcmpeqw (%rax), %xmm3",
+  "pcmpeqd %xmm1, %xmm13", "pcmpeqd 16(%rsp), %xmm2", "pcmpeqq %xmm4, %xmm5", "pshufb %xmm3, %xmm4",
   "pshufd $0x1b, %xmm5, %xmm6", "palignr $8, (%rsp), %xmm7", "pblendw $0xf0, %xmm8, %xmm9",
   "vmovdqu (%rsp), %xmm0", "vmovdqu %ymm1, 32(%rsp)", "vmovdqu %ymm2, %ymm3",
   "vmovd %eax, %xmm4", "vmovd 4(%rsp), %xmm5", "vmovd %xmm6, %r9d", "vmovd %xmm7, (%rsp)",
@@ -87,11 +107,41 @@ def corpus : List String := [
   "sha256rnds2 %xmm0, %xmm2, %xmm1", "sha256rnds2 (%rax), %xmm3", "sha256rnds2 %xmm0, %xmm4", "sha256msg1 %xmm4, %xmm5",
   "sha256msg2 16(%rsp), %xmm6",
   "vmovdqu32 (%rsp), %zmm0", "vmovdqa32 %zmm1, 64(%rsp)", "vpaddd %zmm2, %zmm3, %zmm4",
-  "vpaddd (%rax), %ymm5, %ymm6", "vprord $7, %zmm7, %zmm8", "vpsrld $3, %xmm9, %xmm10",
+  "vpaddd (%rax), %ymm5, %ymm6", "vpcmpeqb %xmm1, %xmm2, %xmm3", "vpcmpeqw (%rax), %ymm4, %ymm5",
+  "vpcmpeqd %ymm1, %ymm7, %ymm8", "vpcmpeqd (%rax), %xmm1, %xmm2", "vpcmpeqq %ymm6, %ymm7, %ymm8",
+  "vpermb %xmm1, %xmm2, %xmm3", "vpermw (%rsi), %ymm4, %ymm5",
+  "vpermd %ymm1, %ymm2, %ymm3", "vpermd (%rsi), %ymm2, %ymm3", "vpermd %zmm1, %zmm2, %zmm3",
+  "vpermq %ymm1, %ymm2, %ymm3", "vpermq (%rsi), %zmm4, %zmm5",
+  "vprord $7, %zmm7, %zmm8", "vpsrld $3, %xmm9, %xmm10",
   "vpternlogd $0xca, %zmm11, %zmm12, %zmm13", "vpternlogd $0x96, 64(%rsp), %zmm14, %zmm31",
   "vpshufb %zmm0, %zmm1, %zmm2", "vpshufb (%rax), %ymm3, %ymm4", "vshufps $0x44, %zmm5, %zmm6, %zmm7",
   "vshufps $0xdd, 64(%rsp), %xmm8, %xmm9", "vpermi2q %zmm10, %zmm11, %zmm12", "vpermi2d (%rsp), %zmm13, %zmm24",
   "vinserti64x4 $1, %ymm14, %zmm15, %zmm16", "vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18",
+  "vpslld $3, %xmm1, %xmm2", "vpslld $10, (%rsp), %ymm3", "vpslld $31, %zmm4, %zmm5",
+  "vpsllw $3, %xmm1, %xmm2", "vpsllq $63, (%rsp), %zmm3", "vpslld %xmm1, %ymm2, %ymm3",
+  "vpsllq (%rax), %zmm4, %zmm5",
+  "vpsrlw $3, %xmm1, %xmm2", "vpsrlq $63, (%rsp), %zmm3", "vpsrld %xmm1, %ymm2, %ymm3",
+  "vpsrlq (%rax), %zmm4, %zmm5",
+  "vprorq $7, %zmm7, %zmm8", "vprorq $63, (%rsp), %ymm9",
+  "vpternlogq $0x96, %zmm1, %zmm2, %zmm3", "vpternlogq $0xe8, 32(%rsp), %ymm4, %ymm5",
+  "paddb (%rax), %xmm2", "paddw %xmm3, %xmm4", "paddq %xmm5, %xmm6",
+  "vpaddb %ymm1, %ymm2, %ymm3", "vpaddw (%rax), %zmm4, %zmm5", "vpaddq %xmm6, %xmm7, %xmm8",
+  "vpermi2w %zmm1, %zmm2, %zmm3", "vpermi2b (%rax), %ymm4, %ymm5",
+  "pand (%rax), %xmm2", "pandn %xmm3, %xmm4", "por 16(%rsp), %xmm5", "pxor %xmm0, %xmm1",
+  "pslld $3, %xmm1", "psllq %xmm2, %xmm3", "psllw (%rax), %xmm4", "psrld $31, %xmm5",
+  "psrlw %xmm6, %xmm7", "psrlq 16(%rsp), %xmm8",
+  "vmovdqa (%rsp), %xmm0", "vmovdqa %ymm1, 32(%rsp)", "vmovdqa %ymm2, %ymm3",
+  "vpand %xmm0, %xmm1, %xmm2", "vpandn (%rax), %ymm3, %ymm4", "vpor %ymm5, %ymm6, %ymm7",
+  "vpxor 32(%rsp), %xmm8, %xmm15",
+  "punpcklbw %xmm1, %xmm2", "punpcklwd (%rax), %xmm3", "punpckldq %xmm4, %xmm5",
+  "punpcklqdq 16(%rsp), %xmm6", "punpckhbw (%rax), %xmm7", "punpckhwd %xmm8, %xmm9",
+  "punpckhdq 16(%rsp), %xmm10", "punpckhqdq %xmm11, %xmm12",
+  "vpunpcklbw %xmm1, %xmm2, %xmm3", "vpunpcklwd (%rax), %ymm4, %ymm5", "vpunpckldq %zmm6, %zmm7, %zmm8",
+  "vpunpcklqdq 32(%rsp), %ymm9, %ymm10", "vpunpckhbw %zmm1, %zmm2, %zmm3", "vpunpckhwd %ymm4, %ymm5, %ymm6",
+  "vpunpckhdq (%rax), %xmm7, %xmm8", "vpunpckhqdq %ymm9, %ymm10, %ymm11",
+  "vperm2i128 $0x20, %ymm1, %ymm2, %ymm3", "vperm2i128 $0x31, (%rax), %ymm4, %ymm5",
+  "pclmulqdq $0x00, %xmm1, %xmm2", "pclmulqdq $0x11, 16(%rsp), %xmm3", "vpclmulqdq $0x01, %xmm1, %xmm2, %xmm3",
+  "vpclmulqdq $0x10, (%rax), %ymm4, %ymm5", "vpclmulqdq $0x11, %zmm6, %zmm7, %zmm31",
   -- data words: a label, a difference of labels, a literal
   ".short sym", "a:\nb:\n  .short b - a", ".short 7",
   ".long sym", "a:\nb:\n  .long b-a", ".long -1",
@@ -124,8 +174,22 @@ run_meta do
 #guard toATT [.word 1 (.label "a"), .word 2 (.label "a"), .word 4 (.int64 3),
     .word 8 (.sub (.label "b") (.label "a"))] == ".byte a\n.short a\n.long 3\n.quad b-a"
 
+-- Nested sums and differences keep parentheses (#291).
+#guard ATT.const (.sub (.label "L") (.sub (.label "M") (.int64 4))) == "L-(M-4)"
+#guard ATT.const (.sub (.label "L") (.add (.label "M") (.int64 4))) == "L-(M+4)"
+#guard ATT.const (.add (.label "L") (.sub (.label "M") (.label "N"))) == "L+(M-N)"
+#guard ATT.const (.sub (.sub (.label "L") (.label "M")) (.int64 4)) == "(L-M)-4"
+#guard ATT.const (.sub (.label "L") (.add (.sub (.label "M") (.label "N")) (.int64 4))) == "L-((M-N)+4)"
+#guard ATT.instr (.regular .W64 .W64
+    (.add (.reg (.low .rax .W64)) (.imm (.sub (.label "L") (.sub (.label "M") (.int64 4)))))) ==
+  "addq $L-(M-4), %rax"
+#guard toATT [.word 8 (.sub (.label "L") (.add (.label "M") (.int64 4)))] == ".quad L-(M+4)"
+
 run_meta do
   assert! ← ["cmove %ax, %bx", "cmovzl %eax, %ebx", "cmovnew %ax, %bx", "cmovnel %eax, %ebx", "cmovneq %rax, %rbx"].allM roundtrips
+  assert! ← ["loopz foo", "loopnz foo", "loopq foo", "loopeq foo", "loopneq foo", "loopzl foo", "loopnzl foo",
+    "loopzw foo", "loopnzw foo", "addr32 loop foo", "addr32 loope foo", "addr32 loopne foo"].allM roundtrips
+  assert! ← ["cbtw", "cwtl", "cltq", "cwtd", "cltd", "cqto"].allM roundtrips
 
 -- Printed form is canonical AT&T.
 run_meta do

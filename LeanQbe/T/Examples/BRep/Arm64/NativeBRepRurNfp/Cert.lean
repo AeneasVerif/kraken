@@ -44,7 +44,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BRep.Arm64.NativeBRepRurNfp
 
-open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbe.T LeanQbe.T.Arm64 Kraken.AArch64
 open LeanQbe.T.Examples.BRep.Src.RurNfpMod
 open LeanQbe.T.Examples.BRep.Build.RurNfp
 open LeanQbe.T.Examples.Flint.Arm64
@@ -97,10 +97,10 @@ public theorem brepRurNfpCode_unique : ∀ (i j : Nat) (l : String),
   simp only [List.map_nil, List.append_nil] at h
   exact h hi hj
 
-@[expose] public noncomputable def ds16 : _root_.Program := chunksCode (SegChunks.allChunks g16)
-@[expose] public noncomputable def ds17 : _root_.Program := chunksCode (SegChunks.allChunks g17)
-@[expose] public noncomputable def ds18 : _root_.Program := chunksCode (SegChunks.allChunks g18)
-@[expose] public noncomputable def ds19 : _root_.Program := chunksCode (SegChunks.allChunks g19)
+@[expose] public noncomputable def ds16 : Program := chunksCode (SegChunks.allChunks g16)
+@[expose] public noncomputable def ds17 : Program := chunksCode (SegChunks.allChunks g17)
+@[expose] public noncomputable def ds18 : Program := chunksCode (SegChunks.allChunks g18)
+@[expose] public noncomputable def ds19 : Program := chunksCode (SegChunks.allChunks g19)
 
 public theorem brepRurNfpCode_eq_flatten :
     brepRurNfpArm64Cert.code =

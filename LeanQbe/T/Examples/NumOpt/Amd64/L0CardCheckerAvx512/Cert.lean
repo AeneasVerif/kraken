@@ -10,13 +10,14 @@ public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.Flat
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.S0
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.S1
 public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.S2
+public import LeanQbe.T.Examples.NumOpt.Amd64.L0CardCheckerAvx512.S3
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module EVEX-512 `LinkedCert` (`Amd64.L0CardCheckerAvx512.Cert`)
 
-Assembles `bwenL0CardCheckerAvx512Cert` (`50` fns: reuses `DualShardAvx512.{cert00,cert01}` for
-the `18` `iv64.h` primitives plus `16` EVEX-512 `L0C1` cert shards across `S0..S2`).
+Assembles `bwenL0CardCheckerAvx512Cert` (`59` fns: reuses `DualShardAvx512.{cert00,cert01}` for
+the `18` `iv64.h` primitives plus `18` EVEX-512 `L0C1` cert shards across `S0..S3`).
 -/
 
 set_option autoImplicit false
@@ -31,7 +32,8 @@ open LeanQbe.T.Examples.NumOpt.Src
   [DualShardAvx512.cert00, DualShardAvx512.cert01,
    certL0c1V8_0, certL0c1V8_1, certL0c1V8_2, certL0c1V8_3, certL0c1V8_4, certL0c1V8_5,
    certL0c1V8_6, certL0c1V8_7, certL0c1V8_8, certL0c1V8_9, certL0c1V8_10,
-   certL0c1V8_11, certL0c1V8_12, certL0c1V8_13, certL0c1V8_14, certL0c1V8_15]
+   certL0c1V8_11, certL0c1V8_12, certL0c1V8_13, certL0c1V8_14, certL0c1V8_15,
+   certL0c1V8_16, certL0c1V8_17]
 
 public theorem bwenL0CardCheckerAvx512_fns_eq :
     (L0CardCheckerAvx512.bwenL0CardCheckerAvx512Mod.inlinePlan l0c1Avx512InlPlan).fns =

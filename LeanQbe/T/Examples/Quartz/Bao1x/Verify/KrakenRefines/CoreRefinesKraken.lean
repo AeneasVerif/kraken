@@ -635,8 +635,8 @@ private theorem machineData_load_al_mono (addr : BitVec 32) (mw : MemWidth)
     unfold Kraken.require_access at h ⊢; dsimp only at h ⊢
     have h0 : (match Mem.loadInt d0.dmem addr mw.bytes with
         | some i => ret0 (BitVec.ofInt mw.bits i) d0
-        | none => .nonmem_load d0.dmem addr mw.bits
-            fun v dmem => ret0 v { d0 with dmem }).All Q0 := by
+        | none => .nonmem_load d0.dmem addr mw.bytes
+            fun bs dmem => ret0 (.ofBytes mw.bits bs) { d0 with dmem }).All Q0 := by
       split at h <;> exact h
     cases hld : Mem.loadInt d0.dmem addr mw.bytes with
     | none => rw [hld] at h0; exact False.elim h0
@@ -659,7 +659,8 @@ private theorem machineData_store_al_mono (addr : BitVec 32) {mw : MemWidth} (v 
     unfold Kraken.require_access at h ⊢; dsimp only at h ⊢
     have h0 : (match Mem.loadInt d0.dmem addr mw.bytes with
         | some _ => ret0 { d0 with dmem := Mem.storeInt d0.dmem addr mw.bytes v.toInt }
-        | none => .nonmem_store d0.dmem addr v fun dmem => ret0 { d0 with dmem }).All Q0 := by
+        | none => .nonmem_store d0.dmem addr (v.toBytes mw.bytes)
+            fun dmem => ret0 { d0 with dmem }).All Q0 := by
       split at h <;> exact h
     cases hld : Mem.loadInt d0.dmem addr mw.bytes with
     | none => rw [hld] at h0; exact False.elim h0
@@ -722,8 +723,8 @@ private theorem machineData_load_accessStart_in_dmem (addr : BitVec 32) (mw : Me
     unfold Kraken.require_access at h; dsimp only at h
     have h0 : (match Mem.loadInt d0.dmem a mw.bytes with
         | some i => ret0 (BitVec.ofInt mw.bits i) d0
-        | none => .nonmem_load d0.dmem a mw.bits
-            fun v dmem => ret0 v { d0 with dmem }).All Q0 := by
+        | none => .nonmem_load d0.dmem a mw.bytes
+            fun bs dmem => ret0 (.ofBytes mw.bits bs) { d0 with dmem }).All Q0 := by
       split at h <;> exact h
     cases hld : Mem.loadInt d0.dmem a mw.bytes with
     | none => rw [hld] at h0; exact False.elim h0
@@ -748,7 +749,8 @@ private theorem machineData_store_accessStart_in_dmem (addr : BitVec 32) {mw : M
     unfold Kraken.require_access at h; dsimp only at h
     have h0 : (match Mem.loadInt d0.dmem a mw.bytes with
         | some _ => ret0 { d0 with dmem := Mem.storeInt d0.dmem a mw.bytes v.toInt }
-        | none => .nonmem_store d0.dmem a v fun dmem => ret0 { d0 with dmem }).All Q0 := by
+        | none => .nonmem_store d0.dmem a (v.toBytes mw.bytes)
+            fun dmem => ret0 { d0 with dmem }).All Q0 := by
       split at h <;> exact h
     cases hld : Mem.loadInt d0.dmem a mw.bytes with
     | none => rw [hld] at h0; exact False.elim h0

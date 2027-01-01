@@ -137,9 +137,9 @@ theorem lkSfModeVArm64Cert_sub :
   exact hsub
 
 private theorem noLitAddrProgRo_nil :
-    Arm64.Native.noLitAddrProgRo ([] : _root_.Program) = true := rfl
+    Arm64.Native.noLitAddrProgRo ([] : Kraken.AArch64.Program) = true := rfl
 
-private theorem noLitAddrProgRo_append_true {a b : _root_.Program}
+private theorem noLitAddrProgRo_append_true {a b : Kraken.AArch64.Program}
     (ha : Arm64.Native.noLitAddrProgRo a = true)
     (hb : Arm64.Native.noLitAddrProgRo b = true) :
     Arm64.Native.noLitAddrProgRo (List.append a b) = true := by

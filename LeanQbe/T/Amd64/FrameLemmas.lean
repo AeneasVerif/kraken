@@ -21,7 +21,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open Std Std.ExtHashMap
+open Std Std.ExtHashMap Kraken.X64
 open scoped LeanQbe.T.FC LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 /-! ## 1. Frame size arithmetic and address helpers -/

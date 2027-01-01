@@ -242,12 +242,12 @@ theorem lkSfV2AccelCbX64Cert_sub :
   rw [lkSfV2AdX64Cert_code_eq, lkSfV2AccelCbX64Cert_code_eq]
   exact hsub
 
-theorem lkSfV2AdX64_noBareRel_append (a b : _root_.Program)
+theorem lkSfV2AdX64_noBareRel_append (a b : Kraken.X64.Program)
     (ha : noBareRelLabelProg a = true) (hb : noBareRelLabelProg b = true) :
     noBareRelLabelProg (a ++ b) = true := by
   rw [noBareRelLabelProg_append, ha, hb]; rfl
 
-theorem lkSfV2AdX64_abiClean_append (a b : _root_.Program)
+theorem lkSfV2AdX64_abiClean_append (a b : Kraken.X64.Program)
     (ha : abiClean a = true) (hb : abiClean b = true) :
     abiClean (a ++ b) = true := by
   rw [abiClean_append, ha, hb]; rfl

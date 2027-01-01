@@ -4,9 +4,11 @@ public import Kraken.AArch64.Syntax
 
 @[expose] public section
 
+namespace Kraken.AArch64
+
 def ConstExpr.usedLabels : ConstExpr → List Label
   | .label l => [l]
-  | .int64 _ | .before_current_instruction | .after_current_instruction => []
+  | .int64 _ | .after_current_instruction => []
   | .add a b | .sub a b => a.usedLabels ++ b.usedLabels
   | .pg_hi21 e | .lo12 e => e.usedLabels
 
@@ -57,13 +59,17 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .LSLV _ _ _ | .LSRV _ _ _ | .ASRV _ _ _ | .RORV _ _ _
   | .CSEL _ _ _ _ | .CSINC _ _ _ _ | .CSINV _ _ _ _ | .CSNEG _ _ _ _
   | .CCMP_reg _ _ _ _ | .CCMP_imm _ _ _ _ | .CCMN_reg _ _ _ _ | .CCMN_imm _ _ _ _
-  | .BLR _ | .BR _ | .RET _ | .NOP => []
+  | .BLR _ | .BR _ | .RET _ | .NOP | .DMB _ | .DSB _ | .ISB => []
 
 def Instr.usedLabels (i : Instr) : List Label := i.operation.usedLabels
 
 def Directive.usedLabels : Directive → List Label
   | .instr i => i.usedLabels
   | .word _ e => e.usedLabels
-  | .label _ | .byteArray _ => []
+  | .label _ | .byteArray _ | .align _ _ | .nop _ | .nops _ => []
 
 def Program.usedLabels (p : Program) : List Label := p.flatMap Directive.usedLabels
+
+abbrev Program.LabelClosed (p : Program) : Prop := p.usedLabels ⊆ Kraken.Program.labels p
+
+end Kraken.AArch64

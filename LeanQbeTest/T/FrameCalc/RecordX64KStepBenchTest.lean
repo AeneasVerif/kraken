@@ -30,6 +30,7 @@ set_option framecalc.check true
 
 namespace LeanQbeTest.T.FrameCalc.RecordX64KStepBenchTest
 
+open Kraken.X64
 open Std Std.ExtHashMap Kraken.X64.Parser
 open Kraken (WellFormedLayout)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
@@ -66,7 +67,7 @@ typedef struct {
 "
 
 private abbrev x64W : Nat :=
-  instToExprWidth.toExpr.match_1 (fun _ => Nat)
+  instToStringWidth.match_1 (fun _ => Nat)
     (@AddressSize.address_size (AddressSize.mk Width.W64))
     (fun _ => 8) (fun _ => 16) (fun _ => 32) (fun _ => 64)
 

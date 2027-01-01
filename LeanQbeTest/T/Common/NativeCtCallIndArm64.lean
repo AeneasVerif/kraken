@@ -26,6 +26,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Common.NativeCtCallIndArm64
 
+open Kraken.AArch64
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64
 open LeanQbe.T.Arm64.Native LeanQbe.T.Arm64.AsmV2.NativeBridge
 

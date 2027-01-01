@@ -26,6 +26,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Common.CtByteSemX64
 
+open Kraken.X64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Native.Curve25519Limbs
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
@@ -439,8 +440,8 @@ public theorem x64_neg_addMod25519_limbs_wrapper_secret_branch_rejected :
 
 private def evalImmZero : Nat → ConstExpr → Except String (BitVec 32) := fun _ _ => .ok 0#32
 
-private def encodeStraightLineBytes (insns : List _root_.Instr) : Option ByteArray :=
-  let rec go : List _root_.Instr → List UInt8 → Option ByteArray
+private def encodeStraightLineBytes (insns : List Kraken.X64.Instr) : Option ByteArray :=
+  let rec go : List Kraken.X64.Instr → List UInt8 → Option ByteArray
     | [], acc => some (ByteArray.mk acc.toArray)
     | ins :: rest, acc =>
       match encodeNonBranchPacket evalImmZero ins with

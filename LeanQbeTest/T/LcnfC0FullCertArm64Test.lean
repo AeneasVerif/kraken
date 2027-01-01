@@ -31,6 +31,7 @@ section
 
 namespace LeanQbeTest.T.LcnfC0FullCertArm64Test
 
+open Kraken.AArch64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64
 open Kraken (Labels)

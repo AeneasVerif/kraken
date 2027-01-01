@@ -20,6 +20,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 
 /-! ## 1. `Bridge0.ofTFlatModule` + `Module.checkAcyclic` + `ModuleOk` Pipeline -/
 
@@ -739,7 +740,7 @@ theorem building `h := x64ScalarLayout.layoutOf (code ++ exits ++ extProg)` so e
 in `externs` are genuinely defined and verified inside `h`. -/
 theorem bridge_leanqbe0Compile_linked_layout {Γ : Env}
     (tfs : List Frontend.C0.TFlatFn) (externs : List Extern) (exits : List Sym)
-    (extProg : List _root_.Directive)
+    (extProg : List Kraken.X64.Directive)
     {mod : TFlatModule0} {tbl : List (Sym × Sym0)} {dirs : List Dir0} {maxSl : UInt32}
     {extBounds modBounds : List (Sym0 × Nat)} {nX : Nat}
     (hof : ofTFlatModule tfs externs exits = .ok (mod, tbl))

@@ -402,7 +402,10 @@ theorem cw_step_mmio_sw_grow (env : MmioEnv 32) {x : BitVec 32} {st : MmioState 
         (Kraken.require_access Kraken.Effects.require_write_access a b k) uCause =
       evalEffectsMmio PrivMode.M env orig st.tick st.mmioLog (k ()) uCause := by
     intro orig k a b; unfold Kraken.require_access; dsimp only; split <;> rfl
-  rw [hReq, hNone]; simp only [evalEffectsMmio, BitVec.setWidth_eq, cw_pc64_to32]; rfl
+  rw [hReq, hNone]
+  simp only [evalEffectsMmio, BitVec.setWidth_eq, Int.toBytes_length,
+    BitVec.ofInt_ofBytes_toBytes 32 4 rfl, cw_pc64_to32]
+  rfl
 
 end -- public section
 
@@ -1130,15 +1133,16 @@ private theorem cw_evalEffectsMmio_log_extends (env : MmioEnv 32) (orig : Machin
     rcases hEval with ⟨_, rfl⟩; exact ⟨[], rfl⟩
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact ih () log hEval
-  | nonmem_load dmem addr bits cont ih =>
+  | nonmem_load dmem addr bytes cont ih =>
     simp only [evalEffectsMmio] at hEval
     obtain ⟨pfx, hp⟩ := ih _ dmem _ hEval
-    exact ⟨pfx ++ [.read addr (BitVec.zeroExtend 32 (env.mmioRead tick addr bits)) bits], by
-      rw [hp, List.append_assoc]; rfl⟩
-  | nonmem_store dmem addr val cont ih =>
+    exact ⟨pfx ++ [.read addr (BitVec.zeroExtend 32 (env.mmioRead tick addr (bytes * 8)))
+      (bytes * 8)], by rw [hp, List.append_assoc]; rfl⟩
+  | nonmem_store dmem addr bs cont ih =>
     simp only [evalEffectsMmio] at hEval
     obtain ⟨pfx, hp⟩ := ih dmem _ hEval
-    exact ⟨pfx ++ [.write addr (BitVec.zeroExtend 32 val) _], by rw [hp, List.append_assoc]; rfl⟩
+    exact ⟨pfx ++ [.write addr (BitVec.ofBytes 32 bs) (bs.length * 8)], by
+      rw [hp, List.append_assoc]; rfl⟩
   | unimplemented msg =>
     dsimp only [evalEffectsMmio] at hEval
     split at hEval
@@ -1148,7 +1152,7 @@ private theorem cw_evalEffectsMmio_log_extends (env : MmioEnv 32) (orig : Machin
   | gp_unaligned _ _ =>
     simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at hEval
     rcases hEval with ⟨_, rfl⟩; exact ⟨[], rfl⟩
-  | divide_error | unaligned_sp _ | undefined _ => cases hEval
+  | divide_error | unaligned_sp _ | nonmem_rmw _ _ _ _ _ _ | undefined _ => cases hEval
 
 private theorem cw_countDigestReads_read32 (addr val : BitVec 32) (log : List (MmioEvent 32)) :
     countDigestReads (MmioEvent.read addr val 32 :: log) =
@@ -1175,21 +1179,24 @@ private theorem cw_evalEffectsMmio_withDigestFrom_zero (t0 : Nat) (env0 : MmioEn
     (hZero : countDigestReads log' = countDigestReads log) :
     evalEffectsMmio bao1xCfg.priv env0 orig tick log e uCause = some (s', log') := by
   induction e generalizing log with
-  | done _ | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _ | undefined _ =>
+  | done _ | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
+  | nonmem_rmw _ _ _ _ _ _ | undefined _ =>
     exact hEval
   | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
     exact ih () log hEval hZero
-  | @nonmem_store dmem addr bits val cont ih =>
+  | nonmem_store dmem addr bs cont ih =>
     simp only [evalEffectsMmio] at hEval ⊢
-    have hEqC : countDigestReads (MmioEvent.write addr (BitVec.zeroExtend 32 val) bits :: log) =
-        countDigestReads log := by simp [countDigestReads]
+    have hEqC : countDigestReads (MmioEvent.write addr (BitVec.ofBytes 32 bs) (bs.length * 8) ::
+        log) = countDigestReads log := by simp [countDigestReads]
     exact ih dmem _ hEval (by rw [hZero, hEqC])
-  | nonmem_load dmem addr bits cont ih =>
+  | nonmem_load dmem addr bytes cont ih =>
     simp only [evalEffectsMmio] at hEval ⊢
+    let bits := bytes * 8
     let ev := MmioEvent.read addr
       (BitVec.zeroExtend 32 ((withDigestFrom t0 env0 msg).mmioRead tick addr bits)) bits
     obtain ⟨pfx, hp⟩ := cw_evalEffectsMmio_log_extends (withDigestFrom t0 env0 msg) orig tick
-      (ev :: log) (cont ((withDigestFrom t0 env0 msg).mmioRead tick addr bits) dmem) uCause hEval
+      (ev :: log) (cont (((withDigestFrom t0 env0 msg).mmioRead tick addr bits).toBytes bytes)
+        dmem) uCause hEval
     have hCnt : countDigestReads log' = countDigestReads pfx + countDigestReads (ev :: log) := by
       rw [hp, countDigestReads_append]
     have hGe : countDigestReads log ≤ countDigestReads (ev :: log) := by
@@ -1202,11 +1209,11 @@ private theorem cw_evalEffectsMmio_withDigestFrom_zero (t0 : Nat) (env0 : MmioEn
         exfalso
         have h1 : bits = 32 ∧ isCombohashDigestAddrB addr = true := by
           simp only [Bool.and_eq_true, beq_iff_eq] at hB; exact hB
-        rcases h1 with ⟨rfl, hD⟩
+        rcases h1 with ⟨hBits, hD⟩
         unfold isCombohashDigestAddrB at hD
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hD
         have hEvDig : countDigestReads (ev :: log) = 1 + countDigestReads log := by
-          dsimp only [ev]; rw [cw_countDigestReads_read32, ite_eq_left ⟨hD.1.1, hD.1.2⟩]
+          dsimp only [ev]; rw [hBits, cw_countDigestReads_read32, ite_eq_left ⟨hD.1.1, hD.1.2⟩]
         omega
     have hRdEq : (withDigestFrom t0 env0 msg).mmioRead tick addr bits =
       env0.mmioRead tick addr bits := by
@@ -1215,7 +1222,7 @@ private theorem cw_evalEffectsMmio_withDigestFrom_zero (t0 : Nat) (env0 : MmioEn
       · rfl
       · simp [hNotDig]
     rw [hRdEq] at hEval
-    exact ih (env0.mmioRead tick addr bits) dmem (MmioEvent.read addr
+    exact ih ((env0.mmioRead tick addr bits).toBytes bytes) dmem (MmioEvent.read addr
       (BitVec.zeroExtend 32 (env0.mmioRead tick addr bits)) bits :: log) hEval (by
         have hEvEq : MmioEvent.read addr
             (BitVec.zeroExtend 32 (env0.mmioRead tick addr bits)) bits = ev := by

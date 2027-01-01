@@ -65,30 +65,30 @@ open LeanQbeTest.T.Lk4fSfV3BudgetX64Emit
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArm "Lk4fSfV3BudgetX64Img"
 
-private noncomputable def v3DecFlatCode : _root_.Program := lkSfV3DecX64Cert.code
-private noncomputable def v3IndTcWrapFlatCode : _root_.Program := lkSfV3IndTcWrapX64Cert.code
-private noncomputable def v3IndEntryFlatCode : _root_.Program := lkSfV3IndEntryX64Cert.code
-private noncomputable def v3GuardCbFlatCode : _root_.Program := lkSfV3GuardCbX64Cert.code
-private noncomputable def v3CecFdFlatCode : _root_.Program := FrontDoor.cecFdLC.code
-private noncomputable def v3CecFdWrapFlatCode : _root_.Program := mbCecFdWrapCert.code
+private noncomputable def v3DecFlatCode : Kraken.X64.Program := lkSfV3DecX64Cert.code
+private noncomputable def v3IndTcWrapFlatCode : Kraken.X64.Program := lkSfV3IndTcWrapX64Cert.code
+private noncomputable def v3IndEntryFlatCode : Kraken.X64.Program := lkSfV3IndEntryX64Cert.code
+private noncomputable def v3GuardCbFlatCode : Kraken.X64.Program := lkSfV3GuardCbX64Cert.code
+private noncomputable def v3CecFdFlatCode : Kraken.X64.Program := FrontDoor.cecFdLC.code
+private noncomputable def v3CecFdWrapFlatCode : Kraken.X64.Program := mbCecFdWrapCert.code
 private noncomputable def v3AriscaDedupChunks :
     List (CompiledChunk x64Target x64LegalTarget [] 0) :=
   ariscaX64Cert.chunks.take 3 ++ ariscaX64Cert.chunks.drop 4
-private noncomputable def v3ArD0 : _root_.Program := chunksCode (v3AriscaDedupChunks.take 8)
-private noncomputable def v3ArD1 : _root_.Program :=
+private noncomputable def v3ArD0 : Kraken.X64.Program := chunksCode (v3AriscaDedupChunks.take 8)
+private noncomputable def v3ArD1 : Kraken.X64.Program :=
   chunksCode ((v3AriscaDedupChunks.drop 8).take 8)
-private noncomputable def v3ArD2 : _root_.Program :=
+private noncomputable def v3ArD2 : Kraken.X64.Program :=
   chunksCode ((v3AriscaDedupChunks.drop 16).take 8)
-private noncomputable def v3ArD3 : _root_.Program :=
+private noncomputable def v3ArD3 : Kraken.X64.Program :=
   chunksCode ((v3AriscaDedupChunks.drop 24).take 8)
-private noncomputable def v3ArD4 : _root_.Program :=
+private noncomputable def v3ArD4 : Kraken.X64.Program :=
   chunksCode ((v3AriscaDedupChunks.drop 32).take 8)
-private noncomputable def v3ArD5 : _root_.Program := chunksCode (v3AriscaDedupChunks.drop 40)
-private noncomputable def v3LratFlatCode : _root_.Program := lratCert.code
-private noncomputable def v3OrderFlatCode : _root_.Program := NativeGrindLinarith.orderCert.code
+private noncomputable def v3ArD5 : Kraken.X64.Program := chunksCode (v3AriscaDedupChunks.drop 40)
+private noncomputable def v3LratFlatCode : Kraken.X64.Program := lratCert.code
+private noncomputable def v3OrderFlatCode : Kraken.X64.Program := NativeGrindLinarith.orderCert.code
 
 private meta def mkOneShardExprV3 (nm : Lean.Name) : Lean.MetaM Lean.Expr := do
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy
   let consC := Lean.mkApp (Lean.mkConst ``List.cons [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
@@ -117,7 +117,7 @@ public section
 
 run_cmd do
   let ns ← Lean.getCurrNamespace
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let listDirTy := Lean.mkApp (Lean.mkConst ``List [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy

@@ -19,6 +19,8 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
+open Kraken.X64
+
 /-! ## 1. `ByteArray.mk xs.toArray` Readback & `List UInt8` Indexing -/
 
 @[scoped grind =]

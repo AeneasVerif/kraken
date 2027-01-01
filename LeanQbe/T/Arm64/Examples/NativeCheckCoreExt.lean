@@ -36,6 +36,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Examples.NativeCheckCoreExt
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Native.ExampleKit
+open Kraken.AArch64
 open LeanQbe.T.Examples.Cpc.Wire
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
@@ -57,8 +58,8 @@ run_cmd do
   let ns ← getCurrNamespace
   let imgNm := ns ++ `cceImg
   let shardNs := imgNm ++ `shards
-  let dirTy := mkConst ``_root_.Directive
-  let progTy := mkConst ``_root_.Program
+  let dirTy := mkConst ``Kraken.AArch64.Directive
+  let progTy := mkConst ``Kraken.AArch64.Program
   let progE ← liftTermElabM <| elabChecked (← `(LeanQbe.T.LinkedCert.code cceArm64Cert)) progTy
   let numShards := 23
   let mut dsNames : Array Name := Array.mkEmpty numShards

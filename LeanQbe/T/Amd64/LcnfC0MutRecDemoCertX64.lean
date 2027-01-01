@@ -33,6 +33,7 @@ public section
 namespace LeanQbe.T.Amd64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF
+open Kraken.X64
 open Kraken (Labels)
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 

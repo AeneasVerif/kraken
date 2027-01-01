@@ -46,6 +46,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Amd64AsmV2Test
 
+open Kraken.X64
 open Lean Lean.Meta
 open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Asm
 open LeanQbeTest.T.Common.Fixtures
@@ -70,7 +71,7 @@ theorem x64V2Cert_codeBlob_sound
     (hasm : assembleX64With rc x64V2Cert.code entry? = .ok blob) (baseAddr : Int64)
     (Γ : Env) (hwf : ∀ f ∈ certMod.fns, f.Wf)
     (hwp : ∀ f ∈ certMod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
-    ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
+    ∃ (effProg : Kraken.X64.Program) (k₀ : Nat) (h : _root_.Host),
       h.prog = effProg ∧ h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
       x64V2Cert.code.IsInfixAt h.prog k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
@@ -89,7 +90,7 @@ theorem x64V2Scc_codeBlob_sound
     {rc : RelaxChoices} {entry? : Option String} {blob : CodeBlob}
     (hasm : assembleX64With rc x64V2Scc.code entry? = .ok blob) (baseAddr : Int64)
     (hwf : ∀ f ∈ certMod.fns, f.Wf) :
-    ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
+    ∃ (effProg : Kraken.X64.Program) (k₀ : Nat) (h : _root_.Host),
       h.prog = effProg ∧ h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
       x64V2Scc.code.IsInfixAt h.prog k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
@@ -111,7 +112,7 @@ private meta def r (g : Reg64) (w : Width) : Reg w := .low g w
 private meta def rm (g : Reg64) (w : Width) : RegOrMem w := .reg (.low g w)
 private meta def opR (g : Reg64) (w : Width) : Operand w := .reg (.low g w)
 private meta def opI {w : Width} (v : Int64) : Operand w := .imm (.int64 v)
-private meta def ins (w : Width) (op : Operation w) : _root_.Directive :=
+private meta def ins (w : Width) (op : Operation w) : Kraken.X64.Directive :=
   .instr (.regular .W64 w op)
 
 private meta def addrZero : AddrExpr := { base := some (.reg .rax), idx := none, disp := .int64 0 }
@@ -130,7 +131,7 @@ private meta def addrRipNum : AddrExpr := { base := some .rip, idx := none, disp
 private meta def allCondCodes : List CondCode :=
   [.o, .no, .c, .nc, .z, .nz, .be, .a, .s, .ns, .p, .np, .l, .ge, .le, .g]
 
-meta def allOpsTestProg : _root_.Program :=
+meta def allOpsTestProg : Kraken.X64.Program :=
   [ .label "entry_fn"
   , ins .W64 (.push (.regOrMem (.reg (r .rbp .W64))))
   , ins .W64 (.push (.regOrMem (.reg (r .r15 .W64))))
@@ -238,7 +239,7 @@ meta def allOpsTestProg : _root_.Program :=
   , ins .W64 .ret
   ]
 
-private meta def branchRelaxProg : _root_.Program :=
+private meta def branchRelaxProg : Kraken.X64.Program :=
   [ .label "fn0"
   , ins .W64 (.jcc .z "fn1")
   , ins .W64 (.jmp (.rel (.sub (.label "fn1") .after_current_instruction)))
@@ -307,7 +308,7 @@ private meta def checkCodeBlobRoundtripAndRelax : IO Unit := do
   | .ok _ => throw <| IO.userError "tampered CodeBlob.ofBin unexpectedly passed"
   | .error _ => pure ()
   -- .byteArray + .word (1/2/4/8) coverage
-  let dataProg : _root_.Program :=
+  let dataProg : Kraken.X64.Program :=
     [ .label "d0"
     , ins .W64 (.jmp (.rel (.sub (.label "d1") .after_current_instruction)))
     , .byteArray ⟨#[0x90, 0x90]⟩
@@ -360,7 +361,7 @@ private meta def countDisasmBytesAndInsns (outText : String) : Nat × Nat :=
         else (bytesAcc, insnsAcc)
       | _ => (bytesAcc, insnsAcc)) (0, 0)
 
-private meta def checkObjdumpParity (tag : String) (prog : _root_.Program)
+private meta def checkObjdumpParity (tag : String) (prog : Kraken.X64.Program)
     (entry? : Option String) (verifyReadelf : Bool := false) : IO (Nat × Nat × Nat) := do
   let blob ← IO.ofExcept <| assembleX64 prog entry?
   let elfBytes ← IO.ofExcept <| serializeCodeBlobElf64 blob "main_fn"
@@ -406,7 +407,7 @@ private meta def checkObjdumpParity (tag : String) (prog : _root_.Program)
   finally
     try IO.FS.removeFile tmpPath catch _ => pure ()
 
-private meta def compileCorpus (tag : String) (m : LeanQbe.T.Module) : IO _root_.Program := do
+private meta def compileCorpus (tag : String) (m : LeanQbe.T.Module) : IO Kraken.X64.Program := do
   match Driver.compileFns x64Isa x64LegalTarget m.fns with
   | .ok dirs => pure (dirs ++ m.exits.map x64Frame.label)
   | .error e => throw <| IO.userError s!"{tag}: Driver.compileFns failed: {e}"

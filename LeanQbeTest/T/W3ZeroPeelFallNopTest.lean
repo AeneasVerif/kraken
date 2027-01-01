@@ -276,7 +276,7 @@ theorem switchHeavyAffineFn_zp_wf : (Func.zeroPeel switchHeavyAffineFn).Wf :=
 open LeanQbeTest.T.Common.StrUtil (countLinesEq)
 
 -- 4a. x86-64 (`LeanQbe.T.Amd64.PrintATTAlign`)
-private def x64Nop : Directive := .instr (.regular .W64 .W64 (.nop 1))
+private def x64Nop : Directive := .instr (.regular .W64 .W64 .nop)
 private def x64Ret : Directive := .instr (.regular .W64 .W64 .ret)
 private def x64Jcc (cc : CondCode) (l : Label) : Directive :=
   .instr (.regular .W64 .W64 (.jcc cc l))

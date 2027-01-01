@@ -33,6 +33,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Examples.NativeAriscaCheck
 
 open Std Std.ExtHashMap
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Proofs.Full
@@ -74,12 +75,12 @@ private noncomputable def segs4 : List (SegChunks armTarget armLegalTarget [] 0 
 private noncomputable def segs5 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
   [AriscaCertFnDoGate.cert, AriscaCertS4.cert.part0]
 
-private noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks segs0)
-private noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks segs1)
-private noncomputable def ds2 : _root_.Program := chunksCode (SegChunks.allChunks segs2)
-private noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks segs3)
-private noncomputable def ds4 : _root_.Program := chunksCode (SegChunks.allChunks segs4)
-private noncomputable def ds5 : _root_.Program := chunksCode (SegChunks.allChunks segs5)
+private noncomputable def ds0 : Program := chunksCode (SegChunks.allChunks segs0)
+private noncomputable def ds1 : Program := chunksCode (SegChunks.allChunks segs1)
+private noncomputable def ds2 : Program := chunksCode (SegChunks.allChunks segs2)
+private noncomputable def ds3 : Program := chunksCode (SegChunks.allChunks segs3)
+private noncomputable def ds4 : Program := chunksCode (SegChunks.allChunks segs4)
+private noncomputable def ds5 : Program := chunksCode (SegChunks.allChunks segs5)
 
 private theorem ariscaSegs_eq :
     ariscaArm64Segs = segs0 ++ (segs1 ++ (segs2 ++ (segs3 ++ (segs4 ++ segs5)))) := rfl

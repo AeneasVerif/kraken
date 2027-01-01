@@ -8,6 +8,7 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.SepTree
 import LeanQbe.T.Native.Std3Guard
 meta import Kraken.Mem
+meta import Lean.Elab.Command
 
 /-!
 # `LimbGrindV2Test`: Unit Tests for Auto-Wired `LimbGrind V2`, `@[fc_limb]`, & `c0_limb`
@@ -152,9 +153,36 @@ theorem test_bitLen_bridge (n : Nat) (hn : n ≠ 0) (k : Nat) :
     mockBitLen (n * 2 ^ k) = mockBitLen n + k := by
   c0_limb [bitLen_mul_two_pow hn k]
 
+/-! ## 4b. Concurrent `Elab.async` Cache & `try`-Rollback Regression Tests -/
+
+private def asyncLimbUnfold : List Nat → Nat
+  | [] => 0
+  | x :: xs => x + 2 ^ 64 * asyncLimbUnfold xs
+
+attribute [local fc_limb unfold] asyncLimbUnfold
+
+theorem test_limb_async_race_early
+    (a b : BitVec 64) (hab : b.toNat ≤ a.toNat) (u0 u1 : Nat) :
+    (BitVec.ult a b = false) ∧ (asyncLimbUnfold [u0, u1] = u0 + 2 ^ 64 * u1) := by
+  have _d1 : (List.range 60).length = 60 := by decide
+  have _d2 : (List.range 60).length = 60 := by decide
+  constructor
+  · try (c0_limb; fail)
+    c0_limb
+  · try (c0_limb; fail)
+    c0_limb
+
+theorem test_limb_async_race_late
+    (a b : BitVec 64) (hab : b.toNat ≤ a.toNat) (u0 u1 : Nat) :
+    (BitVec.ult a b = false) ∧ (asyncLimbUnfold [u0, u1] = u0 + 2 ^ 64 * u1) := by
+  constructor <;> c0_limb
+
 /-! ## 5. Strict `<= std3` Axiom & E-Match Lint Checks -/
 
 #grind_lint check in LeanQbe.T.LimbGrind
+
+#assert_std3 test_limb_async_race_early
+#assert_std3 test_limb_async_race_late
 
 #assert_std3 test_autowired_c0_grind_evalRadix_and_limbsVal
 #assert_std3 test_symbolic_mul1_inv_step
@@ -166,6 +194,18 @@ theorem test_bitLen_bridge (n : Nat) (hn : n ≠ 0) (k : Nat) :
 #assert_std3 test_fc_limb_karatsuba_nat_sub
 #assert_std3 test_radixBound_and_prod_sum_bound
 #assert_std3 test_bitLen_bridge
+
+meta section
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  let hasSub (s sub : String) : Bool := (s.splitOn sub).length > 1
+  for (declName, _) in env.constants.map₂.toList do
+    let n := declName.toString
+    if (hasSub n "test_limb_async_race_early" ||
+        hasSub n "test_limb_async_race_late") && hasSub n "_simp_" then
+      throwError "async cache regression: unexpected `_simp_` aux lemma minted: {n}"
+end
 
 end
 

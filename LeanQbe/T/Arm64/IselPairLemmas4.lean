@@ -23,7 +23,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64
 
 open Std
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-! ## 1. `unitHost`, `PairAddr`, `PairHost`, `ChunkPos`, `mapChunksPos`, `pairAddrOf` -/
 
@@ -46,7 +46,7 @@ private theorem unitLayout_sizeBefore_aux (n : Nat) (l : List Directive)
     | succ k' =>
       have hd := hl d List.mem_cons_self
       cases d with
-      | label _ | byteArray _ | word _ _ => nomatch hd
+      | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => nomatch hd
       | instr ins =>
         have hk' : k' ≤ rest.length := Nat.le_of_succ_le_succ hk
         have hih := ih (n + 1) (fun x hx => hl x (List.mem_cons_of_mem _ hx)) k' hk'
@@ -92,7 +92,7 @@ public theorem unitHost_size {c : List Directive} (hc : ∀ d ∈ c, isPureDir d
   rw [Kraken.LayoutSpec.toLayout_size unitLayout hi]
   have hd := hc d (List.mem_of_getElem? hi)
   cases d with
-  | label _ | byteArray _ | word _ _ => nomatch hd
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => nomatch hd
   | instr _ => rfl
 
 public theorem unitHost_addrOf_inj {c : List Directive} (hc : ∀ d ∈ c, isPureDir d = true)
@@ -135,7 +135,7 @@ public theorem unitHost_step1_end {c : List Directive} (hc : ∀ d ∈ c, isPure
   have hd : Host.exe.directivesAtAddress (Host.addrOf c.length) = [] := by
     rw [Kraken.Executable.directivesAtAddress, hdw]; rfl
   change step1 Host.exe ⟨s, Host.addrOf c.length⟩ P ↔ _
-  dsimp only [step1, _root_.Executable.step]
+  dsimp only [step1, Executable.step]
   rw [hd]; rfl
 
 private theorem host_instr_size_pos {h : Host} {j : Nat} {ins : Instr}
@@ -1068,7 +1068,7 @@ public theorem effects_all_mono {eff : Effects} {P Q : MachineState → Prop}
   induction eff with
   | done a => exact hm a h
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact h
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact h
   | undefined _ ih => exact fun v => ih v (h v)
   | require_read_access _ _ ih | require_write_access _ _ ih
   | require_exec_access _ _ ih => exact ih () h
@@ -1181,7 +1181,7 @@ private theorem eventually_of_interpList (hp : PairHost) {P : MachineState → P
     have hdk : hp.base.prog[k]? = some d := by simpa using hprog 0 (by simp)
     have hpos : 0 < Host.layout.size k := by
       cases d with
-      | label _ | byteArray _ | word _ _ => nomatch hdP
+      | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => nomatch hdP
       | instr _ => exact host_instr_size_pos hdk
     have hsplit :
         (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
@@ -1905,7 +1905,7 @@ public theorem origProg_pure_step {hp : PairHost} {idx : Nat} {d : Directive}
         (fun ms => post ⟨ms.data, pairAddrOf hp (idx + 1)⟩)) :
     pairMach.step hp ⟨sd, pairAddrOf hp idx⟩ post := by
   cases hd : d with
-  | label _ | byteArray _ | word _ _ => rw [hd] at hpure; nomatch hpure
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => rw [hd] at hpure; nomatch hpure
   | instr ins =>
     rw [hd] at hget hrun
     letI := hp.base

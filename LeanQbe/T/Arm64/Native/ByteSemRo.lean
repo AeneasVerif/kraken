@@ -25,6 +25,7 @@ namespace LeanQbe.T.Arm64.Native
 
 open Std Std.ExtHashMap
 open Kraken (Labels)
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.AsmV2 LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -183,16 +184,16 @@ export LeanQbe.T.Native (roEntriesOrdered)
 end
 
 @[expose] public def arm64RoTailDirsAux :
-    ByteArray → Nat → List (String × Nat × Nat × Nat) → _root_.Program := roTailDirsAuxGen
-@[expose] public def arm64RoTailDirs (ablob : Arm64RoBlob) : _root_.Program :=
+    ByteArray → Nat → List (String × Nat × Nat × Nat) → Program := roTailDirsAuxGen
+@[expose] public def arm64RoTailDirs (ablob : Arm64RoBlob) : Program :=
   arm64RoTailDirsAux ablob.bytes ablob.codeEnd ablob.roEntries
-@[expose] public def isDataOnlyArmProg : _root_.Program → Bool := isDataOnlyProgGen
-@[expose] public def isLabelNamed : String → _root_.Directive → Bool := isLabelNamedGen
+@[expose] public def isDataOnlyArmProg : Program → Bool := isDataOnlyProgGen
+@[expose] public def isLabelNamed : String → Directive → Bool := isLabelNamedGen
 
 /-- Assemble AArch64 `code` + `.rodata`/`.data.rel.ro` definitions `ds` into a validated NX
 `RoCodeImage` via `Arm64/AsmV2.assembleArm64RoReloc` (`ADRP + ADD :lo12:`). -/
 @[expose] public def assembleArm64RoCodeImage (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) : Except String (RoCodeImage × Arm64RoBlob) := do
+    (code : Program) (ds : List RodataDef) : Except String (RoCodeImage × Arm64RoBlob) := do
   let ablob ← assembleArm64RoReloc code ds {}
   if !(ablob.bytes.size < 2 ^ 63) then
     throw "assembleArm64RoCodeImage: code image exceeds 2^63 bytes"
@@ -203,7 +204,7 @@ end
   if !(ablob.allLabels.all fun p => decide (p.2 ≤ ablob.bytes.size)) then
     throw "assembleArm64RoCodeImage: label offset out of image bounds"
   let tail := arm64RoTailDirs ablob
-  if !listNodup ((code ++ tail).definedLabels) then
+  if !listNodup (_root_.Program.definedLabels (code ++ tail)) then
     throw "assembleArm64RoCodeImage: duplicate label in assembled program"
   if !(ablob.codeLabels.all fun p => code.any (isLabelNamed p.1)) then
     throw "assembleArm64RoCodeImage: missing code label in directives"
@@ -249,7 +250,7 @@ public theorem Arm64V2RoCodeLoaded.entry_label_eq {img : RoCodeImage} {baseAddr 
   obtain ⟨k, hk, _, hlbl⟩ := hload.entry_addr (entry, off) (roImage_entry?_mem img hent)
   exact ⟨hlbl, k, hk⟩
 
-private theorem sizeBefore_code_mod4 {h : _root_.Host} {code tail : _root_.Program}
+private theorem sizeBefore_code_mod4 {h : _root_.Host} {code tail : Program}
     (hprog : h.prog = code ++ tail)
     (hlayout : h.layout.toSpec = mkArm64V2Layout h.layout.toSpec.start)
     (hno : noLitAddrProgRo code = true) :
@@ -274,9 +275,10 @@ private theorem sizeBefore_code_mod4 {h : _root_.Host} {code tail : _root_.Progr
       | instr _ => dsimp only; rw [hinstr4]
       | label _ => rfl
       | byteArray _ | word _ _ => rw [hd] at hdir; exact beq_iff_eq.mp hdir
+      | align _ _ | nop _ | nops _ => rw [hd] at hdir; cases hdir
     dsimp only; omega
 
-private noncomputable abbrev arm64ByteSemRoOps : ByteSemRoOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64ByteSemRoOps : ByteSemRoOps Instr ConstExpr Effects where
   mach := arm64Machine
   RoLoaded := Arm64V2RoCodeLoaded
   HostExtra := fun baseAddr h => h.layout.toSpec = mkArm64V2Layout baseAddr
@@ -290,7 +292,7 @@ private noncomputable abbrev arm64ByteSemRoOps : ByteSemRoOps _root_.Instr Const
   progOf := @Host.prog
   layoutOf := @Host.layout
   exeOf := @Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@Host.exe h))
 
 private theorem arm64ByteSemRoBridge : ByteSemRoBridge arm64ByteSemRoOps where
   hBaseOf4096 := id
@@ -305,14 +307,15 @@ private theorem arm64ByteSemRoBridge : ByteSemRoBridge arm64ByteSemRoOps where
   hPcIff := fun _ _ => Iff.rfl
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@Host.exe h)) k d hpk hsz
-      data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @Host.directivesAtAddress_addrOf h _ _ hc hp
   hByteArrayFail := fun _ _ _ _ _ _ hneEmpty => by
-    dsimp only [ByteSemRoOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemRoOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun _ _ _ _ _ _ _ => id
+  hNoPseudo := fun hload => let ⟨_, _, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBRoDoneRa := @fun _ _ _ hcle hra _ hpc =>
     stepBRoCore_done_of_ra_outside (execCode := execArm64CodeRo)
       (nxMsg := fun off => s!"stepBRo: NX fetch violation in .rodata/pool at offset {off}")
@@ -359,7 +362,7 @@ private theorem arm64ByteSemRoBridge : ByteSemRoBridge arm64ByteSemRoOps where
       simp only [Int64.toBitVec_add, Int64.toBitVec_ofNat', BitVec.ofNat_add, BitVec.add_assoc]
     rw [hpEq] at hinterp
     have hright : stepBRo img baseAddr st .done =
-        (@_root_.Instr.interp ⟨fun _ => none⟩ ins' st.data ⟨st.pc, st.pc + Int64.ofNat 4⟩
+        (@Instr.interp ⟨fun _ => none⟩ ins' st.data ⟨st.pc, st.pc + Int64.ofNat 4⟩
           (fun data' => Kraken.Effects.done ⟨data', st.pc + Int64.ofNat 4⟩)
           (fun tgt data' => Kraken.Effects.done ⟨data', tgt⟩)) := by
       unfold stepBRo stepBRoCore execArm64CodeRo; dsimp only
@@ -367,13 +370,13 @@ private theorem arm64ByteSemRoBridge : ByteSemRoBridge arm64ByteSemRoOps where
       change decodeToKraken img.text off dec = some ins' at hins'
       rw [dite_eq_left hinRange, dite_eq_left halignCond, hoffDiff, hdec]
       dsimp only; rw [hins']; simp only [hopClean', ↓reduceIte]
-    dsimp only [ByteSemRoOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemRoOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]; exact hinterp.trans hright.symm
   hByteRoWp := fun _ _ _ _ _ => Iff.rfl
   hByteRoArch := rfl
 
 public theorem eventually_byteStep1Ro_of_host
-    {img : RoCodeImage} {baseAddr ra : Int64} {h : _root_.Host} {code tail : _root_.Program}
+    {img : RoCodeImage} {baseAddr ra : Int64} {h : _root_.Host} {code tail : Program}
     (hprog : h.prog = code ++ tail) (hlayout : h.layout.toSpec = mkArm64V2Layout baseAddr)
     (hcodeEnd : Kraken.Executable.sizeBefore (@Host.exe h) code.length = img.codeSize)
     (hcle : img.codeSize ≤ img.text.size) (hsz : img.text.size < 2 ^ 63)
@@ -391,7 +394,7 @@ public theorem eventually_byteStep1Ro_of_host
 the host-free NX `Arm64.Native.byteSemRo` specification. -/
 public theorem arm64_spec_byteSemRo_of_fnSpecRo_noWrap
     {img : RoCodeImage} {entry : String} {abi : NativeAbi} {domOk : NativeDom} {Q : NativePost}
-    {bound nX : Nat} {code tail : _root_.Program} {hostOf : Int64 → _root_.Host}
+    {bound nX : Nat} {code tail : Program} {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .aarch64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
     (hsz63 : img.text.size < 2 ^ 63) (hbound : bound ≤ maxNativeStack)
@@ -414,7 +417,7 @@ public theorem arm64_spec_byteSemRo_of_fnSpecRo_noWrap
 /-- **Closed Host-Free AArch64 NX `RoCodeImage` Lifting Theorem (`<= std3`).** -/
 public theorem spec_byteSemRo_of_fnSpecRo
     {img : RoCodeImage} {entry : String} {abi : NativeAbi} {domOk : NativeDom} {Q : NativePost}
-    {bound nX : Nat} {code tail : _root_.Program} {hostOf : Int64 → _root_.Host}
+    {bound nX : Nat} {code tail : Program} {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .aarch64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
     (hsz63 : img.text.size < 2 ^ 63) (hbound : bound ≤ maxNativeStack)
@@ -441,7 +444,7 @@ private theorem dirsBytesSound_zero_refines {bytes : ByteArray}
     {baseAddr : Int64} {labels : Kraken.Label → Int64}
     (hbase4096 : baseAddr.toUInt64.toNat % 4096 = 0)
     (hlblMap : ∀ sym off, labelsNat sym = some off → labels sym = baseAddr + Int64.ofNat off) :
-    ∀ (dirs : _root_.Program) (pc : Nat),
+    ∀ (dirs : Program) (pc : Nat),
       pc + (dirs.map arm64DirSize).sum ≤ bytes.size →
       DirsBytesSoundPage {} bytes labelsNat poolAddr dirs pc →
       ∀ k (_hk : k < dirs.length),
@@ -452,7 +455,7 @@ private theorem dirsBytesSound_zero_refines {bytes : ByteArray}
             ArmXmlKrakenPageDecodeRel baseAddr labelsNat poolAddr
               ((bytes.extract off (off + 4)).data.toList ++ tail) 4 ins
               (baseAddr + Int64.ofNat off) labels
-        | .byteArray _ | .word _ _ => False
+        | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => False
   | [], _, _, _, _, hk => absurd hk (Nat.not_lt_zero _)
   | d :: rest, pc, hsz, hdbs, k, hk => by
     cases d with
@@ -485,10 +488,10 @@ private theorem dirsBytesSound_zero_refines {bytes : ByteArray}
           hrest k' (Nat.lt_of_succ_lt_succ hk)
         simpa only [List.take_succ_cons, List.map_cons, List.sum_cons, arm64DirSize,
           List.getElem_cons_succ, Nat.add_assoc] using ih
-    | byteArray _ | word _ _ => exact False.elim hdbs
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact False.elim hdbs
 
 public theorem assembleArm64RoCodeImage_spec (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
+    (code : Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob)) :
     assembleArm64RoReloc code ds {} = .ok ablob ∧ img.arch = .aarch64 ∧
     img.text = ablob.bytes ∧ img.codeSize = ablob.codeEnd ∧
@@ -497,7 +500,7 @@ public theorem assembleArm64RoCodeImage_spec (globals : List String)
     (code.map arm64DirSize).sum = ablob.codeEnd ∧
     roEntriesOrdered ablob.codeEnd ablob.bytes.size ablob.roEntries = true ∧
     (∀ sym tgt, lookupLabel ablob.allLabels sym = some tgt → tgt ≤ ablob.bytes.size) ∧
-    ((code ++ arm64RoTailDirs ablob).definedLabels).Nodup ∧
+    (_root_.Program.definedLabels (code ++ arm64RoTailDirs ablob)).Nodup ∧
     (∀ p ∈ ablob.codeLabels, ∃ k < code.length, code[k]? = some (.label p.1)) ∧
     (∀ p ∈ ablob.allLabels,
       match lookupLabel ablob.codeLabels p.1 with
@@ -533,7 +536,7 @@ public theorem assembleArm64RoCodeImage_spec (globals : List String)
   cases hlk : lookupLabel b.codeLabels p.1 <;> rw [hlk] at hm <;> exact beq_iff_eq.mp hm
 
 public theorem assembleArm64RoCodeImage_roRelocs (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
+    (code : Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob)) :
     img.roRelocs = ablob.roRelocs ∧ img.relocsValid false = true := by
   obtain ⟨b, _, hbuild⟩ := except_bind_ok hbuild
@@ -550,7 +553,7 @@ public theorem assembleArm64RoCodeImage_roRelocs (globals : List String)
   exact ⟨rfl, RoCodeImage.relocsValid_of_nxValid hnx⟩
 
 @[expose, instance_reducible] public def arm64RoHostOfBuild (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
+    (code : Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob))
     (baseAddr : Int64) : _root_.Host :=
   let prog := code ++ arm64RoTailDirs ablob
@@ -566,7 +569,7 @@ public theorem assembleArm64RoCodeImage_roRelocs (globals : List String)
   mkArm64V2Host prog (mkArm64V2Layout baseAddr) hsmall
 
 public theorem arm64RoHostOfBuild_loaded (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
+    (code : Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob))
     (baseAddr : Int64) (hbase4096 : baseAddr.toUInt64.toNat % 4096 = 0)
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
@@ -624,7 +627,7 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
       Kraken.Executable.sizeBefore (@Host.exe h) (code.length + j) = e.2.1 ∧
       (letI := h; Labels.label! e.1 = baseAddr + Int64.ofNat e.2.1) := fun e hmemE => by
     obtain ⟨j, hj, hgj, hoffJ⟩ :=
-      roTailDirsAuxGen_has_label (Instr := _root_.Instr) (Const := ConstExpr)
+      roTailDirsAuxGen_has_label (Instr := Instr) (Const := ConstExpr)
         arm64DirSize (fun _ => rfl) (fun _ => rfl) ablob.bytes ablob.codeEnd ablob.roEntries hord
         e hmemE
     have hpk : h.prog[code.length + j]? = some (.label e.1) := by
@@ -707,7 +710,7 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
             4 ins (baseAddr + Int64.ofNat (Kraken.Executable.sizeBefore (@Host.exe h) i))
             (arm64LabelsOf (@Host.exe h))
         rw [hoff, htxt]; exact hd
-      | byteArray _ | word _ _ => rw [hc] at hd; exact False.elim hd
+      | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => rw [hc] at hd; exact False.elim hd
     · have hge : code.length ≤ i := Nat.le_of_not_lt hiC
       have hj : i - code.length < (arm64RoTailDirs ablob).length := by
         change i < (code ++ arm64RoTailDirs ablob).length at hi
@@ -717,7 +720,7 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
         change ((mkArm64V2Layout baseAddr).apply (code ++ arm64RoTailDirs ablob)).sizeBefore i = _
         rw [arm64V2Layout_sizeBefore_eq_sum, List.take_append, List.take_of_length_le hge,
           List.map_append, List.sum_append, hcodeSum]
-      have hsl := roTailDirsAuxGen_slice_ok (Instr := _root_.Instr) (Const := ConstExpr)
+      have hsl := roTailDirsAuxGen_slice_ok (Instr := Instr) (Const := ConstExpr)
         arm64DirSize (fun _ => rfl) (fun _ => rfl) ablob.bytes ablob.codeEnd ablob.roEntries hord
         (i - code.length) (arm64RoTailDirs ablob)[i - code.length] (List.getElem?_eq_getElem hj)
       have hget : h.prog[i] = (arm64RoTailDirs ablob)[i - code.length] :=
@@ -730,7 +733,7 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
         change (img.text.extract (Kraken.Executable.sizeBefore (@Host.exe h) i)
           (Kraken.Executable.sizeBefore (@Host.exe h) i + bs.size)).data.toList = bs.data.toList
         rw [hoff, htxt]; exact hsl
-      | instr _ | word _ _ => rw [hd] at hsl; exact False.elim hsl
+      | instr _ | word _ _ | align _ _ | nop _ | nops _ => rw [hd] at hsl; exact False.elim hsl
   have hload : Arm64V2RoCodeLoaded img baseAddr h := {
     arch_eq := harch, base_aligned_4096 := hbase4096, fits_addr := hfit,
     layout_start := rfl, labels_unique := hu,
@@ -753,7 +756,7 @@ public theorem arm64RoHostOfBuild_loaded (globals : List String)
 
 public theorem spec_byteSemRoRel_of_fnSpecGen
     {img : RoCodeImage} {entry : String} {abi : NativeAbi} {domOk : NativeDom} {Q : NativePost}
-    {bound nX : Nat} {code tail : _root_.Program} {hostOf : Int64 → _root_.Host}
+    {bound nX : Nat} {code tail : Program} {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .aarch64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
     (hsz63 : img.text.size < 2 ^ 63) (hbound : bound ≤ maxNativeStack)
@@ -776,7 +779,7 @@ public theorem spec_byteSemRoRel_of_fnSpecGen
     harch hcr hrt hsz63 hbound hscr hno hdata hconfEx hspecFn
 
 public theorem arm64RoHostOfBuild_codeAddrOk (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
+    (code : Program) (ds : List RodataDef) (img : RoCodeImage) (ablob : Arm64RoBlob)
     (hbuild : assembleArm64RoCodeImage globals code ds = .ok (img, ablob))
     (baseAddr : Int64) (hbase4096 : baseAddr.toUInt64.toNat % 4096 = 0)
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :

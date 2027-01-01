@@ -44,6 +44,7 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Amd64.AsmV2 LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
 open LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0
+open Kraken.X64
 
 public section
 

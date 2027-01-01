@@ -33,6 +33,8 @@ set_option genInjectivity false
 
 namespace LeanQbe.T.Arm64
 
+open Kraken.AArch64
+
 open LeanQbe.T
 
 /-! ## 1. Low-level instruction builders and operand helpers -/
@@ -422,7 +424,7 @@ def armUnscaledAddr? (scale : Nat) (addr : AddrExpr) : Option UnscaledAddrExpr :
         (if !armFitsScaledOff scale disp && armFitsUnscaledOff disp then
           some { base := addr.base, imm := .int64 disp } else none)
         (fun _ => none))
-      none none (fun _ _ => none) (fun _ _ => none) (fun _ => none) (fun _ => none))
+      none (fun _ _ => none) (fun _ _ => none) (fun _ => none) (fun _ => none))
     (fun _ => none)
 
 /-- True iff `[rb, ri, sc, disp]` lowers via `armSetupAddrIns` as a single hardware indexed

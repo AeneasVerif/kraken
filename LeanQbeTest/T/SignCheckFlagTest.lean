@@ -35,7 +35,7 @@ section
 
 namespace LeanQbeTest.T.SignCheckFlagTest
 
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
+open Kraken.X64 LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/
 
@@ -56,8 +56,8 @@ private meta def isFlagConsumerDir : Directive → Bool
 private meta def isFlagPreservingDir : Directive → Bool
   | .instr (.regular _ _ op) => match op with
     | .mov _ _ | .movsx _ _ | .movzx _ _ | .lea _ _
-    | .push _ | .pop _ | .not _ | .bswap _
-    | .nop _ | .nopalign _ _ | .prefetch _ _
+    | .push _ | .pop _ | .not _ | .bswap _ | .cwd
+    | .nop | .prefetch _ _
     | .mulx _ _ _ | .shlx _ _ _ | .shrx _ _ _ | .sarx _ _ _ | .rorx _ _ _ => true
     | _ => false
   | .instr (.avx _ _ _) => true

@@ -31,6 +31,7 @@ namespace LeanQbe.T.Arm64.Native
 
 open Std
 open Kraken (Labels require_access)
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -161,7 +162,7 @@ alignment of `baseAddr`. -/
 public theorem baseAlign_of_byteStepCT_at_instr
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
-    {k : Nat} {ins : _root_.Instr}
+    {k : Nat} {ins : Instr}
     (hpk : h.prog[k]? = some (.instr ins))
     {st st' : MachineState} {tr : LeakTrace}
     (hpc : st.pc = @Host.addrOf h k)
@@ -188,11 +189,11 @@ public theorem stepB_eq_instr_interp_of_loaded
     (hsz : img.text.size < 2 ^ 63)
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hno : noLitAddrProg h.prog = true)
-    {k : Nat} {ins : _root_.Instr}
+    {k : Nat} {ins : Instr}
     (hpk : h.prog[k]? = some (.instr ins))
     {st : MachineState} (hpc : st.pc = @Host.addrOf h k) :
     stepB img baseAddr st .done =
-      @_root_.Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
+      @Instr.interp (Kraken.Executable.labels (@Host.exe h)) ins st.data
         ⟨st.pc, st.pc + Int64.ofNat 4⟩
         (fun data' => .done ⟨data', st.pc + Int64.ofNat 4⟩)
         (fun tgt data' => .done ⟨data', tgt⟩) :=
@@ -233,8 +234,21 @@ public theorem load_trace_lockstep {d₁ d₂ : MachineData}
       Mem.loadInt d₁.dmem addr w.bytes = some i₁ ∧
       Mem.loadInt d₂.dmem addr w.bytes = some i₂ ∧
       arm64EffectsTrace tr₁' st₁' (ret₁ (.ofInt _ i₁) d₁) ∧
-      arm64EffectsTrace tr₂' st₂' (ret₂ (.ofInt _ i₂) d₂) :=
-  read_loadInt_trace_lockstep id id htr₁ htr₂
+      arm64EffectsTrace tr₂' st₂' (ret₂ (.ofInt _ i₂) d₂) := by
+  dsimp only [arm64EffectsTrace, MachineData.load, MachineData.loadBytes,
+    Kraken.Effects.loadBytes] at htr₁ htr₂
+  rw [effectsTrace_require_read_access] at htr₁ htr₂
+  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
+  cases hb₁ : Mem.loadBytes d₁.dmem addr w.bytes with
+  | none => rw [hb₁] at hk₁; exact hk₁.elim
+  | some bs₁ =>
+    cases hb₂ : Mem.loadBytes d₂.dmem addr w.bytes with
+    | none => rw [hb₂] at hk₂; exact hk₂.elim
+    | some bs₂ =>
+      rw [hb₁] at hk₁; rw [hb₂] at hk₂
+      refine ⟨tr₁', tr₂', Int.ofBytes bs₁, Int.ofBytes bs₂, rfl, rfl, ?_, ?_, hk₁, hk₂⟩
+      · simp [Mem.loadInt, hb₁]
+      · simp [Mem.loadInt, hb₂]
 
 public theorem store_trace_lockstep {d₁ d₂ : MachineData}
     {addr : BitVec 64} {w : MemWidth} {v₁ v₂ : w.type}
@@ -249,8 +263,21 @@ public theorem store_trace_lockstep {d₁ d₂ : MachineData}
       arm64EffectsTrace tr₁' st₁'
         (ret₁ { d₁ with dmem := Mem.storeInt d₁.dmem addr w.bytes v₁.toInt }) ∧
       arm64EffectsTrace tr₂' st₂'
-        (ret₂ { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }) :=
-  write_loadInt_trace_lockstep id id htr₁ htr₂
+        (ret₂ { d₂ with dmem := Mem.storeInt d₂.dmem addr w.bytes v₂.toInt }) := by
+  dsimp only [arm64EffectsTrace, MachineData.store, MachineData.storeBytes,
+    Kraken.Effects.storeBytes, BitVec.toBytes] at htr₁ htr₂
+  rw [Int.toBytes_length, effectsTrace_require_write_access] at htr₁ htr₂
+  rcases htr₁ with ⟨tr₁', rfl, hk₁⟩; rcases htr₂ with ⟨tr₂', rfl, hk₂⟩
+  cases hb₁ : Mem.loadBytes d₁.dmem addr w.bytes with
+  | none => rw [hb₁] at hk₁; exact hk₁.elim
+  | some bs₁ =>
+    cases hb₂ : Mem.loadBytes d₂.dmem addr w.bytes with
+    | none => rw [hb₂] at hk₂; exact hk₂.elim
+    | some bs₂ =>
+      rw [hb₁] at hk₁; rw [hb₂] at hk₂
+      refine ⟨tr₁', tr₂', Int.ofBytes bs₁, Int.ofBytes bs₂, rfl, rfl, ?_, ?_, hk₁, hk₂⟩
+      · simp [Mem.loadInt, hb₁]
+      · simp [Mem.loadInt, hb₂]
 
 public theorem addrExpr_checkSPAlignment_trace {mem : AddrExpr} {d : MachineData}
     {ok : Unit → Effects} {tr : LeakTrace} {st' : MachineState}

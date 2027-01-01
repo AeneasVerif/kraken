@@ -39,6 +39,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.X64Vcvtps2pdTest
 
+open Kraken.X64
 open Kraken
 open LeanQbe.T LeanQbe.T.Frontend.C0
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
@@ -132,7 +133,7 @@ private def isLegacySseDir : Directive → Bool
   | .instr (.avx _ _ (.movups ..)) | .instr (.avx _ _ (.movaps ..))
   | .instr (.avx _ _ (.movdqu ..)) | .instr (.avx _ _ (.movdqa ..))
   | .instr (.avx _ _ (.subps ..)) | .instr (.avx _ _ (.addps ..))
-  | .instr (.avx _ _ (.paddd ..)) | .instr (.avx _ _ (.pshufb ..))
+  | .instr (.avx _ _ (.padd .W32 ..)) | .instr (.avx _ _ (.pshufb ..))
   | .instr (.avx _ _ (.pshufd ..)) | .instr (.avx _ _ (.palignr ..))
   | .instr (.avx _ _ (.pblendw ..)) => true
   | _ => false
@@ -149,7 +150,7 @@ private def isVfmadd231pdDir : Directive → Bool
   | .instr (.avx _ _ (.vfmadd231pd ..)) => true
   | _ => false
 
-private def checkVcvtps2pdDotCode (code : _root_.Program) : Bool :=
+private def checkVcvtps2pdDotCode (code : Kraken.X64.Program) : Bool :=
   abiClean code &&
   (code.filter isVcvtps2pdMemDir).length == 2 &&
   (code.filter isVcvtps2pdRegDir).length == 0 &&

@@ -8,7 +8,9 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-public abbrev Arm64Dir : Type := _root_.Directive
+open Kraken.AArch64
+
+public abbrev Arm64Dir : Type := Directive
 
 /-- Rejects writes to AArch64 platform register `x18`/`w18` (`RegOrZr`). -/
 @[expose] public def regZrClean {w} : RegOrZr w → Bool | .low (.reg .X18) _ => false | _ => true
@@ -41,12 +43,13 @@ FP/SIMD regs `d8–d15` and `FPCR`/system instructions by construction. -/
   | .RORV d .. | .CSEL d .. | .CSINC d .. | .CSINV d .. | .CSNEG d .. => regZrClean d
   | .STUR .. | .STURB .. | .STURH .. | .CCMP_reg .. | .CCMP_imm .. | .CCMN_reg .. | .CCMN_imm ..
   | .B .. | .B_cond .. | .BL .. | .BLR .. | .BR .. | .RET .. | .CBZ .. | .CBNZ .. | .TBZ ..
-  | .TBNZ .. | .NOP | .PRFM .. => true
+  | .TBNZ .. | .NOP | .PRFM .. | .DMB _ | .DSB _ | .ISB => true
 
 /-- Rejects raw `.byteArray` / `.word` directives (which could encode `d8–d15` / `FPCR` /
 unmodeled system ops) and checks every instruction constructor via `opClean`. -/
 @[expose] public def dirClean : Arm64Dir → Bool
-  | .instr i => opClean i.operation | .label _ => true | .byteArray _ | .word _ _ => false
+  | .instr i => opClean i.operation | .label _ => true
+  | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
 
 /-- Decidable, kernel-evaluable ABI cleanliness predicate for AArch64 Kraken programs. -/
 @[expose] public def abiClean : List Arm64Dir → Bool :=

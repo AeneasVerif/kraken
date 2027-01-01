@@ -1,0 +1,11 @@
+[package]
+name = "bao1x-zkne-sym"
+version = "0.1.0"
+edition = "2024"
+description = "no_std VexRiscv Zkne AES-128-CTR/GCM + pluggable CT bmul32/BIO Shoup GHASH + fast RV32IMAC SHA-256 for Baochip-1x"
+
+[dependencies]
+bao-traits = { path = "../bao-traits" }
+bao1x-bio-loader = { path = "../bao1x-bio-loader" }
+subtle = { version = "2", default-features = false, features = ["core_hint_black_box"] }
+zeroize = { version = "1.9", default-features = false }

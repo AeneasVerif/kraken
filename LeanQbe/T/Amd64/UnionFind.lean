@@ -20,6 +20,7 @@ public section
 namespace LeanQbe.T.Amd64.UnionFind
 
 open Std Std.ExtHashMap
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Examples.UnionFind LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64
 open Kraken (Labels)

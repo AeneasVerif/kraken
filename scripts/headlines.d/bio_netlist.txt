@@ -1,12 +1,6 @@
 # One per line: <module to import> <fully qualified constant>.
-# Baochip-1x BIO netlist, cell audit, alignment, zero-gap & ARiSCA theorems (<= std3; 151 entries).
-# --- S0 artifact pins & placeholder predicates (8) ---
-LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.placeholderLine_byteSize
-LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.isPlaceholderString_placeholderLine
-LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.isPlaceholderBytes_placeholderLine
-LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.isPlaceholderString_yosysHeader_false
-LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.isPlaceholderBytes_yosysHeader_false
-LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.isPlaceholderBytes_empty_false
+# Baochip-1x BIO netlist, cell audit, alignment, zero-gap & ARiSCA theorems (<= std3; 145 entries).
+# --- S0 artifact pins (2) ---
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.allBioArtifactPins_wellFormed
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts.lookupBioCompanionPin_valid
 # --- S1 130-cell front-end semantics audit (25) ---
