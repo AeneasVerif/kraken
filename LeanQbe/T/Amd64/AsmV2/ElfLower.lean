@@ -129,28 +129,36 @@ tracking the exact byte offset `pc` and branch counter `brIdx`. -/
   | .avx .W64 _ op =>
     match op with
     | .movups d s | .vmovups d s | .movaps d s | .vmovaps d s | .vmovdqa d s
-    | .subps d s | .addps d s | .movdqu d s | .movdqa d s | .paddd d s | .pshufb d s
-    | .pshufd d s _ | .palignr d s _ | .pblendw d s _ | .vmovdqu d s
+    | .subps d s | .addps d s | .movdqu d s | .movdqa d s | .padd _ d s | .pcmpeq _ d s
+    | .pshufb d s | .pand d s | .pandn d s | .por d s | .pxor d s | .punpckl _ d s | .punpckh _ d s
+    | .pshufd d s _ | .palignr d s _ | .pblendw d s _ | .pclmulqdq d s _ | .vmovdqu d s
     | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s
-    | .vmovdqu32 d s | .vmovdqa32 d s | .vprord d s _ | .vpsrld d s _
+    | .vmovdqu32 d s | .vmovdqa32 d s | .vpror _ d s _
     | .vmovupd d s => ripAddrOfAvxRm d <|> ripAddrOfAvxRm s
-    | .vmovIn _ _ s => ripAddrOfRm s
-    | .vmovOut _ d _ => ripAddrOfRm d
-    | .vpaddd d s1 s2 | .vpternlogd d s1 s2 _ | .vpshufb d s1 s2 | .vshufps d s1 s2 _
-    | .vpermi2q d s1 s2 | .vpermi2d d s1 s2 =>
+    | .psll _ d sc | .psrl _ d sc =>
+      ripAddrOfAvxRm d <|> match sc with | .regOrMem rm => ripAddrOfAvxRm rm | .imm8 _ => none
+    | .vpsll _ d s sc | .vpsrl _ d s sc =>
+      ripAddrOfAvxRm d <|> ripAddrOfAvxRm s <|>
+        match sc with | .regOrMem rm => ripAddrOfAvxRm rm | .imm8 _ => none
+    | .movToAvx _ _ s | .vmovIn _ _ s => ripAddrOfRm s
+    | .movFromAvx _ d _ | .vmovOut _ d _ => ripAddrOfRm d
+    | .vpadd _ d s1 s2 | .vpcmpeq _ d s1 s2 | .vperm _ d s1 s2 | .vpternlog _ d s1 s2 _
+    | .vpshufb d s1 s2 | .vshufps d s1 s2 _ | .vpermi2 _ d s1 s2
+    | .vpand d s1 s2 | .vpandn d s1 s2 | .vpor d s1 s2 | .vpxor d s1 s2
+    | .vpunpckl _ d s1 s2 | .vpunpckh _ d s1 s2 | .vperm2i128 d s1 s2 _
+    | .vpclmulqdq d s1 s2 _ =>
       ripAddrOfAvxRm d <|> ripAddrOfAvxRm s1 <|> ripAddrOfAvxRm s2
     | .vinserti64x4 d s1 s2 _ =>
       ripAddrOfAvxRm d <|> ripAddrOfAvxRm s1 <|> ripAddrOfAvxRm s2
     | .vaddsd _ _ s | .vsubsd _ _ s | .vmulsd _ _ s | .vdivsd _ _ s | .vsqrtsd _ _ s
     | .vfmadd231sd _ _ s | .vucomisd _ s | .vcvttsd2si _ _ s
-    | .vpand _ _ s | .vpxor _ _ s | .vpcmpeqd _ _ s
     | .vaddpd _ _ s | .vsubpd _ _ s | .vmulpd _ _ s | .vfmadd231pd _ _ s
     | .vbroadcastsd _ s | .vcvtps2pd _ s | .vunpcklpd _ _ s | .vunpckhpd _ _ s
     | .vinsertf128 _ _ s _
     | .vpandq _ _ s | .vpxorq _ _ s | .vinsertf64x4 _ _ s _ => ripAddrOfAvxRm s
     | .vcvtsi2sd _ _ _ s => ripAddrOfRm s
     | .vextractf128 d _ _ | .vextractf64x4 d _ _ => ripAddrOfAvxRm d
-    | .vmovq _ _ | .vzeroupper | .vpsrlq _ _ _ | .vpsllq _ _ _ => none
+    | .vmovq _ _ | .vzeroupper => none
   | _ => none
 
 /-- Intermediate item produced during Pass 1 before branch relaxation. -/
@@ -173,7 +181,7 @@ public inductive LowerAsmItem where
 
 /-- `true` iff `d` is an explicit 3-byte trampoline-slot pad (`nop 3`). -/
 @[expose] public def isTrampolinePadDir : Directive → Bool
-  | .instr (.regular .W64 .W64 (.nop 3)) => true
+  | .instr (.regular .W64 .W32 .nop) => true
   | _ => false
 
 /-- `true` iff `d` is a relative `jmp` immediately followed by `nop 3`
@@ -279,6 +287,7 @@ and returning `0#32`. -/
     match evalWordBytesX64 n e with
     | some bs => .ok (.fixed bs)
     | none => .error s!"ElfLower: unsupported .word byte width {n}"
+  | .align _ _ | .nop _ | .nops _ => .error "ElfLower: unsupported pseudo directive"
   | .instr ins =>
     match isRelBranchInstr ins with
     | some (isJcc, cc, res) => do
@@ -1334,6 +1343,7 @@ private theorem directiveToItem_isRelBranchItem {isExtSym : String → Bool} {d 
     simp only [directiveToItem] at h
     cases hew : evalWordBytesX64 n e <;> simp [hew] at h
     subst h; rfl
+  | align _ _ | nop _ | nops _ => simp only [directiveToItem] at h; cases h
   | instr ins =>
     simp only [directiveToItem] at h
     simp only [dirIsRelBranch]
@@ -1745,7 +1755,8 @@ private theorem scanDefinedLabelsAux_nodup :
           · simp [Std.HashSet.contains_insert, hcx] at hf
           · exact Bool.eq_false_iff.mpr hcx
   | .byteArray _ :: rest, seen, out, h | .word _ _ :: rest, seen, out, h
-  | .instr _ :: rest, seen, out, h => by
+  | .instr _ :: rest, seen, out, h | .align _ _ :: rest, seen, out, h
+  | .nop _ :: rest, seen, out, h | .nops _ :: rest, seen, out, h => by
     unfold scanDefinedLabelsAux at h
     exact scanDefinedLabelsAux_nodup rest seen out h
 
@@ -1931,17 +1942,35 @@ public theorem ripAddrOfInstr?_base_rip {ins : Instr} {a : AddrExpr}
       dsimp only [ripAddrOfInstr?] at h
       cases op with
       | movups d s | vmovups d s | movaps d s | vmovaps d s | vmovdqa d s
-      | subps d s | addps d s | movdqu d s | movdqa d s | paddd d s | pshufb d s
-      | pshufd d s _ | palignr d s _ | pblendw d s _ | vmovdqu d s
+      | subps d s | addps d s | movdqu d s | movdqa d s | padd _ d s | pcmpeq _ d s
+      | pshufb d s | pand d s | pandn d s | por d s | pxor d s | punpckl _ d s | punpckh _ d s
+      | pshufd d s _ | palignr d s _ | pblendw d s _ | pclmulqdq d s _ | vmovdqu d s
       | sha256rnds2 d s | sha256msg1 d s | sha256msg2 d s
-      | vmovdqu32 d s | vmovdqa32 d s | vprord d s _ | vpsrld d s _ | vmovupd d s =>
+      | vmovdqu32 d s | vmovdqa32 d s | vpror _ d s _ | vmovupd d s =>
         rcases orElse_some_elim h with h1 | h2
         · exact ripAddrOfAvxRm_base_rip h1
         · exact ripAddrOfAvxRm_base_rip h2
-      | vmovIn _ _ s | vcvtsi2sd _ _ _ s => exact ripAddrOfRm_base_rip h
-      | vmovOut _ d _ => exact ripAddrOfRm_base_rip h
-      | vpaddd d s1 s2 | vpternlogd d s1 s2 _ | vpshufb d s1 s2 | vshufps d s1 s2 _
-      | vpermi2q d s1 s2 | vpermi2d d s1 s2 | vinserti64x4 d s1 s2 _ =>
+      | psll _ d sc | psrl _ d sc =>
+        rcases orElse_some_elim h with h1 | h2
+        · exact ripAddrOfAvxRm_base_rip h1
+        · cases sc with
+          | regOrMem rm => exact ripAddrOfAvxRm_base_rip h2
+          | imm8 _ => cases h2
+      | vpsll _ d s sc | vpsrl _ d s sc =>
+        rcases orElse_some_elim h with h1 | h23
+        · exact ripAddrOfAvxRm_base_rip h1
+        · rcases orElse_some_elim h23 with h2 | h3
+          · exact ripAddrOfAvxRm_base_rip h2
+          · cases sc with
+            | regOrMem rm => exact ripAddrOfAvxRm_base_rip h3
+            | imm8 _ => cases h3
+      | movToAvx _ _ s | vmovIn _ _ s | vcvtsi2sd _ _ _ s => exact ripAddrOfRm_base_rip h
+      | movFromAvx _ d _ | vmovOut _ d _ => exact ripAddrOfRm_base_rip h
+      | vpadd _ d s1 s2 | vpcmpeq _ d s1 s2 | vperm _ d s1 s2 | vpternlog _ d s1 s2 _
+      | vpshufb d s1 s2 | vshufps d s1 s2 _ | vpermi2 _ d s1 s2 | vinserti64x4 d s1 s2 _
+      | vpand d s1 s2 | vpandn d s1 s2 | vpor d s1 s2 | vpxor d s1 s2
+      | vpunpckl _ d s1 s2 | vpunpckh _ d s1 s2 | vperm2i128 d s1 s2 _
+      | vpclmulqdq d s1 s2 _ =>
         rcases orElse_some_elim h with h1 | h23
         · exact ripAddrOfAvxRm_base_rip h1
         · rcases orElse_some_elim h23 with h2 | h3
@@ -1949,11 +1978,10 @@ public theorem ripAddrOfInstr?_base_rip {ins : Instr} {a : AddrExpr}
           · exact ripAddrOfAvxRm_base_rip h3
       | vaddsd _ _ s | vsubsd _ _ s | vmulsd _ _ s | vdivsd _ _ s | vsqrtsd _ _ s
       | vfmadd231sd _ _ s | vucomisd _ s | vcvttsd2si _ _ s
-      | vpand _ _ s | vpxor _ _ s | vpcmpeqd _ _ s
       | vaddpd _ _ s | vsubpd _ _ s | vmulpd _ _ s | vfmadd231pd _ _ s
       | vbroadcastsd _ s | vcvtps2pd _ s | vunpcklpd _ _ s | vunpckhpd _ _ s | vinsertf128 _ _ s _
       | vpandq _ _ s | vpxorq _ _ s | vinsertf64x4 _ _ s _ => exact ripAddrOfAvxRm_base_rip h
       | vextractf128 d _ _ | vextractf64x4 d _ _ => exact ripAddrOfAvxRm_base_rip h
-      | vmovq _ _ | vzeroupper | vpsrlq _ _ _ | vpsllq _ _ _ => cases h
+      | vmovq _ _ | vzeroupper => cases h
 
 end LeanQbe.T.Amd64.AsmV2

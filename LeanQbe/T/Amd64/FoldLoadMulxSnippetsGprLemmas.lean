@@ -21,7 +21,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open Std LeanQbe.T
+open Std LeanQbe.T Kraken.X64
 
 /-! ### 6c. `x64Gpr` `NoFoldI` / `PureI` / `FoldOkI` -/
 

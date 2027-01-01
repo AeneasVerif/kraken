@@ -18,6 +18,7 @@ public section
 namespace LeanQbe.T.Amd64.LratBytes
 
 open Std Std.ExtHashMap Std.Internal.Sat
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.BenchmarkCertKit LeanQbe.T.Amd64
 open Kraken (Labels)

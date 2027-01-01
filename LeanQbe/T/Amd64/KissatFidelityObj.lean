@@ -125,7 +125,7 @@ theorem fid_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
 theorem fid_x64_obj_sound_aligned (globals : List String) (lm : ElfLoweredModule)
     (h : lowerDirectives globals Full.fullCert.code true true = .ok lm)
     (hno : lm.relocs = []) (baseAddr : Int64) :
-    ∃ (rc : RelaxChoices) (dirsAligned : List _root_.Directive),
+    ∃ (rc : RelaxChoices) (dirsAligned : List Kraken.X64.Directive),
       DirsNopPadded Full.fullCert.code dirsAligned ∧
       assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes

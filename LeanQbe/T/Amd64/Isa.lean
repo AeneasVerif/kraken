@@ -20,7 +20,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 /-- True iff `x64Load`/`x64Store`/`x64Vload`/`x64Vstore` encodes `[base + disp]` in one
 displacement operand without scratch materialization. -/

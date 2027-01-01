@@ -21,6 +21,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.CecFrontDoorCert
 
 open Std.ExtHashMap
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.Examples.BenchWindow
 open LeanQbe.T.Examples.Cec.Ref

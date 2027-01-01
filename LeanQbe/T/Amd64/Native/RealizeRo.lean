@@ -23,6 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Mix LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 
@@ -36,7 +37,7 @@ public instance x64PostPairOkGen : PostPairOkGen x64Target where
   label_mem := PostPairOk.label_mem (T := x64Target)
   lowerFn_gen_correct := x64_postPair_lowerFn_gen_correct
 
-public theorem x64_tablesOk_of_roBuild (globals : List String) (code : _root_.Program)
+public theorem x64_tablesOk_of_roBuild (globals : List String) (code : Program)
     (ds : List RodataDef) (img : RoCodeImage)
     (hbuild : assembleX64RoCodeImage {} globals code ds = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
@@ -57,7 +58,7 @@ public theorem x64_tablesOk_of_roBuild (globals : List String) (code : _root_.Pr
 /-! ## 2. Shared `RoHostBuildOk` Witness & Open/Closed `RealizationRo*` Builders -/
 
 public theorem x64_roHostBuildOk (rc : RelaxChoices) (exports : List Sym)
-    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage)
+    (code : Program) (ds : List RodataDef) (img : RoCodeImage)
     (hbuild : assembleX64RoCodeImage rc exports code ds = .ok img)
     (hnoRel : noBareRelLabelProg code = true) :
     RoHostBuildOk x64Machine byteSemRo byteSemRoRel exports code img
@@ -86,7 +87,7 @@ public theorem x64_roHostBuildOk (rc : RelaxChoices) (exports : List Sym)
     {ext₀ : List (SigEntry × Nat)} {nX maxBound : Nat}
     (cert : LinkedCertTablesRo x64Target U.mod tables ext₀ [] nX maxBound)
     (hmax : maxBound ≤ maxNativeStack)
-    (code : _root_.Program) (k₀ : Nat) (hk₀ : k₀ ≤ code.length) (hinf : cert.code.IsInfixAt code k₀)
+    (code : Program) (k₀ : Nat) (hk₀ : k₀ ≤ code.length) (hinf : cert.code.IsInfixAt code k₀)
     (exports : List Sym) (img : RoCodeImage)
     (hbuild : assembleX64RoCodeImage {} exports code U.mod.rodata = .ok img)
     (hroConf : RoImgConforms img U.mod) (_habi : abiClean code = true)

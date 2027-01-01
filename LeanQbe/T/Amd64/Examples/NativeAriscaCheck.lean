@@ -64,12 +64,12 @@ private noncomputable def segs4 : List (SegChunks x64Target x64LegalTarget [] 0 
 private noncomputable def segs5 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
   [AriscaCertFnDoGate.cert, AriscaCertS4.cert.part0]
 
-private noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks segs0)
-private noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks segs1)
-private noncomputable def ds2 : _root_.Program := chunksCode (SegChunks.allChunks segs2)
-private noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks segs3)
-private noncomputable def ds4 : _root_.Program := chunksCode (SegChunks.allChunks segs4)
-private noncomputable def ds5 : _root_.Program := chunksCode (SegChunks.allChunks segs5)
+private noncomputable def ds0 : Kraken.X64.Program := chunksCode (SegChunks.allChunks segs0)
+private noncomputable def ds1 : Kraken.X64.Program := chunksCode (SegChunks.allChunks segs1)
+private noncomputable def ds2 : Kraken.X64.Program := chunksCode (SegChunks.allChunks segs2)
+private noncomputable def ds3 : Kraken.X64.Program := chunksCode (SegChunks.allChunks segs3)
+private noncomputable def ds4 : Kraken.X64.Program := chunksCode (SegChunks.allChunks segs4)
+private noncomputable def ds5 : Kraken.X64.Program := chunksCode (SegChunks.allChunks segs5)
 
 private theorem ariscaSegs_eq :
     ariscaX64Segs = segs0 ++ (segs1 ++ (segs2 ++ (segs3 ++ (segs4 ++ segs5)))) := rfl
@@ -116,8 +116,8 @@ x64_chain_image ariscaImg := ariscaX64Cert.code
   using ariscaMeta
   proof ariscaCode_eq_flatten
 
-private theorem clean6 {p : _root_.Program → Bool}
-    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 d2 d3 d4 d5 : _root_.Program}
+private theorem clean6 {p : Kraken.X64.Program → Bool}
+    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 d2 d3 d4 d5 : Kraken.X64.Program}
     (hnil : p [] = true) (h0 : p d0 = true) (h1 : p d1 = true) (h2 : p d2 = true)
     (h3 : p d3 = true) (h4 : p d4 = true) (h5 : p d5 = true) :
     p [d0, d1, d2, d3, d4, d5].flatten = true := by

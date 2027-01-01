@@ -20,7 +20,7 @@ namespace LeanQbe.T.Amd64.Native
 
 open Std
 open LeanQbe.T
-open LeanQbe.T.Amd64.AsmV2
+open LeanQbe.T.Amd64.AsmV2 Kraken.X64
 
 /-! ## 1. `decodeXed?_complete` & `xedDecodes_deterministic` -/
 
@@ -612,7 +612,8 @@ public theorem xedDecodes_deterministic {bytes : ByteArray} {x₁ x₂ : XedDeco
     if 1 ≤ x.len && x.len ≤ 9 &&
         (if x.len ≤ 2 then ops.isEmpty
          else match ops with | [o0] => o0.mem?.isSome | _ => false) then
-      some (wrap (w := .W64) (.nop x.len))
+      let p := nopWidths x.len
+      some { len := x.len, instr := .regular p.1 p.2 .nop }
     else none
   else match allCondCodes.find? (fun cc => ic == "SET" ++ condIclass cc) with
     | some cc =>

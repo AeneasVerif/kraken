@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-open Std Std.ExtHashMap
+open Std Std.ExtHashMap Kraken.X64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.AsmV2 LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -166,7 +166,7 @@ lifts any per-base `x64Target.FnSpecRoStack` + `X64V2CodeLoaded XedKrakenDecodeR
 completely closed, host-free `img.SpecStack byteSemStack` specification. -/
 public theorem spec_byteSemStack_of_fnSpecRoStack
     {img : RoCodeImage} {entry : String} {abi : NativeAbiExt} {domOk : NativeDom}
-    {Q : NativePost} {bound nX : Nat} {code roDirs : _root_.Program}
+    {Q : NativePost} {bound nX : Nat} {code roDirs : Program}
     {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .x86_64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
@@ -267,7 +267,7 @@ public theorem spec_byteSemStack_of_fnSpecRoStack
 /-- Alias for `spec_byteSemStack_of_fnSpecRoStack`. -/
 public theorem byteSemStack_realize
     {img : RoCodeImage} {entry : String} {abi : NativeAbiExt} {domOk : NativeDom}
-    {Q : NativePost} {bound nX : Nat} {code roDirs : _root_.Program}
+    {Q : NativePost} {bound nX : Nat} {code roDirs : Program}
     {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .x86_64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
@@ -300,7 +300,7 @@ public theorem byteSemStack_realize
 /-- Convenience `RoCodeImage.SpecStack` lifter directly from an `assembleX64RoCodeImage` build
 and per-base `x64Target.FnSpecRoStack` over `x64RoHostOfBuild`. -/
 public theorem byteSemStack_of_roCodeImage
-    {rc : RelaxChoices} {globals : List String} {code : _root_.Program}
+    {rc : RelaxChoices} {globals : List String} {code : Program}
     {ds : List RodataDef} {img : RoCodeImage} {entry : String} {abi : NativeAbiExt}
     {domOk : NativeDom} {Q : NativePost} {bound nX : Nat}
     (hbuild : assembleX64RoCodeImage rc globals code ds = .ok img)

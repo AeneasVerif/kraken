@@ -17,6 +17,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
+open Kraken.X64
+
 /-- Width-indexed 64-bit-addressed instruction constructor. -/
 abbrev x64InsI (w : Width) (op : Operation w) : Instr := .regular .W64 w op
 

@@ -8,20 +8,24 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Native
 
-public abbrev X64Dir : Type := _root_.Directive
+open Kraken.X64
+
+public abbrev X64Dir : Type := Kraken.X64.Directive
 
 /-- Explicit check on every `Kraken.X64.Operation` constructor (no catch-all):
 rejects `DF`-modifying instructions (`cld`, `std`) and string ops (`movs`, `stos`). -/
 @[expose] public def opClean {w : Width} : Operation w → Bool
   | .cld | .std | .movs _ | .stos _ => false
-  | .mov .. | .movsx .. | .movzx .. | .push .. | .pop .. | .setcc .. | .cmovcc ..
+  | .mov .. | .movbe .. | .movsx .. | .movzx .. | .push .. | .pop .. | .setcc .. | .cmovcc ..
   | .lea .. | .add .. | .adc .. | .adcx .. | .adox .. | .inc .. | .dec .. | .neg ..
   | .sub .. | .sbb .. | .cmp .. | .mul .. | .mulx .. | .imul1 .. | .imul ..
   | .div .. | .idiv .. | .test .. | .and .. | .not .. | .or .. | .xor ..
   | .shl .. | .shr .. | .sar .. | .shld .. | .shrd .. | .rol .. | .ror ..
-  | .rcl .. | .rcr .. | .bswap .. | .lzcnt .. | .tzcnt .. | .bsr .. | .popcnt ..
-  | .btc .. | .xchg .. | .shlx .. | .shrx .. | .sarx .. | .rorx .. | .jcc .. | .jmp .. | .call ..
-  | .cwd | .ret | .nop _ | .nopalign .. | .prefetch .. => true
+  | .rcl .. | .rcr .. | .bswap .. | .lzcnt .. | .tzcnt .. | .bsf .. | .bsr .. | .popcnt ..
+  | .bt .. | .bts .. | .btr .. | .btc .. | .xchg .. | .shlx .. | .shrx .. | .sarx .. | .rorx ..
+  | .andn .. | .bextr .. | .blsi .. | .blsmsk .. | .blsr .. | .bzhi .. | .pdep .. | .pext ..
+  | .jcc .. | .jrcxz .. | .loop .. | .jmp .. | .call ..
+  | .cbw | .cwd | .ret | .nop | .prefetch .. => true
 
 /-- Explicit check on every `Kraken.X64.AvxOperation` constructor (no catch-all):
 rejects legacy SSE packed `f32` (`addps`, `subps`); permits AVX VEX scalar `f64` RN-even ops
@@ -29,14 +33,16 @@ rejects legacy SSE packed `f32` (`addps`, `subps`); permits AVX VEX scalar `f64`
 @[expose] public def avxOpClean {w : AvxWidth} : AvxOperation w → Bool
   | .addps .. | .subps .. => false
   | .movups .. | .vmovups .. | .movaps .. | .vmovaps .. | .movdqu .. | .movdqa .. | .vmovdqa ..
-  | .paddd .. | .pshufb .. | .pshufd .. | .palignr .. | .pblendw .. | .vmovdqu .. | .vmovIn ..
+  | .movToAvx .. | .movFromAvx .. | .padd .. | .pcmpeq .. | .pshufb .. | .pand .. | .pandn ..
+  | .por .. | .pxor .. | .psll .. | .psrl .. | .punpckl .. | .punpckh ..
+  | .pshufd .. | .palignr .. | .pblendw .. | .vmovdqu .. | .vmovIn ..
   | .vmovOut .. | .vmovq .. | .vzeroupper | .sha256rnds2 .. | .sha256msg1 ..
-  | .sha256msg2 .. | .vmovdqu32 .. | .vmovdqa32 .. | .vpaddd .. | .vprord ..
-  | .vpsrld .. | .vpternlogd .. | .vpshufb .. | .vshufps .. | .vpermi2q ..
-  | .vpermi2d .. | .vinserti64x4 ..
+  | .sha256msg2 .. | .vmovdqu32 .. | .vmovdqa32 .. | .vpadd .. | .vpcmpeq .. | .vperm ..
+  | .vpror .. | .vpternlog .. | .vpshufb .. | .vshufps .. | .vpermi2 .. | .vinserti64x4 ..
+  | .vpsll .. | .vpsrl .. | .vpand .. | .vpandn .. | .vpor .. | .vpxor ..
+  | .vpunpckl .. | .vpunpckh .. | .vperm2i128 .. | .pclmulqdq .. | .vpclmulqdq ..
   | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
   | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
-  | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
   | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
   | .vbroadcastsd .. | .vcvtps2pd .. | .vunpcklpd .. | .vunpckhpd ..
   | .vinsertf128 .. | .vextractf128 ..
@@ -48,7 +54,7 @@ such as `ldmxcsr` or `fldcw`, and checks instruction constructors via `opClean`/
   | .instr (.regular _ _ op) => opClean op
   | .instr (.avx _ _ op) => avxOpClean op
   | .label _ => true
-  | .byteArray _ | .word _ _ => false
+  | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
 
 /-- Decidable, kernel-evaluable ABI cleanliness predicate for x86-64 Kraken programs. -/
 @[expose] public def abiClean : List X64Dir → Bool :=
@@ -59,7 +65,7 @@ such as `ldmxcsr` or `fldcw`, and checks instruction constructors via `opClean`/
 @[expose] public def noEvexDir : X64Dir → Bool
   | .instr (.avx _ .W512 _) => false
   | .instr (.avx _ _ (.vmovdqu32 ..)) | .instr (.avx _ _ (.vmovdqa32 ..))
-  | .instr (.avx _ _ (.vprord ..)) | .instr (.avx _ _ (.vpternlogd ..))
+  | .instr (.avx _ _ (.vpror ..)) | .instr (.avx _ _ (.vpternlog ..))
   | .instr (.avx _ _ (.vpandq ..)) | .instr (.avx _ _ (.vpxorq ..))
   | .instr (.avx _ _ (.vinsertf64x4 ..)) | .instr (.avx _ _ (.vextractf64x4 ..)) => false
   | _ => true

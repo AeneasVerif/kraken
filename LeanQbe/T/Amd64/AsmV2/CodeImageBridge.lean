@@ -27,7 +27,7 @@ namespace LeanQbe.T.Amd64.AsmV2
 open Std
 open Kraken (Labels)
 open LeanQbe.T
-open LeanQbe.T.Asm
+open LeanQbe.T.Asm Kraken.X64
 open LeanQbe.T.Amd64
 
 /-! ## 1. Non-ELF `CodeBlob` → `CodeImage` Builders & `X64V2CodeLoaded` -/
@@ -39,7 +39,7 @@ open LeanQbe.T.Native
 /-- Build a validated, relocation-free x86-64 `CodeImage` directly from `prog` via `Amd64/AsmV2`
 (`assembleX64With rc prog none`, grounded in 292 verbatim Intel XED blocks, zero ELF parsing). -/
 @[expose] public def assembleX64CodeImage (rc : RelaxChoices) (globals : List String)
-    (prog : _root_.Program) : Except String CodeImage := do
+    (prog : Kraken.X64.Program) : Except String CodeImage := do
   if rc.alignLoopHeaders then
     throw "assembleX64CodeImage: loop-header alignment disabled in minimal v2"
   let blob ← assembleX64With rc prog none
@@ -91,7 +91,7 @@ private theorem mapM_entries_mem {lbls : Std.HashMap String Nat} :
         · exact mapM_entries_mem gs tl htl e hm'
 
 public theorem assembleX64CodeImage_spec (rc : RelaxChoices) (globals : List String)
-    (prog : _root_.Program) (img : CodeImage)
+    (prog : Kraken.X64.Program) (img : CodeImage)
     (h : assembleX64CodeImage rc globals prog = .ok img) :
     ∃ (blob : LeanQbe.T.Asm.CodeBlob) (lbls : Std.HashMap String Nat) (totalSz : Nat),
       rc.alignLoopHeaders = false ∧
@@ -136,9 +136,9 @@ public theorem assembleX64CodeImage_spec (rc : RelaxChoices) (globals : List Str
             intro e he; have he' : e ∈ entries := by rw [heq] at he; exact he
             exact mapM_entries_mem globals entries hm e he'
 
-private theorem v2_dirSize_eq_dirByteLen {rc : RelaxChoices} {prog : _root_.Program}
+private theorem v2_dirSize_eq_dirByteLen {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {baseAddr : Int64} {lookup : String → Option Nat} {curPc i : Nat}
-    {d : _root_.Directive} {bs : List UInt8} {brEm : Nat}
+    {d : Kraken.X64.Directive} {bs : List UInt8} {brEm : Nat}
     (hgi : prog[i]? = some d) (hneLbl : ∀ l, d = .label l → l.isEmpty = false)
     (hemit : encodeDirectiveAt rc lookup curPc (brIdxAt prog i 0) d = .ok (bs, brEm)) :
     dirByteLen rc (brIdxAt prog i 0) d = .ok (bs.length, brEm) ∧
@@ -169,6 +169,7 @@ private theorem v2_dirSize_eq_dirByteLen {rc : RelaxChoices} {prog : _root_.Prog
           rw [hev] at hew; simp only [Option.some.injEq] at hew
           have hwlen : wbs.length = n := by rw [← hew, Int.toBytes_length]
           exact ⟨hd, by dsimp only [Kraken.LayoutSpec.size]; omega⟩
+  | align _ _ | nop _ | nops _ => unfold encodeDirectiveAt at hemit; cases hemit
   | instr ins =>
     have hst := (encodeDirectiveAt_instr_sound (lookup := lookup) (0 : Int64)
       (labels := fun sym => match lookup sym with
@@ -179,9 +180,9 @@ private theorem v2_dirSize_eq_dirByteLen {rc : RelaxChoices} {prog : _root_.Prog
     change v2InstrSize rc prog i = bs.length
     dsimp only [v2InstrSize]; rw [hgi]; dsimp only; rw [hst.1]; simp [hne]
 
-private theorem pass1_labels_in_exe_aux (rc : RelaxChoices) (prog : _root_.Program)
+private theorem pass1_labels_in_exe_aux (rc : RelaxChoices) (prog : Kraken.X64.Program)
     (baseAddr : Int64) (lbls : Std.HashMap String Nat) (totalSz : Nat) (out : ByteArray) :
-    ∀ (rest : List _root_.Directive) (i brIdx : Nat) (map : Std.HashMap String Nat)
+    ∀ (rest : List Kraken.X64.Directive) (i brIdx : Nat) (map : Std.HashMap String Nat)
       (acc : ByteArray),
       let layout := mkX64V2Layout rc prog baseAddr
       let exe := layout.apply prog
@@ -253,12 +254,12 @@ private theorem pass1_labels_in_exe_aux (rc : RelaxChoices) (prog : _root_.Progr
           rw [← hsb_succ] at hp1 hem
           exact ih (i + 1) brEm (map.insert l (exe.sizeBefore i)) (pushBytes acc bs)
             (Nat.succ_le_of_lt hi_lt) hdrop' hbr' hp1 hem hmap' sym tpc hs
-      | byteArray _ | word _ _ | instr _ =>
+      | byteArray _ | word _ _ | instr _ | align _ _ | nop _ | nops _ =>
         rw [hdir'] at hp1; dsimp only at hp1; rw [← hsb_succ] at hp1 hem
         exact ih (i + 1) brEm map (pushBytes acc bs) (Nat.succ_le_of_lt hi_lt) hdrop' hbr'
           hp1 hem hmap_mono sym tpc hs
 
-private theorem pass1Layout_label_in_exe {rc : RelaxChoices} {prog : _root_.Program}
+private theorem pass1Layout_label_in_exe {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {blob : LeanQbe.T.Asm.CodeBlob} {lbls : Std.HashMap String Nat} {totalSz : Nat}
     (ha : assembleX64With rc prog none = .ok blob) (hp1 : pass1Layout rc prog = .ok (lbls, totalSz))
     (baseAddr : Int64) :
@@ -293,7 +294,7 @@ private theorem pass1Layout_label_in_exe {rc : RelaxChoices} {prog : _root_.Prog
 `CodeBlobRefinesProg` (grounded in `XedKrakenDecodeRel` = 292 verbatim Intel XED blocks,
 with zero ELF parsing and zero legacy `Amd64/Asm/*`). -/
 public structure X64V2CodeLoaded
-    (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+    (DecodeRel : LeanQbe.T.Asm.DecodeRelType Kraken.X64.Instr)
     (img : CodeImage) (baseAddr : Int64) (h : _root_.Host) : Prop where
   arch_eq : img.arch = .x86_64
   blob_digest_ok : (LeanQbe.T.Asm.CodeBlob.mkChecked .x86_64 img.text).verifyDigest = true
@@ -309,7 +310,7 @@ public structure X64V2CodeLoaded
 
 /-- Monotonicity of `X64V2CodeLoaded` along any decoder refinement `DecodeRel₁ → DecodeRel₂`. -/
 public theorem X64V2CodeLoaded.mono
-    {DecodeRel₁ DecodeRel₂ : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
+    {DecodeRel₁ DecodeRel₂ : LeanQbe.T.Asm.DecodeRelType Kraken.X64.Instr}
     (himpl : ∀ bs sz inst pc labels,
       DecodeRel₁ bs sz inst pc labels → DecodeRel₂ bs sz inst pc labels)
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
@@ -326,7 +327,7 @@ public theorem X64V2CodeLoaded.mono
 /-- Every exported entry lookup `img.entry? entry = some off` resolves to exact address
 `baseAddr + Int64.ofNat off` and is `x64Target.Defined` in `h`. -/
 public theorem X64V2CodeLoaded.entry_label_eq
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
+    {DecodeRel : LeanQbe.T.Asm.DecodeRelType Kraken.X64.Instr}
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host}
     (hload : X64V2CodeLoaded DecodeRel img baseAddr h)
     {entry : String} {off : Nat} (hent : img.entry? entry = some off) :
@@ -338,7 +339,7 @@ public theorem X64V2CodeLoaded.entry_label_eq
 
 /-- Construct a verified Kraken x86-64 `Host` family from any `assembleX64CodeImage` build. -/
 @[instance_reducible] public noncomputable def x64V2HostOfBuild (rc : RelaxChoices)
-    (globals : List String) (prog : _root_.Program) (img : CodeImage)
+    (globals : List String) (prog : Kraken.X64.Program) (img : CodeImage)
     (hbuild : assembleX64CodeImage rc globals prog = .ok img) (baseAddr : Int64) : _root_.Host :=
   let ha :=
     (assembleX64CodeImage_spec rc globals prog img hbuild).choose_spec.choose_spec.choose_spec.2.1
@@ -353,7 +354,7 @@ public theorem X64V2CodeLoaded.entry_label_eq
 /-- Every `assembleX64CodeImage` build yields `X64V2CodeLoaded XedKrakenDecodeRel` (grounded
 directly in 292 verbatim Intel XED blocks) at every non-wrapping `baseAddr`. -/
 public theorem x64V2HostOfBuild_loaded (rc : RelaxChoices) (globals : List String)
-    (prog : _root_.Program) (img : CodeImage)
+    (prog : Kraken.X64.Program) (img : CodeImage)
     (hbuild : assembleX64CodeImage rc globals prog = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     let h := x64V2HostOfBuild rc globals prog img hbuild baseAddr
@@ -456,22 +457,22 @@ private theorem x64_tablesOk_of_slot_step_v2 (h : _root_.Host) (tables : List Ca
   simpa [Machine.Run, x64Target, x64Frame, hslot_addr] using hrun
 
 /-- Kernel-reducible check that `d` is the non-empty relative trampoline jump `x64JmpD f`. -/
-@[expose] public def isTableJmpDir (f : Sym) : _root_.Directive → Bool
+@[expose] public def isTableJmpDir (f : Sym) : Kraken.X64.Directive → Bool
   | .instr (.regular .W64 .W64
       (.jmp (.rel (.sub (.label l) .after_current_instruction)))) =>
     !f.isEmpty && l == f
   | _ => false
 
 /-- Kernel-reducible check that `d` is the 3-byte trampoline-slot pad `x64NopD 3`. -/
-@[expose] public def isTableNopDir : _root_.Directive → Bool
-  | .instr (.regular .W64 .W64 (.nop 3)) => true
+@[expose] public def isTableNopDir : Kraken.X64.Directive → Bool
+  | .instr (.regular .W64 .W32 .nop) => true
   | _ => false
 
 /-- Check that `ds` begins with `targets.length` contiguous 8-byte trampoline slots
 `[x64JmpD f_j, x64NopD 3]` where every `x64JmpD f_j` is pinned non-short in `rc` at branch
 index `brIdx + j`. -/
 @[expose] public def checkTableSlotsAt (rc : RelaxChoices) :
-    Nat → List _root_.Directive → List Sym → Bool
+    Nat → List Kraken.X64.Directive → List Sym → Bool
   | _, _, [] => true
   | brIdx, d0 :: d1 :: rest, f :: fs =>
     isTableJmpDir f d0 && isTableNopDir d1 && !rc.isShortBranch brIdx &&
@@ -481,7 +482,7 @@ index `brIdx + j`. -/
 /-- Scan `ds` tracking branch index `brIdx` until `.label tbl.name`, then verify all
 trampoline slots of `tbl` are present and pinned non-short in `rc`. -/
 @[expose] public def checkTableInProgAux (rc : RelaxChoices) (tbl : CallTable) :
-    Nat → List _root_.Directive → Bool
+    Nat → List Kraken.X64.Directive → Bool
   | _, [] => false
   | brIdx, d :: rest =>
     match d with
@@ -492,17 +493,17 @@ trampoline slots of `tbl` are present and pinned non-short in `rc`. -/
 
 /-- Check that `tbl` sits at its label in `prog` with every trampoline slot pinned to 8 bytes
 (`5B jmp rel32 + 3B nop 3`) under `rc`. -/
-@[expose] public def checkTableInProg (rc : RelaxChoices) (prog : _root_.Program)
+@[expose] public def checkTableInProg (rc : RelaxChoices) (prog : Kraken.X64.Program)
     (tbl : CallTable) : Bool :=
   checkTableInProgAux rc tbl 0 prog
 
 /-- Check that every `tbl ∈ tables` sits in `prog` with every trampoline slot pinned to 8 bytes
 (`5B jmp rel32 + 3B nop 3`) under `rc`. -/
-@[expose] public def checkTableStrides (rc : RelaxChoices) (prog : _root_.Program)
+@[expose] public def checkTableStrides (rc : RelaxChoices) (prog : Kraken.X64.Program)
     (tables : List CallTable) : Bool :=
   tables.all (checkTableInProg rc prog)
 
-private theorem isTableJmpDir_sound {f : Sym} {d : _root_.Directive}
+private theorem isTableJmpDir_sound {f : Sym} {d : Kraken.X64.Directive}
     (h : isTableJmpDir f d = true) : f.isEmpty = false ∧ d = x64JmpD f := by
   cases d with
   | instr ins =>
@@ -536,7 +537,7 @@ private theorem isTableJmpDir_sound {f : Sym} {d : _root_.Directive}
     | avx _ _ _ => exact False.elim (Bool.false_ne_true h)
   | _ => exact False.elim (Bool.false_ne_true h)
 
-private theorem isTableNopDir_sound {d : _root_.Directive}
+private theorem isTableNopDir_sound {d : Kraken.X64.Directive}
     (h : isTableNopDir d = true) : d = x64NopD 3 := by
   cases d with
   | instr ins =>
@@ -545,19 +546,16 @@ private theorem isTableNopDir_sound {d : _root_.Directive}
       cases a with
       | W64 =>
         cases o with
-        | W64 =>
+        | W32 =>
           cases op with
-          | nop n =>
-            match n with
-            | 3 => rfl
-            | 0 | 1 | 2 | _ + 4 => exact False.elim (Bool.false_ne_true h)
+          | nop => rfl
           | _ => exact False.elim (Bool.false_ne_true h)
         | _ => exact False.elim (Bool.false_ne_true h)
       | _ => exact False.elim (Bool.false_ne_true h)
     | avx _ _ _ => exact False.elim (Bool.false_ne_true h)
   | _ => exact False.elim (Bool.false_ne_true h)
 
-private theorem v2InstrSize_x64JmpD {rc : RelaxChoices} {prog : _root_.Program} {i : Nat}
+private theorem v2InstrSize_x64JmpD {rc : RelaxChoices} {prog : Kraken.X64.Program} {i : Nat}
     {f : Sym} (hgi : prog[i]? = some (x64JmpD f)) (hne : f.isEmpty = false)
     (hns : rc.isShortBranch (brIdxAt prog i 0) = false) :
     v2InstrSize rc prog i = 5 := by
@@ -566,7 +564,7 @@ private theorem v2InstrSize_x64JmpD {rc : RelaxChoices} {prog : _root_.Program} 
   dsimp (config := { zeta := false }) only
   rw [hne, hns]; rfl
 
-private theorem v2InstrSize_x64NopD3 {rc : RelaxChoices} {prog : _root_.Program} {i : Nat}
+private theorem v2InstrSize_x64NopD3 {rc : RelaxChoices} {prog : Kraken.X64.Program} {i : Nat}
     (hgi : prog[i]? = some (x64NopD 3)) :
     v2InstrSize rc prog i = 3 := by
   unfold v2InstrSize
@@ -584,8 +582,8 @@ private theorem drop_cons_inv {α : Type} {xs : List α} {k : Nat} {a : α} {res
   injection h with h1 h2
   exact ⟨hk, by rw [List.getElem?_eq_getElem hk, h1], h2⟩
 
-private theorem checkTableSlotsAt_sound (rc : RelaxChoices) (prog : _root_.Program) :
-    ∀ (ts : List Sym) (ds : List _root_.Directive) (k br : Nat),
+private theorem checkTableSlotsAt_sound (rc : RelaxChoices) (prog : Kraken.X64.Program) :
+    ∀ (ts : List Sym) (ds : List Kraken.X64.Directive) (k br : Nat),
       ds = prog.drop k → br = brIdxAt prog k 0 →
       checkTableSlotsAt rc br ds ts = true →
       ∀ (j : Nat) (hj : j < ts.length),
@@ -637,9 +635,9 @@ private theorem checkTableSlotsAt_sound (rc : RelaxChoices) (prog : _root_.Progr
       simpa [show k + 2 * (j' + 1) = (k + 2) + 2 * j' by omega,
         show k + 2 * (j' + 1) + 1 = (k + 2) + 2 * j' + 1 by omega] using ih
 
-private theorem checkTableInProgAux_sound (rc : RelaxChoices) (prog : _root_.Program)
+private theorem checkTableInProgAux_sound (rc : RelaxChoices) (prog : Kraken.X64.Program)
     (tbl : CallTable) :
-    ∀ (ds : List _root_.Directive) (k br : Nat),
+    ∀ (ds : List Kraken.X64.Directive) (k br : Nat),
       ds = prog.drop k → br = brIdxAt prog k 0 →
       checkTableInProgAux rc tbl br ds = true →
       ∃ idx : Nat, prog[idx]? = some (.label tbl.name) ∧
@@ -672,12 +670,12 @@ private theorem checkTableInProgAux_sound (rc : RelaxChoices) (prog : _root_.Pro
       · simp only [hlm, Bool.false_eq_true, ↓reduceIte] at hchk
         exact checkTableInProgAux_sound rc prog tbl rest (k + 1) br
           hdrop' (by simpa [brIdxStep] using hbr_succ.symm) hchk
-    | byteArray _ | word _ _ | instr _ =>
+    | byteArray _ | word _ _ | instr _ | align _ _ | nop _ | nops _ =>
       dsimp only [checkTableInProgAux] at hchk
       exact checkTableInProgAux_sound rc prog tbl rest (k + 1) (brIdxStep _ br)
         hdrop' hbr_succ.symm hchk
 
-private theorem v2Layout_slot_info {rc : RelaxChoices} {prog : _root_.Program}
+private theorem v2Layout_slot_info {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {baseAddr : Int64} {h : _root_.Host} {i : Nat} {f : Sym}
     (hprog : h.prog = prog) (hlay : h.layout.toSpec = mkX64V2Layout rc prog baseAddr)
     (hne : f.isEmpty = false) (hjmp : prog[i]? = some (x64JmpD f))
@@ -698,7 +696,7 @@ private theorem v2Layout_slot_info {rc : RelaxChoices} {prog : _root_.Program}
 /-- Soundness of `checkTableStrides` on any `mkX64V2Layout` host (`<= std3`):
 if `checkTableStrides rc prog tables = true`, every trampoline slot has size `5 + 3 = 8` bytes,
 yielding `x64Target.TablesOk h tables`. -/
-public theorem x64_tablesOk_of_v2Layout {rc : RelaxChoices} {prog : _root_.Program}
+public theorem x64_tablesOk_of_v2Layout {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {baseAddr : Int64} {h : _root_.Host} {tables : List CallTable}
     (hprog : h.prog = prog) (hlay : h.layout.toSpec = mkX64V2Layout rc prog baseAddr)
     (hu : @_root_.Host.LabelsUnique h)
@@ -719,8 +717,8 @@ given `X64V2CodeLoaded DecodeRel img baseAddr h` (from `x64V2HostOfBuild_loaded`
 every table in `tables` satisfies `x64Target.TablesOk h tables` at exact 8-byte stride
 (`5B jmp rel32 + 3B nop 3`). -/
 public theorem x64_tablesOk_of_codeImage
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
-    {rc : RelaxChoices} {prog : _root_.Program} {img : CodeImage}
+    {DecodeRel : LeanQbe.T.Asm.DecodeRelType Kraken.X64.Instr}
+    {rc : RelaxChoices} {prog : Kraken.X64.Program} {img : CodeImage}
     {baseAddr : Int64} {h : _root_.Host} {tables : List CallTable}
     (hload : X64V2CodeLoaded DecodeRel img baseAddr h)
     (hprog : h.prog = prog) (hlay : h.layout.toSpec = mkX64V2Layout rc prog baseAddr)
@@ -730,7 +728,7 @@ public theorem x64_tablesOk_of_codeImage
 
 /-- Direct `x64V2HostOfBuild` wrapper for `x64_tablesOk_of_codeImage` (`<= std3`). -/
 public theorem x64_tablesOk_of_build (rc : RelaxChoices) (globals : List String)
-    (prog : _root_.Program) (img : CodeImage)
+    (prog : Kraken.X64.Program) (img : CodeImage)
     (hbuild : assembleX64CodeImage rc globals prog = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (tables : List CallTable) (hchk : checkTableStrides rc prog tables = true) :
@@ -756,7 +754,7 @@ private theorem flatMap_x64TableSlot_getElem?_bridge :
 `[x64JmpD f, x64NopD 3]` slots are pinned non-short in `rc` (e.g. from
 `ElfLowerSound.lowerDirectives_closed_sound_pinned`) to `x64Target.TablesOk h tables` without
 evaluating `checkTableStrides` on concrete code. -/
-public theorem x64_tablesOk_of_pinned_v2Layout {rc : RelaxChoices} {prog : _root_.Program}
+public theorem x64_tablesOk_of_pinned_v2Layout {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {baseAddr : Int64} {h : _root_.Host} {tables : List CallTable}
     (hprog : h.prog = prog) (hlay : h.layout.toSpec = mkX64V2Layout rc prog baseAddr)
     (hu : @_root_.Host.LabelsUnique h)

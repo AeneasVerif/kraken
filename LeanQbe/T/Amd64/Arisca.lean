@@ -27,6 +27,7 @@ public section
 namespace LeanQbe.T.Amd64.Arisca
 
 open Std Std.ExtHashMap
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AriscaCert
 open Kraken (Labels)
 open LeanQbe.T.Examples.Arisca

@@ -148,7 +148,7 @@ theorem baNativeHost_bound_le :
 
 /-- Combined `425`-function SysV x86-64 machine program (`310` guest + `24` pre-host +
 `1` scalar `ar_merge_products` + `90` post-host). -/
-@[expose] noncomputable def shippedAriscaX64Code : _root_.Program :=
+@[expose] noncomputable def shippedAriscaX64Code : Kraken.X64.Program :=
   GuestAll.guestX64Code ++ (baHostPreCert.code ++ (CertH0Mp.f_mp.code ++ baHostPostCert.code))
 
 /-! ## 2. Closed `FnSpec` Composition (`bvSolveBytesAriscaNativeSpec` & `shippedAriscaWasmUnit`) -/

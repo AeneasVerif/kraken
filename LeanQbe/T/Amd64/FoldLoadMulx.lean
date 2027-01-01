@@ -21,6 +21,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
+open Kraken.X64
+
 /-- Fold an adjacent `(mov{l,q} mem, %r, mulx %r, %lo, %hi)` pair into `mulx mem, %lo, %hi`. -/
 def foldLoadMulxStep? : Directive → Directive → Option Directive
   | .instr (.regular .W64 w1 (.mov (.reg (.low r _)) (.regOrMem (.mem a)))),

@@ -32,6 +32,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm.Bounds
 
 open LeanQbe.T
+open Kraken.X64
 
 public section
 

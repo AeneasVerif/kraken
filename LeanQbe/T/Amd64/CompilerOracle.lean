@@ -11,6 +11,7 @@ public section
 namespace LeanQbe.T.Amd64.CompilerOracle
 
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
+open Kraken.X64
 
 @[expose] def _regs : Array x64Isa.Reg := #[
   (Reg64.rax), (Reg64.rdi), (Reg64.rbx), (Reg64.rsi), (Reg64.rcx), (Reg64.r12), (Reg64.r14)]

@@ -61,8 +61,8 @@ private def emitShardedX64ImageAndChecks (imgNm : Name) (progE exportsE : Lean.E
     (plan : ProgShardPlan) : CommandElabM (Name × Name) := do
   let shardNs := imgNm ++ `shards
   let rcE := mkConst ``LeanQbe.T.Asm.RelaxChoices.allRel32
-  let dirTy := mkConst ``_root_.Directive
-  let progTy := mkConst ``_root_.Program
+  let dirTy := mkConst ``Kraken.X64.Directive
+  let progTy := mkConst ``Kraken.X64.Program
   let shards ← liftTermElabM <| emitProgShards shardNs dirTy progTy progE plan
   let numShards := shards.dsConsts.size
   let mut shardItems : Array (Array X64SketchItem) := Array.mkEmpty numShards
@@ -128,7 +128,7 @@ private def x64RealizeBackend : RealizeBackend where
     let progT ← `(LeanQbe.T.LinkedCert.code $certTerm)
     let exportsT ← `([$gs,*])
     let (progE, exportsE, plan) ← liftTermElabM do
-      let progE ← elabChecked progT (mkConst ``_root_.Program)
+      let progE ← elabChecked progT (mkConst ``Kraken.X64.Program)
       let exportsE ← elabChecked exportsT (mkListTy (mkConst ``String))
       let plan ← planProgShards progE imageShards? x64AutoShardDirThreshold
       return (progE, exportsE, plan)
