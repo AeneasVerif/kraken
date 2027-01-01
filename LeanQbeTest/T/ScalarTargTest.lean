@@ -36,6 +36,7 @@ section
 
 namespace LeanQbeTest.T.ScalarTargTest
 
+open Kraken.X64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Notation
 open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.Common.MemFixtures

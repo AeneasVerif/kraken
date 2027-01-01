@@ -50,14 +50,14 @@ private def x64FnIndHints : List x64Isa.Hints :=
     let h3 := Spill.hints x64Isa fnDispatchInd []
     return Lean.toExpr [h1, h2, h3]
 
-private def x64FnIndRaw : List _root_.Directive × List (Sym × Nat) :=
+private def x64FnIndRaw : List Kraken.X64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleGenDirectAux fnIndCtx x64Isa x64Isa.frame.raBytes [] [] 0
         fnIndMod.fns x64FnIndHints with
     | .ok p => return Lean.toExpr p
     | .error e => throwError "x64FnIndRaw compile failed: {e}"
 
-private def x64FnIndCode : List _root_.Directive := x64FnIndRaw.1
+private def x64FnIndCode : List Kraken.X64.Directive := x64FnIndRaw.1
 private def x64FnIndBounds : List (Sym × Nat) := x64FnIndRaw.2
 
 private theorem x64FnInd_dir :

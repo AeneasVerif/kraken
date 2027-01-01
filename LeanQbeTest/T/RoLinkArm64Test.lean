@@ -32,6 +32,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.RoLinkArm64Test
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Mix LeanQbe.T.Xcap LeanQbe.T.Native
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.Native LeanQbe.T.Arm64.AsmV2
 open LeanQbeTest.T.RoLinkDualCommon
@@ -51,7 +52,7 @@ private def armMixHints : List armIsa.Hints :=
       [Spill.hints armIsa fnMixAdd [], Spill.hints armIsa fnMixXor [],
        Spill.hints armIsa fnMixDispatch []]
 
-private def armMixRaw : List _root_.Directive × List (Sym × Nat) :=
+private def armMixRaw : List Kraken.AArch64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleRoAux armIsa armIsa.frame.raBytes [] [] 0 [mixTbl]
         roLinkMod.fns armMixHints with
@@ -62,7 +63,7 @@ private def armMixCert : LinkedCertTablesRo armTarget roLinkMod [mixTbl] [] [] 0
   mkSingleCertRo armTarget roLinkMod [mixTbl] [] armMixHints armMixRaw.1 armMixRaw.2
     (by t_kernel_rfl) (by t_kernel_rfl) (by t_kernel_rfl)
 
-private def armMixCodeLit : List _root_.Directive :=
+private def armMixCodeLit : List Kraken.AArch64.Directive :=
   armMixRaw.1 ++ emitTables armIsa [mixTbl]
 
 private theorem armMixCert_code_eq : armMixCert.code = armMixCodeLit := by
@@ -180,7 +181,7 @@ private theorem armMix_concrete_codeMap_wx_nx {img : RoCodeImage} (hbuilt : armM
 private def armOpenAddHints : List armIsa.Hints :=
   by_elab return Lean.toExpr [Spill.hints armIsa fnMixAdd []]
 
-private def armOpenAddRaw : List _root_.Directive × List (Sym × Nat) :=
+private def armOpenAddRaw : List Kraken.AArch64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleRoAux armIsa armIsa.frame.raBytes [] [] 0 []
         openAddMod.fns armOpenAddHints with
@@ -197,7 +198,7 @@ private abbrev armOpenExt0 : List (SigEntry × Nat) :=
 private def armOpenCallerHints : List armIsa.Hints :=
   by_elab return Lean.toExpr [Spill.hints armIsa fnOpenCall []]
 
-private def armOpenCallerRaw : List _root_.Directive × List (Sym × Nat) :=
+private def armOpenCallerRaw : List Kraken.AArch64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleRoAux armIsa armIsa.frame.raBytes armOpenExt0 [] 0 []
         openCallerMod.fns armOpenCallerHints with
@@ -213,10 +214,10 @@ private def armOpenCallerCert :
     LinkedCertTablesRo armTarget openCallerMod [] armOpenExt0 [] 0 2048 :=
   LinkedCertTablesRo.ofSingle armOpenCallerCompiled (by t_kernel_rfl)
 
-private def armOpenCombinedCode : List _root_.Directive :=
+private def armOpenCombinedCode : List Kraken.AArch64.Directive :=
   armOpenCallerCert.code ++ armOpenAddCert.code
 
-private def armOpenCombinedLit : List _root_.Directive :=
+private def armOpenCombinedLit : List Kraken.AArch64.Directive :=
   armOpenCallerRaw.1 ++ armOpenAddRaw.1
 
 private theorem armOpenCombined_eq : armOpenCombinedCode = armOpenCombinedLit := by

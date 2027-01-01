@@ -135,7 +135,7 @@ private def lkSfNbX64Ext0T : List (SigEntry × Nat) :=
   by_elab
     return Lean.toExpr (mkSfExtBoundsBy x64LegalTarget lkSfNativeBinExterns lkSfNbX64BoundOfT)
 
-private def lkSfNbX64CodeT : List _root_.Directive :=
+private def lkSfNbX64CodeT : List Kraken.X64.Directive :=
   by_elab
     let hs := lkSfNativeBin_fns.map fun f => Spill.hints lkSfAdX64Isa f []
     match compileModuleGenDirectAux lkSfNbX64CtxT lkSfAdX64Isa lkSfAdX64Isa.frame.raBytes
@@ -147,17 +147,17 @@ private noncomputable def arDedupChunksT :
     List (CompiledChunk x64Target x64LegalTarget [] 0) :=
   ariscaX64Cert.chunks.take 3 ++ ariscaX64Cert.chunks.drop 4
 
-private noncomputable def arT0 : _root_.Program := chunksCode (arDedupChunksT.take 8)
-private noncomputable def arT1 : _root_.Program := chunksCode ((arDedupChunksT.drop 8).take 8)
-private noncomputable def arT2 : _root_.Program := chunksCode ((arDedupChunksT.drop 16).take 8)
-private noncomputable def arT3 : _root_.Program := chunksCode ((arDedupChunksT.drop 24).take 8)
-private noncomputable def arT4 : _root_.Program := chunksCode ((arDedupChunksT.drop 32).take 8)
-private noncomputable def arT5 : _root_.Program := chunksCode (arDedupChunksT.drop 40)
-private noncomputable def lratT : _root_.Program := lratCert.code
-private noncomputable def orderT : _root_.Program := NativeGrindLinarith.orderCert.code
+private noncomputable def arT0 : Kraken.X64.Program := chunksCode (arDedupChunksT.take 8)
+private noncomputable def arT1 : Kraken.X64.Program := chunksCode ((arDedupChunksT.drop 8).take 8)
+private noncomputable def arT2 : Kraken.X64.Program := chunksCode ((arDedupChunksT.drop 16).take 8)
+private noncomputable def arT3 : Kraken.X64.Program := chunksCode ((arDedupChunksT.drop 24).take 8)
+private noncomputable def arT4 : Kraken.X64.Program := chunksCode ((arDedupChunksT.drop 32).take 8)
+private noncomputable def arT5 : Kraken.X64.Program := chunksCode (arDedupChunksT.drop 40)
+private noncomputable def lratT : Kraken.X64.Program := lratCert.code
+private noncomputable def orderT : Kraken.X64.Program := NativeGrindLinarith.orderCert.code
 
 private meta def mkShardExprT (nm : Lean.Name) : Lean.MetaM Lean.Expr := do
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy
   let consC := Lean.mkApp (Lean.mkConst ``List.cons [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
@@ -184,7 +184,7 @@ private meta def mkShardExprT (nm : Lean.Name) : Lean.MetaM Lean.Expr := do
 
 run_cmd do
   let ns ← Lean.getCurrNamespace
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let listDirTy := Lean.mkApp (Lean.mkConst ``List [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy

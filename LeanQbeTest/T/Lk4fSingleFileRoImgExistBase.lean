@@ -170,7 +170,7 @@ private theorem seenMap_empty (t : LabelTree) (nL : Nat) :
   ⟨fun _ h1 h2 => by omega, fun _ _ h => by simp at h⟩
 
 private theorem checkDirs_acc_subset (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
-    ∀ (ds : _root_.Program) (hs : List Nat) (pc br li pc1 br1 li1 : Nat)
+    ∀ (ds : Kraken.X64.Program) (hs : List Nat) (pc br li pc1 br1 li1 : Nat)
       (acc col : List (String × Nat)),
       checkDirs rc t nL n ds hs pc br li acc = some (pc1, br1, li1, col) →
       ∀ p ∈ acc, p ∈ col := by
@@ -238,7 +238,7 @@ private theorem checkDirs_acc_subset (rc : RelaxChoices) (t : LabelTree) (nL n :
               · cases h
 
 private theorem instr_dirByteLen_of_encode {rc : RelaxChoices} {L : String → Option Nat}
-    {pc br br' : Nat} {ins : _root_.Instr} {bs : List UInt8}
+    {pc br br' : Nat} {ins : Kraken.X64.Instr} {bs : List UInt8}
     (henc : encodeDirectiveAt rc L pc br (.instr ins) = .ok (bs, br')) :
     dirByteLen rc br (.instr ins) = .ok (bs.length, br') :=
   (encodeDirectiveAt_instr_sound (lookup := L) (0 : Int64)
@@ -248,7 +248,7 @@ private theorem instr_dirByteLen_of_encode {rc : RelaxChoices} {L : String → O
 
 private theorem pass1Aux_of_checkDirs {rc : RelaxChoices} {t : LabelTree} {nL n : Nat}
     (hsort : sortedFrom t nL 1 1 = true) :
-    ∀ (ds : _root_.Program) (hints : List Nat) (pc0 br0 li0 pc1 br1 li1 : Nat)
+    ∀ (ds : Kraken.X64.Program) (hints : List Nat) (pc0 br0 li0 pc1 br1 li1 : Nat)
       (acc col : List (String × Nat)) (map : Std.HashMap String Nat),
       1 ≤ li0 →
       (∀ p ∈ col, p.1 = t.name p.2) →
@@ -384,7 +384,7 @@ private theorem pass1Aux_of_checkDirs {rc : RelaxChoices} {t : LabelTree} {nL n 
 
 /-- Soundness of `DirChainOk` (public mirror of `ImageCheck.dirChainOk_sound`). -/
 public theorem dirChainOk_sound_pub (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
-    ∀ (chunks : List _root_.Program) (pc0 pc1 br0 br1 li0 li1 : Nat)
+    ∀ (chunks : List Kraken.X64.Program) (pc0 pc1 br0 br1 li0 li1 : Nat)
       (acc : List (String × Nat)),
       (∀ p ∈ acc, p.1 = t.name p.2) →
       DirChainOk rc t nL n chunks pc0 pc1 br0 br1 li0 li1 →
@@ -406,7 +406,7 @@ public theorem dirChainOk_sound_pub (rc : RelaxChoices) (t : LabelTree) (nL n : 
 
 /-- Append two `DirChainOk` segments cleanly (for `codeChunks ++ roChunks`). -/
 public theorem dirChainOk_append {rc : RelaxChoices} {t : LabelTree} {nL n : Nat} :
-    ∀ {c1 c2 : List _root_.Program} {pc0 pc1 pc2 br0 br1 br2 li0 li1 li2 : Nat},
+    ∀ {c1 c2 : List Kraken.X64.Program} {pc0 pc1 pc2 br0 br1 br2 li0 li1 li2 : Nat},
       DirChainOk rc t nL n c1 pc0 pc1 br0 br1 li0 li1 →
       DirChainOk rc t nL n c2 pc1 pc2 br1 br2 li1 li2 →
       DirChainOk rc t nL n (c1 ++ c2) pc0 pc2 br0 br2 li0 li2
@@ -415,8 +415,8 @@ public theorem dirChainOk_append {rc : RelaxChoices} {t : LabelTree} {nL n : Nat
     ⟨hs, syms, pm, bm, lm, hch, dirChainOk_append hrest h2⟩
 
 /-- Reconstruct `pass1Layout rc prog = .ok (lbls, pc1)` from any prefix `DirChainOk`. -/
-public theorem pass1Layout_of_dirChainOk {rc : RelaxChoices} {prog : _root_.Program}
-    {chunks : List _root_.Program} {t : LabelTree} {nL n pc1 br1 li1 : Nat}
+public theorem pass1Layout_of_dirChainOk {rc : RelaxChoices} {prog : Kraken.X64.Program}
+    {chunks : List Kraken.X64.Program} {t : LabelTree} {nL n pc1 br1 li1 : Nat}
     (hprog : prog = chunks.flatten) (hsort : sortedFrom t nL 1 1 = true)
     (hchain : DirChainOk rc t nL n chunks 0 pc1 0 br1 1 li1) :
     ∃ lbls : Std.HashMap String Nat, pass1Layout rc prog = .ok (lbls, pc1) := by
@@ -440,7 +440,7 @@ private theorem pushBytes_take_decodeBytes {n len pc : Nat} {bs : List UInt8} {a
   rw [pushBytes_data_toList, hacc, List.take_add, hslice]
 
 private theorem checkDirs_pc_le {rc : RelaxChoices} {t : LabelTree} {nL n : Nat} :
-    ∀ (ds : _root_.Program) (hs : List Nat) (pc0 br0 li0 pc1 br1 li1 : Nat)
+    ∀ (ds : Kraken.X64.Program) (hs : List Nat) (pc0 br0 li0 pc1 br1 li1 : Nat)
       (acc col : List (String × Nat)),
       checkDirs rc t nL n ds hs pc0 br0 li0 acc = some (pc1, br1, li1, col) → pc0 ≤ pc1 := by
   intro ds; induction ds with
@@ -531,7 +531,7 @@ private theorem hintLookup_sub_seenMap {t : LabelTree} {nL hh : Nat}
   · cases hl
 
 private theorem encodeDirectiveAt_target_congr' {rc : RelaxChoices} {L L' : String → Option Nat}
-    {pc br : Nat} {ins : _root_.Instr} {sym : String}
+    {pc br : Nat} {ins : Kraken.X64.Instr} {sym : String}
     (ht : instrTarget ins = some sym) (hL : L sym = L' sym) :
     encodeDirectiveAt rc L pc br (.instr ins) = encodeDirectiveAt rc L' pc br (.instr ins) := by
   unfold instrTarget at ht; unfold encodeDirectiveAt
@@ -564,7 +564,7 @@ private theorem encodeDirectiveAt_target_congr' {rc : RelaxChoices} {L L' : Stri
 private theorem emitProgAux_of_checkDirs {rc : RelaxChoices} {t : LabelTree} {nL n len : Nat}
     {lbls : Std.HashMap String Nat} (hsh : n >>> (8 * len) = 1)
     (hseen : SeenMap t nL (nL + 1) lbls) :
-    ∀ (ds : _root_.Program) (hints : List Nat) (pc0 br0 li0 pc1 br1 li1 : Nat)
+    ∀ (ds : Kraken.X64.Program) (hints : List Nat) (pc0 br0 li0 pc1 br1 li1 : Nat)
       (accCol col : List (String × Nat)) (buf : ByteArray),
       pc1 ≤ len →
       (∀ p ∈ col, p.1 = t.name p.2) →
@@ -737,7 +737,7 @@ private theorem mapM_lbls_eq_entries {lbls : Std.HashMap String Nat} :
 `assembleX64CodeImage rc globals prog = .ok (CodeImage.ofNat .x86_64 n entries)` with zero
 `HashMap` evaluation and zero `.text` `ByteArray` materialization. -/
 public theorem assembleX64CodeImage_of_checkImageOk
-    {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree} {nL n len : Nat}
+    {rc : RelaxChoices} {prog : Kraken.X64.Program} {t : LabelTree} {nL n len : Nat}
     {entries : List (String × Nat)} {globals : List String}
     (hrc : rc.alignLoopHeaders = false)
     (hc : CheckImageOk rc prog t nL n len entries)
@@ -1042,9 +1042,9 @@ public theorem checkCodeOffsetsPosGen_of_nat {arch : NativeArch} {n len codeSize
 `.text` `ByteArray` materialization):** lifts a sharded `DirChainOk` on `codeChunks ++ roChunks`
 directly into an exact `assembleX64RoCodeImage rc globals code ds = .ok img` witness. -/
 public theorem assembleX64RoCodeImage_of_sharded
-    {rc : RelaxChoices} {globals : List String} {code : _root_.Program}
-    {codeChunks roChunks : List _root_.Program} {ds : List RodataDef}
-    {roStart : Nat} {roDirs : _root_.Program}
+    {rc : RelaxChoices} {globals : List String} {code : Kraken.X64.Program}
+    {codeChunks roChunks : List Kraken.X64.Program} {ds : List RodataDef}
+    {roStart : Nat} {roDirs : Kraken.X64.Program}
     {roEntries : List (String × Nat × Nat × Nat)} {roRelocs : List RoReloc}
     {t : LabelTree} {nL n codeSize len brCode liCode brEnd : Nat}
     {allEntries fnEntries : List (String × Nat)} {entryHints : List Nat}
@@ -1109,9 +1109,9 @@ public theorem assembleX64RoCodeImage_of_sharded
 `img.nxValid = true`, `checkRoImgConformsAt img ds = true`, plus both positive-offset checks (e.g.
 SingleFile callbacks + extra native-bin symbols), matching all 6 conjuncts of `lkSfNbX64Built`! -/
 public theorem exists_roCodeImage_built6_of_sharded
-    {rc : RelaxChoices} {globals : List String} {code : _root_.Program}
-    {codeChunks roChunks : List _root_.Program} {ds : List RodataDef}
-    {roStart : Nat} {roDirs : _root_.Program}
+    {rc : RelaxChoices} {globals : List String} {code : Kraken.X64.Program}
+    {codeChunks roChunks : List Kraken.X64.Program} {ds : List RodataDef}
+    {roStart : Nat} {roDirs : Kraken.X64.Program}
     {roEntries : List (String × Nat × Nat × Nat)} {roRelocs : List RoReloc}
     {t : LabelTree} {nL n codeSize len brCode liCode brEnd : Nat}
     {allEntries fnEntries : List (String × Nat)} {entryHints : List Nat}

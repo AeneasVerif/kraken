@@ -60,10 +60,10 @@ private noncomputable def cs3 : List (CompiledChunk x64Target x64LegalTarget [] 
   [ ⟨chaChaPolyX64Cert.aux.c3_ext, chaChaPolyX64Cert.aux.c3_fns,
       chaChaPolyX64Cert.aux.c3_hints, 2048, chaChaPolyX64Cert.aux.c3_compiled⟩ ]
 
-private noncomputable def ds0 : _root_.Program := chunksCode cs0
-private noncomputable def ds1 : _root_.Program := chunksCode cs1
-private noncomputable def ds2 : _root_.Program := chunksCode cs2
-private noncomputable def ds3 : _root_.Program := chunksCode cs3
+private noncomputable def ds0 : Kraken.X64.Program := chunksCode cs0
+private noncomputable def ds1 : Kraken.X64.Program := chunksCode cs1
+private noncomputable def ds2 : Kraken.X64.Program := chunksCode cs2
+private noncomputable def ds3 : Kraken.X64.Program := chunksCode cs3
 
 private theorem chaChaPolyX64Chunks_eq :
     chaChaPolyX64Cert.chunks = cs0 ++ (cs1 ++ (cs2 ++ cs3)) := rfl

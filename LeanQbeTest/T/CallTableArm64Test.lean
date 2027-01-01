@@ -29,6 +29,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.CallTableArm64Test
 
+open Kraken.AArch64
 open Kraken LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.Native
@@ -72,7 +73,7 @@ private abbrev dispatchDirs : List Directive :=
   lowerFlatPost armTarget.toIsa dispatchHints arithExt dispatchFlat [arithTbl]
 private abbrev tblDirs : List Directive := armFrame.emitTable arithTbl
 
-private def dispatchProg : _root_.Program :=
+private def dispatchProg : Kraken.AArch64.Program :=
   incDirs ++ decDirs ++ dispatchDirs ++ tblDirs
 
 private theorem dispatchProg_abiClean : abiClean dispatchProg = true := rfl

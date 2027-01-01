@@ -57,6 +57,7 @@ section
 
 namespace CompilerAuditArm64
 
+open Kraken.AArch64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbeTest.T
 

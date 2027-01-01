@@ -59,6 +59,7 @@ section
 
 namespace LeanQbeTest.T.ZeroPeelWidenTest
 
+open Kraken.X64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Amd64
 

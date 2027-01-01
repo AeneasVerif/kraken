@@ -30,6 +30,7 @@ section
 
 namespace LeanQbeTest.T.SemExtArm64Test
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64
 
 /-! ## 1. `S-B` Zero-Pass & `PassCfg.ctSafe` AArch64 `FEAT_DIT` Verification -/

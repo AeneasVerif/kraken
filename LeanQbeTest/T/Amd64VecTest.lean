@@ -33,6 +33,7 @@ namespace LeanQbeTest.T.Amd64VecTest
 open LeanQbe.T
 open LeanQbe.T.Amd64
 open LeanQbe.T.Examples.ChaCha
+open Kraken.X64
 open Kraken.X64.Parser
 open Std Std.ExtHashMap
 
@@ -230,7 +231,7 @@ def chachaQrModel (a b c d : Row) : Row × Row × Row × Row :=
   let c2 := rowAddV c1 d4
   let b3 := rowXorV b2 c2
   let b4 := rowRotr b3 25
-  let b4s := ofBits v4i32 ((toBits v4i32 b4).shuffleDwords 0x39#8)
+  let b4s := ofBits v4i32 (LeanQbe.T.shuffleDwords (toBits v4i32 b4) 0x39#8)
   (a2, b4s, c2, d4)
 
 theorem chachaQrProg_run {a b c d : Row} {s : MachineData}

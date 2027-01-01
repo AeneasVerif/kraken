@@ -42,6 +42,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.X64FcmpJccTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
@@ -184,7 +185,7 @@ private def isLegacySseDir : Directive → Bool
   | .instr (.avx _ _ (.movups ..)) | .instr (.avx _ _ (.movaps ..))
   | .instr (.avx _ _ (.movdqu ..)) | .instr (.avx _ _ (.movdqa ..))
   | .instr (.avx _ _ (.subps ..)) | .instr (.avx _ _ (.addps ..))
-  | .instr (.avx _ _ (.paddd ..)) | .instr (.avx _ _ (.pshufb ..))
+  | .instr (.avx _ _ (.padd .W32 ..)) | .instr (.avx _ _ (.pshufb ..))
   | .instr (.avx _ _ (.pshufd ..)) | .instr (.avx _ _ (.palignr ..))
   | .instr (.avx _ _ (.pblendw ..)) => true
   | _ => false
@@ -209,7 +210,7 @@ private def isJccOf (want : CondCode) : Directive → Bool
   | .instr (.regular _ _ (.jcc cc _)) => cc == want
   | _ => false
 
-private def checkFcmpJccCode (code : _root_.Program) : Bool :=
+private def checkFcmpJccCode (code : Kraken.X64.Program) : Bool :=
   abiClean code &&
   (code.filter isVucomisdDir).length == 16 &&
   (code.filter isSetccDir).length == 0 &&
@@ -252,7 +253,8 @@ private theorem effectsDet_sound (eff : Effects) {st' : MachineState}
   | require_exec_access _ _ ih | require_read_access _ _ ih
   | require_write_access _ _ ih => exact ih () h
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | undefined _ _ => cases h
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _
+  | undefined _ _ => cases h
 
 private def isAtRet (img : CodeImage) (baseAddr : Int64) (st : MachineState) : Bool :=
   let pcNat := st.pc.toUInt64.toNat

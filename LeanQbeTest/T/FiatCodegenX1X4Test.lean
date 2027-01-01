@@ -48,6 +48,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.FiatCodegenX1X4Test
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Bignum
 open LeanQbe.T.Examples.FiatCrypto.Curve25519

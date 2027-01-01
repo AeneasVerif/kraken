@@ -505,7 +505,7 @@ private def kpNbX64Ext0 : List (SigEntry × Nat) :=
   by_elab
     return Lean.toExpr (mkSfExtBoundsBy x64LegalTarget lkSfNativeBinExterns kpNbX64BoundOf)
 
-private def kpNbX64Code : List _root_.Directive :=
+private def kpNbX64Code : List Kraken.X64.Directive :=
   by_elab
     let hs := lkSfNativeBin_fns.map fun f => Spill.hints lkSfAdX64Isa f []
     match compileModuleGenDirectAux kpNbX64Ctx lkSfAdX64Isa lkSfAdX64Isa.frame.raBytes
@@ -514,7 +514,7 @@ private def kpNbX64Code : List _root_.Directive :=
     | .error e => throwError "kpNbX64Code failed: {e}"
 
 private meta def mkBvShardExpr (nm : Lean.Name) : Lean.MetaM Lean.Expr := do
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy
   let consC := Lean.mkApp (Lean.mkConst ``List.cons [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
@@ -541,7 +541,7 @@ private meta def mkBvShardExpr (nm : Lean.Name) : Lean.MetaM Lean.Expr := do
 
 run_cmd do
   let ns ← Lean.getCurrNamespace
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let listDirTy := Lean.mkApp (Lean.mkConst ``List [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy

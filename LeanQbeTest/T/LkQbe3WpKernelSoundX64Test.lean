@@ -30,6 +30,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.LkQbe3WpKernelSoundX64Test
 
+open Kraken.X64
 open LeanQbe.T
 open LeanQbe.T.Asm
 open LeanQbe.T.Native

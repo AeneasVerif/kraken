@@ -36,6 +36,7 @@ section
 
 namespace LeanQbeTest.T.Arm64Wave8SpillPairBfxilTest
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2
 open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
 

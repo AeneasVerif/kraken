@@ -111,12 +111,12 @@ private noncomputable def gcmCs4 : List (CompiledChunk armTarget armLegalTarget 
 private noncomputable def gcmCs5 : List (CompiledChunk armTarget armLegalTarget [] 0) :=
   LeanQbeTest.T.Common.BsslM2FidShards.AesGcmTailArm64S0.grp.seg.chunks.drop 6
 
-private noncomputable def gcmDs0 : _root_.Program := chunksCode gcmCs0
-private noncomputable def gcmDs1 : _root_.Program := chunksCode gcmCs1
-private noncomputable def gcmDs2 : _root_.Program := chunksCode gcmCs2
-private noncomputable def gcmDs3 : _root_.Program := chunksCode gcmCs3
-private noncomputable def gcmDs4 : _root_.Program := chunksCode gcmCs4
-private noncomputable def gcmDs5 : _root_.Program := chunksCode gcmCs5
+private noncomputable def gcmDs0 : Kraken.AArch64.Program := chunksCode gcmCs0
+private noncomputable def gcmDs1 : Kraken.AArch64.Program := chunksCode gcmCs1
+private noncomputable def gcmDs2 : Kraken.AArch64.Program := chunksCode gcmCs2
+private noncomputable def gcmDs3 : Kraken.AArch64.Program := chunksCode gcmCs3
+private noncomputable def gcmDs4 : Kraken.AArch64.Program := chunksCode gcmCs4
+private noncomputable def gcmDs5 : Kraken.AArch64.Program := chunksCode gcmCs5
 
 private theorem aesGcmArm64Chunks_eq :
     aesGcmArm64Cert.chunks =

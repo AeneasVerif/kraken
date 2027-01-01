@@ -255,11 +255,11 @@ private def dirHasMovups : Directive → Bool
   | _ => false
 
 private def dirHasVpaddd : Directive → Bool
-  | .instr (.avx _ _ (.vpaddd _ _ _)) => true
+  | .instr (.avx _ _ (.vpadd .W32 _ _ _)) => true
   | _ => false
 
 private def dirHasVpsrld : Directive → Bool
-  | .instr (.avx _ _ (.vpsrld _ _ _)) => true
+  | .instr (.avx _ _ (.vpsrl .W32 _ _ _)) => true
   | _ => false
 
 private def dirHasPshufd : Directive → Bool
@@ -271,11 +271,11 @@ private def dirHasPblendw : Directive → Bool
   | _ => false
 
 private def dirHasVpternlogd : Directive → Bool
-  | .instr (.avx _ _ (.vpternlogd _ _ _ _)) => true
+  | .instr (.avx _ _ (.vpternlog .W32 _ _ _ _)) => true
   | _ => false
 
 private def dirHasVprord : Directive → Bool
-  | .instr (.avx _ _ (.vprord _ _ _)) => true
+  | .instr (.avx _ _ (.vpror .W32 _ _ _)) => true
   | _ => false
 
 private def dirHasVmovq : Directive → Bool

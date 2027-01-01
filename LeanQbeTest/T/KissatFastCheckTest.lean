@@ -26,7 +26,11 @@ private def mkCfg (label : String) (mod : Module) (maxBound : Nat := 2048)
   lt := Amd64.x64LegalTarget
   mod := mod
   policy := {}
-  dirSize := fun | .instr _ => 15 | .label _ => 0 | .byteArray a => a.size | .word b _ => b
+  dirSize := fun
+    | .instr _ | .nop _ => 15
+    | .label _ | .align _ _ => 0
+    | .byteArray a => a.size
+    | .word b _ | .nops b => b
   dirLabel := fun | .label s => some s | _ => none
   maxBound := maxBound
   entryFn? := entryFn?

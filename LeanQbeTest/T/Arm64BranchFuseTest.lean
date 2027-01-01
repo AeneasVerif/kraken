@@ -31,6 +31,7 @@ section
 
 namespace LeanQbeTest.T.Arm64BranchFuseTest
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.RegaTestKit
 open LeanQbeTest.T.Arm64DirPreds

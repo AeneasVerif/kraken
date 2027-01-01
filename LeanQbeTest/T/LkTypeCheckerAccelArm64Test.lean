@@ -120,7 +120,7 @@ local macro "arm_tc_chunk" nm:ident extIn:ident extOut:ident fnsExpr:term : comm
       by_elab
         let hs := ($fnsId).map fun f => Spill.hints armIsa f []
         return Lean.toExpr hs
-    private def $codeId : List _root_.Directive :=
+    private def $codeId : List Kraken.AArch64.Directive :=
       by_elab
         match compileModuleGenDirectAux lkTcNativeCtx armIsa armIsa.frame.raBytes
             $extIn [] 0 $fnsId $hintsId with
@@ -186,7 +186,7 @@ private noncomputable def armTcCert :
     DirectCertGen armTarget lkTcNativeCtx lkTcNativeMod [] [] 0 4096 :=
   DirectCertGen.mk armTcChunks armTc_linkOk armTc_fnsEq armTc_maxBnd
 
-private def armTcCode : List _root_.Directive :=
+private def armTcCode : List Kraken.AArch64.Directive :=
   [ c0_code, c1_code, c2_code, c3_code, c4_code, c5_code,
     c6_code, c7_code, c8_code, c9_code, c10_code ].flatten
 

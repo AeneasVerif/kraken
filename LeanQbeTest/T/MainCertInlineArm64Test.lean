@@ -37,6 +37,7 @@ section
 
 namespace LeanQbeTest.T.MainCertInlineArm64Test
 
+open Kraken.AArch64
 open Std Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T LeanQbe.T.Arm64
 open Kraken (Labels)

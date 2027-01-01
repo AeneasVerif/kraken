@@ -192,7 +192,7 @@ public theorem s2_09_decodeBitMask_still_rejects_all_ones :
 
 /-! ## S2-10: `Arm64/AsmV2/ElfLower` Retains Relocated Defined Local Block Labels (`.L*`) -/
 
-private def localAdrpDirs : List _root_.Directive :=
+private def localAdrpDirs : List Kraken.AArch64.Directive :=
   [ .label "f"
   , .instr ⟨.W64, .ADRP (.low (.reg .X0) .W64) (.label ".Ltbl")⟩
   , .instr ⟨.W64, .ADD_e (.low (.reg .X0) .W64) (.low (.reg .X0) .W64)

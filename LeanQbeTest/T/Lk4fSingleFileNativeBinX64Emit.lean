@@ -263,14 +263,14 @@ Pass-1 `lk_sf_native_bin_cb ≤ 8192 B` (`= lkSfAccX64Ctx.indBudget ≤ 10240 B`
     let hs := lkSfNativeBin_fns.map fun f => Spill.hints lkSfAdX64Isa f []
     return Lean.toExpr hs
 
-@[expose] public def lkSfNbX64Raw : List _root_.Directive × List (Sym × Nat) :=
+@[expose] public def lkSfNbX64Raw : List Kraken.X64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleGenDirectAux lkSfNbX64Ctx lkSfAdX64Isa lkSfAdX64Isa.frame.raBytes
         lkSfNbX64Ext0 [] 0 lkSfNativeBin_fns lkSfNbX64Hints with
     | .ok p => return Lean.toExpr p
     | .error e => throwError "lkSfNbX64Raw compile failed: {e}"
 
-@[expose] public def lkSfNbX64Code : List _root_.Directive := lkSfNbX64Raw.1
+@[expose] public def lkSfNbX64Code : List Kraken.X64.Directive := lkSfNbX64Raw.1
 @[expose] public def lkSfNbX64Bounds : List (Sym × Nat) := lkSfNbX64Raw.2
 
 public theorem lkSfNbX64_direct_eq :
@@ -550,15 +550,15 @@ public theorem bvSolveFlatCode_eq_cert :
     bvSolveFlatCode = NativeBvSolve.bvSolveNativeCert.code :=
   NativeBvSolve.bvSolveCode_eq_flatten.symm
 
-private theorem clean4_nb {p : _root_.Program → Bool}
-    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 d2 d3 : _root_.Program}
-    {rest : List _root_.Program} (h0 : p d0 = true) (h1 : p d1 = true)
+private theorem clean4_nb {p : Kraken.X64.Program → Bool}
+    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 d2 d3 : Kraken.X64.Program}
+    {rest : List Kraken.X64.Program} (h0 : p d0 = true) (h1 : p d1 = true)
     (h2 : p d2 = true) (h3 : p d3 = true) (hr : p rest.flatten = true) :
     p (d0 :: d1 :: d2 :: d3 :: rest).flatten = true := by
   simp only [List.flatten_cons, happ, h0, h1, h2, h3, hr]; rfl
 
-private theorem clean2_nb {p : _root_.Program → Bool}
-    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 : _root_.Program}
+private theorem clean2_nb {p : Kraken.X64.Program → Bool}
+    (happ : ∀ a b, p (a ++ b) = (p a && p b)) {d0 d1 : Kraken.X64.Program}
     (hnil : p [] = true) (h0 : p d0 = true) (h1 : p d1 = true) :
     p [d0, d1].flatten = true := by
   simp only [List.flatten_cons, List.flatten_nil, happ, h0, h1, hnil]; rfl
@@ -614,7 +614,7 @@ theorem bvSolveFlatCode_noBareRel : noBareRelLabelProg bvSolveFlatCode = true :=
     (clean2_nb noBareRelLabelProg_append rfl
       NativeBvSolve.noBareRel_ds52 NativeBvSolve.noBareRel_ds53)))))))))))))
 
-private theorem abiClean_append_true (a b : _root_.Program)
+private theorem abiClean_append_true (a b : Kraken.X64.Program)
     (ha : abiClean a = true) (hb : abiClean b = true) : abiClean (a ++ b) = true := by
   rw [abiClean_append, ha, hb]; rfl
 
@@ -794,7 +794,7 @@ relocated `.data.rel.ro` dispatch table (`bvSolveTableRoDefs`). -/
 -- (`NativeCec.ds0..51` + `NativeBvSolve.ds52..53`) into a private `meta` `List _root_.Directive`
 -- (`0` `compileModule`, `0` `unsafe`, exact bit-for-bit `bvSolveNativeCert.code`!).
 private meta def mkOneShardExpr (nm : Lean.Name) : Lean.MetaM Lean.Expr := do
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy
   let consC := Lean.mkApp (Lean.mkConst ``List.cons [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
@@ -821,7 +821,7 @@ private meta def mkOneShardExpr (nm : Lean.Name) : Lean.MetaM Lean.Expr := do
 
 run_cmd do
   let ns ← Lean.getCurrNamespace
-  let dirTy := Lean.mkConst ``_root_.Directive
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
   let listDirTy := Lean.mkApp (Lean.mkConst ``List [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
   let nilE := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy
@@ -871,7 +871,7 @@ run_cmd do
 -- table entries, and exact `2` `.data.rel.ro` relocations (`1` `.roPtr` + `1` `.fnPtr`)!
 #eval show Lean.CoreM Unit from do
   let t0 ← IO.monoMsNow
-  let bvCode : List _root_.Directive := nbBvSolveAllCode
+  let bvCode : List Kraken.X64.Directive := nbBvSolveAllCode
   let code := lkSfX64AllCode ++ lkSfNbX64Code ++ bvCode
   match assembleX64RoCodeImage {} lkSfNbRoExports code bvSolveTableRoDefs with
   | .error e => throwError "assembleX64RoCodeImage failed on 1398-fn image: {e}"
@@ -1908,7 +1908,7 @@ private theorem bvSolvePlusCec_code_sum_lt :
   have h4 := cecCoreLC_code_lt_61
   omega
 
-private theorem x64ProgSmall_of_lt (p : _root_.Program) (h : (p.map x64DirSize).sum < 2 ^ 64) :
+private theorem x64ProgSmall_of_lt (p : Kraken.X64.Program) (h : (p.map x64DirSize).sum < 2 ^ 64) :
     x64Layout.progSmall (p ++ ([] : List Sym).map x64Target.frame.label) = true := by
   rw [List.map_nil, List.append_nil]
   exact decide_eq_true h
