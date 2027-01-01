@@ -515,7 +515,7 @@ configuration `cfg` and timing profile `prof`. -/
     (d : Directive) (p : Std.Rco Int64) (s : MachineData cfg.bits) : LeakTrace cfg.bits :=
   match d with
   | .instr i => i.leakEvents cfg prof p s
-  | .label _ => [] | .byteArray _ => [] | .word _ _ => []
+  | .label _ | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => []
 
 /-- **Upper-Bound Register-Read Congruence (`Operation.leakEvents_congr`, `<= std3`):**
 `op.leakEvents` depends ONLY on registers listed in `op.leakReads prof` (and NEVER on `dmem`

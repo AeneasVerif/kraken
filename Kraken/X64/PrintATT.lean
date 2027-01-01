@@ -230,9 +230,6 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vcvttsd2si n d a =>
     let suf := match n with | .W64 => "q" | _ => "l"
     s!"vcvttsd2si{suf} {avxRm aw a}, {reg d}"
-  | .vpcmpeqd d a b => s!"vpcmpeqd {avxRm aw b}, {avxReg a}, {avxReg d}"
-  | .vpsrlq d a i => s!"vpsrlq ${const i}, {avxReg a}, {avxReg d}"
-  | .vpsllq d a i => s!"vpsllq ${const i}, {avxReg a}, {avxReg d}"
   | .vaddpd d a b => s!"vaddpd {avxRm aw b}, {avxReg a}, {avxReg d}"
   | .vsubpd d a b => s!"vsubpd {avxRm aw b}, {avxReg a}, {avxReg d}"
   | .vmulpd d a b => s!"vmulpd {avxRm aw b}, {avxReg a}, {avxReg d}"

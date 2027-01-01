@@ -532,7 +532,7 @@ theorem BeeuInv.step {a N B A X Y B₁ A₁ X₁ Y₁ B' A' X' Y' : Int} {σ τ 
 theorem PairAt.to_owned {w1 w2 : UInt64} {a : BitVec 64} (m : DataMem)
     (h : PairAt w1 w2 a m) : Owned 16 a m := by
   rw [show (16 : Nat) = 8 + 8 from rfl, Owned.split 8 8 a (by decide)]
-  exact sep_mono (fun _ hx => ⟨w1.toBytes, w1.toBytes_length, hx⟩)
+  exact Std.ExtHashMap.sep_mono (fun _ hx => ⟨w1.toBytes, w1.toBytes_length, hx⟩)
     (fun _ hx => ⟨w2.toBytes, w2.toBytes_length, hx⟩) h
 
 theorem owned112_eq (a : BitVec 64) :
@@ -547,9 +547,9 @@ public theorem stackFrame_to_reserve {r₀ : Reg64s} {sp : BitVec 64} {R : DataM
     {m : DataMem} (h : m =⋆ StackFrame r₀ (sp - 112#64) ⋆ R) :
     m =⋆ Reserve 112 sp ⋆ R := by
   rw [Reserve, show BitVec.ofNat 64 112 = 112#64 from rfl, owned112_eq]
-  refine sep_mono ?_ (fun _ hx => hx) h
+  refine Std.ExtHashMap.sep_mono ?_ (fun _ hx => hx) h
   dsimp only [StackFrame]
-  repeat first | exact PairAt.to_owned | refine fun _ => sep_mono ?_ PairAt.to_owned
+  repeat first | exact PairAt.to_owned | refine fun _ => Std.ExtHashMap.sep_mono ?_ PairAt.to_owned
 
 theorem pairs_to_bytes32 (w0 w1 w2 w3 : UInt64) (p : BitVec 64) :
     let bs := (w0.toBytes ++ w1.toBytes) ++ (w2.toBytes ++ w3.toBytes)

@@ -362,6 +362,15 @@ theorem AvxOperation.interp_mono [address_size : AddressSize] {w} (i : AvxOperat
     cases w with
     | W128 => exact AvxRegOrMem.interp64_mono hL src hb s p _
     | W256 | W512 => exact AvxRegOrMem.interp_mono hL src hb s p _ _
+  | vperm _ dst src1 src2 =>
+    unfold_op at hb
+    rw [AvxRegOrMem.interp_mono hL src2 (fun l hl => hb l (List.mem_append_right _ hl))]
+    congr 1; funext b s
+    rw [AvxRegOrMem.interp_mono hL src1
+      (fun l hl => hb l (List.mem_append_left _ (List.mem_append_right _ hl)))]
+    congr 1; funext a s
+    exact MachineData.setAvx_mono hL s dst
+      (fun l hl => hb l (List.mem_append_left _ (List.mem_append_left _ hl))) _ p next false
   | _ =>
     unfold_op at hb
     simp (config := { zeta := false }) (disch := first

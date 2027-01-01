@@ -613,7 +613,9 @@ def StatusFlags.ofNat (nzcv : Nat) : StatusFlags :=
       s.setRegOrZr dst (evalSBFM (s.regs.getRegOrZr src) immr imms) next
     | .UBFM dst src immr imms =>
       s.setRegOrZr dst (evalUBFM (s.regs.getRegOrZr src) immr imms) next
-    | .CLZ dst src => s.setRegOrZr dst (s.regs.getRegOrZr src).clz next
+    | .CLZ dst src =>
+      let val := s.regs.getRegOrZr src
+      s.setRegOrZr dst val.clz next
     | .CLS dst src =>
       let val := s.regs.getRegOrZr src
       s.setRegOrZr dst ((if val.msb then (~~~val).clz else val.clz) - 1#w.bits) next
@@ -702,14 +704,18 @@ def StatusFlags.ofNat (nzcv : Nat) : StatusFlags :=
     | .BR target => jmp (Int64.ofInt (s.regs.getRegOrZr target).signed) s
     | .RET target => jmp (Int64.ofInt (s.regs.getRegOrZr target).signed) s
     | .CBZ reg target =>
-      if s.regs.getRegOrZr reg == 0 then jmp (target.evalBranchTarget p) s else next s
+      let val := s.regs.getRegOrZr reg
+      if val == 0 then jmp (target.evalBranchTarget p) s else next s
     | .CBNZ reg target =>
-      if s.regs.getRegOrZr reg != 0 then jmp (target.evalBranchTarget p) s else next s
+      let val := s.regs.getRegOrZr reg
+      if val != 0 then jmp (target.evalBranchTarget p) s else next s
     | .TBZ reg bit target =>
-      if (s.regs.getRegOrZr reg).getLsbD bit == false then jmp (target.evalBranchTarget p) s
+      let val := s.regs.getRegOrZr reg
+      if val.getLsbD bit == false then jmp (target.evalBranchTarget p) s
       else next s
     | .TBNZ reg bit target =>
-      if (s.regs.getRegOrZr reg).getLsbD bit == true then jmp (target.evalBranchTarget p) s
+      let val := s.regs.getRegOrZr reg
+      if val.getLsbD bit == true then jmp (target.evalBranchTarget p) s
       else next s
     | .NOP => next s
     | .PRFM _ _ => next s

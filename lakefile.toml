@@ -426,6 +426,7 @@ name = "KrakenCore"
 roots = []
 globs = [
   "Kraken.Attribute",
+  "Kraken.BitVec",
   "Kraken.CTTheory",
   "Kraken.Effects",
   "Kraken.Eval",
@@ -500,8 +501,8 @@ name = "KrakenX64"
 roots = []
 globs = [
   "Kraken",
-  "Kraken.X64.BitVec",
   "Kraken.X64.Examples.CallConv.+",
+  "Kraken.X64.Examples.Composition",
   "Kraken.X64.Examples.ControlFlow",
   "Kraken.X64.Examples.IncrementMMIO",
   "Kraken.X64.Examples.Loops",
@@ -509,7 +510,9 @@ globs = [
   "Kraken.X64.Examples.Memory",
   "Kraken.X64.Examples.RipRelative",
   "Kraken.X64.Examples.SafeIdiv",
+  "Kraken.X64.Examples.SipRound",
   "Kraken.X64.Examples.Straightline",
+  "Kraken.X64.Examples.TestAndSet",
   "Kraken.X64.LabelSet",
   "Kraken.X64.Monotonicity",
   "Kraken.X64.OmniSemantics",
@@ -589,6 +592,7 @@ globs = ["LeanQbeBedrock2", "LeanQbe.Bedrock2.+"]
 name = "KrakenTest"
 roots = []
 globs = [
+  "Kraken.MultiArchTests",
   "Kraken.SeparationTests",
   "Kraken.AArch64.EmbeddingTests",
   "Kraken.AArch64.LabelSetTests",
@@ -608,8 +612,11 @@ globs = [
   "Kraken.X64.LabelSetTests",
   "Kraken.X64.ParserTests",
   "Kraken.X64.PrintATTTests",
+  "Kraken.X64.PrintIntelTests",
   "Kraken.X64.SemanticsTests",
   "Kraken.X64.TacticsTests",
+  "Kraken.X64.TacticsTests.BitTest",
+  "Kraken.X64.TacticsTests.SIMD",
 ]
 
 # Precompiled FrameCalc tactic library and its minimal generic transitive dependencies.

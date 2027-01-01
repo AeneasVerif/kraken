@@ -18,7 +18,7 @@ private partial def accessChecks :
   | .require_read_access p ok => (accessChecks (ok ())).map fun (rs, ws) => ((p.lower.val, p.upper.val) :: rs, ws)
   | .require_write_access p ok => (accessChecks (ok ())).map fun (rs, ws) => (rs, (p.lower.val, p.upper.val) :: ws)
   | .require_exec_access _ ok => accessChecks (ok ())
-  | @Kraken.Effects.undefined _ _ t cont => accessChecks (cont (t.from_hash 0))
+  | @Kraken.Effects.undefined _ _ _ t cont => accessChecks (cont (t.from_hash 0))
   | _ => none
 
 /-- 64 bytes of data memory at `0x1000`. -/
