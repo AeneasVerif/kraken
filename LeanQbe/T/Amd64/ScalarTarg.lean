@@ -377,6 +377,9 @@ theorem x64ScalarLabelClean : Rega.LabelClean x64ScalarTarget.toIsa where
   | .label _ => 0
   | .byteArray arr => arr.size
   | .word bytes _ => bytes
+  | .align _ _ => 0
+  | .nop _ => 4
+  | .nops bytes => bytes
 
 /-- Kernel-reducible check that laying out `p` under `x64ScalarUniformLayout` fits in `2 ^ 64`. -/
 @[expose] def x64ScalarProgSmall (p : List Directive) : Bool :=

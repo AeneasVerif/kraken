@@ -519,13 +519,13 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
     dsimp only [ctCheckAvxOp, bind] at hchk
     exact ctCheckAvx_bin_sound (tr₁ := tr₁) (tr₂ := tr₂) (st₁' := st₁') (st₂' := st₂')
       (w := .W128) (res := res) hspEq hdepth hdisjScr hslotsIn hlow p
-      src dst dst true true false (fun w4 w0 => Sha256.msg1 w0 w4) hchk htr₁ htr₂
+      src dst dst true true false (fun w4 w0 => Kraken.X64.Sha256.msg1 w0 w4) hchk htr₁ htr₂
   | sha256msg2 dst src =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
     dsimp only [ctCheckAvxOp, bind] at hchk
     exact ctCheckAvx_bin_sound (tr₁ := tr₁) (tr₂ := tr₂) (st₁' := st₁') (st₂' := st₂')
       (w := .W128) (res := res) hspEq hdepth hdisjScr hslotsIn hlow p
-      src dst dst true true false (fun ww s => Sha256.msg2 s ww) hchk htr₁ htr₂
+      src dst dst true true false (fun ww s => Kraken.X64.Sha256.msg2 s ww) hchk htr₁ htr₂
   | pshufd dst src imm =>
     exact h1 src dst true true false
       (fun a => a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) true hchk htr₁ htr₂
@@ -551,8 +551,8 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
   | sha256rnds2 _ _ =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
     dsimp only [ctCheckAvxOp, bind] at hchk
-    exact ctCheckAvx_sha256rnds2_sound hspEq hdepth hdisjScr hslotsIn hlow p Sha256.rounds2
-      hchk htr₁ htr₂
+    exact ctCheckAvx_sha256rnds2_sound hspEq hdepth hdisjScr hslotsIn hlow p
+      Kraken.X64.Sha256.rounds2 hchk htr₁ htr₂
   | vmovIn n dst src =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
     dsimp only [ctCheckAvxOp, bind] at hchk

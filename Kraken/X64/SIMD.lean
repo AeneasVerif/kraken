@@ -7,24 +7,36 @@ public import Kraken.X64.Syntax
 
 namespace Kraken.X64
 
+/-- Helper for `Tuple`: `n + 1` values of type `α`, structurally recursive in `n`. -/
+abbrev TupleAux (α : Type) : Nat → Type
+  | 0 => α
+  | n + 1 => α × TupleAux α n
+
 /-- `n` values of type `α`, as the right-nested tuple `α × α × … × α`. -/
 abbrev Tuple (α : Type) : Nat → Type
   | 0 => Unit
-  | 1 => α
-  | n + 2 => α × Tuple α (n + 1)
+  | n + 1 => TupleAux α n
+
+/-- Structurally recursive helper for `Tuple.ofFn`. -/
+def Tuple.ofFnAux {α : Type} : (n : Nat) → (Fin (n + 1) → α) → TupleAux α n
+  | 0, f => f 0
+  | n + 1, f => (f 0, Tuple.ofFnAux n fun i => f i.succ)
 
 /-- The tuple whose component `i` is `f i`. -/
 def Tuple.ofFn {α : Type} : {n : Nat} → (Fin n → α) → Tuple α n
   | 0, _ => ()
-  | 1, f => f 0
-  | _ + 2, f => (f 0, Tuple.ofFn fun i => f i.succ)
+  | n + 1, f => Tuple.ofFnAux n f
+
+/-- Structurally recursive helper for `Tuple.get`. -/
+def Tuple.getAux {α : Type} : (n : Nat) → TupleAux α n → Fin (n + 1) → α
+  | 0, a, _ => a
+  | _ + 1, (a, _), ⟨0, _⟩ => a
+  | n + 1, (_, t), ⟨i + 1, h⟩ => Tuple.getAux n t ⟨i, Nat.lt_of_succ_lt_succ h⟩
 
 /-- Component `i` of a tuple. -/
 def Tuple.get {α : Type} : {n : Nat} → Tuple α n → Fin n → α
   | 0, _, i => i.elim0
-  | 1, a, _ => a
-  | _ + 2, (a, _), ⟨0, _⟩ => a
-  | _ + 2, (_, t), ⟨i + 1, h⟩ => Tuple.get t ⟨i, Nat.lt_of_succ_lt_succ h⟩
+  | n + 1, t, i => Tuple.getAux n t i
 
 /-- The widths a vector register can be cut into. -/
 inductive LaneWidth | W8 | W16 | W32 | W64 | W128 | W256
