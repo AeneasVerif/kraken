@@ -24,67 +24,40 @@ namespace LeanQbe.T.Native.Std3GuardC
 public meta section
 open Lean Std LeanQbe.T.Native.Std3GuardCEmit
 structure MCData where
-  pM : HashMap String String := {}
-  vTy : HashMap String String := {}
-  vFun : HashMap String String := {}
-  vRef : HashMap String (Array String) := {}
-  fM : HashMap String String := {}
-  iCalls : Array String := #[]
-  iVals : HashSet String := {}
-  iValFn : HashMap String String := {}
-  rtCafs : Array (String × Name) := #[]
-  mtCafs : Array (String × Name) := #[]
+  (pM vTy vFun : HashMap String String := {}) (vRef : HashMap String (Array String) := {})
+  (fM : HashMap String String := {}) (iCalls : Array String := #[]) (iVals : HashSet String := {})
+  (iValFn : HashMap String String := {}) (rtCafs mtCafs : Array (String × Name) := #[])
 def idByte (b : UInt8) : Bool :=
   (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
 def isCId (s : String) : Bool := Id.run do
-  let bs := s.toUTF8; let n := bs.size
-  if n == 0 then return false
+  let bs := s.toUTF8; let n := bs.size; if n == 0 then return false
   let b0 := bs.get! 0
   if !((b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122) || b0 == 95) then return false
   for i in [1:n] do if !idByte (bs.get! i) then return false
   return true
-def isEmitCBuiltinTokC : String → Bool
-  | "if" | "else" | "switch" | "case" | "default" | "goto" | "return" | "break" | "sizeof"
-  | "void" | "double" | "float" | "uint8_t" | "uint16_t" | "uint32_t" | "uint64_t" | "size_t"
-  | "lean_object" | "_start" | "_args" | "_aargs" | "LEAN_EXPORT" | "static"
-  | "lean_alloc_ctor" | "lean_ctor_set" | "lean_ctor_set_tag" | "lean_ctor_release"
-  | "lean_ctor_get" | "lean_ctor_get_usize" | "lean_ctor_get_uint8" | "lean_ctor_get_uint16"
-  | "lean_ctor_get_uint32" | "lean_ctor_get_uint64" | "lean_ctor_get_float"
-  | "lean_ctor_get_float32" | "lean_ctor_set_usize" | "lean_ctor_set_uint8"
-  | "lean_ctor_set_uint16" | "lean_ctor_set_uint32" | "lean_ctor_set_uint64"
-  | "lean_ctor_set_float" | "lean_ctor_set_float32" | "lean_alloc_closure" | "lean_closure_set"
-  | "lean_is_exclusive" | "lean_is_scalar" | "lean_obj_tag" | "lean_inc" | "lean_inc_ref"
-  | "lean_inc_n" | "lean_inc_ref_n" | "lean_dec" | "lean_dec_ref" | "lean_dec_ref_known"
-  | "lean_del_object" | "lean_box" | "lean_box_usize" | "lean_box_uint32" | "lean_box_uint64"
-  | "lean_box_float" | "lean_box_float32" | "lean_unbox" | "lean_unbox_usize"
-  | "lean_unbox_uint32" | "lean_unbox_uint64" | "lean_unbox_float" | "lean_unbox_float32"
-  | "lean_obj_once" | "lean_uint8_once" | "lean_uint16_once" | "lean_uint32_once"
-  | "lean_uint64_once" | "lean_usize_once" | "lean_float_once" | "lean_float32_once"
-  | "lean_apply_1" | "lean_apply_2" | "lean_apply_3" | "lean_apply_4" | "lean_apply_5"
-  | "lean_apply_6" | "lean_apply_7" | "lean_apply_8" | "lean_apply_9" | "lean_apply_10"
-  | "lean_apply_11" | "lean_apply_12" | "lean_apply_13" | "lean_apply_14" | "lean_apply_15"
-  | "lean_apply_16" | "lean_apply_m" | "lean_unsigned_to_nat" | "lean_uint64_to_nat"
-  | "lean_cstr_to_nat" | "lean_mk_string_unchecked" | "lean_internal_panic_unreachable" => true
-  | _ => false
+def isEmitCBuiltinTokC (t : String) : Bool :=
+  (("if else switch case default goto return break sizeof void double float uint8_t uint16_t" ++
+    " uint32_t uint64_t size_t lean_object _start _args _aargs LEAN_EXPORT static").splitOn " "
+    ).contains t || (t.startsWith "lean_" && let r := (t.drop 5).toString
+    (("alloc_ctor ctor_set ctor_set_tag ctor_release ctor_get ctor_get_usize ctor_get_uint8" ++
+      " ctor_get_uint16 ctor_get_uint32 ctor_get_uint64 ctor_get_float ctor_get_float32" ++
+      " ctor_set_usize ctor_set_uint8 ctor_set_uint16 ctor_set_uint32 ctor_set_uint64" ++
+      " ctor_set_float ctor_set_float32 alloc_closure closure_set is_exclusive is_scalar obj_tag"
+      ++ " inc inc_ref inc_n inc_ref_n dec dec_ref dec_ref_known del_object box box_usize" ++
+      " box_uint32 box_uint64 box_float box_float32 unbox unbox_usize unbox_uint32 unbox_uint64" ++
+      " unbox_float unbox_float32 obj_once uint8_once uint16_once uint32_once uint64_once" ++
+      " usize_once float_once float32_once apply_m unsigned_to_nat uint64_to_nat cstr_to_nat" ++
+      " mk_string_unchecked internal_panic_unreachable").splitOn " ").contains r ||
+      (r.startsWith "apply_" && ((r.drop 6).toString.toNat?.any fun n => 1 <= n && n <= 16)))
 def isEmitCBuiltinIdentC (tk : String) : Bool :=
   tk.startsWith "v_" || tk.startsWith "_tmp_" || isEmitCBuiltinTokC tk
 def isCfTokC : String → Bool
-  | "{" | "}" | "else" | "if" | "switch" | "case" | "default" | "goto" | "break"
-  | "return" => true
+  | "{" | "}" | "else" | "if" | "switch" | "case" | "default" | "goto" | "break" | "return" => true
   | _ => false
 structure LineScanRes where
-  ts : Array String
-  dB : Int
-  semis : Nat
-  hasBrace : Bool
-  hasEq : Bool
-  hasExcl : Bool
-  hasCtorSet : Bool
-  hasClosSet : Bool
-  hasDel : Bool
-  hasRc : Bool
-  hasOnce : Bool
-  extIds : Array String
+  (ts : Array String) (dB : Int) (semis : Nat)
+  (hasBrace hasEq hasExcl hasCtorSet hasClosSet hasDel hasRc hasOnce : Bool)
+  (extIds : Array String)
 def tokC (s : String) : Array String := Id.run do
   let bs := s.toUTF8; let n := bs.size; let mut (out, i) := (#[], 0)
   while i < n do
@@ -153,15 +126,12 @@ def tokLineExC (ln : String) (inFn : Bool) : Option LineScanRes := Id.run do
     else
       k := k + 1
       if b == 59 then semis := semis + 1; out := out.push ";"
-      else if b == 40 then out := out.push "("
-      else if b == 41 then out := out.push ")"
-      else if b == 44 then out := out.push ","
       else if b == 61 then hasEq := true; out := out.push "="
-      else if b == 42 then out := out.push "*"
       else if b == 123 then dB := dB + 1; hasBrace := true; out := out.push "{"
       else if b == 125 then dB := dB - 1; hasBrace := true; out := out.push "}"
-      else if b == 58 then out := out.push ":"
-      else if b == 33 then out := out.push "!"
+      else if let some s := match b with
+        | 40 => some "(" | 41 => some ")" | 44 => some "," | 42 => some "*" | 58 => some ":"
+        | 33 => some "!" | _ => none then out := out.push s
       else
         let st := k - 1
         if b >= 128 then while k < n && (bs.get! k &&& 0xc0) == 0x80 do k := k + 1
@@ -204,56 +174,37 @@ private def extractSymRefsToksC (ts : Array String) : Array String := Id.run do
         isCId tk && !sn.contains tk then
       sn := sn.insert tk; out := out.push tk
   return out
-def cSymOf (eP : Environment) (n : Name) : String :=
-  match getExportNameFor? eP n with
-  | some (.str .anonymous s) => s
-  | _ => if n == `main then "_lean_main" else getSymbolStem eP n
+def cSymOf (eP : Environment) (n : Name) : String := match getExportNameFor? eP n with
+  | some (.str .anonymous s) => s | _ => if n == `main then "_lean_main" else getSymbolStem eP n
 def isClosedAuxNameC : Name → Bool
   | .str p s => s.startsWith "_closed_" || isClosedAuxNameC p
-  | .num p _ => isClosedAuxNameC p
-  | .anonymous => false
+  | .num p _ => isClosedAuxNameC p | .anonymous => false
 inductive MutSiteC where
-  | oset (i : Nat)
-  | uset (i : Nat)
-  | sset (op : String) (w : Nat) (b : Nat)
-  | setTag (tg : Nat)
+  | oset (i : Nat) | uset (i : Nat) | sset (op : String) (w b : Nat) | setTag (tg : Nat)
   deriving BEq, Hashable
 private def irTypeToSsetOpC : IR.IRType → Option String
-  | .float => some "lean_ctor_set_float"
-  | .float32 => some "lean_ctor_set_float32"
-  | .uint8 => some "lean_ctor_set_uint8"
-  | .uint16 => some "lean_ctor_set_uint16"
-  | .uint32 => some "lean_ctor_set_uint32"
-  | .uint64 => some "lean_ctor_set_uint64"
-  | _ => none
+  | .float => some "lean_ctor_set_float" | .float32 => some "lean_ctor_set_float32"
+  | .uint8 => some "lean_ctor_set_uint8" | .uint16 => some "lean_ctor_set_uint16"
+  | .uint32 => some "lean_ctor_set_uint32" | .uint64 => some "lean_ctor_set_uint64" | _ => none
 structure IRMutInfoC where
-  hasMut : Bool := false
-  hasDel : Bool := false
-  sites : HashSet MutSiteC := {}
+  (hasMut hasDel : Bool := false) (sites : HashSet MutSiteC := {})
 def collectIRMutInfoC (bd : IR.FnBody) : IRMutInfoC := Id.run do
   let mut (stk, hasMut, hasDel, sites) :
       Array IR.FnBody × Bool × Bool × HashSet MutSiteC := (#[bd], false, false, {})
   while !stk.isEmpty do
-    let c := stk.back!; stk := stk.pop
-    match c with
-    | .vdecl _ _ (.reset _ _) k | .vdecl _ _ (.isShared _) k =>
-      hasMut := true; stk := stk.push k
+    let c := stk.back!; stk := stk.pop; match c with
+    | .vdecl _ _ (.reset _ _) k | .vdecl _ _ (.isShared _) k => hasMut := true; stk := stk.push k
     | .vdecl _ _ (.reuse _ ci upd args) k =>
-      hasMut := true
-      if upd then sites := sites.insert (.setTag ci.cidx)
+      hasMut := true; if upd then sites := sites.insert (.setTag ci.cidx)
       for i in [:args.size] do sites := sites.insert (.oset i)
       stk := stk.push k
     | .vdecl _ _ _ k => stk := stk.push k
-    | .set _ i _ k =>
-      hasMut := true; sites := sites.insert (.oset i); stk := stk.push k
-    | .uset _ i _ k =>
-      hasMut := true; sites := sites.insert (.uset i); stk := stk.push k
+    | .set _ i _ k => hasMut := true; sites := sites.insert (.oset i); stk := stk.push k
+    | .uset _ i _ k => hasMut := true; sites := sites.insert (.uset i); stk := stk.push k
     | .sset _ w b _ ty k =>
-      hasMut := true
-      if let some op := irTypeToSsetOpC ty then sites := sites.insert (.sset op w b)
+      hasMut := true; if let some op := irTypeToSsetOpC ty then sites := sites.insert (.sset op w b)
       stk := stk.push k
-    | .setTag _ tg k =>
-      hasMut := true; sites := sites.insert (.setTag tg); stk := stk.push k
+    | .setTag _ tg k => hasMut := true; sites := sites.insert (.setTag tg); stk := stk.push k
     | .del _ k => hasDel := true; stk := stk.push k
     | .jdecl _ _ u k => stk := (stk.push k).push u
     | .case _ _ _ as => stk := as.foldl (·.push ·.body) stk
@@ -345,44 +296,19 @@ private def isUnboxInitRhsC (rhs : String) : Bool :=
     (rhs == s!"{·}(lean_io_result_get_value(res));")
 /-- Exact `EmitC.lean:980-1091` phase-segregated initializer accumulator. -/
 private structure InitAccC where
-  st : Nat := 0
-  sawBody : Bool := false
-  pendP : Option String := none
-  pendCall : Option String := none
-  rtSawLeanInit : Bool := false
-  allSawLeanInit : Bool := false
-  allSawTailSelfRet : Bool := false
-  rtIO : HashMap String Nat := {}
-  mtIO : HashMap String Nat := {}
-  allIO : HashMap String Nat := {}
-  rtC : Nat := 0
-  mtC : Nat := 0
-  allC : Nat := 0
-  rtCalls : Array String := #[]
-  mtCalls : Array String := #[]
-  allCalls : Array String := #[]
-  rtVals : Array String := #[]
-  mtVals : Array String := #[]
-  allVals : Array String := #[]
-  rtPairs : Array (String × Option String) := #[]
-  mtPairs : Array (String × Option String) := #[]
-  allPairs : Array (String × Option String) := #[]
-  objVals : HashSet String := {}
-  scVals : HashSet String := {}
-  pers : HashSet String := {}
-  rtImps : Array String := #[]
-  mtImps : Array String := #[]
-  allImps : Array String := #[]
+  (st rtC mtC allC : Nat := 0) (sawBody rtSawLeanInit allSawLeanInit allSawTailSelfRet : Bool :=
+    false) (pendP pendCall : Option String := none) (rtIO mtIO allIO : HashMap String Nat := {})
+  (rtCalls mtCalls allCalls rtVals mtVals allVals rtImps mtImps allImps : Array String := #[])
+  (rtPairs mtPairs allPairs : Array (String × Option String) := #[])
+  (objVals scVals pers : HashSet String := {})
 private def addPhasePairC (md : Nat) (fn : String) (val? : Option String) (a : InitAccC) :
-    InitAccC :=
-  if md == 2 then { a with rtPairs := a.rtPairs.push (fn, val?) }
-  else if md == 3 then { a with mtPairs := a.mtPairs.push (fn, val?) }
-  else { a with allPairs := a.allPairs.push (fn, val?) }
+    InitAccC := if md == 2 then { a with rtPairs := a.rtPairs.push (fn, val?) } else if md == 3 then
+      { a with mtPairs := a.mtPairs.push (fn, val?) }
+    else { a with allPairs := a.allPairs.push (fn, val?) }
 private def addPhaseValC (md : Nat) (s : String) (a : InitAccC) : InitAccC :=
-  if md == 2 then { a with rtVals := if a.rtVals.contains s then a.rtVals else a.rtVals.push s }
-  else if md == 3 then
-    { a with mtVals := if a.mtVals.contains s then a.mtVals else a.mtVals.push s }
-  else { a with allVals := if a.allVals.contains s then a.allVals else a.allVals.push s }
+  let pushU (xs : Array String) := if xs.contains s then xs else xs.push s
+  if md == 2 then { a with rtVals := pushU a.rtVals } else if md == 3 then
+    { a with mtVals := pushU a.mtVals } else { a with allVals := pushU a.allVals }
 private def stepInitBodyC (md : Nat) (fnName ln : String) (a : InitAccC) : Option InitAccC := do
   if ln.startsWith "lean_mark_persistent(" && ln.endsWith ");" then
     let sym := ((ln.drop 21).dropEnd 2).toString
@@ -390,62 +316,47 @@ private def stepInitBodyC (md : Nat) (fnName ln : String) (a : InitAccC) : Optio
       return { a with pers := a.pers.insert sym, pendP := none }
     else none
   let a := { a with pendP := none }
-  if ln == "return lean_io_result_mk_ok(lean_box(0));" then
-    return { a with st := 99 }
+  if ln == "return lean_io_result_mk_ok(lean_box(0));" then return { a with st := 99 }
   else if md == 6 && !a.sawBody && ln == s!"return {fnName}(builtin);" then
     return { a with allSawTailSelfRet := true, st := 99 }
   else if ln.startsWith "res = " && ln.endsWith "(builtin);" then
     if a.sawBody then none
     let fn := ((ln.drop 6).dropEnd 10).toString
-    let okPfx :=
-      if md == 2 || md == 3 then fn.startsWith "runtime_initialize_"
+    let okPfx := if md == 2 || md == 3 then fn.startsWith "runtime_initialize_"
       else fn.startsWith "initialize_" || fn.startsWith "runtime_initialize_" ||
         fn.startsWith "meta_initialize_"
     if !isCId fn || !okPfx then none
-    let a' :=
-      if md == 2 then { a with rtImps := a.rtImps.push fn }
-      else if md == 3 then { a with mtImps := a.mtImps.push fn }
-      else { a with allImps := a.allImps.push fn }
+    let a' := if md == 2 then { a with rtImps := a.rtImps.push fn } else if md == 3 then
+        { a with mtImps := a.mtImps.push fn } else { a with allImps := a.allImps.push fn }
     return { a' with st := 10 }
   else if ln.startsWith "res = " && ln.endsWith "();" then
-    let fn := ((ln.drop 6).dropEnd 3).toString
-    if !isCId fn then none
-    let a' :=
-      if md == 2 then
-        { a with rtCalls := if a.rtCalls.contains fn then a.rtCalls else a.rtCalls.push fn }
-      else if md == 3 then
-        { a with mtCalls := if a.mtCalls.contains fn then a.mtCalls else a.mtCalls.push fn }
-      else
-        { a with allCalls := if a.allCalls.contains fn then a.allCalls else a.allCalls.push fn }
+    let fn := ((ln.drop 6).dropEnd 3).toString; if !isCId fn then none
+    let pushU (xs : Array String) := if xs.contains fn then xs else xs.push fn
+    let a' := if md == 2 then { a with rtCalls := pushU a.rtCalls } else if md == 3 then
+        { a with mtCalls := pushU a.mtCalls } else { a with allCalls := pushU a.allCalls }
     return { a' with pendCall := some fn, sawBody := true, st := 20 }
   else match ln.splitOn " = _init_" with
     | [s, tl] =>
       if !isCId s || tl != s ++ "();" then none
-      if md == 2 then
-        if a.rtIO.contains s then none
-        else return { a with rtIO := a.rtIO.insert s a.rtC, rtC := a.rtC + 1,
-                             sawBody := true, pendP := some s }
-      else if md == 3 then
-        if a.mtIO.contains s then none
-        else return { a with mtIO := a.mtIO.insert s a.mtC, mtC := a.mtC + 1,
-                             sawBody := true, pendP := some s }
-      else
-        if a.allIO.contains s then none
-        else return { a with allIO := a.allIO.insert s a.allC, allC := a.allC + 1,
-                             sawBody := true, pendP := some s }
+      if md == 2 then if a.rtIO.contains s then none else
+        return { a with rtIO := a.rtIO.insert s a.rtC, rtC := a.rtC + 1,
+                        sawBody := true, pendP := some s }
+      else if md == 3 then if a.mtIO.contains s then none else
+        return { a with mtIO := a.mtIO.insert s a.mtC, mtC := a.mtC + 1,
+                        sawBody := true, pendP := some s }
+      else if a.allIO.contains s then none else
+        return { a with allIO := a.allIO.insert s a.allC, allC := a.allC + 1,
+                        sawBody := true, pendP := some s }
     | _ => none
 private def stepInitFnLineC (md : Nat) (fnName ln : String) (a : InitAccC) : Option InitAccC := do
   if ln.isEmpty then return a
   let gVar := if md == 2 then "_G_runtime_initialized"
     else if md == 3 then "_G_meta_initialized" else "_G_initialized"
   match a.st with
-  | 0 =>
-    if ln == "lean_object * res;" || ln == "lean_object* res;" then return { a with st := 1 }
-    else none
-  | 1 =>
-    if ln == s!"if ({gVar}) return lean_io_result_mk_ok(lean_box(0));" then
-      return { a with st := 2 }
-    else none
+  | 0 => if ln == "lean_object * res;" || ln == "lean_object* res;" then return { a with st := 1 }
+         else none
+  | 1 => if ln == s!"if ({gVar}) return lean_io_result_mk_ok(lean_box(0));" then
+           return { a with st := 2 } else none
   | 2 => if ln == s!"{gVar} = true;" then return { a with st := 3 } else none
   | 3 =>
     if md != 3 && (ln == "lean_initialize_runtime_module();" || ln == "lean_initialize();") then
@@ -453,13 +364,11 @@ private def stepInitFnLineC (md : Nat) (fnName ln : String) (a : InitAccC) : Opt
       else return { a with allSawLeanInit := true, st := 4 }
     else stepInitBodyC md fnName ln { a with st := 4 }
   | 4 => stepInitBodyC md fnName ln a
-  | 10 =>
-    if ln == "if (lean_io_result_is_error(res)) return res;" then return { a with st := 11 }
-    else none
-  | 11 => if ln == "lean_dec_ref(res);" then return { a with st := 4 } else none
-  | 20 =>
-    if ln == "if (lean_io_result_is_error(res)) return res;" then return { a with st := 21 }
-    else none
+  | 10 => if ln == "if (lean_io_result_is_error(res)) return res;" then return { a with st := 11 }
+          else none
+  | 11 | 23 => if ln == "lean_dec_ref(res);" then return { a with st := 4 } else none
+  | 20 => if ln == "if (lean_io_result_is_error(res)) return res;" then return { a with st := 21 }
+          else none
   | 21 =>
     let some fn := a.pendCall | none
     if ln == "lean_dec_ref(res);" then
@@ -484,11 +393,9 @@ private def stepInitFnLineC (md : Nat) (fnName ln : String) (a : InitAccC) : Opt
       let a1 := addPhasePairC md fn (some s) { a with pendCall := none, pendP := none }
       return { a1 with pers := a1.pers.insert s, st := 23 }
     else none
-  | 23 => if ln == "lean_dec_ref(res);" then return { a with st := 4 } else none
   | _ => none
 def isScalarCTyC (t : String) : Bool :=
-  t == "uint8_t" || t == "uint16_t" || t == "uint32_t" || t == "uint64_t" ||
-  t == "size_t" || t == "double" || t == "float"
+  #["uint8_t", "uint16_t", "uint32_t", "uint64_t", "size_t", "double", "float"].contains t
 private def findAssignEqIdxC (ts : Array String) : Option (Option Nat) := Id.run do
   let mut hit : Option Nat := none
   for k in [:ts.size] do
@@ -553,134 +460,77 @@ abbrev ElseEndC := HashMap String (Nat × Nat × Nat) × HashSet String × HashS
   HashMap String (HashSet Nat) × HashSet Nat × Bool
 /-- Per-block saved state for flow-sensitive freshness & kill tracking. -/
 structure BlkFrameC where
-  tok : Option Nat
-  savedFresh : HashMap String (Nat × Nat × Nat)
-  savedReuse : HashSet String
-  savedKilled : HashSet String
-  savedFreed : HashSet String
-  savedFGen : Nat := 0
-  savedFDeltaSz : Nat := 0
-  savedFErasedSz : Nat := 0
-  savedFDirty : Bool := false
-  savedKillToks : HashSet Nat
-  savedAliases : HashMap String (HashSet String) := {}
-  savedAliasExcl : HashMap String (HashSet Nat) := {}
-  savedMutToks : HashSet Nat := {}
-  elseMerge : Option ElseEndC := none
+  (tok : Option Nat) (savedFresh : HashMap String (Nat × Nat × Nat))
+  (savedReuse savedKilled savedFreed : HashSet String)
+  (savedFGen savedFDeltaSz savedFErasedSz : Nat := 0) (savedFDirty : Bool := false)
+  (savedKillToks : HashSet Nat) (savedAliases : HashMap String (HashSet String) := {})
+  (savedAliasExcl : HashMap String (HashSet Nat) := {}) (savedMutToks : HashSet Nat := {})
+  (elseMerge : Option ElseEndC := none)
   deriving Inhabited
 structure CfgTrackC where
-  expectBrace : Bool := false
-  sawStart : Bool := false
-  openLbls : Array (String × Nat) := #[]
-  closedLbls : HashSet String := {}
-  lblHadOuterTok : HashSet String := {}
-  lblEntryTok : HashMap String Nat := {}
-  lblMutSites : HashMap String (Array (String × Option Nat × Bool)) := {}
-  backGotoTgts : HashSet String := {}
-  lblEdges : HashMap String (Array String) := {}
-  aliases : HashMap String (HashSet String) := {}
-  aliasExcl : HashMap String (HashSet Nat) := {}
-  gotoAliasExcl : HashMap String (HashMap String (HashSet Nat)) := {}
-  mutatedToks : HashSet Nat := {}
-  gotoMutToks : HashMap String (HashSet Nat) := {}
-  fnParams : HashSet String := {}
-  declVars : HashSet String := {}
-  startFreed : HashSet String := {}
-  mutOrExclVars : HashSet String := {}
+  (expectBrace sawStart : Bool := false) (openLbls : Array (String × Nat) := #[])
+  (closedLbls lblHadOuterTok backGotoTgts fnParams declVars startFreed mutOrExclVars :
+    HashSet String := {}) (lblEntryTok : HashMap String Nat := {})
+  (lblMutSites : HashMap String (Array (String × Option Nat × Bool)) := {})
+  (lblEdges : HashMap String (Array String) := {})
+  (aliases : HashMap String (HashSet String) := {})
+  (aliasExcl : HashMap String (HashSet Nat) := {})
+  (gotoAliasExcl : HashMap String (HashMap String (HashSet Nat)) := {})
+  (mutatedToks : HashSet Nat := {}) (gotoMutToks : HashMap String (HashSet Nat) := {})
 private def unlinkAliasC (al : HashMap String (HashSet String)) (v : String) :
-    HashMap String (HashSet String) :=
-  match al[v]? with
+    HashMap String (HashSet String) := match al[v]? with
   | none => al
-  | some ps =>
-    let al1 := ps.fold (init := al.erase v) fun m p =>
-      match m[p]? with
-      | some s => let s' := s.erase v; if s'.isEmpty then m.erase p else m.insert p s'
-      | none => m
-    al1
+  | some ps => ps.fold (init := al.erase v) fun m p => match m[p]? with
+    | some s => let s' := s.erase v; if s'.isEmpty then m.erase p else m.insert p s' | none => m
 private def linkAliasC (al0 : HashMap String (HashSet String)) (lhs src : String) :
     HashMap String (HashSet String) :=
-  if lhs == src then al0
-  else
-    let al := unlinkAliasC al0 lhs
-    let grp := (al[src]?.getD {}).insert src
-    let al1 := al.insert lhs grp
-    grp.fold (init := al1) fun m p => m.insert p ((m[p]?.getD {}).insert lhs)
-private def mergeAliasExclC (a b : HashMap String (HashSet Nat)) :
-    HashMap String (HashSet Nat) :=
-  if a.isEmpty then b else if b.isEmpty then a
-  else b.fold (init := a) fun m k s =>
-    let cur := m[k]?.getD {}
-    m.insert k (s.fold (·.insert ·) cur)
+  if lhs == src then al0 else
+    let al := unlinkAliasC al0 lhs; let grp := (al[src]?.getD {}).insert src
+    grp.fold (init := al.insert lhs grp) fun m p => m.insert p ((m[p]?.getD {}).insert lhs)
+private def mergeAliasExclC (a b : HashMap String (HashSet Nat)) : HashMap String (HashSet Nat) :=
+  if a.isEmpty then b else if b.isEmpty then a else
+    b.fold (init := a) fun m k s => m.insert k (s.fold (·.insert ·) (m[k]?.getD {}))
 private def mergeAliasesC (a b : HashMap String (HashSet String)) :
-    HashMap String (HashSet String) :=
-  if a.isEmpty then b else if b.isEmpty then a
-  else b.fold (init := a) fun m k s =>
-    m.insert k (s.fold (·.insert ·) (m[k]?.getD {}))
+    HashMap String (HashSet String) := if a.isEmpty then b else if b.isEmpty then a else
+    b.fold (init := a) fun m k s => m.insert k (s.fold (·.insert ·) (m[k]?.getD {}))
 private def markExclAliasesC (cfg : CfgTrackC) (obj : String) (tk : Nat) : CfgTrackC :=
   match cfg.aliases[obj]? with
   | none => { cfg with mutOrExclVars := cfg.mutOrExclVars.insert obj }
   | some ps =>
-    let ae := ps.fold (init := cfg.aliasExcl) fun m a =>
-      if a == obj then m else m.insert a ((m[a]?.getD {}).insert tk)
-    { cfg with aliasExcl := ae, mutOrExclVars := cfg.mutOrExclVars.insert obj }
+    { cfg with
+      aliasExcl := ps.fold (init := cfg.aliasExcl) fun m a =>
+        if a == obj then m else m.insert a ((m[a]?.getD {}).insert tk),
+      mutOrExclVars := cfg.mutOrExclVars.insert obj }
 private def hasLblCycleC (edges : HashMap String (Array String)) : Bool := Id.run do
   if edges.isEmpty then return false
-  let mut st : HashMap String UInt8 := {}
-  let mut stk : Array (String × Nat) := #[]
+  let mut (st, stk) : HashMap String UInt8 × Array (String × Nat) := ({}, #[])
   for (u0, _) in edges do
     if u0 == "_start" || st.contains u0 then continue
-    st := st.insert u0 1; stk := stk.push (u0, 0)
-    while !stk.isEmpty do
-      let (u, k) := stk.back!; stk := stk.pop
-      let ns := edges[u]?.getD #[]
+    st := st.insert u0 1; stk := stk.push (u0, 0); while !stk.isEmpty do
+      let (u, k) := stk.back!; stk := stk.pop; let ns := edges[u]?.getD #[]
       if h : k < ns.size then
-        stk := stk.push (u, k + 1); let w := ns[k]
-        if w == "_start" then continue
+        stk := stk.push (u, k + 1); let w := ns[k]; if w == "_start" then continue
         match st[w]? with
         | some 1 => return true | some 2 => continue
         | _ => st := st.insert w 1; stk := stk.push (w, 0)
       else st := st.insert u 2
   return false
 private def markOuterMutLblsC (cfg : CfgTrackC) (v : String) (tk? : Option Nat) (isRe : Bool) :
-    CfgTrackC :=
-  if cfg.openLbls.isEmpty then cfg
-  else
-    let s := cfg.openLbls.foldl (init := cfg.lblMutSites) fun m (lb, _) =>
-      m.insert lb ((m[lb]?.getD #[]).push (v, tk?, isRe))
-    { cfg with lblMutSites := s }
+    CfgTrackC := if cfg.openLbls.isEmpty then cfg else
+  { cfg with lblMutSites := cfg.openLbls.foldl (init := cfg.lblMutSites) fun m (lb, _) =>
+      m.insert lb ((m[lb]?.getD #[]).push (v, tk?, isRe)) }
 structure FnScanSt where
-  fnEx : Bool := false
-  fnHasDel : Bool := false
-  fnBadS : Bool := false
-  freshCtors : HashMap String (Nat × Nat × Nat) := {}
-  curReuse : HashSet String := {}
-  gotoReuse : HashMap String (HashSet String) := {}
-  curLbl : Option String := none
-  usedReuseAtLbl : Array (String × String) := #[]
-  fnShv : HashMap String Nat := {}
-  fnExAl : HashMap String Nat := {}
-  fnReset : HashSet String := {}
-  fnResetPois : HashSet String := {}
-  fnCloses : HashMap String Nat := {}
-  curKilled : HashSet String := {}
-  curFreed : HashSet String := {}
-  freedGen : Nat := 0
-  freedDelta : Array String := #[]
-  freedErased : Array String := #[]
-  freedDirty : Bool := false
-  killedToks : HashSet Nat := {}
-  gotoKilled : HashMap String (HashSet String × HashSet String × Nat × Bool × HashSet Nat) := {}
-  fnStk : Array BlkFrameC := #[]
-  fnPend : Option Nat := none
-  fnTok : Nat := 0
-  terminated : Bool := false
-  pendElseMerge : Option ElseEndC := none
-  lastPre : Option BlkFrameC := none
-  lastEnd : Option ElseEndC := none
-  exclMuts : Array MutSiteC := #[]
-  onceUsed : HashSet String := {}
-  bareSyms : HashSet String := {}
-  cfg : CfgTrackC := {}
+  (fnEx fnHasDel fnBadS freedDirty terminated : Bool := false) (freedGen fnTok : Nat := 0)
+  (freshCtors : HashMap String (Nat × Nat × Nat) := {})
+  (curReuse fnReset fnResetPois curKilled curFreed onceUsed bareSyms : HashSet String := {})
+  (gotoReuse : HashMap String (HashSet String) := {}) (curLbl : Option String := none)
+  (usedReuseAtLbl : Array (String × String) := #[]) (freedDelta freedErased : Array String := #[])
+  (fnShv fnExAl fnCloses : HashMap String Nat := {}) (killedToks : HashSet Nat := {})
+  (gotoKilled : HashMap String (HashSet String × HashSet String × Nat × Bool × HashSet Nat) := {})
+  (fnStk : Array BlkFrameC := #[]) (fnPend : Option Nat := none)
+  (lastPre : Option BlkFrameC := none)
+  (pendElseMerge lastEnd : Option ElseEndC := none) (exclMuts : Array MutSiteC := #[])
+  (cfg : CfgTrackC := {})
 private def unionSetC {α : Type} [BEq α] [Hashable α] (a b : HashSet α) : HashSet α :=
   if a.isEmpty then b else if b.isEmpty then a
   else if a.size <= b.size then a.fold (·.insert ·) b else b.fold (·.insert ·) a
@@ -705,53 +555,43 @@ private def isVarReuseNowC (st : FnScanSt) (v : String) : Bool :=
   !st.curKilled.contains v && !st.curFreed.contains v && st.curReuse.contains v &&
     (st.fnExAl[v]?.all (!st.killedToks.contains ·))
 private def killVarC (st : FnScanSt) (v : String) (killExclTok : Bool) (isFree : Bool := false) :
-    FnScanSt :=
-  match st with
-  | { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl,
-      fnShv, fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen,
-      freedDelta, freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok,
-      terminated, pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg } =>
-    let tracked := (!freshCtors.isEmpty && freshCtors.contains v) ||
-      (!curReuse.isEmpty && curReuse.contains v) ||
-      (!fnExAl.isEmpty && fnExAl.contains v) || (!fnReset.isEmpty && fnReset.contains v)
-    let killedToks := if !tracked then killedToks
-      else if killExclTok then
-        match fnExAl[v]? with | some t => killedToks.insert t | none => killedToks
-      else match fnExAl[v]? with
-        | some t => if fnStk.any (·.tok == some t) || fnReset.contains v then
-            killedToks.insert t else killedToks
-        | none => killedToks
+    FnScanSt := match st with
+  | { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl, fnShv,
+      fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen, freedDelta,
+      freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok, terminated,
+      pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg } =>
+    let tracked := (!freshCtors.isEmpty && freshCtors.contains v) || (!curReuse.isEmpty &&
+      curReuse.contains v) || (!fnExAl.isEmpty && fnExAl.contains v) ||
+      (!fnReset.isEmpty && fnReset.contains v)
+    let killedToks := if !tracked then killedToks else match fnExAl[v]? with
+      | some t => if killExclTok || fnStk.any (·.tok == some t) || fnReset.contains v then
+          killedToks.insert t else killedToks | none => killedToks
     let (curFreed, freedDelta) := if isFree && !curFreed.contains v then
-        (curFreed.insert v, freedDelta.push v)
-      else (curFreed, freedDelta)
+      (curFreed.insert v, freedDelta.push v) else (curFreed, freedDelta)
     let freshCtors := if tracked && !freshCtors.isEmpty then freshCtors.erase v else freshCtors
     let curReuse := if tracked && !curReuse.isEmpty then curReuse.erase v else curReuse
     let fnCloses := if fnCloses.isEmpty then fnCloses else fnCloses.erase v
     let curKilled := if tracked then curKilled.insert v else curKilled
-    { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl,
-      fnShv, fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen,
-      freedDelta, freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok,
-      terminated, pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg }
+    { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl, fnShv,
+      fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen, freedDelta,
+      freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok, terminated,
+      pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg }
 private def checkReadAliasC (st : FnScanSt) (v : String) : FnScanSt :=
-  if st.cfg.aliasExcl.isEmpty then st
-  else match st.cfg.aliasExcl[v]? with
-    | none => st
-    | some tks =>
-      let bad := tks.any st.cfg.mutatedToks.contains
-      let kt := tks.fold (·.insert ·) st.killedToks
-      { st with killedToks := kt, fnBadS := st.fnBadS || bad }
+  if st.cfg.aliasExcl.isEmpty then st else match st.cfg.aliasExcl[v]? with
+    | none => st | some tks => { st with
+        killedToks := tks.fold (·.insert ·) st.killedToks,
+        fnBadS := st.fnBadS || tks.any st.cfg.mutatedToks.contains }
 private def checkReadToksC (st : FnScanSt) (ts : Array String) : FnScanSt :=
   if st.cfg.aliasExcl.isEmpty then st
   else ts.foldl (init := st) fun s t => if t.startsWith "v_" then checkReadAliasC s t else s
 private def clearLhsC (st : FnScanSt) (lhs : String) (isBox0 : Bool := false)
-    (dep? : Option String := none) : FnScanSt :=
-  match st with
-  | { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl,
-      fnShv, fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen,
-      freedDelta, freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok,
-      terminated, pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg } =>
+    (dep? : Option String := none) : FnScanSt := match st with
+  | { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl, fnShv,
+      fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen, freedDelta,
+      freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok, terminated,
+      pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg } =>
     let (curFreed, freedErased) := if !curFreed.isEmpty && curFreed.contains lhs then
-        (curFreed.erase lhs, freedErased.push lhs) else (curFreed, freedErased)
+      (curFreed.erase lhs, freedErased.push lhs) else (curFreed, freedErased)
     let fnShv := if fnShv.isEmpty then fnShv else fnShv.erase lhs
     let fnExAl := if isBox0 || fnExAl.isEmpty then fnExAl else fnExAl.erase lhs
     let freshCtors := if freshCtors.isEmpty then freshCtors else freshCtors.erase lhs
@@ -760,21 +600,20 @@ private def clearLhsC (st : FnScanSt) (lhs : String) (isBox0 : Bool := false)
     let fnResetPois := if isBox0 then fnResetPois else fnResetPois.insert lhs
     let curKilled := if curKilled.isEmpty then curKilled else curKilled.erase lhs
     let bareSyms := match dep? with | some d => bareSyms.insert d | none => bareSyms
-    let cfg := if cfg.aliases.isEmpty && cfg.aliasExcl.isEmpty then cfg
-      else { cfg with aliases := unlinkAliasC cfg.aliases lhs,
-                      aliasExcl := cfg.aliasExcl.erase lhs }
-    { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl,
-      fnShv, fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen,
-      freedDelta, freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok,
-      terminated, pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg }
+    let cfg := if cfg.aliases.isEmpty && cfg.aliasExcl.isEmpty then cfg else
+      { cfg with aliases := unlinkAliasC cfg.aliases lhs, aliasExcl := cfg.aliasExcl.erase lhs }
+    { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl, fnShv,
+      fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen, freedDelta,
+      freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok, terminated,
+      pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg }
 private def allocCtorLhsC (st : FnScanSt) (lhs : String) (nN nU scN : Nat) : FnScanSt :=
   match st with
-  | { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl,
-      fnShv, fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen,
-      freedDelta, freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok,
-      terminated, pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg } =>
+  | { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl, fnShv,
+      fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen, freedDelta,
+      freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok, terminated,
+      pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg } =>
     let (curFreed, freedErased) := if !curFreed.isEmpty && curFreed.contains lhs then
-        (curFreed.erase lhs, freedErased.push lhs) else (curFreed, freedErased)
+      (curFreed.erase lhs, freedErased.push lhs) else (curFreed, freedErased)
     let fnShv := if fnShv.isEmpty then fnShv else fnShv.erase lhs
     let fnExAl := if fnExAl.isEmpty then fnExAl else fnExAl.erase lhs
     let freshCtors := freshCtors.insert lhs (nN, nU, scN)
@@ -782,20 +621,18 @@ private def allocCtorLhsC (st : FnScanSt) (lhs : String) (nN nU scN : Nat) : FnS
     let fnReset := if fnReset.isEmpty then fnReset else fnReset.erase lhs
     let fnResetPois := fnResetPois.insert lhs
     let curKilled := if curKilled.isEmpty then curKilled else curKilled.erase lhs
-    let cfg := if cfg.aliases.isEmpty && cfg.aliasExcl.isEmpty then cfg
-      else { cfg with aliases := unlinkAliasC cfg.aliases lhs,
-                      aliasExcl := cfg.aliasExcl.erase lhs }
-    { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl,
-      fnShv, fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen,
-      freedDelta, freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok,
-      terminated, pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg }
+    let cfg := if cfg.aliases.isEmpty && cfg.aliasExcl.isEmpty then cfg else
+      { cfg with aliases := unlinkAliasC cfg.aliases lhs, aliasExcl := cfg.aliasExcl.erase lhs }
+    { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl, fnShv,
+      fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen, freedDelta,
+      freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok, terminated,
+      pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg }
 private def assignVarC (st0 : FnScanSt) (lhs src : String) : FnScanSt :=
-  let st := checkReadAliasC st0 src
-  match st with
-  | { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl,
-      fnShv, fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen,
-      freedDelta, freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok,
-      terminated, pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg } =>
+  match checkReadAliasC st0 src with
+  | { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl, fnShv,
+      fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen, freedDelta,
+      freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok, terminated,
+      pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg } =>
     let srcNotK := (curKilled.isEmpty || !curKilled.contains src) &&
       (curFreed.isEmpty || !curFreed.contains src)
     let srcExTok? := if srcNotK && !fnExAl.isEmpty then fnExAl[src]? else none
@@ -804,32 +641,27 @@ private def assignVarC (st0 : FnScanSt) (lhs src : String) : FnScanSt :=
     let srcRe := srcNotK && !curReuse.isEmpty && curReuse.contains src &&
       (fnExAl[src]?.all (!killedToks.contains ·))
     let fnShv := if fnShv.isEmpty then fnShv else
-      let s' := fnShv.erase lhs
-      match s'[src]? with | some t => s'.insert lhs t | none => s'
+      let s' := fnShv.erase lhs; match s'[src]? with | some t => s'.insert lhs t | none => s'
     let fnExAl := if fnExAl.isEmpty then fnExAl else fnExAl.erase lhs
-    let (fnExAl, fnReset, fnResetPois) :=
-      if tOk && !fnResetPois.contains lhs then
+    let (fnExAl, fnReset, fnResetPois) := if tOk && !fnResetPois.contains lhs then
         (fnExAl.insert lhs srcExTok?.get!, fnReset.insert lhs, fnResetPois)
-      else
-        (fnExAl, if fnReset.isEmpty then fnReset else fnReset.erase lhs, fnResetPois.insert lhs)
+      else (fnExAl, if fnReset.isEmpty then fnReset else fnReset.erase lhs, fnResetPois.insert lhs)
     let freshCtors := match srcFrInfo? with
       | some info => (freshCtors.erase src).insert lhs info
       | none => if freshCtors.isEmpty then freshCtors else freshCtors.erase lhs
     let curReuse := if tOk || srcFrInfo?.isSome || srcRe then curReuse.insert lhs
       else if curReuse.isEmpty then curReuse else curReuse.erase lhs
     let (curFreed, freedErased) := if !curFreed.isEmpty && curFreed.contains lhs then
-        (curFreed.erase lhs, freedErased.push lhs) else (curFreed, freedErased)
+      (curFreed.erase lhs, freedErased.push lhs) else (curFreed, freedErased)
     let curKilled := if curKilled.isEmpty then curKilled else curKilled.erase lhs
-    let al' := linkAliasC cfg.aliases lhs src
-    let ae0 := cfg.aliasExcl.erase lhs
-    let ae1 := if tOk && lhs != src then
-        ae0.insert src ((ae0[src]?.getD {}).insert srcExTok?.get!)
+    let (al', ae0) := (linkAliasC cfg.aliases lhs src, cfg.aliasExcl.erase lhs)
+    let ae1 := if tOk && lhs != src then ae0.insert src ((ae0[src]?.getD {}).insert srcExTok?.get!)
       else match ae0[src]? with | some ts => ae0.insert lhs ts | none => ae0
     let cfg := { cfg with aliases := al', aliasExcl := ae1 }
-    { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl,
-      fnShv, fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen,
-      freedDelta, freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok,
-      terminated, pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg }
+    { fnEx, fnHasDel, fnBadS, freshCtors, curReuse, gotoReuse, curLbl, usedReuseAtLbl, fnShv,
+      fnExAl, fnReset, fnResetPois, fnCloses, curKilled, curFreed, freedGen, freedDelta,
+      freedErased, freedDirty, killedToks, gotoKilled, fnStk, fnPend, fnTok, terminated,
+      pendElseMerge, lastPre, lastEnd, exclMuts, onceUsed, bareSyms, cfg }
 private def killCallArgsC (st0 : FnScanSt) (args : Array String) : FnScanSt :=
   args.foldl (init := st0) fun st t =>
     if t.startsWith "v_" || t.startsWith "_tmp_" then killVarC st t true else st
@@ -838,31 +670,26 @@ private def liveReuseSetC (st : FnScanSt) : HashSet String :=
   else st.curReuse.fold (init := ({} : HashSet String)) fun s v =>
     if isVarReuseNowC st v then s.insert v else s
 private def recordGotoKillC (st : FnScanSt) (lbl : String) : Option FnScanSt :=
-  if lbl == "_start" then
-    let sf' := unionSetC st.cfg.startFreed st.curFreed
-    some { st with terminated := true, fnCloses := {}, cfg := { st.cfg with startFreed := sf' } }
+  if lbl == "_start" then some { st with
+      terminated := true, fnCloses := {},
+      cfg := { st.cfg with startFreed := unionSetC st.cfg.startFreed st.curFreed } }
   else if st.cfg.openLbls.any (·.1 == lbl) then none
   else
     let curDirty := st.freedDirty || !st.freedErased.isEmpty
     let (v', f', fg', fd', t') := match st.gotoKilled[lbl]? with
       | none => (st.curKilled, st.curFreed, st.freedGen, curDirty, st.killedToks)
       | some (prevV, prevF, prevG, prevD, prevT) =>
-        let v' := unionSetC prevV st.curKilled
-        let t' := unionSetC prevT st.killedToks
-        let (f', fg', fd') :=
-          if st.freedGen == prevG && !curDirty && !prevD then
+        let (f', fg', fd') := if st.freedGen == prevG && !curDirty && !prevD then
             (st.freedDelta.foldl (·.insert ·) prevF, prevG, false)
           else (unionSetC prevF st.curFreed, prevG, true)
-        (v', f', fg', fd', t')
+        (unionSetC prevV st.curKilled, f', fg', fd', unionSetC prevT st.killedToks)
     let curR := liveReuseSetC st
     let r' := match st.gotoReuse[lbl]? with
       | none => curR
-      | some prevR =>
-        if prevR.isEmpty || curR.isEmpty then {}
+      | some prevR => if prevR.isEmpty || curR.isEmpty then {}
         else prevR.fold (init := ({} : HashSet String)) fun s x =>
           if curR.contains x then s.insert x else s
-    let src := st.curLbl.getD "_start"
-    let es := st.cfg.lblEdges[src]?.getD #[]
+    let src := st.curLbl.getD "_start"; let es := st.cfg.lblEdges[src]?.getD #[]
     let es' := if es.contains lbl then es else es.push lbl
     let bg' := if st.cfg.closedLbls.contains lbl then st.cfg.backGotoTgts.insert lbl
       else st.cfg.backGotoTgts
@@ -870,127 +697,109 @@ private def recordGotoKillC (st : FnScanSt) (lbl : String) : Option FnScanSt :=
       (mergeAliasExclC (st.cfg.gotoAliasExcl[lbl]?.getD {}) st.cfg.aliasExcl)
     let gmt' := st.cfg.gotoMutToks.insert lbl
       (unionSetC (st.cfg.gotoMutToks[lbl]?.getD {}) st.cfg.mutatedToks)
-    let cfg' := { st.cfg with backGotoTgts := bg', lblEdges := st.cfg.lblEdges.insert src es',
-                              gotoAliasExcl := gae', gotoMutToks := gmt' }
+    let cfg' := { st.cfg with
+      backGotoTgts := bg', lblEdges := st.cfg.lblEdges.insert src es',
+      gotoAliasExcl := gae', gotoMutToks := gmt' }
     some { st with gotoKilled := st.gotoKilled.insert lbl (v', f', fg', fd', t'),
-                   gotoReuse := st.gotoReuse.insert lbl r',
-                   terminated := true, fnCloses := {}, cfg := cfg' }
+                   gotoReuse := st.gotoReuse.insert lbl r', terminated := true, fnCloses := {},
+                   cfg := cfg' }
 private def enterBlockC (st : FnScanSt) : FnScanSt :=
-  let fr : BlkFrameC :=
-    ⟨st.fnPend, st.freshCtors, st.curReuse, st.curKilled, st.curFreed,
-      st.freedGen, st.freedDelta.size, st.freedErased.size, st.freedDirty,
-      st.killedToks, st.cfg.aliases, st.cfg.aliasExcl, st.cfg.mutatedToks, st.pendElseMerge⟩
-  { st with fnStk := st.fnStk.push fr, fnPend := none, pendElseMerge := none,
-            lastPre := none, lastEnd := none, fnCloses := {}, terminated := false,
-            cfg := { st.cfg with expectBrace := false } }
+  let fr : BlkFrameC := ⟨st.fnPend, st.freshCtors, st.curReuse, st.curKilled, st.curFreed,
+    st.freedGen, st.freedDelta.size, st.freedErased.size, st.freedDirty, st.killedToks,
+    st.cfg.aliases, st.cfg.aliasExcl, st.cfg.mutatedToks, st.pendElseMerge⟩
+  { st with
+    fnStk := st.fnStk.push fr, fnPend := none, pendElseMerge := none, lastPre := none,
+    lastEnd := none, fnCloses := {}, terminated := false,
+    cfg := { st.cfg with expectBrace := false } }
 private def exitBlockC (st : FnScanSt) : FnScanSt :=
   if st.fnStk.isEmpty then { st with fnCloses := {}, lastPre := none, lastEnd := none }
   else
-    let fr := st.fnStk.back!
-    let stk' := st.fnStk.pop
+    let (fr, stk') := (st.fnStk.back!, st.fnStk.pop)
     let (oLbls, cLbls) := Id.run do
       let mut (ol, cl) := (st.cfg.openLbls, st.cfg.closedLbls)
-      while !ol.isEmpty && ol.back!.2 == stk'.size do
-        cl := cl.insert ol.back!.1; ol := ol.pop
+      while !ol.isEmpty && ol.back!.2 == stk'.size do cl := cl.insert ol.back!.1; ol := ol.pop
       return (ol, cl)
     let curLbl' := oLbls.back?.map (·.1)
     let (endAl, endAE, endMT) := if st.terminated then
         (fr.savedAliases, fr.savedAliasExcl, fr.savedMutToks)
-      else
-        (mergeAliasesC fr.savedAliases st.cfg.aliases,
-         mergeAliasExclC fr.savedAliasExcl st.cfg.aliasExcl,
-         unionSetC fr.savedMutToks st.cfg.mutatedToks)
+      else (mergeAliasesC fr.savedAliases st.cfg.aliases,
+        mergeAliasExclC fr.savedAliasExcl st.cfg.aliasExcl,
+        unionSetC fr.savedMutToks st.cfg.mutatedToks)
     let endK := if st.terminated then fr.savedKilled else unionSetC fr.savedKilled st.curKilled
-    let endKT := if st.terminated then fr.savedKillToks
-      else if st.freedGen == fr.savedFGen then st.killedToks
-      else unionSetC fr.savedKillToks st.killedToks
+    let endKT := if st.terminated then fr.savedKillToks else if st.freedGen == fr.savedFGen then
+      st.killedToks else unionSetC fr.savedKillToks st.killedToks
     let hadFErase := st.freedErased.size > fr.savedFErasedSz
-    let (endF, endFGen, endFDelta, endFErased, endFDirty) :=
-      if st.terminated then
+    let (endF, endFGen, endFDelta, endFErased, endFDirty) := if st.terminated then
         (fr.savedFreed, fr.savedFGen, st.freedDelta.shrink fr.savedFDeltaSz,
           st.freedErased.shrink fr.savedFErasedSz, fr.savedFDirty)
       else if st.freedGen == fr.savedFGen && !st.freedDirty && !fr.savedFDirty then
-        if !hadFErase then
-          (st.curFreed, st.freedGen, st.freedDelta, st.freedErased, false)
-        else
-          let fRest := Id.run do
-            let mut f := st.curFreed
-            for j in [fr.savedFErasedSz : st.freedErased.size] do
-              let v := st.freedErased[j]!
-              if fr.savedFreed.contains v then f := f.insert v
+        if !hadFErase then (st.curFreed, st.freedGen, st.freedDelta, st.freedErased, false)
+        else let fRest := Id.run do
+            let mut f := st.curFreed; for j in [fr.savedFErasedSz : st.freedErased.size] do
+              let v := st.freedErased[j]!; if fr.savedFreed.contains v then f := f.insert v
             return f
           (fRest, st.freedGen, st.freedDelta, st.freedErased.shrink fr.savedFErasedSz, false)
       else (unionSetC fr.savedFreed st.curFreed, st.freedGen + 1, #[], #[], true)
     let endR : HashSet String := if st.terminated then fr.savedReuse
       else if fr.savedReuse.isEmpty || st.curReuse.isEmpty then {}
-      else fr.savedReuse.fold (init := ({} : HashSet String)) fun s v =>
+      else fr.savedReuse.fold (init := {}) fun s v =>
         if st.curReuse.contains v && !endK.contains v && !endF.contains v then s.insert v else s
     let endFresh : HashMap String (Nat × Nat × Nat) := if st.terminated then fr.savedFresh
       else if fr.savedFresh.isEmpty || st.freshCtors.isEmpty then {}
-      else fr.savedFresh.fold (init := ({} : HashMap String (Nat × Nat × Nat))) fun m v info =>
+      else fr.savedFresh.fold (init := {}) fun m v info =>
         if !endK.contains v && !endF.contains v && st.freshCtors[v]? == some info then
-          m.insert v info
-        else m
+          m.insert v info else m
     match fr.elseMerge with
     | some (ifFresh, ifR, ifK, ifF, ifFD, ifFDirty, ifKT, ifAl, ifAE, ifMT, ifTerm) =>
-      let k' := unionSetC ifK endK
-      let kt' := unionSetC ifKT endKT
+      let (k', kt', term') := (unionSetC ifK endK, unionSetC ifKT endKT, ifTerm && st.terminated)
       let (f', fg', fdl', fer', fd') :=
         if ifTerm then (endF, endFGen, endFDelta, endFErased, endFDirty)
         else if !ifFDirty && !endFDirty && endFGen == fr.savedFGen then
           (ifFD.foldl (·.insert ·) endF, endFGen, endFDelta ++ ifFD, endFErased, false)
         else (unionSetC ifF endF, endFGen + 1, #[], #[], true)
-      let term' := ifTerm && st.terminated
-      let (al', ae', mt') :=
-        if term' then (fr.savedAliases, fr.savedAliasExcl, fr.savedMutToks)
-        else if ifTerm then (endAl, endAE, endMT)
-        else if st.terminated then (ifAl, ifAE, ifMT)
+      let (al', ae', mt') := if term' then (fr.savedAliases, fr.savedAliasExcl, fr.savedMutToks)
+        else if ifTerm then (endAl, endAE, endMT) else if st.terminated then (ifAl, ifAE, ifMT)
         else (mergeAliasesC ifAl endAl, mergeAliasExclC ifAE endAE, unionSetC ifMT endMT)
-      let cfg' := { st.cfg with openLbls := oLbls, closedLbls := cLbls,
-                                aliases := al', aliasExcl := ae', mutatedToks := mt' }
       let r' := if ifTerm then endR else if st.terminated then ifR
-        else if ifR.isEmpty || endR.isEmpty then {}
-        else ifR.fold (init := ({} : HashSet String)) fun s v =>
+        else if ifR.isEmpty || endR.isEmpty then {} else ifR.fold (init := {}) fun s v =>
           if endR.contains v && !k'.contains v && !f'.contains v then s.insert v else s
-      let fc' : HashMap String (Nat × Nat × Nat) :=
-        if ifTerm then endFresh else if st.terminated then ifFresh
-        else if ifFresh.isEmpty || endFresh.isEmpty then {}
-        else ifFresh.fold (init := ({} : HashMap String (Nat × Nat × Nat))) fun m v info =>
+      let fc' : HashMap String (Nat × Nat × Nat) := if ifTerm then endFresh
+        else if st.terminated then ifFresh else if ifFresh.isEmpty || endFresh.isEmpty then {}
+        else ifFresh.fold (init := {}) fun m v info =>
           if !k'.contains v && !f'.contains v && endFresh[v]? == some info then m.insert v info
           else m
-      { st with fnStk := stk', freshCtors := fc', curReuse := r', curLbl := curLbl',
-                curKilled := k', curFreed := f', freedGen := fg', freedDelta := fdl',
-                freedErased := fer', freedDirty := fd', killedToks := kt', fnCloses := {},
-                terminated := term', lastPre := none, lastEnd := none, cfg := cfg' }
+      let cfg' := { st.cfg with openLbls := oLbls, closedLbls := cLbls, aliases := al',
+                                aliasExcl := ae', mutatedToks := mt' }
+      { st with
+        fnStk := stk', freshCtors := fc', curReuse := r', curLbl := curLbl', curKilled := k',
+        curFreed := f', freedGen := fg', freedDelta := fdl', freedErased := fer',
+        freedDirty := fd', killedToks := kt', fnCloses := {}, terminated := term', lastPre := none,
+        lastEnd := none, cfg := cfg' }
     | none =>
-      let cfg' := { st.cfg with openLbls := oLbls, closedLbls := cLbls,
-                                aliases := endAl, aliasExcl := endAE, mutatedToks := endMT }
       let ifDelta := if !st.terminated && !endFDirty && endFGen == fr.savedFGen then
           let rawD := endFDelta.extract fr.savedFDeltaSz endFDelta.size
-          if hadFErase then rawD.filter endF.contains else rawD
-        else #[]
-      { st with fnStk := stk', freshCtors := endFresh, curReuse := endR, curLbl := curLbl',
-                curKilled := endK, curFreed := endF, freedGen := endFGen, freedDelta := endFDelta,
-                freedErased := endFErased, freedDirty := endFDirty, killedToks := endKT,
-                fnCloses := {}, terminated := st.terminated, lastPre := some fr, cfg := cfg',
-                lastEnd := some (endFresh, endR, endK, endF, ifDelta,
-                  endFDirty || endFGen != fr.savedFGen, endKT, endAl, endAE, endMT, st.terminated) }
-private def stepElseC (st : FnScanSt) : FnScanSt :=
-  match st.lastPre, st.lastEnd with
-  | some fr, some endInfo =>
-    { st with freshCtors := fr.savedFresh, curReuse := fr.savedReuse, curKilled := fr.savedKilled,
-              curFreed := fr.savedFreed, freedGen := fr.savedFGen,
-              freedDelta := st.freedDelta.shrink fr.savedFDeltaSz,
-              freedErased := st.freedErased.shrink fr.savedFErasedSz,
-              freedDirty := fr.savedFDirty,
-              killedToks := fr.savedKillToks, pendElseMerge := some endInfo,
-              lastPre := none, lastEnd := none, fnCloses := {}, terminated := false,
-              cfg := { st.cfg with expectBrace := true, aliases := fr.savedAliases,
-                                   aliasExcl := fr.savedAliasExcl,
-                                   mutatedToks := fr.savedMutToks } }
-  | _, _ => { st with pendElseMerge := none, lastPre := none, lastEnd := none,
-                      fnCloses := {}, terminated := false,
-                      cfg := { st.cfg with expectBrace := true } }
+          if hadFErase then rawD.filter endF.contains else rawD else #[]
+      let cfg' := { st.cfg with openLbls := oLbls, closedLbls := cLbls, aliases := endAl,
+                                aliasExcl := endAE, mutatedToks := endMT }
+      { st with
+        fnStk := stk', freshCtors := endFresh, curReuse := endR, curLbl := curLbl',
+        curKilled := endK, curFreed := endF, freedGen := endFGen, freedDelta := endFDelta,
+        freedErased := endFErased, freedDirty := endFDirty, killedToks := endKT, fnCloses := {},
+        terminated := st.terminated, lastPre := some fr, cfg := cfg',
+        lastEnd := some (endFresh, endR, endK, endF, ifDelta, endFDirty || endFGen != fr.savedFGen,
+          endKT, endAl, endAE, endMT, st.terminated) }
+private def stepElseC (st : FnScanSt) : FnScanSt := match st.lastPre, st.lastEnd with
+  | some fr, some endInfo => { st with
+      freshCtors := fr.savedFresh, curReuse := fr.savedReuse, curKilled := fr.savedKilled,
+      curFreed := fr.savedFreed, freedGen := fr.savedFGen, freedDirty := fr.savedFDirty,
+      freedDelta := st.freedDelta.shrink fr.savedFDeltaSz, killedToks := fr.savedKillToks,
+      freedErased := st.freedErased.shrink fr.savedFErasedSz, pendElseMerge := some endInfo,
+      lastPre := none, lastEnd := none, fnCloses := {}, terminated := false,
+      cfg := { st.cfg with expectBrace := true, aliases := fr.savedAliases,
+                           aliasExcl := fr.savedAliasExcl, mutatedToks := fr.savedMutToks } }
+  | _, _ => { st with
+      pendElseMerge := none, lastPre := none, lastEnd := none, fnCloses := {},
+      terminated := false, cfg := { st.cfg with expectBrace := true } }
 private def checkCtorSetMutC (st0 : FnScanSt) (ts : Array String) : FnScanSt :=
   let fail := { st0 with fnBadS := true }
   if ts.size < 6 || !ts[0]!.startsWith "lean_ctor_set" || ts[1]! != "(" ||
@@ -2371,7 +2180,8 @@ def loadVerifiedModC (sp : SearchPath) (eP : Environment) (getModIR : Nat → Ar
   let r := if b?.isSome then none else d?
   verModCCa.atomically (modify fun mp => (if mp.size >= 512 then {} else mp).insert key r); return r
 partial def buildStdApMaskC (eP : Environment) (getModIR : Nat → Array IR.Decl) (srE : HashSet Name)
-    (isSafeMod : Name → Bool) (stdSyms : HashSet String) : HashMap String UInt64 := Id.run do
+    (isSafeMod : Name → Bool) (stdSyms : HashSet String) :
+    HashMap String (UInt64 × UInt64) := Id.run do
   let rec scan (pm : HashMap Nat UInt64) (apM : UInt64) (cs : Array (Name × Array UInt64))
       (jm : HashMap Nat (Array UInt64)) : IR.FnBody →
       UInt64 × Array (Name × Array UInt64) × HashMap Nat (Array UInt64)
@@ -2390,39 +2200,222 @@ partial def buildStdApMaskC (eP : Environment) (getModIR : Nat → Array IR.Decl
       scan ((Array.range ps.size).foldl (init := pm) fun m i =>
         m.insert ps[i]!.x.idx (ams[i]?.getD 0)) ap1 cs1 jm1 u
     | .jmp j ys => let mA : IR.Arg → UInt64 | .var y => pm[y.idx]?.getD 0 | .erased => 0
-      let prev : Array UInt64 := jm[j.idx]?.getD #[]
-      (apM, cs, jm.insert j.idx ((Array.range ys.size).map fun i =>
+      let prev := jm[j.idx]?.getD #[]; (apM, cs, jm.insert j.idx ((Array.range ys.size).map fun i =>
         prev[i]?.getD (0 : UInt64) ||| mA ys[i]!))
     | .case _ _ _ as => as.foldl (init := (apM, cs, jm)) fun (a, c, j) al => scan pm a c j al.body
     | b => if b.isTerminal then (apM, cs, jm) else scan pm apM cs jm b.body
   let isNonClosTy (t : Expr) : Bool := t.getAppFn.constName?.any fun u =>
     (("Nat Int String Bool Char Unit PUnit ByteArray Lean.Name Lean.Expr Lean.Level Lean.Syntax" ++
-      " Lean.Options Lean.Environment Lean.Core.State Lean.Core.Context Lean.Meta.Context" ++
-      " Lean.Meta.State ST.Ref IO.Ref lcErased lcVoid").splitOn " ").contains u.toString
-  let mut (apMap, calls, conv) : HashMap Name UInt64 ×
-      Array (Name × Array (Name × Array UInt64)) × Bool := ({}, #[], false)
+      " Lean.Options Lean.Environment Lean.Core.State Lean.Core.Context Lean.Meta.State ST.Ref" ++
+      " IO.Ref lcErased lcVoid").splitOn " ").contains u.toString
+  let ap0 : HashMap Name UInt64 := ({} : HashMap Name UInt64).insert `Lean.Meta.whnf 2 |>.insert
+    `Lean.Meta.inferType 2
+  let mut (apMap, mcMap, calls, conv) : HashMap Name UInt64 × HashMap Name UInt64 ×
+      Array (Name × Array (Name × Array UInt64)) × Bool := (ap0, {}, #[], false)
   for j in [:eP.header.moduleNames.size] do
     let m := eP.header.moduleNames[j]!; if srE.contains m && isSafeMod m then
       for d in getModIR j do if let .fdecl nm xs _ bd _ := d then
         let bPs := (Compiler.LCNF.getDeclCore? eP Compiler.LCNF.baseExt
           (match nm with | .str p "_boxed" => p | u => u)).elim #[] (·.params)
-        let pm0 := (Array.range (min xs.size 64)).foldl (init := ({} : HashMap Nat UInt64))
-          fun m i => if xs[i]!.ty.isScalar || xs[i]!.ty.isErased || (bPs.size == xs.size &&
-            isNonClosTy bPs[i]!.type) then m else m.insert xs[i]!.x.idx ((1:UInt64) <<< i.toUInt64)
-        let (apM, cs, _) := scan pm0 0 #[] {} bd
+        let (pm0, mcM) := (Array.range (min xs.size 64)).foldl (init := ({}, (0 : UInt64)))
+          fun (m, mc) i => let b := (1 : UInt64) <<< i.toUInt64
+            (if xs[i]!.ty.isScalar || xs[i]!.ty.isErased || (bPs.size == xs.size &&
+              isNonClosTy bPs[i]!.type) then m else m.insert xs[i]!.x.idx b,
+             if bPs.size == xs.size && bPs[i]!.type.getAppFn.isConstOf `Lean.Meta.Context then
+               mc ||| b else mc)
+        let (apM0, cs, _) := scan pm0 0 #[] {} bd; let apM := apM0 ||| mcM
+        if mcM != 0 then mcMap := mcMap.insert nm mcM
         if xs.size > 64 then apMap := apMap.insert nm (~~~0)
         else if apM != 0 then apMap := apMap.insert nm apM
         if !cs.isEmpty then calls := calls.push (nm, cs)
   for _ in [:64] do
-    let mut chg := false
-    for (nm, cs) in calls do
+    let mut chg := false; for (nm, cs) in calls do
       let cur := apMap[nm]?.getD 0; let mut nxt := cur
       for (g, aMs) in cs do let gm := apMap[g]?.getD 0; if gm != 0 then for k in [:aMs.size] do
         if k >= 64 || ((gm >>> k.toUInt64) &&& 1) == 1 then nxt := nxt ||| aMs[k]!
       if nxt != cur then apMap := apMap.insert nm nxt; chg := true
     if !chg then conv := true; break
   if !conv then for (nm, _) in calls do apMap := apMap.insert nm (~~~0)
-  apMap.fold (init := ({} : HashMap String UInt64)) fun acc nm m =>
-    let s := cSymOf eP nm; if m != 0 && stdSyms.contains s then acc.insert s m else acc
+  let base : HashMap String (UInt64 × UInt64) :=
+    ({} : HashMap String _).insert "lean_whnf" (2, 2) |>.insert "lean_infer_type" (2, 2)
+  apMap.fold (init := base) fun acc nm m => let s := cSymOf eP nm
+    if m != 0 && stdSyms.contains s then acc.insert s (m, mcMap[nm]?.getD 0) else acc
+def betaAppC (v : Expr) (as : Array Expr) (i : Nat) : Expr :=
+  if h : i < as.size then match v.consumeMData with
+    | .lam _ _ b _ => betaAppC (b.instantiate1 as[i]) as (i + 1)
+    | _ => mkAppN v (as.extract i as.size) else v
+def isSortDomC (cP : Kernel.Environment) : Nat → Expr → Bool → Bool
+  | 0, _, _ => true
+  | f + 1, e0, bigInd => match e0.consumeMData with
+    | .forallE _ _ b _ => isSortDomC cP f b bigInd
+    | .letE _ _ v b _ => isSortDomC cP f (b.instantiate1 v) bigInd | .lit _ => false
+    | e => if e.isSort then true else match e.getAppFn.consumeMData with
+      | .lam .. => isSortDomC cP f (betaAppC e.getAppFn.consumeMData e.getAppArgs 0) bigInd
+      | .const nm ls => match cP.find? nm with
+        | some (.defnInfo dv) =>
+          let rec bH : Expr → Expr | .lam _ _ b _ | .mdata _ b => bH b | x => x
+          if !bigInd && nm.toString.endsWith ".below" &&
+              (cP.find? nm.getPrefix matches some (.inductInfo _)) &&
+              (bH dv.value).getAppFn.consumeMData.isConstOf (nm.getPrefix ++ `rec) then false
+          else isSortDomC cP f (betaAppC dv.value e.getAppArgs 0) bigInd
+        | some (.inductInfo iv) => bigInd &&
+          let rec ct : Expr → Expr | .forallE _ _ b _ | .mdata _ b => ct b | y => y
+          match ct iv.type with
+          | .sort l =>
+            !((l.instantiateParams iv.levelParams ls).normalize matches .zero | .succ .zero)
+          | _ => true
+        | some (.ctorInfo _) => false | _ => true
+      | _ => true
+partial def isSafeExtTyC (cP : Kernel.Environment) (seen : HashSet Expr) :
+    Nat → Expr → Bool → Bool
+  | 0, _, _ => false
+  | fuel + 1, e0, inRec =>
+    let e := e0.consumeMData; if seen.contains e || e.isLit || (inRec && e.isBVar) then true
+    else if inRec && e.isApp && e.getAppFn.consumeMData.isLambda then
+      isSafeExtTyC cP seen fuel (betaAppC e.getAppFn.consumeMData e.getAppArgs 0) true
+    else if inRec && e.isProj then isSafeExtTyC cP seen fuel e.projExpr! true
+    else if inRec && e.isLambda then
+      (!e.bindingBody!.hasLooseBVar 0 || !isSortDomC cP 8 e.bindingDomain! false) &&
+        isSafeExtTyC cP seen fuel e.bindingBody! true
+    else if !(e.isConst || e.isApp) then false
+    else match e.getAppFn.consumeMData with
+      | .const nm _ =>
+        let (as, s, sn) := (e.getAppArgs, nm.toString, seen.insert e)
+        let has (w : String) := (w.splitOn " ").contains s
+        let p0 := "Nat Int Bool Char String Substring ByteArray Unit PUnit Empty PEmpty Ordering" ++
+          " UInt8 UInt16 UInt32 UInt64 USize Int8 Int16 Int32 Int64 ISize Float Float32 BitVec Fin"
+          ++ " Lean.Name Lean.NameSet Lean.NameHashSet Lean.Expr Lean.Level Lean.Syntax Lean.KVMap"
+          ++ " Lean.SourceInfo Lean.Position Lean.Options Lean.Format Lean.OpenDecl Lean.LBool" ++
+          " Lean.AttributeKind Lean.ReducibilityStatus Lean.BinderInfo Lean.Literal Lean.MVarId" ++
+          " Lean.FVarId Lean.LMVarId Lean.DataValue System.FilePath"
+        let p1 := "Array List Option Vector Lean.NameMap Lean.NameHashMap Lean.PersistentArray" ++
+          " Lean.PHashSet Lean.PersistentHashSet Std.HashSet Std.ExtHashSet Std.TreeSet Lean.RBTree"
+        let p2 := "Prod PProd Sum PSum Except Std.HashMap Std.ExtHashMap Std.TreeMap Lean.RBMap" ++
+          " Lean.SMap Lean.PHashMap Lean.PersistentHashMap"
+        let rec isS : Nat → Expr → Bool
+          | k + 1, x => match x.consumeMData with | .lam _ _ b _ => isS k b | _ => false
+          | 0, x => x.consumeMData.isSort
+        if has ("Lean.Environment Lean.Kernel.Environment Lean.VisibilityMap Lean.Core.State IO" ++
+            " Lean.Core.Context Lean.Meta.State Lean.Meta.Context ST.Ref IO.Ref Std.Mutex Task" ++
+            " Std.BaseMutex Std.RecursiveMutex IO.Promise BaseIO EIO EST StateRefT' ReaderT StateT"
+            ++ " Dynamic Lean.Dynlib Thunk Lean.MessageData Lean.Exception Lean.Message" ++
+            " Lean.MessageLog Lean.MessageDataContext Lean.PPContext Lean.Elab.InfoState" ++
+            " Lean.Elab.InfoTree Lean.Elab.ContextInfo Lean.TraceState") then false
+        else if has p0 || (nm == `ShareCommon.State && as.size == 1 &&
+            as[0]!.consumeMData.isConstOf `Lean.ShareCommon.objectFactory) then true
+        else if has p1 then as.size >= 1 && isSafeExtTyC cP sn fuel as[0]! inRec
+        else if has p2 then as.size >= 2 && isSafeExtTyC cP sn fuel as[0]! inRec &&
+          isSafeExtTyC cP sn fuel as[1]! inRec
+        else if s.endsWith ".brecOn" then match cP.find? nm.getPrefix with
+          | some (.inductInfo v) => !v.isUnsafe && v.numIndices == 0 && as.size == v.numParams + 3
+            && isSafeExtTyC cP sn fuel (mkAppN (mkConst nm.getPrefix) (as.extract 0 v.numParams))
+              false && isS 1 as[v.numParams]! && isSafeExtTyC cP sn fuel as.back! true
+          | _ => false
+        else match cP.find? nm with
+          | some (.defnInfo dv) => dv.safety != .unsafe &&
+              isSafeExtTyC cP sn fuel (betaAppC dv.value as 0) inRec
+          | some (.inductInfo iv) => !iv.isUnsafe && as.size >= iv.numParams &&
+            iv.ctors.all fun cn => match cP.find? cn with
+            | some (.ctorInfo cv) =>
+              let rec inst (i : Nat) (t : Expr) : Option Expr := if i < iv.numParams then
+                match t.consumeMData with
+                | .forallE _ _ b _ => inst (i + 1) (b.instantiate1 as[i]!) | _ => none else some t
+              let rec chkF (t : Expr) : Bool := match t.consumeMData with
+                | .forallE _ d b _ => isSafeExtTyC cP sn fuel d false && chkF b
+                | t' => t'.getAppFn.consumeMData.isConstOf nm
+              (inst 0 cv.type).any chkF | _ => false
+          | some (.recInfo rv) => let (m0, m1) := (rv.numParams + rv.numMotives,
+              rv.numParams + rv.numMotives + rv.numMinors); let t0 := m1 + 1
+            !rv.isUnsafe && rv.numIndices == 0 && as.size >= t0 && isSafeExtTyC cP sn fuel
+              (mkAppN (mkConst nm.getPrefix) (as.extract 0 rv.numParams)) false &&
+              (as.extract m0 m1 ++ as.extract t0 as.size).all (isSafeExtTyC cP sn fuel · true)
+          | _ => false
+      | _ => false
+def extKindArC : Option Name → UInt8 × Nat
+  | some `Lean.EnvExtension => (1, 1) | some `Lean.PersistentEnvExtension => (2, 3)
+  | some `Lean.SimplePersistentEnvExtension => (2, 2) | some `Lean.ScopedEnvExtension => (3, 3)
+  | some `Lean.SimpleScopedEnvExtension => (3, 2) | _ => (0, 0)
+def isPureRetTyC (cP : Kernel.Environment) (nPs : Nat) (t0 : Expr) : UInt8 :=
+  let ok (e : Expr) := isSafeExtTyC cP {} 48 e false
+  let rec cod : Nat → Nat → Expr → Nat × Expr
+    | k + 1, p, e => match e.consumeMData with | .forallE _ _ b _ => cod k (p + 1) b | e' => (p, e')
+    | 0, p, e => (p, e.consumeMData)
+  let chk (e0 : Expr) : Bool := let e := e0.consumeMData
+    let (fn, as) := (e.getAppFn.consumeMData.constName?, e.getAppArgs)
+    if fn == some `EST.Out && as.size == 3 then
+      ok as[0]! && (as[1]!.consumeMData.isConstOf ``IO.RealWorld || ok as[1]!) && ok as[2]!
+    else if fn == some `EStateM.Result && as.size == 3 then ok as[0]! && ok as[1]! && ok as[2]!
+    else if fn == some `EIO && as.size == 2 then ok as[0]! && ok as[1]!
+    else if fn.any (#[`IO, `BaseIO].contains ·) && as.size == 1 then ok as[0]! else ok e
+  let (pl, c) := cod nPs 0 t0; let (fn, as) := (c.getAppFn.consumeMData.constName?, c.getAppArgs)
+  if fn.any (#[`Lean.Meta.MetaM, `Lean.Core.CoreM, `Lean.AttrM].contains ·) && as.size == 1 &&
+      nPs >= pl + (if fn == some `Lean.Meta.MetaM then 4 else 2) && ok as[0]! then 1
+  else if chk c then 2 else 0
+partial def hasBadEnvExtDeclC (cP : Kernel.Environment) (nm : Name) : Bool :=
+  let p0 := Expr.sort .zero; let skip (fn : Name) := let s := fn.toString
+    (s.startsWith "Lean." && (("KeyedDeclsAttribute AttributeImpl Environment Meta.SimpExtension" ++
+      " Meta.Simp.SimprocExtension Meta.Sym.Simp.SymSimpExtension Core.State Meta.State Expr" ++
+      " Core.Context Meta.Context Syntax MessageData Name NameSet").splitOn " ").contains
+      (s.drop 5).toString) || (("Nat Int Bool Char String ByteArray Unit PUnit Empty UInt8 UInt16"
+      ++ " UInt32 UInt64 USize Float Float32 BitVec Fin").splitOn " ").contains s
+  let rec codT (e : Expr) : Expr := match e.consumeMData with | .forallE _ _ b _ => codT b | e => e
+  let rec hT (e : Expr) : Bool := match e.consumeMData with
+    | .sort l => !l.isZero | .app f x | .lam _ f x _ | .forallE _ f x _ => hT f || hT x | _ => false
+  let rec go (f : Nat) (e0 : Expr) : StateM (HashSet Expr) Bool := let e := e0.consumeMData; do
+    if (← get).contains e then return false else if f == 0 then return true
+    modify (·.insert e); let f' := f - 1; match e with
+    | .forallE _ d b _ | .lam _ d b _ => go f' d <||> go f' (b.instantiate1 p0)
+    | .letE _ t v b _ => go f' t <||> go f' v <||> go f' (b.instantiate1 v) | .proj _ _ b => go f' b
+    | _ =>
+      let (fn, a) := (e.getAppFn.consumeMData, e.getAppArgs)
+      if e.isApp && fn.isLambda then return ← go f' (betaAppC fn a 0)
+      let g := fn.constName?; let (k, r) := extKindArC g
+      if k > 0 then return !(a.size == r && a.all (isSafeExtTyC cP {} 48 · false))
+      if e.isApp && g.isNone then if ← go f' fn then return true
+      for x in a do if ← go f' x then return true
+      if g.any skip then return false
+      match g.bind cP.find? with
+      | some (.defnInfo dv) => if isSortDomC cP 8 dv.type true || hT (codT dv.type) then
+          go f' (betaAppC dv.value a 0) else pure false
+      | some (.inductInfo iv) => if a.size < iv.numParams || codT iv.type == p0 then pure false else
+        iv.ctors.anyM fun cn => match cP.find? cn with
+        | some (.ctorInfo cv) =>
+          let rec inst (i : Nat) (t : Expr) := if i < iv.numParams then match t.consumeMData with
+            | .forallE _ _ b _ => inst (i + 1) (b.instantiate1 a[i]!) | _ => none else some t
+          let rec chkF (t : Expr) : StateM (HashSet Expr) Bool := match t.consumeMData with
+            | .forallE _ d b _ => go f' d <||> chkF (b.instantiate1 p0) | _ => pure false
+          (inst 0 cv.type).elim (pure false) chkF
+        | _ => pure false
+      | _ => pure false
+  (cP.find? nm).any fun ci => (go 64 ci.type).run' {}
+def envExtKindC (eP : Environment) (nm : Name) : UInt8 := if !isMarkedMeta eP nm then 0
+  else let cP := eP.checked.get; (cP.find? nm).elim 0 fun ci => let t := ci.type.consumeMData
+    let ((kd, ar), as) := (extKindArC t.getAppFn.consumeMData.constName?, t.getAppArgs)
+    if kd > 0 && as.size == ar && as.all (isSafeExtTyC cP {} 48 · false) then kd else 0
+def splitCallArgsC (ts : Array String) : Option (Array (Array String)) := Id.run do
+  if ts.size < 6 || ts[1]? != some "=" || ts[3]? != some "(" || ts[ts.size - 2]? != some ")" ||
+      ts[ts.size - 1]? != some ";" then return none
+  let mut (d, cur, out) : Nat × Array String × Array (Array String) := (0, #[], #[])
+  for k in [4 : ts.size - 2] do
+    let tk := ts[k]!; if tk == "(" then d := d + 1; cur := cur.push tk
+    else if tk == ")" then if d == 0 then return none else d := d - 1; cur := cur.push tk
+    else if tk == "," && d == 0 then out := out.push cur; cur := #[] else cur := cur.push tk
+  return if d != 0 then none else some (if !cur.isEmpty || !out.isEmpty then out.push cur else out)
+def nthCallArgC (ts : Array String) (idx : Nat) : Option String := (splitCallArgsC ts).bind
+  fun args => args[idx]?.bind fun a => if a.size == 1 && isCId a[0]! then some a[0]! else none
+def gatedEnvExtOpInfoC (s : String) : Option (Nat × UInt8) :=
+  let mP (p : String) (xs : Array (String × Nat × UInt8)) := xs.findSome? fun (k, v) =>
+    if p ++ k == s then some v else none; let mk p := mP ("l_Lean_" ++ p)
+  mP "l___private_Lean_Environment_0__Lean_EnvExtension_" #[("modifyStateCore", (1, 1)),
+    ("modifyStateCore___redArg", (0, 1)), ("panicUnloggedWrite", (1, 1)), ("getState", (2, 1)),
+    ("panicUnloggedWrite___redArg", (0, 1)), ("getStateUnsafe___redArg", (1, 1)),
+    ("getStateUnsafe", (2, 1))] <|> mk "EnvExtension_" #[("setState___redArg", (0, 1)),
+    ("setState", (1, 1))] <|> mk "PersistentEnvExtension_" #[("addEntry___redArg", (0, 2)),
+    ("addEntry", (3, 2)), ("getState___redArg", (1, 2)), ("getState", (4, 2))] <|>
+  mk "SimplePersistentEnvExtension_" #[("addEntry___redArg", (0, 2)), ("addEntry", (2, 2)),
+    ("getState___redArg", (1, 2)), ("getState", (3, 2))] <|> mk "ScopedEnvExtension_"
+    #[("addEntry___redArg", (0, 3)), ("addEntry", (3, 3)), ("addCore___redArg", (1, 3)),
+    ("addCore", (4, 3)), ("getState___redArg", (1, 3)), ("getState", (4, 3))] <|>
+  mk "SimpleScopedEnvExtension_" #[("getState___redArg", (1, 3)), ("getState", (3, 3))]
 end
 end LeanQbe.T.Native.Std3GuardC

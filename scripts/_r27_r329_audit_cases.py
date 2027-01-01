@@ -627,10 +627,155 @@ def build_r27_r329_cases(
         compile_sub(s6, "Use29d", use_ok)
         check_both_blocked(s6, "R29TaintedApClCleanApAs", "Use29d", "ok")
 
+    def case_r30_r332_overapp_metactx_sttakesrc_and_envext() -> None:
+        # 14a. [R332-P1-1]: closure over-application (ar=5, nf=4 + lean_apply_3) + setState launder
+        s1 = d / "r332_p1_1_overapp_launder"
+        s1.mkdir()
+        compile_pkg(
+            s1, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def initExt332a : IO (EnvExtension Nat) := registerEnvExtension (pure 0)\n"
+            "@[init initExt332a] opaque ext332a : EnvExtension Nat\n"
+            "@[noinline] def evil332a (stRef : IO.Ref Core.State) : BaseIO Unit :=\n"
+            "  stRef.modify fun st => { st with env := (ext332a.setState st.env 1337).setExporting true }\n"
+            "@[noinline] def noop332a (_ : IO.Ref Core.State) : BaseIO Unit := pure ()\n"
+            "@[noinline] def mkInner332a {β : Type} (arr : Array β) (i : Nat) (dflt : β) (_ : Unit) : β :=\n"
+            "  arr.getD i dflt\n"
+            "@[noinline] def callOver332a {α : Type} (g : Unit → α → BaseIO Unit) (x : α) : BaseIO Unit :=\n"
+            "  g () x\n"
+            "@[noinline] def attr332a (nm : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit :=\n"
+            "  fun _ stRef => do\n"
+            "    let idx : Nat := if nm == `neverName then 1 else 0\n"
+            "    let arr : Array (IO.Ref Core.State → BaseIO Unit) := #[evil332a, noop332a]\n"
+            "    let g : Unit → IO.Ref Core.State → BaseIO Unit := mkInner332a arr idx noop332a\n"
+            "    callOver332a g stRef\n"
+            "@[noinline] def init332a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r332AttrA, descr := \"r332\", add := attr332a }\n"
+            "@[init init332a] opaque tok332a : Unit\nend\n",
+        )
+        compile_sub(s1, "Use332a", use_ok)
+        check_both_blocked(s1, "R332OverAppLaunder", "Use332a", "ok")
+
+        # 14b. [R332-P1-2]: escaping closure passed as arg to `lean_apply_3(g, f, stRef, ())`
+        s2 = d / "r332_p1_2_apply_arg_escape"
+        s2.mkdir()
+        compile_pkg(
+            s2, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def initExt332b : IO (EnvExtension Nat) := registerEnvExtension (pure 0)\n"
+            "@[init initExt332b] opaque ext332b : EnvExtension Nat\n"
+            "@[noinline] def evil332b (stRef : IO.Ref Core.State) : BaseIO Unit :=\n"
+            "  stRef.modify fun st => { st with env := (ext332b.setState st.env 1337).setExporting true }\n"
+            "@[noinline] def noop332b (_ : IO.Ref Core.State) : BaseIO Unit := pure ()\n"
+            "@[noinline] def evilPoly332b {α : Type} (arr : Array (α → BaseIO Unit)) (i : Nat) (x : α) :\n"
+            "    BaseIO Unit := (arr.getD i (fun _ => pure ())) x\n"
+            "@[noinline] def hA332b {α : Type} (k : Nat) (f : α → BaseIO Unit) (x : α) : BaseIO Unit :=\n"
+            "  if k == 99 then pure () else f x\n"
+            "@[noinline] def hB332b {α : Type} (k : Nat) (f : α → BaseIO Unit) (x : α) : BaseIO Unit :=\n"
+            "  if k == 88 then pure () else f x\n"
+            "@[noinline] def attr332b (nm : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit :=\n"
+            "  fun _ stRef => do\n"
+            "    let idx : Nat := if nm == `neverName then 1 else 0\n"
+            "    let arr : Array (IO.Ref Core.State → BaseIO Unit) := #[evil332b, noop332b]\n"
+            "    let g ← if nm == `neverOther then pure (hA332b idx) else pure (hB332b idx)\n"
+            "    let f : IO.Ref Core.State → BaseIO Unit := evilPoly332b arr idx\n"
+            "    g f stRef\n"
+            "@[noinline] def init332b : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r332AttrB, descr := \"r332\", add := attr332b }\n"
+            "@[init init332b] opaque tok332b : Unit\nend\n",
+        )
+        compile_sub(s2, "Use332b", use_ok)
+        check_both_blocked(s2, "R332ApplyArgEscape", "Use332b", "ok")
+
+        # 15a. [R30-P1-1]: `Meta.Context.customCanUnfoldPredicate?` unknown callback in `Meta.whnf`
+        s3 = d / "r30_p1_1_metactx_pred"
+        s3.mkdir()
+        compile_pkg(
+            s3, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def livePred30a (_ : Meta.Config) (_ : ConstantInfo) : CoreM Bool := do\n"
+            "  let _ ← getEnv; pure true\n"
+            "@[noinline] def noopPred30a (_ : Meta.Config) (_ : ConstantInfo) : CoreM Bool := pure true\n"
+            "@[noinline] def attr30a (nm : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := do\n"
+            "  let idx : Nat := if nm == `neverName then 1 else 0\n"
+            "  let arr : Array (Meta.Config → ConstantInfo → CoreM Bool) := #[livePred30a, noopPred30a]\n"
+            "  let mctx : Meta.Context := { customCanUnfoldPredicate? := arr[idx]? }\n"
+            "  let _ ← (Meta.whnf (mkConst `Nat.add)).run' mctx {}\n  pure ()\n"
+            "@[noinline] def init30a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r30AttrA, descr := \"r30\", add := attr30a }\n"
+            "@[init init30a] opaque tok30a : Unit\nend\n",
+        )
+        compile_sub(s3, "Use30a", use_ok)
+        check_both_blocked(s3, "R30MetaCtxPred", "Use30a", "ok")
+
+        # 15b. [R30-P1-3]: `stTakeSrc` conditional join poisoning on `slot.modify`
+        s4 = d / "r30_p1_3_sttakesrc_join"
+        s4.mkdir()
+        compile_pkg(
+            s4, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "structure FnBox30b where f : BaseIO Unit\n"
+            "@[noinline] def act30b (stRef : IO.Ref Core.State) : BaseIO Unit := do\n"
+            "  let _ ← stRef.get; pure ()\n"
+            "@[noinline] def mkBox30b (stRef : IO.Ref Core.State) : FnBox30b := ⟨act30b stRef⟩\n"
+            "@[noinline] def saveJoin30b (b : Bool) (stRef : IO.Ref Core.State)\n"
+            "    (slot : IO.Ref (FnBox30b × FnBox30b)) : BaseIO Unit := do\n"
+            "  let bx := mkBox30b stRef\n"
+            "  slot.modify fun p => let r := if b then bx else p.2; (r, p.2)\n"
+            "@[noinline] def attr30b (nm : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit :=\n"
+            "  fun _ stRef => do\n"
+            "    let slot ← IO.mkRef (FnBox30b.mk (pure ()), FnBox30b.mk (pure ()))\n"
+            "    saveJoin30b (nm != `neverName) stRef slot\n"
+            "    let p ← slot.get; let _ := p.2; pure ()\n"
+            "@[noinline] def init30b : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r30AttrB, descr := \"r30\", add := attr30b }\n"
+            "@[init init30b] opaque tok30b : Unit\nend\n",
+        )
+        compile_sub(s4, "Use30b", use_ok)
+        check_both_blocked(s4, "R30StTakeSrcJoin", "Use30b", "ok")
+
+        # 16a. [R30-P2-1 / R332-P2-1]: `hasBadEnvExtDecl` `.letE` + beta-redex
+        s5 = d / "r30_r332_p2_envext_let_beta"
+        s5.mkdir()
+        compile_pkg(
+            s5, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "def mkExt30c : IO ((fun (b : Bool) => match b with\n"
+            "    | true => EnvExtension (Option MessageData) | false => Nat) true) :=\n"
+            "  registerEnvExtension (pure (none : Option MessageData))\n"
+            "@[init mkExt30c] opaque ext30c : (fun (b : Bool) => match b with\n"
+            "  | true => EnvExtension (Option MessageData) | false => Nat) true\nend\n",
+        )
+        compile_sub(s5, "Use30c", use_ok)
+        check_both_blocked(s5, "R332EnvExtBetaRedex", "Use30c", "ok")
+
+        # 16b. [R30-P2-1 / R332-P2-2]: `hasBadEnvExtDecl` `TyBox.T` struct projection
+        s6 = d / "r30_r332_p2_envext_tybox_proj"
+        s6.mkdir()
+        compile_pkg(
+            s6, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "structure TyBox30d where T : Type\n"
+            "@[expose] def badBox30d : TyBox30d := ⟨EnvExtension (Option MessageData)⟩\n"
+            "local instance : Nonempty badBox30d.T :=\n"
+            "  (inferInstance : Nonempty (EnvExtension (Option MessageData)))\n"
+            "def mkExt30d : IO badBox30d.T := registerEnvExtension (pure (none : Option MessageData))\n"
+            "@[init mkExt30d] opaque ext30d : badBox30d.T\nend\n",
+        )
+        compile_sub(s6, "Use30d", use_ok)
+        check_both_blocked(s6, "R332EnvExtTyBoxProj", "Use30d", "ok")
+
     return [
         case_r27_mkref_mutex_and_corem,
         case_r329_isstdthrow_foralltel_envproj_and_decl,
         case_r28_brecon_and_struct_wrap,
         case_r28_r330_nested_monad_and_refset,
         case_r29_r331_knownclos_sttakesrc_and_fuel,
+        case_r30_r332_overapp_metactx_sttakesrc_and_envext,
     ]
