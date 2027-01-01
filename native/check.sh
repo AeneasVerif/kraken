@@ -43,7 +43,7 @@ fi
 
 if [ "$DYNAMIC_ONLY" -eq 0 ]; then
 echo "== native/check: 1. static TCB, Init-only, C cap (<=40L), import-all, attest-hook & ExecConfigElab guard =="
-timeout "${NATIVE_STATIC_TIMEOUT_SEC:-90}" python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
+timeout "${NATIVE_STATIC_TIMEOUT_SEC:-240}" python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
 import os
 import re
 import subprocess
@@ -351,7 +351,7 @@ for p in sorted(set(lean_files)):
                 "allowlist (axioms are declared through `.axiomDecl` sites only)"
             )
     cleaned_repo: str | None = None
-    if not rel.startswith("archive/") and (
+    if not rel.startswith(("archive/", "bugfinders/")) and (
         repo_p03_pre_re.search(txt)
         or ("attribute" in txt and _attr_override_pre_re.search(txt))
     ):

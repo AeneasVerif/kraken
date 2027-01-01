@@ -29,6 +29,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Arm64ByteSemTest
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.AsmV2.ImageCheck
@@ -109,7 +110,7 @@ theorem stepB_tiny_two_steps :
 /-! ## 2. Decode Determinism Check -/
 
 theorem decodeRel_det_sample {base : Int64} {labelsNat : String → Option Nat}
-    {sz₁ sz₂ : Nat} {ins₁ ins₂ : _root_.Instr}
+    {sz₁ sz₂ : Nat} {ins₁ ins₂ : Kraken.AArch64.Instr}
     {labels₁ labels₂ : Kraken.Label → Int64}
     (hno₁ : noLitAddrInstr ins₁ = true) (hno₂ : noLitAddrInstr ins₂ = true)
     (hrel₁ : ArmXmlKrakenDecodeRel base labelsNat (fun _ => none)

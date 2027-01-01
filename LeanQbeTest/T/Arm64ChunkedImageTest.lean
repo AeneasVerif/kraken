@@ -48,10 +48,10 @@ private noncomputable def segs2 : List (SegChunks armTarget armLegalTarget [] 0 
 private noncomputable def segs3 : List (SegChunks armTarget armLegalTarget [] 0 2048) :=
   [LeanQbe.T.Arm64.LratBytesS.cert3]
 
-private noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks segs0)
-private noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks segs1)
-private noncomputable def ds2 : _root_.Program := chunksCode (SegChunks.allChunks segs2)
-private noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks segs3)
+private noncomputable def ds0 : Kraken.AArch64.Program := chunksCode (SegChunks.allChunks segs0)
+private noncomputable def ds1 : Kraken.AArch64.Program := chunksCode (SegChunks.allChunks segs1)
+private noncomputable def ds2 : Kraken.AArch64.Program := chunksCode (SegChunks.allChunks segs2)
+private noncomputable def ds3 : Kraken.AArch64.Program := chunksCode (SegChunks.allChunks segs3)
 
 private theorem lratSegs_eq :
     lratSegs = segs0 ++ (segs1 ++ (segs2 ++ segs3)) := rfl

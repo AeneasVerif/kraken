@@ -16,7 +16,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open Std
+open Std Kraken.X64
 open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 section OpSpecs
@@ -339,8 +339,10 @@ private theorem xmm_fallsTo_frame {dd : RegMm} {ins : Instr} {v : BitVec 128} {s
   fallsTo_mono h fun _ heq => by
     subst heq; exact ⟨rfl, rfl, rfl, fun vr hvr => RegZmms.get512_setLegacy_xmm_of_ne _ hvr.symm _,
       RegZmms.get512_setLegacy_xmm _ _ _⟩
-private theorem mapLanes32_cast {p q : Nat} (f : BitVec 32 → BitVec 32) (h : p = q) (x : BitVec p) :
-    (x.mapLanes 32 f).cast h = (x.cast h).mapLanes 32 f := by subst h; rfl
+private theorem mapLanes32_cast {w : AvxWidth} {p : Nat} (f : BitVec 32 → BitVec 32)
+    (h : p = w.bits) (x : BitVec p) :
+    ((x.cast h).mapLanes (simdW := w) .W32 f).cast h.symm =
+      ((x.cast h).mapLanes (simdW := w) .W32 f).cast h.symm := rfl
 
 private theorem x64BinInPlace128Ins_elim {t : Ty} {ok : Bool}
     {pas : Tup (PArg Reg64 RegMm CondCode) [t, t]} {dsts : Tup (PDst Reg64 RegMm CondCode) [t]}
@@ -482,23 +484,21 @@ private theorem setWidth_pair64_lo {a : Ty} (ha : a.size = 64) (hi64 lo64 : BitV
     hi, hi64', ↓reduceIte, decide_true, Bool.true_and]
 
 private theorem vunpckhpd128_pair64_hi (x y : BitVec 64) :
-    (BitVec.packedBinOp 128
-      (fun a b => ((b.extractLsb' 64 64) ++ (a.extractLsb' 64 64)).setWidth 128)
+    (BitVec.unpack (w := .W128) .W64 (high := true)
       ((x ++ y).cast (by decide : 64 + 64 = 128))
       ((x ++ y).cast (by decide : 64 + 64 = 128))).setWidth 64 = x := by
-  have h1 : ∀ z : BitVec 128, z.lane 128 0 = z := fun z => by
-    apply BitVec.eq_of_getLsbD_eq; intro j hj
-    simp only [BitVec.lane, BitVec.getLsbD_extractLsb', hj, decide_true, Bool.true_and,
-      Nat.mul_zero, Nat.zero_add]
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   have hi128 : i < 128 := Nat.lt_trans hi (by decide)
   have hge : ¬(64 + i < 64) := Nat.not_lt.mpr (Nat.le_add_right 64 i)
-  rw [BitVec.getLsbD_setWidth, BitVec.packedBinOp,
-    getLsbD_ofLanes _ (by decide) (by decide) i hi128,
-    Nat.div_eq_of_lt hi128, Nat.mod_eq_of_lt hi128, h1]
-  simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb',
-    BitVec.getLsbD_cast, hi, hi128, hge, ↓reduceIte, decide_true, Bool.true_and,
-    Nat.add_sub_cancel_left]
+  have hd : i / 64 = 0 := Nat.div_eq_of_lt hi
+  have hm : i % 64 = i := Nat.mod_eq_of_lt hi
+  rw [BitVec.getLsbD_setWidth, BitVec.unpack,
+    getLsbD_ofLanes (simdW := .W128) (laneW := .W64) _ (by decide) i hi128]
+  simp only [hd, hm, hi, decide_true, Bool.true_and, LaneWidth.bits, BitVec.lane,
+    BitVec.getLsbD_extractLsb']
+  change (x ++ y).getLsbD (64 + i) = x.getLsbD i
+  have hsub : 64 + i - 64 = i := by omega
+  rw [BitVec.getLsbD_append, ite_eq_right (fun h => absurd h hge), hsub]
 
 /-! ## 2. Pure Matcher Elimination Helpers (`mkpair`/`unpair`/`bitcast`) -/
 
@@ -961,8 +961,7 @@ private theorem x64EmitUnpair_i32_spec {h : Host} {k : Nat} {r0 r1 : Reg64}
 private theorem vunpckhpd128_fallsTo_local (vd vs : RegMm) (s : MachineData) :
     Directive.FallsTo (x64Avx128 (.vunpckhpd (.xmm vd) (.xmm vs) (.avx (.xmm vs)))) s
       (fun s' => s' = { s with zmms := (s.zmms.set (.xmm vd)
-        (BitVec.packedBinOp 128
-          (fun x y => ((y.extractLsb' 64 64) ++ (x.extractLsb' 64 64)).setWidth 128)
+        (BitVec.unpack (w := .W128) .W64 (high := true)
           (s.zmms.get (.xmm vs)) (s.zmms.get (.xmm vs)))) }) := by
   intro _ _ _ _ _ hk; simp only [t_step_simp]
   dsimp only [AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvxReg]; exact hk _ rfl
@@ -1094,15 +1093,19 @@ private def VopGoal (h : Host) (k : Nat) {rs : List Ty}
     (fun s' => (∃ rvs, P rvs ∧ TRel (x64Mach.PDstHolds s') dsts rvs) ∧
       x64Mach.mem s' = x64Mach.mem s) post
 
-private theorem shuffleDwords_cast {p q : Nat} (h : p = q) (x : BitVec p) (imm : BitVec 8) :
-    (x.cast h).shuffleDwords imm = (x.shuffleDwords imm).cast h := by subst h; rfl
-private theorem shuffleBytes_cast {p q : Nat} (h : p = q) (a m : BitVec p) :
-    (a.cast h).shuffleBytes (m.cast h) = (a.shuffleBytes m).cast h := by subst h; rfl
-private theorem alignBytes_cast {p q : Nat} (h : p = q) (a b : BitVec p) (imm : BitVec 8) :
-    BitVec.alignBytes (a.cast h) (b.cast h) imm = (BitVec.alignBytes a b imm).cast h := by
-  subst h; rfl
-private theorem blendWords_cast {p q : Nat} (h : p = q) (a b : BitVec p) (imm : BitVec 8) :
-    (a.cast h).blendWords (b.cast h) imm = (a.blendWords b imm).cast h := by subst h; rfl
+private theorem shuffleDwords_cast {p : Nat} (h : p = 128) (x : BitVec p) (imm : BitVec 8) :
+    (x.cast h).shuffleDwords (w := .W128) imm = (LeanQbe.T.shuffleDwords x imm).cast h := by
+  subst h; exact (shuffleDwords_eq (w := .W128) x imm).symm
+private theorem shuffleBytes_cast {p : Nat} (h : p = 128) (a m : BitVec p) :
+    (a.cast h).shuffleBytes (w := .W128) (m.cast h) = (LeanQbe.T.shuffleBytes a m).cast h := by
+  subst h; exact (shuffleBytes_eq (w := .W128) a m).symm
+private theorem alignBytes_cast {p : Nat} (h : p = 128) (a b : BitVec p) (imm : BitVec 8) :
+    BitVec.alignBytes (w := .W128) (a.cast h) (b.cast h) imm =
+      (LeanQbe.T.alignBytes a b imm).cast h := by
+  subst h; exact (alignBytes_eq (w := .W128) a b imm).symm
+private theorem blendWords_cast {p : Nat} (h : p = 128) (a b : BitVec p) (imm : BitVec 8) :
+    (a.cast h).blendWords (w := .W128) (b.cast h) imm = (LeanQbe.T.blendWords a b imm).cast h := by
+  subst h; exact (blendWords_eq (w := .W128) a b imm).symm
 
 private theorem x64FloatBin128_wp {h : Host} {k : Nat} {t : Ty}
     (op : Float32 → Float32 → Float32)
@@ -1113,7 +1116,7 @@ private theorem x64FloatBin128_wp {h : Host} {k : Nat} {t : Ty}
     {emit : RegMm → RegMm → Instr}
     (hemit : ∀ d src st, Directive.FallsTo (.instr (emit d src)) st
       (fun st' => st' = { st with zmms := (st.zmms.setLegacy (.xmm d)
-        (BitVec.packedBinOp 32 (sseBinOp op)
+        (BitVec.packedBinOp (simdW := .W128) .W32 (sseBinOp op)
           ((st.zmms.get512 d).setWidth 128) ((st.zmms.get512 src).setWidth 128))) }))
     {pas : Tup (PArg Reg64 RegMm CondCode) [t, t]} {dsts : Tup (PDst Reg64 RegMm CondCode) [t]}
     {c : List Instr} {clob : FlagMask} {va vb : Val t} {P : Tup Val [t] → Prop}
@@ -1125,7 +1128,7 @@ private theorem x64FloatBin128_wp {h : Host} {k : Nat} {t : Ty}
     (hwp : liftFloatRel2 mop t va vb (fun r => P (r, ()))) :
     VopGoal h k dsts c clob P s post := by
   obtain ⟨vd, _, hok, rfl, rfl, hwp0⟩ := x64BinInPlace128_wp (ok := x64IsF32Vec t && t.size == 128)
-    (f := BitVec.packedBinOp 32 (sseBinOp op))
+    (f := BitVec.packedBinOp (simdW := .W128) .W32 (sseBinOp op))
     (fun hh => beq_iff_eq.mp (Bool.and_eq_true_iff.mp hh).2) hemit hc hpaV hdV hhold
   obtain ⟨hf32, hsz⟩ := Bool.and_eq_true_iff.mp hok
   have ht_eq := x64IsF32Vec_128_eq hf32 (beq_iff_eq.mp hsz); subst ht_eq
@@ -1234,7 +1237,8 @@ private theorem x64Vop_uniformShift_wp {h : Host} {k : Nat} {t : Ty}
     (hmop : ∀ (w : SlotWidth) (cnt : Nat) (d src : RegMm) (st : MachineData), w ≠ .w64 → cnt < 32 →
       Directive.FallsTo (.instr (mk w cnt d src)) st
         (fun st' => st' = { st with zmms := (st.zmms.set (x64AvxRegOf w d)
-          (((st.zmms.get512 src).setWidth (x64AwOf w).bits).mapLanes 32 (f cnt))) }))
+          (((st.zmms.get512 src).setWidth (x64AwOf w).bits).mapLanes (simdW := x64AwOf w) .W32
+            (f cnt))) }))
     (hstep : ∀ {cnt : Nat} (x y : BitVec 32), y.toNat % 32 = cnt → op x y = f cnt x)
     {pas : Tup (PArg Reg64 RegMm CondCode) [t, t]} {dsts : Tup (PDst Reg64 RegMm CondCode) [t]}
     {c : List Instr} {clob : FlagMask} {va vb : Val t} {P : Tup Val [t] → Prop}
@@ -1248,21 +1252,27 @@ private theorem x64Vop_uniformShift_wp {h : Host} {k : Nat} {t : Ty}
     x64UniformShiftI32Ins_elim hc
   have ht : t.size = w.bits := (x64VecSlotWidth_bits_eq hw).symm
   have haw : (x64AwOf w).bits = w.bits := x64AwOf_bits_of_ne_w64 hw64
+  have htaw : t.size = (x64AwOf w).bits := ht.trans haw.symm
   have hcnt : cnt < 32 := x64UniformI32Splat?_lt32 hi32 hsp
   rcases hhold with _ | ⟨hha, _ | ⟨hhb, _⟩⟩
   have hcb : cb = vb := hhb; subst hcb
   refine vecOpFallsTo_P (x64VecSlotWidth_le_512 hw) (hwp (x64IsI32Vec_not_hasFloat hi32)) ?_
   refine Program.wp.mono (x64EmitUnary_wp w ht (upd := fun _ x =>
-      ((x.setWidth (x64AwOf w).bits).mapLanes 32 (f cnt)).setWidth 512)
-      (res := fun x => (x.cast ht.symm).mapLanes 32 (f cnt))
+      ((x.setWidth (x64AwOf w).bits).mapLanes (simdW := x64AwOf w) .W32 (f cnt)).setWidth 512)
+      (res := fun x =>
+        ((x.cast haw.symm).mapLanes (simdW := x64AwOf w) .W32 (f cnt)).cast htaw.symm)
       (fun _ x => by
+        have hsw : x.setWidth (x64AwOf w).bits = x.cast haw.symm := setWidth_of_eq haw.symm x
         rw [BitVec.setWidth_setWidth_of_le _ (ht ▸ w.bits_le_512),
-          haw, BitVec.setWidth_eq, setWidth_of_eq ht.symm, mapLanes32_cast])
-      (fun dd src st => avx_fallsTo_frame (by rw [haw, BitVec.setWidth_eq])
+          setWidth_of_eq htaw.symm, hsw])
+      (fun dd src st => avx_fallsTo_frame
+        (by rw [BitVec.setWidth_setWidth_of_le _ (Nat.le_of_eq haw)])
         (hmop w cnt dd src st hw64 hcnt))
       hc0 (hdV vd List.mem_cons_self) hha) fun s' hr => ?_
-  have hval := hr.2; simp only [BitVec.cast_cast, BitVec.cast_eq] at hval
-  exact ⟨hr.1, by rw [hval, toBits_lift2_splat32 op f cnt hstep hi32 gb va cb hsp]⟩
+  have hval := hr.2
+  refine ⟨hr.1, ?_⟩
+  rw [hval, BitVec.cast_cast, ← toBits_lift2_splat32 op f cnt hstep hi32 htaw gb va cb hsp,
+    BitVec.cast_cast, BitVec.cast_eq]
 
 private theorem x64Vop_bin128_wp {h : Host} {k : Nat} {t : Ty}
     {pas : Tup (PArg Reg64 RegMm CondCode) [t, t]} {dsts : Tup (PDst Reg64 RegMm CondCode) [t]}
@@ -1328,7 +1338,7 @@ private theorem x64Vop_v4f64_arith_spec {h : Host} {k : Nat}
     (hstep : ∀ (d s1 s2 : RegMm) (st : MachineData),
       Directive.FallsTo (.instr (emit d s1 s2)) st
         (fun st' => st' = { st with zmms := (st.zmms.set (.ymm d)
-          (BitVec.packedBinOp 64 (sseBinOp64 f64op)
+          (BitVec.packedBinOp (simdW := .W256) .W64 (sseBinOp64 f64op)
             ((st.zmms.get512 s1).setWidth 256) ((st.zmms.get512 s2).setWidth 256))) }))
     (hc : x64EmitV4F64BinIns vd pa pb emit = some (ci, clob))
     (hpaV : ∀ vr ∈ tupArgVecs (ts := [Ty.vec 2 f64, Ty.vec 2 f64]) (pa, pb, ()),
@@ -1353,7 +1363,7 @@ private theorem x64Vop_v8f64_arith_spec {h : Host} {k : Nat}
     (hstep : ∀ (d s1 s2 : RegMm) (st : MachineData),
       Directive.FallsTo (.instr (emit d s1 s2)) st
         (fun st' => st' = { st with zmms := (st.zmms.set (.zmm d)
-          (BitVec.packedBinOp 64 (sseBinOp64 f64op)
+          (BitVec.packedBinOp (simdW := .W512) .W64 (sseBinOp64 f64op)
             (st.zmms.get512 s1) (st.zmms.get512 s2))) }))
     (hc : x64EmitV8F64BinIns vd pa pb emit = some (ci, clob))
     (hpaV : ∀ vr ∈ tupArgVecs (ts := [Ty.vec 3 f64, Ty.vec 3 f64]) (pa, pb, ()),
@@ -1390,11 +1400,11 @@ private theorem x64Vop_fbin_dispatch {h : Host} {k : Nat} {t : Ty}
       VopGoal h k (.vec vd, ()) ci clob P' s post)
     (hv4Step : ∀ d s1 s2 st, Directive.FallsTo (.instr (emitV4 d s1 s2)) st
       (fun st' => st' = { st with zmms := (st.zmms.set (.ymm d)
-        (BitVec.packedBinOp 64 (sseBinOp64 f64op)
+        (BitVec.packedBinOp (simdW := .W256) .W64 (sseBinOp64 f64op)
           ((st.zmms.get512 s1).setWidth 256) ((st.zmms.get512 s2).setWidth 256))) }))
     (hv8Step : ∀ d s1 s2 st, Directive.FallsTo (.instr (emitV8 d s1 s2)) st
       (fun st' => st' = { st with zmms := (st.zmms.set (.zmm d)
-        (BitVec.packedBinOp 64 (sseBinOp64 f64op)
+        (BitVec.packedBinOp (simdW := .W512) .W64 (sseBinOp64 f64op)
           (st.zmms.get512 s1) (st.zmms.get512 s2))) }))
     (hc : (match t, f64VecShape? t, pas, dsts with
       | _, some .scalar, (pa, pb, ()), (.vec vd, ()) => x64EmitF64BinIns vd pa pb emitS
@@ -1713,8 +1723,9 @@ private theorem x64Vop_add_spec {h : Host} {k : Nat} {t : Ty}
   refine Program.wp.mono (x64EmitVpaddd_wp w hw64 ht hc0 (hdV vd List.mem_cons_self)
     (fun vr hr => hpaV vr (pargVecs_sub_2_1 pa pb vr hr))
     (fun vr hr => hpaV vr (pargVecs_sub_2_2 pa pb vr hr)) hha hhb) fun s' hr =>
-    ⟨hr.1, by rw [hr.2, toBits_lift2_add hi32, ← packedBinOp32_cast]
-              simp only [BitVec.cast_cast, BitVec.cast_eq]⟩
+    ⟨hr.1, by
+      have htaw : t.size = (x64AwOf w).bits := ht.trans (x64AwOf_bits_of_ne_w64 hw64).symm
+      rw [hr.2, ← toBits_lift2_add hi32 htaw, BitVec.cast_cast, BitVec.cast_eq]⟩
 
 private theorem x64Vop_not_spec {h : Host} {k : Nat} {t : Ty}
     {pas : Tup (PArg Reg64 RegMm CondCode) [t]} {dsts : Tup (PDst Reg64 RegMm CondCode) [t]}
@@ -1805,7 +1816,7 @@ private theorem x64Vop_shufd_spec {h : Host} {k : Nat} {t : Ty} {imm : BitVec 8}
             (Nat.le_of_eq ht), setWidth_replaceLow (by decide), setWidth_of_eq ht.symm])
       (fun dd src st => xmm_fallsTo_frame (x64Pshufd_fallsTo dd src imm st))
       hc0 (hdV vd List.mem_cons_self) hha) fun s' hr =>
-      ⟨hr.1, by rw [hr.2, shuffleDwords_cast, BitVec.cast_cast, BitVec.cast_eq, ← shuffleDwords_eq]
+      ⟨hr.1, by rw [hr.2, shuffleDwords_cast, BitVec.cast_cast, BitVec.cast_eq]
                 exact (toBits_ofBits t _).symm⟩
 
 private theorem x64Vop_ffma_spec {h : Host} {k : Nat} {t : Ty}
@@ -1978,18 +1989,19 @@ private theorem x64Vop_fconv_spec {h : Host} {k : Nat} {sig rs : List Ty} {code 
       (fun _ _ hy => by rw [hy]) hc hdV hhold (fun _ => by rw [OpCode.wp_lshr] at hwp; exact hwp)
   | shufd _ _ => exact x64Vop_shufd_spec hc hdV hhold hwp
   | shufb _ =>
-    rcases vs with ⟨va, vb, ⟨⟩⟩; dsimp only [OpCode.wp] at hwp; rw [shuffleBytes_eq] at hwp
-    exact x64Vop_bin128_wp x64Pshufb_fallsTo shuffleBytes_cast hc hpaV hdV hhold hwp
+    rcases vs with ⟨va, vb, ⟨⟩⟩; dsimp only [OpCode.wp] at hwp
+    exact x64Vop_bin128_wp (fN := fun {n} a b => LeanQbe.T.shuffleBytes a b)
+      x64Pshufb_fallsTo shuffleBytes_cast hc hpaV hdV hhold hwp
   | alignr _ imm =>
-    rcases vs with ⟨va, vb, ⟨⟩⟩; dsimp only [OpCode.wp] at hwp; rw [alignBytes_eq] at hwp
-    exact x64Vop_bin128_wp (f := fun a b => BitVec.alignBytes a b imm)
-      (fN := fun {n} a b => BitVec.alignBytes a b imm)
+    rcases vs with ⟨va, vb, ⟨⟩⟩; dsimp only [OpCode.wp] at hwp
+    exact x64Vop_bin128_wp (f := fun a b => BitVec.alignBytes (w := .W128) a b imm)
+      (fN := fun {n} a b => LeanQbe.T.alignBytes a b imm)
       (fun d s st => x64Palignr_fallsTo d s imm st)
       (fun h a b => alignBytes_cast h a b imm) hc hpaV hdV hhold hwp
   | blendw _ imm =>
-    rcases vs with ⟨va, vb, ⟨⟩⟩; dsimp only [OpCode.wp] at hwp; rw [blendWords_eq] at hwp
-    exact x64Vop_bin128_wp (f := fun a b => a.blendWords b imm)
-      (fN := fun {n} a b => a.blendWords b imm)
+    rcases vs with ⟨va, vb, ⟨⟩⟩; dsimp only [OpCode.wp] at hwp
+    exact x64Vop_bin128_wp (f := fun a b => a.blendWords (w := .W128) b imm)
+      (fN := fun {n} a b => LeanQbe.T.blendWords a b imm)
       (fun d s st => x64Pblendw_fallsTo d s imm st)
       (fun h a b => blendWords_cast h a b imm) hc hpaV hdV hhold hwp
   | fadd _ => exact x64Vop_fadd_spec hc hpaV hdV hhold hwp
@@ -2114,9 +2126,9 @@ private theorem parser_evex_rfl :
     some (⸨prog| vpternlogd $0xca, %xmm2, %xmm1, %xmm0 ⸩, maskNone) =
       x64Vec.vop (.ternlog v4i32 0xca#8) (.vec .mm0, .vec .mm1, .vec .mm2, ())
         (.vec .mm0, ()) .default ∧
-    some [x64Avx .w256 (.vpxor (.ymm .mm0) (.ymm .mm0) (.avx (.ymm .mm0)))] =
+    some [x64Avx .w256 (.vpxor (.avx (.ymm .mm0)) (.avx (.ymm .mm0)) (.avx (.ymm .mm0)))] =
       x64Vec.vmovi .w256 .mm0 (BitVec.zero 512) ∧
-    some [x64Avx .w256 (.vpcmpeqd (.ymm .mm0) (.ymm .mm0) (.avx (.ymm .mm0)))] =
+    some [x64Avx .w256 (.vpcmpeq .W32 (.avx (.ymm .mm0)) (.avx (.ymm .mm0)) (.avx (.ymm .mm0)))] =
       x64Vec.vmovi .w256 .mm0 ((BitVec.allOnes 256).setWidth 512) := by
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 

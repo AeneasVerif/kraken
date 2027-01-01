@@ -44,6 +44,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.WasmVibesatPilotArm64Test
 
+open Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Vibesat.Wasm
@@ -81,6 +82,9 @@ private meta def armGuardDirSize : armIsa.Directive → Nat
   | .label _ => 0
   | .byteArray arr => arr.size
   | .word bytes _ => bytes
+  | .align _ _ => 0
+  | .nop _ => 4
+  | .nops bytes => bytes
 
 #eval show IO Unit from do
   match Driver.compileFns armIsa armLegalTarget vibesatOwnFns with

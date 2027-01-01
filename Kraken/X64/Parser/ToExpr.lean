@@ -19,8 +19,10 @@ deriving instance Lean.ToExpr for AddrExpr
 deriving instance Lean.ToExpr for RegOrMem
 deriving instance Lean.ToExpr for AvxRegOrMem
 deriving instance Lean.ToExpr for Operand
+deriving instance Lean.ToExpr for ZfCond
 deriving instance Lean.ToExpr for CondCode
 deriving instance Lean.ToExpr for ShiftCountExpr
+deriving instance Lean.ToExpr for AvxShiftCount
 deriving instance Lean.ToExpr for RelRegOrMem
 deriving instance Lean.ToExpr for PrefetchLevel
 deriving instance Lean.ToExpr for Operation

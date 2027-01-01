@@ -29,6 +29,8 @@ public section
 
 namespace LeanQbe.T.Amd64
 
+open Kraken.X64
+
 namespace PrintAsm0
 
 /-! ## 1. Low-level ASCII byte and decimal emitters -/

@@ -23,6 +23,9 @@ private def armDirSize : LeanQbe.T.Arm64.armIsa.Directive → Nat
   | .label _ => 0
   | .byteArray a => a.size
   | .word b _ => b
+  | .align _ _ => 0
+  | .nop _ => 4
+  | .nops b => b
 
 private def armDirLabel : LeanQbe.T.Arm64.armIsa.Directive → Option Sym
   | .label s => some s

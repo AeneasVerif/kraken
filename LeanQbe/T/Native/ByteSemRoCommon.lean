@@ -753,8 +753,7 @@ public theorem roTailDirsAuxGen_slice_ok {Instr Const : Type}
         match d with
         | .label _ => True
         | .byteArray bs => (bytes.extract off (off + bs.size)).data.toList = bs.data.toList
-        | .instr _ => False
-        | .word _ _ => False
+        | .instr _ | .word _ _ | .align _ _ | .nop _ | .nops _ => False
   | cur, [], hord, j, d, hgd => by
     dsimp only [roEntriesOrdered] at hord
     have _ := of_decide_eq_true hord
@@ -861,8 +860,7 @@ public theorem roTailDirsAuxGen_slice_ok {Instr Const : Type}
       cases d with
       | label _ => trivial
       | byteArray bs => dsimp only [tail] at hcurEq ⊢; rw [hcurEq]; exact ih
-      | instr _ => exact ih
-      | word _ _ => exact ih
+      | instr _ | word _ _ | align _ _ | nop _ | nops _ => exact ih
 
 /-- Decomposition of `sizeBefore` across `code ++ roDirs` when `roDirs` is data-only. -/
 public theorem sizeBefore_append_dataOnly_gen {Instr Const : Type}
@@ -914,7 +912,7 @@ public theorem sizeBefore_append_dataOnly_gen {Instr Const : Type}
       | byteArray bs =>
         dsimp only
         rw [hsizeBytes (code.length + n) hk bs (hdEq.trans hd)]; omega
-      | instr _ | word _ _ => rw [hd] at hdo; cases hdo
+      | instr _ | word _ _ | align _ _ | nop _ | nops _ => rw [hd] at hdo; cases hdo
   have hfin := haux roDirs.length (Nat.le_refl _)
   rwa [List.take_of_length_le (Nat.le_refl _)] at hfin
 
@@ -1062,7 +1060,7 @@ public theorem exists_label_of_any_isLabelNamedGen {Instr Const : Type}
     rw [hd] at hdEq; dsimp only [isLabelNamedGen] at hdEq
     have hle := beq_iff_eq.mp hdEq; subst hle
     exact ⟨k, hk, by rw [List.getElem?_eq_getElem hk, hdk, hd]⟩
-  | instr _ | byteArray _ | word _ _ =>
+  | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
     rw [hd] at hdEq; cases hdEq
 
 /-- Shared `Target.RoAddrOk` proof for `img.roStateAt baseAddr` whenever every `e ∈ img.roEntries`
@@ -1193,6 +1191,10 @@ public structure ByteSemRoBridge {Instr Const : Type} {Eff : Type _}
     bs.isEmpty = false → ¬ O.effAll (O.stepOne h st (.byteArray bs) k) Q
   hWordFail : ∀ h st Q k n e, (O.progOf h)[k]? = some (.word (n + 1) e) →
     ¬ O.effAll (O.stepOne h st (.word (n + 1) e) k) Q
+  hNoPseudo : ∀ {img baseAddr h} {k : Nat}, O.RoLoaded img baseAddr h →
+    (∀ a p, (O.progOf h)[k]? ≠ some (Kraken.Directive.align a p)) ∧
+    (∀ sz, (O.progOf h)[k]? ≠ some (Kraken.Directive.nop sz)) ∧
+    (∀ n, (O.progOf h)[k]? ≠ some (Kraken.Directive.nops n))
   hStepBRoDoneRa : ∀ {img : RoCodeImage} {baseAddr ra},
     img.codeSize ≤ img.text.size → RaOutsideImage baseAddr img.text.size ra →
     ∀ {st}, O.mach.abi.T.mach.pc st = O.mach.toAddr ra →
@@ -1352,6 +1354,9 @@ public theorem stepBRo_eq_host_step_of_pos_dir {Instr Const : Type} {Eff : Type 
       cases bytes with
       | zero => omega
       | succ n => exact False.elim (B.hWordFail h st Q k n e hpk hs)
+    | align a p => exact False.elim ((B.hNoPseudo hload).1 a p hpk)
+    | nop sz => exact False.elim ((B.hNoPseudo hload).2.1 sz hpk)
+    | nops n => exact False.elim ((B.hNoPseudo hload).2.2 n hpk)
     | instr ins =>
       have hkCode : k < code.length := by
         rcases Nat.lt_or_ge k code.length with hlt | hge'

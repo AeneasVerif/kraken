@@ -24,6 +24,7 @@ namespace LeanQbe.T.Amd64.Native
 
 open Std Std.ExtHashMap
 open Kraken (Labels)
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.AsmV2 LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -196,11 +197,11 @@ public theorem x64_conformingCallRo_of_dom {img : RoCodeImage} {entry : String} 
   let roEntries := packed.entries.map fun e => (e.name, roStart + e.offset, e.size, e.align)
   .ok (roStart, leadDir ++ build 0 ds, roEntries, packed.relocs)
 
-@[expose] public def isDataOnlyProg : _root_.Program → Bool := isDataOnlyProgGen
-@[expose] public def dataOnlySize : _root_.Program → Nat := dataOnlySizeGen
+@[expose] public def isDataOnlyProg : Program → Bool := isDataOnlyProgGen
+@[expose] public def dataOnlySize : Program → Nat := dataOnlySizeGen
 
 @[expose] public def assembleX64RoCodeImage (rc : RelaxChoices) (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) : Except String RoCodeImage := do
+    (code : Program) (ds : List RodataDef) : Except String RoCodeImage := do
   let (_, codeSize) ← pass1Layout rc code
   let (roStart, roDirs, roEntries, roRelocs) ← packRodataDirsX64 codeSize ds
   if !isDataOnlyProg roDirs then
@@ -221,7 +222,7 @@ public theorem x64_conformingCallRo_of_dom {img : RoCodeImage} {entry : String} 
   if roImg.nxValid globals then .ok roImg
   else .error "assembleX64RoCodeImage: NX validity check failed"
 
-private noncomputable abbrev x64ByteSemRoOps : ByteSemRoOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev x64ByteSemRoOps : ByteSemRoOps Instr ConstExpr Effects where
   mach := x64Machine
   RoLoaded := fun img baseAddr h => X64V2CodeLoaded XedKrakenDecodeRel img.toCodeImage baseAddr h
   CodeClean := fun code => noBareRelLabelProg code = true
@@ -232,7 +233,7 @@ private noncomputable abbrev x64ByteSemRoOps : ByteSemRoOps _root_.Instr ConstEx
   progOf := @Host.prog
   layoutOf := @Host.layout
   exeOf := @Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@Host.exe h))
 
 private theorem x64ByteSemRoBridge : ByteSemRoBridge x64ByteSemRoOps where
   hBaseOf4096 := fun _ => trivial
@@ -247,14 +248,15 @@ private theorem x64ByteSemRoBridge : ByteSemRoBridge x64ByteSemRoOps where
   hPcIff := fun _ _ => Iff.rfl
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@Host.exe h)) k d hpk hsz
-      data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @Host.directivesAtAddress_addrOf h _ _ hc hp
   hByteArrayFail := fun _ _ _ _ _ _ hneEmpty => by
-    dsimp only [ByteSemRoOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemRoOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun _ _ _ _ _ _ _ => id
+  hNoPseudo := fun hload => hload.refines_prog.noPseudo _
   hStepBRoDoneRa := @fun _ _ _ hcle hra _ hpc =>
     stepBRoCore_done_of_ra_outside (execCode := execX64CodeRo)
       (nxMsg := fun off => s!"stepBRo: NX fetch violation in .rodata at offset {off}") hcle hra hpc
@@ -298,7 +300,7 @@ private theorem x64ByteSemRoBridge : ByteSemRoBridge x64ByteSemRoOps where
     change st.pc = baseAddr + Int64.ofNat off at hpcBase
     rw [← hpcBase] at hinterp'
     have hright : stepBRo img baseAddr st .done =
-        (@_root_.Instr.interp (decLabels dec st.pc) dec.instr st.data
+        (@Instr.interp (decLabels dec st.pc) dec.instr st.data
           ⟨st.pc, st.pc + Int64.ofNat sz⟩
           (fun data' => Kraken.Effects.done ⟨data', st.pc + Int64.ofNat sz⟩)
           (fun tgt data' => Kraken.Effects.done ⟨data', tgt⟩)) := by
@@ -314,7 +316,7 @@ private theorem x64ByteSemRoBridge : ByteSemRoBridge x64ByteSemRoOps where
   hByteRoArch := rfl
 
 public theorem eventually_byteStep1Ro_of_host
-    {img : RoCodeImage} {baseAddr ra : Int64} {h : _root_.Host} {code roDirs : _root_.Program}
+    {img : RoCodeImage} {baseAddr ra : Int64} {h : _root_.Host} {code roDirs : Program}
     (hprog : h.prog = code ++ roDirs)
     (hcodeEnd : (Kraken.Executable.sizeBefore (@Host.exe h) code.length) = img.codeSize)
     (hcle : img.codeSize ≤ img.text.size)
@@ -331,7 +333,7 @@ public theorem eventually_byteStep1Ro_of_host
 the host-free NX `Amd64.Native.byteSemRo` specification. -/
 public theorem x64_spec_byteSemRo_of_fnSpecRo_noWrap
     {img : RoCodeImage} {entry : String} {abi : NativeAbi} {domOk : NativeDom} {Q : NativePost}
-    {bound nX : Nat} {code roDirs : _root_.Program} {hostOf : Int64 → _root_.Host}
+    {bound nX : Nat} {code roDirs : Program} {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .x86_64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
     (hsz63 : img.text.size < 2 ^ 63) (hbound : bound ≤ maxNativeStack)
@@ -355,7 +357,7 @@ public theorem x64_spec_byteSemRo_of_fnSpecRo_noWrap
 /-- **Closed Host-Free x86-64 NX `RoCodeImage` Lifting Theorem (`<= std3`).** -/
 public theorem spec_byteSemRo_of_fnSpecRo
     {img : RoCodeImage} {entry : String} {abi : NativeAbi} {domOk : NativeDom} {Q : NativePost}
-    {bound nX : Nat} {code roDirs : _root_.Program} {hostOf : Int64 → _root_.Host}
+    {bound nX : Nat} {code roDirs : Program} {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .x86_64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
     (hsz63 : img.text.size < 2 ^ 63) (hbound : bound ≤ maxNativeStack)
@@ -379,9 +381,9 @@ public theorem spec_byteSemRo_of_fnSpecRo
 /-! ## 4. Verified Host-Family Builder from `assembleX64RoCodeImage` -/
 
 public theorem assembleX64RoCodeImage_spec (rc : RelaxChoices) (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage)
+    (code : Program) (ds : List RodataDef) (img : RoCodeImage)
     (hbuild : assembleX64RoCodeImage rc globals code ds = .ok img) :
-    ∃ (roDirs : _root_.Program) (imgFull : CodeImage),
+    ∃ (roDirs : Program) (imgFull : CodeImage),
       isDataOnlyProg roDirs = true ∧
       assembleX64CodeImage rc (globals ++ img.roEntries.map (·.1)) (code ++ roDirs) = .ok imgFull ∧
       imgFull.text = img.text ∧ img.arch = .x86_64 ∧
@@ -410,7 +412,7 @@ public theorem assembleX64RoCodeImage_spec (rc : RelaxChoices) (globals : List S
     fun e he => beq_iff_eq.mp (List.all_eq_true.mp hroAll e he), hnx⟩
 
 public theorem assembleX64RoCodeImage_roRelocs (rc : RelaxChoices) (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage)
+    (code : Program) (ds : List RodataDef) (img : RoCodeImage)
     (hbuild : assembleX64RoCodeImage rc globals code ds = .ok img) :
     (∃ packed, packRodataImage ds = .ok packed ∧ img.roRelocs = packed.relocs) ∧
     img.relocsValid false = true := by
@@ -429,7 +431,7 @@ public theorem assembleX64RoCodeImage_roRelocs (rc : RelaxChoices) (globals : Li
   exact ⟨⟨packed, hp, rfl⟩, RoCodeImage.relocsValid_of_nxValid hnx⟩
 
 @[expose, instance_reducible] public noncomputable def x64RoHostOfBuild (rc : RelaxChoices)
-    (globals : List String) (code : _root_.Program) (ds : List RodataDef)
+    (globals : List String) (code : Program) (ds : List RodataDef)
     (img : RoCodeImage) (hbuild : assembleX64RoCodeImage rc globals code ds = .ok img)
     (baseAddr : Int64) : _root_.Host :=
   let hsp := assembleX64RoCodeImage_spec rc globals code ds img hbuild
@@ -437,7 +439,7 @@ public theorem assembleX64RoCodeImage_roRelocs (rc : RelaxChoices) (globals : Li
     hsp.choose_spec.choose hsp.choose_spec.choose_spec.2.1 baseAddr
 
 public theorem x64RoHostOfBuild_loaded (rc : RelaxChoices) (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage)
+    (code : Program) (ds : List RodataDef) (img : RoCodeImage)
     (hbuild : assembleX64RoCodeImage rc globals code ds = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     let roDirs := (assembleX64RoCodeImage_spec rc globals code ds img hbuild).choose
@@ -481,7 +483,7 @@ public theorem x64RoHostOfBuild_loaded (rc : RelaxChoices) (globals : List Strin
 
 public theorem spec_byteSemRoRel_of_fnSpecGen
     {img : RoCodeImage} {entry : String} {abi : NativeAbi} {domOk : NativeDom} {Q : NativePost}
-    {bound nX : Nat} {code roDirs : _root_.Program} {hostOf : Int64 → _root_.Host}
+    {bound nX : Nat} {code roDirs : Program} {hostOf : Int64 → _root_.Host}
     (harch : img.arch = .x86_64)
     (hcr : img.codeSize ≤ img.rodataOff) (hrt : img.rodataOff ≤ img.text.size)
     (hsz63 : img.text.size < 2 ^ 63) (hbound : bound ≤ maxNativeStack)
@@ -505,7 +507,7 @@ public theorem spec_byteSemRoRel_of_fnSpecGen
       let h := hspecFn b ha hf; ⟨h.1, trivial, h.2.1, h.2.2⟩
 
 public theorem x64RoHostOfBuild_codeAddrOk (rc : RelaxChoices) (globals : List String)
-    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage)
+    (code : Program) (ds : List RodataDef) (img : RoCodeImage)
     (hbuild : assembleX64RoCodeImage rc globals code ds = .ok img)
     (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
     x64Target.CodeAddrOk (x64RoHostOfBuild rc globals code ds img hbuild baseAddr)

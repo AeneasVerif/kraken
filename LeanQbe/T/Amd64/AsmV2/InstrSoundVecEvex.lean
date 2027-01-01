@@ -18,7 +18,7 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
+open Kraken Kraken.X64
 
 /-! ## 1. Shared EVEX-512 Operand, Length & Spine Helpers -/
 
@@ -891,7 +891,7 @@ private theorem mk_ternlogD_rel {p : EncPacket} {tail : List UInt8}
     (h2 : xedAvxRmMatches "vv" s3 o2 pc (encodePacket p).length labels)
     (hev : evalConstInt imm = .ok n) (hlo : 0 ≤ n) (hhi : n < 256) (himm : o3.imm? = some n.toNat) :
     XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length
-      (.avx .W64 .W512 (.vpternlogd (.avx (.zmm rd)) (.avx (.zmm r2)) s3 imm)) pc labels :=
+      (.avx .W64 .W512 (.vpternlog .W32 (.avx (.zmm rd)) (.avx (.zmm r2)) s3 imm)) pc labels :=
   ⟨x, hxd, hlen, hhead, hic, hosz, o0, oMask, o1, o2, o3, n, hops, hmsk, h0, h1, h2,
     hev, hlo, hhi, himm⟩
 
@@ -905,7 +905,7 @@ theorem encodeEvexTernlogD_sound {resRip : Nat → ConstExpr → Except String (
         pc + Int64.ofNat (encodePacket p).length + Int64.ofBitVec (d32.signExtend 64) = labels sym
       | none => ∃ v : Int, evalConstInt c = .ok v ∧ d32.signExtend 64 = BitVec.ofInt 64 v) :
     XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length
-      (.avx .W64 .W512 (.vpternlogd d s2 s3 imm)) pc labels := by
+      (.avx .W64 .W512 (.vpternlog .W32 d s2 s3 imm)) pc labels := by
   unfold encodeEvexTernlogD at h
   rcases d with ⟨dr⟩ | _ <;> try (cases h; done)
   cases dr; rename_i rd
@@ -957,8 +957,8 @@ private theorem mk_shiftQ_rel (isLeft : Bool) {p : EncPacket} {tail : List UInt8
     (h1 : ∃ nm, o1.reg? = some nm ∧ xedZmmRegMatches rs nm)
     (hev : evalConstInt imm = .ok n) (hlo : 0 ≤ n) (hhi : n < 256) (himm : o2.imm? = some n.toNat) :
     XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length
-      (.avx .W64 .W512 (if isLeft then .vpsllq (.zmm rd) (.zmm rs) imm
-        else .vpsrlq (.zmm rd) (.zmm rs) imm)) pc labels := by
+      (.avx .W64 .W512 (if isLeft then .vpsll .W64 (.avx (.zmm rd)) (.avx (.zmm rs)) (.imm8 imm)
+        else .vpsrl .W64 (.avx (.zmm rd)) (.avx (.zmm rs)) (.imm8 imm))) pc labels := by
   cases isLeft <;>
     exact ⟨x, hxd, hlen, hhead, hic, hosz, o0, oMask, o1, o2, n, hops, hmsk, h0, h1,
       hev, hlo, hhi, himm⟩
@@ -968,8 +968,8 @@ theorem encodeEvexShiftQ_sound (isLeft : Bool) {rd rs : RegMm} {imm : ConstExpr}
     (h : encodeEvexShiftQ (if isLeft then "VPSLLQ" else "VPSRLQ")
       (if isLeft then 6#3 else 2#3) rd rs imm = .ok p) :
     XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length
-      (.avx .W64 .W512 (if isLeft then .vpsllq (.zmm rd) (.zmm rs) imm
-        else .vpsrlq (.zmm rd) (.zmm rs) imm)) pc labels := by
+      (.avx .W64 .W512 (if isLeft then .vpsll .W64 (.avx (.zmm rd)) (.avx (.zmm rs)) (.imm8 imm)
+        else .vpsrl .W64 (.avx (.zmm rd)) (.avx (.zmm rs)) (.imm8 imm))) pc labels := by
   unfold encodeEvexShiftQ at h
   refine xmm_ok_cps h fun r64d hd h' => xmm_ok_cps h' fun r64s hs h'' =>
     bind_ok_cps h'' fun imm8 him h''' => ?_

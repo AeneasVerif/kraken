@@ -48,6 +48,7 @@ section
 
 namespace LratAuditArm64
 
+open Kraken.AArch64
 open Std Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T LeanQbe.T.Examples.LratBytes LeanQbe.T.Arm64
 open Kraken (Labels)

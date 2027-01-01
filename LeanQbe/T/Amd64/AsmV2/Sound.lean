@@ -16,7 +16,7 @@ Zero `sorry`, zero `bv_decide`, zero `native_decide`, zero `maxHeartbeats`. Conn
 `assembleX64With rc prog entry?` directly to:
 1. `mkX64V2Layout rc prog baseAddr` (`Kraken.LayoutSpec` + `Host.ofLayout` + `Host.LabelsUnique`).
 2. `CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf`.
-3. `x64AsmArch : AsmArch _root_.Instr ConstExpr`.
+3. `x64AsmArch : AsmArch Kraken.X64.Instr ConstExpr`.
 4. `assembleX64Aligned` / `assembleX64Aligned_refines`.
 (`linkedCert_codeBlob_sound` / `linkedCertScc_codeBlob_sound` live in `CodeBlobCertBridge`.)
 -/
@@ -29,22 +29,22 @@ namespace LeanQbe.T.Amd64.AsmV2
 
 open LeanQbe.T
 open LeanQbe.T.Asm
-open LeanQbe.T.Amd64
+open LeanQbe.T.Amd64 Kraken.X64
 
 /-! ## 1. `Kraken.Layout` / `Host.ofLayout` Adapter & Branch-Index Tracking -/
 
 /-- Branch choice index update matching `dirByteLen` / `encodeDirectiveAt`. -/
-@[expose] def brIdxStep : _root_.Directive → Nat → Nat
+@[expose] def brIdxStep : Kraken.X64.Directive → Nat → Nat
   | .instr ins, br => if (isRelBranchInstr ins).isSome then br + 1 else br
   | _, br => br
 
 /-- Accumulated branch index at directive index `i` of `prog` starting from `br`. -/
-@[expose] def brIdxAt : List _root_.Directive → Nat → Nat → Nat
+@[expose] def brIdxAt : List Kraken.X64.Directive → Nat → Nat → Nat
   | [], _, br => br
   | _, 0, br => br
   | d :: rest, i + 1, br => brIdxAt rest i (brIdxStep d br)
 
-theorem brIdxAt_succ (prog : List _root_.Directive) :
+theorem brIdxAt_succ (prog : List Kraken.X64.Directive) :
     ∀ (i br : Nat) (hi : i < prog.length),
       brIdxAt prog (i + 1) br = brIdxStep prog[i] (brIdxAt prog i br) := by
   induction prog with
@@ -57,7 +57,7 @@ theorem brIdxAt_succ (prog : List _root_.Directive) :
       simp only [List.length_cons] at hi
       exact ih k (brIdxStep d br) (Nat.lt_of_succ_lt_succ hi)
 
-theorem dirByteLen_brIdx {rc : RelaxChoices} {brIdx : Nat} {d : _root_.Directive}
+theorem dirByteLen_brIdx {rc : RelaxChoices} {brIdx : Nat} {d : Kraken.X64.Directive}
     {sz brIdx' : Nat} (h : dirByteLen rc brIdx d = .ok (sz, brIdx')) :
     brIdx' = brIdxStep d brIdx := by
   cases d with
@@ -72,6 +72,7 @@ theorem dirByteLen_brIdx {rc : RelaxChoices} {brIdx : Nat} {d : _root_.Directive
     unfold dirByteLen at h; dsimp only at h
     cases hew : evalWordBytesX64 n e <;> simp [hew] at h
     exact h.2.symm
+  | align _ _ | nop _ | nops _ => unfold dirByteLen at h; cases h
   | instr ins =>
     unfold dirByteLen at h; dsimp only at h
     dsimp only [brIdxStep]
@@ -103,7 +104,7 @@ theorem dirByteLen_brIdx {rc : RelaxChoices} {brIdx : Nat} {d : _root_.Directive
           exact h.2.symm
 
 /-- Exact per-instruction byte length at directive index `i`, defaulting to `1`. -/
-@[expose] def v2InstrSize (rc : RelaxChoices) (prog : _root_.Program) (i : Nat) : Nat :=
+@[expose] def v2InstrSize (rc : RelaxChoices) (prog : Kraken.X64.Program) (i : Nat) : Nat :=
   match prog[i]? with
   | some d =>
     match dirByteLen rc (brIdxAt prog i 0) d with
@@ -111,7 +112,7 @@ theorem dirByteLen_brIdx {rc : RelaxChoices} {brIdx : Nat} {d : _root_.Directive
     | .error _ => 1
   | none => 1
 
-theorem v2InstrSize_pos (rc : RelaxChoices) (prog : _root_.Program) (i : Nat) :
+theorem v2InstrSize_pos (rc : RelaxChoices) (prog : Kraken.X64.Program) (i : Nat) :
     0 < v2InstrSize rc prog i := by
   dsimp only [v2InstrSize]
   cases prog[i]? with
@@ -125,15 +126,15 @@ theorem v2InstrSize_pos (rc : RelaxChoices) (prog : _root_.Program) (i : Nat) :
       split <;> omega
 
 /-- Variable-length `1..15`B `Kraken.LayoutSpec` matching `assembleX64With rc prog`. -/
-@[expose, instance_reducible] def mkX64V2Layout (rc : RelaxChoices) (prog : _root_.Program)
-    (baseAddr : Int64) : Kraken.LayoutSpec _root_.Instr ConstExpr where
+@[expose, instance_reducible] def mkX64V2Layout (rc : RelaxChoices) (prog : Kraken.X64.Program)
+    (baseAddr : Int64) : Kraken.LayoutSpec Kraken.X64.Instr ConstExpr where
   start := baseAddr
   instrSize := v2InstrSize rc prog
   instrSize_pos := v2InstrSize_pos rc prog
 
 /-- Concrete `_root_.Host` from `prog`, `layout`, and `< 2^64` byte-size bound. -/
-@[reducible, expose] def mkX64V2Host (prog : _root_.Program)
-    (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
+@[reducible, expose] def mkX64V2Host (prog : Kraken.X64.Program)
+    (layout : Kraken.LayoutSpec Kraken.X64.Instr ConstExpr)
     (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64) : _root_.Host where
   prog := prog
   layout := layout.toLayout prog
@@ -142,18 +143,18 @@ theorem v2InstrSize_pos (rc : RelaxChoices) (prog : _root_.Program) (i : Nat) :
       (by simpa [Kraken.LayoutSpec.apply, Kraken.Layout.apply] using hsmall) h
 
 /-- Label lookup function extracted from a concrete `Kraken.Executable`. -/
-@[expose] def x64LabelsOf (exe : _root_.Executable) : Kraken.Label → Int64 :=
+@[expose] def x64LabelsOf (exe : Kraken.X64.Executable) : Kraken.Label → Int64 :=
   (Kraken.Executable.labels exe).label!
 
-theorem x64V2Host_labelsUnique_of_nodup (prog : _root_.Program)
-    (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
+theorem x64V2Host_labelsUnique_of_nodup (prog : Kraken.X64.Program)
+    (layout : Kraken.LayoutSpec Kraken.X64.Instr ConstExpr)
     (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64)
     (hnd : (_root_.Program.definedLabels prog).Nodup) :
     @_root_.Host.LabelsUnique (mkX64V2Host prog layout hsmall) :=
   @_root_.Host.labelsUnique_of_nodup (mkX64V2Host prog layout hsmall) hnd
 
-theorem x64V2Host_label_eq_addrOf_of_unique (prog : _root_.Program)
-    (layout : Kraken.LayoutSpec _root_.Instr ConstExpr)
+theorem x64V2Host_label_eq_addrOf_of_unique (prog : Kraken.X64.Program)
+    (layout : Kraken.LayoutSpec Kraken.X64.Instr ConstExpr)
     (hsmall : (layout.apply prog).sizeBefore prog.length < 2 ^ 64)
     (hu : @_root_.Host.LabelsUnique (mkX64V2Host prog layout hsmall))
     {l : Kraken.Label} {k : Nat} (hk : prog[k]? = some (.label l)) :
@@ -168,7 +169,7 @@ attribute [scoped grind =] pushBytes_data_toList pushBytes_size pushBytes_append
 /-! ## 2. Pass-1 Label Uniqueness & Dual-Pass Alignment -/
 
 private theorem pass1Aux_preserves_not_mem (rc : RelaxChoices) :
-    ∀ (rest : List _root_.Directive) (pc brIdx : Nat) (map lbls : Std.HashMap String Nat)
+    ∀ (rest : List Kraken.X64.Directive) (pc brIdx : Nat) (map lbls : Std.HashMap String Nat)
       (totalSz : Nat),
       pass1Aux rc rest pc brIdx map = .ok (lbls, totalSz) →
       ∀ s : String, map.contains s = true →
@@ -221,6 +222,10 @@ private theorem pass1Aux_preserves_not_mem (rc : RelaxChoices) :
         rw [hdbl] at h; dsimp only at h
         have ih := pass1Aux_preserves_not_mem rc rest (pc + r.1) r.2 map lbls totalSz h s hs
         exact ⟨ih.1, by simpa [_root_.Program.definedLabels] using ih.2⟩
+    | align _ _ | nop _ | nops _ =>
+      cases hdbl : dirByteLen rc brIdx _ with
+      | error _ => rw [hdbl] at h; cases h
+      | ok _ => unfold dirByteLen at hdbl; cases hdbl
     | instr ins =>
       cases hdbl : dirByteLen rc brIdx (.instr ins) with
       | error e => rw [hdbl] at h; cases h
@@ -230,7 +235,7 @@ private theorem pass1Aux_preserves_not_mem (rc : RelaxChoices) :
         exact ⟨ih.1, by simpa [_root_.Program.definedLabels] using ih.2⟩
 
 private theorem pass1Aux_nodup (rc : RelaxChoices) :
-    ∀ (rest : List _root_.Directive) (pc brIdx : Nat) (map lbls : Std.HashMap String Nat)
+    ∀ (rest : List Kraken.X64.Directive) (pc brIdx : Nat) (map lbls : Std.HashMap String Nat)
       (totalSz : Nat),
       pass1Aux rc rest pc brIdx map = .ok (lbls, totalSz) →
       (_root_.Program.definedLabels rest).Nodup
@@ -272,6 +277,10 @@ private theorem pass1Aux_nodup (rc : RelaxChoices) :
         rw [hdbl] at h; dsimp only at h
         change (_root_.Program.definedLabels rest).Nodup
         exact pass1Aux_nodup rc rest (pc + r.1) r.2 map lbls totalSz h
+    | align _ _ | nop _ | nops _ =>
+      cases hdbl : dirByteLen rc brIdx _ with
+      | error _ => rw [hdbl] at h; cases h
+      | ok _ => unfold dirByteLen at hdbl; cases hdbl
     | instr ins =>
       cases hdbl : dirByteLen rc brIdx (.instr ins) with
       | error e => rw [hdbl] at h; cases h
@@ -280,8 +289,8 @@ private theorem pass1Aux_nodup (rc : RelaxChoices) :
         change (_root_.Program.definedLabels rest).Nodup
         exact pass1Aux_nodup rc rest (pc + r.1) r.2 map lbls totalSz h
 
-private theorem layout_size_of_dirByteLen {rc : RelaxChoices} {prog : _root_.Program}
-    {baseAddr : Int64} {i : Nat} {d : _root_.Directive} {sz brIdx' : Nat}
+private theorem layout_size_of_dirByteLen {rc : RelaxChoices} {prog : Kraken.X64.Program}
+    {baseAddr : Int64} {i : Nat} {d : Kraken.X64.Directive} {sz brIdx' : Nat}
     (hgi : prog[i]? = some d)
     (hdir : dirByteLen rc (brIdxAt prog i 0) d = .ok (sz, brIdx'))
     (hpos : ∀ ins, d = .instr ins → 1 ≤ sz) :
@@ -312,6 +321,7 @@ private theorem layout_size_of_dirByteLen {rc : RelaxChoices} {prog : _root_.Pro
           have hwlen : wbs.length = n := by rw [← hew, Int.toBytes_length]
           dsimp only [Kraken.LayoutSpec.size]
           omega
+  | align _ _ | nop _ | nops _ => unfold dirByteLen at hdir; cases hdir
   | instr ins =>
     have h1 := hpos ins rfl
     change v2InstrSize rc prog i = sz
@@ -321,10 +331,10 @@ private theorem layout_size_of_dirByteLen {rc : RelaxChoices} {prog : _root_.Pro
     have hne : sz ≠ 0 := by omega
     simp [hne]
 
-private theorem dualPass_step_dir {rc : RelaxChoices} {prog : _root_.Program}
-    {i brIdx : Nat} {d : _root_.Directive} {rest' : List _root_.Directive}
+private theorem dualPass_step_dir {rc : RelaxChoices} {prog : Kraken.X64.Program}
+    {i brIdx : Nat} {d : Kraken.X64.Directive} {rest' : List Kraken.X64.Directive}
     {map lbls : Std.HashMap String Nat}
-    {totalSz pc : Nat} {bs : List UInt8} {brEm : Nat} {exe : _root_.Executable}
+    {totalSz pc : Nat} {bs : List UInt8} {brEm : Nat} {exe : Kraken.X64.Executable}
     (hsz_eq : ∀ sym tpc, map[sym]? = some tpc →
       ∃ k < i, prog[k]? = some (.label sym) ∧ Kraken.Executable.sizeBefore exe k = tpc)
     (hgi : prog[i]? = some d)
@@ -387,6 +397,7 @@ private theorem dualPass_step_dir {rc : RelaxChoices} {prog : _root_.Program}
       refine ⟨hd0, (fun _ h => by cases h), map, hp1, fun sym tpc hget => ?_⟩
       obtain ⟨k, hk, hgk, hof⟩ := hsz_eq sym tpc hget
       exact ⟨k, Nat.lt_succ_of_lt hk, hgk, by simp [Nat.ne_of_lt hk, hof]⟩
+  | align _ _ | nop _ | nops _ => unfold encodeDirectiveAt at hemit; cases hemit
   | instr ins =>
     let dummyLbls : Kraken.Label → Int64 := fun s =>
       match lbls[s]? with | some t => Int64.ofNat t | none => 0
@@ -399,9 +410,9 @@ private theorem dualPass_step_dir {rc : RelaxChoices} {prog : _root_.Program}
     obtain ⟨k, hk, hgk, hof⟩ := hsz_eq sym tpc hget
     exact ⟨k, Nat.lt_succ_of_lt hk, hgk, by simp [Nat.ne_of_lt hk, hof]⟩
 
-private theorem dualPass_aux (rc : RelaxChoices) (prog : _root_.Program) (baseAddr : Int64)
+private theorem dualPass_aux (rc : RelaxChoices) (prog : Kraken.X64.Program) (baseAddr : Int64)
     (lbls : Std.HashMap String Nat) (totalSz : Nat) (out : ByteArray) :
-    ∀ (rest : List _root_.Directive) (i brIdx : Nat) (map : Std.HashMap String Nat)
+    ∀ (rest : List Kraken.X64.Directive) (i brIdx : Nat) (map : Std.HashMap String Nat)
       (acc : ByteArray),
       let layout := mkX64V2Layout rc prog baseAddr
       let exe := layout.apply prog
@@ -500,7 +511,7 @@ private theorem dualPass_aux (rc : RelaxChoices) (prog : _root_.Program) (baseAd
 
 /-! ## 3. `placeEntryZero`, `assembleX64With` & `AsmArch` Soundness -/
 
-theorem placeEntryZero_sound {rc : RelaxChoices} {prog effProg : _root_.Program}
+theorem placeEntryZero_sound {rc : RelaxChoices} {prog effProg : Kraken.X64.Program}
     {entry? : Option String} {k₀ : Nat}
     (h : placeEntryZero rc prog entry? = .ok (effProg, k₀)) :
     prog.IsInfixAt effProg k₀ ∧
@@ -541,10 +552,10 @@ a successful assembly yields:
 - `prog.IsInfixAt effProg k₀` (`0` or `1` with entry-0 `jmp rel32` trampoline),
 - `Host.LabelsUnique`, and
 - `CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf effProg layout blob`. -/
-theorem assembleX64With_refines {rc : RelaxChoices} {prog : _root_.Program}
+theorem assembleX64With_refines {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {entry? : Option String} {blob : CodeBlob}
     (h : assembleX64With rc prog entry? = .ok blob) (baseAddr : Int64) :
-    ∃ (effProg : _root_.Program) (k₀ : Nat),
+    ∃ (effProg : Kraken.X64.Program) (k₀ : Nat),
       placeEntryZero rc prog entry? = .ok (effProg, k₀) ∧
       prog.IsInfixAt effProg k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
@@ -631,6 +642,8 @@ theorem assembleX64With_refines {rc : RelaxChoices} {prog : _root_.Program}
                 rw [hew] at henc; simp only [Except.ok.injEq, Prod.mk.injEq] at henc
                 rcases henc with ⟨rfl, rfl⟩
                 exact ⟨wbs, hew, hext⟩
+            | align _ _ | nop _ | nops _ =>
+              rw [hd] at henc; unfold encodeDirectiveAt at henc; cases henc
             | instr ins =>
               rw [hd] at henc hlen_eq hext
               have hins := encodeDirectiveAt_instr_sound baseAddr hlbl_real henc
@@ -644,14 +657,14 @@ theorem assembleX64With_refines {rc : RelaxChoices} {prog : _root_.Program}
           cases h
 
 /-- Target-generic `AsmArch` instance for x86-64 backed verbatim by Intel XED. -/
-@[expose] def x64AsmArch : AsmArch _root_.Instr ConstExpr where
+@[expose] def x64AsmArch : AsmArch Kraken.X64.Instr ConstExpr where
   arch := .x86_64
   maxInsnSize := 15
   DecodeRel := XedKrakenDecodeRel
   evalWord := evalWordBytesX64
   assemble := fun rc prog => assembleX64With rc prog none
 
-theorem x64AsmArch_assemble_refines {rc : RelaxChoices} {prog : _root_.Program} {blob : CodeBlob}
+theorem x64AsmArch_assemble_refines {rc : RelaxChoices} {prog : Program} {blob : CodeBlob}
     (h : x64AsmArch.assemble rc prog = .ok blob) (baseAddr : Int64) :
     blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
     let layout := mkX64V2Layout rc prog baseAddr
@@ -670,7 +683,7 @@ theorem x64AsmArch_assemble_refines {rc : RelaxChoices} {prog : _root_.Program} 
 /-- Assemble `prog` after inserting Option-A `1..9`-byte `.nop` pads according to
 `padNopsBeforeLabel`, keeping `{ rc with alignLoopHeaders := false }` for closed decoding. -/
 @[expose] def assembleX64Aligned (rc : RelaxChoices)
-    (padNopsBeforeLabel : String → List Nat) (prog : _root_.Program)
+    (padNopsBeforeLabel : String → List Nat) (prog : Kraken.X64.Program)
     (entry? : Option String := none) : Except String CodeBlob :=
   assembleX64With { rc with alignLoopHeaders := false }
     (insertPadNops padNopsBeforeLabel prog) entry?
@@ -681,13 +694,13 @@ lengths in `1..9`, the emitted `CodeBlob` refines `insertPadNops padNopsBeforeLa
 theorem assembleX64Aligned_refines {rc : RelaxChoices}
     {padNopsBeforeLabel : String → List Nat}
     (hbounds : ∀ l k, k ∈ padNopsBeforeLabel l → 1 ≤ k ∧ k ≤ 9)
-    {prog : _root_.Program} {entry? : Option String} {blob : CodeBlob}
+    {prog : Kraken.X64.Program} {entry? : Option String} {blob : CodeBlob}
     (hasm : assembleX64Aligned rc padNopsBeforeLabel prog entry? = .ok blob)
     (baseAddr : Int64) :
     let progAligned := insertPadNops padNopsBeforeLabel prog
     let rc0 := { rc with alignLoopHeaders := false }
     DirsNopPadded prog progAligned ∧
-    ∃ (effProg : _root_.Program) (k₀ : Nat),
+    ∃ (effProg : Kraken.X64.Program) (k₀ : Nat),
       placeEntryZero rc0 progAligned entry? = .ok (effProg, k₀) ∧
       progAligned.IsInfixAt effProg k₀ ∧
       blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧

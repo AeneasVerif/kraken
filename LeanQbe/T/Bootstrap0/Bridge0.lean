@@ -23,6 +23,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 
 /-- Format a `Ty` without `Repr` (avoiding `partial def Std.Format.be`). -/
 def tyDesc : Ty → String
@@ -253,7 +254,7 @@ def shift0ToOp (w : Width) (k : ShiftKind0) (rd : Reg64) : Operation w :=
   | .rotr => .ror (.reg (regW w rd)) .cl
 
 /-- Lower one `Dir0` into concrete `Directive`s reusing `Amd64.Isel`/`Frame`. -/
-def dir0ToAmd64 (symName : Sym0 → Sym) : Dir0 → List _root_.Directive
+def dir0ToAmd64 (symName : Sym0 → Sym) : Dir0 → List Kraken.X64.Directive
   | .label l => [.label (label0ToSym symName l)]
   | .movRR w rd rs => [insW w (.mov (.reg (regW w rd)) (.reg (regW w rs)))]
   | .movRI rd imm => [moviD rd (BitVec.ofNat 64 imm.toNat)]
@@ -317,7 +318,7 @@ def dir0ToAmd64 (symName : Sym0 → Sym) : Dir0 → List _root_.Directive
   | .ret => [x64RetD]
 
 /-- Convert a full `List Dir0` program into `List Directive`. -/
-def toAmd64Program (symName : Sym0 → Sym) (dirs : List Dir0) : List _root_.Directive :=
+def toAmd64Program (symName : Sym0 → Sym) (dirs : List Dir0) : List Kraken.X64.Directive :=
   dirs.flatMap (dir0ToAmd64 symName)
 
 end LeanQbe.T.Bootstrap0

@@ -537,7 +537,7 @@ private def alignChunk (arch : TargetArch) (opts : BinaryLayoutOpts)
               insnIdx := insnIdx + 1
             out := out.set! prevOutIdx (out[prevOutIdx]! + padBytes)
       out := out.push 1
-    | .byteArray _ | .word _ =>
+    | .byteArray _ | .word _ | .align _ _ | .nop _ | .nops _ =>
       lastInstr? := none
       out := out.push 1
   if remInstrs != 0 then
@@ -797,14 +797,14 @@ private def targetNames (arch : TargetArch) :
     , `LeanQbe.T.Amd64.x64HostOfBinary
     , `LeanQbe.T.Amd64.x64HostOfBinary_prog
     , `LeanQbe.T.Amd64.x64HostOfBinary_labelsUnique
-    , `Program )
+    , `Kraken.X64.Program )
   | .arm64 =>
     ( `LeanQbe.T.Arm64.armBinaryLayout
     , `LeanQbe.T.Arm64.armBinaryTargetLayout
     , `LeanQbe.T.Arm64.armHostOfBinary
     , `LeanQbe.T.Arm64.armHostOfBinary_prog
     , `LeanQbe.T.Arm64.armHostOfBinary_labelsUnique
-    , `Program )
+    , `Kraken.AArch64.Program )
 
 private def elabBinaryLayout (arch : TargetArch) (nameStx : TSyntax `ident)
     (pathStx : TSyntax `str) (optsPre : Array (TSyntax `LeanQbe.T.BinaryLayoutElab.binaryLayoutOpt))

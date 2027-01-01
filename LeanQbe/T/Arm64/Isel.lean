@@ -19,7 +19,7 @@ public section
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 
 /-- Flag-setting binary ALU `Instr` (`ADDS_s`/`SUBS_s`/`ANDS_s`). -/
 @[expose] def armBinDirFlagsI (k : ArmBinK) (w : RegWidth) (d ra rb : XReg) : Instr :=

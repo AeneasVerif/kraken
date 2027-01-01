@@ -45,6 +45,7 @@ public section
 
 namespace LeanQbeTest.T.BitblastCertX64
 
+open Kraken.X64
 open Std Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Amd64
 open Kraken (Labels)

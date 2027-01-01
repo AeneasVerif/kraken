@@ -17,14 +17,12 @@ import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
-import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import Kraken.Separation
-import Init.Omega
 
 /-!
 # FrameCalc WP Soundness Proofs for Exact Square Root Building Blocks
@@ -47,14 +45,123 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.Ext
-open LeanQbe.T.C0Grind
 open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Src.Ca
 open LeanQbe.T.Examples.Flint.Spec
 open LeanQbe.T.Examples.Flint.Spec.CaDeps
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Ext
+
+/-! ## 0. Zero-Solver Arithmetic, Algebra & Bundled-Frame Helpers -/
+
+private local instance : Std.Associative (α := CReal) (· + ·) := ⟨CReal.add_assoc⟩
+private local instance : Std.Commutative (α := CReal) (· + ·) := ⟨CReal.add_comm⟩
+private local instance : Std.Associative (α := CReal) (· * ·) := ⟨CReal.mul_assoc⟩
+private local instance : Std.Commutative (α := CReal) (· * ·) := ⟨CReal.mul_comm⟩
+private local instance : Std.Associative (α := Rat) (· * ·) := ⟨Rat.mul_assoc⟩
+private local instance : Std.Commutative (α := Rat) (· * ·) := ⟨Rat.mul_comm⟩
+private local instance : Std.Associative (α := Int) (· * ·) := ⟨Int.mul_assoc⟩
+private local instance : Std.Commutative (α := Int) (· * ·) := ⟨Int.mul_comm⟩
+
+private theorem so_inline_zero : isInlineInt 0 := by
+  unfold isInlineInt; exact ⟨by decide, by decide⟩
+private theorem so_inline_one : isInlineInt 1 := by unfold isInlineInt; exact ⟨by decide, by decide⟩
+
+private theorem so_inline_toInt {z : Int} (h : isInlineInt z) :
+    (BitVec.ofInt 64 (2 * z + 1)).toInt = 2 * z + 1 := by
+  unfold isInlineInt at h
+  rw [BitVec.toInt_ofInt]
+  have hlo : -((2 ^ 63 : Nat) : Int) ≤ 2 * z + 1 := by
+    have h1 := Int.mul_le_mul_of_nonneg_left h.1 (by decide : (0 : Int) ≤ 2)
+    exact Int.le_trans (by decide) (Int.add_le_add_right h1 1)
+  have hhi : 2 * z + 1 < ((2 ^ 63 : Nat) : Int) := by
+    have h1 := Int.mul_le_mul_of_nonneg_left (Int.le_sub_one_of_lt h.2) (by decide : (0 : Int) ≤ 2)
+    exact Int.lt_of_le_of_lt (Int.add_le_add_right h1 1) (by decide)
+  exact Int.bmod_eq_of_le hlo hhi
+
+private theorem so_creal_inv_nonneg {x : CReal} (hx : (0 : CReal) < x) : (0 : CReal) ≤ x⁻¹ := by
+  have h2 : (0 : CReal) ≤ (x⁻¹ * x⁻¹) * x := CReal.mul_nonneg (CReal.sq_nonneg x⁻¹) hx.1
+  rwa [CReal.mul_assoc, CReal.inv_mul_cancel hx.2.symm, CReal.mul_one] at h2
+
+private theorem so_creal_inv_mul_inv {a : CReal} (ha : a ≠ 0) (ha2 : a * a ≠ 0) :
+    a⁻¹ * a⁻¹ = (a * a)⁻¹ := by
+  have h1 : (a * a) * (a⁻¹ * a⁻¹) = 1 := by
+    rw [show (a * a) * (a⁻¹ * a⁻¹) = (a * a⁻¹) * (a * a⁻¹) by ac_rfl,
+      CReal.mul_inv_cancel ha, CReal.one_mul]
+  have h2 := congrArg ((a * a)⁻¹ * ·) h1
+  rwa [← CReal.mul_assoc, CReal.inv_mul_cancel ha2, CReal.one_mul, CReal.mul_one] at h2
+
+private theorem so_rat_inv_mul_inv {a : Rat} (ha : a ≠ 0) : a⁻¹ * a⁻¹ = (a * a)⁻¹ := by
+  have ha2 : a * a ≠ 0 := fun h => (Rat.mul_eq_zero.mp h).elim ha ha
+  have h1 : (a * a) * (a⁻¹ * a⁻¹) = 1 := by
+    rw [show (a * a) * (a⁻¹ * a⁻¹) = (a * a⁻¹) * (a * a⁻¹) by ac_rfl,
+      Rat.mul_inv_cancel _ ha, Rat.one_mul]
+  have h2 := congrArg ((a * a)⁻¹ * ·) h1
+  rwa [← Rat.mul_assoc, Rat.inv_mul_cancel _ ha2, Rat.one_mul, Rat.mul_one] at h2
+
+private theorem so_int_ge1_mul {a b : Int} (ha : 1 ≤ a) (hb : 1 ≤ b) : 1 ≤ a * b :=
+  Int.add_one_le_iff.mpr (Int.mul_pos (Int.lt_of_lt_of_le (by decide) ha)
+    (Int.lt_of_lt_of_le (by decide) hb))
+
+private theorem so_int_lt_of_le_ne {a b : Int} (hle : a ≤ b) (hne : a ≠ b) : a < b :=
+  Int.lt_of_not_ge fun hge => hne (Int.le_antisymm hle hge)
+
+private theorem so_int_ge0_of_ge1 {a : Int} (h : 1 ≤ a) : 0 ≤ a :=
+  Int.le_trans (by decide) h
+
+private theorem so_int_toNat_eq {z : Int} (h : 0 ≤ z) : (z.toNat : Int) = z :=
+  Int.toNat_of_nonneg h
+
+private theorem so_le_2_31_lt64 {x : Nat} (h : x ≤ 2 ^ 31) : x < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h (by decide)
+
+private theorem so_le_2_31_ofNat {x : Nat} (h : x ≤ 2 ^ 31) : (BitVec.ofNat 64 x).toNat = x :=
+  fk_ofNat64 (so_le_2_31_lt64 h)
+
+private theorem so_sq_le_2_31_lt64 {x : Nat} (h : x ≤ 2 ^ 31) : x * x < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.mul_le_mul h h) (by decide)
+
+private theorem so_bv_toInt_of_lt63 {x : Nat} (h : x < 2 ^ 63) :
+    (BitVec.ofNat 64 x).toInt = (x : Int) := by
+  have hx64 : x < 2 ^ 64 := Nat.lt_trans h (by decide)
+  rw [BitVec.toInt_eq_toNat_cond, fk_ofNat64 hx64]
+  simp only [show 2 * x < 2 ^ 64 from Nat.lt_of_lt_of_le
+    (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide), ↓reduceIte]
+
+private theorem so_newton_step_ge1 {x v : Nat} (hx : 1 ≤ x) (hv : 2 ≤ v) :
+    1 ≤ (x + v / x) / 2 := by
+  have h2 : 2 ≤ x + v / x := by
+    by_cases hx2 : 2 ≤ x
+    · exact Nat.le_trans hx2 (Nat.le_add_right x _)
+    · have hx1 : x = 1 := Nat.le_antisymm (Nat.le_of_lt_succ (Nat.lt_of_not_ge hx2)) hx
+      rw [hx1, Nat.div_one]; exact Nat.le_trans hv (Nat.le_add_left v 1)
+  exact (Nat.le_div_iff_mul_le (by decide : 0 < 2)).mpr (by simpa using h2)
+
+private theorem so_lt_mul_of_ge2 {p : Nat} {q : Int} (hp : 2 ≤ p) (hq : 1 ≤ q) :
+    q < q * (p : Int) := by
+  have hqPos : (0 : Int) < q := Int.lt_of_lt_of_le (by decide) hq
+  have hp2 : (2 : Int) ≤ (p : Int) := Int.ofNat_le.mpr hp
+  have h1 : q * 2 ≤ q * (p : Int) := Int.mul_le_mul_of_nonneg_left hp2 (Int.le_of_lt hqPos)
+  have h2 : q < q * 2 := by
+    rw [show q * 2 = q + q by rw [Int.mul_comm, Int.two_mul]]
+    exact Int.lt_add_of_pos_right q hqPos
+  exact Int.lt_of_lt_of_le h2 h1
+
+private theorem so_pow_add_half_even {cnt : Nat} (he : cnt % 2 = 0) :
+    cnt / 2 + cnt / 2 = cnt := by
+  have h := Nat.div_add_mod cnt 2
+  rw [he, Nat.add_zero, Nat.two_mul] at h; exact h
+
+private theorem so_pow_add_half_odd {cnt : Nat} (ho : cnt % 2 = 1) :
+    cnt / 2 + cnt / 2 + 1 = cnt := by
+  have h := Nat.div_add_mod cnt 2
+  rw [ho, Nat.two_mul] at h; exact h
+
+private theorem so_ccomplex_mul_real_zero (a b : CReal) :
+    CComplex.cMul (a, 0) (b, 0) = (a * b, 0) :=
+  CComplex.ext (by dsimp only [CComplex.cMul]; rw [CReal.mul_zero, CReal.sub_zero])
+    (by dsimp only [CComplex.cMul]; rw [CReal.mul_zero, CReal.zero_mul, CReal.add_zero])
 
 public section
 
@@ -79,74 +186,89 @@ theorem bigInt_denotes_zero_iff_so {st : PoolState} {h : BitVec 64} {z : Int}
   · intro hz; subst hz
     rcases hd with ⟨_, heq⟩ | ⟨hni, _⟩
     · rw [heq]; unfold encodeInline; decide
-    · exact absurd (by unfold isInlineInt; omega) hni
+    · exact absurd so_inline_zero hni
 
 theorem bigInt_denotes_one_iff_so {st : PoolState} {h : BitVec 64} {z : Int}
     (hd : BigInt.Denotes st h z) : h = 3#64 ↔ z = 1 := by
   constructor
   · intro heq; subst heq
     rcases hd with ⟨hInl, hEnc⟩ | ⟨_, _, hEv, _⟩
-    · unfold isInlineInt at hInl; unfold encodeInline at hEnc
-      have h1 := congrArg BitVec.toInt hEnc
-      rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)] at h1
-      have h3 : (3#64 : BitVec 64).toInt = 3 := by decide
-      omega
+    · unfold encodeInline at hEnc
+      have h1 := so_inline_toInt hInl
+      rw [← hEnc, show (3#64 : BitVec 64).toInt = 3 from rfl] at h1
+      have h2 : (2 : Int) * z = 2 * 1 := by
+        have h := congrArg (· - 1) h1; rw [Int.add_sub_cancel] at h; exact h.symm
+      exact Int.eq_of_mul_eq_mul_left (by decide : (2 : Int) ≠ 0) h2
     · exact absurd hEv (by decide)
   · intro hz; subst hz
     rcases hd with ⟨_, heq⟩ | ⟨hni, _⟩
     · rw [heq]; unfold encodeInline; decide
-    · exact absurd (by unfold isInlineInt; omega) hni
+    · exact absurd so_inline_one hni
 
 theorem bigInt_denotes_inline_nonneg_lshr {st : PoolState} {h : BitVec 64} {z : Int}
     (hd : BigInt.Denotes st h z) (hnn : 0 ≤ z) (hOdd : (h &&& 1#64) ≠ 0#64) :
     z < 4611686018427387904 ∧ (h >>> 1#64).toNat = z.toNat := by
   rcases hd with ⟨hInl, rfl⟩ | ⟨_, _, hEv, _⟩
-  · unfold isInlineInt at hInl; unfold encodeInline
+  · unfold encodeInline
     refine ⟨hInl.2, ?_⟩
+    have h1 := so_inline_toInt hInl
+    have hpos : 0 ≤ 2 * z + 1 := Int.le_trans (by decide)
+      (Int.add_le_add_right (Int.mul_nonneg (by decide) hnn) 1)
     have hNat : (BitVec.ofInt 64 (2 * z + 1)).toNat = 2 * z.toNat + 1 := by
-      have h1 : (BitVec.ofInt 64 (2 * z + 1)).toInt = 2 * z + 1 := by
-        rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
       rw [BitVec.toInt_eq_toNat_cond] at h1
-      split at h1 <;> omega
+      split at h1
+      · have h2 : ((BitVec.ofInt 64 (2 * z + 1)).toNat : Int) =
+            ((2 * z.toNat + 1 : Nat) : Int) := by
+          rw [h1]; push_cast; rw [so_int_toNat_eq hnn]
+        exact Int.ofNat.inj h2
+      · exfalso
+        have hlt := BitVec.isLt (BitVec.ofInt 64 (2 * z + 1))
+        have hneg : ((BitVec.ofInt 64 (2 * z + 1)).toNat : Int) - ((2 ^ 64 : Nat) : Int) < 0 :=
+          Int.sub_neg_of_lt (Int.ofNat_lt.mpr hlt)
+        rw [h1] at hneg
+        exact Int.not_lt.mpr hpos hneg
     have hShr : (BitVec.ofInt 64 (2 * z + 1) >>> 1#64).toNat =
         (BitVec.ofInt 64 (2 * z + 1)).toNat / 2 := by
       simp [Nat.shiftRight_eq_div_pow]
-    rw [hShr, hNat]; omega
+    rw [hShr, hNat, Nat.mul_add_div (by decide : 0 < 2), show 1 / 2 = 0 from rfl, Nat.add_zero]
   · exact absurd hEv hOdd
 
 theorem bigInt_denotes_pow_le_lt {st : PoolState} {h : BitVec 64} {z : Int} {k : Nat}
     (hd : BigInt.Denotes st h z) (hpow : 2 ^ k ≤ z.natAbs) : k < 2 ^ 35 := by
   rcases hd with ⟨hInl, _⟩ | ⟨_, _, _, _, _, hnLt, _, _, hLimbs, _⟩
   · unfold isInlineInt at hInl
-    have h63 : 2 ^ k < 2 ^ 63 := by omega
-    have hk63 : k < 63 := Nat.lt_of_not_ge fun hge => by
-      have := Nat.pow_le_pow_right (by decide : 0 < 2) hge; omega
-    omega
+    have hna : z.natAbs < 2 ^ 63 := by
+      have h1 : (z.natAbs : Int) < ((2 ^ 63 : Nat) : Int) := by
+        cases Int.natAbs_eq z with
+        | inl h =>
+          rw [← h]; exact Int.lt_trans hInl.2 (by decide)
+        | inr h =>
+          have hle := Int.neg_le_neg hInl.1
+          rw [h, Int.neg_neg] at hle
+          exact Int.lt_of_le_of_lt hle (by decide)
+      exact Int.ofNat_lt.mp h1
+    have h63 : 2 ^ k < 2 ^ 63 := Nat.lt_of_le_of_lt hpow hna
+    have hk63 : k < 63 := Nat.lt_of_not_ge fun hge =>
+      Nat.not_lt_of_ge (Nat.pow_le_pow_right (by decide : 0 < 2) hge) h63
+    exact Nat.lt_trans hk63 (by decide)
   · rw [← hLimbs] at hpow
     have h1 : limbsVal ((st.limbs.drop ((h >>> 1).toNat - 1 + 1)).take (biLimbs z)) <
         2 ^ (64 * biLimbs z) :=
       LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.limbsVal_take_lt_pow _ _
-    have hkLt : k < 64 * biLimbs z := Nat.lt_of_not_ge fun hge => by
-      have := Nat.pow_le_pow_right (by decide : 0 < 2) hge; omega
-    unfold biMaxLimbs at hnLt; omega
+    have hpowLt : 2 ^ k < 2 ^ (64 * biLimbs z) := Nat.lt_of_le_of_lt hpow h1
+    have hkLt : k < 64 * biLimbs z := Nat.lt_of_not_ge fun hge =>
+      Nat.not_lt_of_ge (Nat.pow_le_pow_right (by decide : 0 < 2) hge) hpowLt
+    unfold biMaxLimbs at hnLt
+    exact Nat.lt_trans hkLt (Nat.lt_of_lt_of_le
+      (Nat.mul_lt_mul_of_pos_left hnLt (by decide)) (by decide))
 
-theorem cmpInt64_eq_zero_iff_so {a b : Int} : cmpInt64 a b = 0#64 ↔ a = b := by
-  unfold cmpInt64; split
-  · exact ⟨fun h => absurd h (by decide), fun h => by omega⟩
-  · split
-    · exact ⟨fun h => absurd h (by decide), fun h => by omega⟩
-    · exact ⟨fun _ => by omega, fun _ => rfl⟩
+theorem cmpInt64_eq_zero_iff_so {a b : Int} : cmpInt64 a b = 0#64 ↔ a = b :=
+  cmpInt64_eq_zero_iff_kit a b
 
 theorem cmpInt64_gt_zero_iff_so {a b : Int} :
-    0 < (cmpInt64 a b).toInt ↔ b < a := by
-  unfold cmpInt64; split
-  · have : (-1#64 : BitVec 64).toInt = -1 := by decide
-    rw [this]; omega
-  · split
-    · have : (1#64 : BitVec 64).toInt = 1 := by decide
-      rw [this]; omega
-    · have : (0#64 : BitVec 64).toInt = 0 := by decide
-      rw [this]; omega
+    0 < (cmpInt64 a b).toInt ↔ b < a :=
+  ⟨cmpInt64_toInt_gt_zero,
+    fun h => (bv_slt_true_iff 0#64 _).mp ((cmpInt64_gt_zero_iff_kit a b).mpr h)⟩
 
 theorem cSqrt_mul_nonneg {a b : CReal} (ha : 0 ≤ a) (hb : 0 ≤ b) :
     cSqrt (a * b) = cSqrt a * cSqrt b := by
@@ -155,7 +277,7 @@ theorem cSqrt_mul_nonneg {a b : CReal} (ha : 0 ≤ a) (hb : 0 ≤ b) :
   rw [cSqrt_mul_self hab]
   calc a * b
       = (cSqrt a * cSqrt a) * (cSqrt b * cSqrt b) := by rw [cSqrt_mul_self ha, cSqrt_mul_self hb]
-    _ = (cSqrt a * cSqrt b) * (cSqrt a * cSqrt b) := by grind
+    _ = (cSqrt a * cSqrt b) * (cSqrt a * cSqrt b) := by ac_rfl
 
 theorem cSqrt_sq_nonneg {a : CReal} (ha : 0 ≤ a) : cSqrt (a * a) = a :=
   CReal.eq_of_sq_eq (cSqrt_nonneg _) ha (cSqrt_mul_self (CReal.mul_nonneg ha ha))
@@ -168,24 +290,17 @@ theorem cSqrt_div_pos {a b : CReal} (ha : 0 ≤ a) (hb : (0 : CReal) < b) :
     rw [← h0, CReal.zero_mul] at hsq
     exact hb.2 hsq
   have hdiv_nn : 0 ≤ a / b := by
-    rw [CReal.div_eq_mul_inv]
-    exact CReal.mul_nonneg ha ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := b)).mpr hb).1
+    rw [CReal.div_eq_mul_inv]; exact CReal.mul_nonneg ha (so_creal_inv_nonneg hb)
   have hrhs_nn : 0 ≤ cSqrt a / cSqrt b := by
-    rw [CReal.div_eq_mul_inv]
-    exact CReal.mul_nonneg (cSqrt_nonneg a)
-      ((Lean.Grind.Field.IsOrdered.inv_pos_iff (a := cSqrt b)).mpr hsb_pos).1
+    rw [CReal.div_eq_mul_inv]; exact CReal.mul_nonneg (cSqrt_nonneg a) (so_creal_inv_nonneg hsb_pos)
   apply CReal.eq_of_sq_eq (cSqrt_nonneg _) hrhs_nn
   rw [cSqrt_mul_self hdiv_nn]
   have h1 : (cSqrt a / cSqrt b) * (cSqrt a / cSqrt b) =
       (cSqrt a * cSqrt a) / (cSqrt b * cSqrt b) := by
     have hne : cSqrt b ≠ 0 := hsb_pos.2.symm
     have hne2 : cSqrt b * cSqrt b ≠ 0 := by rw [cSqrt_mul_self hb.1]; exact hb.2.symm
-    rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv]
-    have hinv : (cSqrt b)⁻¹ * (cSqrt b)⁻¹ = (cSqrt b * cSqrt b)⁻¹ := by
-      have hc := CReal.mul_inv_cancel hne
-      have hc2 := CReal.mul_inv_cancel hne2
-      grind
-    grind
+    rw [CReal.div_eq_mul_inv, CReal.div_eq_mul_inv, ← so_creal_inv_mul_inv hne hne2]
+    ac_rfl
   rw [h1, cSqrt_mul_self ha, cSqrt_mul_self hb.1]
 
 theorem caQqbarQSep_sqrt_pos {d : Int} {vr : ArbVal} (hd : 1 ≤ d)
@@ -193,8 +308,8 @@ theorem caQqbarQSep_sqrt_pos {d : Int} {vr : ArbVal} (hd : 1 ≤ d)
     (hPos : ∀ r : CReal, vr.contains r → (0 : CReal) < r) :
     CaQqbarQSep [-d, 0, 1] (cSqrt (CReal.ofRat (d : Rat)), 0)
       (vr, .ball (RatBall.point 0)) := by
-  have h0s : (0 : Rat) - 0 = 0 := by grind
-  have h0a : (0 : Rat) + 0 = 0 := by grind
+  have h0s : (0 : Rat) - 0 = 0 := Rat.sub_self
+  have h0a : (0 : Rat) + 0 = 0 := Rat.add_zero 0
   refine ⟨⟨hCont, by simp only [ArbVal.contains, RatBall.point, CReal.inBall, h0s, h0a,
       CReal.ofRat_zero]; exact ⟨CReal.le_refl _, CReal.le_refl _⟩⟩, fun w hw hEv => ?_⟩
   have hw2 : w.2 = 0 := by
@@ -203,13 +318,17 @@ theorem caQqbarQSep_sqrt_pos {d : Int} {vr : ArbVal} (hd : 1 ≤ d)
     exact CReal.le_antisymm this.2 this.1
   have hw1Pos : (0 : CReal) < w.1 := hPos w.1 hw.1
   have hdNN : (0 : CReal) ≤ CReal.ofRat (d : Rat) :=
-    (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (by omega))
+    (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (so_int_ge0_of_ge1 hd))
   have hsNN : (0 : CReal) ≤ cSqrt (CReal.ofRat (d : Rat)) := cSqrt_nonneg _
   have hEv1 := congrArg Prod.fst hEv
   simp only [evalZPolyC, CComplex.cAdd, CComplex.cMul, hw2, Rat.intCast_neg, Rat.intCast_zero,
-    Rat.intCast_one, CReal.ofRat_neg, CReal.ofRat_zero, CReal.ofRat_one] at hEv1
+    Rat.intCast_one, CReal.ofRat_neg, CReal.ofRat_zero, CReal.ofRat_one,
+    CReal.mul_zero, CReal.zero_mul, CReal.sub_zero, CReal.add_zero, CReal.zero_add,
+    CReal.mul_one] at hEv1
   have hsq : w.1 * w.1 = cSqrt (CReal.ofRat (d : Rat)) * cSqrt (CReal.ofRat (d : Rat)) := by
-    rw [cSqrt_mul_self hdNN]; grind
+    rw [cSqrt_mul_self hdNN]
+    have hadd := congrArg (CReal.ofRat (d : Rat) + ·) hEv1
+    rwa [← CReal.add_assoc, CReal.add_neg_cancel, CReal.zero_add, CReal.add_zero] at hadd
   exact Prod.ext (CReal.eq_of_sq_eq hw1Pos.1 hsNN hsq) hw2
 
 theorem arbAt_to_slot_so {st : PoolState} {p : BitVec 64} {v : ArbVal} {m : Mem 64}
@@ -273,14 +392,18 @@ theorem flintArena_restore_top {arenaPtr : BitVec 64} {ar : ArenaState} {k : Nat
       ar.bufPtr + BitVec.ofNat 64 (ar.top + k) := by
     rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; rw [Nat.mod_add_mod, Nat.add_mod_mod]
-  have hCapBound : k + (ar.cap - (ar.top + k)) ≤ 2 ^ 64 := by
-    have := har.2.1; omega
+  have hCapEq : k + (ar.cap - (ar.top + k)) = ar.cap - ar.top := by
+    have h1 : ar.top + (k + (ar.cap - (ar.top + k))) = ar.top + (ar.cap - ar.top) := by
+      rw [← Nat.add_assoc, Nat.add_sub_of_le hk,
+        Nat.add_sub_of_le (Nat.le_trans (Nat.le_add_right _ _) hk)]
+    exact Nat.add_left_cancel h1
+  have hCapBound : k + (ar.cap - (ar.top + k)) ≤ 2 ^ 64 :=
+    hCapEq.symm ▸ Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt (fk_lt64_58 har.2.1))
   have hReg : ∀ {m0 : Mem 64},
       (region (ar.bufPtr + BitVec.ofNat 64 ar.top) k ⋆
        region (ar.bufPtr + BitVec.ofNat 64 (ar.top + k)) (ar.cap - (ar.top + k))) m0 →
       region (ar.bufPtr + BitVec.ofNat 64 ar.top) (ar.cap - ar.top) m0 := fun h0 => by
-    rw [show ar.cap - ar.top = k + (ar.cap - (ar.top + k)) by omega,
-      region_split hCapBound, hAdd]
+    rw [← hCapEq, region_split hCapBound, hAdd]
     exact h0
   have hMerged := sep_mono (P' := region (ar.bufPtr + BitVec.ofNat 64 ar.top) (ar.cap - ar.top))
     (fun _ h => hReg h) (fperm% hm1 : ((region (ar.bufPtr + BitVec.ofNat 64 ar.top) k ⋆
@@ -313,7 +436,7 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
   have hnGe0 : 0 ≤ n := by
     by_cases hlt : n < 0
     · simp only [hlt, ↓reduceIte] at hNonneg; exact absurd hNonneg (by decide)
-    · omega
+    · exact Int.not_lt.mp hlt
   -- `if (n == BI_ZERO || n == BI_ONE) { *rOut = n; return 1; }`
   refine wp_join0 (fun m0 => m0 = m ∧ (n = 0 ∨ n = 1)) (fun _ m0 ⟨hm0, hn01⟩ => by
     subst m0; simp only [Blocks.get]; fsteps_straight
@@ -332,15 +455,20 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
   have hnGe2 : 2 ≤ n := by
     have h0 : n ≠ 0 := fun h => hnNe0 ((bigInt_denotes_zero_iff_so hDenN).mpr h)
     have h1 : n ≠ 1 := fun h => hnNe1 ((bigInt_denotes_one_iff_so hDenN).mpr h)
-    omega
+    have hge1 : 1 ≤ n := Int.add_one_le_iff.mpr (so_int_lt_of_le_ne hnGe0 h0.symm)
+    exact Int.add_one_le_iff.mpr (so_int_lt_of_le_ne hge1 h1.symm)
   -- Branch on inline fast path `(n & 1) != 0` vs general BigInt Newton
   fbranch hInl hHeap
   · -- Inline 62-bit fast path
     obtain ⟨hnLt62, hvToNat⟩ := bigInt_denotes_inline_nonneg_lshr hDenN hnGe0 hInl
     let v : BitVec 64 := nH >>> 1#64
     have hvNat : v.toNat = n.toNat := hvToNat
-    have hvGe2 : 2 ≤ v.toNat := by omega
-    have hvLt62 : v.toNat < 2 ^ 62 := by omega
+    have hvGe2 : 2 ≤ v.toNat := by
+      rw [hvNat]; exact Int.ofNat_le.mp (so_int_toNat_eq hnGe0 ▸ hnGe2)
+    have hvLt62 : v.toNat < 2 ^ 62 := by
+      rw [hvNat]
+      exact Int.ofNat_lt.mp
+        (Int.lt_of_lt_of_le (so_int_toNat_eq hnGe0 ▸ hnLt62) (by decide))
     fsteps_straight
     -- Outer join after `while (it < 40)` receiving `(x, it)` with `x.toNat ≤ 2^31`
     refine wp_join_state (α := Nat × Nat)
@@ -355,22 +483,17 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
           (fun Jd x mlD hxLe hmlD ihD => ?_)
         have hmlDEq : mlD = m := by rw [sep_emp] at hmlD; exact hmlD
         subst mlD; simp only [Blocks.get]; fsteps_straight
-        have hxNat : (BitVec.ofNat 64 x).toNat = x :=
-          by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        have hxNat : (BitVec.ofNat 64 x).toNat = x := so_le_2_31_ofNat hxLe
         have hxxNat : (BitVec.ofNat 64 x * BitVec.ofNat 64 x).toNat = x * x := by
-          rw [BitVec.toNat_mul, hxNat,
-            Nat.mod_eq_of_lt (by have := Nat.mul_le_mul hxLe hxLe; omega)]
+          rw [BitVec.toNat_mul, hxNat, Nat.mod_eq_of_lt (so_sq_le_2_31_lt64 hxLe)]
         fbranch hGt hLe
         · fsteps_straight
           have hxxGt : v.toNat < x * x := by rw [hxxNat] at hGt; exact hGt
           have hxPos : 0 < x := by cases x with | zero => simp at hxxGt | succ _ =>
                                      exact Nat.zero_lt_succ _
-          rw [show BitVec.ofNat 64 x - 1 = BitVec.ofNat 64 (x - 1) by
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hxNat]; exact hxPos)), hxNat,
-              show (1 : BitVec 64).toNat = 1 from rfl, BitVec.toNat_ofNat,
-                Nat.mod_eq_of_lt (by omega)]]
-          exact ihD (x - 1) m (by dsimp only [id]; omega) (by omega) (by rw [sep_emp])
+          rw [bv64_ofNat_sub_one hxPos (so_le_2_31_lt64 hxLe)]
+          exact ihD (x - 1) m (Nat.sub_lt hxPos Nat.zero_lt_one)
+            (Nat.le_trans (Nat.sub_le x 1) hxLe) (by rw [sep_emp])
         · -- Loop 3: `while ((x + 1) * (x + 1) <= v) x = x + 1;`
           refine wp_while_record (α := Nat) (proj := fun y => (BitVec.ofNat 64 y, ()))
             (μ := fun y => 2 ^ 31 - y) (fun y => y ≤ 2 ^ 31) (fun _ m0 => m0 = m) emp
@@ -378,32 +501,27 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
             (fun Ju y mlU hyLe hmlU ihU => ?_)
           have hmlUEq : mlU = m := by rw [sep_emp] at hmlU; exact hmlU
           subst mlU; simp only [Blocks.get]; fsteps_straight
-          have hyNat : (BitVec.ofNat 64 y).toNat = y :=
-            by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          have hyNat : (BitVec.ofNat 64 y).toNat = y := so_le_2_31_ofNat hyLe
           have hy1Bv : BitVec.ofNat 64 y + 1 = BitVec.ofNat 64 (y + 1) :=
-            bv64_ofNat_add_one (by omega)
+            bv64_ofNat_add_one (so_le_2_31_lt64 hyLe)
+          have hy1Le : y + 1 ≤ 2 ^ 31 + 1 := Nat.add_le_add_right hyLe 1
           have hy1Sq : ((BitVec.ofNat 64 y + 1) * (BitVec.ofNat 64 y + 1)).toNat = (y + 1) *
             (y + 1) := by
-            rw [hy1Bv, BitVec.toNat_mul, BitVec.toNat_ofNat,
-              Nat.mod_eq_of_lt (by omega : y + 1 < 2 ^ 64)]
-            have hbound : (y + 1) * (y + 1) < 2 ^ 64 := by
-              have h1 :=
-                Nat.mul_le_mul (show y + 1 ≤ 2 ^ 31 + 1 by omega) (show y + 1 ≤ 2 ^ 31 + 1 by omega)
-              omega
-            exact Nat.mod_eq_of_lt hbound
+            rw [hy1Bv, BitVec.toNat_mul, fk_ofNat64 (Nat.lt_of_le_of_lt hy1Le (by decide))]
+            exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul hy1Le hy1Le) (by decide))
           fbranch hInc hDone
           · fsteps_straight
             have hsqLe : (y + 1) * (y + 1) ≤ v.toNat := by rw [hy1Sq] at hInc; exact hInc
             have hy1Lt : y + 1 < 2 ^ 31 :=
               Nat.lt_of_not_ge fun hge => by
                 have h1 := Nat.mul_le_mul hge hge
-                have : 2 ^ 31 * 2 ^ 31 = 2 ^ 62 := by decide
-                omega
+                rw [show 2 ^ 31 * 2 ^ 31 = 2 ^ 62 by decide] at h1
+                exact Nat.not_lt_of_ge (Nat.le_trans h1 hsqLe) hvLt62
+            have hyLt : y < 2 ^ 31 := Nat.lt_trans (Nat.lt_succ_self y) hy1Lt
             rw [hy1Bv]
-            exact ihU (y + 1) m (by omega) (by omega) (by rw [sep_emp])
+            exact ihU (y + 1) m (fk_sub_dec hyLt) (Nat.le_of_lt hy1Lt) (by rw [sep_emp])
           · have hyyNat : (BitVec.ofNat 64 y * BitVec.ofNat 64 y).toNat = y * y := by
-              rw [BitVec.toNat_mul, hyNat,
-                Nat.mod_eq_of_lt (by have := Nat.mul_le_mul hyLe hyLe; omega)]
+              rw [BitVec.toNat_mul, hyNat, Nat.mod_eq_of_lt (so_sq_le_2_31_lt64 hyLe)]
             fbranch hEq hNe
             · have hySqEq : y * y = n.toNat := by
                 have := congrArg BitVec.toNat hEq
@@ -418,18 +536,16 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
                 exact (hQ 0#64 st1 0#64 0 m1 (Or.inl rfl) ⟨hst1, hExt1⟩).2 rfl (fperm% hm1Ctx)
               · rcases hRes1 with h0 | hDenR
                 · exact absurd h0 hrNz
-                · have hyToInt : (BitVec.ofNat 64 y).toInt = (y : Int) := by
-                    rw [BitVec.toInt_eq_toNat_cond, hyNat]; split <;> omega
+                · have hyToInt : (BitVec.ofNat 64 y).toInt = (y : Int) :=
+                    so_bv_toInt_of_lt63 (Nat.lt_of_le_of_lt hyLe (by decide))
                   rw [hyToInt] at hDenR
                   obtain ⟨hstO, hmO⟩ :=
                     store_cell64 (m := m1) rH (fperm% hm1Ctx : (cell64 rOut wOld ⋆ _) m1)
                   refine wp_st_var hstO (by
                     fsteps_straight
                     refine (hQ 1#64 st1 rH (y : Int) _ (Or.inr rfl) ⟨hst1, hExt1⟩).1 rfl hDenR
-                      (by omega) ?_ (fperm% hmO)
-                    have : ((y * y : Nat) : Int) = ((n.toNat : Nat) : Int) := by
-                      exact_mod_cast hySqEq
-                    omega)
+                      (Int.natCast_nonneg y) ?_ (fperm% hmO)
+                    rw [← Int.natCast_mul, hySqEq, so_int_toNat_eq hnGe0])
             · fsteps_straight
               exact (hQ 0#64 st 0#64 0 m (Or.inl rfl) ⟨hst, PoolState.Extends.refl st⟩).2 rfl hm)
       (fun Jbrk hJbrk => ?_)
@@ -445,19 +561,20 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
       (fun J1 ⟨x, it⟩ ml1 ⟨hxGe1, hxLe, hitLe⟩ hml1 ih1 => ?_)
     have hml1Eq : ml1 = m := by rw [sep_emp] at hml1; exact hml1
     subst ml1; simp only [Blocks.get]; fsteps_straight
-    have hxNat : (BitVec.ofNat 64 x).toNat = x := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hitNat : (BitVec.ofNat 64 it).toNat = it := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hxNat : (BitVec.ofNat 64 x).toNat = x := so_le_2_31_ofNat hxLe
+    have hitLt64 : it < 2 ^ 64 := Nat.lt_of_le_of_lt hitLe (by decide)
+    have hitNat : (BitVec.ofNat 64 it).toNat = it := fk_ofNat64 hitLt64
     fbranch hitLt hitGe
     · have hitLt40 : it < 40 := by
         rw [hitNat, show (40 : BitVec 64).toNat = 40 from rfl] at hitLt; exact hitLt
-      have hxNe0 : BitVec.ofNat 64 x ≠ 0#64 := fun h => by
-        have := congrArg BitVec.toNat h
-        rw [hxNat, show (0#64 : BitVec 64).toNat = 0 from rfl] at this; omega
+      have hxNe0 : BitVec.ofNat 64 x ≠ 0#64 := fun h =>
+        Nat.ne_of_gt hxGe1 (by have := congrArg BitVec.toNat h; rwa [hxNat] at this)
       fsteps_straight; dsimp only
       let nxtNat := (x + v.toNat / x) / 2
       have hDivLt : v.toNat / x < 2 ^ 62 := Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hvLt62
+      have hSumLt64 : x + v.toNat / x < 2 ^ 64 :=
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_of_le_of_lt hxLe hDivLt) (by decide)
+      have hNxtLt64 : nxtNat < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hSumLt64
       have hNxtBv : (BitVec.ofNat 64 x + (nH >>> 1) / BitVec.ofNat 64 x) >>> 1 =
         BitVec.ofNat 64 nxtNat := by
         apply BitVec.eq_of_toNat_eq
@@ -466,22 +583,17 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
             (BitVec.ofNat 64 x + (nH >>> 1) / BitVec.ofNat 64 x).toNat / 2 := by
           simp [Nat.shiftRight_eq_div_pow]
         rw [hShr, BitVec.toNat_add, BitVec.toNat_udiv, hEqV, hxNat,
-          Nat.mod_eq_of_lt (by omega : x + v.toNat / x < 2 ^ 64), BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega)]
-      have hNxtToNat : (BitVec.ofNat 64 nxtNat).toNat = nxtNat := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          Nat.mod_eq_of_lt hSumLt64, fk_ofNat64 hNxtLt64]
+      have hNxtToNat : (BitVec.ofNat 64 nxtNat).toNat = nxtNat := fk_ofNat64 hNxtLt64
       fbranch hGe hLt
       · fsteps_straight; exact hJbrk (x, it) m ⟨rfl, hxLe⟩
       · rw [hNxtBv] at hLt ⊢
-        have hNxtLtX : nxtNat < x := by rw [hNxtToNat, hxNat] at hLt; omega
-        have hNxtGe1 : 1 ≤ nxtNat := by
-          dsimp only [nxtNat]
-          by_cases hx2 : 2 ≤ x
-          · have := Nat.zero_le (v.toNat / x); omega
-          · have hx1 : x = 1 := by omega
-            rw [hx1, Nat.div_one]; omega
-        fsteps_straight; rw [bv64_ofNat_add_one (by omega)]
-        exact ih1 (nxtNat, it + 1) m (by omega) ⟨hNxtGe1, by omega, by omega⟩ (by rw [sep_emp])
+        have hNxtLtX : nxtNat < x := by rw [hNxtToNat, hxNat] at hLt; exact hLt
+        have hNxtGe1 : 1 ≤ nxtNat := so_newton_step_ge1 hxGe1 hvGe2
+        fsteps_straight; rw [bv64_ofNat_add_one hitLt64]
+        exact ih1 (nxtNat, it + 1) m (fk_sub_dec hitLt40)
+          ⟨hNxtGe1, Nat.le_trans (Nat.le_of_lt hNxtLtX) hxLe, Nat.succ_le_of_lt hitLt40⟩
+          (by rw [sep_emp])
     · fsteps_straight; exact hJbrk (x, it) m ⟨rfl, hxLe⟩
   · -- General BigInt Newton path
     fsteps_straight; refine wp_call_spec hFromI64 ?_; dsimp only [vals, Arg.val]
@@ -526,7 +638,7 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
           refine wp_st_var hstO (by
             fsteps_straight
             exact (hQ 1#64 stS xH xZ _ (Or.inr rfl) hPSS).1 rfl (BigInt.Denotes.mono hExtS hDenX)
-              (by omega) hSqEq (fperm% hmO))
+              (so_int_ge0_of_ge1 hxPos) hSqEq (fperm% hmO))
         · fsteps_straight; exact (hQ 0#64 stS 0#64 0 mS (Or.inl rfl) hPSS).2 rfl (fperm% hmSCtx))
       (fun Jbrk hJbrk => ?_)
     -- BigInt Newton loop `while (it < 256)`
@@ -539,12 +651,12 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
       (fun J2 hJ2 => by
         fsteps_straight
         exact hJ2 (0, nH, st1, n) m1
-          ⟨Nat.zero_le _, ⟨hst1, hExt1⟩, PoolState.Extends.refl st1, by
-              omega, BigInt.Denotes.mono hExt1 hDenN⟩
+          ⟨Nat.zero_le _, ⟨hst1, hExt1⟩, PoolState.Extends.refl st1,
+            Int.le_trans (by decide) hnGe2, BigInt.Denotes.mono hExt1 hDenN⟩
           (by dsimp only [MemN]; fperm hm1F0))
       (fun J2 ⟨it, xH, stK, xZ⟩ mlK ⟨hitLe, hPSK, hExt1K, hxPos, hDenX⟩ hmlK ih2 => ?_)
-    have hitNat : (BitVec.ofNat 64 it).toNat = it := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hitLt64 : it < 2 ^ 64 := Nat.lt_of_le_of_lt hitLe (by decide)
+    have hitNat : (BitVec.ofNat 64 it).toNat = it := fk_ofNat64 hitLt64
     simp only [Blocks.get]; fsteps_straight; dsimp only [MemN] at hmlK
     fbranch hitLt hitGe
     · have hitLt256 : it < 256 := by
@@ -599,19 +711,14 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
       rcases hNRes with h0 | ⟨_, hDenNxt, _⟩
       · exact absurd h0 hnNz'
       have hNxtPos : 1 ≤ (xZ + n.ediv xZ).ediv 2 := by
-        have ⟨a, ha⟩ : ∃ a : Nat, n = a := ⟨n.toNat, by omega⟩
-        have ⟨b, hb⟩ : ∃ b : Nat, xZ = b := ⟨xZ.toNat, by omega⟩
-        rw [ha, hb]
-        have h1 : ((b : Int) + (a : Int).ediv (b : Int)).ediv 2 = (((b + a / b) / 2 : Nat) : Int) :=
-          rfl
+        have ha : (n.toNat : Int) = n := so_int_toNat_eq hnGe0
+        have hb : (xZ.toNat : Int) = xZ := so_int_toNat_eq (so_int_ge0_of_ge1 hxPos)
+        rw [← ha, ← hb]
+        have h1 : ((xZ.toNat : Int) + (n.toNat : Int).ediv (xZ.toNat : Int)).ediv 2 =
+            (((xZ.toNat + n.toNat / xZ.toNat) / 2 : Nat) : Int) := rfl
         rw [h1]
-        have hs : 2 ≤ b + a / b := by
-          by_cases hb2 : 2 ≤ b
-          · have := Nat.zero_le (a / b); omega
-          · have hb1 : b = 1 := by omega
-            rw [hb1, Nat.div_one]; omega
-        have hdiv : 1 ≤ (b + a / b) / 2 := Nat.le_div_iff_mul_le (by decide) |>.mpr (by omega)
-        exact_mod_cast hdiv
+        exact Int.ofNat_le.mpr (so_newton_step_ge1 (Int.ofNat_le.mp (hb.symm ▸ hxPos))
+          (Int.ofNat_le.mp (ha.symm ▸ hnGe2)))
       -- `if (bi_cmp(pool, nxt, x) >= 0) break;`
       refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
       refine ⟨stN, (xZ + n.ediv xZ).ediv 2, xZ, _, hstN, hDenNxt, BigInt.Denotes.mono hExtKN hDenX,
@@ -620,9 +727,10 @@ theorem ca_bi_isqrt_exact_wp (Γ : Env)
       · fsteps_straight
         exact hJbrk (xH, it, stN, xZ) mN ⟨hPSN, PoolState.Extends.trans hExt1K hExtKN, hxPos,
           BigInt.Denotes.mono hExtKN hDenX, fperm% hFN⟩
-      · fsteps_straight; rw [bv64_ofNat_add_one (by omega)]
-        exact ih2 (it + 1, nxtH, stN, (xZ + n.ediv xZ).ediv 2) mN (by omega)
-          ⟨by omega, hPSN, PoolState.Extends.trans hExt1K hExtKN, hNxtPos, hDenNxt⟩
+      · fsteps_straight; rw [bv64_ofNat_add_one hitLt64]
+        exact ih2 (it + 1, nxtH, stN, (xZ + n.ediv xZ).ediv 2) mN (fk_sub_dec hitLt256)
+          ⟨Nat.succ_le_of_lt hitLt256, hPSN, PoolState.Extends.trans hExt1K hExtKN,
+            hNxtPos, hDenNxt⟩
           (by dsimp only [MemN]; fperm hFN)
     · fsteps_straight; exact hJbrk (xH, it, stK, xZ) mlK ⟨hPSK, hExt1K, hxPos, hDenX, fperm% hmlK⟩
 
@@ -668,7 +776,7 @@ theorem ca_br_sqrt_exact_wp (Γ : Env)
   have hqNumGe0 : 0 ≤ q.num := by
     by_cases hlt : q.num < 0
     · simp only [hlt, ↓reduceIte] at hNonneg; exact absurd hNonneg (by decide)
-    · omega
+    · exact Int.not_lt.mp hlt
   -- Load `arena = ctx->poly->arena`, `saved_top = arena->top`
   obtain ⟨Far, hSpAr, hReAr⟩ :=
     caCtxFullAt_split_arena (fperm% hmKeep : (CaCtxFullAt L ctx st ar cs ⋆ _) m)
@@ -701,7 +809,9 @@ theorem ca_br_sqrt_exact_wp (Γ : Env)
           exact (hQ 0#64 st 0 _ (Or.inl rfl) ⟨hst, PoolState.Extends.refl st⟩).2 rfl
             (hStrip (fperm% hCtxT)))
       · rw [hrdEq] at hm2
-        obtain ⟨hstT, hmT⟩ := flintArena_restore_top (m := m2) (k := 8) har (by omega) (fperm% hm2)
+        have hle8 : ar.top + 8 ≤ ar.cap := by
+          have h := Nat.add_le_add_left hle2 ar.top; rwa [Nat.add_sub_of_le har.1] at h
+        obtain ⟨hstT, hmT⟩ := flintArena_restore_top (m := m2) (k := 8) har hle8 (fperm% hm2)
         have hCtxT := hReAr ar _ (storeMem m2 i64 (L.arenaPtr + 8#64) (BitVec.ofNat 64 ar.top))
           (fperm% hmT)
         refine wp_st_off_var hstT (by
@@ -717,7 +827,9 @@ theorem ca_br_sqrt_exact_wp (Γ : Env)
     · refine wp_join0 (fun m0 => m0 = m2) (fun _ m0 hm0 => by
         subst m0; simp only [Blocks.get]
         rw [hrnEq] at hm2
-        obtain ⟨hstT, hmT⟩ := flintArena_restore_top (m := m2) (k := 8) har (by omega) (fperm% hm2)
+        have hle8 : ar.top + 8 ≤ ar.cap := by
+          have h := Nat.add_le_add_left hle1 ar.top; rwa [Nat.add_sub_of_le har.1] at h
+        obtain ⟨hstT, hmT⟩ := flintArena_restore_top (m := m2) (k := 8) har hle8 (fperm% hm2)
         have hCtxT := hReAr ar _ (storeMem m2 i64 (L.arenaPtr + 8#64) (BitVec.ofNat 64 ar.top))
           (fperm% hmT)
         refine wp_st_off_var hstT (by
@@ -736,9 +848,13 @@ theorem ca_br_sqrt_exact_wp (Γ : Env)
       have hAr16 : (ar.bump 8).bump 8 = ar.bump 16 := by
         simp only [ArenaState.bump, Nat.add_assoc]
       have hle16 : ar.top + 16 ≤ ar.cap := by
-        have ht : (ar.bump 8).top = ar.top + 8 := rfl
-        have hc : (ar.bump 8).cap = ar.cap := rfl
-        omega
+        have h1 : ar.top + 8 ≤ ar.cap := by
+          have h := Nat.add_le_add_left hle1 ar.top; rwa [Nat.add_sub_of_le har.1] at h
+        have h2 : (ar.top + 8) + 8 ≤ ar.cap := by
+          have h := Nat.add_le_add_left hle2 (ar.top + 8)
+          change (ar.top + 8) + 8 ≤ (ar.top + 8) + (ar.cap - (ar.top + 8)) at h
+          rwa [Nat.add_sub_of_le h1] at h
+        rwa [Nat.add_assoc] at h2
       have hRestore16 : ∀ {st' : PoolState} {P' : Mem 64 → Prop} {m' : Mem 64} {w1 w2 : BitVec 64},
           (CaCtxFullAt L ctx st' (ar.bump 16) cs ⋆ cell64 rn w1 ⋆ cell64 rd w2 ⋆ P') m' →
           storeOk m' i64 (L.arenaPtr + 8#64) ∧
@@ -774,9 +890,7 @@ theorem ca_br_sqrt_exact_wp (Γ : Env)
       rw [hAr16] at hm2
       have hm2Ctx := hReAr (ar.bump 16) _ m2 (fperm% hm2)
       have har16Wf : (ar.bump 16).Wf :=
-        ⟨by change ar.top + 16 ≤ ar.cap; omega, har.2.1,
-         by change (ar.top + 16) % 8 = 0; have := har.2.2.1; omega,
-         har.2.2.2.1, har.2.2.2.2⟩
+        ArenaState.Wf.bump har (Nat.le_sub_of_add_le' hle16) (by decide)
       obtain ⟨mRn, mORn, huRn, hdRn, hRn, hORn⟩ :=
         sep_iff.mp (fperm% hm2Ctx : (region rn 8 ⋆ _) m2)
       obtain ⟨wRn, hwRn⟩ := region8_to_cell64 hRn
@@ -833,8 +947,10 @@ theorem ca_br_sqrt_exact_wp (Γ : Env)
           have hrdPos : 0 < rdZ := by
             have hdenPos : (0 : Int) < (q.den : Int) := Int.natCast_pos.mpr q.den_pos
             by_cases h0 : rdZ = 0
-            · rw [h0] at hrdSq; omega
-            · omega
+            · rw [h0, Int.zero_mul] at hrdSq; exact absurd hrdSq.symm (Int.ne_of_gt hdenPos)
+            · exact so_int_lt_of_le_ne hrdGe0 (Ne.symm h0)
+          have hrdNatPos : 0 < rdZ.natAbs := Int.natAbs_pos.mpr (Int.ne_of_gt hrdPos)
+          have hrdAbsEq : (rdZ.natAbs : Int) = rdZ := Int.natAbs_of_nonneg hrdGe0
           have hGcd1 : Nat.gcd rnZ.natAbs rdZ.natAbs = 1 := by
             have hg := q.reduced
             let g := Nat.gcd rnZ.natAbs rdZ.natAbs
@@ -851,7 +967,7 @@ theorem ca_br_sqrt_exact_wp (Γ : Env)
                 simpa [Int.natAbs_mul] using h1
               rw [this]; exact Nat.dvd_trans hgd (Nat.dvd_mul_right _ _)
             exact Nat.eq_one_of_dvd_one (hg ▸ Nat.dvd_gcd hgq1 hgq2)
-          let r : Rat := ⟨rnZ, rdZ.natAbs, by omega, hGcd1⟩
+          let r : Rat := ⟨rnZ, rdZ.natAbs, Nat.ne_of_gt hrdNatPos, hGcd1⟩
           have hmAt :
             (CaCtxFullAt L ctx st2 ar cs ⋆ BigRat.AtRat st2 rOut r ⋆ CaKeepMem mQSub R) ms3 := by
             obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp
@@ -859,7 +975,8 @@ theorem ca_br_sqrt_exact_wp (Γ : Env)
             have hRatM1 : BigRat.AtRat st2 rOut r m1 := by
               refine ⟨rnH, rdH, h1, ?_, ?_⟩
               · simpa [BigRat.ofRat, r] using BigInt.Denotes.mono hPS2.2 hDenRn
-              · have : ((BigRat.ofRat r).den : Int) = rdZ := by simp [BigRat.ofRat, r]; omega
+              · have : ((BigRat.ofRat r).den : Int) = rdZ := by
+                  simp only [BigRat.ofRat, r]; exact hrdAbsEq
                 rw [this]; exact hDenRd
             have ht := sep_iff.mpr ⟨m1, m2, hu, hd, hRatM1, h2⟩; fperm ht
           have hrNonneg : 0 ≤ r := by
@@ -867,19 +984,20 @@ theorem ca_br_sqrt_exact_wp (Γ : Env)
               rw [← Rat.mkRat_eq_div]; exact (Rat.mkRat_self r).symm
             rw [hrr, Rat.div_def]
             exact Rat.mul_nonneg (Rat.intCast_nonneg.mpr hrnGe0)
-              (Rat.le_of_lt (Rat.inv_pos.mpr (Rat.natCast_pos.mpr (by omega))))
+              (Rat.le_of_lt (Rat.inv_pos.mpr (Rat.natCast_pos.mpr hrdNatPos)))
           have hrSq : r * r = q := by
             have hrr : r = (rnZ : Rat) / (rdZ : Rat) := by
               rw [show (rdZ : Rat) = (rdZ.natAbs : Rat) by
-                rw [← Rat.intCast_natCast, show (rdZ.natAbs : Int) = rdZ by omega]]
+                rw [← Rat.intCast_natCast, hrdAbsEq]]
               rw [← Rat.mkRat_eq_div]; exact (Rat.mkRat_self r).symm
             have hqq : q = (q.num : Rat) / (q.den : Rat) := by
               rw [← Rat.mkRat_eq_div, Rat.mkRat_self]
             have hrdNe : (rdZ : Rat) ≠ 0 := by
-              intro h; rw [← Rat.intCast_zero] at h; have := Rat.intCast_inj.mp h; omega
+              intro h; rw [← Rat.intCast_zero] at h
+              exact Int.ne_of_gt hrdPos (Rat.intCast_inj.mp h)
             rw [hrr, hqq, Rat.div_def, Rat.div_def, ← hrnSq, ← Rat.intCast_natCast q.den,
-              ← hrdSq, Rat.intCast_mul, Rat.intCast_mul]
-            grind
+              ← hrdSq, Rat.intCast_mul, Rat.intCast_mul, ← so_rat_inv_mul_inv hrdNe]
+            ac_rfl
           exact (hQ 1#64 st2 r _ (Or.inr rfl) hPS02).1 rfl hrNonneg hrSq (hStrip hmAt)
         · subst h02; fguard; fsteps_straight
           exact hJfail m4
@@ -1045,22 +1163,17 @@ theorem ca_sqrt_squarefree_int_wp (Γ : Env)
     dsimp only
     -- Build `CaDeps.QqbarQSepAt st5 qd [-d, 0, 1] (cSqrt d, 0)`!
     have hdNN : (0 : CReal) ≤ CReal.ofRat (d : Rat) :=
-      (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (by omega))
+      (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (so_int_ge0_of_ge1 hdGe1))
     have hQSep : CaQqbarQSep [-d, 0, 1] (cSqrt (CReal.ofRat (d : Rat)), 0)
       (vr, .ball (RatBall.point 0)) :=
       caQqbarQSep_sqrt_pos hdGe1
         (hContS (CReal.ofRat (d : Rat)) (ArbVal.contains_point _) hdNN) (hPos hrcP1)
     have hRoot : evalZPolyC [-d, 0, 1] (cSqrt (CReal.ofRat (d : Rat)), 0) = (0, 0) := by
-      simp only [evalZPolyC]
-      have hsq : cSqrt (CReal.ofRat (d : Rat)) * cSqrt (CReal.ofRat (d : Rat)) =
-        CReal.ofRat (d : Rat) :=
-        cSqrt_mul_self hdNN
-      have hneg : CReal.ofRat ((-d : Int) : Rat) = -CReal.ofRat (d : Rat) := by
-        rw [Rat.intCast_neg, CReal.ofRat_neg]
-      have h0 : CReal.ofRat ((0 : Int) : Rat) = 0 := by rw [Rat.intCast_zero, CReal.ofRat_zero]
-      have h1 : CReal.ofRat ((1 : Int) : Rat) = 1 := by rw [Rat.intCast_one, CReal.ofRat_one]
-      rw [hneg, h0, h1]
-      apply CComplex.ext <;> dsimp only [CComplex.cAdd, CComplex.cMul] <;> grind
+      simp only [evalZPolyC, CComplex.cAdd, CComplex.cMul, Rat.intCast_neg, Rat.intCast_zero,
+        Rat.intCast_one, CReal.ofRat_neg, CReal.ofRat_zero, CReal.ofRat_one,
+        CReal.mul_zero, CReal.zero_mul, CReal.sub_zero, CReal.add_zero, CReal.zero_add,
+        CReal.mul_one, cSqrt_mul_self hdNN]
+      exact CComplex.ext (by rw [CReal.add_comm, CReal.add_neg_cancel]) rfl
     have hQqAt : (CaCtxFullAt L ctx st5 ar3 cs ⋆ CaFullSlot resPtr ⋆
         CaDeps.QqbarQSepAt st5 qd [-d, 0, 1] (cSqrt (CReal.ofRat (d : Rat)), 0) ⋆
         ArbAt st5 db (.ball (RatBall.point (d : Rat))) ⋆ R) m7 := by
@@ -1069,9 +1182,9 @@ theorem ca_sqrt_squarefree_int_wp (Γ : Env)
           cell64 csP negD ⋆ cell64 (csP + 8#64) 1#64 ⋆ cell64 (csP + 16#64) 3#64) ⋆ _) m7)
       have hPolyAt : FmpzPolyAt st5 qd [-d, 0, 1] mP := by
         have hOneD : BigInt.Denotes st5 3#64 1 :=
-          Or.inl ⟨by unfold isInlineInt; omega, by unfold encodeInline; decide⟩
+          Or.inl ⟨so_inline_one, by unfold encodeInline; decide⟩
         have hZeroD : BigInt.Denotes st5 1#64 0 :=
-          Or.inl ⟨by unfold isInlineInt; omega, by unfold encodeInline; decide⟩
+          Or.inl ⟨so_inline_zero, by unfold encodeInline; decide⟩
         have hNormP : zPolyIsNormal [-d, 0, 1] := rfl
         refine ⟨hNormP, csP, [negD, 1#64, 3#64], [], rfl, by simp,
           ⟨BigInt.Denotes.mono hPS5.2 hDenNegD, hZeroD, hOneD, trivial⟩, ?_⟩
@@ -1093,8 +1206,11 @@ theorem ca_sqrt_squarefree_int_wp (Γ : Env)
     refine ⟨L, st5, ar3, cs, [-d, 0, 1], (cSqrt (CReal.ofRat (d : Rat)), 0), _, hPS5.1, har3,
       fperm% hQqAt, fun rcQ stQ arQ csQ xrQ mQ hrcQ hPSQ hcsQ hLNQ hCQQ => ?_⟩
     have hCQStep : cs.CanonQuad → csQ.CanonQuad := fun hcq =>
-      hCQQ hcq ⟨fun h => by injection h with h0; omega, fun d' _ h => by
-        have hEq : d' = d := by injection h with h0; omega
+      hCQQ hcq ⟨fun h => by
+        injection h with h0
+        exact absurd (h0 ▸ Int.neg_le_neg hdGe1) (by decide),
+      fun d' _ h => by
+        have hEq : d' = d := by injection h with h0; exact (Int.neg_inj.mp h0).symm
         subst hEq; rfl⟩
     have hStep0Q : CaStep st stQ ar arQ cs csQ :=
       ⟨hPSQ.1, PoolState.Extends.trans hStep05.2.1 hPSQ.2.1, hPSQ.2.2.1,
@@ -1124,32 +1240,41 @@ private theorem caSqrtPosInt_ediv_props {stP : PoolState} {curH : BitVec 64}
     (hDenCur : BigInt.Denotes stP curH curZ) :
     1 ≤ qKZ ∧ qKZ < curKZ ∧ qKZ * (p : Int) ^ (cnt + 1) = curZ ∧ cnt + 1 < 2 ^ 40 := by
   have hcurKMul : curKZ = qKZ * (p : Int) := by
-    have ⟨c, hc⟩ : ∃ c : Nat, curKZ = c := ⟨curKZ.toNat, by omega⟩
+    have ⟨c, hc⟩ : ∃ c : Nat, curKZ = c :=
+      ⟨curKZ.toNat, (so_int_toNat_eq (so_int_ge0_of_ge1 hcurK1)).symm⟩
     rw [hc] at hqKDef hremK0 ⊢
     have h1 : (c : Int).ediv (p : Int) = ((c / p : Nat) : Int) := rfl
     have h2 : (c : Int).emod (p : Int) = ((c % p : Nat) : Int) := rfl
     rw [h1] at hqKDef; rw [h2] at hremK0
-    have hMod0 : c % p = 0 := by omega
+    have hMod0 : c % p = 0 := Int.ofNat.inj hremK0
     have hDiv : p * (c / p) + c % p = c := Nat.div_add_mod c p
-    rw [hqKDef]; have : (c / p) * p = c := by rw [Nat.mul_comm]; omega
-    exact_mod_cast this.symm
+    rw [hqKDef, ← Int.natCast_mul]
+    have hcm : (c / p) * p = c := by
+      rw [Nat.mul_comm, ← Nat.add_zero (p * (c / p)), ← hMod0]; exact hDiv
+    exact congrArg Nat.cast hcm.symm
   have hqKGe1 : 1 ≤ qKZ := by
     by_cases hle : qKZ ≤ 0
-    · have := Int.mul_nonpos_of_nonpos_of_nonneg hle (by omega : (0 : Int) ≤ (p : Int)); omega
-    · omega
-  have hqKLt : qKZ < curKZ := by
-    have h1 : 2 * qKZ ≤ (p : Int) * qKZ := Int.mul_le_mul_of_nonneg_right (by omega) (by omega)
-    grind
-  have hCurPowNext : qKZ * (p : Int) ^ (cnt + 1) = curZ := by rw [Int.pow_succ]; grind
+    · have hnp := Int.mul_nonpos_of_nonpos_of_nonneg hle (Int.natCast_nonneg p)
+      rw [← hcurKMul] at hnp
+      exact absurd (Int.le_trans hcurK1 hnp) (by decide)
+    · exact Int.add_one_le_iff.mpr (Int.lt_of_not_ge hle)
+  have hqKLt : qKZ < curKZ := by rw [hcurKMul]; exact so_lt_mul_of_ge2 hp hqKGe1
+  have hCurPowNext : qKZ * (p : Int) ^ (cnt + 1) = curZ := by
+    rw [Int.pow_succ,
+      show qKZ * ((p : Int) ^ cnt * (p : Int)) = (qKZ * (p : Int)) * (p : Int) ^ cnt by ac_rfl,
+      ← hcurKMul, hCurPow]
   have hcntNextLt : cnt + 1 < 2 ^ 40 := by
-    have hpow2 : 2 ^ (cnt + 1) ≤ p ^ (cnt + 1) := Nat.pow_le_pow_left (by omega) _
-    have hmul : p ^ (cnt + 1) ≤ qKZ.natAbs * p ^ (cnt + 1) := Nat.le_mul_of_pos_left _ (by omega)
+    have hpow2 : 2 ^ (cnt + 1) ≤ p ^ (cnt + 1) := Nat.pow_le_pow_left hp _
+    have hqNatPos : 0 < qKZ.natAbs :=
+      Int.natAbs_pos.mpr (Int.ne_of_gt (Int.lt_of_lt_of_le (by decide) hqKGe1))
+    have hmul : p ^ (cnt + 1) ≤ qKZ.natAbs * p ^ (cnt + 1) := Nat.le_mul_of_pos_left _ hqNatPos
     have hnatEq : qKZ.natAbs * p ^ (cnt + 1) = curZ.natAbs := by
       have h1 : (qKZ * (p : Int) ^ (cnt + 1)).natAbs = curZ.natAbs :=
         congrArg Int.natAbs hCurPowNext
       rw [Int.natAbs_mul, Int.natAbs_pow, Int.natAbs_natCast] at h1; exact h1
-    have hlt35 : cnt + 1 < 2 ^ 35 := bigInt_denotes_pow_le_lt hDenCur (by omega)
-    omega
+    have hlt35 : cnt + 1 < 2 ^ 35 :=
+      bigInt_denotes_pow_le_lt hDenCur (hnatEq ▸ Nat.le_trans hpow2 hmul)
+    exact Nat.lt_trans hlt35 (by decide)
   exact ⟨hqKGe1, hqKLt, hCurPowNext, hcntNextLt⟩
 
 private theorem caSqrtPosInt_mul_pre {L : CaCtxLayout} {ctx acc fac : BitVec 64}
@@ -1164,19 +1289,71 @@ private theorem caSqrtPosInt_mul_pre {L : CaCtxLayout} {ctx acc fac : BitVec 64}
     caFullAt_caReads_to_binPre_self (L := L) (st := st) (cs := cs) (fperm% hO)
       (fun _ hR => caFullAt_to_caReads (R := F) (fperm% hR))⟩
 
+private theorem so_ccomplex_mul_sqrt_int {a b : Int} (ha : 0 ≤ a) (hb : 0 ≤ b) :
+    CComplex.cMul (cSqrt (CReal.ofRat (a : Rat)), 0) (cSqrt (CReal.ofRat (b : Rat)), 0) =
+    (cSqrt (CReal.ofRat ((a * b : Int) : Rat)), 0) := by
+  have haNN : (0 : CReal) ≤ CReal.ofRat (a : Rat) :=
+    (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr ha)
+  have hbNN : (0 : CReal) ≤ CReal.ofRat (b : Rat) :=
+    (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr hb)
+  rw [so_ccomplex_mul_real_zero, ← cSqrt_mul_nonneg haNN hbNN, ← CReal.ofRat_mul,
+    ← Rat.intCast_mul]
+
 private theorem caSqrtPosInt_odd_mul_den {radZ : Int} {p : Nat} (hrad : 1 ≤ radZ) :
     CComplex.cMul (cSqrt (CReal.ofRat (radZ : Rat)), 0) (cSqrt (CReal.ofRat ((p : Int) : Rat)), 0) =
-    (cSqrt (CReal.ofRat ((radZ * (p : Int) : Int) : Rat)), 0) := by
-  apply CComplex.ext
-  · dsimp only [CComplex.cMul]
-    have hrNN : (0 : CReal) ≤ CReal.ofRat (radZ : Rat) :=
-      (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (by omega))
-    have hpNN : (0 : CReal) ≤ CReal.ofRat ((p : Int) : Rat) :=
-      (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (by omega))
-    rw [show CReal.ofRat ((radZ * (p : Int) : Int) : Rat) =
-      CReal.ofRat (radZ : Rat) * CReal.ofRat ((p : Int) : Rat) by
-      rw [Rat.intCast_mul, CReal.ofRat_mul], cSqrt_mul_nonneg hrNN hpNN]; grind
-  · dsimp only [CComplex.cMul]; grind
+    (cSqrt (CReal.ofRat ((radZ * (p : Int) : Int) : Rat)), 0) :=
+  so_ccomplex_mul_sqrt_int (so_int_ge0_of_ge1 hrad) (Int.natCast_nonneg p)
+
+private theorem caSqrtPosInt_pairs_bv {cnt : Nat} (h : cnt < 2 ^ 64) :
+    BitVec.ofNat 64 cnt >>> 1 = BitVec.ofNat 64 (cnt / 2) := by
+  apply BitVec.eq_of_toNat_eq
+  have hShr : (BitVec.ofNat 64 cnt >>> 1).toNat = (BitVec.ofNat 64 cnt).toNat / 2 := by
+    simp [Nat.shiftRight_eq_div_pow]
+  rw [hShr, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self cnt 2) h)]
+
+private theorem caSqrtPosInt_pow_step {sqMZ sqZ : Int} {p pairs cnt : Nat} (hp : 0 < pairs)
+    (h : sqMZ * (p : Int) ^ pairs = sqZ * (p : Int) ^ (cnt / 2)) :
+    (sqMZ * (p : Int)) * (p : Int) ^ (pairs - 1) = sqZ * (p : Int) ^ (cnt / 2) := by
+  have hp1 : pairs = (pairs - 1) + 1 := (Nat.sub_add_cancel hp).symm
+  rw [hp1, Int.pow_succ] at h
+  rw [show (sqMZ * (p : Int)) * (p : Int) ^ (pairs - 1) =
+      sqMZ * ((p : Int) ^ (pairs - 1) * (p : Int)) by ac_rfl, h]
+
+private theorem caSqrtPosInt_prod_odd {sqMZ sqZ curKZ curZ radZ n : Int} {p cnt : Nat}
+    (hOdd : BitVec.ofNat 64 cnt &&& 1 ≠ 0#64) (hcnt : cnt < 2 ^ 64)
+    (hSq : sqMZ = sqZ * (p : Int) ^ (cnt / 2)) (hCur : curKZ * (p : Int) ^ cnt = curZ)
+    (hProd : sqZ * sqZ * curZ * radZ = n) :
+    sqMZ * sqMZ * curKZ * (radZ * (p : Int)) = n := by
+  have hMod2 : (BitVec.ofNat 64 cnt &&& 1).toNat = cnt % 2 := by
+    rw [BitVec.toNat_and, BitVec.toNat_ofNat, show (1 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt hcnt, Nat.and_one_is_mod]
+  have hne : cnt % 2 ≠ 0 := by
+    rw [← hMod2]; exact fun h => hOdd (BitVec.eq_of_toNat_eq (by rw [h]; rfl))
+  have hPow : ((p : Int) ^ (cnt / 2)) * ((p : Int) ^ (cnt / 2)) * (p : Int) = (p : Int) ^ cnt := by
+    rw [← Int.pow_add, ← Int.pow_succ]; congr 1
+    exact so_pow_add_half_odd ((Nat.mod_two_eq_zero_or_one cnt).resolve_left hne)
+  rw [hSq, show (sqZ * (p : Int) ^ (cnt / 2)) * (sqZ * (p : Int) ^ (cnt / 2)) * curKZ *
+      (radZ * (p : Int)) =
+      sqZ * sqZ * (curKZ * ((p : Int) ^ (cnt / 2) * (p : Int) ^ (cnt / 2) * (p : Int))) * radZ
+      by ac_rfl, hPow, hCur, hProd]
+
+private theorem caSqrtPosInt_prod_even {sqMZ sqZ curKZ curZ radZ n : Int} {p cnt : Nat}
+    (hEven : BitVec.ofNat 64 cnt &&& 1 = 0#64) (hcnt : cnt < 2 ^ 64)
+    (hSq : sqMZ = sqZ * (p : Int) ^ (cnt / 2)) (hCur : curKZ * (p : Int) ^ cnt = curZ)
+    (hProd : sqZ * sqZ * curZ * radZ = n) :
+    sqMZ * sqMZ * curKZ * radZ = n := by
+  have hMod2 : (BitVec.ofNat 64 cnt &&& 1).toNat = cnt % 2 := by
+    rw [BitVec.toNat_and, BitVec.toNat_ofNat, show (1 : BitVec 64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt hcnt, Nat.and_one_is_mod]
+  have hCntEven : cnt % 2 = 0 := by
+    have h0 : (BitVec.ofNat 64 cnt &&& 1).toNat = 0 := by rw [hEven]; rfl
+    rwa [hMod2] at h0
+  have hPow : ((p : Int) ^ (cnt / 2)) * ((p : Int) ^ (cnt / 2)) = (p : Int) ^ cnt := by
+    rw [← Int.pow_add]; congr 1; exact so_pow_add_half_even hCntEven
+  rw [hSq, show (sqZ * (p : Int) ^ (cnt / 2)) * (sqZ * (p : Int) ^ (cnt / 2)) * curKZ * radZ =
+      sqZ * sqZ * (curKZ * ((p : Int) ^ (cnt / 2) * (p : Int) ^ (cnt / 2))) * radZ by ac_rfl,
+    hPow, hCur, hProd]
 
 private theorem caSqrtPosInt_div_step (Γ : Env)
     (hCmp : Γ.Has "bi_cmp" biCmpSpec)
@@ -1328,23 +1505,23 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
                      (.jump Jnext.1 (Arg.var sqH, Arg.var curH, Arg.var p20.1, ())))))
             (.jump Jexit ()))
          (.jump Jexit ())) mlP := by
-  have hpNat : (BitVec.ofNat 64 p).toNat = p := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hpLt63 : p < 2 ^ 63 := Nat.lt_of_le_of_lt hpLe (by decide)
+  have hpLt64 : p < 2 ^ 64 := Nat.lt_trans hpLt63 (by decide)
+  have hpNat : (BitVec.ofNat 64 p).toNat = p := fk_ofNat64 hpLt64
   fsteps_straight; fbranch hpLe1000 hpGt1000
   rotate_left; · fsteps_straight; exact hJexit mlP rfl
   have hp1000 : p ≤ 1000 := by
-    rw [hpNat, show (1000 : BitVec 64).toNat = 1000 from rfl] at hpLe1000; omega
+    rwa [hpNat, show (1000 : BitVec 64).toNat = 1000 from rfl] at hpLe1000
   obtain ⟨Fp, hSpP, hMoP, hReP⟩ :=
     caCtxFullAt_split_pool (fperm% hmlP : (CaCtxFullAt L ctx stP arP csP ⋆ _) mlP)
   have hOneDen : BigInt.Denotes stP 3#64 1 :=
-    Or.inl ⟨by unfold isInlineInt; omega, by unfold encodeInline; decide⟩
+    Or.inl ⟨so_inline_one, by unfold encodeInline; decide⟩
   refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
   refine ⟨stP, curZ, 1, _, hStepP.1, hDenCur, hOneDen, fperm% hSpP, ?_⟩
   dsimp only; fsteps_straight; fbranch hcurGt1 hcurLe1
   rotate_left; · fsteps_straight; exact hJexit mlP rfl
   have hcurLt2 : 1 < curZ := cmpInt64_gt_zero_iff_so.mp hcurGt1
-  have hpToInt : (BitVec.ofNat 64 p).toInt = (p : Int) := by
-    rw [BitVec.toInt_eq_toNat_cond, hpNat]; split <;> omega
+  have hpToInt : (BitVec.ofNat 64 p).toInt = (p : Int) := so_bv_toInt_of_lt63 hpLt63
   refine wp_call_spec hFromI64 ?_; dsimp only [vals, Arg.val]
   refine ⟨stP, _, hStepP.1, fperm% hSpP, fun ph st1 m1 hst1 hExt1 hPhRes hm1 => ?_⟩
   dsimp only; fsteps_straight
@@ -1402,15 +1579,16 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
             have hp2 : p = 2 := by
               have := congrArg BitVec.toNat hpEq2
               rw [hpNat, show (2 : BitVec 64).toNat = 2 from rfl] at this; exact this
-            exact hJpN 3 mN ⟨rfl, by omega, by decide⟩
+            exact hJpN 3 mN ⟨rfl, hp2 ▸ (by decide : 2 < 3), by decide⟩
           · fsteps_straight
+            have hp2Le : p + 2 ≤ 1002 := Nat.add_le_add_right hp1000 2
             rw [show BitVec.ofNat 64 p + 2 = BitVec.ofNat 64 (p + 2) by
               apply BitVec.eq_of_toNat_eq
               simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
                 show (2 : BitVec 64).toNat = 2 from rfl,
-                Nat.mod_eq_of_lt (by omega : p < 2 ^ 64),
-                Nat.mod_eq_of_lt (by omega : p + 2 < 2 ^ 64)]]
-            exact hJpN (p + 2) mN ⟨rfl, by omega, by omega⟩))
+                Nat.mod_eq_of_lt hpLt64,
+                Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hp2Le (by decide : 1002 < 2 ^ 64))]]
+            exact hJpN (p + 2) mN ⟨rfl, Nat.lt_add_of_pos_right (by decide : 0 < 2), hp2Le⟩))
     (fun Jnext hJnext => ?_)
   fsteps_straight; refine wp_ld (loadVal_cell64 (fperm% hm2F)) ?_
   fbranch hrem0 hremNz0
@@ -1449,7 +1627,7 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
   fbranch hrz hrnz
   · have hremK0 : remKZ = 0 := (bigInt_denotes_zero_iff_so hDenRemK).mp hrz
     obtain ⟨hqKGe1, hqKLt, hCurPowNext, hcntNextLt⟩ :=
-      caSqrtPosInt_ediv_props (by omega) hcurK1 hqKDef (hremKDef.symm.trans hremK0) hCurPow hDenCur
+      caSqrtPosInt_ediv_props hpGe2 hcurK1 hqKDef (hremKDef.symm.trans hremK0) hCurPow hDenCur
     have hmlKOpt : (BiPool.At L.poolPtr stK ⋆ optCell64 remSlot remHK ⋆ Fp stK ⋆ cell64 rslot wRs ⋆
         CaFullAt stP acc accE ⋆ CaFullSlot fac ⋆ CaFullSlot resPtr ⋆ R) mlK := by
       simp only [optCell64, show remSlot ≠ 0#64 from hRemNz, ↓reduceIte]; fperm hmlK
@@ -1467,21 +1645,19 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
     rcases hDivN with h0 | ⟨_, hDenQN, hRemN⟩
     · exact absurd h0 hqnNz
     obtain ⟨_, hDenRemN⟩ := hRemN hRemNz
-    fsteps_straight; dsimp only [lift2]; rw [bv64_ofNat_add_one (by omega)]
-    exact ih1 (qK, qN, cnt + 1, qKZ, qKZ.ediv p, remN, qKZ.emod p, stN) mN (by dsimp only; omega)
+    fsteps_straight; dsimp only [lift2]
+    rw [bv64_ofNat_add_one (Nat.lt_trans hcntLt (by decide))]
+    have hDec : qKZ.toNat < curKZ.toNat := Int.ofNat_lt.mp (by
+      rw [so_int_toNat_eq (so_int_ge0_of_ge1 hqKGe1), so_int_toNat_eq (so_int_ge0_of_ge1 hcurK1)]
+      exact hqKLt)
+    exact ih1 (qK, qN, cnt + 1, qKZ, qKZ.ediv p, remN, qKZ.emod p, stN) mN hDec
       ⟨hqKGe1, rfl, rfl, hCurPowNext, hcntNextLt,
        ⟨hstN, PoolState.Extends.trans hPSK.2 hExtN⟩,
        BigInt.Denotes.mono hExtN hDenQK, hDenQN, hDenRemN⟩
       (by dsimp only [Mem1]; fperm hmNF)
   -- Inner loop 2: `pairs = cnt >> 1; while (pairs > 0) { sq_part = bi_mul(sq_part, ph); pairs--; }`
-  have hPairsBv : BitVec.ofNat 64 cnt >>> 1 = BitVec.ofNat 64 (cnt / 2) := by
-    apply BitVec.eq_of_toNat_eq
-    have hShr : (BitVec.ofNat 64 cnt >>> 1).toNat = (BitVec.ofNat 64 cnt).toNat / 2 := by
-      simp [Nat.shiftRight_eq_div_pow]
-    rw [hShr, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : cnt < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : cnt / 2 < 2 ^ 64)]
-  fsteps_straight; rw [hPairsBv]
+  have hcntLt64 : cnt < 2 ^ 64 := Nat.lt_trans hcntLt (by decide)
+  fsteps_straight; rw [caSqrtPosInt_pairs_bv hcntLt64]
   let St2 := BitVec 64 × Nat × Int × PoolState
   let Inv2 : St2 → Prop := fun ⟨sqM, pairs, sqMZ, stM⟩ =>
     pairs ≤ cnt / 2 ∧ 1 ≤ sqMZ ∧ sqMZ * (p : Int) ^ pairs = sqZ * (p : Int) ^ (cnt / 2) ∧
@@ -1501,8 +1677,9 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
   simp only [Blocks.get]; fsteps_straight; dsimp only [Mem2] at hmlM
   have hExt0M : stP.Extends stM := PoolState.Extends.trans hExt0K hPSM.2
   have hExt1M : st1.Extends stM := PoolState.Extends.trans hExt1K hPSM.2
-  have hpairsNat : (BitVec.ofNat 64 pairs).toNat = pairs := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hpairsLt64 : pairs < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_trans hpairsLe (Nat.div_le_self cnt 2)) hcntLt64
+  have hpairsNat : (BitVec.ofNat 64 pairs).toNat = pairs := fk_ofNat64 hpairsLt64
   fbranch hgt0 hle0
   · have hpPos : 0 < pairs := by
       rw [hpairsNat, show (0 : BitVec 64).toNat = 0 from rfl] at hgt0; exact hgt0
@@ -1522,18 +1699,18 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
     rw [show BitVec.ofNat 64 pairs - 1 = BitVec.ofNat 64 (pairs - 1) by
       apply BitVec.eq_of_toNat_eq
       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hpairsNat]; exact hpPos)), hpairsNat,
-        show (1 : BitVec 64).toNat = 1 from rfl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]]
-    have hPowStep : (sqMZ * (p : Int)) * (p : Int) ^ (pairs - 1) = sqZ * (p : Int) ^ (cnt / 2) := by
-      have hp1 : pairs = (pairs - 1) + 1 := by omega
-      rw [hp1, Int.pow_succ] at hSqPow; grind
-    have hsqMul1 : 1 ≤ sqMZ * (p : Int) := by
-      have := Int.mul_pos (by omega : (0 : Int) < sqMZ) (by omega : (0 : Int) < (p : Int)); omega
-    exact ih2 (sqM', pairs - 1, sqMZ * (p : Int), stM') mM' (by dsimp only; omega)
-      ⟨by omega, hsqMul1, hPowStep, ⟨hstM', PoolState.Extends.trans hPSM.2 hExtM'⟩, hDenSqM'⟩
+        show (1 : BitVec 64).toNat = 1 from rfl, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le pairs 1) hpairsLt64)]]
+    have hpGe1 : (1 : Int) ≤ (p : Int) := Int.ofNat_le.mpr (Nat.le_trans (by decide) hpGe2)
+    exact ih2 (sqM', pairs - 1, sqMZ * (p : Int), stM') mM' (Nat.sub_lt hpPos (by decide))
+      ⟨Nat.le_trans (Nat.sub_le pairs 1) hpairsLe, so_int_ge1_mul hsqM1 hpGe1,
+        caSqrtPosInt_pow_step hpPos hSqPow,
+        ⟨hstM', PoolState.Extends.trans hPSM.2 hExtM'⟩, hDenSqM'⟩
       (by dsimp only [Mem2]; fperm hmM'F)
   -- `pairs = 0`: now `sqMZ = sqZ * p^(cnt / 2)`, handle `(cnt & 1) != 0`
   have hp0 : pairs = 0 := by
-    rw [hpairsNat, show (0 : BitVec 64).toNat = 0 from rfl] at hle0; omega
+    rw [hpairsNat, show (0 : BitVec 64).toNat = 0 from rfl] at hle0
+    exact Nat.eq_zero_of_le_zero hle0
   have hSqEq : sqMZ = sqZ * (p : Int) ^ (cnt / 2) := by
     rw [hp0, Int.pow_zero, Int.mul_one] at hSqPow; exact hSqPow
   have hStep0M : CaStep st stM ar arP cs csP :=
@@ -1558,28 +1735,11 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
          BigInt.Denotes.mono (PoolState.Extends.trans hPSM.2 hExtMO) hDenCurK,
          hStO, hwfO, hscO, hDenO, hmO⟩)
     (fun Jodd hJodd => ?_)
-  fsteps_straight
-  have hMod2 : (BitVec.ofNat 64 cnt &&& 1).toNat = cnt % 2 := by
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, show (1 : BitVec 64).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega : cnt < 2 ^ 64), Nat.and_one_is_mod]
-  fbranch hOdd hEven
-  · have hCntOdd : cnt % 2 = 1 := by
-      have hne : (BitVec.ofNat 64 cnt &&& 1).toNat ≠ 0 := fun h => hOdd (by
-        apply BitVec.eq_of_toNat_eq; rw [h]; rfl)
-      rw [hMod2] at hne; omega
-    have hPowSplit : ((p : Int) ^ (cnt / 2)) * ((p : Int) ^ (cnt / 2)) * (p : Int) =
-      (p : Int) ^ cnt := by
-      rw [← Int.pow_add, ← Int.pow_succ]; congr 1; omega
-    have hProdOdd : sqMZ * sqMZ * curKZ * (radZ * (p : Int)) = n := by
-      rw [hSqEq]
-      have h1 : (sqZ * (p : Int) ^ (cnt / 2)) * (sqZ * (p : Int) ^ (cnt / 2)) * curKZ *
-        (radZ * (p : Int)) =
-          sqZ * sqZ * (curKZ * ((p : Int) ^ (cnt / 2) * (p : Int) ^ (cnt / 2) * (p : Int))) *
-            radZ := by
-        grind
-      rw [h1, hPowSplit, hCurPow, hProdEq]
+  fsteps_straight; fbranch hOdd hEven
+  · have hProdOdd := caSqrtPosInt_prod_odd hOdd hcntLt64 hSqEq hCurPow hProdEq
+    have hpGe1 : (1 : Int) ≤ (p : Int) := Int.ofNat_le.mpr (Nat.le_trans (by decide) hpGe2)
     refine wp_call_spec hSqrtSf ?_; dsimp only [vals, Arg.val]
-    refine ⟨L, stM, arP, csP, (p : Int), _, hPSM.1, hStepP.2.2.1, by omega,
+    refine ⟨L, stM, arP, csP, (p : Int), _, hPSM.1, hStepP.2.2.1, hpGe1,
       BigInt.Denotes.mono hExt1M hDenPh, fperm% hmlMCtx,
       fun rcS stS arS csS facE mS hrcS hStepS => ?_⟩
     dsimp only; refine ⟨fun h1S hwfF hscF hDenF hmS => ?_, fun h0S hmS => ?_⟩
@@ -1599,10 +1759,8 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
       dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ _ hmM2 => ?_, fun h0M hmM2 => ?_⟩
       · subst h1M; fguard; fsteps_straight
         have hmM2' := hmM2; fsep_apply [caFullAt_to_caFullSlot (p := fac)] at hmM2'
-        have hradMul1 : 1 ≤ radZ * (p : Int) := by
-          have := Int.mul_pos (by omega : (0 : Int) < radZ) (by omega : (0 : Int) < (p : Int))
-          omega
-        refine hJodd mM2 ⟨radZ * (p : Int), stM2, arM2, csM2, acc1, hradMul1, hProdOdd,
+        refine hJodd mM2 ⟨radZ * (p : Int), stM2, arM2, csM2, acc1,
+          so_int_ge1_mul hradGe1 hpGe1, hProdOdd,
           CaStep.trans hStep0S hStepM2, PoolState.Extends.trans hStepS.2.1 hStepM2.2.1,
           hwfM, hscM hscAccS hscF, ?_, fperm% hmM2'⟩
         rw [hDenM _ _
@@ -1612,17 +1770,8 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
     · subst h0S; fguard; fsteps_straight
       exact hFail stS arS csS _ mS (CaStep.trans hStep0M hStepS) (fperm% hmS)
   · fsteps_straight
-    have hCntEven : cnt % 2 = 0 := by
-      have h0 : (BitVec.ofNat 64 cnt &&& 1).toNat = 0 := by rw [hEven]; rfl
-      rwa [hMod2] at h0
-    have hPowSplit : ((p : Int) ^ (cnt / 2)) * ((p : Int) ^ (cnt / 2)) = (p : Int) ^ cnt := by
-      rw [← Int.pow_add]; congr 1; omega
-    have hProdEven : sqMZ * sqMZ * curKZ * radZ = n := by
-      rw [hSqEq]
-      have h1 : (sqZ * (p : Int) ^ (cnt / 2)) * (sqZ * (p : Int) ^ (cnt / 2)) * curKZ * radZ =
-          sqZ * sqZ * (curKZ * ((p : Int) ^ (cnt / 2) * (p : Int) ^ (cnt / 2))) * radZ := by grind
-      rw [h1, hPowSplit, hCurPow, hProdEq]
-    exact hJodd mlM ⟨radZ, stM, arP, csP, accE, hradGe1, hProdEven, hStep0M,
+    exact hJodd mlM ⟨radZ, stM, arP, csP, accE, hradGe1,
+      caSqrtPosInt_prod_even hEven hcntLt64 hSqEq hCurPow hProdEq, hStep0M,
       PoolState.Extends.refl stM, hwfAcc, hscAcc, hDenAcc, fperm% hmlMCtx⟩
 
 theorem ca_sqrt_pos_int_wp (Γ : Env)
@@ -1721,7 +1870,7 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
     have hStep06 : CaStep st st0 ar ar5 cs cs :=
       CaStep.of_poly ⟨hPS0.1, hPS0.2, har5, ArenaState.Extends.trans hExt04 hExt5⟩
     have hOneDen0 : BigInt.Denotes st0 3#64 1 :=
-      Or.inl ⟨by unfold isInlineInt; omega, by unfold encodeInline; decide⟩
+      Or.inl ⟨so_inline_one, by unfold encodeInline; decide⟩
     -- Trial division loop `while (p <= 1000 && bi_cmp(pool, cur, BI_ONE) > 0)`
     let InvP : Nat × BitVec 64 × BitVec 64 × Int × Int × Int × PoolState × ArenaState × CaCtxState ×
       CaElemRef × BitVec 64 → Prop :=
@@ -1746,20 +1895,21 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
       (fun Jp hJp => by
         fsteps_straight
         refine hJp (2, 3#64, nH, 1, n, 1, st0, ar5, cs, .rat 1, wRm) m6
-          ⟨by decide, by decide, by decide, hnGe1, by decide, by omega, hOneDen0,
+          ⟨by decide, by decide, by decide, hnGe1, by decide,
+           by rw [Int.one_mul, Int.one_mul, Int.mul_one], hOneDen0,
            BigInt.Denotes.mono hPS0.2 hDenN, hStep06, trivial, caFieldScale_zero hcsWf, ?_⟩
           (by dsimp only [MemP]; fperm hm6)
         simp only [caDen]; congr 1; apply CComplex.ext
         · rw [Rat.intCast_one, CReal.ofRat_one]
-          exact
-            (CReal.eq_of_sq_eq (cSqrt_nonneg _) (by grind)
-              (by rw [cSqrt_mul_self (by grind)]; grind)).symm
+          have h01 : (0 : CReal) ≤ 1 := by
+            rw [← CReal.ofRat_zero, ← CReal.ofRat_one]
+            exact (CReal.ofRat_le_iff 0 1).mpr (by decide)
+          exact (CReal.eq_of_sq_eq (cSqrt_nonneg _) h01
+            (by rw [cSqrt_mul_self h01, CReal.mul_one])).symm
         · rfl)
       (fun Jp ⟨p, sqH, curH, sqZ, curZ, radZ, stP, arP, csP, accE, wRem⟩ mlP
         ⟨hpGe2, hpLe, hsqGe1, hcurGe1, hradGe1, hProdEq, hDenSq, hDenCur, hStepP, hwfAcc, hscAcc,
           hDenAcc⟩ hmlP ihP => ?_)
-    have hpNat : (BitVec.ofNat 64 p).toNat = p := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hcsPWf : csP.Wf L :=
       (caCtxFullAt_unpack
         (by dsimp only [MemP] at hmlP; fperm hmlP :
@@ -1813,27 +1963,26 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
               (CaStep.trans (CaStep.trans hStep0Z hStepM) (CaStep.of_arena hStepM.1 harF hExtF))).1
                 rfl
               hwfM (hscM hscAE (caFieldScale_zero hcsEWf)) ?_ (fperm% hmF)
-            rw [hDenM _ _ hDenAE rfl]
+            rw [hDenM _ _ hDenAE rfl, so_ccomplex_mul_real_zero]
             congr 1; apply CComplex.ext
-            · dsimp only [CComplex.cMul]
-              have hsqNN : (0 : CReal) ≤ CReal.ofRat (sqZ' : Rat) :=
-                (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (by omega))
+            · have hsqNN : (0 : CReal) ≤ CReal.ofRat (sqZ' : Rat) :=
+                (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (so_int_ge0_of_ge1 hsqE))
               have hradNN : (0 : CReal) ≤ CReal.ofRat (radZ' : Rat) :=
-                (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (by omega))
+                (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (so_int_ge0_of_ge1 hradE))
               rw [show CReal.ofRat (n : Rat) =
                 (CReal.ofRat (sqZ' : Rat) * CReal.ofRat (sqZ' : Rat)) * CReal.ofRat (radZ' : Rat) by
                 rw [← CReal.ofRat_mul, ← CReal.ofRat_mul, ← Rat.intCast_mul, ← Rat.intCast_mul,
                   hEqN],
                 cSqrt_mul_nonneg (CReal.mul_nonneg hsqNN hsqNN) hradNN,
-                  cSqrt_sq_nonneg hsqNN]; grind
-            · dsimp only [CComplex.cMul]; grind
+                cSqrt_sq_nonneg hsqNN, CReal.mul_comm]
+            · rfl
           · subst h0M; fsteps_straight
             exact hFail stM arM csM _ mM (CaStep.trans hStep0Z hStepM) (fperm% hmM))
         (fun Jfin hJfin => ?_)
       obtain ⟨Fp1, hSpP1, hMoP1, hReP1⟩ :=
         caCtxFullAt_split_pool (fperm% hmlP : (CaCtxFullAt L ctx stP arP csP ⋆ _) mlP)
       have hOneDenP : BigInt.Denotes stP 3#64 1 :=
-        Or.inl ⟨by unfold isInlineInt; omega, by unfold encodeInline; decide⟩
+        Or.inl ⟨so_inline_one, by unfold encodeInline; decide⟩
       refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
       refine ⟨stP, curZ, 1, _, hStepP.1, hDenCur, hOneDenP, fperm% hSpP1, ?_⟩
       dsimp only; fsteps_straight; fbranch hGt1 hLe1
@@ -1878,21 +2027,24 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
           have hm2Acc := hm2Ctx; fsep_apply [CaFullAt.mono (p := acc) hPS12.2] at hm2Acc
           have hr1Pos : 1 ≤ r1Z := by
             by_cases h0 : r1Z = 0
-            · rw [h0] at hr1Sq; omega
-            · omega
-          have hsqR1Pos : 1 ≤ sqZ * r1Z := by
-            have := Int.mul_pos (by omega : (0 : Int) < sqZ) (by omega : (0 : Int) < r1Z); omega
+            · rw [h0, Int.zero_mul] at hr1Sq
+              exact absurd (hr1Sq ▸ hcurGe1) (by decide)
+            · exact Int.add_one_le_iff.mpr (so_int_lt_of_le_ne hr1Ge0 (Ne.symm h0))
+          have hsqR1Pos : 1 ≤ sqZ * r1Z := so_int_ge1_mul hsqGe1 hr1Pos
           fsteps_straight
           exact hJc (sqH', sqZ * r1Z, radZ, st2, arP, csP, accE, r1H) m2
-            ⟨hsqR1Pos, hradGe1, by grind, hDenSq',
+            ⟨hsqR1Pos, hradGe1,
+             by rw [show (sqZ * r1Z) * (sqZ * r1Z) * radZ = sqZ * sqZ * (r1Z * r1Z) * radZ by
+                  ac_rfl, hr1Sq, hProdEq],
+             hDenSq',
              CaStep.trans hStepP (CaStep.of_pool hPS12 hStepP.2.2.1), hwfAcc, hscAcc, hDenAcc,
              fperm% hm2Acc⟩
         · subst h01; fguard
           have hStep1 := CaStep.trans hStepP (CaStep.of_pool hPS1 hStepP.2.2.1)
           refine wp_call_spec hSqrtSf ?_; dsimp only [vals, Arg.val]
           refine
-            ⟨L, st1, arP, csP, curZ, _, hPS1.1, hStepP.2.2.1, by
-                omega, BigInt.Denotes.mono hPS1.2 hDenCur,
+            ⟨L, st1, arP, csP, curZ, _, hPS1.1, hStepP.2.2.1, hcurGe1,
+              BigInt.Denotes.mono hPS1.2 hDenCur,
             fperm% hm1, fun rcS stS arS csS facE mS hrcS hStepS => ?_⟩
           dsimp only; refine ⟨fun h1S hwfF hscF hDenF hmS => ?_, fun h0S hmS => ?_⟩
           · subst h1S; fguard
@@ -1922,42 +2074,28 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
             dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ _ hmM => ?_, fun h0M hmM => ?_⟩
             · subst h1M; fguard; fsteps_straight
               have hmM1 := hmM; fsep_apply [caFullAt_to_caFullSlot (p := fac)] at hmM1
-              have hradCur1 : 1 ≤ radZ * curZ := by
-                have :=
-                  Int.mul_pos (by omega : (0 : Int) < radZ) (by omega : (0 : Int) < curZ); omega
+              have hradCur1 : 1 ≤ radZ * curZ := so_int_ge1_mul hradGe1 hcurGe1
               refine hJc (sqH, sqZ, radZ * curZ, stM, arM, csM, acc1, wRs) mM
-                ⟨hsqGe1, hradCur1, by grind,
+                ⟨hsqGe1, hradCur1,
+                 by rw [show sqZ * sqZ * (radZ * curZ) = sqZ * sqZ * curZ * radZ by ac_rfl,
+                      hProdEq],
                  BigInt.Denotes.mono
                    (PoolState.Extends.trans hPS1.2 (PoolState.Extends.trans hStepS.2.1 hStepM.2.1))
                      hDenSq,
                  CaStep.trans hStep0S hStepM, hwfM, hscM hscAccS hscF, ?_, fperm% hmM1⟩
-              rw [hDenM _ _
-                (caDen_mono_ctx hcsPWf hcsPS hDenAcc) hDenF]
-              congr 1; apply CComplex.ext
-              · dsimp only [CComplex.cMul]
-                have hrNN : (0 : CReal) ≤ CReal.ofRat (radZ : Rat) :=
-                  (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (by omega))
-                have hcNN : (0 : CReal) ≤ CReal.ofRat (curZ : Rat) :=
-                  (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (by omega))
-                rw [show CReal.ofRat ((radZ * curZ : Int) : Rat) = CReal.ofRat (radZ : Rat) *
-                  CReal.ofRat (curZ : Rat) by
-                  rw [Rat.intCast_mul, CReal.ofRat_mul], cSqrt_mul_nonneg hrNN hcNN]; grind
-              · dsimp only [CComplex.cMul]; grind
+              rw [hDenM _ _ (caDen_mono_ctx hcsPWf hcsPS hDenAcc) hDenF,
+                so_ccomplex_mul_sqrt_int (so_int_ge0_of_ge1 hradGe1) (so_int_ge0_of_ge1 hcurGe1)]
             · subst h0M; fguard; fsteps_straight
               exact hFail stM arM csM _ mM (CaStep.trans hStep0S hStepM) (fperm% hmM)
           · subst h0S; fguard; fsteps_straight
             exact hFail stS arS csS _ mS (CaStep.trans hStep1 hStepS) (fperm% hmS)
       · fsteps_straight
-        have hcurEq1 : curZ = 1 := by
-          have hle : curZ ≤ 1 := by
-            by_cases hgt : 1 < curZ
-            · exfalso; have := cmpInt64_gt_zero_iff_so.mpr hgt; omega
-            · omega
-          omega
+        have hcurEq1 : curZ = 1 :=
+          Int.le_antisymm (Int.le_of_not_gt fun hgt =>
+            Int.not_lt.mpr hLe1 (cmpInt64_gt_zero_iff_so.mpr hgt)) hcurGe1
         exact hJfin (sqH, sqZ, radZ, stP, arP, csP, accE, wRs) mlP
-          ⟨hsqGe1, hradGe1, by
-              rw [hcurEq1] at hProdEq; grind, hDenSq, hStepP, hwfAcc, hscAcc, hDenAcc,
-                                         fperm% hmlP⟩)
+          ⟨hsqGe1, hradGe1, by rw [hcurEq1, Int.mul_one] at hProdEq; exact hProdEq,
+           hDenSq, hStepP, hwfAcc, hscAcc, hDenAcc, fperm% hmlP⟩)
       (fun Jexit hJexit => ?_)
     -- Loop condition `p <= 1000 && bi_cmp(pool, cur, BI_ONE) > 0`
     exact caSqrtPosInt_div_step Γ hCmp hFromI64 hDivMod hBiMul hSqrtSf hCaMul
@@ -1965,8 +2103,10 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
       hDenAcc (fperm% hmlP) hFail hJexit
       (fun p' sqH' curH' sqZ' curZ' radZ' st' ar' cs' accE' wRem' m' hpLt hpLe' hsq' hcur' hrad'
         hProd' hDSq' hDCur' hSt' hwf' hsc' hDen' hm' =>
-        ihP (p', sqH', curH', sqZ', curZ', radZ', st', ar', cs', accE', wRem') m' (by omega)
-          ⟨by omega, hpLe', hsq', hcur', hrad', hProd', hDSq', hDCur', hSt', hwf', hsc', hDen'⟩
+        ihP (p', sqH', curH', sqZ', curZ', radZ', st', ar', cs', accE', wRem') m'
+          (Nat.sub_lt_sub_left (Nat.lt_of_lt_of_le hpLt hpLe') hpLt)
+          ⟨Nat.le_of_lt (Nat.lt_of_le_of_lt hpGe2 hpLt), hpLe', hsq', hcur', hrad', hProd', hDSq',
+            hDCur', hSt', hwf', hsc', hDen'⟩
           (by dsimp only [MemP]; fperm hm'))
 
 #assert_std3 ca_bi_isqrt_exact_wp

@@ -34,6 +34,7 @@ namespace LeanQbe.T.Bootstrap0
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 open Std Std.ExtHashMap
 
 /-! ## 1. Target Postcondition, Worklist Splitting, & Frame Helpers -/

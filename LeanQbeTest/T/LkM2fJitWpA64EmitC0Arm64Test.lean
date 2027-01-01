@@ -46,6 +46,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.LkM2fJitWpA64EmitC0Arm64Test
 
+open Kraken.AArch64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Examples.LeanKernel.Accel
@@ -110,10 +111,10 @@ private noncomputable def vmCs2 : List (CompiledChunk armTarget armLegalTarget [
 private noncomputable def vmCs3 : List (CompiledChunk armTarget armLegalTarget [] 0) :=
   s3Cert.chunks
 
-private noncomputable def vmDs0 : _root_.Program := chunksCode vmCs0
-private noncomputable def vmDs1 : _root_.Program := chunksCode vmCs1
-private noncomputable def vmDs2 : _root_.Program := chunksCode vmCs2
-private noncomputable def vmDs3 : _root_.Program := chunksCode vmCs3
+private noncomputable def vmDs0 : Kraken.AArch64.Program := chunksCode vmCs0
+private noncomputable def vmDs1 : Kraken.AArch64.Program := chunksCode vmCs1
+private noncomputable def vmDs2 : Kraken.AArch64.Program := chunksCode vmCs2
+private noncomputable def vmDs3 : Kraken.AArch64.Program := chunksCode vmCs3
 
 private theorem jitWpEmitArm64Chunks_eq :
     jitWpEmitArm64Cert.chunks = vmCs0 ++ (vmCs1 ++ (vmCs2 ++ vmCs3)) := rfl

@@ -46,6 +46,7 @@ SUITE_ORDER: tuple[str, ...] = (
     "./test/compiler/run.sh",
     "./native/check.sh",
     "./scripts/tier1_check.sh",
+    "./scripts/tier1_check.sh --suite sundance",
     "./bv_decide_qbe/scripts/check.sh",
     "./tools/cec/test_cec_tools.sh",
     "./tools/cec/test_cec_pair_tools.sh",
@@ -232,6 +233,17 @@ def select_suites(
             r"^LeanQbe/T/(?:Amd64|Arm64)/Examples/NativeCec", f
         ):
             selected.add("./scripts/tier1_check.sh")
+        elif f.startswith((
+            "LeanQbe/T/Examples/Sundance/",
+            "LeanQbe/T/Examples/Cpc/Wire/",
+            "LeanQbe/T/Examples/Cpc/CheckCore/",
+        )) or re.match(r"^LeanQbe/T/(?:Amd64|Arm64)/Examples/NativeCheckCoreExt", f):
+            selected.add("./scripts/tier1_check.sh --suite sundance")
+        elif f == "lean-toolchain":
+            selected.update({
+                "./test/run.sh", "./test/arm64/run.sh", "./test/kissat/run.sh",
+                "./scripts/tier1_check.sh",
+            })
         elif f.startswith("bv_decide_qbe/"):
             selected.add("./bv_decide_qbe/scripts/check.sh")
         elif f.startswith("tools/cpc/"):
@@ -312,6 +324,8 @@ def select_suites(
             # Core compiler / IR / toolchain / unknown file -> fail closed.
             selected.update({"./test/run.sh", "./test/arm64/run.sh", "./test/kissat/run.sh"})
 
+    if "./scripts/tier1_check.sh" in selected:
+        selected.discard("./scripts/tier1_check.sh --suite sundance")
     return [s for s in SUITE_ORDER if s in selected]
 
 

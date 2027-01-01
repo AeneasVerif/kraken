@@ -57,8 +57,8 @@ run_cmd do
   let imgNm := ns ++ `cceImg
   let shardNs := imgNm ++ `shards
   let rcE := mkConst ``LeanQbe.T.Asm.RelaxChoices.allRel32
-  let dirTy := mkConst ``_root_.Directive
-  let progTy := mkConst ``_root_.Program
+  let dirTy := mkConst ``Kraken.X64.Directive
+  let progTy := mkConst ``Kraken.X64.Program
   let (progE, exportsE) ← liftTermElabM do
     let progE ← elabChecked (← `(LeanQbe.T.LinkedCert.code cceX64Cert)) progTy
     let exportsE ← elabChecked

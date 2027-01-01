@@ -35,6 +35,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.W2R1AddrSumP4Test
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## Shared Test IR Functions -/

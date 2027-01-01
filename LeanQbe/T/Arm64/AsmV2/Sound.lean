@@ -17,6 +17,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.AsmV2
 
+open Kraken.AArch64
+
 local syntax "slots_fit!" (ppSpace term)? : tactic
 local macro_rules
   | `(tactic| slots_fit! $hf:term) => `(tactic| (rw [$hf:term]; slots_fit!))
@@ -77,10 +79,10 @@ private theorem resolveAddSubImm12_sound
               obtain ⟨tgtPc, hlab, _, hlo⟩ := hPage rp l pg lo hgp hrp
               exact ⟨hlt, Or.inr ⟨rfl, l, tgtPc, rfl, hlab, hlo⟩⟩
             · simp only [hlt, ↓reduceIte] at h; cases h
-    | int64 _ | before_current_instruction | after_current_instruction
+    | int64 _ | after_current_instruction
     | add _ _ | sub _ _ | pg_hi21 _ | lo12 _ =>
       exact resolveAddSubImm12_uimm h
-  | label _ | int64 _ | before_current_instruction | after_current_instruction
+  | label _ | int64 _ | after_current_instruction
   | add _ _ | sub _ _ | pg_hi21 _ =>
     exact resolveAddSubImm12_uimm h
 
@@ -513,7 +515,7 @@ private theorem resolveAdrTarget_sound {pc : Nat} {labels : String → Option Na
     refine ⟨hlt, ?_⟩
     show signedAdrDelta (raw / 4) (raw % 4) = i.toInt
     unfold signedAdrDelta; rw [hrec, hse]
-  | before_current_instruction | after_current_instruction
+  | after_current_instruction
   | add _ _ | sub _ _ | pg_hi21 _ | lo12 _ =>
     cases h
 
@@ -555,7 +557,7 @@ private theorem resolveAdrpTarget_sound
         obtain ⟨tgtPc, hlab, hpg, _⟩ := hPage rp l pg lo hgp hrp
         refine ⟨hlt, tgtPc, hlab, ?_⟩
         unfold signedAdrDelta; rw [hrec, hse, hpg]
-  | before_current_instruction | after_current_instruction
+  | after_current_instruction
   | add _ _ | sub _ _ | pg_hi21 _ | lo12 _ =>
     cases h
 
@@ -1146,7 +1148,7 @@ public theorem encodeInstr_sound_withPage
       exact selectDp3Reg_sound .umulh .W64 ⟨_, rfl, rfl, rfl, rfl, rfl⟩ hsel
     | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
     | UMSUBL _ _ _ _ | BIC_s _ _ _ | EON_s _ _ _ | BICS_s _ _ _ | BFM _ _ _ _ | REV32 _ _
-    | CCMN_reg _ _ _ _ =>
+    | CCMN_reg _ _ _ _ | DMB _ | DSB _ | ISB =>
       cases hsel
 
 private theorem noPageRelInstr_of_encodeInstr_none_local
@@ -1160,7 +1162,7 @@ private theorem noPageRelInstr_of_encodeInstr_none_local
   | ADRP _ tgt =>
     cases tgt with
     | label _ => cases henc
-    | int64 _ | before_current_instruction | after_current_instruction
+    | int64 _ | after_current_instruction
     | add _ _ | sub _ _ | pg_hi21 _ | lo12 _ => rfl
   | ADD_e _ _ rhs =>
     cases rhs with
@@ -1171,9 +1173,9 @@ private theorem noPageRelInstr_of_encodeInstr_none_local
       | lo12 inner =>
         cases inner with
         | label _ => cases sh <;> cases henc
-        | int64 _ | before_current_instruction | after_current_instruction
+        | int64 _ | after_current_instruction
         | add _ _ | sub _ _ | pg_hi21 _ | lo12 _ => rfl
-      | label _ | int64 _ | before_current_instruction | after_current_instruction
+      | label _ | int64 _ | after_current_instruction
       | add _ _ | sub _ _ | pg_hi21 _ => rfl
   | _ => rfl
 
@@ -1227,6 +1229,7 @@ every instruction word in `bytes` decodes under `ArmXmlSpec` and matches `Kraken
     DirsBytesSound choices bytes labels poolAddr rest (pc + 4)
   | .byteArray _ :: _, _ => False
   | .word _ _ :: _, _ => False
+  | .align _ _ :: _, _ | .nop _ :: _, _ | .nops _ :: _, _ => False
 
 /-- 4 KiB page-aligned (`baseAddr % 4096 = 0`) counterpart of `DirsBytesSound` using
 `ArmMatchesKrakenPage` (for `assembleArm64Ro`, which emits `ADRP + ADD :lo12:` label references). -/
@@ -1246,6 +1249,7 @@ every instruction word in `bytes` decodes under `ArmXmlSpec` and matches `Kraken
     DirsBytesSoundPage choices bytes labels poolAddr rest (pc + 4)
   | .byteArray _ :: _, _ => False
   | .word _ _ :: _, _ => False
+  | .align _ _ :: _, _ | .nop _ :: _, _ | .nops _ :: _, _ => False
 
 private def Pass1Inv (st : Pass1State) : Prop :=
   st.pc % 4 = 0 ∧
@@ -1373,7 +1377,7 @@ private theorem pass1Aux_inv (choices : RelaxChoices) :
         exact ⟨h4, by rw [hpc1]; omega⟩
       · intro l'
         rw [hmap1, hrev1]; exact hmap l'
-    | byteArray _ | word _ _ => cases h
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h
 
 private theorem pass1Aux_label_recorded (choices : RelaxChoices) :
     ∀ (dirs : List Directive) (st st' : Pass1State) (l : String) (off : Nat),
@@ -1387,7 +1391,7 @@ private theorem pass1Aux_label_recorded (choices : RelaxChoices) :
     | instr ins =>
       rcases pass1Aux_instr_step h with ⟨st1, _, _, hrev1, h⟩
       exact pass1Aux_label_recorded choices rest st1 st' l off (hrev1.symm ▸ hmem) h
-    | byteArray _ | word _ _ => cases h
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h
 
 private theorem pass1Aux_pc_eq (choices : RelaxChoices)
     (rPage? : Option (Nat → String → Except String (Int × Nat)) := none) :
@@ -1420,7 +1424,7 @@ private theorem pass1Aux_pc_eq (choices : RelaxChoices)
         rw [← hpc1] at h2
         exact pass1Aux_pc_eq choices rPage? rest st1 st' rLbl rPool _ buf' endPc h1 h2
           (by rw [size_pushU32LE, hsz, hpc1])
-    | byteArray _ | word _ _ => cases h1
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h1
 
 private theorem pass2Aux_read_lt (choices : RelaxChoices)
     (rLbl : Nat → String → Except String Int)
@@ -1447,7 +1451,7 @@ private theorem pass2Aux_read_lt (choices : RelaxChoices)
         rw [henc] at h; dsimp only [Except.bind] at h
         rw [pass2Aux_read_lt choices rLbl rPool rPage? rest _ _ buf' endPc off h
           (by rw [size_pushU32LE]; omega), readU32LE_pushU32LE_lt buf word hle]
-    | byteArray _ | word _ _ => cases h
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h
 
 private theorem nopWord_decode :
     decodeWord nopWord =
@@ -1537,7 +1541,7 @@ private theorem pass2Aux_sound (choices : RelaxChoices)
         rw [← hpc1] at h2
         exact pass2Aux_sound choices stEnd rLbl rPool rPage? labels poolAddr hLabelsMem hLbl hPool
           hPage rest st1 _ buf' endPc h1 h2 (by rw [size_pushU32LE, hsz, hpc1])
-    | byteArray _ | word _ _ => cases h1
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h1
 
 private theorem pass1Aux_pc_le (choices : RelaxChoices) :
     ∀ (dirs : List Directive) (st stEnd : Pass1State),
@@ -1551,7 +1555,7 @@ private theorem pass1Aux_pc_le (choices : RelaxChoices) :
     | instr ins =>
       rcases pass1Aux_instr_step h with ⟨st1, hpc1, _, _, h⟩
       have := pass1Aux_pc_le choices rest st1 stEnd h; omega
-    | byteArray _ | word _ _ => cases h
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h
 
 private theorem dirsBytesSoundPage_ext (choices : RelaxChoices) (buf1 buf2 : ByteArray)
     (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat) (bound : Nat)
@@ -1581,7 +1585,7 @@ private theorem dirsBytesSoundPage_ext (choices : RelaxChoices) (buf1 buf2 : Byt
       rw [← hpc1]
       exact dirsBytesSoundPage_ext choices buf1 buf2 labels poolAddr bound hread
         rest st1 stEnd h1 hbd hrest
-    | byteArray _ | word _ _ => cases h1
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h1
 
 private theorem dirsBytesSound_of_page_none (choices : RelaxChoices)
     (rLbl : Nat → String → Except String Int) (rPool : Nat → ConstExpr → Except String Int)
@@ -1607,6 +1611,8 @@ private theorem dirsBytesSound_of_page_none (choices : RelaxChoices)
           h2 hrest⟩
   | .byteArray _ :: _, _, _, _, _, _, h => False.elim h
   | .word _ _ :: _, _, _, _, _, _, h => False.elim h
+  | .align _ _ :: _, _, _, _, _, _, h | .nop _ :: _, _, _, _, _, _, h
+  | .nops _ :: _, _, _, _, _, _, h => False.elim h
 
 private theorem list_idxOf?_getElem {α : Type} [BEq α] [LawfulBEq α] :
     ∀ (xs : List α), xs.Nodup → ∀ (i : Nat) (hi : i < xs.length), xs.idxOf? xs[i] = some i
@@ -1692,7 +1698,7 @@ private theorem pass1Aux_poolInv (choices : RelaxChoices) :
               constructor
               · intro hc; rcases hc with rfl | hm; exact Or.inr rfl; exact Or.inl hm
               · intro hm; rcases hm with hm | rfl; exact Or.inr hm; exact Or.inl rfl
-    | byteArray _ | word _ _ => cases h
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h
 
 private theorem resolvePoolAt_sound (st : Pass1State) (hnd : st.poolVals.toList.Nodup)
     (poolStart pc : Nat) (expr : ConstExpr) (d : Int) (err1 err2 err3 : String)

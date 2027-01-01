@@ -52,6 +52,7 @@ section
 
 namespace LeanQbeTest.T.Arm64W6ABTest
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
 

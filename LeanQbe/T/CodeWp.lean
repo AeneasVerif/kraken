@@ -37,7 +37,8 @@ structure CodeSem (Instr Const Data State : Type) (Effects : Type u) where
   step1 : Executable Instr Const → State → @_root_.Post State → Prop
   inert_of_size_zero : ∀ {p : Program Instr Const} [l : Layout p] {k : Nat}
     {d : Directive Instr Const}, p[k]? = some d → l.size k = 0 →
-    ∀ s r next jmp, dirInterp p.toExecutable d s r next jmp = next s
+    ∀ s (r : Std.Rco Int64), r.lower = r.upper →
+      ∀ next jmp, dirInterp p.toExecutable d s r next jmp = next s
   step1_of_zeroSizePrefix : ∀ {p : Program Instr Const} [Layout p] {pc : Int64}
     {d : Directive Instr Const} {sz : Nat},
     ZeroSizePrefix (p.toExecutable.directivesAtAddress pc) [{ directive := d, size := sz }] →
@@ -148,11 +149,11 @@ theorem CodeHost.eventually_of_interp [hHost : CodeHost Instr Const] {k : Nat}
     apply Eventually.done
     rw [hsize] at h
     dsimp only [CodeHost.exe, CodeHost.addrOf] at h
-    have hsize' : (inferInstance : Layout hHost.prog).size k = 0 := hsize
-    rw [sem.inert_of_size_zero hdp.cons.1 hsize'] at h
     have h0 : hHost.prog.toExecutable.addrOf k + Int64.ofNat 0 =
         hHost.prog.toExecutable.addrOf k := by simp
     rw [h0] at h
+    have hsize' : (inferInstance : Layout hHost.prog).size k = 0 := hsize
+    rw [sem.inert_of_size_zero hdp.cons.1 hsize' _ _ rfl] at h
     exact (sem.all_done post _).mp h
   | _ + 1 =>
     refine Eventually.step _ post ?_ fun _ hb => Eventually.done _ hb

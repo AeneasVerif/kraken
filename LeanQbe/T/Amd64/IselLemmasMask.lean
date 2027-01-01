@@ -17,7 +17,7 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 abbrev SelectPost (z32 : Bool) (w : Width) (rd : Reg64) (want : BitVec w.bits)
     (clob : FlagMask) (s s' : MachineData) : Prop :=

@@ -40,6 +40,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.W3X64CmovMaskScrTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbeTest.T.X64DirPreds LeanQbeTest.T.Common.AxiomAudit
 

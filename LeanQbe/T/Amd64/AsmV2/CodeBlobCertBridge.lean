@@ -24,7 +24,7 @@ namespace LeanQbe.T.Amd64.AsmV2
 
 open Kraken (Labels)
 open LeanQbe.T
-open LeanQbe.T.Asm
+open LeanQbe.T.Asm Kraken.X64
 open LeanQbe.T.LinkRec
 open LeanQbe.T.Amd64
 
@@ -49,7 +49,7 @@ public theorem linkedCert_codeBlob_sound
     (hasm : assembleX64With rc cert.code entry? = .ok blob) (baseAddr : Int64)
     (Γ : Env) (hacyc : mod.checkAcyclic = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
     (hwp : ∀ f ∈ mod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
-    ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
+    ∃ (effProg : Program) (k₀ : Nat) (h : _root_.Host),
       h.prog = effProg ∧
       h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
       cert.code.IsInfixAt h.prog k₀ ∧
@@ -81,7 +81,7 @@ public theorem linkedCertScc_codeBlob_sound
     {rc : RelaxChoices} {entry? : Option String} {blob : CodeBlob}
     (hasm : assembleX64With rc cert.code entry? = .ok blob) (baseAddr : Int64)
     (hwf : ∀ f ∈ mod.fns, f.Wf) :
-    ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
+    ∃ (effProg : Program) (k₀ : Nat) (h : _root_.Host),
       h.prog = effProg ∧
       h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
       cert.code.IsInfixAt h.prog k₀ ∧

@@ -968,7 +968,7 @@ variable {Instr Const Env : Type}
     (prog : List (Kraken.Directive Instr Const)) (k : Nat) (env : Env) : Bool :=
   if _hk : k < prog.length then
     match prog[k] with
-    | .byteArray _ | .word _ _ => false
+    | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
     | .label lbl =>
       match fn.lookupInv lbl with
       | some invEnv => cfg.le env invEnv
@@ -1072,7 +1072,8 @@ listed in each function's `indTargets`. -/
   | 0, _, _, inv => inv
   | fuel + 1, k, env, inv =>
     match prog[k]? with
-    | none | some (.byteArray _) | some (.word _ _) => inv
+    | none | some (.byteArray _) | some (.word _ _)
+    | some (.align _ _) | some (.nop _) | some (.nops _) => inv
     | some (.label lbl) =>
       if inv.any (fun p => p.1 == lbl) then mergeLabelEnvGen cfg.join inv lbl env
       else inferWalkAuxGen cfg scrSizes fns frameBound prog fuel (k + 1) env inv
@@ -1120,7 +1121,7 @@ public theorem findLabelIdxGen_getElem? {prog : List (Kraken.Directive Instr Con
   | label l =>
     rw [hd] at hpred; dsimp only [isLabelDirGen] at hpred
     have hl := beq_iff_eq.mp hpred; subst hl; rfl
-  | instr _ | byteArray _ | word _ _ => rw [hd] at hpred; cases hpred
+  | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => rw [hd] at hpred; cases hpred
 
 end CtCheck
 
@@ -1426,7 +1427,7 @@ public theorem ctCheckWalk_sound_ind_gen
       have hwalkStep : checkWalkGen cfg (scrBufs.map (fun b => b.2.length)) fns fn code k env =
           if hk : k < code.length then
             match code[k] with
-            | .byteArray _ | .word _ _ => false
+            | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
             | .label lbl =>
               match fn.lookupInv lbl with
               | some invEnv => cfg.le env invEnv
@@ -1476,7 +1477,7 @@ public theorem ctCheckWalk_sound_ind_gen
       by_cases hklt : k < code.length
       · simp only [hklt, ↓reduceDIte] at hwalk
         cases hdk : code[k] with
-        | byteArray _ | word _ _ => rw [hdk] at hwalk; cases hwalk
+        | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => rw [hdk] at hwalk; cases hwalk
         | label lbl =>
           rw [hdk] at hwalk; dsimp only at hwalk
           have hpk : code[k]? = some (.label lbl) := by rw [List.getElem?_eq_getElem hklt, hdk]

@@ -1,0 +1,36 @@
+# One per line: <module to import> <fully qualified constant>.
+# Track A Verified Pure-GPR Dual-Arch ISO 10303-21 STEP Parser & Scene Importer
+# (35 pure-GPR fns, 7 public exports, 0 externs, 0 exits, 0 rodata, 0 relocations,
+#  Amd64 17,196 B, exact S6 real-literal & StepExportV3 round-trip math, closed
+#  ModuleOk + QbeUnit, dual-arch Amd64 + Arm64 byteSem realizations & unconditional
+#  ByteSteps total correctness; all <= std3, 0 sorry, 100% #assert_std3).
+# All 25 arch-free headline theorems below are live-verified `audit_axioms --strict-std3`
+# bad=0; both `{Amd64,Arm64}.NativeBRepStepImport.brepStepImportReal` and all 18 dual-arch
+# `{Amd64,Arm64}.NativeBRepStepImportSoundness` ByteSteps theorems & concrete witnesses
+# carry passing in-file `#assert_std3` and arch-isolated `#print axioms <= std3`.
+
+LeanQbe.T.Examples.BRep.Proofs.StepImportMath LeanQbe.T.Examples.BRep.Proofs.stepImp_parse_fixed_s6_exact
+LeanQbe.T.Examples.BRep.Proofs.StepImportMath LeanQbe.T.Examples.BRep.Proofs.stepImp_parse_fixed_s6_roundtrip_stepV3
+LeanQbe.T.Examples.BRep.Proofs.StepImportGraphMath LeanQbe.T.Examples.BRep.Proofs.stepImp_index_entities_sound_and_total
+LeanQbe.T.Examples.BRep.Proofs.StepImportGraphMath LeanQbe.T.Examples.BRep.Proofs.stepImp_extract_scene_total_and_sound
+LeanQbe.T.Examples.BRep.Proofs.StepImportGraphMath LeanQbe.T.Examples.BRep.Proofs.stepImp_roundtrip_stepV3_header
+LeanQbe.T.Examples.BRep.Proofs.StepImportGraphMath LeanQbe.T.Examples.BRep.Proofs.stepImp_roundtrip_stepV3_canonical
+LeanQbe.T.Examples.BRep.Proofs.StepImportRealWp LeanQbe.T.Examples.BRep.Proofs.brep_stepimp_parse_fixed_s6_wp
+LeanQbe.T.Examples.BRep.Proofs.StepImportIndexWp LeanQbe.T.Examples.BRep.Proofs.brep_stepimp_index_entities_wp
+LeanQbe.T.Examples.BRep.Proofs.StepImportPointAxWp LeanQbe.T.Examples.BRep.Proofs.brep_stepimp_parse_point3_wp
+LeanQbe.T.Examples.BRep.Proofs.StepImportAx2Wp LeanQbe.T.Examples.BRep.Proofs.brep_stepimp_parse_ax2_wp
+LeanQbe.T.Examples.BRep.Proofs.StepImportSurfWp LeanQbe.T.Examples.BRep.Proofs.brep_stepimp_parse_surface_wp
+LeanQbe.T.Examples.BRep.Proofs.StepImportEdgeCurveWp LeanQbe.T.Examples.BRep.Proofs.brep_stepimp_parse_edge_curve_wp
+LeanQbe.T.Examples.BRep.Proofs.StepImportSceneTopWp LeanQbe.T.Examples.BRep.Proofs.brep_stepimp_extract_scene_wp
+LeanQbe.T.Examples.BRep.Proofs.StepImportSceneTopWp LeanQbe.T.Examples.BRep.Proofs.brepStepImportSegCert
+LeanQbe.T.Examples.BRep.Proofs.StepImportUnit LeanQbe.T.Examples.BRep.Proofs.brepStepImportMod_ok
+LeanQbe.T.Examples.BRep.Proofs.StepImportUnit LeanQbe.T.Examples.BRep.Proofs.brepStepImportUnit
+LeanQbe.T.Examples.BRep.Proofs.StepImportCallSpecs LeanQbe.T.Examples.BRep.Proofs.stepImpParseFixedS6_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.StepImportCallSpecs LeanQbe.T.Examples.BRep.Proofs.stepImpIndexEntities_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.StepImportCallSpecs LeanQbe.T.Examples.BRep.Proofs.stepImpParsePoint3_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.StepImportCallSpecs LeanQbe.T.Examples.BRep.Proofs.stepImpParseAx2_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.StepImportCallSpecs LeanQbe.T.Examples.BRep.Proofs.stepImpParseSurface_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.StepImportCallSpecs LeanQbe.T.Examples.BRep.Proofs.stepImpParseEdgeCurve_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.StepImportCallSpecs LeanQbe.T.Examples.BRep.Proofs.stepImpExtractScene_nativeSpec
+LeanQbe.T.Examples.BRep.Proofs.StepImportCallSpecs LeanQbe.T.Examples.BRep.Proofs.witStepImpParseFixed_nativeSpec_ok
+LeanQbe.T.Examples.BRep.Proofs.StepImportCallSpecs LeanQbe.T.Examples.BRep.Proofs.witStepImpIndexCanon_nativeSpec_ok

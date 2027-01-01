@@ -23,6 +23,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
+open Kraken.AArch64
+
 public section
 
 open LeanQbe.T

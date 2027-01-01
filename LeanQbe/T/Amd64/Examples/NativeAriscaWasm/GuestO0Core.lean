@@ -22,6 +22,7 @@ public section
 namespace LeanQbe.T.Amd64.Examples.NativeAriscaWasm.GuestO0Core
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Rega
+open Kraken.X64
 
 /-- Direct SysV x86-64 `Isa` identical to `x64Isa` except `postPair? := none` (skipping
 `BlockLayout` kernel reduction while preserving `x64Target.{FnSpec,Defined,LabelsUnique}`). -/
@@ -29,7 +30,7 @@ open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Rega
   Reg := Reg64
   VReg := RegMm
   Cond := CondCode
-  Directive := _root_.Directive
+  Directive := Kraken.X64.Directive
   gpr := x64Gpr
   vec := x64Vec
   frame := x64Frame
@@ -56,7 +57,7 @@ whose `-O0` IR requires `simplifyGroup` before register allocation. -/
 /-- Staged `compileFlatFnWithCfg OptConfig.o0` + `midStageFlatWithCfg OptConfig.o0` witness. -/
 theorem guest_compile_o0_eq (h : x64RawIsa.Hints) (f : TFlatFn)
     (m0 : TFlat (x64LegalTarget.legalSig f.rs))
-    (ext : Rega.Ext) (code : List _root_.Directive)
+    (ext : Rega.Ext) (code : List Kraken.X64.Directive)
     (hwf : f.wfCheck = true)
     (hlegal : legalFlat x64LegalTarget (as := f.as) f.body = m0)
     (hext : TFlat.ext m0 = ext)
@@ -82,7 +83,7 @@ theorem guest_compile_o0_eq (h : x64RawIsa.Hints) (f : TFlatFn)
 /-- Staged `compileFlatFnWithCfg guestCfgSg` + `midStageFlatWithCfg guestCfgSg` witness. -/
 theorem guest_compile_sg_eq (h : x64RawIsa.Hints) (f : TFlatFn)
     (m0 m1a m1 m2 m3 m4 m5 m6 : TFlat (x64LegalTarget.legalSig f.rs))
-    (ext : Rega.Ext) (code : List _root_.Directive)
+    (ext : Rega.Ext) (code : List Kraken.X64.Directive)
     (hcd : h.crossData = [])
     (hwf : f.wfCheck = true)
     (hm0 : legalFlat x64LegalTarget (as := f.as) f.body = m0)
@@ -129,7 +130,7 @@ theorem guest_compile_sg_eq (h : x64RawIsa.Hints) (f : TFlatFn)
 /-- Kernel-verified compilation + stack-bound predicate for a single Wasm guest function,
 existentializing `cfg` and `hints` inside `Prop` so proof artifacts stay in `.olean.private`. -/
 @[expose] def GuestFnCertOk (flat : TFlatFn) (extIn : List (SigEntry × Nat))
-    (code : List _root_.Directive) (sig : SigEntry) (bnd : Nat) : Prop :=
+    (code : List Kraken.X64.Directive) (sig : SigEntry) (bnd : Nat) : Prop :=
   ∃ (cfg : OptConfig) (hints : x64RawIsa.Hints),
     flat.wfCheck = true ∧
     (earlyOptFlatWith cfg flat).supportsSource x64LegalTarget = true ∧
@@ -142,7 +143,7 @@ existentializing `cfg` and `hints` inside `Prop` so proof artifacts stay in `.ol
     bnd ≤ 30720
 
 theorem guestFnCert_ok_intro (flat : TFlatFn) (extIn : List (SigEntry × Nat))
-    (code : List _root_.Directive) (sig : SigEntry) (bnd : Nat)
+    (code : List Kraken.X64.Directive) (sig : SigEntry) (bnd : Nat)
     (cfg : OptConfig) (hints : x64RawIsa.Hints)
     (h_wf : flat.wfCheck = true)
     (h_supp : (earlyOptFlatWith cfg flat).supportsSource x64LegalTarget = true)
@@ -160,7 +161,7 @@ theorem guestFnCert_ok_intro (flat : TFlatFn) (extIn : List (SigEntry × Nat))
 structure GuestFnCert where
   flat : TFlatFn
   extIn : List (SigEntry × Nat)
-  code : List _root_.Directive
+  code : List Kraken.X64.Directive
   sig : SigEntry
   bnd : Nat
   h_ok : GuestFnCertOk flat extIn code sig bnd
@@ -465,7 +466,7 @@ theorem lowerFlatExpr_of_group (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs 
 @[expose] def jnzVarHeader {rs : List Ty} (h : x64RawIsa.Hints) (fn : Sym)
     (vd : Nat) (ve : Trie Nat) (le : List Nat) (nv nl ip : Nat) (st : SymState x64RawIsa)
     (cx : Nat) (t e : TFlat rs) (ft : Option Nat) (fwd : Trie Nat) :
-    Option (List _root_.Directive × Bool × Option Nat × List _root_.Directive ×
+    Option (List Kraken.X64.Directive × Bool × Option Nat × List Kraken.X64.Directive ×
       SymState x64RawIsa) :=
   match stepPre x64RawIsa h ip st with
   | none => none
@@ -481,7 +482,7 @@ theorem lowerFlatExpr_of_group (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs 
 theorem lowerFlatExpr_of_jnz_var {rs : List Ty} (h : x64RawIsa.Hints) (E : Ext) (fn : Sym)
     (cx : Nat) (t e : TFlat rs) (vd : Nat) (ve : Trie Nat) (le : List Nat) (nv nl ip : Nat)
     (st stBr : SymState x64RawIsa) (ft : Option Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
-    (mc br ce ct cfin : List _root_.Directive) (inv : Bool) (tgt? : Option Nat)
+    (mc br ce ct cfin : List Kraken.X64.Directive) (inv : Bool) (tgt? : Option Nat)
     (nv1 nl1 ip1 nv2 nl2 ip2 : Nat)
     (hhdr : jnzVarHeader h fn vd ve le nv nl ip st cx t e ft fwd = some (mc, inv, tgt?, br, stBr))
     (he : lowerFlatExpr x64RawIsa h E fn e vd ve le nv (nl + 1) (ip + 1) stBr

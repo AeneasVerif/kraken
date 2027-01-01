@@ -5,7 +5,7 @@ import Kraken.AArch64.OmniSemantics
 import Kraken.AArch64.Parser
 
 open Kraken (Layout WellFormedLayout)
-open Kraken.AArch64.Parser
+open Kraken.AArch64 Kraken.AArch64.Parser
 
 def jumpProgram : Program := ⸨prog|
   mov x0, #1

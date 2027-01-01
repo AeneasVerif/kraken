@@ -356,3 +356,9 @@ theorem UInt64.ofBytes_toBytes (val : UInt64) : UInt64.ofBytes val.toBytes = val
 
 theorem UInt64.toBytes_ofBytes (bs : List UInt8) (h : 8 ≤ bs.length) : (UInt64.ofBytes bs).toBytes = bs.take 8 := by
   exact BitVec.toBytes_ofBytes 64 8 rfl bs h
+
+abbrev BitVec.ofBytes (w : Nat) (bs : List UInt8) : BitVec w :=
+  BitVec.ofInt w (Int.ofBytes bs)
+
+abbrev BitVec.toBytes {w : Nat} (v : BitVec w) (n : Nat) : List UInt8 :=
+  Int.toBytes n v.toInt

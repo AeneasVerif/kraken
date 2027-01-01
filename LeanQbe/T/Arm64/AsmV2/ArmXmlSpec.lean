@@ -24,6 +24,8 @@ public section
 
 namespace LeanQbe.T.Arm64.AsmV2
 
+open Kraken.AArch64
+
 /-! ## 1. Bitfield Schema & Generic `packWord` / `matchWord` Engine -/
 
 /-- Named `<box>` field identifiers from Arm `ISA_A64_xml` `<regdiagram>` tables. -/

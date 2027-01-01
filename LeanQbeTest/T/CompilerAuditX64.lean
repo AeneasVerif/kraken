@@ -56,6 +56,7 @@ section
 
 namespace CompilerAuditX64
 
+open Kraken.X64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T
 open Kraken (Labels)
@@ -87,7 +88,7 @@ theorem audit_x64_to_isa :
         supportsAddrZextIdx := x64SupportsAddrIdx,
         supportsCmpMemZextIdx := x64SupportsCmpMem,
         addrZextGprZOnly := true,
-        postPair? := some x64LayoutDirs } :=
+        postPair? := some (fun ds => foldLoadMulxDirs (x64LayoutDirs ds)) } :=
   x64Target_toIsa
 
 theorem audit_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true) (imm : BitVec 8)

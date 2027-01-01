@@ -17,6 +17,7 @@ public section
 
 namespace LeanQbeTest.T.X64DirPreds
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.RegaTestKit
 

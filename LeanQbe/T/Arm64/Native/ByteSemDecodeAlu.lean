@@ -16,7 +16,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Native
 
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 open LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge
 
@@ -24,7 +24,7 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge
 
 /-- True iff `ins` is not a PC-relative data-memory `.lit (.addr _)` load (LeanQbe emits
 `.lit (.pool _)` only). -/
-@[expose] public def noLitAddrInstr : _root_.Instr → Bool
+@[expose] public def noLitAddrInstr : Instr → Bool
   | ⟨_, .LDR _ (.lit (.addr _))⟩ => false
   | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => false
   | ⟨_, .ADRP _ (.label _)⟩ => false
@@ -33,54 +33,56 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge
 
 /-- True iff `ins` is valid for 4 KiB page-aligned AArch64 NX `byteSemRo`: rules out PC-relative
 data-memory `.lit (.addr _)` while permitting `ADRP (.label sym)` and `ADD :lo12:sym` (`.S0`). -/
-@[expose] public def noLitAddrInstrRo : _root_.Instr → Bool
+@[expose] public def noLitAddrInstrRo : Instr → Bool
   | ⟨_, .LDR _ (.lit (.addr _))⟩ => false
   | ⟨_, .LDRSW _ (.lit (.addr _))⟩ => false
   | ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label _), .S12⟩)⟩ => false
   | _ => true
 
 /-- True iff directive `d` is valid for AArch64 NX `byteSemRo` code sections. -/
-@[expose] public def noLitAddrDirRo : _root_.Directive → Bool
+@[expose] public def noLitAddrDirRo : Directive → Bool
   | .instr ins => noLitAddrInstrRo ins && opClean ins.operation
   | .label _ => true
   | .byteArray bs => bs.size % 4 == 0
   | .word n _ => n % 4 == 0
+  | .align _ _ | .nop _ | .nops _ => false
 
 /-- True iff every directive in `prog` satisfies `noLitAddrDirRo`. -/
-@[expose] public def noLitAddrProgRo (prog : _root_.Program) : Bool :=
+@[expose] public def noLitAddrProgRo (prog : Program) : Bool :=
   prog.all noLitAddrDirRo
 
-public theorem noLitAddrInstrRo_of_getElem? {prog : _root_.Program}
-    (h : noLitAddrProgRo prog = true) {k : Nat} {ins : _root_.Instr}
+public theorem noLitAddrInstrRo_of_getElem? {prog : Program}
+    (h : noLitAddrProgRo prog = true) {k : Nat} {ins : Instr}
     (hk : prog[k]? = some (.instr ins)) : noLitAddrInstrRo ins = true := by
   have hd := List.all_eq_true.mp h (.instr ins) (List.mem_of_getElem? hk)
   exact (Bool.and_eq_true _ _).mp hd |>.1
 
-public theorem opClean_of_noLitAddrProgRo_getElem? {prog : _root_.Program}
-    (h : noLitAddrProgRo prog = true) {k : Nat} {ins : _root_.Instr}
+public theorem opClean_of_noLitAddrProgRo_getElem? {prog : Program}
+    (h : noLitAddrProgRo prog = true) {k : Nat} {ins : Instr}
     (hk : prog[k]? = some (.instr ins)) : opClean ins.operation = true := by
   have hd := List.all_eq_true.mp h (.instr ins) (List.mem_of_getElem? hk)
   exact (Bool.and_eq_true _ _).mp hd |>.2
 
 /-- True iff directive `d` is valid for AArch64 `byteSem`: no `.lit (.addr _)` / `.ADRP (.label _)`,
 ABI-clean (`opClean`, ruling out `x18`/`d8–d15` writes), and 4-byte aligned size for data blocks. -/
-@[expose] public def noLitAddrDir : _root_.Directive → Bool
+@[expose] public def noLitAddrDir : Directive → Bool
   | .instr ins => noLitAddrInstr ins && opClean ins.operation
   | .label _ => true
   | .byteArray bs => bs.size % 4 == 0
   | .word n _ => n % 4 == 0
+  | .align _ _ | .nop _ | .nops _ => false
 
 /-- True iff every directive in `prog` satisfies `noLitAddrDir`. -/
-@[expose] public def noLitAddrProg (prog : _root_.Program) : Bool :=
+@[expose] public def noLitAddrProg (prog : Program) : Bool :=
   prog.all noLitAddrDir
 
-public theorem noLitAddrProg_append (a b : _root_.Program) :
+public theorem noLitAddrProg_append (a b : Program) :
     noLitAddrProg (a ++ b) = (noLitAddrProg a && noLitAddrProg b) :=
   List.all_append
 
 /-- `noLitAddrProg` distributes over `List.flatten` for `O(K)` chunked composition. -/
 public theorem noLitAddrProg_flatten :
-    ∀ {chunks : List _root_.Program},
+    ∀ {chunks : List Program},
       (∀ ds ∈ chunks, noLitAddrProg ds = true) →
       noLitAddrProg chunks.flatten = true
   | [], _ => rfl
@@ -89,28 +91,28 @@ public theorem noLitAddrProg_flatten :
     exact ⟨h ds List.mem_cons_self,
       noLitAddrProg_flatten fun c hc => h c (List.mem_cons_of_mem _ hc)⟩
 
-public theorem noLitAddrInstr_of_mem {prog : _root_.Program} {ins : _root_.Instr}
+public theorem noLitAddrInstr_of_mem {prog : Program} {ins : Instr}
     (hprog : noLitAddrProg prog = true) (hmem : Kraken.Directive.instr ins ∈ prog) :
     noLitAddrInstr ins = true :=
   (Bool.and_eq_true _ _ |>.mp ((List.all_eq_true.mp hprog) (.instr ins) hmem)).1
 
-public theorem noLitAddrInstr_of_getElem? {prog : _root_.Program} {i : Nat} {ins : _root_.Instr}
+public theorem noLitAddrInstr_of_getElem? {prog : Program} {i : Nat} {ins : Instr}
     (hprog : noLitAddrProg prog = true) (hi : prog[i]? = some (.instr ins)) :
     noLitAddrInstr ins = true :=
   noLitAddrInstr_of_mem hprog (List.mem_of_getElem? hi)
 
-public theorem opClean_of_noLitAddrProg_mem {prog : _root_.Program} {ins : _root_.Instr}
+public theorem opClean_of_noLitAddrProg_mem {prog : Program} {ins : Instr}
     (hprog : noLitAddrProg prog = true) (hmem : Kraken.Directive.instr ins ∈ prog) :
     opClean ins.operation = true :=
   (Bool.and_eq_true _ _ |>.mp ((List.all_eq_true.mp hprog) (.instr ins) hmem)).2
 
-public theorem opClean_of_noLitAddrProg_getElem? {prog : _root_.Program} {i : Nat}
-    {ins : _root_.Instr} (hprog : noLitAddrProg prog = true)
+public theorem opClean_of_noLitAddrProg_getElem? {prog : Program} {i : Nat}
+    {ins : Instr} (hprog : noLitAddrProg prog = true)
     (hi : prog[i]? = some (.instr ins)) : opClean ins.operation = true :=
   opClean_of_noLitAddrProg_mem hprog (List.mem_of_getElem? hi)
 
-public theorem dirSize_mod4_of_noLitAddrProg {prog : _root_.Program}
-    (hprog : noLitAddrProg prog = true) {d : _root_.Directive} (hmem : d ∈ prog) :
+public theorem dirSize_mod4_of_noLitAddrProg {prog : Program}
+    (hprog : noLitAddrProg prog = true) {d : Directive} (hmem : d ∈ prog) :
     match d with
     | .byteArray bs => bs.size % 4 = 0
     | .word n _ => n % 4 = 0
@@ -120,6 +122,7 @@ public theorem dirSize_mod4_of_noLitAddrProg {prog : _root_.Program}
   | instr _ | label _ => trivial
   | byteArray bs => exact beq_iff_eq.mp hd
   | word n _ => exact beq_iff_eq.mp hd
+  | align _ _ | nop _ | nops _ => trivial
 
 /-! ## 2. Primitive Operand Decoders & Left-Inverse Lemmas -/
 
@@ -262,7 +265,7 @@ public theorem decMemExtendAmt_of_matches
 /-! ## 3. Constructive Canonical Decoder `decodeToKraken` -/
 
 @[expose] public def decAddSubImmOp (op : ArmXmlOp) (w : RegWidth) (rd rn : Nat)
-    (rhs : ExtOrImmReg) : Option _root_.Instr :=
+    (rhs : ExtOrImmReg) : Option Instr :=
   if op == .addImm || op == .addExt then
     some ⟨w, .ADD_e (decRegOrSp w rd) (decRegOrSp w rn) rhs⟩
   else if op == .addsImm || op == .addsExt then
@@ -294,7 +297,7 @@ public theorem decMemExtendAmt_of_matches
   | _ => none
 
 @[expose] public def decMemScalar (pos : Bool) (op : ArmXmlOp) (w : RegWidth) (rt : Nat)
-    (a : AddrExpr) : Option _root_.Instr :=
+    (a : AddrExpr) : Option Instr :=
   let hit (posOp regOp : ArmXmlOp) := if pos then op == posOp else op == regOp
   if hit .ldrPos .ldrReg then some ⟨w, .LDR (decRegOrZr w rt) (.addr a)⟩
   else if hit .strPos .strReg then some ⟨w, .STR (decRegOrZr w rt) a⟩
@@ -319,7 +322,7 @@ public theorem decMemExtendAmt_of_matches
   else none
 
 @[expose] public def decMemUnscaled (op : ArmXmlOp) (w : RegWidth) (rt : Nat)
-    (u : UnscaledAddrExpr) : Option _root_.Instr :=
+    (u : UnscaledAddrExpr) : Option Instr :=
   if op == .ldur then some ⟨w, .LDUR (decRegOrZr w rt) u⟩
   else if op == .stur then some ⟨w, .STUR (decRegOrZr w rt) u⟩
   else if op == .ldurb then if w == .W32 then some ⟨.W32, .LDURB (decRegOrZr .W32 rt) u⟩ else none
@@ -342,7 +345,7 @@ public theorem decMemExtendAmt_of_matches
   else none
 
 @[expose] public def decShiftOp (op : ArmXmlOp) (w : RegWidth) (rd rn : Nat)
-    (sr : ShiftRegExpr w) : Option _root_.Instr :=
+    (sr : ShiftRegExpr w) : Option Instr :=
   if op == .addSh then some ⟨w, .ADD_s (decRegOrZr w rd) (decRegOrZr w rn) sr⟩
   else if op == .addsSh then some ⟨w, .ADDS_s (decRegOrZr w rd) (decRegOrZr w rn) sr⟩
   else if op == .subSh then some ⟨w, .SUB_s (decRegOrZr w rd) (decRegOrZr w rn) sr⟩
@@ -363,20 +366,20 @@ public theorem decMemExtendAmt_of_matches
 
 @[expose] public def decLogImmInstr
     (mk : {w : RegWidth} → RegOrSp w → RegOrZr w → ConstExpr → Operation w)
-    (dec : ArmXmlDecoded) : Option _root_.Instr := do
+    (dec : ArmXmlDecoded) : Option Instr := do
   let c ← decLogImmConst dec
   some ⟨dec.width, mk (decRegOrSp dec.width (dec.vals.fget .rd))
     (decRegOrZr dec.width (dec.vals.fget .rn)) c⟩
 
 @[expose] public def decMov16Instr
     (mk : {w : RegWidth} → RegOrZr w → ConstExpr → MovShift w → Operation w)
-    (dec : ArmXmlDecoded) : Option _root_.Instr := do
+    (dec : ArmXmlDecoded) : Option Instr := do
   let sh ← decMovShift dec.width (dec.vals.fget .hw)
   some ⟨dec.width, mk (decRegOrZr dec.width (dec.vals.fget .rd))
     (.int64 (Int64.ofNat (dec.vals.fget .imm16))) sh⟩
 
 @[expose] public def decPairMemInstr (isLoad hasWb : Bool) (idx : Option Index)
-    (dec : ArmXmlDecoded) : Option _root_.Instr :=
+    (dec : ArmXmlDecoded) : Option Instr :=
   let w := dec.width
   let rt := dec.vals.fget .rt
   let rt2 := dec.vals.fget .rt2
@@ -392,7 +395,7 @@ public theorem decMemExtendAmt_of_matches
 /-- Constructively decode `dec : ArmXmlDecoded` into a canonical `Kraken.AArch64.Instr`,
 parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `imm19`. -/
 @[expose] public def decodeToKrakenWith (readPool : Nat → Option UInt64) (dec : ArmXmlDecoded) :
-    Option _root_.Instr :=
+    Option Instr :=
   let w := dec.width
   let rd := dec.vals.fget .rd; let rn := dec.vals.fget .rn; let rm := dec.vals.fget .rm
   let ra := dec.vals.fget .ra; let rt := dec.vals.fget .rt
@@ -572,7 +575,7 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
 
 /-- Constructively decode `dec` at byte offset `pcOff` in image bytes `text`. -/
 @[expose] public def decodeToKraken (text : ByteArray) (pcOff : Nat) (dec : ArmXmlDecoded) :
-    Option _root_.Instr :=
+    Option Instr :=
   decodeToKrakenWith (readPoolWordAt text pcOff) dec
 
 /-! ## 4. Canonical Instruction Normalization -/
@@ -629,7 +632,7 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
 literal-pool loads become `.int64` `UInt64` constants, and `TBZ`/`TBNZ`/`NOP` normalize to `.W64`.
 Returns `none` for `.lit (.addr _)` and unsupported directives. -/
 @[expose] public def normInstr (pcOff : Nat) (labelsNat : String → Option Nat) :
-    _root_.Instr → Option _root_.Instr
+    Instr → Option Instr
   | ⟨w, .ADD_e rd rn rhs⟩ => do some ⟨w, .ADD_e rd rn (← normExtOrImmReg rhs)⟩
   | ⟨w, .ADDS_e rd rn rhs⟩ => do some ⟨w, .ADDS_e rd rn (← normExtOrImmReg rhs)⟩
   | ⟨w, .SUB_e rd rn rhs⟩ => do some ⟨w, .SUB_e rd rn (← normExtOrImmReg rhs)⟩
@@ -745,7 +748,7 @@ private theorem addrClean_of_normAddrExpr {a a' : AddrExpr} (h : normAddrExpr a 
 
 /-- `normInstr` preserves `opClean` (register destinations and writeback modes are unchanged). -/
 public theorem opClean_of_normInstr {pcOff : Nat} {labelsNat : String → Option Nat}
-    {ins ins' : _root_.Instr} (h : normInstr pcOff labelsNat ins = some ins') :
+    {ins ins' : Instr} (h : normInstr pcOff labelsNat ins = some ins') :
     opClean ins'.operation = opClean ins.operation := by
   rcases ins with ⟨w, op⟩
   cases op with

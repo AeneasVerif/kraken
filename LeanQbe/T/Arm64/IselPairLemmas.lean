@@ -30,7 +30,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64
 
 open Std
-open LeanQbe.T
+open LeanQbe.T Kraken.AArch64
 open IselStep
 
 private theorem opt_none_ne_some {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) :
@@ -201,10 +201,10 @@ private theorem pairStoreAux_effects_iff {w : RegWidth} {s1 s2 : RegOrZr w}
     [Kraken.Labels] (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp (Kraken.Directive.instr (Instr.mk w (.STR s1 (mkUnindexedImm b1 o1))))
+    (Directive.interp (Kraken.Directive.instr (Instr.mk w (.STR s1 (mkUnindexedImm b1 o1))))
       s p1
       (fun s₁ =>
-        _root_.Directive.interp
+        Directive.interp
           (Kraken.Directive.instr (Instr.mk w (.STR s2 (mkUnindexedImm b2 o2))))
           s₁ p2 next jmp2)
       jmp1).All post ↔
@@ -217,7 +217,7 @@ private theorem pairStoreAux_effects_iff {w : RegWidth} {s1 s2 : RegOrZr w}
     rcases p3 with ⟨lo, inOrd⟩
     rw [ho] at h'; cases Option.some.inj h'
     have hspec := pairOffsets_spec ho
-    dsimp only [_root_.Directive.interp, Instr.interp, op_interp_str, op_interp_stp,
+    dsimp only [Directive.interp, Instr.interp, op_interp_str, op_interp_stp,
       AddrExpr.interpStore, Kraken.Effects.All]
     simp only [addrEval_mkUnindexedImm]
     rw [checkSP_all_eq b1 o1, checkSP_all_eq b1 lo]
@@ -263,10 +263,10 @@ private theorem pairLoadAux_effects_iff {w : RegWidth} {r1 r2 : RegOrZr w}
     [Kraken.Labels] (p1 p2 p : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w (.LDR r1 (.addr (mkUnindexedImm b1 o1))))) s p1
       (fun s₁ =>
-        _root_.Directive.interp
+        Directive.interp
           (Kraken.Directive.instr (Instr.mk w (.LDR r2 (.addr (mkUnindexedImm b2 o2)))))
           s₁ p2 next jmp2)
       jmp1).All post ↔
@@ -287,7 +287,7 @@ private theorem pairLoadAux_effects_iff {w : RegWidth} {r1 r2 : RegOrZr w}
         (s.regs.setRegOrZr r1 v1).setRegOrZr r2 v2 =
         (s.regs.setRegOrZr r2 v2).setRegOrZr r1 v1 :=
       fun v1 v2 => setRegOrZr_comm s.regs r1 r2 v1 v2 hne
-    dsimp only [_root_.Directive.interp, Instr.interp, op_interp_ldr, op_interp_ldp,
+    dsimp only [Directive.interp, Instr.interp, op_interp_ldr, op_interp_ldp,
       AddrOrLit.interpLoad, AddrExpr.interpLoad, MachineData.setRegOrZr, Kraken.Effects.All]
     simp only [addrEval_mkUnindexedImm]
     rw [checkSP_all_eq b1 o1, checkSP_all_eq b1 lo]
@@ -487,7 +487,7 @@ private theorem mkAddIdxX16_all_iff [Kraken.Labels] (rb ri : XReg) (zext : Bool)
     cases amt <;> (
       dsimp only [mkAddIdxX16, memExtToInt64, idxAddrVal]
       simp only [Bool.false_eq_true, ↓reduceIte]
-      dsimp only [_root_.Directive.interp, Instr.interp, op_interp_add_s, ShiftRegExpr.interp,
+      dsimp only [Directive.interp, Instr.interp, op_interp_add_s, ShiftRegExpr.interp,
         MachineData.setRegOrZr, Kraken.Effects.All]
       simp only [Reg64s.setRegOrZr_reg64, Reg64s.getRegOrZr_reg64]
       first
@@ -499,7 +499,7 @@ private theorem mkAddIdxX16_all_iff [Kraken.Labels] (rb ri : XReg) (zext : Bool)
     cases amt <;> (
       dsimp only [mkAddIdxX16, memExtToExt, idxAddrVal]
       simp only [↓reduceIte]
-      dsimp only [_root_.Directive.interp, Instr.interp, op_interp_add_e, ExtOrImmReg.interp,
+      dsimp only [Directive.interp, Instr.interp, op_interp_add_e, ExtOrImmReg.interp,
         ExtRegExpr.interp, BitVec.apply_extend, MachineData.setRegOrSp, RegWidth.bits,
         MemWidth.bits, RegOrZr.base, Kraken.Effects.All]
       simp only [Reg64s.setRegOrSp_reg64, Reg64s.getRegOrSp_reg64, Reg64s.getRegOrZr64, hext])
@@ -511,7 +511,7 @@ private theorem movImmDst_elim {d2 : Directive} {d : XReg} {Q : Directive → Pr
     (ho : ∀ imm, Q (ins (w := .W64) (.ORR_i (.low (.reg d) .W64) (xzr .W64) (.int64 imm)))) :
     Q d2 := by
   cases d2 with
-  | label _ | byteArray _ | word _ _ => exact opt_none_ne_some hm
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact opt_none_ne_some hm
   | instr i =>
     rcases i with ⟨w, op⟩
     cases w with
@@ -561,7 +561,7 @@ public theorem str_unindexed_all_iff [Kraken.Labels] {w : RegWidth} (src : RegOr
     (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp (Kraken.Directive.instr (Instr.mk w (.STR src (mkUnindexedImm b o))))
+    (Directive.interp (Kraken.Directive.instr (Instr.mk w (.STR src (mkUnindexedImm b o))))
       s p next jmp).All post ↔
     (b = .low .SP .W64 → (s.regs.SP.toBitVec % 16#64 != 0#64) = false) ∧
     (∃ i, Mem.loadInt s.dmem (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt))
@@ -569,7 +569,7 @@ public theorem str_unindexed_all_iff [Kraken.Labels] {w : RegWidth} (src : RegOr
     (next { s with dmem := (Mem.storeInt s.dmem
       (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt))
       (w : MemWidth).bytes (s.regs.getRegOrZr src).toInt) }).All post := by
-  dsimp only [_root_.Directive.interp, Instr.interp, op_interp_str, AddrExpr.interpStore,
+  dsimp only [Directive.interp, Instr.interp, op_interp_str, AddrExpr.interpStore,
     Kraken.Effects.All]
   rw [addrEval_mkUnindexedImm, checkSP_all_eq, storeAll_iff]
 
@@ -577,14 +577,14 @@ public theorem ldr_unindexed_all_iff [Kraken.Labels] {w : RegWidth} (dst : RegOr
     (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w (.LDR dst (.addr (mkUnindexedImm b o)))))
       s p next jmp).All post ↔
     (b = .low .SP .W64 → (s.regs.SP.toBitVec % 16#64 != 0#64) = false) ∧
     ∃ i, Mem.loadInt s.dmem (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt))
       (w : MemWidth).bytes = some i ∧
       (next { s with regs := s.regs.setRegOrZr dst (.ofInt (w : MemWidth).bits i) }).All post := by
-  dsimp only [_root_.Directive.interp, Instr.interp, op_interp_ldr, AddrOrLit.interpLoad,
+  dsimp only [Directive.interp, Instr.interp, op_interp_ldr, AddrOrLit.interpLoad,
     AddrExpr.interpLoad, MachineData.setRegOrZr, Kraken.Effects.All]
   rw [addrEval_mkUnindexedImm, checkSP_all_eq, loadAll_iff]
 
@@ -592,13 +592,13 @@ private theorem str_indexed_all_iff [Kraken.Labels] {w : RegWidth} (src : RegOrZ
     (rb ri : XReg) (zext : Bool) (amt : MemExtendAmount) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w (.STR src (mkIndexedAddr rb ri zext amt))))
       s p next jmp).All post ↔
     (∃ i, Mem.loadInt s.dmem (idxAddrVal s.regs rb ri zext amt) (w : MemWidth).bytes = some i) ∧
     (next { s with dmem := (Mem.storeInt s.dmem (idxAddrVal s.regs rb ri zext amt)
       (w : MemWidth).bytes (s.regs.getRegOrZr src).toInt) }).All post := by
-  dsimp only [_root_.Directive.interp, Instr.interp, op_interp_str, AddrExpr.interpStore,
+  dsimp only [Directive.interp, Instr.interp, op_interp_str, AddrExpr.interpStore,
     Kraken.Effects.All]
   rw [checkSP_mkIndexedAddr, mkIndexedAddr_eval, storeAll_iff]
 
@@ -606,12 +606,12 @@ private theorem ldr_indexed_all_iff [Kraken.Labels] {w : RegWidth} (dst : RegOrZ
     (rb ri : XReg) (zext : Bool) (amt : MemExtendAmount) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w (.LDR dst (.addr (mkIndexedAddr rb ri zext amt)))))
       s p next jmp).All post ↔
     ∃ i, Mem.loadInt s.dmem (idxAddrVal s.regs rb ri zext amt) (w : MemWidth).bytes = some i ∧
       (next { s with regs := s.regs.setRegOrZr dst (.ofInt (w : MemWidth).bits i) }).All post := by
-  dsimp only [_root_.Directive.interp, Instr.interp, op_interp_ldr, AddrOrLit.interpLoad,
+  dsimp only [Directive.interp, Instr.interp, op_interp_ldr, AddrOrLit.interpLoad,
     AddrExpr.interpLoad, MachineData.setRegOrZr, Kraken.Effects.All]
   rw [checkSP_mkIndexedAddr, mkIndexedAddr_eval, loadAll_iff]
 
@@ -622,11 +622,11 @@ private theorem pairStep3Idx_store_effects_iff {w : RegWidth} {t1 t2 : RegOrZr w
     [Kraken.Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp3 j1 j2 : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w (.STR t1 (mkIndexedAddr rb ri zext amt)))) s p1
       (fun s₁ =>
         (mkAddIdxX16 rb ri zext amt).interp s₁ p2 (fun s₂ =>
-          _root_.Directive.interp
+          Directive.interp
             (Kraken.Directive.instr
               (Instr.mk w (.STR t2 (mkUnindexedImm (.low (.reg .X16) .W64) o3))))
             s₂ p3 next jmp3) jmp2) jmp1).All post ↔
@@ -652,11 +652,11 @@ private theorem pairStep3Idx_load_effects_iff {w : RegWidth} {t1 t2 : RegOrZr w}
     [Kraken.Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp3 j1 j2 : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w (.LDR t1 (.addr (mkIndexedAddr rb ri zext amt))))) s p1
       (fun s₁ =>
         (mkAddIdxX16 rb ri zext amt).interp s₁ p2 (fun s₂ =>
-          _root_.Directive.interp
+          Directive.interp
             (Kraken.Directive.instr
               (Instr.mk w (.LDR t2 (.addr (mkUnindexedImm (.low (.reg .X16) .W64) o3)))))
             s₂ p3 next jmp3) jmp2) jmp1).All post ↔
@@ -728,14 +728,14 @@ private theorem pairStep3IdxAux_effects_iff {isStore : Bool} {w : RegWidth} {t1 
     [Kraken.Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp3 j1 j2 : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp (if isStore then Kraken.Directive.instr (Instr.mk w (.STR t1 a1))
+    (Directive.interp (if isStore then Kraken.Directive.instr (Instr.mk w (.STR t1 a1))
       else Kraken.Directive.instr (Instr.mk w (.LDR t1 (.addr a1)))) s p1 (fun s₁ =>
       d2.interp s₁ p2 (fun s₂ =>
         d3.interp s₂ p3 next jmp3) jmp2) jmp1).All post ↔
     (dp1.interp s q1 (fun s₁ =>
       dp2.interp s₁ q2 next j2) j1).All post :=
   pairStep3IdxAux_elim (Q := fun isStore a1 d2 d3 dp1 dp2 =>
-      (_root_.Directive.interp (if isStore then Kraken.Directive.instr (Instr.mk w (.STR t1 a1))
+      (Directive.interp (if isStore then Kraken.Directive.instr (Instr.mk w (.STR t1 a1))
         else Kraken.Directive.instr (Instr.mk w (.LDR t1 (.addr a1)))) s p1 (fun s₁ =>
         d2.interp s₁ p2 (fun s₂ =>
           d3.interp s₂ p3 next jmp3) jmp2) jmp1).All post ↔
@@ -770,11 +770,11 @@ private theorem pairStep3Mov_store_effects_iff {w : RegWidth} {s1 s2 : RegOrZr w
     [Kraken.Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp3 j1 j2 : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w (.STR s1 (mkUnindexedImm b1 o1)))) s p1
       (fun s₁ =>
         d2.interp s₁ p2 (fun s₂ =>
-          _root_.Directive.interp
+          Directive.interp
             (Kraken.Directive.instr (Instr.mk w (.STR s2 (mkUnindexedImm b2 o2))))
             s₂ p3 next jmp3) jmp2) jmp1).All post ↔
     (d2.interp s q1 (fun s₁ => dp2.interp s₁ q2 next j2) j1).All post := by
@@ -854,16 +854,16 @@ private theorem pairStep3Mem_load_effects_iff {w1 w2 : RegWidth} {r1 r3 : RegOrZ
     [Kraken.Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp3 j1 j2 : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w1 (.LDR r1 (.addr (mkUnindexedImm b1 o1))))) s p1
       (fun s₁ =>
-        _root_.Directive.interp
+        Directive.interp
           (Kraken.Directive.instr (Instr.mk w2 (.LDR r2 (.addr (mkUnindexedImm b2 o2))))) s₁ p2
           (fun s₂ =>
-            _root_.Directive.interp
+            Directive.interp
               (Kraken.Directive.instr (Instr.mk w1 (.LDR r3 (.addr (mkUnindexedImm b3 o3)))))
               s₂ p3 next jmp3) jmp2) jmp1).All post ↔
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w2 (.LDR r2 (.addr (mkUnindexedImm b2 o2))))) s q1
       (fun s₁ => dp2.interp s₁ q2 next j2) j1).All post := by
   rw [ldr_unindexed_all_iff, ldr_unindexed_all_iff]
@@ -889,16 +889,16 @@ private theorem pairStep3Mem_store_effects_iff {w1 w2 : RegWidth} {s1 s3 : RegOr
     [Kraken.Labels] (p1 p2 p3 q1 q2 : Std.Rco Int64) (s : MachineData)
     (next : MachineData → Effects) (jmp1 jmp2 jmp3 j1 j2 : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w1 (.STR s1 (mkUnindexedImm b1 o1)))) s p1
       (fun s₁ =>
-        _root_.Directive.interp
+        Directive.interp
           (Kraken.Directive.instr (Instr.mk w2 (.STR s2 (mkUnindexedImm b1 o2)))) s₁ p2
           (fun s₂ =>
-            _root_.Directive.interp
+            Directive.interp
               (Kraken.Directive.instr (Instr.mk w1 (.STR s3 (mkUnindexedImm b3 o3))))
               s₂ p3 next jmp3) jmp2) jmp1).All post ↔
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w2 (.STR s2 (mkUnindexedImm b1 o2)))) s q1
       (fun s₁ => dp2.interp s₁ q2 next j2) j1).All post := by
   rw [str_unindexed_all_iff, str_unindexed_all_iff]
@@ -1313,7 +1313,7 @@ private theorem pairMemPair_elim {d : Directive} {pm : PairMemPair} (h : pairMem
     (hldp : ∀ w r1 r2 b o, Q (.instr ⟨w, .LDP r1 r2 (mkUnindexedImm b o)⟩) (.ldp w r1 r2 b o)) :
     Q d pm := by
   cases d with
-  | label _ | byteArray _ | word _ _ => exact opt_none_ne_some h
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact opt_none_ne_some h
   | instr ins =>
     rcases ins with ⟨_, op⟩
     cases op with
@@ -1338,7 +1338,7 @@ public theorem pairMemPair_toDir {d : Directive} {pm : PairMemPair} (h : pairMem
 public theorem aluRW_isPureDir {d : Directive} {p : List XRegOrSp × Option XReg}
     (h : aluRW? d = some p) : isPureDir d = true := by
   cases d with
-  | label _ | byteArray _ | word _ _ => exact opt_none_ne_some h
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact opt_none_ne_some h
   | instr ins =>
     rcases ins with ⟨_, op⟩
     cases op with
@@ -1391,7 +1391,7 @@ private theorem otherLoadRW_elim {d : Directive} {p : List XRegOrSp × Option XR
         (regOrSpReads b ++ regOrZrReads rx, regOrZrXReg? dst)) :
     Q d p := by
   cases d with
-  | label _ | byteArray _ | word _ _ => exact opt_none_ne_some h
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact opt_none_ne_some h
   | instr ins =>
     rcases ins with ⟨w, op⟩; cases op with
     | LDRB dst a =>
@@ -1458,7 +1458,7 @@ public theorem addIdxExpr_isPureDir {d : Directive}
     {p : XReg × XReg × XReg × Bool × MemExtendAmount} (h : addIdxExpr? d = some p) :
     isPureDir d = true := by
   cases d with
-  | label _ | byteArray _ | word _ _ => exact opt_none_ne_some h
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact opt_none_ne_some h
   | instr ins =>
     rcases ins with ⟨w, op⟩; cases w with | W32 => exact opt_none_ne_some h | W64 =>
       cases op with
@@ -1696,7 +1696,7 @@ private theorem mkAluZrPure_of_op {w : RegWidth} {op : Operation w} {rds rds0 : 
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
   exact ⟨⟨fun s => { s with regs := s.regs.setRegOrZr dst (vFn s) },
     fun s p next jmp post => by
-      dsimp only [_root_.Directive.interp, Instr.interp, Kraken.Effects.All]; rw [hI],
+      dsimp only [Directive.interp, Instr.interp, Kraken.Effects.All]; rw [hI],
     fun _ => rfl,
     fun s m => congrArg (fun v => MachineData.mk (s.regs.setRegOrZr dst v) s.status m)
       (hc { s with dmem := m } s rfl fun _ _ => rfl),
@@ -1717,7 +1717,7 @@ private theorem mkAluZrFlags_of_op {w : RegWidth} {op : Operation w} {rds rds0 :
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
   exact ⟨⟨fun s => { s with regs := s.regs.setRegOrZr dst (vFn s), status := stFn s },
     fun s p next jmp post => by
-      dsimp only [_root_.Directive.interp, Instr.interp, Kraken.Effects.All]; rw [hI],
+      dsimp only [Directive.interp, Instr.interp, Kraken.Effects.All]; rw [hI],
     fun _ => rfl,
     fun s m => by
       obtain ⟨hs, hv⟩ := hc { s with dmem := m } s rfl fun _ _ => rfl; dsimp only; rw [hv, hs],
@@ -1737,7 +1737,7 @@ private theorem mkAluFlagOnly_of_op {w : RegWidth} {op : Operation w} {rds rds0 
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
   exact ⟨⟨fun s => { s with status := stFn s },
     fun s p next jmp post => by
-      dsimp only [_root_.Directive.interp, Instr.interp, Kraken.Effects.All]; rw [hI],
+      dsimp only [Directive.interp, Instr.interp, Kraken.Effects.All]; rw [hI],
     fun _ => rfl,
     fun s m => congrArg (fun st => MachineData.mk s.regs st m)
       (hc { s with dmem := m } s rfl fun _ _ => rfl),
@@ -1755,7 +1755,7 @@ private theorem mkAluSpPure_of_op {w : RegWidth} {op : Operation w} {rds rds0 : 
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
   exact ⟨⟨fun s => { s with regs := s.regs.setRegOrSp dst (vFn s) },
     fun s p next jmp post => by
-      dsimp only [_root_.Directive.interp, Instr.interp, Kraken.Effects.All]; rw [hI],
+      dsimp only [Directive.interp, Instr.interp, Kraken.Effects.All]; rw [hI],
     fun _ => rfl,
     fun s m => congrArg (fun v => MachineData.mk (s.regs.setRegOrSp dst v) s.status m)
       (hc { s with dmem := m } s fun _ _ => rfl),
@@ -1767,7 +1767,7 @@ private theorem mkAluSpPure_of_op {w : RegWidth} {op : Operation w} {rds rds0 : 
 public theorem aluRW_step {d : Directive} {rds : List XRegOrSp} {wr? : Option XReg}
     (h : aluRW? d = some (rds, wr?)) : Nonempty (AluStepSpec d rds wr?) := by
   cases d with
-  | label _ | byteArray _ | word _ _ => exact opt_none_ne_some h
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => exact opt_none_ne_some h
   | instr ins =>
     rcases ins with ⟨w, op⟩
     cases op with
@@ -1985,7 +1985,7 @@ public theorem stp_unindexed_all_iff [Kraken.Labels] {w : RegWidth} (s1 s2 : Reg
     (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w (.STP s1 s2 (mkUnindexedImm b o)))) s p next jmp).All
       post ↔
     (b = .low .SP .W64 → (s.regs.SP.toBitVec % 16#64 != 0#64) = false) ∧
@@ -2001,14 +2001,14 @@ public theorem stp_unindexed_all_iff [Kraken.Labels] {w : RegWidth} (s1 s2 : Reg
         (w : MemWidth).bytes (s.regs.getRegOrZr s1).toInt)
         (BitVec.ofInt 64 ((s.regs.getRegOrSp b).signed + o.toInt) + w.bytesv)
         (w : MemWidth).bytes (s.regs.getRegOrZr s2).toInt) }).All post := by
-  dsimp only [_root_.Directive.interp, Instr.interp, op_interp_stp, Kraken.Effects.All]
+  dsimp only [Directive.interp, Instr.interp, op_interp_stp, Kraken.Effects.All]
   rw [addrEval_mkUnindexedImm, checkSP_all_eq, storeAll_iff, storeAll_iff]
 
 public theorem ldp_unindexed_all_iff [Kraken.Labels] {w : RegWidth} (r1 r2 : RegOrZr w)
     (b : RegOrSp .W64) (o : Int64) (s : MachineData) (p : Std.Rco Int64)
     (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects)
     (post : MachineState → Prop) :
-    (_root_.Directive.interp
+    (Directive.interp
       (Kraken.Directive.instr (Instr.mk w (.LDP r1 r2 (mkUnindexedImm b o)))) s p next jmp).All
       post ↔
     (b = .low .SP .W64 → (s.regs.SP.toBitVec % 16#64 != 0#64) = false) ∧
@@ -2020,7 +2020,7 @@ public theorem ldp_unindexed_all_iff [Kraken.Labels] {w : RegWidth} (r1 r2 : Reg
     (next { s with regs :=
         ((s.regs.setRegOrZr r1 (.ofInt (w : MemWidth).bits i1)).setRegOrZr r2
           (.ofInt (w : MemWidth).bits i2)) }).All post := by
-  dsimp only [_root_.Directive.interp, Instr.interp, op_interp_ldp, MachineData.setRegOrZr,
+  dsimp only [Directive.interp, Instr.interp, op_interp_ldp, MachineData.setRegOrZr,
     Kraken.Effects.All]
   rw [addrEval_mkUnindexedImm, checkSP_all_eq, loadAll_iff]
   simp only [loadAll_iff]

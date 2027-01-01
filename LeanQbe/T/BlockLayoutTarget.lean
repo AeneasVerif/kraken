@@ -1228,18 +1228,15 @@ private theorem trapPadDir_size (L : Kraken.LayoutSpec Instr Const) (i : Nat) :
   instrSize_pos _ := Nat.zero_lt_one
 
 private theorem dir_size_one_of_reloc_or_pad {ops : LayoutOps (Kraken.Directive Instr Const) C}
-    (hrefuseData : ∀ d : Kraken.Directive Instr Const,
-      ops.isRelocatable d = true → (∀ bs, d ≠ .byteArray bs) ∧ (∀ n e, d ≠ .word n e))
+    (hRelocInstr : ∀ d : Kraken.Directive Instr Const,
+      ops.isRelocatable d = true → (∀ l, d ≠ .label l) → ∃ ins, d = .instr ins)
     (L : Kraken.LayoutSpec Instr Const) (hsz : ∀ i, L.instrSize i = 1)
     {d : Kraken.Directive Instr Const} (hnl : ∀ l, d ≠ .label l)
     (hrel : ops.isRelocatable d = true ∨ d = trapPadDir) (i : Nat) :
     L.size d i = 1 := by
   rcases hrel with hr | rfl
-  · cases d with
-    | instr _ => exact hsz i
-    | label l => exact absurd rfl (hnl l)
-    | byteArray bs => exact absurd rfl ((hrefuseData _ hr).1 bs)
-    | word n e => exact absurd rfl ((hrefuseData _ hr).2 n e)
+  · obtain ⟨ins, rfl⟩ := hRelocInstr d hr hnl
+    exact hsz i
   · rfl
 
 private theorem sizeBefore_branchProg (c : List (Kraken.Directive Instr Const)) (l? : Option Sym)
@@ -1255,6 +1252,9 @@ private theorem sizeBefore_branchProg (c : List (Kraken.Directive Instr Const)) 
     | label _ => rw [hc] at h0; simp [Kraken.LayoutSpec.size] at h0
     | byteArray bs => rw [hc] at h0; simpa [Kraken.LayoutSpec.size] using h0
     | word n _ => rw [hc] at h0; simpa [Kraken.LayoutSpec.size] using h0
+    | align _ _ => rw [hc] at h0; simp [Kraken.LayoutSpec.size, branchLayout] at h0
+    | nop _ => rfl
+    | nops n => rw [hc] at h0; simpa [Kraken.LayoutSpec.size] using h0
   have hsb_le : ∀ i ≤ c.length + 1,
       ((branchLayout start).apply (branchProg c l?)).sizeBefore i = i := by
     intro i hi
@@ -1538,7 +1538,7 @@ public structure CodeHostSimEnv (ops : LayoutOps (Kraken.Directive Instr Const) 
     (isStraight : Instr → Bool) (evalBrCond : Data → C → Bool) (CalInv : Data → Data → Prop) :
     Prop where
   reloc_is_instr : ∀ d,
-    ops.isRelocatable d = true → (∀ bs, d ≠ .byteArray bs) ∧ ∀ n e, d ≠ .word n e
+    ops.isRelocatable d = true → (∀ l, d ≠ .label l) → ∃ ins, d = .instr ins
   mkState_eq : ∀ s a, sem.mkState s a = ⟨s, a⟩
   pad_interp_false : ∀ (e : Kraken.Executable Instr Const) s r next jmp P,
     sem.all P (sem.dirInterp e trapPadDir s r next jmp) → False
@@ -1832,92 +1832,86 @@ public theorem sim_codeHost
       by_cases hki : k + i < origCode.length
       · simp only [hki, ↓reduceIte] at hci
         have hrel_ci : ops.isRelocatable c[i] = true := horigRel c[i] (List.mem_of_getElem? hci)
-        cases hd_eq : c[i] with
-        | label l =>
-          exact absurd (by rw [← hd_eq]; exact List.getElem_mem hlt) (hnl l)
-        | byteArray bs =>
-          exact absurd hd_eq ((E.reloc_is_instr c[i] hrel_ci).1 bs)
-        | word n e =>
-          exact absurd hd_eq ((E.reloc_is_instr c[i] hrel_ci).2 n e)
-        | instr ins =>
-          rw [hd_eq] at hci hrel_ci hget_c
-          have hpos1 : 0 < h1.layout.size i := by
-            rw [Kraken.LayoutSpec.toLayout_size (branchLayout 0x10000000) hget_c]
-            exact Nat.zero_lt_one
-          have hpos2 : 0 < h2.layout.size i := by
-            rw [Kraken.LayoutSpec.toLayout_size (branchLayout 0x90000000) hget_c]
-            exact Nat.zero_lt_one
-          rw [show st1 = sem.mkState st1.data (h1.addrOf i) from by
-            rw [E.mkState_eq]; cases st1; simp_all] at htr1
-          rw [← E.mkState_eq st1.data (h2.addrOf i)] at htr2
-          have hi1 := (@CodeHost.step1_iff_interp _ _ _ _ _ sem h1 i (.instr ins)
-            hget_c hpos1 mid1 st1.data).mp htr1
-          have hi2 := (@CodeHost.step1_iff_interp _ _ _ _ _ sem h2 i (.instr ins)
-            hget_c hpos2 mid2 st1.data).mp htr2
-          simp only [E.mkState_eq] at hi1 hi2
-          have hextract_qjmp : ∀ (start : Int64) (l : Sym) (d : Data), l? = some l →
-              Eventually (sem.step1 (mkH start).exe) (mkPost (mkH start))
-                ⟨d, (mkH start).addrOf (c.length + 1)⟩ → Qjmp d := fun start l d hlq hev_t => by
-            cases hev_t with
-            | done _ hp =>
-              rcases hp with ⟨heq, _⟩ | ⟨_, _, hqj⟩
-              · dsimp only at heq
-                rw [branchHost_addrOf_le c l? start hlen _ (by omega),
-                    branchHost_addrOf_le c l? start hlen _ (by omega)] at heq
-                have := int64_add_ofNat_inj (by omega) (by omega) heq; omega
-              · exact hqj
-            | step _ mid_t htr_t _ =>
-              subst hlq
-              exact False.elim (branchHost_step1_label_end_false E c l start hlen _ d mid_t htr_t)
-          have hresolve_sym : ∀ (sym : Sym) (d1 d2 : Data),
-              mid1 ⟨d1, codeHostLabelAddr h1 sym⟩ →
-              mid2 ⟨d2, codeHostLabelAddr h2 sym⟩ →
-              l? = some sym ∧ Qjmp d1 ∧ Qjmp d2 := fun sym d1 d2 hm1 hm2 => by
-            cases hlq : l? with
-            | none =>
-              have hz : ∀ start, codeHostLabelAddr (mkH start) sym = Kraken.unresolvedLabel sym :=
-                fun start => by
-                  simp only [mkH, hlq]
-                  exact branchHost_labelAddr_none c start hlen (hsz1 start) hnl _
-              rw [hz 0x10000000] at hm1; rw [hz 0x90000000] at hm2
-              exact False.elim (hunres_ev _ _ _ (hnext1 _ hm1) (hnext2 _ hm2))
-            | some l =>
-              have hlab : ∀ start, codeHostLabelAddr (mkH start) sym =
-                  if sym = l then start + Int64.ofNat (c.length + 1)
-                  else Kraken.unresolvedLabel sym := fun start => by
+        obtain ⟨ins, hd_eq⟩ := E.reloc_is_instr c[i] hrel_ci
+          (fun l heq => hnl l (by rw [← heq]; exact List.getElem_mem hlt))
+        rw [hd_eq] at hci hrel_ci hget_c
+        have hpos1 : 0 < h1.layout.size i := by
+          rw [Kraken.LayoutSpec.toLayout_size (branchLayout 0x10000000) hget_c]
+          exact Nat.zero_lt_one
+        have hpos2 : 0 < h2.layout.size i := by
+          rw [Kraken.LayoutSpec.toLayout_size (branchLayout 0x90000000) hget_c]
+          exact Nat.zero_lt_one
+        rw [show st1 = sem.mkState st1.data (h1.addrOf i) from by
+          rw [E.mkState_eq]; cases st1; simp_all] at htr1
+        rw [← E.mkState_eq st1.data (h2.addrOf i)] at htr2
+        have hi1 := (@CodeHost.step1_iff_interp _ _ _ _ _ sem h1 i (.instr ins)
+          hget_c hpos1 mid1 st1.data).mp htr1
+        have hi2 := (@CodeHost.step1_iff_interp _ _ _ _ _ sem h2 i (.instr ins)
+          hget_c hpos2 mid2 st1.data).mp htr2
+        simp only [E.mkState_eq] at hi1 hi2
+        have hextract_qjmp : ∀ (start : Int64) (l : Sym) (d : Data), l? = some l →
+            Eventually (sem.step1 (mkH start).exe) (mkPost (mkH start))
+              ⟨d, (mkH start).addrOf (c.length + 1)⟩ → Qjmp d := fun start l d hlq hev_t => by
+          cases hev_t with
+          | done _ hp =>
+            rcases hp with ⟨heq, _⟩ | ⟨_, _, hqj⟩
+            · dsimp only at heq
+              rw [branchHost_addrOf_le c l? start hlen _ (by omega),
+                  branchHost_addrOf_le c l? start hlen _ (by omega)] at heq
+              have := int64_add_ofNat_inj (by omega) (by omega) heq; omega
+            · exact hqj
+          | step _ mid_t htr_t _ =>
+            subst hlq
+            exact False.elim (branchHost_step1_label_end_false E c l start hlen _ d mid_t htr_t)
+        have hresolve_sym : ∀ (sym : Sym) (d1 d2 : Data),
+            mid1 ⟨d1, codeHostLabelAddr h1 sym⟩ →
+            mid2 ⟨d2, codeHostLabelAddr h2 sym⟩ →
+            l? = some sym ∧ Qjmp d1 ∧ Qjmp d2 := fun sym d1 d2 hm1 hm2 => by
+          cases hlq : l? with
+          | none =>
+            have hz : ∀ start, codeHostLabelAddr (mkH start) sym = Kraken.unresolvedLabel sym :=
+              fun start => by
                 simp only [mkH, hlq]
-                exact branchHost_labelAddr_some c l start hlen (hsz1 start) hnl _
-              rw [hlab 0x10000000] at hm1; rw [hlab 0x90000000] at hm2
-              by_cases htl : sym = l
-              · subst htl
-                simp only [↓reduceIte] at hm1 hm2
-                rw [← branchHost_addrOf_le c l? 0x10000000 hlen (hsz1 0x10000000)
-                      (Nat.le_refl _)] at hm1
-                rw [← branchHost_addrOf_le c l? 0x90000000 hlen (hsz1 0x90000000)
-                      (Nat.le_refl _)] at hm2
-                exact ⟨rfl, hextract_qjmp 0x10000000 sym d1 hlq (hnext1 _ hm1),
-                  hextract_qjmp 0x90000000 sym d2 hlq (hnext2 _ hm2)⟩
-              · simp only [htl, ↓reduceIte] at hm1 hm2
-                exact False.elim (hunres_ev _ _ _ (hnext1 _ hm1) (hnext2 _ hm2))
-          refine hlayout_of_base hki <|
-            E.step_dispatch B (by omega) hci hrel_ci
-              (branchHost_addrOf_le c l? 0x10000000 hlen _ (by omega))
-              (branchHost_addrOf_le c l? 0x90000000 hlen _ (by omega))
-              hi1 hi2
-              (fun s' hm1 hm2 => by
-                rw [show k + i + 1 = k + (i + 1) from by omega]
-                exact hbase_of_layout (by omega)
-                  (ih ⟨s', h1.addrOf (i + 1)⟩ hm1 (i + 1) hlt rfl
-                    (hnext2 ⟨s', h2.addrOf (i + 1)⟩ hm2) (fun _ => by omega)))
-              (fun tgtSym hm1 hm2 => by
-                obtain ⟨hlq, hqj1, _⟩ := hresolve_sym tgtSym st1.data st1.data hm1 hm2
-                exact hQjmp tgtSym st1.data hlq hqj1)
-              (fun s' ra hm1 hm2 => hunres_ev ra s' s' (hnext1 _ hm1) (hnext2 _ hm2))
-              (fun calSym mkCal hnotInv hm1 hm2 => by
-                obtain ⟨_, hqj1, hqj2⟩ := hresolve_sym calSym _ _ hm1 hm2
-                rw [branchHost_addrOf_le c l? 0x10000000 hlen (hsz1 0x10000000) (by omega)] at hqj1
-                rw [branchHost_addrOf_le c l? 0x90000000 hlen (hsz1 0x90000000) (by omega)] at hqj2
-                exact hnotInv (hQjmp_inv _ _ hqj1 hqj2))
+                exact branchHost_labelAddr_none c start hlen (hsz1 start) hnl _
+            rw [hz 0x10000000] at hm1; rw [hz 0x90000000] at hm2
+            exact False.elim (hunres_ev _ _ _ (hnext1 _ hm1) (hnext2 _ hm2))
+          | some l =>
+            have hlab : ∀ start, codeHostLabelAddr (mkH start) sym =
+                if sym = l then start + Int64.ofNat (c.length + 1)
+                else Kraken.unresolvedLabel sym := fun start => by
+              simp only [mkH, hlq]
+              exact branchHost_labelAddr_some c l start hlen (hsz1 start) hnl _
+            rw [hlab 0x10000000] at hm1; rw [hlab 0x90000000] at hm2
+            by_cases htl : sym = l
+            · subst htl
+              simp only [↓reduceIte] at hm1 hm2
+              rw [← branchHost_addrOf_le c l? 0x10000000 hlen (hsz1 0x10000000)
+                    (Nat.le_refl _)] at hm1
+              rw [← branchHost_addrOf_le c l? 0x90000000 hlen (hsz1 0x90000000)
+                    (Nat.le_refl _)] at hm2
+              exact ⟨rfl, hextract_qjmp 0x10000000 sym d1 hlq (hnext1 _ hm1),
+                hextract_qjmp 0x90000000 sym d2 hlq (hnext2 _ hm2)⟩
+            · simp only [htl, ↓reduceIte] at hm1 hm2
+              exact False.elim (hunres_ev _ _ _ (hnext1 _ hm1) (hnext2 _ hm2))
+        refine hlayout_of_base hki <|
+          E.step_dispatch B (by omega) hci hrel_ci
+            (branchHost_addrOf_le c l? 0x10000000 hlen _ (by omega))
+            (branchHost_addrOf_le c l? 0x90000000 hlen _ (by omega))
+            hi1 hi2
+            (fun s' hm1 hm2 => by
+              rw [show k + i + 1 = k + (i + 1) from by omega]
+              exact hbase_of_layout (by omega)
+                (ih ⟨s', h1.addrOf (i + 1)⟩ hm1 (i + 1) hlt rfl
+                  (hnext2 ⟨s', h2.addrOf (i + 1)⟩ hm2) (fun _ => by omega)))
+            (fun tgtSym hm1 hm2 => by
+              obtain ⟨hlq, hqj1, _⟩ := hresolve_sym tgtSym st1.data st1.data hm1 hm2
+              exact hQjmp tgtSym st1.data hlq hqj1)
+            (fun s' ra hm1 hm2 => hunres_ev ra s' s' (hnext1 _ hm1) (hnext2 _ hm2))
+            (fun calSym mkCal hnotInv hm1 hm2 => by
+              obtain ⟨_, hqj1, hqj2⟩ := hresolve_sym calSym _ _ hm1 hm2
+              rw [branchHost_addrOf_le c l? 0x10000000 hlen (hsz1 0x10000000) (by omega)] at hqj1
+              rw [branchHost_addrOf_le c l? 0x90000000 hlen (hsz1 0x90000000) (by omega)] at hqj2
+              exact hnotInv (hQjmp_inv _ _ hqj1 hqj2))
       · have heq_ki : k + i = origCode.length := by omega
         simp only [hki, ↓reduceIte] at hci
         have hpad_i : (branchProg c l?)[i]? = some trapPadDir := by rw [hget_c, hci]

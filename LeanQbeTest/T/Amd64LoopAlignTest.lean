@@ -37,8 +37,8 @@ open LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.Native
 open LeanQbeTest.T.Common.AxiomAudit
 
-private def mkLoopTestProg10B : _root_.Program :=
-  let ins := fun (w : Width) (op : Operation w) => Directive.instr (.regular .W64 w op)
+private def mkLoopTestProg10B : Program :=
+  let ins := fun (w : Width) (op : Operation w) => Kraken.Directive.instr (.regular .W64 w op)
   [ .label "entry"
   , ins .W64 (.mov (.reg (.low .rax .W64)) (.imm (.int64 1)))
   , .byteArray ⟨#[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]⟩
@@ -78,14 +78,14 @@ private def nop10to15SplitOk : Bool :=
 private theorem alignedProg_sound (baseAddr : Int64) :
     ∀ lm, lowerDirectives ["entry", "fn2"] mkLoopTestProg10B true true = .ok lm →
       lm.relocs = [] →
-      ∃ (rc : RelaxChoices) (dirsAligned : _root_.Program),
+      ∃ (rc : RelaxChoices) (dirsAligned : Program),
         DirsNopPadded mkLoopTestProg10B dirsAligned ∧
         assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
         let blob := CodeBlob.mkChecked .x86_64 lm.bytes
         let layout := mkX64V2Layout rc dirsAligned baseAddr
         let exe := layout.apply dirsAligned
         (∃ hsmall : exe.sizeBefore dirsAligned.length < 2 ^ 64,
-          @_root_.Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧
+          @Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧
         CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
           dirsAligned layout blob :=
   fun lm hl hno => lowerDirectives_closed_sound_aligned ["entry", "fn2"]
@@ -98,14 +98,14 @@ private theorem assembleAligned_example_sound (baseAddr : Int64) :
       let progAligned := insertPadNops padFn mkLoopTestProg10B
       let rc0 : RelaxChoices := { RelaxChoices.allRel32 with alignLoopHeaders := false }
       DirsNopPadded mkLoopTestProg10B progAligned ∧
-      ∃ (effProg : _root_.Program) (k₀ : Nat),
+      ∃ (effProg : Program) (k₀ : Nat),
         placeEntryZero rc0 progAligned none = .ok (effProg, k₀) ∧
         progAligned.IsInfixAt effProg k₀ ∧
         blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
         (∃ hsmall :
             ((mkX64V2Layout rc0 effProg baseAddr).apply effProg).sizeBefore
               effProg.length < 2 ^ 64,
-          @_root_.Host.LabelsUnique
+          @Host.LabelsUnique
             (mkX64V2Host effProg (mkX64V2Layout rc0 effProg baseAddr) hsmall)) ∧
         CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
           effProg (mkX64V2Layout rc0 effProg baseAddr) blob := by
@@ -125,13 +125,17 @@ private theorem nop1to9_sound_rel (k : Nat) (pkt : EncPacket)
     (hp : encodeNopPacket k = .ok pkt) (tail : List UInt8)
     (pc : Int64) (labels : Kraken.Label → Int64) :
     XedKrakenDecodeRel (encodePacket pkt ++ tail) (encodePacket pkt).length
-      (.regular .W64 .W64 (.nop k)) pc labels :=
-  encodeNop_sound tail hp
+      (.regular (nopWidths k).1 (nopWidths k).2 .nop) pc labels := by
+  have hlen : nopLen? (nopWidths k).1 (nopWidths k).2 = some k := by
+    match k with
+    | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => rfl
+    | 0 | _ + 10 => cases hp
+  exact encodeNop_sound tail hlen hp
 
 private meta def insM (w : Width) (op : Operation w) : Directive :=
   .instr (.regular .W64 w op)
 
-private meta def loopTestProg10BM : _root_.Program :=
+private meta def loopTestProg10BM : Program :=
   [ .label "entry"
   , insM .W64 (.mov (.reg (.low .rax .W64)) (.imm (.int64 1)))
   , .byteArray ⟨#[0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]⟩
@@ -144,7 +148,7 @@ private meta def loopTestProg10BM : _root_.Program :=
   , insM .W64 .ret
   ]
 
-private meta def loopTestProgEntryPadM : _root_.Program :=
+private meta def loopTestProgEntryPadM : Program :=
   [ .label "first"
   , .byteArray ⟨#[0x90, 0x90, 0x90, 0x90, 0x90]⟩
   , .label "aligned_entry"
@@ -165,7 +169,7 @@ private meta def checkNopRoundtrips : IO Unit := do
       throw <| IO.userError s!"decodeXed? {k}B NOP mismatch: len={x.len} ic={x.iclass}"
     let some dec := decodeToKraken x
       | throw <| IO.userError s!"decodeToKraken failed for {k}-byte NOP"
-    if dec.len != k || dec.instr != .regular .W64 .W64 (.nop k) then
+    if dec.len != k || dec.instr != .regular (nopWidths k).1 (nopWidths k).2 .nop then
       throw <| IO.userError s!"decodeToKraken {k}B NOP mismatch: len={dec.len}"
   -- 2. Check 10..15-byte Option-A two-NOP splitting + sequential XED decode
   for n in [10, 11, 12, 13, 14, 15] do
@@ -180,14 +184,15 @@ private meta def checkNopRoundtrips : IO Unit := do
       | throw <| IO.userError s!"decodeXed? chunk1 failed for {n}B pad"
     let some dec1 := decodeToKraken x1
       | throw <| IO.userError s!"decodeToKraken chunk1 failed for {n}B pad"
-    if dec1.len != 9 || dec1.instr != .regular .W64 .W64 (.nop 9) then
+    if dec1.len != 9 || dec1.instr != .regular (nopWidths 9).1 (nopWidths 9).2 .nop then
       throw <| IO.userError s!"chunk1 mismatch for {n}B pad: len={dec1.len}"
     let tail := ByteArray.mk ((bs.drop 9) ++ [0xC3]).toArray
     let some x2 := decodeXed? tail
       | throw <| IO.userError s!"decodeXed? chunk2 failed for {n}B pad"
     let some dec2 := decodeToKraken x2
       | throw <| IO.userError s!"decodeToKraken chunk2 failed for {n}B pad"
-    if dec2.len != n - 9 || dec2.instr != .regular .W64 .W64 (.nop (n - 9)) then
+    let np2 := nopWidths (n - 9)
+    if dec2.len != n - 9 || dec2.instr != .regular np2.1 np2.2 .nop then
       throw <| IO.userError s!"chunk2 mismatch for {n}B pad: len={dec2.len}"
 
 private meta def checkLoopAlignLower : IO Unit := do
@@ -234,7 +239,7 @@ private meta def checkLoopAlignLower : IO Unit := do
     let lsz := lmLoop.bytes.size
     throw <| IO.userError s!"assembleX64Aligned mismatch vs lowerDirectives ({bsz} vs {lsz})"
   -- Verify A1 zero-fallthrough small-innermost-loop >12B pad (offset 9 -> 23B pad -> offset 32)
-  let small23Prog : _root_.Program :=
+  let small23Prog : Program :=
     [ .label "entry"
     , insM .W64 (.mov (.reg (.low .rax .W64)) (.imm (.int64 1)))
     , insM .W64 (.jmp (.rel (.sub (.label ".L_small_inner") .after_current_instruction)))

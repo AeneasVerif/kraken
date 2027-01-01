@@ -30,6 +30,7 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.JitWp
 open LeanQbe.T.Examples.LeanKernel.Accel.JitX64
+open Kraken.X64
 
 public section
 
@@ -127,8 +128,8 @@ theorem wp_step_push {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {r : Reg64} 
       pc := ctx.baseAddr + Int64.ofNat (off + jitInstrBytes (iPush r)) }) := by
   apply wp_step_at hctx hat hpc
   simp only [iPush, rawInstr, jitInstrToKraken, r64, t_step_simp, Reg64s.get_low64,
-    MachineData.store, Width.bytesv, Width.bytes, Kraken.Effects.All_require_write_access,
-    hload, hpc, int64_pc_add]
+    Width.bytesv, Width.bits, Width.bytes, hpc, int64_pc_add]
+  exact (x64_store_all_eq (w := .W64) (by exact hload)).mpr rfl
 
 theorem wp_step_pop {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {r : Reg64} {z : Int}
     (hat : AtByteOff (lowerWpMod ctx.m) 0 off (iPop r))
@@ -141,8 +142,7 @@ theorem wp_step_pop {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {r : Reg64} {
       pc := ctx.baseAddr + Int64.ofNat (off + jitInstrBytes (iPop r)) }) := by
   apply wp_step_at hctx hat hpc
   simp only [iPop, rawInstr, jitInstrToKraken, r64, t_step_simp, Reg64s.set_low64,
-    MachineData.load, Width.bits, Width.bytesv, Width.bytes,
-    Kraken.Effects.All_require_read_access, hload, hpc, int64_pc_add]
+    Width.bytesv, x64_load_all_eq (w := .W64) hload, Width.bits, hpc, int64_pc_add]
 
 theorem wp_step_ret {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {z : Int}
     (hat : AtByteOff (lowerWpMod ctx.m) 0 off iRet)
@@ -153,8 +153,8 @@ theorem wp_step_ret {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {z : Int}
         regs := ms.data.regs.set64 .rsp (ms.data.regs.get64 .rsp + 8#64) }
       pc := Int64.ofBitVec (BitVec.ofInt 64 z) }) := by
   apply wp_step_at hctx hat hpc
-  simp only [iRet, rawInstr, jitInstrToKraken, t_step_simp, MachineData.load, Width.bits,
-    Width.bytes, Kraken.Effects.All_require_read_access, hload]
+  simp only [iRet, rawInstr, jitInstrToKraken, t_step_simp,
+    x64_load_all_eq (w := .W64) hload, Width.bits]
   rfl
 
 theorem wp_step_movReg64 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {dst src : Reg64}
@@ -200,8 +200,8 @@ theorem wp_step_load64 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {dst base 
       pc := ctx.baseAddr + Int64.ofNat (off + jitInstrBytes (iLoad64 dst base disp)) }) := by
   apply wp_step_at hctx hat hpc
   simp only [iLoad64, rawInstr, jitInstrToKraken, r64, t_step_simp, Reg64s.set_low64,
-    MachineData.load, Width.bits, Width.bytes, Kraken.Effects.All_require_read_access,
-    bv64_addrBase_eval, bv64_zeroExtend64, hload, hpc, int64_pc_add]
+    bv64_addrBase_eval, bv64_zeroExtend64, x64_load_all_eq (w := .W64) hload,
+    Width.bits, hpc, int64_pc_add]
 
 theorem wp_step_store64 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {base src : Reg64}
     {disp : Nat} {z : Int}
@@ -216,8 +216,8 @@ theorem wp_step_store64 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {base src
       pc := ctx.baseAddr + Int64.ofNat (off + jitInstrBytes (iStore64 base src disp)) }) := by
   apply wp_step_at hctx hat hpc
   simp only [iStore64, rawInstr, jitInstrToKraken, r64, t_step_simp, Reg64s.get_low64,
-    MachineData.store, Width.bits, Width.bytes, Kraken.Effects.All_require_write_access,
-    bv64_addrBase_eval, bv64_zeroExtend64, hload, hpc, int64_pc_add]
+    bv64_addrBase_eval, bv64_zeroExtend64, x64_store_all_eq (w := .W64) hload,
+    Width.bytes, hpc, int64_pc_add]
 
 theorem wp_step_storeImm64 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {base : Reg64}
     {disp imm : Nat} {z : Int}
@@ -231,9 +231,9 @@ theorem wp_step_storeImm64 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {base 
         dmem := Mem.storeInt ms.data.dmem addr 8 (BitVec.ofNat 64 imm).toInt }
       pc := ctx.baseAddr + Int64.ofNat (off + jitInstrBytes (iStoreImm64 base disp imm)) }) := by
   apply wp_step_at hctx hat hpc
-  simp only [iStoreImm64, rawInstr, jitInstrToKraken, t_step_simp, MachineData.store,
-    Width.bits, Width.bytes, Kraken.Effects.All_require_write_access, bv64_addrBase_eval,
-    bv64_zeroExtend64, hload, Int64.toBitVec_ofNat', hpc, int64_pc_add]
+  simp only [iStoreImm64, rawInstr, jitInstrToKraken, t_step_simp,
+    bv64_addrBase_eval, bv64_zeroExtend64, x64_store_all_eq (w := .W64) hload,
+    Width.bits, Width.bytes, Int64.toBitVec_ofNat', hpc, int64_pc_add]
 
 theorem wp_step_load32 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {dst base : Reg64}
     {disp : Nat} {z : Int}
@@ -246,9 +246,9 @@ theorem wp_step_load32 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {dst base 
         regs := ms.data.regs.set64 dst ((BitVec.ofInt 32 z).zeroExtend 64) }
       pc := ctx.baseAddr + Int64.ofNat (off + jitInstrBytes (iLoad32 dst base disp)) }) := by
   apply wp_step_at hctx hat hpc
-  simp only [iLoad32, rawInstr, jitInstrToKraken, r32, t_step_simp, MachineData.load,
-    Width.bits, Width.bytes, Kraken.Effects.All_require_read_access, bv64_addrBase_eval,
-    bv64_zeroExtend64, hload, hpc, int64_pc_add]
+  simp only [iLoad32, rawInstr, jitInstrToKraken, r32, t_step_simp,
+    bv64_addrBase_eval, bv64_zeroExtend64, x64_load_all_eq (w := .W32) hload,
+    Width.bits, hpc, int64_pc_add]
 
 theorem wp_step_store32 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {base src : Reg64}
     {disp : Nat} {z : Int}
@@ -263,8 +263,8 @@ theorem wp_step_store32 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {base src
       pc := ctx.baseAddr + Int64.ofNat (off + jitInstrBytes (iStore32 base src disp)) }) := by
   apply wp_step_at hctx hat hpc
   simp only [iStore32, rawInstr, jitInstrToKraken, r32, t_step_simp, take_eq_setWidth,
-    MachineData.store, Width.bits, Width.bytes, Kraken.Effects.All_require_write_access,
-    bv64_addrBase_eval, bv64_zeroExtend64, hload, hpc, int64_pc_add]
+    bv64_addrBase_eval, bv64_zeroExtend64, x64_store_all_eq (w := .W32) hload,
+    Width.bytes, hpc, int64_pc_add]
 
 theorem wp_step_load8Z {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {dst base : Reg64}
     {disp : Nat} {z : Int}
@@ -278,8 +278,8 @@ theorem wp_step_load8Z {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {dst base 
       pc := ctx.baseAddr + Int64.ofNat (off + jitInstrBytes (iLoad8Z dst base disp)) }) := by
   apply wp_step_at hctx hat hpc
   simp only [iLoad8Z, rawInstr, jitInstrToKraken, r64, t_step_simp, Reg64s.set_low64,
-    MachineData.load, Width.bits, Width.bytes, Kraken.Effects.All_require_read_access,
-    bv64_addrBase_eval, bv64_zeroExtend64, hload, hpc, int64_pc_add]
+    bv64_addrBase_eval, bv64_zeroExtend64, x64_load_all_eq (w := .W8) hload,
+    Width.bits, hpc, int64_pc_add]
 
 theorem wp_step_store8 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {base src : Reg64}
     {disp : Nat} {z : Int}
@@ -294,9 +294,8 @@ theorem wp_step_store8 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {base src 
       pc := ctx.baseAddr + Int64.ofNat (off + jitInstrBytes (iStore8 base src disp)) }) := by
   apply wp_step_at hctx hat hpc
   simp only [iStore8, rawInstr, jitInstrToKraken, r8, t_step_simp, Reg64s.get, Reg.base,
-    Reg.offset, bv64_drop0, MachineData.store, Width.bits, Width.bytes,
-    Kraken.Effects.All_require_write_access, bv64_addrBase_eval, bv64_zeroExtend64,
-    hload, hpc, int64_pc_add]
+    Reg.offset, bv64_drop0, bv64_addrBase_eval, bv64_zeroExtend64,
+    x64_store_all_eq (w := .W8) hload, Width.bytes, hpc, int64_pc_add]
 
 theorem wp_step_movzx8To64 {ctx : WpCtx} (hctx : WpCtxOk ctx) {off : Nat} {dst src : Reg64}
     (hat : AtByteOff (lowerWpMod ctx.m) 0 off (iMovzx8To64 dst src))
@@ -615,8 +614,10 @@ theorem wp_step_callRel {ctx : WpCtx} (hctx : WpCtxOk ctx) {fromOff toOff : Nat}
   apply wp_step_at hctx hat hpc
   dsimp only
   rw [jitInstrBytes_iCallRel]
-  simp only [iCallRel, rawInstr, jitInstrToKraken, t_step_simp, MachineData.store,
-    Width.bytesv, Width.bytes, Kraken.Effects.All_require_write_access, hload]
+  simp only [iCallRel, rawInstr, jitInstrToKraken, t_step_simp,
+    Width.bytesv, Width.bits, Width.bytes]
+  refine (x64_store_all_eq (w := .W64) (by exact hload)).mpr ?_
+  dsimp only [Kraken.Effects.All, Width.bytes]
   rw [hpc, int64_pc_rel5, int64_ofBitVec_toBitVec, int64_pc_add]
 
 theorem wp_step_jccRel {ctx : WpCtx} (hctx : WpCtxOk ctx) {off toOff : Nat} {cc : CondCode}

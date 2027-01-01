@@ -29,7 +29,7 @@ open Kraken (AddressBound Effects MachineState NondetSupportingType require_acce
     (st' : MachineState Data) : Effects Data addrW → Prop
   | .done a => st' = a
   | .unimplemented _ | .gp_unaligned .. | .divide_error | .unaligned_sp _
-  | .nonmem_load .. | .nonmem_store .. => False
+  | .nonmem_load .. | .nonmem_store .. | .nonmem_rmw .. => False
   | @Effects.undefined _ _ α _ cont => ∃ v : α, effectsReach st' (cont v)
   | .require_read_access _ cont | .require_write_access _ cont
   | .require_exec_access _ cont => effectsReach st' (cont ())
@@ -40,7 +40,7 @@ public theorem effectsReach_sound {Data : Type} {addrW : Nat} (eff : Effects Dat
   induction eff with
   | done _ => cases hr; exact hall
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hr.elim
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact hr.elim
   | undefined _ ih => rcases hr with ⟨v, hv⟩; exact ih v (hall v) hv
   | require_read_access _ _ ih | require_write_access _ _ ih
   | require_exec_access _ _ ih => exact ih () hall hr
@@ -52,7 +52,7 @@ public theorem effectsReach_exists {Data : Type} {addrW : Nat} (eff : Effects Da
   induction eff with
   | done a => exact ⟨a, rfl, hall⟩
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hall.elim
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact hall.elim
   | @undefined α inst _ ih =>
     let v : α := inst.from_hash 0
     obtain ⟨st', hr, hp⟩ := ih v (hall v)
@@ -71,7 +71,7 @@ nondeterminism, and records every `require_exec_access`, `require_read_access`,
     (tr : LeakTrace) (st' : MachineState Data) : Effects Data addrW → Prop
   | .done a => tr = [.next a.pc] ∧ st' = a
   | .unimplemented _ | .gp_unaligned .. | .divide_error | .unaligned_sp _
-  | .nonmem_load .. | .nonmem_store .. => False
+  | .nonmem_load .. | .nonmem_store .. | .nonmem_rmw .. => False
   | @Effects.undefined _ _ α _ cont => ∃ v : α, effectsTrace tr st' (cont v)
   | .require_exec_access p cont =>
       ∃ tr', tr = .exec p.lower p.upper :: tr' ∧ effectsTrace tr' st' (cont ())
@@ -89,7 +89,7 @@ public theorem effectsTrace_to_reach {Data : Type} {addrW : Nat} (eff : Effects 
   induction eff generalizing tr with
   | done _ => exact htr.2
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact htr.elim
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact htr.elim
   | undefined _ ih => rcases htr with ⟨v, hv⟩; exact ⟨v, ih v hv⟩
   | require_exec_access _ _ ih | require_read_access _ _ ih
   | require_write_access _ _ ih =>
@@ -111,7 +111,7 @@ public theorem effectsTrace_exists {Data : Type} {addrW : Nat} (eff : Effects Da
   induction eff with
   | done a => exact ⟨[.next a.pc], a, ⟨rfl, rfl⟩, hall⟩
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact hall.elim
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact hall.elim
   | @undefined α inst _ ih =>
     let v : α := inst.from_hash 0
     obtain ⟨tr, st', htr, hp⟩ := ih v (hall v)
@@ -135,7 +135,7 @@ public theorem effectsTrace_ne_nil {Data : Type} {addrW : Nat} (eff : Effects Da
   induction eff generalizing tr with
   | done _ => rw [h.1]; exact List.cons_ne_nil _ _
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact h.elim
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact h.elim
   | undefined _ ih => rcases h with ⟨v, hv⟩; exact ih v hv
   | require_exec_access _ _ _ | require_read_access _ _ _ | require_write_access _ _ _ =>
     rcases h with ⟨_, rfl, _⟩; exact List.cons_ne_nil _ _

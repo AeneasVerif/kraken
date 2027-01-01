@@ -11,6 +11,7 @@ public section
 namespace LeanQbe.T.Arm64.LcnfDemoOracle
 
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
+open Kraken.AArch64
 
 @[expose] def _regs : Array armIsa.Reg := #[
   ((XRegOrSp.reg (XReg.X4))), ((XRegOrSp.reg (XReg.X0))), ((XRegOrSp.reg (XReg.X20))),

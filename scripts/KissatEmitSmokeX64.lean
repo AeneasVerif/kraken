@@ -18,6 +18,9 @@ private def x64DirSize : LeanQbe.T.Amd64.x64Isa.Directive → Nat
   | .label _ => 0
   | .byteArray a => a.size
   | .word b _ => b
+  | .align _ _ => 0
+  | .nop _ => 15
+  | .nops b => b
 
 private def x64DirLabel : LeanQbe.T.Amd64.x64Isa.Directive → Option Sym
   | .label s => some s

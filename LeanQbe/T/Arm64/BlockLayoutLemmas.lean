@@ -17,7 +17,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
-open Std LeanQbe.T LeanQbe.T.BlockLayout
+open Std LeanQbe.T LeanQbe.T.BlockLayout Kraken.AArch64
 open Kraken (Labels unresolvedLabel)
 
 private theorem armLayoutOps_law : LayoutOpsLaw armLayoutOps where
@@ -99,8 +99,7 @@ private theorem armConstPure_isPureCE :
     obtain ⟨h1, h2⟩ := band_true h
     dsimp only [isPureCE]
     rw [armConstPure_isPureCE h1, armConstPure_isPureCE h2]; rfl
-  | .label _, h | .lo12 _, h | .pg_hi21 _, h
-  | .before_current_instruction, h | .after_current_instruction, h => nomatch h
+  | .label _, h | .lo12 _, h | .pg_hi21 _, h | .after_current_instruction, h => nomatch h
 
 private theorem armAddrPure_isPureAddrExpr :
     ∀ {a : AddrExpr}, armAddrPure a = true → isPureAddrExpr a = true
@@ -181,18 +180,20 @@ private theorem load_zip {s : MachineData} {addr : BitVec 64} {w : MemWidth}
     (h1 : (s.load addr w r1).All P1) (h2 : (s.load addr w r2).All P2)
     (hr : ∀ v s', (r1 v s').All P1 → (r2 v s').All P2 → (r3 v s').All P3) :
     (s.load addr w r3).All P3 := by
-  simp only [MachineData.load, Kraken.Effects.All_require_read_access] at h1 h2 ⊢
-  cases hld : Mem.loadInt s.dmem addr w.bytes with
+  simp only [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes,
+    Kraken.Effects.All_require_read_access] at h1 h2 ⊢
+  cases hld : Mem.loadBytes s.dmem addr w.bytes with
   | none => rw [hld] at h1; exact False.elim h1
-  | some i => rw [hld] at h1 h2; exact hr (.ofInt _ i) s h1 h2
+  | some bs => rw [hld] at h1 h2; exact hr (.ofBytes _ bs) s h1 h2
 
 private theorem store_zip {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v : w.type}
     {r1 r2 r3 : MachineData → Effects} {P1 P2 P3 : MachineState → Prop}
     (h1 : (s.store addr v r1).All P1) (h2 : (s.store addr v r2).All P2)
     (hr : ∀ s', (r1 s').All P1 → (r2 s').All P2 → (r3 s').All P3) :
     (s.store addr v r3).All P3 := by
-  simp only [MachineData.store, Kraken.Effects.All_require_write_access] at h1 h2 ⊢
-  cases hld : Mem.loadInt s.dmem addr w.bytes with
+  simp only [MachineData.store, MachineData.storeBytes, Kraken.Effects.storeBytes,
+    Kraken.Effects.All_require_write_access] at h1 h2 ⊢
+  cases hld : Mem.loadBytes s.dmem addr (v.toBytes w.bytes).length with
   | none => rw [hld] at h1; exact False.elim h1
   | some _ => rw [hld] at h1 h2; exact hr _ h1 h2
 
@@ -455,8 +456,11 @@ private def armCalInv (s1 s2 : MachineData) : Prop :=
 
 private theorem armSimEnv :
     CodeHostSimEnv armLayoutOps armCodeSem armInsStraight armBrCondEval armCalInv where
-  reloc_is_instr d hr := by
-    refine ⟨fun _ h => ?_, fun _ _ h => ?_⟩ <;> (subst h; cases hr)
+  reloc_is_instr d hr hnl := by
+    cases d with
+    | instr ins => exact ⟨ins, rfl⟩
+    | label l => exact absurd rfl (hnl l)
+    | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases hr
   mkState_eq _ _ := rfl
   pad_interp_false e _ _ _ _ _ h := by
     letI : Labels := Kraken.Executable.labels e

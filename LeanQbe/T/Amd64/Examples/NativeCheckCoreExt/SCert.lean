@@ -201,51 +201,51 @@ public theorem cceX64_link :
       checkCoreExtMod [] [] 0 2048 :=
   LinkedCert.ofSegs cceX64Segs cceX64_fns_eq cceX64_link
 
-@[expose] public noncomputable def ds0 : _root_.Program :=
+@[expose] public noncomputable def ds0 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g0)
-@[expose] public noncomputable def ds1 : _root_.Program :=
+@[expose] public noncomputable def ds1 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g1)
-@[expose] public noncomputable def ds2 : _root_.Program :=
+@[expose] public noncomputable def ds2 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g2)
-@[expose] public noncomputable def ds3 : _root_.Program :=
+@[expose] public noncomputable def ds3 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g3)
-@[expose] public noncomputable def ds4 : _root_.Program :=
+@[expose] public noncomputable def ds4 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g4)
-@[expose] public noncomputable def ds5 : _root_.Program :=
+@[expose] public noncomputable def ds5 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g5)
-@[expose] public noncomputable def ds6 : _root_.Program :=
+@[expose] public noncomputable def ds6 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g6)
-@[expose] public noncomputable def ds7 : _root_.Program :=
+@[expose] public noncomputable def ds7 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g7)
-@[expose] public noncomputable def ds8 : _root_.Program :=
+@[expose] public noncomputable def ds8 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g8)
-@[expose] public noncomputable def ds9 : _root_.Program :=
+@[expose] public noncomputable def ds9 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g9)
-@[expose] public noncomputable def ds10 : _root_.Program :=
+@[expose] public noncomputable def ds10 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g10)
-@[expose] public noncomputable def ds11 : _root_.Program :=
+@[expose] public noncomputable def ds11 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g11)
-@[expose] public noncomputable def ds12 : _root_.Program :=
+@[expose] public noncomputable def ds12 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g12)
-@[expose] public noncomputable def ds13 : _root_.Program :=
+@[expose] public noncomputable def ds13 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g13)
-@[expose] public noncomputable def ds14 : _root_.Program :=
+@[expose] public noncomputable def ds14 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g14)
-@[expose] public noncomputable def ds15 : _root_.Program :=
+@[expose] public noncomputable def ds15 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g15)
-@[expose] public noncomputable def ds16 : _root_.Program :=
+@[expose] public noncomputable def ds16 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g16)
-@[expose] public noncomputable def ds17 : _root_.Program :=
+@[expose] public noncomputable def ds17 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g17)
-@[expose] public noncomputable def ds18 : _root_.Program :=
+@[expose] public noncomputable def ds18 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g18)
-@[expose] public noncomputable def ds19 : _root_.Program :=
+@[expose] public noncomputable def ds19 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g19)
-@[expose] public noncomputable def ds20 : _root_.Program :=
+@[expose] public noncomputable def ds20 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g20)
-@[expose] public noncomputable def ds21 : _root_.Program :=
+@[expose] public noncomputable def ds21 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g21)
-@[expose] public noncomputable def ds22 : _root_.Program :=
+@[expose] public noncomputable def ds22 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks g22)
 
 public theorem cceCode_eq_flatten :

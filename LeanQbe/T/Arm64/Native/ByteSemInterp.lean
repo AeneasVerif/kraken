@@ -15,6 +15,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64.Native
 
 open Kraken (Labels)
+open Kraken.AArch64
 open LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge
 
@@ -239,7 +240,7 @@ private theorem evalBranchTarget_eq {base : Int64} {off : Nat}
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofInt]
       omega
-  | before_current_instruction | after_current_instruction | add _ _ | sub _ _
+  | after_current_instruction | add _ _ | sub _ _
   | pg_hi21 _ | lo12 _ => simp [normBranchTarget] at h
 
 private theorem getRegOrZr_low64_getLsbD (regs : Reg64s) (rx : XRegOrXzr) (w : RegWidth)
@@ -258,7 +259,7 @@ private theorem getRegOrZr_low64_getLsbD (regs : Reg64s) (rx : XRegOrXzr) (w : R
 /-! ## 2. Instruction Semantic Equivalence -/
 
 private theorem tbz_bit_lt32_of_matches {dec : ArmXmlDecoded} {pcOff : Nat}
-    {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat} {ins : _root_.Instr}
+    {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat} {ins : Instr}
     (hm : ArmMatchesKraken dec ins pcOff labelsNat poolAddr) :
     (∀ {rt bit tgt}, ins = ⟨.W32, .TBZ rt bit tgt⟩ → bit < 32) ∧
     (∀ {rt bit tgt}, ins = ⟨.W32, .TBNZ rt bit tgt⟩ → bit < 32) := by
@@ -274,14 +275,14 @@ public theorem instr_interp_eq_of_normInstr
     {base : Int64} {off : Nat} {labelsNat : String → Option Nat}
     {L dummy : Labels}
     (hlab : ∀ sym tgt, labelsNat sym = some tgt → L.label! sym = base + Int64.ofNat tgt)
-    {ins ins' : _root_.Instr}
+    {ins ins' : Instr}
     (hnorm : normInstr off labelsNat ins = some ins')
     (htbz : (∀ {rt bit tgt}, ins = ⟨.W32, .TBZ rt bit tgt⟩ → bit < 32) ∧
       (∀ {rt bit tgt}, ins = ⟨.W32, .TBNZ rt bit tgt⟩ → bit < 32))
     (s : MachineData) (next : MachineData → Effects) (jmp : Int64 → MachineData → Effects) :
     let p : Std.Rco Int64 := ⟨base + Int64.ofNat off, base + Int64.ofNat (off + 4)⟩
-    (@_root_.Instr.interp L ins s p next jmp) =
-      (@_root_.Instr.interp dummy ins' s p next jmp) := by
+    (@Instr.interp L ins s p next jmp) =
+      (@Instr.interp dummy ins' s p next jmp) := by
   intro p
   rcases ins with ⟨w, op⟩
   cases op with
@@ -291,7 +292,7 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [hrhs] at hnorm; cases hnorm
     | some rhs' =>
       rw [hrhs] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [extOrImmReg_interp_eq (L₁ := L) (L₂ := dummy) w s.regs p hrhs]
   | AND_i rd rn c | ORR_i rd rn c | EOR_i rd rn c | ANDS_i rd rn c =>
     dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -299,7 +300,7 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [hc] at hnorm; cases hnorm
     | some c' =>
       rw [hc] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [logImm_bv_eq (L₁ := L) (L₂ := dummy) p w hc]
   | MOVN rd c sh | MOVZ rd c sh | MOVK rd c sh =>
     dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -307,7 +308,7 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [hc] at hnorm; cases hnorm
     | some c' =>
       rw [hc] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [constExpr_interp_eq_of_norm (L₁ := L) (L₂ := dummy) p hc]
   | SBFM _ _ _ _ | UBFM _ _ _ _ | EXTR _ _ _ _
   | ADD_s _ _ _ | ADDS_s _ _ _ | SUB_s _ _ _ | SUBS_s _ _ _
@@ -355,7 +356,7 @@ public theorem instr_interp_eq_of_normInstr
           simp only [ConstExpr.evalBranchTarget]
           change BitVec.ofInt 64 (@ConstExpr.interp! L₁ _ p).toBitVec.toInt = _
           exact BitVec.ofInt_toInt
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       congr 1; funext _; congr 1
       exact (h1 L tgt).trans ((congrArg Int64.toBitVec hbt).trans (h1 dummy tgt').symm)
   | ADRP dst tgt =>
@@ -365,7 +366,7 @@ public theorem instr_interp_eq_of_normInstr
       simp only [Option.some.injEq] at hnorm
       subst hnorm
       rfl
-    | label _ | before_current_instruction | after_current_instruction | add _ _ | sub _ _
+    | label _ | after_current_instruction | add _ _ | sub _ _
     | pg_hi21 _ | lo12 _ =>
       dsimp only [normInstr] at hnorm; cases hnorm
   | B tgt =>
@@ -374,7 +375,7 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
       rw [ht] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [evalBranchTarget_eq hlab ht]
   | BL tgt =>
     dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -382,7 +383,7 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
       rw [ht] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [evalBranchTarget_eq hlab ht]
   | B_cond cc tgt =>
     dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -390,7 +391,7 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
       rw [ht] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [evalBranchTarget_eq hlab ht]
   | CBZ rt tgt | CBNZ rt tgt =>
     dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -398,7 +399,7 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [ht] at hnorm; cases hnorm
     | some tgt' =>
       rw [ht] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [evalBranchTarget_eq hlab ht]
   | TBZ rt bit tgt =>
     dsimp only [normInstr] at hnorm
@@ -408,7 +409,7 @@ public theorem instr_interp_eq_of_normInstr
       rw [ht] at hnorm; injection hnorm with hi; subst hi
       rcases rt with ⟨rx, _⟩
       have hbit : w = .W32 → bit < 32 := fun hw => by subst hw; exact htbz.1 rfl
-      dsimp only [_root_.Instr.interp, Operation.interp, RegOrZr.base]
+      dsimp only [Instr.interp, Operation.interp, RegOrZr.base]
       rw [getRegOrZr_low64_getLsbD s.regs rx w bit hbit,
         @evalBranchTarget_eq base off labelsNat L dummy hlab tgt tgt' ht]
   | TBNZ rt bit tgt =>
@@ -419,7 +420,7 @@ public theorem instr_interp_eq_of_normInstr
       rw [ht] at hnorm; injection hnorm with hi; subst hi
       rcases rt with ⟨rx, _⟩
       have hbit : w = .W32 → bit < 32 := fun hw => by subst hw; exact htbz.2 rfl
-      dsimp only [_root_.Instr.interp, Operation.interp, RegOrZr.base]
+      dsimp only [Instr.interp, Operation.interp, RegOrZr.base]
       rw [getRegOrZr_low64_getLsbD s.regs rx w bit hbit,
         @evalBranchTarget_eq base off labelsNat L dummy hlab tgt tgt' ht]
   | LDR rt src =>
@@ -430,7 +431,7 @@ public theorem instr_interp_eq_of_normInstr
       | none => rw [ha] at hnorm; cases hnorm
       | some a' =>
         rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-        dsimp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
+        dsimp only [Instr.interp, Operation.interp, AddrOrLit.interpLoad]
         rw [addrExpr_interpLoad_eq s p ha]
     | lit l =>
       dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -438,7 +439,7 @@ public theorem instr_interp_eq_of_normInstr
       | none => rw [hl] at hnorm; cases hnorm
       | some l' =>
         rw [hl] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-        dsimp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
+        dsimp only [Instr.interp, Operation.interp, AddrOrLit.interpLoad]
         rw [literal_interpLoad_eq s p hl]
   | LDRSW rt src =>
     cases src with
@@ -448,7 +449,7 @@ public theorem instr_interp_eq_of_normInstr
       | none => rw [ha] at hnorm; cases hnorm
       | some a' =>
         rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-        dsimp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
+        dsimp only [Instr.interp, Operation.interp, AddrOrLit.interpLoad]
         rw [addrExpr_interpLoad_eq s p ha]
     | lit l =>
       dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -456,7 +457,7 @@ public theorem instr_interp_eq_of_normInstr
       | none => rw [hl] at hnorm; cases hnorm
       | some l' =>
         rw [hl] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-        dsimp only [_root_.Instr.interp, Operation.interp, AddrOrLit.interpLoad]
+        dsimp only [Instr.interp, Operation.interp, AddrOrLit.interpLoad]
         rw [literal_interpLoad_eq s p hl]
   | STR rt a | STRB rt a | STRH rt a =>
     dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -464,7 +465,7 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [ha] at hnorm; cases hnorm
     | some a' =>
       rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [addrExpr_interpStore_eq s p ha]
   | LDRB rt a | LDRSB rt a | LDRH rt a | LDRSH rt a =>
     dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -472,7 +473,7 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [ha] at hnorm; cases hnorm
     | some a' =>
       rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [addrExpr_interpLoad_eq s p ha]
   | LDP rt1 rt2 a | STP rt1 rt2 a =>
     dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -481,7 +482,7 @@ public theorem instr_interp_eq_of_normInstr
     | some a' =>
       rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
       obtain ⟨hb, hev⟩ := addrExpr_eval_eq (L₁ := L) (L₂ := dummy) s p ha
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [addrExpr_checkSP_eq s hb]
       congr 1; funext _; rw [hev]
   | PRFM prfop a =>
@@ -497,7 +498,7 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [hu] at hnorm; cases hnorm
     | some u' =>
       rw [hu] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [unscaledAddrExpr_interpLoad_eq s p hu]
   | STUR rt u | STURB rt u | STURH rt u =>
     dsimp only [normInstr, bind, Option.bind] at hnorm
@@ -505,11 +506,11 @@ public theorem instr_interp_eq_of_normInstr
     | none => rw [hu] at hnorm; cases hnorm
     | some u' =>
       rw [hu] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
-      dsimp only [_root_.Instr.interp, Operation.interp]
+      dsimp only [Instr.interp, Operation.interp]
       rw [unscaledAddrExpr_interpStore_eq s p hu]
   | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
   | UMSUBL _ _ _ _ | BIC_s _ _ _ | EON_s _ _ _ | BICS_s _ _ _ | BFM _ _ _ _ | REV32 _ _
-  | CCMN_reg _ _ _ _ =>
+  | CCMN_reg _ _ _ _ | DMB _ | DSB _ | ISB =>
     dsimp only [normInstr] at hnorm
     cases hnorm
 
@@ -520,7 +521,7 @@ public theorem instr_interp_eq_of_decodeRel
     {base : Int64} {labelsNat : String → Option Nat} {poolAddr : UInt64 → Option Nat}
     {text : ByteArray} (hpool : Arm64PoolSound text poolAddr) (hsz : text.size < 2 ^ 63)
     {off : Nat} (hoff : off + 4 ≤ text.size) {tail : List UInt8}
-    {sz : Nat} {ins : _root_.Instr} {L dummy : Labels}
+    {sz : Nat} {ins : Instr} {L dummy : Labels}
     (hno : noLitAddrInstr ins = true)
     (hrel : ArmXmlKrakenDecodeRel base labelsNat poolAddr
       ((text.extract off (off + 4)).data.toList ++ tail) sz ins (base + Int64.ofNat off) L.label!)
@@ -529,8 +530,8 @@ public theorem instr_interp_eq_of_decodeRel
       decodeWord (readU32LE text off) = some dec ∧
       decodeToKraken text off dec = some ins' ∧
       let p : Std.Rco Int64 := ⟨base + Int64.ofNat off, base + Int64.ofNat (off + 4)⟩
-      (@_root_.Instr.interp L ins s p next jmp) =
-        (@_root_.Instr.interp dummy ins' s p next jmp) := by
+      (@Instr.interp L ins s p next jmp) =
+        (@Instr.interp dummy ins' s p next jmp) := by
   have hrelCopy := hrel
   rcases hrel with ⟨_, _, _, _, _, _, _, hlab, hm⟩
   obtain ⟨hsz, dec, hdec, hnormEq, ins', hins'⟩ :=
@@ -661,7 +662,7 @@ public theorem instr_interp_eq_of_decodeRel_ro
     (hsz : text.size < 2 ^ 63)
     (hlabelsBound : ∀ sym tgt, labelsNat sym = some tgt → tgt ≤ text.size)
     {off : Nat} (hoff : off + 4 ≤ text.size) {tail : List UInt8}
-    {sz : Nat} {ins : _root_.Instr} {L dummy : Labels}
+    {sz : Nat} {ins : Instr} {L dummy : Labels}
     (hno : noLitAddrInstrRo ins = true)
     (hrel : ArmXmlKrakenPageDecodeRel base labelsNat poolAddr
       ((text.extract off (off + 4)).data.toList ++ tail) sz ins (base + Int64.ofNat off) L.label!)
@@ -671,8 +672,8 @@ public theorem instr_interp_eq_of_decodeRel_ro
       decodeToKraken text off dec = some ins' ∧
       opClean ins'.operation = opClean ins.operation ∧
       let p : Std.Rco Int64 := ⟨base + Int64.ofNat off, base + Int64.ofNat (off + 4)⟩
-      (@_root_.Instr.interp L ins s p next jmp) =
-        (@_root_.Instr.interp dummy ins' s p next jmp) := by
+      (@Instr.interp L ins s p next jmp) =
+        (@Instr.interp dummy ins' s p next jmp) := by
   have hnoSplit :
       (∃ dst l, ins = ⟨.W64, .ADRP dst (.label l)⟩) ∨
       (∃ w rd rn l, ins = ⟨w, .ADD_e rd rn (.imm ⟨.lo12 (.label l), .S0⟩)⟩) ∨
@@ -738,7 +739,7 @@ public theorem instr_interp_eq_of_decodeRel_ro
       ⟨.W64, .ADRP dst
         (.int64 (Int64.ofInt ((Int.ofNat (tgtPc / 4096) - Int.ofNat (pcOff / 4096)) * 4096)))⟩,
       by rw [hwEq]; exact hdec, hdecK, rfl, ?_⟩
-    dsimp only [_root_.Instr.interp, Operation.interp, ConstExpr.interp!]
+    dsimp only [Instr.interp, Operation.interp, ConstExpr.interp!]
     rw [show @Labels.label! L l = base + Int64.ofNat tgtPc from hlab l tgtPc hlt]
     have htgtLe := hlabelsBound l tgtPc hlt
     rw [adrp_page_eq_of_base4096_mod hbase4096 (by omega) (by omega) hmod64]
@@ -762,7 +763,7 @@ public theorem instr_interp_eq_of_decodeRel_ro
       refine ⟨hsz4, ⟨raw, .addImm, dw, vals⟩,
         ⟨dw, .ADD_e rd rn (.imm ⟨.int64 (Int64.ofNat (tgtPc % 4096)), .S0⟩)⟩,
         by rw [hwEq]; exact hdec, hdecK, rfl, ?_⟩
-      dsimp only [_root_.Instr.interp, Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!]
+      dsimp only [Instr.interp, Operation.interp, ExtOrImmReg.interp, ConstExpr.interp!]
       rw [show @Labels.label! L l = base + Int64.ofNat tgtPc from hlab l tgtPc hlt]
       have htgtLe := hlabelsBound l tgtPc hlt
       have htgtBv : (base + Int64.ofNat tgtPc).toBitVec.toNat = base.toUInt64.toNat + tgtPc := by

@@ -36,9 +36,9 @@ public theorem fn_eq_renormNil_of_singleton {x y : Fn} {M : Module}
     (h2 : M.fns =
       ((Module.mk [y] [] [] []).optInlinePolicy (InlinePolicy.const 0)).fns) :
     x = fnRenormNil y := by
-  have hnil : ∀ policy scs, selectCandsForCallerWithSites policy scs [] y = [] := fun p s =>
-    List.eq_nil_iff_forall_not_mem.mpr fun g hg =>
-      nomatch (selectCandsForCallerWithSites_mem p s [] y g hg)
+  have hnil : ∀ policy scs lcs, selectCandsForCallerWithSites policy scs [] y lcs = [] :=
+    fun p s l => List.eq_nil_iff_forall_not_mem.mpr fun g hg =>
+      nomatch (selectCandsForCallerWithSites_mem p s [] y l g hg)
   simp only [Module.optInlinePolicy, Module.inlinePolicy, inlineFnsPolicy, hnil, List.map_cons,
     List.map_nil] at h2
   have h : [x] = [fnRenormNil y] := h1.symm.trans h2

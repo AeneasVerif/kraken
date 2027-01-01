@@ -19,7 +19,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Amd64.Native
 
 open LeanQbe.T
-open LeanQbe.T.Amd64.AsmV2
+open LeanQbe.T.Amd64.AsmV2 Kraken.X64
 
 section KernelRfl
 
@@ -1270,17 +1270,20 @@ public theorem descsCompat_of_matches {d₁ d₂ : XedFormDesc} {sp : XedSpace} 
 addresses. -/
 @[expose] public def noBareRelLabelOp {w : Width} : Operation w → Bool
   | .mov d s => noBareRelLabelRm d && noBareRelLabelOpd s
-  | .movsx d s | .movzx d s => noBareRelLabelRm d && noBareRelLabelRm s
+  | .movbe d s | .movsx d s | .movzx d s => noBareRelLabelRm d && noBareRelLabelRm s
   | .push s => noBareRelLabelOpd s
   | .pop d | .setcc _ d | .not d | .neg d | .mul d | .imul1 d | .div d | .idiv d
   | .inc d | .dec d | .rol d _ | .ror d _ | .shl d _ | .shr d _ | .sar d _
   | .shld d _ _ | .shrd d _ _ | .rcl d _ | .rcr d _ => noBareRelLabelRm d
-  | .cmovcc _ _ s | .adcx _ s | .adox _ s | .popcnt _ s | .tzcnt _ s | .lzcnt _ s | .bsr _ s
-  | .xchg s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ | .rorx _ s _ | .mulx _ _ s =>
+  | .cmovcc _ _ s | .adcx _ s | .adox _ s | .popcnt _ s | .tzcnt _ s | .lzcnt _ s
+  | .bsf _ s | .bsr _ s | .xchg s _ | .shlx _ s _ | .shrx _ s _ | .sarx _ s _ | .rorx _ s _
+  | .mulx _ _ s | .andn _ _ s | .bextr _ s _ | .blsi _ s | .blsmsk _ s | .blsr _ s
+  | .bzhi _ s _ | .pdep _ _ s | .pext _ _ s =>
     noBareRelLabelRm s
   | .lea _ a => noBareRelLabelAddr a
   | .add d s | .adc d s | .sub d s | .sbb d s | .cmp d s | .test d s | .and d s
-  | .or d s | .xor d s | .btc d s => noBareRelLabelRm d && noBareRelLabelOpd s
+  | .or d s | .xor d s | .bt d s | .bts d s | .btr d s | .btc d s =>
+    noBareRelLabelRm d && noBareRelLabelOpd s
   | .imul dst s1 s2 =>
     (match dst with | some d => noBareRelLabelRm d | none => true) &&
     noBareRelLabelRm s1 && noBareRelLabelOpd s2
@@ -1289,8 +1292,8 @@ addresses. -/
     | .rel c => noBareRelLabelConst c
     | .mem a => noBareRelLabelAddr a
     | .reg _ => true
-  | .bswap _ | .cld | .std | .movs _ | .stos _ | .ret
-  | .jcc _ _ | .nop _ | .nopalign _ _ | .prefetch _ _ => true
+  | .bswap _ | .cld | .std | .cbw | .cwd | .movs _ | .stos _ | .ret
+  | .jcc _ _ | .jrcxz _ | .loop _ _ | .nop | .prefetch _ _ => true
 
 @[expose] public def noBareRelLabelAvxRm {w : AvxWidth} : AvxRegOrMem w → Bool
   | .avx _ => true
@@ -1298,50 +1301,58 @@ addresses. -/
 
 /-- True iff `ins` has no bare `.label _` in `.jmp (.rel _)`, `.call (.rel _)`, or RIP-relative
 memory operands, and is not an MXCSR-unsafe SSE FP arithmetic instruction (`addps`/`subps`). -/
-@[expose] public def noBareRelLabelInstr : _root_.Instr → Bool
+@[expose] public def noBareRelLabelInstr : Kraken.X64.Instr → Bool
   | .regular _ _ op => noBareRelLabelOp op
   | .avx _ _ op =>
     match op with
     | .addps _ _ | .subps _ _ => false
     | .movups d s | .movaps d s | .movdqu d s | .movdqa d s
-    | .paddd d s | .pshufb d s | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s
-    | .pshufd d s _ | .palignr d s _ | .pblendw d s _
-    | .vmovups d s | .vmovdqu d s | .vpsrld d s _ =>
+    | .padd _ d s | .pcmpeq _ d s | .pshufb d s | .pand d s | .pandn d s | .por d s | .pxor d s
+    | .punpckl _ d s | .punpckh _ d s | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s
+    | .pshufd d s _ | .palignr d s _ | .pblendw d s _ | .pclmulqdq d s _
+    | .vmovups d s | .vmovdqu d s =>
       noBareRelLabelAvxRm d && noBareRelLabelAvxRm s
-    | .vpaddd d s1 s2 =>
+    | .psll _ d sc | .psrl _ d sc =>
+      noBareRelLabelAvxRm d &&
+        match sc with | .regOrMem rm => noBareRelLabelAvxRm rm | .imm8 _ => true
+    | .vpsll _ d s sc | .vpsrl _ d s sc =>
+      noBareRelLabelAvxRm d && noBareRelLabelAvxRm s &&
+        match sc with | .regOrMem rm => noBareRelLabelAvxRm rm | .imm8 _ => true
+    | .vpadd _ d s1 s2 | .vpcmpeq _ d s1 s2 | .vperm _ d s1 s2
+    | .vpand d s1 s2 | .vpandn d s1 s2 | .vpor d s1 s2 | .vpxor d s1 s2
+    | .vpunpckl _ d s1 s2 | .vpunpckh _ d s1 s2 | .vperm2i128 d s1 s2 _
+    | .vpclmulqdq d s1 s2 _ =>
       noBareRelLabelAvxRm d && noBareRelLabelAvxRm s1 && noBareRelLabelAvxRm s2
-    | .vmovIn _ _ s => noBareRelLabelRm s
-    | .vmovOut _ d _ => noBareRelLabelRm d
+    | .movToAvx _ _ s | .vmovIn _ _ s => noBareRelLabelRm s
+    | .movFromAvx _ d _ | .vmovOut _ d _ => noBareRelLabelRm d
     | .vaddsd _ _ s | .vsubsd _ _ s | .vmulsd _ _ s | .vdivsd _ _ s | .vsqrtsd _ _ s
     | .vfmadd231sd _ _ s | .vucomisd _ s | .vcvttsd2si _ _ s => noBareRelLabelAvxRm s
     | .vcvtsi2sd _ _ _ s => noBareRelLabelRm s
-    | .vpand _ _ s | .vpxor _ _ s | .vpcmpeqd _ _ s
     | .vaddpd _ _ s | .vsubpd _ _ s | .vmulpd _ _ s | .vfmadd231pd _ _ s
     | .vunpcklpd _ _ s | .vunpckhpd _ _ s => noBareRelLabelAvxRm s
     | .vbroadcastsd _ s | .vcvtps2pd _ s | .vinsertf128 _ _ s _
     | .vextractf128 s _ _ => noBareRelLabelAvxRm s
-    | .vpsrlq _ _ _ | .vpsllq _ _ _ => true
     | .vmovdqu32 d s | .vmovupd d s => noBareRelLabelAvxRm d && noBareRelLabelAvxRm s
     | .vpandq _ _ s | .vpxorq _ _ s
     | .vinsertf64x4 _ _ s _ | .vextractf64x4 s _ _ => noBareRelLabelAvxRm s
-    | .vpternlogd _ _ s3 _ => noBareRelLabelAvxRm s3
-    | .vmovdqa32 _ _ | .vprord _ _ _ | .vmovq _ _ | .vzeroupper
+    | .vpternlog _ _ _ s3 _ => noBareRelLabelAvxRm s3
+    | .vmovdqa32 _ _ | .vpror _ _ _ _ | .vmovq _ _ | .vzeroupper
     | .vmovaps _ _ | .vmovdqa _ _ | .vpshufb _ _ _ | .vshufps _ _ _ _
-    | .vpermi2q _ _ _ | .vpermi2d _ _ _ | .vinserti64x4 _ _ _ _ => true
+    | .vpermi2 _ _ _ _ | .vinserti64x4 _ _ _ _ => true
 
 /-- True iff no instruction in `prog` uses bare `.label _` in `.jmp`/`.call`/RIP-relative ops. -/
-@[expose] public def noBareRelLabelProg (prog : _root_.Program) : Bool :=
+@[expose] public def noBareRelLabelProg (prog : Kraken.X64.Program) : Bool :=
   prog.all fun
     | .instr ins => noBareRelLabelInstr ins
     | _ => true
 
-public theorem noBareRelLabelProg_append (a b : _root_.Program) :
+public theorem noBareRelLabelProg_append (a b : Kraken.X64.Program) :
     noBareRelLabelProg (a ++ b) = (noBareRelLabelProg a && noBareRelLabelProg b) :=
   List.all_append
 
 /-- `noBareRelLabelProg` distributes over `List.flatten` for `O(K)` chunked composition. -/
 public theorem noBareRelLabelProg_flatten :
-    ∀ {chunks : List _root_.Program},
+    ∀ {chunks : List Kraken.X64.Program},
       (∀ ds ∈ chunks, noBareRelLabelProg ds = true) →
       noBareRelLabelProg chunks.flatten = true
   | [], _ => rfl
@@ -1350,13 +1361,13 @@ public theorem noBareRelLabelProg_flatten :
     exact ⟨h ds List.mem_cons_self,
       noBareRelLabelProg_flatten fun c hc => h c (List.mem_cons_of_mem _ hc)⟩
 
-public theorem noBareRelLabelInstr_of_mem {prog : _root_.Program} {ins : _root_.Instr}
+public theorem noBareRelLabelInstr_of_mem {prog : Kraken.X64.Program} {ins : Kraken.X64.Instr}
     (hprog : noBareRelLabelProg prog = true) (hmem : Kraken.Directive.instr ins ∈ prog) :
     noBareRelLabelInstr ins = true :=
   (List.all_eq_true.mp hprog) (.instr ins) hmem
 
-public theorem noBareRelLabelInstr_of_getElem? {prog : _root_.Program} {i : Nat}
-    {ins : _root_.Instr} (hprog : noBareRelLabelProg prog = true)
+public theorem noBareRelLabelInstr_of_getElem? {prog : Kraken.X64.Program} {i : Nat}
+    {ins : Kraken.X64.Instr} (hprog : noBareRelLabelProg prog = true)
     (hi : prog[i]? = some (.instr ins)) :
     noBareRelLabelInstr ins = true :=
   noBareRelLabelInstr_of_mem hprog (List.mem_of_getElem? hi)

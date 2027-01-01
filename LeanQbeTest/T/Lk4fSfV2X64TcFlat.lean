@@ -60,7 +60,7 @@ theorem lkSfV2TcX64PlainBudgetMod_fns_scc_eq :
       (fun _ hf => lkSfTcEngine_fns_wf _ (mem_of_mem_flatten_sccOrder_sf hf))
       lkSfV2TcX64FlatFns_eq)
 
-theorem lkSfV2TcX64_noBareRel_append (a b : _root_.Program)
+theorem lkSfV2TcX64_noBareRel_append (a b : Kraken.X64.Program)
     (ha : Amd64.Native.noBareRelLabelProg a = true)
     (hb : Amd64.Native.noBareRelLabelProg b = true) :
     Amd64.Native.noBareRelLabelProg (a ++ b) = true := by

@@ -67,7 +67,7 @@ private def mkRet : Directive :=
   .instr (.regular .W64 .W64 .ret)
 
 private def mkNop : Directive :=
-  .instr (.regular .W64 .W64 (.nop 1))
+  .instr (.regular .W64 .W64 .nop)
 
 private def straightProg : List Directive :=
   [.label "fn", mkNop, mkRet]

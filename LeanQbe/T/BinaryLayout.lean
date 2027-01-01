@@ -53,6 +53,9 @@ structure BinaryLayoutSpec where
   | .label _ => 0
   | .byteArray arr => arr.size
   | .word bytes _ => bytes
+  | .align _ _ => 0
+  | .nop _ => sz
+  | .nops bytes => bytes
 
 /-- Linear-time accumulator for total assembled byte size over `sizes.toList`. -/
 @[expose] def tableSumAux {Instr Const : Type} (acc : Nat)
@@ -191,6 +194,9 @@ inductive DirTag where
   | label (name : String)
   | byteArray (size : Nat)
   | word (bytes : Nat)
+  | align (alignment : Nat) (pad : Option Nat)
+  | nop (size : Option Nat)
+  | nops (bytes : Nat)
   deriving Repr, DecidableEq, Inhabited
 
 /-- Extract label symbol name from a `Kraken.Directive`, matching `Program.definedLabels`. -/
@@ -204,6 +210,9 @@ inductive DirTag where
   | .label s => .label s
   | .byteArray arr => .byteArray arr.size
   | .word bytes _ => .word bytes
+  | .align a p => .align a p
+  | .nop sz => .nop sz
+  | .nops bytes => .nops bytes
 
 /-- Extract the directive skeleton list of a `Kraken.Program`. -/
 @[expose] def progTags {Instr Const : Type} (prog : List (Kraken.Directive Instr Const)) :
@@ -217,12 +226,14 @@ private theorem filterMap_dirLabel?_mem {Instr Const : Type} :
   | .label l₀ :: _, 0, _, hj => by
     simp only [List.getElem?_cons_zero, Option.some.injEq, Kraken.Directive.label.injEq] at hj
     subst hj; exact List.mem_cons_self
-  | .instr _ :: _, 0, _, hj | .byteArray _ :: _, 0, _, hj | .word _ _ :: _, 0, _, hj => by
+  | .instr _ :: _, 0, _, hj | .byteArray _ :: _, 0, _, hj | .word _ _ :: _, 0, _, hj
+  | .align _ _ :: _, 0, _, hj | .nop _ :: _, 0, _, hj | .nops _ :: _, 0, _, hj => by
     simp at hj
   | .label _ :: rest, j + 1, l, hj =>
     List.mem_cons_of_mem _ (filterMap_dirLabel?_mem rest j hj)
   | .instr _ :: rest, j + 1, l, hj | .byteArray _ :: rest, j + 1, l, hj
-  | .word _ _ :: rest, j + 1, l, hj =>
+  | .word _ _ :: rest, j + 1, l, hj | .align _ _ :: rest, j + 1, l, hj
+  | .nop _ :: rest, j + 1, l, hj | .nops _ :: rest, j + 1, l, hj =>
     filterMap_dirLabel?_mem rest j hj
 
 /-- Prove pointwise label uniqueness over any `Kraken.Directive` program whose extracted
@@ -249,7 +260,7 @@ theorem eq_of_filterMap_dirLabel?_nodup {Instr Const : Type} :
         subst hj
         exact absurd (filterMap_dirLabel?_mem rest _ hi) hnd.1
       · exact congrArg Nat.succ (eq_of_filterMap_dirLabel?_nodup rest hnd.2 _ _ l hi hj)
-    | instr _ | byteArray _ | word _ _ =>
+    | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
       change (rest.filterMap dirLabel?).Nodup at hnd
       cases i <;> cases j <;> try simp at hi hj
       exact congrArg Nat.succ (eq_of_filterMap_dirLabel?_nodup rest hnd _ _ l hi hj)

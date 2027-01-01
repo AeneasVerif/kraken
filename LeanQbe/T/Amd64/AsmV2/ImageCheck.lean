@@ -44,7 +44,7 @@ namespace LeanQbe.T.Amd64.AsmV2.ImageCheck
 
 open Kraken (Labels Layout)
 open LeanQbe.T
-open LeanQbe.T.Asm
+open LeanQbe.T.Asm Kraken.X64
 open LeanQbe.T.Amd64
 open LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge
@@ -217,7 +217,7 @@ public structure ImageWitness where
   natSlice n pc bs.length == littleEndian bs
 
 /-- The label targeted by a relative branch or call. -/
-@[expose] public def instrTarget (ins : _root_.Instr) : Option String :=
+@[expose] public def instrTarget (ins : Kraken.X64.Instr) : Option String :=
   Option.casesOn (isRelBranchInstr ins)
     (Option.casesOn (isRelCallInstr ins) none fun res =>
       Except.casesOn res (fun _ => none) fun tgt => Sum.casesOn tgt some (fun _ => none))
@@ -227,7 +227,7 @@ public structure ImageWitness where
 /-- Walk the program against the image literal `n`. State: byte offset, branch index, index of
 the next label, collected `(program string, label index)` pairs. -/
 @[expose] public def checkDirs (rc : RelaxChoices) (t : LabelTree) (nLabels n : Nat) :
-    List _root_.Directive → List Nat → Nat → Nat → Nat → List (String × Nat) →
+    List Kraken.X64.Directive → List Nat → Nat → Nat → Nat → List (String × Nat) →
     Option (Nat × Nat × Nat × List (String × Nat))
   | [], _, pc, brIdx, li, acc => some (pc, brIdx, li, acc)
   | .label l :: rest, hints, pc, brIdx, li, acc =>
@@ -243,6 +243,8 @@ the next label, collected `(program string, label index)` pairs. -/
     Option.casesOn (evalWordBytesX64 w e) none fun bs =>
       if sliceOk n pc bs then checkDirs rc t nLabels n rest hints (pc + bs.length) brIdx li acc
       else none
+  | .align _ _ :: _, _, _, _, _, _ | .nop _ :: _, _, _, _, _, _ | .nops _ :: _, _, _, _, _, _ =>
+    none
   | .instr _ :: _, [], _, _, _, _ => none
   | .instr ins :: rest, h :: hints, pc, brIdx, li, acc =>
     Option.casesOn (instrTarget ins)
@@ -293,7 +295,7 @@ the next label, collected `(program string, label index)` pairs. -/
   ImageWitness.expectedOf w.labels w.syms
 
 /-- Number of `.instr` directives in a program. -/
-@[expose] public def instrCount : _root_.Program → Nat
+@[expose] public def instrCount : Kraken.X64.Program → Nat
   | [] => 0
   | .instr _ :: ds => instrCount ds + 1
   | _ :: ds => instrCount ds
@@ -306,7 +308,7 @@ the next label, collected `(program string, label index)` pairs. -/
 /-- Per-chunk validation witness: `ds` consumes `hs` hints and runs `checkDirs` from
 `(pc₀, br₀, li₀, [])` to `(pc₁, br₁, li₁, ImageWitness.expectedOf t syms)`. -/
 public structure DirChunkOk (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
-    (ds : _root_.Program) (hs : List Nat) (pc₀ pc₁ br₀ br₁ li₀ li₁ : Nat)
+    (ds : Kraken.X64.Program) (hs : List Nat) (pc₀ pc₁ br₀ br₁ li₀ li₁ : Nat)
     (syms : List Nat) : Prop where
   lenOk : hs.length = instrCount ds
   dirsOk : checkDirs rc t nL n ds hs pc₀ br₀ li₀ [] =
@@ -315,7 +317,7 @@ public structure DirChunkOk (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
 /-- Composable `Prop`-only chain of validated program chunks from `(pc₀, br₀, li₀)` to
 `(pc₁, br₁, li₁)`. -/
 @[expose] public def DirChainOk (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
-    List _root_.Program → Nat → Nat → Nat → Nat → Nat → Nat → Prop
+    List Kraken.X64.Program → Nat → Nat → Nat → Nat → Nat → Nat → Prop
   | [], pc₀, pc₁, br₀, br₁, li₀, li₁ => pc₀ = pc₁ ∧ br₀ = br₁ ∧ li₀ = li₁
   | ds :: rest, pc₀, pc₁, br₀, br₁, li₀, li₁ =>
     ∃ hs syms pcMid brMid liMid,
@@ -323,7 +325,7 @@ public structure DirChunkOk (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
       DirChainOk rc t nL n rest pcMid pc₁ brMid br₁ liMid li₁
 
 /-- The image validator. -/
-@[expose] public def checkImage (rc : RelaxChoices) (prog : _root_.Program) (w : ImageWitness)
+@[expose] public def checkImage (rc : RelaxChoices) (prog : Kraken.X64.Program) (w : ImageWitness)
     (n len : Nat) (entries : List (String × Nat)) : Option (List (String × Nat)) :=
   if (decide (n >>> (8 * len) = 1) && decide (len < 2 ^ 64) &&
       sortedFrom w.labels w.nLabels 1 0 &&
@@ -463,34 +465,34 @@ private theorem label_index_unique {t : LabelTree} {N : Nat} (hs : sortedFrom t 
 /-! ## 3. Label Counting -/
 
 /-- `true` exactly on label directives. -/
-private def isLabel : _root_.Directive → Bool
+private def isLabel : Kraken.X64.Directive → Bool
   | .label _ => true
   | _ => false
 
 /-- Index (from `1`) that the walk assigns to a label at directive index `j`. -/
-private def lblIdx (prog : List _root_.Directive) (j : Nat) : Nat :=
+private def lblIdx (prog : List Kraken.X64.Directive) (j : Nat) : Nat :=
   (prog.take j).countP isLabel + 1
 
-private theorem lblIdx_succ {prog : List _root_.Directive} {j : Nat} {d : _root_.Directive}
+private theorem lblIdx_succ {prog : List Kraken.X64.Directive} {j : Nat} {d : Kraken.X64.Directive}
     (h : prog[j]? = some d) :
     lblIdx prog (j + 1) = lblIdx prog j + (if isLabel d then 1 else 0) := by
   simp only [lblIdx, List.take_add_one, h, Option.toList_some, List.countP_append,
     List.countP_singleton]
   omega
 
-private theorem lblIdx_mono (prog : List _root_.Directive) {j k : Nat} (h : j ≤ k) :
+private theorem lblIdx_mono (prog : List Kraken.X64.Directive) {j k : Nat} (h : j ≤ k) :
     lblIdx prog j ≤ lblIdx prog k := by
   obtain ⟨i, rfl⟩ := Nat.exists_eq_add_of_le h
   simp only [lblIdx, List.take_add, List.countP_append]
   omega
 
-private theorem lblIdx_lt {prog : List _root_.Directive} {j k : Nat} {l : String}
+private theorem lblIdx_lt {prog : List Kraken.X64.Directive} {j k : Nat} {l : String}
     (hj : prog[j]? = some (.label l)) (h : j < k) : lblIdx prog j < lblIdx prog k := by
   have h1 : lblIdx prog (j + 1) = lblIdx prog j + 1 := by rw [lblIdx_succ hj]; rfl
   have h2 := lblIdx_mono prog (show j + 1 ≤ k from h)
   omega
 
-private theorem lblIdx_surj (prog : List _root_.Directive) :
+private theorem lblIdx_surj (prog : List Kraken.X64.Directive) :
     ∀ (m k : Nat), 1 ≤ k → k < lblIdx prog m →
       ∃ j l, j < m ∧ prog[j]? = some (.label l) ∧ lblIdx prog j = k := by
   intro m
@@ -519,7 +521,7 @@ private theorem lblIdx_surj (prog : List _root_.Directive) :
         · exact ⟨m, l, Nat.lt_succ_self m, hd, hk.symm⟩
         · obtain ⟨j, l', hj, hgj, hk'⟩ := ih k h1 (by omega)
           exact ⟨j, l', Nat.lt_succ_of_lt hj, hgj, hk'⟩
-      | instr _ | byteArray _ | word _ _ =>
+      | instr _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
         simp only [isLabel, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hs
         obtain ⟨j, l', hj, hgj, hk'⟩ := ih k h1 (by omega)
         exact ⟨j, l', Nat.lt_succ_of_lt hj, hgj, hk'⟩
@@ -527,24 +529,24 @@ private theorem lblIdx_surj (prog : List _root_.Directive) :
 /-! ## 4. Per-Directive Layout Facts -/
 
 /-- Byte offset of directive `j` in the layout of `prog` at `base`. -/
-private abbrev offAt (rc : RelaxChoices) (prog : _root_.Program) (base : Int64) (j : Nat) : Nat :=
+private abbrev offAt (rc : RelaxChoices) (prog : Program) (base : Int64) (j : Nat) : Nat :=
   ((mkX64V2Layout rc prog base).apply prog).sizeBefore j
 
-private theorem sizeBefore_succ' (rc : RelaxChoices) (prog : _root_.Program) (base : Int64)
-    {i : Nat} {d : _root_.Directive} (hgi : prog[i]? = some d) :
+private theorem sizeBefore_succ' (rc : RelaxChoices) (prog : Kraken.X64.Program) (base : Int64)
+    {i : Nat} {d : Kraken.X64.Directive} (hgi : prog[i]? = some d) :
     offAt rc prog base (i + 1) = offAt rc prog base i +
       (mkX64V2Layout rc prog base).size d i :=
   Kraken.Executable.sizeBefore_succ _
     (c := ⟨d, (mkX64V2Layout rc prog base).size d i⟩)
     (by rw [Kraken.LayoutSpec.apply_getElem?, hgi]; rfl)
 
-private theorem brIdxAt_succ' {prog : _root_.Program} {i : Nat} {d : _root_.Directive}
+private theorem brIdxAt_succ' {prog : Kraken.X64.Program} {i : Nat} {d : Kraken.X64.Directive}
     (hgi : prog[i]? = some d) : brIdxAt prog (i + 1) 0 = brIdxStep d (brIdxAt prog i 0) := by
   obtain ⟨hi, hd⟩ := List.getElem?_eq_some_iff.mp hgi
   rw [brIdxAt_succ prog i 0 hi, hd]
 
-private theorem instr_size {rc : RelaxChoices} {prog : _root_.Program} (base : Int64)
-    {i : Nat} {ins : _root_.Instr} {bs : List UInt8} {br' pc : Nat} {L : String → Option Nat}
+private theorem instr_size {rc : RelaxChoices} {prog : Kraken.X64.Program} (base : Int64)
+    {i : Nat} {ins : Kraken.X64.Instr} {bs : List UInt8} {br' pc : Nat} {L : String → Option Nat}
     (hgi : prog[i]? = some (.instr ins))
     (hemit : encodeDirectiveAt rc L pc (brIdxAt prog i 0) (.instr ins) = .ok (bs, br')) :
     (mkX64V2Layout rc prog base).size (.instr ins) i =
@@ -573,7 +575,7 @@ private theorem word_length {w : Nat} {e : ConstExpr} {bs : List UInt8}
 /-- For a label-targeted branch or call, the encoding depends on the resolver only through its
 value at the target. -/
 private theorem encodeDirectiveAt_target_congr {rc : RelaxChoices} {L L' : String → Option Nat}
-    {pc br : Nat} {ins : _root_.Instr} {sym : String}
+    {pc br : Nat} {ins : Kraken.X64.Instr} {sym : String}
     (ht : instrTarget ins = some sym) (hL : L sym = L' sym) :
     encodeDirectiveAt rc L pc br (.instr ins) = encodeDirectiveAt rc L' pc br (.instr ins) := by
   unfold instrTarget at ht
@@ -612,23 +614,24 @@ private theorem encodeDirectiveAt_target_congr {rc : RelaxChoices} {L L' : Strin
 /-! ## 5. Soundness of the Walk -/
 
 /-- What a successful walk establishes about directive `d` at index `j`. -/
-private def DirFact (rc : RelaxChoices) (prog : _root_.Program) (base : Int64)
-    (t : LabelTree) (N n j : Nat) : _root_.Directive → Prop
+private def DirFact (rc : RelaxChoices) (prog : Kraken.X64.Program) (base : Int64)
+    (t : LabelTree) (N n j : Nat) : Kraken.X64.Directive → Prop
   | .label l => ∃ e, t.get? (lblIdx prog j) = some e ∧ l = e.name ∧
       e.off = offAt rc prog base j ∧ e.rank ≤ N ∧
       (t.get? e.rank).map (·.sorted) = some (lblIdx prog j)
   | .byteArray a => sliceOk n (offAt rc prog base j) a.data.toList = true
   | .word w e => ∃ bs, evalWordBytesX64 w e = some bs ∧
       sliceOk n (offAt rc prog base j) bs = true
+  | .align _ _ | .nop _ | .nops _ => False
   | .instr ins => ∃ h bs br',
       encodeDirectiveAt rc (hintLookup t N h) (offAt rc prog base j) (brIdxAt prog j 0)
         (.instr ins) = .ok (bs, br') ∧
       sliceOk n (offAt rc prog base j) bs = true
 
-private theorem checkDirs_sound (rc : RelaxChoices) (prog : _root_.Program) (base : Int64)
+private theorem checkDirs_sound (rc : RelaxChoices) (prog : Kraken.X64.Program) (base : Int64)
     (t : LabelTree) (N n pcF brF liF : Nat) (colF : List (String × Nat))
     (hcol : ∀ p ∈ colF, p.1 = t.name p.2) :
-    ∀ (rest : List _root_.Directive) (hints : List Nat) (i pc br li : Nat)
+    ∀ (rest : List Kraken.X64.Directive) (hints : List Nat) (i pc br li : Nat)
       (acc : List (String × Nat)),
       i ≤ prog.length → rest = prog.drop i → pc = offAt rc prog base i →
       br = brIdxAt prog i 0 → li = lblIdx prog i →
@@ -720,6 +723,7 @@ private theorem checkDirs_sound (rc : RelaxChoices) (prog : _root_.Program) (bas
             (fun p hp => hp) (fun _ => ?_)
           exact ⟨bs, hew, hpc ▸ hsl⟩
         · cases h
+    | align _ _ | nop _ | nops _ => dsimp only [checkDirs] at h; cases h
     | instr ins =>
       cases hints with
       | nil => dsimp only [checkDirs] at h; cases h
@@ -791,7 +795,7 @@ private theorem expected_name (w : ImageWitness) :
   ImageWitness.mem_expectedOf w.labels w.syms
 
 private theorem checkDirs_cons_some (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
-    {d : _root_.Directive} {rest : _root_.Program} {hs : List Nat} {pc br li : Nat}
+    {d : Kraken.X64.Directive} {rest : Kraken.X64.Program} {hs : List Nat} {pc br li : Nat}
     {acc : List (String × Nat)} {out : Nat × Nat × Nat × List (String × Nat)}
     (h : checkDirs rc t nL n (d :: rest) hs pc br li acc = some out) :
     ∃ (hs' : List Nat) (pc' br' li' : Nat) (ps : List (String × Nat)),
@@ -844,6 +848,7 @@ private theorem checkDirs_cons_some (rc : RelaxChoices) (t : LabelTree) (nL n : 
             dsimp only [checkDirs, List.nil_append]; rw [hew]; dsimp only
             simp only [hsl, ↓reduceIte]⟩⟩
       · cases h
+  | align _ _ | nop _ | nops _ => dsimp only [checkDirs] at h; cases h
   | instr ins =>
     cases hs with
     | nil => dsimp only [checkDirs] at h; cases h
@@ -890,7 +895,7 @@ private theorem checkDirs_cons_some (rc : RelaxChoices) (t : LabelTree) (nL n : 
 /-- Shifting the initial accumulator `acc₁` of `checkDirs` by `++ acc₂` appends `++ acc₂` to the
 output list. -/
 public theorem checkDirs_acc_shift (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
-    ∀ (ds : _root_.Program) (hs : List Nat) (pc br li : Nat)
+    ∀ (ds : Kraken.X64.Program) (hs : List Nat) (pc br li : Nat)
       (acc₁ acc₂ col : List (String × Nat)) {pc' br' li' : Nat},
       checkDirs rc t nL n ds hs pc br li acc₁ = some (pc', br', li', col) →
       checkDirs rc t nL n ds hs pc br li (acc₁ ++ acc₂) = some (pc', br', li', col ++ acc₂) := by
@@ -907,7 +912,7 @@ public theorem checkDirs_acc_shift (rc : RelaxChoices) (t : LabelTree) (nL n : N
 
 /-- Starting `checkDirs` from `acc` instead of `[]` appends `acc` onto the collected pairs. -/
 public theorem checkDirs_acc (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
-    (ds : _root_.Program) (hs : List Nat) (pc br li : Nat)
+    (ds : Kraken.X64.Program) (hs : List Nat) (pc br li : Nat)
     (acc col : List (String × Nat)) {pc' br' li' : Nat}
     (h : checkDirs rc t nL n ds hs pc br li [] = some (pc', br', li', col)) :
     checkDirs rc t nL n ds hs pc br li acc = some (pc', br', li', col ++ acc) :=
@@ -915,7 +920,7 @@ public theorem checkDirs_acc (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
 
 /-- Append composition for `checkDirs` when `hs₁.length = instrCount ds₁`. -/
 public theorem checkDirs_append_of (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
-    ∀ {ds₁ ds₂ : _root_.Program} {hs₁ hs₂ : List Nat},
+    ∀ {ds₁ ds₂ : Kraken.X64.Program} {hs₁ hs₂ : List Nat},
       hs₁.length = instrCount ds₁ →
       ∀ {pc₀ pc₁ pc₂ br₀ br₁ br₂ li₀ li₁ li₂ : Nat} {acc col₁ col₂ : List (String × Nat)},
         checkDirs rc t nL n ds₁ hs₁ pc₀ br₀ li₀ acc = some (pc₁, br₁, li₁, col₁) →
@@ -936,7 +941,7 @@ public theorem checkDirs_append_of (rc : RelaxChoices) (t : LabelTree) (nL n : N
     exact ih hlen' h₁' h₂
 
 private theorem dirChainOk_sound (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
-    ∀ (chunks : List _root_.Program) (pc₀ pc₁ br₀ br₁ li₀ li₁ : Nat)
+    ∀ (chunks : List Kraken.X64.Program) (pc₀ pc₁ br₀ br₁ li₀ li₁ : Nat)
       (acc : List (String × Nat)),
       (∀ p ∈ acc, p.1 = t.name p.2) →
       DirChainOk rc t nL n chunks pc₀ pc₁ br₀ br₁ li₀ li₁ →
@@ -962,7 +967,7 @@ private theorem dirChainOk_sound (rc : RelaxChoices) (t : LabelTree) (nL n : Nat
     exact ⟨hs ++ hsRest, col,
       checkDirs_append_of rc t nL n hchunk.lenOk h₁ h₂, hcol⟩
 
-private theorem checkImage_parts {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
+private theorem checkImage_parts {rc : RelaxChoices} {prog : Kraken.X64.Program} {w : ImageWitness}
     {n len : Nat} {entries : List (String × Nat)}
     (h : checkImage rc prog w n len entries = some w.expected) :
     n >>> (8 * len) = 1 ∧ len < 2 ^ 64 ∧ sortedFrom w.labels w.nLabels 1 0 = true ∧
@@ -1010,7 +1015,7 @@ private theorem entriesOk_spec {t : LabelTree} {N : Nat} :
     · obtain ⟨h', en, hm, hle', hg, ho⟩ := entriesOk_spec es hs hrest e he'
       exact ⟨h', en, List.mem_cons_of_mem _ hm, hle', hg, ho⟩
 
-private theorem labels_unique_of_facts {rc : RelaxChoices} {prog : _root_.Program} {base : Int64}
+private theorem labels_unique_of_facts {rc : RelaxChoices} {prog : Program} {base : Int64}
     {t : LabelTree} {N n : Nat} (hs : sortedFrom t N 1 0 = true)
     (hfacts : ∀ j d, prog[j]? = some d → DirFact rc prog base t N n j d) :
     ∀ (i j : Nat) (l : String),
@@ -1024,7 +1029,7 @@ private theorem labels_unique_of_facts {rc : RelaxChoices} {prog : _root_.Progra
   · exact h
   · have := lblIdx_lt hj h; omega
 
-private theorem resolve_of_facts {rc : RelaxChoices} {prog : _root_.Program} {base : Int64}
+private theorem resolve_of_facts {rc : RelaxChoices} {prog : Kraken.X64.Program} {base : Int64}
     {t : LabelTree} {N n : Nat}
     (hfacts : ∀ j d, prog[j]? = some d → DirFact rc prog base t N n j d)
     (hN : lblIdx prog prog.length = N + 1) {hh : Nat} {sym : String} {tpc : Nat}
@@ -1064,7 +1069,7 @@ private theorem sliceOk_extract {n len pc : Nat} {bs : List UInt8}
 
 /-- Existential walk witness factored out of `CheckImageOk` to avoid duplicating the quantified
 type across structure eliminators. -/
-@[expose] public def CheckImageWalkOk (rc : RelaxChoices) (prog : _root_.Program)
+@[expose] public def CheckImageWalkOk (rc : RelaxChoices) (prog : Kraken.X64.Program)
     (t : LabelTree) (nL n len : Nat) (entries : List (String × Nat)) : Prop :=
   ∃ (entryHints hints : List Nat) (brFinal : Nat) (col : List (String × Nat)),
     entriesOk t nL entries entryHints = true ∧
@@ -1074,7 +1079,7 @@ type across structure eliminators. -/
 
 /-- Prop-level summary of a validated image (from either single-shot `checkImage` or a chunked
 `DirChainOk`). -/
-public structure CheckImageOk (rc : RelaxChoices) (prog : _root_.Program)
+public structure CheckImageOk (rc : RelaxChoices) (prog : Kraken.X64.Program)
     (t : LabelTree) (nL n len : Nat) (entries : List (String × Nat)) : Prop where
   shift_ok : n >>> (8 * len) = 1
   len_lt : len < 2 ^ 64
@@ -1082,7 +1087,7 @@ public structure CheckImageOk (rc : RelaxChoices) (prog : _root_.Program)
   walk_exists : CheckImageWalkOk rc prog t nL n len entries
 
 /-- Build `CheckImageOk` from a single-shot `checkImage` certificate. -/
-public theorem CheckImageOk.of_checkImage {rc : RelaxChoices} {prog : _root_.Program}
+public theorem CheckImageOk.of_checkImage {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
     (h : checkImage rc prog w n len entries = some w.expected) :
     CheckImageOk rc prog w.labels w.nLabels n len entries :=
@@ -1090,8 +1095,8 @@ public theorem CheckImageOk.of_checkImage {rc : RelaxChoices} {prog : _root_.Pro
   ⟨hsh, hlen, hsort, ⟨w.entryHints, w.hints, br, w.expected, hent, hwalk, expected_name w⟩⟩
 
 /-- Build `CheckImageOk` from a chunked `DirChainOk` certificate. -/
-public theorem CheckImageOk.of_chain {rc : RelaxChoices} {prog : _root_.Program}
-    {chunks : List _root_.Program} {t : LabelTree} {nL n len br₁ : Nat}
+public theorem CheckImageOk.of_chain {rc : RelaxChoices} {prog : Kraken.X64.Program}
+    {chunks : List Kraken.X64.Program} {t : LabelTree} {nL n len br₁ : Nat}
     {entries : List (String × Nat)} {entryHints : List Nat}
     (hprog : prog = chunks.flatten)
     (hsh : n >>> (8 * len) = 1) (hlen : len < 2 ^ 64)
@@ -1106,7 +1111,7 @@ public theorem CheckImageOk.of_chain {rc : RelaxChoices} {prog : _root_.Program}
     dirChainOk_sound rc t nL n chunks 0 len 0 br₁ 1 (nL + 1) _ hacc0 hchain
   exact ⟨hsh, hlen, hsort, ⟨entryHints, hs, br₁, col, hent, hprog ▸ hwalk, hcol⟩⟩
 
-private theorem checkImageOk_facts {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
+private theorem checkImageOk_facts {rc : RelaxChoices} {prog : Kraken.X64.Program} {t : LabelTree}
     {nL n len : Nat} {entries : List (String × Nat)}
     (hc : CheckImageOk rc prog t nL n len entries) (base : Int64) :
     n >>> (8 * len) = 1 ∧ len < 2 ^ 64 ∧ offAt rc prog base prog.length = len ∧
@@ -1136,7 +1141,7 @@ private theorem checkImageOk_facts {rc : RelaxChoices} {prog : _root_.Program} {
     simp only [hle, ↓reduceIte, hg, hname, Nat.beq_refl, Bool.cond_true, hoff])
 
 /-- The layout of a `CheckImageOk` program is smaller than `2 ^ 64` bytes at every base. -/
-public theorem checkImageOk_small {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
+public theorem checkImageOk_small {rc : RelaxChoices} {prog : Kraken.X64.Program} {t : LabelTree}
     {nL n len : Nat} {entries : List (String × Nat)}
     (hc : CheckImageOk rc prog t nL n len entries) (base : Int64) :
     ((mkX64V2Layout rc prog base).apply prog).sizeBefore prog.length < 2 ^ 64 := by
@@ -1146,11 +1151,11 @@ public theorem checkImageOk_small {rc : RelaxChoices} {prog : _root_.Program} {t
 
 /-- The Kraken x86-64 `Host` family of any `CheckImageOk` validated image. -/
 @[expose, instance_reducible] public noncomputable def x64V2HostOfOk {rc : RelaxChoices}
-    {prog : _root_.Program} {t : LabelTree} {nL n len : Nat} {entries : List (String × Nat)}
+    {prog : Kraken.X64.Program} {t : LabelTree} {nL n len : Nat} {entries : List (String × Nat)}
     (hc : CheckImageOk rc prog t nL n len entries) (base : Int64) : _root_.Host :=
   mkX64V2Host prog (mkX64V2Layout rc prog base) (checkImageOk_small hc base)
 
-private theorem checkImageOk_refines {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
+private theorem checkImageOk_refines {rc : RelaxChoices} {prog : Kraken.X64.Program} {t : LabelTree}
     {nL n len : Nat} {entries : List (String × Nat)}
     (hc : CheckImageOk rc prog t nL n len entries) (base : Int64) :
     @_root_.Host.LabelsUnique (x64V2HostOfOk hc base) ∧
@@ -1193,6 +1198,7 @@ private theorem checkImageOk_refines {rc : RelaxChoices} {prog : _root_.Program}
     have hext := sliceOk_extract entries hsh hsl (by rw [hwl]; exact hsb ▸ hle)
     rw [hwl] at hext
     exact ⟨bs, hew, hext⟩
+  | align _ _ | nop _ | nops _ => rw [hd] at hf; exact hf
   | instr ins =>
     rw [hd] at hf hsb hgi
     obtain ⟨hh, bs, br', henc, hsl⟩ := hf
@@ -1205,7 +1211,7 @@ private theorem checkImageOk_refines {rc : RelaxChoices} {prog : _root_.Program}
     rw [hext, hszI]
     exact hins.2 tail
 
-private theorem checkImageOk_loaded {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
+private theorem checkImageOk_loaded {rc : RelaxChoices} {prog : Kraken.X64.Program} {t : LabelTree}
     {nL n len : Nat} {entries : List (String × Nat)}
     (hc : CheckImageOk rc prog t nL n len entries) (base : Int64)
     (hfit : base.toUInt64.toNat + (CodeImage.ofNat .x86_64 n entries).text.size < 2 ^ 64) :
@@ -1233,7 +1239,7 @@ private theorem checkImageOk_loaded {rc : RelaxChoices} {prog : _root_.Program} 
     rw [hoff]
   exact ⟨k, hk, hoff, hlab.trans haddr⟩
 
-private theorem checkImageOk_hostsImage {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
+private theorem checkImageOk_hostsImage {rc : RelaxChoices} {prog : Program} {t : LabelTree}
     {nL n len : Nat} {entries : List (String × Nat)}
     (hc : CheckImageOk rc prog t nL n len entries) :
     ∀ base : Int64,
@@ -1247,14 +1253,14 @@ private theorem checkImageOk_hostsImage {rc : RelaxChoices} {prog : _root_.Progr
   rw [hprog]; exact List.prefix_refl _
 
 /-- A validated image literal has exactly `len` bytes. -/
-public theorem checkImage_text_size {rc : RelaxChoices} {prog : _root_.Program}
+public theorem checkImage_text_size {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
     (h : checkImage rc prog w n len entries = some w.expected) (arch : NativeArch) :
     (CodeImage.ofNat arch n entries).text.size = len :=
   CodeImage.ofNat_text_size_of_shiftRight (checkImage_parts h).1
 
 /-- The layout of a validated program is smaller than `2 ^ 64` bytes at every base. -/
-public theorem checkImage_small {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
+public theorem checkImage_small {rc : RelaxChoices} {prog : Kraken.X64.Program} {w : ImageWitness}
     {n len : Nat} {entries : List (String × Nat)}
     (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) :
     ((mkX64V2Layout rc prog base).apply prog).sizeBefore prog.length < 2 ^ 64 :=
@@ -1263,13 +1269,13 @@ public theorem checkImage_small {rc : RelaxChoices} {prog : _root_.Program} {w :
 /-- The Kraken x86-64 `Host` family of a validated image: `prog` laid out by `mkX64V2Layout` at
 each base address. -/
 @[expose, instance_reducible] public noncomputable def x64V2HostOfCheck {rc : RelaxChoices}
-    {prog : _root_.Program} {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
+    {prog : Kraken.X64.Program} {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
     (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) : _root_.Host :=
   x64V2HostOfOk (CheckImageOk.of_checkImage h) base
 
 /-- The bytes of a validated image literal refine `prog` under the Intel XED decode relation, at
 every base address. -/
-public theorem checkImage_refines {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
+public theorem checkImage_refines {rc : RelaxChoices} {prog : Kraken.X64.Program} {w : ImageWitness}
     {n len : Nat} {entries : List (String × Nat)}
     (h : checkImage rc prog w n len entries = some w.expected) (base : Int64) :
     @_root_.Host.LabelsUnique (x64V2HostOfCheck h base) ∧
@@ -1281,7 +1287,7 @@ public theorem checkImage_refines {rc : RelaxChoices} {prog : _root_.Program} {w
 /-- **Soundness of `checkImage`** (closes the build equation): a validated `Nat` image literal,
 loaded at any non-wrapping base address, is `X64V2CodeLoaded` for the host `x64V2HostOfCheck`,
 with the decode relation grounded in the Intel XED blocks. No assembler run is assumed. -/
-public theorem checkImage_loaded {rc : RelaxChoices} {prog : _root_.Program} {w : ImageWitness}
+public theorem checkImage_loaded {rc : RelaxChoices} {prog : Kraken.X64.Program} {w : ImageWitness}
     {n len : Nat} {entries : List (String × Nat)}
     (h : checkImage rc prog w n len entries = some w.expected) (base : Int64)
     (hfit : base.toUInt64.toNat + (CodeImage.ofNat .x86_64 n entries).text.size < 2 ^ 64) :
@@ -1292,7 +1298,7 @@ public theorem checkImage_loaded {rc : RelaxChoices} {prog : _root_.Program} {w 
   checkImageOk_loaded (CheckImageOk.of_checkImage h) base hfit
 
 /-- `checkImage_loaded` with the fit condition stated on the literal length `len`. -/
-public theorem checkImage_loaded_of_len {rc : RelaxChoices} {prog : _root_.Program}
+public theorem checkImage_loaded_of_len {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
     (h : checkImage rc prog w n len entries = some w.expected) (base : Int64)
     (hfit : base.toUInt64.toNat + len < 2 ^ 64) :
@@ -1302,7 +1308,7 @@ public theorem checkImage_loaded_of_len {rc : RelaxChoices} {prog : _root_.Progr
 
 /-- `checkImage_loaded` in the shape consumed by `Amd64.Native.realize`: at every non-wrapping
 base, `prog` is the host program and the image literal is loaded. -/
-public theorem checkImage_hostsImage {rc : RelaxChoices} {prog : _root_.Program}
+public theorem checkImage_hostsImage {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {w : ImageWitness} {n len : Nat} {entries : List (String × Nat)}
     (h : checkImage rc prog w n len entries = some w.expected) :
     ∀ base : Int64,
@@ -1314,7 +1320,7 @@ public theorem checkImage_hostsImage {rc : RelaxChoices} {prog : _root_.Program}
 
 /-- The Kraken x86-64 `Host` family of a chunked-validated image (`DirChainOk`). -/
 @[expose, instance_reducible] public noncomputable def x64V2HostOfChain
-    {rc : RelaxChoices} {prog : _root_.Program} {chunks : List _root_.Program}
+    {rc : RelaxChoices} {prog : Kraken.X64.Program} {chunks : List Kraken.X64.Program}
     {t : LabelTree} {nL n len br₁ : Nat}
     {entries : List (String × Nat)} {entryHints : List Nat}
     (hprog : prog = chunks.flatten)
@@ -1328,7 +1334,7 @@ public theorem checkImage_hostsImage {rc : RelaxChoices} {prog : _root_.Program}
 
 /-- The program of `x64V2HostOfChain` is `prog`. -/
 public theorem x64V2HostOfChain_prog
-    {rc : RelaxChoices} {prog : _root_.Program} {chunks : List _root_.Program}
+    {rc : RelaxChoices} {prog : Kraken.X64.Program} {chunks : List Kraken.X64.Program}
     {t : LabelTree} {nL n len br₁ : Nat}
     {entries : List (String × Nat)} {entryHints : List Nat}
     (hprog : prog = chunks.flatten)
@@ -1344,7 +1350,7 @@ public theorem x64V2HostOfChain_prog
 /-- **Soundness of chunked `DirChainOk`** in the shape consumed by `Amd64.Native.realize`:
 at every non-wrapping base, `prog` is the host program and the image literal is loaded. -/
 public theorem checkImage_hostsImage_of_chain
-    {rc : RelaxChoices} {prog : _root_.Program} {chunks : List _root_.Program}
+    {rc : RelaxChoices} {prog : Kraken.X64.Program} {chunks : List Kraken.X64.Program}
     {t : LabelTree} {nL n len br₁ : Nat}
     {entries : List (String × Nat)} {entryHints : List Nat}
     (hprog : prog = chunks.flatten)
@@ -1374,7 +1380,7 @@ public structure X64ChunkSketch where
   labels : List (String × Nat)
 
 /-- Label named by a RIP-relative operand of a non-branch instruction, if any (best effort). -/
-@[expose] public def ripLabel (ins : _root_.Instr) : Option String :=
+@[expose] public def ripLabel (ins : Kraken.X64.Instr) : Option String :=
   Except.casesOn
     (encodeNonBranchPacket (fun _ disp =>
       Option.casesOn (extractRelLabel? disp) (.ok 0#32) .error) ins)
@@ -1384,7 +1390,7 @@ public structure X64ChunkSketch where
 offsets. Kinds: `0` label; `1` final bytes (`val = encodeBytes bs`); `2` final bytes of a
 label-free relative branch; `3` branch to a label (`val` = byte length); `4` call to a label;
 `5` other instruction that needs a label offset; `6` unsupported. -/
-@[expose] public def dirSketch (rc : RelaxChoices) (br : Nat) (d : _root_.Directive) : Nat :=
+@[expose] public def dirSketch (rc : RelaxChoices) (br : Nat) (d : Kraken.X64.Directive) : Nat :=
   Kraken.Directive.casesOn d
     (fun ins =>
       Option.casesOn (instrTarget ins)
@@ -1400,10 +1406,13 @@ label-free relative branch; `3` branch to a label (`val` = byte length); `4` cal
     (fun a => 1 + 8 * encodeBytes a.data.toList)
     (fun w e =>
       Option.casesOn (evalWordBytesX64 w e) 6 fun bs => 1 + 8 * encodeBytes bs)
+    (fun _ _ => 6)
+    (fun _ => 6)
+    (fun _ => 6)
 
 /-- `encodeBytes` of an instruction's encoding at `pc` once its label resolves to `off`
 (`0` on failure). -/
-@[expose] public def instrBytesAt (rc : RelaxChoices) (off pc br : Nat) (ins : _root_.Instr) :
+@[expose] public def instrBytesAt (rc : RelaxChoices) (off pc br : Nat) (ins : Kraken.X64.Instr) :
     Nat :=
   Except.casesOn (encodeDirectiveAt rc (fun _ => some off) pc br (.instr ins))
     (fun _ => 0) (fun r => encodeBytes r.1)

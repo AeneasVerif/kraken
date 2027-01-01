@@ -29,6 +29,7 @@ section
 
 namespace LeanQbeTest.T.X6MulLeaNarrowTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 meta def isLeaSameIdx64 (sc : AddrScale) (disp : Int64) : Directive → Bool

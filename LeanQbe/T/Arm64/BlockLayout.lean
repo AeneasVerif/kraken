@@ -15,6 +15,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
+open Kraken.AArch64
+
 @[expose] public section
 
 open LeanQbe.T
@@ -48,7 +50,7 @@ def armCondOfKraken? : CondCode → Option ArmCond
 def armConstPure : ConstExpr → Bool
   | .int64 _ => true
   | .add e1 e2 | .sub e1 e2 => armConstPure e1 && armConstPure e2
-  | .label _ | .lo12 _ | .pg_hi21 _ | .before_current_instruction | .after_current_instruction =>
+  | .label _ | .lo12 _ | .pg_hi21 _ | .after_current_instruction =>
     false
 
 /-- True iff `a : AddrExpr` is PC- and label-independent. -/
@@ -93,7 +95,7 @@ def armOpStraightPure {w : RegWidth} : Operation w → Bool
   | .LSLV .. | .LSRV .. | .ASRV .. | .RORV ..
   | .CSEL .. | .CSINC .. | .CSINV .. | .CSNEG ..
   | .CCMP_reg .. | .CCMP_imm .. | .CCMN_reg .. | .CCMN_imm ..
-  | .NOP => true
+  | .NOP | .DMB _ | .DSB _ | .ISB => true
   | .ADR .. | .ADRP .. | .B .. | .B_cond .. | .BL .. | .BLR .. | .BR .. | .RET ..
   | .CBZ .. | .CBNZ .. | .TBZ .. | .TBNZ .. => false
 
@@ -106,7 +108,7 @@ def armCondInvertible : CondCode → Bool
 /-- True iff `d : Directive` is safely relocatable by `BlockLayout`. -/
 def armDirRelocatable : Directive → Bool
   | .label _ => true
-  | .byteArray _ | .word _ _ => false
+  | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
   | .instr ⟨_, op⟩ =>
     match op with
     | .B (.label _) | .BL (.label _) | .RET _

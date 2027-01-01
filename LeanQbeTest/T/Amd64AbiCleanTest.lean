@@ -10,6 +10,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Amd64AbiCleanTest
 
+open Kraken.X64
 open LeanQbe.T.Amd64.Native
 
 private def rbp64 : Reg .W64 := .low .rbp .W64
@@ -32,7 +33,7 @@ theorem scalar_clean :
 
 theorem int_simd_clean :
     abiClean [
-      .instr (.avx .W64 .W128 (.paddd (.avx xmm0) (.avx xmm1))),
+      .instr (.avx .W64 .W128 (.padd .W32 (.avx xmm0) (.avx xmm1))),
       .instr (.avx .W64 .W128 .vzeroupper)
     ] = true := by t_kernel_rfl
 #assert_std3 int_simd_clean

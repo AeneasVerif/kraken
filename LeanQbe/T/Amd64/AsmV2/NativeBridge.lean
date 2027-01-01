@@ -23,7 +23,7 @@ namespace LeanQbe.T.Amd64.AsmV2.NativeBridge
 
 open Std Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.Asm
+open LeanQbe.T.Asm Kraken.X64
 open LeanQbe.T.AsmV2
 open LeanQbe.T.Amd64
 open LeanQbe.T.Amd64.AsmV2
@@ -60,7 +60,7 @@ public theorem x64StepRel_exists {e : Executable} {s : MachineState}
 /-- When `ra` lies strictly outside `[baseAddr, baseAddr + img.text.size]` of an `X64V2CodeLoaded`
 image, `x64StepRel` stutters at `pc = ra` (`x64StepRel e st st' ↔ st' = st`). -/
 public theorem x64_stepRel_stutter_of_ra_outside
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
+    {DecodeRel : LeanQbe.T.Asm.DecodeRelType Instr}
     {img : CodeImage} {baseAddr : Int64} {h : _root_.Host} {ra : Int64}
     (hload : X64V2CodeLoaded DecodeRel img baseAddr h)
     (hra : RaOutsideImage baseAddr img.text.size ra) :
@@ -68,7 +68,7 @@ public theorem x64_stepRel_stutter_of_ra_outside
     ∀ st st', st.pc = ra → (x64StepRel (@Host.exe h) st st' ↔ st' = st) := by
   letI : _root_.Host := h
   exact kraken_stepRel_stutter_of_ra_outside
-    (@_root_.Directives.interp (Kraken.Executable.labels (@Host.exe h)))
+    (@Kraken.X64.Directives.interp (Kraken.Executable.labels (@Host.exe h)))
     (fun _ _ _ => rfl) (by simp [Host.exe, Kraken.Layout.apply])
     hload.layout_start hload.refines_prog.1.symm hload.fits_addr hra
 
@@ -162,7 +162,7 @@ public theorem x64LowInitOk : LowInitStateOk rfl x64LowInitOps where
   { x64Machine with abi := x64Avx512BenchAbi }
 
 /-- `LoadedOk x64Machine (X64V2CodeLoaded DecodeRel)`. -/
-public theorem x64LoadedOk (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr) :
+public theorem x64LoadedOk (DecodeRel : LeanQbe.T.Asm.DecodeRelType Instr) :
     LoadedOk x64Machine (X64V2CodeLoaded DecodeRel) where
   arch_eq h := h.arch_eq
   labels_unique h i j l hi hj := h.labels_unique i j l hi hj
@@ -170,7 +170,7 @@ public theorem x64LoadedOk (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr
   stutter_of_ra_outside h hra := x64_stepRel_stutter_of_ra_outside h hra
 
 /-- `LoadedOk x64Avx512Machine (X64V2CodeLoaded DecodeRel)`. -/
-public theorem x64Avx512LoadedOk (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr) :
+public theorem x64Avx512LoadedOk (DecodeRel : LeanQbe.T.Asm.DecodeRelType Instr) :
     LoadedOk x64Avx512Machine (X64V2CodeLoaded DecodeRel) where
   arch_eq h := h.arch_eq
   labels_unique h i j l hi hj := h.labels_unique i j l hi hj
@@ -191,16 +191,16 @@ public abbrev X64Steps (h : _root_.Host) : MachineState → MachineState → Pro
 
 public abbrev X64V2HostConfEx := HostConfEx x64Machine
 
-public abbrev X64V2NativeConfEx (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr) :=
+public abbrev X64V2NativeConfEx (DecodeRel : LeanQbe.T.Asm.DecodeRelType Instr) :=
   UniversalConfEx x64Machine (X64V2CodeLoaded DecodeRel)
 
 @[expose] public def x64V2HostNativeSem
-    (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+    (DecodeRel : LeanQbe.T.Asm.DecodeRelType Instr)
     (hostOf : Int64 → _root_.Host) (maxStack : Nat := maxNativeStack) : NativeSem :=
   x64Machine.hostNativeSem (X64V2CodeLoaded DecodeRel) (x64LoadedOk DecodeRel) hostOf maxStack
 
 @[expose] public def x64V2NativeSem
-    (DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr)
+    (DecodeRel : LeanQbe.T.Asm.DecodeRelType Instr)
     (maxStack : Nat := maxNativeStack) : NativeSem :=
   x64Machine.universalNativeSem (X64V2CodeLoaded DecodeRel) (x64LoadedOk DecodeRel) maxStack
 
@@ -218,7 +218,7 @@ public theorem x64_conformingCall_of_dom
   conformingCall_of_dom x64Machine hsz63 hent hmax hdom
 
 public theorem x64V2HostNativeSem_returns_to_x64V2NativeSem
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : LeanQbe.T.Asm.DecodeRelType Instr} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {entry : String} {abi : NativeAbi}
     {ins : NativeInputs} {obs : NativeObs}
     (hret : img.Returns (x64V2HostNativeSem DecodeRel hostOf maxStack) entry abi ins obs) :
@@ -226,7 +226,7 @@ public theorem x64V2HostNativeSem_returns_to_x64V2NativeSem
   x64Machine.hostNativeSem_returns_to_universal hret
 
 public theorem x64V2NativeSem_refines_x64V2HostNativeSem
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : LeanQbe.T.Asm.DecodeRelType Instr} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {domOk : NativeDom} {entry : String}
     {abi : NativeAbi} {Q : NativePost}
     (hloadAll : ∀ baseAddr : Int64, baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 →
@@ -236,7 +236,7 @@ public theorem x64V2NativeSem_refines_x64V2HostNativeSem
   x64Machine.universalNativeSem_refines_host hloadAll hspec
 
 public theorem x64V2HostNativeSem_mono_decode
-    {DecodeRel₁ DecodeRel₂ : LeanQbe.T.Asm.DecodeRelType _root_.Instr}
+    {DecodeRel₁ DecodeRel₂ : LeanQbe.T.Asm.DecodeRelType Instr}
     (himpl : ∀ bs sz inst pc labels,
       DecodeRel₁ bs sz inst pc labels → DecodeRel₂ bs sz inst pc labels)
     {hostOf : Int64 → _root_.Host} {maxStack : Nat} {img : CodeImage}
@@ -246,7 +246,7 @@ public theorem x64V2HostNativeSem_mono_decode
   x64Machine.hostNativeSem_mono_loaded (fun _ _ _ hload => hload.mono himpl) hspec
 
 public theorem x64V2_hostSpec_of_fnSpec
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : LeanQbe.T.Asm.DecodeRelType Instr} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {domOk : NativeDom} {entry : String} {abi : NativeAbi}
     {as : List Ty} {spec : Spec as [i64]} {bound nX : Nat} {Q : NativePost}
     (hwf : img.WellFormed (x64V2HostNativeSem DecodeRel hostOf maxStack) entry abi)
@@ -267,7 +267,7 @@ public theorem x64V2_hostSpec_of_fnSpec
   x64Machine.hostSpec_of_fnSpec hwf hdomAbi hbound hM hconfEx hloadAll hpre
 
 public theorem x64V2_returns_of_eventually
-    {DecodeRel : LeanQbe.T.Asm.DecodeRelType _root_.Instr} {hostOf : Int64 → _root_.Host}
+    {DecodeRel : LeanQbe.T.Asm.DecodeRelType Instr} {hostOf : Int64 → _root_.Host}
     {maxStack : Nat} {img : CodeImage} {entry : String} {abi : NativeAbi}
     {ins : NativeInputs} {obs : NativeObs}
     (baseAddr₀ : Int64) (hfit₀ : baseAddr₀.toUInt64.toNat + img.text.size < 2 ^ 64)
@@ -286,7 +286,7 @@ public theorem x64V2_returns_of_eventually
     hconf hev
 
 private theorem x64V2_build_loaded_infix {rc : RelaxChoices} {globals : List String}
-    {code : _root_.Program} {img : CodeImage}
+    {code : Program} {img : CodeImage}
     (hbuild : assembleX64CodeImage rc globals code = .ok img) :
     img.arch = .x86_64 ∧
     (∀ g ∈ globals, ∃ off, img.entry? g = some off ∧ off < img.text.size) ∧

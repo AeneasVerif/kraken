@@ -204,113 +204,113 @@ open LeanQbe.T.Examples.Cec.Build.Amd64
 @[expose] noncomputable def segsBb_2 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
   [ Core.S5.cert ]
 
-@[expose] noncomputable def ds0 : _root_.Program :=
+@[expose] noncomputable def ds0 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_0)
-@[expose] noncomputable def ds1 : _root_.Program :=
+@[expose] noncomputable def ds1 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_1)
-@[expose] noncomputable def ds2 : _root_.Program :=
+@[expose] noncomputable def ds2 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_2)
-@[expose] noncomputable def ds3 : _root_.Program :=
+@[expose] noncomputable def ds3 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_3)
-@[expose] noncomputable def ds4 : _root_.Program :=
+@[expose] noncomputable def ds4 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_4)
-@[expose] noncomputable def ds5 : _root_.Program :=
+@[expose] noncomputable def ds5 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_5)
-@[expose] noncomputable def ds6 : _root_.Program :=
+@[expose] noncomputable def ds6 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_6)
-@[expose] noncomputable def ds7 : _root_.Program :=
+@[expose] noncomputable def ds7 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_7)
-@[expose] noncomputable def ds8 : _root_.Program :=
+@[expose] noncomputable def ds8 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_8)
-@[expose] noncomputable def ds9 : _root_.Program :=
+@[expose] noncomputable def ds9 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_9)
-@[expose] noncomputable def ds10 : _root_.Program :=
+@[expose] noncomputable def ds10 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_10)
-@[expose] noncomputable def ds11 : _root_.Program :=
+@[expose] noncomputable def ds11 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_11)
-@[expose] noncomputable def ds12 : _root_.Program :=
+@[expose] noncomputable def ds12 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_12)
-@[expose] noncomputable def ds13 : _root_.Program :=
+@[expose] noncomputable def ds13 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_13)
-@[expose] noncomputable def ds14 : _root_.Program :=
+@[expose] noncomputable def ds14 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_14)
-@[expose] noncomputable def ds15 : _root_.Program :=
+@[expose] noncomputable def ds15 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_15)
-@[expose] noncomputable def ds16 : _root_.Program :=
+@[expose] noncomputable def ds16 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_16)
-@[expose] noncomputable def ds17 : _root_.Program :=
+@[expose] noncomputable def ds17 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_17)
-@[expose] noncomputable def ds18 : _root_.Program :=
+@[expose] noncomputable def ds18 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_18)
-@[expose] noncomputable def ds19 : _root_.Program :=
+@[expose] noncomputable def ds19 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_19)
-@[expose] noncomputable def ds20 : _root_.Program :=
+@[expose] noncomputable def ds20 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_20)
-@[expose] noncomputable def ds21 : _root_.Program :=
+@[expose] noncomputable def ds21 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_21)
-@[expose] noncomputable def ds22 : _root_.Program :=
+@[expose] noncomputable def ds22 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_22)
-@[expose] noncomputable def ds23 : _root_.Program :=
+@[expose] noncomputable def ds23 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_23)
-@[expose] noncomputable def ds24 : _root_.Program :=
+@[expose] noncomputable def ds24 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_24)
-@[expose] noncomputable def ds25 : _root_.Program :=
+@[expose] noncomputable def ds25 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_25)
-@[expose] noncomputable def ds26 : _root_.Program :=
+@[expose] noncomputable def ds26 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_26)
-@[expose] noncomputable def ds27 : _root_.Program :=
+@[expose] noncomputable def ds27 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_27)
-@[expose] noncomputable def ds28 : _root_.Program :=
+@[expose] noncomputable def ds28 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_28)
-@[expose] noncomputable def ds29 : _root_.Program :=
+@[expose] noncomputable def ds29 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_29)
-@[expose] noncomputable def ds30 : _root_.Program :=
+@[expose] noncomputable def ds30 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_30)
-@[expose] noncomputable def ds31 : _root_.Program :=
+@[expose] noncomputable def ds31 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_31)
-@[expose] noncomputable def ds32 : _root_.Program :=
+@[expose] noncomputable def ds32 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_32)
-@[expose] noncomputable def ds33 : _root_.Program :=
+@[expose] noncomputable def ds33 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_33)
-@[expose] noncomputable def ds34 : _root_.Program :=
+@[expose] noncomputable def ds34 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_34)
-@[expose] noncomputable def ds35 : _root_.Program :=
+@[expose] noncomputable def ds35 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_35)
-@[expose] noncomputable def ds36 : _root_.Program :=
+@[expose] noncomputable def ds36 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_36)
-@[expose] noncomputable def ds37 : _root_.Program :=
+@[expose] noncomputable def ds37 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_37)
-@[expose] noncomputable def ds38 : _root_.Program :=
+@[expose] noncomputable def ds38 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_38)
-@[expose] noncomputable def ds39 : _root_.Program :=
+@[expose] noncomputable def ds39 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_39)
-@[expose] noncomputable def ds40 : _root_.Program :=
+@[expose] noncomputable def ds40 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_40)
-@[expose] noncomputable def ds41 : _root_.Program :=
+@[expose] noncomputable def ds41 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_41)
-@[expose] noncomputable def ds42 : _root_.Program :=
+@[expose] noncomputable def ds42 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_42)
-@[expose] noncomputable def ds43 : _root_.Program :=
+@[expose] noncomputable def ds43 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_43)
-@[expose] noncomputable def ds44 : _root_.Program :=
+@[expose] noncomputable def ds44 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_44)
-@[expose] noncomputable def ds45 : _root_.Program :=
+@[expose] noncomputable def ds45 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_45)
-@[expose] noncomputable def ds46 : _root_.Program :=
+@[expose] noncomputable def ds46 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_46)
-@[expose] noncomputable def ds47 : _root_.Program :=
+@[expose] noncomputable def ds47 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_47)
-@[expose] noncomputable def ds48 : _root_.Program :=
+@[expose] noncomputable def ds48 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsK_48)
-@[expose] noncomputable def ds49 : _root_.Program :=
+@[expose] noncomputable def ds49 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsBb_0)
-@[expose] noncomputable def ds50 : _root_.Program :=
+@[expose] noncomputable def ds50 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsBb_1)
-@[expose] noncomputable def ds51 : _root_.Program :=
+@[expose] noncomputable def ds51 : Kraken.X64.Program :=
   chunksCode (SegChunks.allChunks segsBb_2)
-@[expose] noncomputable def ds52 : _root_.Program :=
+@[expose] noncomputable def ds52 : Kraken.X64.Program :=
   chunksCode (LeanQbe.T.Examples.Cec.Build.Amd64.Core.cert.chunks.take 20)
-@[expose] noncomputable def ds53 : _root_.Program :=
+@[expose] noncomputable def ds53 : Kraken.X64.Program :=
   chunksCode (LeanQbe.T.Examples.Cec.Build.Amd64.Core.cert.chunks.drop 20)
 
 private noncomputable def segsG0 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=

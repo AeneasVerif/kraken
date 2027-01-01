@@ -66,8 +66,8 @@ private theorem flatten6_parts {α : Type} {x0 x1 x2 x3 x4 x5 : List α}
 run_cmd do
   let ns ← Lean.getCurrNamespace
   let planNs := `LeanQbeTest.T.Lk4fSfV2X64TcPlan
-  let dirTy := Lean.mkConst ``_root_.Directive
-  let progTy := Lean.mkConst ``_root_.Program
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
+  let progTy := Lean.mkConst ``Kraken.X64.Program
   let nilDir := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
   let nFns : Nat := lkSfV2TcX64PlanMeta.foldl (fun acc p => acc + p.2) 0
@@ -189,7 +189,7 @@ run_cmd do
       name := ns ++ `lkSfV2TcX64AllCode_eq_tcChunks, levelParams := [],
       type := thmTy, value := fullPf })
 
-@[expose] def lkSfV2AdX64Chunks : List _root_.Program :=
+@[expose] def lkSfV2AdX64Chunks : List Kraken.X64.Program :=
   [ lkSfV2AdX64_g0_code, lkSfV2AdX64_g1_code, lkSfV2AdX64_g2_code
   , lkSfV2AdX64_g3_code, lkSfV2AdX64_g4_code, lkSfV2AdX64_g5_code ]
 
@@ -199,7 +199,7 @@ theorem lkSfV2AdX64AllCode_eq_chunks : lkSfV2AdX64AllCode = lkSfV2AdX64Chunks.fl
 
 /-- Exact `94`-chunk partition of the `1,345`-fn V2 Kissat x86-64 stream
 `lkSfV2KissatAllX64Code`. -/
-@[expose] noncomputable def lkSfV2KissatX64Chunks : List _root_.Program :=
+@[expose] noncomputable def lkSfV2KissatX64Chunks : List Kraken.X64.Program :=
   lkSfRtX64Chunks ++ [lkSfAccX64AllCode] ++ lkSfV2TcX64Chunks ++
     [lkSfV2NbHelperX64AllCode] ++ lkSfV2AdX64Chunks ++ kissatBvSolveChunks
 

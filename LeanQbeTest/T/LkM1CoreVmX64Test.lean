@@ -101,12 +101,12 @@ private noncomputable def vmCs5 : List (CompiledChunk x64Target x64LegalTarget [
   , ⟨coreVmX64Cert.aux.c14_ext, coreVmX64Cert.aux.c14_fns,
       coreVmX64Cert.aux.c14_hints, 4096, coreVmX64Cert.aux.c14_compiled⟩ ]
 
-private noncomputable def vmDs0 : _root_.Program := chunksCode vmCs0
-private noncomputable def vmDs1 : _root_.Program := chunksCode vmCs1
-private noncomputable def vmDs2 : _root_.Program := chunksCode vmCs2
-private noncomputable def vmDs3 : _root_.Program := chunksCode vmCs3
-private noncomputable def vmDs4 : _root_.Program := chunksCode vmCs4
-private noncomputable def vmDs5 : _root_.Program := chunksCode vmCs5
+private noncomputable def vmDs0 : Kraken.X64.Program := chunksCode vmCs0
+private noncomputable def vmDs1 : Kraken.X64.Program := chunksCode vmCs1
+private noncomputable def vmDs2 : Kraken.X64.Program := chunksCode vmCs2
+private noncomputable def vmDs3 : Kraken.X64.Program := chunksCode vmCs3
+private noncomputable def vmDs4 : Kraken.X64.Program := chunksCode vmCs4
+private noncomputable def vmDs5 : Kraken.X64.Program := chunksCode vmCs5
 
 private theorem coreVmX64Chunks_eq :
     coreVmX64Cert.chunks = vmCs0 ++ (vmCs1 ++ (vmCs2 ++ (vmCs3 ++ (vmCs4 ++ vmCs5)))) := rfl

@@ -35,8 +35,10 @@ namespace LeanQbe.Claims.Arm64.Determinism
 public section
 
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.Determinism
+open Kraken.AArch64
 open Kraken (Labels)
 open LeanQbe.T.Examples.Kissat.Build.Arm64.Full
+open LeanQbe.T.Examples.Kissat.DetReloc
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Build.Arm64
 

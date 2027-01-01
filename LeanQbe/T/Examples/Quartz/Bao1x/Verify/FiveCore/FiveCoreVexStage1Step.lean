@@ -557,8 +557,9 @@ public theorem stage1Step_mmio_lw {env : MmioEnv 32} {st : MmioState 32}
       MemWidth.bytes]
     simp only [hAddr, hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl), hNone]
-    dsimp only [evalEffectsMmio]
-    rw [pc64_add_nat, bv32_zeroExtend_self, bv32_signExtend_self])
+    dsimp only [evalEffectsMmio, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+    rw [pc64_add_nat, bv32_zeroExtend_self, BitVec.ofInt_ofBytes_toBytes 32 4 rfl,
+      bv32_signExtend_self])
 
 public theorem stage1Step_mmio_sw {env : MmioEnv 32} {st : MmioState 32}
     {i : Nat} (hi : i < 47) {rs2 breg : Reg} {imm : Int64} {addr : BitVec 32}
@@ -580,8 +581,9 @@ public theorem stage1Step_mmio_sw {env : MmioEnv 32} {st : MmioState 32}
       MemWidth.bytes]
     simp only [hAddr, hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl), hNone]
-    dsimp only [evalEffectsMmio]
-    rw [pc64_add_nat, bv32_setWidth_self, bv32_zeroExtend_self])
+    dsimp only [evalEffectsMmio, MemWidth.bits, BitVec.ofBytes, BitVec.toBytes]
+    rw [pc64_add_nat, bv32_setWidth_self, Int.toBytes_length,
+      BitVec.ofInt_ofBytes_toBytes 32 4 rfl])
 
 /-! ### Generic `FiveCoreStep` Inversion Lemmas (Deterministic Backward Elimination) -/
 

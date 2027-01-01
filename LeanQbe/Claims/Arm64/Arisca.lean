@@ -35,6 +35,7 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.Arisca
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64
+open Kraken.AArch64
 open Kraken (Labels)
 open LeanQbe.T.Arm64.AriscaCert LeanQbe.T.Arm64.Arisca
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Src.Module

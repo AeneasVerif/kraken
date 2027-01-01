@@ -24,6 +24,8 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64
 
+open Kraken.AArch64
+
 @[expose] public section
 
 /-! ## 1. Directive, register, and addressing abbreviations -/
@@ -46,12 +48,12 @@ abbrev LayoutSpec := Kraken.LayoutSpec Instr ConstExpr
   dirInterp e d s r next jmp :=
     letI : Kraken.Labels := Kraken.Executable.labels e
     Directive.interp d s r next jmp
-  step1 := _root_.step1
-  inert_of_size_zero := fun {p} _ _ _ hd hsz s r next jmp => by
+  step1 := Kraken.AArch64.step1
+  inert_of_size_zero := fun {p} _ _ _ hd hsz s r hr next jmp => by
     letI : Kraken.Labels := Kraken.Executable.labels p.toExecutable
-    exact inert_of_size_zero hd hsz s r next jmp
+    exact inert_of_size_zero hd hsz s r hr next jmp
   step1_of_zeroSizePrefix := fun {p} _ _ _ _ hpre s post => by
-    unfold _root_.step1 Executable.step
+    unfold Kraken.AArch64.step1 Executable.step
     letI : Kraken.Labels := Kraken.Executable.labels p.toExecutable
     change (Directives.interp (p.toExecutable.directivesAtAddress _) s _ _).All post ↔ _
     rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix hpre]
@@ -61,22 +63,22 @@ abbrev LayoutSpec := Kraken.LayoutSpec Instr ConstExpr
   hostExe_eq _ := rfl
 
 /-- Weakest precondition of an AArch64 `Program` fragment embedded in an ambient `Host`. -/
-abbrev _root_.Program.wp [Host] (p : _root_.Program) (Q : MachineData → Prop)
+abbrev _root_.Program.wp [Host] (p : Program) (Q : MachineData → Prop)
     (E : Int64 → MachineData → Prop) (s : MachineData) : Prop :=
   LeanQbe.T.CodeWp armCodeSem p Q E s
 
-theorem _root_.Program.wp_mono [Host] {p : _root_.Program} {Q₁ Q₂ : MachineData → Prop}
+theorem _root_.Program.wp_mono [Host] {p : Program} {Q₁ Q₂ : MachineData → Prop}
     {E₁ E₂ : Int64 → MachineData → Prop} (hQ : ∀ s, Q₁ s → Q₂ s) (hE : ∀ a s, E₁ a s → E₂ a s)
     {s : MachineData} (h : _root_.Program.wp p Q₁ E₁ s) : _root_.Program.wp p Q₂ E₂ s :=
   LeanQbe.T.CodeWp.mono hQ hE h
 
-theorem _root_.Program.wp_cons [Host] {d : Directive} {p : _root_.Program}
+theorem _root_.Program.wp_cons [Host] {d : Directive} {p : Program}
     {Q : MachineData → Prop} {E : Int64 → MachineData → Prop} {s : MachineData}
     (h : _root_.Program.wp [d] (fun s' => _root_.Program.wp p Q E s') E s) :
     _root_.Program.wp (d :: p) Q E s :=
   LeanQbe.T.CodeWp.cons h
 
-theorem _root_.Program.wp_append [Host] {p q : _root_.Program} {Q : MachineData → Prop}
+theorem _root_.Program.wp_append [Host] {p q : Program} {Q : MachineData → Prop}
     {E : Int64 → MachineData → Prop} {s : MachineData}
     (h : _root_.Program.wp p (fun s' => _root_.Program.wp q Q E s') E s) :
     _root_.Program.wp (p ++ q) Q E s :=
@@ -100,7 +102,7 @@ theorem _root_.Program.wp_label [Host] {l : Label} {Q : MachineData → Prop}
     _root_.Program.wp [.label l] Q E s :=
   LeanQbe.T.CodeWp.label (sem := armCodeSem) h
 
-theorem _root_.Program.step1_of_wp_at [Host] {p : _root_.Program}
+theorem _root_.Program.step1_of_wp_at [Host] {p : Program}
     {Q : MachineData → Prop} {E : Int64 → MachineData → Prop} {s : MachineData}
     {post : @_root_.Post MachineState} {k : Nat} (hk : p.IsInfixAt Host.prog k)
     (hwp : _root_.Program.wp p Q E s)
@@ -109,7 +111,7 @@ theorem _root_.Program.step1_of_wp_at [Host] {p : _root_.Program}
     Eventually (step1 Host.exe) post ⟨s, Host.addrOf k⟩ :=
   LeanQbe.T.CodeWp.step1_of_wp_at hk hwp hQ hE
 
-theorem _root_.Host.eventually_of_interp [Host] {k : Nat} {d : Directive} {p : _root_.Program}
+theorem _root_.Host.eventually_of_interp [Host] {k : Nat} {d : Directive} {p : Program}
     (hdp : (d :: p).IsInfixAt Host.prog k) {post : @_root_.Post MachineState} {s : MachineData}
     (h : (d.interp s ⟨Host.addrOf k, Host.addrOf (k + 1)⟩
       (fun s' => .done ⟨s', Host.addrOf (k + 1)⟩) (fun a s' => .done ⟨s', a⟩)).All post) :
@@ -416,26 +418,26 @@ theorem armWp_nil [Host] {Q : MachineData → Prop} {E : Int64 → MachineData �
     {s : MachineData} (h : Q s) : _root_.Program.wp [] Q E s :=
   _root_.Program.wp_nil h
 
-theorem armWp_mono [Host] {p : _root_.Program} {Q Q' : MachineData → Prop}
+theorem armWp_mono [Host] {p : Program} {Q Q' : MachineData → Prop}
     {E : Int64 → MachineData → Prop} {s : MachineData}
     (h : _root_.Program.wp p Q E s) (hQ : ∀ s', Q s' → Q' s') : _root_.Program.wp p Q' E s :=
   _root_.Program.wp_mono hQ (fun _ _ he => he) h
 
-theorem armWp_cons [Host] {d : Directive} {p : _root_.Program}
+theorem armWp_cons [Host] {d : Directive} {p : Program}
     {Qd Q : MachineData → Prop} {E : Int64 → MachineData → Prop} {s : MachineData}
     (hd : _root_.Program.wp [d] Qd E s) (hp : ∀ s', Qd s' → _root_.Program.wp p Q E s') :
     _root_.Program.wp (d :: p) Q E s :=
   _root_.Program.wp_cons (_root_.Program.wp_mono hp (fun _ _ he => he) hd)
 
 theorem arm_wp_step_dir [Host] {E : Int64 → MachineData → Prop}
-    {dir : Directive} {rest : _root_.Program} {s : MachineData}
+    {dir : Directive} {rest : Program} {s : MachineData}
     {P Q : MachineData → Prop}
     (hd : armDirFallsTo dir s P)
     (hk : ∀ s', P s' → _root_.Program.wp rest Q E s') :
     _root_.Program.wp (dir :: rest) Q E s :=
   armWp_cons (armDirFallsTo_wp hd) hk
 
-theorem armWp_append [Host] {p q : _root_.Program}
+theorem armWp_append [Host] {p q : Program}
     {Qp Q : MachineData → Prop} {E : Int64 → MachineData → Prop} {s : MachineData}
     (hp : _root_.Program.wp p Qp E s) (hq : ∀ s', Qp s' → _root_.Program.wp q Q E s') :
     _root_.Program.wp (p ++ q) Q E s :=

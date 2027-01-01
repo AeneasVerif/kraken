@@ -139,12 +139,15 @@ def evalEffectsMmio {w : Nat} (priv : PrivMode) (env : MmioEnv w)
   | .done s => some (s, log)
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     evalEffectsMmio priv env orig tick log (ok ()) unalignedCause
-  | .nonmem_load dmem addr bits cont =>
+  | .nonmem_load dmem addr bytes cont =>
+    let bits := bytes * 8
     let v := env.mmioRead tick addr bits
     let ev := MmioEvent.read addr (v.zeroExtend w) bits
-    evalEffectsMmio priv env orig tick (ev :: log) (cont v dmem) unalignedCause
-  | @Effects.nonmem_store _ _ dmem addr bits v cont =>
-    let ev := MmioEvent.write addr (v.zeroExtend w) bits
+    evalEffectsMmio priv env orig tick (ev :: log) (cont (v.toBytes bytes) dmem) unalignedCause
+  | .nonmem_store dmem addr bs cont =>
+    let bits := bs.length * 8
+    let v : BitVec w := BitVec.ofBytes w bs
+    let ev := MmioEvent.write addr v bits
     evalEffectsMmio priv env orig tick (ev :: log) (cont dmem) unalignedCause
   | .unimplemented msg =>
     match priv with
@@ -162,7 +165,7 @@ def evalEffectsMmio {w : Nat} (priv : PrivMode) (env : MmioEnv w)
     match priv with
     | .M => some (mModeTrap orig unalignedCause addr, log)
     | .U => none
-  | .divide_error | .unaligned_sp _ | @Effects.undefined _ _ _ _ _ => none
+  | .divide_error | .unaligned_sp _ | .nonmem_rmw .. | @Effects.undefined _ _ _ _ _ => none
 
 /-- Single-step MMIO/M-mode execution directly over `Kraken.RISCV.stepB`.
 Before stepping, refreshes external `mip` (`0xfc0`) from `env.extMip st.tick`; stops cleanly
@@ -224,13 +227,14 @@ theorem evalEffectsMmio_log_extends {w : Nat} (priv : PrivMode) (env : MmioEnv w
     exact ⟨[], h.2.symm⟩
   | require_read_access _ ok ih | require_write_access _ ok ih | require_exec_access _ ok ih =>
     exact ih () log h
-  | nonmem_load dmem addr bits cont ih =>
+  | nonmem_load dmem addr bytes cont ih =>
     obtain ⟨pfx, hpfx⟩ := ih _ _ _ h
+    let bits := bytes * 8
     exact ⟨pfx ++ [MmioEvent.read addr ((env.mmioRead tick addr bits).zeroExtend w) bits],
       by simpa [List.append_assoc] using hpfx⟩
-  | nonmem_store dmem addr v cont ih =>
+  | nonmem_store dmem addr bs cont ih =>
     obtain ⟨pfx, hpfx⟩ := ih dmem _ h
-    exact ⟨pfx ++ [MmioEvent.write addr (v.zeroExtend w) _],
+    exact ⟨pfx ++ [MmioEvent.write addr (BitVec.ofBytes w bs) (bs.length * 8)],
       by simpa [List.append_assoc] using hpfx⟩
   | unimplemented _ =>
     cases priv with
@@ -244,7 +248,7 @@ theorem evalEffectsMmio_log_extends {w : Nat} (priv : PrivMode) (env : MmioEnv w
     cases priv with
     | U => simp [evalEffectsMmio] at h
     | M => simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at h; exact ⟨[], h.2.symm⟩
-  | divide_error | unaligned_sp _ | undefined _ =>
+  | divide_error | unaligned_sp _ | nonmem_rmw _ _ _ _ _ | undefined _ =>
     simp [evalEffectsMmio] at h
 
 /-- **Exact Agreement with User-Mode `Effects.All` (`evalEffectsMmio_of_all`):**
@@ -260,7 +264,8 @@ theorem evalEffectsMmio_of_all {w : Nat} (priv : PrivMode) (env : MmioEnv w)
   | done s => exact ⟨s, rfl, hAll⟩
   | require_read_access _ ok ih | require_write_access _ ok ih | require_exec_access _ ok ih =>
     exact ih () hAll hDet
-  | nonmem_load _ _ _ _ _ | nonmem_store _ _ _ _ _ | unimplemented _ | gp_unaligned _ _
+  | nonmem_load _ _ _ _ _ | nonmem_store _ _ _ _ _ | nonmem_rmw _ _ _ _ _ _
+  | unimplemented _ | gp_unaligned _ _
   | divide_error | unaligned_sp _ =>
     exact False.elim hAll
   | undefined _ =>
