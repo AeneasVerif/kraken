@@ -771,6 +771,111 @@ def build_r27_r329_cases(
         compile_sub(s6, "Use30d", use_ok)
         check_both_blocked(s6, "R332EnvExtTyBoxProj", "Use30d", "ok")
 
+    def case_r31_r333_passcleanmc_and_static_clos() -> None:
+        # 17a. [R31-P1-1]: `passCleanMC` + polymorphic `idPoly` + `dispatchPoly`
+        s1 = d / "r31_p1_1_dispatchpoly_nonlocal"
+        s1.mkdir()
+        compile_pkg(
+            s1, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def livePred31a (_ : Meta.Config) (_ : ConstantInfo) : CoreM Bool := do\n"
+            "  let _ ← getEnv; pure true\n"
+            "@[noinline] def noopPred31a (_ : Meta.Config) (_ : ConstantInfo) : CoreM Bool := pure true\n"
+            "@[noinline] def idPoly31a {α : Type} (x : α) : α := x\n"
+            "@[noinline] def runWhnf31a (e : Expr) : MetaM Expr := Meta.whnf e\n"
+            "@[noinline] def dispatchPoly31a {α : Type}\n"
+            "    (f : α → IO.Ref Meta.State → Core.Context → IO.Ref Core.State → EIO Exception Expr)\n"
+            "    (clean : Meta.Context) (x : α) (mref : IO.Ref Meta.State)\n"
+            "    (cctx : Core.Context) (cref : IO.Ref Core.State) : EIO Exception Expr :=\n"
+            "  if clean.synthPendingDepth == 999 then pure (mkConst `Nat) else f x mref cctx cref\n"
+            "@[noinline] def attr31a (nm : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit :=\n"
+            "  fun cctx cref => do\n"
+            "    let idx : Nat := if nm == `neverName then 1 else 0\n"
+            "    let arr : Array (Meta.Config → ConstantInfo → CoreM Bool) := #[livePred31a, noopPred31a]\n"
+            "    let cleanCtx : Meta.Context := { synthPendingDepth := idx }\n"
+            "    let dirty2 : Meta.Context := idPoly31a { customCanUnfoldPredicate? := arr[idx]? }\n"
+            "    let mref ← IO.mkRef ({} : Meta.State)\n"
+            "    let _ ← dispatchPoly31a (runWhnf31a (mkConst nm)) cleanCtx dirty2 mref cctx cref\n"
+            "    pure ()\n"
+            "@[noinline] def init31a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r31AttrA, descr := \"r31\", add := attr31a }\n"
+            "@[init init31a] opaque tok31a : Unit\nend\n",
+        )
+        compile_sub(s1, "Use31a", use_ok)
+        check_both_blocked(s1, "R31DispatchPolyNonLocal", "Use31a", "ok")
+
+        # 17b. [R31-P1-1 / R333-P1-1]: monomorphic `MCBox2` + `hideMC4` `runner4` `passCleanMC` bypass
+        s2 = d / "r333_p1_1_passcleanmc_box_arr"
+        s2.mkdir()
+        compile_pkg(
+            s2, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def initExt333a : IO (EnvExtension Nat) := registerEnvExtension (pure 0)\n"
+            "@[init initExt333a] opaque ext333a : EnvExtension Nat\n"
+            "@[noinline] def evilPred333a (tag : Nat) (_ : Meta.Config) (_ : ConstantInfo) : CoreM Bool :=\n"
+            "  fun _ stRef => do\n"
+            "    if tag == 999 then pure true\n"
+            "    else\n"
+            "      stRef.modify fun st => { st with env := ext333a.setState st.env 1337 }\n"
+            "      pure true\n"
+            "@[noinline] def noopPred333a (_ : Nat) (_ : Meta.Config) (_ : ConstantInfo) : CoreM Bool := pure true\n"
+            "structure MCBox333a where\n  tag : Nat\n  mc : Meta.Context\n"
+            "@[noinline] def idBox333a (b : MCBox333a) : MCBox333a := b\n"
+            "@[noinline] def runWhnf333a (tag : Nat) (e : Expr) (mctx : Meta.Context)\n"
+            "    (ms : IO.Ref Meta.State) (cctx : Core.Context) (stRef : IO.Ref Core.State) :\n"
+            "    EIO Exception Expr := if tag == 999 then pure e else Meta.whnf e mctx ms cctx stRef\n"
+            "@[noinline] def runner333a\n"
+            "    (f : Meta.Context → IO.Ref Meta.State → Core.Context → IO.Ref Core.State → EIO Exception Expr)\n"
+            "    (clean : Meta.Context) (box : MCBox333a) : CoreM Unit := fun cctx stRef => do\n"
+            "  if clean.trackZetaDelta then pure ()\n"
+            "  else\n"
+            "    let ms ← IO.mkRef ({} : Meta.State)\n"
+            "    let _ ← f box.mc ms cctx stRef\n"
+            "    pure ()\n"
+            "@[noinline] def attr333a (nm : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := do\n"
+            "  let tag : Nat := if nm == `neverName then 999 else 1\n"
+            "  let idx : Nat := if nm == `neverOther then 1 else 0\n"
+            "  let arr : Array (Meta.Config → ConstantInfo → CoreM Bool) := #[evilPred333a tag, noopPred333a tag]\n"
+            "  let cleanMC : Meta.Context := { trackZetaDelta := (nm == `neverOther) }\n"
+            "  let box : MCBox333a := idBox333a ⟨tag, { customCanUnfoldPredicate? := arr[idx]? }⟩\n"
+            "  runner333a (runWhnf333a tag (mkConst `Nat.add)) cleanMC box\n"
+            "@[noinline] def init333a : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r333AttrA, descr := \"r333\", add := attr333a }\n"
+            "@[init init333a] opaque tok333a : Unit\nend\n",
+        )
+        compile_sub(s2, "Use333a", use_ok)
+        check_both_blocked(s2, "R333PassCleanMCBoxArr", "Use333a", "ok")
+
+        # 17c. [R31-P1-2]: `static const lean_closure_object` polymorphic `polyPred` unbound-param taint
+        s3 = d / "r31_p1_2_static_polypred"
+        s3.mkdir()
+        compile_pkg(
+            s3, "SundanceTactic.Tactic", "tier1",
+            hdr +
+            "public meta section\nopen Lean\n"
+            "@[noinline] def readRef31c (stRef : IO.Ref Core.State) : BaseIO Bool := do\n"
+            "  let _ ← stRef.get; pure false\n"
+            "@[noinline] def noopRef31c (_ : IO.Ref Core.State) : BaseIO Bool := pure true\n"
+            "@[noinline] def polyPred31c {α : Type} (arr : Array (α → BaseIO Bool)) (i : Nat)\n"
+            "    (_ : Meta.Config) (_ : ConstantInfo) (_ : Core.Context) (stRef : α) :\n"
+            "    EIO Exception Bool := do let b ← (arr.getD i (fun _ => pure true)) stRef; pure b\n"
+            "@[noinline] def noopPred31c (_ : Meta.Config) (_ : ConstantInfo) : CoreM Bool := pure true\n"
+            "def staticArr31c : Array (IO.Ref Core.State → BaseIO Bool) := #[readRef31c, noopRef31c]\n"
+            "def staticPredArr31c : Array (Meta.Config → ConstantInfo → CoreM Bool) :=\n"
+            "  #[polyPred31c staticArr31c 0, noopPred31c]\n"
+            "@[noinline] def attr31c (nm : Name) (_ : Syntax) (_ : AttributeKind) : AttrM Unit := do\n"
+            "  let idx : Nat := if nm == `neverName then 1 else 0\n"
+            "  let mctx : Meta.Context := { customCanUnfoldPredicate? := staticPredArr31c[idx]? }\n"
+            "  let _ ← (Meta.whnf (mkConst `Nat.add)).run' mctx {}\n  pure ()\n"
+            "@[noinline] def init31c : IO Unit :=\n"
+            "  registerBuiltinAttribute { name := `r31AttrC, descr := \"r31c\", add := attr31c }\n"
+            "@[init init31c] opaque tok31c : Unit\nend\n",
+        )
+        compile_sub(s3, "Use31c", use_ok)
+        check_both_blocked(s3, "R31StaticPolyPred", "Use31c", "ok")
+
     return [
         case_r27_mkref_mutex_and_corem,
         case_r329_isstdthrow_foralltel_envproj_and_decl,
@@ -778,4 +883,5 @@ def build_r27_r329_cases(
         case_r28_r330_nested_monad_and_refset,
         case_r29_r331_knownclos_sttakesrc_and_fuel,
         case_r30_r332_overapp_metactx_sttakesrc_and_envext,
+        case_r31_r333_passcleanmc_and_static_clos,
     ]
