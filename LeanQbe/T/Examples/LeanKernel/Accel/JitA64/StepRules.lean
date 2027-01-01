@@ -189,7 +189,7 @@ theorem a64_load_all_eq {s : MachineData} {addr : BitVec 64} {w : MemWidth} {z :
     (s.load addr w ret).All P ↔ (ret (BitVec.ofInt w.bits z) s).All P := by
   dsimp only [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes]
   rw [Kraken.Effects.All_require_read_access]
-  dsimp only [Mem.loadInt] at hload
+  unfold Mem.loadInt at hload
   cases hb : Mem.loadBytes s.dmem addr w.bytes with
   | none => rw [hb] at hload; cases hload
   | some bs =>
@@ -205,10 +205,10 @@ theorem a64_store_all_eq {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v 
       (next { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All P := by
   dsimp only [MachineData.store, MachineData.storeBytes, Kraken.Effects.storeBytes, BitVec.toBytes]
   rw [Int.toBytes_length, Kraken.Effects.All_require_write_access]
-  dsimp only [Mem.loadInt] at hload
+  unfold Mem.loadInt at hload
   cases hb : Mem.loadBytes s.dmem addr w.bytes with
   | none => rw [hb] at hload; cases hload
-  | some bs => rfl
+  | some bs => unfold Mem.storeInt; rfl
 
 theorem step_movz {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rd : XReg} {imm16 : Nat}
     {sh : MovShift .W64} (hget : (lowerMod ctx.m)[k]? = some (iMovz rd imm16 sh))

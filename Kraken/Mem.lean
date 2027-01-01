@@ -251,3 +251,8 @@ theorem Mem.storeInt_frame_disjoint {w : Nat} {d h : Mem w} {addr : BitVec w} {n
         have hno := eq_empty_iff_forall_not_mem.mp hdisj_mh k
         rw [inter_eq, mem_inter_iff] at hno
         exact hno ⟨hkm, hkh⟩
+
+-- Keep `Mem.loadInt` and `Mem.storeInt` opaque to `isDefEq`/`whnf` while staying `@[expose]`
+-- for explicit `unfold`/`simp [Mem.loadInt, Mem.storeInt]` (prevents `Int.toBytes` reduction
+-- blowups across downstream C0 separation-logic WP proofs).
+attribute [irreducible] Mem.loadInt Mem.storeInt

@@ -233,7 +233,7 @@ theorem armMmioRead32_interp_ext [Kraken.Labels] (io : Arm64IoModel) (s : Machin
       s.regs.X0.toBitVec := by
     simp [BitVec.take, BitVec.signed]
   have hbytes : Mem.loadBytes s.dmem s.regs.X0.toBitVec 4 = none :=
-    Option.map_eq_none_iff.mp hunmapped
+    Option.map_eq_none_iff.mp (by unfold Mem.loadInt at hunmapped; exact hunmapped)
   rw [show MemWidth.bytes .W32 = 4 from rfl, haddr]
   refine allExt_require_read io s.regs.X0.toBitVec (UInt64.ofNat 4) _ post _ fun leaks' => ?_
   rw [hbytes]
@@ -270,7 +270,7 @@ theorem armMmioWrite32_interp_ext [Kraken.Labels] (io : Arm64IoModel) (s : Machi
     simp [BitVec.take, BitVec.signed]
   have hlen : ((s.regs.X1.toBitVec.take 32).toBytes 4).length = 4 := Int.toBytes_length 4 _
   have hbytes : Mem.loadBytes s.dmem s.regs.X0.toBitVec 4 = none :=
-    Option.map_eq_none_iff.mp hunmapped
+    Option.map_eq_none_iff.mp (by unfold Mem.loadInt at hunmapped; exact hunmapped)
   rw [show MemWidth.bytes .W32 = 4 from rfl, haddr, hlen]
   refine allExt_require_write io s.regs.X0.toBitVec (UInt64.ofNat 4) _ post _ fun leaks' => ?_
   rw [hbytes]

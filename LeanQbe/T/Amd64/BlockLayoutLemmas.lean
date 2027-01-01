@@ -835,7 +835,10 @@ public theorem x64SimEnv :
           | some _ =>
             rw [show Mem.loadBytes s.dmem (s.regs.get64 .rsp - Width.W64.bytesv) Width.W64.bytes =
               some _ from hld] at hi1 hi2
-            simp only [Kraken.Effects.All] at hi1 hi2
+            simp only [Kraken.Effects.All, BitVec.toBytes] at hi1 hi2
+            have hst : ∀ a v, Mem.storeBytes s.dmem a (Int.toBytes Width.W64.bytes v) =
+                Mem.storeInt s.dmem a Width.W64.bytes v := fun _ _ => by unfold Mem.storeInt; rfl
+            simp only [hst] at hi1 hi2
             refine hcallFalse calSym
               (fun a => { s with regs := s.regs.set64 .rsp rsp',
                                  dmem := Mem.storeInt s.dmem rsp' Width.W64.bytes

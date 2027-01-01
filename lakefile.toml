@@ -592,6 +592,7 @@ globs = ["LeanQbeBedrock2", "LeanQbe.Bedrock2.+"]
 name = "KrakenTest"
 roots = []
 globs = [
+  "Kraken.BugRepros.KB01b",
   "Kraken.MultiArchTests",
   "Kraken.SeparationTests",
   "Kraken.AArch64.EmbeddingTests",

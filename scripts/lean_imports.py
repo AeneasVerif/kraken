@@ -838,6 +838,60 @@ def classify_git_edit_kind(root: Path, rel_str: str, base: str | None) -> str:
     return classify_lean_diff_edit_kind(old.stdout, p.read_text(encoding="utf-8"))
 
 
+def classify_git_edit_kinds(
+    root: Path, rel_strs: Sequence[str], base: str | None
+) -> dict[str, str]:
+    """Batch-classify workspace `.lean` files against `base` as `'proof'` or `'olean'`."""
+    rels = list(rel_strs)
+    out: dict[str, str] = {r: "olean" for r in rels}
+    if not rels or not base:
+        return out
+    if run_git(root, "rev-parse", "--verify", f"{base}^{{commit}}").returncode != 0:
+        return out
+    base_ref = base
+    mb = run_git(root, "merge-base", base, "HEAD")
+    if mb.returncode == 0 and mb.stdout.strip():
+        base_ref = mb.stdout.strip()
+    payload = ("\n".join(f"{base_ref}:{r}" for r in rels) + "\n").encode("utf-8")
+    proc = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "--batch"],
+        input=payload,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return out
+    raw = proc.stdout
+    pos = 0
+    for rel in rels:
+        nl = raw.find(b"\n", pos)
+        if nl == -1:
+            break
+        hdr = raw[pos:nl]
+        pos = nl + 1
+        if hdr.endswith(b" missing") or hdr.endswith(b" ambiguous"):
+            continue
+        parts = hdr.rsplit(b" ", 2)
+        if len(parts) != 3:
+            break
+        obj_type, size_b = parts[1], parts[2]
+        try:
+            size = int(size_b)
+        except ValueError:
+            break
+        body = raw[pos : pos + size]
+        pos += size + 1
+        if obj_type != b"blob":
+            continue
+        p = root / rel
+        if not p.is_file():
+            continue
+        out[rel] = classify_lean_diff_edit_kind(
+            body.decode("utf-8", errors="replace"), p.read_text(encoding="utf-8")
+        )
+    return out
+
+
 def _scan_import_all_one(args: tuple[str, str]) -> list[tuple[str, ImportStmt]]:
     """Parse header imports of one file and return any `import all` statements."""
     root_str, rel_str = args

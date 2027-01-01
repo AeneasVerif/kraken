@@ -584,12 +584,9 @@ open Kraken.X64
   | .avx .W64 .W128 (.vsqrtsd (.xmm rd) (.xmm r1) s2)
   | .avx .W64 .W128 (.vfmadd231sd (.xmm rd) (.xmm r1) s2) =>
     let ic := match inst with
-      | .avx _ _ (.vaddsd ..) => "VADDSD"
-      | .avx _ _ (.vsubsd ..) => "VSUBSD"
-      | .avx _ _ (.vmulsd ..) => "VMULSD"
-      | .avx _ _ (.vdivsd ..) => "VDIVSD"
-      | .avx _ _ (.vsqrtsd ..) => "VSQRTSD"
-      | _ => "VFMADD231SD"
+      | .avx _ _ (.vaddsd ..) => "VADDSD" | .avx _ _ (.vsubsd ..) => "VSUBSD"
+      | .avx _ _ (.vmulsd ..) => "VMULSD" | .avx _ _ (.vdivsd ..) => "VDIVSD"
+      | .avx _ _ (.vsqrtsd ..) => "VSQRTSD" | _ => "VFMADD231SD"
     x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
     ∃ o0 o1 o2, ops = [o0, o1, o2] ∧
       (∃ nm, o0.reg? = some nm ∧ xedXmmRegMatches rd nm) ∧
@@ -625,12 +622,9 @@ open Kraken.X64
   | .avx .W64 .W512 (.vpandq rd r1 s2)
   | .avx .W64 .W512 (.vpxorq rd r1 s2) =>
     let ic := match inst with
-      | .avx _ _ (.vaddpd ..) => "VADDPD"
-      | .avx _ _ (.vsubpd ..) => "VSUBPD"
-      | .avx _ _ (.vmulpd ..) => "VMULPD"
-      | .avx _ _ (.vfmadd231pd ..) => "VFMADD231PD"
-      | .avx _ _ (.vpandq ..) => "VPANDQ"
-      | _ => "VPXORQ"
+      | .avx _ _ (.vaddpd ..) => "VADDPD" | .avx _ _ (.vsubpd ..) => "VSUBPD"
+      | .avx _ _ (.vmulpd ..) => "VMULPD" | .avx _ _ (.vfmadd231pd ..) => "VFMADD231PD"
+      | .avx _ _ (.vpandq ..) => "VPANDQ" | _ => "VPXORQ"
     x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
     ∃ o0 oMask o1 o2, ops = [o0, oMask, o1, o2] ∧
       xedEvexUnmasked x oMask ∧
@@ -688,15 +682,11 @@ open Kraken.X64
   | .avx .W64 aw (.vunpcklpd rd r1 s2)
   | .avx .W64 aw (.vunpckhpd rd r1 s2) =>
     let ic := match inst with
-      | .avx _ _ (.vpand ..) => "VPAND"
-      | .avx _ _ (.vpxor ..) => "VPXOR"
-      | .avx _ _ (.vpcmpeq ..) => "VPCMPEQD"
-      | .avx _ _ (.vaddpd ..) => "VADDPD"
-      | .avx _ _ (.vsubpd ..) => "VSUBPD"
-      | .avx _ _ (.vmulpd ..) => "VMULPD"
+      | .avx _ _ (.vpand ..) => "VPAND" | .avx _ _ (.vpxor ..) => "VPXOR"
+      | .avx _ _ (.vpcmpeq ..) => "VPCMPEQD" | .avx _ _ (.vaddpd ..) => "VADDPD"
+      | .avx _ _ (.vsubpd ..) => "VSUBPD" | .avx _ _ (.vmulpd ..) => "VMULPD"
       | .avx _ _ (.vfmadd231pd ..) => "VFMADD231PD"
-      | .avx _ _ (.vunpcklpd ..) => "VUNPCKLPD"
-      | _ => "VUNPCKHPD"
+      | .avx _ _ (.vunpcklpd ..) => "VUNPCKLPD" | _ => "VUNPCKHPD"
     let memW := if aw == .W256 then "qq" else "dq"
     (aw = .W128 ∨ aw = .W256) ∧ x.iclass = ic ∧ x.env.get "OSZ" = 0 ∧
     ∃ o0 o1 o2, ops = [o0, o1, o2] ∧

@@ -79,7 +79,7 @@ public theorem armLoadDir_wp [Host] {t : Ty} {d : XReg} {addr : AddrExpr} {a : B
       rcases hb with rfl | rfl <;> decide
     cases huns : armUnscaledAddr? 1 addr <;> (
       rw [huns] at hdir; dsimp only at hdir; injection hdir with hdir; subst hdir
-      obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp hi
+      obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp (by unfold Mem.loadInt at hi; exact hi)
       refine armDirFallsTo_wp (by
         intro _ p next jmp P hk
         dsimp only [Directive.interp, Instr.interp, Operation.interp]
@@ -108,7 +108,7 @@ public theorem armLoadDir_wp [Host] {t : Ty} {d : XReg} {addr : AddrExpr} {a : B
       cases huns : armUnscaledAddr? scale addr <;> (
         dsimp only [scale] at huns; rw [huns] at hdir; dsimp only at hdir
         injection hdir with hdir; subst hdir
-        obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp hi
+        obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp (by unfold Mem.loadInt at hi; exact hi)
         refine armDirFallsTo_wp (by
           intro _ p next jmp P hk
           dsimp only [Directive.interp, Instr.interp, Operation.interp]
@@ -455,7 +455,7 @@ public theorem armLoadSextDir_wp [Host] {m : Nat} {d : XReg} {addr : AddrExpr} {
     cases huns : armUnscaledAddr? scale addr <;> (
       dsimp only [scale] at huns; rw [huns] at hdir; dsimp only at hdir
       injection hdir with hdir; subst hdir
-      obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp hi
+      obtain ⟨bs, hbs, rfl⟩ := Option.map_eq_some_iff.mp (by unfold Mem.loadInt at hi; exact hi)
       refine armDirFallsTo_wp (by
         intro _ p next jmp P hk
         dsimp only [Directive.interp, Instr.interp, Operation.interp]
@@ -812,7 +812,7 @@ public theorem armStoreDir_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : AddrExpr}
     dsimp only [armStoreDirI] at hdir; dsimp only [Ty.bytes, Ty.size] at hi
     cases huns : armUnscaledAddr? 1 addr <;> (
       rw [huns] at hdir; dsimp only at hdir; injection hdir with hdir; subst hdir
-      obtain ⟨bs, hbs, _⟩ := Option.map_eq_some_iff.mp hi
+      obtain ⟨bs, hbs, _⟩ := Option.map_eq_some_iff.mp (by unfold Mem.loadInt at hi; exact hi)
       refine armDirFallsTo_wp (by
         intro _ p next jmp P hk
         dsimp only [Directive.interp, Instr.interp, Operation.interp]
@@ -823,7 +823,7 @@ public theorem armStoreDir_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : AddrExpr}
         rw [hr, heval p]; dsimp only
         rw [Int.toBytes_length, Kraken.Effects.All_require_write_access, hbs]
         refine hk _ ⟨rfl, rfl, ?_⟩
-        dsimp only [storeMem, Mem.storeInt, Ty.bytes, Ty.size, toBits, GprHolds] at hval ⊢
+        simp only [storeMem, Mem.storeInt, Ty.bytes, Ty.size, toBits, GprHolds] at hval ⊢
         rw [h32, take_setWidth_32_low (by decide : 8 ≤ 32), hval]
         congr 2; cases v <;> rfl))
   | bits n =>
@@ -839,7 +839,7 @@ public theorem armStoreDir_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : AddrExpr}
       cases huns : armUnscaledAddr? scale addr <;> (
         dsimp only [scale] at huns; rw [huns] at hdir; dsimp only at hdir
         injection hdir with hdir; subst hdir
-        obtain ⟨bs, hbs, _⟩ := Option.map_eq_some_iff.mp hi
+        obtain ⟨bs, hbs, _⟩ := Option.map_eq_some_iff.mp (by unfold Mem.loadInt at hi; exact hi)
         refine armDirFallsTo_wp (by
           intro _ p next jmp P hk
           dsimp only [Directive.interp, Instr.interp, Operation.interp]
@@ -850,7 +850,7 @@ public theorem armStoreDir_wp [Host] {t : Ty} {rx : XRegOrXzr} {addr : AddrExpr}
           rw [hr, heval p]; dsimp only
           rw [Int.toBytes_length, Kraken.Effects.All_require_write_access, hbs]
           refine hk _ ⟨rfl, rfl, ?_⟩
-          dsimp only [storeMem, Mem.storeInt, Ty.bytes, Ty.size, toBits, GprHolds] at hval ⊢
+          simp only [storeMem, Mem.storeInt, Ty.bytes, Ty.size, toBits, GprHolds] at hval ⊢
           try rw [h32]
           try rw [take_setWidth_32_low (by decide : _ ≤ 32)]
           try (rw [BitVec.setWidth_eq] at hval)

@@ -1115,11 +1115,9 @@ private theorem encodeSseBinOp_patchRipRel (sym : String) (d32 : BitVec 32) (ic 
   rcases d with ⟨⟨rd⟩⟩ | _
   · dsimp only [encodeSseBinOp]
     cases xmmToReg64? rd with | none => exact po_err | some _ =>
-    cases imm? <;> dsimp only [bind, Except.bind] <;>
-      (try refine po_bind fun _ => ?_) <;> rcases s with ⟨⟨rs⟩⟩ | _ <;>
-      first
-      | exact pmMem
-      | (dsimp only; cases xmmToReg64? rs with | none => exact po_err | some _ => exact po_ok_reg)
+    cases imm? <;> dsimp only [bind, Except.bind] <;> (try refine po_bind fun _ => ?_) <;>
+      rcases s with ⟨⟨rs⟩⟩ | _ <;> first | exact pmMem |
+      (dsimp only; cases xmmToReg64? rs with | none => exact po_err | some _ => exact po_ok_reg)
   · exact po_err
 private theorem encodeVexMove_patchRipRel (sym : String) (d32 : BitVec 32)
     (ic : String) (pp : BitVec 2) (opL opS : UInt8) (w0 : AvxWidth)
@@ -1140,21 +1138,17 @@ private theorem encodeVpaddd_patchRipRel (sym : String) (d32 : BitVec 32) (aw : 
   dsimp only [encodeVpaddd]; refine po_guard ?_
   cases d with | mem _ => exact po_err | avx rd =>
   cases s1 with | mem _ => exact po_err | avx r1 =>
-  dsimp only
-  cases avxRegToReg64? rd with | none => exact po_err | some _ =>
+  dsimp only; cases avxRegToReg64? rd with | none => exact po_err | some _ =>
   cases avxRegToReg64? r1 with | none => exact po_err | some _ =>
-  cases s2 with
-  | avx r2 =>
+  cases s2 with | mem _ => exact pmMem | avx r2 =>
     dsimp only; cases avxRegToReg64? r2 with | none => exact po_err | some _ => exact po_ok_reg
-  | mem _ => exact pmMem
 private theorem encodeVpsrld_patchRipRel (d32 : BitVec 32) (aw : AvxWidth)
     (d s : AvxRegOrMem aw) (imm : ConstExpr) (pkt : EncPacket) :
     PatchOk d32 pkt (encodeVpsrld aw d s imm) (encodeVpsrld aw d s imm) := by
   dsimp only [encodeVpsrld]; refine po_guard ?_
   cases d with | mem _ => exact po_err | avx rd =>
   cases s with | mem _ => exact po_err | avx rs =>
-  dsimp only
-  cases avxRegToReg64? rd with | none => exact po_err | some _ =>
+  dsimp only; cases avxRegToReg64? rd with | none => exact po_err | some _ =>
   cases avxRegToReg64? rs with | none => exact po_err | some _ => exact po_bind fun _ => po_ok_reg
 private theorem encodeVexPd3_patchRipRel (sym : String) (d32 : BitVec 32)
     (ic : String) (m : BitVec 5) (w : Bool) (opc : UInt8) (w0 : AvxWidth)
@@ -1164,22 +1158,17 @@ private theorem encodeVexPd3_patchRipRel (sym : String) (d32 : BitVec 32)
   dsimp only [encodeVexPd3]; refine po_guard ?_
   cases avxRegToReg64? rd with | none => exact po_err | some _ =>
   cases avxRegToReg64? r1 with | none => exact po_err | some _ =>
-  cases s2 with
-  | avx r2 =>
+  cases s2 with | mem _ => exact pmMem | avx r2 =>
     dsimp only; cases avxRegToReg64? r2 with | none => exact po_err | some _ => exact po_ok_reg
-  | mem _ => exact pmMem
 private theorem encodeEvexPd3_patchRipRel (sym : String) (d32 : BitVec 32)
     (ic : String) (m : BitVec 3) (w : Bool) (opc : UInt8)
     (rd r1 : RegMm) (s2 : AvxRegOrMem .W512) (pkt : EncPacket) :
     PatchOk d32 pkt (encodeEvexPd3 ic m w opc (resRipZeroFor sym) rd r1 s2)
       (encodeEvexPd3 ic m w opc (resRipConstFor sym d32) rd r1 s2) := by
-  dsimp only [encodeEvexPd3]
-  cases xmmToReg64? rd with | none => exact po_err | some _ =>
+  dsimp only [encodeEvexPd3]; cases xmmToReg64? rd with | none => exact po_err | some _ =>
   cases xmmToReg64? r1 with | none => exact po_err | some _ =>
-  cases s2 with
-  | avx r2 => cases r2 with | zmm r2 =>
+  cases s2 with | mem _ => exact pmMemS | avx r2 => cases r2 with | zmm r2 =>
     dsimp only; cases xmmToReg64? r2 with | none => exact po_err | some _ => exact po_ok_reg
-  | mem _ => exact pmMemS
 private theorem encodeVexGprXfer_patchRipRel (sym : String) (d32 : BitVec 32)
     (isOut : Bool) (n : Width) (rx : RegMm) (rm : RegOrMem n) (pkt : EncPacket) :
     PatchOk d32 pkt (encodeVexGprXfer isOut n (resRipZeroFor sym) rx rm)
@@ -1192,13 +1181,10 @@ private theorem encodeVexScalar3_patchRipRel (sym : String) (d32 : BitVec 32)
     (rd r1 : RegMm) (s2 : AvxRegOrMem .W128) (pkt : EncPacket) :
     PatchOk d32 pkt (encodeVexScalar3 ic m w pp opc (resRipZeroFor sym) rd r1 s2)
       (encodeVexScalar3 ic m w pp opc (resRipConstFor sym d32) rd r1 s2) := by
-  dsimp only [encodeVexScalar3]
-  cases xmmToReg64? rd with | none => exact po_err | some _ =>
+  dsimp only [encodeVexScalar3]; cases xmmToReg64? rd with | none => exact po_err | some _ =>
   cases xmmToReg64? r1 with | none => exact po_err | some _ =>
-  cases s2 with
-  | avx r2 => cases r2 with | xmm r2 =>
+  cases s2 with | mem _ => exact pmMem | avx r2 => cases r2 with | xmm r2 =>
     dsimp only; cases xmmToReg64? r2 with | none => exact po_err | some _ => exact po_ok_reg
-  | mem _ => exact pmMem
 private theorem encodeEvexMove_patchRipRel (sym : String) (d32 : BitVec 32)
     (ic : String) (w : Bool) (pp : BitVec 2) (opL opS : UInt8)
     (d s : AvxRegOrMem .W512) (pkt : EncPacket) :
@@ -1207,16 +1193,15 @@ private theorem encodeEvexMove_patchRipRel (sym : String) (d32 : BitVec 32)
   cases d with
   | avx rd => cases rd with | zmm rd => cases s with
     | avx rs => cases rs with | zmm rs =>
-      dsimp only [encodeEvexMove]
-      cases xmmToReg64? rd with | none => exact po_err | some _ =>
+      dsimp only [encodeEvexMove]; cases xmmToReg64? rd with | none => exact po_err | some _ =>
       cases xmmToReg64? rs with | none => exact po_err | some _ => exact po_ok_reg
     | mem _ =>
-      dsimp only [encodeEvexMove]
-      cases xmmToReg64? rd with | none => exact po_err | some _ => exact pmMemS
+      dsimp only [encodeEvexMove]; cases xmmToReg64? rd with | none => exact po_err | some _ =>
+      exact pmMemS
   | mem _ => cases s with
     | avx rs => cases rs with | zmm rs =>
-      dsimp only [encodeEvexMove]
-      cases xmmToReg64? rs with | none => exact po_err | some _ => exact pmMemS
+      dsimp only [encodeEvexMove]; cases xmmToReg64? rs with | none => exact po_err | some _ =>
+      exact pmMemS
     | mem _ => exact po_err
 private theorem encodeVexShiftQ_patchRipRel (d32 : BitVec 32) (ic : String) (re : BitVec 3)
     (aw : AvxWidth) (rd rs : AvxReg aw) (imm : ConstExpr) (pkt : EncPacket) :
@@ -1239,22 +1224,18 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
   | movups d s =>
     cases aw with | W128 => exact encodeMovups_patchRipRel sym d32 d s pkt | _ => exact po_err
   | movaps d s | movdqu d s | movdqa d s =>
-    cases aw with
-    | W128 => exact encodeSseMove_patchRipRel sym d32 _ _ _ _ _ d s pkt | _ => exact po_err
-  | addps d s | subps d s | pshufb d s | sha256rnds2 d s | sha256msg1 d s
-  | sha256msg2 d s =>
-    cases aw with
-    | W128 => exact encodeSseBinOp_patchRipRel sym d32 _ _ _ none d s pkt | _ => exact po_err
+    cases aw with | W256 | W512 => exact po_err | W128 =>
+    exact encodeSseMove_patchRipRel sym d32 _ _ _ _ _ d s pkt
+  | addps d s | subps d s | pshufb d s | sha256rnds2 d s | sha256msg1 d s | sha256msg2 d s =>
+    cases aw with | W256 | W512 => exact po_err | W128 =>
+    exact encodeSseBinOp_patchRipRel sym d32 _ _ _ none d s pkt
   | padd n d s =>
-    cases aw with
-    | W128 =>
-      cases n with
-      | W32 => exact encodeSseBinOp_patchRipRel sym d32 _ _ _ none d s pkt
-      | W8 | W16 | W64 => exact po_err
-    | W256 | W512 => exact po_err
+    cases aw with | W256 | W512 => exact po_err | W128 =>
+    cases n with | W8 | W16 | W64 => exact po_err | W32 =>
+    exact encodeSseBinOp_patchRipRel sym d32 _ _ _ none d s pkt
   | pshufd d s imm | palignr d s imm | pblendw d s imm =>
-    cases aw with
-    | W128 => exact encodeSseBinOp_patchRipRel sym d32 _ _ _ (some imm) d s pkt | _ => exact po_err
+    cases aw with | W256 | W512 => exact po_err | W128 =>
+    exact encodeSseBinOp_patchRipRel sym d32 _ _ _ (some imm) d s pkt
   | vmovIn n rd s =>
     cases aw with | W256 | W512 => exact po_err | W128 =>
     cases rd with | xmm rx => exact encodeVexGprXfer_patchRipRel sym d32 false n rx s pkt
@@ -1272,15 +1253,13 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
   | vmovups d s | vmovdqu d s =>
     cases aw <;> exact encodeVexMove_patchRipRel sym d32 _ _ _ _ _ d s pkt
   | vpadd n d s1 s2 =>
-    cases n with
-    | W32 => cases aw <;> exact encodeVpaddd_patchRipRel sym d32 _ d s1 s2 pkt
-    | W8 | W16 | W64 => cases aw <;> exact po_err
+    cases n with | W8 | W16 | W64 => cases aw <;> exact po_err | W32 =>
+    cases aw <;> exact encodeVpaddd_patchRipRel sym d32 _ d s1 s2 pkt
   | vpsrl n d s sc =>
     cases n with
     | W32 =>
-      cases sc with
-      | regOrMem _ => cases aw <;> exact po_err
-      | imm8 imm => cases aw <;> exact encodeVpsrld_patchRipRel d32 _ d s imm pkt
+      cases sc with | regOrMem _ => cases aw <;> exact po_err | imm8 imm =>
+      cases aw <;> exact encodeVpsrld_patchRipRel d32 _ d s imm pkt
     | W64 =>
       cases aw with
       | W512 =>
@@ -1319,10 +1298,8 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
     cases r1 with | xmm r1 =>
     dsimp only [encodeAvxPacket, encodeVucomisd]
     cases xmmToReg64? r1 with | none => exact po_err | some _ =>
-    cases s2 with
-    | avx r2 => cases r2 with | xmm r2 =>
+    cases s2 with | mem _ => exact pmMem | avx r2 => cases r2 with | xmm r2 =>
       dsimp only; cases xmmToReg64? r2 with | none => exact po_err | some _ => exact po_ok_reg
-    | mem _ => exact pmMem
   | vcvtsi2sd n rd r1 s2 =>
     cases aw with | W256 | W512 => exact po_err | W128 =>
     cases rd with | xmm rd => cases r1 with | xmm r1 =>
@@ -1333,10 +1310,8 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
   | vcvttsd2si n rd s =>
     cases aw with | W256 | W512 => exact po_err | W128 =>
     dsimp only [encodeAvxPacket, encodeVcvttsd2si]; refine po_guard <| po_bind fun _ => ?_
-    cases s with
-    | avx rs => cases rs with | xmm rs =>
+    cases s with | mem _ => exact pmMem | avx rs => cases rs with | xmm rs =>
       dsimp only; cases xmmToReg64? rs with | none => exact po_err | some _ => exact po_ok_reg
-    | mem _ => exact pmMem
   | vmovdqu32 d s | vmovupd d s =>
     cases aw with
     | W512 => exact encodeEvexMove_patchRipRel sym d32 _ _ _ _ _ d s pkt | _ => exact po_err
@@ -1352,29 +1327,26 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
     dsimp only [encodeAvxPacket, encodeEvexTernlogD]
     cases xmmToReg64? rd with | none => exact po_err | some _ =>
     cases xmmToReg64? r2 with | none => exact po_err | some _ =>
-    refine po_bind fun _ => ?_; cases s3 with
-    | avx r3 => cases r3 with | zmm r3 =>
+    refine po_bind fun _ => ?_
+    cases s3 with | mem _ => exact pmMemS | avx r3 => cases r3 with | zmm r3 =>
       dsimp only; cases xmmToReg64? r3 with | none => exact po_err | some _ => exact po_ok_reg
-    | mem _ => exact pmMemS
   | vinsertf64x4 rd r1 s2 imm =>
     cases aw with | W128 | W256 => exact po_err | W512 =>
     cases rd with | zmm rd => cases r1 with | zmm r1 =>
     dsimp only [encodeAvxPacket, encodeEvexInsert64x4]
     cases xmmToReg64? rd with | none => exact po_err | some _ =>
     cases xmmToReg64? r1 with | none => exact po_err | some _ =>
-    refine po_bind fun _ => ?_; cases s2 with
-    | avx rs => cases rs with | ymm rs =>
+    refine po_bind fun _ => ?_
+    cases s2 with | mem _ => exact pmMemS | avx rs => cases rs with | ymm rs =>
       dsimp only; cases xmmToReg64? rs with | none => exact po_err | some _ => exact po_ok_reg
-    | mem _ => exact pmMemS
   | vextractf64x4 d rs imm =>
     cases aw with | W128 | W256 => exact po_err | W512 =>
     cases rs with | zmm rs =>
     dsimp only [encodeAvxPacket, encodeEvexExtract64x4]
     cases xmmToReg64? rs with | none => exact po_err | some _ =>
-    refine po_bind fun _ => ?_; cases d with
-    | avx rd => cases rd with | ymm rd =>
+    refine po_bind fun _ => ?_
+    cases d with | mem _ => exact pmMemS | avx rd => cases rd with | ymm rd =>
       dsimp only; cases xmmToReg64? rd with | none => exact po_err | some _ => exact po_ok_reg
-    | mem _ => exact pmMemS
   | vaddpd rd r1 s2 | vsubpd rd r1 s2 | vmulpd rd r1 s2 | vfmadd231pd rd r1 s2 =>
     cases aw with
     | W512 =>
@@ -1388,18 +1360,14 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
       cases rd with | ymm rd =>
       dsimp only [encodeAvxPacket, encodeVbroadcastsd]
       cases xmmToReg64? rd with | none => exact po_err | some _ =>
-      cases s with
-      | avx rs => cases rs with | xmm rs =>
+      cases s with | mem _ => exact pmMem | avx rs => cases rs with | xmm rs =>
         dsimp only; cases xmmToReg64? rs with | none => exact po_err | some _ => exact po_ok_reg
-      | mem _ => exact pmMem
     | W512 =>
       cases rd with | zmm rd =>
       dsimp only [encodeAvxPacket, encodeEvexBroadcastSd]
       cases xmmToReg64? rd with | none => exact po_err | some _ =>
-      cases s with
-      | avx rs => cases rs with | xmm rs =>
+      cases s with | mem _ => exact pmMemS | avx rs => cases rs with | xmm rs =>
         dsimp only; cases xmmToReg64? rs with | none => exact po_err | some _ => exact po_ok_reg
-      | mem _ => exact pmMemS
   | vpand d s1 s2 | vpxor d s1 s2 =>
     cases d with | mem _ => cases aw <;> exact po_err | avx rd =>
     cases s1 with | mem _ => cases aw <;> exact po_err | avx r1 =>
@@ -1418,29 +1386,25 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
     cases rd with | ymm rd =>
     dsimp only [encodeAvxPacket, encodeVcvtps2pd]
     cases xmmToReg64? rd with | none => exact po_err | some _ =>
-    cases s with
-    | avx rs => cases rs with | xmm rs =>
+    cases s with | mem _ => exact pmMem | avx rs => cases rs with | xmm rs =>
       dsimp only; cases xmmToReg64? rs with | none => exact po_err | some _ => exact po_ok_reg
-    | mem _ => exact pmMem
   | vinsertf128 rd r1 s2 imm =>
     cases aw with | W128 | W512 => exact po_err | W256 =>
     cases rd with | ymm rd => cases r1 with | ymm r1 =>
     dsimp only [encodeAvxPacket, encodeVinsertf128]
     cases xmmToReg64? rd with | none => exact po_err | some _ =>
     cases xmmToReg64? r1 with | none => exact po_err | some _ =>
-    refine po_bind fun _ => ?_; cases s2 with
-    | avx rs => cases rs with | xmm rs =>
+    refine po_bind fun _ => ?_
+    cases s2 with | mem _ => exact pmMem | avx rs => cases rs with | xmm rs =>
       dsimp only; cases xmmToReg64? rs with | none => exact po_err | some _ => exact po_ok_reg
-    | mem _ => exact pmMem
   | vextractf128 d rs imm =>
     cases aw with | W128 | W512 => exact po_err | W256 =>
     cases rs with | ymm rs =>
     dsimp only [encodeAvxPacket, encodeVextractf128]
     cases xmmToReg64? rs with | none => exact po_err | some _ =>
-    refine po_bind fun _ => ?_; cases d with
-    | avx rd => cases rd with | xmm rd =>
+    refine po_bind fun _ => ?_
+    cases d with | mem _ => exact pmMem | avx rd => cases rd with | xmm rd =>
       dsimp only; cases xmmToReg64? rd with | none => exact po_err | some _ => exact po_ok_reg
-    | mem _ => exact pmMem
   | _ => cases aw <;> exact po_err
 
 private theorem encodeAluOp_patchRipRel (sym : String) (d32 : BitVec 32) (k : AluKind) (w : Width)
@@ -1494,10 +1458,6 @@ private theorem encodeMovOp_patchRipRel (sym : String) (d32 : BitVec 32) (w : Wi
       refine po_bind fun _ => mem_bind_ok fun _ hp' => ?_; cases hp'
       simp only [patchPktRipRel, Option.map_some, mkLegacySpine_patchMem, patchRm_mem]
 
-private theorem encodeRmGrp_patchRipRel (sym : String) (d32 : BitVec 32) (ic : String)
-    (grp : BitVec 3) (op8 opV : UInt8) (w : Width) (rm : RegOrMem w) (pkt : EncPacket) :
-    PatchOk d32 pkt (encodeRmGrp ic grp op8 opV w rm (resRipZeroFor sym))
-      (encodeRmGrp ic grp op8 opV w rm (resRipConstFor sym d32)) := pmRm
 private theorem encodeShiftOp_patchRipRel (sym : String) (d32 : BitVec 32) (ic : String)
     (grp : BitVec 3) (w : Width) (dst : Dst w) (cnt : ShiftCountExpr) (pkt : EncPacket) :
     PatchOk d32 pkt (encodeShiftOp ic grp w dst cnt (resRipZeroFor sym))
@@ -1526,23 +1486,6 @@ private theorem encodeDoubleShiftOp_patchRipRel (sym : String) (d32 : BitVec 32)
   | imm8 _ =>
     refine po_bind fun _ => ?_; dsimp only [bind, Except.bind]; intro h; cases h
     simp only [patchPktRipRel, Option.map_some, mkLegacySpine_patchRm]
-private theorem encodeBmi2ShiftOp_patchRipRel (sym : String) (d32 : BitVec 32) (ic : String)
-    (pp : BitVec 2) (w : Width) (d : Reg w) (s1 : RegOrMem w) (s2 : Reg w) (pkt : EncPacket) :
-    PatchOk d32 pkt (encodeBmi2ShiftOp ic pp w d s1 s2 (resRipZeroFor sym))
-      (encodeBmi2ShiftOp ic pp w d s1 s2 (resRipConstFor sym d32)) := by
-  dsimp only [encodeBmi2ShiftOp]; exact po_guard <| po_bind fun _ => po_bind fun _ => pmRm
-private theorem encodeMovsxOp_patchRipRel (sym : String) (d32 : BitVec 32) (w wSrc : Width)
-    (d : Dst w) (s : RegOrMem wSrc) (pkt : EncPacket) :
-    PatchOk d32 pkt (encodeMovsxOp w wSrc d s (resRipZeroFor sym))
-      (encodeMovsxOp w wSrc d s (resRipConstFor sym d32)) := by
-  dsimp only [encodeMovsxOp]
-  cases d with | mem _ => exact po_err | reg _ => exact po_bind fun _ => po_guard pmRm
-private theorem encodeMovzxOp_patchRipRel (sym : String) (d32 : BitVec 32) (w wSrc : Width)
-    (d : Dst w) (s : RegOrMem wSrc) (pkt : EncPacket) :
-    PatchOk d32 pkt (encodeMovzxOp w wSrc d s (resRipZeroFor sym))
-      (encodeMovzxOp w wSrc d s (resRipConstFor sym d32)) := by
-  dsimp only [encodeMovzxOp]
-  cases d with | mem _ => exact po_err | reg _ => exact po_bind fun _ => po_guard pmRm
 private theorem encodeTestOp_patchRipRel (sym : String) (d32 : BitVec 32) (w : Width)
     (a : RegOrMem w) (b : Operand w) (pkt : EncPacket) :
     PatchOk d32 pkt (encodeTestOp w a b (resRipZeroFor sym))
@@ -1599,32 +1542,32 @@ private theorem encodeNonBranchPacket_patchRipRel (sym : String) (d32 : BitVec 3
         exact encodeNopPacket_patchRipRel d32 len pkt
     | add d s | or d s | adc d s | sbb d s | and d s | sub d s | xor d s | cmp d s =>
       exact encodeAluOp_patchRipRel sym d32 _ w d s pkt
-    | not d | neg d | mul d | imul1 d | div d | idiv d | inc d | dec d =>
-      exact encodeRmGrp_patchRipRel sym d32 _ _ _ _ w d pkt
+    | not _ | neg _ | mul _ | imul1 _ | div _ | idiv _ | inc _ | dec _ => exact pmRm
     | rol d c | ror d c | shl d c | shr d c | sar d c =>
       exact encodeShiftOp_patchRipRel sym d32 _ _ w d c pkt
     | shld d s c | shrd d s c =>
       exact encodeDoubleShiftOp_patchRipRel sym d32 _ _ _ w d s c pkt
-    | shlx d s1 s2 | sarx d s1 s2 | shrx d s1 s2 =>
-      exact encodeBmi2ShiftOp_patchRipRel sym d32 _ _ w d s1 s2 pkt
-    | popcnt _ _ | tzcnt _ _ | lzcnt _ _ | cmovcc _ _ _ =>
-      dsimp only [encodeNonBranchPacket]; exact po_guard <| po_bind fun _ => pmRm
-    | adcx _ _ | adox _ _ =>
+    | shlx _ _ _ | sarx _ _ _ | shrx _ _ _ =>
+      dsimp only [encodeNonBranchPacket, encodeBmi2ShiftOp]
+      exact po_guard <| po_bind fun _ => po_bind fun _ => pmRm
+    | popcnt _ _ | tzcnt _ _ | lzcnt _ _ | cmovcc _ _ _ | adcx _ _ | adox _ _ =>
       dsimp only [encodeNonBranchPacket]; exact po_guard <| po_bind fun _ => pmRm
     | setcc _ _ => dsimp only [encodeNonBranchPacket]; exact po_guard pmRm
     | lea _ _ => dsimp only [encodeNonBranchPacket]; exact po_guard <| po_bind fun _ => pmMem
     | mov d s => exact encodeMovOp_patchRipRel sym d32 w d s pkt
-    | movsx d s => exact encodeMovsxOp_patchRipRel sym d32 w _ d s pkt
-    | movzx d s => exact encodeMovzxOp_patchRipRel sym d32 w _ d s pkt
+    | movsx d _ =>
+      dsimp only [encodeNonBranchPacket, encodeMovsxOp]
+      cases d with | mem _ => exact po_err | reg _ => exact po_bind fun _ => po_guard pmRm
+    | movzx d _ =>
+      dsimp only [encodeNonBranchPacket, encodeMovzxOp]
+      cases d with | mem _ => exact po_err | reg _ => exact po_bind fun _ => po_guard pmRm
     | test a b => exact encodeTestOp_patchRipRel sym d32 w a b pkt
     | imul b1 d s =>
       cases b1 with | some _ => exact po_err | none =>
       cases d with | mem _ => exact po_err | reg dr =>
       exact encodeImul2Op_patchRipRel sym d32 w dr s pkt
     | bswap _ => dsimp only [encodeNonBranchPacket]; exact po_guard <| po_bind fun _ => po_ok_none
-    | rorx _ _ _ =>
-      dsimp only [encodeNonBranchPacket]; exact po_guard <| po_bind fun _ => po_bind fun _ => pmRm
-    | mulx _ _ _ =>
+    | rorx _ _ _ | mulx _ _ _ =>
       dsimp only [encodeNonBranchPacket]; exact po_guard <| po_bind fun _ => po_bind fun _ => pmRm
     | jmp tgt | call tgt =>
       cases tgt with

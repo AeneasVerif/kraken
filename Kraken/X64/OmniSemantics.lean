@@ -27,6 +27,7 @@ theorem Effects.All_storeAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth}
   split
   · cases checkAlign <;> simp_all
   rw [Int.toBytes_length, Kraken.Effects.All_require_write_access]
+  unfold Mem.loadInt at h; unfold Mem.storeInt at hk
   rcases Option.map_eq_some_iff.mp h with ⟨bs, hbs, _⟩
   simp only [hbs]
   exact hk
@@ -41,6 +42,7 @@ theorem Effects.All_loadAvx {s : MachineData} {addr : BitVec 64} {w : AvxWidth} 
   split
   · cases checkAlign <;> simp_all
   rw [Kraken.Effects.All_require_read_access]
+  unfold Mem.loadInt at h
   rcases Option.map_eq_some_iff.mp h with ⟨bs, hbs, rfl⟩
   simp only [hbs]
   exact hk

@@ -797,14 +797,14 @@ private def targetNames (arch : TargetArch) :
     , `LeanQbe.T.Amd64.x64HostOfBinary
     , `LeanQbe.T.Amd64.x64HostOfBinary_prog
     , `LeanQbe.T.Amd64.x64HostOfBinary_labelsUnique
-    , `Program )
+    , `Kraken.X64.Program )
   | .arm64 =>
     ( `LeanQbe.T.Arm64.armBinaryLayout
     , `LeanQbe.T.Arm64.armBinaryTargetLayout
     , `LeanQbe.T.Arm64.armHostOfBinary
     , `LeanQbe.T.Arm64.armHostOfBinary_prog
     , `LeanQbe.T.Arm64.armHostOfBinary_labelsUnique
-    , `Program )
+    , `Kraken.AArch64.Program )
 
 private def elabBinaryLayout (arch : TargetArch) (nameStx : TSyntax `ident)
     (pathStx : TSyntax `str) (optsPre : Array (TSyntax `LeanQbe.T.BinaryLayoutElab.binaryLayoutOpt))

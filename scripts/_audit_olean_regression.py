@@ -18,7 +18,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from lean_imports import (  # noqa: E402
-    classify_git_edit_kind,
+    classify_git_edit_kinds,
     collect_lean_rdeps,
     list_lean_files,
     rel_path_to_mod,
@@ -231,7 +231,7 @@ def compute_changed_module_rdeps(root: Path, base_ref: str) -> list[str]:
         return []
     root_resolved = root.resolve()
     seeds: list[str] = []
-    seed_edit_kinds: dict[str, str] = {}
+    rel_by_mod: list[tuple[str, str]] = []
     for p in changed_files:
         try:
             rel = p.resolve().relative_to(root_resolved)
@@ -239,7 +239,13 @@ def compute_changed_module_rdeps(root: Path, base_ref: str) -> list[str]:
             rel = p
         mod = rel_path_to_mod(rel)
         seeds.append(mod)
-        seed_edit_kinds[mod] = classify_git_edit_kind(root_resolved, rel.as_posix(), base_ref)
+        rel_by_mod.append((mod, rel.as_posix()))
+    kinds_by_rel = classify_git_edit_kinds(
+        root_resolved, [rel_s for _, rel_s in rel_by_mod], base_ref
+    )
+    seed_edit_kinds: dict[str, str] = {
+        mod: kinds_by_rel.get(rel_s, "olean") for mod, rel_s in rel_by_mod
+    }
     lean_rels = list_lean_files(root_resolved)
     # Include all local modules (empty `barrels`) so hub/barrel edits also propagate to `.olean` rdeps.
     rdeps = collect_lean_rdeps(

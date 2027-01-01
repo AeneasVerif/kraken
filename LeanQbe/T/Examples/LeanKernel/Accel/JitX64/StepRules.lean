@@ -190,7 +190,7 @@ theorem x64_load_all_eq {s : MachineData} {addr : BitVec 64} {w : Width} {z : In
     (s.load addr w ret).All P ↔ (ret (BitVec.ofInt w.bits z) s).All P := by
   dsimp only [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes]
   rw [Kraken.Effects.All_require_read_access]
-  dsimp only [Mem.loadInt] at hload
+  unfold Mem.loadInt at hload
   cases hb : Mem.loadBytes s.dmem addr w.bytes with
   | none => rw [hb] at hload; cases hload
   | some bs =>
@@ -206,10 +206,10 @@ theorem x64_store_all_eq {s : MachineData} {addr : BitVec 64} {w : Width} {v : w
       (next { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All P := by
   dsimp only [MachineData.store, MachineData.storeBytes, Kraken.Effects.storeBytes, BitVec.toBytes]
   rw [Int.toBytes_length, Kraken.Effects.All_require_write_access]
-  dsimp only [Mem.loadInt] at hload
+  unfold Mem.loadInt at hload
   cases hb : Mem.loadBytes s.dmem addr w.bytes with
   | none => rw [hb] at hload; cases hload
-  | some bs => rfl
+  | some bs => unfold Mem.storeInt; rfl
 
 theorem step_push {ctx : JitCtx} (hctx : JitCtxOk ctx) {off : Nat} {r : Reg64} {z : Int}
     (hat : AtByteOff (lowerMod ctx.m) 0 off (iPush r))

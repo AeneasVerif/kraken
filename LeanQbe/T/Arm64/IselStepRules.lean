@@ -72,7 +72,7 @@ theorem loadAll_iff {s : MachineData} {addr : BitVec 64} {w : MemWidth}
     {ret : w.type → MachineData → Effects} {post : MachineState → Prop} :
     (s.load addr w ret).All post ↔
       ∃ i, Mem.loadInt s.dmem addr w.bytes = some i ∧ (ret (.ofInt w.bits i) s).All post := by
-  dsimp only [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes, Mem.loadInt]
+  simp only [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes, Mem.loadInt]
   rw [Kraken.Effects.All_require_read_access]
   cases Mem.loadBytes s.dmem addr w.bytes with
   | none =>
@@ -87,7 +87,7 @@ theorem storeAll_iff {s : MachineData} {addr : BitVec 64} {w : MemWidth}
     (s.store addr v next).All post ↔
       (∃ i, Mem.loadInt s.dmem addr w.bytes = some i) ∧
         (next { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post := by
-  dsimp only [MachineData.store, MachineData.storeBytes, Kraken.Effects.storeBytes,
+  simp only [MachineData.store, MachineData.storeBytes, Kraken.Effects.storeBytes,
     Mem.loadInt, Mem.storeInt, BitVec.toBytes]
   rw [Int.toBytes_length, Kraken.Effects.All_require_write_access]
   cases Mem.loadBytes s.dmem addr w.bytes with

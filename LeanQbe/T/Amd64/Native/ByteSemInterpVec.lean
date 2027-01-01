@@ -1716,6 +1716,79 @@ private theorem decEvexInsertExtract64x4 (L : Labels) {x : XedDecodedInst} {pc :
     rw [hmask]
     exact obind_eq hd' (obind_eq hr1 (obind2_eq (decodeZmm?_of_matches hm1) himm rfl))
 
+private theorem decVexInsertExtract128 (L : Labels) {x : XedDecodedInst} {pc : Int64}
+    (hc : XedOpsClean x.ops) :
+    (∀ {rd r1 : AvxReg .W256} {s2 : AvxRegOrMem .W128} {imm : ConstExpr},
+      (match rd, r1 with
+        | .ymm md, .ymm m1 =>
+          x.iclass = "VINSERTF128" ∧ x.env.get "OSZ" = 0 ∧
+          ∃ o0 o1 o2 o3 n, x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1, o2, o3] ∧
+            (∃ nm, o0.reg? = some nm ∧ xedYmmRegMatches md nm) ∧
+            (∃ nm, o1.reg? = some nm ∧ xedYmmRegMatches m1 nm) ∧
+            xedAvxRmMatches "dq" s2 o2 pc x.len L.label! ∧
+            evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o3.imm? = some n.toNat) →
+      ∃ dec : DecodedX64Step,
+        decodeAvxBody x (x.ops.filter (fun o => o.vis != "SUPP"))
+          (x.env.get "OSZ") (x.env.get "PREFIX66") >>= guardDirClean = some dec ∧
+        x.iclass ∈ avxBodyIclasses ∧ dec.len = x.len ∧
+        ∀ st next jmp,
+          @Instr.interp (decLabels dec pc) dec.instr st ⟨pc, pc + Int64.ofNat x.len⟩ next jmp =
+          @Instr.interp L (.avx .W64 .W256 (.vinsertf128 rd r1 s2 imm)) st
+            ⟨pc, pc + Int64.ofNat x.len⟩ next jmp) ∧
+    (∀ {d : AvxDst .W128} {rs : AvxReg .W256} {imm : ConstExpr},
+      (match rs with
+        | .ymm ms =>
+          x.iclass = "VEXTRACTF128" ∧ x.env.get "OSZ" = 0 ∧
+          ∃ o0 o1 o2 n, x.ops.filter (fun o => o.vis != "SUPP") = [o0, o1, o2] ∧
+            xedAvxRmMatches "dq" d o0 pc x.len L.label! ∧
+            (∃ nm, o1.reg? = some nm ∧ xedYmmRegMatches ms nm) ∧
+            evalConstInt imm = .ok n ∧ 0 ≤ n ∧ n < 256 ∧ o2.imm? = some n.toNat) →
+      ∃ dec : DecodedX64Step,
+        decodeAvxBody x (x.ops.filter (fun o => o.vis != "SUPP"))
+          (x.env.get "OSZ") (x.env.get "PREFIX66") >>= guardDirClean = some dec ∧
+        x.iclass ∈ avxBodyIclasses ∧ dec.len = x.len ∧
+        ∀ st next jmp,
+          @Instr.interp (decLabels dec pc) dec.instr st ⟨pc, pc + Int64.ofNat x.len⟩ next jmp =
+          @Instr.interp L (.avx .W64 .W256 (.vextractf128 d rs imm)) st
+            ⟨pc, pc + Int64.ofNat x.len⟩ next jmp) := by
+  refine ⟨fun {rd r1 s2 imm} hm => ?_, fun {d rs imm} hm => ?_⟩
+  · cases rd with | ymm md => cases r1 with | ymm m1 =>
+    rcases hm with ⟨hic, hosz, o0, o1, o2, o3, n, hops,
+      ⟨nm0, hr0, hm0⟩, ⟨nm1, hr1, hm1⟩, hs2, hev, hlo, hhi, himm⟩
+    have hc2 := op_clean_of_filter hc
+      (hops ▸ List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+    obtain ⟨s2', hs2', hsa2⟩ :=
+      @decodeAvxRm?_of_matches L "dq" .W128 s2 o2 pc x.len hc2.1 hc2.2 hs2
+    have hceq := evalConstInt_u8_eq L ⟨pc, pc + Int64.ofNat x.len⟩ hev hlo hhi
+    refine ⟨{ len := x.len,
+              instr := .avx .W64 .W256 (.vinsertf128 (.ymm md) (.ymm m1) s2'
+                (.int64 (Int64.ofNat n.toNat))) },
+      ?_, mem_avxBodyIclasses_of_eq hic (by decide), rfl, fun st next _ => by
+        dsimp only [Instr.interp, AvxOperation.interp]; congr 1; funext _
+        exact @avxRm_interp_congr (decLabels _ pc) L ⟨.W64⟩ .W128 ⟨pc, pc + Int64.ofNat x.len⟩
+          s2' s2 hsa2 st _ _ _ (fun _ _ => by
+            rw [show (@ConstExpr.interp! (decLabels _ pc) (.int64 (Int64.ofNat n.toNat)) _) =
+              Int64.ofNat n.toNat from rfl, hceq])⟩
+    refine decodeAvxBody_of_ic hic hops hosz rfl rfl ?_ rfl
+    exact obind_eq hr0 (obind_eq (decodeYmm?_of_matches hm0)
+      (obind_eq hr1 (obind3_eq (decodeYmm?_of_matches hm1) hs2' himm rfl)))
+  · cases rs with | ymm ms =>
+    rcases hm with ⟨hic, hosz, o0, o1, o2, n, hops, hd, ⟨nm1, hr1, hm1⟩, hev, hlo, hhi, himm⟩
+    have hc0 := op_clean_of_filter hc (hops ▸ List.mem_cons_self)
+    obtain ⟨d', hd', hda⟩ :=
+      @decodeAvxRm?_of_matches L "dq" .W128 d o0 pc x.len hc0.1 hc0.2 hd
+    have hceq := evalConstInt_u8_eq L ⟨pc, pc + Int64.ofNat x.len⟩ hev hlo hhi
+    refine ⟨{ len := x.len,
+              instr := .avx .W64 .W256 (.vextractf128 d' (.ymm ms)
+                (.int64 (Int64.ofNat n.toNat))) },
+      ?_, mem_avxBodyIclasses_of_eq hic (by decide), rfl, fun st next _ => by
+        dsimp only [Instr.interp, AvxOperation.interp]; congr 1; funext _
+        dsimp only [ConstExpr.interp!]; rw [hceq]
+        exact @setAvx_congr (decLabels _ pc) L ⟨.W64⟩ .W128 ⟨pc, pc + Int64.ofNat x.len⟩
+          d' d hda st _ next false⟩
+    refine decodeAvxBody_of_ic hic hops hosz rfl rfl ?_ rfl
+    exact obind_eq hd' (obind_eq hr1 (obind2_eq (decodeYmm?_of_matches hm1) himm rfl))
+
 public theorem decodeAvxBody_of_xedMatches (L : Labels) {x : XedDecodedInst} {az : Width}
     {aw : AvxWidth} {op : AvxOperation aw} {pc : Int64} (hc : XedOpsClean x.ops)
     (hno : noBareRelLabelInstr (.avx az aw op) = true)
@@ -2155,45 +2228,11 @@ public theorem decodeAvxBody_of_xedMatches (L : Labels) {x : XedDecodedInst} {az
       cases rs with | zmm _ => exact (decEvexInsertExtract64x4 L hc).2 (xedMatches_and hm rfl)
     | vinsertf128 rd r1 s2 imm =>
       cases aw with | W128 | W512 => exact xedMatches_elim hm rfl | W256 =>
-      cases rd with | ymm md => cases r1 with | ymm m1 =>
-      rcases xedMatches_and hm rfl with ⟨hic, hosz, o0, o1, o2, o3, n, hops,
-        ⟨nm0, hr0, hm0⟩, ⟨nm1, hr1, hm1⟩, hs2, hev, hlo, hhi, himm⟩
-      have hc2 := op_clean_of_filter hc
-        (hops ▸ List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-      obtain ⟨s2', hs2', hsa2⟩ :=
-        @decodeAvxRm?_of_matches L "dq" .W128 s2 o2 pc x.len hc2.1 hc2.2 hs2
-      have hceq := evalConstInt_u8_eq L ⟨pc, pc + Int64.ofNat x.len⟩ hev hlo hhi
-      refine ⟨{ len := x.len,
-                instr := .avx .W64 .W256 (.vinsertf128 (.ymm md) (.ymm m1) s2'
-                  (.int64 (Int64.ofNat n.toNat))) },
-        ?_, mem_avxBodyIclasses_of_eq hic (by decide), rfl, fun st next _ => by
-          dsimp only [Instr.interp, AvxOperation.interp]; congr 1; funext _
-          exact @avxRm_interp_congr (decLabels _ pc) L ⟨.W64⟩ .W128 ⟨pc, pc + Int64.ofNat x.len⟩
-            s2' s2 hsa2 st _ _ _ (fun _ _ => by
-              rw [show (@ConstExpr.interp! (decLabels _ pc) (.int64 (Int64.ofNat n.toNat)) _) =
-                Int64.ofNat n.toNat from rfl, hceq])⟩
-      refine decodeAvxBody_of_ic hic hops hosz rfl rfl ?_ rfl
-      exact obind_eq hr0 (obind_eq (decodeYmm?_of_matches hm0)
-        (obind_eq hr1 (obind3_eq (decodeYmm?_of_matches hm1) hs2' himm rfl)))
+      cases rd with | ymm _ => cases r1 with | ymm _ =>
+      exact (decVexInsertExtract128 L hc).1 (xedMatches_and hm rfl)
     | vextractf128 d rs imm =>
       cases aw with | W128 | W512 => exact xedMatches_elim hm rfl | W256 =>
-      cases rs with | ymm ms =>
-      rcases xedMatches_and hm rfl with
-        ⟨hic, hosz, o0, o1, o2, n, hops, hd, ⟨nm1, hr1, hm1⟩, hev, hlo, hhi, himm⟩
-      have hc0 := op_clean_of_filter hc (hops ▸ List.mem_cons_self)
-      obtain ⟨d', hd', hda⟩ :=
-        @decodeAvxRm?_of_matches L "dq" .W128 d o0 pc x.len hc0.1 hc0.2 hd
-      have hceq := evalConstInt_u8_eq L ⟨pc, pc + Int64.ofNat x.len⟩ hev hlo hhi
-      refine ⟨{ len := x.len,
-                instr := .avx .W64 .W256 (.vextractf128 d' (.ymm ms)
-                  (.int64 (Int64.ofNat n.toNat))) },
-        ?_, mem_avxBodyIclasses_of_eq hic (by decide), rfl, fun st next _ => by
-          dsimp only [Instr.interp, AvxOperation.interp]; congr 1; funext _
-          dsimp only [ConstExpr.interp!]; rw [hceq]
-          exact @setAvx_congr (decLabels _ pc) L ⟨.W64⟩ .W128 ⟨pc, pc + Int64.ofNat x.len⟩
-            d' d hda st _ next false⟩
-      refine decodeAvxBody_of_ic hic hops hosz rfl rfl ?_ rfl
-      exact obind_eq hd' (obind_eq hr1 (obind2_eq (decodeYmm?_of_matches hm1) himm rfl))
+      cases rs with | ymm _ => exact (decVexInsertExtract128 L hc).2 (xedMatches_and hm rfl)
     | _ => cases aw <;> exact xedMatches_elim hm rfl
 
 end LeanQbe.T.Amd64.Native
