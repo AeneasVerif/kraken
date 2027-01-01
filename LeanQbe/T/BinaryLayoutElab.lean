@@ -537,7 +537,7 @@ private def alignChunk (arch : TargetArch) (opts : BinaryLayoutOpts)
               insnIdx := insnIdx + 1
             out := out.set! prevOutIdx (out[prevOutIdx]! + padBytes)
       out := out.push 1
-    | .byteArray _ | .word _ =>
+    | .byteArray _ | .word _ | .align _ _ | .nop _ | .nops _ =>
       lastInstr? := none
       out := out.push 1
   if remInstrs != 0 then
