@@ -18,12 +18,13 @@ namespace LeanQbe.T.Amd64
 
 open LeanQbe.T
 open LeanQbe.T.BlockLayout
+open Kraken.X64
 
 /-- True iff `e : ConstExpr` is completely independent of PC (`p`) and `[Labels]`. -/
 def x64ConstPure : ConstExpr → Bool
   | .int64 _ => true
   | .add e1 e2 | .sub e1 e2 => x64ConstPure e1 && x64ConstPure e2
-  | .label _ | .before_current_instruction | .after_current_instruction => false
+  | .label _ | .after_current_instruction => false
 
 /-- True iff `a : AddrExpr` has no `%rip` base and a pure displacement. -/
 def x64AddrPure (a : AddrExpr) : Bool :=
@@ -49,6 +50,11 @@ def x64AvxRmPure {w : AvxWidth} : AvxRegOrMem w → Bool
   | .avx _ => true
   | .mem a => x64AddrPure a
 
+/-- True iff `sc : AvxShiftCount` is PC- and label-independent. -/
+def x64AvxShiftPure : AvxShiftCount → Bool
+  | .regOrMem rm => x64AvxRmPure rm
+  | .imm8 e => x64ConstPure e
+
 /-- True iff an `Operation w` is straightline and PC/label-independent (no `jmp`/`jcc`/`call`/`ret`,
 no `%rip`-relative address, no symbolic/PC `ConstExpr`). -/
 def x64OpStraightPure {w : Width} : Operation w → Bool
@@ -62,7 +68,7 @@ def x64OpStraightPure {w : Width} : Operation w → Bool
   | .lzcnt _ d | .tzcnt _ d | .bsr _ d | .popcnt _ d | .xchg d _
   | .shlx _ d _ | .shrx _ d _ | .sarx _ d _ =>
     x64RmPure d
-  | .movs _ | .stos _ | .bswap _ | .cld | .std | .cwd | .nop _ | .nopalign _ _ => true
+  | .movs _ | .stos _ | .bswap _ | .cld | .std | .cwd | .nop => true
   | .lea _ a | .prefetch _ a => x64AddrPure a
   | .imul dst? s1 s2 =>
     (match dst? with | some d => x64RmPure d | none => true) && x64RmPure s1 && x64OpdPure s2
@@ -70,45 +76,51 @@ def x64OpStraightPure {w : Width} : Operation w → Bool
   | .rol d sc | .ror d sc | .rcl d sc | .rcr d sc =>
     x64RmPure d && x64ShiftPure sc
   | .rorx _ s imm => x64RmPure s && x64ConstPure imm
-  | .jcc _ _ | .jmp _ | .call _ | .ret => false
+  | .movbe _ _ | .cbw | .bsf _ _ | .bt _ _ | .bts _ _ | .btr _ _
+  | .andn _ _ _ | .bextr _ _ _ | .blsi _ _ | .blsmsk _ _ | .blsr _ _ | .bzhi _ _ _
+  | .pdep _ _ _ | .pext _ _ _
+  | .jcc _ _ | .jrcxz _ | .loop _ _ | .jmp _ | .call _ | .ret => false
 
 /-- True iff an `AvxOperation w` is PC- and label-independent. -/
 def x64AvxOpPure {w : AvxWidth} : AvxOperation w → Bool
   | .movups d s | .vmovups d s | .movaps d s | .vmovaps d s | .subps d s | .addps d s
-  | .movdqu d s | .movdqa d s | .vmovdqa d s | .paddd d s | .pshufb d s | .vmovdqu d s
-  | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s
-  | .vmovdqu32 d s | .vmovdqa32 d s =>
+  | .movdqu d s | .movdqa d s | .vmovdqa d s | .padd _ d s | .pshufb d s
+  | .vmovdqu d s | .sha256rnds2 d s | .sha256msg1 d s | .sha256msg2 d s
+  | .vmovdqu32 d s | .vmovdqa32 d s | .vmovupd d s =>
     x64AvxRmPure d && x64AvxRmPure s
-  | .pshufd d s imm | .palignr d s imm | .pblendw d s imm
-  | .vprord d s imm | .vpsrld d s imm =>
+  | .pshufd d s imm | .palignr d s imm | .pblendw d s imm | .vpror _ d s imm =>
     x64AvxRmPure d && x64AvxRmPure s && x64ConstPure imm
+  | .vpsll _ d s c | .vpsrl _ d s c =>
+    x64AvxRmPure d && x64AvxRmPure s && x64AvxShiftPure c
   | .vmovIn _ _ s => x64RmPure s
   | .vmovOut _ d _ => x64RmPure d
   | .vmovq _ _ | .vzeroupper => true
-  | .vpaddd d s1 s2 | .vpshufb d s1 s2 | .vpermi2q d s1 s2 | .vpermi2d d s1 s2 =>
+  | .vpadd _ d s1 s2 | .vpcmpeq _ d s1 s2 | .vpshufb d s1 s2
+  | .vpermi2 _ d s1 s2 | .vpand d s1 s2 | .vpxor d s1 s2 =>
     x64AvxRmPure d && x64AvxRmPure s1 && x64AvxRmPure s2
-  | .vpternlogd d s2 s3 imm | .vshufps d s2 s3 imm | .vinserti64x4 d s2 s3 imm =>
+  | .vpternlog _ d s2 s3 imm | .vshufps d s2 s3 imm | .vinserti64x4 d s2 s3 imm =>
     x64AvxRmPure d && x64AvxRmPure s2 && x64AvxRmPure s3 && x64ConstPure imm
   | .vaddsd _ _ s | .vsubsd _ _ s | .vmulsd _ _ s | .vdivsd _ _ s | .vsqrtsd _ _ s
   | .vfmadd231sd _ _ s | .vucomisd _ s | .vcvttsd2si _ _ s => x64AvxRmPure s
   | .vcvtsi2sd _ _ _ s => x64RmPure s
-  | .vpand _ _ s | .vpxor _ _ s | .vpcmpeqd _ _ s
   | .vaddpd _ _ s | .vsubpd _ _ s | .vmulpd _ _ s | .vfmadd231pd _ _ s
   | .vunpcklpd _ _ s | .vunpckhpd _ _ s => x64AvxRmPure s
   | .vbroadcastsd _ s | .vcvtps2pd _ s => x64AvxRmPure s
-  | .vpsrlq _ _ i | .vpsllq _ _ i => x64ConstPure i
   | .vinsertf128 _ _ s i => x64AvxRmPure s && x64ConstPure i
   | .vextractf128 d _ i => x64AvxRmPure d && x64ConstPure i
-  | .vmovupd d s => x64AvxRmPure d && x64AvxRmPure s
   | .vpandq _ _ s | .vpxorq _ _ s => x64AvxRmPure s
   | .vinsertf64x4 _ _ s i => x64AvxRmPure s && x64ConstPure i
   | .vextractf64x4 d _ i => x64AvxRmPure d && x64ConstPure i
+  | .movToAvx _ _ _ | .movFromAvx _ _ _ | .pcmpeq _ _ _ | .pand _ _ | .pandn _ _ | .por _ _
+  | .pxor _ _ | .psll _ _ _ | .psrl _ _ _ | .punpckl _ _ _ | .punpckh _ _ _
+  | .vperm _ _ _ _ | .vpandn _ _ _ | .vpor _ _ _ | .vpunpckl _ _ _ _ | .vpunpckh _ _ _ _
+  | .vperm2i128 _ _ _ _ | .pclmulqdq _ _ _ | .vpclmulqdq _ _ _ _ => false
 
 /-- True iff `d : Directive` is safely relocatable by `BlockLayout` (either a `.label`,
 canonical relative `jmp`/`jcc`/`call`, `ret`, or PC/label-independent straightline instruction). -/
 def x64DirRelocatable : Directive → Bool
   | .label _ => true
-  | .byteArray _ | .word _ _ => false
+  | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
   | .instr (.regular .W64 .W64 (.jmp (.rel (.sub (.label _) .after_current_instruction)))) => true
   | .instr (.regular .W64 .W64 (.jcc _ _)) => true
   | .instr (.regular .W64 .W64 (.call (.rel (.sub (.label _) .after_current_instruction)))) => true
@@ -161,7 +173,7 @@ def x64DirHasMem : Directive → Bool
   | .instr (.avx _ _ (.movups d s)) | .instr (.avx _ _ (.vmovups d s))
   | .instr (.avx _ _ (.movaps d s)) | .instr (.avx _ _ (.subps d s))
   | .instr (.avx _ _ (.addps d s)) | .instr (.avx _ _ (.movdqu d s))
-  | .instr (.avx _ _ (.movdqa d s)) | .instr (.avx _ _ (.paddd d s))
+  | .instr (.avx _ _ (.movdqa d s)) | .instr (.avx _ _ (.padd _ d s))
   | .instr (.avx _ _ (.pshufb d s)) | .instr (.avx _ _ (.vmovdqu d s))
   | .instr (.avx _ _ (.vmovdqu32 d s)) | .instr (.avx _ _ (.vmovdqa32 d s))
   | .instr (.avx _ _ (.vmovupd d s)) =>
@@ -171,8 +183,10 @@ def x64DirHasMem : Directive → Bool
   | .instr (.avx _ _ (.vsqrtsd _ _ s)) | .instr (.avx _ _ (.vfmadd231sd _ _ s))
   | .instr (.avx _ _ (.vucomisd _ s)) | .instr (.avx _ _ (.vcvttsd2si _ _ s)) => x64AvxRmMem s
   | .instr (.avx _ _ (.vcvtsi2sd _ _ _ s)) => x64RmMem s
-  | .instr (.avx _ _ (.vpand _ _ s)) | .instr (.avx _ _ (.vpxor _ _ s))
-  | .instr (.avx _ _ (.vpcmpeqd _ _ s)) | .instr (.avx _ _ (.vaddpd _ _ s))
+  | .instr (.avx _ _ (.vpand d s1 s2)) | .instr (.avx _ _ (.vpxor d s1 s2))
+  | .instr (.avx _ _ (.vpcmpeq _ d s1 s2)) =>
+    x64AvxRmMem d || x64AvxRmMem s1 || x64AvxRmMem s2
+  | .instr (.avx _ _ (.vaddpd _ _ s))
   | .instr (.avx _ _ (.vsubpd _ _ s)) | .instr (.avx _ _ (.vmulpd _ _ s))
   | .instr (.avx _ _ (.vfmadd231pd _ _ s)) | .instr (.avx _ _ (.vunpcklpd _ _ s))
   | .instr (.avx _ _ (.vunpckhpd _ _ s)) => x64AvxRmMem s

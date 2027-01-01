@@ -18,7 +18,7 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open Kraken
+open Kraken Kraken.X64
 
 /-! ## 1. Shared AVX2 Operand & Role Helpers -/
 

@@ -13,7 +13,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 open scoped LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 public section
@@ -1353,6 +1353,30 @@ private theorem reg64s_set_d (rg : Reg64s) (r : Reg64) (v : BitVec 32) :
     rg.set (d r) v = rg.set64 r (v.zeroExtend 64) := rfl
 private theorem reg64s_set_q (rg : Reg64s) (r : Reg64) (v : BitVec 64) :
     rg.set (q r) v = rg.set64 r v := rfl
+private theorem load_All_of_loadInt_z (s : MachineData) (addr : BitVec 64) (w : Width)
+    {i : Int} (h : Mem.loadInt s.dmem addr w.bytes = some i)
+    (ret : w.type → MachineData → Effects) (post : MachineState → Prop) :
+    (s.load addr w ret).All post ↔ (ret (.ofInt w.bits i) s).All post := by
+  unfold Mem.loadInt at h
+  cases hb : Mem.loadBytes s.dmem addr w.bytes with
+  | none => rw [hb] at h; cases h
+  | some bs =>
+    rw [hb, Option.map_some, Option.some.injEq] at h; subst h
+    simp [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes,
+      Kraken.Effects.All_require_read_access, hb]
+
+private theorem store_All_of_loadInt_z (s : MachineData) (st : StatusFlags) (addr : BitVec 64)
+    {w : Width} (v : w.type) {i : Int} (h : Mem.loadInt s.dmem addr w.bytes = some i)
+    (ret : MachineData → Effects) (post : MachineState → Prop) :
+    (({ s with status := st } : MachineData).store addr v ret).All post ↔
+      (ret { s with status := st, dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All post := by
+  unfold Mem.loadInt at h
+  cases hb : Mem.loadBytes s.dmem addr w.bytes with
+  | none => rw [hb] at h; cases h
+  | some bs =>
+    simp [MachineData.store, MachineData.storeBytes, Kraken.Effects.storeBytes,
+      Kraken.Effects.All_require_write_access, Int.toBytes_length, hb, Mem.storeInt]
+
 private theorem wp_aluBinMem_z [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (k : AluBinKind) (hk : ¬ (k = .mul ∧ w = .W8)) (s : MachineData) (rd : Reg64)
     (addr : AddrExpr) (addrVal : BitVec 64) (va : BitVec w.bits)
@@ -1378,8 +1402,9 @@ private theorem wp_aluBinMem_z [Host] {E : Int64 → MachineData → Prop} (w : 
   | add | sub | and | or | xor =>
     cases w <;> (
       dsimp only [aluBinIns, aluBinI, x64InsI, insW]; dsimp only [regW, AluBinKind.eval, Width.bits]
-      simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access, haddr, hi,
-        reg64s_set_b8, reg64s_set_h16, reg64s_set_d, reg64s_set_q]
+      simp only [t_step_simp, haddr]
+      rw [load_All_of_loadInt_z (h := hi)]
+      simp only [t_step_simp, reg64s_set_b8, reg64s_set_h16]
       try rw [BitVec.add_comm]
       try intro _)
     · exact closeW .W8 _ _ _ _ (.inl rfl) (by decide)
@@ -1394,8 +1419,9 @@ private theorem wp_aluBinMem_z [Host] {E : Int64 → MachineData → Prop} (w : 
     | W8 => exact absurd ⟨rfl, rfl⟩ hk
     | W16 | W32 | W64 =>
       dsimp only [aluBinIns, aluBinI, x64InsI, insW]; dsimp only [regW, AluBinKind.eval, Width.bits]
-      simp only [t_step_simp, MachineData.load, Kraken.Effects.All_require_read_access, haddr, hi,
-        reg64s_set_h16, reg64s_set_d, reg64s_set_q]; intro _ _ _ _
+      simp only [t_step_simp, haddr]
+      rw [load_All_of_loadInt_z (h := hi)]
+      simp only [t_step_simp, reg64s_set_h16]; intro _ _ _ _
       first
       | exact closeW .W16 _ _ _ _ (.inr rfl) (by decide)
       | exact aluMem_close (w := .W32) s rd _
@@ -1635,10 +1661,12 @@ private theorem wp_rmwMem_op_reg [Host] {E : Int64 → MachineData → Prop} (w 
   refine _root_.Program.wp_singleton fun _ _ => ?_
   cases k <;> cases w <;> (
     dsimp only [rmwMemI, rmwKindEval, regW]
-    simp only [t_step_simp, MachineData.load, MachineData.store,
-      Kraken.Effects.All_require_read_access, Kraken.Effects.All_require_write_access,
-      haddr, hi, storeMem_width_eq s.dmem _]
+    simp only [t_step_simp, haddr]
+    rw [load_All_of_loadInt_z (h := hi)]
+    simp only [t_step_simp, haddr]
     try intro _
+    rw [store_All_of_loadInt_z (h := hi)]
+    simp only [t_step_simp, storeMem_width_eq s.dmem _]
     refine rmwOp_close trivial s _ ?_
     first | (simp only [hry, BitVec.add_comm]; done) | (simp only [hry]; done)
           | (rw [← hry]; (try rw [BitVec.add_comm])
@@ -1658,10 +1686,12 @@ private theorem wp_rmwMem_op_imm [Host] {E : Int64 → MachineData → Prop} (w 
   refine _root_.Program.wp_singleton fun _ _ => ?_
   cases k <;> cases w <;> (
     dsimp only [rmwMemI, rmwKindEval, immBitsOp]
-    simp only [t_step_simp, Int64.toBitVec_ofBitVec, htr, MachineData.load, MachineData.store,
-      Kraken.Effects.All_require_read_access, Kraken.Effects.All_require_write_access,
-      haddr, hi, storeMem_width_eq s.dmem _]
+    simp only [t_step_simp, Int64.toBitVec_ofBitVec, htr, haddr]
+    rw [load_All_of_loadInt_z (h := hi)]
+    simp only [t_step_simp, haddr]
     try intro _
+    rw [store_All_of_loadInt_z (h := hi)]
+    simp only [t_step_simp, storeMem_width_eq s.dmem _]
     refine rmwOp_close trivial s _ ?_; first | rfl | rw [BitVec.add_comm])
 private theorem wp_rmwMem_incDec [Host] {E : Int64 → MachineData → Prop} (w : Width)
     (isInc : Bool) (s : MachineData) (addr : AddrExpr) (addrVal : BitVec 64) (va : BitVec w.bits)
@@ -1679,9 +1709,11 @@ private theorem wp_rmwMem_incDec [Host] {E : Int64 → MachineData → Prop} (w 
     simp only [Bool.false_eq_true, ↓reduceIte]
     cases w <;> (
       dsimp only [insW]
-      simp only [t_step_simp, MachineData.load, MachineData.store,
-        Kraken.Effects.All_require_read_access, Kraken.Effects.All_require_write_access,
-        haddr, hi, storeMem_width_eq s.dmem _]
+      simp only [t_step_simp, haddr]
+      rw [load_All_of_loadInt_z (h := hi)]
+      simp only [t_step_simp, haddr]
+      rw [store_All_of_loadInt_z (h := hi)]
+      simp only [t_step_simp, storeMem_width_eq s.dmem _]
       exact rmwIncDec_close trivial s rfl (by simp only [StatusFlags.from_result])))
 private theorem addrToExpr_maskNone (a : AddrArg Reg64) : (addrToExpr a).2.2 = maskNone := by
   cases a with

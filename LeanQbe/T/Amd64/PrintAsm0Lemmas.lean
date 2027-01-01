@@ -290,7 +290,7 @@ private theorem emitConst_eq (ba : ByteArray) (e : ConstExpr) (h : isConst0 e = 
   cases e with
   | label l => exact emitStr_eq ba l
   | int64 i => exact emitI64Dec_eq ba i
-  | before_current_instruction | after_current_instruction | add _ _ | sub _ _ =>
+  | after_current_instruction | add _ _ | sub _ _ =>
     cases h
 
 private theorem emitAddrDisp_i64_zero (ba : ByteArray) (hv : 0 < 2 ^ 64) :
@@ -342,7 +342,7 @@ private theorem emitAddrDisp_eq (ba : ByteArray) (base : Option RegOrRip) (disp 
     · cases h
     · cases h
     · cases rhs <;> first | exact emitConst_eq ba e h | cases h
-  | before_current_instruction | after_current_instruction | add _ _ =>
+  | after_current_instruction | add _ _ =>
     rcases base with _ | ⟨_ | _⟩ <;> cases h
 
 private theorem emitAddrBase_eq (ba : ByteArray) (base : Option RegOrRip) :
@@ -456,11 +456,11 @@ private theorem emitTarget_eq (ba : ByteArray) (t : RelRegOrMem) (h : isTarget0 
       | after_current_instruction =>
         dsimp only [PrintAsm0.emitTarget, ATT.target]
         exact emitConst_eq ba a h
-      | label _ | int64 _ | before_current_instruction | add _ _ | sub _ _ =>
+      | label _ | int64 _ | add _ _ | sub _ _ =>
         cases h
     | label l => exact emitStr_eq ba l
     | int64 i => exact emitI64Dec_eq ba i
-    | before_current_instruction | after_current_instruction | add _ _ =>
+    | after_current_instruction | add _ _ =>
       cases h
   | reg r =>
     dsimp only [PrintAsm0.emitTarget, ATT.target]
@@ -676,8 +676,10 @@ private theorem emitOpData_eq (ba : ByteArray) {w : Width} (op : Operation w)
     rw [toUTF8_concat_l "call" " "]; rfl
   | ret => unfold_emit_op; exact e3_eq_append ba 0x72 0x65 0x74 "ret" rfl
   | push _ | pop _ | movs _ | stos _ | rcl _ _ | rcr _ _
-  | cld | std | cwd | nop _ | nopalign _ _ | prefetch _ _
-  | bsr _ _ | btc _ _ | xchg _ _ => cases h
+  | cld | std | cbw | cwd | nop | prefetch _ _
+  | movbe _ _ | bsf _ _ | bsr _ _ | bt _ _ | bts _ _ | btr _ _ | btc _ _ | xchg _ _
+  | andn _ _ _ | bextr _ _ _ | blsi _ _ | blsmsk _ _ | blsr _ _ | bzhi _ _ _
+  | pdep _ _ _ | pext _ _ _ | jrcxz _ | loop _ _ => cases h
 
 /-! ## 7. Headline Directive, Program, and Module Equivalence Theorems -/
 
@@ -698,7 +700,7 @@ theorem emitDir0_eq (ba : ByteArray) (d : Directive) (h : DirSubset0 d) :
         exact emitOpData_eq ba op h
       | W8 | W16 | W32 => cases h
     | avx _ _ _ => cases h
-  | byteArray _ | word _ _ => cases h
+  | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => cases h
 
 private theorem emitDirsLineLoop_nil (ba : ByteArray) :
     PrintAsm0.emitDirsLineLoop ba [] = ba := rfl

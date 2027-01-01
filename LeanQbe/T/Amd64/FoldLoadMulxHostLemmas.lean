@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open Std LeanQbe.T LeanQbe.T.BlockLayout
+open Std LeanQbe.T LeanQbe.T.BlockLayout Kraken.X64
 open Kraken (Labels require_access AddressBound)
 
 /-! ## 1. Chunk Decomposition & Label Preservation -/
@@ -307,9 +307,9 @@ private theorem load_congr (s : MachineData) (addr : BitVec 64) (w : Width)
     {r1 r2 : w.type → MachineData → Effects} {P1 P2 : MachineState → Prop}
     (hr : ∀ v s', (r1 v s').All P1 ↔ (r2 v s').All P2) :
     (s.load addr w r1).All P1 ↔ (s.load addr w r2).All P2 := by
-  dsimp only [MachineData.load]
+  dsimp only [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes]
   rw [Kraken.Effects.All_require_read_access, Kraken.Effects.All_require_read_access]
-  cases Mem.loadInt s.dmem addr w.bytes <;> simp [Kraken.Effects.All, hr]
+  cases Mem.loadBytes s.dmem addr w.bytes <;> simp [Kraken.Effects.All, hr]
 
 private theorem bv32_zeroExtend64_take32 (v : BitVec 32) :
     ((v.zeroExtend 64).drop 0).take 32 = v := by
@@ -365,7 +365,7 @@ private theorem x64DirPure_all_iff {L1 L2 : Labels} {d : Directive} (hp : x64Dir
     (@Directive.interp L1 d s p1 next1 jmp1).All P1 ↔
       (@Directive.interp L2 d s p2 next2 jmp2).All P2 := by
   cases d with
-  | label _ | byteArray _ | word _ _ => nomatch hp
+  | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => nomatch hp
   | instr ins =>
     cases ins with
     | regular addr_sz _ _ =>
@@ -874,7 +874,7 @@ private theorem effects_all_mono {eff : Effects} {P Q : MachineState → Prop}
   induction eff with
   | done a => exact hm a h
   | unimplemented _ | gp_unaligned _ _ | divide_error | unaligned_sp _
-  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ => exact h
+  | nonmem_load _ _ _ _ | nonmem_store _ _ _ _ | nonmem_rmw _ _ _ _ _ => exact h
   | undefined _ ih => exact fun v => ih v (h v)
   | require_read_access _ _ ih | require_write_access _ _ ih
   | require_exec_access _ _ ih => exact ih () h
@@ -1183,7 +1183,7 @@ public theorem origProg_pure_step {hf : FoldHost} {k : Nat} {d : Directive}
   · rw [ha0]; left
     have hpos : 0 < Host.layout.size bIdx := by
       cases d with
-      | label _ | byteArray _ | word _ _ => nomatch hp
+      | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => nomatch hp
       | instr _ => delta Kraken.Layout.size; rw [hprog]; exact Host.layout.instrSize_pos _
     rw [Host.step1_iff_interp hprog hpos]
     exact (x64DirPure_all_iff hp s ⟨a, b⟩ ⟨Host.addrOf bIdx, Host.addrOf (bIdx + 1)⟩
@@ -1344,7 +1344,7 @@ private theorem x64UnitLayout_sizeBefore_aux (n : Nat) (l : List Directive)
     | succ k' =>
       have hd := hl d List.mem_cons_self
       cases d with
-      | label _ | byteArray _ | word _ _ => nomatch hd
+      | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ => nomatch hd
       | instr _ =>
         have hih := ih (n + 1) (fun x hx => hl x (List.mem_cons_of_mem _ hx)) k'
           (Nat.le_of_succ_le_succ hk)
@@ -1413,7 +1413,7 @@ private theorem x64UnitHost_step1_end {c : List Directive} (hc : ∀ d ∈ c, x6
   have hd : Host.exe.directivesAtAddress (Host.addrOf c.length) = [] := by
     rw [Kraken.Executable.directivesAtAddress, hdw]; rfl
   change step1 Host.exe ⟨s, Host.addrOf c.length⟩ P ↔ _
-  dsimp only [step1, _root_.Executable.step]
+  dsimp only [step1, Kraken.X64.Executable.step]
   rw [hd]; rfl
 
 private theorem fold_lift_pure_fallsTo {hf : FoldHost} {k : Nat} {c : List Directive}
@@ -1453,7 +1453,8 @@ private theorem fold_lift_pure_fallsTo {hf : FoldHost} {k : Nat} {c : List Direc
       have hpos : 0 < Host.layout.size i := by
         rw [Kraken.LayoutSpec.toLayout_size x64UnitLayout hget_c]
         cases hc_eq : c[i] with
-        | label _ | byteArray _ | word _ _ => rw [hc_eq] at hd_pure; nomatch hd_pure
+        | label _ | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
+          rw [hc_eq] at hd_pure; nomatch hd_pure
         | instr _ => exact Nat.zero_lt_one
       have hst : st' = ⟨st'.data, Host.addrOf i⟩ := by cases st'; simpa using hpc
       rw [hst, Host.step1_iff_interp (show Host.prog[i]? = some c[i] from hget_c) hpos] at hs

@@ -17,7 +17,7 @@ public section
 
 namespace LeanQbe.T.Amd64
 
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 /-! ## `x64TestOpScr` & `x64TestMemScr` Soundness (`testOpScr?` / `testMemScr?`) -/
 

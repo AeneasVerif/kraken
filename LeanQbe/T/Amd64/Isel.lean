@@ -16,6 +16,8 @@ public section
 
 namespace LeanQbe.T.Amd64
 
+open Kraken.X64
+
 /-- Remove scratch entries whose register is in `killed`. -/
 @[expose] def x64ScrKill (killed : List Reg64) (scr : List (Reg64 × BitVec 64)) :
     List (Reg64 × BitVec 64) :=

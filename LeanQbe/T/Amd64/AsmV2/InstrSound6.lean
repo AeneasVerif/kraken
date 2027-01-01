@@ -20,7 +20,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open LeanQbe.T.Asm
+open LeanQbe.T.Asm Kraken.X64
 
 /-! ## 1. Length Invariance (`encodeNonBranchPacket_len_eq`) -/
 
@@ -67,9 +67,13 @@ private theorem encodeNonBranchPacket_len_eq_priv
     | W64 => exact encodeAvxPacket_len_eq rr1 rr2 aw op p1 p2 h1 h2
   | regular aw w op =>
     cases aw with
-    | W8 | W16 | W32 => delta encodeNonBranchPacket at h1; cases h1
+    | W8 | W16 | W32 =>
+      cases op with
+      | nop => unfold encodeNonBranchPacket at h1 h2; rw [h1] at h2; cases h2; rfl
+      | _ => unfold encodeNonBranchPacket at h1; cases h1
     | W64 =>
       cases op with
+      | nop => unfold encodeNonBranchPacket at h1 h2; rw [h1] at h2; cases h2; rfl
       | add d s | or d s | adc d s | sbb d s | and d s | sub d s | xor d s | cmp d s =>
         delta encodeNonBranchPacket encodeAluOp at h1 h2
         exact withRipEst_ok_len_invariant (alu_body_len_eq _ w d s) h1 h2
@@ -166,7 +170,7 @@ private theorem encodeNonBranchPacket_len_eq_priv
             exact ite_throw_len_eq h1 h2 fun h1 h2 =>
               bind_const_len_eq h1 h2 fun rd h1 h2 =>
                 withRipEst_ok_len_invariant (imul2_body_len_eq w rd s) h1 h2
-      | bswap _ | ret | nop _ =>
+      | bswap _ | ret =>
         delta encodeNonBranchPacket at h1 h2; rw [h1] at h2; injection h2 with h2; rw [h2]
       | push opd =>
         cases opd with
@@ -227,8 +231,10 @@ private theorem encodeNonBranchPacket_len_eq_priv
             dsimp only at h1 h2
             exact withRipEst_ok_len_invariant (prefetch_body_len_eq .t1 a) h1 h2
           | t2 | nta => cases h1
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cwd | nopalign _ _
-      | bsr _ _ | btc _ _ | xchg _ _ =>
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cbw | cwd
+      | movbe _ _ | bsf _ _ | bsr _ _ | bt _ _ | bts _ _ | btr _ _ | btc _ _ | xchg _ _
+      | andn _ _ _ | bextr _ _ _ | blsi _ _ | blsmsk _ _ | blsr _ _ | bzhi _ _ _
+      | pdep _ _ _ | pext _ _ _ | jrcxz _ | loop _ _ =>
         delta encodeNonBranchPacket at h1; cases h1
 
 public theorem encodeNonBranchPacket_len_eq
@@ -541,11 +547,17 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
     | W64 => exact encodeAvxPacket_ok_zero_of_ok h
   | regular aw w op =>
     cases aw with
-    | W8 | W16 | W32 => delta encodeNonBranchPacket at h; cases h
+    | W8 | W16 | W32 =>
+      cases op with
+      | nop => unfold encodeNonBranchPacket at h ⊢; exact ⟨p, h⟩
+      | _ => unfold encodeNonBranchPacket at h; cases h
     | W64 =>
       cases op with
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cwd | nopalign _ _
-      | bsr _ _ | btc _ _ | xchg _ _ =>
+      | nop => unfold encodeNonBranchPacket at h ⊢; exact ⟨p, h⟩
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cbw | cwd
+      | movbe _ _ | bsf _ _ | bsr _ _ | bt _ _ | bts _ _ | btr _ _ | btc _ _ | xchg _ _
+      | andn _ _ _ | bextr _ _ _ | blsi _ _ | blsmsk _ _ | blsr _ _ | bzhi _ _ _
+      | pdep _ _ _ | pext _ _ _ | jrcxz _ | loop _ _ =>
         delta encodeNonBranchPacket at h; cases h
       | add _ _ | or _ _ | adc _ _ | sbb _ _ | and _ _ | sub _ _ | xor _ _ | cmp _ _ =>
         delta encodeNonBranchPacket encodeAluOp at h ⊢
@@ -562,7 +574,7 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
       | test _ _ =>
         delta encodeNonBranchPacket encodeTestOp at h ⊢
         exact withRipEst_ok_zero_of_ok h
-      | bswap _ | ret | nop _ =>
+      | bswap _ | ret =>
         delta encodeNonBranchPacket at h ⊢; exact ⟨p, h⟩
       | shld _ _ _ | shrd _ _ _ =>
         delta encodeNonBranchPacket encodeDoubleShiftOp at h ⊢
@@ -739,6 +751,24 @@ private theorem guard_w8_cps {w : Width} {msg : String} {rest : Except String En
   | W16 | W32 | W64 => cases h
   | W8 => exact k rfl h
 
+private theorem encodeNonBranchPacket_nop_sound
+    {resRip : Nat → ConstExpr → Except String (BitVec 32)} {aw w : Width} {p : EncPacket}
+    {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
+    (h : encodeNonBranchPacket resRip (.regular aw w .nop) = .ok p) :
+    XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length
+      (.regular aw w .nop) pc labels := by
+  cases aw <;> cases w <;> first
+    | exact encodeNop_sound (len := 1) tail rfl h
+    | exact encodeNop_sound (len := 2) tail rfl h
+    | exact encodeNop_sound (len := 3) tail rfl h
+    | exact encodeNop_sound (len := 4) tail rfl h
+    | exact encodeNop_sound (len := 5) tail rfl h
+    | exact encodeNop_sound (len := 6) tail rfl h
+    | exact encodeNop_sound (len := 7) tail rfl h
+    | exact encodeNop_sound (len := 8) tail rfl h
+    | exact encodeNop_sound (len := 9) tail rfl h
+    | cases h
+
 private theorem encodeNonBranchPacket_sound_priv
     {resRip : Nat → ConstExpr → Except String (BitVec 32)} {ins : Instr} {p : EncPacket}
     {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
@@ -752,9 +782,13 @@ private theorem encodeNonBranchPacket_sound_priv
     | W64 => exact encodeAvxPacket_sound tail h hrip
   | regular aw w op =>
     cases aw with
-    | W8 | W16 | W32 => delta encodeNonBranchPacket at h; cases h
+    | W8 | W16 | W32 =>
+      cases op with
+      | nop => exact encodeNonBranchPacket_nop_sound tail h
+      | _ => unfold encodeNonBranchPacket at h; cases h
     | W64 =>
       cases op with
+      | nop => exact encodeNonBranchPacket_nop_sound tail h
       | add d s | or d s | adc d s | sbb d s | and d s | sub d s | xor d s | cmp d s =>
         exact repack_head (encodeAluOp_sound tail h hrip)
       | not d | neg d | mul d | imul1 d | div d | idiv d | inc d | dec d =>
@@ -887,11 +921,10 @@ private theorem encodeNonBranchPacket_sound_priv
           | t0 => exact repack_head_with rfl (encodePrefetch_sound .t0 tail h hrip)
           | t1 => exact repack_head_with rfl (encodePrefetch_sound .t1 tail h hrip)
           | t2 | nta => cases h
-      | nop len =>
-        delta encodeNonBranchPacket at h
-        exact guard_w64_cps h fun hw64 h => by subst hw64; exact encodeNop_sound tail h
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cwd | nopalign _ _
-      | bsr _ _ | btc _ _ | xchg _ _ =>
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cbw | cwd
+      | movbe _ _ | bsf _ _ | bsr _ _ | bt _ _ | bts _ _ | btr _ _ | btc _ _ | xchg _ _
+      | andn _ _ _ | bextr _ _ _ | blsi _ _ | blsmsk _ _ | blsr _ _ | bzhi _ _ _
+      | pdep _ _ _ | pext _ _ _ | jrcxz _ | loop _ _ =>
         delta encodeNonBranchPacket at h; cases h
 
 public theorem encodeNonBranchPacket_sound

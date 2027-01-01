@@ -15,7 +15,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64
 
-open Float.Model
+open Float.Model Kraken.X64
 open scoped LeanQbe.T.BvHom
 
 private theorem sign64_ofBitVec_toBitVec (s : UnpackedFloat.Sign) :

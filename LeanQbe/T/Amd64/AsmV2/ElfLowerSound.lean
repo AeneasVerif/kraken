@@ -18,7 +18,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.AsmV2
 
-open LeanQbe.T.Asm
+open LeanQbe.T.Asm Kraken.X64
 
 private theorem assembleX64With_refines_none {rc : RelaxChoices} {dirs : List Directive}
     {bytes : ByteArray} (ha : assembleX64With rc dirs none = .ok (CodeBlob.mkChecked .x86_64 bytes))
@@ -174,7 +174,7 @@ private theorem xedKrakenDecodeRel_len_bounds {bs : List UInt8} {sz : Nat} {ins 
   | mk _ _ _ _ hl1 hl15 _ => exact ⟨hlen ▸ hl1, hlen ▸ hl15⟩
 
 private theorem pass1Aux_preserves_get {rc : RelaxChoices} :
-    ∀ (rest : List _root_.Directive) (pc brIdx : Nat) (map lbls : Std.HashMap String Nat)
+    ∀ (rest : List Kraken.X64.Directive) (pc brIdx : Nat) (map lbls : Std.HashMap String Nat)
       (totalSz : Nat),
       pass1Aux rc rest pc brIdx map = .ok (lbls, totalSz) →
       ∀ s : String, map.contains s = true → lbls[s]? = map[s]? := by
@@ -200,13 +200,13 @@ private theorem pass1Aux_preserves_get {rc : RelaxChoices} :
           rw [Std.HashMap.contains_eq_isSome_getElem?, hgetIns,
             ← Std.HashMap.contains_eq_isSome_getElem?]; exact hs
         exact (ih _ _ _ lbls totalSz h s hcon').trans hgetIns
-    | byteArray _ | word _ _ | instr _ =>
+    | byteArray _ | word _ _ | instr _ | align _ _ | nop _ | nops _ =>
       dsimp only at h
       cases hdbl : dirByteLen rc brIdx _ with
       | error _ => rw [hdbl] at h; cases h
       | ok _ => rw [hdbl] at h; dsimp only at h; exact ih _ _ map lbls totalSz h s hs
 
-private theorem exe_sizeBefore_succ {rc : RelaxChoices} {prog : _root_.Program} {baseAddr : Int64}
+private theorem exe_sizeBefore_succ {rc : RelaxChoices} {prog : Program} {baseAddr : Int64}
     {i : Nat} (hi : i < prog.length) :
     let lay := mkX64V2Layout rc prog baseAddr
     let exe := lay.apply prog
@@ -226,9 +226,9 @@ private theorem evalWordBytesX64_length {n : Nat} {e : ConstExpr} {wbs : List UI
     | error _ => rw [hev] at hew; cases hew
     | ok _ => rw [hev] at hew; cases hew; exact Int.toBytes_length _ _
 
-private theorem pass1Aux_label_offset_eq {rc : RelaxChoices} (prog : _root_.Program)
+private theorem pass1Aux_label_offset_eq {rc : RelaxChoices} (prog : Kraken.X64.Program)
     (baseAddr : Int64) (lbls : Std.HashMap String Nat) (totalSz : Nat) (out : ByteArray) :
-    ∀ (rest : List _root_.Directive) (i brIdx : Nat) (map : Std.HashMap String Nat)
+    ∀ (rest : List Kraken.X64.Directive) (i brIdx : Nat) (map : Std.HashMap String Nat)
       (acc : ByteArray),
       i ≤ prog.length → rest = prog.drop i → brIdx = brIdxAt prog i 0 →
       pass1Aux rc rest (((mkX64V2Layout rc prog baseAddr).apply prog).sizeBefore i) brIdx map =
@@ -270,6 +270,7 @@ private theorem pass1Aux_label_offset_eq {rc : RelaxChoices} (prog : _root_.Prog
           cases hew : evalWordBytesX64 n e with
           | none => rw [hew] at hemit; cases hemit
           | some _ => rw [hew] at hemit; exact (Prod.mk.inj (Except.ok.inj hemit)).2.symm
+        | align _ _ | nop _ | nops _ => dsimp only [encodeDirectiveAt] at hemit; cases hemit
         | instr ins => exact dirByteLen_brIdx (encodeDirectiveAt_instr_sound 0 hdum hemit).1.1
       have hstep : ∀ {bs' br' map'}, k ≠ i →
           exe.sizeBefore (i + 1) = exe.sizeBefore i + bs'.length →
@@ -321,6 +322,7 @@ private theorem pass1Aux_label_offset_eq {rc : RelaxChoices} (prog : _root_.Prog
           have hsb : exe.sizeBefore (i + 1) = exe.sizeBefore i + wbs.length := by
             rw [hsb0, ← hdi]; dsimp only [Kraken.LayoutSpec.size]; rw [evalWordBytesX64_length hew]
           exact hstep (fun heq => by subst heq; rw [hgi] at hk; cases hk) hsb hp1 hem hbr'
+      | align _ _ | nop _ | nops _ => dsimp only [encodeDirectiveAt] at hemit; cases hemit
       | instr ins =>
         dsimp only at hp1
         have hst := (encodeDirectiveAt_instr_sound 0 hdum hemit).1
@@ -331,7 +333,7 @@ private theorem pass1Aux_label_offset_eq {rc : RelaxChoices} (prog : _root_.Prog
         exact hstep (fun heq => by subst heq; rw [hgi] at hk; cases hk)
           (by rw [hsb0, ← hdi, hlaySz]) hp1 hem hbr'
 
-private theorem pass1Layout_label_eq_sizeBefore {rc : RelaxChoices} {prog : _root_.Program}
+private theorem pass1Layout_label_eq_sizeBefore {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {lbls : Std.HashMap String Nat} {totalSz : Nat} {blob : CodeBlob}
     (hp1 : pass1Layout rc prog = .ok (lbls, totalSz))
     (ha : assembleX64With rc prog none = .ok blob) (baseAddr : Int64) :
@@ -390,14 +392,14 @@ private theorem collectLabelsFromDirs_spec (isGlobal : String → Bool)
           | succ k' =>
             obtain ⟨lbl, hlbl, hnm, hg'⟩ := hrev k' nm hk
             exact ⟨lbl, List.mem_cons_of_mem _ hlbl, hnm, hg'⟩
-    | byteArray _ | word _ _ | instr _ =>
+    | byteArray _ | word _ _ | instr _ | align _ _ | nop _ | nops _ =>
       dsimp only [collectLabelsFromDirs] at h
       obtain ⟨hmap, hmem, hrev⟩ := ih out h
       refine ⟨hmap, fun lbl hlbl => let ⟨hg, k, hk, hgk⟩ := hmem lbl hlbl;
         ⟨hg, k + 1, Nat.succ_lt_succ hk, hgk⟩, fun k nm hk => by
         cases k with | zero => cases hk | succ k' => exact hrev k' nm hk⟩
 
-private theorem closed_labels_sound_core {rc : RelaxChoices} {prog : _root_.Program}
+private theorem closed_labels_sound_core {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {lbls : Std.HashMap String Nat} {totalSz : Nat} {isGlobal : String → Bool}
     {bytes : ByteArray} {outLbls : List ElfLabel}
     (hp1 : pass1Layout rc prog = .ok (lbls, totalSz))
@@ -422,7 +424,7 @@ private theorem closed_labels_sound_core {rc : RelaxChoices} {prog : _root_.Prog
   have hlEq := pass1Layout_label_eq_sizeBefore hp1 ha baseAddr
   obtain ⟨hmap, hmem, hrev⟩ := collectLabelsFromDirs_spec isGlobal lbls prog outLbls hcol
   have hndProg : (_root_.Program.definedLabels prog).Nodup := by
-    suffices ∀ (xs : List _root_.Directive),
+    suffices ∀ (xs : List Kraken.X64.Directive),
         (∀ (i j : Nat) (l : String), xs[i]? = some (Kraken.Directive.label l) →
           xs[j]? = some (Kraken.Directive.label l) → i = j) →
         (_root_.Program.definedLabels xs).Nodup from this prog fun i j l hi hj => hu i j l hi hj
@@ -441,7 +443,7 @@ private theorem closed_labels_sound_core {rc : RelaxChoices} {prog : _root_.Prog
           exact nomatch huniq 0 (j + 1) l rfl
             (by rw [List.getElem?_cons_succ, List.getElem?_eq_getElem hj, hgj])
         | _ => cases hd'eq
-      | byteArray _ | word _ _ | instr _ =>
+      | byteArray _ | word _ _ | instr _ | align _ _ | nop _ | nops _ =>
         exact ih fun i j nm hi hj => Nat.succ.inj (huniq (i + 1) (j + 1) nm hi hj)
   have hszBytes : bytes.size =
       ((mkX64V2Layout rc prog baseAddr).apply prog).sizeBefore prog.length := hrefProg.1
@@ -536,7 +538,7 @@ starting at `pc`, backed verbatim by Intel XED `XedKrakenDecodeRel`. -/
     1 ≤ k ∧ k ≤ 9 ∧ pc + k ≤ bytes.size ∧
     (∀ tail : List UInt8,
       XedKrakenDecodeRel ((bytes.extract pc (pc + k)).data.toList ++ tail) k
-        (.regular .W64 .W64 (.nop k)) (baseAddr + Int64.ofNat pc) labels) ∧
+        (let p := nopWidths k; .regular p.1 p.2 .nop) (baseAddr + Int64.ofNat pc) labels) ∧
     X64NopPadSound bytes baseAddr labels (pc + k) ks
 
 /-- Splice the 4 little-endian bytes `u32LE d32` into `bs` at byte offset `off`. -/
@@ -759,11 +761,14 @@ private theorem nopPad_sound_of_slice (bytes : ByteArray) (baseAddr : Int64)
       rw [byteArray_toList_extract, Nat.add_sub_cancel_left]; exact h2
     have hdec : ∀ tail : List UInt8,
         XedKrakenDecodeRel ((bytes.extract pc (pc + k)).data.toList ++ tail) k
-          (.regular .W64 .W64 (.nop k)) (baseAddr + Int64.ofNat pc) labels := fun tail => by
-      have hd := encodeNonBranchPacket_sound (pc := baseAddr + Int64.ofNat pc) (labels := labels)
-        tail (show encodeNonBranchPacket (fun _ _ => .error "nop") (.regular .W64 .W64 (.nop k)) =
-          .ok pkt from by unfold encodeNonBranchPacket; exact hpkt) (fun _ _ hr => nomatch hr)
-      rw [hbytesEq, hkLen] at hd; rwa [hext1]
+          (let p := nopWidths k; .regular p.1 p.2 .nop) (baseAddr + Int64.ofNat pc) labels :=
+      fun tail => by
+        have hd := encodeNonBranchPacket_sound (pc := baseAddr + Int64.ofNat pc) (labels := labels)
+          tail (show encodeNonBranchPacket (fun _ _ => .error "nop")
+            (.regular (nopWidths k).1 (nopWidths k).2 .nop) = .ok pkt from by
+              rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | m <;>
+                first | exact hpkt | omega) (fun _ _ hr => nomatch hr)
+        rw [hbytesEq, hkLen] at hd; rwa [hext1]
     have hle' : pc + k + rest.sum ≤ bytes.size := by rwa [Nat.add_assoc]
     exact ⟨hk1, hk9, Nat.le_trans (Nat.le_add_right _ _) hle', hdec,
       ih (pc + k) (fun j hj => hks j (List.mem_cons_of_mem _ hj)) hle' hext2⟩
@@ -1236,10 +1241,17 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
   | movaps d s | movdqu d s | movdqa d s =>
     cases aw with
     | W128 => exact encodeSseMove_patchRipRel sym d32 _ _ _ _ _ d s pkt | _ => exact po_err
-  | addps d s | subps d s | paddd d s | pshufb d s | sha256rnds2 d s | sha256msg1 d s
+  | addps d s | subps d s | pshufb d s | sha256rnds2 d s | sha256msg1 d s
   | sha256msg2 d s =>
     cases aw with
     | W128 => exact encodeSseBinOp_patchRipRel sym d32 _ _ _ none d s pkt | _ => exact po_err
+  | padd n d s =>
+    cases aw with
+    | W128 =>
+      cases n with
+      | W32 => exact encodeSseBinOp_patchRipRel sym d32 _ _ _ none d s pkt
+      | W8 | W16 | W64 => exact po_err
+    | W256 | W512 => exact po_err
   | pshufd d s imm | palignr d s imm | pblendw d s imm =>
     cases aw with
     | W128 => exact encodeSseBinOp_patchRipRel sym d32 _ _ _ (some imm) d s pkt | _ => exact po_err
@@ -1259,8 +1271,44 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
     cases aw with | W128 => dsimp only [encodeAvxPacket]; exact po_ok_none | _ => exact po_err
   | vmovups d s | vmovdqu d s =>
     cases aw <;> exact encodeVexMove_patchRipRel sym d32 _ _ _ _ _ d s pkt
-  | vpaddd d s1 s2 => cases aw <;> exact encodeVpaddd_patchRipRel sym d32 _ d s1 s2 pkt
-  | vpsrld d s imm => cases aw <;> exact encodeVpsrld_patchRipRel d32 _ d s imm pkt
+  | vpadd n d s1 s2 =>
+    cases n with
+    | W32 => cases aw <;> exact encodeVpaddd_patchRipRel sym d32 _ d s1 s2 pkt
+    | W8 | W16 | W64 => cases aw <;> exact po_err
+  | vpsrl n d s sc =>
+    cases n with
+    | W32 =>
+      cases sc with
+      | regOrMem _ => cases aw <;> exact po_err
+      | imm8 imm => cases aw <;> exact encodeVpsrld_patchRipRel d32 _ d s imm pkt
+    | W64 =>
+      cases aw with
+      | W512 =>
+        cases d with | mem _ => exact po_err | avx rd => cases rd with | zmm rd =>
+        cases s with | mem _ => exact po_err | avx rs => cases rs with | zmm rs =>
+        cases sc with | regOrMem _ => exact po_err | imm8 imm =>
+        exact encodeEvexShiftQ_patchRipRel d32 _ _ rd rs imm pkt
+      | W128 | W256 =>
+        cases d with | mem _ => exact po_err | avx rd =>
+        cases s with | mem _ => exact po_err | avx rs =>
+        cases sc with | regOrMem _ => exact po_err | imm8 imm =>
+        exact encodeVexShiftQ_patchRipRel d32 _ _ _ rd rs imm pkt
+    | W8 | W16 => cases aw <;> exact po_err
+  | vpsll n d s sc =>
+    cases n with
+    | W64 =>
+      cases aw with
+      | W512 =>
+        cases d with | mem _ => exact po_err | avx rd => cases rd with | zmm rd =>
+        cases s with | mem _ => exact po_err | avx rs => cases rs with | zmm rs =>
+        cases sc with | regOrMem _ => exact po_err | imm8 imm =>
+        exact encodeEvexShiftQ_patchRipRel d32 _ _ rd rs imm pkt
+      | W128 | W256 =>
+        cases d with | mem _ => exact po_err | avx rd =>
+        cases s with | mem _ => exact po_err | avx rs =>
+        cases sc with | regOrMem _ => exact po_err | imm8 imm =>
+        exact encodeVexShiftQ_patchRipRel d32 _ _ _ rd rs imm pkt
+    | W8 | W16 | W32 => cases aw <;> exact po_err
   | vaddsd rd r1 s2 | vsubsd rd r1 s2 | vmulsd rd r1 s2 | vdivsd rd r1 s2
   | vsqrtsd rd r1 s2 | vfmadd231sd rd r1 s2 =>
     cases aw with | W256 | W512 => exact po_err | W128 =>
@@ -1296,7 +1344,8 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
     cases aw with | W128 | W256 => exact po_err | W512 =>
     cases rd with | zmm rd => cases r1 with | zmm r1 =>
     exact encodeEvexPd3_patchRipRel sym d32 _ _ _ _ rd r1 s2 pkt
-  | vpternlogd d s2 s3 imm =>
+  | vpternlog n d s2 s3 imm =>
+    cases n with | W8 | W16 | W64 => cases aw <;> exact po_err | W32 =>
     cases aw with | W128 | W256 => exact po_err | W512 =>
     cases d with | mem _ => exact po_err | avx rd => cases rd with | zmm rd =>
     cases s2 with | mem _ => exact po_err | avx r2 => cases r2 with | zmm r2 =>
@@ -1332,12 +1381,6 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
       cases rd with | zmm rd => cases r1 with | zmm r1 =>
       exact encodeEvexPd3_patchRipRel sym d32 _ _ _ _ rd r1 s2 pkt
     | W128 | W256 => exact encodeVexPd3_patchRipRel sym d32 _ _ _ _ _ rd r1 s2 pkt
-  | vpsrlq rd rs imm | vpsllq rd rs imm =>
-    cases aw with
-    | W512 =>
-      cases rd with | zmm rd => cases rs with | zmm rs =>
-      exact encodeEvexShiftQ_patchRipRel d32 _ _ rd rs imm pkt
-    | W128 | W256 => exact encodeVexShiftQ_patchRipRel d32 _ _ _ rd rs imm pkt
   | vbroadcastsd rd s =>
     cases aw with
     | W128 => exact po_err
@@ -1357,7 +1400,17 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
       | avx rs => cases rs with | xmm rs =>
         dsimp only; cases xmmToReg64? rs with | none => exact po_err | some _ => exact po_ok_reg
       | mem _ => exact pmMemS
-  | vpand rd r1 s2 | vpxor rd r1 s2 | vpcmpeqd rd r1 s2
+  | vpand d s1 s2 | vpxor d s1 s2 =>
+    cases d with | mem _ => cases aw <;> exact po_err | avx rd =>
+    cases s1 with | mem _ => cases aw <;> exact po_err | avx r1 =>
+    cases aw <;> exact encodeVexPd3_patchRipRel sym d32 _ _ _ _ _ rd r1 s2 pkt
+  | vpcmpeq n d s1 s2 =>
+    cases n with
+    | W32 =>
+      cases d with | mem _ => cases aw <;> exact po_err | avx rd =>
+      cases s1 with | mem _ => cases aw <;> exact po_err | avx r1 =>
+      cases aw <;> exact encodeVexPd3_patchRipRel sym d32 _ _ _ _ _ rd r1 s2 pkt
+    | W8 | W16 | W64 => cases aw <;> exact po_err
   | vunpcklpd rd r1 s2 | vunpckhpd rd r1 s2 =>
     cases aw <;> exact encodeVexPd3_patchRipRel sym d32 _ _ _ _ _ rd r1 s2 pkt
   | vcvtps2pd rd s =>
@@ -1530,8 +1583,20 @@ private theorem encodeNonBranchPacket_patchRipRel (sym : String) (d32 : BitVec 3
   | avx az aw op =>
     cases az with | W64 => exact encodeAvxPacket_patchRipRel sym d32 aw op pkt | _ => exact po_err
   | regular aw w op =>
-    cases aw with | W8 | W16 | W32 => exact po_err | W64 =>
+    cases aw with
+    | W8 | W16 | W32 =>
+      cases op with
+      | nop =>
+        dsimp only [encodeNonBranchPacket]
+        cases nopLen? _ w with | none => exact po_err | some len =>
+          exact encodeNopPacket_patchRipRel d32 len pkt
+      | _ => exact po_err
+    | W64 =>
     cases op with
+    | nop =>
+      dsimp only [encodeNonBranchPacket]
+      cases nopLen? .W64 w with | none => exact po_err | some len =>
+        exact encodeNopPacket_patchRipRel d32 len pkt
     | add d s | or d s | adc d s | sbb d s | and d s | sub d s | xor d s | cmp d s =>
       exact encodeAluOp_patchRipRel sym d32 _ w d s pkt
     | not d | neg d | mul d | imul1 d | div d | idiv d | inc d | dec d =>
@@ -1577,10 +1642,10 @@ private theorem encodeNonBranchPacket_patchRipRel (sym : String) (d32 : BitVec 3
     | prefetch hint _ =>
       dsimp only [encodeNonBranchPacket]; refine po_guard ?_
       cases hint with | t0 | t1 => exact pmMem | t2 | nta => exact po_err
-    | nop len =>
-      dsimp only [encodeNonBranchPacket]; exact po_guard (encodeNopPacket_patchRipRel d32 len pkt)
-    | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cwd | nopalign _ _
-    | bsr _ _ | btc _ _ | xchg _ _ => exact po_err
+    | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | cbw | cwd
+    | movbe _ _ | bsf _ _ | bsr _ _ | bt _ _ | bts _ _ | btr _ _ | btc _ _ | xchg _ _
+    | andn _ _ _ | bextr _ _ _ | blsi _ _ | blsmsk _ _ | blsr _ _ | bzhi _ _ _
+    | pdep _ _ _ | pext _ _ _ | jrcxz _ | loop _ _ => exact po_err
 
 private theorem encodePacket_patchPktRipRel {pkt : EncPacket} {r3 : BitVec 3} {d0 : BitVec 32}
     (hmod : pkt.modrm? = some (r3, .mem (.ripRel d0))) (d32 : BitVec 32) :
@@ -2197,6 +2262,7 @@ private theorem lowerItemsAux_dirs_sound {isExtSym isLoopHdr isGlobal isSmallInn
         have ⟨hmap, hoffs, hrestSnd⟩ := ih its' nears' _ outBuf outLbls outRelocs hrest hlen' hl
         exact ⟨hmap, hoffs, .word n e wbs rest outLbls outRelocs buf.size outBuf.size
           hew hsliceLe hsliceEq (pushBytes_size buf wbs ▸ hrestSnd)⟩
+    | align _ _ | nop _ | nops _ => dsimp only [directiveToItem] at hit; cases hit
     | instr ins =>
       have hlStep : (do
           let (bs, rel?) ← lowerNonLabelItem labelsMap buf.size it near
@@ -2238,7 +2304,7 @@ private theorem lowerItemsAux_dirs_sound {isExtSym isLoopHdr isGlobal isSmallInn
             outBuf'.size (lowerNonLabelItem_instr_sound hlbl hit hnl hsliceLe hsliceEq)
             (hbuf'Sz ▸ hrestSnd)⟩
 
-private theorem nopPad_sound_of_codeBlobRefines {rc : RelaxChoices} {prog : _root_.Program}
+private theorem nopPad_sound_of_codeBlobRefines {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {baseAddr : Int64} {bytes : ByteArray}
     (href : CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
       prog (mkX64V2Layout rc prog baseAddr) (CodeBlob.mkChecked .x86_64 bytes)) :
@@ -2262,12 +2328,8 @@ private theorem nopPad_sound_of_codeBlobRefines {rc : RelaxChoices} {prog : _roo
       Option.some.inj ((List.getElem?_eq_getElem hi).symm.trans hgi)
     have hcur := href.2.2 i hi; simp only [hprogI, nopDir] at hcur
     have hlaySz : lay.size (nopDir k) i = k := by
-      change v2InstrSize rc prog i = k; dsimp only [v2InstrSize]
-      rw [hgi]; dsimp only [nopDir, dirByteLen, isRelBranchInstr, isRelCallInstr]
-      obtain ⟨pkt, hpkt, hbytesEq, hkLen⟩ := encodeNopOne_eq_packet hk1 hk9
-      rw [show encodeNonBranchPacket (fun _ _ => .ok 0#32) (.regular .W64 .W64 (.nop k)) = .ok pkt
-        from by unfold encodeNonBranchPacket; exact hpkt]
-      dsimp only [bind, Except.bind]; rw [hbytesEq, hkLen]; simp [Nat.ne_of_gt hk1]
+      change v2InstrSize rc prog i = k; dsimp only [v2InstrSize]; rw [hgi]
+      rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | m <;> first | rfl | omega
     have hsb1 : exe.sizeBefore (i + 1) = exe.sizeBefore i + k := by
       rw [exe_sizeBefore_succ (rc := rc) (baseAddr := baseAddr) hi, hprogI, hlaySz]
     have hleBytes : exe.sizeBefore i + k ≤ bytes.size := by
@@ -2277,10 +2339,12 @@ private theorem nopPad_sound_of_codeBlobRefines {rc : RelaxChoices} {prog : _roo
       rw [← hsb1, hsz, ← hpl]; exact Kraken.Executable.sizeBefore_le_total _ (i + 1)
     have hdec : ∀ tail : List UInt8,
         XedKrakenDecodeRel ((bytes.extract (exe.sizeBefore i) (exe.sizeBefore i + k)).data.toList
-          ++ tail) k (.regular .W64 .W64 (.nop k)) (baseAddr + Int64.ofNat (exe.sizeBefore i))
+          ++ tail) k (let p := nopWidths k; .regular p.1 p.2 .nop)
+          (baseAddr + Int64.ofNat (exe.sizeBefore i))
           (x64LabelsOf exe) := fun tail => by
       have h1 := hcur.2.2 tail; dsimp only [CodeBlob.mkChecked, Kraken.Executable.addrOf] at h1
-      rwa [show lay.size (.instr (.regular .W64 .W64 (.nop k))) i = k from hlaySz] at h1
+      rwa [show lay.size (.instr (let p := nopWidths k; .regular p.1 p.2 .nop)) i = k
+        from hlaySz] at h1
     have haddEq : i + (k :: rest).length = i + 1 + rest.length := by
       rw [List.length_cons, Nat.add_assoc, Nat.add_comm 1 rest.length]
     have ⟨hsbRest, hpadRest⟩ := ih (i + 1)
@@ -2290,7 +2354,7 @@ private theorem nopPad_sound_of_codeBlobRefines {rc : RelaxChoices} {prog : _roo
     refine ⟨by rw [haddEq, hsbRest, hsb1, List.sum_cons, Nat.add_assoc],
       hk1, hk9, hleBytes, hdec, hsb1 ▸ hpadRest⟩
 
-private theorem closed_dirs_to_relocDirsSound {rc : RelaxChoices} {prog : _root_.Program}
+private theorem closed_dirs_to_relocDirsSound {rc : RelaxChoices} {prog : Kraken.X64.Program}
     {baseAddr : Int64} {bytes : ByteArray}
     {lbls : Std.HashMap String Nat} {totalSz : Nat} {isGlobal : String → Bool}
     (hp1 : pass1Layout rc prog = .ok (lbls, totalSz))
@@ -2299,7 +2363,7 @@ private theorem closed_dirs_to_relocDirsSound {rc : RelaxChoices} {prog : _root_
       @_root_.Host.LabelsUnique (mkX64V2Host prog (mkX64V2Layout rc prog baseAddr) hsmall))
     (href : CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
       prog (mkX64V2Layout rc prog baseAddr) (CodeBlob.mkChecked .x86_64 bytes)) :
-    ∀ {dirs subProg : _root_.Program} {i : Nat} {subLbls : List ElfLabel},
+    ∀ {dirs subProg : Kraken.X64.Program} {i : Nat} {subLbls : List ElfLabel},
       DirsNopPadded dirs subProg →
       i ≤ prog.length →
       subProg = prog.drop i →
@@ -2407,6 +2471,8 @@ private theorem closed_dirs_to_relocDirsSound {rc : RelaxChoices} {prog : _root_
         simpa only [Kraken.LayoutSpec.size, hwlen] using hsbStep
       exact .word n e wbs rest subLbls [] (exe.sizeBefore i) bytes.size
         hew (hsb1 ▸ hleNext) (hwlen.symm ▸ hext) (hsb1 ▸ ih (Nat.succ_le_of_lt hi_lt) hdrop' hcol)
+    | align _ _ | nop _ | nops _ =>
+      have hcur := href.2.2 i hi_lt; rw [← hdi] at hcur; exact False.elim hcur
     | instr ins =>
       dsimp only [collectLabelsFromDirs] at hcol
       have hcur := href.2.2 i hi_lt; simp only [← hdi] at hcur
@@ -2416,12 +2482,12 @@ private theorem closed_dirs_to_relocDirsSound {rc : RelaxChoices} {prog : _root_
         (hsbStep ▸ ih (Nat.succ_le_of_lt hi_lt) hdrop' hcol)
 
 private theorem dirDefinedLabels_eq_definedLabels :
-    ∀ dirs : _root_.Program, dirDefinedLabels dirs = _root_.Program.definedLabels dirs := by
+    ∀ dirs : Kraken.X64.Program, dirDefinedLabels dirs = _root_.Program.definedLabels dirs := by
   intro dirs; induction dirs with
   | nil => rfl
   | cons d _ ih => cases d with | label l => exact congrArg (l :: ·) ih | _ => exact ih
 
-private theorem dirsNopPadded_refl : ∀ dirs : _root_.Program, DirsNopPadded dirs dirs := by
+private theorem dirsNopPadded_refl : ∀ dirs : Kraken.X64.Program, DirsNopPadded dirs dirs := by
   intro dirs; induction dirs with | nil => exact .nil | cons d _ ih => exact .cons d ih
 
 /-- **Full x86-64 ELF Lowering Soundness (`P1-11` / R94 `P1-9`, `<= std3`)**: covers BOTH closed

@@ -17,6 +17,7 @@ namespace LeanQbe.T.Amd64.Native
 
 open Std
 open Kraken (Labels)
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -53,10 +54,14 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
   match op with
   | .addps .. | .subps ..
   | .vmovaps .. | .vmovdqa .. | .vpshufb .. | .vshufps ..
-  | .vpermi2q .. | .vpermi2d .. | .vinserti64x4 ..
+  | .movToAvx .. | .movFromAvx .. | .pcmpeq .. | .pand .. | .pandn ..
+  | .por .. | .pxor .. | .psll .. | .psrl .. | .punpckl .. | .punpckh ..
+  | .vperm .. | .vpermi2 .. | .vinserti64x4 ..
+  | .vpandn .. | .vpor .. | .vpunpckl .. | .vpunpckh .. | .vperm2i128 ..
+  | .pclmulqdq .. | .vpclmulqdq ..
   | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
   | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
-  | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
+  | .vpand .. | .vpxor .. | .vpcmpeq .. | .vpsll ..
   | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
   | .vbroadcastsd .. | .vcvtps2pd .. | .vunpcklpd .. | .vunpckhpd ..
   | .vinsertf128 .. | .vextractf128 ..
@@ -67,7 +72,7 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
   | .vmovups dst src | .vmovdqu dst src | .vmovdqu32 dst src | .vmovdqa32 dst src => do
     let t ← checkReadAvxRm env src
     some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst t))
-  | .paddd dst src | .pshufb dst src | .palignr dst src _ | .pblendw dst src _ => do
+  | .padd _ dst src | .pshufb dst src | .palignr dst src _ | .pblendw dst src _ => do
     let a ← checkReadAvxRm env src; let b ← checkReadAvxRm env dst
     some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst
       (Taint.joinVal a b) (legacy := true)))
@@ -82,19 +87,23 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
   | .pshufd dst src _ => do
     let a ← checkReadAvxRm env src
     some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst a.toPubOrSec (legacy := true)))
-  | .vprord dst src _ | .vpsrld dst src _ => do
+  | .vpror _ dst src _ => do
     let a ← checkReadAvxRm env src
     some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst a.toPubOrSec))
+  | .vpsrl .W32 dst src (.imm8 _) => do
+    let a ← checkReadAvxRm env src
+    some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst a.toPubOrSec))
+  | .vpsrl .. => none
   | .vmovIn n dst src => do
     let t ← checkReadRm env n src; some (.fall (env.setZmm dst.base t.toPubOrSec))
   | .vmovOut n dst src => do
     some (.fall (← checkWriteDst scrSizes frameBound env n dst (env.zmm src.base).toPubOrSec))
   | .vmovq dst src => some (.fall (env.setZmm dst.base (env.zmm src.base).toPubOrSec))
   | .vzeroupper => some (.fall { env with zmm := fun m => (env.zmm m).toPubOrSec })
-  | .vpaddd dst src1 src2 => do
+  | .vpadd _ dst src1 src2 => do
     let b ← checkReadAvxRm env src2; let a ← checkReadAvxRm env src1
     some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst (Taint.joinVal b a)))
-  | .vpternlogd dst src2 src3 _ => do
+  | .vpternlog _ dst src2 src3 _ => do
     let c ← checkReadAvxRm env src3; let b ← checkReadAvxRm env src2
     let a ← checkReadAvxRm env dst
     some (.fall (← checkWriteAvxDst scrSizes frameBound env w dst
@@ -102,7 +111,7 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
 /-- Single-instruction constant-time checker for `Kraken.X64.Instr` (requires `.W64` addr size). -/
 @[expose] public def ctCheckInstr (scrSizes : List Nat) (frameBound : Nat) (env : CtEnv) :
-    _root_.Instr → Option InstrStepResult
+    Instr → Option InstrStepResult
   | .regular .W64 _ op => ctCheckOp scrSizes frameBound env op
   | .avx .W64 _ op => ctCheckAvxOp scrSizes frameBound env op
   | _ => none
@@ -476,10 +485,14 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
   cases op with
   | addps _ _ | subps _ _
   | vmovaps _ _ | vmovdqa _ _ | vpshufb _ _ _ | vshufps _ _ _ _
-  | vpermi2q _ _ _ | vpermi2d _ _ _ | vinserti64x4 _ _ _ _
+  | movToAvx _ _ _ | movFromAvx _ _ _ | pcmpeq _ _ _ | pand _ _ | pandn _ _
+  | por _ _ | pxor _ _ | psll _ _ _ | psrl _ _ _ | punpckl _ _ _ | punpckh _ _ _
+  | vperm _ _ _ _ | vpermi2 _ _ _ _ | vinserti64x4 _ _ _ _
+  | vpandn _ _ _ | vpor _ _ _ | vpunpckl _ _ _ _ | vpunpckh _ _ _ _ | vperm2i128 _ _ _ _
+  | pclmulqdq _ _ _ | vpclmulqdq _ _ _ _
   | vaddsd _ _ _ | vsubsd _ _ _ | vmulsd _ _ _ | vdivsd _ _ _ | vsqrtsd _ _ _
   | vfmadd231sd _ _ _ | vucomisd _ _ | vcvtsi2sd _ _ _ _ | vcvttsd2si _ _ _
-  | vpand _ _ _ | vpxor _ _ _ | vpcmpeqd _ _ _ | vpsrlq _ _ _ | vpsllq _ _ _
+  | vpand _ _ _ | vpxor _ _ _ | vpcmpeq _ _ _ _ | vpsll _ _ _ _
   | vaddpd _ _ _ | vsubpd _ _ _ | vmulpd _ _ _ | vfmadd231pd _ _ _
   | vbroadcastsd _ _ | vcvtps2pd _ _ | vunpcklpd _ _ _ | vunpckhpd _ _ _
   | vinsertf128 _ _ _ _ | vextractf128 _ _ _
@@ -490,9 +503,9 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
     exact h1 src dst false false false id false hchk htr₁ htr₂
   | movaps dst src | movdqa dst src => exact h1 src dst true true true id false hchk htr₁ htr₂
   | vmovdqa32 dst src => exact h1 src dst false true true id false hchk htr₁ htr₂
-  | paddd dst src =>
+  | padd n dst src =>
     exact h2 src dst dst true true false
-      (fun a b => BitVec.packedBinOp 32 (· + ·) b a) hchk htr₁ htr₂
+      (fun a b => BitVec.packedBinOp n.toLaneWidth (· + ·) b a) hchk htr₁ htr₂
   | pshufb dst src =>
     exact h2 src dst dst true true false (fun m a => a.shuffleBytes m) hchk htr₁ htr₂
   | palignr dst src imm =>
@@ -506,32 +519,39 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
     dsimp only [ctCheckAvxOp, bind] at hchk
     exact ctCheckAvx_bin_sound (tr₁ := tr₁) (tr₂ := tr₂) (st₁' := st₁') (st₂' := st₂')
       (w := .W128) (res := res) hspEq hdepth hdisjScr hslotsIn hlow p
-      src dst dst true true false (fun w4 w0 => _root_.Sha256.msg1 w0 w4) hchk htr₁ htr₂
+      src dst dst true true false (fun w4 w0 => Sha256.msg1 w0 w4) hchk htr₁ htr₂
   | sha256msg2 dst src =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
     dsimp only [ctCheckAvxOp, bind] at hchk
     exact ctCheckAvx_bin_sound (tr₁ := tr₁) (tr₂ := tr₂) (st₁' := st₁') (st₂' := st₂')
       (w := .W128) (res := res) hspEq hdepth hdisjScr hslotsIn hlow p
-      src dst dst true true false (fun ww s => _root_.Sha256.msg2 s ww) hchk htr₁ htr₂
+      src dst dst true true false (fun ww s => Sha256.msg2 s ww) hchk htr₁ htr₂
   | pshufd dst src imm =>
     exact h1 src dst true true false
       (fun a => a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) true hchk htr₁ htr₂
-  | vprord dst src imm =>
+  | vpror n dst src imm =>
     exact h1 src dst false false false
-      (fun a => a.mapLanes 32 (·.rotateRight (((imm.interp! p).toBitVec.take 8).toNat % 32)))
+      (fun a => a.mapLanes n.toLaneWidth
+        (·.rotateRight (((imm.interp! p).toBitVec.take 8).toNat % n.bits)))
       true hchk htr₁ htr₂
-  | vpsrld dst src imm =>
-    exact h1 src dst false false false
-      (fun a => a.mapLanes 32 (fun x =>
-        if ((imm.interp! p).toBitVec.take 8).toNat < 32 then
-          x >>> ((imm.interp! p).toBitVec.take 8).toNat else 0#32)) true hchk htr₁ htr₂
-  | vpaddd dst src1 src2 =>
+  | vpsrl n dst src cnt =>
+    cases n with
+    | W8 | W16 | W64 => dsimp only [ctCheckAvxOp] at hchk; cases hchk
+    | W32 =>
+      cases cnt with
+      | regOrMem _ => dsimp only [ctCheckAvxOp] at hchk; cases hchk
+      | imm8 imm =>
+        exact h1 src dst false false false
+          (fun a => a.mapLanes .W32 (fun x =>
+            if ((imm.interp! p).toBitVec.take 8).toNat < 32 then
+              x >>> ((imm.interp! p).toBitVec.take 8).toNat else 0#32)) true hchk htr₁ htr₂
+  | vpadd n dst src1 src2 =>
     exact h2 src2 src1 dst false false false
-      (fun b a => BitVec.packedBinOp 32 (· + ·) a b) hchk htr₁ htr₂
+      (fun b a => BitVec.packedBinOp n.toLaneWidth (· + ·) a b) hchk htr₁ htr₂
   | sha256rnds2 _ _ =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
     dsimp only [ctCheckAvxOp, bind] at hchk
-    exact ctCheckAvx_sha256rnds2_sound hspEq hdepth hdisjScr hslotsIn hlow p _root_.Sha256.rounds2
+    exact ctCheckAvx_sha256rnds2_sound hspEq hdepth hdisjScr hslotsIn hlow p Sha256.rounds2
       hchk htr₁ htr₂
   | vmovIn n dst src =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
@@ -585,7 +605,7 @@ public theorem ctCheckAvxOp_sound {w : AvxWidth} {op : AvxOperation w} {res : In
       ⟨hlow.1, fun m hp => zmm_zeroUpper_get512_eq (hlow.2.1 m (isPub_of_toPubOrSec hp)),
         hlow.2.2.1, hlow.2.2.2.1, hlow.2.2.2.2⟩
     exact step_done_fall hlow' hslotsIn (CallerStackPres.refl _ _ _ _) htr₁ htr₂
-  | vpternlogd _ _ _ _ =>
+  | vpternlog _ _ _ _ _ =>
     dsimp only [AvxOperation.interp] at htr₁ htr₂
     dsimp only [ctCheckAvxOp, bind] at hchk
     exact ctCheckAvx_vpternlogd_sound hspEq hdepth hdisjScr hslotsIn hlow p hchk htr₁ htr₂
@@ -1117,8 +1137,10 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   letI : AddressSize := .mk .W64
   cases op with
-  | cld | std | cwd | movs _ | stos _ | div _ | idiv _
-  | bsr _ _ | btc _ _ | xchg _ _ => dsimp only [ctCheckOp] at hchk; cases hchk
+  | cld | std | cbw | cwd | movs _ | stos _ | div _ | idiv _
+  | movbe _ _ | bsf _ _ | bsr _ _ | bt _ _ | bts _ _ | btr _ _ | btc _ _ | xchg _ _
+  | andn _ _ _ | bextr _ _ _ | blsi _ _ | blsmsk _ _ | blsr _ _ | bzhi _ _ _
+  | pdep _ _ _ | pext _ _ _ | jrcxz _ | loop _ _ => dsimp only [ctCheckOp] at hchk; cases hchk
   | add _ _ => exact ctCheckAdd_sound hspEq hdepth hdisjScr hslotsIn hlow hchk p htr₁ htr₂
   | sub _ _ => exact ctCheckSub_sound hspEq hdepth hdisjScr hslotsIn hlow hchk p htr₁ htr₂
   | xor _ _ => exact ctCheckXor_sound hspEq hdepth hdisjScr hslotsIn hlow hchk p htr₁ htr₂
@@ -1479,7 +1501,7 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
         Int64.ofBitVec_toBitVec] at htr₁ htr₂
       rcases htr₁ with ⟨rfl, rfl⟩; rcases htr₂ with ⟨rfl, rfl⟩
       exact ⟨rfl, rfl, rfl, hlow, hslotsIn, CallerStackPres.refl _ _ _ _⟩
-  | nop _ | nopalign _ _ =>
+  | nop =>
     dsimp only [Operation.interp] at htr₁ htr₂
     dsimp only [ctCheckOp] at hchk; rw [Option.some.injEq] at hchk; subst hchk
     exact step_done_fall hlow hslotsIn (CallerStackPres.refl _ _ _ _) htr₁ htr₂
@@ -1490,7 +1512,7 @@ public theorem ctCheckOp_sound {w : Width} {op : Operation w} {res : InstrStepRe
     rw [Option.some.injEq] at hchk; subst hchk
     exact step_done_fall hlow hslotsIn (CallerStackPres.refl _ _ _ _) htr₁ htr₂
 
-public theorem ctCheckInstr_sound {ins : _root_.Instr} {res : InstrStepResult}
+public theorem ctCheckInstr_sound {ins : Instr} {res : InstrStepResult}
     (hspEq : sp₀ = spTop + BitVec.ofInt 64 depthOff)
     (hdepth : -(maxNativeStack : Int) + (frameBound : Int) ≤ depthOff ∧ depthOff ≤ 0)
     (hdisjScr : StackScrDisjoint spTop scrBufs)

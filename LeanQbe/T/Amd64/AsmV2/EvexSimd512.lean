@@ -48,11 +48,11 @@ private def mBase (r : Reg64) (disp : Int := 0) : AddrExpr :=
 private def mSib (b i : Reg64) (sc : Width) (disp : Int := 0) : AddrExpr :=
   { base := some (.reg b), idx := some ⟨i, sc⟩, disp := c64 disp }
 
-private def avx512 (op : AvxOperation .W512) : _root_.Instr := .avx .W64 .W512 op
+private def avx512 (op : AvxOperation .W512) : Instr := .avx .W64 .W512 op
 
 /-- Exhaustive EVEX-512 samples covering all 14 operations, `zmm0..15`, `disp8*64` (`+64`, `-64`),
 `disp8*32` (`+32`), `disp8*8` (`+8`), non-multiple `disp32` (`[rsp+8]`, `[rsp+24]`), and SIB. -/
-private def rawEvexSamples : List (String × _root_.Instr) :=
+private def rawEvexSamples : List (String × Instr) :=
   [ -- VMOVDQU32 (reg-reg, disp8*64, non-multiple disp32 [rsp+8] / [rsp+24], SIB)
     ("VMOVDQU32", avx512 (.vmovdqu32 (zm .mm0) (zm .mm1)))
   , ("VMOVDQU32", avx512 (.vmovdqu32 (zm .mm8) (zm .mm15)))
@@ -78,10 +78,10 @@ private def rawEvexSamples : List (String × _root_.Instr) :=
   , ("VPANDQ", avx512 (.vpandq (.zmm .mm0) (.zmm .mm1) (.mem (mBase .rdx 128))))
   , ("VPXORQ", avx512 (.vpxorq (.zmm .mm14) (.zmm .mm14) (zm .mm14)))
   , ("VPXORQ", avx512 (.vpxorq (.zmm .mm4) (.zmm .mm5) (.mem (mBase .rsp 8))))
-  , ("VPTERNLOGD", avx512 (.vpternlogd (zm .mm15) (zm .mm15) (zm .mm15) (c64 0xFF)))
-  , ("VPTERNLOGD", avx512 (.vpternlogd (zm .mm1) (zm .mm2) (.mem (mBase .rdi 64)) (c64 0x96)))
-  , ("VPSRLQ", avx512 (.vpsrlq (.zmm .mm15) (.zmm .mm15) (c64 1)))
-  , ("VPSLLQ", avx512 (.vpsllq (.zmm .mm15) (.zmm .mm15) (c64 63)))
+  , ("VPTERNLOGD", avx512 (.vpternlog .W32 (zm .mm15) (zm .mm15) (zm .mm15) (c64 0xFF)))
+  , ("VPTERNLOGD", avx512 (.vpternlog .W32 (zm .mm1) (zm .mm2) (.mem (mBase .rdi 64)) (c64 0x96)))
+  , ("VPSRLQ", avx512 (.vpsrl .W64 (zm .mm15) (zm .mm15) (.imm8 (c64 1))))
+  , ("VPSLLQ", avx512 (.vpsll .W64 (zm .mm15) (zm .mm15) (.imm8 (c64 63))))
     -- VBROADCASTSD (reg + mem disp8*8 + non-multiple disp32 [rsp+4])
   , ("VBROADCASTSD", avx512 (.vbroadcastsd (.zmm .mm0) (xm .mm1)))
   , ("VBROADCASTSD", avx512 (.vbroadcastsd (.zmm .mm8) (.mem (mBase .rdi 8))))
@@ -104,7 +104,7 @@ public def evexSimd512Samples : List EvexSample :=
         | .ok pkt => some (encodePacket pkt)
         | .error _ => none }
 
-private def evexSimd512Prog : _root_.Program :=
+private def evexSimd512Prog : Kraken.X64.Program :=
   [.label "evex_simd512_suite"] ++
   (rawEvexSamples.map fun (_, ins) => .instr ins) ++
   [.instr (.avx .W64 .W128 .vzeroupper), .instr (.regular .W64 .W64 .ret)]

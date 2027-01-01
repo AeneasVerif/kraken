@@ -29,6 +29,7 @@ public section
 namespace LeanQbe.T.Amd64.BitblastAriscaCert
 
 open Std Std.ExtHashMap
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.Amd64
 open Kraken (Labels)
 open LeanQbe.T.Amd64.AriscaCertWasmFull

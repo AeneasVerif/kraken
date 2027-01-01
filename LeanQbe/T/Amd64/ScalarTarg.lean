@@ -31,7 +31,7 @@ public section
 namespace LeanQbe.T.Amd64
 
 open Std Std.ExtHashMap
-open LeanQbe.T
+open LeanQbe.T Kraken.X64
 
 /-! ## 1. Empty-`VReg` Adapter (`x64ScalarGpr`, `x64ScalarMach`, `x64ScalarIsa`) -/
 

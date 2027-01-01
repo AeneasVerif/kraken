@@ -30,6 +30,7 @@ namespace LeanQbe.T.Amd64.Native
 
 open Std Std.ExtHashMap
 open Kraken (Labels)
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Asm LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 
@@ -39,8 +40,10 @@ open LeanQbe.T.Amd64.AsmV2.NativeBridge LeanQbe.T.Native
 extends `opClean` by rejecting `div`/`idiv`, indirect `jmp`, memory-indirect `call`, and non-label
 rel targets (while allowing register-indirect `call *%reg`, gated by `ctCheckProgInd`). -/
 @[expose] public def ctOpClean {w : Width} : Operation w → Bool
-  | .cld | .std | .cwd | .movs _ | .stos _ | .div _ | .idiv _
-  | .bsr .. | .btc .. | .xchg .. => false
+  | .cld | .std | .cbw | .cwd | .movs _ | .stos _ | .div _ | .idiv _
+  | .movbe .. | .bsf .. | .bsr .. | .bt .. | .bts .. | .btr .. | .btc .. | .xchg ..
+  | .andn .. | .bextr .. | .blsi .. | .blsmsk .. | .blsr .. | .bzhi ..
+  | .pdep .. | .pext .. | .jrcxz .. | .loop .. => false
   | .jmp (.reg _) | .jmp (.mem _) | .call (.mem _) => false
   | .call (.reg _) => true
   | .jmp (.rel c) | .call (.rel c) => (relTargetLabel c).isSome
@@ -51,22 +54,27 @@ rel targets (while allowing register-indirect `call *%reg`, gated by `ctCheckPro
   | .shl .. | .shr .. | .sar .. | .shld .. | .shrd .. | .rol .. | .ror ..
   | .rcl .. | .rcr .. | .bswap .. | .lzcnt .. | .tzcnt .. | .popcnt ..
   | .shlx .. | .shrx .. | .sarx .. | .rorx .. | .jcc ..
-  | .ret | .nop _ | .nopalign .. | .prefetch .. => true
+  | .ret | .nop | .prefetch .. => true
 
 /-- Constant-time AVX opcode cleanliness: rejects ALL FP instructions (including AVX `f64`). -/
 @[expose] public def ctAvxOpClean {w : AvxWidth} : AvxOperation w → Bool
   | .vaddsd .. | .vsubsd .. | .vmulsd .. | .vdivsd .. | .vsqrtsd ..
   | .vfmadd231sd .. | .vucomisd .. | .vcvtsi2sd .. | .vcvttsd2si ..
-  | .vpand .. | .vpxor .. | .vpcmpeqd .. | .vpsrlq .. | .vpsllq ..
+  | .vpand .. | .vpxor .. | .vpcmpeq .. | .vpsll ..
   | .vaddpd .. | .vsubpd .. | .vmulpd .. | .vfmadd231pd ..
   | .vbroadcastsd .. | .vcvtps2pd .. | .vunpcklpd .. | .vunpckhpd ..
   | .vinsertf128 .. | .vextractf128 ..
   | .vmovupd .. | .vpandq .. | .vpxorq .. | .vinsertf64x4 .. | .vextractf64x4 .. => false
+  | .vpsrl .W32 _ _ (.imm8 _) => true
+  | .vpsrl .. => false
   | op => avxOpClean op
 
 public theorem ctAvxOpClean_implies_avxOpClean {w : AvxWidth} (op : AvxOperation w)
     (h : ctAvxOpClean op = true) : avxOpClean op = true := by
-  cases op <;> first | exact h | exact absurd h Bool.false_ne_true
+  cases op with
+  | vpsrl n _ _ cnt =>
+    cases n <;> cases cnt <;> first | rfl | exact absurd h Bool.false_ne_true
+  | _ => first | exact h | exact absurd h Bool.false_ne_true
 #assert_std3 ctAvxOpClean_implies_avxOpClean
 
 /-- Constant-time cleanliness for a single x86-64 Kraken directive. -/
@@ -74,7 +82,7 @@ public theorem ctAvxOpClean_implies_avxOpClean {w : AvxWidth} (op : AvxOperation
   | .instr (.regular _ _ op) => ctOpClean op
   | .instr (.avx _ _ op) => ctAvxOpClean op
   | .label _ => true
-  | .byteArray _ | .word _ _ => false
+  | .byteArray _ | .word _ _ | .align _ _ | .nop _ | .nops _ => false
 
 /-- Decidable whole-program constant-time opcode cleanliness predicate. -/
 @[expose] public def ctOpCleanProg (prog : List X64Dir) : Bool := prog.all ctDirClean
@@ -90,7 +98,8 @@ public theorem ctOpCleanProg_implies_abiClean (prog : List X64Dir)
   have hclean : ctDirClean d = true := (List.all_eq_true.mp h) d hd
   cases d with
   | label _ => rfl
-  | byteArray _ | word _ _ => exact absurd hclean Bool.false_ne_true
+  | byteArray _ | word _ _ | align _ _ | nop _ | nops _ =>
+    exact absurd hclean Bool.false_ne_true
   | instr ins =>
     cases ins with
     | regular _ _ op => exact ctOpClean_implies_opClean op hclean
@@ -115,7 +124,7 @@ public theorem ctOpCleanProg_implies_abiClean (prog : List X64Dir)
     slots := joinSlots a.slots b.slots }
 
 /-- Pure computable x86-64 configuration for the arch-parametric constant-time checker. -/
-@[expose, reducible] public def x64CtCheckCfg : CtCheckCfg _root_.Instr ConstExpr CtEnv where
+@[expose, reducible] public def x64CtCheckCfg : CtCheckCfg Instr ConstExpr CtEnv where
   dirClean := ctDirClean
   slots := CtEnv.slots
   slotInFrame := CtEnv.slotInFrame
@@ -150,7 +159,7 @@ public theorem ctOpCleanProg_implies_abiClean (prog : List X64Dir)
 
 /-! ## 3. Whole-Program Multi-Step Constant-Time Soundness -/
 
-private theorem host_addrOf_succ_instr {h : _root_.Host} {k : Nat} {ins : _root_.Instr}
+private theorem host_addrOf_succ_instr {h : _root_.Host} {k : Nat} {ins : Instr}
     (hpk : h.prog[k]? = some (.instr ins)) :
     @Host.addrOf h (k + 1) = @Host.addrOf h k + Int64.ofNat (h.layout.size k) := by
   have hcProg : (Kraken.Executable.program (@Host.exe h))[k]? =

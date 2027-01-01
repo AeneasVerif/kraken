@@ -97,8 +97,20 @@ def detectMultiBackEdgeLoopHeaders (p : List Directive)
   PrintAlignCommon.detectMultiBackEdgeLoopHeaders
     labelOf? jmpTarget? isInsn isCall isUncondTerm p minBackEdges
 
+private def nopLenOfWidths? : Width → Width → Option Nat
+  | .W64, .W64 => some 1
+  | .W64, .W16 => some 2
+  | .W64, .W32 => some 3
+  | .W64, .W8  => some 4
+  | .W32, .W64 => some 5
+  | .W32, .W32 => some 6
+  | .W32, .W16 => some 7
+  | .W32, .W8  => some 8
+  | .W16, .W64 => some 9
+  | _, _ => none
+
 private def isTablePadNop : Directive → Bool
-  | .instr (.regular _ _ (.nop 3)) => true
+  | .instr (.regular .W64 .W32 .nop) => true
   | _ => false
 
 private def isRelJmp : Directive → Bool
@@ -118,7 +130,10 @@ private def tagTableJmps : List Directive → List (Directive × Bool)
 /-- Print a single directive in GNU/LLVM AT&T syntax, emitting `.nops <n>` for multi-byte NOPs
 (`n > 1`) because GNU `as` parses `nop <n>` as an 8-byte memory-operand `nopl 0x<n>`. -/
 def printATTDir : Directive → String
-  | .instr (.regular _ _ (.nop n)) => if n ≤ 1 then "nop" else s!".nops {n}"
+  | .instr (.regular aw w .nop) =>
+    match nopLenOfWidths? aw w with
+    | some n => if n ≤ 1 then "nop" else s!".nops {n}"
+    | none => "nop"
   | d => ATT.directive d
 
 private def printTaggedATTDir : Directive × Bool → String

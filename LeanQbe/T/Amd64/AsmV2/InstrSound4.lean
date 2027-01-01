@@ -18,6 +18,8 @@ public section
 
 namespace LeanQbe.T.Amd64.AsmV2
 
+open Kraken.X64
+
 
 /-! ## 1. Descriptor Definitions & Kernel Verification (`MOVZX`, `SETcc`, `CMOVcc`, `LEA`, `TEST`,
 `IMUL`) -/
