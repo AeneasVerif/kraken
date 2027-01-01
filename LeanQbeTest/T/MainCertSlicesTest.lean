@@ -50,6 +50,7 @@ section
 
 namespace LeanQbeTest.T.MainCertSlicesTest
 
+open Kraken.X64
 open Std Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T LeanQbe.T.Amd64
 open Kraken (Labels)

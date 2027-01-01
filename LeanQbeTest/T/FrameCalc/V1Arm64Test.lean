@@ -17,6 +17,7 @@ set_option framecalc.check true
 
 namespace FCV1Arm64Test
 
+open Kraken.AArch64
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 
 -- `ldpsw x3, x4, [sp', #4]` loads two adjacent 4-byte words at `sp' + 4` and `sp' + 8` from a

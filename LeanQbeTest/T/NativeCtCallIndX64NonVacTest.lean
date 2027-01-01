@@ -28,6 +28,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.NativeCtCallIndX64NonVacTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Amd64 LeanQbe.T.Amd64.Native
 
 private noncomputable def entrySecRdiPubRsi : CtEnv :=
@@ -187,7 +188,7 @@ private theorem posIndCall_indValid_nonCall {st st' : MachineState} {k0 : Nat}
   | 7, _ =>
     exact absurd (hpc.symm.trans hpcK) (posIndCall_addrOf_ne7 hk0)
 
-private theorem posIndCall_addrOf_succ {k : Nat} {ins : _root_.Instr}
+private theorem posIndCall_addrOf_succ {k : Nat} {ins : Kraken.X64.Instr}
     (hpk0 : posIndCallProgX64[k]? = some (.instr ins)) :
     @Host.addrOf posIndCallHost (k + 1) =
       @Host.addrOf posIndCallHost k + Int64.ofNat (posIndCallHost.layout.size k) := by
@@ -197,11 +198,12 @@ private theorem posIndCall_addrOf_succ {k : Nat} {ins : _root_.Instr}
     have := @Host.exe_getElem? posIndCallHost k; rw [hpk] at this; exact this
   exact Kraken.Executable.addrOf_succ (@Host.exe posIndCallHost) hcProg
 
-private theorem posIndCall_step_all {k : Nat} {ins : _root_.Instr} {st : MachineState}
+private theorem posIndCall_step_all {k : Nat} {ins : Kraken.X64.Instr} {st : MachineState}
     {P : MachineState → Prop}
     (hpk0 : posIndCallProgX64[k]? = some (.instr ins))
     (hpc : st.pc = @Host.addrOf posIndCallHost k)
-    (hall : (@_root_.Instr.interp (Kraken.Executable.labels (@Host.exe posIndCallHost)) ins st.data
+    (hall : (@Kraken.X64.Instr.interp (Kraken.Executable.labels (@Host.exe posIndCallHost))
+      ins st.data
       ⟨st.pc, st.pc + Int64.ofNat (posIndCallHost.layout.size k)⟩
       (fun data' => .done ⟨data', st.pc + Int64.ofNat (posIndCallHost.layout.size k)⟩)
       (fun tgt data' => .done ⟨data', tgt⟩)).All P) :
@@ -214,7 +216,7 @@ private theorem posIndCall_step_all {k : Nat} {ins : _root_.Instr} {st : Machine
   obtain ⟨tr, st', hct, hp⟩ := byteStepCT_exists hstep1
   exact ⟨tr, st', hct, hp, effectsTrace_ne_nil _ hct⟩
 
-private theorem posIndCall_pc_ne_ra {k : Nat} {ins : _root_.Instr}
+private theorem posIndCall_pc_ne_ra {k : Nat} {ins : Kraken.X64.Instr}
     (hpk0 : posIndCallProgX64[k]? = some (.instr ins)) :
     @Host.addrOf posIndCallHost k ≠ nvRaX64 := by
   have hpk : posIndCallHost.prog[k]? = some (.instr ins) := by rw [posIndCall_hprog]; exact hpk0
@@ -272,7 +274,7 @@ private theorem posIndCall_run (x : BitVec 64) :
         ⟨mkPosIndCallData x, nvBaseX64 + Int64.ofNat posIndCallOff⟩ tr st' ∧
       tr ≠ [] := by
   let d0 := mkPosIndCallData x
-  let hnext := fun (k : Nat) (ins : _root_.Instr)
+  let hnext := fun (k : Nat) (ins : Kraken.X64.Instr)
       (hpk : posIndCallProgX64[k]? = some (.instr ins)) =>
     (posIndCall_addrOf_succ hpk).symm
   -- k = 5: sub rsp, 8

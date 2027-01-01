@@ -81,6 +81,9 @@ private meta def x64GuardDirSize : x64Isa.Directive → Nat
   | .label _ => 0
   | .byteArray arr => arr.size
   | .word bytes _ => bytes
+  | .align _ _ => 0
+  | .nop _ => 4
+  | .nops bytes => bytes
 
 #eval show IO Unit from do
   match Driver.compileFns x64Isa x64LegalTarget vibesatOwnFns with

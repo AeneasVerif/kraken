@@ -47,11 +47,11 @@ public section
 
 /-- Complete `1,398`-fn x86-64 directive stream (`899` SingleFile + `16` NativeBinCb + `483`
 `bvSolveNativeCert.code`). -/
-@[expose] noncomputable def kissat1398Code : _root_.Program :=
+@[expose] noncomputable def kissat1398Code : Kraken.X64.Program :=
   lkSfX64AllCode ++ kissatNbCode ++ NativeBvSolve.bvSolveNativeCert.code
 
 /-- `54`-chunk Kissat/Bitblast tail matching `NativeBvSolve.bvSolveCode_eq_flatten`. -/
-@[expose] noncomputable def kissatBvSolveChunks : List _root_.Program :=
+@[expose] noncomputable def kissatBvSolveChunks : List Kraken.X64.Program :=
   [ NativeCec.ds0, NativeCec.ds1, NativeCec.ds2, NativeCec.ds3, NativeCec.ds4, NativeCec.ds5
   , NativeCec.ds6, NativeCec.ds7, NativeCec.ds8, NativeCec.ds9, NativeCec.ds10, NativeCec.ds11
   , NativeCec.ds12, NativeCec.ds13, NativeCec.ds14, NativeCec.ds15, NativeCec.ds16
@@ -66,7 +66,7 @@ public section
 
 /-- Exact `98`-chunk partition of `kissat1398Code` (`43` SingleFile + `1` NativeBinCb + `54`
 Kissat/Bitblast). -/
-@[expose] noncomputable def kissat1398Chunks : List _root_.Program :=
+@[expose] noncomputable def kissat1398Chunks : List Kraken.X64.Program :=
   lkSfX64Chunks ++ [kissatNbCode] ++ kissatBvSolveChunks
 
 private theorem flatten3_parts {α : Type} {a b c : List α} {ca cc : List (List α)}

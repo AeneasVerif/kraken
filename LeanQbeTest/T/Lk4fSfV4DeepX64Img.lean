@@ -49,7 +49,7 @@ public section
 
 /-- Bit-exact computable `1,589`-fn x86-64 directive stream (`990` `KernelV4Deep` + `599`
 6-solver). -/
-@[expose] def lkSfV4DeepMultiBinX64CodeComp : List _root_.Directive :=
+@[expose] def lkSfV4DeepMultiBinX64CodeComp : List Kraken.X64.Directive :=
   lkSfV4MultiBinX64CodeComp ++ lkSfV4DeepPreX64AllCode ++ lkSfV4DeepDrvX64AllCode
 
 end

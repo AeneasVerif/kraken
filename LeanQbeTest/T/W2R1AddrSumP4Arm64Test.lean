@@ -21,6 +21,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.W2R1AddrSumP4Arm64Test
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbeTest.T.Arm64DirPreds
 
 meta def isArmAddX16 : Directive → Bool

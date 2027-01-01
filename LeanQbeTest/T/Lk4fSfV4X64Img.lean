@@ -63,7 +63,7 @@ open LeanQbeTest.T.Lk4fSfV4X64Emit
 public section
 
 /-- Bit-exact computable `1,568`-fn x86-64 directive stream (`969` `KernelV4` + `599` 6-solver). -/
-@[expose] def lkSfV4MultiBinX64CodeComp : List _root_.Directive :=
+@[expose] def lkSfV4MultiBinX64CodeComp : List Kraken.X64.Directive :=
   lkSfRtX64AllCode ++ lkSfV3HfDecX64CompCode ++ lkSfAccX64AllCode ++ lkSfV2TcX64AllCode ++
   lkSfV2NbHelperX64AllCode ++ lkSfV3AdPre12X64AllCode ++ lkSfV3HfIndTcWrapX64CompCode ++
   lkSfV3AdMid23X64AllCode ++ lkSfV3HfIndEntryX64CompCode ++ lkSfV3NestedX64AllCode ++

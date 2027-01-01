@@ -62,16 +62,16 @@ public section
   , NativeCec.ds47, NativeCec.ds48, NativeCec.ds49, NativeCec.ds50, NativeCec.ds51
   , NativeBvSolve.ds52, NativeBvSolve.ds53 ].flatten
 
-private theorem v2_abiClean_nil : abiClean ([] : _root_.Program) = true := rfl
+private theorem v2_abiClean_nil : abiClean ([] : Kraken.X64.Program) = true := rfl
 
-private theorem v2_abiClean_append (a b : _root_.Program)
+private theorem v2_abiClean_append (a b : Kraken.X64.Program)
     (ha : abiClean a = true) (hb : abiClean b = true) :
     abiClean (a ++ b) = true := by
   rw [abiClean_append, ha, hb]; rfl
 
-private theorem v2_noBareRel_nil : noBareRelLabelProg ([] : _root_.Program) = true := rfl
+private theorem v2_noBareRel_nil : noBareRelLabelProg ([] : Kraken.X64.Program) = true := rfl
 
-private theorem v2_noBareRel_append (a b : _root_.Program)
+private theorem v2_noBareRel_append (a b : Kraken.X64.Program)
     (ha : noBareRelLabelProg a = true) (hb : noBareRelLabelProg b = true) :
     noBareRelLabelProg (a ++ b) = true := by
   rw [noBareRelLabelProg_append, ha, hb]; rfl
@@ -164,7 +164,7 @@ run_cmd do
     addCertThm (ns ++ `lkSfV2TcX64AllCode_abiClean)
       (Lean.mkApp3 (Lean.mkConst ``Eq [.one]) boolTy (Lean.mkApp abiC allCodeE) trueE) allPf
   let chainBvProp (predC appC nilC : Lean.Expr) (pfx suf : String) : Lean.CoreM Unit := do
-    let dirTy := Lean.mkConst ``_root_.Directive
+    let dirTy := Lean.mkConst ``Kraken.X64.Directive
     let nilDir := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy
     let mut dsEs : Array Lean.Expr := #[]
     let mut dsPs : Array Lean.Expr := #[]

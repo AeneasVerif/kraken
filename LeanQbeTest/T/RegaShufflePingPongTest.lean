@@ -42,6 +42,7 @@ section
 
 namespace LeanQbeTest.T.RegaShufflePingPongTest
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Rega
 
 private meta def mkSlots (xs : List (Nat × SymArg)) : Trie SlotEntry :=

@@ -27,22 +27,26 @@ theorem loadAvx_unaligned_sep (s : MachineData) (addr : BitVec 64) (w : AvxWidth
     (ret : w.type → MachineData → Effects) (bs : List UInt8) (R : DataMem → Prop)
     (h_mem : s.dmem =⋆ Eq (bs.At addr) ⋆ R) (h_len : bs.length = w.bytes) :
     MachineData.loadAvx s addr w ret (checkAlign := false) =
-      Kraken.require_access Kraken.Effects.require_read_access addr (UInt64.ofNat w.bytes)
+      Kraken.require_access Kraken.Effects.require_read_access addr (BitVec.ofNat 64 w.bytes)
         (fun _ => ret (.ofInt w.bits (Int.ofBytes bs)) s) := by
   have hbw : w.bytes ≤ 2 ^ 64 := by cases w <;> decide
-  simp only [MachineData.loadAvx, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-    Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len hbw]; rfl
+  simp only [MachineData.loadAvx, MachineData.loadBytes, Kraken.Effects.loadBytes,
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    Mem.loadBytes_sep bs addr w.bytes R s.dmem h_mem h_len hbw]
 
 fc_budget 200 in
 theorem storeAvx_unaligned_sep (s : MachineData) (addr : BitVec 64) (w : AvxWidth)
     (v : w.type) (ret : MachineData → Effects) (bs : List UInt8) (R : DataMem → Prop)
     (h_mem : s.dmem =⋆ Eq (bs.At addr) ⋆ R) (h_len : bs.length = w.bytes) :
     MachineData.storeAvx s addr v ret (checkAlign := false) =
-      Kraken.require_access Kraken.Effects.require_write_access addr (UInt64.ofNat w.bytes)
+      Kraken.require_access Kraken.Effects.require_write_access addr (BitVec.ofNat 64 w.bytes)
         (fun _ => ret { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }) := by
   have hbw : w.bytes ≤ 2 ^ 64 := by cases w <;> decide
-  simp only [MachineData.storeAvx, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-    Mem.loadInt_sep bs addr w.bytes R s.dmem h_mem h_len hbw]; rfl
+  have h_load : Mem.loadBytes s.dmem addr w.bytes = some bs :=
+    Mem.loadBytes_sep bs addr w.bytes R s.dmem h_mem h_len hbw
+  simp only [MachineData.storeAvx, MachineData.storeBytes, Kraken.Effects.storeBytes,
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    Int.toBytes_length, h_load, Mem.storeInt]
 
 /-! ## X64 goals -/
 

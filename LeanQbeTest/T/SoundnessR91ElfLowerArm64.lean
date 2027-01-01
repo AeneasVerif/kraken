@@ -42,7 +42,7 @@ open Kraken.AArch64
 
 private theorem unaligned_0x400001 : (0x400001 : Int64).toUInt64.toNat % 4 ≠ 0 := by decide
 
-private def arm64TrivialProg : _root_.Program :=
+private def arm64TrivialProg : Kraken.AArch64.Program :=
   [ .label "f"
   , .instr ⟨.W64, .RET (.low (.reg .X30) .W64)⟩ ]
 
@@ -63,7 +63,7 @@ theorem p1_9_alignedCodeLoaded_rejects_unaligned
 /-- `P1-9`: `Arm64V2CodeLoaded ArmXmlKrakenNoPageDecodeRel` rejects `0x400001` on any image with
 an instruction directive. -/
 theorem p1_9_codeLoaded_noPage_rejects_unaligned
-    (img : CodeImage) (h : _root_.Host) {k : Nat} {ins : _root_.Instr}
+    (img : CodeImage) (h : _root_.Host) {k : Nat} {ins : Kraken.AArch64.Instr}
     (hins : h.prog[k]? = some (.instr ins)) :
     ¬ Arm64.AsmV2.NativeBridge.Arm64V2CodeLoaded
         Arm64.AsmV2.NativeBridge.ArmXmlKrakenNoPageDecodeRel img 0x400001 h :=
@@ -189,7 +189,7 @@ private def samplePackedRo : PackedRodata :=
   | .ok p => p
   | .error _ => { bytes := ByteArray.empty, entries := [], maxAlign := 1 }
 
-private def arm64LoopRoProg : List _root_.Directive :=
+private def arm64LoopRoProg : List Kraken.AArch64.Directive :=
   [ .label "fn_ro"
   , .instr ⟨.W64, .ADRP (.low (.reg .X0) .W64) (.label "k_data")⟩
   , .instr ⟨.W64, .ADD_e (.low (.reg .X0) .W64) (.low (.reg .X0) .W64)
@@ -231,7 +231,7 @@ public theorem p1_10_arm64_toElf64InputRo_align16 (inp : Elf64Input)
 
 /-! ## 3. `P1-11`: Arm64 Relocated-Module (`lm.relocs ≠ []`) Soundness -/
 
-private def arm64RelocProg : List _root_.Directive :=
+private def arm64RelocProg : List Kraken.AArch64.Directive :=
   [ .label "caller"
   , .instr ⟨.W64, .ADRP (.low (.reg .X0) .W64) (.label "k_data")⟩
   , .instr ⟨.W64, .ADD_e (.low (.reg .X0) .W64) (.low (.reg .X0) .W64)
@@ -304,7 +304,7 @@ private def zeroPackedRo : PackedRodata :=
   | .ok p => p
   | .error _ => { bytes := ByteArray.empty, entries := [], maxAlign := 1 }
 
-private def arm64ZeroRoProg : List _root_.Directive :=
+private def arm64ZeroRoProg : List Kraken.AArch64.Directive :=
   [ .label "use_empty_ro"
   , .instr ⟨.W64, .ADRP (.low (.reg .X0) .W64) (.label "empty_ro")⟩
   , .instr ⟨.W64, .ADD_e (.low (.reg .X0) .W64) (.low (.reg .X0) .W64)

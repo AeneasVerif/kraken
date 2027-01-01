@@ -29,6 +29,7 @@ namespace LeanQbeTest.T.Amd64FrameTest
 
 open LeanQbe.T
 open LeanQbe.T.Amd64
+open Kraken.X64
 open Kraken.X64.Parser
 open Std Std.ExtHashMap
 

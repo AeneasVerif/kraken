@@ -73,8 +73,8 @@ private theorem flatten5_parts {α : Type} {x0 x1 x2 x3 x4 : List α}
 run_cmd do
   let ns ← Lean.getCurrNamespace
   let planNs := `LeanQbeTest.T.Lk4fSingleFileX64TcPlan
-  let dirTy := Lean.mkConst ``_root_.Directive
-  let progTy := Lean.mkConst ``_root_.Program
+  let dirTy := Lean.mkConst ``Kraken.X64.Directive
+  let progTy := Lean.mkConst ``Kraken.X64.Program
   let nilDir := Lean.mkApp (Lean.mkConst ``List.nil [.zero]) dirTy
   let appC := Lean.mkApp (Lean.mkConst ``List.append [.zero]) dirTy
   let nFns : Nat := lkSfTcX64PlanMeta.foldl (fun acc p => acc + p.2) 0
@@ -196,7 +196,7 @@ run_cmd do
       name := ns ++ `lkSfTcX64AllCode_eq_tcChunks, levelParams := [],
       type := thmTy, value := fullPf })
 
-@[expose] def lkSfRtX64Chunks : List _root_.Program :=
+@[expose] def lkSfRtX64Chunks : List Kraken.X64.Program :=
   [ lkSfRtX64_g0_code, lkSfRtX64_g1_code, lkSfRtX64_g2_code, lkSfRtX64_g3_code
   , lkSfRtX64_g4_code, lkSfRtX64_g5_code, lkSfRtX64_g6_code, lkSfRtX64_g7_code
   , lkSfRtX64_g8_code, lkSfRtX64_g9_code, lkSfRtX64_g10_code, lkSfRtX64_g11_code
@@ -204,11 +204,11 @@ run_cmd do
   , lkSfRtX64_g16_code, lkSfRtX64_g17_code, lkSfRtX64_g18_code, lkSfRtX64_g19_code
   , lkSfRtX64_g20_code, lkSfRtX64_g21_code ]
 
-@[expose] def lkSfIndX64Chunks : List _root_.Program :=
+@[expose] def lkSfIndX64Chunks : List Kraken.X64.Program :=
   [ lkSfIndX64_g0_code, lkSfIndX64_g1_code, lkSfIndX64_g2_code
   , lkSfIndX64_g3_code, lkSfIndX64_g4_code, lkSfIndX64_g5_code ]
 
-@[expose] def lkSfAdX64Chunks : List _root_.Program :=
+@[expose] def lkSfAdX64Chunks : List Kraken.X64.Program :=
   [ lkSfAdX64_g0_code, lkSfAdX64_g1_code, lkSfAdX64_g2_code, lkSfAdX64_g3_code ]
 
 theorem lkSfRtX64AllCode_eq_chunks : lkSfRtX64AllCode = lkSfRtX64Chunks.flatten :=
@@ -227,7 +227,7 @@ theorem lkSfAdX64AllCode_eq_chunks : lkSfAdX64AllCode = lkSfAdX64Chunks.flatten 
   flatten4 lkSfAdX64_g0_code lkSfAdX64_g1_code lkSfAdX64_g2_code lkSfAdX64_g3_code
 
 /-- Exact `43`-chunk partition of the `899`-fn SingleFile x86-64 stream `lkSfX64AllCode`. -/
-@[expose] noncomputable def lkSfX64Chunks : List _root_.Program :=
+@[expose] noncomputable def lkSfX64Chunks : List Kraken.X64.Program :=
   [ lkSfRtX64_g0_code, lkSfRtX64_g1_code, lkSfRtX64_g2_code, lkSfRtX64_g3_code
   , lkSfRtX64_g4_code, lkSfRtX64_g5_code, lkSfRtX64_g6_code, lkSfRtX64_g7_code
   , lkSfRtX64_g8_code, lkSfRtX64_g9_code, lkSfRtX64_g10_code, lkSfRtX64_g11_code

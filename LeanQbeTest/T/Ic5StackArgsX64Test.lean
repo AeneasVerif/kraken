@@ -37,6 +37,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Ic5StackArgsX64
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbeTest.T.Ic5StackArgs LeanQbeTest.T.Ic5StackArgsDualCommon
 
@@ -55,12 +56,12 @@ private abbrev ic5X64Hints : List Amd64.x64Target.toIsa.Hints :=
       ic5Module.fns.map (buildLinearStackHints Amd64.x64Target.toIsa)
     return Lean.toExpr hs
 
-private def ic5X64CompileRes : Except String (List _root_.Directive × List (Sym × Nat)) :=
+private def ic5X64CompileRes : Except String (List Kraken.X64.Directive × List (Sym × Nat)) :=
   compileModuleTablesStack Amd64.x64Target.toIsa Amd64.x64LegalTarget
     Amd64.x64Target.frame.raBytes [] [] 0 ic5Tables ic5Module.fns ic5X64Hints
 
 private def ic5X64AllCheckFn
-    (res : Except String (List _root_.Directive × List (Sym × Nat))) : Bool :=
+    (res : Except String (List Kraken.X64.Directive × List (Sym × Nat))) : Bool :=
   match res with
   | .error _ => false
   | .ok (code, bounds) =>
@@ -70,7 +71,7 @@ private def ic5X64AllCheckFn
     Amd64.Native.noBareRelLabelProg code
 
 private theorem ic5X64AllCheck_parts
-    {res : Except String (List _root_.Directive × List (Sym × Nat))}
+    {res : Except String (List Kraken.X64.Directive × List (Sym × Nat))}
     (h : ic5X64AllCheckFn res = true) :
     checkCompileTablesResultWithLabels Amd64.x64Target.frame.label
       Amd64.x64Layout.labelsNodup Amd64.x64Layout.progSmall
@@ -91,7 +92,7 @@ private noncomputable def ic5X64Cert :
       Amd64.x64LabelClean ic5Module ic5Tables [] [] 0 2048 :=
   LinkedCertTablesStack.ofCheckWithLabels ic5X64Hints (ic5X64AllCheck_parts ic5X64AllCheck_ok).1
 
-private def ic5X64Code : List _root_.Directive := extractCode ic5X64CompileRes
+private def ic5X64Code : List Kraken.X64.Directive := extractCode ic5X64CompileRes
 
 private theorem ic5X64Code_noBareRel : Amd64.Native.noBareRelLabelProg ic5X64Code = true :=
   (ic5X64AllCheck_parts ic5X64AllCheck_ok).2

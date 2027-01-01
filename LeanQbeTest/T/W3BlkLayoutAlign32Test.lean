@@ -66,7 +66,7 @@ private def xJcc (cc : CondCode) (s : String) : Directive :=
 private def xCall (s : String) : Directive :=
   .instr (.regular .W64 .W64 (.call (.rel (.sub (.label s) .after_current_instruction))))
 private def xRet : Directive := .instr (.regular .W64 .W64 .ret)
-private def xNop : Directive := .instr (.regular .W64 .W64 (.nop 1))
+private def xNop : Directive := .instr (.regular .W64 .W64 .nop)
 
 /-! ## 1. `W3-BLKLAYOUT-COLD-INVERT` Kernel-Reducible (`rfl` / `decide`) Checks -/
 

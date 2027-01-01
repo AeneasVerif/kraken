@@ -19,6 +19,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.CopyWidenArm64Test
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbeTest.T.CopyWidenTest
 
 private def isLdpDir : Directive → Bool

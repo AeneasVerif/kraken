@@ -31,6 +31,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.AsmLiftArm64
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbeTest.T.AsmLift
 
 public section

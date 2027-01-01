@@ -122,12 +122,12 @@ private noncomputable def vmCs4 : List (CompiledChunk armTarget armLegalTarget [
 private noncomputable def vmCs5 : List (CompiledChunk armTarget armLegalTarget [] 0) :=
   s5Cert.chunks
 
-private noncomputable def vmDs0 : _root_.Program := chunksCode vmCs0
-private noncomputable def vmDs1 : _root_.Program := chunksCode vmCs1
-private noncomputable def vmDs2 : _root_.Program := chunksCode vmCs2
-private noncomputable def vmDs3 : _root_.Program := chunksCode vmCs3
-private noncomputable def vmDs4 : _root_.Program := chunksCode vmCs4
-private noncomputable def vmDs5 : _root_.Program := chunksCode vmCs5
+private noncomputable def vmDs0 : Kraken.AArch64.Program := chunksCode vmCs0
+private noncomputable def vmDs1 : Kraken.AArch64.Program := chunksCode vmCs1
+private noncomputable def vmDs2 : Kraken.AArch64.Program := chunksCode vmCs2
+private noncomputable def vmDs3 : Kraken.AArch64.Program := chunksCode vmCs3
+private noncomputable def vmDs4 : Kraken.AArch64.Program := chunksCode vmCs4
+private noncomputable def vmDs5 : Kraken.AArch64.Program := chunksCode vmCs5
 
 private theorem jitEmitArm64Chunks_eq :
     jitEmitArm64Cert.chunks = vmCs0 ++ (vmCs1 ++ (vmCs2 ++ (vmCs3 ++ (vmCs4 ++ vmCs5)))) := rfl

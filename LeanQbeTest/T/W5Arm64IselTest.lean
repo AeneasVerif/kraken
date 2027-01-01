@@ -28,6 +28,7 @@ section
 
 namespace LeanQbeTest.T.W5Arm64IselTest
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.Arm64DirPreds
 

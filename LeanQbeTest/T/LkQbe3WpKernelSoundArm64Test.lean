@@ -30,6 +30,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.LkQbe3WpKernelSoundArm64Test
 
+open Kraken.AArch64
 open LeanQbe.T
 open LeanQbe.T.Native
 open LeanQbe.T.BenchmarkCertKit

@@ -107,7 +107,7 @@ theorem lkSfCoreVmX64_bound_le_indMv :
   rw [lkSfRtX64Cert_bound_eq]
   exact hle lkSfRtX64AllBnds "lk_sf_corevm_exec_cb" 1024 (by t_kernel_rfl)
 
-theorem lkSfRtX64_noBareRel_append (a b : _root_.Program)
+theorem lkSfRtX64_noBareRel_append (a b : Kraken.X64.Program)
     (ha : Amd64.Native.noBareRelLabelProg a = true)
     (hb : Amd64.Native.noBareRelLabelProg b = true) :
     Amd64.Native.noBareRelLabelProg (a ++ b) = true := by

@@ -35,6 +35,7 @@ section
 
 namespace LeanQbeTest.T.SegCertToyTestX64
 
+open Kraken.X64
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.SegCertToy LeanQbeTest.T.SegCertToyTest
 

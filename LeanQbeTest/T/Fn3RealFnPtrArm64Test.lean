@@ -38,6 +38,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Fn3RealFnPtrArm64Test
 
+open Kraken.AArch64
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm LeanQbe.T.AsmV2.Elf64Sound
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.Native LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.AsmV2.NativeBridge
@@ -57,14 +58,14 @@ private def armFn3Hints : List armIsa.Hints :=
     let hs := fn3_module.fns.map fun f => Spill.hints armIsa f []
     return Lean.toExpr hs
 
-private def armFn3Raw : List _root_.Directive × List (Sym × Nat) :=
+private def armFn3Raw : List Kraken.AArch64.Directive × List (Sym × Nat) :=
   by_elab
     match compileModuleGenDirectAux fn3Ctx armIsa armIsa.frame.raBytes [] [] 0
         fn3_module.fns armFn3Hints with
     | .ok p => return Lean.toExpr p
     | .error e => throwError "armFn3Raw compile failed: {e}"
 
-private def armFn3Code : List _root_.Directive := armFn3Raw.1
+private def armFn3Code : List Kraken.AArch64.Directive := armFn3Raw.1
 private def armFn3Bounds : List (Sym × Nat) := armFn3Raw.2
 
 private def armFn3Cert : DirectCertGen armTarget fn3Ctx fn3_module [] [] 0 2048 :=
@@ -166,7 +167,7 @@ private def armCtHints : List armIsa.Hints :=
     let hs := fn3ct_module.fns.map fun f => Spill.hints armIsa f []
     return Lean.toExpr hs
 
-private def armCtCode : List _root_.Directive :=
+private def armCtCode : List Kraken.AArch64.Directive :=
   by_elab
     match compileModuleGenDirectAux ctCtx armIsa armIsa.frame.raBytes [] [] 0
         fn3ct_module.fns armCtHints with

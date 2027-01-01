@@ -35,6 +35,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Amd64ImageCheckTest
 
+open Kraken.X64
 open Lean Lean.Meta
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Asm
 open Kraken (Labels)
@@ -44,11 +45,11 @@ open LeanQbe.T.Examples.LratBytes
 
 /-! ## 1. Small Multi-Entry Program -/
 
-private def ins (op : Operation .W64) : _root_.Directive := .instr (.regular .W64 .W64 op)
+private def ins (op : Operation .W64) : Kraken.X64.Directive := .instr (.regular .W64 .W64 op)
 
 /-- Two exported functions; `main_fn` calls `helper_fn`, branches over a RIP-relative load of
 `L_data`, and is followed by raw bytes and data words. -/
-def smallProg : _root_.Program :=
+def smallProg : Kraken.X64.Program :=
   [ .label "main_fn"
   , ins (.call (.rel (.sub (.label "helper_fn") .after_current_instruction)))
   , ins (.jcc .z "L_done")
@@ -193,8 +194,8 @@ x64_native_image badEntry := [.label "f", ins .ret] exports ["g"]
 
 /-! ## 6. Deferred Sorted Shards & Flatten Helpers -/
 
-private def smallChunk0 : _root_.Program := smallProg.take 6
-private def smallChunk1 : _root_.Program := smallProg.drop 6
+private def smallChunk0 : Kraken.X64.Program := smallProg.take 6
+private def smallChunk1 : Kraken.X64.Program := smallProg.drop 6
 
 private theorem smallProg_eq_flatten :
     smallProg = [smallChunk0, smallChunk1].flatten := by
@@ -233,8 +234,8 @@ theorem smallDefImg_host_prog (base : Int64) :
   x64V2HostOfChain_prog smallProg_eq_flatten smallDefImg.shift_ok smallDefImg.len_lt
     smallDefSorted smallDefMeta.entriesOk smallDefMeta.entryNamesOk smallDefImg.chain base
 
-private def cleanChunk0 : _root_.Program := [.label "f", ins .ret]
-private def cleanChunk1 : _root_.Program :=
+private def cleanChunk0 : Kraken.X64.Program := [.label "f", ins .ret]
+private def cleanChunk1 : Kraken.X64.Program :=
   [.label "g", ins (.mov (.reg (.low .rax .W64)) (.imm (.int64 1))), ins .ret]
 
 theorem cleanChunks_abiClean :

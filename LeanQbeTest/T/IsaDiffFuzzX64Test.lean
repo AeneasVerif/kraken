@@ -271,8 +271,9 @@ private def runAstWave2Suite : IO Nat := do
       | .W128 => .xmm .mm1 | .W256 => .ymm .mm1 | .W512 => .zmm .mm1
     let r2 : AvxReg aw := match aw with
       | .W128 => .xmm .mm2 | .W256 => .ymm .mm2 | .W512 => .zmm .mm2
-    let addI : Instr := .avx .W64 aw (.vpaddd (.avx rx) (.avx r1) (.avx r2))
-    let xorI : Instr := .avx .W64 aw (.vpternlogd (.avx r1) (.avx r2) (.avx r2) (.int64 0x3c))
+    let addI : Instr := .avx .W64 aw (.vpadd .W32 (.avx rx) (.avx r1) (.avx r2))
+    let xorI : Instr :=
+      .avx .W64 aw (.vpternlog .W32 (.avx r1) (.avx r2) (.avx r2) (.int64 0x3c))
     let _ ← IO.ofExcept (runStraightLineAst init addI)
     let outX ← IO.ofExcept (runStraightLineAst init xorI)
     if (outX.zmms.get r1) != (v1 ^^^ v2) then
