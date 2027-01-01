@@ -1,0 +1,666 @@
+{
+  "_status": "DEPRECATED_REV_C_SUPERSEDED_BY_REV_E_SEE_rev_e_pin_contracts.json",
+  "project": "BaoInk-X4P Rev C \u2014 Verified Dual-CPU (Baochip-1x + TTIHP27a) + ESP32-C5 Exact X4-2 PRO V07 Drop-In Replacement Mainboard for XTEink X4 Pro",
+  "target_device": {
+    "name": "XTEink X4 Pro (FCC ID: 2BTR9-X4PRO, OEM PCB: X4-2 PRO V07 4.28)",
+    "enclosure_mm": {
+      "width": 69.0,
+      "height": 111.0,
+      "thickness": 5.95
+    },
+    "pcb_outline_mm": {
+      "width": 62.8,
+      "height": 45.5,
+      "thickness": 0.8,
+      "layers": 6,
+      "stackup": "6-layer HDI (ENIG, 0.15/0.25mm filled VIP for 0.40mm WLCSP-71; dual-sided F.Cu <=1.50mm, B.Cu <=0.75mm)",
+      "topology": "4-arc-cutout MagSafe ring-bridged mainboard (top 41% of chassis above TW 236257 battery)",
+      "magsafe_ring": {
+        "cx": 31.4,
+        "cy": 24.0,
+        "r_in": 21.4,
+        "r_out": 27.5,
+        "bridge_y": [
+          19.2,
+          23.8
+        ]
+      },
+      "battery_bay_below_pcb_mm": {
+        "model": "TW 236257",
+        "w": 62.0,
+        "h": 57.0,
+        "z": 2.3,
+        "mah": 1100,
+        "wh": 4.18,
+        "v_nom": 3.8,
+        "v_max": 4.35
+      }
+    },
+    "display": {
+      "module": "SE0428NQW02-MWS-A0 / GDEY0426T82",
+      "fpc": "SE0428NQW01-FPC-B (24-pin 0.5mm ZIF, bottom-center of central island, Pin 1 on left)",
+      "resolution": [
+        800,
+        480
+      ],
+      "controllers": [
+        "SSD1677",
+        "UC8179",
+        "UC8279"
+      ],
+      "spi_mode": 0,
+      "spi_clock_hz": 16000000,
+      "boost_circuit": {
+        "mosfet": "Si1308EDL (SOT-323, Vds>=30V, Vgs_th<=1.5V)",
+        "diodes": "3x MBR0530 (SOD-123, 30V 0.5A Schottky)",
+        "inductor_ssd1677": "47uH >=500mA (SWPA3015S470MT \u2014 verified '470' on OEM X4-2 PRO V07)",
+        "inductor_uc8179": "10uH 1A (NR3015, selectable BOM option; OEM UC8279D runs 47uH + 2R20)",
+        "r_ese_jumper": {
+          "SSD1677": "2.2 Ohm 1% 0603 (verified '2R20' on OEM)",
+          "UC8179_UC8279": "0.47 Ohm 1% 0603"
+        },
+        "r_gdr_pulldown": "1M Ohm 0402",
+        "hv_caps": "6x 4.7uF 25V X5R 0603/0805 (CFLY, VGH, VGL, VSH1, VSH2, VSL) + 1uF 25V X7R (VCOM) + 1uF 25V (VCI) + 1uF 10V (VDD 1.8V internal reg \u2014 NEVER tie to 3.3V!)"
+      }
+    },
+    "touch": {
+      "ic": "Goodix GT911 (Chip-on-Flex mounted on MY181FPCC ribbon \u2014 flat 8x13mm F.Cu landing zone directly below J_TOUCH)",
+      "fpc": "FH34SRJ-6S-0.5SH 6-pin 0.5mm ZIF (mid-left central island, Pin 1 left -> Pin 6 right)",
+      "verified_fpc_pinout": [
+        "1:GND",
+        "2:RST",
+        "3:SCL",
+        "4:SDA",
+        "5:INT",
+        "6:VDD"
+      ],
+      "i2c_addr_default": "0x5D",
+      "i2c_addr_alt": "0x14",
+      "power_active_low": true,
+      "swap_xy": true,
+      "flip_x": false,
+      "flip_y": true,
+      "has_home_key": true
+    },
+    "fuel_gauge": {
+      "ic": "CellWise CW2017",
+      "i2c_addr": "0x63",
+      "battery_mah": 1100,
+      "battery_model": "TW 236257 (3.8V nom / 4.35V HV-LiPo)",
+      "vcell_formula": "(raw14 * 5 + 8) >> 4"
+    },
+    "rtc": {
+      "ic": "BM8563 / PCF8563BS (0.75mm HVSON-8) + Baochip-1x internal 32.768kHz RTC",
+      "i2c_addr": "0x51"
+    },
+    "frontlight": {
+      "fpc": "FH34SRJ-6S-0.5SH 6-pin 0.5mm ZIF on bottom-left wing (MY181LFPCB-20260630)",
+      "channels": [
+        "COOL",
+        "WARM"
+      ],
+      "pwm_hz": 25000,
+      "pwm_bits": 10,
+      "gamma": 1.6554,
+      "active_high": true,
+      "deep_sleep_park": "LOW"
+    },
+    "sd_card": {
+      "position": "Top-center push-push slot (x=31.4, y=6.2mm, flush with top edge)",
+      "mode": "4-wire SPI (mandatory: bypasses Baochip-1x 3 SDIO RTL bugs)",
+      "power_active_low": true,
+      "mount_retry_pulse_ms": [
+        80,
+        120
+      ]
+    },
+    "usb": {
+      "connector": "J_POGO_FPC 8-pin 0.5mm ZIF beside J_EPD mating stock X4-2 PRO V05 RH flex to bottom-edge 4-pin magnetic pogo bar",
+      "controller": "Baochip-1x Corigine UDC USB 2.0 HS 480Mbps (TRB rings)",
+      "se0_switch": "EMS4000RSW DPDT controlled by PC13"
+    },
+    "network_coproc": {
+      "ic": "ESP32-C5 (QFN-48 6x6x0.85mm, upper-left central island -> 50-ohm CPWG across left bridge to 45-deg top-left ceramic antenna)",
+      "transport": "ESP-Hosted SPI over Baochip-1x BIO Core 0/1 (BIO4..BIO7) + HANDSHAKE/DATA_READY",
+      "power_gated": true
+    }
+  },
+  "power_rails": {
+    "VBUS_5V": {
+      "nominal_v": 5.0,
+      "source": "J_POGO_FPC.1-2 (X4-2 PRO V05 RH bottom pogo flex)",
+      "max_ma": 1100
+    },
+    "VBAT_1S": {
+      "nominal_v": 3.8,
+      "range_v": [
+        3.0,
+        4.35
+      ],
+      "source": "TW 236257 1100mAh 4.35V HV-LiPo + BQ25185DLHR (R_ILIM_VSET=33.0k -> 4.35V / 1100mA, R_ISET=604R -> 497mA)"
+    },
+    "VSYS": {
+      "nominal_v": 4.2,
+      "range_v": [
+        3.2,
+        4.5
+      ],
+      "source": "BQ25185DLHR PowerPath regulated SYS output"
+    },
+    "VDD_3V3": {
+      "nominal_v": 3.318,
+      "source": "U_BUCK3V3 MT3406 (Rtop=453k 1%, Rbot=100k 1%, L=2.2uH)",
+      "range_v": [
+        3.264,
+        3.373
+      ],
+      "loads": [
+        "Baochip-1x V3.3IN/V3.3RR/VDDIO",
+        "TTIHP27a IOVDD",
+        "EPD VCI/VDDIO (gated)",
+        "Touch/SD/WiFi load switches",
+        "BM8563"
+      ]
+    },
+    "VDD_0V86_BAO": {
+      "nominal_v": 0.8592,
+      "source": "U_BUCK0V86 MT3406 (Rtop=43.2k 1%, Rbot=100k 1%, L=2.2uH)",
+      "range_v": [
+        0.8541,
+        0.8644
+      ],
+      "loads": [
+        "Baochip-1x VDD.85 (A4/E7/F7) + VDDAO (E6)"
+      ]
+    },
+    "VDD_2V5_BAO_INT": {
+      "nominal_v": 2.55,
+      "source": "Baochip-1x U1.C1 internal LDO (2.2uF X5R to GND)",
+      "loads": [
+        "Internal PLL/ADC only"
+      ]
+    },
+    "VDD_1V25_TT": {
+      "nominal_v": 1.25,
+      "source": "U_LDO1V25 TLV75801PDRVR (WSON-6, C2876308, 1.250 V; +50mV Track S1xS5 trim >0.95V 6-sigma SRAM floor)",
+      "range_v": [
+        1.23,
+        1.27
+      ],
+      "loads": [
+        "TTIHP27a VPWR"
+      ]
+    },
+    "VDD_3V3_PERIPH": {
+      "nominal_v": 3.3,
+      "source": "Q_PERIPH P-MOSFET (enabled by PERIPH_RAIL_LATCH or TT_AON_LATCH)",
+      "loads": [
+        "EPD VCI/VDDIO + Boost L_EPD",
+        "Touch switch input"
+      ]
+    },
+    "VDD_3V3_TOUCH": {
+      "nominal_v": 3.3,
+      "source": "Q_TOUCH P-MOSFET (active-LOW TOUCH_PWR_EN#)",
+      "loads": [
+        "GT911 Touch FPC"
+      ]
+    },
+    "VDD_3V3_SD": {
+      "nominal_v": 3.3,
+      "source": "Q_SD P-MOSFET (active-LOW SD_PWR_EN#)",
+      "loads": [
+        "microSD slot"
+      ]
+    },
+    "VDD_3V3_WIFI": {
+      "nominal_v": 3.3,
+      "source": "Q_WIFI TPS22918 load switch (active-LOW WIFI_PWR_EN#)",
+      "loads": [
+        "ESP32-C5 3V3 (0uA offline)"
+      ]
+    },
+    "EPD_VGH": {
+      "nominal_v": 20.0,
+      "source": "External COG boost D3 cathode + 4.7uF/25V",
+      "loads": [
+        "J_EPD.21"
+      ]
+    },
+    "EPD_VGL": {
+      "nominal_v": -20.0,
+      "source": "External COG inverting pump D1 anode + 4.7uF/25V",
+      "loads": [
+        "J_EPD.23"
+      ]
+    },
+    "EPD_VDD_1V8_INT": {
+      "nominal_v": 1.8,
+      "source": "Panel internal reg out J_EPD.18 + 1uF/25V to GND (NEVER tie to 3.3V!)",
+      "loads": [
+        "Internal panel logic only"
+      ]
+    }
+  },
+  "baochip1x_pins": {
+    "package": "WLCSP-71_9x8_4.062x3.762mm",
+    "clock_48m": {
+      "H1": "X48MI",
+      "H2": "X48MO",
+      "xtal": "48.000MHz 3225 + 2x 33pF C0G + 4.7M"
+    },
+    "clock_32k": {
+      "B3": "X32KIN",
+      "B4": "X32KOUT",
+      "xtal": "32.768kHz 2012 + 2x 12pF C0G"
+    },
+    "usb": {
+      "A2": "USB_D+",
+      "B1": "USB_D-",
+      "se0_switch_ctrl": "PC13 (D1)"
+    },
+    "reset_test": {
+      "H5": "AORSTn",
+      "E5": "XRSTn",
+      "D5": "WMS (TIED_GND)",
+      "D3": "DUART (TP)"
+    },
+    "gpio_map": {
+      "PC11_F1": {
+        "net": "SD_CLK",
+        "af": "AF1 SPIM1_CLK_A",
+        "domain": "VDD_3V3"
+      },
+      "PC7_H7": {
+        "net": "SD_MOSI",
+        "af": "AF1 SPIM1_SD0_A",
+        "domain": "VDD_3V3"
+      },
+      "PC8_H6": {
+        "net": "SD_MISO",
+        "af": "AF1 SPIM1_SD1_A",
+        "domain": "VDD_3V3"
+      },
+      "PC12_E1": {
+        "net": "SD_CS_N",
+        "af": "AF1 SPIM1_CSN0_A",
+        "domain": "VDD_3V3"
+      },
+      "PC9_H3": {
+        "net": "SD_PWR_EN_N",
+        "af": "AF0 GPIO (active-LOW)",
+        "domain": "VDD_3V3"
+      },
+      "PC10_G1": {
+        "net": "SD_CD_N",
+        "af": "AF0 GPIO",
+        "domain": "VDD_3V3"
+      },
+      "PC13_D1": {
+        "net": "USB_SE0_PROG_N",
+        "af": "AF0 GPIO + SW_PROG + EMS4000RSW.SEL",
+        "domain": "VDD_3V3"
+      },
+      "PC0_F9": {
+        "net": "BAO_EPD_SCLK",
+        "af": "AF2 SPIM2_CLK_B / BIO16",
+        "domain": "VDD_3V3"
+      },
+      "PC1_G9": {
+        "net": "BAO_EPD_MOSI",
+        "af": "AF2 SPIM2_SD0_B / BIO17",
+        "domain": "VDD_3V3"
+      },
+      "PC2_H9": {
+        "net": "BAO_EPD_MISO",
+        "af": "AF2 SPIM2_SD1_B / BIO18",
+        "domain": "VDD_3V3"
+      },
+      "PC3_H8": {
+        "net": "BAO_EPD_CS_N",
+        "af": "AF2 SPIM2_CSN0_B / BIO19",
+        "domain": "VDD_3V3"
+      },
+      "PC4_E8": {
+        "net": "BAO_EPD_DC_N",
+        "af": "AF0 GPIO / BIO20",
+        "domain": "VDD_3V3"
+      },
+      "PC14_D2": {
+        "net": "BAO_EPD_RST_N",
+        "af": "AF0 GPIO / BIO30",
+        "domain": "VDD_3V3"
+      },
+      "PC15_C2": {
+        "net": "EPD_BUSY",
+        "af": "AF0 GPIO + INTCR0",
+        "domain": "VDD_3V3"
+      },
+      "PC5_E3": {
+        "net": "TT_SEL_INC",
+        "af": "AF0 GPIO (Rev B QFN mux)",
+        "domain": "VDD_3V3"
+      },
+      "PC6_F4": {
+        "net": "TT_SEL_RST_N",
+        "af": "AF0 GPIO (Rev B QFN mux)",
+        "domain": "VDD_3V3"
+      },
+      "PB0_D6": {
+        "net": "TOUCH_PWR_EN_N",
+        "af": "AF0 GPIO (active-LOW)",
+        "domain": "VDD_3V3"
+      },
+      "PB1_A9": {
+        "net": "BAO_FL_COOL_PWM",
+        "af": "AF3 PWM1[1] (25kHz 10b)",
+        "domain": "VDD_3V3"
+      },
+      "PB2_A8": {
+        "net": "BAO_FL_WARM_PWM",
+        "af": "AF3 PWM1[2] (25kHz 10b)",
+        "domain": "VDD_3V3"
+      },
+      "PB3_A7": {
+        "net": "FL_BOOST_EN",
+        "af": "AF0 GPIO (active-HIGH)",
+        "domain": "VDD_3V3"
+      },
+      "PB4_A6": {
+        "net": "WIFI_SPI_CLK",
+        "af": "BIO4 (700MHz BIO SPI Master)",
+        "domain": "VDD_3V3"
+      },
+      "PB5_A5": {
+        "net": "WIFI_SPI_MOSI",
+        "af": "BIO5 (700MHz BIO SPI Master)",
+        "domain": "VDD_3V3"
+      },
+      "PB6_B5": {
+        "net": "WIFI_SPI_MISO",
+        "af": "BIO6 (700MHz BIO SPI Master)",
+        "domain": "VDD_3V3"
+      },
+      "PB7_B6": {
+        "net": "WIFI_SPI_CS_N",
+        "af": "BIO7 (700MHz BIO SPI Master)",
+        "domain": "VDD_3V3"
+      },
+      "PB8_B8": {
+        "net": "WIFI_HANDSHAKE",
+        "af": "AF0 GPIO + INTCR1",
+        "domain": "VDD_3V3"
+      },
+      "PB9_C8": {
+        "net": "WIFI_DATA_READY",
+        "af": "AF0 GPIO + INTCR2",
+        "domain": "VDD_3V3"
+      },
+      "PB10_D8": {
+        "net": "WIFI_CHIP_PU",
+        "af": "AF0 GPIO",
+        "domain": "VDD_3V3"
+      },
+      "PB11_B9": {
+        "net": "I2C0_SCL",
+        "af": "AF1 I2C0_SCL_B (400kHz shared)",
+        "domain": "VDD_3V3"
+      },
+      "PB12_C9": {
+        "net": "I2C0_SDA",
+        "af": "AF1 I2C0_SDA_B (400kHz shared)",
+        "domain": "VDD_3V3"
+      },
+      "PB13_D9": {
+        "net": "DBG_UART2_RX",
+        "af": "AF1 UART2_RX_B (console)",
+        "domain": "VDD_3V3"
+      },
+      "PB14_E9": {
+        "net": "DBG_UART2_TX",
+        "af": "AF1 UART2_TX_B (console)",
+        "domain": "VDD_3V3"
+      },
+      "PB15_G6": {
+        "net": "WIFI_PWR_EN_N",
+        "af": "AF0 GPIO (active-LOW)",
+        "domain": "VDD_3V3"
+      },
+      "PA0_C6": {
+        "net": "TOUCH_RST_N",
+        "af": "AF0 GPIO (KPC disabled)",
+        "domain": "VDD_3V3"
+      },
+      "PA1_F2": {
+        "net": "TOUCH_INT_N",
+        "af": "AF0 GPIO + INTCR3 (bi-dir strap)",
+        "domain": "VDD_3V3"
+      },
+      "PA2_F8": {
+        "net": "PERIPH_RAIL_LATCH",
+        "af": "AF0 GPIO (active-HIGH)",
+        "domain": "VDD_3V3"
+      },
+      "PA3_F3": {
+        "net": "TT_TO_BAO_UART_RX",
+        "af": "AF1 UART0_RX_A",
+        "domain": "VDD_3V3"
+      },
+      "PA4_G3": {
+        "net": "BAO_TO_TT_UART_TX",
+        "af": "AF1 UART0_TX_A",
+        "domain": "VDD_3V3"
+      },
+      "PA5_C4": {
+        "net": "TT_RST_N",
+        "af": "AF0 GPIO (S4-VULN-1 guard)",
+        "domain": "VDD_3V3"
+      },
+      "PA6_F6": {
+        "net": "TT_CTRL_ENA",
+        "af": "AF0 GPIO (TT tile select)",
+        "domain": "VDD_3V3"
+      },
+      "PA7_D7": {
+        "net": "VBAT_DIV_ADC",
+        "af": "ADC3 (0.3-1.0V, PU disabled)",
+        "domain": "VDD_3V3"
+      },
+      "PF0_E2": {
+        "net": "AO_WAKE_N",
+        "af": "AO Wake (active-LOW: BTN_PWR# OR TT_BAO_WAKE#)",
+        "domain": "VDD_3V3"
+      },
+      "PF1_E4": {
+        "net": "USB_VBUS_WAKE_N",
+        "af": "AO Wake (active-LOW VBUS detect)",
+        "domain": "VDD_3V3"
+      },
+      "PF2_G4": {
+        "net": "BTN_UP_LEFT_N",
+        "af": "AF0 GPIO + INTCR4",
+        "domain": "VDD_3V3"
+      },
+      "PF3_G2": {
+        "net": "BTN_DN_RIGHT_N",
+        "af": "AF0 GPIO + INTCR5",
+        "domain": "VDD_3V3"
+      },
+      "PF4_G5": {
+        "net": "CHG_STAT",
+        "af": "AF0 GPIO + INTCR6 (active-HIGH)",
+        "domain": "VDD_3V3"
+      },
+      "PF5_G7": {
+        "net": "EPD_BUS_SEL_BAO",
+        "af": "AF0 GPIO (1=Baochip, 0=TTIHP27a)",
+        "domain": "VDD_3V3"
+      },
+      "PF6_G8": {
+        "net": "BTN_PWR_SENSE_N",
+        "af": "AF0 GPIO + INTCR7",
+        "domain": "VDD_3V3"
+      }
+    }
+  },
+  "ttihp27a_pins": {
+    "design": "tt_um_tv0bio_harvard (Pass-5D 1,264-FF ihp-sg13cmos5l)",
+    "bootPort": "00 (Stock TT QSPI PMOD; ui_in[7:6]=00 static across rst_n)",
+    "clock_hz": 48000000,
+    "vpwr_v": 1.25,
+    "iovdd_v": 3.318,
+    "abi_rules": [
+      "R84-H1",
+      "R87-M1 (uioBioEn[7:6]=0 when CS1#/CS2# populated)",
+      "R87-M2 (edgeSrcUio=0 + clearCause)",
+      "S4-VULN-1 (rst_n=0 on ena toggle)"
+    ],
+    "uio": {
+      "uio[0]": {
+        "net": "TT_FLASH_CS0_N",
+        "role": "W25Q128JV 16MB QSPI XIP Flash CS# (T4 RO)"
+      },
+      "uio[1]": {
+        "net": "TT_QSPI_SD0",
+        "role": "QSPI IO0 / RAW_SPI MOSI (Flash + PSRAM + EPD mux)"
+      },
+      "uio[2]": {
+        "net": "TT_QSPI_SD1",
+        "role": "QSPI IO1 / RAW_SPI MISO (Flash + PSRAM + EPD 1k half-duplex)"
+      },
+      "uio[3]": {
+        "net": "TT_QSPI_SCK",
+        "role": "QSPI SCK / RAW_SPI SCLK (24MHz w/ rxLate=1)"
+      },
+      "uio[4]": {
+        "net": "TT_QSPI_SD2",
+        "role": "QSPI IO2 (Flash + PSRAM)"
+      },
+      "uio[5]": {
+        "net": "TT_QSPI_SD3",
+        "role": "QSPI IO3 (Flash + PSRAM)"
+      },
+      "uio[6]": {
+        "net": "TT_PSRAM_CS1_N",
+        "role": "APS6404L 8MB QSPI PSRAM CS# (150+ cached pages; R87-M1 uioBioEn[6]=0)"
+      },
+      "uio[7]": {
+        "net": "TT_EPD_CS2_N",
+        "role": "RAW_SPI CS2# -> EPD mux CS# (rawCsHold=1 8/16/32b; R87-M1 uioBioEn[7]=0)"
+      }
+    },
+    "uo_out": {
+      "uo_out[0]": {
+        "net": "TT_EPD_DC_N",
+        "role": "BIO0 -> EPD mux D/C#"
+      },
+      "uo_out[1]": {
+        "net": "TT_EPD_RST_N",
+        "role": "BIO1 -> EPD mux RES#"
+      },
+      "uo_out[2]": {
+        "net": "TT_I2C_SCL_DRV",
+        "role": "BIO2 -> 2N7002DW N-MOSFET gate (1=pull I2C0_SCL LOW, 0/reset=Hi-Z)"
+      },
+      "uo_out[3]": {
+        "net": "TT_I2C_SDA_DRV",
+        "role": "BIO3 -> 2N7002DW N-MOSFET gate (1=pull I2C0_SDA LOW, 0/reset=Hi-Z)"
+      },
+      "uo_out[4]": {
+        "net": "TT_TO_BAO_UART_RX",
+        "role": "HW UART_TX (uoFunc=1) -> Baochip-1x PA3"
+      },
+      "uo_out[5]": {
+        "net": "TT_BAO_WAKE_N",
+        "role": "BIO-9 (bio9En=1) -> Open-drain AO_WAKE_N (Baochip PF0)"
+      },
+      "uo_out[6]": {
+        "net": "TT_ADC_FB",
+        "role": "qAdcAssist 1b SD feedback (adcFbEn=1, 47k/47k/2.2nF RC)"
+      },
+      "uo_out[7]": {
+        "net": "TT_FL_DAC_PWM",
+        "role": "qDacPwm10 DAC_MODE_PWM1 (dacPwmEn=1, 46.875kHz 9.84 ENOB frontlight)"
+      }
+    },
+    "ui_in": {
+      "ui_in[0]": {
+        "net": "EPD_BUSY",
+        "role": "EPD BUSY input (supports qwait WAIT_UI_EDGE/RISE; SSD1677 HIGH / UC81xx LOW)"
+      },
+      "ui_in[1]": {
+        "net": "I2C0_SDA",
+        "role": "Shared I2C0_SDA readback for SW I2C master (GT911/CW2017/BM8563)"
+      },
+      "ui_in[2]": {
+        "net": "TT_ADC_IN",
+        "role": "qAdcAssist comparator/RC input (pinSel=2, VBAT/NTC sense)"
+      },
+      "ui_in[3]": {
+        "net": "TT_WAKE_INT_N",
+        "role": "Wired-OR active-LOW wake (BTN_PWR#/BTN_UP#/BTN_DN#/TOUCH_INT#) -> WFE wake"
+      },
+      "ui_in[4]": {
+        "net": "BAO_TO_TT_UART_TX",
+        "role": "HW UART_RX (uartRxSel=4, idle HIGH) <- Baochip-1x PA4"
+      },
+      "ui_in[5]": {
+        "net": "TT_SYS_FAULT_IN",
+        "role": "HW faultIn (faultInSel=5, 100k PD to GND; active-HIGH emergency fault)"
+      },
+      "ui_in[6]": {
+        "net": "TT_BOOT_PORT0",
+        "role": "10k PD to GND (bootPort=00)"
+      },
+      "ui_in[7]": {
+        "net": "TT_BOOT_PORT1",
+        "role": "10k PD to GND (bootPort=00)"
+      }
+    }
+  },
+  "epd_bus_mux": {
+    "ic": "2x TS3A5018RSVR (ultra-thin 0.55mm UQFN-16 4-ch SPDT analog switch) + SN74LVC1G125DBVR (EPD half-duplex SDA->SD1 isolation gated by TT_EPD_CS2_N)",
+    "select_net": "EPD_BUS_SEL_BAO (Baochip PF5, 100k PD -> defaults 0 = TTIHP27a autonomous ownership while Baochip sleeps!)",
+    "muxed_signals": [
+      [
+        "EPD_SCLK",
+        "BAO_EPD_SCLK",
+        "TT_QSPI_SCK"
+      ],
+      [
+        "EPD_SDA",
+        "BAO_EPD_MOSI",
+        "TT_QSPI_SD0"
+      ],
+      [
+        "EPD_CS_N",
+        "BAO_EPD_CS_N",
+        "TT_EPD_CS2_N"
+      ],
+      [
+        "EPD_DC_N",
+        "BAO_EPD_DC_N",
+        "TT_EPD_DC_N"
+      ],
+      [
+        "EPD_RST_N",
+        "BAO_EPD_RST_N",
+        "TT_EPD_RST_N"
+      ],
+      [
+        "FL_COOL_PWM",
+        "BAO_FL_COOL_PWM",
+        "TT_FL_DAC_PWM"
+      ],
+      [
+        "FL_WARM_PWM",
+        "BAO_FL_WARM_PWM",
+        "TT_FL_DAC_PWM"
+      ]
+    ],
+    "shared_direct_inputs": [
+      "EPD_BUSY -> Baochip PC15 + TTIHP27a ui_in[0]"
+    ],
+    "half_duplex_readback": "1k resistor from EPD_SDA -> BAO_EPD_MISO (when S=1) and via SN74LVC1G125 (OE#=TT_EPD_CS2_N) -> TT_QSPI_SD1 (when S=0), ensuring ZERO loading on TT_QSPI_SD0/SD1 during Quad Flash/PSRAM 0xEB bursts!"
+  }
+}
