@@ -230,6 +230,7 @@ private theorem execBioDatapath_sw_shared (cid : CoreId) (sh : BioSharedState)
   | true =>
     simp only [hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hex
     rw [evalBioEffects_require_access_obs.2, mem_loadInt_empty_obs] at hex
+    rw [evalBioEffects_nonmem_store_toBytes (mw := .W32)] at hex
     dsimp only [evalBioEffects] at hex
     cases hex
     rfl

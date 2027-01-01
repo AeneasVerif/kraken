@@ -483,7 +483,7 @@ private theorem evalBioEffects_3_frame_congr {sh₁ sh₂ : BioSharedState}
     simp only [evalBioEffects, bioReadByte, bioReadHalf,
       bioReadWord32_congr_3 him hext hflt addr]
     exact ih _ _ him hext hflt
-  | @nonmem_store dmem addr bits v ret ih =>
+  | nonmem_store dmem addr bs ret ih =>
     simp only [evalBioEffects, bioWriteByte, bioWriteHalf, bioWriteWord32]
     have hStep : ∀ (w : BitVec 32) (strb : BitVec 4),
         let sh₁' := bioWriteMasked 3 sh₁ addr w strb
@@ -514,15 +514,16 @@ private theorem evalBioEffects_3_frame_congr {sh₁ sh₂ : BioSharedState}
           rcases hRec with ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11⟩
           exact ⟨r1, r2, r3, r4, fun c hc => (r5 c hc).trans (h4 c hc), r6.trans h5, r7.trans h6,
             r8.trans h7, r9.trans h8, r10.trans h9, r11.trans h10⟩
-    by_cases h8 : (bits == 8) = true
-    · simp only [h8, ↓reduceIte]
+    by_cases h1 : (bs.length == 1) = true
+    · simp only [h1, ↓reduceIte]
       exact hStep _ _
-    · by_cases h16 : (bits == 16) = true
-      · simp only [h8, h16, ↓reduceIte]
+    · by_cases h2 : (bs.length == 2) = true
+      · simp only [h1, h2, ↓reduceIte]
         exact hStep _ _
-      · simp only [h8, h16]
+      · simp only [h1, h2]
         exact hStep _ _
-  | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _ | undefined _ =>
+  | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _
+  | nonmem_rmw _ _ _ _ _ _ | undefined _ =>
     trivial
 
 private theorem execBioDatapath_3_frame_congr {sh₁ sh₂ : BioSharedState}
@@ -572,9 +573,9 @@ private def EffectsLocalRam : Kraken.RISCV.Effects 32 → Prop
   | .done _ => True
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     EffectsLocalRam (ok ())
-  | .nonmem_load dmem addr bits ret =>
-    isLocalRamAddr addr = true ∧ ∀ v : BitVec bits, EffectsLocalRam (ret v dmem)
-  | @Kraken.Effects.nonmem_store _ _ dmem addr _ _ ret =>
+  | .nonmem_load dmem addr _ ret =>
+    isLocalRamAddr addr = true ∧ ∀ bs : List UInt8, EffectsLocalRam (ret bs dmem)
+  | .nonmem_store dmem addr _ ret =>
     isLocalRamAddr addr = true ∧ EffectsLocalRam (ret dmem)
   | _ => True
 
@@ -604,7 +605,7 @@ private theorem evalBioEffects_localRam_frame_congr {cid : CoreId} {sh₁ sh₂ 
     simp only [evalBioEffects, bioReadByte, bioReadHalf, bioReadWord32_localRam hloc.1]
     rw [him]
     exact ih _ _ him (hloc.2 _)
-  | @nonmem_store dmem addr bits v ret ih =>
+  | nonmem_store dmem addr bs ret ih =>
     simp only [evalBioEffects, bioWriteByte, bioWriteHalf, bioWriteWord32]
     have hStep : ∀ (w : BitVec 32) (strb : BitVec 4),
         let sh₁' := bioWriteMasked cid sh₁ addr w strb
@@ -645,15 +646,16 @@ private theorem evalBioEffects_localRam_frame_congr {cid : CoreId} {sh₁ sh₂ 
             fun c hc => (r3 c hc).trans (Vec4.get_set_of_ne _ hc.symm _),
             fun c hc => (r4 c hc).trans (Vec4.get_set_of_ne _ hc.symm _),
             r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17, r18⟩
-    by_cases h8 : (bits == 8) = true
-    · simp only [h8, ↓reduceIte]
+    by_cases h1 : (bs.length == 1) = true
+    · simp only [h1, ↓reduceIte]
       exact hStep _ _
-    · by_cases h16 : (bits == 16) = true
-      · simp only [h8, h16, ↓reduceIte]
+    · by_cases h2 : (bs.length == 2) = true
+      · simp only [h1, h2, ↓reduceIte]
         exact hStep _ _
-      · simp only [h8, h16]
+      · simp only [h1, h2]
         exact hStep _ _
-  | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _ | undefined _ =>
+  | gp_unaligned _ _ | unimplemented _ | divide_error | unaligned_sp _
+  | nonmem_rmw _ _ _ _ _ _ | undefined _ =>
     trivial
 
 private theorem effectsLocalRam_require
@@ -1395,7 +1397,7 @@ theorem stepCore_preserves_fifoEvents_filter (cid : CoreId) (c : BioCoreState)
     | require_read_access _ _ ih | require_write_access _ _ ih | require_exec_access _ _ ih =>
       exact fun sh0 => ih () sh0
     | nonmem_load _ _ _ _ ih => exact fun sh0 => ih _ _ sh0
-    | @nonmem_store dmem a bits _ ret ih =>
+    | nonmem_store dmem a bs ret ih =>
       intro sh0
       simp only [evalBioEffects, bioWriteByte, bioWriteHalf, bioWriteWord32]
       have hS : ∀ w s, match evalBioEffects cid (bioWriteMasked cid sh0 a w s) (ret dmem) with
@@ -1409,13 +1411,13 @@ theorem stepCore_preserves_fifoEvents_filter (cid : CoreId) (c : BioCoreState)
           | some p =>
             rw [h3] at h2
             exact ⟨h2.1.trans h1.1, h2.2.trans h1.2⟩
-      by_cases h8 : (bits == 8) = true
-      · simp only [h8, ↓reduceIte]
+      by_cases h1 : (bs.length == 1) = true
+      · simp only [h1, ↓reduceIte]
         exact hS _ _
-      · by_cases h16 : (bits == 16) = true
-        · simp only [h8, h16, ↓reduceIte]
+      · by_cases h2 : (bs.length == 2) = true
+        · simp only [h1, h2, ↓reduceIte]
           exact hS _ _
-        · simp only [h8, h16]
+        · simp only [h1, h2]
           exact hS _ _
     | _ =>
       intro _

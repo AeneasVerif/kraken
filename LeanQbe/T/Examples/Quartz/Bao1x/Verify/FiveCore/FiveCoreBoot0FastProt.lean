@@ -239,11 +239,11 @@ private def EffPresDmem (pLo pHi : Nat) (dmem0 : Mem 32) : Effects 32 → Prop
   | .require_read_access _ ok => EffPresDmem pLo pHi dmem0 (ok ())
   | .require_write_access _ ok => EffPresDmem pLo pHi dmem0 (ok ())
   | .require_exec_access _ ok => EffPresDmem pLo pHi dmem0 (ok ())
-  | @Kraken.Effects.nonmem_load _ _ dmem _ w cont =>
-    ∀ v : BitVec w, EffPresDmem pLo pHi dmem0 (cont v dmem)
-  | @Kraken.Effects.nonmem_store _ _ dmem _ _ _ cont => EffPresDmem pLo pHi dmem0 (cont dmem)
+  | .nonmem_load dmem _ _ cont =>
+    ∀ bs : List UInt8, EffPresDmem pLo pHi dmem0 (cont bs dmem)
+  | .nonmem_store dmem _ _ cont => EffPresDmem pLo pHi dmem0 (cont dmem)
   | .unimplemented _ | .gp_unaligned _ _ | .divide_error | .unaligned_sp _
-  | @Kraken.Effects.undefined _ _ _ _ _ => True
+  | .nonmem_rmw .. | @Kraken.Effects.undefined _ _ _ _ _ => True
 
 private theorem evalEffectsMmio_presDmem {pLo pHi : Nat} {dmem0 : Mem 32} {env : MmioEnv 32}
     {s0 : MachineState 32} {t uCause : Nat} {log0 : List (MmioEvent 32)}
@@ -270,7 +270,8 @@ private theorem evalEffectsMmio_presDmem {pLo pHi : Nat} {dmem0 : Mem 32} {env :
   | gp_unaligned _ _ =>
     simp only [evalEffectsMmio, Option.some.injEq, Prod.mk.injEq] at hEval
     rcases hEval with ⟨rfl, rfl⟩; intro a _ _; simp [mModeTrap, hS0D]
-  | divide_error | unaligned_sp _ | undefined _ => simp [evalEffectsMmio] at hEval
+  | divide_error | unaligned_sp _ | nonmem_rmw _ _ _ _ _ _ | undefined _ =>
+    simp [evalEffectsMmio] at hEval
 
 private theorem ite_effPresDmem {c : Prop} [Decidable c] {pLo pHi : Nat} {dmem0 : Mem 32}
     {a b : Effects 32} (ha : EffPresDmem pLo pHi dmem0 a) (hb : EffPresDmem pLo pHi dmem0 b) :

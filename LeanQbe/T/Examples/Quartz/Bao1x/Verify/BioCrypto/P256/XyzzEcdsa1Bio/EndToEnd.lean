@@ -372,9 +372,9 @@ private theorem evalBioEffects_imems_eq_of_lw (shA : BioSharedState)
               (BitVec.signExtend 32 (BitVec.ofInt 32 i)) fun d' =>
                 Kraken.Effects.done { data := d', pc := nextPc64 }
           | none =>
-            Kraken.Effects.nonmem_load ∅ addr 32 fun v dmem =>
+            Kraken.Effects.nonmem_load ∅ addr 4 fun bs dmem =>
               ({ regs := regs, dmem := dmem } : Kraken.RISCV.MachineData 32).setReg rd
-                (BitVec.signExtend 32 v) fun d' =>
+                (BitVec.signExtend 32 (BitVec.ofBytes 32 bs)) fun d' =>
                   Kraken.Effects.done { data := d', pc := nextPc64 }) = some (st', sh')) :
     sh' = shA := by
   by_cases hal : Kraken.RISCV.isAligned .W32 addr = true

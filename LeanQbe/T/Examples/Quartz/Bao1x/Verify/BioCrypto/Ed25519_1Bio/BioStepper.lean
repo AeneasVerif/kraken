@@ -1002,8 +1002,9 @@ theorem stepCoreCleanOp_of_fastOp (cid : CoreId) (c : BioCoreState) (sh : BioSha
         omega
       simp only [hnoWrap, ↓reduceDIte]
       dsimp only [evalBioEffects]
-      simp only [isFenceOp, show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-        Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, BitVec.signExtend_eq]
+      simp only [isFenceOp, show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+        Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, ofBytes_toBytes_32,
+        BitVec.signExtend_eq]
       rw [hNextMask, bioReadWord32_of_fastRel cid c sh fs hrel _ hlt]
       exact sreg_get_set_cases _ sd _ _ sh
   case SW r2 dst =>
@@ -1046,9 +1047,9 @@ theorem stepCoreCleanOp_of_fastOp (cid : CoreId) (c : BioCoreState) (sh : BioSha
           omega
         simp only [hnoWrap, ↓reduceDIte]
         dsimp only [evalBioEffects]
-        rw [hNextMask]
-        simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-          Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq]
+        rw [hNextMask, Int.toBytes_length]
+        simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32, BitVec.setWidth_eq]
         rfl
       rw [show opArchRd (.SW s2.toReg ⟨s1.toReg, .int64 i⟩) = none from rfl]
       dsimp only

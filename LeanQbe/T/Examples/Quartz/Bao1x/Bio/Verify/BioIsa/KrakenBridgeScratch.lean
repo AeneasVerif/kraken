@@ -1216,7 +1216,8 @@ private theorem stepCoreCleanOp_simulates_execDecoded_scratch
     | none => rw [hld] at hr; exact hr.elim
     | some _ =>
       rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
-      dsimp only [evalBioEffects, effectsReach] at hr ⊢; simp only [beq_self_eq_true, ↓reduceIte]
+      dsimp only [evalBioEffects, effectsReach] at hr ⊢
+      simp only [beq_self_eq_true, ↓reduceIte, ofBytes_toBytes_8]
       rw [load_agree_W8 hrel.memEq hld, int64_setWidth32_of_zeroExtend, hnext_and]
       exact finalize_reg_step_scratch _ rd _ _ rfl hrel (hrd_sc_of rd rfl) hnext_even hr
   | LH rd src =>
@@ -1237,8 +1238,8 @@ private theorem stepCoreCleanOp_simulates_execDecoded_scratch
       | some _ =>
         rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects, effectsReach] at hr ⊢
-        simp only [show (16 == 8) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
-          ↓reduceIte]
+        simp only [show (2 == 1) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
+          ↓reduceIte, ofBytes_toBytes_16]
         rw [load_agree_W16 hal hrel.memEq hld, int64_setWidth32_of_zeroExtend, hnext_and]
         exact finalize_reg_step_scratch _ rd _ _ rfl hrel (hrd_sc_of rd rfl) hnext_even hr
   | LHU rd src =>
@@ -1259,8 +1260,8 @@ private theorem stepCoreCleanOp_simulates_execDecoded_scratch
       | some _ =>
         rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects, effectsReach] at hr ⊢
-        simp only [show (16 == 8) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
-          ↓reduceIte]
+        simp only [show (2 == 1) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
+          ↓reduceIte, ofBytes_toBytes_16]
         rw [load_agree_W16 hal hrel.memEq hld, int64_setWidth32_of_zeroExtend, hnext_and]
         exact finalize_reg_step_scratch _ rd _ _ rfl hrel (hrd_sc_of rd rfl) hnext_even hr
   | LW rd src =>
@@ -1281,8 +1282,8 @@ private theorem stepCoreCleanOp_simulates_execDecoded_scratch
       | some _ =>
         rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects, effectsReach] at hr ⊢
-        simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-          Bool.false_eq_true, ↓reduceIte]
+        simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32]
         rw [load_agree_W32 hal hrel.memEq hld, int64_setWidth32_of_zeroExtend, hnext_and]
         exact finalize_reg_step_scratch _ rd _ _ rfl hrel (hrd_sc_of rd rfl) hnext_even hr
   | SB rs2 dst =>
@@ -1297,7 +1298,8 @@ private theorem stepCoreCleanOp_simulates_execDecoded_scratch
     | some _ =>
       rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
       dsimp only [evalBioEffects, effectsReach] at hr ⊢
-      simp only [beq_self_eq_true, ↓reduceIte, BitVec.setWidth_eq]
+      rw [Int.toBytes_length]
+      simp only [beq_self_eq_true, ↓reduceIte, ofBytes_toBytes_8]
       rw [int64_setWidth32_of_zeroExtend, hnext_and]
       have ha := store_sub_byte hld (k := 0) (by omega)
       rw [BitVec.add_zero] at ha
@@ -1321,8 +1323,9 @@ private theorem stepCoreCleanOp_simulates_execDecoded_scratch
       | some _ =>
         rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects, effectsReach] at hr ⊢
-        simp only [show (16 == 8) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
-          ↓reduceIte, BitVec.setWidth_eq]
+        rw [Int.toBytes_length]
+        simp only [show (2 == 1) = false from rfl, beq_self_eq_true, Bool.false_eq_true,
+          ↓reduceIte, ofBytes_toBytes_16]
         rw [int64_setWidth32_of_zeroExtend, hnext_and]
         have ha := store_sub_byte hld (k := 0) (by omega)
         rw [BitVec.add_zero] at ha
@@ -1346,8 +1349,9 @@ private theorem stepCoreCleanOp_simulates_execDecoded_scratch
       | some _ =>
         rw [hld] at hr; rw [mem_loadInt_empty_none _ (by omega)]
         dsimp only [evalBioEffects, effectsReach] at hr ⊢
-        simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-          Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq]
+        rw [Int.toBytes_length]
+        simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32]
         rw [int64_setWidth32_of_zeroExtend, hnext_and]
         have ha := store_sub_byte hld (k := 0) (by omega)
         rw [BitVec.add_zero] at ha

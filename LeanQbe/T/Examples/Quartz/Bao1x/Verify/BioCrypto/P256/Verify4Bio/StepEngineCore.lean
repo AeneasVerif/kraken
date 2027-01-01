@@ -747,8 +747,8 @@ theorem stepCoreCleanOp_sreg_lw (cid : CoreId) (c : CSt) (sh : SSt)
   simp only [hgb, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [evalBioEffects_require_r cid, mem_loadInt_empty_4]
   dsimp only [evalBioEffects, MachineData.setReg]
-  simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-    Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, BitVec.signExtend_eq,
+  simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+    Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, ofBytes_toBytes_32, BitVec.signExtend_eq,
     bioReadWord32_of_local cid hloc.1, hrdne, Option.map_some, RegFile.get_set_same _ hrd0 _,
     hcw, hdw, int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
 
@@ -786,9 +786,10 @@ theorem stepCoreCleanOp_sreg_sw (cid : CoreId) (c : CSt) (sh : SSt)
   simp only [hgb, hg2, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [evalBioEffects_require_w cid, mem_loadInt_empty_4]
   dsimp only [evalBioEffects]
-  simp only [show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-    Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, bioWriteWord32_of_local cid sh hloc.1,
-    int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
+  rw [Int.toBytes_length]
+  simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+    Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32, BitVec.setWidth_eq,
+    bioWriteWord32_of_local cid sh hloc.1, int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
 
 theorem stepCoreCleanOp_sreg_lhu (cid : CoreId) (c : CSt) (sh : SSt)
     (env : BioCoreEnv) (rd base : Reg) (ofs : Int64) (sz : Nat)
@@ -830,8 +831,8 @@ theorem stepCoreCleanOp_sreg_lhu (cid : CoreId) (c : CSt) (sh : SSt)
   simp only [hgb, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [evalBioEffects_require_r cid, mem_loadInt_empty_2]
   dsimp only [evalBioEffects, MachineData.setReg]
-  simp only [show (16 == 8) = false from rfl, show (16 == 16) = true from rfl,
-    Bool.false_eq_true, ↓reduceIte, bioReadHalf_of_local cid hloc.1, hsw16,
+  simp only [show (2 == 1) = false from rfl, show (2 == 2) = true from rfl,
+    Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_16, bioReadHalf_of_local cid hloc.1, hsw16,
     hrdne, Option.map_some, RegFile.get_set_same _ hrd0 _, hcw, hdw,
     int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
 
@@ -869,8 +870,9 @@ theorem stepCoreCleanOp_sreg_sh (cid : CoreId) (c : CSt) (sh : SSt)
   simp only [hgb, hg2, hal, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [evalBioEffects_require_w cid, mem_loadInt_empty_2]
   dsimp only [evalBioEffects]
-  simp only [show (16 == 8) = false from rfl, show (16 == 16) = true from rfl,
-    Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq,
+  rw [Int.toBytes_length]
+  simp only [show (2 == 1) = false from rfl, show (2 == 2) = true from rfl,
+    Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_16,
     bioWriteHalf_of_local cid sh hloc.1, int64_setWidth32_zeroExtend, bv32_mask_not1_idem]
 
 end

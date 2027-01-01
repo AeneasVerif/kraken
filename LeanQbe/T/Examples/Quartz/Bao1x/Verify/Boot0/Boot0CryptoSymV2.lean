@@ -2094,9 +2094,8 @@ private theorem boot0Step_mmio_sw_gen_v2 (img : ByteArray) (env : MmioEnv 32)
     rw [require_access_evalMmio bao1xCfg.priv env stIn st.tick st.mmioLog .require_write_access
           (fun _ _ => rfl)]
     rw [show Mem.loadInt stIn.data.dmem addr 4 = none from hUnmapped]
-    dsimp only [evalEffectsMmio]; rw [hVIn, hPc, pc64_add_nat]
-    have hZ : val.zeroExtend 32 = val := by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-    rw [hZ]
+    dsimp only [evalEffectsMmio, BitVec.ofBytes, BitVec.toBytes]
+    rw [hVIn, Int.toBytes_length, BitVec.ofInt_ofBytes_toBytes 32 4 rfl, hPc, pc64_add_nat]
   exact ⟨{ mach := ⟨stIn.data, pc64 (pc + BitVec.ofNat 32 sz)⟩,
            mmioLog := MmioEvent.write addr val 32 :: st.mmioLog, tick := st.tick + 1 },
          ⟨by rw [hPc]; exact hInImg, by dsimp only; rw [hStepBIn, hEv]⟩, rfl, rfl, rfl, rfl⟩

@@ -562,7 +562,7 @@ private def effLocalStores : Kraken.RISCV.Effects 32 → Prop
   | .require_read_access _ k | .require_write_access _ k | .require_exec_access _ k =>
     effLocalStores (k ())
   | .nonmem_load _ _ _ k => ∀ v m, effLocalStores (k v m)
-  | @Kraken.Effects.nonmem_store _ _ _ a _ _ k => a.toNat < 0x1000 ∧ ∀ m, effLocalStores (k m)
+  | .nonmem_store _ a _ k => a.toNat < 0x1000 ∧ ∀ m, effLocalStores (k m)
   | _ => True
 
 private theorem evalBioEffects_extMem_of_local (cid : CoreId) (s : BioSharedState)

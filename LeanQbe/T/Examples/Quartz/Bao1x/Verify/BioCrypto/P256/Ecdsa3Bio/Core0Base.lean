@@ -1074,8 +1074,10 @@ theorem coreIoExec_sw_fifoPop {cid : CoreId} {c : BioCoreState} {sh : BioSharedS
     simp only [hEval.1, hEval.2, hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       hReq, hLoadEmpty]
     dsimp only [evalBioEffects, bioWriteWord32, bioWriteMasked]
+    rw [Int.toBytes_length]
+    simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, ofBytes_toBytes_32, BitVec.setWidth_eq]
     rw [hRoute, hIdxEq, hNext]
-    rfl
   exact coreIoExec_of_bioStep clk hnt hnp hdec hng (hstep _) (sharedCommStateEq_refl _) rfl
     (fun o ho => Vec4.get_set_of_ne _ ho.symm _)
 
@@ -1165,7 +1167,9 @@ theorem coreIoExec_lw_fifoPush {cid : CoreId} {c : BioCoreState} {sh : BioShared
       hReq, hLoadEmpty, hfid.2.1]
     dsimp only [evalBioEffects]
     rw [hRead, RegFile.get_set_same _ hfid.1, (hdw 0#32).1, (hdw _).2, hNext]
-    simp only [BitVec.signExtend_eq, BitVec.setWidth_eq]
+    simp only [show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq, ofBytes_toBytes_32,
+      BitVec.signExtend_eq]
     rfl
   exact coreIoExec_of_bioStep clk hnt hnp hdec hng (hstep _) (sharedCommStateEq_refl _) rfl
     (fun _ _ => rfl)
@@ -1298,7 +1302,7 @@ private def effLocalStores : Effects 32 → Prop
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     effLocalStores (ok ())
   | .nonmem_load _ _ _ ret => ∀ v m, effLocalStores (ret v m)
-  | @Kraken.Effects.nonmem_store _ _ _ a _ _ ret =>
+  | .nonmem_store _ a _ ret =>
     a.toNat < 0x1000 ∧ ∀ m, effLocalStores (ret m)
   | _ => True
 

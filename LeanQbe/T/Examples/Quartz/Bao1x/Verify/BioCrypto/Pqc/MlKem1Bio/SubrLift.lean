@@ -638,8 +638,8 @@ theorem coreIoExec_lw_local {cid : CoreId} {c : BioCoreState} {sh : BioSharedSta
     MemWidth.bytes, MemWidth.bits, opArchRd, bioDestReg, isFenceOp]
   rw [hme, haAl, hrdBeq]
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, evalBioEff_reqR, mem_loadInt_empty1,
-    evalBioEffects, show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-    bioReadWord32, routeAddr_local_1bio (a := a) haddr.2, MachineData.setReg,
+    evalBioEffects, show (4 == 1) = false from rfl, show (4 == 2) = false from rfl,
+    ofBytes_toBytes_32, bioReadWord32, routeAddr_local_1bio (a := a) haddr.2, MachineData.setReg,
     RegFile.get_set_same _ hrd0,
     Option.map, hwb, hdw, pc_next_back1, BitVec.setWidth_eq, BitVec.signExtend_eq]
   rfl
@@ -693,8 +693,9 @@ theorem coreIoExec_sw_local {cid : CoreId} {c : BioCoreState} {sh : BioSharedSta
       MemWidth.bytes, MemWidth.bits, opArchRd, bioDestReg, isFenceOp]
     rw [hme, BioRegs.toRegFile_get_lt16 _ hrs2, haAl]
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, evalBioEff_reqW, mem_loadInt_empty1,
-      evalBioEffects, show (32 == 8) = false from rfl, show (32 == 16) = false from rfl,
-      bioWriteWord32, hwm, pc_next_back1, BitVec.setWidth_eq]
+      evalBioEffects, Int.toBytes_length, show (4 == 1) = false from rfl,
+      show (4 == 2) = false from rfl, ofBytes_toBytes_32, bioWriteWord32, hwm, pc_next_back1,
+      BitVec.setWidth_eq]
     rfl
   exact coreIoExec_of_stepCore_stepped clk hnt hnp hdec hng (hstep _)
     (sharedCommStateEq_refl _) rfl (fun o ho => Vec4.get_set_of_ne _ ho.symm _)

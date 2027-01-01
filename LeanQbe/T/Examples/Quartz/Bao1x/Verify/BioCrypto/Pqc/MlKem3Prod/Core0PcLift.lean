@@ -350,7 +350,7 @@ private def c0EffectsLocalStores : Kraken.RISCV.Effects 32 → Prop
   | .require_read_access _ ok | .require_write_access _ ok | .require_exec_access _ ok =>
     c0EffectsLocalStores (ok ())
   | .nonmem_load _ _ _ ret => ∀ v m, c0EffectsLocalStores (ret v m)
-  | @Kraken.Effects.nonmem_store _ _ _ a _ _ ret =>
+  | .nonmem_store _ a _ ret =>
       a.toNat < 0x1000 ∧ ∀ m, c0EffectsLocalStores (ret m)
   | _ => True
 
