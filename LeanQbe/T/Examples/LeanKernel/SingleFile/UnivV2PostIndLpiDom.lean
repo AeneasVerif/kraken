@@ -29,7 +29,7 @@ meta import LeanQbe.T.Native.Std3Guard
 2. **Full 6-Feature Concrete `.lksf` Stream (`v2LpiFullDemoDecls`, `v2LpiFullDemoLksfBytes`):**
    20-declaration single `.lksf` file (`[False, Nat, String, ByteArray, Eq.{u}, .quotDecl]` +
    14 post-inductive defs & thms) exercising ALL 6 features in one file:
-   1. nested `.letE` (`letDemo`, `letLamDemo`) + zeta-reduction theorem (`letDemoEq`),
+   1. nested `.letE` (`letDemo`) + zeta-reduction theorem (`letDemoEq`),
    2. `.proj "ByteArray" 0` (`baGetData`) + projection iota-reduction (`baProjIota`),
    3. `Nat.rec` recursive defs (`natPred`, `natAdd`) + `Nat.rec` iota (`natAdd23 : natAdd 2 3 = 5`),
    4. `Eq.rec` (`eqSubstNat`, `eqSymmNat`) + `Eq.rec` iota (`eqSubstRefl`, `eqSymmRefl`),

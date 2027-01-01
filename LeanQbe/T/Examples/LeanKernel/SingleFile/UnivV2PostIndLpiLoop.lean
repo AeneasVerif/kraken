@@ -20,13 +20,13 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Post-Inductive Literal (`natVal` & `strVal`) Zero-Hyp — Shard 5b: Mode-V + Kissat Wrapper
-  (`SingleFile/UnivV2PostIndLpiLoop`)
+# V2 Post-Inductive Let/Proj/Iota/Quot/Eta/ProofIrrel Zero-Hyp — Shard 6b:
+  Mode-V + Kissat Wrapper (`SingleFile/UnivV2PostIndLpiLoop`)
 
-100% architecture-free (`0` ISA imports `#eval` guard, `set_option framecalc.check true`,
-`set_option autoImplicit false`, `XPost := False`, `<= std3`, `100%` direct `#assert_std3`,
-`0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new public/open `structure`/`inductive`/
-`class`/`abbrev .*Hyp`**):
+100% architecture-free (`0` ISA imports `#eval` guard including `LeanQbe.T.RiscV`,
+`set_option framecalc.check true`, `set_option autoImplicit false`, `XPost := False`, `<= std3`,
+`100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`, **ZERO new
+public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
 Exports **`v2PiLpi_checkFileModeVWithJit_sound`**, wrapping
 `UnivV2PostIndLpiLoopBase.v2PiLpi_phase1_loop_run` across `lk_sf_v2_check_decls_hooks` →

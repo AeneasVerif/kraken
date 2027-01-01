@@ -757,7 +757,7 @@ private theorem dt_mk_tc4
     (fun pCb0 xs m0 Q0 X0 hEq => by
       rw [hCbAddr] at hEq; injection hEq with hE; subst hE; exact ⟨hCb0, hCb xs m0 Q0 X0⟩)
 
-/-! ## 1. Headline Zero-`hTc4` Post-Inductive Literal + 4-Index `NativeBinWp` + Quot Theorem -/
+/-! ## 1. Headline Zero-`hTc4` Post-Inductive Let/Proj/Iota/Quot/Eta/ProofIrrel Theorem -/
 
 private theorem dt_postInd_setup6 {st6 : DecodeSt} {ex5 ex6 : Bag}
     {rsl ev csH : BitVec 64} {pes : List PinEntryTuple} {dPtrs : List (BitVec 64)}
@@ -795,24 +795,26 @@ private theorem dt_postInd_setup6 {st6 : DecodeSt} {ex5 ex6 : Bag}
 
 public section
 
-/-- **Unified Interleaved Post-Inductive Literal (`.natVal`/`.strVal`) + Multi-Inductive (incl.
-4-Index `NativeBinWp`) + Accepted `Eq.{u}` & `.quotDecl` ZERO-TC-Hyp Arch-Free Theorem
+/-- **Unified Interleaved Post-Inductive Let/Proj/Iota/Quot/Eta/ProofIrrel + Multi-Inductive
+(incl. 4-Index `NativeBinWp`) + Accepted `Eq.{u}` & `.quotDecl` ZERO-TC-Hyp Arch-Free Theorem
 (`v2PostIndLpi_checkSingleFileStd3_zeroHyp_closed`):**
 over `lkSfV2SingleFileStd3NoMDataPostIndLpiDom slabLen maxArena` (100% of malformed streams,
 empty `[]`, ALL bound-8 non-inductive streams, and arbitrary mixed streams `nonIndPrefix ++
 postIndSuffix` where `postIndSuffix` contains arbitrarily many verified inductives — the full
 `v2All5ZeroHypIndDecl` family, canonical `Eq.{u}`, `Nat`, `String`, `ByteArray`, AND 4-index
-`NativeBinWp` — interleaved with post-inductive `.defnDecl`/`.thmDecl` (incl. `.lit` literals)
-verified by `v2PiLitCheckDecl` via `v2PiLpi_checkDeclHooks_defThm`, genuinely accepted (`rc = 0`,
-once canonical `Eq.{u}` is declared) OR safely rejected (`.quotDecl` without `Eq`) `.quotDecl`,
-and safely rejected `.opaqueDecl`/`.mutualDefnDecl`),
+`NativeBinWp` — interleaved with post-inductive `.defnDecl`/`.thmDecl` using `.letE`/zeta,
+`.proj "ByteArray" 0` + projection iota, `Nat.rec`/`Eq.rec`/`ByteArray.rec` iota, `Quot.lift`,
+`eta`, `proofIrrel`, and `.natVal`/`.strVal` literals verified by `v2PiLpiCheckDecl` via
+`v2PiLpi_checkDeclHooks_defThm`, genuinely accepted (`rc = 0`, once canonical `Eq.{u}` is
+declared) OR safely rejected (`.quotDecl` without `Eq`) `.quotDecl`, and safely rejected
+`.opaqueDecl`/`.mutualDefnDecl`),
 executing REAL LIVE Kissat Mode-V (`mvLen = 2018#64 ≠ 0#64`, `hooks = blk + 400#64 ≠ 0#64`),
 proves simultaneous total memory safety (`XPost := False`, `0` leaks, `8`-byte `hits`) +
 **`lkSfV2SingleFileStd3DeclContainsPost`** (`WFStd3CastB`, `TrEnvCastB`, `EnvFreshAligned`,
 `LkEnvContainsDecl ∧ VEnvContainsDecl`, `¬ ∃ t, HasTypeCastB ... False`) with **ZERO
 `hIndExtract`, ZERO `hTc4`, ZERO `hS1`/`hS3`/`hPreInd`/`hRep`/`TcLower*InvH`** (parametric in
 `hCb0`/`hCb`, discharged to `hSlabFit`-only in X64
-`lkSfV2KissatX64_v2Std3_postIndLit_zeroHyp_byteSemRoRel8M`)! -/
+`lkSfV2KissatX64_v2Std3_postIndLpi_zeroHyp_byteSemRoRel8M`)! -/
 theorem v2PostIndLpi_checkSingleFileStd3_zeroHyp_closed
     {L1Mod L2IndMod : Module} {semL2 semL2Plain : Env → Env}
     {stepCost minFloor maxB stepCostP minFloorP maxBP : Nat} {semAt semAtP : Env → Nat → Env}

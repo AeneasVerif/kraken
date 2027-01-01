@@ -26,7 +26,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# V2 Post-Inductive Literal (`natVal` & `strVal`) Zero-Hyp — Shard 5a:
+# V2 Post-Inductive Let/Proj/Iota/Quot/Eta/ProofIrrel Zero-Hyp — Shard 6a:
   2-Phase Interleaved Multi-Inductive + Quotient + Post-Inductive Def/Thm Loop
   (`SingleFile/UnivV2PostIndLpiLoopBase`)
 

@@ -2133,7 +2133,7 @@ private theorem gf_x64_l2_semAt_pres_and_mono (ro : RoState) :
         g a b xs m P Q E hImp h⟩
 
 
-/-! ## 5. X64 Bridge & Post-Inductive Literal + 15-Decl Kissat StrLit Prelude X64 Theorem -/
+/-! ## 5. X64 Bridge & Post-Inductive Let/Proj/Iota/Quot/Eta/ProofIrrel X64 Theorem -/
 
 private theorem zhx_tcScc_sub_budgetMod :
     ∀ f ∈ lkSfTcEngineSccMod.fns, f ∈ lkSfV2TcX64BudgetMod.toModule.fns := by
@@ -2351,7 +2351,7 @@ theorem lkSfV2KissatX64_v2Std3_postIndLpi_zeroHyp_byteSemRoRel8M
       zhx_indCanon_le_gfΨad ro hRo.2.2.2.2⟩)
     hAdOps hPresSemAt hMonoSemAt hSlabFit (by unfold maxNativeArenaBytes; decide)
 
-/-! ## 6. 0-Hyp Post-Inductive Literal + 15-Decl Kissat StrLit Prelude X64 Witness -/
+/-! ## 6. 0-Hyp Post-Inductive Let/Proj/Iota/Quot/Eta/ProofIrrel X64 Witness -/
 
 private theorem zhx_nonInd_fullCic_1M :
     lkSfV2KissatX64Img.Spec Amd64.Native.byteSemRoRel8M
