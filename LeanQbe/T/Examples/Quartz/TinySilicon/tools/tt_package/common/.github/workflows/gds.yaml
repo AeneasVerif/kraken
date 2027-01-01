@@ -1,0 +1,129 @@
+name: gds
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  gds:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install KLayout Python module (OASIS -> GDS & PNG render)
+        shell: bash
+        run: pip install klayout pyyaml
+
+      - name: Package pre-hardened custom GDS into tt_submission and render preview PNG
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf tt_submission gds_render.png
+          mkdir -p tt_submission/stats
+          cp gds/tt_um_tv0bio_harvard.oas tt_submission/tt_um_tv0bio_harvard.oas
+          cp lef/tt_um_tv0bio_harvard.lef tt_submission/tt_um_tv0bio_harvard.lef
+          cp verilog/gl/tt_um_tv0bio_harvard.v tt_submission/tt_um_tv0bio_harvard.v
+          cp stats/metrics.csv tt_submission/stats/metrics.csv
+          cp stats/synthesis-stats.txt tt_submission/stats/synthesis-stats.txt
+          cp stats/resolved.json tt_submission/resolved.json
+          python3 - <<'PY'
+          import json
+          import os
+          import klayout.db as pya
+          import klayout.lay as lay
+
+          oas_path = "tt_submission/tt_um_tv0bio_harvard.oas"
+          gds_path = "tt_submission/tt_um_tv0bio_harvard.gds"
+
+          ly = pya.Layout()
+          ly.read(oas_path)
+          pdk_prop = ly.property("TT_PDK")
+          assert pdk_prop == "ihp-sg13cmos5l", f"Unexpected TT_PDK={pdk_prop!r}"
+          ly.write(gds_path)
+
+          lv = lay.LayoutView()
+          lv.load_layout(oas_path, False)
+          lv.set_config("grid-visible", "false")
+          lv.set_config("text-visible", "false")
+          lv.max_hier()
+          lv.zoom_fit()
+          lv.save_image("gds_render.png", 1600, 588)
+          assert os.path.getsize("gds_render.png") > 1024, "gds_render.png appears empty"
+
+          server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+          repo = os.environ.get("GITHUB_REPOSITORY", "unknown")
+          run_id = os.environ.get("GITHUB_RUN_ID", "0")
+          with open("tt_submission/commit_id.json", "w") as f:
+              json.dump({
+                  "app": "Tiny Tapeout ttihp27a (Custom GDS Track B + Track E)",
+                  "repo": f"{server}/{repo}",
+                  "commit": os.environ.get("GITHUB_SHA", "local"),
+                  "workflow_url": f"{server}/{repo}/actions/runs/{run_id}",
+              }, f, indent=2)
+              f.write("\n")
+
+          with open("tt_submission/pdk.json", "w") as f:
+              json.dump({
+                  "FLOW_NAME": "LibreLane+TrackE",
+                  "FLOW_VERSION": "3.1.0",
+                  "PDK": "ihp-sg13cmos5l",
+                  "PDK_SOURCE": "IHP-Open-PDK",
+                  "PDK_VERSION": "e73adb4045731ddec21634146d536380057f6a26",
+              }, f, indent=2)
+              f.write("\n")
+          PY
+
+      - name: Publish tt_submission artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tt_submission
+          path: |
+            src/*
+            docs/*
+            tt_submission/*
+            info.yaml
+            LICENSE
+          if-no-files-found: error
+
+      - name: Upload gds_render (png) artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: gds_render
+          path: gds_render.png
+          if-no-files-found: error
+
+  precheck:
+    needs: gds
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Run Tiny Tapeout Precheck
+        uses: TinyTapeout/tt-gds-action/precheck@ttihp27a
+
+  gl_test:
+    needs: gds
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: GL test
+        uses: TinyTapeout/tt-gds-action/gl_test@ttihp27a
+
+  viewer:
+    needs: gds
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: TinyTapeout/tt-gds-action/viewer@ttihp27a

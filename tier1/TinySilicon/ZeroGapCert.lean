@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import TinySilicon.ZeroGapDimacs
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.PostPnrStructuralAudit
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.ZeroGapBuilder
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
@@ -33,6 +34,7 @@ public meta import Lean
 public meta import LeanQbeAttest
 public meta import Tier1.PostKit
 public meta import TinySilicon.ZeroGapDimacs
+public meta import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.PostPnrStructuralAudit
 public meta import LeanQbe.T.Examples.Quartz.TinySilicon.Verify.ZeroGapBuilder
 public meta import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public meta import LeanQbe.T.Examples.Cec.Netlist.RMapBijectivity
@@ -56,6 +58,7 @@ meta import LeanQbe.T.Amd64.Examples.NativeWordAig
 meta import LeanQbe.T.Amd64.Examples.NativeElabAig
 meta import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 meta import LeanQbe.T.Amd64.Examples.NativeShardCover
+public meta import Bao1xNetlist.JitCecCore
 
 /-!
 # Chip-Agnostic Tier-1 JIT-Attested Zero-Gap Post-P&R Certification Driver
@@ -63,13 +66,13 @@ meta import LeanQbe.T.Amd64.Examples.NativeShardCover
 
 Reusable Tier-1 Zero-Gap post-P&R open-PDK verification infrastructure uniting all 6 verified
 x86-64 JIT images (`sha256HashProc`, `modWordToMiterCheckProc`, `elabAigCheckProc`,
-`elabToMiterCheckProc`, `verilogSpanCheckProc`, `lratProc`, plus optional COI sharding via
+`elabToMiterCheckProc`, `verilogSpanCheckProc`, `cecProc`, plus optional COI sharding via
 `trimWitnessProc` + `maskCoverProc`) with **zero** unproved lowering hypotheses and **zero**
 full-buffer kernel byte decoding:
 
 1. **Pure `<= std3` Lifting Bridges (`#assert_std3`):**
    - `sha256Digest_of_runExec`, `modWordToMiterPost_of_runExec`, `elabAigPost_of_runExec`,
-     `elabToMiterPost_of_runExec`, `verilogSpanPost_of_runExec`, `miterEquiv_of_lratRunExec`,
+     `elabToMiterPost_of_runExec`, `verilogSpanPost_of_runExec`, `miterEquiv_of_cecRunExec`,
      `miterEquiv_of_subSbTrivial`, `miterNonEquiv_of_checkMutantCex`, and COI-sharded
      `miterEquiv_of_shardedCecPosts`.
    - Re-exports `TinySilicon.ZeroGapDimacs` (`sbRdU32`, `gateSliceSb`, `outSliceSb`,
@@ -79,8 +82,8 @@ full-buffer kernel byte decoding:
      (`traceEquiv_of_qSeqSiliconStepEquiv`) and unconditional safety transfer
      (`safetyOut_of_qSeqSiliconStepEquiv`, `safetyOut_trace_of_qSeqSiliconStepEquiv`).
 2. **Reusable `MetaM` Driver (`certifyPostPnrZeroGap`):**
-   - Executes all verified native x86-64 checkers (direct or COI-sharded via CaDiCaL LRAT +
-     `lratProc`) + a kernel-checked 1-bit flipped negative-control mutant (`MiterNonEquiv`),
+   - Executes all verified native x86-64 checkers (direct or COI-sharded via verified x86-64
+     FRAIGing + Kissat `cecProc`) + a kernel-checked 1-bit flipped negative-control mutant,
      declaring `<ns>.nl_sha256_verified`, `<ns>.bijective_rmap`, `<ns>.postpnr_step_equiv`, and
      `<ns>.mutant_nonequiv`.
    - Provides `auditStd3PlusNativeObs` verifying strictly `<= std3` + pinned `_native_obs` only.
@@ -110,6 +113,7 @@ open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 open LeanQbe.T.Examples.Quartz.Backend.WordAigNative
 open LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001
+open LeanQbe.T.Examples.Quartz.TinySilicon.Verify.PostPnrStructuralAudit
 open LeanQbe.T.Examples.Quartz.TinySilicon.Verify.ZeroGapBuilder
 open QuartzWordCerts
 
@@ -226,6 +230,64 @@ def checkTinyBoundary (inW stateW outW nPi : Nat)
     (origSb witSb elabSb emapSb : SizedBytes)
     (rmap : Fin stateW → Fin stateW) (invBit : Fin stateW → Bool) : Bool :=
   checkTinyBoundaryConn inW stateW outW outW nPi origSb witSb elabSb emapSb rmap invBit
+
+/-- `O(|poIdxs|)` GMP-backed kernel check verifying that every listed `ELAG` PO index `j` is in
+bounds (`j < nPo`) and carries AIG literal `0` (constant `false`, e.g. SRAM `A_BIST_*` tie-offs). -/
+def checkElabPoConstZero (elabSb : SizedBytes) (poIdxs : List Nat) : Bool :=
+  let numNets := (sbRdU32 elabSb 8).toNat
+  let nPi     := (sbRdU32 elabSb 12).toNat
+  let nFlop   := (sbRdU32 elabSb 16).toNat
+  let nPo     := (sbRdU32 elabSb 20).toNat
+  let nAnd    := (sbRdU32 elabSb 24).toNat
+  let oO      := offPo nAnd numNets nPi nFlop
+  poIdxs.all fun j => decide (j < nPo) && (sbRdU32 elabSb (4 * (oO + 2 * j + 1)) == 0)
+
+/-- `O(|poIdxs|)` GMP-backed kernel check verifying that every listed `ELAG` PO index `j` is in
+bounds (`j < nPo`) and carries AIG literal `1` (constant `true`, e.g. SRAM `A_DLY` hard `tiehi`). -/
+def checkElabPoConstOne (elabSb : SizedBytes) (poIdxs : List Nat) : Bool :=
+  let numNets := (sbRdU32 elabSb 8).toNat
+  let nPi     := (sbRdU32 elabSb 12).toNat
+  let nFlop   := (sbRdU32 elabSb 16).toNat
+  let nPo     := (sbRdU32 elabSb 20).toNat
+  let nAnd    := (sbRdU32 elabSb 24).toNat
+  let oO      := offPo nAnd numNets nPi nFlop
+  poIdxs.all fun j => decide (j < nPo) && (sbRdU32 elabSb (4 * (oO + 2 * j + 1)) == 1)
+
+/-- `O(|pairs|)` GMP-backed kernel check verifying that every `(poIdx, piIdx)` pair is in bounds
+and carries positive uninverted PI literal `2 * (piIdx + 1)` (e.g. `u_sram.A_CLK -> clk`). -/
+def checkElabPoPosPi (elabSb : SizedBytes) (pairs : List (Nat × Nat)) : Bool :=
+  let numNets := (sbRdU32 elabSb 8).toNat
+  let nPi     := (sbRdU32 elabSb 12).toNat
+  let nFlop   := (sbRdU32 elabSb 16).toNat
+  let nPo     := (sbRdU32 elabSb 20).toNat
+  let nAnd    := (sbRdU32 elabSb 24).toNat
+  let oO      := offPo nAnd numNets nPi nFlop
+  pairs.all fun p =>
+    decide (p.1 < nPo) && decide (p.2 < nPi) &&
+    (sbRdU32 elabSb (4 * (oO + 2 * p.1 + 1)) == UInt32.ofNat (2 * (p.2 + 1)))
+
+/-- Single-pass `O(nConnPo)` GMP check that a concrete `List Nat` literal equals `emap.poMap`. -/
+def checkEmapPoListAux (emapSb : SizedBytes) (oPo j : Nat) : List Nat → Bool
+  | [] => true
+  | x :: xs =>
+    (sbRdU32 emapSb (4 * (oPo + j))).toNat == x && checkEmapPoListAux emapSb oPo (j + 1) xs
+
+/-- `O(nConnPo)` GMP reads + pure small-`Nat` `Nodup` check verifying that `emapPoIdxs` equals
+`emap.poMap` and together with `staticPoIdxs` forms an exact duplicate-free partition of ALL
+`elabWire.nPo` PO indices (zero quadratic `sbRdU32` re-evaluation in Lean's kernel!). -/
+def checkElabPoPartition (elabSb emapSb : SizedBytes)
+    (emapPoIdxs staticPoIdxs : List Nat) : Bool :=
+  let nPo     := (sbRdU32 elabSb 20).toNat
+  let nPi     := (sbRdU32 emapSb 8).toNat
+  let nFlop   := (sbRdU32 emapSb 12).toNat
+  let nConnPo := (sbRdU32 emapSb 16).toNat
+  let oPo     := offEmapPo nPi nFlop
+  let allPos  := emapPoIdxs ++ staticPoIdxs
+  decide (emapPoIdxs.length = nConnPo) &&
+  checkEmapPoListAux emapSb oPo 0 emapPoIdxs &&
+  decide (allPos.length = nPo) &&
+  allPos.all (fun j => decide (j < nPo)) &&
+  checkListNodup allPos
 
 /-- Project a `(subSb, origIdxSb, outIdxsSb)` `SizedBytes` triple to `NativeShardEntry`. -/
 def sbTripleToShardEntry (t : SizedBytes × SizedBytes × SizedBytes) : NativeShardEntry where
@@ -540,6 +602,170 @@ private theorem parseElabAigWire_dims_sb {elabSb : SizedBytes} {w : ElabAigWire}
   subst hW
   exact ⟨rdWord_sb_toList elabSb 3 (by omega), rdWord_sb_toList elabSb 4 (by omega)⟩
 
+private theorem parseElabAigWire_poLit_sb {elabSb : SizedBytes} {w : ElabAigWire}
+    (hParse : parseElabAigWire elabSb.toList = some w) :
+    w.nPo = (sbRdU32 elabSb 20).toNat ∧
+    ∀ j < w.nPo,
+      w.poLits.getD j 0 =
+        sbRdU32 elabSb
+          (4 * (offPo (sbRdU32 elabSb 24).toNat (sbRdU32 elabSb 8).toNat
+            (sbRdU32 elabSb 12).toNat (sbRdU32 elabSb 16).toNat + 2 * j + 1)) := by
+  have hLen : elabSb.toList.length = elabSb.len := SizedBytes.toList_length elabSb
+  unfold parseElabAigWire at hParse
+  by_cases hc1 : elabSb.toList.length < 32
+  · rw [ite_eq_left hc1] at hParse; cases hParse
+  rw [ite_eq_right hc1] at hParse
+  by_cases hc2 :
+      (rdWord elabSb.toList 0 != elabAigMagic || rdWord elabSb.toList 1 != elabAigVersion) = true
+  · rw [ite_eq_left hc2] at hParse; cases hParse
+  rw [ite_eq_right hc2] at hParse; dsimp only at hParse
+  by_cases hc3 :
+      (elabSb.toList.length != 4 * elabAigTotalWords (rdWord elabSb.toList 2)
+        (rdWord elabSb.toList 3) (rdWord elabSb.toList 4) (rdWord elabSb.toList 5)
+        (rdWord elabSb.toList 6) (rdWord elabSb.toList 7) ||
+       decide (rdWord elabSb.toList 3 + rdWord elabSb.toList 4 + 1 +
+         rdWord elabSb.toList 6 > elabAigMaxVar)) = true
+  · rw [ite_eq_left hc3] at hParse; cases hParse
+  rw [ite_eq_right hc3] at hParse
+  have hF3 : (elabSb.toList.length != 4 * elabAigTotalWords (rdWord elabSb.toList 2)
+      (rdWord elabSb.toList 3) (rdWord elabSb.toList 4) (rdWord elabSb.toList 5)
+      (rdWord elabSb.toList 6) (rdWord elabSb.toList 7)) = false := by
+    have hOr := Bool.eq_false_iff.mpr hc3
+    exact (Bool.or_eq_false_iff.mp hOr).1
+  have hTotLen : elabSb.len = 4 * elabAigTotalWords (rdWord elabSb.toList 2)
+      (rdWord elabSb.toList 3) (rdWord elabSb.toList 4) (rdWord elabSb.toList 5)
+      (rdWord elabSb.toList 6) (rdWord elabSb.toList 7) :=
+    hLen.symm.trans (bne_eq_false_iff_eq.mp hF3)
+  have hW := Option.some.inj hParse
+  subst hW
+  have hW2 : rdWord elabSb.toList 2 = (sbRdU32 elabSb 8).toNat :=
+    rdWord_sb_toList elabSb 2 (by omega)
+  have hW3 : rdWord elabSb.toList 3 = (sbRdU32 elabSb 12).toNat :=
+    rdWord_sb_toList elabSb 3 (by omega)
+  have hW4 : rdWord elabSb.toList 4 = (sbRdU32 elabSb 16).toNat :=
+    rdWord_sb_toList elabSb 4 (by omega)
+  have hW5 : rdWord elabSb.toList 5 = (sbRdU32 elabSb 20).toNat :=
+    rdWord_sb_toList elabSb 5 (by omega)
+  have hW6 : rdWord elabSb.toList 6 = (sbRdU32 elabSb 24).toNat :=
+    rdWord_sb_toList elabSb 6 (by omega)
+  refine ⟨hW5, fun j hj => ?_⟩
+  dsimp only at hj
+  simp only [Array.getD_eq_getD_getElem?, Array.getElem?_ofFn, hj, ↓reduceDIte, Option.getD_some]
+  have hBnd : 4 * (offPo (rdWord elabSb.toList 6) (rdWord elabSb.toList 2)
+      (rdWord elabSb.toList 3) (rdWord elabSb.toList 4) + 2 * j + 1) + 4 ≤ elabSb.len := by
+    rw [hTotLen]
+    unfold elabAigTotalWords offPo offFlop offPi offNet
+    omega
+  rw [rd32At_sb_toList elabSb _ hBnd, hW2, hW3, hW4, hW6]
+
+/-- **Kernel-Checked Blackbox Static Constant-Zero PO Theorem (`<= std3`):**
+If `checkElabPoConstZero elabSb poIdxs = true`, then every listed PO bit `j ∈ poIdxs` (e.g.,
+all `73` SRAM `A_BIST_{CLK,ADDR,DIN,BM}` tie-off bits cut from `u_sram`) is in bounds and
+evaluates unconditionally to `false` on `elabWireOfPost hPost` across ALL inputs and ALL states! -/
+theorem elabWireOfPost_po_eval_false {elabSb : SizedBytes} {outs : NativeOutputs}
+    (poIdxs : List Nat)
+    (hPost : NativeProc.post elabAigCheckProc (sizedInputs #[elabSb])
+      (NativeObs.mk 1#64 outs))
+    (hChk : checkElabPoConstZero elabSb poIdxs = true) :
+    let w := elabWireOfPost hPost
+    ∀ j ∈ poIdxs, j < w.nPo ∧
+      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
+        w.toAig.evalLit (encodeEnvRaw w.nPi w.nFlop inp st) (w.poLits.getD j 0) = false := by
+  intro w j hjMem
+  have ⟨hNPo, hLit⟩ := parseElabAigWire_poLit_sb (elabWireOfPost_parse hPost)
+  have hItem := List.all_eq_true.mp hChk j hjMem
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hItem
+  have hjLt : j < w.nPo := by rw [hNPo]; exact hItem.1
+  refine ⟨hjLt, fun inp st => ?_⟩
+  rw [hLit j hjLt, hItem.2]
+  simp only [Aig.evalLit, show ((0 : UInt32) >>> 1).toNat = 0 from rfl,
+    show (((0 : UInt32) &&& 1) != 0) = false from rfl, Aig.evalNode_zero, Bool.xor_false]
+
+/-- Named-spec wrapper of `elabWireOfPost_po_eval_false` carrying `(portName, bitIdx, poIdx)`
+provenance directly in the kernel theorem (`<= std3`). -/
+theorem elabWireOfPost_po_specs_eval_false {elabSb : SizedBytes} {outs : NativeOutputs}
+    (specs : List (String × Nat × Nat))
+    (hPost : NativeProc.post elabAigCheckProc (sizedInputs #[elabSb])
+      (NativeObs.mk 1#64 outs))
+    (hChk : checkElabPoConstZero elabSb (specs.map (·.2.2)) = true) :
+    let w := elabWireOfPost hPost
+    ∀ t ∈ specs, t.2.2 < w.nPo ∧
+      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
+        w.toAig.evalLit (encodeEnvRaw w.nPi w.nFlop inp st) (w.poLits.getD t.2.2 0) = false := by
+  intro w t ht
+  exact elabWireOfPost_po_eval_false (specs.map (·.2.2)) hPost hChk t.2.2
+    (List.mem_map_of_mem ht)
+
+/-- **Kernel-Checked Blackbox Static Constant-One PO Theorem (`<= std3`):**
+If `checkElabPoConstOne elabSb poIdxs = true`, then every listed PO bit `j ∈ poIdxs` (e.g.,
+`u_sram.A_DLY` hard `tiehi`) is in bounds and evaluates unconditionally to `true` across ALL
+inputs and ALL states! -/
+theorem elabWireOfPost_po_eval_true {elabSb : SizedBytes} {outs : NativeOutputs}
+    (poIdxs : List Nat)
+    (hPost : NativeProc.post elabAigCheckProc (sizedInputs #[elabSb])
+      (NativeObs.mk 1#64 outs))
+    (hChk : checkElabPoConstOne elabSb poIdxs = true) :
+    let w := elabWireOfPost hPost
+    ∀ j ∈ poIdxs, j < w.nPo ∧
+      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
+        w.toAig.evalLit (encodeEnvRaw w.nPi w.nFlop inp st) (w.poLits.getD j 0) = true := by
+  intro w j hjMem
+  have ⟨hNPo, hLit⟩ := parseElabAigWire_poLit_sb (elabWireOfPost_parse hPost)
+  have hItem := List.all_eq_true.mp hChk j hjMem
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hItem
+  have hjLt : j < w.nPo := by rw [hNPo]; exact hItem.1
+  refine ⟨hjLt, fun inp st => ?_⟩
+  rw [hLit j hjLt, hItem.2]
+  simp only [Aig.evalLit, show ((1 : UInt32) >>> 1).toNat = 0 from rfl,
+    show (((1 : UInt32) &&& 1) != 0) = true from rfl, Aig.evalNode_zero, Bool.false_xor]
+
+/-- Named-spec wrapper of `elabWireOfPost_po_eval_true` (`<= std3`). -/
+theorem elabWireOfPost_po_specs_eval_true {elabSb : SizedBytes} {outs : NativeOutputs}
+    (specs : List (String × Nat × Nat))
+    (hPost : NativeProc.post elabAigCheckProc (sizedInputs #[elabSb])
+      (NativeObs.mk 1#64 outs))
+    (hChk : checkElabPoConstOne elabSb (specs.map (·.2.2)) = true) :
+    let w := elabWireOfPost hPost
+    ∀ t ∈ specs, t.2.2 < w.nPo ∧
+      ∀ (inp : Bits w.nPi) (st : Bits w.nFlop),
+        w.toAig.evalLit (encodeEnvRaw w.nPi w.nFlop inp st) (w.poLits.getD t.2.2 0) = true := by
+  intro w t ht
+  exact elabWireOfPost_po_eval_true (specs.map (·.2.2)) hPost hChk t.2.2
+    (List.mem_map_of_mem ht)
+
+/-- **Kernel-Checked Blackbox Root-Clock Positive PI Literal Theorem (`<= std3`):**
+If `checkElabPoPosPi elabSb pairs = true`, then every `(poIdx, piIdx)` pair is in bounds and
+`w.poLits.getD poIdx 0 = UInt32.ofNat (2 * (piIdx + 1))` (exact positive uninverted PI wire!). -/
+theorem elabWireOfPost_po_eq_pos_pi {elabSb : SizedBytes} {outs : NativeOutputs}
+    (pairs : List (Nat × Nat))
+    (hPost : NativeProc.post elabAigCheckProc (sizedInputs #[elabSb])
+      (NativeObs.mk 1#64 outs))
+    (hChk : checkElabPoPosPi elabSb pairs = true) :
+    let w := elabWireOfPost hPost
+    ∀ p ∈ pairs, p.1 < w.nPo ∧ p.2 < w.nPi ∧
+      w.poLits.getD p.1 0 = UInt32.ofNat (2 * (p.2 + 1)) := by
+  intro w p hpMem
+  have ⟨hNPi, _⟩ := parseElabAigWire_dims_sb (elabWireOfPost_parse hPost)
+  have ⟨hNPo, hLit⟩ := parseElabAigWire_poLit_sb (elabWireOfPost_parse hPost)
+  have hItem := List.all_eq_true.mp hChk p hpMem
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hItem
+  have hjLt : p.1 < w.nPo := by rw [hNPo]; exact hItem.1.1
+  have hiLt : p.2 < w.nPi := by rw [hNPi]; exact hItem.1.2
+  exact ⟨hjLt, hiLt, (hLit p.1 hjLt).trans hItem.2⟩
+
+/-- Named-spec wrapper of `elabWireOfPost_po_eq_pos_pi` (`<= std3`). -/
+theorem elabWireOfPost_po_specs_eq_pos_pi {elabSb : SizedBytes} {outs : NativeOutputs}
+    (specs : List (String × Nat × Nat × Nat))
+    (hPost : NativeProc.post elabAigCheckProc (sizedInputs #[elabSb])
+      (NativeObs.mk 1#64 outs))
+    (hChk : checkElabPoPosPi elabSb (specs.map fun t => (t.2.2.1, t.2.2.2)) = true) :
+    let w := elabWireOfPost hPost
+    ∀ t ∈ specs, t.2.2.1 < w.nPo ∧ t.2.2.2 < w.nPi ∧
+      w.poLits.getD t.2.2.1 0 = UInt32.ofNat (2 * (t.2.2.2 + 1)) := by
+  intro w t ht
+  exact elabWireOfPost_po_eq_pos_pi (specs.map fun u => (u.2.2.1, u.2.2.2)) hPost hChk
+    (t.2.2.1, t.2.2.2) (List.mem_map_of_mem ht)
+
 private theorem parseElabToMiterMap_fields_sb {emapSb : SizedBytes} {emap : ElabToMiterMap}
     (hParse : parseElabToMiterMap emapSb.toList = some emap) :
     emap.nPi = (sbRdU32 emapSb 8).toNat ∧
@@ -547,7 +773,11 @@ private theorem parseElabToMiterMap_fields_sb {emapSb : SizedBytes} {emap : Elab
     emap.nConnPo = (sbRdU32 emapSb 16).toNat ∧
     (∀ i < emap.nPi, emap.piMap.getD i 0xFFFFFFFF = sbRdU32 emapSb (4 * (offEmapPi + i))) ∧
     (∀ u < emap.nFlop,
-      emap.flopMap.getD u 0 = sbRdU32 emapSb (4 * (offEmapFlop emap.nPi + u))) := by
+      emap.flopMap.getD u 0 = sbRdU32 emapSb (4 * (offEmapFlop emap.nPi + u))) ∧
+    emap.poMap.toList =
+      (List.range (sbRdU32 emapSb 16).toNat).map fun j =>
+        (sbRdU32 emapSb
+          (4 * (offEmapPo (sbRdU32 emapSb 8).toNat (sbRdU32 emapSb 12).toNat + j))).toNat := by
   have hLen : emapSb.toList.length = emapSb.len := SizedBytes.toList_length emapSb
   unfold parseElabToMiterMap at hParse
   by_cases hc1 : emapSb.toList.length < 24
@@ -570,8 +800,13 @@ private theorem parseElabToMiterMap_fields_sb {emapSb : SizedBytes} {emap : Elab
     exact hLen.symm.trans (bne_eq_false_iff_eq.mp hF)
   have hM := Option.some.inj hParse
   subst hM
-  refine ⟨rdWord_sb_toList emapSb 2 (by omega), rdWord_sb_toList emapSb 3 (by omega),
-    rdWord_sb_toList emapSb 4 (by omega), ?_, ?_⟩
+  have hW2 : rdWord emapSb.toList 2 = (sbRdU32 emapSb 8).toNat :=
+    rdWord_sb_toList emapSb 2 (by omega)
+  have hW3 : rdWord emapSb.toList 3 = (sbRdU32 emapSb 12).toNat :=
+    rdWord_sb_toList emapSb 3 (by omega)
+  have hW4 : rdWord emapSb.toList 4 = (sbRdU32 emapSb 16).toNat :=
+    rdWord_sb_toList emapSb 4 (by omega)
+  refine ⟨hW2, hW3, hW4, ?_, ?_, ?_⟩
   · intro i hi
     dsimp only at hi
     rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem (by simp [hi]),
@@ -584,6 +819,59 @@ private theorem parseElabToMiterMap_fields_sb {emapSb : SizedBytes} {emap : Elab
       Option.getD_some, Array.getElem_ofFn]
     exact rd32At_sb_toList emapSb (4 * (offEmapFlop (rdWord emapSb.toList 2) + u))
       (by unfold emapTotalWords at hTotLen; unfold offEmapFlop; omega)
+  · apply List.ext_getElem
+    · simp [hW4]
+    · intro j hj1 hj2
+      simp only [Array.getElem_toList, Array.getElem_ofFn, List.getElem_map, List.getElem_range]
+      rw [← hW2, ← hW3]
+      exact rdWord_sb_toList emapSb
+        (offEmapPo (rdWord emapSb.toList 2) (rdWord emapSb.toList 3) + j)
+        (by unfold emapTotalWords at hTotLen; unfold offEmapPo; simp at hj1; omega)
+
+private theorem checkEmapPoListAux_eq (emapSb : SizedBytes) (oPo : Nat) :
+    ∀ (j : Nat) (xs : List Nat),
+      checkEmapPoListAux emapSb oPo j xs = true →
+      xs = (List.range xs.length).map fun k => (sbRdU32 emapSb (4 * (oPo + (j + k)))).toNat
+  | _, [], _ => rfl
+  | j, x :: xs, h => by
+    simp only [checkEmapPoListAux, Bool.and_eq_true, beq_iff_eq] at h
+    have ih := checkEmapPoListAux_eq emapSb oPo (j + 1) xs h.2
+    rw [List.length_cons, List.range_succ_eq_map, List.map_cons, List.map_map, ← h.1]
+    congr 1
+    refine ih.trans (List.map_congr_left fun k _ => ?_)
+    have hAdd : j + 1 + k = j + (k + 1) := by omega
+    simp [Function.comp, hAdd]
+
+/-- **Kernel-Checked Exhaustive `elabWire` PO Partition Theorem (`<= std3`):**
+Proves that the CEC-mitered POs (`emap.poMap.toList`) and non-mitered static blackbox POs
+(`staticPoIdxs`) are pairwise disjoint (`List.Nodup`), all `< w.nPo`, and together have exact
+length `w.nPo` — guaranteeing ZERO unaccounted or duplicate POs in `w`! -/
+theorem elabWireOfPost_po_partition {elabSb origSb emapSb : SizedBytes}
+    {outsE outsM : NativeOutputs} (emapPoIdxs staticPoIdxs : List Nat)
+    (hElabPost : NativeProc.post elabAigCheckProc (sizedInputs #[elabSb])
+      (NativeObs.mk 1#64 outsE))
+    (hEmapPost : NativeProc.post elabToMiterCheckProc (sizedInputs #[elabSb, origSb, emapSb])
+      (NativeObs.mk 1#64 outsM))
+    (hChk : checkElabPoPartition elabSb emapSb emapPoIdxs staticPoIdxs = true) :
+    let w := elabWireOfPost hElabPost
+    let emap := emapOfPost hEmapPost
+    (emap.poMap.toList ++ staticPoIdxs).length = w.nPo ∧
+    (emap.poMap.toList ++ staticPoIdxs).Nodup ∧
+    ∀ j ∈ emap.poMap.toList ++ staticPoIdxs, j < w.nPo := by
+  intro w emap
+  have hNPo := (parseElabAigWire_poLit_sb (elabWireOfPost_parse hElabPost)).1
+  have hPoList := (parseElabToMiterMap_fields_sb (emapOfPost_parse hEmapPost)).2.2.2.2.2
+  unfold checkElabPoPartition at hChk
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hChk
+  have hEq : emap.poMap.toList = emapPoIdxs := by
+    rw [hPoList, ← hChk.1.1.1.1]
+    have hAux := checkEmapPoListAux_eq emapSb
+      (offEmapPo (sbRdU32 emapSb 8).toNat (sbRdU32 emapSb 12).toNat) 0 emapPoIdxs hChk.1.1.1.2
+    simpa [Nat.zero_add] using hAux.symm
+  rw [hNPo, hEq]
+  refine ⟨hChk.1.1.2, nodup_of_checkListNodup hChk.2, fun j hj => ?_⟩
+  have hAll := List.all_eq_true.mp hChk.1.2 j hj
+  exact of_decide_eq_true hAll
 
 /-- Extract `w.nFlop = stateW` directly from `elabAigCheckProc` + `sbRdU32 elabSb 16`. -/
 theorem elabWireOfPost_nFlop {elabSb : SizedBytes} {outs : NativeOutputs} {stateW : Nat}
@@ -690,7 +978,7 @@ theorem zeroGap_stepEquiv_of_sbPosts_proj
   have hElabParse := elabWireOfPost_parse hElabPost
   have hMapParse := emapOfPost_parse hEmapPost
   obtain ⟨hWPi, hWFlop⟩ := parseElabAigWire_dims_sb hElabParse
-  obtain ⟨hMPi, hMFlop, hMConn, hMPiGet, hMFlopGet⟩ := parseElabToMiterMap_fields_sb hMapParse
+  obtain ⟨hMPi, hMFlop, hMConn, hMPiGet, hMFlopGet, _⟩ := parseElabToMiterMap_fields_sb hMapParse
   have hChk := hBoundChk
   simp only [checkTinyBoundaryConn, Bool.and_eq_true] at hChk
   rcases hChk with ⟨hDims, hMwwB, hEmapB⟩
@@ -923,6 +1211,13 @@ theorem safetyOut_trace_of_qSeqSiliconStepEquiv
 #assert_std3 elabWireOfPost_parse
 #assert_std3 emapOfPost_parse
 #assert_std3 elabWireOfPost_nFlop
+#assert_std3 elabWireOfPost_po_eval_false
+#assert_std3 elabWireOfPost_po_specs_eval_false
+#assert_std3 elabWireOfPost_po_eval_true
+#assert_std3 elabWireOfPost_po_specs_eval_true
+#assert_std3 elabWireOfPost_po_eq_pos_pi
+#assert_std3 elabWireOfPost_po_specs_eq_pos_pi
+#assert_std3 elabWireOfPost_po_partition
 #assert_std3 checkTinyBoundaryConn_elabNFlop
 #assert_std3 checkTinyBoundary_elabNFlop
 #assert_std3 zeroGap_stepEquiv_of_sbPosts_proj
@@ -969,6 +1264,13 @@ public structure ZeroGapConfig where
   expectedSha256? : Option String := none
   shardSize?     : Option Nat := none
   cutBb          : Bool := false
+  /-- Explicit static pin constraints (`rootPort` / `constBit`) for non-data-boundary cut blackbox
+  input pins (e.g. `tv0HarvardSramPinConstraints`). When `cutBb = true`, ANY `bb_in__*` pin
+  missing from both `outSlices` and `bbPinConstraints` fails closed! -/
+  bbPinConstraints : List BbPinConstraint := []
+  /-- Optional fail-closed structural post-P&R clock, async `RESET_B`, and 1-level ICG audit run
+  directly on the raw parsed netlist (before `Lower.lean` flattens ICG cells!). -/
+  structAudit?   : Option StructuralAuditCfg := none
   /-- Scratch workspace capacity (bytes) for verified x86-64 `cecProc` (default `128 MiB`,
       enabling Tier-0 strash + Tier-1 Kitten + full Tier-2 Kissat FRAIGing). -/
   cecWorkCap     : Nat := 0x8000000
@@ -991,6 +1293,11 @@ public structure ZeroGapCertNames where
   mutantNonEquivName : Name
   sha256Hex         : String
   nShards           : Nat
+  bbConstZeroPoIdxsName? : Option Name := none
+  bbConstZeroThmName?    : Option Name := none
+  bbConstOneThmName?     : Option Name := none
+  bbRootClkThmName?      : Option Name := none
+  structReport?          : Option StructuralAuditReport := none
   deriving Repr, Inhabited
 
 private def byteToHex2 (b : UInt8) : String :=
@@ -1088,7 +1395,7 @@ private def declareKernelBijectiveRMap (ns : Name) (stateSizeE : Lean.Expr) (sta
   return (mkConst rmapNm, mkConst invBitNm, mkConst bijNm)
 
 /-- Build `hMiter : ∀ origProb, parseCecProb origSb.toList = some origProb → MiterEquiv ...` via
-COI sharding (`trimWitnessProc` × K + `maskCoverProc` × 1 + `lratProc` × K on x86-64 JIT). -/
+COI sharding (`trimWitnessProc` × K + `maskCoverProc` × 1 + `cecProc` × K on x86-64 JIT). -/
 private def runShardedCecMiter (cfg : ZeroGapConfig) (origProb : CecProb)
     (origCec2BA : ByteArray) (origSb : Lean.Expr) (chunkSz : Nat) :
     MetaM (Lean.Expr × Nat) := do
@@ -1250,9 +1557,140 @@ private def runShardedCecMiter (cfg : ZeroGapConfig) (origProb : CecProb)
       mkLambdaFVars #[pF, hOrigF] body
   return (hMiter, nShards)
 
+/-- Helper emitting kernel-checked blackbox static-pin theorems (`constZero`, `constOne`,
+`rootClk`) on `elabWire` with explicit `(portName, bitIdx, poIdx)` provenance. -/
+private def emitBbStaticPinCerts (ns : Name) (elabSb origSb emapSb elabOutsE emapOutsE
+    hElabPost hEmapPost : Lean.Expr) (bundle : PostPnrZeroGapBundle) :
+    MetaM (Option Name × Option Name × Option Name × Option Name) := do
+  let natTy := mkConst ``Nat
+  let strTy := mkConst ``String
+  let mkProdTy (a b : Lean.Expr) := mkApp2 (mkConst ``Prod [.zero, .zero]) a b
+  let mkPairE (aTy bTy a b : Lean.Expr) := mkApp4 (mkConst ``Prod.mk [.zero, .zero]) aTy bTy a b
+  let pairNNTy := mkProdTy natTy natTy
+  let tripleSNNTy := mkProdTy strTy pairNNTy
+  let quadSNNNTy := mkProdTy strTy (mkProdTy natTy pairNNTy)
+  let mkTriple (t : String × Nat × Nat) :=
+    mkPairE strTy pairNNTy (mkStrLit t.1) (mkPairE natTy natTy (mkNatLit t.2.1) (mkNatLit t.2.2))
+  let mkQuad (t : String × Nat × Nat × Nat) :=
+    mkPairE strTy (mkProdTy natTy pairNNTy) (mkStrLit t.1)
+      (mkPairE natTy pairNNTy (mkNatLit t.2.1)
+        (mkPairE natTy natTy (mkNatLit t.2.2.1) (mkNatLit t.2.2.2)))
+  let (bbCzIdxNm?, bbCzThmNm?) ←
+    if bundle.constZeroPoSpecs.isEmpty then pure (none, none)
+    else
+      let specsNm := ns ++ `bbConstZeroPoSpecs
+      let specsListE ← mkListLit tripleSNNTy (bundle.constZeroPoSpecs.toList.map mkTriple)
+      addDecl <| .defnDecl
+        { name := specsNm, levelParams := [], type := mkApp (mkConst ``List [.zero]) tripleSNNTy
+        , value := specsListE, hints := .abbrev, safety := .safe }
+      let idxsNm := ns ++ `bbConstZeroPoIdxs
+      let idxsListE ← mkListLit natTy (bundle.constZeroPoIdxs.toList.map mkNatLit)
+      addDecl <| .defnDecl
+        { name := idxsNm, levelParams := [], type := mkApp (mkConst ``List [.zero]) natTy
+        , value := idxsListE, hints := .abbrev, safety := .safe }
+      let mapIdxFn ← withLocalDeclD `t tripleSNNTy fun tF => do
+        let p2 := mkApp3 (mkConst ``Prod.snd [.zero, .zero]) strTy pairNNTy tF
+        let j := mkApp3 (mkConst ``Prod.snd [.zero, .zero]) natTy natTy p2
+        mkLambdaFVars #[tF] j
+      let idxsFromSpecs :=
+        mkApp4 (mkConst ``List.map [.zero, .zero]) tripleSNNTy natTy mapIdxFn (mkConst specsNm)
+      let czChkApp := mkApp2 (mkConst ``checkElabPoConstZero) elabSb idxsFromSpecs
+      let hCzChk := Tier1.PostKit.mkDefEqRefl (mkConst ``Bool) czChkApp (mkConst ``Bool.true)
+      let czPrf := mkAppN (mkConst ``elabWireOfPost_po_specs_eval_false)
+        #[elabSb, elabOutsE, mkConst specsNm, hElabPost, hCzChk]
+      let czTy ← inferType czPrf
+      let czThmNm := ns ++ `bb_const_zero_pins_verified
+      addDecl <| .thmDecl { name := czThmNm, levelParams := [], type := czTy, value := czPrf }
+      pure (some idxsNm, some czThmNm)
+  let bbCoThmNm? ←
+    if bundle.constOnePoSpecs.isEmpty then pure none
+    else
+      let specsNm := ns ++ `bbConstOnePoSpecs
+      let specsListE ← mkListLit tripleSNNTy (bundle.constOnePoSpecs.toList.map mkTriple)
+      addDecl <| .defnDecl
+        { name := specsNm, levelParams := [], type := mkApp (mkConst ``List [.zero]) tripleSNNTy
+        , value := specsListE, hints := .abbrev, safety := .safe }
+      let mapIdxFn ← withLocalDeclD `t tripleSNNTy fun tF => do
+        let p2 := mkApp3 (mkConst ``Prod.snd [.zero, .zero]) strTy pairNNTy tF
+        let j := mkApp3 (mkConst ``Prod.snd [.zero, .zero]) natTy natTy p2
+        mkLambdaFVars #[tF] j
+      let idxsFromSpecs :=
+        mkApp4 (mkConst ``List.map [.zero, .zero]) tripleSNNTy natTy mapIdxFn (mkConst specsNm)
+      let coChkApp := mkApp2 (mkConst ``checkElabPoConstOne) elabSb idxsFromSpecs
+      let hCoChk := Tier1.PostKit.mkDefEqRefl (mkConst ``Bool) coChkApp (mkConst ``Bool.true)
+      let coPrf := mkAppN (mkConst ``elabWireOfPost_po_specs_eval_true)
+        #[elabSb, elabOutsE, mkConst specsNm, hElabPost, hCoChk]
+      let coTy ← inferType coPrf
+      let coThmNm := ns ++ `bb_const_one_pins_verified
+      addDecl <| .thmDecl { name := coThmNm, levelParams := [], type := coTy, value := coPrf }
+      pure (some coThmNm)
+  let bbClkThmNm? ←
+    if bundle.rootClkPoSpecs.isEmpty then pure none
+    else
+      let specsNm := ns ++ `bbRootClkPoSpecs
+      let specsListE ← mkListLit quadSNNNTy (bundle.rootClkPoSpecs.toList.map mkQuad)
+      addDecl <| .defnDecl
+        { name := specsNm, levelParams := [], type := mkApp (mkConst ``List [.zero]) quadSNNNTy
+        , value := specsListE, hints := .abbrev, safety := .safe }
+      let mapPairFn ← withLocalDeclD `t quadSNNNTy fun tF => do
+        let p2 := mkApp3 (mkConst ``Prod.snd [.zero, .zero]) strTy (mkProdTy natTy pairNNTy) tF
+        let pp := mkApp3 (mkConst ``Prod.snd [.zero, .zero]) natTy pairNNTy p2
+        let j := mkApp3 (mkConst ``Prod.fst [.zero, .zero]) natTy natTy pp
+        let pi := mkApp3 (mkConst ``Prod.snd [.zero, .zero]) natTy natTy pp
+        mkLambdaFVars #[tF] (mkPairE natTy natTy j pi)
+      let pairsFromSpecs :=
+        mkApp4 (mkConst ``List.map [.zero, .zero]) quadSNNNTy pairNNTy mapPairFn (mkConst specsNm)
+      let clkChkApp := mkApp2 (mkConst ``checkElabPoPosPi) elabSb pairsFromSpecs
+      let hClkChk := Tier1.PostKit.mkDefEqRefl (mkConst ``Bool) clkChkApp (mkConst ``Bool.true)
+      let clkPrf := mkAppN (mkConst ``elabWireOfPost_po_specs_eq_pos_pi)
+        #[elabSb, elabOutsE, mkConst specsNm, hElabPost, hClkChk]
+      let clkTy ← inferType clkPrf
+      let clkThmNm := ns ++ `bb_root_clk_pins_verified
+      addDecl <| .thmDecl { name := clkThmNm, levelParams := [], type := clkTy, value := clkPrf }
+      pure (some clkThmNm)
+  let nonMiterConstOne :=
+    (bundle.constOnePoSpecs.toList.map (·.2.2)).filter fun j => !bundle.emap.poMap.contains j
+  let staticIdxs :=
+    bundle.constZeroPoSpecs.toList.map (·.2.2) ++
+    nonMiterConstOne ++
+    bundle.rootClkPoSpecs.toList.map (·.2.2.1)
+  if !staticIdxs.isEmpty then
+    let emapPoListE ← mkListLit natTy (bundle.emap.poMap.toList.map mkNatLit)
+    let emapPoNm := ns ++ `emapPoIdxs
+    addDecl <| .defnDecl
+      { name := emapPoNm, levelParams := [], type := mkApp (mkConst ``List [.zero]) natTy
+      , value := emapPoListE, hints := .abbrev, safety := .safe }
+    let staticIdxsE ← mkListLit natTy (staticIdxs.map mkNatLit)
+    let staticIdxsNm := ns ++ `bbNonMiterStaticPoIdxs
+    addDecl <| .defnDecl
+      { name := staticIdxsNm, levelParams := [], type := mkApp (mkConst ``List [.zero]) natTy
+      , value := staticIdxsE, hints := .abbrev, safety := .safe }
+    let partChkApp := mkApp4 (mkConst ``checkElabPoPartition)
+      elabSb emapSb (mkConst emapPoNm) (mkConst staticIdxsNm)
+    let hPartChk := Tier1.PostKit.mkDefEqRefl (mkConst ``Bool) partChkApp (mkConst ``Bool.true)
+    let partPrf := mkAppN (mkConst ``elabWireOfPost_po_partition)
+      #[elabSb, origSb, emapSb, elabOutsE, emapOutsE, mkConst emapPoNm, mkConst staticIdxsNm,
+        hElabPost, hEmapPost, hPartChk]
+    let partTy ← inferType partPrf
+    addDecl <| .thmDecl
+      { name := ns ++ `all_pos_partitioned, levelParams := [], type := partTy, value := partPrf }
+  if let some rpt := bundle.structReport? then
+    let rptVal := mkAppN (mkConst ``StructuralAuditReport.mk)
+      #[mkNatLit rpt.dffCount, mkNatLit rpt.icgCount, mkNatLit rpt.blackboxCount,
+        mkNatLit rpt.bbInMiterBits, mkNatLit rpt.bbInStaticBits,
+        mkNatLit rpt.bbInConstZeroBits, mkNatLit rpt.bbInConstOneBits,
+        mkNatLit rpt.bbInRootClkBits, mkNatLit rpt.bbOutMiterBits,
+        mkNatLit rpt.dffResetOkCount, mkNatLit rpt.aonDirectClkFfs,
+        mkNatLit rpt.aonSubIcgFfs, mkNatLit rpt.gatedIcgFfs]
+    addDecl <| .defnDecl
+      { name := ns ++ `structural_audit_report, levelParams := []
+      , type := mkConst ``StructuralAuditReport, value := rptVal
+      , hints := .abbrev, safety := .safe }
+  pure (bbCzIdxNm?, bbCzThmNm?, bbCoThmNm?, bbClkThmNm?)
+
 /-- Reusable chip-agnostic Tier-1 Zero-Gap post-P&R driver. Runs ALL verified x86-64 JIT checkers
 (`sha256HashProc`, `modWordToMiterCheckProc`, `elabAigCheckProc`, `elabToMiterCheckProc`,
-`verilogSpanCheckProc`, `lratProc`, plus optional `trimWitnessProc` + `maskCoverProc`) and a
+`verilogSpanCheckProc`, `cecProc`, plus optional `trimWitnessProc` + `maskCoverProc`) and a
 kernel-checked 1-bit flipped-output negative-control mutant (`MiterNonEquiv`, `0` obs), declaring
 `<ns>.nl_sha256_verified`, `<ns>.bijective_rmap`, `<ns>.postpnr_step_equiv`, and
 `<ns>.mutant_nonequiv`. -/
@@ -1301,10 +1739,12 @@ public def certifyPostPnrZeroGap (cfg : ZeroGapConfig) : MetaM ZeroGapCertNames 
     (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkConst nlBytesNm)))
     expBytesE
   addDecl <| .thmDecl { name := shaThmNm, levelParams := [], type := shaThmTy, value := shaPrf }
-  -- 2. Build all untrusted Zero-Gap witnesses + kernel-checked `BijectiveRMap`
+  -- 2. Build all untrusted Zero-Gap witnesses + fail-closed structural audit + `BijectiveRMap`
+  if cfg.cutBb && cfg.structAudit?.isNone then
+    throwError "ZeroGapCert: cutBb = true requires non-skippable structAudit? := some ..."
   let bundle ← IO.ofExcept <| buildPostPnrZeroGapBundle nlBytes cfg.topModName cfg.cellLib
     cfg.pkg cfg.inW cfg.stateW cfg.outW cfg.inSlices cfg.outSlices cfg.regName cfg.rmOverride?
-    cfg.bankLayout? cfg.invGoldMask cfg.connOutW? cfg.cutBb
+    cfg.bankLayout? cfg.invGoldMask cfg.connOutW? cfg.cutBb cfg.bbPinConstraints cfg.structAudit?
   let (rmapC, invBitC, _) ← declareKernelBijectiveRMap ns stateSizeE cfg.stateW bundle.rm
   -- 3. Dispatch ALL 4 structural native checkers (`MWW1`, `ELAG`, `EMAP`, `VSP1`)
   let (mwwRes, hMwwPost) ← LeanQbe.Attest.runExec (mkConst ``modWordToMiterCheckProc)
@@ -1522,39 +1962,44 @@ public def certifyPostPnrZeroGap (cfg : ZeroGapConfig) : MetaM ZeroGapCertNames 
   let mutThmPrf := mkAppN (mkConst ``mutantProbOfCex_nonEquiv) #[mutSb, piMaskE, hMutChk]
   addDecl <| .thmDecl
     { name := mutThmNm, levelParams := [], type := mutThmTy, value := mutThmPrf }
+  let (bbCzIdxNm?, bbCzThmNm?, bbCoThmNm?, bbClkThmNm?) ←
+    emitBbStaticPinCerts ns elabSb origSb emapSb elabParts.outsE emapParts.outsE
+      hElabPost hEmapPost bundle
   let dt := (← IO.monoMsNow) - t0
   IO.println <| s!"ZeroGapCert OK [{cfg.topModName}]: {cfg.stateW} FFs, {connOutW} POs, " ++
-    s!"shards={nShards}, sha256={shaHex.take 16}..., elapsed={dt}ms"
+    s!"shards={nShards}, bbConst0={bundle.constZeroPoSpecs.size}, " ++
+    s!"bbConst1={bundle.constOnePoSpecs.size}, bbClk={bundle.rootClkPoSpecs.size}, " ++
+    s!"sha256={shaHex.take 16}..., elapsed={dt}ms"
+  if let some rpt := bundle.structReport? then
+    IO.println <| s!"  StructuralAudit OK: dffs={rpt.dffCount}, rst_b_ok={rpt.dffResetOkCount}, " ++
+      s!"icgs_1lvl={rpt.icgCount}, gated_icg={rpt.gatedIcgFfs}, " ++
+      s!"aon_direct={rpt.aonDirectClkFfs}, aon_sub_icg={rpt.aonSubIcgFfs}, " ++
+      s!"bb={rpt.blackboxCount} (in_miter={rpt.bbInMiterBits}, " ++
+      s!"in_clk={rpt.bbInRootClkBits}, in_const0={rpt.bbInConstZeroBits}, " ++
+      s!"in_const1={rpt.bbInConstOneBits}, out_miter={rpt.bbOutMiterBits})"
   return
     { nlBytesName := nlBytesNm, nlSha256HexName := shaHexNm, nlSha256ThmName := shaThmNm
     , rmapName := ns ++ `rmap, invBitName := ns ++ `invBit
     , bijectiveRMapName := ns ++ `bijective_rmap
     , elabWireName := elabWireNm, emapName := emapNm, siliconStepName := siStepNm
     , stepEquivThmName := stepThmNm, mutantProbName := mutProbNm
-    , mutantNonEquivName := mutThmNm, sha256Hex := shaHex, nShards := nShards }
+    , mutantNonEquivName := mutThmNm, sha256Hex := shaHex, nShards := nShards
+    , bbConstZeroPoIdxsName? := bbCzIdxNm?, bbConstZeroThmName? := bbCzThmNm?
+    , bbConstOneThmName? := bbCoThmNm?, bbRootClkThmName? := bbClkThmNm?
+    , structReport? := bundle.structReport? }
 
-/-- Audit a list of theorem names in the current environment, verifying each is safe and depends
-strictly on `<= std3` + at least `minObs` pinned execution-observation axioms (`_native_obs` when
-native realizations are loaded, or `_interp_obs` under `LEANQBE_NATIVE_HOST=none`). -/
-public def auditStd3PlusNativeObs (thms : List Name) (minObs : Nat := 1) : MetaM Unit := do
-  let env ← getEnv
-  let imgs ← LeanQbe.Attest.loadedImages
-  let isNatObs (n : Name) : Bool :=
-    (n.toString.splitOn "_native_obs").length > 1 &&
-    (n.toString.splitOn "_native_obs_unpinned").length == 1
-  let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
-  let isExpectedObs (n : Name) : Bool := if imgs > 0 then isNatObs n else isIntObs n
-  for thm in thms do
-    let some ci := env.find? thm | throwError "auditStd3PlusNativeObs: missing theorem {thm}"
-    if ci.isUnsafe then throwError "auditStd3PlusNativeObs: {thm} is unsafe"
-    let axs ← collectAxioms thm
-    let nObs := (axs.filter isExpectedObs).size
-    unless nObs ≥ minObs do
-      throwError
-        "auditStd3PlusNativeObs: {thm} expected ≥{minObs} obs axioms (imgs={imgs}), got {axs}"
-    for ax in axs do
-      unless isExpectedObs ax || LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
-        throwError "auditStd3PlusNativeObs: {thm} has unexpected axiom {ax}"
+/-- Audit a list of theorem names in the current environment via the hardened
+`Bao1xNetlist.JitCecCore.auditStd3PlusNativeObs` real-TCB verifier (kernel re-check + replay,
+purity closure, genuine pinned `_native_obs` / `_interp_obs` axioms, and count bounds). -/
+public def auditStd3PlusNativeObs (thms : List Name) (minObs : Nat := 0)
+    (maxObs : Option Nat := none) (allowedImgs : Option (List Name) := none) : MetaM Unit :=
+  JitCecCore.auditStd3PlusNativeObs thms minObs maxObs allowedImgs
+
+/-- Count genuine pinned `_native_obs` axioms in `thm`'s axiom closure via
+`Bao1xNetlist.JitCecCore.classifyAttestObsName?` (after `auditStd3PlusNativeObs` passes). -/
+public def countPinnedNativeObs (thm : Name) : MetaM Nat := do
+  let axs ← collectAxioms thm
+  return (axs.filter fun n => JitCecCore.classifyAttestObsName? n == some .native).size
 
 end
 

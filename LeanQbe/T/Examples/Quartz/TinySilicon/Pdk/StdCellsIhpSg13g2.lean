@@ -478,6 +478,18 @@ theorem sg13g2_dfrbpq_async_clear_truth_table (clkActive d rstB curQ : Bool) :
   refine ⟨rfl, ?_⟩
   cases clkActive <;> cases d <;> cases rstB <;> cases curQ <;> rfl
 
+/-- Dual-output `dfrbp_{1,2}` (`Q` + `Q_N`) and `dfrbpq_{1,2}` lookup & `qnPin` parity (`R38-M2`,
+matching `StdCellsIhpSg13cmos5l`). -/
+theorem sg13g2_dfrbp_variants_parity :
+    sg13g2LibPure.lookup "sg13g2_dfrbpq_1" = some arch_dfrbpq ∧
+    sg13g2LibPure.lookup "sg13g2_dfrbpq_2" = some arch_dfrbpq ∧
+    sg13g2LibPure.lookup "sg13g2_dfrbp_1" = some arch_dfrbp ∧
+    sg13g2LibPure.lookup "sg13g2_dfrbp_2" = some arch_dfrbp ∧
+    (match arch_dfrbp with
+     | .dff spec => spec.lanes.map (·.qnPin) == [some "Q_N"]
+     | _ => false) = true :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 #assert_std3 sg13g2_inventory_accounting
 #assert_std3 sg13g2_names_nodup
 #assert_std3 sg13g2_tristate_excluded
@@ -486,6 +498,7 @@ theorem sg13g2_dfrbpq_async_clear_truth_table (clkActive d rstB curQ : Bool) :
 #assert_std3 sg13g2_key_gates_truth_table
 #assert_std3 sg13g2_mux_truth_table
 #assert_std3 sg13g2_dfrbpq_async_clear_truth_table
+#assert_std3 sg13g2_dfrbp_variants_parity
 
 end
 

@@ -1476,46 +1476,6 @@ theorem qTv0CoreHarvardShared_mulAddSum_start (st : tv0CoreHarvardStateTy.interp
   rw [qReadRegBioOneHot24_eq_spec]
   rfl
 
-/-- When the instruction is `MUL*`/`DIV*`/`REM*`/`CLMUL*`, `qTv0CoreHarvardShared`'s shared
-`effAddr` port (`res.2.2.2.2.1`) returns exact `0#32 - v2` for `M8Slim`'s `bAbs`, eliminating
-`qFastMulDiv8SlimPost`'s standalone 32-bit subtractor (`<= std3`). -/
-theorem qTv0CoreHarvardShared_mulNegB_start (st : tv0CoreHarvardStateTy.interp)
-    (inp : Tv0CoreHarvardIn) (ma : CoreMulAddIn)
-    (hOpc : inp.instr.extractLsb' 0 7 = 51#7)
-    (hMul : inp.instr.extractLsb' 25 7 = 1#7 ∨
-      (inp.instr.extractLsb' 25 7 = 5#7 ∧
-       (inp.instr.extractLsb' 12 3 = 1#3 ∨ inp.instr.extractLsb' 12 3 = 3#3))) :
-    (qTv0CoreHarvardShared.interp (st, (inp.toQ, ma.toQ))).2.2.2.2.1 =
-      0#32 - readRegBio24 st inp.bioIn inp.cycleCnt
-        (inp.instr.extractLsb' 20 5) := by
-  rcases st with ⟨regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, ⟨⟩⟩
-  rcases inp with ⟨rn, en, instr, iv, ic, rdata, mdRes, bioIn, cyc, it, tt, de, me, ck, cr⟩
-  rcases ma with ⟨mReq, mA, mB, mCin⟩
-  dsimp only at hOpc hMul ⊢
-  dsimp only [qTv0CoreHarvardShared, QFns.interp, qHarvardAluSharedFnBody,
-    qTv0CoreHarvardSharedBody, qTv0CoreHarvardCore,
-    Tv0CoreHarvardIn.toQ, CoreMulAddIn.toQ, QEExpr.interp, QExpr.interp, QPath.get, QPath.upd,
-    QType.structGetAt, QType.structUpdAt, QUnop.interp, QBinop.interp]
-  have hNeg : (BitVec.ofBool (instr.extractLsb' 0 7 == 51#7) &&&
-      (BitVec.ofBool (instr.extractLsb' 25 7 == 1#7) |||
-       (BitVec.ofBool (instr.extractLsb' 25 7 == 5#7) &&&
-        (BitVec.ofBool (instr.extractLsb' 12 3 == 1#3) |||
-         BitVec.ofBool (instr.extractLsb' 12 3 == 3#3))))) = 1#1 := by
-    rw [hOpc]
-    rcases hMul with h1 | ⟨h5, h3 | h3⟩
-    · simp [h1]
-    · simp [h5, h3]
-    · simp [h5, h3]
-  rw [qHcAdder32_eq_spec]
-  dsimp only [QExpr.interp, QUnop.interp, QBinop.interp]
-  simp only [hNeg, show (1#1 != 0#1) = true from rfl, ↓reduceIte, qReadRegBioOneHot24_eq_spec]
-  have hNotAdd1 : ∀ x : BitVec 32, ~~~x + 1#32 = 0#32 - x := by
-    intro x
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_not, BitVec.toNat_sub, BitVec.toNat_ofNat]
-    have := x.isLt; omega
-  exact hNotAdd1 _
-
 set_option maxHeartbeats 600000 in
 private theorem qTv0CoreHarvardCore_alu_congr
     (st : tv0CoreHarvardStateTy.interp) (inp : Tv0CoreHarvardIn)
@@ -1568,8 +1528,7 @@ private theorem qTv0CoreHarvardCore_alu_congr
     have h1or : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
     generalize (qReadRegBioOneHot24 _ _ _ _ _ _ _).interp = v1
     generalize (qReadRegBioOneHot24 _ _ _ _ _ _ _).interp = v2
-    generalize (qHcAdder32 _ _).interp = effA1
-    generalize (qHcAdder32 _ _).interp = effA2
+    generalize (qHcAdder32 _ _).interp = effA
     generalize (qExtractLoadDataFast _ _ _).interp = ldV
     generalize (qAlignStoreDataFast _ _ _).interp = stP
     rw [hOpc]
@@ -1614,13 +1573,17 @@ private theorem qTv0CoreHarvardCore_alu_congr
            BitVec.ofBool (instr.extractLsb' 12 3 == 3#3))))) = b at hMul ⊢
       revert b hMul; decide
     rw [hNeg0]
-    simp only [show (0#1 != 0#1) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+    have hSame1 : ∀ op a b,
+        (gS ((op, (a, b)), (0#1, (0#1, (mA, (mB, mCin)))))).1.1 = (gB (op, (a, b))).1 :=
+      fun op a b => congrArg Prod.fst (hSame op a b)
     generalize (qReadRegBioOneHot24 _ _ _ _ _ _ _).interp = v1
     generalize (qReadRegBioOneHot24 _ _ _ _ _ _ _).interp = v2
     generalize (qHcAdder32 _ _).interp = effA
     generalize (qExtractLoadDataFast _ _ _).interp = ldV
     generalize (qAlignStoreDataFast _ _ _).interp = stP
-    simp only [hSame]
+    change ((_, _) = (_, _))
+    dsimp only [tv0CoreHarvardStateTy, QType.structGetAt, QType.structUpdAt]
+    simp only [hSame1]
     rfl
 
 /-- Exact bit-for-bit core equivalence (`<= std3`): whenever `ma.mulAddReq = 0#1`,
@@ -1673,12 +1636,9 @@ private theorem qTv0CoreHarvardCore_mulDone_congr
   have hor0 : ∀ x : BitVec 1, (x ||| 0#1) = x := by decide
   have h1or : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
   simp only [hSum, show (1#1 != 0#1) = true from rfl, ↓reduceIte, qReadRegBioOneHot24_eq_spec]
-  generalize (qHcAdder32 _ _).interp = effA1
-  generalize (qHcAdder32 _ _).interp = effA2
-  generalize (qExtractLoadDataFast _ _ _).interp = ldV1
-  generalize (qExtractLoadDataFast _ _ _).interp = ldV2
-  generalize (qAlignStoreDataFast _ _ _).interp = stP1
-  generalize (qAlignStoreDataFast _ _ _).interp = stP2
+  generalize (qHcAdder32 _ _).interp = effA
+  generalize (qExtractLoadDataFast _ _ _).interp = ldV
+  generalize (qAlignStoreDataFast _ _ _).interp = stP
   rw [hOpc]
   rcases hMul with h1 | ⟨h5, hf3 | hf3⟩
   · rw [h1]
@@ -1758,7 +1718,6 @@ theorem qTv0CoreHarvardShared_mulDone_eq (st : tv0CoreHarvardStateTy.interp)
 #assert_std3 qTv0CoreHarvardShared_halt_absorbing
 #assert_std3 qTv0CoreHarvardShared_mulAddSum_busy
 #assert_std3 qTv0CoreHarvardShared_mulAddSum_start
-#assert_std3 qTv0CoreHarvardShared_mulNegB_start
 #assert_std3 qTv0CoreHarvardShared_eq_base
 #assert_std3 qTv0CoreHarvardShared_mulDone_eq
 

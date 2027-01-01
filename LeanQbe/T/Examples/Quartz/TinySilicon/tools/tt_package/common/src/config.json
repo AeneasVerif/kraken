@@ -1,0 +1,9 @@
+{
+  "DESIGN_NAME": "tt_um_tv0bio_harvard",
+  "CLOCK_PORT": "clk",
+  "CLOCK_NET": "clk",
+  "CLOCK_PERIOD": 20.0,
+  "RT_MAX_LAYER": "Metal4",
+  "VDD_PIN": "VPWR",
+  "GND_PIN": "VGND"
+}

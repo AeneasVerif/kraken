@@ -1,0 +1,14 @@
+{
+  "target": "tt_um_tv0bio_harvard (Patch 09 split685 + uartRxSel=3)",
+  "stage3_golden_crc32": "0xA2293E31",
+  "default_uart_rx_pin": "ui_in[3] (IO_CFG[5:3] == 3)",
+  "stage_codes": {
+    "0x01": "Stage 0: CSRs, bootPort=00, and hardware default uartRxSel=3 check",
+    "0x10": "Stage 1: Quad 0xEB + UART loopback & baud-divider sweep",
+    "0x20": "Stage 2: u_sram 512B March-C + A_BM[0..31] byte-mask stress",
+    "0x30": "Stage 3: 685-latch dlhrq_1 + FastMulDiv8Slim + Bitmanip/Zicond CRC",
+    "0x40": "Stage 4: Early-Restart Quad 0xEB + FENCE.I + MixedSig + WFE + WDT pet",
+    "0x8E": "ALL BRING-UP SELF-TEST STAGES PASSED",
+    "0xEE": "FAILURE (halt)"
+  }
+}

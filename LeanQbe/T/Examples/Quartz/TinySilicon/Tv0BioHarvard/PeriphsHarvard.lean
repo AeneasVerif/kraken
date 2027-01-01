@@ -59,14 +59,12 @@ quartz_struct! UartFifo12In where
   clrOverrun : BitVec 1
   loopback   : BitVec 1
 
--- 12-bit baud 8N1 UART + 1x8 buffered RX state (`64` Pure-FFs, zero padding; R5 `rxPrev`).
+-- 12-bit baud 8N1 UART + 1x8 buffered RX state (`62` Pure-FFs, zero padding; Opt 9 C3 nosync).
 quartz_struct! UartFifo12State where
   txBusy    : BitVec 1
   txDiv     : BitVec 12
   txBit     : BitVec 4
   txShift   : BitVec 9
-  rxSync1   : BitVec 1
-  rxSync2   : BitVec 1
   rxPrev    : BitVec 1
   rxBusy    : BitVec 1
   rxDiv     : BitVec 12
@@ -251,13 +249,17 @@ def qUartFifo12 {var fn} :
       let effDiv := if inp.baudDiv == 0#12 then 1#12 else inp.baudDiv
       let effDivM1 := effDiv - 1#12
       let halfDiv := 0#1 ++ effDiv[11:1]
+      -- TX output & optional zero-wire internal TX->RX loopback (`WfePatAon` already 2-FF syncs
+      -- external `ui_in[7:0]`, so `rxIn` feeds falling-edge `rxPrev` & mid-bit sampler directly!).
+      let txPin := if (!inp.rstN) || (!st.txBusy) then 1#1 else st.txShift[0]
+      let rxIn  := if inp.loopback then txPin else inp.rxPin
       -- TX FSM (9-bit shift reg: data[7:0] ++ start=0; stop=1 shifted in at MSB)
-      -- R5 HIGH-5 / R10 CRIT-2b: falling-edge RX start (`rxStart = !rxSync2 && rxPrev`) prevents
+      -- R5 HIGH-5 / R10 CRIT-2b: falling-edge RX start (`rxStart = !rxIn && rxPrev`) prevents
       -- a held-LOW `ui_in[4]=0` DIP switch from re-triggering `rxBusy` or clocking `uartDivEn`!
       let txTick := st.txDiv == 0#12
       let txLast := st.txBit == 0#4
       let txFrame := inp.txData ++ 0#1
-      let rxStart := (!st.rxSync2) && st.rxPrev
+      let rxStart := (!rxIn) && st.rxPrev
       let uartDivEn := (!inp.rstN) || inp.txValid || st.txBusy || rxStart || st.rxBusy
       let txBusyN :=
         if !inp.rstN then 0#1
@@ -285,13 +287,8 @@ def qUartFifo12 {var fn} :
           else if txTick then (if txLast then 0x1FF#9 else (1#1 ++ st.txShift[8:1]))
           else st.txShift
         else st.txShift
-      -- TX output & optional zero-wire internal TX->RX loopback
-      let txPin := if (!inp.rstN) || (!st.txBusy) then 1#1 else st.txShift[0]
-      let rxIn  := if inp.loopback then txPin else inp.rxPin
-      -- RX 2-FF synchronizer + `rxPrev` falling-edge detector + mid-bit 8N1 sampler
-      let rxSync1N := if !inp.rstN then 1#1 else rxIn
-      let rxSync2N := if !inp.rstN then 1#1 else st.rxSync1
-      let rxPrevN  := if !inp.rstN then 1#1 else st.rxSync2
+      -- RX `rxPrev` falling-edge detector + mid-bit 8N1 sampler (Opt 9 C3: 2-FF sync in WfePatAon)
+      let rxPrevN  := if !inp.rstN then 1#1 else rxIn
       let rxTick := st.rxDiv == 0#12
       let rxIsStart := st.rxBit == 9#4
       let rxIsStop := st.rxBit == 0#4
@@ -299,7 +296,7 @@ def qUartFifo12 {var fn} :
         if !inp.rstN then 0#1
         else if !st.rxBusy then rxStart
         else if rxTick then
-          if rxIsStart then (!st.rxSync2)
+          if rxIsStart then (!rxIn)
           else if rxIsStop then 0#1
           else 1#1
         else 1#1
@@ -308,7 +305,7 @@ def qUartFifo12 {var fn} :
           if !inp.rstN then 0#12
           else if !st.rxBusy then (if rxStart then halfDiv else 0#12)
           else if rxTick then
-            if rxIsStart then (if !st.rxSync2 then effDivM1 else 0#12)
+            if rxIsStart then (if !rxIn then effDivM1 else 0#12)
             else if rxIsStop then 0#12
             else effDivM1
           else st.rxDiv - 1#12
@@ -318,7 +315,7 @@ def qUartFifo12 {var fn} :
           if !inp.rstN then 0#4
           else if !st.rxBusy then (if rxStart then 9#4 else 0#4)
           else if rxTick then
-            if rxIsStart then (if !st.rxSync2 then 8#4 else 0#4)
+            if rxIsStart then (if !rxIn then 8#4 else 0#4)
             else if rxIsStop then 0#4
             else st.rxBit - 1#4
           else st.rxBit
@@ -327,10 +324,10 @@ def qUartFifo12 {var fn} :
         if !inp.rstN then 0#8
         else if (!st.rxBusy) && rxStart then 0#8
         else if st.rxBusy && rxTick && (!rxIsStart) && (!rxIsStop) then
-          (st.rxSync2 ++ st.rxShift[7:1])
+          (rxIn ++ st.rxShift[7:1])
         else st.rxShift
       -- Single-byte buffered 1x8 RX (simultaneous capture + pop supported, R8)
-      let rxCapture := st.rxBusy && rxTick && rxIsStop && st.rxSync2
+      let rxCapture := st.rxBusy && rxTick && rxIsStop && rxIn
       let canPop := inp.rxRead && st.cnt
       let hasSpace := (!st.cnt) || inp.rxRead
       let canPush := rxCapture && hasSpace
@@ -351,7 +348,7 @@ def qUartFifo12 {var fn} :
         else st.rxOverrun
       let nxt : UartFifo12State.qtype :=
         { txBusy := txBusyN, txDiv := txDivN, txBit := txBitN, txShift := txShiftN
-        , rxSync1 := rxSync1N, rxSync2 := rxSync2N, rxPrev := rxPrevN, rxBusy := rxBusyN
+        , rxPrev := rxPrevN, rxBusy := rxBusyN
         , rxDiv := rxDivN, rxBit := rxBitN, rxShift := rxShiftN, fifo0 := fifo0N, cnt := cntN
         , rxOverrun := rxOverrunN }
       let out : UartFifo12Out.qtype :=
@@ -736,7 +733,7 @@ def qPinmuxIoCfg {var fn} :
         if !inp.rstN then 0#2
         else if (!locked) && inp.cfgWe then inp.cfgWdata[1:0] else st.uoFunc
       let uartRxSelN :=
-        if !inp.rstN then 4#3
+        if !inp.rstN then 3#3
         else if (!locked) && inp.cfgWe then inp.cfgWdata[5:3] else st.uartRxSel
       let faultInSelN :=
         if !inp.rstN then 5#3
@@ -795,7 +792,7 @@ def pinmuxStep (st : PinmuxState) (inp : PinmuxIn) :
 
 theorem uartFifo12_sizes :
     UartFifo12In.qtype.size = 26 ∧ UartFifo12In.qtype.hasNoPadding = true ∧
-    UartFifo12State.qtype.size = 64 ∧ UartFifo12State.qtype.hasNoPadding = true ∧
+    UartFifo12State.qtype.size = 62 ∧ UartFifo12State.qtype.hasNoPadding = true ∧
     UartFifo12Out.qtype.size = 25 ∧ UartFifo12Out.qtype.hasNoPadding = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -998,13 +995,13 @@ theorem qUartFifo12_rst_idle (st : UartFifo12State) (inp : UartFifo12In) (hRst :
     out.txPin = 1#1 ∧ out.txBusy = 0#1 ∧ out.txReady = 0#1 ∧ out.rxValid = 0#1 ∧
     out.rxCount = 0#3 ∧ out.rxOverrun = 0#1 ∧ out.rxPushPulse = 0#1 ∧
     nxt.txBusy = 0#1 ∧ nxt.rxBusy = 0#1 ∧ nxt.cnt = 0#1 ∧
-    nxt.rxOverrun = 0#1 ∧ nxt.rxSync1 = 1#1 ∧ nxt.rxSync2 = 1#1 ∧ nxt.rxPrev = 1#1 := by
-  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rp, rb, rd, rbi, rsh, f0, c, ov⟩
+    nxt.rxOverrun = 0#1 ∧ nxt.rxPrev = 1#1 := by
+  rcases st with ⟨tb, td, tbi, ts, rp, rb, rd, rbi, rsh, f0, c, ov⟩
   rcases inp with ⟨rn, bd, tv, tda, rpin, rr, co, lb⟩
   dsimp only at hRst ⊢; subst hRst
   exact ⟨bv1_rst_txPin tb (ts.extractLsb' 0 1), bv1_zero_and tb,
     bv1_zero_and (BitVec.ofBool (tb == 0#1)), bv1_zero_and c,
-    rfl, bv1_zero_and ov, bv1_zero_and _, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, bv1_zero_and ov, bv1_zero_and _, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Inductive RX buffer occupancy invariant (`cnt.toNat ≤ 1`). -/
 theorem qUartFifo12_cnt_le_1 (st : UartFifo12State) (inp : UartFifo12In) :
@@ -1019,31 +1016,32 @@ theorem qUartFifo12_pop_when_empty_safe (st : UartFifo12State) (inp : UartFifo12
     (hRst : inp.rstN = 1#1) (hEmpty : st.cnt = 0#1) (hRead : inp.rxRead = 1#1) :
     let (nxt, out) := uartFifo12Step st inp
     out.rxValid = 0#1 ∧ (nxt.cnt = 0#1 ∨ nxt.cnt = 1#1) := by
-  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rp, rb, rd, rbi, rsh, f0, c, ov⟩
+  rcases st with ⟨tb, td, tbi, ts, rp, rb, rd, rbi, rsh, f0, c, ov⟩
   rcases inp with ⟨rn, bd, tv, tda, rpin, rr, co, lb⟩
   dsimp only at hRst hEmpty hRead ⊢
   exact bv1_fifo_empty_pop_safe rn _ rr c hRst hEmpty hRead
 
-/-- Zero-wire bring-up loopback guarantee: when `rstN = 1#1` and `loopback = 1#1`, `rxSync1`
+/-- Zero-wire bring-up loopback guarantee: when `rstN = 1#1` and `loopback = 1#1`, `rxPrev`
 captures `out.txPin` directly, independent of the external `rxPin` pad! -/
 theorem qUartFifo12_loopback_routes_tx (st : UartFifo12State) (inp : UartFifo12In)
     (hRst : inp.rstN = 1#1) (hLb : inp.loopback = 1#1) :
     let (nxt, out) := uartFifo12Step st inp
-    nxt.rxSync1 = out.txPin := by
-  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rp, rb, rd, rbi, rsh, f0, c, ov⟩
+    nxt.rxPrev = out.txPin := by
+  rcases st with ⟨tb, td, tbi, ts, rp, rb, rd, rbi, rsh, f0, c, ov⟩
   rcases inp with ⟨rn, bd, tv, tda, rpin, rr, co, lb⟩
   dsimp only at hRst hLb ⊢; subst hRst; subst hLb
   rfl
 
 /-- **R5 HIGH-5 / R10 CRIT-2b Held-LOW RX Noise Immunity (`<= std3`):** When `rxBusy = 0#1` and a
-pin is held continuously LOW (`rxSync2 = 0#1, rxPrev = 0#1`), `qUartFifo12` NEVER re-triggers
-`nxt.rxBusy = 1#1` (preventing stuck-LOW DIP switches from stalling `WFI`!). -/
+pin is held continuously LOW (`rxPin = 0#1, loopback = 0#1, rxPrev = 0#1`), `qUartFifo12` NEVER
+re-triggers `nxt.rxBusy = 1#1` (preventing stuck-LOW DIP switches from stalling `WFI`!). -/
 theorem qUartFifo12_held_low_no_retrigger (st : UartFifo12State) (inp : UartFifo12In)
-    (hIdle : st.rxBusy = 0#1) (hS2 : st.rxSync2 = 0#1) (hPrev : st.rxPrev = 0#1) :
+    (hIdle : st.rxBusy = 0#1) (hRx : inp.rxPin = 0#1) (hLb : inp.loopback = 0#1)
+    (hPrev : st.rxPrev = 0#1) :
     (uartFifo12Step st inp).1.rxBusy = 0#1 := by
-  rcases st with ⟨tb, td, tbi, ts, rs1, rs2, rp, rb, rd, rbi, rsh, f0, c, ov⟩
+  rcases st with ⟨tb, td, tbi, ts, rp, rb, rd, rbi, rsh, f0, c, ov⟩
   rcases inp with ⟨rn, bd, tv, tda, rpin, rr, co, lb⟩
-  dsimp only at hIdle hS2 hPrev ⊢; subst hIdle; subst hS2; subst hPrev
+  dsimp only at hIdle hRx hLb hPrev ⊢; subst hIdle; subst hRx; subst hLb; subst hPrev
   rcases (show rn = 0#1 ∨ rn = 1#1 by revert rn; decide) with rfl | rfl
   · rfl
   · dsimp only [uartFifo12Step, qUartFifo12, QFns.interp, QEExpr.interp, QExpr.interp,

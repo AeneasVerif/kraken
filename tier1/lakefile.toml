@@ -403,6 +403,10 @@ roots = ["TinySilicon.Tv0BioV3Gf180Cert"]
 name = "TinySiliconTv0BioHarvardIhp"
 roots = ["TinySilicon.Tv0BioHarvardIhpCert"]
 
+[[lean_lib]]
+name = "TinySiliconTv0BioHarvardCmos5l"
+roots = ["TinySilicon.Tv0BioHarvardCmos5lCert"]
+
 # Baochip-1x BIO Wave-3 whole-block live native x86-64 JIT CEC driver (opt-in).
 [[lean_exe]]
 name = "bio_live_whole_block_cec"

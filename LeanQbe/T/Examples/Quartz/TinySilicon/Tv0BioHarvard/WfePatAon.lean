@@ -194,10 +194,11 @@ def qWfePatAon {var fn} :
         else st.deadlineMissed
       -- 5. 2-FF metastability synchronizer + edge-history register on ui_in[7:0]
       --    Runs immediately on raw `rstN` so `uiSync2` is already settled before `rstDone` rises!
-      --    Resets UART RX bits `[4,1]` HIGH (`0x12`) to prevent spurious reset-release start bits.
-      let uiSync1N := if !inp.rstN then 0x12#8 else inp.uiIn
-      let uiSync2N := if !inp.rstN then 0x12#8 else st.uiSync1
-      let uiPrevN  := if !inp.rstN then 0x12#8 else edgeCur
+      --    Resets UART RX bits `[4,3,1]` HIGH (`0x1A`) to prevent spurious reset-release start
+      -- bits.
+      let uiSync1N := if !inp.rstN then 0x1A#8 else inp.uiIn
+      let uiSync2N := if !inp.rstN then 0x1A#8 else st.uiSync1
+      let uiPrevN  := if !inp.rstN then 0x1A#8 else edgeCur
       -- 5b. 2-FF AON inverted synchronizer on `uio_in[7:0]` (`0x00` async reset = all HIGH/idle!)
       let uioLowSync1N := if !inp.rstN then 0#8 else (~~~inp.uioIn)
       let uioLowSync2N := if !inp.rstN then 0#8 else st.uioLowSync1

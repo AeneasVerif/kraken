@@ -56,6 +56,7 @@ output):
 -/
 
 set_option autoImplicit false
+set_option maxHeartbeats 4000000 -- preflight: allow-maxhb: live post-P&R JIT Zero-Gap cert
 set_option leanqbe.exec.policy "auto"
 set_option leanqbe.exec.interpFuel 50000000
 
@@ -208,18 +209,14 @@ run_meta do
       "SafeGuardCert: expected 5 native x86-64 JIT images " ++
       s!"(sha256+wordAig+elabAig+vsp+lrat), got ({imgs},{fms})"
     throwError "{msg}"
-  for thm in [``Live.bijective_rmap, ``Live.mutant_nonequiv] do
-    let axs ← collectAxioms thm
-    for ax in axs do
-      unless LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
-        throwError "SafeGuardCert: {thm} has non-std3 axiom {ax}"
-  auditStd3PlusNativeObs [``Live.nl_sha256_verified] 1
+  auditStd3PlusNativeObs [``Live.bijective_rmap, ``Live.mutant_nonequiv] 0 (some 0)
+  auditStd3PlusNativeObs [``Live.nl_sha256_verified] 0
   auditStd3PlusNativeObs
     [ ``Live.postpnr_step_equiv
     , ``Live.safeguard_ihp_postpnr_never_shootThrough
     , ``Live.safeguard_ihp_postpnr_fault_clamps
-    , ``Live.safeguard_ihp_postpnr_trace_never_shootThrough ] 5
-  auditStd3PlusNativeObs [``Live.safeguard_ihp_postpnr_verified] 6
+    , ``Live.safeguard_ihp_postpnr_trace_never_shootThrough ] 0
+  auditStd3PlusNativeObs [``Live.safeguard_ihp_postpnr_verified] 0
   IO.println <| s!"SafeGuardCert AXIOM AUDIT OK: imgs={imgs}, flat={fms}, " ++
     "kernel_bijective_rmap=std3, kernel_mutant_nonequiv=std3, 5_pos+1_sha256_obs, " ++
     "strictly_std3_plus_obs=true"

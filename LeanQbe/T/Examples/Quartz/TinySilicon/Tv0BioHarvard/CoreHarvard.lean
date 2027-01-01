@@ -123,12 +123,13 @@ end
 
 @[expose] public section
 
-/-- `CoreHarvard` Quartz state (`544` FFs: `15×32` GPRs + `31b` PC + `halted` + 11b `bioOut` w/
-dedicated `BIO-9..11` strobe bits `[10:8]` + 8b `bioDir` + 8b `bioMask` + `qwaitReq`/`qwaitMsk`). -/
+/-- `CoreHarvard` Quartz state (`533` FFs: `15×32` GPRs + `20b` PC [2 MB XIP] + `halted` + 11b
+`bioOut` w/ dedicated `BIO-9..11` strobe bits `[10:8]` + 8b `bioDir` + 8b `bioMask` +
+`qwaitReq`/`qwaitMsk`). -/
 def tv0CoreHarvardStateTy : QType :=
   .struct "Tv0CoreHarvardState"
     [ ("regs",     .array (.bits 32) 15)
-    , ("pcHi",     .bits 31)
+    , ("pcHi",     .bits 20)
     , ("halted",   .bool)
     , ("bioOut",   .bits 11)
     , ("bioDir",   .bits 8)
@@ -138,13 +139,13 @@ def tv0CoreHarvardStateTy : QType :=
 
 /-- Default reset `tv0CoreHarvardStateTy.interp` (`regs=0`, `pc=0`, `bioOut=0`, `bioMask=0xFF`). -/
 def coreHarvardStateReset : tv0CoreHarvardStateTy.interp :=
-  (QVec.ofFn (fun _ : Fin 15 => 0#32), 0#31, 0#1, 0#11, 0#8, 0xFF#8, 0#1, 0#4, ())
+  (QVec.ofFn (fun _ : Fin 15 => 0#32), 0#20, 0#1, 0#11, 0#8, 0xFF#8, 0#1, 0#4, ())
 
-/-- Project a `544`-FF `tv0CoreHarvardStateTy.interp` to the architectural `Tv0ArchState`
-(`bioOut` projects the low 8 pins `bioOut[7:0]`). -/
+/-- Project a `533`-FF `tv0CoreHarvardStateTy.interp` to the architectural `Tv0ArchState`
+(`bioOut` projects the low 8 pins `bioOut[7:0]`; `pc` zero-extends 20-bit `pcHi` to 2 MB XIP). -/
 def coreHarvardStateToArch (st : tv0CoreHarvardStateTy.interp) : Tv0ArchState :=
   let (regs, pcHi, halted, bioOut, bioDir, bioMask, qwaitReq, qwaitMsk, _) := st
-  { pc       := (pcHi ++ 0#1 : BitVec 32)
+  { pc       := ((0#11 ++ pcHi) ++ 0#1 : BitVec 32)
   , regs     := fun i => if i.val == 0 then 0#32 else regs.getD 0#32 (i.val - 1)
   , halted   := halted == 1#1
   , bioOut   := bioOut.extractLsb' 0 8
@@ -173,7 +174,7 @@ def coreMulAddIdle : CoreMulAddIn :=
   { mulAddReq := 0#1, mulAddA := 0#36, mulAddB := 0#36, mulAddCin := 0#1 }
 
 theorem coreHarvard_sizes :
-    tv0CoreHarvardStateTy.size = 544 ∧ tv0CoreHarvardStateTy.hasNoPadding = true ∧
+    tv0CoreHarvardStateTy.size = 533 ∧ tv0CoreHarvardStateTy.hasNoPadding = true ∧
     Tv0CoreHarvardIn.qtype.size = 255 ∧ Tv0CoreHarvardIn.qtype.hasNoPadding = true ∧
     Tv0CoreHarvardOut.qtype.size = 280 ∧ Tv0CoreHarvardOut.qtype.hasNoPadding = true ∧
     CoreMulAddIn.qtype.size = 74 ∧ CoreMulAddIn.qtype.hasNoPadding = true :=
@@ -617,7 +618,7 @@ shared-adder `qTv0CoreHarvardShared` with zero duplicated decode/datapath RTL. -
     (negBOnMul : Bool := false) :
     QEExpr var fn resTy :=
   (quartz|
-    let pc := st.pcHi ++ 0#1
+    let pc := (0#11 ++ st.pcHi) ++ 0#1
     let instr := inp.instr
     let opc := instr[6:0]
     let rd  := instr[11:7]
@@ -740,14 +741,18 @@ shared-adder `qTv0CoreHarvardShared` with zero duplicated decode/datapath RTL. -
       else v2
     let isMulNegA := isOp && (isMulDivOp || isClmulOp)
     $(aluK (quartz| aluOp6) (quartz| v1) (quartz| aluOpB) (quartz| isMulNegA)
-        fun aluRes flags3 mulAddSum => (quartz|
-    let eqFlag  := $flags3[0]
-    let ltS     := $flags3[1]
-    let ltU     := $flags3[2]
-    let brRaw   := if f3[2] then (if f3[1] then ltU else ltS) else eqFlag
+        fun aluRes _flags3 mulAddSum => (quartz|
+    -- M12_PAR_LTU + M8_FAST_BR_CMP: 5-stage binary-tree parallel-prefix 32b branch comparator
+    -- directly on (v1, v2) (-27 stages vs ripple `<`, computes BOTH ltU & eq simultaneously!)
+    let brCmp   := $(qParCmp32 (quartz| v1) (quartz| v2))
+    let brLtU   := brCmp.1
+    let brEq    := brCmp.2
+    let brLtS   := if v1[31] == v2[31] then brLtU else v1[31]
+    let brRaw   := if f3[2] then (if f3[1] then brLtU else brLtS) else brEq
     let brCond  := brRaw ^^^ f3[0]
-    -- Dedicated 32-bit Brent-Kung prefix address adder (shared with `M8Slim` `bAbs = 0 - v2`!)
-    let pcNextSeq := (st.pcHi + (if inp.isComp then 1#31 else 2#31)) ++ 0#1
+    -- M17_PAR_PC_ADD: 5-stage Kogge-Stone 20b PC incrementer (replaces ripple `+`!)
+    let pcNext20  := $(qParAdd20 (quartz| st.pcHi) (quartz| if inp.isComp then 1#20 else 2#20))
+    let pcNextSeq := (0#11 ++ pcNext20) ++ 0#1
     let addrUsePc := isAuipc || isJal || isBranch
     let addrBase  :=
       $(match negBOnMul with
@@ -785,10 +790,11 @@ shared-adder `qTv0CoreHarvardShared` with zero duplicated decode/datapath RTL. -
     let opF7Ok     := (f7 == 0#7) || (f7_20 && ((f3 == 0#3) || f3_5))
     let okLui    := isLui && rdOk
     let okAuipc  := isAuipc && rdOk
-    let okJal    := isJal && rdOk && (effAddr[0] == 0#1)
+    -- M3_PRUNE_ALIGN: pc[0] = immJ[0] = immB[0] = 0#1 unconditionally, so effAddr[0] == 0#1
+    -- is always true on JAL/BRANCH (severs brCond from instrOk/doHalt!)
+    let okJal    := isJal && rdOk
     let okJalr   := isJalr && (f3 == 0#3) && rs1Ok && rdOk
-    let okBranch := isBranch && validBranchF3 && rs1Ok && rs2Ok &&
-                    ((!brCond) || (effAddr[0] == 0#1))
+    let okBranch := isBranch && validBranchF3 && rs1Ok && rs2Ok
     let okLoad   := isLoad && validLoadF3 && rs1Ok && rdOk && memAlOk
     let okStore  := isStore && validStoreF3 && rs1Ok && rs2Ok && memAlOk
     let okOpImm  := isOpImm && rs1Ok && rdOk && ((!isImmShift) || immShiftOk || isZbbImm)
@@ -803,10 +809,12 @@ shared-adder `qTv0CoreHarvardShared` with zero duplicated decode/datapath RTL. -
     let okWfi    := isWfiOp
     let okCsr    := isCsrOp && inp.csrKnown && rdOk && (f3[2] || rs1Ok)
     let csrSrc   := if f3[2] then (0#27 ++ rs1) else v1
+    -- Opt 9 C4: all writable CSRs in IrqSdtrigCtrl fit in [20:0]; mcycle/misa/mimpid are RO.
+    let csrRdataLo21 := 0#11 ++ inp.csrRdata[20:0]
     let csrWval  :=
       if f3[1:0] == 1#2 then csrSrc
-      else if f3[1:0] == 2#2 then (inp.csrRdata ||| csrSrc)
-      else (inp.csrRdata &&& (~~~csrSrc))
+      else if f3[1:0] == 2#2 then (csrRdataLo21 ||| csrSrc)
+      else (csrRdataLo21 &&& (~~~csrSrc))
     let csrDoWr  := okCsr && ((f3[1:0] == 1#2) || (rs1 != 0#5))
     let instrOk  := inp.instrValid &&
       (okLui || okAuipc || okJal || okJalr || okBranch ||
@@ -862,7 +870,7 @@ shared-adder `qTv0CoreHarvardShared` with zero duplicated decode/datapath RTL. -
       if doHalt then
         { st with halted := true, qwaitReq := false }
       else
-        { regs := regsUpd, pcHi := nextPcFull[31:1], halted := false
+        { regs := regsUpd, pcHi := nextPcFull[20:1], halted := false
         , bioOut := bioOutUpd, bioDir := bioDirUpd, bioMask := bioMaskUpd
         , qwaitReq := qwReqUpd, qwaitMsk := qwMskUpd }
     let stNext : tv0CoreHarvardStateTy :=
@@ -955,7 +963,7 @@ def qTv0CoreHarvardSharedBody {var fn}
       (fun stN out sum36 brTaken effAddr v2 v1 stWd csrWval =>
         .ret (quartz| ($stN, ($out, ($sum36, ($brTaken,
           ($effAddr, ($v2, ($v1, ($stWd, $csrWval))))))))))
-      true))
+      false))
 
 /-- Named `letFn` body for standalone `tv0_harvard_alu` (enables O(1) proof instantiation). -/
 def qHarvardAluFnBody {var fn}

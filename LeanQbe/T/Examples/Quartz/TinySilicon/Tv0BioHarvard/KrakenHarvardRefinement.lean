@@ -44,7 +44,7 @@ namespace LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.KrakenHarvardRefin
 
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Examples.Rv32iSpec
-  (instrOpcode instrRd instrFunct3 instrRs1 instrRs2 instrFunct7 immI
+  (instrOpcode instrRd instrFunct3 instrRs1 instrRs2 instrFunct7 immI immB immJ
    opcLui opcAuipc opcJal opcJalr opcBranch opcOpImm opcOp)
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio
 open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0Bio.Spec (Tv0ArchState Tv0MemOp)
@@ -165,6 +165,41 @@ def fetchedIsTv0Harvard (img : ByteArray) (baseAddr : BitVec 32) (pc : Int64) : 
 `isTv0HarvardInstr`. -/
 def imageIsTv0Harvard (img : ByteArray) (baseAddr : BitVec 32) : Prop :=
   ∀ pc : Int64, fetchedIsTv0Harvard img baseAddr pc
+
+/-- `Opt 9` `C1` (`20`-bit `pcHi`, `2 MB` XIP Flash address space) single-step PC bound:
+sequential step stays within `[0, 2 MB)` and any `JAL`/`JALR`/`BRANCH` target lies in
+`[0, 2 MB)` (`bits [31:21] = 0`). -/
+def coreXip2MbOk (st : tv0CoreHarvardStateTy.interp) (word : BitVec 32) (isComp : BitVec 1)
+    (bioIn : BitVec 24) (cyc : BitVec 32) : Prop :=
+  st.2.1.toNat + (if isComp == 1#1 then 1 else 2) < 2 ^ 20 ∧
+  (instrOpcode word = opcJal →
+    ((coreHarvardStateToArch st).pc + immJ word).extractLsb' 21 11 = 0#11) ∧
+  (instrOpcode word = opcJalr →
+    ((Spec.readRegBio (coreHarvardStateToArch st) (bioIn.extractLsb' 0 8) cyc
+      (instrRs1 word) + immI word) &&& 0xFFFFFFFE#32).extractLsb' 21 11 = 0#11) ∧
+  (instrOpcode word = opcBranch →
+    ((coreHarvardStateToArch st).pc + immB word).extractLsb' 21 11 = 0#11)
+
+/-- Single-fetch `2 MB` XIP bound for `byteStep1` (`qTv0Harvard*_refines_kraken_step1`). -/
+def fetchedXip2MbOk (img : ByteArray) (baseAddr : BitVec 32)
+    (st : tv0CoreHarvardStateTy.interp) (kst : Kraken.RISCV.MachineState 32)
+    (bioIn : BitVec 24) (cyc : BitVec 32) : Prop :=
+  Kraken.RISCV.pcInImage baseAddr img.size kst.pc →
+  let off := kst.pc.toUInt64.toNat - baseAddr.toNat
+  let lo16 := Kraken.RISCV.readU16LE img off
+  if lo16.extractLsb' 0 2 == 3#2 then
+    off + 4 ≤ img.size →
+      coreXip2MbOk st (Kraken.RISCV.readU32LE img off) 0#1 bioIn cyc
+  else
+    ∀ w, Kraken.RISCV.expandRvc .RV32 lo16 = some w →
+      coreXip2MbOk st w 1#1 bioIn cyc
+
+/-- Multi-step `2 MB` XIP invariant for `Eventually` trace transfer (`imageXip2MbOk`). -/
+def imageXip2MbOk (img : ByteArray) (baseAddr : BitVec 32) : Prop :=
+  ∀ (st : tv0CoreHarvardStateTy.interp) (kst : Kraken.RISCV.MachineState 32)
+    (bioIn : BitVec 24) (cyc : BitVec 32),
+    archRel (coreHarvardStateToArch st) kst →
+    fetchedXip2MbOk img baseAddr st kst bioIn cyc
 
 /-! ## 2. Master Quartz-to-Kraken Single-Step, Byte-Fetch, & Multi-Step Theorems (`<= std3`) -/
 
@@ -495,6 +530,7 @@ theorem qTv0Harvard_refines_kraken_exec (useFastMul2 : Bool)
     (hIdle : mst.busy = 0#1)
     (hDec : Kraken.RISCV.decode32With rv32imcbkcCfg word = some ins)
     (hLegal : isTv0HarvardInstr ins)
+    (hXip : coreXip2MbOk st word isComp bioIn cyc)
     (hExec : (Kraken.RISCV.execDecoded rv32imcbkcCfg kst
                 (if isComp == 1#1 then 2 else 4) ins .done).All post) :
     let rdata := memWord32 kst.data.dmem (coreHarvardDataAddr st bioIn cyc word) (instrFunct3 word)
@@ -549,7 +585,7 @@ theorem qTv0Harvard_refines_kraken_exec (useFastMul2 : Bool)
     congrArg Tv0CoreHarvardOut.ofQ
       (qTv0CoreHarvard_out_indep_en_md st 1#1 word 1#1 isComp rdata bioIn cyc 1#1 0#1 0#32 0#32)
   have hProbeSpec := qTv0CoreHarvard_refines_spec st { probeIn with en := 1#1 }
-    rfl rfl hHalt0 rfl rfl hNoSys hBioCompat
+    rfl rfl hHalt0 rfl rfl hNoSys hBioCompat hXip.1 hXip.2
   dsimp only at hProbeSpec
   by_cases hMdFlag : (probeOut.mulDivReq == 1#1) = true
   · rw [ite_eq_left (show ((Tv0CoreHarvardOut.ofQ (qTv0CoreHarvard.interp (st,
@@ -681,7 +717,7 @@ theorem qTv0Harvard_refines_kraken_exec (useFastMul2 : Bool)
       , rdata := rdata, mulDivResult := _, bioIn := bioIn, cycleCnt := cyc
       , irqTake := 0#1, trapTarget := 0#32, dbgEn := 0#1, mepc := 0#32
       , csrKnown := 0#1, csrRdata := 0#32 }
-      rfl rfl hHalt0 rfl rfl hNoSys hBioCompat hResVal
+      rfl rfl hHalt0 rfl rfl hNoSys hBioCompat hXip.1 hXip.2 hResVal
     dsimp only [rdata, coreHarvardDataAddr, probeOut, probeIn] at hCommit hSpec ⊢
     obtain ⟨kst', hR', hD', hP'⟩ := hSpec
     refine ⟨kst', ?_, hExact.2, ?_, hP'⟩
@@ -763,6 +799,7 @@ theorem qTv0Harvard_refines_kraken_step1 (useFastMul2 : Bool)
     (hRel : archRel (coreHarvardStateToArch st) kst)
     (hIdle : mst.busy = 0#1)
     (hLegal : fetchedIsTv0Harvard img baseAddr kst.pc)
+    (hXip : fetchedXip2MbOk img baseAddr st kst bioIn cyc)
     (hStep : Kraken.RISCV.byteStep1 rv32imcbkcCfg img baseAddr kst post) :
     let res := qTv0HarvardStep useFastMul2 img baseAddr st mst kst.data.dmem bioIn cyc
     ∃ kst', archRel (coreHarvardStateToArch res.1) kst' ∧
@@ -783,14 +820,15 @@ theorem qTv0Harvard_refines_kraken_step1 (useFastMul2 : Bool)
     by_cases h2 : kst.pc.toUInt64.toNat - baseAddr.toNat + 2 ≤ img.size
     · simp only [h2, ↓reduceIte] at hStep
       have hFet := hLegal hIn
-      dsimp only at hFet
+      have hXipIn := hXip hIn
+      dsimp only at hFet hXipIn
       unfold qTv0Fetch
       dsimp only
       rw [← hPcNat]
-      generalize kst.pc.toUInt64.toNat - baseAddr.toNat = off at hStep hFet ⊢
-      generalize Kraken.RISCV.readU16LE img off = lo16 at hStep hFet ⊢
+      generalize kst.pc.toUInt64.toNat - baseAddr.toNat = off at hStep hFet hXipIn ⊢
+      generalize Kraken.RISCV.readU16LE img off = lo16 at hStep hFet hXipIn ⊢
       by_cases h32 : (lo16.extractLsb' 0 2 == 3#2) = true
-      · simp only [h32, ↓reduceIte] at hStep hFet ⊢
+      · simp only [h32, ↓reduceIte] at hStep hFet hXipIn ⊢
         by_cases h4 : off + 4 ≤ img.size
         · simp only [h4, ↓reduceIte] at hStep
           cases hDec : Kraken.RISCV.decode32With rv32imcbkcCfg (Kraken.RISCV.readU32LE img off) with
@@ -799,9 +837,9 @@ theorem qTv0Harvard_refines_kraken_step1 (useFastMul2 : Bool)
             rw [hDec] at hStep
             exact qTv0Harvard_refines_kraken_exec useFastMul2 st mst kst
               (Kraken.RISCV.readU32LE img off) 0#1 ins post bioIn cyc
-              hRel hIdle hDec (hFet ins hDec) hStep
+              hRel hIdle hDec (hFet ins hDec) (hXipIn h4) hStep
         · simp only [h4, ↓reduceIte, Kraken.Effects.All] at hStep
-      · simp only [h32] at hStep hFet ⊢
+      · simp only [h32, Bool.false_eq_true, ↓reduceIte] at hStep hFet hXipIn ⊢
         cases hDec16 : Kraken.RISCV.decode16 .RV32 lo16 with
         | none => rw [hDec16] at hStep; exact hStep.elim
         | some ins =>
@@ -817,7 +855,7 @@ theorem qTv0Harvard_refines_kraken_step1 (useFastMul2 : Bool)
             have hDecW : Kraken.RISCV.decode32With rv32imcbkcCfg w = some ins :=
               Kraken.RISCV.decode32With_of_decode32 rv32imcbkcCfg w ins hDec16
             exact qTv0Harvard_refines_kraken_exec useFastMul2 st mst kst w 1#1 ins post
-              bioIn cyc hRel hIdle hDecW hInsOk hStep
+              bioIn cyc hRel hIdle hDecW hInsOk (hXipIn w hExp) hStep
     · simp only [h2, ↓reduceIte, Kraken.Effects.All] at hStep
   · simp only [hIn, ↓reduceIte, Kraken.Effects.All] at hStep
     simp only [hIn, ↓reduceIte]
@@ -839,6 +877,7 @@ theorem qTv0Harvard_eventually_refines_kraken (useFastMul2 : Bool)
     (Q : Kraken.RISCV.MachineState 32 → Prop)
     (kst₀ : Kraken.RISCV.MachineState 32)
     (hImg : imageIsTv0Harvard img baseAddr)
+    (hImgXip : imageXip2MbOk img baseAddr)
     (hEv : Eventually (Kraken.RISCV.byteStep1 rv32imcbkcCfg img baseAddr) Q kst₀) :
     ∀ (st₀ : tv0CoreHarvardStateTy.interp) (mst₀ : MulDivState)
       (bioStream : Nat → BitVec 24 × BitVec 32),
@@ -856,7 +895,8 @@ theorem qTv0Harvard_eventually_refines_kraken (useFastMul2 : Bool)
     intro st₀ mst₀ bioStream hRel hIdle
     obtain ⟨kst₁, hRel₁, hIdle₁, hDmem₁, hMid⟩ :=
       qTv0Harvard_refines_kraken_step1 useFastMul2 img baseAddr st₀ mst₀ kst mid
-        (bioStream 0).1 (bioStream 0).2 hRel hIdle (hImg kst.pc) hStep
+        (bioStream 0).1 (bioStream 0).2 hRel hIdle (hImg kst.pc)
+        (hImgXip st₀ kst (bioStream 0).1 (bioStream 0).2 hRel) hStep
     let nxt := qTv0HarvardStep useFastMul2 img baseAddr st₀ mst₀ kst.data.dmem
                  (bioStream 0).1 (bioStream 0).2
     obtain ⟨n, kst', hRel', hIdle', hDmem', hQ⟩ :=
@@ -1036,6 +1076,7 @@ theorem qTv0HarvardSlim_refines_kraken_exec (useMul8 : Bool)
     (hIdle : mst.busy = 0#1)
     (hDec : Kraken.RISCV.decode32With rv32imcbkcCfg word = some ins)
     (hLegal : isTv0HarvardInstr ins)
+    (hXip : coreXip2MbOk st word isComp bioIn cyc)
     (hExec : (Kraken.RISCV.execDecoded rv32imcbkcCfg kst
                 (if isComp == 1#1 then 2 else 4) ins .done).All post) :
     let rdata := memWord32 kst.data.dmem (coreHarvardDataAddr st bioIn cyc word) (instrFunct3 word)
@@ -1049,7 +1090,7 @@ theorem qTv0HarvardSlim_refines_kraken_exec (useMul8 : Bool)
     rdata bioIn cyc hIdle rfl
   obtain ⟨kst', hR', _, hD', hP'⟩ :=
     qTv0Harvard_refines_kraken_exec false st mulDivStateReset kst word isComp ins post
-      bioIn cyc hRel rfl hDec hLegal hExec
+      bioIn cyc hRel rfl hDec hLegal hXip hExec
   dsimp only [rdata] at hEq hR' hD' ⊢
   rw [hEq.1, hEq.2.1]
   exact ⟨kst', hR', hEq.2.2, hD', hP'⟩
@@ -1065,6 +1106,7 @@ theorem qTv0HarvardSlim_refines_kraken_step1 (useMul8 : Bool)
     (hRel : archRel (coreHarvardStateToArch st) kst)
     (hIdle : mst.busy = 0#1)
     (hLegal : fetchedIsTv0Harvard img baseAddr kst.pc)
+    (hXip : fetchedXip2MbOk img baseAddr st kst bioIn cyc)
     (hStep : Kraken.RISCV.byteStep1 rv32imcbkcCfg img baseAddr kst post) :
     let res := qTv0HarvardSlimStep useMul8 img baseAddr st mst kst.data.dmem bioIn cyc
     ∃ kst', archRel (coreHarvardStateToArch res.1) kst' ∧
@@ -1085,14 +1127,15 @@ theorem qTv0HarvardSlim_refines_kraken_step1 (useMul8 : Bool)
     by_cases h2 : kst.pc.toUInt64.toNat - baseAddr.toNat + 2 ≤ img.size
     · simp only [h2, ↓reduceIte] at hStep
       have hFet := hLegal hIn
-      dsimp only at hFet
+      have hXipIn := hXip hIn
+      dsimp only at hFet hXipIn
       unfold qTv0HarvardZcbFetch
       dsimp only
       rw [← hPcNat]
-      generalize kst.pc.toUInt64.toNat - baseAddr.toNat = off at hStep hFet ⊢
-      generalize Kraken.RISCV.readU16LE img off = lo16 at hStep hFet ⊢
+      generalize kst.pc.toUInt64.toNat - baseAddr.toNat = off at hStep hFet hXipIn ⊢
+      generalize Kraken.RISCV.readU16LE img off = lo16 at hStep hFet hXipIn ⊢
       by_cases h32 : (lo16.extractLsb' 0 2 == 3#2) = true
-      · simp only [h32, ↓reduceIte] at hStep hFet ⊢
+      · simp only [h32, ↓reduceIte] at hStep hFet hXipIn ⊢
         by_cases h4 : off + 4 ≤ img.size
         · simp only [h4, ↓reduceIte] at hStep
           cases hDec : Kraken.RISCV.decode32With rv32imcbkcCfg (Kraken.RISCV.readU32LE img off) with
@@ -1101,9 +1144,9 @@ theorem qTv0HarvardSlim_refines_kraken_step1 (useMul8 : Bool)
             rw [hDec] at hStep
             exact qTv0HarvardSlim_refines_kraken_exec useMul8 st mst kst
               (Kraken.RISCV.readU32LE img off) 0#1 ins post bioIn cyc
-              hRel hIdle hDec (hFet ins hDec) hStep
+              hRel hIdle hDec (hFet ins hDec) (hXipIn h4) hStep
         · simp only [h4, ↓reduceIte, Kraken.Effects.All] at hStep
-      · simp only [h32] at hStep hFet ⊢
+      · simp only [h32, Bool.false_eq_true, ↓reduceIte] at hStep hFet hXipIn ⊢
         cases hDec16 : Kraken.RISCV.decode16 .RV32 lo16 with
         | none => rw [hDec16] at hStep; exact hStep.elim
         | some ins =>
@@ -1119,7 +1162,7 @@ theorem qTv0HarvardSlim_refines_kraken_step1 (useMul8 : Bool)
             have hDecW : Kraken.RISCV.decode32With rv32imcbkcCfg w = some ins :=
               Kraken.RISCV.decode32With_of_decode32 rv32imcbkcCfg w ins hDec16
             exact qTv0HarvardSlim_refines_kraken_exec useMul8 st mst kst w 1#1 ins post
-              bioIn cyc hRel hIdle hDecW hInsOk hStep
+              bioIn cyc hRel hIdle hDecW hInsOk (hXipIn w hExp) hStep
     · simp only [h2, ↓reduceIte, Kraken.Effects.All] at hStep
   · simp only [hIn, ↓reduceIte, Kraken.Effects.All] at hStep
     simp only [hIn, ↓reduceIte]
@@ -1140,6 +1183,7 @@ theorem qTv0HarvardSlim_eventually_refines_kraken (useMul8 : Bool)
     (Q : Kraken.RISCV.MachineState 32 → Prop)
     (kst₀ : Kraken.RISCV.MachineState 32)
     (hImg : imageIsTv0Harvard img baseAddr)
+    (hImgXip : imageXip2MbOk img baseAddr)
     (hEv : Eventually (Kraken.RISCV.byteStep1 rv32imcbkcCfg img baseAddr) Q kst₀) :
     ∀ (st₀ : tv0CoreHarvardStateTy.interp) (mst₀ : MulDiv8State)
       (bioStream : Nat → BitVec 24 × BitVec 32),
@@ -1157,7 +1201,8 @@ theorem qTv0HarvardSlim_eventually_refines_kraken (useMul8 : Bool)
     intro st₀ mst₀ bioStream hRel hIdle
     obtain ⟨kst₁, hRel₁, hIdle₁, hDmem₁, hMid⟩ :=
       qTv0HarvardSlim_refines_kraken_step1 useMul8 img baseAddr st₀ mst₀ kst mid
-        (bioStream 0).1 (bioStream 0).2 hRel hIdle (hImg kst.pc) hStep
+        (bioStream 0).1 (bioStream 0).2 hRel hIdle (hImg kst.pc)
+        (hImgXip st₀ kst (bioStream 0).1 (bioStream 0).2 hRel) hStep
     let nxt := qTv0HarvardSlimStep useMul8 img baseAddr st₀ mst₀ kst.data.dmem
                  (bioStream 0).1 (bioStream 0).2
     obtain ⟨n, kst', hRel', hIdle', hDmem', hQ⟩ :=
@@ -1482,11 +1527,6 @@ theorem qTv0HarvardSharedSlimExec_eq_slim8
         0#32 - (Tv0CoreHarvardOut.ofQ (qTv0CoreHarvard.interp (st, probeIn.toQ)).2).mulDivOpA := by
       rw [hMulShape.2.2.1]
       exact qTv0CoreHarvardShared_mulAddSum_start st probeIn ma0 hPre0 hMulShape.1 hMulShape.2.1
-    have hStartNegB :
-        (qTv0CoreHarvardShared.interp (st, (probeIn.toQ, ma0.toQ))).2.2.2.2.1 =
-        0#32 - (Tv0CoreHarvardOut.ofQ (qTv0CoreHarvard.interp (st, probeIn.toQ)).2).mulDivOpB := by
-      rw [hMulShape.2.2.2]
-      exact qTv0CoreHarvardShared_mulNegB_start st probeIn ma0 hMulShape.1 hMulShape.2.1
     dsimp only
     rw [ite_eq_left hMdS, ite_eq_left hMd, hProbeOut]
     let probeOut := Tv0CoreHarvardOut.ofQ (qTv0CoreHarvard.interp (st, probeIn.toQ)).2
@@ -1496,7 +1536,7 @@ theorem qTv0HarvardSharedSlimExec_eq_slim8
     have hStartEq := qFastMulDiv8SlimShared_eq_slim8 mst startIn
       (qTv0CoreHarvardShared.interp (st, (probeIn.toQ, ma0.toQ))).2.2.1
       (qTv0CoreHarvardShared.interp (st, (probeIn.toQ, ma0.toQ))).2.2.2.2.1
-      ⟨fun h1 => absurd (hIdle.symm.trans h1) (by decide), fun _ => ⟨hStartSum, hStartNegB⟩⟩
+      ⟨fun h1 => absurd (hIdle.symm.trans h1) (by decide), fun _ => hStartSum⟩
     let startShIn1 : MulDivSharedIn :=
       { rstN := 1#1, start := 1#1, isClmul := probeOut.mulDivIsClmul
       , f3 := probeOut.mulDivF3, opA := probeOut.mulDivOpA, opB := probeOut.mulDivOpB
@@ -1606,6 +1646,7 @@ theorem qTv0HarvardSharedSlim_refines_kraken_exec
     (hIdle : mst.busy = 0#1)
     (hDec : Kraken.RISCV.decode32With rv32imcbkcCfg word = some ins)
     (hLegal : isTv0HarvardInstr ins)
+    (hXip : coreXip2MbOk st word isComp bioIn cyc)
     (hExec : (Kraken.RISCV.execDecoded rv32imcbkcCfg kst
                 (if isComp == 1#1 then 2 else 4) ins .done).All post) :
     let rdata := memWord32 kst.data.dmem (coreHarvardDataAddr st bioIn cyc word) (instrFunct3 word)
@@ -1617,7 +1658,7 @@ theorem qTv0HarvardSharedSlim_refines_kraken_exec
   dsimp only
   rw [qTv0HarvardSharedSlimExec_eq_slim8 st mst word 1#1 isComp _ bioIn cyc hIdle]
   exact qTv0HarvardSlim_refines_kraken_exec true st mst kst word isComp ins post bioIn cyc
-    hRel hIdle hDec hLegal hExec
+    hRel hIdle hDec hLegal hXip hExec
 
 /-- **Pass 2A Shipped-RTL Byte-Fetch Theorem (`qTv0HarvardSharedSlim_refines_kraken_step1`,
 `<= std3`):** Composes the EXACT shipped synthesizable Quartz **`qRvcZcbDecomp` +
@@ -1631,6 +1672,7 @@ theorem qTv0HarvardSharedSlim_refines_kraken_step1
     (hRel : archRel (coreHarvardStateToArch st) kst)
     (hIdle : mst.busy = 0#1)
     (hLegal : fetchedIsTv0Harvard img baseAddr kst.pc)
+    (hXip : fetchedXip2MbOk img baseAddr st kst bioIn cyc)
     (hStep : Kraken.RISCV.byteStep1 rv32imcbkcCfg img baseAddr kst post) :
     let res := qTv0HarvardSharedSlimStep img baseAddr st mst kst.data.dmem bioIn cyc
     ∃ kst', archRel (coreHarvardStateToArch res.1) kst' ∧
@@ -1652,7 +1694,7 @@ theorem qTv0HarvardSharedSlim_refines_kraken_step1
   dsimp only
   rw [hStepEq]
   exact qTv0HarvardSlim_refines_kraken_step1 true img baseAddr st mst kst post bioIn cyc
-    hRel hIdle hLegal hStep
+    hRel hIdle hLegal hXip hStep
 
 /-- **Pass 2A Shipped-RTL Multi-Step `Eventually` Transfer
 (`qTv0HarvardSharedSlim_eventually_refines_kraken`, `<= std3`):** Lifts ANY multi-step program
@@ -1664,6 +1706,7 @@ theorem qTv0HarvardSharedSlim_eventually_refines_kraken
     (Q : Kraken.RISCV.MachineState 32 → Prop)
     (kst₀ : Kraken.RISCV.MachineState 32)
     (hImg : imageIsTv0Harvard img baseAddr)
+    (hImgXip : imageXip2MbOk img baseAddr)
     (hEv : Eventually (Kraken.RISCV.byteStep1 rv32imcbkcCfg img baseAddr) Q kst₀) :
     ∀ (st₀ : tv0CoreHarvardStateTy.interp) (mst₀ : MulDiv8State)
       (bioStream : Nat → BitVec 24 × BitVec 32),
@@ -1681,7 +1724,8 @@ theorem qTv0HarvardSharedSlim_eventually_refines_kraken
     intro st₀ mst₀ bioStream hRel hIdle
     obtain ⟨kst₁, hRel₁, hIdle₁, hDmem₁, hMid⟩ :=
       qTv0HarvardSharedSlim_refines_kraken_step1 img baseAddr st₀ mst₀ kst mid
-        (bioStream 0).1 (bioStream 0).2 hRel hIdle (hImg kst.pc) hStep
+        (bioStream 0).1 (bioStream 0).2 hRel hIdle (hImg kst.pc)
+        (hImgXip st₀ kst (bioStream 0).1 (bioStream 0).2 hRel) hStep
     let nxt := qTv0HarvardSharedSlimStep img baseAddr st₀ mst₀ kst.data.dmem
                  (bioStream 0).1 (bioStream 0).2
     obtain ⟨n, kst', hRel', hIdle', hDmem', hQ⟩ :=
@@ -1895,6 +1939,7 @@ theorem qTv0HarvardSharedSlim_zcb_refines_spec
     (hZcb : zcbExpand (Kraken.RISCV.readU16LE img (kst.pc.toUInt64.toNat - baseAddr.toNat)) =
       some w)
     (hDec : Kraken.RISCV.decode32With rv32imcbkcCfg w = some ins)
+    (hXip : coreXip2MbOk st w 1#1 bioIn cyc)
     (hExec : (Kraken.RISCV.execDecoded rv32imcbkcCfg kst 2 ins .done).All post) :
     let res := qTv0HarvardSharedSlimStep img baseAddr st mst kst.data.dmem bioIn cyc
     ∃ kst', archRel (coreHarvardStateToArch res.1) kst' ∧
@@ -1927,7 +1972,7 @@ theorem qTv0HarvardSharedSlim_zcb_refines_spec
   dsimp only
   simp only [hIn', ↓reduceIte, hFetch]
   exact qTv0HarvardSharedSlim_refines_kraken_exec st mst kst w 1#1 ins post bioIn cyc
-    hRel hIdle hDec hLegal hExec
+    hRel hIdle hDec hLegal hXip hExec
 
 /-- Concrete non-vacuity check verifying all 11 ratified RV32 `Zcb` encodings expand via
 `zcbExpand` and decode to legal `isTv0HarvardInstr` Kraken instructions (`<= std3`). -/

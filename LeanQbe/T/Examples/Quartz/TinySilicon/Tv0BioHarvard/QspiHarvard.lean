@@ -108,11 +108,15 @@ quartz_struct! QspiHarvardIn where
 --   `4` = DUMMY_4B (4 SCK clocks Hi-Z `0xC9` — Quad reads only; total 2+4 = 6 clocks!)
 --   `5` = DATA     (1-bit RD `0xF9` WP#/HOLD# HIGH; 1-bit WR/Raw `0xFB`;
 --                 4-bit WR `0xFF`, RD `0xC9`)
---   `6` = DONE     (1-cycle word commit / burst continuation with CS# held low;
---                 `0xF9` on 1-bit Flash burst to keep WP#/HOLD# HIGH, else `0xC9`)
+--   `6` = DONE     (1-cycle final word commit / single-word commit with CS# held low;
+--                 `0xF9` on 1-bit Flash read to keep WP#/HOLD# HIGH, else `0xC9`)
 --   `7` = PRE_CS0  (1-cycle `SCK=0` setup beat with all `CS#=1` when leaving `CPOL=1` idle)
 --   `8` = DESEL    (4-cycle mandatory CS# high deselect gap on reset & end-of-txn, `0xC9`)
 --   `9` = RAW_HOLD (1-cycle `CPHA=1` trailing MOSI hold before `DONE`)
+--  `10` = STREAM_HOLD (Sequential Flash/PSRAM Data-Read CS# hold, SD[3:0] Hi-Z `0xC9`/`0xF9`,
+--                      guarded by PSRAM 1KB page-wrap & total CS#-low `t_CEM` counter `cemCnt`!)
+--  `11` = DATA_COMMIT (Zero-Pause Burst overlapped commit of word `w` + first LOW-SCK beat of
+-- `w+1`)
 quartz_struct! QspiHarvardState where
   state     : BitVec 4
   flashActQ : BitVec 1
@@ -132,10 +136,11 @@ quartz_struct! QspiHarvardState where
   cs2ActQ   : BitVec 1
   divPhase  : BitVec 1
   cnt       : BitVec 5
-  burstRem  : BitVec 5
+  isBurst32 : BitVec 1
   wordIdx   : BitVec 5
   addrReg   : BitVec 24
   dataReg   : BitVec 32
+  cemCnt    : BitVec 8
 
 -- Hardened QSPI output bundle (`69` bits, zero padding).
 quartz_struct! QspiHarvardOut where
@@ -177,14 +182,15 @@ def qspiHarvardReset : QspiHarvardState where
   cs2ActQ   := 0#1
   divPhase  := 0#1
   cnt       := 3#5
-  burstRem  := 0#5
+  isBurst32 := 0#1
   wordIdx   := 0#5
   addrReg   := 0#24
   dataReg   := 0#32
+  cemCnt    := 0#8
 
 theorem qspiHarvard_sizes :
     QspiHarvardIn.qtype.size = 85 ∧ QspiHarvardIn.qtype.hasNoPadding = true ∧
-    QspiHarvardState.qtype.size = 92 ∧ QspiHarvardState.qtype.hasNoPadding = true ∧
+    QspiHarvardState.qtype.size = 96 ∧ QspiHarvardState.qtype.hasNoPadding = true ∧
     QspiHarvardOut.qtype.size = 68 ∧ QspiHarvardOut.qtype.hasNoPadding = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -205,10 +211,11 @@ def qQspiHarvard {var fn} :
       let isSt0 := st.state == 0#4; let isSt1 := st.state == 1#4; let isSt2 := st.state == 2#4
       let isSt3 := st.state == 3#4; let isSt4 := st.state == 4#4; let isSt5 := st.state == 5#4
       let isSt6 := st.state == 6#4; let isSt7 := st.state == 7#4; let isSt8 := st.state == 8#4
-      let isSt9 := st.state == 9#4
-      let inClocking := isSt1 || isSt2 || isSt3 || isSt4 || isSt5
+      let isSt9 := st.state == 9#4; let isSt10 := st.state == 10#4; let isSt11 := st.state == 11#4
+      let inClocking := isSt1 || isSt2 || isSt3 || isSt4 || isSt5 || isSt11
+      let isDataRdSt := isSt5 || isSt11
       let doAbort :=
-        inp.reqAbort && (inClocking || isSt6 || isSt7) && (!st.isWrite) && (!st.rawActQ)
+        inp.reqAbort && (inClocking || isSt6 || isSt7 || isSt10) && (!st.isWrite) && (!st.rawActQ)
       -- Glitch-free registered CS# (`cs0ActQ`/`cs1ActQ`/`cs2ActQ`, active-high, async reset `0`!)
       -- eliminates EVERY combinational CS# runt glitch across `IDLE -> PRE_CS0 -> CMD -> DESEL`
       -- while preserving unconditional T4 Flash read-only & R7 3-way CS# mutex from arbitrary state
@@ -267,8 +274,9 @@ def qQspiHarvard {var fn} :
         else
           (((((((cs2N ++ psramCsN) ++ sd3Out) ++ sd2Out) ++ sckOut) ++ sd1Out) ++ sd0Out) ++
             flashCsN)
-      -- R6 Zero-Contention `uioOe` + HIGH-2 `0x03` inter-word `DONE` `WP#/HOLD#` drive (`0xF9`):
-      let isSpi1Rd := (!st.useQuad) && (!st.isWrite) && (isSt5 || (isSt6 && st.flashActQ))
+      -- R6 Zero-Contention `uioOe` + HIGH-2 `0x03` `DONE`/`STREAM_HOLD`/`DATA_COMMIT` `WP#/HOLD#`:
+      let isSpi1Rd :=
+        (!st.useQuad) && (!st.isWrite) && (isDataRdSt || ((isSt6 || isSt10) && st.flashActQ))
       let uioOe :=
         if !inp.coldRstN then 0x00#8
         else if !inp.rstN then 0xC9#8
@@ -301,29 +309,64 @@ def qQspiHarvard {var fn} :
       let rawCntInit :=
         if inp.xferSize == 0#2 then 7#5 else if inp.xferSize == 1#2 then 15#5 else 31#5
       let cpha1LeadShift := isSt5 && st.rawActQ && st.rawCphaQ && (st.cnt != rawCntSt)
+      -- 0-FF exact 24-bit rotation during ADDR (`6×4=24b` Quad / `24×1=24b` 1-bit) restores
+      -- `addrReg`!
       let shiftedAddr :=
-        if st.useQuad then (st.addrReg[19:0] ++ 0#4) else (st.addrReg[22:0] ++ 0#1)
+        if st.useQuad then (st.addrReg[19:0] ++ st.addrReg[23:20])
+        else (st.addrReg[22:0] ++ st.addrReg[23:23])
+      let burstRemZero := (!st.isBurst32) || (st.wordIdx == 31#5)
       let burstCont :=
-        (!doAbort) && (st.burstRem != 0#5) && (!st.isWrite) && (!st.rawActQ)
+        (!doAbort) && (!burstRemZero) && (!st.isWrite) && (!st.rawActQ)
       let rawHoldDone := isSt6 && st.rawActQ && inp.rawCsHold && (!doAbort)
-      let enterDesel := doAbort || (isSt6 && (!burstCont) && (!rawHoldDone))
+      -- Byte-accurate STREAM_HOLD (`state = 10#4`) with ALL 4 post-silicon safety guards:
+      --   1. APS6404L PSRAM 1 KB page-boundary wrap guard (`nextSeqAddr[10] != st.addrReg[10]`)
+      --   2. Total CS#-LOW `t_CEM <= 8 us` counter (`cemCnt >= 127` / `slowDiv=1` on PSRAM; `255`
+      -- idle Flash)
+      --   3. Immediate exit to 4-cycle `DESEL` on `reqAbort`, non-sequential/I$ miss, or timeout
+      let stepBytes : QType.bits 24 :=
+        if st.xferSize == 0#2 then 1#24
+        else if st.xferSize == 1#2 then 2#24
+        else 4#24
+      let nextSeqAddr := st.addrReg + stepBytes
+      -- M20_DECOUPLE_STREAM_DESEL: zero-carry 1KB wrap check (severs 24b ripple adder from
+      -- enterDesel!)
+      let psramPageWrap :=
+        st.psramActQ && (st.addrReg[9:2] == 0xFF#8) &&
+        ((st.xferSize == 2#2) || (st.addrReg[1] && ((st.xferSize == 1#2) || st.addrReg[0])))
+      let psramCemExp   := st.psramActQ && (inp.slowDiv || (!(st.cemCnt < 127#8)))
+      let flashIdleExp  := (!st.psramActQ) && (st.cemCnt == 255#8)
+      let streamTimeout := psramCemExp || flashIdleExp
+      let canStreamHold :=
+        isSt6 && (!doAbort) && (!st.isWrite) && (!st.rawActQ) && (!st.isBurst32) &&
+        (!inp.reqAbort) && (!psramPageWrap) && (!psramCemExp)
+      let streamKindMatch := (reqIsFlash && st.flashActQ) || (reqIsPsramRd && st.psramActQ)
+      let streamHitPre :=
+        isSt10 && (!doAbort) && reqStart && (!inp.reqAbort) && (!streamTimeout) &&
+        streamKindMatch && (!inp.burstWords[0]) && (inp.quadEn == st.useQuad) &&
+        (inp.addr == st.addrReg)
+      let streamExitDesel :=
+        isSt10 && (inp.reqAbort || streamTimeout || (reqStart && (!streamHitPre)))
+      let enterDesel :=
+        doAbort || streamExitDesel ||
+        (isSt6 && (!burstCont) && (!rawHoldDone) && (!canStreamHold))
       -- Single shared 5-bit decrementer & zero check (eliminates 5 duplicate subtractors!)
       let cntZero := st.cnt == 0#5
       let cntDec  := st.cnt - 1#5
-      -- Disjoint field-wise FSM next-state equations (100% bit-exact, zero 12-way 89b struct mux!)
-      -- R2 CRIT-2 + R7 MED-1 + R7 HIGH-1: keep `rawActQ`/`rawCpolQ` across `DESEL` (cleared on
-      -- `DESEL -> IDLE`), so raw `CPOL=1` never emits a 9th edge, non-raw `DONE -> DESEL` never
-      -- raises `SCK` at `CS#` rise, and `qspiBusy` stays `1` across raw SPI `DESEL`!
-      -- Pass 5D (`A1`): when `rawHoldDone` holds, skip `DESEL(8)` straight to `IDLE(0)`, clearing
-      -- active flags while registered `cs1HoldN`/`cs2HoldN` keep `CS1#`/`CS2#` LOW glitch-free!
+      -- M20_DECOUPLE_STREAM_DESEL: keep disjoint state enables free of
+      -- `streamExitDesel`/`canStreamHold`
+      -- so `bIdleStart -> addrReg` has ZERO dependency on `nextSeqAddr` or `streamHitPre`!
       let activeOk    := inp.rstN && (!enterDesel)
-      let bIdleStart  := activeOk && isSt0 && reqStart
-      let bSt6        := activeOk && isSt6 && (!rawHoldDone)
-      let bSt7        := activeOk && isSt7
-      let bSt8        := activeOk && isSt8
-      let bSt9        := activeOk && isSt9
-      let bRise       := activeOk && risingEdge
-      let bFall       := activeOk && fallingEdge
+      let noAbortOk   := inp.rstN && (!doAbort)
+      let bIdleStart  := inp.rstN && isSt0 && reqStart
+      let bSt6        := activeOk && isSt6 && (!rawHoldDone) && (!canStreamHold)
+      let bSt6Stream  := inp.rstN && canStreamHold
+      let bSt7        := noAbortOk && isSt7
+      let bSt8        := inp.rstN && isSt8
+      let bSt9        := inp.rstN && isSt9
+      let bStreamHit  := inp.rstN && streamHitPre
+      let bSt11       := noAbortOk && isSt11
+      let bRise       := noAbortOk && risingEdge
+      let bFall       := noAbortOk && fallingEdge
       let clrFlags    :=
         (!inp.rstN) || enterDesel || rawHoldDone || (isSt0 && (!reqStart)) || isSt8
       let clrRawDesel := (!inp.rstN) || rawHoldDone || (isSt0 && (!reqStart)) || (isSt8 && cntZero)
@@ -334,6 +377,7 @@ def qQspiHarvard {var fn} :
         else if isSt3 then 4#4
         else if isSt4 then 5#4
         else if isRawCpha1 then 9#4
+        else if burstCont then 11#4
         else 6#4
       let rawNeedPreCs :=
         (st.sckOutQ != inp.rawCpol) || st.cs0ActQ ||
@@ -341,13 +385,15 @@ def qQspiHarvard {var fn} :
       let stateN :=
         if (!inp.rstN) || enterDesel then 8#4
         else if rawHoldDone then 0#4
+        else if bSt6Stream then 10#4
+        else if bStreamHit then 5#4
         else if bIdleStart then
           if reqIsRawSpi then (if rawNeedPreCs then 7#4 else 5#4)
           else if st.sckOutQ || st.cs1ActQ || st.cs2ActQ then 7#4 else 1#4
         else if bSt7 then (if st.rawActQ then 5#4 else 1#4)
         else if bSt8 && cntZero then 0#4
         else if bSt9 then 6#4
-        else if bSt6 then 5#4
+        else if bSt6 || bSt11 then 5#4
         else if bFall && cntZero then fallStateN
         else st.state
       let flashActQN := if clrFlags then 0#1 else if bIdleStart then reqIsFlash else st.flashActQ
@@ -370,67 +416,86 @@ def qQspiHarvard {var fn} :
         if !inp.rstN then 0#1
         else if bIdleStart then (if reqIsRawSpi then 0#1 else inp.quadEn)
         else st.useQuad
-      let xferSizeN := if !inp.rstN then 0#2 else if bIdleStart then inp.xferSize else st.xferSize
+      let xferSizeN :=
+        if !inp.rstN then 0#2
+        else if bIdleStart || bStreamHit then inp.xferSize
+        else st.xferSize
       let sckN      :=
         if bRise then 1#1
-        else if clrFlags || bIdleStart || bSt7 || bSt9 || bSt6 || bFall then 0#1
+        else if clrFlags || bIdleStart || bSt7 || bSt9 || bSt6 || bSt6Stream || bStreamHit || bFall
+          then 0#1
         else st.sck
       let divPhaseN :=
-        if activeOk && (!risingEdge) && (!fallingEdge) && (!isSt7) then nxtDivPh else 0#1
+        if activeOk && (!risingEdge) && (!fallingEdge) && (!isSt7) && (!isSt10) then nxtDivPh
+        else 0#1
       let rxSampUpd :=
         (bRise && isSt5 && st.rawActQ && (!st.rawCphaQ)) || (bFall && isSt5 && isRawCpha1)
       let rxSampQN  :=
         if (!inp.rstN) || bIdleStart then 0#1 else if rxSampUpd then inBit1 else st.rxSampQ
+      let dataCntFromIn :=
+        if st.useQuad then (0#2 ++ rawCntInit[4:2]) else rawCntInit
       let fallCntN  :=
         if isSt1 then addrCntFromSt
         else if isSt2 then (if st.useQuad && (!st.isWrite) then 1#5 else dataCntFromSt)
         else if isSt3 then 3#5
         else if isSt4 then dataCntFromSt
+        else if isSt5 && burstCont then dataCntFromSt
         else st.cnt
       let cntN :=
         if (!inp.rstN) || enterDesel then 3#5
+        else if bStreamHit then dataCntFromIn
         else if bIdleStart then (if reqIsRawSpi then rawCntInit else 7#5)
         else if bSt6 then dataCntFromSt
         else if (bSt8 || bFall) && (!cntZero) then cntDec
         else if bFall && cntZero then fallCntN
         else st.cnt
-      let bwEn := (!inp.rstN) || bIdleStart || bSt6
-      let burstRemN :=
-        if bwEn then
-          if !inp.rstN then 0#5
-          else if bIdleStart then (if reqIsPsramWr || reqIsRawSpi then 0#5 else inp.burstWords)
-          else (st.burstRem - 1#5)
-        else st.burstRem
+      let bwEn := (!inp.rstN) || bIdleStart || bSt6 || bSt11
+      let startIsBurst := (!(reqIsPsramWr || reqIsRawSpi)) && inp.burstWords[0]
+      let isBurst32N :=
+        if !inp.rstN then 0#1
+        else if bIdleStart then startIsBurst
+        else st.isBurst32
       let wordIdxN :=
         if bwEn then
-          if (!inp.rstN) || bIdleStart then 0#5
+          if !inp.rstN then 0#5
+          else if bIdleStart then (if startIsBurst then inp.addr[6:2] else 0#5)
           else (st.wordIdx + 1#5)
         else st.wordIdx
-      let addrEn := (!inp.rstN) || bIdleStart || (bFall && isSt2)
+      let addrEn := (!inp.rstN) || bIdleStart || bSt6Stream || (bFall && isSt2)
       let addrRegN :=
         if addrEn then
           if !inp.rstN then 0#24
           else if bIdleStart then inp.addr
+          else if bSt6Stream then nextSeqAddr
           else shiftedAddr
         else st.addrReg
+      -- Total CS#-LOW `t_CEM` / Flash idle counter (`cemCnt : BitVec 8`):
+      --   * PSRAM: counts EVERY cycle CS1# is LOW (saturating at 255), reset in IDLE/PRE_CS0/DESEL!
+      --   * Flash: counts IDLE cycles in STREAM_HOLD (reset on STREAM_HOLD hit / non-STREAM_HOLD)!
+      let cemSatInc := if st.cemCnt == 255#8 then 255#8 else (st.cemCnt + 1#8)
+      let cemCntN :=
+        if (!inp.rstN) || enterDesel || isSt0 || isSt7 || isSt8 then 0#8
+        else if st.psramActQ then cemSatInc
+        else if isSt10 && (!bStreamHit) then cemSatInc
+        else 0#8
       -- CRIT-4: `rxLate=1` samples Flash/PSRAM `DATA` reads on `fallingEdge` (2*T_clk budget!)
       let rdShiftNow := (bRise && (!inp.rxLate)) || (bFall && inp.rxLate)
       let doShift4 :=
-        (rdShiftNow && isSt5 && (!st.isWrite) && st.useQuad) ||
+        (rdShiftNow && isDataRdSt && (!st.isWrite) && st.useQuad) ||
         (bFall && isSt5 && st.isWrite && (!isRawCpha1) && st.useQuad)
       let doShift1 :=
         bSt9 || (bRise && cpha1LeadShift) ||
-        (rdShiftNow && isSt5 && (!st.isWrite) && (!st.useQuad)) ||
+        (rdShiftNow && isDataRdSt && (!st.isWrite) && (!st.useQuad)) ||
         (bFall && isSt5 && st.isWrite && (!isRawCpha1) && (!st.useQuad))
       let shiftIn1 :=
         if bSt9 || (bRise && cpha1LeadShift) then st.rxSampQ
         else if !st.isWrite then inBit1
         else if st.rawActQ then rawRxBit
         else 0#1
-      let dataEn := (!inp.rstN) || bSt6 || bIdleStart || doShift4 || doShift1
+      let dataEn := (!inp.rstN) || bSt6 || bStreamHit || bIdleStart || doShift4 || doShift1
       let dataRegN :=
         if dataEn then
-          if (!inp.rstN) || bSt6 then 0#32
+          if (!inp.rstN) || bSt6 || bStreamHit then 0#32
           else if bIdleStart then (if reqIsPsramWr || reqIsRawSpi then txDataInit else 0#32)
           else if doShift4 then (st.dataReg[27:0] ++ (if !st.isWrite then inNib4 else 0#4))
           else (st.dataReg[30:0] ++ shiftIn1)
@@ -438,7 +503,7 @@ def qQspiHarvard {var fn} :
       -- Compute glitch-free registered `sckOutQN` and `cs0/1/2ActQN` directly from next-state!
       let inClkN :=
         (stateN == 1#4) || (stateN == 2#4) || (stateN == 3#4) ||
-        (stateN == 4#4) || (stateN == 5#4)
+        (stateN == 4#4) || (stateN == 5#4) || (stateN == 11#4)
       let csActN := (stateN != 0#4) && (stateN != 7#4) && (stateN != 8#4)
       let rawHoldOk :=
         (stateN == 0#4) && inp.rawSpiEn && inp.rawCsHold && (st.sckOutQ == inp.rawCpol) &&
@@ -469,14 +534,14 @@ def qQspiHarvard {var fn} :
         , rawCs2Q := rawCs2QN, rawCpolQ := rawCpolQN, rawCphaQ := rawCphaQN, rxSampQ := rxSampQN
         , isWrite := isWriteN, useQuad := useQuadN, xferSize := xferSizeN, sck := sckN
         , sckOutQ := sckOutQN, cs0ActQ := cs0ActQN, cs1ActQ := cs1ActQN, cs2ActQ := cs2ActQN
-        , divPhase := divPhaseN, cnt := cntN, burstRem := burstRemN
-        , wordIdx := wordIdxN, addrReg := addrRegN, dataReg := dataRegN }
-      let doneNow := inp.rstN && isSt6 && (!doAbort)
+        , divPhase := divPhaseN, cnt := cntN, isBurst32 := isBurst32N
+        , wordIdx := wordIdxN, addrReg := addrRegN, dataReg := dataRegN, cemCnt := cemCntN }
+      let doneNow := inp.rstN && (isSt6 || isSt11) && (!doAbort)
       let out : QspiHarvardOut.qtype :=
         { ready     := inp.rstN && isSt0
         , respValid := doneNow
         , wordValid := doneNow && (!st.isWrite) && (!st.rawActQ)
-        , respDone  := doneNow && (st.burstRem == 0#5)
+        , respDone  := inp.rstN && isSt6 && (!doAbort) && burstRemZero
         , wordIdx   := st.wordIdx
         , rdata     := rxWord
         , cmdByte   := cmdByte
@@ -514,7 +579,8 @@ theorem qspiHarvard_rst_releases_uio (st : QspiHarvardState) (inp : QspiHarvardI
       out.uioOe = 0xC9#8 ∧ out.uioOut = 0xC1#8 ∧
       out.flashCsN = 1#1 ∧ out.psramCsN = 1#1 ∧ out.cs2N = 1#1) := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   have h1or : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
   have hor1 : ∀ x : BitVec 1, (x ||| 1#1) = 1#1 := by decide
@@ -540,7 +606,8 @@ theorem qspiHarvard_flash_read_only (st : QspiHarvardState) (inp : QspiHarvardIn
     out.flashCsN = 0#1 →
       st.isWrite = 0#1 ∧ st.rawActQ = 0#1 ∧ (out.cmdByte = 0x03#8 ∨ out.cmdByte = 0xEB#8) := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
     QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardOut.ofQ,
@@ -560,7 +627,8 @@ theorem qspiHarvard_cs_mutex (st : QspiHarvardState) (inp : QspiHarvardIn) :
     ¬(out.flashCsN = 0#1 ∧ out.cs2N = 0#1) ∧
     ¬(out.psramCsN = 0#1 ∧ out.cs2N = 0#1) := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
     QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardOut.ofQ,
@@ -590,7 +658,8 @@ theorem qspiHarvard_mode_drives_ff (st : QspiHarvardState) (inp : QspiHarvardIn)
     out.uioOut.getLsbD 1 = true ∧ out.uioOut.getLsbD 2 = true ∧
     out.uioOut.getLsbD 4 = true ∧ out.uioOut.getLsbD 5 = true := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only at hr hc hm ⊢; subst hr; subst hc; subst hm
   have h1or : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
@@ -611,16 +680,18 @@ theorem qspiHarvard_mode_drives_ff (st : QspiHarvardState) (inp : QspiHarvardIn)
    `flashActQ=1`, keeping `WP#/HOLD#` driven HIGH and `SD[1:0]` Hi-Z!), else `0xC9#8`. -/
 theorem qspiHarvard_turnaround_hiz (st : QspiHarvardState) (inp : QspiHarvardIn)
     (hr : inp.rstN = 1#1) (hc : inp.coldRstN = 1#1)
-    (hs : st.state = 0#4 ∨ st.state = 4#4 ∨ st.state = 6#4 ∨ st.state = 7#4 ∨ st.state = 8#4) :
+    (hs : st.state = 0#4 ∨ st.state = 4#4 ∨ st.state = 6#4 ∨ st.state = 7#4 ∨ st.state = 8#4 ∨
+          st.state = 10#4) :
     let (_, out) := qspiHarvardStep st inp
     out.uioOe = 0xC9#8 ∨
-    (st.state = 6#4 ∧ st.useQuad = 0#1 ∧ st.isWrite = 0#1 ∧ st.flashActQ = 1#1 ∧
-      out.uioOe = 0xF9#8) := by
+    ((st.state = 6#4 ∨ st.state = 10#4) ∧ st.useQuad = 0#1 ∧ st.isWrite = 0#1 ∧
+      st.flashActQ = 1#1 ∧ out.uioOe = 0xF9#8) := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only at hr hc hs ⊢; subst hr; subst hc
-  rcases hs with rfl | rfl | rfl | rfl | rfl
+  rcases hs with rfl | rfl | rfl | rfl | rfl | rfl
   all_goals
     dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
       QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardOut.ofQ,
@@ -628,7 +699,8 @@ theorem qspiHarvard_turnaround_hiz (st : QspiHarvardState) (inp : QspiHarvardIn)
       QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
     rcases bv1_cases uq with rfl | rfl <;> rcases bv1_cases iw with rfl | rfl <;>
       rcases bv1_cases fa with rfl | rfl
-    all_goals first | exact Or.inl rfl | exact Or.inr ⟨rfl, rfl, rfl, rfl, rfl⟩
+    all_goals first | exact Or.inl rfl | exact Or.inr ⟨Or.inl rfl, rfl, rfl, rfl, rfl⟩ |
+      exact Or.inr ⟨Or.inr rfl, rfl, rfl, rfl, rfl⟩
 
 /-- **SPI Mode `0–3` Flash Isolation Guarantee (`R11 MED-1`, `<= std3`):** whenever
 `rawActQ = 0#1` and `rawSpiEn = 0#1` (all Flash/PSRAM transactions), `CPOL`/`CPHA` state bits
@@ -640,7 +712,8 @@ theorem qspiHarvard_cpol_cpha_never_affects_flash (st : QspiHarvardState) (inp :
     let (nxt2, out2) := qspiHarvardStep { st with rawCpolQ := 0#1, rawCphaQ := 0#1 } inp
     out1.uioOut.getLsbD 3 = out2.uioOut.getLsbD 3 ∧ nxt1.sckOutQ = nxt2.sckOutQ := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only at hr hc hNotRaw hNoRawEn ⊢; subst hr; subst hc; subst hNotRaw; subst hNoRawEn
   have h0and : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
@@ -668,7 +741,8 @@ theorem qspiHarvard_cpol1_desel_and_setup_safe (st : QspiHarvardState) (inp : Qs
     (st.state = 6#4 → st.rawActQ = 1#1 → st.rawCpolQ = 1#1 → inp.rawCsHold = 0#1 →
       nxt.state = 8#4 ∧ nxt.sckOutQ = 1#1 ∧ nxt.rawActQ = 1#1 ∧
       nxt.cs0ActQ = 0#1 ∧ nxt.cs1ActQ = 0#1 ∧ nxt.cs2ActQ = 0#1) ∧
-    (st.state = 6#4 → st.rawActQ = 0#1 → st.burstRem = 0#5 →
+    (st.state = 6#4 → st.rawActQ = 0#1 → (st.isWrite = 1#1 ∨ st.isBurst32 = 1#1) →
+      (st.isBurst32 = 0#1 ∨ st.wordIdx = 31#5) →
       nxt.state = 8#4 ∧ nxt.sckOutQ = 0#1 ∧
       nxt.cs0ActQ = 0#1 ∧ nxt.cs1ActQ = 0#1 ∧ nxt.cs2ActQ = 0#1) ∧
     (st.state = 0#4 → inp.reqValid = 1#1 → st.sckOutQ = 1#1 →
@@ -678,14 +752,15 @@ theorem qspiHarvard_cpol1_desel_and_setup_safe (st : QspiHarvardState) (inp : Qs
     (st.cs0ActQ = 0#1 → st.cs1ActQ = 0#1 → st.cs2ActQ = 0#1 →
       out.flashCsN = 1#1 ∧ out.psramCsN = 1#1 ∧ out.cs2N = 1#1) := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only at hr hc ⊢; subst hr; subst hc
   have h1or : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
   have hor1 : ∀ x : BitVec 1, (x ||| 1#1) = 1#1 := by decide
   have h0and : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
   have hand0 : ∀ x : BitVec 1, (x &&& 0#1) = 0#1 := by decide
-  refine ⟨fun h6 hRa hCp hNoHold => ?_, fun h6 hRa hBr => ?_, fun h0 hRv hSq hKind => ?_,
+  refine ⟨fun h6 hRa hCp hNoHold => ?_, fun h6 hRa hNoStream hBr => ?_, fun h0 hRv hSq hKind => ?_,
     fun hC0 hC1 hC2 => ?_⟩
   · subst h6; subst hRa; subst hCp; subst hNoHold
     dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
@@ -693,12 +768,25 @@ theorem qspiHarvard_cpol1_desel_and_setup_safe (st : QspiHarvardState) (inp : Qs
       QspiHarvardState.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
       QType.structGetAt, QType.structUpdAt]
     simp (config := { ground := true }) only [h0and, hand0, h1or, hor1, ↓reduceIte, and_self]
-  · subst h6; subst hRa; subst hBr
-    dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
-      QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardState.ofQ,
-      QspiHarvardState.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
-      QType.structGetAt, QType.structUpdAt]
-    simp (config := { ground := true }) only [h0and, hand0, h1or, hor1, ↓reduceIte, and_self]
+  · subst h6; subst hRa
+    rcases hNoStream with rfl | rfl <;> rcases hBr with hBr0 | rfl
+    · subst hBr0
+      dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+        QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardState.ofQ,
+        QspiHarvardState.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
+        QType.structGetAt, QType.structUpdAt]
+      simp (config := { ground := true }) only [h0and, hand0, h1or, hor1, ↓reduceIte, and_self]
+    · dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+        QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardState.ofQ,
+        QspiHarvardState.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
+        QType.structGetAt, QType.structUpdAt]
+      simp (config := { ground := true }) only [h0and, hand0, h1or, hor1, ↓reduceIte, and_self]
+    · exact absurd hBr0 (by decide)
+    · dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+        QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardState.ofQ,
+        QspiHarvardState.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
+        QType.structGetAt, QType.structUpdAt]
+      simp (config := { ground := true }) only [h0and, hand0, h1or, hor1, ↓reduceIte, and_self]
   · subst h0; subst hRv; subst hSq
     rcases hKind with rfl | rfl | rfl
     all_goals
@@ -737,7 +825,8 @@ theorem qspiHarvard_rxLate_samples_on_falling (st : QspiHarvardState) (inp : Qsp
       nxt.dataReg =
         (st.dataReg.extractLsb' 0 31 ++ inp.uioIn.extractLsb' 2 1).cast (Nat.add_comm 31 1)) := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only at hr h5 hRd hNotRaw hNoAb hFast hLate ⊢
   subst hr; subst h5; subst hRd; subst hNotRaw; subst hNoAb; subst hFast; subst hLate
@@ -771,7 +860,8 @@ theorem qspiHarvard_flashCsN_eq_uioOut_bit0 (st : QspiHarvardState) (inp : QspiH
     let (_, out) := qspiHarvardStep st inp
     out.flashCsN = out.uioOut.extractLsb' 0 1 := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only at hc ⊢; subst hc
   rcases bv1_cases rn with rfl | rfl
@@ -852,7 +942,8 @@ theorem qspiHarvard_rawCsHold_safe_and_deadtime (st : QspiHarvardState) (inp : Q
        (st.cs2ActQ = 1#1 ∧ inp.rawCs2Sel = 0#1)) →
       nxt.cs0ActQ = 0#1 ∧ nxt.cs1ActQ = 0#1 ∧ nxt.cs2ActQ = 0#1) := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only at hr ⊢; subst hr
   have h1or : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
@@ -973,7 +1064,8 @@ theorem qspiHarvard_rawCsHold_cpol1_tCsh_safe (st : QspiHarvardState) (inp : Qsp
     nxt.state = 0#4 ∧ nxt.cs0ActQ = 0#1 ∧ nxt.cs1ActQ = 0#1 ∧ nxt.cs2ActQ = 0#1 ∧
     nxt.sckOutQ = 1#1 := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only at hr h0 hRv hCs hSq hRel ⊢; subst hr; subst h0; subst hRv; subst hSq
   have h1or : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
@@ -1004,7 +1096,8 @@ theorem qspiHarvard_rawSpi_rxLate_cpha0 (st : QspiHarvardState) (inp : QspiHarva
       nxt.dataReg =
         (st.dataReg.extractLsb' 0 31 ++ st.rxSampQ).cast (Nat.add_comm 31 1)) := by
   rcases st with
-    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr⟩
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
   rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
   dsimp only at hr h5 hRa hWr hCp0 hQ0 hFast hSck1 ⊢
   subst hr; subst h5; subst hRa; subst hWr; subst hCp0; subst hQ0; subst hFast; subst hSck1
@@ -1029,6 +1122,99 @@ theorem qspiHarvard_rawSpi_rxLate_cpha0 (st : QspiHarvardState) (inp : QspiHarva
 #assert_std3 qspiHarvard_rawCsHold_safe_and_deadtime
 #assert_std3 qspiHarvard_rawCsHold_cpol1_tCsh_safe
 #assert_std3 qspiHarvard_rawSpi_rxLate_cpha0
+
+set_option maxHeartbeats 750000 in
+/-- **Zero-Pause Burst (`DATA_COMMIT = 11#4`), Start-at-Miss-Word Suffix Burst, & `STREAM_HOLD`
+(`10#4`) Post-Silicon Safety Guards (`<= std3`):**
+1. Launching a burst Flash/PSRAM read from `IDLE` (`0#4`) initializes `nxt.wordIdx = inp.addr[6:2]`.
+2. On the final falling edge of a non-final burst word (`state = 5#4, cnt = 0#5, sck = 1#1`),
+   enters `DATA_COMMIT` (`11#4`) with `nxt.wordIdx = st.wordIdx, nxt.sck = 0#1, nxt.sckOutQ = 0#1`.
+3. On `DATA_COMMIT` (`11#4, sck = 0#1`): emits `out.wordValid = 1#1, out.respDone = 0#1`, advances
+   `nxt.state = 5#4, nxt.wordIdx = st.wordIdx + 1#5`, and raises `SCK` with zero inter-word pause!
+4. Aborting `DATA_COMMIT` (`11#4`) OR `STREAM_HOLD` (`10#4`) immediately enters `DESEL` (`8#4`)
+   with `cs0/1/2ActQ = 0#1` and `out.wordValid = 0#1`.
+5. **PSRAM `t_CEM` Guard (`cemCnt >= 127` OR `slowDiv = 1`)**: in `STREAM_HOLD` (`10#4`), PSRAM
+   immediately auto-exits to `DESEL` (`8#4`) with `cs0/1/2ActQ = 0#1`! -/
+theorem qspiHarvard_zeropause_and_stream_hold_safe (st : QspiHarvardState) (inp : QspiHarvardIn)
+    (hr : inp.rstN = 1#1) :
+    let (nxt, out) := qspiHarvardStep st inp
+    (st.state = 0#4 → inp.reqValid = 1#1 → (inp.reqKind = 0#2 ∨ inp.reqKind = 1#2) →
+      inp.burstWords.extractLsb' 0 1 = 1#1 →
+      nxt.isBurst32 = 1#1 ∧ nxt.wordIdx = inp.addr.extractLsb' 2 5) ∧
+    (st.state = 5#4 → st.cnt = 0#5 → st.sck = 1#1 → st.isBurst32 = 1#1 → st.wordIdx ≠ 31#5 →
+      st.isWrite = 0#1 → st.rawActQ = 0#1 → inp.reqAbort = 0#1 → inp.slowDiv = 0#1 →
+      nxt.state = 11#4 ∧ nxt.wordIdx = st.wordIdx ∧ nxt.sck = 0#1 ∧ nxt.sckOutQ = 0#1) ∧
+    (st.state = 11#4 → st.sck = 0#1 → st.isWrite = 0#1 → st.rawActQ = 0#1 → inp.reqAbort = 0#1 →
+      out.wordValid = 1#1 ∧ out.respDone = 0#1 ∧ out.wordIdx = st.wordIdx ∧
+      nxt.state = 5#4 ∧ nxt.wordIdx = st.wordIdx + 1#5 ∧
+      (inp.slowDiv = 0#1 → nxt.sck = 1#1 ∧ nxt.sckOutQ = 1#1) ∧
+      (inp.slowDiv = 1#1 → st.divPhase = 0#1 →
+        nxt.sck = 0#1 ∧ nxt.sckOutQ = 0#1 ∧ nxt.divPhase = 1#1)) ∧
+    (st.state = 11#4 → st.isWrite = 0#1 → st.rawActQ = 0#1 → inp.reqAbort = 1#1 →
+      out.wordValid = 0#1 ∧ out.respDone = 0#1 ∧ nxt.state = 8#4 ∧
+      nxt.cs0ActQ = 0#1 ∧ nxt.cs1ActQ = 0#1 ∧ nxt.cs2ActQ = 0#1) ∧
+    (st.state = 10#4 → st.psramActQ = 1#1 → (inp.slowDiv = 1#1 ∨ inp.reqAbort = 1#1) →
+      nxt.state = 8#4 ∧ nxt.cs0ActQ = 0#1 ∧ nxt.cs1ActQ = 0#1 ∧ nxt.cs2ActQ = 0#1) := by
+  rcases st with
+    ⟨s, fa, pa, ra, rc2, rcp, rch, rxs, iw, uq, xs, sck, soq, c0, c1, c2, dp, cnt, br, wi, ar, dr,
+      cem⟩
+  rcases inp with ⟨rn, crn, rv, rab, rk, ixs, bw, qe, sd, rxl, rse, rcs, icp, ich, rchd, ad, wd, ui⟩
+  dsimp only at hr ⊢; subst hr
+  have h1or : ∀ x : BitVec 1, (1#1 ||| x) = 1#1 := by decide
+  have hor1 : ∀ x : BitVec 1, (x ||| 1#1) = 1#1 := by decide
+  have h0and : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
+  have hand0 : ∀ x : BitVec 1, (x &&& 0#1) = 0#1 := by decide
+  have h1and : ∀ x : BitVec 1, (1#1 &&& x) = x := by decide
+  have hand1 : ∀ x : BitVec 1, (x &&& 1#1) = x := by decide
+  have h0or : ∀ x : BitVec 1, (0#1 ||| x) = x := by decide
+  have hor0 : ∀ x : BitVec 1, (x ||| 0#1) = x := by decide
+  refine ⟨fun h0 hRv hKind hBw => ?_, fun h5 hC0 hS1 hBr hNe31 hRd hNr hNa hSd => ?_,
+    fun h11 hS0 hRd hNr hNa => ?_, fun h11 hRd hNr hAb => ?_, fun h10 hPa hExit => ?_⟩
+  · subst h0; subst hRv
+    rcases hKind with rfl | rfl <;>
+    · dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+        QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardState.ofQ,
+        QspiHarvardState.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
+        QType.structGetAt, QType.structUpdAt]
+      simp (config := { ground := true }) only [hBw, h0and, hand0, h1or, hor1, h1and, hand1,
+        h0or, hor0, ↓reduceIte, and_self]
+  · subst h5; subst hC0; subst hS1; subst hBr; subst hRd; subst hNr; subst hNa; subst hSd
+    have hNe : (wi == 31#5) = false := beq_false_of_ne hNe31
+    dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardState.ofQ,
+      QspiHarvardState.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
+      QType.structGetAt, QType.structUpdAt]
+    simp (config := { ground := true }) only [hNe, h0and, hand0, h1or, hor1, h1and, hand1,
+      h0or, ↓reduceIte, and_self]
+  · subst h11; subst hS0; subst hRd; subst hNr; subst hNa
+    dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardState.ofQ,
+      QspiHarvardOut.ofQ, QspiHarvardState.qtype, QspiHarvardOut.qtype, QType.default,
+      QType.defaultStruct, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+    simp (config := { ground := true }) only [h0and, hand0, h1or, hor1, h1and, hand1,
+      h0or, ↓reduceIte]
+    refine ⟨trivial, trivial, trivial, trivial, trivial, fun hSd0 => ?_, fun hSd1 hDp0 => ?_⟩
+    · subst hSd0
+      simp (config := { ground := true }) only [h1or, ↓reduceIte, and_self]
+    · subst hSd1; subst hDp0
+      simp (config := { ground := true }) only [h0or, ↓reduceIte, and_self]
+  · subst h11; subst hRd; subst hNr; subst hAb
+    dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+      QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardState.ofQ,
+      QspiHarvardOut.ofQ, QspiHarvardState.qtype, QspiHarvardOut.qtype, QType.default,
+      QType.defaultStruct, QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
+    simp (config := { ground := true }) only [h0and, hand0, h1or, hor1, h1and, hand1,
+      h0or, ↓reduceIte, and_self]
+  · subst h10; subst hPa
+    rcases hExit with rfl | rfl <;>
+    · dsimp only [qspiHarvardStep, qQspiHarvard, QFns.interp, QEExpr.interp, QExpr.interp,
+        QBinop.interp, QUnop.interp, QspiHarvardState.toQ, QspiHarvardIn.toQ, QspiHarvardState.ofQ,
+        QspiHarvardState.qtype, QType.default, QType.defaultStruct, QPath.get, QPath.upd,
+        QType.structGetAt, QType.structUpdAt]
+      simp (config := { ground := true }) only [h0and, hand0, h1or, hor1, h1and, hand1,
+        h0or, hor0, ↓reduceIte, and_self]
+
+#assert_std3 qspiHarvard_zeropause_and_stream_hold_safe
 
 end
 

@@ -1,0 +1,58 @@
+name: test
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install iverilog
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+
+      - name: Setup python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install Python packages
+        shell: bash
+        run: pip install -r test/requirements.txt
+
+      - name: Run RTL smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd test
+          make clean
+          make -B
+          python -m cocotb_tools.check_results results.xml
+
+      - name: Fetch pinned IHP SG13CMOS5L Verilog stdcell models (e73adb40)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pdk/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog
+          BASE="https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog"
+          curl -fsSL "$BASE/sg13cmos5l_stdcell.v" -o pdk/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_stdcell.v
+          curl -fsSL "$BASE/sg13cmos5l_udp.v" -o pdk/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_udp.v
+
+      - name: Run gate-level smoke test (committed netlist)
+        shell: bash
+        env:
+          PDK_ROOT: ${{ github.workspace }}/pdk
+          PDK: ihp-sg13cmos5l
+        run: |
+          set -euo pipefail
+          cd test
+          cp ../verilog/gl/tt_um_tv0bio_harvard.v gate_level_netlist.v
+          make clean GATES=yes
+          make -B GATES=yes
+          python -m cocotb_tools.check_results results.xml
