@@ -38,9 +38,11 @@ meta import LeanQbe.T.Native.Std3Guard
    `kf_tcCheck_thmVal_ok`, and `kf_tcIsDefEq_valTy_thmType_liveHit_ok` (REAL LIVE Kissat Mode-V
    `bv_solve_bytes_buf` HIT at unrestricted `kf = 128`, ZERO `hToCic`, ZERO `hHitToDyn`,
    ZERO `hPrfTy`, ZERO `TcLower*InvH`!).
-3. **Zero-extra-hyp pin/probe bridges & `kfCtx_pack_from_runMem`**: derives `lkEnvCovPinsCacheSound`
-   unconditionally from `lkSfEnvPassesPins`, derives `LkEnvProbeWf` from `v2AlignEnvInv` +
-   `dl_envPin`, and packs `v2AdAlignRunMem` (with `kfMvBlkHookInv`) ONCE into `KfCtxPreInv`!
+3. **Zero-extra-hyp pin/probe bridges**: `kfCtx_pinsMatch_to_cacheSound` derives
+   `lkEnvCovPinsCacheSound` unconditionally from `LkEnvPinsMatch`, and
+   `kfCtx_dlEnvPin_to_probeWf` derives `LkEnvProbeWf` from `v2AlignEnvInv` + `dl_envPin`
+   (the `v2AdAlignRunMem → KfCtxPreInv` packer lives in `UnivV2LiveKissatDeclHooksStepBase` as
+   `kfs_pack_ctxPre_from_runMem`).
 -/
 
 set_option autoImplicit false

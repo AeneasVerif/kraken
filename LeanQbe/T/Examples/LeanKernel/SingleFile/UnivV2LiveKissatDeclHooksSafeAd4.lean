@@ -19,7 +19,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Live Kissat `lk_sf_v2_check_decl_hooks` — Shard 2a: Exact-Pin Safe 4-Adapters on `v2AdAlignRunMem`
+# Live Kissat `lk_sf_v2_check_decl_hooks` — Shard 2a: Safe 4-Adapters on `v2DrvAdCtxPreInv`
   (`SingleFile/UnivV2LiveKissatDeclHooksSafeAd4`)
 
 100% architecture-free (`0` ISA imports `#eval` guard including `LeanQbe.T.RiscV`,
@@ -27,11 +27,11 @@ meta import LeanQbe.T.Native.Std3Guard
 `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`,
 **ZERO new public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
-Wires `UnivV2LiveKissatDeclHooksSafe.kfSafe_accelReachExtOk` into ALL `4` real compiled
-`sfV2AdTcEnv` adapters over `v2DrvAdCtxPreInv` (`kfSafe_ad4_ctxPre`) and lifts them directly onto
-`v2AdAlignRunMem` with `kfMvBlkHookInv` (`kfSafe_ad4_align_pin`), preserving exact
-`ed' = { ed with qi := qi', upGen := upGen' }`, `td'.envVer = lkTcEnvVerTag envRaw ed.ver`, and
-unmasked `LkHeapLeOn (HeapReach H (rcSupp (bagAdd ed.bag rest))) H H'`!
+Defines `kfMvBlkHookInv` (`kfMvBlkMem` plus live `c0_mheap_malloc` tokens `st.2 ctxRaw = some cCap`
+and `st.2 opsRaw = some oCap`) and wires `UnivV2LiveKissatDeclHooksSafe.kfSafe_accelReachExtOk` into
+ALL `4` real compiled `sfV2AdTcEnv` adapters over `v2DrvAdCtxPreInv` (`kfSafe_ad4_ctxPre`),
+preserving `v2EnvCacheMut` (`hPinCl`) and unmasked `H_pin`. (The downstream lift onto
+`v2AdAlignRunMem` (`kfSafe_ad4_align_pin`) lives in `UnivV2LiveKissatDeclHooksAlign`.)
 -/
 
 set_option autoImplicit false
@@ -56,7 +56,6 @@ open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open Runtime.Spec Runtime.ProofsTwoZoneExt
 open Core.Spec Core.Expr Core.ProofsTwoZone
 open Env.Spec (LkEnv)
-open Env.AddDeclProofs (lkAddDeclTcOpsMem)
 open Env.QuotProofs (SpecMono)
 open TypeChecker.LocalCtxProofs (lkNameGenMem)
 open TypeChecker.EngineProofs (lkTcInitSpec lkTypeCheckerMem lkKernelDiagMem)
@@ -97,7 +96,7 @@ open UnivV2Layer1bGlue (sfV2AdBridge_extSem_has_lifecycle_Γ1b
   sfMpzBoundLe_budgetApi_7entries_Γ1b_rawExt)
 open UnivV2LoopAlignDriverRoPin (v2EnvCacheMut)
 open UnivV2LoopAlignDriverAd4Ctx (v2DrvAdMkCfg v2DrvAdCtxPreInv)
-open UnivV2LoopAlignDriverLoopStepBase (dl_cell64_base dl_ctx_to_region40 dl_ops_to_region56)
+open UnivV2LoopAlignDriverLoopStepBase (dl_cell64_base)
 open UnivV2KissatSoundCb (SfV2KissatSoundExtInv)
 open UnivV2LiveKissatHitDefEqBase (khd_extInv_mono khd_extInv_framed)
 open UnivV2LiveKissatDeclHooksSafe
@@ -105,12 +104,12 @@ open scoped LeanQbe.T.FC
 
 attribute [local irreducible] sfCanonΓL1 sfCanonΓ1bPlain sfCanonΓ2Plain
 
-/-! ## 1. `kfMvBlkHookInv` & Shared `ctxRaw`/`opsRaw` Framing Helpers -/
+/-! ## 1. `kfMvBlkHookInv` & Shared Adapter Framing Helpers -/
 
 public section
 
 /-- Exact `HookInv` for `v2AdAlignRunMem` carrying `kfMvBlkMem` plus live `c0_mheap_malloc`
-tokens `ext ctxRaw = some cCap`, `ext opsRaw = some oCap`, and synced outer `envVer` tag. -/
+tokens `st.2 ctxRaw = some cCap` and `st.2 opsRaw = some oCap`. -/
 @[expose] def kfMvBlkHookInv (ro : RoState)
     (rt blk pCb pExec nbTbl pins np rsl ev csH ctxRaw opsRaw : BitVec 64)
     (cCap oCap : Nat) (pes : List PinEntryTuple) (mvM : UnivModeVBlob)
@@ -157,58 +156,6 @@ private theorem ksa_allocFramed_sameDom {A : AllocMap} {m0 m1 : Mem 64}
   ⟨fun q c hq =>
      let ⟨h1, h2, h3, h4⟩ := hAF q c hq; ⟨h1, h2, fun i hi => (hsd _).mpr (h3 i hi), h4⟩,
    fun q c hq _ hmx => hmx ▸ (hsd q).mpr (hFr q c hq m0 rfl)⟩
-
-private theorem ksa_allocFramed_ctxOps {ctxRaw stRaw hooks opsRaw pChk pES pIP pDE pAI : BitVec 64}
-    {le errSlot : BitVec 32} {cCap oCap : Nat} {A_co : AllocMap} {mCtxOps : Mem 64}
-    (hc40 : 40 ≤ cCap) (hcFit : ctxRaw.toNat + cCap < 2 ^ 64)
-    (ho56 : 56 ≤ oCap) (hoFit : opsRaw.toNat + oCap < 2 ^ 64)
-    (hAco : ∀ q c, A_co q = some c → (q = ctxRaw ∧ c = cCap) ∨ (q = opsRaw ∧ c = oCap))
-    (hm : (lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32 ⋆
-      region (ctxRaw + 40#64) (cCap - 40) ⋆
-      lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32 ⋆
-      region (opsRaw + 56#64) (oCap - 56)) mCtxOps) :
-    AllocFramedIn A_co mCtxOps ∧ LkExtFramed A_co (Eq mCtxOps) := by
-  have h1 := sep_mono (P := lkSfCtxMem ctxRaw stRaw hooks 64#64 128#64 le 0#32)
-    (fun _ h => dl_ctx_to_region40 h) (by fperm hm)
-  have h2 := sep_mono (P := lkAddDeclTcOpsMem opsRaw pChk pES pIP pDE pAI ctxRaw errSlot 0#32)
-    (fun _ h => dl_ops_to_region56 h) (by fperm h1)
-  have hMrg : (region ctxRaw cCap ⋆ region opsRaw oCap) mCtxOps := by
-    have hA : ((region ctxRaw 40 ⋆ region (ctxRaw + 40#64) (cCap - 40)) ⋆
-        (region opsRaw 56 ⋆ region (opsRaw + 56#64) (oCap - 56))) mCtxOps := by fperm h2
-    rw [region_merge_eq (by omega : 40 + (cCap - 40) = cCap) (by omega),
-        region_merge_eq (by omega : 56 + (oCap - 56) = oCap) (by omega)] at hA
-    exact hA
-  obtain ⟨mC, mO, huCO, hdCO, hmC, hmO⟩ := sep_iff.mp hMrg
-  have hInC : ∀ i, i < cCap → ctxRaw + BitVec.ofNat 64 i ∈ mC := fun i hi =>
-    (UnivAddDeclIndWpBase.region_mem_iff hmC _).mpr ⟨i, hi, rfl⟩
-  have hInO : ∀ j, j < oCap → opsRaw + BitVec.ofNat 64 j ∈ mO := fun j hj =>
-    (UnivAddDeclIndWpBase.region_mem_iff hmO _).mpr ⟨j, hj, rfl⟩
-  have hDisj : ∀ i j, i < cCap → j < oCap →
-      ctxRaw + BitVec.ofNat 64 i ≠ opsRaw + BitVec.ofNat 64 j := fun i j hi hj heq => by
-    have h1m := hInC i hi; have h2m := hInO j hj; rw [← heq] at h2m
-    have hi0 := congrArg (·[ctxRaw + BitVec.ofNat 64 i]?) hdCO
-    simp only [ExtHashMap.inter_eq, ExtHashMap.getElem?_inter, ExtHashMap.getElem?_empty,
-      h2m, ↓reduceIte] at hi0
-    have := ExtHashMap.mem_iff_isSome_getElem?.mp h1m; simp [hi0] at this
-  have hAF : AllocFramedIn A_co mCtxOps := by
-    intro q c hqc
-    rcases hAco q c hqc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · refine ⟨by omega, by omega,
-        fun i hi => by
-          rw [← huCO, ExtHashMap.union_eq, ExtHashMap.mem_union_iff]; exact Or.inl (hInC i hi),
-        fun q' c' hne hq' i j hi hj => ?_⟩
-      rcases hAco q' c' hq' with ⟨rfl, _⟩ | ⟨rfl, rfl⟩
-      · exact absurd rfl hne
-      · exact hDisj i j hi hj
-    · refine ⟨by omega, by omega,
-        fun i hi => by
-          rw [← huCO, ExtHashMap.union_eq, ExtHashMap.mem_union_iff]; exact Or.inr (hInO i hi),
-        fun q' c' hne hq' i j hi hj => ?_⟩
-      rcases hAco q' c' hq' with ⟨rfl, rfl⟩ | ⟨rfl, _⟩
-      · exact fun h => hDisj j i hj hi h.symm
-      · exact absurd rfl hne
-  refine ⟨hAF, fun q c hqc mx hmx => ?_⟩
-  subst hmx; obtain ⟨hpos, _, hmem, _⟩ := hAF q c hqc; simpa using hmem 0 hpos
 
 private theorem ksa_allocTc_to_reachCleanEx
     {rt envP envVer stRaw ctxRaw hooks mrd fuel outErr : BitVec 64}

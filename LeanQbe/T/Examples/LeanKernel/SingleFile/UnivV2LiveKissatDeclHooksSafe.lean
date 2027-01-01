@@ -29,7 +29,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Live Kissat `lk_sf_v2_check_decl_hooks` — Shard 1: Exact-Pin Safe Mode-V 4-Adapter Track
+# Live Kissat `lk_sf_v2_check_decl_hooks` — Shard 1: Exact-Pin Safe Mode-V Callback Track
   (`SingleFile/UnivV2LiveKissatDeclHooksSafe`)
 
 100% architecture-free (`0` ISA imports `#eval` guard including `LeanQbe.T.RiscV`,
@@ -46,10 +46,9 @@ rawOuter F_outer`):
 2. **`kfSafe_accelReachExtOk`**: zero-`hΓ₀`, zero-25-`.Has`, zero-`hJitExec` live Kissat
    `SfMemSafeAccelReachExtOk` over `SfV2KissatSoundExtInv` preserving BOTH `v2EnvCacheMut`
    (`dl_envPin ed envRaw`) AND unmasked `LkHeapLeOn (HeapReach H_pin (rcSupp R_env)) H_pin H'`!
-3. **`kfSafe_ad4_ctx_sound`**: discharges ALL `4` real compiled LIVE Mode-V Kissat V2 TC adapters
-   (`lk_sf_v2_ad_{check,ensure_sort,is_prop,is_def_eq}`) on `v2AdAlignRunMem` with `kfMvBlkMem`
-   (including live `c0_mheap_malloc` `ctxRaw` + `opsRaw` in `ext`), preserving exact
-   `ed' = { ed with qi := qi', upGen := upGen' }` and unmasked `LkHeapLeOn`!
+(The 4-adapter lifts onto `v2DrvAdCtxPreInv` and `v2AdAlignRunMem` live downstream in
+`UnivV2LiveKissatDeclHooksSafeAd4` (`kfSafe_ad4_ctxPre`) and
+`UnivV2LiveKissatDeclHooksAlign` (`kfSafe_ad4_align_pin`), respectively.)
 -/
 
 set_option autoImplicit false

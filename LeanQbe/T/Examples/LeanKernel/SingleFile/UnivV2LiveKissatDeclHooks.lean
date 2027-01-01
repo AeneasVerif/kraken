@@ -56,8 +56,9 @@ meta import LeanQbe.T.Native.Std3Guard
    non-trivial) arch-free master witness certifying concrete 12-pin `(envKissatStrLit,
    lkenvKissatStrLit)` Full-CIC theorem extension, forged `claimRet = 99` + SAT/UNSAT controls,
    and simultaneous constructive anti-vacuity inhabitation of runtime preconditions on
-   `lkenvKissatStrLit` (incl. `KfCacheInv` on empty `SfTcCaches`, `LkEnvPinsMatch`,
-   `lkEnvCovPinsCacheSound`, `LkEnvProbeWf`, and `RespectsStdHooks`)!
+   `lkenvKissatStrLit` (incl. `KfCacheInv` on empty `SfTcCaches`, `lkSfEnvPassesPins`,
+   `hPinCache` (`((0#32 : BitVec 32) &&& 0x100#32) = 0#32`), `lkEnvCovPinsCacheSound`,
+   `LkEnvProbeWf`, and `RespectsStdHooks`)!
 -/
 
 set_option autoImplicit false

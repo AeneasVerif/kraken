@@ -46,7 +46,7 @@ meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# Live Kissat `lk_sf_v2_check_decl_hooks` — Shard 3a: Zero-`hStore` `lk_env_add_decl` (`.thmDecl`)
+# Live Kissat `lk_sf_v2_check_decl_hooks` — Shard 3a: `.thmDecl` Step Helpers & `Γ17` Bundle
   (`SingleFile/UnivV2LiveKissatDeclHooksStepBase`)
 
 100% architecture-free (`0` ISA imports `#eval` guard including `LeanQbe.T.RiscV`,
@@ -54,15 +54,20 @@ meta import LeanQbe.T.Native.Std3Guard
 `<= std3`, `100%` direct `#assert_std3`, `0` `sorry`, `0` `unsafe`, `0` `maxHeartbeats`,
 **ZERO new public/open `structure`/`inductive`/`class`/`abbrev .*Hyp`**):
 
-Discharges **`hStore` completely** (`lean__env_store_const` → `lk_env_add_const` +
-`lk_env_update_clean_single` → `SfEnvLiveCore rt H4 envRaw lkenv'`) inside real compiled
-`foldFnEnv ro Ψ_ad Γ0 lkSfV2AdPostPreDeclHooks "lk_env_add_decl"` on `kfUnsatThmDecl thmNm
-claimRet` (for ARBITRARY `thmNm`, ARBITRARY `claimRet : Nat`!) by conjoining Track A
-(`v2AdAlignRunMem` + `kfSafe_ad4_align_pin`) and Track B (`KfCtxPreInv` + MR 220's LIVE Kissat
-`bv_solve_bytes_buf` HIT at unrestricted `kf = 128`) at `lean__check_constant_val`,
-`lean__add_decl_tc_is_prop`, and `lean__check_val_has_type` via `v2Obs_foldFnEnv_conj`:
-- **ZERO `hStore`, ZERO `hToCic`, ZERO `hHitToDyn`, ZERO `hPrfTy`, ZERO `hJitExec`, ZERO `hTc4`,
-  ZERO `hmE` (discharged via `tcCastMeta_of_wfStd3CastB`!)**!
+Provides the reusable `.thmDecl` step infrastructure consumed by
+`UnivV2LiveKissatDeclHooksStep` (`kf_addDecl_thm_liveKissat_noStore_sound`):
+1. **`kfs_ctx_*` runtime helpers**: `KfCtxGenPreInv` `MsStep`/`RcReachMs` monotonicity,
+   `LkLiveHeapInv` extraction, `lk_dec`, `lk_env_check_name_local`, structural expr checks,
+   and `opsRaw` error-slot updates.
+2. **`kfs_lean_add_thm_split_wp`**: split-spec WP for `lean__add_thm` separating pre-store
+   verification (`lean__check_constant_val`, `lean__add_decl_tc_is_prop`,
+   `lean__check_val_has_type`) from `lean__env_store_const`.
+3. **`kfs_claimRet_eq_20_of_defEq` & `kfs_pack_ctxPre_from_runMem`**: derives `claimRet = 20`
+   from `IsDefEqCastB` on `kfUnsatCallVExpr` and packs `v2AdAlignRunMem` (with `kfMvBlkHookInv`)
+   into `KfCtxPreInv`.
+4. **`kfsPreThmFns` & `kfs_preThm_bundle`**: builds the `17`-fn prefix `Γ17` conjoining Track A
+   (`v2AdAlignRunMem` + `kfSafe_ad4_align_pin`) and Track B (`KfCtxPreInv` + live Kissat HIT)
+   via `v2Obs_foldFnEnv_conj` for downstream `lk_env_add_decl` assembly.
 -/
 
 set_option autoImplicit false
@@ -158,7 +163,7 @@ open scoped LeanQbe.T.FC
 
 attribute [local irreducible] sfCanonΓL1 sfCanonΓ1bPlain sfCanonΓ2Plain
 
-/-! ## 1. `KfCtxGenPreInv` Runtime Helpers & `v2AdAlignRunMem → KfCtxPreInv` Packer -/
+/-! ## 1. `KfCtxGenPreInv` Runtime Helpers -/
 
 private theorem sep_mem_of_left {P Q : Mem 64 → Prop} {m : Mem 64} {q : BitVec 64}
     (h : (P ⋆ Q) m) (hp : ∀ m1, P m1 → q ∈ m1) : q ∈ m := by

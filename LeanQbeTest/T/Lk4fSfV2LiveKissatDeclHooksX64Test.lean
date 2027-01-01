@@ -103,7 +103,7 @@ open SingleFile.UnivMetaIndPreserveWitness (vNameUInt64W)
 open SingleFile.UnivKissatGEnvEnv (ocKissat10)
 open SingleFile.UnivTcBudgetStepSoundScc (sfBudSccCovers_b sfCheckSccOnce)
 open SingleFile.UnivArenaSnapWpBase
-  (EnvPostMono linkedCertSccTables_sem_postMono foldFnEnv_postMono extendSemEnv_postMono)
+  (EnvPostMono linkedCertSccTables_sem_postMono foldFnEnv_postMono)
 open SingleFile.UnivV2PinRoDecode (LkEnvPinsMatch)
 open SingleFile.UnivV2PinDynSem SingleFile.UnivV2PinDynKissat
 open SingleFile.UnivV2KissatSoundCbExec (lkEnvCovPinsCacheSound)
@@ -1631,7 +1631,8 @@ unconditionally certifies (ZERO binders!) on real compiled `1,345`-fn `lkSfV2Kis
 3. `≤ 8 MiB` stack bounds & UNSAT/SAT `bvSolveBufDom 8192 = true`,
 4. Full `kf_liveKissatDeclHooks_archFree_zero_hyp_witness` (concrete 12-pin `kissat_unsat_ok`
    Full-CIC theorem addition + forged `claimRet = 99` + UNSAT/SAT + constructive anti-vacuity
-   inhabitation of `KfCacheInv`, `LkEnvPinsMatch`, `lkEnvCovPinsCacheSound`, `LkEnvProbeWf`,
+   inhabitation of `KfCacheInv`, `lkSfEnvPassesPins`, `hPinCache`
+   (`((0#32 : BitVec 32) &&& 0x100#32) = 0#32`), `lkEnvCovPinsCacheSound`, `LkEnvProbeWf`,
    and `RespectsStdHooks` on concrete `lkenvKissatStrLit`)! -/
 theorem lkSfV2LiveKissatDeclHooksX64_zero_hyp_witness :
     lkSfV2KissatX64Img.Spec Amd64.Native.byteSemRoRel8M (bvSolveBufDom 8192)
