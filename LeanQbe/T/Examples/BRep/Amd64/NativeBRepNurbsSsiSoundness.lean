@@ -39,6 +39,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.Native
+open Kraken.X64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -47,14 +48,14 @@ open LeanQbe.T.Examples.BRep.Src.NurbsSsi
 open LeanQbe.T.Examples.BRep.Amd64.NativeBRepNurbsSsi
 
 private theorem x64_ns_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
     rw [hpc]; rcases hra with hlt | hgt <;> omega
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
-private noncomputable abbrev x64NsByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev x64NsByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := x64Machine
   CodeLoaded := X64V2CodeLoaded XedKrakenDecodeRel
   ProgClean := fun p => noBareRelLabelProg p = true
@@ -66,7 +67,7 @@ private noncomputable abbrev x64NsByteSemOps : ByteSemOps _root_.Instr ConstExpr
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem x64NsByteSemBridge : ByteSemBridge x64NsByteSemOps where
   hLoaded := x64LoadedOk XedKrakenDecodeRel
@@ -86,26 +87,27 @@ private theorem x64NsByteSemBridge : ByteSemBridge x64NsByteSemOps where
   hBaseOfByteSteps := fun _ _ _ _ _ => trivial
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => hload.refines_prog.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => x64_ns_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun _ hload _ hno hpk hpc => by
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     exact (stepB_eq_instr_interp_of_loaded_core hload hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
   hByteWp := fun _ _ _ _ _ =>
@@ -116,7 +118,7 @@ private theorem x64NsByteSemBridge : ByteSemBridge x64NsByteSemOps where
 private theorem x64_ns_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepNurbsSsiUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (hfit : baseAddr.toUInt64.toNat + brepNurbsSsiImg.text.size < 2 ^ 64)
     (hent : brepNurbsSsiImg.entry? fn = some off)
@@ -199,7 +201,7 @@ private theorem x64_ns_byteStep_of_nativeSpec
 
 private theorem x64_ns_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       x64BenchAbi.stackPre s (0x1234 : Int64) ∧
       s.regs.get64 .rdi = a0 ∧ s.regs.get64 .rsi = a1 ∧ s.regs.get64 .rdx = a2 ∧
       s.regs.get64 .rcx = a3 ∧ s.regs.get64 .r8 = a4 ∧ s.regs.get64 .r9 = a5 ∧
@@ -228,7 +230,7 @@ private theorem x64_ns_exists_init_4096 (payload : List UInt8)
 
 /-! ## 1. Closed Host-Free SysV x86-64 `ByteSteps` Total-Correctness Theorems (All `7` Exports) -/
 
-private theorem x64_ns_argsIn_4 {s : _root_.MachineData} {a0 a1 a2 a3 : BitVec 64}
+private theorem x64_ns_argsIn_4 {s : MachineData} {a0 a1 a2 a3 : BitVec 64}
     (h0 : s.regs.get64 .rdi = a0) (h1 : s.regs.get64 .rsi = a1)
     (h2 : s.regs.get64 .rdx = a2) (h3 : s.regs.get64 .rcx = a3) :
     x64Target.ArgsIn (as := [i64, i64, i64, i64]) (a0, a1, a2, a3, ()) s :=
@@ -243,7 +245,7 @@ public section
 `rax = 1#64`, exact homogeneous `(X, Y, Z, W)` & hodograph tangent in memory, `W > 0`, and exact
 Cox-de Boor equality in `CReal³`! -/
 theorem nurbsSsi_x64_eval_rat_curve_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {cPtr outPtr : BitVec 64} {c : NurbsSsiCurveModel} {tNum tDen : Int}
     {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepNurbsSsiImg.text.size < 2 ^ 64)
@@ -258,7 +260,7 @@ theorem nurbsSsi_x64_eval_rat_curve_total
     (hRo : ∀ mR, R mR → NurbsSsiCurveRoAt cPtr c mR)
     (hmem : s.dmem =⋆ (NurbsSsiEvalOutSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepNurbsSsiImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let o := nurbsSsiEvalCurve c tNum tDen
@@ -286,7 +288,7 @@ theorem nurbsSsi_x64_eval_rat_curve_total
 /-- **[EXPORT 2 x86-64 Total Correctness]** Unconditional Intel XED `ByteSteps` termination with
 `rax = 1#64`, exact Böhm-inserted curve in memory, and exact `CReal³` geometric invariance! -/
 theorem nurbsSsi_x64_knot_insert_curve_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr outPtr : BitVec 64} {c : NurbsSsiCurveModel} {tNum tDen : Int}
     {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepNurbsSsiImg.text.size < 2 ^ 64)
@@ -301,7 +303,7 @@ theorem nurbsSsi_x64_knot_insert_curve_total
     (hRo : ∀ mR, R mR → NurbsSsiCurveRoAt inPtr c mR)
     (hmem : s.dmem =⋆ (NurbsSsiCurveSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepNurbsSsiImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let cNew := nurbsSsiKnotInsert c tNum tDen
@@ -327,7 +329,7 @@ theorem nurbsSsi_x64_knot_insert_curve_total
 `rax = 1#64`, exact midpoint-subdivided halves + tight convex-hull AABBs in memory, and exact
 `CReal³` reproduction + AABB enclosure! -/
 theorem nurbsSsi_x64_subdivide_patch_uv_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr loPtr hiPtr boxPtr : BitVec 64} {pm : NurbsSsiPatchModel} {splitDir : Nat}
     {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepNurbsSsiImg.text.size < 2 ^ 64)
@@ -343,7 +345,7 @@ theorem nurbsSsi_x64_subdivide_patch_uv_total
       ((NurbsSsiPatchSlot loPtr ⋆ NurbsSsiPatchSlot hiPtr ⋆
         NurbsSsiBox3Slot boxPtr ⋆ NurbsSsiBox3Slot (boxPtr + 64#64)) ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepNurbsSsiImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let loP := nurbsSsiSubdivideHalf pm splitDir false
@@ -379,7 +381,7 @@ theorem nurbsSsi_x64_subdivide_patch_uv_total
 `rax = 1#64`, exact 4-quadrant rational NURBS revolution patches in memory, exact radial distance
 `r(v)²`, and watertight seam sharing across all 4 quadrants in `CReal³`! -/
 theorem nurbsSsi_x64_revolve_curve_patch_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {fPtr profPtr outPtr : BitVec 64} {frame : VkabSurfModel}
     {prof : List NurbsSsiCtrlPtModel} {degV : Nat} {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepNurbsSsiImg.text.size < 2 ^ 64)
@@ -394,7 +396,7 @@ theorem nurbsSsi_x64_revolve_curve_patch_total
     (hmem : s.dmem =⋆
       (NurbsSsiSlotArray 528 NurbsSsiPatchSlot outPtr 4 ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepNurbsSsiImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       (st'.data.dmem =⋆
@@ -426,7 +428,7 @@ theorem nurbsSsi_x64_revolve_curve_patch_total
 /-- **[EXPORT 5 x86-64 Total Correctness]** Unconditional Intel XED `ByteSteps` termination with
 `rax = 1#64`, exact classification code in memory, and zero-false-pruning soundness in `CReal³`! -/
 theorem nurbsSsi_x64_analytic_hull_prune_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {sPtr pPtr outPtr : BitVec 64} {sf : VkabSurfModel} {pm : NurbsSsiPatchModel}
     {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepNurbsSsiImg.text.size < 2 ^ 64)
@@ -439,7 +441,7 @@ theorem nurbsSsi_x64_analytic_hull_prune_total
     (hRo : ∀ mR, R mR → NurbsSsiSurfRoAt sPtr sf mR ∧ NurbsSsiPatchRoAt pPtr pm mR)
     (hmem : s.dmem =⋆ (NurbsSsiWord64Slots outPtr 1 ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepNurbsSsiImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       (st'.data.dmem =⋆
@@ -466,7 +468,7 @@ theorem nurbsSsi_x64_analytic_hull_prune_total
 /-- **[EXPORT 6 x86-64 Total Correctness]** Unconditional Intel XED `ByteSteps` termination with
 `rax = 1#64`, exact pair status & axis in memory, AND `DISJOINT` / `TRANSVERSE` `CReal³` proofs! -/
 theorem nurbsSsi_x64_patch_pair_prune_and_cone_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {p1Ptr p2Ptr outPtr : BitVec 64} {p1 p2 : NurbsSsiPatchModel}
     {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepNurbsSsiImg.text.size < 2 ^ 64)
@@ -479,7 +481,7 @@ theorem nurbsSsi_x64_patch_pair_prune_and_cone_total
     (hRo : ∀ mR, R mR → NurbsSsiPatchRoAt p1Ptr p1 mR ∧ NurbsSsiPatchRoAt p2Ptr p2 mR)
     (hmem : s.dmem =⋆ (NurbsSsiPairOutSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepNurbsSsiImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let o := nurbsSsiPatchPairGate p1 p2
@@ -516,7 +518,7 @@ theorem nurbsSsi_x64_patch_pair_prune_and_cone_total
 `rax = 1#64`, exact Krawczyk certification output in memory, `NO_HIT` sound for all `t > 0`, and
 `UNIQUE_HIT` certifying a **UNIQUE** transverse intersection `(u*, v*, t*) ∈ box` in `CReal³`! -/
 theorem nurbsSsi_x64_ray_patch_krawczyk_cert_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {rPtr pPtr bPtr hPtr outPtr : BitVec 64} {ray : NurbsSsiRayModel} {pm : NurbsSsiPatchModel}
     {box : NurbsSsiRayBoxModel} {hint : NurbsSsiHintModel} {R R_caller : Mem 64 → Prop}
     (hfit : baseAddr.toUInt64.toNat + brepNurbsSsiImg.text.size < 2 ^ 64)
@@ -532,7 +534,7 @@ theorem nurbsSsi_x64_ray_patch_krawczyk_cert_total
       NurbsSsiRayBoxRoAt bPtr box mR ∧ NurbsSsiHintRoAt hPtr hint mR)
     (hmem : s.dmem =⋆ (NurbsSsiRayOutSlot outPtr ⋆ R) ⋆
       x64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepNurbsSsiImg baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ st'.data.regs.get64 .rax = 1#64 ∧
       let o := nurbsSsiRayKrawczyk ray pm box hint
@@ -571,7 +573,7 @@ Executes `brep_nurbs_analytic_hull_prune` on concrete Cylinder `witNsCyl` (`r1 =
 NURBS patch `witNsPatch` (`x ∈ [12, 16]`, weights `1,1,1,2`) from a concrete x86-64 machine state,
 proving termination at `0x1234`, `rax = 1#64`, and strict positivity everywhere in `CReal³`! -/
 theorem nurbsSsi_x64_analytic_hull_prune_cyl_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepNurbsSsiImg.entry? "brep_nurbs_analytic_hull_prune" = some off ∧
       off < brepNurbsSsiImg.text.size ∧
       x64BenchAbi.stackPre s (0x1234 : Int64) ∧

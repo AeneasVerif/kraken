@@ -37,6 +37,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -45,7 +46,7 @@ open LeanQbe.T.Examples.BRep.Src.FreeformProd
 open LeanQbe.T.Examples.BRep.Arm64.NativeBRepFreeformProd
 
 private theorem arm64_ffp_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
@@ -53,7 +54,7 @@ private theorem arm64_ffp_stepB_done_of_ra_outside {img : CodeImage} {baseAddr r
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
 private theorem arm64_ffp_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64}
-    {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {off : Nat} {s : MachineData} {st' : MachineState}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hoff : off < img.text.size) (hra : RaOutsideImage baseAddr img.text.size ra)
     (hsteps : ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
@@ -77,7 +78,7 @@ private theorem arm64_ffp_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra 
     · exact hal.1
     · rw [dite_eq_right hal] at hfirst; exact False.elim hfirst
 
-private noncomputable abbrev arm64FfpByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64FfpByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -90,7 +91,7 @@ private noncomputable abbrev arm64FfpByteSemOps : ByteSemOps _root_.Instr ConstE
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem arm64FfpByteSemBridge : ByteSemBridge arm64FfpByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -110,27 +111,28 @@ private theorem arm64FfpByteSemBridge : ByteSemBridge arm64FfpByteSemOps where
   hBaseOfByteSteps := arm64_ffp_baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => arm64_ffp_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
@@ -140,7 +142,7 @@ private theorem arm64FfpByteSemBridge : ByteSemBridge arm64FfpByteSemOps where
 private theorem arm64_ffp_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepFreeformProdUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepFfpImg.image.text.size < 2 ^ 64)
@@ -231,7 +233,7 @@ private theorem arm64_ffp_byteStep_of_nativeSpec
 
 private theorem arm64_ffp_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
       (s.regs.getXReg .X0).toBitVec = a0 ∧ (s.regs.getXReg .X1).toBitVec = a1 ∧
       (s.regs.getXReg .X2).toBitVec = a2 ∧ (s.regs.getXReg .X3).toBitVec = a3 ∧
@@ -267,7 +269,7 @@ public section
 `X0 = 1#64`, exact produced degree-(3,1) rational Bézier patches, and `CReal³` convex-hull AABB
 containment. -/
 theorem ffp_arm64_extrude_bezier2d_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inpPtr outPtr wpPtr segsPtr dstPtr : BitVec 64}
     {wp : FfpFrame} {segs : List FfpBezier2DSeg} {h : Int}
     {cap cnt0 pad0 : Nat} {R R_caller : Mem 64 → Prop}
@@ -284,7 +286,7 @@ theorem ffp_arm64_extrude_bezier2d_total
     (hmem : s.dmem =⋆
       (FfpPatchBufAt outPtr dstPtr cap cnt0 pad0 ⋆ FfpPatchSlots dstPtr cap ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepFfpImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let ps := ffpExtrudePatches wp h segs
@@ -314,7 +316,7 @@ theorem ffp_arm64_extrude_bezier2d_total
 `X0 = 1#64`, exact produced ruled/cubic loft NURBS patches, and `CReal³` convex-hull AABB
 containment. -/
 theorem ffp_arm64_loft_ruled_and_cubic_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inpPtr outPtr stPtr dstPtr : BitVec 64}
     {stations : List FfpRatPt3} {mSt nPts du mode pad cap cnt0 pad0 : Nat}
     {R R_caller : Mem 64 → Prop}
@@ -333,7 +335,7 @@ theorem ffp_arm64_loft_ruled_and_cubic_total
     (hmem : s.dmem =⋆
       (FfpPatchBufAt outPtr dstPtr cap cnt0 pad0 ⋆ FfpPatchSlots dstPtr cap ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepFfpImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let ps := ffpLoftPatches stations mSt nPts du mode
@@ -363,7 +365,7 @@ theorem ffp_arm64_loft_ruled_and_cubic_total
 /-- **[EXPORT 3 Arm64 Total Correctness]** Unconditional Arm-XML `ByteSteps` termination with
 `X0 = 1#64`, exact produced swept pipe NURBS patches, and `CReal` non-foldback clearance. -/
 theorem ffp_arm64_pipe_sweep_frames_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inpPtr outPtr frPtr prPtr dstPtr : BitVec 64}
     {frames : List FfpFrame} {profile : List FfpRatPt2}
     {du curvDen mode pad cap cnt0 pad0 : Nat} {R R_caller : Mem 64 → Prop}
@@ -381,7 +383,7 @@ theorem ffp_arm64_pipe_sweep_frames_total
     (hmem : s.dmem =⋆
       (FfpPatchBufAt outPtr dstPtr cap cnt0 pad0 ⋆ FfpPatchSlots dstPtr cap ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepFfpImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let ps := ffpPipePatches frames profile du mode
@@ -411,7 +413,7 @@ theorem ffp_arm64_pipe_sweep_frames_total
 `X0 = 1#64`, exact evaluated rational surface point & convex-hull AABB in memory, and exact
 `CReal³` evaluation + containment. -/
 theorem ffp_arm64_eval_bezier_surf_box_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {pPtr inpPtr outPtr : BitVec 64} {pt : FfpPatch} {inp : FfpEvalInModel}
     {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -424,7 +426,7 @@ theorem ffp_arm64_eval_bezier_surf_box_total
     (hRo : ∀ mR, R mR → FfpPatchRoAt pPtr pt mR ∧ FfpEvalInRoAt inpPtr inp mR)
     (hmem : s.dmem =⋆ (FfpEvalOutSlot outPtr ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepFfpImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let outM : FfpEvalOutModel :=
@@ -456,7 +458,7 @@ Executes `brep_ffp_eval_bezier_surf_box` on `witFfpPatch` at `(1/2, 1/2)` from a
 machine state, proving termination at `0x1234`, `X0 = 1#64`, exact `CReal³` evaluation, and
 convex-hull AABB containment! -/
 theorem ffp_arm64_eval_bezier_surf_box_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepFfpImg.image.entry? "brep_ffp_eval_bezier_surf_box" = some off ∧
       off < brepFfpImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧

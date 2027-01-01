@@ -39,6 +39,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.BRep.Ref
 open LeanQbe.T.Examples.BRep.Spec
@@ -47,7 +48,7 @@ open LeanQbe.T.Examples.BRep.Src.ShellOffset
 open LeanQbe.T.Examples.BRep.Arm64.NativeBRepShellOffset
 
 private theorem arm64_shoff_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
@@ -55,7 +56,7 @@ private theorem arm64_shoff_stepB_done_of_ra_outside {img : CodeImage} {baseAddr
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
 private theorem arm64_shoff_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64}
-    {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {off : Nat} {s : MachineData} {st' : MachineState}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hoff : off < img.text.size) (hra : RaOutsideImage baseAddr img.text.size ra)
     (hsteps : ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
@@ -79,7 +80,7 @@ private theorem arm64_shoff_baseAlign_of_byteSteps {img : CodeImage} {baseAddr r
     · exact hal.1
     · rw [dite_eq_right hal] at hfirst; exact False.elim hfirst
 
-private noncomputable abbrev arm64ShOffByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64ShOffByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -92,7 +93,7 @@ private noncomputable abbrev arm64ShOffByteSemOps : ByteSemOps _root_.Instr Cons
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem arm64ShOffByteSemBridge : ByteSemBridge arm64ShOffByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -112,27 +113,28 @@ private theorem arm64ShOffByteSemBridge : ByteSemBridge arm64ShOffByteSemOps whe
   hBaseOfByteSteps := arm64_shoff_baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => arm64_shoff_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
@@ -142,7 +144,7 @@ private theorem arm64ShOffByteSemBridge : ByteSemBridge arm64ShOffByteSemOps whe
 private theorem arm64_shoff_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepShellOffsetUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} {Q : Post [i64]}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepShOffImg.image.text.size < 2 ^ 64)
@@ -228,7 +230,7 @@ private theorem arm64_shoff_byteStep_of_nativeSpec
 
 private theorem arm64_shoff_exists_init_4096 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes) (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
       (s.regs.getXReg .X0).toBitVec = a0 ∧ (s.regs.getXReg .X1).toBitVec = a1 ∧
       (s.regs.getXReg .X2).toBitVec = a2 ∧ (s.regs.getXReg .X3).toBitVec = a3 ∧
@@ -265,7 +267,7 @@ public section
 `X0 = 1#64`, exact `ShoffSurfAt outPtr (shoffOffsetSurf sf tNum tDen)` in memory, preserved
 `VkabSurfValid`, and exact `CReal³` normal-offset zero-set theorem across all 5 surfaces! -/
 theorem shoff_arm64_offset_analytic_surf_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr tNum tDen outPtr : BitVec 64} {sf : VkabSurfModel} {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepShOffImg.image.text.size < 2 ^ 64)
@@ -279,7 +281,7 @@ theorem shoff_arm64_offset_analytic_surf_total
     (hRo : ∀ mR, R mR → ShoffSurfRoAt inPtr sf mR)
     (hmem : s.dmem =⋆ (ShoffSurfSlot outPtr ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepShOffImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let outS := shoffOffsetSurf sf tNum.toInt tDen.toNat
@@ -308,7 +310,7 @@ theorem shoff_arm64_offset_analytic_surf_total
 `X0 = 1#64`, exact offset CSG DAG in memory, preserved `VkabSolidDescValid`, and exact leaf
 surface normal-offset theorem! -/
 theorem shoff_arm64_offset_csg_solid_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr tNum tDen outPtr sPtr nPtr solPtr : BitVec 64}
     {sol : VkabSolidDescModel} {sCap nCap : Nat} {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -325,7 +327,7 @@ theorem shoff_arm64_offset_csg_solid_total
     (hmem : s.dmem =⋆
       (ShoffCsgOutSlots sPtr nPtr solPtr sCap nCap ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepShOffImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let outSol := shoffOffsetCsg sol tNum.toInt tDen.toNat
@@ -356,7 +358,7 @@ theorem shoff_arm64_offset_csg_solid_total
 `X0 = 1#64`, exact 2D miter offset contour in memory, strict positive 128-bit area, exact `CReal²`
 signed perpendicular distance `t` to BOTH incident edges, and strict edge non-inversion! -/
 theorem shoff_arm64_offset_2d_wire_miter_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {segsPtr nSegs tNum tDen outPtr ptsPtr : BitVec 64}
     {segs : List ShoffWireSeg2DModel} {ptsCap : Nat} {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -373,7 +375,7 @@ theorem shoff_arm64_offset_2d_wire_miter_total
     (hmem : s.dmem =⋆
       (ShoffWireOutSlots outPtr ptsPtr ptsCap ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepShOffImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let res := shoffOffsetWire2D segs tNum.toInt tDen.toNat
@@ -410,7 +412,7 @@ theorem shoff_arm64_offset_2d_wire_miter_total
 `X0 = 1#64`, exact `ShoffBoxShellOutAt outPtr (shoffShellBox inp)` in memory, exact volume
 `V_shell = V_outer - V_inner > 0`, and strictly positive wall clearance! -/
 theorem shoff_arm64_shell_box_wall_cavities_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr outPtr : BitVec 64} {inp : ShoffBoxShellInModel} {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepShOffImg.image.text.size < 2 ^ 64)
@@ -422,7 +424,7 @@ theorem shoff_arm64_shell_box_wall_cavities_total
     (hRo : ∀ mR, R mR → ShoffBoxShellInRoAt inPtr inp mR)
     (hmem : s.dmem =⋆ (ShoffWord64Slots outPtr 16 ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepShOffImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let o := shoffShellBox inp
@@ -447,7 +449,7 @@ theorem shoff_arm64_shell_box_wall_cavities_total
 `X0 = 1#64`, exact drafted plane `ShoffSurfAt outPtr (shoffDraftPlane sf dr)`, exact `CReal³`
 hinge-line incidence, and exact rational draft tangent `tan(α) = dNum / dDen`! -/
 theorem shoff_arm64_draft_plane_face_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr drPtr outPtr : BitVec 64} {sf : VkabSurfModel} {dr : ShoffDraftSpecModel}
     {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -461,7 +463,7 @@ theorem shoff_arm64_draft_plane_face_total
     (hRo : ∀ mR, R mR → ShoffSurfRoAt inPtr sf mR ∧ ShoffDraftSpecRoAt drPtr dr mR)
     (hmem : s.dmem =⋆ (ShoffSurfSlot outPtr ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepShOffImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let outS := shoffDraftPlane sf dr
@@ -501,7 +503,7 @@ theorem shoff_arm64_draft_plane_face_total
 `X0 = 1#64`, exact drafted conical boss/hole `ShoffDraftConeOutAt` in memory, exact parting-plane
 base circle incidence, and strictly positive linear frustum radius across `[hBot, hTop]`! -/
 theorem shoff_arm64_draft_cyl_to_cone_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {inPtr drPtr hBot hTop outPtr : BitVec 64} {sf : VkabSurfModel} {dr : ShoffDraftSpecModel}
     {R R_caller : Mem 64 → Prop}
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
@@ -516,7 +518,7 @@ theorem shoff_arm64_draft_cyl_to_cone_total
     (hRo : ∀ mR, R mR → ShoffSurfRoAt inPtr sf mR ∧ ShoffDraftSpecRoAt drPtr dr mR)
     (hmem : s.dmem =⋆ (ShoffDraftConeOutSlot outPtr ⋆ R) ⋆
       arm64BenchAbi.entryFrame s ra 4096 ⋆ R_caller) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepShOffImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧ (st'.data.regs.getXReg .X0).toBitVec = 1#64 ∧
       let out := shoffDraftCylToCone sf dr hBot.toInt hTop.toInt
@@ -562,7 +564,7 @@ theorem shoff_arm64_draft_cyl_to_cone_total
 a concrete Arm64 machine state, proving termination at `0x1234`, `X0 = 1#64`, valid offset
 Cylinder (`r1' = 8`), and exact `CReal³` normal-offset zero-set identity! -/
 theorem shoff_arm64_offset_surf_cyl_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepShOffImg.image.entry? "brep_shoff_offset_analytic_surf" = some off ∧
       off < brepShOffImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
@@ -602,7 +604,7 @@ theorem shoff_arm64_offset_surf_cyl_witness :
 `h ∈ [0, 20]`) from a concrete Arm64 machine state, proving termination at `0x1234`, `X0 = 1#64`,
 valid Cone, and strictly positive frustum radii `rBotNum > 0 ∧ rTopNum > 0`! -/
 theorem shoff_arm64_draft_cyl_to_cone_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepShOffImg.image.entry? "brep_shoff_draft_cyl_to_cone" = some off ∧
       off < brepShOffImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧

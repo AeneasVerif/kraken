@@ -10,7 +10,7 @@ public section
 
 namespace LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.KEntry
 
-open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
+open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64 Kraken.AArch64
 
 @[expose] def _regs : Array armIsa.Reg := #[
   ((XRegOrSp.reg (XReg.X21))), ((XRegOrSp.reg (XReg.X4))), ((XRegOrSp.reg (XReg.X19))),

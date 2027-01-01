@@ -57,6 +57,7 @@ open _root_.Std _root_.Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.Native
+open Kraken.AArch64
 open LeanQbe.T.Examples.Flint.Ref
 open LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Examples.BRep.Ref
@@ -411,7 +412,7 @@ theorem brep_arm64_ivbox3_disjoint_set3
 /-! ## 3. Full Pointer-Graph Host-Free AAPCS64 Arm64 `stepB`/`ByteSteps` Lifts (`#2` & `#11`) -/
 
 private theorem arm64_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : Int64}
-    (hra : RaOutsideImage baseAddr img.text.size ra) {st : _root_.MachineState} (hpc : st.pc = ra) :
+    (hra : RaOutsideImage baseAddr img.text.size ra) {st : MachineState} (hpc : st.pc = ra) :
     stepB img baseAddr st .done = .done st := by
   have hnot : ¬(baseAddr.toUInt64.toNat ≤ st.pc.toUInt64.toNat ∧
       st.pc.toUInt64.toNat < baseAddr.toUInt64.toNat + img.text.size) := by
@@ -419,7 +420,7 @@ private theorem arm64_stepB_done_of_ra_outside {img : CodeImage} {baseAddr ra : 
   unfold stepB; dsimp only; exact dite_eq_right hnot
 
 private theorem arm64_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : Int64} {off : Nat}
-    {s : _root_.MachineData} {st' : _root_.MachineState}
+    {s : MachineData} {st' : MachineState}
     (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     (hoff : off < img.text.size) (hra : RaOutsideImage baseAddr img.text.size ra)
     (hsteps : ByteSteps img baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st')
@@ -445,7 +446,7 @@ private theorem arm64_baseAlign_of_byteSteps {img : CodeImage} {baseAddr ra : In
     · rw [dite_eq_right hal] at hfirst
       exact False.elim hfirst
 
-private noncomputable abbrev arm64BrepByteSemOps : ByteSemOps _root_.Instr ConstExpr Effects where
+private noncomputable abbrev arm64BrepByteSemOps : ByteSemOps Instr ConstExpr Effects where
   mach := arm64Machine
   CodeLoaded := Arm64V2CodeLoaded ArmXmlKrakenDecodeRel
   BaseOk := fun b => b.toUInt64.toNat % 4 = 0
@@ -458,7 +459,7 @@ private noncomputable abbrev arm64BrepByteSemOps : ByteSemOps _root_.Instr Const
   progOf := @_root_.Host.prog
   layoutOf := @_root_.Host.layout
   exeOf := @_root_.Host.exe
-  interpOf := fun h => @_root_.Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
+  interpOf := fun h => @Directives.interp (Kraken.Executable.labels (@_root_.Host.exe h))
 
 private theorem arm64BrepByteSemBridge : ByteSemBridge arm64BrepByteSemOps where
   hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel
@@ -479,27 +480,28 @@ private theorem arm64BrepByteSemBridge : ByteSemBridge arm64BrepByteSemOps where
   hBaseOfByteSteps := arm64_baseAlign_of_byteSteps
   hNil := fun _ _ _ _ => rfl
   hStepInert := fun h k d _ data pc ret hpk hsz => by
-    dsimp only [_root_.Directives.interp]
+    dsimp only [Directives.interp]
     exact @inert_of_size_zero h.prog h.layout (Kraken.Executable.labels (@_root_.Host.exe h))
-      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ _ ret
+      k d hpk hsz data ⟨pc, pc + Int64.ofNat (h.layout.size k)⟩ (by rw [hsz]; simp) _ ret
   hPre := fun h _ _ hc hp => @_root_.Host.directivesAtAddress_addrOf h _ _ hc hp
   hLabelSize := fun _ _ _ hpk => by unfold Kraken.Layout.size; rw [hpk]
   hByteArrayFail := fun h _ _ k bs hpk hpos => by
     have hszB : h.layout.size k = bs.size := by unfold Kraken.Layout.size; rw [hpk]
     have hneEmpty : bs.isEmpty = false := by
       cases hbs : bs.size with | zero => omega | succ _ => simp [ByteArray.isEmpty, hbs]
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hneEmpty]; exact id
   hWordFail := fun h _ _ k bytes _ hpk hpos => by
     have hszW : h.layout.size k = bytes := by unfold Kraken.Layout.size; rw [hpk]
     cases bytes with
     | zero => omega
     | succ _ =>
-      dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]; exact id
+      dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]; exact id
+  hNoPseudo := fun hload => let ⟨_, _, _, hr⟩ := hload.refines_prog; hr.noPseudo _
   hStepBDoneRa := @fun _ _ _ hra _ hpc => arm64_stepB_done_of_ra_outside hra hpc
   hStepInstr := fun halign hload hsz hno hpk hpc => by
     have hsz4 := instr_size_eq_4_of_loaded hload hpk
-    dsimp only [ByteSemOps.stepOne, _root_.Directives.interp, _root_.Directive.interp]
+    dsimp only [ByteSemOps.stepOne, Directives.interp, Directive.interp]
     rw [hsz4]
     exact (stepB_eq_instr_interp_of_loaded_core hload hsz halign hno hpk hpc).symm
   hByteMayReturn := byteSem_mayReturn_iff
@@ -517,7 +519,7 @@ private theorem ra_outside_0x400000_arm64 (sz : Nat) :
 private theorem brepPureGprFull_arm64_byteStep_of_nativeSpec
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ brepPureGprFullUnit.mod.fns)
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {P R : Mem 64 → Prop}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {P R : Mem 64 → Prop}
     {args : Tup Val (nativeSig l)} (Q : BitVec 64 → Prop)
     (halign : baseAddr.toUInt64.toNat % 4 = 0)
     (hfit : baseAddr.toUInt64.toNat + brepPureGprFullImg.image.text.size < 2 ^ 64)
@@ -601,7 +603,7 @@ private theorem brepPureGprFull_arm64_byteStep_of_nativeSpec
 private theorem arm64_exists_init_2048 (payload : List UInt8)
     (hplen : payload.length ≤ maxNativeArenaBytes)
     (a0 a1 a2 a3 a4 a5 : BitVec 64) :
-    ∃ (s : _root_.MachineData) (R : Mem 64 → Prop),
+    ∃ (s : MachineData) (R : Mem 64 → Prop),
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
       (s.regs.getXReg .X0).toBitVec = a0 ∧ (s.regs.getXReg .X1).toBitVec = a1 ∧
       (s.regs.getXReg .X2).toBitVec = a2 ∧ (s.regs.getXReg .X3).toBitVec = a3 ∧
@@ -634,7 +636,7 @@ private theorem arm64_exists_init_2048 (payload : List UInt8)
 Eliminates the leaf-only specialization for arbitrary-depth multi-level BVH cover trees
 (`BvhTreeCoverWf`, `SPLIT_A` + `SPLIT_B`) under closed host-free Arm-XML `byteStep1`. -/
 theorem brepCheckBvhCoverTree_arm64_byteStep_full
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {viewPtr itemsPtr stepsPtr : BitVec 64}
     {nodesA nodesB : List BvhNodeModel} {surfsA surfsB : List (Pt3 → CReal)}
     {items : List DisjointItemModel} {steps : List BvhCoverStepModel}
@@ -690,7 +692,7 @@ theorem brepCheckBvhCoverTree_arm64_byteStep_full
 Any host-free Arm-XML `ByteSteps` trace returning `1#64` (`BREP_OK`) on an arbitrary-depth
 multi-level BVH cover tree unconditionally certifies root `SetDisjoint3` over `ℝ³`. -/
 theorem brepCheckBvhCoverTree_arm64_byteSteps_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {viewPtr itemsPtr stepsPtr : BitVec 64}
     {nodesA nodesB : List BvhNodeModel} {surfsA surfsB : List (Pt3 → CReal)}
     {items : List DisjointItemModel} {steps : List BvhCoverStepModel}
@@ -732,7 +734,7 @@ theorem brepCheckBvhCoverTree_arm64_byteSteps_sound
 
 /-- **Full Multi-Level BVH Operational AAPCS64 Arm64 `ByteSteps` Totality.** -/
 theorem brepCheckBvhCoverTree_arm64_byteSteps_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {viewPtr itemsPtr stepsPtr : BitVec 64}
     {nodesA nodesB : List BvhNodeModel} {surfsA surfsB : List (Pt3 → CReal)}
     {items : List DisjointItemModel} {steps : List BvhCoverStepModel}
@@ -757,7 +759,7 @@ theorem brepCheckBvhCoverTree_arm64_byteSteps_total
        DisjointItemArrayAt itemsPtr items ⋆
        BvhCoverStepArrayAt stepsPtr steps ⋆ emp) ⋆
       arm64BenchAbi.entryFrame s ra 2048 ⋆ R) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepPureGprFullImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧
       ((st'.data.regs.getXReg .X0).toBitVec = 1#64 ∨
@@ -775,7 +777,7 @@ execution (`BvhTreeCoverWf`, `SPLIT_A` + `SPLIT_B`) composed with `brep_check_sh
 `SetEq3 S_C (RegOp op S_A S_B)` over `ℝ³`! -/
 theorem brep_arm64_disjoint_boolean_full_bvh_sound_set3
     {B_A B_B B_C : BRepRef} {S_A S_B S_C : Set3} {op : BoolOp}
-    {baseAddr ra : Int64} {offBvh : Nat} {sBvh : _root_.MachineData} {stBvh : _root_.MachineState}
+    {baseAddr ra : Int64} {offBvh : Nat} {sBvh : MachineData} {stBvh : MachineState}
     {viewPtr itemsPtr stepsPtr : BitVec 64}
     {nodesA nodesB : List BvhNodeModel} {surfsA surfsB : List (Pt3 → CReal)}
     {items : List DisjointItemModel} {steps : List BvhCoverStepModel} {RBvh : Mem 64 → Prop}
@@ -876,7 +878,7 @@ constrained AAPCS64 initial state `s` holding the `816`-byte depth-2 `3 + 3`-nod
 (`SPLIT_A` + `SPLIT_B`, `BREP_PRUNE_AABB`) at `0x20000#64`, returning `X0 = 1#64` (`BREP_OK`)
 and certifying root `SetDisjoint3` over `ℝ³`! -/
 theorem brepCheckBvhCoverTree_arm64_multilevel_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepPureGprFullImg.image.entry? "brep_check_bvh_cover_tree" = some off ∧
       off < brepPureGprFullImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧
@@ -929,7 +931,7 @@ theorem brepCheckBvhCoverTree_arm64_multilevel_witness :
 Eliminates the `n_c = 0` empty-output specialization for arbitrary `namesA`, `namesB`, `namesC`
 under closed host-free Arm-XML `byteStep1`. -/
 theorem brepTopoNameCheckLineage_arm64_byteStep_full
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {viewPtr fmapPtr featId : BitVec 64}
     {namesA namesB namesC : List TopoNameModel} {fmap : List FaceMapEntryModel}
     {P R : Mem 64 → Prop}
@@ -974,7 +976,7 @@ theorem brepTopoNameCheckLineage_arm64_byteStep_full
 Any host-free Arm-XML `ByteSteps` trace returning `1#64` (`BREP_OK`) unconditionally certifies
 full `TopoLineageCertOk namesA namesB namesC fmap featId.toNat`. -/
 theorem brepTopoNameCheckLineage_arm64_byteSteps_sound
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData} {st' : _root_.MachineState}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData} {st' : MachineState}
     {viewPtr fmapPtr featId : BitVec 64}
     {namesA namesB namesC : List TopoNameModel} {fmap : List FaceMapEntryModel}
     {P R : Mem 64 → Prop}
@@ -1008,7 +1010,7 @@ theorem brepTopoNameCheckLineage_arm64_byteSteps_sound
 /-- **Full Arbitrary `n_c > 0` `TopoName` Lineage Operational AAPCS64 Arm64 `ByteSteps` Totality.**
 -/
 theorem brepTopoNameCheckLineage_arm64_byteSteps_total
-    {baseAddr ra : Int64} {off : Nat} {s : _root_.MachineData}
+    {baseAddr ra : Int64} {off : Nat} {s : MachineData}
     {viewPtr fmapPtr featId : BitVec 64}
     {namesA namesB namesC : List TopoNameModel} {fmap : List FaceMapEntryModel}
     {P R : Mem 64 → Prop}
@@ -1026,7 +1028,7 @@ theorem brepTopoNameCheckLineage_arm64_byteSteps_total
       TopoLineageViewAt viewPtr namesA namesB namesC m ∧
       ∃ R', (FaceMapArrayAt fmapPtr fmap ⋆ R') m)
     (hmem : s.dmem =⋆ P ⋆ arm64BenchAbi.entryFrame s ra 2048 ⋆ R) :
-    ∃ st' : _root_.MachineState,
+    ∃ st' : MachineState,
       ByteSteps brepPureGprFullImg.image baseAddr ⟨s, baseAddr + Int64.ofNat off⟩ st' ∧
       st'.pc = ra ∧
       ((st'.data.regs.getXReg .X0).toBitVec = 1#64 ∨
@@ -1046,7 +1048,7 @@ theorem brep_arm64_export_watertight_and_full_tnp_sound
     {obsLoops obsMesh obsSearch : NativeObs}
     {loops : List ExportLoopModel} {tris : List TriIdxModel} {twins : List Nat}
     {entries' : List TopoNameModel} {key : TopoNameModel}
-    {baseAddr ra : Int64} {offLin : Nat} {sLin : _root_.MachineData} {stLin : _root_.MachineState}
+    {baseAddr ra : Int64} {offLin : Nat} {sLin : MachineData} {stLin : MachineState}
     {viewPtr fmapPtr featId : BitVec 64}
     {namesA namesB namesC : List TopoNameModel} {fmap : List FaceMapEntryModel}
     {PLin RLin : Mem 64 → Prop}
@@ -1137,7 +1139,7 @@ constrained AAPCS64 initial state `s` holding the `368`-byte `n_c = 3 > 0` Boole
 witness (dropped face + split sub-faces with distinct `cellRank` + cavity `flipOrient = 1`) at
 `0x20000#64`, returning `X0 = 1#64` (`BREP_OK`) and certifying `TopoLineageCertOk`! -/
 theorem brepTopoNameCheckLineage_arm64_nc3_witness :
-    ∃ (off : Nat) (s : _root_.MachineData) (st' : _root_.MachineState),
+    ∃ (off : Nat) (s : MachineData) (st' : MachineState),
       brepPureGprFullImg.image.entry? "brep_toponame_check_lineage" = some off ∧
       off < brepPureGprFullImg.image.text.size ∧
       arm64BenchAbi.stackPre s (0x1234 : Int64) ∧

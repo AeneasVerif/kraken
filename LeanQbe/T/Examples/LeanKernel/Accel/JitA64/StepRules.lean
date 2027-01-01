@@ -28,6 +28,7 @@ namespace LeanQbe.T.Examples.LeanKernel.Accel.JitA64
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.Native
 open LeanQbe.T.Examples.LeanKernel.Accel
+open Kraken.AArch64
 
 public section
 
@@ -181,6 +182,33 @@ private theorem step_at {ctx : JitCtx} (hctx : JitCtxOk ctx)
 private theorem pc_next (baseAddr : Int64) (k : Nat) :
     baseAddr + Int64.ofNat (4 * k) + Int64.ofNat 4 = baseAddr + Int64.ofNat (4 * (k + 1)) := by
   rw [int64_pc_add4, show 4 * k + 4 = 4 * (k + 1) by omega]
+
+theorem a64_load_all_eq {s : MachineData} {addr : BitVec 64} {w : MemWidth} {z : Int}
+    {ret : w.type → MachineData → Effects} {P : MachineState → Prop}
+    (hload : Mem.loadInt s.dmem addr w.bytes = some z) :
+    (s.load addr w ret).All P ↔ (ret (BitVec.ofInt w.bits z) s).All P := by
+  dsimp only [MachineData.load, MachineData.loadBytes, Kraken.Effects.loadBytes]
+  rw [Kraken.Effects.All_require_read_access]
+  dsimp only [Mem.loadInt] at hload
+  cases hb : Mem.loadBytes s.dmem addr w.bytes with
+  | none => rw [hb] at hload; cases hload
+  | some bs =>
+    rw [hb] at hload
+    have hz : Int.ofBytes bs = z := Option.some.inj hload
+    dsimp only [BitVec.ofBytes]
+    rw [hz]
+
+theorem a64_store_all_eq {s : MachineData} {addr : BitVec 64} {w : MemWidth} {v : w.type}
+    {z : Int} {next : MachineData → Effects} {P : MachineState → Prop}
+    (hload : Mem.loadInt s.dmem addr w.bytes = some z) :
+    (s.store addr v next).All P ↔
+      (next { s with dmem := Mem.storeInt s.dmem addr w.bytes v.toInt }).All P := by
+  dsimp only [MachineData.store, MachineData.storeBytes, Kraken.Effects.storeBytes, BitVec.toBytes]
+  rw [Int.toBytes_length, Kraken.Effects.All_require_write_access]
+  dsimp only [Mem.loadInt] at hload
+  cases hb : Mem.loadBytes s.dmem addr w.bytes with
+  | none => rw [hb] at hload; cases hload
+  | some bs => rfl
 
 theorem step_movz {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rd : XReg} {imm16 : Nat}
     {sh : MovShift .W64} (hget : (lowerMod ctx.m)[k]? = some (iMovz rd imm16 sh))
@@ -490,10 +518,9 @@ theorem step_ldr64_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt base :
   dsimp only [iLdr64, addrOff, Instr.interp, Kraken.Effects.All, Operation.interp,
     AddrOrLit.interpLoad, AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval,
     ConstExpr.interp!, Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, RegWidth.bits,
-    MemWidth.bytes, MachineData.load, MachineData.setRegOrZr, Reg64s.setRegOrZr,
-    Reg64s.setRegOrZr64]
-  rw [Kraken.Effects.All_require_read_access, bv64_take64, bv64_addr_eval, hload]
-  dsimp only [Kraken.Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64]
+  rw [bv64_take64, bv64_addr_eval, a64_load_all_eq (w := .W64) hload]
+  dsimp only [Kraken.Effects.All, MemWidth.bits]
   rw [hpc, pc_next]
 
 theorem step_str64_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat}
@@ -511,9 +538,9 @@ theorem step_str64_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat}
   dsimp only [iStr64, addrOff, Instr.interp, Kraken.Effects.All, Operation.interp,
     AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!,
     Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, Reg64s.getRegOrZr,
-    RegOrZr.base, RegWidth.bits, MemWidth.bytes, MachineData.store]
-  rw [Kraken.Effects.All_require_write_access, bv64_take64, bv64_take64, bv64_addr_eval, hload]
-  dsimp only [Kraken.Effects.All]
+    RegOrZr.base, RegWidth.bits]
+  rw [bv64_take64, bv64_take64, bv64_addr_eval, a64_store_all_eq (w := .W64) hload]
+  dsimp only [Kraken.Effects.All, MemWidth.bytes]
   rw [hpc, pc_next]
 
 theorem step_ldr32_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt base : XReg} {off : Nat}
@@ -529,10 +556,9 @@ theorem step_ldr32_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt base :
   dsimp only [iLdr32, addrOff, Instr.interp, Kraken.Effects.All, Operation.interp,
     AddrOrLit.interpLoad, AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval,
     ConstExpr.interp!, Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, RegWidth.bits,
-    MemWidth.bytes, MachineData.load, MachineData.setRegOrZr, Reg64s.setRegOrZr,
-    Reg64s.setRegOrZr64]
-  rw [Kraken.Effects.All_require_read_access, bv64_take64, bv64_addr_eval, hload]
-  dsimp only [Kraken.Effects.All]
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64]
+  rw [bv64_take64, bv64_addr_eval, a64_load_all_eq (w := .W32) hload]
+  dsimp only [Kraken.Effects.All, MemWidth.bits]
   rw [hpc, pc_next]
 
 theorem step_str32_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt base : XReg} {off : Nat}
@@ -549,9 +575,9 @@ theorem step_str32_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt base :
   dsimp only [iStr32, addrOff, Instr.interp, Kraken.Effects.All, Operation.interp,
     AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!,
     Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, Reg64s.getRegOrZr, Reg64s.getRegOrZr64,
-    RegOrZr.base, RegWidth.bits, MemWidth.bytes, MachineData.store]
-  rw [Kraken.Effects.All_require_write_access, bv64_take64, bv64_addr_eval, hload]
-  dsimp only [Kraken.Effects.All]
+    RegOrZr.base, RegWidth.bits]
+  rw [bv64_take64, bv64_addr_eval, a64_store_all_eq (w := .W32) hload]
+  dsimp only [Kraken.Effects.All, MemWidth.bytes]
   rw [hpc, pc_next]
 
 theorem step_ldrb_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt base : XReg} {off : Nat}
@@ -566,10 +592,10 @@ theorem step_ldrb_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt base : 
   apply step_at hctx hget hpc
   dsimp only [iLdrb, addrOff, Instr.interp, Kraken.Effects.All, Operation.interp,
     AddrExpr.interpLoad, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!,
-    Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, RegWidth.bits, MemWidth.bytes,
-    MachineData.load, MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64]
-  rw [Kraken.Effects.All_require_read_access, bv64_take64, bv64_addr_eval, hload]
-  dsimp only [Kraken.Effects.All]
+    Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, RegWidth.bits,
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64]
+  rw [bv64_take64, bv64_addr_eval, a64_load_all_eq (w := .W8) hload]
+  dsimp only [Kraken.Effects.All, MemWidth.bits]
   rw [bv_zeroExtend_8_32_64, hpc, pc_next]
 
 theorem step_strb_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt base : XReg} {off : Nat}
@@ -586,9 +612,9 @@ theorem step_strb_reg {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt base : 
   dsimp only [iStrb, addrOff, Instr.interp, Kraken.Effects.All, Operation.interp,
     AddrExpr.interpStore, AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!,
     Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, Reg64s.getRegOrZr, Reg64s.getRegOrZr64,
-    RegOrZr.base, RegWidth.bits, MemWidth.bytes, MachineData.store]
-  rw [Kraken.Effects.All_require_write_access, bv64_take64, bv64_addr_eval, hload]
-  dsimp only [Kraken.Effects.All]
+    RegOrZr.base, RegWidth.bits]
+  rw [bv64_take64, bv64_addr_eval, a64_store_all_eq (w := .W8) hload]
+  dsimp only [Kraken.Effects.All, MemWidth.bytes]
   rw [hpc, pc_next]
 
 private theorem sp_mod16_eq_zero {sp : UInt64} (h : sp.toNat % 16 = 0) :
@@ -617,12 +643,12 @@ theorem step_stp64_sp {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt1 rt2 : 
   dsimp only [iStp64, addrOff, Instr.interp, Kraken.Effects.All, Operation.interp,
     AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp,
     Reg64s.getRegOrSp64, RegOrSp.base, Reg64s.getRegOrZr, Reg64s.getRegOrZr64, RegOrZr.base,
-    RegWidth.bits, RegWidth.bytesv, MemWidth.bytes, MachineData.store]
+    RegWidth.bits, RegWidth.bytesv]
   simp only [bv64_take64, sp_mod16_eq_zero hsp, Bool.false_eq_true, ↓reduceIte]
-  rw [Kraken.Effects.All_require_write_access, bv64_addr_eval, h1]
-  dsimp only [Kraken.Effects.All]
-  rw [Kraken.Effects.All_require_write_access, h2]
-  dsimp only [Kraken.Effects.All]
+  rw [bv64_addr_eval, a64_store_all_eq (w := .W64) h1]
+  dsimp only [MemWidth.bytes]
+  rw [a64_store_all_eq (w := .W64) h2]
+  dsimp only [Kraken.Effects.All, MemWidth.bytes]
   rw [hpc, pc_next]
 
 theorem step_ldp64_sp {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt1 rt2 : XReg} {off : Nat}
@@ -639,13 +665,11 @@ theorem step_ldp64_sp {ctx : JitCtx} (hctx : JitCtxOk ctx) {k : Nat} {rt1 rt2 : 
   apply step_at hctx hget hpc
   dsimp only [iLdp64, addrOff, Instr.interp, Kraken.Effects.All, Operation.interp,
     AddrExpr.checkSPAlignment, AddrExpr.eval, ConstExpr.interp!, Reg64s.getRegOrSp,
-    Reg64s.getRegOrSp64, RegOrSp.base, RegWidth.bits, RegWidth.bytesv, MemWidth.bytes,
-    MachineData.load, MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64]
+    Reg64s.getRegOrSp64, RegOrSp.base, RegWidth.bits, RegWidth.bytesv,
+    MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64]
   simp only [bv64_take64, sp_mod16_eq_zero hsp, Bool.false_eq_true, ↓reduceIte]
-  rw [Kraken.Effects.All_require_read_access, bv64_addr_eval, h1]
-  dsimp only [Kraken.Effects.All]
-  rw [Kraken.Effects.All_require_read_access, h2]
-  dsimp only [Kraken.Effects.All]
+  rw [bv64_addr_eval, a64_load_all_eq (w := .W64) h1, a64_load_all_eq (w := .W64) h2]
+  dsimp only [Kraken.Effects.All, MemWidth.bits]
   rw [hpc, pc_next]
 
 theorem step_b_relDelta {ctx : JitCtx} (hctx : JitCtxOk ctx) {k toIdx : Nat}

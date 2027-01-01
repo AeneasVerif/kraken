@@ -23,7 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.BRep.Amd64.NativeBRepStepExportV3
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 Kraken.X64
 open LeanQbe.T.Examples.BRep.Src.StepExportV3
 open LeanQbe.T.Examples.BRep.Build.StepExportV3
 
@@ -58,10 +58,10 @@ public theorem brepStepV3X64_link :
       brepStepExportV3Mod [] [] 0 2048 :=
   LinkedCert.ofSegs brepStepV3X64Segs brepStepV3X64_fns_eq brepStepV3X64_link
 
-@[expose] public noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks g0)
-@[expose] public noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks g1)
-@[expose] public noncomputable def ds2 : _root_.Program := chunksCode (SegChunks.allChunks g2)
-@[expose] public noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks g3)
+@[expose] public noncomputable def ds0 : Program := chunksCode (SegChunks.allChunks g0)
+@[expose] public noncomputable def ds1 : Program := chunksCode (SegChunks.allChunks g1)
+@[expose] public noncomputable def ds2 : Program := chunksCode (SegChunks.allChunks g2)
+@[expose] public noncomputable def ds3 : Program := chunksCode (SegChunks.allChunks g3)
 
 public theorem brepStepV3Code_eq_flatten :
     brepStepV3X64Cert.code = [ds0, ds1, ds2, ds3].flatten := by

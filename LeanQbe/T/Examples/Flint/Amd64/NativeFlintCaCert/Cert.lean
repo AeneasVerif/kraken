@@ -23,7 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 Kraken.X64
 open LeanQbe.T.Examples.Flint.Src.CaCert
 open LeanQbe.T.Examples.Flint.Build.CaCert
 
@@ -64,12 +64,12 @@ public theorem flintCaCertX64_link :
       flintCaCertModule [] [] 0 2048 :=
   LinkedCert.ofSegs flintCaCertX64Segs flintCaCertX64_fns_eq flintCaCertX64_link
 
-@[expose] public noncomputable def ds0 : _root_.Program := chunksCode (SegChunks.allChunks g0)
-@[expose] public noncomputable def ds1 : _root_.Program := chunksCode (SegChunks.allChunks g1)
-@[expose] public noncomputable def ds2 : _root_.Program := chunksCode (SegChunks.allChunks g2)
-@[expose] public noncomputable def ds3 : _root_.Program := chunksCode (SegChunks.allChunks g3)
-@[expose] public noncomputable def ds4 : _root_.Program := chunksCode (SegChunks.allChunks g4)
-@[expose] public noncomputable def ds5 : _root_.Program := chunksCode (SegChunks.allChunks g5)
+@[expose] public noncomputable def ds0 : Program := chunksCode (SegChunks.allChunks g0)
+@[expose] public noncomputable def ds1 : Program := chunksCode (SegChunks.allChunks g1)
+@[expose] public noncomputable def ds2 : Program := chunksCode (SegChunks.allChunks g2)
+@[expose] public noncomputable def ds3 : Program := chunksCode (SegChunks.allChunks g3)
+@[expose] public noncomputable def ds4 : Program := chunksCode (SegChunks.allChunks g4)
+@[expose] public noncomputable def ds5 : Program := chunksCode (SegChunks.allChunks g5)
 
 public theorem flintCaCertCode_eq_flatten :
     flintCaCertX64Cert.code = [ds0, ds1, ds2, ds3, ds4, ds5].flatten := by
